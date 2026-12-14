@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from shutil import copyfile
 
 import numpy as np
 import pytest
 from qtpy.QtCore import Qt
-from qtpy.QtWidgets import QFileDialog, QPushButton
 from zcu_tools.datafile import LabberData
 from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 from zcu_tools.gui.app.dispersive.ui.load_dialog import (
@@ -16,19 +16,18 @@ from zcu_tools.gui.app.dispersive.ui.load_dialog import (
     LoadOnetoneRequest,
 )
 
+from tests._lab import synthetic_lab
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.analysis_project._native import native_spectrum_file
 
 _DEVICES = DeviceChoices(("bias",), "bias", closed=True)
 
 
-def _button(dialog: LoadOnetoneDialog, text: str) -> QPushButton:
-    return next(
-        button for button in dialog.findChildren(QPushButton) if button.text() == text
-    )
+_EXPERIMENTS = synthetic_lab().dispersive_experiments
 
 
 def test_dialog_starts_with_no_file_and_disabled_ok(qapp):
-    dialog = LoadOnetoneDialog(_DEVICES)
+    dialog = LoadOnetoneDialog(_DEVICES, experiments=_EXPERIMENTS)
     dialog.show()
     try:
         assert dialog.result_request() is None
@@ -43,7 +42,7 @@ def test_pasted_path_loads_on_focus_loss_and_clearing_removes_selection(
 ):
     path, *_ = onetone_hdf5
     qapp.clipboard().setText(path)
-    dialog = LoadOnetoneDialog(_DEVICES)
+    dialog = LoadOnetoneDialog(_DEVICES, experiments=_EXPERIMENTS)
     try:
         dialog.resize(1100, 700)
         dialog.show()
@@ -68,14 +67,43 @@ def test_pasted_path_loads_on_focus_loss_and_clearing_removes_selection(
         qapp.processEvents()
 
 
-def test_result_request_after_file_chosen(qapp, onetone_hdf5, monkeypatch):
-    path, *_ = onetone_hdf5
-    monkeypatch.setattr(
-        QFileDialog, "getOpenFileName", lambda *args, **kwargs: (path, "")
-    )
-    dialog = LoadOnetoneDialog(_DEVICES)
-    _button(dialog, "File…").click()
-    assert dialog.result_request() == LoadOnetoneRequest(path, "bias", False)
+def test_file_chooser_and_predictor_device_use_visible_controls(
+    qapp, onetone_hdf5, monkeypatch, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    path = Path("spectrum.hdf5")
+    copyfile(onetone_hdf5[0], path)
+    evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
+    dialog = LoadOnetoneDialog(_DEVICES, experiments=_EXPERIMENTS)
+    dialog.show()
+    driver = ComponentDriver(dialog)
+    try:
+        driver.resize_window(1100, 700)
+        driver.screenshot(evidence / "device-initial.png")
+        driver.choose_file(
+            "File…",
+            path,
+            chooser_title="Load spectrum",
+            evidence=evidence / "device-chooser.png",
+        )
+        assert driver.text_input(object_name="load.file").text == str(tmp_path / path)
+        assert driver.observe(object_name="native_device").text == "bias"
+        driver.screenshot(evidence / "device-default.png")
+        driver.enter_text(object_name="load.device.text", value="unknown", commit=False)
+        assert (
+            "predictor: bias" in driver.observe(object_name="native_input_error").text
+        )
+        assert not driver.observe("OK").enabled
+        driver.screenshot(evidence / "device-invalid.png")
+        driver.choose_option(value="bias", object_name="native_device")
+        assert driver.observe("OK").enabled
+        driver.screenshot(evidence / "device-corrected.png")
+        driver.click("OK")
+        assert not driver.visible().widgets
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        qapp.processEvents()
 
 
 @pytest.mark.parametrize("final_transposed", [False, True])
@@ -83,7 +111,7 @@ def test_transpose_toggle_flips_request(
     qapp, onetone_hdf5, tmp_path, final_transposed: bool
 ):
     path, *_ = onetone_hdf5
-    dialog = LoadOnetoneDialog(_DEVICES)
+    dialog = LoadOnetoneDialog(_DEVICES, experiments=_EXPERIMENTS)
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -134,6 +162,48 @@ def test_transpose_toggle_flips_request(
         qapp.processEvents()
 
 
+@pytest.mark.parametrize("source_format", ["labber", "native"])
+def test_no_snapshot_requires_single_predictor_device(
+    qapp, tmp_path, onetone_hdf5, source_format
+):
+    without_snapshot = (
+        onetone_hdf5[0]
+        if source_format == "labber"
+        else str(
+            native_spectrum_file(
+                tmp_path / "no-snapshot.h5", None, experiment="no-snapshot-test"
+            )
+        )
+    )
+    with_snapshot = native_spectrum_file(tmp_path / "recorded.h5", {})
+    evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
+    dialog = LoadOnetoneDialog(
+        DeviceChoices(("bias", "coil"), "bias", closed=True), experiments=_EXPERIMENTS
+    )
+    dialog.show()
+    driver = ComponentDriver(dialog)
+    try:
+        driver.resize_window(1100, 700)
+        driver.enter_text(object_name="load.file", value=str(with_snapshot))
+        driver.screenshot(evidence / f"recorded-before-{source_format}.png")
+        assert driver.observe("OK").enabled
+
+        driver.enter_text(object_name="load.file", value=without_snapshot)
+        driver.screenshot(evidence / f"missing-snapshot-{source_format}.png")
+        assert driver.observe(object_name="load.info").text.startswith(
+            "Labber" if source_format == "labber" else "no-snapshot-test"
+        )
+        assert not driver.observe("OK").enabled
+        error = driver.observe(object_name="native_input_error")
+        assert error.visible
+        assert "No device snapshot" in error.text
+        assert "exactly one device" in error.text
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        qapp.processEvents()
+
+
 def test_one_dimensional_labber_preview_cannot_be_submitted(qapp, tmp_path):
     path = tmp_path / "one-axis.hdf5"
     frequency = np.array([5e9, 6e9])
@@ -141,7 +211,7 @@ def test_one_dimensional_labber_preview_cannot_be_submitted(qapp, tmp_path):
         str(path)
     )
     evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
-    dialog = LoadOnetoneDialog(_DEVICES)
+    dialog = LoadOnetoneDialog(_DEVICES, experiments=_EXPERIMENTS)
     dialog.show()
     driver = ComponentDriver(dialog)
     try:

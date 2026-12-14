@@ -35,6 +35,8 @@
 | `logging_namespaces` | GUI launcher 使用的額外 logger namespace tuple。 |
 | `fluxdep_export_planner` | [`zcu_lab.fluxdep_export.plan_fluxdep_export`](fluxdep_export.py) 提出元件寫回。 |
 | `component_flux_context_provider` | [`zcu_lab.component_flux.component_flux_context`](component_flux.py) 投影元件 flux frame 與預設裝置。 |
+| `fluxdep_experiment_types` | `zcu_lab.assembly` 的掃 flux 實驗名到 OneTone／TwoTone 對照。Fluxdep 用鍵篩選 Skip，用值預選 Type。 |
+| `dispersive_experiments` | `zcu_lab.assembly` 的 one-tone 掃 flux 實驗名。Dispersive 用它篩選 Skip。 |
 
 Measure 先註冊 components，接著以 `lab.templates` 建 `Registry` 並呼叫 `lab.register_experiments(registry)`。Reload 只重建 adapter catalog，保留範本和既有元件註冊，不再 bootstrap components。發布後不要修改範本內容，frozen dataclass 不會遞迴凍結範本。
 

@@ -1,11 +1,16 @@
 """Lab definitions consumed by the flux-dependence GUI entry."""
 
-from collections.abc import Callable
-from typing import Protocol
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Protocol
 
 from zcu_tools.resources.entry.registry import ComponentRegistry
 
 from .core import ComponentFluxProvider, ExportPlanner
+
+if TYPE_CHECKING:
+    from .state import SpecType
 
 
 class FluxDepGuiLab(Protocol):
@@ -28,4 +33,9 @@ class FluxDepGuiLab(Protocol):
     @property
     def component_flux_context_provider(self) -> ComponentFluxProvider | None:
         """Project a component frame/device choices; None refuses context-dependent work."""
+        ...
+
+    @property
+    def fluxdep_experiment_types(self) -> Mapping[str, SpecType]:
+        """Map native run names accepted by Skip to the default Spectrum Type."""
         ...

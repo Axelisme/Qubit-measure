@@ -13,21 +13,11 @@ from zcu_tools.analysis.fluxdep.line_picker import HALF_FLUX_COLOR, INTEGER_FLUX
 from zcu_tools.gui.app.analysis_project import spectrum_display_name
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.analysis_project.native_dialog import (
-    ONETONE_EXPERIMENTS,
     DeviceChoices,
     NativeSpectrumDialog,
 )
 from zcu_tools.gui.app.fluxdep.state import SpecType
 from zcu_tools.gui.widgets.load_dialog import LoadLocation
-
-_EXPERIMENT_TYPES: dict[str, SpecType] = dict.fromkeys(ONETONE_EXPERIMENTS, "OneTone")
-_EXPERIMENT_TYPES.update(
-    {
-        "twotone/flux_dep": "TwoTone",
-        "twotone/flux_dep/freq": "TwoTone",
-        "TwoTone/flux": "TwoTone",
-    }
-)
 
 
 class LoadRequest(NamedTuple):
@@ -55,6 +45,7 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
         devices: DeviceChoices,
         parent: QWidget | None = None,
         *,
+        experiment_types: Mapping[str, SpecType],
         location: LoadLocation | None = None,
         last_type: SpecType = "TwoTone",
     ) -> None:
@@ -64,11 +55,13 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
         location restores a previous folder cursor or chooser directory without
         previewing. last_type is the fallback for files without a mapped run name.
         devices supplies the suggested names and initial Device text.
+        experiment_types maps accepted native run names to their preselected Type.
         """
         self._inherit_sources = dict(inherit_sources)
         self._last_type = last_type
+        self._experiment_types = dict(experiment_types)
         super().__init__(
-            devices, frozenset(_EXPERIMENT_TYPES), parent, location=location
+            devices, frozenset(experiment_types), parent, location=location
         )
 
     def _build_options(self, rows: QVBoxLayout) -> None:
@@ -98,7 +91,7 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
     def _apply_source_defaults(self, experiment: str | None) -> None:
         spec_type = self._last_type
         if experiment is not None and self.is_native_source:
-            spec_type = _EXPERIMENT_TYPES.get(experiment, spec_type)
+            spec_type = self._experiment_types.get(experiment, spec_type)
         self._type.setCurrentText(spec_type)
 
     def _draw_preview_overlay(self, ax: Axes) -> None:
@@ -125,20 +118,17 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
 
     def result_request(self) -> LoadRequest | None:
         """Return source, type, device and optional seed, or None if not ready."""
-        device = self.device_name()
-        if device is None or not self._ok_button.isEnabled():
-            return None
-        selection = self.native_selection()
-        if self.is_native_source and selection is None:
+        source = self._source_options()
+        if source is None:
             return None
         spec_type: SpecType = (
             "OneTone" if self._type.currentText() == "OneTone" else "TwoTone"
         )
         return LoadRequest(
-            self._filepath,
+            source.filepath,
             spec_type,
-            device,
+            source.device,
             self._inherit.currentData(),
-            self._transpose if not self.is_native_source else False,
-            selection,
+            source.transpose_axes,
+            source.selection,
         )

@@ -117,11 +117,19 @@ class _AutoTuneResult:
 class PipelinePanelWidget(QWidget):
     """The dispersive single-flow analysis panel."""
 
-    def __init__(self, ctrl: Controller, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        ctrl: Controller,
+        parent: QWidget | None = None,
+        *,
+        experiments: frozenset[str] = frozenset(),
+    ) -> None:
+        """Build the predictor/fit views and retain run names for one-tone Skip."""
         from qtpy.QtCore import QTimer
 
         super().__init__(parent)
         self._ctrl = ctrl
+        self._experiments = experiments
         self._runner = BackgroundRunner(self)
         self._load_location: LoadLocation | None = None
         self._tune_artists = None
@@ -447,6 +455,7 @@ class PipelinePanelWidget(QWidget):
         dialog = LoadOnetoneDialog(
             DeviceChoices(names, default=names[0] if names else "", closed=True),
             self,
+            experiments=self._experiments,
             location=self._load_location,
         )
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)

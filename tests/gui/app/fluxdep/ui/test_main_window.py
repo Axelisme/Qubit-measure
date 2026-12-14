@@ -20,6 +20,7 @@ from zcu_tools.gui.app.fluxdep.event_bus import InteractiveChangedPayload
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
+from tests._lab import synthetic_lab
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
@@ -52,7 +53,7 @@ def ctrl():
 
 @pytest.fixture
 def window(qapp, ctrl):
-    win = MainWindow(ctrl)
+    win = MainWindow(ctrl, experiment_types=synthetic_lab().fluxdep_experiment_types)
     yield win
     win.close()
     win.deleteLater()
@@ -97,10 +98,10 @@ def test_load_reopens_at_the_folder_cursor_after_accept_and_cancel(
     runs = tmp_path / "runs"
     runs.mkdir()
     native_spectrum_file(
-        runs / "a.h5", None, experiment="OneTone/flux", device_points=6
+        runs / "a.h5", None, experiment="synthetic/one-old", device_points=6
     )
     outside_filter = native_spectrum_file(runs / "b.h5", None, experiment="T1")
-    native_spectrum_file(runs / "c.h5", None, experiment="twotone/flux_dep")
+    native_spectrum_file(runs / "c.h5", None, experiment="synthetic/two")
     evidence = spectrum_evidence / "load-location"
 
     try:

@@ -6,12 +6,13 @@ from typing import NamedTuple
 
 from qtpy.QtWidgets import QWidget
 
+from zcu_tools.datafile import Container, LabberData
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.analysis_project.native_dialog import (
-    ONETONE_EXPERIMENTS,
     DeviceChoices,
     NativeSpectrumDialog,
 )
+from zcu_tools.gui.app.dispersive.services.load import onetone_source_snapshot
 from zcu_tools.gui.widgets.load_dialog import LoadLocation
 
 
@@ -36,28 +37,31 @@ class LoadOnetoneDialog(NativeSpectrumDialog):
         devices: DeviceChoices,
         parent: QWidget | None = None,
         *,
+        experiments: frozenset[str],
         location: LoadLocation | None = None,
     ) -> None:
         """Preview one-tone sources with caller-supplied predictor device choices.
 
         devices lists the predictor's instrument names and preselected text.
+        experiments contains the exact native run names accepted by Skip.
         location restores the chooser directory or folder cursor without
         previewing.
         """
-        super().__init__(devices, ONETONE_EXPERIMENTS, parent, location=location)
+        super().__init__(devices, experiments, parent, location=location)
         self.setWindowTitle("Load one-tone spectrum")
+
+    def _source_load_error(self, source: Container | LabberData) -> str:
+        try:
+            onetone_source_snapshot(source, self._device_choices.names)
+        except ValueError as error:
+            return str(error)
+        return ""
 
     def result_request(self) -> LoadOnetoneRequest | None:
         """Return explicit source choices, or None without path/required fields."""
-        device = self.device_name()
-        if device is None or not self._ok_button.isEnabled():
-            return None
-        selection = self.native_selection()
-        if self.is_native_source and selection is None:
+        source = self._source_options()
+        if source is None:
             return None
         return LoadOnetoneRequest(
-            self._filepath,
-            device,
-            self._transpose if not self.is_native_source else False,
-            selection,
+            source.filepath, source.device, source.transpose_axes, source.selection
         )

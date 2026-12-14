@@ -48,7 +48,7 @@ Native 明示 variable 和 device_axis，預選規則見 [`NativeSpectrumDialog`
 
 [`LoadService`](#loadservice) 從同一個 Container 解讀 native metadata。被掃儀器只取掃描軸，不重加 snapshot 值。`device.snapshot_scalar_values` 只讀 predictor 的其他儀器。缺席的儀器貢獻為零；在場但值無效或單位不符會報錯並指名。Native 掃描軸也比對 predictor 的被掃儀器單位；Labber 掃描軸不做單位比對。無效 metadata 不當作缺席。
 
-若沒記錄整份 snapshot，例如 Labber 或歷史 native，predictor 必須恰有一台儀器。來源譜保存所選儀器名。多儀器且缺 snapshot 時拒絕載入。
+若沒記錄整份 snapshot，例如 Labber 或歷史 native，predictor 必須恰有一台儀器。來源譜保存所選儀器名。多儀器且缺 snapshot 時，預覽顯示原因並停用 OK；直接呼叫 `LoadService` 也會被拒絕。
 
 ### 調參與接受結果
 
@@ -62,7 +62,7 @@ Preprocess 先顯示背景與 bare_rf 線。Tune 的 g slider 是 0–200 MHz，
 
 ### GUI 組裝與背景工作
 
-[`app.py`](app.py) 的 `DispersiveGuiBehavior` 組合 State、Controller 與 MainWindow。它先呼叫 `lab.DispersiveGuiLab` 的 component registrar，再依 [`AnalysisSelection`](../analysis_project/README.md#analysisselection) 開啟目標。Framework 不 import lab。組裝邊界見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
+[`app.py`](app.py) 的 `DispersiveGuiBehavior` 組合 State、Controller 與 MainWindow。它先呼叫 `lab.DispersiveGuiLab` 的 component registrar，再依 [`AnalysisSelection`](../analysis_project/README.md#analysisselection) 開啟目標。視窗把 lab 的 `dispersive_experiments` 傳給 Load 對話框作為 Skip 名單。Framework 不 import lab。組裝邊界見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
 
 [`DispersiveState`](state.py) 持有 pipeline 與 `VersionTable`。[`Controller`](controller.py) 提供命令並送 domain events。單一 [`PipelinePanelWidget`](ui/pipeline_panel.py) 管理控制項、Preprocess／Tune tabs 與各自的 Matplotlib figures。
 

@@ -275,7 +275,7 @@ class FitService:
                 reason_code="no_fit_result",
             )
 
-        reasons = self._state.fit_stale_reasons
+        reasons = self._state.fit_stale_identity_reasons
         if reasons:
             raise FailedPreconditionError(
                 f"fit is stale: {'; '.join(reasons)}",

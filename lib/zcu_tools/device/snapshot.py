@@ -37,6 +37,7 @@ def snapshot_scalar_values(
     return result
 
 
+# ADR-0072: whole-snapshot reads skip nonnumeric values; named reads reject them.
 def snapshot_numeric_values(
     snapshot: Mapping[str, Mapping[str, object]],
 ) -> dict[str, DeviceScalar]:

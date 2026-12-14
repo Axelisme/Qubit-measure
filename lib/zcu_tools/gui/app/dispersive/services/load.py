@@ -9,7 +9,7 @@ device. The caller names the scanned device for either format. Frequencies use G
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 import numpy as np
 
@@ -21,11 +21,33 @@ from zcu_tools.analysis.flux import (
 from zcu_tools.analysis.fluxdep import project_native_spectrum
 from zcu_tools.analysis.fluxdep.native import project_labber_spectrum
 from zcu_tools.analysis.spectrum import SpectrumData, format_rawdata
-from zcu_tools.datafile import Container, read_spectrum_source
+from zcu_tools.datafile import Container, LabberData, read_spectrum_source
 from zcu_tools.device import snapshot_scalar_values
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.dispersive.state import DispersiveState, OnetoneEntry
+
+
+def onetone_source_snapshot(
+    source: Container | LabberData, devices: Collection[str]
+) -> Mapping[str, Mapping[str, object]] | None:
+    """Return the native acquisition snapshot for the given predictor device names.
+
+    Labber and native data without a recorded snapshot return None only for a
+    single-device predictor. Otherwise raise ValueError naming the devices.
+    Invalid native metadata raises ValueError; a recorded empty snapshot counts.
+    """
+    snapshot = (
+        metadata_from_container(source).device_snapshot
+        if isinstance(source, Container) and "metadata" in source.docs
+        else None
+    )
+    if snapshot is None and len(devices) != 1:
+        raise ValueError(
+            "No device snapshot: predictor must have exactly one device; "
+            f"found {list(devices)}"
+        )
+    return snapshot
 
 
 def _other_device_values(
@@ -81,27 +103,19 @@ class LoadService:
             )
         name = os.path.realpath(filepath)
         source = read_spectrum_source(name)
-        snapshot = None
         if isinstance(source, Container):
             if selection is None:
                 raise ValueError("Native input requires variable and device_axis")
             projected = project_native_spectrum(
                 source, variable=selection.variable, device_axis=selection.device_axis
             )
-            if "metadata" in source.docs:
-                snapshot = metadata_from_container(source).device_snapshot
         else:
             try:
                 projected = project_labber_spectrum(source, transpose=transpose_axes)
             except ValueError as error:
                 raise ValueError(f"{name!r} is not a 2D spectrum: {error}") from error
         unit = projected.unit
-
-        if snapshot is None and len(frame.devices) != 1:
-            raise ValueError(
-                "No device snapshot: predictor must have exactly one device; "
-                f"found {list(frame.devices)}"
-            )
+        snapshot = onetone_source_snapshot(source, frame.devices)
         if isinstance(source, Container):
             require_matching_device_unit(device, unit, frame.devices[device].unit)
         values = (

@@ -104,7 +104,7 @@ Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空�
 
 ### Architecture and owners
 
-[`app.py`](app.py) 的 `FluxDepGuiBehavior` 組裝 Controller 與 MainWindow，先透過 [`lab.FluxDepGuiLab`](lab.py) 呼叫 registrar，再從 `AnalysisSelection` 開啟目標。`FluxDepGuiLab` 也提供 planner 與 flux context provider，Controller 將 provider 交給 AlignmentService 與 FitService，不交給 LoadService。Framework 不 import lab。程序的組合根是 [`apps.fluxdep`](../../../../../apps/fluxdep.py)，`scripts/app/run_fluxdep_gui.py` 只委派 `main(argv)`，見 [ADR-0064](../../../../../docs/adr/0064-process-startup.md)。
+[`app.py`](app.py) 的 `FluxDepGuiBehavior` 組裝 Controller 與 MainWindow，先透過 [`lab.FluxDepGuiLab`](lab.py) 呼叫 registrar，再從 `AnalysisSelection` 開啟目標。`FluxDepGuiLab` 也提供 planner、flux context provider 和 `fluxdep_experiment_types`。Controller 將 provider 交給 AlignmentService 與 FitService，不交給 LoadService。`MainWindow` 把實驗名對照交給 Load 對話框；同一份對照決定 Skip 的接受名單與 Type 預選。Framework 不 import lab。程序的組合根是 [`apps.fluxdep`](../../../../../apps/fluxdep.py)，`scripts/app/run_fluxdep_gui.py` 只委派 `main(argv)`，見 [ADR-0064](../../../../../docs/adr/0064-process-startup.md)。
 
 [`MainWindow`](ui/main_window.py) 把使用者操作交給 [`Controller`](controller.py)。[Services](services/) 是同步、Qt-free 且可獨立呼叫的 state 轉接，不發 bus 事件。純運算共用 `analysis.fluxdep` 與 `analysis.spectrum`。Controller 持有此 app 的 State、services 和 event bus，協調 State 更新後再送事件。[`event_bus.py`](event_bus.py) 定義本 app 的 payload，經 `gui.event_bus.BaseEventBus` 訂閱各 `BasePayload` 子型別。不共用 Measure 的 state、版本或背景工作。
 

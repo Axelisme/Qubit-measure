@@ -15,8 +15,6 @@ from zcu_tools.gui.widgets.load_dialog import LoadDataDialog, LoadLocation
 
 from .native import NativeSpectrumSelection
 
-ONETONE_EXPERIMENTS = frozenset({"onetone/flux_dep", "OneTone/flux"})
-
 
 @dataclass(frozen=True)
 class DeviceChoices:
@@ -32,13 +30,21 @@ class DeviceChoices:
     closed: bool
 
 
+@dataclass(frozen=True)
+class _SourceOptions:
+    filepath: str
+    device: str
+    transpose_axes: bool
+    selection: NativeSpectrumSelection | None
+
+
 class NativeSpectrumDialog(LoadDataDialog):
     """Preview native and Labber spectra with an editable Device combo.
 
     Unique 2-D complex variables and unambiguous native axes are preselected.
     Labber uses the transpose control instead. An invalid preview or device
-    disables submission. Subclasses may add controls and use native_selection
-    and device_name to build their own request.
+    disables submission. Subclasses may add controls and extend the shared
+    source options with their own request fields.
     """
 
     def __init__(
@@ -130,6 +136,7 @@ class NativeSpectrumDialog(LoadDataDialog):
             self._preview_notice = "Not a 2D spectrum"
             return
         self._raw = (projected.signals, source.axes[0].values, source.axes[1].values)
+        self._source_error = self._source_load_error(source)
         self._axis_button.setEnabled(True)
         self._device.setEnabled(True)
 
@@ -194,14 +201,18 @@ class NativeSpectrumDialog(LoadDataDialog):
                 self._source_error = str(error)
             else:
                 self._raw = (spectrum.signals, spectrum.dev_values, spectrum.freqs_mhz)
-                self._source_error = ""
+                self._source_error = self._source_load_error(source)
         self._update_load_eligibility()
         self._render_preview()
+
+    def _source_load_error(self, _source: Container | LabberData) -> str:
+        """Return a subclass-specific load restriction after successful projection."""
+        return ""
 
     def _update_load_eligibility(self) -> None:
         device = self.device_name()
         message = self._source_error
-        if self._raw is not None and device is None:
+        if not message and self._raw is not None and device is None:
             choices = self._device_choices
             if not choices.closed:
                 message = "Enter a device name."
@@ -213,7 +224,7 @@ class NativeSpectrumDialog(LoadDataDialog):
                 message = "The predictor has no devices."
         self._native_error.setText(message)
         self._native_error.setVisible(bool(message))
-        self._ok_button.setEnabled(self._raw is not None and device is not None)
+        self._ok_button.setEnabled(self._raw is not None and not message)
 
     def device_name(self) -> str | None:
         """Return the trimmed name, or None if blank or outside closed choices."""
@@ -237,6 +248,21 @@ class NativeSpectrumDialog(LoadDataDialog):
         if not isinstance(variable, str) or not isinstance(axis, str):
             return None
         return NativeSpectrumSelection(variable, axis)
+
+    def _source_options(self) -> _SourceOptions | None:
+        """Return the submit-ready path and format options, or None if not ready."""
+        device = self.device_name()
+        if device is None or not self._ok_button.isEnabled():
+            return None
+        selection = self.native_selection()
+        if self.is_native_source and selection is None:
+            return None
+        return _SourceOptions(
+            self._filepath,
+            device,
+            not self.is_native_source and self._transpose,
+            selection,
+        )
 
     @property
     def is_native_source(self) -> bool:

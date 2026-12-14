@@ -21,7 +21,7 @@ spectrum's line picker. The Fit page hosts the AnalyzePanel singleton
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -137,12 +137,15 @@ class MainWindow(QMainWindow):
         self,
         ctrl: Controller,
         *,
+        experiment_types: Mapping[str, SpecType] | None = None,
         interactive_runner: BackgroundRunner | None = None,
         search_runner: BackgroundRunner | None = None,
         dialog_presenter: DialogPresenter | None = None,
     ) -> None:
         """Mount views and retain app-owned interactive/search Qt runners.
 
+        experiment_types maps lab run names to Type and supplies the Skip list;
+        None gives a standalone window no matching native run names.
         Both runners become child QObjects. Close requests search cancellation
         and refuses disposal until search_runner drains. Interactive disposal
         then precedes its runner drain. Omitted runners support headless
@@ -151,6 +154,9 @@ class MainWindow(QMainWindow):
         """
         super().__init__()
         self._ctrl = ctrl
+        self._experiment_types = (
+            experiment_types if experiment_types is not None else {}
+        )
         self._dialogs = dialog_presenter or QtDialogPresenter()
         self._project_dialog: EntryDialog | None = None
         self._load_location: LoadLocation | None = None
@@ -597,6 +603,7 @@ class MainWindow(QMainWindow):
                 closed=False,
             ),
             parent=self,
+            experiment_types=self._experiment_types,
             location=self._load_location,
             last_type=self._last_load_type,
         )

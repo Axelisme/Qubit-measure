@@ -493,13 +493,48 @@ def tabs(bar: QTabBar) -> TabObservation:
     return TabObservation(bar.tabText(bar.currentIndex()), tab_captions(bar))
 
 
-def await_tooltip(expected: str, *, target: str, evidence: Path | None) -> str:
-    """After a hover, await the popup with expected Qt text and read its rendering.
+def hover_option(widget: QWidget, value: str, evidence: Path | None) -> str:
+    """Hover a visible option by exact caption and return its rendered tooltip.
+
+    The combo must already be open. A closed popup, unavailable or ambiguous
+    option or missing tooltip raises LookupError. A non-combo raises TypeError.
+    Write a popup-only PNG if given evidence; do not scroll or select the option.
+    """
+    if not isinstance(widget, QComboBox):
+        raise TypeError("hover_option requires QComboBox")
+    view = widget.view()
+    viewport = view.viewport() if view is not None else None
+    model = widget.model()
+    if view is None or viewport is None or model is None or not can_interact(viewport):
+        raise LookupError("Combo has no interactable option popup")
+    visible = viewport.visibleRegion()
+    candidates = []
+    for row in range(widget.count()):
+        if widget.itemText(row) != value:
+            continue
+        index = model.index(row, widget.modelColumn(), widget.rootModelIndex())
+        rect = view.visualRect(index)
+        if not rect.isEmpty() and visible.contains(rect.center()):
+            candidates.append((index, rect.center()))
+    index, point = unique(value, candidates, [str(i.row()) for i, _ in candidates])
+    expected = index.data(Qt.ItemDataRole.ToolTipRole)
+    if not isinstance(expected, str):
+        raise LookupError(f"{value!r} has no tooltip")
+    return hover_tooltip(viewport, point, expected, value, evidence)
+
+
+def hover_tooltip(
+    widget: QWidget, point: QPoint, expected: str, target: str, evidence: Path | None
+) -> str:
+    """Hover widget-local point and read the tooltip rendered by Qt.
 
     expected distinguishes this popup from a still-visible previous one. The
-    return value and optional PNG come only from the visible popup. target names
-    the control in the owner-loop watchdog failure if no matching popup appears.
+    return value and optional evidence PNG come only from the visible popup.
+    target labels watchdog failures. Empty expected raises LookupError.
     """
+    if not expected:
+        raise LookupError(f"{target!r} has no tooltip")
+    input.mouse_hover(widget, point)
     qt_until(
         lambda: QToolTip.isVisible() and QToolTip.text() == expected,
         label=f"tooltip after hovering {target!r}",

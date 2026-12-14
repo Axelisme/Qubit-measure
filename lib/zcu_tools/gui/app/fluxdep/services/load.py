@@ -112,6 +112,7 @@ class LoadService:
             if "metadata" in source.docs:
                 snapshot = device_snapshot_from_container(source)
                 if snapshot is not None:
+                    # ADR-0072: Load keeps all recorded numeric instruments, not only the swept one.
                     snapshots = {
                         name: DeviceSnapshotValue(value=value.value, unit=value.unit)
                         for name, value in snapshot_numeric_values(snapshot).items()

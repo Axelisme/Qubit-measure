@@ -17,6 +17,7 @@ from zcu_tools.resources.predictor_file import (
     save_predictor_file,
 )
 
+from tests._lab import synthetic_lab
 from tests.gui._user_input import ComponentDriver
 from tests.gui._user_input.menus import deliver_file_choice
 from tests.gui.app.analysis_project._native import native_spectrum_file
@@ -46,12 +47,12 @@ def folder_with_one_tones_and_predictor(analysis_target, tmp_path) -> Path:
     )
     runs = tmp_path / "runs"
     runs.mkdir()
-    native_spectrum_file(runs / "a-two.h5", {}, experiment="twotone/flux_dep")
+    native_spectrum_file(runs / "a-two.h5", {}, experiment="synthetic/two")
     first_one = runs / "b-one"
     first_one.mkdir()
-    native_spectrum_file(first_one / "data.h5", {}, experiment="OneTone/flux")
-    native_spectrum_file(runs / "c-two.h5", {}, experiment="TwoTone/flux")
-    return native_spectrum_file(runs / "d-one.h5", {}, experiment="onetone/flux_dep")
+    native_spectrum_file(first_one / "data.h5", {}, experiment="synthetic/one-old")
+    native_spectrum_file(runs / "c-two.h5", {}, experiment="synthetic/two-old")
+    return native_spectrum_file(runs / "d-one.h5", {}, experiment="synthetic/one")
 
 
 def _select_predictor(driver: ComponentDriver, evidence: Path) -> None:
@@ -91,7 +92,10 @@ def test_predictor_and_folder_resume_are_driven_through_visible_controls(
 ):
     monkeypatch.chdir(tmp_path)
     evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
-    window = MainWindow(Controller(DispersiveState(analysis_target)))
+    window = MainWindow(
+        Controller(DispersiveState(analysis_target)),
+        experiments=synthetic_lab().dispersive_experiments,
+    )
     window.show()
     qapp.processEvents()
     driver = ComponentDriver(window)
@@ -116,7 +120,7 @@ def test_predictor_and_folder_resume_are_driven_through_visible_controls(
         )
         dialog.screenshot(evidence / "06-first-one-tone.png")
         assert dialog.observe(object_name="load.position").text == "2 / 4"
-        assert "OneTone/flux" in dialog.observe(object_name="load.info").text
+        assert "synthetic/one-old" in dialog.observe(object_name="load.info").text
         _choose_onetone_device(dialog, evidence)
         dialog.click("OK")
         driver.screenshot(evidence / "07-source-loaded.png")

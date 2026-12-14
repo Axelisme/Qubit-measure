@@ -220,8 +220,9 @@ class PipelineStage:
     name is an internal unique node ID, not a spectrum identifier. version_key
     names a counter in State's VersionTable; version records its captured value.
     inputs names direct upstream nodes in the same snapshot. label is the
-    human-readable downstream invalidation target; reason describes a changed
-    input. Multiple per-spectrum mask nodes reuse the global selection counter.
+    human-readable downstream invalidation target. reason describes a changed
+    input using its identity, while display_reason overrides it in the GUI.
+    Multiple per-spectrum mask nodes reuse the global selection counter.
     """
 
     name: str
@@ -230,6 +231,7 @@ class PipelineStage:
     inputs: tuple[str, ...]
     label: str
     reason: str
+    display_reason: str | None = None
 
 
 @dataclass
@@ -678,7 +680,8 @@ class FluxDepState:
                         self.version.get(alignment),
                         (),
                         f"alignment of {name}",
-                        f"{display_name} re-aligned",
+                        f"{name} re-aligned",
+                        display_reason=f"{display_name} re-aligned",
                     ),
                     PipelineStage(
                         points,
@@ -686,7 +689,8 @@ class FluxDepState:
                         self.version.get(points),
                         (alignment,),
                         f"points of {name}",
-                        f"points of {display_name} changed",
+                        f"points of {name} changed",
+                        display_reason=f"points of {display_name} changed",
                     ),
                     PipelineStage(
                         mask,
@@ -756,12 +760,19 @@ class FluxDepState:
 
     @property
     def fit_stale_reasons(self) -> list[str]:
-        """Changed search inputs from the recorded graph, or [] without a result.
+        """Return root changes for GUI display, or [] without a result.
 
-        Reasons describe root changes, not every transitively invalid node.
-        Reads current counters against the recorded graph, so removals and
-        same-name reloads cannot make an old result fresh. Active is not an input.
+        Uses shortened spectrum display names. Reads current counters against
+        the recorded graph, so removals and reloads cannot make a result fresh.
         """
+        return self._fit_stale_reasons(use_display_names=True)
+
+    @property
+    def fit_stale_identity_reasons(self) -> list[str]:
+        """Return root changes for errors, using full identities, or [] without a result."""
+        return self._fit_stale_reasons(use_display_names=False)
+
+    def _fit_stale_reasons(self, *, use_display_names: bool) -> list[str]:
         self._assert_owner()
         affected: set[str] = set()
         reasons: list[str] = []
@@ -769,7 +780,11 @@ class FluxDepState:
             upstream_changed = any(name in affected for name in stage.inputs)
             changed = self.version.get(stage.version_key) != stage.version
             if changed and not upstream_changed:
-                reasons.append(stage.reason)
+                reasons.append(
+                    (stage.display_reason or stage.reason)
+                    if use_display_names
+                    else stage.reason
+                )
             if changed or upstream_changed:
                 affected.add(stage.name)
         return list(dict.fromkeys(reasons))

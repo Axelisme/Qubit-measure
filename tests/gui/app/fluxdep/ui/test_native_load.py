@@ -14,10 +14,12 @@ from zcu_tools.datafile import Axis, load, save
 from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 from zcu_tools.gui.app.fluxdep.ui.load_dialog import LoadSpectrumDialog
 
+from tests._lab import synthetic_lab
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.analysis_project._native import native_spectrum_file
 
 _DEVICES = DeviceChoices((), "unnamed_device", closed=False)
+_EXPERIMENT_TYPES = synthetic_lab().fluxdep_experiment_types
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +32,7 @@ def chooser_cwd(tmp_path, monkeypatch):
 def native_dialog(qapp, tmp_path):
     """Show a standalone dialog with the default device for an empty collection."""
     path = native_spectrum_file(tmp_path / "valid.h5", None)
-    dialog = LoadSpectrumDialog({}, _DEVICES)
+    dialog = LoadSpectrumDialog({}, _DEVICES, experiment_types=_EXPERIMENT_TYPES)
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -90,6 +92,19 @@ def test_native_read_failure_disables_submission_and_recovers(native_dialog, tmp
     assert driver.observe(object_name="native_device").text == "unnamed_device"
 
 
+def test_empty_native_axis_keeps_ok_disabled(native_dialog, tmp_path):
+    driver, _ = native_dialog
+    path = native_spectrum_file(tmp_path / "empty.h5", None, device_points=0)
+    evidence = Path(os.environ.get("FLUXDEP_NATIVE_EVIDENCE", str(tmp_path)))
+    driver.enter_text(object_name="load.file", value=path.name, commit=False)
+    driver.press_key(Qt.Key.Key_Tab, object_name="load.file")
+    driver.screenshot(evidence / "empty-native-axis.png")
+    assert not driver.observe("OK").enabled
+    error = driver.observe(object_name="native_input_error")
+    assert error.visible
+    assert "empty axis" in error.text
+
+
 def test_native_unique_preselection_and_ambiguous_manual_selection(qapp, tmp_path):
     unique = native_spectrum_file(tmp_path / "unique.h5", None)
     container = load(unique)
@@ -98,7 +113,7 @@ def test_native_unique_preselection_and_ambiguous_manual_selection(qapp, tmp_pat
         ambiguous,
         replace(container, vars={**container.vars, "second": container.vars["signal"]}),
     )
-    dialog = LoadSpectrumDialog({}, _DEVICES)
+    dialog = LoadSpectrumDialog({}, _DEVICES, experiment_types=_EXPERIMENT_TYPES)
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -161,7 +176,7 @@ def test_native_axis_ambiguity_requires_explicit_choice(qapp, tmp_path):
         ),
         replace=True,
     )
-    dialog = LoadSpectrumDialog({}, _DEVICES)
+    dialog = LoadSpectrumDialog({}, _DEVICES, experiment_types=_EXPERIMENT_TYPES)
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -197,28 +212,30 @@ def mixed_runs(tmp_path, spectrum_hdf5) -> Path:
     group.mkdir(parents=True)
     outside = tmp_path / "outside"
     outside.mkdir()
-    native_spectrum_file(outside / "hidden.h5", None, experiment="OneTone/flux")
+    native_spectrum_file(outside / "hidden.h5", None, experiment="synthetic/one-old")
     (runs / "a-link").symlink_to(outside, target_is_directory=True)
     (runs / "note.txt").touch()
     other = native_spectrum_file(runs / "a-other.h5", None, experiment="T1")
     native_spectrum_file(
         group / "a-one.h5",
         None,
-        experiment="onetone/flux_dep",
+        experiment="synthetic/one",
         point="q1",
         started_at="2026-12-15T12:00:00+00:00",
     )
-    native_spectrum_file(group / "b-two.H5", None, experiment="TwoTone/flux")
+    native_spectrum_file(group / "b-two.H5", None, experiment="synthetic/two-old")
     save(runs / "c-no-metadata.h5", replace(load(other), docs={}))
     copyfile(spectrum_hdf5[0], runs / "d-labber.hdf5")
-    native_spectrum_file(runs / "e-two.hdf5", None, experiment="twotone/flux_dep/freq")
+    native_spectrum_file(runs / "e-two.hdf5", None, experiment="synthetic/two-freq")
     return runs
 
 
 def test_folder_browse_filters_native_runs_and_can_visit_every_file(
     qapp, tmp_path, mixed_runs
 ):
-    dialog = LoadSpectrumDialog({}, _DEVICES, last_type="OneTone")
+    dialog = LoadSpectrumDialog(
+        {}, _DEVICES, experiment_types=_EXPERIMENT_TYPES, last_type="OneTone"
+    )
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -243,7 +260,7 @@ def test_folder_browse_filters_native_runs_and_can_visit_every_file(
         driver.press_key(Qt.Key.Key_Tab, object_name="load.file")
         check_file(2, "b-group/a-one.h5", "folder-first", "OneTone")
         info = driver.observe(object_name="load.info").text
-        assert "onetone/flux_dep" in info and "point q1" in info
+        assert "synthetic/one" in info and "point q1" in info
         assert "2026-12-15T12:00:00+00:00" in info
         assert not driver.observe(object_name="load.axes").enabled
         assert driver.observe("OK").enabled

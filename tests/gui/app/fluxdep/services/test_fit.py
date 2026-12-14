@@ -374,7 +374,7 @@ def test_capture_search_fast_fails_without_points(tiny_database):
 def test_show_keeps_search_capture_frame_after_alignment_and_source_publication(shift):
     state = FluxDepState()
     entry = SpectrumEntry(
-        name="same-spectrum",
+        name="/A/R/data.h5",
         spec_type="TwoTone",
         raw=SpectrumData(
             dev_values=np.array([0.0, 0.2]),
@@ -429,7 +429,7 @@ def test_show_keeps_search_capture_frame_after_alignment_and_source_publication(
         record()
         assert "Outdated" not in expect_frame([0.2, 0.3], 0.25, [0.0, 0.2], [3.0, 4.0])
         ctrl.set_alignment(entry.name, 0.6 + shift, -0.4 + shift)
-        assert "Outdated: same-spectrum re-aligned" in expect_frame(
+        assert "Outdated: R/data.h5 re-aligned" in expect_frame(
             [0.2, 0.3], 0.25, [0.0, 0.2], [3.0, 4.0]
         )
         # Source changes cannot rewrite the recorded background or calibration.
@@ -466,6 +466,25 @@ def test_export_params_fast_fails_without_result(tmp_path):
     assert caught.value.reason_code == "no_fit_result"
     assert not path.exists()
     assert st.version.snapshot() == before
+
+
+def test_export_params_stale_error_distinguishes_matching_display_names():
+    state = FluxDepState()
+    identities = ("/A/R/data.h5", "/B/R/data.h5")
+    for identity in identities:
+        state.put_spectrum(_aligned_entry_with_points(identity, [0.1], [4.5]))
+    state.set_fit_result((5.0, 1.2, 0.4))
+    ctrl = Controller(state)
+    try:
+        for identity in identities:
+            ctrl.set_alignment(identity, 0.1, 0.6)
+        with pytest.raises(FailedPreconditionError) as caught:
+            FitService(state).export_params()
+        assert caught.value.reason_code == "fit_stale"
+        for identity in identities:
+            assert f"{identity} re-aligned" in str(caught.value)
+    finally:
+        ctrl.interactive.dispose()
 
 
 def test_export_params_fast_fails_without_aligned(tmp_path):

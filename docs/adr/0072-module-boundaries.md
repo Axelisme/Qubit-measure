@@ -256,13 +256,13 @@ Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`s
 
 ### Lab 定義與組合根
 
-**規則。** Lab 擁有宣告與模組佈局。唯一入口 `zcu_lab.assembly.lab_definitions()` 回傳 frozen `LabDefinitions`，只取得宣告，不註冊 components、不開 entry、不啟動 GUI 或 MCP。Lab 從已安裝的 `zcu_lab` 與 `zcu_tools` 定位 package roots，並提供 reload 邊界和額外 logging namespaces。九個欄位見 [Lab 組裝與註冊](../../zcu_lab/README.md#lab-組裝與註冊)。Framework 的四個入口各自擁有只含所需欄位的 Protocol：
+**規則。** Lab 擁有宣告與模組佈局。唯一入口 `zcu_lab.assembly.lab_definitions()` 回傳 frozen `LabDefinitions`，只取得宣告，不註冊 components、不開 entry、不啟動 GUI 或 MCP。Lab 從已安裝的 `zcu_lab` 與 `zcu_tools` 定位 package roots，並提供 reload 邊界和額外 logging namespaces。欄位見 [Lab 組裝與註冊](../../zcu_lab/README.md#lab-組裝與註冊)。Framework 的四個入口各自擁有只含所需欄位的 Protocol：
 
 | 入口 | Protocol owner（省略 `zcu_tools` 前綴） | 欄位 |
 | --- | --- | --- |
 | Measure GUI | `gui.app.measure.lab.MeasureGuiLab` | `register_components`、`register_experiments`、`templates`、`workflow_attachments`、`catalog_reload_policy` |
-| Fluxdep GUI | `gui.app.fluxdep.lab.FluxDepGuiLab` | `register_components`、`fluxdep_export_planner`、`component_flux_context_provider` |
-| Dispersive GUI | `gui.app.dispersive.lab.DispersiveGuiLab` | `register_components` |
+| Fluxdep GUI | `gui.app.fluxdep.lab.FluxDepGuiLab` | `register_components`、`fluxdep_export_planner`、`component_flux_context_provider`、`fluxdep_experiment_types` |
+| Dispersive GUI | `gui.app.dispersive.lab.DispersiveGuiLab` | `register_components`、`dispersive_experiments` |
 | Measure MCP | `mcp.measure.lab.MeasureMcpLab` | `register_components`、`recipes` |
 
 Lab 的 `register_experiments` 可接收選填 `record_source`，在 Registry 接受 Adapter 後交付該 key 和直接宣告常量或 factory 的模組。值與來源取自同一模組，不經 re-export、不讀 Run，也不另維護來源表。
@@ -374,13 +374,16 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 ### Device snapshot 標量的解讀 owner
 
-**規則。** `device` 擁有 acquisition snapshot 到 `DeviceScalar(value, unit)` 的解讀。`device.snapshot_scalar_values` 讀指名的儀器，`device.snapshot_numeric_values` 讀全部帶有限數值的儀器。`analysis.flux` 擁有換算時的單位比對，apps 不解讀 driver settings 或 cfg。
+**規則。** `device` 擁有 acquisition snapshot 到 `DeviceScalar(value, unit)` 的解讀。`device.snapshot_scalar_values` 讀指名的儀器，`device.snapshot_numeric_values` 讀全部帶有限數值的儀器。Fluxdep Load 用後者保存每台有有限數值的儀器，不限於被掃儀器。`analysis.flux` 擁有換算時的單位比對，apps 不解讀 driver settings 或 cfg。
 
 **例子。** 指名讀取時，名稱缺席不回傳該鍵，名稱在但沒有有限數值則報錯。讀全部時，缺值、非數值、bool 或非有限數值都略過。兩種讀法都把缺單位視為 `native`，讀取的數值項帶無效單位就報錯並指名。詳細契約見 [Device README](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)。
 
-**邊界。** Fluxdep Load 保存全部數值型儀器，不比對 component 單位。換算時，被掃儀器的值來自掃描軸，不重加 snapshot 值。其他儀器只在參與換算時比對單位；單位須完全相同，`native` 只等於 `native`，不換算。整份 snapshot 未記錄不等於已記錄但個別儀器缺席；個別缺席依 [[0082]] 貢獻 0。
+**邊界。** 這是 device 與呼叫模組之間的長期分工。Fluxdep Load 不比對 component 單位。換算時，被掃儀器的值來自掃描軸，不重加 snapshot 值。其他儀器只在參與換算時比對單位；單位須完全相同，`native` 只等於 `native`，不換算。整份 snapshot 未記錄不等於已記錄但個別儀器缺席；個別缺席依 [[0082]] 貢獻 0。
 
-**依據。** Advisor 於 2026-10-27 依同日使用者授權「C也是，可以直接派」代裁，未見使用者覆核這項分工的紀錄。原裁決未附入庫討論，見 Git `257e8cc3a`。
+**否決的選項。**
+- 替 `snapshot_scalar_values` 加上「全部儀器」模式。同一函式收到同一份含非數值項的 snapshot，會因模式不同而在報錯與略過之間切換。
+
+**依據。** 指名解讀的分工由 advisor 於 2026-10-27 代裁，使用者未覆核，見 Git `257e8cc3a`。讀取全部數值儀器由使用者 2026-12-14 在 fluxdep 載入改版中裁定，使用者 2026-12-15 確認實作規格。原始討論未入庫。
 
 ### 模組之間的合作
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from zcu_tools.analysis.flux import ComponentFluxContext
 from zcu_tools.cfg_model import TemplateDef
@@ -16,6 +17,9 @@ from zcu_tools.gui.catalog_loader import SourcePackage
 from zcu_tools.mcp.measure.recipe_api import RecipeDeclaration
 from zcu_tools.resources.entry.registry import ComponentRegistry
 from zcu_tools.resources.entry.schema import ComponentSchema
+
+if TYPE_CHECKING:
+    from zcu_tools.gui.app.fluxdep.state import SpecType
 
 
 def empty_components(registry: ComponentRegistry) -> None:
@@ -47,6 +51,7 @@ class SyntheticLab[C]:
 
     Fields follow the corresponding framework entry protocols. Export and flux
     context providers default to None because empty labs have no component policy.
+    The spectrum chooser names match only synthetic runs.
     """
 
     register_components: Callable[[ComponentRegistry], None] = empty_components
@@ -62,6 +67,18 @@ class SyntheticLab[C]:
     component_flux_context_provider: (
         Callable[[ComponentSchema], ComponentFluxContext] | None
     ) = None
+    fluxdep_experiment_types: Mapping[str, SpecType] = field(
+        default_factory=lambda: {
+            "synthetic/one": "OneTone",
+            "synthetic/one-old": "OneTone",
+            "synthetic/two": "TwoTone",
+            "synthetic/two-old": "TwoTone",
+            "synthetic/two-freq": "TwoTone",
+        }
+    )
+    dispersive_experiments: frozenset[str] = frozenset(
+        {"synthetic/one", "synthetic/one-old"}
+    )
 
 
 def synthetic_lab(registry: Registry | None = None) -> SyntheticLab[None]:

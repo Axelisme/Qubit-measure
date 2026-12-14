@@ -10,21 +10,24 @@ from tempfile import TemporaryDirectory
 
 import pytest
 from qtpy.QtCore import Qt
-from qtpy.QtWidgets import QComboBox, QFileDialog, QPushButton
 from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 from zcu_tools.gui.app.fluxdep.ui.load_dialog import LoadSpectrumDialog
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
+from tests._lab import synthetic_lab
 from tests.gui._user_input import ComponentDriver
 
 _INHERIT_IDENTITY = "/datasets/entry/previous-run/data.h5"
 _INHERIT_DISPLAY = "previous-run/data.h5"
 _DEVICES = DeviceChoices((), "unnamed_device", closed=False)
+_EXPERIMENT_TYPES = synthetic_lab().fluxdep_experiment_types
 
 
 @pytest.fixture
 def dialog(qapp):
-    d = LoadSpectrumDialog({_INHERIT_IDENTITY: (0.5, 1.5)}, _DEVICES)
+    d = LoadSpectrumDialog(
+        {_INHERIT_IDENTITY: (0.5, 1.5)}, _DEVICES, experiment_types=_EXPERIMENT_TYPES
+    )
     yield d
     # Retire focus/signals while the Python dialog is still owned by this fixture.
     d.close()
@@ -41,7 +44,11 @@ def preview_dialog(qapp, spectrum_hdf5, monkeypatch):
         context.chdir(directory)
         filename = Path("spectrum with spaces.hdf5")
         copyfile(spectrum_hdf5[0], filename)
-        d = LoadSpectrumDialog({"existing.hdf5": (0.5, 1.5)}, _DEVICES)
+        d = LoadSpectrumDialog(
+            {_INHERIT_IDENTITY: (0.5, 1.5)},
+            _DEVICES,
+            experiment_types=_EXPERIMENT_TYPES,
+        )
         try:
             yield d, filename
         finally:
@@ -137,6 +144,14 @@ def test_add_spectrum_offers_only_aligned_or_seeded_inheritance(
         driver.screenshot(evidence / "inheritance-none.png")
         driver.click("(none)")
         driver.screenshot(evidence / "inheritance-options.png")
+        assert (
+            driver.hover_option(
+                "(none)",
+                _INHERIT_DISPLAY,
+                evidence=evidence / "inheritance-tooltip.png",
+            )
+            == _INHERIT_IDENTITY
+        )
         driver.press_key(Qt.Key.Key_Escape)
         driver.choose_option("(none)", _INHERIT_DISPLAY)
         assert driver.observe(_INHERIT_DISPLAY).text == _INHERIT_DISPLAY
@@ -157,32 +172,28 @@ def test_builds_with_no_file(dialog):
     assert not ComponentDriver(dialog).observe("OK").enabled
 
 
-def test_inherit_dropdown_exposes_the_identity_as_an_option_tooltip(dialog):
-    inherit = next(
-        c for c in dialog.findChildren(QComboBox) if c.findText("(none)") >= 0
-    )
-    items = [inherit.itemText(i) for i in range(inherit.count())]
-    assert items == ["(none)", _INHERIT_DISPLAY]
-    assert inherit.itemData(1, Qt.ItemDataRole.ToolTipRole) == _INHERIT_IDENTITY
-    # default selection is (none) → None
-    assert inherit.currentData() is None
-
-
-def test_result_request_reflects_choices(dialog, qapp, spectrum_hdf5, monkeypatch):
-    filepath = spectrum_hdf5[0]
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **kw: (filepath, ""))
-    buttons = dialog.findChildren(QPushButton)
-    next(b for b in buttons if b.text() == "File…").click()
+def test_load_choices_accept_an_edited_device_name(preview_dialog, tmp_path):
+    dialog, filename = preview_dialog
+    evidence = Path(os.environ.get("FLUXDEP_SPECTRUM_EVIDENCE", str(tmp_path)))
     dialog.show()
-    qapp.processEvents()
     driver = ComponentDriver(dialog)
+    driver.resize_window(1100, 700)
+    driver.screenshot(evidence / "device-initial.png")
+    driver.choose_file(
+        "File…",
+        filename,
+        chooser_title="Load spectrum",
+        evidence=evidence / "device-chooser.png",
+    )
+    assert driver.text_input(object_name="load.file").text == str(Path.cwd() / filename)
+    assert driver.observe(object_name="load.type").text == "TwoTone"
+    assert driver.observe(object_name="native_device").text == "unnamed_device"
+    driver.screenshot(evidence / "device-default.png")
     driver.choose_option("(none)", _INHERIT_DISPLAY)
-    driver.click("Axis: X=Flux, Y=Frequency")
-
-    req = dialog.result_request()
-    assert req is not None
-    assert req.filepath == filepath
-    assert req.spec_type == "TwoTone"
-    assert req.device == "unnamed_device"
-    assert req.transpose_axes is True
-    assert req.inherit_from == _INHERIT_IDENTITY
+    driver.enter_text(object_name="load.device.text", value="bias", commit=False)
+    assert driver.observe(_INHERIT_DISPLAY).visible
+    assert driver.observe(object_name="native_device").text == "bias"
+    assert driver.observe("OK").enabled
+    driver.screenshot(evidence / "device-edited.png")
+    driver.click("OK")
+    assert not driver.visible().widgets
