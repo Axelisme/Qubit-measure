@@ -65,7 +65,7 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 兩個 B2 列保留 4→1 與 6→3 同浴躍遷，覆蓋相干轉移。包絡與 tone 數同時改變，不作單因子對照。
 
-**缺口。** B3 補連續 flux，包括 `adiabatic_map` 的無 drive 路徑和 `flux_dop853` 的帶 drive 路徑。單體長序列未覆蓋 100／200-gate 尾端，FTF 未覆蓋深序列、配對比例與 cache 攤提。少數選定耦合和雙側失諧不構成 gain 或 detuning 掃描。讀出轉移及 ADC 取樣不在演化庫。
+**缺口。** 單體長序列未覆蓋 100／200-gate 尾端，FTF 未覆蓋深序列、配對比例與 cache 攤提。少數選定耦合和雙側失諧不構成 gain 或 detuning 掃描。讀出轉移及 ADC 取樣不在演化庫。
 
 ## Family 優勢場景
 

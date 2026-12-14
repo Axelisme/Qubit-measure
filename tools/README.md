@@ -986,8 +986,10 @@ not one apply call's cost. Missing diagnostics are errors, not zeros.
 ### Fixed scenarios, companions and reference cache
 
 `family_pareto_scenarios.py` owns the scene producer CLI and historical scans.
-`family_pareto_features.py` converts physical pulses on a fixed `ModelSource`
-into a `TimelineBatch`. Each pulse names a port and an energy-state pair.
+`family_pareto_features.py` converts physical pulses on a `ModelSource` into a
+`TimelineBatch`. An optional waveform supplies absolute flux samples; its source
+must supply the exact Hamiltonian expansion. The scheduled flux level still sets
+the bath and calibrates the tones. Each pulse names a port and an energy-state pair.
 It gives the co-rotating matrix-element magnitude in GHz at unit envelope,
 carrier detuning from that energy gap, absolute phase at shot t=0, ns support,
 and a pulse-local envelope. Overlapping pulses add; uncovered support is idle.
@@ -995,8 +997,8 @@ A scan supplies the full shot at each point, with the same number of pulse
 slots and the same port per slot. Points do not carry state to one another.
 `family_pareto_feature_scenes.py` declares the Purcell-on single and integer
 sequences and obtains their sources directly from `SingleFluxoniumModel`.
-`family_pareto_ftf_scenes.py` declares the Purcell-on mixed FTF sequence and both
-B2 common-bath witnesses on the fixed joint model. See the
+`family_pareto_ftf_scenes.py` declares the Purcell-on mixed FTF sequence and the
+common-bath witnesses at fixed and continuous flux. See the
 [data README](data/family_pareto/README.md#場景範圍) for their coordinates.
 `family_pareto_scene_builders.py` owns historical single/integer model
 construction, public program compilation, source detachment and support-based
