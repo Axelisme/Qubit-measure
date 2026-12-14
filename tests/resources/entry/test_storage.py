@@ -154,9 +154,7 @@ def test_symlinked_project_roots_use_the_real_output_and_records_trees(
     assert any((real_database / "sample" / "runs" / "run1" / "figures").glob("*.png"))
     assert any((real_result / "sample" / "figures").glob("*.png"))
     assert entry.ledger.get(event.id).event == event
-    assert ResultEntry.read_events_snapshot("sample", result_root=real_result) == (
-        event,
-    )
+    assert captured.ledger.read_events_snapshot() == (event,)
 
 
 def test_recorded_run_without_point_uses_global_figure_directory(

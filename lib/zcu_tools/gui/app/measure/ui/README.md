@@ -179,9 +179,10 @@ shutdown, the controller cancels and drains the scan before the window detaches
 the browser's subscription. After a drain timeout, the user can explicitly
 force teardown without a completed drain (ADR-0066).
 Unenumerable Database items appear beside the filters as Cannot index, with
-entry, rejected path and reason in the tooltip. With a bound Database but no runs,
-a broken `result` appears there once, under its own name. Issues do not hide
-healthy runs.
+the entry, rejected path and reason in the tooltip. Issues do not hide healthy runs.
+The Identity section displays saved metadata for the selected run. Without
+readable metadata, identity fields and time stay unknown, but saved figures
+and analysis remain available.
 The navigation tree starts with entries, then experiment → point → run or
 point → experiment → run. Both orders share focus history and keep entries
 isolated even when experiment, point and run names match. Group galleries show

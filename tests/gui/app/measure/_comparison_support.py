@@ -23,7 +23,6 @@ def saved_run(
         point=name,
         roles={},
         at=None,
-        registered=False,
         run_path=path,
         data_path=None,
         figure_paths=(),
