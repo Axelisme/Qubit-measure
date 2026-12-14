@@ -18,7 +18,11 @@ from zcu_tools.simulate.boundary import (
 )
 from zcu_tools.simulate.evolution import Engine
 from zcu_tools.simulators.ftf.config import FTFSettings, parse_ftf
-from zcu_tools.simulators.ftf.environment import FTFModelFacts, plan_template
+from zcu_tools.simulators.ftf.environment import (
+    FTFModelFacts,
+    FTFTemplatePlan,
+    plan_template,
+)
 
 from tests.core._simulation import TIME_BASE, single_point_template, ticks
 from tests.program._profiles import profile_soccfg
@@ -75,12 +79,17 @@ def reset_settings(*, delay_ns: float = 0.0) -> FTFSettings:
 
 
 def reset_template(
-    hold_ns: float, *, sudden: bool = False, settling_ns: float = 0.0
+    hold_ns: float,
+    *,
+    sudden: bool = False,
+    settling_ns: float = 0.0,
+    observe_park: bool = False,
 ) -> TimelineTemplate:
-    """Ramp for 8 ns, park at f1=0.4, return to 0.5, then settle before DC readout.
+    """Ramp for 8 ns, park at f1=0.4, then return to 0.5.
 
-    The constant-envelope control instead jumps to park at t=0 and back at the
-    same terminal time, so it has at least as much relaxation time at park.
+    Put the observation just before the return when measuring the park state.
+    Otherwise observe after return and settling. The sudden control jumps to
+    park at t=0 and back after the corresponding ramp-and-hold interval.
     """
     ramp_ns = 8.0
     end_ns = 2 * ramp_ns + hold_ns
@@ -90,7 +99,8 @@ def reset_template(
     envelope = None if sudden else PulseEnvelope(2688, tuple(values.astype(complex)))
     end_us = end_ns / 1000
     flux = PulseEvent(4, ticks(0.0), ticks(end_us), 0.0, 0.0, -0.1, envelope)
-    readout_ticks = ticks(end_us) + ticks(settling_ns / 1000)
+    readout_ns = ramp_ns + hold_ns if observe_park else end_ns + settling_ns
+    readout_ticks = ticks(readout_ns / 1000)
     readout = PulseEvent(0, readout_ticks, ticks(0.008), 6000.0, 0.0, 0.1)
     window = ReadoutWindow(
         0, 0, 4, TIME_BASE.period_ticks(1000.0), (readout_ticks,), (6000.0,), (0.0,)
@@ -100,9 +110,22 @@ def reset_template(
             (),
             (flux, readout),
             (window,),
-            readout_ticks + ticks(0.008),
+            max(ticks(end_us), readout_ticks + ticks(0.008)),
             time_base=TIME_BASE,
         )
+    )
+
+
+def plan_reset(
+    settings: FTFSettings, facts: FTFModelFacts, template: TimelineTemplate
+) -> FTFTemplatePlan:
+    return plan_template(
+        settings,
+        snapshot(),
+        template,
+        soccfg=profile_soccfg("ftf"),
+        facts=facts,
+        time_base=TIME_BASE,
     )
 
 
@@ -112,15 +135,13 @@ def evolve_reset(
     hold_ns: float,
     *,
     sudden: bool = False,
+    observe_park: bool = False,
 ) -> NDArray[np.complex128]:
-    """Return the terminal density in the snapshot's DC energy basis."""
-    plan = plan_template(
+    """Return the observation density in the snapshot's DC energy basis."""
+    plan = plan_reset(
         settings,
-        snapshot(),
-        reset_template(hold_ns, sudden=sudden),
-        soccfg=profile_soccfg("ftf"),
-        facts=facts,
-        time_base=TIME_BASE,
+        facts,
+        reset_template(hold_ns, sudden=sudden, observe_park=observe_park),
     )
     engine = Engine(1)
     try:
@@ -139,6 +160,13 @@ def park_reference(facts: FTFModelFacts) -> tuple[NDArray[np.float64], float]:
     return weights, float(1 / (rates[0, 1] + rates[1, 0]))
 
 
+def park_ground_population(rho: NDArray[np.complex128], facts: FTFModelFacts) -> float:
+    """Project a DC-basis density onto the physical park ground state."""
+    dc = facts.source.model((0, 0, 0)).eigenvectors
+    park_ground = dc.conj().T @ facts.source.model((-100, 0, 0)).eigenvectors[:, 0]
+    return float(np.vdot(park_ground, rho @ park_ground).real)
+
+
 def test_cosine_reset_long_hold_approaches_park_gibbs_above_dc_equilibrium() -> None:
     settings = reset_settings()
     facts = FTFModelFacts(settings, snapshot())
@@ -149,18 +177,16 @@ def test_cosine_reset_long_hold_approaches_park_gibbs_above_dc_equilibrium() -> 
     dc_ground = facts.joint.initial_state().density[0, 0].real
     # Round every hold to the public 2-ns flux grid, not an internal solver step.
     holds = 2 * np.rint(np.array([0.0, 1.0, 12.0]) * park_t1_ns / 2)
-    densities = [evolve_reset(settings, facts, float(hold)) for hold in holds]
-    ground = np.array([rho[0, 0].real for rho in densities])
-    # Both ramps can relax the state. The same return ramp applies an affine
-    # population map after each hold, so it does not change the park time
-    # constant measured between the no-hold and long-hold endpoints.
-    expected_short = ground[-1] + (ground[0] - ground[-1]) * np.exp(
-        -holds[1] / park_t1_ns
-    )
-    assert ground[1] == pytest.approx(expected_short, abs=5e-3)
+    densities = [
+        evolve_reset(settings, facts, float(hold), observe_park=True) for hold in holds
+    ]
+    ground = np.array([park_ground_population(rho, facts) for rho in densities])
+    # Use the arrival state at park, since relaxation on the outbound ramp
+    # can change it. Do not infer park Gibbs weights through the return ramp.
+    expected = weights[0] + (ground[0] - weights[0]) * np.exp(-holds[1:] / park_t1_ns)
+    np.testing.assert_allclose(ground[1:], expected, atol=5e-3, rtol=0)
     assert np.all(np.diff(ground) > 0.05)
     assert ground[-1] > dc_ground + 0.2
-    assert ground[-1] == pytest.approx(weights[0], abs=5e-3)
     for rho in densities:
         np.testing.assert_allclose(np.trace(rho), 1.0, atol=1e-10, rtol=0)
         np.testing.assert_allclose(rho, rho.conj().T, atol=1e-10, rtol=0)
@@ -173,26 +199,22 @@ def test_delayed_cosine_reset_retains_constant_park_relaxation(delay_ns: float) 
     facts = FTFModelFacts(settings, snapshot())
     weights, park_t1_ns = park_reference(facts)
     hold_ns = float(2 * np.rint(12 * park_t1_ns / 2))
-    plan = plan_template(
-        settings,
-        snapshot(),
-        reset_template(hold_ns, settling_ns=8.0),
-        soccfg=profile_soccfg("ftf"),
-        facts=facts,
-        time_base=TIME_BASE,
-    )
+    returned = plan_reset(settings, facts, reset_template(hold_ns, settling_ns=8.0))
     # The delayed return must finish before the DC readout observation.
-    waveform = plan.batch.flux_waveform
+    waveform = returned.batch.flux_waveform
     assert waveform is not None
     np.testing.assert_array_equal(waveform.flux[-1], facts.joint.dc_flux)
-    assert waveform.time_ns[-1] < plan.batch.end_ns[0]
+    assert waveform.time_ns[-1] < returned.batch.end_ns[0]
+    parked = plan_reset(settings, facts, reset_template(hold_ns, observe_park=True))
     engine = Engine(1)
     try:
-        result = routing.evolve(engine, plan.source, (plan.batch,))
+        result = routing.evolve(engine, parked.source, (parked.batch,))
     finally:
         engine.close()
     # A long constant park thermalizes even when its ramp ends between samples.
-    assert result.densities[0, 0, 0].real == pytest.approx(weights[0], abs=5e-3)
+    assert park_ground_population(result.densities[0], facts) == pytest.approx(
+        weights[0], abs=5e-3
+    )
     assert result.paths.segments_by_kernel["t4"] > 0
 
 
@@ -210,5 +232,6 @@ def test_sudden_reset_returns_rotated_park_gibbs_not_adiabatic_populations() -> 
     # projects that density onto DC instead of following the energy labels.
     sudden_prediction = (vectors * weights) @ vectors.conj().T
     np.testing.assert_allclose(sudden, sudden_prediction, atol=2e-3, rtol=0)
-    assert ramped[0, 0].real == pytest.approx(weights[0], abs=5e-3)
+    # The adiabatic return follows the energy labels but can relax their
+    # populations; the park Gibbs check belongs before the return.
     assert ramped[0, 0].real > sudden[0, 0].real + 0.2

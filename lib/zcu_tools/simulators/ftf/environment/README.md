@@ -598,10 +598,10 @@ level is constant.
 
 `tests/simulators/ftf/environment/test_flux_reset.py` checks synthetic templates through
 `plan_template` and `routing.evolve`, observing the density at terminal readout
-start. Long constant holds approach park Gibbs populations after adiabatic
-return. The constant-envelope control instead returns a basis-rotated park
-density through sudden steps. These checks verify energy-label following and constant-hold relaxation with
-ramp relaxation present, including line delays between waveform samples.
+start. Observing before the return shows long constant holds approach park
+Gibbs populations, including when line delays fall between waveform samples.
+The return comparison distinguishes adiabatic energy-label following from the
+basis-rotated park density produced by sudden steps.
 The short ramps do not establish physical adiabaticity. These small-model checks
 also do not certify local/retained-level convergence, ADC reset fidelity, or
 large-excursion device accuracy.
