@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-14 | `e30a92ff9` | [舊匯入 run 目錄加上實驗名](2026-12-14-legacy-run-names.md) | `producer=zcu_tools offline historical import`；`groups/legacy` attrs `experiment`、`run_id` | 用 `migrations.rename_legacy_runs` 逐 entry 預覽與改名；保留完整 run_id 尾碼、檔案與匯入報告。 |
 | 2026-12-13 | `d6e60b274` | [四個讀出鏈實驗改存正規化 IQ 的總和](2026-12-13-readout-normalization.md)。欄位與格式不變。 | `sums`；`readout_chain_t1`、`readout_tune_freq`、`readout_tune_power`、`readout_tune_length` | 同版舊檔的和仍是原始擷取單位；讀取不辨識、不換算。 |
 | 2026-12-12 | `88500f9e3` | [T1 讀出鏈樣本紀錄的單側上限](2026-12-12-readout-chain-t1-sample-upper-limit.md)。點估計和上限分欄。 | `t1_upper95_us` | 舊列照讀，不補欄；缺少欄位的舊列不能靠它辨識單側上限。 |
 | 2026-12-12 | `ce1e29077` | <a id="readout-chain-t1-stats49"></a>[T1 讀出鏈的 49 個總和](2026-12-12-readout-chain-t1-stats49.md)。Tag `readout_chain_t1`；`cfg_schema_version: 4.0`；grouped 變數 `sums`、`block_counts`、`pair_counts`。 | `n90_sums`；`/vars: missing variables ['block_counts', 'pair_counts', 'sums']` | 3.0 的 N90 總和與 cycle 數無法還原新統計量，現行程式不讀；用 `480c1e279` 讀取舊結果。 |
@@ -37,7 +38,7 @@
 | 2026-10-27 | `beb5d0182`（`04f43c72e`） | [Predictor v2](predictor-v2.md) | JSON `format: zcu.predictor`、`version: 2`，能量與 `flux: {offset, period, unit}` 分開 | Entry upgrade 預覽／備份替換；runtime 拒讀 v1 |
 | 2026-10-27 | `12ee05f5f`（`a49e684b0`） | [Fluxdep spectrums v2](fluxdep-spectrums-v2.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=2`；舊檔沒有這兩個 attr | `python -m migrations.upgrade_spectrums` 預設預覽，`--apply` 先備份再換算 |
 | 2026-10-27 | `bbdc3897f` | [Record component 信封](record-component.md) | JSONL 列含 `component` | 舊列照常讀取，不補寫 |
-| 2026-10-27 | `9fb9f2bfb`（`1e756a1ed`） | [Labber 目標身分與 caller 命名](2026-10-27-labber-identity.md) | Labber comment JSON 的 `snapshot: {point, roles}` | Labber 與 native 路徑改用 caller 的 save_stem；既有檔案不改名 |
+| 2026-10-27 | `9fb9f2bfb`（`1e756a1ed`） | [Labber 目標身分與 caller 命名](2026-10-27-labber-identity.md) | Labber comment JSON 的 `snapshot: {point, roles}` | Labber 與 native 路徑改用 caller 的 save_stem；當時不改舊輸出，2026-12-14 只為上述歷史匯入目錄新增改名工具 |
 | 2026-10-27 | `d2cef6a3f` | [移除 acquisition facts](2026-10-26-remove-acquisition-facts.md) | `docs/metadata`、journal `operation`、`record.json` 的 `operations[i]` 不再有 `acquisitions`；`summary.json` 不再有 `early_stops`、`acquire_retries` | 舊 acquisitions key 只讀取忽略；條目檔名的 2026-10-26 是裁決日 |
 | 2026-10-25 | `1a684aa75`（`78a47741b`） | [Record device 值歸屬](record-devices.md) | JSONL `devices.<name>.value`、`value_unit`；舊列為 flat `dev_value`、`dev_unit` | 同一長期 upgrade CLI 由 operator 宣告名稱，不補 frame／component |
 | 2026-10-06 | `56cd6c22f`（`06465058f`、`b41f0153f`） | [舊 result／Database 與 sample CSV 遷入 native entry](2026-10-11-legacy-storage-and-sample-csv.md) | 目的 HDF5 根 `format="zcu.container"`；JSONL `dev_value`、`dev_unit` | 離線轉換工具；commit 是遷移 CLI 的起點，目的格式來自更早與之後的多個 commit |

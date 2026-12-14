@@ -108,6 +108,8 @@ Pending 的重點是缺哪項證據，以及原文保在哪裡。未知但已完
 
 ## 中斷與完成後重跑
 
+若已執行[舊匯入 run 目錄改名](storage-format-history/2026-12-14-legacy-run-names.md)，不要再對該 entry 重跑 `migrate_storage`。匯入報告和 manifest 仍記原路徑。
+
 中斷時保留 entry、工具暫存檔、manifest 與備份，直接重跑原指令。工具只補缺項，沿用 migration_id 操作 token、建立時間、run_id 與報告日期。`--resume` 仍可明填。舊 manifest、report 或 initialization 含 entry_id ownership 欄位時，新版拒絕並指名檔案，不轉換或刪除資料。需要續跑或 cleanup 時，請用舊版完成，或確認狀態後自行處理。兩部分分開執行時，第二次改 `--part` 即可續接同一 manifest。
 
 重跑沿用首次的來源、entry 名稱、kind、四個欄位／單位宣告、mapping 版本與已固定的歷史 evidence。尚未固定 native run assignment 的 pending 項可補 evidence，固定後的內容則須一致。
