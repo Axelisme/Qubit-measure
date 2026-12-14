@@ -4,6 +4,7 @@ Population transfer, pair decay and common-bath coherence transfer use the
 model's energy basis. Callers supply time steps, Hamiltonian phases and frames.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Lock
 from weakref import WeakKeyDictionary
@@ -89,6 +90,29 @@ class CoupledCoherences:
                 evolved = matrices @ initial[positions, None]
                 rho[rows[positions], cols[positions]] = evolved[..., 0]
 
+    def rephased(self, into_current: NDArray[np.complex128]) -> "CoupledCoherences":
+        """Express this map in a different gauge of the same energy labels.
+
+        Supply one unit ket phase per label to convert amplitudes from the new
+        gauge to the current gauge. The independent factors and input-dependent
+        omission bound are unchanged by rephasing.
+        """
+        phases = into_current[self.rows] * into_current[self.cols].conj()
+        batches = []
+        for positions, matrices in self.batches:
+            phase = phases[positions]
+            phased = phase.conj()[..., None] * matrices * phase[:, None, :]
+            phased.setflags(write=False)
+            batches.append((positions, phased))
+        return CoupledCoherences(
+            self.rows,
+            self.cols,
+            tuple(batches),
+            self.independent,
+            self.error_weights,
+            self.allowance_scale,
+        )
+
 
 @dataclass(frozen=True)
 class SecularBathMap:
@@ -107,6 +131,12 @@ class SecularBathMap:
     coherence_decay: NDArray[np.float64]
     _transfer_layout: _TransferLayout | None
 
+    def population_step(self, duration_ns: float) -> NDArray[np.float64]:
+        """Return a new column-convention population map exp(Q * duration_ns)."""
+        return np.asarray(
+            expm(duration_ns * self.population_generator), dtype=np.float64
+        )
+
     def coherence_step(
         self,
         duration_ns: float,
@@ -122,35 +152,147 @@ class SecularBathMap:
         entries. The optional map checks the live input against its budget
         before applying transfer. Handle populations separately.
         """
-        diagonal = 1j * phase_rate_rad_per_ns - decay_per_ns
+        diagonal = np.asarray(
+            1j * phase_rate_rad_per_ns - decay_per_ns, dtype=np.complex128
+        )
         factors = np.exp(duration_ns * diagonal)
         layout = self._transfer_layout
         if layout is None:
             return factors, None
         rows, cols = layout.rows, layout.cols
-        values = diagonal[rows, cols]
-        independent = factors[rows, cols]
-        factors[rows, cols] = 1
-        batches = []
-        for positions, transfer in layout.batches:
-            generator = transfer.copy()
-            axis = np.arange(positions.shape[1])
-            generator[:, axis, axis] += values[positions]
-            matrices = _block_exponentials(duration_ns * generator)
-            matrices.setflags(write=False)
-            batches.append((positions, matrices))
-        transfer_out = layout.outgoing
-        # Duhamel: weighted input 1-norm times duration bounds the omitted
-        # transfer. Include any positive 1-norm growth rate in the full block
-        # (e.g. from rounding), using exp(-growth*t) on the allowance side.
-        growth = max(0.0, float(np.max(transfer_out - decay_per_ns[rows, cols])))
-        allowance = _TRANSFER_BUDGET_FRACTION * np.exp(-duration_ns * growth)
-        weights = duration_ns * transfer_out
-        independent.setflags(write=False)
-        weights.setflags(write=False)
-        return factors, CoupledCoherences(
-            rows, cols, tuple(batches), independent, weights, float(allowance)
+        batches = _constant_blocks(layout, duration_ns, diagonal[rows, cols])
+        return factors, _coupled_map(
+            layout, duration_ns, decay_per_ns, factors, batches
         )
+
+    def ramp_coherence_step(
+        self,
+        knots_ns: NDArray[np.float64],
+        phase_rad: NDArray[np.float64],
+        phase_rate: Callable[[float], NDArray[np.float64]],
+        decay_per_ns: NDArray[np.float64],
+        budget: float,
+    ) -> tuple[NDArray[np.complex128], CoupledCoherences | None]:
+        """Build a secular coherence map with a time-dependent diagonal Hamiltonian.
+
+        Supply strictly increasing absolute time knots, integrated signed ket
+        phases (M,), and a signed ket phase-rate callback (M,) in rad/ns. Supply
+        (M,M) pair decay including any shift, and a positive segment budget.
+        The phase rate must be smooth between knots, in the bath's transported
+        gauge. Scalar factors use the supplied phase integral, with one on
+        coupled entries. The optional map advances precisely those entries.
+        Successive map refinements must agree to budget/10 in max row-sum norm;
+        otherwise raise RuntimeError. Population and endpoint gauges are separate.
+        """
+        duration = float(knots_ns[-1] - knots_ns[0])
+        pair_phase = phase_rad[:, None] - phase_rad[None, :]
+        factors = np.exp(1j * pair_phase - duration * decay_per_ns)
+        layout = self._transfer_layout
+        if layout is None:
+            return factors, None
+        previous = None
+        for subdivisions in (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096):
+            steps_ns, rates = _ramp_stages(
+                knots_ns, subdivisions, phase_rad, phase_rate
+            )
+            batches = _ordered_blocks(layout, steps_ns, rates, decay_per_ns)
+            if previous is not None and all(
+                np.max(np.abs(current - old).sum(axis=-1)) <= budget / 10
+                for (_, old), (_, current) in zip(previous, batches, strict=True)
+            ):
+                return factors, _coupled_map(
+                    layout, duration, decay_per_ns, factors, batches
+                )
+            previous = batches
+        raise RuntimeError(
+            "secular ramp coherence map did not converge at 4096 steps per knot interval"
+        )
+
+
+def _constant_blocks(
+    layout: _TransferLayout, duration_ns: float, diagonal: NDArray[np.complex128]
+) -> tuple[_BlockBatch, ...]:
+    batches = []
+    for positions, transfer in layout.batches:
+        generator = transfer.copy()
+        axis = np.arange(positions.shape[1])
+        generator[:, axis, axis] += diagonal[positions]
+        batches.append((positions, _block_exponentials(duration_ns * generator)))
+    return tuple(batches)
+
+
+def _coupled_map(
+    layout: _TransferLayout,
+    duration_ns: float,
+    decay_per_ns: NDArray[np.float64],
+    factors: NDArray[np.complex128],
+    batches: tuple[_BlockBatch, ...],
+) -> CoupledCoherences:
+    rows, cols = layout.rows, layout.cols
+    independent = factors[rows, cols]
+    factors[rows, cols] = 1
+    # Duhamel: weighted input 1-norm times duration bounds omitted transfer.
+    # The imaginary phase rate does not enter the 1-norm growth bound.
+    outgoing = layout.outgoing
+    growth = max(0.0, float(np.max(outgoing - decay_per_ns[rows, cols])))
+    allowance = _TRANSFER_BUDGET_FRACTION * np.exp(-duration_ns * growth)
+    weights = duration_ns * outgoing
+    for _, matrices in batches:
+        matrices.setflags(write=False)
+    independent.setflags(write=False)
+    weights.setflags(write=False)
+    return CoupledCoherences(
+        rows, cols, batches, independent, weights, float(allowance)
+    )
+
+
+def _ramp_stages(
+    knots_ns: NDArray[np.float64],
+    subdivisions: int,
+    phase_rad: NDArray[np.float64],
+    phase_rate: Callable[[float], NDArray[np.float64]],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return half-step durations and signed ket phase rates in time order.
+
+    CF4 is the fourth-order commutator-free Magnus method.
+    """
+    edges = np.linspace(knots_ns[:-1], knots_ns[1:], subdivisions + 1, axis=1)
+    left, right = edges[:, :-1].ravel(), edges[:, 1:].ravel()
+    widths = right - left
+    center = left + widths / 2
+    offset = widths / np.sqrt(12)
+    early = np.asarray([phase_rate(float(t)) for t in center - offset])
+    late = np.asarray([phase_rate(float(t)) for t in center + offset])
+    mean = (early + late) / 2
+    skew = (late - early) / np.sqrt(3)
+    # Match the independently integrated phase so coupled and scalar parts
+    # correspond to one common channel, even when the transfer is omitted.
+    mean += (phase_rad - widths @ mean) / widths.sum()
+    # Each of the two chronological exponentials has positive bath duration.
+    stages = np.stack([mean - skew, mean + skew], axis=1).reshape(-1, len(phase_rad))
+    return np.repeat(widths / 2, 2), stages
+
+
+def _ordered_blocks(
+    layout: _TransferLayout,
+    steps_ns: NDArray[np.float64],
+    rates: NDArray[np.float64],
+    decay_per_ns: NDArray[np.float64],
+) -> tuple[_BlockBatch, ...]:
+    """Multiply each block's step maps in time order, with later maps on the left."""
+    rows, cols = layout.rows, layout.cols
+    diagonals = 1j * (rates[:, rows] - rates[:, cols]) - decay_per_ns[rows, cols]
+    result = tuple(
+        (positions, np.eye(positions.shape[1], dtype=complex))
+        for positions, _ in layout.batches
+    )
+    for step, diagonal in zip(steps_ns, diagonals, strict=True):
+        current = _constant_blocks(layout, float(step), diagonal)
+        result = tuple(
+            (positions, matrix @ previous)
+            for (positions, matrix), (_, previous) in zip(current, result, strict=True)
+        )
+    return result
 
 
 def _block_exponentials(blocks: NDArray[np.complex128]) -> NDArray[np.complex128]:

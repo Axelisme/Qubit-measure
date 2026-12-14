@@ -282,9 +282,8 @@ Bath schedule 以每個區間中點相對 snapshot DC 的偏移量量化，間�
 沒有微波時，零 tau、無 distortion 的理想常數 baseband pulse 不附 continuous waveform，階躍走 `t4` 與 sudden 換基底。
 濾波、時變 sampled envelope 或非零 flux carrier 會提供 continuous waveform，無微波的 motion rows 走 `adiabatic_map`，有微波的 continuous flux rows 走 `flux_dop853`。
 沒有另外的 sudden／adiabatic 開關。
-`adiabatic_map` 保持 instantaneous eigenstate populations，即使 row bath 含 transition rates 也只衰減 coherence。
-只有 ramp 遠短於 T1，才能忽略 ramp 期間不做 population 弛豫的近似，接近 T1 的 ramp 會低估弛豫。
-T1 reset 必須有真正 constant park row 走 `t4`，不能把仍在變動的濾波尾當作 reset hold。
+`adiabatic_map` 用各列量化 flux level 的浴計算布居弛豫、相干衰減與轉移，不建模非絕熱躍遷。
+Ramp 和濾波尾能促成 reset，但不是固定 park 浴下的停留。固定 park row 走 `t4`，長停留可趨近 park Gibbs 布居。
 自行建構 timeline 時保留 ramp-end 邊界，避免 constant hold 與 motion 合成同一 row。
 
 Hamiltonian 支援時變 flux，但只在每 round DC 選定的 retained 子空間內使用 exact flux expansion。

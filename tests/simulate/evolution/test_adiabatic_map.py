@@ -174,7 +174,7 @@ def test_ramp_partition_and_quantized_bath_gauges_do_not_add_t5_projections():
     assert actual.paths.segments_by_kernel == {"adiabatic_map": 3}
 
 
-def test_piecewise_ramp_integrates_continuous_phase_and_row_bath_decay():
+def test_piecewise_ramp_integrates_continuous_phase_and_shifted_row_bath():
     static = np.diag([0.0, 0.2]).astype(complex)
     coupling = np.diag([0.0, 0.1]).astype(complex)
     rates = np.array([[0.0, 0.002], [0.001, 0.0]])
@@ -218,6 +218,9 @@ def test_piecewise_ramp_integrates_continuous_phase_and_row_bath_decay():
     integral = 2 * np.sin(0.4 * np.pi) / (0.4 * np.pi)
     integral += 8 * (1 - np.sin(0.4 * np.pi)) / (0.1 * np.pi)
     expected = np.full((2, 2), 0.5, complex)
+    # With no tones, the two populations relax to the stationary ratio 2:1.
+    expected[0, 0] = 2 / 3 + (0.5 - 2 / 3) * np.exp(-10 * 0.003)
+    expected[1, 1] = 1 - expected[0, 0]
     expected[0, 1] *= np.exp(2j * np.pi * (2.13 + 0.1 * integral) - 0.065)
     expected[1, 0] = expected[0, 1].conjugate()
     actual = evolve(src, timeline)

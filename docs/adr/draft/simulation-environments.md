@@ -263,7 +263,7 @@ Dissipator 依 filtered flux 分段更新，用無 microwave、含耦合 H 建 i
 
 現行 flux 路由依 waveform 與微波控制選擇。沒有微波時，零 tau、無 distortion 的理想常數 baseband 階躍走 `t4` 與 sudden 換基底，continuous waveform 的 motion rows 走 `adiabatic_map`。有微波的 continuous flux rows 走 `flux_dop853`。
 
-`adiabatic_map` 即使 row bath 含 rates，也只衰減 coherence，不做 population 弛豫。只有 ramp 遠短於 T1 才能忽略缺少的弛豫，接近 T1 的 ramp 會低估弛豫。T1 reset 需要真正 constant park row 走 `t4`，仍在變動的 filter tail 或全程 `adiabatic_map` 不構成 T1 reset。引擎的 quadrature 收斂不認證物理 adiabatic 條件。路由與兩態 reset 驗證的範圍見 [FTF 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#flux-pulses)。這裡記錄既定近似，不更換引擎或 cache policy。
+`adiabatic_map` 以每列量化 flux level 的浴計算布居弛豫、相干衰減與同浴相干轉移。動力學相位與幾何相位沿連續波形計算。Ramp 和 filter tail 能促成 reset，但不是固定 park 浴下的停留。固定 park row 走 `t4`，長時間停留可趨近 park Gibbs 布居。引擎不建模非絕熱躍遷，quadrature 收斂也不認證物理絕熱條件。路由與兩態 reset 驗證的範圍見 [FTF 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#flux-pulses)。
 
 事件區間不等於常數 H 區間。Backend 依使用者精度設定處理時變 envelope／carrier／flux；固定 generator 可重用傳播作用，時變區間重用算子並積分。段間接續量子態、filter、phase 與讀出場；進入狀態不同時不可直接重用上一段輸出。
 

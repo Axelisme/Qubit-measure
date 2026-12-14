@@ -11,9 +11,11 @@
 `_secular.py` 的 `SecularBathMap` 組合該 generator、逐元素相干衰減與共同浴的稀疏相干轉移。
 浴映射以 `ModelSource` 與物理 flux level 為鍵，重用群組矩陣與相連區塊。`ModelSource.close()` 釋放快取。
 `t4` 提供時長、H0 相位速率與含 shift 的衰減。Owner 用整疊 Padé 計算等尺寸相干區塊的矩陣指數，避免 SciPy `expm` 的三角路徑在對角近簡併時相消。
-套用時若輸入相干所能造成的轉移小於逐段預算的 1%，owner 只套衰減與相位。
-CPU、OpenCL 的 `dop853` 與 `t6` 從同一個 owner 取得 ODE 用的 population generator、逐元素衰減與稀疏相干轉移。
-RHS 將相干轉移與顯式跳躍疊加於逐元素項。H0 旋轉座標使用轉入與轉出元素的相對相位。
+`adiabatic_map` 從同一 owner 取布居映射，並把連續 flux 的動力學相位交給 owner，與衰減及轉移一起積分。Kernel 保留端點的幾何相位。
+這兩族在輸入相干造成的轉移上界不超過逐段預算的 1% 時，owner 只對相干套衰減與相位。
+CPU、OpenCL 的 `dop853`、`t6` 與 `flux_dop853` 從同一個 owner 取得 ODE 用的 population generator、逐元素衰減與稀疏相干轉移。
+RHS 將相干轉移疊加於逐元素項。H0 旋轉座標使用轉入與轉出元素的相對相位。
+`flux_dop853` 在每列固定的量化浴本徵基底積分，直接套用轉移係數，不加旋轉相位。
 獨立參考解從輸入群組重建共同跳躍，不讀 owner。
 `_workload_facts.py` 的 `SecularBath` 與未遷移的 secular family 仍只用 population generator 與逐元素相干衰減。
 `evolution/state.py` 擁有 density 基底轉換。

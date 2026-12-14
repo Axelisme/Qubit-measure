@@ -200,7 +200,7 @@ def test_grouped_evolution_is_covariant_under_eigenvector_phases() -> None:
     )
 
 
-@pytest.mark.parametrize("family", ["dop853", "t6"])
+@pytest.mark.parametrize("family", ["dop853", "t6", "flux_dop853"])
 def test_grouped_bath_transfers_coherence_during_a_drive(family: str) -> None:
     drive = np.asarray(
         np.kron(np.array([[0, 0.01], [0.01, 0]]), np.eye(2)), dtype=np.complex128
@@ -225,14 +225,103 @@ def test_grouped_bath_transfers_coherence_during_a_drive(family: str) -> None:
     )
     pulse = track(1, envelope, duration=duration)
     timeline = replace(batch(1, duration=duration), tracks=(pulse,))
+    expansion = None
+    if family == "flux_dop853":
+        expansion = evolution.FluxExpansion(
+            np.diag(model.energies_ghz).astype(complex),
+            (evolution.FluxTerm(0, "sin_2pi", drive * 0.2),),
+        )
+        timeline = replace(
+            timeline,
+            flux_waveform=evolution.FluxWaveform(
+                np.array([0, 3]),
+                np.array([0.0, 0.9, duration]),
+                np.array([[0.0], [0.08], [-0.04]]),
+            ),
+        )
     with (
-        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(
+            evolution.ModelSource(_initial(0), lambda _: model, expansion)
+        ) as source,
         closing(evolution.Engine(1, backend="cpu")) as engine,
     ):
         result = routing.evolve(engine, source, (timeline,), families=(family,))
         reference = converged_reference(source, timeline)
     assert result.paths.segments_by_kernel == {family: 1}
     np.testing.assert_allclose(result.densities, reference.density, rtol=0, atol=1e-3)
+
+
+def test_undriven_flux_ramp_near_t1_matches_secular_reference() -> None:
+    dc = _model(0.13, 0.06, 0.10)
+    bath = replace(dc, coherence_groups=())
+    initial = np.diag([0.0, 0.0, 1.0, 0.0]).astype(complex)
+    _assert_undriven_flux_ramp_matches_reference(
+        dc, bath, initial, 1 / _QUBIT_RELAXATION
+    )
+
+
+def test_undriven_flux_ramp_grouped_bath_matches_secular_reference() -> None:
+    dc = _model(0.13, 0.06, 0.10)
+    # The quantized bath's eigenvector phases are independent of the
+    # waveform eigensolver's gauge. Only the G→E spectator flip has a
+    # physical relative line phase here (and its adjoint flips E→G).
+    gauge = np.array([1, 1j, -1, 1], dtype=complex)
+    groups = (
+        ((1, 0, complex(np.sqrt(0.06))), (3, 2, 1j * np.sqrt(0.06))),
+        ((0, 1, complex(np.sqrt(0.10))), (2, 3, -1j * np.sqrt(0.10))),
+    )
+    bath = replace(
+        dc,
+        eigenvectors=np.diag(gauge),
+        coherence_groups=tuple(
+            tuple((i, j, a * gauge[i].conjugate() * gauge[j]) for i, j, a in group)
+            for group in groups
+        ),
+    )
+    _assert_undriven_flux_ramp_matches_reference(dc, bath, _initial(0), 9.0)
+
+
+def _assert_undriven_flux_ramp_matches_reference(
+    dc: evolution.SecularModel,
+    bath: evolution.SecularModel,
+    initial: NDArray[np.complex128],
+    duration: float,
+) -> None:
+    # Fixed eigenvectors isolate the bath and dynamic phase from nonadiabatic
+    # errors. A large change in the conditional detuning during the middle of
+    # the ramp makes the time of a coherence transfer matter.
+    bath = replace(bath, level=(1,), identity="ramp-bath")
+    dc = replace(dc, rates_per_ns=np.zeros((4, 4)), coherence_groups=())
+    expansion = evolution.FluxExpansion(
+        np.diag(dc.energies_ghz).astype(complex),
+        (
+            evolution.FluxTerm(
+                0, "sin_2pi", np.diag([0, 0, 0.02, 0.14]).astype(complex)
+            ),
+        ),
+    )
+    timeline = replace(
+        batch(1, duration=duration),
+        flux=evolution.FluxSchedule(np.array([0, 1]), np.zeros(1), np.array([[1]])),
+        flux_waveform=evolution.FluxWaveform(
+            np.array([0, 3]),
+            np.array([0, duration / 3, duration]),
+            np.array([[0.0], [0.20], [0.02]]),
+        ),
+    )
+    models = {dc.level: dc, bath.level: bath}
+    with (
+        closing(
+            evolution.ModelSource(initial, models.__getitem__, expansion)
+        ) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        result = routing.evolve(
+            engine, source, (timeline,), families=("adiabatic_map",)
+        )
+        reference = converged_reference(source, timeline)
+    assert result.paths.segments_by_kernel == {"adiabatic_map": 1}
+    np.testing.assert_allclose(result.densities, reference.density, rtol=0, atol=2e-3)
 
 
 def test_echo_continuation_refocuses_stark_detuning_but_not_spectator_switches() -> (
