@@ -27,9 +27,11 @@ from zcu_tools.gui.session.library_entry import LibraryEntryInvalid
 if TYPE_CHECKING:
     from ..service import RemoteControlAdapter
 
-from ..form_observation import entry_invalid_to_remote, form_writes
+from ..form_errors import recipe_form_errors
+from ..form_observation import entry_invalid_to_remote
 from ._common import follow_tab, require_tab_admission
 from ._wire_values import coerce_wire_value, context_wire_value
+from .draft import decode_draft_ops
 
 _VALID_WRITEBACK_SUBTABS: Final = ("analysis", "post_analysis")
 
@@ -177,7 +179,7 @@ def _batch_change(raw: object) -> WritebackEdit:
     change = WritebackEdit(
         session_id,
         target_name=target,
-        edits=form_writes(raw["edits"]) if "edits" in raw else None,
+        edits=decode_draft_ops(raw["edits"]) if "edits" in raw else None,
     )
     if "value" in raw:
         change = replace(change, proposed_value=coerce_wire_value(raw["value"]))
@@ -199,16 +201,17 @@ def h_tab_writeback_write(
     pane = "analysis" if subtab == "analysis" else "post_analysis"
     follow_tab(adapter, tab_id, pane)
     try:
-        result = adapter.writeback_control.write_writeback_for_pane(
-            tab_id,
-            pane,
-            changes,
-            **(
-                {"submission_id": _submission_id(params)}
-                if params.get("submission_id") is not None
-                else {}
-            ),
-        )
+        with recipe_form_errors():
+            result = adapter.writeback_control.write_writeback_for_pane(
+                tab_id,
+                pane,
+                changes,
+                **(
+                    {"submission_id": _submission_id(params)}
+                    if params.get("submission_id") is not None
+                    else {}
+                ),
+            )
     except LibraryEntryInvalid as exc:
         raise entry_invalid_to_remote(exc) from exc
     return {"written": [_writeback_wire_value(asdict(item)) for item in result]}
@@ -245,15 +248,16 @@ def h_tab_writeback_accept(
         for row in rows
     )
     try:
-        result = adapter.writeback_control.accept_writeback(
-            tab_id,
-            stages,
-            **(
-                {"submission_id": _submission_id(params)}
-                if params.get("submission_id") is not None
-                else {}
-            ),
-        )
+        with recipe_form_errors():
+            result = adapter.writeback_control.accept_writeback(
+                tab_id,
+                stages,
+                **(
+                    {"submission_id": _submission_id(params)}
+                    if params.get("submission_id") is not None
+                    else {}
+                ),
+            )
     except LibraryEntryInvalid as exc:
         raise entry_invalid_to_remote(exc) from exc
     return {

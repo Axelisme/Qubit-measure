@@ -122,6 +122,7 @@ Arb 資產提案的 kind 是 `arb_asset`。Preview 回樣本數、微秒長度�
 提交收據回資產 owner 確認的 `status`、`sample_count` 與 `duration_us`，不是 preview 摘要。
 `tab.writeback_accept(tab_id, stages)` 接受有序的 `{subtab_id, ids, edits?}` 清單。
 `edits` 使用 `tab.writeback_write` 的單項格式，每筆必須對應同 pane 的已選 ID。
+單項格式是 `{id, target?, value?, edits?}`。Module 的 `edits` 是有序的 `{path,value}`、`{path,select}` 或 `{path,command}` 操作，使用不含包裝層的 Spec 路徑，例如 `["waveform","length"]`。`value` 仍覆寫參數，`target` 仍是目的地參照。
 Owner 在同一次 dispatch 核對全部 IDs、套用草稿編輯，並驗證所有選定的最終草稿，再依 Primary、Post 和各 pane 的候選順序寫入。
 草稿驗證失敗保留已完成的草稿變更，目的地寫入尚未開始。
 接受回覆 `{status, written, error}`，written 以 pane 與穩定 item ID 記錄已確認成功前綴。
@@ -137,6 +138,7 @@ Apply 使用提交當下作用中的文件組，global 的 point 為 null，已�
 Recipe receipt.items 是成功 ID 對應的原捕捉候選，實際值與目的地仍取提交當下的 draft。
 GUI／MCP 的所有權模型允許問答期間的 draft 編輯與替換，見 ADR-0075 的 2026-10-23 使用者裁定。
 第一次寫入失敗就停止，不 retry／rollback。單 pane `tab.writeback_write` 仍編輯當前 draft。
+只編輯、不提交時用 `draft.edit`，它和 GUI Edit 對話框共用同一份項目草稿。
 
 ## Workflow namespace
 
@@ -329,6 +331,7 @@ Wire version 148 removes `registered` from [`results.list` runs](#saved-results)
 and uses `data.h5` metadata for identity and start time. It advances
 `GUI_VERSION` to 181.
 Wire version 149 adds the [draft RPCs](#草稿讀寫) and advances `GUI_VERSION` to 182.
+Wire version 150 adds writeback drafts and uses Spec-path ops for [writeback edits](#captured-writeback). It advances `GUI_VERSION` to 183.
 MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 
@@ -375,12 +378,13 @@ Description 的 commands 列出 name、label、target 與 inputs。Sweep 指令�
 
 ## 草稿讀寫
 
-`draft.read`、`draft.describe` 與 `draft.edit` 目前只接收 `target={"kind":"tab","tab_id":"t3"}`。
-其他 target kind 經欄位驗證後回 `invalid_params`。路徑由欄位名字串與 model-list 的原始整數索引組成，不解析字串內的點。普通 mapping 與純量清單視為整個欄位；不能請求其內部鍵或位置。
+`draft.read`、`draft.describe` 與 `draft.edit` 接收 `target={"kind":"tab","tab_id":"t3"}` 或 `{"kind":"writeback","tab_id":"t3","pane":"analysis","id":"ml-1"}`。
+寫回 pane 可為 `analysis` 或 `post_analysis`。Module 使用 Spec 路徑，參數只有根 `[]` 且只接收 `value`。Record 與 arb 資產只能讀。
+不支援的 target kind 回 `invalid_params`。路徑由欄位名字串與 model-list 的原始整數索引組成，不解析字串內的點。普通 mapping 與純量清單視為整個欄位；不能請求其內部鍵或位置。
 
-- `draft.read` 省略 `path` 或傳 `[]` 讀根。回覆指定子樹的 `input`、普通葉值 `values`、與 Run admission 相同的 `errors`，以及整表的 `diagnostics`。
+- `draft.read` 省略 `path` 或傳 `[]` 讀根。回覆指定子樹的 `input`、普通葉值 `values` 與 `errors`。Tab 的錯誤與 Run admission 相同，並附整表 `diagnostics`。寫回 module 回 Spec 驗證錯誤。
 - `draft.describe` 必須傳 `path`。回覆 `target` 與 `children` 的單層描述，以及同次讀取的 `input_present`、`input`、`value`、`value_status`、局部 `errors`、`selector`、`source`、`readonly`。`readonly` 涵蓋引用祖先與欄位宣告的限制。
-- `draft.edit` 必須傳 `ops`。每筆只接受 `value`、`select`、`command` 其中一個，與 `path` 一起送。分支欄位用 `select` 或 `command`。操作依序解析；單筆拒絕回 `ops[i]` 與請求路徑，不安裝整批。一般無效值仍會安裝。回覆 `{changed, errors}`，錯誤與根讀取相同。草稿有變更才切到該 tab 的 Run pane。
+- `draft.edit` 必須傳 `ops`。每筆只接受 `value`、`select`、`command` 其中一個，與 `path` 一起送。生成的 module 選擇欄位用 `select` 或 `command`。操作依序解析；單筆拒絕回 `ops[i]` 與請求路徑，不安裝整批。一般無效值仍會安裝。回覆 `{changed, errors}`，錯誤與根讀取相同。Tab cfg 有變更才切到該 tab 的 Run pane。寫回草稿有變更時，該項目標為未套用。
 
 讀取允許 observer 與 busy，不切焦點、不重抓來源。編輯仍須通過 holder、busy、資源存活與通知重入檢查。
 路徑錯誤回 `invalid_params`，reason 為 `form_path`，`data.form_path` 保留請求路徑。

@@ -9,8 +9,18 @@ from pydantic import JsonValue, TypeAdapter
 
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource
-from zcu_tools.gui.form import FormErrors, FormPath, FormPreview, FormWritePath
-from zcu_tools.gui.form_adapter import FieldDiagnostic, authored_view
+from zcu_tools.gui.form import (
+    FormErrors,
+    FormPath,
+    FormPreview,
+    FormValue,
+    FormWritePath,
+)
+from zcu_tools.gui.form_adapter import (
+    FieldDiagnostic,
+    LogicalFieldObservation,
+    authored_view,
+)
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.session.library_entry import (
     LibraryEntryInvalid,
@@ -51,7 +61,7 @@ class FormObservation(TypedDict):
 
 
 class DraftObservation(TypedDict):
-    """Tab draft slice with absolute logical paths and whole-tab diagnostics.
+    """Draft slice with absolute logical paths and optional whole-tab diagnostics.
 
     path identifies the requested subtree; input is its authored JSON, without
     generated wrappers, or None if absent. values lists ordinary preview
@@ -62,7 +72,7 @@ class DraftObservation(TypedDict):
     input: JsonValue
     values: list[FormWrite]
     errors: list[FormError]
-    diagnostics: list[FieldDiagnosticWire]
+    diagnostics: NotRequired[list[FieldDiagnosticWire]]
 
 
 class FieldDiagnosticWire(TypedDict):
@@ -154,21 +164,36 @@ def observe_draft(resource: TabFormResource, path: FormWritePath) -> DraftObserv
     if path:
         resource.read_recipe_field(path)
     draft = resource.draft_snapshot()
+    observation = draft_slice(path, draft.input, draft.values, draft.errors)
+    observation["diagnostics"] = diagnostic_rows(draft.diagnostics)
+    return observation
+
+
+def draft_slice(
+    path: FormWritePath,
+    input: JsonValue,
+    values: Mapping[FormPath, FormValue],
+    errors: FormErrors | None,
+) -> DraftObservation:
+    """Project a validated address from a root draft using absolute logical row paths.
+
+    input is authored JSON, values contains ordinary leaves, and errors contains
+    full-draft logical messages. Missing authored input is represented by null.
+    """
     size = len(path)
     return {
         "path": list(path),
-        "input": _authored_at(draft.input, path),
+        "input": _authored_at(input, path),
         "values": [
             {"path": list(leaf), "value": context_wire_value(value)}
-            for leaf, value in draft.values.items()
+            for leaf, value in values.items()
             if leaf[:size] == path
         ],
         "errors": [
             {"path": list(leaf), "message": message}
-            for leaf, message in (draft.errors.messages.items() if draft.errors else ())
+            for leaf, message in (errors.messages.items() if errors else ())
             if leaf[:size] == path
         ],
-        "diagnostics": diagnostic_rows(draft.diagnostics),
     }
 
 
@@ -200,12 +225,19 @@ def describe_draft(resource: TabFormResource, path: FormWritePath) -> DraftDescr
     errors propagate; no capture, lowering or installation occurs.
     """
     field = resource.read_recipe_field(path)
+    return draft_description(field, authored_view(resource.input, resource.env))
+
+
+def draft_description(
+    field: LogicalFieldObservation, input: JsonValue
+) -> DraftDescription:
+    """Encode one logical field observation against the wrapper-free root input."""
     wire = recipe_field_wire(field)
     info = field.description.target
     return {
         **wire["description"],
         "input_present": field.input_present,
-        "input": _authored_at(authored_view(resource.input, resource.env), path),
+        "input": _authored_at(input, field.description.path),
         "value": wire["value"],
         "value_status": wire["value_status"],
         "errors": wire["errors"],

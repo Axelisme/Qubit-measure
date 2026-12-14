@@ -6,7 +6,11 @@ from zcu_tools.gui.remote.param_spec import JsonType, ParamSpec
 from ._params import required_object
 from ._registry import AgentMethodPolicy, RemoteMethodEntry, method_entry
 
-_TARGET = required_object("target", "Draft address; currently {kind: 'tab', tab_id}.")
+_TARGET = required_object(
+    "target",
+    "Draft address: {kind: 'tab', tab_id} or "
+    "{kind: 'writeback', tab_id, pane: 'analysis'|'post_analysis', id}.",
+)
 
 # Handlers keep the original path in structured errors, including malformed JSON.
 _PATH = ParamSpec(
@@ -28,7 +32,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             5.0,
             "Read authored input, ordinary leaf values, and errors at a logical "
-            "path, with whole-tab diagnostics. Omit path for the root.",
+            "path. Only tab cfg includes whole-tab diagnostics. Omit path for the root.",
             (_TARGET, _READ_PATH),
             readonly=True,
         ),

@@ -14,6 +14,7 @@ from zcu_tools.gui.app.measure.writeback import (
     WritebackWritten,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
+from zcu_tools.gui.form_adapter import LogicalEdit
 from zcu_tools.gui.session.library_entry import LibraryEntryInvalid, ModuleEntryForm
 from zcu_tools.resources.entry import document_meta
 from zcu_tools.resources.entry.ledger_models import JsonObject
@@ -456,7 +457,9 @@ def test_ordered_write_rejects_invalid_module_before_context_apply(session):
     )
     count = len(entry.ledger.events())
     with pytest.raises(LibraryEntryInvalid, match="gain"):
-        draft.writeback_write((WritebackEdit("ml-1", edits={("gain",): "invalid"}),))
+        draft.writeback_write(
+            (WritebackEdit("ml-1", edits=(LogicalEdit(("gain",), "invalid"),)),)
+        )
     assert len(entry.ledger.events()) == count
     assert PULSE not in capture_focus(control).library.module_keys()
 
@@ -473,7 +476,9 @@ def test_ordered_module_write_returns_spec_values(session):
         parameters=capture_focus(control),
         experiment_name="test/writeback",
     )
-    result = draft.writeback_write((WritebackEdit("ml-1", edits={("gain",): 0.7}),))
+    result = draft.writeback_write(
+        (WritebackEdit("ml-1", edits=(LogicalEdit(("gain",), 0.7),)),)
+    )
     assert result == [
         WritebackWritten(
             "ml-1",

@@ -11,7 +11,8 @@ from pydantic import JsonValue
 from zcu_tools.cfg_model import ModuleSpec
 from zcu_tools.format_version import YamlMap
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.gui.form import FormWritePath
+from zcu_tools.gui.form import FormErrors, FormWritePath
+from zcu_tools.gui.form_adapter import DraftOp, logical_errors
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import CommandOrigin, DocumentSetRef
 from zcu_tools.gui.session.library_entry import ModuleEntryForm
@@ -22,12 +23,19 @@ from zcu_tools.resources.entry.ledger_models import AcceptedWrite, JsonObject
 from zcu_tools.resources.waveform_assets import validate_arb_data_key
 
 from .assets import concrete_arb_asset, preview_arb_asset
-from .contracts import UNCHANGED, WritebackApplied, WritebackKind
+from .contracts import UNCHANGED, WritebackApplied, WritebackKind, WritebackValueDraft
 from .contracts import WritebackAcceptance as WritebackAcceptance
 from .contracts import WritebackEdit as WritebackEdit
 from .contracts import WritebackSelection as WritebackSelection
 from .contracts import WritebackValues as WritebackValues
 from .contracts import WritebackWritten as WritebackWritten
+from .item_draft import (
+    apply_module_ops,
+    capture_summaries,
+    prepare_parameter_value,
+    snapshot_item_value,
+    summarize_value,
+)
 from .items import (
     ArbAssetWriteback,
     ModuleWriteback,
@@ -39,7 +47,6 @@ from .items import (
 from .values import (
     applied_values,
     destination_path,
-    destination_value,
     read_destination_value,
 )
 
@@ -165,7 +172,9 @@ class WritebackDraft:
             prefix = self._kind_prefix(item)
             item.session_id = self._next_session_id(self._entries, prefix)
             entry = _DraftEntry(item)
-            self._capture_baseline(entry, parameters)
+            entry.current_summary, entry.proposed_summary = capture_summaries(
+                item, parameters
+            )
             if isinstance(item, ModuleWriteback) and parameters is not None:
                 entry.form = self._open_form(
                     entry, item.proposal, parameters, arb_names
@@ -383,7 +392,7 @@ class WritebackDraft:
                 )
             if not self._values_equal(proposed_value, item.proposed_value):
                 item.proposed_value = copy.deepcopy(proposed_value)
-                entry.proposed_summary = self._format_value_summary(proposed_value)
+                entry.proposed_summary = summarize_value(proposed_value)
                 self._mark_unapplied(entry)
         if edits is not None:
             self._write_form(entry, edits)
@@ -423,6 +432,51 @@ class WritebackDraft:
         if not isinstance(entry.item, ModuleWriteback):
             raise InvalidInputError(f"{session_id!r} is not a module item; no Form")
         return self._require_form(entry)
+
+    def read_item_draft(self, session_id: str) -> ModuleEntryForm | WritebackValueDraft:
+        """Copy the active item's Form or root value, without reading destinations.
+
+        Unknown IDs, closed drafts and unavailable Forms raise as in get_item_form.
+        A detached Form retains its fixed source but no shared-state subscriptions.
+        """
+        self._require_active()
+        entry = self._find_draft_entry(session_id)
+        if isinstance(entry.item, ModuleWriteback):
+            return self._require_form(entry).detached_copy()
+        return snapshot_item_value(entry.item)
+
+    def edit_item_draft(
+        self, session_id: str, ops: Sequence[DraftOp]
+    ) -> tuple[bool, FormErrors | None]:
+        """Apply one atomic logical operation batch to an active editable item.
+
+        Module items use Spec paths. Parameters accept value ops at the root;
+        record and arb items reject editing. Path, structure and owner errors
+        propagate without installing an ops prefix. Ordinary invalid values stay
+        authored. Return whether input changed and all current Spec errors, if any.
+        A change marks this item unapplied without writing.
+        """
+        self._require_active()
+        entry = self._find_draft_entry(session_id)
+        item = entry.item
+        if isinstance(item, ParameterWriteback):
+            value = prepare_parameter_value(item.proposed_value, ops)
+            if self._values_equal(value, item.proposed_value):
+                return False, None
+            self.edit(session_id, proposed_value=value)
+            return True, None
+        if not isinstance(item, ModuleWriteback):
+            raise InvalidInputError(
+                f"{writeback_kind(item)} writeback items are read-only"
+            )
+        form = self._require_form(entry)
+        changed = apply_module_ops(form, ops)
+        result = form.result()
+        return changed, logical_errors(
+            form.state.input,
+            result if isinstance(result, FormErrors) else None,
+            form.env,
+        )
 
     def apply(
         self,
@@ -702,20 +756,28 @@ class WritebackDraft:
         Return the affected draft items in edit order. Invalid edits propagate
         with any earlier draft edits retained. This never writes a destination.
         """
+        self._require_active()
         if len({change.session_id for change in changes}) != len(changes):
             raise InvalidInputError("Repeated writeback IDs")
         items = []
         for change in changes:
+            entry = self._find_draft_entry(change.session_id)
+            item = entry.item
+            if change.edits is not None and isinstance(item, ArbAssetWriteback):
+                raise InvalidInputError(
+                    f"{change.session_id!r} is an arb asset proposal; it cannot be edited or retargeted"
+                )
             self.edit(
                 change.session_id,
                 target_name=change.target_name,
                 proposed_value=change.proposed_value,
-                edits=change.edits,
             )
-            entry = self._find_draft_entry(change.session_id)
-            if isinstance(entry.item, ModuleWriteback):
+            if change.edits is not None:
+                form = self.get_item_form(change.session_id)
+                apply_module_ops(form, change.edits)
+            if isinstance(item, ModuleWriteback):
                 self._module_spec(entry)
-            items.append(entry.item)
+            items.append(item)
         return items
 
     @staticmethod
@@ -729,73 +791,6 @@ class WritebackDraft:
     def _module_spec(self, entry: _DraftEntry) -> ModuleSpec:
         """Return the module item's Spec; an invalid Form raises LibraryEntryInvalid."""
         return self._require_form(entry).spec()
-
-    # ------------------------------------------------------------------
-    # S2 — display-only baseline capture (read-only, single owner)
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _format_value_summary(value: Any) -> str:
-        if value is None:
-            return "—"
-        if isinstance(value, float):
-            return f"{value:.6g}"
-        if isinstance(value, complex):
-            return f"{value.real:.4g}{value.imag:+.4g}j"
-        if isinstance(value, (list, tuple)):
-            return WritebackDraft._format_sequence_summary(value)
-        if isinstance(value, dict):
-            return f"map[{len(value)}]"
-        text = repr(value)
-        return text if len(text) <= 48 else f"{text[:45]}..."
-
-    @staticmethod
-    def _format_sequence_summary(value: list[object] | tuple[object, ...]) -> str:
-        """Summarize rectangular nonempty scalar rows as a matrix, else as a list."""
-        rows: list[list[object] | tuple[object, ...]] = []
-        for row in value:
-            if not isinstance(row, (list, tuple)):
-                return f"list[{len(value)}]"
-            rows.append(row)
-        if not rows:
-            return f"list[{len(value)}]"
-        row_lengths = {len(row) for row in rows}
-        scalar_cells = all(
-            not isinstance(cell, (list, tuple, dict)) for row in rows for cell in row
-        )
-        if len(row_lengths) == 1 and next(iter(row_lengths)) > 0 and scalar_cells:
-            return f"{len(value)} × {next(iter(row_lengths))} matrix"
-        return f"list[{len(value)}]"
-
-    def _capture_baseline(
-        self, entry: _DraftEntry, parameters: DocumentSetCapture | None
-    ) -> None:
-        """Capture display-only summaries from the creation context."""
-        item = entry.item
-        if isinstance(item, RecordWriteback):
-            entry.current_summary = "entry record"
-            entry.proposed_summary = self._format_value_summary(item.record)
-        elif isinstance(item, ParameterWriteback):
-            current = (
-                None
-                if parameters is None
-                else destination_value(
-                    item, parameters, destination_path(item, parameters)
-                )
-            )
-            entry.current_summary = self._format_value_summary(current)
-            entry.proposed_summary = self._format_value_summary(item.proposed_value)
-        elif isinstance(item, ModuleWriteback):
-            exists = False
-            if parameters is not None:
-                path = destination_path(item, parameters)
-                exists = path in parameters.library.module_keys()
-            entry.current_summary = "present" if exists else "— not present"
-            action = "update" if exists else "create"
-            role = item.role_id
-            entry.proposed_summary = (
-                f"{action} {role}" if role else f"{action} → {item.target_name}"
-            )
 
     # App-local Qt presentation projection (S2) — not wire/persistence.
     def get_summaries(self, session_id: str) -> tuple[str | None, str | None]:

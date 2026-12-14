@@ -179,11 +179,11 @@ Raw RPC 不提供高層工具的結果聚合或 PNG 解碼。例如 `device.setu
 ## Tab cfg 協定
 
 固定工具 `draft_read`、`draft_describe`、`draft_edit` 接受 `target={"kind":"tab","tab_id":"t3"}`。
-每次呼叫原樣轉送一個 GUI RPC，不補參數、不重試。此版本尚不支援 `workflow` 與 `writeback` 目標。
+每次呼叫原樣轉送一個 GUI RPC，不補參數、不重試。寫回目標見[分析、互動與寫回](#分析互動與寫回)。
 
 - `draft_read(target, path=[])` 回傳指定子樹的 `input`、普通葉值與 Run readiness 錯誤。省略 `path` 讀根。每次都附整表的逐 tone 診斷。
 - `draft_describe(target, path)` 回傳指定欄位與直接子欄位的選項、指令與唯讀標記。同次讀取也回傳原始輸入是否存在、值的狀態、局部錯誤與來源。
-- `draft_edit(target, ops)` 依序處理 `{path,value}`、`{path,select}` 或 `{path,command}`。選擇分支請用 `select` 或 `command`，不要直接寫值。例：先對 `["pulse"]` 執行 `to_inline`，再寫 `["pulse","gain"]`。路徑或結構錯誤會標明失敗的操作，不安裝任何前綴。一般無效值仍可保留，並與整表 readiness 錯誤一起回傳。只有 holder 可編輯；observer 與 busy tab 仍可讀取。
+- `draft_edit(target, ops)` 依序處理 `{path,value}`、`{path,select}` 或 `{path,command}`。生成的 module 選擇欄位請用 `select` 或 `command`，不要直接寫值。例：先對 `["pulse"]` 執行 `to_inline`，再寫 `["pulse","gain"]`。路徑或結構錯誤會標明失敗的操作，不安裝任何前綴。一般無效值仍可保留，並與整表 readiness 錯誤一起回傳。只有 holder 可編輯；observer 與 busy tab 仍可讀取。
 
 `input` 不含生成的包裝層。引用是 library key 字串；inline 是包含 `type` 或 `style` 的 Spec 內容。
 葉值、錯誤與診斷的路徑皆從根開始。欄位路徑可直接用於下一個請求；普通 mapping 或純量清單內的錯誤路徑只指示驗證位置，請求或取代時用整個欄位的路徑。
@@ -284,7 +284,8 @@ Recipe 可按任意順序多次呼叫 `ask_writeback`。空候選直接返回略
 
 回答不寫入。同名的 Primary 與 Post 候選使用不同 ID。
 題目給每個候選一個 ID。`answer_and_wait` 的 `answer.selections` 只列要採用的候選。
-每筆填 `{id}` 沿用草稿、`{id,value}` 覆寫參數，或 `{id,edits:[{path,value}]}` 編輯 module Form。
+每筆填 `{id}` 沿用草稿、`{id,value}` 覆寫參數，或 `{id,edits}` 編輯 module。
+`edits` 使用 `draft_edit` 的有序 ops 格式，路徑是 Spec 欄位，例如 `{"path":["waveform","length"],"value":0.25}`。
 省略整筆候選可略過，整題略過用 `{accepted:false,selections:[]}`。明填 `value:null` 交 owner 驗證。
 拒絕卻選了候選、重複 ID 或未知 ID 時，helper 拋出 `InvalidWritebackSelectionError`。
 MCP `answer_and_wait` 回 `reason="invalid_input"`、`message` 與原 `pending_request_id`，caller 可用同一 request ID 重答。
@@ -302,7 +303,7 @@ Helper 提問前以分析 operation 及圖名向 GUI [取圖](../../gui/app/meas
 每次詢問都替換該 tab 的 proposal。作者只可接受最新 proposal 的候選。
 不在最新 proposal 或重複的 ID 會在第一筆寫入前拋出 `InvalidWritebackSelectionError`。
 要接受已不在最新 proposal 的候選，先重新詢問其 stage。
-Recipe 將選定 IDs 及覆寫一次交給 `tab.writeback_accept`。
+Recipe 將選定 IDs 及覆寫一次交給 `tab.writeback_accept`。Module 覆寫使用 Spec 路徑的 ops，參數覆寫仍用 `value`。
 Owner 在同一提交核對 Primary／Post 全部選定 IDs 與草稿編輯。問答期間的 draft 編輯或替換仍有效。
 這沿用 GUI／MCP 的所有權模型，見 ADR-0075 的 2026-10-23 使用者裁定。
 單 pane L1 `tab.writeback_write` 仍編輯並寫入當前 draft，不供 recipe captured acceptance 使用。
@@ -709,7 +710,7 @@ Recipe `accept_writeback` 的 receipt 也保留 submission_id／recovery，逾�
 它的 items 仍是 confirmed IDs 對應的原捕捉候選，不取代 owner 的實際值 receipt。
 
 Recipe 的 captured 問答與這個當前 draft 工具不同。
-Recipe 只在 `accept_writeback(items)` 以已捕捉候選的 IDs 寫入當下 draft，
+Recipe 呼叫 `accept_writeback(selections)` 時，才將已捕捉候選的 IDs 及覆寫一次交給 owner。
 回答本身不授權寫入。
 Destination.path 保留 owner actual_path，entry_name 與 point 只報 preview 當下位置。
 RPC preview 的 destination_context 與 receipt destination 只含 entry_name、point，不含 kind。
@@ -726,7 +727,12 @@ Reserved 不代表已保存，run_id 存在也不代表任一輸出成功。
 Standalone 分析的當次回覆可附記憶體中的 MCP image content。Standalone `status` 回傳已捕捉的摘要與收據。
 之後用 `tab.get_figure` 讀 GUI 當下圖。Recipe 寫回題的首次交付（包含由 `status` 首次收到）則附審查圖與暫存路徑，見 [Recipe 與 Execution](#recipe-與-execution)。
 
-候選編輯用 tab.writeback_* RPC，module edit 與 tab Form 共用 typed path 陣列。
+用 `draft_read`、`draft_describe` 或 `draft_edit` 讀寫尚未提交的候選。指定
+`target={"kind":"writeback","tab_id":"t3","pane":"analysis","id":"ml-1"}`。
+Pane 可為 `analysis` 或 `post_analysis`，ID 取自該 pane 的 preview。
+Module 用不含表單包裝層的 Spec 路徑，例如 `["waveform","length"]`。
+參數的唯一路徑是 `[]`，只接收 `value`。Record 與 arb 資產只能讀。
+同次提交候選和覆寫時，`tab.writeback_write` 與 `tab.writeback_accept` 的 module `edits` 也接收 `draft_edit` 的 `{path,value}`、`{path,select}` 或 `{path,command}` 操作。目的地參照不變。
 參數、Library 與 aliases 的日常操作依上方「Point 檔案讀寫」直接讀檔、編輯並 reload。
 `value.list`／`value.read` 仍可經 `rpc_call` 查詢已註冊的值來源，不開 Inspect、不切頁，也不改既有 Form／Run 的 capture。
 Aliases 在 Inspect 第三頁。

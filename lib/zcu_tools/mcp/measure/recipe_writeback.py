@@ -5,7 +5,15 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StrictInt,
+    StrictStr,
+    model_validator,
+)
 
 from zcu_tools.core.script_protocol import Answer, OperationStatus, Question
 from zcu_tools.format_version import YamlValue
@@ -67,13 +75,24 @@ class WritebackStageNotAnalyzedError(ValueError):
     """The requested stage has no completed analysis for the current Run."""
 
 
-class WritebackFieldEdit(BaseModel):
-    """One module Form edit in native units, with a typed path and JSON value."""
-
+class _DraftOp(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    path: tuple[str | int, ...] = Field(min_length=1)
+    path: tuple[StrictStr | StrictInt, ...] = Field(
+        description="Logical Spec path. Use field names and original list indexes."
+    )
+
+
+class _ValueOp(_DraftOp):
     value: JsonValue
+
+
+class _SelectOp(_DraftOp):
+    select: str | None
+
+
+class _CommandOp(_DraftOp):
+    command: str
 
 
 class WritebackSelection(BaseModel):
@@ -81,7 +100,8 @@ class WritebackSelection(BaseModel):
 
     id is taken from the pending proposal. Omit value and edits to use the
     current draft. value (including explicit null) replaces a parameter.
-    edits applies one nonempty batch to a module. The owner validates edits.
+    edits applies a nonempty ordered batch of value, select or command ops at
+    module Spec paths. The owner validates and applies the ops.
     """
 
     model_config = ConfigDict(
@@ -92,7 +112,9 @@ class WritebackSelection(BaseModel):
 
     id: str = Field(min_length=1)
     value: YamlValue = None
-    edits: tuple[WritebackFieldEdit, ...] = Field(default=(), min_length=1)
+    edits: tuple[_ValueOp | _SelectOp | _CommandOp, ...] = Field(
+        default=(), min_length=1
+    )
 
     @model_validator(mode="after")
     def validate_override(self) -> Self:

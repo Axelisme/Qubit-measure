@@ -147,7 +147,7 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 ### Captured writeback acceptance
 
-**規則。** Recipe 問答捕捉候選，接受時把所選 IDs 及可選的覆寫一次交給 GUI owner 的 `tab.writeback_accept`。問答期間 holder 編輯或替換 draft 是有效意圖。Owner 在第一筆目的地寫入前核對 Primary／Post IDs 並驗證草稿編輯，通過後按 Primary、Post 和各 pane 的候選順序寫入當下草稿的值與目的地。首錯停止，保留成功前綴與診斷。
+**規則。** Recipe 問答捕捉候選，接受時把所選 IDs 及可選的覆寫一次交給 GUI owner 的 `tab.writeback_accept`。Module 覆寫用有序的 `value`、`select` 或 `command` ops，路徑是 Spec 欄位，不含包裝層。問答期間 holder 編輯或替換 draft 是有效意圖。Owner 在第一筆目的地寫入前核對 Primary／Post IDs 並驗證草稿編輯，通過後按 Primary、Post 和各 pane 的候選順序寫入當下草稿的值與目的地。首錯停止，保留成功前綴與診斷。
 
 **例子。** 同步寫入前先向 owner 取得一次性 `submission_id`，再帶同一 ID 提交；begin 不表示已寫入，重複提交會拒絕。若 10 秒 handler 逾時，拿回 ID 先查唯讀收據，再決定是否重送。收據只活在 GUI 記憶體，記當次成功 ID、實際值與固定目的地，不重讀當前 draft 或目的地。後續父／子路徑寫入可能改變先寫的值，不能在整批之後 readback；讀取失敗也不能抹去成功前綴。Wire 細節見 [Measure remote 收據契約](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)，具名結果與單一 accepted event 見 [ADR-0063](0063-persistence-ownership.md#失敗路徑與遷移邊界)。
 

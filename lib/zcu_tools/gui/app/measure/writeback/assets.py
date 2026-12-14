@@ -25,18 +25,21 @@ def arb_asset_current(
     )
 
 
+def proposed_arb_summary(item: ArbAssetWriteback) -> ArbAssetSummary:
+    """Summarize the proposal's own samples without inspecting any destination."""
+    samples = item.samples
+    return ArbAssetSummary(**arb_sample_summary(samples), peak_abs=samples.peak_abs)
+
+
 def preview_arb_asset(
     item: ArbAssetWriteback, path: str, current: DocumentSetCapture | None
 ) -> ArbAssetValues:
     """Return preview facts for path, using None for status without an open entry."""
     status = None if current is None else arb_asset_current(item, current)
-    samples = item.samples
     return ArbAssetValues(
         actual_path=path,
         current=status,
-        proposed=ArbAssetSummary(
-            **arb_sample_summary(samples), peak_abs=samples.peak_abs
-        ),
+        proposed=proposed_arb_summary(item),
         unit=None,
         warning=(
             f"Apply will fail: arb asset {item.target_name!r} has different samples."

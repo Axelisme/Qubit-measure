@@ -142,7 +142,8 @@ Unknown／duplicate IDs 在第一筆寫入前拒絕。Draft 編輯或替換本�
 提交中的失敗回 confirmed IDs、逐項 actual values 成功前綴及診斷，不 retry／rollback。
 Actual values 由 resources/context 的實際寫入 owner 逐項捕捉，整組成功才回傳。GUI 以 committed index 對回供應 items，再關聯 ID、pane 與固定目的地；不用 path 或 applied 數量配對。
 不在整批後 readback，後項覆寫與讀取故障不改先前已確認的 receipt。
-Draft 的 `apply` 與 `writeback_write` 保留原有 raise 與 edit/write 契約。
+`draft.edit` 修改共用項目草稿，不寫目的地。Module 編輯用有序 ops 與 Spec 路徑，`writeback_write` 與 `accept_drafts` 的 module 覆寫也接受這套格式。
+結構拒絕不安裝該項的 ops 前綴。一般無效值留在草稿，`apply` 拒絕提交。
 Service 先用 draft 的 `validate_selection` 檢查 owner、closed 與 IDs，不解析值或固定目的地。
 套用編輯後，先驗證所有選定草稿的最終內容，包括問答期間的既有編輯。若預檢失敗，目的地尚未寫入，先前的草稿編輯仍保留。
 再用 draft 的 `accept` 依當下目的地處理每個群組。`applied_ids` 與 `values` 是已確認前綴，

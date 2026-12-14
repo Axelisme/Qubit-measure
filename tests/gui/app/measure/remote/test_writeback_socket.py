@@ -16,6 +16,7 @@ from zcu_tools.gui.app.measure.adapter import (
     Analysis,
     ModuleWriteback,
     ParameterWriteback,
+    RecordWriteback,
     WritebackItem,
     WritebackRequest,
 )
@@ -42,10 +43,12 @@ from tests.gui.app.measure._synthetic import (
     MODULE_PROPOSAL_TARGET,
     MODULE_PROPOSAL_WAVEFORM,
     ArbProposalAdapter,
+    ArbProposalAdapter_get_writeback_items,
     ModuleProposalAdapter,
     SampleAdapter,
     SampleAnalysis,
     SampleParams,
+    SampleRun,
 )
 
 from ._helpers import Fixture, call, mcp_client, open_client
@@ -272,6 +275,279 @@ def test_module_preview_proposes_the_current_shape(module_fixture):
         sock.close()
 
 
+def test_module_draft_ops_use_spec_paths_and_edit_the_shared_proposal(module_fixture):
+    fx = module_fixture
+    with open_client(fx.service.port) as sock:
+        tab = _analyzed_module_tab(fx, sock)
+        target = {"kind": "writeback", "tab_id": tab, "pane": "analysis", "id": "ml-1"}
+        address = {"target": target}
+        draft = call(sock, "draft.read", address)
+        assert draft["ok"], draft
+        assert draft["result"]["input"]["waveform"] == MODULE_PROPOSAL_WAVEFORM
+        assert "diagnostics" not in draft["result"]
+
+        direct = call(
+            sock,
+            "draft.edit",
+            {
+                **address,
+                "ops": [
+                    {"path": ["waveform"], "value": {"style": "const", "length": 0.2}},
+                ],
+            },
+        )
+        assert direct["error"]["reason"] == "module_selector"
+        assert call(sock, "draft.read", address) == draft
+
+        converted = call(
+            sock,
+            "draft.edit",
+            {
+                **address,
+                "ops": [
+                    {"path": ["waveform"], "command": "to_inline"},
+                ],
+            },
+        )
+        assert converted["ok"], converted
+        copied = call(sock, "draft.read", {**address, "path": ["waveform"]})
+        assert copied["ok"], copied
+        assert copied["result"]["input"] == {"style": "const", "length": 0.1}
+
+        edited = call(
+            sock,
+            "draft.edit",
+            {
+                **address,
+                "ops": [
+                    {"path": ["waveform"], "select": "Inline: cosine"},
+                    {"path": ["waveform", "length"], "value": 0.21},
+                ],
+            },
+        )
+        assert edited["ok"], edited
+        assert edited["result"] == {"changed": True, "errors": []}
+        waveform = call(sock, "draft.read", {**address, "path": ["waveform"]})
+        assert waveform["ok"], waveform
+        assert waveform["result"]["input"] == {"style": "cosine", "length": 0.21}
+        assert {"path": ["waveform", "length"], "value": 0.21} in waveform["result"][
+            "values"
+        ]
+        length = call(
+            sock, "draft.describe", {**address, "path": ["waveform", "length"]}
+        )
+        assert length["ok"], length
+        assert length["result"]["value"] == 0.21
+        assert length["result"]["readonly"] is False
+
+
+def test_module_draft_validation_and_applied_state(module_fixture):
+    fx = module_fixture
+    with open_client(fx.service.port) as sock:
+        tab = _analyzed_module_tab(fx, sock)
+        target = {"kind": "writeback", "tab_id": tab, "pane": "analysis", "id": "ml-1"}
+        address = {"target": target}
+        invalid = call(
+            sock,
+            "draft.edit",
+            {
+                **address,
+                "ops": [
+                    {"path": ["waveform"], "command": "to_inline"},
+                    {"path": ["waveform", "length"], "value": "invalid"},
+                ],
+            },
+        )
+        assert invalid["ok"], invalid
+        assert invalid["result"]["changed"] is True
+        assert invalid["result"]["errors"][0]["path"] == ["waveform", "length"]
+        root = call(sock, "draft.read", address)
+        assert root["ok"], root
+        assert root["result"]["errors"] == invalid["result"]["errors"]
+
+        legacy_path = ["waveform", "module", "length"]
+        rejected = call(
+            sock,
+            "draft.edit",
+            {
+                **address,
+                "ops": [
+                    {"path": ["waveform", "length"], "value": 0.31},
+                    {"path": legacy_path, "value": 0.42},
+                ],
+            },
+        )
+        assert not rejected["ok"], rejected
+        assert rejected["error"]["reason"] == "form_path"
+        assert rejected["error"]["data"]["form_path"] == legacy_path
+        assert "ops[1]" in rejected["error"]["message"]
+        assert call(sock, "draft.read", address) == root
+
+        repaired = call(
+            sock,
+            "draft.edit",
+            {
+                **address,
+                "ops": [
+                    {"path": ["waveform", "length"], "value": 0.31},
+                ],
+            },
+        )
+        assert repaired["ok"], repaired
+        pane = {"tab_id": tab, "subtab_id": "analysis"}
+        written = call(sock, "tab.writeback_write", {**pane, "write": [{"id": "ml-1"}]})
+        assert written["ok"], written
+        assert fx.ctrl.writeback_control.get_writeback_applied_for_pane(
+            tab, "analysis"
+        ) == {"ml-1": True}
+        edited = call(
+            sock,
+            "draft.edit",
+            {
+                **address,
+                "ops": [
+                    {"path": ["waveform", "length"], "value": 0.42},
+                ],
+            },
+        )
+        assert edited["ok"], edited
+        assert fx.ctrl.writeback_control.get_writeback_applied_for_pane(
+            tab, "analysis"
+        ) == {"ml-1": False}
+        preview = call(sock, "tab.writeback_preview", pane)
+        assert preview["ok"], preview
+        assert preview["result"]["items"][0]["proposed"]["waveform"]["length"] == 0.42
+
+
+def test_parameter_draft_has_only_one_editable_value(module_fixture):
+    fx = module_fixture
+    name = "synthetic/parameter_writeback"
+    fx.registry.register(name, SampleAdapter)
+    with open_client(fx.service.port) as sock:
+        tab = _analyzed_module_tab(fx, sock, name)
+        target = {
+            "kind": "writeback",
+            "tab_id": tab,
+            "pane": "analysis",
+            "id": "param-1",
+        }
+        address = {"target": target}
+        root = call(sock, "draft.read", address)
+        assert root["ok"], root
+        assert root["result"] == {
+            "path": [],
+            "input": 0.3,
+            "values": [{"path": [], "value": 0.3}],
+            "errors": [],
+        }
+        description = call(sock, "draft.describe", {**address, "path": []})
+        assert description["ok"], description
+        assert description["result"]["input_present"] is True
+        assert description["result"]["value"] == 0.3
+        assert description["result"]["readonly"] is False
+        path = ["child"]
+        rejected = call(
+            sock,
+            "draft.edit",
+            {
+                **address,
+                "ops": [
+                    {"path": [], "value": 0.42},
+                    {"path": path, "value": 3},
+                ],
+            },
+        )
+        assert not rejected["ok"], rejected
+        assert rejected["error"]["reason"] == "form_path"
+        assert rejected["error"]["data"]["form_path"] == path
+        assert "ops[1]" in rejected["error"]["message"]
+        assert call(sock, "draft.read", address) == root
+        edited = call(
+            sock, "draft.edit", {**address, "ops": [{"path": [], "value": 0.42}]}
+        )
+        assert edited["ok"], edited
+        assert edited["result"] == {"changed": True, "errors": []}
+        written = call(
+            sock,
+            "tab.writeback_write",
+            {
+                "tab_id": tab,
+                "subtab_id": "analysis",
+                "write": [{"id": "param-1"}],
+            },
+        )
+        assert written["ok"], written
+        assert written["result"]["written"][0]["after"] == 0.42
+
+        fx.ctrl.control_identity.reclaim_local()
+        denied = call(
+            sock, "draft.edit", {**address, "ops": [{"path": [], "value": 0.9}]}
+        )
+        assert denied["error"]["reason"] == "not_holder"
+        observed = call(sock, "draft.read", address)
+        assert observed["ok"], observed
+        assert observed["result"]["input"] == 0.42
+
+
+def _asset_and_record_proposals(
+    req: WritebackRequest[SampleRun, SampleAnalysis],
+) -> list[WritebackItem]:
+    return [
+        *ArbProposalAdapter_get_writeback_items(req),
+        RecordWriteback("Q1", "Fit record", {"quality": 0.8}),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("item_id", "payload"),
+    [
+        ("record-1", {"quality": 0.8}),
+        ("arb-1", {"sample_count": 3, "duration_us": 0.75, "peak_abs": 0.5}),
+    ],
+)
+def test_record_and_arb_draft_items_are_readonly(module_fixture, item_id, payload):
+    fx = module_fixture
+    name = "synthetic/asset_and_record_writeback"
+    fx.registry.register(
+        name,
+        Adapter(
+            spec=SampleAdapter.spec,
+            make_form=SampleAdapter.make_form,
+            run=SampleAdapter.run,
+            guide=None,
+            analysis=Analysis(
+                fn=SampleAdapter.analyze,
+                options=lambda source, env: SampleParams(),
+                writeback=_asset_and_record_proposals,
+            ),
+            post_analysis=None,
+        ),
+    )
+    with open_client(fx.service.port) as sock:
+        tab = _analyzed_module_tab(fx, sock, name)
+        address = {
+            "target": {
+                "kind": "writeback",
+                "tab_id": tab,
+                "pane": "analysis",
+                "id": item_id,
+            }
+        }
+        rejected = call(
+            sock, "draft.edit", {**address, "ops": [{"path": [], "value": {}}]}
+        )
+        assert not rejected["ok"], rejected
+        assert rejected["error"]["code"] == "invalid_params"
+        assert "read-only" in rejected["error"]["message"]
+        read = call(sock, "draft.read", address)
+        assert read["ok"], read
+        assert read["result"]["input"] == payload
+        description = call(sock, "draft.describe", {**address, "path": []})
+        assert description["ok"], description
+        assert description["result"]["readonly"] is True
+        assert description["result"]["value"] == payload
+
+
 def test_apply_writeback_tool_writes_module_proposal_by_id(
     module_fixture, tmp_path, request
 ):
@@ -286,6 +562,53 @@ def test_apply_writeback_tool_writes_module_proposal_by_id(
     assert receipt["status"] == "finished", receipt
     library = capture_focus(module_fixture.ctrl.context_control).library
     assert library.module_spec(MODULE_PROPOSAL_TARGET) == _stored_pulse(gain=0.3)
+
+
+@pytest.mark.parametrize("submission", ["write", "accept"])
+def test_writeback_submission_applies_ordered_spec_ops(module_fixture, submission):
+    fx = module_fixture
+    with open_client(fx.service.port) as sock:
+        tab = _analyzed_module_tab(fx, sock)
+
+        def submit(ops):
+            row = {"id": "ml-1", "edits": ops}
+            selection = (
+                {"write": [row], "subtab_id": "analysis"}
+                if submission == "write"
+                else {
+                    "stages": [
+                        {"subtab_id": "analysis", "ids": ["ml-1"], "edits": [row]}
+                    ]
+                }
+            )
+            return call(
+                sock, f"tab.writeback_{submission}", {"tab_id": tab, **selection}
+            )
+
+        wrote = submit(
+            [
+                {"path": ["waveform"], "command": "to_inline"},
+                {"path": ["waveform"], "select": "Inline: const"},
+                {"path": ["waveform", "length"], "value": 0.21},
+            ]
+        )
+        assert wrote["ok"], wrote
+        expected = _stored_pulse(gain=0.3, waveform=ConstWaveformCfg(length=0.21))
+        library = capture_focus(fx.ctrl.context_control).library
+        assert library.module_spec(MODULE_PROPOSAL_TARGET) == expected
+
+        path = ["waveform", "module", "length"]
+        rejected = submit([{"path": path, "value": 0.42}])
+        assert not rejected["ok"], rejected
+        assert rejected["error"]["reason"] == "form_path"
+        assert rejected["error"]["data"]["form_path"] == path
+        assert "ops[0]" in rejected["error"]["message"]
+        assert (
+            capture_focus(fx.ctrl.context_control).library.module_spec(
+                MODULE_PROPOSAL_TARGET
+            )
+            == expected
+        )
 
 
 def test_arb_writeback_preview_and_mcp_apply_by_asset_key(
