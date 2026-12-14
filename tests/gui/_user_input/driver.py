@@ -952,7 +952,7 @@ class ComponentDriver:
         return observing.plot_marker_count(self._find(None, object_name))
 
     def plots(self) -> PlotObservation:
-        """Read axis labels, limits and visible stroked-curve counts."""
+        """Read axis labels, center titles, limits and visible stroked-curve counts."""
         return observing.plots(self._window)
 
     def plot_point(

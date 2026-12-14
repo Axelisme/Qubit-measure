@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 
 import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep.io import load_spectrums
+from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.fluxdep.services.alignment import AlignmentService, PointsService
 from zcu_tools.gui.app.fluxdep.services.export import ExportService
 from zcu_tools.gui.app.fluxdep.services.load import LoadService
-from zcu_tools.gui.app.fluxdep.state import FluxDepState
+from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpecType
 from zcu_tools.gui.expected_error import FailedPreconditionError
+
+from tests.gui.app.analysis_project._native import native_spectrum_file
 
 
 def test_export_empty_raises(tmp_path):
@@ -37,8 +41,8 @@ def test_export_roundtrips_via_load_spectrums(spectrum_hdf5, tmp_path):
     assert os.path.exists(out)
 
     loaded = load_spectrums(out)
-    assert name in loaded
-    result = loaded[name]
+    assert list(loaded) == ["Q1_flux_1.hdf5"]
+    result = loaded["Q1_flux_1.hdf5"]
     assert result["offset"] == 0.5
     assert result["period"] == 2.0
     assert result["device"] == "unnamed_device"
@@ -49,3 +53,73 @@ def test_export_roundtrips_via_load_spectrums(spectrum_hdf5, tmp_path):
     assert (
         result["spectrum"]["signals"].shape == st.spectrums[name].raw["signals"].shape
     )
+
+
+def test_native_run_groups_survive_checkpoint_restore_and_reexport(tmp_path):
+    state = FluxDepState()
+    loader = LoadService(state)
+    selection = NativeSpectrumSelection("signal", "bias")
+    runs: tuple[tuple[str, SpecType], ...] = (
+        ("run-A", "OneTone"),
+        ("run-B", "TwoTone"),
+    )
+    for run, kind in runs:
+        folder = tmp_path / run
+        folder.mkdir()
+        path = native_spectrum_file(folder / "data.h5", None)
+        loader.load_spectrum(str(path), kind, selection=selection)
+
+    output = ExportService(state).export_spectrums(str(tmp_path / "checkpoint.h5"))
+    groups = load_spectrums(output)
+    assert set(groups) == {"run-A", "run-B"}
+    assert groups["run-A"].get("type") == "OneTone"
+    assert groups["run-B"].get("type") == "TwoTone"
+
+    restored = FluxDepState()
+    identities = LoadService(restored).load_processed_spectrums(output)
+    assert set(identities) == {"run-A", "run-B"}
+    reexport = ExportService(restored).export_spectrums(str(tmp_path / "reexport.h5"))
+    assert set(load_spectrums(reexport)) == {"run-A", "run-B"}
+
+
+def test_export_rejects_each_colliding_group_before_writing(tmp_path):
+    state = FluxDepState()
+    loader = LoadService(state)
+    selection = NativeSpectrumSelection("signal", "bias")
+    identities = []
+    for entry in ("entry-1", "entry-2"):
+        for group in ("R38", "R42"):
+            folder = tmp_path / entry / group
+            folder.mkdir(parents=True)
+            path = native_spectrum_file(folder / "data.h5", None)
+            identities.append(
+                loader.load_spectrum(str(path), "OneTone", selection=selection)
+            )
+
+    output = tmp_path / "conflict.h5"
+    with pytest.raises(FailedPreconditionError) as caught:
+        ExportService(state).export_spectrums(str(output))
+
+    assert caught.value.reason_code == "checkpoint_name_conflict"
+    message = str(caught.value)
+    for group in ("R38", "R42"):
+        assert repr(group) in message
+    assert all(identity in message for identity in identities)
+    assert not output.exists()
+
+
+def test_export_rejects_data_h5_without_a_named_parent_before_writing(
+    spectrum_hdf5, tmp_path
+):
+    filepath, *_ = spectrum_hdf5
+    state = FluxDepState()
+    identity = LoadService(state).load_spectrum(filepath, "OneTone")
+    state.put_spectrum(replace(state.get_spectrum(identity), name="/data.h5"))
+    output = tmp_path / "invalid.h5"
+
+    with pytest.raises(FailedPreconditionError) as caught:
+        ExportService(state).export_spectrums(str(output))
+
+    assert caught.value.reason_code == "checkpoint_name_invalid"
+    assert "/data.h5" in str(caught.value)
+    assert not output.exists()

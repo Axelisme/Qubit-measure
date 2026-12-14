@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections import defaultdict
 
 from zcu_tools.analysis.fluxdep.io import dump_spectrums
 from zcu_tools.gui.app.analysis_project.entry import require_target
@@ -27,6 +28,13 @@ __all__ = [
 def default_export_path(result_path: str) -> str:
     """Return <entry result_path>/fluxdep/spectrums.hdf5 without creating it."""
     return os.path.join(result_path, "fluxdep", "spectrums.hdf5")
+
+
+def _checkpoint_group_name(identity: str) -> str:
+    if "/" not in identity:
+        return identity
+    parent, filename = os.path.split(identity)
+    return os.path.basename(parent) if filename == "data.h5" else filename
 
 
 class ExportService:
@@ -47,18 +55,40 @@ class ExportService:
         Fast-fails if the collection is empty. ``mode`` is the h5py file mode
         (default ``"x"`` = create, fail if exists; pass ``"w"`` to overwrite).
         Returns the resolved path. An empty collection raises
-        FailedPreconditionError (no_spectrums) before creating any file.
-        Native I/O failures propagate without classification.
+        FailedPreconditionError (no_spectrums). Raw files use their basename,
+        except data.h5 uses its parent directory name; restored spectra keep
+        their group names. Empty group names (checkpoint_name_invalid) and
+        collisions (checkpoint_name_conflict) raise FailedPreconditionError
+        before any file is created. Native I/O failures propagate.
         """
         if not self._state.spectrums:
             raise FailedPreconditionError(
                 "no spectra to export", reason_code="no_spectrums"
             )
 
+        identities_by_group: dict[str, list[str]] = defaultdict(list)
+        for identity in self._state.spectrums:
+            identities_by_group[_checkpoint_group_name(identity)].append(identity)
+        if invalid := identities_by_group.get(""):
+            raise FailedPreconditionError(
+                "No checkpoint group name for: " + ", ".join(invalid),
+                reason_code="checkpoint_name_invalid",
+            )
+        conflicts = [
+            f"{group!r}: {', '.join(identities)}"
+            for group, identities in identities_by_group.items()
+            if len(identities) > 1
+        ]
+        if conflicts:
+            raise FailedPreconditionError(
+                "Duplicate checkpoint group names:\n" + "\n".join(conflicts),
+                reason_code="checkpoint_name_conflict",
+            )
+
         path = filepath if filepath is not None else self.default_path()
         spectrums = {
-            name: spectrum_result_from_entry(entry)
-            for name, entry in self._state.spectrums.items()
+            group: spectrum_result_from_entry(self._state.spectrums[identities[0]])
+            for group, identities in identities_by_group.items()
         }
         dump_spectrums(path, spectrums, mode=mode)
         logger.debug("export_spectrums: %d spectra -> %r", len(spectrums), path)

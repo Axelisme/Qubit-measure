@@ -280,7 +280,7 @@ def legends(window: QWidget) -> LegendObservation:
 
 
 def plots(window: QWidget) -> PlotObservation:
-    """Read labels and visible stroked curves from shown matplotlib canvases.
+    """Read labels, the visible center title and stroked curves from shown axes.
 
     Hidden axes/canvases, transparent lines, empty paths and paths outside
     the displayed axes do not count. Counts describe public rendered artists,
@@ -324,6 +324,7 @@ def plots(window: QWidget) -> PlotObservation:
                         if t.get_visible() and t.get_text()
                     ),
                     tuple(im.get_clim() for im in axes.images if im.get_visible()),
+                    title=axes.title.get_text() if axes.title.get_visible() else "",
                 )
             )
     return PlotObservation(tuple(observed))

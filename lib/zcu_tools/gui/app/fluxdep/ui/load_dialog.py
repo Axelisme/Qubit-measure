@@ -6,10 +6,12 @@ from collections.abc import Mapping
 from typing import NamedTuple
 
 from matplotlib.axes import Axes
+from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QComboBox, QHBoxLayout, QLabel, QWidget
 
 from zcu_tools.analysis.flux import ComponentFluxContext
 from zcu_tools.analysis.fluxdep.line_picker import HALF_FLUX_COLOR, INTEGER_FLUX_COLOR
+from zcu_tools.gui.app.analysis_project import spectrum_display_name
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.analysis_project.native_dialog import (
     NativeDeviceChoices,
@@ -72,7 +74,10 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
         self._inherit = QComboBox()
         self._inherit.addItem("(none)", userData=None)
         for name in self._inherit_sources:
-            self._inherit.addItem(name, userData=name)
+            self._inherit.addItem(spectrum_display_name(name), userData=name)
+            self._inherit.setItemData(
+                self._inherit.count() - 1, name, Qt.ItemDataRole.ToolTipRole
+            )
         self._scope.connect(
             self._inherit.currentIndexChanged, lambda _index: self._render_preview()
         )

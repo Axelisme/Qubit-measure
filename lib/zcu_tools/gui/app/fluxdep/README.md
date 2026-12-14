@@ -58,7 +58,9 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 
 步驟間直接傳資料。可在同一集合累積多張譜、覆做上游步驟、[保存採點 checkpoint](#採點-checkpoint)，並[匯出搜尋結果](#entry-and-export)。
 
-用 Spectra 頁頂列的 **Spectrum** 下拉選單（objectName `fluxdep.spectrum.select`）切譜，旁邊的 **Remove** 移除選中的譜。選項顯示譜名、種類、階段與已發布的點數。有未完成的草稿或被 Filter 排除的點時，也會列在同一個選項。切譜不會捨棄草稿。
+用 Spectra 頁頂列的 **Spectrum** 下拉選單（objectName `fluxdep.spectrum.select`）切譜，旁邊的 **Remove** 移除選中的譜。選項顯示譜的顯示名、種類、階段與已發布的點數。有未完成的草稿或被 Filter 排除的點時，也會列在同一個選項。切譜不會捨棄草稿。
+
+新載入的譜以來源檔案的絕對 realpath 為身分。不同 run 的 `data.h5` 可以並存，同一路徑重複載入會報錯，經過符號連結也一樣。要重新載入，先按 **Remove**。**Spectrum** 與載入對話框的 **Inherit from** 都顯示「上層目錄/檔名」，滑鼠停在選項上可看完整身分。J3 結果預覽與 J5 過期原因也用顯示名。程式指定譜及錯誤訊息用身分，不用顯示名。
 
 ### TwoTone 採點
 
@@ -68,7 +70,7 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 
 ### 領域邊界：不碰 experiment.v2
 
-Fluxdep 不 import `experiment.v2`。共用的[原始譜讀取與 native 選擇](../analysis_project/README.md#選擇原始光譜)負責開檔、預覽、選變數與軸。`ui.load_dialog.LoadSpectrumDialog` 只加 Type、Inherit 和 alignment overlay。Labber 由 `analysis.fluxdep.native.project_labber_spectrum` 投影，身分保留 `unnamed_device`、單位保留 `native`，不使用 native 的儀器選項。Labber 的 step channel 順序取決於檔案。若預覽軸向對調，使用 **Transpose axes**，它不會覆蓋 native 選擇。
+Fluxdep 不 import `experiment.v2`。共用的[原始譜讀取與 native 選擇](../analysis_project/README.md#選擇原始光譜)負責開檔、預覽、選變數與軸。`ui.load_dialog.LoadSpectrumDialog` 只加 Type、Inherit 和 alignment overlay。Labber 由 `analysis.fluxdep.native.project_labber_spectrum` 投影，儀器名仍為 `unnamed_device`、單位仍為 `native`，不使用 native 的儀器選項。Labber 的 step channel 順序取決於檔案。若預覽軸向對調，使用 **Transpose axes**，它不會覆蓋 native 選擇。
 
 Native 的儀器選項來自注入 context 的 `frame.devices`。沒有目標、可用 provider 或有效 frame 時，只能選 `unnamed_device`。`LoadSpectrumDialog` 顯示 provider 錯誤，`services.load.LoadService` 也記錄以 `unnamed_device` 載入時的 provider 錯誤。Context 的契約見 [`component_flux_context`](#component_flux_context)。
 
@@ -76,9 +78,9 @@ Native 的儀器選項來自注入 context 的 `frame.devices`。沒有目標、
 
 ### 採點 checkpoint
 
-`services.export.ExportService` 寫入採點後的中間集合，預設路徑是 `<entry>/fluxdep/spectrums.hdf5`。它保留全部已採點，Filter 遮罩留在 Session。匯出不變更分析資料或版本。寫入失敗不回復已完成的輸出，由 caller 決定後續清理。
+`services.export.ExportService` 寫入採點後的中間集合，預設路徑是 `<entry>/fluxdep/spectrums.hdf5`。它保留全部已採點，Filter 遮罩留在 Session。匯出不變更分析資料或版本。對來源檔名為 `data.h5` 的譜，以檔案所在目錄的名稱作為 group 名。其他原始檔用檔名。還原的譜沿用原 group 名。如果 group 名為空（例如 `/data.h5` 沒有具名的上層目錄），或多張譜取到同一個 group 名，匯出列出相關身分，不建立檔案。寫入失敗不回復已完成的輸出，由 caller 決定後續清理。
 
-`services.load.LoadService` 還原對齊及採點，包括已完成但沒有點的譜。兩個 service 透過 `analysis.fluxdep.io` 只讀寫 spectrums v2。每張譜保存 offset、signed period、儀器身分及選填 snapshot。還原由 offset／period 算回 half／integer 線，不再加入 snapshot 的儀器貢獻。舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
+`services.load.LoadService` 還原對齊及採點，包括已完成但沒有點的譜。兩個 service 透過 `analysis.fluxdep.io` 只讀寫 spectrums v2。還原後，group 名就是譜的身分與顯示名。每張譜保存 offset、signed period、儀器身分及選填 snapshot。還原由 offset／period 算回 half／integer 線，不再加入 snapshot 的儀器貢獻。舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
 
 ### 搜尋、版本與繪圖
 
@@ -144,7 +146,7 @@ Native 的儀器選項來自注入 context 的 `frame.devices`。沒有目標、
 | --- | --- |
 | `savepath` | 寫入的 predictor 路徑字串；略過時為 `None`。 |
 | `params` | `(EJ, EC, EL)`，單位 GHz。 |
-| `alignment_from` | 對齊來源的譜名。 |
+| `alignment_from` | 對齊來源譜的身分，即來源 realpath 或還原的 group 名。 |
 | `component` | global 元件名稱。 |
 | `analysis_id` | 新增的 ledger entry ID。 |
 | `flux_writeback`、`predictor_writeback` | 兩份各自為 `FluxWritebackReceipt` 的結果，前者為 component 校準，後者為資料集 predictor。 |
@@ -157,7 +159,7 @@ Native 的儀器選項來自注入 context 的 `frame.devices`。沒有目標、
 
 ### `export_fluxdep_fit`
 
-`export_fluxdep_fit(entry: ResultEntry, component: str, params: tuple[float, float, float], alignment_from: str, aligned: SpectrumResult, *, planner: ExportPlanner, flux_context_provider: ComponentFluxProvider | None) -> FitExportReceipt` 寫入[能譜搜尋結果](#entry-and-export)。`params` 是 GHz 的 `(EJ, EC, EL)`。`alignment_from` 記入 ledger 與收據。`aligned` 提供 offset、period、device、unit 和選填 device snapshot。
+`export_fluxdep_fit(entry: ResultEntry, component: str, params: tuple[float, float, float], alignment_from: str, aligned: SpectrumResult, *, planner: ExportPlanner, flux_context_provider: ComponentFluxProvider | None) -> FitExportReceipt` 寫入[能譜搜尋結果](#entry-and-export)。`params` 是 GHz 的 `(EJ, EC, EL)`。`alignment_from` 是對齊來源譜的身分，會記入 ledger 與收據。`aligned` 提供 offset、period、device、unit 和選填 device snapshot。
 
 缺元件或非 fluxonium 時，在規劃前拋出 `ValueError`。有效元件先呼叫 planner，再取 flux context。即使 planner 回報 `skipped`，缺 provider 仍拋出 `ValueError`，不寫檔。Planner／provider 拒絕、使用到的 scalar 無效或單位失配，也在寫檔前報錯。成功時按下列順序寫入：
 
@@ -180,7 +182,7 @@ I/O 或 schema 失敗不提供跨檔 rollback 或重試。已完成的寫入保�
 
 ### `FitService.export_params_receipt`
 
-`gui.app.fluxdep.services.fit.FitService.export_params_receipt(self) -> FitExportReceipt` 是[匯出](#entry-and-export)的 GUI 接縫。它在 owner thread 檢查 fit 缺失或過期、缺對齊譜、未開目標和未設定 planner，以 `FailedPreconditionError` 拒絕不符條件的操作。在寫入前選第一張已對齊的譜，包含零點的來源。它將 `target.resource`、`target.component`、fit 參數、譜名及轉換後的譜交給共用匯出器。
+`gui.app.fluxdep.services.fit.FitService.export_params_receipt(self) -> FitExportReceipt` 是[匯出](#entry-and-export)的 GUI 接縫。它在 owner thread 檢查 fit 缺失或過期、缺對齊譜、未開目標和未設定 planner，以 `FailedPreconditionError` 拒絕不符條件的操作。在寫入前選第一張已對齊的譜，包含零點的來源。它將 `target.resource`、`target.component`、fit 參數、來源譜的身分及轉換後的譜交給共用匯出器。
 
 ### `spectrum_result_from_entry`
 

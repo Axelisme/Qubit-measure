@@ -66,7 +66,7 @@ class OnetoneEntry:
     Dispersive loads exactly one of these.
     """
 
-    name: str
+    name: str  # Absolute realpath identity of the loaded file.
     raw: SpectrumData  # dev_values / fluxs / freqs(GHz) / signals(complex)
     device: str = "unnamed_device"  # source identity, not an inferred alias
     unit: str = "native"  # source instrument-axis unit, no automatic conversion

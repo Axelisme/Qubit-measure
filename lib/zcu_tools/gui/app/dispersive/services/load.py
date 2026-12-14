@@ -56,7 +56,7 @@ class LoadService:
         transpose_axes: bool = False,
         selection: NativeSpectrumSelection | None = None,
     ) -> str:
-        """Read exact path, project device values to Phi0, and return its basename.
+        """Read the source, project device values to Phi0, and return its realpath.
 
         Requires loaded predictor inputs. Native selection explicitly names the
         variable/device axis/instrument; transpose applies only to Labber. Native
@@ -72,7 +72,8 @@ class LoadService:
                 "load the fluxonium fit inputs before a one-tone spectrum"
             )
         frame = inputs.flux.to_frame()
-        source = read_spectrum_source(filepath)
+        name = os.path.realpath(filepath)
+        source = read_spectrum_source(name)
         snapshot = None
         device = "unnamed_device"
         if isinstance(source, Container):
@@ -94,9 +95,7 @@ class LoadService:
             try:
                 projected = project_labber_spectrum(source, transpose=transpose_axes)
             except ValueError as error:
-                raise ValueError(
-                    f"{filepath!r} is not a 2D spectrum: {error}"
-                ) from error
+                raise ValueError(f"{name!r} is not a 2D spectrum: {error}") from error
         unit = projected.unit
 
         values: dict[str, float] = {}
@@ -132,7 +131,6 @@ class LoadService:
             freqs=freqs.astype(np.float64),
             signals=signals2d.astype(np.complex128),
         )
-        name = os.path.basename(filepath)
         self._state.set_onetone(
             OnetoneEntry(name=name, raw=raw, device=device, unit=unit)
         )

@@ -14,8 +14,50 @@ from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.services.export import ExportService
 from zcu_tools.gui.app.fluxdep.services.load import LoadService
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
+from zcu_tools.gui.expected_error import InvalidInputError
 
 from tests.gui.app.analysis_project._native import native_spectrum_file
+
+
+@pytest.mark.parametrize("duplicate_source", ["same-path", "symlink"])
+def test_load_keeps_distinct_native_runs_and_refuses_duplicate_identity(
+    tmp_path, duplicate_source
+):
+    runs = [tmp_path / "run-1", tmp_path / "run-2"]
+    for run in runs:
+        run.mkdir()
+    first, second = [native_spectrum_file(run / "data.h5", None) for run in runs]
+    state = FluxDepState()
+    service = LoadService(state)
+    selection = NativeSpectrumSelection("signal", "bias")
+
+    assert service.load_spectrum(str(first), "OneTone", selection=selection) == str(
+        first
+    )
+    assert service.load_spectrum(str(second), "TwoTone", selection=selection) == str(
+        second
+    )
+    assert list(state.spectrums) == [str(first), str(second)]
+    first_entry = state.get_spectrum(str(first))
+    second_entry = state.get_spectrum(str(second))
+    versions = state.version.snapshot()
+
+    # A removed source cannot be read; duplicate rejection must happen first.
+    duplicate = first
+    if duplicate_source == "symlink":
+        duplicate = tmp_path / "alias.h5"
+        duplicate.symlink_to(first)
+    first.unlink()
+    with pytest.raises(InvalidInputError) as caught:
+        service.load_spectrum(str(duplicate), "OneTone", selection=selection)
+
+    assert caught.value.reason_code == "spectrum_name_conflict"
+    assert str(first) in str(caught.value)
+    assert "Remove" in str(caught.value)
+    assert list(state.spectrums) == [str(first), str(second)]
+    assert state.get_spectrum(str(first)) is first_entry
+    assert state.get_spectrum(str(second)) is second_entry
+    assert state.version.snapshot() == versions
 
 
 @pytest.fixture
@@ -124,10 +166,11 @@ def test_native_target_uses_injected_context_and_device_owner_snapshot(
     }
     output = ExportService(state).export_spectrums(str(tmp_path / "processed.hdf5"))
     restored = FluxDepState()
-    LoadService(restored).load_processed_spectrums(output)
-    assert restored.get_spectrum(name).device == "bias"
-    assert restored.get_spectrum(name).unit == "A"
-    assert restored.get_spectrum(name).device_snapshot == entry.device_snapshot
+    (restored_name,) = LoadService(restored).load_processed_spectrums(output)
+    restored_entry = restored.get_spectrum(restored_name)
+    assert restored_entry.device == "bias"
+    assert restored_entry.unit == "A"
+    assert restored_entry.device_snapshot == entry.device_snapshot
 
 
 @pytest.mark.parametrize("snapshot", [None, {}])
@@ -146,7 +189,7 @@ def test_native_no_target_preserves_unrecorded_vs_empty_snapshot(tmp_path, snaps
     np.testing.assert_allclose(entry.raw["freqs"], [4, 5, 6])
     np.testing.assert_array_equal(entry.raw["signals"], [[1j, 2j, 3j], [4j, 5j, 6j]])
     output = ExportService(state).export_spectrums(str(tmp_path / "processed.hdf5"))
-    restored = load_spectrums(output)[name]
+    restored = load_spectrums(output)[tmp_path.name]
     assert ("device_snapshot" in restored) == (snapshot is not None)
 
 

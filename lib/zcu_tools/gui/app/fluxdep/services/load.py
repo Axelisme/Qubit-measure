@@ -2,7 +2,7 @@
 
 Native Container arrays use the shared explicit spectrum projection; metadata
 uses experiment.native_persistence and scalar values use the device owner.
-Labber files use the shared Labber projection and keep unnamed_device/native identity.
+Labber files use the shared Labber projection and keep the unnamed_device instrument.
 Both paths use format_rawdata for GHz and monotonic ordering. No experiment.v2
 or lab definitions are imported. OneTone/TwoTone only select downstream tools.
 
@@ -95,8 +95,9 @@ class LoadService:
     ) -> str:
         """Load ``filepath`` as a new spectrum and write it into State.
 
-        The spectrum name is the file's basename. ``inherit_from`` (an existing
-        spectrum name with committed or seeded alignment) seeds this spectrum's
+        The spectrum identity is the source file's absolute realpath.
+        ``inherit_from`` (an existing spectrum identity with committed or seeded
+        alignment) seeds this spectrum's
         flux alignment as an initial guess;
         omitted, the alignment starts at the identity (flux_half=0, period=1) and
         is refined later by the line-picker. The loaded ``fluxs`` are derived from
@@ -117,14 +118,16 @@ class LoadService:
         ``transpose_axes=True`` swaps only legacy Labber coordinates; it never
         overrides explicit native axes.
 
-        Returns the spectrum name (basename of ``filepath``). InvalidInputError
-        reports unknown_spectrum for absent inheritance or spectrum_not_2d
-        with the Labber projection diagnostic for an invalid grid, before State publication.
+        Returns the spectrum identity. InvalidInputError reports
+        spectrum_name_conflict before reading a duplicate source, unknown_spectrum
+        for absent inheritance, or spectrum_not_2d with the Labber projection
+        diagnostic for an invalid grid, before State publication.
         FailedPreconditionError reports alignment_not_seeded when the source has
         neither committed nor seeded alignment. Native I/O and
         parsing failures propagate without caller-correctable classification.
         """
-        source = read_spectrum_source(filepath)
+        name = self._new_spectrum_identity(filepath)
+        source = read_spectrum_source(name)
         snapshots: dict[str, DeviceSnapshotValue] | None = None
         if isinstance(source, Container):
             if selection is None:
@@ -179,7 +182,7 @@ class LoadService:
                 projected = project_labber_spectrum(source, transpose=transpose_axes)
             except ValueError as error:
                 raise InvalidInputError(
-                    f"{filepath!r} is not a 2D spectrum: {error}",
+                    f"{name!r} is not a 2D spectrum: {error}",
                     reason_code="spectrum_not_2d",
                 ) from error
         unit = projected.unit
@@ -197,7 +200,6 @@ class LoadService:
             signals=signals2d.astype(np.complex128),
         )
 
-        name = os.path.basename(filepath)
         entry = SpectrumEntry(
             name=name,
             spec_type=spec_type,
@@ -215,6 +217,16 @@ class LoadService:
         self._state.put_spectrum(entry)
         logger.debug("load_spectrum: %r as %s", name, spec_type)
         return name
+
+    def _new_spectrum_identity(self, filepath: str) -> str:
+        """Resolve the source's realpath and reject it if already loaded."""
+        identity = os.path.realpath(filepath)
+        if identity in self._state.spectrums:
+            raise InvalidInputError(
+                f"Spectrum {identity!r} is already loaded. Remove it before reloading.",
+                reason_code="spectrum_name_conflict",
+            )
+        return identity
 
     def _initial_alignment(
         self, inherit_from: str | None

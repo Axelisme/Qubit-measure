@@ -95,23 +95,30 @@ def test_put_spectrum_new_bumps_per_key_and_set():
     assert "a" in st.spectrums
 
 
-def test_put_spectrum_replace_does_not_bump_set():
+def test_put_spectrum_rejects_duplicate_without_mutation():
     st = FluxDepState()
-    st.put_spectrum(_make_entry("a"))
-    st.put_spectrum(_make_entry("a"))  # replace existing
-    assert st.version.get(spectrum_version_key("a")) == 2  # per-key still moves
-    assert st.version.get(SPECTRUM_SET_VERSION_KEY) == 1  # set unchanged
+    original = _make_entry("a")
+    st.put_spectrum(original)
+    st.set_active("a")
+    versions = st.version.snapshot()
+
+    with pytest.raises(ValueError, match="already exists"):
+        st.put_spectrum(_make_entry("a", spec_type="TwoTone"))
+
+    assert list(st.spectrums) == ["a"]
+    assert st.get_spectrum("a") is original
+    assert st.active_spectrum == "a"
+    assert st.version.snapshot() == versions
 
 
-@pytest.mark.parametrize("name", ["a", "new"])
-def test_put_spectrum_rejects_filter_mask_without_mutation(name: str):
+def test_put_spectrum_rejects_filter_mask_without_mutation():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))
     st.set_active("a")
     st.set_selection(np.empty(0, dtype=np.bool_), 0.2)
     stored_entry = st.get_spectrum("a")
     before_versions = st.version.snapshot()
-    incoming = _make_entry(name)
+    incoming = _make_entry("new")
     incoming.filter_mask = np.empty(0, dtype=np.bool_)
     incoming_mask = incoming.filter_mask
 
@@ -141,7 +148,7 @@ def test_remove_spectrum_preserves_prefix_sibling(name: str):
     sibling = _make_entry(name + "bar")
     st.put_spectrum(_make_entry(name))
     st.put_spectrum(sibling)
-    st.put_spectrum(sibling)
+    sibling_version = st.version.get(spectrum_version_key(sibling.name))
     st.set_active(sibling.name)
 
     st.remove_spectrum(name)
@@ -149,7 +156,7 @@ def test_remove_spectrum_preserves_prefix_sibling(name: str):
     assert st.spectrums == {sibling.name: sibling}
     assert st.active_spectrum == sibling.name
     assert st.version.get(spectrum_version_key(name)) == 0
-    assert st.version.get(spectrum_version_key(sibling.name)) == 2
+    assert st.version.get(spectrum_version_key(sibling.name)) == sibling_version
     assert st.version.get(SPECTRUM_SET_VERSION_KEY) == 3
 
 
@@ -378,7 +385,7 @@ def test_set_selection_rejects_a_brush_that_is_misshaped_or_misses_kept_points(
     assert st.version.snapshot() == before
 
 
-@pytest.mark.parametrize("change", ["replace", "remove", "set_points", "reset_points"])
+@pytest.mark.parametrize("change", ["remove", "set_points", "reset_points"])
 def test_paths_that_drop_a_filter_mask_drop_its_brush(change: str):
     st = _three_point_state()
     st.set_selection(
@@ -386,9 +393,7 @@ def test_paths_that_drop_a_filter_mask_drop_its_brush(change: str):
         0.1,
         np.array([True, True, False, False, True, True]),
     )
-    if change == "replace":
-        st.put_spectrum(_make_entry("b"))
-    elif change == "remove":
+    if change == "remove":
         st.remove_spectrum("b")
     elif change == "set_points":
         st.set_points(

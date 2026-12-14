@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
+import pytest
 from zcu_tools.gui.app.dispersive.controller import Controller
 from zcu_tools.gui.app.dispersive.state import DispersiveState
 
@@ -16,8 +20,18 @@ def test_main_window_builds_with_pipeline_panel(qapp):
     assert isinstance(window.centralWidget(), PipelinePanelWidget)
 
 
+@pytest.fixture
+def native_run(tmp_path):
+    from tests.gui.app.analysis_project._native import native_spectrum_file
+
+    database = tmp_path / "Database"
+    run = database / "one-run"
+    run.mkdir(parents=True)
+    return database, native_spectrum_file(run / "data.h5", {})
+
+
 def test_predictor_and_native_load_are_driven_through_visible_controls(
-    qapp, analysis_target, tmp_path, monkeypatch
+    qapp, analysis_target, tmp_path, monkeypatch, native_run
 ):
     from dataclasses import replace
 
@@ -30,7 +44,6 @@ def test_predictor_and_native_load_are_driven_through_visible_controls(
     )
 
     from tests.gui._user_input import ComponentDriver
-    from tests.gui.app.analysis_project._native import native_spectrum_file
 
     predictor_path = analysis_target.resource.predictors_path / "fit.json"
     save_predictor_file(
@@ -40,9 +53,8 @@ def test_predictor_and_native_load_are_driven_through_visible_controls(
             flux=PredictorFlux(1.25, {"bias": -0.002}, {"bias": "A"}),
         ),
     )
-    database = tmp_path / "Database"
-    database.mkdir()
-    native_path = native_spectrum_file(database / "native.h5", {})
+    database, native_path = native_run
+    evidence = Path(os.environ.get("DISPERSIVE_SPECTRUM_EVIDENCE", str(tmp_path)))
     # Keep real chooser input relative: absolute hidden parent paths are unsupported.
     monkeypatch.chdir(database)
     window = MainWindow(Controller(DispersiveState(analysis_target)))
@@ -53,7 +65,7 @@ def test_predictor_and_native_load_are_driven_through_visible_controls(
 
     def select_predictor():
         try:
-            driver.screenshot(tmp_path / "predictor-choice.png")
+            driver.screenshot(evidence / "predictor-choice.png")
             assert driver.observe("fit.json").visible
             driver.click("OK")
         except (AssertionError, LookupError, ValueError) as error:
@@ -61,26 +73,28 @@ def test_predictor_and_native_load_are_driven_through_visible_controls(
             driver.click("Cancel")
 
     try:
-        driver.screenshot(tmp_path / "initial.png")
+        driver.screenshot(evidence / "initial.png")
         QTimer.singleShot(0, select_predictor)
         driver.click("Load predictor…")
         if failures:
             raise failures[0]
-        driver.screenshot(tmp_path / "predictor-loaded.png")
+        driver.screenshot(evidence / "predictor-loaded.png")
         assert "offset=1.25 Φ0" in driver.observe(object_name="predictorInfo").text
         driver.click("Load one-tone…")
-        driver.screenshot(tmp_path / "source-dialog.png")
+        driver.screenshot(evidence / "source-dialog.png")
         driver.choose_file(
             "Browse…",
             native_path.relative_to(database),
             chooser_title="Load spectrum",
-            evidence=tmp_path / "source-chooser.png",
+            evidence=evidence / "source-chooser.png",
         )
-        driver.screenshot(tmp_path / "source-selected.png")
+        driver.screenshot(evidence / "source-selected.png")
         assert driver.observe(object_name="native_device").text == "bias"
         driver.click("OK")
-        driver.screenshot(tmp_path / "source-loaded.png")
-        assert driver.observe("Loaded: native.h5").visible
+        driver.screenshot(evidence / "source-loaded.png")
+        loaded = driver.observe("Loaded: one-run/data.h5")
+        assert loaded.visible
+        assert loaded.tooltip == str(native_path.resolve())
         assert driver.observe("Run preprocessing").enabled
     finally:
         window.close()

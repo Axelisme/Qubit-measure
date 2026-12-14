@@ -88,7 +88,7 @@ class Controller(BaseController[DispersiveState, EventBus]):
         transpose_axes: bool = False,
         selection: NativeSpectrumSelection | None = None,
     ) -> str:
-        """Load the exact source using explicit native choices or Labber transpose."""
+        """Load the source with native choices or Labber transpose; return its realpath."""
         name = self._load.load_onetone(
             filepath, transpose_axes=transpose_axes, selection=selection
         )

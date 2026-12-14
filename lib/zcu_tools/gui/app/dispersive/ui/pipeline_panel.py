@@ -46,6 +46,7 @@ from qtpy.QtWidgets import (
 )
 
 from zcu_tools.analysis.dispersive.models import PreprocessResult
+from zcu_tools.gui.app.analysis_project import spectrum_display_name
 from zcu_tools.gui.app.analysis_project.entry_dialog import EntryDialog
 from zcu_tools.gui.app.dispersive.controller import Controller
 from zcu_tools.gui.app.dispersive.services.viz import (
@@ -381,6 +382,7 @@ class PipelinePanelWidget(QWidget):
             self._ctrl.setup_project(target)
             self._inputs_label.setText(f"{target.entry} / {target.component}")
             self._onetone_label.setText("(no one-tone loaded)")
+            self._onetone_label.setToolTip("")
             self._export_label.clear()
             self._diag_figure.clear()
             self._diag_canvas.draw_idle()
@@ -466,7 +468,8 @@ class PipelinePanelWidget(QWidget):
                     friendly_io_message("Load", req.filepath, exc),
                 )
                 return
-            self._onetone_label.setText(f"Loaded: {name}")
+            self._onetone_label.setText(f"Loaded: {spectrum_display_name(name)}")
+            self._onetone_label.setToolTip(name)
             self._sync_enabled()
 
         dialog.accepted.connect(_on_accepted)
