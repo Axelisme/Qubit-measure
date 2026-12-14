@@ -200,7 +200,7 @@ def test_grouped_evolution_is_covariant_under_eigenvector_phases() -> None:
     )
 
 
-@pytest.mark.parametrize("family", ["dop853", "t6"])
+@pytest.mark.parametrize("family", ["dop853", "t6", "flux_dop853"])
 def test_grouped_bath_transfers_coherence_during_a_drive(family: str) -> None:
     drive = np.asarray(
         np.kron(np.array([[0, 0.01], [0.01, 0]]), np.eye(2)), dtype=np.complex128
@@ -225,8 +225,24 @@ def test_grouped_bath_transfers_coherence_during_a_drive(family: str) -> None:
     )
     pulse = track(1, envelope, duration=duration)
     timeline = replace(batch(1, duration=duration), tracks=(pulse,))
+    expansion = None
+    if family == "flux_dop853":
+        expansion = evolution.FluxExpansion(
+            np.diag(model.energies_ghz).astype(complex),
+            (evolution.FluxTerm(0, "sin_2pi", drive * 0.2),),
+        )
+        timeline = replace(
+            timeline,
+            flux_waveform=evolution.FluxWaveform(
+                np.array([0, 3]),
+                np.array([0.0, 0.9, duration]),
+                np.array([[0.0], [0.08], [-0.04]]),
+            ),
+        )
     with (
-        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(
+            evolution.ModelSource(_initial(0), lambda _: model, expansion)
+        ) as source,
         closing(evolution.Engine(1, backend="cpu")) as engine,
     ):
         result = routing.evolve(engine, source, (timeline,), families=(family,))
