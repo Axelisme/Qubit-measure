@@ -60,6 +60,8 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 | `b2-ftf-overlap-sampled` | 與恆幅列共用 bias、初態、浴與時長。F1、F2 同時播放，各用原 [3,969 個包絡取樣點](b2-sampled-envelopes.csv.gz)。耦合 2.096531／2.418208 MHz，失諧 −1.296590／−0.603476 kHz。 | `dop853`、`multitone_gate`。 |
 | `b3-ftf-flux-ramp` | 沿用 B2 的 24 態、DC bias、浴與初態。256 ns 無驅動，coupler flux 增加 50 µΦ₀。 | `adiabatic_map`。 |
 | `b3-ftf-driven-flux` | 同一 coupler 波形縮至 192 ns，全段加 F2 恆幅 tone。以 DC 0→1 為準，耦合 0.6 MHz、失諧 −5 MHz。 | `flux_dop853`。 |
+| `b5-ftf-gaussian-train` | 沿用 B2 的 24 態、DC bias、浴與初態。單點 512 ns，F2 在同一包絡內播放四個 Gaussian，中心為 64／192／320／448 ns，σ24 ns，取樣間距 4 ns。以 DC 0→1 為準，耦合 0.15 MHz，零失諧，起始相位為 0。 | `shaped_sambe`。 |
+| `b5-ftf-short-gaussians` | 沿用同一 F2 載波，耦合降至 0.075 MHz，三點各 512 ns。每點在 256 ns 處播放一個短 Gaussian，σ4／5／6 ns，相位依序為 0／2.39996322／4.79992644 rad。以 1 ns 間距取樣 ±24 ns，兩側線性收至 shot 端點的零振幅，用同一段保留前後的浴演化。三點共用一個 gain band。 | `period_table`。 |
 
 兩列連續 flux 場景各一段。Coupler 波形用三次 smoothstep 的九個等距取樣點，點間線性插值。浴固定在 DC schedule level；共同跳躍 4→1 和 6→3 可將初態的 4–6 相干轉移至 1–3。
 
