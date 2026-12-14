@@ -8,11 +8,11 @@ status: draft
 
 ## 共用 bath owner
 
-首批 `t4` 與獨立參考解已支援共同浴。現行規則見 [ADR-0078〈算法內聚，共用數值有單一 owner〉](../0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)。
+已遷移的 family、獨立參考解與環境的現行契約見 [ADR-0078〈算法內聚，共用數值有單一 owner〉](../0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)。
 
-**規則。** 遷移後，各 family 與 guard 只經同一個 bath owner 讀耗散。環境提供數值模型，不直接呼叫 owner。
+**規則。** 其餘留用的 family 與需要耗散的 guard 分批改由同一個 bath owner 取數值。
 
-**例子。** 遷移某個留用的 secular family 時，該 family 和它的 guard 改從共用 owner 取所需耗散數值。環境仍只交 `SecularModel`。
+**例子。** 遷移一個 guard 需讀浴數值的 secular family 時，kernel 和 guard 都從 owner 取各自所需的數值。
 
 **邊界。** 這是演化層的長期目標。其他 family 在去留判定後分批遷移，要刪的不遷。未遷的 secular family 不算相干轉移。非 Markov bath 與非 secular 完整 `L` 不納入。
 
