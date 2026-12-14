@@ -94,6 +94,17 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 - `single_tone_gate` 的預設庫列為 `feature_single_tone_gate_long_reuse`。Integer 的 96 點共用同一段 384 ns Gaussian，σ96 ns、33 knots。0→1 零失諧，耦合 0.5 MHz，只改 shot 原點相位。
   該列補量（`fee1b04b1`）的 CPU／wall 中位為 0.0520／0.0522 s，比最快合格對手 `shaped_sambe` 快 13.501×／13.473×，比 `period_table` 快 60.493×／60.389×。A/A 最大差為 12.49%／12.85%，末態差為 1.40e-4。
   `dop853` 也合格且較慢。預設也走 `single_tone_gate`。
+
+共用 secular bath 遷移後，同台 Colab CPU High-RAM 比 `76189de14` 與 `d64835254`。三族仍合格，預設仍走各自的族。下表列 `first_evolve` 的 CPU／wall 中位，以及同台最快的合格對手。兩版的末態差在每列相同。
+
+| 族 | 遷移前 CPU／wall（s） | 遷移後 CPU／wall（s） | 末態最大差 | 最快合格對手 | CPU／wall 速度比 | A/A CPU／wall 最大差 |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| `common_frame` | 0.01864／0.01864 | 0.01959／0.01960 | 1.19e-5 | `dop853` | 4.781／4.783 | 1.20%／1.20% |
+| `multitone_gate` | 10.189／10.192 | 10.161／10.162 | 1.44e-4 | `dop853` | 1.726／1.726 | 0.87%／0.89% |
+| `single_tone_gate` | 0.05098／0.05098 | 0.05081／0.05081 | 1.40e-4 | `shaped_sambe` | 13.866／13.870 | 0.014%／0.059% |
+
+其餘家族的優勢列：
+
 - `single_tone_rwa` 沿用 `feature_single_plateau_biased`，兩點各有兩段恆幅 gate。
   該列補量（`48bb8cf84`）的 CPU／wall 中位為 0.01118／0.01128 s，比最快合格對手 `floquet_period` 快 13.47×／13.38×，比 `t6` 快 96.95×／96.18×。A/A 最大差為 4.01%／4.01%，末態差為 3.64e-5。
   預設每次的 4 段全走 `single_tone_rwa`。`dyson` 未過 guard。
