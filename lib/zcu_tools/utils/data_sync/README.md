@@ -29,7 +29,20 @@
 
 目前的狀態在 `<cache-dir>/bisync-state/`。舊 rclone bisync 歷史及過濾檔留在 `<cache-dir>/.data-sync/runtime/bisync/`；現行程式不讀也不刪，操作員可手動刪除。操作方式見資料同步指南的[雙向同步](../../../../docs/data-sync.md#sync-in-both-directions)。
 
-傳輸測試透過 `cli.main` 使用暫存資料根，rclone 用本機 alias 傳檔，假 Drive 使用同一 alias 目錄的 inode 模擬穩定 ID。執行 `pytest tests/utils/data_sync` 前，將 `DATA_SYNC_TEST_RCLONE` 指向已驗證的固定版 rclone。Drive client 測試使用本機 HTTP stub 與暫存設定檔。測試不連雲端，不讀使用者的帳號、快取狀態或舊歷史。
+傳輸測試透過 `cli.main` 使用暫存資料根，rclone 用本機 alias 傳檔，假 Drive 使用同一 alias 目錄的 inode 模擬穩定 ID。執行 `pytest tests/utils/data_sync` 前，將 `DATA_SYNC_TEST_RCLONE` 指向已驗證的固定版 rclone。Drive client 測試使用本機 HTTP stub 與暫存設定檔。離線測試不連雲端，不讀使用者的帳號、快取狀態或舊歷史。
+
+### Google Drive 實機測試
+
+每次執行前先取得使用者授權。用有寫入權限、具自有 OAuth client 的個人 Google Drive remote，選擇已存在的測試父目錄。兩個環境變數缺一就略過。從 worktree 根目錄執行：
+
+```bash
+DATA_SYNC_LIVE_RCLONE_CONFIG=/absolute/path/to/rclone.conf \
+DATA_SYNC_LIVE_CLOUD_PARENT='remote:path' \
+uv run --directory "$PWD" --no-sync -- pytest -q -rs \
+  tests/utils/data_sync/test_bisync_live_drive.py::test_bisync_renames_transfers_and_trashes_on_drive
+```
+
+測試先確認沒有同名項目，再於指定父目錄建立唯一的 `data-sync-live-` 資料夾。它用暫存 checkout、LabData、帳號副本和快取執行雙向同步，不改原帳號檔。同步只寫入新建的資料夾。測試結束時，包括斷言失敗時，會按 ID 將該資料夾移到 Drive 垃圾桶。
 
 ## 預設傳輸範圍的決策
 
