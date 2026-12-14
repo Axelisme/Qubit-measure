@@ -10,10 +10,12 @@
 - `discovery` 從雲端列舉直接含 `result/` 或 `Database/` 的 GUI 專案來源。列舉檢查來源的路徑語法，不套用傳輸排除規則。
 - `rclone` 驗證固定版工具，啟動並清理 GUI 和 CLI 程序。使用者層的 `rclone.conf` 與快取沿用 `qubit-measure/result-transfer` 路徑。
 - `drive.DriveClient` 從指定的 `rclone.conf` 讀取個人 Google Drive remote 的自有 OAuth client 設定。它只在記憶體保存換得的 access token。它解析資料夾、列出帶穩定 ID 的 `CloudItem`，並依 ID 改名、搬移或移到垃圾桶。列舉保留原始名稱，另列略過的 Google 文件和捷徑。目前 CLI 不呼叫這個 client。
+- `local.scan_local` 掃描 PATH，不跟隨連結。`plan.plan_sync` 比對掃描、Drive 列表與上次同步狀態，回傳待套用的動作、已收斂的狀態更新、衝突及略過項目。計畫不改兩側或快取。
+- `state.StateStore` 依實體 LabData 與完整 Drive 根 ID 選用工具快取下 `bisync-state/` 的 SQLite。重疊的 PATH 共用這份基準。讀寫只涵蓋 PATH 下的項目，未提交的動作、衝突及略過項目保留舊基準。
 
 ## 傳輸契約
 
-沒有明確指定 prefix 或 `--all` 時，傳輸讀取 checkout 保存的預設。預設缺失或無效時，命令在呼叫 rclone 前報錯。明確指定 prefix 或 `--all` 時不讀預設。命令排除 `.data-sync`、`*.lock` 和其中的內容，不跟隨或複製本機連結，也不建立空來源目錄的副本。沒有次級的同步計畫、傳輸基準或刪除政策。預覽、確認、衝突、刪除與退出碼由 rclone 處理。所有傳輸命令預設加上 `--fast-list`；若環境已指定 `RCLONE_FAST_LIST`，則由 rclone 讀取該值。
+沒有明確指定 prefix 或 `--all` 時，傳輸讀取 checkout 保存的預設。預設缺失或無效時，命令在呼叫 rclone 前報錯。明確指定 prefix 或 `--all` 時不讀預設。命令排除 `.data-sync`、`*.lock` 和其中的內容，不跟隨或複製本機連結，也不建立空來源目錄的副本。目前 CLI 未接上新的計畫與狀態。預覽、確認、衝突、刪除與退出碼仍由 rclone 處理。所有傳輸命令預設加上 `--fast-list`；若環境已指定 `RCLONE_FAST_LIST`，則由 rclone 讀取該值。
 
 `sync` 與一般 `bisync` 預設加上 `--track-renames`。rclone 依檔案雜湊配對，讓支援的後端（例如 Google Drive）在目的端改名，不重傳配對到的檔案。`copy`、`bisync --resync` 和 `bisync --resync-mode` 不加此旗標，因為固定版 rclone 會忽略它並記錄錯誤。若環境已指定 `RCLONE_TRACK_RENAMES`，包裝不加旗標，由 rclone 讀取該值；設為 `false` 可關閉追蹤。
 

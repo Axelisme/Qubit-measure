@@ -70,14 +70,15 @@ def validate_relative_prefix(value: str) -> str:
 
 def validate_prefix(value: str) -> str:
     """Return a relative suffix or raise ValueError on unsafe or protected components."""
-    if any(map(_protected_name, validate_relative_prefix(value).split("/"))):
+    if any(map(is_protected_name, validate_relative_prefix(value).split("/"))):
         raise ValueError(
             f"Invalid prefix: {value!r}; use an unprotected relative directory."
         )
     return value
 
 
-def _protected_name(name: str) -> bool:
+def is_protected_name(name: str) -> bool:
+    """Identify excluded .data-sync and *.lock names, including case aliases."""
     folded = name.casefold()
     return folded == STATE_DIR or folded.endswith(_LOCK_SUFFIX)
 
@@ -169,7 +170,7 @@ def local_scope(checkout: Path, labdata: Path, prefix: str | None) -> Path:
             canonical = component.resolve(strict=True)
         except OSError:
             continue  # The directory is real, but its canonical name is unavailable.
-        if _protected_name(canonical.name):
+        if is_protected_name(canonical.name):
             raise ValueError(f"Invalid prefix: {component} names protected {canonical}")
     return root / prefix
 
