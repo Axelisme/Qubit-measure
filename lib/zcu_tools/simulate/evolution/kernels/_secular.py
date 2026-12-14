@@ -134,7 +134,7 @@ class SecularBathMap:
 
     @classmethod
     def for_model(cls, model: SecularModel) -> "SecularBathMap":
-        """Build an uncached bath for this exact energy-basis model and shift."""
+        """Build an uncached bath when standalone diagnostics or playback have no ModelSource."""
         return _secular_bath_map(model)
 
     def population_step(self, duration_ns: float) -> NDArray[np.float64]:
@@ -171,10 +171,10 @@ class SecularBathMap:
         )
 
     def gate_split_rate(self, model: SecularModel) -> float:
-        """Return the covariant gate proxy's max of outgoing rate and total pair loss.
+        """Return the single-tone gate segment proxy in ns⁻¹.
 
-        Rates are in ns⁻¹. Use the possibly shifted model from this bath.
-        The separate transfer defect is available from split_rates.
+        Take the max of outgoing rate and total pair loss in this bath's
+        possibly shifted model. The transfer defect comes from split_rates.
         """
         return float(
             max(
@@ -183,17 +183,24 @@ class SecularBathMap:
             )
         )
 
-    def gate_half_step(
-        self, model: SecularModel, half_ns: float, duration_ns: float, budget: float
+    def driven_half_step(
+        self,
+        model: SecularModel,
+        half_ns: float,
+        duration_ns: float,
+        budget: float | None,
     ) -> "LabBathStep":
-        """Build the lab half-step for a driven gate, deciding omission for the whole row.
+        """Build a lab half-step for this bath's possibly shifted driven row.
 
-        half_ns is the bath step length and duration_ns is the full driven time.
-        Transfer blocks are empty if the whole-row trace-norm bound fits 1% of budget.
+        half_ns is the bath step length in ns and duration_ns is the full row
+        time in ns. None retains transfer; a finite budget omits it only when
+        the whole-row trace-norm error bound fits 1% of that allowance.
         """
         step = self.lab_step(model, half_ns)
-        if not len(step.blocks.rows) or step.includes_transfer(
-            np.asarray(duration_ns), budget
+        if (
+            budget is None
+            or not len(step.blocks.rows)
+            or step.includes_transfer(np.asarray(duration_ns), budget)
         ):
             return step
         blocks = CoherenceBlocks(
@@ -571,8 +578,12 @@ def secular_bath_ode(model: SecularModel, *, include_transfer: bool) -> SecularB
     )
 
 
-def secular_dressing_rate(model: SecularModel) -> float:
-    """Return the legacy SW dressing scale in ns⁻¹, excluding grouped transfer."""
+def common_frame_dressing_rate(model: SecularModel) -> float:
+    """Return the common-frame SW dressing scale in ns⁻¹ before grouped transfer.
+
+    This is the sum of the largest outgoing rate and the largest pure
+    dephasing rate in the supplied model, including any dephasing shift.
+    """
     return float(
         np.max(model.rates_per_ns.sum(axis=0)) + np.max(model.dephasing_per_ns)
     )
@@ -816,9 +827,10 @@ def _phase_coupled_entries(rho, blocks, into_lab):
 def split_lab_bath_step(rho, unitary, half_step, frames=None):
     """Return half bath, unitary conjugation, half bath on a newly owned density.
 
-    Use gate_bath_at for the half step. In a rotating frame, supply the pair of
-    into-lab ket phases at the start and end of the unitary. Only coupled
-    coherences need to change frame; populations and scalar decay commute with it.
+    half_step is a triple of population map, pair decay and coupled blocks.
+    In a rotating frame supply the into-lab ket phases at the start and end
+    of the unitary. Only coupled coherences need to change frame; populations
+    and scalar decay commute with it. The input density is untouched.
     """
     populations, decay, blocks = half_step
     result = rho.copy()
@@ -834,68 +846,6 @@ def split_lab_bath_step(rho, unitary, half_step, frames=None):
             _phase_coupled_entries(result, blocks, frame)
             apply_lab_coherences(result, decay, blocks, blocks.values)
             _phase_coupled_entries(result, blocks, frame.conj())
-        for i in range(len(result)):
-            result[i, i] = updated[i]
-        if half == 0:
-            result = unitary @ result @ unitary.conj().T
-    return result
-
-
-@njit(nogil=True, cache=True)
-def _apply_rephased_half_step(rho, bath, into_lab):
-    populations = bath.populations.astype(np.complex128) @ np.diag(rho).copy()
-    rows, cols = bath.blocks.rows, bath.blocks.cols
-    phases = into_lab[rows] * np.conjugate(into_lab[cols])
-    for k in range(len(rows)):
-        rho[rows[k], cols[k]] *= phases[k]
-    apply_lab_coherences(rho, bath.decay, bath.blocks, bath.blocks.values)
-    for k in range(len(rows)):
-        rho[rows[k], cols[k]] *= np.conjugate(phases[k])
-    for i in range(len(rho)):
-        rho[i, i] = populations[i]
-
-
-@njit(nogil=True, cache=True)
-def rephased_split_step(rho, unitary, bath, into_lab_start, into_lab_end):
-    """Apply lab-basis half steps at the endpoints of a rotating-basis unitary.
-
-    bath is a LabBathStep. Each into_lab vector supplies one unit ket phase
-    per label at that endpoint. Coupled entries pick up relative source and
-    target phases. The input density is untouched.
-    """
-    result = rho.copy()
-    _apply_rephased_half_step(result, bath, into_lab_start)
-    result = unitary @ result @ unitary.conj().T
-    _apply_rephased_half_step(result, bath, into_lab_end)
-    return result
-
-
-def secular_half_step(
-    model: SecularModel, half_ns: float
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Return new real population and coherence maps for a half-step in ns.
-
-    The caller chooses the half-step duration and owns the mutable arrays.
-    """
-    generator, decay = secular_operators(model)
-    return np.asarray(expm(half_ns * generator), dtype=np.float64), np.exp(
-        -half_ns * decay
-    )
-
-
-@njit(nogil=True, cache=True)
-def split_step(rho, unitary, populations, coherences):
-    """Return one secular half-D/U/half-D step on a joint density matrix.
-
-    populations and coherences are real half-step maps, not generators.
-    Diagonal population transfer replaces diagonal coherence damping. Inputs
-    remain untouched; the returned matrix is newly owned, without normalization.
-    """
-    result = rho.copy()
-    for half in range(2):
-        diagonal = np.diag(result).copy()
-        updated = populations.astype(np.complex128) @ diagonal
-        result *= coherences
         for i in range(len(result)):
             result[i, i] = updated[i]
         if half == 0:

@@ -11,7 +11,7 @@ from numba import njit
 from numpy.typing import NDArray
 
 from .._envelope import sample_value
-from ._secular import rephased_split_step, split_step
+from ._secular import split_lab_bath_step
 
 
 class Channels(NamedTuple):
@@ -332,7 +332,7 @@ _DENSITY_ALLOWANCE = 1e-3
 
 
 @njit(cache=True, nogil=True)
-def density_step(dynamics, rho, time, dt, bath, include_transfer):
+def density_step(dynamics, rho, time, dt, bath):
     """One ordered CF4 / exact secular half-D, U, half-D density update."""
     channels, args, packed = dynamics
     a, b = (3 - 2 * np.sqrt(3)) / 12, (3 + 2 * np.sqrt(3)) / 12
@@ -340,27 +340,26 @@ def density_step(dynamics, rho, time, dt, bath, include_transfer):
     h1 = hamiltonian(time + c1 * dt, channels, args, packed)
     h2 = hamiltonian(time + c2 * dt, channels, args, packed)
     u = unitary(a * h1 + b * h2, dt) @ unitary(b * h1 + a * h2, dt)
-    if not include_transfer:
-        return split_step(rho, u, bath.populations, bath.decay)
-    # This is a lab-basis Strang split written in the rotating frame. Its
-    # two bath maps are conjugated at the respective unitary endpoints.
+    half_step = bath.populations, bath.decay, bath.blocks
+    if not len(bath.blocks.rows):
+        return split_lab_bath_step(rho, u, half_step)
     into_lab_start = np.exp(-2j * np.pi * channels.frame * time)
     into_lab_end = np.exp(-2j * np.pi * channels.frame * (time + dt))
-    return rephased_split_step(rho, u, bath, into_lab_start, into_lab_end)
+    return split_lab_bath_step(rho, u, half_step, (into_lab_start, into_lab_end))
 
 
 @njit(cache=True, nogil=True)
-def fixed_steps(dynamics, control, rho, bath, include_transfer):
+def fixed_steps(dynamics, control, rho, bath):
     """Run the fixed-step compatibility solver on (start, duration, steps)."""
     start, duration, steps = control
     dt = duration / steps
     for k in range(steps):
-        rho = density_step(dynamics, rho, start + k * dt, dt, bath, include_transfer)
+        rho = density_step(dynamics, rho, start + k * dt, dt, bath)
     return rho
 
 
 @njit(cache=True, nogil=True)
-def adaptive(dynamics, control, rho, bath_bank, include_transfer):
+def adaptive(dynamics, control, rho, bath_bank):
     """Step-double a knot-free interval, without retaining a density schedule.
 
     control is (start_ns, interval_ns, fixed_steps, row_duration_ns). bath_bank
@@ -380,14 +379,10 @@ def adaptive(dynamics, control, rho, bath_bank, include_transfer):
             index -= 1
             units = 2 ** (index - 1)
         dt = base * units
-        coarse = density_step(
-            dynamics, rho, elapsed, dt, bath_bank[index], include_transfer
-        )
+        coarse = density_step(dynamics, rho, elapsed, dt, bath_bank[index])
         fine_bath = bath_bank[index - 1]
-        fine = density_step(dynamics, rho, elapsed, dt / 2, fine_bath, include_transfer)
-        fine = density_step(
-            dynamics, fine, elapsed + dt / 2, dt / 2, fine_bath, include_transfer
-        )
+        fine = density_step(dynamics, rho, elapsed, dt / 2, fine_bath)
+        fine = density_step(dynamics, fine, elapsed + dt / 2, dt / 2, fine_bath)
         # Raw full-density difference: no Richardson divisor or extrapolation.
         error = np.max(np.abs(fine - coarse))
         allowance = _DENSITY_ALLOWANCE * dt / row_duration
@@ -412,7 +407,6 @@ def adaptive(dynamics, control, rho, bath_bank, include_transfer):
                     (elapsed, base * remaining, remaining),
                     rho,
                     bath_bank[1],
-                    include_transfer,
                 )
                 remaining = 0
     return rho

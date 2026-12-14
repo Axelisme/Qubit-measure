@@ -731,7 +731,7 @@ class CovariantGateKernel:
             duration = float(table.duration_ns[row])
             bath = cached_secular_bath(context.source, model.level)
             baths.append(
-                bath.gate_half_step(
+                bath.driven_half_step(
                     model, duration / (2 * count), duration, context.budget
                 )
             )

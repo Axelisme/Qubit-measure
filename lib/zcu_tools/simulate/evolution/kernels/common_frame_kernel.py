@@ -15,6 +15,7 @@ from ..kernel import (
     prepared_key_indices,
 )
 from ..workplan import FactKey
+from ._secular import cached_secular_bath
 from .common_frame import (
     CommonFrame,
     CommonFrameAdmission,
@@ -95,6 +96,7 @@ class CommonFrameKernel:
                     tuple(int(v) for v in table.tone_port[row, :count]),
                     table.tone_frequency_ghz[row, :count],
                     check_guard=context.check_guard,
+                    bath=cached_secular_bath(context.source, model.level),
                 )
             )
         context.work_plan.routing.built(self.name, len(frames))

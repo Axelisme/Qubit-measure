@@ -27,7 +27,7 @@ from ._common_frame import (
     remainder_estimates,
 )
 from ._rwa_numeric import RWAGuardMetric, RWAUncomputed
-from ._secular import LabBathStep, SecularBathMap, secular_dressing_rate
+from ._secular import LabBathStep, SecularBathMap, common_frame_dressing_rate
 
 # These are calibrated indicators, not rigorous trace-distance certificates.
 # The retained-grid coherent maximum is 0.00146942; the nearest known
@@ -85,9 +85,9 @@ class CommonFrame:
     monomials: (terms,2*tones) exponents of signed tone gains; degrees: their
         total orders (2, 3 or 4). Grouping sums absolute ordered coefficients.
     slow_norms, fast_norms: (2*tones,) spectral norms in GHz/gain for BCH tail.
-    Callers use nbytes for array accounting, excluding the borrowed model and
-    Python metadata. The
-    caller owns residency; no global or instance cache is created by this owner.
+    bath: borrowed physical-level bath map, or None for model-only callers.
+    Callers use nbytes for owned array accounting, excluding borrowed data and
+    Python metadata. The caller owns residency.
     """
 
     model: SecularModel
@@ -100,10 +100,11 @@ class CommonFrame:
     degrees: NDArray[np.int64]
     slow_norms: NDArray[np.float64]
     fast_norms: NDArray[np.float64]
+    bath: SecularBathMap | None
 
     @property
     def nbytes(self) -> int:
-        """Owned array bytes, excluding the borrowed model and scalar metadata."""
+        """Owned array bytes, excluding borrowed data and scalar metadata."""
         arrays: list[np.ndarray] = [
             self.frequencies_ghz,
             self.remainder,
@@ -367,6 +368,7 @@ def build_common_frame(
     frequencies_ghz: NDArray[np.float64],
     *,
     check_guard: bool = True,
+    bath: SecularBathMap | None = None,
 ) -> CommonFrame:
     """Build a reusable one/two-tone model-only common-frame product.
 
@@ -379,9 +381,9 @@ def build_common_frame(
 
     Active SW2 channels set the CF4 step ceiling without a cost cutoff.
     A denominator failure or check_guard=False skips remainder construction.
-    Equal signed monomials
-    share packed absolute remainder matrices, instead of dense q**4 tensors.
-    Arrays are read-only; independent calls and worker threads share no state.
+    Equal signed monomials share packed absolute remainder matrices.
+    Arrays are read-only. Pass the cached bath for this model's physical level
+    when a ModelSource is available; None builds the bath only when needed.
     """
     frequencies = np.array(frequencies_ghz, dtype=np.float64, copy=True)
     if (
@@ -434,6 +436,7 @@ def build_common_frame(
         degrees,
         slow_norms,
         fast_norms,
+        bath,
     )
     return with_guard_indicators(frame) if check_guard else frame
 
@@ -529,11 +532,17 @@ def _steps(frame: CommonFrame, duration: float) -> int:
     return max(1, int(np.ceil(duration / frame.step_ns)))
 
 
+def _bath_for_frame(frame: CommonFrame) -> SecularBathMap:
+    return (
+        frame.bath if frame.bath is not None else SecularBathMap.for_model(frame.model)
+    )
+
+
 def _transfer_split_terms(frame, peaks, slopes):
     """Return the grouped dressing scale and lab-basis Strang coefficient."""
     if not frame.model.coherence_groups:
         return 0.0, 0.0
-    rates = SecularBathMap.for_model(frame.model).split_rates(frame.model)
+    rates = _bath_for_frame(frame).split_rates(frame.model)
     if not rates.transfer:
         return 0.0, 0.0
     channels = frame.channels
@@ -576,7 +585,7 @@ def _admission(
     )
     model = frame.model
     transfer, split_defect = _transfer_split_terms(frame, peaks, slopes)
-    gamma = secular_dressing_rate(model) + transfer
+    gamma = common_frame_dressing_rate(model) + transfer
     eta, second, third, fourth, derivative, bath = remainder_estimates(
         (
             model.energies_ghz - model.energies_ghz[0],
@@ -717,36 +726,31 @@ def _propagate_row(frame, args, control, rho, budget):
         )
     )
     knots = knots[(knots >= 0) & (knots <= duration)]
-    bath = SecularBathMap.for_model(frame.model)
+    bath = _bath_for_frame(frame)
     dynamics = frame.channels, args, pack_entries(frame.channels)
-    bath_banks: dict[float, tuple[tuple[LabBathStep, ...], bool]] = {}
+    bath_banks: dict[float, tuple[LabBathStep, ...]] = {}
     for start, end in zip(knots[:-1], knots[1:], strict=True):
         interval = end - start
         interval_steps = max(1, int(np.ceil(interval / (duration / steps))))
         base = interval / interval_steps
         # Do not merge nearby steps: the unchanged float defines the exact bank.
         if base not in bath_banks:
-            first = bath.lab_step(frame.model, base / 4)
-            include_transfer = bool(len(first.blocks.rows)) and (
-                budget is None
-                or bool(first.includes_transfer(np.asarray(duration), budget))
-            )
-            count = 2 if include_transfer else 7
-            bank = (
+            first = bath.driven_half_step(frame.model, base / 4, duration, budget)
+            count = 2 if len(first.blocks.rows) else 7
+            bath_banks[base] = (
                 first,
                 *(
-                    bath.lab_step(frame.model, base / 4 * 2**index)
+                    bath.driven_half_step(
+                        frame.model, base / 4 * 2**index, duration, budget
+                    )
                     for index in range(1, count)
                 ),
             )
-            bath_banks[base] = bank, include_transfer
-        bank, include_transfer = bath_banks[base]
         rho = adaptive(
             dynamics,
             (float(start), float(interval), interval_steps, duration),
             rho,
-            bank,
-            include_transfer,
+            bath_banks[base],
         )
     return rho
 

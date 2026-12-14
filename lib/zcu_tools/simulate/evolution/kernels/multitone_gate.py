@@ -69,7 +69,7 @@ def _build(table: SegmentTable, row: int, context: KernelContext) -> _GateKey:
     bath = cached_secular_bath(context.source, model.level)
     return _GateKey(
         coefficients,
-        bath.gate_half_step(
+        bath.driven_half_step(
             model, duration / (2 * GATE_SUBSEGMENTS), duration, context.budget
         ),
     )
