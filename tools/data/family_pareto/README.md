@@ -67,6 +67,8 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 兩個 B2 列保留 4→1 與 6→3 同浴躍遷，覆蓋相干轉移。包絡與 tone 數同時改變，不作單因子對照。
 
+兩個 B5 列沿用同浴分組。`9edd60cfe` 的 Gaussian train 有 1 段 `shaped_sambe` 通過 guard，short Gaussians 有 3 段 `period_table` 通過 guard。末態差分別為 7.74645e-4 與 1.00280e-4。前後用同 VM、同參考解，見[成形驅動相干轉移量測](../../../lib/zcu_tools/simulators/README.md#shaped-drive-coherence-transfer-measurements)。兩列各自只宣告上述見證族的預期路由。固定族整表只替這兩列送宣告的族；工具會拒絕未宣告的實際路由。
+
 **缺口。** 單體長序列未覆蓋 100／200-gate 尾端，FTF 未覆蓋深序列、配對比例與 cache 攤提。少數選定耦合和雙側失諧不構成 gain 或 detuning 掃描。讀出轉移及 ADC 取樣不在演化庫。
 
 ## Family 優勢場景
@@ -74,6 +76,8 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。預設選取以 `PARETO_DEFAULT_NAMES` 為準。這批 10 族中，3 族沿用原始列，6 族有新增預設列。加入狀態上界前，`floquet` 在這批量測中[沒有優勢列](#未找到優勢場景)。
 
 各列的補量只計 `first_evolve` 的 `routing.evolve`，每個樣本重建 Engine 與空 history。CPU／wall 比較各組的實測中位耗時，不跨 VM 比較。各補量中的 A/A 是同版、同 VM 各 5 次的最大配對差。末態差是全列末態 density 對獨立參考解的最大絕對差。
+
+`feature_single_shaped_long` 和 `feature_period_table_band_reuse` 的模型都沒有同浴群組。`f93ee5bfc` 之後的固定步長修正只改同浴轉移的估計，這兩列保留 `f93ee5bfc` 的同 VM 量測。
 
 - `shaped_sambe` 沿用 `feature_single_shaped_long`，單點 52 段 Gaussian。
   [原始基線](summaries/feature_single_shaped_long.md)（`9265320aa`，該列的 `first_evolve` 中位）比合格對手 `dop853` 快 559.8× CPU、559.7× wall。

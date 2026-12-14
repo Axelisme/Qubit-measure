@@ -441,7 +441,7 @@ FTF 無驅動時，若浴無法分辨 Q1 在 g 或 e，Q2 熱翻轉可把 Q1 相
 
 **邊界。** 單一 owner 是演化及 ADC 共用數值的長期規則。ADC memo 不留在 Engine、global 或長駐 source。FTF 逐節點建 Stark／dephasing shift。同一節點的演化可把場傳給下一個 span；遇到 projective read 時，下一個節點從真空開始。非 projective composition 不受這項重設影響。Shaped/callable 輸入與主分支選擇不進 memo。跨 package 的依賴維持 [[0072]] 與 C8、C9、C12，不新增依賴方向或放寬 `ignore_imports`。這些 contract 不檢查內部子模組的匯入路徑；package root 的公開入口由介面與 caller review 維持。
 
-共用 bath owner 不改候選順序或價格。成形段的 guard 把同浴轉移納入分裂誤差；原本通過的列可能改用更多子週期，或由其他合格候選演化。兩族只在省略轉移的整段誤差上界不超過該段預算的 1% 時省略，不逐半步重判。連續 flux 兩族每列使用量化 flux level 的浴，不插值浴數值；`adiabatic_map` 不建模非絕熱躍遷。`t4` 與 `adiabatic_map` 可在輸入態的轉移誤差上界足夠小時只對相干套逐元素衰減與相位，判準見 [Kernel summary](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。未遷移的 secular family 仍採逐元素近似。其餘 family 與需要耗散的 guard 見[共用 bath owner](draft/evolution-routing-and-bath.md#共用-bath-owner)。
+共用 bath owner 不改候選順序或價格。成形段的分裂估計保留同浴轉移的自由 Bohr 失諧項，驅動項取原估計和固定步長積分界的較小者。`period_table` 以一個載波週期檢查 guard。`shaped_sambe` 以各候選子週期長度估計，選同時滿足包絡運動與分裂門檻的最小子週期數。原本通過的列可能改用更多子週期，或由其他合格候選演化。兩族只在省略轉移的整段誤差上界不超過該段預算的 1% 時省略，不逐半步重判。連續 flux 兩族每列使用量化 flux level 的浴，不插值浴數值；`adiabatic_map` 不建模非絕熱躍遷。`t4` 與 `adiabatic_map` 可在輸入態的轉移誤差上界足夠小時只對相干套逐元素衰減與相位，判準見 [Kernel summary](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。未遷移的 secular family 仍採逐元素近似。其餘 family 與需要耗散的 guard 見[共用 bath owner](draft/evolution-routing-and-bath.md#共用-bath-owner)。
 
 **否決的選項。**
 - Projective 只快取二階矩、各列重算端點場：相同 key 的端點場是重複求解。
