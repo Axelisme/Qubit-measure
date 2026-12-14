@@ -69,6 +69,7 @@ from zcu_tools.gui.app.fluxdep.interactive import (
     OneTonePickContext,
     TwoTonePickContext,
 )
+from zcu_tools.gui.app.fluxdep.state import SpecType
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
@@ -83,6 +84,7 @@ from zcu_tools.gui.widgets.dialog_presenter import (
     DialogPresenter,
     QtDialogPresenter,
 )
+from zcu_tools.gui.widgets.load_dialog import LoadLocation
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
 logger = logging.getLogger(__name__)
@@ -149,6 +151,8 @@ class MainWindow(QMainWindow):
         self._ctrl = ctrl
         self._dialogs = dialog_presenter or QtDialogPresenter()
         self._project_dialog: EntryDialog | None = None
+        self._load_location: LoadLocation | None = None
+        self._last_load_type: SpecType = "TwoTone"
         # Set once an accepted close starts disposing views and owners.
         self._shutting_down = False
         self._interactive_runner = interactive_runner
@@ -574,7 +578,6 @@ class MainWindow(QMainWindow):
 
     def _on_load_clicked(self) -> None:
         from .load_dialog import LoadSpectrumDialog
-        from .paths import raw_spectrum_dir
 
         context_error = None
         try:
@@ -589,7 +592,8 @@ class MainWindow(QMainWindow):
                 if entry.can_seed_alignment
             },
             parent=self,
-            start_dir=raw_spectrum_dir(self._ctrl.state.project),
+            location=self._load_location,
+            last_type=self._last_load_type,
             flux_context=flux_context,
             context_error=context_error,
         )
@@ -599,6 +603,7 @@ class MainWindow(QMainWindow):
             req = dialog.result_request()
             if req is None:
                 return
+            self._last_load_type = req.spec_type
             try:
                 name = self._ctrl.load_spectrum(
                     req.filepath,
@@ -616,10 +621,17 @@ class MainWindow(QMainWindow):
             # Adding starts alignment for the new spectrum.
             self._rebuild_editor(open_picker=True)
 
-        dialog.accepted.connect(_on_accepted)
+        scope = LifetimeScope(dialog)
+
+        def _on_finished() -> None:
+            self._load_location = dialog.load_location()
+            self._load_dialog = None
+            scope.close()
+
+        scope.connect(dialog.accepted, _on_accepted)
+        scope.connect(dialog.finished, _on_finished)
         # Hold a reference so open()'s immediate return doesn't let the dialog be GC'd.
         self._load_dialog = dialog
-        dialog.finished.connect(lambda _result=0: setattr(self, "_load_dialog", None))
         dialog.open()
 
     def _on_reload_clicked(self) -> None:

@@ -8,9 +8,11 @@ from qtpy.QtWidgets import QWidget
 
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.analysis_project.native_dialog import (
+    ONETONE_EXPERIMENTS,
     NativeDeviceChoices,
     NativeSpectrumDialog,
 )
+from zcu_tools.gui.widgets.load_dialog import LoadLocation
 
 
 class LoadOnetoneRequest(NamedTuple):
@@ -27,21 +29,26 @@ class LoadOnetoneDialog(NativeSpectrumDialog):
     def __init__(
         self,
         parent: QWidget | None = None,
-        start_dir: str = "",
         *,
+        location: LoadLocation | None = None,
         choices: NativeDeviceChoices | None = None,
     ) -> None:
         """Preview one-tone sources with caller-supplied predictor device choices.
 
-        Without choices native inputs can only be unnamed_device. start_dir
-        controls Browse; it never chooses a file or infers an instrument.
+        Without choices native inputs can only be unnamed_device. location
+        restores the chooser directory or folder cursor without previewing.
         """
-        super().__init__(choices or NativeDeviceChoices({}), parent, start_dir)
+        super().__init__(
+            choices or NativeDeviceChoices({}),
+            ONETONE_EXPERIMENTS,
+            parent,
+            location=location,
+        )
         self.setWindowTitle("Load one-tone spectrum")
 
     def result_request(self) -> LoadOnetoneRequest | None:
         """Return explicit source choices, or None without path/required fields."""
-        if not self._filepath:
+        if not self._ok_button.isEnabled():
             return None
         selection = self.native_selection()
         if self.is_native_source and selection is None:

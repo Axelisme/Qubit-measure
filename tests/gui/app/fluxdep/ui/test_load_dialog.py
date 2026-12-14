@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 import pytest
 from qtpy.QtCore import Qt
-from qtpy.QtWidgets import QComboBox, QDialogButtonBox, QFileDialog, QPushButton
+from qtpy.QtWidgets import QComboBox, QFileDialog, QPushButton
 from zcu_tools.gui.app.fluxdep.ui.load_dialog import LoadSpectrumDialog
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
@@ -27,7 +27,7 @@ def dialog(qapp):
 
 @pytest.fixture
 def preview_dialog(qapp, spectrum_hdf5, monkeypatch):
-    """Open Browse at the visible fixture directory used to resolve driver input."""
+    """Start the file chooser in the cwd used to resolve driver input."""
     with (
         TemporaryDirectory(prefix="spectrum-chooser-", dir=Path.cwd()) as directory,
         monkeypatch.context() as context,
@@ -35,7 +35,7 @@ def preview_dialog(qapp, spectrum_hdf5, monkeypatch):
         context.chdir(directory)
         filename = Path("spectrum with spaces.hdf5")
         copyfile(spectrum_hdf5[0], filename)
-        d = LoadSpectrumDialog({"existing.hdf5": (0.5, 1.5)}, start_dir=directory)
+        d = LoadSpectrumDialog({"existing.hdf5": (0.5, 1.5)})
         try:
             yield d, filename
         finally:
@@ -55,7 +55,7 @@ def test_preview_axis_labels_follow_transpose_and_restore(
     driver.resize_window(1100, 700)
     driver.screenshot(tmp_path / "initial.png")
     driver.choose_file(
-        "Browse…",
+        "File…",
         filename,
         chooser_title="Load spectrum",
         evidence=tmp_path / "chooser.png",
@@ -147,15 +147,9 @@ def test_add_spectrum_offers_only_aligned_or_seeded_inheritance(
 
 
 def test_builds_with_no_file(dialog):
-    # no file chosen → OK disabled, no request
+    dialog.show()
     assert dialog.result_request() is None
-    boxes = dialog.findChildren(QDialogButtonBox)
-    ok = next(
-        b.button(QDialogButtonBox.StandardButton.Ok)
-        for b in boxes
-        if b.button(QDialogButtonBox.StandardButton.Ok) is not None
-    )
-    assert ok is not None and not ok.isEnabled()
+    assert not ComponentDriver(dialog).observe("OK").enabled
 
 
 def test_inherit_dropdown_lists_loaded_names(dialog):
@@ -172,7 +166,7 @@ def test_result_request_reflects_choices(dialog, qapp, spectrum_hdf5, monkeypatc
     filepath = spectrum_hdf5[0]
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **kw: (filepath, ""))
     buttons = dialog.findChildren(QPushButton)
-    next(b for b in buttons if b.text() == "Browse…").click()
+    next(b for b in buttons if b.text() == "File…").click()
     for combo in dialog.findChildren(QComboBox):
         combo.setCurrentText(
             "TwoTone" if combo.findText("TwoTone") >= 0 else "existing.hdf5"

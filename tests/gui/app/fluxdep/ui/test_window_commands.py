@@ -3,6 +3,7 @@
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from shutil import copyfile
 
 import numpy as np
 import pytest
@@ -81,18 +82,23 @@ def test_browsing_updates_the_visible_path_only_on_accept(
     tmp_path: Path,
     spectrum_hdf5: tuple[str, object, object, object],
     fluxonium_entry: ResultEntry,
+    monkeypatch: pytest.MonkeyPatch,
     owner: str,
     cancel: bool,
 ) -> None:
     driver, _ = window
+    cwd = tmp_path / "initial-directory"
     if owner == "load":
+        (cwd / "chosen").mkdir(parents=True)
+        monkeypatch.chdir(cwd)
         command, title, chooser_title, accept = (
             "Add spectrum…",
             "Load spectrum",
             "Load spectrum",
             "&Open",
         )
-        target = Path(spectrum_hdf5[0])
+        target = cwd / "chosen" / "source.hdf5"
+        copyfile(spectrum_hdf5[0], target)
     elif owner == "export":
         command, title, chooser_title, accept = (
             "Export spectra…",
@@ -117,21 +123,26 @@ def test_browsing_updates_the_visible_path_only_on_accept(
 
     def answer(chooser: QFileDialog, check_active: Callable[[], None]) -> None:
         check_active()
+        chooser_driver = ComponentDriver(chooser)
+        if owner == "load":
+            assert chooser_driver.observe(object_name="lookInCombo").text == str(cwd)
         _answer_chooser(
-            ComponentDriver(chooser),
-            target,
+            chooser_driver,
+            target.relative_to(cwd) if owner == "load" else target,
             accept,
             cancel=cancel,
             evidence=tmp_path / "02-file-chooser.png",
         )
 
-    deliver_file_choice(chooser_title, lambda: dialog.click("Browse…"), answer)
+    opener = "File…" if owner == "load" else "Browse…"
+    deliver_file_choice(chooser_title, lambda: dialog.click(opener), answer)
     dialog.screenshot(tmp_path / "03-after-browse.png")
     if owner == "load":
         assert dialog.text_input(object_name="load.file").text == (
             "" if cancel else str(target)
         )
         assert dialog.observe("OK").enabled is not cancel
+        assert not dialog.observe("◀").enabled and not dialog.observe("▶").enabled
     elif owner == "export":
         expected = (
             fluxonium_entry.result_path / "fluxdep" / "spectrums.hdf5"
@@ -145,6 +156,30 @@ def test_browsing_updates_the_visible_path_only_on_accept(
             expected
         )
     dialog.click("Cancel")
+
+    if owner == "load" and not cancel:
+        _check_remembered_directory(driver, target.parent, tmp_path)
+
+
+def _check_remembered_directory(
+    driver: ComponentDriver, directory: Path, evidence: Path
+) -> None:
+    driver.click("Add spectrum…")
+    dialog = driver.dialog("Load spectrum")
+
+    def check_directory(chooser: QFileDialog, check_active: Callable[[], None]) -> None:
+        check_active()
+        chooser_driver = ComponentDriver(chooser)
+        chooser_driver.screenshot(evidence / "04-reopened-file-chooser.png")
+        assert chooser_driver.observe(object_name="lookInCombo").text == str(directory)
+        chooser_driver.click("Cancel")
+
+    try:
+        deliver_file_choice(
+            "Load spectrum", lambda: dialog.click("File…"), check_directory
+        )
+    finally:
+        dialog.click("Cancel")
 
 
 @pytest.mark.parametrize("cancel", [False, True], ids=["choose", "cancel"])

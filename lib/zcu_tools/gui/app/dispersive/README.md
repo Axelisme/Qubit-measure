@@ -40,7 +40,9 @@ Dispersive 要用與譜相配的 predictor，不能用現在的 component 校準
 
 ### 以 predictor 投影 one-tone
 
-One-tone 可以從任意位置選檔，預設瀏覽 `project_root/Database`。使用[共用預覽和 native 選擇](../analysis_project/README.md#選擇原始光譜)。Native 明示 variable、device_axis、device，預選規則見 [`NativeSpectrumDialog`](../analysis_project/README.md#nativespectrumdialog)。儀器清單與單位取自 predictor。`analysis.fluxdep.project_native_spectrum` 不推測 cfg 或 Container 布局。`analysis.fluxdep.native.project_labber_spectrum` 的 **Transpose axes** 只用於 Labber，不覆蓋 native 的明確選擇。兩種投影都產生 device-major signals 與 MHz 頻率，GUI State 保存 GHz。
+選好 predictor 後，在 **Load one-tone…** 用 **File…** 選單檔，或用 **Folder…** 搭配 ◀ ▶ [逐檔預覽](../analysis_project/README.md#選擇原始光譜)。**Skip other experiments** 預設只停在 `onetone/flux_dep` 或 `OneTone/flux`，不在 two-tone 檔停留。起始目錄沿用上次 Load，首次使用程序工作目錄，不從 entry 推導。
+
+Native 明示 variable、device_axis、device，預選規則見 [`NativeSpectrumDialog`](../analysis_project/README.md#nativespectrumdialog)。儀器清單與單位取自 predictor。`analysis.fluxdep.project_native_spectrum` 不推測 cfg 或 Container 布局。`analysis.fluxdep.native.project_labber_spectrum` 的 **Axis** 切換只用於 Labber，不覆蓋 native 的明確選擇。兩種投影都產生 device-major signals 與 MHz 頻率，GUI State 保存 GHz。
 
 [`LoadService`](#loadservice) 從同一個 Container 解讀 native metadata。被掃儀器的數值只取掃描軸，不重加 snapshot 值。`device.snapshot_scalar_values` 只為 predictor 的其他儀器投影 scalar。缺席的儀器貢獻為零；在場但無效或單位不符會報錯並指名。Native 的掃描軸單位也須與 predictor 的被掃儀器單位相符。無效 metadata 不當作缺席，來源儀器不在 predictor frame 也報錯。
 

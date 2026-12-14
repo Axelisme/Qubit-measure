@@ -8,6 +8,14 @@ state and commands. The shared Form editor has its own [README](form/README.md).
 `file_dialog.nearest_existing` chooses the deepest existing ancestor for a
 file-dialog starting directory. It has no project identity or app dependency.
 
+## Spectrum Load
+
+`load_dialog.LoadDataDialog` 提供 Source 區、資訊列、預覽和 Spectrum 區。**File…** 選單檔，**Folder…** 或檔案欄貼上的資料夾路徑開啟逐檔預覽。資料夾只列 `.h5` 與 `.hdf5`，逐層按名稱排序後深度優先走訪，不進入符號連結目錄。計數包括跳過的檔案。
+
+**Skip other experiments** 預設開啟。對話框用 Experiment 的 `read_run_metadata` 比對呼叫端提供的實驗名稱，不讀取略過檔案的陣列。只有停下來預覽時才讀譜。搜尋不到符合的下一檔或上一檔時，保留位置並顯示提示。
+
+App 在關窗後保存 `LoadLocation`。再開啟時回到原資料夾位置，但不預覽。`LoadLocation` 也決定檔案與資料夾選擇器的起始目錄。首次使用程序的工作目錄。
+
 ## Module metadata block
 
 `module_metadata.ModuleMetadataBlock` shows one module's metadata under a

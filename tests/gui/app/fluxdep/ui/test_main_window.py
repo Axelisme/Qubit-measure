@@ -22,6 +22,7 @@ from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.analysis_project._native import native_spectrum_file
 from tests.gui.app.fluxdep._search_result import (
     perfect_fit_result,
     synthetic_search_input,
@@ -80,15 +81,63 @@ def _add_spectrum(driver: ComponentDriver, path: Path, kind: str, evidence: Path
         dialog.screenshot(evidence / "load-dialog.png")
         dialog.enter_text(value=str(path), object_name="load.file", commit=False)
         dialog.press_key(Qt.Key.Key_Tab, object_name="load.file")
-        if kind == "TwoTone":
-            dialog.press_key(Qt.Key.Key_Down, "OneTone")
-            assert dialog.observe("TwoTone").visible
+        dialog.select_combo(kind, object_name="load.type")
         dialog.screenshot(evidence / "load-preview.png")
         assert dialog.observe("OK").enabled
     except Exception:
         dialog.click("Cancel")
         raise
     dialog.click("OK")
+
+
+def test_load_reopens_at_the_folder_cursor_after_accept_and_cancel(
+    driver, tmp_path: Path, spectrum_evidence: Path
+):
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    native_spectrum_file(
+        runs / "a.h5", None, experiment="OneTone/flux", device_points=6
+    )
+    outside_filter = native_spectrum_file(runs / "b.h5", None, experiment="T1")
+    native_spectrum_file(runs / "c.h5", None, experiment="twotone/flux_dep")
+    evidence = spectrum_evidence / "load-location"
+
+    try:
+        driver.click("Add spectrum…")
+        dialog = driver.dialog("Load spectrum")
+        dialog.enter_text(value=str(runs), object_name="load.file", commit=False)
+        dialog.press_key(Qt.Key.Key_Tab, object_name="load.file")
+        assert dialog.observe(object_name="load.position").text == "1 / 3"
+        assert dialog.observe(object_name="load.type").text == "OneTone"
+        dialog.screenshot(evidence / "01-first-one-tone.png")
+        dialog.click("OK")
+
+        driver.click("Add spectrum…")
+        dialog = driver.dialog("Load spectrum")
+        dialog.screenshot(evidence / "02-after-ok.png")
+        assert dialog.observe(object_name="load.position").text == "1 / 3"
+        assert "▶ to continue" in dialog.observe(object_name="load.info").text
+        assert not dialog.observe("OK").enabled
+        dialog.click("Skip other experiments")
+        dialog.click("▶")
+        assert dialog.text_input(object_name="load.file").text == str(outside_filter)
+        assert dialog.observe(object_name="load.type").text == "OneTone"
+        dialog.screenshot(evidence / "03-last-accepted-type.png")
+        dialog.select_combo("TwoTone", object_name="load.type")
+        dialog.click("Cancel")
+
+        driver.click("Add spectrum…")
+        dialog = driver.dialog("Load spectrum")
+        dialog.screenshot(evidence / "04-after-cancel.png")
+        assert dialog.observe(object_name="load.position").text == "2 / 3"
+        assert dialog.observe(object_name="load.type").text == "OneTone"
+        dialog.click("▶")
+        dialog.screenshot(evidence / "05-resumed-two-tone.png")
+        assert dialog.observe(object_name="load.position").text == "3 / 3"
+        assert dialog.observe(object_name="load.type").text == "TwoTone"
+    finally:
+        if any(item.title == "Load spectrum" for item in driver.dialogs()):
+            driver.dialog("Load spectrum").click("Cancel")
 
 
 def _assert_editor_layout(driver: ComponentDriver) -> None:

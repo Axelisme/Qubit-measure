@@ -29,6 +29,8 @@ GUI 還要處理路徑、選單和預設值。它先以 [`AnalysisEntry`](#analy
 
 ### 選擇原始光譜
 
+用 [Source 區](../../widgets/README.md#spectrum-load) 的 **File…** 選單檔，或用 **Folder…** 及 ◀ ▶ 預覽資料夾。Native 的資訊列顯示實驗名、point 和開始時間；Labber 顯示軸名與單位。兩個 app 分開記住關窗時的位置，只保存在記憶體。重新開啟時不讀取上次停留的譜，按 ▶ 繼續。
+
 選了檔案不等於選了可供分析的二維譜。[`datafile.read_spectrum_source`](../../../datafile/README.md) 依檔頭回傳 `Container` 或 `LabberData`。宣告為 native 的檔案若讀取失敗，不改用 Labber。Native 的陣列與 metadata 來自同一個 `Container`。[`analysis.fluxdep.native`](../../../analysis/fluxdep/README.md) 負責把資料投影成 device-major 光譜，不推測 cfg 或容器布局。
 
 [`NativeSpectrumSelection`](#nativespectrumselection) 明示變數、儀器軸與儀器。共用 [`NativeSpectrumDialog`](#nativespectrumdialog) 預覽光譜，但不讀取 component 或 predictor。Caller 用 [`NativeDeviceChoices`](#nativedevicechoices) 提供儀器資訊。Fluxdep 從[注入的 component context](../fluxdep/README.md#領域邊界不碰-experimentv2) 取得選項，另加 Type、Inherit 與 alignment overlay。Dispersive 從[選定的 predictor](../dispersive/README.md#entry-and-predictor) 取得選項。
@@ -94,4 +96,4 @@ GUI 還要處理路徑、選單和預設值。它先以 [`AnalysisEntry`](#analy
 
 ### `NativeSpectrumDialog`
 
-`NativeSpectrumDialog(choices: NativeDeviceChoices, parent: QWidget | None = None, start_dir: str = "")` 定義於 `gui.app.analysis_project.native_dialog`，預覽[原始光譜](#選擇原始光譜)，收集 native 變數、儀器軸與儀器。只有二維複數變數唯一時才預選變數。所選變數有兩軸且只有一個頻率軸時，才預選另一軸為儀器軸。
+`NativeSpectrumDialog(choices: NativeDeviceChoices, experiments: frozenset[str], parent: QWidget | None = None, *, location: LoadLocation | None = None)` 定義於 `gui.app.analysis_project.native_dialog`，預覽[原始光譜](#選擇原始光譜)，收集 native 變數、儀器軸與儀器。`experiments` 是 Skip 接受的精確實驗名。`location` 由上次關窗後的 `load_location()` 傳入，不從 entry 推導。只有二維複數變數唯一時才預選變數。所選變數有兩軸且只有一個頻率軸時，才預選另一軸為儀器軸。沒有可載入的二維譜時停用 OK；Axis 只用於 Labber 二維譜。

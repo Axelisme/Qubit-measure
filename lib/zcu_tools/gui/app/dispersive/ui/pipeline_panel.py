@@ -58,8 +58,10 @@ from zcu_tools.gui.app.dispersive.services.viz import (
     update_bare_line,
     update_sample_dots,
 )
+from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.ports import BackgroundError
+from zcu_tools.gui.widgets.load_dialog import LoadLocation
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
 from .error_messages import friendly_fit_message, friendly_io_message
@@ -120,6 +122,7 @@ class PipelinePanelWidget(QWidget):
         super().__init__(parent)
         self._ctrl = ctrl
         self._runner = BackgroundRunner(self)
+        self._load_location: LoadLocation | None = None
         self._tune_artists = None
         # Points at whichever step's busy bar is currently active (preprocess /
         # predict). Both run a black-box compute, so the bars are indeterminate.
@@ -434,15 +437,13 @@ class PipelinePanelWidget(QWidget):
         from zcu_tools.gui.app.analysis_project.native_dialog import NativeDeviceChoices
 
         from .load_dialog import LoadOnetoneDialog
-        from .paths import raw_onetone_dir
 
-        start = raw_onetone_dir(self._ctrl.get_project_root())
         inputs = self._ctrl.state.fit_inputs
         if inputs is None:
             return
         dialog = LoadOnetoneDialog(
             self,
-            start_dir=start,
+            location=self._load_location,
             choices=NativeDeviceChoices(
                 inputs.flux.unit, next(iter(inputs.flux.period), None)
             ),
@@ -469,11 +470,16 @@ class PipelinePanelWidget(QWidget):
             self._onetone_label.setText(f"Loaded: {name}")
             self._sync_enabled()
 
-        dialog.accepted.connect(_on_accepted)
+        scope = LifetimeScope(dialog)
+
+        def _on_finished() -> None:
+            self._load_location = dialog.load_location()
+            self._onetone_dialog = None
+            scope.close()
+
+        scope.connect(dialog.accepted, _on_accepted)
+        scope.connect(dialog.finished, _on_finished)
         self._onetone_dialog = dialog  # hold a reference so it is not GC'd while open
-        dialog.finished.connect(
-            lambda _result=0: setattr(self, "_onetone_dialog", None)
-        )
         dialog.open()
 
     # --- section 3: preprocess ------------------------------------------

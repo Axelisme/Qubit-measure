@@ -6,16 +6,27 @@ from collections.abc import Mapping
 from typing import NamedTuple
 
 from matplotlib.axes import Axes
-from qtpy.QtWidgets import QComboBox, QHBoxLayout, QLabel, QWidget
+from qtpy.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from zcu_tools.analysis.flux import ComponentFluxContext
 from zcu_tools.analysis.fluxdep.line_picker import HALF_FLUX_COLOR, INTEGER_FLUX_COLOR
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.analysis_project.native_dialog import (
+    ONETONE_EXPERIMENTS,
     NativeDeviceChoices,
     NativeSpectrumDialog,
 )
 from zcu_tools.gui.app.fluxdep.state import SpecType
+from zcu_tools.gui.widgets.load_dialog import LoadLocation
+
+_EXPERIMENT_TYPES: dict[str, SpecType] = dict.fromkeys(ONETONE_EXPERIMENTS, "OneTone")
+_EXPERIMENT_TYPES.update(
+    {
+        "twotone/flux_dep": "TwoTone",
+        "twotone/flux_dep/freq": "TwoTone",
+        "TwoTone/flux": "TwoTone",
+    }
+)
 
 
 class LoadRequest(NamedTuple):
@@ -39,18 +50,22 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
         self,
         inherit_sources: Mapping[str, tuple[float, float]],
         parent: QWidget | None = None,
-        start_dir: str = "",
         *,
+        location: LoadLocation | None = None,
+        last_type: SpecType = "TwoTone",
         flux_context: ComponentFluxContext | None = None,
         context_error: str | None = None,
     ) -> None:
         """Offer seeded/aligned sources and caller-projected device options.
 
         inherit_sources maps names to half/integer positions for the preview.
+        location restores a previous folder cursor or chooser directory without
+        previewing. last_type is the fallback for files without a mapped run name.
         flux_context supplies calibrated devices/default/units. Without a frame
         only unnamed_device is available. context_error remains visible.
         """
         self._inherit_sources = dict(inherit_sources)
+        self._last_type = last_type
         choices = NativeDeviceChoices(
             units=flux_context.units
             if flux_context is not None and flux_context.frame is not None
@@ -60,14 +75,19 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
             else None,
             error=context_error,
         )
-        super().__init__(choices, parent, start_dir)
+        super().__init__(
+            choices, frozenset(_EXPERIMENT_TYPES), parent, location=location
+        )
 
-    def _build_source_options(self, row: QHBoxLayout) -> None:
+    def _build_options(self, rows: QVBoxLayout) -> None:
+        row = QHBoxLayout()
+        rows.addLayout(row)
         row.addWidget(QLabel("Type:"))
         self._type = QComboBox()
+        self._type.setObjectName("load.type")
         self._type.addItems(["OneTone", "TwoTone"])
+        self._type.setCurrentText(self._last_type)
         row.addWidget(self._type)
-        row.addWidget(self._axis_button)
         row.addWidget(QLabel("Inherit from:"))
         self._inherit = QComboBox()
         self._inherit.addItem("(none)", userData=None)
@@ -77,6 +97,14 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
             self._inherit.currentIndexChanged, lambda _index: self._render_preview()
         )
         row.addWidget(self._inherit, stretch=1)
+        row.addWidget(self._axis_button)
+        self._build_native_controls(rows)
+
+    def _apply_source_defaults(self, experiment: str | None) -> None:
+        spec_type = self._last_type
+        if experiment is not None and self.is_native_source:
+            spec_type = _EXPERIMENT_TYPES.get(experiment, spec_type)
+        self._type.setCurrentText(spec_type)
 
     def _draw_preview_overlay(self, ax: Axes) -> None:
         """Draw the chosen inherit source's half/integer lines, as its picker does.
@@ -102,7 +130,7 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
 
     def result_request(self) -> LoadRequest | None:
         """Return the chosen source/type/seed, or None without required fields."""
-        if not self._filepath:
+        if not self._ok_button.isEnabled():
             return None
         selection = self.native_selection()
         if self.is_native_source and selection is None:

@@ -68,7 +68,9 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 
 ### 領域邊界：不碰 experiment.v2
 
-Fluxdep 不 import `experiment.v2`。共用的[原始譜讀取與 native 選擇](../analysis_project/README.md#選擇原始光譜)負責開檔、預覽、選變數與軸。`ui.load_dialog.LoadSpectrumDialog` 只加 Type、Inherit 和 alignment overlay。Labber 由 `analysis.fluxdep.native.project_labber_spectrum` 投影，身分保留 `unnamed_device`、單位保留 `native`，不使用 native 的儀器選項。Labber 的 step channel 順序取決於檔案。若預覽軸向對調，使用 **Transpose axes**，它不會覆蓋 native 選擇。
+用 **Add spectrum…** 開啟 Load。**File…** 選單檔。**Folder…** 選資料夾，再用 ◀ ▶ 逐檔預覽。預設略過非掃 flux 的實驗，含舊名 `OneTone/flux` 與 `TwoTone/flux` 在內的 one-tone 與 two-tone 掃 flux 譜都會停下。Native 檔依實驗名預選 **Type**；其他檔沿用上次按 OK 時的 Type。起始目錄沿用上次 Load，首次使用程序工作目錄，不從 entry 推導。
+
+Fluxdep 不 import `experiment.v2`。共用的[原始譜讀取與 native 選擇](../analysis_project/README.md#選擇原始光譜)負責開檔、預覽、選變數與軸。`ui.load_dialog.LoadSpectrumDialog` 只加 Type、Inherit 和 alignment overlay。Labber 由 `analysis.fluxdep.native.project_labber_spectrum` 投影，身分保留 `unnamed_device`、單位保留 `native`，不使用 native 的儀器選項。Labber 的 step channel 順序取決於檔案。若預覽軸向對調，按 **Axis**，它不會覆蓋 native 選擇。
 
 Native 的儀器選項來自注入 context 的 `frame.devices`。沒有目標、可用 provider 或有效 frame 時，只能選 `unnamed_device`。`LoadSpectrumDialog` 顯示 provider 錯誤，`services.load.LoadService` 也記錄以 `unnamed_device` 載入時的 provider 錯誤。Context 的契約見 [`component_flux_context`](#component_flux_context)。
 

@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
+import numpy as np
 import pytest
 from qtpy.QtCore import Qt
-from qtpy.QtWidgets import QDialogButtonBox, QFileDialog, QPushButton
+from qtpy.QtWidgets import QFileDialog, QPushButton
+from zcu_tools.datafile import LabberData
 from zcu_tools.gui.app.analysis_project.native_dialog import NativeDeviceChoices
 from zcu_tools.gui.app.dispersive.ui.load_dialog import (
     LoadOnetoneDialog,
@@ -22,11 +27,14 @@ def _button(dialog: LoadOnetoneDialog, text: str) -> QPushButton:
 
 
 def test_dialog_starts_with_no_file_and_disabled_ok(qapp):
-    dialog = LoadOnetoneDialog(start_dir="")
-    assert dialog.result_request() is None
-    box = dialog.findChildren(QDialogButtonBox)[0]
-    button = box.button(QDialogButtonBox.StandardButton.Ok)
-    assert button is not None and not button.isEnabled()
+    dialog = LoadOnetoneDialog()
+    dialog.show()
+    try:
+        assert dialog.result_request() is None
+        assert not ComponentDriver(dialog).observe("OK").enabled
+    finally:
+        dialog.close()
+        dialog.deleteLater()
 
 
 def test_pasted_path_loads_on_focus_loss_and_clearing_removes_selection(
@@ -64,8 +72,8 @@ def test_result_request_after_file_chosen(qapp, onetone_hdf5, monkeypatch):
     monkeypatch.setattr(
         QFileDialog, "getOpenFileName", lambda *args, **kwargs: (path, "")
     )
-    dialog = LoadOnetoneDialog(start_dir="")
-    _button(dialog, "Browse…").click()
+    dialog = LoadOnetoneDialog()
+    _button(dialog, "File…").click()
     assert dialog.result_request() == LoadOnetoneRequest(path, False)
 
 
@@ -74,7 +82,7 @@ def test_transpose_toggle_flips_request(
     qapp, onetone_hdf5, tmp_path, final_transposed: bool
 ):
     path, *_ = onetone_hdf5
-    dialog = LoadOnetoneDialog(start_dir="")
+    dialog = LoadOnetoneDialog()
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -123,22 +131,37 @@ def test_transpose_toggle_flips_request(
         qapp.processEvents()
 
 
-def test_bad_preview_does_not_prevent_file_selection(qapp, tmp_path, monkeypatch):
-    bad = str(tmp_path / "not_an_hdf5.h5")
-    with open(bad, "w") as f:
-        f.write("garbage")
-    monkeypatch.setattr(
-        QFileDialog, "getOpenFileName", lambda *args, **kwargs: (bad, "")
+def test_one_dimensional_labber_preview_cannot_be_submitted(qapp, tmp_path):
+    path = tmp_path / "one-axis.hdf5"
+    frequency = np.array([5e9, 6e9])
+    LabberData(("Signal", "a.u.", np.ones(2)), [("Frequency", "Hz", frequency)]).save(
+        str(path)
     )
-    dialog = LoadOnetoneDialog(start_dir="")
-    _button(dialog, "Browse…").click()
-    assert dialog.result_request() == LoadOnetoneRequest(bad, False)
+    evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
+    dialog = LoadOnetoneDialog()
+    dialog.show()
+    driver = ComponentDriver(dialog)
+    try:
+        assert not driver.observe(object_name="load.axes").enabled
+        driver.enter_text(object_name="load.file", value=str(path), commit=False)
+        driver.press_key(Qt.Key.Key_Tab, object_name="load.file")
+        driver.screenshot(evidence / "one-dimensional.png")
+        assert "Not a 2D spectrum" in driver.plots().axes[0].annotations
+        assert "Frequency (Hz)" in driver.observe(object_name="load.info").text
+        assert not driver.observe("OK").enabled
+        assert dialog.result_request() is None
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        qapp.processEvents()
 
 
-def test_native_choices_come_from_predictor_and_are_editable(qapp, tmp_path):
+def test_native_choices_come_from_predictor_and_are_editable(
+    qapp, tmp_path, monkeypatch
+):
     path = native_spectrum_file(tmp_path / "native.h5", {})
+    monkeypatch.chdir(tmp_path)
     dialog = LoadOnetoneDialog(
-        start_dir=str(tmp_path),
         choices=NativeDeviceChoices({"bias": "A", "coil": "V"}, default_device="bias"),
     )
     dialog.show()
@@ -147,8 +170,8 @@ def test_native_choices_come_from_predictor_and_are_editable(qapp, tmp_path):
     try:
         driver.screenshot(tmp_path / "before.png")
         driver.choose_file(
-            "Browse…",
-            path,
+            "File…",
+            path.relative_to(tmp_path),
             chooser_title="Load spectrum",
             evidence=tmp_path / "chooser.png",
         )
