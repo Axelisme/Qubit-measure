@@ -5,20 +5,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, TypedDict
 
-from pydantic import JsonValue, TypeAdapter
-
 from zcu_tools.format_version import YamlValue
 from zcu_tools.gui.app.measure.services.form_contracts import (
     CfgPreconditionError,
 )
 from zcu_tools.gui.form import (
     FormCommandError,
-    FormErrors,
     FormInputRejected,
     FormPathError,
     StructureError,
 )
-from zcu_tools.gui.form_adapter import LogicalEdit
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
 if TYPE_CHECKING:
@@ -284,15 +280,6 @@ def temporary_aliases(params: Mapping[str, object]) -> dict[str, str] | None:
     return aliases or None
 
 
-def h_tab_get_cfg(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Read current Form input/ordinary leaves/errors from fixed sources."""
-    from ..form_observation import observe_form
-
-    return dict(observe_form(adapter.cfg_lookup(str(params["tab_id"]))))
-
-
 def h_tab_describe_cfg(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
@@ -303,7 +290,7 @@ def h_tab_describe_cfg(
     invalid_params/form_path with data.form_path preserving the requested path.
     Other declaration failures retain the controller_error boundary; resource
     lifetime errors keep their cfg projection. Reads allow busy and observer
-    clients. Local errors are Form preview only; use get_cfg or Run admission
+    clients. Local errors are Form preview only; use draft.read or Run admission
     for lowered cfg errors.
     """
     from ..form_description import describe_form
@@ -352,7 +339,7 @@ def h_tab_refresh_sources(
     the new input/values/errors projection and follow the Run pane on success.
     """
     from ..form_errors import cfg_error_to_remote
-    from ..form_observation import observe_recipe_form
+    from ..form_observation import observe_recaptured_form
 
     tab_id = str(params["tab_id"])
     try:
@@ -361,14 +348,14 @@ def h_tab_refresh_sources(
     except CfgPreconditionError as exc:
         raise cfg_error_to_remote(exc) from exc
     follow_tab(adapter, tab_id, "run")
-    return dict(observe_recipe_form(resource))
+    return dict(observe_recaptured_form(resource))
 
 
 def h_tab_reset_cfg(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
     from ..form_errors import cfg_error_to_remote
-    from ..form_observation import observe_recipe_form
+    from ..form_observation import observe_recaptured_form
 
     tab_id = str(params["tab_id"])
     try:
@@ -377,7 +364,7 @@ def h_tab_reset_cfg(
     except CfgPreconditionError as exc:
         raise cfg_error_to_remote(exc) from exc
     follow_tab(adapter, tab_id, "run")
-    return dict(observe_recipe_form(resource))
+    return dict(observe_recaptured_form(resource))
 
 
 def h_tab_run_cfg_command(
@@ -459,201 +446,11 @@ def h_tab_edit_cfg(
             ErrorCode.INVALID_PARAMS,
             f"{exc}. Active editable paths: {hints['editable_paths']!r}. "
             f"Selection paths: {hints['selection_paths']!r}. "
-            "Use tab.select_recipe_option for module selection with logical paths; "
-            "ref descendants require the to_inline recipe command first. "
-            "Use tab.read_recipe_field to inspect logical options and paths.",
+            "Use draft.edit with select for module selection at a logical path; "
+            "ref descendants require the to_inline command first. "
+            "Use draft.describe to inspect logical options and paths.",
             reason="form_errors",
             data=dict(hints),
         ) from exc
     follow_tab(adapter, tab_id, "run")
     return dict(observe_form(resource))
-
-
-def module_path(raw: object) -> tuple[str | int, ...]:
-    """Decode canonical typed fields/indexes without dotted or name fallbacks."""
-    if (
-        not isinstance(raw, list)
-        or not raw
-        or any(
-            (not isinstance(part, str) or not part or part != part.strip())
-            and type(part) is not int
-            for part in raw
-        )
-    ):
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS, "field must be a nonempty array of names/indexes"
-        )
-    return tuple(raw)
-
-
-def h_tab_read_elements(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Forward one readonly aggregate to its owner; never focus or refresh."""
-    from ..form_errors import recipe_form_errors
-    from ..form_observation import observe_elements
-
-    path = _recipe_path(params["path"])
-    with recipe_form_errors():
-        raw_fields = params.get("fields", [])
-        if not isinstance(raw_fields, list):
-            raise RemoteError(
-                ErrorCode.INVALID_PARAMS,
-                "fields must be an array",
-                reason="form_errors",
-            )
-        fields = tuple(_recipe_path(field) for field in raw_fields)
-        return dict(
-            observe_elements(
-                adapter.cfg_lookup(str(params["tab_id"])), path, fields=fields
-            )
-        )
-
-
-def _recipe_path(raw: object, *, root: bool = False) -> tuple[str | int, ...]:
-    if not isinstance(raw, list) or (not raw and not root):
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS, "path must be a field array", reason="form_errors"
-        )
-    parts: list[str | int] = []
-    for part in raw:
-        if (not isinstance(part, str) or not part) and type(part) is not int:
-            raise RemoteError(
-                ErrorCode.INVALID_PARAMS,
-                "path requires nonempty names or integer indexes",
-                reason="form_errors",
-            )
-        parts.append(part)
-    return tuple(parts)
-
-
-def h_tab_read_recipe_field(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Read logical metadata/authored input/value/errors in one fixed-source turn.
-
-    path contains str field names and int original list indexes, [] for root. Readonly refs do not materialize drafts
-    or grant write authority. Expected failures keep directed logical details.
-    """
-    from ..form_description import recipe_field_wire
-    from ..form_errors import recipe_form_errors
-
-    path = _recipe_path(params["path"], root=True)
-    with recipe_form_errors():
-        resource = adapter.cfg_lookup(str(params["tab_id"]))
-        return dict(recipe_field_wire(resource.read_recipe_field(path)))
-
-
-def _recipe_edits(raw: object) -> list[LogicalEdit]:
-    if not isinstance(raw, list):
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS, "edits must be an array", reason="form_errors"
-        )
-    edits: list[LogicalEdit] = []
-    for edit in raw:
-        if not isinstance(edit, dict) or set(edit) != {"path", "value"}:
-            raise RemoteError(
-                ErrorCode.INVALID_PARAMS,
-                "edits require path/value",
-                reason="form_errors",
-            )
-        path = _recipe_path(edit["path"])
-        try:
-            value = TypeAdapter(JsonValue).validate_python(edit["value"], strict=True)
-        except ValueError as exc:
-            raise RemoteError(
-                ErrorCode.INVALID_PARAMS, str(exc), reason="form_errors"
-            ) from exc
-        edits.append(LogicalEdit(path, value))
-    return edits
-
-
-def h_tab_edit_recipe_fields(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Commit one ordered batch, optionally requiring a complete executable cfg.
-
-    Structural/source/ref/guard failures reject without a successful prefix.
-    require_valid rejects invalid detached candidates without installation and
-    returns their complete logical errors with changed=False. Otherwise invalid
-    ordinary drafts remain installed. No earlier selector action is rolled back.
-    """
-    from ..form_description import RecipeEditResult
-    from ..form_errors import recipe_form_errors
-
-    edits = _recipe_edits(params["edits"])
-    tab_id = str(params["tab_id"])
-    with recipe_form_errors():
-        resource = adapter.cfg_lookup(tab_id)
-        outcome = resource.edit_recipe_fields(
-            edits, require_valid=params.get("require_valid") is True
-        )
-        if isinstance(outcome, FormErrors):
-            changed, errors = False, outcome
-        else:
-            changed, errors = outcome, resource.recipe_errors()
-        result: RecipeEditResult = {
-            "changed": changed,
-            "errors": [
-                {"path": list(path), "message": message}
-                for path, message in (errors.messages.items() if errors else ())
-            ],
-        }
-    if changed:
-        follow_tab(adapter, tab_id, "run")
-    return dict(result)
-
-
-def h_tab_check_recipe_ready(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Return complete logical Form/cfg errors without editing or recapturing."""
-    from ..form_errors import recipe_form_errors
-
-    with recipe_form_errors():
-        errors = adapter.cfg_lookup(str(params["tab_id"])).recipe_ready_errors()
-        return {
-            "errors": [
-                {"path": list(path), "message": message}
-                for path, message in (errors.messages.items() if errors else ())
-            ]
-        }
-
-
-def h_tab_select_recipe_option(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Select an exact owner option label/key or nullable None at a logical path."""
-    from ..form_errors import recipe_form_errors
-
-    path = _recipe_path(params["path"])
-    option = params["option"]
-    if option is not None and not isinstance(option, str):
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS,
-            "option must be a string or null",
-            reason="form_errors",
-        )
-    tab_id = str(params["tab_id"])
-    with recipe_form_errors():
-        changed = adapter.cfg_lookup(tab_id).select_recipe_option(path, option)
-    if changed:
-        follow_tab(adapter, tab_id, "run")
-    return {"changed": changed}
-
-
-def h_tab_run_recipe_command(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Run a declared command through the guarded logical Form owner."""
-    from ..form_errors import recipe_form_errors
-
-    path = _recipe_path(params["path"])
-    tab_id = str(params["tab_id"])
-    with recipe_form_errors():
-        changed = adapter.cfg_lookup(tab_id).run_recipe_command(
-            path, str(params["name"])
-        )
-    if changed:
-        follow_tab(adapter, tab_id, "run")
-    return {"changed": changed}

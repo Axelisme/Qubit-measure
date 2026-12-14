@@ -28,13 +28,7 @@ from zcu_tools.gui.session.library_entry import (
     WaveformEntryForm,
 )
 
-from .form_description import (
-    FormDescriptionWire,
-    RecipeFieldObservation,
-    RecipeSelectorWire,
-    RecipeSourceWire,
-    recipe_field_wire,
-)
+from .form_description import DraftDescription, draft_description_wire
 from .form_errors import FormError
 from .handlers._wire_values import context_wire_value
 
@@ -112,8 +106,8 @@ class EditPathHints(TypedDict):
     """Active canonical leaves and selectors for correcting a rejected cfg edit.
 
     editable_paths excludes hidden, fixed and readonly subtrees. selection_paths
-    identifies active option fields; tab.select_recipe_option takes logical
-    paths to select a module rather than replacing the selector with a key.
+    identifies active option fields; use draft.edit with select at a logical path
+    to choose a module rather than replacing the selector with a key.
     """
 
     editable_paths: list[list[str | int]]
@@ -197,26 +191,6 @@ def draft_read_wire(
     }
 
 
-class DraftDescription(FormDescriptionWire):
-    """One active logical layer plus same-turn draft observations.
-
-    input_present distinguishes missing input from null; input omits generated
-    wrappers. value is the ordinary observation, with value_status reporting
-    whether it is available, missing or unavailable. errors are local Form
-    errors. selector describes the target, source the nearest captured ref;
-    either is None if absent. readonly includes refs and declaration locks.
-    """
-
-    input_present: bool
-    input: JsonValue
-    value: JsonValue
-    value_status: Literal["available", "missing", "unavailable"]
-    errors: list[FormError]
-    selector: RecipeSelectorWire | None
-    source: RecipeSourceWire | None
-    readonly: bool
-
-
 def describe_draft(resource: TabFormResource, path: FormWritePath) -> DraftDescription:
     """Observe one logical field, using the tab's current input and fixed sources.
 
@@ -225,31 +199,18 @@ def describe_draft(resource: TabFormResource, path: FormWritePath) -> DraftDescr
     errors propagate; no capture, lowering or installation occurs.
     """
     field = resource.read_recipe_field(path)
-    return draft_description_wire(field, authored_view(resource.input, resource.env))
+    return project_draft_description(field, authored_view(resource.input, resource.env))
 
 
-def draft_description_wire(
+def project_draft_description(
     field: LogicalFieldObservation, input: JsonValue
 ) -> DraftDescription:
-    """Encode a logical field observation and slice its wrapper-free root input.
+    """Encode a logical field and slice its wrapper-free root input.
 
-    Both arguments must describe the same owner turn. Includes declaration and
-    source readonly facts without evaluating or mutating the draft.
+    Both arguments describe the same owner turn. No evaluation or mutation
+    occurs in this projection.
     """
-    wire = recipe_field_wire(field)
-    info = field.description.target
-    return {
-        **wire["description"],
-        "input_present": field.input_present,
-        "input": _authored_at(input, field.description.path),
-        "value": wire["value"],
-        "value_status": wire["value_status"],
-        "errors": wire["errors"],
-        "selector": wire["selector"],
-        "source": wire["source"],
-        "readonly": field.readonly
-        or (info is not None and (info.readonly or info.fixed or info.selection_fixed)),
-    }
+    return draft_description_wire(field, _authored_at(input, field.description.path))
 
 
 def _authored_at(raw: JsonValue, path: FormWritePath) -> JsonValue:
@@ -263,79 +224,13 @@ def _authored_at(raw: JsonValue, path: FormWritePath) -> JsonValue:
     return raw
 
 
-def observe_recipe_form(resource: TabFormResource) -> FormObservation:
+def observe_recaptured_form(resource: TabFormResource) -> FormObservation:
     """Project a recaptured draft with logical preview and cfg error paths."""
     return _observation(
-        resource.input.data, resource.recipe_preview(), resource.recipe_ready_errors()
+        authored_view(resource.input, resource.env),
+        resource.recipe_preview(),
+        resource.recipe_ready_errors(),
     )
-
-
-class ElementObservationWire(TypedDict):
-    """One original element with authored input and logical observation paths.
-
-    fields, when requested, contains same-turn logical observations in relative
-    path request order. Each observation carries the owner-captured identity.
-    """
-
-    index: int
-    name: str
-    path: list[str | int]
-    input: dict[str, JsonValue]
-    selections: list[FormWrite]
-    values: list[FormWrite]
-    errors: list[FormError]
-    fields: NotRequired[list[RecipeFieldObservation]]
-
-
-class ElementsObservationWire(TypedDict):
-    """The owner's model-list aggregate and complete Form errors, in one turn."""
-
-    path: list[str | int]
-    elements: list[ElementObservationWire]
-    errors: list[FormError]
-
-
-def observe_elements(
-    resource: TabFormResource,
-    path: FormWritePath,
-    *,
-    fields: tuple[FormWritePath, ...] = (),
-) -> ElementsObservationWire:
-    """Serialize the owner's single aggregate; never assemble per-element reads.
-
-    path is the logical model-list path. All rows retain original indexes,
-    authored input, available preview leaves and directed errors. Reads do not
-    lower cfg, capture sources, mutate state or focus a widget. fields optionally
-    requests nonempty relative logical paths in each element, in request order.
-    Invalid paths propagate owner errors; refs use only fixed captured sources.
-    """
-    observed = resource.read_elements(path, fields=fields)
-    rows: list[ElementObservationWire] = [
-        {
-            "index": item.index,
-            "name": item.name,
-            "path": list(item.path),
-            "input": item.input,
-            "selections": [
-                {"path": list(key), "value": value}
-                for key, value in item.selections.items()
-            ],
-            "values": [
-                {"path": list(key), "value": context_wire_value(value)}
-                for key, value in item.values.items()
-            ],
-            "errors": form_error_rows(item.errors.messages) if item.errors else [],
-        }
-        for item in observed.elements
-    ]
-    if fields:
-        for row, item in zip(rows, observed.elements, strict=True):
-            row["fields"] = [recipe_field_wire(field) for field in item.fields]
-    return {
-        "path": list(observed.path),
-        "elements": rows,
-        "errors": form_error_rows(observed.errors.messages) if observed.errors else [],
-    }
 
 
 def observe_entry(entry: ModuleEntryForm | WaveformEntryForm) -> FormObservation:

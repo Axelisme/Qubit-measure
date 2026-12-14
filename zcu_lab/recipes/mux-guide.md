@@ -129,8 +129,9 @@ center using its period rule. Review its actual committed state.
    calibration keeps endpoints required. Selection changes do not recompute seeds.
 4. For an agent recipe, pass explicit missing inputs in the shapes above.
    `needs_parameters` includes owner paths and reasons. Fix those fields rather
-   than retrying Run unchanged. Inspect `get_cfg` input, values, errors and
-   diagnostics to distinguish missing calibration from an invalid source.
+   than retrying Run unchanged. Use `draft_read` with the tab target to inspect
+   input, values, errors and diagnostics. These distinguish missing calibration
+   from an invalid source.
 
 Open and Defaults capture fresh sources. Refresh preserves authored inputs,
 explicit selections and resolved seeds; it does not refill defaults. After
@@ -341,8 +342,8 @@ before setting its length. Already-inline fields accept the copy command without
 The recipe applies overrides with `tab.apply_overrides` before `check_ready`. If an entry fails,
 the error names its zero-based index and path. Earlier edits remain; later entries do not run.
 
-`tab.read_recipe_field` lists logical fields, options, and commands. `tab.read_elements` lists all
-tone identities at their original logical indexes. Pulse-scan ranges use `start` and `stop`, with common count
+`draft_describe` lists logical fields, options, and commands. Describe the tone list
+and read `target.elements` for names and original indexes. Pulse-scan ranges use `start` and `stop`, with common count
 `expts`. Delay-scan ranges retain their own common `start`, `stop` and `n`.
 Set individual leaves when changing part of a range. Container replacement does
 not merge with its previous value. An expression uses `{"expr": "..."}` and

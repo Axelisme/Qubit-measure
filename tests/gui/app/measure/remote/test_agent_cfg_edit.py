@@ -12,7 +12,6 @@ from zcu_tools.gui.app.measure.adapter import (
 )
 from zcu_tools.gui.app.measure.remote import ControlOptions
 from zcu_tools.gui.form_adapter import Form, FormContext
-from zcu_tools.mcp.measure.session import GuiRpcError
 
 from tests.gui.app.measure._synthetic import SampleAdapter, SampleCfg
 
@@ -42,42 +41,23 @@ def mcp_tab(live_tab, tmp_path, monkeypatch):
         sock.close()
 
 
-def test_tab_get_mcp_preserves_complete_publication_without_focusing(mcp_tab):
-    _, tab_id, invoke, sock = mcp_tab
-    before = call(sock, "tab.list_all")["result"]["active_tab_id"]
-    observed = invoke(
-        "rpc_call", {"method": "tab.get_cfg", "params": {"tab_id": tab_id}}
-    )
-    assert observed["input"]["gain"] == 0.1
-    assert {tuple(item["path"]): item["value"] for item in observed["values"]}[
-        ("gain",)
-    ] == 0.1
-    assert set(observed) == {"input", "values", "errors", "diagnostics"}
-    assert observed["errors"] == []
-    assert observed == call(sock, "tab.get_cfg", {"tab_id": tab_id})["result"]
-    assert call(sock, "tab.list_all")["result"]["active_tab_id"] == before
-
-
 def test_tab_edit_mcp_writes_range_leaves_in_one_observation(mcp_tab):
     _, tab_id, invoke, sock = mcp_tab
     result = invoke(
-        "rpc_call",
+        "draft_edit",
         {
-            "method": "tab.edit_recipe_fields",
-            "params": {
-                "tab_id": tab_id,
-                "edits": [
-                    {"path": ["sweep", "start"], "value": 2.0},
-                    {"path": ["sweep", "stop"], "value": 8.0},
-                    {"path": ["sweep", "n"], "value": 4},
-                ],
-            },
+            "target": {"kind": "tab", "tab_id": tab_id},
+            "ops": [
+                {"path": ["sweep", "start"], "value": 2.0},
+                {"path": ["sweep", "stop"], "value": 8.0},
+                {"path": ["sweep", "n"], "value": 4},
+            ],
         },
     )
     assert result == {"changed": True, "errors": []}
-    assert call(sock, "tab.get_cfg", {"tab_id": tab_id})["result"]["input"][
-        "sweep"
-    ] == {
+    assert call(sock, "draft.read", {"target": {"kind": "tab", "tab_id": tab_id}})[
+        "result"
+    ]["input"]["sweep"] == {
         "kind": "linrange",
         "start": 2.0,
         "stop": 8.0,
@@ -87,15 +67,14 @@ def test_tab_edit_mcp_writes_range_leaves_in_one_observation(mcp_tab):
 
 def test_reset_mcp_restores_gui_defaults(mcp_tab):
     _, tab_id, invoke, sock = mcp_tab
-    defaults = call(sock, "tab.get_cfg", {"tab_id": tab_id})["result"]["input"]
+    defaults = call(sock, "draft.read", {"target": {"kind": "tab", "tab_id": tab_id}})[
+        "result"
+    ]["input"]
     invoke(
-        "rpc_call",
+        "draft_edit",
         {
-            "method": "tab.edit_recipe_fields",
-            "params": {
-                "tab_id": tab_id,
-                "edits": [{"path": ["gain"], "value": 0.75}],
-            },
+            "target": {"kind": "tab", "tab_id": tab_id},
+            "ops": [{"path": ["gain"], "value": 0.75}],
         },
     )
 
@@ -109,7 +88,12 @@ def test_reset_mcp_restores_gui_defaults(mcp_tab):
         },
     )
     assert reset["input"] == defaults
-    assert call(sock, "tab.get_cfg", {"tab_id": tab_id})["result"]["input"] == defaults
+    assert (
+        call(sock, "draft.read", {"target": {"kind": "tab", "tab_id": tab_id}})[
+            "result"
+        ]["input"]
+        == defaults
+    )
 
     unchanged = invoke(
         "rpc_call",
@@ -146,40 +130,25 @@ def test_reset_during_active_run_preserves_the_publication(live_tab, monkeypatch
         observe_run_inputs(
             fixture, tab_id, lambda method, params: call(sock, method, params)["result"]
         )
-        before = call(sock, "tab.get_cfg", {"tab_id": tab_id})["result"]
+        before = call(
+            sock, "draft.read", {"target": {"kind": "tab", "tab_id": tab_id}}
+        )["result"]
         params = {
             "tab_id": tab_id,
         }
         assert call(sock, "tab.run_start", params)["ok"]
         rejected = call(sock, "tab.reset_cfg", params)
         assert rejected["error"]["reason"] == "mutation_blocked"
-        assert call(sock, "tab.get_cfg", {"tab_id": tab_id})["result"] == before
+        assert (
+            call(sock, "draft.read", {"target": {"kind": "tab", "tab_id": tab_id}})[
+                "result"
+            ]
+            == before
+        )
     finally:
         release.set()
         fixture.ctrl.close()
         sock.close()
-
-
-def test_tab_edit_mcp_rejection_preserves_entire_previous_publication(mcp_tab):
-    _, tab_id, invoke, sock = mcp_tab
-    before = call(sock, "tab.get_cfg", {"tab_id": tab_id})["result"]
-    with pytest.raises(GuiRpcError) as raised:
-        invoke(
-            "rpc_call",
-            {
-                "method": "tab.edit_recipe_fields",
-                "params": {
-                    "tab_id": tab_id,
-                    "edits": [
-                        {"path": ["gain"], "value": 0.25},
-                        {"path": ["missing"], "value": 1},
-                    ],
-                },
-            },
-        )
-    assert raised.value.code == "invalid_params"
-    assert raised.value.reason == "form_path"
-    assert call(sock, "tab.get_cfg", {"tab_id": tab_id})["result"] == before
 
 
 def test_cfg_edit_requires_authentication(tmp_path, qapp):
@@ -193,7 +162,9 @@ def test_cfg_edit_requires_authentication(tmp_path, qapp):
     unauthorized = open_client(fixture.service.port)
     try:
         assert call(authorized, "auth", {"token": "cfg-auth-test"})["ok"]
-        before = call(authorized, "tab.get_cfg", {"tab_id": tab_id})["result"]
+        before = call(
+            authorized, "draft.read", {"target": {"kind": "tab", "tab_id": tab_id}}
+        )["result"]
         rejected = call(
             unauthorized,
             "tab.edit_cfg",
@@ -203,7 +174,12 @@ def test_cfg_edit_requires_authentication(tmp_path, qapp):
             },
         )
         assert rejected["error"]["code"] == "unauthorized"
-        assert call(authorized, "tab.get_cfg", {"tab_id": tab_id})["result"] == before
+        assert (
+            call(
+                authorized, "draft.read", {"target": {"kind": "tab", "tab_id": tab_id}}
+            )["result"]
+            == before
+        )
     finally:
         authorized.close()
         unauthorized.close()
@@ -213,20 +189,15 @@ def test_cfg_edit_requires_authentication(tmp_path, qapp):
 def test_invalid_publication_is_success_but_cannot_run(mcp_tab):
     fixture, tab_id, invoke, sock = mcp_tab
     invalid = invoke(
-        "rpc_call",
+        "draft_edit",
         {
-            "method": "tab.edit_recipe_fields",
-            "params": {
-                "tab_id": tab_id,
-                "edits": [{"path": ["gain"], "value": {"expr": "1 / 0"}}],
-            },
+            "target": {"kind": "tab", "tab_id": tab_id},
+            "ops": [{"path": ["gain"], "value": {"expr": "1 / 0"}}],
         },
     )
     assert invalid["changed"] is True
     assert invalid["errors"][0]["path"] == ["gain"]
-    published = invoke(
-        "rpc_call", {"method": "tab.get_cfg", "params": {"tab_id": tab_id}}
-    )
+    published = invoke("draft_read", {"target": {"kind": "tab", "tab_id": tab_id}})
     assert published["input"]["gain"] == {"expr": "1 / 0"}
     observe_run_inputs(
         fixture, tab_id, lambda name, params: call(sock, name, params)["result"]
@@ -271,10 +242,8 @@ def test_reply_encoding_failure_does_not_roll_back_the_cfg_publication(tmp_path,
     try:
         call(
             sock,
-            "tab.get_cfg",
-            {
-                "tab_id": tab_id,
-            },
+            "draft.read",
+            {"target": {"kind": "tab", "tab_id": tab_id}},
         )["result"]
         text = "x" * (4 * 1024 * 1024)
         # The read helper switches to nonblocking; a large request needs sendall
@@ -303,7 +272,9 @@ def test_edit_error_identifies_failed_path_and_index_without_committing(live_tab
     fixture, tab_id = live_tab
     sock = open_client(fixture.service.port)
     try:
-        before = call(sock, "tab.get_cfg", {"tab_id": tab_id})["result"]
+        before = call(
+            sock, "draft.read", {"target": {"kind": "tab", "tab_id": tab_id}}
+        )["result"]
         reply = call(
             sock,
             "tab.edit_cfg",
@@ -317,7 +288,12 @@ def test_edit_error_identifies_failed_path_and_index_without_committing(live_tab
         )
         assert reply["error"]["code"] == "invalid_params"
         assert reply["error"]["reason"] == "form_errors"
-        assert call(sock, "tab.get_cfg", {"tab_id": tab_id})["result"] == before
+        assert (
+            call(sock, "draft.read", {"target": {"kind": "tab", "tab_id": tab_id}})[
+                "result"
+            ]
+            == before
+        )
     finally:
         sock.close()
 

@@ -19,10 +19,10 @@ from ..draft_types import DRAFT_TARGET, TabDraftTarget, WorkflowDraftTarget
 from ..form_errors import FormError, recipe_form_errors
 from ..form_observation import (
     describe_draft,
-    draft_description_wire,
     draft_read_wire,
     form_error_rows,
     observe_draft,
+    project_draft_description,
 )
 from ._common import follow_tab
 from ._draft_ops import decode_draft_ops, decode_draft_path
@@ -102,7 +102,7 @@ def h_draft_describe(
             input = control.form_state(tab_id, form).input
             env = control.form_env(tab_id, form)
             field = read_logical_field(input, path, env)
-            return draft_description_wire(field, authored_view(input, env))
+            return project_draft_description(field, authored_view(input, env))
         return describe_draft(adapter.cfg_lookup(tab_id), path)
 
 

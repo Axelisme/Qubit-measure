@@ -109,7 +109,7 @@ Workflow Apply 將 list 隨完整 `Form.to_cfg()` native model 交給 Engine，�
 
 **規則。** Model-field path 使用欄位名字串與 list 整數索引。Describe 提供位置和名稱，Agent 可按名稱找到位置，不另設名稱路徑。Owner 在單次唯讀操作回傳所有元素的 authored input、可用值與定向錯誤。MCP 不逐項讀取再拼接，也不維護另一份名稱排序表。
 
-**例子。** Recipe override `[{"path": "tones.0.drive.gain", "value": 0.3}]` 由 MCP 編成 RPC 的 typed path `["tones", 0, "drive", "gain"]`，直接定位完整清單的第 0 項，與 participants 順序無關。一次讀全部元素也不會因一項無效而隱藏其他項。呼叫與回覆見 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)。
+**例子。** Recipe override `{"path": ["tones", 0, "drive", "gain"], "value": 0.3}` 用原陣列路徑直接定位完整清單的第 0 項，與 participants 順序無關。用 `draft_describe` 讀 model-list 的 `target.elements` 時，無效元素不會隱藏其他項。呼叫與回覆見 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)。
 
 **邊界。** Recipe 接收完整原始索引的 participants，先套實驗值，再依序套 overrides，最後以 check_ready 查完整 Form／cfg errors。Overrides 不去重，不組原子 batch。Set 不執行 converter；select 與 command 用既有 Form owner 規則。省略的 Form 輸入用 Python KEEP 保留，明填 null 清空或停用 nullable 欄位。每個葉欄位保留 explicit／default／derived 來源。Actual、estimates 和 writeback candidates 用當次 Run／Load 的原始位置並附名稱，不被後來的 Reset 或目前 alias 改寫。不因顯示名稱與位置而授權寫回，目的地和 Apply 仍歸既有 writeback owner。
 
