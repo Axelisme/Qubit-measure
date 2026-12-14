@@ -8,34 +8,15 @@ from dataclasses import dataclass, replace
 from graphlib import TopologicalSorter
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Protocol
 
 from . import rclone
-from .drive import (
-    CloudItem,
-    CloudListing,
-    DriveError,
-    DriveRelocation,
-    DriveWriteResult,
-)
+from .cloud_index import CloudScope, read_cloud_scope
+from .drive import CloudItem, CloudListing, DriveAccess, DriveError, DriveRelocation
 from .local import LocalScan, is_case_sensitive, scan_local
 from .names import filter_names
 from .plan import Action, SyncPlan, plan_sync
 from .settings import STATE_DIR, SyncSettings
 from .state import StateChanges, StateEntry, StateStore
-
-
-class DriveAccess(Protocol):
-    """Metadata boundary for one configured Drive root; see DriveClient for operations."""
-
-    def resolve_folder(self, prefix: str | None) -> str | None: ...
-    def list_items(self, folder_id: str) -> CloudListing: ...
-    def list_children(self, folder_ids: set[str]) -> CloudListing: ...
-    def create_folder(self, parent_id: str, name: str) -> CloudItem: ...
-    def relocate_many(
-        self, changes: Iterable[DriveRelocation]
-    ) -> tuple[DriveWriteResult, ...]: ...
-    def trash(self, item_id: str) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -468,14 +449,14 @@ def run_bisync(
     Print the plan and return 0 or 3 (unresolved conflicts or declined deletions).
     Filesystem, Drive, rclone or state failures raise for the CLI to report.
     """
-    root_id, scope_id, listing = _scan_drive(drive, options.prefix)
+    root_id, store, scope = _scan_drive(selection, drive, options)
     run = _Run(
         selection,
         options,
         drive,
-        StateStore(options.cache_dir, selection.labdata, root_id),
-        scope_id,
-        listing,
+        store,
+        scope.folder_id,
+        scope.listing,
         scan_local(selection.labdata, options.prefix),
         is_case_sensitive(selection.labdata, options.scope),
     )
@@ -491,17 +472,19 @@ def run_bisync(
 
 
 def _scan_drive(
-    drive: DriveAccess, prefix: str | None
-) -> tuple[str, str | None, CloudListing]:
+    selection: SyncSettings, drive: DriveAccess, options: BisyncOptions
+) -> tuple[str, StateStore, CloudScope]:
     try:
         root_id = drive.resolve_folder(None)
         if root_id is None:
             raise DriveError("The configured Drive root does not exist.")
-        scope_id = drive.resolve_folder(prefix) if prefix else root_id
-        listing = drive.list_items(scope_id) if scope_id else CloudListing((), ())
+        store = StateStore(options.cache_dir, selection.labdata, root_id)
+        scope = read_cloud_scope(
+            drive, store, root_id, options.prefix, dry_run=options.dry_run
+        )
     except DriveError as error:
         raise DriveError(f"{error} See docs/data-sync.md.") from error
-    return root_id, scope_id, listing
+    return root_id, store, scope
 
 
 def _apply_plan(run: _Run, plan: SyncPlan, root_id: str) -> int:

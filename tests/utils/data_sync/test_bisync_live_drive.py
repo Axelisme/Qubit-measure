@@ -11,7 +11,12 @@ from uuid import uuid4
 
 import pytest
 from zcu_tools.utils.data_sync import rclone
-from zcu_tools.utils.data_sync.drive import DriveClient, DriveRelocation
+from zcu_tools.utils.data_sync.drive import (
+    CloudListing,
+    DriveChanges,
+    DriveClient,
+    DriveRelocation,
+)
 from zcu_tools.utils.data_sync.settings import (
     STATE_DIR,
     SyncSettings,
@@ -121,7 +126,9 @@ def live_drive_pair(
 
 
 def test_bisync_renames_transfers_and_trashes_on_drive(
-    live_drive_pair: _LiveDrivePair, capfd: pytest.CaptureFixture[str]
+    live_drive_pair: _LiveDrivePair,
+    capfd: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pair = live_drive_pair
     write_file(pair.labdata, "original/seed.txt", b"unchanged through both renames")
@@ -164,3 +171,42 @@ def test_bisync_renames_transfers_and_trashes_on_drive(
     assert invoke(pair.checkout, "bisync", "--all", "--force") == 0
     trashed = json.loads(pair.run_rclone("lsjson", pair.remote, "--drive-trashed-only"))
     assert any(item["ID"] == uploaded.id for item in trashed)
+    capfd.readouterr()
+
+    _rename_through_feed(pair, folder_id, monkeypatch)
+    assert _RCLONE_START not in capfd.readouterr().err
+
+
+def _rename_through_feed(
+    pair: _LiveDrivePair, folder_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feed_ids: set[str] = set()
+    listed: list[str] = []
+    list_changes = DriveClient.list_changes
+    list_items = DriveClient.list_items
+
+    # Observe the real metadata boundary: an in-place rename alone cannot
+    # distinguish a Changes API read from a full listing.
+    def record_changes(client: DriveClient, token: str) -> DriveChanges:
+        changes = list_changes(client, token)
+        feed_ids.update(changes.items)
+        return changes
+
+    def record_listing(client: DriveClient, folder: str) -> CloudListing:
+        listed.append(folder)
+        return list_items(client, folder)
+
+    before = (pair.labdata / "drive-rename").stat()
+    (result,) = pair.drive.relocate_many(
+        [DriveRelocation(folder_id, name="feed-rename")]
+    )
+    assert result.error is None, result.error
+    with monkeypatch.context() as patch:
+        patch.setattr(DriveClient, "list_changes", record_changes)
+        patch.setattr(DriveClient, "list_items", record_listing)
+        assert invoke(pair.checkout, "bisync", "--all") == 0
+
+    assert folder_id in feed_ids
+    assert listed == []
+    assert os.path.samestat(before, (pair.labdata / "feed-rename").stat())
+    assert not (pair.labdata / "drive-rename").exists()

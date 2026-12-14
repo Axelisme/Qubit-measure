@@ -9,9 +9,10 @@
 - `cli` 的 `setup` 可以沿用已儲存的兩端根，不啟動 rclone。需要設定根時，`setup` 模組使用官方 GUI 授權並驗證選定的雲端根。設定 prefix 時，`cli` 先委派 `binding` 建立或確認 Windows junction 或目錄符號連結，再保存設定。`binding` 只驗證指定目標，不推導 prefix。
 - `discovery` 從雲端列舉直接含 `result/` 或 `Database/` 的 GUI 專案來源。列舉檢查來源的路徑語法，不套用傳輸排除規則。
 - `rclone` 驗證固定版工具，啟動並清理 GUI 和 CLI 程序。使用者層的 `rclone.conf` 與快取沿用 `qubit-measure/result-transfer` 路徑。
-- `drive.DriveClient` 從指定的 `rclone.conf` 讀取個人 Google Drive remote 的自有 OAuth client 設定。它只在記憶體保存換得的 access token。它解析資料夾、列出帶穩定 ID 的 `CloudItem`，並依 ID 改名、搬移或移到垃圾桶。解析設定的雲端根時跟隨指向資料夾的捷徑；雲端根下的 PATH 只認真正的資料夾。列舉保留原始名稱，另列略過的 Google 文件和捷徑。CLI 在雙向同步前建立這個 client，不在預覽時寫入兩側或快取。
+- `drive.DriveClient` 從指定的 `rclone.conf` 讀取個人 Google Drive remote 的自有 OAuth client 設定。它只在記憶體保存換得的 access token。它解析資料夾、列出帶穩定 ID 的 `CloudItem`、讀取帳號層級的 Changes API，並依 ID 改名、搬移或移到垃圾桶。解析設定的雲端根時跟隨指向資料夾的捷徑；雲端根下的 PATH 只認真正的資料夾。列舉保留原始名稱，另列略過的 Google 文件和捷徑。CLI 在雙向同步前建立這個 client，不在預覽時寫入兩側或快取。
 - `local.scan_local` 掃描 PATH，不跟隨連結。`plan.plan_sync` 比對掃描、Drive 列表與上次同步狀態，回傳待套用的動作、已收斂的狀態更新、衝突及略過項目。計畫不改兩側或快取。
-- `state.StateStore` 依實體 LabData 與完整 Drive 根 ID 選用工具快取下 `bisync-state/` 的 SQLite。重疊的 PATH 共用這份基準。讀寫只涵蓋 PATH 下的項目，未提交的動作、衝突及略過項目保留舊基準。
+- `cloud_index.read_cloud_scope` 用 Changes API 更新整個雲端根的索引，再擷取所選 PATH 給比對器。它依解析後的根 ID 判斷歸屬，PATH 外的變動保留在索引中。資料夾移入根或從垃圾桶還原時，會列舉該資料夾以補齊子項。索引或頁面權杖缺失、權杖遭拒，或上次完整列舉超過 24 小時時，會重新列舉整個根。
+- `state.StateStore` 依實體 LabData 與完整 Drive 根 ID 選用工具快取下 `bisync-state/` 的 SQLite。它在同一個交易寫入雲端索引與頁面權杖。同步基準獨立保存，只讀寫所選 PATH 下的項目。未提交的動作、衝突及略過項目保留舊基準。
 
 ## 傳輸契約
 
@@ -29,7 +30,7 @@
 
 目前的狀態在 `<cache-dir>/bisync-state/`。舊 rclone bisync 歷史及過濾檔留在 `<cache-dir>/.data-sync/runtime/bisync/`；現行程式不讀也不刪，操作員可手動刪除。操作方式見資料同步指南的[雙向同步](../../../../docs/data-sync.md#sync-in-both-directions)。
 
-傳輸測試透過 `cli.main` 使用暫存資料根，rclone 用本機 alias 傳檔，假 Drive 使用同一 alias 目錄的 inode 模擬穩定 ID。執行 `pytest tests/utils/data_sync` 前，將 `DATA_SYNC_TEST_RCLONE` 指向已驗證的固定版 rclone。Drive client 測試使用本機 HTTP stub 與暫存設定檔。離線測試不連雲端，不讀使用者的帳號、快取狀態或舊歷史。
+傳輸測試透過 `cli.main` 使用暫存資料根，rclone 用本機 alias 傳檔，假 Drive 使用同一 alias 目錄的 inode 模擬穩定 ID，並提供逐項目的變動紀錄。執行 `pytest tests/utils/data_sync` 前，將 `DATA_SYNC_TEST_RCLONE` 指向已驗證的固定版 rclone。Drive client 測試使用本機 HTTP stub 與暫存設定檔。離線測試不連雲端，不讀使用者的帳號、快取狀態或舊歷史。
 
 ### Google Drive 實機測試
 
@@ -42,7 +43,7 @@ uv run --directory "$PWD" --no-sync -- pytest -q -rs \
   tests/utils/data_sync/test_bisync_live_drive.py::test_bisync_renames_transfers_and_trashes_on_drive
 ```
 
-測試先確認沒有同名項目，再於指定父目錄建立唯一的 `data-sync-live-` 資料夾。它用暫存 checkout、LabData、帳號副本和快取執行雙向同步，不改原帳號檔。同步只寫入新建的資料夾。測試結束時，包括斷言失敗時，會按 ID 將該資料夾移到 Drive 垃圾桶。
+測試先確認沒有同名項目，再於指定父目錄建立唯一的 `data-sync-live-` 資料夾。它用暫存 checkout、LabData、帳號副本和快取執行雙向同步，不改原帳號檔。同步只寫入新建的資料夾。測試最後透過 Changes API 同步一次雲端改名，確認沒有完整列舉或傳檔。測試結束時，包括斷言失敗時，會按 ID 將該資料夾移到 Drive 垃圾桶。
 
 ## 預設傳輸範圍的決策
 

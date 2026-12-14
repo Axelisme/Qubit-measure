@@ -3,7 +3,7 @@
 import configparser
 import json
 import os
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -12,6 +12,7 @@ from itertools import batched
 from pathlib import Path
 from threading import Lock
 from time import monotonic, sleep
+from typing import Protocol
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -62,6 +63,16 @@ class CloudListing:
 
 
 @dataclass(frozen=True)
+class DriveChanges:
+    """Latest state of each changed item in a drained, account-wide feed."""
+
+    items: Mapping[
+        str, CloudItem | SkippedCloudItem | None
+    ]  # By ID; None means no live parented item.
+    next_token: str  # Resume from this opaque token only after applying all items.
+
+
+@dataclass(frozen=True)
 class DriveRelocation:
     """Set a name, move to a different folder, or do both in one request.
 
@@ -83,8 +94,33 @@ class DriveWriteResult:
     error: str | None  # Sanitized error message, or None when the request succeeded.
 
 
+class DriveAccess(Protocol):
+    """Metadata boundary for one configured Drive root; see DriveClient for operations."""
+
+    def resolve_folder(self, prefix: str | None) -> str | None: ...
+    def start_page_token(self) -> str: ...
+    def list_changes(self, page_token: str) -> DriveChanges: ...
+    def list_items(self, folder_id: str) -> CloudListing: ...
+    def list_children(self, folder_ids: set[str]) -> CloudListing: ...
+    def create_folder(self, parent_id: str, name: str) -> CloudItem: ...
+    def relocate_many(
+        self, changes: Iterable[DriveRelocation]
+    ) -> tuple[DriveWriteResult, ...]: ...
+    def trash(self, item_id: str) -> None: ...
+
+
 class DriveError(RuntimeError):
     """Drive configuration, transport or metadata failure; does not expose credentials."""
+
+
+class InvalidPageToken(DriveError):
+    """Drive rejected a Changes page token; rebuild the index from a fresh token."""
+
+
+class _DriveHTTPError(DriveError):
+    def __init__(self, status: int) -> None:
+        super().__init__(f"Drive request failed (HTTP {status}).")
+        self.status = status
 
 
 def _read_remote(config_path: Path, remote_name: str) -> configparser.SectionProxy:
@@ -172,9 +208,7 @@ def _request_json(request: Request, wait: Callable[[float], None]) -> dict[str, 
         except HTTPError as error:
             with error:
                 if retries >= _MAX_RETRIES or not _retryable(error):
-                    raise DriveError(
-                        f"Drive request failed (HTTP {error.code})."
-                    ) from None
+                    raise _DriveHTTPError(error.code) from None
             wait(0.5 * 2**retries)
             retries += 1
         except (OSError, HTTPException):
@@ -257,6 +291,21 @@ def _decode_item(row: dict[str, object]) -> CloudItem | SkippedCloudItem:
         md5=_text(row, "md5Checksum") if "md5Checksum" in row else None,
         mtime_ms=_modified_ms(row),
     )
+
+
+def _decode_change(row: dict[str, object]) -> CloudItem | SkippedCloudItem | None:
+    """Read live file metadata; removed, trashed and parentless items have no entry."""
+    if row.get("removed") is True:
+        return None
+    file = row.get("file")
+    if not isinstance(file, dict):
+        raise DriveError("Drive change is missing file metadata.")
+    if file.get("trashed") is True or file.get("parents") in (None, []):
+        return None
+    item = _decode_item(file)
+    if item.id != row.get("fileId"):
+        raise DriveError("Drive change has inconsistent file IDs.")
+    return item
 
 
 class DriveClient:
@@ -411,6 +460,55 @@ class DriveClient:
         if len(matches) > 1:
             raise DriveError("Drive folder path is ambiguous: duplicate folder names.")
         return matches[0] if matches else None
+
+    def start_page_token(self) -> str:
+        """Return the current account-wide Changes cursor, or raise DriveError."""
+        row = self._api_request(
+            "changes/startPageToken",
+            {"supportsAllDrives": "true", "fields": "startPageToken"},
+        )
+        return _text(row, "startPageToken")
+
+    def list_changes(self, page_token: str) -> DriveChanges:
+        """Drain all account-wide pages since the given opaque token.
+
+        Keep the last state for repeated file IDs. Include files with any
+        parent, even outside My Drive; the caller determines root membership.
+        Raise InvalidPageToken for a rejected cursor and DriveError for other
+        request or metadata failures. Never return a partial batch.
+        """
+        params = {
+            "pageToken": page_token,
+            "pageSize": "1000",
+            "supportsAllDrives": "true",
+            "includeItemsFromAllDrives": "true",
+            "includeRemoved": "true",
+            "restrictToMyDrive": "false",
+            "spaces": "drive",
+            "fields": f"nextPageToken,newStartPageToken,changes(changeType,fileId,removed,file({_ITEM_FIELDS},trashed))",
+        }
+        items: dict[str, CloudItem | SkippedCloudItem | None] = {}
+        while True:
+            try:
+                page = self._api_request("changes", params)
+            except _DriveHTTPError as error:
+                # The opaque cursor is the only request parameter that varies.
+                if error.status in (400, 410):
+                    raise InvalidPageToken(
+                        "Drive rejected the Changes page token."
+                    ) from None
+                raise
+            rows = page.get("changes", [])
+            if not isinstance(rows, list) or not all(
+                isinstance(row, dict) for row in rows
+            ):
+                raise DriveError("Drive returned an invalid change list.")
+            for row in rows:
+                if row.get("changeType") != "drive":
+                    items[_text(row, "fileId")] = _decode_change(row)
+            if "nextPageToken" not in page:
+                return DriveChanges(items, _text(page, "newStartPageToken"))
+            params["pageToken"] = _text(page, "nextPageToken")
 
     def list_items(self, folder_id: str) -> CloudListing:
         """Read every live descendant of an existing folder given its Drive ID.

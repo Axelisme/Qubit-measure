@@ -6,13 +6,15 @@ import sys
 from pathlib import Path
 
 import pytest
-from zcu_tools.utils.data_sync import cli, drive
+from zcu_tools.utils.data_sync import cli, cloud_index, drive
 from zcu_tools.utils.data_sync.drive import (
     CloudItem,
     CloudListing,
+    DriveChanges,
     DriveError,
     DriveRelocation,
     DriveWriteResult,
+    InvalidPageToken,
 )
 from zcu_tools.utils.data_sync.state import StateStore
 
@@ -24,6 +26,47 @@ class _AliasDrive:
 
     def __init__(self, root: Path) -> None:
         self.root = root
+        self.outside = root.parent / "outside-drive-root"
+        self.trash_dir = root.parent / "trash"
+        self.tree_reads: list[str] = []
+        self.change_reads: list[str] = []
+        self._snapshots: dict[str, dict[str, CloudItem]] = {}
+        self._sequence = 0
+
+    def _snapshot(self) -> dict[str, CloudItem]:
+        return {
+            item.id: item
+            for folder in (self.root, self.outside, self.trash_dir)
+            for item in map(self._item, folder.rglob("*"))
+        }
+
+    def _record(self, items: dict[str, CloudItem]) -> str:
+        self._sequence += 1
+        token = str(self._sequence)
+        self._snapshots[token] = items
+        return token
+
+    def start_page_token(self) -> str:
+        return self._record(self._snapshot())
+
+    def list_changes(self, page_token: str) -> DriveChanges:
+        self.change_reads.append(page_token)
+        if page_token not in self._snapshots:
+            raise InvalidPageToken("Fake Drive rejected the page token.")
+        before = self._snapshots[page_token]
+        now = self._snapshot()
+        # Only metadata changes generate a record, not a folder rename's
+        # inherited path changes. The trash folder keeps children's parent IDs.
+        trashed = {self._item(path).id for path in self.trash_dir.rglob("*")}
+        changes = {
+            item_id: None if item_id in trashed else now.get(item_id)
+            for item_id in before.keys() | now.keys()
+            if before.get(item_id) != now.get(item_id)
+        }
+        return DriveChanges(changes, self._record(now))
+
+    def invalidate_tokens(self) -> None:
+        self._snapshots.clear()
 
     def resolve_folder(self, prefix: str | None) -> str | None:
         path = self.root / (prefix or "")
@@ -48,10 +91,11 @@ class _AliasDrive:
             None
             if is_dir
             else hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest(),
-            info.st_mtime_ns // 1_000_000,
+            None if is_dir else info.st_mtime_ns // 1_000_000,
         )
 
     def list_items(self, folder_id: str) -> CloudListing:
+        self.tree_reads.append(folder_id)
         return CloudListing(
             tuple(map(self._item, self._path(folder_id).rglob("*"))), ()
         )
@@ -67,9 +111,8 @@ class _AliasDrive:
         )
 
     def trash(self, item_id: str) -> None:
-        trash = self.root.parent / "trash"
-        trash.mkdir(exist_ok=True)
-        os.rename(self._path(item_id), trash / item_id)
+        self.trash_dir.mkdir(exist_ok=True)
+        os.rename(self._path(item_id), self.trash_dir / item_id)
 
     def create_folder(self, folder_id: str, name: str) -> CloudItem:
         path = self._path(folder_id) / name
@@ -102,6 +145,149 @@ def alias_drive(
 
 def _set_time(path: Path, seconds: int) -> None:
     os.utime(path, (seconds, seconds))
+
+
+def test_unchanged_scoped_sync_reads_changes_without_listing(
+    local_pair: tuple[Path, Path, Path], alias_drive: _AliasDrive
+) -> None:
+    checkout, local, cloud = local_pair
+    for root in (local, cloud):
+        _set_time(write_file(root, "inside/file", b"unchanged"), 1_700_000_000)
+    assert invoke(checkout, "bisync", "inside") == 0
+    initial_listings = alias_drive.tree_reads.copy()
+
+    assert invoke(checkout, "bisync", "inside") == 0
+
+    assert alias_drive.change_reads
+    assert alias_drive.tree_reads == initial_listings == [str(cloud.stat().st_ino)]
+
+
+def test_scoped_sync_keeps_other_changes_after_advancing_the_feed(
+    local_pair: tuple[Path, Path, Path], alias_drive: _AliasDrive
+) -> None:
+    checkout, local, cloud = local_pair
+    for root in (local, cloud):
+        _set_time(write_file(root, "other/old/child", b"untouched"), 1_700_000_000)
+        (root / "chosen").mkdir()
+    assert invoke(checkout, "bisync", "other") == 0
+    alias_drive.tree_reads.clear()
+    original = (local / "other/old").stat()
+    (cloud / "other/old").rename(cloud / "other/new")
+
+    assert invoke(checkout, "bisync", "chosen") == 0
+    assert os.path.samestat(original, (local / "other/old").stat())
+    assert invoke(checkout, "bisync", "other") == 0
+
+    assert os.path.samestat(original, (local / "other/new").stat())
+    first, second = alias_drive.change_reads
+    assert second != first  # The second PATH does not replay the earlier change.
+    assert alias_drive.tree_reads == []
+
+
+@pytest.mark.parametrize("origin", ["outside", "trash"])
+def test_only_a_folder_entering_the_root_is_listed_to_recover_its_children(
+    local_pair: tuple[Path, Path, Path], alias_drive: _AliasDrive, origin: str
+) -> None:
+    checkout, local, cloud = local_pair
+    if origin == "outside":
+        write_file(alias_drive.outside, "folder/nested/child", b"existing subtree")
+        source = alias_drive.outside / "folder"
+    else:
+        write_file(cloud, "folder/nested/child", b"existing subtree")
+        folder_id = str((cloud / "folder").stat().st_ino)
+        alias_drive.trash(folder_id)
+        source = alias_drive.trash_dir / folder_id
+    assert invoke(checkout, "bisync", "--all") == 0
+    alias_drive.tree_reads.clear()
+    # Account-wide changes with an unindexed parent must not be imported or listed.
+    write_file(alias_drive.outside, "unrelated/child", b"not part of sync")
+    assert invoke(checkout, "bisync", "--all") == 0
+    assert list(local.iterdir()) == []
+    assert alias_drive.tree_reads == []
+
+    folder_id = str(source.stat().st_ino)
+    source.rename(cloud / "folder")
+    assert invoke(checkout, "bisync", "--all") == 0
+
+    assert alias_drive.tree_reads == [folder_id]
+    assert (local / "folder/nested/child").read_bytes() == b"existing subtree"
+    assert invoke(checkout, "bisync", "--all") == 0
+    assert alias_drive.tree_reads == [folder_id]
+
+
+def test_rebuilds_index_when_drive_rejects_the_cursor(
+    local_pair: tuple[Path, Path, Path], alias_drive: _AliasDrive
+) -> None:
+    checkout, local, cloud = local_pair
+    write_file(cloud, "removed", b"before")
+    assert invoke(checkout, "bisync", "--all") == 0
+    alias_drive.invalidate_tokens()
+    alias_drive.tree_reads.clear()
+    write_file(cloud, "added", b"after")
+    (cloud / "removed").unlink()
+
+    assert invoke(checkout, "bisync", "--all", "--force") == 0
+    assert alias_drive.tree_reads == [str(cloud.stat().st_ino)]
+    assert not (local / "removed").exists()
+    assert (local / "added").read_bytes() == b"after"
+    assert invoke(checkout, "bisync", "--all") == 0
+    assert len(alias_drive.tree_reads) == 1  # The replacement cursor works.
+
+
+def test_rebuilds_after_24_hours_from_listing_not_from_last_poll(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checkout, _, cloud = local_pair
+    now = 1_700_000_000
+    # The wall clock is an external input; the CLI has no switch to change it.
+    monkeypatch.setattr(cloud_index, "time", lambda: now)
+    assert invoke(checkout, "bisync", "--all") == 0
+    now += 24 * 60 * 60
+    assert invoke(checkout, "bisync", "--all") == 0
+    root_id = str(cloud.stat().st_ino)
+    assert alias_drive.tree_reads == [root_id]
+
+    now += 1
+    assert invoke(checkout, "bisync", "--all") == 0
+
+    assert alias_drive.tree_reads == [root_id, root_id]
+    assert len(alias_drive.change_reads) == 1
+
+
+def test_cancelled_refresh_replays_cursor_and_both_entering_subtrees(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checkout, local, cloud = local_pair
+    for name in ("one", "two"):
+        write_file(alias_drive.outside, f"{name}/child", name.encode())
+    assert invoke(checkout, "bisync", "--all") == 0
+    alias_drive.tree_reads.clear()
+    for name in ("one", "two"):
+        (alias_drive.outside / name).rename(cloud / name)
+
+    list_items = alias_drive.list_items
+
+    def interrupt_second_subtree(folder_id: str) -> CloudListing:
+        # Interrupt the external listing after one entering subtree was read.
+        if alias_drive.tree_reads:
+            raise KeyboardInterrupt
+        return list_items(folder_id)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(alias_drive, "list_items", interrupt_second_subtree)
+        assert invoke(checkout, "bisync", "--all") == 130
+    assert len(alias_drive.tree_reads) == 1
+    assert list(local.iterdir()) == []
+
+    assert invoke(checkout, "bisync", "--all") == 0
+    first, retried = alias_drive.change_reads
+    assert retried == first
+    assert (local / "one/child").read_bytes() == b"one"
+    assert (local / "two/child").read_bytes() == b"two"
 
 
 def test_bisync_adopts_existing_data_and_batches_each_direction(

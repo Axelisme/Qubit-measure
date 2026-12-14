@@ -15,6 +15,7 @@ from zcu_tools.utils.data_sync.drive import (
     DriveError,
     DriveRelocation,
     DriveWriteResult,
+    InvalidPageToken,
     SkippedCloudItem,
 )
 
@@ -143,6 +144,106 @@ def test_unsupported_config_fails_before_any_request(
 
 def _queue_token(stub: _DriveStub) -> None:
     stub.responses.put((200, {"access_token": _ACCESS_TOKEN, "expires_in": 3600}))
+
+
+def test_drains_user_changes_to_the_terminal_token(
+    tmp_path: Path, drive_stub: _DriveStub
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+    drive_stub.responses.put((200, {"startPageToken": "19"}))
+    folder = {"id": "folder", "parents": ["target-root"], "mimeType": _FOLDER}
+    drive_stub.responses.put(
+        (
+            200,
+            {
+                "nextPageToken": "part / 2",
+                "changes": [{"fileId": "folder", "file": folder | {"name": "old"}}],
+            },
+        )
+    )
+    drive_stub.responses.put(
+        (
+            200,
+            {
+                "newStartPageToken": "24",
+                "changes": [
+                    {"fileId": "folder", "file": folder | {"name": "new"}},
+                    {"fileId": "lost", "removed": True},
+                    {"fileId": "trashed", "file": {"trashed": True}},
+                    {"fileId": "no-parent", "file": {"id": "no-parent"}},
+                    {"changeType": "drive", "driveId": "unrelated"},
+                    {
+                        "fileId": "shortcut",
+                        "file": {
+                            "id": "shortcut",
+                            "name": "link",
+                            "parents": ["target-root"],
+                            "mimeType": _SHORTCUT,
+                        },
+                    },
+                ],
+            },
+        )
+    )
+    client = drive_stub.client(config)
+
+    changes = client.list_changes(client.start_page_token())
+
+    assert changes.next_token == "24"
+    assert changes.items == {
+        "folder": CloudItem("folder", "new", "target-root", True, None, None, None),
+        "lost": None,
+        "trashed": None,
+        "no-parent": None,
+        "shortcut": SkippedCloudItem("shortcut", "link", "target-root", _SHORTCUT),
+    }
+    start, *pages = [urlsplit(request.path) for request in drive_stub.requests[1:]]
+    assert start.path == "/drive/v3/changes/startPageToken"
+    assert "driveId" not in parse_qs(start.query)
+    assert [parse_qs(page.query)["pageToken"] for page in pages] == [
+        ["19"],
+        ["part / 2"],
+    ]
+    for page in pages:
+        assert page.path == "/drive/v3/changes"
+        query = parse_qs(page.query)
+        assert "driveId" not in query
+        assert {
+            key: query[key]
+            for key in (
+                "includeItemsFromAllDrives",
+                "supportsAllDrives",
+                "restrictToMyDrive",
+                "spaces",
+            )
+        } == {
+            "includeItemsFromAllDrives": ["true"],
+            "supportsAllDrives": ["true"],
+            "restrictToMyDrive": ["false"],
+            "spaces": ["drive"],
+        }
+
+
+@pytest.mark.parametrize(
+    ("status", "rejected"), [(400, True), (410, True), (403, False)]
+)
+def test_only_a_rejected_changes_token_requests_a_rebuild(
+    tmp_path: Path, drive_stub: _DriveStub, status: int, *, rejected: bool
+) -> None:
+    config = tmp_path / "rclone.conf"
+    _write_config(config, _CONFIG)
+    _queue_token(drive_stub)
+    drive_stub.responses.put((200, {"changes": [], "nextPageToken": "later"}))
+    drive_stub.responses.put((status, {"error": {"message": "secret cursor"}}))
+
+    with pytest.raises(DriveError) as error:
+        drive_stub.client(config).list_changes("first")
+
+    assert isinstance(error.value, InvalidPageToken) == rejected
+    assert ("page token" in str(error.value)) == rejected
+    assert "secret cursor" not in str(error.value)
 
 
 def test_refreshes_in_memory_and_resolves_relative_folder(
