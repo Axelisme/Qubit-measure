@@ -128,7 +128,16 @@ def _rhs(time, state, context):
             derivative[target, target] += (
                 models.rates[model, target, source] * rho[source, source]
             )
-    return derivative.ravel()
+    # The state stays in the row's bath eigenbasis, not an H0-rotating frame.
+    # The owner's transfer coefficients therefore enter without extra phases.
+    flat = derivative.ravel()
+    for term in range(
+        models.transfer_offsets[model], models.transfer_offsets[model + 1]
+    ):
+        flat[models.transfer_target[term]] += (
+            models.transfer_coefficient[term] * state[models.transfer_source[term]]
+        )
+    return flat
 
 
 @njit(nogil=True, cache=True)
@@ -333,7 +342,7 @@ class FluxDOP853Kernel:
         selected_models = [
             table.model(prepared.source, int(rows[index])) for index in first
         ]
-        models = pack_models(selected_models)
+        models = pack_models(selected_models, include_transfer=True)
         shifts = np.array(
             [
                 model.energies_ghz - prepared.source.model(model.level).energies_ghz
