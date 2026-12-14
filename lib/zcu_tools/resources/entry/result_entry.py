@@ -34,12 +34,7 @@ from .aliases import AliasFile
 from .documents import DocumentSet
 from .errors import DestinationExistsError, MissingPointError
 from .ledger import RecordsLedger
-from .ledger_models import (
-    AnalyzedPayload,
-    JsonObject,
-    LedgerEvent,
-    LedgerEventContent,
-)
+from .ledger_models import AnalyzedPayload, JsonObject, LedgerEvent
 from .parameter_view import ParameterFile, ParameterView
 from .registry import component_registry
 from .schema import (
@@ -666,56 +661,6 @@ class ResultEntry:
             )
         except ValidationError as exc:
             raise ValueError(f"{source.resolve()}: {exc}") from exc
-
-    @classmethod
-    def read_events_snapshot(
-        cls, name: str, *, result_root: str | Path
-    ) -> tuple[LedgerEvent, ...]:
-        """Read validated historical events for a safe single-segment entry name.
-
-        result_root is the exact Result root, not an entry or Database directory.
-        Missing entry, records directory or ledger returns (). An existing entry
-        must have a valid global header and UTC creation time; components are not
-        interpreted. Ledger validation and I/O errors propagate. Symlinks must
-        preserve root/entry/records containment and keep the ledger in records,
-        otherwise raise ValueError. No entry, file, directory or lock is created,
-        and attachments are not read.
-        """
-        return tuple(
-            content.project()
-            for content in cls.read_contents_snapshot(name, result_root=result_root)
-        )
-
-    @classmethod
-    def read_contents_snapshot(
-        cls, name: str, *, result_root: str | Path
-    ) -> tuple[LedgerEventContent, ...]:
-        """Read partial historical events for a safe single-segment entry name.
-
-        result_root is the exact Result root, not an entry or Database directory.
-        Missing entry/records/ledger returns (). Validate global identity, ledger
-        JSON, versions, event/run IDs, duplicates and complete tails. Other fields
-        validate on use or explicit project(). I/O and validation errors propagate.
-        Symlink containment matches read_events_snapshot. No files, directories
-        or locks are created; attachments are not read.
-        """
-        root = Path(result_root).absolute()
-        result = _entry_path(root, name)
-        for path in (root, result):
-            if not path.resolve().is_relative_to(path):
-                raise ValueError(f"{path}: path escapes its entry location")
-        if not result.exists():
-            return ()
-        cls.read_identity(name, result_root=root)
-        records = result / "records"
-        if not records.resolve().is_relative_to(records):
-            raise ValueError(f"{records}: records path escapes its entry location")
-        if not records.exists():
-            return ()
-        ledger = records / "ledger.jsonl"
-        if not ledger.resolve().is_relative_to(records):
-            raise ValueError(f"{ledger}: ledger path escapes records")
-        return RecordsLedger(records).read_contents_snapshot()
 
     @classmethod
     def read_identity(cls, name: str, *, result_root: str | Path) -> EntryIdentity:
