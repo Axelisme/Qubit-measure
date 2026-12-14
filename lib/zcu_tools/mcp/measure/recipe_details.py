@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Literal
 
 from zcu_tools.format_version import YamlValue
 from zcu_tools.gui.app.measure.remote.analysis_types import AnalysisPresentation
-from zcu_tools.gui.app.measure.remote.form_description import RecipeFieldObservation
+from zcu_tools.gui.app.measure.remote.form_description import DraftDescription
 from zcu_tools.mcp.measure.analysis_execution import (
     AnalysisRecovery,
     ExecutionPhase,
@@ -72,7 +72,7 @@ class RecipeRunDetail:
     adapter: str
     run_id: str | None = None
     op: int | None = None
-    conditions: RecipeFieldObservation | None = None
+    conditions: DraftDescription | None = None
     analyses: tuple[RecipeAnalysisDetail, ...] = ()
     writeback: WritebackProposal | None = None
     writeback_receipts: tuple[WritebackReceipt, ...] = ()

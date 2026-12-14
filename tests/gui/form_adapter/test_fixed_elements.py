@@ -443,10 +443,8 @@ def test_resource_uses_declaring_owner_for_whole_list_and_recipe_edits():
     resource.subscribe(lambda: events.append(resource.input))
     before = resource.input
     try:
-        with pytest.raises(core.FormInputRejected, match="identity") as caught:
-            resource.edit_recipe_fields(
-                (adapter.LogicalEdit(("tones", 0, "label"), "C"),)
-            )
+        with pytest.raises(adapter.LogicalEditError, match="identity") as caught:
+            resource.apply_draft_ops((adapter.LogicalEdit(("tones", 0, "label"), "C"),))
         assert caught.value.path == ("tones", 0, "label")
         assert resource.input.same_as(before)
         assert events == []

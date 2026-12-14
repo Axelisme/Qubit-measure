@@ -96,6 +96,19 @@ def module_draft(
         restore_registry(original)
 
 
+@pytest.mark.parametrize("method", ["tab.reset_cfg", "tab.refresh_sources"])
+def test_source_capture_returns_logical_input_and_readiness(
+    method, module_draft
+) -> None:
+    _, rpc, target = module_draft
+
+    result = _result(rpc, method, tab_id=target["tab_id"])
+
+    assert result["input"]["pulse"] == "Q1.pulses.pi"
+    assert {"path": ["sweep", "start"], "value": 1.0} in result["values"]
+    assert result["errors"] == []
+
+
 def test_draft_describe_combines_one_layer_with_captured_source_observation(
     module_draft,
 ) -> None:
@@ -158,6 +171,22 @@ def test_draft_edit_orders_mixed_ops_and_keeps_invalid_values_without_partial_co
         "changed": False,
         "errors": root["errors"],
     }
+
+
+def test_draft_edit_can_replace_a_complete_sweep_with_another_branch(form_rpc) -> None:
+    _, tab, rpc = form_rpc
+    target = {"kind": "tab", "tab_id": tab}
+    sweep = {"kind": "center", "center": 10.0, "span": 2.0, "n": 3}
+
+    assert _result(
+        rpc, "draft.edit", target=target, ops=[{"path": ["sweep"], "value": sweep}]
+    ) == {
+        "changed": True,
+        "errors": [],
+    }
+    observed = _result(rpc, "draft.read", target=target, path=["sweep"])
+    assert observed["input"] == sweep
+    assert {"path": ["sweep", "center"], "value": 10.0} in observed["values"]
 
 
 def test_draft_edit_rejects_value_at_branch_before_following_tab(module_draft) -> None:

@@ -47,19 +47,17 @@ def test_invalid_resource_publishes_complete_socket_and_mcp_cfg_then_blocks_run(
     sock = open_client(fx.service.port)
     bridge, invoke = mcp_client(fx.service.port, tmp_path)
     try:
-        tab = call(sock, "tab.get_cfg", {"tab_id": tab_id}, rid="tab")
+        params = {"target": {"kind": "tab", "tab_id": tab_id}}
+        tab = call(sock, "draft.read", params, rid="tab")
         assert tab["ok"]
         observed = tab["result"]
-        assert set(observed) == {"input", "values", "errors", "diagnostics"}
+        assert set(observed) == {"path", "input", "values", "errors", "diagnostics"}
         assert observed["input"]["gain"] == text
         assert observed["errors"][0]["path"] == ["gain"]
         assert observed["errors"][0]["message"]
 
         invoke("connect", {"port": fx.service.port})
-        assert (
-            invoke("rpc_call", {"method": "tab.get_cfg", "params": {"tab_id": tab_id}})
-            == observed
-        )
+        assert invoke("draft_read", params) == observed
         observe_run_inputs(
             fx,
             tab_id,

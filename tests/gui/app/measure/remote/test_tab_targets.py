@@ -13,8 +13,8 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.remote import ControlOptions, RemoteControlAdapter
+from zcu_tools.gui.app.measure.remote.handlers.draft import h_draft_read
 from zcu_tools.gui.app.measure.remote.handlers.tab import (
-    h_tab_get_cfg,
     h_tab_new,
     h_tab_parameter_read,
     h_tab_reset_cfg,
@@ -173,7 +173,9 @@ def test_named_aliases_apply_to_parameter_and_library_queries_without_mutating_s
         {"tab_id": tab_id, "aliases": {"driver": "QL", "sense": "R2"}},
     )
     versions = application.state.version.snapshot()
-    publication = h_tab_get_cfg(application.remote, {"tab_id": tab_id})
+    publication = h_draft_read(
+        application.remote, {"target": {"kind": "tab", "tab_id": tab_id}, "path": []}
+    )
     result = h_tab_parameter_read(
         application.remote,
         {
@@ -188,7 +190,13 @@ def test_named_aliases_apply_to_parameter_and_library_queries_without_mutating_s
     }
     assert context.get_aliases(point=context.current_point_label()) == rows
     assert application.state.version.snapshot() == versions
-    assert h_tab_get_cfg(application.remote, {"tab_id": tab_id}) == publication
+    assert (
+        h_draft_read(
+            application.remote,
+            {"target": {"kind": "tab", "tab_id": tab_id}, "path": []},
+        )
+        == publication
+    )
 
 
 def test_parameter_read_uses_current_sources_and_temporary_aliases(
@@ -294,14 +302,22 @@ def test_target_cfg_uses_fixed_source_until_reset(
     tab_id = application.controller.tab_control.new_tab("targeted")
     owner = application.state.get_tab(tab_id).cfg
     owner.write({("rate",): {"expr": "$driver.rate"}})
-    before = h_tab_get_cfg(application.remote, {"tab_id": tab_id})
+    before = h_draft_read(
+        application.remote, {"target": {"kind": "tab", "tab_id": tab_id}, "path": []}
+    )
     context = application.controller.context_control
     context.set_parameter(
         require_target(capture_focus(context)),
         "Q1.rate",
         19.0,
     )
-    assert h_tab_get_cfg(application.remote, {"tab_id": tab_id}) == before
+    assert (
+        h_draft_read(
+            application.remote,
+            {"target": {"kind": "tab", "tab_id": tab_id}, "path": []},
+        )
+        == before
+    )
     reset = h_tab_reset_cfg(
         application.remote, {"tab_id": tab_id, "aliases": {"driver": "Q2"}}
     )

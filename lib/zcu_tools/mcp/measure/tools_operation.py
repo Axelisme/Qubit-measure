@@ -323,7 +323,7 @@ def build_operation_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]]:
     return {
         "status": {
             "handler": partial(status, ctx),
-            "description": "Read execution progress, full evidence, or global GUI status. First delivery of a writeback question attaches its PNGs. Global status lists operations, active executions, terminal_count and 10 recent terminal recipes. soc.connected reports board presence. ready.can_run is environment readiness; read tab.get_cfg for Form validity. files lists installed paths and revisions; no refresh.",
+            "description": "Read execution progress, full evidence, or global GUI status. First delivery of a writeback question attaches its PNGs. Global status lists operations, active executions, terminal_count and 10 recent terminal recipes. soc.connected reports board presence. ready.can_run is environment readiness; use draft_read for Form validity. files lists installed paths and revisions; no refresh.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

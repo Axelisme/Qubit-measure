@@ -13,11 +13,21 @@ from zcu_tools.cfg_model import (
     PulseSpec,
     ReadoutClassifier,
 )
-from zcu_tools.gui.app.measure.remote.form_description import recipe_field_wire
 from zcu_tools.gui.app.measure.remote.form_errors import recipe_form_errors
+from zcu_tools.gui.app.measure.remote.form_observation import (
+    describe_draft,
+    form_error_rows,
+    observe_draft,
+)
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource, TabFormSources
 from zcu_tools.gui.form import FormEnv
-from zcu_tools.gui.form_adapter import Form, LogicalEdit
+from zcu_tools.gui.form_adapter import (
+    DraftOp,
+    Form,
+    LogicalCommand,
+    LogicalEdit,
+    LogicalSelection,
+)
 from zcu_tools.mcp.measure import recipe_api as api
 from zcu_tools.program.v2 import SweepCfg
 from zcu_tools.program.v2.modules import PulseCfg
@@ -53,9 +63,16 @@ class OverrideInputs(api.RecipeInputs):
     overrides: api.Overrides
 
 
-class WireEdit(BaseModel):
-    path: tuple[str | int, ...]
-    value: JsonValue
+def _draft_op(raw: object) -> DraftOp:
+    assert isinstance(raw, dict)
+    path = TypeAdapter(tuple[str | int, ...]).validate_python(raw["path"])
+    if "select" in raw:
+        return LogicalSelection(
+            path, TypeAdapter(str | None).validate_python(raw["select"])
+        )
+    if "command" in raw:
+        return LogicalCommand(path, TypeAdapter(str).validate_python(raw["command"]))
+    return LogicalEdit(path, TypeAdapter(JsonValue).validate_python(raw["value"]))
 
 
 type Responder = Callable[[str, dict[str, object]], dict[str, object]]
@@ -97,51 +114,24 @@ def form_owner() -> tuple[TabFormResource, Responder]:
 
     def respond(method: str, params: dict[str, object]) -> dict[str, object]:
         with recipe_form_errors():
-            if method == "tab.edit_recipe_fields":
-                edits = TypeAdapter(list[WireEdit]).validate_python(params["edits"])
-                changed = owner.edit_recipe_fields(
-                    [LogicalEdit(e.path, e.value) for e in edits]
-                )
-                return {"changed": changed, "errors": []}
-            if method == "tab.select_recipe_option":
-                option = TypeAdapter(str | None).validate_python(params["option"])
-                return {
-                    "changed": owner.select_recipe_option(
-                        tuple(
-                            TypeAdapter(list[str | int]).validate_python(params["path"])
-                        ),
-                        option,
-                    )
-                }
-            if method == "tab.run_recipe_command":
-                return {
-                    "changed": owner.run_recipe_command(
-                        tuple(
-                            TypeAdapter(list[str | int]).validate_python(params["path"])
-                        ),
-                        str(params["name"]),
-                    )
-                }
-            if method == "tab.check_recipe_ready":
+            if method.startswith("draft."):
+                assert params["target"] == {"kind": "tab", "tab_id": "tab-1"}
+            if method == "draft.edit":
+                raw = params["ops"]
+                assert isinstance(raw, list)
+                changed = owner.apply_draft_ops([_draft_op(op) for op in raw])
                 errors = owner.recipe_ready_errors()
                 return {
-                    "errors": [
-                        {"path": list(p), "message": m}
-                        for p, m in (errors.messages.items() if errors else ())
-                    ]
+                    "changed": changed,
+                    "errors": form_error_rows(errors.messages) if errors else [],
                 }
-            if method == "tab.read_recipe_field":
-                return dict(
-                    recipe_field_wire(
-                        owner.read_recipe_field(
-                            tuple(
-                                TypeAdapter(list[str | int]).validate_python(
-                                    params["path"]
-                                )
-                            )
-                        )
-                    )
+            if method == "draft.read":
+                return dict(observe_draft(owner, ()))
+            if method == "draft.describe":
+                path = TypeAdapter(tuple[str | int, ...]).validate_python(
+                    params["path"]
                 )
+                return dict(describe_draft(owner, path))
         return gui.respond(method, params)
 
     return owner, respond
@@ -281,12 +271,9 @@ def test_check_ready_reports_every_owner_error_without_mutation_or_run(
         }
         assert all(e["message"] for e in errors)
         assert owner.read_recipe_field(("count",)).input == 0
-        assert [m for m, _p in client.transport.sent if m.startswith("tab.")] == [
-            "tab.new",
-            "tab.reset_cfg",
-            "tab.edit_recipe_fields",
-            "tab.check_recipe_ready",
-        ]
+        assert [
+            m for m, _p in client.transport.sent if m.startswith(("tab.", "draft."))
+        ] == ["tab.new", "tab.reset_cfg", "draft.edit", "draft.read"]
     finally:
         client.context.session.close()
 
@@ -492,21 +479,10 @@ def test_apply_overrides_stops_on_owner_error_and_keeps_successful_prefix(
         reply = client.call("synthetic", arguments)
         assert reply.data["status"] == "completed", reply.data
         assert [
-            method
-            for method, _ in client.transport.sent
-            if method
-            in {
-                "tab.select_recipe_option",
-                "tab.run_recipe_command",
-                "tab.edit_recipe_fields",
-            }
-        ] == [
-            "tab.select_recipe_option",
-            "tab.run_recipe_command",
-            "tab.edit_recipe_fields",
-            "tab.edit_recipe_fields",
-            "tab.select_recipe_option",
-        ]
+            params["ops"]
+            for method, params in client.transport.sent
+            if method == "draft.edit"
+        ] == [[operation] for operation in arguments["overrides"][:5]]
     finally:
         client.context.session.close()
 
@@ -733,11 +709,7 @@ def test_keep_defaults_are_omittable_but_null_reaches_the_form(tmp_path: Path) -
         )
         execution.join()
         assert execution.snapshot().status == "completed", execution.snapshot()
-        assert [
-            p["edits"]
-            for m, p in client.transport.sent
-            if m == "tab.edit_recipe_fields"
-        ] == [
+        assert [p["ops"] for m, p in client.transport.sent if m == "draft.edit"] == [
             [{"path": ["gain"], "value": 0.3}],
             [{"path": ["gain"], "value": None}],
         ]
@@ -755,7 +727,7 @@ def test_set_sends_null_and_original_index_while_accepting_incomplete_drafts(
 
     def respond(method: str, params: dict[str, object]) -> dict[str, object]:
         reply = gui.respond(method, params)
-        if method == "tab.edit_recipe_fields":
+        if method == "draft.edit":
             return {
                 **reply,
                 "errors": [{"path": ["other"], "message": "Field required"}],
@@ -774,11 +746,7 @@ def test_set_sends_null_and_original_index_while_accepting_incomplete_drafts(
         execution = start(client, "synthetic")
         execution.join()
         assert execution.snapshot().status == "completed", execution.snapshot()
-        assert [
-            p["edits"]
-            for m, p in client.transport.sent
-            if m == "tab.edit_recipe_fields"
-        ] == [
+        assert [p["ops"] for m, p in client.transport.sent if m == "draft.edit"] == [
             [{"path": ["tones", 2, "sweep", "start"], "value": 100.0}],
             [{"path": ["nullable"], "value": None}],
         ]

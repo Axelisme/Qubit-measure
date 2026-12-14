@@ -340,12 +340,6 @@ def test_batch_rejection_has_original_index_and_no_success_prefix(
         (adapter.LogicalEdit(("locked",), 4), "readonly", "Readonly field"),
         (adapter.LogicalEdit(("drive", "freq"), 4), "ref_ancestor", "inline first"),
         (adapter.LogicalEdit(("drive",), None), "module_selector", "select or command"),
-        (adapter.LogicalEdit(("sweep",), {}), "form_option", "select or command"),
-        (
-            adapter.LogicalEdit(("sweep", "kind"), "center"),
-            "form_option",
-            "select or command",
-        ),
         (
             adapter.LogicalSelection(("unknown",), None),
             "form_path",
@@ -360,7 +354,6 @@ def test_ops_rejection_identifies_op_and_leaves_original_draft(
     class ExtraFields(FormModel):
         name: str = "available"
         locked: Annotated[int, Display(readonly=True)] = 1
-        sweep: adapter.SweepInput
 
         @classmethod
         def check_sources(cls, data: Mapping[str, JsonValue], env: FormEnv) -> None:

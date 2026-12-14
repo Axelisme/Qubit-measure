@@ -33,11 +33,9 @@ from zcu_tools.gui.form import (
 )
 from zcu_tools.gui.form_adapter import (
     DraftOp,
-    ElementsObservation,
     FieldDiagnostic,
     Form,
     FormContext,
-    LogicalEdit,
     LogicalEditCandidate,
     LogicalFieldObservation,
     ModuleValues,
@@ -371,67 +369,6 @@ class TabFormResource:
             candidate = prepare_ops(self._state.input, ops, self._sources.env)
             return self._install_recipe_candidate(candidate)
 
-    def edit_recipe_fields(
-        self, edits: Sequence[LogicalEdit], *, require_valid: bool = False
-    ) -> bool | FormErrors:
-        """Admit and install one ordered logical batch under all mutation guards.
-
-        edits retains duplicate paths and request indexes for adapter admission.
-        Structural/source/ref-ancestor failures leave the entire resource intact.
-        With require_valid=True, validate the detached candidate through Form
-        result and native cfg lowering before installation. Return complete logical
-        FormErrors without installation/publication when it is invalid. Otherwise
-        ordinary invalid drafts are installed, not rolled back. Return whether
-        input changed, not whether it is valid. Changed input notifies state and
-        resource subscribers once, preserving base and the fixed source capture.
-        Busy, revoked and notification-reentrant commands reject even empty edits.
-        """
-        with self._mutation():
-            candidate = self._form.prepare_logical_edits(
-                self._state.input, edits, self._sources.env
-            )
-            if require_valid:
-                result = FormState(candidate.input).result(self._sources.env)
-                if not isinstance(result, FormErrors):
-                    result = self._form.to_cfg(result, self._sources.env)
-                if isinstance(result, FormErrors):
-                    errors = self._form.logical_errors(
-                        candidate.input, result, self._sources.env
-                    )
-                    if errors is not None:
-                        return errors
-            return self._install_recipe_candidate(candidate)
-
-    def select_recipe_option(self, path: FormWritePath, option: str | None) -> bool:
-        """Select an exact Form option label/key at a nonempty logical path.
-
-        None requires a nullable option. Inline uses the declared converter,
-        while to_inline remains a separate command. Owner guards, source,
-        ancestry and readonly checks precede installation. Return changed,
-        not cfg validity; valid-structure incomplete drafts remain installed.
-        Unknown or ambiguous options reject without publication or recapture.
-        """
-        with self._mutation():
-            candidate = self._form.prepare_logical_selection(
-                self._state.input, path, option, self._sources.env
-            )
-            return self._install_recipe_candidate(candidate)
-
-    def run_recipe_command(self, path: FormWritePath, name: str) -> bool:
-        """Run an available command at a logical path under all mutation guards.
-
-        name is the declared command identifier, such as to_inline. Copy uses
-        fixed captured sources and preserves child keys. An inline selector
-        succeeds with changed=False and no publication. Unavailable commands,
-        readonly/ref ancestry and source errors preserve input/publication.
-        Return changed, not validity. No source refresh or retry occurs.
-        """
-        with self._mutation():
-            candidate = self._form.prepare_logical_command(
-                self._state.input, path, name, self._sources.env
-            )
-            return self._install_recipe_candidate(candidate)
-
     def select_recipe_module(
         self,
         path: FormWritePath,
@@ -521,43 +458,11 @@ class TabFormResource:
             self._form.logical_errors(input, preview.errors, env),
         )
 
-    def recipe_errors(self) -> FormErrors | None:
-        """Return complete logical Form preview errors, without cfg lowering.
-
-        Uses current input and fixed sources in this owner turn. This does not
-        mutate, capture or certify cfg validity. Revocation raises RESOURCE_GONE.
-        """
-        self._require_open()
-        return self._form.logical_errors(
-            self._state.input,
-            self._state.preview(self._sources.env).errors,
-            self._sources.env,
-        )
-
     def _install_recipe_candidate(self, candidate: LogicalEditCandidate) -> bool:
         if candidate.changed:
             self._state.install_input(candidate.input)
             self._notify()
         return candidate.changed
-
-    def read_elements(
-        self, path: FormWritePath, *, fields: tuple[FormWritePath, ...] = ()
-    ) -> ElementsObservation:
-        """Return all original elements in one readonly turn using fixed sources.
-
-        path is a logical model-list field. The Form owner returns detached
-        authored input, partial values and directed errors for every element,
-        independent of picker/participants. Busy and notification reads are
-        allowed; revoked handles raise RESOURCE_GONE. Does not capture, convert,
-        lower native cfg, install input, notify or change UI focus.
-        fields requests nonempty relative logical paths, returned per element
-        in request order from this same input and capture. Invalid paths raise
-        FormPathError; unavailable fields retain directed errors and identity.
-        """
-        self._require_open()
-        return self._form.read_elements(
-            self._state.input, path, self._sources.env, fields=fields
-        )
 
     def use_inline(self, path: FormWritePath) -> None:
         """Copy one canonical core module from its capture under mutation guards.
