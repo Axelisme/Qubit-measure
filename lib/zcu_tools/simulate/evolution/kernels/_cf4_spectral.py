@@ -3,9 +3,9 @@
 from dataclasses import dataclass
 
 import numpy as np
-from numba import njit
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from ._cf4_grid import coarse_count, spectral_width
 
 
@@ -90,7 +90,12 @@ def build_nodes(
     return CF4Nodes(values, outgoing, overlaps, transitions)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(Array(float64, 3, 'C', readonly=True), Array(complex128, 3, 'C', readonly=True), "
+    "Array(complex128, 3, 'C', readonly=True), Array(complex128, 3, 'C', readonly=True), "
+    "float64)",
+    nogil=True,
+)
 def spectral_prefixes(
     values: NDArray[np.float64],
     outgoing: NDArray[np.complex128],

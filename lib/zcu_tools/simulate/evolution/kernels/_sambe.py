@@ -1,10 +1,15 @@
 """Shared finite Hilbert-Fourier eigensystem for shaped and constant tones."""
 
 import numpy as np
-from numba import njit
+
+from ...compilation import warmup_njit
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(float64[::1], complex128[:, ::1], float64, int64)",
+    "(Array(float64, 1, 'C', readonly=True), complex128[:, ::1], float64, int64)",
+    nogil=True,
+)
 def eigensystem(energies, coupling, frequency, modes):
     """Diagonalize Sambe blocks and return the contiguous central-input rows.
 
