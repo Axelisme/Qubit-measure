@@ -18,7 +18,7 @@ basis:
 
 使用者保留 `bisync` 命令名，讓同一台電腦上同一對根的重疊同步範圍共用紀錄。衝突由人處理，刪除預設確認。工具不另外偵測寫入中的檔案，也不在背景執行。執行鎖不按兩端根的配對分開；鎖的原裁定和翌日修正見[執行鎖](#執行鎖)。
 
-[ADR-0087](../adr/0087-data-sync-change-detection.md)比較舊引擎的列舉與改名成本，說明為何改由套件偵測變動、rclone 只傳檔案內容。[模組 README](../../lib/zcu_tools/utils/data_sync/README.md#雙向同步的決策)列現行規則與裁定日期；[雙向同步指南](../data-sync.md#sync-in-both-directions)列操作方式與退出碼。
+[ADR-0087](../adr/0087-data-sync-change-detection.md)比較舊引擎的列舉與改名成本，說明為何改由套件偵測變動、rclone 只傳檔案內容。[模組 README](../../lib/zcu_tools/utils/data_sync/README.md#雙向同步的決策)列現行規則與裁定日期；[雙向同步指南](../data-sync.md#sync-in-both-directions)說明首次接管時如何處理兩邊各有的檔案、完整與局部列舉的條件，以及退出碼。
 
 ## 命令與第一次接管
 

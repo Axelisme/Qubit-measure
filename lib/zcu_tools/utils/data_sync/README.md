@@ -6,7 +6,7 @@
 
 使用指令前，從[資料同步指南](../../../../docs/data-sync.md)查設定、操作和退出碼：
 
-- [選同步範圍](../../../../docs/data-sync.md#choose-a-scope)說明 prefix 的預設值、明確覆寫、路徑限制與排除規則。
+- [選同步範圍](../../../../docs/data-sync.md#choose-a-scope)說明 prefix 的預設值、明確覆寫、路徑層級與排除規則；名稱限制見 [`settings.validate_prefix`](settings.py)。
 - [單向複製與鏡像](../../../../docs/data-sync.md#copy-and-mirror-in-one-direction)說明兩者的刪除差異，以及 rclone 的旗標和退出碼怎麼傳遞。
 - [雙向同步](../../../../docs/data-sync.md#sync-in-both-directions)說明 Drive 帳號與名稱限制、預覽、衝突、刪除確認與 `bisync` 的操作結果；[`cli.main`](cli.py)另有參數錯誤和中斷的退出碼。
 - [同步紀錄和鎖](../../../../docs/data-sync.md#sync-state-and-lock)列平台路徑、遇鎖或損壞紀錄的處置。
@@ -31,7 +31,7 @@
 
 ## 雙向同步的決策
 
-以下都是本模組的長期規則。前面三組也約束 `scripts/sync_data.py`。
+以下都是本模組的長期規則。命令、範圍與衝突／刪除處置也屬於 `scripts/sync_data.py` 的對外契約。
 
 ### 命令與第一次接管
 
@@ -49,7 +49,7 @@
 
 ### 衝突與刪除
 
-**規則。** `bisync` 不自動合併或選邊，也沒有專用的解衝突命令。若要新增指定保留哪一側的功能，另行裁定。[雙向同步指南](../../../../docs/data-sync.md#sync-in-both-directions)說明怎麼排解衝突、何時提示刪除及兩端如何刪除；[`plan.SyncPlan`](plan.py) 的契約說明規劃階段認定哪些項目已收斂，可更新同步基準。
+**規則。** `bisync` 不自動合併或選邊，也沒有專用的解衝突命令。若要新增指定保留哪一側的功能，另行裁定。[雙向同步指南](../../../../docs/data-sync.md#sync-in-both-directions)說明怎麼排解衝突、何時提示刪除及兩端如何刪除；[`plan.SyncPlan`](plan.py) 區分已收斂、可更新基準的項目與仍待套用的動作。
 
 **依據。** 使用者 2026-12-14 裁定。見[不自動解衝突、逐次確認刪除和兩端不同刪法的理由](../../../../docs/discussions/2026-12-14-labdata-bisync-rules.md#衝突與刪除)。
 

@@ -13,13 +13,13 @@
 
 ## 共用表單初值
 
-四個實驗的 `make_form` 都用 [`zcu_lab.v2.onetone._form_shared.initial_readout_timing`](_form_shared.py) 填 `readout` Template。該函式的 docstring 列 trigger、pulse 長度的算法與無效 κ 的報錯。ADC window 沿用[Readout 範本](../../README.md#新建-module-的範本)的值；這個 helper 不設定 post-delay。
+四個實驗的 `make_form` 都用 [`zcu_lab.v2.onetone._form_shared.initial_readout_timing`](_form_shared.py) 填 `readout` Template。該函式的 docstring 列 trigger、pulse 長度的算法與無效 κ 的報錯。ADC window 沿用[Readout 範本的窗口初值](../../README.md#新建-module-的範本)，trigger 用本段的 helper 而非範本的預設值。這個 helper 不設定 post-delay。
 
 [ADR-0072〈Mux group 是實驗室的 component 定義〉](../../../docs/adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)也記單 resonator 的飛行時間欄位，以及為何 one-tone 不屬於優先用 readout slot 的實驗。[ADR-0073〈捕捉來源與使用時驗證〉](../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)說明何時重取來源、何時保留操作員的輸入。
 
 `freq` 和 `range_find` 用 [`initial_spectrum_tree`](_form_shared.py) 共用 readout gain 和平均次數的初值，讀出 timing 仍由上面的 `initial_readout_timing` 設定。`range_find` 在[自己的表單](range_find/form.py)覆寫 sweep 初值；[廣掃的頻率欄位](range_find/guide.md#sequence-and-key-settings)說明要填的端點與單位。`FreqInput` 在 [`zcu_lab.v2.onetone.freq.form`](freq/form.py) 宣告，兩個實驗各自維護 cfg 與 `run`；[`freq` 的 `run`](freq/core.py) 和 [`range_find` 的 `run`](range_find/core.py) 各自建立 sweep，再安排選用的 reset、讀出和取數。[`zcu_lab.v2.onetone._shared`](_shared.py) 是不依賴 GUI 的結果與頻率格點接縫。
 
-Mux 不走這套單 resonator 政策。Mux one-tone 與 local／global flux 掃描把 ringup 初值交給 [`mux_readout_initial`](../support/measure/mux_forms.py)。若要查 group 沒有 readout slot 時的 mixer、ADC window 或 ringup 初值，見 [Mux guide〈Readout defaults without a slot〉](../mux/onetone/guide.md#readout-defaults-without-a-slot)。
+Mux 不走這套單 resonator 政策。`mux/onetone`、`mux/onetone_flux_local` 和 `mux/onetone_flux_global` 把 ringup 初值交給 [`mux_readout_initial`](../support/measure/mux_forms.py)。若要查 group 沒有 readout slot 時的 mixer、ADC window 或 ringup 初值，見 [Mux guide〈Readout defaults without a slot〉](../mux/onetone/guide.md#readout-defaults-without-a-slot)。
 
 ## `range_find` 的分析與寫回
 
@@ -37,7 +37,7 @@ Mux 不走這套單 resonator 政策。Mux one-tone 與 local／global flux 掃�
 
 GUI 的 [`OneToneFreqAnalyzeParams`](freq/gui.py) 預設明選 `hm` 並開振幅斜率；Python 的 [`FreqExp.Options`](freq/core.py) 預設用 `auto` 並關振幅斜率。兩者都不擬合二次相位，並沿用[呼叫端選 pole 數、預設 One pole 的裁定](../../../docs/discussions/2026-12-04-onetone-two-pole-analysis.md#依據)。
 
-GUI 的 [`freq.gui._analyze_options`](freq/gui.py) 從 `$resonator.ext.edelay` 預填 seed；同檔的 `_analyze` 把 GUI `edelay` 傳成 `edelay_branch_seed`。Python 的 `FreqExp.Options` 也用 `edelay_branch_seed` 給 seed。只有 One pole 能用 `edelay` 固定 delay，Two poles 不接受固定值。[Electrical delay seed](freq/guide.md#electrical-delay-seed)說明通道何時算相符和清空欄位的效果。切換 [Two poles 的擬合與判讀](freq/guide.md#fit-a-two-pole-mixture)不改 Run 或 cfg；[分析後的寫回](freq/guide.md#next-step)先列 Two poles 的提案限制，再列 One pole 何時能提議共振和 delay。
+GUI 的 [`freq.gui._analyze_options`](freq/gui.py) 從 `$resonator.ext.edelay` 預填 seed；同檔的 `_analyze` 把 GUI `edelay` 傳成 `edelay_branch_seed`。Python 的 `FreqExp.Options` 也用 `edelay_branch_seed` 給 seed。只有 One pole 能用 `edelay` 固定 delay，Two poles 不接受固定值。[Electrical delay seed](freq/guide.md#electrical-delay-seed)說明通道何時算相符和清空欄位的效果。切換 [Two poles 的擬合與判讀](freq/guide.md#fit-a-two-pole-mixture)不改 Run 或 cfg；[擬合後的判讀與寫回](freq/guide.md#next-step)列兩種模式的提案限制，以及 One pole 在掃描太窄或取樣太稀時為何拒絕線寬。
 
 ## `freq` 的 Python 分析選項
 
