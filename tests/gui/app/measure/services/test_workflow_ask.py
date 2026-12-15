@@ -62,19 +62,19 @@ def asking(tmp_path):
         control.close(tab)
 
 
-def run_lease_presence(harness: StartHarness) -> tuple[tuple[str, str, str], ...]:
+def workflow_lease_presence(harness: StartHarness) -> tuple[tuple[str, str, str], ...]:
     # Elapsed seconds are presentation, not lease identity. Pair these public
     # presence facts with the retained operation token and admission assertions.
     return tuple(
         (presence.kind, presence.origin_kind, presence.note)
         for presence in harness.gate.snapshot()
-        if presence.kind == "run"
+        if presence.kind == "workflow"
     )
 
 
 def test_answer_keeps_invocation_operation_and_lease_until_owner_delivery(asking):
     control, harness, author, tab, token = asking
-    lease = run_lease_presence(harness)
+    lease = workflow_lease_presence(harness)
     assert lease
     question = control.pending_question(RUN_ID)
     assert question is not None, "Facet must publish the native Ask envelope"
@@ -99,13 +99,13 @@ def test_answer_keeps_invocation_operation_and_lease_until_owner_delivery(asking
             "Answer must not execute author code inline"
         )
         assert control.tabs()[0].operation_id == token
-        assert run_lease_presence(harness) == lease
+        assert workflow_lease_presence(harness) == lease
         assert not control.close(tab)
         with pytest.raises(OperationConflictError):
             control.start(other, OTHER_RUN_ID)
         harness.finish_worker()
         assert control.tabs()[0].operation_id is None
-        assert run_lease_presence(harness) == ()
+        assert workflow_lease_presence(harness) == ()
         assert control.records(RUN_ID)[0].revision == 0
         assert control.records(RUN_ID)[0].encoded_record.value == {"value": 23}
         assert harness.handles.known_outcome(token).status == "finished"
@@ -124,7 +124,7 @@ def test_answer_keeps_invocation_operation_and_lease_until_owner_delivery(asking
 
 def test_wrong_typed_answer_delivery_stays_waiting_and_can_retry(asking, tmp_path):
     control, harness, author, tab, token = asking
-    lease = run_lease_presence(harness)
+    lease = workflow_lease_presence(harness)
     assert lease
     question = control.pending_question(RUN_ID)
     assert question is not None
@@ -136,7 +136,7 @@ def test_wrong_typed_answer_delivery_stays_waiting_and_can_retry(asking, tmp_pat
     assert control.status(RUN_ID).lifecycle == "waiting"
     assert control.tabs()[0].operation_id == token
     assert control.pending_question(RUN_ID) == question
-    assert run_lease_presence(harness) == lease
+    assert workflow_lease_presence(harness) == lease
     assert not control.close(tab)
     assert harness.handles.known_outcome(token) is None
     assert author.deliveries == []
@@ -144,7 +144,7 @@ def test_wrong_typed_answer_delivery_stays_waiting_and_can_retry(asking, tmp_pat
     harness.finish_worker()
     assert control.status(RUN_ID).lifecycle == "done"
     assert harness.handles.known_outcome(token).status == "finished"
-    assert run_lease_presence(harness) == ()
+    assert workflow_lease_presence(harness) == ()
 
 
 def test_invalid_json_answer_is_rejected_without_consuming_question(asking):
@@ -186,7 +186,7 @@ def test_waiting_ask_stop_drains_on_worker_before_terminal_owner_delivery(
     asking, tmp_path, io_failure
 ):
     control, harness, author, tab, token = asking
-    lease = run_lease_presence(harness)
+    lease = workflow_lease_presence(harness)
     assert lease
     assert control.pending_question(RUN_ID) is not None
     cleanup_entered, release_cleanup = Event(), Event()
@@ -209,7 +209,7 @@ def test_waiting_ask_stop_drains_on_worker_before_terminal_owner_delivery(
         )
         assert author.finally_threads[0] != get_ident()
         assert control.tabs()[0].operation_id == token
-        assert run_lease_presence(harness) == lease
+        assert workflow_lease_presence(harness) == lease
         assert not control.close(tab)
         assert harness.handles.known_outcome(token) is None
     finally:
@@ -220,11 +220,11 @@ def test_waiting_ask_stop_drains_on_worker_before_terminal_owner_delivery(
             control.stop(RUN_ID)
     harness.wait_for(harness.background.completed.is_set, label="Stop worker return")
     assert control.tabs()[0].operation_id == token
-    assert run_lease_presence(harness) == lease
+    assert workflow_lease_presence(harness) == lease
     assert not control.close(tab)
     harness.finish_worker()
     assert control.tabs()[0].operation_id is None
-    assert run_lease_presence(harness) == ()
+    assert workflow_lease_presence(harness) == ()
     assert control.status(RUN_ID).lifecycle == ("failed" if io_failure else "cancelled")
     assert harness.handles.known_outcome(token).status == (
         "failed" if io_failure else "cancelled"

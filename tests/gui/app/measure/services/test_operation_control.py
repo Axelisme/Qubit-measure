@@ -3,29 +3,18 @@
 from __future__ import annotations
 
 import pytest
-from zcu_tools.gui.app.measure.services.operation_control import (
-    ActiveOperation,
-    OperationControlFacet,
-)
-from zcu_tools.gui.app.measure.services.run_analyze_control import ActiveTabOperation
+from zcu_tools.gui.app.measure.services.operation_control import OperationControlFacet
 from zcu_tools.gui.event_bus import EventOrigin
 from zcu_tools.gui.expected_error import FailedPreconditionError
-from zcu_tools.gui.session.device_models import ActiveDeviceOperation, DeviceSnapshot
 from zcu_tools.gui.session.operation_handles import (
     AwaitResult,
     OperationHandles,
     OperationOutcome,
 )
 from zcu_tools.gui.session.pbar_host import ProgressBarModel
-from zcu_tools.gui.session.ports import OperationKind
 from zcu_tools.gui.session.services.progress import ProgressService
-from zcu_tools.gui.session.state import DeviceStatus
 
 from tests.gui._control_fakes import CallLog, call
-from tests.gui.app.measure.services._operation_owner_fakes import (
-    DeviceOperationOwner,
-    TabOperationOwner,
-)
 
 
 class RecordingHandles(OperationHandles):
@@ -66,8 +55,6 @@ def test_operation_control_routes_await_and_elapsed_to_handles() -> None:
     facet = OperationControlFacet(
         handles=handles,
         progress=RecordingProgress(log),
-        run_analyze=TabOperationOwner(),
-        device=DeviceOperationOwner(),
     )
 
     assert facet.await_operation(7, 0.5) is handles.result
@@ -78,95 +65,42 @@ def test_operation_control_routes_await_and_elapsed_to_handles() -> None:
     ]
 
 
-def test_active_operations_merge_tab_and_device_owners() -> None:
-    log = CallLog()
-    run = TabOperationOwner((ActiveTabOperation(11, "gui-tab", "run"),))
-    device = DeviceOperationOwner(
-        (
-            ActiveDeviceOperation(
-                "device",
-                OperationKind.DEVICE_SETUP,
-                DeviceSnapshot("device", "fake", "", DeviceStatus.CONNECTED),
-                12,
-            ),
-        )
-    )
-    facet = OperationControlFacet(
-        handles=RecordingHandles(log),
-        progress=RecordingProgress(log),
-        run_analyze=run,
-        device=device,
-    )
-
-    assert facet.active_operations() == (
-        ActiveOperation(11, "gui-tab", "run"),
-        ActiveOperation(12, None, "device"),
-    )
-
-
-def test_cancel_by_handle_uses_owner_hook_and_preserves_other_operations() -> None:
+def test_cancel_dispatches_a_live_handle_without_a_domain_owner() -> None:
     handles = OperationHandles()
-    stopped: list[int] = []
-    run_token = handles.create(
-        cancel_hook=lambda: stopped.append(1), origin=EventOrigin(kind="user")
+    stopped: list[str] = []
+    token = handles.create(
+        cancel_hook=lambda: stopped.append("workflow"),
+        origin=EventOrigin(kind="agent"),
+        kind="workflow",
+        note="workflow test",
     )
-    post_token = handles.create(origin=EventOrigin(kind="user"))
-    device_token = handles.create(
-        cancel_hook=lambda: stopped.append(2), origin=EventOrigin(kind="user")
-    )
-
-    def cancel_run() -> bool:
-        handles.cancel(run_token)
-        return True
-
-    run = TabOperationOwner(
-        (
-            ActiveTabOperation(run_token, "gui-run", "run"),
-            ActiveTabOperation(post_token, "gui-post", "analyze"),
-        ),
-        on_cancel_run=cancel_run,
-    )
-    device = DeviceOperationOwner(
-        (
-            ActiveDeviceOperation(
-                "bias",
-                OperationKind.DEVICE_SETUP,
-                DeviceSnapshot("bias", "fake", "", DeviceStatus.CONNECTED),
-                device_token,
-            ),
-        ),
-        on_cancel=lambda _name: handles.cancel(device_token),
+    handles.create(
+        cancel_hook=lambda: stopped.append("device"),
+        origin=EventOrigin(kind="user"),
+        kind="device",
+        note="setup device",
     )
     facet = OperationControlFacet(
         handles=handles,
         progress=RecordingProgress(CallLog()),
-        run_analyze=run,
-        device=device,
     )
-
-    assert facet.cancel_operation(run_token) == "cancelling"
-    assert stopped == [1]
-    with pytest.raises(FailedPreconditionError) as exc_info:
-        facet.cancel_operation(post_token)
-    assert exc_info.value.reason_code == "not_cancellable"
-    assert handles.known_outcome(post_token) is None
-    assert facet.cancel_operation(device_token) == "cancelling"
-    assert stopped == [1, 2]
-    handles.settle(run_token, OperationOutcome("cancelled"))
-    assert facet.cancel_operation(run_token) == "cancelled"
+    assert facet.cancel_operation(token) == "cancelling"
+    assert stopped == ["workflow"]
+    handles.settle(token, OperationOutcome("cancelled"))
+    assert facet.cancel_operation(token) == "cancelled"
     with pytest.raises(KeyError, match="unknown"):
         facet.cancel_operation(999)
 
 
 def test_cancel_does_not_report_a_failed_operation_as_finished() -> None:
     handles = OperationHandles()
-    token = handles.create(origin=EventOrigin(kind="user"))
+    token = handles.create(
+        origin=EventOrigin(kind="user"), kind="device", note="setup device"
+    )
     handles.settle(token, OperationOutcome("failed", error="ramp failed"))
     facet = OperationControlFacet(
         handles=handles,
         progress=RecordingProgress(CallLog()),
-        run_analyze=TabOperationOwner(),
-        device=DeviceOperationOwner(),
     )
 
     with pytest.raises(FailedPreconditionError, match="ramp failed") as exc_info:
@@ -183,8 +117,6 @@ def test_operation_control_routes_progress_to_progress_service() -> None:
     facet = OperationControlFacet(
         handles=RecordingHandles(log),
         progress=progress,
-        run_analyze=TabOperationOwner(),
-        device=DeviceOperationOwner(),
     )
 
     assert facet.get_operation_progress(9) is progress.bars

@@ -21,6 +21,8 @@ from tests.gui.session.operation_runner_support import FakeBg, FakeGate, make_ru
 def _lease_spec() -> OperationSpec:
     """Owner policy for a handle-only synchronous operation."""
     return OperationSpec(
+        kind="analyze",
+        note="inline test",
         exclusion=None,
         owner_id="inline-owner",
         wants_progress=False,
@@ -37,9 +39,9 @@ def test_explicit_lease_retains_resources_without_retaining_ambient_origin() -> 
     opened: list[int] = []
     spec = replace(
         _lease_spec(),
-        exclusion=ExclusionRequest(
-            "device_setup", "device-a", "inline setup", "device-a"
-        ),
+        kind="device",
+        note="inline setup",
+        exclusion=ExclusionRequest(resource_id="device-a"),
         owner_id="device-a",
         on_opened=opened.append,
     )
@@ -51,9 +53,9 @@ def test_explicit_lease_retains_resources_without_retaining_ambient_origin() -> 
     assert handles.live_count() == 1
     assert handles.known_outcome(lease.token) is None
     assert opened == [lease.token]
-    assert gate.ensure_calls == [("device_setup", "device-a")]
+    assert gate.ensure_calls == [("device", "device-a")]
     assert gate.register_calls == [
-        (lease.token, "device_setup", "device-a", "agent", "inline setup", "device-a")
+        (lease.token, "device", "device-a", "agent", "inline setup", "device-a")
     ]
     assert gate.release_calls == []
     assert progress.discard_calls == []
@@ -75,7 +77,9 @@ def test_inline_finishes_and_restores_origin_without_background_submission() -> 
     )
     spec = replace(
         _lease_spec(),
-        exclusion=ExclusionRequest("soc_connect", "soc", "connect inline"),
+        kind="soc",
+        note="connect inline",
+        exclusion=ExclusionRequest(),
         owner_id="soc",
     )
     with bus.origin(EventOrigin(kind="agent", client_id="inline-client")):
@@ -103,7 +107,7 @@ def test_inline_body_failure_settles_and_propagates_original(
     bus = BaseEventBus()
     runner, gate, handles, _progress, _bg = make_runner(bus=bus)
     spec = replace(
-        _lease_spec(), exclusion=ExclusionRequest("soc_connect", "soc", "failing body")
+        _lease_spec(), kind="soc", note="failing body", exclusion=ExclusionRequest()
     )
     with (
         pytest.raises(type(failure)) as caught,
@@ -169,7 +173,9 @@ def test_explicit_lease_startup_failure_unwinds_opened_resources(
         monkeypatch.setattr(progress, "make_factory", reject)
     spec = replace(
         _lease_spec(),
-        exclusion=ExclusionRequest("soc_connect", "soc", "startup"),
+        kind="soc",
+        note="startup",
+        exclusion=ExclusionRequest(),
         wants_progress=True,
         on_opened=on_opened,
     )
@@ -210,7 +216,9 @@ def test_inline_cleanup_failures_are_isolated_and_preserve_original_error(
     monkeypatch.setattr(gate, "release", release)
     spec = replace(
         _lease_spec(),
-        exclusion=ExclusionRequest("soc_connect", "soc", "cleanup"),
+        kind="soc",
+        note="cleanup",
+        exclusion=ExclusionRequest(),
         wants_progress=True,
     )
     failure = ValueError("original body failure")
@@ -238,9 +246,9 @@ def test_explicit_lease_missing_facet_rejects_before_handle_creation(
     opened: list[int] = []
     spec = replace(
         _lease_spec(),
-        exclusion=ExclusionRequest("soc_connect", "soc", "required gate")
-        if facet == "gate"
-        else None,
+        kind="soc",
+        note="required gate",
+        exclusion=ExclusionRequest() if facet == "gate" else None,
         wants_progress=facet == "progress",
         on_opened=opened.append,
     )
@@ -253,7 +261,7 @@ def test_explicit_lease_missing_facet_rejects_before_handle_creation(
 def test_explicit_lease_conflict_does_not_open_handle() -> None:
     runner, gate, handles, progress, _bg = make_runner(gate=FakeGate(conflict=True))
     spec = replace(
-        _lease_spec(), exclusion=ExclusionRequest("soc_connect", "soc", "conflict")
+        _lease_spec(), kind="soc", note="conflict", exclusion=ExclusionRequest()
     )
     with pytest.raises(OperationConflictError, match="conflict"):
         runner.open_lease(spec)
@@ -294,7 +302,9 @@ def test_inline_cancel_request_leaves_outcome_to_domain(
     stops: list[str] = []
     spec = replace(
         _lease_spec(),
-        exclusion=ExclusionRequest("device_setup", "device", "cancel inline"),
+        kind="device",
+        note="cancel inline",
+        exclusion=ExclusionRequest(),
         cancel_hook=lambda: stops.append("stop"),
     )
     with runner.inline(spec) as lease:

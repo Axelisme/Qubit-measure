@@ -244,6 +244,36 @@ def result(rpc, method, **params):
     return reply["result"]
 
 
+def test_live_workflow_blocks_shutdown_and_cancels_by_generic_handle(workflow_rpc):
+    controller, rpc = workflow_rpc
+    controller.workflow_control().configure((AskAuthor().attachment(),))
+    tab = result(rpc, "workflow.open", name="asking")["tab_id"]
+    token = result(rpc, "workflow.start", tab_id=tab, run_id=RUN_ID)["operation_id"]
+    # The author waits at Ask until answered or stopped; it cannot finish on its own.
+    qt_until(
+        lambda: controller.workflow_control().pending_question(RUN_ID) is not None,
+        label="workflow reaches the pending question",
+    )
+    assert controller.active_operation_count() == 1
+    for discard in (False, True):
+        reply = rpc.call("app.shutdown", {"discard_unsaved": discard})
+        assert reply.get("error", {}).get("reason") == "busy", reply
+    (operation,) = result(rpc, "operation.active")["operations"]
+    assert operation.pop("elapsed_s") >= 0
+    assert "asking" in operation.pop("doing")
+    assert operation == {"op": token, "tab": tab, "kind": "workflow", "by": "agent"}
+    assert result(rpc, "operation.cancel", operation_id=token) == {
+        "status": "cancelling"
+    }
+    # Stop releases the pending Ask; wait for the corresponding owner delivery.
+    qt_until(lambda: controller.active_operation_count() == 0, label="workflow stop")
+    assert result(rpc, "operation.await", operation_id=token, timeout=0) == {
+        "reason": "completed",
+        "status": "cancelled",
+    }
+    assert result(rpc, "operation.active") == {"operations": []}
+
+
 def test_mcp_status_question_envelope_and_answer_share_native_operation(
     workflow_rpc, tmp_path
 ):

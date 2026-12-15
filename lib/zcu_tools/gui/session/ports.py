@@ -8,7 +8,7 @@ free of a back-edge to any ``gui.app.*`` package.
 This module holds the **exclusion seam**: the session-core operation-kind
 vocabulary (``OperationKind``), the conflict error, and the ``ExclusionGate``
 port. Each app keeps its own concrete ``OperationGate`` (the conflict *policy*)
-and adds its own app-specific kinds (measure: ``run``);
+and adds its own app-specific kinds (measure: ``run``, ``workflow``, ``startup``);
 the port is keyed by the kind's wire string so a session service can name a
 session kind without the gate's full vocabulary leaking here (ADR-0066, decision
 3 of the session-core extraction).
@@ -49,10 +49,8 @@ class OperationKind(str, Enum):
     policy — they are deliberately absent here.
     """
 
-    SOC_CONNECT = "soc_connect"
-    DEVICE_CONNECT = "device_connect"
-    DEVICE_DISCONNECT = "device_disconnect"
-    DEVICE_SETUP = "device_setup"
+    SOC = "soc"
+    DEVICE = "device"
 
 
 class OperationConflictError(FailedPreconditionError):
@@ -74,7 +72,7 @@ class ExclusionGate(Protocol):
 
         ``resource_id`` scopes the conflict for resource-keyed kinds: two device
         mutations conflict only when they target the *same* device, so different
-        devices can be set up concurrently. Global kinds (RUN / soc connect)
+        devices can be set up concurrently. Global kinds (run / workflow / SoC)
         ignore it and stay mutually exclusive regardless."""
         ...
 

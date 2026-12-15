@@ -62,6 +62,8 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 | `b3-ftf-driven-flux` | 同一 coupler 波形縮至 192 ns，全段加 F2 恆幅 tone。以 DC 0→1 為準，耦合 0.6 MHz、失諧 −5 MHz。 | `flux_dop853`。 |
 | `b5-ftf-gaussian-train` | 沿用 B2 的 24 態、DC bias、浴與初態。單點 512 ns，F2 在同一包絡內播放四個 Gaussian，中心為 64／192／320／448 ns，σ24 ns，取樣間距 4 ns。以 DC 0→1 為準，耦合 0.15 MHz，零失諧，起始相位為 0。 | `shaped_sambe`。 |
 | `b5-ftf-short-gaussians` | 沿用同一 F2 載波，耦合降至 0.075 MHz，三點各 512 ns。每點在 256 ns 處播放一個短 Gaussian，σ4／5／6 ns，相位依序為 0／2.39996322／4.79992644 rad。以 1 ns 間距取樣 ±24 ns，兩側線性收至 shot 端點的零振幅，用同一段保留前後的浴演化。三點共用一個 gain band。 | `period_table`。 |
+| `b4-ftf-long-gaussian` | 沿用 B2 的 24 態、DC bias、浴與 4–6 相干初態。單段 512 ns，F2 播放以 256 ns 為中心的 Gaussian，σ128 ns、33 個取樣點。以 DC 0→1 為準，耦合 0.05 MHz，零失諧，起始相位 0.7 rad。 | `single_tone_gate`。 |
+| `b4-ftf-same-port-tones` | 沿用同一 B2 模型與初態。單段 512 ns，在同一 F2 port 播放兩個恆幅 tone。以 DC 0→1 為準，耦合 0.05／0.005 MHz，失諧 0／+50 MHz，起始相位 0.7／1.2 rad。 | `common_frame`。 |
 
 兩列連續 flux 場景各一段。Coupler 波形用三次 smoothstep 的九個等距取樣點，點間線性插值。浴固定在 DC schedule level；共同跳躍 4→1 和 6→3 可將初態的 4–6 相干轉移至 1–3。
 
@@ -98,6 +100,19 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 - `single_tone_gate` 的預設庫列為 `feature_single_tone_gate_long_reuse`。Integer 的 96 點共用同一段 384 ns Gaussian，σ96 ns、33 knots。0→1 零失諧，耦合 0.5 MHz，只改 shot 原點相位。
   該列補量（`fee1b04b1`）的 CPU／wall 中位為 0.0520／0.0522 s，比最快合格對手 `shaped_sambe` 快 13.501×／13.473×，比 `period_table` 快 60.493×／60.389×。A/A 最大差為 12.49%／12.85%，末態差為 1.40e-4。
   `dop853` 也合格且較慢。預設也走 `single_tone_gate`。
+
+共用 secular bath 遷移後，同一台 Colab CPU High-RAM（`b4advantage-f3cdd4e843de`）比較 `76189de14` 與 `d64835254`。三族都合格，預設仍走各自的族。下表列 `first_evolve` 的 CPU／wall 中位，以及同台最快的合格對手。兩版的末態差在每列相同。
+
+這三列都是無同浴群組的 Integer 模型。後續 `b834e6db1` 只改保留轉移時的單音拆分與共同載波步長，不改這三列的路徑或計價，因此沿用下表。
+
+| 族 | 遷移前 CPU／wall（s） | 遷移後 CPU／wall（s） | 末態最大差 | 最快合格對手 | CPU／wall 速度比 | A/A CPU／wall 最大差 |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| `common_frame` | 0.01864／0.01864 | 0.01959／0.01960 | 1.19e-5 | `dop853` | 4.781／4.783 | 1.20%／1.20% |
+| `multitone_gate` | 10.189／10.192 | 10.161／10.162 | 1.44e-4 | `dop853` | 1.726／1.726 | 0.87%／0.89% |
+| `single_tone_gate` | 0.05098／0.05098 | 0.05081／0.05081 | 1.40e-4 | `shaped_sambe` | 13.866／13.870 | 0.014%／0.059% |
+
+其餘家族的優勢列：
+
 - `single_tone_rwa` 沿用 `feature_single_plateau_biased`，兩點各有兩段恆幅 gate。
   該列補量（`48bb8cf84`）的 CPU／wall 中位為 0.01118／0.01128 s，比最快合格對手 `floquet_period` 快 13.47×／13.38×，比 `t6` 快 96.95×／96.18×。A/A 最大差為 4.01%／4.01%，末態差為 3.64e-5。
   預設每次的 4 段全走 `single_tone_rwa`。`dyson` 未過 guard。

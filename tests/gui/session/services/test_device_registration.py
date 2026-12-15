@@ -43,7 +43,7 @@ class DeviceSession:
 def session():
     bus = BaseEventBus()
     state = SessionState(SessionEnv(parameters=None, soc=None, soccfg=None))
-    gate = RunBlocksHardwareGate(run_kind="run", bus=bus)
+    gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus)
     handles = OperationHandles()
     background = ThreadPoolBackgroundExecutor(ManualOwnerScheduler())
     progress = ProgressService(DirectProgressTransport())
@@ -95,7 +95,7 @@ def test_register_publishes_live_cache_and_replaces_remembered_row(
     assert session.registry.get_device("bias") is driver
 
 
-@pytest.mark.parametrize("kind", ["run", OperationKind.DEVICE_CONNECT])
+@pytest.mark.parametrize("kind", ["run", OperationKind.DEVICE])
 def test_register_rejects_active_hardware_work_without_publishing(
     session: DeviceSession, kind: str
 ):

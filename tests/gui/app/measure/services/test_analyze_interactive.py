@@ -353,7 +353,6 @@ def test_cancel_interactive_clears_analyzing_and_settles_cancelled(qapp):
     outcome = handles.poll(token)
     assert outcome is not None and outcome.status == "cancelled"
     assert handles.live_count() == 0
-    assert "tab1" not in dict(svc.active_operations())
     # Interaction event fired; no failure signal.
     assert received == [TabInteractionFact.PRIMARY_ANALYZE_CANCELLED]
     assert failed == []

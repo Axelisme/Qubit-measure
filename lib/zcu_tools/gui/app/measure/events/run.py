@@ -41,9 +41,13 @@ class RunStartedPayload(_RunPayload):
 class RunFinishedPayload(_RunPayload):
     """Payload for RUN_FINISHED: the run on ``tab_id`` reached a terminal state
     (the run lock is released). ``outcome`` distinguishes success / failure /
-    cancellation; ``error_message`` is set only on failure."""
+    cancellation; ``error_message`` is set only on failure. ``plots_discarded``
+    marks a retained result whose plot finalization failed and whose preview
+    must be cleared.
+    """
 
     EVENT: ClassVar[RunEvent] = RunEvent.RUN_FINISHED
     tab_id: str
     outcome: str  # 'finished' | 'failed' | 'cancelled'
     error_message: str | None = None
+    plots_discarded: bool = False

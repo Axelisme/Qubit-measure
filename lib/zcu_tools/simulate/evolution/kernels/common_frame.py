@@ -27,7 +27,7 @@ from ._common_frame import (
     remainder_estimates,
 )
 from ._rwa_numeric import RWAGuardMetric, RWAUncomputed
-from ._secular import secular_operators
+from ._secular import LabBathStep, SecularBathMap, common_frame_dressing_rate
 
 # These are calibrated indicators, not rigorous trace-distance certificates.
 # The retained-grid coherent maximum is 0.00146942; the nearest known
@@ -85,9 +85,9 @@ class CommonFrame:
     monomials: (terms,2*tones) exponents of signed tone gains; degrees: their
         total orders (2, 3 or 4). Grouping sums absolute ordered coefficients.
     slow_norms, fast_norms: (2*tones,) spectral norms in GHz/gain for BCH tail.
-    Callers use nbytes for array accounting, excluding the borrowed model and
-    Python metadata. The
-    caller owns residency; no global or instance cache is created by this owner.
+    bath: borrowed physical-level bath map, or None for model-only callers.
+    Callers use nbytes for owned array accounting, excluding borrowed data and
+    Python metadata. The caller owns residency.
     """
 
     model: SecularModel
@@ -100,10 +100,11 @@ class CommonFrame:
     degrees: NDArray[np.int64]
     slow_norms: NDArray[np.float64]
     fast_norms: NDArray[np.float64]
+    bath: SecularBathMap | None
 
     @property
     def nbytes(self) -> int:
-        """Owned array bytes, excluding the borrowed model and scalar metadata."""
+        """Owned array bytes, excluding borrowed data and scalar metadata."""
         arrays: list[np.ndarray] = [
             self.frequencies_ghz,
             self.remainder,
@@ -123,12 +124,13 @@ class CommonFrameAdmission:
     accepted: coherent sum <= 0.0018, bath <= 0.01, no denominator rejection.
     reason: 'accepted', 'denominator', 'coherent', or 'bath'. Dispatch
         must use an existing algorithm for every rejected row.
-    step_ns, steps: CF4 ceiling in ns and ceil(duration/step), at least one.
+    step_ns, steps: CF4 base step in ns and ceil(duration/step), at least one.
     eta: maximum absolute matrix row sum of peak-weighted SW generators.
     second, third, fourth: omitted order-2/3/4 channel integral indicators.
     tail: fifth-and-higher BCH norm tail, without oscillatory cancellation.
     derivative: envelope-derivative omission indicator.
-    bath: first-order oscillatory bath dressing plus secular T*gamma*eta**2.
+    bath: first-order oscillatory dressing plus secular T*gamma*eta**2 and,
+        with common-bath transfer, its leading Strang splitting defect.
     Denominator exits have zero indicators, which do not imply accuracy.
     Slow-propagator detuning changes and mixed bath/envelope higher orders are
     not rigorously bounded. These are calibrated admission data only.
@@ -162,8 +164,9 @@ class CommonFrameDiagnostic:
     it must exceed 1e-10. It is uncomputed after carrier rejection.
     coherent is the dimensionless sum of second, third, fourth, tail and
     derivative, compared inclusively with the coherent admission threshold.
-    bath is the dimensionless oscillatory dressing plus secular T*gamma*eta**2,
-    compared inclusively with the bath admission threshold.
+    bath is the dimensionless oscillatory dressing plus secular T*gamma*eta**2.
+    With common-bath groups it also includes the leading splitting defect from
+    coherence transfer. It is compared inclusively with the bath threshold.
     eta is the dimensionless maximum absolute peak-weighted SW matrix row sum.
     second, third and fourth are dimensionless omitted-channel integral
     indicators at each order. tail is the dimensionless fifth-and-higher BCH
@@ -365,6 +368,7 @@ def build_common_frame(
     frequencies_ghz: NDArray[np.float64],
     *,
     check_guard: bool = True,
+    bath: SecularBathMap | None = None,
 ) -> CommonFrame:
     """Build a reusable one/two-tone model-only common-frame product.
 
@@ -377,9 +381,9 @@ def build_common_frame(
 
     Active SW2 channels set the CF4 step ceiling without a cost cutoff.
     A denominator failure or check_guard=False skips remainder construction.
-    Equal signed monomials
-    share packed absolute remainder matrices, instead of dense q**4 tensors.
-    Arrays are read-only; independent calls and worker threads share no state.
+    Equal signed monomials share packed absolute remainder matrices.
+    Arrays are read-only. Pass the cached bath for this model's physical level
+    when a ModelSource is available; None builds the bath only when needed.
     """
     frequencies = np.array(frequencies_ghz, dtype=np.float64, copy=True)
     if (
@@ -432,6 +436,7 @@ def build_common_frame(
         degrees,
         slow_norms,
         fast_norms,
+        bath,
     )
     return with_guard_indicators(frame) if check_guard else frame
 
@@ -527,6 +532,47 @@ def _steps(frame: CommonFrame, duration: float) -> int:
     return max(1, int(np.ceil(duration / frame.step_ns)))
 
 
+def _bath_for_frame(frame: CommonFrame) -> SecularBathMap:
+    return (
+        frame.bath if frame.bath is not None else SecularBathMap.for_model(frame.model)
+    )
+
+
+def _transfer_split_terms(frame, peaks, slopes):
+    """Return the grouped dressing scale and lab-basis Strang coefficient."""
+    if not frame.model.coherence_groups:
+        return 0.0, 0.0
+    rates = _bath_for_frame(frame).split_rates(frame.model)
+    if not rates.transfer:
+        return 0.0, 0.0
+    channels = frame.channels
+    first, second = channels.first, channels.second
+    paired = second >= 0
+    gains, slopes = np.repeat(peaks, 2), np.repeat(slopes, 2)
+    weights = gains[first].copy()
+    derivatives = slopes[first].copy()
+    derivatives[paired] = (
+        slopes[first[paired]] * gains[second[paired]]
+        + gains[first[paired]] * slopes[second[paired]]
+    )
+    weights[paired] *= gains[second[paired]]
+    # Undo the carrier frame: each retained operator has a definite frame
+    # charge, so its lab phase uses the original signed tone frequencies.
+    signed = (
+        2
+        * np.pi
+        * np.repeat(frame.frequencies_ghz, 2)
+        * np.tile([1, -1], len(frame.ports))
+    )
+    angular = signed[first].copy()
+    angular[paired] += signed[second[paired]]
+    # A commutator's norm is at most twice its Hamiltonian's norm.
+    norms = 4 * np.pi * np.linalg.norm(channels.operators, axis=(1, 2))
+    drive = float(norms @ weights)
+    derivative = float(norms @ (derivatives + np.abs(angular) * weights))
+    return rates.transfer, rates.transfer_defect(drive, derivative)
+
+
 def _admission(
     frame: CommonFrame, duration: float, peaks, slopes
 ) -> CommonFrameAdmission:
@@ -538,9 +584,8 @@ def _admission(
         [1, -1], len(frame.ports)
     )
     model = frame.model
-    gamma = float(
-        np.max(model.rates_per_ns.sum(axis=0)) + np.max(model.dephasing_per_ns)
-    )
+    transfer, split_defect = _transfer_split_terms(frame, peaks, slopes)
+    gamma = common_frame_dressing_rate(model) + transfer
     eta, second, third, fourth, derivative, bath = remainder_estimates(
         (
             model.energies_ghz - model.energies_ghz[0],
@@ -555,6 +600,10 @@ def _admission(
         duration,
         gamma,
     )
+    if transfer:
+        # Preserve the calibrated admission indicator at the base step. The
+        # playback controller separately tests the actual density at each trial.
+        bath += duration * (duration / steps) ** 2 * split_defect
     # Sum positive factorial terms by recurrence, avoiding separate powers or
     # factorials overflowing on strong rejected rows. Large eta rejects early.
     x = 2 * eta
@@ -659,13 +708,13 @@ def advance_common_frame(
     return advance_common_frame_row(frame, table, row, state)
 
 
-def _propagate_row(frame, args, control, rho):
+def _propagate_row(frame, args, control, rho, budget):
     """Split at every local envelope knot, including held-endpoint transitions.
 
     Segment events already bound the row. Knot-free intervals with exactly equal
     base steps share a dyadic bath bank within this row only. Neither banks nor
-    accepted schedules survive the row. The base step never exceeds the admitted
-    fixed-step ceiling.
+    accepted schedules survive the row. The base step never exceeds the
+    admission's nominal step.
     """
     duration, steps = control
     _, _, offsets, times, _, counts = args
@@ -678,27 +727,31 @@ def _propagate_row(frame, args, control, rho):
         )
     )
     knots = knots[(knots >= 0) & (knots <= duration)]
-    generator, decay = secular_operators(frame.model)
+    bath = _bath_for_frame(frame)
     dynamics = frame.channels, args, pack_entries(frame.channels)
-    bath_banks = {}
+    bath_banks: dict[float, tuple[LabBathStep, ...]] = {}
     for start, end in zip(knots[:-1], knots[1:], strict=True):
         interval = end - start
         interval_steps = max(1, int(np.ceil(interval / (duration / steps))))
         base = interval / interval_steps
         # Do not merge nearby steps: the unchanged float defines the exact bank.
         if base not in bath_banks:
-            dts = base / 2 * 2.0 ** np.arange(7)
-            populations = np.stack([expm(generator * dt / 2) for dt in dts])
-            coherences = np.stack([np.exp(-decay * dt / 2) for dt in dts])
-            for coherence in coherences:
-                np.fill_diagonal(coherence, 1.0)
-            bath_banks[base] = populations, coherences
-        populations, coherences = bath_banks[base]
+            first = bath.driven_half_step(frame.model, base / 4, duration, budget)
+            # Both bath branches use the same dyadic trial grid.
+            bath_banks[base] = (
+                first,
+                *(
+                    bath.driven_half_step(
+                        frame.model, base / 4 * 2**index, duration, budget
+                    )
+                    for index in range(1, 7)
+                ),
+            )
         rho = adaptive(
             dynamics,
             (float(start), float(interval), interval_steps, duration),
             rho,
-            (populations, coherences),
+            bath_banks[base],
         )
     return rho
 
@@ -708,8 +761,14 @@ def advance_common_frame_row(
     table: SegmentTable,
     row: int,
     state: NDArray[np.complex128],
+    *,
+    budget: float | None = None,
 ) -> NDArray[np.complex128]:
-    """Play SW2/CF4 for a matching fixed-flux row without accuracy indicators."""
+    """Play SW2/CF4 for a matching fixed-flux row without reassessing admission.
+
+    budget is the per-segment density allowance. None retains all transfer;
+    otherwise the bath owner may omit negligible transfer over the entire row.
+    """
     channels = frame.channels
     if channels.denominator_min <= 1e-10:
         raise ValueError("common-frame row has a singular SW denominator")
@@ -737,6 +796,7 @@ def advance_common_frame_row(
         args,
         (duration, _steps(frame, duration)),
         start @ state @ start.conj().T,
+        budget,
     )
     result = end.conj().T @ result @ end
     phase = np.exp(-2j * np.pi * channels.frame * duration)

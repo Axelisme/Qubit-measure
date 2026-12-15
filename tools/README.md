@@ -541,6 +541,7 @@ and ADC sampling.
 `dyson` 的 `feature_dyson_ftf_low_power_spectrum` 在預設集合內。
 `b3-ftf-flux-ramp` 無微波驅動，只量 `adiabatic_map`；`b3-ftf-driven-flux` 全段帶微波驅動，只量 `flux_dop853`。兩列各一段，初態帶同浴可轉移的相干。
 `b5-ftf-gaussian-train` 只量 `shaped_sambe`，以單段包絡播放四個 F2 Gaussian。`b5-ftf-short-gaussians` 只量 `period_table`，三點各有一段尾端漸降至零的短 F2 Gaussian，共用同一個 gain band。兩列沿用 B2 的固定 DC bias、浴與相干初態。
+`b4-ftf-long-gaussian` 只量 `single_tone_gate`，單段播放一個長 F2 Gaussian。`b4-ftf-same-port-tones` 只量 `common_frame`，單段在同一 F2 port 播放兩個恆幅 tone。B4 兩列也沿用 B2 的固定 DC bias、浴與相干初態。
 `feature_floquet_integer_stark_short` 與 `feature_floquet_integer_stark_long` 只留在 index，可用 `--scenario NAME` 個別選取。
 Each library cell pins exactly one family. If the family cannot run the entire
 scene on its own, the table records a refusal. An admitted family that completes

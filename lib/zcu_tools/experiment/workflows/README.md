@@ -45,7 +45,7 @@ Child 繼承根的 host capabilities，缺失能力在使用時 raise MissingCap
 ## Operation 與控制
 
 EnginePorts 注入 clock、devices、WorkflowPlots、progress factory 與 context。
-宿主持有連線、worker 與 RUN lease。核心不 connect、disconnect，也不依賴 Qt。
+宿主持有連線、worker 與 workflow lease。核心不 connect、disconnect，也不依賴 Qt。
 `Engine.start` 驗證並保存啟動資料，不執行作者。宿主在一個 worker 呼叫一次 `Engine.execute`。
 共用 ScriptHost 執行作者 coroutine、finally 與 executor drain，全部結束後才允許 replacement Start。
 

@@ -18,7 +18,7 @@ Executor 跑 work；domain owner 決定如何提交結果。Headless executor �
 
 ## 資源版本表
 
-**規則。** GUI State 持有 `VersionTable`。每個資源用自己的整數計數器，不用牆鐘。計數保留期間單調遞增；刪除計數後不保證同 key 重建會延續版號。Owner service 在提交語意變動時推進相應版本；正常寫入走 mutator，背景工作的提交走回到 owner 的 terminal policy。版本隨提交，不隨 event origin、emit 或 lease release 推進。背景讀回只更新快取時，Info 值有實際變化才推進版本並發變更通知。整份 Info 的比較、裝置 key 的刪除與集合版本 `devices:__set__` 的更新時機，見 [`SessionState`](../../lib/zcu_tools/gui/session/state.py)。
+**規則。** GUI State 持有 `VersionTable`。每個資源用自己的整數計數器，不用牆鐘。計數保留期間單調遞增；刪除計數後不保證同 key 重建會延續版號。Owner service 在提交語意變動時推進相應版本；正常寫入走 mutator，背景工作的提交走回到 owner 的 terminal policy。版本隨提交，不隨 event origin、emit 或 lease release 推進。背景讀回只更新快取時，Info 值有實際變化才推進版本並發變更通知。刪除資源的版本鍵時，不得影響同名前綴的其他資源。使用者 2026-12-15 裁定修正裝置移除時的邊界。裝置讀回核對與集合版本的時機見 [Session 的 Device 接縫](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉)。
 
 各 app 定義資源 key。例如 `context`、`soc`、`device:<name>` 各自計數，`tab:<id>` 記該 tab 的存在，`tab:<id>:cfg` 和 `tab:<id>:result` 分開追蹤。共用的保留與刪除操作（不含各 app 的 key 選擇）見 [GUI 的 resource version lifecycle](../../lib/zcu_tools/gui/README.md#resource-version-lifecycle)。
 

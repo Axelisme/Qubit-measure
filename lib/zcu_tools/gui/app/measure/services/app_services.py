@@ -260,10 +260,7 @@ def build_app_services(  # noqa: PLR0913
         access=access,
     )
     operation_control = OperationControlFacet(
-        handles=handles,
-        progress=session.progress,
-        run_analyze=run_analyze_control,
-        device=session.device_control,
+        handles=handles, progress=session.progress
     )
     save_control = SaveControlFacet(state=state, save=save, context=context)
     writeback_control = WritebackControlFacet(

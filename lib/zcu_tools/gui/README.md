@@ -35,8 +35,10 @@ Shared endpoint 無法編碼 RPC 回覆時送有界的 `internal` error，reason
 資源版本在何時推進，見 [ADR-0088〈資源版本表〉](../../../docs/adr/0088-gui-state-owner-and-versions.md#資源版本表)。`VersionTable.retire(key)` makes an absent resource read
 as 0 while retaining its last counter. Same-key recreation advances beyond that
 counter, so owner projections can distinguish replacements after name reuse.
-`drop_prefix` instead forgets both live and retired counters, and later bumps
-restart at 1. Owners choose whether replacement history must survive name reuse.
+`drop(key)` forgets only the exact key, even if its counter is retired.
+`drop_prefix(prefix)` forgets every live or retired counter whose key starts with
+that literal prefix. To clear a group, drop the exact group key and use a prefix
+ending in the separator for its children. Later bumps restart at 1. Owners choose whether replacement history must survive name reuse.
 History lasts only for the table lifetime.
 
 ## Control identity

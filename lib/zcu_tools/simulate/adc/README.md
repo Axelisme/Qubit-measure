@@ -14,7 +14,8 @@ evolution share one successful bootstrap per process. Basic coordinate
 conversions at the `simulate` root do not initialize it. See the
 [cache contract](../README.md#numba-machine-code-cache) for source/version
 isolation, fail-fast storage and process-global effects. Raw-path dispatchers
-with `cache=False` still compile in each process.
+use this disk cache to load machine code for matching signatures on a later
+launch. It does not store raw shots or noise.
 
 <a id="readout-model"></a>
 
@@ -63,14 +64,19 @@ field integrals; consumers project them into their own Stark or dephasing models
 See the [FTF cavity span handoff](../../simulators/ftf/environment/README.md#cavity-drives)
 for how FTF supplies `initial_field` and `initial_time_ns` at span boundaries.
 
+<a id="cavity-span"></a>
+
 `CavityAverageCache.average` reuses flat second moments. `CavityAverageCache.span`
 returns both second moments and final fields for all states in the original model
 reference. It shares flat propagation when the initial time equals the span
-start and both solvers use the same time boundaries. Its exact key keeps model
-content, initial field bits, and pulse order, timing, carrier, phase and
-breakpoints. It distinguishes numeric scalar types and bits without using their
-display format. Pulse amplitudes starting at or after the span end do not
-distinguish span keys. Shaped/callable pulses, an empty pulse tuple, earlier
+start and both solvers use the same time boundaries. A two-cavity flat span
+with at most one active tone per subinterval integrates well-conditioned modes
+in closed form, including inherited fields, gaps and ringdown. Overlapping
+tones or numerically unsuitable modes retain the general flat integrator.
+The exact key keeps model content, initial field bits, and pulse order, timing,
+carrier, phase and breakpoints. The key preserves numeric types and exact
+values, including array element bits. Pulse amplitudes starting at or after
+the span end do not distinguish span keys. Shaped/callable pulses, an empty pulse tuple, earlier
 history and inputs with unproven equivalence use separate solvers without
 admission. The field solver must accept the endpoints as float64 query times;
 rounding that makes them coincide raises `ValueError`.
@@ -403,12 +409,27 @@ source without doing shot work. Materialization draws full CTMC paths, one per
 logical event. Within an event all carriers, ADCs and grids
 share the path. Different events draw independent paths after selecting one
 outcome shared by the whole shot, or following the chain's projection states.
-Each receiver adds
-independent noise. Zero jumps use direct vacuum sums. Jumped shots use compiled exact homogeneous propagation and discrete
-sample sums. Uniform samples use binary geometric sums; irregular samples keep
-their original coordinates. When a jump wave saves enough work to pay for setup,
-ADC sums cavity memory using a difference of per-state projected propagator prefixes
-at the actual sample times and one propagation per segment.
+Each receiver adds independent noise.
+
+For integrated `ProjectionChain` shots with one ADC, one flat tone per event
+and one or two nondegenerate cavity modes, ADC gathers precomputed vacuum sums
+for shots without jumps. Jumped shots use exact discrete sums at the original
+sample times. The active batch memo owns the deterministic read tables and
+retires them with the event plans. Each event draws projection states, then
+draws CTMC waves in sorted content order. Each wave draws all waiting times
+before drawing any destinations. Receiver noise follows the last event.
+The fast path preserves seeded integer IQ.
+
+Traces, `ProjectionReadout`, multiple ADCs or tones, shaped pulses, unobserved
+or receiver-only events, and numerically unsafe sums or waiting scales use
+the general observer. The prefix guard bounds backwards propagation over each
+read's sample window using the modal decay rates and basis condition. A jump
+before the first sample needs only forward propagation to that reference.
+The general observer also resolves rounding when a jumped sum is too close
+to a half-integer after noise, without redrawing paths or noise. In the general observer, uniform samples use binary geometric sums;
+irregular samples keep their original coordinates. When a jump wave saves
+enough work, ADC sums cavity memory with projected propagator prefixes.
+
 Flat baselines use singular-safe phi1 propagation. With more than two states,
 flat-only raw materialization [evaluates only the source and destination](../../../../docs/simulator-attempts/2026-11-24-adc-flat-jump-baselines.md)
 at each jump. Sample-grid baselines and trace requests still solve all states.
@@ -424,6 +445,15 @@ An acquire that reuses a prepared batch calls
 `RawPlanOwner.bind(prepared, identity)` instead of `prepared.bind(identity)`.
 ADC compares prepared objects by identity and retains plans for only the current
 batch. It builds each logical event's plan on demand during raw materialization.
+Within the active batch, contents and events with the same model and
+bit-identical detuning can share the driven solve. For one waveform with matching
+incident and detuning bits, two-mode vacuum tables also reuse field calculations
+at exactly equal float64 pulse ages before pulse turn-off. The age table holds
+at most 4 MiB of numeric data and retires with the batch. Each read still applies
+its oscillator at the original absolute times. Ringdown and unmatched inputs
+use the original field calculation. The age table does not merge nearby times.
+Neither cache shares entries across batches. See [ADR-0078's raw plan lifetime](../../../../docs/adr/0078-evolution-module-boundary.md#adc-raw-plan-的-owner-與壽命).
+
 For a projection chain, concurrent calls compute the CDF at most once per event
 in the same active generation. Rebinding A after B starts a new generation,
 even for the same prepared object.
