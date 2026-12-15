@@ -59,7 +59,7 @@ Liouville 算子的誘導範數可用 Hilbert–Schmidt 算子範數的上界乘
 ε_first = T Σ_a ‖E_a‖₁ c_a + pT [‖V_m W_m−I‖ (s₀+ε_free) + ε_free]
 ```
 
-令 `d = λ_b + iσν − λ_a`，其中 `ν` 是 probe 角頻率。每個一階 divided difference 的模長 ≤ `exp(T max(0, max_a Re λ_a)) min(T, 2/|d|)`。第一項來自積分表示，第二項來自指數相減。乘初態模態係數及 probe coupling 後按絕對值加總，得到 `c_a`。末端的 `z(T)` 則直接用 divided difference 值計算。
+令 `d = λ_b + iσν − λ_a`，其中 `ν` 是 probe 角頻率，`σ = ±1` 是兩個載波相位分量的符號。每個一階 divided difference 的模長 ≤ `exp(T max(0, max_a Re λ_a)) min(T, 2/|d|)`。第一項來自積分表示，第二項來自指數相減。乘初態模態係數及 probe coupling 後按絕對值加總，得到 `c_a`。末端的 `z(T)` 則直接用 divided difference 值計算。
 
 `z` 漏掉的 Dyson 餘項取 `s₀(pT)²/2` 和 `pT(Σ_a ‖V_m,a‖₁ c_a + ε_first)` 的較小值。前一式在第二層 Duhamel 保留 exact propagator，套收縮與 simplex 面積；後一式對 exact 一階項再積分。這個一階界只用於比較路徑。計算省略項的作用時，路徑界 `ε` 由 `ε_free`、`ε_first`、上述一階 Dyson 餘項，以及 zero-mode convergence 與 frame 額度相加。細網格點數為偶數、粗網格取其偶序點時，細減粗的 zero mode 差等於 Nyquist 係數的相反數，因此 convergence rate 取現行 rate 與 `‖B_Nyquist‖ + |gain|(‖comm(X_Nyquist)‖ + ‖comm(Y_Nyquist)‖)` 的較大值。
 

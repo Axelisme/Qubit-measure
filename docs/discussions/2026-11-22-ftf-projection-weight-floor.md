@@ -19,7 +19,7 @@ basis:
 
 ## 結論
 
-2026-11-21，使用者裁定只把當時 FTF 的 `default.yaml` 與 `low-snr.yaml` 的 `numerics.projection_weight_floor` 從 `1e-9` 改為 `1e-5`。欄位仍必填，schema 沒有預設值，既有 `ftf.yaml` 不隨樣板更新。[FTF 工作副本與調參](../../zcu_lab/simulation_envs/FTF/README.md#工作副本與調參)說明新副本如何取得樣板。
+2026-11-21，使用者裁定只在當時的 `zcu_lab/simulation_envs/FTF/default.yaml` 和 `zcu_lab/simulation_envs/FTF/low-snr.yaml` 把 `numerics.projection_weight_floor` 從 `1e-9` 改為 `1e-5`。欄位仍必填，schema 沒有預設值，既有 `ftf.yaml` 不隨樣板更新。[FTF 工作副本與調參](../../zcu_lab/simulation_envs/FTF/README.md#工作副本與調參)說明新副本如何取得樣板。
 
 使用者當時接受舊 history 模型原表單首點列為「精度未驗證」的單次例外，不再為舊模型補更細參考。改用 Markov 後，同模型 floor 驗收已跑完該點，例外不再適用。這不是對舊模型追認精度，也不是對獨立參考驗證新模型。
 
