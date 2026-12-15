@@ -26,7 +26,7 @@ status: accepted
 
 ## Session、狀態與協作
 
-**規則。** `gui.session` 供應 context、SoC、device、共用操作機制與窄 control ports。Composition root 建立並注入基礎物件。Experiment 與 workflow tabs 使用同一份 `SessionServices`，共用 runner、progress、operation gate 與 RUN lease。`AppServices` 只列 app 自己建構的 services，session services 從 `services.session` 取得，Controller 的公開 properties 不變。
+**規則。** `gui.session` 供應 context、SoC、device、共用操作機制與窄 control ports。Composition root 建立並注入基礎物件。Experiment 與 workflow tabs 使用同一份 `SessionServices`，共用 runner、progress 與 operation gate。`AppServices` 只列 app 自己建構的 services，session services 從 `services.session` 取得，Controller 的公開 properties 不變。
 
 State 或 owning service 公開唯讀投影，State 的提交由單一 owner loop 序列化。ContextService 持有 ResultEntry 及已安裝的 global、作用中文件組，是 GUI 參數、library 和 alias 的寫入權威。每組含 parameters.yaml、library.yaml、aliases.yaml。文件組一起切換、一起捕捉；寫入走 resources 的 DocumentStore 單檔交易，成功才發布對應投影、版本與 fact。
 
@@ -62,7 +62,7 @@ State 的 owner loop 可用 Qt queued signal 或 headless queue，不要求 core
 
 **例子。** 一個 toggle 在 Experiment tabs 和 Workflow tabs 間切換，同名 workflow 可多開。等待回答時，tab 選到與 Plan、Tunables 並列的 Ask 子頁；狀態列徽章可切回該 tab。回答或 Stop 後仍保留最近問答。UI、RPC 與 MCP 都讀 owner 留存的最近一題、已接受答案及提交／已回答／取消狀態。Answer 只通知既有 worker。Engine 先比對原題 request_id，再驗答案；錯型答案保持 paused，不會顯示為已回答。問答 envelope 與交付見 [Workflow hosting](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
 
-**邊界。** RUN lease 一次只放行一個 experiment 或 workflow。Pending、running、paused 的 workflow tab 不可關閉；pane 取得 owner 同意後才釋放自己的訂閱、timer 和 children。關掉最後一個 pane 也不 disconnect 硬體或 drain session。Coroutine 留在原 worker，不在 UI owner thread 續跑或另排 segment。原 worker 完成 finally 與 executor drain，才由原 owner 交付終局、釋放 lease，見 [[0066]]、[[0075]]。純 figure widgets 留在 UI；native Plots 由 headless owner 管。Pane 和 MCP 共用 workflow／目前 operation 兩群的名稱投影，新 attempt 整組替換 operation plots，workflow 趨勢圖跨 iteration 保留。Terminal 保留最新 operation，replacement Start 和 close 釋放兩組 presentation。名稱、集合和 same-host fork 見 [Workflow hosting](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)、[[0069]]。
+**邊界。** Operation gate 一次只放行一個 experiment Run 或 workflow。Pending、running、paused 的 workflow tab 不可關閉；pane 取得 owner 同意後才釋放自己的訂閱、timer 和 children。關掉最後一個 pane 也不 disconnect 硬體或 drain session。Coroutine 留在原 worker，不在 UI owner thread 續跑或另排 segment。原 worker 完成 finally 與 executor drain，才由原 owner 交付終局、釋放 lease，見 [[0066]]、[[0075]]。純 figure widgets 留在 UI；native Plots 由 headless owner 管。Pane 和 MCP 共用 workflow／目前 operation 兩群的名稱投影，新 attempt 整組替換 operation plots，workflow 趨勢圖跨 iteration 保留。Terminal 保留最新 operation，replacement Start 和 close 釋放兩組 presentation。名稱、集合和 same-host fork 見 [Workflow hosting](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)、[[0069]]。
 
 **依據。**
 - 2026-10-21，使用者裁定：「顯示的tab widget在正常實驗模式就是目前的adapter，在workflow模式下就是每個workflow，你認為如何？」同日確認：「我會希望能支援多個workflow tab」「當然lease會限制只能一次只能跑一個tab/workflow」。承載背景見 [Workflow 定位、承載與執行基底](../discussions/2026-10-21-workflow-positioning-and-hosting.md)，tab 裁決見 Git `2227541f5`。
@@ -70,7 +70,7 @@ State 的 owner loop 可用 Qt queued signal 或 headless queue，不要求 core
 
 ## 動態資源與儀器 adapters
 
-**規則。** `SoCConnectionService` 在 owner thread 替換或卸載 board/config，走 SOC_CONNECT gate，Run 或 connect 中拒絕。卸載發布 soc=None。`DeviceService` 只在讀取 info 且登錄成功後接管 driver 的 close 責任並發布 cache。儀器知識由 `gui.session.devices` 的明確 adapter catalog 持有，DeviceService 與 DeviceDialog 共用。新儀器加 driver、含 adapter 與 Qt panel 的 GUI module 及一筆明確登錄，不掃描目錄。Core driver／Info 不變。
+**規則。** `SoCConnectionService` 在 owner thread 替換或卸載 board/config，取得 `soc` lease，與 Run、workflow 和其他 SoC 操作互斥。卸載發布 soc=None。`DeviceService` 只在讀取 info 且登錄成功後接管 driver 的 close 責任並發布 cache。儀器知識由 `gui.session.devices` 的明確 adapter catalog 持有，DeviceService 與 DeviceDialog 共用。新儀器加 driver、含 adapter 與 Qt panel 的 GUI module 及一筆明確登錄，不掃描目錄。Core driver／Info 不變。
 
 **例子。** 腳本可用 `register_device` 將已建好的 driver 交給 GUI。Idle 的 MEMORY_ONLY row 可替換並保留 remember；live 同名、Run、同名 mutation 或 info／registry 失敗時，GUI 不接管，caller 仍須清理。單名稱與 address 規則見 [[0076]]。`user_connectable=False` 只擋 GUI 手動 Add，不擋已知的既有 row 透過 adapter 在原 address Reconnect，改名後也一樣。
 

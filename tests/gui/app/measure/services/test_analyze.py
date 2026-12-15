@@ -406,7 +406,6 @@ def test_two_tabs_settle_their_own_tokens(qapp):
     outcome2 = handles.poll(token2)
     assert outcome2 is not None and outcome2.status == "finished"
     assert handles.live_count() == 0
-    assert "tab2" not in dict(svc.active_operations())
 
 
 def test_on_analyze_finished_post_processing_raise_settles_failed(qapp):

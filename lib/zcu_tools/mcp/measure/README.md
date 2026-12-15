@@ -443,9 +443,8 @@ Generic cancel(op=17) 維持整個 script Stop 語意。
 
 Ack 保留 execution／workflow snapshot，另帶 cancelled、reason、active_path 與 candidates。
 Cancelled=True 表示 owner 已接受命令，不證明 operation 或 cleanup 已 drain，終局仍讀 wait/status。
-GUI 單次 Run 的 core 正常回傳時，`wait(op)` 與 `operation.await` 一律回 finished。
-Stop、未帶 scope 的 `cancel(op)`、root 或子孫 scope 的取消都不改這個 terminal。
-Core 拋錯仍回 failed。`tab.snapshot.result_state.stop_requested` 記錄這次 Run 接受過停止請求，
+GUI 單次 Run 的 core 正常回傳就發布 record，停止請求本身不改變終局。收尾畫圖、排存檔路徑或寫入 acquired 失敗時，`wait(op)` 和 recipe 收到與 GUI 相同的失敗訊息，包含保留資料、需要 Save 與首個原因。`tab.snapshot.result_state.available` 表示有無資料，recipe 不自動 Save。
+Core 拋錯仍回 failed，不發布 record。`tab.snapshot.result_state.stop_requested` 記錄這次 Run 接受過停止請求，
 存檔 metadata.completion 的 stopped 記錄 core 回傳前接受的請求，不表示資料是否完整。
 Workflow 與 recipe 根停止仍交付 cancelled，不套用 GUI 單次 Run 的 terminal 規則。
 Workflow 根取消且 expected=None 時，Stop owner lock 先寫 StopRequested／manifest 並 latch，再由 host.cancel 原子設 root，持久化不進 control callback。
@@ -604,7 +603,7 @@ Tunables Apply 的 ops 套用到當前草稿，`[]` 直接提交當前草稿。
 
 工具表是固定手寫，沿 live catalog 的 timeout、權限及 session operation mapping。
 錯誤保留 code/message/reason/data，不重試、不回滾。Observer 可讀取草稿與 native 狀態，
-mutation 仍受 holder、busy 與 RUN lease 限制。Terminal records/figures 可繼續讀取。
+mutation 仍受 holder、busy 與 Run／workflow lease 限制。Terminal records/figures 可繼續讀取。
 Status 的 `pending_question` 是固定
 `{request_id, question_type, question, answer_schema}` envelope。只有 question 含
 作者欄位，沒有問題時為 null。原題 request_id 必須隨 answer 回傳。Engine 先比對
@@ -747,7 +746,7 @@ GUI 在每次 dispatch 檢查 holder、source 與 readiness，preview 不取代�
 
 Control token 留在 session 供重新握手；顯式切換 port 不沿用前一 GUI token，tool log 遮蔽 token。認證失敗與 wire 不相容分別回報。Bridge 不會把仍活著的自有 GUI 當成可在另一空 port 再啟動的程序。
 
-Session 將 GUI operation ID 映射為 opaque integer handle。明確重連或 EOF 後清除 catalog 與舊 handle 對應。GUI 可重用 wire ID，MCP session 不重用已外露 handle。GUI-origin operation 經 `status` 使用同一映射。每次 wire 操作前先確認連線，再解析 handle；不向新 GUI 重送舊 ID。
+Session 將 GUI operation ID 映射為 opaque integer handle。明確重連或 EOF 後清除 catalog 與舊 handle 對應。GUI 可重用 wire ID，MCP session 不重用已外露 handle。`status().running` 對所有 live GUI 操作使用同一映射，逐項列出 `op`、`tab`、`kind`、`by`、`doing`、`elapsed_s`。`by` 是發起時的 `user`、`agent` 或 `system`，`doing` 只供閱讀。用 `wait(op)` 查終局；沒有停止點的 live op 用 `cancel(op)` 會收到 `not_cancellable`。每次 wire 操作前先確認連線，再解析 handle；不向新 GUI 重送舊 ID。
 
 GUI 在 owner dispatch 檢查目前 holder，不維護每連線 seen baseline。MCP 不保存第二份 authority 或版本表，也不以隱藏讀取解鎖 mutation。只讀 method 可由 observer 使用，`tab.interact` 的純讀與 command 都要求 holder。控制身份與 domain readiness、busy、source-bound operation 及 authentication 分別檢查，見 [ADR-0070](../../../../docs/adr/0070-control-identity.md)。
 
@@ -766,7 +765,7 @@ Logger 不寫 stdout，tool call log 維持獨立。
 
 Shared SocketTransport 以 shared framing 限制每個 frame 為 8 MiB UTF-8 bytes，不含換行，不分批。超大 request 在送出前拒絕，連線仍可用。超大 response 關閉連線並回 `message_too_large`，不能假定 mutation 未執行。重新連線會初始化身份並重載 catalog，舊 handle 不跨連線使用。
 
-`tab_close` 與 RPC `app.shutdown` 都由 GUI 在同次 owner dispatch 檢查 active operations 及 unsaved artifacts。`discard_unsaved` 不能略過 busy。Shutdown 回覆的 `shutting_down` 與 PID 表示已接受正常關閉要求，不保證程序已退出；RPC 不等 process exit、不強制終止。
+`tab_close` 只檢查該分頁的 live handles；RPC `app.shutdown` 檢查整個 GUI。兩者由 GUI 在同次 owner dispatch 檢查 live handles 及未保存的量測資料。`discard_unsaved` 不能略過 busy。Shutdown 回覆的 `shutting_down` 與 PID 表示已接受正常關閉要求，不保證程序已退出；RPC 不等 process exit、不強制終止。
 
 MCP server 結束時斷線並加入其 workers。它不關閉 GUI，也不保證停止硬體。MCP 不訂閱或佇列 GUI events；完成情況透過 snapshots、operation wait 與 execution 讀取。
 
