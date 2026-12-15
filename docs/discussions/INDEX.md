@@ -330,14 +330,14 @@
 - 2026-11-24 [多類 herald 分析改用獨立家族](2026-11-24-heralded-family.md)：實驗家族。多類分析改在與 `two_qubit` 並列的 `heralded` 開啟，搬入 RB、conditional phase 與條件頻譜，另增五個入口；reset 仍只留一類。
 - 2026-11-19 [Integer fluxonium 的 MIST 與 erasure check](2026-11-19-integer-fluxonium-mist.md)：物理研究。對照零磁通與半磁通的 MIST；精確零磁通的單頻 drive 禁止 e/f 經零光子避交叉交換；在 gf 編碼中，check 要防 e 轉回計算態、漏到無旗標高態，以及 g/f 腔場分歧。
 - 2026-11-20 [T1 二階矩實驗以 t1_cov 恢復](2026-11-20-t1-cov-restore.md)：恢復實驗。更名區分二階矩自校準與 herald post-selection，先恢復 T1、加可選脈衝 reset，不載入舊 `heralding/t1` 檔。
-- 2026-11-20 [Two-qubit RB 在 Clifford 邊界對齊兩條時間線](2026-11-20-rb-clifford-barrier.md)：排程修正。基準組與插入 CZ 組都在 Clifford 結尾 join；原先只有基準組可跨界重疊，所以只有基準組變長。
+- 2026-11-20 [Two-qubit RB 在 Clifford 邊界對齊兩條時間線](2026-11-20-rb-clifford-barrier.md)：排程修正。基準組與插入 CZ 組都在 Clifford 結尾 join；原先只有基準組可跨界重疊，加上對齊後也只有基準組變長。
 - 2026-11-20 [RB 每個 depth 的誤差棒](2026-11-20-rb-errorbars.md)：圖上診斷。裁定用 seed 間標準差看序列的分散，不另畫 shot noise 參考線；同次合併 RB 與 IRB 的數值工具。
 - 2026-11-21 [Herald 後的等待由 readout 的 post_delay 擁有](2026-11-21-herald-wait-readout-post-delay.md)：欄位歸屬。Herald 和終端讀出共用 `post_delay`，不另加欄位；這次只補指南，用名目 Xπ 查等待不足；[表單給初值](2026-11-21-mux-readout-post-delay-seed.md)是後續裁決。
 - 2026-11-21 [Mux readout 的 post_delay 從五個光子衰減時間起步](2026-11-21-mux-readout-post-delay-seed.md)：表單初值。啟用 ring-up 推導的 Mux 表單在 Open／Reset 以 `5 / (2π · κ)` 給出五個光子衰減時間，κ 取最窄的半高全寬（MHz）。
-- 2026-11-21 [讀出鏈的 pulse 長度與間隔](2026-11-21-chain-readout-spacing.md)：步間等待。九個 chain 實驗在 pulse 結束後只等 `post_delay`，不另等 ADC 關窗；只有 `chain_length` 的長度公式[改為固定長度差](2026-11-21-chain-length-fixed-margin.md)。
+- 2026-11-21 [讀出鏈的 pulse 長度與間隔](2026-11-21-chain-readout-spacing.md)：步間等待。九個 chain 實驗在 pulse 結束後只等 `post_delay`，不另等 ADC 關窗。步間規則未變；後續 [`chain_length` 改用固定長度差](2026-11-21-chain-length-fixed-margin.md)。
 - 2026-11-21 [Chain length 掃描固定 pulse 與 ADC window 的長度差](2026-11-21-chain-length-fixed-margin.md)：讀出時序。每點 pulse 和 ADC window 同增同減，用模組長度差作可編輯初值，移除唯讀的飛行時間欄位。
 - 2026-11-21 [Rπ length 沿用讀出模組的長度差](2026-11-21-rpi-length-fixed-margin.md)：讀出時序。交替讀出和 π 脈衝的 Rπ 掃描以讀出模組的長度差當初值，[用與 chain length 相同的規則](2026-11-21-chain-length-fixed-margin.md)，保留原序列和結果形狀。
 - 2026-11-21 [讀出範本在 ADC 窗口前後各留 0.015 µs](2026-11-21-readout-template-window-margin.md)：預設時序。範本在 ADC 窗口兩端各留 0.015 µs；DPM 寫回和普通 one-tone 的窗口初值引用總長度差 0.03 µs。
-- 2026-11-23 [MIST single trace 保留平均 IQ 的位移大小](2026-11-23-mist-single-trace-observable.md)：讀圖語意。Live 與預設 Analyze 畫平均 IQ 到掃描開頭 5% 各點複數均值的距離；同日[改用同批 IQ 矩估算距離的誤差棒](2026-11-23-mist-trace-propagated-sem.md)。
-- 2026-11-24 [CZ 最佳化只搜尋等長的 arb 脈衝](2026-11-24-cz-optimize-search-space.md)：搜尋空間。第 0 次評估照播原脈衝，候選只搜尋與起點等長的 arb，另調共同倍率和兩個 local Z；[候選後改用傅立葉權重表示](2026-11-25-cz-optimize-fourier-basis.md)。
+- 2026-11-23 [MIST single trace 保留平均 IQ 的位移大小](2026-11-23-mist-single-trace-observable.md)：讀圖語意。Live 與預設 Analyze 畫平均 IQ 到掃描開頭 5% 各點複數均值的距離；同日[新增從同批 IQ 矩推算的誤差棒](2026-11-23-mist-trace-propagated-sem.md)。
+- 2026-11-24 [CZ 最佳化只搜尋等長的 arb 脈衝](2026-11-24-cz-optimize-search-space.md)：搜尋空間。第 0 次評估照播原脈衝，候選只搜尋與起點等長的 arb，另調共同倍率和兩個 local Z；[候選後改搜 FAST-DRAG 權重與 β](2026-11-25-cz-optimize-fourier-basis.md)。
 - 2026-11-25 [CZ 最佳化搜尋 FAST-DRAG 權重](2026-11-25-cz-optimize-fourier-basis.md)：搜尋空間與資料格式。用傅立葉權重讓 I 的端點值與斜率都為零，Q 由 I 的導數與 β 決定，另搜尋共同場倍率與兩個 local Z。保留等長與評估 0 原樣首播；Native 換 tag 拒讀舊樣條節點檔。
