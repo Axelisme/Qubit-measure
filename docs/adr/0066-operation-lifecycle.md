@@ -26,7 +26,7 @@ Save 由 `SaveService` 放行，不經 tab guard。它在 owner thread 同步回
 
 **規則。** 操作 owner 只宣告一次種類和描述，runner 將資料交給 handle，有 lease 時也交給 gate。Gate presence 只列硬體租約，不是所有進行中的操作。查詢端在 lease 存續期間仍可知道哪類發起者在做什麼、做了多久，不必先取得 lease。顯示用時間不參與互斥。Measure 程序內經 [`Controller.get_hardware_gate_presence`](../../lib/zcu_tools/gui/app/measure/controller.py) 查詢。互斥矩陣、欄位與變更事實見 [session 的 gate 接縫](../../lib/zcu_tools/gui/session/README.md#operation-的-lease-與取消)。Gate 不決定訂閱端怎麼投遞；見 [ADR-0067 的事實發布與訂閱分工](0067-gui-application.md#adapter-capability-與事件)。
 
-**依據。** Gate 契約在 2026-07-12 凍結，讓前端不只知道操作被擋，也能知道佔用的原因。裁定者本文沒有記；契約的 Git 線索見[退役 ADR-0053](retired/0053-owner-scheduler-and-gate-presence.md)。
+**依據。** Gate 契約在 2026-07-12 凍結，讓前端不只知道操作被擋，也能知道佔用的原因。裁定者本文沒有記；契約的 Git 線索見[退役 ADR-0053](retired/0053-owner-scheduler-and-gate-presence.md#0053--owner-scheduler-seam-與-hardware-gate-presence)。
 
 ### Agent 查詢現況
 

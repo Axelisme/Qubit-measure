@@ -14,7 +14,7 @@ Executor 跑 work；domain owner 決定如何提交結果。Headless executor �
 
 `call()` 不設等待期限，不替代 RPC 的有界等待。RPC 回覆逾時不代表已回滾，重送規則見 [ADR-0068〈Method 與一致性〉](0068-remote-transport.md#method-與一致性)；哪些 handler 不投遞到 owner，見 [Measure RPC〈Authority and dispatch〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#authority-and-dispatch)。
 
-**依據。** [退役 ADR-0053](retired/0053-owner-scheduler-and-gate-presence.md) 記錄 owner port 於 2026-07-12 凍結，也提供舊 Qt dispatcher、headless 驗證摘要與原版 Git 線索。
+**依據。** [退役 ADR-0053](retired/0053-owner-scheduler-and-gate-presence.md#0053--owner-scheduler-seam-與-hardware-gate-presence) 記錄 owner port 於 2026-07-12 凍結，也提供舊 Qt dispatcher、headless 驗證摘要與原版 Git 線索。
 
 ## 資源版本表
 
