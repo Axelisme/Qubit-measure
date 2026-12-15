@@ -106,21 +106,28 @@ Types、events、operation handles、ports、state、pbar_host 和 control facet
 
 #### Operation 的 lease 與取消
 
-`zcu_tools.gui.session.hardware_gate.RunBlocksHardwareGate` 按 wire 字串比對 session 的 `OperationKind` 和 app 的 RUN kind。RUN 擋 RUN、SoC 和 device mutations；device mutations 按 resource ID 互斥；SoC connect 擋 RUN 和 SoC connect。App gate 只保留自身 kind/policy 邊界。佔用欄位、投影與通知時機見 [ADR-0066〈Hardware gate presence〉](../../../../docs/adr/0066-operation-lifecycle.md#hardware-gate-presence)。
+`zcu_tools.gui.session.hardware_gate.RunBlocksHardwareGate` 按 wire 字串比對 session 的 `OperationKind` 和 app 的 RUN kind。RUN 擋 RUN、SoC 和 device mutations；device mutations 按 resource ID 互斥；SoC connect 擋 RUN 和 SoC connect。App gate 只保留自身 kind/policy 邊界。[`ExclusionRequest.note`](operation_runner.py) 是 service 提供的非空白描述；[`RunBlocksHardwareGate.snapshot()`](hardware_gate.py) 以單調時間算 `active_for_seconds`，連同 `kind`、`origin_kind`（`user`、`agent`、`system`）與 `note` 回傳 `GatePresence`，不暴露原始時鐘值。
+登記或釋放 lease 後，gate 發出 `GateChangedPayload`，包含當時所有仍有效的 lease。跨 owner 的查詢接縫見 [ADR-0066〈Hardware gate presence〉](../../../../docs/adr/0066-operation-lifecycle.md#hardware-gate-presence)。
 
-`zcu_tools.gui.session.operation_runner.OperationRunner` 不認領域 kind。Owner 經 `OperationSpec` 交政策；runner 依序 ensure admission、create handle、register lease、建 progress、submit、settle。Run、Analyze、device 和 SoC connect 走同一機制。`open_lease` 交可跨 callback 保存的 token、settle、origin，`inline` 包同步 lexical body。Lease 不常駐 ambient origin，callback 執行時才進 captured origin。Terminal policy callback 例外記 log 並 settle failed。Cleanup 分別 best effort 丟 progress、settle handle、release exclusion。再次呼叫同一 closure 記錯並 no-op。
+`zcu_tools.gui.session.operation_runner.OperationRunner` 不認領域 kind。Owner 經 `OperationSpec` 交政策；runner 依序 ensure admission、create handle、register lease、建 progress、submit、settle。Run、Analyze、device 和 SoC connect 走同一機制。`open_lease` 交可跨 callback 保存的 token、settle、origin，`inline` 包同步 lexical body。Lease 不常駐 ambient origin，callback 執行時才進 captured origin。Terminal policy callback 例外記 log 並 settle failed。Cleanup 依序丟 progress、settle handle、release exclusion；任一步失敗記 log，仍嘗試其餘步驟。再次呼叫同一 closure 記錯並 no-op。
 
-`zcu_tools.gui.session.operation_handles.OperationHandles` 不存 kind。`create(cancel_hook=..., origin=...)` 要 caller 明示 captured origin；`event_origin(token)` 從 live 或 retained-done record 投影字串 operation ID。`has_cancel_hook` 和 channel 的 `can_cancel` 查一般取消能力。`OperationChannel` 將 Settled／Stop 依單一 FIFO 投遞。Cancel hook 失敗只記 log，Stop 仍入列，`cancel_all` 繼續其他 operations。
+`zcu_tools.gui.session.operation_handles.OperationHandles` 不存 kind。`create(cancel_hook=..., origin=...)` 要 caller 明示 captured origin；`event_origin(token)` 從 live 或 retained-done record 投影字串 operation ID。`has_cancel_hook` 和 channel 的 `can_cancel` 查一般取消能力。[`OperationChannel`](operation_handles.py) 將 Settled／Stop 依單一 FIFO 投遞，先送 Stop 再呼叫 hook；單一 consumer 依到達順序用換行合併理由，只對 cancelled 終局填 `AwaitResult.feedback`，不替 hook 或多個 awaiter 消除競爭，也不規定 MCP 回覆欄位。Cancel hook 失敗只記 log，Stop 仍入列，`cancel_all` 繼續其他 operations。
 
 `zcu_tools.gui.session.services.progress.ProgressService` 提供 per-operation pbar、bound factory 和 owner subscriptions，經 `ProgressTransport` 投遞。壞 listener 逐一記錄並 detach，其他 view 與 cleanup 繼續。`zcu_tools.gui.session.scopes.progress_ambient` 是 Qt-free pbar ContextVar，Figure 用 operation-owned Plots，不用該 scope。`pbar_host.ProgressBar` 給 worker `update(delta)` 與 `set_progress(n)`，主線程 `ProgressBarModel` 保狀態。UI 的 `LightweightProgressBar.setValue` 只更新狀態並排 repaint；`ProgressStack` 只寫改變的 maximum/format/value，可注入 profiling callback 分量測 derive 與 writes。
 
 #### Analysis-only operations
 
-Fluxdep search 重用 `OperationRunner`、`OperationHandles` 和 `ProgressService`。Runner 的 gate／progress 可為 None；`begin` 在建 handle 前拒缺必要 facet。純分析不用硬體 gate。`OperationSpec.on_opened` 在 lease registration、progress notification 和 submit 前取得 token，讓 domain 先提交 admission。帶 exclusion 的 hook 只改 owner state，不通知 listener 或重入 UI；無 exclusion 的分析 owner 可發布活動。Hook、registration、factory 或 submit 失敗時 runner 清理並重拋；Measure 持有自己的硬體政策。
+Fluxdep search 重用 `OperationRunner`、`OperationHandles` 和 `ProgressService`。Runner 的 gate／progress 可為 None；`begin` 在建 handle 前拒缺必要 facet。純分析不用硬體 gate。`OperationSpec.on_opened` 在 lease registration、progress notification 和 submit 前取得 token，讓 domain 先提交 admission。帶 exclusion 的 hook 只改 owner state，不通知 listener 或重入 UI；無 exclusion 的分析 owner 可發布活動。若啟動在交付 token 後失敗，owner 可用同一 token 回報；hook、registration、factory 或 submit 失敗時 runner 清理並重拋。Measure 持有自己的硬體政策；Fluxdep 的輸入捕捉、版本比對與結果提交留在 [Fluxdep search owner](../app/fluxdep/search.py)。
 
 #### Same-operation continuation
 
 Producer delivery 後，domain 可保留未 settle 的 operation，呼叫 `OperationRunner.continue_operation` 交下一個 producer。Runner 重用 token、captured origin 與原 settle closure，不建 handle、lease、cancel hook 或 progress factory。Owner 管 producer exclusivity 和 closure 歸屬；runner 不另建 registry。同步 submit 失敗保留 ownership，讓 owner 重試或終結。Worker 失敗交 terminal policy；policy 例外逃出則 settle failed。最後仍走原 call-once cleanup。
+
+[Qt executor](adapters/qt_background.py) 與 [headless executor](adapters/thread_pool_background.py) 將 `Exception` 或 `KeyboardInterrupt` 原樣交回 owner，不自行改成 cancelled，也不捕捉所有 `BaseException`。
+
+#### Shutdown
+
+[`ShutdownCoordinator`](services/shutdown.py) 只輪詢開始關閉時的 handles，回 `WAITING`、`SETTLED` 或 `TIMED_OUT`；[`QtShutdownDriver`](adapters/qt_shutdown_driver.py) 在 `SETTLED`、`TIMED_OUT` 或輪詢拋錯時交付 close callback。Measure 另等背景工作，見 [ADR-0066〈Shutdown 與 device 資源〉](../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)。
 
 ### 程序偏好與保存
 
@@ -188,7 +195,8 @@ Adapters 的同一 catalog 供 service 和 dialog 使用，base 定義 `DevicePr
 
 `DeviceService.poll_device_info(name)` best-effort off-main 讀 driver，回 owner 比較，再更新快取、版本與 `DEVICE_CHANGED`。Memory-only、connecting、disconnecting 略過；setup/ramp 仍可刷新 current value。單次讀失敗保快取，不在 worker 改 State。Cached lookup 不等於這項 live refresh；`DeviceControlPort.try_poll_device_info(name)` 由 guarded UI/host 判斷是否送出。
 
-正常關閉先 drain，再在 owner thread 反序執行 caller callbacks 各一次，最後關硬體。Callback 失敗記 log 後繼續，drain 逾時不先消耗 callbacks 或關閉硬體。`close_all_devices()` 每台各嘗試一次。成功轉 `MEMORY_ONLY`；失敗保 `CONNECTED` 與 error，最後拋 `ExceptionGroup`。Measure 的 `Controller.close()` 只收背景，`finish_close()` 共用關閉順序，`close_hardware()` 先卸載 SoC 和 release，再逐台關閉。錯誤記錄不阻擋 GUI 結束，重呼不自動重試。
+正常關閉先 drain，再在 owner thread 反序執行 caller callbacks 各一次，最後關硬體。Callback 失敗記 log 後繼續，drain 逾時不先消耗 callbacks 或關閉硬體。`DeviceService` 的一般 disconnect 與 `close_all_devices()` 都用 registry 的 `close_device()`，整批關閉時每台各嘗試一次。成功轉 `MEMORY_ONLY`；失敗保 `CONNECTED` 與 error，最後拋 `ExceptionGroup`。Measure 的 `Controller.close()` 只收背景，`finish_close()` 共用關閉順序，`close_hardware()` 先卸載 SoC 和 release，再逐台關閉。錯誤記錄不阻擋 GUI 結束，重呼不自動重試。
+Disconnect 不隱含 RF off、歸零、reset 或自動重試，也不保證儀器狀態不變或重試安全。
 
 #### Disconnected device rename
 

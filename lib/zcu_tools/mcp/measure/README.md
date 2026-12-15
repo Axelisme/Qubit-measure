@@ -443,8 +443,7 @@ Generic cancel(op=17) 維持整個 script Stop 語意。
 
 Ack 保留 execution／workflow snapshot，另帶 cancelled、reason、active_path 與 candidates。
 Cancelled=True 表示 owner 已接受命令，不證明 operation 或 cleanup 已 drain，終局仍讀 wait/status。
-GUI 單次 Run 的 core 正常回傳時，`wait(op)` 與 `operation.await` 一律回 finished。
-Stop、未帶 scope 的 `cancel(op)`、root 或子孫 scope 的取消都不改這個 terminal。
+GUI 單次 Run 的 `wait(op)` 與 `operation.await` 遵循 [ADR-0066 的 Run 終局](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)：core 正常回傳且發布與必要的 ledger 寫入都成功才回 `finished`，不因 Stop scope 改變。
 Core 拋錯仍回 failed。`tab.snapshot.result_state.stop_requested` 記錄這次 Run 接受過停止請求，
 存檔 metadata.completion 的 stopped 記錄 core 回傳前接受的請求，不表示資料是否完整。
 Workflow 與 recipe 根停止仍交付 cancelled，不套用 GUI 單次 Run 的 terminal 規則。
@@ -489,7 +488,7 @@ Status 每次用 `operation.status_scope` 取得尾段，接在本地 path 後�
 GUI `result_state.stop_requested` 表示前端在這次 Run 發出過 Stop 或成功的 selector cancel。
 只取消 acquire 子層也記 true，core 自己設 stop 不記。這一欄不判定資料是否完整。
 Recipe RunResult 與 RecipeRun 交付同名欄位，即使沒有 native metadata 也保留。
-Core 回傳就發布，Stop 後 core 拋錯也 failed 並保留錯誤。
+GUI 依 [ADR-0066 的 Run 終局](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)發布結果並回報；Stop 後 core 拋錯仍為 `failed`，保留原錯。
 Wire version 134 使用 stop_requested，MCP 沿既有握手拒絕舊版本。
 `recipe_runtime.py` 擁有 GUI binding、wire 解碼、合作取消與 operation source；
 `recipe_host.py` 組合 scheduler、runtime 與 author session。

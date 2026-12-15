@@ -421,8 +421,7 @@ RunInputs 固定 admission 的 DocumentSetCapture，RunPaneState 隨 result 保�
 `stop_requested` 表示前端在這次 Run 發出過 Stop 或成功的 selector cancel，包含只取消子層。
 Core 自己設 stop 不改這個欄位。Snapshot 與 wire 的 result_state 交付同一 bool。
 New Run 或非 acquisition replacement 重設為 False。
-Core 正常回傳就發布 record，GUI 顯示 finished，operation handle 也回 finished。
-Stop、root 與子孫 scope 的取消都不改這個 terminal。
+GUI 與 operation handle 依 [ADR-0066 的 Run 終局](../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動) 回報；core 正常回傳後，發布與必要的 ledger 寫入都成功才是 `finished`，不因 Stop scope 改變。
 Core 拋錯就標 failed、不發布 record，Stop 後的錯誤也顯示原訊息。
 RunMetadata.completion 的 stopped 表示 core 回傳前前端發出過停止請求，不判定資料是否完整。
 晚開 FIT、interactive factory、Post 與 WB 讀這份 result source，不讀後來的 tab binding。
