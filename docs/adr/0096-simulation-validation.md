@@ -16,7 +16,7 @@ status: accepted
 
 ## 模擬器的測試與量測分層，不做 e2e
 
-**規則。** Kernel 與序列的後端測試不帶前端、編譯器或 ADC。單 kernel 用 `routing.evolve` 固定候選，只量同一段；量重複就原樣接數次。一次改一個約化軸，在同一組座標量誤差與耗時。Dispatch 用 `routing.inspect_dispatch` 查 family、guard 和排程，不推進呼叫端的 density。用小模型，因為 guard 自身仍可能要求解 ODE。序列用手寫多段 `TimelineBatch` 驗完整序列銜接與最終 density。Kernel／family 的計時只包 `routing.evolve`。前端驗 Program 編譯出的輸入，不演化；環境以給定的 density 驗讀出。[Evolution 精度矩陣](../../tests/README.md#evolution-精度矩陣)列出受測入口及誤差指標。
+**規則。** Kernel 與序列的後端測試不帶前端、編譯器或 ADC。單 kernel 用 `routing.evolve` 固定候選，只量同一段；量重複就原樣接數次。一次改一個約化軸，在同一組座標量誤差與耗時。Dispatch 用 `routing.inspect_dispatch` 查 family、guard 和排程，不推進呼叫端的 density。用小模型，因為 guard 自身仍可能要求解 ODE。序列用手寫多段 `TimelineBatch` 驗完整序列銜接與最終 density。Kernel／family 的計時只包 `routing.evolve`。前端驗 Program 編譯出的輸入，不演化；環境以給定的 density 驗讀出。[Evolution 精度矩陣](../../tests/README.md#evolution-精度矩陣)列後端入口與誤差指標，[FTF 測試接縫](../../tests/README.md#ftf-numeric-and-acquisition-tests)列環境與取數測試。
 
 各層都無法重現使用者回報的錯誤時，可跑一次 e2e 定位，不把腳本入庫或當 gate。唯一入庫的整實驗量測是 `tools.experiment_wall_time`，只跑維護者選的完整 Run，不逐一跑 registry。模擬核心計入各次 acquire 的編譯、演化、讀出和 raw materialize，不計 Controller、表單、Qt、繪圖、Analyze、Save 及 `ShotReducer` 等 host 工作。Binding 計 raw materialize，工具只加總 telemetry。不另複製凍結的完整核心場景；前後比較跑同版實驗。[完整 Run 量法](../../tools/README.md#實驗-run-牆鐘)說明場景來源、耗時欄與報表，不用這支工具作精度證據。
 
@@ -28,7 +28,7 @@ status: accepted
 
 Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物理條件相同、只差實驗名的列只留一列；缺少主要成本或優勢場景就補列，不覆寫舊 pin 或基線。舊列留在 index 供顯式選取，不列入預設。遷移批用同一庫做前後對照。只有遷移批與整項工作收尾才跑整庫，不當每次改動的回歸。[Pareto 資料](../../tools/data/family_pareto/README.md)列出預設選集、優勢列和歷史列。
 
-完整 Run 在開工用來定位主要成本、核對特徵場景覆蓋，收尾再用來驗證整體成本。兩個時機內可為了做配對或估噪音重跑。迭代時回到可單獨改變輸入的特徵場景。整體速度與 [ADR-0086](0086-simulator-charter.md) 的成本關仍用完整 Run 判定。
+完整 Run 在開工用來定位主要成本、核對特徵場景覆蓋，收尾再用來驗證整體成本。兩個時機內可為了做配對或估噪音重跑。迭代時回到可單獨改變輸入的特徵場景。整體速度及 [ADR-0086](0086-simulator-charter.md)〈成本關與數值精度〉仍量完整 Run。
 
 **依據。** 使用者 2026-11-14 裁定約化覆蓋，不堆疊個別實驗場景；[同日的 RB 場景取捨](../discussions/2026-11-14-random-gate-sequence-workloads.md)說明隨機相位的理由。使用者2026-11-12 至 11-15 裁定[固定場景不依賴作者可改的設定](../discussions/2026-11-14-lab-dependency-boundary.md)。2026-12-07 裁定共用特徵場景庫及完整 Run 的量測時機。直接以物理量宣告，避免比較隨實驗編譯結果漂移，也不用每次等完整 Run。
 
@@ -50,11 +50,11 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 ## Family 去留：合格只比耗時
 
-**規則。** 留用的 family 須在共用庫有一列優勢場景。遷移或擴充前，用公開 guard 診斷與 `routing.inspect_dispatch` 掃數值格點，找出放行範圍，再從中選有算法優勢且可能實際遇到的座標。跑完整序列，最終 density 對獨立參考解的最大絕對差不超過 `2e-3` 才合格。單段誤差和逐段預算不能代替這項證據。
+**規則。** 留用的 family 須在共用庫有一列優勢場景。遷移或擴充前，用公開 guard 診斷與 `routing.inspect_dispatch` 掃數值格點，找出放行範圍，再從中選有算法優勢且可能實際遇到的座標。要到執行期才有狀態的列，不能只憑查詢算放行。跑完整序列，最終 density 對獨立參考解的最大絕對差不超過 `2e-3` 才合格。單段誤差和逐段預算不能代替這項證據。
 
-合格後只比耗時。在同一個已宣告的 `first_evolve` 或 `warm_retain_history` 模式，process CPU 和 wall 的中位耗時都須比每個合格對手少超過 10%，差距也須超過同版、同 VM 的 A/A 波動。對手含適用的 family 及預設選路；預設全走目標 family 時只作對照。[Pareto 量法](../../tools/README.md#engine-family-pareto-table)按模式和時計列格；單格支配不能代替這裡的去留門檻。[優勢場景證據](../../tools/data/family_pareto/README.md#family-優勢場景)收錄 A/A 對照的實例。
+合格後只比耗時。在同一個已宣告的 `first_evolve` 或 `warm_retain_history` 模式，process CPU 和 wall 的中位耗時都須比每個合格對手少超過 10%，差距也須超過同版、同 VM 的 A/A 波動。對手含適用的 family 及預設選路；預設全走目標 family 時只作對照。[Pareto 量法](../../tools/README.md#engine-family-pareto-table)按模式和時計列格；單格支配不能代替這裡的去留門檻。[優勢場景證據](../../tools/data/family_pareto/README.md#family-優勢場景)有 A/A 對照與以舊 guard 量的案例，不可直接用舊數字裁定去留。
 
-沒有優勢列就先不遷移，先在可能適用的物理座標做一次場景調查。若仍無優勢，把放行範圍、試過的座標、誤差、耗時或未完成原因交使用者決定是否刪除。不能用 guard 改動前的量表代替現行比較。刪除被支配候選前，須有同型態、gate 數遠多於 24 的序列，證明支配者仍合格。獨占適用域的 `t4`、`slow_envelope`、`adiabatic_map`、`flux_dop853`，保底的 `dop853` 以及 plateau 最後候選 `t6` 不必找優勢列。這是 family 去留的證據，不改環境的支援格。
+沒有優勢列就先不遷移，先在可能適用的物理座標做一次場景調查。找到新優勢列就追加到預設集合，不覆寫歷史資料。若仍無優勢，把放行範圍、試過的座標、誤差、耗時或未完成原因交使用者決定是否刪除。刪除被支配候選前，須有同型態、gate 數遠多於 24 的序列，證明支配者仍合格。獨占適用域的 `t4`、`slow_envelope`、`adiabatic_map`、`flux_dop853`，保底的 `dop853` 以及 plateau 最後候選 `t6` 不必找優勢列。這是 family 去留的證據，不改環境的支援格。
 
 **依據。** 使用者 2026-11-13 裁定[精度合格後只比耗時與長序列證據](../discussions/2026-11-13-family-dominance-within-tolerance.md)，2026-12-06、12-12 裁定優勢列與刪除前調查。現有表缺少某個 family 擅長的場景，不能據此判定它沒有用。
 
@@ -62,6 +62,6 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 **規則。** 對外契約與 guard 不變的純效能替換，只比較受影響的場景，不以全庫獨立精度證明卡住交付。只改 host 時用同 seed 比逐位結果；改數值路徑時用同 seed 的縮樣前後對照，最大差在 `1e-2` 內可交付。可低成本取得獨立參考就先驗；否則記下未獨立驗證的範圍，交付後補。正式補驗不把遷移差當成獨立誤差。獨立解太貴可用收斂外推或較小的同型問題估計，記明假設、覆蓋及不確定度。驗證時間以不超過優化省下的時間為目標。補驗超標就修正，或按[精度原則](#歷史控制與精度驗收)裁定時間例外。
 
-既有 guard 和合法 density 條件不放寬。改到實機路徑、存檔格式或使用者可見的結果契約，先驗受影響的契約；同一契約內的精度差才用上述縮樣對照。對新物理、支援範圍或放寬驗收，見 [ADR-0086](0086-simulator-charter.md)〈變更流程與先例〉。FTF projective 先交付 chain 是使用者的個案例外，不把其尚未驗的 compact 統計與 raw 分類當成已驗。見 [Projective 遷移的比較與缺口](../discussions/2026-11-22-ftf-projective-markov.md)。
+既有 guard 和合法 density 條件不放寬。影響實機路徑、存檔格式或使用者看得到的結果時，先驗受影響的契約再落地。縮樣遷移對照不能代替這項驗證。對新物理、支援範圍或放寬驗收，見 [ADR-0086](0086-simulator-charter.md)〈變更流程與先例〉。FTF projective 先交付 chain 是使用者的個案例外，不把其尚未驗的 compact 統計與 raw 分類當成已驗。見 [Projective 遷移的比較與缺口](../discussions/2026-11-22-ftf-projective-markov.md)。
 
 **依據。** 使用者 2026-11-22 裁定[先做便宜的前後對照，再補獨立參考](../discussions/2026-11-22-simulator-speed-first-verification.md)。已知失準時的收窄 guard 見 [ADR-0078〈演化改動的准入〉](0078-evolution-module-boundary.md#演化改動的准入)，不能把補驗規則當成放行已知失準的理由。
