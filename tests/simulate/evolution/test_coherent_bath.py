@@ -309,6 +309,72 @@ def test_grouped_bath_transfers_coherence_during_a_drive(family: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("carrier", "cycles"),
+    [(2.0, 12.0), (2.0, 12.7), (0.25, 2.37)],
+    ids=["whole-periods", "fractional-tail", "long-period-with-tail"],
+)
+def test_floquet_period_transfers_spectator_coherence(
+    carrier: float, cycles: float
+) -> None:
+    drive = np.kron(np.array([[0, 0.01], [0.01, 0]]), np.eye(2)).astype(complex)
+    model = replace(
+        _model(0.13, 0.06, 0.10),
+        drives=(evolution.SecularDrive("drive", drive, np.zeros_like(drive)),),
+        coherence_groups=(
+            ((1, 0, complex(np.sqrt(0.06))), (3, 2, 1j * np.sqrt(0.06))),
+            ((0, 1, complex(np.sqrt(0.10))), (2, 3, -1j * np.sqrt(0.10))),
+        ),
+    )
+    split = replace(model, coherence_groups=())
+    duration = cycles / carrier
+    pulse = replace(
+        track(1, evolution.EnvelopeSpec("constant"), duration=duration),
+        frequency_ghz=np.array([carrier]),
+        phase_rad=np.array([0.71]),
+        amplitude=np.array([0.1]),
+    )
+    timeline = replace(batch(1, duration=duration), tracks=(pulse,))
+    family = "floquet_period"
+    with (
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as grouped,
+        closing(evolution.ModelSource(_initial(0), lambda _: split)) as independent,
+    ):
+        report = routing.inspect_dispatch(
+            engine, grouped, (timeline,), families=(family,)
+        )
+        result = routing.evolve(engine, grouped, (timeline,), families=(family,))
+        no_groups = routing.evolve(engine, independent, (timeline,), families=(family,))
+        unchecked = routing.evolve(
+            engine,
+            independent,
+            (timeline,),
+            families=(family,),
+            routes={routing.RowKey(0, 0, 0): routing.Use(family, check_guard=False)},
+        )
+        reference = converged_reference(grouped, timeline)
+        split_reference = converged_reference(independent, timeline)
+    (row,) = report.rows
+    assert row.family == family
+    assert [(candidate.family, candidate.guard) for candidate in row.candidates] == [
+        (family, "accepted")
+    ]
+    assert (
+        result.paths.segments_by_kernel
+        == no_groups.paths.segments_by_kernel
+        == {family: 1}
+    )
+    assert not result.paths.guard_failed_by_family
+    assert not result.paths.guard_unchecked_by_family
+    assert not unchecked.paths.guard_failed_by_family
+    assert unchecked.paths.guard_unchecked_by_family == {family: 1}
+    np.testing.assert_array_equal(unchecked.densities, no_groups.densities)
+    assert density_error(no_groups.densities, split_reference.density) <= 2e-3
+    assert density_error(split_reference.density, reference.density) > 1e-2
+    assert density_error(result.densities, reference.density) <= 2e-3
+
+
+@pytest.mark.parametrize(
     ("family", "carrier", "duration"),
     [
         pytest.param("period_table", 0.8, 3.41, id="table-periods-and-tail"),
