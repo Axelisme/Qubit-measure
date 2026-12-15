@@ -34,7 +34,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 預設選路可先付一筆有上限、不隨工作量增加的試算成本，換慢場景大幅加速，不必為這筆成本再做預估。試算路徑未被採用且同場景端到端耗時超過 main 的 1.2 倍時，交使用者決定。本文沒有記通用的試算秒數或攤提單位。
 
-**依據。** 使用者 2026-10-18 裁定內部可直接共用數值資訊。使用者 2026-11-18 裁定可用快場景的小幅變慢換慢場景的大幅加速，見 [sampled multitone RWA 的實測放行](../discussions/2026-11-18-sampled-multitone-rwa-admission.md)。
+**依據。** 使用者 2026-10-18 裁定內部可直接共用數值資訊。使用者 2026-11-18 裁定可用快場景的小幅變慢換慢場景的大幅加速，1.2 倍的回報線見 [sampled multitone RWA 的放行依據](../discussions/2026-11-18-sampled-multitone-rwa-admission.md)。
 
 <a id="選路與-guard-拿得到執行當下的資訊"></a>
 
@@ -46,7 +46,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 `multitone_gate` 比價選中就建構及使用，不再因精度退回 `dop853`。這個例外不及於其他 family guard、sampled `multitone_rwa` 抽查或動態維度 pilot。數值失敗照常回報。
 
-**依據。** 使用者 2026-11-19 只對 `multitone_gate` 裁定不因精度退回（Git `7043877d5`）。使用者 2026-12-03 裁定精度拒絕的退路與失敗分界，12-13 裁定以實際段首狀態完成檢查與必要的重選。直接回報數值失敗可保留本次選路真正出錯的位置；對仍能執行的段落，精度拒絕不必變成無結果。
+**依據。** 使用者 2026-11-19 只對 `multitone_gate` 裁定不因精度退回，以免付了建構成本再重跑（Git `7043877d5`）。使用者 2026-12-03 裁定精度拒絕的退路與失敗分界，12-13 裁定以實際段首狀態完成檢查與必要的重選。直接回報數值失敗可保留本次選路真正出錯的位置；對仍能執行的段落，精度拒絕不必變成無結果。
 
 ## Evolution 輸出合法 density
 
@@ -130,4 +130,4 @@ Engine 在規劃批次、WorkPlan 與播放的合作式檢查點讀呼叫端的�
 
 <a id="t6-只保留-direct"></a>
 
-- `t6` 的局部選路見 [Evolution README〈t6 只保留 direct〉](../../lib/zcu_tools/simulate/evolution/README.md#t6-只保留-direct)。
+- `t6` 的現行 Direct 路徑見 [Evolution README](../../lib/zcu_tools/simulate/evolution/README.md#t6-只保留-direct)；去掉 channel 的原因見[重用次數的量測](../discussions/2026-11-15-t6-channel-removal.md#問題在重用不在精度)。
