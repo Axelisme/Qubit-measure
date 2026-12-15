@@ -29,7 +29,7 @@ date: 2026-10-29
 
 ## 首發等待屬於 Program
 
-**規則。** Lab 實驗 cfg 與 Form 不提供 `initial_delay`，也不從 `relax_delay` 或其他 cfg 推導。一般實驗用 builder 預設值；明確不需要等第一發的實驗在自己的取數程式內寫死零，不增加 cfg 欄位。移除公開欄位不應順便改變使用原預設的量測時序；改發與發之間的等待也不應改到第一發。[Program 的建構參數](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)記預設值與單位。
+**規則。** Lab 實驗 cfg 與 Form 不提供 `initial_delay`，也不從 `relax_delay` 或其他 cfg 推導。一般實驗用 builder 預設值；明確不需要等第一發的實驗在自己的取數程式內寫死零，不增加 cfg 欄位。移除公開欄位不應順便改變使用原預設的量測時序，外部儀器 settle 和序列內等待也不受影響。改發與發之間的等待不應改到第一發。實際移除持久欄位的每個實驗各升一次 cfg major，含繼承該欄位的實驗；舊檔依 [ADR-0063〈歷史 Load 與 cfg 版本〉](0063-persistence-ownership.md#歷史-load-與-cfg-版本)處理。[Program 的建構參數](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)記預設值與單位。
 
 **依據。** 使用者 2026-12-04 裁定，見[首發等待與 relax 分開的理由](../discussions/2026-12-04-lab-first-shot-wait.md)。
 
