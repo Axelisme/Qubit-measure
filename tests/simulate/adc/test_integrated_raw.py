@@ -483,15 +483,20 @@ def test_flat_raw_preserves_no_jump_iq_at_half_integer_boundaries(cavities):
         kappa_external_per_ns=np.array([0.036, 0.027])[:cavities],
         mismatch_phase_rad=np.array([0.2, -0.3])[:cavities],
     )
-    pulse = adc.ReadoutPulse(5, 65, 0.8 + 0.2j, 6.007, 0.2)
-    grid = adc.SampleGrid(np.array([17.4]), 6.003, 0.1)
-    event = adc.ReadoutEvent((pulse,), (grid,))
-    content = adc.ReadoutBatch(readout_model, ((event,),), np.array([0]))
-    chain = adc.ProjectionChain(np.array([0.0, 1.0, 0.0]), ())
+    events = tuple(
+        adc.ReadoutEvent(
+            (adc.ReadoutPulse(origin + 5, origin + 65, 0.8 + 0.2j, 6.007, 0.2),),
+            (adc.SampleGrid(np.array([origin + 17.375]), 6.003, 0.1),),
+        )
+        for origin in (0.0, 4e5)
+    )
+    content = adc.ReadoutBatch(readout_model, (events,), np.array([0]))
+    chain = adc.ProjectionChain(np.array([0.0, 1.0, 0.0]), (np.eye(3),))
     identity = SamplingIdentity(52)
-    # One noiseless sample has the same receiver units as the raw sum.
+    # Equal emitted ages do not imply equal demodulation phases. Center the
+    # second event's noiseless shot at the boundary in its own absolute frame.
     center = adc.sample_traces(chain, {0: content}, reps=1, identity=identity)
-    iq = center.channels[0].iq[0, 0, 0]
+    iq = center.channels[0].iq[0, 1, 0]
     boundary = np.floor(iq) + 0.5
     for delta in (-1e-12, 0.0, 1e-12):
         receiver = replace(readout_model.receiver, offset=boundary + delta - iq)
@@ -500,8 +505,9 @@ def test_flat_raw_preserves_no_jump_iq_at_half_integer_boundaries(cavities):
         # A second observer uses the general raw sum without changing the paths.
         two = adc.PreparedRawShots(chain, {0: shifted, 1: shifted}, reps=1)
         expected = two.bind(identity).materialize(1, 0)[0]
-        assert_array_equal(one.bind(identity).materialize(1, 0)[0], expected)
-        assert_array_equal(expected[0, 0], np.rint(boundary + delta))
+        actual = adc.RawPlanOwner().bind(one, identity).materialize(1, 0)[0]
+        assert_array_equal(actual, expected)
+        assert_array_equal(expected[0, 1], np.rint(boundary + delta))
 
 
 def test_owned_chain_raw_matches_direct_rounds_after_batch_changes():
