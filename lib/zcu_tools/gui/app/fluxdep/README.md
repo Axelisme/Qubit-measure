@@ -51,8 +51,8 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 | --- | --- |
 | J1 資料可用性 | 在 Spectra 載入並預覽 OneTone 或 TwoTone HDF5。 |
 | J2 對齊 | 在 Spectra → Align 用 LinePicker 定線。第一次打開發布初始對齊。移線、Swap Lines、Auto Align 或 Undo 改線時，立即發布。 |
-| J3 採樣 | 在 Spectra → Sample，OneTone 第一次打開就發布預設門檻的峰，調門檻或 Undo 就重發；TwoTone 用筆刷調整自動採點，再按 Finish 發布。不必先對齊。 |
-| J6 剔除 | 在 Fit → Filter 打開跨譜 Selector。對有點且還沒有遮罩的譜先發布全選。筆刷、整譜選取或擦除、Min distance 和 Undo 直接發布變更。每張有點的譜都有遮罩後才解鎖 Search。 |
+| J3 採樣 | 在 Spectra → Sample，OneTone 第一次打開就發布預設門檻的峰。拖曳 Threshold 時只預覽，放開時提交；鍵盤改值或 Undo 則立即提交；TwoTone 用筆刷調整自動採點，再按 Finish 發布。不必先對齊。 |
+| J6 剔除 | 在 Fit → Filter 打開跨譜 Selector。對有點且還沒有遮罩的譜先發布全選。拖曳 Min distance 時只預覽，放開時提交。鍵盤改值、放開筆刷、整譜選取或擦除、Undo 都立即提交。每張有點的譜都有遮罩後才解鎖 Search。 |
 | J4 躍遷假設與搜尋 | 在 Fit → Search 指定資料庫、參數範圍及 transitions，以採樣及篩選的點搜尋 EJ／EC／EL。 |
 | J5 驗收 | 在 Fit → Show 看結果疊圖，配合 Search 頁的診斷圖判讀。工具驗證通過不等於物理校準正確。 |
 

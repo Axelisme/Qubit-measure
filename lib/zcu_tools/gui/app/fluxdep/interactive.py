@@ -455,9 +455,11 @@ class FluxDepInteractiveOwner:
     def begin_line_pick(self, name: str) -> LinePickContext:
         """Reuse a named context or open captured-input device-axis picking.
 
+        On first open without published alignment, seed the lines and publish
+        them to State with no source. Reusing a context or opening an already
+        aligned spectrum does not publish. OneTone fixes magnitude_only to True.
         InvalidInputError rejects unknown names. FailedPreconditionError rejects
-        a disposed owner. Seed inherits meaningful alignment;
-        OneTone fixes magnitude_only to True. Reentrant retirement that changes
+        a disposed owner. Reentrant retirement that changes
         context or spectrum/selection publications, or disposes the
         owner raises FailedPreconditionError and keeps the callback's result.
         RuntimeError rejects off-owner use.
@@ -521,7 +523,8 @@ class FluxDepInteractiveOwner:
         """Open/reuse sampling for the named spectrum, using its published type.
 
         Unknown names raise InvalidInputError. A disposed owner raises
-        FailedPreconditionError. Neither picker requires alignment.
+        FailedPreconditionError. Neither picker requires alignment. Only OneTone
+        writes to State on open, and only if no points result has been published.
         Return its actual OneTone/TwoTone context, retaining the same lifetime,
         replacement and owner-thread rules as the explicit picker entry points.
         """
@@ -534,8 +537,9 @@ class FluxDepInteractiveOwner:
     def begin_onetone_pick(self, name: str) -> OneTonePickContext:
         """Open OneTone picking from published peaks or detect at the default threshold.
 
-        The first open without a result publishes the initial peaks. Later opens
-        keep the same session and Undo. Unknown name raises InvalidInputError.
+        The first open without a points result publishes peaks and the threshold
+        state. Opening with a published result does not write to State. Reopening
+        keeps the same session and Undo. Unknown name raises InvalidInputError.
         Wrong type or a disposed owner raises FailedPreconditionError; off-owner
         access raises RuntimeError.
         """
@@ -591,9 +595,9 @@ class FluxDepInteractiveOwner:
         """Reuse a named TwoTone context or open native point picking.
 
         Unknown name raises InvalidInputError. Wrong type or a disposed owner
-        raises FailedPreconditionError. The draft has its own session and does
-        not close Align input. Off-owner use raises RuntimeError; invalid raw
-        data raises ValueError.
+        raises FailedPreconditionError. Opening does not publish to State. The
+        draft has its own session and does not close Align input. Off-owner use
+        raises RuntimeError; invalid raw data raises ValueError.
         """
         self._require_owner()
         if self._disposed:
@@ -667,9 +671,11 @@ class FluxDepInteractiveOwner:
         return PublicationReceipt(result, invalidated)
 
     def begin_cross_selection(self) -> CrossSelectionContext:
-        """Open the live Filter and publish full masks for new spectra with points.
+        """Open the live Filter and publish full masks for spectra missing one.
 
-        Reuse the same session and Undo, or seed from published masks and distance.
+        Only spectra with points need masks. If all such spectra already have a
+        mask, opening does not write to State. Reuse the same session and Undo,
+        or seed from published masks and distance.
         A disposed owner, an empty cloud or unaligned points raise
         FailedPreconditionError. Invalid grids raise ValueError; off-owner calls
         raise RuntimeError.

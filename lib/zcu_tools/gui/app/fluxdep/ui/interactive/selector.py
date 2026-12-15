@@ -19,6 +19,7 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
     CrossSelectionView,
     analyze_cross_selection,
     project_cross_selection,
+    set_cross_selection_distance,
 )
 from zcu_tools.analysis.fluxdep.stroke import (
     BrushMode,
@@ -104,8 +105,10 @@ class SelectorWidget(InteractiveMplWidget):
                 )
             )
         )
-        self._distance.valueChanged.connect(
-            lambda value: self._execute(
+        self.bind_commit_slider(
+            self._distance,
+            preview=self._preview_distance,
+            commit=lambda value: self._execute(
                 lambda: context.plugin.set_min_distance.execute(
                     context.session, value / 1000
                 )
@@ -226,6 +229,7 @@ class SelectorWidget(InteractiveMplWidget):
         cancel the app-owned context. Safe to repeat; reattach with a new widget.
         """
         self._detached = True
+        self._scope.close()
         self._generation += 1
         self._timer.stop()
         self._view = None
@@ -271,6 +275,9 @@ class SelectorWidget(InteractiveMplWidget):
             self._view = None
             self._vertices.clear()
             self._render_pointer()
+            with QtCore.QSignalBlocker(self._distance):
+                visible = min(self._observed.min_distance, self._distance.maximum() / 1000)
+                self._distance.setValue(round(visible * 1000))
             for control in self.findChildren(QtWidgets.QWidget):
                 control.setEnabled(False)
             return False
@@ -290,12 +297,14 @@ class SelectorWidget(InteractiveMplWidget):
             self._reproject_controls()
             self._status.setText(str(exc))
 
-    def _reproject_controls(self) -> None:
+    def _reproject_controls(self, *, keep_distance_preview: bool = False) -> None:
         state = self._context.session.snapshot()
         for slider, value in (
             (self._width, state.width),
             (self._distance, state.min_distance),
         ):
+            if slider is self._distance and keep_distance_preview and slider.isSliderDown():
+                continue
             blocked = slider.blockSignals(True)
             visible = min(value, slider.maximum() / 1000)
             slider.setValue(round(visible * 1000))
@@ -315,12 +324,23 @@ class SelectorWidget(InteractiveMplWidget):
             forward = self._context.session.can_undo()
             self._previous = None if forward else self._observed
         self._observed = state
-        self._reproject_controls()
+        self._reproject_controls(keep_distance_preview=not changed)
         if changed:
             self._schedule_preview()
         elif self._view is not None:
-            self._view = replace(self._view, state=deepcopy(state))
+            self._update_preview_tool(self._view, state)
             self._render()
+
+    def _update_preview_tool(
+        self, view: CrossSelectionView, state: CrossSelectionState
+    ) -> None:
+        self._view = replace(
+            view, state=replace(view.state, width=state.width, mode=state.mode)
+        )
+
+    def _preview_distance(self, _value: int) -> None:
+        if self._input_open():
+            self._schedule_preview()
 
     def _schedule_preview(self) -> None:
         self._generation += 1
@@ -344,6 +364,8 @@ class SelectorWidget(InteractiveMplWidget):
         generation = self._generation
         state = self._context.session.snapshot()
         previous = deepcopy(self._previous)
+        position = self._distance.sliderPosition()
+        dragging = position != self._distance.value()
 
         def current() -> bool:
             return (
@@ -356,7 +378,7 @@ class SelectorWidget(InteractiveMplWidget):
             if not current():
                 return
             # Tool-only updates do not rerun downsampling; display their latest fields.
-            self._view = replace(deepcopy(view), state=self._context.session.snapshot())
+            self._update_preview_tool(deepcopy(view), self._context.session.snapshot())
             self._render()
             kept = view.result.point_mask
             self._status.setText(
@@ -373,11 +395,13 @@ class SelectorWidget(InteractiveMplWidget):
         try:
             inputs = self._context.read_inputs()
             self._update_plot(inputs)
-            self._submit_preview(
-                lambda: project_cross_selection(inputs, state, previous=previous),
-                done,
-                error,
-            )
+            def compute() -> CrossSelectionView:
+                if dragging:
+                    proposed = set_cross_selection_distance(inputs, state, position / 1000)
+                    return project_cross_selection(inputs, proposed)
+                return project_cross_selection(inputs, state, previous=previous)
+
+            self._submit_preview(compute, done, error)
         except Exception as exc:
             # Submission failure is presentation-only; selection is already committed.
             logger.exception("Cross-selection preview submission failed")

@@ -10,6 +10,7 @@ from matplotlib.backend_bases import MouseButton, MouseEvent
 from qtpy import QtCore, QtWidgets
 from zcu_tools.analysis.fluxdep.cross_selection import CrossSelectionView
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
+from zcu_tools.gui.app.fluxdep.state import SELECTION_VERSION_KEY
 from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 from zcu_tools.gui.expected_error import FailedPreconditionError
 
@@ -137,6 +138,53 @@ def test_distance_and_width_controls_can_exceed_the_old_limit(
     driver.screenshot(tmp_path / "02-j6-wide-brush.png")
 
 
+def test_distance_drag_previews_until_release_and_undo_restores_start(
+    shown_selector: ComponentDriver, cross_controller, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    slider = "fluxdep.picker.min_distance"
+    status = "fluxdep.picker.status"
+    state = cross_controller.state
+    context = cross_controller.interactive.current_cross_selection()
+    assert context is not None
+    state.set_fit_result((5.0, 1.0, 0.5))
+    version = state.version.get(SELECTION_VERSION_KEY)
+    before = state.selection.min_distance
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
+    driver.screenshot(tmp_path / "01-distance-before-drag.png")
+
+    bounds = driver.observe(object_name=slider).bounds
+    assert bounds is not None
+    x, y, width, height = bounds
+    start = (x + 7, y + height // 2)
+    end = (x + width - 8, start[1])
+    with driver.hold_at(*start) as move:
+        move((x + width // 2, start[1]))
+        move(end)
+        assert state.version.get(SELECTION_VERSION_KEY) == version
+        assert not state.fit_stale_reasons
+        assert context.session.snapshot().min_distance == before
+        qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 1/4"))
+        driver.screenshot(tmp_path / "02-distance-held-preview.png")
+
+    assert state.version.get(SELECTION_VERSION_KEY) == version + 1
+    assert state.fit_stale_reasons
+    assert state.selection.min_distance > before
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 1/4"))
+    driver.screenshot(tmp_path / "03-distance-released.png")
+    driver.click("Undo")
+    assert state.selection.min_distance == before
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
+    driver.screenshot(tmp_path / "04-distance-undone.png")
+
+    version = state.version.get(SELECTION_VERSION_KEY)
+    with driver.hold_at(*start) as move:
+        move(end)
+        move(start)
+    assert state.version.get(SELECTION_VERSION_KEY) == version
+    assert not context.session.can_undo()
+
+
 def test_default_erase_perform_all_undo_and_clear_are_region_actions(
     shown_selector: ComponentDriver, tmp_path: Path
 ) -> None:
@@ -260,7 +308,17 @@ def test_teardown_rejects_stale_controls_and_late_preview_without_cancelling_own
     wait_for_debounce()
     job = jobs[-1]
     clear = control(widget, QtWidgets.QPushButton, "Clear")
-    widget.teardown()
+    widget.resize(1000, 700)
+    widget.show()
+    driver = ComponentDriver(widget)
+    bounds = driver.observe(object_name="fluxdep.picker.min_distance").bounds
+    assert bounds is not None
+    x, y, width, height = bounds
+    version = cross_controller.state.version.get(SELECTION_VERSION_KEY)
+    with driver.hold_at(x + 7, y + height // 2) as move:
+        move((x + width // 2, y + height // 2))
+        widget.teardown()
+    assert cross_controller.state.version.get(SELECTION_VERSION_KEY) == version
     job.on_done(job.compute())
     job.on_error(RuntimeError("late failure"))
     assert widget.preview_view() is None

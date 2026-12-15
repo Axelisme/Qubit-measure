@@ -15,10 +15,12 @@ painting happens on the Qt main thread, so a plain ``draw_idle`` is sufficient
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from matplotlib.backend_bases import Event, MouseEvent
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from qtpy.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from qtpy.QtWidgets import QHBoxLayout, QLabel, QSlider, QVBoxLayout, QWidget
 
 from zcu_tools.gui.lifetime import LifetimeScope
 
@@ -91,6 +93,23 @@ class InteractiveMplWidget(QWidget):
         control.setObjectName(picker_object_name(action))
         self.controls_layout.addWidget(label)
         self.controls_layout.addWidget(control)
+
+    def bind_commit_slider(
+        self,
+        slider: QSlider,
+        *,
+        preview: Callable[[int], None],
+        commit: Callable[[int], None],
+    ) -> None:
+        """Preview thumb moves; commit on release or a non-drag value change.
+
+        With tracking disabled, Qt keeps value() unchanged during dragging and
+        emits valueChanged only if the release changes it. Callbacks use the
+        slider's integer units. Block signals when restoring a committed value.
+        """
+        slider.setTracking(False)
+        self._scope.connect(slider.sliderMoved, preview)
+        self._scope.connect(slider.valueChanged, commit)
 
     def _disconnect_canvas(self, connections: tuple[int, ...]) -> None:
         for connection in connections:

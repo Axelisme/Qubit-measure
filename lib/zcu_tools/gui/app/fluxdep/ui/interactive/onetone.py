@@ -9,7 +9,11 @@ import numpy as np
 from numpy.typing import NDArray
 from qtpy import QtCore, QtWidgets
 
-from zcu_tools.analysis.fluxdep.onetone import analyze_onetone_pick
+from zcu_tools.analysis.fluxdep.onetone import (
+    OneTonePickState,
+    analyze_onetone_pick,
+    pick_onetone_state,
+)
 from zcu_tools.gui.app.fluxdep.interactive import OneTonePickContext
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
@@ -42,8 +46,10 @@ class OneToneWidget(InteractiveMplWidget):
         self._redraw_timer.timeout.connect(self.redraw)
         self._threshold_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self._threshold_slider.setRange(0, 10_000)
-        self._threshold_slider.valueChanged.connect(
-            lambda value: self._execute(
+        self.bind_commit_slider(
+            self._threshold_slider,
+            preview=self._preview_threshold,
+            commit=lambda value: self._execute(
                 lambda: context.plugin.set_threshold.execute(
                     context.session, value / 100
                 )
@@ -59,6 +65,7 @@ class OneToneWidget(InteractiveMplWidget):
         self._info.setObjectName(picker_object_name("status"))
         self._info.setWordWrap(True)
         self.controls_layout.addWidget(self._info)
+        self._committed = context.session.snapshot()
         self._unsubscribe = context.session.subscribe(self._show_committed)
         self._show_committed()
 
@@ -68,6 +75,7 @@ class OneToneWidget(InteractiveMplWidget):
         try:
             self._context.session.ensure_input_open()
         except FailedPreconditionError:
+            self._present_committed()
             for control in (self._threshold_slider, self._undo):
                 control.setEnabled(False)
             return False
@@ -88,20 +96,32 @@ class OneToneWidget(InteractiveMplWidget):
             self._info.setText(str(exc))
 
     def _show_committed(self) -> None:
-        if self._detached:
-            return
-        state = self._context.session.snapshot()
-        self._plot.show_state(state)
-        self._threshold_slider.blockSignals(True)
-        visible = min(state.threshold, self._threshold_slider.maximum() / 100)
-        self._threshold_slider.setValue(round(visible * 100))
-        self._threshold_slider.blockSignals(False)
         if self._input_open():
+            self._committed = self._context.session.snapshot()
+            self._present_committed()
             self._undo.setEnabled(self._context.session.can_undo())
+
+    def _present_committed(self) -> None:
+        with QtCore.QSignalBlocker(self._threshold_slider):
+            visible = min(self._committed.threshold, self._threshold_slider.maximum() / 100)
+            self._threshold_slider.setValue(round(visible * 100))
+        self._show_state(self._committed)
+
+    def _preview_threshold(self, value: int) -> None:
+        if not self._input_open():
+            return
+        state = self._committed
+        if value != self._threshold_slider.value():
+            state = pick_onetone_state(self._context.plugin.inputs, value / 100)
+        self._show_state(state)
+
+    def _show_state(self, state: OneTonePickState) -> None:
+        self._plot.show_state(state)
         self._info.setText(
             f"Threshold: {state.threshold:g}, points: {len(state.peak_indices)}"
         )
-        self._redraw_timer.start()
+        if not self._redraw_timer.isActive():
+            self._redraw_timer.start()
 
     def get_result(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Return committed native device/GHz points, including an empty result."""
@@ -115,6 +135,7 @@ class OneToneWidget(InteractiveMplWidget):
         if self._detached:
             return
         self._detached = True
+        self._scope.close()
         self._redraw_timer.stop()
         self._unsubscribe()
         for control in (self._threshold_slider, self._undo):
