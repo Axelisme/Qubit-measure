@@ -8,11 +8,11 @@
 
 有編號的正文標題用 `NNNN — 標題`，無編號的草稿與退役提案保留原標題。狀態只記在 YAML frontmatter；日期以原文為準，不用入庫日期代替裁定日。
 
-程式碼註解與記憶檔以 `ADR-NNNN` 引用。引用另一篇 ADR 的特定規則時連到該節。節名保持穩定；必須更名時，同批更新入鏈。ADR 規定 package 依賴方向時，必須有 `.importlinter` contract 檢查；[`.importlinter` 代號與禁止方向的寫法](../documentation.md#每種事實只寫在一處)見文件規範。
+程式碼註解與記憶檔以 `ADR-NNNN` 引用。引用另一篇 ADR 的特定規則時連到該節。節名保持穩定；必須更名時，同批更新入鏈。ADR 規定 package 依賴方向時，必須有 `.importlinter` contract 檢查；[`.importlinter` 正文應列哪些資料](../documentation.md#每種事實只寫在一處)見文件規範。
 
 ## 模組分層與組合根
 
-- [0072 — 框架、實驗室與組合根的依賴方向](0072-module-boundaries.md)：查新程式碼的 package 定位、lab 與框架的依賴方向，以及模擬子模塊的 import 邊界。
+- [0072 — 框架、實驗室與組合根的依賴方向](0072-module-boundaries.md)：查新程式碼的 package 定位、lab 與框架的依賴方向，以及模擬子模塊的 import 邊界；[可執行投影](0072-module-boundaries.md#可執行投影)列 import contract 代號與方向。
 
 ## 並行、操作與應用生命週期
 
@@ -86,21 +86,21 @@
 - [演化算法的剩餘共用浴遷移](draft/evolution-routing-and-bath.md)：查留用 family 接上共同浴的條件與順序。
 - [GUI 訂閱端的事件收合](draft/remote-event-coalescing.md)：同 tick 的畫面更新如何去重。
 - [共用 shutdown 逾時與 quiescence](draft/shutdown-quiescence.md)：關閉逾時的處置與無 handle 工作的清理證據。
-- [GUI 裝置斷線與 factory 清理](draft/gui-device-disconnect.md)：registry 與 ResourceManager 待實作的關閉分工。
+- [GUI 連線失敗與 factory 清理](draft/gui-device-disconnect.md)：查連線失敗時 registry 和 GUI factory 的清理責任；不涵蓋一般斷線。
 - [Timeline 迴圈的 Continue／Break](draft/control-flow-completeness.md)：跳過本輪剩餘步驟與離開迴圈的設計。
 
 原模擬環境草稿有[後繼文件導覽](draft/simulation-environments.md)，串起環境組裝、編譯交接、讀出、演化與驗證的現行規則，並保留早期 FTF 原型的連結。
 
 ## 退役
 
-以下按舊題名查歷史設計，不是現行契約。查現行做法先用上方的主題索引。部分條目有接替連結；更完整的接替脈絡見各歷史文件。
+以下按編號或主題查歷史設計，不是現行契約。查現行做法先用上方的主題索引。部分條目有接替連結；更完整的接替脈絡見各歷史文件。
 
 - [0001 — Domain guard 與 OperationLease 分離](retired/0001-permit-lease-typed-guard.md)：現行[領域放行與 lease](0066-operation-lifecycle.md#問題與決策)。
-- [0002 — 並發感知與 Operation handle](retired/0002-version-table-async-handle-off-main.md)：現行[資源版本](0088-gui-state-owner-and-versions.md#資源版本表)、[RPC 等待](0068-remote-transport.md#method-與一致性)與[操作終局](0066-operation-lifecycle.md#取消與互動)。
+- [0002 — 並發感知：資源版本表與 off-main blocking handler](retired/0002-version-table-async-handle-off-main.md)：現行[資源版本](0088-gui-state-owner-and-versions.md#資源版本表)、[RPC 等待](0068-remote-transport.md#method-與一致性)與[操作終局](0066-operation-lifecycle.md#取消與互動)。
 - [0003 — Shutdown coordinator](retired/0003-shutdown-coordinator-and-registry-cancel.md)：現行[共用關閉回呼與 Measure 留窗分工](0066-operation-lifecycle.md#shutdown-與-device-資源)。
 - [0004 — Service dependency three questions](retired/0004-service-dependency-three-questions.md)：現行 [Service 的查詢、命令與事件](0067-gui-application.md#session狀態與協作)。
 - [0005 — Service roles](retired/0005-service-roles-ddd-hexagonal.md)：現行 [Session 與 Service 協作](0067-gui-application.md#session狀態與協作)。
-- [0006 — Single ml/md write authority](retired/0006-single-ml-md-write-authority.md)
+- [0006 — ModuleLibrary／MetaDict 的單一寫入權](retired/0006-single-ml-md-write-authority.md)：查舊寫入規則及現行分工的入口。
 - [0007 — Device state lives in State](retired/0007-device-state-to-state-ssot.md)
 - [0009 — Spec/Value fluent + LiteralSpec lock](retired/0009-spec-value-fluent-and-literal-lock.md)
 - [0010 — Complete value tree](retired/0010-value-tree-complete-none-for-empty.md)
@@ -144,7 +144,7 @@
 - [0049 — Lazy push](retired/0049-subscriber-aware-lazy-push.md)
 - [0050 — Canonical cfg binding paths](retired/0050-canonical-cfg-binding-paths.md)
 - [0051 — Program cfg shape catalog](retired/0051-canonical-program-cfg-shape-catalog.md)
-- [0052 — Event attribution](retired/0052-event-meta-and-frontend-attribution.md)
+- [0052 — Event meta 與多前端 attribution](retired/0052-event-meta-and-frontend-attribution.md)：查舊事件歸因設計、接替規則與事件收合草稿。
 - [0053 — Owner scheduler seam 與 hardware gate presence](retired/0053-owner-scheduler-and-gate-presence.md)：現行[排程](0088-gui-state-owner-and-versions.md#ownerscheduler-port)、[佔用](0066-operation-lifecycle.md#hardware-gate-presence)與[完成事件](0067-gui-application.md#adapter-capability-與事件)。
 - [0054 — Resonance multiplicative amplitude background](retired/0054-resonance-multiplicative-amplitude-background.md)
 - [0055 — Route-scoped resonator electrical delay](retired/0055-route-scoped-resonator-electrical-delay.md)
@@ -155,7 +155,7 @@
 - [0060 — Measure agent interface](retired/0060-measure-agent-interface-shared-gui-view.md)
 - [0061 — Measure interactive plugin session](retired/0061-measure-interactive-plugin-session.md)
 - [0077 — Numerical candidates、plan ownership 與 checked replay](retired/0077-numerical-plans-and-replay.md)：現行[演化公開介面](0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)與[選路分工](0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)。
-- [Domain guard 的 typed Permit proof](retired/typed-permit-proof.md#現況)：退役 ADR-0001 的 Permit proof 摘錄。
+- [移除 Domain guard 的 typed Permit](retired/typed-permit-proof.md#現況)：查退役 ADR-0001 當時如何改用直接檢查。
 - [Operation handle 舊模型](retired/operation-handle.md#2-operation-handle歷史設計)：退役 ADR-0002 的 handle 摘錄。
 - [Cfg 編輯模型的局部取代範圍](retired/cfg-editing-replacement-scope.md#局部取代範圍)：原 ADR-0065 的編輯規則由 [ADR-0079](0079-form-field-transitions.md#決策狀態與問題)接替。
 - [Measure 表單推導的局部取代範圍](retired/measure-form-derivation-replacement-scope.md#局部取代範圍)：原 ADR-0073 的編輯規則由 [ADR-0079](0079-form-field-transitions.md#決策狀態與問題)接替。
