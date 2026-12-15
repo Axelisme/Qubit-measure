@@ -29,6 +29,6 @@ basis:
 
 只訂引用規則，仍不能從失敗列辨認某一個零的含義。[Acquire wall 討論末尾 2026-11-22 的後記](2026-11-16-acquire-wall-analysis.md)記錄如何區分未到階段與正常返回的不需階段；[family 量表的共用計時討論](2026-11-16-shared-simulator-measurement.md)是保留實測零的先例，不是 acquire writer 的契約。裁決也沿用 [ADR-0078〈模擬器的測試與量測分層〉](../adr/0078-evolution-module-boundary.md) 的量測範圍，不拿小型 profile 代替整列重測。
 
-當時沒有回填歷史零、訂通用戳記或新增 freshness gate。若同類事件再發生，就加固定戳記及檢查腳本，列出量測後碰過受測路徑的提交。各讀取端拒讀舊值的比對成本最高，因為各端的判準不同：Run 續跑比 commit 與 fixture，family 表比場景 fingerprint。
+當時沒有回填歷史零、訂通用戳記或新增 freshness gate。若同類事件再發生，就加固定戳記及檢查腳本，列出量測後碰過受測路徑的提交。各讀取端拒讀舊值的比對成本最高，因為各端的判準不同：Run 續跑比 commit 與 fixture，[family 表](../../tools/README.md#engine-family-pareto-table)比場景 fingerprint。
 
 原始收據、調查及問答未入庫，也沒有把缺收據的人工成本換成耗時。寫入端的欄位契約見[共用 acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)；讀取這些欄位及續跑時比對版本與輸入的方式見 [Run 牆鐘工具](../../tools/README.md#實驗-run-牆鐘)。

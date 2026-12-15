@@ -30,7 +30,7 @@ basis:
 
 若不分來源全域取模，具名 MG12 ADC3 的 7079.6527 MHz 與 7189.9614 MHz 參考相差 −110.31 MHz，已超過 PFB 的 `f_dds/2`（19.2 MHz）。當時比較的 5520／5520 個具名 IQ 分量因而改變。單將 6000 MHz 換成 folded 1084.8 MHz、仍用絕對時間解調，在另一次對照也使 36 個複數樣點轉了 257.14°，72／72 個 I/Q 分量不等，旋轉隨 trigger tick 變。兩項是當時固定對照，不是硬體量測；原收據無法核對各自的執行 commit。相位仍採 [ADC 的絕對 shot-time 原點](../../lib/zcu_tools/simulate/adc/README.md)，硬體 phase epoch、reset 或 trigger 到首樣點相位沒有 RTL 或實測證據，因此沒有模擬。時基與具名來源見 [ADR-0084〈取捨與範圍〉](../adr/0084-simulation-integer-time-base.md)。
 
-使用者最初不採編譯時拒絕，因為擔心非等距 one-tone table sweep 會失去具名來源。這個理由後來由同日回歸測試排除，見上列接替紀錄。
+使用者最初不採編譯時拒絕，因為擔心非等距 one-tone table sweep 會失去具名來源。同日回歸測試排除了這個理由，見[拒絕 raw 字的接替裁決](2026-11-21-raw-adc-word-reject.md#為什麼改判)。
 
 ## 怎麼避免假接線與漏訊號
 
@@ -44,6 +44,6 @@ basis:
 
 原樹僅跑一次 chain_length，250 秒期限發出取消時在 projective evolution，每步 24 態、14／15／15 次投影。沒看到 Run 終態，程序以 exit 134 結束，沒有三點端到端結果。原收據未入庫，執行 commit 無法單獨核對。
 
-最終樹的 0.2／1.2／2.2 µs 三點都通過離線編譯；0.2 µs 被當時守門拒絕，其餘通過規劃。兩個 heralded 實驗的 14 份離線 timeline 也通過，幾何與原輸出相同。這不證明最短窗正確或 Run 完成。Projective 成本也不能由輸入尺寸直接推出，所以 E2E 改排落地後的第 6 步排他重測，沿用牆鐘工具的單列期限與 stack dump。當時預期 0.2 µs 為 `run_failed`，其餘點的耗時待定位，均不是實測結果。
+最終樹的 0.2／1.2／2.2 µs 三點都通過離線編譯；0.2 µs 被當時守門拒絕，其餘通過規劃。兩個 heralded 實驗的 14 份離線 timeline 也通過，幾何與原輸出相同。這不證明最短窗正確或 Run 完成。Projective 成本也不能由輸入尺寸直接推出，所以 E2E 改排落地後的第 6 步排他重測，沿用[牆鐘工具的單列期限與 stack dump](../../tools/README.md#實驗-run-牆鐘)。當時預期 0.2 µs 為 `run_failed`，其餘點的耗時待定位，均不是實測結果。
 
 以下是模組分工的依據，不是本次驗收或排他重測的收據。見 [ADR-0072 的封閉 simulate 邊界](../adr/0072-module-boundaries.md)、[ADR-0078〈模擬器不替使用者擋實驗參數〉的 receiver-only 與舊守門裁定](../adr/0078-evolution-module-boundary.md)與 [ADR-0083〈Timeline 只存結尾，與 reference 分開〉的 ADC 時序](../adr/0083-program-macros-and-timelines.md)。

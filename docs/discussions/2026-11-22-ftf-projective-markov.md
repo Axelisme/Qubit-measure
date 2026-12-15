@@ -54,4 +54,4 @@ Compact 直取由 designer 代裁，使用者未覆核。ADC 從同一次 flow d
 
 ## 依據
 
-Frontmatter 分別記早期成因調查、凍結的遷移與參考候選，以及交付前的程式版本。原始工作檔未入庫；本文保留判讀所需的數字與限制。這批適用的縮樣門檻與補驗時序見[當時的時間門檻與驗證成本](2026-11-22-simulator-speed-first-verification.md)；隔日另改以[逐點速度門檻](2026-11-23-simulator-speed-per-point.md)驗掃描。
+Frontmatter 分別記早期成因調查、凍結的遷移與參考候選，以及交付前的程式版本。原始工作檔未入庫；本文保留判讀所需的數字與限制。歷史比較的範圍另見 [FTF 的遷移證據摘要](../../lib/zcu_tools/simulators/ftf/environment/README.md#projective-migration-evidence)。這批適用的縮樣門檻、補驗時序及 FTF 為何可先交付，見[當時的時間門檻與驗證成本](2026-11-22-simulator-speed-first-verification.md)；隔日另改以[逐點速度門檻](2026-11-23-simulator-speed-per-point.md)驗掃描。
