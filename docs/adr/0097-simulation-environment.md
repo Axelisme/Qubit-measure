@@ -54,7 +54,7 @@ Truth 與 debug capture 不進 Run、Labber、MCP 或 GUI。量測 agent 從 I/Q
 
 **規則。** FTF 使用合作式取消。以正常參數下相鄰查詢的工作區段不超過 5 秒為放置檢查點的目標；不設強制 timeout 或延遲 gate。環境推進投影鏈時查詢，Evolution 在自己的規劃與執行邊界查詢，binding 在 pacing 等待時查詢。只有當輪必須交付 raw 時，ADC 才借用該輪取消查詢，見 [ADR-0094](0094-simulation-readout.md#integrated-raw)〈Integrated raw〉。發佈、入帳與已完成輪的保留由 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)規定。
 
-[FTF Cooperative Stop](../../lib/zcu_tools/simulators/ftf/environment/README.md#cooperative-stop)列實作接點及冷快取等覆蓋限制。局部檢查不證明端到端時延；啟動準備等待沒有 Stop 查詢，冷 raw 的區段也可能超過目標。
+[FTF Cooperative Stop](../../lib/zcu_tools/simulators/ftf/environment/README.md#cooperative-stop)列實作接點及冷快取等覆蓋限制。改用投影鏈前的非排他診斷未達整體目標，當次改用投影鏈後未重新量端到端。局部檢查不證明端到端時延；啟動準備等待沒有 Stop 查詢，冷 raw 的區段也可能超過目標。
 
 **依據。** 使用者 2026-11-21 裁定設計目標，見[為何不用強制上限](../discussions/2026-11-21-ftf-stop-checkpoints.md)。具體檢查點與覆蓋清單由 designer 代裁，使用者未覆核；當輪必要 raw 的取消與發佈條件由使用者 2026-11-22 覆核，見[必要 raw 與 Stop 的討論](../discussions/2026-11-21-required-raw-stop-publication.md)。
 

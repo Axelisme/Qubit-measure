@@ -14,11 +14,11 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 演化不內建讀出，不必揭露積分步給 ADC。Density 到 I/Q 的環境交接見 [ADR-0094〈固定訊號契約與重現〉](0094-simulation-readout.md#固定訊號契約與重現)。
 
-**依據。** 使用者 2026-10-15 裁定演化與 ADC 是環境分別呼叫的工具，2026-10-18 裁定公開黑盒，2026-11-12、11-16 裁定選路診斷。為何查詢與演化分開驗，見[當時的分層取捨](../discussions/2026-11-15-simulator-test-measurement-layering.md)；現行測法見 [ADR-0096 的分層驗證](0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)。使用者 2026-12-03、12-06 裁定顯式選路與呼叫端的壽命控制。
+**依據。** 環境接上演化和 ADC 的數值介面，見 [ADR-0094〈固定訊號契約與重現〉](0094-simulation-readout.md#固定訊號契約與重現)。使用者 2026-10-18 裁定公開黑盒，2026-11-12、11-16 裁定選路診斷。為何查詢與演化分開驗，見[當時的分層取捨](../discussions/2026-11-15-simulator-test-measurement-layering.md)；現行測法見 [ADR-0096 的分層驗證](0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)。使用者 2026-12-03、12-06 裁定顯式選路與呼叫端的壽命控制。
 
 ## 環境掌握語意，routing helper 提供預設選路
 
-**規則。** 環境用接線、波形與物理量組裝數值批次，必要時接手個別段落的選路。共用判斷只有在數個環境都需要，且能用中性數值表達時才移入 `simulate.routing`。引擎與共用 helper 不猜硬體架構；選路、精度與維度也不依實驗名、脈衝名或推測的實驗類型切換。同一實驗可能用不同接線和波形完成。環境設定誤差預算，實驗 cfg、GUI、MCP 不另開精度入口。按物理輸入或直接比對數值選路、截斷維度仍可用。各候選共用場景預算的驗證方式見 [ADR-0096〈歷史控制與精度驗收〉](0096-simulation-validation.md#歷史控制與精度驗收)。
+**規則。** 環境用接線、波形與物理量組裝數值批次，必要時接手個別段落的選路。共用判斷只有在數個環境都需要，且能用中性數值表達時才移入 `simulate.routing`。中性呼叫端也需要預設選路，因此不把它放在 `simulators`，也不為逐段指令另開環境 hook。引擎與共用 helper 不猜硬體架構；選路、精度與維度也不依實驗名、脈衝名或推測的實驗類型切換。同一實驗可能用不同接線和波形完成。環境設定誤差預算，實驗 cfg、GUI、MCP 不另開精度入口。按物理輸入或直接比對數值選路、截斷維度仍可用。各候選共用場景預算的驗證方式見 [ADR-0096〈歷史控制與精度驗收〉](0096-simulation-validation.md#歷史控制與精度驗收)。
 
 **依據。** 使用者 2026-11-18、11-30、12-03 裁定。[FTF 動態維度的預算與門檻](../discussions/2026-11-18-ftf-dynamic-dimension.md#預算與落地門檻)用不同接線做 CZ 的例子說明為何不能猜實驗種類。
 
@@ -58,7 +58,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **規則。** 有損耗漂移時，每次 acquire 只取一份有效損耗，該次的點和輪共用。損耗無關的結構、可重用的完整 preparation 由呼叫端管理。Rates、傳播結果和完整 preparation 不跨不同損耗重用。`Engine` 留跨次的選路事實供重用檢查，不持有跨 evolve 的數值 preparation 或 exact result。只在 acquire 之間可能命中，不是保留一個沒有同次命中的快取層的理由。
 
-同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。共用資料由數值 owner 管理，容量有上限，不晚於 acquire 結束退役，不共用抽樣結果、RNG 或 noise。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)；模組的重建與退役方式見 [FTF 漂移時整份 preparation 重建](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)及 [single 保留損耗無關結構](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)。
+同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，須由該數值的 owner 依本身的精度契約證明等價。共用資料由數值 owner 管理，容量有上限，不晚於 acquire 結束退役，不共用抽樣結果、RNG 或 noise。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)；模組的重建與退役方式見 [FTF 漂移時整份 preparation 重建](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)及 [single 保留損耗無關結構](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)。
 
 **依據。** 使用者 2026-10-27 裁定支援損耗漂移並移除用不到的快取；FTF 的重建策略為同日 advisor 代裁，使用者未覆核（Git `257e8cc3a`）。使用者 2026-11-23 裁定暫存單次 preparation 的探針證明，2026-12-15 裁定確定性共用不限 ADC。
 
