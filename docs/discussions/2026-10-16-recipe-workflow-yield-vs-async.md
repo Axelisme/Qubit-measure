@@ -24,7 +24,7 @@ basis:
 
 10-12 的分層討論先定[由誰選介入點](2026-10-12-agent-interface-layers.md#討論中使用者的判斷與修正)，也指出[舊 workflow 的 yield 只能等 runtime](2026-10-12-agent-interface-layers.md#留下的問題)。
 
-使用者把腳本交出資訊、等待 agent 或人判斷、收到答案後繼續，比作非同步 I/O。他指出 `Generator[Y, S, R]` 的每個 yield 共用一種 send 型別，effect 還得由 driver 解讀。他也問 agent 或人能否依 liveplot 主動送訊息給腳本。
+使用者把腳本交出資訊、等待 agent 或人判斷、收到答案後繼續，比作非同步 I/O。使用者指出 `Generator[Y, S, R]` 的每個 yield 共用一種 send 型別，effect 還得由 driver 解讀。使用者也問 agent 或人能否依 liveplot 主動送訊息給腳本。
 
 以討論時的 commit 計，`zcu_lab/recipes/` 的 11 個 recipe 有 32 處 yield。它們交出 `RunOperation`、`AnalyzeOperation` 或 `WritebackQuestion`，卻都只收 `RecipeDelivery` tuple。11 個檔案重複寫 `assert isinstance(run, RecipeRun)`。Driver 在各 execution 的 daemon thread 以 `send`、`throw` 推進；等回答用 `Condition.wait_for`，不把 generator 存起來或留待另一個 MCP 呼叫推進。
 

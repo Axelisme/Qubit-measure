@@ -32,7 +32,7 @@ basis:
 
 ## 討論中使用者的判斷與修正
 
-使用者最初把 L1 說成可以途中介入的多步流程，把 L2 說成只控制輸入和接受輸出的整體。他接著指出，recipe 的互動分析也需要中途交接。最後的區別是 L1 由 agent 決定何時介入，L2 由 recipe 在宣告處用 yield 交接。L3 workflow 當時也選 yield。
+使用者最初把 L1 說成可以途中介入的多步流程，把 L2 說成只控制輸入和接受輸出的整體。使用者接著指出，recipe 的互動分析也需要中途交接。最後的區別是 L1 由 agent 決定何時介入，L2 由 recipe 在宣告處用 yield 交接。L3 workflow 當時也選 yield。
 
 [推導規則留在各個 owner](../adr/0075-agent-interface-layers.md#自動推導的-owner)，包括 workflow、recipe 或生成初值的 GUI adapter。不抽成一份前端無關的規則，因為那會迫使三者共用定義。無人答覆時，先停在 yield 等待，不預設答案也不跳過。當時 L0 的限制只是 MEASUREMENT 角色的操作要求，不是程式驗證，需要時才另做強制機制。QCA 只供比較，使用者要求不把它寫進 ADR。
 

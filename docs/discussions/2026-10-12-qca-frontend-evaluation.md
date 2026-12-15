@@ -29,7 +29,7 @@ Web backend `server.py` 使用 FastAPI 與基於 LangGraph 的 `deepagents==0.5.
 
 ## 兩種接法都沒有採用
 
-整套改用 QCA 會先失去原本的儀器保證，因此討論轉向保留本 repo 的執行和存檔邊界。使用者不願侵入性修改 QCA，也否決另加一個實驗來補寫回；他關心的是實驗之間怎麼傳參數以及存檔怎麼對齊。
+整套改用 QCA 會先失去原本的儀器保證，因此討論轉向保留本 repo 的執行和存檔邊界。使用者不願侵入性修改 QCA，也否決另加一個實驗來補寫回；使用者關心的是實驗之間怎麼傳參數以及存檔怎麼對齊。
 
 **接 QCA 的 script。** 只寫實驗 core 不夠。方案是在 QCA `scripts/` 放只用標準函式庫的 stub，轉進本 repo 的 uv 環境；無頭 host 仿 `NotebookAdapter` 執行 prepare、run、analyze、save，再把結果投影成 QCA 的 `dict` 回傳。Core 不變；當時 GUI adapter 和 MCP recipe 都是實驗 adapter，這個方案會為每種實驗再加 QCA adapter，使用者認為平坦參數可沿用 MCP recipe 的宣告方式，再從 QCA adapter 的宣告產生 stub。當時比較的既有 host 是 GUI、`NotebookAdapter` 和 MCP。擬新增的無頭 host 還需要 `PlotHost`，當時只有 `QtPlotHost`、`NotebookPlotHost`。
 
@@ -39,7 +39,7 @@ Web backend `server.py` 使用 FastAPI 與基於 LangGraph 的 `deepagents==0.5.
 
 **接 measure-gui MCP。** 改 QCA 的 `server.py` 用 `langchain-mcp-adapters`，可保留 GUI 的儀器保證。評估時依 adapter 文件判斷 `MultiServerMCPClient` 預設每次呼叫開新 session；未記文件版本，也未在本機驗證。這會讓舊的 seen guard 和 execution ID 失效，方案要用 FastAPI lifespan 留住 session，還要手動將 MCP server instructions 搬入並重寫 system prompt。
 
-這樣只剩瀏覽器聊天、換模型和 Knowledge 面板。Experiments、Apparatus 面板、`lab` 歷史查詢和 `vlm_inspect` 都用不到；聊天也不顯示工具回圖，因為 `server.py` 用 `str(msg.content)` 顯示工具結果。使用者指出 Claude 與 Codex 桌面 app 已支援 MCP，因此無須為聊天或換模型導入 QCA Web UI，也不必要求使用者用終端機。他也指出進行中的[控制身份重構](../adr/0070-control-identity.md#問題與選擇)以單一 holder 取代 seen guard 與 `CfgRef`，可減輕模型負擔；重取控制權仍要先重讀狀態。
+這樣只剩瀏覽器聊天、換模型和 Knowledge 面板。Experiments、Apparatus 面板、`lab` 歷史查詢和 `vlm_inspect` 都用不到；聊天也不顯示工具回圖，因為 `server.py` 用 `str(msg.content)` 顯示工具結果。使用者指出 Claude 與 Codex 桌面 app 已支援 MCP，因此無須為聊天或換模型導入 QCA Web UI，也不必要求使用者用終端機。使用者也指出進行中的[控制身份重構](../adr/0070-control-identity.md#問題與選擇)以單一 holder 取代 seen guard 與 `CfgRef`，可減輕模型負擔；重取控制權仍要先重讀狀態。
 
 ## 當時未決
 
