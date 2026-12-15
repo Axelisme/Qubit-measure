@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 
 import numpy as np
 import pytest
 from matplotlib.backend_bases import MouseButton, MouseEvent
+from qtpy.QtCore import QPoint
 from qtpy.QtWidgets import QCheckBox, QLabel
 from zcu_tools.analysis.fluxdep.line_state import (
     FluxPickInputs,
@@ -18,6 +21,7 @@ from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidge
 from zcu_tools.gui.interactive.flux_pick import SharedFluxPickPlugin
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
+from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import (
     column_tops,
     picker_button,
@@ -84,6 +88,25 @@ def test_pointer_preview_does_not_commit_until_release(widget, context):
     assert context.session.undo() == before
 
 
+def test_visible_pointer_drag_pushes_close_lines_apart(widget, tmp_path: Path) -> None:
+    widget.resize(1100, 700)
+    widget.show()
+    ui = ComponentDriver(widget)
+    evidence = Path(os.environ.get("FLUX_PICK_EVIDENCE", str(tmp_path)))
+
+    def canvas_point(x: float) -> tuple[int, int]:
+        px, py = widget.figure.axes[0].transData.transform((x, 4.5))
+        canvas = widget.canvas
+        point = canvas.mapToGlobal(QPoint(round(px), canvas.height() - round(py)))
+        return point.x(), point.y()
+
+    ui.screenshot(evidence / "j2-drag-initial.png")
+    ui.drag_at(canvas_point(0.0), canvas_point(1.95))
+    status = ui.observe(object_name="fluxdep.picker.status")
+    assert status.text == "half flux: 1.90\ninteger flux: 2.00\nflux period: 0.20"
+    ui.screenshot(evidence / "j2-drag-pushed.png")
+
+
 def test_command_cancels_old_pointer_preview(widget, context):
     widget.on_press(_event(widget, "button_press_event", 0.0))
     widget.on_move(_event(widget, "motion_notify_event", 0.8))
@@ -97,7 +120,7 @@ def test_command_cancels_old_pointer_preview(widget, context):
 def test_teardown_detaches_view_without_closing_owner_session(widget, context):
     widget.teardown()
     widget.teardown()
-    context.plugin.actions.move.execute(context.session, ("half", 1.0))
+    context.plugin.actions.set_lines.execute(context.session, (1.0, 2.0))
     assert context.session.snapshot().flux_half == 1.0
     picker_button(widget, "swap").click()
     assert context.session.snapshot().flux_half == 1.0
@@ -127,7 +150,7 @@ def test_control_column_runs_settings_edits_status_then_finish(widget):
 
 
 def test_alignment_values_use_fixed_decimals(widget, context):
-    context.plugin.actions.move.execute(context.session, ("half", 0.5))
+    context.plugin.actions.set_lines.execute(context.session, (0.5, 2.0))
     lines = picker_control(widget, "status", QLabel).text().splitlines()
     assert [line.split(":")[0] for line in lines] == [
         "half flux",

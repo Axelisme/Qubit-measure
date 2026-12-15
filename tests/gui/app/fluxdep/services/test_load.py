@@ -123,7 +123,7 @@ def another_spectrum(spectrum_hdf5, tmp_path):
     return str(copyfile(filepath, tmp_path / "another.hdf5"))
 
 
-def test_load_spectrum_inherits_alignment(spectrum_hdf5, another_spectrum):
+def test_load_spectrum_inherits_close_alignment(spectrum_hdf5, another_spectrum):
     filepath, dev_values, _, _ = spectrum_hdf5
     st = FluxDepState()
     svc = LoadService(st)
@@ -131,15 +131,16 @@ def test_load_spectrum_inherits_alignment(spectrum_hdf5, another_spectrum):
     first = svc.load_spectrum(filepath, "OneTone", "bias")
     st.set_alignment(
         first,
-        alignment=AlignmentPublication(flux_half=1.0, flux_int=2.0, flux_period=2.0),
-        new_fluxs=st.spectrums[first].raw["dev_values"].copy(),
+        alignment=AlignmentPublication(
+            flux_half=1.0, flux_int=1.0625, flux_period=0.125
+        ),
+        new_fluxs=(dev_values - 1.0) / 0.125 + 0.5,
     )
 
     second = svc.load_spectrum(another_spectrum, "TwoTone", "bias", inherit_from=first)
     entry = st.spectrums[second]
-    assert (entry.flux_half, entry.flux_int, entry.flux_period) == (1.0, 2.0, 2.0)
-    # fluxs derived from inherited alignment: (dev - 1.0)/2.0 + 0.5
-    np.testing.assert_allclose(entry.raw["fluxs"], (dev_values - 1.0) / 2.0 + 0.5)
+    assert (entry.flux_half, entry.flux_int, entry.flux_period) == (1.0, 1.0625, 0.125)
+    np.testing.assert_allclose(entry.raw["fluxs"], (dev_values - 1.0) / 0.125 + 0.5)
 
 
 def test_load_rejects_unaligned_unseeded_inheritance_without_publication(

@@ -106,6 +106,8 @@ measure app 的 `FluxPickState`/plugin 共用數值計算，但 notebook 不建�
 
 全部使用 `matplotlib` + `ipywidgets`，呼叫後會在 notebook 顯示 GUI，
 呼叫 `.get_positions()` / `.get_cur_selected()` 拿結果（會自動 finish）。
+`InteractiveLines` 的兩條線若重合，`get_positions()` 拒絕結果並保留編輯畫面。
+近但不重合的位置可以完成，最小距離只用於拖線。
 
 | 類別 | 用途 | 輸入 | 輸出 |
 |---|---|---|---|

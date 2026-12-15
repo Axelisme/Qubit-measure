@@ -72,7 +72,7 @@ class FluxPickInputs:
 
     @property
     def min_distance(self) -> float:
-        """Minimum line separation in device-axis units (1% of axis span)."""
+        """Pointer drag separation in device-axis units (1% of axis span)."""
         return 0.01 * abs(float(self.dev_values[-1] - self.dev_values[0]))
 
 
@@ -85,19 +85,28 @@ class FluxPickAnalysis:
     flux_period: float
 
 
-def analyze_flux_pick(inputs: FluxPickInputs, state: FluxPickState) -> FluxPickAnalysis:
-    """Validate a terminal selection without mutating inputs or state.
-
-    Lines must meet the input axis's minimum separation. Invalid selections
-    raise ValueError; successful selections have twice their distance as period.
-    """
-    distance = abs(state.flux_int - state.flux_half)
-    if distance < inputs.min_distance:
+def require_distinct_lines(flux_half: float, flux_int: float) -> None:
+    """Raise ValueError unless both device-axis positions are finite and distinct."""
+    if not isfinite(flux_half):
+        raise ValueError("flux_half must be finite")
+    if not isfinite(flux_int):
+        raise ValueError("flux_int must be finite")
+    if flux_half == flux_int:
         raise ValueError("flux lines must remain separated")
+
+
+def analyze_flux_pick(inputs: FluxPickInputs, state: FluxPickState) -> FluxPickAnalysis:
+    """Return the terminal device-axis positions and twice their distance as period.
+
+    Raise ValueError for nonfinite or coincident lines. The captured inputs do
+    not constrain the separation. Neither argument is mutated.
+    """
+    del inputs
+    require_distinct_lines(state.flux_half, state.flux_int)
     return FluxPickAnalysis(
         flux_half=state.flux_half,
         flux_int=state.flux_int,
-        flux_period=2 * distance,
+        flux_period=2 * abs(state.flux_int - state.flux_half),
     )
 
 
@@ -218,10 +227,11 @@ def move_line(
 ) -> FluxPickState:
     """Return a candidate at ``position`` without changing ``state``.
 
-    Clamp against the other line to keep the specified minimum separation.
+    Push placements near, but not exactly on, the other line to the specified
+    separation. A zero minimum leaves the requested position unclamped.
     Conjugate moves translate both lines by the same effective displacement.
     Invalid roles, non-finite coordinates and invalid distances raise ValueError.
-    Frontends use this calculation for both preview and committed actions.
+    Callers validate the resulting pair before committing it.
     """
     if role not in ("half", "integer"):
         raise ValueError(f"unknown flux-line role: {role!r}")

@@ -22,7 +22,7 @@ from qtpy.QtWidgets import (
 )
 
 from zcu_tools.analysis.fluxdep.line_picker import TwoLinePicker
-from zcu_tools.analysis.fluxdep.line_state import FluxPickState
+from zcu_tools.analysis.fluxdep.line_state import FluxPickState, move_line
 from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.gui.app.measure.flux_pick_plugin import FluxPickPlugin
 from zcu_tools.gui.app.measure.ui.figure_tile import FigureTileCanvas
@@ -207,8 +207,16 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
         # Recalculate against the latest committed snapshot; preview artists
         # never supply the replacement state.
         try:
-            committed = self._plugin.actions.move.execute(self._session, (role, x))
-        except InvalidInputError as exc:
+            candidate = move_line(
+                self._session.snapshot(),
+                role,
+                x,
+                min_distance=self._plugin.inputs.min_distance,
+            )
+            committed = self._plugin.actions.set_lines.execute(
+                self._session, (candidate.flux_half, candidate.flux_int)
+            )
+        except (InvalidInputError, ValueError) as exc:
             self.cancel_preview()
             self._info.setText(str(exc))
             return
@@ -227,10 +235,9 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
         role = self._picker.selected_role
         if role is not None and x is not None and isfinite(x):
             try:
-                self._plugin.actions.move.calculate(self._committed, (role, x))
-            except InvalidInputError:
+                self._picker.on_move(x)
+            except ValueError:
                 return
-            self._picker.on_move(x)
             self._preview_active = True
             self._repaint()
 
@@ -240,8 +247,16 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
             self._plugin.actions.conjugate.execute(self._session, enabled)
 
     def _swap_lines(self) -> None:
-        if not self._read_only and not self._scope.closed:
-            self._plugin.actions.swap.execute(self._session, None)
+        if self._read_only or self._scope.closed:
+            return
+        state = self._session.snapshot()
+        try:
+            self._plugin.actions.set_lines.execute(
+                self._session, (state.flux_int, state.flux_half)
+            )
+        except InvalidInputError as exc:
+            self.cancel_preview()
+            self._info.setText(str(exc))
 
     # tolerated: Shared alignment subscriptions deliver positional busy/error values.
     def _on_alignment(self, busy: bool, error: str | None) -> None:  # noqa: FBT001

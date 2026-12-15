@@ -16,6 +16,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
+from zcu_tools.analysis.fluxdep.line_state import require_distinct_lines
 from zcu_tools.analysis.fluxdep.models import (
     DeviceSnapshotValue,
     NativePoints,
@@ -76,7 +77,8 @@ def spectrum_version_key(name: str) -> str:
 class AlignmentPublication:
     """Alignment values and provenance published with the mapped spectrum axis.
 
-    flux_half and flux_int are half/integer positions in native device units.
+    flux_half and flux_int are half/integer positions in native device units;
+    nonfinite or coincident positions raise ValueError on construction.
     flux_period is the positive native-device span of one flux quantum.
     inherited_from is the spectrum name supplying untouched alignment, or None
     for directly/manual/auto-aligned values. State commits this carrier with its
@@ -87,6 +89,9 @@ class AlignmentPublication:
     flux_int: float
     flux_period: float
     inherited_from: str | None = None
+
+    def __post_init__(self) -> None:
+        require_distinct_lines(self.flux_half, self.flux_int)
 
 
 @dataclass

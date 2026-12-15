@@ -13,6 +13,7 @@ from zcu_tools.analysis.fluxdep import (
     find_best_mirror_position,
     fold_initial_lines,
 )
+from zcu_tools.analysis.fluxdep.line_state import FluxLineRole, move_line
 from zcu_tools.gui.app.fluxdep.interactive import LinePickContext
 from zcu_tools.gui.app.fluxdep.ui.interactive.base import (
     InteractiveMplWidget,
@@ -77,11 +78,7 @@ class LinePickerWidget(InteractiveMplWidget):
             )
         )
         self.controls_layout.addWidget(self._conjugate)
-        self._swap = self._add_button(
-            "Swap Lines",
-            "swap",
-            lambda: context.plugin.actions.swap.execute(context.session, None),
-        )
+        self._swap = self._add_button("Swap Lines", "swap", self._swap_lines)
         self._align = self._add_button(
             "Auto Align",
             "auto_align",
@@ -196,7 +193,7 @@ class LinePickerWidget(InteractiveMplWidget):
             self.redraw()
 
     def on_release(self, event: MouseEvent) -> None:
-        """Commit a valid selected-line placement through the shared move action."""
+        """Push the released line away from its neighbor and commit the pair."""
         if not self._input_open():
             return
         role = self._picker.selected_role
@@ -210,11 +207,29 @@ class LinePickerWidget(InteractiveMplWidget):
             return
         if role is not None:
             position = float(event.xdata)
-            self._execute(
-                lambda: self._context.plugin.actions.move.execute(
-                    self._context.session, (role, position)
-                )
+            self._execute(lambda: self._place_line(role, position))
+
+    def _place_line(self, role: FluxLineRole, position: float) -> None:
+        context = self._context
+        try:
+            candidate = move_line(
+                context.session.snapshot(),
+                role,
+                position,
+                min_distance=context.plugin.inputs.min_distance,
             )
+        except ValueError as exc:
+            raise InvalidInputError(str(exc)) from exc
+        context.plugin.actions.set_lines.execute(
+            context.session, (candidate.flux_half, candidate.flux_int)
+        )
+
+    def _swap_lines(self) -> None:
+        context = self._context
+        state = context.session.snapshot()
+        context.plugin.actions.set_lines.execute(
+            context.session, (state.flux_int, state.flux_half)
+        )
 
     def get_result(self) -> tuple[float, float]:
         """Read committed half/integer device positions, not pointer preview."""
