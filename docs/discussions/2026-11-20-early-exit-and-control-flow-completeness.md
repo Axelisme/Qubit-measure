@@ -61,7 +61,7 @@ Register Repeat 可以只在某點執行 recovery，卻看不到另一條外部�
 | Depth 0–200，每 10 取 1，21 點 | 1601 | 2019 |
 | Depth 0–200 全掃，201 點 | 4348（超量） | 4743（超量） |
 
-FTF 模擬另用 seed 7、近共振而非已校準的 gate，在 depth 0、1、2、5 各取 8192 shots。原型用臨時的 compiled 前端接法執行跳轉，沿用同一個 FTF 物理後端；沒驗正式模擬器直接接這支程式。兩版的聯合基態機率相同；抽樣差及終端 IQ 分類的 `gg` 計數差都在逐點 95% 區間內。用 seed 7 的 interleaved 臂編譯 depth 0、6、…、48，原型單支耗時 0.38 s，主機九支合計 1.42 s；外推 24 組 (seed, arm) 約 9 s 對 34 s。每輪取數從 216 次減為 24 次，每次 round trip 的實板時間當時沒量，估計只占總時間幾個百分點。
+FTF 模擬另用 seed 7、近共振而非已校準的 gate，在 depth 0、1、2、5 各取 8192 shots。原型用臨時的 compiled 前端接法執行跳轉，沿用同一個 FTF 物理後端；沒驗正式模擬器直接接這支程式。兩版的聯合基態機率相同，抽樣差在逐點 95% 區間內。另以每點 1024 shots 比終端 IQ 分類，`gg` 計數差也在逐點 95% 區間內。用 seed 7 的 interleaved 臂編譯 depth 0、6、…、48，原型單支耗時 0.38 s，主機九支合計 1.42 s；外推 24 組 (seed, arm) 約 9 s 對 34 s。每輪取數從 216 次減為 24 次，每次 round trip 的實板時間當時沒量，估計只占總時間幾個百分點。
 
 ## 為什麼有跳轉指令還不夠
 
@@ -94,7 +94,7 @@ FTF 模擬另用 seed 7、近共振而非已校準的 gate，在 depth 0、1、2
 
 ## 當時未決，後來交付的是什麼
 
-使用者預期更多條件跳轉會讓 timeline 計算變複雜，可能需要在執行期多做比較，可能要要求顯式 delay 或 sync。同一檢查點沒跳走的續行邊只有一個來源，不需合併；要處理的是所有跳到 shot 收尾的邊。原型在跳出前把各 timeline join，再用 `inc_ref` 推到自身結尾（例為 `TIME #249 inc_ref`），讓路徑到共用收尾時，剩餘時序相同，不是把絕對時間對齊。原型先讀再跳；用 `TimelineSync(close_adc=True)` 收尾，在 seed 7 的 21 條試跑路徑逐一查到 generator tail 為 0、ADC tail 為 27 cycles，每顆 ADC 都只讀一次。這像函式返回前恢復 stack pointer 與 callee-saved registers，呼叫端不用知道走了哪條路。
+使用者預期更多條件跳轉會讓 timeline 計算變複雜，可能需要在執行期多做比較，或要求呼叫端明填 delay／sync。同一檢查點沒跳走的續行邊只有一個來源，不需合併；要處理的是所有跳到 shot 收尾的邊。原型在跳出前把各 timeline join，再用 `inc_ref` 推到自身結尾（例為 `TIME #249 inc_ref`），讓路徑到共用收尾時，剩餘時序相同，不是把絕對時間對齊。原型先讀再跳；用 `TimelineSync(close_adc=True)` 收尾，在 seed 7 的 21 條試跑路徑逐一查到 generator tail 為 0、ADC tail 為 27 cycles，每顆 ADC 都只讀一次。這像函式返回前恢復 stack pointer 與 callee-saved registers，呼叫端不用知道走了哪條路。
 
 第一版提議只接受編譯期已知的出口長度，不含執行期長度的 Repeat 或 runtime 結尾，sync 才能用常數 `inc_ref`；出口只在 body 最外層，由結構自動插 sync。RB 的 recovery gate 長度固定，檢查點在最外層，符合提議；但三條限制當時尚未裁定。
 

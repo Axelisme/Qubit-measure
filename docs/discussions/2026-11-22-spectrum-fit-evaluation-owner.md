@@ -27,4 +27,4 @@ basis:
 
 ## 核對與邊界
 
-當時的實作見 `b29a41f78` 的 `zcu_lab/v2/twotone/freq/core.py` 與 `zcu_lab/v2/twotone/chain/core.py`（後者已刪）。兩套核對用的 81 點輸入分別是 Freq 的合成 IQ 與 Chain 的合成統計量，不是現行單元測試的前後圖。當時以它們核對擬合估計、原觀測點、窗口與 200 點輸出。前後圖和 fixture 未入庫。[數值接縫測試](../../tests/analysis/fitting/test_spectrum.py)可核對求值行為，不是當時兩個實驗的前後比較。這次不承諾窗外預測，也不新增係數格式；有實際需要讀係數的 caller 才比較是否公開。
+當時的實作見 `b29a41f78` 的 `zcu_lab/v2/twotone/freq/core.py` 與 `zcu_lab/v2/twotone/chain/core.py`（後者已刪）。當時用兩套 81 點輸入做前後核對，不是現行單元測試。當時以它們核對擬合估計、原觀測點、窗口與 200 點輸出。前後圖和 fixture 未入庫。[數值接縫測試](../../tests/analysis/fitting/test_spectrum.py)可核對求值行為，不是當時兩個實驗的前後比較。這次不承諾窗外預測，也不新增係數格式；有實際需要讀係數的 caller 才比較是否公開。
