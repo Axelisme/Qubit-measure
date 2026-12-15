@@ -220,7 +220,7 @@ Tests reference producer 的 `--scenario NAME` 在明確清單中要求恰好一
 刪列或換組須明確編輯 tracked builder 與清單，不從名稱缺失自動推導。
 新庫以空目錄逐列重建並比對入庫 pin。歷史列未以此流程重驗，不宣稱可逐位元重產。
 它不讀 metadata、不靠名稱清單選 solver，也不在失敗後換 solver。
-參考解準備與 cache-only 讀取的分工見 [tests README](../../../tests/README.md#evolution-精度矩陣) 與 [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md)。
+參考解準備與 cache-only 讀取的分工見 [tests README](../../../tests/README.md#evolution-精度矩陣) 與 [ADR-0096](../../../docs/adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)。
 
 `feature_single_shaped_long`、`feature_single_shaped_phase_order` 與 `feature_period_table_band_reuse` 的入庫 pin 保留刪除 `gate_cache` 前的 `expected_families` 與 `expected_routes`。
 用空目錄做 cold check 時，這三列的 `physical_sha256` 與 `oracle_sha256` 仍相同，但 `metadata_sha256` 不符，producer 會報 `scene hash mismatch`。

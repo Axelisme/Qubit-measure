@@ -6,7 +6,7 @@ status: accepted
 
 ## 問題與選擇
 
-Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 driving adapter：`RemoteControlAdapter` 把查詢與命令交給原 owner，不另存草稿、重做驗證或提交 Qt 的指標預覽。Agent 寫入後切不切 tab 或 pane 由 Measure 的 view 命令決定，socket 與通用 MCP bridge 不決定跟隨。截圖也由前端提供。Application 與 frontend 的責任見 [ADR-0067](0067-gui-application.md)。
+Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 driving adapter：`RemoteControlAdapter` 把查詢與命令交給原 owner，不另存草稿、重做驗證或提交 Qt 的指標預覽。Agent 寫入後切不切 tab 或 pane 由 Measure 的 view 命令決定，socket 與通用 MCP bridge 不決定跟隨。截圖也由前端提供。Application 與 frontend 的責任見 [ADR-0067](0067-gui-application.md#結論)。
 
 ## 分層與連線
 
@@ -14,27 +14,27 @@ Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 drivi
 
 **依據。** 使用者 2026-10-12 裁定 [MCP 與 RPC 分工](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。
 
-**規則。** `mcp_servers/measure.py` 在 repo 根目錄組裝 framework 與 lab recipe，將 `apps.measure` 的 module 名注入 lib server，不由 lib 反向載入組合根，兩個組合根也不互相 import。`scripts/` 留給使用者執行的入口，`tools/` 留給開發工具。組合根同時知道 framework 與 lab。放進 lib 會反向依賴 lab；放進 lab 則把框架啟動責任混進使用者套件。C16 禁止 framework 反向依賴 lab；`composition-roots-above-framework-and-lab` 限制 framework 或 lab 反向依賴組合根。見 [ADR-0072 的 package 依賴](0072-module-boundaries.md)與 [MCP server 的啟動入口](../../mcp_servers/README.md)。
+**規則。** `mcp_servers/measure.py` 在 repo 根目錄組裝 framework 與 lab recipe，將 `apps.measure` 的 module 名注入 lib server，不由 lib 反向載入組合根，兩個組合根也不互相 import。`scripts/` 留給使用者執行的入口，`tools/` 留給開發工具。組合根同時知道 framework 與 lab。放進 lib 會反向依賴 lab；放進 lab 則把框架啟動責任混進使用者套件。C16 禁止 framework 反向依賴 lab；`composition-roots-above-framework-and-lab` 限制 framework 或 lab 反向依賴組合根。見 [ADR-0072 的 package 依賴](0072-module-boundaries.md#lab-定義與組合根)與 [MCP server 的啟動入口](../../mcp_servers/README.md)。
 
-**依據。** 使用者 2026-10-13 裁定 MCP 入口不放 `scripts/`，2026-10-25 裁定 GUI 組合根放 `apps/`。GUI 如何選腳本與交接資源，見 [ADR-0064〈Measure 啟動腳本〉](0064-process-startup.md)。
+**依據。** 使用者 2026-10-13 裁定 MCP 入口不放 `scripts/`，2026-10-25 裁定 GUI 組合根放 `apps/`。GUI 如何選腳本與交接資源，見 [ADR-0064〈Measure 啟動腳本〉](0064-process-startup.md#measure-啟動腳本)。
 
 **規則。** Measure 可不開控制 socket。MCP 在同機透過 socket attach，或依明確選項 launch；attach 不重跑啟動腳本，MCP 關閉只斷線，不等於關閉 GUI。Agent 的啟動與 session 由外部 CLI／MCP workflow 管，GUI 不開 agent terminal、不注入 prompt，也不向 agent 提供主動通知腳本的介面。連現有程序見 [Measure MCP〈連線與觀察〉](../../lib/zcu_tools/mcp/measure/README.md#連線與觀察)，啟動選項見 [〈Startup scripts〉](../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)，本機 discovery 與 cache root 見 [共用傳輸 README](../../lib/zcu_tools/gui/remote/README.md)。
 
 有 token 時先認證再 dispatch；沒有 token 的 loopback 信任能連線的本機程序。Method 不公開不等於 access control。本文只承諾同機的 MCP 連線；控制 label 的信任假設不等於其他部署受支援。連線初始化與 holder 轉移是另一道檢查，見 [ADR-0070〈連線與轉移〉](0070-control-identity.md#連線與轉移)。
 
-**依據。** [共用傳輸的責任與回覆交付](../../lib/zcu_tools/gui/remote/README.md)及[退役的內嵌 agent 啟動設計](retired/0024-embedded-agent-session-architecture.md)。哪些 GUI 應開遠端控制，見 [ADR-0075〈L3 跨實驗整合分析〉](0075-agent-interface-layers.md#l3-跨實驗整合分析)。
+**依據。** [共用傳輸的責任與回覆交付](../../lib/zcu_tools/gui/remote/README.md)及[退役的內嵌 agent 啟動設計](retired/0024-embedded-agent-session-architecture.md#決策)。哪些 GUI 應開遠端控制，見 [ADR-0075〈L3 跨實驗整合分析〉](0075-agent-interface-layers.md#l3-跨實驗整合分析)。
 
 ## Method 與一致性
 
-**規則。** Measure 的 `RemoteMethodEntry` 定義方法與公開方式。MCP 每次連線讀 live catalog；固定工具不從 catalog 產生。兩個入口比單一動態工具表多維護一層，換來常用操作的明確入口，又能即時發現較少用的 RPC。`rpc_call` 可用 catalog 的 `rpc` 和 `tool` method，tool 路由是指引；`internal` 不列出。RPC 不提供任意程式碼執行，每個命令仍經原 owner 放行。Catalog 欄位見 [RPC catalog handler](../../lib/zcu_tools/gui/app/measure/remote/handlers/catalog.py)，握手版本見 [Measure RPC wire 契約](../../lib/zcu_tools/gui/app/measure/remote/README.md#wire-contract)，frame 與佇列上限見 [共用 GUI 傳輸](../../lib/zcu_tools/gui/README.md#remote-response-delivery-remote)，固定工具見 [Measure MCP 工具表](../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc)；agent 的草稿入口見 [ADR-0075〈Agent 草稿工具〉](0075-agent-interface-layers.md#agent-草稿工具)，通用 Form 編輯見 [ADR-0079](0079-form-field-transitions.md) 的〈Remote 與 recipe〉。`tab.get_cfg` 的 canonical 讀取例外已取消；agent 的 tab 讀取與 diagnostics 都用 logical 路徑。使用者 2026-12-05 裁定只留一套對外路徑，見[草稿工具討論](../discussions/2026-12-15-agent-draft-tools.md)。
+**規則。** Measure 的 `RemoteMethodEntry` 定義方法與公開方式。MCP 每次連線讀 live catalog；固定工具不從 catalog 產生。兩個入口比單一動態工具表多維護一層，換來常用操作的明確入口，又能即時發現較少用的 RPC。`rpc_call` 可用 catalog 的 `rpc` 和 `tool` method，tool 路由是指引；`internal` 不列入 Agent catalog，也不能用 `rpc_call` 呼叫，但仍可供已知該方法的 RPC client 呼叫。RPC 不提供任意程式碼執行，每個命令仍經原 owner 放行。方法的公開分類見 [RPC method registry](../../lib/zcu_tools/gui/app/measure/remote/method_entries/_registry.py)，握手版本見 [Measure RPC wire 契約](../../lib/zcu_tools/gui/app/measure/remote/README.md#wire-contract)，frame 與佇列上限見 [共用 GUI 傳輸](../../lib/zcu_tools/gui/README.md#remote-response-delivery-remote)，固定工具見 [Measure MCP 工具表](../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc)；agent 的草稿入口見 [ADR-0075〈Agent 草稿工具〉](0075-agent-interface-layers.md#agent-草稿工具)，通用 Form 編輯見 [ADR-0079〈Remote 與 recipe〉](0079-form-field-transitions.md#remote-與-recipe)。`tab.get_cfg` 的 canonical 讀取例外已取消；agent 的 tab 讀取與 diagnostics 都用 logical 路徑。使用者 2026-12-05 裁定只留一套對外路徑，見[草稿工具討論](../discussions/2026-12-15-agent-draft-tools.md)。
 
-讀取只取得目前投影，不為下次寫入建立 per-connection baseline。版本與 capture 的意義見 [ADR-0088〈資源版本表〉](0088-gui-state-owner-and-versions.md)，控制權見 [ADR-0070](0070-control-identity.md)。MCP 不藏預讀來滿足舊版本門檻。斷線、逾時或回覆編碼失敗不能證明沒有副作用；MCP 不自動重送未確認的 mutation，也不回滾。同步 Save 直接交付 owner 的當次報告，不另發 handle 或補讀 snapshot，見 [Measure RPC 的完成與 provenance](../../lib/zcu_tools/gui/app/measure/remote/README.md#completion-and-provenance)。
+讀取只取得目前投影，不為下次寫入建立 per-connection baseline。版本與 capture 的意義見 [ADR-0088〈資源版本表〉](0088-gui-state-owner-and-versions.md#資源版本表)，控制權見 [ADR-0070](0070-control-identity.md#owner-與身份)。MCP 不藏預讀來滿足舊版本門檻。斷線、逾時或回覆編碼失敗不能證明沒有副作用；MCP 不自動重送未確認的 mutation，也不回滾。同步 Save 直接交付 owner 的當次報告，不另發 handle 或補讀 snapshot，見 [Measure RPC 的完成與 provenance](../../lib/zcu_tools/gui/app/measure/remote/README.md#completion-and-provenance)。
 
 **規則。** 一般 RPC marshal 到 owner。曾有等待 handler 阻塞 Qt loop，令 owner 無法交付它自己正在等的終局。`operation.await` 在 IO worker 限時等 thread-safe channel，讓 owner 繼續處理；這個例外只給 thread-safe 唯讀等待，不能讀寫 owner State 或版本表。排程時限與 `MethodSpec.off_main_thread` 的限制見 [Measure RPC〈Authority and dispatch〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#authority-and-dispatch)。
 
-`operation.await` 與 MCP `wait(op)` 交付同一 owner 結果；等待逾時不停止工作。Run 收尾失敗但結果仍發布時，遠端回與 GUI 相同的錯誤。結果狀態說明有沒有可用資料；不能只看 `failed` 推斷。終局由 [ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動)定義；[Measure RPC〈Run scope control〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#run-scope-control)說明如何查資料與 Stop 回報。`operation.active` 投影 GUI 全部活躍操作，[MCP `status().running`](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)沿用資料，只映射 handle。Recipe 進度另列在啟動它的 MCP session。欄位見 [Measure RPC〈Operation lifecycle〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#operation-lifecycle)，關閉檢查與收據見 [Measure RPC〈Shutdown receipt〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#shutdown-receipt)。
+`operation.await` 與 MCP `wait(op)` 交付同一 owner 結果。等待逾時與結果發布後仍可能回 `failed` 的條件由 [ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動)定義；遠端沿用 GUI 的錯誤，並投影是否仍有可用資料；[Measure RPC〈Run scope control〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#run-scope-control)說明如何查資料與 Stop 回報。`operation.active` 投影 GUI 全部活躍操作，[MCP `status().running`](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)沿用資料，只映射 handle。Recipe 進度另列在啟動它的 MCP session。欄位見 [Measure RPC〈Operation lifecycle〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#operation-lifecycle)，關閉檢查與收據見 [Measure RPC〈Shutdown receipt〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#shutdown-receipt)。
 
-**依據。** Owner wait 死鎖的修復見 Git `1e91a3538`。Run 的終局依 ADR-0066，包含發布成功後 ledger 仍可能失敗的情況。
+**依據。** Owner wait 死鎖的修復見 Git `1e91a3538`。
 
 ### Measure 具名視窗
 
@@ -50,14 +50,14 @@ Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 drivi
 
 ## Workflow 使用同一 measure owner
 
-**規則。** `WorkflowControlFacet` 直接提供 headless commands；RPC 不經 pane 派送，MCP 不維護另一份 Engine、權限、草稿或 defaults。Tab 與 workflow 是兩種操作，不是兩種模式；GUI 的 toggle 或 selection 不改 RPC 的目標。獨立 GUI 或 MCP 殼會另建 session，與共用 Measure owner 衝突。目標身分、Start 收據與 facts／figure 投影見 [Measure RPC〈Workflow namespace〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#workflow-namespace)。Engine、迭代與保存見 [ADR-0062](0062-experiment-workflow.md)，Ask 與取消見 [ADR-0095](0095-workflow-recipe-cooperation.md)。
+**規則。** `WorkflowControlFacet` 直接提供 headless commands；RPC 不經 pane 派送，MCP 不維護另一份 Engine、權限、草稿或 defaults。Tab 與 workflow 是兩種操作，不是兩種模式；GUI 的 toggle 或 selection 不改 RPC 的目標。獨立 GUI 或 MCP 殼會另建 session，與共用 Measure owner 衝突。目標身分、Start 收據與 facts／figure 投影見 [Measure RPC〈Workflow namespace〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#workflow-namespace)。Engine、迭代與保存見 [ADR-0062](0062-experiment-workflow.md#iteration-目錄與保存責任)，Ask 與取消見 [ADR-0095](0095-workflow-recipe-cooperation.md#通用契約只有-ask-與正常結束)。
 
 **依據。** 使用者 2026-10-21 裁定 [Workflow 的定位與 Measure 承載](../discussions/2026-10-21-workflow-positioning-and-hosting.md)；舊入口可移植或刪除，現行設計不保留獨立 workflow 入口。
 
 ## 事件與錯誤
 
-**規則。** Application state 是資料來源。`EventBus` 提供程序內 facts、順序與歸因，不承諾 socket 交付。Measure 不把一般業務事件或高頻進度推到每條連線；用 snapshot、wait 及明確讀取觀察，重連重讀，不 replay。Controller 直接投遞診斷，不靠 EventBus 訂閱；origin 不授權命令。同程序序號遇過濾或重啟可能跳號，不能單憑跳號推定交付遺失。啟動腳本的通知策略由 [ADR-0064](0064-process-startup.md)與 Measure UI 管，wire 不因省略 dialog 而省略終局。
+**規則。** Application state 是資料來源。`EventBus` 提供程序內 facts、順序與歸因，不承諾 socket 交付。Measure 不把一般業務事件或高頻進度推到每條連線；用 snapshot、wait 及明確讀取觀察，重連重讀，不 replay。Controller 直接投遞診斷，不靠 EventBus 訂閱；origin 不授權命令。同程序序號遇過濾或重啟可能跳號，不能單憑跳號推定交付遺失。啟動腳本的通知策略由 [ADR-0064](0064-process-startup.md#measure-啟動腳本)與 Measure UI 管，wire 不因省略 dialog 而省略終局。
 
 **規則。** Producer 用不依賴 wire 的 `ExpectedError` 明示可由 caller 修正的錯誤。Handler 直接提出的 `RemoteError` 保留原結構。Dispatch 不從訊息字串或 reason 前綴猜類別；未預期的失敗保留診斷。`wait` 呼叫失敗與 operation 回 failed 不同。分析 summary 取作者回傳值，Measure 產生 JSON 投影，MCP 保留結果與 wire 診斷，不另造摘要或推斷物理原因。持久化與 wire 共用 summary，wire 的 `invalid` 診斷不寫進 artifact。見 [Measure RPC〈Wire contract〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#wire-contract)與[分析結果投影](../../lib/zcu_tools/gui/app/measure/remote/README.md#analysis-presentation)。
 
-**依據。** 現行的明確讀取與診斷投遞見 [Measure RPC〈Completion and provenance〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#completion-and-provenance)；訂閱成本的歷史取捨見[退役的 lazy push 決策](retired/0049-subscriber-aware-lazy-push.md)；分類只認明示的錯誤，見[退役的 expected error 決策](retired/0047-typed-expected-error-taxonomy.md)。使用者 2026-10-24 裁定直接用分析結果做 summary，避免另外維護一份摘要。
+**依據。** 現行的明確讀取與診斷投遞見 [Measure RPC〈Completion and provenance〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#completion-and-provenance)；訂閱成本的歷史取捨見[退役的 lazy push 決策](retired/0049-subscriber-aware-lazy-push.md#decision)；分類只認明示的錯誤，見[退役的 expected error 決策](retired/0047-typed-expected-error-taxonomy.md#決策)。使用者 2026-10-24 裁定直接用分析結果做 summary，避免另外維護一份摘要。

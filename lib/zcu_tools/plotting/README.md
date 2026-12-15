@@ -69,7 +69,7 @@ Lab 的 [`live_line(ax)`、`live_errorbar(ax)`、`live_heatmap(ax)` 和 `live_sc
 
 ## 格式與診斷圖的 owner
 
-- [`zcu_lab.v2` 即時圖工具](../../../zcu_lab/v2/README.md#即時圖工具) 擁有線圖、誤差棒、均勻／非均勻熱圖和 scatter 的即時格式。Framework 與 lab 的分工見 [ADR-0072〈即時圖工具與機制〉](../../../docs/adr/0072-module-boundaries.md#即時圖工具與機制)；Qt 呈現見 [ADR-0067〈繪圖與限制〉](../../../docs/adr/0067-gui-application.md#繪圖與限制)。
+- [`zcu_lab.v2` 即時圖工具](../../../zcu_lab/v2/README.md#即時圖工具) 擁有線圖、誤差棒、均勻／非均勻熱圖和 scatter 的即時格式。Framework 與 lab 的分工見 [ADR-0072〈即時圖工具與機制〉](../../../docs/adr/0072-module-boundaries.md#即時圖工具與機制)；Qt 呈現見 [ADR-0092〈繪圖與限制〉](../../../docs/adr/0092-experiment-figure-presentation.md#繪圖與限制)。
 - `zcu_lab.v2.singleshot` 擁有 Singleshot 專用分類圖。Joint-fit 診斷在 [Amp Rabi core](../../../zcu_lab/v2/singleshot/amp_rabi/core.py) 與 [Len Rabi core](../../../zcu_lab/v2/singleshot/len_rabi/core.py)；GE histogram 見 [`experiment` 的 GE 模型診斷](../experiment/README.md#ge-模型診斷)。
 - [`plotting.fluxdep`](fluxdep/README.md) 擁有 Notebook 與 GUI 共用的搜尋、頻譜與選點圖。它的私有非均勻背景 renderer 不依賴 lab 的 artist 工具。
 

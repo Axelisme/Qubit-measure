@@ -26,13 +26,13 @@ basis:
 
 ## 結論
 
-2026-11-21，designer 決定 integrated round 若需要 raw，SoC 須在 raw 抽樣、驗證和最後一次取消查詢都成功後，才入帳、發布並前移輪次。支援合作式取消的 source 只在該次呼叫借用查詢。這是依授權代裁，使用者在 2026-11-22 覆核接受。這不表示 5 秒放點目標已達成。[ADR-0078〈Integrated raw 由環境生成，介面由 Program 擁有〉](../adr/0078-evolution-module-boundary.md#integrated-raw-由環境生成介面由-program-擁有)與 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)記責任邊界。
+2026-11-21，designer 決定 integrated round 若需要 raw，SoC 須在 raw 抽樣、驗證和最後一次取消查詢都成功後，才入帳、發布並前移輪次。支援合作式取消的 source 只在該次呼叫借用查詢。這是依授權代裁，使用者在 2026-11-22 覆核接受。這不表示 5 秒放點目標已達成。[ADR-0094〈Integrated raw〉](../adr/0094-simulation-readout.md#integrated-raw)與 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)記責任邊界。
 
 ## 為什麼要改發佈順序
 
 當時 `SimulationSoc.run_round()` 驗證 compact statistics 後，就替換 source 與 buffers、前移 index，`SimulationBinding` 也已入帳。Program 的 `SimulationAcquireMixin` 隨後才在原 backend catch 之外做 required raw。只補 `Cancelled` catch 無法撤回新輪；清空還會丟掉上一輪。若 QICK 的 `start_readout()` 先發布，`poll_data()` 才同步抽樣，Stop 或 raw 錯誤也會留下未成功交付的輪。
 
-原診斷用 `chain/amp_rabi` 首 gain −0.3，`gain.expts=1`、100 reps、1 round、seed 123，只把 `low-snr.yaml` 副本的 `projection_weight_floor` 從 `1e-9` 改為 `1e-5`。一點含 554 outcomes、24 states、1 ADC、16 reads、每窗 304 samples。改前該輪 materialize 5.032161 秒，兩次取消查詢間隔 5.035913 秒，首個 event 4.940485 秒。沒有送 Stop；執行 commit `0aeff3a658` 與另量的修後局部間隔見 [ADR-0078〈FTF Stop 用合作式檢查點〉](../adr/0078-evolution-module-boundary.md#ftf-stop-用合作式檢查點設計上-5-秒內)，原始收據未入庫。這只定位查詢盲區，不代表 51 點首輪、floor `1e-9` 或 GUI retained-cache。Low-snr 的 DC bias 也與 FTF-demo 不同。
+原診斷用 `chain/amp_rabi` 首 gain −0.3，`gain.expts=1`、100 reps、1 round、seed 123，只把 `low-snr.yaml` 副本的 `projection_weight_floor` 從 `1e-9` 改為 `1e-5`。一點含 554 outcomes、24 states、1 ADC、16 reads、每窗 304 samples。改前該輪 materialize 5.032161 秒，兩次取消查詢間隔 5.035913 秒，首個 event 4.940485 秒。沒有送 Stop；執行 commit `0aeff3a658` 與另量的修後局部間隔記在 Git `15f1ba46a` 的 ADR-0078〈FTF Stop 用合作式檢查點，設計上 5 秒內〉，原始收據未入庫。放點目標見 [ADR-0097](../adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)。這只定位查詢盲區，不代表 51 點首輪、floor `1e-9` 或 GUI retained-cache。Low-snr 的 DC bias 也與 FTF-demo 不同。
 
 ## 選定的交付邊界
 
@@ -44,6 +44,6 @@ QICK `start_readout()` 同樣明示需要 transport raw，成功才可 poll。QI
 
 ## 沒有擴大的契約
 
-Stop 若在最後查詢通過後才到，不再查一次；已發佈的輪不回滾。Processor 或 hook 失敗照常傳出。把 catch 擴到 processor 可能把真錯誤當成 Stop。若把 transport、clock、processor、hook 和 aggregate 全做成 pending transaction，就要加 stage／commit API 或 callback，重定義直接呼叫者、getter 與 QICK adapter 的可見提交點，而 reducer 的副作用未必能撤回。若有既有 caller 需要再另做設計與驗證。零輪仍由 `EarlyStopMixin` 收尾，不交 SoC 判定，[先前 Stop 討論](2026-11-21-ftf-stop-checkpoints.md)記其用法。此決定沿用 [ADR-0066 的取消與錯誤區別](../adr/0066-operation-lifecycle.md)，與 [ADR-0072 的封閉 simulate 子模組](../adr/0072-module-boundaries.md)；query 與 `Cancelled` 留在 `simulate.boundary`。
+Stop 若在最後查詢通過後才到，不再查一次；已發佈的輪不回滾。Processor 或 hook 失敗照常傳出。把 catch 擴到 processor 可能把真錯誤當成 Stop。若把 transport、clock、processor、hook 和 aggregate 全做成 pending transaction，就要加 stage／commit API 或 callback，重定義直接呼叫者、getter 與 QICK adapter 的可見提交點，而 reducer 的副作用未必能撤回。若有既有 caller 需要再另做設計與驗證。零輪仍由 `EarlyStopMixin` 收尾，不交 SoC 判定，[先前 Stop 討論](2026-11-21-ftf-stop-checkpoints.md)記其用法。此決定沿用 [ADR-0066 的取消與錯誤區別](../adr/0066-operation-lifecycle.md#取消與互動)，與 [ADR-0072 的封閉 simulate 子模組](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)；query 與 `Cancelled` 留在 `simulate.boundary`。
 
 上面的改前單點沒有量新查詢點的間隔或開銷；檢查點也不中斷單一同步步驟。若需靠加速算法、調 RNG 批次或改啟動等待達成放點目標，要另裁定。沒有操作實機；實機與 decimated Stop 行為不變。

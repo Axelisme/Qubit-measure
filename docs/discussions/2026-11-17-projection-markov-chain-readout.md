@@ -20,7 +20,7 @@ basis:
 
 2026-11-17，designer 依使用者授權，把 single／six 的 projective read 從枚舉 outcome history 改為逐點 Markov chain。Raw 和 trace 沿 chain 逐 shot 取樣；integrated 依狀態計數，不展開全部路徑。ADC 擁有共同 bins 的編碼器，six 的 integrated 合併也使用它。原 2 GiB 拒絕門檻移除，`projection_prune_floor` 改為逐點的 identity 近似，欄位、範圍與預設不變。使用者同日追認這些取捨，包含有 projective read 時同 seed 取樣改變、當時的舊 private replay archive 拒讀、bins 不是實際 shot 路徑。
 
-本次不改 FTF：當時 FTF history 帶腔記憶，僅 DC 末態不足以決定後續。[後來的 FTF Markov 方案](2026-11-22-ftf-projective-markov.md)另外改了 FTF 投影後的腔場假設。[ADR-0078〈Projective read 的 Markov chain 表示〉](../adr/0078-evolution-module-boundary.md)記現行表示的責任分工。
+本次不改 FTF：當時 FTF history 帶腔記憶，僅 DC 末態不足以決定後續。[後來的 FTF Markov 方案](2026-11-22-ftf-projective-markov.md)另外改了 FTF 投影後的腔場假設。[ADR-0094〈Projective chain〉](../adr/0094-simulation-readout.md#projective-chain)記現行表示的責任分工。
 
 ## 為什麼不能保留完整 history
 

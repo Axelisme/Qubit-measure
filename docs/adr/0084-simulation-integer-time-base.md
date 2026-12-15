@@ -10,7 +10,7 @@ Program 從 `soccfg` 取出 tProc 及已宣告 generator、ADC 用到的時鐘�
 
 Program 從[編譯快照建立 request](0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)，用同一時基填時間；消費端不從浮點微秒重組時間。額外宣告合法、但不參與既有事件的異質時鐘通道，可以改變 tick 大小。相同輸入與 seed 下，既有事件的物理時間與 I/Q 不變。[額外宣告 generator 的回歸案例](../../tests/simulators/single_fluxonium/environment/test_clock.py)比較 decimated backend 的 ADC trace 位元。測試手建 request 也要落在格點上。Planner 從 request 取得時基，template 不另存一份；會受時基影響的 plan 與 preparation 快取把它納入 key。
 
-物理模組在整數域組好 ADC 網格。`TimeBase.ns` 是唯一的 tick 至 ns 換算入口，避免各 consumer 用不同規則捨入。[`TimeBase`](../../lib/zcu_tools/simulate/boundary.py) 定義精確範圍與超界行為；[模擬取數的數值契約](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)說明 drive 與 readout 如何保留原編譯格點。一般 pulse 不重對齊 2 ns：只重對齊 drive 會移動它相對於 readout 的起點，也可能改變長度，這種對齊不代表硬體的跨時鐘或播放延遲。FTF 的 2 ns 是[快磁通的局部數值格點](../../lib/zcu_tools/simulators/ftf/environment/README.md#flux-pulses)，其端點契約是用精確時間就近取格，平手取偶數。物理模型的頻率、時間與衰減率單位見 [ADR-0071〈共用單位契約〉](0071-coherence-units.md)。
+物理模組在整數域組好 ADC 網格。`TimeBase.ns` 是唯一的 tick 至 ns 換算入口，避免各 consumer 用不同規則捨入。[`TimeBase`](../../lib/zcu_tools/simulate/boundary.py) 定義精確範圍與超界行為；[模擬取數的數值契約](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)說明 drive 與 readout 如何保留原編譯格點。一般 pulse 不重對齊 2 ns：只重對齊 drive 會移動它相對於 readout 的起點，也可能改變長度，這種對齊不代表硬體的跨時鐘或播放延遲。FTF 的 2 ns 是[快磁通的局部數值格點](../../lib/zcu_tools/simulators/ftf/environment/README.md#flux-pulses)，其端點契約是用精確時間就近取格，平手取偶數。物理模型的頻率、時間與衰減率單位見 [ADR-0071〈共用單位契約〉](0071-coherence-units.md#共用單位契約)。
 
 **依據。** 使用者 2026-10-31 裁定採用整數 request。這項裁定只改時間表示。平移不變性、整數 DDS 相位、ADC 相對動力學與首樣點是否對齊 ADC 時鐘留待另外決定。
 

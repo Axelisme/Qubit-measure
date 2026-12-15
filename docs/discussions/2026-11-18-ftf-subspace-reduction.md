@@ -21,7 +21,7 @@ basis:
 
 ## 怎麼比較
 
-使用者請 agent 多輪試作子空間和 GPU 優化，自行選方法，使用者只看效果。要求是在固定預算下找適用場景，不為了某種算法改預算。這次子空間研究原用完整 density 最大絕對元素差 ≤`2e-3`。正式選路與 guard 的責任見 [ADR-0078〈固定預算找適合的場景〉及〈前置條件、guard 與數值失敗〉](../adr/0078-evolution-module-boundary.md)，模型宣告的責任見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md)。
+使用者請 agent 多輪試作子空間和 GPU 優化，自行選方法，使用者只看效果。要求是在固定預算下找適用場景，不為了某種算法改預算。這次子空間研究原用完整 density 最大絕對元素差 ≤`2e-3`。固定預算的驗收見 [ADR-0096〈歷史控制與精度驗收〉](../adr/0096-simulation-validation.md#歷史控制與精度驗收)，正式選路與 guard 的責任見 [ADR-0078〈前置條件、guard 與數值失敗〉](../adr/0078-evolution-module-boundary.md#前置條件guard-與數值失敗)，模型宣告的責任見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)。
 
 下列原型比較以 `c04fb3823` 為 repo 基準，皆為非獨占單次計時。模型取自 `tools/family_pareto_settings.py`，樣板當時為 local 4×4×4、retained 24。獨立參考是 tests 的完整 Lindblad interaction-frame、不做 RWA，兩級容差互比 ≤`2e-6`。各原型、逐點收據與報告都未入庫；表內數字取自各次原型報告。參考解的當時路徑為 `tests/simulate/evolution/contract/interaction_reference.py`。
 

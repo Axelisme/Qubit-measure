@@ -12,7 +12,7 @@ status: accepted
 
 **規則。** Core 正常返回的 Result 交給前端，發布與終局是前端的責任。Core 拋出的錯誤不轉成另一筆 RunRecord，也不取代上一筆成功 record。是否攔截錯誤、用什麼 buffer、如何組成部分結果，由作者在 core 內決定。停止訊號請作者盡快結束並返回，不告訴前端結果缺了什麼。GUI 的單次 Run 不因 Stop 來自哪個 scope 而改寫終局；發布及必需的後續步驟由 [ADR-0066〈取消與互動〉的 Run 終局](0066-operation-lifecycle.md#取消與互動)規定。
 
-**依據。** 使用者 2026-10-31 裁定 core 是黑箱；使用者 2026-11-01 裁定 Stop 不把 GUI 的正常回傳改成取消。Workflow 如何組合一次 operation 的能力及轉接 core 介面，見 [ADR-0062](0062-experiment-workflow.md)〈問題與決策〉。Scope 的停止出口見 [ADR-0095](0095-workflow-recipe-cooperation.md)〈顯式 Scope 與取消出口〉。
+**依據。** 使用者 2026-10-31 裁定 core 是黑箱；使用者 2026-11-01 裁定 Stop 不把 GUI 的正常回傳改成取消。Workflow 如何組合一次 operation 的能力及轉接 core 介面，見 [ADR-0062](0062-experiment-workflow.md#問題與決策)〈問題與決策〉。Scope 的停止出口見 [ADR-0095](0095-workflow-recipe-cooperation.md#顯式-scope-與取消出口)〈顯式 Scope 與取消出口〉。
 
 執行端在 Run 邊界固定具名 driver 綁定並建立新的 context、繪圖能力和停止作用域。Core 只借用 driver，不接管連線或 registry，也不往 cfg 或 record 放硬體 handle。Load、Analyze 和 Save 不要求連線。Schedule 和 Program acquire 如何傳遞 Stop、處理重試和在取數內早停，見 [experiment runtime〈Stop 與 Retry〉](../../lib/zcu_tools/experiment/v2/runtime/README.md#stop-與-retry)，不由 `TimelineBuilder` 接停止訊號。
 
@@ -54,7 +54,7 @@ status: accepted
 
 **規則。** 實驗用 `AXES_SPEC.tag` 宣告持久身分，GUI adapter 從同一 spec 轉接。框架只讀 adapter 的公開 tag，不取得具體實驗類，也不從泛型推回類別。
 
-**依據。** 使用者於 2026-10-16 確認沿用；原裁定日期本文沒有記。經 adapter 存取可讓框架不依賴實驗類別。Tag 如何參與保存和還原見 [ADR-0063](0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。
+**依據。** 使用者於 2026-10-16 確認沿用；原裁定日期本文沒有記。經 adapter 存取可讓框架不依賴實驗類別。Tag 如何參與保存和還原見 [ADR-0063](0063-persistence-ownership.md#歷史-load-與-cfg-版本)〈歷史 Load 與 cfg 版本〉。
 
 ## 顯式 cfg 與裝置環境
 
@@ -62,28 +62,28 @@ status: accepted
 
 CfgEnv 與 RunContext 分工不同。前者可跨次組裝重用；後者只有單次執行能力，不讓核心取得 point、library 或 registry 管理權。Run 不重新組裝 cfg、不重連、不補裝置。需要新的參數或 library 資訊時，caller 明確讀取來源、重建 CfgEnv，再次呼叫 make_cfg。
 
-**依據。** 分開組裝與執行，core 才不需要管理工作文件或查全域裝置。[Notebook 的共用實驗入口](../../lib/zcu_tools/notebook/README.md#共用實驗入口)說明 Run 的 typed cfg 與裝置接縫。Registry 身分與關閉責任見 [ADR-0076](0076-device-activity-and-readback.md)〈單名稱 registry〉；模擬組裝與暖機移見 [ADR-0097](0097-simulation-environment.md)〈顯式 cfg 與裝置環境〉。
+**依據。** 分開組裝與執行，core 才不需要管理工作文件或查全域裝置。[Notebook 的共用實驗入口](../../lib/zcu_tools/notebook/README.md#共用實驗入口)說明 Run 的 typed cfg 與裝置接縫。Registry 身分與關閉責任見 [ADR-0076](0076-device-activity-and-readback.md#單名稱-registry)〈單名稱 registry〉；模擬組裝與暖機移見 [ADR-0097](0097-simulation-environment.md#顯式-cfg-與裝置環境)〈顯式 cfg 與裝置環境〉。
 
 ## 相關規則
 
-- 保存及舊檔載入見 [ADR-0063](0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉；實驗不靠掃描或 import 副作用發現，見 [ADR-0072〈Lab 定義與組合根〉](0072-module-boundaries.md#lab-定義與組合根)的 catalog 注入。
-- GUI 模擬 worker 的選擇見 [ADR-0097](0097-simulation-environment.md)〈GUI simulation workers〉。
+- 保存及舊檔載入見 [ADR-0063](0063-persistence-ownership.md#歷史-load-與-cfg-版本)〈歷史 Load 與 cfg 版本〉；實驗不靠掃描或 import 副作用發現，見 [ADR-0072〈Lab 定義與組合根〉](0072-module-boundaries.md#lab-定義與組合根)的 catalog 注入。
+- GUI 模擬 worker 的選擇見 [ADR-0097](0097-simulation-environment.md#gui-simulation-workers)〈GUI simulation workers〉。
 
 ### 首發等待屬於 Program
 
-首發等待的預設、零等待和 cfg 邊界移見 [ADR-0083](0083-program-macros-and-timelines.md)〈首發等待屬於 Program〉。
+首發等待的預設、零等待和 cfg 邊界移見 [ADR-0083](0083-program-macros-and-timelines.md#首發等待屬於-program)〈首發等待屬於 Program〉。
 
 ### Native 可選變數與 Labber 投影
 
-可選變數的存在條件與投影選集移見 [ADR-0063](0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。
+可選變數的存在條件與投影選集移見 [ADR-0063](0063-persistence-ownership.md#歷史-load-與-cfg-版本)〈歷史 Load 與 cfg 版本〉。
 
 ### Cfg 欄位改名與 schema 版本
 
-改名、刪除、共用純顯示欄位及值域擴張的版號規則移見 [ADR-0063](0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。
+改名、刪除、共用純顯示欄位及值域擴張的版號規則移見 [ADR-0063](0063-persistence-ownership.md#歷史-load-與-cfg-版本)〈歷史 Load 與 cfg 版本〉。
 
 #### 只有模擬測試資料時的舊結果格式
 
-舊 layout 的載入例外移見 [ADR-0063](0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。
+舊 layout 的載入例外移見 [ADR-0063](0063-persistence-ownership.md#歷史-load-與-cfg-版本)〈歷史 Load 與 cfg 版本〉。
 
 ### 圖形產物與呈現
 

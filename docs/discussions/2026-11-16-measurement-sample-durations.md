@@ -40,4 +40,4 @@ basis:
 
 ## 依據
 
-[共用計時的用法](../../tools/README.md#shared-simulator-measurement) 與 [成對區塊比值、校準與輸出契約](../../tools/README.md#paired-engine-benchmark) 分別說明樣本與比值；實作接縫是 [`Sample` 所在的共用模組](../../tools/simulator_measurement.py) 和 [`summarize_blocks`](../../tools/paired_benchmark.py)。[依判定用途查核](../code-quality.md#依判定用途決定查核與記錄)提供分層理由，並未裁定嚴格正值本身違反先例。各層分工和 family 去留分別見 [ADR-0072〈開發工具的數值交接〉](../adr/0072-module-boundaries.md)與 [ADR-0078〈Family 去留：合格只比耗時〉](../adr/0078-evolution-module-boundary.md)。原本機調查、提案與挑戰工作檔未入庫；上列外部來源 11-17 重讀。
+[共用計時的用法](../../tools/README.md#shared-simulator-measurement) 與 [成對區塊比值、校準與輸出契約](../../tools/README.md#paired-engine-benchmark) 分別說明樣本與比值；實作接縫是 [`Sample` 所在的共用模組](../../tools/simulator_measurement.py) 和 [`summarize_blocks`](../../tools/paired_benchmark.py)。[依判定用途查核](../code-quality.md#依判定用途決定查核與記錄)提供分層理由，並未裁定嚴格正值本身違反先例。各層分工和 family 去留分別見 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)與 [ADR-0096〈Family 去留：合格只比耗時〉](../adr/0096-simulation-validation.md#family-去留合格只比耗時)。原本機調查、提案與挑戰工作檔未入庫；上列外部來源 11-17 重讀。

@@ -63,4 +63,4 @@ basis:
 
 ## 依據
 
-本文沒有新增量測，repo 依據為 `f33f7b51f`。原工作檔未入庫，本文沒有記各組的精確量測 checkout；上列兩個定價實作 commit 不是量測收據。本次沿用[早期 Floquet 的 direct／Floquet 成本比較](2026-10-18-two-tone-floquet.md#共用-certificate再比較-direct-與-floquet)，只改價不改 guard。[ADR-0078〈Family 去留：合格只比耗時〉](../adr/0078-evolution-module-boundary.md) 記多段證據的門檻；[planner 的全體退化檢查](2026-10-18-planner-evidence-and-overhead.md) 說明為何 stage 擬合不代替完整 benchmark。[Two-tone 定價實作](../../lib/zcu_tools/simulate/evolution/_two_tone_dispatch.py)的註解有估價單位與校準控制範圍，不是原始逐次收據。
+本文沒有新增量測，repo 依據為 `f33f7b51f`。原工作檔未入庫，本文沒有記各組的精確量測 checkout；上列兩個定價實作 commit 不是量測收據。本次沿用[早期 Floquet 的 direct／Floquet 成本比較](2026-10-18-two-tone-floquet.md#共用-certificate再比較-direct-與-floquet)，只改價不改 guard。[ADR-0096〈Family 去留：合格只比耗時〉](../adr/0096-simulation-validation.md#family-去留合格只比耗時) 記多段證據的門檻；[planner 的全體退化檢查](2026-10-18-planner-evidence-and-overhead.md) 說明為何 stage 擬合不代替完整 benchmark。[Two-tone 定價實作](../../lib/zcu_tools/simulate/evolution/_two_tone_dispatch.py)的註解有估價單位與校準控制範圍，不是原始逐次收據。

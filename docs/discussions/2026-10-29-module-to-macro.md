@@ -19,7 +19,7 @@ basis:
 
 使用者 2026-10-29 要求先試原型。目的從可行性調查收斂成讓作者用近原生 QICK 的寫法，把 Reset 等操作和原生 macro 混用，不必另外學一套 Module 語法。當天最後的方案把 module 留作宣告物件，每次發射才產生 macro；具名 timeline 記結尾，不綁通道，也不等同 QICK 的參考時間。模擬前端改讀解析過的時間，以支援的 macro 子集為界。
 
-早期「Module 本身即 macro」、「預設 timeline 等於參考時間」和「編譯輸出逐位相同」都在當天的後續討論中被替換。Builder 的 `with` 方案及模擬的早期型別黑白名單，後來也由其他裁定接替。查現行規則，見 [ADR-0083](../adr/0083-program-macros-and-timelines.md)〈Program 基底與 Module owner〉、〈Builder 與 Schedule 的職責〉、〈Timeline 只存結尾，與 reference 分開〉與〈Compiled snapshot 與 simulation 入口〉。同一 ADR 的〈Fork、join 與 Repeat 邊界〉和〈IR analysis 與驗收責任〉有後續結構同步與驗收的分工。
+早期「Module 本身即 macro」、「預設 timeline 等於參考時間」和「編譯輸出逐位相同」都在當天的後續討論中被替換。Builder 的 `with` 方案及模擬的早期型別黑白名單，後來也由其他裁定接替。查現行規則，見 [ADR-0083](../adr/0083-program-macros-and-timelines.md#program-基底與-module-owner)〈Program 基底與 Module owner〉、〈Builder 與 Schedule 的職責〉、〈Timeline 只存結尾，與 reference 分開〉與〈Compiled snapshot 與 simulation 入口〉。同一 ADR 的〈Fork、join 與 Repeat 邊界〉和〈IR analysis 與驗收責任〉有後續結構同步與驗收的分工。
 
 ## 調查：Module 的三項工作能否搬進 macro
 
@@ -125,11 +125,11 @@ tProc v2 的常數時間可用字面值，掃描時間只能用暫存器，須�
 
 ### 模擬器的範圍
 
-當時使用者採用 C 階段的封閉子集：`declare_gen`、`add_pulse`、`declare_readout`，原生 `pulse`、`delay`、`delay_auto`、`trigger`、`send_readoutconfig`、`add_loop` 掃描，以及 `delay_timeline`、`sync`、emission macro、`join`、`repeat`、`branch`、`declare_table`、`load_word`、`scan_with`。前端直接讀 QICK 解析後的時間。Runtime 暫存器運算和跳轉（含依量測分支的 `read_and_jump`）、`asm_inst`、非 table macro 的 dmem 讀寫、`wait`、`wait_auto`、`resync` 當時規劃在產生資料前報型別與位置。當時實驗均由 modules 組成，直接暫存器、dmem、跳轉操作只在 modules 內，當時因而判斷既有實驗不會受這項限制影響；C 階段仍須驗每種既有 module 的 macro 形式。同日稍後，使用者另採 compiled frontend，不保留舊前端，接受不成為瓶頸的效能條件，並採用按指令效果決定運算支援的方案。這取代早期按 macro 型別和 runtime 運算禁令的範圍；依據見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md)。
+當時使用者採用 C 階段的封閉子集：`declare_gen`、`add_pulse`、`declare_readout`，原生 `pulse`、`delay`、`delay_auto`、`trigger`、`send_readoutconfig`、`add_loop` 掃描，以及 `delay_timeline`、`sync`、emission macro、`join`、`repeat`、`branch`、`declare_table`、`load_word`、`scan_with`。前端直接讀 QICK 解析後的時間。Runtime 暫存器運算和跳轉（含依量測分支的 `read_and_jump`）、`asm_inst`、非 table macro 的 dmem 讀寫、`wait`、`wait_auto`、`resync` 當時規劃在產生資料前報型別與位置。當時實驗均由 modules 組成，直接暫存器、dmem、跳轉操作只在 modules 內，當時因而判斷既有實驗不會受這項限制影響；C 階段仍須驗每種既有 module 的 macro 形式。同日稍後，使用者另採 compiled frontend，不保留舊前端，接受不成為瓶頸的效能條件，並採用按指令效果決定運算支援的方案。這取代早期按 macro 型別和 runtime 運算禁令的範圍；依據見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。
 
 ## 接替裁定與依據
 
-2026-10-30，使用者取消 builder 的 `with`。Builder 不管理資源生命週期，顯式 build 即可；取數交給 Schedule。2026-11-01，使用者再裁定整批遷移到 TimelineProgram，不保留舊 ModularProgram 或 Join／Branch／Repeat／ScanWith control modules。見 [ADR-0083〈Builder 與 Schedule 的職責〉與〈現行交付範圍與裁定沿革〉](../adr/0083-program-macros-and-timelines.md)。
+2026-10-30，使用者取消 builder 的 `with`。Builder 不管理資源生命週期，顯式 build 即可；取數交給 Schedule。2026-11-01，使用者再裁定整批遷移到 TimelineProgram，不保留舊 ModularProgram 或 Join／Branch／Repeat／ScanWith control modules。見 [ADR-0083〈Builder 與 Schedule 的職責〉與〈現行交付範圍與裁定沿革〉](../adr/0083-program-macros-and-timelines.md#program-基底與-module-owner)。
 
 主流程的掃描等待當時建議用原生 `delay_auto(sweep)`，免後續每個具名 timeline pulse 都要時間暫存器。作者指引與可能的 IR 優化尚待處理。B 階段 spec 還要定其餘 lowering、移除 block、整段進位與遷移差異報告。
 

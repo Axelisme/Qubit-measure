@@ -31,7 +31,7 @@ basis:
 
 只有 `wall_s`、編譯、演化和讀出四值都是 JSON 數字才計耗時，unknown 也可有完整量測。每個實際出現的組列納入和排除筆數，跨組相加等於 records。缺值的有效行仍計入 family；有值卻是錯型別的行警告檔名和行號並記 skipped，連 family 也不計。不把字串或布林轉成秒數，也不把數字轉成 complete，不增格式版本或 legacy adapter。
 
-共用 writer 維持共通型別，不在 child TypedDict 重宣告。Analyzer 留在 tools，只讀 JSONL，不 import runtime；family CPU 與成本採用 Engine 公開診斷。模組責任見 [ADR-0072〈模組定位〉](../adr/0072-module-boundaries.md)和 [ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md)。當時未加 capture 或重播，公開測試從同一 process 的 [analyzer `main(argv)`](../../tests/tools/test_analyze_routing_telemetry.py) 檢查合成 JSONL 的輸出和壞行警告。依據是 `b3c479d26` 的 producer、writer 和 analyzer；原工作裁決未入庫。
+共用 writer 維持共通型別，不在 child TypedDict 重宣告。Analyzer 留在 tools，只讀 JSONL，不 import runtime；family CPU 與成本採用 Engine 公開診斷。模組責任見 [ADR-0072〈模組定位〉](../adr/0072-module-boundaries.md#模組定位)和 [ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)。當時未加 capture 或重播，公開測試從同一 process 的 [analyzer `main(argv)`](../../tests/tools/test_analyze_routing_telemetry.py) 檢查合成 JSONL 的輸出和壞行警告。依據是 `b3c479d26` 的 producer、writer 和 analyzer；原工作裁決未入庫。
 
 ## 2026-11-22 的接替裁定
 

@@ -21,9 +21,9 @@ basis:
 
 ## 結論
 
-2026-11-21，使用者裁定分兩步改 FTF：先在每次 DC 投影後從腔場真空續演化，再讓同點、同層、同 DC 態共用一列，交給 ADC 的 `ProjectionChain`。逐點 floor 對低機率的來源態用 identity 列，不丟機率。這沿用 single／six 的 [Markov 先例](2026-11-17-projection-markov-chain-readout.md)，取代 FTF 保留場記憶、逐 outcome history 演化的做法。見 [ADR-0078〈Projective read 的 Markov chain 表示〉](../adr/0078-evolution-module-boundary.md)。
+2026-11-21，使用者裁定分兩步改 FTF：先在每次 DC 投影後從腔場真空續演化，再讓同點、同層、同 DC 態共用一列，交給 ADC 的 `ProjectionChain`。逐點 floor 對低機率的來源態用 identity 列，不丟機率。這沿用 single／six 的 [Markov 先例](2026-11-17-projection-markov-chain-readout.md)，取代 FTF 保留場記憶、逐 outcome history 演化的做法。見 [ADR-0094〈Projective chain〉](../adr/0094-simulation-readout.md#projective-chain)。
 
-Compact 直取由 designer 代裁，使用者未覆核。ADC 從同一次 flow draw 取得各事件的 occupancy，再編成邊際 bins。Counts 乘條件均值再求和，得到該事件的 noiseless total。共用 flow 保留 occupancy 造成的 totals 關聯，卻不能從 bins 還原逐發的 herald × terminal 狀態對。Raw／trace 沿同一發的 chain 取樣，不配回 compact bin。現行 [ADC 的 projection readout 與抽樣](../../lib/zcu_tools/simulate/adc/README.md#projection-readout-and-sampling)說明兩種取樣粒度；哪些 caller 需要完整 shots 見 [Raw sampling](../../lib/zcu_tools/simulate/adc/README.md#raw-sampling)。Mask、分類和 reducer 仍讀實際抽到的單發 IQ，見 [ADR-0074〈Herald reset 與逐 shot 遮罩〉](../adr/0074-flat-readout-module.md)。
+Compact 直取由 designer 代裁，使用者未覆核。ADC 從同一次 flow draw 取得各事件的 occupancy，再編成邊際 bins。Counts 乘條件均值再求和，得到該事件的 noiseless total。共用 flow 保留 occupancy 造成的 totals 關聯，卻不能從 bins 還原逐發的 herald × terminal 狀態對。Raw／trace 沿同一發的 chain 取樣，不配回 compact bin。現行 [ADC 的 projection readout 與抽樣](../../lib/zcu_tools/simulate/adc/README.md#projection-readout-and-sampling)說明兩種取樣粒度；哪些 caller 需要完整 shots 見 [Raw sampling](../../lib/zcu_tools/simulate/adc/README.md#raw-sampling)。Mask、分類和 reducer 仍讀實際抽到的單發 IQ，見 [ADR-0093〈Herald reset 與逐 shot 遮罩〉](../adr/0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)。
 
 ## 問題
 

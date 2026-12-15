@@ -6,11 +6,11 @@ status: accepted
 
 ## 結論
 
-實驗作者以型別宣告 Form 的形狀，用 Python 宣告初值。生成器讀輸入型別，不必再維護一份形狀相同的 builder；它也不替各實驗決定初值。欄位切換、命令作用範圍及草稿還原由 [ADR-0079](0079-form-field-transitions.md) 規定。
+實驗作者以型別宣告 Form 的形狀，用 Python 宣告初值。生成器讀輸入型別，不必再維護一份形狀相同的 builder；它也不替各實驗決定初值。欄位切換、命令作用範圍及草稿還原由 [ADR-0079](0079-form-field-transitions.md#值寫入與選項切換) 規定。
 
 ### Adapter 是黑箱
 
-框架用 adapter 的 `make_form(ctx)` 建表，把驗證過的輸出原樣交回該 adapter 的 `run`，不再檢查具體型別或重驗。Form 可以用實驗 cfg，也可以用另一個輸入型別。轉成實驗 cfg 屬於每個 adapter 自己的 `run`，框架不能假定 adapter 內部的 Experiment。RunRecord 帶實驗實際使用的 cfg 和結果，不用表單輸入代替。Load 不反向轉成表單輸入，分析與寫回讀歷史 record，不從當下 Form 補值。分析所需的執行資料由 adapter 放在實驗 cfg，或由實驗放在結果。前端保存與 record 的其餘分工見 [ADR-0069](0069-experiment-core-and-frontends.md)〈核心與前端〉。
+框架用 adapter 的 `make_form(ctx)` 建表，把驗證過的輸出原樣交回該 adapter 的 `run`，不再檢查具體型別或重驗。Form 可以用實驗 cfg，也可以用另一個輸入型別。轉成實驗 cfg 屬於每個 adapter 自己的 `run`，框架不能假定 adapter 內部的 Experiment。RunRecord 帶實驗實際使用的 cfg 和結果，不用表單輸入代替。Load 不反向轉成表單輸入，分析與寫回讀歷史 record，不從當下 Form 補值。分析所需的執行資料由 adapter 放在實驗 cfg，或由實驗放在結果。前端保存與 record 的其餘分工見 [ADR-0069〈核心與前端〉](0069-experiment-core-and-frontends.md#核心與前端)。
 
 **依據。** 使用者 2026-10-14 確認 [adapter 對框架是黑箱](../discussions/2026-10-13-measure-form-redesign.md)，2026-10-24 裁定每個 adapter 明寫轉接，不直接曝露實驗的 bound run。
 
@@ -44,7 +44,7 @@ status: accepted
 
 ### 捕捉來源與使用時驗證
 
-Registry 註冊時只查 adapter 契約，不執行 `make_form`、不預檢範本。Tab resource 捕捉來源、建 Form 並綁定 Registry 注入的範本，才可檢查該次所需的來源。Factory 借用 `FormContext.parameters` 的固定唯讀文件投影，或用 `ctx.has(ref)` 查引用是否存在，不查 live session。Open、Refresh 與 Reset 的責任分界見 [ADR-0065](0065-cfg-editing.md)。
+Registry 註冊時只查 adapter 契約，不執行 `make_form`、不預檢範本。Tab resource 捕捉來源、建 Form 並綁定 Registry 注入的範本，才可檢查該次所需的來源。Factory 借用 `FormContext.parameters` 的固定唯讀文件投影，或用 `ctx.has(ref)` 查引用是否存在，不查 live session。Open、Refresh 與 Reset 的責任分界見 [ADR-0065](0065-cfg-editing.md#固定來源與-form-library-key)。
 
 只有從檔案開歷史 tab 時隔離 `make_form` 失敗，讓結果仍可 Load，不造一份替代表單。一般新建 tab、Reset、範本綁定或 defaults 的錯誤照常傳出。Reset 無 Form 的 tab 失敗時也更新顯示原因，不吞掉例外；成功才安裝 Form。具體顯示與重新建立見 [Measure README〈Sources and workflow〉](../../lib/zcu_tools/gui/app/measure/README.md#sources-and-workflow)。
 
@@ -58,7 +58,7 @@ Registry 註冊時只查 adapter 契約，不執行 `make_form`、不預檢範�
 
 ### Core 使用具名裝置欄位
 
-Core 用 cfg 的具名裝置欄位取 driver，不認得 alias 或 session。Form 在建立初值時從捕捉的元件欄位取可覆寫的 direct 名稱，不假設某個裝置角色。不會因為後來改了全域 alias 就改名；缺必需來源時留空報錯，不猜裝置。運行時的裝置與 cfg 邊界見 [ADR-0069](0069-experiment-core-and-frontends.md)〈顯式 cfg 與裝置環境〉；lab 的裝置初值與歷史記錄分別見 Measure 作者指南[〈Form 與固定來源〉](../../zcu_lab/v2/measure-authoring.md#form-與固定來源)和[〈Record policy〉](../../zcu_lab/v2/measure-authoring.md#record-policy)。
+Core 用 cfg 的具名裝置欄位取 driver，不認得 alias 或 session。Form 在建立初值時從捕捉的元件欄位取可覆寫的 direct 名稱，不假設某個裝置角色。不會因為後來改了全域 alias 就改名；缺必需來源時留空報錯，不猜裝置。運行時的裝置與 cfg 邊界見 [ADR-0069〈顯式 cfg 與裝置環境〉](0069-experiment-core-and-frontends.md#顯式-cfg-與裝置環境)；lab 的裝置初值與歷史記錄分別見 Measure 作者指南[〈Form 與固定來源〉](../../zcu_lab/v2/measure-authoring.md#form-與固定來源)和[〈Record policy〉](../../zcu_lab/v2/measure-authoring.md#record-policy)。
 
 **依據。** 使用者 2026-10-12、10-23 裁定 [core 不認得前端，Form 的裝置名由元件推導並填 direct 值](../discussions/2026-10-13-measure-form-redesign.md)。
 
@@ -82,7 +82,7 @@ Core 用 cfg 的具名裝置欄位取 driver，不認得 alias 或 session。For
 
 ### 板子限制先不加程式檢查
 
-不在 Form、另外的 preflight 或 Run 開頭新增板子限制檢查。仍由 Run 內既有的 program build、upload 或 core 檢查拒絕。Guide 不含依板子而異的排錯內容，判讀留給知識庫的 judge 條目，見 [ADR-0075](0075-agent-interface-layers.md)〈判讀依據放知識庫〉。若操作員或 agent 多次碰上同一類失敗，再考慮由 adapter 在 Run 開頭檢查。
+不在 Form、另外的 preflight 或 Run 開頭新增板子限制檢查。仍由 Run 內既有的 program build、upload 或 core 檢查拒絕。Guide 不含依板子而異的排錯內容，判讀留給知識庫的 judge 條目，見 [ADR-0075〈判讀依據放知識庫〉](0075-agent-interface-layers.md#判讀依據放知識庫)。若操作員或 agent 多次碰上同一類失敗，再考慮由 adapter 在 Run 開頭檢查。
 
 **依據。** 使用者 2026-11-21 [改判先不新增檢查](../discussions/2026-11-21-form-board-limits.md)，並裁定 guide 與疑難排解的分工。
 

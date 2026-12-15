@@ -15,9 +15,9 @@ basis:
 
 ## 結論
 
-2026-11-21，使用者選擇合作式 Stop，不訂強制上限。正常參數下相鄰兩個檢查點以 5 秒為設計目標，不是延遲保證。FTF 在每次 projective outcome advance 前查取消，Engine 在幾何規劃後也查一次。當時仍有區段超過目標。[ADR-0078〈FTF Stop 用合作式檢查點〉](../adr/0078-evolution-module-boundary.md)記放點原則及後續 cold path 診斷。
+2026-11-21，使用者選擇合作式 Stop，不訂強制上限。正常參數下相鄰兩個檢查點以 5 秒為設計目標，不是延遲保證。FTF 在每次 projective outcome advance 前查取消，Engine 在幾何規劃後也查一次。當時仍有區段超過目標。[ADR-0097〈FTF Stop 用合作式檢查點，設計上 5 秒內〉](../adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)記放點原則；後續 cold path 診斷記在 Git `15f1ba46a` 的 ADR-0078 同節。
 
-Designer 另外決定讓模擬 SoC 在 request 生命週期借用同一取消查詢，兩個 QICK round 入口都將它帶到 backend 與 pacing。中斷只保留完成輪，零輪由 mixin 拋既有的 `StoppedPartialAcquireError`，不回空輪平均。當時零輪轉換的位置也是代裁。使用者另於 2026-11-21 確認由 `EarlyStopMixin` 判定零輪，模擬端只回報當輪中斷。2026-11-22，使用者覆核接受共用查詢的接法。見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉的 round 責任和零輪 owner](../adr/0083-program-macros-and-timelines.md)。
+Designer 另外決定讓模擬 SoC 在 request 生命週期借用同一取消查詢，兩個 QICK round 入口都將它帶到 backend 與 pacing。中斷只保留完成輪，零輪由 mixin 拋既有的 `StoppedPartialAcquireError`，不回空輪平均。當時零輪轉換的位置也是代裁。使用者另於 2026-11-21 確認由 `EarlyStopMixin` 判定零輪，模擬端只回報當輪中斷。2026-11-22，使用者覆核接受共用查詢的接法。見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉的 round 責任和零輪 owner](../adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。
 
 ## 為什麼不訂硬上限
 

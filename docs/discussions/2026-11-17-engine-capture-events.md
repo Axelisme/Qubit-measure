@@ -23,7 +23,7 @@ basis:
 
 只留最後 family 會抹掉 caller 延後、worker 接受／拒絕之間的經過，也無法說明 worker 前失敗的列到底試過哪些路。當時逐列逐輪記 `round`；`family=null` 表示尚未選中。候選記首次提供順序與該輪最後一個 `GuardDecision`，不列結構上未提供的 family，不複製排序成本或 guard 數字。共用 prefix 只記代表 run，另列所有採用者的座標，含跨 batch 的採用。輸出先列 prefix runs，再列主體，各輪按輸入 point 和 segment 排序，不把實際執行順序當輸入順序。
 
-當時決定把事件放在既有 frozen record 的 opaque metadata，不改 codec。這遵循 [ADR-0078 的黑盒邊界、凍結資料與通用調試介面條文](../adr/0078-evolution-module-boundary.md)；[ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md)說明為何不新增 simulate 依賴。後來的[路由 guard 版本](../storage-format-history/2026-12-08-simulator-debug-routing-guards.md)另記新版計數與 `unchecked`，不是首版已有的資訊。
+當時決定把事件放在既有 frozen record 的 opaque metadata，不改 codec。這遵循 [ADR-0078 的黑盒邊界](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)、[ADR-0096 的凍結數值契約](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)與 [ADR-0097 的調試介面](../adr/0097-simulation-environment.md#debug-接線)；[ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)說明為何不新增 simulate 依賴。後來的[路由 guard 版本](../storage-format-history/2026-12-08-simulator-debug-routing-guards.md)另記新版計數與 `unchecked`，不是首版已有的資訊。
 
 ## 凍結輸入與失敗範圍
 

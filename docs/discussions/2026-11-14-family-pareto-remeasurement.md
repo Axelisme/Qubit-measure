@@ -35,4 +35,4 @@ basis:
 
 這次交付的是工具和格式，不是新版正式量表。正式數值仍須另批在指定 clean commit 做一次排他、cache-only、全 family 量測，此文不提供執行額度。原始工作紀錄未入庫。
 
-11-16，量測 consumer 不再接受 prepare 或 freeze。後續也固定逐筆 record 身分，移除 builder 注入與舊 archive；預設來源、report 身分和存放起初仍待定，之後由[遷移討論〈過渡接縫與接替〉](2026-11-16-family-pareto-cache-only.md#過渡接縫與接替)記下接替做法。引擎對工具的公開演化和診斷接縫見 [ADR-0078〈黑盒邊界是 `simulate.evolution`〉](../adr/0078-evolution-module-boundary.md)。
+11-16，量測 consumer 不再接受 prepare 或 freeze。後續也固定逐筆 record 身分，移除 builder 注入與舊 archive；預設來源、report 身分和存放起初仍待定，之後由[遷移討論〈過渡接縫與接替〉](2026-11-16-family-pareto-cache-only.md#過渡接縫與接替)記下接替做法。引擎對工具的公開演化和診斷接縫見 [ADR-0078〈黑盒邊界是 `simulate.evolution`〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)。

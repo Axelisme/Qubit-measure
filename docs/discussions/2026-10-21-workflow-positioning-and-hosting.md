@@ -56,4 +56,4 @@ basis:
 
 - 使用者同日允許移植或刪除舊 workflow GUI／MCP。後來移除了這兩個入口和舊 launcher，不經 Qt pane 的 workflow 操作改由 Measure facet 提供。見 [ADR-0068〈Workflow 使用同一 measure owner〉](../adr/0068-remote-transport.md#workflow-使用同一-measure-owner)。
 - 當時把 helper 放在實驗目錄的做法被取代：專屬 helper 移回各 workflow，共用的放 `zcu_lab/workflows/common/`。11-01 的搬遷依據見 [ADR-0072〈使用者元件與模擬環境的放置〉](../adr/0072-module-boundaries.md#使用者元件與模擬環境的放置)的〈邊界〉與〈依據〉；共用 T1 helper 的現行位置和用法見 [lab workflow README〈撰寫 async workflow〉](../../zcu_lab/workflows/README.md#撰寫-async-workflow)。
-- 舊三角色協定與 Pause／Resume 已退役，接替方式見 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md#async-協作與控制命令)和 [ADR-0062〈問題與決策〉](../adr/0062-experiment-workflow.md#問題與決策)。
+- 舊三角色協定與 Pause／Resume 已退役，接替方式見 [ADR-0095〈Async 協作與控制命令〉](../adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)和 [ADR-0062〈問題與決策〉](../adr/0062-experiment-workflow.md#問題與決策)。

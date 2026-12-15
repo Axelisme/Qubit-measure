@@ -34,4 +34,4 @@ Estimator 對同一輸入分別量固定 family 與排除 family 的成本。`16
 
 ## 依據
 
-當時也沿用使用者先前不保留一次性驗收 runner 的取捨；[工具標準化](2026-11-16-tools-standardization.md#先例與立場)記的是入庫工具要通用，而不是那項 runner 裁決的原文。[`t6` channel 移除](2026-11-15-t6-channel-removal.md) 是因無現存需要而收窄 production 能力的另一案，本篇只刪開發 helper。當時刪除專用測試，不另寫「helper 已消失」的斷言，測試放置見[測試目錄規則](../../tests/README.md#放置新增測試)。[共用模擬計時討論](2026-11-16-shared-simulator-measurement.md)記 reference 必填的遷移；後續正式前後比較的入口和計時條件見[成對計時討論](2026-11-16-paired-engine-timing.md)。現行責任見 [ADR-0072〈開發工具的數值交接〉](../adr/0072-module-boundaries.md)。原調查與獨立挑戰工作檔未入庫。
+當時也沿用使用者先前不保留一次性驗收 runner 的取捨；[工具標準化](2026-11-16-tools-standardization.md#先例與立場)記的是入庫工具要通用，而不是那項 runner 裁決的原文。[`t6` channel 移除](2026-11-15-t6-channel-removal.md) 是因無現存需要而收窄 production 能力的另一案，本篇只刪開發 helper。當時刪除專用測試，不另寫「helper 已消失」的斷言，測試放置見[測試目錄規則](../../tests/README.md#放置新增測試)。[共用模擬計時討論](2026-11-16-shared-simulator-measurement.md)記 reference 必填的遷移；後續正式前後比較的入口和計時條件見[成對計時討論](2026-11-16-paired-engine-timing.md)。現行責任見 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)。原調查與獨立挑戰工作檔未入庫。

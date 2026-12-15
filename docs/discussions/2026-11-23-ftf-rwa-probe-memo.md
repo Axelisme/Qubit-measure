@@ -17,7 +17,7 @@ basis:
 
 2026-11-23，使用者採用一次 FTF preparation 內的精確探針快取。它只在輸入完全相同時重用 [sampled multitone RWA 探針](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)的結果：最大 density 差與是否通過。每次 evolve 分別選路、記用量、演化及發佈 capture，即使兩點的物理 span 相同也不合併用量。
 
-這次僅放寬 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../adr/0078-evolution-module-boundary.md) 對 sampled guard 證明跨 evolve 的限制。Engine 不持久保存 memo，FTF 在 preparation 完成、取消或失敗時便丟棄。現行快取的歸屬與重用條件見 [Evolution 的 WorkPlan 與快取說明](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。不存完整結果或損耗相關 payload。依賴方向與整數時基、相位換算不變，分別見 [ADR-0072〈模擬器是封閉的子模組〉](../adr/0072-module-boundaries.md)與 [ADR-0084〈時間契約〉](../adr/0084-simulation-integer-time-base.md)。
+這次僅放寬 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime) 對 sampled guard 證明跨 evolve 的限制。Engine 不持久保存 memo，FTF 在 preparation 完成、取消或失敗時便丟棄。現行快取的歸屬與重用條件見 [Evolution 的 WorkPlan 與快取說明](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。不存完整結果或損耗相關 payload。依賴方向與整數時基、相位換算不變，分別見 [ADR-0072〈模擬器是封閉的子模組〉](../adr/0072-module-boundaries.md)與 [ADR-0084〈時間契約〉](../adr/0084-simulation-integer-time-base.md#時間契約)。
 
 ## 問題
 
@@ -28,6 +28,6 @@ basis:
 
 ## 為什麼不記住「同類拒收」
 
-精確 memo 只省相同輸入的積分，不更改門檻、選路或記帳。若放寬成同類拒收，就會略過原本能通過的列。若連拒數次就停，掃描前段全拒、後段可放行時會失去後段 RWA 加速。不改能省維護快取，但會保留已量到的 80 次重工。使用者以可維護性與速度為取捨。這次沒有把 [ADR-0078 的一般成本上限](../adr/0078-evolution-module-boundary.md#用快場景的小幅變慢換慢場景的大幅加速)另做成這個 guard 的斷路器或積分上限。
+精確 memo 只省相同輸入的積分，不更改門檻、選路或記帳。若放寬成同類拒收，就會略過原本能通過的列。若連拒數次就停，掃描前段全拒、後段可放行時會失去後段 RWA 加速。不改能省維護快取，但會保留已量到的 80 次重工。使用者以可維護性與速度為取捨。這次沒有把 [ADR-0078 的一般成本上限](../adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)另做成這個 guard 的斷路器或積分上限。
 
 不同輸入仍要各自積分。如果快取之後還觀察到某場景的 guard 成本高於 production，再靠該場景的證據決定。原始量測及裁決工作檔未入庫。

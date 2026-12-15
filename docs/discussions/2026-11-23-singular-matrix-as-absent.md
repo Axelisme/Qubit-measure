@@ -37,4 +37,4 @@ Saved reader 遇到奇異矩陣回 `None`。數值求解端若用有限矩陣把
 ## 依據
 
 - 2026-11-23，使用者：「0423矩陣奇異就不校正我接受，但還是可以提writeback，還有recipe接口本來就可以改，他是連動修改的」；「2矩陣奇異就跟沒矩陣一樣處理」。原始問答未入庫。
-- 推翻[只出分類圖的夜間代裁](2026-11-23-singular-readout-analysis.md)。沿用 [ADR-0074](../adr/0074-flat-readout-module.md#classifier-隨-readout-保存) 的 saved cfg 校準來源。取法與 [ADR-0078](../adr/0078-evolution-module-boundary.md) 對合法可算輸入照算並警告的先例一致；這裡仍拒絕無效 cfg，不改有限校正的估計量。
+- 推翻[只出分類圖的夜間代裁](2026-11-23-singular-readout-analysis.md)。沿用 [ADR-0074](../adr/0074-flat-readout-module.md#classifier-隨-readout-保存) 的 saved cfg 校準來源。取法與 [ADR-0086〈支援格與模擬器邊界〉](../adr/0086-simulator-charter.md#支援格與模擬器邊界) 對合法可算輸入照算並警告的先例一致；這裡仍拒絕無效 cfg，不改有限校正的估計量。

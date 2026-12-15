@@ -17,7 +17,7 @@ basis:
 
 ## 結論
 
-2026-10-22，使用者選擇讓 core 實驗、workflow 和 recipe 共用 experiment 層的 `Scope`。作者顯式傳入 scope，並用 `with` 或 `for` 決定子 scope 壽命，不依賴隱式的「目前 scope」。這份紀錄仍保留 scope 由作者顯式傳入的取捨，不是舊 Scope API、停止回傳或路徑匹配的現行規格。根取消與下層交付的現行分界見 [ADR-0075〈顯式 Scope 與取消出口〉](../adr/0075-agent-interface-layers.md#顯式-scope-與取消出口)，路徑和消歧義見[〈路徑選擇器與跨 process 投影〉](../adr/0075-agent-interface-layers.md#路徑選擇器與跨-process-投影)。
+2026-10-22，使用者選擇讓 core 實驗、workflow 和 recipe 共用 experiment 層的 `Scope`。作者顯式傳入 scope，並用 `with` 或 `for` 決定子 scope 壽命，不依賴隱式的「目前 scope」。這份紀錄仍保留 scope 由作者顯式傳入的取捨，不是舊 Scope API、停止回傳或路徑匹配的現行規格。根取消與下層交付的現行分界見 [ADR-0095〈顯式 Scope 與取消出口〉](../adr/0095-workflow-recipe-cooperation.md#顯式-scope-與取消出口)，路徑和消歧義見[〈路徑選擇器與跨 process 投影〉](../adr/0095-workflow-recipe-cooperation.md#路徑選擇器與跨-process-投影)。
 
 ## 為什麼改邊界
 

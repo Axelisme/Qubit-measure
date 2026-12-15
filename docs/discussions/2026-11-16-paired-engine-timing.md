@@ -29,7 +29,7 @@ First 每 child 只呼叫一次既有 `SampleRunner(mode="first")`。[Pareto 首
 
 握手核對工具協定、physical 解碼版本、`SCENE_CACHE_VERSION` 與有序逐筆身份。兩側各從 codec 讀，共用快取或顯式覆寫都要查。Metadata hash 不能省：`companions` 和 `companions_by_target` 影響白名單，`expected_routes` 影響歸因。Physical hash 只比內容；若 reader 把 ns 改成 µs 卻未升版，相同 hash 也可能量錯。`SEGMENT_NUMERIC_VERSION` 管數值結果相容性，若用它當握手門檻，會拒絕本來就要比較的演算法改動，因此只留它作 provenance。
 
-當時 index 和目錄由 `SCENE_CACHE_VERSION` 管，單筆容器另用字面 1，physical 內沒有版本欄。方案讓兩個格式版次先保持 1，不把版本寫進被雜湊的 payload，因此不改 bytes、hash 或 reference key，也不作遷移。當時定由升格式版次的 owner 在同一改動讓 producer 重建場景、重解受影響的參考。[ADR-0078〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md) 說明現行 codec 責任；[原凍結討論保留下來的 codec 與 solver-free 交接理由](2026-11-16-frozen-simulator-inputs.md) 記保留 key 與 solver-free 交接的理由。
+當時 index 和目錄由 `SCENE_CACHE_VERSION` 管，單筆容器另用字面 1，physical 內沒有版本欄。方案讓兩個格式版次先保持 1，不把版本寫進被雜湊的 payload，因此不改 bytes、hash 或 reference key，也不作遷移。當時定由升格式版次的 owner 在同一改動讓 producer 重建場景、重解受影響的參考。[ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接) 說明現行 codec 責任；[原凍結討論保留下來的 codec 與 solver-free 交接理由](2026-11-16-frozen-simulator-inputs.md) 記保留 key 與 solver-free 交接的理由。
 
 ## Telemetry 不能只開一側
 
@@ -41,4 +41,4 @@ ABBA 區塊取兩筆 candidate 的總秒數除以兩筆 baseline 的總秒數，
 
 正式實測還得先讓兩側有同一份入庫工具，再用同版量 noise floor、在獨占執行中跑診斷。這是實驗前置，不是握手另比工具原始碼的條件。CLI、K 與成本需先凍結並取得授權。Synthetic 協定測試不代表完成吞吐量或冷快取重建驗收。
 
-現行[握手、ABBA、clock 校準與 timer 邊界](../../tools/README.md#paired-engine-benchmark)及 [ADR-0072〈開發工具的數值交接〉](../adr/0072-module-boundaries.md) 分別記操作和責任；[共用計時討論](2026-11-16-shared-simulator-measurement.md) 說明為什麼 session、history 和 clock 不由成對 controller 重做；比值的零總和處理另見[樣本值域與正總和的取捨](2026-11-16-measurement-sample-durations.md)。原設計工作檔未入庫；上列 Numba 原始碼版本取自當時 lockfile，11-17 重讀。
+現行[握手、ABBA、clock 校準與 timer 邊界](../../tools/README.md#paired-engine-benchmark)及 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接) 分別記操作和責任；[共用計時討論](2026-11-16-shared-simulator-measurement.md) 說明為什麼 session、history 和 clock 不由成對 controller 重做；比值的零總和處理另見[樣本值域與正總和的取捨](2026-11-16-measurement-sample-durations.md)。原設計工作檔未入庫；上列 Numba 原始碼版本取自當時 lockfile，11-17 重讀。

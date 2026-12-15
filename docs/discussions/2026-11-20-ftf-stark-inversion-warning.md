@@ -15,7 +15,7 @@ basis:
 
 ## 結論
 
-2026-11-19，使用者決定當 cavity drive 的 Stark 位移讓相鄰態反轉時，若原色散模型仍能算，就照算並警告，不重排態。實作確認 driven microwave 與 projective read 都可完成，所以沒有保留報錯。[ADR-0078〈模擬器不替使用者擋實驗參數〉](../adr/0078-evolution-module-boundary.md)記先例與適用界線。
+2026-11-19，使用者決定當 cavity drive 的 Stark 位移讓相鄰態反轉時，若原色散模型仍能算，就照算並警告，不重排態。實作確認 driven microwave 與 projective read 都可完成，所以沒有保留報錯。[ADR-0086〈支援格與模擬器邊界〉](../adr/0086-simulator-charter.md#支援格與模擬器邊界)記先例與適用界線。
 
 ## 為什麼不擋
 

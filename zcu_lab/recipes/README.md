@@ -92,7 +92,7 @@ Analysis updates 直接傳 dict，例如 `updates={"dual_exp": inputs.dual_exp, 
 `tab.analyze` 送 owner 前略過 KEEP 項，明填 null 原樣交分析 owner。
 全 KEEP 與不帶 updates 相同，保留 owner 的分析參數。
 
-Lab async 函式的 await 與序列執行限制遵循 [ADR-0075](../../docs/adr/0075-agent-interface-layers.md#async-協作與控制命令)，檢查命令見 [await guardrail](../../tools/README.md#lab-script-await-guardrail)。
+Lab async 函式的 await 與序列執行限制遵循 [ADR-0095](../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)，檢查命令見 [await guardrail](../../tools/README.md#lab-script-await-guardrail)。
 通常的順序如下：
 
 ```python

@@ -14,7 +14,7 @@ status: accepted
 
 **規則。** Results browser 是由 Measure 開啟的獨立視窗。它與 `results.list` 唯讀索引 `Database/<entry>/runs/` 的原生結果，身分、角色和開始時間只取自 `data.h5` 的 metadata。只存圖或分析的 run 仍可瀏覽，缺少的身分或時間留空，不以 ledger 或現行 catalog 補齊。清單的 Entry 與 run 目錄名提供檔案位置，不是歷史身分，也不當作 Run ID。這是唯讀檢視入口，不要求歷史 cfg 符合目前 schema。按 Open 才由現行 catalog 解析 adapter，將索引確認的確切 `data.h5` 交給既有 Load admission；不改 Save、直接 Load 或它們的驗證，也不授權 GUI 探測 adapter 的 live cfg 或 Result。依賴沿用 `.importlinter` C8，frontend 依賴 experiment 再依賴能力模組，以及 C9，頂層 package 不互相形成循環。
 
-**依據。** 使用者 2026-10-23 選獨立視窗以取得足夠空間，2026-10-24 裁定檔案仍可在原實驗已刪除或 cfg 已過時時瀏覽。原始討論未入庫，見 Git `2bc9107ea`。使用者 2026-12-15 裁定移除 ledger fallback，索引也不再綁定 `result`。Ledger 仍可供人直接讀檔，見 [ADR-0091](0091-records-ledger.md)〈Ledger 只作紀錄〉。此次 RPC 只撤 `registered`，保留其餘欄位；改作「有 Run ID」會與原欄位重複，固定為 false 又只為相容留下無用欄位。也不為僅有圖或分析的 run 另寫身分，以免為瀏覽改長期保存格式。RPC 欄位見 [Measure remote〈Saved results〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#saved-results)。
+**依據。** 使用者 2026-10-23 選獨立視窗以取得足夠空間，2026-10-24 裁定檔案仍可在原實驗已刪除或 cfg 已過時時瀏覽。原始討論未入庫，見 Git `2bc9107ea`。使用者 2026-12-15 裁定移除 ledger fallback，索引也不再綁定 `result`。Ledger 仍可供人直接讀檔，見 [ADR-0091](0091-records-ledger.md#ledger-只作紀錄)〈Ledger 只作紀錄〉。此次 RPC 只撤 `registered`，保留其餘欄位；改作「有 Run ID」會與原欄位重複，固定為 false 又只為相容留下無用欄位。也不為僅有圖或分析的 run 另寫身分，以免為瀏覽改長期保存格式。RPC 欄位見 [Measure remote〈Saved results〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#saved-results)。
 
 **規則。** 首次開窗背景掃描，逐 Database entry 交付；隱藏再開沿用索引，RPC 每次完整掃描。掃描不是 operation，不單獨觸發關窗確認。索引把設定的 Database 根固定到同一個實體目錄，允許目錄連結；根改指或不再是目錄時拒用舊索引，不自動重掃。固定目錄不代表凍結檔案，也不允許越過索引的讀取範圍。
 
@@ -36,7 +36,7 @@ status: accepted
 
 **規則。** 一維逐點資料，包括一維頻譜，畫同批取數可估的標準誤；能用同批變異一階傳遞也畫。Live 有可用統計量就畫，便於判斷是否早停。只存平均的實驗在家族修正時新增二階矩，但不移除原先欄位；只有平均的舊檔仍照原契約讀取，不補算棒。擬合參數用當次擬合的共變異，不以輪間散布代替點平均標準誤。IQ 散點和二維圖不套逐點棒，score 不當成逐發平均。必要統計量缺失或估計非有限就只去掉相應的棒，不借其他批次填補。讀出校正後的同一維資料，圖與 fit 使用同一個未截斷估計；傳遞抽樣誤差時視校正矩陣為已知。
 
-**依據。** 使用者 2026-11-22 選點平均的 shot SEM，並以全面套用取消一維頻譜的例外。使用者 2026-11-23 裁定納入可推導的一階誤差傳遞；先用已有統計量，不為補反演棒改取數或持久化。見[連線與頻譜](../discussions/2026-11-22-data-point-lines.md)、[一維反演量](../discussions/2026-11-23-inverted-error-bars-and-figure-facts.md)、[第一層誤差棒的代裁細節](../discussions/2026-11-23-errorbars-tier1-saved-stats.md)及 [MIST live 的誤差棒](../discussions/2026-11-23-mist-trace-propagated-sem.md)。估計器在 [analysis〈逐點 shot SEM〉](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)，跨 seed 的 RB 標準差是另一個量，見 [ADR-0085](0085-numerical-fitting-owners.md)〈RB 圖上的 seed 間標準差〉。
+**依據。** 使用者 2026-11-22 選點平均的 shot SEM，並以全面套用取消一維頻譜的例外。使用者 2026-11-23 裁定納入可推導的一階誤差傳遞；先用已有統計量，不為補反演棒改取數或持久化。見[連線與頻譜](../discussions/2026-11-22-data-point-lines.md)、[一維反演量](../discussions/2026-11-23-inverted-error-bars-and-figure-facts.md)、[第一層誤差棒的代裁細節](../discussions/2026-11-23-errorbars-tier1-saved-stats.md)及 [MIST live 的誤差棒](../discussions/2026-11-23-mist-trace-propagated-sem.md)。估計器在 [analysis〈逐點 shot SEM〉](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)，跨 seed 的 RB 標準差是另一個量，見 [ADR-0085](0085-numerical-fitting-owners.md#rb-圖上的-seed-間標準差)〈RB 圖上的 seed 間標準差〉。
 
 #### 圖以固定存檔幾何排版
 
@@ -77,7 +77,7 @@ Workflow 的每次 operation 呼叫有自己的 Plots，與 workflow 圖共用 h
 | G1 一般圖與 liveplot | GUI 在 Plots 收尾時呈現尚未顯示的一般圖，live 圖執行中就呈現。呈現不表示操作已成功。作者不寫前端分支；圖的更新接縫見[繪圖與限制](#繪圖與限制)。 |
 | G2 圖形生命週期 | 停止 producer、最後刷新與 release 分開。Release 不銷毀使用者保留的原生 Figure，操作員還能重畫或存檔。見 [Plots 的完成與保留](../../lib/zcu_tools/plotting/README.md#完成與保留)。 |
 | G3 名稱與接管 | 一個操作內一名一圖，不從另一個仍存活的 owner 偷移 canvas。另一 host 可呈現已 release 的 Figure，這不等於把它登記為另一操作的產物。另一操作需要新產物時，從資料重畫。[Plots 的具名 Figure](../../lib/zcu_tools/plotting/README.md#具名-figure)說明重複登記與接管。 |
-| G4 多圖保存 | 保存處理整組分析圖，不依目前選圖；截圖才看選圖。逐圖記錄是否曾成功保存。保存前固定集合、產物身分及目的地，並在 I/O 前檢查安全路徑與名稱碰撞。產物身分用來對應完成紀錄，不是內容 dirty 版本。改 artist、視圖或目的地不清除成功紀錄。部分失敗不承諾跨檔原子保存；Labber 每次產生新檔，失敗保留上次成功連結。命名與重存見 [ADR-0063](0063-persistence-ownership.md)〈Run 輸出位置與 writer 權責〉。 |
+| G4 多圖保存 | 保存處理整組分析圖，不依目前選圖；截圖才看選圖。逐圖記錄是否曾成功保存。保存前固定集合、產物身分及目的地，並在 I/O 前檢查安全路徑與名稱碰撞。產物身分用來對應完成紀錄，不是內容 dirty 版本。改 artist、視圖或目的地不清除成功紀錄。部分失敗不承諾跨檔原子保存；Labber 每次產生新檔，失敗保留上次成功連結。命名與重存見 [ADR-0063](0063-persistence-ownership.md#run-輸出位置與-writer-權責)〈Run 輸出位置與 writer 權責〉。 |
 | G5 晚到結果 | Notebook 允許先啟動、後完成的成功結果取代目前分析，操作順序由使用者負責；來源、實際 options、數值與圖仍成組。GUI 仍由 [AnalyzeService](../../lib/zcu_tools/gui/app/measure/services/analyze.py) 的互動 operation 與 session 驗證成果是否屬於目前工作。 |
 | G6 Notebook 互動前端 | Notebook 工具擁有自己的呈現和 session。見 [Notebook 的 FluxDepAnalyzer 入口](../../lib/zcu_tools/notebook/README.md#工作家族)，包括何時發布 Done 及何時保留舊成果。 |
 | G7 GUI adapters | GUI 保存 plugin 定義的 typed 成功輸出、來源與圖。Plugin 決定要交付哪些重現資訊；框架不反查隱含依賴，不拿終態 options 改寫表單輸入，也不以反射支援兩種分析協議，不另建互動能力 registry 或共用 callback framework。作者介面見 [分析輸出與 Form cfg](../../zcu_lab/v2/gui-contracts.md#分析輸出與-form-cfg)。 |

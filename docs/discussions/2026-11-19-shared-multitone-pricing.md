@@ -28,7 +28,7 @@ Designer 選擇讓 dispatch 在成形雙音列的 gate 與 sampled RWA 候選可
 
 ## 裁定範圍與證據
 
-使用者 2026-11-18 在[放行 sampled RWA 的討論](2026-11-18-sampled-multitone-rwa-admission.md)把 family 納入和變種選擇交給 designer，並接受快場景略慢來換慢場景大幅加速。分攤與重核是 designer 據此選的做法，不是使用者另行指定的公式。它保留原 RWA 的逐群探針、[gate 的 CPU 對照估價](2026-11-18-gate-direct-duration-price.md)以及原數值 guard。白名單排除的 family 不參加比較；單一 pin 只跳過價格，不跳過 guard。責任分工見 [ADR-0078〈內部允許實質耦合，dispatch 擁有決策知識〉](../adr/0078-evolution-module-boundary.md)。
+使用者 2026-11-18 在[放行 sampled RWA 的討論](2026-11-18-sampled-multitone-rwa-admission.md)把 family 納入和變種選擇交給 designer，並接受快場景略慢來換慢場景大幅加速。分攤與重核是 designer 據此選的做法，不是使用者另行指定的公式。它保留原 RWA 的逐群探針、[gate 的 CPU 對照估價](2026-11-18-gate-direct-duration-price.md)以及原數值 guard。白名單排除的 family 不參加比較；單一 pin 只跳過價格，不跳過 guard。責任分工見 [ADR-0078〈內部允許實質耦合，dispatch 擁有決策知識〉](../adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)。
 
 <a id="留下的問題"></a>
 

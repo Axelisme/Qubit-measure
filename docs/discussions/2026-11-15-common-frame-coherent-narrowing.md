@@ -23,7 +23,7 @@ basis:
 
 ## 考慮過的選項與比較
 
-常數雙 tone 約化格點的驗收線是完整 density 誤差 `2e-3`。舊 guard 放行三個超標格：`A_x3.5_T1600` 為 `7.30e-3`，`F_K6_g0.05_s0.5` 為 `2.28e-3`，`F_K6_g0.05_s2.0` 為 `2.15e-3`。舊精度矩陣另有 `8.066669e-3` 的邊緣案例，以 strict xfail 記錄。當時依 11-14 的先例，已知不準且未有及時修法就先收窄，不為速度保留這些放行。後來的 [ADR-0078〈先求效率，正確性事後補〉](../adr/0078-evolution-module-boundary.md) 仍列這項 guard 例外，不把它當每次優化的全域精度前置驗收。當時 `22ca5b0a0` 的 ADR-0078 要求 guard 在整個參數空間不放行超標結果；這次有限格點不能證明已達成。不確定時從嚴，只對有紀錄的瓶頸優化速度。
+常數雙 tone 約化格點的驗收線是完整 density 誤差 `2e-3`。舊 guard 放行三個超標格：`A_x3.5_T1600` 為 `7.30e-3`，`F_K6_g0.05_s0.5` 為 `2.28e-3`，`F_K6_g0.05_s2.0` 為 `2.15e-3`。舊精度矩陣另有 `8.066669e-3` 的邊緣案例，以 strict xfail 記錄。當時依 11-14 的先例，已知不準且未有及時修法就先收窄，不為速度保留這些放行。後來的 [ADR-0096〈先求效率，正確性事後補〉](../adr/0096-simulation-validation.md#先求效率正確性事後補) 仍列這項 guard 例外，不把它當每次優化的全域精度前置驗收。當時 `22ca5b0a0` 的 ADR-0078 要求 guard 在整個參數空間不放行超標結果；這次有限格點不能證明已達成。不確定時從嚴，只對有紀錄的瓶頸優化速度。
 
 既有兩個上限無法同時排除失敗格並留下 19 個合格格。只收 coherent 多拒五格，只收 bath 多拒 17 格。保留的 14 格中，最大的 coherent 是 `0.001469411`，歷史誤差最大 `8.234e-4`；最近超標格的 coherent 是 `0.002623604`。選在兩者之間偏下的 `0.0018`，相對前者多 22.5%，相對後者低 31.4%。替換案例的 coherent 是 `0.0017999982`。
 
@@ -33,7 +33,7 @@ basis:
 
 ## 查詢與取樣列
 
-當時只能看到放行或拒絕，不能讀數值或交界，因此先補公開的 `common_frame_diagnostic`，用 `CommonFrameDiagnostic` 顯示兩個指標、五個分項、門檻和第一個拒收原因。沿用 [single-tone 的診斷取捨](2026-11-14-single-tone-rwa-kick.md)：沒算到的比較回 `RWAUncomputed`，不能當成零。查詢只建一次暫時係數、評估放行，不演化 density、不選 family、不保留準備結果。拒收的先後與欄位見 [Evolution README〈Common frame guard diagnostics〉](../../lib/zcu_tools/simulate/evolution/README.md#common-frame-guard-diagnostics)。新邊緣案例與參考解入口見 [Evolution README〈Kernel summary〉表後的 common_frame 邊緣驗收](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。`595716dba` 當時已有固定 `families=("common_frame",)` 的 `Engine.evolve` 拒收測試，會拋 `NoValidKernel`，因此沒有另為舊邊緣案例寫測試。現行 checked 查詢與演化不一定同樣拒收，見 [ADR-0078〈前置條件、guard 與數值失敗〉](../adr/0078-evolution-module-boundary.md)。
+當時只能看到放行或拒絕，不能讀數值或交界，因此先補公開的 `common_frame_diagnostic`，用 `CommonFrameDiagnostic` 顯示兩個指標、五個分項、門檻和第一個拒收原因。沿用 [single-tone 的診斷取捨](2026-11-14-single-tone-rwa-kick.md)：沒算到的比較回 `RWAUncomputed`，不能當成零。查詢只建一次暫時係數、評估放行，不演化 density、不選 family、不保留準備結果。拒收的先後與欄位見 [Evolution README〈Common frame guard diagnostics〉](../../lib/zcu_tools/simulate/evolution/README.md#common-frame-guard-diagnostics)。新邊緣案例與參考解入口見 [Evolution README〈Kernel summary〉表後的 common_frame 邊緣驗收](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。`595716dba` 當時已有固定 `families=("common_frame",)` 的 `Engine.evolve` 拒收測試，會拋 `NoValidKernel`，因此沒有另為舊邊緣案例寫測試。現行 checked 查詢與演化不一定同樣拒收，見 [ADR-0078〈前置條件、guard 與數值失敗〉](../adr/0078-evolution-module-boundary.md#前置條件guard-與數值失敗)。
 
 [當時取樣列的過渡方案與備援理由](2026-11-14-sampled-multitone-interim.md) 當時仍讓 `common_frame` 當候選，`cheap_sampled_nearby` 也仍走它。沒有沿用 `0.03` 的取樣特例：舊取樣 fixture 只驗到 `0.015`，比標準寬 7.5 倍，不能證明適用；本文沒有記是哪個 fixture。按 domain 分開門檻也等於再加一項比較。新門檻也只在常數格校準，不能宣稱門檻內的取樣列都達標。這次沒有改[由 dispatch 定價](2026-11-14-common-frame-step-pricing.md)的分工。
 

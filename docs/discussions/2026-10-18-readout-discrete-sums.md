@@ -60,4 +60,4 @@ S7 Ramsey 觀測省 42.3%，但兩側干擾占比為 21.0%、4.1%。按當時 ma
 
 ## 依據
 
-數字取自離散和原型研究與正式整合報告。原始工作檔未入庫；delay、mismatch、ringdown、single sample、sampled alias、不均勻格點、defective `Q`、decimated traces 都在當時研究比較過，整理時未重跑。[FTF environment 的讀出入口](../../lib/zcu_tools/simulators/ftf/environment/README.md#readout-and-sampling)供查後續如何交付讀出輸入。[ADR-0094](../adr/0094-simulation-readout.md) 的〈ADC plan〉只用來查現行讀出規劃分工，不是 v6 的布居檢查或量測依據。
+數字取自離散和原型研究與正式整合報告。原始工作檔未入庫；delay、mismatch、ringdown、single sample、sampled alias、不均勻格點、defective `Q`、decimated traces 都在當時研究比較過，整理時未重跑。[FTF environment 的讀出入口](../../lib/zcu_tools/simulators/ftf/environment/README.md#readout-and-sampling)供查後續如何交付讀出輸入。[ADR-0094](../adr/0094-simulation-readout.md#adc-plan) 的〈ADC plan〉只用來查現行讀出規劃分工，不是 v6 的布居檢查或量測依據。

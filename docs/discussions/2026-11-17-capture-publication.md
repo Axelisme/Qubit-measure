@@ -21,7 +21,7 @@ basis:
 
 [Engine 錄製](2026-11-17-engine-capture-events.md)只把一次次 evolve 加到 caller 持有的 buffer。若由 Engine 寫檔，就會在每次 evolve 決定發布時機，無法保存編譯就失敗、還沒有 evolve 的 acquire。當時選擇 on_end 先呼叫 `simulate.evolution.write_capture(buffer)`，再用結果建立 telemetry summary。空 buffer 仍發布零筆 manifest，因為 `None` 已表示發布失敗。
 
-Writer 產生 UUID 檔名，成功回傳絕對 `Path`；重寫同一 buffer 也不覆蓋舊檔。目錄由當時與 Numba 共用的 simulator cache-root resolver 決定，讓工具用 `capture_directory()` 取得，不再解析目錄。沒有第二套政策，因此不用 writer class、options 或額外 acquire ID，也不把命名與目錄版面散給 caller。沿用同目錄暫存檔加 `os.replace`，避免讀到半份檔；沿用 frozen manifest，沒有另一套 codec。依賴仍由 environment 指向 simulate，不反向依賴環境或 acquire。見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md)和 [ADR-0078〈模擬器帶通用調試介面〉及〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md)。
+Writer 產生 UUID 檔名，成功回傳絕對 `Path`；重寫同一 buffer 也不覆蓋舊檔。目錄由當時與 Numba 共用的 simulator cache-root resolver 決定，讓工具用 `capture_directory()` 取得，不再解析目錄。沒有第二套政策，因此不用 writer class、options 或額外 acquire ID，也不把命名與目錄版面散給 caller。沿用同目錄暫存檔加 `os.replace`，避免讀到半份檔；沿用 frozen manifest，沒有另一套 codec。依賴仍由 environment 指向 simulate，不反向依賴環境或 acquire。見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)和 [ADR-0097〈Debug 接線〉](../adr/0097-simulation-environment.md#debug-接線)；凍結輸入與參考解的分工見 [ADR-0096](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)。
 
 ## 哪些失敗能隔離
 

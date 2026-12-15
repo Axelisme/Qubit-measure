@@ -238,4 +238,4 @@ Data root 的 point `record.json` 與 metadata root 的 run 摘要是不同檔�
 
 ## Async await guardrail
 
-Lab async 函式的 await 與序列執行限制遵循 [ADR-0075](../../docs/adr/0075-agent-interface-layers.md#async-協作與控制命令)。
+Lab async 函式的 await 與序列執行限制遵循 [ADR-0095](../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。

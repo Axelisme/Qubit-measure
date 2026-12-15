@@ -18,7 +18,7 @@ basis:
 
 ## 結論
 
-2026-10-21，使用者選擇讓 recipe 與 workflow 共用 generator 的底層協定，區分腳本等待 runtime、腳本等待 agent，以及 agent 主動通知腳本。兩個 driver 不合併。隔天先刪除 `Signal`；整套 generator 設計也已被取代。查 workflow 如何接替 Pause／Resume 和等答狀態，見 [ADR-0062〈問題與決策〉](../adr/0062-experiment-workflow.md#問題與決策)；recipe 與 workflow 的共用介面見 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md#async-協作與控制命令)。
+2026-10-21，使用者選擇讓 recipe 與 workflow 共用 generator 的底層協定，區分腳本等待 runtime、腳本等待 agent，以及 agent 主動通知腳本。兩個 driver 不合併。隔天先刪除 `Signal`；整套 generator 設計也已被取代。查 workflow 如何接替 Pause／Resume 和等答狀態，見 [ADR-0062〈問題與決策〉](../adr/0062-experiment-workflow.md#問題與決策)；recipe 與 workflow 的共用介面見 [ADR-0095〈Async 協作與控制命令〉](../adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。
 
 ## 為什麼共用協定，不合併 driver
 

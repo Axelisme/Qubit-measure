@@ -5,8 +5,9 @@
 `simulate.evolution` provides numeric models, timeline inputs and the execution
 engine. `simulate.routing` selects work to evolve those timelines to readout
 start. Kernel classes, scheduling and caches remain internal.
-[ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md) records this
-boundary and the decision to keep algorithm knowledge in dispatch.
+[ADR-0078’s public boundary](../../../../docs/adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)
+and [dispatch ownership](../../../../docs/adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)
+record these decisions.
 
 ## Contents
 
@@ -412,7 +413,7 @@ and scene names do not select the solver. See
 [Reference solver limits](#reference-solver-limits) for the bath inputs both
 solvers use. Both solvers stay in tests. The codec imports neither tests nor
 tools.
-See [ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md).
+See [ADR-0096 on frozen inputs and reference solvers](../../../../docs/adr/0096-simulation-validation.md#凍結數值輸入與參考解交接).
 
 ## Dispatch inspection
 
@@ -1246,7 +1247,7 @@ and the same `t4` idle companion for every pinned driven family.
 
 ### Family advantage evidence
 
-[ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時)
+[ADR-0096](../../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時)
 requires a qualified advantage scene for each retained family outside the exclusive
 and fallback cases. The [family advantage scenes](../../../../tools/data/family_pareto/README.md#family-優勢場景)
 record the measured comparisons and where the search did not find an advantage.
@@ -1654,7 +1655,7 @@ acquisitions had zero hits in those layers within an acquisition.
 Recomputing across acquisitions avoids retaining loss-dependent products as
 losses drift. Single-source complete preparation and model reuse, and FTF's
 acquire-local `CavityAverageCache`, retain their separate lifetimes.
-See [ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md).
+See [ADR-0078 on structure and preparation lifetimes](../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime).
 
 ## Algorithm ownership and reuse
 
@@ -1759,7 +1760,7 @@ Engine checks Stop after each geometry batch and again after merging geometry.
 During WorkPlan population, it checks after gate inventory and before single-gate
 pricing or usage recording. It also checks at entry, at chunk and preparation
 boundaries, and before return. A check does not preempt work inside a batch or
-planner. See the [FTF Stop design target](../../../../docs/adr/0078-evolution-module-boundary.md#ftf-stop-用合作式檢查點設計上-5-秒內).
+planner. See the [FTF Stop design target](../../../../docs/adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內).
 Native BLAS stays at one thread throughout evolve. Overlapping engines share a
 process-level reference count and the last call restores the original limits;
 external threadpoolctl users must not change them during active evolves.

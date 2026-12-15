@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-13，使用者確認用完整 pulse sequence 的最終 density 誤差判定合格。合格的 family 視為一樣準，另一個合格 family 快超過 10% 才算支配。獨占適用域和各適用域最後一道候選不參加比較。若要刪除較準但較慢的 family，仍須先有同型態長序列的最終精度證據，再由使用者看過數據確認。[ADR-0078〈Family 去留：合格只比耗時〉](../adr/0078-evolution-module-boundary.md)可查現行去留門檻；[量表說明](../../tools/README.md#engine-family-pareto-table)可查表內怎麼比較。
+2026-11-13，使用者確認用完整 pulse sequence 的最終 density 誤差判定合格。合格的 family 視為一樣準，另一個合格 family 快超過 10% 才算支配。獨占適用域和各適用域最後一道候選不參加比較。若要刪除較準但較慢的 family，仍須先有同型態長序列的最終精度證據，再由使用者看過數據確認。[ADR-0096〈Family 去留：合格只比耗時〉](../adr/0096-simulation-validation.md#family-去留合格只比耗時)可查現行去留門檻；[量表說明](../../tools/README.md#engine-family-pareto-table)可查表內怎麼比較。
 
 ## 為什麼不為容許範圍內的精度差保留 family
 

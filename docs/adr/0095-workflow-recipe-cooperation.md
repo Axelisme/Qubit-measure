@@ -4,7 +4,7 @@ status: accepted
 
 # 0095 — Workflow 與 recipe 的協作與取消
 
-Workflow 與 recipe 共用作者協作介面，不共用業務 owner。Agent 的入口與介入點見 [ADR-0075〈四層〉](0075-agent-interface-layers.md#四層)，Engine、journal 與 iteration 保存見 [ADR-0062](0062-experiment-workflow.md)。Workflow 根 Stop 的寫入順序見 [Workflow〈Operation 與控制〉](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)。
+Workflow 與 recipe 共用作者協作介面，不共用業務 owner。Agent 的入口與介入點見 [ADR-0075〈四層〉](0075-agent-interface-layers.md#四層)，Engine、journal 與 iteration 保存見 [ADR-0062](0062-experiment-workflow.md#iteration-目錄與保存責任)。Workflow 根 Stop 的寫入順序見 [Workflow〈Operation 與控制〉](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)。
 
 ## Async 協作與控制命令
 

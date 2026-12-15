@@ -59,7 +59,7 @@ FTF 模擬器在 main `3d73c92af` 的排他重測批次中，`chain/amp_rabi`、
 - 不量 MIST 就共用：會把 projective 的 RSS 條件外推到沒量過的路徑。
 - 保留 `span_cache=` 別名：兩路已共用同一個 ADC owner，tracked caller 已遷移。當時的 repo 規則是不加使用者沒要求的相容邏輯。
 
-這次沿用[使用者同日追認的 MIST 分工](2026-11-21-mist-cavity-reuse.md)：ADC 擁有 lossless key、有界容量與一次 composition 的壽命。Projective 每條 history 的初場不一，所以另外量命中，沒有拿 MIST 的命中率推估。此次同步移除舊的 projective 分開求解路徑並更新 ADR。當時遵循 ADR-0078〈先保證正確，再優化瓶頸〉：依耗時紀錄選定改動對象，驗收要求同 seed 的輸出相等。舊參數的取捨依 [ADR-0078〈優化優先於周邊約定〉](../adr/0078-evolution-module-boundary.md)的相容性原則。
+這次沿用[使用者同日追認的 MIST 分工](2026-11-21-mist-cavity-reuse.md)：ADC 擁有 lossless key、有界容量與一次 composition 的壽命。Projective 每條 history 的初場不一，所以另外量命中，沒有拿 MIST 的命中率推估。此次同步移除舊的 projective 分開求解路徑並更新 ADR。當時遵循 ADR-0078〈先保證正確，再優化瓶頸〉：依耗時紀錄選定改動對象，驗收要求同 seed 的輸出相等。舊參數的取捨依 原 ADR-0078〈優化優先於周邊約定〉記下的相容性取捨，見[移除 private replay 的裁決](2026-11-18-remove-private-replay.md#結論)。
 
 ## 結果
 
@@ -96,4 +96,4 @@ MIST 用完整的 `mist/flux_dep` Run，未縮小 sweep，共 101 個 compositio
 ## 依據
 
 - 計數探針、容量矩陣與真實呼叫者驗收的收據與工作檔未入庫，必要數字寫在正文。
-- 現行[ADC 的精確鍵與拒收條件](../../lib/zcu_tools/simulate/adc/README.md#readout-model)、[FTF 容量與續演化](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)及 [FTF 的選態與 shift 組裝](../../lib/zcu_tools/simulators/ftf/physics/README.md#cavity-drive-composition)。規則見 [ADR-0078〈算法內聚，共用數值有單一 owner〉](../adr/0078-evolution-module-boundary.md)。
+- 現行[ADC 的精確鍵與拒收條件](../../lib/zcu_tools/simulate/adc/README.md#readout-model)、[FTF 容量與續演化](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)及 [FTF 的選態與 shift 組裝](../../lib/zcu_tools/simulators/ftf/physics/README.md#cavity-drive-composition)。規則見 [ADR-0078〈算法內聚，共用數值有單一 owner〉](../adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)。

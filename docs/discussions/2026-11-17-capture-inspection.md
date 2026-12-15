@@ -22,7 +22,7 @@ basis:
 
 通用 `FrozenRecord.metadata` 是 opaque object。工具自己宣告 schema 會有兩個欄位擁有者；只有 cast 則無法攔錯型別、漏欄位或多餘欄位。改通用 codec 也未採用，它還得容納別種 metadata。當時工具先以 `read_frozen_manifest` 打開[通用容器](../../lib/zcu_tools/simulate/evolution/frozen.py)，再呼叫 evolution 公開的 `read_capture_metadata`，以既有 `CaptureMetadata` TypedDict 與模組層 `TypeAdapter` 驗 JSON 形狀。非 dict、錯型別或 Literal、任一層額外 key 與缺 key 均拋原始 `pydantic.ValidationError`，附欄位位置。不供預設或相容層，不驗跨欄位關係，也不重建模型。
 
-[凍結輸入的先例](2026-11-16-frozen-simulator-inputs.md)讓 metadata owner 自行解讀資料；這次 capture schema 就屬於 evolution。依賴方向見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md)和 [ADR-0078〈黑盒邊界是 simulate.evolution〉及〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md)。
+[凍結輸入的先例](2026-11-16-frozen-simulator-inputs.md)讓 metadata owner 自行解讀資料；這次 capture schema 就屬於 evolution。依賴方向見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)和 [ADR-0078〈黑盒邊界是 simulate.evolution〉及〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)。
 
 ## 如何對回實錄
 

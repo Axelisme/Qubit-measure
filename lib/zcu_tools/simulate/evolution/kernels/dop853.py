@@ -506,7 +506,7 @@ def prepare_models(
     Set include_transfer for the full secular bath, or leave it false for
     element-wise fractional tails of families that have not migrated.
     """
-    # ADR-0086: pack the shared bath terms instead of deriving them in DOP853.
+    # ADR-0078: pack the shared bath terms instead of deriving them in DOP853.
     return DOP853Prepared(pack_models(models, include_transfer=include_transfer))
 
 

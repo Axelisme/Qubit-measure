@@ -176,7 +176,7 @@ projective outcome advances and sampling of raw shots required by the current
 round. A check that observes Stop raises `simulate.boundary.Cancelled` without a
 partial result. The program discards the interrupted round and retains earlier
 completed rounds. These checks do not guarantee a fixed Stop latency. Startup
-warmup has no acquire cancel query. See [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#ftf-stop-用合作式檢查點設計上-5-秒內).
+warmup has no acquire cancel query. See [ADR-0097](../../../docs/adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內).
 
 `ControlSequence`, `Envelope` and `NumericModel` remain inputs to independent
 continuous-flux and model tools. They do not define an acquisition backend.

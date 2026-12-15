@@ -16,19 +16,19 @@ status: accepted
 
 ## GUI 觀察與標記
 
-活動標記只顯示快照。GUI 不從 cfg 猜會用哪台儀器，不把所有連線列標成操作中。硬體放行與終局仍走 [ADR-0066](0066-operation-lifecycle.md) 的〈問題與決策〉和〈取消與互動〉。標記的輪詢與保留時間見 [Session UI〈裝置活動標記〉](../../lib/zcu_tools/gui/session/ui/README.md#裝置活動標記)。
+活動標記只顯示快照。GUI 不從 cfg 猜會用哪台儀器，不把所有連線列標成操作中。硬體放行與終局仍走 [ADR-0066〈問題與決策〉](0066-operation-lifecycle.md#問題與決策)及[〈取消與互動〉](0066-operation-lifecycle.md#取消與互動)。標記的輪詢與保留時間見 [Session UI〈裝置活動標記〉](../../lib/zcu_tools/gui/session/ui/README.md#裝置活動標記)。
 
 ## 單名稱 registry
 
 一個 DeviceManager 中，同一 driver 實例只能登記一個名字。這是 registry 身分，與工作文件的 alias 無關。Manager 關閉時認領 driver 的 identity，防止並行 close 或在 close 未完時重登記該實例，即使原名已移除或覆寫。成功清理不移除同名替代者；部分失敗保留可明確處置的項目，不保證重試成功。`drop_device` 只移除登記，不斷線。Driver 自己保護 mutation 與單次 I/O。Notebook 要先成功關閉 device sessions，才由建立 ResourceManager 的 owner 關 factory。詳見 [DeviceManager 的 close 契約](../../lib/zcu_tools/device/README.md#devicemanagermanagerpy14)。
 
-**依據。** 使用者 2026-10-18 裁定不支援同一 driver 多名。正在 close 的實例不得登記，是同日顧問依既有 claim 契約的細化。GUI teardown 的前提見 [ADR-0066](0066-operation-lifecycle.md) 的〈Shutdown 與 device 資源〉；GUI factory 清理另有[未實作草稿](draft/gui-device-disconnect.md)。已交付的 GUI 資源由誰釋放見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](0064-process-startup.md#啟動腳本交付的資源歸-gui)。
+**依據。** 使用者 2026-10-18 裁定不支援同一 driver 多名。正在 close 的實例不得登記，是同日顧問依既有 claim 契約的細化。GUI teardown 的前提見 [ADR-0066〈Shutdown 與 device 資源〉](0066-operation-lifecycle.md#shutdown-與-device-資源)；GUI factory 清理另有[未實作草稿](draft/gui-device-disconnect.md#待實作邊界)。已交付的 GUI 資源由誰釋放見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](0064-process-startup.md#啟動腳本交付的資源歸-gui)。
 
 ### 未連線 device 改名
 
 只有未連線、沒有進行中操作的 `MEMORY_ONLY` 列能改名。同名請求也先驗這些條件，通過後不修改。改名與註冊、寫入 flux frame 用同一名稱限制：拒絕空字串、全空白及含 ASCII `.` 的名字，不自動修剪。點是 component 路徑與攤平欄名的分隔符。改名拒絕撞名；`DeviceManager.register_device` 同名則警告並覆蓋。這不是 GUI Service 接管 live 同名 driver 的許可，該操作仍由 [DeviceService](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉) 拒絕。
 
-改名只改即時列，不改 aliases、已開 tab 的固定輸入或歷史證據。**依據。** 使用者 2026-10-19 裁定只改未連線列，不自動改 alias。使用者 2026-12-15 裁定改名沿用註冊與寫入 flux frame 的名稱限制；flux frame 的物理座標與寫入見 [ADR-0082](0082-component-flux-frame.md)。
+改名只改即時列，不改 aliases、已開 tab 的固定輸入或歷史證據。**依據。** 使用者 2026-10-19 裁定只改未連線列，不自動改 alias。使用者 2026-12-15 裁定改名沿用註冊與寫入 flux frame 的名稱限制；flux frame 的物理座標與寫入見 [ADR-0082](0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。
 
 ## FakeDevice 的 address 身分
 
@@ -38,4 +38,4 @@ status: accepted
 
 Run 前 capture 固定這次 Run 的裝置證據，讀取失敗不以 GUI cache 補值。Measure 的 experiment Run 交付終局後，host 另為符合讀取條件的已連線儀器排一次背景讀回，由 State owner 提交觀察 cache。即使 Run 在 capture 就失敗，已交付的終局仍觸發讀回。讀回失敗保留舊值，不改 Run 的終局。活動快照不把寫入目標當成實際值，也不為 setter 或 sweep 的每一步加讀取。讀回不改既有 Run 證據，不成為下次的控制命令。GUI cache 也不是 registry 身分。呼叫時機見 [RunService](../../lib/zcu_tools/gui/app/measure/services/run.py)，使用者 2026-12-15 裁定背景讀回不得提交給同名的另一個 driver。身分核對、版本與通知見 [Session 的 Device 讀回契約](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉)。
 
-Capture 的呼叫時機與保存契約見 [ADR-0062](0062-experiment-workflow.md) 的〈裝置讀回〉與 [ADR-0063](0063-persistence-ownership.md) 的〈Run 輸出位置與 writer 權責〉；背景工作仍交回 [ADR-0088〈OwnerScheduler port〉](0088-gui-state-owner-and-versions.md#ownerscheduler-port)所述的 State owner。
+Capture 的呼叫時機與保存契約見 [ADR-0062〈裝置讀回〉](0062-experiment-workflow.md#裝置讀回)與 [ADR-0063](0063-persistence-ownership.md#設定快照與-acquired-事實) 的〈Run 輸出位置與 writer 權責〉；背景工作仍交回 [ADR-0088〈OwnerScheduler port〉](0088-gui-state-owner-and-versions.md#ownerscheduler-port)所述的 State owner。

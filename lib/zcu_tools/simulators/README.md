@@ -3,7 +3,7 @@
 **Readers:** framework-dev, lab-author, agent. Build and own offline environments. Locate model configuration and numerics.
 
 [ADR-0072](../../../docs/adr/0072-module-boundaries.md) defines model placement and framework dependencies.
-[ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md) governs evolution integration and preparation lifetimes.
+[ADR-0078’s Evolution boundary](../../../docs/adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution) and [preparation lifetime](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime) cover how environments use the numerical engine.
 [ADR-0084](../../../docs/adr/0084-simulation-integer-time-base.md) defines integer request times.
 [ADR-0086](../../../docs/adr/0086-simulator-charter.md) defines simulator scope and mechanism admission.
 

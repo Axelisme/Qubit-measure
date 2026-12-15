@@ -54,4 +54,4 @@ Frame 重用落地為 `f33f7b51f`。自然相位 workload 兩側各用兩個 pro
 
 ## 依據
 
-本文沒有新增模擬量測。原始工作檔未入庫，本文沒有記各對照的精確量測 checkout、原逐列收據或門檻 14 的選值過程；staging 和 frame 重用的落地 commit 不是量測收據。現行準備壽命見 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../adr/0078-evolution-module-boundary.md)；[準備 facts](../../lib/zcu_tools/simulate/evolution/README.md#facts-and-algorithm-groups)和[路由 telemetry](../../lib/zcu_tools/simulate/evolution/README.md#routing-telemetry)說明如何解讀 `prepare_builds`，不是上述收據。後來新增的[實際狀態放行](2026-12-13-floquet-state-bound.md)是另一條路徑，並未改用這次未採的 trace 下界。
+本文沒有新增模擬量測。原始工作檔未入庫，本文沒有記各對照的精確量測 checkout、原逐列收據或門檻 14 的選值過程；staging 和 frame 重用的落地 commit 不是量測收據。現行準備壽命見 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)；[準備 facts](../../lib/zcu_tools/simulate/evolution/README.md#facts-and-algorithm-groups)和[路由 telemetry](../../lib/zcu_tools/simulate/evolution/README.md#routing-telemetry)說明如何解讀 `prepare_builds`，不是上述收據。後來新增的[實際狀態放行](2026-12-13-floquet-state-bound.md)是另一條路徑，並未改用這次未採的 trace 下界。

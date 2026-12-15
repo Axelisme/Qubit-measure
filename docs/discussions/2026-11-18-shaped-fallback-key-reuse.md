@@ -27,7 +27,7 @@ basis:
 
 `d45e87637` 的 24 點成形雙 tone 部分重疊掃描中，預設有 13 列被 Sambe guard 拒收，退到同一個 table key，卻按 timeline 各建一次，該 prepare 共用 22.69 thread CPU 秒。停用 Sambe 做診斷時，同一張表供 46 列使用，只建一次，用 1.74 thread CPU 秒。原本的列數和 `estimated_cost` 都不能分辨這兩種做法。
 
-只有 `period_table` 原就是第一個可試的備援，而且多條 timeline 能共用表時，才提前做相應 Sambe guard。引用同組 spectral work 的本 timeline keys 一起解析，原有跨 timeline Sambe keys 仍逐 key 解析。若每個 local duration key 各自提早算，原本共用的係數會重建。另一種做法是把產品留到下次 evolve，這會超過 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../adr/0078-evolution-module-boundary.md)的壽命。
+只有 `period_table` 原就是第一個可試的備援，而且多條 timeline 能共用表時，才提前做相應 Sambe guard。引用同組 spectral work 的本 timeline keys 一起解析，原有跨 timeline Sambe keys 仍逐 key 解析。若每個 local duration key 各自提早算，原本共用的係數會重建。另一種做法是把產品留到下次 evolve，這會超過 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)的壽命。
 
 也沒有重校價格。DP5(4) 整合後，以 `d9b86fbc7` 的診斷做一次配對，去重版預設比停用 Sambe 多 0.425 CPU 秒。兩種 shaped family 的 prepare 加 apply 只差 0.057 秒；那 23 條相同的 direct 列已有 0.366 秒差異。這個樣本不能判定哪種 shaped 分配較快，亦不足以重校價格。
 
@@ -35,7 +35,7 @@ basis:
 
 Engine 已按 family 記 prepare CPU 與 guard 拒收，這次只需把同一次 evolve 的 key slots 加總。Guard 交出產品即計入，即使產品後來丟棄；未交出產品不計，重用已建產品也不加數。計數不能拆出每個 key 的 eigensolve 次數，也不能拆出接受與丟棄各花多少秒。`estimated_cost` 仍是相對排程單位，不換成秒。
 
-[逐輪 Engine capture](2026-11-17-engine-capture-events.md)提供回查一次呼叫的輸入與路由，不複製這個聚合欄位或逐鍵產品。量測直接呼叫 Engine，因此沒有擴充 acquire 欄位。發布邊界參照[原 acquire writer 的投影設計](2026-11-16-shared-acquire-telemetry.md)，現行欄位表見 [acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)。除錯不靠重算的理由見 [ADR-0078〈優化優先於周邊約定；除錯靠 dump，不靠重算〉](../adr/0078-evolution-module-boundary.md)。
+[逐輪 Engine capture](2026-11-17-engine-capture-events.md)提供回查一次呼叫的輸入與路由，不複製這個聚合欄位或逐鍵產品。量測直接呼叫 Engine，因此沒有擴充 acquire 欄位。發布邊界參照[原 acquire writer 的投影設計](2026-11-16-shared-acquire-telemetry.md)，現行欄位表見 [acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)。除錯不靠重算的理由見 [ADR-0097〈Debug 接線〉](../adr/0097-simulation-environment.md#debug-接線)。
 
 ## 留下的問題
 

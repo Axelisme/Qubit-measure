@@ -170,7 +170,7 @@ Request、數值契約與環境組裝見 [simulation](simulation/README.md)，st
 Label、讀取索引與讀取數以移除遮罩來源消耗的讀取後的資料為準。
 `IQ(read, offset_corrected=True)` 在加總前對單 ADC、單次積分讀取扣除 QICK IQ offset；其餘 IQ 軸仍使用未扣 offset 的正規化 IQ。
 Static PFB 在 reducer 處理該輪時讀當次 acquisition 的 ADC 設定；缺設定拋 `RuntimeError`。
-校正零點與 opt-in 邊界見 [ADR-0074](../../../../docs/adr/0074-flat-readout-module.md#選用校正後的-iq-矩)，使用限制見 [summed acquisition](../README.md#summed-acquisition)。
+校正零點與 opt-in 邊界見 [ADR-0093](../../../../docs/adr/0093-acquisition-reduction-and-masks.md#選用校正後的-iq-矩)，使用限制見 [summed acquisition](../README.md#summed-acquisition)。
 
 `shot_sums` 與 `mux_iq_sums` 在編譯後解析 label；pulse 與 mux readout owners 一起判定唯一性。
 Read-count 限制、外積總和與取消契約見 [summed acquisition](../README.md#summed-acquisition)。

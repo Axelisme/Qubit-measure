@@ -4,7 +4,7 @@ status: accepted
 
 # 0075 — Agent 的操作層級與工具介面
 
-Agent 要能判斷從哪一層開始、何時介入、去哪裡取得前一步的結果。本篇定義入口與工具選擇。傳輸見 [ADR-0068](0068-remote-transport.md)，控制權見 [ADR-0070](0070-control-identity.md)。
+Agent 要能判斷從哪一層開始、何時介入、去哪裡取得前一步的結果。本篇定義入口與工具選擇。傳輸見 [ADR-0068](0068-remote-transport.md#分層與連線)，控制權見 [ADR-0070](0070-control-identity.md#owner-與身份)。
 
 ## 決策
 
@@ -20,7 +20,7 @@ Agent 要能判斷從哪一層開始、何時介入、去哪裡取得前一步�
 | L3 Workflow | [Workflow 工具](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools)啟動 Measure 承載的實驗流程，不經實驗 tab | 作者決定何時提問，agent 可控制 Stop 與 tunables |
 | [L3 跨實驗整合分析](#l3-跨實驗整合分析) | 腳本直接使用 lib 分析工具 | Agent 判讀證據並選下一步 |
 
-Recipe 透過 GUI owner 操作；workflow 走實驗 runtime，Engine 持有執行事實，作者負責流程的資料保存，見 [ADR-0062](0062-experiment-workflow.md) 的〈Iteration 目錄與保存責任〉。共用 Measure session 與硬體 gate 的位置見 [Measure GUI〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
+Recipe 透過 GUI owner 操作；workflow 走實驗 runtime，Engine 持有執行事實，作者負責流程的資料保存，見 [ADR-0062](0062-experiment-workflow.md#iteration-目錄與保存責任) 的〈Iteration 目錄與保存責任〉。共用 Measure session 與硬體 gate 的位置見 [Measure GUI〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
 
 **依據。** 使用者 2026-10-12 裁定[分層及 L0 邊界](../discussions/2026-10-12-agent-interface-layers.md)，2026-10-21 裁定 [recipe 可編排多個 GUI 步驟](../discussions/2026-10-21-recipe-interface-redesign.md)及 [workflow 由 Measure 承載](../discussions/2026-10-21-workflow-positioning-and-hosting.md)。
 
@@ -34,7 +34,7 @@ Recipe 透過 GUI owner 操作；workflow 走實驗 runtime，Engine 持有執�
 
 ### Agent 介入點
 
-**規則。** L1 由 agent 選擇何時停下或修正。L2 與 L3 workflow 由作者決定交接；等待 Run 或 Analyze 不等於提問。驗證答案後，是否採用寫回仍由作者決定。跨實驗分析則由程式管理前置條件、計算與發布，agent 可判讀、中途改選分析或重做。Recipe 與 workflow 共用 [ADR-0095 的等待、Ask 及取消契約](0095-workflow-recipe-cooperation.md)。
+**規則。** L1 由 agent 選擇何時停下或修正。L2 與 L3 workflow 由作者決定交接；等待 Run 或 Analyze 不等於提問。驗證答案後，是否採用寫回仍由作者決定。跨實驗分析則由程式管理前置條件、計算與發布，agent 可判讀、中途改選分析或重做。Recipe 與 workflow 共用 [ADR-0095 的等待、Ask 及取消契約](0095-workflow-recipe-cooperation.md#async-協作與控制命令)。
 
 Recipe 輸入由作者宣告。Framework 從 pydantic `BaseModel` 產生 MCP schema，不渲染 GUI Form；lab 用 [RecipeInputs 慣例](../../zcu_lab/recipes/README.md)，workflow 表單則由宿主提供。`target`、`reuse_tab_id`、`overrides` 是各 recipe 按需宣告的欄位，不放在基底；避免把開窗、重用或覆寫的選擇變成 framework 政策。各欄位與開 tab、Reset 的用法見 [Measure recipe 輸入](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)。
 
@@ -58,7 +58,7 @@ Recipe 輸入由作者宣告。Framework 從 pydantic `BaseModel` 產生 MCP sch
 
 ### 層與層之間以共享狀態交接
 
-**規則。** 下層寫共享狀態，上層再讀同一份狀態。後續實驗不應從對話取記住的數值；寫回仍要明確接受並保留來源證據，不從對話補資料。共享狀態不會刷新既有 tab 的 source capture，何時取新值見 [ADR-0065](0065-cfg-editing.md) 的〈固定來源與 Form library key〉。保存目的和 owner 見 [ADR-0063](0063-persistence-ownership.md) 的〈保存目的與 owner〉，工作文件的安裝與同步見 [ADR-0081](0081-point-data-disk-sync.md)。分析 app 用[相同的 entry 選取與路徑](../../lib/zcu_tools/gui/app/analysis_project/README.md)找到資料；跨 app 產物的例子見 [Dispersive 如何讀取選定的 predictor](../../lib/zcu_tools/gui/app/dispersive/README.md#entry-and-predictor)。
+**規則。** 下層寫共享狀態，上層再讀同一份狀態。後續實驗不應從對話取記住的數值；寫回仍要明確接受並保留來源證據，不從對話補資料。共享狀態不會刷新既有 tab 的 source capture，何時取新值見 [ADR-0065](0065-cfg-editing.md#固定來源與-form-library-key) 的〈固定來源與 Form library key〉。保存目的和 owner 見 [ADR-0063](0063-persistence-ownership.md#保存目的與-owner) 的〈保存目的與 owner〉，工作文件的安裝與同步見 [ADR-0081](0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。分析 app 用[相同的 entry 選取與路徑](../../lib/zcu_tools/gui/app/analysis_project/README.md)找到資料；跨 app 產物的例子見 [Dispersive 如何讀取選定的 predictor](../../lib/zcu_tools/gui/app/dispersive/README.md#entry-and-predictor)。
 
 **依據。** 使用者 2026-10-16 確認歸檔，見[分層及交接的方案比較](../discussions/2026-10-12-agent-interface-layers.md#考慮過的選項與比較)。
 
@@ -105,7 +105,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 **規則。** Recipe 問答捕捉候選，接受時把選擇和同題的可選覆寫交給 GUI owner。問答期間 holder 編輯或替換草稿是有效意圖，不用舊 proposal 覆蓋或用 revision 拒絕。Owner 在寫入前核對選擇與編輯，通過後依 Primary、Post 的順序提交目前草稿；各 pane 把候選交給保存 executor，executor 再按目的地分組。首錯停止，後續不寫；哪些項目已提交要查收據，不能從候選順序或回答 accepted 推定。
 
-一個同步寫入若逾時，先查該次提交的收據，不從目前草稿或目的地重建寫入事實。查詢、一次性 ID 與確認欄位見 [Measure RPC〈Captured writeback〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)；寫回紀錄的 owner 見 [ADR-0063](0063-persistence-ownership.md) 的〈失敗、路徑與遷移邊界〉。把覆寫移出問題會讓參數與 module 的答法不對稱；同一題可直接表達選擇和編輯。
+一個同步寫入若逾時，先查該次提交的收據，不從目前草稿或目的地重建寫入事實。查詢、一次性 ID 與確認欄位見 [Measure RPC〈Captured writeback〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)；寫回紀錄的 owner 見 [ADR-0091〈Ledger 只作紀錄〉](0091-records-ledger.md#ledger-只作紀錄)。把覆寫移出問題會讓參數與 module 的答法不對稱；同一題可直接表達選擇和編輯。
 
 **依據。** 使用者 2026-10-23 裁定問答期間的草稿編輯有效（Git `acab11b8e`），2026-12-03 裁定[同題逐筆選擇與覆寫](../discussions/2026-12-03-recipe-writeback-review.md)，2026-12-15 裁定[保留覆寫並統一成 ops](../discussions/2026-12-15-agent-draft-tools.md)。
 
@@ -177,19 +177,19 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### 人與 agent 共駕
 
-**規則。** 人可以在 GUI 核對 agent 的結果並接手；MCP 狀態、圖及失效標示來自同一 Measure owner。寫入、換手與運行中工作的保留見 [ADR-0070](0070-control-identity.md)。拒絕後先讀現況再決定，不自動重送。這項 holder 規則只適用於 Measure。
+**規則。** 人可以在 GUI 核對 agent 的結果並接手；MCP 狀態、圖及失效標示來自同一 Measure owner。寫入、換手與運行中工作的保留見 [ADR-0070](0070-control-identity.md#連線與轉移)。拒絕後先讀現況再決定，不自動重送。這項 holder 規則只適用於 Measure。
 
 **依據。** 使用者 2026-10-12 裁定 [MCP 設計範式](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。
 
 ### 先做簡單設計，再按需加法
 
-**規則。** 便利功能等同一問題多次出現才加；第一次先用現有入口或補文件。錯誤結果、資料遺失或流程被擋，第一次就修。否則單項便利會累積成維護成本。
+**規則。** GUI agent 的首版 MCP 只做決策點列出的命令與回覆內容。有具體需求才增加覆寫、選項或更細的欄位。便利功能等同一問題多次出現才加；第一次先用現有入口或補文件。錯誤結果、資料遺失或流程被擋，第一次就修。否則單項便利會累積成維護成本。
 
-**依據。** 使用者 2026-11-19 裁定，見 [Point／library 摩擦的取捨](../discussions/2026-11-19-point-library-frictions.md)。
+**依據。** 首版範圍見使用者 2026-10-12 的 [MCP 設計範式](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。便利功能的門檻由使用者 2026-11-19 裁定，見 [Point／library 摩擦的取捨](../discussions/2026-11-19-point-library-frictions.md)。
 
 ### 判讀依據放知識庫
 
-**規則。** Skill 寫流程、完成條件與決策點的最小判準，完整判讀、圖例與反例由 `measure_knowledge` 供 GUI、MCP、Notebook 共用。實驗 guide 寫給懂物理、沒看過實作的讀者，解釋實驗和直接可見的行為；板子限制及 QICK／build／upload 報錯留知識庫疑難排解。症狀表收錯誤訊息，judge 條目收判讀、單位換算與改法。Guide 不連本 repo 未追蹤的知識庫檔案。若固定上限會直接改變表單的初值，寫清算式，不用沒有數字的中性說法。
+**規則。** Skill 寫流程、完成條件與決策點的最小判準，沒有額外知識庫時仍可依它執行基本流程。完整判讀、圖例與反例由 `measure_knowledge` 供 GUI、MCP、Notebook 共用。實驗 guide 寫給懂物理、沒看過實作的讀者，解釋實驗和直接可見的行為；板子限制及 QICK／build／upload 報錯留知識庫疑難排解。症狀表收錯誤訊息，judge 條目收判讀、單位換算與改法。Guide 不連本 repo 未追蹤的知識庫檔案。若固定上限會直接改變表單的初值，寫清算式，不用沒有數字的中性說法。
 
 **依據。** Skill 與知識庫分工見 2026-10-12 的 [MCP 設計範式](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。使用者 2026-11-21 裁定[guide 讀者與板子限制的歸屬](../discussions/2026-11-21-form-board-limits.md)，同日覆核 designer 寫的條文，作為慣例。
 

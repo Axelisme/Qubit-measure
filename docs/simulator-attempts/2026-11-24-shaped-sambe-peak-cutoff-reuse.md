@@ -60,9 +60,9 @@ Phase 的 `gate_counts`、`frequencies` 和 `sums`，以及 spectroscopy 的 `dc
 
 ## 為何採用
 
-採用依據是正式非排他配對，符合 [ADR-0078 的交付規則](../adr/0078-evolution-module-boundary.md#先求效率正確性事後補)。兩場的 prepare CPU 和每格 core 耗時都下降，結果陣列逐元素相同，最大差低於 `1e-2`。
+採用依據是正式非排他配對，符合 [ADR-0096 的交付規則](../adr/0096-simulation-validation.md#先求效率正確性事後補)。兩場的 prepare CPU 和每格 core 耗時都下降，結果陣列逐元素相同，最大差低於 `1e-2`。
 
-兩場仍未達 [ADR-0078 的速度目標](../adr/0078-evolution-module-boundary.md#模擬器速度目標) 0.1 core s／格。非 evolve 耗時由同一批的 `(core_s - evolve_s) / point_count` 算出，不是另一次量測。若其他階段耗時不變，即使 evolve 降到零，正式候選的 phase 仍要 0.65474 core s／格，spectroscopy 仍要 0.46012。只優化這條演化路徑無法讓這兩場達標。
+兩場仍未達 [ADR-0096 的速度目標](../adr/0096-simulation-validation.md#模擬器速度目標) 0.1 core s／格。非 evolve 耗時由同一批的 `(core_s - evolve_s) / point_count` 算出，不是另一次量測。若其他階段耗時不變，即使 evolve 降到零，正式候選的 phase 仍要 0.65474 core s／格，spectroscopy 仍要 0.46012。只優化這條演化路徑無法讓這兩場達標。
 
 ## 留下的線索
 

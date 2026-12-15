@@ -30,4 +30,4 @@ basis:
 
 候選 `c6f6582f7` 的 manifest 記錄 Engine 輸入與各列實際 route；此次只補除錯所需的 acquire 與 round 資訊，包括成敗、seed／sequence、每輪 DC、model identity 和有效設定。該版測試核對 FTF 的 direct finish 仍為 acquire 外的 round 發布實錄，且 telemetry 指回該檔。[所選維度與 pilot 診斷](../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)及 [sampled RWA 抽查](../../lib/zcu_tools/simulate/evolution/README.md#engine-capture)由做出各項判斷的改動各自記錄。
 
-現行入口見 [模擬器 debug capture 的啟用和讀取方式](../../lib/zcu_tools/simulators/README.md#debug-capture)。除錯資料的模組歸屬見 [ADR-0072〈模組定位〉](../adr/0072-module-boundaries.md)。另見 [ADR-0078〈優化優先於周邊約定；除錯靠 dump，不靠重算〉](../adr/0078-evolution-module-boundary.md)的現行優化原則，及 [ADR-0084〈取捨與範圍〉](../adr/0084-simulation-integer-time-base.md)的舊 request 格式相容性取捨。原始工作檔未入庫。
+現行入口見 [模擬器 debug capture 的啟用和讀取方式](../../lib/zcu_tools/simulators/README.md#debug-capture)。除錯資料的模組歸屬見 [ADR-0072〈模組定位〉](../adr/0072-module-boundaries.md#模組定位)。另見 [ADR-0097〈Debug 接線〉](../adr/0097-simulation-environment.md#debug-接線)的現行優化原則，及 [ADR-0084〈取捨與範圍〉](../adr/0084-simulation-integer-time-base.md#取捨與範圍)的舊 request 格式相容性取捨。原始工作檔未入庫。

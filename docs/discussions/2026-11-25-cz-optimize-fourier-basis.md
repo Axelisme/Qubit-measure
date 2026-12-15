@@ -25,7 +25,7 @@ basis:
 - 把樣條改成 clamped 可以固定端點斜率，但起點仍要擬合，節點也不對應諧波。保留原樣條則兩個問題都留著。使用者在 2026-11-25 選傅立葉權重方案，回答「A」。
 - 對 Q 考慮過獨立 sine 權重，或讓 β 控制同一組 I 諧波的導數。使用者在 2026-11-25 回答：「當然是fast-drag的形式但權重被優化啊，每個參數都要很重要，不然浪費優化迭代次數」。因此 Q 沒有獨立權重。I 在兩端值與斜率都為零，Q 在兩端只保證值為零。
 - 同比放大所有 I 權重會同比放大 Q，複數峰歸一會消掉這個變化。因此固定起點絕對值最大的有號權重，只搜尋另外兩項的比例。用三個 I 諧波保留原 FAST-DRAG 的頻譜設計，不增加更高階權重。這個座標在一次 Run 內不跨過固定權重為零的形狀。
-- 延續[等長 arb](2026-11-24-cz-optimize-search-space.md)及[具名欄位](2026-11-24-cz-optimize-native-labber-format.md)兩項做法。結果保存重建後的三個 I 權重與 β，重畫不需依賴起點的固定項。舊 `i_knot_*`、`q_knot_*` 欄位不能用新定義解讀。Native tag 加上 `fourier-v2`；依[舊結果格式裁決](../adr/0069-experiment-core-and-frontends.md#只有模擬測試資料時的舊結果格式)拒讀，不遷移舊檔。
+- 延續[等長 arb](2026-11-24-cz-optimize-search-space.md)及[具名欄位](2026-11-24-cz-optimize-native-labber-format.md)兩項做法。結果保存重建後的三個 I 權重與 β，重畫不需依賴起點的固定項。舊 `i_knot_*`、`q_knot_*` 欄位不能用新定義解讀。Native tag 加上 `fourier-v2`；依[舊結果格式裁決](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)拒讀，不遷移舊檔。
 
 ## 留下的問題
 

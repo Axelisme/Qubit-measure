@@ -39,7 +39,7 @@ Agent 採依成本擇一，以讓低重用輸入不建 channel，又保留高重
 
 `M` 是能階數，`d` 是長度（ns），`f` 是載頻絕對值（GHz）。Direct 的係數取自暖機的 21 能階 I／L 場景，channel 的 31 秒取自當時的 production 建置匯總；冪次和載頻因子沒有跨域校準。這些估值只供選路，不是驗收數字。Phase 與 start time 不進 prepare key，只在 apply 使用。舊 channel 播放用同一 key 的已建係數，按每列相位取值；相位不同不等於每列都重建 channel。
 
-使用者 2026-10-18 已裁定決策分類端知道各算法，數值做法留在算法自身。當時依 [ADR-0078〈內部允許實質耦合，dispatch 擁有決策知識〉](../adr/0078-evolution-module-boundary.md) 和既有全 acquire inventory 的例子（`84bdeed3d` 的 `multitone_gate` 預設成本偏好需同 key 至少 20 次，固定 family 時不受這條成本門檻限制），讓 `_t6_dispatch` 負責盤點、價格和選擇，kernel 只建並使用選定的數值產品。初版曾把選擇放在 kernel，review 查出原本的 publishers 都在 dispatch，不能當作 kernel 定價的先例，也沒有理由為 `t6` 劃出例外。共用 `dop853` 積分則遵循同 ADR〈算法內聚，共用數值有單一 owner〉，不另為 `t6` 開例外。
+使用者 2026-10-18 已裁定決策分類端知道各算法，數值做法留在算法自身。當時依 [ADR-0078〈內部允許實質耦合，dispatch 擁有決策知識〉](../adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識) 和既有全 acquire inventory 的例子（`84bdeed3d` 的 `multitone_gate` 預設成本偏好需同 key 至少 20 次，固定 family 時不受這條成本門檻限制），讓 `_t6_dispatch` 負責盤點、價格和選擇，kernel 只建並使用選定的數值產品。初版曾把選擇放在 kernel，review 查出原本的 publishers 都在 dispatch，不能當作 kernel 定價的先例，也沒有理由為 `t6` 劃出例外。共用 `dop853` 積分則遵循同 ADR〈算法內聚，共用數值有單一 owner〉，不另為 `t6` 開例外。
 
 比較過由 dispatch 預先發布、kernel 只讀，但要改 standalone 契約與大量測試，換來的只是觸發者不同。最後讓 `WorkPlan` 保留完整 table，由第一次 `t6.prepare` 觸發 helper 發布完整 inventory，prefixes 和 workers 共用，不重掃自己的子集。缺少已發布的 key 仍 fast fail；standalone 既沒有完整 geometry、也沒有已發布 inventory 時，仍須以完整 table 和對應 source 呼叫 `_t6_dispatch.publish_inventory` 或讓 prepare 觸發發佈。有 `work_plan.complete_table` 時用它；已發佈後則沿用該份 inventory，不因子集重建。在 `create_work_plan` 一律建 inventory 會讓不用 `t6` 的 plan 也掃候選。最初曾把 1–2 ms 變慢歸因於它，同 session 配對後撤回；跨時段漂移不是掃描成本，lazy 的理由只是避免不必要的掃描。
 

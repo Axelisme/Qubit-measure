@@ -19,7 +19,7 @@ basis:
 
 ## 結論
 
-2026-10-21，使用者把 recipe 定位為操作 GUI tab 的腳本，不再限制輸入少或只跑一次實驗。作者可以串多個 tab；輸入從作者的型別宣告產生，回覆報告也由作者定義。當時選擇把 Wait／Ask generator 驅動與 GUI 便利層分開，避免引擎理解實驗。Generator 作者介面後來由 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md#async-協作與控制命令)的 coroutine 取代；同篇[〈Agent 介入點〉](../adr/0075-agent-interface-layers.md#agent-介入點)說明定位與分工。
+2026-10-21，使用者把 recipe 定位為操作 GUI tab 的腳本，不再限制輸入少或只跑一次實驗。作者可以串多個 tab；輸入從作者的型別宣告產生，回覆報告也由作者定義。當時選擇把 Wait／Ask generator 驅動與 GUI 便利層分開，避免引擎理解實驗。Generator 作者介面後來由 [ADR-0095〈Async 協作與控制命令〉](../adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)的 coroutine 取代；[ADR-0075〈Agent 介入點〉](../adr/0075-agent-interface-layers.md#agent-介入點)說明定位與分工。
 
 ## 為什麼重做宣告
 

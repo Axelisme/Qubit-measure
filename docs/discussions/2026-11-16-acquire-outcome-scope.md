@@ -23,6 +23,6 @@ basis:
 
 ## 編譯只量 builder
 
-不把 install 或執行算成編譯。產物仍由 compiler 擁有，不把 compile lifecycle 移進 simulation。[ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md)與 [ADR-0066〈取消與互動〉](../adr/0066-operation-lifecycle.md)分別說明編譯責任與 GUI Run 的 Stop 邊界；後者不是 simulation outcome 的欄位定義。
+不把 install 或執行算成編譯。產物仍由 compiler 擁有，不把 compile lifecycle 移進 simulation。[ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)與 [ADR-0066〈取消與互動〉](../adr/0066-operation-lifecycle.md#取消與互動)分別說明編譯責任與 GUI Run 的 Stop 邊界；後者不是 simulation outcome 的欄位定義。
 
 當時 FTF summary 的演化及讀出欄仍填未量測。之後的 [FTF 分層計時](2026-11-16-ftf-layer-walls.md)和 [single／six 聚合](2026-11-16-single-six-acquire-telemetry.md)才接上這兩段，並沿用 binding 的 outcome。原核准工作規格未入庫；repo 依據為 `1b1db6c13`。查未進 builder 的填值、admission 失敗不送 outcome 與例外邊界，見 [Program simulation README](../../lib/zcu_tools/program/v2/simulation/README.md)。較早的 mixin 接線背景見[ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。

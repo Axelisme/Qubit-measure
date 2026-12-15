@@ -22,7 +22,7 @@ basis:
 
 `FTFAcquire` 原已掌握 round 的生命週期，改由它持有這次新增的兩個加總值。`CavityEvolutionOptions` 原已把 continuation 控制傳到每個 span。沿用兩者，不加 collector、environment 基類或鏡像結果。Options 傳兩個計時作用域，預設不觀察；runtime、cavity 各圈自己負責的數值工作，不將同一工作巢狀計入兩段。這沒改 solver、抽樣流或 reuse 判斷。Preparation 與 pacing 留在總 wall 的餘數，acquire 後才要求的 raw 不回寫。
 
-[ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md)說明為何環境在 Engine 與 ADC 接縫觀察，不進 dispatch 或 family。當時仍由 binding 的 [`AcquireOutcome`](2026-11-16-acquire-outcome-scope.md)提供 `complete` 和 `compile_wall_s`，environment 只投影到[共用 writer 的每 acquire 一行及 I/O 隔離](2026-11-16-shared-acquire-telemetry.md)，沒有新增寫檔路徑。
+[ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)說明為何環境在 Engine 與 ADC 接縫觀察，不進 dispatch 或 family。當時仍由 binding 的 [`AcquireOutcome`](2026-11-16-acquire-outcome-scope.md)提供 `complete` 和 `compile_wall_s`，environment 只投影到[共用 writer 的每 acquire 一行及 I/O 隔離](2026-11-16-shared-acquire-telemetry.md)，沒有新增寫檔路徑。
 
 ## 當時的驗收
 

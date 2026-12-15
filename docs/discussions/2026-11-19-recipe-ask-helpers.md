@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-2026-11-19，使用者確認 recipe 與 agent 協作只需 `ask` 和正常結束。這次修的是寫回 helper。現行實作中，[`singleshot_ge`（單 qubit）](../../zcu_lab/recipes/singleshot_ge.py)和 [`mux_singleshot_ge`（mux）](../../zcu_lab/recipes/mux_singleshot_ge.py) 在 Primary、Post 分析後各問一次。這次的取捨不改 `ask` 的可提問次數、順序、問題或答案型別。規則由 [ADR-0075〈通用契約只有 ask 與正常結束〉](../adr/0075-agent-interface-layers.md#通用契約只有-ask-與正常結束)承載。
+2026-11-19，使用者確認 recipe 與 agent 協作只需 `ask` 和正常結束。這次修的是寫回 helper。現行實作中，[`singleshot_ge`（單 qubit）](../../zcu_lab/recipes/singleshot_ge.py)和 [`mux_singleshot_ge`（mux）](../../zcu_lab/recipes/mux_singleshot_ge.py) 在 Primary、Post 分析後各問一次。這次的取捨不改 `ask` 的可提問次數、順序、問題或答案型別。規則由 [ADR-0095〈通用契約只有 ask 與正常結束〉](../adr/0095-workflow-recipe-cooperation.md#通用契約只有-ask-與正常結束)承載。
 
 ## 為什麼分兩題
 

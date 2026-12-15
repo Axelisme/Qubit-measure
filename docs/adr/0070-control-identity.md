@@ -30,7 +30,7 @@ Dispatcher 只認 socket 身份，不信任業務參數自稱的身份。信任�
 
 主視窗是唯一的 Qt 控制狀態訂閱者，把唯讀同步給新開與已開的 tab／view；共用 dialog 只提供唯讀 setter，不讀控制權或 run 狀態。Remote 時可開非 modal 觀察窗，純檢視仍可做；交回 Local 時恢復寫入但不放寬原有忙碌或有效性限制。Confirmation、chooser 與寫回編輯保留 modal 保護。各視窗實際禁用的動作由[宿主的視窗投影](../../lib/zcu_tools/gui/app/measure/ui/README.md)決定，不能從[可遠端開窗或取圖](0068-remote-transport.md#measure-具名視窗)推論本機編輯權。
 
-Local 操作者仍能按量測或裝置的 Stop：先鎖定為 Local，再請求停止。Measure 內的 workflow Stop 也走這條入口。Stop 是唯一自動收回的動作，讓人不必先操作控制權指示燈就能請求停止；不代表硬體已停止。本機使用者關主窗時，只要 holder 是 Remote 就先確認，即使該 holder 已離線。接受後走原本 shutdown，不隱含接管。`app.shutdown` 不走此本機確認，也不能以 holder 身分略過活躍操作的檢查。另見 [RPC 關閉收據](../../lib/zcu_tools/gui/app/measure/remote/README.md#shutdown-receipt)與 [Measure UI 的關閉流程](../../lib/zcu_tools/gui/app/measure/ui/README.md#關閉量測視窗)與 [ADR-0066 的 drain 契約](0066-operation-lifecycle.md)。
+Local 操作者仍能按量測或裝置的 Stop：先鎖定為 Local，再請求停止。Measure 內的 workflow Stop 也走這條入口。Stop 是唯一自動收回的動作，讓人不必先操作控制權指示燈就能請求停止；不代表硬體已停止。本機使用者關主窗時，只要 holder 是 Remote 就先確認，即使該 holder 已離線。接受後走原本 shutdown，不隱含接管。`app.shutdown` 不走此本機確認，也不能以 holder 身分略過活躍操作的檢查。另見 [RPC 關閉收據](../../lib/zcu_tools/gui/app/measure/remote/README.md#shutdown-receipt)與 [Measure UI 的關閉流程](../../lib/zcu_tools/gui/app/measure/ui/README.md#關閉量測視窗)與 [ADR-0066 的 drain 契約](0066-operation-lifecycle.md#shutdown-與-device-資源)。
 
 **依據。** 使用者 2026-10-12 裁定預設需持權、只標唯讀，2026-10-15 裁定 dialog 只提供 setter，2026-10-18 覆核由 Measure 主窗同步唯讀。嵌入 Measure 的 workflow Stop 沿用 reclaim 由 advisor 2026-10-22 代裁，仍待使用者覆核。
 
@@ -42,8 +42,8 @@ Local 操作者仍能按量測或裝置的 Stop：先鎖定為 Local，再請求
 
 ## Cfg 與 operation
 
-**規則。** 持有控制權不等於取得 Run 或 lease。Cfg 命令作用於目前草稿，Run 只接受當下有效的 Form result，不為 Invalid 草稿另作一次解析後放行。捕捉來源及接受後的隔離見 [ADR-0065〈Measure tab 的 input 與使用〉](0065-cfg-editing.md)；來源版本只說明 provenance，不是 cfg 或 Run 的放行憑證，見 [ADR-0088〈資源版本表〉](0088-gui-state-owner-and-versions.md)。Workflow tunables 的 revision 是 workflow owner 的另一項契約，見 [ADR-0062](0062-experiment-workflow.md)。
+**規則。** 持有控制權不等於取得 Run 或 lease。Cfg 命令作用於目前草稿，Run 只接受當下有效的 Form result，不為 Invalid 草稿另作一次解析後放行。捕捉來源及接受後的隔離見 [ADR-0065〈Measure tab 的 input 與使用〉](0065-cfg-editing.md#measure-tab-的-input-與使用)；來源版本只說明 provenance，不是 cfg 或 Run 的放行憑證，見 [ADR-0088〈資源版本表〉](0088-gui-state-owner-and-versions.md#資源版本表)。Workflow tunables 的 revision 是 workflow owner 的另一項契約，見 [ADR-0062](0062-experiment-workflow.md#表單-input-與-engine-普通值)。
 
-已接受的 operation 不綁 holder。換手或斷線不取消，也不撤銷完成提交；新 holder 可請求取消，observer 可等結果。放行、取消、終局與清理由 [ADR-0066](0066-operation-lifecycle.md)定義，回覆失敗不等於未執行的傳輸規則見 [ADR-0068](0068-remote-transport.md)。
+已接受的 operation 不綁 holder。換手或斷線不取消，也不撤銷完成提交；新 holder 可請求取消，observer 可等結果。放行、取消、終局與清理由 [ADR-0066](0066-operation-lifecycle.md#取消與互動)定義，回覆失敗不等於未執行的傳輸規則見 [ADR-0068](0068-remote-transport.md#method-與一致性)。
 
 **依據。** 控制權只排除另一個控制身份的同時寫入，不保證 holder 讀到最新資料，也不替代各 owner 的有效性與生命週期檢查。Run 的 Valid 門檻依 ADR-0065。

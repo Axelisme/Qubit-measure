@@ -6,11 +6,11 @@ status: accepted
 
 ## 保存目的與 owner
 
-**規則。** 保存按用途分工，不設一個替各 owner 決定內容及路徑的 service。原生 `data.h5` 是單次 Run 的正本。Experiment 依 `AxesSpec` 或 `GroupedAxesSpec` 在 typed Result、cfg 與檔內資料間轉換。`zcu_tools.datafile` 只認[通用容器](0080-datafile-generic-container.md)，不認實驗。Native writer 與 Labber writer 消費同一份準備好的資料，互不讀取對方的輸出。Notebook 與 GUI Load 讀 native；Labber 是供 Log Browser 用的衍生輸出。舊資料轉換走[按資料狀態選擇離線遷移工具](../../migrations/README.md#資料狀態--工具--結果)，不在 Load 猜格式。
+**規則。** 保存按用途分工，不設一個替各 owner 決定內容及路徑的 service。原生 `data.h5` 是單次 Run 的正本。Experiment 依 `AxesSpec` 或 `GroupedAxesSpec` 在 typed Result、cfg 與檔內資料間轉換。`zcu_tools.datafile` 只認[通用容器](0080-datafile-generic-container.md#容器只認三種東西)，不認實驗。Native writer 與 Labber writer 消費同一份準備好的資料，互不讀取對方的輸出。Notebook 與 GUI Load 讀 native；Labber 是供 Log Browser 用的衍生輸出。舊資料轉換走[按資料狀態選擇離線遷移工具](../../migrations/README.md#資料狀態--工具--結果)，不在 Load 猜格式。
 
-跨輪資料要按各 workflow 的 layout 與完整性規則讀取，不因同為 HDF5 就當作單次 Run。[ADR-0062](0062-experiment-workflow.md) 定義 engine 管的提交紀錄、作者管理的產物與每輪目錄。[ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動) 定義單次 Measure Run 的終局，以及收尾失敗後哪些結果可留待 Save。
+跨輪資料要按各 workflow 的 layout 與完整性規則讀取，不因同為 HDF5 就當作單次 Run。[ADR-0062](0062-experiment-workflow.md#iteration-目錄與保存責任) 定義 engine 管的提交紀錄、作者管理的產物與每輪目錄。[ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動) 定義單次 Measure Run 的終局，以及收尾失敗後哪些結果可留待 Save。
 
-**依據。** 使用者 2026-10-14、2026-10-15 裁定量測正本與 Labber 的用途；[當時的取捨紀錄](../discussions/2026-10-14-artifact-persistence.md)保留舊欄位位置及後記對 Load 的修正。保存正本與衍生格式分開，Labber 的版面限制就不會反過來改變 Result。
+**依據。** 使用者 2026-10-14、2026-10-15 裁定量測正本與 Labber 的用途；[當時的正本與 export 取捨](../discussions/2026-10-14-artifact-persistence.md#結論)保留舊欄位位置；[Load 的後續修正](../discussions/2026-10-14-artifact-persistence.md#後記2026-10-15)另記任意選檔與工作區歷史的分工。保存正本與衍生格式分開，Labber 的版面限制就不會反過來改變 Result。
 
 ## 設定快照與 acquired 事實
 
@@ -18,7 +18,7 @@ status: accepted
 
 Run 的身分、時間及完成度是當次量測的事實。無歷史證據就保留未知，不從檔名、mtime 或 run ID 補造。`RunRecord.metadata` 是中立 JSON，對應 `docs/metadata`，不固定為 `RunMetadata`。Experiment producer 與 reader 以具名 schema 驗證所需內容；Save 完整驗證但保留原 JSON 的欄位。這讓底層 record 不依賴 experiment schema，也不替資料作者丟掉額外內容。
 
-GUI Run 固定當時的文件組。參數、Library Specs 與使用的 alias 表保留在 `ParameterSnapshot`，解析後的名稱另由 `RunSnapshot.roles` 記載，不展開取代原表。Notebook 的 `save_run` 從指定文件組取已提交的內容；一次性 alias 覆寫只改本次觀察，不改原檔。兩邊共用 [ADR-0081〈Global 與 point alias 表〉](0081-point-data-disk-sync.md#global-與-point-alias-表)所指的 entry 解析器。歷史分析使用自己的 capture；缺快照時用空環境。GUI Apply 的目的地另依 [ADR-0008](0008-cfg-editor-session.md)〈Writeback proposal 與提交〉選定。
+GUI Run 固定當時的文件組。參數、Library Specs 與使用的 alias 表保留在 `ParameterSnapshot`，解析後的名稱另由 `RunSnapshot.roles` 記載，不展開取代原表。Notebook 的 `save_run` 從指定文件組取已提交的內容；一次性 alias 覆寫只改本次觀察，不改原檔。兩邊共用 [ADR-0081〈Global 與 point alias 表〉](0081-point-data-disk-sync.md#global-與-point-alias-表)所指的 entry 解析器。歷史分析使用自己的 capture；缺快照時用空環境。GUI Apply 的目的地另依 [ADR-0008](0008-cfg-editor-session.md#writeback-proposal-與提交)〈Writeback proposal 與提交〉選定。
 
 Device snapshot 記 Run 開始前已連線裝置的觀察，不是 Run 後的即時 cache。觀察失敗不以舊值補足；掃描與 Save 都不重讀。GUI 與 Notebook 的取值時機、無裝置與缺觀察的區別，見 [experiment 資料介面的兩個 capture 入口](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
 
@@ -42,11 +42,11 @@ Device snapshot 記 Run 開始前已連線裝置的觀察，不是 Run 後的即
 
 ## 失敗、路徑與遷移邊界
 
-Native writer 驗後寫 caller 指定的 exact path，不把格式錯誤降成 defaults。舊資料由離線工具處理；UI 偏好的 [SingleFileCaretaker](../../lib/zcu_tools/gui/session/README.md#程序偏好與保存) 是不同契約。Apply 的成功前綴、逐項確認值與 accepted 事件另見 [ADR-0008](0008-cfg-editor-session.md)〈Writeback proposal 與提交〉。
+Native writer 驗後寫 caller 指定的 exact path，不把格式錯誤降成 defaults。舊資料由離線工具處理；UI 偏好的 [SingleFileCaretaker](../../lib/zcu_tools/gui/session/README.md#程序偏好與保存) 是不同契約。Apply 的成功前綴、逐項確認值與 accepted 事件另見 [ADR-0008](0008-cfg-editor-session.md#writeback-proposal-與提交)〈Writeback proposal 與提交〉。
 
 ## 歷史 Load 與 cfg 版本
 
-**規則。** Load Data 將任意選檔與目前 entry 的 run 清單分開；清單只把 native metadata 投影成候選，能列出不等於能 Load。歷史瀏覽不從 ledger 回填，見 [ADR-0092](0092-experiment-figure-presentation.md)〈Results browser 唯讀檢視〉及 [Measure 的 Results index](../../lib/zcu_tools/gui/app/measure/services/README.md#results-index)，後者說明 cfg 的唯讀投影。Load 由 experiment 驗 tag 與結果。GUI 交 adapter restore，保留 opaque `RunRecord`；Notebook 取得 typed `RunRecord`。Load 不回填表單，不從目前環境補 cfg，不回寫 metadata 或補寫 acquired。
+**規則。** Load Data 將任意選檔與目前 entry 的 run 清單分開；清單只把 native metadata 投影成候選，能列出不等於能 Load。歷史瀏覽不從 ledger 回填，見 [ADR-0092](0092-experiment-figure-presentation.md#results-browser-唯讀檢視)〈Results browser 唯讀檢視〉及 [Measure 的 Results index](../../lib/zcu_tools/gui/app/measure/services/README.md#results-index)，後者說明 cfg 的唯讀投影。Load 由 experiment 驗 tag 與結果。GUI 交 adapter restore，保留 opaque `RunRecord`；Notebook 取得 typed `RunRecord`。Load 不回填表單，不從目前環境補 cfg，不回寫 metadata 或補寫 acquired。
 
 結果仍相容但 cfg envelope 內的具體 cfg 不相容時，保留 Result 與 metadata，回報 cfg 不可用；需要 cfg 的操作明確拒絕。缺失或損壞的 cfg envelope 不等於具體 cfg 不相容。實驗自身持久欄位改名或移除升 major，不加別名或遷移。結構不變但新 writer 可寫出舊 validator 拒絕的值時升 minor；新版仍讀舊合法值，舊版也不只因 minor 不同就拒絕。與執行無關的共用 module 顯示欄位另見 [ADR-0090〈Module metadata〉](0090-working-document-validation.md#module-metadata)。
 

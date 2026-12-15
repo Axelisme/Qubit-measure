@@ -30,7 +30,7 @@ basis:
 
 ## 裁決範圍
 
-[ADR-0078〈ADC raw plan 的 owner 與壽命〉](../adr/0078-evolution-module-boundary.md)與 [raw plan 接入討論](2026-11-22-adc-raw-plan-acquire-owner.md)的 plan 壽命、RNG、Stop 和發佈不變。[ADC 的 projected prefix 重用](../../lib/zcu_tools/simulate/adc/README.md#integrated-raw-shots)是保留物理模型的技術先例，省的是 ADC 採樣點間的傳播，並未授權越過停線。審查要求寫全 raw 條件，在公開接縫核對 trace 和逐窗取樣仍走原路，因為兩者同樣依賴跳時腔記憶。
+[ADR-0094〈Integrated raw〉](../adr/0094-simulation-readout.md#integrated-raw)與 [raw plan 接入討論](2026-11-22-adc-raw-plan-acquire-owner.md)的 plan 壽命、RNG、Stop 和發佈不變。[ADC 的 projected prefix 重用](../../lib/zcu_tools/simulate/adc/README.md#integrated-raw-shots)是保留物理模型的技術先例，省的是 ADC 採樣點間的傳播，並未授權越過停線。審查要求寫全 raw 條件，在公開接縫核對 trace 和逐窗取樣仍走原路，因為兩者同樣依賴跳時腔記憶。
 
 ## 後記
 

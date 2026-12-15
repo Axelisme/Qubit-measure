@@ -19,13 +19,13 @@ date: 2026-10-29
 
 **規則。** `TimelineBuilder` 記錄操作，由作者明確 `build()` 成 Program；不管理取數生命週期，也不接 SoC。`Schedule` 拿已建好的 Program，負責取數重試、停止條件和即時顯示等實驗政策。Program 的 `acquire*` 取數並回傳，不代 Schedule 決定實驗政策。手寫 Program 和 builder 產物可交給同一個 Schedule，不必各寫取數入口。
 
-[Builder 的錄製與 build 契約](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)說明哪些選項交給 Program；[取數 runtime](../../lib/zcu_tools/experiment/v2/runtime/README.md)說明 `run_acquire*`、`RunOptions` 及 cfg 交接。Program 的遮罩註冊和取數端如何消費遮罩，見 [ADR-0093](0093-acquisition-reduction-and-masks.md)〈Shot sums 與 heralding〉。
+[Builder 的錄製與 build 契約](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)說明哪些選項交給 Program；[取數 runtime](../../lib/zcu_tools/experiment/v2/runtime/README.md)說明 `run_acquire*`、`RunOptions` 及 cfg 交接。Program 的遮罩註冊和取數端如何消費遮罩，見 [ADR-0093](0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)〈Shot sums 與 heralding〉。
 
 **依據。** 使用者 2026-10-30 裁定 builder 和 Schedule 解耦、build 不需要 context manager、取數介面先收 Program；2026-11-01 將 Schedule 不持有 cfg 納入遷移。
 
 ### Round 在取數端歸約
 
-已完成 rounds 如何歸約，以及何時可以保留逐輪資料，由 [ADR-0093](0093-acquisition-reduction-and-masks.md)〈Round 在取數端歸約〉定義。RB 各實驗的加總與平均例子見[取數歸約的討論](../discussions/2026-11-20-rb-round-reduction-and-fit-quality.md)。
+已完成 rounds 如何歸約，以及何時可以保留逐輪資料，由 [ADR-0093](0093-acquisition-reduction-and-masks.md#round-在取數端歸約)〈Round 在取數端歸約〉定義。RB 各實驗的加總與平均例子見[取數歸約的討論](../discussions/2026-11-20-rb-round-reduction-and-fit-quality.md)。
 
 ## 首發等待屬於 Program
 
@@ -73,7 +73,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 **規則。** `TimelineProgramV2` 在 `_body` 最外層提供 `cond_jump`、`jump` 與 `label`，builder 只錄製並轉交。只走往後的邊，迭代用 Repeat 或 sweep。Branch、Repeat 和作者 label 共用 `PathState` 的編譯快照，各自決定怎麼合流。Label 合併所有可到達的入邊，包括 fall-through；靜態結尾取逐點 max，執行期結尾的表示不同就報錯，不自動替作者同步或在每條邊寫 register。這樣未跳走的路徑不會被推進，迭代和巢狀情況也不必套用一般跳轉規則。
 
-[跳轉入口與錯誤](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)記條件 operand 和名域；[編譯器合流](../../lib/zcu_tools/program/v2/_timeline_jumps.py)記證明資料的合併。跳到 body 最後的作者 label 可提早結束本發，但 shot 外殼照常收尾。Raw ASM 不參與 timeline 記帳，讀取解析也不追跳轉邊；若使用 `shot_sums`，請依[`shot_sums` 的讀取解析範圍](../../lib/zcu_tools/program/v2/read_axes.py)放置共用 readout。未實作的迴圈跳出另見 [Continue／Break 草稿](draft/control-flow-completeness.md)。
+[跳轉入口與錯誤](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)記條件 operand 和名域；[編譯器合流](../../lib/zcu_tools/program/v2/_timeline_jumps.py)記證明資料的合併。跳到 body 最後的作者 label 可提早結束本發，但 shot 外殼照常收尾。Raw ASM 不參與 timeline 記帳，讀取解析也不追跳轉邊；若使用 `shot_sums`，請依[`shot_sums` 的讀取解析範圍](../../lib/zcu_tools/program/v2/read_axes.py)放置共用 readout。未實作的迴圈跳出另見 [Continue／Break 草稿](draft/control-flow-completeness.md#迴圈的-continuebreak已設計不實作)。
 
 **依據。** 使用者 2026-11-20 裁定通用往後跳轉，並覆核最外層範圍、合流、拒收與模擬的代裁，見[第一版的理由及覆核](../discussions/2026-11-20-timeline-forward-jumps.md)。
 
@@ -85,7 +85,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 ## 每發 ADC 讀取數
 
-**規則。** Timeline compiler 以 QICK preprocess 的逐 ADC trigger 增量計算每發實體讀取數，原生和 module 發出的 trigger 共用記帳。每個 Branch 出口和作者 label 的全部可到達入邊必須逐 ADC 一樣多，不能靠後續 Branch 補讀。固定 Repeat 才可把 body 的讀取數乘以圈數。這讓 Program 交給 QICK 的 buffer 配置不依賴選到哪條路。Program 不因此改寫控制流。取數如何把實體讀取轉為邏輯輸入由 [ADR-0093](0093-acquisition-reduction-and-masks.md)〈Shot sums 與 heralding〉定義。
+**規則。** Timeline compiler 以 QICK preprocess 的逐 ADC trigger 增量計算每發實體讀取數，原生和 module 發出的 trigger 共用記帳。每個 Branch 出口和作者 label 的全部可到達入邊必須逐 ADC 一樣多，不能靠後續 Branch 補讀。固定 Repeat 才可把 body 的讀取數乘以圈數。這讓 Program 交給 QICK 的 buffer 配置不依賴選到哪條路。Program 不因此改寫控制流。取數如何把實體讀取轉為邏輯輸入由 [ADR-0093](0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)〈Shot sums 與 heralding〉定義。
 
 [Program 的讀取數契約](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)說明配置欄位、固定圈數與 `set_reads_per_shot` 驗證；raw ASM 不受編譯期記帳，模擬端仍核對實際讀取數。
 
@@ -103,7 +103,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 支援按指令效果而定，不按 macro 名稱或來源。Frontend 核對結構標記與指令，不從無標記跳轉猜控制流，也不提供舊 frontend fallback。Sweep 點各自執行；shot 內的非 sweep 迴圈維持指令順序，不把它展成 sweep 點。[IR 快照](../../lib/zcu_tools/program/v2/ir/README.md#pre-optimization-compile-snapshot)記標記、位址與重編譯；[compiled request builder](../../lib/zcu_tools/program/v2/simulation/README.md#compiled-request-builder)記 admission、lane、FIFO 和獨立 shot 的限制；request 的整數時基見 [ADR-0084〈時間契約〉](0084-simulation-integer-time-base.md#時間契約)。
 
-SoC 只把當輪必要 raw 的取消查詢借給生產者，已完成輪的 getter 不帶該輪 Stop。SoC 在 raw 驗證和最後一次查詢通過後才入帳、發佈並前移輪次，避免中斷輪取代已完成輪。發佈後才看到 Stop 不回滾；模擬 mixin 回報中斷，`EarlyStopMixin` 擁有零輪判定。[模擬取數的 round 交付](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)記 raw 與統計的接縫，[SimulationSoc](../../lib/zcu_tools/program/v2/simulation/soc.py)記 QICK 入口與旗標的生命週期；[required raw 的討論](../discussions/2026-11-21-required-raw-stop-publication.md)說明為什麼不能只在 Program 補例外處理。FTF 的檢查點目標與 raw 物理取樣，分別見 [ADR-0097](0097-simulation-environment.md)〈FTF Stop 用合作式檢查點，設計上 5 秒內〉與 [ADR-0094](0094-simulation-readout.md)〈Integrated raw〉。
+SoC 只把當輪必要 raw 的取消查詢借給生產者，已完成輪的 getter 不帶該輪 Stop。SoC 在 raw 驗證和最後一次查詢通過後才入帳、發佈並前移輪次，避免中斷輪取代已完成輪。發佈後才看到 Stop 不回滾；模擬 mixin 回報中斷，`EarlyStopMixin` 擁有零輪判定。[模擬取數的 round 交付](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)記 raw 與統計的接縫，[SimulationSoc](../../lib/zcu_tools/program/v2/simulation/soc.py)記 QICK 入口與旗標的生命週期；[required raw 的討論](../discussions/2026-11-21-required-raw-stop-publication.md)說明為什麼不能只在 Program 補例外處理。FTF 的檢查點目標與 raw 物理取樣，分別見 [ADR-0097](0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)〈FTF Stop 用合作式檢查點，設計上 5 秒內〉與 [ADR-0094](0094-simulation-readout.md#integrated-raw)〈Integrated raw〉。
 
 **依據。** 使用者 2026-10-29 裁定只留 compiled frontend 並按運算效果支援，2026-10-30 裁定獨立 shot、向量化 sweep 和有限 metadata。使用者 2026-11-20 覆核跳轉標記與 lane 行為。使用者 2026-11-21 裁定零輪中斷由 `EarlyStopMixin` 持有，2026-11-22 覆核 required raw 的取消及發佈順序。
 

@@ -24,7 +24,7 @@ basis:
 
 2026-11-21，使用者選擇沿用 `tools.experiment_wall_time` 跑現行表單的完整 Run，不建凍結場景；180 秒目標改用模擬器的核心耗時判定。Designer 把指標定為該 Run 各次 acquire 的編譯、演化、讀出與 raw materialize 四項相加，不計 Controller、表單、Qt、繪圖、Analyze、Save 或 `ShotReducer` 等 host 處理。
 
-11-23 的[每點速度裁定](2026-11-23-simulator-speed-per-point.md)取代了掃描與逐次評估的整次 180 秒判定，無軸 shots 的目標、核心定義和不完整資料的下限語意不變。[ADR-0078〈模擬器的測試與量測分層〉](../adr/0078-evolution-module-boundary.md)區分完整 Run 工具與 kernel／family 計時。
+11-23 的[每點速度裁定](2026-11-23-simulator-speed-per-point.md)取代了掃描與逐次評估的整次 180 秒判定，無軸 shots 的目標、核心定義和不完整資料的下限語意不變。[ADR-0096〈模擬器的測試與量測分層，不做 e2e〉](../adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)區分完整 Run 工具與 kernel／family 計時。
 
 ## 為什麼不用凍結場景
 

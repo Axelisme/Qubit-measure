@@ -36,7 +36,7 @@ FTF 的 sub-GHz 成形雙 tone 掃描要積分完整驅動。單 worker、直接
 
 OpenCL 可在兩個目標平台共用 kernel，Intel Arc 原型已算過所需的 FP64 相位；[pyopencl 2026.1.5](https://pypi.org/project/pyopencl/2026.1.5/) 有兩者的 wheel，但不帶 driver。CUDA／CuPy 的 CUDA 路徑與 ROCm 不支援目標 Intel Arc。[JAX](https://docs.jax.dev/en/latest/installation.html) 的 Intel 路徑當時仍是 Linux 實驗支援，SYCL／dpctl 能接 Intel 裝置，但未找到兩平台都符合 FP64 的驗證。Vulkan 不保證 FP64，也仍有 driver 的長工作限制。
 
-使用者採用預設自動、也能明示 CPU 或 OpenCL 的具名參數，不用環境變數藏選擇。全自動不能鎖 CPU 作量測或逐位對照，只接受明示則不會自動選用 GPU。明示 `opencl` 就要求可用裝置。[JAX 的平台設定](https://docs.jax.dev/en/latest/config_options.html#jax-platforms)是類比：未指定可退 CPU，指定的平台若初始化失敗就報錯。GPU 沒有另成 family 或新增通用 registry，因為積分方法沒變，既有白名單與同 family 配對入口得保留；也不新增 `zcu_tools` 內部的依賴邊。當時 `auto` 到首個合格列才載入套件，試算固定案例和 CPU 比對，並按裝置、driver、kernel 版本在磁碟保存探測結果。找不到裝置會記下理由並回 CPU；某個維度編譯不過只讓那個維度走 CPU，執行中出錯則回報，不用 CPU 重算掩蓋。查現行參數、探測與失敗處理見 [Evolution GPU backend](../../lib/zcu_tools/simulate/evolution/README.md#gpu-backend)及 [ADR-0078〈Engine 的 GPU backend〉](../adr/0078-evolution-module-boundary.md)。
+使用者採用預設自動、也能明示 CPU 或 OpenCL 的具名參數，不用環境變數藏選擇。全自動不能鎖 CPU 作量測或逐位對照，只接受明示則不會自動選用 GPU。明示 `opencl` 就要求可用裝置。[JAX 的平台設定](https://docs.jax.dev/en/latest/config_options.html#jax-platforms)是類比：未指定可退 CPU，指定的平台若初始化失敗就報錯。GPU 沒有另成 family 或新增通用 registry，因為積分方法沒變，既有白名單與同 family 配對入口得保留；也不新增 `zcu_tools` 內部的依賴邊。當時 `auto` 到首個合格列才載入套件，試算固定案例和 CPU 比對，並按裝置、driver、kernel 版本在磁碟保存探測結果。找不到裝置會記下理由並回 CPU；某個維度編譯不過只讓那個維度走 CPU，執行中出錯則回報，不用 CPU 重算掩蓋。查現行參數、探測與失敗處理見 [Evolution GPU backend](../../lib/zcu_tools/simulate/evolution/README.md#gpu-backend)及 [ADR-0078〈Engine 的 GPU backend〉](../adr/0078-evolution-module-boundary.md#執行裝置與取消)。
 
 原型 d=32、5 µs 單樣本，全 FP32 對參考差 `1.688e-3`，接近 `2e-3`；全 FP64 花 13.10 秒。每步起點的 interaction-frame phasor 改用 FP64，步內其餘用 FP32，單樣本花 3.75 秒、差 `5.201e-5`，與全 FP64 同級；10 µs 也量到同級誤差。實際掃描曾因 FP32 的 trace 和 Hermiticity 過不了下一段檢查，改在交出前對稱化並歸一，不放寬檢查。
 
@@ -50,7 +50,7 @@ OpenCL 可在兩個目標平台共用 kernel，Intel Arc 原型已算過所需�
 
 GPU 與 CPU 不逐位相同；版本檢查若不看裝置，純 CPU 機器可能把 GPU 錄製默默算成不同的結果。使用者當時選擇 CPU 錄製鎖 CPU，GPU 錄製則匹配裝置、driver、OpenCL kernel 與 pyopencl，不符就報錯。若改用重算機預設，把 CPU 錄製搬到有 GPU 的機器可能被誤拒；只查套件版本既不能保證逐位重現，也辨認不了裝置或 driver 差異；錄製一律走 CPU 會失去加速且改變 acquire 路徑；搬到 CPU 改用容差則放棄逐位契約。就算 GPU 身分相同，冷編譯若算進成本、或改用不同 worker 數，仍可能改變選路。設計者未經覆核的代裁，以 acquire 內容、worker 數和裝置決定選路，估熱 build 成本，重用錄製時的 worker 數，不記逐列路由，也不重建 Engine 的暖機歷史。另存逐列裝置要為一次性冷編譯擴充介面與記錄。這些是已移除的 replay 限制。
 
-GUI 暖機原代裁只做 GPU，理由誤讀了 2026-10-20 由 agent 寫入的 ADR-0069「GUI 不預編譯」，它並非使用者裁決。只做 GPU 預編譯會讓第一筆 acquire 仍付 CPU 準備的代價。使用者希望模擬執行速度一致，選擇 `warmup=True` 在背景依序做 23 項 CPU 準備和 GPU 預編譯，沒有另加 `"gpu"` 模式。Notebook 維持 `True`，直接叫 `ftf()` 預設 `False`。當時工廠不等準備，acquire 在 admission 之後、消耗 sequence 之前等待。現行責任見 [ADR-0069〈顯式 cfg 與裝置環境〉](../adr/0069-experiment-core-and-frontends.md)和 [FTF startup preparation](../../lib/zcu_tools/simulators/ftf/environment/README.md#startup-preparation)。
+GUI 暖機原代裁只做 GPU，理由誤讀了 2026-10-20 由 agent 寫入的 ADR-0069「GUI 不預編譯」，它並非使用者裁決。只做 GPU 預編譯會讓第一筆 acquire 仍付 CPU 準備的代價。使用者希望模擬執行速度一致，選擇 `warmup=True` 在背景依序做 23 項 CPU 準備和 GPU 預編譯，沒有另加 `"gpu"` 模式。Notebook 維持 `True`，直接叫 `ftf()` 預設 `False`。當時工廠不等準備，acquire 在 admission 之後、消耗 sequence 之前等待。現行責任見 [ADR-0069〈顯式 cfg 與裝置環境〉](../adr/0069-experiment-core-and-frontends.md#顯式-cfg-與裝置環境)和 [FTF startup preparation](../../lib/zcu_tools/simulators/ftf/environment/README.md#startup-preparation)。
 
 ## 留下的問題
 

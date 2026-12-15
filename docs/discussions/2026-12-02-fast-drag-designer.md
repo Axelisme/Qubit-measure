@@ -69,4 +69,4 @@ CZ 的 cosine pulse 會驅動載頻附近的雙光子漏出線，也會驅動較
 
 ## 依據
 
-原始工作檔、原型腳本與逐臂輸出未入庫。本篇保留了比較用的輸入、驗收門檻、主要結果與裁決。論文依據為 [Hyyppä et al., *Reducing leakage of single-qubit gates for superconducting quantum processors using analytical control pulse envelopes*, arXiv:2402.17757v2](https://arxiv.org/abs/2402.17757v2)。共用求解與前端接線的分工沿用 [ADR-0072](../adr/0072-module-boundaries.md)〈實驗計算與 GUI 接線〉，數值和圖面共用的入口見 [FAST-DRAG 求解器與繪圖](../../lib/zcu_tools/analysis/fast_drag.py)，取樣資產與設計檔的契約分別見 [arb 資產](../../lib/zcu_tools/resources/waveform_assets.md)與 [設計檔格式史](../storage-format-history/fast-drag-design-v1.md)。
+原始工作檔、原型腳本與逐臂輸出未入庫。本篇保留了比較用的輸入、驗收門檻、主要結果與裁決。論文依據為 [Hyyppä et al., *Reducing leakage of single-qubit gates for superconducting quantum processors using analytical control pulse envelopes*, arXiv:2402.17757v2](https://arxiv.org/abs/2402.17757v2)。共用求解與前端接線的分工沿用 [ADR-0072](../adr/0072-module-boundaries.md#實驗計算與-gui-接線)〈實驗計算與 GUI 接線〉，數值和圖面共用的入口見 [FAST-DRAG 求解器與繪圖](../../lib/zcu_tools/analysis/fast_drag.py)，取樣資產與設計檔的契約分別見 [arb 資產](../../lib/zcu_tools/resources/waveform_assets.md)與 [設計檔格式史](../storage-format-history/fast-drag-design-v1.md)。

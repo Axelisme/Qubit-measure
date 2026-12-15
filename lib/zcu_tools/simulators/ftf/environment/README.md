@@ -757,7 +757,7 @@ For a projective acquire, `evolve_projection_chain` builds the
 `_readout_distribution` hands ADC a `ProjectionChain`. With no projections,
 `_readout_distribution` uses the single-event `ProjectionReadout.unprojected`.
 `evolve_projective_plans` is the historical outcome-history enumerator. It
-remains in the module, but acquisition does not call it. See [ADR-0078's Markov chain decision](../../../../../docs/adr/0078-evolution-module-boundary.md#projective-read-的-markov-chain-表示).
+remains in the module, but acquisition does not call it. See [ADR-0094's Markov chain decision](../../../../../docs/adr/0094-simulation-readout.md#projective-chain).
 
 Readout uses the DC model and populations in its energy basis. Terminal-only
 preparations call ADC's `normalize_populations` once after `batch_populations`,

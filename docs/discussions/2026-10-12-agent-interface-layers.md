@@ -13,7 +13,7 @@ basis:
 
 ## 結論
 
-2026-10-12，使用者選擇把可重複的量測步驟交給 recipe 和 workflow，讓 agent 在腳本宣告需要判斷時才接手。仍保留較低層的 GUI／Notebook 入口，讓 agent 在上層做不到時能自行分步操作，但降層要說明缺少哪項能力。這次討論決定的是誰選介入點，不是後來的 async 呼叫方式；查現行分層與降層要求，見 [ADR-0075〈四層〉](../adr/0075-agent-interface-layers.md#四層)與[〈選層〉](../adr/0075-agent-interface-layers.md#選層)；當時誰選交接點的依據見[〈Agent 介入點〉](../adr/0075-agent-interface-layers.md#agent-介入點)。無人回答時如何停等，見[〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md#async-協作與控制命令)。[CONTEXT〈Agent 介面〉](../CONTEXT.md#agent-介面)的少量參數、單次實驗都是 recipe 的早期定位，後續取捨見 [Recipe 介面重設計](2026-10-21-recipe-interface-redesign.md)。
+2026-10-12，使用者選擇把可重複的量測步驟交給 recipe 和 workflow，讓 agent 在腳本宣告需要判斷時才接手。仍保留較低層的 GUI／Notebook 入口，讓 agent 在上層做不到時能自行分步操作，但降層要說明缺少哪項能力。這次討論決定的是誰選介入點，不是後來的 async 呼叫方式；查現行分層與降層要求，見 [ADR-0075〈四層〉](../adr/0075-agent-interface-layers.md#四層)與[〈選層〉](../adr/0075-agent-interface-layers.md#選層)；當時誰選交接點的依據見[〈Agent 介入點〉](../adr/0075-agent-interface-layers.md#agent-介入點)。無人回答時如何停等，見[〈Async 協作與控制命令〉](../adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。[CONTEXT〈Agent 介面〉](../CONTEXT.md#agent-介面)的少量參數、單次實驗都是 recipe 的早期定位，後續取捨見 [Recipe 介面重設計](2026-10-21-recipe-interface-redesign.md)。
 
 ## 考慮過的選項與比較
 

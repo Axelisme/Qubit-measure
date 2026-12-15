@@ -30,4 +30,4 @@ basis:
 
 [異形 Sambe 原型](../simulator-attempts/2026-11-24-same-carrier-shaped-sambe.md)未通過受測輸入的誤差檢查。若往後慢場景主要花在異形列，再用實測路由和 prepare 次數判斷哪種快速 family 適合。
 
-這次沿用 [ADR-0078 的 Evolution 數值歸屬、支援範圍、preparation 壽命與先量效率原則](../adr/0078-evolution-module-boundary.md)，不為異形群另開求解路徑，仍交既有多 tone 選路。先前的 [sampled multitone 放行](2026-11-18-sampled-multitone-rwa-admission.md)與[成形多 tone 比價](2026-11-19-shared-multitone-pricing.md)都沒有摺掉 slot。原始調查與原型工作檔未入庫。
+這次沿用 [ADR-0078 的數值歸屬](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)與 [preparation 壽命](../adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)，以及 [ADR-0086 的支援範圍](../adr/0086-simulator-charter.md#支援格與模擬器邊界)與 [ADR-0096 的效率對照](../adr/0096-simulation-validation.md#先求效率正確性事後補)，不為異形群另開求解路徑，仍交既有多 tone 選路。先前的 [sampled multitone 放行](2026-11-18-sampled-multitone-rwa-admission.md)與[成形多 tone 比價](2026-11-19-shared-multitone-pricing.md)都沒有摺掉 slot。原始調查與原型工作檔未入庫。

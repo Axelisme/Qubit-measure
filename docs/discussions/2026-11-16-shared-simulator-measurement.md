@@ -32,4 +32,4 @@ Family 量表當時把 session 壽命、暖機、history 和 wall／process cloc
 
 本次只完成共用 owner 和 family 遷移，沒有交付跨 worktree controller、ABBA 或 telemetry 校準。公開接縫測試不代替真實成對數值驗收；[後續成對 Engine 計時](2026-11-16-paired-engine-timing.md)記控制器分工及實測的前置條件。
 
-[Tools README〈Shared simulator measurement〉](../../tools/README.md#shared-simulator-measurement) 列 caller 用法及 timer 邊界；現行責任見 [ADR-0072〈開發工具的數值交接〉](../adr/0072-module-boundaries.md) 和 [ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md)。前一階段的整批參考解預查與來源遷移見[整批 cache-only](2026-11-16-family-pareto-cache-only.md)。改動見 `c028a1863`，可查前後程式與結果型別；原工作紀錄未入庫，本文沒有記這兩項變更各自的裁定者、日子或完整測試收據。
+[Tools README〈Shared simulator measurement〉](../../tools/README.md#shared-simulator-measurement) 列 caller 用法及 timer 邊界；現行責任見 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接) 和 [ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)。前一階段的整批參考解預查與來源遷移見[整批 cache-only](2026-11-16-family-pareto-cache-only.md)。改動見 `c028a1863`，可查前後程式與結果型別；原工作紀錄未入庫，本文沒有記這兩項變更各自的裁定者、日子或完整測試收據。

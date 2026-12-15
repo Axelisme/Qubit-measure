@@ -5,7 +5,7 @@
 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#真實-acquire-與模擬邊界) keeps
 simulation admission in the Program mixin. Six validates the compiled generator
 events and ADC routes against [its own wiring](#routing-and-acquisition).
-[ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md) governs routing history, preparation lifetimes and raw sampling ownership.
+[ADR-0078’s preparation lifetime](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime) covers routing history and preparation; [ADR-0094’s raw boundary](../../../../../docs/adr/0094-simulation-readout.md#integrated-raw) covers raw sampling.
 [ADR-0084](../../../../../docs/adr/0084-simulation-integer-time-base.md) defines integer request timing and physical-time conversion.
 
 `six_fluxonium(configuration, *, soccfg, workers=1, clock=None, truth_log=None, history=None, families=None)` accepts `SixFluxoniumSettings` or a YAML path and

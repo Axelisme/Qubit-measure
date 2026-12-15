@@ -9,4 +9,4 @@ status: retired
 
 - State 的單一 owner、`OwnerScheduler` 與 executor 的投遞分界：[ADR-0088〈OwnerScheduler port〉](../0088-gui-state-owner-and-versions.md#ownerscheduler-port)。
 - 互斥資料、發起者與佔用時間：[ADR-0066〈Hardware gate presence〉](../0066-operation-lifecycle.md#hardware-gate-presence)。
-- Domain owner 定義 completion facts，app 組裝訂閱。程序內 fact 與 View reaction 如何分工，見 [ADR-0067](../0067-gui-application.md) 的〈Adapter capability 與事件〉；要查 operation handle 的終局則見 [ADR-0066〈取消與互動〉](../0066-operation-lifecycle.md#取消與互動)。
+- Domain owner 定義 completion facts，app 組裝訂閱。程序內 fact 與 View reaction 如何分工，見 [ADR-0067](../0067-gui-application.md#adapter-capability-與事件) 的〈Adapter capability 與事件〉；要查 operation handle 的終局則見 [ADR-0066〈取消與互動〉](../0066-operation-lifecycle.md#取消與互動)。

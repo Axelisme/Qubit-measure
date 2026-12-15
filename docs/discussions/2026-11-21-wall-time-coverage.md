@@ -29,4 +29,4 @@ basis:
 
 Designer 11-21 另定只走原 Controller Run 到終態，不加 Analyze，也不留一欄固定寫「未執行」。Analyze 是另一個指令；若有 Run 紀錄或使用者回報指出也在等待路徑上，另量，不併入 Run。首版 T2 衰減估值來自短窗診斷，不能當精度驗收或持久校準。
 
-首版記錄的三分鐘指標是 Run 牆鐘；使用者當天澄清應量[模擬器核心](2026-11-21-simulator-core-time.md)，沒有更動 guide、固定輸入或不做 Analyze 的安排。[ADR-0067〈Adapter capability 與事件〉](../adr/0067-gui-application.md)記宣告歸屬，現行[牆鐘工具說明](../../tools/README.md#實驗-run-牆鐘)記計時邊界。
+首版記錄的三分鐘指標是 Run 牆鐘；使用者當天澄清應量[模擬器核心](2026-11-21-simulator-core-time.md)，沒有更動 guide、固定輸入或不做 Analyze 的安排。[ADR-0067〈Adapter capability 與事件〉](../adr/0067-gui-application.md#adapter-capability-與事件)記宣告歸屬，現行[牆鐘工具說明](../../tools/README.md#實驗-run-牆鐘)記計時邊界。

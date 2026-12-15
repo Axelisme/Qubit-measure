@@ -164,7 +164,7 @@ Analyze／ask_writeback／session.ask 回非 Optional 物件，不用 None 表�
 Runtime 回 `cancelled`、`report=null` 與 `runs`。若收尾 Save 拋錯，可從摘要的 `runs[].save_errors` 或完整 `status` 的 `outcome.runs[].save_errors` 查詢。
 作者 task 不會收到 `asyncio.CancelledError`，真正的 owner 或 cleanup 例外仍保留診斷。
 
-Lab async 函式的 await 與序列執行限制遵循 [ADR-0075](../../docs/adr/0075-agent-interface-layers.md#async-協作與控制命令)。
+Lab async 函式的 await 與序列執行限制遵循 [ADR-0095](../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。
 
 ## 4. 把宣告加入明確清單
 

@@ -28,4 +28,4 @@ Factory 先驗 retained levels，再請 `SingleFluxoniumSource.model_facts` 重�
 
 同維 oracle 只核演化誤差，不證明截斷收斂。完整 density 誤差和時間要用同一座標；wall/process 計當時的完整 `Engine.evolve`，含 routing 和 worker 管理。現行入口不同，見下列工具說明。Family prepare／apply 則只計呼叫 thread 的 CPU；逐 logical row 的攤提不能當成一次 apply 成本。當時實際速度及跨維度截斷誤差仍待量；[後續 DOP853 耗時與選路](2026-11-17-dop853-speed-route-summary.md)報各自的同維測點，不是截斷收斂驗收。
 
-[Tools README〈Dedicated DOP853 segments〉](../../tools/README.md#dedicated-dop853-segments) 有 factory、reference 和計時用法；[ADR-0072〈使用者空間的依賴原則〉](../adr/0072-module-boundaries.md)記工具與 lab 的依賴分界，[ADR-0078〈每個 kernel 的量測場景只有一段〉與〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md)記段落和公開入口。
+[Tools README〈Dedicated DOP853 segments〉](../../tools/README.md#dedicated-dop853-segments) 有 factory、reference 和計時用法；[ADR-0072〈使用者空間的依賴原則〉](../adr/0072-module-boundaries.md#使用者空間的依賴原則)記工具與 lab 的依賴分界，[ADR-0096〈模擬器的測試與量測分層，不做 e2e〉](../adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)記單段量法，[ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)記公開入口。

@@ -130,7 +130,7 @@ resonator 名單與三個找谷門檻；框架只接收分析結果、Figure 和
   Service 透過 ports 與其他 services 合作；package `__init__` 只做 lazy public re-export。
   結果瀏覽器與 RPC 共用 `services.results_index.scan_results(project_root)`。瀏覽器透過 `Controller.watch_results_index` 訂閱 app 擁有的背景索引，按 entry 收到已交付成果的唯讀快照。RPC 透過 `Controller.query_results` 每次做完整新掃描，不取瀏覽器快照。
   索引只掃描 `Database/<entry>/runs/`，不讀 `result` 或 ledger。`datafile.read_docs` 一次開啟 `data.h5` 讀 metadata 與 cfg。身分、角色與開始時間來自 metadata。沒有可讀 metadata 的 run 仍顯示圖與 analysis，身分與時間留空。瀏覽容許 metadata 缺欄與額外欄位，不套用目前的 RunMetadata schema。壞文件在 run 留 issue，不遮住同檔可讀的另一份文件。Cfg JSON 原樣讀取，不查 catalog 或驗證實驗 schema。Cfg／analysis 搜尋包含未出現在 roles 的 tone 名稱。
-  文件與圖檔讀取只接受索引中的 run key 與成員檔名。資料根、縮圖快取和 Open 的路徑契約見 [ADR-0067〈Results browser 唯讀檢視〉](../../../../../docs/adr/0067-gui-application.md#results-browser-唯讀檢視)。索引不建立檔案或 lock，也不改 opened entry。
+  文件與圖檔讀取只接受索引中的 run key 與成員檔名。資料根、縮圖快取和 Open 的路徑契約見 [ADR-0092〈Results browser 唯讀檢視〉](../../../../../docs/adr/0092-experiment-figure-presentation.md#results-browser-唯讀檢視)。索引不建立檔案或 lock，也不改 opened entry。
   `services.results_comparison.build_comparison(index, run_keys)` 將保存的 summary JSON 投影為逐 run 的比較列。身分四欄後接葉節點點路徑，欄位依釘選與 JSON 順序取 union。物件 list 以索引多行呈現，不辨識實驗名稱或特定 key；parameters 不進表。檔案與 JSON 讀取仍委派 `ResultsIndex`，不換算單位或重新分析。
 - [`state.py`](state.py)：保存 tab/device/pane/path/version-table SSOT，限定在 owner thread 修改。
   每種 pane 只有一個被動交換入口，安裝備妥的 pane 與 artifacts，回傳退役資源。

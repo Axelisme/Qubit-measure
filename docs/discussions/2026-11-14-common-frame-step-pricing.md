@@ -13,7 +13,7 @@ basis:
 
 ## 結論
 
-這次拿掉 `common_frame` kernel 的 2 ns 步長下限，改由 dispatch 按 first-order 步數把 apply 成本與其他候選比較。這次沒改當時的數值 guard；固定 family 時，通過 guard 的列不受這道載波間距的成本捷徑阻擋。分工見 [ADR-0078〈內部允許實質耦合，dispatch 擁有決策知識〉](../adr/0078-evolution-module-boundary.md)，這次只搬成本判斷；coherent guard 隔天才[另外收窄](2026-11-15-common-frame-coherent-narrowing.md)。現行適用域見 [Evolution README〈Kernel summary〉](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。
+這次拿掉 `common_frame` kernel 的 2 ns 步長下限，改由 dispatch 按 first-order 步數把 apply 成本與其他候選比較。這次沒改當時的數值 guard；固定 family 時，通過 guard 的列不受這道載波間距的成本捷徑阻擋。分工見 [ADR-0078〈內部允許實質耦合，dispatch 擁有決策知識〉](../adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)，這次只搬成本判斷；coherent guard 隔天才[另外收窄](2026-11-15-common-frame-coherent-narrowing.md)。現行適用域見 [Evolution README〈Kernel summary〉](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。
 
 ## 為什麼不調低下限
 

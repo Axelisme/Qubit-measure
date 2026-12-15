@@ -317,7 +317,7 @@ and dressed readout frequencies. Loss changes close the old ModelSource and
 discard full models, plans and preparation. Rates are rebuilt from the current
 acquisition's frozen losses. Temperature, DC, truncation or other structural
 settings changes discard structure too. No dissipative propagator or density
-survives a loss change through this reuse. See [ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md).
+survives a loss change through this reuse. See [ADR-0078’s preparation lifetime](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime).
 Keys include settings, the full snapshot, backend/numeric versions, layout,
 all borrowed control/readout arrays and every waveform sample/time. Buffers are
 reread on each lookup. `routing.reuse` checks the same allowlist used to evolve the spans.

@@ -23,7 +23,7 @@ basis:
 
 `AcquireTelemetry` 首版的八欄是 `points`、`rounds`、`wall_s`、`compile_wall_s`、`evolve_wall_s`、`readout_wall_s`、`complete`、`extras`。`RoutingRecord` 繼承它並加 `timestamp`、`frontend_cpu_s`、`estimated_cost_unit`、`families`；`paths` 接收一組 `PathDiagnostics` 供 writer 聚合。這些是 `1b1db6c13` 搬移時的欄位，不是現行 schema。不讓 child TypedDict 重宣告三段，以免每欄有兩份型別宣告；也不標 `NotRequired`，因為未量測仍須明示。不用 `**summary`，避免把 caller 擴充欄混進持久格式；writer 也不改傳入物件。沒有新增 collector、Protocol 或 environment 基類。
 
-原 writer 的鎖、檔名、50 MiB 上限和 I/O 只警告一次的政策未變。放置與單向依賴見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md)，Family 聚合只讀 [Evolution 的 routing telemetry](../../lib/zcu_tools/simulate/evolution/README.md#routing-telemetry)；共通欄位做成型別的理由見 [ADR-0078〈模擬器帶通用調試介面〉](../adr/0078-evolution-module-boundary.md)。
+原 writer 的鎖、檔名、50 MiB 上限和 I/O 只警告一次的政策未變。放置與單向依賴見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)，Family 聚合只讀 [Evolution 的 routing telemetry](../../lib/zcu_tools/simulate/evolution/README.md#routing-telemetry)；共通欄位做成型別的理由見 [ADR-0097〈Debug 接線〉](../adr/0097-simulation-environment.md#debug-接線)。
 
 ## 當時的過渡資料
 

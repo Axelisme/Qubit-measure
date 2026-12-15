@@ -11,7 +11,7 @@ Qt 和 remote 操作同一份 headless 草稿。開關 editor 不提交、不重
 
 ### 中立 Core 與單一安裝流程
 
-`gui.form` 管 input、狀態、description、驗證及安裝；`gui.widgets.form` 只依 description 呈現，保留尚未解析的本地文字。宿主提交要用有效 result，不拿 preview 或較早有效值代替；尚未接受的本地文字錯誤不能進 remote 的草稿診斷。Engine revision 及何時接受 workflow 草稿另見 [ADR-0062](0062-experiment-workflow.md)。
+`gui.form` 管 input、狀態、description、驗證及安裝；`gui.widgets.form` 只依 description 呈現，保留尚未解析的本地文字。宿主提交要用有效 result，不拿 preview 或較早有效值代替；尚未接受的本地文字錯誤不能進 remote 的草稿診斷。Engine revision 及何時接受 workflow 草稿另見 [ADR-0062](0062-experiment-workflow.md#表單-input-與-engine-普通值)。
 
 每欄最多一個 converter 處理所有目標選項；沒有 converter 時，model 選項只改 selection，保留原 branch 與 input；純量選項則寫入選中的值。Command 只可替換掛載欄位及其後代。Core 確認作用範圍及合法結構後一次安裝並通知。宣告者負責來源、繼承或換算，不直接寫 state、操作 UI 或發通知。這使同一欄的行為不因呼叫者變更，也不必讓 Core 認得 Sweep 或 module。公開接縫見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)。
 
@@ -59,10 +59,10 @@ Core 提供型別化索引及清單的描述，不擁有領域身分。生成器
 
 ### Remote 與 recipe
 
-欄位和 list 元素以 model-field path 定址，名稱供顯示及發現原始索引，不是第二種路徑。Owner 一次回傳元素目錄的索引及名稱，不由 MCP 逐項拼接或另維護名稱排序；參與次序不改原始位置。這不表示內部的命令 RPC 也支援整數路徑。使用者 2026-10-18 裁定沿用核心索引，避免再加一套轉換。Agent 草稿工具、logical path 和 recipe 入口見 [ADR-0075](0075-agent-interface-layers.md)〈Agent 草稿工具〉及 [ADR-0068](0068-remote-transport.md)。
+欄位和 list 元素以 model-field path 定址，名稱供顯示及發現原始索引，不是第二種路徑。Owner 一次回傳元素目錄的索引及名稱，不由 MCP 逐項拼接或另維護名稱排序；參與次序不改原始位置。這不表示內部的命令 RPC 也支援整數路徑。使用者 2026-10-18 裁定沿用核心索引，避免再加一套轉換。Agent 草稿工具、logical path 和 recipe 入口見 [ADR-0075](0075-agent-interface-layers.md#agent-草稿工具)〈Agent 草稿工具〉及 [ADR-0068](0068-remote-transport.md#method-與一致性)。
 
 ### 模組分工與可執行依賴規則
 
-`gui.form_adapter` 由輸入型別或持久 Spec 生成宣告與轉換。它可投影 FieldMeta 及領域 converter；Core 不解讀它們，Editor 不重建領域規則。Measure、workflows、Inspect、New Entry 和 writeback 共用 Core 與 Editor，各自持有草稿並決定何時提交。[ADR-0073](0073-measure-form-derivation.md)定初值分工；[ADR-0089](0089-inspect-document-commit.md)定 Inspect 提交。
+`gui.form_adapter` 由輸入型別或持久 Spec 生成宣告與轉換。它可投影 FieldMeta 及領域 converter；Core 不解讀它們，Editor 不重建領域規則。Measure、workflows、Inspect、New Entry 和 writeback 共用 Core 與 Editor，各自持有草稿並決定何時提交。[ADR-0073](0073-measure-form-derivation.md#form-的形狀與初值)定初值分工；[ADR-0089](0089-inspect-document-commit.md#library-與-inspect)定 Inspect 提交。
 
-[`.importlinter`](../../.importlinter) 的 `form-core-no-ui-policy` 阻止 Core 依賴 app、widgets、remote、experiment 或 Qt；`form-adapter-no-host` 阻止生成器依賴 host；`form-editor-no-host` 阻止 Editor 依賴 app、remote、experiment 或 MCP。C13 `mcp-remote-only` 限制 MCP 只依賴 remote 契約。C8、C9 的分層和無循環，及 C15、C16 的實驗與框架方向見 [ADR-0072](0072-module-boundaries.md)。
+[`.importlinter`](../../.importlinter) 的 `form-core-no-ui-policy` 阻止 Core 依賴 app、widgets、remote、experiment 或 Qt；`form-adapter-no-host` 阻止生成器依賴 host；`form-editor-no-host` 阻止 Editor 依賴 app、remote、experiment 或 MCP。C13 `mcp-remote-only` 限制 MCP 只依賴 remote 契約。C8、C9 的分層和無循環，及 C15、C16 的實驗與框架方向見 [ADR-0072](0072-module-boundaries.md#可執行投影)。

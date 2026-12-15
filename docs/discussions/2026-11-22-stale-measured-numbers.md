@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-22，使用者決定同時修引用及 telemetry：當時把量測來源與新鮮度要求寫進 CLAUDE.md〈文檔組織與搜尋〉，並讓未完成列尚未到達的階段寫 `null`。實際量得的零照留，commit 與 dirty 由呼叫端提供。現行引用規則後來移至[文件規範〈實測數字〉的引用與舊裁決核對規則](../documentation.md#實測數字)；量測版本與 dirty 標記的責任見 [ADR-0078〈模擬器帶通用調試介面〉](../adr/0078-evolution-module-boundary.md#模擬器帶通用調試介面)。
+2026-11-22，使用者決定同時修引用及 telemetry：當時把量測來源與新鮮度要求寫進 CLAUDE.md〈文檔組織與搜尋〉，並讓未完成列尚未到達的階段寫 `null`。實際量得的零照留，commit 與 dirty 由呼叫端提供。現行引用規則後來移至[文件規範〈實測數字〉的引用與舊裁決核對規則](../documentation.md#實測數字)；量測版本與 dirty 標記的責任見 [ADR-0097〈Debug 接線〉](../adr/0097-simulation-environment.md#debug-接線)。
 
 ## 裁決前的四個案例
 
@@ -27,7 +27,7 @@ basis:
 
 ## 為什麼先修資料
 
-派工前沒有比對量測後的程式改動，舊數字才被當成現況。只訂引用規則，仍不能從失敗列辨認某一個零的含義。[Acquire wall 討論末尾 2026-11-22 的後記](2026-11-16-acquire-wall-analysis.md)記錄如何區分未到階段與正常返回的不需階段；[family 量表的共用計時討論](2026-11-16-shared-simulator-measurement.md)是保留實測零的先例，不是 acquire writer 的契約。裁決也沿用 [ADR-0078〈模擬器的測試與量測分層，不做 e2e〉](../adr/0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e) 的量測範圍，不拿小型 profile 代替整列重測。
+派工前沒有比對量測後的程式改動，舊數字才被當成現況。只訂引用規則，仍不能從失敗列辨認某一個零的含義。[Acquire wall 討論末尾 2026-11-22 的後記](2026-11-16-acquire-wall-analysis.md)記錄如何區分未到階段與正常返回的不需階段；[family 量表的共用計時討論](2026-11-16-shared-simulator-measurement.md)是保留實測零的先例，不是 acquire writer 的契約。裁決也沿用 [ADR-0096〈模擬器的測試與量測分層，不做 e2e〉](../adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e) 的量測範圍，不拿小型 profile 代替整列重測。
 
 本次不回填歷史資料、不訂通用戳記，也不新增 freshness gate。若再把過時數字當現況用來派工、裁決或驗收，就加固定戳記及檢查腳本，列出量測後碰過受測路徑的提交。各讀取端拒讀舊值的比對成本最高，因為每端要先定義比對範圍：[Run 續跑](../../tools/README.md#實驗-run-牆鐘)比 commit 與 fixture，[family 摘要比較](../../tools/README.md#engine-family-pareto-table)比場景 fingerprint。
 

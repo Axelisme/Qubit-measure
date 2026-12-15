@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-19，使用者裁定由 `Engine.evolve` 修正回傳給讀出的 density。修正量不超過該次演化的精度預算時，才採用投影後的合法 density；超過就回報數值失敗。這項修正涵蓋 CPU 和 OpenCL 的輸出，不動同一次 evolve 內部的 prefix。當時的修正落在 `Engine.evolve`；2026-12-07 的 `65a025b02` 才將其移到 `zcu_tools.simulate.routing.evolve`。現行條文見 [ADR-0078〈Evolution 輸出合法 density〉](../adr/0078-evolution-module-boundary.md)。
+2026-11-19，使用者裁定由 `Engine.evolve` 修正回傳給讀出的 density。修正量不超過該次演化的精度預算時，才採用投影後的合法 density；超過就回報數值失敗。這項修正涵蓋 CPU 和 OpenCL 的輸出，不動同一次 evolve 內部的 prefix。當時的修正落在 `Engine.evolve`；2026-12-07 的 `65a025b02` 才將其移到 `zcu_tools.simulate.routing.evolve`。現行條文見 [ADR-0078〈Evolution 輸出合法 density〉](../adr/0078-evolution-module-boundary.md#evolution-輸出合法-density)。
 
 ## 為什麼由 Engine 修
 

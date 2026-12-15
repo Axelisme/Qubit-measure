@@ -20,7 +20,7 @@ basis:
 
 ## 結論
 
-2026-10-22，使用者先選讓 recipe、workflow 都寫成一個 generator，而不是讓 Engine 反覆呼叫 workflow step。Recipe 根取消由 host 收尾；移除五種裡只實際用到 `cancel` 的 Signal 型別；workflow 暫停只打斷當時的 operation；回退則開新 run。同日稍後，使用者又改選原生 async，見本文後記。接替的契約在 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md#async-協作與控制命令)，根與下層取消詳見[〈顯式 Scope 與取消出口〉](../adr/0075-agent-interface-layers.md#顯式-scope-與取消出口)。[ADR-0062〈問題與決策〉](../adr/0062-experiment-workflow.md#問題與決策)交代 Pause／Resume 的移除與以保存紀錄開新 run 的做法。
+2026-10-22，使用者先選讓 recipe、workflow 都寫成一個 generator，而不是讓 Engine 反覆呼叫 workflow step。Recipe 根取消由 host 收尾；移除五種裡只實際用到 `cancel` 的 Signal 型別；workflow 暫停只打斷當時的 operation；回退則開新 run。同日稍後，使用者又改選原生 async，見本文後記。接替的契約在 [ADR-0095〈Async 協作與控制命令〉](../adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)，根與下層取消詳見[〈顯式 Scope 與取消出口〉](../adr/0095-workflow-recipe-cooperation.md#顯式-scope-與取消出口)。[ADR-0062〈問題與決策〉](../adr/0062-experiment-workflow.md#問題與決策)交代 Pause／Resume 的移除與以保存紀錄開新 run 的做法。
 
 ## 查證的事實
 
@@ -55,6 +55,6 @@ Workflow 暫留 `Cancelled` 併入已有的 Failed guard，只多九處 tuple �
 
 原本 `cancel`／`stop` 只結束整個腳本。同日稍後先把停止目標拆為動態 scope 樹，以 `cancel(scope)` 取代獨立的 `finish_early` 工具；子 token 繼承父 token 的停止，初案的交付帶 cancelled 狀態及部分結果。如何改用顯式邊界、區分根取消與下層交付，見[顯式 Scope 討論](2026-10-22-explicit-scope-contract.md)。
 
-同日的討論另外定下下列改動；未入庫的細部變更沒有完整順序可核對。該版草案的取消交付一律用 `Completed(result, partial_result=True)`，不用 `Failed("cancelled")`；Failed 表示沒拿到目標結果但系統仍可信。`env.run` 只收組好的 cfg，`env.call(fn)` 當唯一工作原語。使用者選 `async def`／`await`，因使用者認為原生 Python 語法比框架自定的 yield 協定容易上手；asyncio 只排程，取消仍靠 scope token。這次改作者語法，不改前述協作語意。現行根／下層的取消結果見 [ADR-0075](../adr/0075-agent-interface-layers.md#顯式-scope-與取消出口)，operation 如何追蹤整次 run 見 [ADR-0062](../adr/0062-experiment-workflow.md#一個-run-的-operation)，不能把這份當日草案當現行規格。
+同日的討論另外定下下列改動；未入庫的細部變更沒有完整順序可核對。該版草案的取消交付一律用 `Completed(result, partial_result=True)`，不用 `Failed("cancelled")`；Failed 表示沒拿到目標結果但系統仍可信。`env.run` 只收組好的 cfg，`env.call(fn)` 當唯一工作原語。使用者選 `async def`／`await`，因使用者認為原生 Python 語法比框架自定的 yield 協定容易上手；asyncio 只排程，取消仍靠 scope token。這次改作者語法，不改前述協作語意。現行根／下層的取消結果見 [ADR-0095](../adr/0095-workflow-recipe-cooperation.md#顯式-scope-與取消出口)，operation 如何追蹤整次 run 見 [ADR-0062](../adr/0062-experiment-workflow.md#一個-run-的-operation)，不能把這份當日草案當現行規格。
 
 未入庫的原型通過八項情境：取消與 child 繼承、Pause 重跑不重複交付、Ask 與 worker finally、意外錯誤使 run 失敗、預期失敗作為資料、關閉時 drain loop 與 executor、drain 期間 Stop 不被 Pause 復活，以及三輪示範 workflow。本機原型分支於 2026-10-25 刪除。正文的統計出自當時未入庫的查核；程式依據是基準版的 `lib/zcu_tools/experiment/script_driver.py`、`experiment/workflows/execution.py`、`mcp/measure/script_recipe_execution.py` 及 lab 的 workflows 和 recipes。

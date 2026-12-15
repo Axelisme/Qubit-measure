@@ -261,7 +261,7 @@ Run 在期限內完成，且至少有一筆 acquire、每筆都有 acquire 牆�
 
 完整只表示現存 telemetry 的分項齊全。Writer 採盡力寫入。除能和 Result 候選數對帳的逐次評估外，工具無法察覺整筆主紀錄遺失，也無法察覺未寫出的補充紀錄。若該 Run 期間出現保留上限刪檔或寫入失敗的警告，不要用該列的 `core_s` 斷言達標。
 
-`metric` 決定分母和目標，見 [ADR-0078〈模擬器速度目標〉](../docs/adr/0078-evolution-module-boundary.md#模擬器速度目標)。選擇與工作量相符的宣告：
+`metric` 決定分母和目標，見 [ADR-0096〈模擬器速度目標〉](../docs/adr/0096-simulation-validation.md#模擬器速度目標)。選擇與工作量相符的宣告：
 
 - `{"kind": "scan", "axes": [{"field": "flux_values", "dimension": 1}, {"field": "frequencies", "dimension": 1}]}`。按外到內列出公開 Result 陣列欄位與其掃描維度。`dimension` 從 0 起算，省略時用 0。工具取各軸長的乘積作 `point_count`，不乘 rounds 和 reps，也不計固定分類、同時讀取的 tone 等非掃描維度。目標是 `core_s_per_point ≤ 0.1`。
 - `{"kind": "shots"}`。無掃描軸、只取 shots 的實驗用 `core_s ≤ 180` 的整次目標。`point_count` 和 `core_s_per_point` 為 `null`。
@@ -340,7 +340,7 @@ uv run --directory "$PWD" --no-sync -- python tools/run_heavy.py \
 
 若要重跑已判定的失敗列，用 `--select` 指定該 scene ID，另開新的 `--output`，不要帶入包含該列的 `--resume-from`。若已換 commit，使用新 commit 開新批次，不留用舊列。
 
-工具不掃描 guide、不比精度，也不執行 kernel 比較。固定 optimizer benchmark 使用獨立的數值場景和 `routing.evolve`；這張表仍派送現行完整 Run。變更場景或 fixture（包括 projection floor）會改變工作量，不能把時間差全歸因於 simulator。見 [ADR-0078](../docs/adr/0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e)。
+工具不掃描 guide、不比精度，也不執行 kernel 比較。固定 optimizer benchmark 使用獨立的數值場景和 `routing.evolve`；這張表仍派送現行完整 Run。變更場景或 fixture（包括 projection floor）會改變工作量，不能把時間差全歸因於 simulator。見 [ADR-0096](../docs/adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)。
 
 ## Simulator benchmark
 
@@ -380,7 +380,7 @@ its resolution. Negative values, NaN and infinity raise Pydantic ValidationError
 a ValueError subclass. The owner records zero unchanged, without epsilon,
 dropping or resampling. Whole-process CPU may exceed wall time.
 These readings do not establish speed differences below clock resolution.
-Family retention rests on the more-than-10% rule and on a person reviewing the data (see [ADR-0078](../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時)), not on this owner.
+Family retention rests on the more-than-10% rule and on a person reviewing the data (see [ADR-0096](../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時)), not on this owner.
 `Sample.observation` contains the untimed inspection result.
 
 `measure_modes` collects the family table's five samples per mode, including
@@ -604,7 +604,7 @@ refused cells. Readout transfer and ADC sampling are outside this table.
 
 The [family advantage scenes](data/family_pareto/README.md#family-優勢場景)
 list the baseline and supplemental workloads that support family retention under
-[ADR-0078](../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時).
+[ADR-0096](../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時).
 [未找到優勢場景](data/family_pareto/README.md#未找到優勢場景)記錄 `floquet` 在加入狀態上界前的 guard 下所得的候選結果，以及腳本繞過 k=0 放行檢查後的 1 µs 平頂試測。
 
 #### Historical tables

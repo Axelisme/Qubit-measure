@@ -126,7 +126,7 @@ collection or change FigureContainer membership. Clearing a pane retires its
 presentation borrow, not the caller's saved figures. The existing foldable ledger and matching
 form/action builders live in `experiment_ledger.py`.
 
-[ADR-0067](../../../../../../docs/adr/0067-gui-application.md#experiment-figure-area)
+[ADR-0092](../../../../../../docs/adr/0092-experiment-figure-presentation.md#experiment-figure-area)
 describes how `ExpTabWidget` and `ExperimentFigureArea` divide presentation
 responsibilities. `ExperimentFigureArea` is not a second application controller.
 
@@ -255,7 +255,7 @@ Point and full Run ID. It does not use the live Entry or Point. It shows Global
 only for a recorded global selection. The source changes when Run or Load
 publishes new data and disappears when that data is cleared. The tab label
 and `Run in progress` hint still reflect Run activity. No Analyze is needed.
-See [ADR-0069〈呈現規範〉](../../../../../../docs/adr/0069-experiment-core-and-frontends.md#呈現規範).
+See [ADR-0092〈呈現規範〉](../../../../../../docs/adr/0092-experiment-figure-presentation.md#呈現規範).
 
 ## FAST-DRAG designer
 

@@ -4,7 +4,7 @@
 
 [ADR-0071](../../../../../docs/adr/0071-coherence-units.md) defines frequency, time and loss units.
 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md) separates model physics from shared numeric mechanisms.
-[ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md) governs evolution integration and ADC field-cache ownership.
+[ADR-0078’s Evolution boundary](../../../../../docs/adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution) and [ADR-0094’s ADC raw-plan ownership](../../../../../docs/adr/0094-simulation-readout.md#integrated-raw) separate evolution from field integration and caching.
 
 `JointParameters` supplies F1/C/F2 numeric circuits and signed full-charge
 couplings in GHz. `JointModel` selects fixed local levels at DC, forms their

@@ -26,7 +26,7 @@ basis:
 
 先過逐列指標，再把僅各 tone 振幅倍率不同的同形列成群，每個 tone 取振幅最大的列，去除重複列。用同一固定探針逐列比較 RWA 與完整 drive `dop853` 的 density；每筆差不超過 `0.1 × budget` 才放行整群。抽查成本加到各群自己的估價，預設路由只抽有機會勝過合格替代路徑的群。成形重疊雙音的 O2 場景有 23 個重疊列，在切割界線的包絡振幅都不為零，按完整 pulse 或切割列分群不能分開形狀與長度。按振幅族則讓 24 點掃描成一群、O2 23 列各成一群，單列群不值得再跑一次完整 drive。
 
-O2 診斷中，一列用實際入口態得到的差約是固定探針的 2.5 倍，低於從 `0.1 × budget` 到 `budget` 的十倍餘量，但不能當其他場景的誤差上界；O2 最大誤差列的邊界振幅只有 2.5%。這個低振幅見證恰在 O2 有效，異形列沒有共用的誤差上界，故不加低邊界振幅的抽查，也不按名稱或長度特判。多探針會增加完整 drive 積分成本；用實際入口態又得讓路由查詢先演化 timeline。當時保留固定探針，另驗整條序列的 density，不讓查詢執行使用者的模擬。[Accuracy matrix](../../tests/simulate/evolution/contract/test_accuracy_matrix.py)可查合成的門檻內、拒收與完整精度案例；查詢邊界見 [ADR-0078〈黑盒邊界是 `simulate.evolution`〉](../adr/0078-evolution-module-boundary.md)。
+O2 診斷中，一列用實際入口態得到的差約是固定探針的 2.5 倍，低於從 `0.1 × budget` 到 `budget` 的十倍餘量，但不能當其他場景的誤差上界；O2 最大誤差列的邊界振幅只有 2.5%。這個低振幅見證恰在 O2 有效，異形列沒有共用的誤差上界，故不加低邊界振幅的抽查，也不按名稱或長度特判。多探針會增加完整 drive 積分成本；用實際入口態又得讓路由查詢先演化 timeline。當時保留固定探針，另驗整條序列的 density，不讓查詢執行使用者的模擬。[Accuracy matrix](../../tests/simulate/evolution/contract/test_accuracy_matrix.py)可查合成的門檻內、拒收與完整精度案例；查詢邊界見 [ADR-0078〈黑盒邊界是 `simulate.evolution`〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)。
 
 <a id="考慮過的選項與比較"></a>
 

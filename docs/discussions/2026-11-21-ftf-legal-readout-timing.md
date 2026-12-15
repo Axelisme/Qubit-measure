@@ -26,7 +26,7 @@ basis:
 
 舊 tProc ADC 解碼要求窗內有 pulse carrier，並以它作 DDS word 的物理參考，但窗起點的 ADC config 在沒有 carrier 時也已生效。當時採用的區分是看來源，不看 static 或 tProc 指令種類。具名 config、保留來源的 WMEM／`r_wave` 修改及 sweep 沿用語意頻率；無來源字傳 DDS 同餘類與 `f_dds`，ADC 將 `f_demod − f_ref` 折入 `[−f_dds/2,f_dds/2)`。Single、Six 等消費端對明示 image 比絕對距離，對 raw 類比 `min_m |f_phys − (f + m·f_dds)|`。合成 ADC6 例因此選到 Q4；同餘距離平手時，raw 字無法指出 ADC 該讀哪個 cavity，因此拒絕而不任選。
 
-若不分來源全域取模，具名 MG12 ADC3 的 7079.6527 MHz 與 7189.9614 MHz 參考相差 −110.31 MHz，已超過 PFB 的 `f_dds/2`（19.2 MHz）。當時比較的 5520／5520 個具名 IQ 分量因而改變。單將 6000 MHz 換成 folded 1084.8 MHz、仍用絕對時間解調，在另一次對照也使 36 個複數樣點轉了 257.14°，72／72 個 I/Q 分量不等，旋轉隨 trigger tick 變。兩項是當時固定對照，不是硬體量測；本文沒有記各自的執行 commit，原始調查與驗收收據未入庫。相位仍採 [ADC 的絕對 shot-time 原點](../../lib/zcu_tools/simulate/adc/README.md#readout-model)，當時沒有硬體 phase epoch、reset 或 trigger 到首樣點相位的 RTL 或實測證據；同餘類契約不聲稱模擬這些相位。時基與具名來源見 [ADR-0084〈取捨與範圍〉](../adr/0084-simulation-integer-time-base.md)。
+若不分來源全域取模，具名 MG12 ADC3 的 7079.6527 MHz 與 7189.9614 MHz 參考相差 −110.31 MHz，已超過 PFB 的 `f_dds/2`（19.2 MHz）。當時比較的 5520／5520 個具名 IQ 分量因而改變。單將 6000 MHz 換成 folded 1084.8 MHz、仍用絕對時間解調，在另一次對照也使 36 個複數樣點轉了 257.14°，72／72 個 I/Q 分量不等，旋轉隨 trigger tick 變。兩項是當時固定對照，不是硬體量測；本文沒有記各自的執行 commit，原始調查與驗收收據未入庫。相位仍採 [ADC 的絕對 shot-time 原點](../../lib/zcu_tools/simulate/adc/README.md#readout-model)，當時沒有硬體 phase epoch、reset 或 trigger 到首樣點相位的 RTL 或實測證據；同餘類契約不聲稱模擬這些相位。時基與具名來源見 [ADR-0084〈取捨與範圍〉](../adr/0084-simulation-integer-time-base.md#取捨與範圍)。
 
 使用者最初不採編譯時拒絕，因為擔心非等距 one-tone table sweep 會失去具名來源。同日回歸測試排除了這個理由，見[拒絕 raw 字的接替裁決](2026-11-21-raw-adc-word-reject.md#為什麼改判)。
 
@@ -44,4 +44,4 @@ basis:
 
 最終樹的 0.2／1.2／2.2 µs 三點都通過離線編譯；0.2 µs 被當時守門拒絕；若略過守門，會靜默漏掉一個與窗重疊的 pulse。其餘兩點通過規劃。兩個 heralded 實驗的 14 份離線 timeline 也通過，幾何與原輸出相同。這不證明最短窗正確或 Run 完成。Projective 成本也不能由輸入尺寸直接推出，所以 E2E 改排落地後的排他重測，沿用[牆鐘工具的單列期限與 stack dump](../../tools/README.md#實驗-run-牆鐘)。當時預期 0.2 µs 為 `run_failed`，其餘點的耗時待定位，均不是實測結果。
 
-以下是模組分工的依據，不是本次驗收或排他重測的收據。見 [ADR-0072 的封閉 simulate 邊界](../adr/0072-module-boundaries.md)、[ADR-0078〈模擬器不替使用者擋實驗參數〉的 receiver-only 與舊守門裁定](../adr/0078-evolution-module-boundary.md)與 [ADR-0083〈Timeline 只存結尾，與 reference 分開〉的 ADC 時序](../adr/0083-program-macros-and-timelines.md)。
+以下是模組分工的依據，不是本次驗收或排他重測的收據。見 [ADR-0072 的封閉 simulate 邊界](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)、[ADR-0094〈ADC plan〉的 receiver-only 與裝置時間配對](../adr/0094-simulation-readout.md#adc-plan)與 [ADR-0083〈Timeline 只存結尾，與 reference 分開〉的 ADC 時序](../adr/0083-program-macros-and-timelines.md#timeline-只存結尾與-reference-分開)。

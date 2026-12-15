@@ -92,4 +92,4 @@ Apply 使用已決定的 plan，不依這次收到的子集重新分類。
 
 Preparation 的持有與釋放由 evolve 的工作生命週期管理，不把 input-bound 產品留在長駐 kernel state。
 Plan、guard handoff 與資源限制見 [evolution README](../README.md#row-plans-and-the-kernel-seam)。
-黑盒邊界與算法內聚的決策見 [ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md)。
+見 ADR-0078 的[黑盒邊界](../../../../../docs/adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)與[算法內聚](../../../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)。

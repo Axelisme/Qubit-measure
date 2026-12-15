@@ -63,7 +63,7 @@ Open／Defaults 使用 point aliases `qubit1`、`qubit2` 和 `mux`。表單要�
 
 ### 何時保留獨立 heralded 入口
 
-`reset/herald` 和 `reset/mux_herald` 只保留 `keep` 指定的單一類。要保存多個 herald 分類，選與 `two_qubit` 並列的 [heralded 實驗家族](heralded/README.md)。家族 README 列出八個入口的用途、各自的 guide，以及搬移前 Native 檔如何載入。跨實驗的規則見 [ADR-0074](../../docs/adr/0074-flat-readout-module.md#保留獨立-heralded-實驗的條件)。
+`reset/herald` 和 `reset/mux_herald` 只保留 `keep` 指定的單一類。要保存多個 herald 分類，選與 `two_qubit` 並列的 [heralded 實驗家族](heralded/README.md)。家族 README 列出八個入口的用途、各自的 guide，以及搬移前 Native 檔如何載入。跨實驗的規則見 [ADR-0093](../../docs/adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)。
 
 ### Two-qubit 持久名稱
 

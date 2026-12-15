@@ -44,4 +44,4 @@ One-tone 掃描量的是讀出共振附近的複數 IQ。電延遲沿頻率轉�
 
 ## 依據
 
-原始 IQ 與原型診斷未入庫。[hanger 數值入口](../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)列擬合輸入、失敗條件與分支診斷的回傳。當時由數值工具判定分支，實驗負責呈現與寫回，不重做數值判斷。一般分工見 [ADR-0085](../adr/0085-numerical-fitting-owners.md)〈實驗保留的責任〉。
+原始 IQ 與原型診斷未入庫。[hanger 數值入口](../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)列擬合輸入、失敗條件與分支診斷的回傳。當時由數值工具判定分支，實驗負責呈現與寫回，不重做數值判斷。一般分工見 [ADR-0085](../adr/0085-numerical-fitting-owners.md#實驗保留的責任)〈實驗保留的責任〉。

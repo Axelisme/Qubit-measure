@@ -6,7 +6,7 @@ status: accepted
 
 ## 資料表示與完整性
 
-**規則。** 參數的 YAML、view 與快照共用工作單位。Lab component model 定義型別、預設與 extra 策略；組合根在啟動時顯式註冊 `ComponentRegistry`，不在 import 或 reload 時註冊。框架只消費宣告。Entry 讓值與 opaque metadata 在同一文件提交，不解釋 metadata；[Module Library](../../lib/zcu_tools/resources/context/README.md#module-library)只保存 Spec，不追查模組來源或 ledger。移動文件不會因作者來源失聯而清除資料。檔頭、forward minor 及 raw YAML 保留見 [entry〈保存與版本〉](../../lib/zcu_tools/resources/entry/README.md#保存與版本)，metadata 欄位見同頁[視圖與 metadata](../../lib/zcu_tools/resources/entry/README.md#視圖與-metadata)。同一次動作的單檔提交及 revision 見 [ADR-0081](0081-point-data-disk-sync.md)。
+**規則。** 參數的 YAML、view 與快照共用工作單位。Lab component model 定義型別、預設與 extra 策略；組合根在啟動時顯式註冊 `ComponentRegistry`，不在 import 或 reload 時註冊。框架只消費宣告。Entry 讓值與 opaque metadata 在同一文件提交，不解釋 metadata；[Module Library](../../lib/zcu_tools/resources/context/README.md#module-library)只保存 Spec，不追查模組來源或 ledger。移動文件不會因作者來源失聯而清除資料。檔頭、forward minor 及 raw YAML 保留見 [entry〈保存與版本〉](../../lib/zcu_tools/resources/entry/README.md#保存與版本)，metadata 欄位見同頁[視圖與 metadata](../../lib/zcu_tools/resources/entry/README.md#視圖與-metadata)。同一次動作的單檔提交及 revision 見 [ADR-0081](0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。
 
 **依據。** 使用者 2026-10-13 同意參數的 metadata 可由 caller 更新；2026-10-23 裁定單檔提交，見[當時對單檔提交的裁定](../discussions/2026-10-23-store-read-efficiency.md#結論)；2026-10-28 裁定[模組來源不是讀取條件](../storage-format-history/2026-10-28-remove-module-provenance.md)。Metadata 不該讓本來可以用的參數因無關來源而失效。
 

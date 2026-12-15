@@ -18,7 +18,7 @@ basis:
 
 ## 結論
 
-使用者 2026-11-16 選擇每筆凍結場景各存一個 gzip，放在同一個 repo 的 worktree 能共用的快取。包括 730 bytes 的 synthetic 場景在內，數值都不入庫。Git 只留下 synthetic、real 兩份清單，以名稱和 physical、oracle、metadata hash 釘住選用的場景。重建不符就停，只有明確更新清單才改變選用的身份。12-11 的使用者裁定取代「全部數值不入庫」的範圍：Pareto 共用特徵場景庫的數值檔改入庫，其他凍結數值仍留快取，見 [ADR-0072〈使用者空間的依賴原則〉的例外](../adr/0072-module-boundaries.md)。
+使用者 2026-11-16 選擇每筆凍結場景各存一個 gzip，放在同一個 repo 的 worktree 能共用的快取。包括 730 bytes 的 synthetic 場景在內，數值都不入庫。Git 只留下 synthetic、real 兩份清單，以名稱和 physical、oracle、metadata hash 釘住選用的場景。重建不符就停，只有明確更新清單才改變選用的身份。12-11 的使用者裁定取代「全部數值不入庫」的範圍：Pareto 共用特徵場景庫的數值檔改入庫，其他凍結數值仍留快取，見 [ADR-0072〈使用者空間的依賴原則〉的例外](../adr/0072-module-boundaries.md#使用者空間的依賴原則)。
 
 ## 問題
 
@@ -42,4 +42,4 @@ basis:
 
 當時比照 repo 參考解與 [Ratchet 段內的 Full Pyright 共用快取](../../tools/README.md#ratchet-比較與-exit-code) 用 Git common-dir，允許顯式覆寫快取位置，payload 逐檔原子發布。場景讀端遇缺檔就停，不仿 ratchet miss 時重算。不同於 Numba 編譯產物或測試隔離的需求，場景要跨 worktree 共用。[當時重測碰到的浮點差異](2026-11-14-family-pareto-remeasurement.md#原本為何將凍結和量測放同一命令) 記 native thread 設定改變浮點末位的觀察。若遺失快取且不能逐位重現，producer 要先停；要改釘住身份得明確更新清單，再重算受影響的 reference。當時保留容器 owner、metadata 不透明與 solver 顯式配對，撤回舊數值入庫與大小上限；本文沒有記原上限值。若有大量同物理異名場景才再比較拆 blob，需跨 clone 時才再比較使用者層級快取。
 
-[Tools README〈Freeze numeric scenes〉](../../tools/README.md#freeze-numeric-scenes) 列共用位置和重產指令；[場景清單 README](../../tools/data/family_pareto/README.md) 記單檔命名，區分現行入庫場景庫與歷史快取。當時格式讀寫留給只收顯式路徑的 `simulate`，Git 位置由 tools 解析；consumer 缺檔只提示入庫的 producer；量測不 import `program`、`simulators` 或 `tests`，不建場景或求解。現行分工見 [ADR-0072〈使用者空間的依賴原則〉與〈開發工具的數值交接〉](../adr/0072-module-boundaries.md)；codec 與 reference key 見 [ADR-0078〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md)。原調查、提案與挑戰工作檔未入庫。
+[Tools README〈Freeze numeric scenes〉](../../tools/README.md#freeze-numeric-scenes) 列共用位置和重產指令；[場景清單 README](../../tools/data/family_pareto/README.md) 記單檔命名，區分現行入庫場景庫與歷史快取。當時格式讀寫留給只收顯式路徑的 `simulate`，Git 位置由 tools 解析；consumer 缺檔只提示入庫的 producer；量測不 import `program`、`simulators` 或 `tests`，不建場景或求解。現行分工見 [ADR-0072〈使用者空間的依賴原則〉與〈開發工具的數值交接〉](../adr/0072-module-boundaries.md#使用者空間的依賴原則)；codec 與 reference key 見 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)。原調查、提案與挑戰工作檔未入庫。

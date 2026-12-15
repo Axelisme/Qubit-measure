@@ -18,7 +18,7 @@ basis:
 
 ## 結論
 
-2026-10-16，使用者選擇保留 driver 驅動的 generator，讓 recipe 仿 workflow 改用有型別的 `yield from` helper，將腳本等待工作和等待 agent 判斷分開。停止類控制在 Run 進行中就能生效；workflow tunables 則在步驟邊界讀入。不支援要 Run 在進行中就作出反應的帶資料訊息。2026-10-22 改用 `async def`／`await`；接替的作者契約在 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md#async-協作與控制命令)。Workflow run 如何用 operation 追蹤，見 [ADR-0062〈一個 Run 的 Operation〉](../adr/0062-experiment-workflow.md#一個-run-的-operation)；Pause／Resume 的去向與現行 tunables 的讀取時機見同篇[〈問題與決策〉](../adr/0062-experiment-workflow.md#問題與決策)。
+2026-10-16，使用者選擇保留 driver 驅動的 generator，讓 recipe 仿 workflow 改用有型別的 `yield from` helper，將腳本等待工作和等待 agent 判斷分開。停止類控制在 Run 進行中就能生效；workflow tunables 則在步驟邊界讀入。不支援要 Run 在進行中就作出反應的帶資料訊息。2026-10-22 改用 `async def`／`await`；接替的作者契約在 [ADR-0095〈Async 協作與控制命令〉](../adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。Workflow run 如何用 operation 追蹤，見 [ADR-0062〈一個 Run 的 Operation〉](../adr/0062-experiment-workflow.md#一個-run-的-operation)；Pause／Resume 的去向與現行 tunables 的讀取時機見同篇[〈問題與決策〉](../adr/0062-experiment-workflow.md#問題與決策)。
 
 ## 兩套 generator
 

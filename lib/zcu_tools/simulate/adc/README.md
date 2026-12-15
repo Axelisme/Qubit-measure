@@ -4,7 +4,7 @@
 
 [ADR-0071](../../../../docs/adr/0071-coherence-units.md) defines frequency and decay-rate units.
 [ADR-0072](../../../../docs/adr/0072-module-boundaries.md) places ADC numerics in `simulate`, outside model environment assembly.
-[ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md) assigns field integrals, bounded field caching and complete raw sampling to ADC.
+[ADR-0094’s raw ownership and plan lifetime](../../../../docs/adr/0094-simulation-readout.md#integrated-raw) explains what the ADC owns and how acquisition borrows its plans.
 
 See the [simulator optimization index](../../../../docs/simulator-attempts/INDEX.md) for attempts and historical measurements.
 
@@ -352,7 +352,7 @@ builds these rows and applies the projection floor before handing them to ADC.
 FTF passes a `ProjectionChain` for projective acquires and uses the single-event
 `ProjectionReadout.unprojected` without projections. The general `ProjectionReadout`
 outcome-mixture input remains available to ADC callers, but FTF does not use it
-as a projective fallback. See [ADR-0078's Markov chain decision](../../../../docs/adr/0078-evolution-module-boundary.md#projective-read-的-markov-chain-表示).
+as a projective fallback. See [ADR-0094's Markov chain decision](../../../../docs/adr/0094-simulation-readout.md#projective-chain).
 
 Raw and trace sampling each draw a chain per shot. Reads at the same shot
 index stay paired across events and ADCs. ADCs and grids that observe the same
@@ -452,7 +452,7 @@ at exactly equal float64 pulse ages before pulse turn-off. The age table holds
 at most 4 MiB of numeric data and retires with the batch. Each read still applies
 its oscillator at the original absolute times. Ringdown and unmatched inputs
 use the original field calculation. The age table does not merge nearby times.
-Neither cache shares entries across batches. See [ADR-0078's raw plan lifetime](../../../../docs/adr/0078-evolution-module-boundary.md#adc-raw-plan-的-owner-與壽命).
+Neither cache shares entries across batches. See [ADR-0094's raw plan lifetime](../../../../docs/adr/0094-simulation-readout.md#integrated-raw).
 
 For a projection chain, concurrent calls compute the CDF at most once per event
 in the same active generation. Rebinding A after B starts a new generation,
@@ -520,8 +520,8 @@ of those same paths are equal in distribution. This does not establish parity
 with an FTF history model that retains cavity memory or uses a different floor.
 The [chain's RNG boundary](#projection-chain-sampling) does not promise bitwise
 parity for the same seed across representations. See ADR-0078 for
-[raw ownership](../../../../docs/adr/0078-evolution-module-boundary.md#integrated-raw-由環境生成介面由-program-擁有)
-and the [Markov representation](../../../../docs/adr/0078-evolution-module-boundary.md#projective-read-的-markov-chain-表示).
+[raw ownership](../../../../docs/adr/0094-simulation-readout.md#integrated-raw)
+and the [Markov representation](../../../../docs/adr/0094-simulation-readout.md#projective-chain).
 
 On the simulated ADC path, these callers use raw rather than compact counts:
 

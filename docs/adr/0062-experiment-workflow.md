@@ -10,7 +10,7 @@ status: accepted
 
 框架以 `Scope.call` 提供一般 operation 能力，由 `CallContext` 傳入當次資源。獨立的 `experiment.run_core.run_core` 才把取數函式轉接到 core 的 `RunContext` 和 `RunRecord`。這樣 Engine 不必知道 core 的簽名，也不必從 Schedule、buffer 或停止位元猜測資料的完整度。Engine 記 operation facts，作者決定如何處理 core 的原例外。
 
-[Engine 的 operation 入口](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)說明資源缺失、回傳型別和 helper；[Facts 與讀取](../../lib/zcu_tools/experiment/workflows/README.md#facts-與讀取)定義 Engine 記什麼。Core 入口與前端分工見 [ADR-0069](0069-experiment-core-and-frontends.md)〈核心與前端〉。
+[Engine 的 operation 入口](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)說明資源缺失、回傳型別和 helper；[Facts 與讀取](../../lib/zcu_tools/experiment/workflows/README.md#facts-與讀取)定義 Engine 記什麼。Core 入口與前端分工見 [ADR-0069](0069-experiment-core-and-frontends.md#核心與前端)〈核心與前端〉。
 
 **依據。** 使用者 2026-10-31 裁定 operation 不吞例外，2026-11-01 裁定框架能力、core helper 與 workflow 作者各自負責的三層分工。
 
@@ -38,7 +38,7 @@ Workflow 不必用 Schedule。取數觀察留在取數日誌，不是 operation�
 
 Engine 接受顯式 Stop 或未帶序號與 expected 的根取消時，先在 owner 端寫 Stop journal 和 manifest 並記住決定，再送 `ScriptHost` 取消；不在 loop 的控制回呼內寫檔。Host 已 drain 但 Engine 尚未決定終局時，這項 Stop 仍可使 workflow 終局為 cancelled。Engine 把帶序號或 expected 的根請求與其他 scope 請求交給 Host 核對，不寫 Stop 意圖。根的 birth sequence 是 0，正整數序號不可能匹配；Measure 的根 selector 也受此限制。接受 Stop 不等於清理完成。順序、拒絕條件與失敗處理見 [Engine 的 Stop 契約](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)。
 
-共用 Ask、正常結束和顯式 scope 的契約見 [ADR-0095](0095-workflow-recipe-cooperation.md)〈通用契約只有 ask 與正常結束〉和〈顯式 Scope 與取消出口〉。[Measure workflow 宿主](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)說明 draft 與 run 的身分、宿主接線和呈現；[WorkflowController](../../lib/zcu_tools/gui/app/measure/services/workflow_run.py)說明 pending binding 何時才算接受；[ADR-0067〈Workflow 嵌入 Measure〉](0067-gui-application.md#workflow-嵌入-measure)記宿主整合的裁定。
+共用 Ask、正常結束和顯式 scope 的契約見 [ADR-0095〈通用契約只有 ask 與正常結束〉](0095-workflow-recipe-cooperation.md#通用契約只有-ask-與正常結束)及[〈顯式 Scope 與取消出口〉](0095-workflow-recipe-cooperation.md#顯式-scope-與取消出口)。[Measure workflow 宿主](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)說明 draft 與 run 的身分、宿主接線和呈現；[WorkflowController](../../lib/zcu_tools/gui/app/measure/services/workflow_run.py)說明 pending binding 何時才算接受；[ADR-0067〈Workflow 嵌入 Measure〉](0067-gui-application.md#workflow-嵌入-measure)記宿主整合的裁定。
 
 **依據。** 使用者 2026-11-01 裁定 Stop 的 scope 分界與移除 Pause／Resume。Engine 先記 Stop 再通知 Host 的接線見 [Engine 的實作](../../lib/zcu_tools/experiment/workflows/execution.py)；這項接線的裁定者本文沒有記。
 
@@ -46,7 +46,7 @@ Engine 接受顯式 Stop 或未帶序號與 expected 的根取消時，先在 ow
 
 **規則。** Workflow Start 的表單用 DeviceService 的型別化快取，不逐台讀裝置，也不把快照寫入啟動 journal。每次 `run_core` 在該次 workflow lease 內、呼叫 core 前讀全部已連線 driver。讀取失敗就不執行 core，也不用快取替代。這份固定讀值交給 `RunRecord.metadata` 與 native saver，不進 operation 或 commit 信封，也不更新 GUI State。
 
-Workflow 的既有決策把終局後的背景讀回交給宿主，由 State owner 更新 dialog 快取，不改當次 capture 或保存的 provenance。這不是 Engine 的終局條件。原決策未列各種終局的觸發條件；目前 Measure 的 workflow 宿主沒有接這次讀回。[ADR-0076](0076-device-activity-and-readback.md)說明裝置活動與單次 Measure Run 的讀回分工。讀值不承諾跨欄位、跨裝置或跨程序的原子性，也不是硬體復原指令。
+Workflow 的既有決策把終局後的背景讀回交給宿主，由 State owner 更新 dialog 快取，不改當次 capture 或保存的 provenance。這不是 Engine 的終局條件。原決策未列各種終局的觸發條件；目前 Measure 的 workflow 宿主沒有接這次讀回。[ADR-0076](0076-device-activity-and-readback.md#活動資訊與數值讀回)說明裝置活動與單次 Measure Run 的讀回分工。讀值不承諾跨欄位、跨裝置或跨程序的原子性，也不是硬體復原指令。
 
 **依據。** 使用者 2026-11-01 確認由 core helper 捕捉裝置快照並放入 record metadata。快照和 metadata 的保存責任見 [ADR-0063〈設定快照與 acquired 事實〉](0063-persistence-ownership.md#設定快照與-acquired-事實)。
 
@@ -66,7 +66,7 @@ Engine 擁有 manifest、journal 和逐 scope 的 `record.json`。先 flush jour
 
 ## Workflow 與 operation 圖各自持有
 
-**規則。** 框架提供 `env.plots`，workflow 擁有趨勢圖的資料、畫法與更新時機。宿主不輪詢 commit 來重畫，框架也不把圖限制在已提交的資料或代作者保存圖。Operation 圖與 workflow 圖分開，宿主管理呈現和生命週期，不承接科學投影。[Measure 的 workflow 圖形接線](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)記圖群的顯示和釋放；前端責任見 [ADR-0092](0092-experiment-figure-presentation.md)〈圖形產物與呈現〉。
+**規則。** 框架提供 `env.plots`，workflow 擁有趨勢圖的資料、畫法與更新時機。宿主不輪詢 commit 來重畫，框架也不把圖限制在已提交的資料或代作者保存圖。Operation 圖與 workflow 圖分開，宿主管理呈現和生命週期，不承接科學投影。[Measure 的 workflow 圖形接線](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)記圖群的顯示和釋放；前端責任見 [ADR-0092](0092-experiment-figure-presentation.md#圖形產物與呈現)〈圖形產物與呈現〉。
 
 **依據。** 使用者 2026-10-12 裁定趨勢圖由 workflow 自己決定；2026-10-22 裁定 operation 圖的宿主邊界。
 

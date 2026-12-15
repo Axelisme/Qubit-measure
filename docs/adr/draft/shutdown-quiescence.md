@@ -18,4 +18,4 @@ status: draft
 
 - 共用 timeout 不觸發預設 close callback。App 能回報未完成，並與使用者明示的強制退出區分。
 - 各 app 列出要等的無 handle 工作，並由 owner 或 executor 驗證 quiescence，涵蓋工作與終局投遞。無 handle 的工作例子見 [ADR-0066〈Shutdown 與 device 資源〉](../0066-operation-lifecycle.md#shutdown-與-device-資源)。
-- 關閉時的保存、remote teardown 和資源釋放須等所需工作清理。現行 Measure 的 startup 關閉 hooks 與硬體釋放順序見 [ADR-0064〈保存與關閉〉](../0064-process-startup.md#保存與關閉)；視窗的重試、強關與 remote teardown，見 [Measure `MainWindow` 的 `_perform_close`、`_on_drain_decision` 和 `_teardown`](../../../lib/zcu_tools/gui/app/measure/ui/main_window.py)。Registry、VISA sessions 與 `ResourceManager` 尚未補齊的清理邊界，另見[裝置斷線與 factory 草稿](gui-device-disconnect.md)。
+- 關閉時的保存、remote teardown 和資源釋放須等所需工作清理。現行 Measure 的 startup 關閉 hooks 與硬體釋放順序見 [ADR-0064〈保存與關閉〉](../0064-process-startup.md#保存與關閉)；視窗的重試、強關與 remote teardown，見 [Measure `MainWindow` 的 `_perform_close`、`_on_drain_decision` 和 `_teardown`](../../../lib/zcu_tools/gui/app/measure/ui/main_window.py)。Registry、VISA sessions 與 `ResourceManager` 尚未補齊的清理邊界，另見[裝置斷線與 factory 草稿](gui-device-disconnect.md#待實作邊界)。

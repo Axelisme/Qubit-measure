@@ -27,7 +27,7 @@ One-tone 窄掃量的是讀出共振附近的複數 IQ。兩個相近的響應�
 
 資料支持拆分時，分析才按頻率從低到高列中心與有效混合權重，並報共同半高全寬（FWHM）。只支持總擬合時，保留總曲線，將線寬點估計標成 **FWHM fit estimate**，不填個別結果。對有效輸入，無法得到可用的總擬合才算擬合失敗；不能拆分本身不報錯。不能拿低頻 pole 當既有校準的中心，也不能把共同線寬或等價 delay 寫回舊欄位；掃描只給按頻率排序的響應，沒辨識出 qubit 態別，也不提供替換既有參數的依據。
 
-[預設 hanger 投影擬合](2026-11-30-onetone-hanger-projection.md)先把數值判定與寫回分開；這次沿用 [ADR-0085](../adr/0085-numerical-fitting-owners.md)〈實驗保留的責任〉的數值分工。擬合工具判斷能否拆分，實驗畫圖並組摘要；[One-tone 的 GUI adapter](../../zcu_lab/v2/onetone/freq/gui.py)負責提案，收到 Two poles 結果就不提案。Two poles 不必為了寫回辨識絕對電延遲。有無限多個 delay 分支在取樣點上等價時，可用絕對值最小的代表，複數係數也須隨之旋轉；One pole 的分支與寫回提案規則沒改。
+[預設 hanger 投影擬合](2026-11-30-onetone-hanger-projection.md)先把數值判定與寫回分開；這次沿用 [ADR-0085](../adr/0085-numerical-fitting-owners.md#實驗保留的責任)〈實驗保留的責任〉的數值分工。擬合工具判斷能否拆分，實驗畫圖並組摘要；[One-tone 的 GUI adapter](../../zcu_lab/v2/onetone/freq/gui.py)負責提案，收到 Two poles 結果就不提案。Two poles 不必為了寫回辨識絕對電延遲。有無限多個 delay 分支在取樣點上等價時，可用絕對值最小的代表，複數係數也須隨之旋轉；One pole 的分支與寫回提案規則沒改。
 
 ## 依據
 

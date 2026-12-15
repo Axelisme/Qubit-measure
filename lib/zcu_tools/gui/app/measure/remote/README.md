@@ -263,7 +263,7 @@ adapter authored lines for that source Run/Load. The GUI Analysis pane shows
 these same plain-text lines in order. If no lines apply, the key is omitted.
 The text is not part of the native result `summary`, `RunMetadata`, or the
 [workflow operation wire](#workflow-operation-facts). The [GUI service owner](../README.md#owners)
-shares these lines with MCP. [ADR-0069 presentation rules](../../../../../../docs/adr/0069-experiment-core-and-frontends.md#呈現規範)
+shares these lines with MCP. [ADR-0092 presentation rules](../../../../../../docs/adr/0092-experiment-figure-presentation.md#呈現規範)
 and [figure-style R10](../../../../../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要)
 define what goes in the visible Analyze summary.
 Run identity comes from the selected Run/Load metadata, not the live point or

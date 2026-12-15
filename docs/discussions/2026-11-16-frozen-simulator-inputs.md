@@ -31,4 +31,4 @@ basis:
 
 舊報表的 `inputs.json` 原擬只在 reader 遷移時保留，不增加兩種容器的相容 reader；之後擬用公開 writer 或記 manifest、record 名稱與兩個 hash，不讓兩端各持有容器版面。使用者隨後要求 Git 只留小清單，原 gzip 歸檔選項也被撤回。[整批 cache-only 記錄](2026-11-16-family-pareto-cache-only.md) 交代四欄 record 身份與舊 archive/helper 退休。[共用快取的遷移與重建](2026-11-16-frozen-scene-storage.md#遷移重建與查找)記首次沿用舊 19 筆 payload、保留身份與未完成的冷重建。11-17 落地前另核對，歷史不含舊兩包 gzip。11-22 又裁定 [physical v2 隔離根](2026-11-23-frozen-physical-v2.md)，保留舊 `scenes/v1`，不搬舊 payload。
 
-要新增或更改場景仍須重新凍結，參考解另行核准成本。單段 kernel 與完整序列不是同一輸入，不能用裁切片段冒充完整序列。現行的 codec、key 和讀寫責任見 [ADR-0078〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md) 及 [ADR-0072〈開發工具的數值交接〉](../adr/0072-module-boundaries.md)；[Tools README〈Freeze numeric scenes〉](../../tools/README.md#freeze-numeric-scenes) 列現行來源和重建操作。
+要新增或更改場景仍須重新凍結，參考解另行核准成本。單段 kernel 與完整序列不是同一輸入，不能用裁切片段冒充完整序列。現行的 codec、key 和讀寫責任見 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接) 及 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)；[Tools README〈Freeze numeric scenes〉](../../tools/README.md#freeze-numeric-scenes) 列現行來源和重建操作。

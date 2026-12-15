@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-15，使用者裁定移除 `t6` 的可重用 channel 與價格分支，只保留 direct。移除整個 `t6` 不在選項內。Direct 仍是平頂段最後一道候選，容差與候選順序不變。`floquet_period` 和 two-tone Floquet 的 channel 不在這次刪除範圍。[Evolution README〈t6 只保留 direct〉](../../lib/zcu_tools/simulate/evolution/README.md#t6-只保留-direct)保存現行適用域和數值契約；何時可刪較慢候選、何時應先修精度，見 [ADR-0078〈Family 去留〉與〈快速算法先修好〉](../adr/0078-evolution-module-boundary.md)。
+2026-11-15，使用者裁定移除 `t6` 的可重用 channel 與價格分支，只保留 direct。移除整個 `t6` 不在選項內。Direct 仍是平頂段最後一道候選，容差與候選順序不變。`floquet_period` 和 two-tone Floquet 的 channel 不在這次刪除範圍。[Evolution README〈t6 只保留 direct〉](../../lib/zcu_tools/simulate/evolution/README.md#t6-只保留-direct)保存現行適用域和數值契約；何時可刪較慢候選、何時應先修精度，見 [ADR-0096〈Family 去留：合格只比耗時〉](../adr/0096-simulation-validation.md#family-去留合格只比耗時)與 [ADR-0078〈演化改動的准入〉](../adr/0078-evolution-module-boundary.md#演化改動的准入)。
 
 <a id="問題"></a>
 

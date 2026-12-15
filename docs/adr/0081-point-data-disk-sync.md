@@ -19,20 +19,20 @@ date: 2026-10-23
 
 ## 磁碟是真相，記憶體是帶 revision 的快取
 
-**規則。** Writer 先驗證並原子提交單檔，再更新 cache 和 revision、發布結果；不能先安裝後補寫。一次使用者動作對每份文件提交一次，不提供跨檔交易、fsync 或掉電保證。Notebook 可在文件 handle 暫存變更，明確 `save()` 或正常離開 edit 區塊才提交；量測存檔看已提交快照。外部編輯器仍可直接改檔，磁碟候選和已安裝快取可能暫時不同。操作見 [entry 的 Notebook 文件組](../../lib/zcu_tools/resources/entry/README.md#notebook-文件組)及 [session 的 Inspect 編輯入口](../../lib/zcu_tools/gui/session/README.md#inspect-的編輯與範本)。[ADR-0089](0089-inspect-document-commit.md)〈共用 Inspect 與來源〉定義 Inspect 與文件 owner 的分工。
+**規則。** Writer 先驗證並原子提交單檔，再更新 cache 和 revision、發布結果；不能先安裝後補寫。一次使用者動作對每份文件提交一次，不提供跨檔交易、fsync 或掉電保證。Notebook 可在文件 handle 暫存變更，明確 `save()` 或正常離開 edit 區塊才提交；量測存檔看已提交快照。外部編輯器仍可直接改檔，磁碟候選和已安裝快取可能暫時不同。操作見 [entry 的 Notebook 文件組](../../lib/zcu_tools/resources/entry/README.md#notebook-文件組)及 [session 的 Inspect 編輯入口](../../lib/zcu_tools/gui/session/README.md#inspect-的編輯與範本)。[ADR-0089〈共用 Inspect 與來源〉](0089-inspect-document-commit.md#共用-inspect-與來源)定義 Inspect 與文件 owner 的分工。
 
 **依據。** 使用者 2026-10-23 認為讓 agent 直接改檔的同步方案可行，並同意[單檔批次提交](../discussions/2026-10-23-store-read-efficiency.md)，2026-10-29 確認 global 和 point 都 write-through。記憶體先寫會讓外部讀到舊值，下次保存也可能蓋過外部編輯。使用者 2026-12-11 裁定 Notebook 可先完成多次賦值，不必逐次發布。
 
 ## 外部改檔由 watcher 重載
 
-**規則。** GUI 用同一批次 watcher 看已安裝文件，包括選 point 時仍可由 Inspect 改的 global 組。Hash 不同才重讀。Session 先嚴格驗證再安裝，包括整份候選 Library 的 Specs；aliases 另開候選，不在已安裝的 AliasFile 上原地 refresh。去抖減少讀到半檔的機會；無效候選留在磁碟，舊 cache 不變，Inspect 顯示受影響檔案與原因。只重載非作用中 global 不推進 active content；重載也不換既有 tab capture，Refresh／Reset 的 capture 分工見 [ADR-0065](0065-cfg-editing.md)〈固定來源與 Form library key〉。[Session 的重讀契約](../../lib/zcu_tools/gui/session/README.md#檔案重讀與-revision)區分公開狀態、已安裝文件與候選。
+**規則。** GUI 用同一批次 watcher 看已安裝文件，包括選 point 時仍可由 Inspect 改的 global 組。Hash 不同才重讀。Session 先嚴格驗證再安裝，包括整份候選 Library 的 Specs；aliases 另開候選，不在已安裝的 AliasFile 上原地 refresh。去抖減少讀到半檔的機會；無效候選留在磁碟，舊 cache 不變，Inspect 顯示受影響檔案與原因。只重載非作用中 global 不推進 active content；重載也不換既有 tab capture，Refresh／Reset 的 capture 分工見 [ADR-0065〈固定來源與 Form library key〉](0065-cfg-editing.md#固定來源與-form-library-key)。[Session 的重讀契約](../../lib/zcu_tools/gui/session/README.md#檔案重讀與-revision)區分公開狀態、已安裝文件與候選。
 
-Holder 是唯一寫入控制權，見 [ADR-0070](0070-control-identity.md)的單一 holder 規則。Agent 非 holder 時不可重載；人持有時 watcher 只提示，不代人安裝。Inspect 草稿帶原 revision；衝突可重載或保留草稿。表小，重做比維護自動合併簡單，也不會猜錯。快取更新和表單草稿不是同一件事，草稿的處理見 [ADR-0089](0089-inspect-document-commit.md)〈Library 與 Inspect〉。
+Holder 是唯一寫入控制權，見 [ADR-0070](0070-control-identity.md#owner-與身份)的單一 holder 規則。Agent 非 holder 時不可重載；人持有時 watcher 只提示，不代人安裝。Inspect 草稿帶原 revision；衝突可重載或保留草稿。表小，重做比維護自動合併簡單，也不會猜錯。快取更新和表單草稿不是同一件事，草稿的處理見 [ADR-0089〈Library 與 Inspect〉](0089-inspect-document-commit.md#library-與-inspect)。
 
 **依據。** 使用者 2026-10-29 裁定 global 與 point 要有相同偵測行為並監看所有已安裝檔，偏好批次監看，但實作方式留給 agent；2026-11-18 過目外部改檔與快取的補充條文，仍視為建議。使用者 2026-12-12 移轉語法 owner 時保留候選准入，避免檔案物件與 session 表先後分離。
 
 ## Agent 直接讀寫檔案
 
-**規則。** Agent 改 parameters、library、aliases 一律改檔再呼叫 `context.reload(path, expected_revision)`，不另開持久編輯 RPC。Reload 接受已安裝文件的位置與原已安裝 revision，依 holder、revision 與內容驗證決定是否安裝；修復壞 alias 也用原觀察 hash，不增例外入口。Agent 的編輯分工見 [ADR-0075](0075-agent-interface-layers.md)〈Agent 編輯規則〉及 [Measure MCP 的 global／point 檔案讀寫與 revision 取得方式](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)。
+**規則。** Agent 改 parameters、library、aliases 一律改檔再呼叫 `context.reload(path, expected_revision)`，不另開持久編輯 RPC。Reload 接受已安裝文件的位置與原已安裝 revision，依 holder、revision 與內容驗證決定是否安裝；修復壞 alias 也用原觀察 hash，不增例外入口。Agent 的編輯分工見 [ADR-0075〈Agent 編輯規則〉](0075-agent-interface-layers.md#agent-編輯規則)及 [Measure MCP 的 global／point 檔案讀寫與 revision 取得方式](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)。
 
 **依據。** 使用者 2026-12-05 裁定[持久工作文件只留檔案入口](../discussions/2026-12-05-agent-edit-contract.md)，2026-12-15 解決 ADR 間不同寫法時確認。用同一份 schema 和同一次 owner 准入，不為方便 agent 再維護另一個持久寫入介面。

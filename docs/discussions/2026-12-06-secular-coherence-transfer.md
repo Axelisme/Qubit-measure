@@ -75,7 +75,7 @@ basis:
 
 ## 凍結場景與留下的問題
 
-Physical v3 保存非空的有序共同浴躍遷線，v3 reader 不讀舊容器。未變的數值輸入保留物理 pin 與參考解 key。FTF 分組參數也進入 model identity，數值物理變動時，不沿用修正前的參考解。重建採用[凍結場景 producer](../../tools/README.md#freeze-numeric-scenes)。原始分析與遠端工作檔未入庫；[重建結果分類與 hash 定義](../../tools/data/family_pareto/README.md)記結果總數和索引位置，不含本次的逐筆比對。[ADR-0078〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md)記升 v3 不留 v2 的裁決。
+Physical v3 保存非空的有序共同浴躍遷線，v3 reader 不讀舊容器。未變的數值輸入保留物理 pin 與參考解 key。FTF 分組參數也進入 model identity，數值物理變動時，不沿用修正前的參考解。重建採用[凍結場景 producer](../../tools/README.md#freeze-numeric-scenes)。原始分析與遠端工作檔未入庫；[重建結果分類與 hash 定義](../../tools/data/family_pareto/README.md)記結果總數和索引位置，不含本次的逐筆比對。[debug capture v3 的存檔歷程](../storage-format-history/2026-12-03-simulator-debug-physical-v3.md)記升 v3 不留 v2 的裁決。
 
 用 `5d54864c8` 與 `944a67ce2` 在同一 Colab VM，各以單 native thread 和 `OPENBLAS_CORETYPE=Haswell` 重建並讀回 64 筆。17 筆 FTF 場景的物理與 oracle hash 改變，換成新 pin。另有 18 筆符合原 pin，共發布 35 筆 v3 場景。
 
@@ -83,7 +83,7 @@ Physical v3 保存非空的有序共同浴躍遷線，v3 reader 不讀舊容器�
 
 用 `944a67ce2` 的凍結 `multitone_gate_gaussian_n1` 在 Colab 求獨立交互作用繪景參考解。這個場景有 32 態、595 個共同跳躍群，量一個 100 ns 的完整 Gaussian gate 點。兩組容差 `rtol/atol = 2e−10/2e−12` 與 `2e−12/2e−14` 得到的完整 density 逐元素最大絕對差是 `1.66767e−10` [測]，低於 `2e−6` 的收斂門檻。同一解已按新場景的 reference key `91a04bbd8879baad07ff157b89b488aebfc8120b1d5edb0728452db9a1fb334c` 寫入共用快取。這是單一場景的 oracle 收斂檢查，不是其他 secular kernel 的正確性結果。
 
-舊版格式隔離的脈絡見 [physical v2 討論](2026-11-23-frozen-physical-v2.md)。紀錄當時，[ADR-0078〈算法內聚，共用數值有單一 owner〉](../adr/0078-evolution-module-boundary.md) 的共同浴規則另待核准；其他 secular family 尚未遷移。
+舊版格式隔離的脈絡見 [physical v2 討論](2026-11-23-frozen-physical-v2.md)。紀錄當時，[ADR-0078〈算法內聚，共用數值有單一 owner〉](../adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner) 的共同浴規則另待核准；其他 secular family 尚未遷移。
 
 ## 後記：2026-12-07 重量與速度驗收
 

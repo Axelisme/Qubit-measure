@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-21，使用者改決定：若 window 起點生效的是沒有具名來源的 raw ADC 頻率字，模擬 frontend 就在編譯時拒絕，報 ADC 與 trigger 時間並請作者改用具名 config。移除了 `DDSCongruence`、ADC 取模、Six 的同餘距離和同餘平手拒絕。具名 config 繼續使用作者指定的物理頻率。見 [ADR-0078〈模擬器不替使用者擋實驗參數〉](../adr/0078-evolution-module-boundary.md)與 [ADR-0084〈取捨與範圍〉的 ADC 頻率來源](../adr/0084-simulation-integer-time-base.md)。
+2026-11-21，使用者改決定：若 window 起點生效的是沒有具名來源的 raw ADC 頻率字，模擬 frontend 就在編譯時拒絕，報 ADC 與 trigger 時間並請作者改用具名 config。移除了 `DDSCongruence`、ADC 取模、Six 的同餘距離和同餘平手拒絕。具名 config 繼續使用作者指定的物理頻率。見 [ADR-0086〈支援格與模擬器邊界〉](../adr/0086-simulator-charter.md#支援格與模擬器邊界)與 [ADR-0084〈取捨與範圍〉的 ADC 頻率來源](../adr/0084-simulation-integer-time-base.md#取捨與範圍)。
 
 ## 為什麼改判
 

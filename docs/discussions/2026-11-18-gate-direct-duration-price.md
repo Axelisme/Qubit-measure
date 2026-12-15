@@ -24,7 +24,7 @@ basis:
 
 [短 row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md) 後，原比例 0.15 在六組成形雙 tone 訓練案例的估價／實測比為 0.383 至 1.984，三組低於 0.5。要讓六組都落在 0.5 至 2，Gaussian pair 要求係數至少為 0.195980，flat-top ramp 卻要求最多為 0.151229。
 
-這六組都以 `1e-3` 為預算，固定走 CPU `dop853` 的 DP5(4) 端點，分母取每組的 apply thread CPU 秒數。試算只替換係數，未重解。當時沿用 [Floquet 先例中只重校價格、不動 guard 的取捨](2026-11-16-floquet-kept-price.md)；[ADR-0078〈內部允許實質耦合，dispatch 擁有決策知識〉](../adr/0078-evolution-module-boundary.md)記比價的責任。
+這六組都以 `1e-3` 為預算，固定走 CPU `dop853` 的 DP5(4) 端點，分母取每組的 apply thread CPU 秒數。試算只替換係數，未重解。當時沿用 [Floquet 先例中只重校價格、不動 guard 的取捨](2026-11-16-floquet-kept-price.md)；[ADR-0078〈內部允許實質耦合，dispatch 擁有決策知識〉](../adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)記比價的責任。
 
 ## 後記：加入 DRAG lab 訓練點
 

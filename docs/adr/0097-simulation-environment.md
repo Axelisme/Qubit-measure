@@ -40,7 +40,7 @@ GUI 成功接手 SoC 後持有其 release；成功 register 的 driver 移出環
 
 ## 每輪輸入
 
-**規則。** Program 每次 acquire 固定一份 `AcquireRequest`；環境在每輪執行前捕捉 `EnvironmentSnapshot`，記當下裝置值及可辨認的模型與校準身分。`zcu_tools.simulate.boundary.RoundRequest` 把兩者和輪次交給 backend。不能在準備階段提前凍結，也不在 ADC getter 重讀：正常的 round hook 改動 DC 後，下一輪得看到新值。同一 acquire 仍執行已編譯的 sweep；不同 DC 輪的平均是混合條件的平均，不自動新增 flux 軸。這不重載 YAML、不重編譯 cfg，也不繞過 [Measure 的外部操作放行與 lease](0066-operation-lifecycle.md#問題與決策)。[ADR-0094](0094-simulation-readout.md)〈固定訊號契約與重現〉接續說明訊號與抽樣身份；[Program 模擬數值契約](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)記 snapshot 與 hook 的接點。
+**規則。** Program 每次 acquire 固定一份 `AcquireRequest`；環境在每輪執行前捕捉 `EnvironmentSnapshot`，記當下裝置值及可辨認的模型與校準身分。`zcu_tools.simulate.boundary.RoundRequest` 把兩者和輪次交給 backend。不能在準備階段提前凍結，也不在 ADC getter 重讀：正常的 round hook 改動 DC 後，下一輪得看到新值。同一 acquire 仍執行已編譯的 sweep；不同 DC 輪的平均是混合條件的平均，不自動新增 flux 軸。這不重載 YAML、不重編譯 cfg，也不繞過 [Measure 的外部操作放行與 lease](0066-operation-lifecycle.md#問題與決策)。[ADR-0094](0094-simulation-readout.md#固定訊號契約與重現)〈固定訊號契約與重現〉接續說明訊號與抽樣身份；[Program 模擬數值契約](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)記 snapshot 與 hook 的接點。
 
 物理模型每個 shot 從明示的初態開始，不承接前一 shot、round 或 acquire 的量子態。Shot 內的 idle 仍演化；reps 之間的 relax delay 不積累殘留激發，也不形成跨 shot 的穩態。[FTF 物理模型的初態](../../lib/zcu_tools/simulators/ftf/physics/README.md)說明耦合 DC 基底的 Gibbs 態與共同溫度。
 
@@ -52,7 +52,7 @@ Truth 與 debug capture 不進 Run、Labber、MCP 或 GUI。量測 agent 從 I/Q
 
 ## FTF Stop 用合作式檢查點，設計上 5 秒內
 
-**規則。** FTF 使用合作式取消。以正常參數下相鄰查詢的工作區段不超過 5 秒為放置檢查點的目標；不設強制 timeout 或延遲 gate。環境推進投影鏈時查詢，Evolution 在自己的規劃與執行邊界查詢，binding 在 pacing 等待時查詢。只有當輪必須交付 raw 時，ADC 才借用該輪取消查詢，見 [ADR-0094](0094-simulation-readout.md)〈Integrated raw〉。發佈、入帳與已完成輪的保留由 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)規定。
+**規則。** FTF 使用合作式取消。以正常參數下相鄰查詢的工作區段不超過 5 秒為放置檢查點的目標；不設強制 timeout 或延遲 gate。環境推進投影鏈時查詢，Evolution 在自己的規劃與執行邊界查詢，binding 在 pacing 等待時查詢。只有當輪必須交付 raw 時，ADC 才借用該輪取消查詢，見 [ADR-0094](0094-simulation-readout.md#integrated-raw)〈Integrated raw〉。發佈、入帳與已完成輪的保留由 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)規定。
 
 [FTF Cooperative Stop](../../lib/zcu_tools/simulators/ftf/environment/README.md#cooperative-stop)列實作接點及冷快取等覆蓋限制。局部檢查不證明端到端時延；啟動準備等待沒有 Stop 查詢，冷 raw 的區段也可能超過目標。
 

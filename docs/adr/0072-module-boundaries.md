@@ -14,8 +14,8 @@ status: accepted
 
 | 要放的程式碼 | Owner | 分界 |
 | --- | --- | --- |
-| Native／Labber 等量測檔的格式、通道型別、metadata 編碼與容器驗證 | `datafile` | 實驗 metadata 的欄位語意與 typed 驗證，以及保存位置和批次，不在這裡。見 [ADR-0063](0063-persistence-ownership.md)。 |
-| 儀器 driver、I/O、連線資源及登記 | `device` | 實驗決定何時操作與儀器角色；GUI 只投影狀態，見 [ADR-0076](0076-device-activity-and-readback.md)。 |
+| Native／Labber 等量測檔的格式、通道型別、metadata 編碼與容器驗證 | `datafile` | 實驗 metadata 的欄位語意與 typed 驗證，以及保存位置和批次，不在這裡。見 [ADR-0063](0063-persistence-ownership.md#設定快照與-acquired-事實)。 |
+| 儀器 driver、I/O、連線資源及登記 | `device` | 實驗決定何時操作與儀器角色；GUI 只投影狀態，見 [ADR-0076](0076-device-activity-and-readback.md#gui-觀察與標記)。 |
 | QICK 板子設定、程式編譯、取數及 arb envelope | `program` | 運用呼叫端提供的板子 profile；不保存參數或資產，也不硬編時脈或通道設定。 |
 | QICK 遠端連線能力 | `qick_remote` | 不制定 GUI 的 RPC 契約。 |
 | 可重用的分析、擬合與模型自己的公開 renderer | `analysis` | 不讀資料檔，不替實驗決定如何作圖。 |
@@ -25,7 +25,7 @@ status: accepted
 | 參數、library、entry 和 waveform 資產的儲存與 I/O | `resources` | 管 YAML／JSON／CSV 和資產 formula，不解讀量測檔，也不組 QICK 執行流程。 |
 | 共用且無狀態的表示、格式與轉換 | `core` | 樣本驗證、雜湊及編解碼在這裡；檔案 I/O、formula 與硬體不在這裡。 |
 | 配置 schema 與多個有狀態模組共用的依賴契約 | `cfg_model` | 定義值和 Protocol，不執行 I/O。 |
-| 與實驗無關的進度列 | `progress_bar` | 終局和放行見 [ADR-0066](0066-operation-lifecycle.md)。 |
+| 與實驗無關的進度列 | `progress_bar` | 終局和放行見 [ADR-0066](0066-operation-lifecycle.md#問題與決策)。 |
 | 不能歸入其他 owner 的通用工具 | `utils` | 有明確 owner 時不用 `utils`。 |
 | 實驗介面、AxesSpec、RunContext、RunRecord、runtime 及註冊 | `experiment` | 不擁有檔案格式、具體實驗或前端。 |
 | GUI session、表單、app 核心與視圖組裝 | `gui` | 框架定義它消費的接縫，不攜帶實驗室宣告。 |
@@ -40,7 +40,7 @@ status: accepted
 - `notebook`、`mcp` 或下層能力模組需要它，放到所屬能力模組。例如 `resources.entry` 擁有 Notebook 也要用的 alias 語法。
 - 只服務某個 GUI app 流程，且 GUI 以外只有腳本、agent 或 `zcu_lab` 需要，就放該 app 的 `core`。它不匯入 Qt、GUI State、session、controller、UI 或 GUI 錯誤型別。這樣腳本能執行同一套 app 規則，不靠畫面狀態，也不必把 app 的私有政策推到下層。
 
-已有 Qt-free contract 的 `gui.form`、`gui.form_adapter` 視同第二支；`gui.remote` 和 app 的 wire spec 則依 [ADR-0068](0068-remote-transport.md) 的〈分層與連線〉。例如 Measure wire 使用 app 的 adapter 型別，移到下層會讓依賴反向。**依據。** 使用者 2026-12-12 裁定全 repo 長期採兩支規則，避免把只服務 app 的功能散到其他 package。三個 app core 與 Form 的 contract 見[可執行投影](#可執行投影)。
+已有 Qt-free contract 的 `gui.form`、`gui.form_adapter` 視同第二支；`gui.remote` 和 app 的 wire spec 則依 [ADR-0068](0068-remote-transport.md#分層與連線) 的〈分層與連線〉。例如 Measure wire 使用 app 的 adapter 型別，移到下層會讓依賴反向。**依據。** 使用者 2026-12-12 裁定全 repo 長期採兩支規則，避免把只服務 app 的功能散到其他 package。三個 app core 與 Form 的 contract 見[可執行投影](#可執行投影)。
 
 ## 分層
 
@@ -58,7 +58,7 @@ status: accepted
 
 `core` 在 repo 只依賴 `utils`，處理無狀態格式和轉換；`cfg_model` 可用 `utils` 與 `core` 的 waveform、complex codec。型別至少由兩個有狀態能力模組使用，才為跨模組協作收進 `cfg_model`；不因此將單一模組的邏輯搬下去。Resources 實作 resolver、文件模型和檔案操作；Program 用 cfg 建執行型別，不反過來讓 persistent library 收納 native 執行物件。
 
-**依據。** 使用者 2026-10-12 裁定 numpy scalar 的表示轉換歸 `core`，finite／strict JSON 的驗證留在 `datafile`、`resources` 各自邊界。使用者 2026-11-19 裁定波形候選只交取樣資料給 Program，不讓中間試播寫進永久資產庫，見[記憶體 arb 討論](../discussions/2026-11-20-in-memory-arb-waveforms.md)。Library header 的版號與逐筆 Spec 驗證見 [ADR-0090](0090-working-document-validation.md) 的〈資料表示與完整性〉及 [ModuleLibrary 的容器契約](../../lib/zcu_tools/resources/context/README.md#module-library)。
+**依據。** 使用者 2026-10-12 裁定 numpy scalar 的表示轉換歸 `core`，finite／strict JSON 的驗證留在 `datafile`、`resources` 各自邊界。使用者 2026-11-19 裁定波形候選只交取樣資料給 Program，不讓中間試播寫進永久資產庫，見[記憶體 arb 討論](../discussions/2026-11-20-in-memory-arb-waveforms.md)。Library header 的版號與逐筆 Spec 驗證見 [ADR-0090](0090-working-document-validation.md#資料表示與完整性) 的〈資料表示與完整性〉及 [ModuleLibrary 的容器契約](../../lib/zcu_tools/resources/context/README.md#module-library)。
 
 ## 模組之間的合作
 
@@ -68,13 +68,13 @@ status: accepted
 
 GUI、MCP 組合根和開發工具需要 lab 宣告時，只直接 import `zcu_lab.assembly`。保留直接 Python import，不另建註冊或探索機制；Lab 可在宣告入口後自行調整內部布局。`migrations/` 可直接 import 舊資料所屬實驗與元件；做成多個 lab 共用的框架時改用 assembly。這不保證刪除 lab 後仍能啟動依賴該 lab 的組合根。
 
-固定 optimizer benchmark 自備可閱讀的核心 pulse 序列與固定模型設定，不從 lab 取序列或讀可變 YAML，即使有一小段 pulse 序列因而重複。持續使用的模擬量測工具與測試不讀 `zcu_lab/simulation_envs/`；一次性研究可以讀已提交設定。手選完整 Run 的牆鐘工具不同：要量的是現行實驗及其 Form，由 assembly 取得實驗宣告，工具仍自持環境和資料場景。兩類量測不互相替代，見 [ADR-0096](0096-simulation-validation.md) 的〈模擬器的測試與量測分層，不做 e2e〉。
+固定 optimizer benchmark 自備可閱讀的核心 pulse 序列與固定模型設定，不從 lab 取序列或讀可變 YAML，即使有一小段 pulse 序列因而重複。持續使用的模擬量測工具與測試不讀 `zcu_lab/simulation_envs/`；一次性研究可以讀已提交設定。手選完整 Run 的牆鐘工具不同：要量的是現行實驗及其 Form，由 assembly 取得實驗宣告，工具仍自持環境和資料場景。兩類量測不互相替代，見 [ADR-0096](0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e) 的〈模擬器的測試與量測分層，不做 e2e〉。
 
 **依據。** 使用者 2026-11-12、14、15 裁定固定場景不受 lab 改動影響，並保留 assembly 與遷移的界線，見 [Lab 依賴討論](../discussions/2026-11-14-lab-dependency-boundary.md)。2026-11-22 要求量測工具自備設定。2026-11-23 裁定完整 Run 直接呼叫實驗定義，以免維護第二份實驗，見[手選場景牆鐘討論](../discussions/2026-11-23-curated-wall-time-scenes.md)。
 
 ### Lab 定義與組合根
 
-Lab 透過 `zcu_lab.assembly.lab_definitions()` 交付宣告，不註冊或啟動宿主。每個框架入口擁有自己的窄 Protocol：`MeasureGuiLab`、`FluxDepGuiLab`、`DispersiveGuiLab` 及 `MeasureMcpLab`。組合根注入宣告，app 註冊並開啟資源。四個入口不需共享完整 `LabDefinitions`，否則不需要它們的入口也會依賴 Measure catalog 或 fluxdep 政策。欄位與登錄步驟見 [Lab〈組裝與註冊〉](../../zcu_lab/README.md#lab-組裝與註冊)。Measure 啟動與交接見 [ADR-0064](0064-process-startup.md)。
+Lab 透過 `zcu_lab.assembly.lab_definitions()` 交付宣告，不註冊或啟動宿主。每個框架入口擁有自己的窄 Protocol：`MeasureGuiLab`、`FluxDepGuiLab`、`DispersiveGuiLab` 及 `MeasureMcpLab`。組合根注入宣告，app 註冊並開啟資源。四個入口不需共享完整 `LabDefinitions`，否則不需要它們的入口也會依賴 Measure catalog 或 fluxdep 政策。欄位與登錄步驟見 [Lab〈組裝與註冊〉](../../zcu_lab/README.md#lab-組裝與註冊)。Measure 啟動與交接見 [ADR-0064](0064-process-startup.md#measure-啟動腳本)。
 
 組合根決定 project root 與 log 位置；Measure 再選 startup 與 control port。
 
@@ -84,13 +84,13 @@ Lab 透過 `zcu_lab.assembly.lab_definitions()` 交付宣告，不註冊或啟�
 
 Lab 自訂元件由 `zcu_lab.components` 明確註冊。Lab 的 `BuiltinComponent` 保持最小，wiring 與具體元件欄位留各自的 schema，見 [Lab components](../../zcu_lab/components/README.md)。實驗專用 helper 留在需要它的實驗；workflow 專用 helper 留該 workflow，多個 workflow 需要的才放 `zcu_lab/workflows/common/`。工作流程可重用實驗的 Cfg、Result 與 AxesSpec 作保存，但自行組取數流程，不用實驗的 run 或 analyze。
 
-**依據。** 使用者 2026-10-16 裁定基礎元件以外各有獨立子模組，10-23 要 BuiltinComponent 保持最小。2026-11-01 將 workflow helper 放回 workflow，讓一起變動的程式碼在同一處，取代 [10-21 的承載討論](../discussions/2026-10-21-workflow-positioning-and-hosting.md)所記的舊位置。自訂 startup、preset 和各自的 template 見 [ADR-0097](0097-simulation-environment.md) 的〈Python 是環境入口，preset 的 YAML 是參數〉與 [Lab policy](../../zcu_lab/POLICY.md)。
+**依據。** 使用者 2026-10-16 裁定基礎元件以外各有獨立子模組，10-23 要 BuiltinComponent 保持最小。2026-11-01 將 workflow helper 放回 workflow，讓一起變動的程式碼在同一處，取代 [10-21 的承載討論](../discussions/2026-10-21-workflow-positioning-and-hosting.md)所記的舊位置。自訂 startup、preset 和各自的 template 見 [ADR-0097](0097-simulation-environment.md#python-是環境入口preset-的-yaml-是參數) 的〈Python 是環境入口，preset 的 YAML 是參數〉與 [Lab policy](../../zcu_lab/POLICY.md)。
 
 ## 模擬器是封閉的子模塊，模型由使用方聲明
 
 `simulate` 不 import 其他 `zcu_tools` package。它擁有 `simulate.boundary` 的共用型別與聲明模型的介面；只收物理參數的數值元件留在 `simulate`，具體裝置組合交使用方。框架只供機制和最小範例，不硬編模擬參數。具體環境放 `simulators`，板子 profile 由呼叫端提供。通用模擬測試和計時只需要模型介面；要量實際模型，由呼叫端提供場景，不讓通用計時核心 import 物理環境。
 
-**依據。** 使用者 2026-11-01 裁定框架不硬編模擬參數，2026-11-15 裁定先維持封閉子模塊及模型注入，見[封閉子模塊討論](../discussions/2026-11-15-simulator-closed-submodule.md)。衰減模的數值與 Notebook 選模分工見 [coherence](../../lib/zcu_tools/simulate/fluxonium/coherence/README.md)與 [t1_curve](../../lib/zcu_tools/notebook/analysis/t1_curve/README.md)。PFB 的 Program 查詢和環境篩選見 [ADR-0094](0094-simulation-readout.md) 的〈ADC plan〉；漂移的設定及 truth log 見 [ADR-0097](0097-simulation-environment.md) 的〈每輪輸入〉。獨立發佈仍是[草稿](draft/simulator-standalone-package.md)，不是現行安裝契約。
+**依據。** 使用者 2026-11-01 裁定框架不硬編模擬參數，2026-11-15 裁定先維持封閉子模塊及模型注入，見[封閉子模塊討論](../discussions/2026-11-15-simulator-closed-submodule.md)。衰減模的數值與 Notebook 選模分工見 [coherence](../../lib/zcu_tools/simulate/fluxonium/coherence/README.md)與 [t1_curve](../../lib/zcu_tools/notebook/analysis/t1_curve/README.md)。PFB 的 Program 查詢和環境篩選見 [ADR-0094](0094-simulation-readout.md#adc-plan) 的〈ADC plan〉；漂移的設定及 truth log 見 [ADR-0097](0097-simulation-environment.md#每輪輸入) 的〈每輪輸入〉。獨立發佈仍是[草稿](draft/simulator-standalone-package.md#方向)，不是現行安裝契約。
 
 ### 真實 acquire 與模擬邊界
 
@@ -100,7 +100,7 @@ Lab 自訂元件由 `zcu_lab.components` 明確註冊。Lab 的 `BuiltinComponen
 
 ### 獨立模擬的組裝與清理
 
-不經 Experiment 或 GUI 組裝環境，以及何時使用 `close()`，見 [ADR-0097](0097-simulation-environment.md) 的〈獨立模擬的組裝與清理〉與 [simulators README](../../lib/zcu_tools/simulators/README.md)。交給 GUI 後的資源 owner 見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](0064-process-startup.md#啟動腳本交付的資源歸-gui)。
+不經 Experiment 或 GUI 組裝環境，以及何時使用 `close()`，見 [ADR-0097](0097-simulation-environment.md#獨立模擬的組裝與清理) 的〈獨立模擬的組裝與清理〉與 [simulators README](../../lib/zcu_tools/simulators/README.md)。交給 GUI 後的資源 owner 見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](0064-process-startup.md#啟動腳本交付的資源歸-gui)。
 
 ## 實驗計算與 GUI 接線
 
@@ -134,7 +134,7 @@ Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 
 
 ## 開發工具的數值交接
 
-凍結數值與獨立參考解如何交給量表、量測如何分時，見 [ADR-0096](0096-simulation-validation.md) 的〈凍結數值輸入與參考解交接〉及〈場景庫〉；固定場景對 lab 的限制見[使用者空間的依賴原則](#使用者空間的依賴原則)。
+凍結數值與獨立參考解如何交給量表、量測如何分時，見 [ADR-0096〈凍結數值輸入與參考解交接〉](0096-simulation-validation.md#凍結數值輸入與參考解交接)及[〈場景庫〉](0096-simulation-validation.md#場景庫)；固定場景對 lab 的限制見[使用者空間的依賴原則](#使用者空間的依賴原則)。
 
 ## 可執行投影
 
