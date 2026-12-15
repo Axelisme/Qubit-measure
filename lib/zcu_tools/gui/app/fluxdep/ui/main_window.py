@@ -594,6 +594,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_publication_controls(self) -> None:
         busy = self._ctrl.interactive.computing()
+        self._pages.setTabEnabled(self._pages.indexOf(self._fit_page), not busy)
         self._stage_bar.setEnabled(not busy)
         self._spectrum_choice.setEnabled(not busy and self._spectrum_choice.count() > 0)
         self._remove_button.setEnabled(

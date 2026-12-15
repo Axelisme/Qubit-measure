@@ -67,6 +67,7 @@ def window(qapp, ctrl):
 _REMOVE = "fluxdep.spectrum.remove"
 _ALIGN = "fluxdep.stage.align"
 _SAMPLE = "fluxdep.stage.sample"
+_CTRL = Qt.KeyboardModifier.ControlModifier
 
 
 @pytest.fixture
@@ -569,9 +570,10 @@ def test_twotone_publication_blocks_navigation_and_exports(
         driver.screenshot(evidence / "01-computing.png")
 
         driver.select_tab("Fit")
-        assert not driver.observe(object_name="fluxdep.fit.stage.filter").enabled
-        driver.screenshot(evidence / "02-fit-stages-blocked.png")
-        driver.select_tab("Spectra")
+        assert driver.tabs("Fit").current == "Spectra"
+        driver.press_key(Qt.Key.Key_Tab, object_name="fluxdep.pages", modifiers=_CTRL)
+        assert driver.tabs("Fit").current == "Spectra"
+        driver.screenshot(evidence / "02-fit-tab-blocked.png")
 
         queue.jobs[0].on_error(RuntimeError("detector ran out of memory"))
         failed = driver.observe(object_name=_SAMPLE)
@@ -594,6 +596,9 @@ def test_twotone_publication_blocks_navigation_and_exports(
             == "two — TwoTone · sampled · 0 pts"
         )
         driver.screenshot(evidence / "04-published.png")
+        driver.press_key(Qt.Key.Key_Tab, object_name="fluxdep.pages", modifiers=_CTRL)
+        assert driver.tabs("Fit").current == "Fit"
+        driver.screenshot(evidence / "05-fit-after-publication.png")
     finally:
         close_discarding_changes(win)
         win.deleteLater()
@@ -636,7 +641,7 @@ def test_twotone_width_previews_during_drag_and_publishes_on_release(
         qapp.processEvents()
 
 
-def test_j3_job_blocks_search_and_export_of_a_fresh_fit_until_failure(
+def test_j3_failure_reopens_fit_with_the_last_published_result(
     qapp, twotone_controller, spectrum_evidence
 ):
     queue = InteractiveQueue()
@@ -665,10 +670,11 @@ def test_j3_job_blocks_search_and_export_of_a_fresh_fit_until_failure(
         driver.click("Erase all")
         publication = queue.jobs[-1]
         driver.select_tab("Fit")
-        assert not driver.observe(object_name=search).enabled
-        assert not driver.observe(object_name=export).enabled
-        driver.screenshot(evidence / "02-export-blocked.png")
+        assert driver.tabs("Fit").current == "Spectra"
+        driver.screenshot(evidence / "02-fit-tab-blocked.png")
         publication.on_error(MemoryError("insufficient memory"))
+        driver.select_tab("Fit")
+        assert driver.tabs("Fit").current == "Fit"
         assert driver.observe(object_name=search).enabled
         assert driver.observe(object_name=export).enabled
         driver.screenshot(evidence / "03-export-restored.png")
