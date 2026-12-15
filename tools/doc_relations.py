@@ -86,7 +86,7 @@ class Violation:
 
 
 def _is_snapshot(path: str) -> bool:
-    """Discussion snapshots and retired ADRs are frozen and never updated."""
+    """Identify past designs that code changes do not require updating."""
     return path.startswith("docs/adr/retired/") or (
         path.startswith("docs/discussions/") and path != "docs/discussions/INDEX.md"
     )
