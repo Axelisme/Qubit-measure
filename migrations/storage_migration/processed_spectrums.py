@@ -6,9 +6,14 @@ from pathlib import Path
 import h5py
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.analysis.flux import DevicePeriod, offset_for_flux
-from zcu_tools.analysis.fluxdep.io import dump_spectrums, load_spectrums
-from zcu_tools.analysis.fluxdep.models import SpectrumResult
+from zcu_tools.analysis.fluxdep.models import NativePoints
+from zcu_tools.resources.fluxdep_session_file import (
+    FluxdepAlignment,
+    FluxdepSession,
+    FluxdepSpectrum,
+    load_fluxdep_session,
+    save_fluxdep_session,
+)
 
 from .models import KeyMappingItem
 from .state import MigrationSession, clear_pending, record_key_mapping, record_pending
@@ -21,28 +26,49 @@ LEGACY_PATH = Path("data/fluxdep/spectrums.legacy.hdf5")
 class _Projection:
     """Canonical results, consumed source leaves and located conversion gaps."""
 
-    results: dict[str, SpectrumResult] = field(default_factory=dict)
-    datasets: dict[tuple[str, ...], tuple[str, ...]] = field(default_factory=dict)
+    results: dict[str, FluxdepSpectrum] = field(default_factory=dict)
+    datasets: dict[tuple[str, ...], str] = field(default_factory=dict)
     attributes: set[tuple[str, ...]] = field(default_factory=set)
     pending: dict[str, str] = field(default_factory=dict)
 
 
-def _array(group: h5py.Group, name: str, ndim: int) -> NDArray[np.float64]:
+def _array(
+    group: h5py.Group, name: str, ndim: int, *, finite: bool = True
+) -> NDArray[np.float64]:
     item = group.get(name)
     if not isinstance(item, h5py.Dataset):
         raise ValueError(f"Missing dataset {group.name}/{name}")
     value = np.asarray(item[()])
     if value.ndim != ndim or value.dtype.kind not in "iuf":
         raise ValueError(f"{item.name}: expected {ndim}-dimensional numeric values")
+    if finite and not np.isfinite(value).all():
+        raise ValueError(f"{item.name}: expected finite values for v3 projection")
     return value
 
 
-def _scalar(group: h5py.Group, name: str) -> float:
-    value = _array(group, name, 0)
-    result = float(value)
-    if not np.isfinite(result):
-        raise ValueError(f"{group.name}/{name}: calibration must be finite")
-    return result
+def _signals(
+    spectrum: h5py.Group, key: str, shape: tuple[int, int], *, old_axes: bool
+) -> NDArray[np.complex128]:
+    data = spectrum.get(key)
+    if not isinstance(data, h5py.Dataset):
+        raise ValueError(f"{spectrum.name}/{key}: signals dataset required")
+    signals = np.asarray(data[()])
+    if signals.ndim != 2 or signals.dtype.kind not in "iufc":
+        raise ValueError(f"{data.name}: numeric 2D signals required")
+    if old_axes and shape[0] == shape[1]:
+        raise ValueError(
+            "Square axes lack historical version evidence for signal axis order"
+        )
+    if old_axes and signals.shape == shape[::-1]:
+        # Earlier processing reverses spectrum[:, ::-1] for mAs: frequency-major.
+        signals = signals.T
+    if signals.shape != shape or not signals.size:
+        raise ValueError(
+            "Signal axis shape does not match the nonempty historical device/frequency axes"
+        )
+    if signals.dtype.kind != "c":
+        signals = signals.astype(np.result_type(signals.dtype, np.complex64))
+    return signals
 
 
 def _project_group(name: str, group: h5py.Group, plan: _Projection) -> None:
@@ -58,9 +84,15 @@ def _project_group(name: str, group: h5py.Group, plan: _Projection) -> None:
         else "flux_period"
     )
     int_key = "flx_int" if "flx_int" in group else "flux_int"
-    half, period = _scalar(group, half_key), _scalar(group, period_key)
+    half, period = (
+        float(_array(group, half_key, 0)),
+        float(_array(group, period_key, 0)),
+    )
     if period <= 0:
         raise ValueError(f"{group.name}/{period_key}: positive period required")
+    integer = half - period / 2
+    if not np.isfinite(integer) or integer == half:
+        raise ValueError(f"{group.name}: calibration must give distinct finite lines")
     spectrum, points = group.get("spectrum"), group.get("points")
     if not isinstance(spectrum, h5py.Group) or not isinstance(points, h5py.Group):
         raise ValueError(f"{group.name}: spectrum and points groups required")
@@ -69,69 +101,41 @@ def _project_group(name: str, group: h5py.Group, plan: _Projection) -> None:
     )
     dev, freqs = _array(spectrum, dev_key, 1), _array(spectrum, freq_key, 1)
     picked, picked_freqs = _array(points, dev_key, 1), _array(points, freq_key, 1)
-    signal_data = spectrum.get(signal_key)
-    if not isinstance(signal_data, h5py.Dataset):
-        raise ValueError(f"{spectrum.name}/{signal_key}: signals dataset required")
-    signals = np.asarray(signal_data[()])
-    if signals.ndim != 2 or signals.dtype.kind not in "iufc":
-        raise ValueError(f"{signal_data.name}: numeric 2D signals required")
-    if old_axes and len(dev) == len(freqs):
-        raise ValueError(
-            "Square axes lack historical version evidence for signal axis order"
-        )
-    if old_axes and signals.shape == (len(freqs), len(dev)):
-        # Earlier processing reverses spectrum[:, ::-1] for mAs: frequency-major.
-        signals = signals.T
-    if signals.shape != (len(dev), len(freqs)):
-        raise ValueError(
-            "Signal axis shape does not match the historical device/frequency axes"
-        )
+    signals = _signals(spectrum, signal_key, (dev.size, freqs.size), old_axes=old_axes)
     if picked.shape != picked_freqs.shape:
         raise ValueError("Picked device/frequency axes must have matching lengths")
-    result = SpectrumResult(
-        offset=offset_for_flux(
-            {"unnamed_device": DevicePeriod(period)}, {"unnamed_device": half}, flux=0.5
-        ),
-        period=period,
+    if not old_axes:
+        # Require the documented intermediate layout but preserve these original
+        # values in the companion: v3 stores neither this line nor reduced flux arrays.
+        _array(group, int_key, 0)
+        _array(spectrum, "fluxs", 1, finite=False)
+        _array(points, "fluxs", 1, finite=False)
+    spec_type: object = group.attrs.get("type", "TwoTone")
+    if not isinstance(spec_type, str) or spec_type not in ("OneTone", "TwoTone"):
+        raise ValueError(f"{group.name}/type: unsupported spectrum type {spec_type!r}")
+    plan.results[name] = FluxdepSpectrum(
+        spec_type=spec_type,
         device="unnamed_device",
         unit="native",
-        spectrum={
-            "dev_values": dev,
-            "freqs": freqs,
-            "signals": signals,
-            "fluxs": (dev - half) / period + 0.5
-            if old_axes
-            else _array(spectrum, "fluxs", 1),
-        },
-        points={
-            "dev_values": picked,
-            "freqs": picked_freqs,
-            "fluxs": (picked - half) / period + 0.5
-            if old_axes
-            else _array(points, "fluxs", 1),
-        },
+        dev_values=dev,
+        freqs_ghz=freqs,
+        signals=signals,
+        alignment=FluxdepAlignment(half=half, integer=integer, period=period),
+        points=NativePoints(dev_values=picked, freqs=picked_freqs),
     )
-    metadata_type = group.attrs.get("type")
-    if isinstance(metadata_type, str):
-        result["type"] = metadata_type
+    if "type" in group.attrs:
         plan.attributes.add((name, "type"))
-    consumed: dict[tuple[str, ...], tuple[str, ...]] = {
-        (name, half_key): (name, "offset"),
-        (name, period_key): (name, "period"),
-        (name, "spectrum", dev_key): (name, "spectrum", "dev_values"),
-        (name, "spectrum", freq_key): (name, "spectrum", "freqs"),
-        (name, "spectrum", signal_key): (name, "spectrum", "signals"),
-        (name, "points", dev_key): (name, "points", "dev_values"),
-        (name, "points", freq_key): (name, "points", "freqs"),
-    }
-    if not old_axes:
-        _scalar(
-            group, int_key
-        )  # Validate the redundant integer value; retain it in the companion.
-        for section in ("spectrum", "points"):
-            consumed[(name, section, "fluxs")] = (name, section, "fluxs")
-    plan.results[name] = result
-    plan.datasets.update(consumed)
+    plan.datasets.update(
+        {
+            (name, half_key): "alignment.half",
+            (name, period_key): "alignment.period",
+            (name, "spectrum", dev_key): "dev_values",
+            (name, "spectrum", freq_key): "freqs_ghz",
+            (name, "spectrum", signal_key): "signals",
+            (name, "points", dev_key): "points.dev_values",
+            (name, "points", freq_key): "points.freqs",
+        }
+    )
 
 
 def _plan(source: Path) -> _Projection:
@@ -219,15 +223,17 @@ def convert_processed_spectrums(session: MigrationSession) -> None:
     session supplies verified legacy roots and publication ownership. Only the
     explicit data/fluxdep/spectrums.hdf5 route is recognized. Historical mA_c,
     period, mAs/fpts/data map without unit scaling; non-square shape uniquely
-    selects the two evidenced signal orders. Old fluxs use the documented
-    historical formula; current calibration stores offset/period and explicit
-    unnamed_device/native placeholders. Redundant integer-flux source leaves
-    remain in the companion. Square old axes stay located pending.
-    Formal output is written/read by fluxdep.io. Unmapped datasets and attributes
+    selects the two evidenced signal orders. The formal v3 session uses the
+    legacy group name, half line and period, with integer inferred from those
+    lines' historical half-period separation. Explicit unnamed_device/native
+    mark absent instrument metadata. Unused integer and reduced-flux arrays
+    stay in the companion. Square old axes stay located pending.
+    The v3 session codec writes and validates output. Unmapped data and attributes
     retain hierarchy/values/dtypes in spectrums.legacy.hdf5; consumed datasets with
     attrs become metadata-only groups there. Runtime does not read the companion.
-    Dry-run only plans; owned prepared/published hashes recover on resume. Any
-    unowned collision or source/destination hash change raises before overwrite.
+    Dry-run only plans. Resume requires matching ownership and hashes; the
+    publication checks the current v3 codec before linking or accepting output.
+    Incompatible output raises without publishing or rewriting it.
     """
     report = session.manifest.report
     source = report.source.result_path / SPECTRUM_PATH
@@ -252,12 +258,14 @@ def convert_processed_spectrums(session: MigrationSession) -> None:
     if plan.results:
 
         def build(path: Path) -> None:
-            dump_spectrums(str(path), plan.results)
-            load_spectrums(str(path))
+            save_fluxdep_session(str(path), FluxdepSession(spectrums=plan.results))
 
-        state = session.publish(source, target, operation="spectrums", build=build)
-        if not session.dry_run:
-            load_spectrums(str(target))
+        def validate(path: Path) -> None:
+            load_fluxdep_session(str(path))
+
+        state = session.publish(
+            source, target, operation="spectrums", build=build, validate=validate
+        )
         session.completed(state)
     if rows:
         state = session.publish(
@@ -278,6 +286,11 @@ def _report_projection(
     rows: list[tuple[tuple[str, ...], bool]],
 ) -> None:
     for keys, destination in plan.datasets.items():
+        reason = (
+            "Signal order follows historical axes and shape; no unit scaling"
+            if destination == "signals"
+            else "Transfer the native value without unit scaling"
+        )
         record_key_mapping(
             session,
             KeyMappingItem(
@@ -285,44 +298,47 @@ def _report_projection(
                 old_key=f"dataset:{keys!r}",
                 source_keys=keys,
                 new_file=target,
-                new_path="/".join(destination),
-                destination_keys=destination,
+                new_path=f"spectrums[{keys[0]!r}].{destination}",
                 action="value",
-                reason="Current spectrum mapping: offset=0.5-half/period, signed period unchanged; signal order follows unique shape and historical axis rules; no numeric unit conversion",
-            ),
-        )
-    for keys in plan.attributes:
-        record_key_mapping(
-            session,
-            KeyMappingItem(
-                old_file=source,
-                old_key=f"attribute:{keys!r}",
-                source_keys=keys,
-                new_file=target,
-                new_path="/".join(keys),
-                destination_keys=keys,
-                action="value",
-                reason="Supported type attribute retained unchanged",
+                reason=reason,
             ),
         )
     for name in plan.results:
-        destinations: list[tuple[str, ...]] = [(name, "device"), (name, "unit")]
-        if (name, "mA_c") in plan.datasets:
-            destinations.extend(
-                [(name, "spectrum", "fluxs"), (name, "points", "fluxs")]
-            )
-        for destination in destinations:
+        fields = {
+            "source": "Retain the legacy group name as the source identity",
+            "alignment.integer": "Historical integer line is half minus period / 2",
+            "device": "Unrecorded instrument identity: unnamed_device",
+            "unit": "Unrecorded instrument unit: native",
+        }
+        type_keys = (name, "type")
+        if type_keys in plan.attributes:
             record_key_mapping(
                 session,
                 KeyMappingItem(
                     old_file=source,
-                    old_key=f"derived:{destination!r}",
-                    source_keys=(name,),
+                    old_key=f"attribute:{type_keys!r}",
+                    source_keys=type_keys,
                     new_file=target,
-                    new_path="/".join(destination),
-                    destination_keys=destination,
+                    new_path=f"spectrums[{name!r}].spec_type",
                     action="value",
-                    reason="Legacy identity is unrecorded: device=unnamed_device and unit=native; historical fluxs=(mAs-mA_c)/period+0.5 uses values from the same group without unit scaling",
+                    reason="Retain the recorded spectrum type",
+                ),
+            )
+        else:
+            fields["spec_type"] = (
+                "Use the historical TwoTone default for unrecorded type"
+            )
+        for destination, reason in fields.items():
+            record_key_mapping(
+                session,
+                KeyMappingItem(
+                    old_file=source,
+                    old_key=f"derived:{(name, destination)!r}",
+                    source_keys=(name,) if destination == "source" else None,
+                    new_file=target,
+                    new_path=f"spectrums[{name!r}].{destination}",
+                    action="value",
+                    reason=reason,
                 ),
             )
     for keys, attribute in rows:
