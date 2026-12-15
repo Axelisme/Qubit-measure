@@ -139,15 +139,11 @@ class NativeSpectrumDialog(LoadDataDialog):
         except ValueError:
             self._preview_notice = "Not a 2D spectrum"
             return
-        device, frequency = source.axes[:2]
-        if transpose:
-            device, frequency = frequency, device
         self._set_preview(
             source,
-            np.asarray(device.values, dtype=np.float64),
-            np.asarray(frequency.values, dtype=np.float64),
+            projected.dev_values,
+            projected.freqs_mhz * 1e6,
             projected.signals,
-            transpose=transpose,
         )
         self._axis_button.setEnabled(True)
         self._device.setEnabled(True)
@@ -232,8 +228,6 @@ class NativeSpectrumDialog(LoadDataDialog):
         dev_values: NDArray[np.float64],
         freqs: NDArray[np.float64],
         signals: NDArray[np.complex128],
-        *,
-        transpose: bool = False,
     ) -> None:
         try:
             dev_values, freqs, signals = self._prepare_preview(
@@ -243,12 +237,7 @@ class NativeSpectrumDialog(LoadDataDialog):
             self._raw = None
             self._source_error = str(error)
             return
-        # The base renderer applies the display transpose to this stored grid.
-        self._raw = (
-            (signals.T, freqs, dev_values)
-            if transpose
-            else (signals, dev_values, freqs)
-        )
+        self._raw = signals, dev_values, freqs
         self._source_error = self._source_load_error(source)
 
     def _prepare_preview(

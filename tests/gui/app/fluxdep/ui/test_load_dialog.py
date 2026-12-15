@@ -93,8 +93,9 @@ def test_preview_axis_labels_follow_transpose_and_restore(
         "Frequency",
         "Device value (flux)",
     )
-    assert transposed.xlim == pytest.approx(original.ylim)
-    assert transposed.ylim == pytest.approx(original.xlim)
+    # The selected mapping assigns the file's inner axis to frequency.
+    assert transposed.xlim == pytest.approx(original.xlim)
+    assert transposed.ylim == pytest.approx(original.ylim)
 
     driver.click("Axis: X=Frequency, Y=Flux")
     assert driver.observe("Axis: X=Flux, Y=Frequency").checked is False
@@ -184,8 +185,9 @@ def test_swapped_labber_preview_validates_the_selected_trace_axis(
     driver.screenshot(evidence / "swapped-trimmed.png")
     assert driver.observe("OK").enabled
     axes = driver.plots().axes[0]
-    assert axes.xlim == pytest.approx((0.0, 1.0))
-    assert axes.ylim == pytest.approx((4e9, 5e9))
+    assert (axes.xlabel, axes.ylabel) == ("Frequency", "Device value (flux)")
+    assert axes.xlim == pytest.approx((4e9, 5e9))
+    assert axes.ylim == pytest.approx((0.0, 1.0))
     assert axes.image_limits == ((1.0, 4.0),)
 
     driver.click("Axis: X=Frequency, Y=Flux")

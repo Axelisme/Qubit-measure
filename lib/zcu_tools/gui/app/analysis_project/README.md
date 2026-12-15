@@ -29,7 +29,7 @@ GUI 還要處理路徑、選單和預設值。它先以 [`AnalysisEntry`](#analy
 
 ### 選擇原始光譜
 
-用 [Source 區](../../widgets/README.md#spectrum-load) 的 **File…** 選單檔，或用 **Folder…** 及 ◀ ▶ 預覽資料夾。Native 的資訊列顯示實驗名、point 和開始時間；Labber 顯示軸名與單位。兩個 app 分開記住關窗時的位置，只保存在記憶體。重新開啟時不讀取上次停留的譜，按 ▶ 繼續。
+用 [Source 區](../../widgets/README.md#spectrum-load) 的 **File…** 選單檔，或用 **Folder…** 及 ◀ ▶ 預覽資料夾。Native 的資訊列顯示實驗名、point 和開始時間；Labber 顯示軸名與單位。Labber 的 **Axis** 選定檔案中哪一軸是頻率。預覽、對齊參考線和載入都使用同一組軸角色。兩個 app 分開記住關窗時的位置，只保存在記憶體。重新開啟時不讀取上次停留的譜，按 ▶ 繼續。
 
 選了檔案不等於選了可供分析的二維譜。[`datafile.read_spectrum_source`](../../../datafile/README.md) 依檔頭回傳 `Container` 或 `LabberData`。宣告為 native 的檔案若讀取失敗，不改用 Labber。Native 的陣列與 metadata 來自同一個 `Container`。[`analysis.fluxdep.native`](../../../analysis/fluxdep/README.md) 負責把資料投影成 device-major 光譜，不推測 cfg 或容器布局。
 

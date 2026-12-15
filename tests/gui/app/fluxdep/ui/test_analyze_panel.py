@@ -39,6 +39,7 @@ from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
 from zcu_tools.gui.session.adapters.qt_progress_transport import QtProgressTransport
 from zcu_tools.gui.session.services.progress import ProgressService
+from zcu_tools.gui.widgets.spinbox import FiniteFloatSpinBox
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
@@ -183,7 +184,9 @@ def _search_group(widget: AnalyzePanelWidget) -> QGroupBox:
 
 def _bound_values(widget: AnalyzePanelWidget) -> list[float]:
     """EJ/EC/EL lower and upper bounds as the Search form shows them."""
-    return [box.value() for box in _search_group(widget).findChildren(QDoubleSpinBox)]
+    return [
+        box.value() for box in _search_group(widget).findChildren(FiniteFloatSpinBox)
+    ]
 
 
 def _preset_names(widget: AnalyzePanelWidget) -> list[str]:
@@ -548,7 +551,7 @@ def test_bounds_preset_names_the_preset_the_bounds_match(panel, search_database_
 
     _choose_preset(w, "integer")
     assert preset.currentText() == "integer"
-    ej_lo = _search_group(w).findChildren(QDoubleSpinBox)[0]
+    ej_lo = _search_group(w).findChildren(FiniteFloatSpinBox)[0]
     ej_lo.setValue(ej_lo.value() + 0.5)
     assert preset.currentText() == "custom", "an edited bound is no longer the preset"
     ej_lo.setValue(filled["integer"][0])

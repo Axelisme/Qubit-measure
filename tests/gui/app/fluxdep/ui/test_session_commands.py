@@ -11,8 +11,12 @@ import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QApplication
 from zcu_tools.analysis.flux import ComponentFluxContext
-from zcu_tools.analysis.fluxdep.models import NativePoints
-from zcu_tools.analysis.fluxdep.search import SearchQuality, TransitionResidual
+from zcu_tools.analysis.fluxdep.models import NativePoints, TransitionDict
+from zcu_tools.analysis.fluxdep.search import (
+    ParamBounds,
+    SearchQuality,
+    TransitionResidual,
+)
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     MergeParams,
     SourcePoints,
@@ -35,9 +39,11 @@ from zcu_tools.gui.session.services.progress import ProgressService
 from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.resources.fluxdep_session_file import (
     FluxdepAlignment,
+    FluxdepSearchSettings,
     FluxdepSession,
     FluxdepSpectrum,
     FluxdepTwoTonePick,
+    load_fluxdep_session,
     save_fluxdep_session,
 )
 
@@ -283,6 +289,42 @@ def _cancel_save_before_open(driver: ComponentDriver) -> None:
     driver.dialog("Save Fluxdep session").click("&Save")
     driver.dialog("Replace session?").click("Cancel")
     assert not driver.dialogs()
+
+
+def test_editing_reopened_search_database_preserves_exact_bounds(
+    qapp: QApplication, notebook_work: Path, tmp_path: Path, evidence: Path
+) -> None:
+    bounds = ParamBounds(EJ=(2.0004, 1001.0), EC=(0.2, 2.0), EL=(0.1, 2.0))
+    settings = FluxdepSearchSettings(
+        database=str(tmp_path / "first-db.h5"),
+        bounds=bounds,
+        transitions=TransitionDict(transitions=[(0, 1)]),
+    )
+    original = tmp_path / "precise-bounds.h5"
+    copy = tmp_path / "changed-database.h5"
+    replacement_db = tmp_path / "second-db.h5"
+    save_fluxdep_session(
+        str(original),
+        replace(load_fluxdep_session(str(notebook_work)), search_settings=settings),
+    )
+
+    with _window(qapp) as driver:
+        driver.click("Open…")
+        _pick_path(driver.dialog("Open Fluxdep session"), original, "&Open")
+        driver.select_tab("Fit")
+        driver.click(object_name="fluxdep.fit.stage.search")
+        driver.screenshot(evidence / "01-exact-search-bounds.png")
+        driver.enter_text(
+            value=str(replacement_db), object_name="fluxdep.fit.search_db"
+        )
+        driver.screenshot(evidence / "02-only-database-changed.png")
+        driver.click("Save…")
+        _pick_path(driver.dialog("Save Fluxdep session"), copy, "&Save")
+        assert driver.status().text == f"Saved {copy}"
+
+    assert load_fluxdep_session(str(copy)).search_settings == replace(
+        settings, database=str(replacement_db)
+    )
 
 
 def test_open_saves_unsearched_form_only_after_save_succeeds(

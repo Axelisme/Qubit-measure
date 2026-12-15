@@ -100,7 +100,7 @@ Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空�
 
 J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，`sample_f` 和 `r_f` 留空也能按 Search。加入 Mirror 時須填 `sample_f`，加入 Red 或 Blue sideband 時須填 `r_f`。
 
-Save 保存最近有效的 J4 表單設定，不用先 Search，也不清掉已有的 fit。Open 保留資料庫路徑、bounds、transitions 和需要的頻率。即使資料庫不在這台電腦，仍可開檔與查看 fit；按 Search 時才檢查該路徑。
+Save 保存最近有效的 J4 表單設定，不用先 Search，也不清掉已有的 fit。Open 保留資料庫路徑、bounds、transitions 和需要的頻率。搜尋界限還原時不捨入，改其他欄位也不改界限。即使資料庫不在這台電腦，仍可開檔與查看 fit；按 Search 時才檢查該路徑。
 
 `gui.app.fluxdep.database.read_fluxdep_database_info` 讀 search HDF5 的 ranges、參數表與 energies 維度。它不讀 energy values，也不建 search cache。這是 app 專用的 metadata reader，不是通用 datafile 容器，見 [ADR-0080](../../../../../docs/adr/0080-datafile-generic-container.md)。
 

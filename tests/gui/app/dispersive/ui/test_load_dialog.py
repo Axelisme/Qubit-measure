@@ -137,8 +137,9 @@ def test_transpose_toggle_flips_request(
             "Frequency",
             "Device value (flux)",
         )
-        assert transposed.xlim == pytest.approx(original.ylim)
-        assert transposed.ylim == pytest.approx(original.xlim)
+        # The selected mapping assigns the file's inner axis to frequency.
+        assert transposed.xlim == pytest.approx(original.xlim)
+        assert transposed.ylim == pytest.approx(original.ylim)
 
         driver.click("Axis: X=Frequency, Y=Flux")
         driver.screenshot(tmp_path / "restored.png")

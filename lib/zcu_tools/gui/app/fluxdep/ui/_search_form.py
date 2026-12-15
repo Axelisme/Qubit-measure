@@ -7,6 +7,7 @@ import os
 from PyQt6.QtCore import pyqtSignal
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
+    QAbstractSpinBox,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -28,6 +29,7 @@ from zcu_tools.gui.app.fluxdep.state import (
     transitions_need_sample_f,
 )
 from zcu_tools.gui.lifetime import LifetimeScope
+from zcu_tools.gui.widgets.spinbox import FiniteFloatSpinBox
 from zcu_tools.resources.fluxdep_session_file import FluxdepSearchSettings
 
 from .frequency_field import FrequencyField
@@ -55,7 +57,13 @@ def bound_spinbox(value: float, hi: float = 1000.0) -> QDoubleSpinBox:
     return box
 
 
-def bound_row(lo: QDoubleSpinBox, hi: QDoubleSpinBox) -> QWidget:
+def _search_bound(value: float) -> FiniteFloatSpinBox:
+    box = FiniteFloatSpinBox(single_step=0.1)
+    box.setValue(value)
+    return box
+
+
+def bound_row(lo: QAbstractSpinBox, hi: QAbstractSpinBox) -> QWidget:
     """Place a lower and upper bound in one form row, separated by a dash."""
     row = QHBoxLayout()
     row.setContentsMargins(0, 0, 0, 0)
@@ -105,9 +113,9 @@ class SearchSettingsForm(QGroupBox):
         self._scope.connect(self._preset.activated, self._on_preset_selected)
         form.addRow("Bounds preset", self._preset)
 
-        self._ej_lo, self._ej_hi = bound_spinbox(2.0), bound_spinbox(15.0)
-        self._ec_lo, self._ec_hi = bound_spinbox(0.2), bound_spinbox(2.0)
-        self._el_lo, self._el_hi = bound_spinbox(0.1), bound_spinbox(2.0)
+        self._ej_lo, self._ej_hi = _search_bound(2.0), _search_bound(15.0)
+        self._ec_lo, self._ec_hi = _search_bound(0.2), _search_bound(2.0)
+        self._el_lo, self._el_hi = _search_bound(0.1), _search_bound(2.0)
         form.addRow("EJ (GHz)", bound_row(self._ej_lo, self._ej_hi))
         form.addRow("EC (GHz)", bound_row(self._ec_lo, self._ec_hi))
         form.addRow("EL (GHz)", bound_row(self._el_lo, self._el_hi))
@@ -199,7 +207,7 @@ class SearchSettingsForm(QGroupBox):
         form.addRow("r_f (GHz)", self._r_f)
         form.addRow("sample_f (GHz)", self._sample_f)
 
-    def _bound_boxes(self) -> tuple[QDoubleSpinBox, ...]:
+    def _bound_boxes(self) -> tuple[FiniteFloatSpinBox, ...]:
         """The Search EJ/EC/EL lower and upper bound boxes, in that order."""
         return (
             self._ej_lo,
