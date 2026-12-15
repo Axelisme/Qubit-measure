@@ -302,13 +302,16 @@ constant scene still defaults to `floquet_period`, whose error stayed at
 
 The frozen [B2c scene](../../../tools/data/family_pareto/README.md#場景範圍)
 is a 413.996 ns F2 pulse on a 24-level model with 261 common-bath groups.
-In the migration's diagnostic run, both fixed and default routing selected
-`floquet_period`. Against the same independent reference, the largest final
-density-element error fell from 5.686e−3 at `c92439289` to 4.669e−8 at
-`0ebb73821`. Omitting transfer on the candidate restored the former error.
-Using up to 16 substeps per period on the old path did not materially change
-that error. This isolates the missing transfer in this input; it is not a whole-Run cost or
-a bound for other plateaus.
+The [formal pair](../../../tools/data/family_pareto/b6-floquet-period-evidence.json)
+used the same independent reference on one Colab CPU High-RAM VM. The
+largest final density-element error fell from 5.686e−3 at `15f1ba46a` to
+4.669e−8 at `cd997a1d3`, below the 2e−3 limit. Fixed and default routing
+both executed `floquet_period` and gave the same error at each revision.
+
+In the earlier diagnostic pair at `c92439289` and `0ebb73821`, omitting
+transfer on the candidate restored the old error. Using up to 16 substeps
+per period on the old path did not materially change it. That isolates the
+missing transfer in this input. It does not bound the error of other plateaus.
 
 #### Single-tone plateau full Run
 
