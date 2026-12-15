@@ -14,15 +14,10 @@ basis:
 
 ## 結論
 
-寫回題附當次分析的 PNG 和 MCP 暫存路徑。暫存圖保留到 MCP 服務關閉。Recipe 在收尾用既有 Save 保存正式產物並回傳收據。決策見 [ADR-0075](../adr/0075-agent-interface-layers.md#recipe-寫回審查圖)。
+2026-12-04，使用者選將給 agent 的審查圖和正式產物分開保存。MCP 保留當次分析的審查 PNG 和暫存路徑直到服務關閉；正式產物仍於 recipe 收尾 Save。現行保存分工見 [ADR-0075〈Recipe 寫回審查圖〉](../adr/0075-agent-interface-layers.md#recipe-寫回審查圖)；首次回覆如何附 PNG、`question.evidence.figures` 如何列出路徑，以及正式 Save 的 `result_superseded` 拒絕條件見 [Measure MCP〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。
 
-## 問題
+## 為什麼分開保存
 
-原本寫回題用正式 Save 取得 PNG 路徑。保存單位是整個分析 artifact，會同時輸出分析 JSON 和圖。Recipe 收尾 Save All 時再寫一遍。同一 Run 重做分析時也可能覆寫之前審查題引用的路徑。
+舊寫回題用正式 Save 取圖路徑。保存單位是整個分析 artifact，會連分析 JSON 一起寫；收尾 Save All 又寫一次。同一 Run 若重做分析，也可能覆蓋之前題目引用的圖。
 
-## 考慮過的選項
-
-- 收尾只保存還沒存妥或已有變更的 artifact。這需要判斷各分析來源及保存狀態，部分失敗時也要定義再次寫入的範圍。
-- 分開保存審查預覽與正式產物。預覽指向當次決策依據，正式 Save 仍處理當時 Run 的產物與逐檔結果。
-
-使用者說「這樣有點複雜了，我傾向給agent看的圖與之後實際存的圖分開儲存」，並確認 MCP 服務關閉前保留暫存圖。沿用先前裁定的首次交付附圖、路徑及遇到圖錯誤就報錯，見 [寫回題的分析證據與選擇](2026-12-03-recipe-writeback-review.md)。
+曾考慮收尾只保存尚未存妥、或已變更的 artifact。這要辨識每份分析的來源與保存狀態，還要定義部分失敗後哪些檔案重寫。使用者選較直接的分工：預覽留住當次決策所看證據，正式 Save 照舊保存 Run 的產物，不改[前一天對證據交付的選擇](2026-12-03-recipe-writeback-review.md#為什麼問題要帶證據)。這次沒有說重分析後正式存下的圖一定與審查圖相同；固定的是[收尾固定的 Run 與收據歸屬](2026-12-04-recipe-run-save-scope.md)。

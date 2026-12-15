@@ -14,20 +14,16 @@ basis:
 
 ## 結論
 
-Recipe 需要 agent 判斷時，`ask_writeback` 將候選、當次 adapter 分析結果及圖路徑放在同一題。首次回覆附上 PNG。回答用 `selections` 逐筆採用候選或附覆寫，省略的候選略過。實際寫回由 recipe 交給 GUI owner。
+2026-12-03，使用者選擇在需要 agent 判斷的寫回題中一起提供候選、當次 adapter 分析結果和圖路徑，同一題首次送達時附 PNG。答案用 `selections` 逐筆採用或覆寫，未選者略過；回答本身不寫入，recipe 另交 GUI owner 提交。審查圖為什麼不再從正式 Save 取、暫存到何時，見[審查圖與正式存檔](2026-12-04-recipe-review-figures.md)。
 
-## 問題
+## 為什麼問題要帶證據
 
-Single fluxonium 模擬校準中，寫回題只提供候選。Agent 要另外查完整 status 才能核對分析條件、誤差和診斷。單輪 Ramsey 模擬 Run `20261203T082001Z-7a20be` 以 `f38c8a925` 為基準，在 0 A 設定掃描 0–140 µs，141 點，每點 550 shots，1 round，正向相位斜率 0.065 fringes/step。最後一點實際採樣在 139.974 µs，擬合 T₂* 約 155 µs。這次短窗用於核對頻率，採用衰減估計前需要補量。T₁ 初掃的圖也顯示尾端尚在衰減，影響是否採用該次數值。
+Single fluxonium 模擬校準時，寫回題只列候選，agent 要另外查完整 status 才能核對條件、誤差與診斷。在基準 `f38c8a925` 的單輪 Ramsey 模擬 Run `20261203T082001Z-7a20be`，設定為 0 A，掃描 0–140 µs、141 點、每點 550 shots、1 round，正向相位斜率 0.065 fringes/step。末點實際在 139.974 µs，擬合 T₂* 約 155 µs。短窗是為核對頻率；若要採用衰減估計，還要補量。T₁ 初掃的圖也顯示尾端仍在衰減，影響該次數值是否採用。本文未收這兩次的原始圖、最終選擇或補量條件。
 
-## 考慮過的選項
+使用者確認由 adapter 決定分析的欄位、格式與單位，首版不另做一套。曾考慮只給圖名或路徑，最後選首次附圖也給路徑，讓 agent 能先看曲線再採用數字。分析與圖跟當時的 Run、stage、operation 一起固定。實驗若不需 agent 決定，recipe 就不問；存圖失敗直接報錯。
 
-- 每筆回傳 ID，以及是否需要覆寫。使用者提出「第一個寫回，第二個覆寫成某個值寫回，第三個不要寫回」，確認參數值與 module Form 欄位可以在同一題選擇。對保留完整 `items` 答法回覆「不要，我傾向一律不兼容舊邏輯來減少維護難度。」
-- 由 adapter 決定分析結果的內容與格式。使用者問「這應該是gui adpater決定內容與格式吧？」並同意第一版直接使用 adapter 現有輸出。
-- 一開始考慮只帶圖名或保存路徑。使用者指出「是否要總是傳圖，因為數值會騙人，圖不會」，確認每道題首次附圖並給路徑。
+## 逐筆選擇與提交
 
-## 邊界
+使用者要同一題能採用第一筆、改值採用第二筆、略過第三筆；參數值和 module Form 欄位都可覆寫。使用者傾向不相容舊邏輯，以減少維護負擔，因此沒保留完整 `items` 的舊答法。提交沿用既有 GUI owner；等答時草稿可繼續編輯，當下草稿如何驗證與寫入，見 [ADR-0075〈Captured writeback acceptance〉](../adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
 
-是否提問仍由 recipe 決定。使用者說「這個實驗本來就不用agent決定什麼，那就連ask都不用，如果需要那就要問」，並就存圖失敗確認「簡單就好，比如就讓他報錯」。分析與圖按 Run、分析階段和 operation 綁定，框架沿用 adapter 的量測欄位和單位。
-
-既有 owner 每次提交核對當下草稿，確認候選編輯後依 pane 順序寫入。保留已確認的成功項目與原錯誤。寫回 helper 的呼叫契約見 [Measure MCP](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。
+之後的[草稿工具裁定〈寫回的 edits〉](2026-12-15-agent-draft-tools.md#寫回的-edits)只換 module 編輯格式，保留在同一題選擇兼覆寫。取圖與存圖的責任見 [ADR-0075〈Recipe 寫回審查圖〉](../adr/0075-agent-interface-layers.md#recipe-寫回審查圖)；查首次交付的證據欄位、單筆答案格式與提交，見 [Measure MCP〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。

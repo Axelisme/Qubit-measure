@@ -6,36 +6,36 @@
 
 ## Agent 介面
 
-- 2026-10-12 [QCA 作為前端的可行性評估](2026-10-12-qca-frontend-evaluation.md)：QCA 不取代 measure-gui MCP，只借鏡規劃判準與校準 VLM 判圖。
-- 2026-10-12 [Agent 介面分層的推導](2026-10-12-agent-interface-layers.md)：自動化往下推，agent 只在宣告的判斷交接處介入，決策見 [ADR-0075](../adr/0075-agent-interface-layers.md)。
-- 2026-10-12 [fluxdep MCP 的定位與介面重設計](2026-10-12-fluxdep-mcp-design.md)：介面設計。記錄依 agent 決策點組裝 RPC 與證據圖的舊設計，已由 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)取代。
-- 2026-10-16 [Recipe 與 workflow 的協作模型：generator、阻塞函式或 async](2026-10-16-recipe-workflow-yield-vs-async.md)：Generator 的歷史選項已由 [ADR-0062](../adr/0062-experiment-workflow.md) 與 [ADR-0075](../adr/0075-agent-interface-layers.md) 的 async 契約取代。
-- 2026-10-21 [Recipe 接口重設計](2026-10-21-recipe-interface-redesign.md)：記錄 Wait／Ask 引擎與有型別 recipe 入口的歷史設計，現行作者介面見 [ADR-0075](../adr/0075-agent-interface-layers.md)。
+- 2026-10-12 [QCA 作為前端的可行性評估](2026-10-12-qca-frontend-evaluation.md)：外部工具評估。當時不採用 QCA 前端，只留下事前約定判準與用校準 VLM 複核圖兩個待評估方向。
+- 2026-10-12 [Agent 介面分層的推導](2026-10-12-agent-interface-layers.md)：介入點。當時保留讓 agent 自行分步操作的低層入口，將高層流程的判斷交接交給腳本作者；現行起始層與降層順序見 [ADR-0075〈選層〉](../adr/0075-agent-interface-layers.md#選層)。
+- 2026-10-12 [Fluxdep MCP 的定位與介面重設計](2026-10-12-fluxdep-mcp-design.md)：介面設計。當時按六個判斷點組裝 RPC 和證據圖，也留下 MCP 共通原則的取捨；遠端入口後由 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md#l3-跨實驗整合分析) 的檔案分析取代。
+- 2026-10-16 [Recipe 與 workflow 的協作模型：generator、阻塞函式或 async](2026-10-16-recipe-workflow-yield-vs-async.md)：協作語法。當時選有型別的 `yield from` helper，後改用 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md#async-協作與控制命令) 的 coroutine。
+- 2026-10-21 [Recipe 介面重設計](2026-10-21-recipe-interface-redesign.md)：作者介面。當時把 GUI 操作與驅動引擎分開，讓作者自訂輸入和報告；generator 介面後改為 [ADR-0075 的 async 契約](../adr/0075-agent-interface-layers.md#async-協作與控制命令)。
 - 2026-10-21 [三角色協定：Wait／Ask／Signal](2026-10-21-three-role-protocol.md)：協作協定。當時讓 recipe 與 workflow 共用 generator 協定、不合併 driver，後改用 [ADR-0062 的 workflow operation](../adr/0062-experiment-workflow.md#一個-run-的-operation)與 [ADR-0075 的 async 協作](../adr/0075-agent-interface-layers.md#async-協作與控制命令)。
-- 2026-10-21 [Workflow 定位、承載與執行基底](2026-10-21-workflow-positioning-and-hosting.md)：Recipe 操作 GUI tab，workflow 跑實驗核心並由 measure-gui 承載，現行分工見 [ADR-0062](../adr/0062-experiment-workflow.md) 與 [ADR-0075](../adr/0075-agent-interface-layers.md)。
-- 2026-10-22 [Workflow 改為單一 generator：取消、Signal、step 模型與回退](2026-10-22-workflow-single-generator.md)：單一 generator 與 Pause／Resume 的歷史設計已由 [ADR-0062](../adr/0062-experiment-workflow.md) 與 [ADR-0075](../adr/0075-agent-interface-layers.md) 取代。
-- 2026-10-22 [中斷 scope 成為顯式的 core 契約](2026-10-22-explicit-scope-contract.md)：中斷由顯式 Scope 區分目標並保證作用域，決策見 [ADR-0075](../adr/0075-agent-interface-layers.md)。
-- 2026-11-19 [Recipe 的寫回 helper 與 ask 原語](2026-11-19-recipe-ask-helpers.md)：原語與 helper。通用契約只有 ask 與正常結束；寫回 helper 依 stage 出題，原則見 [ADR-0075](../adr/0075-agent-interface-layers.md#通用契約只有-ask-與正常結束)。
-- 2026-11-20 [Agent 只用 logical cfg 路徑；recipe overrides 支援 value、select、command](2026-11-20-logical-cfg-paths-and-overrides.md)：介面收窄。Agent 只看 logical 路徑，canonical 方法改 internal；overrides 由各 recipe 宣告，決策見 [ADR-0068](../adr/0068-remote-transport.md) 與 [ADR-0075](../adr/0075-agent-interface-layers.md)。
-- 2026-11-20 [Recipe 報告與執行進度](2026-11-20-recipe-report-polish.md)：介面回報。轉出 owner 的 fit quality 與 STIRAP 網格峰值；取數中的 execution 顯示 Run 進度。
-- 2026-11-20 [Two-qubit MCP recipes 的首版範圍與輸入](2026-11-20-two-qubit-recipes.md)：介面設計。首版選七個實驗，每個 recipe 跑一輪，由各 recipe 宣告 Open／Reset 欄位。
-- 2026-11-20 [fluxdep GUI 跟隨 agent 操作](2026-11-20-fluxdep-gui-follows-agent.md)：顯示跟隨。記錄遠端操作切換畫面的舊設計，已由 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)取代。
-- 2026-12-03 [Recipe 寫回題的分析證據與選擇](2026-12-03-recipe-writeback-review.md) 記錄逐筆覆寫、adapter 證據、PNG 交付和存圖錯誤的取捨。
-- 2026-12-03 [Recipe 交接的等待預算](2026-12-03-recipe-handoff-wait.md) 記錄啟動、回答、互動完成的等待邊界與工具命名。
-- 2026-12-04 [Recipe 審查圖與正式存檔](2026-12-04-recipe-review-figures.md)：保存時機。審查圖隨 MCP 服務保留，正式產物由 recipe 收尾保存。
-- 2026-12-04 [Recipe 固定 Run 的收尾與保存收據](2026-12-04-recipe-run-save-scope.md) 記錄收尾區塊固定的來源、收據歸屬及雙重失敗診斷。
-- 2026-12-05 [Agent 只用檔案改持久文件，路徑參數改用陣列](2026-12-05-agent-edit-contract.md)：刪除或收窄。移除 parameters、library、aliases 的 RPC 寫入，範本改成唯讀 render；snapshot 與 overrides 的路徑改成陣列。決策見 [ADR-0075](../adr/0075-agent-interface-layers.md#agent-編輯規則)。
-- 2026-12-15 [Agent 讀寫 GUI 草稿共用三個工具](2026-12-15-agent-draft-tools.md)：刪除或收窄。Tab、workflow 與寫回的草稿讀寫改用 `draft_read`、`draft_describe`、`draft_edit`，路徑與回覆的 `input` 都不含包裝層。決策見 [ADR-0075](../adr/0075-agent-interface-layers.md#agent-草稿工具)。
+- 2026-10-21 [Workflow 定位、承載與執行基底](2026-10-21-workflow-positioning-and-hosting.md)：執行分工。當時選由 measure-gui 承載 workflow、Engine 跑實驗；原定與 core 並列的 helper 後改回 workflow 目錄。
+- 2026-10-22 [Workflow 改為單一 generator：取消、Signal、step 模型與回退](2026-10-22-workflow-single-generator.md)：協作協定。當時刪除 Signal 與 step 模型；同日又改用 [ADR-0075 的 async 契約](../adr/0075-agent-interface-layers.md#async-協作與控制命令)。
+- 2026-10-22 [中斷 scope 成為顯式的 core 契約](2026-10-22-explicit-scope-contract.md)：停止範圍。當時讓作者顯式傳 Scope，並用 `with`、`for` 決定壽命。
+- 2026-11-19 [Recipe 的寫回 helper 與 ask 原語](2026-11-19-recipe-ask-helpers.md)：提問。當時為 GE 兩個分析階段各問一次寫回，沒有新增協作原語。
+- 2026-11-20 [Agent 只用 logical cfg 路徑；recipe overrides 支援 value、select、command](2026-11-20-logical-cfg-paths-and-overrides.md)：路徑與操作。當時收窄 tab 方法，並為 recipe 啟動輸入的 overrides 定操作種類，暫留的 `tab.get_cfg` 整表診斷例外後由 [`draft_read`](2026-12-15-agent-draft-tools.md#tabget_cfg-的例外)接手。
+- 2026-11-20 [Recipe 報告與執行進度](2026-11-20-recipe-report-polish.md)：介面回報。當時選在 recipe 報告轉出擬合診斷和 STIRAP 網格峰值，並將 Run 進度投影到 execution。
+- 2026-11-20 [Two-qubit MCP recipes 的首版範圍與輸入](2026-11-20-two-qubit-recipes.md)：首版範圍。當時選七個單輪 recipe，由作者宣告開 tab 欄位，agent 判斷下一輪。
+- 2026-11-20 [Fluxdep GUI 跟隨 agent 操作](2026-11-20-fluxdep-gui-follows-agent.md)：顯示跟隨。當時讓成功的遠端操作切換譜與頁面；該入口後由 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md#l3-跨實驗整合分析) 的檔案分析取代。
+- 2026-12-03 [Recipe 寫回題的分析證據與選擇](2026-12-03-recipe-writeback-review.md)：分析證據。當時決定寫回題首次送達附當次分析產生的 PNG，並在同一題逐筆選擇或覆寫。
+- 2026-12-03 [Recipe 交接的等待預算](2026-12-03-recipe-handoff-wait.md)：等待行為。當時選讓啟動、回答、互動完成採同一種逐次呼叫的等待機制，期滿不停止腳本。
+- 2026-12-04 [Recipe 審查圖與正式存檔](2026-12-04-recipe-review-figures.md)：保存時機。當時選將審查 PNG 暫存到 MCP 關閉，與正式 Run 產物另存。
+- 2026-12-04 [Recipe 固定 Run 的收尾與保存收據](2026-12-04-recipe-run-save-scope.md)：保存來源。當時選由進入收尾區塊時的 Run 持有 handle 和收據。
+- 2026-12-05 [Agent 只用檔案改持久文件，路徑參數改用陣列](2026-12-05-agent-edit-contract.md)：介面收窄。當時刪除持久文件的 RPC 寫入，並讓 snapshot 與 recipe overrides 改用陣列路徑。
+- 2026-12-15 [Agent 讀寫 GUI 草稿共用三個工具](2026-12-15-agent-draft-tools.md)：草稿介面。當時統一三類草稿的工具和路徑，另記哪些整合細節未經使用者覆核。
 
-- 2026-12-03 [Measure 具名視窗的遠端開啟與取圖](2026-12-03-measure-named-dialogs.md)：介面擴充。由同一份 GUI 名單開窗與取圖，Predictor 在 Remote 下可看不可改。見 [ADR-0068](../adr/0068-remote-transport.md#measure-具名視窗) 與 [ADR-0070](../adr/0070-control-identity.md#measure-predictor)。
+- 2026-12-03 [Measure 具名視窗的遠端開啟與取圖](2026-12-03-measure-named-dialogs.md)：具名視窗。當時以同一份 GUI 名單處理明確開窗請求與取圖，並限制 Predictor 在 Remote 時的本機操作。
 
 ## 模擬量測環境
 
 - 2026-12-13 [Floquet k=0 的實際狀態誤差上界](2026-12-13-floquet-state-bound.md)：有限諧波推導。試作用保留 density 界住省略浴與 probe 諧波的誤差，另開一條放行而不取代舊路徑。
 - 2026-12-06 [Secular 浴保留旁觀 qubit 的相干轉移](2026-12-06-secular-coherence-transfer.md)：物理模型。共同跳躍取代逐對分跳。首批產品路徑只收無驅動 `t4`；獨立參考解另含有驅動場景。
-- 2026-12-04 [原生 QICK 使用同一條模擬路徑](2026-12-04-native-qick-simulation-boundary.md)：模組邊界。使用者選擇用既有 `zcu-tools` 的環境工廠和 mixin，共用編譯資料流，不另拆套件或把模擬來源放進 Run。
+- 2026-12-04 [原生 QICK 使用同一條模擬路徑](2026-12-04-native-qick-simulation-boundary.md)：模組邊界。使用者要求模擬能獨立使用，接受安裝 `zcu-tools` 與工廠、mixin 兩個接點。原生 QICK 共用編譯資料流，不另拆套件，也不把模擬來源放進 Run。
 
-- 2026-11-24 [ADC raw 停線只放行一次 flat 跳轉試驗](2026-11-24-adc-raw-flat-jump-exception.md)：停線例外。只准試一次兩態基線優化：原模型多於兩態的 integrated raw 不回 trace、全為 flat 且有跳轉才適用；試驗通過後使用者同日追認，其他停線不變。
+- 2026-11-24 [ADC raw 停線只放行一次 flat 跳轉試驗](2026-11-24-adc-raw-flat-jump-exception.md)：停線例外。只准試一次兩態基線優化：原模型多於兩態的 integrated raw 不回 trace、全為 flat 且有跳轉才適用；試驗通過後使用者同日追認，另撤回一般停線。
 - 2026-11-23 [同頻多線在 Evolution 的表示](2026-11-23-same-carrier-merge.md)：模擬器路由。當時保留原 slot 對照，只合併同載波同形線；異形原型未通過誤差檢查。
 - 2026-11-23 [模擬器優化嘗試記在哪裡](2026-11-23-simulator-attempts-log.md)：文件組織。使用者選擇另設[嘗試索引](../simulator-attempts/INDEX.md)、一次嘗試一檔，首批補登舊做法。
 - 2026-11-23 [FTF multitone sampled RWA 探針的快取壽命](2026-11-23-ftf-rwa-probe-memo.md)：快取壽命。使用者准同一次 FTF preparation 重用精確的探針證明，各次 evolve 仍獨立執行。
@@ -43,7 +43,7 @@
 - 2026-11-22 [舊實測數字當現況](2026-11-22-stale-measured-numbers.md)：量測新鮮度。舊數字曾誤導派工；當時修了引用與 telemetry，未到階段記為 `null`、實測零留原值；另見[現行量測引用規則](../documentation.md#實測數字)。
 - 2026-11-22 [模擬器接收雜訊只保留等向設定](2026-11-22-isotropic-receiver-noise.md)：收窄模型設定。使用者以每個 receiver 的單一 PSD 取代 2×2 矩陣，維持等向假設。
 - 2026-11-22 [FTF 樣板的 projective floor](2026-11-22-ftf-projection-weight-floor.md)：精度取捨。使用者在 11-21 只把樣板 floor 由 `1e-9` 改為 `1e-5`；舊 history 的 `chain/amp_rabi` 原表單首點缺參考解；Markov 用同模型的兩種 floor 對照，舊例外不再適用。
-- 2026-11-22 [ADC raw plan 由誰持有](2026-11-22-adc-raw-plan-acquire-owner.md)：快取歸屬。Designer 讓 ADC 擁有 plan 與鍵，FTF 和 standalone single 各自用 acquire session 管壽命，換 batch 或結束就退役。
+- 2026-11-22 [ADC raw plan 由誰持有](2026-11-22-adc-raw-plan-acquire-owner.md)：快取歸屬。Designer 讓 ADC 擁有 plan 與鍵，FTF 和 standalone single 各自用 acquire session 管壽命，換 batch 或結束就退役；使用者同日覆核接受。
 - 2026-11-22 [FTF projective 從真空續演化並改用 Markov chain](2026-11-22-ftf-projective-markov.md)：表示與資料格式。新路徑投影後從真空續算，同點、同層、同 DC 態共用一列。`e602f0dc6` 的獨立數值對照在 floor `0` 與 `1e-5` 都只有 41／75 個 key 獨立驗證通過，不含跨版分類與 compact 統計。
 - 2026-11-22 [模擬器的時間門檻與驗證成本](2026-11-22-simulator-speed-first-verification.md)：速度與精度。當時優先守整次核心 180 秒、先做局部驗證；隔日[掃描與逐次評估改按點](2026-11-23-simulator-speed-per-point.md)，無軸 shots 仍按整次；精度與驗證取捨未變。
 - 2026-11-22 [牆鐘工具的 worker 數與量測範圍](2026-11-22-wall-time-worker-policy.md)：量測條件。CLI 保留單 worker 預設，當時以非排他 CPU slot 仿照 GUI 的 worker 數，不是 GUI 實測或配對加速證據。
@@ -51,11 +51,11 @@
 - 2026-11-21 [Projective 腔場改走 ADC flat span 合併解](2026-11-21-projective-span-reuse.md)：快取歸屬。當時 projective 接上 [MIST 已用的](2026-11-21-mist-cavity-reuse.md) ADC flat span 合併解；舊 history 的三個前綴只驗數值與計數；[Markov](2026-11-22-ftf-projective-markov.md)接替逐 history 帶場續算，未撤掉 ADC 合併解。
 
 - 2026-11-21 [FTF Stop：合作式檢查點與取消傳輸](2026-11-21-ftf-stop-checkpoints.md)：停止與取消。使用者選合作查詢，以相鄰檢查點相隔不超過 5 秒為設計目標；離線取證未證明 GUI 路徑達標。
-- 2026-11-21 [當輪必需 raw 的取消檢查與發佈](2026-11-21-required-raw-stop-publication.md)：取消與發佈。Designer 代裁讓 SoC 在當輪必需 raw 驗證成功及通過最後取消查詢後才計入當輪，不代表 5 秒已達標。
+- 2026-11-21 [當輪必需 raw 的取消檢查與發佈](2026-11-21-required-raw-stop-publication.md)：取消與發佈。Designer 代裁讓 SoC 在當輪必需 raw 驗證成功及通過最後取消查詢後才計入當輪，使用者隔日覆核接受；這不代表 5 秒已達標。
 
 - 2026-11-21 [FTF 合法讀出時序的 ADC image、drive admission 與到達時間缺口（部分已取代）](2026-11-21-ftf-legal-readout-timing.md)：時序邊界。舊 raw 同餘解調由[編譯拒絕](2026-11-21-raw-adc-word-reject.md)接替，[裝置時間配對](2026-11-21-ftf-readout-device-time-pairing.md)移除在途守門；具名 ADC image、純 drive DAC 另行宣告、整份範本無讀出脈衝時的 receiver-only 輸出都保留。
 - 2026-11-21 [FTF 讀出窗依裝置時間配對](2026-11-21-ftf-readout-device-time-pairing.md)：事件時序。當時將 ADC 觀察窗換到裝置時間，逐窗配對相交 block，取最後一個為 owner；跨投影仍用同一 owner 態，不切窗。
-- 2026-11-21 [同 owner 的讀出窗共用脈衝歷史](2026-11-21-shared-owner-readout-membership.md)：事件成員。Designer 代裁同點、同 ADC、同 owner block 的有場事件取各窗相交 block 的 pulse 聯集，不重判逐窗 owner；使用者未覆核。
+- 2026-11-21 [同 owner 的讀出窗共用脈衝歷史](2026-11-21-shared-owner-readout-membership.md)：事件成員。Designer 代裁同點、同 ADC、同 owner block 的有場事件取各窗相交 block 的 pulse 聯集，不重判逐窗 owner；後續依使用者的保留成本條件維持此做法。
 
 - 2026-11-21 [raw ADC 頻率字改成編譯時拒絕](2026-11-21-raw-adc-word-reject.md)：收窄編譯範圍。使用者改為拒絕窗首生效的無具名來源 raw 字，移除 DDS 同餘解調與選路。
 
@@ -296,6 +296,7 @@
 - 2026-12-01 [Checkout 的資料連結與傳輸共用 prefix](2026-12-01-labdata-checkout-prefix.md)：設定流程。`setup` 和 `link` 共用保存流程，`status` 只讀設定。
 - 2026-12-02 [Results Browser 資料根連結](2026-12-02-results-browser-linked-data-roots.md)：索引來源。只在設定的資料根接受目錄連結；`Database` 改指後舊索引拒絕讀檔與 Open。
 - 2026-12-05 [一個 library gate 保存兩路 CZ 與 local Z](2026-12-05-cz-gate-module.md)：資料格式。Coupler 用一個 slot 選擇可播放的 gate，整筆保存兩支 inline pulse 和 local Z correction。
+- 2026-12-14 [LabData 雙向同步的六組取捨](2026-12-14-labdata-bisync-rules.md)：同步政策。保留 `bisync` 命令名，改由套件比對變動，首次同步不用初始化。同一台電腦同一對根的重疊範圍共用紀錄，衝突由人處理，刪除預設確認。正文也比較寫入偵測、完整列舉時機與執行鎖的邊界。
 
 ## 量測策略
 

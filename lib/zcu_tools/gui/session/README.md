@@ -106,7 +106,7 @@ Types、events、operation handles、ports、state、pbar_host 和 control facet
 
 #### Operation 的 lease 與取消
 
-`zcu_tools.gui.session.hardware_gate.RunBlocksHardwareGate` 按 wire 字串比對 session 的 `OperationKind` 和 app 的 RUN kind。RUN 擋 RUN、SoC 和 device mutations；device mutations 按 resource ID 互斥；SoC connect 擋 RUN 和 SoC connect。App gate 只保留自身 kind/policy 邊界。Lease 記 captured origin、human note 和 monotonic start，在 register/release 發 `GateChangedPayload`；`snapshot()` 只投影 active duration，不露 raw epoch。
+`zcu_tools.gui.session.hardware_gate.RunBlocksHardwareGate` 按 wire 字串比對 session 的 `OperationKind` 和 app 的 RUN kind。RUN 擋 RUN、SoC 和 device mutations；device mutations 按 resource ID 互斥；SoC connect 擋 RUN 和 SoC connect。App gate 只保留自身 kind/policy 邊界。佔用欄位、投影與通知時機見 [ADR-0066〈Hardware gate presence〉](../../../../docs/adr/0066-operation-lifecycle.md#hardware-gate-presence)。
 
 `zcu_tools.gui.session.operation_runner.OperationRunner` 不認領域 kind。Owner 經 `OperationSpec` 交政策；runner 依序 ensure admission、create handle、register lease、建 progress、submit、settle。Run、Analyze、device 和 SoC connect 走同一機制。`open_lease` 交可跨 callback 保存的 token、settle、origin，`inline` 包同步 lexical body。Lease 不常駐 ambient origin，callback 執行時才進 captured origin。Terminal policy callback 例外記 log 並 settle failed。Cleanup 分別 best effort 丟 progress、settle handle、release exclusion。再次呼叫同一 closure 記錯並 no-op。
 
@@ -243,4 +243,4 @@ Qt-free `PredictorTrial` 保 model、能量草稿、可選 frame、offset、裝�
 
 Measure registry 啟用 `predictor.json` user cache。`zcu_tools.gui.session.predictor_cache` 擁有既有 `PredictorSnapshot` v2 與 codec。Trial snapshot／restore 保存與替換 model、nullable 能量、可選 frame、已知 native 值與所選軸；匯出的 PredictorFile 只有能量和 frame，不知道來源。Dialog 協調控件、`SingleFileCaretaker` 與另存 I/O。只有可寫且草稿可解析才保存，唯讀關窗或非法草稿不覆蓋舊 cache。Standalone 以 `enable_parameter_cache(cache_dir=...)` 啟用隔離 cache 並立即還原。壞或舊 cache 回空 trial 和錯誤，不遷移、不讀寫 component `DocumentStore`。
 
-上位設計見 ADR-0002、ADR-0063、ADR-0064、ADR-0065、ADR-0066、ADR-0067、ADR-0068、ADR-0072、ADR-0076、ADR-0079、ADR-0081。
+上位設計見 ADR-0088、ADR-0063、ADR-0064、ADR-0065、ADR-0066、ADR-0067、ADR-0068、ADR-0072、ADR-0076、ADR-0079、ADR-0081。

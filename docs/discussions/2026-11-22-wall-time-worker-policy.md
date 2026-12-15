@@ -17,7 +17,7 @@ basis:
 
 ## 結論
 
-2026-11-22，designer 保留 CLI 的單 worker 預設，量慢實驗子集時用 `--workers` 明示值。這批採非排他 runner，只仿照 GUI 的 worker 數策略，不複製完整 GUI 條件。以 runner 分到的 CPU slot 套用當時 GUI 的 `max(1, CPU 數 − 1)`，四核 slot 用三個 workers。Runner 收據記 payload 參數與 CPU affinity，供核對該批及續跑條件。續跑參數見 [Tools README〈實驗 Run 牆鐘〉](../../tools/README.md#實驗-run-牆鐘)。
+2026-11-22，designer 為估計操作員的等待時間，量慢實驗子集時用 `--workers` 明示值，CLI 仍預設單 worker。這批採非排他 runner，只仿照 GUI 的 worker 數策略，不複製完整 GUI 條件。以 runner 分到的 CPU slot 套用當時 GUI 的 `max(1, CPU 數 − 1)`，四核 slot 用三個 workers。Runner 收據記 payload 參數與 CPU affinity，供核對該批及續跑條件。續跑參數見 [Tools README〈實驗 Run 牆鐘〉](../../tools/README.md#實驗-run-牆鐘)。
 
 ## 為什麼不沿用首表當 GUI 估計
 

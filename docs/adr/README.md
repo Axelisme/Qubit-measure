@@ -28,10 +28,8 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 ## Concurrency / Lifecycle
 
-- [0001 — Domain guard 與 Lease 分離](0001-permit-lease-typed-guard.md)：Domain guard 與 lease 的責任分界；typed Permit proof 已由 [ADR-0066](0066-operation-lifecycle.md#問題與決策) 取代。
-- [0002 — Version table + off-main handler](0002-version-table-async-handle-off-main.md)：資源版本表與 RPC off-main handler；handle 舊模型已由 [ADR-0066](0066-operation-lifecycle.md#問題與決策) 取代。
-- [0053 — Owner scheduler 與 gate presence](0053-owner-scheduler-and-gate-presence.md)：Owner scheduler、State guard、completion facts 與 gate presence。
-- [0066 — Operation 執行、取消與關閉](0066-operation-lifecycle.md)：Operation admission、lease、取消、完成、shutdown 與 disconnect 的責任分界。
+- [0066 — Operation 的放行、終局與關閉](0066-operation-lifecycle.md)：Admission、硬體互斥與佔用、終局、取消及 shutdown 的責任分界。
+- [0088 — GUI State 的 owner 序列與資源版本](0088-gui-state-owner-and-versions.md)：Owner scheduler 如何交回背景結果，以及 State 在哪裡推進各資源的版本。
 
 ## GUI Service Architecture
 
@@ -162,14 +160,17 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 - [模擬環境、FTF preset 與參數檔](draft/simulation-environments.md)：模擬環境與 FTF preset 的草稿及歷史驗證範圍，compiler owner 見 [[0083]]。
 - [共用耗散的遷移契約](draft/evolution-routing-and-bath.md)：尚未完成的共用 bath owner。現行選路與 guard 契約見 [[0078]]。
-- [GUI 事件收合](draft/remote-event-coalescing.md)：GUI 訂閱端依 payload type 與 tab 的 per-tick 收合尚未落實；cfg 表單 snapshot 收合已實作。
-- [Operation 關閉與 disconnect](draft/operation-lifecycle-boundaries.md)：shutdown 期限、無 handle 背景工作與 GUI device/factory owner 的未落實目標。
+- [GUI 訂閱端的事件收合](draft/remote-event-coalescing.md)：依 payload type 與 tab 的同 tick 收合，共用 coordinator 尚未落實。
+- [共用 shutdown 逾時與 quiescence](draft/shutdown-quiescence.md)：為何共用 driver 在逾時不應預設關窗，以及如何驗證無 handle 工作已清理。
+- [GUI 裝置斷線與 factory 清理](draft/gui-device-disconnect.md)：GUI registry 與 ResourceManager 的待實作交接。
 - [Timeline 控制結構的完備性](draft/control-flow-completeness.md)：迴圈的 continue／break 只留設計、不實作。Branch 是否改寫成跳轉未定。已實作的跳轉規則見 [[0083]]。
 
 ## Retired
 
 退役正文保留歷史設計；現行規則見各條目的 owner ADR 或 module README。
 
+- [0001 — Domain guard 與 OperationLease 分離](retired/0001-permit-lease-typed-guard.md)：現行分工見 [ADR-0066〈問題與決策〉](0066-operation-lifecycle.md#問題與決策)。
+- [0002 — 並發感知：資源版本表與 off-main blocking handler](retired/0002-version-table-async-handle-off-main.md)：現行[資源版本](0088-gui-state-owner-and-versions.md#資源版本表)、[RPC 等待](0068-remote-transport.md)與[操作終局](0066-operation-lifecycle.md#取消與互動)分篇說明。
 - [0003 — Shutdown coordinator](retired/0003-shutdown-coordinator-and-registry-cancel.md)：取消與 shutdown 跨 owner 分界由 0066 承接；自動逾時關窗敘述不再是核准的共用預設。
 - [0004 — Service dependency three questions](retired/0004-service-dependency-three-questions.md)：依賴語意與方向由 0067 接替。
 - [0005 — Service roles](retired/0005-service-roles-ddd-hexagonal.md)：前端與 owner 角色由 0067 接替。
@@ -218,6 +219,7 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 - [0050 — Canonical cfg binding paths](retired/0050-canonical-cfg-binding-paths.md)：已被 [[0065]] 的 Form model-field paths 與 batch 契約取代。
 - [0051 — Program cfg shape catalog](retired/0051-canonical-program-cfg-shape-catalog.md)：已被 [[0065]]、[[0073]] 的持久 Spec 與生成器取代。
 - [0052 — Event attribution](retired/0052-event-meta-and-frontend-attribution.md)：跨模組邊界由 [[0068]] 接替。
+- [0053 — Owner scheduler seam 與 hardware gate presence](retired/0053-owner-scheduler-and-gate-presence.md)：現行[排程](0088-gui-state-owner-and-versions.md#ownerscheduler-port)、[佔用](0066-operation-lifecycle.md#hardware-gate-presence)與[完成 facts](0067-gui-application.md)分篇說明。
 - [0054 — Resonance multiplicative amplitude background](retired/0054-resonance-multiplicative-amplitude-background.md)：real log-amplitude slope 乘完整 resonator response，`edelay` 維持唯一 global phase slope。
 - [0055 — Route-scoped resonator electrical delay](retired/0055-route-scoped-resonator-electrical-delay.md)：boundary search 可 bounded adaptive expansion；成功 delay 與 generator/readout route 以單一 compound calibration 持久化為後續 branch seed。
 - [0056 — Resonance phase curvature and rational initializer](retired/0056-resonance-phase-curvature-rational-initializer.md)：optional resonance-centered quadratic phase background 與 internal degree-1 rational initializer 不接管 route-scoped delay branch。
@@ -227,8 +229,8 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 - [0060 — Measure agent interface](retired/0060-measure-agent-interface-shared-gui-view.md)：跨模組邊界由 [[0068]] 接替。
 - [0061 — Measure interactive plugin session](retired/0061-measure-interactive-plugin-session.md)：session ownership 由 0067 接替，互動細節見 measure README。
 - [0077 — Numerical candidates、plan ownership 與 checked replay](retired/0077-numerical-plans-and-replay.md)：Numerical planner 與 checked replay 已移除，現行分工見 [[0078]]。
-- [Domain guard 的 typed Permit proof](retired/typed-permit-proof.md#現況)：摘自 ADR-0001，領域檢查與 RunInputs 見 [ADR-0066](0066-operation-lifecycle.md#問題與決策)。
-- [Operation handle 舊模型](retired/operation-handle.md#2-operation-handle歷史設計)：摘自 ADR-0002，現行 runner 與 lease 分工見 [ADR-0066](0066-operation-lifecycle.md#問題與決策)。
+- [Domain guard 的 typed Permit proof](retired/typed-permit-proof.md#現況)：摘自[退役 ADR-0001](retired/0001-permit-lease-typed-guard.md#現況)，領域檢查與 RunInputs 見 [ADR-0066](0066-operation-lifecycle.md#問題與決策)。
+- [Operation handle 舊模型](retired/operation-handle.md#2-operation-handle歷史設計)：摘自[退役 ADR-0002](retired/0002-version-table-async-handle-off-main.md#2-operation-handle歷史設計)，現行 runner 與 lease 分工見 [ADR-0066](0066-operation-lifecycle.md#問題與決策)。
 - [Cfg 編輯模型的局部取代範圍](retired/cfg-editing-replacement-scope.md#局部取代範圍)：摘自 ADR-0065，欄位轉換與草稿還原見 [ADR-0079](0079-form-field-transitions.md#決策狀態與問題)。
 - [Measure 表單推導的局部取代範圍](retired/measure-form-derivation-replacement-scope.md#局部取代範圍)：摘自 ADR-0073，欄位轉換與草稿還原見 [ADR-0079](0079-form-field-transitions.md#決策狀態與問題)。
 - [Pydantic 表單、輸入與宿主提交](retired/pydantic-form-tool.md)：superseded，穩定邊界併入 0065／0062，持久 Spec 與推導由 0008／0073 承接；原稿留存歷史。

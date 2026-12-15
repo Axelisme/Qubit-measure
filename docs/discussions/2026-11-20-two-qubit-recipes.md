@@ -13,56 +13,24 @@ basis:
 
 ## 結論
 
-2026-11-20，使用者選了七個 two-qubit 實驗。每個實驗各有一個 recipe，每次呼叫做一輪，下一輪由 agent 依結果決定。首版沿用 `two_qubit_` 命名前綴。開 tab 的欄位跟 `overrides` 一樣，由 recipe 自己宣告。這項輸入設計記在 [ADR-0075](../adr/0075-agent-interface-layers.md#agent-介入點)。
+2026-11-20，使用者為首版選七個 two-qubit recipe，每個實驗一個工具，每次一輪，下一輪仍由 agent 看結果決定。名字沿用 `two_qubit_` 前綴。使用者也移除共通基底裡的 `target` 和 `reuse_tab_id`，讓作者按需宣告。現行輸入分工及當時移除兩欄的依據見 [ADR-0075〈Agent 介入點〉](../adr/0075-agent-interface-layers.md#agent-介入點)。
 
-使用者原話：「1B 2A 3A,目前共通RecipeInputs到底有什麼？ 4A」（2026-11-20）。追問共通基底的內容後，同日補充：「那reused也從基底移除好了」。
+## 為什麼先做七個單輪 recipe
 
-## 問題
+11-19 的 FTF CZ 任務手動串了七個 adapter，開 11 個 tab 並發 42 次 Run、40 次欄位編輯、30 次 Save。這些是 tab RPC 次數，不是有效量測或成功存檔筆數；原始量測調查未入庫。`cz_amplitude` 在同一 tab 就 Run 了 17 次。每輪怎麼改頻率、增益或脈衝長度都要看上一輪，Recipe 要減少重複操作，但當時沒有可寫成程式的跨實驗轉移條件。
 
-11-19 的 FTF CZ 量測以 tab RPC 手動串接七個 two-qubit adapters，共開 11 個 tab、送出 42 次 Run、40 次欄位編輯及 30 次 Save。光 `cz_amplitude` 就在同一張 tab Run 了 17 次。Agent 看上一輪結果才決定下一次怎麼改頻率、增益或脈衝長度。Recipe 要減少重複操作，但當時沒有固定的跨實驗轉移條件可交給腳本。
+- 四個基本入口是 `cz_amplitude`、`rb`、`local_z`、`conditional_phase`。使用者另選 `rb_heralded`、`conditional_phase_heralded`、`constructive_phase`，供下一次 CZ 重做量雙線相對相位，以 heralded IRB 的 20 個 seeds 比較單線、雙線，並量 heralded conditional phase。
+- 沒選把其餘 `chevron`、`conditional_spectroscopy`、`idle_zz`、`joint_readout`、`cz_optimize` 一次全做。這五個未在 11-19 使用，也不在下一次重做規劃。
+- 一輪是 Run、Analyze、有提案才問 writeback，再 Save。需要下一輪時可傳 `reuse_tab_id` 重用同 adapter 的 idle tab。不做把 conditional phase、CZ amplitude、local Z 和 RB 串在一起並自選下一步的工具。基準版 43 個 recipe 也各對應一個實驗。
 
-共通 `RecipeInputs` 的 `target` 只有一個字串。Two-qubit Reset 需要在同一張 tab 選 `f1`、`f2`、`coupler`、`mux` 四個角色。原本就是 recipe 主體把 alias 對照表傳給 `open_tab`，框架不直接讀 `inputs.target`。
+## 角色由 recipe 宣告
 
-## 考慮過的選項
+原共通 `RecipeInputs.target` 只是一個字串，two-qubit Reset 卻要在同一個 tab 選 `f1`、`f2`、`coupler`、`mux`。本來就是 recipe 將 alias 對照表傳給 `open_tab`，框架不讀 `inputs.target`，所以沿用 [overrides 的作者宣告先例](2026-11-20-logical-cfg-paths-and-overrides.md#當時選定的-tab-與-override-契約)。單目標維持字串，two-qubit 可用 `target: {"f1": "Q3", "f2": "Q5", "coupler": "C0", "mux": "MUX2"}`；未填或 null 的角色沿用全域 alias。既有 43 個 recipe 加宣告，輸入 schema 不變。
 
-### 1. 第一版包哪些實驗？
+若另加 `roles`，schema 還會留下無用的 `target`；若只用全域 alias，每次換目標都要先改全域設定。使用者追問原基底內容，得到 `target`、`reuse_tab_id` 和共通驗證、略值規則的答覆。基準版 `RecipeInputs` 拒絕未知欄位和非有限數值；實驗欄位省略用 KEEP 保留 Form 值、null 則清空或停用可空欄位。兩個開 tab 欄位例外：略過或填 null 時使用全域 aliases 或開新 tab。Agent 原建議保留各處傳法一致的 `reuse_tab_id`，使用者要求也移出；需要重用的 recipe 可自行宣告。
 
-- A：先做 `cz_amplitude`、`rb`、`local_z`、`conditional_phase` 四個。
-- B，採用：在 A 上加 `rb_heralded`、`conditional_phase_heralded`、`constructive_phase`。下一次 CZ 重做要實測雙線相對相位，以 heralded IRB 的 20 個 seeds 比對單線和雙線，並用 heralded 版量 conditional phase。
-- C：涵蓋全部 12 個 two-qubit keys，再加 `chevron`、`conditional_spectroscopy`、`idle_zz`、`joint_readout`、`cz_optimize`。
+## 先命名，不擴充自動流程
 
-### 2. 一個工具做一步，還是串成整條流程？
+使用者選 `two_qubit_` 加實驗 key 末段，例如 `two_qubit_rb_heralded`。前綴避免日後和單 qubit 的 `rb` 撞名。保存靠 tag 辨認實驗，改工具名只改宣告和文件。若先定整批 two-qubit 命名，會把尚未安排的工作拉進首版；若等排程，又會耽誤 CZ 重做。當時留待命名工作一起核對，也未定跨實驗的自動決策。
 
-- A，採用：一個 recipe 對一個實驗。每次呼叫做 Run、Analyze、有提案才問 writeback，然後 Save。Agent 再呼叫時可用 `reuse_tab_id` 重用同 adapter 的 idle tab。當時的 43 個 recipes 也各對應一個實驗。
-- B：另做一個 recipe 串 conditional phase、CZ amplitude、local Z、RB，由 recipe 判斷下一步。
-
-### 3. 四個角色怎麼填？
-
-- A，採用：沿用 [overrides 的先例](2026-11-20-logical-cfg-paths-and-overrides.md)，讓 recipe 宣告 `target`。單目標維持字串；two-qubit 用 `target: {"f1": "Q3", "f2": "Q5", "coupler": "C0", "mux": "MUX2"}`。省略或填 null 的角色沿用全域 alias。既有 43 個 recipe 加欄位宣告，輸入 schema 不變。
-- B：只在 two-qubit recipe 另加 `roles` 物件。
-- C：不提供欄位，只用全域 alias。
-
-使用者選 A 時問共通基底還有哪些內容。當時基底含 `target`、`reuse_tab_id` 及三條驗證與省略規則。回覆原建議先保留 `reuse_tab_id`，理由是開 tab 時傳法相同。使用者要求一併移出。重複呼叫需要重用 tab 的 recipe 仍可自行宣告 `reuse_tab_id`。
-
-### 4. 現在就命名，還是等命名批次 N？
-
-- A，採用：沿用現有慣例，以 `two_qubit_` 加上各 key 的末段命名，例如 `two_qubit_cz_amplitude`、`two_qubit_rb_heralded`。前綴避免將來與單 qubit 的 `rb` 撞名。保存以 tag 辨認實驗，工具改名只需改宣告與文件。
-- B：先定案命名批次中 two-qubit 的名稱，再做 recipe。
-- C：等命名批次排進來再做。
-
-## 被否決的選項與理由
-
-- 範圍 A 少了下一次 CZ 重做會用的三個實驗。範圍 C 多出的五個入口未在 11-19 使用，也不在下一次重做計畫內。
-- 流程 B 缺少可預先寫定的轉移條件。當時每輪的調整都取決於上一輪結果。
-- 角色 B 會讓 two-qubit schema 留下一個不能用的 `target`。角色 C 換一組目標就得先改全域 alias。`reuse_tab_id` 也不用留在基底，因為開 tab 控制與 `overrides` 可採同樣的欄位宣告方式。
-- 命名 B 會把尚未排程的命名工作拉進首版。命名 C 讓下一次 CZ 重做等命名排程。
-
-## 留下的問題
-
-首版沒有定義跨實驗的自動決策。命名批次處理 two-qubit 入口時，再一起核對 recipe 名稱。
-
-## 依據
-
-- [Two-qubit 實驗清單](../../zcu_lab/v2/README.md#two-qubit-實驗清單)列出入口與各自的 guide。
-- [Recipe 註冊清單](../../zcu_lab/recipes/__init__.py)是當時 43 個 recipes 的依據，基準為 `4b13489c5`。
-- 11-19 的數字按 tab RPC 次數統計。原始量測調查未入庫；上述次數不等於有效量測或成功存檔的筆數。
+現行工具名稱與實驗對照見 [Two-qubit recipe guide](../../zcu_lab/recipes/two-qubit-guide.md)，含兩個已改用 `heralded_` 前綴的入口；[Two-qubit registry 清單](../../zcu_lab/v2/README.md#two-qubit-實驗清單)只列 `two_qubit/`；另查 [heralded 新工具名、入口及舊 Native tag](../../zcu_lab/v2/heralded/README.md#開新-tab-與載入搬移前的結果)。兩表都不是首版 recipe 名單。43 個 recipe 的數量依基準版 `zcu_lab/recipes/__init__.py`；overrides 討論的 42 個用的是不同基準。上文角色名稱是當時輸入，現行多角色 JSON 見 [CZ amplitude 的呼叫範例](../../zcu_lab/recipes/two-qubit-guide.md#two_qubit_cz_amplitude)，框架共通的輸入與重用條件見 [Measure MCP〈共用輸入與自訂步驟〉](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)。

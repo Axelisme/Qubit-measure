@@ -68,8 +68,7 @@ def _assert_bisync_locked(
     assert f"PID {holder.pid}" in output.err
     started = output.err.split("started ", 1)[1].split(")", 1)[0]
     assert datetime.fromisoformat(started).tzinfo is not None
-    for instruction in ("Wait", "stop the process", "delete the lock file"):
-        assert instruction in output.err
+    assert output.err.rstrip().endswith("Wait for it to finish or stop the process.")
     return lock_file
 
 
