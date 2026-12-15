@@ -6,7 +6,7 @@ status: accepted
 
 ## 結論
 
-按能力的 owner 放置程式碼。呼叫端需要另一個模組的能力，就擴充那個 owner，不在原處重做。這避免像實驗框架自行驗證 Labber 版面那樣，讓同一種格式有兩套規則。新的依賴必須符合[可執行投影](#可執行投影)，已記帳的例外不是先例。Package 定位出自 2026-10-04 的使用者討論；表格也納入後續接縫，新增的裁定分別記在下文。
+按能力的 owner 放置程式碼。呼叫端需要另一個模組的能力，就擴充那個 owner，不在原處重做。例如由 `datafile` 驗 Labber 容器版面，不在實驗框架另寫一份驗證。新的依賴必須符合[可執行投影](#可執行投影)，已記帳的例外不是先例。Package 定位出自 2026-10-04 的使用者討論；表格也納入後續接縫，新增的裁定分別記在下文。
 
 ## 模組定位
 
@@ -25,7 +25,7 @@ status: accepted
 | 參數、library、entry 和 waveform 資產的儲存與 I/O | `resources` | 管 YAML／JSON／CSV 和資產 formula，不解讀量測檔，也不組 QICK 執行流程。 |
 | 共用且無狀態的表示、格式與轉換 | `core` | 樣本驗證、雜湊及編解碼在這裡；檔案 I/O、formula 與硬體不在這裡。 |
 | 配置 schema 與多個有狀態模組共用的依賴契約 | `cfg_model` | 定義值和 Protocol，不執行 I/O。 |
-| 與實驗無關的進度列 | `progress_bar` | 不決定 app 的操作生命週期。 |
+| 與實驗無關的進度列 | `progress_bar` | 終局和放行見 [ADR-0066](0066-operation-lifecycle.md)。 |
 | 不能歸入其他 owner 的通用工具 | `utils` | 有明確 owner 時不用 `utils`。 |
 | 實驗介面、AxesSpec、RunContext、RunRecord、runtime 及註冊 | `experiment` | 不擁有檔案格式、具體實驗或前端。 |
 | GUI session、表單、app 核心與視圖組裝 | `gui` | 框架定義它消費的接縫，不攜帶實驗室宣告。 |
@@ -128,7 +128,7 @@ Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 
 
 ## 分析 app 的 entry/component owner
 
-`datafile.read_spectrum_source` 讀 native 檔，`analysis.fluxdep.native` 把讀出的資料投影成光譜，`plotting.fluxdep` 畫圖。`resources.entry` 擁有 AliasTable，不判斷分析目標。`gui.app.analysis_project.core` 持有兩個分析 app 共用的 `fluxonium_components` 判斷；`gui.app.fluxdep.core` 管 fluxdep 匯出與所需的 flux context。前者不依賴後者，腳本和 GUI 共用這些 core 入口；GUI 須自行組裝目標和檢查 fit state，不能把 State 傳進匯出 helper。Predictor 和 dispersive 資源檔格式仍由 `resources` 擁有，舊版轉換走 `migrations`。
+`datafile.read_spectrum_source` 讀 native 檔，`analysis.fluxdep.native` 把讀出的資料投影成光譜，`plotting.fluxdep` 畫圖。`resources.entry` 擁有 AliasTable，不判斷分析目標。`gui.app.analysis_project.core` 持有兩個分析 app 共用的 `fluxonium_components` 判斷；`gui.app.fluxdep.core` 管 fluxdep 匯出與所需的 flux context。前者不依賴後者，腳本和 GUI 共用這些 core 入口；GUI 須自行組裝目標和檢查 fit state，不能把 State 傳進匯出 helper。Predictor 和 dispersive 資源檔格式仍由 `resources` 擁有。舊 chip／qubit 目錄及舊 Fluxdep 光譜集合的離線轉換歸 `migrations/`。
 
 **依據。** 使用者 2026-10-20 裁定先設共用分析 app owner，10-23 選目標範圍。使用者 2026-12-12 裁定把 native 讀取與光譜投影交給各能力 owner，取代 10-27 將讀檔交分析 app 的代裁；app 專用的無頭規則仍留 app core，讓腳本不依賴其 UI。模組接縫見 [analysis project](../../lib/zcu_tools/gui/app/analysis_project/README.md) 與 [Fluxdep app](../../lib/zcu_tools/gui/app/fluxdep/README.md)。
 
@@ -153,6 +153,6 @@ Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 
 | `simulate-closed`、`datafile-standalone` | 各自匯入任何其他框架 package。 |
 | `framework-no-simulators`、`simulator-environments-no-host` | 框架依賴具體環境；環境依賴 Experiment 或 GUI。 |
 | `measure-core-no-gui`、`analysis-project-core-no-gui`、`fluxdep-core-no-gui` | App core 匯入 Qt 或 GUI 政策。 |
-| `shared-no-analysis-project`、`form-core-no-ui-policy`、`form-adapter-no-host` | 共用 GUI 依賴分析 app；共用 Form 核心或產生器依賴 UI／host。 |
+| `shared-no-analysis-project`、`form-core-no-ui-policy`、`form-adapter-no-host` | 共用 GUI 依賴 `gui.app.analysis_project`；共用 Form 核心或產生器依賴 UI／host。 |
 
 新增 lab 直接子模組時補進 `lab-assembly-only` 的禁止清單；新增框架頂層 package 時核對 `simulate-closed` 和 `datafile-standalone`。既有 `ignore_imports` 只減不增，按確切 module 對記錄 owner。例如 C10 尚容忍部分 `program.v2.modules` 依賴 `resources.context`；新程式應依賴 `cfg_model` 的契約，不仿照舊依賴。
