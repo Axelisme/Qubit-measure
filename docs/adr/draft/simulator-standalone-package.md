@@ -16,4 +16,4 @@ status: draft
 - [模型及環境工廠 `zcu_tools.simulators`](../../../lib/zcu_tools/simulators/README.md#framework-boundary)要隨模擬器拆出、留在原處，還是獨立發佈。
 - `simulate` 與量測框架共用的部分是否全數拆出。例如 [`zcu_tools.simulate.fluxonium` 的預測工具](../../../lib/zcu_tools/simulate/fluxonium/README.md)目前由 analysis 和 GUI 使用。
 
-開始拆分前，由使用者裁定這些邊界。
+開始拆分前，由使用者裁定上述三項。

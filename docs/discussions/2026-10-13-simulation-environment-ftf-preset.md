@@ -22,7 +22,7 @@ basis:
 
 離線原型在 fluxonium–transmon–fluxonium（FTF）聯合模型上，用帶雜訊的 I/Q 找回約 π 的 conditional Ramsey 相位。使用者把目標定為 two-qubit gate 量測能運作，不要求先把完整 density 誤差壓得很小，並提出讓 Python environment 搭配 FTF preset YAML 以方便調參。工作因而轉向 preset 欄位、第一版物理範圍和 acquire 介面。
 
-這個早期方案已由後續設計接替：逐 round 環境捕捉見 [ADR-0097〈每輪輸入〉](../adr/0097-simulation-environment.md#每輪輸入)，固定投影與 ADC 訊號契約見 [ADR-0094](../adr/0094-simulation-readout.md) 的〈Projective chain〉及〈固定訊號契約與重現〉。查支援範圍的判定及方法驗證門檻，見 [ADR-0086〈支援格與模擬器邊界〉](../adr/0086-simulator-charter.md#支援格與模擬器邊界)；查已列出的機制及限制，見[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)。本篇的原型不是正式功能或效能驗收。
+這個早期方案已由後續設計接替：逐 round 環境捕捉見 [ADR-0097〈每輪輸入〉](../adr/0097-simulation-environment.md#每輪輸入)，固定投影與 ADC 訊號契約見 [ADR-0094](../adr/0094-simulation-readout.md) 的〈Projective chain〉及〈固定訊號契約與重現〉。現行支援範圍的判定見 [ADR-0086〈支援格與模擬器邊界〉](../adr/0086-simulator-charter.md#支援格與模擬器邊界)，方法驗證門檻見同篇〈用途與影響關〉及〈成本關與數值精度〉；查已列出的機制及限制，見[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)。本篇的原型不是正式功能或效能驗收。
 
 ## 要模擬的行為
 
