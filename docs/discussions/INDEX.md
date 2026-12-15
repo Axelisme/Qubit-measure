@@ -296,7 +296,7 @@
 - 2026-12-01 [Checkout 的資料連結與傳輸共用 prefix](2026-12-01-labdata-checkout-prefix.md)：設定流程。`setup` 和 `link` 共用保存流程，`status` 只讀設定。
 - 2026-12-02 [Results Browser 資料根連結](2026-12-02-results-browser-linked-data-roots.md)：索引來源。只在設定的資料根接受目錄連結；`Database` 改指後舊索引拒絕讀檔與 Open。
 - 2026-12-05 [一個 library gate 保存兩路 CZ 與 local Z](2026-12-05-cz-gate-module.md)：資料格式。Coupler 用一個 slot 選擇可播放的 gate，整筆保存兩支 inline pulse 和 local Z correction。
-- 2026-12-14 [LabData 雙向同步的六組取捨](2026-12-14-labdata-bisync-rules.md)：雙向同步。保留 `bisync` 命令名，首次同步兩端既有資料不用初始化；每台電腦按本機與 Drive 根的配對保存紀錄，衝突由人處理，刪除預設確認。
+- 2026-12-14 [LabData 雙向同步的六組取捨](2026-12-14-labdata-bisync-rules.md)：同步政策。保留 `bisync` 命令名，改由套件比對變動，首次同步不用初始化。同一台電腦同一對根的重疊範圍共用紀錄，衝突由人處理，刪除預設確認。
 
 ## 量測策略
 

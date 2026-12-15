@@ -31,9 +31,9 @@ Mux 不走這套單 resonator 政策。若要查 group 沒有 readout slot 時�
 
 ## `freq` 的 hanger 初值與 delay
 
-**規則。** `freq` 的 One pole 明選 `hm`、讓 delay 自由擬合、開振幅斜率且關二次相位時，才用[投影擬合](../../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。該分支不因此延伸至 Mux 或 power sweep。投影擬合的 delay 寫回使用數值診斷，adapter 不重判擬合分支。
+**規則。** `freq` 的 One pole 明選 `hm`、不固定 delay（可給 seed）、開振幅斜率且關二次相位時，才用[投影擬合](../../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。該分支不因此延伸至 Mux 或 power sweep。投影擬合的 delay 寫回使用數值診斷，adapter 不重判擬合分支。
 
-**依據。** 使用者 2026-11-30 裁定投影擬合的適用範圍與寫回分工。見[舊擬合的九筆 IQ 重播、投影擬合重啟策略的耗時與啟用條件](../../../docs/discussions/2026-11-30-onetone-hanger-projection.md)。框架的通用分工見 [ADR-0085〈實驗保留的責任〉](../../../docs/adr/0085-numerical-fitting-owners.md#實驗保留的責任)。
+**依據。** 使用者 2026-11-30 裁定投影擬合的適用範圍與寫回分工。見[投影擬合裁定：啟用條件、delay 寫回、舊法重播與投影重啟耗時](../../../docs/discussions/2026-11-30-onetone-hanger-projection.md)。框架的通用分工見 [ADR-0085〈實驗保留的責任〉](../../../docs/adr/0085-numerical-fitting-owners.md#實驗保留的責任)。
 
 GUI 的 [`OneToneFreqAnalyzeParams`](freq/gui.py) 預設明選 `hm` 並開振幅斜率；Python 的 [`FreqExp.Options`](freq/core.py) 預設用 `auto` 並關振幅斜率。兩者都預設 One pole，不擬合二次相位。
 
