@@ -28,7 +28,7 @@ basis:
 
 獨立 app 的實質好處是 Engine 的 run 語意與無頭執行，不必靠程序隔離維持。嵌入既有可嵌入的 `WorkflowWindow` 可以合併入口，同時保留每個 workflow run 對外用一個 operation 追蹤（不是每次取數的 operation）、當時的 Pause／Resume、tunables revision、records 與無人值守。使用者也選留下 `run_workflows_gui.py` 作無頭或備用入口。當時認為程序隔離只在兩個 GUI 同時操作同一台硬體時有意義。嵌入仍有重複 cfg 與兩套圖。若讓步驟走 measure tab，則能共用 cfg、圖和 MCP，但會把無人值守綁到 tab 與 session，Engine 也得改寫，原有執行責任只剩 Pause／Resume。只用 Form 組 cfg 不解決兩個 app 並存。
 
-使用者說 workflow 原有自己的語法，是為了 UI 即時累積資訊，並容許人和 agent 中途介入。這次要統一作者與操作員的慣例，而不是合併所有能力。[Recipe 的多 tab 設計](2026-10-21-recipe-interface-redesign.md#為什麼重做宣告)是另一個入口；workflow 使用自己的 runtime，不能把 L1 的 tab 操作與 L3 的 runtime 硬合成 ctx／session／env 共用物件。兩邊都用 pydantic `FormModel` 宣告輸入；當時共用的[三角色協定](2026-10-21-three-role-protocol.md)後來已退役。
+使用者說 workflow 原有自己的語法，是為了 UI 即時累積資訊，並容許人和 agent 中途介入。這次要統一作者與操作員的慣例，而不是合併所有能力。[Recipe 的多 tab 定位](2026-10-21-recipe-interface-redesign.md#結論)是另一個入口；workflow 使用自己的 runtime，不能把 L1 的 tab 操作與 L3 的 runtime 硬合成 ctx／session／env 共用物件。兩邊都用 pydantic `FormModel` 宣告輸入；當時共用的[三角色協定](2026-10-21-three-role-protocol.md)後來已退役。
 
 ## 為什麼 helper 跟實驗放在一起
 
@@ -55,5 +55,5 @@ basis:
 ## 後記
 
 - 同日另裁定移除獨立 workflow GUI／MCP 與 launcher；無頭命令由 measure facet 提供。見 [ADR-0068〈Workflow 使用同一 measure owner〉](../adr/0068-remote-transport.md#workflow-使用同一-measure-owner)。
-- 當時把 helper 放在實驗目錄的做法被取代：專屬 helper 移回各 workflow，共用的放 `zcu_lab/workflows/common/`。11-01 的搬遷依據見 [ADR-0072〈使用者元件與模擬環境的放置〉](../adr/0072-module-boundaries.md#使用者元件與模擬環境的放置)末段；共用 T1 helper 的現行位置和用法見 [lab workflow README〈撰寫 async workflow〉](../../zcu_lab/workflows/README.md#撰寫-async-workflow)。
+- 當時把 helper 放在實驗目錄的做法被取代：專屬 helper 移回各 workflow，共用的放 `zcu_lab/workflows/common/`。11-01 的搬遷依據見 [ADR-0072〈使用者元件與模擬環境的放置〉](../adr/0072-module-boundaries.md#使用者元件與模擬環境的放置)的〈邊界〉與〈依據〉；共用 T1 helper 的現行位置和用法見 [lab workflow README〈撰寫 async workflow〉](../../zcu_lab/workflows/README.md#撰寫-async-workflow)。
 - 舊三角色協定與 Pause／Resume 已退役，接替方式見 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md#async-協作與控制命令)和 [ADR-0062〈問題與決策〉](../adr/0062-experiment-workflow.md#問題與決策)。

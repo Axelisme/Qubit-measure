@@ -7,8 +7,8 @@
 ## Agent 介面
 
 - 2026-10-12 [QCA 作為前端的可行性評估](2026-10-12-qca-frontend-evaluation.md)：外部工具評估。當時不採用 QCA 前端，只留下事前約定判準與用校準 VLM 複核圖兩個待評估方向。
-- 2026-10-12 [Agent 介面分層的推導](2026-10-12-agent-interface-layers.md)：介入點。當時保留讓 agent 自行分步操作的低層入口，將高層流程的判斷交接交給腳本作者；現行入口見 [ADR-0075〈選層〉](../adr/0075-agent-interface-layers.md#選層)。
-- 2026-10-12 [Fluxdep MCP 的定位與介面重設計](2026-10-12-fluxdep-mcp-design.md)：介面設計。當時按六個判斷點組裝 RPC 和證據圖；遠端入口後由 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md#l3-跨實驗整合分析) 的檔案分析取代。
+- 2026-10-12 [Agent 介面分層的推導](2026-10-12-agent-interface-layers.md)：介入點。當時保留讓 agent 自行分步操作的低層入口，將高層流程的判斷交接交給腳本作者；現行起始層與降層順序見 [ADR-0075〈選層〉](../adr/0075-agent-interface-layers.md#選層)。
+- 2026-10-12 [Fluxdep MCP 的定位與介面重設計](2026-10-12-fluxdep-mcp-design.md)：介面設計。當時按六個判斷點組裝 RPC 和證據圖，也留下 MCP 共通原則的取捨；遠端入口後由 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md#l3-跨實驗整合分析) 的檔案分析取代。
 - 2026-10-16 [Recipe 與 workflow 的協作模型：generator、阻塞函式或 async](2026-10-16-recipe-workflow-yield-vs-async.md)：協作語法。當時選有型別的 `yield from` helper，後改用 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md#async-協作與控制命令) 的 coroutine。
 - 2026-10-21 [Recipe 介面重設計](2026-10-21-recipe-interface-redesign.md)：作者介面。當時把 GUI 操作與驅動引擎分開，讓作者自訂輸入和報告；generator 介面後改為 [ADR-0075 的 async 契約](../adr/0075-agent-interface-layers.md#async-協作與控制命令)。
 - 2026-10-21 [三角色協定：Wait／Ask／Signal](2026-10-21-three-role-protocol.md)：協作協定。當時讓 recipe 與 workflow 共用 generator 協定、不合併 driver，後改用 [ADR-0062 的 workflow operation](../adr/0062-experiment-workflow.md#一個-run-的-operation)與 [ADR-0075 的 async 協作](../adr/0075-agent-interface-layers.md#async-協作與控制命令)。
@@ -16,7 +16,7 @@
 - 2026-10-22 [Workflow 改為單一 generator：取消、Signal、step 模型與回退](2026-10-22-workflow-single-generator.md)：協作協定。當時刪除 Signal 與 step 模型；同日又改用 [ADR-0075 的 async 契約](../adr/0075-agent-interface-layers.md#async-協作與控制命令)。
 - 2026-10-22 [中斷 scope 成為顯式的 core 契約](2026-10-22-explicit-scope-contract.md)：停止範圍。當時讓作者顯式傳 Scope，並用 `with`、`for` 決定壽命。
 - 2026-11-19 [Recipe 的寫回 helper 與 ask 原語](2026-11-19-recipe-ask-helpers.md)：提問。當時為 GE 兩個分析階段各問一次寫回，沒有新增協作原語。
-- 2026-11-20 [Agent 只用 logical cfg 路徑；recipe overrides 支援 value、select、command](2026-11-20-logical-cfg-paths-and-overrides.md)：路徑與操作。當時收窄 tab 方法，並為 recipe 啟動輸入的 overrides 定操作種類，暫留的 `tab.get_cfg` 例外後由[共用草稿工具](2026-12-15-agent-draft-tools.md)取代。
+- 2026-11-20 [Agent 只用 logical cfg 路徑；recipe overrides 支援 value、select、command](2026-11-20-logical-cfg-paths-and-overrides.md)：路徑與操作。當時收窄 tab 方法，並為 recipe 啟動輸入的 overrides 定操作種類，暫留的 `tab.get_cfg` 整表診斷例外後由 [`draft_read`](2026-12-15-agent-draft-tools.md#tabget_cfg-的例外)接手。
 - 2026-11-20 [Recipe 報告與執行進度](2026-11-20-recipe-report-polish.md)：介面回報。當時選在 recipe 報告轉出擬合診斷和 STIRAP 網格峰值，並將 Run 進度投影到 execution。
 - 2026-11-20 [Two-qubit MCP recipes 的首版範圍與輸入](2026-11-20-two-qubit-recipes.md)：首版範圍。當時選七個單輪 recipe，由作者宣告開 tab 欄位，agent 判斷下一輪。
 - 2026-11-20 [Fluxdep GUI 跟隨 agent 操作](2026-11-20-fluxdep-gui-follows-agent.md)：顯示跟隨。當時讓成功的遠端操作切換譜與頁面；該入口後由 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md#l3-跨實驗整合分析) 的檔案分析取代。
