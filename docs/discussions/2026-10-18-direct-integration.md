@@ -12,69 +12,46 @@ basis:
   - "repo@b0cb487f3：strong-ramp interaction-picture study 基線"
 ---
 
-# Direct integration 的 RHS、step controls 與 interaction picture
+# Direct 積分：省掉 RHS 乘法、固定步長上限與 H0 相位
 
 ## 結論
 
-Direct path 的收益來自減少每次 RHS 工作、移除不必要的固定 step ceiling，以及在適合的單 tone rows 轉到 H0 interaction picture。這些方法都保留 adaptive controller，不靠放寬全域精度宣稱加速。
+截至 `f152eff67`，direct 積分用 Hermitian 對稱性省一次矩陣乘法，依 active samples 的間距限步長，並讓適合的單 tone rows 各自在 `H0` interaction picture 積分。這些做法保留自適應 controller，不靠放寬全域精度宣稱提速；gain grouping 會使結果可能依 batch 組成或 workers 而變，正式版未採用。
 
-研究中的 gain grouping 最後撤掉，因為它讓結果依 apply-call composition 與 worker count 改變。正式採用的是每 row 獨立的 interaction-picture selection。
+## 低載頻為什麼還是慢
 
-本文記錄 main `f152eff67` 以前的證據，不描述後續整理的模組分工。[evolution README](../../lib/zcu_tools/simulate/evolution/README.md)擁有 solver 契約。
+294 MHz 工作點保留了 16 能階，能量跨度約 12.55 GHz。即使載頻低，lab-frame explicit RK 的穩定性仍可能受高能階相位限制；population 誤差小並不表示可以任意加大步長。F5 的強 ramp Rabi 原本就逐 row 積分並重設 adaptive history。Batch 只省 Python 呼叫，不共用 Runge–Kutta stages，不能將成本歸給最強的 row 拖慢整批。
 
-## 問題
+## 每次求 RHS 少做一次矩陣乘法
 
-294 MHz 工作點保留的 16 levels 有約 12.55 GHz energy span。carrier 低，lab-frame explicit RK 仍可能受高能階相位的 stability 限制。population error 很小，也不代表可以把 step 任意放大。
+實作 `9eeb1659a` 利用 `H` 和 `ρ` 的 Hermitian 對稱性，以 `Hρ` 和其共軛轉置組 commutator，不再另算 `ρH`。六個實際 rows 的單核 CPU 省 17.9–21.3%；兩 workers 的 Engine 比較中，density 差小於 `2.3e-13`。同 process 暖機後做 A/B，Engine 用新的空 prepare cache。計時止於 readout start，不含 ADC 或 noisy acquire，也不是 flux RHS 的效能實測。容差不變，原報告沒列各 pair 的其他程序負載占比，不能當獨占吞吐量。
 
-F5 強 ramp Rabi 的原 batching 逐 row 積分，每 row 重設 adaptive history。batch 只省 Python 呼叫，不共用 Runge–Kutta stages，所以不能說是最強 row 拖慢整批。
+## 用取樣間距限制步長，保留原樣本
 
-## 考慮過的選項與比較
+實作 `6aad06a85` 把固定 0.1 ns 上限改成各 active envelopes 的最小取樣間距；continuous-flux 也納入 flux sample spacing，常數 envelope 不加限制。每 row 仍從受間距限制的 0.1 ns deterministic seed 起步。起步值不是 accepted step 的上限。演化保留原樣本與線性播放，在 row 邊界精確停步，不必在每個內部 knot 停步；因此沒保留未採用的 knot compression API、實作或專用測試。
 
-### Hermitian RHS 只做一次 Hρ
+局部容差選 `s=0.03`：`rtol=min(1e-4, s×budget)`，`atol=min(1e-6, 0.01×s×budget)`。`budget=1e-8` 的既有三 tone isolated-feature assertion 決定了係數。`s=0.04`、`0.05`、`0.1` 都沒通過，否決提高到 0.04 以上，不能以多數場景仍有餘裕作理由。這是實證校準的局部控制，不是全域誤差界。
 
-Hermitian RHS 實作 `9eeb1659a` 利用 H 與 ρ 的對稱性，由 Hρ 及其 conjugate transpose 組成 commutator，不必再算第二次 ρH。這項代數重排在六個實際 rows 的單核 CPU 中省 17.9–21.3%。Engine 比較使用兩 workers，density 差小於 2.3e-13。
-
-這些都是同 process 暖機後 A/B，Engine 使用新的空 prepare cache。計時截止於 readout start，不包含 ADC 或 noisy acquire；也不是 flux RHS 的效能結論。沒有改 tolerance。原報告未列這組 CPU 比較的逐 pair foreign fraction，不將它稱作 isolated throughput。
-
-### Ceiling 由 active sample spacing 決定
-
-舊 fixed 0.1 ns ceiling 改成所有 active envelopes 的最小 sample spacing。continuous-flux path 也納入 flux sample spacing。constant envelopes 不增加 envelope ceiling。每 row 仍以 0.1 ns deterministic seed 起步，並受 spacing 限制；seed 不是最大 accepted step。
-
-研究保留原 samples 與 linear playback，row boundaries 精確停住，但不要求每個內部 knot 都停步。joint tolerance scale 選 s=0.03：
-
-- rtol=min(1e-4, s×budget)。
-- atol=min(1e-6, 0.01×s×budget)。
-
-budget=1e-8 的既有三 tone isolated-feature assertion 決定這個係數。s=0.04、0.05、0.1 都不通過。這是 empirical local controls，不是 global error bound。
-
-sample-spacing 改動的最後 scenario pairs 比較 `d099d4893` 的舊 core 與整合版 `2ec7ef123`。兩 workers、同 process A/B、暖機後空 prepare cache，沒有顯示超出量測波動的退步。這組摘要沒有逐 pair foreign fraction。S6 wall 中位數增加 0.31%，CPU 下降 1.05%，wall ranges 重疊。294 MHz 長段仍 stability-limited，沒有因 tolerance 放鬆就解決。
+最後的場景配對用 `d099d4893` 的舊 core 對整合版 `2ec7ef123`。兩 workers，同 process 暖機後用空 prepare cache，未見超出波動的退步。S6 的 wall 中位數增 0.31%、CPU 降 1.05%，wall 的範圍重疊。沒有記逐 pair 的其他程序負載占比。294 MHz 長段仍受穩定性限制，沒有靠放寬容差解決。
 
 ### Interaction picture 減少需要積分的 H0 相位
 
-strong-ramp study 在 `b0cb487f3` 上用 σ=exp(+i2πH0t)ρexp(−i2πH0t)，解析處理每 level 的 H0 phases。IP 加 gain grouping 的 F5 201 點、兩 worker acquire 從 4.679 → 3.205 s，省 31.50%，foreign 5.53%／6.99%。21 點 strict population 差 2.13e-5，第一個 Rabi 峰在同一 gain 格點。
+以 `b0cb487f3` 為基線，強 ramp 原型用 `σ=exp(+i2πH0t)ρexp(−i2πH0t)` 解析處理每個能階的 `H0` 相位。IP 加 gain grouping 的 F5（201 點、兩 workers）完整 acquire 從 4.679 降到 3.205 秒，省 31.50%，其他程序負載占比 5.53%、6.99%。21 點嚴格對照的 population 差 `2.13e-5`，第一個 Rabi peak 在同一 gain 格點。這是一組乾淨的原型配對，不是正式放行的實測。單獨 grouping 只省 2.12%；F15wide 只量了原型，沒有配對基線。
 
-這是一組 clean study pair，不是 production admission。單獨 grouping 只省 2.12%。F15wide 只量 prototype，沒有 matched baseline，所以沒有宣稱其收益。
+正式版（實作 `af446f697`，收整於 `12f9e96a3`）撤掉 gain grouping。只有非零 gain 的單 tone row 且不屬於同一 apply call 的 touching chain 時才走 IP。每 row 保留原 tableau、容差、0.1 ns 起步值和 active-knot 上限；其他 rows 保留 lab runner 與原 chain 路徑，continuous flux 不變。研究沒有給 touching chain、多 tone、零 gain 或 flux rows 同等的 IP 證據。
 
-正式版撤掉 grouping。只有 single-tone、nonzero gain、且不是同一 apply call 中 touching chain 一部分的 rows 走 IP。每 row 保留原 tableau、tolerances、0.1 ns first step 與 active-knot ceiling。其他 rows 保留 lab runner，continuous flux path 不變。
-
-F5 201 點正式三組 clean pairs 的版本中位數為 5.056 → 3.768 s，比 0.745。F15wide 2001 點比為 0.922。其他 DOP853 場景符合當時 ≤1.02 的不退步門檻，34 案 routing 不變。這些是新一輪 matched 比較，不能把 study 的 4.679 s 接成正式版的分母。
+正式 F5 201 點的完整 acquire 有三組乾淨配對，兩版 wall 中位數為 5.056 → 3.768 秒，比 0.745；F15wide 2001 點為 0.922。其他 DOP853 場景符合當時 `≤1.02` 的不退步門檻，34 案 routing 不變。這是另一輪配對，不能拿原型的 4.679 秒當分母，也不是[常數週期原型的 gain continuation](2026-10-18-constant-period-builders.md#gain-continuation-有效carrier-continuation-無效)的收益；該原型的 IP 並非主要收益。
 
 ## 被否決的選項與理由
 
-- gain grouping 改變一個 apply call 放哪些 rows，就可能改變 trajectory、composition 或結果。worker 切法也會影響結果，因此不保留。
-- 把 sampled knot compression API 留作相容層。研究已改成保留原 samples 的 spacing control，未採用的 compression API、logic 與專用測試一起移除。
-- 將 s 提高到 0.04 以上。既有三 tone assertion 不通過，不能只看多數 cases 的寬裕誤差。
-- 把所有 rows 都改成 IP。touching chain、多 tone、zero gain 或 flux rows 沒有由這份研究取得同等驗證，lab 與 chain 路線保留。
-- 把 H0-IP period-builder 原型當成這次 direct-IP 的收益。前者在低頻 CF4 study 中沒有成為主要收益，問題與控制不同。
+Gain grouping 讓同一 apply call 的 rows 或 worker 分割變化時，可能改變 trajectory、composition 或結果；因此不保留。正式版仍逐 row 控制步長，不共用 grouping 的 stages。
 
 ## 留下的問題
 
-正式 IP 的 warm-disk first-use ratios 都≤1.02，但 cold-cache pairs 因 foreign 差超過五個百分點而 inconclusive。新 JIT entry points 在 13 個 DOP853 場景各只有一個 signature，這是編譯機制證據，不是冷啟動 wall 已過的替代宣稱。
+正式 IP 的 warm-disk 首用比值均 `≤1.02`。Cold-cache 各配對兩側的其他程序負載占比相差逾五個百分點，因此未得定論。13 個 DOP853 場景的新 JIT 入口各只有一個 signature；這是編譯機制的證據，不是冷啟動 wall 驗收。
 
-另一輪 production worker validation，用 294 MHz、21 點 flattop sweep 比較 workers=1／6。同 process、兩次 full-target warmup、新 Engine，evolve 中位數為 18.904／7.569 s，2.50 倍，density bitwise、paths 相同。host load 約 6.13–7.64，這是 contended-host 結果，不能當 isolated scaling curve，也不是 IP 的新增收益。
+另一輪正式環境的 worker 驗證用 294 MHz、21 點 flattop sweep，在同 process 做兩次完整目標暖機、新建 Engine，比一個與六個 workers。Evolve 中位數分別是 18.904、7.569 秒，快 2.50 倍，density 逐位相同，選路也相同。當時 host load 約 6.13–7.64，不能當獨占 scaling 曲線或 IP 的新增收益。
 
 ## 依據
 
-本文整合 Hermitian RHS、sample-spacing controls、strong-ramp study、正式 interaction-picture 與 worker-validation 報告。原始工作檔未入庫。單 row CPU、Engine evolve 與完整 acquire 的邊界分別保留。
-
-[Shaped preparation](2026-10-18-shaped-period-and-gates.md)記錄 F5 在 phase-table 方向沒有找到收益的結果；[two-tone routing](2026-10-18-two-tone-floquet.md)說明 direct solver 後來何時比 Floquet 更便宜。
+原始工作檔未入庫，本文沒有記各原型、正式 IP 配對與 worker 驗證的精確量測 checkout。單 row CPU、Engine evolve 和完整 acquire 是不同計時邊界。[Shaped gate 中原樣保留的 F5 對照](2026-10-18-shaped-period-and-gates.md#gate-的-phase-nodes-由驗證決定)記另一條研究路徑。[雙 tone 的短／長段控制](2026-10-18-two-tone-floquet.md#問題)與[兩條路的成本配對](2026-10-18-two-tone-floquet.md#共用-certificate再比較-direct-與-floquet)說明 direct 在另一批輸入何時較便宜。後續 solver 條件見 [Evolution 的 kernel 表](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)，後續在每個作用中 knot 停步並重設步長的規則見[精度失敗與生命週期](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)。

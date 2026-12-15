@@ -160,17 +160,17 @@
 - 2026-10-16 [FTF 模擬加速：快速路徑、shot 統計、分段快取與分派決策圖](2026-10-16-ftf-simulation-speedup.md)：每點演化一次後做 shot 統計抽樣，以 runtime 分派和快取取代離線 U 表與 density record。
 - 2026-10-17 [FTF 分段引擎：Dyson 門檻、分類成本與事後檢查](2026-10-17-ftf-dyson-guard-and-classification.md)：分類只做輕量判斷，Dyson 的 apply 後偏差只報告不重算，同一段不演化兩次。
 - 2026-10-18 [Dyson 的解析分類、輸入共用與 sparse scan](2026-10-18-dyson-input-reuse.md)：解析 B2 與 post-check 分工並共用前綴輸入，sparse scan 僅省 12.6% 因而未採用。
-- 2026-10-18 [Constant-tone period builders 的演進](2026-10-18-constant-period-builders.md)：比較 CF4、Padé7、Sambe 與 gain anchors，保留 carrier continuation 零命中及 RSS 超標的否決紀錄。
-- 2026-10-18 [Shaped periods、gate preparation 與 carrier reuse](2026-10-18-shaped-period-and-gates.md)：採 build-once handoff、phase-adaptive gates 與 narrow carrier interpolation，wide scan 保留 exact bypass。
-- 2026-10-18 [Two-tone Floquet 的 frame、sidebands 與成本交叉](2026-10-18-two-tone-floquet.md)：保留 divisor 修正、P residual 失敗與未認證假設，短段 throughput 改走 direct。
-- 2026-10-18 [Direct integration 的 RHS、step controls 與 interaction picture](2026-10-18-direct-integration.md)：採 Hermitian RHS、sample-spacing ceiling 與 row-independent IP，撤掉依賴 partition 的 gain grouping。
-- 2026-10-18 [Readout 的 guarded discrete sums](2026-10-18-readout-discrete-sums.md)：Flat integrated readout 直接求 ADC 樣本和，unsupported contents 保留 field fallback。
-- 2026-10-18 [Planner 的 evidence admission 與固定成本](2026-10-18-planner-evidence-and-overhead.md)：Accuracy 通過但 144 組比較有 100 組較慢，未取得 performance admission。
-- 2026-10-21 [CKP reduced closure 研究：精度過但成本 42 倍](2026-10-21-ckp-reduced-closure-study.md)：Displaced-Fock N2 精度過但成本為半古典的 41.9 倍，否決 Gaussian 並轉向 joint Fock 性能研究。
-- 2026-10-21 [Joint Fock CKP 性能研究：保守 RK4 加 N+1 cutoff 外推 129 s](2026-10-21-joint-fock-performance-study.md)：兩能階保守版外推 129 s，16 能階成本不可行，改評估動態 [0,2] 與四階診斷。
-- 2026-10-28 [FTF 固定 DC flux ramp 的截斷與成本界限](2026-10-28-ftf-fixed-dc-flux-benchmark.md)：M16 僅為最大成功尺寸，M24／M32 reference 失敗，不能認證大幅 excursion 或 reset fidelity。
-- 2026-10-29 [Module 改 QICK Macro 與模擬 frontend 改讀 macro](2026-10-29-module-to-macro.md)：記錄 Module 改 macro 與具名 timeline 的原型比較及六次後記，現行決策見 [ADR-0083](../adr/0083-program-macros-and-timelines.md)。
-- 2026-11-14 [t6 的 direct 加速策略與職責歸屬](2026-11-14-t6-direct-strategy.md)：加速策略與職責歸屬。`t6` 依完整 acquire 的 key 列數在 channel 與 H0 旋轉座標 direct 積分間選擇，direct 容差跟 budget，定價與選擇歸 dispatch helper。
+- 2026-10-18 [常數 tone 的週期準備](2026-10-18-constant-period-builders.md)：建置成本。改試 CF4、Padé7、gain anchors 與 Sambe；當時的常數載頻 continuation 沒有命中。
+- 2026-10-18 [Shaped period 與 gate 的準備成本](2026-10-18-shaped-period-and-gates.md)：重用與插值。沿用 guard 產物，以探針選 gate 格點；只有符合窄頻條件的載頻群組才插值。
+- 2026-10-18 [雙 tone Floquet 的側帶與選路](2026-10-18-two-tone-floquet.md)：數值近似。長段保留近共振側帶，證書未涵蓋原連續方程；短段成本配對改走 direct。
+- 2026-10-18 [Direct 積分的 RHS、步長與旋轉座標](2026-10-18-direct-integration.md)：積分成本。採 Hermitian RHS、按取樣間距限步與逐 row 的旋轉座標積分，撤掉受 worker 切法影響的 gain grouping。
+- 2026-10-18 [Flat readout 直接求 ADC 樣本和](2026-10-18-readout-discrete-sums.md)：讀出成本。以指數等比級數直接求和，不支援的 content 各自回到場解。
+- 2026-10-18 [Constant planner 的完整 acquire 驗收](2026-10-18-planner-evidence-and-overhead.md)：規劃成本。精度雖過，完整 acquire 效能驗收未放行任何 profile。
+- 2026-10-21 [CKP 的約化腔模型](2026-10-21-ckp-reduced-closure-study.md)：模型精度與成本。Displaced-Fock 的 N2 只過六點精度，沒有達到全圖成本目標；使用者改選 joint Fock 性能研究。
+- 2026-10-21 [Joint Fock CKP 的兩能階保守版](2026-10-21-joint-fock-performance-study.md)：截斷與成本。使用者選保守 RK4 加一階 cutoff 做原型，局部配對未驗證全圖；多能階另評估動態 `[0,2]` 與四階診斷。
+- 2026-10-28 [FTF 固定 DC 投影的 flux reset](2026-10-28-ftf-fixed-dc-flux-benchmark.md)：截斷界限。M16 只證明能執行，第一個 M24 與唯一 M32 參考不收斂，沒有認證 reset fidelity。
+- 2026-10-29 [從 Module 時間計算到 QICK macro 與具名 timeline](2026-10-29-module-to-macro.md)：編譯邊界。原型後改為 module 負責宣告、每次發射各建 macro，timeline 與參考時間分開；後續規則見 [ADR-0083](../adr/0083-program-macros-and-timelines.md)。
+- 2026-11-14 [t6 曾按整個 acquire 的重用量選 channel 或 direct](2026-11-14-t6-direct-strategy.md)：策略已取代。原雙路選擇在[隔日覆核](2026-11-15-t6-channel-removal.md)刪去 channel 和定價，direct 容差不變。
 
 ## Program 與 timeline 編譯
 
