@@ -5,9 +5,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
-from numba import njit
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from .._carrier_plan import SAMBE_MAX_SUBDIVISIONS, ramp_families_for_rows
 from .._carrier_plan import subdivisions as ramp_subdivisions
 from ..kernel import (
@@ -88,7 +88,11 @@ def _spectral(
     return _spectral_blocks(model.energies_ghz, coupling, frequency, modes, duration)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(Array(float64, 1, 'C', readonly=True), complex128[:, ::1], "
+    "float64, int64, float64)",
+    nogil=True,
+)
 def _spectral_blocks(energies, coupling, frequency, modes, duration):
     """Run matrix assembly, eigensolve and reconstruction without the GIL."""
     size = len(energies)
