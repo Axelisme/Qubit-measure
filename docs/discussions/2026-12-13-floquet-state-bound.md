@@ -14,17 +14,19 @@ basis:
 
 ## 結論
 
-浴與 probe 的省略項先作用在該段的實際 density 路徑上，再取 trace norm。這給出同一組有限諧波 generator 的 k=0 省略上界。`floquet` 將它與 convergence、frame 額度相加，合計須 ≤ `2B/3`；二階 modal Dyson 播放的餘項另須 ≤ `B/3`。原來的 k=0 和 retained-sideband 放行不變。
+2026-12-13，使用者裁定選路與精度判斷應採用當時已知的狀態。試作因此用保留路徑的 density 估計省略項，再以 Gronwall 不等式界住兩條路徑的差。這只比較同一組有限 Fourier 諧波，不是連續原方程的誤差保證。
+
+試作另加一條供二階 modal Dyson 播放使用的 k=0 放行，不取代原 k=0 與 retained-sideband。前兩條放行及新放行的預算比例見 [Evolution kernel 表的 Floquet 列](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)，拒絕後如何重選見[選路圖](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。[ADR-0078〈選路與 guard 拿得到執行當下的資訊〉](../adr/0078-evolution-module-boundary.md)記何時要等實際 density、如何在同 frame 攤 kick，以及拒絕後由誰重選；本篇只記省略界的推導。
 
 ## 問題
 
-輸入無關的算子範數為所有 density 付同一筆誤差。Stark drive 可以主要耦合幾乎沒有佔據的能階，這時省略項作用在實際 density 上，比它的算子範數小。以幾個時間取樣點代替算子範數也不夠，因為取樣點之間的值仍可能更大。
+舊算子範數界不看 density，會連幾乎沒有布居的能階也照最壞情況計入。例如 Stark drive 主要耦合這些能階時，省略項在當前狀態的作用比算子範數小。只跑一條 Gibbs 初態的 ODE 也不能界住其他輸入；只取路徑網格的最大值則漏掉格間的峰值。
 
 ## 推導
 
 ### 比較的方程
 
-令 `L₀ = L_F + B₀`。`P(t)` 是保留的 probe，`Δ(t) = B(t) + V(t)` 是省略的浴與 probe，`B(t)` 不含 `B₀`。從同一個 frame 內的 density 出發，`ρ` 走完整有限諧波 generator，`ρ̄` 走 `L₀ + P`。`Φ̄(t,s)` 和 `S(t) = exp(t L₀)` 為 CPTP，由其對偶的算子範數收縮可知，它們對任意矩陣的 trace norm 收縮。下文 `‖·‖₁` 是矩陣 trace norm，`‖·‖` 是它的誘導範數。`s₀ = max(1, ‖ρ(0)‖₁)` 也覆蓋帶小數值誤差的 continuation 輸入。
+以下 `T` 是段長，不是載波週期。`L_F` 是 Floquet quasienergy 的交換子生成器，`B₀` 是浴的零模。令 `L₀ = L_F + B₀`。`P(t)` 保留 probe 在 Stark 諧波軸的零模，仍包含 probe 自身的載波相位。`Δ(t) = B(t) + V(t)` 收錄浴與 probe 在這個軸上省略的諧波。從同一個 frame 內的 density 出發，`ρ` 走完整有限諧波 generator，`ρ̄` 走 `L₀ + P`，兩者差記作 `δ = ρ−ρ̄`。`Φ̄(t,s)` 和 `S(t) = exp(t L₀)` 為 CPTP，由其對偶的算子範數收縮可知，它們對任意矩陣的 trace norm 收縮。下文 `‖·‖₁` 是矩陣 trace norm，`‖·‖` 是它的誘導範數。`s₀ = max(1, ‖ρ(0)‖₁)` 也覆蓋帶小數值誤差的 continuation 輸入。
 
 ### Kick 和殘差
 
@@ -51,15 +53,15 @@ Liouville 算子的誘導範數可用 Hilbert–Schmidt 算子範數的上界乘
 ε_free = ε₀ + ‖V_m W_m r−r‖₁ + T Σ_a ‖E_a‖₁ |u_a| g_a
 ```
 
-一階項的數值 source 是 `V_m W_m P z₀`，不是 `P z₀`。若 `c_a` 界住其 modal 座標，則一階誤差至多：
+一階項的數值 source 是 `V_m W_m P z₀`，不是 `P z₀`。令 `c_a` 界住數值一階解 `z₁` 的模態係數，不是 source 的係數。則一階誤差至多：
 
 ```text
 ε_first = T Σ_a ‖E_a‖₁ c_a + pT [‖V_m W_m−I‖ (s₀+ε_free) + ε_free]
 ```
 
-令 `d = λ_b + iσν − λ_a`，其中 `ν` 是 probe 角頻率。每個一階 divided difference 的模長 ≤ `exp(T max(0, max_a Re λ_a)) min(T, 2/|d|)`。第一項來自積分表示，第二項來自指數相減。乘初態模態係數及 probe coupling 後按絕對值加總，得到 `c_a`。末端的 `z(T)` 則直接用 divided difference 值計算。
+令 `d = λ_b + iσν − λ_a`，其中 `ν` 是 probe 角頻率，`σ = ±1` 是兩個載波相位分量的符號。每個一階 divided difference 的模長 ≤ `exp(T max(0, max_a Re λ_a)) min(T, 2/|d|)`。第一項來自積分表示，第二項來自指數相減。乘初態模態係數及 probe coupling 後按絕對值加總，得到 `c_a`。末端的 `z(T)` 則直接用 divided difference 值計算。
 
-`z` 漏掉的 Dyson 餘項取 `s₀(pT)²/2` 和 `pT(Σ_a ‖V_m,a‖₁ c_a + ε_first)` 的較小值。前一式在第二層 Duhamel 保留 exact propagator，套收縮與 simplex 面積；後一式對 exact 一階項再積分。這個一階界只用於比較路徑。另將 zero-mode convergence 與 frame 額度加進路徑誤差 `ε`。偶數格點下，粗細網格 zero mode 差等於 Nyquist 係數的相反數，因此 convergence rate 取現行 rate 與 `‖B_Nyquist‖ + |gain|(‖comm(X_Nyquist)‖ + ‖comm(Y_Nyquist)‖)` 的較大值。
+`z` 漏掉的 Dyson 餘項取 `s₀(pT)²/2` 和 `pT(Σ_a ‖V_m,a‖₁ c_a + ε_first)` 的較小值。前一式在第二層 Duhamel 保留 exact propagator，套收縮與 simplex 面積；後一式對 exact 一階項再積分。這個一階界只用於比較路徑。計算省略項的作用時，路徑界 `ε` 由 `ε_free`、`ε_first`、上述一階 Dyson 餘項，以及 zero-mode convergence 與 frame 額度相加。細網格點數為偶數、粗網格取其偶序點時，細減粗的 zero mode 差等於 Nyquist 係數的相反數，因此 convergence rate 取現行 rate 與 `‖B_Nyquist‖ + |gain|(‖comm(X_Nyquist)‖ + ‖comm(Y_Nyquist)‖)` 的較大值。此式的 `X_Nyquist`、`Y_Nyquist` 是 probe 正交分量的 Fourier 係數，不是 probe kick `X`。
 
 ### 對整條路徑取作用範數
 
@@ -80,16 +82,10 @@ D = A_* /(1−k),  α = f/(1−k)
 ‖δ(T)‖₁ ≤ a(T) + ‖K(T)‖ D exp(αT) + (1−k)D (exp(αT)−1)
 ```
 
-最後一項積分整條 prefix envelope，不用較鬆的終點最大值乘 `T`。算出終點省略界後，再加 convergence 和 frame 額度。對實際的二階 modal Dyson 播放，另以指數級數界 `exp(pT)(pT)³/6` 限制三階以上項；若初態 trace norm 大於一，這一項亦乘 `s₀`。周期播放的局部 RK4 誤差估計不是整段的同類證明，因此沒有這條 state-aware 放行路徑。
+最後一項積分整條 prefix envelope，不用較鬆的終點最大值乘 `T`。終點省略界含上述路徑誤差對省略項的作用；對完整有限諧波方程的放行帳還另加 convergence 和 frame 本身的額度。對實際的二階 modal Dyson 播放，另以指數級數界 `exp(pT)(pT)³/6` 限制三階以上項；若初態 trace norm 大於一，這一項亦乘 `s₀`。周期播放的局部 RK4 誤差估計不是整段的同類證明，因此沒有這條 state-aware 放行路徑。
 
-## 否決的選項
+## 界的適用範圍
 
-只信單條 Gibbs 軌跡的 ODE 實差，無法界定其他輸入。只取路徑網格的最大值也無法界定格間的誤差，所以保留插值補量和快 mode 上界。
+推導假定保留路徑和零階傳遞完全正且保跡（CPTP），沒有要求完整有限諧波 generator 在取樣點之間保持正性。Convergence 和 frame 額度沒有認證未取樣諧波、frame ODE 的全域誤差、浮點捨入或 eigensystem。
 
-## 留下的問題
-
-推導比較同一組有限 Fourier generator，並假定保留路徑和零階傳遞 CPTP。不要求完整有限諧波 generator 在取樣點之間保持正性。帳上的 convergence 和 frame 額度不是對未取樣諧波、frame ODE 全域誤差、浮點捨入或 eigensystem 的認證。這份界不能解讀成對連續原方程的嚴格誤差保證。
-
-## 依據
-
-使用者 2026-12-13 裁定，選路與精度判斷應使用判斷時已知的狀態。原始討論與試作未入庫。本文整理試作的有限諧波推導，現行放行契約見 [evolution README 的 kernel 表](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。
+原始討論與試作未入庫。實作如何選浴諧波並分 core 與 tail，見 [state model 與 kick 組裝](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_state_model.py)；如何加總各作用界及檢查點，見 [state bound 實作](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_state_bound.py)。[`floquet.py`](../../lib/zcu_tools/simulate/evolution/kernels/floquet.py)先篩哪些列能走 modal 播放；對這些候選，[`StateCheck`](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_plan.py)才查含 `s₀` 的播放誤差預算。這些連結不是試作收據。

@@ -16,27 +16,14 @@ basis:
 
 ## 結論
 
-沒有具名來源的 raw ADC 頻率字若在 window 起點生效，模擬 frontend 在編譯時拒絕。訊息寫明 ADC 與 trigger 時間，請作者改用具名 ADC config。這次移除了 `DDSCongruence`、ADC 取模、Six 的同餘距離與同餘平手拒絕。具名 config 照原樣使用作者指定的物理頻率。規則見 [ADR-0078](../adr/0078-evolution-module-boundary.md) 與 [ADR-0084](../adr/0084-simulation-integer-time-base.md)。
+2026-11-21，使用者改決定：若 window 起點生效的是沒有具名來源的 raw ADC 頻率字，模擬 frontend 就在編譯時拒絕，報 ADC 與 trigger 時間並請作者改用具名 config。移除了 `DDSCongruence`、ADC 取模、Six 的同餘距離和同餘平手拒絕。具名 config 繼續使用作者指定的物理頻率。見 [ADR-0078〈模擬器不替使用者擋實驗參數〉](../adr/0078-evolution-module-boundary.md)與 [ADR-0084〈取捨與範圍〉的 ADC 頻率來源](../adr/0084-simulation-integer-time-base.md)。
 
-## 問題
+## 為什麼改判
 
-一個 raw 頻率字可能代表多個 DDS image。先前的做法讓 ADC 選最接近共用參考的 image，Six 則用同餘距離選 cavity。這套機制只有合成案例使用，沒有找到使用它的實驗。
+同一 raw word 可以代表不同 DDS image。[原方案如何選 DDS image](2026-11-21-ftf-legal-readout-timing.md#為什麼不能全部折頻)讓 ADC 選最靠近共用參考的 image，Six 用同餘距離選 cavity。使用者原先擔心非等距的 one-tone sweep 要先算好並存下頻率表，執行 table sweep 時可能丟掉來源，因而保留這些分支。[回歸測試](../../tests/program/v2/simulation/test_frequency_sweep_iq.py)比對四個非等距 table sweep 點與同頻的 linear 讀出，顯示可保有正確的物理載波，且各點 IQ 在 `1e-9` 容差內相同。當時只找到合成案例用無來源路徑，沒找到真實實驗。
 
-使用者原先選 K：「那我选，K 吧，感觉有些少频率的，比如说像是 one tone frequency，如果不是等间距的话，要先计算 table，然后存起来。感觉就会出现模拟上需要解读弱智的问题。」[回歸測試](../../tests/program/v2/simulation/test_frequency_sweep_iq.py) 比對了四個非等距 table sweep 點與同頻率的 linear 讀出。Table sweep 保留具名來源，逐點 IQ 相等，不需要模擬器猜測 image。
+維持同餘類會讓編譯、解調與 cavity 選路都要理解一個額外語意。實機雖然接受 raw 字，模擬拒絕是因為缺少決定物理 image 的資訊，不是因為參數看來不合理。若窗起點已有具名來源，窗內 DDS word 和 phase 相同的 raw 更新仍可通過；若後一個 trigger 是由該 raw 字提供生效設定，就會拒絕後一窗。[Program 編譯文件](../../lib/zcu_tools/program/v2/simulation/README.md#compiled-request-builder)說明如何挑窗首生效設定與查 `ValueError`。
 
-## 考慮過的選項與比較
+## 驗收範圍
 
-- K，維持原作法。合法的 raw 程式能編譯，但模擬器須在編譯、ADC 與 cavity 選路維護同餘語意。
-- S，拒絕沒有具名來源的 raw 字並移除同餘機制。實機仍接受該程式；模擬 frontend 拒絕是因為缺少決定物理頻率的資訊，不是因為參數值不合理。2026-11-21，使用者改答「S」。
-
-## 被否決的選項與理由
-
-保留 K 的理由是 table sweep 可能失去具名來源。回歸測試證實這不會發生。沒有實驗需要維持同餘機制，不再為這條路徑保留型別及數值分支。
-
-## 留下的問題
-
-如果 window 起點的設定有具名來源，窗內 DDS word 與 phase 都相同的 raw 更新仍通過。起點已決定 image，等值更新不需要再解一次。如果後續 trigger 由該 raw 字提供生效設定，該 window 會被拒絕。
-
-## 依據
-
-驗收用相同的 [MG12 具名 fixture](../../tools/data/experiment_wall_time/fixture/result/ftf-demo/points/initial/library.yaml) 跑實際 MuxOnetone，固定 density 隔離演化。改動前後的 integrated IQ 與 ADC2、ADC3 各 115 個 decimated 樣本逐值相等，最大絕對差為 0。原始收據未入庫。
+在前後 `a42f7945d` → `8f36e1fc1` 的 [MG12 的具名讀出輸入](../../tools/data/experiment_wall_time/fixture/result/ftf-demo/points/initial/library.yaml) 比對實際 MuxOnetone，固定 density 隔離演化。成對讀出的 integrated IQ、ADC2 與 ADC3 各 115 個 decimated 樣本皆逐值相等，最大絕對差為 0。原始收據未入庫。
