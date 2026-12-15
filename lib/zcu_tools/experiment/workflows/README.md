@@ -8,7 +8,7 @@
 ## 宣告與 live tunables
 
 `@workflow(name, description)` 宣告一個 `async def (env, plan, tun)`。
-簽名以 `WorkflowEnv[C]`、Plan model、`Live[Tunables]` 與 `BaseModel | None` return annotation 配對。
+簽名以 `WorkflowEnv[C]`、Plan model、`Live[Tunables]` 與 return annotation 配對。宣告時要求有 return annotation，執行結束才檢查回傳值是否為 `BaseModel` 或 `None`。
 Plan 必須 frozen、extra-forbid。Tunables 必須 extra-forbid，欄位須符合 [`workflow` 宣告的 schema 限制](declaration.py)。
 宿主顯式建立 WorkflowRegistry，每次 catalog 重載使用新 instance。
 
@@ -83,8 +83,7 @@ Acquire 只停一次取得，schedule 停該段，iteration 跳過目前點，ru
 終態為 cancelled，ScriptCancelled 不記 error。作者 finally 可以同步 commit 已有成果。
 
 [ADR-0062〈一個 run 的 operation〉](../../../../docs/adr/0062-experiment-workflow.md#一個-run-的-operation)定義 Stop 持久化與通知 Host 的順序；Engine 寫 `StopRequested` 及 manifest。Host 不把帶正序號的根 selector 匹配到根，因為根的 birth sequence 是 0。
-Terminal owner 對合法請求回 scope-not-active refusal，錯誤語法仍 raise ValueError。
-GUI Stop 與 Engine.stop 共用此 owner。清理例外或 control I/O failure 保留 failed 與原始 cause。
+Run 已終結時，`Engine.cancel` 對合法請求回 scope-not-active refusal，錯誤語法仍 raise ValueError。GUI Stop 和 `Engine.stop()` 共用接受 Stop 的 owner；`Engine.stop()` 回 `RunStatus`，不回 `CancelResult`。清理例外或 control I/O failure 保留 failed 與原始 cause。
 
 ## Record 與目錄
 
@@ -135,7 +134,7 @@ Stopped 是完成時 operation 自己的 bit，不推斷子孫的控制狀態或
 Commit 的 operations 保存該 scope 與其 children 的 attempts。未 commit 的 attempt 仍留 journal。
 `saved_run.read_records(run, Model | TypeAdapter(Model))` 走 nested 目錄樹，按 commit_seq 回 SavedRecord tuple。
 異質資料用 read_records_raw。型別不符、壞欄位、重複 commit_seq 或信封位置錯誤會指名 source raise。
-Reader 不讀 journal，不從 leftover native files 補造遺失 record。`record.json` 副本若沒寫成，離線 reader 看不到這筆，也不能區分它與未提交的 scope。
+離線讀取函式的 `run: Path` 是確切的 metadata 目錄，見 [`saved_run` 的讀取契約](saved_run.py)。Reader 不讀 journal，不從 leftover native files 補造遺失 record。`record.json` 副本若沒寫成，離線 reader 看不到這筆，也不能區分它與未提交的 scope。
 `read_summary(run)` 讀 metadata root 的 summary.json，缺檔回 None。
 
 ## Ask 與顯示

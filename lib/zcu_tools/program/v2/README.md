@@ -197,7 +197,7 @@ Path 保留 Repeat scope 與未宣告的空 case，不改 flatten traversal。Co
 
 ## Timeline 取整
 
-具名 timeline 的操作將結果 ceil 到 tProc cycle 一次，事件起點也用 ceil。Runtime 整數起點 `R` 帶小數尾段 `f` 時，偏移 `t` 的事件落在 `R + ceil(f + t)`。
+具名 timeline 的操作將結果 ceil 到 tProc cycle 一次，事件起點也用 ceil。若同一次操作的未取整結尾由整數 `R` 與尾段 `f` 組成，再加延遲 `t` 時取 `R + ceil(f + t)`，不先取整 `f`。
 原生 QICK 時間轉換保留 nearest，不改成 timeline 的 ceil。
 `math.isclose(ticks, nearest, rel_tol=1e-12, abs_tol=1e-10)` 將接近整數的值視為該整數，吸收換算雜訊。
 例如 119/430.08 us 保持 119 cycles。在 2³¹ cycles 附近，相對容差也可能吸收約 0.002 cycle 的真實尾段，超出兩項容差的正尾段才向上取整。
@@ -208,7 +208,7 @@ Path 保留 Repeat scope 與未宣告的空 case，不改 flatten traversal。Co
 與 `trig_offset` 可用查表時間。編譯器以 `TableRawParam` 初始化時間 register，再於所屬 loop 結尾載入下一點。
 查表 length 保留 generator cycle 格點。Native auto follower 使用 QICK nearest 轉出的 channel 結尾，timeline finish 仍用 ceil。
 編譯器保留查表 timeline end 的原始 `TableParam`，供後續 ADC channel end 沿用逐點純量的 QICK nearest 轉換。
-觸發 ADC 時，完整的 scheduled end 必須保有查表來源才沿用 QICK nearest。混入其他 sweep／register 或無表來源仍使用 runtime ceil。Branch、fork 與 module 還原的 end 保留原來源，新寫入的非查表 end 不沿用舊表。
+ADC 尾端沿用 QICK nearest 的條件是排定的 trigger 起點（timeline end 加偏移）仍可還原為查表值。界限相同且有限的 register 值可作常數，不會抹掉表來源；沒有可還原的查表值則使用 runtime ceil。Branch、fork 與 module 還原的 end 保留原來源，新寫入的非查表 end 不沿用舊表。
 
 Runtime 跨格點 generator 長度使用 k=8 上界定點換算。
 Compiler 選 canonical signed-digit 項數最少的 W，平手取較小 W。
