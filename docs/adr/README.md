@@ -22,9 +22,9 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 原則：組合根與開發工具只經 assembly 依賴使用者 lab，固定量表場景則不依賴 lab，見 [ADR-0072](0072-module-boundaries.md#使用者空間的依賴原則)。
 原則：模擬器（`simulate`）是封閉的子模塊，不 import `zcu_tools` 其他 package；具體裝置模型由使用方經聲明介面提供，見 [ADR-0072](0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)。
-原則：拿掉 `SimulationAcquireMixin`，Program 不留任何模擬邏輯、參數或型別，見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。環境工廠與呼叫者的清理責任見[獨立模擬的組裝與清理](0072-module-boundaries.md#獨立模擬的組裝與清理)。
+原則：拿掉 `SimulationAcquireMixin`，Program 不留任何模擬邏輯、參數或型別，見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。模擬環境工廠與呼叫者的清理責任見 [ADR-0097](0097-simulation-environment.md) 的〈獨立模擬的組裝與清理〉。
 
-- [0072 — 模組定位與依賴邊界](0072-module-boundaries.md)：Package 定位與 import 限制，包括[中性物件如何選能力模組或 app `core`](0072-module-boundaries.md#模組定位)。也規範各實驗獨立取數與 analysis 小摘要。
+- [0072 — 框架、實驗室與組合根的依賴方向](0072-module-boundaries.md)：新程式碼的 package 定位、Qt-free 物件的放置與組合根可用的依賴。
 
 ## Concurrency / Lifecycle
 
@@ -33,9 +33,9 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 ## GUI Service Architecture
 
-- [0064 — GUI process startup 與 app composition](0064-process-startup.md)：Launcher、runtime、composition 與 startup／on_close 的資源和 session 交接。
-- [0067 — GUI 應用核心與前端邊界](0067-gui-application.md)：Shared session、應用核心、前端反應與各 GUI pane 的 owner；含 [Results Browser 的唯讀索引與資料根](0067-gui-application.md#results-browser-唯讀檢視)。
-- [0076 — Device 活動快照與 run 後讀回](0076-device-activity-and-readback.md)：Driver 活動狀態、DeviceManager 快照、單名稱 registry 與 run 後 cache 讀回。局部規則見 [FakeDevice 的 address 身分](../../lib/zcu_tools/device/README.md#fakedevice-的-address-身分)與[裝置活動標記](../../lib/zcu_tools/gui/session/ui/README.md#裝置活動標記)。
+- [0064 — GUI 啟動組裝與資源交接](0064-process-startup.md)：Launcher、程序 runtime、選擇 startup 腳本及關閉的資源交接。
+- [0067 — GUI 應用如何組裝核心與前端](0067-gui-application.md)：共用 session、app 命令、callback lifetime 與前端如何投影 domain facts。
+- [0076 — 裝置身分與觀察](0076-device-activity-and-readback.md)：Driver 活動快照、單名稱 registry、裝置改名與 Run 後讀回。
 
 ## Cfg / Value Model
 
@@ -115,7 +115,7 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 原則：模擬器分層測試，不做 e2e 測試。只允許一支量手選場景的整實驗 Run 牆鐘工具，kernel／family 比較仍只量 `routing.evolve`，見 [ADR-0078](0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e)。
 原則：掃描格點及有 acquire 的逐次評估，模擬核心耗時平均不超過 0.1 秒。無軸 shots 仍用整次 180 秒，外推另報，見 [ADR-0078〈模擬器速度目標〉](0078-evolution-module-boundary.md#模擬器速度目標)。
 原則：先守速度目標，誤差在 `1e-2` 內選快的；只為守時間才接受超過並記錄，達 `1e-1` 不採用，見 [ADR-0078〈歷史控制與精度驗收〉](0078-evolution-module-boundary.md#歷史控制與精度驗收)。
-原則：優化只量目標實驗前後，先做便宜的正確性對照，再補獨立參考；影響實機、存檔或使用者結果則先驗再落地，見 [ADR-0078](0078-evolution-module-boundary.md#先求效率正確性事後補)。
+原則：優化只量目標實驗前後，先做便宜的正確性對照，再補獨立參考；影響實機路徑、存檔格式或使用者結果則先驗再落地，見 [ADR-0078](0078-evolution-module-boundary.md#先求效率正確性事後補)。
 原則：按環境設定的場景預算評估算法，不為算法放寬預算；長 RB 序列的預算按 gate 數放寬，見 [ADR-0078](0078-evolution-module-boundary.md#固定預算找適合的場景)。
 原則：模擬算法與機制同時適用 Windows 與 Linux，不依賴單一作業系統的設定或行為，見 [ADR-0078](0078-evolution-module-boundary.md#跨平台不綁作業系統)。
 原則：GPU 是可選功能，沒有 GPU 套件或可用裝置時維持 CPU 行為與逐位相同的結果，見 [ADR-0078](0078-evolution-module-boundary.md#gpu-是可選功能)。
