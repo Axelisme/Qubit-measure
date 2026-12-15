@@ -1084,7 +1084,7 @@ class ExpTabWidget(QWidget):
         """Show ``Config invalid: N fields`` (``1 field`` for one reason).
 
         Count the editor's current diagnostics after same-field replacement.
-        ADR-0065 keeps details at the fields and a repair hint in the tooltip.
+        ADR-0079 keeps details at the fields and a repair hint in the tooltip.
         Other domain denials precede local errors and hardware exclusion;
         unavailable form factories retain their original preparation reason.
         """

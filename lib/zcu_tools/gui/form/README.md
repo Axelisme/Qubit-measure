@@ -16,7 +16,7 @@ Description 的 options 只列 detached value、label 與 command name／label�
 
 `static_defaults(model)` 接受普通 Pydantic BaseModel 或持久 Spec，產生 detached input JSON。沒有初值宣告的必填欄位與 None 預設保持缺席，讓 before validator 能從其他欄位推導值。Default factory 每次呼叫重新執行。FormModel 初值與宣告者的 converter 可使用這個入口。
 
-`FormModel.default_input(env, defaults=raw)` 允許 host 提供已建立的 raw defaults，來源 admission、expression 求值與固定名稱驗證照常執行。省略 defaults 時呼叫宣告 hook。這讓上層保存初值來源，不必重跑 default factory。
+`FormModel.default_input(env, defaults=raw)` 允許 host 提供已建立的 raw defaults，來源 admission、expression 求值與固定名稱驗證照常執行。省略 defaults 時呼叫宣告 hook。這讓上層保存初值來源，不必重跑 default factory。支援 Expression 的欄位保留合法 expression 初值；有 choices 但沒有 Expression 模式的欄位則檢查求值後的 direct 值。
 
 `InputDefault(factory)` 是 adapter 依領域知識填 fresh raw input 的管道，可放在欄位或型別別名。只有欄位沒有 Pydantic default 或 default_factory 時，`static_defaults` 才呼叫 factory，並複製其有限 JSON 結果。外層 metadata 覆蓋內層別名的宣告。它不改 Pydantic 值預設、驗證或已存在的 authored input；具體型別的初值由宣告者提供，Core 不猜選項。
 
@@ -82,4 +82,4 @@ WriteRejected 是 host 寫入入口拒絕一批輸入時 raise 的具名例外�
 
 Display 承載欄位呈現資訊與 readonly 寫入限制。順序沿欄位宣告，段落沿 nested model。`group` 是同層畫面群組名稱，空字串在建構時報錯。`decimals` 是 float 顯示精度，非 float 宣告在 describe 報錯，不改 input。`hidden=True` 不畫 controls，但值、預設與驗證保留。Nested model 沒有 label 時，title 是欄位名，底線換空白且只有首字母大寫。普通 model 的單值結構 tag 標 hidden；branch 身分從 annotation 判斷，包含其子類別。Union 位置的 tag 仍是 selector。`Display(selector=False)` 只隱藏 dropdown，仍保留 selector metadata 與 active branch。Editor、host 與 MCP 共用 description，但不反向成為 core dependency。
 
-跨模組契約見 ADR-0065、ADR-0062 與 ADR-0008。Measure、Library／Inspect、writeback 與 workflows 共用本核心，各宿主持有 state 並決定 capture、Apply 與保存。Core cfg 推導與持久 Spec 投影由上層 `gui.form_adapter` 組合，不放進本 package。Complex codec 直接使用 `core.complex_codec`，不經舊 cfg owner。
+跨模組契約見 ADR-0079；各宿主的提交分別見 ADR-0065、ADR-0062、ADR-0089 和 ADR-0008。Measure、Library／Inspect、writeback 與 workflows 共用本核心，各宿主持有 state 並決定 capture、Apply 與保存。Core cfg 推導與持久 Spec 投影由上層 `gui.form_adapter` 組合，不放進本 package。Complex codec 直接使用 `core.complex_codec`，不經舊 cfg owner。
