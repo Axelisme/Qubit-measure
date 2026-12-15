@@ -3,23 +3,20 @@
 import numpy as np
 from numpy.typing import NDArray
 from scipy.integrate import solve_ivp
-from scipy.linalg import expm
 
-from ...baths import population_generator
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularDrive, SecularModel
 from ._period_table import (
     PeriodEntry,
     PeriodPlayback,
     PeriodPrepared,
-    SecularMaps,
     UnitaryTable,
     advance_tail,
     band_keys,
     envelopes,
     periods,
 )
-from ._secular import coherence_decay
+from ._secular import cached_secular_bath
 from ._shaped import drive_bounds
 from ._workload_facts import envelope_bounds
 from .dop853 import prepare_models
@@ -128,7 +125,10 @@ class PeriodTableKernel:
         keys = self.prepare_keys(table, rows, context)
         frequencies = np.abs(keys["frequency"])
         period = 1 / np.where(frequencies > 0, frequencies, 1)
-        strength, gamma = drive_bounds(table, rows, source, context.work_plan)
+        # ADR-0078: use one carrier period as the fixed step for the transfer guard.
+        strength, gamma, transfer = drive_bounds(
+            table, rows, source, context.work_plan, transfer_step_ns=period
+        )
         bounds = envelope_bounds(table, context.work_plan)
         peaks, slopes = bounds.peaks, bounds.slopes
         envelopes = table.tone_envelope[rows, 0]
@@ -141,6 +141,7 @@ class PeriodTableKernel:
             * gamma
             * (gain * peaks[envelopes] * strength) ** 2
         )
+        split += table.duration_ns[rows] * period**2 * transfer
         # DC and zero gain use direct integration in apply.
         return (frequencies == 0) | (
             (motion <= 0.05) & (bandwidth <= 0.5) & (split <= 0.01)
@@ -180,20 +181,14 @@ class PeriodTableKernel:
             frequency = float(key["frequency"])
             bound = float(2.0 ** int(key["band"]))
             size = len(model.energies_ghz)
-            populations = np.eye(size)
-            coherences = np.ones((size, size))
+            bath_step = None
             coefficients = np.empty((0, 8, 16, size, size), dtype=np.complex128)
             if frequency != 0:
-                half = 0.5 / abs(frequency)
-                populations = np.asarray(
-                    expm(half * population_generator(model.rates_per_ns)),
-                    dtype=np.float64,
-                )
-                coherences = np.exp(-half * coherence_decay(model))
+                bath = cached_secular_bath(source, model.level)
+                bath_step = bath.lab_step(model, 0.5 / abs(frequency))
                 coefficients = _unitary_table(model, int(key["port"]), frequency, bound)
-            for array in (coefficients, populations, coherences):
-                array.setflags(write=False)
-            tail_data = prepare_models([model])
+            coefficients.setflags(write=False)
+            tail_data = prepare_models([model], include_transfer=True)
             entries.append(
                 PeriodEntry(
                     tail_data,
@@ -201,8 +196,7 @@ class PeriodTableKernel:
                     frequency,
                     bound,
                     coefficients,
-                    populations,
-                    coherences,
+                    bath_step,
                 )
             )
         return PeriodPrepared(tuple(entries))
@@ -249,7 +243,6 @@ class PeriodTableKernel:
         """
         context.require_no_plan()
         budget = context.budget
-        del budget
         if not isinstance(prepared, PeriodPrepared):
             raise ValueError("period_table requires its own prepared payload")
         for index, entry in enumerate(prepared.entries):
@@ -259,9 +252,12 @@ class PeriodTableKernel:
             selected = rows[mask]
             chunk = states[mask].copy()
             starts = np.zeros(len(selected))
-            if entry.frequency != 0:
+            step = entry.bath_step
+            if step is not None:
+                # ADR-0078: bound transfer omission over the whole segment, not per period.
+                duration = table.duration_ns[selected]
                 period = 1 / abs(entry.frequency)
-                cycles = np.floor(table.duration_ns[selected] / period).astype(np.int64)
+                cycles = np.floor(duration / period).astype(np.int64)
                 elapsed = (np.arange(int(cycles.max()))[None, :] + 0.5) * period
                 elapsed = np.asarray(
                     np.broadcast_to(elapsed, (len(selected), elapsed.shape[1])),
@@ -275,6 +271,7 @@ class PeriodTableKernel:
                         amplitudes,
                         table.tone_theta_rad[selected, 0],
                         cycles,
+                        step.includes_transfer(duration, budget),
                     ),
                     UnitaryTable(
                         entry.bound,
@@ -285,7 +282,7 @@ class PeriodTableKernel:
                         1 if entry.frequency > 0 else -1,
                         entry.harmonics,
                     ),
-                    SecularMaps(entry.populations, entry.coherences),
+                    step,
                 )
                 starts = np.asarray(cycles * period, dtype=np.float64)
             advance_tail(entry, table, selected, starts, chunk)

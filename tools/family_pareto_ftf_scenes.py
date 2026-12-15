@@ -24,6 +24,8 @@ B2_FTF_CONSTANT = "b2-ftf-q2-constant"
 B2_FTF_SAMPLED = "b2-ftf-overlap-sampled"
 B3_FTF_RAMP = "b3-ftf-flux-ramp"
 B3_FTF_DRIVEN = "b3-ftf-driven-flux"
+B5_FTF_GAUSSIAN_TRAIN = "b5-ftf-gaussian-train"
+B5_FTF_SHORT_GAUSSIANS = "b5-ftf-short-gaussians"
 MULTITONE_RWA_FTF_GAUSSIAN_SCAN = "feature_multitone_rwa_ftf_gaussian_scan"
 DYSON_FTF_PHASE_SWEEP = "feature_dyson_ftf_phase_sweep"
 DYSON_FTF_DETUNED_PLATEAU = "feature_dyson_ftf_detuned_plateau"
@@ -37,6 +39,7 @@ _B2_FLUX_PHI0 = (0.499998008, 0.20047976, 0.49999864)
 _B2_DURATION_NS = 413.9957264957265
 _B2_RETENTION = 24
 _B2_COHERENT_STATES = (4, 6)
+_B5_DURATION_NS = 512.0
 _B2_ENVELOPES = (
     Path(__file__).resolve().parent / "data/family_pareto/b2-sampled-envelopes.csv.gz"
 )
@@ -554,6 +557,122 @@ def b3_ftf_flux_input(*, driven: bool) -> Input:
     )
 
 
+def _b5_f2_pulse(
+    envelope: EnvelopeSpec, *, coupling_ghz: float, phase_rad: float = 0.0
+) -> FeaturePulse:
+    return FeaturePulse(
+        _F2, (0, 1), coupling_ghz, 0.0, phase_rad, 0.0, _B5_DURATION_NS, envelope
+    )
+
+
+def _b5_ftf_shaped_input(
+    name: str,
+    family: str,
+    pulses: tuple[FeaturePulse, ...],
+    envelope: dict[str, object],
+) -> Input:
+    def build() -> Scene:
+        with ExitStack() as stack:
+            source = _source(
+                _B2_FLUX_PHI0, _B2_RETENTION, superposition=_B2_COHERENT_STATES
+            )
+            stack.callback(source.close)
+            batch = feature_batch(
+                source,
+                (pulses[0],),
+                level=_DC,
+                end_ns=_B5_DURATION_NS,
+                additional_points=tuple((pulse,) for pulse in pulses[1:]),
+            )
+            stack.pop_all()
+        return Scene(name, source, batch, (family,))
+
+    return Input(
+        name,
+        build,
+        f"Single-segment F2 shaping with common-bath coherence transfer for {family}",
+        category="real",
+        expected_routes={
+            family: {family: (len(pulses), len(pulses) * _B5_DURATION_NS)}
+        },
+        manifest={
+            "dc_flux_phi0": _B2_FLUX_PHI0,
+            "retained_levels": _B2_RETENTION,
+            "initial_equal_superposition": _B2_COHERENT_STATES,
+            "witness_transitions": ((4, 1), (6, 3)),
+            "purcell": "one bath channel per cavity",
+            "bath_level": _DC,
+            "port": _F2,
+            "transition": (0, 1),
+            "coupling_ghz": pulses[0].coupling_ghz,
+            "detuning_ghz": 0.0,
+            "phase_origin_ns": 0.0,
+            "phases_rad": tuple(pulse.phase_rad for pulse in pulses),
+            "shot_ns": _B5_DURATION_NS,
+            "envelope": envelope,
+        },
+    )
+
+
+def b5_ftf_gaussian_train_input() -> Input:
+    """Declare one F2 Gaussian train on B2's fixed-flux common-bath model.
+
+    The four lobes share one sampled envelope and one carrier. The build
+    returns a fresh source the caller must close. Model and timeline errors
+    propagate.
+    """
+    centers_ns = (64.0, 192.0, 320.0, 448.0)
+    sigma_ns = 24.0
+    times_ns = np.linspace(0.0, _B5_DURATION_NS, 129)
+    offsets = times_ns[:, None] - np.asarray(centers_ns)
+    values = np.exp(-0.5 * (offsets / sigma_ns) ** 2).sum(axis=1)
+    pulse = _b5_f2_pulse(
+        EnvelopeSpec("sampled", values.astype(complex), times_ns), coupling_ghz=0.00015
+    )
+    return _b5_ftf_shaped_input(
+        B5_FTF_GAUSSIAN_TRAIN,
+        "shaped_sambe",
+        (pulse,),
+        {"shape": "Gaussian train", "centers_ns": centers_ns, "sigma_ns": sigma_ns},
+    )
+
+
+def b5_ftf_short_gaussians_input() -> Input:
+    """Declare three short F2 Gaussians sharing one period-table gain band.
+
+    Each shot tapers from the Gaussian tails to zero at the shot edges, so
+    one shaped segment spans the full bath witness. Width and phase vary. The build
+    returns a fresh source the caller must close. Model and timeline errors
+    propagate.
+    """
+    center_ns = _B5_DURATION_NS / 2
+    offsets_ns = np.arange(-24.0, 25.0)
+    # Taper the Gaussian tails without constant spans that split the shot.
+    times_ns = np.concatenate(([0.0], center_ns + offsets_ns, [_B5_DURATION_NS]))
+    sigmas_ns = (4.0, 5.0, 6.0)
+    pulses = []
+    for index, sigma_ns in enumerate(sigmas_ns):
+        gaussian = np.exp(-0.5 * (offsets_ns / sigma_ns) ** 2)
+        values = np.concatenate(([0j], gaussian.astype(complex), [0j]))
+        pulses.append(
+            _b5_f2_pulse(
+                EnvelopeSpec("sampled", values, times_ns),
+                coupling_ghz=0.000075,
+                phase_rad=index * 2.39996322,
+            )
+        )
+    return _b5_ftf_shaped_input(
+        B5_FTF_SHORT_GAUSSIANS,
+        "period_table",
+        tuple(pulses),
+        {
+            "shape": "short Gaussian with tapered tails",
+            "center_ns": center_ns,
+            "sigmas_ns": sigmas_ns,
+        },
+    )
+
+
 # Map scenario names to declarations without constructing the joint model.
 FTF_FEATURE_BUILDERS = {
     FTF_MIXED_SHAPED: ftf_mixed_shaped_input,
@@ -565,4 +684,6 @@ FTF_FEATURE_BUILDERS = {
     DYSON_FTF_LOW_POWER_SPECTRUM: dyson_ftf_low_power_spectrum_input,
     B3_FTF_RAMP: partial(b3_ftf_flux_input, driven=False),
     B3_FTF_DRIVEN: partial(b3_ftf_flux_input, driven=True),
+    B5_FTF_GAUSSIAN_TRAIN: b5_ftf_gaussian_train_input,
+    B5_FTF_SHORT_GAUSSIANS: b5_ftf_short_gaussians_input,
 }

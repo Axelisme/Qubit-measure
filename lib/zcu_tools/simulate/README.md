@@ -139,9 +139,11 @@ policy changes.
 Import records and functions from `zcu_tools.simulate.evolution`.
 `SecularModel` supplies energy-basis Hamiltonians, drive quadratures, directional
 rates and pure dephasing. Matching lines in an optional common-bath group
-transfer coherence without changing the population generator. Idle `t4`,
-`adiabatic_map`, `dop853` (CPU and OpenCL), `t6` and `flux_dop853` apply the transfer. See the
-[evolution model contract](evolution/README.md#public-entry-points).
+transfer coherence without changing the population generator. At fixed flux,
+`t4`, `dop853` (CPU and OpenCL) and `t6` apply this transfer, as do
+`period_table` and `shaped_sambe` on shaped drives. On flux ramps,
+`adiabatic_map` applies it without drive and `flux_dop853` with drive.
+See the [evolution model contract](evolution/README.md#public-entry-points).
 Full complex collapse operators are a separate addition for fixed-flux CPU
 `dop853`. `ModelSource` provides these models at quantized flux levels. Energies
 use H/h in GHz, time is ns and phase is radians.

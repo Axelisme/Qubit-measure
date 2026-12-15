@@ -122,6 +122,8 @@ PARETO_DEFAULT_NAMES = frozenset(
         "feature_dyson_ftf_low_power_spectrum",
         "b3-ftf-flux-ramp",
         "b3-ftf-driven-flux",
+        "b5-ftf-gaussian-train",
+        "b5-ftf-short-gaussians",
     }
 )
 
