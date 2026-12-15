@@ -334,8 +334,8 @@ Single 與 grouped spec 共用此入口，不需要建構 core。所有 adapter 
 平鋪 cfg 的 schema major 為 3.0；舊 2.0 cfg 不轉換，record.cfg 為 None，資料與 metadata 保留。
 
 Load 保留 tab input 與表單固定來源，不從 loaded RunRecord.cfg 回填。分析與 writeback 另使用檔案
-history 的固定來源。同 entry 有 point 時讀該 point 的現存持久值，不重建未保存的歷史參數版本。
-跨 entry、EMPTY 或無 point 時來源為 None，不回退目前 aliases。Save storage 獨立固定於 Load request。
+history 的固定來源。從檔內 `ParameterSnapshot` 還原分析與提案來源，缺快照時用空環境；
+不讀原 Entry 或 Point，也不回退目前 aliases。Apply 的目的地由目前 context 另決定。
 分析與 writeback 只讀 record，不讀 current Form input。
 
 作者宣告 `Adapter(spec, make_form, run, guide, analysis=None, post_analysis=None)`。

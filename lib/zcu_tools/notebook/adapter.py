@@ -152,6 +152,8 @@ class NotebookExperiment(Generic[CoreT]):
     """Retain successful records for one experiment in a bound environment.
 
     Analyze delegates to the experiment's optional synchronous operation.
+    Obtain Options or PostOptions from the core, which supplies any defaults;
+    this wrapper does not re-export those types or add defaults.
     Load and analysis work without hardware. Run requires handles and a manager
     before starting an operation. Run and analyze own fresh plots; retaining a
     prior record does not let later operations close its figures.
