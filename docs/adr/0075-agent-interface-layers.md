@@ -34,7 +34,7 @@ Recipe 透過 GUI owner 操作。Workflow 在 Measure 宿主持有的[同一次 
 
 ### Agent 介入點
 
-**規則。** L1 由 agent 選擇何時停下或修正。L2 與 L3 workflow 由作者決定交接；等待 Run 或 Analyze 不等於提問。驗證答案後，是否採用寫回仍由作者決定。跨實驗分析則由程式管理前置條件、計算與發布，agent 可判讀、中途改選分析或重做。Recipe 與 workflow 共用 [ADR-0095 的等待、Ask 及取消契約](0095-workflow-recipe-cooperation.md#async-協作與控制命令)。
+**規則。** L1 由 agent 選擇何時停下或修正。L2 與 L3 workflow 由作者決定交接；等待 Run 或 Analyze 不等於提問。驗證答案後，是否採用寫回仍由作者決定。跨實驗分析則由程式管理前置條件、計算與發布，agent 可判讀、中途改選分析或重做。Recipe 與 workflow 共用 [ADR-0095 的等待、Ask 及取消契約](0095-workflow-recipe-cooperation.md#async-協作與控制命令)；需要向 agent 補問輸入時走 [Ask 的輸入題](0095-workflow-recipe-cooperation.md#通用契約只有-ask-與正常結束)，不同於 [Recipe 因缺參結束](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
 
 Recipe 輸入由作者宣告。Framework 從 pydantic `BaseModel` 產生 MCP schema，不渲染 GUI Form；lab 用 [RecipeInputs 慣例](../../zcu_lab/recipes/README.md)，workflow 表單則由宿主提供。`target`、`reuse_tab_id`、`overrides` 是各 recipe 按需宣告的欄位，不放在基底；避免把開窗、重用或覆寫的選擇變成 framework 政策。各欄位與開 tab、Reset 的用法見 [Measure recipe 輸入](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)。
 
@@ -117,7 +117,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### 自動推導的 owner
 
-**規則。** Recipe、workflow 在自己的流程推導；GUI adapter 只管實驗初始參數。量測流程不同，推導也可能不同，不能把它們抽成框架的 calibration 政策。Recipe 作者只曝露入口需要 agent 選的參數，取值退回順序和欄位選擇不進 framework，實驗 helper 留在 lab，用共用 cfg 操作組合，不讓 framework 生成一份通用實驗參數介面。各 owner 可獨立改推導，若重複或不一致，由各 owner 對齊。
+**規則。** Recipe、workflow 在自己的流程推導；GUI adapter 只管實驗初始參數，例如從工作點或 module library 取得初值，見 [ADR-0073〈Form 的形狀與初值〉](0073-measure-form-derivation.md#form-的形狀與初值)。量測流程不同，推導也可能不同。Recipe framework 不理解 calibration，不替作者選來源或退回策略。Recipe 作者只曝露入口需要 agent 選的參數，取值退回順序和欄位選擇不進 framework，實驗 helper 留在 lab，用共用 cfg 操作組合，不讓 framework 生成一份通用實驗參數介面。各 owner 可獨立改推導，若重複或不一致，由各 owner 對齊。
 
 **依據。** 使用者 2026-10-12 裁定[推導的歸屬](../discussions/2026-10-12-agent-interface-layers.md)；framework 不理解 calibration 與輸入由作者決定兩項規則在 2026-10-16 歸檔時確認沿用（Git `854f4198b`）。
 
@@ -189,7 +189,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### 判讀依據放知識庫
 
-**規則。** Skill 寫流程、完成條件與決策點的最小判準，沒有額外知識庫時仍可依它執行基本流程。完整判讀、圖例與反例由 `measure_knowledge` 供 GUI、MCP、Notebook 共用。實驗 guide 寫給懂物理、沒看過實作的讀者，說明量什麼、如何操作、初值如何得到及如何讀結果；板子限制及 QICK／build／upload 報錯留知識庫疑難排解。症狀表收錯誤訊息，judge 條目收判讀、單位換算與改法。Guide 不連本 repo 未追蹤的知識庫檔案。若固定上限會直接改變表單的初值，寫清算式，不用沒有數字的中性說法。
+**規則。** Skill 寫流程、完成條件與決策點的最小判準，沒有額外知識庫時仍可依它執行基本流程。完整判讀、圖例與反例由 `measure_knowledge` 供 GUI、MCP、Notebook 共用。實驗 guide 寫給懂物理、沒看過實作的讀者，說明量什麼、如何操作、初值如何得到及如何讀結果；板子限制及 QICK／build／upload 報錯留知識庫疑難排解。症狀表收錯誤訊息，judge 條目收判讀、單位換算與改法。Guide 不連本 repo 未追蹤的知識庫檔案。表單或結果中直接可見的行為仍寫進 guide，即使來自固定上限。若固定上限會直接改變表單初值，寫清算式，不用沒有數字的中性說法。
 
 **依據。** Skill 與知識庫分工見 2026-10-12 的 [MCP 設計範式](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。使用者 2026-11-21 裁定[guide 讀者與板子限制的歸屬](../discussions/2026-11-21-form-board-limits.md)，同日覆核 designer 寫的條文，作為慣例。
 
