@@ -27,13 +27,16 @@ if TYPE_CHECKING:
 class TwoTonePrices:
     """Acquire-wide CPU-second quotes indexed by row, before either guard.
 
-    direct and floquet are the original complete-family costs. state_setup
-    is one frame's kick and action preparation; state_row is the added cost
-    of one state-bound evaluation. Unquoted rows are zero and must not be used.
+    direct and floquet are the original complete-family costs. floquet_cold_offer
+    adds a preparation margin for the default initial comparison only.
+    state_setup is one frame's kick and action preparation; state_row is the
+    added cost of one state-bound evaluation. Unquoted rows are zero and must
+    not be used.
     """
 
     direct: NDArray[np.float64]
     floquet: NDArray[np.float64]
+    floquet_cold_offer: NDArray[np.float64]
     state_setup: NDArray[np.float64]
     state_row: NDArray[np.float64]
 
@@ -120,8 +123,9 @@ def quote_two_tone(
     and gain-weighted drive norms to estimate DOP853 steps. Floquet charges a
     modal apply, phase-sample frame work and complete 2 MHz probe-bin certificates,
     amortized over *all* rows sharing its canonical frame key. Certificate work
-    ramps with drive action. A separate state-bound quote records model setup
-    and per-row evaluation, without affecting the initial comparison. Local
+    ramps with drive action. The default cold offer includes a margin on the
+    amortized preparation only. A separate state-bound quote records model
+    setup and per-row evaluation without affecting the initial comparison. Local
     ODE work scales with budget**(-1/8). No guard, trial integration, cache
     inspection or timing occurs here.
 
@@ -147,7 +151,11 @@ def quote_two_tone(
     source, budget = context.source, context.budget
     width = len(table.timeline)
     quotes = TwoTonePrices(
-        np.zeros(width), np.zeros(width), np.zeros(width), np.zeros(width)
+        np.zeros(width),
+        np.zeros(width),
+        np.zeros(width),
+        np.zeros(width),
+        np.zeros(width),
     )
     if not len(rows):
         return quotes
@@ -216,7 +224,11 @@ def quote_two_tone(
         certificates = (
             0.274 * bin_count * scale**6 * certificate_fraction * (1 + 3.1 * dual_work)
         )
-        floquet = 0.008 * scale**6 + (frame + certificates) / len(selected)
+        cold_share = (frame + certificates) / len(selected)
+        floquet = 0.008 * scale**6 + cold_share
+        # A narrow modeled saving is not enough to risk unused preparation.
+        # Keep the margin out of reported costs and the conditional kick quote.
+        quotes.floquet_cold_offer[selected] = floquet + 0.1 * cold_share
         # Dense Liouville products and SVDs dominate the kick setup. The
         # modal path also applies Hilbert-size matrix SVDs.
         quotes.state_setup[selected] = 5.2 * scale**6 + 0.8 * scale**4
@@ -225,6 +237,12 @@ def quote_two_tone(
         quotes.floquet[selected] = floquet
         context.work_plan.routing.expect("dop853", table, selected, direct)
         context.work_plan.routing.expect("floquet", table, selected, floquet)
-    for array in (quotes.direct, quotes.floquet, quotes.state_setup, quotes.state_row):
+    for array in (
+        quotes.direct,
+        quotes.floquet,
+        quotes.floquet_cold_offer,
+        quotes.state_setup,
+        quotes.state_row,
+    ):
         array.setflags(write=False)
     return quotes

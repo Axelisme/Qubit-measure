@@ -882,10 +882,12 @@ class Classifier:
             cost_skipped=("common_frame",),
         )
         selected = selected[~expanded]
-        direct = (
-            self.two_tone_prices.direct[selected]
-            < self.two_tone_prices.floquet[selected]
-        )
+        floquet = self.two_tone_prices.floquet
+        if self.context.families is None and isinstance(
+            self.kernels.get("dop853"), DOP853Kernel
+        ):
+            floquet = self.two_tone_prices.floquet_cold_offer
+        direct = self.two_tone_prices.direct[selected] < floquet[selected]
         # Production DOP853 accepts every valid row and is terminal here.
         # Keep the Floquet tail for injected same-name kernels that may reject.
         self.accept(
