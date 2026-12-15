@@ -1,6 +1,7 @@
 """Opt-in Numba targets for simulator background compilation."""
 
 import logging
+import os
 from collections.abc import Callable
 from typing import Literal, override
 
@@ -96,6 +97,21 @@ def warmup_njit(
         return dispatcher
 
     return decorate
+
+
+def compiler_environment() -> dict[str, str]:
+    """Copy the current environment for a compiler using the same cache inputs.
+
+    Restore the original NUMBA_CACHE_DIR override (or its absence) so a fresh
+    interpreter computes the same namespace instead of nesting it. Do not
+    modify this process's environment or Numba configuration.
+    """
+    environment = os.environ.copy()
+    if _numba_cache.initial_cache_parent is None:
+        environment.pop("NUMBA_CACHE_DIR", None)
+    else:
+        environment["NUMBA_CACHE_DIR"] = _numba_cache.initial_cache_parent
+    return environment
 
 
 def compile_warmup_targets() -> tuple[str, ...]:

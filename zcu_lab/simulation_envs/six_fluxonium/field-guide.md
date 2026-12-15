@@ -346,7 +346,8 @@ not as a convergence claim. The solver uses rtol 1e-8, atol 1e-10, maximum step
 0.1 ns and bath segments of 2 ns. Q1's seed (123 by default) selects the
 composed environment's root stream. The backend derives distinct cavity streams
 from that root. Q2 through Q6 seeds do not control their corresponding noise
-streams. Startup performs no numerical warmup.
+streams. GUI startup calls `env.start_warmup()` to compile common targets in
+one shared background process.
 
 ## Acceptance timings
 
@@ -429,7 +430,8 @@ A separate production-default six-tone acquisition used native cutoff 40 and
 windows. It reached peak RSS 436424 KiB, or 446898176 bytes. Cold acquisition
 took 2.862611 s and the next warm acquisition took 0.202839 s. Both include
 0.2 s pacing and ran consecutively in one heavy-slot call on CPUs 6 and 7.
-Startup performed no warmup. These numbers describe acquire-only work and do
+The measured runs did not start background compilation. These numbers describe
+acquire-only work and do
 not replace the GUI Run times above.
 
 The four-Run GUI process reached peak RSS 1195284 KiB, or 1223970816 bytes.

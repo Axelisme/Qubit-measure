@@ -315,6 +315,9 @@ builds itself. The simulator's [cache root](../README.md#numba-machine-code-cach
 can be set with an absolute `ZCU_TOOLS_CACHE_DIR`. A cold build populates the
 cache for later Engines and is not charged in the routing cost. The Engine
 owns the OpenCL context and releases it on `close()` after active work ends.
+FTF startup can build both tableaux for the retained dimension in the
+background. It only fills the program cache and leaves device self-test and
+route selection to the first eligible acquisition.
 
 ## Frozen numeric inputs and references
 

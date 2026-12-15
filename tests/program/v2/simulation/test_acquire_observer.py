@@ -524,7 +524,7 @@ def test_failed_preparation_consumes_no_sequence_or_outcome(failing_hook):
     events = []
     fail = [True]
 
-    def readiness():
+    def readiness(_cancel):
         events.append("ready")
         if failing_hook == "wait_ready" and fail[0]:
             raise ValueError("not ready")
