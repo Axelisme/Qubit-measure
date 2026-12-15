@@ -300,20 +300,20 @@
 
 ## 量測策略
 
-- 2026-12-14 [TwoTone 逐 trace 白化與分段快取](2026-12-14-twotone-trace-whitening-stage-cache.md)：偵測流程。兩來源共用逐 trace 白化；來源 2 改用全譜雜訊尺度，J3 採點視窗只補算當前頁或 Finish 所需結果。
+- 2026-12-14 [TwoTone 逐 trace 白化與分段快取](2026-12-14-twotone-trace-whitening-stage-cache.md)：偵測流程。兩來源共用逐 trace 白化；來源 2 改用全譜雜訊尺度，兩來源保留預設 NFA。J3 只補算當前頁或 Finish 所需結果。
 - 2026-12-10 [Twotone 逐格偵測：方向加權的同調平均取代同向檢查](2026-12-10-twotone-direction-weighted-coherent-average.md)：訊號處理。前後不同長度的窗格用中心訊號與方向權重壓低彎線旁的切線；同日後續裁定用於來源 2，不連鏈。
-- 2026-12-10 [Twotone 候選點的 NFA：點這一層定案，鏈這一層停在原型](2026-12-10-twotone-candidate-nfa.md)：誤報控制。兩來源合併點共用白雜訊評分；五格窗的門檻改用閉式，連鏈只做到原型，後續不採用。
+- 2026-12-10 [Twotone 候選點的 NFA：點這一層定案，鏈這一層停在原型](2026-12-10-twotone-candidate-nfa.md)：誤報控制。兩來源合併點曾共用白雜訊評分；來源 2 在五格同調譜 `S` 上的取峰門檻改用閉式上界，連鏈只做到原型。
 - 2026-12-09 [Twotone 第二個來源：流程重排、預設值與在 S 上找點](2026-12-09-twotone-source2-pipeline.md)：偵測流程。兩來源共用前處理、各自取峰再合併；其後更換同調窗格及白化流程，不再另扣背景 E。
 - 2026-12-08 [Twotone 第二個來源的同調平均頻譜：白化、限幅與格子同向](2026-12-08-twotone-coherent-average-spectrum.md)：訊號處理。用逐 trace IQ 白化、限幅及五格同向檢查提起弱線；後續以方向加權與中心檢查接替同向檢查。
 - 2026-12-08 [Twotone flux 譜的線訊號保持複數，不投影到單一方向](2026-12-08-twotone-line-signal-complex.md)：訊號表示。同條 trace 上的線在轉折點附近不同軸；單點投影沒有提高偵測率，沿路徑先加複數 IQ 再取模。
-- 2026-12-04 [One-tone 用同一條 IQ 檢查兩個 pole](2026-12-04-onetone-two-pole-analysis.md)：分析選項。預設 One pole；Two poles 只公布資料支持的估計，兩種成功狀態都不提議寫回。
-- 2026-12-04 [在 Analyze 表單預填電延遲](2026-12-04-onetone-delay-seed.md)：分析選項。在 Run／Load 的固定來源預填同通道的電延遲；清空即自動搜尋，擬合時不暗中補值。
-- 2026-12-04 [One-tone 頻譜擁有自己的分析選項](2026-12-04-onetone-freq-analysis-options.md)：介面收窄。Python 分析入口只收實驗自己的選項，共用的 One pole 擬合不變。
+- 2026-12-04 [One-tone 用同一條 IQ 檢查兩個 pole](2026-12-04-onetone-two-pole-analysis.md)：分析選項。預設 One pole；Two poles 能拆分才公布個別估計，否則只留總擬合；兩者都不提議寫回。
+- 2026-12-04 [在 Analyze 表單預填電延遲](2026-12-04-onetone-delay-seed.md)：分析選項。從 Run／Load 的固定來源預填同 generator／ADC 的電延遲；清空即自動搜尋，擬合時不暗中補值。
+- 2026-12-04 [One-tone 頻譜擁有自己的分析選項](2026-12-04-onetone-freq-analysis-options.md)：介面收窄。Python 分析入口只收 `FreqExp.Options`，不再收 `ResonanceOptions`；One pole 擬合不變。
 - 2026-12-03 [刪除舊讀出鏈原型](2026-12-03-remove-old-readout-chain.md)：移除原型。刪除循環式讀出鏈、two-tone 讀出鏈掃頻及兩種讀出調參，不留舊存檔相容層。
 - 2026-12-02 [FAST-DRAG 公式資產怎麼選渲染密度](2026-12-02-fast-drag-formula-render-density.md)：資料格式。公式資產逐筆選渲染密度，FAST-DRAG 改存可編輯公式，不動其他波形的播放。
-- 2026-12-02 [FAST-DRAG 起始波形怎麼設計與保存](2026-12-02-fast-drag-designer.md)：波形設計。獨立設計器聯合搜尋 I 權重與 Q 的導數係數，保護列出的一光子窗；原先只存 raw，後改存公式。
-- 2026-11-30 [預設 hanger 的複數投影擬合](2026-11-30-onetone-hanger-projection.md)：數值選路。只在 `onetone/freq` 的預設 hanger 條件用投影擬合，共振估計與電延遲的寫回分開判斷。
-- 2026-11-22 [K-cycle chain 只留主擬合](2026-11-22-chain-joint-fit-only.md)：擬合診斷（已取代）。當時移除巢狀擬合，第一讀或投影缺席不丟主解；其後移除整套舊循環式實驗。
+- 2026-12-02 [FAST-DRAG 起始波形怎麼設計與保存](2026-12-02-fast-drag-designer.md)：波形設計。獨立設計器聯合搜尋 I 權重與 Q 的導數係數，在設計載頻壓低列出的一光子窗；原先只存 raw，渲染密度另案裁定後改存公式。
+- 2026-11-30 [預設 hanger 的複數投影擬合](2026-11-30-onetone-hanger-projection.md)：數值選路。只在 `onetone/freq` 明選 hanger 且符合預設背景與自由 delay 條件時用投影擬合，共振估計與電延遲的寫回分開判斷。
+- 2026-11-22 [K-cycle chain 只留主擬合](2026-11-22-chain-joint-fit-only.md)：擬合診斷（已取代）。當時移除巢狀擬合，符合限定的失敗條件時，第一讀或投影缺席不丟主解；其後移除整套舊循環式實驗。
 - 2026-11-22 [Fast-flux 頻譜擬合失敗](2026-11-22-fastflux-distortion-fit-failure.md)：失敗語意。保留整次 Analyze 失敗，不用部分成功圖掩蓋不可辨識的掃描。
 - 2026-10-27 [T1/T2 over flux 量測策略：哪些機制有效](2026-10-27-coherence-strategy-levers.md)：自適應 flux 選點無增益，穩健 delay 取樣讓每條曲線的 σ 約為原來 0.73 倍。
 - 2026-10-29 [Heralding：取數層 post-selection，不做 FPGA active reset](2026-10-29-heralding-post-selection.md)：在 host 取數層依 herald 篩選再平均，不做 FPGA active reset，決策見 [ADR-0074](../adr/0074-flat-readout-module.md)。
