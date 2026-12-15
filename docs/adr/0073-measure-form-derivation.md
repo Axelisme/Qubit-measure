@@ -26,9 +26,9 @@ status: accepted
 
 `Slot` 讀固定 capture；`Template` 從注入的持久範本建 inline。缺來源時，是否改用 Template 由 lab 的 helper 或 Python 分支決定，不讓生成器猜 fallback；來源存在但 family 不相容仍報錯。One-tone 的實際選擇見 [one-tone README](../../zcu_lab/v2/onetone/README.md)，不是所有實驗都用同一 Slot。
 
-只為組出最後 cfg 的固定值不曝露成表單欄位，由 `run` 補。輸入型別中必填而 Run 後來會覆寫的欄位，作者可宣告 `Hidden` 並填合法值；不從同名欄位或 sweep 推論。需要顯示的執行或分析欄位可依需要宣告可編輯或唯讀。必須由作者推導、不讓操作者更改的執行索引亦可用 `Hidden`，例如 two-qubit Form 從 capture 推導選中的 tone 位置。見 [Hidden 填入值](../../lib/zcu_tools/gui/form_adapter/README.md#hidden-填入值)及 [ADR-0079 的子樹唯讀](0079-form-field-transitions.md#宣告唯讀與子樹)。
+只為組出最後 cfg 的固定值不曝露成表單欄位，由 `run` 補。輸入型別中必填而 Run 後來會覆寫的欄位，作者須宣告 `Hidden` 並填合法值；不從同名欄位或 sweep 推論。需要顯示的執行或分析欄位可依需要宣告可編輯或唯讀。必須由作者推導、不讓操作者更改的執行索引亦可用 `Hidden`，例如 two-qubit Form 從 capture 推導選中的 tone 位置。見 [Hidden 填入值](../../lib/zcu_tools/gui/form_adapter/README.md#hidden-填入值)及 [ADR-0079 的子樹唯讀](0079-form-field-transitions.md#宣告唯讀與子樹)。
 
-**依據。** 使用者 2026-10-19、10-20 裁定組裝用固定值不曝露，建議對 Run 覆寫欄位填合法佔位或標記路徑；`Hidden` 是 agent 的實作選擇。使用者 2026-11-01 裁定作者以 helper 避免重複來源名稱；2026-11-02 裁定 factory 接收宣告初值並採用完整回傳樹。使用者 2026-11-18 檢視推導、Hidden 與呈現設計，只把 agent 的選擇當作建議，不視為裁定。使用者 2026-11-21 追認 advisor 讓 LogPoints 沿用 Range 的樹上初值接縫及提供正值分支的代裁。現行只做整數，浮點對數掃描有實驗需求再設計。局部做法見 [Log／List 整數清單](../../lib/zcu_tools/gui/form_adapter/README.md#loglist-整數清單)。
+**依據。** 使用者 2026-10-19、10-20 裁定組裝用固定值不曝露，建議對 Run 覆寫欄位填合法佔位或標記路徑；`Hidden` 是 agent 的實作選擇。使用者 2026-11-01 裁定作者以 helper 避免重複來源名稱；2026-11-02 裁定 factory 接收宣告初值並採用完整回傳樹。使用者 2026-11-18 檢視推導、Hidden 與呈現設計，只把 agent 的選擇當作建議，不視為裁定。使用者 2026-11-21 追認 advisor 讓 LogPoints 沿用 Range 的樹上初值接縫及提供正值分支的代裁。現行只做整數，有實驗需要浮點對數掃描時，再連同 core 的清單掃描設計。局部做法見 [Log／List 整數清單](../../lib/zcu_tools/gui/form_adapter/README.md#loglist-整數清單)。
 
 #### 表單預設引用 library，只在改了 Run 不覆寫的欄位時複製
 
@@ -38,7 +38,7 @@ status: accepted
 
 #### 掃描初值的點數
 
-等距 Range 每軸的初值至少 31 點；以參考值為中心的掃描用奇數，讓網格取到中心。單邊 ramp 也適用 31 點下限，但不要求奇數。實機與模擬共用初值。只管初值，Form 不拒絕操作者輸入偶數或較少的點，也不改已存 cfg 或開著的 tab。原裁定沒有另行說明作者直接宣告 Center 或 Step 初值時如何計點。Protocol 決定的離散序列和待填的單點佔位不適用。
+等距 Range 每軸的初值至少 31 點；以參考值為中心的掃描用奇數，讓網格取到中心。單邊 ramp 也適用 31 點下限，但不要求奇數。實機與模擬共用初值。只管初值，Form 不拒絕操作者輸入偶數或較少的點，也不改已存 cfg 或開著的 tab。待填的單點佔位，例如 `Range(0, 0, expts=1)`，不改。Protocol 決定的離散序列和待填的單點佔位不適用。
 
 **依據。** 使用者 2026-11-23 裁定[掃描初值至少 31 點、用奇數](../discussions/2026-11-23-scan-defaults-min-31-odd.md)。
 
@@ -90,7 +90,7 @@ Core 用 cfg 的具名裝置欄位取 driver，不認得 alias 或 session。For
 
 不依板子的單欄固定範圍用現成 annotation 驗證。掃描不新增專用端點型別、端點投影或其他長期維護的機制；跨欄計算和掃描的限制用既有驗證，說明依內容放 guide 或知識庫。防止程式正常執行卻產出錯誤資料的守門不受本條限制。局部例子與各種拒絕位置見 [Gain 固定範圍討論](../discussions/2026-11-21-form-gain-range.md)。
 
-**依據。** 使用者 2026-11-21 裁定依維護成本決定檢查位置，並追認 Mux 只檢查參與 tone、host 逐點建所需 module 而不逐點建整份 cfg 的安排。
+**依據。** 使用者 2026-11-21 裁定依維護成本決定檢查位置。Mux 只驗參與 tone 是 designer 代裁、使用者整批追認。Host 逐點建所需 module，不逐點重建整份 cfg；這不承諾具體報錯位置和訊息。
 
 ## 局部取代範圍
 

@@ -6,7 +6,7 @@ status: accepted
 
 ## 結論
 
-Adapter 只提案，不在分析時改工作文件。GUI 和 MCP 操作同一份 `gui.app.measure.writeback.WritebackDraft`，不必先開 dialog。Draft 持有自己的固定來源和待提交值；Analysis 與 Post-Analysis 各有一份，依 Primary、Post 順序提交。Module 項目共用 Inspect 的持久 Spec 表單，但只在明確提交時寫入，不沿用 [Inspect 的隱式提交](0089-inspect-document-commit.md#library-與-inspect)。沒有 dialog 時，何處管理草稿與關閉見 [WritebackDraft](../../lib/zcu_tools/gui/app/measure/writeback/service.py)。
+Adapter 只提案，不在分析時改工作文件。GUI 和 MCP 操作同一份 `gui.app.measure.writeback.WritebackDraft`，不必先開 dialog。Dialog 仍留有無效的本地輸入時不能以先前有效的草稿值從該 dialog 提交。Draft 持有自己的固定來源和待提交值；Analysis 與 Post-Analysis 各有一份，依 Primary、Post 順序提交。Module 項目共用 Inspect 的持久 Spec 表單，但只在明確提交時寫入，不沿用 [Inspect 的隱式提交](0089-inspect-document-commit.md#library-與-inspect)。宿主撤銷草稿和 view 不帶來隱式提交，介面見 [WritebackDraft](../../lib/zcu_tools/gui/app/measure/writeback/service.py)。
 
 ## Writeback proposal 與提交
 
@@ -16,7 +16,7 @@ Adapter 提供 parameter、module、record 或 arb asset 提案。更新既有�
 
 Apply 使用歷史 Run／Load 來源求值，用命令當下作用中的文件組提交。Global 和 point 都可寫，不另要求選 point，也不自動建 point。Preview 不是寫入許可，不鎖定 Apply 的目的地；未開 entry 時仍可預覽，但非空 Apply 拒絕。缺歷史來源不阻擋不依賴來源的提案。詳見 [writeback README〈Apply〉](../../lib/zcu_tools/gui/app/measure/writeback/README.md#apply)的來源與位置。
 
-Selected Apply 先驗全部選中草稿的內容，逐份準備具體值和目的地再提交。Module Form 尚未有效就不寫；後一份的目的地準備或寫入仍可能在前一份已提交後失敗。Context owner 把準備好的項目交給 `resources.entry.writeback.apply_writeback`。Executor 先追加 accepted；追加失敗不寫任何目標。之後依序提交 arb 資產、parameters、library、逐筆 records。Parameters 與 library 各用一次單檔 edit，組內保留供應順序。先發布新資產，讓同批 library 可引用它；發布不得覆寫舊資產。首錯停止，保留已追加事件和實際提交的成功部分，不回滾、不自動重試，也不保證跨檔交易。Ledger 的角色見 [ADR-0091](0091-records-ledger.md)〈Ledger 只作紀錄〉。
+Selected Apply 先驗全部選中草稿的內容，逐份準備具體值和目的地再提交。Module Form 尚未有效就不寫；後一份的目的地準備或寫入仍可能在前一份已提交後失敗。Context owner 把準備好的項目交給 `resources.entry.writeback.apply_writeback`。Executor 先追加 accepted；追加失敗不寫任何目標。之後依序提交 arb 資產、parameters、library、逐筆 records。Parameters 與 library 各用一次單檔 edit，組內保留供應順序。先發布新資產，讓同批 library 可引用它；發布不得覆寫舊資產。首錯停止，保留已追加事件和實際提交的成功部分，不回滾、不自動重試，也不保證跨檔交易。Ledger 的角色見 [ADR-0091](0091-records-ledger.md)〈Ledger 只作紀錄〉，其規則原見 [ADR-0063](0063-persistence-ownership.md)。
 
 寫入 owner 形成逐項實際值，executor 回傳這些值與先前追加的 accepted event ID。GUI 以提案索引對應 item 與 pane，不按路徑猜、不在批次後重讀，也不拿提案冒充實際值。這樣後一項覆寫同一路徑也不會改掉先前項目的收據。預檢、例外與收據欄位見 [writeback README〈Captured acceptance〉](../../lib/zcu_tools/gui/app/measure/writeback/README.md#captured-acceptance)和 [executor 的提交契約](../../lib/zcu_tools/resources/entry/README.md#apply_writeback)。
 

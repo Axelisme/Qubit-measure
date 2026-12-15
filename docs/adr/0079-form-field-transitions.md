@@ -15,7 +15,7 @@ Qt 和 remote 操作同一份 headless 草稿。開關 editor 不提交、不重
 
 每欄最多一個 converter 處理所有目標選項；沒有 converter 只改 selection，原 branch 及 input 不變。Command 只可替換掛載欄位及其後代。Core 確認作用範圍及合法結構後一次安裝並通知。宣告者負責來源、繼承或換算，不直接寫 state、操作 UI 或發通知。這使同一欄的行為不因呼叫者變更，也不必讓 Core 認得 Sweep 或 module。公開接縫見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)。
 
-**依據。** 使用者 2026-10-16 裁定由宿主決定提交。10-18 裁定沒有 converter 就維持子表單，command 不可向上改父層；檔頭日期記這組欄位裁定。
+**依據。** 使用者 2026-10-16 裁定由宿主決定提交。10-18 裁定沒有 converter 就維持子表單，command 不可向上改父層。
 
 ### 值寫入與選項切換
 
@@ -55,7 +55,7 @@ Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整�
 
 Core 提供型別化索引及清單的描述，不擁有領域身分。生成器依作者宣告固定清單長度；有名稱欄位時也固定名稱和次序。不宣告名稱及參與清單時只固定槽位數，不推斷身分。Open／Reset 建立新邊界，還原保留存檔位置與名稱，不與新 capture 做身分比對。一般編輯可留下無效參與清單以供修正，不因此變成有效 cfg。
 
-使用者 2026-10-18 裁定採參與清單、路徑用原始索引，免去名稱路徑的轉換。10-20 同意從 mux group 建立固定清單並逐欄編輯；有序 list、名稱唯一性與固定槽位模式是 designer 的代裁，使用者未覆核。10-23 裁定 participants 由名稱改存索引，未參與 tone 的 drive、Echo π pulse 或逐 tone sweep 初值可留空。Lab 擁有完整清單、參與者和初值，不把 group 語意或執行順序交給 Core。Mux 所有 tones 都參與讀出，所以 readout 身分與通道必須完整。詳見[生成器的固定元素宣告](../../lib/zcu_tools/gui/form_adapter/README.md#固定元素宣告)及 [Mux 作者接線與索引規則](../../zcu_lab/v2/support/measure/README.md)。
+使用者 2026-10-18 裁定採參與清單、路徑用原始索引，免去名稱路徑的轉換。10-20 同意從 mux group 建立固定清單並逐欄編輯；有序 list、名稱唯一性與固定槽位模式是 designer 的代裁，使用者未覆核。10-23 裁定 participants 由名稱改存索引，Open／Reset 將未參與 tone 的 drive、Echo π pulse 或逐 tone sweep 初值填 `None`，一般編輯參與者不重算。Lab 擁有完整清單、參與者和初值，不把 group 語意或執行順序交給 Core。Mux 所有 tones 都參與讀出，所以 readout 身分與通道必須完整。詳見[生成器的固定元素宣告](../../lib/zcu_tools/gui/form_adapter/README.md#固定元素宣告)及 [Mux 作者接線與索引規則](../../zcu_lab/v2/support/measure/README.md)。
 
 ### Remote 與 recipe
 

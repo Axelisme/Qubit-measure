@@ -20,7 +20,7 @@ Form 的 cached device info 不是 acquisition snapshot。[ADR-0066〈問題與�
 
 Open、Refresh、Reset 各固定一次工作文件組和裝置觀察 cache，不輪詢硬體，也不拿 [Session 的即時 lookup](0037-measure-gui-value-lookup-resolve-once.md) 當表單來源。Live context 或 alias 變動不刷新 tab。Form 的 library key 和 authored expressions 都沿這份來源解析；Read、Edit、Preview、Result 和 Accept 不捕捉來源。Expression 原文留在草稿，執行或持久 Spec 只取求值後的普通值。[Session README〈固定 capture〉](../../lib/zcu_tools/gui/session/README.md#固定-capture)說明如何讀參數及 library；[Form adapter 的 logical 操作](../../lib/zcu_tools/gui/form_adapter/README.md#logical-操作)說明 key 和 inline 路徑。
 
-Refresh 更換來源並重新驗證，保留原稿、明確選項和先前已算好的 direct 值。Reset 更換來源並重建形狀與初值。缺來源不拿舊解析值代替。兩個入口可用單次具名 alias 覆寫指定列，保留其他列的 authored links，不改全域表，也不把覆寫另存到草稿。Run 不接受換 alias 的要求；Recipe 在開啟或重用 tab 時先 Reset，再編輯和 Run。無作用中文件組且沒有覆寫時可用 context-free defaults。有覆寫仍須有文件組，見 [Session README〈固定 capture〉](../../lib/zcu_tools/gui/session/README.md#固定-capture)的空 context 分界。Recipe 公開輸入由作者宣告，不從 Form 生成，見 [MCP README〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。
+Refresh 更換來源並重新驗證，保留原稿、明確選項和先前已算好的 direct 值。Refresh 不以 Reset 或還原的規則捨棄原稿；執行按新來源及宣告重新驗證。Reset 則更換來源並重建形狀與初值。缺來源不拿舊解析值代替。兩個入口可用單次具名 alias 覆寫指定列，保留其他列的 authored links，不改全域表，也不把覆寫另存到草稿。Run 不接受換 alias 的要求；Recipe 在開啟或重用 tab 時先 Reset，再編輯和 Run。無作用中文件組且沒有覆寫時可用 context-free defaults。有覆寫仍須有文件組，見 [Session README〈固定 capture〉](../../lib/zcu_tools/gui/session/README.md#固定-capture)的空 context 分界。Recipe 公開輸入由作者宣告，不從 Form 生成，見 [MCP README〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。
 
 **依據。** 使用者 2026-10-19 裁定重取來源與丟棄輸入是兩件事，Reset 可以同時做兩件事。[文件組討論](../discussions/2026-11-17-global-point-parameter-types-and-document-set.md)說明參數、library 和 alias 為何一起捕捉。
 
