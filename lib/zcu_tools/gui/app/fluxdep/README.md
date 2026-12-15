@@ -120,6 +120,8 @@ J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，
 
 [`interactive.FluxDepInteractiveOwner`](interactive.py) 為每張譜保留 Align、OneTone 與 TwoTone context，整個集合共用一個 Filter context。這些頁只在缺結果時發布初值。編輯提交後，owner 經 Controller 寫入 State。Align、Filter 和 TwoTone 比對已發布的值，沒有改變就不重新發布。Align 改線時以獨立對齊發布。改選來源即使線相同也發布，重選目前的來源不發布。State 一次提交對齊和跟隨關係，讓每張受影響譜的版本前進。來源從外部改線時，跟隨譜的 Align session 接收新值並清空 Undo。兩個採點頁把原生點和頁面狀態一起寫入 `SpectrumEntry.onetone_state` 或 `SpectrumEntry.twotone_state`。切頁或外部發布不會關閉 Session。TwoTone 偵測快取留到譜移除。
 
+`publication_status.py` 定義階段的發布狀態，並替 owner 記錄同步寫入失敗的原因。畫面從 `FluxDepInteractiveOwner.page_status` 讀狀態。
+
 Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點雲。若外部寫入與 Session 分歧，下次 J6 提交以 Session 為準。移除光譜會丟掉該譜的 context 和顯示設定。若 Filter session 有該譜的遮罩，一併丟掉遮罩並清掉 Filter 的 Undo，避免還原同名譜的舊遮罩。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。替換 J3 或 J6 editor 只解除預覽回呼，不等待背景工作。
 
 ### 關窗

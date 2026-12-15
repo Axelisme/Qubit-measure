@@ -34,6 +34,7 @@ from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickState,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
+from zcu_tools.gui.app.fluxdep import publication_status
 from zcu_tools.gui.app.fluxdep.cross_selection import CrossSelectionPlugin
 from zcu_tools.gui.app.fluxdep.event_bus import (
     ActiveSpectrumChangedPayload,
@@ -176,27 +177,12 @@ class ActiveInteractiveContext:
         )
 
 
-_Page = Literal["align", "sample", "filter"]
-
-
-@dataclass(frozen=True, slots=True)
-class PageStatus:
-    """Publication status of an interactive stage.
-
-    computing means the newest TwoTone point calculation has not settled.
-    unpublished_reason is the last failed attempt's message, or None.
-    """
-
-    computing: bool = False
-    unpublished_reason: str | None = None
-
-
 @dataclass(frozen=True, slots=True)
 class _TwoToneJob:
     """Requested point inputs, also used to identify the current delivery."""
 
     state: TwoTonePickState
-    status: PageStatus
+    status: publication_status.PageStatus
 
 
 def _same_point_inputs(first: TwoTonePickState, second: TwoTonePickState) -> bool:
@@ -270,7 +256,7 @@ class FluxDepInteractiveOwner:
         self._publish_points = ports.publish_points
         self._publish_page_state = ports.publish_page_state
         self._twotone_jobs: dict[str, _TwoToneJob] = {}
-        self._publication_failures: dict[tuple[_Page, str | None], str] = {}
+        self._publication_failures = publication_status.SyncPublicationFailures()
         self._cross_selection_inputs = ports.cross_selection_inputs
         self._publish_selection = ports.publish_selection
         self._contexts: dict[tuple[str, InteractiveKind], ActiveInteractiveContext] = {}
@@ -411,28 +397,13 @@ class FluxDepInteractiveOwner:
         self._emit_interactive(active, "opened")
         return active
 
-    def _publish_sync(
-        self, page: _Page, name: str | None, publish: Callable[[], object]
-    ) -> bool:
-        """Log a failed write and report whether the stage's status changed."""
-        key = (page, name)
-        previous = self._publication_failures.get(key)
-        try:
-            publish()
-        except Exception as exc:
-            logger.exception("%s publication failed for %s", page, name)
-            reason = str(exc) or type(exc).__name__
-            self._publication_failures[key] = reason
-            return reason != previous
-        return self._publication_failures.pop(key, None) is not None
-
     def _publish_line(self, name: str, snapshot: FluxPickState) -> bool:
         entry = self._state.get_spectrum(name)
         if not entry.aligned or (snapshot.flux_half, snapshot.flux_int) != (
             entry.flux_half,
             entry.flux_int,
         ):
-            return self._publish_sync(
+            return self._publication_failures.attempt(
                 "align",
                 name,
                 lambda: self._publish_alignment(
@@ -493,8 +464,7 @@ class FluxDepInteractiveOwner:
     def _on_spectrum_removed(self, event: SpectrumRemovedPayload) -> None:
         self._twotone_inputs.pop(event.name, None)
         self._selection_backgrounds.pop(event.name, None)
-        for page in ("align", "sample"):
-            self._publication_failures.pop((page, event.name), None)
+        self._publication_failures.forget_spectrum(event.name)
         for kind in ("line", "onetone", "twotone"):
             self._retire_spectrum_context(event.name, kind)
         self._forget_selection_region(event.name)
@@ -614,7 +584,7 @@ class FluxDepInteractiveOwner:
                         context.plugin.actions.set_lines.execute(context.session, lines)
             finally:
                 self._selecting_line_source.remove(name)
-        if self._publication_failures.pop(("align", name), None) is not None:
+        if self._publication_failures.clear_failure("align", name):
             active = self._contexts.get((name, "line"))
             if active is not None and active.context is context:
                 self._updated(active)
@@ -692,7 +662,7 @@ class FluxDepInteractiveOwner:
         snapshot = context.session.snapshot()
         result = analyze_onetone_pick(context.plugin.inputs, snapshot)
         name = context.spectrum_name
-        return self._publish_sync(
+        return self._publication_failures.attempt(
             "sample",
             name,
             lambda: self._publish_points(
@@ -756,7 +726,9 @@ class FluxDepInteractiveOwner:
             else None
         )
 
-    def page_status(self, name: str | None, *, page: _Page = "sample") -> PageStatus:
+    def page_status(
+        self, name: str | None, *, page: publication_status.PageName = "sample"
+    ) -> publication_status.PageStatus:
         """Read Align or Sample status for a named spectrum, or global Filter status.
 
         Pass None for Filter. A page with no failed write or current TwoTone job
@@ -769,9 +741,7 @@ class FluxDepInteractiveOwner:
             job = self._twotone_jobs.get(name)
             if job is not None:
                 return job.status
-        return PageStatus(
-            unpublished_reason=self._publication_failures.get((page, name))
-        )
+        return self._publication_failures.read(page, name)
 
     def computing(self) -> bool:
         """Report whether any spectrum awaits its latest J3 calculation."""
@@ -821,9 +791,8 @@ class FluxDepInteractiveOwner:
         snapshot: TwoTonePickState,
     ) -> None:
         name = context.spectrum_name
-        job = _TwoToneJob(
-            snapshot, PageStatus(True, self.page_status(name).unpublished_reason)
-        )
+        status = replace(self.page_status(name), computing=True)
+        job = _TwoToneJob(snapshot, status)
         self._twotone_jobs[name] = job
         self._updated(active)
         if self._twotone_jobs.get(name) is not job:
@@ -869,7 +838,7 @@ class FluxDepInteractiveOwner:
         if name is None:
             raise RuntimeError("TwoTone publication requires a spectrum")
         self._twotone_jobs[name] = _TwoToneJob(
-            snapshot, PageStatus(unpublished_reason=str(exc) or type(exc).__name__)
+            snapshot, publication_status.PageStatus.failed(exc)
         )
         self._updated(active)
 
@@ -921,7 +890,7 @@ class FluxDepInteractiveOwner:
             if (
                 missing
                 and active is not None
-                and self._publish_sync(
+                and self._publication_failures.attempt(
                     "filter",
                     None,
                     lambda: self._publish_selection(
@@ -982,7 +951,7 @@ class FluxDepInteractiveOwner:
             if published is None or not np.array_equal(published, region):
                 regions[name] = region
         if regions or state.min_distance != self._state.selection.min_distance:
-            self._publish_sync(
+            self._publication_failures.attempt(
                 "filter",
                 None,
                 lambda: self._publish_selection(regions, state.min_distance),
