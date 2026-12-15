@@ -33,7 +33,7 @@
 
 - 2026-12-13 [Floquet k=0 的實際狀態誤差上界](2026-12-13-floquet-state-bound.md)：有限諧波推導。試作用保留 density 界住省略浴與 probe 諧波的誤差，另開一條放行而不取代舊路徑。
 - 2026-12-06 [Secular 浴保留旁觀 qubit 的相干轉移](2026-12-06-secular-coherence-transfer.md)：物理模型。共同跳躍取代逐對分跳。首批產品路徑只收無驅動 `t4`；獨立參考解另含有驅動場景。
-- 2026-12-04 [原生 QICK 使用同一條模擬路徑](2026-12-04-native-qick-simulation-boundary.md)：模組邊界。使用者選擇用既有 `zcu-tools` 的環境工廠和 mixin，共用編譯資料流，不另拆套件或把模擬來源放進 Run。
+- 2026-12-04 [原生 QICK 使用同一條模擬路徑](2026-12-04-native-qick-simulation-boundary.md)：模組邊界。使用者要求模擬能獨立使用，接受安裝 `zcu-tools` 與工廠、mixin 兩個接點。原生 QICK 共用編譯資料流，不另拆套件，也不把模擬來源放進 Run。
 
 - 2026-11-24 [ADC raw 停線只放行一次 flat 跳轉試驗](2026-11-24-adc-raw-flat-jump-exception.md)：停線例外。只准試一次兩態基線優化：原模型多於兩態的 integrated raw 不回 trace、全為 flat 且有跳轉才適用；試驗通過後使用者同日追認，另撤回一般停線。
 - 2026-11-23 [同頻多線在 Evolution 的表示](2026-11-23-same-carrier-merge.md)：模擬器路由。當時保留原 slot 對照，只合併同載波同形線；異形原型未通過誤差檢查。
