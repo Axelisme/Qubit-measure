@@ -82,7 +82,7 @@
 
 這些頁面是尚未實作的方向，是否已裁定見各篇的依據。
 
-- [模擬器另發安裝套件](draft/simulator-standalone-package.md)：查拆包前提與發佈範圍；用現有 `zcu-tools` [不開 GUI 跑模擬](0097-simulation-environment.md#獨立模擬的組裝與清理)不必等拆包。
+- [模擬器另發安裝套件](draft/simulator-standalone-package.md)：查拆包前提及待定的發佈範圍；[不開 GUI 的現行用法](0097-simulation-environment.md#獨立模擬的組裝與清理)不屬於拆包提案。
 - [演化算法的剩餘共用浴遷移](draft/evolution-routing-and-bath.md)：查留用 family 接上共同浴的條件與順序。
 - [GUI 訂閱端的事件收合](draft/remote-event-coalescing.md)：同 tick 的畫面更新如何去重。
 - [共用 shutdown 逾時與 quiescence](draft/shutdown-quiescence.md)：關閉逾時的處置與無 handle 工作的清理證據。
@@ -96,7 +96,7 @@
 以下按編號或主題查歷史設計，不是現行契約。查現行做法先用上方的主題索引。部分條目有接替連結；更完整的接替脈絡見各歷史文件。
 
 - [0001 — Domain guard 與 OperationLease 分離](retired/0001-permit-lease-typed-guard.md)：現行[領域放行與 lease](0066-operation-lifecycle.md#問題與決策)。
-- [0002 — 並發感知：資源版本表與 off-main blocking handler](retired/0002-version-table-async-handle-off-main.md)：現行[資源版本](0088-gui-state-owner-and-versions.md#資源版本表)、[RPC 等待](0068-remote-transport.md#method-與一致性)與[操作終局](0066-operation-lifecycle.md#取消與互動)。
+- [0002 — 並發感知：資源版本表與 off-main blocking handler](retired/0002-version-table-async-handle-off-main.md)：現行[資源版本](0088-gui-state-owner-and-versions.md#資源版本表)、[RPC 等待的執行緒分工](0068-remote-transport.md#method-與一致性)與[操作終局](0066-operation-lifecycle.md#取消與互動)。
 - [0003 — Shutdown coordinator](retired/0003-shutdown-coordinator-and-registry-cancel.md)：現行[共用關閉回呼與 Measure 留窗分工](0066-operation-lifecycle.md#shutdown-與-device-資源)。
 - [0004 — Service dependency three questions](retired/0004-service-dependency-three-questions.md)：現行 [Service 的查詢、命令與事件](0067-gui-application.md#session狀態與協作)。
 - [0005 — Service roles](retired/0005-service-roles-ddd-hexagonal.md)：現行 [Session 與 Service 協作](0067-gui-application.md#session狀態與協作)。
