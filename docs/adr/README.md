@@ -8,7 +8,7 @@
 
 有編號的正文標題用 `NNNN — 標題`，無編號的草稿與退役提案保留原標題。狀態只記在 YAML frontmatter；日期以原文為準，不用入庫日期代替裁定日。
 
-程式碼註解與記憶檔以 `ADR-NNNN` 引用。引用另一篇 ADR 的特定規則時連到該節。節名保持穩定；必須更名時，同批更新入鏈。ADR 規定 package 依賴方向時，必須有 `.importlinter` contract 檢查；[`.importlinter` 正文應列哪些資料](../documentation.md#每種事實只寫在一處)見文件規範。
+程式碼註解與記憶檔以 `ADR-NNNN` 引用。引用另一篇 ADR 的特定規則時連到該節。節名保持穩定；必須更名時，同批更新入鏈。ADR 規定 package 依賴方向時，必須有 `.importlinter` contract 檢查；[ADR 正文如何引用 `.importlinter` contract](../documentation.md#每種事實只寫在一處)見文件規範。
 
 ## 模組分層與組合根
 
@@ -82,7 +82,7 @@
 
 這些頁面是尚未實作的方向，是否已裁定見各篇的依據。
 
-- [模擬器拆成獨立安裝套件](draft/simulator-standalone-package.md)：拆包的前提與尚待決定的發佈範圍。
+- [模擬器另發安裝套件](draft/simulator-standalone-package.md)：查拆包前提與發佈範圍；用現有 `zcu-tools` [不開 GUI 跑模擬](0097-simulation-environment.md#獨立模擬的組裝與清理)不必等拆包。
 - [演化算法的剩餘共用浴遷移](draft/evolution-routing-and-bath.md)：查留用 family 接上共同浴的條件與順序。
 - [GUI 訂閱端的事件收合](draft/remote-event-coalescing.md)：同 tick 的畫面更新如何去重。
 - [共用 shutdown 逾時與 quiescence](draft/shutdown-quiescence.md)：關閉逾時的處置與無 handle 工作的清理證據。
@@ -100,7 +100,7 @@
 - [0003 — Shutdown coordinator](retired/0003-shutdown-coordinator-and-registry-cancel.md)：現行[共用關閉回呼與 Measure 留窗分工](0066-operation-lifecycle.md#shutdown-與-device-資源)。
 - [0004 — Service dependency three questions](retired/0004-service-dependency-three-questions.md)：現行 [Service 的查詢、命令與事件](0067-gui-application.md#session狀態與協作)。
 - [0005 — Service roles](retired/0005-service-roles-ddd-hexagonal.md)：現行 [Session 與 Service 協作](0067-gui-application.md#session狀態與協作)。
-- [0006 — ModuleLibrary／MetaDict 的單一寫入權](retired/0006-single-ml-md-write-authority.md)：查舊寫入規則及現行分工的入口。
+- [0006 — ModuleLibrary／MetaDict 的單一寫入權](retired/0006-single-ml-md-write-authority.md)：查舊寫入規則，以及現行寫入與 cfg 轉換各自的入口。
 - [0007 — Device state lives in State](retired/0007-device-state-to-state-ssot.md)
 - [0009 — Spec/Value fluent + LiteralSpec lock](retired/0009-spec-value-fluent-and-literal-lock.md)
 - [0010 — Complete value tree](retired/0010-value-tree-complete-none-for-empty.md)
@@ -122,7 +122,7 @@
 - [0026 — OperationRunner and ports](retired/0026-operation-abstraction-runner-scope-ports.md)
 - [0027 — Experiment data persistence](retired/0027-experiment-data-persistence-native-labber-axes-list.md)：現行[量測正本與衍生輸出](0063-persistence-ownership.md#保存目的與-owner)。
 - [0028 — Fluxdep analysis kernel](retired/0028-fluxdep-analysis-kernel.md)：現行 [Fluxdep 頻譜分析流程](../../lib/zcu_tools/analysis/fluxdep/README.md#quick-start-fit-a-fluxonium-spectrum-in-a-script)。
-- [0029 — Fluxonium prediction engine](retired/0029-fluxonium-prediction-engine.md)
+- [0029 — Fluxonium prediction engine](retired/0029-fluxonium-prediction-engine.md)：舊引擎設計；現行[快取與 fallback 契約](../../lib/zcu_tools/simulate/fluxonium/README.md#predictionpy--fluxoniumprediction-engine)。
 - [0030 — Arbitrary waveform optional recipe](retired/0030-arbitrary-waveform-asset-optional-recipe.md)
 - [0031 — Formula recipe segments](retired/0031-formula-recipe-complex-segments.md)
 - [0032 — Waveform reference time axis](retired/0032-arbitrary-waveform-reference-time-axis.md)
