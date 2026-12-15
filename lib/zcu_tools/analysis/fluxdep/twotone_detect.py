@@ -33,6 +33,7 @@ from threading import Lock, RLock
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.ndimage import maximum_filter1d
 from scipy.signal import find_peaks
 
 from ._twotone_front import (
@@ -49,7 +50,6 @@ from ._twotone_source2 import (
     ScoredPeak,
     gaussian_cells,
     gaussian_smooth,
-    merge_peaks,
     scan_source2,
     score_peaks,
     source1_extents,
@@ -116,7 +116,7 @@ class Source2Params:
 
 @dataclass(frozen=True)
 class MergeParams:
-    """Controls how source-2 points compete with stronger points.
+    """Controls how candidates from both sources are merged.
 
     ``min_spacing_mhz`` sets the minimum spacing on one trace (nonnegative,
     default 10 MHz). ``extent_traces`` expands source-1 exclusion regions by
@@ -133,7 +133,7 @@ class TwoToneDetectorParams:
 
     ``signal`` sets the shared preprocessing; ``source1`` sets |z| peak
     acceptance; ``source2`` sets the coherent scan and its peak acceptance;
-    ``merge`` sets exclusion and spacing criteria for source-2 points.
+    ``merge`` sets source-2 exclusion and spacing for the combined points.
     """
 
     signal: SignalProcessingParams = SignalProcessingParams()
@@ -166,8 +166,8 @@ class SourceDetection:
     or noise level is NaN. ``tests`` counts eligible cells (source 1) or distinct
     windows (source 2). With nothing to test, ``tests`` is zero, the other three
     numbers are NaN, and ``points`` is empty. A positive count is the upper bound
-    on NFA. ``points`` excludes frequency edges. ``detect_source2`` returns
-    candidates before merging; ``TwoToneDetection.source2`` contains survivors.
+    on NFA. ``points`` excludes frequency edges. The standalone detectors return
+    candidates; ``TwoToneDetection.source1`` and ``.source2`` contain survivors.
     """
 
     threshold: float
@@ -242,10 +242,10 @@ class TwoToneDetection:
     ``params`` is the requested settings. ``signal`` is the shared preprocessing
     result; ``scan`` is the coherent score before source-2 peak detection.
     ``source1`` and ``source2`` give the criteria and surviving points by source.
-    ``source2_candidates`` is the source-2 point set before merge spacing and
-    source-1 exclusion, as returned by ``detect_source2``. ``points`` combines
-    the survivors, sorted by native device value, as paired native-device and
-    GHz arrays.
+    ``source1_candidates`` and ``source2_candidates`` are the pre-merge point
+    sets returned by ``detect_source1`` and ``detect_source2``, respectively.
+    ``points`` combines the survivors, sorted by native device value, as paired
+    native-device and GHz arrays.
     """
 
     params: TwoToneDetectorParams
@@ -253,6 +253,7 @@ class TwoToneDetection:
     scan: Source2Scan
     source1: SourceDetection
     source2: SourceDetection
+    source1_candidates: SourcePoints
     source2_candidates: SourcePoints
     points: tuple[NDArray[np.float64], NDArray[np.float64]]
 
@@ -293,7 +294,7 @@ class _Front:
 
 @dataclass(frozen=True)
 class _Source1Stage:
-    narrow_cells: tuple[NDArray[np.int64], NDArray[np.int64]]
+    heights: NDArray[np.float32]
     extents: NDArray[np.bool_]
     detection: SourceDetection
 
@@ -312,6 +313,7 @@ class _Source2Stage:
 
 @dataclass(frozen=True)
 class _MergedStage:
+    source1_points: SourcePoints
     source2_points: SourcePoints
     points: tuple[NDArray[np.float64], NDArray[np.float64]]
 
@@ -639,7 +641,7 @@ def _filter_source1(
     if not tests:
         points = _empty_points(inputs.spectrum)
         return _Source1Stage(
-            (points.trace, points.freq_index),
+            np.empty(0, dtype=np.float32),
             np.zeros(magnitude.shape, dtype=bool),
             SourceDetection(threshold, math.nan, front.noise, tests, points),
         )
@@ -660,7 +662,7 @@ def _filter_source1(
     extents = source1_extents(
         magnitude, traces, cols, (candidates.left, candidates.right), wide
     )
-    return _Source1Stage((traces[~wide], cols[~wide]), extents, detection)
+    return _Source1Stage(magnitude[points.trace, points.freq_index], extents, detection)
 
 
 def _scan_key(
@@ -788,6 +790,7 @@ def _score_source2(
             prominence,
             peaks.max_fwhm_mhz / key.grid.step_mhz,
             source.min_cell_amplitude,
+            key.grid.sg,
         )
         if math.isfinite(scan.noise) and scan.noise != 0
         else []
@@ -800,21 +803,10 @@ def _score_source2(
         ],
         dtype=np.int64,
     ).reshape(-1, 2)
-    points = _interior_points(spectrum, key.grid.sg, cells[:, 0], cells[:, 1])
+    points = _source_points(spectrum, cells[:, 0], cells[:, 1])
     return _Source2Stage(
         candidates, SourceDetection(threshold, prominence, scan.noise, tests, points)
     )
-
-
-def _interior_points(
-    spectrum: FluxPickInputs,
-    edge: int,
-    traces: NDArray[np.int64],
-    indices: NDArray[np.int64],
-) -> SourcePoints:
-    # Refinement can move a peak into an edge bin next to the scan interior.
-    interior = (indices >= edge) & (indices < spectrum.freqs.size - edge)
-    return _source_points(spectrum, traces[interior], indices[interior])
 
 
 def _combined_points(
@@ -840,6 +832,26 @@ def _merge_for(inputs: TwoToneInputs, merge: MergeParams) -> _MergedStage:
     )
 
 
+def _has_spacing(col: int, kept: list[int], spacing_bins: float) -> bool:
+    # Source-2 refinement can move multiple peaks onto the same frequency bin.
+    return all(col != other and abs(col - other) >= spacing_bins for other in kept)
+
+
+def _space_source1(
+    spectrum: FluxPickInputs, stage: _Source1Stage, spacing_bins: float
+) -> SourcePoints:
+    points = stage.detection.points
+    keep = np.zeros(points.trace.size, dtype=bool)
+    kept_by_trace: dict[int, list[int]] = {}
+    for index in np.argsort(-stage.heights, kind="stable"):
+        trace, col = int(points.trace[index]), int(points.freq_index[index])
+        kept = kept_by_trace.setdefault(trace, [])
+        if _has_spacing(col, kept, spacing_bins):
+            kept.append(col)
+            keep[index] = True
+    return _source_points(spectrum, points.trace[keep], points.freq_index[keep])
+
+
 def _merge_sources(
     spectrum: FluxPickInputs,
     grid: _SignalGrid,
@@ -847,18 +859,36 @@ def _merge_sources(
     source2: _Source2Stage,
     merge: MergeParams,
 ) -> _MergedStage:
-    points = source2.detection.points
-    if source2.candidates:
-        traces, indices = merge_peaks(
-            source2.candidates,
-            source1.narrow_cells,
-            source1.extents,
-            merge.extent_traces,
-            merge.min_spacing_mhz,
-            grid.step_mhz,
-        )
-        points = _interior_points(spectrum, grid.sg, traces, indices)
-    return _MergedStage(points, _combined_points(source1.detection.points, points))
+    spacing_bins = merge.min_spacing_mhz / grid.step_mhz
+    first = _space_source1(spectrum, source1, spacing_bins)
+    if not source2.candidates:
+        second = source2.detection.points
+        return _MergedStage(first, second, _combined_points(first, second))
+
+    rows = source1.extents.shape[0]
+    radius = min(merge.extent_traces, rows - 1)
+    excluded = source1.extents
+    if radius:
+        excluded = maximum_filter1d(excluded, 2 * radius + 1, axis=0, mode="constant")
+
+    kept_by_trace: list[list[int]] = [[] for _ in range(rows)]
+    for trace, col in zip(first.trace, first.freq_index, strict=True):
+        kept_by_trace[trace].append(int(col))
+
+    traces, indices = [], []
+    for trace, ranked in enumerate(source2.candidates):
+        kept = kept_by_trace[trace]
+        for _, col in ranked:
+            if not excluded[trace, col] and _has_spacing(col, kept, spacing_bins):
+                kept.append(col)
+                traces.append(trace)
+                indices.append(col)
+    second = _source_points(
+        spectrum,
+        np.asarray(traces, dtype=np.int64),
+        np.asarray(indices, dtype=np.int64),
+    )
+    return _MergedStage(first, second, _combined_points(first, second))
 
 
 def default_twotone_params(inputs: TwoToneInputs) -> TwoToneDetectorParams:
@@ -954,8 +984,9 @@ def detect_twotone(
         params=params,
         signal=signal,
         scan=scan,
-        source1=source1,
+        source1=replace(source1, points=merged.source1_points),
         source2=replace(source2, points=merged.source2_points),
+        source1_candidates=source1.points,
         source2_candidates=source2.points,
         # Keep the published combined arrays writable without modifying the cache.
         points=(devs.copy(), freqs.copy()),

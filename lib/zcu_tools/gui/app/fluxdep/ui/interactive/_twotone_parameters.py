@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from functools import partial
 from typing import Literal
@@ -24,7 +24,9 @@ from zcu_tools.analysis.fluxdep.twotone_detect import (
     SourceDetection,
     TwoToneDetectorParams,
 )
+from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.lifetime import LifetimeScope
+from zcu_tools.gui.widgets.input_feedback import RejectionLineEdit
 
 from ._twotone_preview import TwoTonePreviewResults
 from .base import picker_object_name
@@ -47,20 +49,24 @@ class TwoToneParameterFields:
         reject: Callable[[ValueError], None],
         bin_width_mhz: float,
         reset: Callable[[ParameterGroup], None],
+        *,
+        execute: Callable[[Callable[[], object]], None],
     ) -> None:
-        """Forward edits or conversion errors through scope-managed callbacks.
+        """Submit detector edits within the caller's UI error boundary, execute.
 
-        Supply the spectrum's frequency bin width in MHz to display effective
-        detector settings when their requested values are implicit. A Reset
-        click calls reset with the group to restore; the caller owns defaults.
+        ``submit`` raises InvalidInputError on rejected settings. A rejection
+        preserves the input and calls ``reject`` with the reason for the status
+        line. ``reset`` receives the group to restore; the caller owns defaults.
+        Supply ``bin_width_mhz`` to show effective implicit detector settings.
         """
         self._scope = scope
         self._submit = submit
         self._reject = reject
+        self._execute = execute
         self._bin_width_mhz = bin_width_mhz
         self._params = TwoToneDetectorParams()
         self._sources: dict[_Source, SourceDetection] = {}
-        self._fields: dict[str, QtWidgets.QLineEdit] = {}
+        self._fields: dict[str, RejectionLineEdit] = {}
         self._points: dict[str, QtWidgets.QLabel] = {}
         self.signal = QtWidgets.QGroupBox("Signal processing")
         self.source1 = QtWidgets.QGroupBox("Source 1 (|z|)")
@@ -90,8 +96,9 @@ class TwoToneParameterFields:
             form,
             "sg_window_mhz",
             "SG window (MHz)",
-            "Savitzky–Golay smoothing width along each trace. At least 3 bins. "
-            "Leave blank for the default of 5 bins.",
+            "Savitzky–Golay smoothing width along each trace. The effective width "
+            "also sets how many bins are excluded at each frequency edge. Enter "
+            "at least 3 bins or leave blank for the default of 5 bins.",
             lambda text: self._set_signal(
                 replace(self._params.signal, sg_window_mhz=_optional_float(text))
             ),
@@ -100,9 +107,9 @@ class TwoToneParameterFields:
             form,
             "median_window_mhz",
             "Median window (MHz)",
-            "Subtract a sliding median to remove slow backgrounds. Leave blank for "
-            "the larger of 50 MHz and 5% of the frequency span. The point count shows "
-            "the width after truncation.",
+            "Window for estimating AR(2) whitening and subtracting the sliding "
+            "median background. Leave blank for the larger of 50 MHz and 5% of "
+            "the frequency span. The point count shows the width after truncation.",
             lambda text: self._set_signal(
                 replace(self._params.signal, median_window_mhz=_optional_float(text))
             ),
@@ -141,7 +148,8 @@ class TwoToneParameterFields:
             form,
             f"{key}_max_fwhm_mhz",
             "Max FWHM (MHz)",
-            f"Reject peaks on {signal} wider than this half-height width.",
+            f"Reject peaks on {signal} wider than this limit. Measure each width "
+            "at half its prominence, not half its absolute height.",
             lambda text: self._set_peaks(
                 source, replace(self._peaks(source), max_fwhm_mhz=float(text))
             ),
@@ -197,8 +205,9 @@ class TwoToneParameterFields:
             form,
             "min_spacing_mhz",
             "Min spacing (MHz)",
-            "Keep points on the same trace at least this far apart when merging "
-            "the two sources.",
+            "Keep all merged points on the same trace at least this far apart. "
+            "Source 1 takes priority over Source 2. Within each source, the "
+            "highest-scoring point wins (|z| for Source 1; S for Source 2).",
             lambda text: self._set_merge(
                 replace(self._params.merge, min_spacing_mhz=float(text))
             ),
@@ -222,13 +231,12 @@ class TwoToneParameterFields:
         tooltip: str,
         edit: Callable[[str], None],
     ) -> None:
-        field = QtWidgets.QLineEdit()
+        field = RejectionLineEdit(tooltip)
         field.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed
         )
         field.setObjectName(picker_object_name(key))
         field.setAccessibleName(label_text)
-        field.setToolTip(tooltip)
         label = QtWidgets.QLabel(label_text)
         label.setBuddy(field)
         label.setToolTip(tooltip)
@@ -248,16 +256,52 @@ class TwoToneParameterFields:
         else:
             form.addRow(label, field)
         self._fields[key] = field
-        self._scope.connect(field.editingFinished, lambda: self._edit(field, edit))
+        self._scope.connect(
+            field.editingFinished,
+            lambda: self._execute(lambda: self._edit(field, edit)),
+        )
 
-    def _edit(self, field: QtWidgets.QLineEdit, edit: Callable[[str], None]) -> None:
+    def _edit(self, field: RejectionLineEdit, edit: Callable[[str], None]) -> None:
         if not field.isModified() or not field.isEnabled():
             return
         field.setModified(False)
+        # Submission can synchronously project committed settings.
+        field.set_rejection(None)
         try:
             edit(field.text().strip())
-        except ValueError as exc:
-            self._reject(ValueError(f"{field.accessibleName()}: {exc}"))
+        except (ValueError, InvalidInputError) as exc:
+            message = (
+                str(exc)
+                if isinstance(exc, InvalidInputError)
+                else f"{field.accessibleName()}: {exc}"
+            )
+            field.set_rejection(message)
+            self._reject(ValueError(message))
+
+    def clear_rejections(self, group: ParameterGroup) -> None:
+        """Clear rejected-input feedback in a reset group before projecting it."""
+        for field in self._group_fields(group):
+            field.set_rejection(None)
+
+    def rejection_message(self, group: ParameterGroup) -> str | None:
+        """Return the first remaining rejection in the group, if any."""
+        return next(
+            (
+                field.toolTip()
+                for field in self._group_fields(group)
+                if field.is_rejected
+            ),
+            None,
+        )
+
+    def _group_fields(self, group: ParameterGroup) -> Iterator[RejectionLineEdit]:
+        box = {
+            "signal": self.signal,
+            "source1": self.source1,
+            "source2": self.source2,
+            "merge": self.merge,
+        }[group]
+        return (field for field in self._fields.values() if box.isAncestorOf(field))
 
     def _edit_nfa(self, source: _Source, exponent: float) -> None:
         result = self._source_detection(source)
@@ -392,6 +436,8 @@ class TwoToneParameterFields:
         significant_digits: int = 8,
     ) -> None:
         field = self._fields[key]
+        if field.is_rejected:
+            return
         if value is None:
             text = ""
         elif isinstance(value, float) and not exact:
