@@ -33,7 +33,7 @@ from tests.gui.session.ui._device_dialog_support import confirm_device_action
 def rename_ui(qapp, request: pytest.FixtureRequest) -> Iterator[ComponentDriver]:
     state = SessionState(SessionEnv(parameters=None, soc=None, soccfg=None))
     bus = BaseEventBus()
-    gate = RunBlocksHardwareGate(run_kind="run", bus=bus)
+    gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus)
     handles = OperationHandles()
     background = BackgroundRunner()
     progress = ProgressService(QtProgressTransport())
@@ -56,9 +56,9 @@ def rename_ui(qapp, request: pytest.FixtureRequest) -> Iterator[ComponentDriver]
     )
     device.publish_initial_devices()
     for name in ("old", "occupied"):
-        device.start_disconnect_device(DisconnectDeviceRequest(name))
+        token = device.start_disconnect_device(DisconnectDeviceRequest(name))
         qt_until(
-            lambda: not device.get_active_device_operations(),
+            lambda token=token: handles.known_outcome(token) is not None,
             label="published device disconnected",
         )
     facet = DeviceControlFacet(bus=bus, device=device, progress=progress)

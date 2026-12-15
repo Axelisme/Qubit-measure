@@ -17,7 +17,9 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "operation.active",
         "operation:h_operation_active",
         MethodSpec(
-            5.0, "List all live operations from GUI domain owners.", readonly=True
+            5.0,
+            "List every live handle with its tab, kind, origin, description and age.",
+            readonly=True,
         ),
         agent=AgentMethodPolicy(exposure="internal"),
     ),
@@ -29,8 +31,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "Wait for a known operation with the fixed wait(op) tool. MCP translates "
             "the exposed op handle to a GUI-local operation_id. Unknown or evicted "
             "ids fail; terminal failure and Stop feedback are returned as data. "
-            "Run core return is finished even after root or descendant Stop; "
-            "result_state.stop_requested records accepted requests.",
+            "A failed Run can still retain its data. Read result_state.available "
+            "for availability and result_state.stop_requested for accepted stops.",
             (
                 required_integer(
                     "operation_id", "GUI-local operation id mapped from an MCP handle"
@@ -48,7 +50,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             5.0,
             "Request cancellation of a GUI-local operation by id (MCP exposes "
-            "the fixed cancel(op) tool instead of this internal method).",
+            "the fixed cancel(op) tool instead of this internal method). A live "
+            "handle without a stop hook returns not_cancellable.",
             (required_integer("operation_id", "Known GUI-local operation id"),),
         ),
         agent=AgentMethodPolicy(exposure="internal"),

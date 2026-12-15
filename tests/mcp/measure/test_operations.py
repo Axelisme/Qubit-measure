@@ -90,6 +90,25 @@ def discover_operation(client: MeasureClient, gui_id: int) -> int:
 def test_status_indexes_gui_operations_and_session_executions(
     tmp_path: Path, analysis_count: int
 ) -> None:
+    running = [
+        ("gui-tab", "analyze", "user", "analyze Ramsey", 4.5),
+        (None, "device", "agent", "setup device: flux", 2.0),
+        ("workflow-1", "workflow", "agent", "workflow calibration", 8.0),
+        (None, "startup", "system", "Startup: initial.py", 11.5),
+        (None, "soc", "user", "connect SoC at board:9090", 3.0),
+        ("other-tab", "run", "agent", "run onetone/freq", 184.2),
+    ]
+    operations = [
+        {
+            "op": token,
+            "tab": tab,
+            "kind": kind,
+            "by": by,
+            "doing": doing,
+            "elapsed_s": age,
+        }
+        for token, (tab, kind, by, doing, age) in enumerate(running, 31)
+    ]
     replies: dict[str, dict[str, Any]] = {
         "tab.writeback_preview": {
             "has_draft": False,
@@ -126,12 +145,7 @@ def test_status_indexes_gui_operations_and_session_executions(
                 }
             ]
         },
-        "operation.active": {
-            "operations": [
-                {"op": 31, "tab": "gui-tab", "kind": "analyze"},
-                {"op": 32, "tab": None, "kind": "device"},
-            ]
-        },
+        "operation.active": {"operations": operations},
     }
     client = make_client(tmp_path, lambda method, params: replies[method])
     client.transport.replies["soc.info"] = {
@@ -194,8 +208,8 @@ def test_status_indexes_gui_operations_and_session_executions(
         "recent_terminal_executions": [],
         "query_hint": 'Use status(execution=<id>, detail="full") for completed executions.',
         "running": [
-            {"op": analysis_count + 1, "tab": "gui-tab", "kind": "analyze"},
-            {"op": analysis_count + 2, "tab": None, "kind": "device"},
+            {**operation, "op": handle}
+            for handle, operation in enumerate(operations, analysis_count + 1)
         ],
     }
     assert ("operation.active", {}) in client.transport.sent

@@ -361,6 +361,8 @@ def test_accepted_operation_survives_transfer_and_disconnect_new_holder_cancels(
         token = handles.create(
             cancel_hook=lambda: handles.settle(token, OperationOutcome("cancelled")),
             origin=EventOrigin(kind="user"),
+            kind="test",
+            note="test operation",
         )
         return {"token": token}
 

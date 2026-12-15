@@ -14,18 +14,18 @@ from dataclasses import dataclass, replace
 from typing import (
     TYPE_CHECKING,
     Any,
+    Literal,
 )
 
+from zcu_tools.cfg_model import validate_device_name
 from zcu_tools.device import DeviceActivity, DeviceInfo
 from zcu_tools.device.base import BaseDevice, BaseDeviceInfo
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.owner import OwnerThreadGuard
 from zcu_tools.gui.session.device_errors import DeviceRegistrationError
 from zcu_tools.gui.session.device_models import (
-    ActiveDeviceOperation,
     ConnectDeviceRequest,
     DeviceEntry,
-    DeviceSetupSnapshot,
     DeviceSnapshot,
     DisconnectDeviceRequest,
     SetupDeviceRequest,
@@ -76,14 +76,14 @@ class _InflightOp:
     terminal path needs for that device's operation, independent of any other:
 
     - ``token``: the operation token (handle + gate lease key), unique per op.
-    - ``kind``: the operation kind, used to distinguish setup from other mutations.
+    - ``action``: the command, used to distinguish setup from other mutations.
     - ``prior``: the device-state rollback buffer captured at begin (the State
       entry before the optimistic write); ``None`` for a brand-new connect.
       Failed first connections retain a memory-only row with the error.
     """
 
     token: int
-    kind: OperationKind
+    action: Literal["connect", "disconnect", "setup"]
     prior: DeviceState | None
 
 
@@ -156,15 +156,16 @@ class DeviceService:
         be a BaseDevice; its info supplies type and address. Replace only an idle
         MEMORY_ONLY row, preserving its remember flag, or create a nonremembered
         row. Reject live names with FailedPreconditionError, invalid inputs with
-        InvalidInputError, and Run or same-device mutation with
-        OperationConflictError. Info/registry failures propagate without changing
-        the cache. Ownership transfers to this service only on success; rejected
-        candidates remain caller-owned and are not closed. No driver is rebuilt.
+        InvalidInputError, and conflicts with same-device mutations or active work
+        that excludes hardware changes with OperationConflictError. Info/registry
+        failures propagate without changing the cache. Ownership transfers only on
+        success; rejected candidates stay with the caller and are not closed.
+        No driver is rebuilt.
         """
         self._owner_guard.assert_owner()
         if not name.strip():
             raise InvalidInputError("Device name must not be empty or all whitespace")
-        with self._device_lease(name, OperationKind.DEVICE_CONNECT):
+        with self._device_lease(name, f"register device: {name}"):
             prior = self._state.get_device(name)
             if (
                 prior is not None and prior.is_live()
@@ -198,13 +199,11 @@ class DeviceService:
         self._owner_guard.assert_owner()
         names = tuple(self._registry.get_all_devices())
         for name in names:
-            self._gate.ensure_can_start(
-                OperationKind.DEVICE_DISCONNECT, resource_id=name
-            )
+            self._gate.ensure_can_start(OperationKind.DEVICE.value, resource_id=name)
         errors: list[Exception] = []
         for name in names:
             prior = self._state.get_device(name)
-            with self._device_lease(name, OperationKind.DEVICE_DISCONNECT):
+            with self._device_lease(name, f"disconnect device: {name}"):
                 try:
                     self._registry.close_device(name)
                 except Exception as exc:
@@ -227,14 +226,11 @@ class DeviceService:
             raise ExceptionGroup("Failed to close registered devices", errors)
 
     @contextmanager
-    def _device_lease(self, name: str, kind: OperationKind) -> Generator[None]:
+    def _device_lease(self, name: str, note: str) -> Generator[None]:
         spec = OperationSpec(
-            exclusion=ExclusionRequest(
-                kind=kind,
-                owner_id=name,
-                note=f"{kind.value}: {name}",
-                resource_id=name,
-            ),
+            kind=OperationKind.DEVICE.value,
+            note=note,
+            exclusion=ExclusionRequest(resource_id=name),
             owner_id=name,
             wants_progress=False,
             cancel_hook=None,
@@ -355,12 +351,9 @@ class DeviceService:
             )
 
         spec = OperationSpec(
-            exclusion=ExclusionRequest(
-                kind=OperationKind.DEVICE_CONNECT,
-                owner_id=name,
-                note=f"connect device: {name}",
-                resource_id=name,
-            ),
+            kind=OperationKind.DEVICE.value,
+            note=f"connect device: {name}",
+            exclusion=ExclusionRequest(resource_id=name),
             owner_id=name,
             wants_progress=False,
             cancel_hook=None,
@@ -372,9 +365,7 @@ class DeviceService:
         token = self._runner.begin(spec)
 
         # POST-BEGIN: register _inflight, write optimistic pending state, announce.
-        self._inflight[name] = _InflightOp(
-            token=token, kind=OperationKind.DEVICE_CONNECT, prior=prior
-        )
+        self._inflight[name] = _InflightOp(token=token, action="connect", prior=prior)
         self._state.put_device(
             replace(initial, status=DeviceStatus.CONNECTING, error=None)
         )
@@ -464,12 +455,9 @@ class DeviceService:
             )
 
         spec = OperationSpec(
-            exclusion=ExclusionRequest(
-                kind=OperationKind.DEVICE_DISCONNECT,
-                owner_id=name,
-                note=f"disconnect device: {name}",
-                resource_id=name,
-            ),
+            kind=OperationKind.DEVICE.value,
+            note=f"disconnect device: {name}",
+            exclusion=ExclusionRequest(resource_id=name),
             owner_id=name,
             wants_progress=False,
             cancel_hook=None,
@@ -482,7 +470,7 @@ class DeviceService:
 
         # POST-BEGIN: register _inflight, write optimistic pending state, announce.
         self._inflight[name] = _InflightOp(
-            token=token, kind=OperationKind.DEVICE_DISCONNECT, prior=prior
+            token=token, action="disconnect", prior=prior
         )
         self._state.put_device(
             replace(current, status=DeviceStatus.DISCONNECTING, error=None)
@@ -565,12 +553,9 @@ class DeviceService:
             self._bus.emit(DeviceSetupFinishedPayload(name=name, outcome="cancelled"))
 
         spec = OperationSpec(
-            exclusion=ExclusionRequest(
-                kind=OperationKind.DEVICE_SETUP,
-                owner_id=name,
-                note=f"setup device: {name}",
-                resource_id=name,
-            ),
+            kind=OperationKind.DEVICE.value,
+            note=f"setup device: {name}",
+            exclusion=ExclusionRequest(resource_id=name),
             owner_id=name,
             wants_progress=True,
             cancel_hook=stop_event.set,
@@ -582,9 +567,7 @@ class DeviceService:
         token = self._runner.begin(spec)
 
         # POST-BEGIN: register _inflight, write optimistic pending state, announce.
-        self._inflight[name] = _InflightOp(
-            token=token, kind=OperationKind.DEVICE_SETUP, prior=prior
-        )
+        self._inflight[name] = _InflightOp(token=token, action="setup", prior=prior)
         self._state.put_device(
             replace(current, status=DeviceStatus.SETTING_UP, error=None)
         )
@@ -600,11 +583,11 @@ class DeviceService:
             raise FailedPreconditionError(
                 f"No operation in flight for device {name!r}."
             )
-        if op.kind is not OperationKind.DEVICE_SETUP:
+        if op.action != "setup":
             # An op is in flight, but connect/disconnect have no cancellation point
             # (they run to natural completion; only apply/setup polls stop_event).
             raise FailedPreconditionError(
-                f"Device {name!r} has a {op.kind.value} operation in flight, "
+                f"Device {name!r} has a {op.action} operation in flight, "
                 f"which has no cancellation point (only apply/setup is cancellable)."
             )
         # Async notification via the handle: set the operation's stop_event and
@@ -617,15 +600,16 @@ class DeviceService:
 
         name is session-unique; type_name is the driver's adapter key and address
         its connection string. Unknown types are allowed but have no factory.
-        Empty/blank fields raise InvalidInputError. Live or mutating rows and
-        Run conflicts reject before changing state. Repeating an idle identity
+        Empty/blank fields raise InvalidInputError. Reject live rows and gate
+        conflicts, including same-device mutations or active work that excludes
+        hardware changes, before changing state. Repeating an idle identity
         retains its error; changing it clears the obsolete error. No driver is
         owned or closed and no disk file is written. Reconnect uses this row.
         """
         self._owner_guard.assert_owner()
         if not all(value.strip() for value in (name, type_name, address)):
             raise InvalidInputError("Device name, type and address must not be blank")
-        self._gate.ensure_can_start(OperationKind.DEVICE_CONNECT, resource_id=name)
+        self._gate.ensure_can_start(OperationKind.DEVICE.value, resource_id=name)
         current = self._state.get_device(name)
         if current is not None and not current.is_memory_only():
             raise FailedPreconditionError(
@@ -658,10 +642,10 @@ class DeviceService:
     def rename_device(self, old_name: str, new_name: str) -> None:
         """Rename a MEMORY_ONLY device on the session owner thread, without I/O.
 
-        Names are preserved verbatim. Empty or all-whitespace names and names
-        already used by another device raise InvalidInputError. Unknown, live,
-        or in-flight devices raise FailedPreconditionError, even for a same-name
-        request. A same-name request on an idle memory row is a silent no-op.
+        Names are preserved verbatim. Empty or all-whitespace names, names with
+        an ASCII dot, and names already in use raise InvalidInputError. Unknown,
+        live, or in-flight devices raise FailedPreconditionError, even for a
+        same-name request. Otherwise a same-name request is a silent no-op.
         Rejection leaves all state unchanged. Success preserves the row's other
         fields and publishes one whole-device-set change after both keys have
         been updated, refreshing value sources and future settings captures.
@@ -676,8 +660,10 @@ class DeviceService:
             raise FailedPreconditionError(
                 f"Disconnect device {old_name!r} before renaming"
             )
-        if not new_name or not new_name.strip():
-            raise InvalidInputError("Device name must not be empty or all whitespace")
+        try:
+            validate_device_name(new_name)
+        except ValueError as exc:
+            raise InvalidInputError(str(exc)) from exc
         if new_name == old_name:
             return
         if (
@@ -794,48 +780,6 @@ class DeviceService:
         dev = self._state.get_device(name)
         return None if dev is None else self._project(dev)
 
-    def active_operation_token(self, device_name: str) -> int | None:
-        """Return the handle token for the first in-flight op on ``device_name``,
-        or None if no op is in progress for that device."""
-        op = self._inflight.get(device_name)
-        return op.token if op is not None else None
-
-    def get_active_device_operations(self) -> tuple[ActiveDeviceOperation, ...]:
-        """Enumerate *all* in-flight device operations (Phase C concurrency).
-
-        Returns one entry per ``_inflight`` op — each carrying the device-state
-        projection plus the operation ``kind`` — sorted by device name so the
-        order is stable for agents (dict insertion order is not a contract). A
-        device whose State entry has vanished is skipped (it has no projection)."""
-        out: list[ActiveDeviceOperation] = []
-        for name in sorted(self._inflight):
-            dev = self._state.get_device(name)
-            if dev is None:
-                continue
-            out.append(
-                ActiveDeviceOperation(
-                    device_name=name,
-                    kind=self._inflight[name].kind,
-                    snapshot=self._project(dev),
-                    token=self._inflight[name].token,
-                )
-            )
-        return tuple(out)
-
-    def get_active_device_setups(self) -> tuple[DeviceSetupSnapshot, ...]:
-        """Name *every* device currently setting up (Phase C concurrency).
-
-        Filters the in-flight set to ``DEVICE_SETUP`` ops whose State status is
-        ``SETTING_UP``, sorted by device name for a stable agent-facing order.
-        The device dialog derives the same set from per-device snapshot status."""
-        return tuple(
-            DeviceSetupSnapshot(device_name=name)
-            for name in sorted(self._inflight)
-            if self._inflight[name].kind is OperationKind.DEVICE_SETUP
-            and (dev := self._state.get_device(name)) is not None
-            and dev.status is DeviceStatus.SETTING_UP
-        )
-
     def list_devices(self) -> list[DeviceEntry]:
         return [
             DeviceEntry(
@@ -946,7 +890,7 @@ class DeviceService:
 
         Skip without raising when the device is not a live read target —
         missing / memory-only, connecting, disconnecting, or under an unknown
-        mutation. ``DEVICE_SETUP`` is the one mutation whose driver read is
+        mutation. Setup is the one mutation whose driver read is
         allowed: setup/ramp code owns the write lock, while ``get_info`` is a
         best-effort current-value read. A single read that fails (timeout / no
         response / driver gone) is logged and swallowed so the next tick still
@@ -954,20 +898,25 @@ class DeviceService:
         executor admission rejection also skips the tick without scheduling I/O.
         Return True only after executor submission succeeds, or False for a
         skipped tick. Submission does not guarantee a successful read or cache
-        installation; delivery may still fail or find the target no longer safe.
+        installation. Delivery drops the result if the target is no longer safe
+        or the name no longer refers to the driver that was read.
         """
         if not self._can_poll_device_info(name):
             return False
 
-        def read_work() -> BaseDeviceInfo:
-            # Worker thread: pure driver read, no State touch, no emit.
-            return self._registry.get_info(name)
+        def read_work() -> tuple[DeviceProtocol, BaseDeviceInfo]:
+            driver: DeviceProtocol = self._registry.get_device(name)
+            return driver, driver.get_info()
 
-        def on_read(info: BaseDeviceInfo) -> None:
-            # Main thread: the device may have gone away or started a non-setup
-            # mutation between submit and delivery; re-check before the cache
-            # refresh so a late poll result never bumps that State.
+        def on_read(result: tuple[DeviceProtocol, BaseDeviceInfo]) -> None:
             if not self._can_poll_device_info(name):
+                return
+            driver, info = result
+            try:
+                current = self._registry.get_device(name)
+            except ValueError:
+                return
+            if current is not driver:
                 return
             if self._state.refresh_device_info_cache(name, info):
                 self._emit_device_changed(name)
@@ -1001,10 +950,7 @@ class DeviceService:
             return False
         op = self._inflight.get(name)
         if op is not None:
-            return (
-                op.kind is OperationKind.DEVICE_SETUP
-                and dev.status is DeviceStatus.SETTING_UP
-            )
+            return op.action == "setup" and dev.status is DeviceStatus.SETTING_UP
         if dev.status is not DeviceStatus.CONNECTED:
             return False
         return not self._gate.is_device_mutating(name)

@@ -122,6 +122,8 @@ class WorkflowTab[C]:
         state: SessionState,
         services: SessionServices,
         changed: Callable[[], None],
+        *,
+        tab_id: str,
     ) -> None:
         self._attachment = attachment
         self._state = state
@@ -131,7 +133,7 @@ class WorkflowTab[C]:
         self.plots: WorkflowPlots | None = None
         self.error: str | None = None
         self.run = WorkflowController[FormModel, C](
-            services.runner, f"workflow:{id(self)}", on_finished=self._finished
+            services.runner, tab_id, on_finished=self._finished
         )
         self._env = (
             self._capture() if state.session_env.parameters is not None else FormEnv()
@@ -254,7 +256,7 @@ class WorkflowTab[C]:
         plan_errors: FormErrors | None = None,
         tunables_errors: FormErrors | None = None,
     ) -> int | FormErrors:
-        """Capture sources and lower forms once, then submit under the shared RUN lease.
+        """Capture sources and lower forms once, then submit under its workflow exclusion lease.
 
         run_id must be 32 lowercase hexadecimal characters. Invalid IDs raise
         ValueError before source capture, operation admission or hardware access.

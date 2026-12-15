@@ -22,7 +22,7 @@ Recipe 自動推導的 owner、async 協作及取消結果見 [[0075]]；MCP cal
 
 `gui.remote` 提供 NDJSON framing、request／reply、握手、per-client queue、backpressure 與診斷投遞。`mcp.core.bridge` 在 agent 程序持有連線與可選的 GUI subprocess；`mcp.core.stdio_server` 提供 stdio MCP 機制。Measure 注入 wire metadata、method registry、owner scheduler 與 application control identity。`RemoteControlServiceBase` 在 owner dispatch 檢查 holder；標成 readonly 的方法允許 observer。控制轉移、固定 socket 身份與 GUI 寫入限制見 [[0070]]。
 
-Measure 擁有 operation tracking、診斷、writeback pane mapping 與 editor 清理。Workflow 的 RPC 呼叫同一 headless `WorkflowControlFacet`，提供 native run 控制、表單、records 與 PNG，不經 UI pane 或另建 Engine。C13 限制 MCP 只消費 GUI remote 契約。回覆封套、上限、版本與方法見 [Measure remote README](../../lib/zcu_tools/gui/app/measure/remote/README.md)。
+Measure 從 `OperationHandles` 提供 `operation.active`，MCP `status().running` 沿用欄位，只映射 handle。`app.shutdown` 在任何 handle 活著時回 `busy`，`discard_unsaved` 也不能略過；`tab.close` 只看該 tab。Measure 也擁有診斷、writeback pane mapping 與 editor 清理。Workflow 的 RPC 呼叫同一 headless `WorkflowControlFacet`，提供 native run 控制、表單、records 與 PNG，不經 UI pane 或另建 Engine。C13 限制 MCP 只消費 GUI remote 契約。回覆封套、上限、版本與方法見 [Measure remote README](../../lib/zcu_tools/gui/app/measure/remote/README.md)。
 
 2026-10-12 使用者裁決 RPC 與 MCP 的分工：「前者(MCP)面向agent，設計上要考慮agent使用負擔，後者(RPC)是控制接口，設計上要簡單基礎通用。前者透過組裝後者來兼顧雙方需求」。例如 Measure 的 `device_setup` 先讀目前裝置設定，再呼叫 setup。它最多等待 300 秒，之後讀回當時的裝置設定。等待逾時回 `running` 與 operation handle，不取消操作；caller 可用 `wait(op)` 接續。GUI 保有驗證、執行與保存狀態的責任。
 
@@ -132,13 +132,13 @@ Start 省略 batch 或傳 null 使用當前草稿。明填 batch（含 `[]`）�
 Expression 留在 FormInput，journal 只記普通值。Form 與 lowered cfg 的責任見 [[0065]]。
 
 Start 回 pending operation receipt，不代表 native acceptance。
-Stop 只代表停止請求，不代表 producer 已停止。原 operation 與 RUN lease
+Stop 只代表停止請求，不代表 producer 已停止。原 operation 與 workflow lease
 保留到真正終局，由原 owner delivery 交付。Workflow 不提供 Pause／Resume。
 Busy close 回 false，不暗中 Stop、drain 或 disconnect。這只是本程序互斥，
 不是跨程序硬體仲裁。原生 run、device capture 與保存仍依 [[0062]]、[[0063]]。
 
 Readonly methods 允許 observer 查 status、草稿、records 與 figures。
-Mutation 要通過 holder、busy 與 owner 的 RUN/Form 規則。Native run mismatch、
+Mutation 要通過 holder、busy 與 owner 的 workflow admission/Form 規則。Native run mismatch、
 lifecycle、Form path 與拒絕保留 code/message/reason/data；unexpected producer
 失敗仍是 controller_error。不因 timeout、斷線或傳輸失敗重試或回滾。
 
@@ -167,11 +167,12 @@ JSON 轉換。過期 ID 或無 pending 問題拒絕並回目前 pending_request_
 Answer／Stop 不另排 execution 或 drain segment。
 RPC/UI owner thread 不執行作者 coroutine。控制 I/O 失敗保留 cause，原 worker 完成
 finally 與 executor drain 後才交終局。原 owner terminal delivery 才釋放 operation
-與 RUN lease，維持 [[0066]] 的 settlement。狀態仍以公開 reads／polling 觀察，
+與 workflow lease，維持 [[0066]] 的 settlement。狀態仍以公開 reads／polling 觀察，
 此變更不承諾 native lifecycle push 或 subscribe。
 
-GUI 單次 Run 的 core 正常返回時，MCP wait／RPC operation.await 回 finished，
-不因停止 root 或子孫而改 cancelled。Core 拋錯仍為 failed。停止事實另由
+GUI 單次 Run 不因停止 root 或子孫而回 cancelled。Core 正常返回但收尾失敗時，
+MCP wait／RPC operation.await 回 failed，帶與 GUI 相同的原因及 Save 提示。
+資料是否保留讀 `tab.snapshot.result_state.available`。Core 拋錯仍為 failed。停止事實另由
 stop_requested 與存檔 completion stopped 表達。2026-11-01，使用者以
 「6b 其餘採用建議」選擇此規則。Workflow root Stop 的 ScriptCancelled
 與 terminal cancelled 仍依 [[0062]]，不與 GUI 單次 Run 混用。

@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 
 class SessionDevices:
-    """Access borrowed session drivers in the workflow worker under its RUN lease.
+    """Access borrowed session drivers in the workflow worker under its workflow lease.
 
     No connection lifecycle, GUI cache writes, retry or clamping occurs here.
     The selected driver's model owns full cfg validation; its setup owns limits
@@ -55,7 +55,7 @@ class SessionDevices:
     def get_connected_devices(self) -> DeviceMapping:
         """Borrow a detached driver mapping; lifecycle stays with DeviceService.
 
-        Read on the workflow worker under the retained RUN lease. Empty means
+        Read on the workflow worker under the retained workflow lease. Empty means
         no connected devices. This accessor performs no hardware I/O or writes.
         """
         return self._service.get_connected_devices()

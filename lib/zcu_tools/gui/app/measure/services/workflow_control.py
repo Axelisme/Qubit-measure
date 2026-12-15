@@ -85,7 +85,7 @@ class WorkflowControlFacet:
         """Borrow one existing session/state pair."""
         self._state = state
         self._services = services
-        self._factories: dict[str, Callable[[], WorkflowTabPort]] = {}
+        self._factories: dict[str, Callable[[str], WorkflowTabPort]] = {}
         self._tabs: dict[str, WorkflowTabPort] = {}
         self._next_id = 0
         self._listeners: list[Callable[[], None]] = []
@@ -100,7 +100,7 @@ class WorkflowControlFacet:
             raise RuntimeError("Close workflow tabs before replacing registrations")
         if not registrations:
             raise ValueError("Workflow registrations must be nonempty")
-        factories: dict[str, Callable[[], WorkflowTabPort]] = {}
+        factories: dict[str, Callable[[str], WorkflowTabPort]] = {}
         for registration in registrations:
             if registration.name in factories:
                 raise ValueError(f"Duplicate workflow name: {registration.name}")
@@ -108,9 +108,11 @@ class WorkflowControlFacet:
         self._factories = factories
         self._notify()
 
-    def _factory[C](self, attachment: Attachment[C]) -> Callable[[], WorkflowTabPort]:
-        return lambda: WorkflowTab(
-            attachment, self._state, self._services, self._notify
+    def _factory[C](
+        self, attachment: Attachment[C]
+    ) -> Callable[[str], WorkflowTabPort]:
+        return lambda tab_id: WorkflowTab(
+            attachment, self._state, self._services, self._notify, tab_id=tab_id
         )
 
     def names(self) -> tuple[str, ...]:
@@ -119,9 +121,9 @@ class WorkflowControlFacet:
 
     def open(self, name: str) -> str:
         """Create independent captured drafts for name and return a stable tab_id."""
-        tab = self._factories[name]()
+        tab_id = f"workflow-{self._next_id + 1}"
+        tab = self._factories[name](tab_id)
         self._next_id += 1
-        tab_id = f"workflow-{self._next_id}"
         self._tabs[tab_id] = tab
         self._notify()
         return tab_id
@@ -203,7 +205,7 @@ class WorkflowControlFacet:
         Invalid IDs raise ValueError before admission. None batches read draft
         plus optional renderer errors; explicit batches apply logical ops to fresh
         Start defaults.
-        The same session RUN gate arbitrates experiments and every workflow tab.
+        The session hardware gate arbitrates experiments and every workflow tab.
         Native/source/admission failures propagate without accepting draft bases.
         """
         tab = self._tabs[tab_id]
@@ -351,7 +353,7 @@ class WorkflowControlFacet:
     def answer(
         self, run_id: str, answer: Answer | JsonValue, *, request_id: str
     ) -> int:
-        """Deliver the rendered question ID under the original token and RUN lease.
+        """Deliver the rendered question ID under the original token and exclusion lease.
 
         Engine matches request_id before parsing JSON fields. Stale or absent
         questions raise QuestionMismatch with the current pending ID. Invalid

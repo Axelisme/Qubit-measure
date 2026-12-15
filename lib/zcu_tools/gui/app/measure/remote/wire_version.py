@@ -47,8 +47,9 @@ from __future__ import annotations
 # Workflow drafts use draft methods; Start and Apply batches take logical draft ops.
 # Writeback item drafts and submission edits use ordered ops at logical Spec paths.
 # Draft replies omit wrapper tag leaves, report authored list items and preserve JSON boolean changes; writeback submission errors use Spec paths.
-WIRE_VERSION = 153
+# operation.active reports all live handles with by, doing and elapsed_s.
+WIRE_VERSION = 154
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 186
+GUI_VERSION = 187

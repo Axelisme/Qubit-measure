@@ -1,8 +1,8 @@
 """Publish pane replacements and retire their owned presentation and drafts.
 
 Call on State's owner thread with a complete pane whose producer has finished.
-Planning errors propagate before publication. Retirement errors are logged and
-isolated after publication, never rolling back the new pane or its versions.
+OutputPlanningError carries a planner failure before any mutation. Retirement
+errors are logged after publication and never roll back the pane or its versions.
 """
 
 from __future__ import annotations
@@ -32,6 +32,15 @@ if TYPE_CHECKING:
     from ..artifacts import LayoutPlanner
 
 logger = logging.getLogger(__name__)
+
+
+class OutputPlanningError(Exception):
+    """The output planner raised before publication; cause is its original error."""
+
+    def __init__(self, cause: Exception) -> None:
+        """Retain the original cause so callers can recover or re-raise it."""
+        super().__init__(str(cause) or repr(cause))
+        self.cause = cause
 
 
 def discard_unpublished_plots(plots: Plots) -> None:
@@ -77,7 +86,7 @@ def commit_run(
     plan_layout supplies Save's output planner; None leaves outputs unplanned.
     pane fixes the result and acquisition evidence; None
     result clears Run. Unknown tabs raise KeyError; off-owner calls raise
-    RuntimeError before mutation. Planning and cleanup follow the module contract.
+    RuntimeError before mutation. OutputPlanningError leaves the old panes intact.
     """
     # This read validates owner-thread access before adapter/path planning.
     state.get_artifact_snapshots(tab_id)
@@ -115,7 +124,7 @@ def commit_analysis(
     pane contains the completed result/plots, editable params and optional draft.
     Snapshot params into result_params so later edits cannot change saved inputs.
     Unknown tabs and off-owner calls fail as for commit_run. Cleanup never rolls
-    back publication; planning errors leave the previous panes intact.
+    back publication; OutputPlanningError leaves the previous panes intact.
     """
     state.get_artifact_snapshots(tab_id)
     tab = state.get_tab(tab_id)
@@ -185,6 +194,8 @@ def _save_layout(
     except MetadataFieldError:
         # Historical naming fields can be unreadable without blocking Load.
         return None
+    except Exception as error:
+        raise OutputPlanningError(error) from error
 
 
 def _pane_declarations(

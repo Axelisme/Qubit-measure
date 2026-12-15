@@ -64,16 +64,9 @@ serializer catalog。4處consumer改訂閱bus；QObject/Signal/parent全數移�
 
 ### Hardware gate presence
 
-`ExclusionRequest`新增required nonblank `note`作為service→gate internal carrier；不改
-`OperationRunner.__init__/begin`或`OperationSpec`。`_ActiveLease`與`register(...)`擴充三欄:
+`OperationSpec` 宣告 kind 和非空白的人讀描述 `note`。`OperationRunner` 把同一份 kind 和描述提供給 handle 與 gate；`ExclusionRequest` 只指定是否取得硬體租約及互斥範圍。`_ActiveLease` 也記錄 captured `EventOrigin.kind`（`user`、`agent`、`system`）和取得租約的單調時間；時間不參與互斥判斷。
 
-- `origin_kind`:發起者(取自 [[0068]] `EventOrigin.kind`:user/agent/system);
-- `note`:發起 service 提供的人讀描述；固定模板為measure `run <adapter_name> (tab <tab_id>)`、autofluxdep `autofluxdep run`、SoC `connect SoC (mock|remote)`、device `<connect|disconnect|setup> device: <name>`;
-- `since`:內部單調開始時間(顯示用途,不參與互斥判斷)。
-
-變更時emit `GateChangedPayload(active=tuple[GatePresence,...])`；presence是list，因不同device lease可
-同時存在。`gui_overview`透過read-only internal query投影`kind/origin_kind/note/active_for_seconds`，不曝露
-raw monotonic epoch。Qt狀態列留待後續，read-only永不受鎖。
+Gate 在 lease 變動時發出 `GateChangedPayload`。`GatePresence` 投影 `kind`、`origin_kind`、`note` 和 `active_for_seconds`，不曝露原始起始時間。不同裝置可以同時持有 lease。這份 presence 只列硬體租約；`operation.active` 讀取所有 live handles。
 
 ### Headless composition smoke test
 

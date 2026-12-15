@@ -57,7 +57,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
     ),
     _entry(
         "start",
-        "Submit workflow Start under the shared RUN lease. run_id is required and must be 32 lowercase hexadecimal characters (e.g. uuid4().hex); local GUI Start generates it. Invalid IDs are rejected before operation admission or hardware access. Omitted/null batches use shared parsed drafts; explicit batches apply ordered logical draft ops to fresh captured defaults. Returns pending operation_id, not native acceptance. No retry.",
+        "Submit workflow Start under a lease exclusive with Run and other workflows. run_id is required and must be 32 lowercase hexadecimal characters (e.g. uuid4().hex); local GUI Start generates it. Invalid IDs are rejected before operation admission or hardware access. Omitted/null batches use shared parsed drafts; explicit batches apply ordered logical draft ops to fresh captured defaults. Returns pending operation_id, not native acceptance. No retry.",
         (
             _TAB,
             _RUN,
@@ -110,7 +110,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
     ),
     _entry(
         "answer",
-        "Answer the exact pending_question.request_id using its answer_schema. Returns the original pending operation_id; the worker retains the same RUN lease through terminal owner delivery. Invalid answers preserve the waiting question.",
+        "Answer the exact pending_question.request_id using its answer_schema. Returns the original pending operation_id; the worker retains its lease through terminal owner delivery. Invalid answers preserve the waiting question.",
         (
             _RUN,
             required_string("request_id"),
