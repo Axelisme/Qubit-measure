@@ -20,13 +20,13 @@ Agent 要能判斷從哪一層開始、何時介入、去哪裡取得前一步�
 | L3 Workflow | [Workflow 工具](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools)啟動 Measure 承載的實驗流程，不經實驗 tab | 作者決定何時提問，agent 可控制 Stop 與 tunables |
 | [L3 跨實驗整合分析](#l3-跨實驗整合分析) | 腳本直接使用 lib 分析工具 | Agent 判讀證據並選下一步 |
 
-Recipe 透過 GUI owner 操作；workflow 走實驗 runtime，Engine 持有執行事實，作者負責流程的資料保存，見 [ADR-0062](0062-experiment-workflow.md#iteration-目錄與保存責任) 的〈Iteration 目錄與保存責任〉。共用 Measure session 與硬體 gate 的位置見 [Measure GUI〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
+Recipe 透過 GUI owner 操作。Workflow 在 Measure 宿主持有的[同一次 workflow lease](0062-experiment-workflow.md#一個-run-的-operation)內執行，不靠 L1 實驗 tab，也不提供直接的 L0 入口。Engine 持有執行事實，作者負責流程的資料保存，見 [ADR-0062〈Iteration 目錄與保存責任〉](0062-experiment-workflow.md#iteration-目錄與保存責任)。共用 session 的位置見 [Measure GUI〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
 
 **依據。** 使用者 2026-10-12 裁定[分層及 L0 邊界](../discussions/2026-10-12-agent-interface-layers.md)，2026-10-21 裁定 [recipe 可編排多個 GUI 步驟](../discussions/2026-10-21-recipe-interface-redesign.md)及 [workflow 由 Measure 承載](../discussions/2026-10-21-workflow-positioning-and-hosting.md)。
 
 ### L3 跨實驗整合分析
 
-**規則。** Agent 直接呼叫 lib 的分析工具，Fluxdep 與 Dispersive GUI 供使用者本機操作。整個 repo 的 GUI 只有在進程握有 agent 另外拿不到的資源時才開遠端，例如 Measure 的硬體連線與量測 session。硬體操作仍須 [MEASUREMENT 角色的當次授權](../../CLAUDE.md#measurement)。能否經正常入口拿到資源，與 shell 技術上能否旁路，是不同的問題。
+**規則。** Agent 直接呼叫 lib 的分析工具，腳本入口見 [Fluxdep〈Quick start〉](../../lib/zcu_tools/gui/app/fluxdep/README.md#quick-start)與 [Dispersive〈Quick start〉](../../lib/zcu_tools/gui/app/dispersive/README.md#quick-start)。兩個 GUI 只供使用者本機操作。整個 repo 的 GUI 只有在進程握有 agent 另外拿不到的資源時才開遠端，例如 Measure 的硬體連線與量測 session。硬體操作仍須 [MEASUREMENT 角色的當次授權](../../CLAUDE.md#measurement)。能否經正常入口拿到資源，與 shell 技術上能否旁路，是不同的問題。
 
 分析腳本與 GUI 能讀寫同一批檔案時，不需為第二個記憶體狀態寫入者維護控制權、寫入保護、跟隨或 owner 排程。遠端入口不增加分析可測性：把分析留在 lib 的純函式接縫測試，GUI 負責操作與呈現。只有資源條件變了，或人與 agent 頻繁交接而檔案跟不上，才重新檢查這個取捨。
 
@@ -42,7 +42,7 @@ Recipe 輸入由作者宣告。Framework 從 pydantic `BaseModel` 產生 MCP sch
 
 ### Async 協作與控制命令
 
-見 [ADR-0095〈Async 協作與控制命令〉](0095-workflow-recipe-cooperation.md#async-協作與控制命令)：作者 coroutine、等待與 host 控制的共用邊界。硬體互斥仍由 [ADR-0066 的 gate](0066-operation-lifecycle.md#hardware-gate-presence)裁決。
+見 [ADR-0095〈Async 協作與控制命令〉](0095-workflow-recipe-cooperation.md#async-協作與控制命令)：作者 coroutine、等待與 host 控制的共用邊界。硬體互斥仍由 gate 裁決，見 [Session〈Operation 的 lease 與取消〉](../../lib/zcu_tools/gui/session/README.md#operation-的-lease-與取消)。
 
 #### 顯式 Scope 與取消出口
 
@@ -58,9 +58,9 @@ Recipe 輸入由作者宣告。Framework 從 pydantic `BaseModel` 產生 MCP sch
 
 ### 層與層之間以共享狀態交接
 
-**規則。** 下層寫共享狀態，上層再讀同一份狀態。後續實驗不應從對話取記住的數值；寫回仍要明確接受並保留來源證據。共享狀態不會刷新既有 tab 的 source capture，何時取新值見 [ADR-0065](0065-cfg-editing.md#固定來源與-form-library-key) 的〈固定來源與 Form library key〉。保存目的和 owner 見 [ADR-0063](0063-persistence-ownership.md#保存目的與-owner) 的〈保存目的與 owner〉，工作文件的安裝與同步見 [ADR-0081](0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。分析 app 用[相同的 entry 選取與路徑](../../lib/zcu_tools/gui/app/analysis_project/README.md)找到資料；跨 app 產物的例子見 [Dispersive 如何讀取選定的 predictor](../../lib/zcu_tools/gui/app/dispersive/README.md#entry-and-predictor)。
+**規則。** 下層寫共享狀態，上層再讀同一份狀態。後續實驗不從對話取記住的數值。寫回也不從對話補來源資料，要明確接受並保留來源證據。由交接產物與提交 owner 保存證據；[ledger 只作紀錄](0091-records-ledger.md#ledger-只作紀錄)，不是讀取交接資料的前提。共享狀態不會刷新既有 tab 的 source capture，何時取新值見 [ADR-0065](0065-cfg-editing.md#固定來源與-form-library-key) 的〈固定來源與 Form library key〉。保存目的和 owner 見 [ADR-0063](0063-persistence-ownership.md#保存目的與-owner) 的〈保存目的與 owner〉，工作文件的安裝與同步見 [ADR-0081](0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。分析 app 用[相同的 entry 選取與路徑](../../lib/zcu_tools/gui/app/analysis_project/README.md)找到資料；跨 app 產物的例子見 [Dispersive 如何讀取選定的 predictor](../../lib/zcu_tools/gui/app/dispersive/README.md#entry-and-predictor)。
 
-**依據。** 使用者 2026-10-16 確認歸檔，見[分層及交接的方案比較](../discussions/2026-10-12-agent-interface-layers.md#考慮過的選項與比較)。
+**依據。** [分層及交接的方案比較](../discussions/2026-10-12-agent-interface-layers.md#考慮過的選項與比較)記早期取捨。使用者 2026-10-16 確認歸檔，見 Git `854f4198b`。
 
 ### Agent 編輯規則
 
@@ -95,7 +95,7 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 **規則。** 全 repo 的 agent 草稿讀寫採同一長期規則。Agent 讀寫 Measure tab cfg、workflow plan／tunables 與單一寫回項目，用 `draft_read`、`draft_describe`、`draft_edit`。以帶 kind 的物件指定草稿，避免用一組可省略的參數猜是哪一種。草稿由 GUI 持有，不為它另做持久檔、revision 與人機寫入衝突協定。
 
-路徑及回覆的 `input` 用草稿自己的資料形狀，不曝露表單包裝層。採同一組 `value`、`select`、`command` 操作，草稿有對應機制才接受。引用用 key，inline 用 Spec，保留表達式原文供檢查。分支選擇用 select 或 command；目前將這條限制套在生成的 module selector，具體可寫路徑、選項文字與值格式見 [Measure MCP〈Tab cfg 協定〉](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)。選項仍用 GUI 標籤或 library key，未改成資料 tag。
+路徑及回覆的 `input` 用草稿自己的資料形狀，不曝露表單包裝層。採同一組 `value`、`select`、`command` 操作，草稿有對應機制才接受。引用用 key，inline 用 Spec，保留表達式原文供檢查。分支選擇用 select 或 command；目前將這條限制套在生成的 module selector，具體可寫路徑、選項文字與值格式見 Measure MCP 的 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)、[Workflow tools](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools)及[分析、互動與寫回](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)。選項仍用 GUI 標籤或 library key，未改成資料 tag。
 
 Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，帶的編輯沿用同一套 ops。GUI editor 與 lab-author Python API 不改。持久檔案與點字串例外見[〈Agent 編輯規則〉](#agent-編輯規則)。
 
@@ -105,9 +105,9 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 **規則。** Recipe 問答捕捉候選，接受時把選擇和同題的可選覆寫交給 GUI owner。問答期間 holder 編輯或替換草稿是有效意圖，不用舊 proposal 覆蓋或用 revision 拒絕。Owner 在寫入前核對選擇與編輯，通過後依 Primary、Post 的順序提交目前草稿；各 pane 把候選交給保存 executor，executor 再按目的地分組。首錯停止，後續不寫；哪些項目已提交要查收據，不能從候選順序或回答 accepted 推定。
 
-一個同步寫入若逾時，先查該次提交的收據，不從目前草稿或目的地重建寫入事實。查詢、一次性 ID 與確認欄位見 [Measure RPC〈Captured writeback〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)；寫回紀錄的 owner 見 [ADR-0091〈Ledger 只作紀錄〉](0091-records-ledger.md#ledger-只作紀錄)。把覆寫移出問題會讓參數與 module 的答法不對稱；同一題可直接表達選擇和編輯。
+一個同步寫入若逾時，先查該次提交的收據，不從目前草稿或目的地重建寫入事實。查詢、一次性 ID 與確認欄位見 [Measure RPC〈Captured writeback〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)；寫回提交與紀錄的 owner 見 [ADR-0008〈Writeback proposal 與提交〉](0008-cfg-editor-session.md#writeback-proposal-與提交)。把覆寫移出問題會讓參數與 module 的答法不對稱；同一題可直接表達選擇和編輯。
 
-**依據。** 使用者 2026-10-23 裁定問答期間的草稿編輯有效（Git `acab11b8e`），2026-12-03 裁定[同題逐筆選擇與覆寫](../discussions/2026-12-03-recipe-writeback-review.md)，2026-12-15 裁定[保留覆寫並統一成 ops](../discussions/2026-12-15-agent-draft-tools.md)。
+**依據。** 使用者 2026-10-23 裁定問答期間的草稿編輯有效，因為 holder 改稿是有意的操作（Git `acab11b8e`）。使用者 2026-12-03 裁定[同題逐筆選擇與覆寫](../discussions/2026-12-03-recipe-writeback-review.md)，2026-12-15 裁定[保留覆寫並統一成 ops](../discussions/2026-12-15-agent-draft-tools.md)。
 
 ### Recipe 寫回審查圖
 
@@ -123,9 +123,9 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### 選層
 
-**規則。** 先找符合目標的 L3，再找 L2，最後才用 L1。降層要說明上層缺少什麼；同一原因反覆出現，就補上層。這是選工具的指引，公開入口仍可直接呼叫。
+**規則。** 先找符合目標的 L3，再找 L2，最後才用 L1。降層要說明上層缺少什麼；不要長期在 L1 手動重組同一流程，反覆缺同一項能力才補上層。臨時排查或修正步驟可以直接用 L1。這是選工具的指引，不是權限。
 
-**依據。** 使用者 2026-10-16 確認[用較高層省下重複推理與操作](../discussions/2026-10-12-agent-interface-layers.md)，保留 L1 供少見情況與排查，代價是工具較多，agent 也可能太早降層。
+**依據。** [分層討論](../discussions/2026-10-12-agent-interface-layers.md)比較如何用較高層省下重複推理與操作，保留 L1 排查的代價是工具較多，agent 也可能太早降層。使用者 2026-10-16 確認歸檔，見 Git `854f4198b`。
 
 ## MCP 設計原則
 
@@ -195,4 +195,4 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ## 現況與後續
 
-L0 隔離靠 MEASUREMENT 角色政策，不是執行期封鎖；有 shell 技術上仍能繞過。使用者選先靠角色規則，有具體失敗再評估權限或強制，見[分層時的判斷與修正](../discussions/2026-10-12-agent-interface-layers.md#討論中使用者的判斷與修正)。無人值守流程由作者減少提問，仍須遵守 [ADR-0095 的無答覆等待契約](0095-workflow-recipe-cooperation.md#async-協作與控制命令)；要讀已存工作並開新 run，見 [Workflow 的 saved_run reader](../../lib/zcu_tools/experiment/workflows/README.md#facts-與讀取)。
+L0 隔離靠 MEASUREMENT 角色政策，不是執行期封鎖；有 shell 技術上仍能繞過。使用者選先靠角色規則，有具體失敗再評估權限或強制，見[分層時的判斷與修正](../discussions/2026-10-12-agent-interface-layers.md#討論中使用者的判斷與修正)。無人值守流程由作者減少提問，仍須遵守 [ADR-0095 的無答覆等待契約](0095-workflow-recipe-cooperation.md#async-協作與控制命令)。讀已存工作見 [Workflow 的 saved_run reader](../../lib/zcu_tools/experiment/workflows/README.md#facts-與讀取)；為什麼開新 run 而不續跑見[當時的重做與回退取捨](../discussions/2026-10-22-workflow-single-generator.md#重做與回退)。
