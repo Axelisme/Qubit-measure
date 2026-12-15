@@ -47,7 +47,7 @@ basis:
 - **分類計數。** 只計留下的 shot；機率的分母是通過的計數總和，而不是 reps × rounds。例如 gg herald 後的 RB joint00 存活率，是兩個 tone 都 herald g 時的條件比例。接受率另可用計數總和除以 reps × rounds 求得。舊 two-qubit 分析要求計數總和等於 reps × rounds，會把篩過的點誤判為不完整。若用同一總發數當分母，比例會包含接受率，也得改現有分析的分母。當時改為以每輪都跑完判定完整性，不要求計數總和等於總發數。10-29 原案用通過數作平均分母並另存 `pass_fraction`；本次普通平均改以總發數為分母，條件比例才除以通過數，接受率不另存。落地後對已完成 rounds 的處理見後記。使用者先只改普通 RB 的分析，其他五個普通分析尚收不到遮罩，當時修改沒有行為差異。
 - **Shots。** 由 `ShotResult` 交回可見讀取的原始積分 IQ 和遮罩，實驗自行決定怎麼用。刪除會讓每點的陣列長度不同，補足會讓框架替實驗丟棄與重跑，取數時間不固定。把原始樣本改成 0 或 NaN 又會破壞直方圖、classifier 擬合或普通平均。
 
-有來源時，硬體 trigger 仍包括 herald；Program 宣告由遮罩來源消耗哪些讀取；實驗的 label 和索引只看扣掉這些讀取後的邏輯位置。取數時只將 herald 讀取交給來源。如此 converter 與 `shot_sums` 不必為 herald 改索引。無來源時輸出逐位元不變。使用者 2026-11-20 確認遮罩的測試接縫與取數契約，並同意兩個補充邊界：某 ADC 的所有讀取都被消耗時，平均、reducer、shots 都省略該 ADC，否則單 ADC 的預設 converter 會因欄數改變而報錯；有遮罩來源時，`run_acquire` 入口拒絕 QICK 原生 `threshold`，因為當時沒有 host 仿做 threshold 的需求，RB 也不走那條路。Decimated 只有時間軌跡，不能依逐 shot 積分值分類。掃 herald readout 的參數也不支援，classifier 只有一組校準。[Registered shot masks](../../lib/zcu_tools/program/README.md#registered-shot-masks)說明索引、形狀及拒絕條件。
+有來源時，硬體 trigger 仍包括 herald；Program 宣告由遮罩來源消耗哪些讀取；實驗的 label 和索引只看扣掉這些讀取後的邏輯位置。取數時只將 herald 讀取交給來源。如此 converter 與 `shot_sums` 不必為 herald 改索引；若由實驗自己跳過 herald 讀取，每個實驗都得改讀取索引。無來源時輸出逐位元不變。使用者 2026-11-20 確認遮罩的測試接縫與取數契約，並同意兩個補充邊界：某 ADC 的所有讀取都被消耗時，平均、reducer、shots 都省略該 ADC，否則單 ADC 的預設 converter 會因欄數改變而報錯；有遮罩來源時，`run_acquire` 入口拒絕 QICK 原生 `threshold`，因為當時沒有 host 仿做 threshold 的需求，RB 也不走那條路。Decimated 只有時間軌跡，不能依逐 shot 積分值分類。掃 herald readout 的參數也不支援，classifier 只有一組校準。[Registered shot masks](../../lib/zcu_tools/program/README.md#registered-shot-masks)說明索引、形狀及拒絕條件。
 
 ## Tracker 與 processor 的定位重複
 

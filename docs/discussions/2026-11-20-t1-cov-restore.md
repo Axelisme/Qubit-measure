@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-2026-11-20，使用者裁定只先恢復單 qubit T1 的二階矩方法，改稱 cov，不再叫 heralding。Adapter 用 `twotone/t1_cov`，recipe 用 `t1_cov`，依普通 `twotone/t1` 的 tag `twotone/ge/t1` 慣例保存成 `twotone/ge/t1_cov`。讀出改名 `pre_readout`、`post_readout`，移除前沒有 reset 欄位；恢復時新增可選的脈衝 reset 來穩定 g/e 分佈。不給舊 `heralding/t1` 資料 alias 或載入路徑。
+2026-11-20，使用者裁定只先恢復單 qubit T1 的二階矩方法，改稱 cov，不再叫 heralding；heralding 只指依讀出分類篩 shot 的 post-selection。Adapter 用 `twotone/t1_cov`，recipe 用 `t1_cov`，依普通 `twotone/t1` 的 tag `twotone/ge/t1` 慣例保存成 `twotone/ge/t1_cov`。讀出改名 `pre_readout`、`post_readout`，移除前沒有 reset 欄位；使用者要求恢復時加上可選的 reset 來穩定 g/e 分佈，欄位只收脈衝類 reset。不給舊 `heralding/t1` 資料 alias 或載入路徑。
 
 ## 為什麼刪除後又恢復
 
