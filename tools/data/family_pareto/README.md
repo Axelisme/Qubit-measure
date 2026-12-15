@@ -101,7 +101,9 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
   該列補量（`fee1b04b1`）的 CPU／wall 中位為 0.0520／0.0522 s，比最快合格對手 `shaped_sambe` 快 13.501×／13.473×，比 `period_table` 快 60.493×／60.389×。A/A 最大差為 12.49%／12.85%，末態差為 1.40e-4。
   `dop853` 也合格且較慢。預設也走 `single_tone_gate`。
 
-共用 secular bath 遷移後，同台 Colab CPU High-RAM 比 `76189de14` 與 `d64835254`。三族仍合格，預設仍走各自的族。下表列 `first_evolve` 的 CPU／wall 中位，以及同台最快的合格對手。兩版的末態差在每列相同。
+共用 secular bath 遷移後，同一台 Colab CPU High-RAM（`b4advantage-f3cdd4e843de`）比較 `76189de14` 與 `d64835254`。三族都合格，預設仍走各自的族。下表列 `first_evolve` 的 CPU／wall 中位，以及同台最快的合格對手。兩版的末態差在每列相同。
+
+這三列都是無同浴群組的 Integer 模型。後續 `b834e6db1` 只改保留轉移時的單音拆分與共同載波步長，不改這三列的路徑或計價，因此沿用下表。
 
 | 族 | 遷移前 CPU／wall（s） | 遷移後 CPU／wall（s） | 末態最大差 | 最快合格對手 | CPU／wall 速度比 | A/A CPU／wall 最大差 |
 | --- | ---: | ---: | ---: | --- | ---: | ---: |
