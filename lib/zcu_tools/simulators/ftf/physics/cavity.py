@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 import numpy as np
+from numba import njit
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import (
@@ -16,6 +17,26 @@ from zcu_tools.simulators.ftf.physics.model import JointModel, readout_model
 from zcu_tools.simulators.ftf.physics.parameters import Resonator
 
 RealArray = NDArray[np.float64]
+
+
+@njit(nogil=True, cache=True)
+def _moment_differences(products):
+    """Gather diagonal blocks and subtract cross moments in the original order."""
+    count = len(products)
+    same = np.empty((count, 2, 2))
+    differences = np.empty((count, count, 2, 2))
+    for i in range(count):
+        for r in range(2):
+            for q in range(2):
+                same[i, r, q] = products[i, r, i, q].real
+    for i in range(count):
+        for j in range(count):
+            for r in range(2):
+                for q in range(2):
+                    value = same[i, r, q] + same[j, r, q]
+                    value -= products[i, r, j, q].real
+                    differences[i, j, r, q] = value - products[j, r, i, q].real
+    return differences
 
 
 @dataclass(frozen=True)
@@ -169,33 +190,24 @@ class CavityDrive:
 
     def _response_for_moments(self, average: CavityFieldAverage) -> CavityResponse:
         products = average.field_products
-        n = len(self._chi)
-        same = products[np.arange(n), :, np.arange(n), :]
-        differences = (
-            same[:, None, :, :]
-            + same[None, :, :, :]
-            - products.transpose(0, 2, 1, 3)
-            - products.transpose(2, 0, 1, 3)
-        )
+        # Only the real moments enter this contraction. Keep the four terms
+        # in their original order before weighting, especially for equal fields.
+        differences = _moment_differences(products)
         v = np.sqrt(self._model.kappa_external_per_ns / 2)
-        dephasing = np.einsum("ijrq,r,q->ij", differences, v, v).real / 2
-        dephasing += (
-            np.einsum("ijrr,r->ij", differences, self._model.kappa_internal_per_ns).real
-            / 2
-        )
+        # Shared-line and internal-loss terms act on the same real covariance.
+        weights = (np.outer(v, v) + np.diag(self._model.kappa_internal_per_ns)) / 2
+        dephasing = np.einsum("ijrq,rq->ij", differences, weights)
         rows, cols = np.nonzero(dephasing < 0)
         if rows.size:
             # ADC moments are PSD up to roundoff. For nearly equal fields the
             # four-moment subtraction can leave a small negative residual.
+            # Bound it using the original complex moments, not their real parts.
             magnitude = (
-                np.abs(same[rows])
-                + np.abs(same[cols])
+                np.abs(products[rows, :, rows, :])
+                + np.abs(products[cols, :, cols, :])
                 + np.abs(products[rows, :, cols, :])
                 + np.abs(products[cols, :, rows, :])
             )
-            # Combine the rate's external and internal weights only for the bound.
-            # Keep the rate's original contraction order to preserve positive values.
-            weights = (np.outer(v, v) + np.diag(self._model.kappa_internal_per_ns)) / 2
             # 8 * eps is 16 unit roundoffs for the moment sums, weighted
             # contractions, and input rounding. This caps the correction;
             # it does not bound ADC integration error.

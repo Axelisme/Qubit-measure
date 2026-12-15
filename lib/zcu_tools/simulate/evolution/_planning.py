@@ -2,6 +2,7 @@
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from math import copysign
 
 import numpy as np
 from numba import njit
@@ -472,15 +473,25 @@ def _batch_geometry(
     )
 
 
-def _shift_contents(batch, point, start, levels, source):
-    contents = np.zeros(len(point), dtype="S64")
+def _shift_contents(
+    batch: TimelineBatch,
+    point: NDArray[np.int64] | None,
+    start: NDArray[np.float64],
+    levels: NDArray[np.int64],
+    source: ModelSource,
+) -> tuple[NDArray[np.bytes_], tuple[StarkOrderInversion, ...]]:
+    """Register every shift; point=None means one retained row per input point."""
+    contents = np.zeros(len(start), dtype="S64")
     inversions: list[StarkOrderInversion] = []
     for index, shifts in enumerate(batch.segment_shifts):
         for shift in shifts:
-            row = np.flatnonzero((point == index) & (start == shift.start_ns))
+            if point is None:
+                rows = (index,) if start[index] == shift.start_ns else ()
+            else:
+                rows = np.flatnonzero((point == index) & (start == shift.start_ns))
             content = source.register_shift(shift)
-            contents[row] = content
-            for selected in row:
+            for selected in rows:
+                contents[selected] = content
                 # Validate shapes before preparing kernels. Inversions are report-only.
                 level = tuple(int(v) for v in levels[selected])
                 shifted = source.shifted_model(level, content)
@@ -504,6 +515,102 @@ def _shift_contents(batch, point, start, levels, source):
     return contents, tuple(inversions)
 
 
+def _single_dc_span(batch: TimelineBatch, start: NDArray[np.float64]) -> bool:
+    """Check for a positive retained span at the round DC level at each point."""
+    flux = batch.flux
+    if (
+        batch.tracks
+        or batch.flux_waveform is not None
+        or len(flux.start_ns) != len(start)
+        or flux.level.any()
+        or np.any(start >= batch.end_ns)
+    ):
+        return False
+    # The schedule supplies one zero knot per point. Leave signed-zero event
+    # ties to the general planner, which chooses the representative event.
+    return not np.signbit(flux.start_ns).any() and not any(
+        start[index] < time < batch.end_ns[index] or copysign(1.0, time) < 0
+        for index, times in enumerate(batch.segment_boundaries)
+        for time in times
+    )
+
+
+def _dc_continuation_starts(
+    batches: Sequence[TimelineBatch],
+) -> list[NDArray[np.float64]]:
+    """Return point-aligned starts only when the whole acquire fits the fast path."""
+    starts = []
+    loops = batches[0].flux.level.shape[1]
+    for batch in batches:
+        start = batch.start_ns
+        if (
+            start is None
+            or not len(start)
+            or batch.flux.level.shape[1] != loops
+            or not _single_dc_span(batch, start)
+        ):
+            return []
+        starts.append(start)
+    return starts
+
+
+def _plan_dc_continuations(
+    source: ModelSource,
+    batches: Sequence[TimelineBatch],
+    starts: Sequence[NDArray[np.float64]],
+    cancel: CancellationQuery,
+) -> Geometry:
+    """Build one global table, with one un-driven continued row per point."""
+    dc_level = (0,) * batches[0].flux.level.shape[1]
+    shifts, collapses = [], []
+    inversions = []
+    for batch, start in zip(batches, starts, strict=True):
+        content, observed = _shift_contents(
+            batch, None, start, batch.flux.level, source
+        )
+        shifts.append(content)
+        inversions.extend(observed)
+        collapses.append(
+            np.full(len(start), bool(source.model(dc_level).collapse_operators))
+        )
+        if cancel.is_set():
+            raise Cancelled()
+    points = _point_ids(batches)
+    count = len(points)
+    start = np.concatenate(starts)
+    # The event at the shot origin is +0 even when continuation supplies -0.
+    start[start == 0] = 0.0
+    end = np.concatenate([batch.end_ns for batch in batches])
+    empty_int = np.empty((count, 0), dtype=np.int64)
+    empty_float = np.empty((count, 0), dtype=np.float64)
+    table = SegmentTable(
+        timeline=np.arange(count, dtype=np.int64),
+        start_ns=start,
+        duration_ns=end - start,
+        level=np.zeros((count, len(dc_level)), dtype=np.int64),
+        tones=np.zeros(count, dtype=np.int64),
+        tone_port=empty_int,
+        tone_frequency_ghz=empty_float,
+        tone_amplitude=empty_float,
+        tone_theta_rad=empty_float,
+        tone_envelope=empty_int,
+        tone_envelope_offset_ns=empty_float,
+        envelopes=(EnvelopeSpec("constant"),),
+        shift_content=np.concatenate(shifts),
+        complete_pulses=np.ones(count, dtype=bool),
+        has_collapse_operators=np.concatenate(collapses),
+    )
+    # There is no flux motion, and continuation inputs cannot share prefixes.
+    return Geometry(
+        table,
+        points,
+        np.zeros(count, dtype=bool),
+        np.zeros(count, dtype=bool),
+        initial_densities=_initial_densities(source, batches),
+        stark_order_inversions=tuple(inversions),
+    )
+
+
 def plan(
     source: ModelSource,
     batches: Sequence[TimelineBatch],
@@ -512,6 +619,8 @@ def plan(
     routes: Collection[tuple[RowKey, Use]] = (),
 ) -> tuple[Geometry, ModelSource]:
     """Build global geometry, binding validated routes; check cancellation between batches."""
+    if batches and not routes and (starts := _dc_continuation_starts(batches)):
+        return _plan_dc_continuations(source, batches, starts, cancel), source
     plateau_cache: _PlateauCache = {}
     drives = FoldedDrives(source)
     geometries = []
@@ -538,14 +647,19 @@ def plan(
     return geometry, drives.source(batches)
 
 
+def _point_ids(batches: Sequence[TimelineBatch]) -> NDArray[np.int64]:
+    points = np.concatenate([batch.points for batch in batches])
+    if len(np.unique(points)) != len(points):
+        raise ValueError("point indices must be unique across batches")
+    return points
+
+
 def _merge_geometries(
     source: ModelSource,
     batches: Sequence[TimelineBatch],
     geometries: Sequence[Geometry],
 ) -> Geometry:
-    points = np.concatenate([g.points for g in geometries])
-    if len(np.unique(points)) != len(points):
-        raise ValueError("point indices must be unique across batches")
+    points = _point_ids(batches)
     tables = [g.table for g in geometries]
     width = max(table.tone_port.shape[1] for table in tables)
     columns = {
