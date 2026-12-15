@@ -19,9 +19,9 @@ basis:
 
 ## 為什麼不先寫暫存檔
 
-當時 native arb 每次建 envelope 都從路徑讀 NPZ。每個 run 自備暫存目錄也能避免寫進永久庫，但每輪都要寫再讀，run 結束還要清理，而且沒有提供使用者要的記憶體宣告方式。另一案是讓 program 直接收 core 的 `WaveformSamples`，也可供閉環優化重用。[ADR-0072 的共享核心分工](../adr/0072-module-boundaries.md#共享核心-core-與-cfg_model)說明為何樣本與雜湊留在 core，program 負責試播；持久 Spec 不新增 style。
+當時 native arb 每次建 envelope 都從路徑讀 NPZ。每個 run 自備暫存目錄也能避免寫進永久庫，但每輪都要寫再讀，run 結束還要清理，而且沒有提供使用者要的記憶體宣告方式。另一案是讓 program 直接收 core 的 `WaveformSamples`，也可供閉環優化重用。這次按 [ADR-0072 的共享核心分工](../adr/0072-module-boundaries.md#共享核心-core-與-cfg_model)放置樣本與雜湊，沒有改持久 Spec 的 style。
 
-`InMemoryArbWaveformCfg` 和檔案 arb 採同一套取樣規則；同一 generator、同樣樣本宣告的 envelope 逐位元相同。當時以 generator channel 和樣本雜湊決定能否重用 envelope，gain、phase 或 frequency 不同不必多宣告一份。[Program 的記憶體 arb 入口](../../lib/zcu_tools/program/v2/modules/README.md#in-memory-arbitrary-waveforms)說明輸入及不可序列化的限制；[arb 資產寫回討論](2026-11-20-arb-asset-writeback.md)說明何時發布資產及如何引用。
+`InMemoryArbWaveformCfg` 和檔案 arb 採同一套取樣規則；同一 generator、同樣樣本宣告的 envelope 逐位元相同。[Program 的記憶體 arb 入口](../../lib/zcu_tools/program/v2/modules/README.md#in-memory-arbitrary-waveforms)說明樣本怎麼傳、何時共用同一 envelope，以及為什麼 native cfg 不能序列化；[arb 資產寫回討論](2026-11-20-arb-asset-writeback.md)說明何時發布資產及如何引用。
 
 ## 全零 Q
 

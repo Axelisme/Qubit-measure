@@ -20,7 +20,7 @@ basis:
 
 ## 為什麼不限於跨模組
 
-Designer 原擬在 ADR-0074 為這個實驗加例外；[heralded 條件頻譜的設計討論](2026-11-23-heralded-conditional-spectroscopy.md)交代為什麼另開入口。使用者指出只有該入口自己用，裁定移到 README，當時的說法是 ADR 只收會或可能會跨多個底層模組的決策。但如果只收跨底層模組的決策，Evolution 內各 kernel 共同遵守的架構也會被排除，例如 family 和 dispatch 的分工、accuracy budget 與 guard、數值結果的壽命。使用者舉這個反例，要求再比較收錄界線。
+Designer 原擬在 ADR-0074 為這個實驗加例外；[heralded 條件頻譜的入口比較與 README 落點](2026-11-23-heralded-conditional-spectroscopy.md)交代為什麼另開入口。使用者指出只有該入口自己用，裁定移到 README，當時的說法是 ADR 只收會或可能會跨多個底層模組的決策。但如果只收跨底層模組的決策，Evolution 內各 kernel 共同遵守的架構也會被排除，例如 family 和 dispatch 的分工、accuracy budget 與 guard、數值結果的壽命。使用者舉這個反例，要求再比較收錄界線。
 
 第二種寫法把子系統的共同架構也收進來。最後再加第三項，讓只在一處生效、但難以撤回或必須說明為何否決替代方案的取捨也能留下。沒有這項，讀者事後可能找不到不能照其他方案做的原因。
 
@@ -28,4 +28,4 @@ Designer 原擬在 ADR-0074 為這個實驗加例外；[heralded 條件頻譜的
 
 ## 後續盤點
 
-當時使用者要求先分類再決定既有條文留、移或縮小。後來用這三條判準普查 28 篇現行 ADR 的 297 個決策單位，不含索引、草稿或退役文件。284 個留在原 ADR，9 個局部單位搬到 7 份 owner README 與 [`notebook/adapter.py`](../../lib/zcu_tools/notebook/adapter.py) 的註解，原處留指標；4 段已被取代的原文封存，原處連到接替決策和封存原文。這次只調整位置與指標，不改規則。[ADR 索引](../adr/README.md)提供搬移後的入口和退役條目。原始決策及分類工作檔未入庫。
+當時使用者要求先分類再決定既有條文留、移或縮小。後來用這三條判準普查 28 篇現行 ADR 的 297 個決策單位，不含索引、草稿或退役文件。284 個留在原 ADR，9 個局部單位搬到 7 份 owner README 與 [Notebook 互動分析的註解](../../lib/zcu_tools/notebook/adapter.py)，原處留指標；4 段已被取代的原文封存，原處連到接替決策和封存原文。這次只調整位置與指標，不改規則。[ADR 索引](../adr/README.md)按主題列現行入口與封存條目，不是這次普查的逐項對照表。原始決策及分類工作檔未入庫。

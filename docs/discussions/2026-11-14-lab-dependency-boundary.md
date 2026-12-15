@@ -29,7 +29,7 @@ basis:
 
 ## 固定 benchmark 為什麼不同
 
-2026-11-12，使用者選擇讓固定 optimizer benchmark 自帶挑選過的核心 pulse 序列，不 import 整個實驗。使用者寧可重複這段序列，也要讓量表讀得出自己在跑什麼。這不要求開發工具都複製 lab 宣告。[固定場景工具說明](../../tools/README.md#fixed-scenarios-companions-and-reference-cache)可查場景與參考資料的入口；後續的[模擬驗證決策](../adr/0096-simulation-validation.md)把固定量表與完整 Run 的分層放在〈模擬器的測試與量測分層，不做 e2e〉；兩種工具的 lab 依賴則在 [ADR-0072 的使用者空間邊界](../adr/0072-module-boundaries.md#使用者空間的依賴原則)。
+2026-11-12，使用者選擇讓固定 optimizer benchmark 自帶挑選過的核心 pulse 序列，不 import 整個實驗。使用者寧可重複這段序列，也要讓量表讀得出自己在跑什麼。這不要求開發工具都複製 lab 宣告。[固定場景工具說明](../../tools/README.md#fixed-scenarios-companions-and-reference-cache)可查場景與參考資料；[完整 Run 的計時入口](../../tools/README.md#實驗-run-牆鐘)是另一種工具。兩者的分層歸檔在 [ADR-0096](../adr/0096-simulation-validation.md)的〈模擬器的測試與量測分層，不做 e2e〉；兩種工具的 lab 依賴則在 [ADR-0072 的使用者空間邊界](../adr/0072-module-boundaries.md#使用者空間的依賴原則)。
 
 ## 落地範圍
 

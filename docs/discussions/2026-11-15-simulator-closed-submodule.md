@@ -23,7 +23,7 @@ basis:
 
 ## 為什麼量真實 FTF 不必 import FTF
 
-[當時的測試與量測分層討論](2026-11-15-simulator-test-measurement-layering.md)要計時真正的 FTF 模型，又不讓通用工具依賴其他 package。量測維持原模型，不用縮小版。使用者選擇把真實模型聲明注入通用工具，讓工具只知道聲明介面。`ModelSource` 當時已接收模型提供的純函式 `build: Callable[[FluxLevel], SecularModel]`，`FTFSource`、`SingleFluxoniumSource` 已在使用方包裝，不必改成工具自己 import FTF。相關的[模擬驗證決策](../adr/0096-simulation-validation.md)節名為〈模擬器的測試與量測分層，不做 e2e〉；本文開頭所連的是當時的討論。
+[當時的測試與量測分層討論](2026-11-15-simulator-test-measurement-layering.md)要讓通用工具能計時使用方的 [FTF 裝置模型](../../lib/zcu_tools/simulators/ftf/physics/README.md)，不直接依賴它的 package。量測維持原模型，不用縮小版。使用者選擇把真實模型聲明注入通用工具，讓工具只知道聲明介面。`ModelSource` 當時已接收模型提供的純函式 `build: Callable[[FluxLevel], SecularModel]`，`FTFSource`、`SingleFluxoniumSource` 已在使用方包裝，不必改成工具自己 import FTF。歷史分層比較見本段開頭；規則的歸檔位置是 [ADR-0096](../adr/0096-simulation-validation.md)的〈模擬器的測試與量測分層，不做 e2e〉。
 
 以 11-15 當日最後的 main commit `29ffa7956` 核對，`simulate` 向外只有兩個來源：八處 import `zcu_tools.core.simulation` 的不可變取數型別，供前端與環境傳遞數值（如 `CancellationQuery`、`SamplingIdentity`、`ChannelSignals`、`RoundSignals`），及 `_numba_cache.py` 向 `zcu_tools.utils.cache` 取 `user_cache_root`。反之 `simulators` 對 core.simulation、program.v2、resources.simulation_schema、device、experiment.readout_plan 分別有 18、10、8、5、4 處 import；20 個檔案依賴 program、device、experiment 或 resources。因此不能把負責裝置組合的 `simulators` 一併視為封閉的數值套件。
 

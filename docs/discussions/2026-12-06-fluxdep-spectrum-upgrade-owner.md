@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-12-06，使用者同意將舊 Fluxdep 頻譜集合的轉換程式和 CLI 一起搬到 `migrations/`，不保留舊腳本作轉接。測試以合成檔案呼叫同一個 `main(argv)`。Runtime 仍只接受 v2，拒絕舊檔時改指向 `python -m migrations.upgrade_spectrums`。
+2026-12-06，使用者同意將舊 Fluxdep 頻譜集合的轉換程式和 CLI 一起搬到 `migrations/`，不保留舊腳本作轉接。[搬遷後的測試](../../tests/migrations/test_upgrade_spectrums.py)以合成檔案呼叫同一個 `main(argv)`。[Fluxdep app 的採點 checkpoint](../../lib/zcu_tools/gui/app/fluxdep/README.md#採點-checkpoint)仍只接受 v2，拒絕舊檔時改指向 `python -m migrations.upgrade_spectrums`。
 
 ## 為什麼連入口一起搬
 

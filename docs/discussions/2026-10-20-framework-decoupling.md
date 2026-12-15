@@ -37,7 +37,7 @@ MCP 原來按 YOKO 名稱檢查 value 更新是否明填單位。改成具體 In
 
 ## 模板與 alias 分開
 
-舊模板只接受 `{qubit, resonator}`。起初使用者說框架應以空狀態開始、由 startup 填。Advisor 一度代裁由 `cfg_model` 提供 `PlaceholderRegistry`，session 組裝，startup 用 `ctx.placeholders` 填預設值，再和 `Template.bindings` 合併；這會多一層與 alias 重複的對照。使用者審閱時更正：startup 填的是 alias；模板只是 form adapter 提供的展開語法。由呼叫端在 `Template.bindings` 填任意佔位名所指的 alias，例如用不同名稱區分 `$qubit` 和 `$qubit1`，少 binding 就在展開時報錯。定案沒有 session／startup 層的模板預設值。不必再手列 `library_entry` 支援的 7 種 ModuleSpec 與 6 種 WaveformSpec，改從 union 推導。Sample writeback 不固定讀 `$flux_dev`，改由 lab adapter 宣告；workflow 移除對 `$qubit.kind` 的預檢。
+舊模板只接受 `{qubit, resonator}`。起初使用者說框架應以空狀態開始、由 startup 填。Advisor 一度代裁由 `cfg_model` 提供 `PlaceholderRegistry`，session 組裝，startup 用 `ctx.placeholders` 填預設值，再和 `Template.bindings` 合併；這會多一層與 alias 重複的對照。使用者審閱時更正：startup 填的是 alias；模板只是 form adapter 提供的展開語法。由呼叫端在 `Template.bindings` 填任意佔位名所指的 alias，例如用不同名稱區分 `$qubit` 和 `$qubit1`，少 binding 就在展開時報錯。定案沒有 session／startup 層的模板預設值；現行的兩步解析見 [ADR-0073〈持久範本目錄〉](../adr/0073-measure-form-derivation.md#持久範本目錄)。不必再手列 `library_entry` 支援的 7 種 ModuleSpec 與 6 種 WaveformSpec，改從 union 推導。Sample writeback 不固定讀 `$flux_dev`，改由 lab adapter 宣告；workflow 移除對 `$qubit.kind` 的預檢。
 
 Alias 則與元件及 module cfg 一起走。每個 entry 只放一份表，切 point 要手改，同時會影響舊 point；setup 與 point 繼承覆寫，則讓值的來源難辨。使用者選 setup 和每個 point 各有一份 `aliases.yaml`，與 `point.yaml`、`module_cfg.yaml` 並列。新 point 複製 setup 的表、clone 複製來源 point 的表；之後各改各的。既有 point 缺檔視為空，不自動套 setup，使用者可在 Inspect 填。一般 startup 不寫 alias，恢復 point 就帶回其表；當時只有模擬腳本初始化用 `ctx.context.apply_alias_rows`。
 
@@ -53,12 +53,12 @@ Measure 和 Workflows 已採 `ResultEntry`；共用 session 的 `chip_name`、`q
 
 ## 注入不是預設做法
 
-使用者否決為上述放置問題一律導入外部注入或 Protocol。框架常用的支援能力可以用內聚子模組提供；腳本為了獨立執行可以內含演算法。這類擺放問題當時不另開工作、不進待辦，但 `scripts/create_entry.py` 的 `materialize_entry` 已被測試 import，不是獨立腳本，這次刪除了該 helper。FTF 環境薄包裝另依[模擬環境的啟動組裝討論](2026-10-13-simulation-environment-ftf-preset.md)移除。
+使用者否決為上述放置問題一律導入外部注入或 Protocol。框架常用的支援能力可以用內聚子模組提供；腳本為了獨立執行可以內含演算法。這類擺放問題當時不另開工作、不進待辦，但 `scripts/create_entry.py` 的 `materialize_entry` 已被測試 import，不是獨立腳本，這次刪除了該 helper。FTF 環境薄包裝另依[模擬環境的早期選項比較](2026-10-13-simulation-environment-ftf-preset.md)移除；替代的直接組裝入口見 [Python 與 preset 的分工](../adr/draft/simulation-environments.md#python-是環境入口preset-的-yaml-是參數)。
 
-當時分析工具的 entry＋component 工作還沒開始，三個專用分析工具是否繼續只做 fluxonium 也沒有裁定。Notebook 和 experiment 分析演算法的擺放、能力模組間依賴仍留待處理；`.importlinter` 的 `ignore_imports` 記錄既有例外。
+當時分析工具的 entry＋component 工作還沒開始，Fluxdep GUI、Dispersive GUI、Dispersive MCP 是否繼續只做 fluxonium 也沒有裁定。Notebook 和 experiment 分析演算法的擺放、能力模組間依賴仍留待處理；`.importlinter` 的 `ignore_imports` 記錄既有例外。
 
 ## 依據與後記
 
 三份調查未入庫。Frontmatter 分別列出 alias、template 和 lab helper 去具體化、point 的獨立 alias 表與明填綁定、entry predictor，以及從共用 session 移除 chip／qubit 政策的 commits。跨 package 放置見 [ADR-0072〈模組定位〉](../adr/0072-module-boundaries.md#模組定位)。
 
-後來 startup 的初始化入口改為 `ctx.context.apply_aliases(aliases)`，接收有序 mapping；各範圍仍各存自己的 alias 檔。啟動腳本如何保存變更見 [ADR-0064〈保存與關閉〉](../adr/0064-process-startup.md#保存與關閉)。
+後來 startup 的初始化入口改為 `ctx.context.apply_aliases(aliases)`，接收有序 mapping；各範圍仍各存自己的 alias 檔。現行 [ContextService API](../../lib/zcu_tools/gui/session/README.md#contextserviceapply_aliases)說明寫 point 時怎麼指定目的地；[ADR-0064〈保存與關閉〉](../adr/0064-process-startup.md#保存與關閉)記保存責任。

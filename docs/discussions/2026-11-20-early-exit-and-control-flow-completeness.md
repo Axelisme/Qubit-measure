@@ -32,11 +32,11 @@ basis:
 
 ### 為什麼不能照抄單 qubit RB
 
-單 qubit RB 用 `add_loop("depth")` 從表載入前綴長度，register 次數的 Repeat 逐次載入 gate 編號，讓 `ComputedPulse` 從 Id、X90、X180、−X90、Y90、Y180、−Y90 選一支。Frame 只會是 90° 的倍數，所以七支就夠。每次迭代以 `delay_by_timeline()` 結束，編成常數 `inc_ref`，不用在執行期算 s14。
+單 qubit RB 用 `add_loop("depth")` 從表載入前綴長度，register 次數的 Repeat 逐次載入 gate 編號，讓 `ComputedPulse` 從 Id、X90、X180、−X90、Y90、Y180、−Y90 選一支。Frame 只會是 90° 的倍數，所以七支就夠。每次迭代以 `delay_by_timeline()` 結束，編成常數 `inc_ref`，不用在執行期算 s14。[變數模型討論](2026-10-31-timeline-variable-model.md#為什麼-s14-不等於自動推進-reference)區分 s14 的事件時間和 `inc_ref` 的共用時間基準。
 
-Two-qubit 的 CZ 帶任意角度的 local-Z 修正，例如 −3.61°，不能用有限的七支 pulse 表。依[當時的並行排程](2026-11-15-two-qubit-rb-simultaneous-gates.md)，F1、F2 各走自己的 timeline，在 CZ 處同步；Clifford 長度不固定，Clifford 邊界也不對齊。
+Two-qubit 的 CZ 帶任意角度的 local-Z 修正，例如 −3.61°，不能用有限的七支 pulse 表。當時並行排程讓 F1、F2 各走自己的 timeline，在 CZ 處同步。Clifford 長度不固定；原型那一版 reference 臂的 Clifford 邊界不一定對齊，interleaved 的 CZ 會對齊。兩臂稍後改為都對齊，見[並行排程的更正與接替](2026-11-15-two-qubit-rb-simultaneous-gates.md#後記)。
 
-使用者 11-19 提出預先保存各相位組合的 recovery，或在執行期載入相位。前者簡單但可能耗 PMEM，後者要多做執行期邏輯。討論比較了四案：
+使用者 11-19 [希望 two-qubit 也改在板上掃 depth](2026-11-19-single-qubit-rb-irb-merge.md)，並提出預先保存各相位組合的 recovery，或在執行期載入相位。前者簡單但可能耗 PMEM，後者要多做執行期邏輯。討論比較了四案：
 
 | 方案 | 如何掃描 | 當時的代價 |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ Register Repeat 可以只在某點執行 recovery，卻看不到另一條外部�
 
 原型在每個 (seed, arm) 的板上 depth 迴圈裡用 `TEST depth_idx - #point` 判斷檢查點。`CondJump` 未命中就略過 recovery；命中則沿 F1、F2 的時間線播放、讀取並收尾，再用 `Jump` 跳到共用的 shot 外殼 `Label`。編譯沒命中的路徑時，要還原 timeline 結尾、QICK channel timestamp 和 ADC trigger 計數。編譯路徑的位置就像組譯器的 location counter；提早結束則像 guard clause 的 early return。另一條路沒經過該區塊，就不能接著用它的結尾。
 
-以 `0d871cbd5` 為基準，原型與舊程式比較，`ir.analyze_timing` 逐路徑比對 (kind, port, cycle, value)、waveform 參數、body_end、shot_end，646 條路徑和 399,037 個事件相同。這是編譯排程，不是實板 latency。使用者提醒反覆步進 s14 會耗指令，可用顯式 delay 轉成 `inc_ref`。11 個點（depth 0 到 100）的組語沒用 s14；共 13 個 `TIME inc_ref`（開頭 1、各檢查點收尾共 11、relax 1），前綴 pulse 用 `@T`。
+以 `0d871cbd5` 為基準，原型與舊程式比較，`ir.analyze_timing` 逐路徑比對 (kind, port, cycle, value)、waveform 參數、body_end、shot_end，seed 7 的三種容量網格、兩臂共 646 條路徑，399,037 個事件相同。這是編譯排程，不是實板 latency。使用者提醒反覆步進 s14 會耗指令，可用顯式 delay 轉成 `inc_ref`。11 個點（depth 0 到 100）的組語沒用 s14；共 13 個 `TIME inc_ref`（開頭 1、各檢查點收尾共 11、relax 1），前綴 pulse 用 `@T`。
 
 容量用 seed 7、FTF 測試 profile、合成 X90／CZ、一次 mux readout、無 reset 編譯。全掃超量後只在記憶體內提高 PMEM 上限取得字數，沒有載入板上。
 
@@ -94,7 +94,7 @@ FTF 模擬另用 seed 7、近共振而非已校準的 gate，在 depth 0、1、2
 
 ## 當時未決，後來交付的是什麼
 
-使用者預期條件跳轉會讓時間證明變複雜，可能要要求顯式 delay 或 sync。未跳走的邊只有一個來源，不需合併；要處理的是所有跳到 shot 收尾的邊。原型在跳出前把各 timeline join，再用 `inc_ref` 推到自身結尾（例為 `TIME #249 inc_ref`），讓各路徑到共用收尾時有同一個時間狀態，不用再比較 runtime 時間。這像函式返回前恢復 stack pointer 與 callee-saved registers，呼叫端不用知道走了哪條路。
+使用者預期條件跳轉會讓時間證明變複雜，可能要要求顯式 delay 或 sync。同一檢查點沒跳走的續行邊只有一個來源，不需合併；要處理的是所有跳到 shot 收尾的邊。原型在跳出前把各 timeline join，再用 `inc_ref` 推到自身結尾（例為 `TIME #249 inc_ref`），讓路徑到共用收尾時，剩餘時序相同，不是把絕對時間對齊。原型先讀再跳；用 `TimelineSync(close_adc=True)` 收尾，在 seed 7 的 21 條試跑路徑逐一查到 generator tail 為 0、ADC tail 為 27 cycles，每顆 ADC 都只讀一次。這像函式返回前恢復 stack pointer 與 callee-saved registers，呼叫端不用知道走了哪條路。
 
 第一版提議只接受編譯期已知的出口長度，不含執行期長度的 Repeat 或 runtime 結尾，sync 才能用常數 `inc_ref`；出口只在 body 最外層，由結構自動插 sync。RB 的 recovery gate 長度固定，檢查點在最外層，符合提議；但三條限制當時尚未裁定。
 

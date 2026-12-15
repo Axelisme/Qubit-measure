@@ -22,9 +22,9 @@ basis:
 
 ## 為什麼不留 round 軸
 
-舊版主機每 round 呼叫一次 acquire。分析先丟掉不完整的 seed／round 配對，再對每個 seed 平均。兩個 two-qubit 實驗以 depth 開頭，單 qubit 實驗以 round 開頭。使用者指出 reducer 已能歸約 rounds，不必留一軸再讓分析重做。
+舊版主機每 round 呼叫一次 acquire。分析先丟掉不完整的 seed／round 配對，再對每個 seed 平均。兩個 two-qubit 保存計數的 `sums` 都以 (depth, seed, arm, round) 開頭，改為 (seed, arm, depth)；普通 RB 尾端仍是兩顆 qubit 的分類，heralded 尾端仍是 herald 兩顆再 terminal 兩顆，各為 g／e／other。單 qubit 的舊 IQ 結果以 round 開頭。使用者指出 reducer 已能歸約 rounds，不必留一軸再讓分析重做。
 
-[板上 RB 程式](2026-11-20-rb-depth-program.md)的脈衝與 Clifford 序列都沒改。取數端每個 seed、arm 只呼叫一次；Stop 保留已完成 rounds 的總和或平均，不讓實驗自己推斷哪些 rounds 跑完。Two-qubit 以各格實際計數總和作分母，依完整 seed 等權擬合。當時 heralded 分析只擬合 gg 與 ee 兩個 herald 組，各格按接受的 shot 數計 binomial 誤差。
+這次不改[板上 RB 的脈衝與 Clifford 序列](2026-11-20-rb-depth-program.md#後記)。取數端每個 seed、arm 只呼叫一次；Stop 保留已完成 rounds 的總和或平均，不讓實驗自己推斷哪些 rounds 跑完。Two-qubit 以各格實際計數總和作分母，依完整 seed 等權擬合。當時 heralded 分析只擬合 gg 與 ee 兩個 herald 組，各格按接受的 shot 數計 binomial 誤差。
 
 ## 貼合度不等於衰減長度估得準
 
@@ -39,7 +39,7 @@ Plain two-qubit RB 原在最深點的 reference gg 存活率大於 0.2 時建議
 
 合成比較用 p = 0.98、振幅 0.7、offset 0.25。在 0 到各最大 depth 間等距取 11 點後取整數；每組擬合 300 次，每次加標準差 0.01 的獨立高斯雜訊。表中是 R² 和衰減長度相對誤差的中位數。最大 depth 30 擬得 p 平均 0.9752、標準差 0.0035；depth 200 則是 0.9799、0.0007。四種掃描的 R² 都高於 0.99，最短掃描的衰減長度相對誤差仍是最深掃描的約 8.6 倍。比較腳本未入庫。
 
-因此 `fit_quality.relative_parameter_errors` 回報 covariance 給出的衰減長度標準誤除以長度。同一 arm 的 heralded 兩組共用衰減長度，所以相對誤差也相同。
+因此用 [`fit_quality.relative_parameter_errors` 的衰減參數公式](../../lib/zcu_tools/analysis/fitting/rb.py)，回報 covariance 給出的衰減長度標準誤除以長度。同一 arm 的 heralded 兩組共用衰減長度，所以相對誤差也相同。
 
 ## 相容與未量測的影響
 

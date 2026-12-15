@@ -17,7 +17,7 @@ basis:
 
 ## 結論
 
-2026-11-22，designer 代裁讓 `SpectrumFit.evaluate` 用同一次擬合的係數在窗內 MHz 座標求值，Two-tone 的 [`FreqExp`](../../zcu_lab/v2/twotone/freq/core.py) 與 [`ChainExp`](../../zcu_lab/v2/twotone/chain/core.py) 各選自己的 200 點繪圖網格，原觀測點照畫；局部放大圖只顯示窗口內的點。當時未經使用者覆核，不因此改寫 ADR-0085。[Fitting README 的窗口與求值契約](../../lib/zcu_tools/analysis/fitting/README.md#peak-candidates)和 [`SpectrumFit.evaluate` 的 docstring](../../lib/zcu_tools/analysis/fitting/spectrum.py)說明座標限制。
+2026-11-22，designer 代裁讓 `SpectrumFit.evaluate` 用同一次擬合的係數在窗內 MHz 座標求值，Two-tone 的 `FreqExp` 與 `ChainExp` 各選自己的 200 點繪圖網格，保留原觀測點。當時未經使用者覆核，不因此改寫 ADR-0085。[Fitting README 的窗口與求值契約](../../lib/zcu_tools/analysis/fitting/README.md#peak-candidates)和 [`SpectrumFit.evaluate` 的 docstring](../../lib/zcu_tools/analysis/fitting/spectrum.py)說明座標限制。
 
 ## 為什麼不由實驗重建模型
 
@@ -27,4 +27,4 @@ basis:
 
 ## 核對與邊界
 
-使用兩套 81 點的合成分析輸入核對擬合估計、原觀測點、窗口與 200 點輸出。前後圖和 fixture 未入庫。[數值接縫測試](../../tests/analysis/fitting/test_spectrum.py)可核對求值行為，不是當時兩個實驗的前後比較。這次不承諾窗外預測，也不新增係數格式；有實際需要讀係數的 caller 才比較是否公開。
+當時的實作見 `b29a41f78` 的 `zcu_lab/v2/twotone/freq/core.py` 與 `zcu_lab/v2/twotone/chain/core.py`（後者已刪）。兩套核對用的 81 點輸入分別是 Freq 的合成 IQ 與 Chain 的合成統計量，不是現行單元測試的前後圖。當時以它們核對擬合估計、原觀測點、窗口與 200 點輸出。前後圖和 fixture 未入庫。[數值接縫測試](../../tests/analysis/fitting/test_spectrum.py)可核對求值行為，不是當時兩個實驗的前後比較。這次不承諾窗外預測，也不新增係數格式；有實際需要讀係數的 caller 才比較是否公開。

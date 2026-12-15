@@ -17,7 +17,7 @@ basis:
 
 ## 結論
 
-2026-11-23，使用者追認 designer 的代裁。拿掉 `SimulationAcquireMixin`，Program 不應留下模擬邏輯、參數或型別；docstring 可以說明模擬行為。Lab 不再向 Program 傳模擬專用參數。這次把單輪模擬估時搬進 `program.v2.simulation`，並刪掉 STIRAP 的模擬接線要求。[ADR-0072〈真實 acquire 與模擬邊界〉](../adr/0072-module-boundaries.md#真實-acquire-與模擬邊界)說明實機與模擬取數的分界和如何檢查依賴；[ADR-0084〈模擬 round 時長〉](../adr/0084-simulation-integer-time-base.md#模擬-round-時長)記估時責任。
+2026-11-23，使用者追認 designer 的代裁。這次保留 `SimulationAcquireMixin`。使用者的判準是：如果抽掉 mixin，Program 就不該留下模擬邏輯、參數或型別；docstring 可以說明模擬行為。Lab 不再向 Program 傳模擬專用參數。這次把單輪模擬估時搬進 `program.v2.simulation`，並刪掉 STIRAP 的模擬接線要求。[ADR-0072〈真實 acquire 與模擬邊界〉](../adr/0072-module-boundaries.md#真實-acquire-與模擬邊界)說明實機與模擬取數的分界和如何檢查依賴；[ADR-0084〈模擬 round 時長〉](../adr/0084-simulation-integer-time-base.md#模擬-round-時長)記估時責任與未變更的單輪時長公式。
 
 ## 哪兩處超出 mixin
 
@@ -36,6 +36,6 @@ basis:
 
 ## 沒有改的範圍
 
-環境的 generator／ADC 路由驗證及 `SimulationSoc.install_request` 的綁定檢查照舊。當時 `zcu_tools.experiment.acquisition.capture_software_provenance` 辨認 `SimulationSoc` 並從 binding 取 `simulation_id` 記 Run 來源，這是 experiment 的 metadata，不是 Program 取數；可在 frontmatter 的掃描 commit 查證，不以現行實作推回當時。Lab 使用 `simulate.fluxonium` 做擬合與 predictor，該套件的[物理模型與求解入口](../../lib/zcu_tools/simulate/fluxonium/README.md)並非模擬取數 runtime。兩者都不在裁定範圍。
+環境的 generator／ADC 路由驗證及 `SimulationSoc.install_request` 的路由綁定檢查照舊，不是被移除的 charge 線路類型檢查。當時 `zcu_tools.experiment.acquisition.capture_software_provenance` 辨認 `SimulationSoc` 並從 binding 取 `simulation_id` 記 Run 來源，這是 experiment 的 metadata，不是 Program 取數；可在 frontmatter 的掃描 commit 查證，不以現行實作推回當時。Lab 使用 `simulate.fluxonium` 做擬合與 predictor，該套件的[物理模型與求解入口](../../lib/zcu_tools/simulate/fluxonium/README.md)並非模擬取數 runtime。兩者都不在裁定範圍。
 
 掃描筆記與原始對話未入庫。
