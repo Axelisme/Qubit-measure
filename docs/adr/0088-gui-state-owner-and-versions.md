@@ -22,6 +22,6 @@ Executor 跑 work；domain owner 決定如何提交結果。Headless executor �
 
 各 app 定義資源 key。例如 `context`、`soc`、`device:<name>` 各自計數，`tab:<id>` 記該 tab 的存在，`tab:<id>:cfg` 和 `tab:<id>:result` 分開追蹤。共用的保留與刪除操作（不含各 app 的 key 選擇）見 [GUI 的 resource version lifecycle](../../lib/zcu_tools/gui/README.md#resource-version-lifecycle)。
 
-版本可供來源核對、結果替換與 provenance，不用來等待 operation 或授權 RPC。例如 Measure 的表單 capture [用 `SourceBasis` 記下取用的資源版本，包含裝置集合的版本](../../lib/zcu_tools/gui/app/measure/services/form_contracts.py)。讀取不替遠端連線建立寫入基準；誰能寫見 [ADR-0070](0070-control-identity.md#owner-與身份)，method 的一致性見 [ADR-0068〈Method 與一致性〉](0068-remote-transport.md#method-與一致性)。
+版本可供來源核對、結果替換與 provenance，不用來等待 operation 或授權 RPC。例如 Measure 的表單 capture [用 `SourceBasis` 記下取用的資源版本](../../lib/zcu_tools/gui/app/measure/services/form_contracts.py)，其中的裝置集合版本能辨認移除後以同名加入的變動。讀取不替遠端連線建立寫入基準；誰能寫見 [ADR-0070](0070-control-identity.md#owner-與身份)，method 的一致性見 [ADR-0068〈Method 與一致性〉](0068-remote-transport.md#method-與一致性)。
 
 **依據。** 原始討論未入庫。`3c2ce256e` 記錄資源版本表，`b85f54f6a` 記錄控制身份接替每條連線的 seen guard。

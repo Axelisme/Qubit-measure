@@ -8,7 +8,7 @@
 
 有編號的正文標題用 `NNNN — 標題`，無編號的草稿與退役提案保留原標題。狀態只記在 YAML frontmatter；日期以原文為準，不用入庫日期代替裁定日。
 
-程式碼註解與記憶檔以 `ADR-NNNN` 引用。引用另一篇 ADR 的特定規則時連到該節；改節名時，同批更新入鏈。ADR 規定 package 依賴方向時，必須有 `.importlinter` contract 檢查；[正文引用方式](../documentation.md#每種事實只寫在一處)見文件規範。
+程式碼註解與記憶檔以 `ADR-NNNN` 引用。引用另一篇 ADR 的特定規則時連到該節。節名保持穩定；必須更名時，同批更新入鏈。ADR 規定 package 依賴方向時，必須有 `.importlinter` contract 檢查；[正文引用方式](../documentation.md#每種事實只寫在一處)見文件規範。
 
 ## 模組分層與組合根
 
@@ -49,7 +49,7 @@
 
 ## 實驗、Workflow 與取數
 
-- [0062 — Workflow 執行與 iteration 保存](0062-experiment-workflow.md)：查 Workflow Engine 如何執行 operation、回應 Stop 並保存各輪。
+- [0062 — Workflow 執行與 iteration 保存](0062-experiment-workflow.md)：查 Workflow 的 operation、Stop 與每輪保存由誰負責。
 - [0069 — 實驗核心與前端的執行契約](0069-experiment-core-and-frontends.md)：查 Experiment Core 與各前端的執行分工、Notebook 中斷及部分結果。
 - [0074 — Readout 模組的設定與校準](0074-flat-readout-module.md)：查 Readout module 的 tone、校準、classifier 與 QICK 投影。
 - [0083 — Program 發射與 timeline 編譯](0083-program-macros-and-timelines.md)：查 Program 宣告、首發等待、timeline、ADC 讀取計數及模擬輸入。
@@ -73,7 +73,7 @@
 - [Plotting](../../lib/zcu_tools/plotting/README.md)：繪圖工具的操作與更新介面。
 - [Fluxdep](../../lib/zcu_tools/analysis/fluxdep/README.md)：磁通依賴分析的輸入及輸出。
 - [Fitting](../../lib/zcu_tools/analysis/fitting/README.md)：共用擬合函式的數值介面。
-- [Fluxonium prediction](../../lib/zcu_tools/simulate/fluxonium/README.md#predictionpy--fluxoniumprediction-engine)：Fluxonium 頻率與能階的預測入口。
+- [Fluxonium prediction](../../lib/zcu_tools/simulate/fluxonium/README.md#predictionpy--fluxoniumprediction-engine)：Fluxonium 躍遷頻率與矩陣元的預測入口。
 - [Waveform 資產](../../lib/zcu_tools/resources/waveform_assets.md)：任意波形的儲存與引用。
 - [模擬器維護流程](../../lib/zcu_tools/simulate/maintenance.md)：修改模擬器時，從確認範圍到更新證據的工作順序。
 - [本 repo 的工作環境限制](../../CLAUDE.md#3-使用正確環境)：Python 環境與 worktree 隔離的範圍，以及共享硬體、GUI 與 port 的限制。
@@ -87,7 +87,7 @@
 - [GUI 訂閱端的事件收合](draft/remote-event-coalescing.md)：同 tick 的畫面更新如何去重。
 - [共用 shutdown 逾時與 quiescence](draft/shutdown-quiescence.md)：關閉逾時的處置與無 handle 工作的清理證據。
 - [GUI 裝置斷線與 factory 清理](draft/gui-device-disconnect.md)：registry 與 ResourceManager 待實作的關閉分工。
-- [Timeline 迴圈的 Continue／Break](draft/control-flow-completeness.md)：針對提早離開迴圈的未實作提案。
+- [Timeline 迴圈的 Continue／Break](draft/control-flow-completeness.md)：未實作的跳過本輪剩餘步驟與離開迴圈設計。
 
 原模擬環境草稿有[後繼文件導覽](draft/simulation-environments.md)，可依環境組裝、讀出、演化或驗證查現行規則。
 
@@ -97,7 +97,7 @@
 
 - [0001 — Domain guard 與 OperationLease 分離](retired/0001-permit-lease-typed-guard.md)：現行[領域放行與 lease](0066-operation-lifecycle.md#問題與決策)。
 - [0002 — 並發感知與 Operation handle](retired/0002-version-table-async-handle-off-main.md)：現行[資源版本](0088-gui-state-owner-and-versions.md#資源版本表)、[RPC 等待](0068-remote-transport.md#method-與一致性)與[操作終局](0066-operation-lifecycle.md#取消與互動)。
-- [0003 — Shutdown coordinator](retired/0003-shutdown-coordinator-and-registry-cancel.md)：現行[關閉與資源釋放](0066-operation-lifecycle.md#shutdown-與-device-資源)。
+- [0003 — Shutdown coordinator](retired/0003-shutdown-coordinator-and-registry-cancel.md)：舊方案逾時即關窗；現行[關閉與資源釋放](0066-operation-lifecycle.md#shutdown-與-device-資源)。
 - [0004 — Service dependency three questions](retired/0004-service-dependency-three-questions.md)
 - [0005 — Service roles](retired/0005-service-roles-ddd-hexagonal.md)
 - [0006 — Single ml/md write authority](retired/0006-single-ml-md-write-authority.md)

@@ -62,7 +62,7 @@ GUI 顯示的 guide 和示意圖由 adapter 指名，不由框架依位置或檔
 
 Interactive 的 app owner 持有已提交 session，Qt 只持有暫時的 pointer preview，命令走同一份 Qt-free Action。C17 `interactive-below-apps` 禁止共用互動層依賴 app 政策；undo 與終局見 [Interactive README](../../lib/zcu_tools/gui/interactive/README.md)，遠端 holder 見 [ADR-0070](0070-control-identity.md#rpc-與-gui-寫入)。
 
-Domain owner 定義事件類型與具名 payload，只報已提交的事實。App 組裝訂閱，由 GUI coordinator 將 fact 轉成畫面動作，不讓 domain 指名 widget 或重畫範圍。非同步 SoC 連線、device connect/disconnect、analyze/post failure 和 Save completion 由 service 發布程序內具名 fact，不把 Exception 當錯誤欄位。Qt adapter 仍可用 signal 派送到 owner thread。Run 和 device setup 使用各自的既有 fact。這批 completion facts 不進 remote serializer。原變更見 Git `6ed934d1d`，欄位見 [Session events](../../lib/zcu_tools/gui/session/events.py)與 [Measure completion events](../../lib/zcu_tools/gui/app/measure/events/completion.py)。Wire 只投影其公開契約，見 [ADR-0068〈事件與錯誤〉](0068-remote-transport.md#事件與錯誤)；畫面如何派送見 [GUI〈EventBus lifecycle〉](../../lib/zcu_tools/gui/README.md#eventbus-lifecycle)。
+Domain owner 定義事件類型與具名 payload，只報已提交的事實。App 組裝訂閱，由 GUI coordinator 將 fact 轉成畫面動作，不讓 domain 指名 widget 或重畫範圍。非同步 SoC 連線、device connect/disconnect、analyze/post failure 和 Save completion 由 service 發布程序內具名 fact，不把 Exception 當錯誤欄位。這些 service 不靠 QObject、Signal 或 Qt parent 發布完成通知，也不加 EventBus 到舊 service signal 的轉接層。Qt adapter 仍可用 signal 派送到 owner thread。Run 和 device setup 使用各自的既有 fact。這批 completion facts 不進 remote serializer。原變更見 Git `6ed934d1d`，欄位見 [Session events](../../lib/zcu_tools/gui/session/events.py)與 [Measure completion events](../../lib/zcu_tools/gui/app/measure/events/completion.py)。Wire 只投影其公開契約，見 [ADR-0068〈事件與錯誤〉](0068-remote-transport.md#事件與錯誤)；畫面如何派送見 [GUI〈EventBus lifecycle〉](../../lib/zcu_tools/gui/README.md#eventbus-lifecycle)。
 
 ## Source catalog reload
 
