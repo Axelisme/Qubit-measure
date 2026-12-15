@@ -67,7 +67,9 @@ spectrum_type = "OneTone"
 
 兩個來源各用自己的檢定數把 NFA 換成峰高門檻。預設 NFA 為 1，是純雜訊譜上的**名目**誤報預算，不是保證的假點數。提高 NFA 會降低門檻。NFA 必須有限且大於零；檢定數大於零時，NFA 不能超過它。
 
-合併時，落在來源 1 峰延伸範圍內的來源 2 候選不參與間距比較。來源 1 過寬而沒輸出的峰仍可提供排除範圍。同一條 trace 上先按 |z| 從高到低處理來源 1，再按 S 從高到低處理來源 2。每個點要離所有已保留的點至少 Min spacing（預設 10 MHz）才留下。被淘汰的點不會因間距擋掉其他候選。
+合併會先排除落在來源 1 峰延伸範圍內的來源 2 候選。每個來源 1 峰都提供延伸範圍，預設遮罩同一條 trace 及前後各 2 條 trace 上的相同頻率範圍。頻率邊緣、過寬或之後因 Min spacing 淘汰的峰也提供遮罩。
+
+剩下的點在同一條 trace 上做一趟去重。先按 |z| 從高到低處理來源 1，再按 S 從高到低處理來源 2。每個點要離所有已保留的點至少 Min spacing（預設 10 MHz）才留下。只有已保留的點能因間距擋掉其他候選。
 
 [`detect_twotone`](twotone_detect.py) 的 `result.source1_candidates` 和 `result.source2_candidates` 保留合併前各來源的點。`result.source1.points` 和 `result.source2.points` 只含通過合併的點。兩個來源各自附上門檻、突出度、雜訊水準與檢定數。`result.points` 包含兩個來源保留的點，按原始裝置座標排序，可以直接交給下方的 checkpoint 步驟。
 

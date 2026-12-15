@@ -231,7 +231,7 @@ def test_source2_returns_zero_scores_when_interior_noise_power_is_zero() -> None
     assert result.source2_candidates.trace.size == result.source2.points.trace.size == 0
 
 
-def test_source2_excludes_neighboring_traces_of_a_too_wide_source1_peak() -> None:
+def test_overwide_source1_peak_still_masks_source2_on_neighboring_traces() -> None:
     base = _coherent_spectrum(120)
     signals = base.signals.copy()
     profile = np.exp(-0.5 * ((np.arange(241) - 120) / 5.0) ** 2)
@@ -249,7 +249,7 @@ def test_source2_excludes_neighboring_traces_of_a_too_wide_source1_peak() -> Non
     wider = replace(local, source1=replace(local.source1, max_fwhm_mhz=20.0))
     points = detect_twotone(inputs, wider).source1.points
     _assert_near_line(points.freq_index[points.trace == 16], 120)
-    points = unexpanded.source1.points
+    points = expanded.source1_candidates
     assert not np.any((points.trace == 16) & (np.abs(points.freq_index - 120) <= 2))
     points = unexpanded.source2.points
     _assert_near_line(points.freq_index[points.trace == 15], 120)
@@ -372,6 +372,40 @@ def test_source1_excludes_both_edges_using_the_actual_sg_window() -> None:
     assert detection.signal.edge_points == detection.signal.sg_window_points == 9
     _assert_near_line(hits, 120)
     assert np.all((hits >= 9) & (hits < 232))
+
+
+def test_source2_outside_an_edge_peaks_extent_survives_min_spacing() -> None:
+    trace, edge_peak, weak_line = 16, 7, 32
+    base = _coherent_spectrum(weak_line, amplitude=3.2)
+    signals = base.signals.copy()
+    signals[trace] += (18 + 12j) * np.exp(
+        -0.5 * ((np.arange(base.freqs.size) - edge_peak) / 1.5) ** 2
+    )
+    inputs = TwoToneInputs(FluxPickInputs(signals, base.dev_values, base.freqs))
+    params = TwoToneDetectorParams(
+        signal=SignalProcessingParams(sg_window_mhz=8),
+        source1=PeakSourceParams(nfa=1e-5),
+        merge=MergeParams(min_spacing_mhz=32),
+    )
+
+    # A smaller edge exclusion lets source 1 emit the strong peak.
+    narrower = replace(params, signal=SignalProcessingParams(sg_window_mhz=4))
+    first = detect_twotone(inputs, narrower).source1.points
+    _assert_near_line(first.freq_index[first.trace == trace], edge_peak)
+
+    unspaced = replace(params, merge=replace(params.merge, min_spacing_mhz=0))
+    before = detect_twotone(inputs, unspaced).source2.points
+    candidate_bins = before.freq_index[before.trace == trace]
+    _assert_near_line(candidate_bins, weak_line)
+    # Bins are 1 MHz apart, so this visible candidate would clash with the edge peak.
+    assert np.all(np.abs(candidate_bins - edge_peak) < params.merge.min_spacing_mhz)
+
+    result = detect_twotone(inputs, params)
+
+    assert edge_peak < result.signal.edge_points
+    assert not np.any(result.source1.points.trace == trace)
+    kept = result.source2.points
+    np.testing.assert_array_equal(kept.freq_index[kept.trace == trace], candidate_bins)
 
 
 @pytest.mark.parametrize(
