@@ -10,7 +10,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 ## 黑盒邊界是 simulate.evolution
 
-**規則。** 呼叫端從 `simulate.evolution` 取得模型、時間線、執行資源和診斷型別，經 `simulate.routing` 選路與演化。Kernel、dispatcher、scheduler 和 cache 都不是擴充介面。不讓呼叫端用 callback 改寫生成物或指定候選偏好順序，否則不能沿用原 guard 的判定。環境可明示候選白名單、指定個別段落的 family，並管理借用的 routing history 和自行保存的結果。`Engine` 不接受選路指令。選路控制只在數值呼叫傳入，不寫進物理 YAML、實驗 cfg、`AcquireRequest` 或 program binding。
+**規則。** 呼叫端從 `simulate.evolution` 取得模型、時間線、執行資源和診斷型別，經 `simulate.routing` 選路與演化。Kernel、dispatcher、scheduler 和 cache 都不是擴充介面。呼叫端不能用 callback 改寫生成物：改寫後不能沿用原 guard 的判定。公開入口也不收候選偏好順序。環境可明示候選白名單、指定個別段落的 family，並管理借用的 routing history 和自行保存的結果。`Engine` 不接受選路指令。選路控制只在數值呼叫傳入，不寫進物理 YAML、實驗 cfg、`AcquireRequest` 或 program binding。
 
 `routing.inspect_dispatch` 用相同的分類、guard 與整批估價檢查路由，不推進 density 或更新 routing history。仍需執行時狀態的列不能當成已選定。若準備期間填入模型快取或登記 shift，那是 `ModelSource` 的責任，不是選路重用。[Evolution 的入口](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)有逐段指令用法，[Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)有查詢欄位與成本單位，[WorkPlan 與快取](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)有重用條件。
 
