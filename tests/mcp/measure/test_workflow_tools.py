@@ -26,21 +26,10 @@ from ._support import make_client
             "workflow.answer",
         ),
         (
-            "workflow_form",
-            {"tab_id": "workflow-2", "form": "plan", "batch": []},
-            "workflow.form",
+            "workflow_tunables",
+            {"run_id": "run", "batch": [{"path": ["drive"], "command": "to_inline"}]},
+            "workflow.tunables",
         ),
-        (
-            "workflow_describe_form",
-            {"tab_id": "workflow-2", "form": "tunables", "path": []},
-            "workflow.describe_form",
-        ),
-        (
-            "workflow_edit_form",
-            {"tab_id": "workflow-2", "form": "tunables", "batch": []},
-            "workflow.edit_form",
-        ),
-        ("workflow_tunables", {"run_id": "run", "batch": []}, "workflow.tunables"),
         ("workflow_records", {"run_id": "run", "since": 7}, "workflow.records"),
         ("workflow_figures", {"run_id": "run"}, "workflow.figures"),
     ],
@@ -120,9 +109,14 @@ def test_workflow_start_uses_existing_session_operation_mapping(tmp_path):
 
     client = make_client(tmp_path, respond)
     try:
-        started = client.call(
-            "workflow_start", {"tab_id": "workflow-1", "run_id": "native"}
-        )
+        args = {
+            "tab_id": "workflow-1",
+            "run_id": "native",
+            "plan": [{"path": ["drive"], "select": "Q1.pulses.pi"}],
+            "tunables": None,
+        }
+        started = client.call("workflow_start", args)
+        assert ("workflow.start", args) in client.transport.sent
         assert "operation_id" not in started
         assert (
             client.call("wait", {"op": started["handle"], "timeout": 0})["status"]

@@ -130,7 +130,8 @@ resonator 名單與三個找谷門檻；框架只接收分析結果、Figure 和
   Analyze 回傳並完成發布準備才提交；拋錯就 failed 並顯示原始訊息，不辨識例外型別。
   Service 透過 ports 與其他 services 合作；package `__init__` 只做 lazy public re-export。
   結果瀏覽器與 RPC 共用 `services.results_index.scan_results(project_root)`。瀏覽器透過 `Controller.watch_results_index` 訂閱 app 擁有的背景索引，按 entry 收到已交付成果的唯讀快照。RPC 透過 `Controller.query_results` 每次做完整新掃描，不取瀏覽器快照。
-  掃描各 Database entry 的 run 目錄時，呼叫 datafile.read_docs 一次開檔讀保存的 metadata 與 cfg，再以同名 Result entry 的 acquired 事件提供歷史身分，缺 ledger 仍列為未登錄。瀏覽投影容許 metadata 缺欄與額外欄位，不以目前 RunMetadata 型別擋住歷史內容；壞文件保留 run 與 issues，不遮住同檔可讀的另一份文件。Cfg JSON 原樣讀取，不查 catalog 或驗證實驗 schema。Cfg／analysis 搜尋包含未出現在 roles 的 tone 名稱。文件與圖檔讀取只接受索引中的 run key 與成員檔名。資料根、縮圖快取和 Open 的路徑契約見 [ADR-0067〈Results browser 唯讀檢視〉](../../../../../docs/adr/0067-gui-application.md#results-browser-唯讀檢視)。索引不建立檔案或 lock，也不改 opened entry。
+  索引只掃描 `Database/<entry>/runs/`，不讀 `result` 或 ledger。`datafile.read_docs` 一次開啟 `data.h5` 讀 metadata 與 cfg。身分、角色與開始時間來自 metadata。沒有可讀 metadata 的 run 仍顯示圖與 analysis，身分與時間留空。瀏覽容許 metadata 缺欄與額外欄位，不套用目前的 RunMetadata schema。壞文件在 run 留 issue，不遮住同檔可讀的另一份文件。Cfg JSON 原樣讀取，不查 catalog 或驗證實驗 schema。Cfg／analysis 搜尋包含未出現在 roles 的 tone 名稱。
+  文件與圖檔讀取只接受索引中的 run key 與成員檔名。資料根、縮圖快取和 Open 的路徑契約見 [ADR-0067〈Results browser 唯讀檢視〉](../../../../../docs/adr/0067-gui-application.md#results-browser-唯讀檢視)。索引不建立檔案或 lock，也不改 opened entry。
   `services.results_comparison.build_comparison(index, run_keys)` 將保存的 summary JSON 投影為逐 run 的比較列。身分四欄後接葉節點點路徑，欄位依釘選與 JSON 順序取 union。物件 list 以索引多行呈現，不辨識實驗名稱或特定 key；parameters 不進表。檔案與 JSON 讀取仍委派 `ResultsIndex`，不換算單位或重新分析。
 - [`state.py`](state.py)：保存 tab/device/pane/path/version-table SSOT，限定在 owner thread 修改。
   每種 pane 只有一個被動交換入口，安裝備妥的 pane 與 artifacts，回傳退役資源。
@@ -351,11 +352,10 @@ draft while editing is allowed. Running and waiting runs allow tunables edits
 and Apply; stopping locks edits, Apply and Discard. A new Ask selects its
 question page. Waiting means an Ask is awaiting its answer.
 Measure remote calls the same facet without a pane, toggle or selected-tab
-dependency. Form
-`observe_form` prepares one call-local candidate using the owner's fixed env;
-metadata and values come from that candidate, with no native lowering or commit.
-None Start batches use parsed shared drafts. Explicit batches use fresh captured
-defaults. Tunables Apply with an empty batch submits the current shared draft.
+dependency. Draft reads use the owner's fixed capture and do not change input or
+publish native values. Start without a batch uses the shared draft; explicit
+logical ops apply to fresh captured defaults. Tunables Apply with an empty
+batch submits the current shared draft.
 
 `WorkflowAttachment(script=...)` pairs an async workflow with its native plan,
 live tunables and optional summary types. One Runner worker calls Engine.execute
@@ -413,7 +413,7 @@ Live experiment reload uses detached `WorkspaceTab`／`WorkspaceSnapshot` RAM ca
 Source events do not refresh existing forms. Device capture copies cached infos;
 it never queries a live driver.
 
-Recipe 的 logical read/edit/selector 命令也由 `TabFormResource` 擁有。Adapter 解析路徑並產生隔離候選，resource 在同一 mutation guard 內安裝，保留 base。Changed batch 只通知與發布一次，inline no-op 仍先檢查 guards。一般 invalid draft 保留，結構或來源拒絕不提交成功前綴。Logical readonly read 只投影固定 captured Spec，不建立可寫草稿，不更動 input、base 或 publication。通用 Form RPC 與 widget 仍使用 canonical paths。
+草稿工具的 logical 讀寫與 RecipeTab 的欄位操作共用 `TabFormResource`。Adapter 解析路徑並產生隔離候選，resource 在同一 mutation guard 內安裝，保留 base。Changed batch 只通知與發布一次，inline no-op 仍先檢查 guards。一般 invalid draft 保留，結構或來源拒絕不提交成功前綴。Logical readonly read 只投影固定 captured Spec，不建立可寫草稿，不更動 input、base 或 publication。GUI 內部的 canonical Form RPC 與 widgets 仍使用含包裝層的路徑。
 
 RunService 在 run 終局後請 DeviceService 背景讀回已連線儀器。成功台更新觀察 cache，失敗台保留既有值。這項讀回不改變 run 終局、settlement、lease 或 run 前固定的 acquisition snapshot。
 

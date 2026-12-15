@@ -87,13 +87,12 @@ run_core 只在每次 workflow acquire 前讀取 device actual snapshot，寫入
 Stop 等 producer 返回與 terminal delivery 後才 finish。Busy tab 拒絕 close；replacement Start 或成功 close 才 release presentation，不 disconnect 共用硬體。
 
 GUI、RPC、MCP 呼同一 WorkflowControlFacet，不另存 run。tab_id 識別 opened draft owner，run_id 識別 native run。
-Start 的 plan/tunables 可用 path-array/value batch。省略/null batch 使用 shared parsed draft；明填 batch，包括 []，使用當次 fresh captured defaults 加 edits。
-Host 用 FormState.write 一次套用 call-local input，invalid 留原 draft/base，成功才 reset 至實際提交 input。
-GUI 可另傳 renderer-local errors 擋 Start。Transport 斷線不代表 native cancellation。
+Start 的 plan/tunables 接受 logical ops，路徑不含生成的包裝層。省略 batch 或傳 null 使用當前草稿；明填 batch（含 `[]`）把 ops 套用到當次捕捉來源後產生的預設值。
+拒絕 Start 時保留原草稿與 base。GUI 可另傳 renderer-local errors 擋 Start。Transport 斷線不代表 native cancellation。
 
-workflow.form 以 tab_id/form 讀 authored input、ordinary leaves 與 path errors，不附 schema。
-workflow.describe_form 以 typed path 取得同一 candidate 的單層 metadata，[] 是 root。
-Optional batch 只做 call-local preview，不提交或改 draft/base/accepted input/local text/Engine。
+Agent 用 `draft.read`、`draft.describe`、`draft.edit` 讀寫 workflow 草稿。
+Target 指定已開 tab 的 `tab_id` 與 `form`（`plan` 或 `tunables`）。
+讀取使用草稿的固定 capture，不提交 Engine；編輯 tunables 後仍須 Apply。
 Tunables 使用 retained binding 的唯一 state/env。Complex tag 與 whole tuple 的 JSON array 規則沿共用 codec。
 
 Tuning view 直接呈現 Host 的唯一 FormState，GUI Apply 與 RPC workflow.tunables 共用 facet.apply_tunables。

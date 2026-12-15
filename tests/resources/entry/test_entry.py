@@ -444,7 +444,7 @@ def test_open_accepts_global_without_point_or_record_directories(
 
     assert opened.result_path == entry.result_path
     assert opened.list_points() == []
-    assert ResultEntry.read_events_snapshot("entry", result_root=results) == ()
+    assert opened.ledger.read_events_snapshot() == ()
     assert read_entry_files(entry.result_path) == before
     assert not opened.database_path.exists()
 

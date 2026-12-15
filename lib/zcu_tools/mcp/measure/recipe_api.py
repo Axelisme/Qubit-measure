@@ -152,8 +152,8 @@ class FormField:
     """Detached single-turn Form observation, even when the whole cfg is invalid.
 
     value is the owner's ordinary YamlValue, including structured mappings.
-    This read-only output follows recipe_form.RecipeFormField.value; it does
-    not infer an authored model. Authors may decode a mapping with TypeAdapter.
+    This read-only output does not infer an authored model. Authors may decode
+    a mapping with TypeAdapter.
     value_status is available, missing or unavailable; available None is a
     genuine null, not a missing-value marker. errors contains directed failures
     at this field, consuming ancestors or descendants. source is the nearest

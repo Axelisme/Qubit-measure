@@ -300,7 +300,7 @@ def test_needs_parameters_retains_previous_run_save_result(
 
     def respond(method: str, params: dict[str, object]) -> dict[str, object]:
         reply = gui.respond(method, params)
-        if method == "tab.read_recipe_field" and gui.runs:
+        if method == "draft.describe" and gui.runs:
             return {**reply, "errors": parameter_errors}
         return reply
 

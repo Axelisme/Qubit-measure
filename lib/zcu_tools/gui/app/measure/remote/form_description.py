@@ -1,10 +1,9 @@
 """Public measure wire types for one current, single-layer Form observation."""
 
-from typing import Literal, NotRequired, TypedDict
+from typing import Literal, TypedDict
 
 from pydantic import JsonValue
 
-from zcu_tools.core.element import ElementIdentity
 from zcu_tools.gui.form import (
     FormDescription,
     FormFieldDescription,
@@ -253,7 +252,7 @@ def describe_form(
     Unknown/inactive/whole-leaf descendants raise FormPathError from core;
     other declaration failures retain their exception types. Revoked resources
     raise RESOURCE_GONE. Busy/notification/observer reads are allowed.
-    Only Form preview root/descendant errors are returned; use get_cfg or Run
+    Only Form preview root/descendant errors are returned; use draft.read or Run
     admission for lowered cfg errors. No defaults, capture, library
     materialization or publication occurs.
     """
@@ -319,81 +318,42 @@ class RecipeSourceWire(TypedDict):
     spec_path: list[str | int]
 
 
-class RecipeFieldObservation(FormFieldObservation):
-    """Detached logical read; inherited metadata/errors use logical paths.
+class DraftDescription(FormDescriptionWire):
+    """One active logical layer plus same-turn draft observations.
 
-    input_present/input describe authored input only, not projected source data.
-    value_status distinguishes available (including null), missing and unavailable
-    due to evaluation/validation failure. selector is set only for generated
-    selectors, source identifies the nearest supplying ref or None. readonly
-    means a ref ancestor was traversed, not declaration-fixed or write authority.
-    Root has target/selector/source=None and an ordinary logical subtree value.
-    element, when present, is the FixedElements owner's same-read original
-    index/name. Fields outside declared elements omit it.
+    input_present distinguishes missing input from null; input omits generated
+    wrappers. value is the ordinary observation, with value_status reporting
+    whether it is available, missing or unavailable. errors are local Form
+    errors. selector describes the target, source the nearest captured ref;
+    either is None if absent. readonly includes refs and declaration locks.
     """
 
+    input_present: bool
+    input: JsonValue
+    value: JsonValue
     value_status: Literal["available", "missing", "unavailable"]
+    errors: list[FormError]
     selector: RecipeSelectorWire | None
     source: RecipeSourceWire | None
     readonly: bool
-    element: NotRequired[ElementIdentity]
 
 
-class RecipeEditResult(TypedDict):
-    """changed reports installed input, errors the complete logical Form preview.
+def draft_description_wire(
+    observation: LogicalFieldObservation, input: JsonValue
+) -> DraftDescription:
+    """Serialize a logical observation and its projected authored input.
 
-    Ordinary invalid drafts may be changed=True; this does not certify cfg.
-    Admission/guard failure raises instead of returning changed=False.
-    """
-
-    changed: bool
-    errors: list[FormError]
-
-
-class RecipeSelectionResult(TypedDict):
-    """changed reports installation; field is a fresh same-turn target read.
-
-    A guarded inline no-op returns changed=False. No cross-command transaction
-    or validity guarantee is implied by either field.
-    """
-
-    changed: bool
-    field: RecipeFieldObservation
-
-
-class RecipeElementFieldsWire(TypedDict):
-    """Requested fields for one original element in a read_elements response.
-
-    index is the original complete-list index. fields contains detached logical
-    observations in the request's relative-path order, including owner identity.
-    """
-
-    index: int
-    fields: list[RecipeFieldObservation]
-
-
-class RecipeElementsWire(TypedDict):
-    """Logical subset of read_elements when relative fields were requested.
-
-    elements includes all original elements, never just participants.
-    Other aggregate input/preview/error fields remain on the full RPC response.
-    """
-
-    elements: list[RecipeElementFieldsWire]
-
-
-def recipe_field_wire(observation: LogicalFieldObservation) -> RecipeFieldObservation:
-    """Encode one adapter observation, preserving logical paths and source facts.
-
-    Does not resolve sources or inspect authored selector envelopes. Ordinary
-    values use the existing JSON/complex codec; containers are detached.
+    input is the value at the requested path with generated wrappers removed.
+    This does not resolve sources or evaluate input. Ordinary values use the
+    existing JSON/complex codec and containers are detached.
     """
     selector = observation.selector
     source = observation.source
-    result: RecipeFieldObservation = {
-        "description": description_wire(observation.description),
+    target = observation.description.target
+    return {
+        **description_wire(observation.description),
         "input_present": observation.input_present,
-        "input": observation.input,
+        "input": input,
         "value": context_wire_value(observation.value),
         "errors": [
             {"path": list(path), "message": message}
@@ -417,8 +377,9 @@ def recipe_field_wire(observation: LogicalFieldObservation) -> RecipeFieldObserv
         }
         if source is not None
         else None,
-        "readonly": observation.readonly,
+        "readonly": observation.readonly
+        or (
+            target is not None
+            and (target.readonly or target.fixed or target.selection_fixed)
+        ),
     }
-    if observation.element is not None:
-        result["element"] = observation.element.copy()
-    return result

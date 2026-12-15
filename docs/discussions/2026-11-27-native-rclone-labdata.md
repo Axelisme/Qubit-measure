@@ -46,3 +46,5 @@ basis:
 ## 後記
 
 2026-12-01，整根不再是預設。新的範圍選擇見 [LabData 的預設傳輸 prefix 由 setup 保存](2026-12-01-labdata-default-prefix.md)。
+
+2026-12-14，雙向同步不再交給 rclone bisync，改由 `sync_data` 自己偵測變動，見 [ADR-0087](../adr/0087-data-sync-change-detection.md)。`copy` 與 `sync` 仍是 rclone 原生命令。

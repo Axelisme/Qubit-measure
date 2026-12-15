@@ -11,6 +11,7 @@ from zcu_tools.experiment.workflows import (
 )
 from zcu_tools.gui.app.measure.services import app_services
 from zcu_tools.gui.form import FormEnv, FormErrors, FormModel
+from zcu_tools.gui.form_adapter import LogicalEdit, LogicalEditError
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     PointCreateRequest,
@@ -115,7 +116,7 @@ def test_same_name_tabs_keep_independent_drafts_and_close_without_session_shutdo
     two = control.open("synthetic")
     assert one != two
     assert [tab.name for tab in control.tabs()] == ["synthetic", "synthetic"]
-    control.write_form(one, "plan", {("value",): 7})
+    control.edit_draft(one, "plan", [LogicalEdit(("value",), 7)])
     assert control.form_state(one, "plan").input.data["value"] == 7
     assert control.form_state(two, "plan").input.data["value"] == 3
     assert control.close(one)
@@ -140,7 +141,7 @@ def test_start_records_tunables_and_stale_run_targets_use_same_headless_owner(tm
         point="source",
     )
     tab = control.open("synthetic")
-    token = control.start(tab, RUN_ID, tunables_batch={("value",): 11})
+    token = control.start(tab, RUN_ID, tunables_batch=[LogicalEdit(("value",), 11)])
     assert not isinstance(token, FormErrors)
     assert token > 0
     harness.complete_segment()
@@ -188,7 +189,7 @@ def test_prepare_forms_recaptures_after_terminal_without_losing_authored_draft(
     tab = control.open("synthetic")
     control.start(tab, RUN_ID)
     harness.complete_segment()
-    control.write_form(tab, "tunables", {("value",): 19})
+    control.edit_draft(tab, "tunables", [LogicalEdit(("value",), 19)])
     old = control.form_env(tab, "tunables")
     harness.services.context.new_point(
         PointCreateRequest(
@@ -209,12 +210,9 @@ def test_prepare_forms_recaptures_after_terminal_without_losing_authored_draft(
 def test_invalid_start_batch_returns_errors_without_accepting_draft(tmp_path):
     control, harness = make_control(tmp_path)
     tab = control.open("synthetic")
-    control.write_form(tab, "plan", {("value",): 17})
-    try:
-        result = control.start(tab, RUN_ID, plan_batch={("unknown",): 1})
-    except ValueError as error:
-        result = error
-    assert isinstance(result, FormErrors)
+    control.edit_draft(tab, "plan", [LogicalEdit(("value",), 17)])
+    with pytest.raises(LogicalEditError, match=r"ops\[0\]"):
+        control.start(tab, RUN_ID, plan_batch=[LogicalEdit(("unknown",), 1)])
     assert control.form_state(tab, "plan").input.data["value"] == 17
     assert control.tabs()[0].run_id is None
     assert harness.background.work is None

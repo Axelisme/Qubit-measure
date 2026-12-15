@@ -12,6 +12,7 @@ from zcu_tools.experiment.workflows import (
 )
 from zcu_tools.gui.app.measure.services.workflow_control import WorkflowControlFacet
 from zcu_tools.gui.form import FormErrors
+from zcu_tools.gui.form_adapter import LogicalEdit
 from zcu_tools.gui.session.ports import OperationConflictError
 from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.simulators.environment import white_noise
@@ -81,7 +82,9 @@ def test_answer_keeps_invocation_operation_and_lease_until_owner_delivery(asking
     assert question["question"] == {"question_type": "authored evidence", "point": 4}
     assert question["answer_schema"]["properties"]["value"]["type"] == "integer"
     request_id = question["request_id"]
-    control.apply_tunables(RUN_ID, {("value",): 9}, actor=Actor("user", "test"))
+    control.apply_tunables(
+        RUN_ID, [LogicalEdit(("value",), 9)], actor=Actor("user", "test")
+    )
     assert control.answer(RUN_ID, {"value": 23}, request_id=request_id) == token
     with pytest.raises(QuestionMismatch):
         control.answer(RUN_ID, {"value": 24}, request_id=request_id)

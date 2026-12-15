@@ -129,7 +129,7 @@ def test_all_selected_arb_asset_commits_before_the_referencing_library_item(
     [
         WritebackEdit("arb-1", target_name="renamed"),
         WritebackEdit("arb-1", proposed_value={}),
-        WritebackEdit("arb-1", edits={}),
+        WritebackEdit("arb-1", edits=()),
     ],
     ids=["retarget", "replace-value", "form-edit"],
 )

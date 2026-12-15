@@ -3,7 +3,6 @@
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import replace
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 from qtpy.QtCore import Qt
@@ -18,7 +17,6 @@ from zcu_tools.gui.app.measure.services.results_index import scan_results
 from zcu_tools.gui.app.measure.services.results_index_owner import ResultsScanState
 from zcu_tools.gui.app.measure.state import RunPaneState
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
-from zcu_tools.resources.entry import AcquiredPayload, LedgerEvent, ResultEntry
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._progress_fakes import DirectProgressTransport
@@ -89,20 +87,6 @@ def populated_browser(
         ("alpha", "p2", "20261022T010000Z-bbbbbb", "mux/readout", "22"),
         ("beta", "p1", "20261021T010000Z-aaaaaa", "mux/readout", "23"),
     ):
-        entry_path = tmp_path / "result" / entry_name
-        entry = (
-            ResultEntry.open(
-                entry_name,
-                result_root=tmp_path / "result",
-                database_root=tmp_path / "Database",
-            )
-            if entry_path.exists()
-            else ResultEntry.create(
-                entry_name,
-                result_root=tmp_path / "result",
-                database_root=tmp_path / "Database",
-            )
-        )
         run = tmp_path / "Database" / entry_name / "runs" / run_id
         (run / "figures").mkdir(parents=True)
         metadata = RunMetadata(
@@ -112,7 +96,7 @@ def populated_browser(
             finished_at=None,
             completion="unknown",
             snapshot=RunSnapshot(
-                entry_name=entry.result_path.name, point=point, roles={"qubit": "Q1"}
+                entry_name=entry_name, point=point, roles={"qubit": "Q1"}
             ),
             provenance=SoftwareProvenance(
                 software_versions={},
@@ -146,21 +130,6 @@ def populated_browser(
             image = QImage(400, 220, QImage.Format.Format_RGB32)
             image.fill(Qt.GlobalColor.cyan if i % 2 else Qt.GlobalColor.yellow)
             assert image.save(str(run / "figures" / f"plot-{i}.png"))
-        if point == "p1":
-            entry.ledger.append(
-                LedgerEvent(
-                    id=str(uuid4()),
-                    kind="acquired",
-                    at="2026-10-21T01:05:00Z",
-                    origin="notebook",
-                    payload=AcquiredPayload(
-                        run_id=run_id,
-                        experiment=experiment,
-                        point=point,
-                        roles={"qubit": "Q1"},
-                    ),
-                )
-            )
     ui = ComponentDriver(browser_host)
     ui.click("Results browser…")
     window = browser_host.findChild(QWidget, "results.browser")

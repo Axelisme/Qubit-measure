@@ -206,6 +206,46 @@ def test_point_new_gui_failure_is_preserved_without_retry(tmp_path: Path) -> Non
     assert client.transport.sent == [("point.new", params)]
 
 
+@pytest.mark.parametrize(
+    ("tool", "method", "arguments"),
+    [
+        ("draft_read", "draft.read", {}),
+        ("draft_describe", "draft.describe", {"path": ["tones", 2, "pulse.a"]}),
+        ("draft_edit", "draft.edit", {"ops": [{"path": ["pulse"], "select": None}]}),
+    ],
+)
+def test_draft_tools_forward_each_request_and_reply_without_rewriting(
+    tmp_path: Path, tool: str, method: str, arguments: dict[str, object]
+) -> None:
+    reply = {"input": None, "values": [], "unknown_future_field": True}
+    client = make_client(tmp_path, lambda _method, _params: reply)
+    client.context.session.ensure_connected()
+    client.transport.sent.clear()
+    params = {"target": {"kind": "tab", "tab_id": "tab-1"}, **arguments}
+
+    assert client.call(tool, params) == reply
+    assert client.transport.sent == [(method, params)]
+
+    client.transport.sent.clear()
+    data = {"form_path": ["tones", 2, "pulse.a"]}
+    client.transport.replies[method] = {
+        "ok": False,
+        "error": {
+            "code": "invalid_params",
+            "reason": "form_path",
+            "message": "not a field",
+            "data": data,
+        },
+    }
+    with pytest.raises(GuiRpcError) as failure:
+        client.call(tool, params)
+    assert failure.value.code == "invalid_params"
+    assert failure.value.reason == "form_path"
+    assert failure.value.data == data
+    assert "not a field" in str(failure.value)
+    assert client.transport.sent == [(method, params)]
+
+
 def test_internal_read_returns_full_operational_snapshot(tmp_path: Path) -> None:
     snapshot: dict[str, Any] = {
         "tabs": [

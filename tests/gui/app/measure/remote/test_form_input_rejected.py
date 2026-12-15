@@ -114,7 +114,9 @@ def test_cfg_refusal_includes_usable_canonical_paths_without_partial_write(
     fixture.registry.register("refusal", RefusalAdapter)
     tab = fixture.ctrl.tab_control.new_tab("refusal")
     try:
-        before = rpc.call("tab.get_cfg", {"tab_id": tab})["result"]
+        before = rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})[
+            "result"
+        ]
         refused = rpc.call(
             "tab.edit_cfg",
             {
@@ -136,7 +138,10 @@ def test_cfg_refusal_includes_usable_canonical_paths_without_partial_write(
         } == details
         if path == ["slots"]:
             assert "Fixed slot count changed" in error["message"]
-        assert rpc.call("tab.get_cfg", {"tab_id": tab})["result"] == before
+        assert (
+            rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})["result"]
+            == before
+        )
 
         editable = error["data"].get("editable_paths", [])
         assert ["tones", 1, "gain"] in editable, error

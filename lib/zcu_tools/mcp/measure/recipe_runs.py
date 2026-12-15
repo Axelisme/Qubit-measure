@@ -10,7 +10,7 @@ from zcu_tools.mcp.measure.recipe_api import RecipeRun, SaveResult
 from zcu_tools.mcp.measure.recipe_details import RecipeRunDetail
 
 if TYPE_CHECKING:
-    from zcu_tools.gui.app.measure.remote.form_description import RecipeFieldObservation
+    from zcu_tools.gui.app.measure.remote.form_description import DraftDescription
     from zcu_tools.mcp.measure.raw_save import SaveReport
     from zcu_tools.mcp.measure.recipe_details import RecipeAnalysisDetail, RecipeFailure
     from zcu_tools.mcp.measure.recipe_writeback import (
@@ -37,7 +37,7 @@ class RunAttempt:
     adapter: str
     op: int | None = None
     run_id: str | None = None
-    conditions: RecipeFieldObservation | None = None
+    conditions: DraftDescription | None = None
     status: Literal["completed", "failed"] = "completed"
     stop_requested: bool = False
     saves: list[SaveResult] = field(default_factory=list)

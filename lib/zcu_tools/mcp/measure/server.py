@@ -91,15 +91,17 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext  # noqa: E402
 # v130: Session writeback previews and per-Run recipe Save diagnostics.
 # v131: PNG image delivery for named Measure windows alongside recipe previews.
 # v132: Global status returns only soc.connected and does not call soc.info.
-MCP_VERSION = 132
+# v133: Fixed draft tools forward logical tab cfg reads, descriptions and edits.
+MCP_VERSION = 133
 
 _SERVER_INSTRUCTIONS = """\
 Attach with connect and inspect connect.status before acting. Launch a GUI only
 with authorization; startup scripts may connect hardware. Keep tokens secret.
 
 Prefer the recipe matching the goal. Read its schema and recipe_guide(adapter).
-Analyze existing data with tab_analyze and tab_interact. For other setup, cfg,
-save, writeback or diagnosis, use rpc_list, rpc_describe, then rpc_call.
+Analyze existing data with tab_analyze and tab_interact. For tab cfg use
+draft_read, draft_describe and draft_edit. For other calls use rpc_list,
+rpc_describe, then rpc_call.
 
 Recipes admit one active execution. Recipe calls, answer_and_wait and recipe
 tab_interact(done) wait for the next handoff or terminal result (default 300s).

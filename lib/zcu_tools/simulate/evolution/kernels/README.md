@@ -17,6 +17,10 @@
 驅動可在段中產生相干，因此以對任意 density 都成立的轉移上界乘整段長度。只有在上界不超過預算的 1% 時，映射才省略轉移。
 `shaped_sambe` 的光譜尾段沿用整段的省略決定；兩族交給 DOP853 的尾段一律含轉移。
 兩族的 guard 向 owner 取最大 secular 率及轉移項對 Strang 領先缺陷的估計。
+Owner 比較驅動與自由 interaction picture，以固定步長的端點積分誤差界限制驅動造成的轉移項，不改自由 Bohr 失諧項。
+`period_table` 用一個載波週期作步長。`shaped_sambe` 用候選子週期長度，選滿足包絡運動與 split 門檻的最小子週期數。
+每週期只有一個子週期時，保留原有凍結區塊上限。若有轉移，合併多個整週期前，用合併後的完整區塊長度重查 split。無轉移時沿用原有子週期數與區塊規則。
+
 `single_tone_gate`、`multitone_gate` 和 `common_frame` 共用 `SecularBathMap.driven_half_step`。它依整段長度套用相同的 1% 省略上界。
 三族經 `split_lab_bath_step` 在每個 Hilbert 子段的 unitary 前後套用浴映射。`multitone_gate` 直接在 lab 基底播放，另外兩族各提供端點的 dressed charge 或共同載波相位。
 `single_tone_gate` 分段數沿用無群組時的率與門檻；有轉移時另計 owner 的 lab 座標 Strang 缺陷。

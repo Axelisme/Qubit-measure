@@ -17,6 +17,7 @@ from zcu_tools.gui.app.measure.state import Session, State
 from zcu_tools.gui.app.measure.writeback import (
     ModuleWriteback,
     ParameterWriteback,
+    WritebackItem,
     WritebackService,
 )
 from zcu_tools.gui.app.measure.writeback.control import WritebackControlFacet
@@ -84,6 +85,30 @@ class WritebackGui(SyntheticGui):
             "Q1", "fake/drive/a", {}, point=control.current_point_label()
         )
         self.service = WritebackService(control, arb_names=lambda: ())
+        post_items: list[WritebackItem] = []
+        if module:
+            post_items.append(
+                ModuleWriteback(
+                    "Q1.pulses.pi",
+                    "pulse",
+                    PulseSpec(
+                        ch=0,
+                        nqz=1,
+                        freq=100.0,
+                        gain=0.2,
+                        waveform=ConstWaveformCfg(length=0.1),
+                    ),
+                )
+            )
+        if partial or not module:
+            post_items.append(ParameterWriteback("general.ext.second", "second", 30.0))
+        if partial:
+            post_items.extend(
+                [
+                    ParameterWriteback("general.ext.rejected", "rejected", 40.0),
+                    ParameterWriteback("general.ext.later", "later", 50.0),
+                ]
+            )
         self.drafts = {
             "analysis": self.service.create_draft(
                 [ParameterWriteback("general.ext.first", "first", 20.0)],
@@ -91,27 +116,7 @@ class WritebackGui(SyntheticGui):
                 experiment_name="synthetic",
             ),
             "post_analysis": self.service.create_draft(
-                [
-                    ModuleWriteback(
-                        "Q1.pulses.pi",
-                        "pulse",
-                        PulseSpec(
-                            ch=0,
-                            nqz=1,
-                            freq=100.0,
-                            gain=0.2,
-                            waveform=ConstWaveformCfg(length=0.1),
-                        ),
-                    )
-                ]
-                if module
-                else [
-                    ParameterWriteback("general.ext.second", "second", 30.0),
-                    ParameterWriteback("general.ext.rejected", "rejected", 40.0),
-                    ParameterWriteback("general.ext.later", "later", 50.0),
-                ]
-                if partial
-                else [ParameterWriteback("general.ext.second", "second", 30.0)],
+                post_items,
                 parameters=capture_focus(self.context),
                 experiment_name="synthetic",
             ),

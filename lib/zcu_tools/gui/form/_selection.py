@@ -248,6 +248,13 @@ class Field:
         return (*self.level.prefix, self.name)
 
     @property
+    def input_present(self) -> bool:
+        """Whether raw input exists at this field, including an explicit null."""
+        if self.level.items is not None:
+            return self.level.has(self.name)
+        return self.name in self.level.data
+
+    @property
     def element_name(self) -> str:
         """Display label of a model-list element; its index text when unspecified."""
         item = self.level.value(self.name)

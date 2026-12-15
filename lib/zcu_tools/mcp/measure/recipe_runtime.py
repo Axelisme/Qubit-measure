@@ -24,6 +24,7 @@ from zcu_tools.experiment.stop_signal import (
 )
 from zcu_tools.format_version import YamlValue
 from zcu_tools.gui.app.measure.remote.analysis_types import AnalysisPresentation
+from zcu_tools.gui.app.measure.remote.form_description import DraftDescription
 from zcu_tools.gui.app.measure.remote.handlers.tab import TabParameterRead
 from zcu_tools.mcp.core.images import validated_png
 from zcu_tools.mcp.core.reply import PngImage
@@ -64,8 +65,7 @@ from zcu_tools.mcp.measure.recipe_form import (
     RecipeFormError,
     dotted_path,
     encode_form_value,
-    field_observation,
-    read_form_field,
+    wire_value,
 )
 from zcu_tools.mcp.measure.recipe_runs import RunAttempt
 from zcu_tools.mcp.measure.recipe_writeback import (
@@ -484,20 +484,27 @@ class RecipeRuntime:
     def read_field(self, tab: str, path: str) -> FormField:
         """Decode one dotted-path observation without guessing owner layout."""
         logical = dotted_path(path)
-        reply = self._tools.send_gui_rpc(
-            "tab.read_recipe_field", {"tab_id": tab, "path": list(logical)}
-        )
-        observed = read_form_field(field_observation(reply), logical)
-        source = observed.source
+        observed = self._describe_draft(tab, logical)
+        target = observed["target"]
+        if target is None or (target["hidden"] and target["fixed"]):
+            raise ValueError(f"Unknown cfg field: {logical!r}")
+        source = observed["source"]
         return FormField(
-            observed.value,
-            observed.value_status,
-            tuple(FormError(error.path, error.message) for error in observed.errors),
+            wire_value(observed["value"]),
+            observed["value_status"],
+            tuple(
+                FormError(tuple(error["path"]), error["message"])
+                for error in observed["errors"]
+            ),
             FormSource(source["key"], source["source_kind"], tuple(source["spec_path"]))
             if source is not None
             else None,
-            observed.locked,
-            observed.fields,
+            target["selection_fixed"] or target["fixed"] or target["readonly"],
+            tuple(
+                child["name"]
+                for child in observed["children"]
+                if not (child["hidden"] and child["fixed"])
+            ),
         )
 
     def set_field[V: FormValue](
@@ -508,17 +515,13 @@ class RecipeRuntime:
         path uses field names and original list indexes. Legal invalid drafts
         remain installed. value is the native Form input in its declared units.
         """
-        self._tools.send_gui_rpc(
-            "tab.edit_recipe_fields",
-            {
-                "tab_id": tab,
-                "edits": [{"path": list(path), "value": encode_form_value(value)}],
-            },
-        )
+        self._edit_draft(tab, path, {"value": encode_form_value(value)})
 
     def check_ready(self, tab: str) -> None:
         """Read all owner Form/cfg errors without changing input or captures."""
-        reply = self._tools.send_gui_rpc("tab.check_recipe_ready", {"tab_id": tab})
+        reply = self._tools.send_gui_rpc(
+            "draft.read", {"target": {"kind": "tab", "tab_id": tab}}
+        )
         errors = TypeAdapter(tuple[RecipeFormError, ...]).validate_python(
             reply["errors"]
         )
@@ -548,19 +551,24 @@ class RecipeRuntime:
         None clears a nullable selector. Invalid paths and options propagate
         the owner's refusal without rebuilding or replacing the Form input.
         """
-        self._tools.send_gui_rpc(
-            "tab.select_recipe_option",
-            {"tab_id": tab, "path": list(path), "option": option},
-        )
+        self._edit_draft(tab, path, {"select": option})
 
     def command(self, tab: str, path: RecipeFieldPath, name: str) -> None:
         """Run a named command at a typed logical path on the given tab.
 
         Invalid paths and unavailable commands propagate the owner's refusal.
         """
+        self._edit_draft(tab, path, {"command": name})
+
+    def _edit_draft(
+        self, tab: str, path: RecipeFieldPath, action: Mapping[str, YamlValue]
+    ) -> None:
         self._tools.send_gui_rpc(
-            "tab.run_recipe_command",
-            {"tab_id": tab, "path": list(path), "name": name},
+            "draft.edit",
+            {
+                "target": {"kind": "tab", "tab_id": tab},
+                "ops": [{"path": list(path), **action}],
+            },
         )
 
     async def run(self, tab: str, adapter: str) -> RunResult:
@@ -848,14 +856,22 @@ class RecipeRuntime:
             else:
                 ctx.scope.stop.event.wait(delay)
 
+    def _describe_draft(self, tab: str, path: RecipeFieldPath) -> DraftDescription:
+        reply = self._tools.send_gui_rpc(
+            "draft.describe",
+            {"target": {"kind": "tab", "tab_id": tab}, "path": list(path)},
+        )
+        try:
+            return TypeAdapter(DraftDescription).validate_python(reply, strict=True)
+        except ValueError as error:
+            raise GuiRpcError(
+                "Invalid Form description", reason="incompatible_wire"
+            ) from error
+
     def _acquire(self, attempt: RunAttempt, ctx: CallContext) -> RunResult:
         tab = attempt.tab
         self.host.control(lambda: self._retain_run(ctx.scope))
-        conditions = field_observation(
-            self._tools.send_gui_rpc(
-                "tab.read_recipe_field", {"tab_id": tab, "path": []}
-            )
-        )
+        conditions = self._describe_draft(tab, ())
         with self._lock:
             attempt.conditions = conditions
         self._require_cfg(
