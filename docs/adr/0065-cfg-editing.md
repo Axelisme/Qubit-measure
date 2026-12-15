@@ -6,7 +6,7 @@ status: accepted
 
 ## 結論
 
-`gui.app.measure.services.tab_form.TabFormResource` 持有 Measure tab 的 Form state 和固定來源。Qt、remote 與 Run 讀同一份可在沒有 Qt view 時編輯的資源，不各自維護一份 cfg。共用欄位轉換及保存還原由 [ADR-0079](0079-form-field-transitions.md#保存與還原) 規定。本篇只定 Measure 怎麼換來源和交接給 Run；Inspect 的提交見 [ADR-0089](0089-inspect-document-commit.md#library-與-inspect)。
+`gui.app.measure.services.tab_form.TabFormResource` 持有 Measure tab 的 Form state 和固定來源。Qt、remote 與 Run 讀同一份可在沒有 Qt view 時編輯的資源，不各自維護一份 cfg。[共用欄位轉換](0079-form-field-transitions.md#值寫入與選項切換)及[保存還原](0079-form-field-transitions.md#保存與還原)由 ADR-0079 規定。本篇只定 Measure 怎麼換來源和交接給 Run；Inspect 的提交見 [ADR-0089](0089-inspect-document-commit.md#library-與-inspect)。
 
 ## Measure tab 的 input 與使用
 

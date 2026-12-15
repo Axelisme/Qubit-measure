@@ -4,7 +4,7 @@ status: superseded
 
 # 0077 — Numerical candidates、plan ownership 與 checked replay
 
-2026-10-18。實驗 constant planner、shadow graph、profiles、calibration 與 checked plan replay 已移除，不提供相容入口。現行模組邊界與 dispatch／kernel 分工由 [ADR-0078](../0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution) 接替，API 與決策圖見 [evolution README](../../../lib/zcu_tools/simulate/evolution/README.md)。以下正文保留歷史設計，不是現行契約。實驗結果見 [planner 討論快照](../../discussions/2026-10-18-planner-evidence-and-overhead.md)。
+2026-10-18。實驗 constant planner、shadow graph、profiles、calibration 與 checked plan replay 已移除，不提供相容入口。現行[模組邊界](../0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)與 [dispatch／kernel 分工](../0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)由 ADR-0078 接替，API 與決策圖見 [evolution README](../../../lib/zcu_tools/simulate/evolution/README.md)。以下正文保留歷史設計，不是現行契約。實驗結果見 [planner 討論快照](../../discussions/2026-10-18-planner-evidence-and-overhead.md)。
 
 ## 脈絡
 
