@@ -10,7 +10,7 @@ status: accepted
 
 Measure Run 先放行檢查，不做硬體 I/O。放行後，`RunService` 在取得硬體 lease 後才讀並記錄每台已連線裝置的 `get_info()`，再交給 adapter 量測。這樣硬體讀值和量測都在租約內。`RunInputs` 是執行資料，不是放行憑證；欄位與來源見 [`RunInputs` 的契約](../../lib/zcu_tools/gui/app/measure/services/guard.py)，表單有效性見 [ADR-0065〈Measure tab 的 input 與使用〉](0065-cfg-editing.md#measure-tab-的-input-與使用)。
 
-Save 由 `SaveService` 放行，不經 tab guard。它在 owner thread 同步回報，不開 handle、worker 或硬體 lease；數秒的工作不值得另接背景投遞與回報。無結果或缺原生 metadata 時的拒絕見 [Save 的放行](../../lib/zcu_tools/gui/app/measure/artifacts/README.md#save-的放行)，歷史重存的目的地見 [ADR-0063〈Run 輸出位置與 writer 權責〉](0063-persistence-ownership.md#run-輸出位置與-writer-權責)。
+Save 由 `SaveService` 放行，不經 tab guard。它在 owner thread 同步回報，不開 handle、worker 或硬體 lease。無結果或缺原生 metadata 時的拒絕見 [Save 的放行](../../lib/zcu_tools/gui/app/measure/artifacts/README.md#save-的放行)，歷史重存的目的地見 [ADR-0063〈Run 輸出位置與 writer 權責〉](0063-persistence-ownership.md#run-輸出位置與-writer-權責)。
 
 **依據。** 使用者 2026-10-28 裁定 admission 合併領域前提與 tab busy，硬體互斥仍由 gate 負責。使用者 2026-12-15 確認 Measure Run 在 lease 內讀裝置。
 

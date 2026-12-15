@@ -171,7 +171,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### 長操作看 agent 中途能否影響結果
 
-**規則。** Agent 能根據進度改變結果時，主動提供 handle 與停止入口，例如 Measure Run。不能介入時，預設等到工作結束，不因耗時就多設一個操作 token。個別工具可定等待上限與續等方式；[Measure 的 device_setup](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)到期交還 handle，不停止原工作。
+**規則。** Agent 能根據進度改變結果時，主動提供 handle 與停止入口，例如 Measure Run。不能介入時，預設等到工作結束，不因耗時就多設一個操作 token。已定單次等待上限的工具可在期滿交還續等身分，不取消工作；例如 [Measure 的 device_setup](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
 
 **依據。** 使用者 2026-10-12 修正[長操作一律給 token 的提議](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。工具等待預算與是否值得主動給 handle 分開決定。
 
