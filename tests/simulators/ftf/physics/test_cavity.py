@@ -98,6 +98,44 @@ def test_cavity_advance_inherits_main_branch_and_keeps_ringdown(
     )
 
 
+def test_cavity_advance_matches_field_quadrature_across_drive_and_ringdown(cavity):
+    joint, resonators, pulse, _ = cavity
+    model = ftf.readout_model(joint, resonators)
+    drive = ftf.CavityDrive(joint, resonators, (pulse,), cache=adc.CavityAverageCache())
+    initial = np.array([0.2 + 0.3j, -0.1j])
+    start, end = 10.0, 40.0
+    population = np.eye(len(model.state_labels))[1]
+    response, final = drive.advance(start, end, population, initial)
+
+    # Split at switch-off and resolve the fast beating from the detuned cavity.
+    nodes, weights = np.polynomial.legendre.leggauss(32)
+    edges = np.linspace(start, end, 7)
+    times = edges[:-1, None] + (nodes + 1) * 2.5
+    fields = adc.cavity_fields(
+        model,
+        (pulse,),
+        np.r_[times.ravel(), end],
+        initial_field=initial,
+        initial_time_ns=start,
+    )
+    samples = fields[:-1]
+    average_weights = np.tile(weights / 12, 6)
+    photons = np.einsum("t,tsr->sr", average_weights, np.abs(samples) ** 2)
+    chi = model.frequencies_ghz - [r.frequency_ghz for r in resonators]
+    delta = samples[:, :, None, :] - samples[:, None, :, :]
+    outgoing = delta @ np.sqrt(model.kappa_external_per_ns / 2)
+    decay = np.abs(outgoing) ** 2 / 2
+    decay += np.sum(np.abs(delta) ** 2 * model.kappa_internal_per_ns / 2, axis=-1)
+    for actual, expected in (
+        (response.chi_ghz, chi),
+        (response.photons, photons),
+        (response.stark_shift_ghz, np.sum(chi * photons, axis=-1)),
+        (response.dephasing_per_ns, np.einsum("t,tij->ij", average_weights, decay)),
+        (final, fields[-1, 1]),
+    ):
+        assert np.max(np.abs(actual - expected)) <= 1e-9 * np.max(np.abs(expected))
+
+
 def test_cavity_response_uses_joint_pulls_and_coherent_shared_line_fields(cavity):
     joint, resonators, pulse, drive_type = cavity
     assert callable(drive_type), (

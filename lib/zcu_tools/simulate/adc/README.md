@@ -14,7 +14,8 @@ evolution share one successful bootstrap per process. Basic coordinate
 conversions at the `simulate` root do not initialize it. See the
 [cache contract](../README.md#numba-machine-code-cache) for source/version
 isolation, fail-fast storage and process-global effects. Raw-path dispatchers
-with `cache=False` still compile in each process.
+use this disk cache to load machine code for matching signatures on a later
+launch. It does not store raw shots or noise.
 
 <a id="readout-model"></a>
 
@@ -66,8 +67,11 @@ for how FTF supplies `initial_field` and `initial_time_ns` at span boundaries.
 `CavityAverageCache.average` reuses flat second moments. `CavityAverageCache.span`
 returns both second moments and final fields for all states in the original model
 reference. It shares flat propagation when the initial time equals the span
-start and both solvers use the same time boundaries. Its exact key keeps model
-content, initial field bits, and pulse order, timing, carrier, phase and
+start and both solvers use the same time boundaries. A two-cavity flat span
+with at most one active tone per subinterval integrates well-conditioned modes
+in closed form, including inherited fields, gaps and ringdown. Overlapping
+tones or numerically unsuitable modes retain the general flat integrator.
+The exact key keeps model content, initial field bits, and pulse order, timing, carrier, phase and
 breakpoints. It distinguishes numeric scalar types and bits without using their
 display format. Pulse amplitudes starting at or after the span end do not
 distinguish span keys. Shaped/callable pulses, an empty pulse tuple, earlier

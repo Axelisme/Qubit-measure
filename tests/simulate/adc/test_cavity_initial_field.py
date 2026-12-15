@@ -166,6 +166,11 @@ def test_flat_span_reuses_both_products_when_only_future_amplitude_changes():
         first, model, pulses, start, end, initial, start
     )
     assert first.final_fields[0].tobytes() != first.final_fields[1].tobytes()
+    original = (
+        first.average.photons.tobytes(),
+        first.average.field_products.tobytes(),
+        first.final_fields.tobytes(),
+    )
     first.average.photons[:] = -1
     first.average.field_products[:] = -1
     first.final_fields[:] = -1
@@ -180,11 +185,39 @@ def test_flat_span_reuses_both_products_when_only_future_amplitude_changes():
     )
     assert cache.hits == 1, "amplitude at or after the span end cannot affect the solve"
     assert cache.misses == 1
-    _assert_span_matches_separate_solves(hit, model, pulses, start, end, initial, start)
+    assert original == (
+        hit.average.photons.tobytes(),
+        hit.average.field_products.tobytes(),
+        hit.final_fields.tobytes(),
+    )
+
+
+@pytest.mark.parametrize(
+    "shape", ["single-tone", "separated", "overlapping", "short-ringup"]
+)
+def test_span_matches_separate_solves_through_ringdown(shape):
+    model = _model()
+    first = adc.ReadoutPulse(2.0, 14.0, 0.3j, 6.01, 0.2, breakpoints_ns=(7.0,))
+    pulses = (first,)
+    if shape == "separated":
+        pulses += (adc.ReadoutPulse(16.0, 23.0, 0.15, 6.05, -0.3),)
+    elif shape == "overlapping":
+        pulses += (adc.ReadoutPulse(9.0, 19.0, 0.15, 6.04, -0.3),)
+    start, end = 5.0, 31.0
+    initial = np.array([0.2 + 0.1j, -0.3j])
+    if shape == "short-ringup":
+        end = start + 1e-6
+        initial = np.zeros_like(initial)
+    result = adc.CavityAverageCache().span(
+        model, pulses, start, end, initial_field=initial, initial_time_ns=start
+    )
+    _assert_span_matches_separate_solves(
+        result, model, pulses, start, end, initial, start, exact=shape == "overlapping"
+    )
 
 
 def _assert_span_matches_separate_solves(
-    result, model, pulses, start, end, initial, origin
+    result, model, pulses, start, end, initial, origin, *, exact=False
 ):
     average = adc.cavity_field_average(
         model, pulses, start, end, initial_field=initial, initial_time_ns=origin
@@ -196,9 +229,15 @@ def _assert_span_matches_separate_solves(
         initial_field=initial,
         initial_time_ns=origin,
     )
-    assert result.average.photons.tobytes() == average.photons.tobytes()
-    assert result.average.field_products.tobytes() == average.field_products.tobytes()
-    assert result.final_fields.tobytes() == fields[-1].tobytes()
+    for actual, expected in (
+        (result.average.photons, average.photons),
+        (result.average.field_products, average.field_products),
+        (result.final_fields, fields[-1]),
+    ):
+        if exact:
+            assert actual.tobytes() == expected.tobytes()
+        else:
+            assert np.max(np.abs(actual - expected)) <= 1e-9 * np.max(np.abs(expected))
 
 
 def test_flat_span_does_not_reuse_different_complete_inputs():
@@ -302,7 +341,7 @@ def test_span_preserves_separate_solvers_without_admission(unsupported):
             model, pulses, start, end, initial_field=initial, initial_time_ns=origin
         )
         _assert_span_matches_separate_solves(
-            result, model, pulses, start, end, initial, origin
+            result, model, pulses, start, end, initial, origin, exact=True
         )
     assert cache.resident_bytes == cache.hits == cache.misses == 0
 
@@ -321,7 +360,7 @@ def test_span_preserves_ringdown_endpoint_with_float32_times():
     for _ in range(2):
         actual = cache.span(*query.args, **query.kwargs)
         _assert_span_matches_separate_solves(
-            actual, model, pulses, start, end, initial, start
+            actual, model, pulses, start, end, initial, start, exact=True
         )
     assert cache.resident_bytes == cache.hits == cache.misses == 0
 

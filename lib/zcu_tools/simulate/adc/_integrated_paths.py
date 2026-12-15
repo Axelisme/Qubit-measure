@@ -57,7 +57,7 @@ class _ProjectedPrefix(NamedTuple):
     rows: NDArray[np.complex128]
 
 
-@njit(nogil=True, cache=False)
+@njit(nogil=True, cache=True)
 def _exp2(matrix, duration):
     """Exact scalar or two-dimensional exponential, including defective modes."""
     if matrix.shape[0] == 1:
@@ -78,7 +78,7 @@ def _exp2(matrix, duration):
     return cosine * np.eye(2, dtype=np.complex128) + sine * reduced
 
 
-@njit(nogil=True, cache=False)
+@njit(nogil=True, cache=True)
 def _integral2(matrix, duration):
     """Scaling/squaring phi1 without a spectral division or inverse guard."""
     size = np.max(np.abs(matrix)) * duration * 2
@@ -99,7 +99,7 @@ def _integral2(matrix, duration):
     return integral
 
 
-@njit(nogil=True, cache=False)
+@njit(nogil=True, cache=True)
 def _flat_baselines(a, v, pulse, driven_solution, times, state_pairs):
     start, stop, incident, omega = pulse
     coupling, safe = driven_solution
@@ -126,7 +126,7 @@ def _flat_baselines(a, v, pulse, driven_solution, times, state_pairs):
     return fields
 
 
-@njit(nogil=True, cache=False)
+@njit(nogil=True, cache=True)
 def _build_projected_prefix(a, scattering, grid):
     rows = np.zeros((len(grid.times) + 1, len(scattering)), dtype=np.complex128)
     for i, time in enumerate(grid.times):
@@ -135,7 +135,7 @@ def _build_projected_prefix(a, scattering, grid):
     return rows
 
 
-@njit(nogil=True, cache=False)
+@njit(nogil=True, cache=True)
 def _segment_sums(a, scattering, grid, wave, step, projected=None):
     shots, right, _ = step
     times, oscillator, prefix, _, powers, sums, uniform = grid
@@ -172,7 +172,7 @@ def _segment_sums(a, scattering, grid, wave, step, projected=None):
     return output
 
 
-@njit(nogil=True, cache=False)
+@njit(nogil=True, cache=True)
 def _segment_traces(a, scattering, grid, wave, step, output):
     shots, right, _ = step
     times, oscillator, _, samples, _, _, _ = grid
@@ -190,7 +190,7 @@ def _segment_traces(a, scattering, grid, wave, step, output):
                 output[shot, sample] -= oscillator[sample] * (scattering @ field)
 
 
-@njit(nogil=True, cache=False)
+@njit(nogil=True, cache=True)
 def _jump_memory(a, step, baselines, wave, paired):
     """Update cavity memory in place for the jumps in ``step``.
 
