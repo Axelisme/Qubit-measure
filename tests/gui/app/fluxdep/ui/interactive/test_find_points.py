@@ -339,7 +339,7 @@ def test_rejected_parameter_keeps_the_previous_undo(presented) -> None:
     nfa.editingFinished.emit()
     assert "Enter x in [-3.97" in status.text()
     assert picker_button(widget, "finish").isEnabled()
-    assert float(nfa.text()) == 0.0
+    assert nfa.text() == "-5"
     assert not context.session.snapshot().mask.any()
     assert context.session.snapshot().params.source1.nfa == 1.0
     picker_button(widget, "undo").click()

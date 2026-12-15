@@ -65,6 +65,12 @@ from .base import picker_object_name
 
 logger = logging.getLogger(__name__)
 _WIDTH_STEP = 2
+_PARAMETER_GROUPS: tuple[ParameterGroup, ...] = (
+    "signal",
+    "source1",
+    "source2",
+    "merge",
+)
 
 TwoTonePreviewSubmitter = Callable[
     [
@@ -182,6 +188,7 @@ class FindPointsWidget(QtWidgets.QWidget):
             self._show_input_error,
             frequency_step_mhz(inputs),
             self._reset_parameters,
+            execute=self._execute,
         )
         self._display_panel = TwoToneDisplayPanel(
             self._scope,
@@ -464,22 +471,23 @@ class FindPointsWidget(QtWidgets.QWidget):
     def _commit_histogram_threshold(
         self, source: Literal[1, 2], threshold: float
     ) -> None:
-        try:
-            self._parameters.set_threshold(source, threshold)
-        except ValueError as exc:
-            self._show_input_error(ValueError(f"Threshold (σ): {exc}"))
+        def commit() -> None:
+            try:
+                self._parameters.set_threshold(source, threshold)
+            except ValueError as exc:
+                self._show_input_error(ValueError(f"Threshold (σ): {exc}"))
+
+        self._execute(commit)
 
     def _commit_settings(self, params: TwoToneDetectorParams) -> None:
         if not self._input_open():
             return
         if params == self._observed.params:
+            self._input_error = None
             self._project_page(self._preview.current(params))
+            self._show_status()
             return
-        self._execute(
-            lambda: self._context.plugin.set_settings.execute(
-                self._context.session, params
-            )
-        )
+        self._context.plugin.set_settings.execute(self._context.session, params)
 
     def _reset_parameters(self, group: ParameterGroup) -> None:
         context = self._context
@@ -504,11 +512,14 @@ class FindPointsWidget(QtWidgets.QWidget):
                     or context.session.snapshot().params != params
                 ):
                     return
+            self._parameters.clear_rejections(group)
+            self._input_error = None
             if group in ("source1", "source2"):
                 self._display_panel.reset_source_range(
                     "z" if group == "source1" else "S"
                 )
-                self._project_page(self._preview.current(self._observed.params))
+            self._project_page(self._preview.current(self._observed.params))
+            self._show_status()
 
         self._execute(reset)
 
@@ -801,8 +812,7 @@ class FindPointsWidget(QtWidgets.QWidget):
 
     def _project_page(self, current: TwoTonePreviewResults) -> None:
         tab = self._tab()
-        group: ParameterGroup = ("signal", "source1", "source2", "merge")[tab]
-        self._parameters.project(self._observed.params, group, current)
+        self._parameters.project(self._observed.params, _PARAMETER_GROUPS[tab], current)
         kind = self._display_options().signal
         first, second = self._page_sources(current)
         source = {"z": first, "S": second, "mag": None}[kind]
@@ -810,8 +820,11 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._render()
 
     def _show_status(self) -> None:
-        if self._input_error:
-            self._set_status(self._input_error)
+        message = self._input_error or self._parameters.rejection_message(
+            _PARAMETER_GROUPS[self._tab()]
+        )
+        if message:
+            self._set_status(message)
         elif not self._ready:
             self._set_status("Calculating…")
         else:
@@ -896,10 +909,16 @@ class FindPointsWidget(QtWidgets.QWidget):
         first: SourceDetection | None,
         second: SourceDetection | None,
     ) -> tuple[SourcePoints | None, SourcePoints | None]:
-        second_points = second.points if second else None
-        if self._tab() == DetectionTab.SOURCE2:
-            second_points = current.source2_candidates
-        return first.points if first else None, second_points
+        match self._tab():
+            case DetectionTab.SOURCE1:
+                return current.source1_candidates, None
+            case DetectionTab.SOURCE2:
+                return None, current.source2_candidates
+            case _:
+                return (
+                    first.points if first else None,
+                    second.points if second else None,
+                )
 
     def _tab(self) -> DetectionTab:
         return DetectionTab(self._tabs.currentIndex())

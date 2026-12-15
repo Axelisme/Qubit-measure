@@ -258,6 +258,64 @@ def test_source2_excludes_neighboring_traces_of_a_too_wide_source1_peak() -> Non
     np.testing.assert_array_equal(unexpanded.scan.score, expanded.scan.score)
 
 
+def test_merged_source1_keeps_the_higher_peak_but_reports_both_candidates() -> None:
+    base = _spectrum(100, 115)
+    strong_peak = np.exp(-0.5 * ((np.arange(241) - 115) / 1.5) ** 2)
+    inputs = TwoToneInputs(
+        FluxPickInputs(
+            base.signals + (12.0 + 8.0j) * strong_peak, base.dev_values, base.freqs
+        )
+    )
+    params = TwoToneDetectorParams(merge=MergeParams(min_spacing_mhz=20))
+
+    result = detect_twotone(inputs, params)
+
+    kept = result.source1.points
+    np.testing.assert_array_equal(kept.freq_index[kept.trace == 4], [115])
+    candidates = result.source1_candidates
+    np.testing.assert_array_equal(
+        candidates.freq_index[candidates.trace == 4], [100, 115]
+    )
+
+
+@pytest.mark.parametrize(
+    ("near", "far", "near_survives_without_spacing"),
+    [(108, 116, False), (110, 120, True)],
+    ids=["footprint-rejection", "source1-spacing-priority"],
+)
+def test_rejected_source2_candidate_cannot_block_a_weaker_peak(
+    near: int, far: int, near_survives_without_spacing: bool
+) -> None:
+    trace = 16
+    bins = np.arange(241)
+    base = _coherent_spectrum(near, amplitude=3.2)
+    weak_line = (1.84 + 1.38j) * np.exp(-0.5 * ((bins - far) / 2) ** 2)
+    signals = base.signals + weak_line
+    signals[trace] += (12 + 8j) * np.exp(-0.5 * ((bins - 100) / 1.5) ** 2)
+    inputs = TwoToneInputs(FluxPickInputs(signals, base.dev_values, base.freqs))
+    loose = TwoToneDetectorParams(
+        source1=PeakSourceParams(nfa=1e-5),
+        merge=MergeParams(min_spacing_mhz=0, extent_traces=0),
+    )
+    strict = replace(loose, merge=replace(loose.merge, min_spacing_mhz=15))
+
+    before = detect_twotone(inputs, loose)
+    result = detect_twotone(inputs, strict)
+
+    candidates = result.source2_candidates
+    on_trace = candidates.freq_index[candidates.trace == trace]
+    assert np.any(np.abs(on_trace - near) <= 3)
+    _assert_near_line(on_trace, far)
+    before_cols = before.source2.points.freq_index[before.source2.points.trace == trace]
+    assert (
+        bool(np.any(np.abs(before_cols - near) <= 3)) == near_survives_without_spacing
+    )
+    first = result.source1.points
+    np.testing.assert_array_equal(first.freq_index[first.trace == trace], [100])
+    second = result.source2.points
+    np.testing.assert_array_equal(second.freq_index[second.trace == trace], [far])
+
+
 def test_source2_spacing_keeps_only_the_stronger_of_close_peaks_on_a_trace() -> None:
     inputs = TwoToneInputs(_coherent_spectrum(100, 115))
     loose = TwoToneDetectorParams(
@@ -567,6 +625,7 @@ def _assert_matches_fresh(cached: TwoToneDetection, fresh: TwoToneDetection) -> 
     np.testing.assert_array_equal(cached.scan.score, fresh.scan.score)
     _assert_source_equal(cached.source1, fresh.source1)
     _assert_source_equal(cached.source2, fresh.source2)
+    _assert_points_equal(cached.source1_candidates, fresh.source1_candidates)
     _assert_points_equal(cached.source2_candidates, fresh.source2_candidates)
     np.testing.assert_array_equal(cached.points, fresh.points)
 
@@ -612,7 +671,10 @@ def _assert_stages_match_fresh(
     assert scan.max_slope_points == fresh.scan.max_slope_points
     assert scan.smoothing_sigma_points == fresh.scan.smoothing_sigma_points
     np.testing.assert_array_equal(scan.score, fresh.scan.score)
-    _assert_source_equal(twotone_detect.detect_source1(inputs, params), fresh.source1)
+    _assert_source_equal(
+        twotone_detect.detect_source1(inputs, params),
+        replace(fresh.source1, points=fresh.source1_candidates),
+    )
     _assert_source_equal(
         twotone_detect.detect_source2(inputs, params),
         replace(fresh.source2, points=fresh.source2_candidates),

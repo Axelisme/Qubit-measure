@@ -8,6 +8,8 @@ state and commands. The shared Form editor has its own [README](form/README.md).
 `file_dialog.nearest_existing` chooses the deepest existing ancestor for a
 file-dialog starting directory. It has no project identity or app dependency.
 
+`input_feedback.RejectionLineEdit` 為被拒的輸入加紅框，並將原因顯示在 tooltip。元件不改文字、不驗證或提交數值；宿主決定何時保留輸入、清除提示或回填已提交值。
+
 ## Spectrum Load
 
 `load_dialog.LoadDataDialog` 提供 Source 區、資訊列、預覽和 Spectrum 區。子類加入欄位及送出條件；共用的 **Device** 欄由 [NativeSpectrumDialog](../app/analysis_project/README.md#nativespectrumdialog) 提供。**File…** 選單檔，**Folder…** 或檔案欄貼上的資料夾路徑開啟逐檔預覽。資料夾只列 `.h5` 與 `.hdf5`，逐層按名稱排序後深度優先走訪，不進入符號連結目錄。計數包括跳過的檔案。
