@@ -14,6 +14,7 @@ Follow the linked functions to their docstrings for accepted inputs, error cases
 
 ```python
 from zcu_tools.analysis.fluxdep.native import project_labber_spectrum, project_native_spectrum
+from zcu_tools.analysis.spectrum import drop_nan_traces, format_rawdata
 from zcu_tools.datafile import Container, read_spectrum_source
 
 source = read_spectrum_source(path)
@@ -22,19 +23,19 @@ native = (
     if isinstance(source, Container)
     else project_labber_spectrum(source)
 )
+formatted = format_rawdata(native.dev_values, native.freqs_mhz * 1e6, native.signals)
+dev_values, freqs_ghz, signals = drop_nan_traces(*formatted)
 ```
+
+[`analysis.spectrum.format_rawdata`](../spectrum.py) orders both axes and converts Hz to GHz. [`drop_nan_traces`](../spectrum.py) removes every device trace containing a NaN, wherever it appears. It raises `ValueError` if fewer than two traces remain or any retained value is infinite. After removing a middle trace, the detector treats the two surviving traces on either side as neighbors.
 
 ### J2: Align the half- and integer-flux lines
 
-[`analyze_flux_pick`](#alignment-and-point-pickers) takes `FluxPickInputs` and `FluxPickState` and returns `FluxPickAnalysis`. Supply confirmed `half` and `integer` positions as floats in native device units. The picker takes GHz, so convert the projected MHz coordinates via [`analysis.spectrum.format_rawdata`](../spectrum.py), whose input frequencies are in Hz.
+[`analyze_flux_pick`](#alignment-and-point-pickers) takes `FluxPickInputs` and `FluxPickState` and returns `FluxPickAnalysis`. Supply confirmed `half` and `integer` positions as floats in native device units.
 
 ```python
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs, FluxPickState, analyze_flux_pick
-from zcu_tools.analysis.spectrum import format_rawdata
 
-dev_values, freqs_ghz, signals = format_rawdata(
-    native.dev_values, native.freqs_mhz * 1e6, native.signals
-)
 inputs = FluxPickInputs(signals, dev_values, freqs_ghz)
 line_state = FluxPickState(flux_half=half, flux_int=integer)
 alignment = analyze_flux_pick(inputs, line_state)
@@ -278,7 +279,7 @@ Pass `SearchExecution(cancel_requested=...)` to supply a worker-safe predicate. 
 
 [`cross_selection`](cross_selection.py) captures a reduced-flux/GHz cloud and read-only backgrounds. Brush operations work on the full mask before deterministic downsampling on normalized joint bounds. Cloud indices preserve distinct points at identical coordinates. `project_cross_selection` can show an Undo inverse from a previous snapshot without changing committed state.
 
-[`selection`](selection.py) and [`stroke`](stroke.py) share normalized brush geometry for grid masks and joint clouds. `stroke` owns the complete sampling budget and the `BrushTool` and `BrushStroke` types used by TwoTone and cross-spectrum filtering. The OneTone detector, brush radius, and cross-spectrum distance ranges come from domain constants. The TwoTone detector derives the NFA upper bound from each source's positive test count.
+[`stroke`](stroke.py) 判斷格點或點雲到筆畫線段的最近距離。先以各軸的跨度正規化，再把距離不超過筆刷半徑的點納入。單點筆畫是圓；半徑為零時，只影響筆畫上的點。OneTone 門檻、筆刷半徑與跨譜 Min distance 都接受有限非負值。TwoTone 偵測器仍依各來源的檢定格數決定 NFA 上限。
 
 ## Script export
 

@@ -23,7 +23,8 @@ def plugin(onetone_controller):
     )
 
 
-def test_threshold_action_result_and_full_undo(plugin):
+@pytest.mark.parametrize("threshold", [8.0, 1e308, 10**100])
+def test_threshold_action_result_and_full_undo(plugin, threshold):
     session = plugin.open(ManualOwnerScheduler())
     seed = session.snapshot()
     low = plugin.set_threshold.execute(session, 0.1)
@@ -37,9 +38,9 @@ def test_threshold_action_result_and_full_undo(plugin):
         low_points.freqs,
         np.full(2, plugin.inputs.spectrum.freqs[plugin.inputs.max_freq_index]),
     )
-    high = plugin.set_threshold.execute(session, 5.0)
-    assert high.threshold == 5.0
-    assert high.peak_indices != low.peak_indices
+    high = plugin.set_threshold.execute(session, threshold)
+    assert high.threshold == threshold
+    assert high.peak_indices == ()
     assert session.undo() == low
     with pytest.raises(FailedPreconditionError):
         session.undo()
@@ -51,7 +52,7 @@ def test_threshold_action_result_and_full_undo(plugin):
         plugin.set_threshold.execute(session, 1.0)
 
 
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), -0.1, 5.1])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -0.1])
 def test_invalid_typed_action_keeps_state_and_history(plugin, value):
     session = plugin.open(ManualOwnerScheduler())
     seed = session.snapshot()
@@ -64,8 +65,8 @@ def test_invalid_typed_action_keeps_state_and_history(plugin, value):
 
 @pytest.mark.parametrize(
     "value",
-    [10**100, -(10**100), 10**1000, -(10**1000)],
-    ids=["positive-100", "negative-100", "positive-1000", "negative-1000"],
+    [-(10**100), 10**1000, -(10**1000)],
+    ids=["negative-100", "positive-1000", "negative-1000"],
 )
 def test_large_integer_threshold_keeps_state_and_undo(plugin, value):
     session = plugin.open(ManualOwnerScheduler())

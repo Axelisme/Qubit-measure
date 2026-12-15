@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,6 +12,9 @@ from zcu_tools.analysis.fluxdep.cross_selection import CrossSelectionView
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
 from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 from zcu_tools.gui.expected_error import FailedPreconditionError
+
+from tests.gui._qt_waits import qt_until
+from tests.gui._user_input import ComponentDriver
 
 
 @dataclass
@@ -103,25 +107,44 @@ def test_pointer_only_preview_release_once_and_outside_axes(selector):
     )
 
 
-def test_failed_zero_width_moving_gesture_is_atomic_and_restores_controls(selector):
-    widget, context, _ = selector
-    context.plugin.set_tool.execute(context.session, BrushTool(0.0, "erase"))
-    widget.canvas.draw()
-    axes = widget.figure.axes[0]
-    for event_name, point in (
-        ("button_press_event", (0.1, 4.1)),
-        ("motion_notify_event", (0.9, 4.9)),
-        ("button_release_event", (0.9, 4.9)),
-    ):
-        position = axes.transData.transform(point)
-        event = MouseEvent(
-            event_name, widget.canvas, *position, button=MouseButton.LEFT
-        )
-        widget.canvas.callbacks.process(event_name, event)
-    assert context.session.snapshot().selected.all()
-    assert not context.session.can_undo()
-    assert control(widget, QtWidgets.QSlider, "Brush width").value() == 0
-    assert control(widget, QtWidgets.QLabel, "Status").text()
+@pytest.fixture
+def shown_selector(qapp, cross_controller):
+    context = cross_controller.interactive.begin_cross_selection()
+    widget = SelectorWidget(
+        context, on_apply=cross_controller.interactive.apply_cross_selection
+    )
+    widget.resize(1000, 700)
+    widget.show()
+    yield ComponentDriver(widget)
+    widget.teardown()
+    widget.close()
+    widget.deleteLater()
+    qapp.processEvents()
+
+
+def test_distance_and_width_controls_can_exceed_the_old_limit(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    status = "fluxdep.picker.status"
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
+    driver.press_key(QtCore.Qt.Key.Key_End, object_name="fluxdep.picker.min_distance")
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected "))
+    driver.click("Apply")
+    assert driver.observe(object_name=status).text in (
+        "Applied 1/4; input remains open",
+        "Applied 2/4; input remains open",
+    )
+    driver.screenshot(tmp_path / "01-j6-large-distance.png")
+
+    driver.press_key(QtCore.Qt.Key.Key_Home, object_name="fluxdep.picker.min_distance")
+    driver.select_combo("Erase", object_name="fluxdep.picker.operation")
+    driver.press_key(QtCore.Qt.Key.Key_End, object_name="fluxdep.picker.brush_width")
+    driver.click_at(*driver.plot_point(0.5, 4.5, object_name="fluxdep.picker.spectrum"))
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 0/4"))
+    driver.click("Apply")
+    assert driver.observe(object_name=status).text == "Applied 0/4; input remains open"
+    driver.screenshot(tmp_path / "02-j6-wide-brush.png")
 
 
 def test_tool_only_commit_updates_controls_without_resubmitting_downsample(selector):

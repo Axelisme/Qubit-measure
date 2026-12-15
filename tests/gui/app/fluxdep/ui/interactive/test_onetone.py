@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QSlider
 from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import ResultPreviewWidget
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
+from tests.gui._qt_waits import qt_until
+from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import (
     column_tops,
     picker_button,
@@ -43,6 +48,36 @@ def test_controls_action_and_undo_share_committed_points(widget):
     assert context.session.snapshot() == low
     assert slider.value() == 10
     np.testing.assert_array_equal(view.get_result()[0], low_points[0])
+
+
+def test_threshold_control_can_exceed_the_old_limit(widget, tmp_path: Path) -> None:
+    view, _ = widget
+    view.resize(1000, 700)
+    view.show()
+    driver = ComponentDriver(view)
+    slider = "fluxdep.picker.threshold"
+    status = "fluxdep.picker.status"
+    spectrum = "fluxdep.picker.spectrum"
+
+    def has_points() -> bool:
+        try:
+            driver.colour_bounds("#E69F00", object_name=spectrum)
+        except LookupError:
+            return False
+        return True
+
+    driver.press_key(Qt.Key.Key_Home, object_name=slider)
+    assert driver.observe(object_name=status).text.startswith("Threshold: 0,")
+    qt_until(has_points, label="OneTone points painted")
+    driver.screenshot(tmp_path / "01-threshold-low.png")
+    driver.press_key(Qt.Key.Key_End, object_name=slider)
+    visible_threshold, _, peak_count = driver.observe(
+        object_name=status
+    ).text.partition(", points: ")
+    assert float(visible_threshold.removeprefix("Threshold: ")) > 5
+    assert peak_count == "0"
+    qt_until(lambda: not has_points(), label="OneTone points removed from plot")
+    driver.screenshot(tmp_path / "02-threshold-high.png")
 
 
 def test_finish_request_rejected_after_terminal_input(widget, onetone_controller):

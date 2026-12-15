@@ -320,7 +320,8 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._width.setObjectName(picker_object_name("brush_width"))
         self._width.setAccessibleName("Brush width")
         self._width.setToolTip("Brush radius. Ctrl+wheel or [ and ] over the spectrum.")
-        self._width.setRange(0, 100)
+        # A normalized radius of 2 already covers the full grid from any grid cell.
+        self._width.setRange(0, 2000)
         self._width.setFixedWidth(110)
         self._width_value = QtWidgets.QLabel()
         self._width_value.setObjectName(picker_object_name("brush_radius"))
@@ -744,7 +745,8 @@ class FindPointsWidget(QtWidgets.QWidget):
     def _reproject_toolbar(self) -> None:
         state = self._observed
         with QtCore.QSignalBlocker(self._width):
-            self._width.setValue(round(state.width * 1000))
+            visible = min(state.width, self._width.maximum() / 1000)
+            self._width.setValue(round(visible * 1000))
         if self._navigation_tool is None:
             (self._select if state.mode == "select" else self._erase).setChecked(True)
         self._width_value.setText(f"{state.width * self._span_mhz:.3g} MHz")

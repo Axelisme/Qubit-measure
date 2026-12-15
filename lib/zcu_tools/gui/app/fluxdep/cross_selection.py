@@ -51,7 +51,7 @@ class CrossSelectionPlugin(PluginDefinition[CrossSelectionState, CrossSelectionR
         """Start with the supplied full-cloud mask in inputs' cloud order.
 
         selected=None starts all-selected. min_distance and brush_width are
-        finite normalized values in [0, 0.1]; brush_width is a radius.
+        finite nonnegative normalized values; brush_width is a radius.
         Invalid seeds raise ValueError. Owner Apply synchronously analyzes
         the snapshot without calling finish.
         """
