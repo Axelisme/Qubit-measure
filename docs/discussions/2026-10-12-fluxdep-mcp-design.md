@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-2026-10-12，使用者選擇按六個判斷點重設 fluxdep MCP。MCP 組裝 GUI 的 RPC，只有 agent 要看譜判斷時才預設回圖；操作按譜定址，GUI 跟隨 agent 的操作對象，人也能接手。這套逐譜開啟互動、跟隨顯示和回圖的舊設計已退役。接替的是 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md)的檔案分析邊界。這項接替撤的是遠端入口，不表示下文每個本機編輯行為也一併撤除。
+2026-10-12，使用者選擇按六個判斷點重設 fluxdep MCP。MCP 組裝 GUI 的 RPC，只有 agent 要看譜判斷時才預設回圖；操作按譜定址，GUI 跟隨 agent 的操作對象，人也能接手。這套逐譜開啟互動、跟隨顯示和回圖的舊設計已退役。接替的是 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)的檔案分析邊界。這項接替撤的是遠端入口；現行本機行為分見 [Fluxdep GUI 的逐譜草稿](../../lib/zcu_tools/gui/app/fluxdep/README.md#譜集合與分析步驟)、[採點 checkpoint](../../lib/zcu_tools/gui/app/fluxdep/README.md#採點-checkpoint)與[本機如何區分標過期、仍可檢視和清除 fit](../../lib/zcu_tools/gui/app/fluxdep/README.md#搜尋版本與繪圖)。
 
 ## 問題與當時的量測
 
@@ -39,7 +39,7 @@ Agent 回報的不順手處，約一半出在 GUI 行為。開啟互動時會關
 
 ## 當時選定的 GUI 與工具行為
 
-使用者選人與 agent 共駕，而不是 agent 獨占。兩邊都能做每一步，看同一狀態與同一張圖，同時只有 holder 可寫；控制身份另由 [ADR-0070](../adr/0070-control-identity.md) 承載。當時 MCP 只能控制目前的譜，不能用名稱指定。只改成按名稱定址仍不夠：若只留一個編輯 context，切譜會清掉 agent 正編的點。故選逐譜保有草稿，也避免自動打開的 picker 被直接取消。Active 譜只控制畫面。遠端命令使 GUI 顯示哪一階段的後續細節見[畫面跟隨討論](2026-11-20-fluxdep-gui-follows-agent.md)。
+使用者選人與 agent 共駕，而不是 agent 獨占。兩邊都能做每一步，看同一狀態與同一張圖，同時只有 holder 可寫；單一 holder 的現行 Measure 契約見 [ADR-0070〈Owner 與身份〉](../adr/0070-control-identity.md#owner-與身份)，不是舊 Fluxdep 的接管規格。當時 MCP 只能控制目前的譜，不能用名稱指定。只改成按名稱定址仍不夠：若只留一個編輯 context，切譜會清掉 agent 正編的點。故選逐譜保有草稿，也避免自動打開的 picker 被直接取消。Active 譜只控制畫面。11-20 後哪些 GUI RPC 會切頁，見[畫面跟隨討論](2026-11-20-fluxdep-gui-follows-agent.md)。
 
 MCP 原先要涵蓋每一步 GUI 操作，最後改按上表所需的能力選工具。保留連線或開 GUI、列出／加入／移除譜、錨定、採樣、Export／Restore、Filter、擬合與查看結果，以及將擬合參數匯給 dispersive。其他 GUI 能力只留在 RPC。工具本身表達要做的動作，沒有另開互動的 MCP 動作、cancel 或 context ID；每個互動命令當時組裝兩次 RPC，先叫冪等的 open 再叫 command。錨定命令由使用者設計，其他能力照同一形狀安排。
 
@@ -62,7 +62,7 @@ MCP 原先要涵蓋每一步 GUI 操作，最後改按上表所需的能力選�
 
 ## MCP 設計範式
 
-這次曾把 RPC／MCP 分工、按判斷點選能力、只在判斷點回證據圖、共駕、用真實操作量測負擔等歸納為 GUI app 的 MCP 設計方法。當時有人建議寫成 ADR 或抽共用 helper，使用者先選只寫設計方法；回覆和命令原則放規格，不獨立立 ADR。結案計畫仍包含更新既有 [ADR-0075〈MCP 設計原則〉](../adr/0075-agent-interface-layers.md) 與 [ADR-0068 的 Remote 分層](../adr/0068-remote-transport.md)，不開新 ADR；後者當時擬把「由 GUI declarations 產生 pipeline tools」改為「組裝 GUI RPC」。那兩篇連結供查後來的共通規則，不是此處舊 GUI 命令的規格。當時 L3 草稿從「分析步驟由呼叫者驅動」改成由 agent 選順序、在宣告點判斷。Fluxdep 被定為獨立、可選的跨實驗分析 app。當時用來概括做法的範例還包括獨立 RPC 取圖、可覆寫回圖預設，以及上述不開 context、以 finish 發布草稿、以 changes 列差量及下游失效的形狀；並非這些細節都成了現行共通規則。
+這次曾把 RPC／MCP 分工、按判斷點選能力、只在判斷點回證據圖、共駕、用真實操作量測負擔等歸納為 GUI app 的 MCP 設計方法。當時有人建議寫成 ADR 或抽共用 helper，使用者先選只寫設計方法；回覆和命令原則放規格，不獨立立 ADR。結案計畫仍包含更新既有 [ADR-0075〈MCP 設計原則〉](../adr/0075-agent-interface-layers.md#mcp-設計原則)與 [ADR-0068 的現行 RPC／MCP 分工](../adr/0068-remote-transport.md#分層與連線)，不開新 ADR；後者當時擬把「由 GUI declarations 產生 pipeline tools」改為「組裝 GUI RPC」。那兩篇連結供查後來的共通規則，不是此處舊 GUI 命令的規格。當時 L3 草稿從「分析步驟由呼叫者驅動」改成由 agent 選順序、在宣告點判斷。這沿用[分層討論中由誰選介入點的區分](2026-10-12-agent-interface-layers.md#討論中使用者的判斷與修正)；Fluxdep 的宣告點未留下程式介面。Fluxdep 被定為獨立、可選的跨實驗分析 app。當時用來概括做法的範例還包括獨立 RPC 取圖、可覆寫回圖預設，以及上述不開 context、以 finish 發布草稿、以 changes 列差量及下游失效的形狀；並非這些細節都成了現行共通規則。
 
 使用者另限制兩項推廣。長操作應先看 agent 能否影響進行中的結果；measure-gui Run 可查進度和提早停止，所以適合先回 token，而當時 fluxdep 的 auto-align 和 search 不需要。按依賴標過期只定成 fluxdep 行為，沒有列成普遍規則。第一版先做能力清單所需的命令與回覆，再依實際使用補功能。
 

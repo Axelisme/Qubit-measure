@@ -17,13 +17,13 @@ basis:
 
 ## 結論
 
-2026-10-22，使用者選擇讓 core 實驗、workflow 和 recipe 共用 experiment 層的 `Scope`。作者顯式傳入 scope，並用 `with` 或 `for` 決定子 scope 壽命，不依賴隱式的「目前 scope」。當日還區分根取消與下層交付；後續改了回傳及例外規則。查接替的停止語意及路徑，見 [ADR-0075〈顯式 Scope 與取消出口〉及〈路徑、選擇器與跨 process 投影〉](../adr/0075-agent-interface-layers.md)。
+2026-10-22，使用者選擇讓 core 實驗、workflow 和 recipe 共用 experiment 層的 `Scope`。作者顯式傳入 scope，並用 `with` 或 `for` 決定子 scope 壽命，不依賴隱式的「目前 scope」。這份紀錄仍保留 scope 由作者顯式傳入的取捨，不是舊 Scope API、停止回傳或路徑匹配的現行規格。根取消與下層交付的現行分界見 [ADR-0075〈顯式 Scope 與取消出口〉](../adr/0075-agent-interface-layers.md#顯式-scope-與取消出口)，路徑和消歧義見[〈路徑選擇器與跨 process 投影〉](../adr/0075-agent-interface-layers.md#路徑選擇器與跨-process-投影)。
 
 ## 為什麼改邊界
 
-[當日稍早的設計](2026-10-22-workflow-single-generator.md#後記2026-10-22)用 host 內部的樹管理 token，在 commit 時換 iteration token，並把最新登記的 child 當 active path。作者若 `continue` 跳過 commit，下一趟會繼承已停止的 token；直接把上層 token 傳給下層，也會無聲地繞過想要的 scope。Recipe 當時以例外停根腳本，workflow 卻在各 await 回 partial 到作者自己 return。
+當日稍早已定[子 token 繼承停止](2026-10-22-workflow-single-generator.md#後記2026-10-22)，由 host 管理 scope 樹。本篇的比較基準還在 commit 時換 iteration token，並把最新登記的 child 當 active path。作者若 `continue` 跳過 commit，下一趟會繼承已停止的 token；直接把上層 token 傳給下層，也會無聲地繞過想要的 scope。Recipe 當時以例外停根腳本，workflow 卻在各 await 回 partial 到作者自己 return。
 
-使用者要求 scope 有明確作用域。沒有選靠 commit 的副作用，因 `continue`、`break`、例外都可能繞過；也沒有選 `async with env.iteration()`，使用者認為一趟迴圈就用原生 `for` 表示較直覺。作者可用 `for item, iteration in zip(items, env.iterations())`，next 釋放上一趟，最後一趟在 generator close 時釋放；當日沒有記 caller 保留 generator 時，怎麼確保離開迴圈會 close；自訂範圍則用 `with env.scope(label) as s`。例如 helper 明收 `iteration`：`await run_t1(iteration, cfg)`。
+使用者要求 scope 有明確作用域。沒有選靠 commit 的副作用，因 `continue`、`break`、例外都可能繞過；也沒有選 `async with env.iteration()`，使用者認為一趟迴圈就用原生 `for` 表示較直覺。作者可用 `for item, iteration in zip(items, env.iterations())`，next 釋放上一趟，最後一趟在 generator close 時釋放；當日沒有記保留 generator 的 caller 責任，現行作法見 [Workflow〈顯式 Scope 與生命週期〉](../../lib/zcu_tools/experiment/workflows/README.md#顯式-scope-與生命週期)；自訂範圍則用 `with env.scope(label) as s`。例如 helper 明收 `iteration`：`await run_t1(iteration, cfg)`。
 
 ## 當時的 Scope 與交付
 
@@ -39,4 +39,6 @@ basis:
 
 ## 當時未決
 
-同層重名時 ambiguous 回覆的形狀未定。當日只記了各段命名，沒有列出全路徑的匹配與計數細節；基準中的六種 label 也未逐一列名。GUI 單次量測以 `run` 為根，當日設計視為 operation 層，error／partial 到此為止；待確認 `raise_if_error` 不變。預計將 lab 約 60 個 core.run 用腳本從 `stop=` 換成 `scope=`，不改實驗邏輯。依據見 frontmatter 所列的當日基準與未入庫工作檔；core 與前端的規則另見 [ADR-0069](../adr/0069-experiment-core-and-frontends.md)。
+同層重名時 ambiguous 回覆的形狀未定。當日只記了各段命名，沒有列出全路徑的匹配與計數細節；基準中的六種 label 也未逐一列名。GUI 單次量測以 `run` 為根，當日設計視為 operation 層，error／partial 到此為止；待確認 `raise_if_error` 不變。預計將 lab 約 60 個 core.run 用腳本從 `stop=` 換成 `scope=`，不改實驗邏輯。依據見 frontmatter 所列的當日基準與未入庫工作檔；現行前端何時發布回傳結果、何時傳播錯誤，見 [ADR-0069〈核心與前端〉](../adr/0069-experiment-core-and-frontends.md#核心與前端)，不是舊 `raise_if_error` 的查核結果。
+
+若查現行的 recipe 與 workflow 腳本，兩者共用的 Scope API 見 [Experiment〈Shared async script host〉](../../lib/zcu_tools/experiment/README.md#shared-async-script-host)；整次 workflow run 的[對外 operation](../adr/0062-experiment-workflow.md#一個-run-的-operation)和[每輪目錄](../adr/0062-experiment-workflow.md#iteration-目錄與保存責任)則由 ADR-0062 說明。

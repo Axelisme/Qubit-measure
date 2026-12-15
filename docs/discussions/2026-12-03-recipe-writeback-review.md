@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-2026-12-03，使用者選擇在需要 agent 判斷的寫回題中一起提供候選、當次 adapter 分析結果和圖路徑，首次回覆附 PNG。答案用 `selections` 逐筆採用或覆寫，未選者略過；回答本身不寫入，recipe 另交 GUI owner 提交。圖的保存位置後來另定，見[審查圖與正式存檔](2026-12-04-recipe-review-figures.md)。
+2026-12-03，使用者選擇在需要 agent 判斷的寫回題中一起提供候選、當次 adapter 分析結果和圖路徑，同一題首次送達時附 PNG。答案用 `selections` 逐筆採用或覆寫，未選者略過；回答本身不寫入，recipe 另交 GUI owner 提交。圖的保存位置後來另定，見[審查圖與正式存檔](2026-12-04-recipe-review-figures.md)。
 
 ## 為什麼問題要帶證據
 
@@ -24,6 +24,6 @@ Single fluxonium 模擬校準時，寫回題只列候選，agent 要另外查完
 
 ## 逐筆選擇與提交
 
-使用者要同一題能採用第一筆、改值採用第二筆、略過第三筆；參數值和 module Form 欄位都可覆寫。使用者傾向不相容舊邏輯，以減少維護負擔，因此沒保留完整 `items` 的舊答法。提交沿用既有 GUI owner：它 核對當下草稿，確認編輯後按 pane 順序寫入；保留已確認成功的項目和原錯誤。
+使用者要同一題能採用第一筆、改值採用第二筆、略過第三筆；參數值和 module Form 欄位都可覆寫。使用者傾向不相容舊邏輯，以減少維護負擔，因此沒保留完整 `items` 的舊答法。提交沿用既有 GUI owner；等答時草稿可繼續編輯，當下草稿如何驗證與寫入，見 [ADR-0075〈Captured writeback acceptance〉](../adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
 
-之後的[草稿工具裁定](2026-12-15-agent-draft-tools.md)保留在答案裡選擇兼覆寫，改了 module `edits` 的格式。查首次交付的證據欄位、答案範例與提交，見 [Measure MCP〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。
+之後的[草稿工具裁定〈寫回的 edits〉](2026-12-15-agent-draft-tools.md#寫回的-edits)只換 module 編輯格式，保留在同一題選擇兼覆寫。取圖與存圖的責任見 [ADR-0075〈Recipe 寫回審查圖〉](../adr/0075-agent-interface-layers.md#recipe-寫回審查圖)；查首次交付的證據欄位、單筆答案格式與提交，見 [Measure MCP〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。

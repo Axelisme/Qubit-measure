@@ -21,23 +21,23 @@ basis:
 
 ## 結論
 
-2026-12-05，使用者選擇讓 agent 只以檔案修改 parameters、library 與 aliases，再以 `context.reload` 驗證載入。三個 RPC 寫入方法退場；由角色建立 library 條目的方法改成唯讀 render。另將 `context.snapshot` 和 recipe overrides 的路徑改用陣列，不改檔案格式。當時只交付這兩件事，GUI 草稿另案，接在這次改動之上，後來改用[三個共用草稿工具](2026-12-15-agent-draft-tools.md)。
+2026-12-05，使用者選擇讓 agent 只以檔案修改 parameters、library 與 aliases，再以 `context.reload` 驗證載入。三個 RPC 寫入方法退場；由角色建立 library 條目的方法改成唯讀 render。另將 `context.snapshot` 和 recipe overrides 的路徑改用陣列，不改檔案格式。當時只交付這兩件事，GUI 草稿另案，接在這次改動之上，後來改用[三個共用草稿工具](2026-12-15-agent-draft-tools.md)；三類路徑的具體對照見該篇[〈路徑與編輯操作〉](2026-12-15-agent-draft-tools.md#路徑與編輯操作)。
 
-規則見 [ADR-0075〈Agent 編輯規則〉](../adr/0075-agent-interface-layers.md)；使用方式見 [Point 與全域檔案的 holder、revision 及 reload 流程](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)和 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
+規則見 [ADR-0075〈Agent 編輯規則〉](../adr/0075-agent-interface-layers.md#agent-編輯規則)；使用方式見 [Point 與全域檔案的 holder、revision 及 reload 流程](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)和 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
 
 ## 為什麼刪掉持久文件的 RPC 寫入
 
 Library 當時有兩條寫入路：走檔案再 reload，或走專用 RPC。`context.ml_edit` 和 `context.ml_create_from_role` 依 GUI 表單編碼定址。例如改 pulse 長度要寫 `["waveform","module","length"]`，library 檔卻存成 `waveform.length`；表單沒畫出的 module metadata 也不能定址。使用者在 [module metadata 討論](2026-12-05-module-metadata.md)認為這是瑕疵並先另案處理。處理時，使用者要求把同類介面一起檢查。
 
-以 `de076f548` 盤點，GUI remote 有 94 個方法：59 個 rpc、20 個 tool、15 個 internal。MCP 另有 28 個固定工具和約 48 個 recipe 工具，設定讀寫入口約 35 個。路徑有 canonical 陣列、logical 陣列、存檔形狀的點字串、整表四種；寫入有直接提交整檔或整批、改草稿、改草稿再 Apply 三種。
+以當時的 main `de076f548` 盤點，GUI remote 有 94 個方法：59 個 rpc、20 個 tool、15 個 internal。MCP 另有 28 個固定工具和約 48 個 recipe 工具，設定讀寫入口約 35 個。路徑有 canonical 陣列、logical 陣列、存檔形狀的點字串、整表四種；寫入有直接提交整檔或整批、改草稿、改草稿再 Apply 三種。
 
 2026-11-27 至 12-05 的 11 份 MCP 紀錄共 887 次呼叫。`context.set_parameter` 2 次，`context.aliases_set`、`context.ml_edit` 都是 0 次；`context.ml_list_roles` 1 次、`context.ml_create_from_role` 3 次、`context.snapshot` 82 次。這是混有 preview 和測試 session 的實測總和，改檔不會進這些紀錄；盤點表、原始呼叫與對話未入庫。
 
 第一版提案保留各組 RPC，只統一 `{path, value}`、`{path, select}`、`{path, command}`。Library 與寫回 module 用不帶包裝層的 Spec 路徑，草稿用 logical 路徑。使用者起初同意整理 library、寫回與 workflow，後來也納入 tab 讀取和路徑語法，原想五項同批。接著使用者改問能否減少工具。保留 RPC 即使統一路徑，也要維護另一條持久寫入路；草稿也寫成檔案則要新增壽命、revision 和人與 agent 的衝突處理。草稿寫入很少，recipe overrides 仍需要編輯格式；維持三組草稿介面也沒解決重複。使用者選持久文件只走檔案、草稿共用少量通用工具；持久文件與路徑小而獨立，先交付；較大的草稿工具另批接手。
 
-這使 `context.set_parameter`、`context.aliases_set`、`context.ml_edit` 得以移除。沒有讓 `ml_create_from_role` 繼續寫入，否則 library 仍有第二個入口。這延續 [ADR-0081〈Agent 直接讀寫檔案〉](../adr/0081-point-data-disk-sync.md)的 2026-10-23 方向；那次還保留 RPC 寫入。也保留 [ADR-0065〈Library 與 Inspect〉](../adr/0065-cfg-editing.md)的分工：GUI 用生成表單，agent 走自己的入口，兩者改同一份 Spec。
+這使 `context.set_parameter`、`context.aliases_set`、`context.ml_edit` 得以移除。沒有讓 `ml_create_from_role` 繼續寫入，否則 library 仍有第二個入口。這延續 [ADR-0081〈Agent 直接讀寫檔案〉](../adr/0081-point-data-disk-sync.md#agent-直接讀寫檔案)的 2026-10-23 方向；連結說明現行檔案與 reload 契約，並不列那次仍保留的 RPC 寫入方法。也保留 [ADR-0065〈Library 與 Inspect〉](../adr/0065-cfg-editing.md#library-與-inspect)的分工：GUI 用生成表單，agent 走自己的入口，兩者改同一份 Spec。
 
-當天推翻了 [module metadata 討論](2026-12-05-module-metadata.md)對「只用檔案改 metadata」的否決：原理由仍成立，能否編輯不該取決於 GUI 有沒有畫出欄位；現在所有欄位一律走檔案，因此為 `ml_edit` 加的 metadata 路徑程式也隨它移除。這也沿用 [ADR-0075〈不遷就 GUI 的操作方式〉](../adr/0075-agent-interface-layers.md)與〈先做簡單設計，再按需加法〉的取捨。
+當天推翻了早先對「只用檔案改 metadata」的否決，見 [module metadata 討論的後記](2026-12-05-module-metadata.md#後記)：原理由仍成立，能否編輯不該取決於 GUI 有沒有畫出欄位；現在所有欄位一律走檔案，因此為 `ml_edit` 加的 metadata 路徑程式也隨它移除。這也沿用 [ADR-0075〈不遷就 GUI 的操作方式〉](../adr/0075-agent-interface-layers.md#不遷就-gui-的操作方式)與[〈先做簡單設計再按需加法〉](../adr/0075-agent-interface-layers.md#先做簡單設計再按需加法)的取捨。
 
 ## 為什麼路徑改陣列
 
@@ -49,7 +49,7 @@ Library 當時有兩條寫入路：走檔案再 reload，或走專用 RPC。`con
 
 ## Render 怎麼回範本
 
-`context.ml_render_role(role_id)` 取代建立並寫入的入口。使用者選讓不完整範本也回已有內容，而不是只允許合法 Spec。若只有錯誤，agent 得從錯誤訊息重建空白範本。最後回 `{kind, partition, default_name, content, errors}`；缺欄位用存檔形狀的陣列路徑，例如 `{"path":["tones"],"message":"Field required"}`。當時流程由 agent 補齊內容，按分組寫進 `library.yaml`，再 reload。
+`context.ml_render_role(role_id)` 取代建立並寫入的入口。使用者選讓不完整範本也回已有內容，而不是只允許合法 Spec。若只有錯誤，agent 得從錯誤訊息重建空白範本。當時定錯誤用存檔形狀的陣列路徑，不用 GUI 表單路徑。例如缺欄位時以 `path: ["tones"]` 定位 `Field required`。回覆欄位、補值後寫入 library 與 reload 的做法見 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
 
 `partition` 是後加的。只在文件列 family 對應的話，agent 要從 type tag 推出應放 `pulses`、`readout`、`reset`、`gates` 或 `waveforms`；推錯到 reload 才報 `Wrong module family for partition`。使用者同意先回欄位，也表示日後預計移除分組。落地前審查發現，model 先驗失敗就不再驗 choice，可能漏列無效的 arb asset。該驗證與 GUI New 共用，當時不改；reload 仍會報錯與路徑。
 

@@ -7,10 +7,9 @@ related:
   - docs/adr/0062-experiment-workflow.md
   - docs/adr/0063-persistence-ownership.md
   - docs/adr/0072-module-boundaries.md
-  - docs/adr/0073-measure-form-derivation.md
   - docs/discussions/2026-10-21-three-role-protocol.md
   - docs/discussions/2026-10-21-recipe-interface-redesign.md
-  - lib/zcu_tools/gui/app/workflows/README.md
+  - lib/zcu_tools/gui/app/measure/README.md
   - zcu_lab/workflows/README.md
 basis:
   - "repo@2a8a67b71：workflows 為獨立 app（scripts/run_workflows_gui.py），coherence_fluxdep 約 2,000 行，workflows/common/acquire.py 五個 run_* 自建 pulse sequence"
@@ -21,15 +20,15 @@ basis:
 
 ## 結論
 
-2026-10-21，使用者選擇讓 measure-gui 承載 workflow，兩者共用程序、session、RUN lease 與 MCP server。Workflow 仍由 Engine 跑實驗，不改走 measure tab；recipe 則是操作 GUI tab 的腳本。Workflow 專用 acquisition helper 留在用到的實驗目錄。這次的承載分工留下來；當時的 helper 位置、舊 launcher、Wait／Ask／Signal 和 Pause／Resume 後來都被取代。接替方式見[後記](#後記)。
+2026-10-21，使用者選擇讓 measure-gui 承載 workflow，兩者在同一 GUI 程序共用 session 和 RUN lease，也由同一套 Measure MCP 入口操作，不是把 MCP server 搬進 GUI 程序。Workflow 仍由 Engine 跑實驗，不改走 measure tab。Workflow 專用 acquisition helper 留在用到的實驗目錄。這次的承載分工留下來；當時的 helper 位置、舊 launcher、Wait／Ask／Signal 和 Pause／Resume 後來都被取代。接替方式見[後記](#後記)。
 
 ## 為什麼嵌入，不改用 tab 跑步驟
 
 當時 adapter、startup、recipe、workflow step 和 Notebook 五種定義形狀相近；adapter Form、workflow step 與 Notebook 各組一份 cfg。獨立 workflows app 和 measure-gui 各有 GUI、MCP 和 live 圖。Workflow 的 `acquire.py` 重寫 core 的 pulse sequence，兩邊的脈衝未保證相同。
 
-獨立 app 的實質好處是 Engine 的 run 語意與無頭執行，不必靠程序隔離維持。嵌入既有可嵌入的 `WorkflowWindow` 可以合併入口，同時保留一 run 一 operation、當時的 Pause／Resume、tunables revision、records 與無人值守。使用者也選留下 `run_workflows_gui.py` 作無頭或備用入口。當時認為程序隔離只在兩個 GUI 同時操作同一台硬體時有意義。嵌入仍有重複 cfg 與兩套圖。若讓步驟走 measure tab，則能共用 cfg、圖和 MCP，但會把無人值守綁到 tab 與 session，Engine 也得改寫，原有執行責任只剩 Pause／Resume。只用 Form 組 cfg 不解決兩個 app 並存。
+獨立 app 的實質好處是 Engine 的 run 語意與無頭執行，不必靠程序隔離維持。嵌入既有可嵌入的 `WorkflowWindow` 可以合併入口，同時保留每個 workflow run 對外用一個 operation 追蹤（不是每次取數的 operation）、當時的 Pause／Resume、tunables revision、records 與無人值守。使用者也選留下 `run_workflows_gui.py` 作無頭或備用入口。當時認為程序隔離只在兩個 GUI 同時操作同一台硬體時有意義。嵌入仍有重複 cfg 與兩套圖。若讓步驟走 measure tab，則能共用 cfg、圖和 MCP，但會把無人值守綁到 tab 與 session，Engine 也得改寫，原有執行責任只剩 Pause／Resume。只用 Form 組 cfg 不解決兩個 app 並存。
 
-使用者說 workflow 原有自己的語法，是為了 UI 即時累積資訊，並容許人和 agent 中途介入。這次要統一作者與操作員的慣例，而不是合併所有能力。Recipe 可以開多個 tab、串多個實驗；workflow 使用自己的 runtime，不能把 L1 的 tab 操作與 L3 的 runtime 硬合成 ctx／session／env 共用物件。兩邊都用 pydantic `FormModel` 宣告輸入；當時共用的[三角色協定](2026-10-21-three-role-protocol.md)後來已退役。
+使用者說 workflow 原有自己的語法，是為了 UI 即時累積資訊，並容許人和 agent 中途介入。這次要統一作者與操作員的慣例，而不是合併所有能力。[Recipe 的多 tab 設計](2026-10-21-recipe-interface-redesign.md#為什麼重做宣告)是另一個入口；workflow 使用自己的 runtime，不能把 L1 的 tab 操作與 L3 的 runtime 硬合成 ctx／session／env 共用物件。兩邊都用 pydantic `FormModel` 宣告輸入；當時共用的[三角色協定](2026-10-21-three-role-protocol.md)後來已退役。
 
 ## 為什麼 helper 跟實驗放在一起
 
@@ -51,10 +50,10 @@ basis:
 - 共用 RUN lease 如何對接 `global_run_active`，以及合併的 MCP status 如何報 tab operation 和 workflow run，當時未定。
 - Ask 進 paused 的呈現和答覆控件，以及是否將五個 `run_*` 的 provenance／evidence 樣板抽成 workflow 內部 helper，當時未定。
 
-執行語意見上列 ADR，保存權威的分工見 [ADR-0063](../adr/0063-persistence-ownership.md)。原型的 parity 與搬遷估計來自以基準 commit 為底的未入庫研究檔。當時預定實作時更新 ADR-0075 的定位段與 ADR-0062 的 effect 段。
+現行宿主和共用 gate 見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)，workflow status 回覆見 [Measure MCP〈Workflow tools〉](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools)。現行文件沒有記舊 `global_run_active` 的去向。多 tab 容器、切換按鈕與 Ask 子頁的取捨見 [ADR-0067〈Workflow 嵌入 Measure〉](../adr/0067-gui-application.md#workflow-嵌入-measure)。保存 owner 見 [ADR-0063〈保存目的與 owner〉](../adr/0063-persistence-ownership.md#保存目的與-owner)；每輪目錄和作者的保存責任見 [ADR-0062〈Iteration 目錄與保存責任〉](../adr/0062-experiment-workflow.md#iteration-目錄與保存責任)。原型的 parity 與搬遷估計來自以基準 commit 為底的未入庫研究檔。當時預定實作時更新 ADR-0075 的定位段與 ADR-0062 的 effect 段。
 
 ## 後記
 
-- 同日另裁定移除獨立 workflow GUI／MCP 與 launcher；無頭命令由 measure facet 提供。見 [ADR-0068〈Workflow 使用同一 measure owner〉](../adr/0068-remote-transport.md)。
-- 當時把 helper 放在實驗目錄的做法被取代：專屬 helper 移回各 workflow，共用的放 `zcu_lab/workflows/common/`。見 [ADR-0072〈使用者元件與模擬環境的放置〉](../adr/0072-module-boundaries.md)列出的 11-01 依據。
-- 腳本改用原生 async；停止後不再有 Pause／Resume 的重跑介面。見 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md)和 [ADR-0062 的 workflow 執行契約](../adr/0062-experiment-workflow.md)。
+- 同日另裁定移除獨立 workflow GUI／MCP 與 launcher；無頭命令由 measure facet 提供。見 [ADR-0068〈Workflow 使用同一 measure owner〉](../adr/0068-remote-transport.md#workflow-使用同一-measure-owner)。
+- 當時把 helper 放在實驗目錄的做法被取代：專屬 helper 移回各 workflow，共用的放 `zcu_lab/workflows/common/`。11-01 的搬遷依據見 [ADR-0072〈使用者元件與模擬環境的放置〉](../adr/0072-module-boundaries.md#使用者元件與模擬環境的放置)末段；共用 T1 helper 的現行位置和用法見 [lab workflow README〈撰寫 async workflow〉](../../zcu_lab/workflows/README.md#撰寫-async-workflow)。
+- 舊三角色協定與 Pause／Resume 已退役，接替方式見 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md#async-協作與控制命令)和 [ADR-0062〈問題與決策〉](../adr/0062-experiment-workflow.md#問題與決策)。

@@ -13,7 +13,7 @@ basis:
 
 ## 結論
 
-2026-11-20，使用者為首版選七個 two-qubit recipe，每個實驗一個工具，每次一輪，下一輪仍由 agent 看結果決定。名字沿用 `two_qubit_` 前綴。使用者也移除共通基底裡的 `target` 和 `reuse_tab_id`，讓作者按需宣告。現行輸入分工見 [ADR-0075〈Agent 介入點〉](../adr/0075-agent-interface-layers.md)。
+2026-11-20，使用者為首版選七個 two-qubit recipe，每個實驗一個工具，每次一輪，下一輪仍由 agent 看結果決定。名字沿用 `two_qubit_` 前綴。使用者也移除共通基底裡的 `target` 和 `reuse_tab_id`，讓作者按需宣告。現行輸入分工及當時移除兩欄的依據見 [ADR-0075〈Agent 介入點〉](../adr/0075-agent-interface-layers.md#agent-介入點)。
 
 ## 為什麼先做七個單輪 recipe
 
@@ -25,7 +25,7 @@ basis:
 
 ## 角色由 recipe 宣告
 
-原共通 `RecipeInputs.target` 只是一個字串，two-qubit Reset 卻要在同一個 tab 選 `f1`、`f2`、`coupler`、`mux`。本來就是 recipe 將 alias 對照表傳給 `open_tab`，框架不讀 `inputs.target`，所以沿用 [overrides 的作者宣告先例](2026-11-20-logical-cfg-paths-and-overrides.md)。單目標維持字串，two-qubit 可用 `target: {"f1": "Q3", "f2": "Q5", "coupler": "C0", "mux": "MUX2"}`；未填或 null 的角色沿用全域 alias。既有 43 個 recipe 加宣告，輸入 schema 不變。
+原共通 `RecipeInputs.target` 只是一個字串，two-qubit Reset 卻要在同一個 tab 選 `f1`、`f2`、`coupler`、`mux`。本來就是 recipe 將 alias 對照表傳給 `open_tab`，框架不讀 `inputs.target`，所以沿用 [overrides 的作者宣告先例](2026-11-20-logical-cfg-paths-and-overrides.md#當時選定的-tab-與-override-契約)。單目標維持字串，two-qubit 可用 `target: {"f1": "Q3", "f2": "Q5", "coupler": "C0", "mux": "MUX2"}`；未填或 null 的角色沿用全域 alias。既有 43 個 recipe 加宣告，輸入 schema 不變。
 
 若另加 `roles`，schema 還會留下無用的 `target`；若只用全域 alias，每次換目標都要先改全域設定。使用者追問原基底內容，得到 `target`、`reuse_tab_id` 和共通驗證、略值規則的答覆。基準版 `RecipeInputs` 拒絕未知欄位和非有限數值；實驗欄位省略用 KEEP 保留 Form 值、null 則清空或停用可空欄位。兩個開 tab 欄位例外：略過或填 null 時使用全域 aliases 或開新 tab。Agent 原建議保留各處傳法一致的 `reuse_tab_id`，使用者要求也移出；需要重用的 recipe 可自行宣告。
 
@@ -33,4 +33,4 @@ basis:
 
 使用者選 `two_qubit_` 加實驗 key 末段，例如 `two_qubit_rb_heralded`。前綴避免日後和單 qubit 的 `rb` 撞名。保存靠 tag 辨認實驗，改工具名只改宣告和文件。若先定整批 two-qubit 命名，會把尚未安排的工作拉進首版；若等排程，又會耽誤 CZ 重做。當時留待命名工作一起核對，也未定跨實驗的自動決策。
 
-選用的實驗入口見 [Two-qubit 實驗清單](../../zcu_lab/v2/README.md#two-qubit-實驗清單)；43 個 recipe 的數量依基準版 `zcu_lab/recipes/__init__.py`；overrides 討論的 42 個用的是不同基準。上文角色名稱是當時輸入，現行例子查 [Measure MCP〈共用輸入與自訂步驟〉](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)。
+現行工具名稱與實驗對照見 [Two-qubit recipe guide](../../zcu_lab/recipes/two-qubit-guide.md)，含兩個已改用 `heralded_` 前綴的入口；[Two-qubit registry 清單](../../zcu_lab/v2/README.md#two-qubit-實驗清單)只列 `two_qubit/`；另查 [heralded 入口及舊 Native tag](../../zcu_lab/v2/heralded/README.md#開新-tab-與載入搬移前的結果)。兩表都不是首版 recipe 名單。43 個 recipe 的數量依基準版 `zcu_lab/recipes/__init__.py`；overrides 討論的 42 個用的是不同基準。上文角色名稱是當時輸入，現行多角色 JSON 見 [Two-qubit guide〈Shared inputs〉](../../zcu_lab/recipes/two-qubit-guide.md#shared-inputs)，框架共通的輸入與重用條件見 [Measure MCP〈共用輸入與自訂步驟〉](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)。

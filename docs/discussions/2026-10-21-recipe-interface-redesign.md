@@ -6,7 +6,6 @@ related:
   - docs/adr/0075-agent-interface-layers.md
   - docs/adr/0068-remote-transport.md
   - docs/adr/0072-module-boundaries.md
-  - docs/adr/0073-measure-form-derivation.md
   - docs/discussions/2026-10-16-recipe-workflow-yield-vs-async.md
   - docs/discussions/2026-10-21-three-role-protocol.md
   - zcu_lab/recipes/README.md
@@ -20,7 +19,7 @@ basis:
 
 ## 結論
 
-2026-10-21，使用者把 recipe 定位為操作 GUI tab 的腳本，不再限制輸入少或只跑一次實驗。作者可以串多個 tab；輸入從作者的型別宣告產生，回覆報告也由作者定義。當時選擇把 Wait／Ask generator 驅動與 GUI 便利層分開，避免引擎理解實驗。Generator 作者介面後來由 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md)的 coroutine 取代；同篇〈Agent 介入點〉保存 recipe 的定位與作者宣告輸入的分工。
+2026-10-21，使用者把 recipe 定位為操作 GUI tab 的腳本，不再限制輸入少或只跑一次實驗。作者可以串多個 tab；輸入從作者的型別宣告產生，回覆報告也由作者定義。當時選擇把 Wait／Ask generator 驅動與 GUI 便利層分開，避免引擎理解實驗。Generator 作者介面後來由 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md#async-協作與控制命令)的 coroutine 取代；同篇[〈Agent 介入點〉](../adr/0075-agent-interface-layers.md#agent-介入點)說明定位與分工。
 
 ## 為什麼重做宣告
 
@@ -34,7 +33,7 @@ basis:
 | 欄位型別 | 作者用 `str`、`int`、`float`、`Literal`，只對 recipe 自有語意加約束；不用 `NonBlank` 等別名重驗 Form 已驗的 ref 或 expts。 |
 | 選填欄位 | 採 `T \| None`，None 保留 GUI 值。清空沒有需求，必要時走 L1；`Given[T]` 的 MISSING／None／有值三態會滲入 helper 型別，留待需求再加。`model_fields_set` 加 `set_given` 或 `given()` 也不採用，使用者想要一行明寫一個欄位。 |
 | Overrides | 不放在含 `target`、`reuse_tab_id` 的框架基底；各欄位的意義由作者定。便利層供應 `FieldEdit`、`tab.apply`，輸入不設框架基底，不用者可不宣告。當時 value 用不加 tag 的 `{"expr": ...}`、`{"library": ...}` 或 `{"inline": ...}`；只有要把 recipe inputs 畫成 GUI 時才考慮 tagged envelope。 |
-| 註冊 | `@recipe(name, description)` 比照 `@workflow`，不再另寫 `DEFINITION = RecipeDefinition(...)`；`RECIPES` 仍是顯式清單。去掉只供 `recipe_guide` 用的 adapter 參數，因多 tab 不能用單一 adapter 代表，改按 adapter 名查 guide。 |
+| 註冊 | `@recipe(name, description)` 比照 `@workflow`，不再另寫 `DEFINITION = RecipeDefinition(...)`；沿用[顯式註冊](../../zcu_lab/recipes/README.md#宣告與註冊)。去掉只供 `recipe_guide` 用的 adapter 參數，因多 tab 不能用單一 adapter 代表；[指南查詢](../../lib/zcu_tools/mcp/measure/README.md#setup-工具)改以 adapter 為單位。 |
 | 回覆 | 作者回傳小型 report model；引擎用 `RecipeOutcome(status, report, runs)` 包裝，依 generator 的結束方式定 status。不再宣告 `summary_parameters`、`summary_estimates`。 |
 
 ## 驅動與便利層
@@ -66,4 +65,6 @@ Agent 看到的是 Ask 的問題及作者回傳的 report。`ask_writeback()` �
 
 ## 當時未決
 
-當時預計多 tab 回覆按序列 tab、adapter、run_id，status 顯示目前在第幾個 tab。預設 status/report/runs 與 `status(execution, detail="full")` 的細節切分，要等 mux 使用測試；同一次測試要整理七個 mux recipe 的具名參數與推導。第一版不提供 `session.context.write(...)` 寫 proposal 外的值。基準行數和草圖來自 frontmatter 所列的未入庫研究檔。
+現行 lab 的輸入基底與報告欄位見 [Recipe〈宣告與註冊〉](../../zcu_lab/recipes/README.md#宣告與註冊)，helper 和 KEEP／null 見[〈作者可呼叫的操作〉](../../zcu_lab/recipes/README.md#作者可呼叫的操作)；框架入口、override 形狀與完整狀態另見 [Measure MCP〈共用輸入與自訂步驟〉](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)及[〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
+
+當時預計多 tab 回覆按序列 tab、adapter、run_id，status 顯示目前在第幾個 tab。預設 status/report/runs 與 `status(execution, detail="full")` 的細節切分，要等 mux 使用測試；同一次測試要整理七個 mux recipe 的具名參數與推導。第一版不提供 `session.context.write(...)` 寫 proposal 外的值。基準行數和草圖來自 frontmatter 所列的未入庫研究檔。作者宣告的後續取捨分見 [11-20 的 overrides](2026-11-20-logical-cfg-paths-and-overrides.md#當時選定的-tab-與-override-契約)與 [two-qubit 開 tab 欄位](2026-11-20-two-qubit-recipes.md#角色由-recipe-宣告)。
