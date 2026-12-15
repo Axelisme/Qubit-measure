@@ -88,6 +88,8 @@ Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空�
 
 ### 搜尋、版本與繪圖
 
+J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，`sample_f` 和 `r_f` 留空也能按 Search。加入 Mirror 時須填 `sample_f`，加入 Red 或 Blue sideband 時須填 `r_f`。
+
 `gui.app.fluxdep.database.read_fluxdep_database_info` 讀 search HDF5 的 ranges、參數表與 energies 維度。它不讀 energy values，也不建 search cache。這是 app 專用的 metadata reader，不是通用 datafile 容器，見 [ADR-0080](../../../../../docs/adr/0080-datafile-generic-container.md)。
 
 [`FluxDepState`](state.py) 持有譜集合和 alignment → points → Filter → fit 的版本依賴。上游重新發布時保留 fit 並標為過期。`controller.Controller.set_fit_params` 完整替換資料庫、bounds、transitions、`r_f` 與 `sample_f` 時則清除 fit。`Controller`、[`FitService`](services/fit.py) 與 `FluxDepState` 傳遞 `analysis.fluxdep.search.ParamBounds`，其中 `EJ`、`EC`、`EL` 各有一組 GHz 上下限。Show 顯示過期結果與原因。過期結果的參數無法匯出。

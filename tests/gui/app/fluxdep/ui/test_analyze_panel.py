@@ -27,11 +27,12 @@ from PyQt6.QtWidgets import (
     QTabWidget,
     QToolBar,
 )
-from zcu_tools.analysis.fluxdep.models import TransitionDict
+from zcu_tools.analysis.fluxdep.models import PointsData, TransitionDict
 from zcu_tools.analysis.fluxdep.search import ParamBounds
+from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.search import FluxDepSearchRuntime
-from zcu_tools.gui.app.fluxdep.state import FitState, FluxDepState
+from zcu_tools.gui.app.fluxdep.state import FitState, FluxDepState, SpectrumEntry
 from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
 from zcu_tools.gui.app.fluxdep.ui.transitions_form import TransitionsForm
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
@@ -97,7 +98,7 @@ def test_published_fit_inputs_reach_search_and_show(
             transitions = form.get_transitions()
             assert transitions.get("transitions") == [(0, 1)]
             assert not transitions.get("mirror"), (
-                "Search and Show must not retain default mirror transitions"
+                "Search and Show must not add unpublished mirror transitions"
             )
     finally:
         if widget is not None:
@@ -556,10 +557,6 @@ def test_bounds_preset_names_the_preset_the_bounds_match(panel, search_database_
 
 def _unlock_search(ctrl: Controller) -> None:
     """Add one sampled spectrum and publish its Filter, which unlocks Search."""
-    from zcu_tools.analysis.fluxdep.models import PointsData
-    from zcu_tools.analysis.spectrum import SpectrumData
-    from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
-
     fx = np.linspace(0.0, 0.5, 6)
     raw = SpectrumData(
         dev_values=fx,
@@ -620,11 +617,6 @@ def test_show_tab_has_display_tools(panel):
 
 
 def test_auto_limits_match_visualizer(panel, qapp):
-    import numpy as np
-    from zcu_tools.analysis.fluxdep.models import PointsData
-    from zcu_tools.analysis.spectrum import SpectrumData
-    from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
-
     w, ctrl = panel
     fx = np.linspace(0.0, 0.5, 6)
     fr = np.linspace(4.0, 6.0, 5)
@@ -711,10 +703,24 @@ def test_search_waits_for_a_needed_frequency_and_keeps_the_result(
         widget.deleteLater()
 
 
-def test_freq_fields_are_blank_by_default(panel):
-    w, _ = panel
+def test_search_is_enabled_with_default_transitions_and_blank_frequencies(
+    panel, tmp_path
+):
+    widget, ctrl = panel
+    _unlock_search(ctrl)
+    database = _ranked_database(tmp_path)
+    widget.resize(1200, 800)
+    widget.show()
+    driver = ComponentDriver(widget)
+    driver.click(object_name="fluxdep.fit.stage.search")
+    driver.screenshot(tmp_path / "search-defaults.png")
+
+    driver.enter_text(object_name="fluxdep.fit.search_db", value=database, commit=False)
+    driver.screenshot(tmp_path / "search-defaults-with-database.png")
+    assert driver.observe(object_name="fluxdep.fit.search_db").text == database
     for field in ("r_f", "sample_f"):
-        assert named(w, QLineEdit, f"fluxdep.fit.{field}").text() == ""
+        assert driver.observe(object_name=f"fluxdep.fit.{field}").text == ""
+    assert driver.observe(object_name="fluxdep.fit.search").enabled
 
 
 @pytest.mark.parametrize("usable", [False, True])
@@ -754,10 +760,6 @@ def test_filter_skips_completed_empty_spectra(qapp, spectrum_hdf5, usable):
 
 
 def test_edit_attaches_selector_when_points_exist(qapp):
-    import numpy as np
-    from zcu_tools.analysis.fluxdep.models import PointsData
-    from zcu_tools.analysis.spectrum import SpectrumData
-    from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
     from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 
     st = FluxDepState()
@@ -803,10 +805,11 @@ def _ranked_database(tmp_path) -> str:
 
     path = tmp_path / "ranked.h5"
     grid = np.linspace(0.0, 0.5, 9)
-    energies = np.zeros((2, 9, 3))
+    energies = np.zeros((2, 9, 4))
     for i in range(2):
         energies[i, :, 1] = (i + 1) * (1 + grid)
         energies[i, :, 2] = (i + 1) * (2 + grid)
+        energies[i, :, 3] = (i + 1) * (3 + grid)
     with h5py.File(path, "w") as database:
         database.create_dataset("fluxs", data=grid)
         database.create_dataset("params", data=[[3.0, 0.8, 0.5], [4.0, 1.1, 0.6]])
@@ -817,8 +820,6 @@ def _ranked_database(tmp_path) -> str:
 def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
     qapp, tmp_path
 ):
-    from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
-
     runner = BackgroundRunner()
     ctrl = Controller(
         FluxDepState(),
