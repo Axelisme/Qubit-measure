@@ -10,7 +10,7 @@ related:
   - docs/discussions/2026-10-18-direct-integration.md
   - docs/discussions/2026-10-18-readout-discrete-sums.md
   - docs/discussions/2026-10-18-planner-evidence-and-overhead.md
-  - docs/adr/draft/simulation-environments.md
+  - docs/adr/0097-simulation-environment.md
   - docs/discussions/2026-10-15-offline-propagator-library.md
 basis:
   - "repo@e7f32506c：prototype 量測用的 measure-simulation-environment 06 lane commit"
@@ -24,7 +24,7 @@ basis:
 
 2026-10-16，使用者同意 FTF 以快速算法作預設，把不變的每點演化從 reps 和 rounds 的重複工作中移出，再按統計生成 shots 的結果。序列採 runtime 分段分派與可重用的傳播子，刪除[不能服務含耗散請求的離線 U 表](2026-10-15-offline-propagator-library.md)和按輸入 density 命中的 exact record。第一批選 Numba，不做 GPU、Rust 或 process pool。使用者採用了規劃，也明確要求先別開工。
 
-原案的動態 ready queue 同日改為依 kernel 的 A 階段先算傳播子及波次排程。後來又調整了固定重用門檻、RWA 的位置及 prepare／replay 的做法；下文是早期比較，不是現行決策圖。當時要求把快速算法、離線表移除與重算式 replay 寫入 ADR。[模擬環境草稿〈分段引擎與 debug capture〉](../adr/draft/simulation-environments.md#分段引擎與-debug-capture)記錄如何接替早期 prepare／replay，[Evolution README〈Decision graph〉](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)可查現行路由。
+原案的動態 ready queue 同日改為依 kernel 的 A 階段先算傳播子及波次排程。後來又調整了固定重用門檻、RWA 的位置及 prepare／replay 的做法；下文是早期比較，不是現行決策圖。當時要求把快速算法、離線表移除與重算式 replay 寫入 ADR。[ADR-0097〈Debug 接線〉](../adr/0097-simulation-environment.md#debug-接線)說明何以讀取實際執行的 dump，不再重算 replay，[Evolution README〈Decision graph〉](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)可查現行路由。
 
 <a id="問題"></a>
 
