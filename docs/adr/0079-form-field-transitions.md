@@ -13,7 +13,7 @@ Qt 和 remote 操作同一份 headless 草稿。開關 editor 不提交、不重
 
 `gui.form` 管 input、狀態、description、驗證及安裝；`gui.widgets.form` 只依 description 呈現，保留尚未解析的本地文字。宿主接受 editor 內容前必須擋下本地文字錯誤，只取目前有效的 result，不拿 preview 或較早有效值代替。這是 editor 提交的前提，不規定宿主的其他 admission 檢查何時執行。宿主不另建 evaluator、validator 或 codec；尚未接受的本地文字錯誤不能進 remote 的草稿診斷。Engine revision 及何時接受 workflow 草稿另見 [ADR-0062](0062-experiment-workflow.md#表單-input-與-engine-普通值)。
 
-每欄最多一個 converter 處理所有目標選項；沒有 converter 時，model 選項只改 selection，保留原 branch 與 input；純量選項則寫入選中的值。修改資料的 command 只可替換掛載欄位及其後代。Core 確認作用範圍及合法結構後一次安裝並通知。宣告者負責來源、繼承或換算，不直接寫 state、操作 UI 或發通知。這使同一欄的行為不因呼叫者變更，也不必讓 Core 認得 Sweep 或 module。公開接縫見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)。
+每欄最多一個 converter 處理所有目標選項；沒有 converter 時，model 選項只改 selection，保留原 branch 與 input；純量選項則寫入選中的值，例如 `choices` 選到另一個字串時就寫入該字串。修改資料的 command 只可替換掛載欄位及其後代。Core 確認作用範圍及合法結構後一次安裝並通知。宣告者負責來源、繼承或換算，不直接寫 state、操作 UI 或發通知。這使同一欄的行為不因呼叫者變更，也不必讓 Core 認得 Sweep 或 module。公開接縫見 [Form Core README 的 `InputConverter` 與 `OptionCommand`](../../lib/zcu_tools/gui/form/README.md)。
 
 **依據。** 使用者 2026-10-15 同意[共用單層 description](retired/pydantic-form-tool.md#consumer-與版本邊界)，使用方按需展開，不各自重建遞迴 schema。2026-10-16 裁定由宿主決定提交。10-18 裁定沒有 converter 就維持子表單，command 不可向上改父層。
 
@@ -27,7 +27,7 @@ Write 覆寫 typed path 指定的完整 raw 子樹，清除該處及下層的選
 
 Core 對 Qt、MCP 和 RPC 強制同一唯讀規則。接受同值寫入，拒絕改值；整棵替換或批次不能繞過。唯讀只作用於宣告的子樹，不往上限制 library selector。Module 整棵唯讀時則不能換 ref／inline。生成器投影 `FieldMeta`，不靠單值 Literal；不另設 selector-only 或強制 inline 是 designer 的實作選擇，不是使用者裁定。
 
-**依據。** 使用者 2026-10-19 裁定一律使用子樹唯讀，同值不報錯。通用宣告見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)，ref／inline 示例見 [Form adapter 的唯讀宣告](../../lib/zcu_tools/gui/form_adapter/README.md)。Wire 錯誤欄位見 [Measure remote 的 Form error 投影](../../lib/zcu_tools/gui/app/measure/remote/form_errors.py)。
+**依據。** 使用者 2026-10-19 裁定一律使用子樹唯讀，同值不報錯。通用宣告見 [Form Core README 的唯讀檢查](../../lib/zcu_tools/gui/form/README.md)，生成的 ref／inline 判準見 [Form adapter 的 `Display`／`FieldMeta` 唯讀宣告](../../lib/zcu_tools/gui/form_adapter/README.md)。Wire 錯誤欄位見 [Measure remote 的 Form error 投影](../../lib/zcu_tools/gui/app/measure/remote/form_errors.py)。
 
 ### 原始草稿、求值與失敗
 
@@ -41,13 +41,13 @@ Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整�
 
 ### 共用 inline 政策
 
-使用者 2026-10-18 裁定 `gui.form_adapter` 的 module 切換按同名、同可編輯 Form 型別繼承 raw，其餘用目標初值。這樣不必維護來源／目標配對表，亦不為每個實驗另寫規則。一般生成 tagged-model union 沿用同一規則，是 designer 2026-10-29 代裁，使用者未覆核。宣告者可覆寫通用 converter；Core 不自行補 defaults。明確的 Convert to inline 複製固定 library Spec，不重讀 live library。本文沒有記這項複製規則的裁定者或日期。繼承、同型及 ref／inline 的例子見 [Form adapter README](../../lib/zcu_tools/gui/form_adapter/README.md)。
+使用者 2026-10-18 裁定 `gui.form_adapter` 的 module 切換按同名、同可編輯 Form 型別繼承 raw，其餘用目標初值。這樣不必維護來源／目標配對表，亦不為每個實驗另寫規則。一般生成 tagged-model union 沿用同一規則，是 designer 2026-10-29 代裁，使用者未覆核。宣告者可覆寫通用 converter；Core 不自行補 defaults。明確的 Convert to inline 複製固定 library Spec，不重讀 live library。早期取捨見[退役 Form 提案〈選項指令〉](retired/pydantic-form-tool.md#選項指令)；本文沒有記這項複製規則的裁定者或日期。繼承、同型判準及 ref／inline 見 [Form adapter README 的 module 切換](../../lib/zcu_tools/gui/form_adapter/README.md)。
 
 使用者 2026-10-29 裁定 Sweep 的普通切換在座標和採樣兩個維度都可換算。生成器只在必要值都是有效 direct 數字時換算；不適用或失敗就整次退回 raw 繼承。明確 Sweep command 可求值參與欄位，成功才一次寫入 direct 值，失敗保留原稿。Qt 和 MCP 讀共用投影，不另算有效端點。見[生成器的 Sweep 表示](../../lib/zcu_tools/gui/form_adapter/README.md#sweep-表示)。
 
 ### 保存與還原
 
-`FormInput` 存 raw 與明確 selection overrides，不另存版本、型別 identity 或可執行 schema。還原依現行型別和形狀保留相容原稿、符合型別的 selection 及唯讀欄位的存檔值，並讓宿主回報捨棄路徑。不跑 converter，不重讀 library。符合型別的 ref 不會因 key 已不在選單而丟掉，一般驗證才檢查來源及執行資格。實際 codec、還原入口見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)；讀檔失敗的處置見 [Session〈程序偏好與保存〉](../../lib/zcu_tools/gui/session/README.md#程序偏好與保存)。Measure 的啟動腳本保存位置見 [Measure〈Composition root〉](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)。
+`FormInput` 存 raw 與明確 selection overrides，不另存版本、型別 identity 或可執行 schema。還原依現行型別和形狀保留相容原稿、符合型別的 selection 及唯讀欄位的存檔值，並讓宿主回報捨棄路徑。還原檢查 selection 是否符合現行欄位型別，不跑 converter、不讀動態選單或 library。例如 tagged model 的選項已從型別宣告移除時，捨棄該 override；符合型別的 ref 不會因 key 已不在選單而丟掉。一般驗證才檢查來源及執行資格。實際 codec 與還原入口見 [Form Core README 的 `FormState.restore_input`](../../lib/zcu_tools/gui/form/README.md)；讀檔失敗的處置見 [Session〈程序偏好與保存〉](../../lib/zcu_tools/gui/session/README.md#程序偏好與保存)。Measure 的啟動腳本保存位置見 [Measure〈Composition root〉](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)。
 
 **依據。** 使用者 2026-10-18 裁定不替草稿加版號，採依名稱和形狀遞迴還原。2026-10-19 裁定保留存檔的唯讀值，因為有些值是當時生成的；能否執行另行驗證。
 
