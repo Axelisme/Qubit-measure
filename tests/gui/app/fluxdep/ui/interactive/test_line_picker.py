@@ -98,11 +98,27 @@ def test_visible_pointer_drag_pushes_close_lines_apart(widget, tmp_path: Path) -
         point = canvas.mapToGlobal(QPoint(round(px), canvas.height() - round(py)))
         return point.x(), point.y()
 
+    half = "fluxdep.picker.half"
+    integer = "fluxdep.picker.integer"
     ui.screenshot(evidence / "j2-drag-initial.png")
-    ui.drag_at(canvas_point(0.0), canvas_point(1.95))
+    with ui.hold_at(*canvas_point(0.0)) as move:
+        move(canvas_point(1.95))
+        assert ui.text_input(object_name=half).text == "1.9"
+        assert ui.text_input(object_name=integer).text == "2"
+        assert not ui.observe("Undo").enabled
+        ui.screenshot(evidence / "j2-drag-preview.png")
     status = ui.observe(object_name="fluxdep.picker.status")
     assert status.text == "half flux: 1.90\ninteger flux: 2.00\nflux period: 0.20"
+    assert ui.observe("Undo").enabled
     ui.screenshot(evidence / "j2-drag-pushed.png")
+
+    ui.enter_text(object_name=half, value="2")
+    assert "must remain separated" in ui.observe(object_name=half).tooltip
+    ui.click("Swap Lines")
+    assert ui.text_input(object_name=half).text == "2"
+    assert ui.text_input(object_name=integer).text == "1.9"
+    assert "Press Enter" in ui.observe(object_name=half).tooltip
+    ui.screenshot(evidence / "j2-drag-swapped.png")
 
 
 def test_command_cancels_old_pointer_preview(widget, context):

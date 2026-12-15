@@ -11,6 +11,7 @@ from typing import Literal
 
 import numpy as np
 import pytest
+from qtpy.QtCore import Qt
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -47,29 +48,37 @@ def composition(qapp, tmp_path):
     qapp.processEvents()
 
 
-def test_alignment_source_follows_external_edits_and_line_edits_detach(
-    composition, twotone_hdf5, tmp_path
-):
+@pytest.fixture
+def alignment_source_view(composition, twotone_hdf5, tmp_path):
     ctrl, window = composition
     source_path = Path(twotone_hdf5)
     target_path = tmp_path / "target.hdf5"
     copyfile(source_path, target_path)
     source = ctrl.load_spectrum(str(source_path), "TwoTone", "source_bias")
     target = ctrl.load_spectrum(str(target_path), "TwoTone", "other_bias")
-    ctrl.set_alignment(source, 0.25, 0.75)
+    ctrl.set_alignment(source, 0.25, 0.7500000000001)
     ctrl.set_alignment(target, -0.5, 0.0)
     ctrl.set_active_spectrum(target)
     window.resize(1120, 800)
     window.show()
 
     driver = ComponentDriver(window)
+    driver.click(object_name="fluxdep.stage.align")
+    return (
+        driver,
+        f"{source_path.parent.name}/{source_path.name}",
+        f"{target_path.parent.name}/{target_path.name}",
+    )
+
+
+def test_alignment_source_follows_external_edits_and_line_edits_detach(
+    alignment_source_view, tmp_path
+):
+    driver, source_caption, target_caption = alignment_source_view
     evidence = Path(os.environ.get("FLUXDEP_SPECTRUM_EVIDENCE", str(tmp_path)))
     picker_source = "fluxdep.picker.alignment_source"
     status = "fluxdep.picker.status"
     align = "fluxdep.stage.align"
-    source_caption = f"{source_path.parent.name}/{source_path.name}"
-    target_caption = f"{target_path.parent.name}/{target_path.name}"
-    driver.click(object_name=align)
     assert driver.observe("Alignment source:").visible
     assert driver.observe(object_name=picker_source).text == "None"
     driver.screenshot(evidence / "j2-source-none.png")
@@ -102,11 +111,64 @@ def test_alignment_source_follows_external_edits_and_line_edits_detach(
     assert "half flux: 0.75" in driver.observe(object_name=status).text
     assert not driver.observe("Undo").enabled
     assert driver.observe("Magnitude only").checked
+    half = "fluxdep.picker.half"
+    assert driver.text_input(object_name=half).text == "0.75"
+    assert driver.text_input(object_name="fluxdep.picker.integer").text == "0.25"
     driver.screenshot(evidence / "j2-source-followed.png")
+
+    # The displayed Half is rounded. Neither leaving it nor Enter may edit it.
+    driver.click(object_name=half)
+    driver.press_key(Qt.Key.Key_Tab, object_name=half)
+    driver.click(object_name=half)
+    driver.press_key(Qt.Key.Key_Return, object_name=half)
+    assert driver.observe(object_name=picker_source).text == source_caption
+    assert not driver.observe("Undo").enabled
 
     driver.click("Swap Lines")
     assert driver.observe(object_name=picker_source).text == "None"
     driver.screenshot(evidence / "j2-source-detached.png")
+
+
+def test_numeric_line_edit_publishes_and_undo_restores_both_lines(
+    alignment_source_view, tmp_path: Path
+) -> None:
+    driver, source_caption, _ = alignment_source_view
+    evidence = Path(os.environ.get("FLUX_PICK_EVIDENCE", str(tmp_path)))
+    source = "fluxdep.picker.alignment_source"
+    half = "fluxdep.picker.half"
+    integer = "fluxdep.picker.integer"
+    assert driver.observe("Half:").visible
+    assert driver.observe("Integer:").visible
+    driver.choose_option(object_name=source, value=source_caption)
+    assert driver.text_input(object_name=half).text == "0.25"
+    assert driver.text_input(object_name=integer).text == "0.75"
+    driver.screenshot(evidence / "j2-values-linked.png")
+
+    driver.enter_text(object_name=integer, value="0.25")
+    rejection = driver.observe(object_name=integer).tooltip
+    assert "must remain separated" in rejection
+    assert driver.observe(object_name="fluxdep.picker.status").text == rejection
+    assert driver.text_input(object_name=integer).text == "0.25"
+    assert driver.observe(object_name=source).text == source_caption
+    driver.screenshot(evidence / "j2-values-rejected.png")
+
+    driver.click("Conjugate Line")
+    driver.enter_text(object_name=integer, value="1", commit=False)
+    driver.click("Magnitude only")
+    assert driver.text_input(object_name=integer).text == "1"
+    driver.click(object_name=integer)
+    driver.press_key(Qt.Key.Key_Return, object_name=integer)
+    assert driver.observe(object_name=source).text == "None"
+    assert driver.text_input(object_name=half).text == "0.5"
+    assert driver.text_input(object_name=integer).text == "1"
+    assert "Press Enter" in driver.observe(object_name=integer).tooltip
+    driver.screenshot(evidence / "j2-values-final.png")
+
+    driver.click("Undo")
+    assert driver.text_input(object_name=half).text == "0.25"
+    assert driver.text_input(object_name=integer).text == "0.75"
+    assert not driver.observe("Undo").enabled
+    driver.screenshot(evidence / "j2-values-undo.png")
 
 
 @pytest.mark.parametrize("spec_type", ["OneTone", "TwoTone"])

@@ -381,6 +381,30 @@ def test_auto_align_failure_keeps_session_editable_and_cancel_ignores_late_resul
     widget.deleteLater()
 
 
+def test_auto_align_replaces_visible_line_values_and_clears_rejection(qapp) -> None:
+    widget, _, session, env, _, _, _ = _frontend(qapp, positions=(-0.25, 1.75))
+    ui = ComponentDriver(widget)
+    half = "measure.flux_pick.half"
+    integer = "measure.flux_pick.integer"
+    try:
+        ui.enter_text(object_name=half, value="bad")
+        assert "Enter a number" in ui.observe(object_name=half).tooltip
+        ui.click("Auto Align")
+        assert not ui.observe("Auto Align").enabled
+        compute, on_done, _ = env.pending[0]
+        on_done(compute())
+        # The synthetic map is symmetric about zero; Auto Align finds the half line there.
+        assert float(ui.text_input(object_name=half).text) == pytest.approx(0, abs=0.05)
+        assert float(ui.text_input(object_name=integer).text) < 1.75
+        assert "Press Enter" in ui.observe(object_name=half).tooltip
+        assert ui.observe("Auto Align").enabled
+    finally:
+        widget.teardown()
+        session.dispose()
+        widget.close()
+        widget.deleteLater()
+
+
 @pytest.mark.parametrize("error_type", [RuntimeError, LookupError])
 def test_auto_align_submission_failure_keeps_editing_and_logs_traceback(
     qapp, caplog, error_type
@@ -496,6 +520,58 @@ def test_done_checks_distinct_lines_on_visible_frontend(
         widget.deleteLater()
 
 
+def test_numeric_move_rejects_bad_input_and_leaves_result_to_done(
+    qapp, tmp_path: Path
+) -> None:
+    widget, _, session, _, completed, cancelled, _ = _frontend(
+        qapp, positions=(0.0, 2.0)
+    )
+    ui = ComponentDriver(widget)
+    evidence = Path(os.environ.get("FLUX_PICK_EVIDENCE", str(tmp_path)))
+    half = "measure.flux_pick.half"
+    integer = "measure.flux_pick.integer"
+    status = "measure.flux_pick.status"
+    try:
+        assert ui.observe("Half:").visible
+        assert ui.observe("Integer:").visible
+        assert ui.text_input(object_name=half).text == "0"
+        assert ui.text_input(object_name=integer).text == "2"
+        ui.screenshot(evidence / "measure-values-initial.png")
+
+        for text, reason in [
+            ("bad", "Enter a number"),
+            ("nan", "must be finite"),
+            ("2", "must remain separated"),
+        ]:
+            ui.enter_text(object_name=half, value=text)
+            assert ui.text_input(object_name=half).text == text
+            assert ui.text_input(object_name=integer).text == "2"
+            assert reason in ui.observe(object_name=half).tooltip
+            assert (
+                ui.observe(object_name=status).text
+                == ui.observe(object_name=half).tooltip
+            )
+            assert not completed
+        ui.screenshot(evidence / "measure-values-rejected.png")
+
+        ui.enter_text(object_name=half, value="1.999")
+        assert ui.text_input(object_name=half).text == "1.999"
+        assert ui.text_input(object_name=integer).text == "2"
+        assert "Press Enter" in ui.observe(object_name=half).tooltip
+        assert ui.observe("Done").enabled and ui.observe("Cancel").enabled
+        assert not completed
+        ui.screenshot(evidence / "measure-values-final.png")
+
+        ui.click("Done")
+        assert [(r.flx_half, r.flx_int) for r in completed] == [(1.999, 2.0)]
+        assert not cancelled
+    finally:
+        widget.teardown()
+        session.dispose()
+        widget.close()
+        widget.deleteLater()
+
+
 def test_pointer_placement_pushes_close_lines_apart(qapp, tmp_path: Path) -> None:
     widget, _, _, _, _, _, canvas = _frontend(qapp, positions=(0.0, 2.0))
     ui = ComponentDriver(widget)
@@ -567,6 +643,10 @@ def test_readonly_frontend_keeps_plot_viewing_but_blocks_buttons_and_line_edits(
     assert not widget.preview_active
     assert canvas.isEnabled()
     assert all(not b.isEnabled() for b in widget.findChildren(QPushButton))
+    ui = ComponentDriver(widget)
+    half = "measure.flux_pick.half"
+    assert not ui.observe(object_name=half).enabled
+    ui.enter_text(object_name=half, value="0.25")
     _pointer(canvas, "button_press_event", start.flux_half)
     _pointer(canvas, "motion_notify_event", start.flux_half + 0.5)
     _pointer(canvas, "button_press_event", start.flux_half + 0.5)
@@ -577,6 +657,7 @@ def test_readonly_frontend_keeps_plot_viewing_but_blocks_buttons_and_line_edits(
     plugin.execute_command(session, "swap_lines", {})
     assert all(not b.isEnabled() for b in widget.findChildren(QPushButton))
     widget.set_read_only(read_only=False)
+    assert ui.observe(object_name=half).enabled
     assert _button(widget, "Swap Lines").isEnabled()
     _button(widget, "Swap Lines").click()
     assert session.snapshot().flux_half == pytest.approx(start.flux_half)

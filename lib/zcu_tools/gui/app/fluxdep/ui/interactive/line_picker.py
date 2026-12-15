@@ -21,6 +21,7 @@ from zcu_tools.gui.app.fluxdep.ui.interactive.base import (
     picker_object_name,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
+from zcu_tools.gui.widgets.flux_pick_fields import FluxPickFields
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 from zcu_tools.plotting.fluxdep.pick import configure_flux_pick_axes
 
@@ -70,6 +71,10 @@ class LinePickerWidget(InteractiveMplWidget):
         self._selected_source: str | None = None
         self.add_labelled("Alignment source:", "alignment_source", self._sources)
         self.show_alignment_sources({}, None)
+        self._line_values = FluxPickFields(
+            self._scope, "fluxdep.picker", self._move_value, self._refresh_controls
+        )
+        self.controls_layout.addWidget(self._line_values)
         self._conjugate = QtWidgets.QCheckBox("Conjugate Line")
         self._conjugate.setObjectName(picker_object_name("conjugate"))
         self._conjugate.toggled.connect(
@@ -100,9 +105,13 @@ class LinePickerWidget(InteractiveMplWidget):
         self._info.setObjectName(picker_object_name("status"))
         self._info.setWordWrap(True)
         self.controls_layout.addWidget(self._info)
-        self._unsubscribe = context.session.subscribe(self._show_committed)
-        self._unsubscribe_alignment = context.plugin.subscribe_alignment(
-            lambda _busy, _error: self._refresh_controls()
+        self._scope.add_cleanup(
+            context.session.subscribe(self._scope.callback(self._show_committed))
+        )
+        self._scope.add_cleanup(
+            context.plugin.subscribe_alignment(
+                self._scope.callback(lambda _busy, _error: self._refresh_controls())
+            )
         )
         self.canvas.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
         self.canvas.installEventFilter(self)
@@ -159,6 +168,7 @@ class LinePickerWidget(InteractiveMplWidget):
         except FailedPreconditionError:
             for control in (
                 self._sources,
+                self._line_values,
                 self._conjugate,
                 self._swap,
                 self._align,
@@ -205,7 +215,14 @@ class LinePickerWidget(InteractiveMplWidget):
         self._align.setEnabled(not self._context.plugin.alignment_busy)
         error = self._context.plugin.info()["alignment_error"]
         self._info.setText(
-            str(error) if error is not None else self._picker.info_text()
+            self._line_values.rejection_message
+            or (error if error is not None else self._picker.info_text())
+        )
+
+    def _move_value(self, role: FluxLineRole, position: float) -> None:
+        context = self._context
+        context.plugin.execute_command(
+            context.session, "move_line", {"role": role, "position": position}
         )
 
     def _show_committed(self) -> None:
@@ -213,6 +230,7 @@ class LinePickerWidget(InteractiveMplWidget):
             return
         state = self._context.session.snapshot()
         self._picker.show_state(state)
+        self._line_values.show_committed(state.flux_half, state.flux_int)
         self._conjugate.blockSignals(True)
         self._conjugate.setChecked(state.conjugate)
         self._conjugate.blockSignals(False)
@@ -240,7 +258,8 @@ class LinePickerWidget(InteractiveMplWidget):
             self.cancel_preview()
             self._info.setText(str(exc))
         else:
-            self._info.setText(self._picker.info_text())
+            self._line_values.show_preview(*self._picker.positions())
+            self._refresh_controls()
             self.redraw()
 
     def on_release(self, event: MouseEvent) -> None:
@@ -296,12 +315,13 @@ class LinePickerWidget(InteractiveMplWidget):
         if self._detached:
             return
         self.cancel_preview()
+        self._scope.close()
         self._detached = True
-        self._unsubscribe()
-        self._unsubscribe_alignment()
         self.canvas.removeEventFilter(self)
         self.removeEventFilter(self)
         for control in (
+            self._sources,
+            self._line_values,
             self._conjugate,
             self._swap,
             self._align,
