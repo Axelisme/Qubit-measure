@@ -19,7 +19,7 @@ basis:
 
 ## 為什麼要改長度及間隔
 
-舊 `chain_length` 在每點用 ADC window 加 0.11 µs 當 pulse 長度。在 FTF fixture 的 `ftf-demo/initial`，[R1 pulse module](../../tools/data/experiment_wall_time/fixture/result/ftf-demo/library.yaml) 在 1.111 µs 觸發 ADC，[R1 飛行時間](../../tools/data/experiment_wall_time/fixture/result/ftf-demo/parameters.yaml)為 0.387 µs。用舊式時，0.2、0.4、0.6 µs 三個 window 的 pulse 傳到 ADC 後都在開窗前結束，較長的 pulse 也只蓋住部分窗口。FTF 拒絕第一點；實機即使跑完也會把覆蓋不足混進分數。
+舊 `chain_length` 在每點用 ADC window 加 0.11 µs 當 pulse 長度。依 [FTF fixture 的 `ftf-demo/initial` 別名](../../tools/data/experiment_wall_time/fixture/result/ftf-demo/points/initial/aliases.yaml)，[R1 pulse module](../../tools/data/experiment_wall_time/fixture/result/ftf-demo/library.yaml) 在 1.111 µs 觸發 ADC，[R1 飛行時間](../../tools/data/experiment_wall_time/fixture/result/ftf-demo/parameters.yaml)為 0.387 µs。用舊式時，掃描前 3 點（0.2、0.4、0.6 µs）的 pulse 傳到 ADC 後都在開窗前結束，較長的 pulse 也只蓋住部分窗口。FTF 拒絕第一點；實機即使跑完也會把覆蓋不足混進分數。
 
 新的公式用 trigger offset 加當點 window 再加 0.11 µs，最後扣掉飛行時間。這是在零 pre-delay 時，讓抵達 ADC 的 pulse 尾端落在關窗後 0.11 µs。若 pre-delay 非零，尾端還會再晚一個 pre-delay，因為讀出從同一時間原點分別以 pre-delay 和 trigger offset 排發射與開窗。不扣飛行時間會多送一段一樣長的驅動。要覆蓋整個窗口，trigger offset 至少要等於 pre-delay 加飛行時間；這是 guide 的物理說明，不是 Run 的拒絕條件。
 

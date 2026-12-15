@@ -23,7 +23,7 @@ basis:
 
 ## 結論
 
-2026-11-19 至 20，使用者裁定只需依實測初態篩 shot 時，就用既有 `reset` 欄位選 herald 模塊，由取數層統一提供逐 shot 遮罩。若實驗要保存多類結果，就另留入口。這取代[2026-10-29 由新實驗組提供 heralding](2026-10-29-heralding-post-selection.md)的放置選擇，也取代該篇結論第 3 點；底層仍支援 post-selection，不做 FPGA active reset。第一個接入的是普通 `two_qubit/rb`。當時先保留九個獨立變體，後來兩次改了保留入口的條件，沒有改遮罩或 reset 的位置。
+2026-11-19 至 20，使用者裁定只需依實測初態篩 shot 時，就用既有 `reset` 欄位選 herald 模塊，由取數層統一提供逐 shot 遮罩。若實驗要保存多類結果，就另留入口。這取代[2026-10-29 由新實驗組提供 heralding](2026-10-29-heralding-post-selection.md)的放置選擇；底層仍支援 post-selection，不做 FPGA active reset。第一個接入的是普通 `two_qubit/rb`。當時先保留九個獨立變體，後來兩次改了保留入口的條件，沒有改遮罩或 reset 的位置。
 
 同次以顯式 reducer 取代 tracker。FTF 不採統計快路徑，保留同一發的 herald 與終端 IQ 抽樣。現行分工見 [ADR-0093〈Herald reset 與逐 shot 遮罩〉](../adr/0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)及 [ADR-0083〈每發 ADC 讀取數〉](../adr/0083-program-macros-and-timelines.md#每發-adc-讀取數)。
 
