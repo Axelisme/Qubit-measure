@@ -25,11 +25,11 @@ date: 2026-10-27
 
 **規則。** 實驗作者配對同次 Run 快照與固定的 flux frame，把量測當時的證據寫進 record。接受提案不重讀 live point、aliases 或 device，也不拿新校準覆蓋當時的 frame。裝置改名不改歷史。RecordTable 保存 producer 證據，不負責 flux 物理；分析函式按顯式 flux、該列 frame、明傳 fallback 的順序取證據。Fallback 的儀器值須使用相符的單位，不暗中換算。格式、缺值與 fallback 檢查見 [RecordTable 的作者 flux 換算](../../lib/zcu_tools/resources/record_table/README.md#作者-flux-換算)，adapter 組裝輸入與缺資料時的取樣裁定見 [Record policy](../../zcu_lab/v2/measure-authoring.md#record-policy)。
 
-**依據。** 此分工沿用使用者 2026-10-25 裁定的中立 RecordWriteback，及 2026-10-27 對歷史資料對齊與目前 component 校準的區分。只保存儀器值，重校後就無法還原該次 flux。
+**依據。** 此分工沿用使用者 2026-10-25 裁定的中立 RecordWriteback，及 2026-10-27 對歷史資料對齊與目前 component 校準的區分。只保存儀器值，發生 flux jump 或重校後就無法還原該次 flux。
 
 ## Flux 數學與元件的分界
 
-**規則。** `analysis.flux` 擁有正向計算、單儀器投影與 offset 反解，只收中立型別及 caller 提供的值與單位。不讀 component、alias、cache 或硬體。Lab provider 轉換 component，組合根把 `ComponentFluxContext` 注入 app，GUI、MCP、workflow 與模擬 startup 都用共用入口，不重算仿射式。模擬 predictor 與 `simulate.fluxonium.physical_fit` 只收 reduced flux 與能量。Workflow FrequencyModel 保留單儀器的 native alignment；caller 用 `analysis.flux` 投影輸入，並將 Fit 的 Φ₀ correction 換回 native bias。不另開接收 native input 的 analysis 或 simulate 入口。共用數學介面見 [analysis 的多儀器 flux 座標](../../lib/zcu_tools/analysis/README.md#多-device-flux-座標)。[ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)的 C14、C16 禁止 framework 反向匯入 lab 定義。單儀器對齊接縫見 [Workflow 的 `FrequencyModel`](../../zcu_lab/workflows/common/frequency_tracking.py)。
+**規則。** `analysis.flux` 擁有正向計算、單儀器投影與 offset 反解，只收中立型別及 caller 提供的值與單位。不讀 component、alias、cache 或硬體。Lab provider 轉換 component，組合根把 `ComponentFluxContext` 注入 app，GUI、MCP、workflow 與模擬 startup 都用共用入口，不重算仿射式。模擬 predictor 與 `simulate.fluxonium.physical_fit` 只收 reduced flux 與能量。Workflow FrequencyModel 保留單儀器的 native alignment；caller 用 `analysis.flux` 投影輸入，並將 Fit 的 Φ₀ correction 換回 native bias。不另開接收 native input 的 analysis 或 simulate 入口。共用數學介面見 [analysis 的多儀器 flux 座標](../../lib/zcu_tools/analysis/README.md#多-device-flux-座標)。[ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)的 C14、C16 禁止 framework 反向匯入 lab 定義。單儀器對齊與修正量反算見 [Workflow 的 `FrequencyModel`／`FrequencyTracker`](../../zcu_lab/workflows/common/frequency_tracking.py)。
 
 **依據。** 使用者 2026-10-27 確認投影及反解工具介面，並授權 advisor 決定 provider 與 caller 責任。Advisor 2026-10-28 代裁以 reduced flux 交接，使用者未覆核；另一個 native 入口只會重複同一個換算。
 

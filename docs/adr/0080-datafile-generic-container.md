@@ -33,7 +33,7 @@ date: 2026-10-22
 
 **規則。** `.importlinter` 的 `datafile-standalone` 禁止 `zcu_tools.datafile` 匯入其他 framework packages。Fluxdep 的專用 reader 屬 `zcu_tools.gui.app.fluxdep.database`；`AnalysisDocument` 的內容屬 `zcu_tools.experiment.artifacts`。通用編解碼無須跟著專用文件演進。
 
-**依據。** 使用者 2026-10-22 裁定 datafile 可由別的 repo 獨立匯入使用，不必載入本 repo 的其他框架模組。把專用 reader 或 schema 留在容器會讓格式的公開介面認得本 repo 的實驗。
+**依據。** 使用者 2026-10-22 裁定 datafile 可由別的 repo 獨立匯入使用，不必載入本 repo 的其他框架模組。專用 schema 或 reader 跟著使用它的實驗及 app 演進，不把這些依賴帶入通用套件。
 
 ## 其他 package 的對應
 

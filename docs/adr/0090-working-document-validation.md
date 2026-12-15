@@ -26,7 +26,7 @@ status: accepted
 
 ## Component 文件版本與明確升級
 
-**規則。** Global、point 與 entry template 用整份 component 文件的 `schema_version`，與 YAML 容器版本獨立。Lab 透過 registry 提供現行版本及升級命令，另交完整分類、各版驗證及純轉換給 `resources.parameter_upgrade`。Runner 管執行與 I/O；CLI 只組合這兩方。Runtime 只接受 lab 宣告的現行版本；缺版或不符就指向明確命令，不猜、不寫。欄位能用預設就不升版，結構變更才加一步轉換。Lab 的現行版號見 [Component 定義](../../zcu_lab/components/README.md)，命令、備份及結果見[參數文件升級](../parameter-upgrades.md)。
+**規則。** Global、point 與 entry template 用整份 component 文件的 `schema_version`，與 YAML 容器版本獨立。Lab 透過 registry 提供現行版本及升級命令，另交完整分類、各版驗證及純轉換給 `resources.parameter_upgrade`。Runner 管執行與 I/O；CLI 只組合這兩方。Runtime 只接受 lab 宣告的現行版本；缺版或不符就指向明確命令，不猜、不寫。新增有預設值的選填欄位不必升版，需要改寫舊文件的結構變更才加一步轉換。Lab 的現行版號見 [Component 定義](../../zcu_lab/components/README.md)，命令、備份及結果見[參數文件升級](../parameter-upgrades.md)。
 
 **依據。** 使用者 2026-10-27 裁定整份文件定版、通用 runner 與 lab 步驟分開。這讓 runtime 不必維護多版相容讀法，舊資料仍有明確升級路徑。
 

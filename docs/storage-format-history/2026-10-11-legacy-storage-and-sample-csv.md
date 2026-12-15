@@ -65,7 +65,7 @@ Database/destination/Labber/2025/10/scan.hdf5
 Database/destination/runs/synthetic_scan_20251001T000000Z-abc123/data.h5
 ```
 
-Native 目的目前使用 zcu.container major 3。陣列與具名軸在 `vars`，實驗 cfg 與 run metadata 在 `docs/cfg`、`docs/metadata`，保留的 producer 子樹在 `groups`。Cfg 另帶 cfg_type 與 schema_version。這些是現行工具的輸出，不應將早期 native 2.x 當作同版 Container 讀取。
+Native 目的目前使用 zcu.container major 3。陣列與具名軸在 `vars`，實驗 cfg 與 run metadata 在 `docs/cfg`、`docs/metadata`，保留的 producer 子樹在 `groups`。Cfg 另帶 cfg_type 與 schema_version。這些是現行工具的輸出，不應將早期 native 2.x 當作同版 Container 讀取。Container 3 上線前，native `zcu.experiment-data` 2.1 將 Run ID、實驗、起訖時間與完成度放根屬性，另用 `/context`、`/device`、`/provenance` 保存工作範圍、裝置與軟體證據。分析另用 `zcu.analysis-result` 1.0 JSON。兩種舊格式不是本篇所述工具的現行輸出；現行容器契約見 ADR-0080。
 
 上述 `calibrated mA` CSV 在明示欄位與 mA 單位後，合法首列轉成 `records/components/Qlegacy.jsonl`。以下為同一 publication 測試結果的 JSONL 欄位節錄，省略由儲存層產生的 UTC `at`：
 

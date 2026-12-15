@@ -16,6 +16,6 @@ status: accepted
 
 Run 的身分及時間來自 `data.h5`；輸出路徑見實際產物。Results browser 和 `results.list` 沒有可用的 native metadata 時，仍可列可讀的圖或分析，身分留空，不查 ledger 或猜目錄名。[ADR-0092](0092-experiment-figure-presentation.md)〈Results browser 唯讀檢視〉定義該檢視；[Measure Results index](../../lib/zcu_tools/gui/app/measure/services/README.md#results-index)是掃描入口；[Saved results](../../lib/zcu_tools/gui/app/measure/remote/README.md#saved-results)說明 RPC 投影。Acquired 不等 Save，也不為此建立 Run 目錄或另存 cfg。追加條件及失敗結果見 [ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動)；設定正本見 [ADR-0063〈設定快照與 acquired 事實〉](0063-persistence-ownership.md#設定快照與-acquired-事實)。Accepted 記接受提案，不證明後續寫入成功；提交與收據見 [ADR-0008](0008-cfg-editor-session.md)〈Writeback proposal 與提交〉。
 
-`resources.record_table` 照原樣保存作者組裝的量測紀錄，不與事件 ledger 或其附件共用行格式。擬合才依需要組合記錄，量測端不替之後的分析預定欄位。事件不定義量測欄位，record 也不拿 ledger 證明座標或校準；見 [RecordTable 的保存契約](../../lib/zcu_tools/resources/record_table/README.md)及 [Lab adapter 的取樣裁定](../../zcu_lab/v2/measure-authoring.md#record-policy)。
+`resources.record_table` 保存作者組裝的量測內容，另依 table binding 標識元件，不與事件 ledger 或其附件共用行格式。擬合才依需要組合記錄，量測端不替之後的分析預定欄位。事件不定義量測欄位，record 也不拿 ledger 證明座標或校準；見 [RecordTable 的保存契約](../../lib/zcu_tools/resources/record_table/README.md)及 [Lab adapter 的取樣裁定](../../zcu_lab/v2/measure-authoring.md#record-policy)。
 
 **依據。** 使用者 2026-10-14 裁定設定快照的正本不放 ledger；[當時的 artifact 取捨紀錄](../discussions/2026-10-14-artifact-persistence.md)，2026-10-25 裁定量測紀錄的內容由 adapter 組裝。使用者 2026-12-15 將 ledger 限定為紀錄；新功能需要 ledger 裡的資訊時，找該資訊的正本，或先問使用者。

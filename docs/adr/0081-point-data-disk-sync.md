@@ -7,7 +7,7 @@ date: 2026-10-23
 
 ## 同一種資料不因 global 或 point 分兩套
 
-**規則。** Global 與 point 共用參數、library、aliases 的型別和入口。`point=None` 選 global；選 point 就整組切換，不逐名回退。Focus 在 ContextService 或 Notebook caller，不是底層 view 的型別。文件組開啟、seed 與缺檔契約見 [entry 的文件接縫](../../lib/zcu_tools/resources/entry/README.md#文件與-seed)。Point availability 只判參數文件是否可讀及結構版本可用，不預驗每個元件、library 或 aliases；它不是 Load、Save 或直接切換的額外放行條件。驗證層次見 [ADR-0090](0090-working-document-validation.md#資料容器的讀取契約)。
+**規則。** Global 與 point 共用參數、library、aliases 的型別和入口。`point=None` 選 global；選 point 就整組切換，不逐名回退。Focus 在 ContextService 或 Notebook caller，不是底層 view 的型別。文件組型別、檔名與 seed 見 [entry 的文件接縫](../../lib/zcu_tools/resources/entry/README.md#文件與-seed)。Point availability 只判參數文件是否可讀及結構版本可用，不預驗每個元件、library 或 aliases；它不是 Load、Save 或直接切換的額外放行條件。驗證層次見 [ADR-0090](0090-working-document-validation.md#資料容器的讀取契約)。
 
 **依據。** 使用者 2026-10-29 裁定整組切換、沒有個別 fallback；2026-11-16 裁定[中立型別和共用文件組](../discussions/2026-11-17-global-point-parameter-types-and-document-set.md)，2026-11-17 追認切回 global 的入口。不為管理層的 focus 複製儲存介面。
 
@@ -21,7 +21,7 @@ date: 2026-10-23
 
 **規則。** Writer 先驗證並原子提交單檔，再更新 cache 和 revision、發布結果；不能先安裝後補寫。一次使用者動作對每份文件提交一次，不提供跨檔交易、fsync 或掉電保證。Notebook 可在文件 handle 暫存變更，明確 `save()` 或正常離開 edit 區塊才提交；量測存檔看已提交快照。外部編輯器仍可直接改檔，磁碟候選和已安裝快取可能暫時不同。操作見 [entry 的 Notebook 文件組](../../lib/zcu_tools/resources/entry/README.md#notebook-文件組)及 [session 的 Inspect 編輯入口](../../lib/zcu_tools/gui/session/README.md#inspect-的編輯與範本)。[ADR-0089](0089-inspect-document-commit.md)〈共用 Inspect 與來源〉定義 Inspect 與文件 owner 的分工。
 
-**依據。** 使用者 2026-10-23 同意以檔案供 agent 讀寫及[單檔批次提交](../discussions/2026-10-23-store-read-efficiency.md)，2026-10-29 確認 global 和 point 都 write-through。記憶體先寫會讓外部讀到舊值，下次保存也可能蓋過外部編輯。使用者 2026-12-11 裁定 Notebook 可先完成多次賦值，不必逐次發布。
+**依據。** 使用者 2026-10-23 認為讓 agent 直接改檔的同步方案可行，並同意[單檔批次提交](../discussions/2026-10-23-store-read-efficiency.md)，2026-10-29 確認 global 和 point 都 write-through。記憶體先寫會讓外部讀到舊值，下次保存也可能蓋過外部編輯。使用者 2026-12-11 裁定 Notebook 可先完成多次賦值，不必逐次發布。
 
 ## 外部改檔由 watcher 重載
 
