@@ -3,9 +3,10 @@
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from .._envelope import sample_value
 from ..kernel import SegmentTable
 from ..secular import SecularModel
@@ -29,7 +30,26 @@ class _MultitoneContext(NamedTuple):
     phase_factors: NDArray[np.complex128]
 
 
-@njit(nogil=True, cache=True)
+_MULTITONE_CONTEXT = types.NamedTuple(
+    (
+        types.complex128[:, ::1],
+        types.complex128[:, :, ::1],
+        types.complex128[:, :, ::1],
+        types.float64[::1],
+        types.float64[::1],
+        types.float64[::1],
+        types.float64[:, ::1],
+        types.complex128[:, ::1],
+        types.int64[::1],
+        types.float64,
+        types.complex128[:, ::1],
+    ),
+    _MultitoneContext,
+)
+_TOLERANCES = types.NamedTuple((types.float64,) * 4 + (types.int64,), Tolerances)
+
+
+@warmup_njit("(float64, complex128[::1], _MULTITONE_CONTEXT)", nogil=True)
 def _multitone_rhs(time, flat, context):
     time += context.origin
     size = len(context.h0)
@@ -56,7 +76,7 @@ def _multitone_rhs(time, flat, context):
     return result.ravel()
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(_MULTITONE_CONTEXT, complex128[::1], float64, _TOLERANCES)", nogil=True)
 def _integrate_multitone_interval(
     context: _MultitoneContext,
     state: NDArray[np.complex128],
