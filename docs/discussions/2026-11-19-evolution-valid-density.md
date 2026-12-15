@@ -16,41 +16,16 @@ basis:
 
 ## 結論
 
-2026-11-19，使用者選 A：`Engine.evolve` 在輸出端把不合法的 readout density 投影回合法 density，只在修正量不超過該次呼叫的 budget 時採用，超過就照數值失敗回報。規則寫在 [ADR-0078](../adr/0078-evolution-module-boundary.md#evolution-輸出合法-density)，現行契約見 [evolution README](../../lib/zcu_tools/simulate/evolution/README.md)。
+2026-11-19，使用者裁定由 `Engine.evolve` 修正回傳給讀出的 density。修正量不超過該次演化的精度預算時，才採用投影後的合法 density；超過就回報數值失敗。這項修正涵蓋 CPU 和 OpenCL 的輸出，不動同一次 evolve 內部的 prefix。當時的修正落在 `Engine.evolve`；後來這個入口移到 `zcu_tools.simulate.routing.evolve`。現行條文見 [ADR-0078〈Evolution 輸出合法 density〉](../adr/0078-evolution-module-boundary.md)。
 
-## 問題
+## 為什麼由 Engine 修
 
-2026-11-19 的 FTF 離線模擬中，所有 two-qubit heralded 實驗都失敗，訊息是 `initial density must be positive and trace one`。
+當日 FTF 離線模擬的雙 qubit heralded 實驗都以 `initial density must be positive and trace one` 失敗。同一判別案例在 `d45e87637` 通過，下一個 commit `f7e610d7f` 是第一個失敗版本，即[短 CPU row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md)的改動。
 
-- 用 bisect 找到的第一個壞 commit 是 `f7e610d7f`〈Use DP5(4) for short CPU dop853 rows〉。它的前一個 commit `d45e87637` 能通過同一個判別案例。
-- Heralded 路徑先把 density 投影成 rank-one 純態，接著演化 F1、F2 同時播放的 50 ns 高 gain ramp。CPU DP5(4) 的輸出 Hermitian、trace 為 1，最小特徵值是 −2.4e−6。
-- 下一段的 continuation 檢查要求特徵值 ≥ −1e−8，因此拒收。這個檢查本身正確。
-- 矛盾在兩個容差：ADR-0078 的精度目標是誤差 ≤ `2e-3`，DP5(4) 符合；continuation 檢查的容差是 1e−8，嚴格五個數量級。純態落在合法 density 的邊界上，任何近似積分器的微小誤差都可能把特徵值推成負值。
-- 2026-11-18 採用 DP5(4) 時（[短 `dop853` row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md)），驗收量的是 density 元素誤差，沒有檢查輸出是否仍是合法 density。
-- 診斷時，OpenCL DP5(4) 的 warmup row 也輸出 −4.6e−5～−7.8e−5 的最小特徵值。
+診斷案例先把 density 投影為 rank-one 純態，再讓 F1、F2 同時播放 50 ns 高 gain ramp。現行 [FTF cavity 程式](../../lib/zcu_tools/simulators/ftf/environment/cavity.py)可查投影和後段演化的交接，不含這次診斷的輸入。診斷這一段時，CPU DP5(4) 回傳的矩陣仍為 Hermitian，trace 為 1，但最小特徵值是 −2.4e−6。純態在合法 density 的邊界上，積分誤差足以讓原為零的特徵值變成負數。當時的密度元素誤差目標是 `2e-3`；DP5(4) 符合這項驗收，但下一段延續演化要求輸入的最小特徵值不低於 −1e−8。下一段拒收是正確的；原驗收沒有檢查這個合法性條件。
 
-## 考慮過的選項與比較
+放寬下一段的檢查會把負 population 交給讀出抽樣，讓下游各自處理。這是放寬後的風險；本文沒有記當時抽樣是否已出現負機率。只把純態起始的段換回 DOP853 也不能保證積分誤差小於 `1e-8`。整體撤回 DP5(4) 則會失去[短列紀錄所列的 CPU 加速](2026-11-18-short-dop853-dp54.md)。
 
-- A：evolution 在輸出端投影回合法 density，只在修正量落在精度預算內時投影；超出預算照樣報錯。由數值 owner 自己保證輸出合法，CPU 與 OpenCL 一起修好。
-- B：放寬 continuation 檢查的容差。
-- C：純態起始的段改走 DOP853。
-- D：撤回 DP5(4)。
+## 驗證範圍
 
-Agent 建議 A，使用者回覆「其余采用建议」。
-
-## 被否決的選項與理由
-
-- B：負的 population 會流到讀出抽樣，下游各自處理。
-- C：只是把問題移開，DOP853 的誤差也不保證小於 1e−8。
-- D：失去 CPU 約 1.5 倍的加速。
-
-## 留下的問題
-
-- 修正耗時只在兩個 FTF 重現案例量過一次（約占 evolve 總時間的 0.05%–0.09%），沒有量更大的 density batch。
-- 投影只作用在 `Engine.evolve` 回傳的 readout density。evolve 內部 prefix 的 density 不經過投影。
-- OpenCL warmup 的負特徵值在 budget 內會被投影，實際取數的 OpenCL 路徑沒有另外驗證。
-
-## 依據
-
-- 本 repo：`lib/zcu_tools/simulate/evolution/_validation.py` 的 density 檢查與投影，`engine.py` 的 `Engine.evolve`；FTF heralded 投影在 `lib/zcu_tools/simulators/ftf/environment/cavity.py`。
-- 診斷與重現的工作檔未入庫；本文已寫入結論所需的事實與數字。
+修正合入 `5f9b658b2`。當時兩個 FTF 重現案例各量一次，投影約占各自 evolve 總時間的 0.05%–0.09%；沒有量更大的 density batch。OpenCL DP5(4) warmup 診斷曾得到 −4.6e−5 至 −7.8e−5 的最小特徵值；預算內由同一輸出修正處理，未另驗實際取數的 OpenCL 路徑。原始工作檔未入庫，本文沒有記診斷與耗時各用哪個 commit。現行修正見 [`zcu_tools.simulate.routing.evolve` 的輸出](../../lib/zcu_tools/simulate/routing.py)與 [density 檢查和投影](../../lib/zcu_tools/simulate/evolution/_validation.py)。

@@ -13,42 +13,16 @@ basis:
 
 ## 結論
 
-採用 binding-owned acquire 作用域，刪除分開呼叫的 begin/end，不留相容入口。
-Mixin 把 builder 放進 compiling 作用域，把 request release 與 active 清理留在 acquire 本體內。
-Environment 收同一個 frozen `AcquireOutcome`，不另外定義鏡像結果型別。
-現行介面與例外契約由 [simulation README](../../lib/zcu_tools/program/v2/simulation/README.md) 擁有。
+2026-11-16，設計以 binding 的 `with` 作用域判定一次 acquire 是否正常返回，移除分開呼叫的 begin/end，沒留相容入口。Mixin 只在 request builder 周圍量編譯時間，request release 與 active 清理仍在 acquire 本體內。Environment 收同一個 frozen `AcquireOutcome`，不另定結果型別。
 
-## 問題
+## 為什麼由 binding 判定
 
-分開的 begin/end 沒有表示 acquire 本體是否正常返回。
-Observer 需要區分編譯、執行與清理拋錯，還需要保留 builder 拋錯前已花的秒數。
-Stop 可能正常返回部分結果，所以不能把「沒有做完全部 rounds」直接當成拋錯。
+原先分開的 begin/end 不傳達 acquire 是否正常返回。Observer 要保留 builder 拋錯前的時間，也要區分編譯、執行或清理哪個階段拋錯。若由 program 傳旗標給 end，builder、round loop 和 cleanup 都得各自決定成敗。在 end 查外層的例外狀態也不行，因為 caller 的 `except` 裡可以正常完成另一筆 acquire。Binding 原已管理 admission 和 round 輸入，`with` 本體可直接判斷這次呼叫，新增 handle、Protocol、collector 或 environment 基類並不會轉移這些責任。
 
-## 考慮過的選項與比較
+`complete` 當時表示正常返回，不表示預定 rounds 全部完成，所以 Stop 返回部分資料也可為 true。Observer 的一般 `Exception` 只警告一次，不改回傳或遮蓋原錯；`BaseException` 沿既有方式外傳，保留原錯 context。Program 不 import writer，由 environment 將 outcome 投影到既有 summary。
 
-- 由 program 把多個位置的成敗旗標傳給 end。這會把成敗判斷分散到 builder、round loop 與 cleanup。
-- 在 end 讀外層例外狀態。成功 acquire 可能位於 caller 的 except 區塊，外層錯誤不是這次 acquire 的結果。
-- 由 binding 自己的 with 本體判斷。這個範圍能同時涵蓋 builder、執行與 mixin cleanup，observer 不必推測 caller 狀態。
+## 編譯只量 builder
 
-採用第三種。Complete 表示正常返回，不表示預定 rounds 全部完成。
-Observer 一般 Exception 只 warning 一次，不改返回或遮蔽原錯；BaseException 沿既有行為外傳並保留原錯 context。
+不把 install 或執行算成編譯。產物仍由 compiler 擁有，不把 compile lifecycle 移進 simulation。[ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md)與 [ADR-0066〈取消與互動〉](../adr/0066-operation-lifecycle.md)分別承載編譯責任和 Stop 語意。
 
-## 被否決的選項與理由
-
-不引入 handle、Protocol、collector 或 environment 基類。
-既有 binding 已擁有 admission 與 round 輸入，新增一層不會移走這些責任。
-Program 不 import telemetry writer，environment 只投影 outcome 到既有 summary。
-
-遵循 [ADR-0083](../adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口) 的先例：compiler 擁有編譯產物，simulation 不接管 compile lifecycle。
-這次只量測 request builder，不把 install 或後續執行算成編譯。
-沿用 [ADR-0066](../adr/0066-operation-lifecycle.md#取消與互動) 的 Stop 邊界，不另加「全部完成」判斷。
-
-## 留下的問題
-
-Evolve 與 readout 兩段計時尚未接線，FTF summary 暫留未量測值。
-後續 environment observer 沿用 AcquireOutcome，不重新判斷 complete。
-
-## 依據
-
-本次實作依據已核准的 acquire lifecycle 契約；原始工作規格未入庫。
-介面責任沿用 [模擬環境草稿](../adr/draft/simulation-environments.md#acquire-接線與-projective-readout) 與上述 ADR。
+當時 FTF summary 的演化及讀出欄仍填未量測。之後的 [FTF 分層計時](2026-11-16-ftf-layer-walls.md)和 [single／six 聚合](2026-11-16-single-six-acquire-telemetry.md)才接上這兩段，並沿用 binding 的 outcome。原核准工作規格未入庫；repo 依據為 `1b1db6c13`。查現行 binding 入口與例外見 [Program simulation README](../../lib/zcu_tools/program/v2/simulation/README.md)，當時的相關方案見[模擬環境草稿〈Acquire 接線與 projective readout〉](../adr/draft/simulation-environments.md)。
