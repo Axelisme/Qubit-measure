@@ -179,11 +179,9 @@ Logging、rendering、`QApplication`、control options 與 exit code 留在 shar
 根直接傳入 lab 的 logging namespaces；不另建 logging Protocol。
 組裝邊界見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。
 
-根選擇一份可信的 `startup(ctx)` 腳本。`--clean` 略過全部腳本且與 `--script` 互斥。
-顯式腳本取代框架的 `default_startup.py`；自訂腳本需要預設行為時，自行 import 並呼叫
-`zcu_tools.gui.app.measure.default_startup.startup`。
-Framework 不 import lab 來選腳本。視窗顯示後，`after_show` 在 Qt loop 排入背景執行。
-沒有選定腳本時開啟 shared Entry dialog。
+腳本選擇、預設值與可信邊界見 [ADR-0064〈Measure 啟動腳本〉](../../../../../docs/adr/0064-process-startup.md#measure-啟動腳本)。
+根向 `MeasureGuiBehavior` 注入選定的 `Path`。視窗顯示後，`after_show` 在 Qt loop 排入背景執行。
+`--clean` 也略過已保存的 Qt 外觀；沒有選定腳本時開啟 shared Entry dialog。
 
 `build_app_services()` constructs the app-local services and injects their driven
 ports. UI and remote code submit tab, run/analyze, save, writeback and session
@@ -229,14 +227,10 @@ including [Predictor](ui/README.md). Local restores editing subject to each
 dialog's Run and validation gates.
 
 `Controller.session_services.soc_connection.install_soc` / `uninstall_soc` publish
-a caller-built board on the owner thread and take ownership of it, with an optional release. `register_device` adopts a built driver through DeviceService.
-`close()` only drains work, leaving resources available for caller callbacks.
-`finish_close()` drains, runs startup callbacks in reverse order, then calls
-`close_hardware()` to unpublish the board, running its release, and then close registered drivers.
-MainWindow close, programmatic shutdown and the runtime fallback use this same
-ordering. Drain timeout preserves resources and raises for retry. Callback and
-driver failures are logged without skipping the remaining cleanup. Boards remain
-caller-owned and have no required close method.
+or unpublish a board on the owner thread. `register_device` adopts a built driver through DeviceService.
+Ownership and close ordering are defined in [ADR-0064〈保存與關閉〉](../../../../../docs/adr/0064-process-startup.md#保存與關閉).
+`Controller.close()` drains only; `finish_close()` also runs the callbacks and calls `close_hardware()`.
+MainWindow close, programmatic shutdown and the runtime fallback share `finish_close()`.
 
 The runtime's `MeasureGuiBehavior.close()` delegates to its owner-thread
 `dispose()`. After successful `finish_close()`, it stops the remote adapter and
@@ -301,7 +295,7 @@ SaveContext carries the full adapter path, run_id, historical point/roles, avail
 The default stem joins the dotted adapter path, hyphen-joined role values and full run_id, for example `twotone.time_domain.t1_Q1-R1_20261027T120000Z-a1b2c3`.
 An adapter can pass its own spec with a different callback. Save uses the returned stem verbatim for `runs/<stem>/` and the Labber date tree's `<stem>.hdf5`.
 Only an existing Labber name triggers numeric suffix selection. Native same-path replacement stays unchanged.
-Labber comments carry snapshot.point and snapshot.roles beside cfg. Figure-only result browsing links successful saved output paths to acquired facts, not directory-name suffixes.
+Labber comments carry snapshot.point and snapshot.roles beside cfg. For identity and file access in the read-only browser, see [Measure services〈Results index〉](services/README.md#results-index).
 
 User experiment adapters import `gui.app.measure` contracts. The framework
 receives their catalogs by injection and never imports the user package.

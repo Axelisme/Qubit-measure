@@ -19,14 +19,16 @@ UI 與 remote 經 Controller／control facets 呼叫這些 owners，不各自建
 | `results_index.py`、`results_comparison.py` | 唯讀索引保存成果，將已存 summary 投影為比較列，不重新分析。 |
 | `results_index_owner.py` | 為瀏覽器啟動一次背景索引，在 owner thread 交付每個 entry。 |
 
-Results index 只讀 Database run 的原生檔。身分、角色與開始時間取自 `data.h5` metadata。
-Run 檔案的讀取錯誤留在 `ResultRun.issues`，不影響其他成果。
-無法安全列舉的 Database 項目以 `ResultsIndex.issues` 回報 entry、路徑與原因，不偽造 run。
-不跟隨超出索引範圍的 symlink。
-進度計入空目錄和有診斷的 entry，不計入 Database 下的普通檔案或不存在的指定名稱。
-ResultsIndexOwner 借用既有 executor 與 owner scheduler。索引不取得 operation handle 或 hardware lease。
-Controller 關閉時發出合作取消，再等背景工作與交付結束。掃描在每筆 run 之間檢查取消，不中斷已開始的檔案 I/O。
-`ResultsIndex` 固定掃描時解析的 `Database`。文件和圖檔讀取、縮圖 stat、Open 的 native path 都重驗設定根與 run 範圍。`checked_data_path` 不讀檔、不做 Load admission。行為見 [ADR-0067〈Results browser 唯讀檢視〉](../../../../../../docs/adr/0067-gui-application.md#results-browser-唯讀檢視)。
+## Results index
+
+[`scan_results`](results_index.py) 可依呼叫端明填的單段 entry 名稱選擇掃描範圍。`ResultsIndex` 只讀 Database run 的原生檔。身分、角色與開始時間取自 `data.h5` metadata；沒有可讀的 metadata 就留空，不查 ledger 或用目錄名猜。只存圖或 analysis 的 run 照常列出成果。
+`datafile.read_docs` 在同次開檔取 metadata 與 cfg；一份壞掉不遮住另一份。Run 檔案的讀取錯誤留在 `ResultRun.issues`，不影響其他成果。無法安全列舉的 Database 項目以 `ResultsIndex.issues` 回報 entry、路徑與原因，不偽造 run。進度計入空目錄和有診斷的 entry，不計入 Database 下的普通檔案或不存在的指定名稱。
+
+`ResultsIndexOwner` 借用既有 executor 與 owner scheduler。索引不取得 handle 或 hardware lease。Controller 關閉時發出合作取消，再等背景工作與交付結束。掃描在每筆 run 之間檢查取消，不中斷已開始的檔案 I/O。
+
+`ResultsIndex` 固定掃描時解析的 `Database`。文件和圖檔讀取、縮圖 stat、Open 的 native path 都重驗設定根與 run 範圍。不跟隨超出範圍的 symlink；根改指或不再是目錄時拒用舊索引，不改綁到新根。`checked_data_path` 只查索引中的精確路徑，不讀檔、不做 Load admission。GUI 如何從選中項目交給 Load，見 [Measure Qt views](../ui/README.md) 的 Results browser 說明；跨模組分工見 [ADR-0092](../../../../../../docs/adr/0092-experiment-figure-presentation.md) 的〈Results browser 唯讀檢視〉。
+
+## Run、Load 與 pane 提交
 
 `RunService` 在提交 worker 前固定 DocumentSetCapture 的參數快照。Worker 以 RunMetadata 組內容並將 JSON dump 放入 record.metadata，後續切換 point 不改這份分析環境。
 RunService 自己記錄 Stop 與成功的 selector cancel，交付 stop_requested。

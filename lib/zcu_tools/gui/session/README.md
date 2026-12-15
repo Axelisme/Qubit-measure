@@ -128,7 +128,7 @@ Producer delivery 後，domain 可保留未 settle 的 operation，呼叫 `Opera
 
 JSON、UTF-8 或 codec 格式錯用 defaults 開啟，透過 `RestoreOutcome.load_error` 通知 host；不改寫或備份原檔，正常保存時機不變。Provider 或其他 restore 故障照傳。Measure framework 只保存 `measure_layout_v1.json` 的視窗尺寸與左面板寬度，不保存、還原或遷移 SoC、device、entry／point、tabs／input。Controller 從 `ProjectSettingsService` 查已記住的左面板寬。Session preferences 只供本程序 Entry／SoC 預填，不代表已開 entry 或硬體。Workspace snapshot 和 FormInput reload 只在 RAM，不是持久 schema，見 ADR-0063、ADR-0064、ADR-0079。
 
-Measure 的預設 `zcu_lab` startup 自存 user cache，依序嘗試 SoC、devices、entry／point 及帶 input 的 tabs。失敗的 device 可保為未連線列；跳過的 tab 不等待來源。腳本不另存或還原 alias。Session 只給 live read/build，不挑保存領域或讀腳本。[Measure app](../app/measure/README.md) 選腳本與背景 runner。
+Session 只提供 live read/build，不選腳本或決定要保存的領域資料。框架預設腳本的位置見 [ADR-0064〈Measure 啟動腳本〉](../../../../docs/adr/0064-process-startup.md#measure-啟動腳本)，逐項還原見 [Measure 組裝](../app/measure/README.md#composition-root)。
 
 ## Reference
 
@@ -192,7 +192,7 @@ Adapters 的同一 catalog 供 service 和 dialog 使用，base 定義 `DevicePr
 
 #### Disconnected device rename
 
-`DeviceService.rename_device(old_name, new_name)` 在 owner loop 改 idle `MEMORY_ONLY` row，提交後更新 live snapshots 和 value sources。連線或有進行中操作時拒絕，包括新舊名相同。空字串、全空白或撞名也拒，不改狀態。其他名稱原樣保留。Dialog 只在未連線且可編輯時開 Rename 欄與按鈕。改名不改 alias、已開 tab 或歷史，見 ADR-0076。
+`DeviceService.rename_device(old_name, new_name)` 在 owner loop 改 idle `MEMORY_ONLY` row，不換 DeviceManager 的鍵，也沒有 MCP rename RPC。兩個 State 鍵同次提交後才發布集合變更，live snapshots、value sources 和後續 preferences 使用新名。同名的 idle 請求不修改資料。Dialog 只在未連線且可編輯時開 Rename 欄與按鈕。允許改名的條件、名稱限制和不連帶改寫的資料見 [ADR-0076〈未連線 device 改名〉](../../../../docs/adr/0076-device-activity-and-readback.md#未連線-device-改名)。
 
 #### Operation markers
 
