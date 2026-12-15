@@ -33,7 +33,7 @@ Core 對 Qt、MCP 和 RPC 強制同一唯讀規則。接受同值寫入，拒絕
 
 Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整份表單已有效。無法求出必要值、結構錯誤或越出作用範圍時拒絕並保留原稿。結構合法但普通值無效時仍安裝草稿並回診斷。Core 以型別和宣告檢查結構，不另建可執行 schema。Preview、describe 與整表查詢不執行 converter；宿主管來源的生命週期。
 
-`FormInput` 保存未填、null 與 expression 原文，普通字串保持 literal，不把求值結果寫回。使用者 2026-11-02 裁定，支援 Expression 的欄位保留合法 expression 初值，讓操作者看得見原式。有 choices 卻沒有 Expression 模式的欄位仍可接受求值後的合法 direct 初值。Core 在建立初值時依宣告決定如何保存，不增加新模式。建立新 branch 或還原前準備 fresh defaults 時，適用相同的 Expression 能力分界；還原只套用已備妥的初值，不重新求值。失敗及其餘欄位型別見 [Form Core README 的初值契約](../../lib/zcu_tools/gui/form/README.md)。
+`FormInput` 保存未填、null 與 expression 原文，普通字串保持 literal，不把求值結果寫回。使用者 2026-11-02 裁定，支援 Expression 的欄位保留合法 expression 初值，讓操作者看得見原式。有 choices 卻沒有 Expression 模式的欄位仍可接受求值後的合法 direct 初值。Core 在建立初值時依宣告決定如何保存，不增加新模式。建立新 branch 或準備 fresh defaults 時，適用相同的 Expression 能力分界。還原不求值存檔原稿；遇到新欄位時可用目前 FormEnv 的 raw defaults 補值。失敗及其餘欄位型別見 [Form Core README 的初值契約](../../lib/zcu_tools/gui/form/README.md)。
 
 ### 表單錯誤的呈現
 
@@ -47,7 +47,7 @@ Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整�
 
 ### 保存與還原
 
-`FormInput` 存 raw 與明確 selection overrides，不另存版本、型別 identity 或可執行 schema。還原依現行型別和形狀保留相容原稿、符合型別的 selection 及唯讀欄位的存檔值，並讓宿主回報捨棄路徑。還原檢查 selection 是否符合現行欄位型別，不跑 converter、不讀動態選單或 library。例如 tagged model 的選項已從型別宣告移除時，捨棄該 override；符合型別的 ref 不會因 key 已不在選單而丟掉。一般驗證才檢查來源及執行資格。實際 codec 與還原入口見 [Form Core README 的 `FormState.restore_input`](../../lib/zcu_tools/gui/form/README.md)；讀檔失敗的處置見 [Session〈程序偏好與保存〉](../../lib/zcu_tools/gui/session/README.md#程序偏好與保存)。Measure 的啟動腳本保存位置見 [Measure〈Composition root〉](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)。
+`FormInput` 存 raw 與明確 selection overrides，不另存版本、型別 identity 或可執行 schema。還原依現行型別和形狀保留相容原稿、符合型別的 selection 及唯讀欄位的存檔值，並讓宿主回報捨棄路徑。還原檢查 selection 是否符合現行欄位型別，不跑 converter，也不查動態選單或重讀 live library 來重選存檔來源。例如 tagged model 的選項已從型別宣告移除時，捨棄該 override；符合型別的 ref 不會因 key 已不在選單而丟掉。一般驗證才檢查來源及執行資格。實際 codec 與還原入口見 [Form Core README 的 `FormState.restore_input`](../../lib/zcu_tools/gui/form/README.md)；讀檔失敗的處置見 [Session〈程序偏好與保存〉](../../lib/zcu_tools/gui/session/README.md#程序偏好與保存)。Measure 的啟動腳本保存位置見 [Measure〈Composition root〉](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)。
 
 **依據。** 使用者 2026-10-18 裁定不替草稿加版號，採依名稱和形狀遞迴還原。2026-10-19 裁定保留存檔的唯讀值，因為有些值是當時生成的；能否執行另行驗證。
 
