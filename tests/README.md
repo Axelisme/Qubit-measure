@@ -63,7 +63,9 @@ Root session fixture 將 `tempfile.tempdir` 指向 `tmp_path_factory` 建立的�
 
 進程已有非 `QApplication` 的 app 時，`qapp` 在 fixture setup 就失敗，避免測試用它建立 widget。守衛把違規寫進肇事測試的 teardown report，列出 nodeid、後果與修法。同一進程後續直接或間接宣告 `qapp` 依賴的測試在 fixture 執行前以 setup error 回報原肇事者；非 Qt 測試照常執行。這項阻擋不涵蓋 `request.getfixturevalue("qapp")` 的動態查找，請宣告 fixture 依賴。
 
-測試 plugin 一載入就覆寫 `QT_QPA_PLATFORM=offscreen` 和 `QT_QPA_PLATFORMTHEME=generic`，不提供 opt-out。pytest-qt 的例外捕獲預設開啟。Qt slot 或虛擬方法拋出未處理例外時，pytest-qt 以 traceback 回報測試失敗。
+測試 plugin 一載入就覆寫 `QT_QPA_PLATFORM=offscreen` 和 `QT_QPA_PLATFORMTHEME=generic`，不提供 opt-out。Linux 上也會在 Qt 載入前覆寫 `FONTCONFIG_FILE`。這份設定只掃描 Matplotlib 隨附的字型，將字型名稱解析成 DejaVu Sans，並固定使用 slight hinting。同一字型在不同 hinting 下也可能有不同的文字寬度；固定字型與 hinting 後，版面斷言不依賴機器的字型設定。每個測試進程使用自己的暫存目錄保存設定與字型快取，進程退出時清除。非 Linux 平台的字型設定不變。
+
+pytest-qt 的例外捕獲預設開啟。Qt slot 或虛擬方法拋出未處理例外時，pytest-qt 以 traceback 回報測試失敗。
 
 使用者於 2026-11-27 選擇所有權與例外捕獲方案：「好，我采用你的建议」。同日確認守衛行為、外部 app 接管與強制 headless：「都采用建议。」調查、比較與裁決見[測試進程的 QApplication 所有權與 Qt 進程守衛](../docs/discussions/2026-11-27-qt-app-owner.md)。
 
