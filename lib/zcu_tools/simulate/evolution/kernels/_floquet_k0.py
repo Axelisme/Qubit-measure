@@ -1,8 +1,9 @@
 """Two-tone Floquet k=0 admission, modal Dyson and periodic channel numerics."""
 
 import numpy as np
-from numba import njit
 from numpy.typing import NDArray
+
+from ...compilation import warmup_njit
 
 # All tuple arrays are borrowed inputs; read-only arrays are accepted.
 FrameData = tuple[
@@ -34,8 +35,16 @@ PeriodicData = tuple[
     NDArray[np.float64],  # harmonic (K,) integer-valued float64 indices.
 ]
 
+_FRAME_DATA_SIGNATURE = (
+    "Tuple((Array(float64, 1, 'C', readonly=True), "
+    "Array(complex128, 2, 'C', readonly=True), "
+    "Array(complex128, 3, 'C', readonly=True), "
+    "Array(complex128, 3, 'C', readonly=True)))"
+)
+_CHANNEL_AND_TONE_SIGNATURE = "UniTuple(complex128[:, ::1], 3), UniTuple(float64, 3)"
 
-@njit(nogil=True, cache=True)
+
+@warmup_njit("(complex128, complex128, float64)", nogil=True)
 def _f(q: complex, a: complex, duration: float) -> complex:
     z = (a - q) * duration
     if abs(z) < 1e-5:
@@ -47,7 +56,7 @@ def _f(q: complex, a: complex, duration: float) -> complex:
     return (np.exp(a * duration) - np.exp(q * duration)) / (a - q)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(complex128, complex128, complex128, float64)", nogil=True)
 def _k(q: complex, b: complex, a: complex, duration: float) -> complex:
     if abs(b - a) * duration < 1e-6:
         z = ((a + b) / 2 - q) * duration
@@ -59,7 +68,10 @@ def _k(q: complex, b: complex, a: complex, duration: float) -> complex:
     return (_f(q, b, duration) - _f(q, a, duration)) / (b - a)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(Array(complex128, 1, 'C', readonly=True), float64, float64)",
+    nogil=True,
+)
 def first_factors(lam, duration, omega):
     """Tabulate each exp[lambda_i, lambda_j + i*r*omega] once per row.
 
@@ -88,7 +100,11 @@ def first_factors(lam, duration, omega):
     return factors, exponentials, carriers
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(Array(complex128, 3, 'C', readonly=True), "
+    "Array(float64, 1, 'C', readonly=True), float64)",
+    nogil=True,
+)
 def rotation(
     entry_coefficients: NDArray[np.complex128],
     harmonic: NDArray[np.float64],
@@ -112,7 +128,11 @@ def rotation(
     return result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(Tuple((Array(complex128, 1, 'C', readonly=True), complex128[:, :, ::1], "
+    "complex128[:, :, ::1], complex128[::1])), float64, float64, int64, int64)",
+    nogil=True,
+)
 def _second_contraction(data, duration, omega, outer, inner):
     """Contract the middle mode with BLAS, retaining stable close-pole formulas.
 
@@ -164,7 +184,15 @@ def _second_contraction(data, duration, omega, outer, inner):
     return result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(Tuple((Array(complex128, 1, 'C', readonly=True), "
+    "Array(complex128, 2, 'F', readonly=True), "
+    "Array(complex128, 2, 'C', readonly=True), "
+    "Array(complex128, 3, 'C', readonly=True), Array(float64, 1, 'C', readonly=True), "
+    "Array(complex128, 4, 'C', readonly=True))), "
+    "float64[:, ::1], complex128[:, :, ::1])",
+    nogil=True,
+)
 def advance_modal(
     entry_data: ModalData,
     parameters: NDArray[np.float64],
@@ -214,7 +242,7 @@ def advance_modal(
         states[row] = end @ density @ end.conj().T
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(f"({_FRAME_DATA_SIGNATURE}, float64[::1])", nogil=True)
 def _probe_limits(data, parameters) -> bool:
     energies, bath, xx, yy = data
     duration, _, _, frequency, gain, _, port_value = parameters
@@ -245,7 +273,12 @@ def _probe_limits(data, parameters) -> bool:
     return True
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    f"({_FRAME_DATA_SIGNATURE}, Tuple((boolean, Array(float64, 1, 'C', readonly=True), "
+    "float64, Array(float64, 1, 'C', readonly=True), float64)), "
+    "float64[:, ::1], float64)",
+    nogil=True,
+)
 def legacy_mask(
     data: FrameData,
     bounds: Bounds,
@@ -289,13 +322,17 @@ def legacy_mask(
     return result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(float64,)", nogil=True)
 def dyson_remainder(action: float) -> float:
     """Bound orders three and higher for unit trace norm and norm-time action."""
     return np.exp(action) * action**3 / 6
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    f"({_FRAME_DATA_SIGNATURE}, Array(float64, 1, 'C', readonly=True), "
+    "float64[:, ::1], float64)",
+    nogil=True,
+)
 def dyson_mask(
     data: FrameData,
     strengths: NDArray[np.float64],
@@ -333,7 +370,7 @@ def dyson_mask(
     return result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(f"({_CHANNEL_AND_TONE_SIGNATURE}, float64)", nogil=True)
 def _generator(data, tone, time):
     base, xx, yy = data
     omega, gain, theta = tone
@@ -341,7 +378,10 @@ def _generator(data, tone, time):
     return base + gain * (np.cos(phase) * xx + np.sin(phase) * yy)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    f"({_CHANNEL_AND_TONE_SIGNATURE}, float64, float64, complex128[:, ::1])",
+    nogil=True,
+)
 def _rk4(data, tone, time, step, channel):
     first = _generator(data, tone, time) @ channel
     middle = _generator(data, tone, time + step / 2)
@@ -351,7 +391,7 @@ def _rk4(data, tone, time, step, channel):
     return channel + step / 6 * (first + 2 * second + 2 * third + fourth)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(f"({_CHANNEL_AND_TONE_SIGNATURE}, float64, float64)", nogil=True)
 def _integrate_channel(data, tone, duration, tolerance):
     """Adaptive step-doubled RK4 channel; tolerance is absolute error per ns."""
     channel = np.eye(len(data[0]), dtype=np.complex128)
@@ -382,7 +422,7 @@ def _integrate_channel(data, tone, duration, tolerance):
     raise RuntimeError("Floquet period integration exceeded step limit")
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(f"({_CHANNEL_AND_TONE_SIGNATURE}, float64, float64)", nogil=True)
 def _period_channel(data, tone, duration, budget):
     """One probe period, binary channel powers, then a directly integrated tail."""
     frequency = abs(tone[0]) / (2 * np.pi)
@@ -407,7 +447,13 @@ def _period_channel(data, tone, duration, budget):
     return result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(Tuple((complex128[:, ::1], complex128[:, :, ::1], complex128[:, :, ::1], "
+    "Array(complex128, 3, 'C', readonly=True), "
+    "Array(float64, 1, 'C', readonly=True))), "
+    "float64[:, ::1], complex128[:, :, ::1], float64)",
+    nogil=True,
+)
 def advance_periodic(
     entry_data: PeriodicData,
     parameters: NDArray[np.float64],

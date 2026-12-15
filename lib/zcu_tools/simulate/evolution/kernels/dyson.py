@@ -1,12 +1,16 @@
+# tolerated(file-size): Dyson preparation, input-bound pruning and evaluation
+# share modal entries and path records. Splitting them would spread the shared
+# and per-row pruning policies across files that change together.
 """Full-carrier second-order modal Dyson evolution, with model-only preparation."""
 
 from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import njit, types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularModel
 from ._dyson_bound import accepts_population_bound
@@ -26,7 +30,7 @@ from ._workload_facts import model_keys
 _MAX_ONE_PHOTON_RATIO = 0.1
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(complex128, complex128, complex128, complex128)", nogil=True)
 def _first(x: complex, y: complex, exp_x: complex, exp_y: complex) -> complex:
     # exp[x,y], ordered so expm1 never overflows from a positive real gap.
     if y.real > x.real:
@@ -40,7 +44,10 @@ def _first(x: complex, y: complex, exp_x: complex, exp_y: complex) -> complex:
     return exp_x * np.expm1(delta) / delta
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128, complex128, complex128, complex128, complex128, complex128)",
+    nogil=True,
+)
 def _second(
     x: complex,
     y: complex,
@@ -74,7 +81,11 @@ def _second(
     return np.exp(mean) * value
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(float64[:, ::1], Array(complex128, 1, 'C', readonly=True), complex128[::1], "
+    "Array(complex128, 3, 'C', readonly=True), float64[::1])",
+    nogil=True,
+)
 def _build_paths(
     params: NDArray[np.float64],
     eigenvalues: NDArray[np.complex128],
@@ -169,7 +180,10 @@ def _path_key(a: int, b: int, c: int, r: int, s: int, dimension: int) -> int:
     return ((a * 2 + (r + 1) // 2) * dimension + b) * (2 * dimension + 1) + term
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(int64[:, ::1], Array(int64, 1, 'C', readonly=True), float64[::1])",
+    nogil=True,
+)
 def _paired_path_groups(
     indices: NDArray[np.int64],
     conjugates: NDArray[np.int64],
@@ -224,7 +238,10 @@ def _paired_path_groups(
     return groups[:count], group_bounds[:count]
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(int64[:, ::1], float64[::1], int64[::1], int64, float64)",
+    nogil=True,
+)
 def _pruned_path_mask(
     groups: NDArray[np.int64],
     group_bounds: NDArray[np.float64],
@@ -245,7 +262,7 @@ def _pruned_path_mask(
     return keep, discarded
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(int64[:, ::1], int64)", nogil=True)
 def _validate_path_records(indices: NDArray[np.int64], dimension: int) -> None:
     """Validate (a,b,c,r,s) fields without changing the path records.
 
@@ -353,7 +370,7 @@ def prune_dyson_paths(
     return PrunedDysonPaths(indices[keep], coefficients[keep], discarded)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(int64[:, ::1],)", nogil=True)
 def _group_first_factors(
     indices: NDArray[np.int64],
 ) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
@@ -380,7 +397,12 @@ def _group_first_factors(
     return factor_pairs, path_pairs
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[::1], complex128[::1], complex128[::1], float64, int64[:, ::1])",
+    "(complex128[::1], complex128[::1], complex128[::1], float64, "
+    "Array(int64, 2, 'C', readonly=True))",
+    nogil=True,
+)
 def _evaluate_first_factors(
     scaled: NDArray[np.complex128],
     exponentials: NDArray[np.complex128],
@@ -413,7 +435,20 @@ class _Paths(NamedTuple):
     shared: bool
 
 
-@njit(nogil=True, cache=True)
+_NumbaNamedTuple = types.NamedTuple
+
+
+@warmup_njit(
+    "(float64[:, ::1], Array(complex128, 1, 'C', readonly=True), complex128[::1], "
+    "float64[::1], _NumbaNamedTuple((int64[:, ::1], complex128[::1], int64[:, ::1], "
+    "int64[:, ::1], boolean), _Paths))",
+    "(float64[:, ::1], Array(complex128, 1, 'C', readonly=True), "
+    "Array(complex128, 1, 'C', readonly=True), Array(float64, 1, 'C', readonly=True), "
+    "_NumbaNamedTuple((Array(int64, 2, 'C', readonly=True), "
+    "Array(complex128, 1, 'C', readonly=True), Array(int64, 2, 'C', readonly=True), "
+    "Array(int64, 2, 'C', readonly=True), boolean), _Paths))",
+    nogil=True,
+)
 def _evaluate_paths(
     params: NDArray[np.float64],
     eigenvalues: NDArray[np.complex128],
@@ -502,7 +537,11 @@ def _evaluate_paths(
     return result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(float64[:, ::1], Array(complex128, 1, 'C', readonly=True), complex128[:, ::1], "
+    "Array(complex128, 3, 'C', readonly=True), float64[::1])",
+    nogil=True,
+)
 def _evaluate_batch(
     params: NDArray[np.float64],
     eigenvalues: NDArray[np.complex128],
@@ -547,7 +586,11 @@ def _evaluate_batch(
     return result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(float64[:, ::1], Array(complex128, 1, 'C', readonly=True), complex128[:, ::1], "
+    "Array(complex128, 3, 'C', readonly=True), float64[::1])",
+    nogil=True,
+)
 def evaluate_dyson(
     params: NDArray[np.float64],
     eigenvalues: NDArray[np.complex128],
@@ -635,7 +678,10 @@ class _BoundInput:
         )
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[:, ::1], Array(complex128, 2, 'C', readonly=True), int64)",
+    nogil=True,
+)
 def _transform_modes(
     modes: NDArray[np.complex128],
     transform: NDArray[np.complex128],

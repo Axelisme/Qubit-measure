@@ -1,11 +1,15 @@
 """Preallocated contraction of the complete shared modal Dyson path table."""
 
 import numpy as np
-from numba import njit
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 
-@njit(nogil=True, cache=True)
+
+@warmup_njit(
+    "(complex128[::1], Array(complex128, 3, 'C', readonly=True))",
+    nogil=True,
+)
 def _shared_path_inventory(
     modes: NDArray[np.complex128], couplings: NDArray[np.complex128]
 ) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
@@ -32,7 +36,10 @@ def _shared_path_inventory(
     return offsets, inventory
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[::1], Array(complex128, 3, 'C', readonly=True), int64[:, ::1])",
+    nogil=True,
+)
 def _shared_path_capacity(
     modes: NDArray[np.complex128],
     couplings: NDArray[np.complex128],
@@ -51,7 +58,10 @@ def _shared_path_capacity(
     return capacity
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[::1], Array(complex128, 3, 'C', readonly=True))",
+    nogil=True,
+)
 def build_shared_paths(
     modes: NDArray[np.complex128], couplings: NDArray[np.complex128]
 ) -> tuple[NDArray[np.int64], NDArray[np.complex128]]:
