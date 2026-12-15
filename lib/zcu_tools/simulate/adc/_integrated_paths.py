@@ -594,12 +594,11 @@ class FlatRawPaths(VacuumFields):
             condition = float(np.max(np.linalg.cond(basis)))
         except np.linalg.LinAlgError:
             return False
-        if not condition <= 100:
-            return False
-        if self.model.cavity_count == 2 and np.any(
+        coalescent = self.model.cavity_count == 2 and np.any(
             np.abs(decay[:, 0] - decay[:, 1])
             <= 64 * np.finfo(float).eps * np.max(np.abs(decay), axis=-1)
-        ):
+        )
+        if coalescent or not condition <= 100:
             return False
         inverse = np.asarray(np.linalg.inv(basis), dtype=np.complex128)
         self.modes = _FlatModes(decay, inverse, self.scattering @ basis)

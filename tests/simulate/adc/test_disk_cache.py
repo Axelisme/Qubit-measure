@@ -65,7 +65,7 @@ def test_fresh_process_loads_raw_shot_machine_code(tmp_path: Path) -> None:
     """A second launch uses the cold launch's machine code and preserves seeded IQ."""
     cold = _materialize_in_fresh_process(tmp_path)
     warm = _materialize_in_fresh_process(tmp_path)
-    dispatcher = "_integrated_paths._segment_sums."
+    dispatcher = "_integrated_paths._segment_sums-"
     assert any(
         "[cache] data loaded" in line and dispatcher in line
         for line in warm.splitlines()
