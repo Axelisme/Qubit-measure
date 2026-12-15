@@ -92,7 +92,7 @@ Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空�
 
 開頁沿用已發布的 picker 與 Filter 選區；新的編輯才更新結果。Undo、縮放和筆刷回到初值。部分原始格點無法畫出時，畫面會標出限制。譜預覽仍可查看已存點，未編輯的峰和選區不會在重存時消失。
 
-`services.session.SessionService` 轉換 GUI 的分析狀態，HDF5 由 `resources.fluxdep_session_file` 處理。Open 不在讀檔時升級舊檔。
+`services.session.SessionService` 轉換 GUI 的分析狀態，HDF5 由 `resources.fluxdep_session_file` 處理。Open 不在讀檔時升級舊檔。v2 或未標版的工作檔須先[離線預覽及升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#離線升級)。
 
 ### 搜尋、版本與繪圖
 

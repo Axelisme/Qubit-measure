@@ -6,7 +6,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 import pytest
-from zcu_tools.analysis.fluxdep.io import load_spectrums
+from zcu_tools.resources.fluxdep_session_file import load_fluxdep_session
 
 from migrations.storage_migration import (
     MigrationInputError,
@@ -73,25 +73,28 @@ def test_processed_spectrums_convert_axes_calibration_and_complex_values(
         item.source == source and item.destination == target
         for item in report.converted_files
     ), "Processed spectrums must be converted, not copied as generic raw bytes"
-    actual = load_spectrums(str(target))
+    actual = load_fluxdep_session(str(target)).spectrums
     assert list(actual) == ["scan.with.dots"]
     spectrum = actual["scan.with.dots"]
-    assert spectrum["offset"] == 0.0
-    assert spectrum["period"] == 4.0
-    assert spectrum["device"] == "unnamed_device"
-    assert spectrum["unit"] == "native"
-    assert spectrum.get("type") == "TwoTone"
-    np.testing.assert_array_equal(spectrum["spectrum"]["dev_values"], [0.0, 4.0])
-    np.testing.assert_array_equal(spectrum["spectrum"]["freqs"], [4.0, 5.0, 6.0])
-    np.testing.assert_array_equal(spectrum["spectrum"]["fluxs"], [0.0, 1.0])
+    assert spectrum.alignment is not None
+    assert spectrum.alignment.half == 2.0
+    assert spectrum.alignment.integer == 0.0
+    assert spectrum.alignment.period == 4.0
+    assert (spectrum.device, spectrum.unit, spectrum.spec_type) == (
+        "unnamed_device",
+        "native",
+        "TwoTone",
+    )
+    np.testing.assert_array_equal(spectrum.dev_values, [0.0, 4.0])
+    np.testing.assert_array_equal(spectrum.freqs_ghz, [4.0, 5.0, 6.0])
     np.testing.assert_array_equal(
-        spectrum["spectrum"]["signals"],
+        spectrum.signals,
         [[1 + 2j, 3 - 4j, 5j], [6j, 7 + 8j, 9 - 1j]],
     )
-    assert spectrum["spectrum"]["signals"].dtype == np.dtype("complex64")
-    np.testing.assert_array_equal(spectrum["points"]["dev_values"], [1.0, 3.0])
-    np.testing.assert_array_equal(spectrum["points"]["freqs"], [4.25, 5.75])
-    np.testing.assert_array_equal(spectrum["points"]["fluxs"], [0.25, 0.75])
+    assert spectrum.signals.dtype == np.dtype("complex64")
+    assert spectrum.points is not None
+    np.testing.assert_array_equal(spectrum.points["dev_values"], [1.0, 3.0])
+    np.testing.assert_array_equal(spectrum.points["freqs"], [4.25, 5.75])
     assert not any(item.destination == target for item in report.preserved_files)
     assert not any(item.source == source for item in report.pending)
     assert report.backup_path is not None
@@ -191,11 +194,53 @@ def test_unknown_spectrum_content_is_preserved_without_duplicate_converted_data(
     assert row.new_path is None
     assert not any(item.source == source for item in report.pending)
     target = report.destination.result_path / "data/fluxdep/spectrums.hdf5"
-    assert load_spectrums(str(target))["scan.with.dots"].get("type") == "TwoTone"
+    assert (
+        load_fluxdep_session(str(target)).spectrums["scan.with.dots"].spec_type
+        == "TwoTone"
+    )
     before = companion.read_bytes()
     resumed = _convert(replace(request_data, resume=True), mapping)
     assert resumed.key_mappings == report.key_mappings
     assert companion.read_bytes() == before
+
+
+def test_intermediate_flux_arrays_and_unused_integer_stay_in_companion(
+    request_data: MigrationRequest, mapping: MigrationMapping
+) -> None:
+    source = request_data.result_root / "chip/qubit/data/fluxdep/spectrums.hdf5"
+    source.parent.mkdir(parents=True)
+    with h5py.File(source, "x") as handle:
+        scan = handle.create_group("scan")
+        scan["flx_half"] = 2.0
+        scan["flx_int"] = 99.0
+        scan["flx_period"] = 4.0
+        scan["spectrum/dev_values"] = [0.0, 4.0]
+        scan["spectrum/freqs"] = [4.0, 5.0]
+        scan["spectrum/signals"] = [[1j, 2j], [3j, 4j]]
+        scan["spectrum/fluxs"] = np.array([1.25, np.nan], dtype=np.float32)
+        scan["points/dev_values"] = [2.0]
+        scan["points/freqs"] = [4.0]
+        scan["points/fluxs"] = [1.75]
+    report = _convert(request_data, mapping)
+    root = report.destination.result_path / "data/fluxdep"
+    spectrum = load_fluxdep_session(str(root / "spectrums.hdf5")).spectrums["scan"]
+    assert spectrum.spec_type == "TwoTone"
+    assert spectrum.alignment is not None and spectrum.alignment.integer == 0.0
+    with h5py.File(root / "spectrums.legacy.hdf5", "r") as handle:
+        scan = _group(handle, "scan")
+        assert _dataset(scan, "flx_int")[()] == 99.0
+        saved_flux = np.asarray(_dataset(scan, "spectrum/fluxs")[()])
+        np.testing.assert_array_equal(saved_flux, [1.25, np.nan])
+        assert saved_flux.dtype == np.dtype("float32")
+        np.testing.assert_array_equal(_dataset(scan, "points/fluxs")[()], [1.75])
+    residual_keys = {
+        item.source_keys for item in report.key_mappings if item.action == "preserved"
+    }
+    assert {
+        ("scan", "flx_int"),
+        ("scan", "spectrum", "fluxs"),
+        ("scan", "points", "fluxs"),
+    } <= residual_keys
 
 
 def test_square_axis_without_version_evidence_is_preserved_and_pending(

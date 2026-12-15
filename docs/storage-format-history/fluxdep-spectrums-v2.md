@@ -1,6 +1,6 @@
 # Fluxdep spectrums v2
 
-**讀者：** operator、framework-dev。辨識 processed spectrum 格式並明確升級舊檔。
+**讀者：** operator、framework-dev。辨識已退役的 processed spectrum v2 格式。
 
 ## 版面與意義
 
@@ -18,7 +18,7 @@ Snapshot 不再加到上述換算式，避免被掃儀器重複計算。
 沒有 snapshot 的檔案省略整個群組，有記錄但沒有儀器的 snapshot 保留空群組。
 Fluxdep 載入 Labber 譜時保存使用者填的 `device` 與 `unit=native`。舊檔升級使用 `device=unnamed_device`、`unit=native`。
 
-App 仍以 half／integer 線對齊。
+當時的 app 以 half／integer 線對齊。
 存檔使用 `offset = 0.5 - flux_half / flux_period`。
 讀取以 `device_value_at_flux` 投影 φ=0.5 與 φ=0 還原兩線。
 兩線可能與舊檔相差一個週期，光譜與點位的 flux 陣列不變。
@@ -33,16 +33,4 @@ Component P1 另核對掃描軸單位與 planner receipt.device 的 context unit
 
 ## 明確升級
 
-Reader 只接受 v2。舊檔會報錯並列出升級命令。
-在 checkout 中先預覽，再套用。
-
-```bash
-uv run --directory . --no-sync -- python -m migrations.upgrade_spectrums /path/spectrums.hdf5
-uv run --directory . --no-sync -- python -m migrations.upgrade_spectrums /path/spectrums.hdf5 --apply --backup-root /archive
-```
-
-CLI 逐位置列出變更。預設不寫檔。
-套用時保留 period 與所有陣列，計算 `offset = 0.5 - flux_half / flux_period`，移除舊 calibration datasets。
-CLI 先檢查外部備份位置，再驗證候選檔。它在資料專案旁的 `<專案根>-backup/` 建立鏡像路徑，以 UUID `.bak` 保存原始 bytes，最後原子替換原路徑。`--backup-root` 可覆寫；不在 `result`／`Database` 下的來源必須提供此選項。定位與安全拒絕規則見 [備份位置](../parameter-upgrades.md#備份位置)。
-已是 v2 的檔案通過驗證後跳過。壞檔維持原樣，其他輸入繼續處理，任一拒絕使命令回傳 1。
-還原時先停止使用該檔案，再將報告中的 `.bak` 複製回原路徑。
+當時的工具從未標版檔案計算 `offset = 0.5 - flux_half / flux_period`，保留 period 與譜、點陣列，移除三個舊校準 datasets。現行 GUI 和 Notebook 不讀 v2；請用[離線升級指令](fluxdep-spectrums-v3.md#離線升級)先預覽，再從 v2 或未標版直接轉為 v3。

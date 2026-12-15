@@ -35,4 +35,19 @@ HDF5 根 attrs 為 `format=zcu.fluxdep-spectrums`、`version=3`。工作檔收�
 
 Save 預設拒絕已存在的目的路徑。指定 `replace=True` 才用同目錄暫存檔原子替換；寫入失敗不修改原檔。單檔發佈不提供跨檔交易或掉電恢復。預設的無覆寫發佈需要檔案系統支援 hard link。
 
-[舊 spectrums v2](fluxdep-spectrums-v2.md) 和未標版的檔案不由 v3 reader 解碼，也不會在 Open 時修改。明確的離線升級先預覽，再備份原始檔並寫出 v3。保留舊群組名為 `source`，不猜原始路徑。只轉換舊檔能還原的譜、對齊、原生點與 metadata。v2 沒存譜種類時寫明 `TwoTone`；舊檔未記的 J3 偵測設定、J6 選區或 J4 分析不補做。處理既有專案時，未映射的資料仍留在 companion 檔。
+### 離線升級
+
+GUI 和 Notebook 只讀 v3。要開啟 [v2](fluxdep-spectrums-v2.md) 或未標版的舊 checkpoint，先關閉正在寫入來源檔的程式，再從 checkout 執行：
+
+```bash
+uv run --directory . --no-sync -- python -m migrations.upgrade_spectrums /path/spectrums.hdf5
+uv run --directory . --no-sync -- python -m migrations.upgrade_spectrums /path/spectrums.hdf5 --apply --backup-root /archive
+```
+
+第一行只預覽，不寫檔。確認轉出的譜身分、種類、儀器和校準後再執行第二行。工具先驗證 v3 候選檔，再以 UUID `.bak` 備份原檔 bytes，最後原子替換原路徑。有 `result/` 或 `Database/` 專案根時，預設備份到專案旁的 `<專案根>-backup/`，並鏡像相對路徑。其他來源必須指定 `--backup-root`。詳見[備份位置](../parameter-upgrades.md#備份位置)。
+
+有效 v3 直接跳過，不另備份。遇到壞檔或不支援的版本不替換原檔，其餘指定檔案仍會處理。有任何拒絕時回傳 1，否則回傳 0。要還原時，先停止使用該檔，再把報告中的 `.bak` 複製回原路徑。
+
+舊群組名成為 `source`，不猜原始路徑。工具保存原生掃描值、GHz 頻率、訊號、已發布的原生點及能辨識的 metadata。v2 用 `offset` 和帶號 `period` 還原半磁通與整數磁通兩條線，也保留儀器、單位和 snapshot。未標版沿用 `flux_half`、`flux_period` 與 `unnamed_device/native` 的解讀，整數線取 half 減去半個帶號 period。未記譜種類時寫明 `TwoTone`。不複製可由校準重算的 flux 陣列；舊檔沒有的 picker 設定、選區、搜尋與 fit 不補做。舊格式的未轉內容仍在原始備份。
+
+整棵專案另走 [storage migration](../../migrations/storage_migration/README.md#processed-spectrum-mapping)。它直接寫 v3，未映射的資料仍放在 companion，不由 Open 讀取。
