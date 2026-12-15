@@ -15,33 +15,26 @@ basis:
 
 ## 結論
 
-普通 two-qubit RB、heralded two-qubit RB 和單 qubit RB 在即時圖與 decay 擬合圖畫 seed 間的樣本標準差。普通 two-qubit RB 的 pooled survival 圖也畫同一種誤差棒。不足兩個 seed 時不畫棒。沒有另畫 shot noise 參考線，也沒有改 Analyze 回傳、Result 或擬合權重。RB 與 IRB 的數值工具併入 `analysis.fitting.rb`，沿用 `analysis.fitting` 的匯出名稱。數值責任見 [ADR-0085](../adr/0085-numerical-fitting-owners.md#rb-圖上的-seed-間標準差)。
+2026-11-20，使用者選擇用同一 depth 的 seed 間分散程度做圖上診斷，不加 shot noise 參考線，也不改 Analyze 回傳。同次裁定合併 RB 與 IRB 的數值工具，合併後的[模組位置和匯出承諾](../adr/0085-numerical-fitting-owners.md#決策)由 ADR-0085 承載。
 
-## 問題
+## 要從每個點看出什麼
 
-2026-11-20，使用者說：「rb實驗的liveplot與分析，我希望能給每個點顯示errorbar，因為有些資訊可以從此判斷，比如ding的博倫中提過，coherence error的rb的標準差會隨著gate數變大而增加」。「博倫」指博論。使用者也問：「為什麼有irb.py?我以為都合併了」。前一次合併處理的是[單 qubit 實驗入口](2026-11-19-single-qubit-rb-irb-merge.md)，當時沒有合併 fitting 模組。
+使用者希望從 RB 的即時圖和分析圖，看同一 depth 的不同序列表現是否分散。使用者舉 Ding 的博論為例：存在 coherence error 時，RB 的標準差會隨 gate 數增加。當時未記論文題名或章節，無法核對這裡的 `coherence error` 是否指末段的 `coherent error`。使用者也問：「為什麼有irb.py?我以為都合併了」。當時問的是數值工具，和[前次合併的實驗入口](2026-11-19-single-qubit-rb-irb-merge.md#結論)是兩件事。
 
-## 考慮過的選項與比較
-
-| 誤差棒 | 回答的問題 |
+| 當時比較的量 | 從棒的長度可以讀出什麼 |
 | --- | --- |
-| Seed 間樣本標準差，`ddof=1` | 同一個 depth 的不同序列，存活率或投影 IQ 相差多少？ |
-| 標準誤，標準差除以 seed 數的平方根 | 等權 seed 平均值估得多準？即使序列差異一樣，增加 seed 也會使棒變短。 |
-| Shot noise | 在固定存活率與 shot 數下，有限取樣有多大的波動？不含不同序列造成的差異。 |
+| Seed 間樣本標準差 | 同一 depth 的各序列，存活率或投影 IQ 相差多少。 |
+| Seed 平均的標準誤，標準差除以 seed 數的平方根 | 等權平均估得多準。即使序列差異相同，seed 增多也會讓棒縮短。 |
+| Shot noise | 在固定存活率與 shot 數下，由有限取樣引起的波動，不含序列差異。 |
 
-另比較了是否畫 shot noise 參考線、是否在 Analyze 回傳中加欄位。模組有三個選項：合成一個 `rb.py`、只改 `irb.py` 的名字、保持兩檔不動。
+## 裁定與實作範圍
 
-## 裁決與未採用的方案
+使用者同日選標準差，因為想看序列分散，不是均值的精度。普通 two-qubit RB、heralded two-qubit RB 和單 qubit RB 都在即時圖和 decay 擬合圖加棒；普通 two-qubit RB 的 pooled survival 圖也加棒。該圖把同臂、同 depth 的各 seed 計數先加總，再換成圖上的聯合存活率；棒則用該格各 seed 分開計算的存活率，不限於參與擬合的完整 seeds。實作入庫為 `d062b7bd8`。[數值工具的 RB 契約](../../lib/zcu_tools/analysis/fitting/README.md#randomized-benchmarking)列出樣本標準差的分母、seed 數量下限，以及 Live 與擬合各收哪些 seed。
 
-使用者於 2026-11-20 對三個顯示問題答「1A 2B 3A」。畫第一項 seed 間標準差，因為要看序列的分散程度，不是平均值的精度。只畫這一組誤差棒，不另外畫 shot noise 參考線，也不把逐點數字放進回傳。Heralded 原本用來加權的 binomial 標準誤繼續供擬合使用。
+當時否決的是額外加一條 shot noise 參考線；沒有留下畫法，也不是在裁定其他逐點不確定度的顯示。Result 不變，沿用[取數歸約之後的資料軸](2026-11-20-rb-round-reduction-and-fit-quality.md)。[ADR-0085〈RB 圖上的 seed 間標準差〉](../adr/0085-numerical-fitting-owners.md#rb-圖上的-seed-間標準差)說明畫圖和擬合權重的分工。未記錄為何不加參考線，也沒有指定該線的 `P` 和 `N`。
 
-同日，使用者對模組選項答「A」。兩組工具放在同一個 `rb.py`。只改名或保持兩檔，都不會把數值工具合到同一處。這次沿用[取數歸約](2026-11-20-rb-round-reduction-and-fit-quality.md)後的 Result，不再改資料軸。
+數值模組另比較了合併、只改 `irb.py` 的名字和保持兩檔。使用者同日選了合併，另兩種做法都無法讓兩組工具有同一處維護。合併前的工具、實驗和 Result 以 repo `f99619a00` 為準。
 
-## 留下的問題
+## 圖不能判定的事
 
-誤差棒沒有把序列差異與 shot noise 拆開。對存活率 `P` 和 `N` 發 shot，shot noise 約為 `√(P(1−P)/N)`。當 `P` 從接近一降向一半，這一項也會增加。因此棒隨 depth 變長，不能單憑這張圖判定有 coherent error。
-
-## 依據
-
-- 變更前的 RB 與 IRB 數值工具、三個實驗與其 Result 以本 repo `f99619a00` 為基準。
-- [數值入口](../../lib/zcu_tools/analysis/fitting/README.md#randomized-benchmarking)定義哪些 seed 參與即時圖和擬合。
+這些棒沒有把 shot noise 和序列差異拆開。存活率為 `P`、取樣 `N` 發時，shot noise 約為 `√(P(1−P)/N)`。當 `P` 從接近一降到接近一半，這項也會增加。棒隨 depth 變長，不能單憑這張圖判定有 coherent error。

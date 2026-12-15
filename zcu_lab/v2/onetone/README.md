@@ -1,78 +1,44 @@
-# One-tone 掃頻初值
+# One-tone 實驗
 
-**讀者：** lab-author。查閱 one-tone 表單的 readout timing 初值與 `freq` 的 Python 分析入口。
+**讀者：** lab-author。查找 one-tone 的共用表單初值、各實驗入口和 `freq` 的 Python 分析契約。
 
-`freq`、`power_dep`、`flux_dep`、`range_find` 的 `make_form` 共用
-[`_form_shared.py`](_form_shared.py) 的 `initial_readout_timing`。
-`freq` 與 `range_find` 另共用 `initial_spectrum_tree`，集中 readout、linear sweep 與平均次數的初值。
-[`_shared.py`](_shared.py) 保存不依賴 GUI 的結果型別與頻率格點。
-`freq/form.py` 的 `FreqInput` 直接宣告表單欄位；兩個 core 各自擁有 cfg。
-兩個 core 的 `run` 各自列出 reset → PulseReadout → declare_sweep → acquire 序列。
-[`range_find`](range_find/guide.md) 掃大範圍絕對 MHz。同步 Analyze 接收逗號分隔名單與三個門檻。
-Core 依 SNR ÷ FWHM 選候選，再依頻率升冪配名。沒有候選時仍回傳圖與摘要。
-Run／Load 的分析名單預設為 `R1`（使用者 2026-11-16：「那預設改R1」），空白表示不命名。
-Adapter 從當次 capture 核對已配名稱的頻率順序，不讀取目前表單。
+`zcu_lab.v2.onetone` 有四個實驗。用下列 registry key 找 [`zcu_lab.definitions`](../../definitions.py) 的註冊位置。各 guide 有量測序列、欄位和判讀方式。
 
-Analyze 對每個已命名谷提議 `<name>.freq` MHz，不要求 capture 或既有元件；未命名與落選谷不提案。
-Apply 寫入當下作用中的文件。存在的元件只更新頻率；不存在則建立該名 resonator，其餘欄位沿用 model defaults。
-名稱拼錯也會建立新元件，Apply 前可取消該列。此 upsert 契約由 ADR-0008 管轄；`freq` 與 mux adapters 不採用。
+- [`onetone/freq` 的窄掃與擬合](freq/guide.md)
+- [`onetone/range_find` 的廣掃與搜尋](range_find/guide.md)
+- [`onetone/power_dep` 的讀出 gain 掃描](power_dep/guide.md)
+- [`onetone/flux_dep` 的 flux bias 掃描](flux_dep/guide.md)
 
-### range_find 的分析決策
+模組遵循 [ADR-0069 的 core 與前端邊界](../../../docs/adr/0069-experiment-core-and-frontends.md#核心與前端)、[ADR-0072 的實驗計算和 GUI 接線分工](../../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線)，以及 [ADR-0073 的通用 Form 初值契約](../../../docs/adr/0073-measure-form-derivation.md#form-的形狀與初值)。
 
-- **不互動。** Analyze 按下即出圖、摘要與寫回列；結果不對就改參數重新 Analyze，不重新量測。使用者 2026-11-30：「A」。
-- **名稱數決定命名幾個谷。** 候選依 SNR ÷ FWHM 取前 N 個（N 為名稱數），再依頻率升冪配名；候選不足時多的名稱不用，並提示名稱可能錯位。例：名單 `R1, R2, R3` 只找到兩個谷時配成 R1、R2，R3 列入 `unused_names`。使用者 2026-11-30：「2b，按順序賦值吧，多的就不命名。」、「2X好了，比較智能？」、「好像不錯，採用建議。」
-- **固定門檻，不自動調整。** Min SNR 8、Max FWHM 25 MHz、Min separation 1 MHz，不平滑。自動門檻會為湊滿名稱數把雜訊命名，Apply 後的 upsert 會建立或覆寫該元件。摘要列出落選谷與擋下它的門檻，供調參判斷。
-- **排序偏向窄谷。** 使用者 2026-11-30：「1b，其實這規則我不知道是誰決定的，但可以試試看效果。」six_fluxonium 模擬掃描中，只看 SNR 會以 24.5 MHz 寬的起伏取代 2.4 MHz 的窄谷。
-- **分析圖只畫三個系列。** Measured、Named dips、Other dips（未命名候選與回報中的落選谷合併為小黑叉），不畫邊界提示與門檻值；這些留在摘要。使用者 2026-12-01：「我觉得就不要分，unnamed candidate 跟 reject，统一就是 candidate。」
+## 共用表單初值
 
-適用邊界：只約束 `range_find`；`freq` 與 mux adapters 的分析與寫回不受影響。選項比較見 [range find 靜態分析討論](../../../docs/discussions/2026-12-01-range-find-static-analysis.md)。
+四個實驗的 `make_form` 都用 [`zcu_lab.v2.onetone._form_shared.initial_readout_timing`](_form_shared.py) 填 `readout` Template。程式 docstring 列 trigger、ADC window、pulse 長度的算法與無效 κ 的報錯；Post-delay 不由這個 helper 設定。[Readout 範本](../../README.md#新建-module-的範本)提供原脈衝和 ADC window；trigger 則用這個 helper 的單音規則。
 
-Open／Reset 從固定 capture 讀取 resonator 校準，並以 `readout` Template 建立初值。
+[ADR-0072〈Mux group 是實驗室的 component 定義〉](../../../docs/adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)也記單 resonator 的飛行時間欄位，以及為何 one-tone 不屬於優先用 readout slot 的實驗。[ADR-0073〈捕捉來源與使用時驗證〉](../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)說明何時重取來源、何時保留操作員的輸入。
 
-- `kappa` 使用 MHz，時間使用 µs。TOF 讀 resonator 頂層 `$resonator.time_of_fly`，不從 ext 讀取。缺失或 null 時，trigger 與 pulse length 留空必填。
-- 未設 `kappa`（缺 leaf 或 null）時，`trig_offset = time_of_fly`。
-  已設時，`trig_offset = time_of_fly + 5 / (2 * pi * kappa)`。
-  `kappa = 1 MHz` 時，等待增量約為 `0.795775 µs`。
-- `ro_length` 初值為 Template 原 pulse 長度減 `0.03 µs`，目前為 `0.97 µs`。
-- `pulse length = max(Template 原長度, trig_offset + ro_length)`。
-  Pulse 至少涵蓋 ADC 窗口，原長度較大時保留原長度。
-- Open／Reset 產生 detached、可編輯的 timing。操作員之後的編輯保留於 cfg 輸出。
-  Reset 重新捕捉來源並產生初值。
-- 缺少 capture，或已設 kappa 不是數值、非有限／非正時，Open／Reset 明確報錯。
-  Alias 與來源故障由來源 owner 回報。
+`freq` 和 `range_find` 共用 [`initial_spectrum_tree` 的讀出、掃描與平均初值](_form_shared.py)。變更 readout 或平均次數的共同初值時改該 helper；`range_find` 在[自己的表單](range_find/form.py)覆寫 sweep 初值；[廣掃的頻率欄位](range_find/guide.md#sequence-and-key-settings)說明要填的端點與單位。`FreqInput` 在 [`zcu_lab.v2.onetone.freq.form`](freq/form.py) 宣告，兩個實驗各自維護 cfg 與 `run`。[`zcu_lab.v2.onetone._shared`](_shared.py) 是不依賴 GUI 的結果與頻率格點接縫。
+
+Mux 不走這套單 resonator 政策。若要查 group 沒有 readout slot 時的 mixer、ADC window 或 ringup 初值，見 [Mux guide〈Readout defaults without a slot〉](../mux/onetone/guide.md#readout-defaults-without-a-slot)。
+
+## `range_find` 的分析與寫回
+
+[`RangeFindExp.analyze`](range_find/core.py) 擁有找谷、命名和組圖；[`range_find.gui`](range_find/gui.py) 把 Analyze 欄位交給 core，並用 Run／Load 的固定 capture 核對已配名稱的頻率順序，不從目前表單重讀。操作員能改篩選門檻；分析不為了配滿名單而自動放寬門檻，避免把雜訊送去寫回。
+
+- [Analyze 的名單與門檻](range_find/guide.md#analyze-settings)列出使用者 2026-11-16 裁定的 Run／Load 名單初值、空名單的效果和三個門檻；[圖與摘要的讀法](range_find/guide.md#read-the-figures)說明配名和落選符號。
+- [ADR-0008〈Parameter upsert〉](../../../docs/adr/0008-cfg-editor-session.md#parameter-upsert)說明哪些谷有寫回列和拼錯名稱的後果；[〈Writeback proposal 與提交〉](../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)說明 Apply 的目的地與提交邊界。
+- [靜態分析討論](../../../docs/discussions/2026-12-01-range-find-static-analysis.md)記使用者 2026-11-30 至 12-01 為何取消 picker、限制門檻如何變動、選這套配名和圖例。
 
 ## `freq` 的 hanger 初值與 delay
 
-`freq` 的 One pole Analyze 明選 hanger、自由 delay、開振幅斜率及關二次相位時，才選用
-[投影擬合](../../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。
-例如，以預設 Analyze 擬合等距掃描時，共振可供使用，但不提議該次 delay 作校準。
-其他設定與 mux、power sweep 不改算法。實驗 adapter 用數值 owner 回傳的診斷決定
-是否提議 delay，不重新判斷 alias。
+**規則。** `freq` 的 One pole 明選 `hm`、讓 delay 自由擬合、開振幅斜率且關二次相位時，才用[投影擬合](../../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。該分支不因此延伸至 Mux 或 power sweep。GUI 的 [`OneToneFreqAnalyzeParams`](freq/gui.py) 和 Python 的 [`FreqExp.Options`](freq/core.py) 各有預設值，不能從其中一個入口推定另一個。Adapter 用數值工具回傳的診斷決定 delay 寫回，不再判定擬合分支。
 
-2026-11-30，使用者：「好，那就照這樣實作，也請你還原我原本的onetone/freq分析圖格式」。
-使用者確認範圍及接縫時答「可以」。選項比較見 [Hanger 投影擬合討論](../../../docs/discussions/2026-11-30-onetone-hanger-projection.md)。
+**依據。** 使用者 2026-11-30 裁定。見[投影擬合採用的設定與兩種擬合路徑的收斂比較](../../../docs/discussions/2026-11-30-onetone-hanger-projection.md)。框架的通用分工見 [ADR-0085〈實驗保留的責任〉](../../../docs/adr/0085-numerical-fitting-owners.md#實驗保留的責任)。
 
-`freq` 在 Run／Load 建立 Analyze options 時，用 sweep 的 generator／ADC 與固定參數來源核對 `$resonator.ext.edelay`。兩個通道都符合才預填有限的 delay seed。One pole 和 [Two poles](freq/guide.md#fit-a-two-pole-mixture) 都只用表單值。清空走受限搜尋，Analyze 不再查校準。
-Two poles 分析同一條 IQ，不改 Run 或 cfg，也不產生寫回提案。
+預填 delay seed 的接線在 [`zcu_lab.v2.onetone.freq.gui`](freq/gui.py)，校準欄位是 `$resonator.ext.edelay`。[Electrical delay seed](freq/guide.md#electrical-delay-seed)說明通道何時算相符和清空欄位的效果。切換 [Two poles 的擬合與判讀](freq/guide.md#fit-a-two-pole-mixture)不改 Run 或 cfg；[分析後的寫回](freq/guide.md#next-step)先列 Two poles 的提案限制，再列 One pole 何時能提議共振和 delay。
 
 ## `freq` 的 Python 分析選項
 
-依 [ADR-0069](../../../docs/adr/0069-experiment-core-and-frontends.md#核心與前端)，
-[`FreqExp.analyze`](freq/core.py) 只接受 `FreqExp.Options()` 建立的實驗選項。
-`fit_mode` 是實驗的 pole 數選擇，不是共用擬合器的設定。
+**規則。** 呼叫 `FreqExp.analyze` 時，用 `FreqExp.Options(model_type="hm", fit_bg_amp_slope=True)` 這類實驗選項。Pole 數是實驗自己的選擇，不屬於共用擬合器的設定。[`zcu_lab.v2.onetone.freq.core`](freq/core.py) 的 `FreqExp.Options` 和 `FreqExp.analyze` docstring 說明 `fit_mode`、必要資料和不接受其他選項型別時的錯誤。
 
-舊程式若直接傳 `ResonanceOptions(model_type="hm", fit_bg_amp_slope=True)`，現在會在擬合前收到 `TypeError`。
-改傳 `FreqExp.Options(model_type="hm", fit_bg_amp_slope=True)`。模型、背景與 delay 參數的名稱和預設值不變。
-已用 `FreqExp.Options()` 的程式不需改；其他實驗與共用擬合器不受影響。
-
-使用者 2026-12-04：「这属于是巧合的偶合， 也就是原本只是刚好有一样的需求， 所以共用。这种东西的处理方式就是一旦有不同的需求， 那就要结偶合。所以我会认为只有第二种」。兩個選項見[分析選項的討論](../../../docs/discussions/2026-12-04-onetone-freq-analysis-options.md)。
-
-## Mux 初值
-
-[`mux/onetone`](../mux/onetone/form.py) 與 local／global flux 掃描使用 `mux_readout_initial` 的 ringup 初值政策。
-有 captured readout Slot 時，副本保留來源的 mixer 與 `ro_length`，從原 `trig_offset` 和 `post_delay` 推導等待。
-缺 slot 時，mixer 取 group 的 `mixer_freq`，ADC window 固定填入未校準的 1.0 µs，不依賴飛行時間或線寬。
-Trigger、pulse 長度和 `post_delay` 使用各自的校準來源；公式與缺值規則見 [mux onetone guide](../mux/onetone/guide.md#readout-defaults-without-a-slot)。
-
-Tone 槽位沿 group 順序產生。Timing 在 Open／Reset 後保持可編輯，cfg 輸出保留操作員的編輯。
-候選未經裝置確認，Run 前須核對 mixer、接線、功率與 timing。
+**依據。** 使用者 2026-12-04 裁定。見[為何不讓實驗和共用擬合器共享選項型別](../../../docs/discussions/2026-12-04-onetone-freq-analysis-options.md)。
