@@ -15,11 +15,102 @@ from zcu_tools.simulate.evolution import (
     FluxSchedule,
     ModelSource,
     SecularModel,
+    SegmentShift,
+    StarkOrderInversion,
+    TimelineBatch,
 )
-from zcu_tools.simulate.routing import RoutingHistory
+from zcu_tools.simulate.routing import RoutingHistory, RowKey, Use
 
 from ._engine import RecordingKernel, batch, run, source, track
 from .contract.kernel_suite import synthetic_model
+
+
+@pytest.fixture
+def dc_continuation() -> TimelineBatch:
+    prefix_shift = SegmentShift(0, 2, np.array([0.01, 0.0, 0.0]), np.zeros((3, 3)))
+    suffix_shift = SegmentShift(2, 7, np.array([0.0, -0.25, 0.0]), np.zeros((3, 3)))
+    return replace(
+        batch(3),
+        points=np.array([19, 3, 11]),
+        start_ns=np.array([2.0, -0.0, 4.0]),
+        end_ns=np.array([7.0, 8.0, 10.0]),
+        segment_boundaries=((2.0,), (), (1.0, 4.0)),
+        segment_shifts=((prefix_shift, suffix_shift), (), ()),
+        initial_densities=np.array([np.diag(p) for p in np.eye(3)], dtype=complex),
+    )
+
+
+@pytest.mark.parametrize("explicit_route", [False, True], ids=["default", "pinned"])
+def test_dc_continuation_preserves_row_geometry_and_point_inputs(
+    dc_continuation, explicit_route
+):
+    kernel = RecordingKernel("t4")
+    batches = (
+        dc_continuation.select_points([0, 1]),
+        dc_continuation.select_points([2]),
+    )
+    routes = (
+        {RowKey(0, 19, 0): Use("t4", check_guard=False)} if explicit_route else None
+    )
+    with (
+        closing(source()) as src,
+        closing(Engine(1, kernels=(kernel,), backend="cpu")) as engine,
+        pytest.warns(UserWarning, match=r"point 19 segment \[2, 7\] ns"),
+    ):
+        result = routing.evolve(engine, src, batches, families=("t4",), routes=routes)
+        prefix_shift, suffix_shift = dc_continuation.segment_shifts[0]
+        # Even a discarded prefix span registers its correction with the source.
+        np.testing.assert_array_equal(
+            src.shifted_model((0,), prefix_shift.content).energies_ghz,
+            [0.01, 0.13, 0.26],
+        )
+
+    assert result.points.tolist() == [19, 3, 11]
+    np.testing.assert_array_equal(result.densities, dc_continuation.initial_densities)
+    assert result.paths.segments_by_kernel == {"t4": 3}
+    assert result.paths.guard_unchecked_by_family == (
+        {"t4": 1} if explicit_route else {}
+    )
+    assert result.paths.stark_order_inversions == (
+        StarkOrderInversion((0, 1), 19, (2.0, 7.0), 0.13, 0.25),
+    )
+    table = kernel.calls[0][0]
+    assert table.timeline.tolist() == [0, 1, 2]
+    assert table.start_ns.tobytes() == np.array([2.0, 0.0, 4.0]).tobytes()
+    assert table.duration_ns.tobytes() == np.array([5.0, 8.0, 6.0]).tobytes()
+    assert table.level.tolist() == [[0], [0], [0]]
+    assert table.tone_port.shape == (3, 0)
+    assert table.shift_content.tolist() == [suffix_shift.content, b"", b""]
+
+
+def test_stop_during_dc_continuation_does_not_register_later_shifts(dc_continuation):
+    cancel = Event()
+    model = synthetic_model()
+
+    def build(level):
+        cancel.set()
+        return replace(model, level=level)
+
+    first = dc_continuation.select_points([1])
+    later = dc_continuation.select_points([0])
+    with (
+        closing(ModelSource(np.diag([1.0, 0.0, 0.0]), build)) as src,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        with pytest.raises(Cancelled):
+            routing.evolve(engine, src, (first, later), cancel=cancel)
+        with pytest.raises(KeyError):
+            src.shifted_model((0,), later.segment_shifts[0][0].content)
+
+
+def test_dc_continuation_rejects_duplicate_point_ids_across_batches(dc_continuation):
+    point = dc_continuation.select_points([1])
+    with (
+        closing(source()) as src,
+        closing(Engine(1, backend="cpu")) as engine,
+        pytest.raises(ValueError, match="point indices must be unique across batches"),
+    ):
+        routing.evolve(engine, src, (point, point))
 
 
 def test_geometry_preserves_track_order_mux_plateaus_and_flux_levels():
