@@ -44,7 +44,9 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 若沒有候選通過精度檢查，演化採最早實際試過且能執行的精度拒絕候選，記錄並警告；查詢不採用這項退路。明示略過 guard 仍檢查前置條件，段落只記為未檢查，不記為通過或拒絕。建構或播放的數值失敗直接傳出；已完成但超過精度預算的結果只報超標，不重播。[Evolution 的失敗與診斷](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)有逐段診斷、無候選錯誤及重用行為，[選路流程](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)有重選順序。[Floquet 狀態檢查](../discussions/2026-12-13-floquet-state-bound.md)是待狀態放行的誤差界個案，不拘束其他 kernel。
 
-**依據。** 使用者 2026-12-03 裁定精度拒絕的退路與失敗分界，12-13 裁定以實際段首狀態完成檢查與必要的重選。直接回報數值失敗可保留本次選路真正出錯的位置；對仍能執行的段落，精度拒絕不必變成無結果。
+`multitone_gate` 比價選中就建構及使用，不再因精度退回 `dop853`。這個例外不及於其他 family guard、sampled `multitone_rwa` 抽查或動態維度 pilot。數值失敗照常回報。
+
+**依據。** 使用者 2026-11-19 只對 `multitone_gate` 裁定不因精度退回（Git `7043877d5`）。使用者 2026-12-03 裁定精度拒絕的退路與失敗分界，12-13 裁定以實際段首狀態完成檢查與必要的重選。直接回報數值失敗可保留本次選路真正出錯的位置；對仍能執行的段落，精度拒絕不必變成無結果。
 
 ## Evolution 輸出合法 density
 
