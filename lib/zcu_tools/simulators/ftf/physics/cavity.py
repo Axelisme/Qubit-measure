@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 import numpy as np
+from numba import njit
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import (
@@ -16,6 +17,26 @@ from zcu_tools.simulators.ftf.physics.model import JointModel, readout_model
 from zcu_tools.simulators.ftf.physics.parameters import Resonator
 
 RealArray = NDArray[np.float64]
+
+
+@njit(nogil=True, cache=True)
+def _moment_differences(products):
+    """Gather diagonal blocks and subtract cross moments in the original order."""
+    count = len(products)
+    same = np.empty((count, 2, 2))
+    differences = np.empty((count, count, 2, 2))
+    for i in range(count):
+        for r in range(2):
+            for q in range(2):
+                same[i, r, q] = products[i, r, i, q].real
+    for i in range(count):
+        for j in range(count):
+            for r in range(2):
+                for q in range(2):
+                    value = same[i, r, q] + same[j, r, q]
+                    value -= products[i, r, j, q].real
+                    differences[i, j, r, q] = value - products[j, r, i, q].real
+    return same, differences
 
 
 @dataclass(frozen=True)
@@ -171,12 +192,7 @@ class CavityDrive:
         products = average.field_products
         # Only the real moments enter this contraction. Keep the four terms
         # in their original order before weighting, especially for equal fields.
-        real = products.real
-        states = np.arange(len(self._chi))
-        same = real[states, :, states, :]
-        differences = same[:, None, :, :] + same[None, :, :, :]
-        differences -= real.transpose(0, 2, 1, 3)
-        differences -= real.transpose(2, 0, 1, 3)
+        same, differences = _moment_differences(products)
         v = np.sqrt(self._model.kappa_external_per_ns / 2)
         # Shared-line and internal-loss terms act on the same real covariance.
         weights = (np.outer(v, v) + np.diag(self._model.kappa_internal_per_ns)) / 2

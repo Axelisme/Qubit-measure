@@ -15,6 +15,7 @@ from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 
 from ._integrated_paths import (
     DrivenCoupling,
+    DrivenGrid,
     DrivenSolve,
     FlatRawPaths,
     IntegratedPaths,
@@ -66,12 +67,14 @@ class EventPlanMemo:
         self._events: dict[int, _EventPlans] | None = {}
         self._chain_cdfs: dict[int, RealArray] | None = {}
         self._driven: dict[tuple[type, bytes], DrivenCoupling] | None = {}
+        self._grid: DrivenGrid | None = {}
 
     def retire(self) -> None:
         with self._lock:
             self._events = None
             self._chain_cdfs = None
             self._driven = None
+            self._grid = None
 
     def plans(
         self, prepared: "PreparedRawShots", event_index: int, *, flat: bool
@@ -79,12 +82,21 @@ class EventPlanMemo:
         with self._lock:
             if self._events is not None and event_index in self._events:
                 return self._events[event_index]
+            grid = self._grid
+        working_grid = None if not flat or grid is None else grid.copy()
         plans = _build_event_plans(
-            prepared, event_index, flat=flat, driven_solve=self._driven_coupling
+            prepared,
+            event_index,
+            flat=flat,
+            driven_solve=self._driven_coupling,
+            driven_grid=working_grid,
         )
         with self._lock:
-            # A late solve uses its own result without refilling a retired memo.
+            # A late solve uses its own result without refilling a retired memo
+            # or overwriting another builder's sample table.
             if self._events is not None:
+                if working_grid is not None and self._grid is grid:
+                    self._grid = working_grid
                 return self._events.setdefault(event_index, plans)
         return plans
 
@@ -333,6 +345,7 @@ def _build_event_plans(
     *,
     flat: bool,
     driven_solve: DrivenSolve = solve_driven_coupling,
+    driven_grid: DrivenGrid | None = None,
 ) -> _EventPlans:
     """Prepare noiseless observers for one logical event, keyed by ADC and content."""
     plans: _EventPlans = {}
@@ -350,7 +363,7 @@ def _build_event_plans(
             )
             if flat:
                 candidate = FlatRawPaths(*inputs, driven_solve=driven_solve)
-                if candidate.prepare_prefixes():
+                if candidate.prepare_prefixes(driven_grid):
                     plans[channel, content] = candidate
                     continue
             plans[channel, content] = IntegratedPaths(*inputs)

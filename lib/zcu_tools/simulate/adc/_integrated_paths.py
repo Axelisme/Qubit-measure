@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import replace
+from struct import pack
 from typing import NamedTuple
 
 import numpy as np
@@ -150,42 +151,25 @@ def _flat_baselines(a, v, pulse, driven_solution, times, state_pairs):
 
 
 @njit(nogil=True, cache=True)
-def _flat_grid_baselines(a, pulse, coupling, times):
-    """Reuse the two-cavity exponential's invariant terms and scratch arrays."""
-    start, stop, incident, omega = pulse
-    fields = np.zeros((len(times), len(a), 2), dtype=np.complex128)
-    carriers = np.empty(len(times), dtype=np.complex128)
-    first = np.searchsorted(times, start, side="right")
-    for i in range(first, len(times)):
-        carriers[i] = np.exp(-1j * omega * (min(times[i], stop) - start))
+def _driven_grid_baselines(a, incident, omega, coupling, ages):
+    """Evaluate the original forced-field arithmetic at exact pulse ages."""
+    fields = np.empty((len(ages), len(a), 2), dtype=np.complex128)
+    carriers = np.exp(-1j * omega * ages)
     identity = np.eye(2, dtype=np.complex128)
     propagator = np.empty((2, 2), dtype=np.complex128)
-    driven_field = np.empty(2, dtype=np.complex128)
-    propagated = np.empty_like(driven_field)
+    propagated = np.empty(2, dtype=np.complex128)
     for state in range(len(a)):
         terms = _exp2_terms(-a[state])
-        at_stop = False
-        for i in range(first, len(times)):
-            time = times[i]
-            if not at_stop:
-                # Same exponential entries and BLAS matvec as _flat_baselines.
-                # Hoist identical expressions, but don't distribute the drive
-                # multiply or change summation order: even a ULP can flip an
-                # exact half-integer for a shot with no jumps.
-                _exp2_into(terms, min(time, stop) - start, identity, propagator)
-                np.dot(propagator, coupling[state], propagated)
-                for cavity in range(2):
-                    driven_field[cavity] = incident * (
-                        carriers[i] * coupling[state, cavity] - propagated[cavity]
-                    )
-                at_stop = time >= stop
-            if time > stop:
-                _exp2_into(terms, time - stop, identity, propagator)
-                np.dot(propagator, driven_field, propagated)
-                fields[i, state] = propagated
-            else:
-                fields[i, state] = driven_field
-    return fields
+        for i, age in enumerate(ages):
+            # Same exponential entries and BLAS matvec as _flat_baselines.
+            _exp2_into(terms, age, identity, propagator)
+            np.dot(propagator, coupling[state], propagated)
+            for cavity in range(2):
+                fields[i, state, cavity] = incident * (
+                    carriers[i] * coupling[state, cavity] - propagated[cavity]
+                )
+    # Match accumulation starting from zero in VacuumFields.baseline.
+    return fields + 0j
 
 
 @njit(nogil=True, cache=True)
@@ -276,6 +260,9 @@ def _jump_memory(a, step, baselines, wave, paired):
 type _ComplexArray = NDArray[np.complex128]
 type DrivenCoupling = tuple[_ComplexArray, NDArray[np.bool_]]
 type DrivenSolve = Callable[[_ComplexArray, _ComplexArray, float], DrivenCoupling]
+# One waveform per live batch, with a bounded exact-age table. Arrays are
+# replaced, never updated in place, so concurrent builders can share snapshots.
+type DrivenGrid = dict[bytes, tuple[RealArray, _ComplexArray]]
 
 
 def solve_driven_coupling(
@@ -711,7 +698,7 @@ class FlatRawPaths(VacuumFields):
     use exactly the same arithmetic as general raw evaluation.
     """
 
-    def prepare_prefixes(self) -> bool:
+    def prepare_prefixes(self, driven_grid: DrivenGrid | None = None) -> bool:
         """Build read tables if the two-mode factorization is well conditioned."""
         first_sample = min(float(times[0]) for times in self.times)
         span = self.end - min(first_sample, self.start)
@@ -751,7 +738,7 @@ class FlatRawPaths(VacuumFields):
             return False
         tables = []
         for read in range(len(margins)):
-            table = self._make_table(read)
+            table = self._make_table(read, driven_grid)
             if table is None:
                 return False
             tables.append(table)
@@ -794,29 +781,63 @@ class FlatRawPaths(VacuumFields):
             * abs(self.model.receiver.gain)
         )
 
-    def _make_table(self, read: int) -> _FlatGrid | None:
-        times = self.times[read]
+    def _driven_grid_fields(
+        self, times: RealArray, memo: DrivenGrid | None
+    ) -> _ComplexArray:
         ((coupling, safe),) = self.couplings
         (pulse,) = self.pulses
-        if self.model.cavity_count == 2 and np.all(safe):
-            omega = (
-                2 * np.pi * (pulse.frequency_ghz - self.model.reference_frequency_ghz)
-            )
-            baseline = _flat_grid_baselines(
-                self.a,
-                (
-                    pulse.start_ns,
-                    pulse.end_ns,
-                    pulse.amplitude * np.exp(1j * pulse.phase_rad),
-                    omega,
-                ),
-                coupling,
-                times,
-            )
-            # Match the general baseline's accumulation from zero.
-            baseline += 0j
-        else:
-            baseline = self.baseline(times)
+        if (
+            self.model.cavity_count != 2
+            or type(pulse) is not ReadoutPulse
+            or type(pulse.start_ns) not in (float, np.float64)
+            or type(pulse.end_ns) not in (float, np.float64)
+            or not pulse.start_ns < times[0] <= times[-1] <= pulse.end_ns
+            or not np.all(safe)
+        ):
+            return self.baseline(times)
+        ages = times - pulse.start_ns
+        omega = 2 * np.pi * (pulse.frequency_ghz - self.model.reference_frequency_ghz)
+        incident = pulse.amplitude * np.exp(1j * pulse.phase_rad)
+        if (
+            memo is None
+            or type(omega) not in (float, np.float64)
+            or type(incident) not in (complex, np.complex128)
+            or ages.nbytes + len(ages) * coupling.nbytes > 4 * 1024**2
+        ):
+            return _driven_grid_baselines(self.a, incident, omega, coupling, ages)
+        # All observers share one model. Only reuse at exactly the same positive
+        # float64 age, with identical drive bits. Demodulation still uses the
+        # original absolute times; no approximate translation or rounding gate.
+        key = pack("!?3d", type(omega) is float, omega, incident.real, incident.imag)
+        if (prior := memo.get(key)) is None:
+            fields = _driven_grid_baselines(self.a, incident, omega, coupling, ages)
+            memo.clear()
+            memo[key] = ages, fields
+            return fields
+        known, fields = prior
+        indexes = np.minimum(np.searchsorted(known, ages), len(known) - 1)
+        found = known[indexes] == ages
+        if np.all(found):
+            return fields[indexes]
+        missing = ages[~found]
+        new_fields = _driven_grid_baselines(self.a, incident, omega, coupling, missing)
+        result = fields[indexes]
+        result[~found] = new_fields
+        if not np.any(found):
+            memo[key] = ages, new_fields
+        elif (len(known) + len(missing)) * (
+            ages.itemsize + coupling.nbytes
+        ) <= 4 * 1024**2:
+            combined = np.concatenate((known, missing))
+            order = np.argsort(combined)
+            memo[key] = combined[order], np.concatenate((fields, new_fields))[order]
+        return result
+
+    def _make_table(
+        self, read: int, driven_grid: DrivenGrid | None
+    ) -> _FlatGrid | None:
+        times = self.times[read]
+        baseline = self._driven_grid_fields(times, driven_grid)
         oscillator, samples = self._grid_scattering(read, baseline, flat=True)
         vacuum = vacuum_prefix(samples)
         first = np.searchsorted(times, self.start)

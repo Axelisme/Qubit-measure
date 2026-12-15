@@ -422,8 +422,9 @@ Jumped shots use exact discrete two-mode prefix sums at the original sample
 times. The active batch memo owns the deterministic read tables and shares
 identical detuning solves across contents and events of the same model. It
 retires both with the event plans. Each event draws projection states, then draws CTMC waves
-in sorted content order. Eligible groups reuse one call-local CDF of directional
-rates for all waves without reordering draws. Receiver noise follows the last
+in sorted content order. Eligible groups draw CTMC waves in a compiled loop
+using the same Generator and a call-local CDF of directional rates. Each wave's
+waiting draws precede all of its destination draws. Receiver noise follows the last
 event, preserving seeded integer IQ within this representation.
 
 Traces, `ProjectionReadout`, multiple ADCs or tones, shaped pulses, unobserved
@@ -451,7 +452,12 @@ An acquire that reuses a prepared batch calls
 `RawPlanOwner.bind(prepared, identity)` instead of `prepared.bind(identity)`.
 ADC compares prepared objects by identity and retains plans for only the current
 batch. It builds each logical event's plan on demand during raw materialization.
-For a projection chain, concurrent calls compute the CDF at most once per event
+Before pulse turn-off, two-mode vacuum tables may reuse the original field
+calculation at exactly equal float64 pulse ages, for one waveform in the active
+batch. The shared age table holds at most 4 MiB of numeric data; each read still
+applies its oscillator at the original absolute times. Ringdown and other
+unmatched inputs use the original field calculation. For a projection chain,
+concurrent calls compute the CDF at most once per event
 in the same active generation. Rebinding A after B starts a new generation,
 even for the same prepared object.
 [FTF](../../simulators/ftf/environment/README.md#preparation-reuse) and

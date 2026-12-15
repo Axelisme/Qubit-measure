@@ -28,6 +28,7 @@ class PathRates(NamedTuple):
     """Call-local CTMC totals and destination CDF indexed by source state."""
 
     totals: RealArray
+    scales: RealArray
     cdf: RealArray
 
     @classmethod
@@ -36,15 +37,50 @@ class PathRates(NamedTuple):
         if not np.isfinite(totals).all():
             raise ValueError("transition rate totals must be finite")
         # Same sequential sum along the destination axis as the per-wave CDF.
-        return cls(totals, np.ascontiguousarray(rates.cumsum(axis=0)[:-1].T))
+        scales = np.full_like(totals, np.inf)
+        np.divide(1.0, totals, out=scales, where=totals > 0)
+        return cls(totals, scales, np.ascontiguousarray(rates.cumsum(axis=0)[:-1].T))
 
 
 @njit(nogil=True, cache=True)
-def _destinations(cdf, current, uniforms):
-    targets = np.empty(len(current), dtype=np.int64)
-    for i, state in enumerate(current):
-        targets[i] = np.searchsorted(cdf[state], uniforms[i], side="right")
-    return targets
+def _draw_waves(initial, start, end, rates, rng):
+    """Draw each wave's positive-rate waits before its continuing destinations."""
+    terminal = np.nextafter(end, np.inf)
+    active = np.arange(len(initial), dtype=np.int64)
+    current = initial.copy()
+    left = np.full(len(initial), start, dtype=np.float64)
+    moving = np.empty(len(initial), dtype=np.int64)
+    steps = []
+    while len(active):
+        right = np.full(len(active), terminal, dtype=np.float64)
+        targets = np.full(len(active), -1, dtype=np.int64)
+        count = 0
+        unresolved = False
+        for i in range(len(active)):
+            state = current[i]
+            if rates.totals[state] > 0:
+                time = left[i] + rng.exponential(rates.scales[state])
+                unresolved |= time <= left[i]
+                if time < end:
+                    moving[count] = i
+                    count += 1
+                    right[i] = time
+        if unresolved:
+            raise ValueError(
+                "transition times are below floating-point time resolution"
+            )
+        next_active = np.empty(count, dtype=np.int64)
+        for j in range(count):
+            i = moving[j]
+            state = current[i]
+            uniform = rng.random() * rates.totals[state]
+            target = np.searchsorted(rates.cdf[state], uniform, side="right")
+            targets[i] = current[j] = target
+            next_active[j] = active[i]
+            left[j] = right[i]
+        steps.append(PathStep(active, right, targets))
+        active = next_active
+    return steps
 
 
 class JumpPaths:
@@ -73,11 +109,14 @@ class JumpPaths:
     ) -> None:
         self.initial = initial.copy()
         self.start = start
+        if prepared is not None:
+            self.steps = tuple(_draw_waves(initial, float(start), end, prepared, rng))
+            return
         states = initial.copy()
         left = np.full(len(states), start, dtype=float)
         active = np.arange(len(states), dtype=np.int64)
-        totals = rates.sum(axis=0) if prepared is None else prepared.totals
-        if prepared is None and not np.isfinite(totals).all():
+        totals = rates.sum(axis=0)
+        if not np.isfinite(totals).all():
             raise ValueError("transition rate totals must be finite")
         terminal = np.nextafter(end, np.inf)
         steps = []
@@ -97,11 +136,8 @@ class JumpPaths:
             next_active = active[continuing]
             current = states[next_active]
             uniforms = rng.random(len(current)) * totals[current]
-            if prepared is None:
-                cumulative = np.cumsum(rates[:, current], axis=0)
-                destinations = (uniforms[None, :] >= cumulative[:-1]).sum(axis=0)
-            else:
-                destinations = _destinations(prepared.cdf, current, uniforms)
+            cumulative = np.cumsum(rates[:, current], axis=0)
+            destinations = (uniforms[None, :] >= cumulative[:-1]).sum(axis=0)
             targets[continuing] = destinations
             steps.append(PathStep(active, right, targets))
             active = next_active
