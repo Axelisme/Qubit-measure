@@ -14,9 +14,9 @@ status: accepted
 
 **依據。** 使用者 2026-10-31 裁定 core 是黑箱；使用者 2026-11-01 裁定 Stop 不把 GUI 的正常回傳改成取消。Workflow 如何組合一次 operation 的能力及轉接 core 介面，見 [ADR-0062](0062-experiment-workflow.md#問題與決策)〈問題與決策〉。Scope 的停止出口見 [ADR-0095](0095-workflow-recipe-cooperation.md#顯式-scope-與取消出口)〈顯式 Scope 與取消出口〉。
 
-執行端在 Run 邊界固定具名 driver 綁定並建立新的 context、繪圖能力和停止作用域。Core 只借用 driver，不接管連線或 registry，也不往 cfg 或 record 放硬體 handle。批次 setup helper 先用固定綁定確認所需名稱，再開始設定，不查全域 manager；何時 setup 由 core 決定。單次取數的 buffer 和 cache 歸當次 Run。Load、Analyze 和 Save 不要求連線。Schedule 和 Program acquire 如何傳遞 Stop、處理重試和在取數內早停，見 [experiment runtime〈Stop 與 Retry〉](../../lib/zcu_tools/experiment/v2/runtime/README.md#stop-與-retry)，不由 `TimelineBuilder` 接停止訊號。
+執行端在 Run 邊界固定具名 driver 綁定並建立新的 context、繪圖能力和停止作用域。Core 只借用 driver，不接管連線或 registry，也不往 cfg 或 record 放硬體 handle。若作者提供批次 setup helper，須先從 Run 的固定綁定確認該批所需名稱，再開始設定。這不是宿主的逐台預查，也不查全域 manager；何時 setup 由 core 決定。單次取數的 buffer 和 cache 歸當次 Run。Load、Analyze 和 Save 不要求連線。Schedule 和 Program acquire 如何傳遞 Stop、處理重試和在取數內早停，見 [experiment runtime〈Stop 與 Retry〉](../../lib/zcu_tools/experiment/v2/runtime/README.md#stop-與-retry)，不由 `TimelineBuilder` 接停止訊號。
 
-[Experiment README](../../lib/zcu_tools/experiment/README.md) 說明 RunContext 和 records 的責任、裝置綁定與 Run 開始時的取樣。[Notebook README〈共用實驗入口〉](../../lib/zcu_tools/notebook/README.md#共用實驗入口)說明綁定與預設來源；[Notebook 包裝的責任邊界](../../lib/zcu_tools/notebook/README.md#共用責任與目前邊界)說明 cfg／options 的隔離。
+[Experiment README〈實驗介面與資料〉](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)說明 RunContext 和 records 的責任、裝置綁定與 Run 開始時的取樣。[Notebook README〈共用實驗入口〉](../../lib/zcu_tools/notebook/README.md#共用實驗入口)說明綁定與預設來源；[Notebook 包裝的責任邊界](../../lib/zcu_tools/notebook/README.md#共用責任與目前邊界)說明 cfg／options 的隔離。
 
 ### 實驗與 Run 不解析模擬來源
 
@@ -28,7 +28,7 @@ status: accepted
 
 ### 綁定身分留在 adapter
 
-**規則。** 實驗若需要把角色綁定成位置，GUI adapter 以同次固定 capture 解出身分，將位置換成 cfg 所需的數值，例如 Two-qubit 的 tone 索引。Run metadata 保留來源，寫回時由 adapter 核對來源元件名與順序。圖需要元件名時，由實驗的 analyze options 收顯示標籤；adapter 從同次 capture 提供預設。Core、量測 cfg 與表單不另存 alias 的角色綁定；CZ Gate 自身的有序元件名仍是 gate 資料。分析不查角色，標籤也不是寫回身分。Notebook 使用者明填位置、校準與標籤，不另做角色推論。
+**規則。** 實驗若需要把角色綁定成位置，GUI adapter 以同次固定 capture 解出身分，將位置換成 cfg 所需的數值，例如 Two-qubit 的 tone 索引。不要求其他實驗採用這種 cfg。Run metadata 保留來源，寫回時由 adapter 核對來源元件名與順序。圖需要元件名時，由實驗的 analyze options 收顯示標籤；adapter 從同次 capture 提供預設。Core、量測 cfg 與表單不另存 alias 的角色綁定；CZ Gate 自身的有序元件名仍是 gate 資料。分析不查角色，標籤也不是寫回身分。Notebook 使用者明填位置、校準與標籤，不另做角色推論。
 
 **依據。** 使用者 2026-11-20 裁定，見[身分、位置與顯示的比較](../discussions/2026-11-22-two-qubit-identity-and-neutral-positions.md)。使用者 2026-12-12 裁定移除 Notebook 的角色推論：沒有呼叫端，保留它仍要同步 alias 的種類比對與名稱檢查。
 
@@ -36,7 +36,7 @@ status: accepted
 
 **規則。** 不因範例樣品而限制元件的物理子種類。需要驗證某種物理種類時，先指出序列或分析依賴的能力，再由實驗的 Form 推導拒絕不相容的種類。這不放寬 [mux group 的有序拓撲契約](0072-module-boundaries.md#mux-group-是實驗室的-component-定義)。Two-qubit 的 Form 建構先核對 capture 的元件順序與已綁 readout，轉成 cfg 後再由該家族的 Form 核對同一次 capture 所要求的完整 tone 數。Tone 數相同不代表物理順序正確，仍由操作員核對。
 
-**依據。** 使用者 2026-11-21 裁定並覆核共用規則，見[身分與中性位置](../discussions/2026-11-22-two-qubit-identity-and-neutral-positions.md)。兩次檢查由 designer 2026-11-22 代裁，使用者 2026-11-23 覆核；[覆核前的檢查設計](../discussions/2026-11-22-two-qubit-mux-binding-checks.md)說明為何不能只查一次。各實驗的接線細節見 [Two-qubit guide 的 readout 與角色接線](../../zcu_lab/v2/two_qubit/guide.md)。
+**依據。** 使用者 2026-11-21 裁定並覆核共用規則，見[身分與中性位置](../discussions/2026-11-22-two-qubit-identity-and-neutral-positions.md)。兩次檢查由 designer 2026-11-22 代裁，使用者 2026-11-23 覆核；[覆核前的檢查設計](../discussions/2026-11-22-two-qubit-mux-binding-checks.md)說明為何不能只查一次。各實驗的接線細節見 [Two-qubit guide 的 readout 與角色接線](../../zcu_lab/v2/two_qubit/guide.md#bind-qubit-positions-and-readout-tones)。
 
 ### 同一位置不跨層翻譯
 
@@ -75,7 +75,7 @@ CfgEnv 與 RunContext 分工不同。前者可跨次組裝重用；後者只有�
 
 ### Native 可選變數與 Labber 投影
 
-可選變數的存在條件與投影選集移見 [ADR-0063](0063-persistence-ownership.md#歷史-load-與-cfg-版本)〈歷史 Load 與 cfg 版本〉。
+可選變數何時省略見 [Experiment README〈實驗介面與資料〉](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)；Native 與 Labber 的投影選集見 [ADR-0063〈歷史 Load 與 cfg 版本〉](0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
 ### Cfg 欄位改名與 schema 版本
 
