@@ -45,7 +45,7 @@ basis:
 
 每點都透過 `native_embedding()` 回到相同的 oscillator × charge × oscillator 座標，再投到 local5／native24／ncut8 模型的 DC 最低八態 projector（K8）。沒有用各自的能態索引假裝對到相同態，也不把 K8 population 重新正規化；K8 外的 mass 另報。
 
-M32 失敗後，選同 ramp 的 M16／local5 作未認證基準，排除對自身的零差。下表是模型間差異，不是對真值的誤差上界。
+M32 失敗後，選同 ramp 的 M16／local5 作未認證基準，排除對自身的零差。`p0` 是共同 DC projector 下最低能態的布居。下表是模型間差異，不是對真值的誤差上界。
 
 | 每條 ramp | M8／local5 p0 | M16／local5 p0 | K8 L1 差 | M16 的 K8 外 mass |
 | --- | ---: | ---: | ---: | ---: |
@@ -77,7 +77,7 @@ M32 失敗後，選同 ramp 的 M16／local5 作未認證基準，排除對自�
 | 16／4 | 4.106 | 1.885 | 1.799 |
 | 16／5 | 4.333 | 1.903 | 1.917 |
 
-M8 三種 ramp 分別有 6、18、64 個 unique quantized levels，waveform nodes 是 11、35、131。開模要 0.003–0.010 秒，M8 的 level 建構 0.017–0.286 秒。M16／ramp8 演化較慢，row 少不代表較快。Tau2 小 pilot 曾保守外推六個 M8 點 90–246 秒，實測合計 4.196 秒；用演化成本乘 M³、level 成本乘 M² 對 M16 外推每點 2–6 秒，實測是 1.799–4.333 秒。M24 的 6–18 秒和 M32 的 40 秒上限只是估計，提早失敗沒有量到成功成本。
+M8 三種 ramp 分別有 6、18、64 個 unique quantized levels，waveform nodes 是 11、35、131。開模要 0.003–0.010 秒，M8 的 level 建構 0.017–0.286 秒。M16／ramp8 演化較慢，row 少不代表較快。Tau2 小 pilot 曾保守外推六個 M8 點 90–246 秒，實測合計 4.196 秒；以 M8 為基準，按 M³ 縮放演化成本、按 M² 縮放 level 成本，對 M16 外推每點 2–6 秒，實測是 1.799–4.333 秒。M24 每點 6–18 秒和 M32 的 40 秒上限只是估計，提早失敗沒有量到成功成本。
 
 四個覆蓋點依表列順序為 0.395、0.432、0.427、2.091 秒。Tau20 有 811 nodes、90 個 unique levels、98 個 `adiabatic_map` rows 與一個 `t4` park row。有效正式點和 hold 診斷合計 24.878 秒；加上 pilots、失敗和表示錯誤的全部演化嘗試，內部 wall 合計 41.234 秒，不到十分鐘。峰值 RSS 約 276 MiB，含 imports 與 JIT，不能當成模型陣列大小。
 
@@ -113,7 +113,7 @@ M8 三種 ramp 分別有 6、18、64 個 unique quantized levels，waveform node
 
 8、32 ns 的 terminal 2 ns DC 段各有 `t4`；128 ns 的 terminal 段與最後 return motion 共用 row，仍是 `adiabatic_map`。因此不同 ramp 的人口差不能當物理收斂曲線。同 ramp 的 M 對照則都用同一物理序列與邊界表示。
 
-下一步原先分成兩題：先重現 M24／M32 的 quadrature 失敗，區分高態截斷、能態排序、gauge transport 或積分條件；另在同 DC K8 projector 下區分固定 DC joint 投影與 local／native 截斷對 M8／M16 差異的貢獻。較大的 M 未必較準。當次只把這兩題交給後續模擬器效能研究，未改 engine、kernels、family 或 cache。
+下一步原先分成兩題：先重現並處理 M24／M32 的 quadrature 不收斂，區分高態截斷、能態排序、gauge transport 或積分條件；再在同 DC K8 projector 下分別驗 M、local 與 native 的收斂，區分固定 DC joint 投影與 local／native 截斷對 M8／M16 差異的貢獻。較大的 M 未必較準。當次只把這兩題交給後續模擬器效能研究，未改 engine、kernels、family 或 cache。
 
 ## 依據
 

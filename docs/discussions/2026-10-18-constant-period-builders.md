@@ -35,11 +35,11 @@ basis:
 
 ## Gain continuation 有效，carrier continuation 無效
 
-在 `b0cb487f3` 基線上的原型，L8 的最後一組 cold-preparation 配對，完整 acquire 從 3.087 降到 2.215 秒（28.3%）；那是一組，不是中位數。重建相位與積分仍貴，`H0` interaction-picture DOP853 並非主要收益。同一原型的 L7strong 從 17.154 升到 19.195 秒（慢 11.9%）。即使先拿掉 `H0` phase、使用 normalized-phase nodes，1103 次 carrier continuation 仍都未通過原檢查。相鄰載頻可能平滑，不代表值得付預測和驗證成本。
+在 `b0cb487f3` 基線上的原型，L8 的最後一組 cold-preparation 配對，完整 acquire 從 3.087 降到 2.215 秒（28.3%）；那是一組，不是中位數。重建相位與積分仍貴，`H0` interaction-picture DOP853 並非主要收益。同一原型的 L7strong 從 17.154 升到 19.195 秒（慢 11.9%）。即使先拿掉 `H0` phase、使用 normalized-phase nodes，1103 次 carrier continuation 仍都未通過原檢查。相鄰載頻可能平滑，不代表值得付預測和驗證成本。因此只保留 gain 方向，未直接採用整份原型。
 
 正式版（實作 `000fabbcb`，收整為 `956c86ddb`）排序整組不同的 gain，每隔 24 個及兩端建一個 anchor。其餘在 interaction picture 插值，照跑原 coarse grid 及八相位 defect check；失敗就重用 coarse grid 回到原 refinement。那是校準過的收斂檢查，不是嚴格插值誤差界。
 
-L8 的正式 201 點比較在 CPU 0／1 交錯配對。兩 workers 的 acquire wall 從 3.207 降到 2.193 秒，RSS 增 8.7%，距 10% 上限剩 1.3 個百分點。六 workers 的 acquire CPU 比為 0.641，RSS 增 5.7%；affinity 仍只有 CPU 0／1，不是六核心吞吐量。以 1、2、6 workers 和不同 chunks 產生的 197 張 tables 與 populations 逐位相等，workspace 上限與峰值皆為 15.67 MB。
+L8 的正式 201 點比較在 CPU 0／1 交錯配對。兩 workers 的 wall 從 3.207 降到 2.193 秒，RSS 增 8.7%，距 10% 上限剩 1.3 個百分點。六 workers 的 acquire CPU 比為 0.641，RSS 增 5.7%；affinity 仍只有 CPU 0／1，不是六核心吞吐量。以 1、2、6 workers 和不同 chunks 產生的 197 張 tables 與 populations 逐位相等，workspace 上限與峰值皆為 15.67 MB。
 
 ## 按 key 比 Sambe 與 CF4 的成本
 

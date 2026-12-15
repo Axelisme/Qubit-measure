@@ -16,13 +16,13 @@ basis:
 
 ## 結論
 
-截至 `f152eff67`，shaped Sambe 沿用 guard 已建好的資料，gate 依探針結果選相位格點；只有符合窄頻條件的載頻群組才插值，寬掃仍走原來的求解路徑，不做載頻插值。三種工作的重用單位不同，研究沒有找到共同的最低重用次數。
+截至 `f152eff67`，shaped Sambe 沿用 guard 已建好的資料，gate 依探針結果選相位格點；只有符合窄頻條件的載頻群組才插值，寬掃仍走原來的求解路徑，不做載頻插值。普通週期表、gate-cache 和共用 ramp spectral family 的重用單位與建置成本都不同，研究沒有找到共同的最低重用次數。
 
 後續算法的適用條件見 [Evolution kernel 表](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)，拒絕後的順序見[選路圖](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。不要從舊試驗推導後續模組分工。
 
 ## 為什麼不設共同的 reuse 門檻
 
-長 ramp 即使只用一次，也不一定是 direct 較快；短 gate 則可能光建相位表就比套用貴。固定 `reuse ≥ 10` 或排除 `reuse ≤ 2` 曾漏掉數值 guard 可接受的候選。早期研究比較 1、2、5、9、10、20 次重用，以及不同頻率、時長和實數／複數 envelope。普通週期表按 period band 計數，gate 按完整 gate key，Sambe 按 spectral family；這三種數字不能互換。
+長 ramp 的重用次數不多，仍不一定是 direct 較快；短 gate 則可能光建相位表就比套用貴。固定 `reuse ≥ 10` 或排除 `reuse ≤ 2` 曾漏掉數值 guard 可接受的候選。早期研究比較 1、2、5、9、10、20 次重用，以及不同頻率、時長和實數／複數 envelope。普通週期表按 period band 計數，gate 按完整 gate key，Sambe 按 spectral family；這三種數字不能互換。
 
 研究支持分別估 gate-key 和 period-band 的成本，不讀演化中的 density。普通 table 只建實際用到的 port；fractional tail 改用 compiled strict runner，gate 加了 Strang guard。成本排序只決定候選是否值得試，沒有取代 harmonic、amplitude 或 dissipative split 的數值檢查。
 
@@ -51,11 +51,11 @@ F4 窄頻頻譜的 2001 點完整 acquire，原型首跑 39.476 → 29.546 秒�
 ## 被否決的選項與理由
 
 - **寬頻也插值。** F15wide 掃 50–7000 MHz；原型首跑慢 15.96%，重試慢 9.29%。寬頻需要太多 nodes 與 probes，沒省下 eigensolve，還增加同步與驗證。正式版因整組太寬而直接略過插值，仍是 9438 次 eigensolves，workspace 為 0 B，不是試過插值才發現無收益。
-- **外推 F4 或 gate-cache 的收益。** F5 沒找到達門檻的候選，寬掃原型退步，弱 pulse 的 60 秒證據只計 ramps。這三種情況都不能套用 F4 或 gate-cache 的降幅。
+- **外推 F4 或 gate-cache 的收益。** F5 沒找到達門檻的候選，寬掃原型退步，弱 pulse 不能用僅計 ramps 的 60 秒證據代表整條序列。F5、寬掃和完整弱 pulse 都是不能把 F4 或 gate-cache 的降幅外推到所有 shaped 輸入的反例。
 
 ## 留下的問題
 
-普通 `period_table` 的 adaptive counts 另案評估，見[重掃與停止條件](2026-10-18-constant-period-builders.md#沒有再做的量測)。最寬掃描的 shaped Sambe guard 當時仍貴，這些試驗也未建立跨 evolve 或跨 acquire 的 workspace 契約。相位、載頻、振幅探針只能量抽樣 defect，並未給出連續域的嚴格界。
+普通 `period_table` 的 adaptive counts 在重掃後停止，沒做原型，見[重掃與停止條件](2026-10-18-constant-period-builders.md#沒有再做的量測)。最寬掃描的 shaped Sambe guard 當時仍貴，這些試驗也未建立跨 evolve 或跨 acquire 的 workspace 契約。相位、載頻、振幅探針只能量抽樣 defect，並未給出連續域的嚴格界。
 
 ## 依據
 

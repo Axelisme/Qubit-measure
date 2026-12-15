@@ -68,6 +68,6 @@ Agent 採依成本擇一，以讓低重用輸入不建 channel，又保留高重
 
 ## 依據與接替
 
-`84bdeed3d` 是 base，`5214e2275` 是最後重構後的實作候選，不是上表新舊雙方的量測收據。之後僅新增本文與索引。Spike 報告、原始決策討論與量測收據未入庫；舊 `_t6_dispatch` 與 kernel 分工可依 basis commit 查。當時的 benchmark 入口為 [Family Pareto 工具](../../tools/family_pareto.py)；後續計時模式見[工具說明](../../tools/README.md#engine-family-pareto-table)，不能用來補這輪 ABBA 的命令或收據。
+`84bdeed3d` 是 base，`5214e2275` 是最後重構後的實作候選，不是上表新舊雙方的量測收據。之後僅新增本文與索引。Spike 報告、原始決策討論與量測收據未入庫；舊 `_t6_dispatch` 與 kernel 分工可依 basis commit 查。[Family Pareto 工具](../../tools/family_pareto.py)與[計時模式說明](../../tools/README.md#engine-family-pareto-table)，不能用來補這輪 ABBA 的命令或收據。
 
 2026-11-15 的覆核不是追認雙路設計；使用者刪除 channel、價格、inventory 與相關播放，只留 direct。對刪除原因及尚可重評的高重用輸入，見 [t6 只保留 direct](2026-11-15-t6-channel-removal.md)；查後續局部契約見 [Evolution README〈t6 只保留 direct〉](../../lib/zcu_tools/simulate/evolution/README.md#t6-只保留-direct)。

@@ -18,7 +18,7 @@ basis:
 
 2026-10-21，使用者選擇用通過局部門檻的保守版建 prototype，再做全圖精度驗證和 production wall 實測。它用兩能階 joint qubit-cavity Fock Lindblad、固定 1 ns 的 RK4，以及在 pointer 自適應 cutoff 上多留一階的總激發上限。單核 2,550 點含 cutoff selection 外推 129 秒，低於 200 秒目標；當時只實跑三個完整的 51 點 `q` 行，並沒有算完其他 22 個 `rf`，也沒驗完整的 cavity-centre。
 
-直接擴成 16 能階的成本當時不可行。後續多能階方向改為動態 `[0,2]` 加最低四階截斷診斷，仍保留完整 16 能階的 virtual sum；這不是物理截斷已通過驗證。
+直接擴成 16 能階的成本當時不可行，先確認兩能階路線再談擴充。後續多能階方向改為動態 `[0,2]` 加最低四階截斷診斷，仍保留完整 16 能階的 virtual sum；這不是物理截斷已通過驗證。
 
 ## 比較範圍
 
@@ -41,7 +41,7 @@ basis:
 
 ## 為什麼不先擴到 16 能階
 
-以既有 16 能階 `JointModel` 和逐能階腔頻移為輸入，旋轉框架沿用 `multitone_rwa` 公開的 coefficient owner，不在研究原型重做 kernel 的 admission 或 pruning。既有公開模型的 4、8 能階各實測一次 batch，為 23、93 秒；多能階 DOP853 外推全圖 42–66 小時。沒有 16 能階的實測成本。4 到 8 能階的六點 `Pe` 差為 `4e-13`，8 能階中 level 4 以上的總 population 最大 `5e-82`。這些數字只在 RWA mask 下取得，不能當 lab-frame leakage 上界。
+以 simulate 引擎既有的 16 能階 `JointModel` 和逐能階腔頻移為輸入，旋轉框架沿用 `multitone_rwa` 公開的 coefficient owner，不在研究原型重做 kernel 的 admission 或 pruning。既有公開模型的 4、8 能階各實測一次 batch，為 23、93 秒；多能階 DOP853 外推全圖 42–66 小時。沒有 16 能階的實測成本。4 到 8 能階的六點 `Pe` 差為 `4e-13`，8 能階中 level 4 以上的總 population 最大 `5e-82`。這些數字只在 RWA mask 下取得，不能當 lab-frame leakage 上界。
 
 ## 留下的問題
 

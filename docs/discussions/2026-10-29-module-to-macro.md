@@ -41,7 +41,7 @@ basis:
 
 第二個原型前，使用者更正方案一：不是讓 ModularProgram 產生和 Module 長得很像的語意 macro，而是讓 Module 類別自己繼承 Macro。作者仍寫 `Pulse(name, cfg)`，program 把物件放進 macro 序列，由 preprocess 算時間；前端直接讀這些物件。方案二改解讀底層 QICK macro，可涵蓋沒有 ModularProgram 祖先的程式。
 
-第二個原型的兩個前端都不得讀 `prog.modules`。九組各試兩案，18 個 `TimelineTemplate` 逐欄等於舊前端結果：前述四組，再加 Repeat、LoadValue 表派發的 Branch、ScanWith、PulseReadout 終端讀出、MuxReadout 中途投影加終端讀出。方案二雖也能處理非 ModularProgram 程式，兩個不同名稱的 Pulse 共用 cfg 時，registry 只留第一個名稱，第二次發射的 source 還原錯誤，但物理欄位仍同。ComputedPulse 的最大候選排程、TableLengthPulse 的選中長度，以及 TablePulseReadout 的 init 與回繞，需要額外局部資料流與 template 更新，沒有做完。原先也要核對 projective 與 terminal 的分類，不能以這九例涵蓋所有操作。
+第二個原型的兩個前端都不得讀 `prog.modules`。九組各試兩案，18 個 `TimelineTemplate` 逐欄等於舊前端結果：前述四組，再加 Repeat、LoadValue 表派發的 Branch、ScanWith、PulseReadout 終端讀出、MuxReadout 中途投影加終端讀出。方案二雖也能處理非 ModularProgram 程式，兩個不同名稱的 Pulse 共用 cfg 時，registry 只留第一個名稱，第二個 Pulse 的 source 還原錯誤，但物理欄位仍同。ComputedPulse 的最大候選排程、TableLengthPulse 的選中長度，以及 TablePulseReadout 的 init 與回繞，需要額外局部資料流與 template 更新，沒有做完。原先也要核對 projective 與 terminal 的分類，不能以這九例涵蓋所有操作。
 
 原型建議方案一，回報時仍留待使用者決定是否改變 2026-10-14 的裁定。標準 `zcu_lab` 寫法當時估計零行改動；library 還需保留 `Module.init()` 的宣告時機、更新 factory，處理 `run()` 回傳時間、instance 重用及 tag 相容。方案一的前端估 800–1,200 行，Module／Macro 整合和時間層另估 400–700 行；方案二估 1,500–2,500 行，還需要發射來源契約。這是規模估計，不是交付行數。
 
@@ -55,11 +55,11 @@ basis:
 
 依 `a9b66c782`、QICK 0.2.436，第三個原型用 `_initialize` 宣告、`_body` 發射的手寫 program 和 builder 各做一次。對 T1 三組 cfg、兩支交錯的 Join、Repeat 和共用 cfg 的兩個 Readout，兩路的 `prog_list`、labels、pmem、wmem、dmem、asm 文字與 `ModularProgramV2` 逐位相同；更動 cfg 或 delay 的負向對照會被檢出。依 macro 型別派發的前端得到相同 `AcquireRequest`，body 的 `ReadInput`、`Resync` 等不支援型別在 backend 前報錯。
 
-混用原生 macro 時，原型把自己的 macro 接在前一個結尾，原生 `delay`／`delay_auto` 再將串接歸零。手算吻合，但作者要多記一條規則。它仍用 `total_length` 重算模擬長度、複製 QICK 的 `make_program`。同 instance 重複發射與 `herald_spec` 掃描、內層 tag 和 `get_time_param`、無 builder 時的 retry、early stop、進度、Branch／LoadValue／ScanWith／ComputedPulse／TableLengthPulse／MuxReadout 的轉換都沒解完。估計底層 120–200 行、時間層 200–300 行、19 個 module 類別淨增 300–600 行、builder 30–80 行、前端 500–900 行，測試改寫 300–600 行並新增 500–900 行，88 處 `prog_builder(` 預估不改。
+第三個原型指定驗證原生 macro 與 Reset／Readout 混用的時間銜接。混用時，原型把自己的 macro 接在前一個結尾，原生 `delay`／`delay_auto` 再將串接歸零。手算吻合，但作者要多記一條規則。它仍用 `total_length` 重算模擬長度、複製 QICK 的 `make_program`。同 instance 重複發射與 `herald_spec` 掃描、內層 tag 和 `get_time_param`、無 builder 時的 retry、early stop、進度、Branch／LoadValue／ScanWith／ComputedPulse／TableLengthPulse／MuxReadout 的轉換都沒解完。估計底層 120–200 行、時間層 200–300 行、19 個 module 類別淨增 300–600 行、builder 30–80 行、前端 500–900 行，測試改寫 300–600 行並新增 500–900 行，預估 88 個 `prog_builder(` 使用者不需改寫。
 
 ## 為什麼改做具名 timeline
 
-使用者追問為何不用 `delay_auto`。當時未在 ADR、README 或 commit 訊息找到原理由；從 QICK 0.2.436 的 `Delay.preprocess` 可查到，`gens`、`ros` 各是一個布林值，`get_max_timestamp` 取整組 generator 或 readout 的最大結尾。全域屏障不能表達脈衝跨通道重疊。Module 自算時間可讓非 blocking pulse 之後仍從同一點起算，讓 Join 支線獨立計時（`074329ab9`），也讓 module 控制 swept pulse blocking timing 的捨入。
+使用者追問為何不用 `delay_auto`。當時未在 ADR、README 或 commit 訊息找到原理由；從 QICK 0.2.436 的 `Delay.preprocess` 可查到，`gens`、`ros` 各是一個布林值，`get_max_timestamp` 取整組 generator 或 readout 的最大結尾。全域屏障不能表達脈衝跨通道重疊。Module 自算時間可讓非 blocking pulse 之後仍從同一點起算，讓取代 NonBlocking 的 Join 各支線獨立計時（`074329ab9`），也讓 module 控制 swept pulse blocking timing 的捨入。使用者認為 program 作者應預設理解 QICK。
 
 | 考慮的時間模型 | 取捨 |
 | --- | --- |
@@ -81,13 +81,13 @@ tProc v2 的常數時間可用字面值，掃描時間只能用暫存器，須�
 2. 取 QICK 實際結尾，整段向上取整一次，語意與原生 `delay_auto` 一致；不再兩邊重算 `total_length`，T1 的 pi 從 `@42` 提前到 `@39`。
 3. 取實際結尾但照 QICK 四捨五入，該原型最差提早 1.1 ns，違反下一個不得早於上一個播完的要求，否決。
 
-當時採第二案為最終設計。初定先用第一案驗證轉換逐位一致，再切第二案，每實驗報 timeline 差異，只允許提前且各元素最多數個 cycle。`wait_auto`／`resync`、多 readout 或窗比 pulse 長時的 post-delay、巢狀 tag、重複發射的 heralding `occurrence`、QICK 版本耦合及其餘控制操作轉換當時留給實作 spec。
+當時採第二案為最終設計。初定先用第一案驗證轉換逐位一致，再切第二案，每實驗報 timeline 差異，只允許提前且各元素最多數個 cycle。`wait_auto`／`resync`、多 readout 或窗比 pulse 長時的 post-delay、巢狀 tag、重複發射的 heralding `occurrence`、QICK 版本耦合，以及 Repeat、Branch、LoadValue、TableLengthPulse 的轉換，當時留給實作 spec。
 
 ## 實作前的 builder 與 program 分工
 
 原案讓新基底直接繼承 QICK program、共用新舊的 dmem 緩衝和 route 保護。使用者容許為維護而適度覆寫 QICK 方法。Reps 與 shot body 靠覆寫 `make_program` 依原順序在初始化結束、body 開始、body 結束各插一個不發指令的標記，迴圈取 `self.loops`；模擬只讀兩個 body 標記之間，`final_wait`、`final_delay` 等外殼只驗型別。第一版在具名 timeline 的 body 拒絕 `wait_auto`／`resync`，不限制外殼的 `final_wait`。使用者接受 program 層的 `with self.join()`／`j.branch()`、`with self.repeat(...)`、`with self.branch(by=...)`／`b.case()` 草圖，dmem 表在 `_initialize` 宣告、body 使用。使用者把 retry、early stop、進度歸 builder；自行寫 program 的作者自己實作。
 
-舊 builder 管 `.add(...)` 序列、`declare_sweep`、rounds／retry／early stop／進度／Stop／Schedule 整合，並 deepcopy cfg。使用者認為手寫版比包裝更易讀，要求重想 builder。只留取數執行器會失去 inline 序列與不用拆 init／body 的優點；手寫 program 在 emit 時自動宣告又不像原生。當天採 `with sched.builder(soc, soccfg, ...) as b`：範圍內任何位置可宣告 sweep，並像 `_body` 那樣記錄 `emit`、`delay` 等操作；離開範圍才建 program，此時才報錯。宣告入 `_initialize`、掃描變迴圈、發射依序入 `_body`；範圍之後用 `b.acquire(rounds=..., retry=..., stop=...)` 取數。範圍內與 program 方法同名，含 `timeline=`、`join`、`repeat`、`branch`。當時計畫等模擬器改讀 macro 再遷移新 builder 和實驗，逐一比 `prog_list`；下節改變了驗收基準。
+舊 builder 管 `.add(...)` 序列、`declare_sweep`、rounds／retry／early stop／進度／Stop／Schedule 整合，並 deepcopy cfg。使用者認為手寫版比包裝更易讀，要求重想 builder。只留取數執行器會失去 inline 序列與不用拆 init／body 的優點；手寫 program 在 emit 時自動宣告又不像原生。當天採 `with sched.builder(soc, soccfg, ...) as b`：範圍內任何位置可宣告 sweep，並像 `_body` 那樣記錄操作，例如用 `length = b.sweep("length", cfg.length)` 取得掃描值，再呼叫 `b.delay(length)`；離開範圍才建 program，此時才報錯。宣告入 `_initialize`、掃描變迴圈、發射依序入 `_body`；範圍之後用 `b.acquire(rounds=..., retry=..., stop=...)` 取數。範圍內與 program 方法同名，含 `timeline=`、`join`、`repeat`、`branch`。當時計畫等模擬器改讀 macro 再遷移新 builder 和實驗，逐一比 `prog_list`；下節改變了驗收基準。
 
 ## A 階段實作改了什麼
 
@@ -101,7 +101,7 @@ tProc v2 的常數時間可用字面值，掃描時間只能用暫存器，須�
 
 ### 驗收基準改為預期行為
 
-逐位相等在實作遇到三個反例。Pulse 後接掃描 Delay，新路徑逐 module 移參考時間而多一條 `inc_ref`；舊路徑在 Python 層合併 cursor 和掃描值，只有一條。SoftDelay 由兩個暫存器、25 條指令降成一個、23 條，時間相同。Pulse 後接 DelayAuto 新路徑晚一 cycle；舊 cursor 用 `total_length` 進位到 44，DelayAuto 不看 cursor，卻取 QICK timestamp 四捨五入的 43，讓間隔比作者要求短約 56 ps。若硬要還原舊暫存器排法，IR 得讀 QICK 的內部 sweep 資料並重建 cursor。
+逐位相等在實作遇到三個反例。Pulse 後接掃描 Delay，新路徑逐 module 移參考時間而多一條 `inc_ref`；舊路徑在 Python 層合併 cursor 和掃描值，只有一條。SoftDelay 由兩個時間暫存器、25 條指令降成一個、23 條，時間相同。Pulse 後接 DelayAuto 新路徑晚一 cycle；舊 cursor 用 `total_length` 進位到 44，DelayAuto 不看 cursor，卻取 QICK timestamp 四捨五入的 43，讓間隔比作者要求短約 56 ps。若硬要還原舊暫存器排法，IR 得讀 QICK 的內部 sweep 資料並重建 cursor。
 
 使用者裁定應符合預期行為，不必重現舊設計的怪癖。當時規劃用 IR 時序計算器從編譯結果讀暫存器初值、迴圈步長、`inc_ref` 和時間欄位，逐點比對手算的 pulse、trigger 絕對 cycle 和 shot 結尾。`resync` 由硬體時鐘決定推進，計算器遇到報錯，不猜零。新舊差異改為一次性遷移報告，分出舊怪癖和要修的新缺陷；不驗指令數或暫存器排法，合併掃描推進的 IR 優化待辦。使用者採納把整段只進位一次提前到 B 階段，和改完所有 module、移除 block 一起做。A 仍用逐段進位，最後階段只刪舊路徑。
 
@@ -113,19 +113,19 @@ tProc v2 的常數時間可用字面值，掃描時間只能用暫存器，須�
 - `emit(m, timeline=X)` 從 X 的結尾開始排這次的全部事件，再推進 X；省略 X 時用 `"default"`。帶 timeline 的 `pulse`／`trigger` 從其結尾加 `t` 起算，同時更新結尾，相當於 QICK 的 `t="auto"`；省略就按 QICK 從 reference 起算。同條 timeline 依序播放；重疊用另一條或 Join 分支。
 - `delay_timeline(t, X)` 只增加 X 的結尾；`sync(X)` 移 reference 到 X 的結尾。只有原生 delay 類指令、`sync` 和下列結構規則移 reference。因為只存結尾，「等 X 完成再加 t」和「X 推進 t」已相同，取消 `delay_auto_timeline`。Timeline 不分 generator／readout，原生 `delay_auto(gens=, ros=)` 不變。B 階段 lowering 最後用 `delay_timeline(post_delay, X)`，不用 module 回報長度。
 
-掃描遇到零下限可能成為折線，單一線性時間暫存器表達不了。原生 QICK 在最小值不大於 0 時將整條掃描歸零。T1 的 pulse 若有 `post_delay` 而 delay 從零掃起，前幾點間隔就會短於 `post_delay`。使用者採用無法逐點證明同號就編譯報錯、提示用 `delay_timeline` 的建議；成功編譯的各點才按該模型精確排程。
+同一掃描有正有負時，套用零下限會成為折線，單一線性時間暫存器表達不了。舊記錄指出，原生 QICK 在最小值大於零時保留整條掃描，否則將整條歸零。T1 的 pulse 若有 `post_delay` 而 delay 從零掃起，前幾點間隔就會短於 `post_delay`。使用者採用無法逐點證明同號就編譯報錯、提示用 `delay_timeline` 的建議；成功編譯的各點才按該模型精確排程。
 
 當時的結構規則是：
 
 - Join 從母 timeline 的結尾分支，離開時把最大結尾回饋給母 timeline。Branch 為每條 timeline 取 case 最大值；有 case 推 reference 時，較短 case 補 `inc_ref`。
 - Repeat 每圈、shot 每個 body 結束，都把 reference 移到已用 timelines 的最大結尾，再歸零這些 timelines。Body 先對齊才進 `final_wait`／`final_delay`，免原生 `delay_auto` 忽略最後一個 module 的 `post_delay`。進 Repeat 若有未用而仍未結束的 timeline 就報錯、提示先 `sync`，免每圈反覆扣減。
-- 暫存器決定的推進只能走原生 `delay_reg_auto`；所有 timeline 的結尾都須可證不超過推進量的靜態部分，否則報錯。
+- 暫存器決定的推進只能走 program 提供的 `delay_reg_auto`，不經 Module；所有 timeline 的結尾都須可證不超過推進量的靜態部分，否則報錯。
 
 使用者沒有採每 channel 一條預設 timeline。等 channel 空已有原生 `pulse(t="auto")`；若任何 timeline 的 pulse 都更新 channel timeline，會多一套更新方式；若還可寫入，會改原生 `delay_auto` 的等待。若日後有需求，再加入唯讀的 channel 空閒時間。
 
 ### 模擬器的範圍
 
-當時使用者採用 C 階段的封閉子集：`declare_gen`、`add_pulse`、`declare_readout`，原生 `pulse`、`delay`、`delay_auto`、`trigger`、`send_readoutconfig`、`add_loop` 掃描，以及 `delay_timeline`、`sync`、emission macro、`join`、`repeat`、`branch`、`declare_table`、`load_word`、`scan_with`。前端直接讀 QICK 解析後的時間。Runtime 暫存器運算和跳轉（含依量測分支的 `read_and_jump`）、`asm_inst`、非 table macro 的 dmem 讀寫、`wait`、`wait_auto`、`resync` 當時規劃在產生資料前報型別與位置。當時實驗均由 modules 組成，直接暫存器、dmem、跳轉操作只在 modules 內；C 階段須驗每種既有 module 的 macro 形式，不能因換前端而使既有實驗失去模擬。同日稍後，使用者另採 compiled frontend，不保留舊前端，接受不成為瓶頸的效能條件，並採用按指令效果決定運算支援的方案。這取代早期按 macro 型別和 runtime 運算禁令的範圍；依據見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md)。
+當時使用者採用 C 階段的封閉子集：`declare_gen`、`add_pulse`、`declare_readout`，原生 `pulse`、`delay`、`delay_auto`、`trigger`、`send_readoutconfig`、`add_loop` 掃描，以及 `delay_timeline`、`sync`、emission macro、`join`、`repeat`、`branch`、`declare_table`、`load_word`、`scan_with`。前端直接讀 QICK 解析後的時間。Runtime 暫存器運算和跳轉（含依量測分支的 `read_and_jump`）、`asm_inst`、非 table macro 的 dmem 讀寫、`wait`、`wait_auto`、`resync` 當時規劃在產生資料前報型別與位置。當時實驗均由 modules 組成，直接暫存器、dmem、跳轉操作只在 modules 內，當時因而判斷既有實驗不會受這項限制影響；C 階段仍須驗每種既有 module 的 macro 形式。同日稍後，使用者另採 compiled frontend，不保留舊前端，接受不成為瓶頸的效能條件，並採用按指令效果決定運算支援的方案。這取代早期按 macro 型別和 runtime 運算禁令的範圍；依據見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md)。
 
 ## 接替裁定與依據
 

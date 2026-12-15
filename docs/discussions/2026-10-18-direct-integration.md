@@ -40,7 +40,7 @@ basis:
 
 正式版（實作 `af446f697`，收整於 `12f9e96a3`）撤掉 gain grouping。只有非零 gain 的單 tone row 且不屬於同一 apply call 的 touching chain 時才走 IP。每 row 保留原 tableau、容差、0.1 ns 起步值和 active-knot 上限；其他 rows 保留 lab runner 與原 chain 路徑，continuous flux 不變。研究沒有給 touching chain、多 tone、零 gain 或 flux rows 同等的 IP 證據。
 
-正式 F5 201 點的完整 acquire 有三組乾淨配對，兩版 wall 中位數為 5.056 → 3.768 秒，比 0.745；F15wide 2001 點為 0.922。其他 DOP853 場景符合當時 `≤1.02` 的不退步門檻，34 案 routing 不變。這是另一輪配對，不能拿原型的 4.679 秒當分母，也不是[常數週期原型的 gain continuation](2026-10-18-constant-period-builders.md#gain-continuation-有效carrier-continuation-無效)的收益；該原型的 IP 並非主要收益。
+正式 F5 201 點有三組乾淨配對，兩版中位數為 5.056 → 3.768 秒，比 0.745；F15wide 2001 點為 0.922。其他 DOP853 場景符合當時 `≤1.02` 的不退步門檻，34 案 routing 不變。這是另一輪配對，不能拿原型的 4.679 秒當分母，也不是[常數週期原型的 gain continuation](2026-10-18-constant-period-builders.md#gain-continuation-有效carrier-continuation-無效)的收益；該原型的 IP 並非主要收益。
 
 ## 被否決的選項與理由
 
@@ -50,7 +50,7 @@ Gain grouping 讓同一 apply call 的 rows 或 worker 分割變化時，可能�
 
 正式 IP 的 warm-disk 首用比值均 `≤1.02`。Cold-cache 各配對兩側的其他程序負載占比相差逾五個百分點，因此未得定論。13 個 DOP853 場景的新 JIT 入口各只有一個 signature；這是編譯機制的證據，不是冷啟動 wall 驗收。
 
-另一輪正式環境的 worker 驗證用 294 MHz、21 點 flattop sweep，在同 process 做兩次完整目標暖機、新建 Engine，比一個與六個 workers。Evolve 中位數分別是 18.904、7.569 秒，快 2.50 倍，density 逐位相同，選路也相同。當時 host load 約 6.13–7.64，不能當獨占 scaling 曲線或 IP 的新增收益。
+另一輪正式環境的 worker 驗證用 294 MHz、21 點 flattop sweep，在同 process 做兩次完整目標暖機、新建 Engine，比一個與六個 workers。Evolve 中位數分別是 18.904、7.569 秒，快 2.50 倍，density 逐位相同，選路也相同。主機有其他負載，host load 約 6.13–7.64，不能當獨占 scaling 曲線或 IP 的新增收益。
 
 ## 依據
 

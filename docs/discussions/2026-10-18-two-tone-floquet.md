@@ -35,9 +35,9 @@ basis:
 
 ### Frame averages 與 bath norm
 
-較早的 frame builder 驗收只量了五點。`dcdc02353` 對 `58ca8b968`，兩 workers、同 process 完整暖機後交錯三次，acquire 中位數 15.462 → 9.214 秒，classification 中位數 10.393 → 4.153 秒。該輪摘要沒列逐 pair 的其他程序負載占比，不能當獨占吞吐量、201 點驗收或 Stark shift 驗收。
+較早的 frame builder 驗收只量了五點。`dcdc02353` 對 `58ca8b968`，兩 workers、同 process 完整暖機後交錯三次，acquire 中位數 15.462 → 9.214 秒，classification 中位數 10.393 → 4.153 秒。該輪摘要沒列逐 pair 的其他程序負載占比，不能當獨占吞吐量。量測只驗五點，未補驗 201 點，也未解決 Stark shift。
 
-下一個原型以 `058963f1a` 為基線，用 Hilbert contractions 取代大型 Liouville einsum，bath norm 改算較便宜的保守上界，共用 `±k` 的 norm 工作。三組低負載交錯配對的 throughput acquire 中位數是 11.06 → 8.43 秒，frame 約 4.1 → 1.46 秒；主機還有其他負載。Qualitative 的 frame 只占 0.5%，不是主要瓶頸。繞過 guards 的 oracle 曾顯示 115.6 → 6.6 秒，約 17.6 倍，沒有證明可放行，未直接採用。
+下一個原型以 `058963f1a` 為基線，用 Hilbert contractions 取代大型 Liouville einsum，bath norm 改算較便宜的保守上界，共用 `±k` 的 norm 工作。三組低負載交錯配對的 throughput acquire 中位數是 11.06 → 8.43 秒，frame 約 4.1 → 1.46 秒；主機還有其他負載，不能當獨占吞吐量。Qualitative 的 frame 只占 0.5%，不是主要瓶頸。繞過 guards 的 oracle 曾顯示 115.6 → 6.6 秒，約 17.6 倍，沒有證明可放行，未直接採用。
 
 ## 修正 divisor 與步長的浮點下限
 

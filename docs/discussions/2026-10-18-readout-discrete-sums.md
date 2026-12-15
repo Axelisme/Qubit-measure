@@ -15,11 +15,11 @@ basis:
 
 ## 結論
 
-當時的 flat integrated readout 改用指數的等比級數直接求 ADC 離散樣本和，不再先建立整列場樣本再加總。不支援的 content 各自沿用原 field route，不連帶使整批回退。演化 population 和 ADC 逐樣本 trace 的契約不變。正式實作把 readout backend 從 v5 升到 v6，明確拒絕 v5 replay，因為當時的私有 replay 要求 backend identity 完全相同，不是因為 v5 檔案無法解析。
+當時的 flat integrated readout 改用指數的等比級數直接求 ADC 離散樣本和，不再先建立整列場樣本再加總。不支援的 content 各自沿用原 field route，不連帶使整批回退。演化 population 和 ADC 逐樣本 trace 的契約不變。正式實作把 readout backend 從 v5 升到 v6，明確拒絕 v5 replay，當時的私有 replay 要求 backend identity 完全相同。後來改以 [debug capture 取代環境 replay](2026-11-18-remove-private-replay.md#結論)。
 
 ## 為什麼要省場樣本
 
-S2 是 2001 點讀出頻率掃描。早期 warm acquire 重掃為 0.574 秒，readout 約占 CPU 的 86%。另一次加計時探針的診斷為 0.737 秒，responses 用 0.583 CPU 秒。診斷增加了工作，不能拿它的 wall 當配對分母；本文沒有記這兩次的確切量測 commit。
+S2 是 2001 點讀出頻率掃描。早期 warm acquire 重掃為 0.574 秒，readout 約占 CPU 的 86%。另一次加計時探針的診斷為 0.737 秒，responses 用 0.583 CPU 秒。不能拿加了探針的診斷 wall 當配對分母；本文沒有記這兩次的確切量測 commit。
 
 舊 flat field 路徑已共用與頻率無關的 Schur bases 及投影後的相對格點，並非每個 carrier 都建完整 dense moment tensor。但它還要做 2001 次 Sylvester solves，以及建立、校準、堆疊、加總場樣本。只優化 evolution 不會解決這個瓶頸。
 
@@ -27,7 +27,7 @@ S2 是 2001 點讀出頻率掃描。早期 warm acquire 重掃為 0.574 秒，re
 
 ### 對場模型求離散和，不做連續積分
 
-良態 eigenbases 讓常數輸入的 moment solution 成為指數的線性組合。`Q` 是 population generator，`M` 是 homogeneous moment generator。[ADC README，搜尋 `ConditionalReadout computes`](../../lib/zcu_tools/simulate/adc/README.md)列 Sylvester 方程、譜係數、`expm1` 離散和與 sampled alias 極限。當時否決連續積分，因為原契約要 ADC 格點的樣本和，不乘 sample period。求和仍分 active incident、causal on-step 和反號的 off-step，沒有拿掉 ringdown 或該段的 population transfer。
+良態 eigenbases 讓常數輸入的 moment solution 成為指數的線性組合。`Q` 是 population generator，`M` 是 homogeneous moment generator。[ADC README，搜尋 `ConditionalReadout computes`](../../lib/zcu_tools/simulate/adc/README.md)列 Sylvester 方程、譜係數、`expm1` 離散和與 sampled alias 極限。均勻 ADC 格點為 `tⱼ=a+jh`，`a` 是起點，`h` 是間距。當時否決連續積分，因為它改變格點與 sampled alias；原契約只取樣本和，不乘 sample period。求和仍分 active incident、causal on-step 和反號的 off-step，沒有拿掉 ringdown 或該段的 population transfer。
 
 Delay、mismatch、microwave conjugation 和 receiver gain／phase／offset 的順序照舊，noise 仍由原 sampling 加入。直接求和不繪 traces，也不接管 normalization。當時 environment 把 raw density 顯式轉為 populations 並 normalize；ADC 的 population tolerance `1e-6` 和 segment budget `1e-3` 用在不同邊界。Sampled conditional moments 也不是隨機 jump trajectories。
 
@@ -48,7 +48,7 @@ Delay、mismatch、microwave conjugation 和 receiver gain／phase／offset 的�
 | F2 one-tone | 21 | 0.04648 → 0.03353 秒 | 4.7%／0.0% | 乾淨，省 27.9% |
 | S2 readout | 2001 | 0.6707 → 0.4919 秒 | 24.3%／13.5% | 有干擾，只能說觀測省 26.7% |
 
-S7 Ramsey 觀測省 42.3%，但兩側干擾占比為 21.0%、4.1%。按當時 margin 規則可列為候選，不能叫乾淨配對。S2 的兩次最終版原型量測仍受干擾。S7 echo 與 F3 DC 也未得定論；其他沒計時的 direct-route 場景不能由 CPU share 推定 wall 至少省 20%。
+S7 Ramsey 觀測省 42.3%，但兩側干擾占比為 21.0%、4.1%。按當時 margin 規則可列為候選，不能叫乾淨配對。S2 研究的兩次最終量測仍有干擾。S7 echo 與 F3 DC 也未得定論；其他沒計時的 direct-route 場景不能由 CPU share 推定 wall 至少省 20%。
 
 正式實作 `7b45bfca9` 收整於 `96caf466e`。整合時另做乾淨配對：S2 為 0.5154 → 0.3823 秒（5.5%／8.5%），L3 為 0.2876 → 0.1900 秒（4.5%／0.0%），S6 為 0.5541 → 0.4813 秒（5.4%／3.7%）。括號是兩側的其他程序負載占比。這一輪才解除 S2 原型量測的干擾疑慮，不能和上表跨版本相除。本文沒有記 S6 的掃描輸入或各正式配對的確切量測 checkout。
 

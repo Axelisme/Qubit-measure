@@ -18,7 +18,7 @@ basis:
 
 ## 結論
 
-當時的 constant planner 通過精度驗收，卻沒有任何 profile 通過正式效能放行。144 組完整 Engine call 的 acquire 配對中，候選有 100 組較慢。這個 gate 不含 Engine 以外的取數工作。短 acquire 的 planning、cover、guards 和 admission 固定成本，足以吃掉數值部分的收益。階段模型能解釋個別算法成本，不能代替完整 acquire 的驗收。後來 `06466e488` 移除未啟用的 planner 與 checked replay。[退役 ADR-0077](../adr/retired/0077-numerical-plans-and-replay.md)保留舊架構，[Evolution 公開入口](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)說明後續如何建立與執行演化請求。
+當時的 constant planner 通過精度驗收，卻沒有任何 profile 通過正式效能放行。144 組完整 Engine call 的 acquire 配對中，候選有 100 組較慢。這個 gate 不含 Engine 以外的取數工作。短 acquire 的 planning、cover、guards 和 admission 固定成本，足以吃掉數值部分的收益。階段模型能解釋個別算法成本，不能代替完整 acquire 的驗收。後來 `46647a3a5` 移除未啟用的 planner 與 checked replay，隨 `06466e488` 併入。[退役 ADR-0077](../adr/retired/0077-numerical-plans-and-replay.md)保留舊架構，[Evolution 公開入口](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)說明後續如何建立與執行演化請求。
 
 ## 為什麼先收集整個 acquire 的資訊
 
