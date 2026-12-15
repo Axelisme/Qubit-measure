@@ -51,7 +51,7 @@ Fork／join、Branch 結尾、Repeat、pulse 與 readout 結尾的彙整，當�
 
 同日使用者改選 Abs，提議讓變數當葉節點，`Abs(x)+y` 當有兩個子節點的內部節點，直接對齊底層做法。`Abs(x)+y` 等於 `max(x+y, −x+y)`，而兩個運算式相加時並列 abs 項，不必先展開分支乘積。改成線性部分加 Σ cₖ·|xₖ|，cₖ 是可以為負或 1/2 的有理數。max(a,b) 和 min(a,b) 是 (a+b)/2 加或減 |a−b|/2；相應分子為偶數，除 2 精確。正規化時 |−x| 與 |x| 共用，合併相同項的係數；已知正負號就化回線性部分。
 
-一次只求一個節點的範圍，使用者因而傾向放寬上限並考慮快取。求範圍時才按共用軸切成連通塊，在各塊內用分支定界決定 abs 正負。當時每塊上限是 20 個正負號未定的項，超過用區間；結果按節點快取，支配判斷的相減式以正規化結構作 key。原 m、K、D、R 和葉節點收合方案不再採用。兩個方案都只影響證明精度，不影響排程真值；runtime 每次 join 仍照前述 4 條指令的 max 算並物化。
+一次只求一個節點的範圍，使用者因而傾向放寬上限並考慮快取。求範圍時才按共用軸切成連通塊，在各塊內用分支定界決定 abs 正負。當時每塊上限是 20 個正負號未定的項，超過用區間；結果按節點快取，支配判斷的相減式以正規化結構作 key。原 m、K、D、R 和葉節點收合方案不再採用。兩個方案都只影響證明精度，不影響排程真值；依當天的提案，runtime join 仍要算出並物化 max；換證明表示法不會替換當時另提的四指令序列。
 
 ## 為什麼 s14 不等於自動推進 reference
 
@@ -67,7 +67,7 @@ Fork／join、Branch 結尾、Repeat、pulse 與 readout 結尾的彙整，當�
 
 - 給 IR 加 timeline 長度標注會把 IR 綁到上層機制，使用者有疑慮。
 - `CarriedUpdate` 讓 IR 顯式知道跨圈 register 增量，合併每兩圈只省一條，卻要補償 dispatch 入口。
-- 採用 s14 時間指針，每圈做 `s14 += 圈長`。每圈 body 兩條，與 True 一樣。IR 按硬體語意把字面值 `s14 += #c` 和 `TIME inc_ref #c` 同樣計入窗口；register 增量視為未知窗口，不展開。展開時也不合併 s14 更新。
+- 採用 s14 時間指針，每圈做 `s14 += 圈長`。每圈 body 兩條，與 True 一樣。IR 按硬體語意把字面值 `s14 += #c` 和 `TIME inc_ref #c` 同樣計入窗口；若增量來自 register，當時提案是視窗口為未知而不展開。展開時也不合併 s14 更新。
 
 Repeat 不再收 `advance_ref`。只有進入時循環 timeline 結尾為 0，且 body 最外層最後一步對該 timeline 呼叫 `delay_by_timeline()`，當時才擬編成常數 `inc_ref`；其他情況用 s14。這是當時提案，不是現行指令保證；現行 Repeat 的限制見 [ADR-0083〈Fork／join 與 Repeat 邊界〉](../adr/0083-program-macros-and-timelines.md#forkjoin-與-repeat-邊界)。這是因為該操作把結尾歸零，不必寫一套不配置資源的分析或重跑 preprocess，也避開自訂 Macro 的副作用。代價是 `sync` 在 body 中間的巧合定點也照變數尾端處理。Branch case 內推進 ref 的操作在 build 時報錯。
 
