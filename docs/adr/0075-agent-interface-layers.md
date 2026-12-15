@@ -28,7 +28,7 @@ Recipe 透過 GUI owner 操作；workflow 走實驗 runtime，Engine 持有執�
 
 **規則。** Agent 直接呼叫 lib 的分析工具，Fluxdep 與 Dispersive GUI 供使用者本機操作。整個 repo 的 GUI 只有在進程握有 agent 另外拿不到的資源時才開遠端，例如 Measure 的硬體連線與量測 session。硬體操作仍須 [MEASUREMENT 角色的當次授權](../../CLAUDE.md#measurement)。能否經正常入口拿到資源，與 shell 技術上能否旁路，是不同的問題。
 
-分析腳本與 GUI 能讀寫同一批檔案時，不需為第二個記憶體狀態寫入者維護控制權、寫入保護、跟隨或 owner 排程。遠端入口不增加分析可測性：分析函式在 lib 測，GUI 負責操作與呈現。只有資源條件變了，或人與 agent 頻繁交接而檔案跟不上，才重新檢查這個取捨。
+分析腳本與 GUI 能讀寫同一批檔案時，不需為第二個記憶體狀態寫入者維護控制權、寫入保護、跟隨或 owner 排程。遠端入口不增加分析可測性：把分析留在 lib 的純函式接縫測試，GUI 負責操作與呈現。只有資源條件變了，或人與 agent 頻繁交接而檔案跟不上，才重新檢查這個取捨。
 
 **依據。** 使用者 2026-12-12 裁定；原始討論未入庫。移除前的成本依 main `480c1e279`：Fluxdep GUI 本體有 10,037 行 tracked Python，不含 `lib/zcu_tools/gui/app/fluxdep/remote`。該 `remote` 與 `lib/zcu_tools/mcp/fluxdep` 合計 3,572 行，不含測試。自 2026-09-01 起，兩組路徑去重後的 335 個 commit 中，213 個改到遠端。遠端 commit 計數也納入 `tests/mcp/fluxdep` 與 `tests/gui/app/fluxdep/remote`。
 
@@ -58,7 +58,7 @@ Recipe 輸入由作者宣告。Framework 從 pydantic `BaseModel` 產生 MCP sch
 
 ### 層與層之間以共享狀態交接
 
-**規則。** 下層寫共享狀態，上層再讀同一份狀態。後續實驗不應從對話取記住的數值；寫回仍要明確接受並保留來源證據，不從對話補資料。共享狀態不會刷新既有 tab 的 source capture，何時取新值見 [ADR-0065](0065-cfg-editing.md#固定來源與-form-library-key) 的〈固定來源與 Form library key〉。保存目的和 owner 見 [ADR-0063](0063-persistence-ownership.md#保存目的與-owner) 的〈保存目的與 owner〉，工作文件的安裝與同步見 [ADR-0081](0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。分析 app 用[相同的 entry 選取與路徑](../../lib/zcu_tools/gui/app/analysis_project/README.md)找到資料；跨 app 產物的例子見 [Dispersive 如何讀取選定的 predictor](../../lib/zcu_tools/gui/app/dispersive/README.md#entry-and-predictor)。
+**規則。** 下層寫共享狀態，上層再讀同一份狀態。後續實驗不應從對話取記住的數值；寫回仍要明確接受並保留來源證據。共享狀態不會刷新既有 tab 的 source capture，何時取新值見 [ADR-0065](0065-cfg-editing.md#固定來源與-form-library-key) 的〈固定來源與 Form library key〉。保存目的和 owner 見 [ADR-0063](0063-persistence-ownership.md#保存目的與-owner) 的〈保存目的與 owner〉，工作文件的安裝與同步見 [ADR-0081](0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。分析 app 用[相同的 entry 選取與路徑](../../lib/zcu_tools/gui/app/analysis_project/README.md)找到資料；跨 app 產物的例子見 [Dispersive 如何讀取選定的 predictor](../../lib/zcu_tools/gui/app/dispersive/README.md#entry-and-predictor)。
 
 **依據。** 使用者 2026-10-16 確認歸檔，見[分層及交接的方案比較](../discussions/2026-10-12-agent-interface-layers.md#考慮過的選項與比較)。
 
@@ -117,7 +117,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### 自動推導的 owner
 
-**規則。** Recipe、workflow 在自己的流程推導；GUI adapter 只管實驗初始參數。量測流程不同，推導也可能不同，不能把它們抽成框架的 calibration 政策。Recipe 作者只曝露入口需要 agent 選的參數，取值退回順序和欄位選擇不進 framework，實驗 helper 留在 lab，用共用 cfg 操作組合。各 owner 可獨立改推導，若重複或不一致，由各 owner 對齊。
+**規則。** Recipe、workflow 在自己的流程推導；GUI adapter 只管實驗初始參數。量測流程不同，推導也可能不同，不能把它們抽成框架的 calibration 政策。Recipe 作者只曝露入口需要 agent 選的參數，取值退回順序和欄位選擇不進 framework，實驗 helper 留在 lab，用共用 cfg 操作組合，不讓 framework 生成一份通用實驗參數介面。各 owner 可獨立改推導，若重複或不一致，由各 owner 對齊。
 
 **依據。** 使用者 2026-10-12 裁定[推導的歸屬](../discussions/2026-10-12-agent-interface-layers.md)；framework 不理解 calibration 與輸入由作者決定兩項規則在 2026-10-16 歸檔時確認沿用（Git `854f4198b`）。
 
@@ -171,7 +171,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### 長操作看 agent 中途能否影響結果
 
-**規則。** Agent 能根據進度改變結果時，主動提供 handle 與停止入口，例如 Measure Run。不能介入時，預設等到工作結束，不因耗時就多設一個操作 token。明定單次等待上限的工具到期仍交還續等身分，不停止原工作；例如 [Measure 的 device_setup](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
+**規則。** Agent 能根據進度改變結果時，主動提供 handle 與停止入口，例如 Measure Run。不能介入時，預設等到工作結束，不因耗時就多設一個操作 token。個別工具可定等待上限與續等方式；[Measure 的 device_setup](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)到期交還 handle，不停止原工作。
 
 **依據。** 使用者 2026-10-12 修正[長操作一律給 token 的提議](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。工具等待預算與是否值得主動給 handle 分開決定。
 
@@ -189,7 +189,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### 判讀依據放知識庫
 
-**規則。** Skill 寫流程、完成條件與決策點的最小判準，沒有額外知識庫時仍可依它執行基本流程。完整判讀、圖例與反例由 `measure_knowledge` 供 GUI、MCP、Notebook 共用。實驗 guide 寫給懂物理、沒看過實作的讀者，解釋實驗和直接可見的行為；板子限制及 QICK／build／upload 報錯留知識庫疑難排解。症狀表收錯誤訊息，judge 條目收判讀、單位換算與改法。Guide 不連本 repo 未追蹤的知識庫檔案。若固定上限會直接改變表單的初值，寫清算式，不用沒有數字的中性說法。
+**規則。** Skill 寫流程、完成條件與決策點的最小判準，沒有額外知識庫時仍可依它執行基本流程。完整判讀、圖例與反例由 `measure_knowledge` 供 GUI、MCP、Notebook 共用。實驗 guide 寫給懂物理、沒看過實作的讀者，說明量什麼、如何操作、初值如何得到及如何讀結果；板子限制及 QICK／build／upload 報錯留知識庫疑難排解。症狀表收錯誤訊息，judge 條目收判讀、單位換算與改法。Guide 不連本 repo 未追蹤的知識庫檔案。若固定上限會直接改變表單的初值，寫清算式，不用沒有數字的中性說法。
 
 **依據。** Skill 與知識庫分工見 2026-10-12 的 [MCP 設計範式](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。使用者 2026-11-21 裁定[guide 讀者與板子限制的歸屬](../discussions/2026-11-21-form-board-limits.md)，同日覆核 designer 寫的條文，作為慣例。
 

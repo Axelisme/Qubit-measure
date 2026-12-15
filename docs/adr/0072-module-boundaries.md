@@ -153,6 +153,7 @@ Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 
 | `simulate-closed`、`datafile-standalone` | 各自匯入任何其他框架 package。 |
 | `framework-no-simulators`、`simulator-environments-no-host` | 框架依賴具體環境；環境依賴 Experiment 或 GUI。 |
 | `measure-core-no-gui`、`analysis-project-core-no-gui`、`fluxdep-core-no-gui` | App core 匯入 Qt 或 GUI 政策。 |
-| `shared-no-analysis-project`、`form-core-no-ui-policy`、`form-adapter-no-host` | 共用 GUI 依賴 `gui.app.analysis_project`；共用 Form 核心或產生器依賴 UI／host。 |
+| `shared-no-analysis-project` | 共用 GUI 依賴 `gui.app.analysis_project`。 |
+| `form-core-no-ui-policy`、`form-adapter-no-host`、`form-editor-no-host` | Core 依賴 app、widgets、remote、experiment 或 Qt；生成器依賴 host；Editor 依賴 app、remote、experiment 或 MCP。 |
 
 新增 lab 直接子模組時補進 `lab-assembly-only` 的禁止清單；新增框架頂層 package 時補進 `simulate-closed` 和 `datafile-standalone` 的禁止清單，維持兩者封閉。既有 `ignore_imports` 只減不增，依確切 module 對註明是債務及由誰移除。例如 C10 尚容忍部分 `program.v2.modules` 依賴 `resources.context`；新程式應依賴 `cfg_model` 的契約，不仿照舊依賴。

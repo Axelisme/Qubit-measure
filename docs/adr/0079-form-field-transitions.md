@@ -7,13 +7,13 @@ date: 2026-10-18
 
 ## 決策狀態與問題
 
-Qt 和 remote 操作同一份 headless 草稿。開關 editor 不提交、不重設，也不銷毀草稿。Form 保存原稿，求值結果另讀；各宿主才決定來源、有效性何時阻擋提交、保存與生命週期。欄位切換、命令作用範圍和還原以本篇為準，取代 [ADR-0065](0065-cfg-editing.md#局部取代範圍)及 [ADR-0073](0073-measure-form-derivation.md#局部取代範圍)的舊規則。
+Qt 和 remote 操作同一份 headless 草稿。開關 editor 不提交、不重設，也不銷毀草稿。Form 保存原稿，求值結果另讀；各宿主才決定來源、有效性何時阻擋提交、保存與生命週期。本篇接管欄位切換、命令作用範圍和還原。[0065 舊編輯規則摘錄](retired/cfg-editing-replacement-scope.md#局部取代範圍)及 [0073 舊推導規則摘錄](retired/measure-form-derivation-replacement-scope.md#局部取代範圍)記哪些規則已被取代。
 
 ### 中立 Core 與單一安裝流程
 
-`gui.form` 管 input、狀態、description、驗證及安裝；`gui.widgets.form` 只依 description 呈現，保留尚未解析的本地文字。宿主要提交 editor 內容時，先查本地文字錯誤，再取有效 result，不拿 preview 或較早有效值代替。宿主不另建 evaluator、validator 或 codec；尚未接受的本地文字錯誤不能進 remote 的草稿診斷。Engine revision 及何時接受 workflow 草稿另見 [ADR-0062](0062-experiment-workflow.md#表單-input-與-engine-普通值)。
+`gui.form` 管 input、狀態、description、驗證及安裝；`gui.widgets.form` 只依 description 呈現，保留尚未解析的本地文字。宿主接受 editor 內容前必須擋下本地文字錯誤，只取目前有效的 result，不拿 preview 或較早有效值代替。這是 editor 提交的前提，不規定宿主的其他 admission 檢查何時執行。宿主不另建 evaluator、validator 或 codec；尚未接受的本地文字錯誤不能進 remote 的草稿診斷。Engine revision 及何時接受 workflow 草稿另見 [ADR-0062](0062-experiment-workflow.md#表單-input-與-engine-普通值)。
 
-每欄最多一個 converter 處理所有目標選項；沒有 converter 時，model 選項只改 selection，保留原 branch 與 input；純量選項則寫入選中的值。Command 只可替換掛載欄位及其後代。Core 確認作用範圍及合法結構後一次安裝並通知。宣告者負責來源、繼承或換算，不直接寫 state、操作 UI 或發通知。這使同一欄的行為不因呼叫者變更，也不必讓 Core 認得 Sweep 或 module。公開接縫見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)。
+每欄最多一個 converter 處理所有目標選項；沒有 converter 時，model 選項只改 selection，保留原 branch 與 input；純量選項則寫入選中的值。修改資料的 command 只可替換掛載欄位及其後代。Core 確認作用範圍及合法結構後一次安裝並通知。宣告者負責來源、繼承或換算，不直接寫 state、操作 UI 或發通知。這使同一欄的行為不因呼叫者變更，也不必讓 Core 認得 Sweep 或 module。公開接縫見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)。
 
 **依據。** 使用者 2026-10-15 同意共用單層 description，使用方按需展開，不各自重建遞迴 schema（見 Git `54ea21f0d`）。2026-10-16 裁定由宿主決定提交。10-18 裁定沒有 converter 就維持子表單，command 不可向上改父層。
 
@@ -27,13 +27,13 @@ Write 覆寫 typed path 指定的完整 raw 子樹，清除該處及下層的選
 
 Core 對 Qt、MCP 和 RPC 強制同一唯讀規則。接受同值寫入，拒絕改值；整棵替換或批次不能繞過。唯讀只作用於宣告的子樹，不往上限制 library selector。Module 整棵唯讀時則不能換 ref／inline。生成器投影 `FieldMeta`，不靠單值 Literal；不另設 selector-only 或強制 inline 是 designer 的實作選擇，不是使用者裁定。
 
-**依據。** 使用者 2026-10-19 裁定一律使用子樹唯讀，同值不報錯。具體宣告見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)，wire 錯誤欄位見 [Measure remote 的 Form error 投影](../../lib/zcu_tools/gui/app/measure/remote/form_errors.py)。
+**依據。** 使用者 2026-10-19 裁定一律使用子樹唯讀，同值不報錯。通用宣告見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)，ref／inline 示例見 [Form adapter 的唯讀宣告](../../lib/zcu_tools/gui/form_adapter/README.md)。Wire 錯誤欄位見 [Measure remote 的 Form error 投影](../../lib/zcu_tools/gui/app/measure/remote/form_errors.py)。
 
 ### 原始草稿、求值與失敗
 
-Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整份表單已有效。無法求出必要值、結構錯誤或越出作用範圍時拒絕並保留原稿。結構合法但普通值無效時仍安裝草稿並回診斷。Core 以型別和宣告檢查結構，不另建可執行 schema。Preview、describe 與 aggregate read 不執行 converter；宿主管來源的生命週期。
+Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整份表單已有效。無法求出必要值、結構錯誤或越出作用範圍時拒絕並保留原稿。結構合法但普通值無效時仍安裝草稿並回診斷。Core 以型別和宣告檢查結構，不另建可執行 schema。Preview、describe 與整表查詢不執行 converter；宿主管來源的生命週期。
 
-`FormInput` 保存未填、null 與 expression 原文，普通字串保持 literal，不把求值結果寫回。使用者 2026-11-02 裁定，支援 Expression 的欄位保留合法 expression 初值，讓操作者看得見原式。有 choices 卻沒有 Expression 模式的欄位仍可接受求值後的合法 direct 初值。Core 在建立初值時依宣告決定如何保存，不增加新模式。建立新 branch 或相容還原補入初值，適用相同的 Expression 能力分界。失敗及其餘欄位型別見 [FormModel.default_input](../../lib/zcu_tools/gui/form/model.py)。
+`FormInput` 保存未填、null 與 expression 原文，普通字串保持 literal，不把求值結果寫回。使用者 2026-11-02 裁定，支援 Expression 的欄位保留合法 expression 初值，讓操作者看得見原式。有 choices 卻沒有 Expression 模式的欄位仍可接受求值後的合法 direct 初值。Core 在建立初值時依宣告決定如何保存，不增加新模式。建立新 branch 或相容還原補入初值，適用相同的 Expression 能力分界。失敗及其餘欄位型別見 [Form Core README 的初值契約](../../lib/zcu_tools/gui/form/README.md)。
 
 ### 表單錯誤的呈現
 
@@ -47,7 +47,7 @@ Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整�
 
 ### 保存與還原
 
-`FormInput` 存 raw 與明確 selection overrides，不另存版本、型別 identity 或可執行 schema。還原依現行型別和形狀保留相容原稿、符合型別的 selection 及唯讀欄位的存檔值，並讓宿主回報捨棄路徑。不跑 converter，不重讀 library。符合型別的 ref 不會因 key 已不在選單而丟掉，一般驗證才檢查來源及執行資格。實際 codec、還原入口見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)；磁碟失敗與宿主保存位置見 [session README〈程序偏好與保存〉](../../lib/zcu_tools/gui/session/README.md#程序偏好與保存)。
+`FormInput` 存 raw 與明確 selection overrides，不另存版本、型別 identity 或可執行 schema。還原依現行型別和形狀保留相容原稿、符合型別的 selection 及唯讀欄位的存檔值，並讓宿主回報捨棄路徑。不跑 converter，不重讀 library。符合型別的 ref 不會因 key 已不在選單而丟掉，一般驗證才檢查來源及執行資格。實際 codec、還原入口見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)；讀檔失敗的處置見 [Session〈程序偏好與保存〉](../../lib/zcu_tools/gui/session/README.md#程序偏好與保存)。Measure 的啟動腳本保存位置見 [Measure〈Composition root〉](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)。
 
 **依據。** 使用者 2026-10-18 裁定不替草稿加版號，採依名稱和形狀遞迴還原。2026-10-19 裁定保留存檔的唯讀值，因為有些值是當時生成的；能否執行另行驗證。
 
@@ -59,10 +59,10 @@ Core 提供型別化索引及清單的描述，不擁有領域身分。生成器
 
 ### Remote 與 recipe
 
-欄位和 list 元素以 model-field path 定址，名稱供顯示及發現原始索引，不是第二種路徑。Owner 一次回傳元素目錄的索引及名稱，不由 MCP 逐項拼接或另維護名稱排序；參與次序不改原始位置。這不表示內部的命令 RPC 也支援整數路徑。使用者 2026-10-18 裁定沿用核心索引，避免再加一套轉換。Agent 草稿工具、logical path 和 recipe 入口見 [ADR-0075](0075-agent-interface-layers.md#agent-草稿工具)〈Agent 草稿工具〉及 [ADR-0068](0068-remote-transport.md#method-與一致性)。
+欄位和 list 元素以 model-field path 定址，名稱供顯示及發現原始索引，不是第二種路徑。Owner 一次回傳元素目錄的索引及名稱，不由 MCP 逐項拼接或另維護名稱排序；參與次序不改原始位置。這不表示內部的命令 RPC 也支援整數路徑。使用者 2026-10-18 裁定沿用核心索引，避免再加一套轉換。內部 RPC 的路徑值域分見 [Measure RPC〈Fixed element paths〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#fixed-element-paths)與[〈Form commands〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#form-commands)。Agent 的 logical path 見 [ADR-0075〈Agent 草稿工具〉](0075-agent-interface-layers.md#agent-草稿工具)，Recipe 作者的方法見 [Recipe〈作者可呼叫的操作〉](../../zcu_lab/recipes/README.md#作者可呼叫的操作)。
 
 ### 模組分工與可執行依賴規則
 
 `gui.form_adapter` 由輸入型別或持久 Spec 生成宣告與轉換。它可投影 FieldMeta 及領域 converter；Core 不解讀它們，Editor 不重建領域規則。Measure、workflows、Inspect、New Entry 和 writeback 共用 Core 與 Editor，各自持有草稿並決定何時提交。[ADR-0073](0073-measure-form-derivation.md#form-的形狀與初值)定初值分工；[ADR-0089](0089-inspect-document-commit.md#library-與-inspect)定 Inspect 提交。
 
-[`.importlinter`](../../.importlinter) 的 `form-core-no-ui-policy` 阻止 Core 依賴 app、widgets、remote、experiment 或 Qt；`form-adapter-no-host` 阻止生成器依賴 host；`form-editor-no-host` 阻止 Editor 依賴 app、remote、experiment 或 MCP。C13 `mcp-remote-only` 限制 MCP 只依賴 remote 契約。C8、C9 的分層和無循環，及 C15、C16 的實驗與框架方向見 [ADR-0072](0072-module-boundaries.md#可執行投影)。
+Form Core、生成器及 Editor 的禁用依賴，及 MCP 與 framework 的方向見 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)。
