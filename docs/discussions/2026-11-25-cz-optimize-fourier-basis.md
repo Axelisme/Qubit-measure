@@ -18,7 +18,7 @@ basis:
 
 ## 為什麼改掉樣條節點
 
-使用者指出，原來的自然樣條讓 I 在端點歸零，不保證一階導數為零，而 FAST-DRAG 刻意讓一階導數為零。改用 clamped spline 可以約束端點斜率，但仍需擬合起點，節點也不對應諧波。保留自然樣條則連端點斜率也無法保證。傅立葉方案可同時滿足端點條件，並由 FAST-DRAG 權重起步。使用者選傅立葉方案。
+使用者發現舊候選波形在端點的一階導數非零。自然樣條只讓端點的 I 歸零，FAST-DRAG 則刻意也讓斜率為零。改用 clamped spline 可以約束端點斜率，但仍需擬合起點，節點也不對應諧波。保留自然樣條則連端點斜率也無法保證。傅立葉方案可同時滿足端點條件，並由 FAST-DRAG 權重起步。使用者選傅立葉方案。
 
 Q 也曾考慮用獨立的 sine 權重。使用者選擇保留 FAST-DRAG 的形式，只優化當中有用的參數，不花迭代次數在 Q 的額外自由度。這讓 I 兩端的值和斜率都為零，Q 兩端只保證值為零。
 
@@ -26,6 +26,6 @@ Q 也曾考慮用獨立的 sine 權重。使用者選擇保留 FAST-DRAG 的形�
 
 ## 檔案與驗證
 
-[前次的等長 arb 與評估 0](2026-11-24-cz-optimize-search-space.md)沒有改。[結果用具名欄位的決定](2026-11-24-cz-optimize-native-labber-format.md)也保留，但欄位換成重建後的三個 I 權重與 β，所以重畫不依賴起點選了哪個固定項。舊的 `i_knot_*`、`q_knot_*` 不能用新定義解讀。Native tag 加上 `fourier-v2`，依[只有模擬測試資料時的舊格式裁決](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)拒讀舊檔，不做遷移。
+[前次的等長 arb、評估 0 與複數峰歸一](2026-11-24-cz-optimize-search-space.md)沒有改。[結果用具名欄位的決定](2026-11-24-cz-optimize-native-labber-format.md)也保留，但欄位換成重建後的三個 I 權重與 β，所以重畫不依賴起點選了哪個固定項。舊的 `i_knot_*`、`q_knot_*` 不能用新定義解讀。Native tag 加上 `fourier-v2`，依[只有模擬測試資料時的舊格式裁決](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)拒讀舊檔，不做遷移。
 
-原離線 FAST-DRAG 用有限差分計算 Q，端點的單邊差分會留下小幅非零值。CMA 起點改用解析式，評估 0 仍用原資產樣本。離線 probe 可比較起點和候選的頻譜，不能驗閘保真度。原裁決和離線樣本未入庫；[普通版](../../zcu_lab/v2/two_qubit/cz_optimize/guide.md)與 [heralded 版](../../zcu_lab/v2/heralded/cz_optimize/guide.md)指南各列播放、保存與載入方式，[共用波形模組](../../zcu_lab/v2/support/cz_optimize_waveform.py)定義包絡與起始權重。
+原離線 FAST-DRAG 用有限差分計算 Q，端點的單邊差分會留下小幅非零值。CMA 起點改用解析式，評估 0 仍用原資產樣本。離線 probe 可比較起點和候選的頻譜，不能驗閘保真度。原裁決和離線樣本未入庫；[普通版](../../zcu_lab/v2/two_qubit/cz_optimize/guide.md)與 [heralded 版](../../zcu_lab/v2/heralded/cz_optimize/guide.md)指南各列播放、保存與載入方式。普通版也列波形和 β 的輸入單位；[共用波形模組](../../zcu_lab/v2/support/cz_optimize_waveform.py)說明如何由提供的權重建立候選，沒有原資產的權重數值。
