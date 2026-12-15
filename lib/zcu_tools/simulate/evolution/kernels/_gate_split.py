@@ -18,6 +18,63 @@ def _probe_difference(probe, fine, coarse, fine_bath, coarse_bath):
 
 
 @njit(cache=True, nogil=True)
+def _root(parents, index):
+    while parents[index] != index:
+        parents[index] = parents[parents[index]]
+        index = parents[index]
+    return index
+
+
+@njit(cache=True, nogil=True)
+def _sectors(unitaries, blocks):
+    size = unitaries.shape[1]
+    hilbert = np.arange(size)
+    for step in unitaries:
+        for row in range(size):
+            for col in range(row):
+                if step[row, col] != 0 or step[col, row] != 0:
+                    hilbert[_root(hilbert, row)] = _root(hilbert, col)
+    labels = np.array([_root(hilbert, i) for i in range(size)])
+    # Unitary conjugation stays in the ordered pair of Hilbert blocks.
+    # Populations can connect any diagonal sector. Transfer joins only the
+    # sectors represented in each sparse bath block.
+    sectors = size * labels[:, None] + labels
+    joined = np.arange(size * size)
+    for i in range(1, size):
+        joined[_root(joined, sectors[i, i])] = _root(joined, sectors[0, 0])
+    for block in range(len(blocks.offsets) - 1):
+        start, stop = blocks.offsets[block], blocks.offsets[block + 1]
+        first = sectors[blocks.rows[start], blocks.cols[start]]
+        for i in range(start + 1, stop):
+            sector = sectors[blocks.rows[i], blocks.cols[i]]
+            joined[_root(joined, sector)] = _root(joined, first)
+    return sectors, joined
+
+
+@njit(cache=True, nogil=True)
+def _coherence_probes(unitaries, blocks):
+    sectors, joined = _sectors(unitaries, blocks)
+    size = len(sectors)
+    used = np.zeros(len(joined), dtype=np.int64)
+    ranks = np.zeros(len(blocks.rows), dtype=np.int64)
+    for i in range(len(ranks)):
+        row, col = blocks.rows[i], blocks.cols[i]
+        if row < col:
+            sector = _root(joined, sectors[row, col])
+            used[sector] += 1
+            ranks[i] = used[sector]
+    probes = np.zeros((1 + np.max(used), size, size), dtype=np.complex128)
+    probes[0, 0, 0] = 1
+    # E_rc covers both Hermitian quadratures by adjoint symmetry. Probes from
+    # disjoint output sectors can be summed without changing the max-entry
+    # difference: they can never contribute to the same output entry.
+    for i in range(len(ranks)):
+        if ranks[i]:
+            probes[ranks[i], blocks.rows[i], blocks.cols[i]] = 1
+    return probes
+
+
+@njit(cache=True, nogil=True)
 def split_difference(unitaries, angles, charges, coarse_step, fine_step):
     """Return the max lab density difference of n and 2n split sweeps.
 
@@ -33,27 +90,15 @@ def split_difference(unitaries, angles, charges, coarse_step, fine_step):
     error = 0.0
     fine = np.empty_like(unitaries)
     coarse = np.empty((count // 2, size, size), dtype=np.complex128)
-    probe = np.zeros((size, size), dtype=np.complex128)
+    probes = _coherence_probes(unitaries, fine_step.blocks)
     for theta in (0.0, np.pi / 3):
         phases = np.exp(1j * (angles + theta * charges))
         for i in range(count):
             fine[i] = phases[i + 1, :, None] * unitaries[i] * phases[i].conj()
         for i in range(count // 2):
             coarse[i] = fine[2 * i + 1] @ fine[2 * i]
-        probe[0, 0] = 1
-        error = max(
-            error, _probe_difference(probe, fine, coarse, fine_bath, coarse_bath)
-        )
-        probe[0, 0] = 0
-        for index in range(len(fine_step.blocks.rows)):
-            row, col = fine_step.blocks.rows[index], fine_step.blocks.cols[index]
-            if row < col:
-                # E_rc is the combination of the two Hermitian quadratures.
-                # The map preserves adjoints and |rho_rc| <= 1/2.
-                probe[row, col] = 1
-                error = max(
-                    error,
-                    _probe_difference(probe, fine, coarse, fine_bath, coarse_bath),
-                )
-                probe[row, col] = 0
+        for probe in probes:
+            error = max(
+                error, _probe_difference(probe, fine, coarse, fine_bath, coarse_bath)
+            )
     return error
