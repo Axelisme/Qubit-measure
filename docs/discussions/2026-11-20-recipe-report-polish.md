@@ -32,4 +32,4 @@ basis:
 
 以下由 agent 代裁，未記使用者覆核，不改行為。`participants` 同時選 drive 與對應 readout tone，不能藉移除其中一位只測 drive 的影響。`wait.timeout` 單位秒、預設 60、上限 300，逾時不停止工作。Mux amplitude Rabi 的說明引導先用當時的 logical 欄位讀取方法，再說明 `to_inline`、`select`、`value`，不暴露 YAML 包裝路徑；後來的工具替換見[當時的 cfg 路徑裁決與後記](2026-11-20-logical-cfg-paths-and-overrides.md)。
 
-調查取自 10-21、11-09、11-19 的 session，原始工作檔未入庫。查交付欄位見 [recipe 文件](../../zcu_lab/recipes/README.md)與 [mux guide](../../zcu_lab/recipes/mux-guide.md)；查 execution 進度見 [MCP execution 回覆](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
+調查取自 10-21、11-09、11-19 的 session，原始工作檔未入庫。查報告欄位和網格峰值見 [recipe 文件](../../zcu_lab/recipes/README.md)，查 `participants` 與 amplitude Rabi 操作見 [mux guide](../../zcu_lab/recipes/mux-guide.md)。GE 分兩次問寫回是[另一項裁定](2026-11-19-recipe-ask-helpers.md)，與本次轉出哪三份診斷無關。查 execution 進度見 [MCP execution 回覆](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。

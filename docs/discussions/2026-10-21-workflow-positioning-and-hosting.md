@@ -21,7 +21,7 @@ basis:
 
 ## 結論
 
-2026-10-21，使用者選擇讓 measure-gui 承載 workflow，兩者共用程序、session、RUN lease 與 MCP server。Workflow 仍由 Engine 跑實驗，不改走 measure tab；recipe 則是操作 GUI tab 的腳本。Workflow 專用 acquisition helper 留在用到的實驗目錄。當時另選 Wait／Ask／Signal 與 Pause／Resume，這兩部分後來被取代；接替的協作與停止契約見 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md)和 [ADR-0062 的 workflow 執行契約](../adr/0062-experiment-workflow.md)。
+2026-10-21，使用者選擇讓 measure-gui 承載 workflow，兩者共用程序、session、RUN lease 與 MCP server。Workflow 仍由 Engine 跑實驗，不改走 measure tab；recipe 則是操作 GUI tab 的腳本。Workflow 專用 acquisition helper 留在用到的實驗目錄。這次的承載分工留下來；當時的 helper 位置、舊 launcher、Wait／Ask／Signal 和 Pause／Resume 後來都被取代。接替方式見[後記](#後記)。
 
 ## 為什麼嵌入，不改用 tab 跑步驟
 
@@ -52,3 +52,9 @@ basis:
 - Ask 進 paused 的呈現和答覆控件，以及是否將五個 `run_*` 的 provenance／evidence 樣板抽成 workflow 內部 helper，當時未定。
 
 執行語意見上列 ADR，保存權威的分工見 [ADR-0063](../adr/0063-persistence-ownership.md)。原型的 parity 與搬遷估計來自以基準 commit 為底的未入庫研究檔。當時預定實作時更新 ADR-0075 的定位段與 ADR-0062 的 effect 段。
+
+## 後記
+
+- 同日另裁定移除獨立 workflow GUI／MCP 與 launcher；無頭命令由 measure facet 提供。見 [ADR-0068〈Workflow 使用同一 measure owner〉](../adr/0068-remote-transport.md)。
+- 當時把 helper 放在實驗目錄的做法被取代：專屬 helper 移回各 workflow，共用的放 `zcu_lab/workflows/common/`。見 [ADR-0072〈使用者元件與模擬環境的放置〉](../adr/0072-module-boundaries.md)列出的 11-01 依據。
+- 腳本改用原生 async；停止後不再有 Pause／Resume 的重跑介面。見 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md)和 [ADR-0062 的 workflow 執行契約](../adr/0062-experiment-workflow.md)。

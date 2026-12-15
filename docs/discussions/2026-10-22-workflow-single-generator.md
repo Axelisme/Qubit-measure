@@ -24,7 +24,7 @@ basis:
 
 ## 查證的事實
 
-新 recipe 協定落地後，審查發現取消語意與當時的 ADR 不一致。Advisor 先恢復給作者具名 cancelled 結果，再提議加 `on_cancel` 讓預設更短。使用者要求先查作者怎麼處理取消、失敗和提早停。
+新 recipe 協定落地後，審查發現取消沒有遵循當時 ADR-0075 將具名 cancelled 結果交作者的做法。Advisor 先恢復這項行為，再提議加 `on_cancel` 讓預設更短。使用者要求先查作者怎麼處理取消、失敗和提早停。
 
 - 基準版 22 個 recipe 的取消分支全部只 `return`。Workflow 當天前沒有 `Cancelled`；為配合具名結果加的九處 guard 把它與 `Failed` 走同一分支，Engine 留下 acquire 的部分資料。
 - 五個 Signal kind 只真的建立了 `cancel`，在 recipe host 兩處和 Engine 一處。`finish_early` 設在 Run；`pause`、`stop` 靠 lifecycle 與 `StopSignal`；`tunables_apply` 靠 revision 快照。沒有 host 傳 `on_signal`。
@@ -43,9 +43,9 @@ Workflow 暫留 `Cancelled` 併入已有的 Failed guard，只多九處 tuple �
 
 ### Workflow 形狀
 
-簡化的 coherence 流程是設 flux、校頻率、量 T1、記錄。Step 版最短 19 行，另要 State dataclass、init、Next／Done；generator 版 11 行，另要 Summary。實際 coherence 估約 140 行對 70 行。選 generator 的主要理由是作者按執行順序讀，不必推測下次如何用目前的 state。
+簡化的 coherence 流程是設 flux、校頻率、量 T1、記錄。Step 版當時比較是 step 版最短 19 行，另要 State dataclass、init、Next／Done；generator 版 11 行，另要 Summary。實際 coherence 估約 140 行對 70 行，兩段對照草稿未入庫。選 generator 的主要理由是作者按執行順序讀，不必推測下次如何用目前的 state。
 
-當時定 Pause 立即打斷 operation，Resume 重跑該 operation，而不是等到下一個 yield，否則長 acquisition 會先跑完。`env.run(E, lambda: build(plan, tun.current))` 可重跑時讀新 tunables；`tun.current` 取代每個 step 開頭的快照，`record.json` 記該 iteration 讀到的 revision。Env helper 直接 yield Wait／Ask，不再包三種 Effect；作者用 `yield from env.commit(record)` 取代 `Next(record, state)`。
+當時定 Pause 立即打斷 operation，Resume 重跑該 operation，而不是等到下一個 yield，否則長 acquisition 會先跑完。`env.run(E, lambda: build(plan, tun.current))` 可重跑時讀新 tunables；`tun.current` 取代每個 step 開頭的快照，`record.json` 記該 iteration 讀到的 revision。Env helper 直接 yield Wait／Ask，不再包三種 Effect；作者用 `yield from env.commit(record)` 取代 `Next(record, state)`。這次比較沒有補定先前 Ask 與 Resume 送答覆如何銜接。
 
 ## 重做與回退
 
@@ -55,6 +55,6 @@ Workflow 暫留 `Cancelled` 併入已有的 Failed guard，只多九處 tuple �
 
 原本 `cancel`／`stop` 只結束整個腳本。同日稍後先把停止目標拆為動態 scope 樹，以 `cancel(scope)` 取代獨立的 `finish_early` 工具；子 token 繼承父 token 的停止，初案用 cancelled 加 partial result 交付。邊界如何改為顯式，見[顯式 Scope 討論](2026-10-22-explicit-scope-contract.md)。
 
-後續同日再定：合作取消用 `Completed(result, partial_result=True)`，不用 `Failed("cancelled")`；Failed 表示沒拿到目標結果但系統仍可信。`env.run` 只收組好的 cfg，`env.call(fn)` 當唯一工作原語。使用者選 `async def`／`await`，因作者熟悉原生 Python 語法；asyncio 只排程，取消仍靠 scope token。這次改作者語法，不改前述協作語意。後續的結果與操作分工改動見上列 ADR，不能把這份當日草案當現行規格。
+同日的討論另外定下下列改動；未入庫的細部變更沒有完整順序可核對。合作取消用 `Completed(result, partial_result=True)`，不用 `Failed("cancelled")`；Failed 表示沒拿到目標結果但系統仍可信。`env.run` 只收組好的 cfg，`env.call(fn)` 當唯一工作原語。使用者選 `async def`／`await`，因作者熟悉原生 Python 語法；asyncio 只排程，取消仍靠 scope token。這次改作者語法，不改前述協作語意。後續的結果與操作分工改動見上列 ADR，不能把這份當日草案當現行規格。
 
 未入庫的原型通過八項情境：取消與 child 繼承、Pause 重跑不重複交付、Ask 與 worker finally、意外錯誤使 run 失敗、預期失敗作為資料、關閉時 drain loop 與 executor、drain 期間 Stop 不被 Pause 復活，以及三輪示範 workflow。原型分支於 2026-10-25 刪除。正文的統計出自當時未入庫的查核；程式依據是基準版的 `lib/zcu_tools/experiment/script_driver.py`、`experiment/workflows/execution.py`、`mcp/measure/script_recipe_execution.py` 及 lab 的 workflows 和 recipes。

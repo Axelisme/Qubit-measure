@@ -23,7 +23,7 @@ basis:
 
 2026-12-05，使用者選擇讓 agent 只以檔案修改 parameters、library 與 aliases，再以 `context.reload` 驗證載入。三個 RPC 寫入方法退場；由角色建立 library 條目的方法改成唯讀 render。另將 `context.snapshot` 和 recipe overrides 的路徑改用陣列，不改檔案格式。當時只交付這兩件事，GUI 草稿另案，接在這次改動之上，後來改用[三個共用草稿工具](2026-12-15-agent-draft-tools.md)。
 
-規則見 [ADR-0075〈Agent 編輯規則〉](../adr/0075-agent-interface-layers.md)；使用方式見 [Point 檔案讀寫](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)和 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
+規則見 [ADR-0075〈Agent 編輯規則〉](../adr/0075-agent-interface-layers.md)；使用方式見 [Point 與全域檔案的 holder、revision 及 reload 流程](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)和 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
 
 ## 為什麼刪掉持久文件的 RPC 寫入
 
@@ -43,7 +43,7 @@ Library 當時有兩條寫入路：走檔案再 reload，或走專用 RPC。`con
 
 當時 tab RPC、寫回、workflow 及回覆的 errors、values、diagnostics 已用陣列，`context.snapshot`、overrides、`context.set_parameter` 卻收點字串。點字串拆不出 `fit.r2` 是包含點的 key 還是兩層路徑，也不能定址清單索引。若規定所有名字不得含點，每個新的自由 mapping 都要實施限制，回覆也得改，不如讓 code mode 直接組合、切片並重用回覆路徑。
 
-使用者先定欄位路徑參數改陣列，持久文件方向改變後仍保留。字串段是欄位或 key，不拆點；整數段是清單索引。[11-20 的 overrides 裁定](2026-11-20-logical-cfg-paths-and-overrides.md)的操作與作者宣告不變，範例的 `"modules.cz"` 改為 `["modules","cz"]`。這沿用 [ADR-0068 的 tab RPC 陣列路徑](../adr/0068-remote-transport.md)。
+使用者先定欄位路徑參數改陣列，持久文件方向改變後仍保留。字串段是欄位或 key，不拆點；整數段是清單索引。`context.reload` 的檔案路徑不是此次所說的欄位路徑。[11-20 的 overrides 裁定及路徑後記](2026-11-20-logical-cfg-paths-and-overrides.md)的操作與作者宣告不變，範例的 `"modules.cz"` 改為 `["modules","cz"]`。這沿用 [ADR-0068 的 tab RPC 陣列路徑](../adr/0068-remote-transport.md)。
 
 值中的表達式與 alias 連結、`tab.parameter_read` 和 lab-author 的 Python API 仍用點字串。使用者沒有選將參數查詢改為 `["$qubit","freq"]`，因 `$qubit.freq` 已和表達式引用共用解析方式，改了會讓同一參照有兩種寫法。
 
@@ -55,4 +55,4 @@ Library 當時有兩條寫入路：走檔案再 reload，或走專用 RPC。`con
 
 ## 當時另案與後續
 
-當時還未為 `draft_read`、`draft_describe`、`draft_edit` 寫規格；`tab.get_cfg`、workflow plan／tunables 表單與寫回 `{id, edits}` 的包裝層問題留待草稿案。該案的交付與覆核邊界見[12-15 討論](2026-12-15-agent-draft-tools.md)。Select 仍以 GUI 選項文字（如 `"Inline: cosine"`）指定，改以資料 tag 已另登記。移除 library 分組時如何調整 `partition` 未定。
+當時還未為 `draft_read`、`draft_describe`、`draft_edit` 寫規格；使用者已在 12-05 裁定取消 `tab.get_cfg` 例外；當次未更換該方法。它和 workflow plan／tunables 表單及寫回 `{id, edits}` 的包裝層問題留待草稿案交付。該案的交付與覆核邊界見[12-15 討論](2026-12-15-agent-draft-tools.md)。Select 仍以 GUI 選項文字（如 `"Inline: cosine"`）指定，改以資料 tag 已另登記。移除 library 分組時如何調整 `partition` 未定。

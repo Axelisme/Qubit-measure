@@ -14,11 +14,11 @@ basis:
 
 ## 結論
 
-2026-10-12，使用者選擇按六個判斷點重設 fluxdep MCP。MCP 組裝 GUI 的 RPC，只有 agent 要看譜判斷時才預設回圖；操作按譜定址，GUI 跟隨 agent 的操作對象，人也能接手。這套逐譜開啟互動、跟隨顯示和回圖的舊設計已退役。接替的是 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md)的檔案分析邊界；當時的共駕設計與現行共通的 MCP 設計原則不是同一件事。
+2026-10-12，使用者選擇按六個判斷點重設 fluxdep MCP。MCP 組裝 GUI 的 RPC，只有 agent 要看譜判斷時才預設回圖；操作按譜定址，GUI 跟隨 agent 的操作對象，人也能接手。這套逐譜開啟互動、跟隨顯示和回圖的舊設計已退役。接替的是 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md)的檔案分析邊界。這項接替撤的是遠端入口，不表示下文每個本機編輯行為也一併撤除。
 
 ## 問題與當時的量測
 
-使用者認為舊 MCP 對 agent 不友好。當時只有開發測試，討論以真實的 twotone flux spectrum 跑一輪完整分析。該輪工具回覆約 115k token，占最終 context 的 48%；逐點陣列占回覆約 38%，依 server instructions 重讀資源約 42%，各互動回覆重複帶 commands schema 占 18%。資源重讀與陣列有重疊，比例不能相加。逐筆紀錄未入庫。新介面對同份分析的估算約 20k token，為原實測的 17%；呼叫預估從實測 177 次降到約 60 次。這不是改版後實測。
+使用者認為舊 MCP 對 agent 不友好。當時只有開發測試，討論以真實的 twotone flux spectrum 跑一輪完整分析。該輪工具回覆約 115k token，占最終 context 的 48%；逐點陣列占回覆約 38%，依 server instructions 重讀資源約 42%，各互動回覆重複帶 commands schema 占 18%。資源重讀與陣列有重疊，比例不能相加。逐筆紀錄及估算明細未入庫。新介面對同份分析的估算約 20k token，為原實測的 17%；呼叫預估從實測 177 次降到約 60 次。這不是改版後實測。
 
 Agent 回報的不順手處，約一半出在 GUI 行為。開啟互動時會關掉舊互動，finish 後又會自動開下一個 picker；兩件事都不清楚地反映在回覆。`auto_align` 先回 busy，agent 要自行輪詢。改了對齊仍顯示舊 fit，參數範圍也沒列在 schema 裡。
 
@@ -58,7 +58,7 @@ MCP 原先要涵蓋每一步 GUI 操作，最後改按上表所需的能力選�
 
 工具由 24 個減為 14 個，lifecycle 另計。`project_info`、`project_setup`、`state_check` 入 connect；selection 快照入 `spectrum_list`；設參數、search 和 operation 合為 `fluxdep_fit`。資料庫參數改名 `search_db`，資料根改名 `data_root`。另加資料庫資訊查詢，列參數範圍、能階數與 flux 範圍。`auto_align` 與 search 由 MCP 輪詢 RPC 等到完成，不設上限；設定擬合參數和開始搜尋是一步。Export／Restore 只留採點後的 checkpoint，不含 Filter；Restore 遇同名譜即拒絕。
 
-當時的依賴順序是對齊、該譜採樣點、Filter 遮罩、fit。Fit 記錄後任一上游改變都標過期，增減譜或改參數也一樣。使用者選保留舊結果並標明原因，但過期時不能匯出或回疊圖。Search 回平均殘差、各躍遷配到的點數及平均與最大殘差，以及大殘差點總數；J5 在圖上標出那些點，MCP 與 GUI Show tab 用同一渲染。使用者沒採用只列零匹配的躍遷，因為交錯處常會碰巧配上一兩點；也沒選在採樣圖就疊模型與大殘差點，當時沒有用途。
+當時設計的依賴順序是對齊、該譜採樣點、Filter 遮罩、fit；不應用它推論後來本機 GUI 如何處理參數改動。Fit 記錄後任一上游改變都標過期，增減譜或改參數也一樣。使用者選保留舊結果並標明原因，但過期時不能匯出或回疊圖。Search 回平均殘差、各躍遷配到的點數及平均與最大殘差，以及大殘差點總數；J5 在圖上標出那些點，MCP 與 GUI Show tab 用同一渲染。使用者沒採用只列零匹配的躍遷，因為交錯處常會碰巧配上一兩點；也沒選在採樣圖就疊模型與大殘差點，當時沒有用途。
 
 ## MCP 設計範式
 

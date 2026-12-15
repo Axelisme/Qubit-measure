@@ -19,18 +19,18 @@ basis:
 
 一次 two-qubit CZ 任務後，發現 `rpc_list` 同時列 canonical 方法和 logical 方法。前者的 model-field 路徑含表單生成的 inline 包裝層，後者省略它。Agent 容易選錯方法；`tab.read_elements` 甚至用 canonical 指目標、logical 指 `fields`。當時 override 也只能設值，換 waveform style 得用會跑 converter 的 select，不能在 recipe 輸入做到。
 
-只改文件約需 30–60 行，但 catalog 仍讓 agent 看見兩套路徑。只保留 tab 的 logical 路徑和四類動作、並修 `read_elements` 估計要 30–70 行程式和 50–100 行測試，卻仍要改用 `tab.select_recipe_option` 才能換 style。使用者要求降低操作與實作負擔，保留擴充性，選再讓 override 支援 select 和 command，讓操作一致；估計在收窄版上另加 65–230 行程式、60–140 行測試，42 個 recipe 都要改。
+只改文件約需 30–60 行，但 catalog 仍讓 agent 看見兩套路徑。只保留 tab 的 logical 路徑與讀取、設值、選選項、執行指令四類動作，並修 `read_elements` 估計要 30–70 行程式和 50–100 行測試，卻仍要改用 `tab.select_recipe_option` 才能換 style。使用者要求降低操作與實作負擔，保留擴充性，選再讓 override 支援 select 和 command，讓操作一致；估計在收窄版上另加 65–230 行程式、60–140 行測試，42 個 recipe 都要改。
 
 ## 當時選定的 tab 與 override 契約
 
 - Agent 看到 `tab.read_recipe_field`、`tab.read_elements`、`tab.edit_recipe_fields`、`tab.select_recipe_option`、`tab.run_recipe_command`、`tab.check_recipe_ready`。`read_elements` 的目標與回傳 row 全改 logical。當時 ADR-0068 將 `tab.run_cfg_command` 列為公開方法，remote README 將 describe 和 edit 定為 canonical；使用者改將這三個方法收為內部，套用既有 internal 機制：catalog 不列，GUI 內部仍 dispatch。
-- 當時 logical 讀取已有 `tab.describe_cfg` 的單層 metadata，但缺整表 diagnostics，故保留 `tab.get_cfg` 為唯一公開的 canonical 讀取。查公開與內部 method 的區別見 [ADR-0068〈Method 與一致性〉](../adr/0068-remote-transport.md)。
+- 盤點發現當時的 logical 讀取入口已能提供和 `tab.describe_cfg` 相同的單層 metadata，但還不能讀整表 diagnostics，故保留 `tab.get_cfg` 為唯一公開的 canonical 讀取。查公開與內部 method 的區別見 [ADR-0068〈Method 與一致性〉](../adr/0068-remote-transport.md)。
 - 每筆 override 用 path 加 `value`、`select`、`command` 之一。例如當時以 `{"path": "modules.cz", "select": "Inline: cosine"}` 切 waveform style。`select: null` 可清空可清的 selector；`command` 接受欄位宣告的任何指令。沿用 ADR-0079 和 form adapter 的 selector、command 和 logical path，不新增 owner 層機制。
 - `RecipeTab.apply_overrides` 依序套，失敗報 `overrides[i]` 和 path，已套用的保留。回復整串需另做 tab 快照和還原，估計 50–100 行；原本各 value 各一筆 RPC 也不原子。先改分支內欄位再選分支，可能先失敗或讓 converter 丟掉值，順序由作者或 agent 負責。
 
 使用者一度考慮將 overrides 當中性欄位留在 `RecipeInputs`，後決定遵循 [10-21 的作者輸入裁定](2026-10-21-recipe-interface-redesign.md)：lib 只給 `Overrides` 和 `apply_overrides`，42 個 recipe 各寫 `overrides: Overrides`。既能有慣例也不需放寬基底責任。規則見 [ADR-0075〈Agent 介入點〉](../adr/0075-agent-interface-layers.md)。
 
-當時 ADR-0065 的 canonical recipe 讀取文字已過時，ADR-0073 同類段落只是建議。依據是基準版的 `lib/zcu_tools/mcp/measure/recipe_api.py`、`lib/zcu_tools/gui/app/measure/remote/method_entries/tab.py`、`lib/zcu_tools/gui/form_adapter/_logical.py` 與當時的 measure MCP 和 remote README；盤點及驗證工作檔未入庫。
+當時 ADR-0065 談 recipe 經 canonical 讀表單的文字已過時，ADR-0073 提到該讀取方式的 recipe 段也只是建議。依據是基準版的 `lib/zcu_tools/mcp/measure/recipe_api.py`、`lib/zcu_tools/gui/app/measure/remote/method_entries/tab.py`、`lib/zcu_tools/gui/form_adapter/_logical.py` 與當時的 measure MCP 和 remote README；盤點及驗證工作檔未入庫。
 
 ## 後記
 

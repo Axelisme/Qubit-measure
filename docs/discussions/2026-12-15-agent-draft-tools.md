@@ -19,7 +19,7 @@ basis:
 
 ## 結論
 
-使用者在 2026-12-05 選讓三種 GUI 草稿共用少數工具，2026-12-15 確認 `target` 的形狀和寫回時如何帶編輯。實作以 `draft_read`、`draft_describe`、`draft_edit` 接替 tab、workflow 與寫回草稿的各組入口。路徑與回覆的 `input` 都不含 GUI 表單的包裝層。Reset、Refresh、workflow Start、tunables Apply 與寫回 Accept 仍是獨立動作，帶編輯時改用同一格式。
+使用者在 2026-12-05 選讓三種 GUI 草稿共用少數工具，2026-12-15 確認 `target` 的形狀和寫回時如何帶編輯。實作以 `draft_read`、`draft_describe`、`draft_edit` 接替 tab、workflow 與寫回草稿的各組入口。路徑與回覆的 `input` 都不含 GUI 表單的包裝層。Reset 和 Refresh 保留原動作；workflow Start、tunables Apply 和寫回 Accept 也不併入草稿工具，所附的編輯改用同一格式。
 
 現行規則見 [ADR-0075〈Agent 草稿工具〉與〈Captured writeback acceptance〉](../adr/0075-agent-interface-layers.md)。公開方法邊界見 [ADR-0068〈Method 與一致性〉](../adr/0068-remote-transport.md)；參數與錯誤查 [Measure MCP〈Tab cfg 協定〉](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)。
 
@@ -32,7 +32,7 @@ GUI 表單用包裝層區分引用和 inline。例如引用存成 `{"kind":"ref"
 | 舊入口 | 當時的不一致 |
 | --- | --- |
 | Tab 的 `tab.get_cfg`、`tab.read_recipe_field`、`tab.read_elements`、`tab.check_recipe_ready`、`tab.edit_recipe_fields`、`tab.select_recipe_option`、`tab.run_recipe_command` | 寫入用 logical，`tab.get_cfg` 卻回 canonical。 |
-| Workflow 的 `workflow_form`、`workflow_describe_form`、`workflow_edit_form` 及其表單 RPC | 用 canonical，只能寫值，不能 select 或 command；`workflow_start`、`workflow_tunables` 附的編輯也用 canonical。 |
+| Workflow 的 `workflow_form`、`workflow_describe_form`、`workflow_edit_form` ，對應 `workflow.form`、`workflow.describe_form`、`workflow.edit_form` | 用 canonical，只能寫值，不能 select 或 command；`workflow_start`、`workflow_tunables` 附的編輯也用 canonical。 |
 | 寫回的 `{id, edits}` | 用 canonical，只能寫值。 |
 
 同是改 readout 頻率，tab 用 `["readout","freq"]`，workflow 多一段 `"module"`。改寫回 pulse 長度要寫 `["waveform","module","length"]`，存到 library 的路徑卻沒有 `"module"`。Tab 即使給出 `["drive","freq"]`，`input` 裡的值仍可能在 `drive.module.freq`，因回覆原樣帶了表單編碼。
@@ -43,7 +43,7 @@ GUI 表單用包裝層區分引用和 inline。例如引用存成 `{"kind":"ref"
 
 **路徑照資料本身的形狀。** Tab 和 workflow 用 logical，寫回 module 用 Spec。每筆都是 `{path, value}`、`{path, select}` 或 `{path, command}` 之一。分支選擇不能直接寫值，否則選一個 library key 會同時有寫字串與 select 兩種做法。只給 Spec 路徑和寫值也沒選，否則 agent 不能用 `to_inline` 複製引用的內容再改，tab 等處又會分成兩套操作。
 
-使用者認為 Spec 路徑較直覺、接近存檔格式，但擔心用不到表單轉換器和表達式。Converter 仍在切換選項時執行，例如從引用切成 inline，由它決定沿用或新建內容。切換只走 select 或 command，仍經轉換器。表達式以 `{"expr":text}` 原文存於欄位值，等 preview、Run 或 Apply 才求值，不因改路徑消失。
+使用者認為 Spec 路徑較直覺、接近存檔格式，但擔心用不到表單轉換器和表達式。Converter 仍在切換選項時執行，例如從引用切成 inline，由它決定沿用或新建內容。切換只走 select 或 command，仍經轉換器。表達式以 `{"expr":text}` 原文存於欄位值，在 GUI 生成預覽（preview）、執行 Run 或提交 Apply 時才求值，不因改路徑而消失。這次取捨不是三種 target 的逐工具求值規格。
 
 **選項保留顯示文字或 library key。** 例如 `"Inline: const"`，只有一種 inline 時是 `"Inline"`。文字由 module 種類固定生成，當時沒有出錯案例；改資料 tag，例如 `{"inline":"const"}`，要同步改 guide、MCP README 和多個測試。使用者照現狀，tag 另列待議。
 
@@ -57,7 +57,7 @@ GUI 表單用包裝層區分引用和 inline。例如引用存成 `{"kind":"ref"
 
 對 `tab.writeback_write`、`tab.writeback_accept` 和 recipe 寫回題，曾考慮先 `draft_edit` 再只帶 ID。使用者選保留帶 `edits` 的能力，改用同一編輯格式及 module Spec 路徑，例如 `{"id":"ml-1","edits":[{"path":["waveform","length"],"value":5.0}]}`。這承接 [前案允許一題同時挑選與覆寫](2026-12-03-recipe-writeback-review.md)；若移出 module 覆寫，參數值仍留在答案，兩者不對稱。
 
-核准的設計移除三項舊能力：
+使用者核准的設計列出三項不移植的舊能力：
 
 - `tab.edit_recipe_fields` 的 `require_valid`。原先可先把整批暫改的表單轉成實驗 cfg 並驗證，不合法就不安裝；repo 無呼叫者。
 - `tab.read_elements` 的 `fields`。不再一批讀指定欄位；名稱和原始索引由 `draft_describe.elements` 和 tab diagnostics 供應。

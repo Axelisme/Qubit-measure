@@ -23,12 +23,12 @@ basis:
 
 [當日稍早的設計](2026-10-22-workflow-single-generator.md#後記2026-10-22)用 host 內部的樹管理 token，在 commit 時換 iteration token，並把最新登記的 child 當 active path。作者若 `continue` 跳過 commit，下一趟會繼承已停止的 token；直接把上層 token 傳給下層，也會無聲地繞過想要的 scope。Recipe 當時以例外停根腳本，workflow 卻在各 await 回 partial 到作者自己 return。
 
-使用者要求 scope 有明確作用域。沒有選靠 commit 的副作用，因 `continue`、`break`、例外都可能繞過；也沒有選 `async with env.iteration()`，使用者認為一趟迴圈就用原生 `for` 表示較直覺。作者可用 `for item, iteration in zip(items, env.iterations())`，next 釋放上一趟，離開時由 generator close 釋放；自訂範圍則用 `with env.scope(label) as s`。例如 helper 明收 `iteration`：`await run_t1(iteration, cfg)`。
+使用者要求 scope 有明確作用域。沒有選靠 commit 的副作用，因 `continue`、`break`、例外都可能繞過；也沒有選 `async with env.iteration()`，使用者認為一趟迴圈就用原生 `for` 表示較直覺。作者可用 `for item, iteration in zip(items, env.iterations())`，next 釋放上一趟，最後一趟在 generator close 時釋放；當日沒有記 caller 保留 generator 時，怎麼確保離開迴圈會 close；自訂範圍則用 `with env.scope(label) as s`。例如 helper 明收 `iteration`：`await run_t1(iteration, cfg)`。
 
 ## 當時的 Scope 與交付
 
 - Experiment 層的 `Scope` 有往下傳的 `stop` bit、作者看的布林值 `cancelled`、context manager `child(label)`、`dir`、可選填 `name=` 的 `run`／`call`、`setup_device`、`wait_until` 和 `commit`。根在 `env`；`RunContext.scope` 取代 `cancel_signal`。`Schedule(cfg, buffer, scope=...)` 由傳入的 scope 建 schedule child，acquire 再建 acquire child；device、clock、program builder 仍只收 bit，無需理解 workflow。
-- 當日的下層取消表示「我正在等的工作被打斷」，從同一出口回 `Completed(partial_result=True)` 或 `Failed`；根取消表示「我被中斷」，在下一個 await 拋 `ScriptCancelled`，跑 `finally`，終態 cancelled。前者適用 iteration、operation、schedule、acquire 和作者自定層。這是當日規格，並非後續的回傳契約。
+- 當日的下層取消表示「我正在等的工作被打斷」，從同一出口回 `Completed(partial_result=True)` 或 `Failed`；根取消表示「我被中斷」，在下一個 await 拋 `ScriptCancelled`，跑 `finally`，終態 cancelled。前者適用 iteration、operation、schedule、acquire 和作者自定層。當日沒有進一步區分下層取消且無可交付結果的情況，也不能用這段取代後續回傳契約。
 - 作者在量測之間檢查 `iteration.cancelled` 來提早結束。一趟先建可變 record 再逐步填，commit 時才 dump snapshot；原因用 `cancelled`，iteration record 的後果用 `status="skipped"`，不拿 `skipped` 表示各層被取消。用 `Completed | Failed` 加 `isinstance` 收窄型別，不改成使 `.value` 成為 Optional 的 failed 旗標。使用者認為 `match` 更難讀。
 
 ## 當時的路徑與目錄
@@ -39,4 +39,4 @@ basis:
 
 ## 當時未決
 
-同層重名時 ambiguous 回覆的形狀未定。GUI 單次量測以 `run` 為根，當日設計視為 operation 層，error／partial 到此為止；待確認 `raise_if_error` 不變。預計將 lab 約 60 個 core.run 用腳本從 `stop=` 換成 `scope=`，不改實驗邏輯。依據見 frontmatter 所列的當日基準與未入庫工作檔；core 與前端的規則另見 [ADR-0069](../adr/0069-experiment-core-and-frontends.md)。
+同層重名時 ambiguous 回覆的形狀未定。當日只記了各段命名，沒有列出全路徑的匹配與計數細節；基準中的六種 label 也未逐一列名。GUI 單次量測以 `run` 為根，當日設計視為 operation 層，error／partial 到此為止；待確認 `raise_if_error` 不變。預計將 lab 約 60 個 core.run 用腳本從 `stop=` 換成 `scope=`，不改實驗邏輯。依據見 frontmatter 所列的當日基準與未入庫工作檔；core 與前端的規則另見 [ADR-0069](../adr/0069-experiment-core-and-frontends.md)。

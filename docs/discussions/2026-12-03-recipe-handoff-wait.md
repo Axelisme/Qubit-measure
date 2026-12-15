@@ -18,8 +18,8 @@ basis:
 
 ## 為什麼不叫 answer
 
-Single fluxonium 校準時，首次啟動可能等量測和分析才給 execution ID。舊 `answer` 也會等下一個問題或結果，但使用者指出名稱只像送達確認，沒表示會等。
+Single fluxonium 校準時，每次新啟動 recipe 都可能等量測和分析才給該次 execution ID。舊 `answer` 也會等下一個問題或結果，但使用者指出名稱只像送達確認，沒表示會等。
 
-當時選讓啟動、`answer_and_wait` 和互動分析的 `done` 先確認動作，再等到下一個問題、互動或終態。已送達的答案、已完成的互動隨即從此次待辦移除；由 recipe 的 `ask` 決定何時再提問。每次呼叫設 `timeout` 0–300 秒，預設 300。指定零秒時確認後回當前進度；用完預算則由 caller 以同一 execution ID 呼叫 `wait`。這是呼叫等回覆的上限，不是讓尚未回答的問題逾時。
+當時選讓啟動、`answer_and_wait` 和 `tab_interact` 結束互動分析的 `done` 先確認動作，再等到下一個問題、互動或終態。已送達的答案、已完成的互動隨即從此次待辦移除；由 recipe 的 `ask` 決定何時再提問。每次呼叫設 `timeout` 0–300 秒，預設 300。指定零秒時確認後回當前進度；用完預算則由 caller 以同一 execution ID 呼叫 `wait`。這是呼叫等回覆的上限，不是讓尚未回答的問題逾時。當時未記 300 秒的選值理由。
 
-查這三種交接的現行規則，見 [ADR-0075〈Recipe 等到下一個交接〉](../adr/0075-agent-interface-layers.md)。
+現行等待分工見 [ADR-0075〈Recipe 等到下一個交接〉](../adr/0075-agent-interface-layers.md)；查 execution ID 的 session 範圍與續等參數，見 [Measure MCP〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。

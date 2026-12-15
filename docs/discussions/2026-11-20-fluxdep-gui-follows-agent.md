@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-2026-11-20，使用者選擇讓 fluxdep GUI 隨 agent 成功的非唯讀命令切換譜、主頁與階段，不轉移控制權。2026-12-12 的裁定撤掉分析 GUI 的 MCP，改由 agent 寫腳本讀檔並呼叫分析工具。接替的邊界與撤除理由見 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md)，不是舊頁面切換規格。
+2026-11-20，使用者選擇讓 fluxdep GUI 隨 agent 成功的非唯讀命令切換譜、主頁與階段，不轉移控制權。2026-12-12 改成經檔案交接的腳本分析，不再控制分析 GUI。撤除理由見 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md)，不是舊頁面切換規格。
 
 ## 為什麼跟到主頁
 
@@ -26,6 +26,15 @@ basis:
 
 ## 當時的切換結果
 
-成功的非唯讀命令會跟隨，包含未編輯就送出的 Finish 或 Cancel；唯讀命令不切換。沒有控制權的人仍只能檢視。Agent 依命令的目標決定畫面，當時定了四個細節：移除當前譜會清空選取，不替人挑下一張；還原選清單第一張；搜尋成功後切到 Show；`project.setup` 只更新一直可見的專案標頭。
+成功的非唯讀命令會跟隨，包含未編輯就送出的 Finish 或 Cancel；唯讀命令不切換。沒有控制權的人仍只能檢視。Agent 依命令的目標決定畫面，當時定了四個細節：移除當前譜會清空選取，不替人挑下一張；還原選清單第一張；搜尋成功後切到 Show；`project.setup` 只更新一直可見的 Entry 標籤。基準後實作的對照如下；此處的命令是 GUI 的 RPC，不是 10-12 規劃的 MCP 工具。
+
+| 當時的 RPC | 畫面 |
+| --- | --- |
+| `spectrum.load`、`spectrum.load_processed` | Spectra，顯示新譜或還原清單第一張的已發布預覽。 |
+| `spectrum.remove`、`export.spectrums` | Spectra。移除當前譜時清空，不另選；匯出不改選取。 |
+| `spectrum.interactive.open`／`command` | Spectra，選命令指定的譜並顯示其 Align／Sample picker。Finish 或 Cancel 後顯示已發布預覽。 |
+| `selection.interactive.open`／`command` | Fit 的 Filter，包含 Finish 或 Cancel。 |
+| `fit.set_params`、`fit.search`、`operation.cancel` | Fit 的 Search；搜尋成功才轉 Show，失敗或取消不轉 Show。 |
+| `fit.export_params` | Fit 的 Show。 |
 
 原調查工作檔未入庫。調查版為 `7fe0aa5eb`，不包含完整命令對照；後者隨實作首次寫入 `2fd4526c5` 的 `lib/zcu_tools/gui/app/fluxdep/README.md`〈跟隨遠端操作〉。當時沒有留下未決事項。

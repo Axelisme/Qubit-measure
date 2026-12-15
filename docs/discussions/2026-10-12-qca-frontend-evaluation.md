@@ -14,11 +14,11 @@ basis:
 
 ## 結論
 
-2026-10-12 的評估認定 NVIDIA Quantum-Calibration-Agent-Blueprint（QCA）不適合取代 measure-gui MCP，也不值得另作前端導入。QCA 擅長提供 agent 聊天、工作計畫與判圖，卻沒有本 repo 當時已有的硬體單一 owner、寫入一致性、寫回來源追蹤或統一存檔。團隊只選了兩項做法供後續評估：規劃時先與使用者約定各步的成功和失敗條件，判圖時以校準專用 VLM 提供第二意見。
+2026-10-12 的評估認定 NVIDIA Quantum-Calibration-Agent-Blueprint（QCA）不適合取代 measure-gui MCP，也不值得另作前端導入。QCA 擅長提供 agent 聊天、工作計畫與判圖，卻沒有本 repo 當時已有的硬體單一 owner、寫入一致性、寫回來源追蹤或統一存檔。評估只留下兩項做法供後續評估：規劃時先與使用者約定各步的成功和失敗條件，判圖時以校準專用 VLM 提供第二意見。
 
 ## QCA 當時怎麼跑實驗
 
-檢查的版本是 QCA v0.1.0，commit `d8d37bc`。以下是會影響接入的限制。
+檢查的版本是 [QCA v0.1.0，commit `d8d37bc`](https://github.com/NVIDIA/Quantum-Calibration-Agent-Blueprint/tree/d8d37bc)。以下是會影響接入的限制。
 
 - `core/discovery.py` 用 AST 掃描 `scripts/*.py`，取第一個標記回傳 `dict` 的公開函式。只認字面預設值和 `Annotated[float, (lo, hi)]` 形式的範圍；`float | None` 被當成字串。給 agent 的 schema 只帶 docstring 第一行，不帶 `Args:`。
 - `run_experiment(experiment_name, params: dict, notes, python_path)` 拒絕未知 key，不轉型。整數參數不收 `100.0`，預設是 `None` 才放行 JSON `null`。`core/runner.py` 每次用 `python -c` 開子程序，把參數 JSON 寫入 stdin 後關閉。stderr 即時寫 log，stdout 只能是結果 JSON。300 秒一到就以 `process.kill()` 終止。
@@ -33,9 +33,9 @@ Web backend `server.py` 使用 FastAPI 與基於 LangGraph 的 `deepagents==0.5.
 
 **接 QCA 的 script。** 只寫實驗 core 不夠。方案是在 QCA `scripts/` 放只用標準函式庫的 stub，轉進本 repo 的 uv 環境；無頭 host 仿 `NotebookAdapter` 執行 prepare、run、analyze、save。Core 不變；每種實驗要新增 QCA adapter，使用者認為平坦參數可沿用 MCP recipe 的宣告方式，再由程式產生 stub。當時比較的既有 host 是 GUI、`NotebookAdapter` 和 MCP。擬新增的無頭 host 還需要 `PlotHost`，當時只有 `QtPlotHost`、`NotebookPlotHost`。
 
-存檔比較把資料物件和儲存格式分開。`RunRecord`、`AnalysisRecord`、`RunMetadata` 仍經 `save_run` 保存；`AXES_SPEC`、`datafile`、`SaveLayout` 和 host 的保存時機都不改。權威檔案是 `data.h5`。QCA 的 HDF5 只存當次投影，用 `run_id` 和 native path 指回原檔，重分析不回寫；`data` 只放純量及單位，陣列放頂層 `arrays`，複數拆成 I/Q。
+存檔比較把 `RunRecord`、`AnalysisRecord`、`RunMetadata` 這些資料物件和儲存格式分開。方案沿用 `save_run` 的保存流程，不把 QCA HDF5 當權威檔案。`AXES_SPEC`、`datafile`、`SaveLayout` 和 host 的保存時機都不改。這是接入方案的資料分工，未另定 `save_run` 的函式簽名。權威檔案是 `data.h5`。QCA 的 HDF5 只存當次投影，用 `run_id` 和 native path 指回原檔，重分析不回寫；`data` 只放純量及單位，陣列放頂層 `arrays`，複數拆成 I/Q。
 
-這樣可以保留 QCA 的歷史、面板與 VLM，卻會多一個硬體 owner。每步都要重連 Pyro 與儀器，也不能與 GUI 共用設備。長掃描超過 300 秒會中斷，且 SIGKILL 只殺 stub，讓本 repo 的子程序成為孤兒並繼續操作硬體。QCA 早已寫完參數並關閉 stdin，不能用該 stdin 的 EOF 辨認 stub 死亡。草案由 stub 持有通往子程序的 pipe，pipe 關閉才觸發 `StopSignal`。補 host、adapter、程式生成、停止處理與寫回入口的成本大於收益。
+這樣可以保留 QCA 的歷史、面板與 VLM，卻會多一個硬體 owner。每步都要重連 Pyro 與儀器，也不能與 GUI 共用設備。長掃描超過 300 秒會中斷，且 SIGKILL 只殺 stub，讓本 repo 的子程序成為孤兒並繼續操作硬體。QCA 早已寫完參數並關閉 stdin，不能用該 stdin 的 EOF 辨認 stub 死亡。草案由 stub 持有通往子程序的 pipe，pipe 關閉才觸發 `StopSignal`。只規劃了送出停止請求，未定服務卡住時如何確認硬體終止。補 host、adapter、程式生成、停止處理與寫回入口的成本大於收益。
 
 **接 measure-gui MCP。** 改 QCA 的 `server.py` 用 `langchain-mcp-adapters`，可保留 GUI 的儀器保證。依 adapter 文件，`MultiServerMCPClient` 預設每次呼叫開新 session，當時未在本機驗證。這會讓舊的 seen guard 和 execution ID 失效，方案要用 FastAPI lifespan 留住 session，還要手動將 MCP server instructions 搬入並重寫 system prompt。
 

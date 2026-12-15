@@ -26,7 +26,7 @@ basis:
 
 以討論時的 commit 計，`zcu_lab/recipes/` 的 11 個 recipe 有 32 處 yield。它們交出 `RunOperation`、`AnalyzeOperation` 或 `WritebackQuestion`，卻都只收 `RecipeDelivery` tuple。11 個檔案重複寫 `assert isinstance(run, RecipeRun)`。Driver 在各 execution 的 daemon thread 以 `send`、`throw` 推進；等回答用 `Condition.wait_for`，不把 generator 存起來或留待另一個 MCP 呼叫推進。
 
-`zcu_lab/workflows/` 有 23 處 `yield from`。Engine 在專用 QThread 處理 Run、Device、Wait effect，send 型別是 `None`。作者用 `yield from env.run(...)` 拿有型別的 `Completed | Failed`，不需 cast。故這次選 recipe 也用 `yield from tab.run_step(...)` 或 `yield from ask(question)`，兩者回不同型別。Run、Analyze、Device、Wait 是等待 driver 做確定的工作；`WritebackQuestion` 則是把判斷交還 agent 或人。
+`zcu_lab/workflows/` 有 23 處 `yield from`。Engine 在專用 QThread 處理 Run、Device、Wait effect，send 型別是 `None`。作者用 `yield from env.run(...)` 拿有型別的 `Completed | Failed`，不需 cast。故這次選 recipe 也用有型別的 helper。當時用 `yield from tab.run_step(...)`、`yield from ask(question)` 示意分別取得不同型別的結果，沒有留下完整簽名。Run、Analyze、Device、Wait 是等待 driver 做確定的工作；`WritebackQuestion` 則是把判斷交還 agent 或人。
 
 ## 主動訊息的三種時機
 
@@ -36,13 +36,13 @@ basis:
 | 帶資料，在步驟邊界讀入 | Workflow tunables 是帶 revision 的 JSON，每步開始讀一次。先 Pause、修改、Resume 重做，可涵蓋多數執行中改參數的情況，代價是當步已用的時間。 |
 | 帶資料，要求正在取數的 Run 立刻反應 | 未採用。結果會隨到達時機而異，難重現和測試，也破壞腳本負責確定性工作的分工。 |
 
-當時只查到一次主動介入：agent 看 live 圖後 cancel，保存了部分結果。未查到 Pause、tunables 或成功 finish_early 的使用。2026-10-06 的未入庫提案也把跳點、改 flux 清單、回頭重跑列為範圍外，且否決等當前點量完才停。
+查核只找到一次主動介入：agent 看 live 圖後 cancel，保存了部分結果。本文沒有逐一記錄其他命令的部分結果處理。未查到 Pause、tunables 或成功 finish_early 的使用。2026-10-06 的未入庫提案也把跳點、改 flux 清單、回頭重跑列為範圍外，且否決等當前點量完才停。
 
 ## 為什麼當時沒有改用 async
 
 改成有型別的 generator helper 只需改 recipe 框架與 11 個 recipe，和 `await` 一樣可讓每個呼叫各有回傳型別。普通阻塞函式案在 worker thread 直接跑每步，取消丟例外，也能完整標型別，但估計要改兩個 driver、55 處呼叫和約 150 行測試，且違反使用者 2026-10-06 保留 yield 控制流程的裁定，提議因此撤回。
 
-Async 案估計需改約 4,000 行 driver，讓每個 execution thread 跑 loop 並用 `to_thread` 包阻塞呼叫。它能讓腳本依先到事件選分支，但當時沒有這類需求。停止本就由 driver 和 port 中止當前工作，不交作者處理。以等裝置之際收到 Stop 為例，`asyncio.wait` 能知哪件事先到，不能替執行緒裡的硬體 ramp 收尾；裝置的 `setup_device` 仍得收協作式 `StopSignal`，計時的 `wait_until` 仍用 `event.wait(remaining)`。當時也以和 ADR-0053 衝突為由否決。Repo 當時沒有 asyncio 或 qasync 的使用；[ADR-0053 的 scheduler 設計](../adr/0053-owner-scheduler-and-gate-presence.md)並未納入 asyncio adapter，原先要等 web 或 headless consumer。
+Async 案估計需改約 4,000 行 driver，讓每個 execution thread 跑 loop 並用 `to_thread` 包阻塞呼叫。它能讓腳本依先到事件選分支，但當時沒有這類需求。停止本就由 driver 和 port 中止當前工作，不交作者處理。以等裝置之際收到 Stop 為例，`asyncio.wait` 能知哪件事先到，不能替執行緒裡的硬體 ramp 收尾；裝置的 `setup_device` 仍得收協作式 `StopSignal`，計時的 `wait_until` 仍用 `event.wait(remaining)`。當時也把 [ADR-0053 的 scheduler 設計](../adr/0053-owner-scheduler-and-gate-presence.md)列為反對理由。該 ADR 不做 GUI scheduler 的 asyncio adapter，原先等待 web 或 headless consumer；但討論沒有指出 execution thread 上的 loop 如何會改動該 scheduler。Repo 當時也未使用 asyncio 或 qasync。
 
 ## 留下的問題
 
