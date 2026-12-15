@@ -34,7 +34,7 @@ basis:
 
 單 qubit RB 用 `add_loop("depth")` 從表載入前綴長度，register 次數的 Repeat 逐次載入 gate 編號，讓 `ComputedPulse` 從 Id、X90、X180、−X90、Y90、Y180、−Y90 選一支。Frame 只會是 90° 的倍數，所以七支就夠。每次迭代以 `delay_by_timeline()` 結束，編成常數 `inc_ref`，不用在執行期算 s14。[變數模型討論](2026-10-31-timeline-variable-model.md#為什麼-s14-不等於自動推進-reference)區分 s14 的事件時間和 `inc_ref` 的共用時間基準。
 
-Two-qubit 的 CZ 帶任意角度的 local-Z 修正，例如 −3.61°，不能用有限的七支 pulse 表。當時並行排程讓 F1、F2 各走自己的 timeline，在 CZ 處同步。Clifford 長度不固定；原型那一版 reference 臂的 Clifford 邊界不一定對齊，interleaved 的 CZ 會對齊。兩臂稍後改為都對齊，見[並行排程的更正與接替](2026-11-15-two-qubit-rb-simultaneous-gates.md#後記)。
+Two-qubit 的 CZ 帶任意角度的 local-Z 修正，例如 −3.61°，不能用有限的七支 pulse 表。當時並行排程讓 F1、F2 各走自己的 timeline，在 CZ 處同步。Clifford 長度不固定；原型那一版 reference 臂的 Clifford 邊界不一定對齊，interleaved 的 CZ 會對齊。兩臂稍後改為都對齊，見 [Clifford 邊界對齊的裁定與兩臂比較](2026-11-20-rb-clifford-barrier.md)。
 
 使用者 11-19 [希望 two-qubit 也改在板上掃 depth](2026-11-19-single-qubit-rb-irb-merge.md)，並提出預先保存各相位組合的 recovery，或在執行期載入相位。前者簡單但可能耗 PMEM，後者要多做執行期邏輯。討論比較了四案：
 
