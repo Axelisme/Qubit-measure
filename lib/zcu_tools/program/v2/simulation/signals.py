@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from math import prod
 
 import numpy as np
-from numba import njit
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import (
@@ -15,6 +14,7 @@ from zcu_tools.simulate.boundary import (
     RoundSignals,
     RoundStatistics,
 )
+from zcu_tools.simulate.compilation import warmup_njit
 from zcu_tools.simulate.rounding import rounded_sums
 
 from .result import CancellableRawShots, RawShots
@@ -75,7 +75,11 @@ def pack_signals(
     return accumulated, decimated
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit(
+    "boolean(int64[::1], int64, int64)",
+    "boolean(Array(int64, 1, 'C', readonly=True), int64, int64)",
+    nogil=True,
+)
 def _valid_counts(counts: NDArray[np.int64], states: int, reps: int) -> bool:
     """Check nonnegative counts and int64 row totals in one C-order pass."""
     for start in range(0, counts.size, states):
@@ -91,7 +95,11 @@ def _valid_counts(counts: NDArray[np.int64], states: int, reps: int) -> bool:
     return True
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit(
+    "UniTuple(boolean, 2)(float64[::1], int64)",
+    "UniTuple(boolean, 2)(Array(float64, 1, 'C', readonly=True), int64)",
+    nogil=True,
+)
 def _sums_validity(values: NDArray[np.float64], reps: int) -> tuple[bool, bool]:
     """Check finiteness and nearest-even per-shot int64 range in one pass."""
     finite = True

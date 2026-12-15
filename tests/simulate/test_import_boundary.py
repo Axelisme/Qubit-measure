@@ -51,6 +51,7 @@ locator = os.environ["NUMBA_CACHE_LOCATOR_CLASSES"]
 from zcu_tools.simulate import flux2value, value2flux
 assert value2flux(3.0, 1.0, 4.0) == 1.0
 assert flux2value(1.0, 1.0, 4.0) == 3.0
+assert sys.modules.get("numba") is None
 assert scans == [], scans
 assert os.environ["NUMBA_CACHE_DIR"] == parent
 assert os.environ["NUMBA_CACHE_LOCATOR_CLASSES"] == locator
@@ -100,6 +101,50 @@ importlib.import_module("zcu_tools.simulate.{second}")
 assert config.CACHE_DIR == directory
 assert os.environ["NUMBA_CACHE_DIR"] == directory
 assert len(scans) == 1, scans
+""",
+        tmp_path,
+    )
+
+
+def test_program_statistics_reuse_warmup_cache_in_either_import_order(
+    tmp_path: Path,
+) -> None:
+    launch_import(
+        """
+from zcu_tools.program.v2.simulation.signals import copy_statistics
+from zcu_tools.simulate.compilation import compile_warmup_targets
+
+assert compile_warmup_targets() == ()
+""",
+        tmp_path,
+    )
+    launch_import(
+        """
+from fractions import Fraction
+
+import numpy as np
+from numba.core import event
+import zcu_tools.simulate.compilation
+from zcu_tools.program.v2.simulation.signals import copy_statistics
+from zcu_tools.simulate.boundary import (
+    AcquireRequest, ChannelStatistics, ReadoutWindow, RoundStatistics,
+    SamplingIdentity, TimeBase,
+)
+
+request = AcquireRequest(
+    "integrated", (4,), 0, (ReadoutWindow(0, 0, 8, 1, (0,)),), 17, 0,
+    "validation", time_base=TimeBase(Fraction(100)), reps=4,
+)
+with event.install_recorder("numba:compile") as copying:
+    for readonly in (False, True):
+        counts = np.array([1, 3], dtype=np.int64)
+        sums = np.array([[4.0, -4.0]])
+        counts.flags.writeable = sums.flags.writeable = not readonly
+        channel = ChannelStatistics(0, sums, np.zeros((1, 2, 2)), np.eye(2))
+        copied = copy_statistics(request, RoundStatistics(counts, (channel,), SamplingIdentity(17)))
+        np.testing.assert_array_equal(copied.state_counts, [1, 3])
+        np.testing.assert_array_equal(copied.channels[0].sums, [[4.0, -4.0]])
+assert not copying.buffer, [entry.data for _, entry in copying.buffer if entry.is_start]
 """,
         tmp_path,
     )
