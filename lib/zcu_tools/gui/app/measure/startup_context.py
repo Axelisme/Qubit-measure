@@ -156,8 +156,9 @@ class StartupSoc:
         Replace an idle installed pair; Run/connect conflicts propagate without
         changing the current pair, and the caller keeps the board. On success
         the GUI owns the board and runs release once on the owner thread after
-        replacing or uninstalling it, including at shutdown. Pass None when the
-        board holds nothing to release. Safe from script worker or owner callback.
+        replacing it with a different instance or uninstalling it. Reinstalling
+        the same instance keeps its release if omitted, or replaces it without
+        calling the old one. Safe from script worker or owner callback.
         """
         self.calls.call(lambda: self.service.install_soc(soc, soccfg, release=release))
 

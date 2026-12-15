@@ -8,7 +8,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from zcu_tools.device.fake import FakeDeviceInfo
+from zcu_tools.device.fake import FakeDevice, FakeDeviceInfo
 from zcu_tools.gui.app.measure.services.operation_gate import OperationGate
 from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
@@ -17,7 +17,10 @@ from zcu_tools.gui.session.device_models import (
     DisconnectDeviceRequest,
     SetupDeviceRequest,
 )
-from zcu_tools.gui.session.events import DeviceChangedPayload
+from zcu_tools.gui.session.events import (
+    DeviceChangedPayload,
+    DeviceOperationFinishedPayload,
+)
 from zcu_tools.gui.session.ports import (
     BackgroundAdmissionClosedError,
     BackgroundError,
@@ -384,6 +387,38 @@ def test_poll_device_info_late_result_skips_after_non_setup_mutation(
     assert events == []
     cached = state.get_device("dev1")
     assert cached is not None and getattr(cached.info, "value", None) == 0.0
+
+
+def test_poll_device_info_discards_read_from_replaced_driver(
+    qapp, device_workers: DeviceWorkers
+) -> None:
+    state = State(MagicMock())
+    bus = EventBus()
+    bg = _DeferredPollBackground(device_workers)
+    svc, _ = make_device_service(device_workers, state=state, bus=bus, bg=bg)
+    original = FakeDevice(fast_mode=True)
+    svc.register_device("dev1", original)
+    original.set_value(8.0)
+    assert svc.poll_device_info("dev1") is True
+
+    disconnected: list[DeviceOperationFinishedPayload] = []
+    bus.subscribe(DeviceOperationFinishedPayload, disconnected.append)
+    svc.start_disconnect_device(DisconnectDeviceRequest("dev1"))
+    # Disconnect's worker delivers independently of the held poll result.
+    qt_until(lambda: bool(disconnected), label="disconnect dev1")
+    assert disconnected[0].success
+    replacement = FakeDevice(fast_mode=True)
+    replacement.set_value(2.0)
+    svc.register_device("dev1", replacement)
+    version = state.version.get("device:dev1")
+    events: list[DeviceChangedPayload] = []
+    bus.subscribe(DeviceChangedPayload, events.append)
+
+    bg.deliver()
+
+    assert svc.get_cached_device_value("dev1") == 2.0
+    assert state.version.get("device:dev1") == version
+    assert events == []
 
 
 def test_poll_device_info_swallows_read_failure(qapp, device_workers: DeviceWorkers):
