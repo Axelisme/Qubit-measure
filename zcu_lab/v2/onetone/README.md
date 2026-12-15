@@ -17,9 +17,9 @@
 
 [ADR-0072〈Mux group 是實驗室的 component 定義〉](../../../docs/adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)也記單 resonator 的飛行時間欄位，以及為何 one-tone 不屬於優先用 readout slot 的實驗。[ADR-0073〈捕捉來源與使用時驗證〉](../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)說明何時重取來源、何時保留操作員的輸入。
 
-`freq` 和 `range_find` 用 [`initial_spectrum_tree`](_form_shared.py) 共用 readout gain 和平均次數的初值，讀出 timing 仍由上面的 `initial_readout_timing` 設定。`range_find` 在[自己的表單](range_find/form.py)覆寫 sweep 初值；[廣掃的頻率欄位](range_find/guide.md#sequence-and-key-settings)說明要填的端點與單位。`FreqInput` 在 [`zcu_lab.v2.onetone.freq.form`](freq/form.py) 宣告，兩個實驗各自維護 cfg 與 `run`；[`freq` 的 `run`](freq/core.py) 和 [`range_find` 的 `run`](range_find/core.py) 各自建立 sweep，再安排選用的 reset、讀出和取數。[`zcu_lab.v2.onetone._shared`](_shared.py) 是不依賴 GUI 的結果與頻率格點接縫。
+`freq` 和 `range_find` 用 [`initial_spectrum_tree` 的 readout gain、掃描、平均與 relax delay 初值](_form_shared.py)，讀出 timing 仍由上面的 `initial_readout_timing` 設定。`range_find` 在[自己的表單](range_find/form.py)覆寫 sweep 初值；[廣掃的頻率欄位](range_find/guide.md#sequence-and-key-settings)說明要填的端點與單位。`FreqInput` 在 [`zcu_lab.v2.onetone.freq.form`](freq/form.py) 宣告，兩個實驗各自維護 cfg 與 `run`；[`freq` 的 `run`](freq/core.py) 和 [`range_find` 的 `run`](range_find/core.py) 各自建立 sweep，再安排選用的 reset、讀出和取數。[`zcu_lab.v2.onetone._shared`](_shared.py) 是不依賴 GUI 的結果與頻率格點接縫。
 
-Mux 不走這套單 resonator 政策。`mux/onetone`、`mux/onetone_flux_local` 和 `mux/onetone_flux_global` 把 ringup 初值交給 [`mux_readout_initial`](../support/measure/mux_forms.py)。若要查 group 沒有 readout slot 時的 mixer、ADC window 或 ringup 初值，見 [Mux guide〈Readout defaults without a slot〉](../mux/onetone/guide.md#readout-defaults-without-a-slot)。
+Mux 不走這套單 resonator 政策。`mux/onetone`、`mux/onetone_flux_local` 和 `mux/onetone_flux_global` 把 ringup 初值交給 [`mux_readout_initial`](../support/measure/mux_forms.py)。[Mux guide 的 Readout 初值](../mux/onetone/guide.md#readout-defaults-without-a-slot)說明有 slot 時保留哪些欄位，沒有時 mixer、ADC window 和 ringup 從何而來。
 
 ## `range_find` 的分析與寫回
 

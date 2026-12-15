@@ -45,7 +45,7 @@
 
 `bisync` 先取得鎖並寫入 `bisync.lock`，再讀同步紀錄。紀錄無法讀取時，以退出碼 1 停下，不修改兩端資料、同步基準或 Drive 索引，也不自動重新接管。[指南〈同步紀錄和鎖〉](../../../../docs/data-sync.md#sync-state-and-lock)列各平台目錄與手動重新接管的後果。
 
-**依據。** 使用者 2026-12-14 裁定。見[範圍、存放位置與損壞復原的取捨](../../../../docs/discussions/2026-12-14-labdata-bisync-rules.md#範圍與同步紀錄)。
+**依據。** 使用者 2026-12-14 裁定[範圍、存放位置與損壞復原](../../../../docs/discussions/2026-12-14-labdata-bisync-rules.md#範圍與同步紀錄)，2026-12-15 [確認讀取失敗前會寫鎖檔](../../../../docs/discussions/2026-12-14-labdata-bisync-rules.md#後記)。
 
 ### 衝突與刪除
 
