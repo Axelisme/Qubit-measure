@@ -278,7 +278,7 @@ Accepted 不要求前序事件或 run。Executor 先追加 accepted，再依資�
 
 ### SaveLayout
 
-`SaveLayout` 用 [exact paths](#result-entry-的身分)、caller stem、選填 point 與帶時區 `saved_at` 計算輸出，拒非法路徑段和 symlink 逃逸，不建立目錄或檔案，不替 stem 補前綴或 run ID。`run_path` 為 exact absolute run 目錄；不從 stem 推論 run ID，也不查 ledger。每次保存選集用新 layout，保存流程由 caller 編排。
+`SaveLayout` 用 [exact paths](#result-entry-的身分)、caller stem、選填 point 與帶時區 `saved_at` 計算輸出，拒非法路徑段和 symlink 逃逸，不建立目錄或檔案，不替 stem 補前綴或 run ID。`run_path` 為 exact absolute run 目錄；不從 stem 推論 run ID，也不查 ledger；歷史身分取自 native metadata。每次保存選集用新 layout，保存流程由 caller 編排。
 
 `ArtifactKey` 用 section、artifact name、member kind 定位；figure 和 analysis 另帶 `member_name`。各名稱沿用安全路徑段規則，不解物理含義。圖名 `<section>_<name>_<member_name>` 保留 token 裡的底線與 percent。同 layout 的兩個不同 figure keys 算到同路徑，`ValueError` 列路徑與兩 key；同一 key 可重算。不自動改名。Analysis 只用安全的 `member_name` 作 pane 檔名，不用 section/name。同 pane 可跨 artifact 共用，按選集順序覆寫。Data 與 analysis 不做 figure 式衝突預檢或批次去重。
 
@@ -311,7 +311,7 @@ Accepted 不要求前序事件或 run。Executor 先追加 accepted，再依資�
 
 `zcu_tools.resources.document_store.DocumentStore` 以單檔做衝突檢查和 atomic replace。不同 leaf 可合併，同 leaf 衝突拒整筆。List 是整欄的衝突與通知單位。等長編輯按位置保留未改資料；resize 保留 typed base/draft 最長等值前綴，替換的後綴不沿用舊位置 future keys。框架不猜元素身分，不提供 entry 鎖或多檔交易。
 
-`zcu.parameter-container` 寫 `format_version: '2.0'`，值在 `components`，`metadata` 是 dotted path 到 opaque YAML mapping。Header、metadata I/O 和 value staging 見[共用欄位視圖](../README.md#point-欄位視圖)。Open/refresh/空 edit 不改磁碟。Library 讀取也不寫檔，略過無效 Spec，經 `LibrarySnapshot.invalid_entries` 回原因。Open 和 point 入口拒舊 major、錯 header 或 `provenance` 旁表，列路徑、讀到及期望版本，不轉換或雙讀。
+`zcu.parameter-container` 寫 `format_version: '2.0'`，值在 `components`，`metadata` 是 dotted path 到 opaque YAML mapping。Header、metadata I/O 和 value staging 見[共用欄位視圖](../README.md#point-欄位視圖)。Open/refresh/空 edit 不改磁碟。Library 讀取也不寫檔，略過無效 Spec，經 `LibrarySnapshot.invalid_entries` 回原因。參數文件的 global Open 和 point 入口拒舊 major、錯 header 或頂層 `provenance` 旁表，列路徑、讀到及期望版本，不轉換或雙讀。這不是 Library 的讀取契約。
 
 非空提交在最新 normalized tree 合併並全驗。Owner 使用實際 `model_dump` 的序列化差異回寫 raw YAML，保未改節點的引號、註解、順序，不藉轉換生成 metadata。較新 2.x minor 保留未知容器欄位與 metadata，不覆寫 model 的 extra 規則。完整投影和 edit 仍由原 model 驗證。`forbid` 拒未知欄位，`ignore` 不投影未知欄位，非空 commit 移除；`allow` 保留並公開。Lax load/refresh 保未用元件原樣。Leaf、完整元件、edit、strict refresh 各用[自己的驗證邊界](#元件與定義)，edit 和 strict refresh 全驗，失敗不提交值或 metadata。Serializer 若讓未知欄位的原位置不再是 mapping，或佔用該 key，直接報錯。
 

@@ -6,9 +6,9 @@ status: accepted
 
 ## 資料表示與完整性
 
-**規則。** 參數的 YAML、view 與快照共用工作單位。Lab component model 定義型別、預設與 extra 策略；組合根在啟動時顯式註冊 `ComponentRegistry`，不在 import 或 reload 時註冊。框架只消費宣告。Entry 讓值與 opaque metadata 在同一文件提交，不解釋 metadata；Library 只保存 Spec，不追查模組來源或 ledger。移動文件不會因作者來源失聯而清除資料。檔頭、forward minor 及 raw YAML 保留見 [entry〈保存與版本〉](../../lib/zcu_tools/resources/entry/README.md#保存與版本)，metadata 欄位見同頁[視圖與 metadata](../../lib/zcu_tools/resources/entry/README.md#視圖與-metadata)。同一次動作的單檔提交及 revision 見 [ADR-0081](0081-point-data-disk-sync.md)。
+**規則。** 參數的 YAML、view 與快照共用工作單位。Lab component model 定義型別、預設與 extra 策略；組合根在啟動時顯式註冊 `ComponentRegistry`，不在 import 或 reload 時註冊。框架只消費宣告。Entry 讓值與 opaque metadata 在同一文件提交，不解釋 metadata；[Module Library](../../lib/zcu_tools/resources/context/README.md#module-library)只保存 Spec，不追查模組來源或 ledger。移動文件不會因作者來源失聯而清除資料。檔頭、forward minor 及 raw YAML 保留見 [entry〈保存與版本〉](../../lib/zcu_tools/resources/entry/README.md#保存與版本)，metadata 欄位見同頁[視圖與 metadata](../../lib/zcu_tools/resources/entry/README.md#視圖與-metadata)。同一次動作的單檔提交及 revision 見 [ADR-0081](0081-point-data-disk-sync.md)。
 
-**依據。** 使用者 2026-10-13 同意參數的 metadata 可由 caller 更新；2026-10-23 裁定單檔提交，見[當時的寫入取捨](../discussions/2026-10-23-store-read-efficiency.md)；2026-10-28 裁定[模組來源不是讀取條件](../storage-format-history/2026-10-28-remove-module-provenance.md)。Metadata 不該讓本來可以用的參數因無關來源而失效。
+**依據。** 使用者 2026-10-13 同意參數的 metadata 可由 caller 更新；2026-10-23 裁定單檔提交，見[當時的單檔寫入取捨](../discussions/2026-10-23-store-read-efficiency.md#考慮過的選項與比較)；2026-10-28 裁定[模組來源不是讀取條件](../storage-format-history/2026-10-28-remove-module-provenance.md)。Metadata 不該讓本來可以用的參數因無關來源而失效。
 
 ## Module metadata
 
@@ -20,7 +20,7 @@ status: accepted
 
 ## 資料容器的讀取契約
 
-**規則。** 讀者只開所需的檔案，只驗自己要用的欄位和必要祖先。不因無關欄位錯誤而拒讀，也不要求舊欄位有相容別名。實際用到壞值時要指出來源；可選功能可以不做，但要說明原因，不把壞值當空內容。局部移植 point 或分析成果也依這個規則。Leaf 投影只保證該欄及祖先，跨欄位不變式要讀完整 component。完整投影、嚴格重載、寫入、seed 及 clone 仍各按 owner 的完整契約驗證。這不放寬 header、適用的 schema 版本或路徑安全。欄位 validator 和 default 的範圍見 [entry〈元件與定義〉](../../lib/zcu_tools/resources/entry/README.md#元件與定義)。Native 選讀見 [ADR-0080](0080-datafile-generic-container.md)；[Ledger 追加驗證](../../lib/zcu_tools/resources/entry/README.md#records-ledger)另有舊行與新事件的檢查邊界。
+**規則。** 讀者只開所需的檔案，只驗自己要用的欄位和必要祖先。不因無關欄位錯誤而拒讀，也不要求舊欄位有相容別名。實際用到壞值時要指出來源；可選功能可以不做，但要說明原因，不把壞值當空內容。局部移植 point 或分析成果也依這個規則。Leaf 投影只保證該欄及祖先，跨欄位不變式要讀完整 component。完整投影、嚴格重載、寫入、seed 及 clone 仍各按 owner 的完整契約驗證。這不放寬 header、適用的 schema 版本或路徑安全。欄位 validator 和 default 的範圍見 [entry〈元件與定義〉](../../lib/zcu_tools/resources/entry/README.md#元件與定義)。Native 選讀見 [ADR-0080〈選讀單一變數〉](0080-datafile-generic-container.md#選讀單一變數)；[Ledger 追加驗證](../../lib/zcu_tools/resources/entry/README.md#records-ledger)另有舊行與新事件的檢查邊界。
 
 **依據。** 使用者 2026-10-26、2026-10-28 及 2026-10-29 裁定按需檢查。要到擬合時才知道需要哪些記錄，不讓分析與讀取工具先用一份完整 schema 排除尚可用的資料。
 
@@ -32,7 +32,7 @@ status: accepted
 
 ## 失敗、路徑與遷移邊界
 
-**規則。** 升級與讀取分開。Apply 升級先重讀、驗證及備份原 bytes，再原子替換單檔；單檔驗證或 I/O 失敗不改來源，並繼續處理其餘檔案，不承諾跨檔交易。備份位置由 `resources.upgrade_backup` 統一決定，預設放資料專案旁，不放資料項目或工具 checkout 內。檔名改動與內容升級各有入口，互不代做；見[先改檔名再升級內容](../parameter-upgrades.md#先改檔名再升級內容)。
+**規則。** 升級與讀取分開。Apply 升級先重讀、驗證及備份原 bytes，再原子替換單檔；單檔驗證或 I/O 失敗不改來源，並繼續處理其餘檔案，不承諾跨檔交易。逐檔升級的備份位置由 `resources.upgrade_backup` 統一決定，預設放資料專案旁，不放資料項目或工具 checkout 內。檔名改動與內容升級各有入口，互不代做；見[先改檔名再升級內容](../parameter-upgrades.md#先改檔名再升級內容)。
 
 長期升級不依賴一次性的 `migrations/`。離線匯入可重用 lab 純轉換，先組完整文件、驗現行 schema，再發布；不讓框架猜 lab 欄位或接管舊工具的資料。C14、C16 禁止 framework 匯入 lab；C20、C21 禁止 lib 依賴 migrations 與 scripts，見 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)。資料搬移的 ownership、路徑防護與清理由[離線遷移工具](../storage-migration.md)處理。
 

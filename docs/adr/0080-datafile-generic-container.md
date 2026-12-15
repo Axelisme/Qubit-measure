@@ -21,7 +21,7 @@ date: 2026-10-22
 
 **規則。** 公開接縫在 `zcu_tools.datafile`。整份讀寫共用 `Container`，寫到 caller 指定的路徑，不另設逐列 append writer。單一變數的結構由 `validate_variable` 檢查，native、Labber 與 experiment 可共用同一檢查，不重寫它；單位及統計語意仍屬 experiment。入口與失敗範圍見 [datafile 讀寫及驗證介面](../../lib/zcu_tools/datafile/README.md#選擇讀寫入口)。
 
-**依據。** 使用者 2026-11-23 追認[共用 Variable 結構檢查](../discussions/2026-11-22-amp-rabi-shot-moments.md#依據)。即使一個變數不匯出到 Labber，也不因此放寬 native 的檢查。
+**依據。** 使用者 2026-11-23 追認共用 Variable 結構檢查；[Native 與 Labber 驗證範圍的取捨](../discussions/2026-11-22-amp-rabi-shot-moments.md#考慮過的選項與比較)解釋為何不複製 validator。
 
 ## 選讀單一變數
 
@@ -33,12 +33,12 @@ date: 2026-10-22
 
 **規則。** `.importlinter` 的 `datafile-standalone` 禁止 `zcu_tools.datafile` 匯入其他 framework packages。Fluxdep 的專用 reader 屬 `zcu_tools.gui.app.fluxdep.database`；`AnalysisDocument` 的內容屬 `zcu_tools.experiment.artifacts`。通用編解碼無須跟著專用文件演進。
 
-**依據。** 使用者 2026-10-22 裁定 datafile 可由別的 repo 獨立使用。把專用 reader 或 schema 留在容器會讓格式的公開介面認得本 repo 的實驗。
+**依據。** 使用者 2026-10-22 裁定 datafile 可由別的 repo 獨立匯入使用，不必載入本 repo 的其他框架模組。把專用 reader 或 schema 留在容器會讓格式的公開介面認得本 repo 的實驗。
 
 ## 其他 package 的對應
 
-Experiment 定義如何將 JSON 和變數還原為 typed Result。宿主不為讀 metadata 重做 experiment 驗證，瀏覽與 Load 的分界見 [ADR-0063〈歷史 Load 與 cfg 版本〉](0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
+通用容器不替宿主決定該選讀 metadata 還是交給 experiment 還原，瀏覽與 Load 的分界見 [ADR-0063〈歷史 Load 與 cfg 版本〉](0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
 ## 衍生輸出的身分與命名
 
-Labber codec 消費變數及 caller 明傳的 metadata，不解釋 native 文件或猜測檔名。[ADR-0063〈Run 輸出位置與 writer 權責〉](0063-persistence-ownership.md#run-輸出位置與-writer-權責)定義衍生輸出的身分及命名權；[Labber 寫入與 comment encoder](../../lib/zcu_tools/datafile/README.md#write_labber-與-encode_labber_comment)列出 caller 可明傳的資料。
+Labber codec 消費變數及 caller 明傳的 metadata，不解釋 native 文件或猜測檔名。[ADR-0063〈Run 輸出位置與 writer 權責〉](0063-persistence-ownership.md#run-輸出位置與-writer-權責)定義來源 Run 的歷史身分及檔名由誰決定；[Labber log 命名與 comment encoder](../../lib/zcu_tools/datafile/README.md#write_labber-與-encode_labber_comment)列出 caller 可明傳的資料。

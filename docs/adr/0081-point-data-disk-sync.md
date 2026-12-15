@@ -29,10 +29,10 @@ date: 2026-10-23
 
 Holder 是唯一寫入控制權，見 [ADR-0070](0070-control-identity.md)的單一 holder 規則。Agent 非 holder 時不可重載；人持有時 watcher 只提示，不代人安裝。Inspect 草稿帶原 revision；衝突可重載或保留草稿。表小，重做比維護自動合併簡單，也不會猜錯。快取更新和表單草稿不是同一件事，草稿的處理見 [ADR-0089](0089-inspect-document-commit.md)〈Library 與 Inspect〉。
 
-**依據。** 使用者 2026-10-29 裁定 global 與 point 要有相同偵測行為並監看所有已安裝檔，偏好批次監看，但實作方式留給 agent；2026-11-18 過目條文，仍視為建議。使用者 2026-12-12 移轉語法 owner 時保留候選准入，避免檔案物件與 session 表先後分離。
+**依據。** 使用者 2026-10-29 裁定 global 與 point 要有相同偵測行為並監看所有已安裝檔，偏好批次監看，但實作方式留給 agent；2026-11-18 過目外部改檔與快取的補充條文，仍視為建議。使用者 2026-12-12 移轉語法 owner 時保留候選准入，避免檔案物件與 session 表先後分離。
 
 ## Agent 直接讀寫檔案
 
-**規則。** Agent 改 parameters、library、aliases 一律改檔再呼叫 `context.reload(path, expected_revision)`，不另開持久編輯 RPC。Reload 接受已安裝文件的位置與原已安裝 revision，依 holder、revision 與內容驗證決定是否安裝；修復壞 alias 也用原觀察 hash，不增例外入口。操作步驟見 [ADR-0075](0075-agent-interface-layers.md)〈Agent 編輯規則〉及 [Measure MCP 的 global／point 檔案讀寫與 revision 取得方式](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)。
+**規則。** Agent 改 parameters、library、aliases 一律改檔再呼叫 `context.reload(path, expected_revision)`，不另開持久編輯 RPC。Reload 接受已安裝文件的位置與原已安裝 revision，依 holder、revision 與內容驗證決定是否安裝；修復壞 alias 也用原觀察 hash，不增例外入口。Agent 的編輯分工見 [ADR-0075](0075-agent-interface-layers.md)〈Agent 編輯規則〉及 [Measure MCP 的 global／point 檔案讀寫與 revision 取得方式](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)。
 
 **依據。** 使用者 2026-12-05 裁定[持久工作文件只留檔案入口](../discussions/2026-12-05-agent-edit-contract.md)，2026-12-15 解決 ADR 間不同寫法時確認。用同一份 schema 和同一次 owner 准入，不為方便 agent 再維護另一個持久寫入介面。
