@@ -74,7 +74,9 @@ def test_threshold_control_can_exceed_the_old_limit(widget, tmp_path: Path) -> N
     ).text.partition(", points: ")
     assert float(visible_threshold.removeprefix("Threshold: ")) > 5
     assert peak_count == "0"
-    qt_until(lambda: not _has_visible_peaks(driver), label="OneTone points removed from plot")
+    qt_until(
+        lambda: not _has_visible_peaks(driver), label="OneTone points removed from plot"
+    )
     driver.screenshot(tmp_path / "02-threshold-high.png")
 
 

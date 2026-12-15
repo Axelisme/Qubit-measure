@@ -164,7 +164,9 @@ def test_distance_drag_previews_until_release_and_undo_restores_start(
         assert state.version.get(SELECTION_VERSION_KEY) == version
         assert not state.fit_stale_reasons
         assert context.session.snapshot().min_distance == before
-        qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 1/4"))
+        qt_until(
+            lambda: driver.observe(object_name=status).text.startswith("Selected 1/4")
+        )
         driver.screenshot(tmp_path / "02-distance-held-preview.png")
 
     assert state.version.get(SELECTION_VERSION_KEY) == version + 1

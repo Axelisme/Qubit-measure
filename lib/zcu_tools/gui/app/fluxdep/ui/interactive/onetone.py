@@ -53,7 +53,7 @@ class OneToneWidget(InteractiveMplWidget):
                 lambda: context.plugin.set_threshold.execute(
                     context.session, value / 100
                 )
-            )
+            ),
         )
         self.add_labelled("Threshold", "threshold", self._threshold_slider)
         self._undo = QtWidgets.QPushButton("Undo")
@@ -103,7 +103,9 @@ class OneToneWidget(InteractiveMplWidget):
 
     def _present_committed(self) -> None:
         with QtCore.QSignalBlocker(self._threshold_slider):
-            visible = min(self._committed.threshold, self._threshold_slider.maximum() / 100)
+            visible = min(
+                self._committed.threshold, self._threshold_slider.maximum() / 100
+            )
             self._threshold_slider.setValue(round(visible * 100))
         self._show_state(self._committed)
 

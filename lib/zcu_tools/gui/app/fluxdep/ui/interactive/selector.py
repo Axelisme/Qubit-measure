@@ -112,7 +112,7 @@ class SelectorWidget(InteractiveMplWidget):
                 lambda: context.plugin.set_min_distance.execute(
                     context.session, value / 1000
                 )
-            )
+            ),
         )
         self._mode.currentTextChanged.connect(
             lambda text: self._execute(
@@ -276,7 +276,9 @@ class SelectorWidget(InteractiveMplWidget):
             self._vertices.clear()
             self._render_pointer()
             with QtCore.QSignalBlocker(self._distance):
-                visible = min(self._observed.min_distance, self._distance.maximum() / 1000)
+                visible = min(
+                    self._observed.min_distance, self._distance.maximum() / 1000
+                )
                 self._distance.setValue(round(visible * 1000))
             for control in self.findChildren(QtWidgets.QWidget):
                 control.setEnabled(False)
@@ -303,7 +305,11 @@ class SelectorWidget(InteractiveMplWidget):
             (self._width, state.width),
             (self._distance, state.min_distance),
         ):
-            if slider is self._distance and keep_distance_preview and slider.isSliderDown():
+            if (
+                slider is self._distance
+                and keep_distance_preview
+                and slider.isSliderDown()
+            ):
                 continue
             blocked = slider.blockSignals(True)
             visible = min(value, slider.maximum() / 1000)
@@ -395,9 +401,12 @@ class SelectorWidget(InteractiveMplWidget):
         try:
             inputs = self._context.read_inputs()
             self._update_plot(inputs)
+
             def compute() -> CrossSelectionView:
                 if dragging:
-                    proposed = set_cross_selection_distance(inputs, state, position / 1000)
+                    proposed = set_cross_selection_distance(
+                        inputs, state, position / 1000
+                    )
                     return project_cross_selection(inputs, proposed)
                 return project_cross_selection(inputs, state, previous=previous)
 
