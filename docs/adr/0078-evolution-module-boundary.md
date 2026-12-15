@@ -380,7 +380,7 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 
 ### FTF Stop 用合作式檢查點，設計上 5 秒內
 
-**規則。** FTF Stop 不設強制上限，也不設延遲 gate。放點依據是正常參數下，相鄰兩次取消檢查之間的區段在 5 秒內結束。FTF 在每層展開前及每個 projective node 推進前檢查取消。Engine 在每批 geometry 完成後、geometry 合併後、chunk 邊界，以及 WorkPlan population 的 gate inventory 完成後、single-gate pricing 或 usage recording 前檢查。Binding 在 pacing 等待中檢查。當輪需要 raw 時，ADC 在 raw 入口、每個 logical event、每個 point group 與交付前檢查；Binding 在 required-raw 工作完成後、clock credit 前再檢查一次，SoC 只在成功後發佈並前移 index。
+**規則。** FTF Stop 不設強制上限，也不設延遲 gate。放點依據是正常參數下，相鄰兩次取消檢查之間的區段在 5 秒內結束。FTF 在每層展開前及每個 projective node 推進前檢查取消。Engine 在每批 geometry 完成後、geometry 合併後、chunk 邊界，以及 WorkPlan population 的 gate inventory 完成後、single-gate pricing 或 usage recording 前檢查。Binding 在背景編譯與 pacing 等待中檢查。背景編譯的等待發生在取得 acquire 許可後、取用 RNG 序號前。Stop 只取消該次 acquire，不停編譯子進程。當輪需要 raw 時，ADC 在 raw 入口、每個 logical event、每個 point group 與交付前檢查；Binding 在 required-raw 工作完成後、clock credit 前再檢查一次，SoC 只在成功後發佈並前移 index。
 
 **例子。** 改為 chain 之前，`chain/amp_rabi` 的單點 caller 在第 8 次演化呼叫的 6,614 個 geometry batches 中途送 Stop；第 3,307 批結束的檢查讀到旗標，沒有開始下一批。該次前綴的最長查詢間隔是 0.578580 秒。WorkPlan 的真實 caller 在 gate inventory 後讀到 Stop，最長前綴查詢間隔是 1.057840 秒；WorkPlan 關閉，沒有記錄該次的新 usage。必要 raw 的 Stop 測試在第一個 physical point group 結束時讀到取消，零輪沒有發布。這些都是局部診斷值，不是端到端延遲保證。實作接縫見 [Evolution README](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)、[ADC README](../../lib/zcu_tools/simulate/adc/README.md) 與 [simulation README](../../lib/zcu_tools/program/v2/simulation/README.md)。
 
@@ -389,9 +389,9 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 - **已補檢查（附診斷值）。** 單點 #8 `plan` 原量 5.405 秒。重放外層 5.159 秒，其中 geometry batches 4.344 秒、merge/finish 0.815 秒；每批結束查詢，merge 後仍查詢。真實取消前綴最長間隔 0.578580 秒。該次只驗到第 3,307／6,614 批，未跑剩餘批次、merge、WorkPlan 或後段。
 - **已補檢查（附診斷值）。** 單點 #9 `plan` 原量 7.494 秒。重放外層 6.813 秒，其中 geometry batches 5.967 秒、merge/finish 0.847 秒；沿用逐批及 merge 後查詢。#9 走完 geometry 進入 WorkPlan，真實取消由後一段驗證；不能把該前綴當成 #9 geometry 的最大間隔。
 - **已補檢查（附診斷值）。** 單點 #9 `create_work_plan` 原量 7.160 秒，重放 5.649 秒。新檢查位於 gate inventory 後、single-gate pricing 與第一筆 usage recording 前；真實取消前綴最長間隔 1.057840 秒。該次沒有執行後續 single-gate pricing、planner 或本輪後段。
-- **GUI 條件下不出現。** 原清單的空 Numba／ZCU cache、warmup 關閉首個 cold chunk 為 5.412／8.460 秒。保留磁碟 cache、`warmup=True` 的離線 GUI 設定樣本中，首個 chunk 為 0.007628 秒。這只代表該 retained-cache 首段，不代表其他 cache 狀態、後續 chunks 或 GUI 終態。
+- **GUI 條件下不出現。** 原清單的空 Numba／ZCU cache、warmup 關閉首個 cold chunk 為 5.412／8.460 秒。在改用子進程之前，保留磁碟快取且開啟背景編譯的離線 GUI 設定樣本中，首個 chunk 為 0.007628 秒。這只代表該 retained-cache 首段，不代表其他 cache 狀態、後續 chunks 或 GUI 終態。
 - **GUI 條件下不出現。** 同一個 retained-cache 樣本的首個 production WorkPlan 為 0.002580 秒；原空-cache、warmup 關閉的 cold WorkPlan 為 6.055 秒。這只覆蓋一個 segment row，不代表 #9 的大批次 WorkPlan。
-- **GUI 條件下不出現 >5 秒，但空 cache 仍未達成。** Retained-cache 樣本的 `wait_ready` 為 1.962915 秒。另一個 `warmup=True` 的空-cache 樣本等待 115.738108 秒，期間沒有查 Stop；它不是 retained-cache GUI 工作路徑的重測。若要改啟動等待或取消行為，須另行取捨。
+- **歷史診斷：背景編譯用執行緒，等待不可取消。** 保留快取的樣本等待 1.962915 秒；另一個空快取樣本等待 115.738108 秒，不是同一條保留快取路徑的重測。改用子進程後，等待期間會檢查 Stop，尚未重測端到端耗時。
 - **仍未達成（原因：尺寸未覆蓋）。** 在診斷 commit `0aeff3a658ddc1a02f656943f54d1e0c77cbfa98`，以 `ChainAmpRabiExp` 跑舊低 SNR preset 的工作副本，覆寫 projection floor 為 `1e-5`。這次非排他 CPU 診斷使用空快取、關閉 warmup 和 pacing，只跑原 Form 第一個 gain 點（−0.3）的首輪，沒有送 Stop。該輪有 554 outcomes、24 states、16 reads、ADC 0、每窗口 304 samples、100 reps。Engine 後的 compact populations、讀出分布、ADC 準備、statistics 準備、raw 準備、compact draw 與成功收尾分別量到 0.045507、0.001328、0.015142、0.006093、0.000057、0.001970、0.006212 秒；涵蓋前六段的相鄰查詢間隔為 0.205343 秒。51 點首輪與 floor `1e-9` 尺寸未覆蓋，不用這些數字宣稱達成或外推。
 - **已補檢查（附診斷值）；仍未達成（原因：冷段與大尺寸未覆蓋）。** 必需 raw 現在在 ADC 的入口、logical event、point group、交付前及 SoC 發佈前查詢。上述單點診斷中，raw 的原相鄰查詢間隔為 5.035913 秒；送 Stop 的樣本中，event 內第一次查詢到第一群結束的查詢為 3.216835 秒，該輪沒有交付、完成輪數為零。另一個未送 Stop 的冷樣本，同一段查詢間隔為 5.296475 秒，raw 全段為 5.392256 秒；收據未分解 event preparation、群內執行與 JIT。不能據此宣稱冷 raw 已符合目標。51 點首輪、floor `1e-9` 與 GUI retained-cache raw 都未覆蓋。
 - **仍未達成（原因：只量到外層）。** 上述單點診斷的首個 evolve 有兩個未分解區段，分別為 5.483342 秒與 8.105711 秒。收據沒有定位子段，不能據此另加檢查點或改寫 retained-cache 結論。

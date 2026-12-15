@@ -25,8 +25,8 @@ status: accepted
 | `program` | ZCU216／QICK 控制、模擬 SoC binding、板子 profile 到 QickConfig 的轉換，以及由檔案或記憶體建立 arb envelope | 參數及資產保存；不在 lib 存硬體時脈、channel 型別或數量 |
 | `analysis` | 分析工具及模型自己的公開 renderer，使用與客製化由 caller 決定 | 檔案讀寫；實驗的圖形政策 |
 | `plotting` | 具名 Figure、owner 更新機制、共用診斷圖 | 分析計算；lab 的 live 工具與格式 |
-| `simulate` | 數值模擬、通用數值輸入與參考解 codec | 讀取量測資料容器、裝置佈局或使用者環境參數；模型數值由 caller 提供 |
-| `simulators` | 白噪音與具體物理模型的 environment、共用組裝、讀出規劃與 warmup | 通用演化、ADC、bath、元件 Hamiltonian 等，這些留在 `simulate` |
+| `simulate` | 數值模擬、通用數值輸入與參考解 codec、`warmup_njit` 與宣告的編譯目標 | 讀取量測資料容器、裝置佈局或使用者環境參數；模型數值由 caller 提供 |
+| `simulators` | 白噪音與具體物理模型的 environment、共用組裝、讀出規劃與背景編譯的啟動及等待 | 通用演化、ADC、bath、元件 Hamiltonian 等，這些留在 `simulate` |
 | `resources` | 實驗領域資料容器與 YAML、JSON、CSV I/O；waveform 資產命名、formula 語意與 NPZ 實體 I/O | 量測資料檔；program 執行機制；重複實作 waveform codec |
 | `core` | 共用無狀態型別與格式，例如 `core.waveform_format` 的樣本驗證、雜湊、NPZ 及 opaque JSON recipe codec | 檔案 I/O、formula 語意、GUI、資源 scope 或硬體 |
 | `cfg_model` | 配置 schema 與注入依賴契約；仍在原位置，見[共享核心](#共享核心-core-與-cfg_model) | 執行行為與 I/O |
@@ -102,15 +102,15 @@ MCP bridge 共用的 framing 留在 `gui.remote`。CPMG recipe 使用 `gui.form_
 
 ### 獨立模擬的組裝與清理
 
-**規則。** `zcu-tools` 是安裝單位。呼叫方有兩個接入點：組裝端用模型的具名工廠取得 SoC、`soccfg` 與裝置，Program 作者透過 `SimulationAcquireMixin` 接入取數。板子 YAML 用 `load_soccfg(path)` 載入，已解析的板子設定用 `build_soccfg(mapping)`；這兩個函式不選模型、不連硬體。環境建好後不需要關閉。後端只持有程序內的記憶體與 OpenCL handle；沒有物件再引用環境、其 `soc` 或 binding 後，由 Python 的循環 GC 回收，程序結束時也會回收。`env.close()` 可選，呼叫時一次關閉全部：等 warmup 結束、釋放後端，再關閉 `devices` 內所有 driver；後端釋放失敗也照樣關閉裝置。只關裝置時用 `env.devices.close_all_devices()`。GUI startup 以 `release=env.close` 把 SoC 交給 GUI，登記 driver 後從 `env.devices` 移出，不登記 `on_close`；GUI 卸載 SoC 時呼叫 `env.close()`，見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](0064-process-startup.md#啟動腳本交付的資源歸-gui)。只有程序外看得到的資源（真實儀器 session、子程序、shared memory、開啟的檔案）需要顯式關閉：真實 driver 由接收方關閉；後端若持有這類資源，由持有它的物件自行登記 finalizer，不掛在環境上。
+**規則。** `zcu-tools` 是安裝單位。呼叫方有兩個接入點：組裝端用模型的具名工廠取得 SoC、`soccfg` 與裝置，Program 作者透過 `SimulationAcquireMixin` 接入取數。板子 YAML 用 `load_soccfg(path)` 載入，已解析的板子設定用 `build_soccfg(mapping)`；這兩個函式不選模型、不連硬體。環境建好後不需要關閉。後端只持有程序內的記憶體與 OpenCL handle；沒有物件再引用環境、其 `soc` 或 binding 後，由 Python 的循環 GC 回收，程序結束時也會回收。`env.close()` 可選，呼叫時一次關閉全部：釋放後端，再關閉 `devices` 內所有 driver；後端釋放失敗也照樣關閉裝置。只關裝置時用 `env.devices.close_all_devices()`。GUI startup 以 `release=env.close` 把 SoC 交給 GUI，登記 driver 後從 `env.devices` 移出，不登記 `on_close`；GUI 卸載 SoC 時呼叫 `env.close()`，見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](0064-process-startup.md#啟動腳本交付的資源歸-gui)。只有程序外看得到的資源（真實儀器 session、子程序、shared memory、開啟的檔案）需要顯式關閉：真實 driver 由接收方關閉；後端若持有這類資源，由持有它的物件自行登記 finalizer，不掛在環境上。
 
 **例子。** 同一 Notebook 環境可跨 cells 反覆取數，用完不必關閉。要在同一 kernel 重建大模型時，可先呼叫 `env.close()`，一次釋放舊引擎並關閉舊裝置。GUI 關閉時先卸載 SoC，由 `env.close()` 釋放引擎，再關閉已登記的 driver。
 
-**邊界。** 範圍是 `simulators` 的所有環境與 `zcu_lab` 的模擬 startup，長期規則。不需要 Experiment、RunContext、GUI、另裝模擬套件或模型 registry。環境不追蹤裝置交接。`env.close()` 不取消進行中的取數；無後端資源可用空實作。單次 acquire 結束不自動關閉環境。釋放時機取決於循環 GC，需要確定時機時呼叫 `env.close()`。既有框架與模擬套件的 import 邊界不變。
+**邊界。** 範圍是 `simulators` 的所有環境與 `zcu_lab` 的模擬 startup，長期規則。不需要 Experiment、RunContext、GUI、另裝模擬套件或模型 registry。環境不追蹤裝置交接。`env.close()` 不取消進行中的取數，也不等待或終止同進程其他環境共用的編譯子進程；無後端資源可用空實作。單次 acquire 結束不自動關閉環境。釋放時機取決於循環 GC，需要確定時機時呼叫 `env.close()`。既有框架與模擬套件的 import 邊界不變。
 
 **否決的選項。**
 
-- 在 `SimulationEnvironment` 掛 `weakref.finalize` 或 `__del__`：環境只是 bundle，資源掛在 `soc` → binding → 後端。呼叫者保留 `env.soc` 而丟掉 `env` 時，finalizer 會關掉仍在使用的後端，且會在觸發 GC 的執行緒上等待 warmup 與 Engine lock。
+- 在 `SimulationEnvironment` 掛 `weakref.finalize` 或 `__del__`：環境只是 bundle，資源掛在 `soc` → binding → 後端。呼叫者保留 `env.soc` 而丟掉 `env` 時，finalizer 會關掉仍在使用的後端，且會在觸發 GC 的執行緒上等待 Engine lock。
 - 由 startup 腳本同時持有 SoC 與 driver、GUI 只借用：與 GUI 擁有 driver disconnect／reconnect 的設計衝突，見 ADR-0076。
 - `close()` 只釋放後端、裝置另關，或把它改名為 `release_backend()`：環境一次建立，就該一次關閉，只關一半不自然。
 - `with env` 或 `try`/`finally` 包住使用範圍：使用者認為寫法不自然，且 Notebook 跨 cells 使用時無法包住。

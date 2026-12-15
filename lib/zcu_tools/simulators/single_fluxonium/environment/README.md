@@ -31,8 +31,9 @@ belongs in physical YAML or program cfg.
 `workers` selects the Engine's parallel width across timelines and defaults to 1.
 Values below 1 raise `ValueError` through Engine. Construction starts no worker
 pool. Empty work, one timeline or one worker runs serially. GUI startup explicitly
-reserves one host CPU, using at least one worker, and does no numeric warmup.
-Tests, benchmarks, research and other direct callers keep the serial default.
+reserves one host CPU, using at least one worker, and calls `env.start_warmup()`.
+Tests, benchmarks, research and other direct callers keep the serial default and
+do not start background compilation unless they opt in.
 The startup policy is defined in [ADR-0069](../../../../../docs/adr/0069-experiment-core-and-frontends.md#顯式-cfg-與裝置環境).
 
 ## Debug capture
