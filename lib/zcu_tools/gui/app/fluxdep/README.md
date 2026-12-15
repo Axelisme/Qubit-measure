@@ -51,14 +51,14 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 | --- | --- |
 | J1 資料可用性 | 在 Spectra 載入並預覽 OneTone 或 TwoTone HDF5。 |
 | J2 對齊 | 在 Spectra → Align 用 LinePicker 定線，或在 **Alignment source:** 選一張已對齊的獨立譜。沒有對齊結果時，第一次打開就發布初始對齊。移線、Swap Lines、Auto Align 或 Undo 改線時，立即發布並停止跟隨。 |
-| J3 採樣 | 在 Spectra → Sample，OneTone 第一次打開就發布預設門檻的峰。拖曳 Threshold 時只預覽，放開時提交；鍵盤改值或 Undo 則立即提交；TwoTone 用筆刷調整自動採點，再按 Finish 發布。不必先對齊。 |
+| J3 採樣 | 在 Spectra → Sample，OneTone 第一次打開就發布預設門檻的峰。拖曳 Threshold 時只預覽，放開時提交；鍵盤改值或 Undo 則立即提交；TwoTone 第一次開啟和每次改點的提交都在背景偵測，算完就發布。不必先對齊。 |
 | J6 剔除 | 在 Fit → Filter 打開跨譜 Selector。對有點且還沒有遮罩的譜先發布全選。拖曳 Min distance 時只預覽，放開時提交。鍵盤改值、放開筆刷、整譜選取或擦除、Undo 都立即提交。每張有點的譜都有遮罩後才解鎖 Search。 |
 | J4 躍遷假設與搜尋 | 在 Fit → Search 指定資料庫、參數範圍及 transitions，以採樣及篩選的點搜尋 EJ／EC／EL。 |
 | J5 驗收 | 在 Fit → Show 看結果疊圖，配合 Search 頁的診斷圖判讀。工具驗證通過不等於物理校準正確。 |
 
 步驟間直接傳資料。可在同一集合累積多張譜、覆做上游步驟、[保存採點 checkpoint](#採點-checkpoint)，並[匯出搜尋結果](#entry-and-export)。
 
-用 Spectra 頁頂列的 **Spectrum** 下拉選單（objectName `fluxdep.spectrum.select`）切譜，旁邊的 **Remove** 移除選中的譜。選項顯示譜的顯示名、種類、階段與已發布的點數。選項也會列出 TwoTone 草稿和被 Filter 排除的點數。切譜保留互動狀態與 Undo。切頁、切譜和改顯示不發布，也不讓已有的 fit 過期。
+用 Spectra 頁頂列的 **Spectrum** 下拉選單（objectName `fluxdep.spectrum.select`）切譜，旁邊的 **Remove** 移除選中的譜。選項顯示譜的顯示名、種類、階段與已發布的點數。選項也會列出被 Filter 排除的點數。切譜保留互動狀態與 Undo。切頁、切譜和改顯示不發布，也不讓已有的 fit 過期。
 
 新載入的譜以來源檔案的絕對 realpath 為身分。不同 run 的 `data.h5` 可以並存，同一路徑重複載入會報錯，經過符號連結也一樣。要重新載入，先按 **Remove**。**Spectrum** 與 J2、Load 的 **Alignment source:** 都顯示「上層目錄/檔名」，滑鼠停在選項上可看完整身分。J3 結果預覽與 J5 過期原因也用顯示名。程式指定譜及錯誤訊息用身分，不用顯示名。
 
@@ -66,9 +66,11 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 
 ### TwoTone 採點
 
-打開 J3 時，整張譜已選取，筆刷預設 Erase。拖曳即時預覽選區，放開才提交一步 Undo。選區只篩選已算出的點，不重跑偵測或補回合併時淘汰的點。調整任一來源的 NFA 或門檻會將該來源的突出度重設為門檻減去雜訊水準。主執行緒驗證並立即提交參數，背景 worker 經 80 ms 防抖後只補算目前頁面缺少的段。Undo 還原上一次參數或選區提交，沿用相同規則。Finish 用最新已提交的參數同步補算完整偵測，再發布經選區篩選的合併點。
+第一次打開沒有採點結果的譜時，J3 在背景偵測。預設選取整張譜，筆刷模式是 Erase。拖曳立即預覽擦除效果，放開才提交。改偵測參數、改選區或 Undo 後，J3 用提交的參數和選區在背景計算，完成後發布合併點。新提交取代進行中的計算。只調筆刷寬度或模式時，J3 保存工具設定，不重算、不讓 fit 過期。
 
-譜圖上方的工具列可拖動。右側的 Detection 面板可移到其他邊或浮成獨立視窗。面板有 Signal、Source 1、Source 2、Display 四頁。打開時顯示 Display 和 |z| 背景。Signal 和 Display 共用 Mag、|z|、S 的背景選擇；按 V 切換。Source 1 和 Source 2 各自顯示背景與合併前的候選點。Display 顯示合併後的點。來源直方圖可拖曳門檻與灰階上下界。灰階是獨立的顯示設定，不隨門檻或突出度變動。Signal、兩個來源與合併各有 Reset，來源 Reset 也恢復對應背景的預設灰階。底部一行顯示取點狀態，並提供 Erased area、Origin 和 Finish。按 Keys（F1）可查看目前的按鍵與滑鼠手勢。其他控制項見 [Fluxdep UI](ui/README.md#twotone-採點工具)；直接呼叫偵測器的方法見[腳本 J3](../../../analysis/fluxdep/README.md#twotone-自動採點)。
+階段列顯示 computing 時，不能切換階段、換譜或匯出。若計算失敗，階段列顯示 unpublished，滑鼠停在 Sample 按鈕上可看原因。下游繼續使用上一次發布的點。再次成功計算後，階段列清除錯誤。
+
+譜圖上方的工具列可拖動。右側的 Detection 面板可移到其他邊或浮成獨立視窗。面板有 Signal、Source 1、Source 2、Display 四頁。第一次打開顯示 Display 和 |z| 背景。Signal 和 Display 共用 Mag、|z|、S 的背景選擇；按 V 切換。Source 1 和 Source 2 各自顯示背景與合併前的候選點。Display 顯示合併後的點。來源直方圖可拖曳門檻與灰階上下界。灰階是獨立的顯示設定，不隨門檻或突出度變動。Signal、兩個來源與合併各有 Reset，來源 Reset 也恢復對應背景的預設灰階。底部顯示取點狀態，並提供 Erased area 和 Origin。回到 J3 時保留參數、選區、工具、Undo、分頁、灰階和視野。按 Keys（F1）可查看目前的按鍵與滑鼠手勢。其他控制項見 [Fluxdep UI](ui/README.md#twotone-採點工具)；直接呼叫偵測器的方法見[腳本 J3](../../../analysis/fluxdep/README.md#twotone-自動採點)。
 
 ### 領域邊界：不碰 experiment.v2
 
@@ -84,7 +86,7 @@ Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空�
 
 ### 採點 checkpoint
 
-`services.export.ExportService` 寫入採點後的中間集合，預設路徑是 `<entry>/fluxdep/spectrums.hdf5`。它保留全部已採點。v2 不保存已發布的 Filter 選區或 OneTone 門檻與峰索引。還原後，Filter 初始全選，OneTone 用預設門檻開啟編輯。匯出不變更分析資料或版本。對來源檔名為 `data.h5` 的譜，以檔案所在目錄的名稱作為 group 名。其他原始檔用檔名。還原的譜沿用原 group 名。如果 group 名為空（例如 `/data.h5` 沒有具名的上層目錄），或多張譜取到同一個 group 名，匯出列出相關身分，不建立檔案。寫入失敗不回復已完成的輸出，由 caller 決定後續清理。
+`services.export.ExportService` 寫入採點後的中間集合，預設路徑是 `<entry>/fluxdep/spectrums.hdf5`。它保留全部已採點。v2 不保存 Filter 選區或採點頁的參數、選區與工具。還原後，Filter 初始全選，OneTone 和 TwoTone 用預設設定開啟編輯。重開不覆寫還原出的採點結果。匯出不變更分析資料或版本。對來源檔名為 `data.h5` 的譜，以檔案所在目錄的名稱作為 group 名。其他原始檔用檔名。還原的譜沿用原 group 名。如果 group 名為空（例如 `/data.h5` 沒有具名的上層目錄），或多張譜取到同一個 group 名，匯出列出相關身分，不建立檔案。寫入失敗不回復已完成的輸出，由 caller 決定後續清理。
 
 `services.load.LoadService` 還原對齊及採點，包括已完成但沒有點的譜。Restore 不需先開 Project，也不做匯出單位預檢。兩個 service 透過 `analysis.fluxdep.io` 只讀寫 spectrums v2。v2 不記錄對齊狀態或來源，Restore 一律當成已對齊且來源為 None。Export spectra 因此拒絕有點但未對齊的譜，並指明譜名；沒有點的譜照常匯出。還原後，group 名就是譜的身分與顯示名。每張譜保存 offset、signed period、儀器身分及選填 snapshot。還原由 offset／period 算回 half／integer 線，不再加入 snapshot 的儀器貢獻。舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
 
@@ -116,9 +118,9 @@ J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，
 
 所有 State 寫入都在 Qt 主執行緒。Worker 只經 owner loop 交付計算結果。TwoTone preview completion 只更新呈現，不改 Session 或譜中已提交的採點。定線、選點及結果預覽的[互動 widget](ui/interactive/)各有 canvas。
 
-[`interactive.FluxDepInteractiveOwner`](interactive.py) 為每張譜保留 Align 與 OneTone context，整個集合共用一個 Filter context。這三頁只有在缺結果時才在開啟時發布。編輯提交後，owner 經 Controller 寫入 State。Align 比對已發布的線，改線才以獨立對齊發布。改選來源即使線相同也發布，重選目前的來源不發布。State 一次提交對齊和跟隨關係，讓每張受影響譜的版本前進。來源從外部改線時，跟隨譜的 Align session 接收新值並清空 Undo。Filter 比對已發布的值，沒有變更就不更新版本。OneTone 同時寫入原生點與 `SpectrumEntry.onetone_state`，包含門檻及峰索引。切頁或外部發布不會關閉這三個 Session。TwoTone 仍用 Finish 發布，偵測快取留到譜移除。
+[`interactive.FluxDepInteractiveOwner`](interactive.py) 為每張譜保留 Align、OneTone 與 TwoTone context，整個集合共用一個 Filter context。這些頁只在缺結果時發布初值。編輯提交後，owner 經 Controller 寫入 State。Align、Filter 和 TwoTone 比對已發布的值，沒有改變就不重新發布。Align 改線時以獨立對齊發布。改選來源即使線相同也發布，重選目前的來源不發布。State 一次提交對齊和跟隨關係，讓每張受影響譜的版本前進。來源從外部改線時，跟隨譜的 Align session 接收新值並清空 Undo。兩個採點頁把原生點和頁面狀態一起寫入 `SpectrumEntry.onetone_state` 或 `SpectrumEntry.twotone_state`。切頁或外部發布不會關閉 Session。TwoTone 偵測快取留到譜移除。
 
-Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點雲。若外部寫入與 Session 分歧，下次 J6 提交以 Session 為準。移除光譜會丟掉該譜的 context、顯示設定和 Filter 遮罩，也會清掉 Filter 的 Undo，避免還原同名譜的舊遮罩。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。關窗時先停止互動輸入，再排空 runner。
+Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點雲。若外部寫入與 Session 分歧，下次 J6 提交以 Session 為準。移除光譜會丟掉該譜的 context、顯示設定和 Filter 遮罩，也會清掉 Filter 的 Undo，避免還原同名譜的舊遮罩。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。替換 J3 editor 只解除預覽回呼，不等待背景工作。互動 runner 還有工作或結果尚未交付時，主窗不關閉。
 
 ### 中性模組的依賴
 

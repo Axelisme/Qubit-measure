@@ -21,10 +21,10 @@ from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests._lab import synthetic_lab
-from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.analysis_project._native import native_spectrum_file
+from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import (
@@ -38,7 +38,6 @@ from tests.gui.app.fluxdep._window import (
     editor,
     fit_panel,
     pages,
-    picker_button,
     project_label,
     show_page,
     stage_button,
@@ -46,9 +45,14 @@ from tests.gui.app.fluxdep._window import (
 
 
 @pytest.fixture
-def ctrl():
+def interactive_queue() -> InteractiveQueue:
+    return InteractiveQueue()
+
+
+@pytest.fixture
+def ctrl(interactive_queue: InteractiveQueue):
     """The Controller the window fixture drives."""
-    return Controller(FluxDepState())
+    return Controller(FluxDepState(), interactive_background=interactive_queue.submit)
 
 
 @pytest.fixture
@@ -224,7 +228,7 @@ def same_named_sources(spectrum_hdf5, twotone_hdf5, tmp_path):
 
 @pytest.mark.parametrize("kind", ["OneTone", "TwoTone"])
 def test_sample_opens_before_alignment(
-    driver, ctrl, same_named_sources, spectrum_evidence, kind
+    driver, ctrl, same_named_sources, spectrum_evidence, kind, interactive_queue
 ):
     evidence = spectrum_evidence / f"unaligned-{kind}"
     path = same_named_sources[0 if kind == "OneTone" else 1]
@@ -235,15 +239,17 @@ def test_sample_opens_before_alignment(
     driver.click(object_name=_SAMPLE)
     assert driver.observe(object_name=_ALIGN).text == "1 Align"
     assert driver.observe(object_name=_SAMPLE).text == (
-        "2 Sample ✓" if kind == "OneTone" else "2 Sample · draft"
+        "2 Sample ✓" if kind == "OneTone" else "2 Sample · computing"
     )
     if kind == "OneTone":
         assert [axes.visible_curves for axes in driver.plots().axes] == [1, 1]
     else:
+        interactive_queue.jobs.pop(0).complete()
+        assert driver.observe(object_name=_SAMPLE).text == "2 Sample ✓"
         qt_until(
-            lambda: driver.observe(object_name="fluxdep.picker.finish").enabled,
-            label="TwoTone preview from an unaligned spectrum",
+            lambda: bool(interactive_queue.jobs), label="TwoTone preview submitted"
         )
+        interactive_queue.jobs.pop(0).complete()
     driver.screenshot(evidence / "02-sample.png")
 
 
@@ -278,18 +284,17 @@ def _load_spectra_through_dialogs(
 
 
 def test_spectrum_dropdown_loads_switches_and_removes_spectra(
-    driver, same_named_sources, spectrum_evidence
+    driver, same_named_sources, spectrum_evidence, interactive_queue
 ):
     evidence = spectrum_evidence / "workflow"
     one, two = same_named_sources
     _load_spectra_through_dialogs(driver, one, two, evidence)
     one_aligned = "one-run/data.h5 — OneTone · aligned · 0 pts"
-    two_draft = "two-run/data.h5 — TwoTone · aligned · 0 pts · sample draft"
     driver.click(object_name=_SAMPLE)
-    finish = "fluxdep.picker.finish"
-    qt_until(lambda: driver.observe(object_name=finish).enabled, label="TwoTone ready")
-    assert driver.observe(object_name=SPECTRUM_CHOICE).text == two_draft
-    assert driver.observe(object_name=_SAMPLE).text == "2 Sample · draft"
+    interactive_queue.jobs.pop(0).complete()
+    two_sampled = driver.observe(object_name=SPECTRUM_CHOICE).text
+    assert two_sampled.startswith("two-run/data.h5 — TwoTone · sampled")
+    assert driver.observe(object_name=_SAMPLE).text == "2 Sample ✓"
     _assert_editor_layout(driver)
     driver.screenshot(evidence / "06-two-sample.png")
 
@@ -303,18 +308,10 @@ def test_spectrum_dropdown_loads_switches_and_removes_spectra(
     driver.screenshot(evidence / "08-resume-one-align.png")
 
     driver.click("Remove")
-    assert driver.observe(object_name=SPECTRUM_CHOICE).text == two_draft
-    assert driver.observe(object_name=_SAMPLE).text == "2 Sample · draft"
-    qt_until(
-        lambda: driver.observe(object_name=finish).enabled,
-        label="Resumed TwoTone ready",
-    )
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == two_sampled
+    assert driver.observe(object_name=_SAMPLE).text == "2 Sample ✓"
+    assert driver.observe(object_name=_SAMPLE).checked
     driver.screenshot(evidence / "09-remove-one-resume-two.png")
-
-    driver.click(object_name=finish)
-    title = driver.plots().axes[0].title
-    assert title.startswith("two-run/data.h5  (")
-    driver.screenshot(evidence / "10-two-result-preview.png")
 
     driver.click("Remove")
     assert not driver.observe(object_name=_REMOVE).enabled
@@ -400,7 +397,7 @@ def test_spectrum_choices_keep_selection_through_edit_and_filter_events(
 
         driver.click(object_name=_ALIGN)
         assert driver.observe(object_name=SPECTRUM_CHOICE).text == (long_caption)
-        driver.screenshot(evidence / "04-align-draft.png")
+        driver.screenshot(evidence / "04-align.png")
 
         # Publish a Filter result through its app seam while Spectra is visible.
         # The joint cloud is a (3 points), empty, then the long name (1 point).
@@ -418,7 +415,7 @@ def test_spectrum_choices_keep_selection_through_edit_and_filter_events(
         aligned_caption = long_caption
         driver.select_combo(aligned_caption, object_name=SPECTRUM_CHOICE)
         assert driver.observe(object_name=SPECTRUM_CHOICE).text == aligned_caption
-        driver.screenshot(evidence / "06-draft-reopened.png")
+        driver.screenshot(evidence / "06-align-reopened.png")
     finally:
         win.close()
         win.deleteLater()
@@ -483,22 +480,158 @@ def test_onetone_threshold_and_undo_survive_return_from_align(
         qapp.processEvents()
 
 
-def test_global_filter_draft_does_not_mark_spectrum_named_selection(
-    qapp, cross_controller
+def test_twotone_publication_blocks_navigation_and_exports(
+    qapp, twotone_controller, spectrum_evidence
 ):
-    ctrl = cross_controller
-    entry = ctrl.state.spectrums["b"]
-    ctrl.remove_spectrum("b")
-    ctrl.state.put_spectrum(replace(entry, name="selection"))
-    ctrl.set_active_spectrum("selection")
+    queue = InteractiveQueue()
+    ctrl = Controller(twotone_controller.state, interactive_background=queue.submit)
     win = MainWindow(ctrl)
     win.show()
+    driver = ComponentDriver(win)
+    evidence = spectrum_evidence / "twotone-publication"
     try:
-        driver = ComponentDriver(win)
-        ctrl.interactive.begin_cross_selection()
-        assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
-            "selection — TwoTone · sampled · 1 pts"
+        assert not driver.observe(object_name=_ALIGN).enabled
+        assert driver.observe(object_name=_SAMPLE).text == "2 Sample · computing"
+        assert not driver.observe(object_name=_SAMPLE).enabled
+        assert not driver.observe(object_name=SPECTRUM_CHOICE).enabled
+        assert not driver.observe("Export spectra…").enabled
+        driver.screenshot(evidence / "01-computing.png")
+
+        driver.select_tab("Fit")
+        assert not driver.observe(object_name="fluxdep.fit.stage.filter").enabled
+        driver.screenshot(evidence / "02-fit-stages-blocked.png")
+        driver.select_tab("Spectra")
+
+        queue.jobs[0].on_error(RuntimeError("detector ran out of memory"))
+        failed = driver.observe(object_name=_SAMPLE)
+        assert failed.text == "2 Sample · unpublished"
+        assert failed.tooltip == "detector ran out of memory"
+        assert driver.observe(object_name=_ALIGN).enabled
+        assert driver.observe(object_name=SPECTRUM_CHOICE).enabled
+        assert driver.observe("Export spectra…").enabled
+        driver.screenshot(evidence / "03-unpublished.png")
+
+        driver.click("Erase all")
+        queue.jobs[-1].complete()
+        assert driver.observe(object_name=_SAMPLE).text == "2 Sample ✓"
+        assert (
+            driver.observe(object_name=SPECTRUM_CHOICE).text
+            == "two — TwoTone · sampled · 0 pts"
         )
+        driver.screenshot(evidence / "04-published.png")
+    finally:
+        win.close()
+        win.deleteLater()
+        qapp.processEvents()
+
+
+def test_twotone_width_previews_during_drag_and_publishes_on_release(
+    qapp, twotone_controller, spectrum_evidence
+):
+    queue = InteractiveQueue()
+    ctrl = Controller(twotone_controller.state, interactive_background=queue.submit)
+    win = MainWindow(ctrl)
+    win.show()
+    driver = ComponentDriver(win)
+    slider = "fluxdep.picker.brush_width"
+    radius = "fluxdep.picker.brush_radius"
+    evidence = spectrum_evidence / "twotone-width"
+    try:
+        queue.jobs.pop(0).complete()
+        ctrl.state.set_fit_result((5.0, 1.0, 0.5))
+        driver.press_key(Qt.Key.Key_Home, object_name=slider)
+        before = ctrl.state.get_spectrum("two").twotone_state
+        assert before is not None and before.width == 0
+        assert driver.observe(object_name=radius).text == "0 MHz"
+
+        bounds = driver.observe(object_name=slider).bounds
+        assert bounds is not None
+        x, y, width, height = bounds
+        start = (x + 7, y + height // 2)
+        with driver.hold_at(*start) as move:
+            move((x + width // 2, start[1]))
+            assert driver.observe(object_name=radius).text != "0 MHz"
+            assert ctrl.state.get_spectrum("two").twotone_state is before
+            driver.screenshot(evidence / "01-width-preview.png")
+
+        after = ctrl.state.get_spectrum("two").twotone_state
+        assert after is not None and after.width > 0
+        assert not ctrl.state.fit_stale_reasons
+        assert driver.observe(object_name=_SAMPLE).text == "2 Sample ✓"
+        driver.screenshot(evidence / "02-width-published.png")
+    finally:
+        win.close()
+        win.deleteLater()
+        qapp.processEvents()
+
+
+def test_j3_job_blocks_export_of_a_fresh_fit_until_failure(
+    qapp, twotone_controller, spectrum_evidence
+):
+    queue = InteractiveQueue()
+    ctrl = Controller(twotone_controller.state, interactive_background=queue.submit)
+    ctrl.interactive.begin_twotone_pick("two")
+    queue.jobs.pop().complete()
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.state.set_fit_result((5.0, 1.0, 0.5))
+    win = MainWindow(ctrl)
+    win.show()
+    driver = ComponentDriver(win)
+    export = "fluxdep.fit.export_params"
+    evidence = spectrum_evidence / "twotone-export"
+    try:
+        driver.select_tab("Fit")
+        driver.click(object_name="fluxdep.fit.stage.search")
+        assert driver.observe(object_name=export).enabled
+        driver.screenshot(evidence / "01-fresh-fit.png")
+        driver.select_tab("Spectra")
+        driver.click("Erase all")
+        publication = queue.jobs[-1]
+        driver.select_tab("Fit")
+        assert not driver.observe(object_name=export).enabled
+        driver.screenshot(evidence / "02-export-blocked.png")
+        publication.on_error(MemoryError("insufficient memory"))
+        assert driver.observe(object_name=export).enabled
+        driver.screenshot(evidence / "03-export-restored.png")
+    finally:
+        win.close()
+        win.deleteLater()
+        qapp.processEvents()
+
+
+def test_twotone_reopen_keeps_tab_gray_range_and_brush(
+    qapp, twotone_controller, spectrum_evidence
+):
+    queue = InteractiveQueue()
+    ctrl = Controller(twotone_controller.state, interactive_background=queue.submit)
+    win = MainWindow(ctrl)
+    win.show()
+    driver = ComponentDriver(win)
+    evidence = spectrum_evidence / "twotone-reopen"
+    try:
+        queue.jobs[0].complete()
+        driver.click("Select (S)")
+        driver.press_key(Qt.Key.Key_Right, object_name="fluxdep.picker.brush_width")
+        radius = driver.observe(object_name="fluxdep.picker.brush_radius").text
+        driver.click("Erased area")
+        driver.click(object_name="fluxdep.picker.display_background_mag")
+        driver.enter_text(value="-0.5", object_name="fluxdep.picker.gray_lower")
+        driver.select_tab("Signal")
+        driver.screenshot(evidence / "01-before-leaving.png")
+
+        driver.click(object_name=_ALIGN)
+        driver.screenshot(evidence / "02-align.png")
+        driver.click(object_name=_SAMPLE)
+        assert driver.tabs("Signal").current == "Signal"
+        assert driver.observe("Erased area").checked
+        driver.select_tab("Display")
+        assert driver.observe(
+            object_name="fluxdep.picker.display_background_mag"
+        ).checked
+        assert driver.text_input(object_name="fluxdep.picker.gray_lower").text == "-0.5"
+        assert driver.observe("Select (S)").checked
+        assert driver.observe(object_name="fluxdep.picker.brush_radius").text == radius
+        driver.screenshot(evidence / "03-reopened.png")
     finally:
         win.close()
         win.deleteLater()
@@ -609,85 +742,10 @@ def test_stage_sample_reopens_published_onetone_points(
     )
 
 
-def test_twotone_draft_confirms_before_returning_to_retained_alignment(
-    qapp, cross_controller
-):
-    from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
-    from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
-
-    ctrl = cross_controller
-    dialogs = RecordingDialogPresenter(destructive_answers=[False, True])
-    win = MainWindow(ctrl, dialog_presenter=dialogs)
-    try:
-        stage_button(win, "align").click()
-        line = ctrl.interactive.current_line_pick("a")
-        assert line is not None
-        stage_button(win, "sample").click()
-        assert not dialogs.calls
-        assert isinstance(editor(win), FindPointsWidget)
-        sampled = ctrl.interactive.current_twotone_pick("a")
-        assert sampled is not None
-
-        stage_button(win, "align").click()
-        assert len(dialogs.calls) == 1
-        assert ctrl.interactive.current_twotone_pick("a") is sampled
-        assert isinstance(editor(win), FindPointsWidget)
-        stage_button(win, "align").click()
-        assert len(dialogs.calls) == 2
-        assert isinstance(editor(win), LinePickerWidget)
-        assert ctrl.interactive.current_line_pick("a") is line
-        assert ctrl.state.get_spectrum("a").point_count == 3
-    finally:
-        win.close()
-        win.deleteLater()
-        qapp.processEvents()
-
-
-def test_empty_finish_advances_preview_and_reselect_can_finish_again(
-    qapp, twotone_controller
-):
-    from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import (
-        ResultPreviewWidget,
-    )
-
-    ctrl = twotone_controller
-    name = "two"
-    win = MainWindow(ctrl)
-    win.show()
-    driver = ComponentDriver(win)
-    caption = f"{name} — TwoTone · sampled · 0 pts"
-    try:
-        driver.click(object_name=_SAMPLE)
-        for attempt in range(2):
-            shown = editor(win)
-            context = ctrl.interactive.current_twotone_pick()
-            assert context is not None
-            context.plugin.erase_all.execute(context.session, None)
-            finish = picker_button(shown, "finish")
-            qt_until(finish.isEnabled, label="latest TwoTone preview")
-            finish.click()
-            entry = ctrl.state.spectrums[name]
-            assert entry.points_completed and entry.point_count == 0
-            preview = editor(win)
-            assert isinstance(preview, ResultPreviewWidget)
-            assert driver.observe(object_name=SPECTRUM_CHOICE).text == caption
-            if attempt == 0:
-                stage_button(win, "sample").click()
-                assert ctrl.state.spectrums[name].points_completed
-                assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
-                    f"{caption} · sample draft"
-                )
-                assert not isinstance(editor(win), ResultPreviewWidget)
-    finally:
-        win.close()
-        win.deleteLater()
-        qapp.processEvents()
-
-
 def test_remove_focuses_next_spectrum(window, ctrl, spectrum_hdf5, tmp_path):
     filepath, *_ = spectrum_hdf5
     a = ctrl.load_spectrum(filepath, "OneTone", "bias")
-    # Load a second source so there are two drafts to switch between.
+    # Load a second source so removal can move focus to it.
     import shutil
 
     second_path = str(tmp_path / "other.hdf5")

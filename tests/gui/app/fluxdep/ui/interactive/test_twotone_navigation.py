@@ -33,7 +33,12 @@ def picker(shown_picker: ComponentDriver) -> ComponentDriver:
 
 
 def _ready(picker: ComponentDriver) -> None:
-    qt_until(lambda: picker.observe("Finish").enabled, label="J3 projection")
+    qt_until(
+        lambda: picker.observe(object_name="fluxdep.picker.status").text.startswith(
+            "Points:"
+        ),
+        label="J3 projection",
+    )
 
 
 def _spectrum(picker: ComponentDriver) -> PlotAxesObservation:

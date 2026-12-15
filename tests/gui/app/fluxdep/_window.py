@@ -139,7 +139,7 @@ def stage_button(root: QWidget, stage: SpectrumStage) -> QPushButton:
 
 
 def stage_status(root: QWidget, stage: SpectrumStage) -> str:
-    """The status a Spectra stage button shows: open, done, draft or locked."""
+    """Return the status projected by a Spectra stage button."""
     status = stage_button(root, stage).property("stage_status")
     assert isinstance(status, str), f"stage {stage!r} shows no status"
     return status
@@ -165,7 +165,7 @@ def fit_stage_button(root: QWidget, stage: FitStage) -> QPushButton:
 
 
 def fit_stage_status(root: QWidget, stage: FitStage) -> str:
-    """The status a Fit stage button shows: open, done, draft or locked."""
+    """Return the status projected by a Fit stage button."""
     status = fit_stage_button(root, stage).property("stage_status")
     assert isinstance(status, str), f"Fit stage {stage!r} shows no status"
     return status

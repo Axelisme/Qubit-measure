@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Literal
@@ -39,7 +40,6 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     EventBus,
     InteractiveChangedPayload,
     InteractiveKind,
-    SpectrumAddedPayload,
     SpectrumChangedPayload,
     SpectrumRemovedPayload,
 )
@@ -55,7 +55,9 @@ from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputEr
 from zcu_tools.gui.interactive.flux_pick import SharedFluxPickPlugin
 from zcu_tools.gui.interactive.plugin import BackgroundSubmitter
 from zcu_tools.gui.interactive.session import Session
-from zcu_tools.gui.session.ports import OwnerScheduler
+from zcu_tools.gui.session.ports import BackgroundError, OwnerScheduler
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,25 +177,38 @@ class ActiveInteractiveContext:
 
 
 @dataclass(frozen=True, slots=True)
-class PublicationReceipt[T]:
-    """The accepted TwoTone result and downstream invalidations from Finish.
+class PageStatus:
+    """J3 publication status for one spectrum.
 
-    result is detached from State. invalidated lists the labels captured before
-    Controller emitted the publication fact. Publication failures raise.
+    computing means the newest point calculation has not settled.
+    unpublished_reason is the last failed attempt's message, or None.
     """
 
-    result: T
-    invalidated: list[str]
+    computing: bool = False
+    unpublished_reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _TwoToneJob:
+    """Requested point inputs, also used to identify the current delivery."""
+
+    state: TwoTonePickState
+    status: PageStatus
+
+
+def _same_point_inputs(first: TwoTonePickState, second: TwoTonePickState) -> bool:
+    return first.params == second.params and np.array_equal(first.mask, second.mask)
 
 
 @dataclass(frozen=True, slots=True)
 class FluxDepInteractivePorts:
     """Runtime collaborators for app-owned picking and joint-cloud selection.
 
-    background delivers computation on the owner loop; None rejects auto-align.
+    background delivers computation on the owner loop; None rejects background work.
     publish_alignment receives spectrum name and native device half/integer lines.
     link_alignment receives target name and the independent spectrum it will follow.
     publish_points receives name, native device/GHz arrays and the page snapshot.
+    publish_page_state writes brush changes without updating points or versions.
     PointsService owns native coordinate sorting. cross_selection_inputs queries the current grids,
     points and bounds, without plot backgrounds. publish_selection receives
     raw-grid masks by name and the normalized distance; Controller owns its
@@ -212,6 +227,7 @@ class FluxDepInteractivePorts:
         ],
         list[str],
     ]
+    publish_page_state: Callable[[str, OneTonePickState | TwoTonePickState], None]
     cross_selection_inputs: Callable[[], CrossSelectionInputs]
     publish_selection: Callable[[Mapping[str, NDArray[np.bool_]], float], list[str]]
 
@@ -219,10 +235,10 @@ class FluxDepInteractivePorts:
 class FluxDepInteractiveOwner:
     """Own live Align and Sample contexts per spectrum and one global Filter.
 
-    Align, OneTone and Filter publish edits without closing their sessions.
-    Their selections and Undo survive presentation changes and other publications.
-    TwoTone still publishes through Finish and retires on a spectrum change or
-    a switch to Align. Removing a spectrum retires its contexts; dispose closes all.
+    Edits publish without closing their sessions. Selections and Undo survive
+    presentation changes and other publications. TwoTone publishes only the
+    latest background result. Removing a spectrum retires its contexts;
+    dispose closes all.
     """
 
     def __init__(
@@ -249,6 +265,8 @@ class FluxDepInteractiveOwner:
         self._link_alignment = ports.link_alignment
         self._selecting_line_source: set[str] = set()
         self._publish_points = ports.publish_points
+        self._publish_page_state = ports.publish_page_state
+        self._twotone_jobs: dict[str, _TwoToneJob] = {}
         self._cross_selection_inputs = ports.cross_selection_inputs
         self._publish_selection = ports.publish_selection
         self._contexts: dict[tuple[str, InteractiveKind], ActiveInteractiveContext] = {}
@@ -264,15 +282,11 @@ class FluxDepInteractiveOwner:
             bus.subscribe(
                 ActiveSpectrumChangedPayload, self._on_active_changed
             ).unsubscribe,
-            bus.subscribe(SpectrumAddedPayload, self._on_spectrum_changed).unsubscribe,
             bus.subscribe(
-                SpectrumRemovedPayload, self._on_spectrum_changed
+                SpectrumRemovedPayload, self._on_spectrum_removed
             ).unsubscribe,
             bus.subscribe(
                 SpectrumChangedPayload, self._sync_published_lines
-            ).unsubscribe,
-            bus.subscribe(
-                SpectrumChangedPayload, self._on_spectrum_changed
             ).unsubscribe,
         )
 
@@ -386,7 +400,9 @@ class FluxDepInteractiveOwner:
 
             subscriptions = [context.session.subscribe(onetone_committed)]
         else:
-            subscriptions = [context.session.subscribe(lambda: self._updated(active))]
+            subscriptions = [
+                context.session.subscribe(lambda: self._publish_twotone(context))
+            ]
         self._context_subscriptions[active.context_id] = tuple(subscriptions)
         self._emit_interactive(active, "opened")
 
@@ -444,21 +460,15 @@ class FluxDepInteractiveOwner:
         )
 
     def _on_active_changed(self, _event: ActiveSpectrumChangedPayload) -> None:
-        # Only the displayed picker changes; all draft identities remain live.
+        # Only the displayed picker changes; all context identities remain live.
         self._view_selection = False
 
-    def _on_spectrum_changed(
-        self,
-        event: SpectrumAddedPayload | SpectrumRemovedPayload | SpectrumChangedPayload,
-    ) -> None:
-        if isinstance(event, SpectrumRemovedPayload):
-            self._twotone_inputs.pop(event.name, None)
-            self._selection_backgrounds.pop(event.name, None)
-            for kind in ("line", "onetone", "twotone"):
-                self._retire_spectrum_context(event.name, kind)
-            self._forget_selection_region(event.name)
-        else:
-            self._retire_spectrum_context(event.name, "twotone")
+    def _on_spectrum_removed(self, event: SpectrumRemovedPayload) -> None:
+        self._twotone_inputs.pop(event.name, None)
+        self._selection_backgrounds.pop(event.name, None)
+        for kind in ("line", "onetone", "twotone"):
+            self._retire_spectrum_context(event.name, kind)
+        self._forget_selection_region(event.name)
 
     def _forget_selection_region(self, name: str) -> None:
         context = self.current_cross_selection()
@@ -488,10 +498,7 @@ class FluxDepInteractiveOwner:
         them to State with no source. Reusing a context or opening an already
         aligned spectrum does not publish. OneTone fixes magnitude_only to True.
         InvalidInputError rejects unknown names. FailedPreconditionError rejects
-        a disposed owner. Reentrant retirement that changes
-        context or spectrum/selection publications, or disposes the
-        owner raises FailedPreconditionError and keeps the callback's result.
-        RuntimeError rejects off-owner use.
+        a disposed owner. RuntimeError rejects off-owner use.
         """
         self._require_owner()
         if self._disposed:
@@ -500,8 +507,6 @@ class FluxDepInteractiveOwner:
             raise InvalidInputError(f"unknown spectrum {name!r}")
         checkpoint = self._capture_begin_checkpoint()
         current = self.current_line_pick(name)
-        self._check_begin_checkpoint(checkpoint)
-        self._retire_spectrum_context(name, "twotone")
         self._check_begin_checkpoint(checkpoint)
         if current is not None:
             self._displayed[name] = "line"
@@ -582,8 +587,8 @@ class FluxDepInteractiveOwner:
         """Open/reuse sampling for the named spectrum, using its published type.
 
         Unknown names raise InvalidInputError. A disposed owner raises
-        FailedPreconditionError. Neither picker requires alignment. Only OneTone
-        writes to State on open, and only if no points result has been published.
+        FailedPreconditionError. Neither picker requires alignment. Without a
+        published result, OneTone publishes inline and TwoTone starts a job.
         Return its actual OneTone/TwoTone context, retaining the same lifetime,
         replacement and owner-thread rules as the explicit picker entry points.
         """
@@ -654,9 +659,9 @@ class FluxDepInteractiveOwner:
         """Reuse a named TwoTone context or open native point picking.
 
         Unknown name raises InvalidInputError. Wrong type or a disposed owner
-        raises FailedPreconditionError. Opening does not publish to State. The
-        draft has its own session and does not close Align input. Off-owner use
-        raises RuntimeError; invalid raw data raises ValueError.
+        raises FailedPreconditionError. On first open without a result, launch
+        background publication. Reopening retains the same session and Undo.
+        Off-owner use raises RuntimeError; invalid raw data raises ValueError.
         """
         self._require_owner()
         if self._disposed:
@@ -683,15 +688,19 @@ class FluxDepInteractiveOwner:
                 )
             )
             self._twotone_inputs[name] = inputs
-        plugin = TwoTonePickPlugin(inputs)
+        plugin = TwoTonePickPlugin(inputs, page_state=entry.twotone_state)
+        if self._background is not None:
+            plugin.bind_background(self._background)
         context = TwoTonePickContext(name, plugin, plugin.open(self._owner))
         self._install_context(context)
+        if not entry.points_completed and self.current_twotone_pick(name) is context:
+            self._publish_twotone(context)
         return context
 
     def current_twotone_pick(
         self, name: str | None = None
     ) -> TwoTonePickContext | None:
-        """Read an open TwoTone draft; omitted name follows the displayed picker."""
+        """Read an open TwoTone context; omitted name follows the displayed picker."""
         self._require_owner()
         active = (
             self.inspect() if name is None else self._inspect_spectrum(name, "twotone")
@@ -702,32 +711,111 @@ class FluxDepInteractiveOwner:
             else None
         )
 
-    def finish_twotone_pick(
-        self, name: str | None = None
-    ) -> PublicationReceipt[TwoTonePickResult]:
-        """Compute latest committed points, close input and publish through PointsService.
-
-        name addresses a literal spectrum; omission reads the displayed draft.
-        Missing context raises FailedPreconditionError. Validation failure keeps
-        context editable. Clear context before publication; publication failure
-        remains terminal. Return a PublicationReceipt with the accepted numeric
-        result and Controller's pre-emit invalidated labels. Never use a widget's
-        pending or cached preview.
-        """
+    def page_status(self, name: str) -> PageStatus:
+        """Read J3 status by literal spectrum name on the owner loop; absent is idle."""
         self._require_owner()
-        context = self.current_twotone_pick(name)
-        if context is None:
-            raise FailedPreconditionError("no active two-tone picker")
+        job = self._twotone_jobs.get(name)
+        return job.status if job is not None else PageStatus()
+
+    def computing(self) -> bool:
+        """Report whether any spectrum awaits its latest J3 calculation."""
+        self._require_owner()
+        return any(job.status.computing for job in self._twotone_jobs.values())
+
+    def _publish_twotone(self, context: TwoTonePickContext) -> None:
+        name = context.spectrum_name
+        active = self._contexts[(name, "twotone")]
         snapshot = context.session.snapshot()
-        context.plugin.can_finish(snapshot)
-        try:
-            result = context.plugin.finish(context.session)
-        finally:
-            self._retire_spectrum_context(context.spectrum_name, "twotone")
-        invalidated = self._publish_points(
-            context.spectrum_name, result.dev_values, result.freqs, snapshot
+        entry = self._state.get_spectrum(name)
+        published = entry.twotone_state
+        if published is None and entry.points_completed:
+            # A restored checkpoint has points but does not store picker state.
+            published = context.plugin.seed
+        matches_published = published is not None and _same_point_inputs(
+            snapshot, published
         )
-        return PublicationReceipt(result, invalidated)
+        job = self._twotone_jobs.get(name)
+        if not matches_published and (
+            job is None or not _same_point_inputs(job.state, snapshot)
+        ):
+            self._start_twotone(active, context, snapshot)
+            return
+
+        # A matching calculation keeps its point inputs. Only the tools can
+        # change here; a restored result may not have tool settings yet.
+        try:
+            if published is not None and (snapshot.width, snapshot.mode) != (
+                published.width,
+                published.mode,
+            ):
+                self._publish_page_state(
+                    name, replace(published, width=snapshot.width, mode=snapshot.mode)
+                )
+        except Exception as exc:
+            logger.exception("TwoTone brush publication failed for %s", name)
+            self._twotone_failed(active, snapshot, exc)
+            return
+        if matches_published and self._twotone_jobs.pop(name, None) is not None:
+            self._updated(active)
+
+    def _start_twotone(
+        self,
+        active: ActiveInteractiveContext,
+        context: TwoTonePickContext,
+        snapshot: TwoTonePickState,
+    ) -> None:
+        name = context.spectrum_name
+        job = _TwoToneJob(
+            snapshot, PageStatus(True, self.page_status(name).unpublished_reason)
+        )
+        self._twotone_jobs[name] = job
+        self._updated(active)
+        if self._twotone_jobs.get(name) is not job:
+            return
+
+        def failed(exc: BackgroundError) -> None:
+            self._require_owner()
+            if self._twotone_jobs.get(name) is job:
+                self._twotone_failed(active, snapshot, exc)
+
+        def done(result: object) -> None:
+            self._require_owner()
+            if self._twotone_jobs.get(name) is not job:
+                return
+            try:
+                if not isinstance(result, TwoTonePickResult):
+                    raise TypeError("TwoTone background returned an invalid result")
+                # Any tool-only commits retain these point inputs.
+                latest = context.session.snapshot()
+                self._publish_points(name, result.dev_values, result.freqs, latest)
+            except Exception as exc:
+                logger.exception("TwoTone point publication failed for %s", name)
+                failed(exc)
+                return
+            if self._twotone_jobs.get(name) is job:
+                self._twotone_jobs.pop(name)
+                self._updated(active)
+
+        build = context.plugin.build_result
+        try:
+            context.plugin.run_background(lambda: build(snapshot), done, failed)
+        except Exception as exc:
+            logger.exception("TwoTone background submission failed for %s", name)
+            failed(exc)
+
+    def _twotone_failed(
+        self,
+        active: ActiveInteractiveContext,
+        snapshot: TwoTonePickState,
+        exc: BackgroundError,
+    ) -> None:
+        name = active.spectrum_name
+        if name is None:
+            raise RuntimeError("TwoTone publication requires a spectrum")
+        self._twotone_jobs[name] = _TwoToneJob(
+            snapshot, PageStatus(unpublished_reason=str(exc) or type(exc).__name__)
+        )
+        self._updated(active)
 
     def begin_cross_selection(self) -> CrossSelectionContext:
         """Open the live Filter and publish full masks for spectra missing one.
@@ -830,6 +918,8 @@ class FluxDepInteractiveOwner:
             self._publish_selection(regions, state.min_distance)
 
     def _retire_spectrum_context(self, name: str, kind: InteractiveKind) -> None:
+        if kind == "twotone":
+            self._twotone_jobs.pop(name, None)
         active = self._contexts.pop((name, kind), None)
         if active is not None:
             if self._displayed.get(name) == kind:

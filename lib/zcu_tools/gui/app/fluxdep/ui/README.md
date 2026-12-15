@@ -10,12 +10,12 @@
 進入 Filter 時，`FilterStage` 開啟共用的選區 editor。有點的譜都對齊後才能打開。開啟時為缺少遮罩的譜發布全選，全部有遮罩就解鎖 Search。Operation 預設 Erase；Perform on all 依模式選取或擦除所有格點，Clear 一律擦除。拖曳 Min distance 時只預覽，放開時提交；鍵盤改值立即提交。放開筆刷、操作整個選區或 Undo 也立即提交。遮罩與距離不變就不重發。改筆刷寬度、模式、Show changes 或視野不使 fit 過期。
 
 `interactive/` 擁有定線、OneTone、TwoTone 與預覽的 Qt widgets 和 canvas。
-Align 的控制欄最上方是 **Alignment source:**。改選來源時套用該譜的線，只有線改變才記一步 Undo。重選目前的來源不發布。選 **None** 會停止跟隨，線不動。放開拖曳、Swap Lines、Auto Align 完成或 Undo 會提交；線變了才停止跟隨。Conjugate Line 和 Magnitude only 不會停掉跟隨。OneTone 的 Threshold 滑桿在拖曳中只預覽，放開時才提交；鍵盤改值或 Undo 則立即提交。Widget 連接 `FluxDepInteractiveOwner` 的 Session。重開已有結果的頁面不發布。切譜或切頁保留 Align、OneTone 與 Filter 的 Session、Undo 和視野。Magnitude only 與 Show changes 也保留在記憶體，不寫進採點存檔。
+Align 的控制欄最上方是 **Alignment source:**。改選來源時套用該譜的線，只有線改變才記一步 Undo。重選目前的來源不發布。選 **None** 會停止跟隨，線不動。放開拖曳、Swap Lines、Auto Align 完成或 Undo 會提交；線變了才停止跟隨。Conjugate Line 和 Magnitude only 不會停掉跟隨。OneTone 的 Threshold 滑桿在拖曳中只預覽，放開時才提交；鍵盤改值或 Undo 則立即提交。Widget 連接 `FluxDepInteractiveOwner` 的 Session。重開已有結果的頁面不發布。切譜或切頁保留 Align、OneTone、TwoTone 與 Filter 的 Session、Undo 和視野。Magnitude only 與 Show changes 也保留在記憶體，不寫進採點存檔。
 Owner 與完整 pipeline 見 [fluxdep README](../README.md#architecture-and-owners)。
 
 ## TwoTone 採點工具
 
-J3 開啟時先在 Display 頁用 |z| 畫合併點。要判斷點是從哪裡來的，切到 Source 1 或 Source 2，只看該來源自己的點。只想檢查背景時，切到不畫點的 Signal。按 1–4 或點 Detection 分頁切換；Signal 和 Display 共用背景，可按 V 或點按鈕在 Mag、|z|、S 之間循環。
+J3 第一次開啟時在 Display 頁用 |z| 畫合併點。要判斷點是從哪裡來的，切到 Source 1 或 Source 2，只看該來源自己的點。只想檢查背景時，切到不畫點的 Signal。按 1–4 或點 Detection 分頁切換；Signal 和 Display 共用背景，可按 V 或點按鈕在 Mag、|z|、S 之間循環。
 
 | 頁面 | 會用到的結果 |
 | --- | --- |
@@ -42,11 +42,11 @@ Mag、|z|、S 各自保留灰階範圍，改門檻或突出度不重設灰階。
 
 ### 修點、檢查與發布
 
-選區只篩選畫面上的點，不重跑偵測或補回合併淘汰的點。開啟時整張譜都選取，筆刷預設為 Erase（E，紅色實心圓）；Select（S）用藍色空心環。拖曳會讓筆畫內的點立即消失或出現，放開才提交一步 Undo。兩個來源共用選區。切到 Signal 或改用導覽工具會放棄未提交的筆畫。Signal 不畫點，也停用 Erase、Select 和 Width。
+拖曳中的選區只篩選畫面上的點，不重跑偵測或補回合併淘汰的點。開啟時整張譜都選取，筆刷預設為 Erase（E，紅色實心圓）；Select（S）用藍色空心環。拖曳會讓筆畫內的點立即消失或出現，放開才提交一步 Undo。兩個來源共用選區。切到 Signal 或改用導覽工具會放棄未提交的筆畫。Signal 不畫點，也停用 Erase、Select 和 Width。
 
-用滑桿、Ctrl＋滾輪、`[` 或 `]` 改筆刷寬度，Width 旁顯示半徑對應的 MHz。Erase all 清空選區，Restore all 選取整張譜，不受筆刷模式影響。Undo（Ctrl+Z）還原最近一次選區或參數提交。按住譜圖右鍵可暫時隱藏點，放開後恢復；GUI 譜圖不加標題和圖例，Notebook 保留。
+用滑桿、Ctrl＋滾輪、`[` 或 `]` 改筆刷寬度，Width 旁顯示半徑對應的 MHz。拖曳滑桿只預覽，放開提交。鍵盤與滾輪立即提交。Erase all 清空選區，Restore all 選取整張譜，不受筆刷模式影響。Undo（Ctrl+Z）還原最近一次選區或參數提交。按住譜圖右鍵可暫時隱藏點，放開後恢復；GUI 譜圖不加標題和圖例，Notebook 保留。
 
-底部顯示當前頁的可見點和隱藏點數，以及擦除格數。來源統計包含門檻、突出度與雜訊水準。Erased area 疊出擦除格；關閉 Origin 則將選區外的底圖留白。兩者都不改選區。等當前頁結果時，狀態顯示 Calculating，Finish 停用，譜圖不畫過期的點，但可以沿用上一次的背景。Finish 可按時，主執行緒仍會同步補齊尚缺的段，再按最新提交的參數和選區發布合併後的點。它不等待其他頁的預覽，也不採用未提交的筆畫。若要先看將發布的點，切到 Display 並保持兩個來源都顯示。
+底部顯示當前頁的可見點和隱藏點數，以及擦除格數。來源統計包含門檻、突出度與雜訊水準。Erased area 疊出擦除格；關閉 Origin 則將選區外的底圖留白。兩者都不改選區。等當前分頁的預覽時，頁底顯示 Calculating，譜圖不畫過期的點，但可沿用上一次的背景。如果要同時看兩個來源的合併點，切到 Display 並打開兩個來源開關。
 
 ### 導覽與控制項
 
@@ -64,7 +64,7 @@ J3 具名控制項的 objectName 都以 `fluxdep.picker.` 開頭：
 | 背景切換 | `signal_background_mag`、`signal_background_z`、`signal_background_s`、`display_background_mag`、`display_background_z`、`display_background_s` |
 | 直方圖 | `signal_histogram`、`source1_histogram`、`source2_histogram`、`display_histogram` |
 | Display | `show_source1`、`show_source2`、`gray_lower`、`gray_upper` |
-| 底部 | `status`、`show_erased`、`show_origin`、`finish` |
+| 底部 | `status`、`show_erased`、`show_origin` |
 
 ## 命令、結果與拆除
 
@@ -74,24 +74,17 @@ J3 具名控制項的 objectName 都以 `fluxdep.picker.` 開頭：
 Entry／component 選擇使用 [analysis_project](../../analysis_project/README.md)，不接 Measure 的硬體或 tab owners。
 
 UI 回呼與訂閱經 LifetimeScope 登記，替換 editor 前先關閉它的 scope。
-Window 關閉時 dispose interactive contexts 並 quiesce runner，單純 detach view 不終止 Session。
+替換 J3 editor 時，先解除 Session 訂閱、停止防抖計時，再移除 widget。已送出的預覽由 app runner 跑完，晚到的結果不碰已拆除的畫面。互動 runner 排空後主窗才能釋放它。
 跨 app 的 owner 分界見 [ADR-0067](../../../../../../docs/adr/0067-gui-application.md)。
 
 ## 決策
 
-### J3 只為當前頁或 Finish 補算
+### J3 分開計算當前預覽與發布結果
 
-**規則。** 預覽只在顯示中的頁需要某一段時才算這一段。每個來源頁只畫該來源的點，Source 2 畫合併前的候選點，因此不用等來源 1。Display 畫合併後的點；Finish 在主執行緒同步補算缺的段，再用選區篩選並發布合併點。等待來源的新結果時停用 NFA 和門檻欄位，以免用舊檢定數換算。
+**規則。** 當前分頁的預覽只補它缺的段。每個來源頁只畫該來源合併前的候選點，不用等合併。該來源的新檢定數回來前停用 NFA 和門檻欄，避免拿舊檢定數換算。
 
-**例子。** 在 Source 2 改斜率上限時，先等新 S 和候選點；NFA 與門檻欄在等待時不能改。切到 Display 才補算合併。若從已就緒的 Source 2 頁直接按 Finish，主執行緒會同步補算合併所缺的結果。
+**發布。** 每次會改點的提交另送一個完整偵測工作。它使用提交的參數及選區，經 app runner 執行。owner loop 收到最新結果才發布，不在主執行緒重算。等待期間 Sample 顯示 computing，階段按鈕、譜選單和兩個 Export 停用。最新工作失敗時 Sample 顯示 unpublished，tooltip 列出原因。原有採點、選區遮罩和 fit 保持原樣。
 
-**邊界。** 這是 J3 的長期規則。背景 worker 負責預覽，不負責發布。若 Finish 補算的等待需要和編輯並行，先重新裁定待發布狀態下哪些操作可用。
+**例子。** 在 Source 2 改斜率上限後，當前頁只等新 S 和候選點。完整偵測一結束就發布，無須進 Display。離開 J3 再回來只重新顯示預覽，不重新發布。
 
-**否決的選項。**
-
-- 改參數後即使只看 Signal / |z|，也重算兩個來源與合併，會多算 3 個當前頁不用的主要段。
-- 在 Source 2 畫合併後的點，會為單一來源多算來源 1 和合併兩段，調來源 1 也會改變 Source 2 頁的點。
-- 把同步 Finish 改成背景工作，要改發布介面並另訂等待時的編輯規則；在已看過同一組參數的 Display 後，補算的主要段數是 0。
-- 等待時讓門檻先用舊檢定數換算，提交的 NFA 可能不對；另加公開換算介面只為了讓欄位在數百毫秒的等待期間仍可編輯。
-
-**依據。** 使用者 2026-12-13 裁定分段重算與來源頁畫法；使用者 2026-12-14 裁定 Finish 保持同步並覆核欄位停用。見[逐 trace 白化與分段快取](../../../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#哪些結果該隨頁面計算)。
+分段偵測的設計見[逐 trace 白化與分段快取](../../../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#哪些結果該隨頁面計算)。

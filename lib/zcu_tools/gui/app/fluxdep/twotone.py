@@ -49,17 +49,23 @@ class TwoTonePickPlugin(PluginDefinition[TwoTonePickState, TwoTonePickResult]):
         inputs: TwoToneInputs,
         params: TwoToneDetectorParams | None = None,
         brush_width: float = 0.05,
+        *,
+        page_state: TwoTonePickState | None = None,
     ) -> None:
         """Capture one spectrum and seed the picker with params and brush radius.
 
-        Pass params to override the spectrum's default detector settings.
-        The width is a normalized radius. An invalid width or detector setting
-        raises ValueError. Finish uses the input's detector cache and closes input after
-        returning sorted native points.
+        Pass page_state to reopen a published mask, settings and brush; it
+        supersedes params and brush_width. Otherwise params overrides the
+        detector defaults and brush_width is a normalized radius. An invalid
+        mask, width or detector setting raises ValueError.
         """
         defaults = default_twotone_params(inputs)
-        seed = make_twotone_state(
-            inputs, params=defaults if params is None else params, width=brush_width
+        seed = (
+            make_twotone_state(
+                inputs, params=defaults if params is None else params, width=brush_width
+            )
+            if page_state is None
+            else set_twotone_settings(inputs, page_state, page_state.params)
         )
 
         settings: Action[TwoTonePickState, TwoToneDetectorParams] = Action(
