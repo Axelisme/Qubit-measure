@@ -10,7 +10,7 @@ Program 從 `soccfg` 取出 tProc 及已宣告 generator、ADC 用到的時鐘�
 
 [ADR-0083 的 compiled frontend](0083-program-macros-and-timelines.md) 用同一時基建立 request；消費端不從浮點微秒重組時間。新增未用在既有事件上的異質時鐘通道，可以改變 tick 大小，但不能改變既有事件的物理時間或 I/Q。測試手建 request 也要落在格點上。Planner 從 request 取得時基，template 不另存一份；會受時基影響的 plan 與 preparation 快取把它納入 key。
 
-物理模組在整數域組好 ADC 網格，再透過 `TimeBase.ns` 一次捨入成 ns。[模擬取數的數值契約](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)說明精確範圍、drive 與 readout 的換算差異，以及為何 FTF 的快磁通格點不應用到一般 pulse。物理量的單位見 [ADR-0071〈共用單位契約〉](0071-coherence-units.md)。
+物理模組在整數域組好 ADC 網格，再透過 `TimeBase.ns` 一次捨入成 ns。[`TimeBase`](../../lib/zcu_tools/simulate/boundary.py) 定義精確範圍與超界行為；[模擬取數的數值契約](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)說明 drive 與 readout 如何保留原編譯格點。FTF 的 2 ns 是[快磁通的局部數值格點](../../lib/zcu_tools/simulators/ftf/environment/README.md#flux-pulses)，不是一般 pulse 的量化規則。物理量的單位見 [ADR-0071〈共用單位契約〉](0071-coherence-units.md)。
 
 **依據。** 使用者 2026-10-31 裁定採用整數 request。這項裁定改時間表示，不改 DDS 相位或 ADC 首樣點等物理模型。
 

@@ -100,8 +100,8 @@ Agent 的持久檔入口、資料欄位路徑與 GUI 草稿分別見 ADR-0075 �
 
 ## Analysis / Simulation / Waveform
 
-原則：演算法參數有更好的證據就換；模擬器參數只為測試目標調整，結果須標明假設，見[演算法參數看證據，模擬器參數看測試目標](draft/simulation-environments.md#演算法參數看證據模擬器參數看測試目標)。
-原則：模型設定只接受等向接收雜訊的單一 PSD，見[等向接收雜訊](draft/simulation-environments.md#等向接收雜訊)。
+原則：演算法參數有更好的證據就換；模擬器參數只為測試目標調整，結果須標明假設，見 [ADR-0086〈演算法參數看證據，模擬器參數看測試目標〉](0086-simulator-charter.md#演算法參數看證據模擬器參數看測試目標)。
+原則：模型設定只接受等向接收雜訊的單一 PSD，見 [ADR-0094](0094-simulation-readout.md) 的〈ADC plan〉。
 原則：family 的完整序列最終精度合格就只比耗時，刪除前先補同型態長序列證據，見 [ADR-0078](0078-evolution-module-boundary.md#family-去留合格只比耗時)。
 原則：模擬器分層測試，不做 e2e 測試。只允許一支量手選場景的整實驗 Run 牆鐘工具，kernel／family 比較仍只量 `routing.evolve`，見 [ADR-0078](0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e)。
 原則：掃描格點及有 acquire 的逐次評估，模擬核心耗時平均不超過 0.1 秒。無軸 shots 仍用整次 180 秒，外推另報，見 [ADR-0078〈模擬器速度目標〉](0078-evolution-module-boundary.md#模擬器速度目標)。
@@ -120,18 +120,19 @@ Agent 的持久檔入口、資料欄位路徑與 GUI 草稿分別見 ADR-0075 �
 原則：kernel 的量測場景只有一段，重複就是同一段接 N 次，見 [ADR-0078](0078-evolution-module-boundary.md#每個-kernel-的量測場景只有一段)。
 原則：場景照約化參數軸宣告覆蓋，不為個別實驗加專屬場景，見 [ADR-0078](0078-evolution-module-boundary.md#場景覆蓋靠約化的參數空間)。
 原則：family Pareto 的預設集合是長期共用的特徵場景庫，每列用物理量宣告、照物理覆蓋選列，數值檔進 git，見 [ADR-0078](0078-evolution-module-boundary.md#pareto-預設集合是共用特徵場景庫)。
-原則：量測 agent 以量測取得初值與裁定；模擬器真值只在使用者為 debug 明確授權時讀，數字記為 debug 對照，見 [模擬環境草稿](draft/simulation-environments.md#固定訊號契約與重現)。
+原則：量測 agent 以量測取得初值與裁定；模擬器真值只在使用者為 debug 明確授權時讀，數字記為 debug 對照，見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)。
 原則：ADC 擁有 `t−τ` 的 ADC 時間至裝置時間的換算；planner 逐窗以裝置時間和 block interval 配對，最後相交 block 為 owner。grid 與投影時間不移動。同 ADC、同 owner 的有場事件使用各窗交集 blocks 的 pulse 聯集（designer 代裁，使用者未覆核），見 [ADR-0078](0078-evolution-module-boundary.md#ftf-讀出窗依裝置時間配對)。
-原則：FTF Stop 採合作式檢查點，正常參數下以相鄰檢查區段 5 秒內作放點依據，不設硬上限或延遲 gate，見 [ADR-0078](0078-evolution-module-boundary.md#ftf-stop-用合作式檢查點設計上-5-秒內)。
+原則：FTF Stop 採合作式檢查點，正常參數下以相鄰檢查區段 5 秒內作放點依據，不設硬上限或延遲 gate，見 [ADR-0097〈FTF Stop 用合作式檢查點，設計上 5 秒內〉](0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)。
 原則（designer 代裁，使用者未覆核）：FTF 只有在當輪需要 raw 時才借用取消查詢；SoC 驗證 raw 並通過最後查詢後才入帳、發佈和前移輪次，見 [ADR-0078](0078-evolution-module-boundary.md#integrated-raw-由環境生成介面由-program-擁有)與 [ADR-0083](0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。
 
-- [0085 — 實驗數值工具的 fitting owner](0085-numerical-fitting-owners.md)：六組純數值工具由 fitting 持有，lab 保留選資料、herald、維度換算、live 與畫圖。
+- [0085 — 共用擬合數值的 owner](0085-numerical-fitting-owners.md)：fitting 持有共用數值工具與 RB 的 seed 間統計，lab 選資料、換算實驗指標及畫圖。
 
 - [0071 — Coherence 頻率與時間單位](0071-coherence-units.md)：頻率、時間、loss parameters 與 lifetime 的單位和換算契約。
 - [0078 — Evolution 黑盒邊界與算法內聚](0078-evolution-module-boundary.md)：Evolution 的 dispatch／kernel 分工、公開黑箱、[數值 preparation 壽命與 FTF 探針例外](0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。局部選路見 [t6 只保留 direct](../../lib/zcu_tools/simulate/evolution/README.md#t6-只保留-direct)。
-- [0084 — 模擬 request 的公共整數時基](0084-simulation-integer-time-base.md)：公共有理數時基、整數 request 與 compiled frontend。固定測試數值見 [Mock clock example](../../lib/zcu_tools/program/v2/simulation/README.md#mock-clock-example)。
+- [0084 — 模擬 request 的整數時基](0084-simulation-integer-time-base.md)：從板卡時鐘建立公共 tick、換算物理時間，以及結算模擬 round 時長。
 
-- [0086 — 模擬器章程](0086-simulator-charter.md)：方法驗證、支援格、機制影響與成本門檻、共用耗散目標與變更流程。
+- [0086 — 模擬器的支援範圍與准入](0086-simulator-charter.md)：驗證量測方法、分環境判支援，以及機制的影響、成本和變更門檻。
+- [0097 — 模擬環境的組裝與每輪輸入](0097-simulation-environment.md)：Python 組裝與 preset、資源交接、workers、快照、FTF Stop 與診斷。
 
 改模擬器時的步驟見 [模擬器維護流程](../../lib/zcu_tools/simulate/maintenance.md)。
 
@@ -147,9 +148,7 @@ Agent 的持久檔入口、資料欄位路徑與 GUI 草稿分別見 ADR-0075 �
 
 ## Draft
 
-- [模擬器獨立成 package](draft/simulator-standalone-package.md)：使用者預計把模擬器拆成 `zcu_tools` 依賴的獨立 package；目前只做到封閉子模塊，拆分未排。
-
-- [模擬環境、FTF preset 與參數檔](draft/simulation-environments.md)：模擬環境與 FTF preset 的草稿及歷史驗證範圍，compiler owner 見 [[0083]]。
+- [模擬器獨立發佈](draft/simulator-standalone-package.md)：獨立 package 的依賴方向已確認，發佈方式與拆出範圍未決。
 - [共用耗散的遷移契約](draft/evolution-routing-and-bath.md)：尚未完成的共用 bath owner。現行選路與 guard 契約見 [[0078]]。
 - [GUI 訂閱端的事件收合](draft/remote-event-coalescing.md)：依 payload type 與 tab 的同 tick 收合，共用 coordinator 尚未落實。
 - [共用 shutdown 逾時與 quiescence](draft/shutdown-quiescence.md)：為何共用 driver 在逾時不應預設關窗，以及如何驗證無 handle 工作已清理。

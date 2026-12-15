@@ -83,7 +83,7 @@ uninstalls the SoC, which calls `close()`, then closes its drivers. See
 A backend that acquires resources visible outside the process, such as a child
 process, shared memory or an open file, registers its own finalizer at that
 owner instead of relying on `close()`. Builders remain responsible for cleanup
-before they return. See [ADR-0072](../../../docs/adr/0072-module-boundaries.md#獨立模擬的組裝與清理).
+before they return. See [ADR-0097〈獨立模擬的組裝與清理〉](../../../docs/adr/0097-simulation-environment.md#獨立模擬的組裝與清理).
 
 `zcu_tools.simulators.environment.white_noise(soccfg, *, std_adc, seed, routes)`
 uses independent Gaussian I/Q samples with standard deviation `std_adc` in ADC units.

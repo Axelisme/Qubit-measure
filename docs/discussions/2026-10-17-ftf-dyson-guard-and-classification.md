@@ -7,7 +7,7 @@ related:
   - docs/discussions/2026-10-18-shaped-period-and-gates.md
   - docs/discussions/2026-10-18-two-tone-floquet.md
   - docs/discussions/2026-10-16-ftf-simulation-speedup.md
-  - docs/adr/draft/simulation-environments.md
+  - docs/adr/0078-evolution-module-boundary.md
   - lib/zcu_tools/simulate/evolution/README.md
 basis:
   - "repo@11f28b048：FTF 分段引擎落地（含 Dyson 門檻）"

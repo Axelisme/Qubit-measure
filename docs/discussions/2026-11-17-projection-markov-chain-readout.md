@@ -4,7 +4,7 @@ status: active
 superseded_by: null
 related:
   - ../adr/0078-evolution-module-boundary.md
-  - ../adr/draft/simulation-environments.md
+  - ../adr/0094-simulation-readout.md
   - ../../lib/zcu_tools/simulate/adc/README.md
   - ../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md
   - ../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md

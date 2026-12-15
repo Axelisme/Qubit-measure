@@ -155,7 +155,7 @@
 
 - 2026-11-14 [Family 量表的單場景重量與摘要](2026-11-14-family-pareto-remeasurement.md)：資料入庫。參考解與完整結果留在共用本機儲存，每場景的一次量測摘要入庫；原單命令凍結流程後改為整批 cache-only。
 
-- 2026-10-13 [FTF 模擬量測環境與 preset 的早期選項（已取代）](2026-10-13-simulation-environment-ftf-preset.md)：原型。Conditional Ramsey 的 I/Q 支持繼續設計 FTF preset；草稿接替早期方案，查現行支援判準見 [ADR-0086](../adr/0086-simulator-charter.md)，各機制限制見[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)。
+- 2026-10-13 [FTF 模擬量測環境與 preset 的早期選項（已取代）](2026-10-13-simulation-environment-ftf-preset.md)：原型。Conditional Ramsey 的 I/Q 支持繼續設計 FTF preset；環境組裝由 [ADR-0097](../adr/0097-simulation-environment.md) 承接，現行支援判準見 [ADR-0086](../adr/0086-simulator-charter.md)，各機制限制見[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)。
 - 2026-10-15 [離線建庫與插值重用（已取代）](2026-10-15-offline-propagator-library.md)：重用。原擬離線建檔、runtime 載入插值，後改為 runtime 按需建立含耗散的分段傳播子。
 - 2026-10-16 [FTF 模擬加速：統計抽樣、分段分派與快取](2026-10-16-ftf-simulation-speedup.md)：演化與讀出。每點演化後統計抽樣，改用 runtime 分段分派和快取；同日用波次取代 ready queue。
 - 2026-10-17 [FTF 的 Dyson 分類成本與事後檢查](2026-10-17-ftf-dyson-guard-and-classification.md)：數值驗收。分類只做輕量判斷，apply 後偏差只記錄不重算；隔日由解析 B2 接替原分類提案。
