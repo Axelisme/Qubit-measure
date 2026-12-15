@@ -6,7 +6,7 @@ status: accepted
 
 ## 凍結數值輸入與參考解交接
 
-**規則。** `simulate.evolution` 持有凍結數值的 codec、身分與 reference I/O，只接顯式路徑。Tools 選場景、解讀 metadata 並管理量測與比較；`tests` 持有獨立 solver 和參考解 producer。Producer 依顯式的場景與 solver 對應寫檔，不猜、不在失敗時切換 solver。Consumer 整批查齊輸入與參考解後才建 policy 或 Engine，缺件就列出待補的身分，不自行重算。Full-L 參考解須用獨立、已核對相同物理且證明完整 density 收斂的 solver。缺參考解時，producer 若沒有支援凍結模型物理的 solver，就拒絕求解，不發佈結果。[Evolution 凍結數值介面](../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)列出容器欄位與單位、身分核對及拒絕條件；[Debug capture 的格式變更](../storage-format-history/2026-12-03-simulator-debug-physical-v3.md)說明 v3 如何與舊 capture 隔離。
+**規則。** `simulate.evolution` 持有凍結數值的 codec、身分與 reference I/O，只接顯式路徑。Tools 選場景、解讀 metadata 並管理量測與比較；`tests` 持有獨立 solver 和參考解 producer。Producer 依顯式的場景與 solver 對應寫檔，不猜、不在失敗時切換 solver。Consumer 整批查齊輸入與參考解後才建 policy 或 Engine，缺件就列出待補的身分，不自行重算。Full-L 參考解須用獨立、已核對相同物理且證明完整 density 收斂的 solver。缺參考解時，producer 若沒有支援凍結模型物理的 solver，就拒絕求解，不發佈結果。[Evolution 凍結數值介面](../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)列出容器欄位與單位、身分核對及拒絕條件；[舊 capture 的辨認與讀取](../storage-format-history/2026-12-03-simulator-debug-physical-v3.md)說明 v3 如何與舊 capture 隔離。
 
 凍結資料及參考解預設留在 worktree 共用快取，Git 釘名稱與身分。重建對不上 pin 就停止，不能用新資料冒充原比較。只有[共用特徵場景庫](#場景庫)的輸入數值入庫，參考解仍留快取。入庫場景保住輸入 pin，快取遺失時只須補解，不必重做整套舊比較。[場景凍結與 pin](../../tools/README.md#freeze-numeric-scenes)說明 producer、重建及檔案位置；[量表補件與單列重測](../../tools/README.md#single-scenario-remeasurement)說明缺件如何列報。
 
@@ -18,7 +18,7 @@ status: accepted
 
 **規則。** Kernel 與序列的後端測試不帶前端、編譯器或 ADC。單 kernel 用 `routing.evolve` 固定候選，只量同一段；量重複就原樣接數次。一次改一個約化軸，在同一組座標量誤差與耗時。Dispatch 用 `routing.inspect_dispatch` 查 family、guard 和排程，不推進呼叫端的 density。用小模型，因為 guard 自身仍可能要求解 ODE。序列用手寫多段 `TimelineBatch` 驗完整序列銜接與最終 density。Kernel／family 的計時只包 `routing.evolve`。前端驗 Program 編譯出的輸入，不演化；環境以給定的 density 驗讀出。[Evolution 精度矩陣](../../tests/README.md#evolution-精度矩陣)列後端入口與誤差指標，[FTF 測試接縫](../../tests/README.md#ftf-numeric-and-acquisition-tests)列環境與取數測試。
 
-各層都無法重現使用者回報的錯誤時，可跑一次 e2e 定位，不把腳本入庫或當 gate。唯一入庫的整實驗量測是 `tools.experiment_wall_time`，只跑維護者選的完整 Run，不逐一跑 registry。模擬核心計入各次 acquire 的編譯、演化、讀出和 raw materialize，不計 Controller、表單、Qt、繪圖、Analyze、Save 及 `ShotReducer` 等 host 工作。Binding 計 raw materialize，工具只加總 telemetry。不另複製凍結的完整核心場景；前後比較跑同版實驗。[完整 Run 量法](../../tools/README.md#實驗-run-牆鐘)說明場景來源、耗時欄與報表，不用這支工具作精度證據。
+各層都無法重現使用者回報的錯誤時，可跑一次 e2e 定位，不把腳本入庫或當 gate。唯一入庫的整實驗量測是 `tools.experiment_wall_time`，只跑維護者選的完整 Run，不逐一跑 registry。模擬核心計入各次 acquire 的編譯、演化、讀出和 raw materialize，不計 Controller、表單、Qt、繪圖、Analyze、Save 及 `ShotReducer` 等 host 工作。Binding 計 raw materialize，工具只加總 telemetry。不另複製凍結的完整核心場景；前後比較跑同版實驗。[完整 Run 的四項核心計時](../../tools/README.md#實驗-run-牆鐘)說明場景來源、耗時欄與報表，不用這支工具作精度證據。
 
 **依據。** 使用者 2026-11-15 裁定[分層與單次定位例外](../discussions/2026-11-15-simulator-test-measurement-layering.md)。使用者 2026-11-21 核准[整 Run 工具入庫](../discussions/2026-11-21-experiment-run-wall-time.md)與[從完整 Run 量核心而不養第二套場景](../discussions/2026-11-21-simulator-core-time.md)，2026-11-23 裁定[只量手選場景](../discussions/2026-11-23-curated-wall-time-scenes.md)。
 
@@ -28,7 +28,7 @@ status: accepted
 
 Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物理條件相同、只差實驗名的列只留一列；缺少主要成本或優勢場景就補列，不覆寫舊 pin 或基線。舊列留在 index 供顯式選取，不列入預設。遷移批用同一庫做前後對照。只有遷移批與整項工作收尾才跑整庫，不當每次改動的回歸。[Pareto 資料](../../tools/data/family_pareto/README.md)列出預設選集、優勢列和歷史列。
 
-完整 Run 在開工用來定位主要成本、核對特徵場景覆蓋，收尾再用來驗證整體成本。兩個時機內可為了做配對或估噪音重跑。迭代時回到可單獨改變輸入的特徵場景。整體速度與 [ADR-0086](0086-simulator-charter.md)〈成本關與數值精度〉的速度成本仍量完整 Run。
+完整 Run 在開工用來定位主要成本、核對特徵場景覆蓋，收尾再用來驗證整體成本。兩個時機內可為了做配對或估噪音重跑，見[維護流程的收尾確認](../../lib/zcu_tools/simulate/maintenance.md#5-確認)。迭代時回到可單獨改變輸入的特徵場景。整體速度與 [ADR-0086](0086-simulator-charter.md)〈成本關與數值精度〉的速度成本仍量完整 Run。
 
 **依據。** 使用者 2026-11-14 裁定約化覆蓋，不堆疊個別實驗場景；[同日的 RB 場景取捨](../discussions/2026-11-14-random-gate-sequence-workloads.md)說明隨機相位的理由。使用者2026-11-12 至 11-15 裁定[固定場景不依賴作者可改的設定](../discussions/2026-11-14-lab-dependency-boundary.md)。2026-12-07 裁定共用特徵場景庫及完整 Run 的量測時機。直接以物理量宣告，避免比較隨實驗編譯結果漂移，也不用每次等完整 Run。
 
@@ -36,7 +36,7 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 **規則。** 正常參數下，核心耗時平均每個 Result 掃描格點或每次實際 acquire 的候選評估不超過 **0.1 秒**。格點數是各掃描軸長度的乘積，不乘 reps 或 software rounds。候選評估即使量多個 seed 也只計一次。未取數就拒絕的候選與還沒走到的候選各報數量，不進分母。無掃描軸、只取 shots 的場景仍以整次 Run 核心耗時 **180 秒** 為目標。
 
-正常場景用現行 reps 和 rounds 的 Form 預設；等距掃描每軸至少 31 點來攤平固定成本，離散掃描按實際軸長。為降低量測成本，可明示縮減外層掃描軸或 rounds，按完整值與實測值的比例線性外推，但只從量完的核心耗時推，不從逾時前綴推。分開報實測與外推；已知分母的耗時下限只可證明超標，不能證明達標。[Run 牆鐘工具](../../tools/README.md#實驗-run-牆鐘)說明 manifest 與報表欄。
+正常場景用現行 reps 和 rounds 的 Form 預設；等距掃描[以每軸至少 31 點作為 Form 初值](../discussions/2026-11-23-scan-defaults-min-31-odd.md#結論)，不是輸入限制；離散掃描按實際軸長。為降低量測成本，可明示縮減外層掃描軸或 rounds，按完整值與實測值的比例線性外推，但只從量完的核心耗時推，不從逾時前綴推。分開報實測與外推；已知分母的耗時下限只可證明超標，不能證明達標。[逐點速度的分母與外推報表](../../tools/README.md#實驗-run-牆鐘)說明 manifest 與判定欄。
 
 **依據。** 使用者 2026-11-23 裁定[按掃描格點或評估計而非整次計](../discussions/2026-11-23-simulator-speed-per-point.md)，因為逐次評估及掃描的工作量取決於點數。同意從完成的縮減場景外推，保留只取 shots 的 180 秒例外。
 
@@ -46,7 +46,7 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 各候選共用環境設定的同一個場景預算。用固定預算找划算的控制形狀、掃描點數、時長及初態，不為算法改預算。保留原已用 `2e-3` 的 guard 和驗收、[family 門檻](#family-去留合格只比耗時)、strict xfail 及逐段預算，不把 `2e-3` 套給所有 runtime guard。[FTF 子空間約化](../discussions/2026-11-18-ftf-subspace-reduction.md)記長 RB 按 gate 數放寬預算的適用範圍。採近似前先量物理影響，影響小且加速大才採用，記下取捨。放寬精度換速度，交 designer 逐案裁定，task 不自行決定。放寬 guard 或驗收門檻時，提交耗時、誤差及受影響實驗。新機制或新算法按 [ADR-0086](0086-simulator-charter.md)〈變更流程與先例〉辦理。驗收門檻與 [Evolution runtime guard](0078-evolution-module-boundary.md#前置條件guard-與數值失敗)不是同一個判定。
 
-**依據。** 使用者 2026-11-12 裁定用獨立物理參考，避免每次以前一版當真值而累積誤差。2026-11-18、12-03 裁定預算固定再找適合場景，見[子空間約化的比較](../discussions/2026-11-18-ftf-subspace-reduction.md)。使用者 2026-11-22 裁定[速度、誤差目標與底線](../discussions/2026-11-22-simulator-speed-first-verification.md)，2026-11-24、11-26 核准逐案衡量精度取捨。
+**依據。** 使用者 2026-11-12 裁定用獨立物理參考，避免每次以前一版當真值而累積誤差。2026-11-18 裁定預算固定再找適合場景，見[當時的子空間約化比較](../discussions/2026-11-18-ftf-subspace-reduction.md)；12-03 再確認這項規則。使用者 2026-11-22 裁定[速度、誤差目標與底線](../discussions/2026-11-22-simulator-speed-first-verification.md)，2026-11-24、11-26 核准逐案衡量精度取捨。
 
 ## Family 去留：合格只比耗時
 
