@@ -15,17 +15,17 @@ status: accepted
 | 要放的程式碼 | Owner | 分界 |
 | --- | --- | --- |
 | Native／Labber 等量測檔的格式、通道型別、metadata 編碼與容器驗證 | `datafile` | 實驗 metadata 的欄位語意與 typed 驗證，以及保存位置和批次，不在這裡。見 [ADR-0063](0063-persistence-ownership.md#設定快照與-acquired-事實)。 |
-| 儀器 driver、I/O、連線資源及登記 | `device` | 實驗決定何時操作與儀器角色；GUI 操作用公開命令，活動標記只讀投影，見 [ADR-0076](0076-device-activity-and-readback.md#gui-觀察與標記)。 |
+| 儀器 driver、I/O、連線資源及登記 | `device` | 實驗決定何時操作與儀器角色；GUI 操作用公開命令，活動標記只讀投影，見 [ADR-0076〈GUI 觀察與標記〉](0076-device-activity-and-readback.md#gui-觀察與標記)。歷史快照的解讀與換算分工見 [ADR-0082〈量測 fluxdep writeback 與 app Export params 分開〉](0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。 |
 | QICK 板子設定、程式編譯、取數及 arb envelope | `program` | 運用呼叫端提供的板子 profile；不保存參數或資產，也不硬編時脈或通道設定。 |
 | QICK 遠端連線能力 | `qick_remote` | 不制定 GUI 的 RPC 契約。 |
-| 可重用的分析、擬合與模型自己的公開 renderer | `analysis` | 不負責資料檔的讀寫，也不替實驗決定如何作圖。 |
+| 可重用的分析、擬合與模型自己的公開 renderer | `analysis` | 不擁有檔案 I/O，也不替實驗決定如何作圖。 |
 | 具名 Figure、圖的 owner 更新機制與共用診斷圖 | `plotting` | 不重算分析或定義 lab 的 live 圖樣式。 |
 | 數值模擬、共用 acquisition 邊界、凍結數值的 codec | `simulate` | 不讀量測檔、裝置佈局或使用者環境設定；模型數值由呼叫端提供。 |
 | 具體環境、裝置組裝、環境讀出規劃與暖機 | `simulators` | 使用 `simulate`，不搬走通用演化、ADC、bath 或元件 Hamiltonian。 |
 | 參數、library、entry 和 waveform 資產的儲存與 I/O | `resources` | 管 YAML／JSON／CSV 和資產 formula，不解讀量測檔，也不組 QICK 執行流程。 |
 | 共用且無狀態的表示、格式與轉換 | `core` | 樣本驗證、雜湊及編解碼在這裡；檔案 I/O、formula 與硬體不在這裡。 |
 | 配置 schema 與多個有狀態模組共用的依賴契約 | `cfg_model` | 定義值和 Protocol，不執行 I/O。 |
-| 與實驗無關的進度列 | `progress_bar` | 終局和放行見 [ADR-0066](0066-operation-lifecycle.md#問題與決策)。 |
+| 與實驗無關的進度列 | `progress_bar` | 不管理工作終局。GUI 進度的配置與清理由 [ADR-0066〈Runner 與工作 owner〉](0066-operation-lifecycle.md#runner-與工作-owner)分工。 |
 | 不能歸入其他 owner 的通用工具 | `utils` | 有明確 owner 時不用 `utils`。 |
 | 實驗介面、AxesSpec、RunContext、RunRecord、runtime 及註冊 | `experiment` | 不擁有檔案格式、具體實驗或前端。 |
 | GUI session、表單、app 核心與視圖組裝 | `gui` | 框架定義它消費的接縫，不攜帶實驗室宣告。 |

@@ -15,11 +15,11 @@ date: 2026-10-27
 
 ## 量測 fluxdep writeback 與 app Export params 分開
 
-**規則。** 量測 fluxdep 從擬合與同次 Run-start snapshot 提出 period 和 offset。Period 的大小可重校，原方向保留；被掃儀器的擬合位置取代其 snapshot 值，只扣一次。其他儀器以該次 snapshot 的值計入，不用目前 device cache 補。缺整份 snapshot 時無從還原其他線的貢獻；單台沒有觀察值不妨礙其餘值換算。量測端的拒絕與計算見 [Lab 的 fluxdep writeback 接縫](../../zcu_lab/v2/support/measure/README.md#fluxdep-writeback)。App 反解比較實際用到的 snapshot 單位；被掃儀器用該譜的資料軸，不用 snapshot 判斷。詳見 [App 的 predictor 反解](../../lib/zcu_tools/gui/app/fluxdep/README.md#export_fluxdep_fit)。
+**規則。** 量測 fluxdep 從擬合與同次 Run-start snapshot 提出 period 和 offset。Period 的大小可重校，原方向保留；被掃儀器的擬合位置取代其 snapshot 值，只扣一次。其他儀器以該次 snapshot 的值計入，不用目前 device cache 補。缺整份 snapshot 時無從還原其他線的貢獻；單台沒有觀察值不妨礙其餘值換算。量測端的拒絕與計算見 [Lab 的 fluxdep writeback 接縫](../../zcu_lab/v2/support/measure/README.md#fluxdep-writeback)。App 反解時，被掃儀器用該譜的資料軸，不用 snapshot 判斷。反解用的 acquisition snapshot 標量與單位由 [Device 的 `snapshot_scalar_values`](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)取出，app 不自行解讀 driver settings。只有實際參與換算的其他儀器須比對單位，由 `analysis.flux` 檢查單位完全相同，不換算。詳見 [App 的 predictor 反解](../../lib/zcu_tools/gui/app/fluxdep/README.md#export_fluxdep_fit)。
 
 獨立 fluxdep app 的 Export params 更新能量與選定 `flux_dev` 的 period，不改 component offset；當批資料的對齊只屬於該批的 predictor。多批量測之間可能發生 flux jump，單筆對齊不能用來決定目前的 component offset。[Fluxdep app 的 Export params](../../lib/zcu_tools/gui/app/fluxdep/README.md#entry-and-export)說明其結果與略過情形。
 
-**依據。** 使用者 2026-10-27 指出跨批資料可能有 flux jump，不能套成一份共同 offset。Advisor 於 2026-10-27 就單位比對與被掃儀器使用掃描軸的分工代裁，使用者未覆核。
+**依據。** 使用者 2026-10-27 指出跨批資料可能有 flux jump，不能套成一份共同 offset。Advisor 於 2026-10-27 就快照解讀、單位比對與被掃儀器使用掃描軸的分工代裁，使用者未覆核。
 
 ## Record 與分析
 
