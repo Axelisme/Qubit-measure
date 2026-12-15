@@ -19,7 +19,7 @@ basis:
 
 ## 為何不能在事後查路由
 
-`Engine.inspect_dispatch` 雖用正式 classifier，並不演化 prefix density，也未跑 timeline worker，還會計 `scheduling_cost`。據此重做會增加成本，仍不能說明先前 evolve 實際做了什麼。當時分別在 dispatch 決定 guard、worker 重分 deferred 列、prefix resolver 用一般分類和排程執行代表 timeline 時錄製，沒有對外暴露 dispatcher 或另做共用 collector、callback。
+`Engine.inspect_dispatch` 雖用正式 classifier，並不演化 prefix density，也未跑 timeline worker，還會計 `scheduling_cost`。據此重做會增加成本，仍不能說明先前 evolve 實際做了什麼。當時沿用 `_dispatch` 已有的 guard 決定觀察點，也在 worker 重分 deferred 列、prefix resolver 用一般分類和排程執行代表 timeline 時錄製，沒有對外暴露 dispatcher 或另做共用 collector、callback。
 
 只留最後 family 會抹掉 caller 延後、worker 接受／拒絕之間的經過，也無法說明 worker 前失敗的列到底試過哪些路。當時逐列逐輪記 `round`；`family=null` 表示尚未選中。候選記首次提供順序與該輪最後一個 `GuardDecision`，不列結構上未提供的 family，不複製排序成本或 guard 數字。共用 prefix 只記代表 run，另列所有採用者的座標，含跨 batch 的採用。輸出先列 prefix runs，再列主體，各輪按輸入 point 和 segment 排序，不把實際執行順序當輸入順序。
 

@@ -39,4 +39,4 @@ Engine 已按 family 記 prepare CPU 與 guard 拒收，這次只需把同一次
 
 ## 留下的問題
 
-提前解析會把部分 Sambe 產品多留一段時間。`d9b86fbc7` 的去重原型在排程開始時持有 33 個接受的 Sambe keys，payload 自報 6,224,201 bytes；不是 peak RSS，不能推成其他負載的記憶體上限。產品未跨 evolve 保留。落地審查用 `1482f40e0` 對照兩條 timeline、各兩個 duration keys 的[`test_eager_sambe_preserves_timeline_spectral_reuse` 合成 sweep](../../tests/simulate/evolution/test_shaped_sweep.py)。四個 key 全收時，原候選算四次 spectral coefficients，保留原本共用只需兩次。現行測試斷言至多兩次，並核對末態；不是重跑原候選的測量。同檔的 `test_shared_period_fallback_builds_one_table` 則驗多列退到同一張表。不把原候選的效能結果套到審查修正後的版本。掃描診斷採用凍結輸入，原診斷與審查收據未入庫；最終候選仍留待在相同完整 density 預算下做一次成對 CPU 驗收。
+提前解析會把部分 Sambe 產品多留一段時間。`d9b86fbc7` 的去重原型在排程開始時持有 33 個接受的 Sambe keys，payload 自報 6,224,201 bytes；不是 peak RSS，不能推成其他負載的記憶體上限。產品未跨 evolve 保留。落地審查對照兩條 timeline、各兩個 duration keys 的合成 sweep。四個 key 全收時，原候選 `1482f40e0` 算四次 spectral coefficients，保留原本共用只需兩次。這只驗是否重建，不是 wall time 驗收。[現行 shaped sweep 測試](../../tests/simulate/evolution/test_shaped_sweep.py)的 `test_eager_sambe_preserves_timeline_spectral_reuse` 重現此案例，斷言至多兩次並核對末態。同檔的 `test_shared_period_fallback_builds_one_table` 則驗多列退到同一張表。不把原候選的效能結果套到審查修正後的版本。掃描診斷採用凍結輸入，原診斷與審查收據未入庫；當時保留一次最後候選的成對 CPU 驗收，沿用相同的完整 density 預算。

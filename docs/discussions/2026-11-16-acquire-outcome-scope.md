@@ -17,7 +17,7 @@ basis:
 
 ## 為什麼由 binding 判定
 
-原先分開的 begin/end 不傳達 acquire 是否正常返回。Observer 要保留 builder 拋錯前的時間，並且不論在編譯、執行或清理哪一段拋錯，`complete` 都須可靠地表示沒有正常返回。若由 program 傳旗標給 end，builder、round loop 和 cleanup 都得各自決定成敗。在 end 查外層的例外狀態也不行，因為 caller 的 `except` 裡可以正常完成另一筆 acquire。Binding 原已管理 admission 和 round 輸入，`with` 本體可直接判斷這次呼叫，新增 handle、Protocol、collector 或 environment 基類並不會轉移這些責任。
+原先分開的 begin/end 不傳達 acquire 是否正常返回。設計須分別處理編譯、執行和清理的拋錯，並保留 builder 拋錯前的時間。任何一段拋錯時，`complete` 都只表示沒正常返回，不編碼失敗階段。若由 program 傳旗標給 end，builder、round loop 和 cleanup 都得各自決定成敗。在 end 查外層的例外狀態也不行，因為 caller 的 `except` 裡可以正常完成另一筆 acquire。Binding 原已管理 admission 和 round 輸入，`with` 本體可直接判斷這次呼叫，這些責任本來就在 binding，不引入 handle、Protocol、collector 或 environment 基類。
 
 `complete` 當時表示正常返回，不表示預定 rounds 全部完成，所以 Stop 返回部分資料也可為 true。Observer 的一般 `Exception` 每個 binding 只警告一次，不改回傳或遮蓋原錯；`BaseException` 沿既有方式外傳，保留原錯 context。Program 不 import writer，由 environment 將 outcome 投影到既有 summary。
 

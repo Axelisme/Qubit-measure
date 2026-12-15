@@ -15,11 +15,11 @@ basis:
 
 ## 結論
 
-2026-11-16，FTF 將限制檔案大小的 JSONL writer 和設定移到 `simulators.telemetry`。各 environment 交出同一形狀的 acquire summary，不共用 acquire 流程。Writer 以 `write(summary, *, paths)` 逐欄投影，另彙總公開的 Engine 診斷。FTF projection 只放帶 `ftf.` 前綴的 `extras` key，不再用頂層的 `projection_outcomes`、`projection_pruned_weight`。
+2026-11-16，FTF 將限制檔案大小的 JSONL writer 和設定移到 `simulators.telemetry`。各 environment 交出同一形狀的 acquire summary，不共用 acquire 流程。Writer 以 `write(summary, *, paths)` 逐欄投影，另彙總公開的 Engine 診斷。FTF projection 只放 `extras` 的 `ftf.projection_outcomes` 和 `ftf.projection_pruned_weight`，不再加一套頂層欄位，避免讀取端要找兩個位置。
 
 ## 為什麼傳整份 summary
 
-原 writer 在 FTF environment 內，其他模擬器若要用它就得依賴 FTF。留各欄 keyword 則每添一個欄位就改簽名，加入三段耗時、成敗和 extras 已超過Ruff `PLR0913` 當時的六個參數上限。只把三段打包仍留下成敗、extras 與基本計數分散在方法參數中。
+原 writer 在 FTF environment 內，其他模擬器若要用它就得依賴 FTF。留各欄 keyword 則每添一個欄位就改簽名，加入三段耗時、成敗和 extras 已超過 Ruff `PLR0913` 當時的六個參數上限。只把三段打包仍留下成敗、extras 與基本計數分散在方法參數中。
 
 `AcquireTelemetry` 首版的八欄是 `points`、`rounds`、`wall_s`、`compile_wall_s`、`evolve_wall_s`、`readout_wall_s`、`complete`、`extras`。`RoutingRecord` 繼承它並加 `timestamp`、`frontend_cpu_s`、`estimated_cost_unit`、`families`；`paths` 接收一組 `PathDiagnostics` 供 writer 聚合。這些是 `1b1db6c13` 搬移時的欄位，不是現行 schema。不讓 child TypedDict 重宣告三段，以免每欄有兩份型別宣告；也不標 `NotRequired`，因為未量測仍須明示。不用 `**summary`，避免把 caller 擴充欄混進持久格式；writer 也不改傳入物件。沒有新增 collector、Protocol 或 environment 基類。
 

@@ -1,7 +1,7 @@
 ---
 date: 2026-11-16
-status: superseded
-superseded_by: 2026-11-22-stale-measured-numbers.md
+status: active
+superseded_by: null
 related:
   - 2026-11-22-stale-measured-numbers.md
   - ../adr/0072-module-boundaries.md
@@ -23,7 +23,7 @@ basis:
 
 原 analyzer 只讀各 family 的 CPU 時間，看不出一次 acquire 花多少牆鐘時間在編譯、演化、讀出及三段以外的工作。舊行有的沒三段欄位，過渡行也可能填 null。若把缺值當零，三段都未量測時會把整筆 acquire wall 算進餘數，讓 preparation 或 pacing 看起來更慢。
 
-合成一組會混合正常返回和拋錯前的部分工作。按模擬器拆分則需要增設身分欄位；三個 environment 當時預設共寫 project root 的 `.sim_telemetry`，family、檔名和 backend version 都不是來源身分。這次未新增身分，也不改[當時 writer 的八欄輸入](2026-11-16-shared-acquire-telemetry.md)。要分開分析，可讓各 environment 各寫一個目錄，分開跑 analyzer；傳多個目錄仍合成一份結果，不能事後拆原共用目錄。
+合成一組會混合正常返回和拋錯前的部分工作。按模擬器拆分則需要增設身分欄位；三個 environment 當時預設共寫 project root 的 `.sim_telemetry`，family、檔名和 backend version 都不是來源身分。這次收緊三個階段欄位的型別，但未增添[當時 producer 的八個欄位](2026-11-16-shared-acquire-telemetry.md)。要分開分析，可讓各 environment 各寫一個目錄，分開跑 analyzer；傳多個目錄仍合成一份結果，不能事後拆原共用目錄。
 
 `complete=true` 表示正常返回，包含 Stop 後的 partial 結果；false 是拋錯，缺欄位或 null 是 unknown。[Binding 的作用域](2026-11-16-acquire-outcome-scope.md)說明為何不按 rounds 推測。
 

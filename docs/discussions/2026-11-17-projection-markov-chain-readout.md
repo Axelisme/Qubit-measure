@@ -28,7 +28,7 @@ basis:
 
 原 runner 為 P 個點、K 條 histories、S 個狀態保存 `weights (P,K)`，每個 read 另存 `populations (P,K,S)`，K 隨投影次數指數成長。在 `ed552a79b` 的調查，21 levels 單點實測 K=183,665、populations 471 MiB，花 15.5 秒，峰值 RSS 3.94 GiB。若 51 點沿用同 K，一份輸出估 23.5 GiB，建構複製後 47 GiB。ADC integrated 還有 K·S 個 categories，單 channel 的 conditional means 算術估計為單點約 0.92 GiB、51 點約 47 GiB。51 點、21 levels 實測在第 12 次 split 被擋，候選 K·S 為 1,089,501，workspace 約 2.48 GiB；51 點的 4–21 levels 都失敗。
 
-只說明舊範圍，21 levels 仍只能容納最多兩點。Caller 每次拆 1–2 點，依 15.5 秒 × 51 點估約 13 分鐘，每批仍有 K·S 展開，並須保留 delayed raw 所要的輸出，或改 lazy 抽樣契約。整數緊湊 history 仍有指數成長；只交 integrated 的各 read 邊際計數則無法支援 raw／trace，也丟了 read 間的路徑關聯。用前綴樹抽出本輪實際路徑作 category，數量還會隨 reps 成長，當時估 `10^6` reps 單 channel 約 12 GiB。
+若維持 dense 輸出和 2 GiB 預算，只在文件說明可行範圍，這個掃描在 21 levels 仍最多容納兩點。Caller 每次拆 1–2 點，依 15.5 秒 × 51 點估約 13 分鐘，每批仍有 K·S 展開，並須保留 delayed raw 所要的輸出，或改 lazy 抽樣契約。整數 history 加上依末態索引的 terminal 仍有指數成長；只交 integrated 的各 read 邊際計數會丟掉 read 間的路徑關聯，raw／trace 仍需 dense 輸出。用前綴樹抽出本輪實際路徑作 category，數量還會隨 reps 成長，當時估 `10^6` reps 單 channel 約 12 GiB。
 
 ## 哪些資料足以抽樣
 
@@ -42,13 +42,13 @@ Integrated 先按初始分佈抽 reps 的 multinomial counts；後續每個來�
 
 固定初始分佈與 solver 轉移矩陣，路徑 total variation（TV）不超過每步近似 source marginal 中被設 identity 的機率總和。Floor 小於 `1/S` 時，每步至多 S−1 個低於 floor；15 次轉移、21 態、floor=`1e-9` 的界是 `3.0e-7`，不含 solver 或選路誤差。單個 read 的平均 I/Q 差除以中心直徑，不超過 TV；若條件化於機率 π_A 的 herald，界放大為 `2TV/π_A`，這時 π_A 至少 `3.0e-4` 才保證不超過 `2e-3`。原 history 剪枝的 21 態單點曾實測丟掉 `1.19e-4` 機率。
 
-判斷逐點進行，不讓同次 acquire 的相鄰點改變一點的近似。同一 plan 可用所需狀態的聯集演化，但某點低於 floor 就不用該列。改成逐 plan 要等其所有點都低於 floor 才停；把同一 request 的所有 plans 一起判斷則須在同 cavity、同 route pattern 的 plans 間同步轉移，跨不同 cavity 又沒有共同狀態軸。當時 native 只有單 template，例如 `chain/amp_rabi` 51 點、`twotone/chain` 301 點；當時只有 six 會有多 template；同 route pattern、同 cavity 的各點按 active incident tone 數分開。這種跨 plan 方案所謂不隨分組改變，也只在一次 preflight 內成立。
+判斷逐點進行，不讓同次 acquire 的相鄰點改變一點的近似。同一 plan 可用所需狀態的聯集演化，但某點低於 floor 就不用該列。改成逐 plan 要等其所有點都低於 floor 才停；把同一 request 的所有 plans 一起判斷則須在同 cavity、同 route pattern 的 plans 間同步轉移，將 event 放在外層迴圈、plan 放在內層；跨不同 cavity 又沒有共同狀態軸。當時 native 只有單 template，例如 `chain/amp_rabi` 51 點、`twotone/chain` 301 點；當時只有 six 會有多 template；同 route pattern、同 cavity 的各點按 active incident tone 數分開。這種跨 plan 方案所謂不隨分組改變，也只在一次 preflight 內成立。
 
 三種範圍沒有普遍的呼叫數或精度排序，誤差界相同。3 態、2 點、2 次轉移的 `Fraction` 窮舉只用有效 stochastic kernel，不是物理 workload。找得到逐點少呼叫（5 對 6）或 TV 較小（0.12·floor 對 0.98·floor）的例子，也有將整個 request 的 plans 合判比逐 plan 少（10 對 11）。首度使用不同轉移列後，下一步 marginal 也會不同。當時沒有裁定或文件回答一點的近似能否依其他點。逐點在兩種答案下都能使用，不比另外兩者普遍更貴，也不必把 template 邊界交代給使用者。這沿用原 history 剪枝的逐點判斷與 plan 聯集演化。當時診斷按採用 mask 計 `continued_states[p][t]`，不看矩陣值是否恰為 identity；`uncontinued_probability[p][t]` 加未採用來源態的機率，t 共 reads−1。含 prefix 的 `evolution_calls` 記真實呼叫，不能用各點採用數倒推。
 
 ## 哪些舊約定保留
 
-使用者 11-12 已允許整理後的輸出不逐值相同，只要誤差達標。原 ADR-0078 列 outcome weights、各 event populations 與 conditional sums 為可重用產品；這次把初始分佈和轉移列納入同一規則，並以逐點 identity 接替舊草稿的全域 history 剪枝與重新正規化。維持既有 RNG stream 的單 carrier CTMC raw 約定沒有延伸到本項 projective 改動。無 projective read 與 FTF 仍走原路，故單 event RNG 與 unprojected parity 不改。使用者先前接受依末態共用 density、2 GiB 超限 `ValueError`，是為避免 OS kill；去掉指數型輸出後不保留該預算錯誤，不是承諾任意輸入不 OOM。當時 single private replay 升版，比照舊版本契約拒讀；[隔日移除 replay 的決定](2026-11-18-remove-private-replay.md)記後來改用 capture 的方向。依 apply-call 組成改結果的問題，也有[撤 gain grouping 的先例](2026-10-18-direct-integration.md)，但不是同一項使用者裁定。先前使用者允許為速度少一點一致性，條件是可能的 kernel 皆在 `2e-3` 內且歷史可控；這項規則也沒有裁定一個點能否受其他點影響。
+使用者 11-12 已允許整理後的輸出不逐值相同，只要誤差達標。原 ADR-0078 列 outcome weights、各 event populations 與 conditional sums 為可重用產品；這次把初始分佈和轉移列納入同一規則，並以逐點 identity 接替舊草稿已核准的全域 history 剪枝與重新正規化方向。單 carrier CTMC raw 那次改動承諾的是直接平均維持 conditional moments 與既有 RNG stream，該承諾不延伸到本次的 projective 取樣。無 projective read 與 FTF 仍走原路，遵循單 event 的 RNG 順序和既有 unprojected parity 測試。`ed552a79b` 為避免 OS kill，曾採用使用者接受的依末態共用 density 和 2 GiB 超限 `ValueError`；去掉指數型輸出後不保留該預算錯誤，不是承諾任意輸入不 OOM。當時 single private replay 升版，比照舊版本契約拒讀；[隔日移除 replay 的決定](2026-11-18-remove-private-replay.md)記後來改用 capture 的方向。依 apply-call 組成改結果的問題，也有[撤 gain grouping 的先例](2026-10-18-direct-integration.md)，但不是同一項使用者裁定。先前使用者允許為速度少一點一致性，條件是可能的 kernel 皆在 `2e-3` 內且歷史可控；這項規則也沒有裁定一個點能否受其他點影響。
 
 ## 依據
 
@@ -56,7 +56,7 @@ Integrated 先按初始分佈抽 reps 的 multinomial counts；後續每個來�
 
 調查用 tracked single fluxonium 預設模型，21 levels、floor=`1e-9`，drive 580 MHz constant 1 µs，gain −0.3 到 1.0，readout 7,000 MHz、gain 0.1、1 µs。`ed552a79b` 的 51 點成本 probe 先用目的態剪枝並重正規化，實測 44.3 秒、557 MiB 峰值、121 次 evolve（8 GiB scope），不是採用的 identity。Identity 當時估 121–316 次，316 次外推約 114 秒。
 
-`60cc37798` 以 8 GiB、swap 0 scope 量峰值 RSS 作記憶體驗收，使用 `tools.family_pareto_settings` 的 tracked `SINGLE_MODEL` 與 `BOARD_PROFILE` 加上述設定，不是使用者本機校準。`ChainAmpRabiExp` 編譯一次，21 態的輸入核對 1 plan、51 點、16 reads；100 reps，floor=`1e-9`。各 seam 單獨量一次，未做 e2e。
+記憶體上限須有 cap 下的峰值 RSS 證據。`60cc37798` 以 8 GiB、swap 0 scope 量峰值 RSS 作驗收，使用 `tools.family_pareto_settings` 的 tracked `SINGLE_MODEL` 與 `BOARD_PROFILE` 加上述設定，不是使用者本機校準。`ChainAmpRabiExp` 編譯一次，21 態的輸入核對 1 plan、51 點、16 reads；100 reps，floor=`1e-9`。各 seam 單獨量一次，未做 e2e。
 
 | Levels | Seam | Wall 秒 | 峰值 RSS MiB | Evolve 次數 |
 | --- | --- | ---: | ---: | ---: |

@@ -20,7 +20,7 @@ basis:
 
 若把清單全部列當成預設，加入 profile 後會從 19 列變 34 列，當時估多約 270 次 policy dispatch，不是實測。之後各 family 新增 profile 座標也會擴大預設表。每次 Pareto 執行還得先備好 profile reference，但去留判定不讀這些列。只取預設名稱與現有列的交集也沒採用，因為缺列是資料沒準備好，不應悄悄縮小量表。
 
-再建一套 Pareto 專用清單會重複保存同筆身份。另開 `tools/data/kernel_profile/` 則會新增 `--index-dir` 的清單選取語意、要讓缺檔提示印出對應目錄的指令，使跨目錄重名不受原全域檢查，也改變原本按 solver 分兩份的版面。若放任務目錄，任務收尾後指令會找不到清單，重測得再凍結。共用兩份既有清單和 cache 可以保留四欄身份、hash、格式和 reference key。顯式指定 index 仍全選，`scenario` 可單選非預設列。要新增 Pareto 場景，才同時改名稱宣告和清單列。
+再建一套 Pareto 專用清單會重複保存同筆身份。另開 `tools/data/kernel_profile/` 則會新增 `--index-dir` 的清單選取語意、要讓缺檔提示印出對應目錄的指令，使跨目錄重名不受原全域檢查，也改變原本按 solver 分兩份的版面。若放任務目錄，任務收尾後指令會找不到清單，重測得再凍結。共用兩份既有清單和 cache，四欄身份、hash、格式版本與 reference key 均未變。顯式指定 index 仍全選，`scenario` 可單選非預設列。新增 Pareto 場景要同時改名稱宣告和清單列。
 
 ## 為什麼只明示新增一列
 

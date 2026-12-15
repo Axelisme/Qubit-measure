@@ -17,7 +17,7 @@ basis:
 
 ## 結論
 
-2026-11-17 收尾時，只有多 worker 路線在指定 Gaussian 批次有合格精度及按輪配對的加速。取樣前導共享沒有實測收益；載波積分原型在 14 個座標都超過誤差門檻。使用者接受流程減重與五小時收尾的範圍凍結。GPU 的 14 組比較、discovery、環境和將共用 Session 量法與文件放寬到非 Engine 工作，全延下次。未量不等於 0、未達 2 倍或 GPU 無益。本次未選 production 路徑、改預設、加實作、量測、驗收入口或等新的裁定。
+2026-11-17 收尾時，只有多 worker 路線在指定 Gaussian 批次有合格精度及按輪配對的加速。取樣前導共享沒有實測收益；載波積分原型在 14 個座標都超過誤差門檻。使用者接受流程減重與五小時收尾的範圍凍結。GPU 的 14 組比較、discovery、環境和將共用 Session 量法與文件放寬到非 Engine 工作，全延下次。未量不等於 0、未達 2 倍或 GPU 無益。本次未選 production 路徑、改預設、加實作、補量測或加驗收入口。範圍凍結後不開新設計題或票券，也不等新的裁定。
 
 ## 用什麼輸入比較
 
@@ -33,11 +33,11 @@ basis:
 | 重複 20 段 | 20 | 8 | 9 | 20 |
 | 重複 100 段 | 20 | 8 | 9 | 100 |
 
-`2514d94be` 是 profile、worker 與代表 inspect 所用 repo 候選。原 14 組 DOP853 對獨立參考的完整 density 最大差 `5.70977479e-5`，低於 `2e-3`；兩 checkout 的 simulate 實作相同，是 A/A 控制。14 組 self-time 最高均為 `advance_endpoints`，Numba 內部未拆帳。計時包當時的公開入口 `Engine.evolve`，不是裸 kernel；不能用 profile 的 calling-thread CPU 或每 logical row 攤提拆正式 telemetry-off 樣本。同維參考一致也不證明 retained-level 截斷已收斂。
+`2514d94be` 是 profile、worker 與代表 inspect 所用 repo 候選。原 14 組 DOP853 對獨立參考的完整 density 最大差 `5.70977479e-5`，低於 `2e-3`；兩 checkout 的 simulate 實作相同，是 A/A 控制。14 組 self-time 最高均為 `advance_endpoints`，Numba 內部未拆帳，不能用這份 profile 估算其中某一步的收益。計時包當時的公開入口 `Engine.evolve`，不是裸 kernel；不能用 profile 的 calling-thread CPU 或每 logical row 攤提拆正式 telemetry-off 樣本。同維參考一致也不證明 retained-level 截斷已收斂。
 
 ## 多 worker 的配對結果
 
-另一批取 D=20 ns、L=8、K=9、N=1 的 Gaussian，64 個獨立點，Pump gain 0.8–1.2、Stokes 不變。同 checkout 固定 `families=("dop853",)`、budget `1e-3`，用共用 SampleRunner 的 `warm_clear_history`，CPU 0–7、native thread 數 1。各寬度熱機兩次，另丟一筆開場；原記錄沒有說明該筆是否按寬度各丟一次。以 [1,2,8,4]、[2,4,1,8]、[4,8,2,1]、[8,1,4,2] 四種順序各跑兩遍，共 8 輪、32 筆，telemetry off。32 筆之外，每寬度加一筆 telemetry-on 診斷，不進計時。
+另一批取 D=20 ns、L=8、K=9、N=1 的 Gaussian，64 個獨立點，Pump gain 0.8–1.2、Stokes 不變。同 checkout 固定 `families=("dop853",)`、budget `1e-3`，用共用 SampleRunner 的 `warm_clear_history`，CPU 0–7、native thread 數 1。各寬度熱機兩次，另有一筆開場不保留。以 [1,2,8,4]、[2,4,1,8]、[4,8,2,1]、[8,1,4,2] 四種順序各跑兩遍，共 8 輪、32 筆，telemetry off。正式計時後才另做每寬度一筆 telemetry-on 診斷，不進計時。
 
 每輪先取 1-worker 時間除以同輪 N-worker 時間，再取 8 個比值的中位與 linear Q25／Q75。IQR 是分散範圍而非信賴區間，不是兩組中位數相除。
 
@@ -54,17 +54,17 @@ basis:
 
 原 14 組各一點，64 點批次的 Pump 又從 t=0 起不同；重複段不會形成跨 timeline 前導。當時自動共享在無 caller 初態時，找 start>0、恰一個 active constant tone 的 probe；同起點須至少兩列，且之前完整物理歷史相同，才共享 probe 起點前的 density。前導本身可含取樣 drive。這是當時查到的行為：[prefix 的 `certify`](../../lib/zcu_tools/simulate/evolution/_prefix.py)做分組，[planning 的 `plan`](../../lib/zcu_tools/simulate/evolution/_planning.py)負責初態條件與分段，不是公開保證。
 
-Drive-only Gaussian STIRAP 的 σ=0.07 µs、lead=0.105 µs，以及 GUI seed 的 σ=0.05 µs、lead=0.05 µs 都沒有合格 probe。相同 Stokes detuning 可以有相同 Stokes-only 前導，卻不觸發自動條件，GUI 也未做 caller 接續，故依條件判斷省零，未做有無共享計時。其他有至少 10 ns 等值平段的 gauss、cosine、drag、arb 設定尚不能推論。
+Drive-only Gaussian STIRAP 的 σ=0.07 µs、lead=0.105 µs，以及 GUI seed 的 σ=0.05 µs、lead=0.05 µs 都沒有可形成共享的合格 probe 分組。相同 Stokes detuning 可以有相同 Stokes-only 前導，卻不觸發自動條件，GUI 也未做 caller 接續，故依條件判斷省零，未做有無共享計時。其他有至少 10 ns 等值平段的 gauss、cosine、drag、arb 設定尚不能推論。
 
 另一個八態合成 lead 掃描 `overlapping_shaped_tones`，預設選路、`first_evolve` 的 apply calling-thread CPU median：DOP853 19.6888043 秒、period_table 0.091967875 秒、shaped_sambe 0.085473192 秒。後兩者含單 tone 前導和尾段，合計約占已報 apply 的 0.9%。本文沒有記該比較的量測 commit。模型、包絡、路由、guard、prepare 都可能改變；這既不是共享收益上限，也不是預期倍率，不能為共享方案定價或從 cache hits、logical rows 倒推分組。
 
-當時候選量法是將可能的接線成本一併計入，用同 checkout 的序列層 Gaussian STIRAP detuning 批次比較整批 `evolve`，與每個 Stokes detuning 算一個代表前導後用 [`TimelineBatch.start_ns`／`initial_densities`](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)接續。把代表前導成本一起計，報序列 wall、process 與完整 density 差，不當作裸 kernel。當時未做這個對照，也未加開關或診斷。
+當時候選量法用同 checkout 的序列層 Gaussian STIRAP detuning 批次比較整批 `evolve`，與每個 Stokes detuning 算一個代表前導後用 [`TimelineBatch.start_ns`／`initial_densities`](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)接續。把代表前導成本一起計，報序列 wall、process 與完整 density 差，不當作裸 kernel。當時未做這個對照，也未加開關或診斷。
 
 ## `multitone_rwa`：未到數值 guard
 
 當時只准 fixed-flux、兩個 constant 包絡，取樣重疊先在 admission 被拒。等值平段若達至少 10 ns，會切為 constant 列，兩個平段仍可進 `two`，不在該拒收結論。重新放行不是調寬 guard，當時仍須依[過渡期拒收](2026-11-14-sampled-multitone-interim.md)另裁、驗完整序列精度並恢復 19／20 次成本邊界。後來的[取樣實測放行](2026-11-18-sampled-multitone-rwa-admission.md)是另案。
 
-`dop853_segment-gaussian-d20-l8-k9-r1-p1` 和 `dop853_segment-sampled-d20-l8-k9-r1-p1` 各做預設、只允許 `multitone_rwa` 兩次 inspect，budget `1e-3`、1 worker，不演化 density。兩個預設都在 batch0／point0／segment0、start 0 ns、duration 20 ns 報 multitone_rwa rejected、dop853 accepted 且 selected。固定 family 則各報 `NoValidKernel`，domain=multiple、attempted=[multitone_rwa]、points=[0]、segments=[0]。研究共 15 場景，包括 14 個單點與一個 64 點批次；其餘 13 場景只依構造推論，未逐場 inspect。不能用 pinned 計時推定預設路由，也不能靠 inspect 證明內部沒誤走數值 guard，或把未列、deferred、untested_after_short_circuit 當數值拒收。`NoValidKernel` 只描述首個失敗 group。現行查詢限制見 [Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)。
+`dop853_segment-gaussian-d20-l8-k9-r1-p1` 和 `dop853_segment-sampled-d20-l8-k9-r1-p1` 各做預設、只允許 `multitone_rwa` 兩次 inspect，budget `1e-3`、1 worker，不演化 density。兩個預設都在 batch0／point0／segment0、start 0 ns、duration 20 ns 報 multitone_rwa rejected、dop853 accepted 且 selected。固定 family 則各報 `NoValidKernel`，domain=multiple、attempted=[multitone_rwa]、points=[0]、segments=[0]。研究共 15 場景，包括 14 個單點與一個 64 點批次；其餘 13 場景只依構造推論 `multitone_rwa` 拒收，未逐場 inspect，不能推論預設都選 DOP853。不能用 pinned 計時推定預設路由，也不能靠 inspect 證明內部沒誤走數值 guard，或把未列、deferred、untested_after_short_circuit 當數值拒收。`NoValidKernel` 只描述首個失敗 group。現行查詢限制見 [Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)。
 
 ## 載波積分器的有限負結果
 
@@ -82,7 +82,7 @@ A 是單 worker、固定 `dop853` 的 Engine，telemetry on；B 是原型。每�
 | 20 | 8 | 9 | 20 | 1.17901e-5 | 0.109769 | 9.27604e-6 | 0.137686 |
 | 20 | 8 | 9 | 100 | 5.70977e-5 | 0.205189 | 3.15888e-5 | 0.135100 |
 
-獨立 full-Lindblad interaction reference 的兩級 rtol／atol 為 `2e-10/2e-12`、`2e-12/2e-14`，14 組最大收斂差 `1.53583590e-10`。A 全過、B 全不過。Gaussian 基準的 raw wall A/B 中位 2.94338，不能稱有效 2 倍。只否決這個固定兩網格原型；達標所需的網格及耗時仍未知。它只處理靜態 DC 與完整重啟初態，未驗 continuation、continuous flux、segment shifts 或 production routing。數值程式約 131 行，整合和 guard 另估 200–400 行，未實作。
+獨立 full-Lindblad interaction reference 的兩級 rtol／atol 為 `2e-10/2e-12`、`2e-12/2e-14`，14 組最大收斂差 `1.53583590e-10`。A 全過、B 全不過。Gaussian 基準的 raw wall A/B 中位 2.94338，不能稱有效 2 倍。只否決這個固定兩網格原型；達標所需的網格及耗時仍未知。它只處理靜態 DC 與完整重啟初態，未驗 continuation、continuous flux、segment shifts 或 production routing。數值程式約 131 行，整合和 guard 另估 200–400 行，未實作，不能把原型直接移植。
 
 原量測沒有 numeric process 的 native corroboration，也未觀察是否出現 transient children 或其資源。後續只讀核對了 224 份 archive、560 個 complex128 矩陣與原 metrics 相符，不能補出歷史 process 證據。這不是正式速度門檻或完整 CPU／process 規範的驗收。原始工作檔未入庫；commit 是 repo 狀態，不表示原型已入庫或此報告另做量測。
 
