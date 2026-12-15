@@ -54,7 +54,7 @@ basis:
 
 使用者指出 processor 和 tracker 職責重疊，卻也希望能表達 KMeans 這類不能直接相加的統計。當時 tracker 的九處使用者，jpa 四處、`ro_optimize` 四處和 `calibration_acquire`，都用 IQ 一至三階矩算 SNR 和 skew penalty。`IQ(read)` 仍是二階六分量，需要時指定 `order=3`，由四項 `I³, I²Q, IQ², Q³` 補成十個總和。原案曾考慮專用 `moment_sums`，但在後來撤回的統計抽樣提案中，它不能用針對 `shot_sums` 的快路徑。反過來統一用 tracker 要改約 50 處、推翻兩條 ADR-0074 裁決，還得補聯合 ADC、結果回傳、取消語意和模擬器支援。
 
-使用者選 `ShotReducer[State]`，用顯式 state 讓每輪可見前面累積的狀態，而不是讓回傳型別自訂 `+`。Framework 持有 state，完成一輪就呼叫 `add(state, shots, mask)`，最後結果和 round hook 都用 `output(state)`，不再維護「全部輪次加總」及「給 round hook 的增量加總」兩條路。延期會讓同一介面因遮罩和 reducer 各改一次，故同次完成，`run_acquire_summed` 也從 `processor=` 改成 `reducer=`，不保留與型別不符的關鍵字。最初的 `start()` 在落地審查改成 `start(points)`，加總型 reducer 在第一輪前就能持有 `(points, *axes)` 的零陣列；`points` 不含 reps。[Program README 的 reducer 介面](../../lib/zcu_tools/program/README.md#acquire-summed)說明現行的呼叫與輸出。
+使用者選 `ShotReducer[State]`，用顯式 state 讓每輪可見前面累積的狀態，而不是讓回傳型別自訂 `+`。Framework 持有 state，完成一輪就呼叫 `add(state, shots, mask)`，最後結果和 round hook 都用 `output(state)`，不再維護「全部輪次加總」及「給 round hook 的增量加總」兩條路。延期會讓同一介面因遮罩和 reducer 各改一次，故同次完成，`run_acquire_summed` 也從 `processor=` 改成 `reducer=`，不保留與型別不符的關鍵字。最初的 `start()` 在落地審查改成 `start(points)`，加總型 reducer 在第一輪前就能持有 `(points, *axes)` 的零陣列；`points` 不含 reps。[Program README 的 reducer 介面](../../lib/zcu_tools/program/README.md#summed-acquisition)說明現行的呼叫與輸出。
 
 ## 為什麼撤回 FTF 的統計快路徑
 
