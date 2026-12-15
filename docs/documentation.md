@@ -2,7 +2,7 @@
 
 # 文件規範
 
-開發文件的規則集中在本頁。何時讀本頁、哪些規則適用於當前角色，依 [CLAUDE.md 的 DEVELOPMENT 指標](../CLAUDE.md#development)。
+開發文件的規則集中在本頁。開發 agent 何時要讀本頁，見 [CLAUDE.md 的 DEVELOPMENT 指標](../CLAUDE.md#development)。
 
 ## 每種事實只寫在一處
 
@@ -10,13 +10,13 @@
 
 | 位置 | 寫什麼 | 連到哪裡 |
 | --- | --- | --- |
-| ADR | 跨模組的現行規則與理由，一篇一個主題 | 討論紀錄的脈絡、README 的局部規則 |
+| ADR | 跨模組等重要架構取捨的[現行規則與理由](#使用者決策的引用)，一篇一個主題 | 討論紀錄的脈絡、README 的局部規則 |
 | README | 一個目錄的現行設計：誰負責、對外接縫、局部規則 | 管轄該目錄的 ADR、實作程式碼 |
 | [討論紀錄](discussions/INDEX.md) | 一次裁定的問題、比較過的選項、否決理由與當時的事實 | 承載裁定的 ADR 或 README 段落（若有） |
 | 程式碼與註解 | 實作細節與維護理由 | 約束這段程式的 `ADR-NNNN` |
 | 工作紀錄（gitignored） | 討論中的問答與脈絡，單一任務記在 task，跨任務工作記在 map | 不供 tracked 文件引用 |
 
-[ADR 索引](adr/README.md)只留各主題的摘要與入口。正文引用 `.importlinter` contract 時，寫出代號和它擋住的依賴方向。
+[ADR 索引](adr/README.md)的各主題條目只留摘要與入口。ADR 正文引用 `.importlinter` contract 時，寫出代號和它擋住的依賴方向。
 
 Tracked 檔案所依賴的腳本、工具、資料與證據要能從 git 或外部公開來源取得。依據若未入庫，直接寫必要的事實與理由。不要把對話往返、工具原始輸出、本機路徑、工作紀錄的決策編號、派工或輪數抄進 tracked 文件。程式可以使用 git 外的快取或工作檔；位置不存在時，由入庫的程式或流程建立。
 
@@ -24,15 +24,15 @@ Tracked 檔案所依賴的腳本、工具、資料與證據要能從 git 或外�
 
 改設計時直接改 home，並更新同批受影響的引用。ADR 和 README 用現在式，只寫現行設計，不在正文追加沿革。舊設計從討論紀錄或 git 查。合併或拆分 ADR 時，將不用的舊編號移到 `docs/adr/retired/`，同一個改動更新所有引用，包括註解裡的 `ADR-NNNN`。
 
-交付 tracked 程式改動前，以目標分支或指定的比較點為 `<base>`，用 `tools/doc_relations.py <base>` 找受影響的文件。用 `--term` 補搜慣用名稱。交付紀錄把輸出的每筆結果標為無關、已一致或已更新。見[報表的比較方式與輸出](../tools/README.md#document-relations)。
+交付 tracked 程式改動前，以目標分支或指定參照為 `<base>`，用 `tools/doc_relations.py <base>` 找可能過時的文件。用 `--term` 補搜慣用名稱。交付紀錄對每筆 `related:` 或 `hit:` 寫處置：無關、已一致或已更新。見[報表的比較基準與排除範圍](../tools/README.md#document-relations)。
 
 模組的 README 用 `ADR-NNNN` 列管轄它的 ADR。文件說明哪個模組負責某項行為時，寫出 import 路徑或符號名，搬動時才找得到所有引用。這條搜尋規則由使用者 2026-12-12 裁定。連程式碼用檔案或符號名，不釘行號。依賴另一個模組的契約時，雙方的契約段落互連。同名不同義的詞加限定語，或寫出可搜尋的固定詞。程式動態組成的持久名稱在組字串處註明全名；無法列舉就寫固定前綴。
 
-改動長期保存資料的格式時，依[存檔格式變更歷程的填寫方式](storage-format-history/INDEX.md)登記。
+改動影響長期保存的資料時，依[存檔格式變更歷程的填寫方式](storage-format-history/INDEX.md)登記。
 
 <a id="文檔組織與搜尋"></a>
 
-文件與工作紀錄引用實測數字時，寫明量測 commit、輸入或設定、單輪或總和、實測或外推。用數字派工、裁決或驗收前，用 `git log <commit>..HEAD -- <被測路徑>` 查變更；有變更就重測，或說明它不影響結果。未完成的 telemetry 不把未執行階段的零值當成實測。引用舊裁決或驗收狀態前，先查編號，確認沒被取代。使用者 2026-11-22 裁定，見[過時數字的案例與當時的 telemetry 裁定](discussions/2026-11-22-stale-measured-numbers.md)。
+文件與工作紀錄引用實測數字時，寫明量測 commit、輸入或設定、單輪或總和、實測或外推。用數字派工、裁決或驗收前，用 `git log <commit>..HEAD -- <被測路徑>` 查變更；有變更就重測，或說明它不影響結果。未完成的 telemetry 不把未執行階段的零值當成實測。引用舊裁決或驗收狀態前，先用原裁決的名稱或編號查相關討論或工作紀錄，確認沒被取代。使用者 2026-11-22 裁定，見[過時數字的案例與當時的 telemetry 裁定](discussions/2026-11-22-stale-measured-numbers.md)。
 
 ## 使用者決策的引用
 
@@ -60,7 +60,7 @@ README 的局部規則不必逐條附理由。若寫了理由，且 ADR 或討�
 
 ## 文件語言
 
-給 operator 或 agent 讀的 guide 用英文，包括 adapter、家族、recipe、設計 guide 與共用操作流程。其他文件用中文，程式碼和識別名保留英文。新寫或重寫才套用；工具報表不受限。中文文件用 UTF-8，終端顯示亂碼就改終端設定，不改檔案編碼。使用者 2026-12-06 裁定語言分工，2026-12-07 裁定套用時機與報表例外。
+Guide 的讀者只要包括 operator 或 agent，就用英文。這包括 adapter、家族、recipe、設計 guide 與共用操作流程。其他文件用中文，程式碼和識別名保留英文。新寫或重寫才套用，不為局部修正另翻譯整篇；工具報表不受限。中文文件用 UTF-8，終端顯示亂碼就改終端設定，不改檔案編碼。使用者 2026-12-06 裁定語言分工，2026-12-07 裁定套用時機與報表例外。
 
 面向使用者的 README、guide、教學和 docstring 寫明輸入、操作與結果，不用形容詞替代這些資訊。
 
@@ -70,6 +70,6 @@ Tracked Markdown 在第一段第一行寫 `**讀者：** <讀者>。<一句用�
 
 ## 怎麼檢查
 
-`tools/gate.py` 檢查連結與錨點、`ADR-NNNN` 是否存在、[讀者宣告](../tools/README.md#markdown-reader-declarations)與 [Python 範例](../tools/README.md#markdown-python-examples)。
+`tools/gate.py` 檢查連結與錨點、`ADR-NNNN` 是否存在、讀者宣告與 Python 範例。工具文件說明[讀者宣告的檢查範圍](../tools/README.md#markdown-reader-declarations)和[如何標記 Python 範例與節錄](../tools/README.md#markdown-python-examples)。
 
 審閱時確認事實只有一處維護，現行文件不混寫舊設計。請沒參與討論的人從文件出發，沿連結找依據，再用自己的話重述；若需要作者補話，改正文或連結。
