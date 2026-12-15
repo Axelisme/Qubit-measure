@@ -728,6 +728,10 @@ One ADC `CavityAverageCache` serves each cavity span composition. FTF sets a
 models do not. ADC's library default remains 64 MiB.
 Both projective and non-projective paths call `CavityAverageCache.span`.
 An exact key match reuses flat second moments and all-state endpoint fields.
+On a miss, ADC uses closed-form mode integrals for well-conditioned flat
+two-cavity spans with at most one active tone per subinterval, including
+ringdown from inherited fields. Overlapping or shaped pulses retain the general
+solvers.
 FTF selects the main branch, builds each `SegmentShift`, and passes the selected
 field to the next span. Projective continuation does these steps separately
 for each node, without a second memo. Neither path caches shaped inputs. ADC owns

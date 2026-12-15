@@ -178,11 +178,9 @@ class CavityDrive:
             - products.transpose(2, 0, 1, 3)
         )
         v = np.sqrt(self._model.kappa_external_per_ns / 2)
-        dephasing = np.einsum("ijrq,r,q->ij", differences, v, v).real / 2
-        dephasing += (
-            np.einsum("ijrr,r->ij", differences, self._model.kappa_internal_per_ns).real
-            / 2
-        )
+        # Shared-line and internal-loss terms act on the same real covariance.
+        weights = (np.outer(v, v) + np.diag(self._model.kappa_internal_per_ns)) / 2
+        dephasing = np.einsum("ijrq,rq->ij", differences.real, weights)
         rows, cols = np.nonzero(dephasing < 0)
         if rows.size:
             # ADC moments are PSD up to roundoff. For nearly equal fields the
@@ -193,9 +191,6 @@ class CavityDrive:
                 + np.abs(products[rows, :, cols, :])
                 + np.abs(products[cols, :, rows, :])
             )
-            # Combine the rate's external and internal weights only for the bound.
-            # Keep the rate's original contraction order to preserve positive values.
-            weights = (np.outer(v, v) + np.diag(self._model.kappa_internal_per_ns)) / 2
             # 8 * eps is 16 unit roundoffs for the moment sums, weighted
             # contractions, and input rounding. This caps the correction;
             # it does not bound ADC integration error.
