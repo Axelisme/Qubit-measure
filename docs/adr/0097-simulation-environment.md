@@ -6,7 +6,7 @@ status: accepted
 
 ## Python 是環境入口，preset 的 YAML 是參數
 
-**規則。** 呼叫端用可信 Python 組合模型、backend、binding、路由與裝置。Builder 回傳具名的 `zcu_tools.simulators.environment.SimulationEnvironment`，不接收 GUI controller。GUI 透過一般啟動介面裝上資源，不解析模型，也不按描述重建 backend。[ADR-0064〈Measure 啟動腳本〉](0064-process-startup.md#measure-啟動腳本)管理腳本選擇與信任邊界。環境入口不再加一層 DSL、registry、自動探索、熱載入或 sandbox：拓樸與模型要能組合不同實作，固定欄位不足以描述它們。
+**規則。** 呼叫端用可信 Python 組合模型、backend、binding、路由與裝置。Builder 回傳具名的 `zcu_tools.simulators.environment.SimulationEnvironment`，不接收 GUI controller。GUI 透過一般啟動介面裝上資源，不解析模型，也不按描述重建 backend。公開 `description` 不含模型真值。[ADR-0064〈Measure 啟動腳本〉](0064-process-startup.md#measure-啟動腳本)管理腳本選擇與信任邊界。環境入口不再加一層 DSL、registry、設定繼承、自動探索、熱載入或 sandbox：拓樸與模型要能組合不同實作，固定欄位不足以描述它們。
 
 Preset loader 擁有 YAML schema，載入模型、數值設定及裝置初值。裝置初值只在啟動套用；當次 Program 的 pulse、sweep 與量測要求由編譯結果提供，YAML 不覆寫。FTF 模型 YAML 可指定模型如何接通道，但不覆寫虛擬板卡的 clock、DDS、通道類型或記憶體能力。舊案要求用固定能力規格，只讓模型設定改通道數與接線；SoC 和 `soccfg` 直接回傳，不再包一個 board 物件。現行 FTF startup 另以 `zcu_tools.program.load_soccfg` 載入板卡 YAML，`zcu_tools.simulators.ftf.environment.ftf` 以該 `soccfg` 組成匹配的 SoC，不從接線推導板卡能力。[FTF 執行期如何按板卡 profile 配對讀出路由](../../lib/zcu_tools/simulators/ftf/environment/README.md#readout-and-sampling)與 [lab 樣板的通道配對](../../zcu_lab/simulation_envs/FTF/field-guide.md#generatoradc-與-entry-接線對照)分開維護；[FTF loader](../../lib/zcu_tools/simulators/ftf/config/README.md)列模型欄位、驗證及錯誤位置。一般 Python 檔入口的 [`load_environment` 契約](../../lib/zcu_tools/simulators/README.md#environment-ownership)與 FTF 直接呼叫工廠是兩種接線方式。
 
@@ -46,7 +46,7 @@ GUI 成功接手 SoC 後持有其 release；成功 register 的 driver 移出環
 
 Single、six fluxonium 與 FTF 若啟用損耗漂移，依模擬時鐘在 acquisition 開始時抽一次有效損耗，整次取數共用；DC 仍逐輪捕捉。牆鐘等待自然計入，只有完成的 round 補入牆鐘尚未經過的物理時間。`zcu_tools.simulate.drift.LogOU` 負責純數值，`zcu_tools.simulators.single_fluxonium.config.schema` 負責共用設定。各環境接上時鐘、凍結損耗；six 用 `zcu_tools.simulators.single_fluxonium.environment.drift` 的逐設備漂移實作，FTF 重用該模組的 truth 記錄。[Single 的漂移契約](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#coherence-drift-and-simulated-time)、[six 的逐設備漂移](../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#independent-coherence-drift)及 [FTF 的漂移契約](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)各列時計、抽樣與 truth 輸出。
 
-Truth 與 debug capture 不進 Run、Labber、MCP 或 GUI。量測 agent 從 I/Q 取得初值、估計及裁定的依據。只有在使用者為 debug 明確授權的任務，才讀模型真值及其推導量；每輪和交付把這些數字標為 debug 對照，不當成量測結果。這是操作規則，不是本機檔案的存取控制。維護者診斷模型的介面另見[〈Debug 接線〉](#debug-接線)。
+Truth 與 debug capture 不進 Run、Labber、MCP 或 GUI。量測 agent 從 I/Q 取得初值、估計及裁定的依據。這些估計可供後續量測使用，不直接改寫模型真值。只有在使用者為 debug 明確授權的任務，才讀模型真值及其推導量；每輪和交付把這些數字標為 debug 對照，不當成量測結果。這是操作規則，不是本機檔案的存取控制。維護者診斷模型的介面另見[〈Debug 接線〉](#debug-接線)。
 
 **依據。** 使用者 2026-10-13 接受各 shot 獨立及熱初態，2026-10-14 接受每輪快照以支援輪間 DC 變動，2026-11-19 限制量測 agent 讀真值的用途。漂移實作的 owner 分工為代裁，使用者同意記錄，未覆核分工本身。
 
