@@ -20,7 +20,7 @@ status: accepted
 
 ## 資料容器的讀取契約
 
-**規則。** 讀者只開所需的檔案，只驗自己要用的欄位和必要祖先。不因無關欄位錯誤而拒讀，也不要求舊欄位有相容別名。實際用到壞值時要指出來源；可選功能可以不做，但要說明原因，不把壞值當空內容。局部移植 point 或分析成果也依這個規則。Leaf 投影只保證該欄及祖先，跨欄位不變式要讀完整 component。完整投影、嚴格重載、寫入、seed 及 clone 仍各按 owner 的完整契約驗證。這不放寬 header、適用的 schema 版本或路徑安全。欄位 validator 和 default 的範圍見 [entry〈元件與定義〉](../../lib/zcu_tools/resources/entry/README.md#元件與定義)。Native 選讀見 [ADR-0080〈選讀單一變數〉](0080-datafile-generic-container.md#選讀單一變數)；[Ledger 追加驗證](../../lib/zcu_tools/resources/entry/README.md#records-ledger)另有舊行與新事件的檢查邊界。
+**規則。** 讀者只開所需的檔案，只驗自己要用的欄位和必要祖先。不因無關欄位錯誤而拒讀，也不要求舊欄位有相容別名或轉換。實際用到壞值時要指出來源和欄位；可選功能可以不做，但要說明原因，不把壞值當空內容。局部移植 point 或分析成果也依這個規則。Leaf 投影只保證該欄及祖先，跨欄位不變式要讀完整 component。完整投影、嚴格重載、寫入、seed 及 clone 仍各按 owner 的完整契約驗證。這不放寬 header、適用的 schema 版本或路徑安全。欄位 validator 和 default 的範圍見 [entry〈元件與定義〉](../../lib/zcu_tools/resources/entry/README.md#元件與定義)。Native 選讀見 [ADR-0080〈選讀單一變數〉](0080-datafile-generic-container.md#選讀單一變數)；[Ledger 追加驗證](../../lib/zcu_tools/resources/entry/README.md#records-ledger)另有舊行與新事件的檢查邊界。
 
 **依據。** 使用者 2026-10-26、2026-10-28 及 2026-10-29 裁定按需檢查。要到擬合時才知道需要哪些記錄，不讓分析與讀取工具先用一份完整 schema 排除尚可用的資料。
 
