@@ -53,7 +53,7 @@ Measure 和 Workflows 已採 `ResultEntry`；共用 session 的 `chip_name`、`q
 
 ## 注入不是預設做法
 
-使用者否決為上述放置問題一律導入外部注入或 Protocol。框架常用的支援能力可以用內聚子模組提供；腳本為了獨立執行可以內含演算法。這類擺放問題當時不另開工作、不進待辦，但 `scripts/create_entry.py` 的 `materialize_entry` 已被測試 import，不符合使用者腳本不承擔共用實作的分工，這次刪除了該 helper。FTF 環境薄包裝另外移除；替代的直接組裝入口見 [Python 與 preset 的分工](../adr/draft/simulation-environments.md#python-是環境入口preset-的-yaml-是參數)。
+使用者否決為上述放置問題一律導入外部注入或 Protocol。框架常用的支援能力可以用內聚子模組提供；腳本為了獨立執行可以內含演算法。這類擺放問題當時不另開工作、不進待辦，但 `scripts/create_entry.py` 的 `materialize_entry` 已被測試 import，不符合使用者腳本不承擔共用實作的分工，這次刪除了該 helper。FTF 環境薄包裝另外移除；替代的直接組裝入口見 [Python 與 preset 的分工](../adr/0097-simulation-environment.md#python-是環境入口preset-的-yaml-是參數)。
 
 當時分析工具的 entry＋component 工作還沒開始，Fluxdep GUI、Dispersive GUI、Dispersive MCP 是否繼續只做 fluxonium 也沒有裁定。Notebook 和 experiment 分析演算法的擺放及能力模組間依賴當時維持原狀；`.importlinter` 的 `ignore_imports` 記錄既有例外。
 
