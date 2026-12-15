@@ -33,6 +33,8 @@ def sample_value(
 
 
 @warmup_njit(
+    "(float64[::1], Array(float64, 1, 'C', readonly=True), "
+    "Array(complex128, 1, 'C', readonly=True))",
     "(float64[:, ::1], Array(float64, 1, 'C', readonly=True), "
     "Array(complex128, 1, 'C', readonly=True))",
     nogil=True,
