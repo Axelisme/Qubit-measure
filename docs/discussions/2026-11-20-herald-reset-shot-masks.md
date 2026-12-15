@@ -50,7 +50,7 @@ basis:
 
 有來源時，硬體 trigger 仍包括 herald；取數先讓遮罩來源消耗 herald 讀取，再在剩下的邏輯讀取上解析 label 和索引。如此 converter 與 `shot_sums` 不必為 herald 改索引。無來源時輸出逐位元不變。使用者覆核了兩個補充邊界：某 ADC 的所有讀取都被消耗時，平均、reducer、shots 都省略該 ADC，否則單 ADC 的預設 converter 會因欄數改變而報錯；有遮罩來源時，`run_acquire` 入口拒絕 QICK 原生 `threshold`，因為當時沒有 host 仿做 threshold 的需求，RB 也不走那條路。Decimated 只有時間軌跡，不能依逐 shot 積分值分類。掃 herald readout 的參數也不支援，classifier 只有一組校準。[Registered shot masks](../../lib/zcu_tools/program/README.md#registered-shot-masks)說明索引、形狀及拒絕條件。
 
-## 為什麼改 reducer 而不再留 tracker
+## Tracker 與 processor 的定位重複
 
 使用者指出 processor 和 tracker 職責重疊，卻也希望能表達 KMeans 這類不能直接相加的統計。當時 tracker 的九處使用者，jpa 四處、`ro_optimize` 四處和 `calibration_acquire`，都用 IQ 一至三階矩算 SNR 和 skew penalty。`IQ(read)` 仍是二階六分量，需要時指定 `order=3`，由四項 `I³, I²Q, IQ², Q³` 補成十個總和。原案曾考慮專用 `moment_sums`，但在後來撤回的統計抽樣提案中，它不能用針對 `shot_sums` 的快路徑。反過來統一用 tracker 要改約 50 處、推翻兩條 ADR-0074 裁決，還得補聯合 ADC、結果回傳、取消語意和模擬器支援。
 
