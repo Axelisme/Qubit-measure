@@ -60,7 +60,7 @@ Truth 與 debug capture 不進 Run、Labber、MCP 或 GUI。量測 agent 從 I/Q
 
 ## Debug 接線
 
-**規則。** 診斷工具走各模擬器共用的具名介面；模型特有資料放擴充欄位。環境附上模型與 round 脈絡，數值層記實際輸入與選路。工具讀當時的 dump 定位問題；缺資料就補 manifest，不為除錯重算整段或保留舊 kernel。這是維護接縫，不是對外格式相容的承諾，也不是量測 agent 讀真值的許可。
+**規則。** 診斷工具走各模擬器共用的具名介面；模型特有資料放擴充欄位。環境附上模型與 round 脈絡，數值層記實際輸入與選路。工具讀當時的 dump 定位問題。Acquire 與 round 可引用同一份錄製內容，但重現需要的模型、波形與設定必須可從錄製資料取得，不可只留會被覆寫的路徑。缺資料就補 manifest，不為除錯重算整段或保留舊 kernel。這是維護接縫，不是對外格式相容的承諾，也不是量測 agent 讀真值的許可。
 
 直接以 `ModelSource` 呼叫 Engine 也能錄製並體檢，但不含未執行的前端和讀出耗時。[Debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)列 manifest、檔案與各環境的記錄範圍；[Acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)列計時及彙總。量測版本與 dirty 標誌由 caller 提供，library 不執行 Git，見[實測數字的來源裁定](../discussions/2026-11-22-stale-measured-numbers.md)。
 

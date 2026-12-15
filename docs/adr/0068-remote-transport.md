@@ -18,7 +18,7 @@ Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 drivi
 
 **依據。** 使用者 2026-10-13 裁定 MCP 入口不放 `scripts/`，2026-10-25 裁定 GUI 組合根放 `apps/`。GUI 如何選腳本與交接資源，見 [ADR-0064〈Measure 啟動腳本〉](0064-process-startup.md#measure-啟動腳本)。
 
-**規則。** Measure 可不開控制 socket。MCP 在同機透過 socket attach，或依明確選項 launch；attach 不重跑啟動腳本，MCP 關閉只斷線，不等於關閉 GUI。Agent 的啟動與 session 由外部 CLI／MCP workflow 管，GUI 不開 agent terminal、不注入 prompt，也不向 agent 提供主動通知腳本的介面。連現有程序見 [Measure MCP〈連線與觀察〉](../../lib/zcu_tools/mcp/measure/README.md#連線與觀察)，啟動選項見 [〈Startup scripts〉](../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)，本機 discovery 與 cache root 見 [共用傳輸 README](../../lib/zcu_tools/gui/remote/README.md)。
+**規則。** Measure 可不開控制 socket。MCP 在同機透過 socket attach，或依明確選項 launch；attach 不重跑啟動腳本，MCP 關閉只斷線，不等於關閉 GUI。Socket 可連線只表示傳輸就緒，不表示背景啟動腳本已完成或資源已安裝。Agent 的啟動與 session 由外部 CLI／MCP workflow 管，GUI 不開 agent terminal、不注入 prompt，也不向 agent 提供主動通知腳本的介面。連現有程序見 [Measure MCP〈連線與觀察〉](../../lib/zcu_tools/mcp/measure/README.md#連線與觀察)，啟動選項見 [〈Startup scripts〉](../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)，本機 discovery 與 cache root 見 [共用傳輸 README](../../lib/zcu_tools/gui/remote/README.md)。
 
 有 token 時先認證再 dispatch；沒有 token 的 loopback 信任能連線的本機程序。Method 不公開不等於 access control。本文只承諾同機的 MCP 連線；控制 label 的信任假設不等於其他部署受支援。連線初始化與 holder 轉移是另一道檢查，見 [ADR-0070〈連線與轉移〉](0070-control-identity.md#連線與轉移)。
 
