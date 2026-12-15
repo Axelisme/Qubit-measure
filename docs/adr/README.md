@@ -54,19 +54,12 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 ## Remote / Transport
 
-原則：recipe 與 workflow 對 agent 的通用契約只有 `ask` 與正常結束，其上的工具都是 helper；helper 不好用時修 helper，不擴充原語，見 [ADR-0075](0075-agent-interface-layers.md#通用契約只有-ask-與正常結束)。
+Agent 的持久檔入口、資料欄位路徑與 GUI 草稿分別見 ADR-0075 的[〈Agent 編輯規則〉](0075-agent-interface-layers.md#agent-編輯規則)和[〈Agent 草稿工具〉](0075-agent-interface-layers.md#agent-草稿工具)。該篇也說明[何時增加便利工具](0075-agent-interface-layers.md#先做簡單設計再按需加法)，以及 [guide 與知識庫的分工](0075-agent-interface-layers.md#判讀依據放知識庫)。
 
-原則：便利性的小功能要等同一個問題多次出現才加，錯誤結果、資料遺失或擋住流程的問題第一次就修，見 [ADR-0075](0075-agent-interface-layers.md#先做簡單設計再按需加法)。
-
-原則：agent 改 parameters、library、aliases 一律直接編輯檔案再呼叫 `context.reload`，傳給 API 的路徑參數寫成陣列，見 [ADR-0075](0075-agent-interface-layers.md#agent-編輯規則)。
-
-原則：agent 讀寫 tab cfg、workflow plan／tunables 與寫回項目只用 `draft_read`、`draft_describe`、`draft_edit`，路徑與回覆的 `input` 都不含表單包裝層，見 [ADR-0075](0075-agent-interface-layers.md#agent-草稿工具)。
-
-原則：guide 寫給懂物理、沒看過實作的讀者，只介紹實驗與它的行為；板子限制與底層報錯的判讀放知識庫的 judge 條目，見 [ADR-0075](0075-agent-interface-layers.md#判讀依據放知識庫)。
-
-- [0068 — 遠端前端、傳輸與 agent 介面](0068-remote-transport.md)：Measure 的共用傳輸、holder dispatch、RPC／MCP 與事件錯誤投影。等待策略見 [Measure MCP `device_setup`](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
-- [0070 — GUI 與 agent 的控制身份](0070-control-identity.md)：Measure 的單一 holder、固定連線身份、控制權交接與 GUI 寫入保護。Measure 的局部呈現見[錯誤通知](../../lib/zcu_tools/gui/app/measure/ui/README.md#錯誤通知)。
-- [0075 — Agent 介面分層](0075-agent-interface-layers.md)：Agent 介面分層、共用 async host、顯式 Scope 與跨層 writeback。[L3 跨實驗整合分析](0075-agent-interface-layers.md#l3-跨實驗整合分析)說明 agent 何時直接用腳本，以及 GUI 何時開遠端控制。
+- [0068 — Measure 的遠端傳輸與 RPC 契約](0068-remote-transport.md)：共用傳輸、RPC／MCP 分工、等待、事件與錯誤的交付。
+- [0070 — Measure 控制權與本機唯讀](0070-control-identity.md)：單一 holder、固定連線身份、交接與本機寫入保護。
+- [0075 — Agent 的操作層級與工具介面](0075-agent-interface-layers.md)：分層、選工具、草稿與寫回。何時用分析腳本而不開遠端控制，見[〈L3 跨實驗整合分析〉](0075-agent-interface-layers.md#l3-跨實驗整合分析)。
+- [0095 — Workflow 與 recipe 的協作與取消](0095-workflow-recipe-cooperation.md)：共用 async host、Ask、顯式 Scope 與跨程序取消。
 
 ## Persistence
 

@@ -107,7 +107,11 @@ ResetWithHeraldCfg: TypeAlias = Annotated[
 
 
 class HeraldReset(AbsReset):
-    """Emit optional preparation and one hidden read before the caller's sequence."""
+    """Emit optional preparation and one hidden read before the caller's sequence.
+
+    Circle calibration requires a radius and allows g/e/other; linear allows
+    g/e only, and centroid3 is not accepted.
+    """
 
     def __init__(
         self,

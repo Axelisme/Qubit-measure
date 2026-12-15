@@ -128,7 +128,7 @@ class RBInputs[ResetT](ConfigBase):
             description="Enter the acquisition rounds to sum for each seed and arm.",
         ),
     ] = Field(default=1, gt=0)
-    # ADR-0069: Both RB cfgs leave the first-shot wait to the builder.
+    # ADR-0083: Both RB cfgs leave the first-shot wait to the builder.
     relax_delay: Annotated[
         float,
         FieldMeta(

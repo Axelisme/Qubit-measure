@@ -147,7 +147,7 @@ class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
         cfg_type=RamanGFCfg,
         result_builder=restore_result,
         tag="twotone/raman_gf",
-        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="5.0",
         labber_layout="independent",
     )

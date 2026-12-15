@@ -87,7 +87,7 @@ Result 欄位、儲存軸名與 label／unit 維持原樣。
 新實驗的軸 label 沿用同一個字，如 `Delay`。既有存檔 label／unit 保持不變以便載入舊檔。
 Module 名稱等於提供設定的 cfg 欄位名，例如 `Pulse("qub_pulse", cfg.qub_pulse)`。
 欄位名寫角色，如 `stark_tone`、`probe`，角色對稱時才用 `gain1`／`gain2`。
-持久 cfg 改名或移除欄位時，依 [ADR-0069 的 schema 規則](../../docs/adr/0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本) 提升 `cfg_schema_version` 的 major，並記錄舊檔的讀取方式。
+持久 cfg 改名或移除欄位時，依 [ADR-0063](../../docs/adr/0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉 提升 `cfg_schema_version` 的 major，並記錄舊檔的讀取方式。
 
 Cfg 依序放播放順序的 modules、外到內的掃描量、取樣方式、取數欄位。
 Form 預設按 cfg 宣告順序顯示，adapter 有獨立輸入型別時按該型別排序。
@@ -137,11 +137,11 @@ Scale 定義為 `disk = memory * scale`，MHz→Hz 用 1e6，us→s 用 1e-6，�
 Z 各維度須匹配軸長，固定軸也計入；load 不將固定值寫進 Result。
 `GroupedAxesSpec` 的 `VariableAxisSpec` 全用 keyword，`VariableZSpec` 只有 field_name 可用位置參數。
 `VariableAxisSpec.generated_arange(label=..., unit=...)` 也用 keyword。
-可選 native 變數與 Labber 選集各自宣告，見 [ADR-0069](../../docs/adr/0069-experiment-core-and-frontends.md#native-可選變數與-labber-投影)。
+可選 native 變數與 Labber 選集各自宣告，見 [ADR-0063](../../docs/adr/0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。
 Run 時才定出的固定值，例如實際 detune 或起點時長，用 [`run_values` 宣告](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)，不放進 `vars`。
 單變數映射見 [PowerExp.AXES_SPEC](twotone/power_dep/core.py)，二維硬體掃描見 [FreqGainExp.AXES_SPEC](twotone/ro_optimize/freq_gain/core.py)。
 
-Native HDF5 的變數名（`VariableSpec.variable` 或 `AxesSpec.data_variable`）與存檔軸的 `label` 都是結果格式的一部分，不是圖上的標籤。Cfg 改名與舊檔相容性見 [ADR-0069〈Cfg 欄位改名與 schema 版本〉](../../docs/adr/0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本)。現行例子見 [Two-qubit 持久名稱](README.md#two-qubit-持久名稱)。
+Native HDF5 的變數名（`VariableSpec.variable` 或 `AxesSpec.data_variable`）與存檔軸的 `label` 都是結果格式的一部分，不是圖上的標籤。Cfg 改名與舊檔相容性見 [ADR-0063](../../docs/adr/0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。現行例子見 [Two-qubit 持久名稱](README.md#two-qubit-持久名稱)。
 
 [round_zcu.py](../../lib/zcu_tools/experiment/v2/utils/round_zcu.py) 的 `sweep2array` 展開量化座標。
 

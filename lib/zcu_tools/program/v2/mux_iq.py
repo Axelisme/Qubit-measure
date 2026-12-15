@@ -24,7 +24,7 @@ def mux_iq_sums(prog: TimelineProgramV2, read: str) -> ShotReducer[NDArray[np.fl
     float64 [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²] per point and tone. The result and round
     hooks have shape (*point_dims, tones, 6). I and Q are divided by each
     ADC's integration length, then both are corrected by its native QICK
-    offset before accumulation (ADR-0074). Static PFB registers are read
+    offset before accumulation (ADR-0093). Static PFB registers are read
     while consuming the round; missing configuration raises RuntimeError.
 
     Require one unconditional integrated read per shot on each active ADC and

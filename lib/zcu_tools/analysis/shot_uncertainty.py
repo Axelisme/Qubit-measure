@@ -89,7 +89,7 @@ def _iq_defined_counts(moments: NDArray[np.float64]) -> NDArray[np.float64]:
 def iq_mean_covariance(moments: NDArray[np.float64]) -> NDArray[np.float64]:
     """Estimate the covariance of mean I and Q from retained shot sums.
 
-    ``moments`` has shape ``(..., 6)`` in shot-sums order (ADR-0074):
+    ``moments`` has shape ``(..., 6)`` in shot-sums order (ADR-0093):
     ``[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]``. Return ``(..., 2, 2)`` matrices in
     I/Q order and squared IQ units, using sample covariance (ddof=1) divided
     by N. Fewer than two shots or any NaN sum gives a NaN matrix. Rounding-scale
@@ -146,7 +146,7 @@ def iq_shot_sem(
 ) -> NDArray[np.float64]:
     """Estimate the standard error of the mean of ``a*I + b*Q`` per point.
 
-    ``moments`` has shape ``(..., 6)`` in shot-sums order (ADR-0074):
+    ``moments`` has shape ``(..., 6)`` in shot-sums order (ADR-0093):
     ``[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]``. The sums include only the ``N`` retained
     shots at each point. ``direction=(a, b)`` gives finite I/Q weights. Each
     weight is a scalar or an array broadcastable to the point shape ``(...)``.
