@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-14，使用者同意在 family 量表加 constant 與 Gaussian 兩個 RB 型場景，沿用 N、S 的模型和 gate 參數，只換相位順序。原循環場景不變，以免改掉既有摘要的輸入。Designer 選擇把相位前綴與 recovery 離線固定成一份共用資料，不讓量表在 runtime 重新做 Clifford 代數。同日參考解逾時後，designer 把原定 24 點減為八點，沒有縮小模型。
+2026-11-14，使用者同意在 family 量表加 constant 與 Gaussian 兩個 RB 型場景，沿用 N、S 的模型和單顆 gate 參數，掃描列改用固定的 RB 相位前綴和 recovery，並不固定原序列長度。原循環場景不變，以免改掉既有摘要的輸入。Designer 選擇把相位前綴與 recovery 離線固定成一份共用資料，不讓量表在 runtime 重新做 Clifford 代數。同日參考解逾時後，designer 把原定 24 點減為八點，沒有縮小模型。
 
 ## 為什麼只取相位序列
 

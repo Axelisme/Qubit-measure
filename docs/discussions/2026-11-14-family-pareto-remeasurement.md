@@ -21,7 +21,7 @@ basis:
 
 ## 原本為何將凍結和量測放同一命令
 
-分開執行時，native thread 設定可能改變模型最後的浮點位元，使輸入或快取指紋不同。當時 `--scenario <Input.name>` 在建構前選 builder，再在同一命令凍結和量測；準備與量測都經重計算執行器。沒有改參考解 key 或容差，也沒有改演化算法與 production guard。記錄沿用三種歷史模式、慢 family 協定和 target／伴隨路徑核對。量測預設 cache-only；缺參考即停，取得求解成本核准後才能補，不把 miss 當授權。當時 `tools.family_pareto_reference` 維護參考解 key、求解與 miss。[參考解 loader](../../tools/family_pareto_reference.py)可查現行 cache-only 載入與 miss。
+分開執行時，不同的 native thread 設定改變了部分模型值的最後浮點位元，造成輸入或快取指紋不同。當時 `--scenario <Input.name>` 在建構前選 builder，再在同一命令凍結和量測；準備與量測都經重計算執行器。沒有改參考解 key 或容差，也沒有改演化算法與 production guard。記錄沿用三種歷史模式、慢 family 協定和 target／伴隨路徑核對。量測預設 cache-only；缺參考即停，取得求解成本核准後才能補，不把 miss 當授權。當時 `tools.family_pareto_reference` 維護參考解 key、求解與 miss。[參考解 loader](../../tools/family_pareto_reference.py)可查現行 cache-only 載入與 miss。
 
 ## 為什麼只入庫摘要
 

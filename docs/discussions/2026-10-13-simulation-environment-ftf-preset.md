@@ -36,7 +36,7 @@ basis:
 
 使用者先以掃描平均每點約一秒為目標並授權原型，要求驗聯合多 qubit，不用單 qubit 的快速度推論。完整乘積空間帶兩路不同的 microwave carrier、coupler 控制和耗散，直接含時積分偏貴；部分 RWA 與粗分段雖快，沒有保住足夠的 state 或量測行為。使用者提出從無外驅的整體 Hamiltonian 取前 M 個 dressed states，不必全用 `4×3×4`。做法是用較大的基底建 H0，再一致投影控制、初態與耗散，不只截取 Hamiltonian 對角元素。以 `ff31a205` 為 tracked 基準，75／144 維 parent basis 投影到 M=8，完整 carrier 小掃描不含完整讀出鏈，平均約 0.45 至 0.47 秒／點，名義點最大聯合機率差約 0.0021。這不保證任意 pulse 在 M=8 都夠準，中間 M 的 state 誤差也不保證單調。
 
-同一基準的 conditional Ramsey 原型另設示範耦合與 coupler bias，準備及 analyzer 用理想局部旋轉，gate 本身仍由耦合 Hamiltonian 演化，沒有套入預設 CZ 矩陣。從帶 shot noise 的 fringe 找到 hold 約 426.26 ns、含 ramp 約 626.26 ns，再以獨立新資料量到 1.00445π；關耦合後相位差近零，做兩次 gate 接近 2π。其冷點平均約 0.061 秒。這是量測流程可行的證據，不是 gate fidelity 或完整 CZ 校準。
+同一基準的 conditional Ramsey 原型另設示範耦合與 coupler bias，準備及 analyzer 用理想局部旋轉，gate 本身仍由耦合 Hamiltonian 演化，沒有套入預設 CZ 矩陣。從帶 shot noise 的 fringe 找到 hold 約 426.26 ns、含 ramp 約 626.26 ns，再以獨立新資料量到 1.00445π；關耦合後相位差近零，做兩次 gate 接近 2π。這筆 coupler detuning gate 的冷點平均約 0.061 秒。這是量測流程可行的證據，不是 gate fidelity 或完整 CZ 校準。
 
 使用者提出不把 resonator photon states 加入含時演化，改用 dispersive shift 推算 S12，涵蓋 readout gain、frequency、length、noise 和平均次數。`6c6e164e` 基準的原型從虛躍遷估 frequency pull，以共用傳輸線上兩個 resonator 的複數響應處理有限 pulse、ring-up、demodulation 和積分。原型用 co-located、reciprocal 近似，不主張任意線路的 S12 都等於 S21。Single-shot 先抽聯合狀態再加接收雜訊，平均模式也保留兩種雜訊。只用兩個固定 I/Q 點，或只對平均 population 加 noise，不能解釋頻率、長度、聯合抽樣和平均次數的變化。
 

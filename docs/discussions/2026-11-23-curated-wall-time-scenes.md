@@ -25,7 +25,7 @@ basis:
 
 舊表按當時註冊的 adapter 決定分母。沿用 lab 樣板也會讓例行的雜訊或工作點調整改變計時輸入。使用者希望場景分母不再綁著實驗清單變動，改由維護者選入特定工作量及其參數。方案用標準設定和 point 一次建立 fixture，沒有沿用[舊 fixture 的十列快磁通及共用 coil 缺口](2026-11-22-wall-time-fixture-flux-routing.md#問題)、舊 classifier 或 Run ledger，也沒有做自動同步。
 
-每列由穩定 ID、精確 adapter key 和選入理由識別。同一 adapter 可以量多種工作量。當時工具只經 `zcu_lab.assembly` 取元件與實驗宣告，開現行 Form、套用限於該場景的覆寫，再走原 Controller Run。取用 lab 宣告的邊界見 [ADR-0072〈使用者空間的依賴原則〉](../adr/0072-module-boundaries.md)。複製核心演化序列雖能固定輸入，卻不能量現行實驗，還要維護第二份序列。固定 optimizer benchmark 仍另以自己的序列比較 `Engine.evolve`；查完整 Run 量表與 kernel／family 計時的區別，見 [ADR-0078〈模擬器的測試與量測分層〉](../adr/0078-evolution-module-boundary.md)。
+每列有穩定 ID、精確 adapter key 和選入理由。選入理由供審閱，不是場景身分。同一 adapter 可以量多種工作量。當時工具只經 `zcu_lab.assembly` 取元件與實驗宣告，開現行 Form、套用限於該場景的覆寫，再走原 Controller Run。取用 lab 宣告的邊界見 [ADR-0072〈使用者空間的依賴原則〉](../adr/0072-module-boundaries.md)。複製核心演化序列雖能固定輸入，卻不能量現行實驗，還要維護第二份序列。固定 optimizer benchmark 仍另以自己的序列比較 `Engine.evolve`；查完整 Run 量表與 kernel／family 計時的區別，見 [ADR-0078〈模擬器的測試與量測分層〉](../adr/0078-evolution-module-boundary.md)。
 
 使用者同日也撤掉[前案的全庫 guide 稽核](2026-11-21-wall-time-coverage.md)。Guide 稽核能查文件覆蓋，不能驗證所選場景能否派送。工具只核對已選場景引用的 adapter，沒有改 `guide_path` 或 GUI guide。引用失效就寫明哪列未量和原因，不補 Run 時間，也不沿用該列舊數字。維護者須更新或刪除該場景。
 

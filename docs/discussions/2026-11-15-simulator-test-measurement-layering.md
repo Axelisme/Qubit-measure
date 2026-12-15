@@ -21,7 +21,7 @@ basis:
 
 2026-11-15，使用者要求前端和後端分開驗、kernel 和 dispatch 也分開驗。當時採用的分層另有序列和 environment。原入庫的 program → acquire benchmark 和成對計時的 acquire adapter 退休，後端比較改量 `Engine.evolve`。使用者選擇保留用手寫多段 `TimelineBatch` 驗序列的那一層；只有各層都重現不了的問題，才允許跑一次端到端（e2e）定位，不把腳本入庫或當驗收門檻。
 
-退休的是混合多層的模擬器 benchmark，不是禁止操作者跑完整 Run 驗收。整實驗 Run 量表後來[另案入庫作診斷](2026-11-21-experiment-run-wall-time.md)，不當測試或 gate。該案的原牆鐘指標另[改為模擬核心耗時](2026-11-21-simulator-core-time.md)。[ADR-0078〈模擬器的測試與量測分層〉](../adr/0078-evolution-module-boundary.md)保存現行分層和整實驗量測例外。
+退休的是混合多層的模擬器 benchmark，不是禁止操作者跑完整 Run 診斷或確認速度。整實驗 Run 量表後來[另案入庫作診斷](2026-11-21-experiment-run-wall-time.md)，不當測試或 gate。該案的原牆鐘指標另[改為模擬核心耗時](2026-11-21-simulator-core-time.md)。[ADR-0078〈模擬器的測試與量測分層〉](../adr/0078-evolution-module-boundary.md)保存現行分層和整實驗量測例外。
 
 ## 為什麼要量多段序列
 

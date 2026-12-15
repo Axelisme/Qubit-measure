@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-當時以解析 B2 先排除不適合二階 Dyson 的輸入，用共用表只收縮一次相同輸入的 paths，不共用輸入的短 plateau 則優先比較 Hilbert period。跳過零 coupling 的 sparse scan 沒採用：R37 的完整 acquire 只省 12.6%，未達 20% 的研究目標。這是截至 `f152eff67` 的取捨，不是現行適用域；現行[候選門檻](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)見 kernel 總表；[dispatch 的 `classify_plateau`](../../lib/zcu_tools/simulate/evolution/_dispatch.py)可查平台段的實際候選順序。
+當時先用 `r`、`r₂` 與解析 B2 排除不適合二階 Dyson 的輸入，用共用表只收縮一次相同輸入的 paths，不共用輸入的短 plateau 則優先比較 Hilbert period。跳過零 coupling 的 sparse scan 沒採用：R37 的完整 acquire 只省 12.6%，未達 20% 的研究目標。這是截至 `f152eff67` 的取捨，不是現行適用域；現行[候選門檻](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)見 kernel 總表；[dispatch 的 `classify_plateau`](../../lib/zcu_tools/simulate/evolution/_dispatch.py)可查平台段的實際候選順序。
 
 ## 分類和事後檢查不是同一件事
 
@@ -30,19 +30,19 @@ basis:
 
 ## 何時共用表划算
 
-`30971bec7` 的單 flux × 2,001 freq、單 worker Engine 原型，從 404.036 秒降到 7.933 秒，最大 density 差 `2.19e-19`。這不是完整 acquire 或正式驗收；原摘要沒有記交錯或 foreign fraction，不當成 clean pair。舊共用表仍花 Python 建表。對 `a5ffa6135` 的舊表，新原型按非零 coupling／input 拓樸預配陣列，用整數 key 配共軛 paths，再用單執行緒 Numba 做 greedy discard，保留穩定排序、乘法與加總順序。
+`30971bec7` 的單 flux × 2,001 freq、單 worker Engine 獨立原型，從 404.036 秒降到 7.933 秒，最大 density 差 `2.19e-19`。這不是完整 acquire 或正式驗收；原摘要沒有記交錯或 foreign fraction，不當成 clean pair。舊共用表仍花 Python 建表。相較於 `a5ffa6135` 的舊表，新共用表按非零 coupling／input 拓樸預配陣列，用整數 key 配共軛 paths，再用單執行緒 Numba 做 greedy discard，保留穩定排序、乘法與加總順序。
 
 暖機後同 process 交錯三次，兩個 threading workers、12 chunks、native threads=1，S1 的 3 flux × 2,001 點完整 acquire 牆鐘中位數，舊表／無表／新表分別 5.617／4.312／1.503 秒。S3 的 201 點分別是 4.088／2.742／2.588 秒，收益較小。五組實際 model/input 的完整 candidate、retained arrays 和 discarded bound 逐位元相等；報告沒有逐 Run 的 foreign fraction，也不是獨立 process 的吞吐驗收。新表在小群也勝過無表，不用 row-count 門檻掩蓋舊建表成本。
 
 前綴要完全相同且非空才演化一次代表，不能只比末態或終點的 flux level。身分包含時間、port、carrier、gain、phase、envelope 和連續 flux 的插值邊界。B2、input contraction、free baseline 及演化共用這份實算 density，只在當次 evolve 內存活。對有 coherence 的輸入，成對剪小 driven-path 上界的共軛 modes，最多用 `budget/16`，再從 path pruning 的 `budget/8` 扣掉已花額。Free evolution 不剪 modes；對角輸入不做這層剪枝。
 
-Driven-prefix 實作 `979541911` 的單核、同 process 交錯、空 prepare cache 比較中，201 個 probe 共用 pre-pulse 的 耗時 8.257 → 0.384 秒，低頻 π pulse 後掃 probe 為 3.219 → 0.522 秒。S7 echo 約 0.432 → 0.433 秒，沒有可辨收益。三者都不是包含 program planning 與 ADC 的完整 acquire。
+Driven-prefix 實作 `979541911` 的單核、同 process 交錯、空 prepare cache 比較中，201 個 probe 共用 pre-pulse 的耗時 8.257 → 0.384 秒，低頻 π pulse 後掃 probe 為 3.219 → 0.522 秒。S7 echo 約 0.432 → 0.433 秒，沒有可辨收益。三者都不是包含 program planning 與 ADC 的完整 acquire。
 
 <a id="不同輸入不要硬套-shared-contraction"></a>
 
 ## 入口態不共用時，先比 period
 
-在 `16b1dde43`，R37 用兩個 1 µs Gaussian ramp 夾 50 ns plateau，以 201 個 carrier 掃共振附近；每個 ramp 留下不同 density，不能共用 plateau input table，256 個 modes 全非零，不能靠稀疏的 input modes 加速。F15wide 用 10 ns ramps、80 ns plateau，掃 50–7,000 MHz。改 period-first 後，兩 worker 的完整 acquire 各從 37.525 → 4.252 秒、29.013 → 3.204 秒。每格一次，獨立 process 交錯場景和版本，target 完整暖機後清 prepare cache，不是多次中位數。21 點共振附近 strict 對照的 population 誤差低於 `3.3e-11`，peak 不移格。
+在 `16b1dde43`，R37 用兩個 1 µs Gaussian ramp 夾 50 ns plateau，以 201 個 carrier 掃共振附近；每個 ramp 留下不同 density，不能共用 plateau input table，201 個實際 plateau 輸入各有 256 個 modes，全非零，不能靠稀疏的 input modes 加速。F15wide 用 10 ns ramps、80 ns plateau，掃 50–7,000 MHz。改 period-first 後，兩 worker 的完整 acquire 各從 37.525 → 4.252 秒、29.013 → 3.204 秒。每格一次，獨立 process 交錯場景和版本，target 完整暖機後清 prepare cache，不是多次中位數。21 點共振附近 strict 對照的 population 誤差低於 `3.3e-11`，peak 不移格。
 
 <a id="被否決的選項與理由"></a>
 

@@ -29,7 +29,7 @@ Sampled multitone 的 omission proxies 是局部指標，不能證明整條 puls
 
 ## 11-15 追認的合併驗收
 
-原方案採排他計時，要求完整 benchmark 的任一 workload、history mode 或 clock 慢逾 10% 就在合併前回報，不能因使用者較少跑這類序列而免驗。使用者追認改用候選收窄的單調性和公開 telemetry：若 main 未把 sampled 多音列交給這兩個 family，且其他候選的相對選路不受價格豁免改變，移除資格才不會改變結果。驗收仍要求以同一驅動作改後佐證，不只看候選有無刪除。
+原方案採排他計時，要求完整 benchmark 的任一 workload、history mode 或 clock 慢逾 10% 就在合併前回報，不能因使用者較少跑這類序列而免驗。使用者追認改用候選收窄的單調性和公開 telemetry：當時的論證認為 guard 只收窄候選，因此 main 沒選這兩個 family 的 sampled 多音列時，選路不會變。這條推論靠的是其他候選的相對選路不變，不能單從候選確實移除就宣稱已驗；驗收計畫還要求用同一驅動作改後佐證。
 
 以版本化設定、program 序列和 domain 分類確認四個非 overlap 工作負載不受影響。`ftf_overlap_shaped` 則擬以 `run_workload` 在 main 跑完整三個 mode，每側 19 次 acquire，含暖機；main 每次選到兩個目標 family 的列數都須為零，再用同一驅動重播改後一側佐證。這是方法，不是已完成的量測。Family 彙總相等不能充當逐列對照，非排他計時也不報正式 slowdown。若缺資料、前提不成立或兩側不一致，就先停合併並提交所需排他量測方法和時間額度。STIRAP 的本機模型未入庫，其選路和耗時推論不作合併門檻。沒有改後讀數的項目仍只是推論。
 
