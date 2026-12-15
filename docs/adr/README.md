@@ -29,7 +29,7 @@
 - [0065 — Measure 表單的固定來源與 Run 交接](0065-cfg-editing.md)：查 Measure 表單何時固定或更換來源，以及 Run 接受哪份輸入。
 - [0073 — Measure 表單的推導與初值](0073-measure-form-derivation.md)：查從 typed cfg 建立表單、推導初值及選用 library 範本。
 - [0079 — Form 草稿的狀態、編輯與還原](0079-form-field-transitions.md)：查共用 Form 的欄位轉換、具名元素、編輯及草稿還原。
-- [0089 — Inspect 編輯如何提交工作文件](0089-inspect-document-commit.md)：查 Inspect 編輯與範本各從哪裡讀、何時提交工作文件。
+- [0089 — Inspect 編輯如何提交工作文件](0089-inspect-document-commit.md)：查 Inspect 的隱式提交、檔案衝突及 Global／point 的編輯範圍。
 
 ## 遠端傳輸、控制權與 Agent
 
@@ -49,13 +49,13 @@
 
 ## 實驗、Workflow 與取數
 
-- [0062 — Workflow 執行與 iteration 保存](0062-experiment-workflow.md)：查 Workflow 的 operation、Stop 與每輪保存由誰負責。
+- [0062 — Workflow 執行與 iteration 保存](0062-experiment-workflow.md)：查 Workflow Engine 的 operation、Stop 入帳與每輪保存。
 - [0069 — 實驗核心與前端的執行契約](0069-experiment-core-and-frontends.md)：查 Experiment Core 與各前端的執行分工、Notebook 中斷及部分結果。
 - [0074 — Readout 模組的設定與校準](0074-flat-readout-module.md)：查 Readout module 的 tone、校準、classifier 與 QICK 投影。
 - [0083 — Program 發射與 timeline 編譯](0083-program-macros-and-timelines.md)：查 Program 宣告、首發等待、timeline、ADC 讀取計數及模擬輸入。
 - [0092 — 實驗圖形與結果的前端呈現](0092-experiment-figure-presentation.md)：查前端圖形與摘要、誤差棒、圖形保存及歷史結果瀏覽。
 - [0093 — 逐發取數的歸約與遮罩](0093-acquisition-reduction-and-masks.md)：查逐發 IQ 統計、herald 遮罩與 rounds 歸約。
-- [0095 — Workflow 與 recipe 的協作與取消](0095-workflow-recipe-cooperation.md)：查 Workflow 與 recipe 共用的 async 協作、Ask、Scope 與取消。
+- [0095 — Workflow 與 recipe 的協作與取消](0095-workflow-recipe-cooperation.md)：查 Workflow 與 recipe 作者如何 await、發 Ask，以及取消如何跨 scope 交付。
 
 ## 分析、演化與模擬
 
@@ -83,7 +83,7 @@
 這些頁面是尚未實作的方向，是否已裁定見各篇的依據。
 
 - [模擬器獨立發佈](draft/simulator-standalone-package.md)：拆出 package 的前提與尚待決定的發佈範圍。
-- [演化算法的剩餘共用浴遷移](draft/evolution-routing-and-bath.md)：留用 family 接上共同浴的做法。
+- [演化算法的剩餘共用浴遷移](draft/evolution-routing-and-bath.md)：查留用 family 接上共同浴的條件與順序。
 - [GUI 訂閱端的事件收合](draft/remote-event-coalescing.md)：同 tick 的畫面更新如何去重。
 - [共用 shutdown 逾時與 quiescence](draft/shutdown-quiescence.md)：關閉逾時的處置與無 handle 工作的清理證據。
 - [GUI 裝置斷線與 factory 清理](draft/gui-device-disconnect.md)：registry 與 ResourceManager 待實作的關閉分工。
@@ -97,8 +97,8 @@
 
 - [0001 — Domain guard 與 OperationLease 分離](retired/0001-permit-lease-typed-guard.md)：現行[領域放行與 lease](0066-operation-lifecycle.md#問題與決策)。
 - [0002 — 並發感知與 Operation handle](retired/0002-version-table-async-handle-off-main.md)：現行[資源版本](0088-gui-state-owner-and-versions.md#資源版本表)、[RPC 等待](0068-remote-transport.md#method-與一致性)與[操作終局](0066-operation-lifecycle.md#取消與互動)。
-- [0003 — Shutdown coordinator](retired/0003-shutdown-coordinator-and-registry-cancel.md)：舊方案逾時即關窗；現行[關閉與資源釋放](0066-operation-lifecycle.md#shutdown-與-device-資源)。
-- [0004 — Service dependency three questions](retired/0004-service-dependency-three-questions.md)
+- [0003 — Shutdown coordinator](retired/0003-shutdown-coordinator-and-registry-cancel.md)：現行[共用關閉回呼與 Measure 留窗分工](0066-operation-lifecycle.md#shutdown-與-device-資源)。
+- [0004 — Service dependency three questions](retired/0004-service-dependency-three-questions.md)：現行 [GUI 與 remote 的操作分工](0067-gui-application.md#結論)。
 - [0005 — Service roles](retired/0005-service-roles-ddd-hexagonal.md)
 - [0006 — Single ml/md write authority](retired/0006-single-ml-md-write-authority.md)
 - [0007 — Device state lives in State](retired/0007-device-state-to-state-ssot.md)
@@ -109,7 +109,7 @@
 - [0013 — Remote adapter second view](retired/0013-remote-adapter-as-second-view.md)
 - [0014 — Shared GUI transport](retired/0014-gui-shared-transport-layer.md)
 - [0015 — GUI memento caretaker](retired/0015-persistence-caretaker-memento-single-file.md)
-- [0016 — notebook liveplot auto close](retired/0016-notebook-liveplot-auto-close-default.md)：舊的 Notebook liveplot 關圖決策。
+- [0016 — notebook liveplot auto close](retired/0016-notebook-liveplot-auto-close-default.md)：現行[繪圖呈現與資源分工](0092-experiment-figure-presentation.md#繪圖與限制)。
 - [0017 — Worker-thread plotting](retired/0017-worker-thread-plotting.md)：現行[前端繪圖分工](0092-experiment-figure-presentation.md#繪圖與限制)。
 - [0018 — Autofluxdep resolver builder](retired/0018-autofluxdep-orchestrator-requirement-resolver-builder-currying.md)
 - [0019 — Operation facets](retired/0019-operation-facets-and-execution-strategy.md)
@@ -157,8 +157,8 @@
 - [0077 — Numerical candidates、plan ownership 與 checked replay](retired/0077-numerical-plans-and-replay.md)：現行[演化公開介面](0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)與[選路分工](0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)。
 - [Domain guard 的 typed Permit proof](retired/typed-permit-proof.md#現況)：退役 ADR-0001 的 Permit proof 摘錄。
 - [Operation handle 舊模型](retired/operation-handle.md#2-operation-handle歷史設計)：退役 ADR-0002 的 handle 摘錄。
-- [Cfg 編輯模型的局部取代範圍](retired/cfg-editing-replacement-scope.md#局部取代範圍)：從 ADR-0065 移出的切換、命令與還原。
-- [Measure 表單推導的局部取代範圍](retired/measure-form-derivation-replacement-scope.md#局部取代範圍)：從 ADR-0073 移出的切換、命令與還原。
+- [Cfg 編輯模型的局部取代範圍](retired/cfg-editing-replacement-scope.md#局部取代範圍)：原 ADR-0065 的編輯規則由 [ADR-0079](0079-form-field-transitions.md#決策狀態與問題)接替。
+- [Measure 表單推導的局部取代範圍](retired/measure-form-derivation-replacement-scope.md#局部取代範圍)：原 ADR-0073 的編輯規則由 [ADR-0079](0079-form-field-transitions.md#決策狀態與問題)接替。
 - [Pydantic 表單、輸入與宿主提交](retired/pydantic-form-tool.md)
 - [量測成果 Artifact、設定快照與讀回](retired/artifact-persistence.md)
 - [Cfg 編輯接縫與使用邊界](retired/cfg-editing-boundaries.md)
