@@ -139,6 +139,12 @@ A stage or family on a timeout row describes only the recorded work. A dash in t
 
 The pairs show a change tested on fixed inputs. They do not overwrite the historical survey column. The before/after commits are measurement revisions, not necessarily the landing merge commits.
 
+### FTF readout chain T1
+
+The `readout_chain_t1` pair compares `6a3cae3d6` → `0408bf013` on the unmodified [FTF manifest](../../tools/data/experiment_wall_time/case-inputs.json), SHA-256 `ab8e8773893c088c91b596722002f3393b94bd631924c837393671a977061d37`. Both sides ran 31 points, 1,000 reps × 10 rounds × 16 reads, seed 123 and one worker on the same Colab High-RAM VM. Each timed Run was the second Run in its process.
+
+Core fell from 29.386 to 12.987 s, or 0.9479 to 0.4189 s/point. The core B/A ratio was 0.4420 against an A/A spread of 1.0133. Wall time fell from 31.733 to 15.219 s. The largest remaining core stage was readout at 6.287 s. See the [planning](2026-12-15-chain-dc-planning.md), [cavity](2026-12-15-chain-flat-cavity-span.md), [ADC draw](2026-12-15-chain-adc-flat-draw.md) and [JIT cache](2026-12-15-chain-adc-numba-cache.md) records for stage measurements and output checks.
+
 ### FTF timeline budget
 
 The [rejected timeline budget candidate](2026-11-24-ftf-timeline-budget.md#正式速度配對) compares `2ec6814af` → `0002badf5` on block 1 manifest `931fa4f599f4` for `twotone/rabi/len_rabi` and block 2 manifest `c2b6b9e0522e` for the four two-qubit scenes. Each row note gives mean core seconds per complete Run, two Runs per side, with FTF seed 123, one CPU worker and fresh private caches for each round. The pair completed `two_qubit/constructive_phase`; its historical survey timeout still stands.

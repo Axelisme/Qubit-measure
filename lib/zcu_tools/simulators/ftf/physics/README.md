@@ -186,7 +186,8 @@ for the handoff of span shifts and continuation densities to evolution.
 `advance` gets second moments and all-state endpoint fields from ADC in both
 projective and non-projective continuation. Pass a `CavityAverageCache` as
 `cache` to reuse exact flat span results. Without a cache, `advance` does not
-retain results. ADC owns keys and storage. `CavityDrive` computes Stark shifts
+retain results. `advance` delegates cache misses to [ADC's cavity span solver](../../../simulate/adc/README.md#cavity-span).
+ADC owns keys and storage. `CavityDrive` computes Stark shifts
 and dephasing from the moments and selects the endpoint from the current
 populations on each call. See [Readout and Floquet paths](#readout-and-floquet-paths)
 for the DC model shared with terminal readout.
