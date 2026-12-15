@@ -98,14 +98,17 @@ class FluxPickFields(QWidget):
         if positions is None or not field.isEnabled():
             return
         index = 0 if role == "half" else 1
+        committed = positions[index]
         text = field.text()
-        # Comparing numbers here would turn rounded display text into a new move.
-        edited = text != _format_value(positions[index])
+        # Check display text first so re-submitting a rounded value cannot move a line.
+        edited = text != _format_value(committed)
         if not edited and not field.is_rejected:
             return
         try:
             if edited:
-                self._move(role, _parse_value(text))
+                value = _parse_value(text)
+                if value != committed:
+                    self._move(role, value)
         except (InvalidInputError, FailedPreconditionError) as exc:
             self._reject(role, str(exc))
         except Exception as exc:

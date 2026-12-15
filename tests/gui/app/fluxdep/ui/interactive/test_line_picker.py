@@ -121,6 +121,35 @@ def test_visible_pointer_drag_pushes_close_lines_apart(widget, tmp_path: Path) -
     ui.screenshot(evidence / "j2-drag-swapped.png")
 
 
+@pytest.mark.parametrize("previously_rejected", [False, True])
+def test_equivalent_numeric_input_preserves_undo(
+    widget, previously_rejected: bool
+) -> None:
+    widget.resize(1100, 700)
+    widget.show()
+    ui = ComponentDriver(widget)
+    half = "fluxdep.picker.half"
+    status = "fluxdep.picker.status"
+    normal_help = ui.observe(object_name=half).tooltip
+    ui.enter_text(object_name=half, value="-2")
+    ui.enter_text(object_name=half, value="-1")
+    normal_status = ui.observe(object_name=status).text
+
+    if previously_rejected:
+        ui.enter_text(object_name=half, value="2")
+        tooltip = ui.observe(object_name=half).tooltip
+        assert "must remain separated" in tooltip
+        assert ui.observe(object_name=status).text == tooltip
+
+    ui.enter_text(object_name=half, value="-1.0")
+    assert ui.text_input(object_name=half).text == "-1"
+    assert ui.observe(object_name=half).tooltip == normal_help
+    assert ui.observe(object_name=status).text == normal_status
+    ui.click("Undo")
+    assert ui.text_input(object_name=half).text == "-2"
+    assert not ui.observe("Undo").enabled
+
+
 def test_command_cancels_old_pointer_preview(widget, context):
     widget.on_press(_event(widget, "button_press_event", 0.0))
     widget.on_move(_event(widget, "motion_notify_event", 0.8))
