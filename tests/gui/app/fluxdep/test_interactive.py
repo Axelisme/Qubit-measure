@@ -8,15 +8,15 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke
+from zcu_tools.analysis.fluxdep.stroke import BrushTool
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import (
     InteractiveChangedPayload,
-    SpectrumChangedPayload,
 )
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 
+from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._points import synthetic_pick_state
 
 
@@ -223,52 +223,6 @@ def test_alignment_updates_stop_after_context_retirement(controller: Controller)
         subscription.unsubscribe()
 
 
-def test_inspect_tracks_kind_switch_and_terminal_facts(twotone_controller):
-    owner = twotone_controller.interactive
-    line = owner.begin_line_pick("two")
-    old = owner.inspect()
-    assert old is not None
-    facts: list[InteractiveChangedPayload] = []
-    subscription = twotone_controller.bus.subscribe(
-        InteractiveChangedPayload, facts.append
-    )
-    try:
-        picked = owner.begin_twotone_pick("two")
-        active = owner.inspect()
-        assert active is not None and active.context is picked
-        assert active.kind == "twotone"
-        assert active.context_id > old.context_id
-        assert [fact.phase for fact in facts] == ["opened"]
-        assert owner.current_line_pick("two") is line
-        owner.finish_twotone_pick()
-        assert owner.inspect() is None
-        assert facts[-1].phase == "closed"
-        assert facts[-1].context_id == active.context_id
-        assert twotone_controller.state.spectrums["two"].points_completed
-    finally:
-        subscription.unsubscribe()
-
-
-def test_closed_callback_context_is_not_overwritten(twotone_controller):
-    owner = twotone_controller.interactive
-    old = owner.begin_twotone_pick("two")
-    reentered = []
-
-    def on_fact(fact: InteractiveChangedPayload) -> None:
-        if fact.phase == "closed":
-            reentered.append(owner.begin_twotone_pick("two"))
-
-    subscription = twotone_controller.bus.subscribe(InteractiveChangedPayload, on_fact)
-    try:
-        with pytest.raises(FailedPreconditionError, match="retirement"):
-            owner.begin_line_pick("two")
-        assert owner.current_twotone_pick("two") is reentered[0]
-        assert reentered[0] is not old
-        reentered[0].plugin.erase_all.execute(reentered[0].session, None)
-    finally:
-        subscription.unsubscribe()
-
-
 def test_selection_and_spectrum_contexts_coexist(controller: Controller):
     controller.set_alignment("sample", -1.0, 1.0)
     controller.set_points(
@@ -359,45 +313,6 @@ def test_dispose_isolates_closed_callback_failure(
         faulty.unsubscribe()
 
 
-def test_begin_cannot_cross_disposal_in_closed_callback(twotone_controller):
-    owner = twotone_controller.interactive
-    old = owner.begin_twotone_pick("two")
-
-    def on_fact(fact: InteractiveChangedPayload) -> None:
-        if fact.phase == "closed":
-            owner.dispose()
-
-    subscription = twotone_controller.bus.subscribe(InteractiveChangedPayload, on_fact)
-    try:
-        with pytest.raises(FailedPreconditionError, match="retirement"):
-            owner.begin_line_pick("two")
-        assert owner.inspect() is None
-        with pytest.raises(FailedPreconditionError, match="closed"):
-            old.session.ensure_input_open()
-    finally:
-        subscription.unsubscribe()
-
-
-def test_begin_rejects_source_removal_in_closed_callback(twotone_controller):
-    owner = twotone_controller.interactive
-    old = owner.begin_twotone_pick("two")
-
-    def on_fact(fact: InteractiveChangedPayload) -> None:
-        if fact.phase == "closed":
-            twotone_controller.remove_spectrum("two")
-
-    subscription = twotone_controller.bus.subscribe(InteractiveChangedPayload, on_fact)
-    try:
-        with pytest.raises(FailedPreconditionError, match="retirement"):
-            owner.begin_line_pick("two")
-        assert owner.inspect() is None
-        assert twotone_controller.list_spectrums() == []
-        with pytest.raises(FailedPreconditionError, match="closed"):
-            old.session.ensure_input_open()
-    finally:
-        subscription.unsubscribe()
-
-
 @pytest.mark.parametrize("change", ["remove", "alignment"])
 def test_line_lifetime_depends_on_removal_not_publication(controller, change):
     ctx = controller.interactive.begin_line_pick("sample")
@@ -444,40 +359,116 @@ def test_retired_worker_cannot_publish_into_replacement_context(controller):
     assert controller.state.get_spectrum("sample").flux_half == before.flux_half
 
 
-def test_twotone_reuse_kind_switch_and_terminal_publication(twotone_controller):
-    from zcu_tools.analysis.fluxdep.twotone import analyze_twotone_pick
+@pytest.fixture
+def publishing_twotone(twotone_controller):
+    queue = InteractiveQueue()
+    ctrl = Controller(twotone_controller.state, interactive_background=queue.submit)
+    yield ctrl, queue
+    ctrl.interactive.dispose()
 
-    ctrl = twotone_controller
+
+def test_first_twotone_open_publishes_after_worker_delivery(publishing_twotone):
+    ctrl, queue = publishing_twotone
     owner = ctrl.interactive
-    line = owner.begin_line_pick("two")
     context = owner.begin_twotone_pick("two")
-    assert owner.current_line_pick("two") is line
+    assert len(queue.jobs) == 1
+    assert not ctrl.state.get_spectrum("two").points_completed
+    assert owner.computing()
+    queue.jobs.pop().complete()
+    entry = ctrl.state.get_spectrum("two")
+    assert entry.points_completed and entry.point_count > 0
+    assert entry.twotone_state is not None
+    np.testing.assert_array_equal(
+        entry.twotone_state.mask, context.session.snapshot().mask
+    )
+    assert not owner.computing()
     assert owner.begin_twotone_pick("two") is context
-    context.plugin.stroke.execute(
+    assert not queue.jobs
+
+
+def test_latest_twotone_job_is_the_only_one_allowed_to_publish(publishing_twotone):
+    ctrl, queue = publishing_twotone
+    owner = ctrl.interactive
+    context = owner.begin_twotone_pick("two")
+    queue.jobs.pop().complete()
+    before = ctrl.state.get_spectrum("two").points
+    params = context.session.snapshot().params
+    context.plugin.set_settings.execute(
         context.session,
-        BrushStroke((BrushPoint(-0.8, 4.56), BrushPoint(-0.3, 4.71)), 0.04, "erase"),
+        replace(params, merge=replace(params.merge, min_spacing_mhz=30)),
     )
-    expected = analyze_twotone_pick(context.plugin.inputs, context.session.snapshot())
-    assert expected.dev_values.size > 0
-    changes: list[str] = []
-    subscription = ctrl.bus.subscribe(
-        SpectrumChangedPayload, lambda event: changes.append(event.name)
+    context.plugin.erase_all.execute(context.session, None)
+    assert len(queue.jobs) == 2
+    obsolete, latest = queue.jobs
+    obsolete.complete()
+    assert owner.computing()
+    np.testing.assert_array_equal(
+        ctrl.state.get_spectrum("two").points["freqs"], before["freqs"]
     )
-    try:
-        result = owner.finish_twotone_pick().result
-    finally:
-        subscription.unsubscribe()
-    np.testing.assert_array_equal(result.dev_values, expected.dev_values)
-    entry = ctrl.state.spectrums["two"]
-    assert entry.points_completed
-    np.testing.assert_array_equal(entry.points["dev_values"], expected.dev_values)
-    np.testing.assert_array_equal(entry.points["freqs"], expected.freqs)
-    assert changes == ["two"]
-    assert owner.current_twotone_pick() is None
-    with pytest.raises(FailedPreconditionError):
-        context.plugin.erase_all.execute(context.session, None)
-    with pytest.raises(FailedPreconditionError):
-        owner.finish_twotone_pick()
+    latest.complete()
+    assert not owner.computing()
+    assert ctrl.state.get_spectrum("two").point_count == 0
+    assert ctrl.state.get_spectrum("two").twotone_state is not None
+    assert not ctrl.state.get_spectrum("two").twotone_state.mask.any()
+
+
+def test_twotone_failure_leaves_downstream_unchanged_until_next_result(
+    publishing_twotone,
+):
+    ctrl, queue = publishing_twotone
+    owner = ctrl.interactive
+    pick = owner.begin_twotone_pick("two")
+    queue.jobs.pop().complete()
+    ctrl.state.set_fit_result((5.0, 1.0, 0.5))
+    before = ctrl.state.get_spectrum("two")
+    pick.plugin.erase_all.execute(pick.session, None)
+    queue.jobs.pop().on_error(MemoryError("insufficient memory"))
+    assert not owner.computing()
+    assert owner.page_status("two").unpublished_reason == "insufficient memory"
+    assert not pick.session.snapshot().mask.any()
+    assert ctrl.state.get_spectrum("two") is before
+    assert not ctrl.state.fit_stale_reasons
+
+    params = pick.session.snapshot().params
+    pick.plugin.set_settings.execute(
+        pick.session, replace(params, merge=replace(params.merge, min_spacing_mhz=40))
+    )
+    queue.jobs.pop().complete()
+    assert not owner.computing()
+    assert owner.page_status("two").unpublished_reason is None
+    assert ctrl.state.get_spectrum("two").point_count == 0
+    assert ctrl.state.fit_stale_reasons
+
+
+def test_twotone_tools_publish_without_recalculation_or_fit_invalidation(
+    publishing_twotone,
+):
+    ctrl, queue = publishing_twotone
+    owner = ctrl.interactive
+    pick = owner.begin_twotone_pick("two")
+    queue.jobs.pop().complete()
+    ctrl.state.set_fit_result((5.0, 1.0, 0.5))
+    before = ctrl.state.pipeline_snapshot()
+    pick.plugin.set_tool.execute(pick.session, BrushTool(width=0.22, mode="select"))
+    assert not queue.jobs
+    state = ctrl.state.get_spectrum("two").twotone_state
+    assert state is not None
+    assert (state.width, state.mode) == (0.22, "select")
+    assert ctrl.state.pipeline_snapshot() == before
+    assert not ctrl.state.fit_stale_reasons
+
+    pick.plugin.erase_all.execute(pick.session, None)
+    pick.plugin.set_tool.execute(pick.session, BrushTool(width=0.12))
+    assert len(queue.jobs) == 1
+    queue.jobs.pop().complete()
+    state = ctrl.state.get_spectrum("two").twotone_state
+    assert state is not None and state.width == 0.12 and not state.mask.any()
+    owner.begin_line_pick("two")
+    assert owner.begin_twotone_pick("two") is pick
+    assert not queue.jobs
+    pick.session.undo()
+    queue.jobs.pop().complete()
+    assert ctrl.state.get_spectrum("two").point_count > 0
 
 
 def test_twotone_reuses_detection_after_alignment_until_spectrum_is_removed(
@@ -506,31 +497,6 @@ def test_twotone_reuses_detection_after_alignment_until_spectrum_is_removed(
         owner.dispose()
 
 
-def test_invalid_twotone_finish_keeps_context_editable(twotone_controller):
-    owner = twotone_controller.interactive
-    context = owner.begin_twotone_pick("two")
-    context.session.commit(
-        lambda state: replace(state, mask=np.ones((1, 1), dtype=bool))
-    )
-    with pytest.raises(ValueError, match="mask"):
-        owner.finish_twotone_pick()
-    assert owner.current_twotone_pick() is context
-    assert not twotone_controller.state.spectrums["two"].points_completed
-    context.session.undo()
-    context.plugin.erase_all.execute(context.session, None)
-    assert owner.finish_twotone_pick().result.dev_values.size == 0
-
-
-def test_line_begin_closes_previous_twotone_input(twotone_controller):
-    owner = twotone_controller.interactive
-    old = owner.begin_twotone_pick("two")
-    line = owner.begin_line_pick("two")
-    assert owner.current_line_pick() is line
-    assert owner.current_twotone_pick() is None
-    with pytest.raises(FailedPreconditionError):
-        old.plugin.erase_all.execute(old.session, None)
-
-
 @pytest.mark.parametrize("condition", ["missing", "type", "disposed"])
 def test_twotone_begin_prerequisites(twotone_controller, condition):
     ctrl = twotone_controller
@@ -549,25 +515,27 @@ def test_twotone_begin_prerequisites(twotone_controller, condition):
         ctrl.interactive.begin_twotone_pick(name)
 
 
-@pytest.mark.parametrize("change", ["remove", "alignment", "dispose"])
-def test_twotone_invalidation_closes_input_without_points(twotone_controller, change):
-    ctrl = twotone_controller
+@pytest.mark.parametrize("retire_by", ["remove", "dispose"])
+def test_retired_twotone_job_cannot_publish(publishing_twotone, retire_by):
+    ctrl, queue = publishing_twotone
     owner = ctrl.interactive
     context = owner.begin_twotone_pick("two")
-    if change == "remove":
+    entry = ctrl.state.get_spectrum("two")
+    if retire_by == "remove":
         ctrl.remove_spectrum("two")
-    elif change == "alignment":
-        ctrl.set_alignment("two", 0.1, 0.6)
+        ctrl.state.put_spectrum(entry)
     else:
         owner.dispose()
-    assert owner.current_twotone_pick() is None
-    with pytest.raises(FailedPreconditionError):
-        context.plugin.erase_all.execute(context.session, None)
-    if "two" in ctrl.state.spectrums:
-        assert not ctrl.state.spectrums["two"].points_completed
+    queue.jobs.pop().complete()
+    assert not owner.computing()
+    assert not ctrl.state.get_spectrum("two").points_completed
+    with pytest.raises(FailedPreconditionError, match="closed"):
+        context.session.ensure_input_open()
 
 
-def test_twotone_publication_failure_does_not_reopen_input(twotone_controller):
+def test_twotone_point_publication_exception_is_visible_and_session_stays_open(
+    twotone_controller,
+):
     from zcu_tools.gui.app.fluxdep.interactive import (
         FluxDepInteractiveOwner,
         FluxDepInteractivePorts,
@@ -577,6 +545,7 @@ def test_twotone_publication_failure_does_not_reopen_input(twotone_controller):
     )
 
     ctrl = twotone_controller
+    queue = InteractiveQueue()
 
     def fail_points(name, devs, freqs, page_state):
         raise OSError("publication unavailable")
@@ -586,20 +555,22 @@ def test_twotone_publication_failure_does_not_reopen_input(twotone_controller):
         ctrl.bus,
         ManualOwnerScheduler(),
         ports=FluxDepInteractivePorts(
-            background=None,
+            background=queue.submit,
             publish_alignment=ctrl.set_alignment,
             publish_points=fail_points,
+            publish_page_state=ctrl.state.set_page_state,
             cross_selection_inputs=ctrl.cross_selection_inputs,
             publish_selection=ctrl.set_selection,
         ),
     )
     try:
         context = owner.begin_twotone_pick("two")
-        with pytest.raises(OSError, match="publication unavailable"):
-            owner.finish_twotone_pick()
-        assert owner.current_twotone_pick() is None
-        with pytest.raises(FailedPreconditionError):
-            context.plugin.erase_all.execute(context.session, None)
+        queue.jobs.pop().complete()
+        assert owner.page_status("two").unpublished_reason == "publication unavailable"
+        assert not owner.computing()
+        assert owner.current_twotone_pick("two") is context
+        assert not ctrl.state.get_spectrum("two").points_completed
+        context.session.ensure_input_open()
     finally:
         owner.dispose()
 

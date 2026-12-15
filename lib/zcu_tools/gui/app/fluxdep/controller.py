@@ -43,7 +43,6 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     SpectrumRemovedPayload,
 )
 from zcu_tools.gui.app.fluxdep.interactive import (
-    ActiveInteractiveContext,
     FluxDepInteractiveOwner,
     FluxDepInteractivePorts,
 )
@@ -72,12 +71,6 @@ from zcu_tools.gui.session.ports import OwnerScheduler
 logger = logging.getLogger(__name__)
 
 SpectrumStage = Literal["loaded", "aligned", "sampled"]
-PendingKind = Literal["align", "sample"]
-
-
-def pending_kind(active: ActiveInteractiveContext) -> PendingKind | None:
-    """Only a live TwoTone sampler has an unpublished draft."""
-    return "sample" if active.kind == "twotone" else None
 
 
 @dataclass(frozen=True)
@@ -85,14 +78,13 @@ class SpectrumRow:
     """Published facts for one row in the spectrum list.
 
     name is the literal collection identifier; spec_type is OneTone or TwoTone.
-    stage is the published state, independent of pending: "loaded" until
+    stage is the published state: "loaded" until
     alignment is committed (even with retained points), "aligned" once alignment
     is committed and sampling is not, and "sampled" once both are committed,
     including a zero-point completion. point_count is the nonnegative number of
     published annotated points. filter_excluded_count counts points omitted by
-    the published region and joint downsampling, not a live draft. It is zero
-    while points lack alignment. pending is "sample" for a live TwoTone draft,
-    otherwise None.
+    the published region and joint downsampling. It is zero while points lack
+    alignment.
     """
 
     name: str
@@ -100,7 +92,6 @@ class SpectrumRow:
     stage: SpectrumStage
     point_count: int
     filter_excluded_count: int
-    pending: PendingKind | None
 
 
 class Controller(BaseController[FluxDepState, EventBus]):
@@ -154,6 +145,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
                 background=interactive_background,
                 publish_alignment=self.set_alignment,
                 publish_points=self.set_points,
+                publish_page_state=self.state.set_page_state,
                 cross_selection_inputs=self.cross_selection_inputs,
                 publish_selection=self.set_selection,
             ),
@@ -249,8 +241,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
         self.state.assert_owner_thread()
         rows: list[SpectrumRow] = []
         kept = {} if self.state.has_unaligned_points else self._selection.kept_points()
-        # Copy: a retirement callback must not invalidate this iteration.
-        for entry in list(self.state.spectrums.values()):
+        for entry in self.state.spectrums.values():
             if not entry.aligned:
                 stage: SpectrumStage = "loaded"
             elif entry.points_completed:
@@ -263,13 +254,6 @@ class Controller(BaseController[FluxDepState, EventBus]):
                 if mask is not None
                 else 0
             )
-            active = self._interactive.inspect(entry.name)
-            # inspect("selection") addresses the global Filter, not a spectrum.
-            pending = (
-                None
-                if active is None or active.spectrum_name != entry.name
-                else pending_kind(active)
-            )
             rows.append(
                 SpectrumRow(
                     name=entry.name,
@@ -277,7 +261,6 @@ class Controller(BaseController[FluxDepState, EventBus]):
                     stage=stage,
                     point_count=entry.point_count,
                     filter_excluded_count=excluded,
-                    pending=pending,
                 )
             )
         return rows

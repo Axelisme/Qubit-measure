@@ -33,6 +33,24 @@ def picker_object_name(action: str) -> str:
 PlotViewport = tuple[tuple[tuple[float, float], tuple[float, float]], ...]
 
 
+def bind_commit_slider(
+    scope: LifetimeScope,
+    slider: QSlider,
+    *,
+    preview: Callable[[int], None],
+    commit: Callable[[int], None],
+) -> None:
+    """Preview thumb moves; commit on release or a non-drag value change.
+
+    Qt leaves value() unchanged during dragging and emits valueChanged only
+    when release or a non-drag action changes it. Callback values use the
+    slider's integer units. Block signals when projecting a committed value.
+    """
+    slider.setTracking(False)
+    scope.connect(slider.sliderMoved, preview)
+    scope.connect(slider.valueChanged, commit)
+
+
 class InteractiveMplWidget(QWidget):
     """Place a stretchable Qt-embedded canvas beside a control column."""
 
@@ -101,15 +119,8 @@ class InteractiveMplWidget(QWidget):
         preview: Callable[[int], None],
         commit: Callable[[int], None],
     ) -> None:
-        """Preview thumb moves; commit on release or a non-drag value change.
-
-        With tracking disabled, Qt keeps value() unchanged during dragging and
-        emits valueChanged only if the release changes it. Callbacks use the
-        slider's integer units. Block signals when restoring a committed value.
-        """
-        slider.setTracking(False)
-        self._scope.connect(slider.sliderMoved, preview)
-        self._scope.connect(slider.valueChanged, commit)
+        """Connect a slider's preview and commit callbacks to this view's scope."""
+        bind_commit_slider(self._scope, slider, preview=preview, commit=commit)
 
     def _disconnect_canvas(self, connections: tuple[int, ...]) -> None:
         for connection in connections:

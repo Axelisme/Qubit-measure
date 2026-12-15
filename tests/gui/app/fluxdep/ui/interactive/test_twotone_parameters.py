@@ -22,6 +22,7 @@ from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerSch
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.fluxdep.ui.interactive._preview_queue import deliver_preview
 
 _NFA = "fluxdep.picker.source1_nfa"
 _THRESHOLD = "fluxdep.picker.source1_threshold"
@@ -31,7 +32,6 @@ _MEDIAN_WINDOW = "fluxdep.picker.median_window_mhz"
 _SLOPE_CAP = "fluxdep.picker.max_slope_mhz_per_trace"
 _SOURCE2_SIGMA = "fluxdep.picker.smoothing_sigma_mhz"
 _STATUS = "fluxdep.picker.status"
-_FINISH = "fluxdep.picker.finish"
 _MIN_SPACING = "fluxdep.picker.min_spacing_mhz"
 
 
@@ -87,7 +87,7 @@ def close_lines_picker(
 
 
 def _show_picker(context: TwoTonePickContext, qapp) -> Iterator[ComponentDriver]:
-    widget = FindPointsWidget(context)
+    widget = FindPointsWidget(context, submit_preview=deliver_preview)
     widget.resize(1100, 700)
     widget.show()
     try:
@@ -104,7 +104,10 @@ def _number(picker: ComponentDriver, name: str) -> float:
 
 
 def _ready(picker: ComponentDriver) -> None:
-    qt_until(lambda: picker.observe(object_name=_FINISH).enabled, label="J3 projection")
+    qt_until(
+        lambda: picker.observe(object_name=_STATUS).text != "Calculating…",
+        label="J3 projection",
+    )
 
 
 def _point_summary(picker: ComponentDriver) -> str:
@@ -223,7 +226,6 @@ def test_source1_nfa_threshold_rejection_and_window_points(
     picker.select_tab("Display")
     picker.screenshot(tmp_path / "08-display-merge.png")
     assert picker.observe(object_name="fluxdep.picker.extent_traces").fully_visible
-    assert picker.observe(object_name=_FINISH).fully_visible
 
 
 @pytest.mark.parametrize(
@@ -408,7 +410,6 @@ def test_short_spectrum_disables_unavailable_threshold_and_rejects_invalid_sg(
     rejected = short_picker.observe(object_name=_SG_WINDOW)
     assert rejected.text == "1"
     assert rejected.tooltip == short_picker.observe(object_name=_STATUS).text
-    assert short_picker.observe(object_name=_FINISH).enabled
 
     short_picker.select_tab("Display")
     _ready(short_picker)

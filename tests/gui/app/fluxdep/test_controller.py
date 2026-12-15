@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 import numpy as np
 import pytest
 from zcu_tools.analysis.flux import ComponentFluxContext, DevicePeriod, FluxFrame
@@ -448,34 +446,3 @@ def test_spectrum_rows_count_only_published_filter_exclusions(cross_controller):
     ctrl.set_selection(full_regions(ctrl.state), min_distance=0.9)
     assert excluded() == [("a", 1), ("empty", 0), ("b", 1)]
     np.testing.assert_array_equal(ctrl.selected_pointcloud()[0], [0.0, 1.0])
-
-
-def test_spectrum_rows_report_pending_draft_kind(cross_controller):
-    ctrl = cross_controller
-
-    def pending() -> list[tuple[str, str | None]]:
-        return [(row.name, row.pending) for row in ctrl.spectrum_rows()]
-
-    assert pending() == [("a", None), ("empty", None), ("b", None)]
-    ctrl.interactive.begin_line_pick("b")
-    assert pending() == [("a", None), ("empty", None), ("b", None)]
-    ctrl.interactive.begin_sample_pick("a")
-    assert pending() == [("a", "sample"), ("empty", None), ("b", None)]
-    # The global Filter is not a per-spectrum pending kind.
-    ctrl.interactive.begin_cross_selection()
-    assert pending() == [("a", "sample"), ("empty", None), ("b", None)]
-
-
-def test_spectrum_rows_do_not_attribute_the_filter_draft_to_a_spectrum_named_selection(
-    cross_controller,
-):
-    ctrl = cross_controller
-    entry = ctrl.state.spectrums["b"]
-    ctrl.remove_spectrum("b")
-    ctrl.state.put_spectrum(replace(entry, name="selection"))
-    ctrl.interactive.begin_cross_selection()
-    assert [(row.name, row.pending) for row in ctrl.spectrum_rows()] == [
-        ("a", None),
-        ("empty", None),
-        ("selection", None),
-    ]

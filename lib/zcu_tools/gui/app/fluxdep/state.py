@@ -143,6 +143,8 @@ class SpectrumEntry:
     region_mask: NDArray[np.bool_] | None = None
     # Published OneTone threshold and peak indices; v2 does not store this.
     onetone_state: OneTonePickState | None = None
+    # Published TwoTone settings, native-grid mask and brush; v2 omits these.
+    twotone_state: TwoTonePickState | None = None
 
     @property
     def can_seed_alignment(self) -> bool:
@@ -414,8 +416,7 @@ class FluxDepState:
         """Commit native points and their picker snapshot, including zero points.
 
         Preserve the published Filter region. Bump spectrum and point versions.
-        OneTone picker state is retained with its result; TwoTone passes its
-        state here but does not persist it yet. Unknown name raises KeyError;
+        Both picker types retain their state with the result. Unknown name raises KeyError;
         a snapshot from the wrong picker raises ValueError before writing.
         """
         self._assert_owner()
@@ -427,10 +428,40 @@ class FluxDepState:
             entry,
             points=points,
             points_completed=True,
-            onetone_state=page_state if onetone else None,
+            onetone_state=page_state
+            if isinstance(page_state, OneTonePickState)
+            else None,
+            twotone_state=page_state
+            if isinstance(page_state, TwoTonePickState)
+            else None,
         )
         self.version.bump(spectrum_version_key(name))
         self.version.bump(f"__pipeline:points:{name}")
+
+    def set_page_state(
+        self, name: str, page_state: OneTonePickState | TwoTonePickState
+    ) -> None:
+        """Update the TwoTone brush tools without changing published points or versions.
+
+        With no saved picker state on a restored result, page_state also
+        supplies the default params and grid mask for opening the picker.
+        Raise KeyError for an unknown name and ValueError for a non-TwoTone
+        request or a spectrum without a published result.
+        """
+        self._assert_owner()
+        entry = self.spectrums[name]
+        if (
+            entry.spec_type != "TwoTone"
+            or not entry.points_completed
+            or not isinstance(page_state, TwoTonePickState)
+        ):
+            raise ValueError("brush settings require a published TwoTone result")
+        published = entry.twotone_state
+        if published is not None:
+            page_state = replace(
+                published, width=page_state.width, mode=page_state.mode
+            )
+        self.spectrums[name] = replace(entry, twotone_state=page_state)
 
     def set_selection(
         self, regions: Mapping[str, NDArray[np.bool_]], min_distance: float

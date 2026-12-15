@@ -13,15 +13,16 @@ from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
+from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 
 from tests._lab import synthetic_lab
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._window import (
     SPECTRUM_CHOICE,
     editor,
-    picker_button,
     stage_button,
 )
 
@@ -34,7 +35,12 @@ def composition(qapp, tmp_path):
     assert isinstance(assembly.controller, Controller)
     assert isinstance(assembly.window, MainWindow)
     yield assembly.controller, assembly.window
-    assembly.window.close()
+    runners = assembly.window.findChildren(BackgroundRunner)
+    qt_until(
+        lambda: all(runner.quiesce(timeout_ms=0) for runner in runners),
+        label="composition background delivery before disposing Qt runners",
+    )
+    assert assembly.window.close()
     assembly.window.deleteLater()
     qapp.processEvents()
 
@@ -68,43 +74,38 @@ def test_local_reopens_completed_point_picker_and_gui_uses_same_session(
         assert isinstance(widget, FindPointsWidget)
     active = ctrl.interactive.inspect()
     assert active is not None and active.context is context
-    expected = context.plugin.build_result(context.session.snapshot())
-    devs, freqs = widget.get_result()
-    np.testing.assert_array_equal(devs, expected.dev_values)
-    np.testing.assert_array_equal(freqs, expected.freqs)
+    if isinstance(widget, OneToneWidget):
+        expected = widget.get_result()
+        np.testing.assert_array_equal(
+            ctrl.state.spectrums[name].points["dev_values"], expected[0]
+        )
+    else:
+        qt_until(lambda: not ctrl.interactive.computing(), label="published erase")
+        assert ctrl.interactive.page_status(name).unpublished_reason is None
+        assert ctrl.state.spectrums[name].point_count == 0
     assert context.session.can_undo()
     assert ctrl.state.spectrums[name].points_completed
 
 
-def test_production_twotone_preview_and_finish_advance_stage(composition, twotone_hdf5):
-    from zcu_tools.analysis.fluxdep.twotone import analyze_twotone_pick
-    from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
-    from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import (
-        ResultPreviewWidget,
-    )
-
+def test_production_twotone_publication_reaches_state_from_qt_worker(
+    composition, twotone_hdf5
+):
     ctrl, window = composition
     name = ctrl.load_spectrum(twotone_hdf5, "TwoTone", "bias")
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, 0.0, 1.0)
     stage_button(window, "sample").click()
-    context = ctrl.interactive.current_twotone_pick()
-    widget = window.findChild(FindPointsWidget)
-    assert context is not None
-    assert widget is not None
-    # Mounting the real widget schedules preview computation and owner delivery.
-    qt_until(lambda: widget.preview_view() is not None, label="TwoTone preview")
-    view = widget.preview_view()
-    assert view is not None
-    expected = analyze_twotone_pick(context.plugin.inputs, context.session.snapshot())
-    np.testing.assert_array_equal(view.result.dev_values, expected.dev_values)
-    picker_button(widget, "finish").click()
-    assert ctrl.state.spectrums[name].points_completed
-    assert ctrl.interactive.current_twotone_pick() is None
-    assert window.findChild(ResultPreviewWidget) is not None
+    qt_until(
+        lambda: not ctrl.interactive.computing(), label="first TwoTone publication"
+    )
+    entry = ctrl.state.get_spectrum(name)
+    assert entry.points_completed
+    assert entry.point_count > 0
+    assert entry.twotone_state is not None
+    assert ctrl.interactive.current_twotone_pick() is not None
 
 
-def test_shown_twotone_pages_background_edit_and_finish(
+def test_shown_twotone_pages_display_stages_and_publish_edits(
     composition, twotone_hdf5: Path, tmp_path: Path
 ) -> None:
     ctrl, window = composition
@@ -118,7 +119,12 @@ def test_shown_twotone_pages_background_edit_and_finish(
     picker.click(object_name="fluxdep.stage.sample")
 
     def capture(filename: str) -> None:
-        qt_until(lambda: picker.observe("Finish").enabled, label=filename)
+        qt_until(
+            lambda: picker.observe(object_name=prefix + "status").text.startswith(
+                "Points:"
+            ),
+            label=filename,
+        )
         picker.screenshot(tmp_path / f"{filename}.png")
 
     capture("01-display-z")
@@ -151,24 +157,22 @@ def test_shown_twotone_pages_background_edit_and_finish(
     picker.click("Reset source 2")
     capture("09-source-2-reset")
     assert float(picker.text_input(object_name=sigma).text) != 8.0
-    picker.click("Finish")
-    picker.screenshot(tmp_path / "10-finished.png")
-    assert picker.observe(object_name="fluxdep.stage.sample").text.endswith("Sample ✓")
-    assert not any(
-        control.object_name == prefix + "finish" for control in picker.visible().widgets
+    qt_until(
+        lambda: picker.observe(object_name="fluxdep.stage.sample").text.endswith(
+            "Sample ✓"
+        ),
+        label="latest points published",
     )
+    picker.screenshot(tmp_path / "10-published.png")
 
 
-def test_sample_twotone_erase_undo_and_finish(
+def test_sample_twotone_erase_and_undo_publish(
     qapp, twotone_controller: Controller, tmp_path: Path
 ) -> None:
-    twotone_controller.set_points(
-        "two",
-        np.empty(0),
-        np.empty(0),
-        synthetic_pick_state(twotone_controller.state, "two"),
-    )
-    window = MainWindow(twotone_controller)
+    queue = InteractiveQueue()
+    ctrl = Controller(twotone_controller.state, interactive_background=queue.submit)
+    ctrl.set_active_spectrum(None)
+    window = MainWindow(ctrl)
     window.show()
     driver = ComponentDriver(window)
 
@@ -187,8 +191,13 @@ def test_sample_twotone_erase_undo_and_finish(
         driver.resize_window(1280, 900)
         driver.screenshot(tmp_path / "01-before-open.png")
 
+        driver.select_combo(
+            "two — TwoTone · aligned · 0 pts", object_name=SPECTRUM_CHOICE
+        )
         driver.click(object_name="fluxdep.stage.sample")
-        qt_until(lambda: counts() is not None, label="automatic TwoTone points")
+        queue.jobs.pop(0).complete()
+        qt_until(lambda: bool(queue.jobs), label="TwoTone preview submitted")
+        queue.jobs.pop(0).complete()
         initial = counts()
         assert initial is not None
         assert initial[0] > 0 and initial[1:] == (0, 0)
@@ -204,25 +213,24 @@ def test_sample_twotone_erase_undo_and_finish(
             driver.plot_point(-0.25, 4.725, object_name=canvas),
         )
         assert driver.observe("Undo (Ctrl+Z)").enabled, status()
-        qt_until(lambda: counts() not in (None, initial), label="erased TwoTone points")
+        queue.jobs.pop(0).complete()
         erased = counts()
         assert erased is not None
+        assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
+            f"two — TwoTone · sampled · {erased[0]} pts"
+        )
         assert erased[0] < initial[0]
         assert erased[1] == initial[0] - erased[0]
         assert erased[2] > 0
         driver.screenshot(tmp_path / "03-erased.png")
 
         driver.click("Undo (Ctrl+Z)")
-        qt_until(lambda: counts() == initial, label="restored TwoTone points")
-        driver.screenshot(tmp_path / "04-undone.png")
-
-        driver.click("Finish")
-        assert not any(
-            widget.object_name == "fluxdep.picker.finish"
-            for widget in driver.visible().widgets
+        queue.jobs.pop(0).complete()
+        assert counts() == initial
+        assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
+            f"two — TwoTone · sampled · {initial[0]} pts"
         )
-        assert "✓" in driver.observe(object_name="fluxdep.stage.sample").text
-        driver.screenshot(tmp_path / "05-finished.png")
+        driver.screenshot(tmp_path / "04-undone.png")
     finally:
         window.close()
         window.deleteLater()
@@ -232,16 +240,20 @@ def test_sample_twotone_erase_undo_and_finish(
 @pytest.fixture
 def detection_host(
     qapp, twotone_controller: Controller, twotone_hdf5: str
-) -> Iterator[tuple[ComponentDriver, str]]:
-    ctrl = twotone_controller
+) -> Iterator[tuple[ComponentDriver, str, InteractiveQueue]]:
+    queue = InteractiveQueue()
+    ctrl = Controller(twotone_controller.state, interactive_background=queue.submit)
     ctrl.load_spectrum(twotone_hdf5, "TwoTone", "bias")
     other = "/".join(Path(twotone_hdf5).parts[-2:])
     ctrl.set_active_spectrum("two")
+    with_published_points = ctrl.interactive.begin_twotone_pick("two")
+    queue.jobs.pop().complete()
+    ctrl.interactive.begin_line_pick(with_published_points.spectrum_name)
     window = MainWindow(ctrl)
     window.resize(1100, 700)
     window.show()
     try:
-        yield ComponentDriver(window), f"{other} — TwoTone · loaded · 0 pts"
+        yield ComponentDriver(window), f"{other} — TwoTone · loaded · 0 pts", queue
     finally:
         window.close()
         window.deleteLater()
@@ -250,11 +262,11 @@ def detection_host(
 
 @pytest.mark.parametrize("leave", ["spectrum", "stage", "window"])
 def test_leaving_twotone_editor_closes_floating_detection(
-    detection_host: tuple[ComponentDriver, str],
+    detection_host: tuple[ComponentDriver, str, InteractiveQueue],
     leave: Literal["spectrum", "stage", "window"],
     tmp_path: Path,
 ) -> None:
-    driver, other = detection_host
+    driver, other, queue = detection_host
     dock = "fluxdep.picker.detection"
     driver.screenshot(tmp_path / "01-spectrum.png")
     driver.click(object_name="fluxdep.stage.sample")
@@ -265,6 +277,9 @@ def test_leaving_twotone_editor_closes_floating_detection(
     driver.click(object_name="qt_dockwidget_floatbutton")
     driver.screenshot(tmp_path / "03-floating.png")
     assert driver.observe(object_name=dock).top_level
+    # The app executor, not the dock, owns the outstanding preview.
+    qt_until(lambda: bool(queue.jobs), label="app accepted the preview")
+    pending = queue.jobs.pop()
 
     match leave:
         case "spectrum":
@@ -273,14 +288,13 @@ def test_leaving_twotone_editor_closes_floating_detection(
             assert driver.observe(object_name=SPECTRUM_CHOICE).text == other
         case "stage":
             driver.click(object_name="fluxdep.stage.align")
-            driver.screenshot(tmp_path / "04-discard-confirmation.png")
-            driver.dialog("Discard the sample draft?").click("Discard and align")
-            driver.screenshot(tmp_path / "05-align.png")
+            driver.screenshot(tmp_path / "04-align.png")
             assert driver.observe(object_name="fluxdep.stage.align").checked
         case "window":
             driver.close_window()
             # There is nothing left to capture once the last window closes.
             assert not driver.visible().widgets
+    pending.complete()
     assert not any(widget.object_name == dock for widget in driver.visible().widgets)
 
 

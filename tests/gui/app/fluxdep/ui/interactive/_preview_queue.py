@@ -35,6 +35,15 @@ class PreviewQueue:
         self.requests.append(PreviewRequest(compute, on_done, on_error))
 
 
+def deliver_preview(
+    compute: TwoTonePreviewRequest,
+    on_done: Callable[[TwoTonePreviewResults], None],
+    _on_error: Callable[[Exception], None],
+) -> None:
+    """Settle successful isolated widget previews as soon as they are submitted."""
+    on_done(compute())
+
+
 def wait_for_requests(queue: PreviewQueue, count: int) -> None:
     # The mounted widget's pending debounce submits to this injected preview queue.
     qt_until(lambda: len(queue.requests) >= count, label="preview submission")

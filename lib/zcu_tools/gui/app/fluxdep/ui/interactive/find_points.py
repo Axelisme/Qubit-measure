@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import numpy as np
@@ -13,7 +13,6 @@ from matplotlib.backend_bases import Event, MouseButton, MouseEvent
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
-from PyQt6.QtCore import pyqtSignal as Signal
 from qtpy import QtCore, QtGui, QtWidgets
 
 from zcu_tools.analysis.fluxdep.stroke import (
@@ -25,7 +24,6 @@ from zcu_tools.analysis.fluxdep.stroke import (
 )
 from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickView,
-    analyze_twotone_pick,
     project_twotone_detection,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
@@ -37,7 +35,6 @@ from zcu_tools.analysis.fluxdep.twotone_detect import (
 from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.lifetime import LifetimeScope
-from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 from zcu_tools.plotting.fluxdep.palette import (
@@ -51,7 +48,7 @@ from zcu_tools.plotting.fluxdep.twotone import (
     twotone_background,
 )
 
-from ._twotone_display import DetectionTab, TwoToneDisplayPanel
+from ._twotone_display import DetectionTab, TwoToneDisplayPanel, TwoToneDisplaySettings
 from ._twotone_keys import SpectrumKeys
 from ._twotone_navigation import NavigationTool, SpectrumView, control_held
 from ._twotone_parameters import ParameterGroup, TwoToneParameterFields
@@ -61,7 +58,7 @@ from ._twotone_preview import (
     TwoTonePreviewResults,
     TwoToneStage,
 )
-from .base import picker_object_name
+from .base import bind_commit_slider, picker_object_name
 
 logger = logging.getLogger(__name__)
 _WIDTH_STEP = 2
@@ -82,16 +79,27 @@ TwoTonePreviewSubmitter = Callable[
 ]
 
 
+@dataclass(frozen=True)
+class TwoToneViewSettings:
+    """J3 presentation to restore for this spectrum, independent of picker state.
+
+    tab is the active Detection tab. display contains background and overlay
+    preferences. xlim and ylim are the visible native device/GHz axis limits.
+    """
+
+    tab: DetectionTab
+    display: TwoToneDisplaySettings
+    xlim: tuple[float, float]
+    ylim: tuple[float, float]
+
+
 class FindPointsWidget(QtWidgets.QWidget):
     """Edit an app-owned TwoTone selection in a dockable spectrum editor.
 
-    Session is the sole authoritative state. Worker results are only derived
-    views. The finished signal asks the host to publish the committed points
-    after the visible page has settled. The host must tear down the editor
-    before removing it, but may keep its Session open.
+    Session is the sole authoritative editor state. Preview deliveries only
+    change the view. The app owner publishes points independently. The host
+    must tear down the editor before removing it and may keep Session open.
     """
-
-    finished = Signal()
 
     def __init__(
         self,
@@ -101,12 +109,11 @@ class FindPointsWidget(QtWidgets.QWidget):
     ) -> None:
         """Attach open context and start an 80ms-debounced derived preview.
 
-        None creates an owned BackgroundRunner. An injected submit_preview must
-        deliver on owner and its caller owns external worker cleanup. Controls
-        use shared Actions/Undo. Detector edits are validated and committed
-        before the next projection. Rejection restores committed controls
-        without changing Undo. Closed context raises FailedPreconditionError.
-        No spectrum ownership or domain cancellation is transferred.
+        None borrows the context plugin's app executor; submit_preview can
+        override it with a callable that delivers on the owner loop. The view
+        never drains an executor. Controls use shared Actions and Undo; rejected
+        detector edits do not change Undo. Closed input raises
+        FailedPreconditionError.
         """
         context.session.ensure_input_open()
         super().__init__()
@@ -133,10 +140,8 @@ class FindPointsWidget(QtWidgets.QWidget):
             self._figure, context.plugin.inputs, annotated=False
         )
         self._spectrum_view = SpectrumView(self._figure)
-        self._runner = BackgroundRunner(self) if submit_preview is None else None
-        self._scope.add_cleanup(self._quiesce_runner)
         self._submit_preview = (
-            submit_preview if submit_preview is not None else self._submit_owned
+            submit_preview if submit_preview is not None else self._submit_app_preview
         )
         self._timer = QtCore.QTimer(self)
         self._timer.setSingleShot(True)
@@ -328,7 +333,12 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._width_label.setBuddy(self._width)
         for widget in (self._width_label, self._width, self._width_value):
             toolbar.addWidget(widget)
-        self._scope.connect(self._width.valueChanged, self._change_width)
+        bind_commit_slider(
+            self._scope,
+            self._width,
+            preview=self._preview_width,
+            commit=self._change_width,
+        )
 
     def _build_status(self, bar: QtWidgets.QStatusBar) -> None:
         self._status = QtWidgets.QLabel()
@@ -339,17 +349,10 @@ class FindPointsWidget(QtWidgets.QWidget):
             QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred
         )
         self._status.setStyleSheet("font-size: 12px;")
-        self._finish = QtWidgets.QPushButton("Finish")
-        self._finish.setObjectName(picker_object_name("finish"))
-        self._scope.connect(self._finish.clicked, self._request_finish)
         bar.setSizeGripEnabled(False)
         bar.addWidget(self._status, 1)
-        for widget in (
-            self._display_panel.erased_area,
-            self._display_panel.origin,
-            self._finish,
-        ):
-            bar.addPermanentWidget(widget)
+        bar.addPermanentWidget(self._display_panel.erased_area)
+        bar.addPermanentWidget(self._display_panel.origin)
 
     def _connect_canvas(self) -> None:
         connect = self._canvas.mpl_connect
@@ -412,6 +415,10 @@ class FindPointsWidget(QtWidgets.QWidget):
         if self._width.isEnabled():
             self._width.setValue(self._width.value() + steps * _WIDTH_STEP)
 
+    def _preview_width(self, value: int) -> None:
+        self._width_value.setText(f"{(value / 1000) * self._span_mhz:.3g} MHz")
+        self._render_cursor()
+
     def _change_width(self, value: int) -> None:
         context = self._context
         self._execute(
@@ -423,8 +430,8 @@ class FindPointsWidget(QtWidgets.QWidget):
     def update_points(self) -> None:
         """Refresh the visible page, debouncing only the work it is missing.
 
-        Superseded requests cannot update controls or draw points. While this
-        page is pending, Finish is unavailable. This update never edits Session.
+        Superseded requests cannot update controls or draw points. This update
+        never edits Session or publishes points.
         """
         if not self._input_open():
             return
@@ -441,7 +448,6 @@ class FindPointsWidget(QtWidgets.QWidget):
                 self._pending = request
                 self._timer.start()
         self._ready = not stages
-        self._finish.setEnabled(self._ready)
         self._project_page(current)
         self._show_status()
 
@@ -668,34 +674,32 @@ class FindPointsWidget(QtWidgets.QWidget):
             lambda: self._context.plugin.stroke.execute(self._context.session, payload)
         )
 
-    def get_result(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Synchronously derive sorted native device/GHz points from exact state.
-
-        Never read preview cache or controls; propagate numerical failures.
-        """
-        result = analyze_twotone_pick(
-            self._context.plugin.inputs, self._context.session.snapshot()
+    def view_settings(self) -> TwoToneViewSettings:
+        """Capture the active tab, display settings and axis limits before detach."""
+        (axes,) = self._figure.axes
+        return TwoToneViewSettings(
+            self._tab(),
+            self._display_panel.settings(),
+            axes.get_xlim(),
+            axes.get_ylim(),
         )
-        return result.dev_values, result.freqs
 
-    def quiesce(self) -> None:
-        """Idempotently detach/invalidate, stop debounce and join owned runner.
-
-        Unsubscribe and discard late completions without closing Session.
-        External injected submitter cleanup remains its caller's responsibility.
-        """
-        self._scope.close()
-
-    def _quiesce_runner(self) -> None:
-        if self._runner is None:
-            return
-        self._runner.stop_accepting()
-        if not self._runner.quiesce():
-            raise RuntimeError("TwoTone preview runner did not quiesce")
+    def restore_view_settings(self, settings: TwoToneViewSettings) -> None:
+        """Restore this spectrum's tab, display and view without a session commit."""
+        (axes,) = self._figure.axes
+        axes.set_xlim(settings.xlim)
+        axes.set_ylim(settings.ylim)
+        self._display_panel.restore_settings(settings.display)
+        with QtCore.QSignalBlocker(self._tabs):
+            self._tabs.setCurrentIndex(settings.tab)
+        self._tab_changed(settings.tab)
 
     def teardown(self) -> None:
-        """Idempotently quiesce presentation without cancelling domain input."""
-        self.quiesce()
+        """Detach presentation, stop debounce and ignore late preview deliveries.
+
+        Does not close Session or wait for the app's worker.
+        """
+        self._scope.close()
 
     def closeEvent(self, a0: QtGui.QCloseEvent | None) -> None:
         """Retire the editor, including any floating Detection window."""
@@ -769,15 +773,19 @@ class FindPointsWidget(QtWidgets.QWidget):
             self._render()
             self._show_status()
 
-    def _submit_owned(
+    def _submit_app_preview(
         self,
         compute: TwoTonePreviewRequest,
         on_done: Callable[[TwoTonePreviewResults], None],
         on_error: Callable[[BackgroundError], None],
     ) -> None:
-        if self._runner is None:
-            raise RuntimeError("owned TwoTone preview runner is unavailable")
-        self._runner.submit(compute, on_done=on_done, on_error=on_error)
+        def deliver(result: object) -> None:
+            if isinstance(result, TwoTonePreviewResults):
+                on_done(result)
+            else:
+                on_error(TypeError("TwoTone preview returned an invalid result"))
+
+        self._context.plugin.run_background(compute, deliver, on_error)
 
     def _start_preview(self) -> None:
         if not self._input_open():
@@ -791,7 +799,6 @@ class FindPointsWidget(QtWidgets.QWidget):
                 self._pending = None
                 self._preview.accept(request.params, result)
                 self._ready = True
-                self._finish.setEnabled(True)
                 self._project_page(self._preview.current(self._observed.params))
                 self._show_status()
 
@@ -941,7 +948,12 @@ class FindPointsWidget(QtWidgets.QWidget):
 
     def _render_cursor(self) -> None:
         point = self._cursor_point()
-        self._plot.show_cursor(point, self._observed.width, self._observed.mode)
+        width = (
+            self._width.sliderPosition() / 1000
+            if self._width.isSliderDown()
+            else self._observed.width
+        )
+        self._plot.show_cursor(point, width, self._observed.mode)
         self._canvas.draw_idle()
 
     def _cursor_point(self) -> BrushPoint | None:
@@ -958,12 +970,6 @@ class FindPointsWidget(QtWidgets.QWidget):
             return None
         device, frequency = axes.transData.inverted().transform((x, y))
         return BrushPoint(float(device), float(frequency))
-
-    def _request_finish(self) -> None:
-        if self._input_open() and self._ready:
-            self._discard_stroke()
-            self._render()
-            self.finished.emit()
 
 
 def _tint_selected_tool(button: QtWidgets.QPushButton, color: str) -> None:

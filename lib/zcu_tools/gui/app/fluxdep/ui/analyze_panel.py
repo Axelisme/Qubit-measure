@@ -67,6 +67,7 @@ from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import (
     FitChangedPayload,
+    InteractiveChangedPayload,
     SearchChangedPayload,
     SelectionChangedPayload,
     SpectrumAddedPayload,
@@ -223,6 +224,9 @@ class AnalyzePanelWidget(QWidget):
             SelectionChangedPayload,
         ):
             self._bus_subs.subscribe(ctrl.bus, upstream, self._on_upstream_changed)
+        self._bus_subs.subscribe(
+            ctrl.bus, InteractiveChangedPayload, self._on_interactive_changed
+        )
         progress = ctrl.search.progress_control
         self._progress_dispose = (
             progress.attach_progress(SEARCH_OWNER_ID, self._refresh_progress)
@@ -282,11 +286,14 @@ class AnalyzePanelWidget(QWidget):
         has_result = state.fit.has_result
         filter_locked = state.has_unaligned_points
         search_locked = filter_locked or not filtered
-        filter_status = stage_status(done=filtered, draft=False, locked=filter_locked)
-        search_status = stage_status(done=has_result, draft=False, locked=search_locked)
-        show_status = stage_status(
-            done=False, draft=False, locked=search_locked or not has_result
+        filter_status = stage_status(
+            done=filtered, locked=filter_locked, computing=False, unpublished=False
         )
+        search_status = stage_status(
+            done=has_result, locked=search_locked, computing=False, unpublished=False
+        )
+        show_status = "locked" if search_locked or not has_result else "open"
+        self._stages.setEnabled(not self._ctrl.interactive.computing())
         self._stages.set_status("filter", filter_status)
         self._stages.set_status("search", search_status)
         self._stages.set_status("show", show_status)
@@ -512,7 +519,6 @@ class AnalyzePanelWidget(QWidget):
         self._sync_preset()
         self._refresh_frequency_marks()
         self._applied_display = self._display_from_controls()
-        self._export_btn.setEnabled(fit.has_result)
         # Compare published inputs, not results, to preserve local display edits.
         self._loaded_fit_inputs = _published_inputs(fit)
 
@@ -523,6 +529,11 @@ class AnalyzePanelWidget(QWidget):
         self._refresh_search()
         self._refresh_show()
         self._refresh_stages()
+
+    def _on_interactive_changed(self, payload: InteractiveChangedPayload) -> None:
+        if payload.kind == "twotone":
+            self._refresh_search()
+            self._refresh_stages()
 
     def _on_upstream_changed(self, payload: object) -> None:
         """Re-read freshness and stage locks after a publication fit depends on."""
@@ -745,7 +756,10 @@ class AnalyzePanelWidget(QWidget):
         self._freshness.setText(format_stale_reasons(stale_reasons))
         # Stale params are refused by export; the reasons above say why.
         self._export_btn.setEnabled(
-            self._ctrl.state.fit.has_result and not pending and not stale_reasons
+            self._ctrl.state.fit.has_result
+            and not pending
+            and not stale_reasons
+            and not self._ctrl.interactive.computing()
         )
         if pending:
             self._status.setText("Searching…")
@@ -779,7 +793,6 @@ class AnalyzePanelWidget(QWidget):
     def _present_search_result(self, result: DatabaseSearchResult) -> None:
         EJ, EC, EL = result.params
         self._status.setText(f"EJ={EJ:.3f}  EC={EC:.3f}  EL={EL:.3f}")
-        self._export_btn.setEnabled(True)
         try:
             self.release_figures()
             self._diagnostics = Plots(self._plot_host)
