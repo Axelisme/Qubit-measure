@@ -11,10 +11,11 @@ from .model import RealArray
 class PathStep(NamedTuple):
     """One wave of path segments, including the final segment of each shot.
 
-    shots: int64 active shot indices. right: emitted-ns segment ends, with the
-    terminal boundary advanced one ULP to include the final sample. targets:
-    int64 destination states, or -1 for terminal segments. Arrays are owned by
-    this path, shared read-only by all cavity/receiver workspaces.
+    shots: int64 active shot indices in strictly increasing order. The
+    aligned right array contains emitted-ns segment ends, with the terminal
+    boundary advanced one ULP to include the final sample. targets contains
+    aligned int64 destination states, or -1 for terminal segments. The path
+    owns these arrays and shares them read-only with all cavity/receiver workspaces.
     """
 
     shots: NDArray[np.int64]
@@ -29,6 +30,9 @@ class JumpPaths:
     start/end: finite emitted-ns population origin and latest sample boundary.
     rates: validated [target,source] directional rates. rng: caller-local stream.
     steps: tuple of PathStep waves with no jump-count conditioning or cutoff.
+    With no shots there are no waves. Otherwise the first wave's shots are
+    arange(len(initial)); each later wave's shots are the preceding wave's
+    shots whose targets are nonnegative, in the same increasing order.
     No field, receiver noise or interpolation is stored. Invalid rate totals or
     unresolved floating-point jump times raise ValueError.
     """

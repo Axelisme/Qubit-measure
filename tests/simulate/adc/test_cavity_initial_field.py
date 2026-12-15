@@ -216,6 +216,23 @@ def test_span_matches_separate_solves_through_ringdown(shape):
     )
 
 
+@pytest.mark.parametrize("end", [26.0, 31.0], ids=["pulse-end", "after-ringdown"])
+def test_span_preserves_phase_through_zero_amplitude_detuned_pulse(end):
+    model = _model()
+    pulses = (
+        adc.ReadoutPulse(2.0, 14.0, 0.3j, 6.03),
+        adc.ReadoutPulse(16.0, 26.0, 0.0, 6.08),
+    )
+    start = 5.0
+    initial = np.array([0.2 + 0.1j, -0.3j])
+    result = adc.CavityAverageCache().span(
+        model, pulses, start, end, initial_field=initial, initial_time_ns=start
+    )
+    _assert_span_matches_separate_solves(
+        result, model, pulses, start, end, initial, start
+    )
+
+
 def _assert_span_matches_separate_solves(
     result, model, pulses, start, end, initial, origin, *, exact=False
 ):

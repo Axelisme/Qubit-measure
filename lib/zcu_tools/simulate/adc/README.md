@@ -64,6 +64,8 @@ field integrals; consumers project them into their own Stark or dephasing models
 See the [FTF cavity span handoff](../../simulators/ftf/environment/README.md#cavity-drives)
 for how FTF supplies `initial_field` and `initial_time_ns` at span boundaries.
 
+<a id="cavity-span"></a>
+
 `CavityAverageCache.average` reuses flat second moments. `CavityAverageCache.span`
 returns both second moments and final fields for all states in the original model
 reference. It shares flat propagation when the initial time equals the span
@@ -419,9 +421,11 @@ the last event, preserving seeded integer IQ within this representation.
 
 Traces, `ProjectionReadout`, multiple ADCs or tones, shaped pulses, unobserved
 or receiver-only events, and numerically unsafe prefix factorizations use the
-general observer. The general observer also resolves rounding when a jumped
-sum is too close to a half-integer after noise, without redrawing paths or
-noise. In the general observer, uniform samples use binary geometric sums;
+general observer. The prefix guard bounds backwards propagation over each
+read's sample window using the modal decay rates and basis condition. A jump
+before the first sample needs only forward propagation to that reference.
+The general observer also resolves rounding when a jumped sum is too close
+to a half-integer after noise, without redrawing paths or noise. In the general observer, uniform samples use binary geometric sums;
 irregular samples keep their original coordinates. When a jump wave saves
 enough work, ADC sums cavity memory with projected propagator prefixes.
 

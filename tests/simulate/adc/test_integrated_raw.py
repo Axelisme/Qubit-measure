@@ -395,6 +395,54 @@ def test_flat_chain_raw_preserves_seeded_shots_with_or_without_a_second_adc(cavi
         assert_array_equal(raw, expected)
 
 
+def test_flat_raw_preserves_seeded_iq_in_a_late_sample_window():
+    # The chain can jump from f to e to g before or within the sample window.
+    rates = np.array([[0, 0.003, 0], [0, 0, 0.002], [0, 0, 0]])
+    readout_model = replace(
+        model(rates, receiver=adc.Receiver(gain=327)),
+        kappa_internal_per_ns=np.array([0.002, 0.002]),
+        kappa_external_per_ns=np.array([0.006, 0.006]),
+    )
+    pulse = adc.ReadoutPulse(0, 1500, 0.8 + 0.2j, 6.0)
+    grid = adc.SampleGrid(np.arange(711.0, 1698.0, 2.0), 6.0, 0.2)
+    content = adc.ReadoutBatch(
+        readout_model, ((adc.ReadoutEvent((pulse,), (grid,)),),), np.array([0])
+    )
+    chain = adc.ProjectionChain(np.array([0.0, 0.0, 1.0]), ())
+    identity = SamplingIdentity(52)
+    reps = 24
+    one = adc.PreparedRawShots(chain, {0: content}, reps=reps)
+    # The noiseless second ADC changes the observer, not the paths.
+    two = adc.PreparedRawShots(chain, {0: content, 1: content}, reps=reps)
+    expected = two.bind(identity).materialize(reps, 0)[0]
+    assert np.unique(expected[:, 0], axis=0).shape[0] > 1
+    assert_array_equal(one.bind(identity).materialize(reps, 0)[0], expected)
+
+
+def test_flat_raw_preserves_seeded_iq_with_large_cancelling_demodulation_phase():
+    delay = float(2**52)
+    receiver = adc.Receiver(gain=10_000, time_of_flight_ns=delay)
+    rates = np.array([[0, 1.0, 0], [0, 0, 0], [0, 0, 0]])
+    readout_model = model(rates, receiver=receiver)
+    pulse = adc.ReadoutPulse(0, 4, 0.8 + 0.2j, 6.0)
+    # Samples arrive at T+2 and T+3 but see the field at 2 and 3 ns, after
+    # likely jumps. The absolute oscillator phases lose precision before
+    # subtraction, even though their reduced arguments are small.
+    grid = adc.SampleGrid(np.array([delay + 2, delay + 3]), 7.0, 2 * np.pi * delay)
+    content = adc.ReadoutBatch(
+        readout_model, ((adc.ReadoutEvent((pulse,), (grid,)),),), np.array([0])
+    )
+    chain = adc.ProjectionChain(np.array([0.0, 1.0, 0.0]), ())
+    identity = SamplingIdentity(52)
+    reps = 8
+    one = adc.PreparedRawShots(chain, {0: content}, reps=reps)
+    # A second noiseless observer preserves the CTMC draws and uses general sums.
+    two = adc.PreparedRawShots(chain, {0: content, 1: content}, reps=reps)
+    expected = two.bind(identity).materialize(reps, 0)[0]
+    assert np.unique(expected[:, 0], axis=0).shape[0] > 1
+    assert_array_equal(one.bind(identity).materialize(reps, 0)[0], expected)
+
+
 def test_flat_raw_preserves_nearest_even_rounding_at_a_jumped_shot_boundary():
     rates = np.array([[0, 0.09, 0], [0, 0, 0.15], [0, 0, 0]])
     original = batch(

@@ -3,6 +3,7 @@
 import numpy as np
 from numpy.typing import NDArray
 
+from ._mode_basis import CavityModeBasis, cavity_mode_basis
 from .model import RealArray
 
 _ComplexArray = NDArray[np.complex128]
@@ -24,7 +25,7 @@ def flat_mode_integral(
     sum to the span duration. The modal formula needs well-conditioned modes
     and stable steady-state subtraction; the generic propagator handles the rest.
     """
-    decomposition = _separated_modes(generator)
+    decomposition = _stable_modes(generator)
     if decomposition is None:
         return None
     eigenvalues, basis, inverse, condition = decomposition
@@ -36,8 +37,9 @@ def flat_mode_integral(
     input_modes = (inverse @ coupling[:, None])[..., 0]
     moments = np.zeros((n * c, n * c), dtype=np.complex128)
     for dt, omega, incident in segments:
-        # The segment's carrier rotation cancels in same-time products.
-        rates = eigenvalues + 1j * omega
+        # Only driven segments need a carrier frame. An inactive tone cannot
+        # rotate the freely decaying endpoint carried into the next segment.
+        rates = eigenvalues + 1j * omega if incident else eigenvalues
         exponent = rates * dt
         if not np.isfinite(exponent).all():
             return None
@@ -79,23 +81,14 @@ def _nearly_identical_branches(products: _ComplexArray, condition: float) -> boo
     return bool(np.max(distance) < floor)
 
 
-def _separated_modes(
-    generator: _ComplexArray,
-) -> tuple[_ComplexArray, _ComplexArray, _ComplexArray, float] | None:
+def _stable_modes(generator: _ComplexArray) -> CavityModeBasis | None:
     if not np.isfinite(generator).all():
         return None
-    try:
-        values, vectors = np.linalg.eig(generator)
-        eigenvalues = np.asarray(values, dtype=np.complex128)
-        basis = np.asarray(vectors, dtype=np.complex128)
-        condition = float(np.max(np.linalg.cond(basis)))
-        # Nearly defective generators amplify the moment errors on both axes.
-        if not np.isfinite(condition) or condition > 32 or np.any(eigenvalues.real > 0):
-            return None
-        inverse = np.asarray(np.linalg.inv(basis), dtype=np.complex128)
-        return eigenvalues, basis, inverse, condition
-    except np.linalg.LinAlgError:
+    # Nearly defective generators amplify the moment errors on both axes.
+    decomposition = cavity_mode_basis(generator, max_condition=32)
+    if decomposition is None or np.any(decomposition.eigenvalues.real > 0):
         return None
+    return decomposition
 
 
 def _driven_products(

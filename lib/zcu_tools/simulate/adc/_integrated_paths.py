@@ -8,6 +8,7 @@ from numba import njit
 from numpy.typing import NDArray
 
 from ._jump_paths import JumpPaths, PathStep
+from ._mode_basis import cavity_mode_basis
 from ._time import adc_to_device_time_ns
 from ._trajectories import PathFields
 from .model import ReadoutModel, RealArray
@@ -584,27 +585,37 @@ class FlatRawPaths(VacuumFields):
         """Build read tables if the two-mode factorization is well conditioned."""
         first_sample = min(float(times[0]) for times in self.times)
         span = self.end - min(first_sample, self.start)
-        growth_log = self.damping_bound * span
-        if not np.isfinite(growth_log) or growth_log > 8:
-            return False
         # Near coalescence, keep the singular-safe general arithmetic rather
         # than factoring the homogeneous response in a badly conditioned basis.
-        try:
-            decay, basis = np.linalg.eig(self.a)
-            condition = float(np.max(np.linalg.cond(basis)))
-        except np.linalg.LinAlgError:
+        decomposition = cavity_mode_basis(self.a, max_condition=100)
+        if decomposition is None:
             return False
+        decay, basis, inverse, condition = decomposition
         coalescent = self.model.cavity_count == 2 and np.any(
             np.abs(decay[:, 0] - decay[:, 1])
             <= 64 * np.finfo(float).eps * np.max(np.abs(decay), axis=-1)
         )
-        if coalescent or not condition <= 100:
+        # A numerically negative decay would invalidate the forward-decay bound.
+        if coalescent or np.any(decay.real < 0):
             return False
-        inverse = np.asarray(np.linalg.inv(basis), dtype=np.complex128)
+        # A contributing segment starts no later than its last sample. A jump
+        # before the first sample only decays on the way to that reference;
+        # even if the reference precedes the pulse, backtracking stays in the grid.
+        decay_max = float(np.max(decay.real))
+        growth_logs = [decay_max * float(t[-1] - t[0]) for t in self.times]
+        # In the cavity basis, V exp(decay * dt) V^-1 can amplify by condition
+        # times the modal growth. Keep the exp(8) cap in that basis as well.
+        basis_growth = float(np.log(condition))
+        if not all(
+            np.isfinite(growth) and basis_growth + growth <= 8 for growth in growth_logs
+        ):
+            return False
         self.modes = _FlatModes(decay, inverse, self.scattering @ basis)
+        # A memory term uses V and V^-1 once, with diagonal factors in between,
+        # so the change of basis costs one condition factor in the margin.
         margins = [
-            condition * self._roundoff(read, span, growth_log)
-            for read in range(len(self.grids))
+            condition * self._roundoff(read, span, growth)
+            for read, growth in enumerate(growth_logs)
         ]
         if not all(0 <= margin < 0.5 for margin in margins):
             return False
@@ -621,21 +632,27 @@ class FlatRawPaths(VacuumFields):
         """Conservative roundoff budget for changing the memory-sum factorization."""
         (pulse,) = self.pulses
         grid = self.grids[read]
-        # The passive cavity is contractive forward in time. A constant bound
-        # on drive during the pulse therefore bounds vacuum and physical fields;
-        # their difference (carried memory) can be twice this amplitude.
         driven = max(0.0, min(self.end, pulse.end_ns) - self.start)
-        field = abs(pulse.amplitude) * driven * np.linalg.norm(self.v)
+        # Contractivity gives ||field|| <= |drive| * driven * ||v||. Also,
+        # completing the square in the port term gives E' <= -loss*E + |drive|²/2
+        # for E = ||field||², in every state, with the field continuous at jumps.
+        loss = float(np.min(self.model.kappa_internal_per_ns))
+        energy_time = min(driven, 1 / loss) if loss > 0 else driven
+        field = abs(pulse.amplitude) * min(
+            driven * np.linalg.norm(self.v), np.sqrt(energy_time / 2)
+        )
+        # The vacuum and path fields each obey this bound; their difference
+        # can have twice the amplitude. After the drive both are contractive.
         envelope = abs(pulse.amplitude) + 2 * field * np.linalg.norm(self.scattering)
         count = len(grid.times_ns)
         omega = 2 * np.pi * grid.detuning_ghz(self.model.reference_frequency_ghz)
-        # Account for prefix/segment additions (at most one nonempty segment
-        # per sample), accumulated phase error and backwards amplification.
-        work = (
-            count
-            + span * np.max(np.abs(self.a))
-            + np.max(np.abs(omega * grid.times_ns - grid.phase_rad))
-        )
+        # Uniform sums advance from the first sample's oscillator, while the
+        # prefix uses absolute phases. Bound rounding before subtraction:
+        # omega*t and phase can be large even when their difference is small.
+        phase_work = abs(omega) * np.max(np.abs(grid.times_ns)) + abs(grid.phase_rad)
+        # At most one nonempty segment contributes per sample. Keep the full
+        # propagation span for the exponential arguments, not just the window.
+        work = count + span * np.max(np.abs(self.a)) + phase_work
         return float(
             32
             * np.finfo(float).eps
@@ -660,7 +677,11 @@ class FlatRawPaths(VacuumFields):
         return _FlatGrid(times, vacuum, memory, mean, margin)
 
     def evaluate_flat(self, paths: JumpPaths, jumped: NDArray[np.int64]) -> RealArray:
-        """Return noiseless (shot, read, IQ) given the shared ordered CTMC waves."""
+        """Return noiseless (shot, read, IQ) for the shared CTMC paths.
+
+        jumped contains exactly the shot indices with a nonterminal first
+        segment, in increasing order (empty if no shot jumps).
+        """
         values = np.stack([grid.mean[paths.initial] for grid in self.tables], axis=1)
         if len(jumped):
             outgoing = self._integrate_jumps(paths, jumped)

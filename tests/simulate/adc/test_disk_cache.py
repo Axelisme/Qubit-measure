@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+from ast import literal_eval
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,7 @@ batch = adc.ReadoutBatch(model, ((adc.ReadoutEvent((pulse,), (grid,)),),), np.ar
 # Keep exercising the general ADC raw dispatcher, not the flat chain fast path.
 readout = adc.ProjectionReadout.unprojected(np.array([0.0, 1.0]))
 prepared = adc.PreparedRawShots(readout, {0: batch}, reps=8)
+print("MATERIALIZE", flush=True)
 raw = prepared.bind(SamplingIdentity(52)).materialize(8, 0)
 print(f"RAW_IQ={raw[0].tolist()}")
 """
@@ -61,20 +63,28 @@ def _materialize_in_fresh_process(cache: Path) -> str:
     return process.stdout
 
 
+def _adc_cache_data(output: str, prefix: str) -> set[Path]:
+    paths = (
+        Path(literal_eval(line.removeprefix(prefix)))
+        for line in output.splitlines()
+        if line.startswith(prefix)
+    )
+    # Numba's configured locator names folders <source-directory>_<hash>.
+    # Inspect only the public ADC package, not individual dispatchers.
+    return {path for path in paths if path.parent.name.startswith("adc_")}
+
+
 def test_fresh_process_loads_raw_shot_machine_code(tmp_path: Path) -> None:
     """A second launch uses the cold launch's machine code and preserves seeded IQ."""
-    cold = _materialize_in_fresh_process(tmp_path)
-    warm = _materialize_in_fresh_process(tmp_path)
-    dispatcher = "_integrated_paths._segment_sums-"
-    assert any(
-        "[cache] data loaded" in line and dispatcher in line
-        for line in warm.splitlines()
-    ), warm
-    assert "[cache] data saved" not in warm, warm
-    assert any(
-        "[cache] data saved" in line and dispatcher in line
-        for line in cold.splitlines()
-    ), cold
+    cold = _materialize_in_fresh_process(tmp_path).split("MATERIALIZE\n", 1)[1]
+    warm = _materialize_in_fresh_process(tmp_path).split("MATERIALIZE\n", 1)[1]
+    saved = _adc_cache_data(cold, "[cache] data saved to ")
+    assert saved, cold
+    loaded = _adc_cache_data(warm, "[cache] data loaded from ")
+    # A loaded caller can contain code that was cached separately during its
+    # cold compilation. Only the load must have a matching cold artifact.
+    assert loaded and loaded <= saved, warm
+    assert not _adc_cache_data(warm, "[cache] data saved to "), warm
     assert next(
         line for line in warm.splitlines() if line.startswith("RAW_IQ=")
     ) == next(line for line in cold.splitlines() if line.startswith("RAW_IQ="))
