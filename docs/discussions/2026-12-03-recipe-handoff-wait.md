@@ -12,16 +12,14 @@ basis:
 
 # Recipe 交接的等待預算
 
-## 問題
+## 結論
 
-Single fluxonium 校準中，recipe 可能在可取得 execution ID 之前等待量測與分析。原本的 `answer` 也會等下一個問題或結果，名稱讓人預期送達就會返回。
+2026-12-03，使用者選一個 `answer_and_wait` 工具，讓名稱明示答覆送達後還會等待。啟動 recipe、回答問題和結束互動分析共用同一個逐次呼叫的等待機制。等完預算不停止腳本，可持同一 execution ID 接續查詢。
 
-## 決定
+## 為什麼不叫 answer
 
-啟動 recipe、`answer_and_wait` 與 recipe 互動分析的 `done` 先確認該次動作，再等下個問題、互動或終態。每次呼叫的 `timeout` 介於 0 至 300 秒，預設 300 秒。零秒在確認後回當前進度。期滿時 recipe 持續執行，caller 可持同一 execution ID 透過 `wait` 接續。
+Single fluxonium 校準時，recipe 可能先等量測和分析，之後才提供 execution ID。舊 `answer` 也會等下一個問題或結果，但使用者指出名稱只像送達確認，沒表示會等。
 
-單一回答工具由名稱表明等待行為。等答覆的問題依舊由 recipe 的 ask 決定何時出現。確認送達的答案或已完成的互動隨即從待辦移除。
+當時選讓啟動、`answer_and_wait` 和 `tab_interact` 結束互動分析的 `done` 先確認動作，再等到下一個問題、互動或終態。已送達的答案、已完成的互動隨即從此次待辦移除；由 recipe 的 `ask` 決定何時再提問。每次呼叫設 `timeout` 0–300 秒，預設 300。指定零秒時確認後回當前進度；用完預算則由 caller 以同一 execution ID 呼叫 `wait`。這是呼叫等回覆的上限，不是讓尚未回答的問題逾時。
 
-## 依據
-
-使用者提出「什麼時候 Agent 要等待，什麼時候不要。那等待的需求是什麼」，接著指出「我擔心answer名字不包含這個行為」。確認採用一個 `answer_and_wait` 工具，並使用同一個 `timeout` 表達回傳時機。
+這次裁定的公開工具見 [ADR-0075〈Recipe 等到下一個交接〉](../adr/0075-agent-interface-layers.md#recipe-等到下一個交接)，無人回答時的停等契約見[〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md#async-協作與控制命令)。答題的 request ID、execution ID 的 session 範圍和續等參數，見 [Measure MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。Recipe 的 done 與獨立分析的 done 等待預設不同，見[〈分析、互動與寫回〉](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)。

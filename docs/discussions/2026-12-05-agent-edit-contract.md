@@ -21,102 +21,38 @@ basis:
 
 ## 結論
 
-Agent 改 parameters、library、aliases 時，一律直接編輯檔案，再呼叫 `context.reload`。這次移除了 `context.set_parameter`、`context.aliases_set` 與 `context.ml_edit` 三個 RPC 方法。`context.ml_create_from_role` 由唯讀的 `context.ml_render_role(role_id)` 取代。後者回傳 `{kind, partition, default_name, content, errors}`，不寫 library。Agent 補齊 `errors` 列出的欄位後，把 `content` 寫進 `library.yaml`，再 reload。
+2026-12-05，使用者選擇讓 agent 只以檔案修改 parameters、library 與 aliases，再以 `context.reload` 驗證載入。三個直接編輯持久文件的 RPC 退場；recipe 的寫回接受流程不在這次移除範圍。由角色建立 library 條目的方法改成唯讀 render。另將 `context.snapshot` 和 recipe overrides 的路徑改用陣列，不改檔案格式。當時只交付這兩件事，GUI 草稿另案，接在這次改動之上，後來改用[三個共用草稿工具](2026-12-15-agent-draft-tools.md)；canonical、logical 與 Spec 路徑的並列範例見該篇[〈問題〉](2026-12-15-agent-draft-tools.md#問題)。
 
-`context.snapshot` 的 `path` 與 recipe overrides 的 `path` 改成陣列。字串段是欄位名或 key，字串裡的點不拆開；整數段是清單索引。下列三類維持點字串：值裡的表達式與 alias 連結、`tab.parameter_read` 的參數查詢，以及 lab-author 的 Python API。
+規則見 [ADR-0075〈Agent 編輯規則〉](../adr/0075-agent-interface-layers.md#agent-編輯規則)；使用方式見 [Point 與全域檔案的 holder、revision 及 reload 流程](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)和 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
 
-GUI 草稿的讀寫介面不在這次範圍。草稿指 tab cfg、workflow plan 與 tunables，以及寫回項目。改成三個通用工具的計畫由另一個疊在本次之上的 task 處理，目前尚未實作。Library、point 參數與 aliases 的檔案格式沒有改。規則見 [ADR-0075〈Agent 編輯規則〉](../adr/0075-agent-interface-layers.md#agent-編輯規則)，操作步驟見 [Point 檔案讀寫](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)與 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
+## 為什麼刪掉持久文件的 RPC 寫入
 
-## 問題
+Library 當時有兩條寫入路：走檔案再 reload，或走專用 RPC。`context.ml_edit` 和 `context.ml_create_from_role` 依 GUI 表單編碼定址。例如改 pulse 長度要寫 `["waveform","module","length"]`，library 檔卻存成 `waveform.length`；表單沒畫出的 module metadata 也不能定址。使用者在 [module metadata〈留下的問題〉](2026-12-05-module-metadata.md#留下的問題)認為這是瑕疵並先另案處理。處理時，使用者要求把同類介面一起檢查。
 
-`context.ml_edit` 與 `context.ml_create_from_role` 的路徑跟著 GUI 表單的包裝層。改 pulse 長度要寫 `['waveform','module','length']`，library 存的卻是 `waveform.length`。Agent 因此得懂表單的內部編碼。表單呈現一改，agent 介面也跟著改。表單沒畫出的內容，例如 module metadata，也無法定址。使用者在 [module metadata 討論](2026-12-05-module-metadata.md)中判定這是瑕疵，另案處理。
+以盤點時的 main `de076f548` 比對（不同於 frontmatter 的 `main`），GUI remote 有 94 個方法：59 個 rpc、20 個 tool、15 個 internal。MCP 另有 28 個固定工具和約 48 個 recipe 工具，設定讀寫入口約 35 個。路徑有 canonical 陣列、logical 陣列、存檔形狀的點字串、整表四種；寫入有直接提交整檔或整批、改草稿、改草稿再 Apply 三種。
 
-處理這個瑕疵時，使用者要求把同類機制放在一起看。2026-12-05，使用者：「我认为有一些设计的张力，我们应该把类似的机制都放在一起讲。……我觉得要做一下一致性的讨论，打磨一下。」
+2026-11-27 至 12-05 的 11 份 MCP 紀錄共 887 次呼叫。`context.set_parameter` 2 次，`context.aliases_set`、`context.ml_edit` 都是 0 次；`context.ml_list_roles` 1 次、`context.ml_create_from_role` 3 次、`context.snapshot` 82 次。這是混有 preview 和測試 session 的實測總和，改檔不會進這些紀錄；盤點表、原始呼叫與對話未入庫。
 
-盤點以 main `de076f548` 為準。GUI remote 有 94 個方法：rpc 59 個、tool 20 個、internal 15 個。MCP 另有 28 個固定工具，以及約 48 個 recipe 工具。設定類的讀寫入口約 35 個。路徑有四種寫法：含包裝層的 canonical 陣列、logical 陣列、存檔形狀的點字串、整表。提交方式有三種：整檔或整批直接寫入、只改草稿、改草稿後 Apply。
+第一版提案保留各組 RPC，只統一 `{path, value}`、`{path, select}`、`{path, command}`。Library 與寫回 module 用不帶包裝層的 Spec 路徑，草稿用 logical 路徑。使用者起初同意整理 library、寫回與 workflow，後來也納入 tab 讀取和路徑語法，原想五項同批。接著使用者改問能否減少工具。保留 RPC 即使統一路徑，也要維護另一條持久寫入路；草稿也寫成檔案則要新增壽命、revision 和人與 agent 的衝突處理。草稿寫入很少，recipe overrides 仍需要編輯格式；維持三組草稿介面也沒解決重複。使用者選持久文件只走檔案、草稿共用少量通用工具；持久文件與路徑小而獨立，先交付；較大的草稿工具另批接手。
 
-持久文件有兩條寫入路。一條是 [ADR-0081](../adr/0081-point-data-disk-sync.md#agent-直接讀寫檔案) 定的改檔再 reload，另一條是三個 RPC。MCP 呼叫紀錄共 11 檔，涵蓋 2026-11-27 至 2026-12-05，合計 887 次呼叫。其中 `context.set_parameter` 2 次，`context.aliases_set` 0 次，`context.ml_edit` 0 次。`context.ml_list_roles` 1 次，`context.ml_create_from_role` 3 次，`context.snapshot` 82 次。紀錄混有 preview 與測試 session，只能當參考。改檔不經 MCP，不會出現在紀錄裡。盤點表與呼叫紀錄都未入庫。
+這使 `context.set_parameter`、`context.aliases_set`、`context.ml_edit` 得以移除。沒有讓 `ml_create_from_role` 繼續寫入，否則 library 仍有第二個入口。這延續 [ADR-0081〈Agent 直接讀寫檔案〉](../adr/0081-point-data-disk-sync.md#agent-直接讀寫檔案)的 2026-10-23 方向；連結說明現行檔案與 reload 契約，並不列那次仍保留的 RPC 寫入方法。也保留 [ADR-0065〈Library 與 Inspect〉](../adr/0065-cfg-editing.md#library-與-inspect)的分工：GUI 用生成表單，agent 走自己的入口，兩者改同一份 Spec。
 
-路徑語法也不一致。Tab RPC、寫回、workflow 與所有回覆的 errors、values、diagnostics 用陣列。`context.snapshot`、recipe overrides 與 `context.set_parameter` 用點字串。點字串無法區分含點的 key 與巢狀欄位，例如 metadata 的 `fit.r2`；它也無法表示清單索引。回覆裡的陣列路徑因此不能直接貼回請求。
+當天推翻了早先對「只用檔案改 metadata」的否決，見 [module metadata 討論的後記](2026-12-05-module-metadata.md#後記)：原理由仍成立，能否編輯不該取決於 GUI 有沒有畫出欄位；現在所有欄位一律走檔案，因此為 `ml_edit` 加的 metadata 路徑程式也隨它移除。這也沿用 [ADR-0075〈不遷就 GUI 的操作方式〉](../adr/0075-agent-interface-layers.md#不遷就-gui-的操作方式)與[〈先做簡單設計再按需加法〉](../adr/0075-agent-interface-layers.md#先做簡單設計再按需加法)的取捨。
 
-## 考慮過的選項與比較
+## 為什麼路徑改陣列
 
-**第一版：保留 RPC，統一路徑與操作。** 最初的提案保留各組 RPC。所有對象的路徑都改成不含包裝層：library 與寫回 module 用 Spec 路徑，草稿用 logical 路徑。操作統一成 `{path, value}`、`{path, select}`、`{path, command}`，沿用 [2026-11-20 recipe overrides](2026-11-20-logical-cfg-paths-and-overrides.md) 的格式。範圍先涵蓋 library、寫回與 workflow 三類入口，使用者答「其他没有意见，都采用建议。」之後範圍擴大到五張票，加上 tab 讀取與路徑語法。
+當時 tab RPC、寫回、workflow 及回覆的 errors、values、diagnostics 已用陣列，`context.snapshot`、overrides、`context.set_parameter` 卻收點字串。點字串拆不出 `fit.r2` 是包含點的 key 還是兩層路徑，也不能定址清單索引。若規定所有名字不得含點，每個新的自由 mapping 都要實施限制，回覆也得改，不如讓 code mode 直接組合、切片並重用回覆路徑。
 
-**路徑語法。** 這題在第一版階段裁定，後來的方向調整沒有改它。
-- A：路徑參數全部用陣列。
-- B：統一成點字串，並全域規定名字不得含 `.`。
+使用者先定欄位路徑參數改陣列，持久文件方向改變後仍保留。字串段是欄位或 key，不拆點；整數段是清單索引。`context.reload` 的檔案路徑不是此次所說的欄位路徑。[11-20 為啟動輸入定下的 overrides 操作與作者分工](2026-11-20-logical-cfg-paths-and-overrides.md#當時選定的-tab-與-override-契約)不變，範例的 `"modules.cz"` 改為 `["modules","cz"]`。現行 tab 的 logical 路徑見 [ADR-0068〈Method 與一致性〉](../adr/0068-remote-transport.md#method-與一致性)，snapshot 可貼回的路徑段見 [Measure MCP〈Context snapshot〉](../../lib/zcu_tools/mcp/measure/README.md#context-snapshot)。草稿回覆另有[只用來標錯、不能逐項寫入的 mapping 和純量清單子路徑](2026-12-15-agent-draft-tools.md#路徑與編輯操作)。
 
-使用者先問：規定名字不得含點，能否統一成字串？陣列是否較適合 code mode？B 要限制 module metadata 的 key，所有回覆路徑也要改成字串。此後每個新的自由 mapping 都得遵守這條命名規定。A 以型別區分索引與 key，回覆已經是陣列，code mode 可以直接組合與切片，不用解析字串。選 A。
+值中的表達式與 alias 連結、`tab.parameter_read` 和 lab-author 的 Python API 仍用點字串。使用者沒有選將參數查詢改為 `["$qubit","freq"]`，因 `$qubit.freq` 已和表達式引用共用解析方式，改了會讓同一參照有兩種寫法。
 
-- 2026-12-05，使用者：「6A 7A」。其中 7A 是筆誤，使用者隨即更正：「對，我打錯，9A才對」。9A 是第一版的範圍題，選擇五張票都放在同一個 task，已被下方的範圍裁定取代。
+## Render 怎麼回範本
 
-**方向。** 使用者接著問能否精簡：「能不能精簡啊，就像我把library的修改改成讓agent直接去改檔案，或是像pi agent框架那樣只有四個工具，但覆蓋所有用途」。這個問題取代了第一版的方向，於是重新比較：
-- A：持久文件只用檔案，草稿共用少數通用工具。
-- B：草稿也寫成檔案，完全比照少數工具的做法。
-- C：保留現有各組介面。
+`context.ml_render_role(role_id)` 取代建立並寫入的入口。使用者選讓不完整範本也回已有內容，而不是只允許合法 Spec。若只有錯誤，agent 得從錯誤訊息重建空白範本。當時定錯誤用存檔形狀的陣列路徑，不用 GUI 表單路徑。例如缺欄位時以 `path: ["tones"]` 定位 `Field required`。回覆欄位、補值後寫入 library 與 reload 的做法見 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
 
-選 A。持久文件已有檔案入口與 reload 驗證，RPC 寫入在紀錄裡幾乎沒人用。草稿沒有對應的檔案。
+`partition` 是後加的。只在文件列 family 對應的話，agent 要從 type tag 推出應放 `pulses`、`readout`、`reset`、`gates` 或 `waveforms`；推錯到 reload 才報 `Wrong module family for partition`。使用者同意先回欄位，也表示日後預計移除分組。落地前審查發現，範本不完整時先驗 model；model 有錯就不再驗 choice，可能漏列無效的 arb asset。該驗證與 GUI New 共用，當時不改；reload 仍會報錯與路徑。
 
-**持久文件的 RPC 寫入。**
-- A：移除三個寫入方法，`ml_create_from_role` 改成只產生內容、不寫入。
-- B：移除三個寫入方法，`ml_create_from_role` 保留建立並寫入。
-- C：全部保留。
+## 當時另案與後續
 
-選 A。Library 只剩檔案一條寫入路。
-
-**範圍。** 有兩種切法：一是本 task 只做持久文件與路徑語法，草稿工具另開 task 疊在本 task 上；二是全部放在同一個 task。持久文件的改動小而獨立，草稿工具規模大，拆開後可以先落地前者。選前者。
-
-- 2026-12-05，使用者對方向、RPC 寫入與範圍裁定：「10A 11A  9A 12A」。
-
-**`tab.parameter_read` 的路徑。**
-- A：維持點字串。
-- B：改成陣列，`$alias` 放第一段，例如 `["$qubit", "freq"]`。
-
-這兩個參數可以寫 `$qubit.freq`，解析方式和表達式裡的引用相同。若選 B，同一個引用在表達式裡寫點字串，在這裡寫陣列。選 A，把它歸到和表達式同一套的參數查詢語法。
-
-- 2026-12-05，使用者：「採用建議。」
-
-**Render 的回覆。**
-- A：回 `{kind, default_name, content, errors}`。範本不完整時，`content` 只含已有值，`errors` 以存檔欄位的陣列路徑列出缺漏，例如 `{"path": ["tones"], "message": "Field required"}`。
-- B：只回合法的 Spec，不完整就報錯。
-
-選 A。選 B 的話，agent 用空白範本時拿不到任何內容，只能從錯誤訊息拼出整個條目。
-
-寫使用範例時發現，回覆沒說條目該放哪個分組（`pulses`、`readout`、`reset`、`gates`、`waveforms`）。Agent 要從 `type` tag 自己推，推錯時 reload 回 `Wrong module family for partition`。追問的選項有兩個：回覆加 `partition` 欄位，或在文件列出 family 與分組的對應。選前者。
-
-- 2026-12-05，使用者：「採用建議。」追問：「虽然我之后预计会想办法把分组的机制给去掉，因为我觉得很碍事。不过，为了不影响你这个 task，选 A 吧。」
-
-## 被否決的選項與理由
-
-- **保留 RPC、統一路徑與操作。** 持久文件仍有兩條寫入路，三個 RPC 也還要各自維護 value、select、command。
-- **草稿也寫成檔案。** 這需要新的機制，包括檔案生命週期、revision，以及人與 agent 同時編輯時的衝突處理。紀錄中 agent 編輯草稿的次數很少。Recipe overrides 仍需要 ops 格式。
-- **保留現有各組介面。** 兩條寫入路與三組草稿介面會繼續並存。
-- **`ml_create_from_role` 保留寫入。** Library 會留下檔案以外的第二條寫入路。
-- **點字串加命名規定。** 這會限制自由 mapping 的 key，回覆路徑也要全部改寫。
-- **`tab.parameter_read` 改陣列。** 同一個引用會有兩種寫法。
-- **Render 只回合法 Spec。** 空白範本會沒有可用的內容。
-- **文件列出分組對應。** Agent 要多推一步，推錯時多跑一輪 reload。
-
-## 留下的問題
-
-- GUI 草稿的通用讀寫工具（`draft_read`、`draft_describe`、`draft_edit`）還沒寫 spec。`tab.get_cfg`、workflow 表單工具與寫回的 `{id, edits}` 仍用含包裝層的路徑。ADR-0075〈Agent 編輯規則〉的草稿部分等該 task 落地再補。
-- Select 選項目前以 GUI 選項文字識別，例如 `"Inline: cosine"`，不是資料 tag。已登記另議。
-- 使用者預計日後移除 library 的分組機制，屆時 `partition` 欄位也要跟著改。
-- 落地前的審查發現一處缺口。範本不完整時，render 先驗 model，model 有錯就不再驗 choice，因此可能漏列無效的 arb asset。這段驗證和 GUI New 共用，這次沒有改。Reload 時仍會報出該錯誤及其路徑。
-
-## 依據
-
-- **遵循 [ADR-0081〈Agent 直接讀寫檔案〉](../adr/0081-point-data-disk-sync.md#agent-直接讀寫檔案)。** 2026-10-23，使用者：「我考慮將parameter/modules/alias的特化讀取工具從mcp tool中移除，寫入也可能？因為直接edit/read/write檔案好像對agent最友好？」當時保留了既有的 RPC 寫入，這次把它們移除。
-- **使用者推翻 [module metadata 討論](2026-12-05-module-metadata.md)〈被否決的選項與理由〉中的一條。** 那篇否決了「agent 只能改檔再 reload 來改 metadata」，理由是能否編輯不應取決於 GUI 是否畫出欄位。現在 agent 改每個欄位都走檔案，metadata 和其他欄位用同一個入口，那條理由仍然成立。被推翻的是入口的選擇，從 `ml_edit` 換成檔案。為 `ml_edit` 加 metadata 路徑的程式隨 `ml_edit` 一起移除。那篇文末已加後記。
-- **遵循 [ADR-0065〈Library 與 Inspect〉](../adr/0065-cfg-editing.md#library-與-inspect) 的兩個入口。** GUI 用生成表單，agent 用自己的入口，兩者改同一份 Spec。這次只換了 agent 的入口。
-- **遵循 [ADR-0075〈不遷就 GUI 的操作方式〉](../adr/0075-agent-interface-layers.md#不遷就-gui-的操作方式)。** Agent 不再需要知道表單的包裝層與選項標籤。
-- **遵循 [ADR-0075〈先做簡單設計，再按需加法〉](../adr/0075-agent-interface-layers.md#先做簡單設計再按需加法)。** `set_parameter`、`aliases_set`、`ml_edit` 在紀錄中合計只被呼叫 2 次，改檔已能涵蓋它們的用途。
-- **區別 [2026-11-20 logical cfg 路徑與 recipe overrides](2026-11-20-logical-cfg-paths-and-overrides.md)。** 那篇的 value、select、command 操作與各 recipe 自行宣告 overrides 都保留。那篇 override 範例裡的點字串路徑 `"modules.cz"`，現在要寫成陣列。
-- **遵循 [ADR-0068](../adr/0068-remote-transport.md) 中 tab RPC 的陣列路徑。** Snapshot 與 overrides 改成和它們相同的寫法。
-
-原始盤點表、MCP 呼叫紀錄與討論對話未入庫。
-
-## 後記
-
-〈留下的問題〉第一項已由 [Agent 讀寫 GUI 草稿共用三個工具](2026-12-15-agent-draft-tools.md)處理。ADR-0075 的草稿部分寫在[〈Agent 草稿工具〉](../adr/0075-agent-interface-layers.md#agent-草稿工具)。
+當時還未為 `draft_read`、`draft_describe`、`draft_edit` 寫規格；使用者已在 12-05 裁定取消 `tab.get_cfg` 例外；當次未更換該方法。它和 workflow plan／tunables 表單及寫回 `{id, edits}` 的包裝層問題留待草稿案交付。該案的交付與覆核邊界見[12-15 討論](2026-12-15-agent-draft-tools.md)。Select 仍以 GUI 選項文字（如 `"Inline: cosine"`）指定，改以資料 tag 已另登記。移除 library 分組時如何調整 `partition` 未定。

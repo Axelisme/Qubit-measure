@@ -26,4 +26,4 @@ basis:
 
 ## 驗收範圍
 
-在前後 `a42f7945d` → `8f36e1fc1` 的 [MG12 的具名讀出輸入](../../tools/data/experiment_wall_time/fixture/result/ftf-demo/points/initial/library.yaml) 比對實際 MuxOnetone，固定 density 隔離演化。成對讀出的 integrated IQ、ADC2 與 ADC3 各 115 個 decimated 樣本皆逐值相等，最大絕對差為 0。原始收據未入庫。
+驗收以同一份 [MG12 具名讀出輸入](../../tools/data/experiment_wall_time/fixture/result/ftf-demo/points/initial/library.yaml) 比對改動前後的實際 MuxOnetone，固定 density 隔離演化。成對讀出的 integrated IQ、ADC2 與 ADC3 各 115 個 decimated 樣本皆逐值相等，最大絕對差為 0。原始收據未入庫。

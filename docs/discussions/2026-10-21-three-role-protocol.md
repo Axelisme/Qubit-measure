@@ -36,7 +36,7 @@ basis:
 | `Ask(question)` | 腳本交出問題，agent 或使用者用同一個 `answer` 工具回答。 |
 | `Signal(kind, payload)` | Agent 主動通知腳本；host 把訊息放入該 execution／run 的 inbox，只在 yield 邊界生效。 |
 
-兩個 host 用不同的 operation。[Recipe 介面草圖](2026-10-21-recipe-interface-redesign.md#參考實作)列 GUI 量測、分析、保存和詢問寫回的 helper。Workflow Engine 等 runtime acquisition、device setup 或 timer，沿用[承載設計列出的一 run 一 operation、Pause／Resume 與紀錄責任](2026-10-21-workflow-positioning-and-hosting.md#結論)。[Workflow 草圖](2026-10-21-workflow-positioning-and-hosting.md#參考形狀)示範對裝置設定和取數用 `Wait`，對 operator 的提問用 `Ask` 讓 run 進入 paused。當時另定由 Resume 送回答覆，但沒有定 `answer` 如何找到 execution、run 或問題，也沒有說 `answer` 與 Resume 如何串接或 `Wait` 失敗結果有哪些欄位。
+兩個 host 用不同的 operation。Recipe host 等 GUI RPC operation，[Recipe 介面草圖](2026-10-21-recipe-interface-redesign.md#參考實作)列 GUI 量測、分析、保存和詢問寫回的 helper。Workflow Engine 等 runtime acquisition、device setup 或 timer。本次方案列 `env.run()`、`env.setup_device()`、`env.wait_until()` 和 `env.ask()`；同日的[承載草圖](2026-10-21-workflow-positioning-and-hosting.md#參考形狀)把裝置設定寫作 `env.set_device()`。[Workflow 承載設計](2026-10-21-workflow-positioning-and-hosting.md#為什麼嵌入不改用-tab-跑步驟)說明一 run 一 operation、tunables revision 與 records；Engine 在協定之上也保留 Pause／Resume cursor 和 journal。`Ask` 讓 run 進入 paused 並掛上問題，Resume 送回答覆。本文沒有記 `answer` 如何找到 execution、run 或問題，也沒有記 `answer` 與 Resume 如何串接或 `Wait` 失敗結果有哪些欄位。
 
 ### 為什麼不讓腳本讀 Signal
 
@@ -46,7 +46,7 @@ basis:
 
 ## 當時未決
 
-協定型別和純驅動迴圈預定放在 mcp 與 experiment 之下的中立模組，候選是 `zcu_tools.core` 下的一個模組，當時只定實作前要依 [ADR-0072 的通用模組定位](../adr/0072-module-boundaries.md#模組定位)確認。沒有記錄舊案的確切位置。Workflow 進入 paused 後怎麼提問與接答覆仍未定。這部分原留待 UI prototype，[承載討論的未決清單](2026-10-21-workflow-positioning-and-hosting.md#留下的問題)只列了 GUI 控件問題，沒有原型結果。本文也沒有舊版 MCP 問答介面的規格。當時也還沒有作者自定 Signal kind 的使用案例。
+協定型別和純驅動迴圈預定放在 mcp 與 experiment 之下的中立模組，候選是 `zcu_tools.core` 下的一個模組，當時只定實作時要依 [ADR-0072 的通用模組定位](../adr/0072-module-boundaries.md#模組定位)確認。沒有記錄舊案的確切位置。Workflow 進入 paused 後，GUI 和 MCP 如何呈現問題與回答控件，當時都留給 UI prototype。[承載討論的未決清單](2026-10-21-workflow-positioning-and-hosting.md#留下的問題)列 GUI 的控件問題；本文沒有記原型結果。當時也還沒有作者自定 Signal kind 的使用案例。
 
 ## 後記（2026-10-22）
 
