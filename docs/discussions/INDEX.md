@@ -73,15 +73,15 @@
 
 - 2026-11-18 [移除 private replay](2026-11-18-remove-private-replay.md)：介面退役。FTF 與 single 不再維持逐位重算和舊 archive 入口，除錯改讀當次 capture。
 
-- 2026-11-18 [短 `dop853` row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md)：短列積分。當時在同一 family 加入 DP5(4)，按實際選路分別統計兩種方法的端點，合成精度矩陣不代替 FTF 實測。
+- 2026-11-18 [短 `dop853` row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md)：短列積分。當時在同一 family 加入 DP5(4)，按實際採用的積分法分開計數，合成精度矩陣不代替 FTF 實測。
 
 - 2026-11-18 [`dop853` 的 OpenCL GPU backend](2026-11-18-ftf-gpu-dop853-backend.md)：執行後端。當時採可選 OpenCL 批次與 GUI 背景暖機，沒有合格裝置仍走原 CPU；綁裝置的重算後來由 [debug capture](2026-11-18-remove-private-replay.md)取代。
 
-- 2026-11-17 [Capture 的唯讀體檢與 typed metadata](2026-11-17-capture-inspection.md)：唯讀診斷。當時用 schema 擁有者的 reader 解 metadata，按檔名對回一次 acquire，和實錄條件不符只作標記，不重算。
+- 2026-11-17 [Capture 的唯讀體檢與 typed metadata](2026-11-17-capture-inspection.md)：唯讀診斷。當時用 schema 擁有者的 reader 解 metadata，按檔名對回一次 acquire，指定的比對條件和實錄不符時只作標記，不重算。
 
 - 2026-11-17 [Capture 的發布與 acquire 關聯](2026-11-17-capture-publication.md)：發布邊界。當時由 acquire 結束後原子發布一次 manifest，以成功檔名關聯 telemetry，編譯失敗也可發布含零筆演化紀錄的 manifest。
 
-- 2026-11-17 [Engine capture 的逐輪選路事件](2026-11-17-engine-capture-events.md)：逐輪實錄。當時錄下 caller 延後、worker 解決與共用 prefix 的代表執行，避免事後查詢冒充原路由。
+- 2026-11-17 [Engine capture 的逐輪選路事件](2026-11-17-engine-capture-events.md)：逐輪實錄。當時錄下 caller 延後選路、worker 接受或拒絕候選，以及共用 prefix 的代表執行，避免事後查詢冒充原路由。
 
 - 2026-11-16 [Acquire wall 的分組與未量測資料](2026-11-16-acquire-wall-analysis.md)：耗時彙總。當時按正常返回與否分組，四個 wall 值齊才納入耗時；失敗列未進入階段原填零，[11-22 改填 `null`](2026-11-22-stale-measured-numbers.md)。
 - 2026-11-16 [Single 與 six 的 acquire telemetry](2026-11-16-single-six-acquire-telemetry.md)：計時聚合。當時 single 和 six 以 acquire 為單位聚合各 source 與 projective span，沿用 binding 成敗。
