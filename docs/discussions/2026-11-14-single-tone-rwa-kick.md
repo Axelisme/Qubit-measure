@@ -29,14 +29,14 @@ basis:
 
 研究用 F（載波掃描）、L、I、N（相位循環 gate 數）各 24 點。非獨占對照讓四組都走 `floquet_period`，總量級約 340 ms；若每組各走較快且合格的路徑，估計合計約 144 ms，假設 L、I 選 `floquet_period`，不是落地預設的實測加速比。只做全 kick、不丟跨 component 小項時精度改善，但 L 和 I 各約為 `floquet_period` 的 1.9、3.6 倍。丟項容差 `1e-4` 雖省時間，卻在 200 gates 隨機相位序列測得累積誤差 `7.3e-4`，因此取更嚴的 `1e-5` 並再驗長序列；該誤差不是任意序列上界。
 
-Kick 價格、一次 evolve 內重用 `floquet_period` 週期與量表 benchmark 留待下個 effort。重用候選在 N 的 `warm_clear_history` 成對對照中，wall 比值中位數 `1.079873` 超過不得變慢的 1；成因當時未定，候選未收。[Floquet 調價討論](2026-11-16-floquet-kept-price.md) 的兩 family 校準是另一項交付，不算本案延期的價格工作。
+Kick 價格、一次 evolve 內重用 `floquet_period` 週期與量表 benchmark 留待下個 effort。重用候選在 N 的 `warm_clear_history` 成對對照中，wall 比值中位數 `1.079873` 超過不得變慢的 1；成因當時未定，候選未收。[雙音 Floquet／DOP853 調價討論](2026-11-16-floquet-kept-price.md) 的兩 family 校準是另一項交付，不算本案延期的價格工作。
 
 ## 怎樣查放行，以及驗收在哪裡
 
-此案交付 `single_tone_rwa_diagnostic`、`SingleToneRWADiagnostic`、`RWAGuardMetric` 與 `RWAUncomputed`。使用者 11-14 一併追認低或零 carrier 是有效查詢的拒收，不是非法輸入。沒算的後續指標不作零，也不為診斷補算；契約外輸入仍失敗。`kappa2` 取代 `omission_transfer`，不留別名。唯讀查詢不改演化、選路或 history；現行欄位、單位和失敗條件見[公開查詢 docstring](../../lib/zcu_tools/simulate/evolution/kernels/single_tone_rwa.py)。
+此案交付 `single_tone_rwa_diagnostic`、`SingleToneRWADiagnostic`、`RWAGuardMetric` 與 `RWAUncomputed`。使用者 11-14 一併追認低或零 carrier 是有效查詢的拒收，不是非法輸入。沒算的後續指標不作零，也不為診斷補算；契約外輸入仍失敗。`kappa2` 取代 `omission_transfer`，不留別名。唯讀查詢不改演化、選路或 history。現行欄位、單位和失敗條件見 [Evolution README〈Constant RWA guard diagnostics〉](../../lib/zcu_tools/simulate/evolution/README.md#constant-rwa-guard-diagnostics)。
 
 ## 依據
 
-截至 11-17 的落地與測試修正、當時文件見 `91e3c54a4`。落地前的新 guard 驗收中，放行點的完整 density 最大絕對差都不超過 `2e-3`。恢復的 12 個舊 gain-sweep 輸入對獨立參考最大誤差 `6.480447e-4`；κ₂ 邊緣內側案例為 `3.061429e-13`。這些是不同驗收集合；固定集合的餘裕不證明 `0.08` 是最大可用門檻，也不證明任意序列合格。一次性研究與驗收工作檔未入庫，本文沒有記各時間對照的精確 checkout 或重複次數。
+截至 11-17 的落地與測試修正、當時文件見 `91e3c54a4`。落地前的新 guard 驗收中，放行點的完整 density 最大絕對差都不超過 `2e-3`。恢復的 12 個舊 gain-sweep 輸入對獨立參考最大誤差 `6.480447e-4`；κ₂ 邊緣內側案例為 `3.061429e-13`。這些是不同驗收集合，本文沒有保留 200-gate 改用 `1e-5` 的獨立重驗數字；固定集合的餘裕不證明 `0.08` 是最大可用門檻，也不證明任意序列合格。一次性研究與驗收工作檔未入庫，本文沒有記各時間對照的精確 checkout 或重複次數。
 
-[Gain-sweep 契約](../../tests/simulate/evolution/contract/test_guard_sweeps.py) 和[精度矩陣](../../tests/simulate/evolution/contract/test_accuracy_matrix.py) 提供重查入口；現行 kernel 與選路見 [Evolution README〈Kernel summary〉](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)，完整序列精度先於耗時的取捨見 [ADR-0078〈Family 去留：合格只比耗時〉](../adr/0078-evolution-module-boundary.md)。
+[Gain-sweep 契約](../../tests/simulate/evolution/contract/test_guard_sweeps.py) 和[精度矩陣](../../tests/simulate/evolution/contract/test_accuracy_matrix.py) 提供重查入口；這些測試可重跑，不是歷史量測收據。現行的[門檻與 κ₂ 邊緣案例](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)和[預設選路](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)各有一節，完整序列精度先於耗時的取捨見 [ADR-0078〈Family 去留：合格只比耗時〉](../adr/0078-evolution-module-boundary.md)。

@@ -107,7 +107,7 @@
 - 2026-11-15 [`common_frame` 收窄 coherent 門檻](2026-11-15-common-frame-coherent-narrowing.md)：適用域收窄。當時把 coherent 上限降到 0.0018，也適用兩 tone 取樣列；拒收後仍由價格選路。
 
 
-- 2026-11-16 [凍結場景改存跨 worktree 快取](2026-11-16-frozen-scene-storage.md)：資料入庫。當時把每筆數值移到跨 worktree 快取，Git 只釘住名稱與 hash；重建不符就停。
+- 2026-11-16 [凍結場景改存跨 worktree 快取（共用場景庫另有入庫例外）](2026-11-16-frozen-scene-storage.md)：資料入庫。數值當時全移到共用快取，後來 Pareto 共用特徵場景庫改為入庫。
 
 - 2026-11-16 [Exclusion estimator 退休](2026-11-16-exclusion-estimator-retirement.md)：介面退休。Estimator 無非測試呼叫者，因此移除；guard 的實際耗時差改量前後版本。
 
