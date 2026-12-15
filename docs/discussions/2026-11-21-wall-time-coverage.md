@@ -1,7 +1,7 @@
 ---
 date: 2026-11-21
-status: superseded
-superseded_by: 2026-11-23-curated-wall-time-scenes.md
+status: active
+superseded_by: null
 related:
   - ../adr/0067-gui-application.md
   - ../adr/0072-module-boundaries.md

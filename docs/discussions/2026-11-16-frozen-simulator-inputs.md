@@ -1,8 +1,7 @@
 ---
 date: 2026-11-16
-status: superseded
-superseded_by:
-  - 2026-11-16-frozen-scene-storage.md
+status: active
+superseded_by: null
 related:
   - ../adr/0072-module-boundaries.md
   - ../adr/0078-evolution-module-boundary.md
@@ -28,7 +27,7 @@ basis:
 
 ## 原容器與後續遷移
 
-以 `2a5371645` 為紀錄基準的舊盤點中，19 筆共 52,152,956 bytes compact JSON，主要是長 shaped track 重複的完整包絡。這是整批容量，非耗時；原證據未入庫，本文沒有記精確的建構 checkout。當時用 stdlib gzip、固定 mtime 為 0、不寫檔名，不因壓縮而改 array schema 或去重。Raw 壓縮解壓 byte identity 只證明 gzip 無損；新外層 metadata 改了，不要求新舊全檔相同。Codec 管容器版次、唯一 name 和 hash；tools 的 reason、category、families、routes、companions 都是 opaque JSON。要求同輸入寫兩次得到相同 bytes，每筆 canonical physical、point order、兩個 hash 和 reference key 不變。
+以 `2a5371645` 為紀錄基準的舊盤點中，19 筆共 52,152,956 bytes compact JSON，主要是長 shaped 序列的每個 track 都保存完整包絡，造成重複。這是整批容量，非耗時；原證據未入庫，本文沒有記精確的建構 checkout。當時用 stdlib gzip、固定 mtime 為 0、不寫檔名，不因壓縮而改 array schema 或去重。Raw 壓縮解壓 byte identity 只證明 gzip 無損；新外層 metadata 改了，不要求新舊全檔相同。Codec 管容器版次、唯一 name 和 hash；tools 的 reason、category、families、routes、companions 移到 codec 不解讀的 JSON `metadata`。要求同輸入寫兩次得到相同 bytes，換容器前後，每筆 physical 的 canonical bytes、point order、兩個 hash 和 reference key 不變。
 
 舊報表的 `inputs.json` 原擬只在 reader 遷移時保留，不增加兩種容器的相容 reader；之後擬用公開 writer 或記 manifest、record 名稱與兩個 hash，不讓兩端各持有容器版面。使用者隨後要求 Git 只留小清單，原 gzip 歸檔選項也被撤回。[整批 cache-only 記錄](2026-11-16-family-pareto-cache-only.md) 交代四欄 record 身份與舊 archive/helper 退休。[共用快取的遷移與重建](2026-11-16-frozen-scene-storage.md#遷移重建與查找)記首次沿用舊 19 筆 payload、保留身份與未完成的冷重建。11-17 落地前另核對，歷史不含舊兩包 gzip。11-22 又裁定 [physical v2 隔離根](2026-11-23-frozen-physical-v2.md)，保留舊 `scenes/v1`，不搬舊 payload。
 

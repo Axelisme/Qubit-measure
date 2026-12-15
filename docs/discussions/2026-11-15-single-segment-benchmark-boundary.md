@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-當時另建 `dop853_segment_input` 量單段，兩個 tone 同起同止、各有取樣包絡，不另做 acquire workload。端到端回歸當時仍用舊 acquire 工具 `tools/benchmark_simulator.py`，11-16 在 `6a6838506` 依[測試與量測分層裁定](2026-11-15-simulator-test-measurement-layering.md)退休。本文記的是量測邊界，並未驗收速度或數值。
+當時由 `tools/family_pareto_scenarios.py` 的 `dop853_segment_input` 建單段場景，兩個 tone 同起同止、各有取樣包絡，不另做 acquire workload。端到端回歸當時仍用舊 acquire 工具 `tools/benchmark_simulator.py`，11-16 在 `6a6838506` 依[測試與量測分層裁定](2026-11-15-simulator-test-measurement-layering.md)退休。本文記的是量測邊界，並未驗收速度或數值。
 
 ## 為什麼不從 acquire 取數
 

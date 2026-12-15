@@ -20,9 +20,9 @@ basis:
 
 ## 為什麼不讓一列中斷整批
 
-當時 `mux/amp_rabi` 與 `singleshot/len_rabi` 各撞到模擬 upload buffer 上限，分別為 4096、8192 samples。舊工具把失敗拋成工具錯誤，既不留該 adapter 的結果，也不派送後續 adapter。原診斷未入庫。
+當時 `mux/amp_rabi` 與 `singleshot/len_rabi` 各撞到模擬 upload buffer 上限，分別為 4096、8192 samples。舊工具把失敗拋成工具錯誤，既不留該 adapter 的結果，也不派送後續 adapter。只看批次錯誤，分不出是 Run 失敗還是量測工具故障。原診斷未入庫。
 
-Controller 在發佈終態前先 settle handle，量測工具從已 settle 的 handle 取錯誤類型與訊息，另記可追查路徑、派送起點與失敗時刻，不必猜失敗是模擬器能力、表單或程式缺陷，也不替它填 Run 秒數。若已 idle，停掉同家族沒必要；若未 idle，後續列沒有派送，記 `not_run`。這沿用 [ADR-0066〈取消與互動〉](../adr/0066-operation-lifecycle.md) 的 Run owner，仍只是 [ADR-0078〈模擬器的測試與量測分層，不做 e2e〉](../adr/0078-evolution-module-boundary.md) 的量測例外，不新增精度 gate。
+Controller 在發佈終態前先 settle handle，量測工具從已 settle 的 handle 取錯誤類型與訊息，另記可追查路徑、派送起點與收到失敗事件的時刻，不必猜失敗是模擬器能力、表單或程式缺陷，也不替它填 Run 秒數。若已 idle，停掉同家族沒必要；若未 idle，後續列沒有派送，記 `not_run`。這沿用 [ADR-0066〈取消與互動〉](../adr/0066-operation-lifecycle.md) 的 Run owner，仍只是 [ADR-0078〈模擬器的測試與量測分層，不做 e2e〉](../adr/0078-evolution-module-boundary.md) 的量測例外，不新增精度 gate。
 
 ## 報表如何使用失敗列
 

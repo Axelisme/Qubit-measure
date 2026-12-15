@@ -20,7 +20,7 @@ basis:
 
 只以 `|Lᵢⱼ|²` 補回人口，會丟掉同一個 jump 裡的交叉項。腔從一光子衰減到真空時，完整 `LρL†` 還會把一光子 sector 的物質相干送到零光子 sector。物質與腔解耦時，把腔 trace 掉後物質相干應保持不變；方向率無法通過這項對照，換基也無法找回已丟掉的項。
 
-沿用 ModelSource 能保留既有控制播放、換基與 dispatch，不必遷移沒有完整 L 的模型。當時否決兩案：另設 `NumericModel` 要為第二個來源定 shift 與準備；由引擎持有 photon × matter 的 tensor 型別，會把光子排列交給引擎，但 product basis 的省算分解在一般 dressed basis 不保證成立。兩案的重播與選路改動都超出這一步所需。
+沿用 ModelSource 能保留既有控制播放、換基與 dispatch，不必遷移沒有完整 L 的模型。獨立的 `NumericModel` 也能帶矩陣，但若直接接入引擎，就要另定 shift、準備與重播。新增第二套數值入口或全面更換 simulator source，兩案對重播與選路的改動都超出這一步所需。也不讓引擎持有 photon × matter 的 tensor 型別：光子排列屬於 caller，且 product basis 的省算分解不保證在一般 dressed basis 成立。
 
 ## 另案的 Purcell 對照
 

@@ -22,7 +22,7 @@ Family 量表當時把 session 壽命、暖機、history 和 wall／process cloc
 
 ## 為何只共用計時
 
-原量表自己維護三種 history mode、暖機和兩個 clocks；成對量測也需要相同的狀態轉移。兩個 consumer 若各維護一套，暖機或 history reset 可能被算進其中一個計時範圍。整個量表移入共用層也不合適：會連來源、reference I/O、誤差與 metadata 一起帶進計時協定。
+原量表自己維護三種 history mode、暖機和兩個 clocks；成對量測也需要相同的狀態轉移。兩個 consumer 若各維護一套，暖機或 history reset 會被算進其中一側的計時範圍。整個量表移入共用層也不合適：會連來源、reference I/O、誤差與 metadata 一起帶進計時協定。
 
 當時選擇讓 caller 建立並釋放 session，由 adapter 交準備好的 invoke、inspect、clear_history 及 observer callbacks。共用 owner 開啟或保留 session、清 history，不碰私有 dispatcher 或 history 儲存；原五樣本、兩次暖機和首筆超過 60 秒的慢 family 例外沒變；[Tools README〈Engine family Pareto table〉](../../tools/README.md#engine-family-pareto-table)列出慢時略過和補量的分支。本文沒有記原先怎麼選這三個值。Inspect 和 observer 都在停鐘後才執行，較晚一次 evolve 失敗不會撤回已完成的樣本通知。由 caller 定義的 observation 不必讓計時層理解量表 oracle。
 

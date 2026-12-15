@@ -19,7 +19,7 @@ basis:
 
 ## 先分清哪一條會拒絕
 
-[價格重校](2026-11-16-floquet-kept-price.md) 能減少錯排候選，仍省不掉首選白做的準備：原本先解一週期 ODE 並建 frame 與 sideband 資料，之後才逐列判定。調查起初把 sideband 拒絕當整個 Floquet 拒絕；其實 legacy mask 過了就放行，modal 或 periodic 只決定播放路徑。Legacy 不過才看 sideband eligibility 與 bound。所以找到 sideband 必拒條件，不等於可以拒絕整個 family。
+[價格重校](2026-11-16-floquet-kept-price.md) 能減少錯排候選，仍省不掉首選白做的準備：原本先解一週期 ODE 並建 frame 與 sideband 資料，之後才逐列判定。放行時 apply 可沿用準備；拒絕時準備白做。調查起初把 sideband 拒絕當整個 Floquet 拒絕；其實 legacy mask 過了就放行，modal 或 periodic 只決定播放路徑。Legacy 不過才看 sideband eligibility 與 bound。所以找到 sideband 必拒條件，不等於可以拒絕整個 family。
 
 Staging 不新增 predictor。Frame residual／overlap 或 eigensystem 先查，失敗就不準備成功路徑資料。Legacy 拒絕後，原有 `spread*T > 14`（`spread` 是 `L0` 特徵值實部的全距，`T` 是列時長） 提到 sideband candidates 和 probe-bin 證書前。證書累加的項非負，只有部分 bound 已超過 `0.95 * budget` 而且同 bin 待判列全必拒才短路。第一次 ODE 還是得解；這和[前案只用階段計時估算的 bath-only 提案](2026-11-16-floquet-kept-price.md#當時沒有採用的捷徑)不同。
 
@@ -40,7 +40,7 @@ Staging 的實作落地為 `17bbe542e`。合併前要驗公開 Engine 收拒等�
 
 拒絕重算 spike 以 committed `INTEGER_MODEL` 16 態建共用 prefix、各自 deferred 的兩條 timeline。每次 evolve 三次進 guard，只有兩種 frame ODE input。自然相位的三個 row 彼此不同，frame 卻重建一次；刻意對齊相位才出現完全相同的負向 row。這是人造 exact-repeat workload，不代表一般批次的重複率。
 
-WorkPlan 因此持有 exact-key frame，讓 prefix 與 deferred 的不同 classify 共用；同一 classify 內原本已去重。Key 用 source 身份、budget 與完整 prepare key。有效、無效及全列被拒的 frame 都可重用，但 row 還是各自判定。Frame key 不含時長，舊 committed 混合 duration 批次 11 列有七列放行；若重播前已因一列拒絕而把整個 key 封掉，就會錯擋 7/11，這是反事實推導，不是 memo 實測，也不排除已證明的 frame-wide invalidity。不同 Stark input 沒有共用證書；只存負向 row 又省不到自然相位的 frame 重算。單次 evolve 的 spike 不證明跨呼叫重算，須有實際重算證據才再議拒絕記憶。屆時要區分 exact row refusal 與已證明的 frame-wide invalidity，唯讀觀察不能改變未來選路。
+WorkPlan 因此持有 exact-key frame，讓 prefix 與 deferred 的不同 classify 共用；同一 classify 內原本已去重。Key 用 source 身份、budget 與完整 prepare key。有效、無效及全列被拒的 frame 都可重用，但 row 還是各自判定。Frame key 不含時長，前次保留研究的入庫混合時長批次 11 列有七列放行；若重播前已因一列拒絕而把整個 key 封掉，就會錯擋 7/11，這是反事實推導，不是 memo 實測，也不排除已證明的 frame-wide invalidity。不同 Stark input 沒有共用證書；只存負向 row 又省不到自然相位的 frame 重算。單次 evolve 的 spike 不證明跨呼叫重算，須有實際重算證據才再議拒絕記憶。屆時要區分 exact row refusal 與已證明的 frame-wide invalidity，唯讀觀察不能改變未來選路。
 
 Frame 重用落地為 `f33f7b51f`。自然相位 workload 兩側各用兩個 process，十六次 evolve 的 family、拒絕列數和 density 完全相同。每次建 frame 由三次變兩次，warm Floquet prepare CPU 約 1.99 → 1.33 s，約少 33%；完整 warm wall 中位數只少 0.61%，完整 benchmark 最大 wall 增幅 +3.90%。兩次改動的完整 benchmark 都沒有超過 10% 的退步；兩次局部收益也不能加總成整體加速。改動段的效益看同 workload 公開 telemetry；總 wall 用來驗整體不變慢，見[早期 planner 的驗證邊界](2026-10-18-planner-evidence-and-overhead.md)。
 
