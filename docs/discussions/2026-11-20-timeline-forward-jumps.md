@@ -22,9 +22,9 @@ Agent 同日代裁用這套跳轉把 two-qubit RB 搬到板上掃 depth，程式
 
 ## 從 RB 找到控制流缺口
 
-[前一次討論的主機取數成本](2026-11-20-early-exit-and-control-flow-completeness.md#現在的做法與成本)說明原來為什麼每個 depth 都要另編程式。使用者在 2026-11-19 要求 two-qubit 版也改成硬體掃 depth。同一 seed 和 arm 的淺序列可重用深序列的 random Clifford 前綴，但到達指定深度時，該點要離開前綴、播放自己的 recovery，再讀取。[早期原型](2026-11-20-early-exit-and-control-flow-completeness.md#hw3-spike-的結果)記 Repeat 和 Branch 卡住排程的位置；當時還在評估專用的提早結束本發。
+[前一次討論的主機取數成本](2026-11-20-early-exit-and-control-flow-completeness.md#現在的做法與成本)記錄原本每個 depth、seed、arm 各編一支程式。使用者在 2026-11-19 要求 two-qubit 版也改成硬體掃 depth。同一 seed 和 arm 的淺序列可重用深序列的 random Clifford 前綴，但到達指定深度時，該點要離開前綴、播放自己的 recovery，再讀取。[早期原型](2026-11-20-early-exit-and-control-flow-completeness.md#hw3-spike-的結果)記 Repeat 和 Branch 卡住排程的位置；當時還在評估專用的提早結束本發。
 
-使用者隔天把它判為既有 timeline 結構不完備，要求先補通用機制，再用來寫 RB。當時提議的 builder 專用 `exit_shot` 只能提早結束一發，也把控制流放錯層。原生 QICK JUMP 雖能跳，卻不會更新 timeline 的編譯狀態。若照原始指令順序累計，已跳過的動作還會影響結尾、ADC 重疊檢查和每發讀取數。模擬器也看不出沒有標記的 JUMP 屬於哪種控制結構。
+使用者隔天判斷這是既有 timeline 結構不完備，要討論怎麼補全。當時的推進方案是先補通用控制流，再用來寫 RB。當時提議的 builder 專用 `exit_shot` 只能提早結束一發，也把控制流放錯層。原生 QICK JUMP 雖能跳，卻不會更新 timeline 的編譯狀態。若照原始指令順序累計，已跳過的動作還會影響結尾、ADC 重疊檢查和每發讀取數。模擬器也看不出沒有標記的 JUMP 屬於哪種控制結構。
 
 ## 第一版跳轉的範圍與代裁
 
@@ -50,7 +50,7 @@ Agent 以 [HW3 的排程比對與 PMEM 表](2026-11-20-early-exit-and-control-fl
 ## 當時未決與依據
 
 - Branch 是否改用往後跳轉仍未決定。Repeat 的迭代 fold 保留自己的結構。
-- 本發是否需要 break、如何回傳部分結果、巢狀跳出可否指定層數，以及如何表示目標 handle，留待有使用方再談。[Continue／break 草稿](../adr/draft/control-flow-completeness.md#迴圈的-continuebreak已設計不實作)記錄未實作的方案。
+- 本發是否需要 break、如何回傳部分結果、巢狀跳出可否指名某一層 Repeat，以及如何表示目標 handle，留待有使用方再談。[Continue／break 草稿](../adr/draft/control-flow-completeness.md#迴圈的-continuebreak已設計不實作)記錄未實作的方案。
 - 未量測實板的 tProc latency 與每次取數的往返時間。
 - Repo 基準 `5051ab6f8` 已含跳轉、合併和模擬實作，尚無 RB 分塊。[跳轉與合併的程式位置](../../lib/zcu_tools/program/v2/_timeline_jumps.py)連到現行檔，不是該 commit 的快照。[Compiled request builder](../../lib/zcu_tools/program/v2/simulation/README.md#compiled-request-builder)說明模擬前端如何驗證跳轉，包括未走到的 JUMP；[IR 快照格式](../../lib/zcu_tools/program/v2/ir/README.md#pre-optimization-compile-snapshot)記標記位置與它是否占指令空間。原始設計與裁決工作檔未入庫。
 
@@ -58,4 +58,4 @@ Agent 以 [HW3 的排程比對與 PMEM 表](2026-11-20-early-exit-and-control-fl
 
 2026-11-20，使用者覆核代裁時取消 PMEM 對半分塊。板上掃 depth 保留。[接替方案](2026-11-20-rb-depth-program.md#結論)記 seed／arm 的編譯單位與 PMEM 超量處置；[recovery 的兩種跳轉](2026-11-20-rb-depth-program.md#考慮過的選項與比較)區分略過未命中和命中後跳往共用 readout。[否決分塊的理由](2026-11-20-rb-depth-program.md#被否決的選項與理由)記後來用稀疏 depth 做的容量比較，不能和前次全掃的案例直接互推。
 
-同日，使用者確認第一版跳轉的範圍、合併、拒收和模擬細節。改的是 RB 程式的分塊與排程，不是通用跳轉規則。[其後的取數歸約](2026-11-20-rb-depth-program.md#後記)才另外改了 Result 的 round 軸。
+同日，使用者確認第一版跳轉的範圍、合併、拒收和模擬細節。改的是 RB 程式的分塊與排程，不是通用跳轉規則。[同日稍後的取數歸約裁定](2026-11-20-rb-round-reduction-and-fit-quality.md)才另外移除 Result 的 round 軸。

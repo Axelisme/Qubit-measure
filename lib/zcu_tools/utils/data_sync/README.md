@@ -20,7 +20,7 @@
 | 讀寫兩端根與 prefix，隔離 checkout 和實體 LabData | [`settings`](settings.py) |
 | 建立或確認 checkout 的既有資料連結 | [`binding`](binding.py)。只查指定目標，不推導 prefix。 |
 | 找雲端的 GUI 專案來源 | [`discovery.list_sources`](discovery.py)。檢查來源路徑語法，不套傳輸排除規則。 |
-| 解析 Google Drive 根與 ID、讀取異動、改名或刪除 | [`drive.DriveClient`](drive.py)。逐次換取的 access token 只留在記憶體。 |
+| 解析 Google Drive 根與 ID、讀取異動、改名或刪除 | [`drive.DriveClient`](drive.py)。access token 只留在記憶體，可重用尚未到更新時間且未被 Drive 拒絕的 token。 |
 | 擷取可比對的本機與雲端項目 | [`local.scan_local`](local.py) 掃本機，[`cloud_index.read_cloud_scope`](cloud_index.py) 以完整根更新索引，再取所選 PATH。 |
 | 判定動作與已收斂項目 | [`plan.plan_sync`](plan.py)。用兩側清單和上次基準產生計畫，不寫資料或快取。 |
 | 套用計畫 | [`bisync.run_bisync`](bisync.py)。先改名與搬移，再建資料夾和傳檔，最後確認刪除。搬移等父目錄就緒，無可行順序則列為衝突。 |
@@ -30,6 +30,8 @@
 `bisync` 在建立雲端資料夾前批次查詢上層；如果前次已建資料夾卻沒保存基準，就沿用同名資料夾。上傳後只重查相關上層，為已上傳項目取得 Drive ID。Drive 延後送來本機已提交的異動時，索引依 ID 套用，結果不變。
 
 ## 雙向同步的決策
+
+以下都是本模組的長期規則。前面三組也約束 `scripts/sync_data.py`。
 
 ### 命令與第一次接管
 
@@ -65,9 +67,9 @@
 
 ### 一次只跑一個 bisync
 
-**規則。** 同一狀態目錄同一時間最多執行一個 `bisync`。`cli` 先用作業系統的檔案鎖鎖住該目錄的 `bisync.lock`，才進入同步；`copy` 與 `sync` 不取這把鎖。取不到鎖時以退出碼 1 停下。等待持有者結束或停止該程序再重試，不要刪鎖檔來解除忙碌。[指南〈同步紀錄和鎖〉](../../../../docs/data-sync.md#sync-state-and-lock)說明如何辨認持有者、何時自動解鎖，以及刪檔的風險。
+**規則。** 同一狀態目錄同一時間最多執行一個 `bisync`。`cli` 先用作業系統的檔案鎖鎖住該目錄的 `bisync.lock`，才進入同步；`copy` 與 `sync` 不取這把鎖。取不到鎖時以退出碼 1 停下。等待持有者結束或停止該程序再重試，不要刪鎖檔來解除忙碌。程式當掉後不用刪鎖檔；鎖檔路徑在忙碌訊息與[指南〈同步紀錄和鎖〉](../../../../docs/data-sync.md#sync-state-and-lock)裡，指南也說明如何辨認持有者及刪檔的風險。
 
-**依據。** 使用者 2026-12-14 裁定。見[為何不按根配對上鎖，也不只靠操作規約](../../../../docs/discussions/2026-12-14-labdata-bisync-rules.md#執行鎖)。
+**依據。** 使用者 2026-12-14 裁定加鎖，2026-12-15 確認忙碌時的處置。見[為何不按根配對上鎖，也不建議刪鎖檔](../../../../docs/discussions/2026-12-14-labdata-bisync-rules.md#執行鎖)。
 
 ## 預設傳輸範圍的決策
 
@@ -81,7 +83,7 @@ rclone 版號與六平台 checksum 由 [`rclone.VERSION` 和 `rclone.ARCHIVE_SHA
 
 ## 設定服務
 
-[`rclone.gui_session`](rclone.py) 起官方 GUI 和 API，[`setup.select_remote_root`](setup.py) 提供設定 bridge。服務只綁 `127.0.0.1` 的動態 port。先確認認證與 HTML readiness，再開瀏覽器。Bridge 只轉送設定帳號與瀏覽所需的請求。在 Explorer 確認雲端根時，bridge 重查候選才回傳，不直接採用先前列出的結果。使用 `--no-browser` 時印出哪種連結，以及分享限制，見[初次設定](../../../../docs/data-sync.md#first-setup)。
+[`rclone.gui_session`](rclone.py) 起官方 GUI 和 API，[`setup.select_remote_root`](setup.py) 提供設定 bridge。服務只綁 `127.0.0.1` 的動態 port。先確認認證與 HTML readiness，再開瀏覽器。Bridge 只轉送設定帳號與瀏覽所需的請求。在 Explorer 選位並刷新後，到終端按 Enter 才確認；bridge 重查候選才回傳，不直接採用先前列出的結果。`--no-browser` 印出的連結含本機 session 憑證，不要貼到聊天或日誌。操作順序見[初次設定](../../../../docs/data-sync.md#first-setup)。
 
 ## 驗證
 
