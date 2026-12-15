@@ -6,44 +6,45 @@ status: accepted
 
 Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳讀出起點的量子態與路徑診斷。環境決定控制的物理語意，`simulate.routing` 決定怎麼算，`simulate.evolution.Engine` 提供執行資源。
 
+<a id="演化工具的公開邊界"></a>
+
 ## 黑盒邊界是 simulate.evolution
 
-**規則。** 呼叫端從 `simulate.evolution` 取得模型、時間線、執行資源和診斷型別，經 `simulate.routing` 選路與演化。Kernel、dispatcher、scheduler 和 cache 都不是擴充介面。環境可明示候選白名單、指定個別段落的 family，並管理借用的 routing history 和自行保存的結果。`Engine` 不接受選路指令。選路控制只在數值呼叫傳入，不寫進物理 YAML、實驗 cfg、`AcquireRequest` 或 program binding。
+**規則。** 呼叫端從 `simulate.evolution` 取得模型、時間線、執行資源和診斷型別，經 `simulate.routing` 選路與演化。Kernel、dispatcher、scheduler 和 cache 都不是擴充介面。不讓呼叫端用 callback 改寫生成物或指定候選偏好順序，否則不能沿用原 guard 的判定。環境可明示候選白名單、指定個別段落的 family，並管理借用的 routing history 和自行保存的結果。`Engine` 不接受選路指令。選路控制只在數值呼叫傳入，不寫進物理 YAML、實驗 cfg、`AcquireRequest` 或 program binding。
 
-`routing.inspect_dispatch` 用相同的分類、guard 與整批估價檢查路由，不推進 density 或更新 routing history。仍需執行時狀態的列不能當成已選定。若準備期間填入模型快取或登記 shift，那是 `ModelSource` 的責任，不是選路重用。公開的逐段指令與重用檢查見 [Evolution 的入口](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)；查詢的報告、成本單位與快取區別見 [Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)。
+`routing.inspect_dispatch` 用相同的分類、guard 與整批估價檢查路由，不推進 density 或更新 routing history。仍需執行時狀態的列不能當成已選定。若準備期間填入模型快取或登記 shift，那是 `ModelSource` 的責任，不是選路重用。[Evolution 的入口](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)有逐段指令用法，[Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)有查詢欄位與成本單位，[WorkPlan 與快取](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)有重用條件。
 
-演化不內建讀出。環境顯式把 density 轉為指定 basis 與態順序的 population，再交 ADC 產生 I/Q。這讓環境能單獨檢查 I/Q 前的 population，不要求引擎揭露積分步或繪圖。讀出取樣見 [ADR-0094〈固定訊號契約與重現〉](0094-simulation-readout.md#固定訊號契約與重現)。
+演化不內建讀出，不必揭露積分步給 ADC。Density 到 I/Q 的環境交接見 [ADR-0094〈固定訊號契約與重現〉](0094-simulation-readout.md#固定訊號契約與重現)。
 
-**依據。** 使用者 2026-10-15 裁定演化與 ADC 是環境分別呼叫的工具。使用者 2026-10-18、11-12、11-16、12-03、12-06 裁定公開黑盒、診斷與顯式選路；分層查詢的用途見[模擬器測試與量測的分層](../discussions/2026-11-15-simulator-test-measurement-layering.md)。
+**依據。** 使用者 2026-10-15 裁定演化與 ADC 是環境分別呼叫的工具，2026-10-18 裁定公開黑盒，2026-11-12、11-16 裁定選路診斷。分層查詢的用途見[模擬器測試與量測的分層](../discussions/2026-11-15-simulator-test-measurement-layering.md)。使用者 2026-12-03、12-06 裁定顯式選路與呼叫端的壽命控制。
 
-<a id="演化工具的公開邊界"></a>
 <a id="模擬器不從程式內容推斷實驗類型或硬體架構"></a>
 
 ## 環境掌握語意，routing helper 提供預設選路
 
 **規則。** 環境用接線、波形與物理量組裝數值批次，必要時接手個別段落的選路。共用判斷只有在數個環境都需要，且能用中性數值表達時才移入 `simulate.routing`。引擎與共用 helper 不猜硬體架構；選路、精度與維度也不依實驗名、脈衝名或推測的實驗類型切換。同一實驗可能用不同接線和波形完成。環境設定誤差預算，實驗 cfg、GUI、MCP 不另開精度入口。按物理輸入或直接比對數值選路、截斷維度仍可用。各候選共用場景預算的驗證方式見 [ADR-0096〈歷史控制與精度驗收〉](0096-simulation-validation.md#歷史控制與精度驗收)。
 
-**依據。** 使用者 2026-11-18、11-30、12-03 裁定。物理量與實驗名稱的區別見 [FTF 動態維度](../discussions/2026-11-18-ftf-dynamic-dimension.md)。
+**依據。** 使用者 2026-11-18、11-30、12-03 裁定。[FTF 動態維度的預算與門檻](../discussions/2026-11-18-ftf-dynamic-dimension.md#預算與落地門檻)用不同接線做 CZ 的例子說明為何不能猜實驗種類。
 
 ## 內部允許實質耦合，dispatch 擁有決策知識
 
-**規則。** Dispatch 先用全批輸入安排候選順序、成本與共用準備，並持有 family 內 builder、frame 和 chain 的選擇。Kernel 擁有數值證明和播放，不自行選 family。Dispatch 可直接讀 kernel 的數值中間結果；若只留宣告，選路會缺少品質或工作量的資訊，或得重算。Scheduler 不解讀數值計畫，原樣交給 apply；計畫不在 kernel 內跨次保存，也不承諾換 kernel 時 dispatch 不必改。見 [Row plans and the kernel seam](../../lib/zcu_tools/simulate/evolution/README.md#row-plans-and-the-kernel-seam)。
-
-預設選路可先付一筆不隨工作量增加的試算成本，換慢場景大幅加速，不必為這筆成本再做預估。試算路徑未被採用且端到端耗時超過 main 的 1.2 倍時，交使用者決定。
-
-**依據。** 使用者 2026-10-18 裁定內部可直接共用數值資訊。使用者 2026-11-18 裁定可用快場景的小幅變慢換慢場景的大幅加速，見 [sampled multitone RWA 的實測放行](../discussions/2026-11-18-sampled-multitone-rwa-admission.md)。
+**規則。** Dispatch 先用全批輸入安排候選順序、成本與共用準備，並持有 family 內 builder、frame 和 chain 的選擇。Kernel 擁有數值證明和播放，不自行選 family。Dispatch 可直接讀 kernel 的數值中間結果；若只留宣告，選路會缺少品質或工作量的資訊，或得重算。不為了藏起這些資料另加 Protocol、registry 或通用宣告。Scheduler 不解讀數值計畫，原樣交給 apply；計畫不在 kernel 內跨次保存，也不承諾換 kernel 時 dispatch 不必改。見 [Row plans and the kernel seam](../../lib/zcu_tools/simulate/evolution/README.md#row-plans-and-the-kernel-seam)。
 
 <a id="用快場景的小幅變慢換慢場景的大幅加速"></a>
 
-## 前置條件、guard 與數值失敗
+預設選路可先付一筆有上限、不隨工作量增加的試算成本，換慢場景大幅加速，不必為這筆成本再做預估。試算路徑未被採用且同場景端到端耗時超過 main 的 1.2 倍時，交使用者決定。本文沒有記通用的試算秒數或攤提單位。
 
-**規則。** 輸入、選路指令或算法前置條件不符時，不能執行該候選。精度 guard 用判斷時能取得的資料：已知輸入在 dispatch 檢查；需要段首 density 時，apply 在播放前用該段的實際狀態檢查。只有尚未演化的結構化精度拒絕才可重選。Scheduler 維持全批的候選順序，用原狀態沿剩餘候選再選一次，不動其他列。
-
-若沒有候選通過精度檢查，演化採最早實際試過且能執行的精度拒絕候選，記錄並警告；查詢不採用這項退路。明示略過 guard 仍檢查前置條件，段落只記為未檢查，不記為通過或拒絕。建構或播放的數值失敗直接傳出；已完成但超過精度預算的結果只報超標，不重播。逐段診斷、無候選錯誤與重用時的行為見 [Accuracy, failures and lifecycle](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)。待狀態的實例見 [Floquet 狀態檢查](../discussions/2026-12-13-floquet-state-bound.md)，其上界、價格和尾段方式不拘束其他 kernel。
-
-**依據。** 使用者 2026-12-03、12-13 裁定。直接回報數值失敗可保留本次選路真正出錯的位置；對仍能執行的段落，精度拒絕不必變成無結果。
+**依據。** 使用者 2026-10-18 裁定內部可直接共用數值資訊。使用者 2026-11-18 裁定可用快場景的小幅變慢換慢場景的大幅加速，見 [sampled multitone RWA 的實測放行](../discussions/2026-11-18-sampled-multitone-rwa-admission.md)。
 
 <a id="選路與-guard-拿得到執行當下的資訊"></a>
+
+## 前置條件、guard 與數值失敗
+
+**規則。** 無效輸入或選路指令在入口拒絕。算法前置條件不符時排除候選。精度 guard 用判斷時能取得的資料：已知輸入在 dispatch 檢查；需要段首 density 時，apply 在播放前用該段的實際狀態檢查。只有尚未演化的結構化精度拒絕才可重選。Scheduler 維持全批的候選順序，用原狀態沿剩餘候選再選一次，不動其他列。
+
+若沒有候選通過精度檢查，演化採最早實際試過且能執行的精度拒絕候選，記錄並警告；查詢不採用這項退路。明示略過 guard 仍檢查前置條件，段落只記為未檢查，不記為通過或拒絕。建構或播放的數值失敗直接傳出；已完成但超過精度預算的結果只報超標，不重播。[Evolution 的失敗與診斷](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)有逐段診斷、無候選錯誤及重用行為，[選路流程](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)有重選順序。[Floquet 狀態檢查](../discussions/2026-12-13-floquet-state-bound.md)是待狀態放行的誤差界個案，不拘束其他 kernel。
+
+**依據。** 使用者 2026-12-03 裁定精度拒絕的退路與失敗分界，12-13 裁定以實際段首狀態完成檢查與必要的重選。直接回報數值失敗可保留本次選路真正出錯的位置；對仍能執行的段落，精度拒絕不必變成無結果。
 
 ## Evolution 輸出合法 density
 
@@ -55,7 +56,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **規則。** 各 kernel 持有自己的算法，共用數值放在單一 owner，不借另一個 kernel class 的方法。環境提供 `SecularModel` 的能量基底、方向率、純退相干與共同浴群組，不直接呼叫 bath owner。缺必要的模型資料就拒絕，不從完整跳躍矩陣反推 secular 結構。`simulate.evolution.kernels._secular` 的 `SecularBathMap` 為已遷移的 kernel 與 guard 提供共用布居與相干數值；同浴近頻躍遷的分組不改布居率，但保留逐線分跳會丟失的相干轉移。各族如何取用浴、哪些尚未遷移見 [Kernel 的算法 owner](../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)與[剩餘遷移草稿](draft/evolution-routing-and-bath.md#共用-bath-owner)。獨立參考解從數值模型重建共同跳躍，不呼叫 runtime bath owner；ADC 讀出仍用總率。
 
-`ModelSource` 也可提供完整 collapse operators。支援這項輸入的求解器在求解座標對每個矩陣整體計算 dissipator，不能拆成方向率。完整矩陣目前只由固定 Hamiltonian 的 CPU `dop853` 消費，不放寬其他候選的 guard，也不因 FTF 或 Fock 的模型組合增加第二套 API。其他共用數值模組見 [Algorithm ownership and reuse](../../lib/zcu_tools/simulate/evolution/README.md#algorithm-ownership-and-reuse)。
+`ModelSource` 也可提供完整 collapse operators。支援這項輸入的求解器在求解座標對每個矩陣整體計算 dissipator，不能拆成方向率。完整矩陣目前只由固定 Hamiltonian 的 CPU `dop853` 消費，不放寬其他候選的 guard，也不因 FTF 或 Fock 的模型組合增加第二套 API。其他共用數值模組見 [Algorithm ownership and reuse](../../lib/zcu_tools/simulate/evolution/README.md#algorithm-ownership-and-reuse)。共用數值不新增 [ADR-0072](0072-module-boundaries.md) 的依賴方向。C8、C9、C12 管跨 package 方向與環，公開入口仍由介面與 caller review 維持。
 
 **依據。** 使用者 2026-10-16 裁定模型提供 secular 形式，10-18 裁定算法內聚，11-22 裁定[完整 collapse operators](../discussions/2026-11-23-evolution-full-collapse-operators.md)，11-30、12-06 裁定[共同浴相干轉移與分批遷移](../discussions/2026-12-06-secular-coherence-transfer.md)。
 
@@ -63,58 +64,68 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **規則。** 有損耗漂移時，每次 acquire 只取一份有效損耗，該次的點和輪共用。損耗無關的結構、可重用的完整 preparation 由呼叫端管理。Rates、傳播結果和完整 preparation 不跨不同損耗重用。`Engine` 留跨次的選路事實供重用檢查，不持有跨 evolve 的數值 preparation 或 exact result。只在 acquire 之間可能命中，不是保留一個沒有同次命中的快取層的理由。
 
-同次 acquire 可跨點、讀出與事件借用相同或已證明等價的確定性資料；由數值 owner 管理，容量有上限，到 acquire 結束退役，不共用抽樣結果、RNG 或 noise。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot、完整 preparation、資源和退役方式見 [ADR-0097](0097-simulation-environment.md)〈每輪輸入〉與 [FTF preparation reuse](../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)。
+<a id="確定性數值可在同一次-acquire-內跨點共用"></a>
+
+同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。共用資料由數值 owner 管理，容量有上限，到 acquire 結束退役，不共用抽樣結果、RNG 或 noise。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097](0097-simulation-environment.md)〈每輪輸入〉；preparation 如何重建及退役見 [FTF](../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)與 [single](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime) 的模組契約。
 
 **依據。** 使用者 2026-10-27 裁定支援損耗漂移並移除用不到的快取；FTF 的重建策略為同日 advisor 代裁，使用者未覆核（Git `257e8cc3a`）。使用者 2026-11-23 裁定暫存單次 preparation 的探針證明，2026-12-15 裁定確定性共用不限 ADC。
 
-<a id="確定性數值可在同一次-acquire-內跨點共用"></a>
+<a id="跨平台不綁作業系統"></a>
+<a id="gpu-是可選功能"></a>
+<a id="engine-的-gpu-backend"></a>
 
 ## 執行裝置與取消
 
 **規則。** Evolution 的數值算法和執行機制不依賴單一 OS 的設定，支援 Windows、Linux，不包含 macOS。GPU 是 `dop853` 的可選執行裝置，不是新 family。自動模式按成本選 CPU 或 OpenCL；無可用裝置或套件時，沿用 CPU 路徑且結果逐位不變。明示 GPU 但不可用，或 GPU 執行中出錯時，直接報錯。裝置偵測、固定 CPU 比對與安裝見 [GPU backend](../../lib/zcu_tools/simulate/evolution/README.md#gpu-backend)。
 
-Engine 在規劃批次、WorkPlan 與播放的合作式檢查點讀呼叫端的唯讀取消查詢，取消回報 `simulate.boundary.Cancelled`。具體放點見 [WorkPlan and cache ownership](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。整次取數的停止目標由 [ADR-0097](0097-simulation-environment.md)〈FTF Stop 用合作式檢查點，設計上 5 秒內〉定義，不是 Engine 的延遲上限。
+Engine 在規劃批次、WorkPlan 與播放的合作式檢查點讀呼叫端的唯讀取消查詢，取消回報 `simulate.boundary.Cancelled`。具體放點見 [Evolution 的取消行為](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)。整次取數的停止目標由 [ADR-0097](0097-simulation-environment.md)〈FTF Stop 用合作式檢查點，設計上 5 秒內〉定義，不是 Engine 的延遲上限。
 
 **依據。** 使用者 2026-11-18 裁定[平台、可選 GPU 與執行裝置](../discussions/2026-11-18-ftf-gpu-dop853-backend.md)。使用者 2026-11-21 裁定[合作式 Stop](../discussions/2026-11-21-ftf-stop-checkpoints.md)；Engine 放點由 designer 代裁，使用者未覆核。
 
-<a id="跨平台不綁作業系統"></a>
-<a id="gpu-是可選功能"></a>
+<a id="快速算法先修好不輕易放棄"></a>
 
 ## 演化改動的准入
 
-**規則。** 新物理機制、改變支援範圍或放寬驗收，走 [ADR-0086](0086-simulator-charter.md)〈變更流程與先例〉。已知失準的快速算法先找原因並試修，修不好或修法時程不明才收窄 guard；不要為了保留速度放過已知失準的輸入。對外契約與 guard 不變的純效能替換，不把全域獨立精度驗證當成前置關卡。按 [ADR-0096〈先求效率，正確性事後補〉](0096-simulation-validation.md#先求效率正確性事後補)做對照、記下未驗範圍並補驗。這是變更流程，不是 runtime 的分支。
+**規則。** 新物理機制、改變支援範圍或放寬驗收，走 [ADR-0086](0086-simulator-charter.md)〈變更流程與先例〉。提議刪掉或收窄快速算法時，先交代誤差或變慢的原因及能否修。已知失準先試修，修不好或修法時程不明才收窄 guard；不要為了保留速度放過已知失準的輸入。對外契約與 guard 不變的純效能替換，不把全域獨立精度驗證當成前置關卡。按 [ADR-0096〈先求效率，正確性事後補〉](0096-simulation-validation.md#先求效率正確性事後補)做對照、記下未驗範圍並補驗。這是變更流程，不是 runtime 的分支。
 
 **依據。** 使用者 2026-11-14 裁定[已知失準的過渡處置](../discussions/2026-11-14-sampled-multitone-interim.md)，2026-11-22 裁定[速度優先及獨立補驗](../discussions/2026-11-22-simulator-speed-first-verification.md)。
 
-<a id="快速算法先修好不輕易放棄"></a>
-
-## 移出的條文
+## 相關決策
 
 <a id="projective-read-的-markov-chain-表示"></a>
 <a id="integrated-raw-由環境生成介面由-program-擁有"></a>
+<a id="adc-raw-plan-的-owner-與壽命"></a>
 <a id="ftf-讀出窗依裝置時間配對"></a>
-<a id="模擬器不替使用者擋實驗參數"></a>
 
-- 讀出的投影、raw 與 ADC 裝置時間配對，見 [ADR-0094](0094-simulation-readout.md)。合法輸入的支援範圍由 [ADR-0086](0086-simulator-charter.md)〈支援格〉定義。
+- 讀出的[投影](0094-simulation-readout.md#projective-chain)、[raw 與 plan 壽命](0094-simulation-readout.md#integrated-raw)、[ADC 裝置時間配對](0094-simulation-readout.md#adc-plan)由 ADR-0094 定義。
 
 <a id="凍結數值輸入與參考解交接"></a>
 <a id="模擬器的測試與量測分層不做-e2e"></a>
 <a id="每個-kernel-的量測場景只有一段"></a>
 <a id="場景覆蓋靠約化的參數空間"></a>
 <a id="pareto-預設集合是共用特徵場景庫"></a>
+<a id="特徵場景做比較完整-run-做低頻驗收"></a>
 <a id="模擬器速度目標"></a>
 <a id="歷史控制與精度驗收"></a>
 <a id="family-去留合格只比耗時"></a>
 <a id="先保證正確再優化瓶頸"></a>
 <a id="先求效率正確性事後補"></a>
 <a id="固定預算找適合的場景"></a>
+
+- 凍結輸入、測試分層、場景、速度、精度及 family 去留，見 [ADR-0096](0096-simulation-validation.md)。
+
+<a id="模擬器不替使用者擋實驗參數"></a>
 <a id="支援範圍不看使用頻率"></a>
 <a id="模擬器裁決是暫時取捨精度逐案裁定"></a>
 
-- 場景、量測、精度與 family 去留，見 [ADR-0096](0096-simulation-validation.md)。支援格與放寬驗收的准入另見 [ADR-0086](0086-simulator-charter.md)〈變更流程與先例〉。
+- 合法參數、頻率與支援範圍見 [ADR-0086](0086-simulator-charter.md)〈支援格〉；以新證據變更准入見同篇〈變更流程與先例〉。
 
 <a id="ftf-stop-用合作式檢查點設計上-5-秒內"></a>
 <a id="模擬器帶通用調試介面"></a>
 <a id="優化優先於周邊約定除錯靠-dump不靠重算"></a>
 
-- FTF Stop、telemetry、capture 與重現所需資料，見 [ADR-0097](0097-simulation-environment.md) 的取消與調試條文。私人 replay 不構成對外契約，移除理由見[討論紀錄](../discussions/2026-11-18-remove-private-replay.md)。
+- FTF Stop、telemetry、capture 與重現所需資料，見 [ADR-0097](0097-simulation-environment.md)〈FTF Stop 用合作式檢查點，設計上 5 秒內〉及〈Debug 接線〉。私人 replay 不構成對外契約，見[移除理由](../discussions/2026-11-18-remove-private-replay.md)。
+
+<a id="t6-只保留-direct"></a>
+
+- `t6` 的局部選路見 [Evolution README〈t6 只保留 direct〉](../../lib/zcu_tools/simulate/evolution/README.md#t6-只保留-direct)。

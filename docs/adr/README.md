@@ -101,34 +101,14 @@ Agent 的持久檔入口、資料欄位路徑與 GUI 草稿分別見 ADR-0075 �
 ## Analysis / Simulation / Waveform
 
 原則：演算法參數有更好的證據就換；模擬器參數只為測試目標調整，結果須標明假設，見[演算法參數看證據，模擬器參數看測試目標](draft/simulation-environments.md#演算法參數看證據模擬器參數看測試目標)。
-原則：模型設定只接受等向接收雜訊的單一 PSD，見[等向接收雜訊](draft/simulation-environments.md#等向接收雜訊)。
-原則：family 的完整序列最終精度合格就只比耗時，刪除前先補同型態長序列證據，見 [ADR-0078](0078-evolution-module-boundary.md#family-去留合格只比耗時)。
-原則：模擬器分層測試，不做 e2e 測試。只允許一支量手選場景的整實驗 Run 牆鐘工具，kernel／family 比較仍只量 `routing.evolve`，見 [ADR-0078](0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e)。
-原則：掃描格點及有 acquire 的逐次評估，模擬核心耗時平均不超過 0.1 秒。無軸 shots 仍用整次 180 秒，外推另報，見 [ADR-0078〈模擬器速度目標〉](0078-evolution-module-boundary.md#模擬器速度目標)。
-原則：先守速度目標，誤差在 `1e-2` 內選快的；只為守時間才接受超過並記錄，達 `1e-1` 不採用，見 [ADR-0078〈歷史控制與精度驗收〉](0078-evolution-module-boundary.md#歷史控制與精度驗收)。
-原則：優化只量目標實驗前後，先做便宜的正確性對照，再補獨立參考；影響實機路徑、存檔格式或使用者結果則先驗再落地，見 [ADR-0078](0078-evolution-module-boundary.md#先求效率正確性事後補)。
-原則：按環境設定的場景預算評估算法，不為算法放寬預算；長 RB 序列的預算按 gate 數放寬，見 [ADR-0078](0078-evolution-module-boundary.md#固定預算找適合的場景)。
-原則：模擬算法與機制同時適用 Windows 與 Linux，不依賴單一作業系統的設定或行為，見 [ADR-0078](0078-evolution-module-boundary.md#跨平台不綁作業系統)。
-原則：GPU 是可選功能，沒有 GPU 套件或可用裝置時維持 CPU 行為與逐位相同的結果，見 [ADR-0078](0078-evolution-module-boundary.md#gpu-是可選功能)。
-原則：有誤差問題的快速算法先查原因並修正，修不好的範圍才收 guard，見 [ADR-0078](0078-evolution-module-boundary.md#快速算法先修好不輕易放棄)。
-原則：支援範圍由物理與介面決定，不看使用頻率；頻率只排優化先後，見 [ADR-0078](0078-evolution-module-boundary.md#支援範圍不看使用頻率)。
-原則：模擬器只拒絕實機也會拒絕的程式；實驗參數不當或程式合法但不合理時照常給結果並警告，契約外輸入與模擬器未實作的情況照舊 fast fail，見 [ADR-0078](0078-evolution-module-boundary.md#模擬器不替使用者擋實驗參數)。
-原則：模擬器的選路、精度與維度不依辨認出的實驗類型切換；精度由環境設定，數值指標可以決定選路，見 [ADR-0078](0078-evolution-module-boundary.md#模擬器不從程式內容推斷實驗類型或硬體架構)。
-原則：每個模擬器提供同一組調試介面，定位與驗證工具只依賴它；共通部分有型別，模擬器特有的值放 dict，見 [ADR-0078](0078-evolution-module-boundary.md#模擬器帶通用調試介面)。
-原則：模擬器優化以使用者看得到的結果正確性為準，存檔格式、版本與相容性配合優化；除錯資訊寫進 debug capture manifest，見 [ADR-0078](0078-evolution-module-boundary.md#優化優先於周邊約定除錯靠-dump不靠重算)。
-原則：預設選路可以讓快場景多付一筆有上限的固定成本，換慢場景大幅加速；沒被採用時超過 main 的 1.2 倍才回報，見 [ADR-0078](0078-evolution-module-boundary.md#用快場景的小幅變慢換慢場景的大幅加速)。
-原則：kernel 的量測場景只有一段，重複就是同一段接 N 次，見 [ADR-0078](0078-evolution-module-boundary.md#每個-kernel-的量測場景只有一段)。
-原則：場景照約化參數軸宣告覆蓋，不為個別實驗加專屬場景，見 [ADR-0078](0078-evolution-module-boundary.md#場景覆蓋靠約化的參數空間)。
-原則：family Pareto 的預設集合是長期共用的特徵場景庫，每列用物理量宣告、照物理覆蓋選列，數值檔進 git，見 [ADR-0078](0078-evolution-module-boundary.md#pareto-預設集合是共用特徵場景庫)。
-原則：量測 agent 以量測取得初值與裁定；模擬器真值只在使用者為 debug 明確授權時讀，數字記為 debug 對照，見 [模擬環境草稿](draft/simulation-environments.md#固定訊號契約與重現)。
-原則：ADC 擁有 `t−τ` 的 ADC 時間至裝置時間的換算；planner 逐窗以裝置時間和 block interval 配對，最後相交 block 為 owner。grid 與投影時間不移動。同 ADC、同 owner 的有場事件使用各窗交集 blocks 的 pulse 聯集（designer 代裁，使用者未覆核），見 [ADR-0078](0078-evolution-module-boundary.md#ftf-讀出窗依裝置時間配對)。
-原則：FTF Stop 採合作式檢查點，正常參數下以相鄰檢查區段 5 秒內作放點依據，不設硬上限或延遲 gate，見 [ADR-0078](0078-evolution-module-boundary.md#ftf-stop-用合作式檢查點設計上-5-秒內)。
-原則（designer 代裁，使用者未覆核）：FTF 只有在當輪需要 raw 時才借用取消查詢；SoC 驗證 raw 並通過最後查詢後才入帳、發佈和前移輪次，見 [ADR-0078](0078-evolution-module-boundary.md#integrated-raw-由環境生成介面由-program-擁有)與 [ADR-0083](0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。
+FTF 的整次取數停止目標與 debug 交付，見 [ADR-0097](0097-simulation-environment.md)〈FTF Stop 用合作式檢查點，設計上 5 秒內〉與〈Debug 接線〉。
 
 - [0085 — 實驗數值工具的 fitting owner](0085-numerical-fitting-owners.md)：六組純數值工具由 fitting 持有，lab 保留選資料、herald、維度換算、live 與畫圖。
 
-- [0071 — Coherence 頻率與時間單位](0071-coherence-units.md)：頻率、時間、loss parameters 與 lifetime 的單位和換算契約。
-- [0078 — Evolution 黑盒邊界與算法內聚](0078-evolution-module-boundary.md)：Evolution 的 dispatch／kernel 分工、公開黑箱、[數值 preparation 壽命與 FTF 探針例外](0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。局部選路見 [t6 只保留 direct](../../lib/zcu_tools/simulate/evolution/README.md#t6-只保留-direct)。
+- [0071 — Coherence 的頻率、時間與損耗單位](0071-coherence-units.md)：GHz、ns 和損耗參數的換算、pair／manifold T1 及 Purcell linewidth。
+- [0078 — Evolution 的公開邊界與選路](0078-evolution-module-boundary.md)：環境與 dispatch／kernel 的分工、guard、合法 density、共用浴、preparation 壽命及可選 GPU。
+- [0094 — 模擬讀出的投影、訊號與取樣](0094-simulation-readout.md)：投影與逐發配對、raw 所有權與取消、ADC 裝置時間、訊號契約與模型真值的使用界線。
+- [0096 — 模擬數值的精度與效能驗證](0096-simulation-validation.md)：凍結輸入與參考解、測試分層、特徵場景、Run 速度、精度與 family 去留。
 - [0084 — 模擬 request 的公共整數時基](0084-simulation-integer-time-base.md)：公共有理數時基、整數 request 與 compiled frontend。固定測試數值見 [Mock clock example](../../lib/zcu_tools/program/v2/simulation/README.md#mock-clock-example)。
 
 - [0086 — 模擬器章程](0086-simulator-charter.md)：方法驗證、支援格、機制影響與成本門檻、共用耗散目標與變更流程。
@@ -150,7 +130,7 @@ Agent 的持久檔入口、資料欄位路徑與 GUI 草稿分別見 ADR-0075 �
 - [模擬器獨立成 package](draft/simulator-standalone-package.md)：使用者預計把模擬器拆成 `zcu_tools` 依賴的獨立 package；目前只做到封閉子模塊，拆分未排。
 
 - [模擬環境、FTF preset 與參數檔](draft/simulation-environments.md)：模擬環境與 FTF preset 的草稿及歷史驗證範圍，compiler owner 見 [[0083]]。
-- [共用耗散的遷移契約](draft/evolution-routing-and-bath.md)：尚未完成的共用 bath owner。現行選路與 guard 契約見 [[0078]]。
+- [演化算法的剩餘共用浴遷移](draft/evolution-routing-and-bath.md)：尚未接上共用 bath owner 的 family 與 guard；現行契約見 [[0078]]。
 - [GUI 訂閱端的事件收合](draft/remote-event-coalescing.md)：依 payload type 與 tab 的同 tick 收合，共用 coordinator 尚未落實。
 - [共用 shutdown 逾時與 quiescence](draft/shutdown-quiescence.md)：為何共用 driver 在逾時不應預設關窗，以及如何驗證無 handle 工作已清理。
 - [GUI 裝置斷線與 factory 清理](draft/gui-device-disconnect.md)：GUI registry 與 ResourceManager 的待實作交接。
