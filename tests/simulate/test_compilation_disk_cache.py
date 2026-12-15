@@ -14,7 +14,7 @@ _KERNELS = """
 from typing import NamedTuple
 
 import numpy as np
-from numba import types
+from numba import njit, types
 from zcu_tools.simulate.compilation import warmup_njit
 
 class Context(NamedTuple):
@@ -23,28 +23,46 @@ class Context(NamedTuple):
 
 ContextType = types.NamedTuple([types.float64[::1], types.float64], Context)
 
-@warmup_njit("float64(float64)", nogil=True)
+@warmup_njit("float64(float64)", "int64(boolean)", nogil=True)
 def double(value):
     return value * 2
 
 @warmup_njit("(ContextType,)", nogil=True)
 def scaled_sum(context):
     return context.samples.sum() * context.gain
+
+@njit
+def native(value):
+    return value * 3
 """
 
 _WARM = """
 import logging
 from numba.core import event
-from zcu_tools.simulate.compilation import compile_warmup_targets
-import kernels
 
 logging.basicConfig(level=logging.WARNING)
+with event.install_recorder("numba:compile") as importing:
+    import kernels
+assert not importing.buffer, importing.buffer
+
+from zcu_tools.simulate.compilation import compile_warmup_targets
+
+assert kernels.native(3) == 9  # Native njit, cold.
+assert kernels.double(3) == 6  # Undeclared and cold; the consumer also uses this key.
+assert kernels.double(4) == 8  # Same-process cache hit.
+with event.install_recorder("numba:compile") as recompiling:
+    kernels.double.recompile()  # Its only specialization so far is the undeclared one.
+assert any(
+    entry.is_start and entry.data["dispatcher"] is kernels.double
+    for _, entry in recompiling.buffer
+)
+assert kernels.double(True) == 2  # Declared and cold; leave float64 for warmup.
+
 with event.install_recorder("numba:compile") as warming:
     assert compile_warmup_targets() == ()
 compiled = {entry.data["dispatcher"].py_func.__name__
             for _, entry in warming.buffer if entry.is_start}
 assert compiled >= {"double", "scaled_sum"}, compiled
-assert kernels.double(3) == 6  # Cold undeclared signature, for a later disk hit.
 """
 
 _LOAD = """
@@ -84,7 +102,15 @@ def _launch(tmp_path: Path, code: str) -> subprocess.CompletedProcess[str]:
 def test_fresh_process_reuses_declared_and_undeclared_signatures(tmp_path: Path):
     (tmp_path / "kernels.py").write_text(_KERNELS, encoding="utf-8")
     warm = _launch(tmp_path, _WARM)
-    assert "kernels.double" in warm.stderr and "int64" in warm.stderr
+    records = [
+        line
+        for line in warm.stderr.splitlines()
+        if ":zcu_tools.simulate.compilation:" in line
+    ]
+    assert len(records) == 1, warm.stderr
+    (warning,) = records
+    assert warning.startswith("WARNING:")
+    assert "kernels.double" in warning and "int64" in warning, warning
     loaded = _launch(tmp_path, _LOAD)
     assert "WARNING" not in loaded.stderr, loaded.stderr
 

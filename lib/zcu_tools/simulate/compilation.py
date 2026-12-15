@@ -35,7 +35,7 @@ class _CompilationListener(numba_event.Listener):
         _reported.add(key)
         function = dispatcher.py_func
         logger.warning(
-            "Numba compiled undeclared warmup signature for %s.%s%s",
+            "Starting Numba compilation of undeclared warmup signature for %s.%s%s",
             function.__module__,
             function.__qualname__,
             args,
@@ -55,7 +55,26 @@ def warmup_njit(
     nogil: bool = False,
     inline: Literal["never", "always"] = "never",
 ) -> Callable[[Callable[..., object]], CPUDispatcher]:
-    """Register compile inputs and return a lazy, cached Numba dispatcher."""
+    """Register a function for background compilation without compiling at import.
+
+    Pass at least one Numba signature string, for example
+    ``"float64(float64[::1], float64)"``. These expressions can use names from
+    ``numba.types`` and names already defined in the function's module. Only
+    the argument types identify a cached specialization; Numba infers the
+    return type. Missing or unparseable signatures raise ``ValueError`` when
+    the decorator runs, normally during module import.
+
+    The decorated function is a normal Numba dispatcher with disk caching
+    enabled. ``nogil=True`` releases the GIL while running native code.
+    ``inline="always"`` requests Numba IR inlining into compiled callers;
+    ``inline="never"`` disables that inlining.
+
+    Calls with undeclared argument types still use Numba's normal cache and
+    compilation path. On a compile start for an undeclared signature, a
+    warning names the function and its argument types once per process per
+    function and signature. Cache hits and declared signatures do not warn.
+    An inlined function with no compile event of its own does not warn.
+    """
     if not signatures:
         raise ValueError("warmup_njit requires at least one signature")
 
@@ -80,7 +99,17 @@ def warmup_njit(
 
 
 def compile_warmup_targets() -> tuple[str, ...]:
-    """Compile declared signatures of imported targets without invoking them."""
+    """Warm the disk cache for all declared signatures in imported modules.
+
+    Call only in the warmup child process, after importing the modules that
+    define the targets. Numba reuses cached code or compiles each signature
+    without calling the decorated function.
+
+    A failed signature is logged without stopping the remaining signatures
+    or functions. The returned tuple has one string per failure with the
+    fully qualified function name, argument types, and exception type and
+    message. An empty tuple means no compilation failed.
+    """
     failures = []
     for dispatcher, signatures in tuple(_targets.items()):
         for args in signatures:
