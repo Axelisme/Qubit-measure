@@ -15,82 +15,32 @@ basis:
   - "repo@6848f3217：撰寫時的 main HEAD"
 ---
 
-# FTF 分段引擎：Dyson 門檻、分類成本與事後檢查
+# FTF 的 Dyson 分類成本與事後檢查
 
 ## 結論
 
-- 分類要輕量快速，不跑 kernel 的主要數值計算。使用者的理由：「分類要保持輕量，因為分類要做完才能開始批次計算」。
-- 同一段不演化兩次。使用者：「把最慢的步驟算兩次真的很蠢」。
-- Dyson 被拒時不重算。使用者：「就不重試了，誤差大就大吧，重試很浪費時間」。|Δp| 改成 apply 之後從結果 density 計算，超過門檻只記錄並發 warning，不保證。
-- 治本的方式是分類時用便宜的解析指標，預先避開可能超標的段，並可評估其他算法。使用者：「我認為這問題治根要在分類時就用一些簡單指標來避開，也可以考慮引入其他算法」。
-- 不用 Rust 重寫。瓶頸在 Numba 編譯的 Dyson 計算，不在 Python。
-- Threading pool 隨每次 evolve 開關，不跨 acquire 保留。使用者：「不是瓶頸就沒關係」。
-- 門檻公式：
-  - |Δp| ≤ min(0.02, (1.5·budget)^(2/3))
-  - r ≤ min(0.1, 0.25·budget^(1/3))
+2026-10-17，使用者要求分類保持輕量，不先跑 kernel 的主要數值工作，因為分類完才能開始批次運算；同一段不該演化兩次。使用者選擇 Dyson apply 後若偏差超標，只記錄與警告，不重算。分類先用便宜指標避開可能超標的段，也可評估別的算法。當時事後檢查與分類指標的完整規格尚在交使用者確認。隔日[解析 B2 與共用輸入](2026-10-18-dyson-input-reuse.md)接替原先只用 `r`、`r₂` 的分類提案，並非改為超標重試。
 
-  兩個係數都是用合成模型掃描校準的，不是多能階的嚴格證明。
+## 為什麼原有門檻不夠
 
-撰寫時，事後檢查與分類指標的 spec 尚在交使用者確認。
+落地審查的共振反例，gain 0.04、τ = 1 ns，三個固定 Dyson 門檻都過，但一段 coherence 誤差 `1.32e-3` 超過每段 `1e-3` 預算。嚴格餘項上界 `exp(a)·a³/6` 不看 detuning：遠離共振的一點實際差 `9.7e-6`，它卻報 `2.9e6`，把所有 twotone 點推到 T6，慢 119 倍。單把 `|Δp|` 壓到 `min(0.02, (1.5·budget)^(2/3))`，twotone 約慢 0.45%，但 3,456 列還有 51 列超預算，最高 `4.5e-3`。Population 轉移小，不表示 coherence 準確；直接容許這些固定誤差也不能跟著預算收緊。
 
-## 問題
+當時在 `11f28b048` 落地的門檻再加 `r ≤ min(0.1, 0.25·budget^(1/3))`。依合成掃描，誤差與 `r³` 成正比，係數取 0.25 而非貼線的 0.3，有約 1.7 倍餘裕；試過的三條路徑在預算內，twotone 一個 flux 慢 9.9%。這兩條門檻由合成模型校準，不是對任意多能階的嚴格證明。原始掃描未入庫；本文沒有記每輪 prototype 的 commit 或完整輸入。
 
-1. sim-speed 的 land review 找到反例：共振、gain 0.04、τ = 1 ns 時，Dyson 的三個寫死門檻都通過，單段 coherence 誤差卻是 1.32e-3，超過每段預算 1e-3。
-2. 使用者規模（301 flux × 2001 freq）的完整 acquire 約 1023 秒，其中 kernel 分類約 371 秒，在 caller thread 上單執行緒執行。
+## 為什麼把 `|Δp|` 移到 apply 後
 
-## 考慮過的選項與比較
+301 flux × 2,001 freq 的完整 acquire 在早期 `c0a3077c0` 驗收約 1,023 秒；當時的分類診斷約 371 秒，caller thread 單執行緒。樣本中約 94% 在 Dyson guard 的 Numba `_evaluate_batch`、約 2.2% 持有 GIL。四 thread 分類快 2.49 倍且結果逐位元相同，完整 acquire 約快 1.28 倍；即使拿掉全部 Python 也估只快 1.06 倍，故不重寫成 Rust。Pool 每次起約 10 µs，外推 301 次僅約 3 ms；使用者接受每次 evolve 開關，不跨 acquire 保留，免了另外管理關閉。
 
-### Dyson 門檻
+一開始估重用 Dyson 指數只多約 3% 收益而否決，卻只算到 guard。使用者指出重複後重新評估，guard 和 apply 跑的是同一個函式。將 `|Δp|` 改為由演化後 density 計算的 prototype，分類只剩 `r`、`r₂`，分類快 21 倍，一個 flux 的完整 acquire 快 1.55 倍。這是不同範圍的診斷，不是全表重測，也不是精度保證。
 
-| 嘗試 | 結果 |
-| --- | --- |
-| 可嚴格證明的餘項上界 exp(a)·a³/6 | 不看 detuning。遠離共振的點誤差只有 9.7e-6，上界卻是 2.9e6；所有 twotone 點被推到 T6，慢 119 倍 |
-| 由預算推出 \|Δp\| 門檻 | twotone 不受影響（+0.45%）；3456 列掃描仍有 51 列超預算，最大 4.5e-3。population 轉移小，不代表 coherence 誤差小 |
-| 再加由預算推出的 r 門檻（採用） | 誤差與 r³ 成正比。係數取 0.25 而非剛好壓線的 0.3，留約 1.7 倍邊際。掃描中三條路徑都在預算內；twotone 1 flux 慢 9.9% |
+當場改 RWA／T6 重算需 chunk 內 fallback、lazy prepare 與跨 chunk 去重；完全刪掉 `|Δp|` 又失去觀察。因此超標仍採原結果，留下 diagnostics 並在該 acquire 發一次警告。分類指標拒絕則尚未做該段的 Dyson apply，原案先走 RWA → T6。若產生大量新 T6 key，下一個候選是共振小 block 的精確 rotating frame 加微擾。分類指標的保守度及拒絕量原待試作，前面已有 flux 段時需用任意輸入上界。剪 path、重用指數、蒙地卡羅評估則是當時另查的 apply 優化。
 
-### 分類成本
+## 隔日接替和限制
 
-可行性量測：分類樣本有 94% 落在 Dyson guard 的 Numba `_evaluate_batch`，只有約 2.2% 持有 GIL。
+[Dyson 輸入共用](2026-10-18-dyson-input-reuse.md)記下不演化 density 的 B2、實際共用前綴的輸出與 contracted paths，並比較不同入口態的短 plateau 和 period 成本。上述 371 秒、待確認規格及 RWA → T6 只是前一天的狀態，不可當 `f152eff67` 或現行路由。當時打算讓 Evolution README 的 Dispatch、Accuracy 對應事後檢查；查現行適用條件見 [Evolution README〈Decision graph〉](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。
 
-| 選項 | 結果 |
-| --- | --- |
-| Threading 分類 | 4 threads 分類快 2.49 倍，結果逐 bit 相同；完整 acquire 約快 1.28 倍 |
-| Rust 改寫決策樹 | 消除全部 Python 也只快約 1.06 倍 |
-| 事後檢查（採用方向） | guard 與 apply 對同一批 Dyson 段跑同一個 path 評估。把 \|Δp\| 移到 apply 之後，分類只剩 r、r₂。prototype：分類快 21 倍，1 flux 完整 acquire 快 1.55 倍 |
-
-一開始否決「加上 Dyson 重用指數」，理由是整體只多約 3%。這個估計只算到 guard，沒算到 guard 與 apply 跑的是同一個函式。使用者指出後改變方向。
-
-### 被拒的段怎麼處理
-
-| 選項 | 結果 |
-| --- | --- |
-| apply 階段當場改走 RWA／T6 重算 | 要加 chunk 內 fallback、lazy prepare、跨 chunk 去重，實作重，也浪費時間 |
-| 只報告、不重算（採用） | 超過門檻的段照用 Dyson 結果，記進 diagnostics，每次 acquire 發一次 warning |
-| 完全拿掉 \|Δp\| | 失去可見性 |
-
-## 被否決的選項與理由
-
-- 保留嚴格上界、接受慢 119 倍：等於放棄 twotone 加速。
-- 在 spec 註明 Dyson 每段誤差可到約 1.3e-3 或 4.5e-3：開預算例外，而且不能隨預算收緊。
-- Rust 改寫：瓶頸不在 Python。
-- 跨 acquire 保留 worker pool：threading 開一次約 10 µs，301 個 acquire 合計 3 ms；保留 pool 反而要管理關閉。
-- 被拒的段在 apply 階段重算：見上表。
-
-## 留下的問題
-
-- 分類用的解析指標要多保守、會多拒絕多少段，待 prototype。已知前面有 flux 段時，要用「任意輸入態」的上界才不漏放。
-- 被指標拒絕的段先走既有的 RWA → T6。若之後出現大量新 T6 key，下一個候選是共振小 block 的精確 rotating-frame 解，再加微擾修正。
-- Dyson apply 的加速：剪 path、重用指數、蒙地卡羅評估，三者都在評估中。
-- |Δp| 改成只報告後，`lib/zcu_tools/simulate/evolution/README.md` 的 Dispatch 與 Accuracy 節要改寫。
+輕量分類不表示各 family 都不准把已建的中間數值資料交給 apply。[Shaped preparation](2026-10-18-shaped-period-and-gates.md)和 [two-tone Floquet](2026-10-18-two-tone-floquet.md)說明各自 guard 需要什麼、為何重用 payload，且依自己的校準與限制，不借 Dyson 門檻聲稱更強的保證。
 
 ## 依據
 
-量測數字來自 sim-speed 的票 19 驗收、land review 掃描與 sim-classify-speed 的可行性 prototype。原始報告在本機工作目錄，未入庫。已落地的門檻與流程以 `lib/zcu_tools/simulate/evolution/README.md` 為準。
-
-## 後記，2026-10-18
-
-上文的 371 s 分類成本、待確認 spec 與 RWA → T6 次序，是 2026-10-17 的狀態，不代表 main `f152eff67` 的完整決策圖。
-
-後續採用了不演化 density 的解析 B2、實際共同前綴輸入與 contracted paths。不共用輸入的短 plateau 則比較 period 成本，詳見 [Dyson input reuse](2026-10-18-dyson-input-reuse.md)。apply 後 |Δp| 仍只報告，不重算。
-
-「分類要保持輕量」不能解讀成所有 family 都不准 build-handoff。[Shaped preparation](2026-10-18-shaped-period-and-gates.md)與 [two-tone Floquet](2026-10-18-two-tone-floquet.md)記錄 guard 需要中間數值資料的原因，以及已建 payload 共用如何避免算兩次。那些 guards 的校準與未認證限制各自列出，沒有借用本文的 Dyson 門檻宣稱更強保證。
+分類成本取自當時的驗收、審查掃描與分類試作。這些原始報告未入庫。

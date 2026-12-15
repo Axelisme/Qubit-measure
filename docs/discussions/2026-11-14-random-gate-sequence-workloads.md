@@ -16,47 +16,18 @@ basis:
 
 ## 結論
 
-使用者於 2026-11-14 對新增 constant 與 Gaussian 兩個 RB 型場景的建議答「采用建议」。這兩個場景保留既有 N、S 的模型與 gate 參數，只換相位序列。原有循環場景不變。
+2026-11-14，使用者同意在 family 量表加 constant 與 Gaussian 兩個 RB 型場景，沿用 N、S 的模型和 gate 參數，只換相位順序。原循環場景不變，以免改掉既有摘要的輸入。Designer 選擇把相位前綴與 recovery 離線固定成一份共用資料，不讓量表在 runtime 重新做 Clifford 代數。同日參考解逾時後，designer 把原定 24 點減為八點，沒有縮小模型。
 
-Designer 依使用者先前「只複製最核心的pulse序列來模擬」「場景自然是挑選過的」的邊界，選擇離線產生固定相位資料。工具只編譯資料，不帶第二份 runtime Clifford algebra。固定輸入與限制由 [tools README](../../tools/README.md#fixed-scenarios-companions-and-reference-cache) 說明。
+## 為什麼只取相位序列
 
-## 問題
+N 的 X、Y、−X、−Y 循環會讓部分 RWA 誤差抵消。離線調查在隨機順序看到完整序列誤差超過 `2e-3`，原本 N 表不能代表其他相位順序。該調查未入庫，本文沒有記逐點輸入與量測 commit；正式誤差以新場景的參考解與量表摘要為準。Gaussian 也需要觀察相位變換時的 gate 重用，故未只加 constant。
 
-N 的 X、Y、−X、−Y 循環會讓部分 RWA 誤差抵消。既有 N 表的結果不能代表其他相位次序。當時的離線調查在隨機相位序列看到超過 2e-3 的完整序列誤差，因此需要讓固定量表也涵蓋這種輸入。調查的原始工作檔未入庫，正式誤差由新場景的參考解與量表摘要記錄。
+原 RB 程式以 seed 產生 Clifford prefix，接 inverse recovery，用 virtual Z 追蹤相位 frame，並區分 X90 和 X180 等實體 gate。Designer 沿用使用者先前只取核心 pulse 序列、人工選場景的範圍。起先把 20 個 seed 與 9 個 depth 依 seed-major 展開，從含兩端的等距整數索引取 24 點。工具只編譯離線產出的相位，不 import lab、不讀它的 YAML，也不執行原實驗。若把分解、inverse 與 virtual-Z 轉換搬入工具，就能在 runtime 從 seed 重建，但要維護第二份代數，而固定量表不會在每次量測換 seed。場景也沿用掃描型態當名稱，不把實驗名變成 runtime 依賴。
 
-原 RB 程式由 seed 產生 Clifford prefix，再加完整 inverse recovery。它用 virtual Z 追蹤 phase frame，並區分 X90 與 X180 等 physical gates。工具只需這些 gate 的相位次序，不需要執行實驗、讀取校準或維護完整代數。
+固定 gain 與 pulse length 沒校準成 Clifford rotations；recovery phase 不保證物理狀態回到 identity。新場景驗的是演化精度，不估計 RB fidelity，也沒有藉此改 guard、family 行為或 `2e-3` 門檻。換 seed 或 depth 須重新產出和審閱輸入。[固定控制資料](../../tools/data/family_pareto/random_gate_sequences.json)有來源 commit、母軸、seed 及選擇索引；[場景 builder](../../tools/family_pareto_scenarios.py)可查公開 program 編譯和模型接線。
 
-## 考慮過的選項與比較
+## 參考解太慢，先減選點
 
-採用的方案從使用者原作離線產生 24 點 phase prefix 與 recovery phase，並保存來源 commit、原始軸、seed 及選取 index。20 個 seed 與 9 個 depth 先以 seed-major 展開，再取等距整數 index，包含兩端。Constant 與 Gaussian builder 共用這份資料。
+24 點 constant 整批參考解在 1,800 秒逾時，沒有完整 cache。後續同 seed、depth 32 的 44-gate 點，以兩級容差求解，constant 與 Gaussian 的單點牆鐘各為 49.406 和 281.058 秒，後者是 5.688775 倍。這不是 family 計時。七點方案會少 depth 16 和一個 seed，估計只省約 209 秒；九點方案加餘裕估 5,049 秒，超過當時剩餘的 4,749 秒額度。後兩項是規劃外推，不是完成時間上界。這些數字的原始工作檔未入庫；`f9ec2fe2e` 是本篇 repo 基準，本文沒有記兩次求解的量測 commit。
 
-另一方案把 Clifford decomposition、inverse 與 virtual-Z conversion 複製進工具。這能在 runtime 從 seed 重建，代價是維護第二份 RB algebra。固定量表不會在每次量測改 seed，這項能力沒有目前的使用者。
-
-先例的處理是遵循固定 curated workload 的邊界。模型參數已在工具保存固定副本，phase 資料同樣是固定輸入，不是從 lab 動態載入。命名沿用掃描型態，不把實驗名變成工具的 runtime 依賴。
-
-## 被否決的選項與理由
-
-沒有把既有 N 的循環直接換成隨機，避免改變既有摘要的輸入。也沒有只新增 constant 版，因為 Gaussian gate reuse 同樣需要不同 phase order 的觀察。
-
-沒有 import lab、讀取其 YAML 或執行實驗。工具保留自己的固定輸入，lab 的重構不會改變量表。沒有依照新誤差調整 guard、family 行為或 2e-3 門檻。
-
-## 留下的問題
-
-固定 gain 與 pulse length 不是校準過的 Clifford rotations，因此 recovery phase 不保證物理狀態回到 identity。這些場景驗證演化精度，不估計 RB fidelity。換 seed 或 depth 時必須重新產生並審閱資料。
-
-參考解與完整矩陣沿用共用本機位置，摘要才入庫。求解與正式計時分開授權。新增場景不自動改寫 evolution 的 kernel 結論表，後續彙整再讀新摘要。
-
-## 依據
-
-- [固定控制資料](../../tools/data/family_pareto/random_gate_sequences.json) 保存來源與選點，無須本機工作檔即可讀取。
-- [場景 builder](../../tools/family_pareto_scenarios.py) 擁有公開 program 編譯與固定模型接線。
-- [既有單場景流程](2026-11-14-family-pareto-remeasurement.md) 說明參考解、摘要與量測標註的取捨。
-- [程式碼品質](../code-quality.md#依判定用途決定查核與記錄) 規定狀態與誤差等判定數字的單一 owner。
-
-## 後記：2026-11-14 固定選點減為八點
-
-最初 24 點的 constant 整批參考解在 1800 s timeout，沒有產生完整 cache。後續在同 seed、depth32 的 44-gate 點量得 constant 與 Gaussian 參考解 wall 分別為49.406 s 與281.058 s，倍率為5.688775。這是兩級容差求解的單點成本，不是 family 正式計時。
-
-Designer 依「參考解太慢時先減點數，不縮小模型」採八點，取代原先等距挑24點。七點方案會再少 depth16 與一個 seed，合計成本估值只省約209 s。九點方案加規劃餘裕後估5049 s，超過當時剩餘4749 s的參考解額度。這些外推不是完成上界，原始工作檔未入庫。
-
-實際選點由[固定控制資料](../../tools/data/family_pareto/random_gate_sequences.json)記錄。兩個場景仍共用同一份 phases，保留母軸兩端、depth32 的 pilot 點與最大 depth128。最高 depth 只有一個 seed，且占總 gates 約66%。這是精度工作負載，不代表 RB 的 seed 統計。模型、gate 參數與原有 N、S 場景不變。
+Designer 因而選八點。兩個場景仍共用相位資料，保留母軸兩端、depth 32 的試算點和最大 depth 128。最高 depth 只有一個 seed，約占總 gate 數的 66%，不能代表 RB 的 seed 統計。參考與完整矩陣仍留共用本機儲存，摘要才入庫；求解與正式計時分開授權，新增場景也不自動改寫 kernel 結論，後續彙整才讀新摘要。取捨見[單場景重量與摘要](2026-11-14-family-pareto-remeasurement.md)，工具如何管理固定輸入則見[場景、伴隨與參考快取](../../tools/README.md#fixed-scenarios-companions-and-reference-cache)。
