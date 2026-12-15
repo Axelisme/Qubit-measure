@@ -7,13 +7,13 @@ date: 2026-10-23
 
 ## 同一種資料不因 global 或 point 分兩套
 
-**規則。** Global 與 point 共用參數、library、aliases 的型別和入口。`point=None` 選 global；選 point 就整組切換，不逐名回退。Focus 在 ContextService 或 Notebook caller，不是底層 view 的型別。文件組型別、檔名與 seed 見 [entry 的文件接縫](../../lib/zcu_tools/resources/entry/README.md#文件與-seed)。Point availability 只判參數文件是否可讀及結構版本可用，不預驗每個元件、library 或 aliases；它不是 Load、Save 或直接切換的額外放行條件。驗證層次見 [ADR-0090](0090-working-document-validation.md#資料容器的讀取契約)。
+**規則。** Global 與 point 共用參數、library、aliases 的型別和入口。只在 point 使用的欄位保留為共用型別的選填欄位；文件本身格式不同才另設型別，例如 `EntryTemplate`。`point=None` 選 global；選 point 就整組切換，不逐名回退。Focus 在 ContextService 或 Notebook caller，不是底層 view 的型別。文件組型別、檔名與 seed 見 [entry 的文件接縫](../../lib/zcu_tools/resources/entry/README.md#文件與-seed)。Point availability 只判參數文件是否可讀及結構版本可用，不預驗每個元件、library 或 aliases；它不是 Load、Save 或直接切換的額外放行條件。驗證層次見 [ADR-0090](0090-working-document-validation.md#資料容器的讀取契約)。
 
 **依據。** 使用者 2026-10-29 裁定整組切換、沒有個別 fallback；2026-11-16 裁定[中立型別和共用文件組](../discussions/2026-11-17-global-point-parameter-types-and-document-set.md)，2026-11-17 追認切回 global 的入口。不為管理層的 focus 複製儲存介面。
 
 ## Global 與 point alias 表
 
-**規則。** Alias 是工作焦點，不是元件事實。各 scope 的 `aliases.yaml` 保存有序 authored mapping 及其連結，不同時存展開的名稱。展開結果會隨參數變，提早寫回會使兩檔失去同步。`resources.entry.AliasTable` 擁有語法和解析；session 安裝同一次觀察到的表或錯誤，實際用到壞表才報錯，不等同空表。Revision 表示觀察到的 bytes，不證明表可用。這個隔離只適用開啟與 capture，不放寬嚴格重載或提交。語法、連結與觀察結果見 [entry〈Global 與 point alias 表〉](../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)。歷史 Run 記錄的表與解析結果不跟著修復更新，見 [ADR-0063](0063-persistence-ownership.md#設定快照與-acquired-事實)。
+**規則。** Alias 是工作焦點，不是元件事實。各 scope 的 `aliases.yaml` 保存有序 mapping 及其連結，不另維護一份可寫入的列清單。Inspect 草稿可暫時容納重名列，提交的 mapping 不可重名。檔內不保存展開後的名稱。展開結果會隨參數變，提早寫回會使兩檔失去同步。`resources.entry.AliasTable` 擁有語法和解析；session 安裝同一次觀察到的表或錯誤，實際用到壞表才報錯，不等同空表。Revision 表示觀察到的 bytes，不證明表可用。這個隔離只適用開啟與 capture，不放寬嚴格重載或提交。語法、連結與觀察結果見 [entry〈Global 與 point alias 表〉](../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)。歷史 Run 記錄的表與解析結果不跟著修復更新，見 [ADR-0063](0063-persistence-ownership.md#設定快照與-acquired-事實)。
 
 **依據。** 使用者 2026-10-20 裁定獨立 alias 檔，2026-10-29 確認隔離錯誤及 observed revision。使用者 2026-12-12 裁定語法 owner 移至 entry，取代[把語法留在 GUI 的選擇](../discussions/2026-11-17-alias-file-cached-observation.md#後記)。Notebook 不靠 alias 找元件，但存檔需與 GUI 一致，不能依賴 GUI 才能解同一張表。
 
