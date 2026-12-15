@@ -25,7 +25,7 @@ Mux 不走這套單 resonator 政策。若要查 group 沒有 readout slot 時�
 
 [`RangeFindExp.analyze`](range_find/core.py) 擁有找谷、命名和組圖；[`range_find.gui`](range_find/gui.py) 把 Analyze 欄位交給 core，並用 Run／Load 的固定 capture 核對已配名稱的頻率順序，不從目前表單重讀。操作員能改篩選門檻；分析不為了配滿名單而自動放寬門檻，避免把雜訊送去寫回。
 
-- [Analyze 的名單與門檻](range_find/guide.md#analyze-settings)列出使用者 2026-11-16 裁定的 Run／Load 名單初值、空名單的效果和三個門檻；[圖與摘要的讀法](range_find/guide.md#read-the-figures)說明配名和落選符號。
+- Run／Load 名單初值由使用者 2026-11-16 裁定。[Analyze 的名單與門檻](range_find/guide.md#analyze-settings)列出現行初值、空名單的效果和三個門檻；[圖與摘要的讀法](range_find/guide.md#read-the-figures)說明配名和落選符號。
 - [ADR-0008〈Parameter upsert〉](../../../docs/adr/0008-cfg-editor-session.md#parameter-upsert)說明哪些谷有寫回列和拼錯名稱的後果；[〈Writeback proposal 與提交〉](../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)說明 Apply 的目的地與提交邊界。
 - [靜態分析討論](../../../docs/discussions/2026-12-01-range-find-static-analysis.md)記使用者 2026-11-30 至 12-01 為何取消 picker、限制門檻如何變動、選這套配名和圖例。
 
