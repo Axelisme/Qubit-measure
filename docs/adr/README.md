@@ -101,7 +101,7 @@ Agent 的持久檔入口、資料欄位路徑與 GUI 草稿分別見 ADR-0075 �
 ## Analysis / Simulation / Waveform
 
 原則：演算法參數有更好的證據就換；模擬器參數只為測試目標調整，結果須標明假設，見 [ADR-0086〈演算法參數看證據，模擬器參數看測試目標〉](0086-simulator-charter.md#演算法參數看證據模擬器參數看測試目標)。
-原則：模型設定只接受等向接收雜訊的單一 PSD，見 [ADR-0094](0094-simulation-readout.md) 的〈ADC plan〉。
+原則：模型設定只接受等向接收雜訊的單一 PSD，見 [ADR-0094](0094-simulation-readout.md) 的〈固定訊號契約與重現〉。
 原則：family 的完整序列最終精度合格就只比耗時，刪除前先補同型態長序列證據，見 [ADR-0078](0078-evolution-module-boundary.md#family-去留合格只比耗時)。
 原則：模擬器分層測試，不做 e2e 測試。只允許一支量手選場景的整實驗 Run 牆鐘工具，kernel／family 比較仍只量 `routing.evolve`，見 [ADR-0078](0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e)。
 原則：掃描格點及有 acquire 的逐次評估，模擬核心耗時平均不超過 0.1 秒。無軸 shots 仍用整次 180 秒，外推另報，見 [ADR-0078〈模擬器速度目標〉](0078-evolution-module-boundary.md#模擬器速度目標)。
