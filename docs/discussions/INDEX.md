@@ -33,9 +33,9 @@
 
 - 2026-12-13 [Floquet k=0 的實際狀態誤差上界](2026-12-13-floquet-state-bound.md)：有限諧波推導。試作用保留 density 界住省略浴與 probe 諧波的誤差，另開一條放行而不取代舊路徑。
 - 2026-12-06 [Secular 浴保留旁觀 qubit 的相干轉移](2026-12-06-secular-coherence-transfer.md)：物理模型。共同跳躍取代逐對分跳。首批產品路徑只收無驅動 `t4`；獨立參考解另含有驅動場景。
-- 2026-12-04 [原生 QICK 使用同一條模擬路徑](2026-12-04-native-qick-simulation-boundary.md)：模組邊界。使用者選擇用既有 `zcu-tools` 的環境工廠和 mixin，共用編譯資料流，不另拆套件或把模擬來源放進 Run。
+- 2026-12-04 [原生 QICK 使用同一條模擬路徑](2026-12-04-native-qick-simulation-boundary.md)：模組邊界。使用者要求模擬能獨立使用，接受安裝 `zcu-tools` 與工廠、mixin 兩個接點。原生 QICK 共用編譯資料流，不另拆套件，也不把模擬來源放進 Run。
 
-- 2026-11-24 [ADC raw 停線只放行一次 flat 跳轉試驗](2026-11-24-adc-raw-flat-jump-exception.md)：停線例外。只准試一次兩態基線優化：原模型多於兩態的 integrated raw 不回 trace、全為 flat 且有跳轉才適用；試驗通過後使用者同日追認，其他停線不變。
+- 2026-11-24 [ADC raw 停線只放行一次 flat 跳轉試驗](2026-11-24-adc-raw-flat-jump-exception.md)：停線例外。只准試一次兩態基線優化：原模型多於兩態的 integrated raw 不回 trace、全為 flat 且有跳轉才適用；試驗通過後使用者同日追認，另撤回一般停線。
 - 2026-11-23 [同頻多線在 Evolution 的表示](2026-11-23-same-carrier-merge.md)：模擬器路由。當時保留原 slot 對照，只合併同載波同形線；異形原型未通過誤差檢查。
 - 2026-11-23 [模擬器優化嘗試記在哪裡](2026-11-23-simulator-attempts-log.md)：文件組織。使用者選擇另設[嘗試索引](../simulator-attempts/INDEX.md)、一次嘗試一檔，首批補登舊做法。
 - 2026-11-23 [FTF multitone sampled RWA 探針的快取壽命](2026-11-23-ftf-rwa-probe-memo.md)：快取壽命。使用者准同一次 FTF preparation 重用精確的探針證明，各次 evolve 仍獨立執行。
@@ -43,7 +43,7 @@
 - 2026-11-22 [舊實測數字當現況](2026-11-22-stale-measured-numbers.md)：量測新鮮度。舊數字曾誤導派工；當時修了引用與 telemetry，未到階段記為 `null`、實測零留原值；另見[現行量測引用規則](../documentation.md#實測數字)。
 - 2026-11-22 [模擬器接收雜訊只保留等向設定](2026-11-22-isotropic-receiver-noise.md)：收窄模型設定。使用者以每個 receiver 的單一 PSD 取代 2×2 矩陣，維持等向假設。
 - 2026-11-22 [FTF 樣板的 projective floor](2026-11-22-ftf-projection-weight-floor.md)：精度取捨。使用者在 11-21 只把樣板 floor 由 `1e-9` 改為 `1e-5`；舊 history 的 `chain/amp_rabi` 原表單首點缺參考解；Markov 用同模型的兩種 floor 對照，舊例外不再適用。
-- 2026-11-22 [ADC raw plan 由誰持有](2026-11-22-adc-raw-plan-acquire-owner.md)：快取歸屬。Designer 讓 ADC 擁有 plan 與鍵，FTF 和 standalone single 各自用 acquire session 管壽命，換 batch 或結束就退役。
+- 2026-11-22 [ADC raw plan 由誰持有](2026-11-22-adc-raw-plan-acquire-owner.md)：快取歸屬。Designer 讓 ADC 擁有 plan 與鍵，FTF 和 standalone single 各自用 acquire session 管壽命，換 batch 或結束就退役；使用者同日覆核接受。
 - 2026-11-22 [FTF projective 從真空續演化並改用 Markov chain](2026-11-22-ftf-projective-markov.md)：表示與資料格式。新路徑投影後從真空續算，同點、同層、同 DC 態共用一列。`e602f0dc6` 的獨立數值對照在 floor `0` 與 `1e-5` 都只有 41／75 個 key 獨立驗證通過，不含跨版分類與 compact 統計。
 - 2026-11-22 [模擬器的時間門檻與驗證成本](2026-11-22-simulator-speed-first-verification.md)：速度與精度。當時優先守整次核心 180 秒、先做局部驗證；隔日[掃描與逐次評估改按點](2026-11-23-simulator-speed-per-point.md)，無軸 shots 仍按整次；精度與驗證取捨未變。
 - 2026-11-22 [牆鐘工具的 worker 數與量測範圍](2026-11-22-wall-time-worker-policy.md)：量測條件。CLI 保留單 worker 預設，當時以非排他 CPU slot 仿照 GUI 的 worker 數，不是 GUI 實測或配對加速證據。
@@ -51,11 +51,11 @@
 - 2026-11-21 [Projective 腔場改走 ADC flat span 合併解](2026-11-21-projective-span-reuse.md)：快取歸屬。當時 projective 接上 [MIST 已用的](2026-11-21-mist-cavity-reuse.md) ADC flat span 合併解；舊 history 的三個前綴只驗數值與計數；[Markov](2026-11-22-ftf-projective-markov.md)接替逐 history 帶場續算，未撤掉 ADC 合併解。
 
 - 2026-11-21 [FTF Stop：合作式檢查點與取消傳輸](2026-11-21-ftf-stop-checkpoints.md)：停止與取消。使用者選合作查詢，以相鄰檢查點相隔不超過 5 秒為設計目標；離線取證未證明 GUI 路徑達標。
-- 2026-11-21 [當輪必需 raw 的取消檢查與發佈](2026-11-21-required-raw-stop-publication.md)：取消與發佈。Designer 代裁讓 SoC 在當輪必需 raw 驗證成功及通過最後取消查詢後才計入當輪，不代表 5 秒已達標。
+- 2026-11-21 [當輪必需 raw 的取消檢查與發佈](2026-11-21-required-raw-stop-publication.md)：取消與發佈。Designer 代裁讓 SoC 在當輪必需 raw 驗證成功及通過最後取消查詢後才計入當輪，使用者隔日覆核接受；這不代表 5 秒已達標。
 
 - 2026-11-21 [FTF 合法讀出時序的 ADC image、drive admission 與到達時間缺口（部分已取代）](2026-11-21-ftf-legal-readout-timing.md)：時序邊界。舊 raw 同餘解調由[編譯拒絕](2026-11-21-raw-adc-word-reject.md)接替，[裝置時間配對](2026-11-21-ftf-readout-device-time-pairing.md)移除在途守門；具名 ADC image、純 drive DAC 另行宣告、整份範本無讀出脈衝時的 receiver-only 輸出都保留。
 - 2026-11-21 [FTF 讀出窗依裝置時間配對](2026-11-21-ftf-readout-device-time-pairing.md)：事件時序。當時將 ADC 觀察窗換到裝置時間，逐窗配對相交 block，取最後一個為 owner；跨投影仍用同一 owner 態，不切窗。
-- 2026-11-21 [同 owner 的讀出窗共用脈衝歷史](2026-11-21-shared-owner-readout-membership.md)：事件成員。Designer 代裁同點、同 ADC、同 owner block 的有場事件取各窗相交 block 的 pulse 聯集，不重判逐窗 owner；使用者未覆核。
+- 2026-11-21 [同 owner 的讀出窗共用脈衝歷史](2026-11-21-shared-owner-readout-membership.md)：事件成員。Designer 代裁同點、同 ADC、同 owner block 的有場事件取各窗相交 block 的 pulse 聯集，不重判逐窗 owner；後續依使用者的保留成本條件維持此做法。
 
 - 2026-11-21 [raw ADC 頻率字改成編譯時拒絕](2026-11-21-raw-adc-word-reject.md)：收窄編譯範圍。使用者改為拒絕窗首生效的無具名來源 raw 字，移除 DDS 同餘解調與選路。
 
@@ -65,76 +65,76 @@
 
 - 2026-11-20 [FTF cavity Stark 反轉：從報錯改成警告](2026-11-20-ftf-stark-inversion-warning.md)：警告與拒絕。相鄰態反轉後，微波驅動與 projective 讀出仍能按原模型算；使用者選警告模型超出適用範圍，不拒絕 Run。
 
-- 2026-11-19 [Evolution 輸出合法 density](2026-11-19-evolution-valid-density.md)：數值保證。純態經 DP5(4) 短段後最小特徵值為 −2.4e−6；engine 在 budget 內投影回合法 density，超出照數值失敗回報。
+- 2026-11-19 [Evolution 輸出合法 density](2026-11-19-evolution-valid-density.md)：數值保證。短列積分曾使純態的最小特徵值變負，當時改由 Engine 在預算內修正交給讀出的 density，不改內部 prefix。
 
-- 2026-11-18 [Full-drive gate 的 CPU 競品估價](2026-11-18-gate-direct-duration-price.md)：價格重校。原六組加上已量的 DRAG lab 窗重校 duration 端點，原 flat-top lab 連段仍未量測。
+- 2026-11-18 [Full-drive gate 比較直接 CPU 積分的估價](2026-11-18-gate-direct-duration-price.md)：價格重校。當時選定按列長估直接 CPU 積分，以決定是否建多 tone gate。第一版低估留出的 DRAG lab，重擬時改列訓練。新版未完成留出驗收，剩下的 flat-top lab 未量。
 
-- 2026-11-18 [成形脈衝的 fallback 共用與 prepare key 計數](2026-11-18-shaped-fallback-key-reuse.md)：公開診斷。Engine 計入已丟棄的 guard 產品，提前解析保留 timeline 內的 Sambe spectral 共用與跨 timeline 的 period table 共用。
+- 2026-11-18 [成形脈衝的 fallback 共用與 prepare key 建構次數](2026-11-18-shaped-fallback-key-reuse.md)：重用與診斷。當時提前解析 guard，讓不同 timeline 共用備援 period table，保留 timeline 內的 Sambe 共用；同一 key 重建也另計一次。
 
-- 2026-11-18 [移除 private replay](2026-11-18-remove-private-replay.md)：刪除或收窄。FTF 與 single-fluxonium 不再逐位重算；debug capture 記下 Engine 輸入、選路與每輪的有效設定。
+- 2026-11-18 [移除 private replay](2026-11-18-remove-private-replay.md)：介面退役。FTF 與 single 不再維持逐位重算和舊 archive 入口，除錯改讀當次 capture。
 
-- 2026-11-18 [短 `dop853` row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md)：公開診斷。`dop853` 保留原 family，公開 telemetry 分開計兩種 tableau 的實際端點；合成精度矩陣與真實 FTF 驗收分開。
+- 2026-11-18 [短 `dop853` row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md)：短列積分。當時讓符合條件的短列改用同一 family 的 DP5(4)，按實際採用的積分法分開計數；另以 FTF 批次量速度、以實際單點驗精度。
 
-- 2026-11-18 [`dop853` 的 OpenCL GPU backend](2026-11-18-ftf-gpu-dop853-backend.md)：新增執行後端。`dop853` 獨立 row 在有 FP64 OpenCL GPU 時成批交給 GPU，一條 timeline 一個 work-group，沒有 GPU 時逐位不變；replay 綁執行裝置，GUI 啟動在背景預編譯。
+- 2026-11-18 [`dop853` 的 OpenCL GPU backend](2026-11-18-ftf-gpu-dop853-backend.md)：執行後端。當時採可選 OpenCL 批次與 GUI 背景暖機，沒有合格裝置仍走原 CPU；後來[移除 private replay](2026-11-18-remove-private-replay.md)，綁裝置的除錯重算改讀 capture。
 
-- 2026-11-17 [Capture 的唯讀體檢與 typed metadata](2026-11-17-capture-inspection.md)：唯讀報告。共用 owner schema 讀逐輪實錄，以 capture_file 對行，條件差異只標記、不重算。
+- 2026-11-17 [Capture 的唯讀體檢與 typed metadata](2026-11-17-capture-inspection.md)：唯讀診斷。當時用 schema 擁有者的 reader 解 metadata，按檔名對回一次 acquire，指定的比對條件和實錄不符時只作標記，不重算。
 
-- 2026-11-17 [Capture 的發布與 acquire 關聯](2026-11-17-capture-publication.md)：公開寫出。Writer 共用 cache root，以原子 manifest 發布和 capture_file 關聯三個 environment 的同次 telemetry。
+- 2026-11-17 [Capture 的發布與 acquire 關聯](2026-11-17-capture-publication.md)：發布邊界。當時由 acquire 結束後原子發布一次 manifest，以已發布的檔名關聯 telemetry，編譯失敗也可發布含零筆演化紀錄的 manifest。
 
-- 2026-11-17 [Engine capture 的逐輪選路事件](2026-11-17-engine-capture-events.md)：公開錄製。每次 evolve 一個 ID，以既有凍結容器保存輸入，分開記 caller deferral、worker resolution 與 prefix 採用者。
+- 2026-11-17 [Engine capture 的逐輪選路事件](2026-11-17-engine-capture-events.md)：逐輪實錄。當時錄下 caller 延後選路、worker 接受或拒絕候選，以及共用 prefix 的代表執行，避免事後查詢冒充原路由。
 
-- 2026-11-16 [Acquire wall 的分組與未量測資料](2026-11-16-acquire-wall-analysis.md)：彙總契約。只按 complete 分組，四個 wall 俱為數字才計入耗時，所有有效行保留 family 統計。
-- 2026-11-16 [Single 與 six 的 acquire telemetry](2026-11-16-single-six-acquire-telemetry.md)：計時聚合。以 acquire 為寫入邊界，聚合各 source 與 projective span，直接沿用 binding 成敗。
-- 2026-11-16 [FTF acquire 的演化與讀出 wall](2026-11-16-ftf-layer-walls.md)：分層計時。每次 Engine 與 ADC 工作各自累積 wall，跨 round 與 continuation 加總，失敗段保留已耗時間。
+- 2026-11-16 [Acquire wall 的分組與未量測資料](2026-11-16-acquire-wall-analysis.md)：耗時彙總。當時按正常返回與否分組，四個 wall 值齊才納入耗時；失敗列未進入階段原填零，[11-22 改填 `null`](2026-11-22-stale-measured-numbers.md)。
+- 2026-11-16 [Single 與 six 的 acquire telemetry](2026-11-16-single-six-acquire-telemetry.md)：計時聚合。當時 single 和 six 以 acquire 為單位聚合各 source 與 projective span，沿用 binding 成敗。
+- 2026-11-16 [FTF acquire 的演化與讀出 wall](2026-11-16-ftf-layer-walls.md)：分層計時。當時 FTF 在 Engine 和 ADC 接縫累計各 round 與 continuation，拋錯也保留已耗時間。
 
-- 2026-11-16 [Acquire outcome 的作用域與編譯交接](2026-11-16-acquire-outcome-scope.md)：生命週期。Binding 以自身作用域判斷正常返回，mixin 只圈住 builder 計時，environment 接收同一結果物件。
+- 2026-11-16 [Acquire outcome 的作用域與編譯交接](2026-11-16-acquire-outcome-scope.md)：生命週期。當時由 binding 判定 acquire 是否正常返回，含編譯失敗；mixin 只量 builder 的編譯時間，environment 收同一 outcome。
 
-- 2026-11-16 [共用 acquire telemetry writer](2026-11-16-shared-acquire-telemetry.md)：資料契約。共用八欄必填 summary，writer 明列投影，FTF projection 只放 namespaced extras。
+- 2026-11-16 [共用 acquire telemetry writer](2026-11-16-shared-acquire-telemetry.md)：資料契約。原 FTF writer 移到共用層，當時明列八欄 summary，FTF 的 projection 統計放進 `extras`，不另設頂層欄位。
 
-- 2026-11-17 [DOP853 加速路線的證據與未驗項](2026-11-17-dop853-speed-route-summary.md)：路線比較。指定 Gaussian 批次的多 worker 有配對收益，取樣前導共享潛力未知，載波固定原型精度不合格，GPU 全 14 組比較延期未量。
+- 2026-11-17 [DOP853 加速路線的證據與未驗項](2026-11-17-dop853-speed-route-summary.md)：證據比較。當時只有指定 Gaussian 批次的多 worker 有合格配對數字，載波原型未過精度，前導共享與 GPU 收益未量。
 
-- 2026-11-18 [FTF 模擬的子空間約化：各做法的結果與結案](2026-11-18-ftf-subspace-reduction.md)：刪除或收窄。Engine 內自動約化沒有便宜又嚴格的逐點 guard，維度由使用者以 retained_levels 宣告；單 tone 掃描 24 態合格，雙 qubit X90 長序列各做法都不划算。
+- 2026-11-18 [FTF 模擬的子空間約化：各做法的結果與結案](2026-11-18-ftf-subspace-reduction.md)：已部分接替。原案不在 Engine 約化、由使用者固定維度；[同日後案](2026-11-18-ftf-dynamic-dimension.md)改為上限與 FTF runtime pilot，Engine 不變。
 
-- 2026-11-18 [FTF 動態維度：retained_levels 改為上限，每次 acquire 用 pilot 選維度](2026-11-18-ftf-dynamic-dimension.md)：預設行為改變。FTF runtime 以一條上限 pilot 讀 drop(k) 選維度，划算才驗算一次，Engine 不約化；F1 快 1.20 倍、雙 qubit 同時驅動快 2.49 倍。
+- 2026-11-18 [FTF 動態維度：以 `retained_levels` 為上限，用 pilot 選維度](2026-11-18-ftf-dynamic-dimension.md)：維度上限。接替[手動固定維度](2026-11-18-ftf-subspace-reduction.md)，當時 FTF 對合格 acquire 做一次上限 pilot，划算才驗算較小基底，未選中則照上限。
 
-- 2026-11-17 [DOP853 profile 場景的單列選取與 producer 接線](2026-11-17-dop853-profile-scenario-routing.md)：場景接線。Profile owner 先選名稱再建單一 Input，producer 附加宣告但不擴大 Pareto 預設選集，也不自動準備數值。
+- 2026-11-17 [DOP853 profile 場景的單列選取與 producer 接線](2026-11-17-dop853-profile-scenario-routing.md)：場景接線。當時 profile owner 先選名稱再建單一 Input，新增宣告不改 Pareto 預設，也不自動準備場景或參考解。
 
-- 2026-11-17 [Projective read 的輸出改成 Markov chain](2026-11-17-projection-markov-chain-readout.md)：資料格式。Single／six 輸出每點初始分佈與逐 read 轉移表，integrated 用逐態 flow counts，floor 改成逐點 identity 近似；FTF 不動，決策見 [ADR-0078](../adr/0078-evolution-module-boundary.md#projective-read-的-markov-chain-表示)。
+- 2026-11-17 [Projective read 的輸出改成 Markov chain](2026-11-17-projection-markov-chain-readout.md)：輸出表示。Single／six 當時以逐點 Markov chain 取代逐條枚舉投影結果路徑，採 identity floor 與逐態 flow counts；該案不改 FTF。
 
-- 2026-11-17 [共用清單的 Pareto 選集與明確新增場景](2026-11-17-pareto-selection-and-scene-append.md)：選取契約。Pareto 自持預設名稱，明確更新才新增列，reference producer 只讀解所選單列。
+- 2026-11-17 [共用清單的 Pareto 選集與明確新增場景](2026-11-17-pareto-selection-and-scene-append.md)：選取契約。當時 Pareto 自持預設名稱；明示更新才向共用場景清單附加一列，不改預設，reference producer 只解所選列。
 
-- 2026-11-16 [常數雙 tone 的 secular guard 與唯讀診斷](2026-11-16-constant-multitone-guard-diagnostic.md)：適用域收窄。Guard 與公開 query 共用最終 admission fact，固定證據不外推到日常 FTF 或價格。
-- 2026-11-15 [`common_frame` 的 coherent 門檻收窄與唯讀診斷](2026-11-15-common-frame-coherent-narrowing.md)：適用域收窄。只把既有 coherent 上限從 0.03 降到 0.0018，不加新指標；多拒絕的 5 個合成格與兩 tone 取樣列改由價格選 family。
+- 2026-11-16 [常數雙 tone 的 secular guard 與唯讀診斷](2026-11-16-constant-multitone-guard-diagnostic.md)：適用域收窄。當時以固定雙 tone 案例加上 secular guard，唯讀查詢共用判定；未驗日常 FTF 或選路價格。
+- 2026-11-15 [`common_frame` 收窄 coherent 門檻](2026-11-15-common-frame-coherent-narrowing.md)：適用域收窄。當時把 coherent 上限降到 0.0018，也適用兩 tone 取樣列；拒收後仍由價格選路。
 
 
-- 2026-11-16 [凍結場景改為共用快取，Git 只留名稱與 hash 清單](2026-11-16-frozen-scene-storage.md)：資料入庫。數值不入庫，每筆單筆 gzip，Git 只留兩份小清單，重建不符就停。
+- 2026-11-16 [凍結場景改存跨 worktree 快取（共用場景庫另有入庫例外）](2026-11-16-frozen-scene-storage.md)：資料入庫。數值當時全移到共用快取，後來 Pareto 共用特徵場景庫改為入庫。
 
-- 2026-11-16 [Exclusion estimator 退休](2026-11-16-exclusion-estimator-retirement.md)：刪除或收窄。退休沒有非測試 caller 的 helper，收窄 guard 的耗時影響改量實際改動。
+- 2026-11-16 [Exclusion estimator 退休](2026-11-16-exclusion-estimator-retirement.md)：介面退休。Estimator 無非測試呼叫者，因此移除；guard 的實際耗時差改量前後版本。
 
-- 2026-11-16 [量測樣本時間的值域與成對比值檢查](2026-11-16-measurement-sample-durations.md)：值域取捨。Owner 原樣記錄有限非負秒數，成對區塊比值要求兩側總和為正。
+- 2026-11-16 [樣本允許零秒，成對比值要求正總和](2026-11-16-measurement-sample-durations.md)：值域取捨。樣本保留有限非負秒數；成對統計另驗兩側總和為正。
 
-- 2026-11-16 [成對 Engine 計時的 process、身份與統計](2026-11-16-paired-engine-timing.md)：跨 process 計時。Warm 長駐、first/cold 每筆新 child，四項 telemetry 校準共用一個模式。
+- 2026-11-16 [成對 Engine 計時的 process、身份與統計](2026-11-16-paired-engine-timing.md)：跨 process 計時。當時 warm 保留 child，first／cold 每筆新開；校準兩側、兩鐘後才共同開 telemetry。
 
-- 2026-11-16 [共用模擬器計時與 reference 必填](2026-11-16-shared-simulator-measurement.md)：計時歸屬。Session、history 與 clock 共用 owner，consumer 保留 reference 與結果 schema，0 elapsed 原樣記錄。
+- 2026-11-16 [共用模擬器計時與 reference 必填](2026-11-16-shared-simulator-measurement.md)：計時歸屬。當時量表共用了 session 與時計管理，但保留 reference 檢查、結果與摘要。
 
-- 2026-11-16 [Family 量表改為整批 cache-only](2026-11-16-family-pareto-cache-only.md)：介面退休。Consumer 整批載入後才量測，check 不求解；公開接縫提供穩定的每筆 record 身份，存放已遷移到共用快取與小清單。
+- 2026-11-16 [Family 量表改為整批 cache-only](2026-11-16-family-pareto-cache-only.md)：介面退休。量表當時改為先讀齊參考解再量測；過渡用 manifest 後由共用清單接替。
 
-- 2026-11-16 [模擬器場景凍結與參考解數值交接](2026-11-16-frozen-simulator-inputs.md)：資料交接。場景 producer 自持控制與模型，通用 codec 保留既有 key，獨立 solver 留在 tests 側。
-- 2026-11-23 [Evolution 保留完整 collapse operators](2026-11-23-evolution-full-collapse-operators.md)：數值能力擴充。固定 H 的 CPU `dop853` 保留同一 jump 的相干轉移，不增加 FTF 專用介面。
-- 2026-11-23 [凍結數值升到 physical v2](2026-11-23-frozen-physical-v2.md)：資料格式版本。保留無 jump 身份，另設場景與 capture 根。不支援完整 jump 的 solver 不得在 cache miss 時發布參考解。
+- 2026-11-16 [模擬器場景凍結與參考解的數值交接（入庫方案已取代）](2026-11-16-frozen-simulator-inputs.md)：資料交接。保留場景 producer、codec 與參考 solver 的分工；數值入庫方案已由共用快取接替。
+- 2026-11-23 [Evolution 保留完整 collapse operators](2026-11-23-evolution-full-collapse-operators.md)：數值能力擴充。固定 H 的 CPU dop853 當時保留同一 jump 的相干轉移，不增加 FTF 專用入口。
+- 2026-11-23 [凍結數值升到 physical v2（已取代）](2026-11-23-frozen-physical-v2.md)：資料格式版本。當時以 physical v2 保存完整 jump 並隔離舊快取，後由 physical v3 接替。
 
-- 2026-11-14 [single_tone_rwa 以 endpoint kick 保留，guard 改用 κ2](2026-11-14-single-tone-rwa-kick.md)：保留或刪除。隨機相位序列從最大 1.07e-2 降到 ≤2e-3；價格計入 kick 延後，L、I 的預設選路暫時比 floquet_period 慢超過 10%。
+- 2026-11-14 [Single-tone RWA 以 endpoint kick 保留，guard 改用 κ₂](2026-11-14-single-tone-rwa-kick.md)：保留或刪除。當時用頭尾 kick 保留 RWA；調價延期，脈衝長度和雙 gate 間 idle 掃描仍比 floquet_period 慢。
 
-- 2026-11-16 [Floquet 的保留與價格重校](2026-11-16-floquet-kept-price.md)：保留或刪除。Committed 批次上 `floquet` 快 1.65–1.81 倍，保留並重校價格；三 family 排序等 `multitone_rwa` 修好。
-- 2026-11-16 [Floquet 的拒絕成本與單次 evolve 內的 frame 重用](2026-11-16-floquet-refusal-cost.md)：拒絕成本。既有拒絕條件提前，一次 evolve 內 exact-key frame 只建一次；不把拒絕機率算進價格，不跨 key 或跨 evolve 保留 frame，不做建 frame 前的 trace 下界。
+- 2026-11-16 [Floquet 的保留與價格重校](2026-11-16-floquet-kept-price.md)：保留或刪除。入庫批次曾顯示 Floquet 有勝出區間，當時保留並重校它與 DOP853 的價格，不改放行。
+- 2026-11-16 [Floquet 提前拒絕，單次 evolve 內重用 frame](2026-11-16-floquet-refusal-cost.md)：拒絕成本。當時提前既有拒絕條件並重用同次 evolve 的 frame，不改收拒、不跨呼叫快取。
 
-- 2026-11-15 [單段雙 tone benchmark 的量測邊界](2026-11-15-single-segment-benchmark-boundary.md)：量測邊界。專用 Engine factory 與既有 acquire 分開，模型與參考解仍由各自 owner 建立。
+- 2026-11-15 [單段雙 tone benchmark 的量測邊界](2026-11-15-single-segment-benchmark-boundary.md)：量測邊界。單段研究當時另建兩音同起同止的 Engine 輸入，不把 acquire 總時間當 kernel 成本。
 
-- 2026-11-21 [實驗 Run 牆鐘工具](2026-11-21-experiment-run-wall-time.md)：量測邊界。整個 Run 只用一支入庫工具記耗時，測試與 kernel 比較仍按層分開。
-- 2026-11-21 [牆鐘報表的 guide 與輸入](2026-11-21-wall-time-coverage.md)：宣告歸屬。Adapter 交付 guide 路徑；工具固定模擬輸入，只計 Run 到終態。
-- 2026-11-21 [牆鐘工具如何記錄 Run 失敗](2026-11-21-wall-time-run-failed.md)：失敗隔離。Controller 回報失敗時先寫列；idle 才續跑；exit status 區分未判定列與工具錯誤。
-- 2026-11-21 [牆鐘報表如何重建中斷列](2026-11-21-wall-time-interrupted-rows.md)：刪除或收窄。派送前 journal 不能證明 Run 耗時，重建不填秒數或下限。
-- 2026-11-22 [固定 FTF fixture 缺路由的十列](2026-11-22-wall-time-fixture-flux-routing.md)：量測邊界。固定 fixture 缺快磁通與共用 coil 的十列明示未量，不借示意係數或其他場景的 coil。
+- 2026-11-21 [實驗 Run 牆鐘工具（判定指標已更正）](2026-11-21-experiment-run-wall-time.md)：量測邊界。工具當時入庫並跑完整 Run；三分鐘指標更正為從 Run 取得的模擬器核心耗時。
+- 2026-11-21 [牆鐘報表的 guide 與輸入（全表稽核已取代）](2026-11-21-wall-time-coverage.md)：宣告歸屬。當時按 adapter 宣告核對 guide；後來手選場景的工具只核對場景引用，不再稽核整庫。
+- 2026-11-21 [牆鐘工具把 Run 失敗記成單列](2026-11-21-wall-time-run-failed.md)：失敗隔離。當時先保存 Controller 的 Run 失敗，再依 idle 決定是否續跑；未判定與工具錯誤分開。
+- 2026-11-21 [牆鐘報表不從中斷 journal 推算 Run 下限](2026-11-21-wall-time-interrupted-rows.md)：刪除或收窄。當時停止從派送前紀錄推估中斷列的 Run 下限；只有工具實際觀察到逾時才有 Run 下限。
+- 2026-11-22 [固定 FTF fixture 缺路由的十列（已取代）](2026-11-22-wall-time-fixture-flux-routing.md)：量測邊界。原 fixture 的十列曾因缺路由明示未量；手選場景後以更新輸入另驗派送，不等於完成計時。
 - 2026-11-23 [牆鐘工具量手選場景](2026-11-23-curated-wall-time-scenes.md)：資料與量測邊界。工具自備 FTF 設定與 point，按手選輸入跑現行實驗；十列派送驗收不要求完成 Run。
 - 2026-11-21 [模擬器核心耗時從完整 Run 讀取](2026-11-21-simulator-core-time.md)：量測指標。不凍結場景，從 Run 彙總模擬器四項耗時；掃描與逐次評估的 180 秒判定後改為按點。
 - 2026-11-23 [模擬器速度改按每格點](2026-11-23-simulator-speed-per-point.md)：量測指標。掃描與有 acquire 的逐次評估改按平均每點 0.1 秒；無軸 shots 保留 180 秒，縮減實測與外推分欄。

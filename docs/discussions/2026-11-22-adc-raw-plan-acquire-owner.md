@@ -19,13 +19,13 @@ basis:
 
 ## 結論
 
-2026-11-22，使用者選擇方案時把 owner 放在 acquire 內當作重點。Designer 決定由 FTF 與 standalone single-fluxonium 各自把 ADC owner 接入自己的 acquire session，使用者未覆核具體接法。這只放寬起初「只改 ADC」的位置限制。相同 seed 的逐位輸出、Stop 和 raw 發佈條件不變。[ADR-0078〈ADC raw plan 的 owner 與壽命〉](../adr/0078-evolution-module-boundary.md)記各環境的分工、建構時機以及 A→B→A 如何退役。
+2026-11-22，使用者選擇方案時把 owner 放在 acquire 內當作重點。Designer 決定由 FTF 與 standalone single-fluxonium 各自把 ADC owner 接入自己的 acquire session，使用者同日覆核接受。這只放寬起初「只改 ADC」的位置限制。相同 seed 的逐位輸出、Stop 和 raw 發佈條件不變。[ADR-0078〈ADC raw plan 的 owner 與壽命〉](../adr/0078-evolution-module-boundary.md)記各環境的分工、建構時機以及 A→B→A 如何退役。
 
 ## 為什麼 plan 不隨 raw source
 
 Auto 的 `IQ(order=3)` 需要逐 shot 資料，不能用 compact 的一階 sums 重建。當時每輪的 prepared inputs 相同，仍重算確定性 ADC plan。丟棄上一輪 raw source 不應讓新一輪失去命中，保留舊 source 也不應延長活的 plan。靠 source 引用交接可以只改 ADC，卻不能控制這個壽命。
 
-FTF 跨 acquire 的 preparation LRU 在入列時記大小，上限 4 MiB；standalone single 的 preparation 也能跨 acquire。將 plan 掛上去會延長壽命。提前建會令本來不取 raw 的輪也跑 solver，延後建則不反映在入列大小。通用 workspace 可在不同 prepared batch 的 ADC 輸入相等時重用，但要遷移 six 與直接 caller，另驗精確鍵與保留量。這些成本沒有跨 batch 收益證據支持。每輪重算不增加保留記憶體，卻不減少重工。
+FTF 跨 acquire 的 preparation LRU 在入列時記大小，上限 4 MiB；standalone single 的 preparation 也能跨 acquire。將 plan 掛上去會延長壽命。提前建會令本來不取 raw 的輪也跑 solver，延後建則不反映在入列大小。即使更新 LRU 的帳本，仍會讓 plan 活到 acquire 結束之後。通用 workspace 可在不同 prepared batch 的 ADC 輸入相等時重用，但要遷移 six 與直接 caller，另驗精確鍵與保留量。這些成本沒有跨 batch 收益證據支持。每輪重算不增加保留記憶體，卻不減少重工。
 
 ## 接線與退役
 
