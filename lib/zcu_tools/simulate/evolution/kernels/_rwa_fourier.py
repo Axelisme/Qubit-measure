@@ -9,9 +9,10 @@ or recovery here. Carrier order is preserved; each sign axis is (+1,-1).
 from typing import NamedTuple, overload
 
 import numpy as np
-from numba import njit
+from numba import njit, types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from ._dop853_data import Models
 
 # Calibrated on 128--512 ns Gaussian simultaneous gates in the 16-level
@@ -44,7 +45,59 @@ class RWACoefficients(NamedTuple):
     diagonal: NDArray[np.float64]
 
 
-@njit(nogil=True, cache=True)
+_RO_FLOAT_VECTOR = types.Array(types.float64, 1, "C", readonly=True)
+_RO_FLOAT_MATRIX = types.Array(types.float64, 2, "C", readonly=True)
+_RO_INT_VECTOR = types.Array(types.int64, 1, "C", readonly=True)
+_RO_COMPLEX_MATRIX = types.Array(types.complex128, 2, "C", readonly=True)
+_RO_COMPLEX_STACK = types.Array(types.complex128, 3, "C", readonly=True)
+
+GATE_COEFFICIENTS_TYPE = types.NamedTuple(
+    (_RO_COMPLEX_STACK, types.complex128[:, :, ::1], types.float64[:, ::1]),
+    RWACoefficients,
+)
+_PACKED_COEFFICIENTS = types.NamedTuple(
+    (_RO_COMPLEX_STACK, _RO_COMPLEX_STACK, _RO_FLOAT_MATRIX), RWACoefficients
+)
+_OMISSION_DATA = types.Tuple(
+    (
+        _RO_FLOAT_VECTOR,
+        types.complex128[:, :, :, ::1],
+        types.float64[::1],
+        types.boolean[:, :, :, ::1],
+    )
+)
+_OMISSION_PULSE = types.Tuple((types.float64[::1], types.float64))
+_SIGNED_TONE = types.UniTuple(types.int64, 2)
+RWA_MODELS_TYPE = types.NamedTuple(
+    (
+        _RO_FLOAT_MATRIX,  # energies
+        types.Array(types.float64, 3, "C", readonly=True),  # rates
+        types.Array(types.float64, 3, "C", readonly=True),  # decay
+        types.Array(types.complex128, 4, "C", readonly=True),  # x
+        types.Array(types.complex128, 4, "C", readonly=True),  # y
+        _RO_COMPLEX_STACK,  # basis
+        _RO_INT_VECTOR,  # ports
+        _RO_INT_VECTOR,  # jump_offsets
+        _RO_COMPLEX_STACK,  # jumps
+        _RO_COMPLEX_STACK,  # jumps_adjoint
+        _RO_COMPLEX_STACK,  # loss
+        _RO_INT_VECTOR,  # transfer_offsets
+        _RO_INT_VECTOR,  # transfer_target
+        _RO_INT_VECTOR,  # transfer_source
+        types.Array(types.complex128, 1, "C", readonly=True),  # transfer_coefficient
+    ),
+    Models,
+)
+
+
+@warmup_njit(
+    "(float64, float64[::1], GATE_COEFFICIENTS_TYPE, complex128[::1], Omitted(None))",
+    "(float64, float64[::1], GATE_COEFFICIENTS_TYPE, complex128[::1], none)",
+    "(float64, float64[::1], GATE_COEFFICIENTS_TYPE, complex128[::1], int64[:, ::1])",
+    "(float64, float64[::1], GATE_COEFFICIENTS_TYPE, complex128[::1], int64[::1, :])",
+    "(float64, _RO_FLOAT_VECTOR, _PACKED_COEFFICIENTS, complex128[::1], int64[:, ::1])",
+    nogil=True,
+)
 def interaction_hamiltonian(time, energies, coefficients, amplitudes, edges=None):
     """Assemble the joint RWA interaction Hamiltonian, in GHz.
 
@@ -96,7 +149,11 @@ def fourier_coefficient(
 ) -> NDArray[np.complex128]: ...
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128, complex128, int64)",
+    "(_RO_COMPLEX_MATRIX, _RO_COMPLEX_MATRIX, int64)",
+    nogil=True,
+)
 def fourier_coefficient(
     x: np.complex128 | NDArray[np.complex128],
     y: np.complex128 | NDArray[np.complex128],
@@ -112,7 +169,11 @@ def fourier_coefficient(
     return (x - sign * 1j * y) / 2
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_RO_FLOAT_VECTOR, _RO_COMPLEX_MATRIX, _RO_COMPLEX_MATRIX, float64, float64, bool[:, "
+    ":, ::1])",
+    nogil=True,
+)
 def kick_coefficients(
     energies: NDArray[np.float64],
     x: NDArray[np.complex128],
@@ -146,7 +207,11 @@ def kick_coefficients(
     return result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_RO_FLOAT_VECTOR, UniTuple(complex128[:, :, ::1], 2), float64[::1], float64[::1], "
+    "bool[:, :, :, ::1], float64)",
+    nogil=True,
+)
 def secular_accumulation(
     energies: NDArray[np.float64],
     quadratures: tuple[NDArray[np.complex128], NDArray[np.complex128]],
@@ -187,7 +252,11 @@ def secular_accumulation(
     return epsilon_dom**2 * omega_ret * duration_ns
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_RO_COMPLEX_STACK, float64)",
+    "(complex128[:, :, ::1], float64)",
+    nogil=True,
+)
 def endpoint_kick(
     coefficients: NDArray[np.complex128], phase: float
 ) -> NDArray[np.complex128]:
@@ -203,7 +272,7 @@ def endpoint_kick(
     return -1j * (coefficients[0] * positive + coefficients[1] * positive.conjugate())
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(complex128, float64, float64)", nogil=True)
 def _transfer_probability(coupling, detuning, duration):
     strength = (2 * abs(coupling)) ** 2
     if strength == 0:
@@ -211,7 +280,7 @@ def _transfer_probability(coupling, detuning, duration):
     return min(strength / (strength + detuning**2), strength * duration**2)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(_OMISSION_DATA, _SIGNED_TONE, _SIGNED_TONE, int64, int64)", nogil=True)
 def _two_step_coupling(data, first, second, i, k):
     # Sum intermediates for ONE ordered pair of signed Fourier carriers.
     energies, operators, frequencies, retained = data
@@ -232,7 +301,7 @@ def _two_step_coupling(data, first, second, i, k):
     return coupling
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(complex128, float64, float64, int64)", nogil=True)
 def _phase_estimate(coupling, detuning, duration, order):
     """Order 0: oscillating diagonal, 2: virtual shift, 4: corrected remainder."""
     strength = abs(coupling)
@@ -249,7 +318,11 @@ def _phase_estimate(coupling, detuning, duration, order):
     return 2 * np.pi * duration * min(strength, shift)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_OMISSION_DATA, _SIGNED_TONE, _SIGNED_TONE, float64, bool[:, :, :, ::1], float64)",
+    "(_OMISSION_DATA, _SIGNED_TONE, _SIGNED_TONE, float64, bool[:, :, :, ::1], none)",
+    nogil=True,
+)
 def _pair_probability(data, first, second, duration, additions, phase_limit):
     energies, _, frequencies, _ = data
     a, sa = first
@@ -304,7 +377,7 @@ def omission_probability(
     return probability
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(_RO_FLOAT_VECTOR, float64[::1])", nogil=True)
 def window_mask(
     energies: NDArray[np.float64], frequencies: NDArray[np.float64]
 ) -> NDArray[np.bool_]:
@@ -326,7 +399,10 @@ def window_mask(
     return retained
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_OMISSION_DATA, _SIGNED_TONE, _SIGNED_TONE, int64, int64, bool[:, :, :, ::1])",
+    nogil=True,
+)
 def _restore_paths(data, first, second, i, k, additions):
     # Restore one strongest missing path per channel and signed time order.
     # Recompute the complete omission estimate next round; no amplitude cutoff
@@ -358,7 +434,13 @@ def _restore_paths(data, first, second, i, k, additions):
         additions[b, 1 - sb, k, best] = True
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_RO_FLOAT_VECTOR, UniTuple(_RO_COMPLEX_STACK, 2), float64[::1], _OMISSION_PULSE, "
+    "bool[:, :, :, ::1], float64)",
+    "(_RO_FLOAT_VECTOR, UniTuple(_RO_COMPLEX_STACK, 2), float64[::1], _OMISSION_PULSE, "
+    "bool[:, :, :, ::1], none)",
+    nogil=True,
+)
 def omission_analysis(
     energies: NDArray[np.float64],
     quadratures: tuple[NDArray[np.complex128], NDArray[np.complex128]],
@@ -459,7 +541,11 @@ def omission_analysis(
     return maximum, phase_maximum, additions
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(RWA_MODELS_TYPE, int64[:, ::1], float64[:, ::1], int64[::1], none)",
+    "(RWA_MODELS_TYPE, int64[:, ::1], float64[:, ::1], int64[::1], bool[:, :, :, ::1])",
+    nogil=True,
+)
 def coefficients(
     models: Models,
     ports: NDArray[np.int64],
@@ -509,7 +595,7 @@ def coefficients(
     return positive, negative, diagonal
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(bool[:, :, :, ::1], UniTuple(_RO_COMPLEX_STACK, 2))", nogil=True)
 def retained_dimension(
     retained: NDArray[np.bool_],
     quadratures: tuple[NDArray[np.complex128], NDArray[np.complex128]],
