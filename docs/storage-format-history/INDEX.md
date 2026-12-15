@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-15 | `2e74266c4` | [Fluxdep spectrums v3](fluxdep-spectrums-v3.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=3`；`spectrums/` 下的 `source` attr | 共用 reader 只讀 v3；舊格式需先備份，再離線轉換。 |
 | 2026-12-14 | `e30a92ff9` | [舊匯入 run 目錄加上實驗名](2026-12-14-legacy-run-names.md) | `producer=zcu_tools offline historical import`；`groups/legacy` attrs `experiment`、`run_id` | 用 `migrations.rename_legacy_runs` 逐 entry 預覽與改名；保留完整 run_id 尾碼、檔案與匯入報告。 |
 | 2026-12-13 | `d6e60b274` | [四個讀出鏈實驗改存正規化 IQ 的總和](2026-12-13-readout-normalization.md)。欄位與格式不變。 | `sums`；`readout_chain_t1`、`readout_tune_freq`、`readout_tune_power`、`readout_tune_length` | 同版舊檔的和仍是原始擷取單位；讀取不辨識、不換算。 |
 | 2026-12-12 | `88500f9e3` | [T1 讀出鏈樣本紀錄的單側上限](2026-12-12-readout-chain-t1-sample-upper-limit.md)。點估計和上限分欄。 | `t1_upper95_us` | 舊列照讀，不補欄；缺少欄位的舊列不能靠它辨識單側上限。 |

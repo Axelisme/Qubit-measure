@@ -199,7 +199,7 @@ Fluxdep native 載入與 dispersive 投影共用此規則。
 
 - `fluxdep/`：Flux-Dependence Analysis 的選點、filtering、line selection、one-tone peak detection
   共用 kernel。`fluxdep/models.py` 擁有頻譜校正／點位資料、transition 型別與能譜到躍遷頻率的共用轉換；
-  `fluxdep/io.py` 讀寫 HDF5 頻譜集合；`fluxdep/search.py` 負責共用 database search。
+  `fluxdep/search.py` 負責共用 database search。分析工作檔由 [`resources.fluxdep_session_file`](../resources/fluxdep_session_file.py) 讀寫。
   診斷圖由 plotting 提供，顯示與 export workflow 由 notebook/GUI adapters 管理。
 - `dispersive/`：色散分析的前處理、electrical-delay refinement 與 auto-tune 數值核心；契約見 [dispersive README](dispersive/README.md)。
 - `fitting/`：擬合模型、shared/fixed fitting、singleshot 與 resonance fitting。契約見 [fitting README](fitting/README.md)。

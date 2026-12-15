@@ -1,0 +1,38 @@
+# Fluxdep spectrums v3
+
+**讀者：** operator、framework-dev。辨識 Fluxdep 分析工作檔，核對可交換的資料與舊檔升級規則。
+
+## 管轄與識別
+
+HDF5 根 attrs 為 `format=zcu.fluxdep-spectrums`、`version=3`。工作檔收錄譜及已發布的分析狀態，不是量測的 native `data.h5`。Notebook 和 GUI 共用 [`resources.fluxdep_session_file`](../../lib/zcu_tools/resources/fluxdep_session_file.py)。開檔只讀工作檔，不存取原始譜或搜尋資料庫。缺少必要群組的檔案不是空工作；未存任何譜的有效工作仍須有 `spectrums/`。
+
+## 每張譜
+
+`spectrums/` 下的譜群組按存檔順序編號，例如 `00_R38`、`01_R38`。若來源檔名為 `data.h5`，編號後用上一層目錄名；其餘用檔名。編號保持相同寬度。`source` attr 保存完整身分，群組名只是供人辨識。讀回的 mapping 依編號排序，以 `source` 為 key。
+
+| 位置 | 內容 |
+| --- | --- |
+| 譜群組 attrs | `source`、`spec_type`（`OneTone`／`TwoTone`）、`device`、`flux_jump`。跳變指向與前一張譜的分界，不代表已對齊。 |
+| `spectrum/` | `dev_values` 和 `freqs_ghz` 是一維座標，各自有 `unit` attr。`signals` 是複數陣列，依序為儀器值和頻率。存檔不排序、不補測或過濾訊號。 |
+| `alignment/` | `half`、`integer` 是原生單位線位置，`period` 是帶號且非零的每 Φ0 掃描儀器跨度。`unit` 對應掃描軸，選填 `source` 引用同份工作中獨立對齊的譜。 |
+| `points/` | 已發布點的 `dev_values` 和 `freqs_ghz`。缺群組代表未採點，兩個長度為零的陣列代表已採點但零點。不存可由對齊重算的 flux。 |
+| `device_snapshot/` | 各儀器一個 scalar dataset，attrs `device`、`unit` 記錄原名及單位。缺群組代表未記錄，空群組代表記錄中沒有數值儀器。 |
+| `onetone/` | 門檻 `threshold` attr 與掃描軸索引 `peak_indices` dataset。 |
+| `twotone/` | `mask` 是原生譜格點的 J3 布林選區。`signal/`、`source1/`、`source2/`、`source2/peaks/` 與 `merge/` 保存具名偵測參數。缺少選填參數 attr 時，讀為 `None`。 |
+| `region_mask` | 與原生譜格點同形狀的 J6 布林選區。True 保留該格，與 J3 選區分開。 |
+
+`spectrum/` 與譜群組的 `source`、`spec_type`、`device` 是必填項。其餘分析群組均可省略。只有 `points/` 不代表已對齊。
+
+## 整份工作的分析內容
+
+- `selection/` 可保存 `min_distance`，以及 `search_points/` 下成對的 `fluxs`、`freqs_ghz`。點雲是實際送進 Search 的座標，沒有折回一個 flux 週期，也不依現在的選區重算。
+- `search_settings/` 保存 `database` 路徑、GHz 的 `r_f` 和 `sample_f`（若有填）、`bounds/` 下的 EJ／EC／EL 各自上下限，以及 `transitions/` 下每種躍遷的整數能級對。可以先存設定再 Search。
+- `fit/` 保存 GHz 的 `EJ`、`EC`、`EL`，可加 `best_distance` 和 `quality/`。`quality/` 保存 `mean`、`outliers`、`outlier_threshold`；`per_transition/` 保留各躍遷的 `transition` 名稱、`points` 數、選填 `mean` 與 `max` 殘差。已保存的 fit 可以來自先前的輸入，不因目前設定或選區不同而丟棄。
+
+不存 Undo、目前頁面、縮放、筆刷工具或程序版本。檔案不含逐點搜尋歸屬、逐候選診斷或已移除的背景譜；要看完整診斷，需再 Search。
+
+## 寫入與升級
+
+Save 預設拒絕已存在的目的路徑。指定 `replace=True` 才用同目錄暫存檔原子替換；寫入失敗不修改原檔。單檔發佈不提供跨檔交易或掉電恢復。預設的無覆寫發佈需要檔案系統支援 hard link。
+
+[舊 spectrums v2](fluxdep-spectrums-v2.md) 和未標版的檔案不由 v3 reader 解碼，也不會在 Open 時修改。明確的離線升級先預覽，再備份原始檔並寫出 v3。保留舊群組名為 `source`，不猜原始路徑。只轉換舊檔能還原的譜、對齊、原生點與 metadata。v2 沒存譜種類時寫明 `TwoTone`；舊檔未記的 J3 偵測設定、J6 選區或 J4 分析不補做。處理既有專案時，未映射的資料仍留在 companion 檔。

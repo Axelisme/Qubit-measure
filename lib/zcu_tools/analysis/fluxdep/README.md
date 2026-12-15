@@ -4,7 +4,15 @@
 
 ## Quick start: fit a fluxonium spectrum in a script
 
-This example fits one OneTone scan. Run the blocks in order in one script. Repeat J1–J3 for each scan you want to combine. Supply the paths, device identity, line positions, peak threshold, transition choices, and GHz search bounds for your data. The example writes a spectrum checkpoint and a PNG. The last step writes to an existing `ResultEntry`; run it only after reviewing the fit and selecting the target component.
+Run the blocks in order in one script. Initialize the collection once, then repeat J1–J3 for each scan you want to combine. Move the save call after that loop so it writes all accumulated scans together. Supply the paths, device identity, line positions, peak threshold, transition choices, and GHz search bounds for your data. You can stop after saving the spectra and picks. The last step writes to an existing `ResultEntry`; run it only after reviewing the fit and selecting the target component.
+
+```python
+from zcu_tools.analysis.fluxdep.models import SpectrumResult
+from zcu_tools.resources.fluxdep_session_file import FluxdepSession
+
+session = FluxdepSession(spectrums={})
+spectrums: dict[str, SpectrumResult] = {}
+```
 
 Follow the linked functions to their docstrings for accepted inputs, error cases, and result fields.
 
@@ -17,7 +25,10 @@ from zcu_tools.analysis.fluxdep.native import project_labber_spectrum, project_n
 from zcu_tools.analysis.spectrum import drop_nan_traces, format_rawdata
 from zcu_tools.datafile import Container, read_spectrum_source
 
-source = read_spectrum_source(path)
+from pathlib import Path
+
+name = str(Path(path).expanduser().resolve())
+source = read_spectrum_source(name)
 native = (
     project_native_spectrum(source, variable="signals", device_axis="flux_dev")
     if isinstance(source, Container)
@@ -116,12 +127,19 @@ spectrum_type = "TwoTone"
 
 #### Write the checkpoint
 
-Combine the calibration and points into one [`SpectrumResult`](#per-spectrum-calibration) per scan. Here `name` identifies the scan and `device` identifies the instrument; both are strings. [`dump_spectrums`](#checkpoints) takes a path as `str` and a `dict[str, SpectrumResult]` and returns `None`.
+Add each scan under its full source path. `device` is the instrument name, not the file name. Keep the loaded arrays in the v3 session. Separately, build the [`SpectrumResult`](#per-spectrum-calibration) used by J4–J6 and export.
 
 ```python
-from zcu_tools.analysis.fluxdep.io import dump_spectrums
-from zcu_tools.analysis.fluxdep.models import SpectrumResult
+from zcu_tools.analysis.fluxdep.models import NativePoints
+from zcu_tools.resources.fluxdep_session_file import FluxdepAlignment, FluxdepSpectrum
 from zcu_tools.simulate import value2flux
+
+session.spectrums[name] = FluxdepSpectrum(
+    spec_type=spectrum_type, device=device, unit=native.unit,
+    dev_values=native.dev_values, freqs_ghz=native.freqs_mhz / 1e3, signals=native.signals,
+    alignment=FluxdepAlignment(half=alignment.flux_half, integer=alignment.flux_int, period=alignment.flux_period),
+    points=NativePoints(dev_values=point_devs, freqs=point_freqs_ghz),
+)
 
 period = alignment.flux_period
 origin = alignment.flux_half
@@ -143,8 +161,16 @@ aligned: SpectrumResult = {
         "freqs": point_freqs_ghz,
     },
 }
-spectrums = {name: aligned}
-dump_spectrums(checkpoint, spectrums)
+spectrums[name] = aligned
+```
+
+After adding all scans, write once. Open the file later without the original input files. Omit `alignment` or `points` when saving a step you have not done.
+
+```python
+from zcu_tools.resources.fluxdep_session_file import load_fluxdep_session, save_fluxdep_session
+
+save_fluxdep_session(checkpoint, session)  # checkpoint is a path string
+reopened = load_fluxdep_session(checkpoint)
 ```
 
 ### J4: Search the database
@@ -280,7 +306,7 @@ The same numerical rules serve scripts, Notebook, and Qt. Qt adapters translate 
 
 ## Checkpoints
 
-[`io.dump_spectrums` and `io.load_spectrums`](io.py) only write and read version 2 of the HDF5 spectrum collection. They preserve raw and point arrays. Each named group carries offset, signed period, device, and unit as attributes, with an optional `type` attribute and optional scalar/unit device snapshot. For an older file, run the explicit migration `python -m migrations.upgrade_spectrums`; see the [v2 format and restore rules](../../../../docs/storage-format-history/fluxdep-spectrums-v2.md). This collection is not the canonical [Experiment Data File](../../datafile/README.md).
+[`resources.fluxdep_session_file`](../../resources/fluxdep_session_file.py) reads and writes [spectrums v3](../../../../docs/storage-format-history/fluxdep-spectrums-v3.md). Build a `FluxdepSession` from arrays with or without analysis results. Open does not synthesize missing steps or open source files. Save refuses an existing path unless you pass `replace=True`. This analysis file is separate from the canonical [Experiment Data File](../../datafile/README.md).
 
 ## Database search
 
@@ -290,7 +316,7 @@ The result includes `transition_indices`, absolute GHz `residuals`, and an `outl
 
 Pass `SearchExecution(cancel_requested=...)` to supply a worker-safe predicate. A true result at a checkpoint raises `SearchCancelled` without a partial result. An in-flight HDF5 or Numba call can delay the checkpoint; there is no fixed delay guarantee. Separately, a `KeyboardInterrupt` during exact scanning can return the best candidate so far with a warning.
 
-[`gui.app.fluxdep.database.read_fluxdep_database_info`](../../gui/app/fluxdep/database.py) owns metadata reads. It returns parameter ranges and energy table dimensions without loading energy values. `gui.app.fluxdep.services.fit` uses it for input validation. The direct HDF5 operations in `analysis.fluxdep.search` and `analysis.fluxdep.io` remain boundary debt, not part of the generic datafile contract. See [ADR-0080〈獨立性〉](../../../../docs/adr/0080-datafile-generic-container.md#獨立性) and [ADR-0072〈模組定位〉](../../../../docs/adr/0072-module-boundaries.md#模組定位).
+[`gui.app.fluxdep.database.read_fluxdep_database_info`](../../gui/app/fluxdep/database.py) owns metadata reads. It returns parameter ranges and energy table dimensions without loading energy values. `gui.app.fluxdep.services.fit` uses it for input validation. The direct HDF5 operations for the numerical search database in `analysis.fluxdep.search` remain boundary debt, not part of the generic datafile contract. See [ADR-0080〈獨立性〉](../../../../docs/adr/0080-datafile-generic-container.md#獨立性) and [ADR-0072〈模組定位〉](../../../../docs/adr/0072-module-boundaries.md#模組定位).
 
 ## Transition and model inputs
 

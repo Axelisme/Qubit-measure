@@ -27,7 +27,7 @@ status: accepted
 | `plotting` | 具名 Figure、owner 更新機制、共用診斷圖 | 分析計算；lab 的 live 工具與格式 |
 | `simulate` | 數值模擬、通用數值輸入與參考解 codec | 讀取量測資料容器、裝置佈局或使用者環境參數；模型數值由 caller 提供 |
 | `simulators` | 白噪音與具體物理模型的 environment、共用組裝、讀出規劃與 warmup | 通用演化、ADC、bath、元件 Hamiltonian 等，這些留在 `simulate` |
-| `resources` | 實驗領域資料容器與 YAML、JSON、CSV I/O；waveform 資產命名、formula 語意與 NPZ 實體 I/O | 量測資料檔；program 執行機制；重複實作 waveform codec |
+| `resources` | 實驗領域資料容器與 YAML、JSON、CSV I/O；分析工作檔；waveform 資產命名、formula 語意與 NPZ 實體 I/O | 量測資料檔；program 執行機制；重複實作 waveform codec |
 | `core` | 共用無狀態型別與格式，例如 `core.waveform_format` 的樣本驗證、雜湊、NPZ 及 opaque JSON recipe codec | 檔案 I/O、formula 語意、GUI、資源 scope 或硬體 |
 | `cfg_model` | 配置 schema 與注入依賴契約；仍在原位置，見[共享核心](#共享核心-core-與-cfg_model) | 執行行為與 I/O |
 | `utils` | 無法歸入其他類別的工具 | 已有 owner 的能力 |
@@ -202,7 +202,7 @@ GUI 為 writeback 檢查有限值或整理摘要不算分析。發布前 `summar
 
 **例子。** `scripts/sync_data.py` 是獨立使用者入口，只把 checkout 交給 `utils.data_sync`。Rclone 傳輸不解讀量測資料格式或實驗容器，依[模組定位](#模組定位)由 lib 實作。C21 禁止 lib 反向依賴 scripts。
 
-Fluxdep spectrum collection 的 v1→v2 轉換是一次性離線遷移。操作員明確執行 `python -m migrations.upgrade_spectrums`。轉換和入口都在 `migrations/`，`scripts/` 不保留舊入口的 shim。Runtime reader 只讀目前版本（v2），不 import 遷移模組。
+舊 Fluxdep spectrum collection 先備份，再用離線工具轉成 v3。操作員明確執行 `python -m migrations.upgrade_spectrums`。轉換和入口都在 `migrations/`，`scripts/` 不保留舊入口的 shim。共用工作檔 reader 只讀 v3，不 import 遷移模組。
 
 **邊界。** `zcu_tools` 不 import `zcu_lab`；框架也不 import `simulators`，由 `framework-no-simulators` 檢查。`tools/` 對 lab 也只直接 import assembly，固定 Pareto 場景不 import lab。`migrations/` 可直接 import 舊資料所屬的實驗與元件。Tests 不依賴 `zcu_lab`、`scripts`、實驗流程或預設值。框架測試用最小合成 workflow／adapter，框架 UI 用 ComponentDriver。Review 檢查 import，必要時 grep，不暫移 lab 跑 pytest、不加 `ZCU_LAB` 環境變數或 import hook。
 
@@ -351,6 +351,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 **規則。** Fluxdep 與 dispersive 共用讀檔、光譜投影及 fluxonium 目標判斷。腳本使用同一套 helper，不必啟動 GUI。
 
 - `datafile.read_spectrum_source` 讀取 native source。`analysis.fluxdep.native` 將已讀取的 Container 或 Labber 資料投影成光譜。
+- `resources.fluxdep_session_file` 讀寫 [spectrums v3](../storage-format-history/fluxdep-spectrums-v3.md)。Notebook 和 GUI 共用分析工作檔，數值分析及結果型別留在 `analysis`，離線轉換留在 `migrations`。
 - `resources.entry` 擁有 `AliasTable` 及其有序 alias mapping 的契約，見 [ADR-0063〈Global 與 point alias 表〉](0063-persistence-ownership.md#global-與-point-alias-表)。Alias 表不組裝分析目標，也不判斷元件 kind。
 - `gui.app.analysis_project.core` 的 `fluxonium_components` 是框架唯一判斷 fluxonium kind 的地方。兩個 app 都只接受 fluxonium 類目標。
 - `gui.app.fluxdep.core` 擁有 `export_fluxdep_fit`、匯出 planner 與收據型別、`require_export_unit`，以及 `component_flux_context` 和 `ComponentFluxProvider`。Predictor 與 dispersive 的檔案格式仍由 `resources` 擁有。
@@ -371,6 +372,8 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 **依據。** 使用者 2026-10-20 裁定先建立 `gui.app.analysis_project` 作為共用過渡 owner。使用者 2026-10-23 裁定元件範圍。Native 光譜的舊分工由 advisor 於 2026-10-27 代裁，使用者當時未覆核。原始討論未入庫，見 Git `e9b408317`、`be108f5d2`、`257e8cc3a`。
 
 使用者 2026-12-12 裁定，取代 2026-10-27 由 `gui.app.analysis_project` 讀取 native source 的分工。使用者提出理由：「一致性與架構紀律很重要」。原始討論未入庫。
+
+使用者 2026-12-15 確認 spectrums v3 的 owner。原始討論未入庫。
 
 ### Device snapshot 標量的解讀 owner
 
