@@ -5,7 +5,7 @@ superseded_by: null
 related:
   - ../adr/0069-experiment-core-and-frontends.md
   - ../adr/0078-evolution-module-boundary.md
-  - ../adr/draft/simulation-environments.md
+  - ../adr/0097-simulation-environment.md
   - 2026-10-16-ftf-simulation-speedup.md
   - 2026-11-17-dop853-speed-route-summary.md
 basis:

@@ -43,4 +43,4 @@ Repo 依據為含 CPU DP5(4) 的 main `1ae244996` 與整合 `7b45c6a19`。正式
 
 F1 兩臂可辨識的 Joblib wall 約 14 ms，其中約 12–13 ms 是最後一個 job 完成後的 completion polling。診斷沒證實早先由 CPU 與 wall 推估的共同 50 ms 固定成本。Polling 影響所有多 worker evolve，這次未處理。驗算不過的分支只用合成 density 驗，未有真實場景觸發的證據。非 pilot 點和後續 DC 仍靠 pilot 代表，未發現超標但沒有逐點保證。
 
-查現行[維度選擇](../../lib/zcu_tools/simulators/ftf/environment/README.md#dimension-selection)、[telemetry 欄位](../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)與[重用邊界](../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)。[模擬環境草稿〈分段引擎與 debug capture〉](../adr/draft/simulation-environments.md)另記當時的分工。
+查現行[維度選擇](../../lib/zcu_tools/simulators/ftf/environment/README.md#dimension-selection)、[telemetry 欄位](../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)與[重用邊界](../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)。當時的分工記於舊 `docs/adr/draft/simulation-environments.md`〈分段引擎與 debug capture〉。現行診斷分工見 [ADR-0097〈Debug 接線〉](../adr/0097-simulation-environment.md#debug-接線)。

@@ -7,7 +7,7 @@ related:
   - lib/zcu_tools/program/v2/macro/__init__.py
   - lib/zcu_tools/program/v2/simulation/README.md
   - lib/zcu_tools/program/v2/ir/README.md
-  - docs/adr/draft/simulation-environments.md
+  - docs/adr/0083-program-macros-and-timelines.md
 basis:
   - "repo@c30bf2bbd；qick 0.2.436"
   - "可行性調查與兩個丟棄式原型為未入庫的工作檔（2026-10-29），結論與必要事實寫在正文"
@@ -133,4 +133,4 @@ tProc v2 的常數時間可用字面值，掃描時間只能用暫存器，須�
 
 主流程的掃描等待當時建議用原生 `delay_auto(sweep)`，免後續每個具名 timeline pulse 都要時間暫存器。作者指引與可能的 IR 優化尚待處理。B 階段 spec 還要定其餘 lowering、移除 block、整段進位與遷移差異報告。
 
-檔頭的兩個原型是最初的時間層與前端比較；後來另做第三、第四個原型。原型、調查及 A 階段的逐例輸出未入庫。原型和實作依據見各節；本文沒有記未入庫原型的精確執行 checkout。QICK 依據是 0.2.436 的 `asm_v2.py`，含 `Macro`、`TimedMacro`、`_make_asm` 的 preprocess／translate 順序、`AsmV2.extend_macros`。Repo 當時的原處是 `lib/zcu_tools/program/v2/` 下的 `modules/`、`macro/`、`ir/`、`simulation/`（`vector.py`、`timeline.py`、`frontend.py`）。查 10-14 的原裁定見 [模擬環境草稿〈Compiled frontend 與小介面依賴〉](../adr/draft/simulation-environments.md#compiled-frontend-與小介面依賴)。後續程式介面另見 [IR 時序分析](../../lib/zcu_tools/program/v2/ir/README.md#compiled-timing-analysis)與 [compiled request builder](../../lib/zcu_tools/program/v2/simulation/README.md#compiled-request-builder)，不供重做舊原型。
+檔頭的兩個原型是最初的時間層與前端比較；後來另做第三、第四個原型。原型、調查及 A 階段的逐例輸出未入庫。原型和實作依據見各節；本文沒有記未入庫原型的精確執行 checkout。QICK 依據是 0.2.436 的 `asm_v2.py`，含 `Macro`、`TimedMacro`、`_make_asm` 的 preprocess／translate 順序、`AsmV2.extend_macros`。Repo 當時的原處是 `lib/zcu_tools/program/v2/` 下的 `modules/`、`macro/`、`ir/`、`simulation/`（`vector.py`、`timeline.py`、`frontend.py`）。10-14 的原裁定在當時的 `docs/adr/draft/simulation-environments.md`〈Compiled frontend 與小介面依賴〉；現行的編譯接縫見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。後續程式介面另見 [IR 時序分析](../../lib/zcu_tools/program/v2/ir/README.md#compiled-timing-analysis)與 [compiled request builder](../../lib/zcu_tools/program/v2/simulation/README.md#compiled-request-builder)，不供重做舊原型。

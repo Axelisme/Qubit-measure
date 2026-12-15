@@ -76,9 +76,8 @@ checks while sampling and before handing the shots back. The
 [program adapter](../../../program/v2/simulation/README.md#numeric-contract-and-extension-points)
 handles publication and retains completed rounds on Stop.
 
-[ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md#ftf-stop-用合作式檢查點設計上-5-秒內)
-sets five seconds as the design target between checks under normal parameters,
-not a deadline or a gate. Waiting for startup warmup does not check Stop and
+[ADR-0097](../../../../../docs/adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)
+explains the five-second checkpoint design target and its scope. Waiting for startup warmup does not check Stop and
 can take longer with empty caches. Cold raw sampling can also exceed the target
 between the first event check and the first point-group check. A single-point
 sample does not establish Stop latency for larger sweeps or more nodes.

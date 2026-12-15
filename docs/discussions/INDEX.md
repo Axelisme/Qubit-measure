@@ -155,7 +155,7 @@
 
 - 2026-11-14 [Family 量表的單場景重量與摘要](2026-11-14-family-pareto-remeasurement.md)：資料入庫。參考解與完整結果留在共用本機儲存，每場景的一次量測摘要入庫；原單命令凍結流程後改為整批 cache-only。
 
-- 2026-10-13 [FTF 模擬量測環境與 preset 的早期選項（已取代）](2026-10-13-simulation-environment-ftf-preset.md)：原型。Conditional Ramsey 的 I/Q 支持繼續設計 FTF preset；草稿接替早期方案，查現行支援判準見 [ADR-0086](../adr/0086-simulator-charter.md)，各機制限制見[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)。
+- 2026-10-13 [FTF 模擬量測環境與 preset 的早期選項（已取代）](2026-10-13-simulation-environment-ftf-preset.md)：原型。Conditional Ramsey 的 I/Q 支持繼續設計 FTF preset；環境組裝由 [ADR-0097](../adr/0097-simulation-environment.md) 承接，現行支援判準見 [ADR-0086](../adr/0086-simulator-charter.md)，各機制限制見[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)。
 - 2026-10-15 [離線建庫與插值重用（已取代）](2026-10-15-offline-propagator-library.md)：重用。原擬離線建檔、runtime 載入插值，後改為 runtime 按需建立含耗散的分段傳播子。
 - 2026-10-16 [FTF 模擬加速：統計抽樣、分段分派與快取](2026-10-16-ftf-simulation-speedup.md)：演化與讀出。每點演化後統計抽樣，改用 runtime 分段分派和快取；同日用波次取代 ready queue。
 - 2026-10-17 [FTF 的 Dyson 分類成本與事後檢查](2026-10-17-ftf-dyson-guard-and-classification.md)：數值驗收。分類只做輕量判斷，apply 後偏差只記錄不重算；隔日由解析 B2 接替原分類提案。
@@ -314,15 +314,15 @@
 - 2026-12-02 [FAST-DRAG 起始波形怎麼設計與保存](2026-12-02-fast-drag-designer.md)：波形設計。獨立設計器聯合搜尋 I 權重與 Q 的導數係數，在設計載頻壓低列出的一光子窗；原先只存 raw，渲染密度另案裁定後改存公式。
 - 2026-11-30 [預設 hanger 的複數投影擬合](2026-11-30-onetone-hanger-projection.md)：數值選路。只在 `onetone/freq` 明選 hanger 且符合預設背景與自由 delay 條件時用投影擬合，共振估計與電延遲的寫回分開判斷。
 - 2026-11-22 [K-cycle chain 只留主擬合](2026-11-22-chain-joint-fit-only.md)：擬合診斷（已取代）。當時移除巢狀擬合，符合限定的失敗條件時，第一讀或投影缺席不丟主解；其後移除整套舊循環式實驗。
-- 2026-11-22 [Fast-flux 頻譜擬合失敗](2026-11-22-fastflux-distortion-fit-failure.md)：失敗語意。保留整次 Analyze 失敗，不用部分成功圖掩蓋不可辨識的掃描。
-- 2026-10-27 [T1/T2 over flux 量測策略：哪些機制有效](2026-10-27-coherence-strategy-levers.md)：自適應 flux 選點無增益，穩健 delay 取樣讓每條曲線的 σ 約為原來 0.73 倍。
-- 2026-10-29 [Heralding：取數層 post-selection，不做 FPGA active reset](2026-10-29-heralding-post-selection.md)：在 host 取數層依 herald 篩選再平均，不做 FPGA active reset，決策見 [ADR-0074](../adr/0074-flat-readout-module.md)。
-- 2026-10-30 [Readout 優化指標：用兩次讀出的一、二次矩算 SNR 與 QND](2026-10-30-readout-optimization-metrics.md)：兩次讀出的一、二次矩估 SNR 與 QND，先畫 Pareto 前緣由人選。
-- 2026-11-02 [Heralding：herald／signal 二階矩自校準的轉移矩陣與指標 C](2026-11-02-herald-transfer-matrix.md)：IQ 改二階特徵，從 herald 與 signal 的 36 個總和自校準，只用 C = 1 − tr J 分析，不需要 classifier。
-- 2026-11-03 [重複（A + readout）讀出鏈：效率、讀出 MIST 與三視角分解](2026-11-03-repeated-readout-chain.md)：重複讀出讓精度約隨 √N 提高，讀出 MIST 沿鏈累積限制 N；三視角分解遇讀出躍遷時沒有優勢。
-- 2026-11-03 [讀出鏈的 trace 不變量：低 SNR 下比較 A 變化的通用指標](2026-11-03-readout-chain-trace-invariant.md)：連續讀出鏈存 lag 0…L 共變異，每點以 tr(C₀⁻¹C_ℓ) 的非迭代等比擬合輸出 Â 與 λ̂，不需校準、態數、參考或門檻；多態分析只留給 MIST 類特殊需求。指標形式已由 [讀出鏈的資訊上限](2026-11-04-readout-chain-information-limits.md) 取代。
-- 2026-11-04 [讀出鏈的資訊上限：λ 指標、記錄層與分析層的損失、自校準](2026-11-04-readout-chain-information-limits.md)：顯示只畫 λ；讀出已知時讀出鏈在等時間下全面勝過 relax 實驗，存 lag 0…4 只損失 ≤ 18%，損失集中在分析層；改走全域兩態、兩通道的自校準估計。
-- 2026-12-01 [讀出鏈的可辨識性與絕對布居；舊 single-shot 資料的檢驗](2026-12-01-readout-chain-identifiability-singleshot-check.md)：物理研究。讀出不設限時只有特徵值類參數可辨識，p_th 要靠窗內速率固定之類的假設；`Q12_2D[5]--Q1` 的舊資料有約 3.5% 的 f 團，衰減也不是整窗等速，兩態模型不適用。後記：三態下以「讀出不流入 f」固定座標系，每點可辨識以熱平衡 f 為單位的 leakage；SNR 2 時每點獨立只能偵測 leakage。
+- 2026-11-22 [Fast-flux 頻譜擬合失敗](2026-11-22-fastflux-distortion-fit-failure.md)：失敗語意。一列的 IQ 值皆為有限數值、但擬合仍失敗時，整次 Analyze 失敗；掃描資料與 Live 圖照留。
+- 2026-10-27 [T1/T2 over flux：選 flux 的收益小，改 delay 取樣的收益較大](2026-10-27-coherence-strategy-levers.md)：量測設計。離線比較未量到自適應選點的增益；衰減時間估計誤差 50% 時，穩健 delay 下單曲線衰減時間估計的標準差是均勻取樣的 0.73 倍，使用者未採用穩健設計。
+- 2026-10-29 [Heralding：在 host 取數時後選，不做 FPGA active reset](2026-10-29-heralding-post-selection.md)：後選。選 host 篩 shot，不做 FPGA 回饋；後來[單類後選改由既有實驗的 `reset` 欄位設定](2026-11-20-herald-reset-shot-masks.md#結論)，仍是 host 篩 shot。
+- 2026-10-30 [Readout 優化：用兩次讀出分開估 SNR、QND 與 π 失效](2026-10-30-readout-optimization-metrics.md)：讀出優化。八分支的 IQ 矩分開估 SNR、狀態保持與中間 π 失效，先畫分離度和 QND 的 Pareto 前緣由人選。
+- 2026-11-02 [Herald 與 signal 的二階矩自校準：從聯合機率取 C](2026-11-02-herald-transfer-matrix.md)：讀出自校準。不經分類後選，用早晚兩次讀出的 36 個總和估早晚兩次狀態不同的機率 C，先不直接擬合轉移矩陣。
+- 2026-11-03 [重複讀出鏈：用參考鏈分離待測操作與讀出反作用](2026-11-03-repeated-readout-chain.md)：讀出鏈。交錯鏈與只讀出的參考鏈各存相隔 1、2 次讀出的二階乘積，用來分離讀出反作用並檢查漏態。
+- 2026-11-03 [白化 trace：用讀出鏈相對比較待測操作（已取代）](2026-11-03-readout-chain-trace-invariant.md)：相對指標。不另量參考鏈，以 lag trace 相對比較待測操作；[次日取代的是 trace 指標，不是參考鏈方案](2026-11-04-readout-chain-information-limits.md)。
+- 2026-11-04 [讀出鏈：顯示 λ，分析用完整 lag 矩陣與自校準](2026-11-04-readout-chain-information-limits.md)：資訊上限。逐點顯示只留 λ，等時間模擬指出將讀出視為未知及捨棄平均通道是主要的精度代價。
+- 2026-12-01 [讀出鏈能辨識哪些布居：共軛對稱與舊 single-shot 檢驗](2026-12-01-readout-chain-identifiability-singleshot-check.md)：可辨識性。讀出不設限時不能定絕對布居，舊資料也不支持整窗等速的兩態模型；三態若以不流入 f 的讀出作參考，可把漏態寫成相對於 K 目標 f 布居的比值；所測條件下逐點只能偵測，不能可靠量出大小。
 - 2026-11-15 [Two-qubit RB 的兩組都同時打單 qubit gates](2026-11-15-two-qubit-rb-simultaneous-gates.md)：並行排程。普通與heralded兩版的reference／interleaved都用每qubit時間線，在CZ共同同步，保留原frame與reset政策。
 - 2026-11-20 [Herald 改為 reset 模塊與逐 shot 遮罩](2026-11-20-herald-reset-shot-masks.md)：推翻放置選擇。Herald 改成既有 reset 欄位的模塊選項，取數層以逐 shot bool 遮罩篩選、所有下游統一收遮罩，tracker 改成顯式 reducer，FTF 沿用逐 shot 抽樣，決策見 [ADR-0074](../adr/0074-flat-readout-module.md#herald-reset-與逐-shot-遮罩)。
 - 2026-11-20 [只為共用參數保留獨立 heralded 實驗](2026-11-20-heralded-experiment-pruning.md)：刪除或收窄（superseded）。以共用參數限制獨立入口的判準已取代，reset 的單類篩選不變。

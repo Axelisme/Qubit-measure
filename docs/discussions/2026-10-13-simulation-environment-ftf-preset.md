@@ -1,9 +1,9 @@
 ---
 date: 2026-10-13
 status: superseded
-superseded_by: docs/adr/draft/simulation-environments.md
+superseded_by: docs/adr/0097-simulation-environment.md
 related:
-  - docs/adr/draft/simulation-environments.md
+  - docs/adr/0094-simulation-readout.md
   - docs/adr/0064-process-startup.md
   - docs/adr/0069-experiment-core-and-frontends.md
   - docs/adr/0072-module-boundaries.md
@@ -22,13 +22,13 @@ basis:
 
 離線原型在 fluxonium–transmon–fluxonium（FTF）聯合模型上，用帶雜訊的 I/Q 找回約 π 的 conditional Ramsey 相位。使用者把目標定為 two-qubit gate 量測能運作，不要求先把完整 density 誤差壓得很小，並提出讓 Python environment 搭配 FTF preset YAML 以方便調參。工作因而轉向 preset 欄位、第一版物理範圍和 acquire 介面。
 
-這個早期方案由[模擬環境草稿](../adr/draft/simulation-environments.md)中的固定投影、逐 round 環境捕捉與 ADC 訊號契約等後續設計接替。草稿不是所有模擬器的現行支援表；查支援範圍的判定及方法驗證門檻，見 [ADR-0086〈模擬器章程〉](../adr/0086-simulator-charter.md)；查已列出的機制及限制，見[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)。本篇的原型不是正式功能或效能驗收。
+這個早期方案已由後續設計接替：逐 round 環境捕捉見 [ADR-0097〈每輪輸入〉](../adr/0097-simulation-environment.md#每輪輸入)，固定投影與 ADC 訊號契約見 [ADR-0094](../adr/0094-simulation-readout.md) 的〈Projective chain〉及〈固定訊號契約與重現〉。現行支援範圍的判定見 [ADR-0086〈支援格與模擬器邊界〉](../adr/0086-simulator-charter.md#支援格與模擬器邊界)，方法驗證門檻見同篇〈用途與影響關〉及〈成本關與數值精度〉；查已列出的機制及限制，見[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)。本篇的原型不是正式功能或效能驗收。
 
 ## 要模擬的行為
 
 目標是讓 agent 接入真實量測前，能用既有 GUI／MCP 練習單 qubit、多 qubit、coupler 和 FTF two-qubit gate。結果必須對 pulse、裝置設定與讀出有物理反應，不只是曲線外觀合理。首個目標是 CZ 類量測，沒有預先指定 pulse 機制。模擬來源可追溯，真值可事後對照；使用者把評分、成功判準和知識接受制度排除在這次基礎設施之外，能查真值不表示要做訓練或評量。
 
-使用者提議第一版用 Python 腳本，不另做複雜 DSL。環境不只填固定 SimParams，可組合自己的實作並共用 eigensystem、propagator；GUI／MCP 生命週期仍由框架處理。Preset YAML 則讓 FTF 的常用模型真值、耗散、讀出、數值截斷、裝置初值可調，不另做 registry 或自動探索，也不把當次 program 的 gain、frequency、length 蓋掉。拓樸或新模型仍由 Python 組裝。[模擬環境草稿〈模型參數、裝置設定與量測輸入分開〉](../adr/draft/simulation-environments.md#模型參數裝置設定與量測輸入分開)可查後續分工。[ADR-0064〈Process startup〉](../adr/0064-process-startup.md)與 [ADR-0069〈顯式 cfg 與裝置環境〉](../adr/0069-experiment-core-and-frontends.md)說明框架邊界，當時擬議的固定啟動模式與隔離目標尚未實作。
+使用者提議第一版用 Python 腳本，不另做複雜 DSL。環境不只填固定 SimParams，可組合自己的實作並共用 eigensystem、propagator；GUI／MCP 生命週期仍由框架處理。Preset YAML 則讓 FTF 的常用模型真值、耗散、讀出、數值截斷、裝置初值可調，不另做 registry 或自動探索，也不把當次 program 的 gain、frequency、length 蓋掉。拓樸或新模型仍由 Python 組裝。[ADR-0097〈Python 是環境入口，preset 的 YAML 是參數〉](../adr/0097-simulation-environment.md#python-是環境入口preset-的-yaml-是參數)可查後續分工。[ADR-0064〈Process startup〉](../adr/0064-process-startup.md)與 [ADR-0069〈顯式 cfg 與裝置環境〉](../adr/0069-experiment-core-and-frontends.md)說明框架邊界，當時擬議的固定啟動模式與隔離目標尚未實作。
 
 相較於延續背景時間、漂移與量子態，使用者選擇每次 program acquire 捕捉所需參數並產生資料，跨 acquire 不延續量子態與演化歷史。這不是重設環境的 bias；純數值快取可保留，但不重用已抽好的 shots 或 noise。這時的跨 acquire 裁定沒有一併決定同次 acquire 的初態、reps、rounds 或 reset。對未支援操作以白雜訊、實機模式或舊值代替也未採用，否則設定失敗會看似正常量測。
 
