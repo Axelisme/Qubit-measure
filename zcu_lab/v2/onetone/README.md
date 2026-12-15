@@ -37,7 +37,7 @@ Mux 不走這套單 resonator 政策。若要查 group 沒有 readout slot 時�
 
 GUI 的 [`OneToneFreqAnalyzeParams`](freq/gui.py) 預設明選 `hm` 並開振幅斜率；Python 的 [`FreqExp.Options`](freq/core.py) 預設用 `auto` 並關振幅斜率。兩者都不擬合二次相位，並沿用[呼叫端選 pole 數、預設 One pole 的裁定](../../../docs/discussions/2026-12-04-onetone-two-pole-analysis.md#依據)。
 
-預填 delay seed 的接線在 [`zcu_lab.v2.onetone.freq.gui`](freq/gui.py)，校準欄位是 `$resonator.ext.edelay`。[Electrical delay seed](freq/guide.md#electrical-delay-seed)說明通道何時算相符和清空欄位的效果。切換 [Two poles 的擬合與判讀](freq/guide.md#fit-a-two-pole-mixture)不改 Run 或 cfg；[分析後的寫回](freq/guide.md#next-step)先列 Two poles 的提案限制，再列 One pole 何時能提議共振和 delay。
+GUI 的 `edelay` 是 seed，接線見 [`freq.gui._analyze_options`](freq/gui.py)，校準欄位是 `$resonator.ext.edelay`。Python 的 `FreqExp.Options` 用 `edelay_branch_seed` 給 seed；`edelay` 會固定 delay。[Electrical delay seed](freq/guide.md#electrical-delay-seed)說明通道何時算相符和清空欄位的效果。切換 [Two poles 的擬合與判讀](freq/guide.md#fit-a-two-pole-mixture)不改 Run 或 cfg；[分析後的寫回](freq/guide.md#next-step)先列 Two poles 的提案限制，再列 One pole 何時能提議共振和 delay。
 
 ## `freq` 的 Python 分析選項
 
