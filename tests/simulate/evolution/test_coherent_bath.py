@@ -440,6 +440,24 @@ def test_grouped_bath_transfers_coherence_across_gate_phases(family: str) -> Non
     )
 
 
+def test_single_tone_gate_reports_split_budget_refusal() -> None:
+    model, timeline = _gate_case("single_tone_gate")
+    pulse = timeline.tracks[0]
+    timeline = replace(
+        timeline, tracks=(replace(pulse, amplitude=pulse.amplitude * 1e-6),)
+    )
+    # Even almost without a drive, the two bath-linked coherences have
+    # different Bohr frequencies. A tight budget exposes the split limit.
+    with (
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+        pytest.raises(evolution.NoValidKernel, match="split budget"),
+    ):
+        routing.evolve(
+            engine, source, (timeline,), budget=1e-8, families=("single_tone_gate",)
+        )
+
+
 def test_period_table_guard_counts_transfer_between_detuned_coherences() -> None:
     # A very weak drive makes the old drive-only split score negligible.
     # Lab phases and transfer still fail to commute across the spectator jump.

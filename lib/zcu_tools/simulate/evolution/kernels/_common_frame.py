@@ -364,7 +364,7 @@ def adaptive(dynamics, control, rho, bath_bank):
 
     control is (start_ns, interval_ns, fixed_steps, row_duration_ns). bath_bank
     holds LabBathSteps for dyadic steps starting at base/2, with base <= 8 ns.
-    Grouped playback caps trials at base; independent playback allows 32*base.
+    Allow up to 32*base in either bath branch, subject to the measured defect.
     Returns the propagated density. After two consecutive minimum-step failures
     the remaining interval uses the fixed runner, without a local error claim.
     """

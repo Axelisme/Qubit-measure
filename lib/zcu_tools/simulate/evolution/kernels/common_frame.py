@@ -124,7 +124,7 @@ class CommonFrameAdmission:
     accepted: coherent sum <= 0.0018, bath <= 0.01, no denominator rejection.
     reason: 'accepted', 'denominator', 'coherent', or 'bath'. Dispatch
         must use an existing algorithm for every rejected row.
-    step_ns, steps: CF4 ceiling in ns and ceil(duration/step), at least one.
+    step_ns, steps: CF4 base step in ns and ceil(duration/step), at least one.
     eta: maximum absolute matrix row sum of peak-weighted SW generators.
     second, third, fourth: omitted order-2/3/4 channel integral indicators.
     tail: fifth-and-higher BCH norm tail, without oscillatory cancellation.
@@ -601,7 +601,8 @@ def _admission(
         gamma,
     )
     if transfer:
-        # Grouped trials never exceed this step; knot splitting only shortens it.
+        # Preserve the calibrated admission indicator at the base step. The
+        # playback controller separately tests the actual density at each trial.
         bath += duration * (duration / steps) ** 2 * split_defect
     # Sum positive factorial terms by recurrence, avoiding separate powers or
     # factorials overflowing on strong rejected rows. Large eta rejects early.
@@ -712,8 +713,8 @@ def _propagate_row(frame, args, control, rho, budget):
 
     Segment events already bound the row. Knot-free intervals with exactly equal
     base steps share a dyadic bath bank within this row only. Neither banks nor
-    accepted schedules survive the row. The base step never exceeds the admitted
-    fixed-step ceiling.
+    accepted schedules survive the row. The base step never exceeds the
+    admission's nominal step.
     """
     duration, steps = control
     _, _, offsets, times, _, counts = args
@@ -736,14 +737,14 @@ def _propagate_row(frame, args, control, rho, budget):
         # Do not merge nearby steps: the unchanged float defines the exact bank.
         if base not in bath_banks:
             first = bath.driven_half_step(frame.model, base / 4, duration, budget)
-            count = 2 if len(first.blocks.rows) else 7
+            # Both bath branches use the same dyadic trial grid.
             bath_banks[base] = (
                 first,
                 *(
                     bath.driven_half_step(
                         frame.model, base / 4 * 2**index, duration, budget
                     )
-                    for index in range(1, count)
+                    for index in range(1, 7)
                 ),
             )
         rho = adaptive(

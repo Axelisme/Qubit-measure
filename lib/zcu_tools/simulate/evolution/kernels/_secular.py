@@ -174,7 +174,7 @@ class SecularBathMap:
         """Return the single-tone gate segment proxy in ns⁻¹.
 
         Take the max of outgoing rate and total pair loss in this bath's
-        possibly shifted model. The transfer defect comes from split_rates.
+        possibly shifted model. This proxy does not include coherence transfer.
         """
         return float(
             max(
