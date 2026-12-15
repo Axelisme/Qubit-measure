@@ -7,7 +7,6 @@ related:
   - 2026-11-21-readout-template-window-margin.md
   - ../adr/0073-measure-form-derivation.md
   - ../adr/0083-program-macros-and-timelines.md
-  - ../../zcu_lab/v2/twotone/ro_optimize/rpi_length/guide.md
 basis:
   repo_commit: c45c98a2fb834eca834b213aff2ec4105b8c5d0c
   external_sources: none
@@ -17,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-21，使用者裁定 Rπ length 比照 [chain length 的固定長度差](2026-11-21-chain-length-fixed-margin.md)。每點 pulse 長度用 ADC window 加可編輯的 `length_margin`。Open／Reset 從擷取的讀出模組帶入差值，沒有模組才用範本。Cfg schema 從 3.0 升到 4.0，不轉換舊 cfg。
+2026-11-21，使用者認為 Rπ length 與 chain length 的問題相同，裁定比照 [chain length 的固定長度差](2026-11-21-chain-length-fixed-margin.md)。每點 pulse 長度用 ADC window 加可編輯的 `length_margin`。Open／Reset 從擷取的 `$resonator.module.readout` 帶入差值，沒有模組才用範本。[同日初值討論](2026-11-21-readout-timing-defaults.md)說明取不到長度就留空的行為。Cfg schema 從 3.0 升到 4.0，不轉換舊 cfg。
 
 ## 比較
 
@@ -27,6 +26,6 @@ basis:
 
 ## 不變的行為
 
-差值不會修正原模組的觸發時序。交替序列中從讀出到 π pulse 的等待仍從 RF pulse 結束起算，不另等 ADC 關窗，遵循 [ADR-0083 的 timeline 規則](../adr/0083-program-macros-and-timelines.md#timeline-只存結尾與-reference-分開)。Rπ sums 的形狀與分析契約沒有改。
+差值不會修正原模組的觸發時序。Rπ length 用固定 π pulse 和讀出 R 輪流播放，沒有 reset 或 relax delay。從 R 到 π 的等待仍從 RF pulse 結束起算，不另等 ADC 關窗，遵循 [ADR-0083 的 timeline 規則](../adr/0083-program-macros-and-timelines.md#timeline-只存結尾與-reference-分開)。既有 Rπ sums 與分析契約沒有改。
 
 當時的 Rπ length guide（`zcu_lab/v2/twotone/ro_optimize/rpi_length/guide.md`，basis commit 的檔案，現已刪除）記錄表單、序列和保存契約。原始任務工作檔未入庫。

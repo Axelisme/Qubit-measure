@@ -3,10 +3,10 @@ date: 2026-11-20
 status: active
 superseded_by: null
 related:
-  - zcu_lab/v2/two_qubit/rb/scheduling.py
-  - zcu_lab/v2/two_qubit/rb/sequence.py
+  - zcu_lab/v2/support/paired_rb_scheduling.py
+  - zcu_lab/v2/support/paired_rb_sequence.py
   - zcu_lab/v2/two_qubit/rb/guide.md
-  - zcu_lab/v2/two_qubit/rb/guide_heralded.md
+  - zcu_lab/v2/heralded/rb/guide.md
   - docs/discussions/2026-11-15-two-qubit-rb-simultaneous-gates.md
   - docs/adr/0083-program-macros-and-timelines.md
 basis:
@@ -23,7 +23,7 @@ basis:
 
 ## Reference 組為何較短
 
-使用者在看板上掃 depth 的跳轉示意碼時，注意到兩條時間線各自累計，可能跨 Clifford 重疊。[11-15 的改動](2026-11-15-two-qubit-rb-simultaneous-gates.md)保留每個 qubit 自己的次序，卻把 Clifford 攤平給 `emit_sequence`。例如 F1 上 Clifford k 最後一個 X90 可以和 F2 上 Clifford k+1 第一個 X90 同時播。
+使用者在看[板上掃 depth 的跳轉設計](2026-11-20-rb-depth-program.md)的示意碼時，注意到兩條時間線各自累計，可能跨 Clifford 重疊。[11-15 的改動](2026-11-15-two-qubit-rb-simultaneous-gates.md)讓每個 qubit 依自己的次序盡早開始，卻把 Clifford 攤平給 `emit_sequence`。例如 F1 上 Clifford k 最後一個 X90 可以和 F2 上 Clifford k+1 第一個 X90 同時播。
 
 Interleaved 組每個 random Clifford 後都有 CZ，CZ 已會 join 兩條線。若維持舊排法，reference 較短，IRB 就會把對齊造成的額外閒置也算作 CZ 誤差。使用者採用兩組都 join 的建議，讓下一個 Clifford 從兩條線較晚的結尾開始，不移動 reference。這沿用 [ADR-0083 的 fork／join 規則](../adr/0083-program-macros-and-timelines.md#forkjoin-與-repeat-邊界)，也符合 [Magesan 等人的 interleaved RB](https://doi.org/10.1103/PhysRevLett.109.080505)比較有無插入待測 gate 的目的。
 
@@ -44,4 +44,4 @@ Reference 組以下用 seed 2。每格是單一 shot body 的 FTF 編譯時長�
 
 ## 依據
 
-驗收工作檔未入庫。舊排程見 `95064aa80`。落地時 `05cfbb255` 的 `RBSequence.body_blocks` 與 `clifford_blocks` 保存 Clifford 邊界；名稱後來移除。攤平的 `body`、`gates`、隨機抽樣與分解結果當時不變。[共用排程](../../zcu_lab/v2/support/paired_rb_scheduling.py)與[序列產生器](../../zcu_lab/v2/support/paired_rb_sequence.py)是查播放與分塊的入口。[普通 RB 指南](../../zcu_lab/v2/two_qubit/rb/guide.md)和 [heralded RB 指南](../../zcu_lab/v2/heralded/rb/guide.md)說明播放順序與新舊資料的比較限制。
+驗收工作檔未入庫。舊排程見 `95064aa80`；沿用它的只有共用 `emit_sequence`，本次修改同一處。落地時 `05cfbb255` 的 `RBSequence.body_blocks` 與 `clifford_blocks` 保存 Clifford 邊界；名稱後來移除。攤平的 `body`、`gates`、隨機抽樣與分解結果當時不變。[共用排程](../../zcu_lab/v2/support/paired_rb_scheduling.py)與[序列產生器](../../zcu_lab/v2/support/paired_rb_sequence.py)是查播放與分塊的入口。[普通 RB 指南](../../zcu_lab/v2/two_qubit/rb/guide.md)和 [heralded RB 指南](../../zcu_lab/v2/heralded/rb/guide.md)說明各自的播放順序；這次改動的新舊資料限制見上文。

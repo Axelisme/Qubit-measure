@@ -3,7 +3,7 @@ date: 2026-11-20
 status: superseded
 superseded_by: 2026-11-24-heralded-family.md
 related:
-  - docs/adr/0074-flat-readout-module.md
+  - docs/adr/0093-acquisition-reduction-and-masks.md
   - docs/discussions/2026-11-20-herald-reset-shot-masks.md
   - docs/discussions/2026-11-15-two-qubit-rb-simultaneous-gates.md
   - zcu_lab/v2/two_qubit/guide.md
@@ -20,7 +20,7 @@ basis:
 
 ## 用 gg 和 ee 估的是不是同一個量
 
-一般 reset 可以在序列前只留 gg，九個獨立入口則還保存 81 類 herald × 終端聯合計數。使用者指出，有些分析關心 GE 的交換或保留在 GG／EE 的性質，可望用兩組共同擬合提高可信度。對其他實驗，一般 reset 就足夠。關鍵問題是兩組的準備誤差只改各自的幅度或偏移，還是也會改到想共用的參數。
+一般 reset 可以在序列前只留 gg，九個獨立入口則還保存 81 類 herald × 終端聯合計數。使用者指出，有些分析關心單激發態的交換或從 gg、ee 開始時的保留性質，可以用兩組共同擬合提高可信度。對其他實驗，一般 reset 就足夠。只有準備誤差不改共用參數、只改兩組各自的振幅或偏移時，才保留獨立入口。
 
 以下分析盤點使用 `c333da7d8`：
 
@@ -34,13 +34,13 @@ basis:
 | `conditional_spectroscopy` | 只用 gg 判讀校準。 |
 | `local_z` | 各自擬合，只用 gg 寫回；ee 斜率還包含每個 gate 的 conditional phase。 |
 
-因此，加入 Idle ZZ 會把被準備污染拉動的 ζ 當作共用參數；再加入 joint readout 則會把包含準備誤差的矩陣當作兩組等效。使用者選擇兩者都不加，並同意將保留條件寫入 ADR-0074。這改掉[同日原先保留九個入口的決定](2026-11-20-herald-reset-shot-masks.md)，沒有改 reset 的放置、取數遮罩或 [RB 的並行排程](2026-11-15-two-qubit-rb-simultaneous-gates.md)。
+因此，加入 Idle ZZ 會把被準備污染拉動的 ζ 當作共用參數；再加入 joint readout 則會把包含準備誤差的矩陣當作兩組等效。使用者選擇兩者都不加，並同意將保留條件寫入 ADR-0074。這改掉[同日原先保留九個入口的決定](2026-11-20-herald-reset-shot-masks.md)，先前沒有按分析是否用到條件資訊、兩組是否估同一個量逐一判斷。此案沒有改 reset 的放置、取數遮罩或 [RB 的並行排程](2026-11-15-two-qubit-rb-simultaneous-gates.md)。
 
 ## 對準備污染的數值核對
 
 ε 是各組 herald 後到序列開始時已不在所選態的比例，來源包括 herald 誤判和等待中的 T1 衰減，ee 的 ε 較大。
 
-理想 conditional phase gate 下，讓 ee 組的 σ 反號並對調名目 spectator 分支，與 gg 組的 σ 最大差為 4×10⁻¹⁶。加入準備污染，π 交點仍不動，163° 已有偏差。因此核對不支持整條曲線等效。表中是相位誤差。
+理想 conditional phase gate 下，讓 ee 組的對比訊號 σ 反號並對調名目 spectator 分支，與 gg 組的 σ 最大差為 4×10⁻¹⁶。加入準備污染，π 交點仍不動，163° 已有偏差。因此核對不支持整條曲線等效。表中是相位誤差。
 
 | 真實 conditional phase | ε = 2% | ε = 5% | ε = 10% |
 | --- | ---: | ---: | ---: |

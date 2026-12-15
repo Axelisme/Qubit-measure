@@ -3,7 +3,7 @@ date: 2026-11-24
 status: active
 superseded_by: null
 related:
-  - docs/adr/0074-flat-readout-module.md
+  - docs/adr/0093-acquisition-reduction-and-masks.md
   - docs/adr/0072-module-boundaries.md
   - docs/discussions/2026-11-20-heralded-experiment-pruning.md
   - docs/discussions/2026-11-23-heralded-conditional-spectroscopy.md
@@ -24,7 +24,7 @@ basis:
 
 [11-20 的門檻](2026-11-20-heralded-experiment-pruning.md)只為共用參數保留獨立入口，但[條件頻譜](2026-11-23-heralded-conditional-spectroscopy.md)要分四類觀察，不估共用參數。RB 及 conditional phase 雖然已保存 ge、eg，原本也只有 gg、ee 進共同估計。
 
-有人把「都存」理解成在普通 reset 加全留模式。使用者說：「如果是 reset herdering 的话，那就是真的就是只留一种。如果你想要全部保留，或是保留一种以上的，请独立的分化实验。」普通入口只篩初態，無須看見 herald 讀取或改 Result；獨立入口則需要比較其他類別。[逐 shot 遮罩的取數分工](2026-11-20-herald-reset-shot-masks.md)沒有改。
+有人把「都存」理解成在普通 reset 加全留模式。使用者澄清，herald reset 只留一類，要保留多類就開獨立實驗。普通入口只篩初態，不新增可見 herald 選項，不讓實驗看到 herald 讀取，也不改 Result；獨立入口則需要比較其他類別。[逐 shot 遮罩的取數分工](2026-11-20-herald-reset-shot-masks.md)沒有改。
 
 保留各 `_heralded` 後綴不會形成家族；在 `two_qubit` 下開子選單則仍把兩類入口放在同一家族。只移選單也會讓 registry key 與程式目錄不一致。使用者選擇兩者一起搬，理由是表單結構與實際結構對應較好維護，也同意 key 不隱藏分組目錄。本次沒改其他家族的 key。遵循 [Native tag 與 adapter 的分工](../adr/0069-experiment-core-and-frontends.md#experiment-tag-與-adapter)：搬移只改開啟位置，舊結果若 schema 相同就從新入口載入，不另增 reader 或改原 tag。各 Form 仍依 [ADR-0073](../adr/0073-measure-form-derivation.md)自行選來源與初值。
 
@@ -32,7 +32,7 @@ basis:
 
 使用者同意分批新增五個入口，沒有為整個家族指定同一分析算法。下列取捨由各實驗決定，數值工具依 [ADR-0085 的責任分工](../adr/0085-numerical-fitting-owners.md#實驗保留的責任)不替 leaf 決定類別對齊、缺類資格、圖或寫回。
 
-- **RB 與 conditional phase。** 保留[逐點計數權重與分組診斷](2026-11-23-heralded-pooled-display.md)，把主圖從兩類擴成四類，不另擬合合併點。兩個共同擬合若缺類，就保留觀測和原因，不以 gg-only 或部分擬合冒作四類主估計；否則每次估計所用的類別不同。這項缺類處理由 designer 代裁，使用者未覆核。
+- **RB 與 conditional phase。** 保留[逐點計數權重與分組診斷](2026-11-23-heralded-pooled-display.md)，把主圖從兩類擴成四類，不另擬合合併點。兩個共同擬合若缺類，就保留觀測和原因，不以 gg-only 或部分擬合冒作四類主估計；因為缺一類時主估計的組成就變了。這項缺類處理由 designer 代裁，使用者未覆核。
 - **CZ amplitude。** 另外比較旁觀回返，旁觀類不進首週擬合。只在 CZ 前補碼再於讀出後反標籤，會將 herald gg 改成看 terminal ee，和普通實驗的終端定義不同。兩葉各做一份擬合會重複權重、完整前綴與拒絕條件；搬進 lib 又會將這個 Lab 校準條件變成沒有其他 caller 的通用介面。Designer 代裁放在 [`support/cz_return.py`](../../zcu_lab/v2/support/cz_return.py)，使用者未覆核。
 - **CZ optimize。** 四類計固定深度的回返分數，不從單一深度估衰減。Designer 代裁不將缺類當零、不只平均可用類，也不按可用 seed 改類別權重，否則候選分數不能公平比較。每個候選不跑多深度 RB，以免改 CMA 損失、增加取數並與獨立 RB 驗收重疊。使用者未覆核。
 - **Chevron。** 目標與三條旁觀回返分開畫，只擬合 herald ee 的目標。Designer 代裁不仿 CZ amplitude 在 drive 前後都加雙 Xπ，以免增加脈衝與等待；也不省末端 contrast，否則目標會改看 terminal ee。使用者未覆核。
@@ -46,6 +46,6 @@ basis:
 
 ## 依據與尚未量到的事
 
-落地狀態見 `288738e803b85b6ab53232eaed449c4e279aa8ab`；原始架構與分析比較工作檔未入庫。相同合成 counts 可以核對普通入口與 heralded 切片的數值，不能證明實機準備或採集等效。本文沒有記正常工作量的缺類率，也沒有 RB 的 seed CI 因重抽樣不穩而缺席的頻率。
+落地狀態見 `288738e803b85b6ab53232eaed449c4e279aa8ab`；原始架構與分析比較工作檔未入庫。相同合成 counts 可以核對普通入口與 heralded 切片的數值，不能證明實機準備或採集等效。當時沒有量到正常工作量的缺類率，也沒有量 RB 的 seed CI 因重抽樣不穩而缺席的頻率。
 
 固定量表只換三列 `adapter`，不改 `scene_id` 和 overrides；舊報表保留原名。兩個既有 recipe 改名，沒加 spectroscopy recipe；[recipes guide](../../zcu_lab/recipes/two-qubit-guide.md)列操作名。

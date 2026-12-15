@@ -3,7 +3,7 @@ date: 2026-11-20
 status: active
 superseded_by: null
 related:
-  - docs/adr/0074-flat-readout-module.md
+  - docs/adr/0093-acquisition-reduction-and-masks.md
   - docs/adr/0083-program-macros-and-timelines.md
   - lib/zcu_tools/program/README.md
   - lib/zcu_tools/program/acquisition.py
@@ -34,18 +34,18 @@ basis:
 
 一般與 mux readout 用不同的模塊型別，`keep` 各有固定形狀，避免同一型別依 readout 做條件式驗證。Mux 的 tone 位置改用加引號的 YAML 鍵，因為 library 為 JSON 相容性只收字串 mapping key，而整數鍵在模塊驗證前就會被拒絕。改用與 tones 對齊的 list，tone 多時難數；只為此欄位在 storage 轉鍵，會讓通用儲存層認得模塊的特例。使用者選擇引號的做法。
 
-使用者指出 readout 已有等待欄位，所以 herald 沿用 `pre_delay`、`post_delay`，不另加一份。Herald 必須和終端共用 readout 宣告；若由 reset 自動從實驗抓終端 readout，所有 reset 介面都得增加一個參數。使用者也指出可在 herald 前用一般的 qubit 或 one-tone pulse 穩定 g/e 布居，故選擇只放一個 `prepare`，不叫 `pre_reset`，也不先做清單。[Herald resets](../../lib/zcu_tools/program/v2/modules/README.md#herald-resets)記兩個型別的 readout、`keep` 及準備設定。分類器仍跟著 readout，不另存。
+使用者指出 readout 已有等待欄位，所以 herald 沿用 `pre_delay`、`post_delay`，不另加一份。Herald 必須和終端共用 readout 宣告；若由 reset 自動從實驗抓終端 readout，所有 reset 介面都得增加一個參數。使用者也指出可在 herald 前用一般的 qubit 或 one-tone pulse 穩定 g/e 布居，故欄位改叫 `prepare`，不叫 `pre_reset`。當時想不到多個準備的場景，只收一個，需要時再改成清單。普通 RB 先接 herald、`prepare` 先收一項，都避免替還沒有的使用者擴充介面。[Herald resets](../../lib/zcu_tools/program/v2/modules/README.md#herald-resets)記兩個型別的 readout、`keep` 及準備設定。分類器仍跟著 readout，不另存。
 
 ## 為什麼每一層都收到同一張遮罩
 
 第一版建議讓 processor 逐點只收留下的 shot、平均和 tracker 則用權重。使用者不要兩套作法，要求 Program 的通用取數層提供遮罩，而不是只有某個模塊懂權重。把拒絕的 IQ 值先寫成 0 再交給消費者，會讓矩、分群和直方圖在 IQ 原點多一團。
 
-使用者要求支援多個來源，依註冊順序合併，只需 0／1。Agent 選 bool，因為不可能出現 2，可直接做 AND，且乘 IQ 時會自動轉型。沒有 float64 權重的需求，int 則還需驗值。每個 ro ch 的 raw buffer 有自己的讀取數，形狀為 `(points, reps, reads_ch, 2)`。前兩軸是共同的 program 迴圈；mux 的各 tone 各占一個 ro ch。使用者選 per-shot `(points, reps)` 遮罩，對所有 ch 廣播，而不是每個 ch 一張或先預留 dict 介面。當時沒有各 tone 獨立 herald 的需求；要支援這種做法，每個 consumer 都要選遮罩，reducer 簽名也得改。對獨立的 qubits 做共同 herald 時，接受率是各顆接受率的乘積。
+使用者要求支援多個來源，依註冊順序合併，只需 0／1。Agent 選 bool，因為不可能出現 2，可直接做 AND，且乘 IQ 時會自動轉型。沒有 float64 權重的需求，int 則還需驗值。每個 ro ch 的 raw buffer 有自己的讀取數，形狀為 `(points, reps, reads_ch, 2)`。前兩軸是共同的 program 迴圈；mux 的各 tone 各占一個 ro ch。使用者選 per-shot `(points, reps)` 遮罩，對所有 ch 廣播，而不是每個 ch 一張。當時沒有各 tone 獨立 herald 的需求；若只產生聯合遮罩卻預留 per-channel dict，每個 consumer 仍得先支援 dict。若真的需要各 tone 獨立 herald，每個 consumer 都要選遮罩，reducer 簽名也得改。對獨立的 qubits 做共同 herald 時，接受率是各顆接受率的乘積。
 
 取數分三種結果，不混用分母：
 
-- **普通平均。** `Σ m·x / N`，N 是 reps 乘已完成 rounds。被拒絕的 shot 在積分長度正規化和扣 IQ offset 之後才乘上 0，否則原始積分若先記 0，扣 offset 後會變成 −offset。使用者同意暫不另外保存接受率，普通平均保留它對幅度的影響；除以保留數會改變這個意義。
-- **分類計數。** 只計留下的 shot；機率的分母是通過的計數總和，而不是 reps × rounds。例如 gg herald 後的 RB joint00 存活率，是兩個 tone 都 herald g 時的條件比例。接受率另可用計數總和除以 reps × rounds 求得。當初判定完整性的規則要求每輪都跑完，不要求計數總和等於 reps × rounds；後記記錄落地後對已完成 rounds 的處理。使用者先只改普通 RB 的分析，其他五個普通分析尚收不到遮罩，當時修改沒有行為差異。
+- **普通平均。** `Σ m·x / N`，N 是 reps 乘已完成 rounds。被拒絕的 shot 在積分長度正規化和扣 IQ offset 之後才乘上 0，否則原始積分若先記 0，扣 offset 後會變成 −offset。使用者指出掃 flux 本來就會正規化，要求普通平均仍可分析出接受率，暫不另存；除以保留數會改變這個意義。
+- **分類計數。** 只計留下的 shot；機率的分母是通過的計數總和，而不是 reps × rounds。例如 gg herald 後的 RB joint00 存活率，是兩個 tone 都 herald g 時的條件比例。接受率另可用計數總和除以 reps × rounds 求得。舊 two-qubit 分析要求計數總和等於 reps × rounds，會把篩過的點誤判為不完整。若用同一總發數當分母，比例會包含接受率，也得改現有分析的分母。當時改為以每輪都跑完判定完整性，不要求計數總和等於總發數；後記記錄落地後對已完成 rounds 的處理。使用者先只改普通 RB 的分析，其他五個普通分析尚收不到遮罩，當時修改沒有行為差異。
 - **Shots。** 由 `ShotResult` 交回可見讀取的原始積分 IQ 和遮罩，實驗自行決定怎麼用。刪除會讓每點的陣列長度不同，補足會讓框架替實驗丟棄與重跑，取數時間不固定。把原始樣本改成 0 或 NaN 又會破壞直方圖、classifier 擬合或普通平均。
 
 有來源時，硬體 trigger 仍包括 herald；取數先讓遮罩來源消耗 herald 讀取，再在剩下的邏輯讀取上解析 label 和索引。如此 converter 與 `shot_sums` 不必為 herald 改索引。無來源時輸出逐位元不變。使用者覆核了兩個補充邊界：某 ADC 的所有讀取都被消耗時，平均、reducer、shots 都省略該 ADC，否則單 ADC 的預設 converter 會因欄數改變而報錯；有遮罩來源時，`run_acquire` 入口拒絕 QICK 原生 `threshold`，因為當時沒有 host 仿做 threshold 的需求，RB 也不走那條路。Decimated 只有時間軌跡，不能依逐 shot 積分值分類。掃 herald readout 的參數也不支援，classifier 只有一組校準。[Registered shot masks](../../lib/zcu_tools/program/README.md#registered-shot-masks)說明索引、形狀及拒絕條件。
@@ -58,7 +58,7 @@ basis:
 
 ## 為什麼撤回 FTF 的統計快路徑
 
-使用者擔心逐 shot 模擬太慢，要求評估能否用統計抽樣。原案仍按 projective outcome 分支演化一次，每分支以無雜訊 IQ μ_c 和接收 covariance Σ 表示，分支數 n_c 用 multinomial，保留數 k_c 用 `Binomial(n_c, p_c)`，其中 p_c 是高斯落入保留區的機率。終端 IQ 總和則用 `k_c·μ_c` 加 covariance 為 `k_c·Σ` 的雜訊，分類再抽 multinomial，二、三階分量用 CLT 近似。無遮罩的 `shot_sums` 用 p_c = 1 共用路徑，不只讓遮罩分支跑快路徑；其他 reducer 和 shots 仍收抽樣樣本。這個方案的成本與 reps 無關，但模型不夠準，而且演化本來就不是每個 shot 重算。
+使用者擔心逐 shot 模擬太慢，起初要求改用統計手段產生等效資料。原案仍按 projective outcome 分支演化一次，逐點使用模擬已算出的各分支無雜訊 IQ μ_c 和接收 covariance Σ，落在分支 c 的 shot 數 n_c 用 multinomial，保留數 k_c 用 `Binomial(n_c, p_c)`，其中 p_c 是高斯落入保留區的機率。終端 IQ 總和則用 `k_c·μ_c` 加 covariance 為 `k_c·Σ` 的常態雜訊，分類再抽 multinomial，二、三階分量用 CLT 近似。無遮罩的 `shot_sums` 用 p_c = 1 共用路徑，不只讓遮罩分支跑快路徑；其他 reducer 和 shots 仍收抽樣樣本。這個方案的成本與 reps 無關，但模型不夠準，而且演化本來就不是每個 shot 重算。
 
 兩組 FTF 數字來自 `f0b01de4d` 加未提交的路由改動，物理參數沿用未修改的 `zcu_lab/simulation_envs/FTF/default.yaml`。量測程式和原始記錄未入庫。
 
@@ -94,4 +94,4 @@ basis:
 
 2026-11-20 落地審查除了更動 `start(points)`，也讓 module 在 body 組好後以通用 hook 註冊來源，Program 不辨識 herald 型別。普通 RB 用 mux 終端讀出，cfg 驗證只接受 `reset/mux_herald`，拒絕 `reset/herald`。[普通 RB 指南](../../zcu_lab/v2/two_qubit/rb/guide.md#before-run)說明入口要用的讀出與 reset。
 
-使用者同日[先收窄獨立入口](2026-11-20-heralded-experiment-pruning.md)，只留 RB 與 conditional phase，其餘七個用普通入口的 mux reset。分析只看已完成 rounds 的計數，不要求跑完所有指定 rounds。後續其他普通 two-qubit 分析與 CZ optimize 若接上 herald，也須改用保留計數作分母，按已完成 rounds 判讀。11-24 又[設立多類 heralded 家族](2026-11-24-heralded-family.md)，兩種 reset 都繼續只留 `keep` 指定的一類。裁決以 `95064aa80` 的取數層和實驗為起點；問答與驗收紀錄未入庫。
+使用者同日[先收窄獨立入口](2026-11-20-heralded-experiment-pruning.md)，只留 RB 與 conditional phase，其餘七個用普通入口的 mux reset。分析只看已完成 rounds 的計數，不要求跑完所有指定 rounds。當時也留下待辦：其他普通 two-qubit 分析與 CZ optimize 若接上 herald，需採條件機率，且不以計數總和判定完整性。11-24 又[設立多類 heralded 家族](2026-11-24-heralded-family.md)，兩種 reset 都繼續只留 `keep` 指定的一類。裁決以 `95064aa80` 的取數層和實驗為起點；問答與驗收紀錄未入庫。

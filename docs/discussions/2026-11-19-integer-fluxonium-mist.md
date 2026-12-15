@@ -27,9 +27,9 @@ basis:
 
 ## 結論
 
-整數磁通和半磁通的甜點都以 joint parity 限制量測誘發態躍遷（MIST）。不同之處在於半磁通的近簡併對是 g/e，integer fluxonium 的近簡併對卻是 e/f；在 gf 編碼裡，一個是 erasure 態，一個是計算態。精確在零磁通時，單頻 drive 不會讓 e、f 經零光子避交叉交換，偏離甜點約 10⁻³ Φ₀ 就可能破壞這項保護。
+整數磁通和半磁通的甜點都以 joint parity 限制量測誘發態躍遷（MIST）。不同之處在於半磁通的近簡併對是兩個計算態 g/e，integer fluxonium 的近簡併對卻是 e/f；在 gf 編碼裡，一個是 erasure 態，一個是計算態。精確在零磁通時，單頻 drive 不會讓 e、f 經零光子避交叉交換，偏離甜點約 10⁻³ Φ₀ 就可能破壞這項保護。
 
-Erasure check 宜讓 g、f 對探測 tone 都暗，又要在整段 pulse 和 ring-down 中維持相近的腔 pointer。最危險的是把 erasure 變成無旗標的邏輯錯誤，或漏進不會被標記的高態。沒有通用的安全光子數。An 裝置在 check 時的 e→g 弛豫加快，本文的閉系統 MIST 和平滑浴都不能解釋；窄頻損耗可以重現量級，但不是已證實的機制。
+An 模型的 bright-e 讓兩個計算態都暗，將 MIST 風險集中到 erasure 態；還要在整段 pulse 和 ring-down 中維持 g、f 的腔 pointer 相近。最危險的是把 erasure 變成無旗標的邏輯錯誤，或漏進不會被標記的高態。沒有通用的安全光子數。An 裝置在 check 時的 e→g 弛豫加快，本文的閉系統 MIST 和平滑浴都不能解釋；窄頻損耗可以重現量級，但不是已證實的機制。
 
 ## 問題與比較方法
 
@@ -78,13 +78,13 @@ Mencia 2024 的四個裝置都以 ge 編碼，只用 D 對照 parity 和能階�
 
 以 $n_{crit}$、$f_r/f_{ge}$ 或 $E_J/E_C$ 排序會漏掉每態的 plasmon 矩陣元、$k$ 光子失諧、parity，以及達到同一資訊量需要的 $g_n$。Nesterov 2024 也指出 $n_{crit}$ 不是 MIST 門檻。arXiv:2604.08515 的圖固定半磁通、排除 $|g_{ij}/\Delta|\ge0.15$，不能直接套用：Mencia D 用 $g_n=100$ MHz、7.46 GHz 時，0↔3 就約為 0.248。
 
-調 $E_L$ 可以增加耐偏磁程度，代價是較強的耦合及較早混到高態。在 An 電路固定 8 GHz 腔及 $g_n$，$E_L$ 由 0.12 增至 0.30 GHz，$f_{ef}$ 14.4→165 MHz，磁通 crossover 0.0016→$0.0086\Phi_0$；同時 $|n_{ge}|$ 0.062→0.245，e→6 的 25% 混合點由 $n>50$ 降到 $n=4$。
+$E_L$ 是 integer fluxonium 的主要取捨：增加耐偏磁程度，代價是較強的耦合及較早混到高態。在 An 電路固定 8 GHz 腔及 $g_n$，$E_L$ 由 0.12 增至 0.30 GHz，$f_{ef}$ 14.4→165 MHz，磁通 crossover 0.0016→$0.0086\Phi_0$；同時 $|n_{ge}|$ 0.062→0.245，e→6 的 25% 混合點由 $n>50$ 降到 $n=4$。
 
 弱場 $\chi_g=\chi_f$ 也不能排除強場下的交叉。An 電路改 $E_L=0.120$ GHz、$f_r=f_d=9.077$ GHz、$g_n=172.3$ MHz，差動 Stark shift 使 e/f 在 $n=8.19$ 真交叉；偏磁 $10^{-4}$、$10^{-3}\Phi_0$ 開出 0.89、8.94 MHz gap。An 原參數反而拉大間距：$n=0$、1.7、100 對應 30.5、33.7、204.5 MHz，dressed crossover 由 0.00216 升至 $0.00239$、$0.0166\Phi_0$。
 
 ## Erasure check 會把哪一種錯誤留下
 
-選 e 的 dressed 腔頻作 tone（bright-e，An 與 Wang 用法），把光子主要放進 erasure 態。An 模型在同功率下，bright-e 得 $(n_g,n_e,n_f)=(0.22,1.70,0.22)$；用 g/f 的 dressed 腔頻（bright-gf）是 $(1.70,0.22,1.70)$，中點為各 0.64。e→g/f 使本應被標記的 erasure 消失；g↔f 是無旗標 bit flip；g/f→e 雖是假 erasure，仍有位置可用。漏進其他高態也未必被抓到。調參例的 e↔16 中，$|16\rangle$ 在 matched-template 座標（code=0、e=1）只有 0.126，較像計算態；f↔12 的 $|12\rangle$ 為 0.688。
+Check tone 的位置決定哪個輸入暴露於 MIST。選 e 的 dressed 腔頻作 tone（bright-e，An 與 Wang 用法），把光子主要放進 erasure 態。An 模型在同功率下，bright-e 得 $(n_g,n_e,n_f)=(0.22,1.70,0.22)$；用 g/f 的 dressed 腔頻（bright-gf）是 $(1.70,0.22,1.70)$，中點為各 0.64。e→g/f 使本應被標記的 erasure 消失；g↔f 是無旗標 bit flip；g/f→e 雖是假 erasure，仍有位置可用。漏進其他高態也未必被抓到。調參例的 e↔16 中，$|16\rangle$ 在 matched-template 座標（code=0、e=1）只有 0.126，較像計算態；f↔12 的 $|12\rangle$ 為 0.688。
 
 ### 不漏態仍可能洩露邏輯資訊
 
@@ -92,15 +92,15 @@ Check 全程應維持 $\alpha_g(t)\approx\alpha_f(t)$，兩者是 g 或 f 條件
 
 把 An 電路調到共振翼，$E_L=0.19201$ GHz、$f_r=7.9886$ GHz、$g_n=160$ MHz，bright-gf 且 $n_0=2$ 時，一次 check 的 gf Ramsey contrast 少 1.39%，相位 +0.18 rad，但終態 $P_{12}$ 只有 0.049%。這時 coherence 先反映問題；再靠近共振至 $E_L=0.19198$ GHz，contrast 損失 16% 與 $P_{12}=9.6\%$ 同時出現，沒有普遍的先後。用同一電路改 bright-e 並保持相同 e–code pointer 距離，which-path 指數由 $1.4\times10^{-2}$ 降為 $1.2\times10^{-5}$。
 
-共振翼案例單次通過 check 的複相干因子為 $0.986 e^{i0.179}$。逐次相乘後，100 次的 contrast 為 0.246；不補償單次 Stark 相位，通過的樣本中 Ramsey 錯誤由 6.4% 升至 59.5%。An 參數下取 $\delta\Phi$ rms 為 $3\times10^{-4}\Phi_0$，100 次 check 的 contrast 在每次獨立偏移時為 0.975，每 shot 固定偏移時為 0.573。磁通雜訊的時間相關性會改變累積結果。
+共振翼案例單次 check 的複相干因子為 $0.986 e^{i0.179}$。逐次相乘後，100 次的 contrast 為 0.246；不補償單次 Stark 相位，通過的樣本中 Ramsey 錯誤由 6.4% 升至 59.5%。An 參數下取 $\delta\Phi$ rms 為 $3\times10^{-4}\Phi_0$，100 次 check 的 contrast 在每次獨立偏移時為 0.975，每 shot 固定偏移時為 0.573。磁通雜訊的時間相關性會改變累積結果。
 
-### 經過共振後的布居取決於 pulse
+### 經過共振後的布居取決於 tone、腔頻和 pulse 邊緣
 
 保留 An 電路與 κ，讓線性標稱光子數 10 在共振上。Bright-e 的 e↔16（$k=3$，$f_r=7.5605$ GHz、$g_n=140$ MHz）在 1.65 µs 等待後得到 $(g,e,f,L)=(0,0.66,0,0.34)$。Bright-gf 的 f↔12（$k=2$，$f_r=7.9968$ GHz）則由 f 起始得到 $(0,0,0.62,0.38)$，L 表示漏態。腔頻朝避開共振的方向挪 12 MHz，plateau 光子數反增到約 9.2，排空後漏態卻降到 $4\times10^{-5}$、$7\times10^{-5}$。邊緣由 20 ns 放慢到 450 ns，末端漏態約為 49%、52%；匹配 pulse 能量後為 38%、41%。也可能在下降段回復，例如 g↔8 的 $|8\rangle$ 從 plateau 59% 降到排空後 8%。這些模型只含共振子空間，不含 qubit 浴。
 
 ### An 實驗的 20 µs 還沒有歸因
 
-An 的 e→g $T_1$ 由 idle 的 200–300 µs 降至 check 中的約 20 µs。用 An 原參數及 $n_e=1.7$，閉系統 e branch 的 g/f 裸權重只有 $1.1\times10^{-5}$、高態權重 0.25%；無 qubit 浴的有限脈衝給 $P_g\approx4.7\times10^{-6}$，不足以解釋。
+An 的 e→g $T_1$ 由 idle 的 200–300 µs 降至 check 中的約 20 µs。用 An 原參數及 $n_e=1.7$，閉系統 e branch 的 g/f 裸權重只有 $1.1\times10^{-5}$、高態權重 0.25%；無 qubit 浴的有限脈衝在 pulse end 給 $P_g\approx4.7\times10^{-6}$，不足以解釋。
 
 Floquet–Markov 加入介電、電感及濾波 Purcell，以 idle 的 f→e、e→g、f→g 的 $T_1$ 校準，1164 組參數得到 e→g 的 check/idle 速率比 0.9989–1.0001，$T_1\approx250$ µs。Ge 的 $k=\pm1$ sideband 對奇浴算符禁戒；偶殘餘通道含 $k=-1$ 熱吸收，速率也不夠。
 
@@ -110,6 +110,6 @@ Floquet–Markov 加入介電、電感及濾波 Purcell，以 idle 的 f→e、e
 
 當時的 mist_power_trace、mist_drive_frequency、mist_flux_dep 量的是 probe 後平均 IQ，不是轉移矩陣 $T(j|i)$。若用在 integer fluxonium，要分別準備 g、e、f。甜點附近，mist_flux_dep 需要 $5\times10^{-5}$–$10^{-4}\Phi_0$ 的步距，原預設約 $0.005\Phi_0$ 會跳過 e/f 的混合尺度。不同 tone 或磁通下，同一 gain 對到不同腔內光子數，需要逐點換算。可逆 dressing 和雙次穿越未必在 post-probe IQ 留訊號。
 
-要驗 An 的損耗來源，還需要 idle $T_1(f_{ge})$ 掃描和 check-on 線形，並用同一組參數預測另一個 tone。單模高能階誤差可移動高光子數的預測，例如 Mencia D 的 $f_{03}$ 差 0.38 GHz。Zwanenburg 的 11 個 MIST 區域中有 5 個要算 array modes，此處未建模。An 在 $n\approx104$ 的 e↔81 是否在動力學上重要，仍不知道；Wang 和 Liu 未公開能重現各自 χ 的擬合參數或 convention。
+要驗 An 的損耗來源，還需要 idle $T_1(f_{ge})$ 掃描和 check-on 線形，並用同一組參數預測另一個 tone。單模高能階的誤差足以移動所有高光子數的預測，例如 Mencia D 的 $f_{03}$ 差 0.38 GHz。Zwanenburg 的 11 個 MIST 區域中有 5 個要算 array modes，此處未建模。An 在 $n\approx104$ 的 e↔81 是否在動力學上重要，仍不知道；Wang 和 Liu 未公開能重現各自 χ 的擬合參數或 convention。
 
-原始工具模組、各子題腳本與 npz／csv 輸出未入庫。裝置參數與實驗數字取自 frontmatter 所列論文；存取時 An、Liu、Zwanenburg 為 arXiv 前印本。Tone、which-path、脈衝邊緣和重複 check 的示例只含共振子空間或少數近腔 block，沒有全 lab-frame Lindblad、TLS／array modes、完整高態級聯或逐發 IQ；中點 tone 的強場 e 分支在 $N=50$ 未收斂。這些是機制示例，不給 assignment 或 RB 預測。
+原始工具模組、各子題腳本與 npz／csv 輸出未入庫。裝置參數與實驗數字取自 frontmatter 所列論文；存取時 An、Liu、Zwanenburg 為 arXiv 前印本。Tone、漏態分類、which-path、e/f Stark 交叉、脈衝邊緣和重複 check 的調參示例只含共振子空間或少數近腔 block，沒有全 lab-frame Lindblad、TLS／array modes、完整高態級聯或逐發 IQ；中點 tone 的強場 e 分支在 $N=50$ 未收斂。這些是機制示例，不給 assignment 或 RB 預測。
