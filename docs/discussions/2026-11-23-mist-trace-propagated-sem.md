@@ -3,7 +3,7 @@ date: 2026-11-23
 status: active
 superseded_by: null
 related:
-  - ../adr/0069-experiment-core-and-frontends.md#能推導的誤差棒都畫
+  - ../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫
   - 2026-11-23-mist-single-trace-observable.md
   - 2026-11-23-inverted-error-bars-and-figure-facts.md
   - ../../zcu_lab/v2/mist/power_dep/single_trace/guide.md
@@ -42,4 +42,4 @@ basis:
 ## 依據
 
 - 2026-11-23，使用者：「0257應該能誤差傳遞吧？能推倒為什麼不畫？errorbar對於liveplot判斷早停是很重要的指標」。對 A／B 答「0257a」，同意改用 summed acquisition。
-- 當時依據為候選 `bcf894607`。[呈現規範](../adr/0069-experiment-core-and-frontends.md#能推導的誤差棒都畫)記共用規則，[MIST guide](../../zcu_lab/v2/mist/power_dep/single_trace/guide.md)記判讀限制。原始問答及離線驗收工件未入庫。
+- 當時依據為候選 `bcf894607`。[呈現規範](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)記共用規則，[MIST guide](../../zcu_lab/v2/mist/power_dep/single_trace/guide.md)記判讀限制。原始問答及離線驗收工件未入庫。
