@@ -47,7 +47,9 @@ def _pump_until(qapp, predicate) -> None:
 
 def test_operation_settle_failure_logs_warning(caplog) -> None:
     handles = OperationHandles()
-    token = handles.create(origin=EventOrigin(kind="user"))
+    token = handles.create(
+        origin=EventOrigin(kind="user"), kind="test", note="test operation"
+    )
     with caplog.at_level(
         logging.DEBUG, logger="zcu_tools.gui.session.operation_handles"
     ):
@@ -60,7 +62,9 @@ def test_operation_settle_failure_logs_warning(caplog) -> None:
 
 def test_operation_settle_success_logs_info(caplog) -> None:
     handles = OperationHandles()
-    token = handles.create(origin=EventOrigin(kind="user"))
+    token = handles.create(
+        origin=EventOrigin(kind="user"), kind="test", note="test operation"
+    )
     with caplog.at_level(
         logging.DEBUG, logger="zcu_tools.gui.session.operation_handles"
     ):

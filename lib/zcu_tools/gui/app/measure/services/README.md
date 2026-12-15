@@ -35,11 +35,8 @@ Load 只使用檔內 experiment tag、資料與參數快照，不讀 live point 
 
 Run、Analyze、PostAnalyze、Load 與 Tab 將 pane 提交或退役清理交給 `pane_commit`。
 Composition root 將同一個 `SaveService.plan_layout` 注入四個結果 producers，預覽與 Save 共用 adapter stem 及 `bind_run_outputs` 的路徑計算。
-正常 Load 後立即顯示預覽，Analyze／PostAnalyze 後也顯示，不要求 storage 或 live entry／point。
-預覽只使用計畫的 layout，不建立目錄或改變未保存狀態。
-Metadata 缺 native schema 必填 key 時沒有預覽，也不追加 acquired。逐欄讀取的 run_id、experiment 與 device_snapshot 不受其他缺 key 影響。
-歷史命名欄位讀取失敗時，預覽只隔離 `MetadataFieldError`，保留 Load 與原始內容；其他規劃錯誤照常傳出。
-Save 仍完整驗證 metadata，report 發布實際輸出與逐項失敗。
+逐欄讀取的 run_id、experiment 與 device_snapshot 不受其他欄位缺漏影響。
+[Artifacts 的預覽與 Save 規劃](../artifacts/README.md#輸出規劃)說明 Load 何時保留舊 pane、何時不排輸出，以及 Save 如何重算路徑。`OutputPlanningError` 回到 Analyze 或 PostAnalyze 時，owner 記 log 並重試不含輸出規劃的提交。這次提交成功才標 `finished`。
 `GuardService.admit` 統一 domain admission，啟動時的 hardware exclusion 仍由 operation gate 裁決。
 各 operation 決定終局與觸發清理的時機。
 State 保存已提交的 tab 與 pane 狀態，只被動交換已備妥的 pane 與 artifacts，回傳退役資源。
@@ -51,18 +48,19 @@ State 不規劃 artifacts、不遞增提交版本，也不清理退役資源。
 
 `RunService` 在提交 worker 前固定 `DocumentSetCapture` 的參數快照。Worker 以 `RunMetadata` 組內容並將 JSON 放入 `record.metadata`，後續切換 point 不改這份分析環境。
 Run 用自己的 `stop_requested` 記錄 GUI Stop 與接受的 selector cancel，不讀 `StopSignal` 的完成或錯誤事實。
-Core 回傳後，`RunService` 讀取停止旗標並固定存檔的 `completion`；當時已收到請求才記為 `stopped`，不代表 core 提早返回。之後若仍接受 Stop，只更新 `stop_requested`，不回改 completion。
-Failed Run 仍在 tab 記錄該次的 operation ID 和停止請求，並回報原錯供 UI 顯示。發布失敗與 ledger 寫入失敗如何影響終局，以及哪種失敗仍可 Save，見 [ADR-0066 的 Run 終局](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)及 [`RunService.start_run`](run.py)。
+Core 回傳後，`RunService` 讀取停止旗標並固定存檔的 `completion`，當時已收到請求才記為 `stopped`。這不判定資料是否完整，也不記錄 [runtime 的 `stop_condition`](../../../../experiment/v2/runtime/README.md#stop-與-retry) 是否命中。之後若仍接受 Stop，只更新 `stop_requested`，不回改 completion。新 Run 或非採集結果替換會重設旗標；[RPC 的結果狀態](../remote/README.md#run-scope-control)投影同一欄位。
+[`RunService`](run.py) 在結果發布後才寫 `acquired`。圖表收尾失敗會清空 Data 預覽；路徑規劃失敗會改為發布未規劃輸出的結果。結果發布後，這兩種失敗仍會嘗試寫 `acquired`。沒有保存位置的 storage，或缺少 [`has_native_metadata`](../../../../experiment/metadata.py) 檢查的必填鍵，就略過追加。追加時以 `finished_at` 為事件時間；缺這個時間屬於追加失敗。追加報錯記 log，不補寫。
+收尾出錯但資料保留時，Run 仍標 `failed`；GUI、RPC 等待及 recipe 都收到同一句訊息，說明資料已保留、須 Save，並附首個錯誤原因。各項錯誤仍分別記 log。Core 拋錯或無法發布時，不留下這次的新結果，亦不寫這次的 `acquired`。Core 原錯的診斷照常交付，不附上資料已保留的 Save 提示。Failed Run 的 operation ID 與停止請求仍屬當次，不代表有結果。跨 owner 的終局規則見 [ADR-0066〈取消與互動〉](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)。
 
 ## 取消
 
-[`OperationControlFacet`](operation_control.py) 對已知的 live handle 檢查取消 hook，沒有就拋 `FailedPreconditionError`，原因碼為 `not_cancellable`；有 hook 仍須找到 Run、互動 Analyze 或 device 的 owner，找不到就拋 `RuntimeError`，而不是宣稱已取消。
-遠端與 agent 入口拒絕未知或已淘汰的 handle。Run 和 device setup 由各自的 owner 合作式停止；沒有取消點的 connect 不會被中斷。
+[`OperationControlFacet`](operation_control.py) 直接觸發 live handle 的取消 hook，不逐一查找 service。Live handle 沒有 hook 時拋 `FailedPreconditionError`，原因為 `not_cancellable`。未知或淘汰的 handle 拋 `KeyError`，RPC 回 `unknown_op`。Run 和 device setup 由各自的 owner 合作式停止；沒有取消點的 connect 不會被中斷。
+互動 Analyze 由 [`AnalyzeService`](analyze.py) 在 owner thread 取消。若 frontend 有登記 unmount callback，service 先呼叫它卸載編輯器並恢復已提交的呈現，再處置分析 session 與 plots。沒有 callback 就直接處置。卸載失敗只記 log；service 仍清理並交付 `cancelled`。
 
 ## 共用資源與相鄰 owners
 
 [session](../../../session/README.md) 擁有 context、SoC、device、progress 與 OperationRunner。
-Measure 的實驗與 workflow 使用同一份 SessionServices，借用相同 runner、progress 與硬體 lease。
+Measure 的實驗與 workflow 使用同一份 SessionServices，借用同一 runner、progress 與硬體 gate。
 各操作提供自己的 policy，OperationRunner 執行共用的 operation 生命週期。
 
 保存由 [artifacts](../artifacts/) 擁有，proposal／draft／Apply 由 [writeback](../writeback/README.md) 擁有。

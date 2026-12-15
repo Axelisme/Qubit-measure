@@ -120,7 +120,7 @@ def test_run_rejects_unaccepted_cfg_without_operation(application: Fixture) -> N
     with pytest.raises(GuardError) as caught:
         application.ctrl.run_analyze_control.start_run(tab_id)
     assert caught.value.reason_code == "not_valid"
-    assert application.ctrl.run_analyze_control.active_tab_operations() == ()
+    assert application.ctrl.operation_control.active_operations() == ()
     assert application.ctrl.tab_control.get_running_tab_id() is None
     assert editor.input.data["gain"] == {"expr": "unfinished +"}
 
@@ -505,17 +505,15 @@ def test_run_registration_and_failed_submission_allow_operation_reads(
 
         monkeypatch.setattr(BackgroundRunner, "submit", reject_submission)
     tab_id = application.ctrl.tab_control.new_tab("fake")
-    observed: list[tuple[bool, tuple[int, ...], tuple[int, ...]]] = []
+    observed: list[tuple[bool, tuple[int, ...]]] = []
     errors: list[str] = []
 
     def during_registration(_event: GateChangedPayload) -> None:
         try:
-            tab_ops = application.ctrl.run_analyze_control.active_tab_operations()
             all_ops = application.ctrl.operation_control.active_operations()
             observed.append(
                 (
                     application.ctrl.tab_control.get_running_tab_id() == tab_id,
-                    tuple(op.op for op in tab_ops),
                     tuple(op.op for op in all_ops),
                 )
             )
@@ -523,6 +521,7 @@ def test_run_registration_and_failed_submission_allow_operation_reads(
             errors.append(str(exc))
 
     subscription = application.bus.subscribe(GateChangedPayload, during_registration)
+    token = None
     try:
         if fail_submit:
             with pytest.raises(RuntimeError, match="submission rejected"):
@@ -543,7 +542,13 @@ def test_run_registration_and_failed_submission_allow_operation_reads(
             label="Run terminal",
         )
     assert errors == []
-    assert observed == [(True, (), ())] * (2 if fail_submit else 1)
+    if fail_submit:
+        assert len(observed) == 2
+        ((reserved, opened), (still_reserved, released)) = observed
+        assert reserved and len(opened) == 1
+        assert still_reserved and not released
+    else:
+        assert token is not None and observed == [(True, (token,))]
 
 
 class CustomCachedInfo(BaseDeviceInfo):

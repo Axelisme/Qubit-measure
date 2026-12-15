@@ -12,7 +12,7 @@ Caller 從 package root import 公開名稱。
 `TemplateDef` 建構只驗語法，展開時缺 binding 就報 `ValueError`。展開保留 escaped braces，不解析 alias、不讀寫檔案。
 
 - `ConfigBase` 提供 Pydantic 欄位驗證、巢狀更新與序列化。非 module consumer 的行為保持不變。
-- `DeviceName` 是帶 `DeviceNameHint` 的字串 annotation，表示非空、非全空白且不含 ASCII `.` 的儀器名稱。點號用於 component 路徑與 record 攤平欄名的分隔。公開的 `validate_device_name(name: str) -> str` 回傳有效名稱的原字串，無效名稱則拋出指出名稱的 `ValueError`。DeviceName 與 DeviceManager 註冊共用這項規則，不查詢儀器、不做 I/O、不改序列化。有效名稱不 trim，前後空白、大小寫、Unicode 與其他字元維持原樣，不增加其他字元限制。可選名稱寫 `DeviceName | None`。Form adapter 將標記轉為固定捕捉的建議清單，Core 不依賴 GUI。
+- `DeviceName` 是帶 `DeviceNameHint` 的字串 annotation，表示非空、非全空白且不含 ASCII `.` 的儀器名稱。點號用於 component 路徑與 record 攤平欄名的分隔。公開的 `validate_device_name(name: str) -> str` 回傳有效名稱的原字串，無效名稱則拋出指出名稱的 `ValueError`。DeviceName、DeviceManager 註冊與 [GUI 裝置改名](../gui/session/README.md#disconnected-device-rename)共用這項規則。驗證不查詢儀器、不做 I/O、不改序列化。有效名稱不 trim，前後空白、大小寫、Unicode 與其他字元維持原樣，不增加其他字元限制。可選名稱寫 `DeviceName | None`。Form adapter 將標記轉為固定捕捉的建議清單，Core 不依賴 GUI。
 - `FieldMeta` 在 core 與持久 Spec 欄位承載 label、unit、decimals、description、group、readonly 與 element_label，不改 cfg 驗證或序列化的值。group 是 MCP schema 可用的前端中立分類名稱 hint。前端用 `get_field_meta` 讀取，並決定實際的 widget、排版與折疊行為。`readonly=True` 由上層 Form core 強制執行，同值寫入通過，不同值拒絕；element_label 提供 picker label。選填 calibration 接受 uncalibrated／None，供 Form 的逐位置 seed metadata 宣告校準狀態；None 表示未知。它不驗證 calibration 數值，也不推論缺值的校準狀態。
   `FieldMeta.unit` 只標示 cfg 值的顯示單位，不換算數值，也不指定磁碟軸單位。表單呈現見 [form adapter 的 `Display` 投影](../gui/form_adapter/README.md#依賴方向)；磁碟單位與換算由[存檔軸的 `unit`／`scale`](../../../zcu_lab/v2/experiment-authoring.md#存檔軸用關鍵字固定座標不塞進-result)定義。
   表單的欄位推導與唯讀規則見 [ADR-0073〈Form 的形狀與初值〉](../../../docs/adr/0073-measure-form-derivation.md#form-的形狀與初值)。

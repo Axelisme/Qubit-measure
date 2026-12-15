@@ -38,8 +38,11 @@ class OperationHandles(_OperationHandles):
         cancel_hook: CancelHook | None = None,
         *,
         origin: EventOrigin = _USER_ORIGIN,
+        kind: str = "test",
+        note: str = "test operation",
+        tab: str | None = None,
     ) -> int:
-        return super().create(cancel_hook, origin=origin)
+        return super().create(cancel_hook, origin=origin, kind=kind, note=note, tab=tab)
 
 
 # ---------------------------------------------------------------------------

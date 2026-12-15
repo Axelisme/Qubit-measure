@@ -211,7 +211,7 @@ def test_connect_sync_sets_soc_and_emits_payload(qapp):
     assert payloads[0].soc is soc
     assert payloads[0].soccfg is soccfg
     # Lease released, no lingering active token.
-    assert not gate.has_active(OperationKind.SOC_CONNECT)
+    assert not gate.has_active(OperationKind.SOC)
 
 
 def test_successful_endpoint_changes_and_failed_reconnect_preserves_it(
@@ -343,6 +343,26 @@ def test_installed_board_release_runs_once_after_the_board_is_unpublished():
     svc.uninstall_soc()
     svc.uninstall_soc()
     assert released == ["first", "second"]
+
+
+@pytest.mark.parametrize("replace_release", [False, True], ids=["keep", "replace"])
+def test_reinstalling_same_board_runs_only_its_final_release_on_uninstall(
+    replace_release: bool,
+) -> None:
+    svc, _background, _handles = _make_svc()
+    board = MagicMock()
+    released: list[str] = []
+    svc.install_soc(board, MagicMock(), release=lambda: released.append("original"))
+
+    if replace_release:
+        svc.install_soc(board, MagicMock(), release=lambda: released.append("new"))
+    else:
+        svc.install_soc(board, MagicMock())
+    assert released == []
+
+    svc.uninstall_soc()
+    svc.uninstall_soc()
+    assert released == (["new"] if replace_release else ["original"])
 
 
 def test_failed_installed_release_is_logged_and_uninstall_completes(caplog):
@@ -485,18 +505,18 @@ def test_runtime_soc_changes_reject_busy_gate_without_losing_installed_pair(busy
 
 
 def test_connect_sync_rejects_concurrent_calls(qapp):
-    """connect_sync holds the same SOC_CONNECT lease as the async path, so a
+    """connect_sync holds the same SoC exclusion lease as the async path, so a
     concurrent connect (or the GUI button) fast-fails."""
     gate = OperationGate(EventBus())
     svc, _bg, _handles = _make_svc(gate=gate)
     gate.register(
         1,
-        OperationKind.SOC_CONNECT,
+        OperationKind.SOC,
         owner_id="existing",
         origin_kind="user",
         note="existing connect",
     )
-    with pytest.raises(OperationConflictError, match="soc_connect is active"):
+    with pytest.raises(OperationConflictError, match="soc is active"):
         svc.connect_sync(ConnectRemoteRequest(ip="192.0.2.1", port=8888))
 
 
@@ -515,7 +535,7 @@ def test_connect_sync_remote_failure_releases_lease_and_raises(qapp, monkeypatch
     with pytest.raises(ConnectionRefusedError, match="nope"):
         svc.connect_sync(ConnectRemoteRequest(ip="127.0.0.1", port=7000))
 
-    assert not gate.has_active(OperationKind.SOC_CONNECT)
+    assert not gate.has_active(OperationKind.SOC)
     assert not svc.has_soc()
 
 
@@ -540,12 +560,12 @@ def test_start_connect_rejects_concurrent_calls(qapp):
     svc, _bg, _handles = _make_svc(gate=gate)
     gate.register(
         1,
-        OperationKind.SOC_CONNECT,
+        OperationKind.SOC,
         owner_id="existing",
         origin_kind="user",
         note="existing connect",
     )
-    with pytest.raises(OperationConflictError, match="soc_connect is active"):
+    with pytest.raises(OperationConflictError, match="soc is active"):
         svc.start_connect(ConnectRemoteRequest(ip="192.0.2.1", port=8888))
 
 
@@ -638,13 +658,13 @@ def test_soc_changed_subscriber_failure_releases_connection_lease(qapp):
 
     # start_connect registers the exclusion lease and submits to fake_bg
     svc.start_connect(ConnectRemoteRequest(ip="192.0.2.1", port=8888))
-    assert gate.has_active(OperationKind.SOC_CONNECT)
+    assert gate.has_active(OperationKind.SOC)
 
     # Drive the synchronous bg path: work() runs make_mock_soc, on_terminal is called
     # on the same thread without a real Qt marshal. Subscriber failure is swallowed.
     fake_bg.deliver_result()
 
-    assert not gate.has_active(OperationKind.SOC_CONNECT)
+    assert not gate.has_active(OperationKind.SOC)
 
 
 # ---------------------------------------------------------------------------
@@ -662,7 +682,7 @@ def test_cancel_token_does_not_interrupt_connect(qapp):
     svc, fake_bg, handles = _make_svc(gate=gate)
 
     token = svc.start_connect(ConnectRemoteRequest(ip="192.0.2.1", port=8888))
-    assert gate.has_active(OperationKind.SOC_CONNECT)
+    assert gate.has_active(OperationKind.SOC)
 
     # cancel does NOT raise, does NOT interrupt the in-flight work
     handles.cancel(token)
@@ -671,7 +691,7 @@ def test_cancel_token_does_not_interrupt_connect(qapp):
     fake_bg.deliver_result()
 
     # Lease is released — connect finished normally despite the cancel call
-    assert not gate.has_active(OperationKind.SOC_CONNECT)
+    assert not gate.has_active(OperationKind.SOC)
 
 
 def test_cancel_all_does_not_interrupt_connect(qapp):
@@ -680,11 +700,11 @@ def test_cancel_all_does_not_interrupt_connect(qapp):
     svc, fake_bg, handles = _make_svc(gate=gate)
 
     svc.start_connect(ConnectRemoteRequest(ip="192.0.2.1", port=8888))
-    assert gate.has_active(OperationKind.SOC_CONNECT)
+    assert gate.has_active(OperationKind.SOC)
 
     handles.cancel_all()
 
     # Op still runs to completion
     fake_bg.deliver_result()
 
-    assert not gate.has_active(OperationKind.SOC_CONNECT)
+    assert not gate.has_active(OperationKind.SOC)

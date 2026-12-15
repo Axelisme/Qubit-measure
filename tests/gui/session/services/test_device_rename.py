@@ -46,7 +46,7 @@ class RenameSession:
 def rename_session(qapp) -> Iterator[RenameSession]:
     state = SessionState(SessionEnv(parameters=None, soc=None, soccfg=None))
     bus = BaseEventBus()
-    gate = RunBlocksHardwareGate(run_kind="run", bus=bus)
+    gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus)
     handles = OperationHandles()
     workers = DeviceWorkers()
     background = workers.background()
@@ -82,7 +82,7 @@ def _rename(session: RenameSession, old_name: str, new_name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "new_name", ["new", "with space", "a.b", "a/b", "$flux", "class", " 新名 "]
+    "new_name", ["new", "with space", "a/b", "$flux", "class", " 新名 "]
 )
 def test_rename_publishes_new_name_to_live_values_and_preferences(
     rename_session: RenameSession,
@@ -118,7 +118,7 @@ def test_rename_publishes_new_name_to_live_values_and_preferences(
     assert session.binder.snapshot().values[f"device.{new_name}.name"] == new_name
 
 
-@pytest.mark.parametrize("new_name", ["", " \t\n", "occupied"])
+@pytest.mark.parametrize("new_name", ["", " \t\n", "a.b", "occupied"])
 def test_rejected_rename_leaves_all_published_projections_unchanged(
     rename_session: RenameSession,
     new_name: str,
@@ -172,7 +172,10 @@ def test_rename_requires_disconnected_idle_device_even_for_same_name(
     )
     if complete_connect:
         qt_until(
-            lambda: not session.device.get_active_device_operations(),
+            lambda: any(
+                item.name == "old" and item.status is DeviceStatus.CONNECTED
+                for item in session.device.list_device_snapshots()
+            ),
             label="synthetic device connect terminal",
         )
         connected = session.device.get_device_snapshot("old")

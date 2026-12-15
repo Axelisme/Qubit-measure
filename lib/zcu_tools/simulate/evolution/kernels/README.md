@@ -20,6 +20,11 @@
 Owner 比較驅動與自由 interaction picture，以固定步長的端點積分誤差界限制驅動造成的轉移項，不改自由 Bohr 失諧項。
 `period_table` 用一個載波週期作步長。`shaped_sambe` 用候選子週期長度，選滿足包絡運動與 split 門檻的最小子週期數。
 每週期只有一個子週期時，保留原有凍結區塊上限。若有轉移，合併多個整週期前，用合併後的完整區塊長度重查 split。無轉移時沿用原有子週期數與區塊規則。
+
+`single_tone_gate`、`multitone_gate` 和 `common_frame` 共用 `SecularBathMap.driven_half_step`。它依整段長度套用相同的 1% 省略上界。
+三族經 `split_lab_bath_step` 在每個 Hilbert 子段的 unitary 前後套用浴映射。`multitone_gate` 直接在 lab 基底播放，另外兩族各提供端點的 dressed charge 或共同載波相位。
+`single_tone_gate` 無轉移時沿用既有率與門檻。保留轉移時，起始段數取 4、8、16、… 中第一個能讓細格（2n 段）每步相位前進少於半圈的 n。這個條件涵蓋有轉移的相干對之間的最大 Bohr 頻差，以及保留驅動的旋轉上界。之後倍增 n，比較 n 與 2n 段對固定相干探針的末態差，直到最大元素差不超過逐段預算。這是取樣估計，不是任意 density 的誤差上界。計價、guard 與準備共用同一 gate key 的段數。找不到不超過 128 的合格段數時，guard 拒絕該族。差值非有限則直接拋出，不換路。
+`common_frame` guard 仍以基步估計 dressing 和轉移分裂誤差。播放時在每個無取樣節點的區間，比較一大步和兩半步對當前 density 的差，按步長分配 1e-3 的逐段容差。有轉移也可試到基步的 32 倍。
 CPU、OpenCL 的 `dop853`、`t6` 與 `flux_dop853` 從同一個 owner 取得 ODE 用的 population generator、逐元素衰減與稀疏相干轉移。
 RHS 將相干轉移疊加於逐元素項。H0 旋轉座標使用轉入與轉出元素的相對相位。
 `flux_dop853` 在每列固定的量化浴本徵基底積分，直接套用轉移係數，不加旋轉相位。
@@ -52,7 +57,7 @@ Guard 以固定 coherent 初態呼叫 `dop853.advance_endpoints` 的 DOP853 路�
 `multitone_gate` 用完整 drive 建四個 Hilbert 子段，在兩個起始相位上做 raw Fourier 展開。
 `_multitone_gate_phase.py` 用一張 5×6 網格擬合係數，不按包絡形狀或虛部分類。
 `_gate_endpoints.py` 以 rtol/atol 2.75e-7/2.75e-9 積分節點並做 polar retraction。
-Playback 以 secular 耗散半步包住各 Hilbert 子段。
+播放時，`split_lab_bath_step` 在每個 lab 基底的 Hilbert 子段前後套用半步浴映射，不加座標相位。
 [Dispatch](../README.md#decision-graph) 在建構前逐 key 比價。每個冷 key 的端點和 Fourier 成本按使用次數攤提，另計 apply。
 Scheduler 只建構獲選的 key。Key 不含起始相位，同一次 evolve 的不同相位群、prefix 和 worker 共用產品。
 建構不跑密度精度探針。數值失敗向呼叫端拋出，不改用其他 family。

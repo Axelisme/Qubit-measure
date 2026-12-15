@@ -270,9 +270,7 @@ class WorkflowPane(QWidget):
             status is not None and status.live_paths != [status.active_path]
         )
         writable = self._writable
-        lease_active = any(
-            p.kind == "run" for p in self._ctrl.get_hardware_gate_presence()
-        )
+        lease_active = self._ctrl.has_active_run_lease()
         idle = writable and not lease_active and not snapshot.busy
         self._bind_form("plan", editable=idle)
         self._bind_form(

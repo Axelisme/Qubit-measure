@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     from zcu_tools.device import DeviceActivity
     from zcu_tools.device.base import BaseDeviceInfo
     from zcu_tools.gui.session.device_models import (
-        ActiveDeviceOperation,
         ConnectDeviceRequest,
         DeviceEntry,
         DeviceSnapshot,
@@ -48,10 +47,11 @@ class DeviceControlPort(Protocol):
     def rename_device(self, old_name: str, new_name: str) -> None:
         """Rename an idle MEMORY_ONLY row verbatim on the owner thread.
 
-        Empty/whitespace or conflicting names raise InvalidInputError; unknown,
-        live or in-flight rows raise FailedPreconditionError, including same-name
-        requests. Otherwise same-name is a no-op. Success refreshes live values
-        and remembered settings, not aliases, tabs or historical captures.
+        Empty or all-whitespace names, ASCII dots, and name conflicts raise
+        InvalidInputError. Unknown, live or in-flight rows raise
+        FailedPreconditionError, including same-name requests. Otherwise
+        same-name is a no-op. Success refreshes live values and remembered
+        settings, not aliases, tabs or historical captures.
         """
         ...
 
@@ -84,7 +84,6 @@ class DeviceControlPort(Protocol):
 
     def is_memory_device(self, name: str) -> bool: ...
     def get_device_unit(self, name: str) -> str: ...
-    def get_active_device_operations(self) -> tuple[ActiveDeviceOperation, ...]: ...
 
     def attach_progress(
         self, owner_id: str, listener: Callable[[], None]
@@ -179,9 +178,6 @@ class DeviceControlFacet:
 
     def get_device_unit(self, name: str) -> str:
         return self._device.get_device_unit(name)
-
-    def get_active_device_operations(self) -> tuple[ActiveDeviceOperation, ...]:
-        return self._device.get_active_device_operations()
 
     def attach_progress(
         self, owner_id: str, listener: Callable[[], None]

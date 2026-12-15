@@ -77,6 +77,7 @@ superseded_by: null
 
 ## 跨點重用與快取
 
+- 2026-12-15，[ADC raw 路徑的 Numba 磁碟快取](./2026-12-15-chain-adc-numba-cache.md)，`adopted`。跨程序載入編譯好的 dispatcher。ADC JIT self CPU 8.372 → 0 s（`6a3cae3d6` → `0408bf013`，`readout_chain_t1` 31 點、seed 123，各一次新程序的磁碟暖快取 Run）。
 - 2026-11-25，[Paired RB 的完整通道相位重用未通過 depth 1](./2026-11-25-rb-full-channel-phase-composition.md)，`rejected`。用 joint RWA 相位轉換共用完整通道，最終 density 最大絕對元素差為 0.01139，超過 `1e-2` 門檻（`13aa91a3c`，24 態 FTF、400 ns 常數 X、32 ns CZ 計時波形、seed 7、depth 1，兩臂各一次，僅到讀出開始）。
 - 2026-11-25，[FTF twotone chain 原生時序相同，轉移列仍不同](./2026-11-25-twotone-chain-transition-sharing.md)，`rejected`。原生排程時序可共用一個 key，但實測可精確共用的非終端 cells 為 0／46（`13aa91a3c`，離線 `twotone/chain` 297.742 MHz 單點、12 reps、1 round、每 dwell 48 讀，單輪矩陣擷取）。
 - 2026-11-24，[跨 acquisition 重用 multitone RWA 探針](./2026-11-24-multitone-rwa-cross-acquire-probe-memo.md)，`rejected`。只在 sampled-probe exact key 相同時跨 acquisition 省掉積分。單臂上界為 1.085×（`e060dae1f` 加未入庫 trace hook，const CZ RB、三 seeds、單 worker，一臂的 core 耗時外推）。
@@ -107,6 +108,7 @@ superseded_by: null
 
 ## 表示與合併
 
+- 2026-12-15，[單段 DC 續接直接建規劃表](./2026-12-15-chain-dc-planning.md)，`adopted`。略過通用合併，保留幾何和 input digest。18.205 → 1.790 ms（`6a3cae3d6` → `0408bf013`，`readout_chain_t1` 的 24 態、24 列 DC 規劃，每次呼叫中位數）。
 - 2026-11-24，[不同載波雙線的 gate 端點交互作用框架](./2026-11-24-multitone-gate-interaction-frame.md)，`rejected`。在局部交互作用框架建 gate 端點，兩場的結果陣列不變，但未量到加速。暖態 `constructive_phase` 1.7692 → 1.8065 core s／格（`addd6c8fb` → `45d465a5a`，同離線 fixture、FTF seed 123、單 worker，兩側均先跑 `chevron`，各一次完整 121 格 Run）。
 - 2026-11-24，[異形同載波的 shaped Sambe](./2026-11-24-same-carrier-shaped-sambe.md)，`paused`。保留各線包絡，在共同載波座標加總 Fourier block；兩場 guard 均拒收。既有 DP5(4) 0.592 CPU s（`fd160e255`，FAST-DRAG／cosine 雙線，8 態、100 ns，一次 Engine 演化）。
 - 2026-11-23，[同頻多線摺成單 tone](./2026-11-23-same-carrier-merge.md)，`adopted`。同載波同形線合成一對 I/Q 算符，交給單 tone family。Plain RB 16.401 → 0.892 CPU s（`2b8f628c3` 對 `0d851985`，depth `[0,4,8]`、seed 701、sim seed 123、2 reps、1 round，單 worker 暖機後各一次）。
@@ -129,6 +131,8 @@ superseded_by: null
 
 ## 環境與讀出
 
+- 2026-12-15，[單 tone 平頂腔場的閉式積分](./2026-12-15-chain-flat-cavity-span.md)，`adopted`。ADC 擁有閉式 span 與快取，FTF 不另存 response。Miss 7.536 → 1.641 ms（`6a3cae3d6` → `0408bf013`，`readout_chain_t1` 的 24 態雙腔平頂加 ringdown，每次 cell 呼叫中位數）。
+- 2026-12-15，[ADC 平頂讀出的表重用與跳躍抽樣](./2026-12-15-chain-adc-flat-draw.md)，`adopted`。樣本的相對脈衝時間完全相同才重用腔場基線，並將 CTMC 抽樣與有跳積分合在編譯路徑。重用 memo 16.887 → 4.834 ms（`6a3cae3d6` → `0408bf013`，`readout_chain_t1` 的 16 events × 1,000 reps、304 樣本，每次 materialize 中位數）。
 - 2026-12-09，[殘留腔場進 IQ 與成本優化](./2026-12-09-readout-residual-field-carry.md)，`rejected`。把前一讀殘場帶進下一讀 IQ，並改用二分搜尋與 prefix sum 編碼 histogram。優化版完整 Run 為基線的 1.053×（`258670daa` → `fbcee9978`，FTF `readout_chain_t1` manifest 列，同一台 Colab VM、1 worker、冷 cache，各取四筆交錯 Run 的中位數）。
 - 2026-11-24，[ADC 跨 round 重用 chain CDF](./2026-11-24-adc-chain-cdf-reuse.md)，`adopted`。同一 active raw generation 的每個讀出事件只算一次 CDF。A→B→A 重綁會為 A 開新 generation。`twotone/ro_optimize/chain_freq` 的 materialize 139.611 → 115.223 s（`5dbccaffa` → `1d82a507d`，離線 fixture、31 點 × 2,000 reps × 320 rounds、每點 16 reads、seed 123、單 worker、各一次冷 cache Run）。
 - 2026-11-24，[ADC 共用腔場乘積積分](./2026-11-24-adc-cavity-product-integrals.md)，`adopted`。小型平坦區間共用每態的短步係數，一次積分各腔場乘積。`chain/len_rabi` 的 readout 20.772 → 8.279 s（`addd6c8fb` → `2a571d682`，離線 fixture、seed 123、單 worker、各冷 cache，各一次 11 格 Run）。

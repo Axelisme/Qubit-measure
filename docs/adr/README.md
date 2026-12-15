@@ -120,10 +120,15 @@ Agent 的持久檔入口、資料欄位路徑與 GUI 草稿分別見 ADR-0075 �
 原則：kernel 的量測場景只有一段，重複就是同一段接 N 次，見 [ADR-0078](0078-evolution-module-boundary.md#每個-kernel-的量測場景只有一段)。
 原則：場景照約化參數軸宣告覆蓋，不為個別實驗加專屬場景，見 [ADR-0078](0078-evolution-module-boundary.md#場景覆蓋靠約化的參數空間)。
 原則：family Pareto 的預設集合是長期共用的特徵場景庫，每列用物理量宣告、照物理覆蓋選列，數值檔進 git，見 [ADR-0078](0078-evolution-module-boundary.md#pareto-預設集合是共用特徵場景庫)。
+[特徵場景比較與完整 Run 驗收](0078-evolution-module-boundary.md#特徵場景做比較完整-run-做低頻驗收)。
 原則：量測 agent 以量測取得初值與裁定；模擬器真值只在使用者為 debug 明確授權時讀，數字記為 debug 對照，見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)。
 原則：ADC 擁有 `t−τ` 的 ADC 時間至裝置時間的換算；planner 逐窗以裝置時間和 block interval 配對，最後相交 block 為 owner。grid 與投影時間不移動。同 ADC、同 owner 的有場事件使用各窗交集 blocks 的 pulse 聯集（designer 代裁，使用者未覆核），見 [ADR-0078](0078-evolution-module-boundary.md#ftf-讀出窗依裝置時間配對)。
 原則：FTF Stop 採合作式檢查點，正常參數下以相鄰檢查區段 5 秒內作放點依據，不設硬上限或延遲 gate，見 [ADR-0097〈FTF Stop 用合作式檢查點，設計上 5 秒內〉](0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)。
 原則（designer 代裁，使用者未覆核）：FTF 只有在當輪需要 raw 時才借用取消查詢；SoC 驗證 raw 並通過最後查詢後才入帳、發佈和前移輪次，見 [ADR-0078](0078-evolution-module-boundary.md#integrated-raw-由環境生成介面由-program-擁有)與 [ADR-0083](0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。
+
+[同次 acquire 的確定性數值：跨點、read 與 event 的等價重用](0078-evolution-module-boundary.md#確定性數值可在同一次-acquire-內跨點共用)。
+
+[ADC raw plan：active batch 內的 driven solve 與腔場基線](0078-evolution-module-boundary.md#adc-raw-plan-的-owner-與壽命)。
 
 - [0085 — 共用擬合數值的 owner](0085-numerical-fitting-owners.md)：fitting 持有共用數值工具與 RB 的 seed 間統計，lab 選資料、換算實驗指標及畫圖。
 

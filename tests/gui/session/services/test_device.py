@@ -70,7 +70,6 @@ def test_manual_fake_device_is_rejected_before_operation_admission(
     with pytest.raises(FailedPreconditionError, match="cannot be added manually"):
         svc.start_connect_device(ConnectDeviceRequest("FakeDevice", "manual", "addr"))
     assert svc.list_device_snapshots() == before
-    assert svc.get_active_device_operations() == ()
     driver.get_info.assert_not_called()
 
 
@@ -170,7 +169,7 @@ def test_device_mutation_is_globally_exclusive_and_blocks_same_device_read(
     connect_device(svc, device_connect_request())
     gate.register(
         1,
-        OperationKind.DEVICE_SETUP,
+        OperationKind.DEVICE,
         owner_id="held",
         origin_kind="user",
         note="held setup",
@@ -250,47 +249,12 @@ def test_setup_uses_gate_and_returns_to_connected_snapshot(
     svc.start_setup_device(
         SetupDeviceRequest(name="dev1", info=FakeDeviceInfo(address="addr", value=2.0))
     )
-    active = svc.get_active_device_setups()
-    assert [s.device_name for s in active] == ["dev1"]
     loop.exec()
 
     device.setup.assert_called_once()
-    assert svc.get_active_device_setups() == ()
     snapshot = svc.get_device_snapshot("dev1")
     assert snapshot is not None
     assert snapshot.status is DeviceStatus.CONNECTED
-
-
-def test_active_device_setups_enumerates_concurrent_setups(
-    qapp, device_workers: DeviceWorkers
-):
-    """Phase C: two devices setting up concurrently both appear, sorted by name,
-    and each in-flight op is reported with its kind (regression for the old
-    single-valued getter that returned only one)."""
-    svc, drivers = _make_multi_svc(device_workers)
-    for name in ("alpha", "beta"):
-        _connect_named(svc, name)
-    blocks = {name: device_workers.setup() for name in drivers}
-    finished: set[str] = set()
-    on_setup_finished(svc, finished.add)
-    for name, block in blocks.items():
-        drivers[name].setup.side_effect = block
-        svc.start_setup_device(
-            SetupDeviceRequest(name=name, info=FakeDeviceInfo(address=name, value=1.0))
-        )
-    for block in blocks.values():
-        qt_until(block.entered.is_set, label="setup worker entered")
-
-    setups = svc.get_active_device_setups()
-    assert [s.device_name for s in setups] == ["alpha", "beta"]
-    ops = svc.get_active_device_operations()
-    assert [o.device_name for o in ops] == ["alpha", "beta"]
-    assert all(o.kind is OperationKind.DEVICE_SETUP for o in ops)
-    assert all(o.snapshot.status is DeviceStatus.SETTING_UP for o in ops)
-    for block in blocks.values():
-        block.release.set()
-    qt_until(lambda: len(finished) == 2, label="both setups finished")
-    assert finished == {"alpha", "beta"}
 
 
 @pytest.mark.parametrize("failure", [False, True], ids=["finished", "failed"])

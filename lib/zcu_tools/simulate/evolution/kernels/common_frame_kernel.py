@@ -15,6 +15,7 @@ from ..kernel import (
     prepared_key_indices,
 )
 from ..workplan import FactKey
+from ._secular import cached_secular_bath
 from .common_frame import (
     CommonFrame,
     CommonFrameAdmission,
@@ -95,6 +96,7 @@ class CommonFrameKernel:
                     tuple(int(v) for v in table.tone_port[row, :count]),
                     table.tone_frequency_ghz[row, :count],
                     check_guard=context.check_guard,
+                    bath=cached_secular_bath(context.source, model.level),
                 )
             )
         context.work_plan.routing.built(self.name, len(frames))
@@ -193,6 +195,10 @@ class CommonFrameKernel:
             raise TypeError("common-frame requires its own preparation")
         for index, (row, key) in enumerate(zip(rows, key_index, strict=True)):
             states[index] = advance_common_frame_row(
-                prepared.frames[key], table, int(row), states[index]
+                prepared.frames[key],
+                table,
+                int(row),
+                states[index],
+                budget=context.budget,
             )
         return np.zeros(len(rows), dtype=bool)

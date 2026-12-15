@@ -19,6 +19,7 @@ from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.plotting.figure_export import render_figure_png
 from zcu_tools.gui.session.context_types import CommandOrigin, PointCreateRequest
+from zcu_tools.gui.session.operation_handles import OperationOutcome
 from zcu_tools.resources.entry import component_registry
 
 from tests.gui._context_reads import capture_focus
@@ -170,6 +171,89 @@ def test_controller_interactive_mount_is_visible_from_run_or_data(
             "result"
         ]["status"] == ("finished" if terminal == "done" else "cancelled")
     assert window.interactive_presentation(tab_id) is None
+
+
+def test_shutdown_cancels_mounted_analysis_and_restores_committed_figure(
+    mounted_fx, qapp
+) -> None:
+    fx, window = mounted_fx
+    tab_id, _, _ = start_mounted(fx, window, "synthetic/magnitude")
+    with open_client(fx.service.port) as sock:
+        assert interact(sock, tab_id, {"command": "done"})["ok"]
+    tab = next(tab for tab in window.findChildren(ExpTabWidget) if tab.tab_id == tab_id)
+    committed_figure = tab.get_current_figure_for_pane("analysis")
+    assert committed_figure is not None
+
+    token = fx.ctrl.run_analyze_control.analyze(tab_id, FluxPickParams())
+    assert window.interactive_presentation(tab_id) is not None
+
+    drained = []
+    fx.ctrl.begin_shutdown(lambda: drained.append(True))
+    qapp.processEvents()
+
+    assert drained == [True]
+    assert window.interactive_presentation(tab_id) is None
+    assert tab.get_current_figure_for_pane("analysis") is committed_figure
+    assert fx.ctrl.operation_control.await_operation(
+        token, 0
+    ).outcome == OperationOutcome("cancelled")
+
+
+@pytest.mark.parametrize("entrypoint", ["operation_cancel", "mount_failure"])
+def test_interactive_cancel_settles_even_when_unmount_raises(
+    mounted_fx, monkeypatch, caplog, entrypoint: str
+) -> None:
+    fx, window = mounted_fx
+    tab_id, token, _ = start_mounted(fx, window, "synthetic/magnitude")
+    unmount = window.unmount_interactive_analysis
+    unmount_error = RuntimeError("restore analysis figure failed")
+
+    def fail_restoring_result(tab_id: str, *, restore_result: bool = False) -> None:
+        unmount(tab_id)
+        assert restore_result
+        raise unmount_error
+
+    with open_client(fx.service.port) as sock:
+        if entrypoint == "mount_failure":
+            assert interact(sock, tab_id, {"command": "done"})["ok"]
+        # No public input can fail restoration after a real frontend unmount.
+        monkeypatch.setattr(
+            window, "unmount_interactive_analysis", fail_restoring_result
+        )
+
+        if entrypoint == "operation_cancel":
+            assert rpc(sock, "operation.cancel", {"operation_id": token})["ok"]
+        else:
+            mount = window.mount_interactive_analysis
+            setup_error = RuntimeError("interactive mount failed")
+            mounted_tokens: list[int] = []
+
+            def fail_after_mount(tab_id, frontend):
+                mount(tab_id, frontend)
+                mounted_token = fx.ctrl.run_analyze_control.get_interactive_operation(
+                    tab_id
+                )
+                assert mounted_token is not None
+                mounted_tokens.append(mounted_token)
+                raise setup_error
+
+            # No public input can inject a failure after a frontend is mounted.
+            monkeypatch.setattr(window, "mount_interactive_analysis", fail_after_mount)
+            with pytest.raises(RuntimeError) as exc:
+                fx.ctrl.run_analyze_control.analyze(tab_id, FluxPickParams())
+            assert exc.value is setup_error
+            (token,) = mounted_tokens
+
+        outcome = rpc(sock, "operation.await", {"operation_id": token, "timeout": 0})
+        assert outcome["result"].get("status") == "cancelled", outcome
+        (snapshot,) = rpc(sock, "tab.snapshot", {"tab_id": tab_id})["result"]["tabs"]
+        assert snapshot["interaction"]["is_analyzing"] is False
+    assert any(
+        record.exc_info is not None
+        and record.exc_info[1] is unmount_error
+        and record.exc_info[2] is not None
+        for record in caplog.records
+    )
 
 
 def _assert_mcp_interactive_discovery(
