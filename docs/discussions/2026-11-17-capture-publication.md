@@ -25,7 +25,7 @@ Writer 產生 UUID 檔名，成功回傳絕對 `Path`；重寫同一 buffer 也�
 
 ## 哪些失敗能隔離
 
-Cache override 若空白或不是絕對路徑，照樣拋錯，取 records 的錯誤也不是磁碟故障。寫出的 `OSError` 或 JSON codec 拒絕則警告一次並回 `None`。Warnings-as-errors 不得讓這類診斷改變 acquire 結果；其他例外照拋。
+Cache override 若空白或不是絕對路徑，照樣拋錯，取 records 的錯誤也不是磁碟故障。寫出的 `OSError` 或 JSON codec 拒絕則警告一次並回 `None`。Warnings-as-errors 不得讓這類診斷改變 acquire 結果；其他例外照拋。首版 `eb095cfcc` 的 on_end 沒在此處攔截；若 writer 拋錯，該次沒有走到 summary 寫行。這不同於 writer 隔離磁碟或 codec 失敗後回 `None`。
 
 當時在[原八欄的共用 acquire writer](2026-11-16-shared-acquire-telemetry.md)加入第九個必填欄位，而非 simulator extras，因為三個 environment 共用。Writer 仍明列投影、不改 caller 的 summary；成功才寫 basename。Null 不區別未開啟和失敗，舊行缺欄位也只表示沒有關聯，不轉檔。沿用 binding 在 observer I/O 前結束計時的邊界，見 [Program simulation 的 outcome 契約](../../lib/zcu_tools/program/v2/simulation/README.md)，不事後扣發布秒數。
 

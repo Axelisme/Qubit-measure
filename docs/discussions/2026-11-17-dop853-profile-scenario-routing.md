@@ -23,7 +23,7 @@ basis:
 
 共用清單當時已允許 profile 與 Pareto 列共存，但 producer 尚未接 profile owner。若整個 catalogue 建完再過濾，單列請求也得付未選模型的成本，甚至未知名稱可能先遇到無關模型的建構錯誤。Producer 若直接維護名稱到座標的映射，又要和 profile owner 更新兩份定義。
 
-當時由 `profile_inputs` 用座標衍生名稱，未知名稱在建模前失敗並列合法名稱；無參數仍回原整批 catalogue。`tools.family_pareto_scenarios.make_real_inputs(scenario)` 讓固定 scans 保留直接路由，其他名稱交 profile owner。預設 inventory 先列固定 scans 再附 profile 宣告。當時 `main(argv, inputs=...)` 仍讓 caller 交宣告，`--scenario NAME` 照用，不另加 selector 或旗標。
+當時由 `profile_inputs` 用座標衍生名稱，未知名稱在建模前失敗並列合法名稱；無參數仍回原整批 catalogue。當時 factory 建立 `Input` 前會先開來源取得模型、組好 batch，再關臨時來源；之後 `Input.build()` 另開本次使用的來源。先選名稱免掉未選列的準備。`tools.family_pareto_scenarios.make_real_inputs(scenario)` 讓固定 scans 保留直接路由，其他名稱交 profile owner。預設 inventory 先列固定 scans 再附 profile 宣告。當時 `main(argv, inputs=...)` 仍讓 caller 交宣告，`--scenario NAME` 照用，不另加 selector 或旗標。
 
 ## 接線並未開始數值準備
 

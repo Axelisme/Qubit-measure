@@ -22,7 +22,7 @@ basis:
 
 ## 結論
 
-2026-11-18，使用者選擇在 Windows 和 Linux 提供可選的 OpenCL backend。`dop853` 合格且可獨立演化的 timeline 段成批送到支援 FP64 的 GPU，每條 timeline 用一個 work-group；沒有套件或合格裝置，預設走原 CPU 路徑，結果逐位不變。使用者也選擇 GUI 背景做 CPU 準備與 GPU 預編譯。當時另定 private replay 綁錄製裝置；該項設計已由[移除 private replay、改讀 debug capture](2026-11-18-remove-private-replay.md)取代。
+2026-11-18，使用者選擇在 Windows 和 Linux 提供可選的 OpenCL backend。`dop853` 合格且可獨立演化的 timeline 段成批送到支援 FP64 的 GPU，批內每條 timeline 當次就緒的積分段用一個 work-group；沒有套件或合格裝置，預設走原 CPU 路徑，結果逐位不變。使用者也選擇 GUI 背景做 CPU 準備與 GPU 預編譯。當時另定 private replay 綁錄製裝置；該項設計已由[移除 private replay、改讀 debug capture](2026-11-18-remove-private-replay.md)取代。
 
 在 `544af11bf` 的獨占驗收中，Intel Arc 跑 d=32 的 `simultaneous_drive` 24 點、7 workers，CPU 與 `auto` 在同次量測交錯跑三組 ABBA。整次 `Engine.evolve` 的 CPU／`auto` wall 中位比為 5.677 倍，IQR 5.527–5.751，高於 2 倍門檻，不含冷編譯。這是後於[延期的 14 組單段比較](2026-11-17-dop853-speed-route-summary.md)的另一個工作負載。`auto` 將 24 個 `dop853` row 交給 GPU，24 個 `t4` 尾段留在 CPU。三組的完整 density 最大元素差都是 `9.04e-6`；這是 backend 差異，不是對獨立參考的誤差。後者的預算仍為 `2e-3`。
 
@@ -30,7 +30,7 @@ basis:
 
 FTF 的 sub-GHz 成形雙 tone 掃描要積分完整驅動。單 worker、直接呼叫工廠的 `simultaneous_drive` 盤點為 9.438 秒，獨立的 `dop853` rows 合計 9.394 秒；成形脈衝每 100 ns 約有 825–885 個 accepted steps。每次 DOP853 trial 算 12 次 RHS，含 d×d 複數矩陣乘。CPU 已重用工作空間，當時未分項量矩陣乘秒數。常數雙 tone 的對照走 `multitone_rwa`，沒有這個瓶頸。是否加入 GPU 依賴，用相同掃描、family 和 worker 數的熱跑配對判斷，冷編譯另量。八核機 GUI 原就用 7 workers，不能用上述單 worker 總秒數算 GUI 加速。
 
-[先前不採 GPU](2026-10-16-ftf-simulation-speedup.md)比的是 host 反覆派發小矩陣運算。這次不用等待通用 benchmark，而是在目標掃描直接驗收。做法讓整段積分留在裝置內，每個 work-group 保存一條 timeline 的狀態，組內平行算 RHS。排程按維度和模型收集已就緒、尚未完成的列。原型的長 dispatch 偶發失敗，無法指向某個逾時門檻，因此改用批次實測時間，把一次 dispatch 的目標設在約 0.1 秒，不要求使用者改 OS 逾時設定。
+[先前不採 GPU](2026-10-16-ftf-simulation-speedup.md)比的是 host 反覆派發小矩陣運算。這次不用等待通用 benchmark，而是在目標掃描直接驗收。做法讓整段積分留在裝置內，每個 work-group 保存該段的積分狀態，組內平行算 RHS。排程按維度和模型收集已就緒、尚未完成的列。原型的長 dispatch 偶發失敗，無法指向某個逾時門檻，因此改用批次實測時間，把一次 dispatch 的目標設在約 0.1 秒，不要求使用者改 OS 逾時設定。
 
 ## 裝置選擇與數值邊界
 

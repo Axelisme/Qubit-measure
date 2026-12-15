@@ -33,7 +33,7 @@ basis:
 | 重複 20 段 | 20 | 8 | 9 | 20 |
 | 重複 100 段 | 20 | 8 | 9 | 100 |
 
-`2514d94be` 是 profile、worker 與代表 inspect 所用 repo 候選。原 14 組 DOP853 對獨立參考的完整 density 最大差 `5.70977479e-5`，低於 `2e-3`；兩 checkout 的 simulate 實作相同，是 A/A 控制。14 組 self-time 最高均為 `advance_endpoints`，Numba 內部未拆帳。計時包整個 `Engine.evolve`，不是裸 kernel；不能用 profile 的 calling-thread CPU 或每 logical row 攤提拆正式 telemetry-off 樣本。同維參考一致也不證明 retained-level 截斷已收斂。
+`2514d94be` 是 profile、worker 與代表 inspect 所用 repo 候選。原 14 組 DOP853 對獨立參考的完整 density 最大差 `5.70977479e-5`，低於 `2e-3`；兩 checkout 的 simulate 實作相同，是 A/A 控制。14 組 self-time 最高均為 `advance_endpoints`，Numba 內部未拆帳。計時包當時的公開入口 `Engine.evolve`，不是裸 kernel；不能用 profile 的 calling-thread CPU 或每 logical row 攤提拆正式 telemetry-off 樣本。同維參考一致也不證明 retained-level 截斷已收斂。
 
 ## 多 worker 的配對結果
 
