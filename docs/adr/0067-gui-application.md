@@ -191,4 +191,4 @@ GUI 要顯示的檔案一律由宣告指名，框架不依檔名或目錄慣例�
 
 不維護 service tier 表，因為它不能解釋單條依賴的用途；也不把所有呼叫塞進 Controller，以免放大依賴並模糊寫入 owner。Frontend 可採不同呈現，不能另存可提交的業務狀態。
 
-Cfg 的編輯和 lowering 見 [[0065]]；持久化見 [[0063]]；workflow 見 [[0062]]；process composition 見 [[0064]]；operation owner-loop、取消與 settle 見 [[0066]]；scheduler 與 gate presence 見 [[0053]]。Remote／Transport 協定見 [[0068]]。本篇不保證各 app 具有同樣的能力，也不保證所有可變繪圖資料都有跨線程 snapshot。
+Cfg 的編輯和 lowering 見 [[0065]]；持久化見 [[0063]]；workflow 見 [[0062]]；process composition 見 [[0064]]；operation 終局、取消與 gate presence 見 [[0066]]；State owner loop 與 scheduler 見 [[0088]]。Remote／Transport 協定見 [[0068]]。本篇不保證各 app 具有同樣的能力，也不保證所有可變繪圖資料都有跨線程 snapshot。
