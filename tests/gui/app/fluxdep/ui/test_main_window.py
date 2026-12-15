@@ -512,6 +512,9 @@ def test_twotone_publication_blocks_navigation_and_exports(
         assert driver.observe("Export spectra…").enabled
         driver.screenshot(evidence / "03-unpublished.png")
 
+        # The debounced preview shares this queue; let it enter before the edit
+        # so the newest job is the publication.
+        qt_until(lambda: len(queue.jobs) == 2, label="TwoTone preview request")
         driver.click("Erase all")
         queue.jobs[-1].complete()
         assert driver.observe(object_name=_SAMPLE).text == "2 Sample ✓"
@@ -588,6 +591,9 @@ def test_j3_job_blocks_export_of_a_fresh_fit_until_failure(
         driver.screenshot(evidence / "01-fresh-fit.png")
         driver.select_tab("Spectra")
         driver.click(object_name=_SAMPLE)
+        # The debounced preview shares this queue; let it enter before the edit
+        # so the newest job is the publication.
+        qt_until(lambda: len(queue.jobs) == 1, label="TwoTone preview request")
         driver.click("Erase all")
         publication = queue.jobs[-1]
         driver.select_tab("Fit")
