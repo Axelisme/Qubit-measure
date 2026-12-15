@@ -17,43 +17,25 @@ basis:
 
 ## 結論
 
-Designer 依 2026-11-23 的授權代裁，待使用者追認。整數 request 的單輪估時搬進 `program.v2.simulation`，保留共用的 `shot_time_s`。STIRAP 不再沿取數介面傳送模擬專用的線路要求。新的 import contract 把 Program 對模擬套件的直接依賴限制在承載 mixin 的子包，不放寬既有的全框架禁令。現行規則見 [ADR-0072〈真實 acquire 與模擬邊界〉](../adr/0072-module-boundaries.md#真實-acquire-與模擬邊界)與 [ADR-0084〈模擬 round 時長〉](../adr/0084-simulation-integer-time-base.md#模擬-round-時長)。
+2026-11-23，使用者追認 designer 的代裁。拿掉 `SimulationAcquireMixin`，Program 不應留下模擬邏輯、參數或型別；docstring 可以說明模擬行為。Lab 不再向 Program 傳模擬專用參數。這次把單輪模擬估時搬進 `program.v2.simulation`，並刪掉 STIRAP 的模擬接線要求。[ADR-0072〈真實 acquire 與模擬邊界〉](../adr/0072-module-boundaries.md#真實-acquire-與模擬邊界)說明實機與模擬取數的分界和如何檢查依賴；[ADR-0084〈模擬 round 時長〉](../adr/0084-simulation-integer-time-base.md#模擬-round-時長)記估時責任。
 
-## 問題
+## 哪兩處超出 mixin
 
-2026-11-22，使用者：「据我所知啦，模拟器这个功能啊，应该只局限在一个 mixin 内，也就是说，如果把这个 mixin 拿掉，我的 program 就没有模拟功能。这个是解耦的设计。」「我认为这两处可能有违背了我的设计理念。对我来说，只要把这个 mixin 拿掉，我的 program 就不会有模拟的逻辑存在了。」
+使用者 2026-11-22 懷疑有兩處不符合原則：拿掉 mixin 後，Program 不該留模擬邏輯。以 `c15a15706` 掃描，確認有兩處：
 
-當時掃描到兩處會留在 mixin 外的模擬專用行為或介面：
+- `program/shot_time.py` 的 `request_round_time_s` 依賴 `simulate.boundary.AcquireRequest`，並由 `zcu_tools.program` 匯出。只有模擬 binding 使用它做 round pacing 和時鐘補時。共用的 `shot_time_s` 則是八個 workflow 使用的 µs 估時入口。
+- 三個 STIRAP 實驗（amplitude、delay、detuning）經 `Schedule.run_acquire_summed` 把模擬專用的 `charge_requirements` 接線要求傳給 Program acquire，再經 mixin 與 compiled builder 送入 request。Single-fluxonium 用它核對 generator 是否接到 charge 線路；FTF 和 Six 一收到非空要求就拒絕。要求只供核對，不增加演化所需的脈衝或接線資訊。
 
-1. `program/shot_time.py` 的 `request_round_time_s` 依賴 `simulate.boundary.AcquireRequest`，也從 `zcu_tools.program` 公開匯出。只有模擬 binding 用它做 round pacing 與時鐘補時。共用的 `shot_time_s` 則是八個 workflow 使用的 µs 估時入口。
-2. STIRAP 的 amplitude、delay、detuning 三個實驗，經 `Schedule.run_acquire_summed` 把模擬專用的 charge 線路要求交給 Program acquire，mixin 再經 compiled builder 把它寫入 request。Single-fluxonium 用它核對 generator 是否接到 charge 線路；FTF 和 Six 不支援該檢查，一收到非空要求就拒絕。這些要求沒有增加用於演化的脈衝或接線資訊。
+## 為什麼移除而不是換地方傳
 
-## 考慮過的選項與比較
+把 charge 角色放進 metadata 或 pulse tag，可移除 acquire 參數，卻要讓 Program IR 保存穩定的角色，再由 builder 和環境讀回。只猜 pulse 名稱也不可靠。Binding 外掛 hook 可以移除一般 acquire 的參數，但 lab 仍要組專用設定，環境仍要處理。Metadata 和 hook 都把只供一次檢查的工作分給更多模組。保留現狀則讓模擬細節留在共用估時和取數介面。
 
-- 從編譯 metadata 或 pulse tag 推導 charge 角色。lab 可省掉 acquire 參數，Single-fluxonium 仍能核對角色，但 Program IR 必須記住穩定角色，builder 和環境再讀回。只猜 pulse 名稱無法可靠地完成這個檢查。
-- 由外掛 hook 把線路要求注入 binding。一般 acquire 可移除專用參數，lab 仍得組同一份設定，環境也仍得決定如何處理。
-- 保留現狀。沒有介面改動，也保留 Single-fluxonium 的額外接線檢查，但移除 mixin 後，Program 公開介面與共用估時仍留下模擬專用部分。
+代裁選擇從 STIRAP 到 Program acquire、mixin、compiled builder 都刪掉專用參數，request 也移除該欄位。Single-fluxonium 不再替作者判斷線路類型，FTF 和 Six 不再因不支援這項檢查而拒絕；STIRAP 在 FTF 上可以照算，但不保證作者的接線正確。這遵循 [ADR-0078〈模擬器不替使用者擋實驗參數〉](../adr/0078-evolution-module-boundary.md#模擬器不替使用者擋實驗參數)的取捨：合法輸入照算，已知的近似可以警告。[Raw ADC 頻率字的拒收紀錄](2026-11-21-raw-adc-word-reject.md)處理的是另一種情況：raw word 缺少決定物理頻率的資訊，而不是少了一次檢查。
 
-這次刪除了整條取數鏈上的專用參數與 request 欄位。環境繼續依接線與已編譯的事件運算。代價是 Single-fluxonium 不再判斷作者是否選錯線路類型。FTF、Six 不再因收到不支援的線路要求而拒絕，STIRAP 可以在 FTF 上照算。這不保證作者的接線正確。單輪估時只換 owner，不改公式，不留 Program 的相容匯出。
+單輪估時只改 owner，不改公式，也不留相容匯出；`shot_time_s` 不搬。新增 import contract 守住 mixin 子包與 Program 其餘模組的分界，不放寬全框架對具體模擬環境的禁令。ADR-0072 原本傳遞接線要求，是 advisor 2026-10-30 代裁；ADR-0084 原本把單輪估時放在 Program 共用模組，由 advisor 2026-10-31 代裁。兩項舊做法沒有覆核記錄。這次依 2026-11-23 授權代裁，使用者同日追認。
 
-## 被否決的選項與理由
+## 沒有改的範圍
 
-Metadata 方案把只供驗證的角色搬進 IR，讓多個 package 為同一項檢查維護新契約。Hook 只把專用設定搬出 acquire，lab 仍要供應它。都不符合工具只做自身職責的取捨。保留現狀則直接違反使用者提出的 mixin 邊界。
+環境的 generator／ADC 路由驗證及 `SimulationSoc.install_request` 的綁定檢查照舊。當時 `zcu_tools.experiment.acquisition.capture_software_provenance` 辨認 `SimulationSoc` 並從 binding 取 `simulation_id` 記 Run 來源，這是 experiment 的 metadata，不是 Program 取數；可在 frontmatter 的掃描 commit 查證，不以現行實作推回當時。Lab 使用 `simulate.fluxonium` 做擬合與 predictor，該套件的[物理模型與求解入口](../../lib/zcu_tools/simulate/fluxonium/README.md)並非模擬取數 runtime。兩者都不在裁定範圍。
 
-兩個被換掉的決定是 [ADR-0072](../adr/0072-module-boundaries.md) 原先傳遞線路要求的規則，以及 [ADR-0084](../adr/0084-simulation-integer-time-base.md) 原先把單輪估時放在共用 Program 模組的決定。兩者分別是 2026-10-30 與 2026-10-31 的 advisor 代裁，未見使用者覆核。本次遵循 [ADR-0078〈模擬器不替使用者擋實驗參數〉](../adr/0078-evolution-module-boundary.md#模擬器不替使用者擋實驗參數)：合法輸入照算，已知模型近似可用警告說明。與 [raw ADC 頻率字編譯時拒絕](2026-11-21-raw-adc-word-reject.md) 的區別在於，raw 字缺少決定物理頻率的資訊；STIRAP 的線路要求只用於驗證，拿掉仍有完整的運算輸入。
-
-## 留下的問題
-
-模擬環境的 generator／ADC 路由驗證與 `SimulationSoc.install_request` 的路由綁定檢查不變。Experiment 的 [Run 來源紀錄](../../lib/zcu_tools/experiment/acquisition.py)使用 `SimulationSoc` 來填 metadata，不是 Program 取數。Lab 使用 [`simulate.fluxonium` 的擬合與 predictor](../../lib/zcu_tools/simulate/fluxonium/README.md)，用的是物理模型而非模擬取數 runtime。兩者不在這次裁決範圍。
-
-使用者尚未追認代裁。
-
-> 待使用者核准措辭：拿掉 `SimulationAcquireMixin` 後，Program 不留模擬邏輯、參數或型別。Docstring 可說明模擬時的行為。Lab 不向 Program 傳模擬專用參數。
-
-## 依據
-
-掃描以 `c15a15706` 的 Program、Schedule 與 STIRAP 呼叫點為準。上文列出辨識出的兩處依賴與未改範圍。原始掃描筆記及使用者討論未入庫。
-
-## 後記
-
-2026-11-23，使用者追認代裁並核准原則措辭：「0242採用建議」。
+掃描筆記與原始對話未入庫。

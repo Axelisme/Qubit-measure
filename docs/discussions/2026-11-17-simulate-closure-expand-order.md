@@ -15,61 +15,31 @@ basis:
 
 ## 結論
 
-Expand 放在 contract 允許的方向。先在新位置 `simulate/boundary.py` 建 19 行 stub，轉出舊定義，也就是 C19 允許的 `simulate → core`。分兩批改 importer，最後一票才把定義搬進 `simulate`、刪舊檔、加 `simulate-closed`。Stub 只在 task integration 存在，main 從未出現 re-export。封閉的長期規則由 [ADR-0072](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明) 擁有，原則的討論見[模擬器封閉成子模塊](2026-11-15-simulator-closed-submodule.md)。
+這次搬遷先改呼叫端，最後才搬定義。第一票在新位置 `simulate/boundary.py` 暫時轉出舊定義，走當時允許的 `simulate → core`；兩批 importer 改完，最後一票移入定義、刪舊檔、啟用 `simulate-closed`。19 行 stub 只在 integration 存在，main 沒留下 re-export。[封閉子模塊討論](2026-11-15-simulator-closed-submodule.md)交代為什麼要搬，[ADR-0072 的封閉邊界](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)記錄終點的依賴方向。
 
-## 問題
+## 原順序會在哪裡卡住
 
-原規劃是在新位置定義、舊位置轉出，形成 `core → simulate`。C19 禁止 core import simulate，且 ignore_imports 只減不增。照原順序，第一票到刪舊檔前 lint-imports 都會失敗；每票 gate 都要全綠，就收不了票。
+原計畫先把定義放到新位置，再從舊位置轉出；這會讓 `core → simulate`，違反 [`.importlinter`](../../.importlinter) 的 C19（`core` 不得依賴 `simulate`）。C8 用冒號把兩者列在可互相 import 的同層，但不能因此略過 C19。`ignore_imports` 只減不增。沿原順序，從第一票到刪舊檔之前，`lint-imports` 都無法達到每票綠燈的要求。
 
-在 main `f13505159ed2b5280032cdacff04f8b7710f0f8b` 量到：
+2026-11-16 使用者核可分批搬遷；核可時盤點 99 個 importer（37 lib、62 tests）。在 frontmatter 的 main `f13505159` 重數是 105 檔、118 條 import：lib 的 experiment 2、program 9、simulate 8、simulators 18，另有 tests 65 和 `zcu_lab` 3。兩個測試用 `from zcu_tools.core import simulation` 測模組本身。舊邊界有 19 個公開名、沒有私有名；`simulate/__init__.py` 只 import numpy，repo 沒用模組路徑持久化這些型別。本文沒有記兩次盤點差異的成因；重數沒有改變分批決定。
 
-- Importer 有 105 檔、118 條 import。Lib 37 檔包含 experiment 2、program 9、simulate 8、simulators 18，另有 tests 65 檔與 zcu_lab 3 檔。
-- 邊界模組有 19 個公開名稱，沒有私有名稱。兩個測試用 `from zcu_tools.core import simulation`，測試對象就是邊界 module。
-- C8 把 core 與 simulate 放在同一列，冒號表示同層可互 import，所以 `simulate → core` 不違反 contract。
-- `simulate/__init__.py` 只 import numpy。Repo 內沒有以模組路徑持久化這些型別。
+## 為什麼轉出方向反過來
 
-## 考慮過的選項與比較
+照先擴充、分批改 importer、最後切斷舊路徑的做法，擴充也要服從當時的 import contract。封閉是終點要求，不是每一個中間 commit 的要求。
 
-| 欄位 | Keep，原順序 | A，反轉轉出 | B，單票切換 | B′，cache 一票加切換一票 |
-| --- | --- | --- | --- | --- |
-| 改什麼 | 不改票 | 先收 cache root、19 行新位置 stub 與 simulate 內 8 檔；再改 32 個非測試 importer 與 65 個測試檔；最後用原 836 行換掉 stub、刪舊檔、加 contract 與文件 | 第一票吸收後三票，git mv 加腳本改 118 條 import、contract 與文件 | 第一票只收 cache root；第二票吸收邊界搬移、105 個 importer、contract 與文件 |
-| 驗收改動 | 無 | 第一票只允許 boundary.py → core.simulation 這一條對外依賴，完整封閉移到最後一票，暫時轉出反向 | 第一票合併原後三票驗收 | 第一票刪封閉項，第二票承接全部邊界搬遷驗收 |
-| 收票單位／依賴深度 | 4／3 | 4／3，中間兩批可平行 | 1／1 | 2／2 |
-| Gate 範圍 | 不變 | 前三票各跑 affected，最後一票跑全庫 pytest 與全樹 Pyright ratchet | 一次全庫 pytest 與全樹 ratchet | Cache 票已有綠證據，切換票跑全庫 |
-| 故障定位 | 不變 | 每票只碰一批檔，收票核對範圍小 | 一票約 110 檔，失敗時整票重看 | 同 B，cache 已隔開 |
-| 一次性程式 | Core 轉出 stub | 19 行 stub，最後一票刪除 | 無 | 無 |
-| 失敗模式 | 刪舊檔前 lint-imports 必敗 | 中間狀態的 simulate 尚未封閉；最後從 stub 換全文，當時未驗證 Git 是否視為 rename | 未實測單 lane context 能否放下約 110 檔，腳本可降低負荷 | 同 B |
+先把快取根目錄的解析放到 `simulate._numba_cache`，並改 simulate 內 8 個 importer，同票只允許暫時的 `boundary.py → core.simulation` 對外依賴。其後 32 個非測試檔和 65 個測試檔分兩票，可並行。最後以原來 836 行的定義取代 stub，再補 contract 與文件、驗完整封閉。這樣出錯時可核對單批，不必重看整次搬遷。共 4 個收票單位、依賴深度 3，和原計畫相同。前 3 票跑受影響的 gate，最後跑全庫 pytest 與全樹 Pyright ratchet。
 
-另比較了 A′，按 package 把 importer 切成 5 票，總共 7 個收票單位、依賴深度仍為 3。C 是放寬 C19 或加 ignore_imports。還有一案是新舊位置各放一份 dataclass。
+| 未採方案 | 當時的代價 |
+| --- | --- |
+| 保留舊位置轉出 | C19 會讓中間每票 gate 失敗。 |
+| 一票切換 | 用 `git mv` 和腳本改 118 條 import，文件、contract 與驗收同票處理，一次跑全庫 pytest 和全樹 Pyright ratchet。不用 stub，但偏離核可的分批計畫，約 110 檔要同票審；未實測腳本是否能讓單 lane 裝下。 |
+| 先收 cache 再一票切換 | Cache 票已有綠燈證據，第二票負責全部邊界搬遷、文件、contract 與全庫 gate；仍需在一票審約 110 檔，故障時也要重查整票。 |
+| 把 importer 按 package 再切五票 | 深度仍是 3，總票數變 7，沒有縮小 review 範圍。 |
+| 放寬 C19 或加 ignore | 會推翻拘束性的依賴規則，只有使用者能決定。 |
+| 新舊各留一份 dataclass | 混用兩處 import 時，物件身分與 `isinstance` 會分裂。 |
 
-先例立場：
+以前有一次切換 136 檔（sim-framework `4847bd319`）、31 檔（`WaveformSamples`，`cf662fcd4`），也有中性 metadata 一次搬、放不下才分批的做法。這些沒有使用者核可的分批計畫，前兩件也沒有阻擋舊位置轉出的 contract。另一條「caller 直接改用新 owner，舊路徑不留 re-export」約束的是 main 上的長期入口；這次 stub 在新路徑，只是 integration 的過渡。當時找不到反向轉出的直接先例。
 
-- 遵循 ADR-0072、C19 與 ignore_imports 只減不增。
-- 遵循封閉原則。原則只規定終點，不要求每個中間 commit 都封閉。
-- 遵循使用者 2026-11-16 核可的分批實作計畫，當時寫的是「99 個 importer 改 import（37 lib、62 tests），分批」；重新量到的 105 檔不改分批決定。
-- 區別先前 owner 搬遷的使用者確認「caller 改用新 owner，舊路徑不以 re-export 保留」。那管的是 main 上留給 caller 的長期路徑；本案 stub 在新路徑，只活在 integration，終點刪除。
-- 遵循 expand → 分批 migrate → contract 的 wide refactor 做法，expand 要服從現有 import contract。
-- 區別三個單票切換先例：sim-framework 的 136 檔切換 `4847bd319accbbc4e84383ca28bfd1c05252c5e6`、WaveformSamples 的 31 檔切換 `cf662fcd49b795527687b5c18924849deab63ef6`，以及附「放不下才分批」退路的一次中性 metadata 搬遷。它們沒有使用者核可的分批計畫，前兩者也沒有擋住舊位置轉出的 contract。
-- 沒有找到「新位置轉出舊定義」的直接先例。
+## 後記（2026-11-17）
 
-A 的成本是 19 行一次性 stub、4 個收票單位、依賴深度 3，順序為第一票 → 兩批 importer 平行 → 最後一票，與原規劃相同。原放在第一票的 836 行搬移改到最後一票。
-
-## 被否決的選項與理由
-
-- Keep：lint-imports 必敗。
-- B、B′：偏離使用者核可的分批計畫，單 lane 能否放下約 110 檔也未實測。
-- A′：多 3 個收票單位，review 沒變小。
-- C：放寬 C19 會推翻有拘束力的先例，只有使用者能決定。
-- 兩份 dataclass：新舊 importer 混用時，isinstance 與物件身份會分裂。
-
-## 留下的問題
-
-當時未驗證 Git 是否把最後一票的搬移偵測成 rename，這不影響驗收，不把歷史版面當作行為契約。
-
-## 依據
-
-歷史量測取自 frontmatter 的 historical_repo_commit。原始的兩份角度報告、提案與 challenge 未入庫；本文保留了各選項的 gate、成本、失敗模式與先例立場。
-
-## 後記
-
-2026-11-17 升級文件時補記：最後一票把定義原樣搬入，與 main 原檔 bytes 相同。Reconcile main 時新進的 `core/simulation.py` docstring 更新也帶入，boundary 共 839 行。本文核對的實作 commit 是 `c927e635e8a35a4b30081539793bcc6f2061d5a6`，尚未合併到 main，不把它記為 main 落地 SHA。
+在 `c927e635e` 核對，定義與當時 main 原檔逐 byte 相同；reconcile main 時也帶進舊 `core/simulation.py` 的 docstring 更新，boundary 最後是 839 行。查核時該 commit 尚未合入 main；同日主線合併 commit `7ed258a37` 收的是已移除 stub 的版本。方案比較時沒查 Git 是否會把搬遷判為 rename；這不影響驗收，Git 的歷史版面不是行為契約。原始調查、提案與審查工作檔未入庫。

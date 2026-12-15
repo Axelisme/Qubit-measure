@@ -16,26 +16,14 @@ basis:
 
 ## 結論
 
-使用者同意把舊 Fluxdep spectrum collection 的轉換和 CLI 一起移到 `migrations/`。新指令是 `python -m migrations.upgrade_spectrums`，取代原本從 `scripts/` 執行的 CLI。測試從同一個 `main(argv)` 入口使用合成檔案。Runtime 沒有新增舊版讀取路徑，只更新拒絕時的指令。
+2026-12-06，使用者同意將舊 Fluxdep 頻譜集合的轉換程式和 CLI 一起搬到 `migrations/`，不保留舊腳本作轉接。測試以合成檔案呼叫同一個 `main(argv)`。Runtime 仍只接受 v2，拒絕舊檔時改指向 `python -m migrations.upgrade_spectrums`。
 
-## 問題
+## 為什麼連入口一起搬
 
-舊測試從使用者的 `scripts/` 匯入 CLI 的 `main`。刪掉 `scripts/` 就無法收集這批測試。使用者說：「我應該要規定，測試不可以依賴與scripts，如果我把scripts刪了不會影響測試」。這項限制已在 [ADR-0072〈分層〉](../adr/0072-module-boundaries.md#分層)，不需要新增規則。
+當時 `tests/scripts/test_upgrade_spectrums.py` 從 `scripts/upgrade_spectrums.py` 匯入 CLI 的 `main`；刪掉該目錄，pytest 就收集不了這批測試。使用者指出，移除使用者腳本不應影響測試。這符合 [ADR-0072〈分層〉](../adr/0072-module-boundaries.md#分層)，不必另加限制。
 
-## 考慮過的選項與比較
+只抽出轉換函式也能解除測試依賴，但會留下一支只為舊格式存在的腳本，這個轉接沒有獨立職責，退役時卻得另外清理。整支搬遷讓 CLI、轉換和測試同進退，代價是操作員要換一次指令。[Lab 依賴討論](2026-11-14-lab-dependency-boundary.md)說明為什麼離線遷移可以直接依賴資料所屬模組。這次沿用 [ADR-0063 的離線遷移分工](../adr/0063-persistence-ownership.md#失敗路徑與遷移邊界)：轉換交離線工具，v2 reader 只驗證轉換結果，自身不認舊格式。
 
-只抽離轉換邏輯，可以讓測試改匯入離線模組，操作員也可以沿用原 CLI。但這會讓 `scripts/` 留下一支只為舊格式存在的入口。整支搬入 `migrations/`，則能讓轉換、入口和測試都隨遷移工具退役，只需要切換一次指令。
+## 查證與後續
 
-[Lab 依賴邊界的先例](2026-11-14-lab-dependency-boundary.md)允許離線遷移直接依賴資料所屬的模組，並將 `scripts/` 視為使用者空間。這次沿用該分工。頻譜升級用 v2 reader 驗證結果；reader 不知道如何轉換舊檔，符合 [ADR-0063〈失敗、路徑與遷移邊界〉](../adr/0063-persistence-ownership.md#失敗路徑與遷移邊界)。
-
-## 被否決的選項與理由
-
-不保留舊腳本的 shim。它沒有獨立職責，還得在遷移工具退役時到 `scripts/` 另行清理。發現舊檔時，reader 直接給新指令；操作文件也改用同一指令。
-
-## 留下的問題
-
-這次沒有決定何時退役舊頻譜轉換器。
-
-## 依據
-
-2026-12-06，使用者對整支搬遷答「那就移過去囉」。原始討論及調查工作檔未入庫。舊指令與測試依賴可由 frontmatter 的 repo commit 核對。[格式歷程](../storage-format-history/fluxdep-spectrums-v2.md#明確升級)記錄操作與還原步驟。
+舊指令和測試依賴可由 frontmatter 的 commit 核對；原始討論與調查未入庫。[格式歷程的升級段落](../storage-format-history/fluxdep-spectrums-v2.md#明確升級)記錄新指令與還原方式。這次沒有決定何時退役轉換器。

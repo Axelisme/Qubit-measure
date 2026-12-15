@@ -240,15 +240,15 @@
 
 ## 模組邊界
 
-- 2026-12-06 [舊 Fluxdep 頻譜升級移到 migrations](2026-12-06-fluxdep-spectrum-upgrade-owner.md)：職責歸屬。舊集合由離線工具轉換，測試呼叫同一入口；runtime 仍只接受 v2，舊腳本不留轉接。
-- 2026-11-15 [模擬器封閉成子模塊](2026-11-15-simulator-closed-submodule.md)：依賴邊界。`simulate` 不 import `zcu_tools` 其他 package，邊界型別歸它，裝置模型由使用方經介面聲明，決策見 [ADR-0072](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)。
-- 2026-11-17 [封閉 simulate 的搬遷順序](2026-11-17-simulate-closure-expand-order.md)：搬遷順序。被 contract 擋住的暫時轉出改放在允許的方向（新位置轉出舊定義），分批改 importer，最後一票才搬定義，main 不出現 re-export。
-- 2026-11-14 [Lab 依賴只經 assembly 入口](2026-11-14-lab-dependency-boundary.md)：依賴邊界。組合根與開發工具只直接 import assembly，migrations 保留格式遷移所需的直接依賴，決策見 [ADR-0072](../adr/0072-module-boundaries.md)。
-- 2026-10-20 [框架去具體化：alias、模板、predictor 與一晶片一 qubit 假設](2026-10-20-framework-decoupling.md)：領域 alias、模板與模型認知留在 zcu_lab，框架的 owner 邊界見 [ADR-0072](../adr/0072-module-boundaries.md)。
-- 2026-11-22 [Two-qubit 的身分、定位與中性位置名](2026-11-22-two-qubit-identity-and-neutral-positions.md)：職責歸屬。Adapter 解析身分並傳定位數值，分析 options 接收標籤，位置沿用 `qubit1/qubit2`。
-- 2026-11-22 [頻譜擬合模型的求值 owner](2026-11-22-spectrum-fit-evaluation-owner.md)：擬合邊界。Fitting 重用同次係數，實驗 caller 決定窗內網格與呈現。
-- 2026-11-23 [Program 的模擬邏輯只在 mixin 內](2026-11-23-program-simulation-mixin.md)：依賴邊界。單輪模擬估時移入模擬子包，lab 不再傳模擬專用線路要求。
-- 2026-11-23 [哪些取捨要寫進 ADR](2026-11-23-adr-inclusion-criteria.md)：文件組織。可能約束多個底層模組、決定子系統共同架構、難以撤回或需記錄否決理由，符合任一條就寫進 ADR。
+- 2026-12-06 [舊 Fluxdep 頻譜升級移到 migrations](2026-12-06-fluxdep-spectrum-upgrade-owner.md)：遷移入口。舊格式的轉換和 CLI 一起搬到 migrations，測試用同一入口，runtime 仍只讀 v2。
+- 2026-11-15 [模擬器封閉成子模塊](2026-11-15-simulator-closed-submodule.md)：依賴邊界。先封閉 simulate；數值元件留在模擬器，裝置組合由使用方聲明，獨立發佈仍是草案。
+- 2026-11-17 [封閉 simulate 的搬遷順序](2026-11-17-simulate-closure-expand-order.md)：搬遷順序。新位置先轉出舊定義，分兩批改 importer，再搬定義並啟用封閉檢查；main 不留轉接。
+- 2026-11-14 [Lab 依賴只經 assembly 入口](2026-11-14-lab-dependency-boundary.md)：組合入口。保留直接 Python import，只經 assembly 取得 lab 宣告；舊資料的離線遷移例外。
+- 2026-10-20 [框架去具體化：alias、模板、predictor 與一晶片一 qubit 假設](2026-10-20-framework-decoupling.md)：責任分界。具體 alias 與 lab helper 留在實驗室；模板由呼叫端綁定，predictor 不轉換 component，session 移除 chip／qubit 假設。
+- 2026-11-22 [Two-qubit 的身分、定位與中性位置名](2026-11-22-two-qubit-identity-and-neutral-positions.md)：位置與身分。沿用 `qubit1/qubit2`；當時的 Notebook 綁定方式已被取代，接替規則見 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#同一位置不跨層翻譯)。
+- 2026-11-22 [頻譜擬合模型的求值歸 fitting](2026-11-22-spectrum-fit-evaluation-owner.md)：擬合邊界。頻譜線用同次擬合的係數求值，窗內網格與呈現留給實驗。
+- 2026-11-23 [Program 的模擬邏輯只在 mixin 內](2026-11-23-program-simulation-mixin.md)：模擬接縫。使用者追認將單輪模擬估時與接線要求移出 Program 共用入口；拿掉 mixin 不留模擬行為。
+- 2026-11-23 [哪些取捨要寫進 ADR](2026-11-23-adr-inclusion-criteria.md)：文件分工。以 heralded 頻譜與 Evolution 的取捨說明為什麼不能只收跨模組決策；[現行收錄規則](../documentation.md#使用者決策的引用)。
 
 ## 測試與驗證
 
