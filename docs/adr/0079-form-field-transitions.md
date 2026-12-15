@@ -19,7 +19,7 @@ Qt 和 remote 操作同一份 headless 草稿。開關 editor 不提交、不重
 
 ### 值寫入與選項切換
 
-Write 覆寫 typed path 指定的完整 raw 子樹，清除該處及下層的選項 overrides，不合併、不補 defaults。只有明確選項切換跑 converter。批次值寫入用操作開始時的 active paths，結構或來源拒絕不留下成功前綴。含生成 selector 的容器另受 [Form adapter README〈Logical 操作〉](../../lib/zcu_tools/gui/form_adapter/README.md#logical-操作)約束；該段說明純值批次與混合選項操作的路徑解析時機。
+Write 覆寫 typed path 指定的完整 raw 子樹，清除該處及下層的選項 overrides，不合併、不補 defaults。只有明確選項切換跑 converter。`prepare_logical_edits` 按批次開始時的 active paths 解析；`prepare_ops` 逐筆按前一筆留下的結構解析，即使呼叫只含值寫入也一樣。結構或來源拒絕不留下成功前綴。生成 selector 的限制及兩個入口見 [Form adapter〈Logical 操作〉](../../lib/zcu_tools/gui/form_adapter/README.md#logical-操作)，agent 入口見 [Measure RPC〈草稿讀寫〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#草稿讀寫)。
 
 **依據。** 使用者 2026-10-19 裁定值寫入一律覆寫，選項切換才做轉換，免得普通值更新有兩種語意。
 
@@ -41,13 +41,13 @@ Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整�
 
 ### 共用 inline 政策
 
-使用者 2026-10-18 裁定 `gui.form_adapter` 的 module 切換按同名、同可編輯 Form 型別繼承 raw，其餘用目標初值。這樣不必維護來源／目標配對表，亦不為每個實驗另寫規則。一般生成 tagged-model union 沿用同一規則，是 designer 2026-10-29 代裁，使用者未覆核。宣告者可覆寫通用 converter；Core 不自行補 defaults。明確的 Convert to inline 複製固定 library Spec，不重讀 live library。早期取捨見[退役 Form 提案〈選項指令〉](retired/pydantic-form-tool.md#選項指令)；本文沒有記這項複製規則的裁定者或日期。繼承、同型判準及 ref／inline 見 [Form adapter README 的 module 切換](../../lib/zcu_tools/gui/form_adapter/README.md)。
+使用者 2026-10-18 裁定 `gui.form_adapter` 的 module 切換按同名、同可編輯 Form 型別繼承 raw，其餘用目標初值。這樣不必維護來源／目標配對表，亦不為每個實驗另寫規則。一般生成 tagged-model union 沿用同一規則，是 designer 2026-10-29 代裁，使用者未覆核。宣告者可覆寫通用 converter；Core 不自行補 defaults。明確的 Convert to inline 複製固定 library Spec，不重讀 live library。早期明確複製指令見[退役 Form 提案〈選項指令〉](retired/pydantic-form-tool.md#選項指令)；本文沒有記這項複製規則的裁定者或日期。繼承、同型判準及 ref／inline 見 [Form adapter README 的 module 切換](../../lib/zcu_tools/gui/form_adapter/README.md)。
 
 使用者 2026-10-29 裁定 Sweep 的普通切換在座標和採樣兩個維度都可換算。生成器只在必要值都是有效 direct 數字時換算；不適用或失敗就整次退回 raw 繼承。明確 Sweep command 可求值參與欄位，成功才一次寫入 direct 值，失敗保留原稿。Qt 和 MCP 讀共用投影，不另算有效端點。見[生成器的 Sweep 表示](../../lib/zcu_tools/gui/form_adapter/README.md#sweep-表示)。
 
 ### 保存與還原
 
-`FormInput` 存 raw 與明確 selection overrides，不另存版本、型別 identity 或可執行 schema。還原依現行型別和形狀保留相容原稿、符合型別的 selection 及唯讀欄位的存檔值，並讓宿主回報捨棄路徑。還原檢查 selection 是否符合現行欄位型別，不跑 converter，也不查動態選單或重讀 live library 來重選存檔來源。例如 tagged model 的選項已從型別宣告移除時，捨棄該 override；符合型別的 ref 不會因 key 已不在選單而丟掉。一般驗證才檢查來源及執行資格。實際 codec 與還原入口見 [Form Core README 的 `FormState.restore_input`](../../lib/zcu_tools/gui/form/README.md)；讀檔失敗的處置見 [Session〈程序偏好與保存〉](../../lib/zcu_tools/gui/session/README.md#程序偏好與保存)。Measure 的啟動腳本保存位置見 [Measure〈Composition root〉](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)。
+`FormInput` 存 raw 與明確 selection overrides，不另存版本、型別 identity 或可執行 schema。還原依現行型別和形狀保留相容原稿、符合型別的 selection 及唯讀欄位的存檔值，並讓宿主回報捨棄路徑。還原檢查 selection 是否符合現行欄位型別，不跑 converter，也不查動態選單或重讀 live library 來重選存檔來源。例如 tagged model 的選項已從型別宣告移除時，捨棄該 override；符合型別的 ref 不會因 key 已不在選單而丟掉。一般驗證才檢查來源及執行資格。實際 codec 與還原入口見 [Form Core README 的 `FormState.restore_input`](../../lib/zcu_tools/gui/form/README.md)；共用 caretaker 如何回報讀檔失敗見 [Session〈程序偏好與保存〉](../../lib/zcu_tools/gui/session/README.md#程序偏好與保存)。Measure 保存和讀取 tab 草稿的腳本入口見 [Measure〈Composition root〉](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)。
 
 **依據。** 使用者 2026-10-18 裁定不替草稿加版號，採依名稱和形狀遞迴還原。2026-10-19 裁定保留存檔的唯讀值，因為有些值是當時生成的；能否執行另行驗證。
 
@@ -59,7 +59,7 @@ Core 提供型別化索引及清單的描述，不擁有領域身分。生成器
 
 ### Remote 與 recipe
 
-欄位和 list 元素以 model-field path 定址，名稱供顯示及發現原始索引，不是第二種路徑。Owner 一次回傳元素目錄的索引及名稱，不由 MCP 逐項拼接或另維護名稱排序；參與次序不改原始位置。這不表示內部的命令 RPC 也支援整數路徑。使用者 2026-10-18 裁定沿用核心索引，避免再加一套轉換。內部 RPC 的路徑值域分見 [Measure RPC〈Fixed element paths〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#fixed-element-paths)與[〈Form commands〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#form-commands)。Agent 的 logical path 見 [ADR-0075〈Agent 草稿工具〉](0075-agent-interface-layers.md#agent-草稿工具)，Recipe 作者的方法見 [Recipe〈作者可呼叫的操作〉](../../zcu_lab/recipes/README.md#作者可呼叫的操作)。
+欄位和 list 元素以 model-field path 定址，名稱供顯示及發現原始索引，不是第二種路徑。Owner 一次回傳元素目錄的索引及名稱，不由 MCP 逐項拼接或另維護名稱排序；參與次序不改原始位置。這不表示內部的命令 RPC 也支援整數路徑。使用者 2026-10-18 裁定沿用核心索引，避免再加一套轉換。內部欄位路徑見 [Measure RPC〈Fixed element paths〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#fixed-element-paths)；命令的請求與回覆分開見[〈Form commands〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#form-commands)。Agent 的 logical path 見 [ADR-0075〈Agent 草稿工具〉](0075-agent-interface-layers.md#agent-草稿工具)，Recipe 作者的方法見 [Recipe〈作者可呼叫的操作〉](../../zcu_lab/recipes/README.md#作者可呼叫的操作)。
 
 ### 模組分工與可執行依賴規則
 

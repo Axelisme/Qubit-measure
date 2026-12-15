@@ -37,7 +37,7 @@ status: accepted
 
 物件若不依賴 Qt 或 GUI 狀態、又有 GUI 以外的呼叫端，按兩支規則選位置：
 
-- `notebook`、`mcp` 或下層能力模組需要它，放到所屬能力模組。例如 `resources.entry` 擁有 Notebook 也要用的 alias 語法。
+- `notebook`、`mcp` 框架本身或下層能力模組需要它時，放到所屬能力模組。例如 `resources.entry` 擁有 Notebook 也要用的 alias 語法。只因某個 lab recipe 經 MCP 執行，不代表 MCP 框架需要它。
 - 只服務某個 GUI app 流程，且 GUI 以外只有腳本、agent 或 `zcu_lab` 需要，就放該 app 的 `core`。它不匯入 Qt、GUI State、session、controller、UI 或 GUI 錯誤型別。這樣腳本能執行同一套 app 規則，不靠畫面狀態，也不必把 app 的私有政策推到下層。
 
 已有 Qt-free contract 的 `gui.form`、`gui.form_adapter` 視同第二支；`gui.remote` 和 app 的 wire spec 則依 [ADR-0068](0068-remote-transport.md#分層與連線) 的〈分層與連線〉。例如 [Measure remote](../../lib/zcu_tools/gui/app/measure/remote/README.md#owners)使用 app 的 adapter 型別，移到下層會讓依賴反向。**依據。** 使用者 2026-12-12 裁定全 repo 長期採兩支規則，避免把只服務 app 的功能散到其他 package。三個 app core 與 Form 的 contract 見[可執行投影](#可執行投影)。
@@ -78,11 +78,11 @@ Lab 透過 `zcu_lab.assembly.lab_definitions()` 交付宣告，不註冊或啟�
 
 組合根決定 project root 與 log 位置；Measure 再選 startup 與 control port。
 
-查核工具由同次成功登錄取得宣告 Adapter 的來源，不用 `Adapter.run` 猜。這是工具的查核資訊，不進 framework Registry、啟動或 reload 用的 Protocol，也不成為註冊前提；路徑慣例偏差只警告。**依據。** 使用者 2026-10-28 採用各入口只依賴所需的宣告。來源交接由 designer 2026-11-25 代裁，使用者 2026-11-26 覆核保留同次交接，但改為警告，因為是維護慣例，不是使用門檻。見[來源為何隨成功登錄交付](../discussions/2026-11-24-registry-key-paths.md#後記來源隨成功登錄交付)、[路徑偏差改為警告的覆核](../discussions/2026-11-26-registry-key-path-warning.md)與[檢查工具](../../tools/README.md#registry-key-paths)。
+查核工具由同次成功登錄取得宣告 Adapter 的來源，不用 `Adapter.run` 猜。這是工具的查核資訊，不進 framework Registry、啟動或 reload 用的 Protocol，也不成為註冊前提；路徑慣例偏差只警告。**依據。** 使用者 2026-10-28 採用各入口只依賴所需的宣告。來源交接由 designer 2026-11-25 代裁，使用者 2026-11-26 覆核保留同次交接，但改為警告，因為是維護慣例，不是使用門檻。見[來源為何隨成功登錄交付](../discussions/2026-11-24-registry-key-paths.md#後記來源隨成功登錄交付)、[路徑偏差的警告與來源資料異常的處置](../discussions/2026-11-26-registry-key-path-warning.md)與[檢查工具](../../tools/README.md#registry-key-paths)。
 
 ### 使用者元件與模擬環境的放置
 
-Lab 自訂元件由 `zcu_lab.components` 明確註冊。Lab 的 `BuiltinComponent` 保持最小，wiring 與具體元件欄位留各自的 schema，見 [Lab components](../../zcu_lab/components/README.md)。實驗專用 helper 留在需要它的實驗；workflow 專用 helper 留該 workflow，多個 workflow 需要的才放 `zcu_lab/workflows/common/`。工作流程的專用步驟自行組取數與分析，可重用實驗的 Cfg、Result 與 AxesSpec 作保存，不把另一個實驗的 run 或 analyze 當作這個步驟的 helper。若這一步本來就是要執行一個實驗，框架的[單次 run 接縫](0062-experiment-workflow.md#一個-run-的-operation)可用來接 core。
+Lab 自訂元件由 `zcu_lab.components` 明確註冊。Lab 的 `BuiltinComponent` 保持最小，wiring 與具體元件欄位留各自的 schema，見 [Lab components](../../zcu_lab/components/README.md)。實驗專用 helper 留在需要它的實驗；workflow 專用 helper 留該 workflow，多個 workflow 需要的才放 `zcu_lab/workflows/common/`。工作流程的專用步驟自行組取數與分析，可重用實驗的 Cfg、Result 與 AxesSpec 作保存，不把另一個實驗的 run 或 analyze 當作這個步驟的 helper。若這一步本來就是要執行一個實驗，可經 [ADR-0062 的 `run_core` 轉接](0062-experiment-workflow.md#問題與決策)執行 core。
 
 **依據。** 使用者 2026-10-16 裁定基礎元件以外各有獨立子模組，10-23 要 BuiltinComponent 保持最小。2026-11-01 將 workflow helper 放回 workflow，讓一起變動的程式碼在同一處，取代 [10-21 的承載討論](../discussions/2026-10-21-workflow-positioning-and-hosting.md)所記的舊位置。自訂 startup、preset 和各自的 template 見 [ADR-0097](0097-simulation-environment.md#python-是環境入口preset-的-yaml-是參數) 的〈Python 是環境入口，preset 的 YAML 是參數〉與 [Lab policy〈Startup 腳本與 entry-template 各自獨立〉](../../zcu_lab/POLICY.md#11-startup-腳本與-entry-template-各自獨立)。
 
@@ -145,7 +145,7 @@ Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 
 | C8 `layers`、C9 `top-level-acyclic` | 低層指向高層、頂層 package 循環。 |
 | C10 `stateful-independent`、C12 `tools-no-stateful` | 有狀態能力彼此匯入；穩定工具反向匯入有狀態能力。 |
 | C11 `cfg-kernel-external-only`、C19 `core-utils-only` | 阻擋 `cfg_model` 和 `core` 匯入各自禁止清單上的 package。`core` 子模組和頂層檔案的放置仍依[文字規則](#共享核心-core-與-cfg_model)審閱。 |
-| C13 `mcp-remote-only` | MCP 依賴 GUI 的非 remote／wire 實作。 |
+| C13 `mcp-remote-only` | MCP 依賴共用 transport 與各 app `remote` package 以外的 GUI 模組。`remote` 內只取 wire spec 的分工由審閱核對，見 [ADR-0068〈分層與連線〉](0068-remote-transport.md#分層與連線)。 |
 | C14 `entry-definitions-composition-only`、C16 `framework-no-user` | Lib 匯入 lab 元件（C14）；C16 涵蓋整個 `zcu_lab`，含元件。 |
 | C15 `user-core-no-gui`、`experiment-directories-independent` | Lab core 依賴 GUI；實驗匯入其他實驗或外家族 helper。 |
 | C20 `runtime-no-migrations`、C21 `library-no-script-entrypoints` | 框架依賴遷移或使用者腳本入口。 |

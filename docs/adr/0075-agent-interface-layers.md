@@ -26,7 +26,7 @@ Recipe 透過 GUI owner 操作。Workflow 在 Measure 宿主持有的[同一次 
 
 ### L3 跨實驗整合分析
 
-**規則。** Agent 直接呼叫 lib 的分析工具，腳本入口見 [Fluxdep〈Quick start〉](../../lib/zcu_tools/gui/app/fluxdep/README.md#quick-start)與 [Dispersive〈Quick start〉](../../lib/zcu_tools/gui/app/dispersive/README.md#quick-start)。兩個 GUI 只供使用者本機操作。整個 repo 的 GUI 只有在進程握有 agent 另外拿不到的資源時才開遠端，例如 Measure 的硬體連線與量測 session。硬體操作仍須 [MEASUREMENT 角色的當次授權](../../CLAUDE.md#measurement)。能否經正常入口拿到資源，與 shell 技術上能否旁路，是不同的問題。
+**規則。** Agent 直接呼叫 lib 的分析工具，見 [Fluxdep 的腳本範例](../../lib/zcu_tools/gui/app/fluxdep/README.md#quick-start)與 [Dispersive 的分析模組入口](../../lib/zcu_tools/gui/app/dispersive/README.md#quick-start)。兩個 GUI 只供使用者本機操作。整個 repo 的 GUI 只有在進程握有 agent 另外拿不到的資源時才開遠端，例如 Measure 的硬體連線與量測 session。硬體操作仍須 [MEASUREMENT 角色的當次授權](../../CLAUDE.md#measurement)。能否經正常入口拿到資源，與 shell 技術上能否旁路，是不同的問題。
 
 分析腳本與 GUI 能讀寫同一批檔案時，不需為第二個記憶體狀態寫入者維護控制權、寫入保護、跟隨或 owner 排程。遠端入口不增加分析可測性：把分析留在 lib 的純函式接縫測試，GUI 負責操作與呈現。只有資源條件變了，或人與 agent 頻繁交接而檔案跟不上，才重新檢查這個取捨。
 
@@ -34,7 +34,7 @@ Recipe 透過 GUI owner 操作。Workflow 在 Measure 宿主持有的[同一次 
 
 ### Agent 介入點
 
-**規則。** L1 由 agent 選擇何時停下或修正。L2 與 L3 workflow 由作者決定交接；等待 Run 或 Analyze 不等於提問。驗證答案後，是否採用寫回仍由作者決定。跨實驗分析則由程式管理前置條件、計算與發布，agent 可判讀、中途改選分析或重做。Recipe 與 workflow 共用 [ADR-0095 的等待、Ask 及取消契約](0095-workflow-recipe-cooperation.md#async-協作與控制命令)；需要向 agent 補問輸入時走 [Ask 的輸入題](0095-workflow-recipe-cooperation.md#通用契約只有-ask-與正常結束)，不同於 [Recipe 因缺參結束](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
+**規則。** L1 由 agent 選擇何時停下或修正。L2 與 L3 workflow 由作者決定交接；等待 Run 或 Analyze 不等於提問。驗證答案後，是否採用寫回仍由作者決定。跨實驗分析則由程式管理前置條件、計算與發布，agent 可判讀、中途改選分析或重做。Recipe 與 workflow 共用 [ADR-0095 的等待、Ask 及取消契約](0095-workflow-recipe-cooperation.md#async-協作與控制命令)；需要向 agent 補問輸入時走 [Ask 的輸入題](0095-workflow-recipe-cooperation.md#通用契約只有-ask-與正常結束)，不同於 [Recipe 因缺參結束](../../lib/zcu_tools/mcp/measure/README.md#取消與缺參)。
 
 Recipe 輸入由作者宣告。Framework 從 pydantic `BaseModel` 產生 MCP schema，不渲染 GUI Form；lab 用 [RecipeInputs 慣例](../../zcu_lab/recipes/README.md)，workflow 表單則由宿主提供。`target`、`reuse_tab_id`、`overrides` 是各 recipe 按需宣告的欄位，不放在基底；避免把開窗、重用或覆寫的選擇變成 framework 政策。各欄位與開 tab、Reset 的用法見 [Measure recipe 輸入](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)。
 
