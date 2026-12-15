@@ -80,9 +80,8 @@ class PostAnalyzeService(StagedAnalyzeService):
         plan_layout: LayoutPlanner | None = None,
     ) -> None:
         """Borrow operation/WB owners; plan_layout=None leaves outputs unplanned."""
-        super().__init__(state, runner, bus, handles)
+        super().__init__(state, runner, bus, handles, plan_layout=plan_layout)
         self._writeback = writeback
-        self._plan_layout = plan_layout
 
     def start_post_analyze(
         self,
@@ -213,17 +212,18 @@ class PostAnalyzeService(StagedAnalyzeService):
                 device_snapshot=captured_inputs.device_snapshot,
             )
             plots.finish()
-            commit_post_analysis(
-                self._state,
+            pane = PostAnalysisPaneState(
+                result=post_result,
+                plots=plots,
+                params=params,
+                source_operation_id=self._active_tokens[tab_id],
+                writeback_draft=draft,
+            )
+            self._publish_with_preview(
                 tab_id,
-                PostAnalysisPaneState(
-                    result=post_result,
-                    plots=plots,
-                    params=params,
-                    source_operation_id=self._active_tokens[tab_id],
-                    writeback_draft=draft,
+                lambda planner: commit_post_analysis(
+                    self._state, tab_id, pane, plan_layout=planner
                 ),
-                plan_layout=self._plan_layout,
             )
         except BaseException:
             if draft is not None:

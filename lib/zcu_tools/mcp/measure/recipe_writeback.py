@@ -5,10 +5,11 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from zcu_tools.core.script_protocol import Answer, OperationStatus, Question
 from zcu_tools.format_version import YamlValue
+from zcu_tools.gui.app.measure.remote.draft_types import DraftWireOp
 from zcu_tools.mcp.core.reply import PngImage
 from zcu_tools.mcp.measure.recipe_details import RecipeAnalysisDetail
 from zcu_tools.mcp.measure.session import GuiRpcError
@@ -67,21 +68,13 @@ class WritebackStageNotAnalyzedError(ValueError):
     """The requested stage has no completed analysis for the current Run."""
 
 
-class WritebackFieldEdit(BaseModel):
-    """One module Form edit in native units, with a typed path and JSON value."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    path: tuple[str | int, ...] = Field(min_length=1)
-    value: JsonValue
-
-
 class WritebackSelection(BaseModel):
     """Select one candidate and optionally replace its value or edit its Form.
 
     id is taken from the pending proposal. Omit value and edits to use the
     current draft. value (including explicit null) replaces a parameter.
-    edits applies one nonempty batch to a module. The owner validates edits.
+    edits applies a nonempty ordered batch of value, select or command ops at
+    module Spec paths. The owner validates and applies the ops.
     """
 
     model_config = ConfigDict(
@@ -92,7 +85,7 @@ class WritebackSelection(BaseModel):
 
     id: str = Field(min_length=1)
     value: YamlValue = None
-    edits: tuple[WritebackFieldEdit, ...] = Field(default=(), min_length=1)
+    edits: tuple[DraftWireOp, ...] = Field(default=(), min_length=1)
 
     @model_validator(mode="after")
     def validate_override(self) -> Self:

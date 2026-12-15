@@ -183,6 +183,8 @@ class FluxDepSearchOwner:
         try:
             return runner.begin(
                 OperationSpec(
+                    kind="search",
+                    note="search flux dependence",
                     exclusion=None,
                     owner_id=SEARCH_OWNER_ID,
                     wants_progress=True,

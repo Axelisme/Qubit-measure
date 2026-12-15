@@ -111,7 +111,10 @@ accepts `k` (linewidth multiplier, default `49.59`) and `minimum_rate_per_ns`
 enter the evolution model identity.
 ADC still receives the total directional rates. A segment Stark shift retains
 the original groups without rechecking the shifted transition frequencies.
-Idle `t4`, `adiabatic_map`, `dop853` (CPU and OpenCL), `t6` and driven continuous-flux `flux_dop853` apply common-bath coherence transfer.
+The [secular bath owner table](../../../simulate/evolution/README.md#algorithm-ownership-and-reuse)
+lists the fixed-flux families that apply common-bath coherence transfer.
+On flux ramps, `adiabatic_map` applies transfer without drive and
+`flux_dop853` applies it with drive.
 Unmigrated secular families still use only the directional and pure rates.
 
 `FluxTrack` carries one source slot across all template points in ns/GHz/rad.
@@ -183,7 +186,8 @@ for the handoff of span shifts and continuation densities to evolution.
 `advance` gets second moments and all-state endpoint fields from ADC in both
 projective and non-projective continuation. Pass a `CavityAverageCache` as
 `cache` to reuse exact flat span results. Without a cache, `advance` does not
-retain results. ADC owns keys and storage. `CavityDrive` computes Stark shifts
+retain results. `advance` delegates cache misses to [ADC's cavity span solver](../../../simulate/adc/README.md#cavity-span).
+ADC owns keys and storage. `CavityDrive` computes Stark shifts
 and dephasing from the moments and selects the endpoint from the current
 populations on each call. See [Readout and Floquet paths](#readout-and-floquet-paths)
 for the DC model shared with terminal readout.

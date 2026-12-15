@@ -148,7 +148,7 @@ Mux 的 n 是全部 tone 共用點數，不接受每個 tone 各自指定點數�
 從 group／resonator／qubit 參數推導的初值不加此標記，也不宣稱 measured。
 它供 diagnostics 使用，不覆寫 GUI label／unit。
 未改寫的 captured slot 不標成 measured；未知狀態保留未知。
-用 `get_cfg.diagnostics` 的 seed_source、seed_status、uncalibrated 核對 Open／Reset 的結果。
+用 `draft_read` 的 `diagnostics` 欄位核對 Open／Reset 的 seed_source、seed_status、uncalibrated。
 Hidden 只用於 Run 會覆寫或計算的值，不用來藏起 required input。
 
 必填欄位的 label、unit 與 description 宣告在靜態 `FieldMeta`，寫法見 [F3](figure-style.md#f3description-用一句填寫說明)。
@@ -170,7 +170,7 @@ Mux participants 只決定執行順序，未參與 tone 仍須通過驗證。
    確認必填參數、單位、預設與 null 語意；以缺參情境核對 preflight 能否指出下一步。
    沒有 recipe 的表單在 guide 說明使用 GUI／RPC，不假設 recipe 覆蓋所有實驗。
 
-每個 GUI 情境保存 get_cfg 的 input、values、errors、diagnostics 與實際欄位順序。
+每個 GUI 情境保存根 `draft_read` 的 input、values、errors、diagnostics 與實際欄位順序。
 用 ComponentDriver 開啟 tab、操作 Refresh 與 Defaults，保存截圖並審閱可見 label、單位與錯誤。
 在 guide 寫出各情境仍需取得的校準與該實驗 Run 前的檢查。通用 Open／Defaults／Refresh 操作連到 [操作員共用流程](operator-workflow.md)。
 預演不呼叫 Run、不連硬體，也不操作使用者正在使用的桌面 GUI，除非另有明確授權。

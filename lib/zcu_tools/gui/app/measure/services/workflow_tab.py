@@ -1,6 +1,6 @@
 """Headless form capture, native lowering and run resources for one workflow tab."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Sequence
 from typing import Literal, Protocol
 
 from pydantic import JsonValue
@@ -25,7 +25,8 @@ from zcu_tools.experiment.workflows import (
     WorkflowPlots,
 )
 from zcu_tools.experiment.workflows.clock import UtcClock
-from zcu_tools.gui.form import FormEnv, FormErrors, FormModel, FormState, FormWritePath
+from zcu_tools.gui.form import FormEnv, FormErrors, FormModel, FormState
+from zcu_tools.gui.form_adapter import DraftOp, logical_paths, prepare_ops
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.session.services.build import SessionServices
 from zcu_tools.gui.session.state import SessionState
@@ -38,7 +39,6 @@ from .workflow_devices import SessionDevices
 from .workflow_run import PendingQuestion, QuestionExchange, WorkflowController
 
 FormKind = Literal["plan", "tunables"]
-type FormBatch = Mapping[FormWritePath, JsonValue]
 
 
 class WorkflowRunPort(Protocol):
@@ -65,7 +65,7 @@ class WorkflowRunPort(Protocol):
     def apply_tunables(
         self,
         run_id: str,
-        batch: FormBatch | None = None,
+        batch: Sequence[DraftOp] | None = None,
         *,
         actor: Actor,
         local_errors: FormErrors | None = None,
@@ -98,8 +98,8 @@ class WorkflowTabPort(Protocol):
         self,
         run_id: str,
         *,
-        plan_batch: FormBatch | None = None,
-        tunables_batch: FormBatch | None = None,
+        plan_batch: Sequence[DraftOp] | None = None,
+        tunables_batch: Sequence[DraftOp] | None = None,
         plan_errors: FormErrors | None = None,
         tunables_errors: FormErrors | None = None,
     ) -> int | FormErrors: ...
@@ -122,6 +122,8 @@ class WorkflowTab[C]:
         state: SessionState,
         services: SessionServices,
         changed: Callable[[], None],
+        *,
+        tab_id: str,
     ) -> None:
         self._attachment = attachment
         self._state = state
@@ -131,7 +133,7 @@ class WorkflowTab[C]:
         self.plots: WorkflowPlots | None = None
         self.error: str | None = None
         self.run = WorkflowController[FormModel, C](
-            services.runner, f"workflow:{id(self)}", on_finished=self._finished
+            services.runner, tab_id, on_finished=self._finished
         )
         self._env = (
             self._capture() if state.session_env.parameters is not None else FormEnv()
@@ -217,7 +219,7 @@ class WorkflowTab[C]:
     def _prepare(
         self,
         form: FormKind,
-        batch: FormBatch | None,
+        batch: Sequence[DraftOp] | None,
         env: FormEnv,
         errors: FormErrors | None,
     ) -> tuple[FormModel, FormState[FormModel]] | FormErrors:
@@ -232,35 +234,37 @@ class WorkflowTab[C]:
                 else self._attachment.knobs_model
             )
             try:
-                draft = FormState(model.default_input(env))
-                draft.write(batch, env)
+                defaults = model.default_input(env)
             except PydanticCustomError as error:
                 if error.type != "form_field" or error.context is None:
                     raise
                 return FormErrors({error.context["path"]: error.context["message"]})
             except ValueError as error:
                 return FormErrors({(): str(error)})
+            draft = FormState(prepare_ops(defaults, batch, env).input)
         value = draft.result(env)
-        return value if isinstance(value, FormErrors) else (value, draft)
+        if isinstance(value, FormErrors):
+            return FormErrors(logical_paths(draft.input, value.messages, env))
+        return value, draft
 
     def start(
         self,
         run_id: str,
         *,
-        plan_batch: FormBatch | None = None,
-        tunables_batch: FormBatch | None = None,
+        plan_batch: Sequence[DraftOp] | None = None,
+        tunables_batch: Sequence[DraftOp] | None = None,
         plan_errors: FormErrors | None = None,
         tunables_errors: FormErrors | None = None,
     ) -> int | FormErrors:
-        """Capture sources and lower forms once, then submit under the shared RUN lease.
+        """Capture sources and lower forms once, then submit under its workflow exclusion lease.
 
         run_id must be 32 lowercase hexadecimal characters. Invalid IDs raise
         ValueError before source capture, operation admission or hardware access.
         None batches use parsed drafts and optional renderer-local errors. Explicit
-        batches use fresh captured defaults. Invalid models return FormErrors;
-        structure errors return FormErrors. Source, SoC, path and admission failures
-        propagate. No draft is
-        accepted on rejection. The operation token is not native acceptance.
+        batches apply ordered logical ops to fresh captured defaults. Invalid
+        models return FormErrors; structural op refusals identify the failed op.
+        Source, SoC and admission failures propagate. No draft is accepted on
+        rejection. The operation token is not native acceptance.
         """
         validate_workflow_run_id(run_id)
         self._ensure_idle()

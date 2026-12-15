@@ -141,7 +141,7 @@ resonator 名單與三個找谷門檻；框架只接收分析結果、Figure 和
   Analysis 與 PostAnalysis 各自保存 `WritebackDraft | None`，None 表示沒有 draft。
 - [`services/pane_commit.py`](services/pane_commit.py)：提交 Run、Analysis、PostAnalysis pane。
   它先規劃 artifacts，再交 State 交換，遞增版本，最後關閉退役 draft 並釋放 plots。
-  規劃失敗保留舊 pane。清理失敗逐項記錄，不回滾已提交結果，也不跳過其他資源。
+  規劃錯誤先於 pane 交換。Load 保留舊 pane；Run、Analyze 與 PostAnalyze 提交新結果但不預排輸出。清理失敗逐項記錄，不回滾已提交結果，也不跳過其他資源。
   Run 提交清空 Analysis 與 PostAnalysis，Analysis 提交清空 PostAnalysis，PostAnalysis 提交保留 Analysis。
   Tab 移除後也由此 module 清理退役資源。未發布的 plots 由 `discard_unpublished_plots` 結束產生作業，不呈現最後一幀，並保證釋放 attachments。
 - [`artifacts/`](artifacts/handover.py)：tracker、SaveService、SaveControl、保存中心與 `ArtifactHandover`。
@@ -195,7 +195,7 @@ It does not duplicate the existing facet commands.
 same session bundle to embedded borrowers. `Controller.workflow_control()`
 provides the headless workflow tab registry, captured forms, native run control
 and retained figure/record queries. GUI panes and remote callers use this same
-owner. Workflow runs borrow the session RUN lease, runner and progress. Closing
+owner. Workflow runs borrow the session runner, hardware gate and progress. Closing
 an idle workflow tab releases only its presentation. Panes dispose their own
 subscriptions, editors and timers before deleting children; they never drain
 or disconnect the shared session. Native Ask answers and cancellation drain
@@ -234,7 +234,8 @@ a caller-built board on the owner thread and take ownership of it, with an optio
 `finish_close()` drains, runs startup callbacks in reverse order, then calls
 `close_hardware()` to unpublish the board, running its release, and then close registered drivers.
 MainWindow close, programmatic shutdown and the runtime fallback use this same
-ordering. Drain timeout preserves resources and raises for retry. Callback and
+ordering. Window close uses the live handle count for its confirmation dialog.
+Remote shutdown instead refuses while any handle is live. Drain timeout preserves resources and raises for retry. Callback and
 driver failures are logged without skipping the remaining cleanup. Boards remain
 caller-owned and have no required close method.
 
@@ -339,7 +340,8 @@ imports the lab registry.
 `Controller.workflow_control()` returns the headless facet. Each `open(name)`
 creates independent plan/tunables drafts, including repeated names. `tab_id`
 addresses a draft owner; `run_id` addresses its native run. Start, Stop and Apply
-use the same runner, operation and RUN lease as experiment tabs.
+use the same runner as experiment tabs. The `workflow` lease conflicts with
+`run` and other workflow leases.
 Busy runs, including Ask waits, refuse tab close. Closing the last idle workflow tab
 does not drain services or disconnect hardware.
 
@@ -352,16 +354,15 @@ draft while editing is allowed. Running and waiting runs allow tunables edits
 and Apply; stopping locks edits, Apply and Discard. A new Ask selects its
 question page. Waiting means an Ask is awaiting its answer.
 Measure remote calls the same facet without a pane, toggle or selected-tab
-dependency. Form
-`observe_form` prepares one call-local candidate using the owner's fixed env;
-metadata and values come from that candidate, with no native lowering or commit.
-None Start batches use parsed shared drafts. Explicit batches use fresh captured
-defaults. Tunables Apply with an empty batch submits the current shared draft.
+dependency. Draft reads use the owner's fixed capture and do not change input or
+publish native values. Start without a batch uses the shared draft; explicit
+logical ops apply to fresh captured defaults. Tunables Apply with an empty
+batch submits the current shared draft.
 
 `WorkflowAttachment(script=...)` pairs an async workflow with its native plan,
 live tunables and optional summary types. One Runner worker calls Engine.execute
 through terminal completion. Ask retains that worker, operation, progress and
-RUN lease. Answer signals it without another submission.
+exclusion lease. Answer signals it without another submission.
 Running and waiting Apply both publish a complete tunables model and a new revision.
 The next tun.current read sees it; already captured operation cfg stays unchanged.
 Each operation calls its callable once. Cooperative child cancellation delivers
@@ -381,7 +382,7 @@ RPC/MCP status read the same facts. GUI Answer sends the rendered question ID,
 not whichever question is pending at click time. Submitted is not acceptance.
 Stop releases Ask with None on its existing worker. Control I/O failure retains
 its original cause and fails after worker cleanup. Only terminal owner delivery
-settles the operation and releases RUN.
+settles the operation and releases the lease.
 The tab injects `WorkflowPlots`. Each `Scope.call` receives fresh same-host operation Plots. The framework
 finishes them before returning or propagating an error; run_core adapts core calls.
 `WorkflowFigures` tiles workflow figures and the current operation together,
@@ -414,7 +415,7 @@ Live experiment reload uses detached `WorkspaceTab`／`WorkspaceSnapshot` RAM ca
 Source events do not refresh existing forms. Device capture copies cached infos;
 it never queries a live driver.
 
-Recipe 的 logical read/edit/selector 命令也由 `TabFormResource` 擁有。Adapter 解析路徑並產生隔離候選，resource 在同一 mutation guard 內安裝，保留 base。Changed batch 只通知與發布一次，inline no-op 仍先檢查 guards。一般 invalid draft 保留，結構或來源拒絕不提交成功前綴。Logical readonly read 只投影固定 captured Spec，不建立可寫草稿，不更動 input、base 或 publication。通用 Form RPC 與 widget 仍使用 canonical paths。
+草稿工具的 logical 讀寫與 RecipeTab 的欄位操作共用 `TabFormResource`。Adapter 解析路徑並產生隔離候選，resource 在同一 mutation guard 內安裝，保留 base。Changed batch 只通知與發布一次，inline no-op 仍先檢查 guards。一般 invalid draft 保留，結構或來源拒絕不提交成功前綴。Logical readonly read 只投影固定 captured Spec，不建立可寫草稿，不更動 input、base 或 publication。GUI 內部的 canonical Form RPC 與 widgets 仍使用含包裝層的路徑。
 
 RunService 在 run 終局後請 DeviceService 背景讀回已連線儀器。成功台更新觀察 cache，失敗台保留既有值。這項讀回不改變 run 終局、settlement、lease 或 run 前固定的 acquisition snapshot。
 
@@ -422,8 +423,7 @@ RunInputs 固定 admission 的 DocumentSetCapture，RunPaneState 隨 result 保�
 `stop_requested` 表示前端在這次 Run 發出過 Stop 或成功的 selector cancel，包含只取消子層。
 Core 自己設 stop 不改這個欄位。Snapshot 與 wire 的 result_state 交付同一 bool。
 New Run 或非 acquisition replacement 重設為 False。
-Core 正常回傳就發布 record，GUI 顯示 finished，operation handle 也回 finished。
-Stop、root 與子孫 scope 的取消都不改這個 terminal。
+Core 正常回傳就發布 record。收尾畫圖、排存檔路徑或寫入 acquired 失敗時，Run 標 failed，但資料留在分頁，可 Analyze 和 Save。Stop 與 root 或子孫 scope 的取消不決定終局。
 Core 拋錯就標 failed、不發布 record，Stop 後的錯誤也顯示原訊息。
 RunMetadata.completion 的 stopped 表示 core 回傳前前端發出過停止請求，不判定資料是否完整。
 晚開 FIT、interactive factory、Post 與 WB 讀這份 result source，不讀後來的 tab binding。
@@ -431,9 +431,9 @@ Native Load 保留檔案 metadata，從 parameter_snapshot 還原當次 point、
 Load 接受任意位置的檔案，不讀 live point，也不依 entry 身分選來源。
 缺快照時使用沒有 general、target 或 storage 的空內容，分析可以使用自己的預設值。
 Run／Load 的輸出預覽與 Save 共用 `SaveService.plan_layout`，依目前 roots、記錄的 entry／point 與 adapter stem 計畫 paths。
-正常 Load 後立即有預覽，Analyze／PostAnalyze 後也有預覽，不要求 storage，狀態仍為 Not saved。
+Load、Analyze 與 PostAnalyze 規劃成功後立即有預覽，不要求 storage，狀態仍為 Not saved。
 Metadata 缺 native schema 必填 key 時只有 artifact/member declarations，沒有輸出預覽。
-預覽只隔離 `MetadataFieldError`，保留 Load 的原始內容；Save 仍完整驗證 metadata。
+Load 預覽只隔離 `MetadataFieldError`，保留原始內容。Run、Analyze 或 PostAnalyze 的路徑規劃失敗時，輸出留待 Save 重新規劃。Analyze 與 PostAnalyze 照常完成並記錄規劃錯誤。Save 仍完整驗證 metadata。
 缺 entry 名稱使用 unnamed_entry。Point 為 null 的 global 或歷史結果將圖片副本放在 entry 層 figures/，不建立 unnamed_point。Save report 發布實際 paths、成功與失敗。
 Load 不新增 Run token 或量測歷史。
 純計算來源為 None，不回退到 session；新 Run 與 clear 清除舊來源。Analyze／Post-analyze 不攜帶 predictor。Predictor 是獨立查詢工具，不自動參與實驗。

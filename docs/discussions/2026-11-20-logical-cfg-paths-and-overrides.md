@@ -75,3 +75,7 @@ X2 讓 override 和 tab 上的四個動詞對應，同一件事只有一種寫�
 - 程式：`lib/zcu_tools/mcp/measure/recipe_api.py`（`FieldEdit`、`Overrides`、`RecipeInputs`、`RecipeTab.apply_overrides`）、`lib/zcu_tools/gui/app/measure/remote/method_entries/tab.py`、`lib/zcu_tools/gui/form_adapter/_logical.py`。
 - 文件：[measure MCP README](../../lib/zcu_tools/mcp/measure/README.md)、[remote README](../../lib/zcu_tools/gui/app/measure/remote/README.md)。
 - 實作前的調查與實作驗證紀錄未入庫；必要事實已寫進本文。
+
+## 後記
+
+使用者在 2026-12-05 取消公開 canonical 讀取的例外。Tab 讀寫改用共用草稿工具；`draft_read` 根回覆包含無生成包裝層的 input、logical values、errors 與 diagnostics。內部 canonical 入口與 RecipeTab 的作者 API 不變。現行規則見 [ADR-0068〈Method 與一致性〉](../adr/0068-remote-transport.md#method-與一致性)。

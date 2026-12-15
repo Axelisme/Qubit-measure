@@ -9,9 +9,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 from matplotlib import rc_context
-from matplotlib.backend_bases import MouseButton, MouseEvent
+from matplotlib.backend_bases import MouseButton, MouseEvent, TimerBase
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from qtpy.QtCore import QEventLoop, QPoint, Qt, QTimer
+from qtpy.QtCore import QPoint, Qt
 from qtpy.QtTest import QTest
 from qtpy.QtWidgets import (
     QCheckBox,
@@ -26,11 +26,29 @@ from zcu_tools.gui.app.measure.flux_pick_plugin import (
     make_flux_pick_plugin,
     render_flux_pick,
 )
+from zcu_tools.gui.app.measure.ui.figure_tile import FigureTileCanvas
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
 from tests.gui._user_input import ComponentDriver
 from tests.gui._user_input.observing import colour_bounds
+
+
+class _ManualRedrawTimer(TimerBase):
+    _pending = False
+
+    def start(self) -> None:
+        self._pending = True
+
+    def stop(self) -> None:
+        self._pending = False
+
+    def expire(self) -> None:
+        if self._pending:
+            assert self.single_shot
+            self.stop()
+            for callback, args, kwargs in self.callbacks:
+                callback(*args, **kwargs)
 
 
 class _DeferredEnv:
@@ -170,7 +188,14 @@ def test_click_follow_and_click_place_use_latest_committed_state(qapp):
     widget.deleteLater()
 
 
-def test_measure_preview_coalesces_loss_and_second_click_uses_final_coordinate(qapp):
+def test_measure_preview_coalesces_loss_and_second_click_uses_final_coordinate(
+    qapp, monkeypatch: pytest.MonkeyPatch
+):
+    redraw_timer = _ManualRedrawTimer()
+    # The plot exposes the redraw result, but cannot expire the canvas timer.
+    monkeypatch.setattr(
+        FigureTileCanvas, "new_timer", lambda _canvas, **_kwargs: redraw_timer
+    )
     widget, _plugin, session, _env, _done, _cancel, canvas = _frontend(qapp)
     start = session.snapshot()
     loss_axes = canvas.figure.axes[1]
@@ -182,9 +207,8 @@ def test_measure_preview_coalesces_loss_and_second_click_uses_final_coordinate(q
     assert session.snapshot() == start
     assert np.array_equal(np.asarray(loss_axes.images[0].get_array()), original_image)
 
-    loop = QEventLoop()
-    QTimer.singleShot(180, loop.quit)
-    loop.exec()
+    redraw_timer.expire()
+    assert session.snapshot() == start
     assert widget.preview_active
     assert np.asarray(loss_axes.lines[0].get_xdata(), dtype=float).item(
         0

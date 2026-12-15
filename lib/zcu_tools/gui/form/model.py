@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal, Self, TypedDict, Unpack
 from pydantic import BaseModel, ConfigDict, JsonValue
 from pydantic_core import PydanticCustomError
 
+from zcu_tools.core.json_values import json_values_equal
 from zcu_tools.device import BaseDeviceInfo
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.context.library import LibrarySnapshot
@@ -583,13 +584,14 @@ class FormInput[F: FormModel]:
 
         Model classes compare by identity. Raw data and detached selections
         compare by content, including selection-only differences and the actual
-        branch tags held in data. This is not lowered cfg or persistent Spec
+        branch tags held in data. JSON booleans are distinct from numbers.
+        This is not lowered cfg or persistent Spec
         equivalence. No source access, mutation or notification occurs.
         """
         return (
             self._model is other._model
-            and self._data == other._data
-            and self._selections == other._selections
+            and json_values_equal(self._data, other._data)
+            and json_values_equal(self._selections, other._selections)
         )
 
     @property

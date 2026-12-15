@@ -13,10 +13,9 @@ _RUN = required_string(
     "run_id",
     "Native workflow root: 32 lowercase hexadecimal characters ([0-9a-f]{32}), not an operation handle",
 )
-_FORM = ParamSpec("form", JsonType.STRING, enum=("plan", "tunables"))
-_BATCH = ParamSpec("batch", JsonType.JSON, required=False)
-_REQUIRED_BATCH = ParamSpec("batch", JsonType.JSON)
-_FORM_PARAMS = (_TAB, _FORM, _BATCH)
+_REQUIRED_BATCH = ParamSpec(
+    "batch", JsonType.JSON, description="Ordered logical draft operations."
+)
 
 
 def _entry(
@@ -58,7 +57,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
     ),
     _entry(
         "start",
-        "Submit workflow Start under the shared RUN lease. run_id is required and must be 32 lowercase hexadecimal characters (e.g. uuid4().hex); local GUI Start generates it. Invalid IDs are rejected before operation admission or hardware access. Omitted/null batches use shared parsed drafts; explicit batches, including [], use fresh captured defaults. Returns pending operation_id, not native acceptance. No retry.",
+        "Submit workflow Start under a lease exclusive with Run and other workflows. run_id is required and must be 32 lowercase hexadecimal characters (e.g. uuid4().hex); local GUI Start generates it. Invalid IDs are rejected before operation admission or hardware access. Omitted/null batches use shared parsed drafts; explicit batches apply ordered logical draft ops to fresh captured defaults. Returns pending operation_id, not native acceptance. No retry.",
         (
             _TAB,
             _RUN,
@@ -87,25 +86,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         (_RUN,),
     ),
     _entry(
-        "form",
-        "Read authored input, ordinary values and Form errors. Optional batch previews current parsed draft without committing or lowering.",
-        _FORM_PARAMS,
-        readonly=True,
-    ),
-    _entry(
-        "describe_form",
-        "Read the same candidate plus single-layer metadata at typed path; [] is root. No schema tree or mutation.",
-        (*_FORM_PARAMS, ParamSpec("path", JsonType.JSON)),
-        readonly=True,
-    ),
-    _entry(
-        "edit_form",
-        "Edit the owner's shared draft and return its observation. Busy/structure/readonly rejection belongs to the owner; invalid model values remain editable. Module fields use nested tagged input, not native cfg; query workflow.describe_form at the field path for options and child paths.",
-        (_TAB, _FORM, _REQUIRED_BATCH),
-    ),
-    _entry(
         "tunables",
-        "Apply path/value batch to the run's shared tunables draft. [] submits current draft, never defaults. Returns native revision/values.",
+        "Apply ordered logical draft ops to the run's shared tunables draft. [] submits current draft, never defaults. Returns native revision/values.",
         (_RUN, _REQUIRED_BATCH),
     ),
     _entry(
@@ -128,7 +110,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
     ),
     _entry(
         "answer",
-        "Answer the exact pending_question.request_id using its answer_schema. Returns the original pending operation_id; the worker retains the same RUN lease through terminal owner delivery. Invalid answers preserve the waiting question.",
+        "Answer the exact pending_question.request_id using its answer_schema. Returns the original pending operation_id; the worker retains its lease through terminal owner delivery. Invalid answers preserve the waiting question.",
         (
             _RUN,
             required_string("request_id"),

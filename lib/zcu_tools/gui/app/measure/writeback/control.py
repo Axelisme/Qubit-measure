@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias
 
@@ -21,10 +21,17 @@ WritebackPane: TypeAlias = Literal["analysis", "post_analysis"]
 if TYPE_CHECKING:
     from zcu_tools.gui.app.measure.state import State
     from zcu_tools.gui.event_bus import BaseEventBus as EventBus
+    from zcu_tools.gui.form import FormErrors
+    from zcu_tools.gui.form_adapter import DraftOp
     from zcu_tools.gui.session.library_entry import ModuleEntryForm
 
     from ..services.guard import GuardService
-    from .contracts import WritebackEdit, WritebackValues, WritebackWritten
+    from .contracts import (
+        WritebackEdit,
+        WritebackValueDraft,
+        WritebackValues,
+        WritebackWritten,
+    )
     from .service import WritebackDraft, WritebackService
 
 
@@ -46,6 +53,27 @@ class WritebackControlPort(Protocol):
     """App-facing writeback surface for driving adapters."""
 
     def has_tab(self, tab_id: str) -> bool: ...
+
+    def read_item_draft(
+        self, tab_id: str, pane: WritebackPane, session_id: str
+    ) -> ModuleEntryForm | WritebackValueDraft:
+        """Copy a live pane item's Form or root proposal without Apply admission."""
+        ...
+
+    def edit_item_draft(
+        self, tab_id: str, pane: WritebackPane, session_id: str, ops: Sequence[DraftOp]
+    ) -> tuple[bool, FormErrors | None]:
+        """Edit the item identified by tab_id, analysis pane and session_id.
+
+        Apply ordered ops to the live draft only. Module ops use Spec paths;
+        parameters only accept value at []. Record and arb items are read-only.
+        A missing or inactive pane draft raises FailedPreconditionError. Tab
+        admission, unknown item IDs and illegal ops reject before mutation.
+        Return (changed, Spec errors or None); ordinary invalid values stay
+        editable. A change marks the item unapplied and notifies observers.
+        Nothing is written to the destination.
+        """
+        ...
 
     def get_writeback_item_form_for_pane(
         self, tab_id: str, pane: WritebackPane, session_id: str
@@ -175,6 +203,35 @@ class WritebackControlFacet:
                 f"Writeback draft for tab {tab_id!r} pane {pane!r} has been torn down"
             )
         return draft
+
+    def read_item_draft(
+        self, tab_id: str, pane: WritebackPane, session_id: str
+    ) -> ModuleEntryForm | WritebackValueDraft:
+        """Copy a live pane item's Form or root proposal without Apply admission."""
+        draft = self._draft_for_pane(tab_id, pane)
+        draft.validate_selection(self._writeback, ())
+        return draft.read_item_draft(session_id)
+
+    def edit_item_draft(
+        self, tab_id: str, pane: WritebackPane, session_id: str, ops: Sequence[DraftOp]
+    ) -> tuple[bool, FormErrors | None]:
+        """Edit the item identified by tab_id, analysis pane and session_id.
+
+        Apply ordered ops to the live draft only. Module ops use Spec paths;
+        parameters only accept value at []. Record and arb items are read-only.
+        A missing or inactive pane draft raises FailedPreconditionError. Tab
+        admission, unknown item IDs and illegal ops reject before mutation.
+        Return (changed, Spec errors or None); ordinary invalid values stay
+        editable. A change marks the item unapplied and notifies observers.
+        Nothing is written to the destination.
+        """
+        self._guard.require_admission(tab_id, TabAction.WRITEBACK)
+        draft = self._draft_for_pane(tab_id, pane)
+        draft.validate_selection(self._writeback, ())
+        changed, errors = draft.edit_item_draft(session_id, ops)
+        if changed:
+            self._emit_draft_changed(tab_id)
+        return changed, errors
 
     def get_writeback_item_form_for_pane(
         self, tab_id: str, pane: WritebackPane, session_id: str

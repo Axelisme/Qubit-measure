@@ -77,7 +77,6 @@ class _TabReaction(Enum):
     POST_FIGURE = auto()
     INTERACTION = auto()
     CLEAR_PLOT = auto()
-    CLEAR_FAILED_RUN_PREVIEW = auto()
 
 
 _INTERACTION_REACTIONS: dict[TabInteractionFact, tuple[_TabReaction, ...]] = {
@@ -248,19 +247,24 @@ class MainWindowEventCoordinator:
 
     def _on_run_finished(self, payload: RunFinishedPayload) -> None:
         """Refresh terminal state without changing the user's selected pane."""
-        reactions = (_TabReaction.INTERACTION,)
-        if payload.outcome == "failed":
-            reactions = (_TabReaction.CLEAR_FAILED_RUN_PREVIEW, *reactions)
-        self._react_to_tab(payload.tab_id, reactions)
+        tab_id = payload.tab_id
+        if self._host.has_tab_widget(tab_id):
+            snapshot = self._ctrl.tab_control.get_tab_snapshot(tab_id)
+            if payload.outcome == "failed":
+                self._clear_failed_run_preview(payload, snapshot)
+            self._host.refresh_tab_interaction(tab_id, snapshot)
         self._host.refresh_run_lock(self._ctrl.tab_control.get_running_tab_id())
 
-    def _clear_failed_run_preview(self, tab_id: str, snapshot: TabSnapshot) -> None:
+    def _clear_failed_run_preview(
+        self, payload: RunFinishedPayload, snapshot: TabSnapshot
+    ) -> None:
         interaction = snapshot.interaction
         assert interaction is not None
         # A delayed terminal notification may follow a new Run's start.
-        # A ledger failure can also leave a published, saveable Run.
-        if not interaction.is_running and not interaction.has_run_result:
-            self._host.clear_tab_run_preview(tab_id)
+        if not interaction.is_running and (
+            payload.plots_discarded or not interaction.has_run_result
+        ):
+            self._host.clear_tab_run_preview(payload.tab_id)
 
     def _on_context_switched(self, payload: ContextSwitchedPayload) -> None:
         del payload
@@ -307,9 +311,6 @@ class MainWindowEventCoordinator:
                 tab_id, snapshot
             ),
             _TabReaction.CLEAR_PLOT: lambda: self._host.clear_tab_plot(tab_id),
-            _TabReaction.CLEAR_FAILED_RUN_PREVIEW: lambda: (
-                self._clear_failed_run_preview(tab_id, snapshot)
-            ),
         }
         for reaction in reactions:
             actions[reaction]()

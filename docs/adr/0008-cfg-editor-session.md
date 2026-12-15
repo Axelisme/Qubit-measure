@@ -43,7 +43,7 @@ Setter 與 projection reader 共用 index 驗證，cfg_model 在產生 proposal 
 
 2026-10-29 裁決：「中立 builder 放 gui.app.measure.writeback：caller 指定要更新的精確欄位路徑與新值，builder 以 LibrarySnapshot.module_spec() 為底、用 get_module() 的 materialized cfg 比較其餘欄位，保留 library key，回傳完整 ModuleSpec replacement；framework 不寫 classifier 特例，不改 apply／patch／capture。」
 
-Analysis 與 Post-Analysis 各保存自己的 opaque draft。Remote 以 `(tab_id, subtab_id)` 定址 pane，再以 item session id 選項目。這個 id 只屬於 draft，不是 editor handle。`tab.writeback_set` 的 module edits 使用 Form 路徑陣列，回同一項目的 schema、input、values 與 errors。結構錯誤拒絕該 Form batch，普通 invalid 值留在 draft，Apply 與 `tab.writeback_write` 拒絕提交。
+Analysis 與 Post-Analysis 各保存自己的 opaque draft。Remote 以 `(tab_id, subtab_id)` 定址 pane，再以 item session id 選項目。這個 id 只屬於 draft，不是 editor handle。Module 編輯使用 `draft.edit` 的有序 ops，每筆在不含包裝層的 Spec 路徑指定 `value`、`select` 或 `command`。`tab.writeback_write` 與 `tab.writeback_accept` 的 module `edits` 使用同樣格式。結構錯誤拒絕該批 ops，普通無效值留在 draft，Apply 拒絕提交。
 
 Selected Apply 先準備所有選中項目的值與目的地。任一 module Form Invalid 時，不 append accepted、不寫 target。Primary 與 Post 依序各自提交。
 

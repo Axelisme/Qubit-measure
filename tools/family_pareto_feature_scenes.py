@@ -37,6 +37,7 @@ DYSON_DETUNING_SWEEP = "feature_dyson_detuning_sweep"
 MULTITONE_RWA_INTEGER_LONG_PAIR = "feature_multitone_rwa_integer_long_pair"
 FLOQUET_INTEGER_STARK_SHORT = "feature_floquet_integer_stark_short"
 FLOQUET_INTEGER_STARK_LONG = "feature_floquet_integer_stark_long"
+FLOQUET_INTEGER_STARK_PLATEAU = "feature_floquet_integer_stark_plateau"
 
 _PLATEAU_FAMILIES = ("dyson", "single_tone_rwa", "floquet_period", "t6")
 _SHAPED_FAMILIES = (
@@ -851,6 +852,29 @@ def floquet_integer_stark_long_input() -> Input:
     )
 
 
+def floquet_integer_stark_plateau_input() -> Input:
+    """Declare a 1 us Stark spectrum with a calibrated-scale Stokes tone.
+
+    The 5.063 MHz Stokes coupling pulls the 0→3 line down by 0.3 MHz. Build
+    returns one caller-owned Integer source and 32 same-port shots that scan
+    that shifted line by ±5 MHz and share one Stokes frame. Model errors
+    propagate.
+    """
+    stark_shift_ghz, half_width_ghz = -0.0003, 0.005
+    return _integer_stark_sweep_input(
+        FLOQUET_INTEGER_STARK_PLATEAU,
+        "32 weak probe frequencies scan the Stark-shifted 0→3 line for a full "
+        "1 us plateau; one off-resonant 2→3 Stokes frame serves every point, "
+        "while direct integration repeats the plateau per point",
+        duration_ns=1000.0,
+        couplings_ghz=(0.005063, 2.075e-7),
+        stokes_detuning_ghz=-0.100,
+        probe_offsets_ghz=np.linspace(
+            stark_shift_ghz - half_width_ghz, stark_shift_ghz + half_width_ghz, 32
+        ),
+    )
+
+
 FLUXONIUM_FEATURE_BUILDERS = {
     SINGLE_SHAPED_LONG: single_shaped_long_input,
     SINGLE_PLATEAU_LONG: single_plateau_long_input,
@@ -869,4 +893,5 @@ FLUXONIUM_ADVANTAGE_CANDIDATES = {
     MULTITONE_RWA_INTEGER_LONG_PAIR: multitone_rwa_integer_long_pair_input,
     FLOQUET_INTEGER_STARK_SHORT: floquet_integer_stark_short_input,
     FLOQUET_INTEGER_STARK_LONG: floquet_integer_stark_long_input,
+    FLOQUET_INTEGER_STARK_PLATEAU: floquet_integer_stark_plateau_input,
 }

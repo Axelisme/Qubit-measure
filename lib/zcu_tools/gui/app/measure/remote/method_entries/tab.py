@@ -14,50 +14,6 @@ from ._registry import AgentMethodPolicy, RemoteMethodEntry, method_entry
 
 METHODS: tuple[RemoteMethodEntry, ...] = (
     method_entry(
-        "tab.check_recipe_ready",
-        "tab:h_tab_check_recipe_ready",
-        MethodSpec(
-            5.0,
-            "Validate the complete current Form and lowered cfg against fixed "
-            "sources. Returns all logical path/reason errors without mutation, "
-            "Run, source capture or publication. Empty errors means ready.",
-            (required_string("tab_id"),),
-            readonly=True,
-        ),
-    ),
-    method_entry(
-        "tab.select_recipe_option",
-        "tab:h_tab_select_recipe_option",
-        MethodSpec(
-            5.0,
-            "Select an exact Form option label or captured module key at a typed "
-            "logical path. option=null requires a nullable option. Inline labels "
-            "use the declared converter; to_inline is a separate command. "
-            "Unknown/ambiguous options and owner admission failures preserve input. "
-            "Returns changed; ordinary invalid drafts remain installed.",
-            (
-                required_string("tab_id"),
-                ParamSpec("path", JsonType.ARRAY),
-                ParamSpec("option", JsonType.STRING, nullable=True),
-            ),
-        ),
-    ),
-    method_entry(
-        "tab.run_recipe_command",
-        "tab:h_tab_run_recipe_command",
-        MethodSpec(
-            5.0,
-            "Run an available owner command at a typed logical path, including "
-            "to_inline for a fixed captured Spec copy. Returns changed. Same "
-            "holder, busy, readonly, source and lifetime checks as Form edits.",
-            (
-                required_string("tab_id"),
-                ParamSpec("path", JsonType.ARRAY),
-                required_string("name"),
-            ),
-        ),
-    ),
-    method_entry(
         "tab.run_cfg_command",
         "tab:h_tab_run_cfg_command",
         MethodSpec(
@@ -73,44 +29,6 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             ),
         ),
         agent=AgentMethodPolicy(exposure="internal"),
-    ),
-    method_entry(
-        "tab.read_recipe_field",
-        "tab:h_tab_read_recipe_field",
-        MethodSpec(
-            5.0,
-            "Read one logical field from current input and fixed captured Specs. "
-            "Generated wrappers are hidden; real field names remain. Paths keep str names "
-            "and int original list indexes, never element names. Real containers "
-            'remain, e.g. ["modules", "readout"]; path=[] reads '
-            "root. Returns metadata, authored input, ordinary value/value_status, "
-            "selector/source, readonly and directed logical errors in one turn. "
-            "Ref reads do not materialize input, refresh sources or grant writes.",
-            (required_string("tab_id"), ParamSpec("path", JsonType.ARRAY)),
-            readonly=True,
-        ),
-    ),
-    method_entry(
-        "tab.edit_recipe_fields",
-        "tab:h_tab_edit_recipe_fields",
-        MethodSpec(
-            5.0,
-            "Atomically edit ordered typed logical path/value leaves (str names/int indexes). Generated selectors "
-            "require tab.select_recipe_option; no content write crosses ref ancestors. "
-            "Structural/source/guard rejection commits no prefix. Returns changed "
-            "and complete logical Form preview errors; invalid ordinary drafts "
-            "remain installed by default. require_valid=true preflights the complete "
-            "detached candidate through native cfg validation; invalid candidates "
-            "return changed=false and all errors without installation. Empty batches "
-            "still require mutation authority and can preflight current input.",
-            (
-                required_string("tab_id"),
-                ParamSpec("edits", JsonType.ARRAY),
-                ParamSpec(
-                    "require_valid", JsonType.BOOLEAN, required=False, default=False
-                ),
-            ),
-        ),
     ),
     method_entry(
         "tab.new",
@@ -213,22 +131,6 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         ),
     ),
     method_entry(
-        "tab.get_cfg",
-        "tab:h_tab_get_cfg",
-        MethodSpec(
-            5.0,
-            "Read Form input, ordinary leaf values and errors from the "
-            "tab's fixed source snapshot, plus full-form diagnostics for every "
-            "original tone: name/index, seed_source, seed_status and authored "
-            "uncalibrated (null when unknown). Reads do not refresh sources. "
-            "Expressions use {expr: text}; library keys are ordinary strings. "
-            "Use Reset to capture new sources. Independent library editors retain "
-            "their own interface.",
-            (required_string("tab_id"),),
-            readonly=True,
-        ),
-    ),
-    method_entry(
         "tab.describe_cfg",
         "tab:h_tab_describe_cfg",
         MethodSpec(
@@ -240,7 +142,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "Unknown/inactive/whole-leaf descendants fail with invalid_params, "
             "reason=form_path and data.form_path. Other author failures retain "
             "the controller_error boundary. Errors are Form preview root/descendant "
-            "only; use get_cfg or Run admission for lowered cfg errors. Busy and "
+            "only; use draft.read or Run admission for lowered cfg errors. Busy and "
             "observer reads are allowed; no widget is required. The separate "
             "diagnostics array covers the entire form, including all original "
             "tones and lowered errors, regardless of this local path. Each row "
@@ -261,7 +163,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             5.0,
             "Capture current sources once, optionally overriding named aliases "
             "for this Refresh only. Preserve all input, expression drafts and "
-            "explicit selections; return revalidated input, logical values and errors. "
+            "explicit selections; return unwrapped input, logical values and errors. "
             "Overrides do not change global aliases. Busy, revoked and "
             "notification-reentrant mutations are rejected. Capture/factory "
             "failure preserves the previous form. Does not reset defaults or results.",
@@ -283,7 +185,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             5.0,
             "Capture current sources once, optionally overriding named aliases "
             "for this Reset only, and restore fresh adapter Form defaults. "
-            "Returns input, logical values and errors. Overrides are not persisted "
+            "Returns unwrapped input, logical values and errors. Overrides are not persisted "
             "or written to global aliases. Busy and notification-reentrant "
             "resets are rejected. Does not clear results or save artifacts.",
             (
@@ -306,9 +208,9 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "Each edit has path: [segments] and value: Form input JSON. "
             "Expressions use {expr: text}, complex literals use __complex__, "
             "and child key leaves are literal strings. Module selection uses "
-            'tab.select_recipe_option with logical paths, e.g. ["modules", "readout"], '
+            'draft.edit with select at a logical path, e.g. ["modules", "readout"], '
             "not a key string at the module container. Ref descendants require "
-            "the to_inline recipe command first. Rejections list active editable_paths and selection_paths. "
+            "the to_inline command first. Rejections list active editable_paths and selection_paths. "
             "Edit range leaves separately. "
             "Invalid values stay editable with errors; structural failures preserve "
             "the entire input. Returns input, values and errors.",
@@ -320,30 +222,5 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             ),
         ),
         agent=AgentMethodPolicy(exposure="internal"),
-    ),
-    method_entry(
-        "tab.read_elements",
-        "tab:h_tab_read_elements",
-        MethodSpec(
-            5.0,
-            "Read every model-list element in one owner turn: original index, name, "
-            "authored input, available logical preview leaves and directed errors. "
-            "Invalid elements never hide siblings. Independent of participants/picker; "
-            "no converter, source refresh, cfg lowering or UI focus. Readonly and busy-safe.",
-            (
-                required_string("tab_id"),
-                required_json(
-                    "path", "Nonempty typed logical path to an authored model list"
-                ),
-                ParamSpec(
-                    "fields",
-                    JsonType.JSON,
-                    required=False,
-                    default=[],
-                    description="Optional nonempty relative logical paths; each element returns fields in this order from the same owner turn, including FixedElements identity",
-                ),
-            ),
-            readonly=True,
-        ),
     ),
 )

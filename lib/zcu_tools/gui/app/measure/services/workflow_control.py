@@ -17,15 +17,12 @@ from zcu_tools.experiment.workflows import (
     WorkflowPlots,
 )
 from zcu_tools.gui.form import (
-    FormDescription,
     FormEnv,
     FormErrors,
-    FormInput,
     FormModel,
-    FormPreview,
     FormState,
-    FormWritePath,
 )
+from zcu_tools.gui.form_adapter import DraftOp, logical_errors, prepare_ops
 from zcu_tools.gui.plotting.figure_export import render_figure_png
 from zcu_tools.gui.session.services.build import SessionServices
 from zcu_tools.gui.session.state import SessionState
@@ -33,7 +30,7 @@ from zcu_tools.plotting.plots import PlotHost
 
 from .workflow_attachment import Attachment
 from .workflow_run import PendingQuestion, QuestionExchange
-from .workflow_tab import FormBatch, FormKind, WorkflowTab, WorkflowTabPort
+from .workflow_tab import FormKind, WorkflowTab, WorkflowTabPort
 
 logger = logging.getLogger(__name__)
 
@@ -61,17 +58,11 @@ class WorkflowTabSnapshot:
 
 
 @dataclass(frozen=True)
-class WorkflowFormSnapshot:
-    """One detached draft/candidate observation from the tab's fixed capture.
+class WorkflowDraftEdit:
+    """Whether authored input changed, and all current logical Form errors."""
 
-    input retains authored values and selections. preview holds ordinary leaves
-    and complete Form errors, without lowering native cfg. description is one
-    requested layer, or None when no path was requested. No field grants admission.
-    """
-
-    input: FormInput[FormModel]
-    preview: FormPreview
-    description: FormDescription | None
+    changed: bool
+    errors: FormErrors | None
 
 
 class WorkflowControlFacet:
@@ -94,7 +85,7 @@ class WorkflowControlFacet:
         """Borrow one existing session/state pair."""
         self._state = state
         self._services = services
-        self._factories: dict[str, Callable[[], WorkflowTabPort]] = {}
+        self._factories: dict[str, Callable[[str], WorkflowTabPort]] = {}
         self._tabs: dict[str, WorkflowTabPort] = {}
         self._next_id = 0
         self._listeners: list[Callable[[], None]] = []
@@ -109,7 +100,7 @@ class WorkflowControlFacet:
             raise RuntimeError("Close workflow tabs before replacing registrations")
         if not registrations:
             raise ValueError("Workflow registrations must be nonempty")
-        factories: dict[str, Callable[[], WorkflowTabPort]] = {}
+        factories: dict[str, Callable[[str], WorkflowTabPort]] = {}
         for registration in registrations:
             if registration.name in factories:
                 raise ValueError(f"Duplicate workflow name: {registration.name}")
@@ -117,9 +108,11 @@ class WorkflowControlFacet:
         self._factories = factories
         self._notify()
 
-    def _factory[C](self, attachment: Attachment[C]) -> Callable[[], WorkflowTabPort]:
-        return lambda: WorkflowTab(
-            attachment, self._state, self._services, self._notify
+    def _factory[C](
+        self, attachment: Attachment[C]
+    ) -> Callable[[str], WorkflowTabPort]:
+        return lambda tab_id: WorkflowTab(
+            attachment, self._state, self._services, self._notify, tab_id=tab_id
         )
 
     def names(self) -> tuple[str, ...]:
@@ -128,12 +121,16 @@ class WorkflowControlFacet:
 
     def open(self, name: str) -> str:
         """Create independent captured drafts for name and return a stable tab_id."""
-        tab = self._factories[name]()
+        tab_id = f"workflow-{self._next_id + 1}"
+        tab = self._factories[name](tab_id)
         self._next_id += 1
-        tab_id = f"workflow-{self._next_id}"
         self._tabs[tab_id] = tab
         self._notify()
         return tab_id
+
+    def has_tab(self, tab_id: str) -> bool:
+        """Check whether tab_id names an open workflow without reading run state."""
+        return tab_id in self._tabs
 
     def close(self, tab_id: str) -> bool:
         """Release an idle tab; return False without mutation while busy.
@@ -197,8 +194,8 @@ class WorkflowControlFacet:
         tab_id: str,
         run_id: str,
         *,
-        plan_batch: FormBatch | None = None,
-        tunables_batch: FormBatch | None = None,
+        plan_batch: Sequence[DraftOp] | None = None,
+        tunables_batch: Sequence[DraftOp] | None = None,
         plan_errors: FormErrors | None = None,
         tunables_errors: FormErrors | None = None,
     ) -> int | FormErrors:
@@ -206,8 +203,9 @@ class WorkflowControlFacet:
 
         run_id must be 32 lowercase hexadecimal characters and unique across tabs.
         Invalid IDs raise ValueError before admission. None batches read draft
-        plus optional renderer errors; explicit batches use fresh Start defaults.
-        The same session RUN gate arbitrates experiments and every workflow tab.
+        plus optional renderer errors; explicit batches apply logical ops to fresh
+        Start defaults.
+        The session hardware gate arbitrates experiments and every workflow tab.
         Native/source/admission failures propagate without accepting draft bases.
         """
         tab = self._tabs[tab_id]
@@ -258,13 +256,28 @@ class WorkflowControlFacet:
         """Recapture idle form sources; failures preserve drafts and old capture."""
         self._tabs[tab_id].prepare_forms()
 
-    def write_form(self, tab_id: str, form: FormKind, batch: FormBatch) -> None:
-        """Write parsed edits to one draft; reject busy Start-plan edits before writes."""
+    def edit_draft(
+        self, tab_id: str, form: FormKind, ops: Sequence[DraftOp]
+    ) -> WorkflowDraftEdit:
+        """Install ordered logical ops and return change plus full logical Form errors.
+
+        tab_id names an open owner and form selects its plan or tunables draft.
+        Unknown tabs raise KeyError; a busy plan raises RuntimeError before edits.
+        Structural/option/path refusals reject every op. Ordinary invalid values
+        remain editable. No source recapture, lowering or native submission occurs.
+        """
         tab = self._tabs[tab_id]
         if tab.busy and form == "plan":
             raise RuntimeError("Workflow plan is locked during a run")
-        tab.form_state(form).write(batch, tab.form_env(form))
-        self._notify()
+        state, env = tab.form_state(form), tab.form_env(form)
+        candidate = prepare_ops(state.input, ops, env)
+        if candidate.changed:
+            state.install_input(candidate.input)
+            self._notify()
+        return WorkflowDraftEdit(
+            candidate.changed,
+            logical_errors(state.input, state.preview(env).errors, env),
+        )
 
     def discard_tunables(self, tab_id: str) -> None:
         """Restore a tab's latest accepted tunables without native publication.
@@ -275,44 +288,6 @@ class WorkflowControlFacet:
         self._tabs[tab_id].discard_tunables()
         self._notify()
 
-    def inspect_form(self, tab_id: str, form: FormKind) -> FormPreview:
-        """Preview ordinary values/errors in the same captured draft, without writes."""
-        tab = self._tabs[tab_id]
-        return tab.form_state(form).preview(tab.form_env(form))
-
-    def describe_form(
-        self, tab_id: str, form: FormKind, path: FormWritePath = ()
-    ) -> FormDescription:
-        """Describe one canonical path using the shared core Form contract."""
-        tab = self._tabs[tab_id]
-        return tab.form_state(form).describe(path, tab.form_env(form))
-
-    def observe_form(
-        self,
-        tab_id: str,
-        form: FormKind,
-        *,
-        batch: FormBatch | None = None,
-        path: FormWritePath | None = None,
-    ) -> WorkflowFormSnapshot:
-        """Read or preview one candidate and optional metadata without publication.
-
-        None batch reads the parsed shared draft; even an empty batch previews
-        that draft, never fresh defaults. path=None omits metadata, () describes
-        root. All observations use the same candidate and fixed FormEnv. Form
-        structural/source/path failures propagate; ordinary invalid input stays
-        readable via preview.errors. No input/base, run or capture is changed.
-        """
-        tab = self._tabs[tab_id]
-        env = tab.form_env(form)
-        candidate = FormState(tab.form_state(form).input)
-        if batch is not None:
-            candidate.write(batch, env)
-        description = None if path is None else candidate.describe(path, env)
-        return WorkflowFormSnapshot(
-            candidate.input, candidate.preview(env), description
-        )
-
     def tunables(self, run_id: str) -> TunablesSnapshot:
         """Read detached native values and revision after acceptance."""
         return self._run_tab(run_id).tunables(run_id)
@@ -320,12 +295,17 @@ class WorkflowControlFacet:
     def apply_tunables(
         self,
         run_id: str,
-        batch: FormBatch | None = None,
+        batch: Sequence[DraftOp] | None = None,
         *,
         actor: Actor,
         local_errors: FormErrors | None = None,
     ) -> TunablesSnapshot | FormErrors:
-        """Submit the shared draft or external edits with native revision handling."""
+        """Submit the run's shared draft after applying any ordered logical batch.
+
+        None uses the parsed GUI draft and optional renderer-local errors. An
+        empty batch submits the current draft. Returns native revision/values or
+        Form errors; stale run, pending acceptance and structural failures raise.
+        """
         result = self._run_tab(run_id).run.apply_tunables(
             run_id,
             batch,
@@ -373,7 +353,7 @@ class WorkflowControlFacet:
     def answer(
         self, run_id: str, answer: Answer | JsonValue, *, request_id: str
     ) -> int:
-        """Deliver the rendered question ID under the original token and RUN lease.
+        """Deliver the rendered question ID under the original token and exclusion lease.
 
         Engine matches request_id before parsing JSON fields. Stale or absent
         questions raise QuestionMismatch with the current pending ID. Invalid

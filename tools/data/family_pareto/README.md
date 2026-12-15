@@ -60,25 +60,35 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 | `b2-ftf-overlap-sampled` | 與恆幅列共用 bias、初態、浴與時長。F1、F2 同時播放，各用原 [3,969 個包絡取樣點](b2-sampled-envelopes.csv.gz)。耦合 2.096531／2.418208 MHz，失諧 −1.296590／−0.603476 kHz。 | `dop853`、`multitone_gate`。 |
 | `b3-ftf-flux-ramp` | 沿用 B2 的 24 態、DC bias、浴與初態。256 ns 無驅動，coupler flux 增加 50 µΦ₀。 | `adiabatic_map`。 |
 | `b3-ftf-driven-flux` | 同一 coupler 波形縮至 192 ns，全段加 F2 恆幅 tone。以 DC 0→1 為準，耦合 0.6 MHz、失諧 −5 MHz。 | `flux_dop853`。 |
+| `b5-ftf-gaussian-train` | 沿用 B2 的 24 態、DC bias、浴與初態。單點 512 ns，F2 在同一包絡內播放四個 Gaussian，中心為 64／192／320／448 ns，σ24 ns，取樣間距 4 ns。以 DC 0→1 為準，耦合 0.15 MHz，零失諧，起始相位為 0。 | `shaped_sambe`。 |
+| `b5-ftf-short-gaussians` | 沿用同一 F2 載波，耦合降至 0.075 MHz，三點各 512 ns。每點在 256 ns 處播放一個短 Gaussian，σ4／5／6 ns，相位依序為 0／2.39996322／4.79992644 rad。以 1 ns 間距取樣 ±24 ns，兩側線性收至 shot 端點的零振幅，用同一段保留前後的浴演化。三點共用一個 gain band。 | `period_table`。 |
+| `b4-ftf-long-gaussian` | 沿用 B2 的 24 態、DC bias、浴與 4–6 相干初態。單段 512 ns，F2 播放以 256 ns 為中心的 Gaussian，σ128 ns、33 個取樣點。以 DC 0→1 為準，耦合 0.05 MHz，零失諧，起始相位 0.7 rad。 | `single_tone_gate`。 |
+| `b4-ftf-same-port-tones` | 沿用同一 B2 模型與初態。單段 512 ns，在同一 F2 port 播放兩個恆幅 tone。以 DC 0→1 為準，耦合 0.05／0.005 MHz，失諧 0／+50 MHz，起始相位 0.7／1.2 rad。 | `common_frame`。 |
 
 兩列連續 flux 場景各一段。Coupler 波形用三次 smoothstep 的九個等距取樣點，點間線性插值。浴固定在 DC schedule level；共同跳躍 4→1 和 6→3 可將初態的 4–6 相干轉移至 1–3。
 
 兩個 B2 列保留 4→1 與 6→3 同浴躍遷，覆蓋相干轉移。包絡與 tone 數同時改變，不作單因子對照。
 
+兩個 B5 列沿用同浴分組。`9edd60cfe` 的 Gaussian train 有 1 段 `shaped_sambe` 通過 guard，short Gaussians 有 3 段 `period_table` 通過 guard。末態差分別為 7.74645e-4 與 1.00280e-4。前後用同 VM、同參考解，見[成形驅動相干轉移量測](../../../lib/zcu_tools/simulators/README.md#shaped-drive-coherence-transfer-measurements)。兩列各自只宣告上述見證族的預期路由。固定族整表只替這兩列送宣告的族；工具會拒絕未宣告的實際路由。
+
 **缺口。** 單體長序列未覆蓋 100／200-gate 尾端，FTF 未覆蓋深序列、配對比例與 cache 攤提。少數選定耦合和雙側失諧不構成 gain 或 detuning 掃描。讀出轉移及 ADC 取樣不在演化庫。
 
 ## Family 優勢場景
 
-優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。預設選取以 `PARETO_DEFAULT_NAMES` 為準。這批 10 族中，3 族沿用原始列，6 族有新增預設列。加入狀態上界前，`floquet` 在這批量測中[沒有優勢列](#未找到優勢場景)。
+優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。預設選取以 `PARETO_DEFAULT_NAMES` 為準。這 10 族中，3 族沿用原始列，7 族有新增預設列。
 
 各列的補量只計 `first_evolve` 的 `routing.evolve`，每個樣本重建 Engine 與空 history。CPU／wall 比較各組的實測中位耗時，不跨 VM 比較。各補量中的 A/A 是同版、同 VM 各 5 次的最大配對差。末態差是全列末態 density 對獨立參考解的最大絕對差。
+
+`feature_single_shaped_long` 和 `feature_period_table_band_reuse` 的模型都沒有同浴群組。`f93ee5bfc` 之後的固定步長修正只改同浴轉移的估計，這兩列保留 `f93ee5bfc` 的同 VM 量測。
 
 - `shaped_sambe` 沿用 `feature_single_shaped_long`，單點 52 段 Gaussian。
   [原始基線](summaries/feature_single_shaped_long.md)（`9265320aa`，該列的 `first_evolve` 中位）比合格對手 `dop853` 快 559.8× CPU、559.7× wall。
   同列補量（`8f9b044b5`）的 A/A 最大差都是 2.6%。預設每次的 52 段全走 `shaped_sambe`。`dop853` 超過單次 300 s 限時，沒有補量速度比。
+  共用浴遷移後以 `00b9b8202` → `f93ee5bfc` 同 VM 重量。`shaped_sambe` 的 `first_evolve` CPU／牆鐘中位從 0.3334／0.3334 s 變為 0.3326／0.3327 s，末態差仍為 1.10e-4。A/A 最大差為 0.15%／0.16%。`dop853` 合格，CPU／牆鐘中位為 189.325／189.438 s。預設仍全走 `shaped_sambe`。
 - `period_table` 的預設庫列為 `feature_period_table_band_reuse`。Integer 的 0→3 零失諧載波為 7.241842 GHz。96 點各一段 16 ns Gaussian，耦合由 0.50 降至 0.43 MHz，循環 8 種 σ 並改變 shot 原點相位。各點在同一次 acquire 共用同一 gain band 的周期表。
   該列補量（`8f9b044b5`）的 CPU／wall 中位為 1.690／1.691 s，固定 `shaped_sambe` 為 2.862／2.863 s，走 `shaped_sambe` 的預設選路為 2.714／2.716 s。A/A 最大差 0.66%／0.65%，`period_table` 末態差為 7.74e-7。
   固定 `dop853` 合格且更慢，`single_tone_gate` 未過 guard。舊量測保留當時的候選與結果。
+  共用浴遷移後以 `00b9b8202` → `f93ee5bfc` 同 VM 重量。`period_table` 的 `first_evolve` CPU／牆鐘中位從 1.102／1.105 s 變為 1.190／1.199 s，末態差仍為 7.74e-7。A/A 最大差為 3.85%／3.97%。同 VM 最快的合格對手 `dop853` 為 2.406／2.430 s，固定 `shaped_sambe` 與走 `shaped_sambe` 的預設選路均較慢。
 - `floquet_period` 沿用 `feature_single_plateau_long`，單點 52 段恆幅 gate。
   該列補量（`fa3642a24`）比最快合格對手 `single_tone_rwa` 快 1.72×／1.72×。預設每次的 52 段全走 `single_tone_rwa`，固定 `floquet_period` 比它快 1.82×／1.82×。A/A 最大差為 4.99%／5.25%，`floquet_period` 末態差為 8.71e-7。
   固定 `t6` 合格且更慢，`dyson` 未過 guard。
@@ -90,6 +100,19 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 - `single_tone_gate` 的預設庫列為 `feature_single_tone_gate_long_reuse`。Integer 的 96 點共用同一段 384 ns Gaussian，σ96 ns、33 knots。0→1 零失諧，耦合 0.5 MHz，只改 shot 原點相位。
   該列補量（`fee1b04b1`）的 CPU／wall 中位為 0.0520／0.0522 s，比最快合格對手 `shaped_sambe` 快 13.501×／13.473×，比 `period_table` 快 60.493×／60.389×。A/A 最大差為 12.49%／12.85%，末態差為 1.40e-4。
   `dop853` 也合格且較慢。預設也走 `single_tone_gate`。
+
+共用 secular bath 遷移後，同一台 Colab CPU High-RAM（`b4advantage-f3cdd4e843de`）比較 `76189de14` 與 `d64835254`。三族都合格，預設仍走各自的族。下表列 `first_evolve` 的 CPU／wall 中位，以及同台最快的合格對手。兩版的末態差在每列相同。
+
+這三列都是無同浴群組的 Integer 模型。後續 `b834e6db1` 只改保留轉移時的單音拆分與共同載波步長，不改這三列的路徑或計價，因此沿用下表。
+
+| 族 | 遷移前 CPU／wall（s） | 遷移後 CPU／wall（s） | 末態最大差 | 最快合格對手 | CPU／wall 速度比 | A/A CPU／wall 最大差 |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| `common_frame` | 0.01864／0.01864 | 0.01959／0.01960 | 1.19e-5 | `dop853` | 4.781／4.783 | 1.20%／1.20% |
+| `multitone_gate` | 10.189／10.192 | 10.161／10.162 | 1.44e-4 | `dop853` | 1.726／1.726 | 0.87%／0.89% |
+| `single_tone_gate` | 0.05098／0.05098 | 0.05081／0.05081 | 1.40e-4 | `shaped_sambe` | 13.866／13.870 | 0.014%／0.059% |
+
+其餘家族的優勢列：
+
 - `single_tone_rwa` 沿用 `feature_single_plateau_biased`，兩點各有兩段恆幅 gate。
   該列補量（`48bb8cf84`）的 CPU／wall 中位為 0.01118／0.01128 s，比最快合格對手 `floquet_period` 快 13.47×／13.38×，比 `t6` 快 96.95×／96.18×。A/A 最大差為 4.01%／4.01%，末態差為 3.64e-5。
   預設每次的 4 段全走 `single_tone_rwa`。`dyson` 未過 guard。
@@ -100,6 +123,8 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 - `dyson` 的預設庫列為 `feature_dyson_ftf_low_power_spectrum`，對應 `twotone/power_dep` 的 F1 低功率光譜。FTF 32 態，兩檔耦合 3.5／7.0 kHz，各掃 101 個頻點，失諧 ±0.75 MHz。202 點都用 1 µs 恆幅探針，共用 DC Gibbs 初態與一份 Dyson 路徑表。
   量測 commit 為 `fad9ed625`。整列 `first_evolve` 的 CPU／wall 中位為 3.8763／3.8861 s，比最快合格對手 `floquet_period` 快 2.229×／2.227×。A/A 最大差為 3.082%／3.283%，末態差為 5.4813e-6。預設 202 點全走 `dyson`，只作對照。
+- `floquet` 的預設庫列為 `feature_floquet_integer_stark_plateau`，對應 AC Stark 光譜。Integer 20 態，兩音同走 charge port，同起迄恆幅 1 µs，不含 ramp。Stokes 耦合 5.063 MHz，比 2↔3 裸線低 100 MHz，將 0→3 線下移 0.3 MHz。probe 耦合 0.2075 kHz，32 點掃移位後的 0→3 線 ±5 MHz，共用一個 Stark frame。
+  量測 commit 為 `bdd9b77ec`。整列 `first_evolve` 的 CPU／wall 中位為 22.289／22.300 s，比唯一合格對手 `dop853` 快 5.041×／5.040×。A/A 最大差為 2.019%／2.010%，末態差為 1.24e-6。預設 32 點全走 `floquet`，只作對照。固定 `common_frame` 未過精度 guard，照跑一次的末態差為 3.21e-4，仍比 `floquet` 慢 6.683×／6.681×。
 
 ### Dyson 的其他候選
 
@@ -113,9 +138,9 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 兩列 FTF 的固定 `single_tone_rwa` 未過 guard，`floquet_period` 與 `t6` 仍合格且更快。
 
-### 未找到優勢場景
+### Floquet 的其他候選
 
-`floquet` 的兩個 Integer 20 態 Stark 掃頻候選都合格，但都慢於 `dop853`，所以只留在 index，不進預設集合。兩音同走 charge port。Stokes 比 2↔3 裸線低 100 MHz，探針掃 0↔3 附近。每列共用一個 Stark frame，所有點都走 modal Dyson。
+`floquet` 另有兩個較短的 Integer 20 態 Stark 掃頻候選。兩列都合格，但都慢於 `dop853`，所以只留在 index，不進預設集合。兩音同走 charge port。Stokes 比 2↔3 裸線低 100 MHz，探針掃 0↔3 附近。每列共用一個 Stark frame，所有點都走 modal Dyson。
 量測使用加入狀態上界前的 guard，當時的 k=0 omission 上界限制平頂長度。兩列都取各自限時的 98%，向下捨到 1 ps。
 
 兩列的量測 commit 為 `252f720aa`。表中耗時是各列完整 `first_evolve` 的 CPU／wall 中位秒數。耗時與末態差均依 `floquet`、`common_frame`、`dop853` 的順序列出。
@@ -140,7 +165,7 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 | 20 態高 | 16.4224／0.20818 | 18.96×／18.96× | 16.99×／16.99× | 0.63%／0.60% | 3.71e-5 | 26.558 | 7.16e5× |
 | 10 態中 | 9.4779／0.36770 | 128.80×／128.80× | 111.55×／111.54× | 2.99%／2.98% | 4.19e-6 | 7.737 | 1.85e6× |
 
-四組都通過 k=0 convergence 檢查，但每個點都因 omission 超過 3.33e-4 而無法通過加入狀態上界前的 guard。這四組實差不能取代保證上界，也不是加入狀態上界後的量測。試測場景與原始工作檔未入庫。
+四組都通過 k=0 convergence 檢查，但每個點都因 omission 超過 3.33e-4 而無法通過加入狀態上界前的 guard。這四組實差不能取代保證上界，也不是加入狀態上界後的量測。「20 態低」的座標取整後成為[預設庫列](#family-優勢場景)，其他三組與原始工作檔未入庫。
 
 #### 早期候選
 

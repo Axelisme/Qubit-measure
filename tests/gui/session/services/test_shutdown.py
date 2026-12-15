@@ -41,7 +41,10 @@ def test_waits_until_a_cancellable_operation_self_settles() -> None:
     clock = _FakeClock()
     hook_called: list[bool] = []
     token = handles.create(
-        cancel_hook=lambda: hook_called.append(True), origin=EventOrigin(kind="user")
+        cancel_hook=lambda: hook_called.append(True),
+        origin=EventOrigin(kind="user"),
+        kind="test",
+        note="test operation",
     )
     coord = _coordinator(handles, clock)
 
@@ -59,7 +62,9 @@ def test_times_out_when_an_operation_never_settles() -> None:
     # only the deadline ends the wait.
     handles = OperationHandles()
     clock = _FakeClock()
-    handles.create(origin=EventOrigin(kind="user"))  # no stop_event
+    handles.create(
+        origin=EventOrigin(kind="user"), kind="test", note="test operation"
+    )  # no stop_event
     coord = _coordinator(handles, clock, timeout=5.0)
 
     coord.begin()
@@ -73,7 +78,12 @@ def test_times_out_when_an_operation_never_settles() -> None:
 def test_begin_is_idempotent_while_active() -> None:
     handles = OperationHandles()
     clock = _FakeClock()
-    handles.create(cancel_hook=lambda: None, origin=EventOrigin(kind="user"))
+    handles.create(
+        cancel_hook=lambda: None,
+        origin=EventOrigin(kind="user"),
+        kind="test",
+        note="test operation",
+    )
     coord = _coordinator(handles, clock)
 
     coord.begin()

@@ -66,7 +66,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             10.0,
             "Edit write=[{id,target?,value?,edits?}] sequentially in the shared draft. "
-            "edits uses [{path: [segments], value: Form input JSON}]. An edit failure, "
+            "Module edits use ordered value/select/command ops at Spec paths, without "
+            "generated wrappers. An edit failure, "
             "including a listed module whose form is invalid, preserves the draft "
             "prefix and starts no context write; an invalid module form fails with "
             "invalid_params, reason form_errors and data.errors [{path, message}]. "
@@ -119,7 +120,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "corresponds to a ModuleLibrary role. A complex parameter proposed_value "
             "is carried as "
             '{"__complex__": [re, im]} (JSON has no complex). Edit an item via '
-            "rpc_call on tab.writeback_write; the user's Edit dialog renders the same "
+            "draft.edit with a writeback target; the user's Edit dialog uses the same "
             "model (WYSIWYG). Optional operation_id requires that analysis result "
             "before reading the draft; replaced results are rejected.",
             (

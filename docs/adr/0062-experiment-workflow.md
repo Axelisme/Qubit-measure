@@ -22,7 +22,7 @@ Workflow 擁有 cfg 組裝、分析、校準接受度與作者 helper 的 Failed
 
 ## Capability 與 driver limits
 
-Workflow 作者可在步驟開頭檢查所需的 soc、devices 或 context 並 fast fail。Engine 不維護 requires 宣告，也不保證啟動前完成 capability admission；未自行檢查的缺少 port 在使用時失敗。使用者於 2026-10-08 裁定：「workflow定義者可以開頭自己檢查是否有需要的而fast fail，這不由框架保證」，並補充「我認為可以信任workflow定義者，只要做best-effort防呆就好」。這不放寬各入口既有的 holder、RUN lease、driver safety 或當次硬體授權。
+Workflow 作者可在步驟開頭檢查所需的 soc、devices 或 context 並 fast fail。Engine 不維護 requires 宣告，也不保證啟動前完成 capability admission；未自行檢查的缺少 port 在使用時失敗。使用者於 2026-10-08 裁定：「workflow定義者可以開頭自己檢查是否有需要的而fast fail，這不由框架保證」，並補充「我認為可以信任workflow定義者，只要做best-effort防呆就好」。這不放寬各入口既有的 holder、硬體互斥、driver safety 或當次硬體授權。
 
 裝置 limits 留在儀器 driver，不另外建立 workflow 宿主 limits policy。這讓各前端使用同一份領域檢查，而不是只有 workflow 被保護。Driver 失敗向外傳播，不 retry 或 clamp。使用者於 2026-10-08 說明：「儀器driver hardcode檢查，這樣最有保證且符合領域認知集中」，並確認既有 device 不需改動：「目前的device就已經可以了，為什麼要改device?」。
 
@@ -59,19 +59,19 @@ Workflow host 只有在 Engine 成功 publication 後才接受 input／base。�
 
 一個 run 從 Start 到終局使用同一個 OperationRunner operation 與 handle。Start 只 begin 一次。Controller 是 run 的單一 owner，GUI 與 RPC 使用同一個 target 核對與提交入口。Run binding 在通知前提交，pending target 不表示 native startup 已接受。未接受的 run 不能更新 tunables，也不能借用上一個 run 的 draft。
 
-宿主在一個 worker 呼叫一次 Engine.execute，整個 coroutine 與 Ask 都留在該 worker。每個 operation 只提交一次，子層合作停止後正常回傳的值直接交付作者，不自動重試。Plan、form capture、accepted input、progress、handle 與本程序 RUN lease 保留到原 worker 的終局清理。Answer 不另排 worker segment。
+宿主在一個 worker 呼叫一次 Engine.execute，整個 coroutine 與 Ask 都留在該 worker。每個 operation 只提交一次，子層合作停止後正常回傳的值直接交付作者，不自動重試。Plan、form capture、accepted input、progress、handle 與本程序的 workflow lease 保留到原 worker 的終局清理。Answer 不另排 worker segment。
 
 Complete、Stop 或 failure 只有一個終局入口。根 Stop 請求合作停止；進行中的 fn 正常返回時先保留 completion facts，再由 host 拋 ScriptCancelled，真正的 fn／hook／cleanup 錯誤優先傳播。下一個 call／ask 也拋 ScriptCancelled，不回 None，不向作者 task 注入 asyncio.CancelledError。子層取消與 operation 自己的 stopped 位元見 [[0075]]。宿主等待原 worker 的 finally、executor drain 與 owner delivery；同步 startup failure 也由同一 owner 收尾。清理完成前不能 replacement Start。終局完成才 settle handle、清理 progress 與釋放 lease，清理失敗遵守 [[0066]] 的 best-effort 規則，不承諾跨 State、channel、檔案與硬體的原子交易。
 
 [Workflow operation wire](../../lib/zcu_tools/gui/app/measure/remote/README.md#workflow-operation-facts) 投影 executor 的 operation facts，不帶 program acquisition observations 或 [[0069]]〈呈現規範〉的 Analyze 摘要。
 
-本程序 RUN lease 在 Ask waiting 期間仍保留。它不仲裁其他 GUI process 的儀器操作。Measure-gui 在另一 process 執行實驗，不代表 workflows 的 cache 已刷新，也不保證儀器保持某個值。
+本程序的 workflow lease 在 Ask waiting 期間仍保留。它不仲裁其他 GUI process 的儀器操作。Measure-gui 在另一 process 執行實驗，不代表 workflows 的 cache 已刷新，也不保證儀器保持某個值。
 
 ## 裝置讀回
 
 Start 不讀取所有已連線裝置，也不在 journal 記錄 device snapshot。Start 表單直接使用 DeviceService 的公開 typed cached native mapping。`run_core` 的呼叫前讀回與 Run 結束後的 cache 更新分開處理。
 
-DevicePort.get_connected_devices 回 detached driver mapping，WorkflowEnv 把它放入 CallContext。`run_core` 在同一 RUN lease 下，以 capture_device_snapshot 讀取全部 connected drivers，再呼叫 core。這份固定 JSON 存入 `RunRecord.metadata["device_snapshot"]`，lab saver 保留它並補入 native metadata，不寫入 operation journal／commit 信封。讀取失敗就向作者拋錯，不呼叫 core，不使用 cache fallback。缺 devices capability 不等於零 device，真正零 device 的 host 明確提供回傳 {} 的 port。SessionDevices 在 worker 借公開 driver mapping，getter 回 detached 的實際 Info 子類。這個呼叫前 capture 不更新 GUI State。
+DevicePort.get_connected_devices 回 detached driver mapping，WorkflowEnv 把它放入 CallContext。`run_core` 在該 workflow lease 下，以 capture_device_snapshot 讀取全部 connected drivers，再呼叫 core。這份固定 JSON 存入 `RunRecord.metadata["device_snapshot"]`，lab saver 保留它並補入 native metadata，不寫入 operation journal／commit 信封。讀取失敗就向作者拋錯，不呼叫 core，不使用 cache fallback。缺 devices capability 不等於零 device，真正零 device 的 host 明確提供回傳 {} 的 port。SessionDevices 在 worker 借公開 driver mapping，getter 回 detached 的實際 Info 子類。這個呼叫前 capture 不更新 GUI State。
 
 Scope.setup_device 用 selected driver.info_model 重新驗證完整設定，再呼叫 driver.setup，傳同一 StopSignal 的 event。Journal 記錄 name 與完整 cfg；框架不認識 flux、unit 或 device 種類。使用者 set_flux 工具重用 check_flux_unit。
 
@@ -139,7 +139,7 @@ Journal writer 與 Engine 提交順序不變。Iteration 檔案保存依上節�
 
 ## 取捨與 owner
 
-一 run 一 handle 讓 root Stop、tunables failure 與 worker failure 使用同一終局政策。代價是 Ask waiting 仍保留本地 RUN lease，同程序的其他硬體 mutation 受 lease 阻擋。框架不提供從 artifact 還原的跨程序 resume，也不提供 hardware rollback。
+一 run 一 handle 讓 root Stop、tunables failure 與 worker failure 使用同一終局政策。代價是 Ask waiting 仍保留本地 workflow lease，同程序的其他硬體 mutation 受 lease 阻擋。框架不提供從 artifact 還原的跨程序 resume，也不提供 hardware rollback。
 
 Scope.call 不認識取數函式的簽名或保存格式，run_core 把 `(cfg, *, context)` 取數函式轉接到 RunContext／RunRecord。作者因此要明選 completion，不能靠 ScriptHost 的取消追蹤推斷資料完整度。這個分工不新增 package 依賴方向，沿用 C8 分層、C9 無循環與 C16 framework-no-user；ScopeRuntime 注入也不讓 experiment 反向 import workflows。
 

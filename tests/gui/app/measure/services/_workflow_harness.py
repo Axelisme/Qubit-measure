@@ -113,7 +113,7 @@ class StartHarness:
     def __init__(self) -> None:
         self.owner = ManualOwnerScheduler()
         self.bus = BaseEventBus()
-        self.gate = RunBlocksHardwareGate(run_kind="run", bus=self.bus)
+        self.gate = RunBlocksHardwareGate(run_kinds=("run", "workflow"), bus=self.bus)
         self.handles = OperationHandles()
         self.background = DeferredBackground()
         self.progress = ProgressService(OwnerProgressTransport(self.owner))

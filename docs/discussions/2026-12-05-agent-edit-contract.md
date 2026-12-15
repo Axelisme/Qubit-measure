@@ -116,3 +116,7 @@ GUI 草稿的讀寫介面不在這次範圍。草稿指 tab cfg、workflow plan 
 - **遵循 [ADR-0068](../adr/0068-remote-transport.md) 中 tab RPC 的陣列路徑。** Snapshot 與 overrides 改成和它們相同的寫法。
 
 原始盤點表、MCP 呼叫紀錄與討論對話未入庫。
+
+## 後記
+
+〈留下的問題〉第一項已由 [Agent 讀寫 GUI 草稿共用三個工具](2026-12-15-agent-draft-tools.md)處理。ADR-0075 的草稿部分寫在[〈Agent 草稿工具〉](../adr/0075-agent-interface-layers.md#agent-草稿工具)。

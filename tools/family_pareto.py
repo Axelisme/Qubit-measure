@@ -120,8 +120,13 @@ PARETO_DEFAULT_NAMES = frozenset(
         "feature_single_tone_gate_long_reuse",
         "feature_multitone_rwa_integer_long_pair",
         "feature_dyson_ftf_low_power_spectrum",
+        "feature_floquet_integer_stark_plateau",
         "b3-ftf-flux-ramp",
         "b3-ftf-driven-flux",
+        "b5-ftf-gaussian-train",
+        "b5-ftf-short-gaussians",
+        "b4-ftf-long-gaussian",
+        "b4-ftf-same-port-tones",
     }
 )
 

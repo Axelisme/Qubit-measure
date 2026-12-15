@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from zcu_tools.device.base import BaseDeviceInfo
-from zcu_tools.gui.session.ports import OperationKind
 from zcu_tools.gui.session.state import DeviceStatus
 
 
@@ -95,38 +94,3 @@ class DeviceEntry:
     name: str
     type_name: str
     status: str
-
-
-@dataclass(frozen=True)
-class DeviceSetupSnapshot:
-    """Identity of a device with an in-flight setup and SETTING_UP status.
-
-    Live progress is queried separately through operation.progress.
-
-    Attributes:
-        device_name: Session key of the device currently setting up.
-    """
-
-    device_name: str
-
-
-@dataclass(frozen=True)
-class ActiveDeviceOperation:
-    """One in-flight device operation in the concurrent-enumeration view.
-
-    Different devices can have operations in flight concurrently. The kind
-    identifies the command without deriving it from the projected status.
-
-    Attributes:
-        device_name: Session device key, matching snapshot.name.
-        kind: DEVICE_CONNECT, DEVICE_DISCONNECT, or DEVICE_SETUP from
-            the session OperationKind vocabulary.
-        snapshot: Read-time projection of the device's current State entry.
-        token: Runner operation handle, used to await the operation or expose
-            its status through remote operation APIs.
-    """
-
-    device_name: str
-    kind: OperationKind
-    snapshot: DeviceSnapshot
-    token: int

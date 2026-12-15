@@ -1,10 +1,10 @@
 """Logical edits and captured Spec observations through the public Form seam."""
 
 from collections.abc import Mapping
-from typing import Self
+from typing import Annotated, Self
 
 import pytest
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, create_model
 from zcu_tools.cfg_model import (
     ArbWaveformCfg,
     ConfigBase,
@@ -15,9 +15,11 @@ from zcu_tools.cfg_model import (
 )
 from zcu_tools.gui import form_adapter as adapter
 from zcu_tools.gui.form import (
+    Display,
     FormEnv,
     FormErrors,
     FormInput,
+    FormInputRejected,
     FormModel,
     FormPath,
     FormPathError,
@@ -25,8 +27,10 @@ from zcu_tools.gui.form import (
     FormValue,
     InputConverter,
     Option,
+    field_error,
 )
 from zcu_tools.program.v2.modules import PulseCfg
+from zcu_tools.program.v2.sweep import SweepCfg
 from zcu_tools.resources.context.library import (
     ComponentLibrary,
     LibrarySnapshot,
@@ -92,6 +96,126 @@ def object_at(
         value = value[name]
     assert isinstance(value, dict), path
     return value
+
+
+def authored_at(tree: JsonValue, path: FormPath) -> JsonValue:
+    """Index authored JSON by a typed path, without splitting literal keys."""
+    for part in path:
+        match tree, part:
+            case dict() as obj, str() as name:
+                tree = obj[name]
+            case list() as items, int() as index:
+                tree = items[index]
+            case _:
+                raise KeyError(part)
+    return tree
+
+
+@pytest.mark.parametrize("handwritten", [False, True], ids=["measure", "handwritten"])
+def test_logical_paths_index_wrapper_free_authored_input(handwritten: bool) -> None:
+    env = captured()
+
+    class Tone(ConfigBase):
+        drive: PulseCfg | None = None
+        iq: complex
+
+    class Measure(ConfigBase):
+        tones: list[Tone]
+        sweep: SweepCfg
+        real: RealSection
+        mapping: dict[str, list[int]]
+
+    if handwritten:
+        field = adapter.ModuleInputField(PulseSpec, nullable=True)
+
+        class HandTone(FormModel):
+            iq: complex
+
+            @classmethod
+            def options(cls, env: FormEnv) -> Mapping[FormPath, tuple[Option, ...]]:
+                return {("drive",): field.options(env)}
+
+        tone = create_model(
+            "DraftTone", __base__=HandTone, drive=(field.annotation, ...)
+        )
+
+        class Plan(FormModel):
+            sweep: adapter.SweepInput
+            real: RealSection
+            mapping: dict[str, list[int]]
+
+        model = create_model("DraftPlan", __base__=Plan, tones=(list[tone], ...))
+    else:
+        model = adapter.Form(Measure, {}).model
+
+    waveform: JsonValue = {"style": "const", "length": 0.08}
+    expr: JsonValue = {"expr": "4000 + 100"}
+    iq: JsonValue = {"__complex__": [1.0, -2.0]}
+    content: dict[str, JsonValue] = {
+        "type": "pulse",
+        "ch": 1,
+        "nqz": 1,
+        "freq": expr,
+        "gain": "bad",
+    }
+    rest: dict[str, JsonValue] = {
+        "sweep": {"kind": "linrange", "stop": 2.0, "n": 3},
+        "real": {"module": {"value": 7}},
+        "mapping": {"a.b": [1, "bad"]},
+    }
+    authored: dict[str, JsonValue] = {
+        **rest,
+        "tones": [
+            {
+                "drive": {
+                    "kind": "inline",
+                    "module": {
+                        **content,
+                        "waveform": {"kind": "inline", "module": waveform},
+                    },
+                },
+                "iq": iq,
+            },
+            {"drive": {"kind": "ref", "name": "Q.pulses.drive"}, "iq": iq},
+            {"drive": None, "iq": iq},
+        ],
+    }
+    expected: JsonValue = {
+        **rest,
+        "tones": [
+            {"drive": {**content, "waveform": waveform}, "iq": iq},
+            {"drive": "Q.pulses.drive", "iq": iq},
+            {"drive": None, "iq": iq},
+        ],
+    }
+    input = FormInput(model, authored)
+    projected = adapter.authored_view(input, env)
+    assert projected == expected
+
+    preview = FormState(input).preview(env)
+    values = adapter.logical_paths(input, preview.values, env)
+    errors = adapter.logical_errors(input, preview.errors, env)
+    assert errors is not None
+    assert values[("tones", 0, "drive", "freq")] == 4100
+    assert values[("tones", 0, "iq")] == complex(1, -2)
+    assert ("tones", 0, "drive", "gain") in errors.messages
+    assert ("mapping", "a.b", 1) in errors.messages
+    missing = ("sweep", "start")
+    assert missing in errors.messages
+    with pytest.raises(KeyError, match="start"):
+        authored_at(projected, missing)
+    for path in (values.keys() | errors.messages.keys()) - {missing}:
+        assert authored_at(projected, path) == authored_at(expected, path)
+
+    # Lower-level diagnostics may name a captured descendant without authored input.
+    ref_failure = FormErrors({("tones", 1, "drive", "module", "freq"): "Unavailable"})
+    translated = adapter.logical_errors(input, ref_failure, env)
+    assert translated is not None
+    ref_path = ("tones", 1, "drive")
+    assert translated.messages == {(*ref_path, "freq"): "Unavailable"}
+    assert authored_at(projected, ref_path) == "Q.pulses.drive"
+    with pytest.raises(KeyError, match="freq"):
+        authored_at(projected, (*ref_path, "freq"))
 
 
 def ordinary_object(value: FormValue) -> dict[str, FormValue]:
@@ -202,6 +326,56 @@ def test_batch_rejection_has_original_index_and_no_success_prefix(
             input, [adapter.LogicalEdit(path, 4) for path in paths], env
         )
     assert failure.value.reason_code == code and failure.value.edit_index == index
+    assert input.to_json() == before
+
+
+@pytest.mark.parametrize(
+    ("op", "reason", "message"),
+    [
+        (
+            adapter.LogicalEdit(("real",), 4),
+            "form_structure",
+            "expected a model object",
+        ),
+        (adapter.LogicalEdit(("name",), "missing"), "form_source", "Missing source"),
+        (adapter.LogicalEdit(("locked",), 4), "readonly", "Readonly field"),
+        (adapter.LogicalEdit(("drive", "freq"), 4), "ref_ancestor", "inline first"),
+        (adapter.LogicalEdit(("drive",), None), "module_selector", "select or command"),
+        (
+            adapter.LogicalSelection(("unknown",), None),
+            "form_path",
+            "Unknown logical field",
+        ),
+        (adapter.LogicalCommand(("reps",), "unknown"), "form_option", "Unavailable"),
+    ],
+)
+def test_ops_rejection_identifies_op_and_leaves_original_draft(
+    op: adapter.DraftOp, reason: str, message: str
+) -> None:
+    class ExtraFields(FormModel):
+        name: str = "available"
+        locked: Annotated[int, Display(readonly=True)] = 1
+
+        @classmethod
+        def check_sources(cls, data: Mapping[str, JsonValue], env: FormEnv) -> None:
+            del env
+            if data.get("name") == "missing":
+                raise field_error(("name",), "Missing source")
+
+    form = adapter.Form(LogicalCfg, {})
+    env = captured()
+    start = keyed(form, env)
+    input = FormInput(
+        specialize_input(form, ExtraFields),
+        {**start.data, **ExtraFields.default_input(env).data},
+    )
+    before = input.to_json()
+    with pytest.raises(adapter.LogicalEditError) as failure:
+        adapter.prepare_ops(input, [adapter.LogicalEdit(("reps",), 8), op], env)
+    assert failure.value.reason_code == reason
+    assert (failure.value.edit_index, failure.value.path) == (1, op.path)
+    assert f"ops[1] at {op.path!r}" in str(failure.value)
+    assert message in str(failure.value)
     assert input.to_json() == before
 
 
@@ -444,6 +618,32 @@ def test_root_nested_sections_and_captured_inline_subtrees_never_expose_wrappers
     assert source.errors is None
 
 
+def test_readonly_admission_reports_the_rejected_edit_in_a_batch() -> None:
+    class Plan(FormModel):
+        first: int = 0
+        serial: Annotated[int, Display(readonly=True)] = 42
+        last: int = 0
+
+    env = FormEnv()
+    input = Plan.default_input(env)
+    with pytest.raises((adapter.LogicalEditError, FormInputRejected)) as failure:
+        adapter.prepare_logical_edits(
+            input,
+            [
+                adapter.LogicalEdit(("first",), 1),
+                adapter.LogicalEdit(("serial",), 43),
+                adapter.LogicalEdit(("last",), 2),
+            ],
+            env,
+        )
+
+    error = failure.value
+    assert isinstance(error, adapter.LogicalEditError)
+    assert error.reason_code == "readonly"
+    assert (error.edit_index, error.path) == (1, ("serial",))
+    assert input.data == {"first": 0, "serial": 42, "last": 0}
+
+
 def test_source_admission_reports_consuming_edit_not_later_batch_item() -> None:
     from zcu_tools.gui.form import field_error
 
@@ -471,6 +671,21 @@ def test_source_admission_reports_consuming_edit_not_later_batch_item() -> None:
     assert failure.value.reason_code == "form_source"
     assert failure.value.edit_index == 0 and failure.value.path == ("name",)
     assert input.data["reps"] == 1
+
+
+def test_model_list_element_reports_its_authored_input() -> None:
+    class Tone(FormModel):
+        frequency: int
+
+    class Plan(FormModel):
+        tones: list[Tone]
+
+    input = FormInput(Plan, {"tones": [{"frequency": 10}, {"frequency": 20}]})
+    element = adapter.read_logical_field(input, ("tones", 1), FormEnv())
+
+    assert element.input_present is True
+    assert element.input == {"frequency": 20}
+    assert element.value == {"frequency": 20}
 
 
 def test_missing_null_and_failed_scalar_values_have_distinct_statuses() -> None:

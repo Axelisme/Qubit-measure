@@ -2,26 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from zcu_tools.gui.expected_error import FailedPreconditionError
 
 if TYPE_CHECKING:
-    from zcu_tools.gui.app.measure.services.run_analyze_control import (
-        RunAnalyzeControlFacet,
+    from zcu_tools.gui.session.operation_handles import (
+        ActiveOperation,
+        AwaitResult,
+        OperationHandles,
     )
-    from zcu_tools.gui.session.device_control import DeviceControlPort
-    from zcu_tools.gui.session.operation_handles import AwaitResult, OperationHandles
     from zcu_tools.gui.session.pbar_host import ProgressBarModel
     from zcu_tools.gui.session.services.progress import ProgressService
-
-
-@dataclass(frozen=True, slots=True)
-class ActiveOperation:
-    op: int
-    tab: str | None
-    kind: Literal["run", "analyze", "device"]
 
 
 class OperationControlPort(Protocol):
@@ -48,7 +40,11 @@ class OperationControlPort(Protocol):
     def cancel_operation(
         self, operation_id: int
     ) -> Literal["cancelling", "cancelled", "finished"]:
-        """Request cancellation, or report an already failed outcome as an error."""
+        """Cancel by handle, report terminal status, or raise a precondition error.
+
+        Live handles without hooks raise not_cancellable; failed handles raise
+        operation_failed. Unknown or evicted handles raise KeyError.
+        """
         ...
 
 
@@ -60,13 +56,9 @@ class OperationControlFacet:
         *,
         handles: OperationHandles,
         progress: ProgressService,
-        run_analyze: RunAnalyzeControlFacet,
-        device: DeviceControlPort,
     ) -> None:
         self._handles = handles
         self._progress = progress
-        self._run_analyze = run_analyze
-        self._device = device
 
     def await_operation(self, operation_id: int, timeout: float) -> AwaitResult:
         return self._handles.await_known_outcome(operation_id, timeout)
@@ -96,29 +88,9 @@ class OperationControlFacet:
                 f"operation {operation_id} has no cancellation point",
                 reason_code="not_cancellable",
             )
-        for op in self._run_analyze.active_tab_operations():
-            if op.op != operation_id:
-                continue
-            if op.kind == "run":
-                if not self._run_analyze.cancel_run():
-                    raise RuntimeError("run lost its active operation")
-            elif not self._run_analyze.cancel_analyze(op.tab):
-                raise RuntimeError("interactive analyze lost its active operation")
-            return "cancelling"
-        for op in self._device.get_active_device_operations():
-            if op.token == operation_id:
-                self._device.cancel_device_operation(op.device_name)
-                return "cancelling"
-        raise RuntimeError(f"live operation {operation_id} has no domain owner")
+        self._handles.cancel(operation_id)
+        return "cancelling"
 
     def active_operations(self) -> tuple[ActiveOperation, ...]:
-        """Merge domain owners' live handles, not an MCP-side history."""
-        tab_ops = (
-            ActiveOperation(op.op, op.tab, op.kind)
-            for op in self._run_analyze.active_tab_operations()
-        )
-        device_ops = (
-            ActiveOperation(op.token, None, "device")
-            for op in self._device.get_active_device_operations()
-        )
-        return tuple(sorted((*tab_ops, *device_ops), key=lambda op: op.op))
+        """Read all live handles on the owner thread."""
+        return self._handles.active_operations()

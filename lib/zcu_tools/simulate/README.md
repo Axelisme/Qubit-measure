@@ -127,21 +127,24 @@ or changes to external native libraries. It does not make those packages'
 cross-module caches safe. Old namespaces remain on disk until the cache owner
 removes them; importing a Numba tool does not prune them.
 
-Existing `cache=True` dispatchers can load machine code on a later launch with
-matching sources, versions and signatures. This does not persist physical
-results, density matrices or noisy IQ. ModelSource models and caller-retained preparations remain
-process-local and retain their existing lifetimes. ADC raw-path dispatchers with
-`cache=False` still compile in each process. No solver, kernel or precision
-policy changes.
+Cached dispatchers, including the ADC raw-path dispatchers, can load machine
+code on a later launch with matching sources, versions and signatures. This
+does not persist physical results, density matrices or noisy IQ. ModelSource
+models and caller-retained preparations remain process-local and retain their
+existing lifetimes.
 
 ## Evolution and explicit populations
 
 Import records and functions from `zcu_tools.simulate.evolution`.
 `SecularModel` supplies energy-basis Hamiltonians, drive quadratures, directional
 rates and pure dephasing. Matching lines in an optional common-bath group
-transfer coherence without changing the population generator. Idle `t4`,
-`adiabatic_map`, `dop853` (CPU and OpenCL), `t6` and `flux_dop853` apply the transfer. See the
-[evolution model contract](evolution/README.md#public-entry-points).
+transfer coherence without changing the population generator. At fixed flux,
+`t4`, `dop853` (CPU and OpenCL), `t6`, `period_table`, `shaped_sambe`,
+`single_tone_gate`, `multitone_gate`, and `common_frame` use the common bath
+owner. On flux ramps, `adiabatic_map` applies transfer without drive and
+`flux_dop853` applies it with drive. See the
+[evolution model contract](evolution/README.md#public-entry-points) and the
+[owner table](evolution/README.md#algorithm-ownership-and-reuse).
 Full complex collapse operators are a separate addition for fixed-flux CPU
 `dop853`. `ModelSource` provides these models at quantized flux levels. Energies
 use H/h in GHz, time is ns and phase is radians.

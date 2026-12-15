@@ -103,11 +103,12 @@ class SoCConnectionService:
 
         Call on the session owner thread. Replace any installed pair, clear the
         remote endpoint, bump the SoC version and publish SOC_CHANGED. Reject
-        Run or connect conflicts through the SOC_CONNECT gate. release is a
-        zero-argument callable this service runs once on the owner thread after
-        the board is replaced or uninstalled; None means the board holds nothing
-        to release. A release failure is logged and does not stop replacement.
-        The previous board's release runs after the new pair is published.
+        conflicts with Run, workflow or other SoC operations through the gate.
+        release is a zero-argument callable run once on the owner thread after
+        uninstalling the board or replacing it with a different instance.
+        Reinstalling the same instance with None keeps its release; a supplied
+        callback replaces the old one without running it. For a different board,
+        None means no release. Release runs after publication; failures are logged.
         """
         self._replace_soc(
             soc,
@@ -119,8 +120,9 @@ class SoCConnectionService:
         """Clear the board/configuration and endpoint on the session owner thread.
 
         Publish SOC_CHANGED with None handles and bump the SoC version, even
-        when already empty. Reject Run/connect conflicts. After publication the
-        removed board's release runs once, with INFO log lines before and after.
+        when already empty. The gate rejects conflicts with other SoC operations
+        or active work that excludes hardware changes. After publication the removed
+        board's release runs once, with INFO log lines before and after.
         """
         self._replace_soc(None, None, None)
 
@@ -131,11 +133,9 @@ class SoCConnectionService:
         release: Callable[[], None] | None,
     ) -> None:
         spec = OperationSpec(
-            exclusion=ExclusionRequest(
-                kind=OperationKind.SOC_CONNECT,
-                owner_id="soc",
-                note="replace SoC",
-            ),
+            kind=OperationKind.SOC.value,
+            note="replace SoC" if soc is not None else "disconnect SoC",
+            exclusion=ExclusionRequest(),
             owner_id="soc",
             wants_progress=False,
             cancel_hook=None,
@@ -191,7 +191,7 @@ class SoCConnectionService:
         The wire path (``soc.connect``) wants a single blocking call that returns
         the connected SoC directly, with all post-connect side effects applied
         before it returns — so it runs on-main and the IO worker blocks on it. It
-        still holds the same SOC_CONNECT exclusion lease as the async path (so the
+        still holds the same SoC exclusion lease as the async path (so the
         wire connect and the GUI's connect button cannot race), minting a token
         purely as the lease handle (no async await: the work runs inline here, not
         on a bg thread). On success it calls the shared ``_apply_connection`` — the
@@ -202,11 +202,9 @@ class SoCConnectionService:
             raise TypeError(f"Unsupported connect request: {type(req).__name__}")
 
         spec = OperationSpec(
-            exclusion=ExclusionRequest(
-                kind=OperationKind.SOC_CONNECT,
-                owner_id="soc",
-                note="connect SoC (remote)",
-            ),
+            kind=OperationKind.SOC.value,
+            note=f"connect SoC at {req.ip}:{req.port}",
+            exclusion=ExclusionRequest(),
             owner_id="soc",
             wants_progress=False,
             cancel_hook=None,
@@ -256,11 +254,9 @@ class SoCConnectionService:
                 )
 
         spec = OperationSpec(
-            exclusion=ExclusionRequest(
-                kind=OperationKind.SOC_CONNECT,
-                owner_id="soc",
-                note="connect SoC (remote)",
-            ),
+            kind=OperationKind.SOC.value,
+            note=f"connect SoC at {req.ip}:{req.port}",
+            exclusion=ExclusionRequest(),
             owner_id="soc",
             wants_progress=False,
             cancel_hook=None,
@@ -283,7 +279,8 @@ class SoCConnectionService:
         new_ctx = dataclasses.replace(self._state.session_env, soc=soc, soccfg=soccfg)
         self._state.set_context(new_ctx)
         self._connected_request = req
-        self._release = release
+        if previous is not soc or release is not None:
+            self._release = release
         # soc is its own resource (a run depends on it independently of context);
         # bump it here, on the main thread, where the soc is written. Deliberately
         # NOT bumping ``context``: set_context no longer does so, and a soc connect
