@@ -31,13 +31,13 @@ Mux 不走這套單 resonator 政策。若要查 group 沒有 readout slot 時�
 
 ## `freq` 的 hanger 初值與 delay
 
-**規則。** `freq` 的 One pole 明選 `hm`、不固定 delay（可給 seed）、開振幅斜率且關二次相位時，才用投影擬合。該分支不延伸至 Mux 或 power sweep。[數值入口與 delay 診斷](../../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)說明輸入與失敗條件；adapter 用診斷決定 delay 寫回，不重判擬合分支。
+**規則。** `freq` 使用 One pole、模型值為 `hm`、delay 自由擬合、振幅斜率開且二次相位關時，才用投影擬合。`auto` 不適用，有沒有給 delay seed 都可以。該分支不延伸至 Mux 或 power sweep。[數值入口與 delay 診斷](../../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)說明輸入與失敗條件；adapter 用診斷決定 delay 寫回，不重判擬合分支。
 
-**依據。** 使用者 2026-11-30 裁定投影擬合的適用範圍與寫回分工。見[投影擬合裁定：啟用條件、delay 寫回、舊法重播與投影重啟耗時](../../../docs/discussions/2026-11-30-onetone-hanger-projection.md)。框架的通用分工見 [ADR-0085〈實驗保留的責任〉](../../../docs/adr/0085-numerical-fitting-owners.md#實驗保留的責任)。
+**依據。** 使用者 2026-11-30 裁定投影擬合的適用範圍與寫回分工。見[為何採用投影擬合並限制適用範圍與 delay 寫回，含舊法重播與投影重啟耗時](../../../docs/discussions/2026-11-30-onetone-hanger-projection.md)。框架的通用分工見 [ADR-0085〈實驗保留的責任〉](../../../docs/adr/0085-numerical-fitting-owners.md#實驗保留的責任)。
 
 GUI 的 [`OneToneFreqAnalyzeParams`](freq/gui.py) 預設明選 `hm` 並開振幅斜率；Python 的 [`FreqExp.Options`](freq/core.py) 預設用 `auto` 並關振幅斜率。兩者都不擬合二次相位，並沿用[呼叫端選 pole 數、預設 One pole 的裁定](../../../docs/discussions/2026-12-04-onetone-two-pole-analysis.md#依據)。
 
-GUI 的 `edelay` 是 seed，接線見 [`freq.gui._analyze_options`](freq/gui.py)，校準欄位是 `$resonator.ext.edelay`。Python 的 `FreqExp.Options` 用 `edelay_branch_seed` 給 seed；`edelay` 會固定 delay。[Electrical delay seed](freq/guide.md#electrical-delay-seed)說明通道何時算相符和清空欄位的效果。切換 [Two poles 的擬合與判讀](freq/guide.md#fit-a-two-pole-mixture)不改 Run 或 cfg；[分析後的寫回](freq/guide.md#next-step)先列 Two poles 的提案限制，再列 One pole 何時能提議共振和 delay。
+GUI 的 [`freq.gui._analyze_options`](freq/gui.py) 從 `$resonator.ext.edelay` 預填 seed；同檔的 `_analyze` 把 GUI `edelay` 傳成 `edelay_branch_seed`。Python 的 `FreqExp.Options` 也用 `edelay_branch_seed` 給 seed；`edelay` 會固定 delay。[Electrical delay seed](freq/guide.md#electrical-delay-seed)說明通道何時算相符和清空欄位的效果。切換 [Two poles 的擬合與判讀](freq/guide.md#fit-a-two-pole-mixture)不改 Run 或 cfg；[分析後的寫回](freq/guide.md#next-step)先列 Two poles 的提案限制，再列 One pole 何時能提議共振和 delay。
 
 ## `freq` 的 Python 分析選項
 
