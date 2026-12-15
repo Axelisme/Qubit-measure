@@ -340,12 +340,11 @@ def density_step(dynamics, rho, time, dt, bath):
     h1 = hamiltonian(time + c1 * dt, channels, args, packed)
     h2 = hamiltonian(time + c2 * dt, channels, args, packed)
     u = unitary(a * h1 + b * h2, dt) @ unitary(b * h1 + a * h2, dt)
-    half_step = bath.populations, bath.decay, bath.blocks
     if not len(bath.blocks.rows):
-        return split_lab_bath_step(rho, u, half_step)
+        return split_lab_bath_step(rho, u, bath)
     into_lab_start = np.exp(-2j * np.pi * channels.frame * time)
     into_lab_end = np.exp(-2j * np.pi * channels.frame * (time + dt))
-    return split_lab_bath_step(rho, u, half_step, (into_lab_start, into_lab_end))
+    return split_lab_bath_step(rho, u, bath, (into_lab_start, into_lab_end))
 
 
 @njit(cache=True, nogil=True)

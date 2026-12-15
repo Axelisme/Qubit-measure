@@ -440,6 +440,64 @@ def test_grouped_bath_transfers_coherence_across_gate_phases(family: str) -> Non
     )
 
 
+@pytest.mark.parametrize(
+    ("relative_turns", "drive_turns"),
+    [(8.0, 1e-6), (7.99, 1e-6), (0.0, 8.0)],
+    ids=["bohr-alias", "near-bohr-alias", "driven-alias"],
+)
+def test_single_tone_gate_resolves_fast_grouped_bath_phases(
+    relative_turns: float, drive_turns: float
+) -> None:
+    duration = 32.0
+    rate = (0.008 if relative_turns else 0.016) / duration
+    # Two relaxation lines transfer the initial |gg><eg| into |ge><ee|.
+    # The first 4-versus-8 comparison can place every kick at the same
+    # relative phase, missing the near cancellation between those kicks.
+    rates = np.zeros((4, 4))
+    rates[1, 0] = rates[3, 2] = rate
+    positive = np.zeros((4, 4), dtype=complex)
+    positive[0, 2] = drive_turns / duration
+    model = evolution.SecularModel(
+        (0,),
+        "grouped-split-alias",
+        np.array([0, 0.03, 0.6, 0.63 + relative_turns / duration]),
+        np.eye(4, dtype=complex),
+        (
+            evolution.SecularDrive(
+                "drive", positive + positive.T, 1j * (positive - positive.T)
+            ),
+        ),
+        rates,
+        np.zeros((4, 4)),
+        coherence_groups=(
+            ((1, 0, complex(np.sqrt(rate))), (3, 2, complex(np.sqrt(rate)))),
+        ),
+    )
+    envelope = evolution.EnvelopeSpec(
+        "sampled",
+        np.array([1.0, 1.0 - 1e-5, 1.0], complex),
+        np.array([0.0, duration / 2, duration]),
+    )
+    pulse = replace(
+        track(1, envelope, duration=duration),
+        frequency_ghz=np.array([0.6]),
+        phase_rad=np.array([np.pi / 2]),
+        amplitude=np.ones(1),
+    )
+    timeline = replace(batch(1, duration=duration), tracks=(pulse,))
+    with (
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        result = routing.evolve(
+            engine, source, (timeline,), families=("single_tone_gate",)
+        )
+        reference = converged_reference(source, timeline)
+    assert result.paths.segments_by_kernel == {"single_tone_gate": 1}
+    assert not result.paths.guard_failed_by_family
+    assert density_error(result.densities, reference.density) <= 2e-3
+
+
 def test_single_tone_gate_reports_split_budget_refusal() -> None:
     model, timeline = _gate_case("single_tone_gate")
     pulse = timeline.tracks[0]

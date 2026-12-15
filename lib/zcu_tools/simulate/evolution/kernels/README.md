@@ -23,7 +23,7 @@ Owner 比較驅動與自由 interaction picture，以固定步長的端點積分
 
 `single_tone_gate`、`multitone_gate` 和 `common_frame` 共用 `SecularBathMap.driven_half_step`。它依整段長度套用相同的 1% 省略上界。
 三族經 `split_lab_bath_step` 在每個 Hilbert 子段的 unitary 前後套用浴映射。`multitone_gate` 直接在 lab 基底播放，另外兩族各提供端點的 dressed charge 或共同載波相位。
-`single_tone_gate` 無轉移時沿用既有率與門檻。保留轉移時，從 4 段開始，比較 n 與 2n 段對固定相干探針的末態差，直到最大元素差不超過逐段預算。每個 gate key 只試一次；計價、guard 與準備共用段數。上限 128 段仍不合格時，guard 拒絕該族，不套用超預算的段數。
+`single_tone_gate` 無轉移時沿用既有率與門檻。保留轉移時，起始段數取 4、8、16、… 中第一個能讓細格（2n 段）每步相位前進少於半圈的 n。這個條件涵蓋有轉移的相干對之間的最大 Bohr 頻差，以及保留驅動的旋轉上界。之後倍增 n，比較 n 與 2n 段對固定相干探針的末態差，直到最大元素差不超過逐段預算。這是取樣估計，不是任意 density 的誤差上界。計價、guard 與準備共用同一 gate key 的段數。找不到不超過 128 的合格段數時，guard 拒絕該族。差值非有限則直接拋出，不換路。
 `common_frame` guard 仍以基步估計 dressing 和轉移分裂誤差。播放時在每個無取樣節點的區間，比較一大步和兩半步對當前 density 的差，按步長分配 1e-3 的逐段容差。有轉移也可試到基步的 32 倍。
 CPU、OpenCL 的 `dop853`、`t6` 與 `flux_dop853` 從同一個 owner 取得 ODE 用的 population generator、逐元素衰減與稀疏相干轉移。
 RHS 將相干轉移疊加於逐元素項。H0 旋轉座標使用轉入與轉出元素的相對相位。

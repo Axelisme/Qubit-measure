@@ -300,6 +300,29 @@ class _GateSplit(NamedTuple):
     half_step: LabBathStep | None = None
 
 
+def _initial_split_segments(
+    table: SegmentTable, row: int, context: KernelContext, graph: PhaseGraph
+) -> int:
+    model = table.model(context.source, row)
+    bath = cached_secular_bath(context.source, model.level)
+    detuning = bath.transfer_detuning_ghz(model)
+    envelope = table.tone_envelope[row, 0]
+    peak = envelope_bounds(table, context.work_plan).peaks[envelope]
+    gain = abs(table.tone_amplitude[row, 0]) * peak
+    positive = graph.positive[0]
+    # Carrier phase conjugates the retained drive by diagonal charge phases;
+    # twice its operator norm bounds the spectral spread for any phase.
+    drive = 2 * gain * np.linalg.norm(positive + positive.conj().T, 2)
+    turns = table.duration_ns[row] * np.maximum(detuning, drive)
+    if not np.isfinite(turns):
+        raise RuntimeError("nonfinite gate split phase bound")
+    # At 2n steps the phase per step is turns/(2n), strictly below half a turn.
+    segments = _MIN_SUBSEGMENTS
+    while segments <= _MAX_TRANSFER_SEGMENTS and segments <= turns:
+        segments *= 2
+    return segments
+
+
 def _measured_split(
     table: SegmentTable,
     row: int,
@@ -310,7 +333,11 @@ def _measured_split(
     model = table.model(context.source, row)
     bath = cached_secular_bath(context.source, model.level)
     duration = float(table.duration_ns[row])
-    segments = _MIN_SUBSEGMENTS
+    segments = _initial_split_segments(table, row, context, graph)
+    if segments > _MAX_TRANSFER_SEGMENTS:
+        return _GateSplit(0)
+    if segments != _MIN_SUBSEGMENTS:
+        coarse_bath = bath.lab_step(model, duration / (2 * segments))
     while segments <= _MAX_TRANSFER_SEGMENTS:
         fine_count = 2 * segments
         fine_bath = bath.lab_step(model, duration / (2 * fine_count))
@@ -340,13 +367,16 @@ def _measured_split(
 def gate_segments(table: SegmentTable, row: int, context: KernelContext) -> int:
     """Return the playback subsegment count for a supported single-tone row.
 
-    Start at four segments. If transfer is retained, compare the Strang
-    playback on fixed coherence probes for n and 2n equal segments in the lab
-    basis. Use the first n whose maximum entrywise difference fits the segment
-    budget. Without transfer use the legacy drive/decay proxy. Preparation and
-    cold pricing share the count for the same physics and budget across phases.
-    Return zero if no tested count fits the budget; the row cannot use this
-    family. This is a splitting estimate, not a bound on arbitrary densities.
+    With transfer, start at the first 4, 8, 16, ... for which the fine grid
+    (2n segments) advances by less than half a cycle per step. Use the largest
+    Bohr detuning joined by transfer and a bound on the retained drive's
+    rotation rate. Then compare n and 2n Strang sweeps on fixed lab-basis
+    coherence probes and double n until the maximum entrywise difference fits
+    the budget. Without transfer, use the legacy drive/decay proxy instead.
+    Preparation and cold pricing share the count across phases. Return zero
+    if the grid or estimate cannot pass within the cap. Raise RuntimeError on
+    nonfinite phase bounds or split differences. This is a sampled estimate, not a bound on
+    arbitrary densities.
     """
     return _gate_split(table, row, context).segments
 
@@ -649,7 +679,7 @@ def _play(
             if unitaries.shape[1] == _MIN_SUBSEGMENTS
             else segments[key]
         )
-        if len(half_step[2].rows):
+        if len(half_step.blocks.rows):
             left = start
             for segment in range(count):
                 right = (

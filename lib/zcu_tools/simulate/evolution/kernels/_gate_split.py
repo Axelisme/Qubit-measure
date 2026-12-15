@@ -3,7 +3,7 @@
 import numpy as np
 from numba import njit
 
-from ._secular import split_lab_bath_step
+from ._secular import LabBathStep, split_lab_bath_step
 
 
 @njit(cache=True, nogil=True)
@@ -14,7 +14,9 @@ def _probe_difference(probe, fine, coarse, fine_bath, coarse_bath):
         right = split_lab_bath_step(right, fine[2 * i], fine_bath)
         right = split_lab_bath_step(right, fine[2 * i + 1], fine_bath)
     difference = np.max(np.abs(left - right))
-    return difference if np.isfinite(difference) else np.inf
+    if not np.isfinite(difference):
+        raise RuntimeError("nonfinite gate split difference")
+    return difference
 
 
 @njit(cache=True, nogil=True)
@@ -75,7 +77,9 @@ def _coherence_probes(unitaries, blocks):
 
 
 @njit(cache=True, nogil=True)
-def split_difference(unitaries, angles, charges, coarse_step, fine_step):
+def split_difference(
+    unitaries, angles, charges, coarse_step: LabBathStep, fine_step: LabBathStep
+):
     """Return the max lab density difference of n and 2n split sweeps.
 
     Supply the canonical dressed Hilbert steps at 2n, the into-lab angles
@@ -84,9 +88,9 @@ def split_difference(unitaries, angles, charges, coarse_step, fine_step):
     Use two fixed carrier phases, not the phase or density of a specific row.
     The coarse Hilbert step composes adjacent fine steps: only the positions
     of the baths differ. Inputs are not mutated. This is a sampled estimate.
+    Raise RuntimeError if the difference is nonfinite.
     """
     count, size, _ = unitaries.shape
-    coarse_bath, fine_bath = coarse_step[:3], fine_step[:3]
     error = 0.0
     fine = np.empty_like(unitaries)
     coarse = np.empty((count // 2, size, size), dtype=np.complex128)
@@ -99,6 +103,6 @@ def split_difference(unitaries, angles, charges, coarse_step, fine_step):
             coarse[i] = fine[2 * i + 1] @ fine[2 * i]
         for probe in probes:
             error = max(
-                error, _probe_difference(probe, fine, coarse, fine_bath, coarse_bath)
+                error, _probe_difference(probe, fine, coarse, fine_step, coarse_step)
             )
     return error

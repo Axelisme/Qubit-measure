@@ -183,6 +183,26 @@ class SecularBathMap:
             )
         )
 
+    def transfer_detuning_ghz(self, model: SecularModel) -> float:
+        """Return the largest Bohr-frequency gap joined by transfer, in GHz.
+
+        Use this bath's possibly shifted model, or return zero with no transfer.
+        Only pairs directly coupled by the nonzero bath generator count.
+        """
+        layout = self._transfer_layout
+        if layout is None:
+            return 0.0
+        energy = model.energies_ghz
+        gaps = energy[layout.rows] - energy[layout.cols]
+        largest = 0.0
+        for positions, transfer in layout.batches:
+            block = gaps[positions]
+            detuning = np.abs(block[..., None] - block[:, None, :])
+            largest = np.maximum(
+                largest, np.max(detuning, where=transfer != 0, initial=0)
+            )
+        return float(largest)
+
     def driven_half_step(
         self,
         model: SecularModel,
@@ -203,15 +223,9 @@ class SecularBathMap:
             or step.includes_transfer(np.asarray(duration_ns), budget)
         ):
             return step
-        blocks = CoherenceBlocks(
-            np.empty(0, dtype=np.int64),
-            np.empty(0, dtype=np.int64),
-            np.zeros(1, dtype=np.int64),
-            np.empty(0, dtype=np.complex128),
+        return LabBathStep(
+            step.populations, step.decay, _empty_coherence_blocks(), step.transfer_rate
         )
-        for array in blocks:
-            array.setflags(write=False)
-        return LabBathStep(step.populations, step.decay, blocks, step.transfer_rate)
 
     def lab_step(self, model: SecularModel, half_ns: float) -> "LabBathStep":
         """Build a read-only phase-free half step for this bath's (possibly shifted) model.
@@ -700,17 +714,21 @@ class LabBathStep(NamedTuple):
         return duration_ns * self.transfer_rate > _TRANSFER_BUDGET_FRACTION * budget
 
 
+def _empty_coherence_blocks() -> CoherenceBlocks:
+    indices = np.empty(0, dtype=np.int64)
+    blocks = CoherenceBlocks(
+        indices, indices, np.zeros(1, dtype=np.int64), np.empty(0, dtype=np.complex128)
+    )
+    for array in blocks:
+        array.setflags(write=False)
+    return blocks
+
+
 def _lab_coherence_blocks(
     layout: _TransferLayout | None, loss: NDArray[np.float64], duration_ns: float
 ) -> tuple[CoherenceBlocks, float]:
     if layout is None:
-        indices = np.empty(0, dtype=np.int64)
-        return CoherenceBlocks(
-            indices,
-            indices,
-            np.zeros(1, dtype=np.int64),
-            np.empty(0, dtype=np.complex128),
-        ), 0.0
+        return _empty_coherence_blocks(), 0.0
     rows, cols = layout.rows, layout.cols
     diagonal = np.asarray(-loss[rows, cols], dtype=np.complex128)
     batches = _constant_blocks(layout, duration_ns, diagonal)
@@ -769,8 +787,8 @@ def apply_lab_coherences(rho, decay, blocks, values):
 class GateBathBatch(NamedTuple):
     """Key-aligned half steps for compiled split gate playback.
 
-    populations and decay are stacked by key. blocks concatenates the sparse
-    maps; bounds holds the key boundaries in entries, block offsets and values.
+    Populations, decay and transfer rates are stacked by key. blocks concatenates
+    the sparse maps; bounds holds the boundaries in entries, offsets and values.
     Each key's block offsets are relative to the start of that key's entries.
     """
 
@@ -778,12 +796,20 @@ class GateBathBatch(NamedTuple):
     decay: NDArray[np.float64]
     blocks: CoherenceBlocks
     bounds: NDArray[np.int64]
+    transfer_rates: NDArray[np.float64]
 
     @property
     def nbytes(self) -> int:
         """Return bytes owned by the stacked maps and sparse indices."""
         return sum(
-            a.nbytes for a in (self.populations, self.decay, *self.blocks, self.bounds)
+            a.nbytes
+            for a in (
+                self.populations,
+                self.decay,
+                *self.blocks,
+                self.bounds,
+                self.transfer_rates,
+            )
         )
 
     @classmethod
@@ -813,17 +839,18 @@ class GateBathBatch(NamedTuple):
                 np.concatenate([step.blocks.offsets for step in steps]),
                 np.concatenate([step.blocks.values for step in steps]),
             )
-        for array in (populations, decay, *blocks, bounds):
+        transfer_rates = np.array([step.transfer_rate for step in steps])
+        for array in (populations, decay, *blocks, bounds, transfer_rates):
             array.setflags(write=False)
-        return cls(populations, decay, blocks, bounds)
+        return cls(populations, decay, blocks, bounds, transfer_rates)
 
 
 @njit(nogil=True, cache=True)
-def gate_bath_at(baths, key):
-    """Return one key's populations, pair decay and sparse half-step blocks."""
+def gate_bath_at(baths: GateBathBatch, key: int) -> LabBathStep:
+    """Return the LabBathStep at key in the packed GateBathBatch."""
     first, last = baths.bounds[key], baths.bounds[key + 1]
     blocks = baths.blocks
-    return (
+    return LabBathStep(
         baths.populations[key],
         baths.decay[key],
         CoherenceBlocks(
@@ -832,6 +859,7 @@ def gate_bath_at(baths, key):
             blocks.offsets[first[1] : last[1]],
             blocks.values[first[2] : last[2]],
         ),
+        baths.transfer_rates[key],
     )
 
 
@@ -843,15 +871,19 @@ def _phase_coupled_entries(rho, blocks, into_lab):
 
 
 @njit(nogil=True, cache=True)
-def split_lab_bath_step(rho, unitary, half_step, frames=None):
+def split_lab_bath_step(rho, unitary, half_step: LabBathStep, frames=None):
     """Return half bath, unitary conjugation, half bath on a newly owned density.
 
-    half_step is a triple of population map, pair decay and coupled blocks.
+    Supply a LabBathStep built for half the duration of the unitary step.
     In a rotating frame supply the into-lab ket phases at the start and end
     of the unitary. Only coupled coherences need to change frame; populations
     and scalar decay commute with it. The input density is untouched.
     """
-    populations, decay, blocks = half_step
+    populations, decay, blocks = (
+        half_step.populations,
+        half_step.decay,
+        half_step.blocks,
+    )
     result = rho.copy()
     for half in range(2):
         diagonal = np.diag(result).copy()
