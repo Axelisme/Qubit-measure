@@ -33,7 +33,7 @@ Core 對 Qt、MCP 和 RPC 強制同一唯讀規則。接受同值寫入，拒絕
 
 Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整份表單已有效。無法求出必要值、結構錯誤或越出作用範圍時拒絕並保留原稿。結構合法但普通值無效時仍安裝草稿並回診斷。Core 以型別和宣告檢查結構，不另建可執行 schema。Preview、describe 與 aggregate read 不執行 converter；宿主管來源的生命週期。
 
-`FormInput` 保存未填、null 與 expression 原文，普通字串保持 literal，不把求值結果寫回。使用者 2026-11-02 裁定，支援 Expression 的欄位保留合法 expression 初值，讓操作者看得見原式。有 choices 卻沒有 Expression 模式的欄位仍可接受求值後的合法 direct 初值。Core 在建立初值時依宣告決定如何保存，不增加新模式。失敗及其餘欄位型別見 [FormModel.default_input](../../lib/zcu_tools/gui/form/model.py)。
+`FormInput` 保存未填、null 與 expression 原文，普通字串保持 literal，不把求值結果寫回。使用者 2026-11-02 裁定，支援 Expression 的欄位保留合法 expression 初值，讓操作者看得見原式。有 choices 卻沒有 Expression 模式的欄位仍可接受求值後的合法 direct 初值。Core 在建立初值時依宣告決定如何保存，不增加新模式。建立新 branch 或相容還原補入初值，適用相同的 Expression 能力分界。失敗及其餘欄位型別見 [FormModel.default_input](../../lib/zcu_tools/gui/form/model.py)。
 
 ### 表單錯誤的呈現
 

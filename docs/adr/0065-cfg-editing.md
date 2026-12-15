@@ -10,7 +10,7 @@ status: accepted
 
 ## Measure tab 的 input 與使用
 
-Run admission 要求目前 Form result 為 Valid。Accept 在既有 capture 下驗目前草稿。若結果是 Invalid，不另選來源求值來放行，也不回退到上次的有效值。呼叫端不傳 cfg reference 或 expected revision。接受後，執行值及 provenance 與草稿隔離，後續編輯、Reset 或全域變更不能改寫該次 Run。Capture 的來源版本只記 provenance，不是額外的 admission 門檻。
+Run admission 要求目前 Form result 為 Valid。Accept 在既有 capture 下驗目前草稿。若結果是 Invalid，不另選來源求值來放行，也不回退到上次的有效值。呼叫端不傳 cfg reference 或 expected revision。接受後，執行值及 provenance 與草稿隔離，後續編輯、Reset 或全域變更不能改寫該次 Run。Capture 的來源版本只記 provenance，不是額外的 admission 門檻。Run 期間禁止同一 tab 的人工編輯、Reset、替換及關閉，其他 tab 仍可編輯。
 
 Form 的 cached device info 不是 acquisition snapshot。[ADR-0066〈問題與決策〉](0066-operation-lifecycle.md#問題與決策)說明先放行、取 lease，再讀硬體的分界；[ADR-0063](0063-persistence-ownership.md#設定快照與-acquired-事實)說明 Run 歷史的來源與保存。Load 只安裝結果與其分析來源，無須目前 Form 有效，不回填輸入也不換 Form 的 capture。
 
