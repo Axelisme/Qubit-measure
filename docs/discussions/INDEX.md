@@ -31,11 +31,11 @@
 
 ## 模擬量測環境
 
-- 2026-12-13 [Floquet k=0 的實際狀態誤差上界](2026-12-13-floquet-state-bound.md)：有限諧波推導。試作先算省略項對保留 density 的作用，界住同一組有限諧波下兩條路徑的差。
+- 2026-12-13 [Floquet k=0 的實際狀態誤差上界](2026-12-13-floquet-state-bound.md)：有限諧波推導。試作以保留 density 路徑界住省略浴與 probe 諧波的誤差，不比較連續原方程。
 - 2026-12-06 [Secular 浴保留旁觀 qubit 的相干轉移](2026-12-06-secular-coherence-transfer.md)：物理模型。第一批只在無驅動 `t4` 與參考解以共同跳躍取代逐對分跳，分開驗相干時間和運算成本。
-- 2026-12-04 [原生 QICK 使用同一條模擬路徑](2026-12-04-native-qick-simulation-boundary.md)：模組邊界。使用者選擇用既有套件的環境工廠和 mixin，共用編譯資料流，不把模擬來源放進 Run。
+- 2026-12-04 [原生 QICK 使用同一條模擬路徑](2026-12-04-native-qick-simulation-boundary.md)：模組邊界。使用者選擇用既有 `zcu-tools` 的環境工廠和 mixin，共用編譯資料流，不另拆套件或把模擬來源放進 Run。
 
-- 2026-11-24 [ADC raw 停線只放行一次 flat 跳轉試驗](2026-11-24-adc-raw-flat-jump-exception.md)：停線例外。使用者同日追認：不回傳 trace 的多態 integrated raw 若全為 flat 且實際跳轉，只算來源與目的兩態；其餘停線不變。
+- 2026-11-24 [ADC raw 停線只放行一次 flat 跳轉試驗](2026-11-24-adc-raw-flat-jump-exception.md)：停線例外。使用者同日追認：不回傳 trace 的多態 integrated raw 若全為 flat 且實際跳轉，只算來源與目的兩態；其他 raw 優化與統計量直算未解禁。
 - 2026-11-23 [同頻多線在 Evolution 的表示](2026-11-23-same-carrier-merge.md)：模擬器路由。當時保留原 slot 對照，只合併同載波同形線；異形原型未通過誤差檢查。
 - 2026-11-23 [模擬器優化嘗試記在哪裡](2026-11-23-simulator-attempts-log.md)：文件組織。使用者選擇另設[嘗試索引](../simulator-attempts/INDEX.md)、一次嘗試一檔，首批補登舊做法。
 - 2026-11-23 [FTF sampled RWA 探針的快取壽命](2026-11-23-ftf-rwa-probe-memo.md)：快取壽命。使用者准同一次 FTF preparation 重用精確的探針證明，各次 evolve 仍獨立執行。
@@ -44,22 +44,22 @@
 - 2026-11-22 [模擬器接收雜訊只保留等向設定](2026-11-22-isotropic-receiver-noise.md)：收窄模型設定。使用者以每個 receiver 的單一 PSD 取代 2×2 矩陣，維持等向假設。
 - 2026-11-22 [FTF 樣板的 projective floor](2026-11-22-ftf-projection-weight-floor.md)：精度取捨。使用者在 11-21 只把樣板 floor 由 `1e-9` 改為 `1e-5`；舊 history 首點缺參考解的例外在 Markov 同模型驗收後不再適用。
 - 2026-11-22 [ADC raw plan 由誰持有](2026-11-22-adc-raw-plan-acquire-owner.md)：快取歸屬。Designer 將 FTF 與 standalone single 的 ADC plan 接進各自 acquire session，換 batch 或結束就退役。
-- 2026-11-22 [FTF projective 從真空續演化並改用 Markov chain](2026-11-22-ftf-projective-markov.md)：表示與資料格式。投影後從真空逐 DC 態續算；候選 `e602f0dc6` 的獨立同模型參考在兩個 floor 都通過 41／75 個 key，來自兩個讀出優化縮樣及 heralded conditional phase 首讀，另 34 個未獨立驗證。
-- 2026-11-22 [模擬器的時間門檻與驗證成本](2026-11-22-simulator-speed-first-verification.md)：速度與精度。當時優先守整次核心 180 秒、先做局部驗證；隔日掃描與逐次評估改按點。
+- 2026-11-22 [FTF projective 從真空續演化並改用 Markov chain](2026-11-22-ftf-projective-markov.md)：表示與資料格式。投影後從真空逐 DC 態續算；候選 `e602f0dc6` 的獨立同模型參考在 floor `0` 與 `1e-5` 都通過 41／75 個 key，來自兩個讀出優化縮樣及 heralded conditional phase 首讀，另 34 個未獨立驗證。
+- 2026-11-22 [模擬器的時間門檻與驗證成本](2026-11-22-simulator-speed-first-verification.md)：速度與精度。當時優先守整次核心 180 秒、先做局部驗證；隔日[掃描與逐次評估改按點](2026-11-23-simulator-speed-per-point.md)，無軸 shots 仍按整次。
 - 2026-11-22 [牆鐘工具的 worker 數與量測範圍](2026-11-22-wall-time-worker-policy.md)：量測條件。保留單 worker 預設，當時用非排他 CPU slot 設定慢實驗子集的 worker，不當成配對加速證據。
 
-- 2026-11-21 [Projective 腔場改走 ADC flat span 合併解](2026-11-21-projective-span-reuse.md)：快取歸屬。當時 projective 與 MIST 開始共用 ADC 的 flat span 合併解；舊 history 的三個前綴只驗數值與計數。
+- 2026-11-21 [Projective 腔場改走 ADC flat span 合併解](2026-11-21-projective-span-reuse.md)：快取歸屬。當時 projective 接上 [MIST 已用的](2026-11-21-mist-cavity-reuse.md) ADC flat span 合併解；舊 history 的三個前綴只驗數值與計數。
 
 - 2026-11-21 [FTF Stop：合作式檢查點與取消傳輸](2026-11-21-ftf-stop-checkpoints.md)：停止與取消。使用者選合作查詢，以相鄰檢查點相隔不超過 5 秒為設計目標；離線取證未證明 GUI 路徑達標。
 - 2026-11-21 [當輪必需 raw 的取消檢查與發佈](2026-11-21-required-raw-stop-publication.md)：取消與發佈。Designer 代裁讓 SoC 在當輪必需 raw 驗證成功及通過最後取消查詢後才計入當輪，不代表 5 秒已達標。
 
 - 2026-11-21 [FTF 合法讀出時序的 ADC image、drive admission 與到達時間缺口（部分已取代）](2026-11-21-ftf-legal-readout-timing.md)：時序邊界。舊 raw 同餘解調由[編譯拒絕](2026-11-21-raw-adc-word-reject.md)接替，[裝置時間配對](2026-11-21-ftf-readout-device-time-pairing.md)移除在途守門；具名 ADC 保留指定 image，純 drive DAC 另行宣告。
-- 2026-11-21 [FTF 讀出窗依裝置時間配對](2026-11-21-ftf-readout-device-time-pairing.md)：事件時序。當時改用 ADC 的裝置時間換算配對，不移格點或投影，跨事件殘場仍未傳遞。
+- 2026-11-21 [FTF 讀出窗依裝置時間配對](2026-11-21-ftf-readout-device-time-pairing.md)：事件時序。當時以 ADC 的裝置時間換算配對各窗，最後相交 block 為 owner；不移格點或投影，不傳遞跨事件殘場。
 - 2026-11-21 [同 owner 的讀出窗共用脈衝歷史](2026-11-21-shared-owner-readout-membership.md)：事件成員。Designer 代裁同 ADC、同 owner block 的有場事件取相交 block 的 pulse 聯集，使用者未覆核。
 
 - 2026-11-21 [raw ADC 頻率字改成編譯時拒絕](2026-11-21-raw-adc-word-reject.md)：收窄編譯範圍。使用者改為拒絕窗首生效的無具名來源 raw 字，移除 DDS 同餘解調與選路。
 
-- 2026-11-21 [MIST 腔場重用：ADC 擁有 flat span 的結果](2026-11-21-mist-cavity-reuse.md)：快取歸屬。使用者追認 ADC 同時保有 flat 二階矩與端點場，後續才擴至 projective。
+- 2026-11-21 [MIST 腔場重用：ADC 擁有 flat span 的結果](2026-11-21-mist-cavity-reuse.md)：快取歸屬。使用者追認 ADC 在 MIST 同時保有 flat 二階矩與端點場，後續[才擴至 projective](2026-11-21-projective-span-reuse.md)。
 
 - 2026-11-21 [FTF projective 列身分與失敗定位（history 表示已取代）](2026-11-21-ftf-projective-row-provenance.md)：識別作用域（history 表示已取代）。當時依原點和 history 給穩定列 ID 並保留 capture 來源，後改用 [Markov 節點](2026-11-22-ftf-projective-markov.md)。
 
