@@ -55,7 +55,10 @@ class ExportService:
         Fast-fails if the collection is empty. ``mode`` is the h5py file mode
         (default ``"x"`` = create, fail if exists; pass ``"w"`` to overwrite).
         Returns the resolved path. An empty collection raises
-        FailedPreconditionError (no_spectrums). Raw files use their basename,
+        FailedPreconditionError (no_spectrums). An unaligned spectrum with
+        points raises FailedPreconditionError (spectrum_not_aligned) before
+        writing. Unaligned spectra without points can be exported.
+        Raw files use their basename,
         except data.h5 uses its parent directory name; restored spectra keep
         their group names. Empty group names (checkpoint_name_invalid) and
         collisions (checkpoint_name_conflict) raise FailedPreconditionError
@@ -67,7 +70,13 @@ class ExportService:
             )
 
         identities_by_group: dict[str, list[str]] = defaultdict(list)
-        for identity in self._state.spectrums:
+        for identity, entry in self._state.spectrums.items():
+            # v2 cannot record that these points have no published alignment.
+            if entry.point_count > 0 and not entry.aligned:
+                raise FailedPreconditionError(
+                    f"Align spectrum {identity!r} before exporting its points.",
+                    reason_code="spectrum_not_aligned",
+                )
             identities_by_group[_checkpoint_group_name(identity)].append(identity)
         if invalid := identities_by_group.get(""):
             raise FailedPreconditionError(

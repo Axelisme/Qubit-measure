@@ -84,7 +84,7 @@ Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空�
 
 `services.export.ExportService` 寫入採點後的中間集合，預設路徑是 `<entry>/fluxdep/spectrums.hdf5`。它保留全部已採點，Filter 遮罩留在 Session。匯出不變更分析資料或版本。對來源檔名為 `data.h5` 的譜，以檔案所在目錄的名稱作為 group 名。其他原始檔用檔名。還原的譜沿用原 group 名。如果 group 名為空（例如 `/data.h5` 沒有具名的上層目錄），或多張譜取到同一個 group 名，匯出列出相關身分，不建立檔案。寫入失敗不回復已完成的輸出，由 caller 決定後續清理。
 
-`services.load.LoadService` 還原對齊及採點，包括已完成但沒有點的譜。Restore 不需先開 Project，也不做匯出單位預檢。兩個 service 透過 `analysis.fluxdep.io` 只讀寫 spectrums v2。還原後，group 名就是譜的身分與顯示名。每張譜保存 offset、signed period、儀器身分及選填 snapshot。還原由 offset／period 算回 half／integer 線，不再加入 snapshot 的儀器貢獻。舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
+`services.load.LoadService` 還原對齊及採點，包括已完成但沒有點的譜。Restore 不需先開 Project，也不做匯出單位預檢。兩個 service 透過 `analysis.fluxdep.io` 只讀寫 spectrums v2。v2 不記錄是否已對齊，Restore 一律當成已對齊。Export spectra 因此拒絕有點但未對齊的譜，並指明譜名；沒有點的譜照常匯出。還原後，group 名就是譜的身分與顯示名。每張譜保存 offset、signed period、儀器身分及選填 snapshot。還原由 offset／period 算回 half／integer 線，不再加入 snapshot 的儀器貢獻。舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
 
 ### 搜尋、版本與繪圖
 

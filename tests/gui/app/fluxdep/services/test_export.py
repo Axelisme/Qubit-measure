@@ -1,4 +1,8 @@
-"""Tests for ExportService — write spectrums.hdf5 and round-trip via load_spectrums."""
+"""Tests for exporting and restoring spectra.
+
+Retire the v2 alignment refusal test when checkpoints can preserve an unaligned
+spectrum with points.
+"""
 
 from __future__ import annotations
 
@@ -26,6 +30,36 @@ def test_export_empty_raises(tmp_path):
     assert caught.value.reason_code == "no_spectrums"
     assert not path.exists()
     assert st.version.snapshot() == {}
+
+
+def test_v2_export_refuses_unaligned_spectrum_with_points(spectrum_hdf5, tmp_path):
+    filepath, *_ = spectrum_hdf5
+    state = FluxDepState()
+    name = LoadService(state).load_spectrum(filepath, "OneTone", "bias")
+    PointsService(state).set_points(name, np.array([0.0]), np.array([5.0]))
+    path = tmp_path / "checkpoint.h5"
+
+    with pytest.raises(FailedPreconditionError) as caught:
+        ExportService(state).export_spectrums(str(path))
+
+    assert caught.value.reason_code == "spectrum_not_aligned"
+    assert os.path.basename(name) in str(caught.value)
+    assert not path.exists()
+
+
+def test_export_accepts_unaligned_spectrum_with_empty_points(spectrum_hdf5, tmp_path):
+    filepath, *_ = spectrum_hdf5
+    state = FluxDepState()
+    name = LoadService(state).load_spectrum(filepath, "OneTone", "bias")
+    PointsService(state).set_points(name, np.empty(0), np.empty(0))
+    path = tmp_path / "checkpoint.h5"
+
+    output = ExportService(state).export_spectrums(str(path))
+
+    assert output == str(path)
+    spectra = load_spectrums(output)
+    assert set(spectra) == {os.path.basename(name)}
+    assert spectra[os.path.basename(name)]["points"]["freqs"].size == 0
 
 
 def test_export_roundtrips_via_load_spectrums(spectrum_hdf5, tmp_path):

@@ -392,8 +392,9 @@ class Controller(BaseController[FluxDepState, EventBus]):
         Owner-thread command. None uses
         <entry.result_path>/fluxdep/spectrums.hdf5.
         mode is the native h5py mode: x creates only, w replaces an existing
-        file. Empty collection raises FailedPreconditionError (no_spectrums)
-        before I/O. I/O errors propagate and may leave partial output.
+        file. An empty collection (no_spectrums) or an unaligned spectrum with
+        points (spectrum_not_aligned) raises FailedPreconditionError before I/O.
+        I/O errors propagate and may leave partial output.
         State and resource observations do not change.
         """
         return self._export.export_spectrums(filepath, mode)
