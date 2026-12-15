@@ -1,7 +1,7 @@
 ---
 date: 2026-12-09
-status: active
-superseded_by: null
+status: superseded
+superseded_by: 2026-12-14-twotone-trace-whitening-stage-cache.md
 related:
   - 2026-12-08-twotone-coherent-average-spectrum.md
   - 2026-12-08-twotone-line-signal-complex.md
