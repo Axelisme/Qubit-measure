@@ -16,7 +16,7 @@ basis:
 
 2026-12-13，使用者裁定選路與精度判斷應採用當時已知的狀態。試作因此用保留路徑的 density 估計省略項，再以 Gronwall 不等式界住兩條路徑的差。這只比較同一組有限 Fourier 諧波，不是連續原方程的誤差保證。
 
-試作另加一條供二階 modal Dyson 播放使用的 k=0 放行，不取代原 k=0 與 retained-sideband。預算的分攤見 [Evolution 的 kernel 表](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)，拒絕後如何重選見[選路圖](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。[ADR-0078〈選路與 guard 拿得到執行當下的資訊〉](../adr/0078-evolution-module-boundary.md)記何時要等實際 density、如何在同 frame 攤 kick，以及拒絕後由誰重選；本篇只記省略界的推導。
+試作另加一條供二階 modal Dyson 播放使用的 k=0 放行，不取代原 k=0 與 retained-sideband。前兩條放行及新放行的預算比例見 [Evolution kernel 表的 Floquet 列](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)，拒絕後如何重選見[選路圖](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。[ADR-0078〈選路與 guard 拿得到執行當下的資訊〉](../adr/0078-evolution-module-boundary.md)記何時要等實際 density、如何在同 frame 攤 kick，以及拒絕後由誰重選；本篇只記省略界的推導。
 
 ## 問題
 
@@ -61,7 +61,7 @@ Liouville 算子的誘導範數可用 Hilbert–Schmidt 算子範數的上界乘
 
 令 `d = λ_b + iσν − λ_a`，其中 `ν` 是 probe 角頻率，`σ = ±1` 是兩個載波相位分量的符號。每個一階 divided difference 的模長 ≤ `exp(T max(0, max_a Re λ_a)) min(T, 2/|d|)`。第一項來自積分表示，第二項來自指數相減。乘初態模態係數及 probe coupling 後按絕對值加總，得到 `c_a`。末端的 `z(T)` 則直接用 divided difference 值計算。
 
-`z` 漏掉的 Dyson 餘項取 `s₀(pT)²/2` 和 `pT(Σ_a ‖V_m,a‖₁ c_a + ε_first)` 的較小值。前一式在第二層 Duhamel 保留 exact propagator，套收縮與 simplex 面積；後一式對 exact 一階項再積分。這個一階界只用於比較路徑。計算省略項的作用時，路徑界 `ε` 由 `ε_free`、`ε_first`、上述一階 Dyson 餘項，以及 zero-mode convergence 與 frame 額度相加。細網格點數為偶數、粗網格取其偶序點時，細減粗的 zero mode 差等於 Nyquist 係數的相反數，因此 convergence rate 取現行 rate 與 `‖B_Nyquist‖ + |gain|(‖comm(X_Nyquist)‖ + ‖comm(Y_Nyquist)‖)` 的較大值。
+`z` 漏掉的 Dyson 餘項取 `s₀(pT)²/2` 和 `pT(Σ_a ‖V_m,a‖₁ c_a + ε_first)` 的較小值。前一式在第二層 Duhamel 保留 exact propagator，套收縮與 simplex 面積；後一式對 exact 一階項再積分。這個一階界只用於比較路徑。計算省略項的作用時，路徑界 `ε` 由 `ε_free`、`ε_first`、上述一階 Dyson 餘項，以及 zero-mode convergence 與 frame 額度相加。細網格點數為偶數、粗網格取其偶序點時，細減粗的 zero mode 差等於 Nyquist 係數的相反數，因此 convergence rate 取現行 rate 與 `‖B_Nyquist‖ + |gain|(‖comm(X_Nyquist)‖ + ‖comm(Y_Nyquist)‖)` 的較大值。此式的 `X_Nyquist`、`Y_Nyquist` 是 probe 正交分量的 Fourier 係數，不是浴 kick `X`。
 
 ### 對整條路徑取作用範數
 
@@ -88,4 +88,4 @@ D = A_* /(1−k),  α = f/(1−k)
 
 推導假定保留路徑和零階傳遞完全正且保跡（CPTP），沒有要求完整有限諧波 generator 在取樣點之間保持正性。Convergence 和 frame 額度沒有認證未取樣諧波、frame ODE 的全域誤差、浮點捨入或 eigensystem。
 
-原始討論與試作未入庫。實作如何選浴諧波並分 core 與 tail，見 [state model 與 kick 組裝](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_state_model.py)；如何加總各作用界及檢查點，見 [state bound 實作](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_state_bound.py)。現行前兩道放行與 apply 的分工見 [`floquet.py`](../../lib/zcu_tools/simulate/evolution/kernels/floquet.py)；含 `s₀` 的二階 Dyson 預算檢查見 [`StateCheck` 的放行實作](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_plan.py)。這些連結不是試作收據。
+原始討論與試作未入庫。實作如何選浴諧波並分 core 與 tail，見 [state model 與 kick 組裝](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_state_model.py)；如何加總各作用界及檢查點，見 [state bound 實作](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_state_bound.py)。[`floquet.py`](../../lib/zcu_tools/simulate/evolution/kernels/floquet.py)先篩哪些列能走 modal 播放；對這些候選，[`StateCheck`](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_plan.py)才查含 `s₀` 的播放誤差預算。這些連結不是試作收據。
