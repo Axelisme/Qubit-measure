@@ -12,7 +12,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **規則。** 呼叫端從 `simulate.evolution` 取得模型、時間線、執行資源和診斷型別，經 `simulate.routing` 選路與演化。Kernel、dispatcher、scheduler 和 cache 都不是擴充介面。呼叫端不能用 callback 改寫生成物：改寫後不能沿用原 guard 的判定。公開入口也不收候選偏好順序。環境可明示候選白名單、指定個別段落的 family，並管理借用的 routing history 和自行保存的結果。`Engine` 不接受選路指令。選路控制只在數值呼叫傳入，不寫進物理 YAML、實驗 cfg、`AcquireRequest` 或 program binding。
 
-`routing.inspect_dispatch` 用相同的分類、guard 與整批估價檢查路由，不推進 density 或更新 routing history。仍需執行時狀態的列不能當成已選定。若準備期間填入模型快取或登記 shift，那是 `ModelSource` 的責任，不是選路重用。[Evolution 的入口](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)有逐段指令用法，[Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)有查詢欄位與成本單位，[WorkPlan 與快取](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)有重用條件。
+`routing.inspect_dispatch` 用相同的分類、guard 與整批估價檢查路由，不接受逐段 `routes`，不推進 density 或更新 routing history。它仍可能運行 guard 探針。仍需執行時狀態的列不能當成已選定。若準備期間填入模型快取或登記 shift，那是 `ModelSource` 的責任，不是選路重用。[Evolution 的入口](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)有逐段指令用法，[Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)有查詢欄位與成本單位，[WorkPlan 與快取](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)有重用條件。
 
 演化不內建讀出，不必揭露積分步給 ADC。Density 到 I/Q 的環境交接見 [ADR-0094〈固定訊號契約與重現〉](0094-simulation-readout.md#固定訊號契約與重現)。
 
@@ -88,7 +88,7 @@ Engine 在規劃批次、WorkPlan 與播放的合作式檢查點讀呼叫端的�
 
 ## 演化改動的准入
 
-**規則。** 新物理機制、改變支援範圍或放寬驗收，走 [ADR-0086](0086-simulator-charter.md)〈變更流程與先例〉。提議刪掉或收窄快速算法時，先交代誤差或變慢的原因及能否修。已知失準先試修；修不好的範圍才永久收窄 guard。修法時程不明時可先收窄，修好再放回；不要為了保留速度放過已知失準的輸入。對外契約與 guard 不變的純效能替換，不把全域獨立精度驗證當成前置關卡。按 [ADR-0096〈先求效率，正確性事後補〉](0096-simulation-validation.md#先求效率正確性事後補)做對照、記下未驗範圍並補驗。這是變更流程，不是 runtime 的分支。
+**規則。** 新物理機制、改變支援範圍或放寬驗收，依 [ADR-0086](0086-simulator-charter.md)〈變更流程與先例〉裁定。提議刪掉或收窄快速算法時，先交代誤差或變慢的原因及能否修。已知失準先試修；修不好的範圍才永久收窄 guard。修法時程不明時可先收窄，修好再放回；不要為了保留速度放過已知失準的輸入。對外契約與 guard 不變的純效能替換，不把全域獨立精度驗證當成前置關卡。按 [ADR-0096〈先求效率，正確性事後補〉](0096-simulation-validation.md#先求效率正確性事後補)做對照、記下未驗範圍並補驗。這是變更流程，不是 runtime 的分支。
 
 **依據。** 使用者 2026-11-14 裁定[當時已知失準的過渡個案](../discussions/2026-11-14-sampled-multitone-interim.md)，2026-11-22 裁定[速度優先及獨立補驗](../discussions/2026-11-22-simulator-speed-first-verification.md)。
 
