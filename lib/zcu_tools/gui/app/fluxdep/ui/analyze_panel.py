@@ -298,7 +298,8 @@ class AnalyzePanelWidget(QWidget):
         sampled = [e for e in state.spectrums.values() if e.point_count > 0]
         filtered = bool(sampled) and all(e.region_mask is not None for e in sampled)
         has_result = state.fit.has_result
-        filter_locked = state.has_unaligned_points
+        grid_issue = state.filter_grid_issue
+        filter_locked = state.has_unaligned_points or grid_issue is not None
         search_locked = filter_locked or not filtered
         filter_reason = self._ctrl.interactive.page_status(
             None, page="filter"
@@ -314,7 +315,7 @@ class AnalyzePanelWidget(QWidget):
         )
         show_status = "locked" if search_locked or not has_result else "open"
         self._stages.setEnabled(not self._ctrl.interactive.computing())
-        self._stages.set_status("filter", filter_status, reason=filter_reason)
+        self._stages.set_status("filter", filter_status, reason=grid_issue or filter_reason)
         self._stages.set_status("search", search_status)
         self._stages.set_status("show", show_status)
         self._stages.set_current(self._tab)
@@ -699,8 +700,7 @@ class AnalyzePanelWidget(QWidget):
 
     def _refresh_search_button(self) -> None:
         """Allow starting a search once points and required frequencies are ready."""
-        activity = self._ctrl.search.current
-        pending = activity is not None and activity.status == "pending"
+        pending = self._ctrl.search.active_token is not None
         self._search_btn.setEnabled(
             not pending
             and not self._needs_frequency

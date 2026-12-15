@@ -39,6 +39,7 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     FluxJumpChangedPayload,
     ProjectChangedPayload,
     SelectionChangedPayload,
+    SessionOpenedPayload,
     SpectrumAddedPayload,
     SpectrumChangedPayload,
     SpectrumRemovedPayload,
@@ -49,13 +50,13 @@ from zcu_tools.gui.app.fluxdep.interactive import (
 )
 from zcu_tools.gui.app.fluxdep.search import FluxDepSearchOwner, FluxDepSearchRuntime
 from zcu_tools.gui.app.fluxdep.services.alignment import AlignmentService, PointsService
-from zcu_tools.gui.app.fluxdep.services.export import ExportService
 from zcu_tools.gui.app.fluxdep.services.fit import (
     FitService,
     PbarFactory,
     SearchInput,
 )
 from zcu_tools.gui.app.fluxdep.services.load import LoadService
+from zcu_tools.gui.app.fluxdep.services.session import SessionService
 from zcu_tools.gui.app.fluxdep.services.store import SelectionService, SpectrumStore
 from zcu_tools.gui.app.fluxdep.services.viz import (
     FitDisplay,
@@ -123,7 +124,8 @@ class Controller(BaseController[FluxDepState, EventBus]):
         self._points = PointsService(state)
         self._store = SpectrumStore(state)
         self._selection = SelectionService(state)
-        self._export = ExportService(state)
+        self._sessions = SessionService(state)
+        self._session_path: str | None = None
         self._fit = FitService(state)
         owner = (
             interactive_owner
@@ -213,12 +215,22 @@ class Controller(BaseController[FluxDepState, EventBus]):
         self._state.assert_owner_thread()
         self._fit.configure_flux_context(provider)
 
-    def load_processed_spectrums(self, filepath: str) -> list[str]:
-        """Restore a processed spectrums.hdf5 (aligned + selected spectra)."""
-        names = self._load.load_processed_spectrums(filepath)
-        for name in names:
-            self._emit(SpectrumAddedPayload(name=name))
-        return names
+    @property
+    def session_path(self) -> str | None:
+        """Return the last successful Open/Save path, or None before either."""
+        return self._session_path
+
+    def open_session(self, filepath: str) -> None:
+        """Open a v3 work at filepath, replacing the previous analysis on the owner.
+
+        This does not open source files or a Project. An unreadable or invalid
+        file raises OSError or ValueError and leaves the current work intact.
+        """
+        self._sessions.open(filepath)
+        self._interactive.reset_session()
+        self._search.reset_session()
+        self._session_path = filepath
+        self._emit(SessionOpenedPayload())
 
     def remove_spectrum(self, name: str) -> None:
         self._store.remove_spectrum(name)
@@ -240,7 +252,8 @@ class Controller(BaseController[FluxDepState, EventBus]):
         """
         self.state.assert_owner_thread()
         rows: list[SpectrumRow] = []
-        kept = {} if self.state.has_unaligned_points else self._selection.kept_points()
+        blocked = self.state.has_unaligned_points or self.state.filter_grid_issue is not None
+        kept = {} if blocked else self._selection.kept_points()
         for entry in self.state.spectrums.values():
             if not entry.aligned:
                 stage: SpectrumStage = "loaded"
@@ -374,20 +387,20 @@ class Controller(BaseController[FluxDepState, EventBus]):
 
     # --- export ----------------------------------------------------------
 
-    def export_spectrums(self, filepath: str | None = None, mode: str = "x") -> str:
-        """Write the native spectrum collection and return its output path.
+    def save_session(self, filepath: str, *, replace: bool = False) -> str:
+        """Save the published analysis to an explicit v3 path and return it.
 
-        Owner-thread command. None uses
-        <entry.result_path>/fluxdep/spectrums.hdf5.
-        mode is the native h5py mode: x creates only, w replaces an existing
-        file. An empty collection (no_spectrums) or an unaligned spectrum with
-        points (spectrum_not_aligned) raises FailedPreconditionError before I/O.
-        I/O errors propagate and may leave partial output.
-        State and resource observations do not change.
+        On the owner thread, raise FailedPreconditionError while a committed
+        TwoTone edit awaits publication. Existing files require replace=True.
+        File or validation errors propagate without changing the remembered path.
         """
-        return self._export.export_spectrums(filepath, mode)
+        if self.interactive.computing():
+            raise FailedPreconditionError("Wait for the current Sample calculation before saving.")
+        result = self._sessions.save(filepath, replace_existing=replace)
+        self._session_path = result
+        return result
 
-    # --- database-search fit (v2) ---------------------------------------
+    # --- database-search fit --------------------------------------------
 
     def set_fit_params(
         self,
@@ -513,9 +526,11 @@ class Controller(BaseController[FluxDepState, EventBus]):
 
         inputs carries detached original normalized-flux/GHz coordinates, point
         order and captured dependency versions. It is not reconstructed from
-        live State. Late direct publication stays stale; search owner rejects
-        changed inputs before delivery. Shape failures raise without a fact.
+        live State. A capture from work replaced by Open raises
+        FailedPreconditionError. Shape failures raise without a fact.
         """
+        if inputs.session_revision != self.state.session_revision:
+            raise FailedPreconditionError("Search belongs to a different session.")
         self._fit.record_result(result, inputs)
         self._emit(FitChangedPayload(has_result=True))
 

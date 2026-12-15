@@ -15,6 +15,7 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from qtpy import QtCore, QtGui, QtWidgets
 
+from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.stroke import (
     BrushMode,
     BrushPoint,
@@ -102,20 +103,23 @@ class FindPointsWidget(QtWidgets.QWidget):
         context: TwoTonePickContext,
         *,
         submit_preview: TwoTonePreviewSubmitter | None = None,
+        saved_points: NativePoints | None = None,
     ) -> None:
         """Attach open context and start an 80ms-debounced derived preview.
 
         None borrows the context plugin's app executor; submit_preview can
         override it with a callable that delivers on the owner loop. The view
         never drains an executor. Controls use shared Actions and Undo; rejected
-        detector edits do not change Undo. Closed input raises
-        FailedPreconditionError.
+        detector edits do not change Undo. saved_points projects published
+        device/GHz points without running merged detection until the user
+        commits a parameter or mask edit. Closed input raises FailedPreconditionError.
         """
         context.session.ensure_input_open()
         super().__init__()
         self._scope = LifetimeScope(self)
         self._input_stopped = False
         self._context = context
+        self._saved_points = saved_points
         self._generation = 0
         self._preview = TwoTonePreviewCache()
         self._pending: TwoTonePreviewRequest | None = None
@@ -372,7 +376,7 @@ class FindPointsWidget(QtWidgets.QWidget):
     ) -> frozenset[TwoToneStage]:
         stages: set[TwoToneStage] = set()
         tab = self._tab()
-        if tab == DetectionTab.DISPLAY:
+        if tab == DetectionTab.DISPLAY and self._saved_points is None:
             return frozenset(("merged",)) if current.merged is None else frozenset()
         kind = self._display_options().signal
         if kind != "mag" and current.signal is None:
@@ -676,11 +680,14 @@ class FindPointsWidget(QtWidgets.QWidget):
         params_changed = state.params != self._observed.params
         if params_changed:
             self._display_panel.cancel_pending_resets()
-        if params_changed or not np.array_equal(state.mask, self._observed.mask):
+        point_inputs_changed = params_changed or not np.array_equal(state.mask, self._observed.mask)
+        replacing_saved = point_inputs_changed and self._saved_points is not None
+        if point_inputs_changed:
+            self._saved_points = None
             self._discard_stroke()
         self._observed = state
         self._reproject_toolbar()
-        if params_changed:
+        if params_changed or replacing_saved:
             self.update_points()
         else:
             self._render()
@@ -747,6 +754,13 @@ class FindPointsWidget(QtWidgets.QWidget):
         )
         if message:
             self._set_status(message)
+        elif self._tab() == DetectionTab.DISPLAY and self._saved_points is not None:
+            count = self._saved_points["dev_values"].size
+            erased = self._observed.mask.size - np.count_nonzero(self._observed.mask)
+            background = "" if self._ready else " · Calculating background…"
+            self._set_status(
+                f"Saved points: {count} · Erased cells: {erased} · Sources not recorded{background}"
+            )
         elif not self._ready:
             self._set_status("Calculating…")
         else:
@@ -794,7 +808,10 @@ class FindPointsWidget(QtWidgets.QWidget):
         )
         if self._tentative_mask is not None:
             state = replace(state, mask=self._tentative_mask)
-        self._plot.show_page(state, display, values, points)
+        if self._tab() == DetectionTab.DISPLAY and self._saved_points is not None:
+            self._plot.show_saved_page(state, display, values, self._saved_points)
+        else:
+            self._plot.show_page(state, display, values, points)
         self._render_cursor()
 
     def _background(

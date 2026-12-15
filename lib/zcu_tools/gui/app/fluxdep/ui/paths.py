@@ -14,12 +14,6 @@ def _sim_db_dir(root: str = "") -> str:
     return os.path.join(root, _SIM_DB_REL) if root else _SIM_DB_REL
 
 
-def processed_spectrum_dir(project: AnalysisTarget | None) -> str:
-    """Start at the selected entry's fluxdep intermediate directory."""
-    target = project.resource.result_path / "fluxdep" if project is not None else "."
-    return nearest_existing(str(target))
-
-
 def database_dir(project: AnalysisTarget | None, root: str = "") -> str:
     """Start at bundled simulation databases, independent of the selected component."""
     del project

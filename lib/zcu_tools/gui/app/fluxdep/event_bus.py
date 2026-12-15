@@ -20,6 +20,7 @@ from zcu_tools.gui.event_bus import BaseEventBus, BasePayload
 class FluxDepEvent(str, Enum):
     """Internal event identifiers for the fluxdep analysis pipeline."""
 
+    SESSION_OPENED = "session_opened"
     SPECTRUM_ADDED = "spectrum_added"  # a spectrum was loaded into the collection
     SPECTRUM_REMOVED = "spectrum_removed"  # a spectrum was removed
     SPECTRUM_CHANGED = "spectrum_changed"  # a spectrum's alignment/points changed
@@ -37,6 +38,13 @@ class Payload(BasePayload):
     """Base for all fluxdep EventBus payloads. Subclasses set ``EVENT``."""
 
     EVENT: ClassVar[FluxDepEvent]
+
+
+@dataclass(frozen=True)
+class SessionOpenedPayload(Payload):
+    """One complete replacement of the analysis work, not a series of spectrum adds."""
+
+    EVENT: ClassVar[FluxDepEvent] = FluxDepEvent.SESSION_OPENED
 
 
 @dataclass(frozen=True)

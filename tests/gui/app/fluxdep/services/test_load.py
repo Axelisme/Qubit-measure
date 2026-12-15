@@ -20,7 +20,6 @@ from zcu_tools.gui.expected_error import (
     InvalidInputError,
 )
 
-from tests.gui.app.fluxdep._points import synthetic_pick_state
 
 
 def test_load_spectrum_populates_state(spectrum_hdf5):
@@ -264,77 +263,3 @@ def test_load_without_transpose_keeps_legacy_axes_wrong(transposed_spectrum_hdf5
 
 # --- processed reload ------------------------------------------------------
 
-
-def test_processed_projection_uses_affine_offset_without_counting_snapshot_twice(
-    tmp_path,
-):
-    from zcu_tools.analysis.fluxdep.io import dump_spectrums
-    from zcu_tools.analysis.fluxdep.models import SpectrumResult
-
-    empty = np.empty(0, dtype=np.float64)
-    result = SpectrumResult(
-        offset=0.75,
-        period=-2.0,
-        device="bias",
-        unit="A",
-        device_snapshot={
-            "bias": {"value": 99.0, "unit": "A"},
-            "coil": {"value": 0.002, "unit": "A"},
-        },
-        spectrum={
-            "dev_values": np.array([0.0, 1.0]),
-            "fluxs": np.array([0.75, 0.25]),
-            "freqs": np.array([4.0]),
-            "signals": np.array([[1j], [2j]]),
-        },
-        points={"dev_values": empty, "fluxs": empty, "freqs": empty},
-    )
-    path = str(tmp_path / "processed.hdf5")
-    dump_spectrums(path, {"scan": result})
-    state = FluxDepState()
-    LoadService(state).load_processed_spectrums(path)
-    entry = state.get_spectrum("scan")
-    assert entry.aligned and entry.alignment_source is None
-    assert (entry.flux_half, entry.flux_int, entry.flux_period) == (0.5, 1.5, -2.0)
-    assert (entry.device, entry.unit) == ("bias", "A")
-    assert entry.device_snapshot == result.get("device_snapshot")
-    np.testing.assert_array_equal(entry.raw["fluxs"], [0.75, 0.25])
-
-
-@pytest.mark.parametrize("empty", [False, True])
-def test_load_processed_roundtrip(spectrum_hdf5, tmp_path, empty):
-    from zcu_tools.gui.app.fluxdep.services.alignment import (
-        AlignmentService,
-        PointsService,
-    )
-    from zcu_tools.gui.app.fluxdep.services.export import ExportService
-
-    # build + export a processed spectrum
-    filepath, *_ = spectrum_hdf5
-    st = FluxDepState()
-    name = LoadService(st).load_spectrum(filepath, "OneTone", "bias")
-    AlignmentService(st).set_alignment(name, flux_half=0.0, flux_int=1.0)
-    PointsService(st).set_points(
-        name,
-        np.empty(0) if empty else np.array([0.0, 2.0]),
-        np.empty(0) if empty else np.array([5.0, 5.5]),
-        synthetic_pick_state(st, name),
-    )
-    out = str(tmp_path / "spectrums.hdf5")
-    ExportService(st).export_spectrums(filepath=out)
-
-    # restore into a fresh state
-    st2 = FluxDepState()
-    names = LoadService(st2).load_processed_spectrums(out)
-    assert names == ["Q1_flux_1.hdf5"]
-    entry = st2.spectrums["Q1_flux_1.hdf5"]
-    assert entry.aligned is True
-    assert entry.points_completed is True
-    assert entry.spec_type == "OneTone"  # type now persisted (was lost → TwoTone)
-    assert entry.flux_period == 2.0
-    np.testing.assert_allclose(entry.points["freqs"], [] if empty else [5.0, 5.5])
-    assert entry.point_count == (0 if empty else 2)
-    raw_identity = LoadService(st2).load_spectrum(filepath, "OneTone", "bias")
-    reloaded = st2.spectrums[raw_identity]
-    assert not reloaded.points_completed and not reloaded.aligned
-    assert reloaded.point_count == 0

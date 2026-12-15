@@ -101,6 +101,7 @@ class FluxDepSearchOwner:
             ProgressControlFacet(runtime.progress) if runtime is not None else None
         )
         self._current: SearchActivity | None = None
+        self._retired_token: int | None = None
         self._result: DatabaseSearchResult | None = None
         self._busy = False
         self._closing = False
@@ -109,6 +110,8 @@ class FluxDepSearchOwner:
     def current(self) -> SearchActivity | None:
         """Latest activity on the owner; None before any handle was opened."""
         self._assert_owner()
+        if self._current is not None and self._current.token == self._retired_token:
+            return None
         return self._current
 
     @property
@@ -229,6 +232,21 @@ class FluxDepSearchOwner:
                 f"unknown search operation {token}", reason_code="unknown_operation"
             ) from exc
 
+    def reset_session(self) -> None:
+        """Clear prior diagnostic activity and cancel any search in flight.
+
+        The retired operation still owns the runner until delivery settles. Its
+        result and diagnostics cannot become the new work's current activity.
+        """
+        self._assert_owner()
+        self._result = None
+        token = self.active_token
+        if token is None:
+            self._current = None
+        else:
+            self._retired_token = token
+            self.cancel(token)
+
     def begin_close(self) -> None:
         """Permanently refuse new starts and request pending cancellation, on owner.
 
@@ -254,6 +272,14 @@ class FluxDepSearchOwner:
         activity = self._current
         if activity is None or activity.status != "pending":
             raise RuntimeError("search delivery has no pending owner")
+        if activity.token == self._retired_token:
+            settle(OperationOutcome("cancelled"))
+            self._current = None
+            self._retired_token = None
+            self._busy = False
+            self._bus.emit(SearchChangedPayload(token=activity.token, status="cancelled"))
+            return
+
         display_error = None
         try:
             if isinstance(bg.error, SearchCancelled):

@@ -6,13 +6,13 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from zcu_tools.analysis.fluxdep.io import load_spectrums
 from zcu_tools.datafile import load, save
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
-from zcu_tools.gui.app.fluxdep.services.export import ExportService
+from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.services.load import LoadService
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.gui.expected_error import InvalidInputError
+from zcu_tools.resources.fluxdep_session_file import load_fluxdep_session
 
 from tests.gui.app.analysis_project._native import native_spectrum_file
 
@@ -41,10 +41,10 @@ def test_native_load_and_restore_keep_device_and_all_numeric_snapshot_values(tmp
         "unscanned": {"value": 2.0, "unit": "native"},
     }
 
-    output = ExportService(state).export_spectrums(str(tmp_path / "processed.hdf5"))
-    restored = FluxDepState()
-    (restored_name,) = LoadService(restored).load_processed_spectrums(output)
-    restored_entry = restored.get_spectrum(restored_name)
+    output = Controller(state).save_session(str(tmp_path / "session.hdf5"))
+    restored = Controller(FluxDepState())
+    restored.open_session(output)
+    restored_entry = restored.state.get_spectrum(name)
     assert (restored_entry.device, restored_entry.unit) == ("coil", "A")
     assert restored_entry.device_snapshot == entry.device_snapshot
 
@@ -106,9 +106,9 @@ def test_native_no_target_preserves_unrecorded_vs_empty_snapshot(tmp_path, snaps
     assert entry.device_snapshot == snapshot
     np.testing.assert_allclose(entry.raw["freqs"], [4, 5, 6])
     np.testing.assert_array_equal(entry.raw["signals"], [[1j, 2j, 3j], [4j, 5j, 6j]])
-    output = ExportService(state).export_spectrums(str(tmp_path / "processed.hdf5"))
-    restored = load_spectrums(output)[tmp_path.name]
-    assert ("device_snapshot" in restored) == (snapshot is not None)
+    output = Controller(state).save_session(str(tmp_path / "session.hdf5"))
+    restored = load_fluxdep_session(output).spectrums[name]
+    assert restored.device_snapshot == snapshot
 
 
 @pytest.mark.parametrize(

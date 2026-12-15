@@ -76,7 +76,7 @@ def _answer_chooser(
 
 
 @pytest.mark.parametrize("cancel", [False, True], ids=["choose", "cancel"])
-@pytest.mark.parametrize("owner", ["load", "export", "project"])
+@pytest.mark.parametrize("owner", ["load", "project"])
 def test_browsing_updates_the_visible_path_only_on_accept(
     window: tuple[ComponentDriver, ControlledBackground],
     tmp_path: Path,
@@ -99,14 +99,6 @@ def test_browsing_updates_the_visible_path_only_on_accept(
         )
         target = cwd / "chosen" / "source.hdf5"
         copyfile(spectrum_hdf5[0], target)
-    elif owner == "export":
-        command, title, chooser_title, accept = (
-            "Export spectra…",
-            "Export spectrums.hdf5",
-            "Export spectrums.hdf5",
-            "&Save",
-        )
-        target = tmp_path / "chosen.hdf5"
     else:
         command, title, chooser_title, accept = (
             "Project…",
@@ -143,13 +135,6 @@ def test_browsing_updates_the_visible_path_only_on_accept(
         )
         assert dialog.observe("OK").enabled is not cancel
         assert not dialog.observe("◀").enabled and not dialog.observe("▶").enabled
-    elif owner == "export":
-        expected = (
-            fluxonium_entry.result_path / "fluxdep" / "spectrums.hdf5"
-            if cancel
-            else target
-        )
-        assert any(widget.text == str(expected) for widget in dialog.visible().widgets)
     else:
         expected = fluxonium_entry.result_path.parent.parent if cancel else target
         assert dialog.text_input(object_name="analysisProjectRoot").text == str(

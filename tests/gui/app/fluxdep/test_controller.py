@@ -142,7 +142,7 @@ def unit_checked_controller(fluxonium_entry):
 
 
 @pytest.mark.parametrize("policy", ["matching", "skipped", "no_target"])
-def test_compatible_alignment_and_processed_restore_keep_native_positions(
+def test_open_preserves_published_alignment_without_export_unit_checks(
     unit_checked_controller, spectrum_hdf5, tmp_path, policy
 ):
     ctrl = unit_checked_controller
@@ -171,20 +171,11 @@ def test_compatible_alignment_and_processed_restore_keep_native_positions(
         1.25,
         2.0,
     )
-    output = ctrl.export_spectrums(str(tmp_path / "compatible.hdf5"))
-    ctrl.remove_spectrum(name)
-
-    assert ctrl.load_processed_spectrums(output) == ["Q1_flux_1.hdf5"]
-
-    restored = ctrl.state.get_spectrum("Q1_flux_1.hdf5")
-    assert restored.aligned and restored.points_completed
-    # Processed offset/period reconstructs the canonical integer at flux=0,
-    # rather than the equivalent integer at flux=1 chosen above.
-    assert (restored.flux_half, restored.flux_int, restored.flux_period) == (
-        0.25,
-        -0.75,
-        2.0,
-    )
+    output = ctrl.save_session(str(tmp_path / "compatible.hdf5"))
+    ctrl.open_session(output)
+    restored = ctrl.state.get_spectrum(name)
+    assert restored.aligned and not restored.points_completed
+    assert (restored.flux_half, restored.flux_int, restored.flux_period) == (0.25, 1.25, 2.0)
     assert restored.unit == "native"
     np.testing.assert_array_equal(restored.raw["fluxs"], aligned.raw["fluxs"])
     assert ctrl.state.fit.params is None
@@ -243,35 +234,9 @@ def test_selection_pipeline_emits(spectrum_hdf5):
     assert len(seen) == 1
 
 
-def test_full_pipeline_export_roundtrip(spectrum_hdf5, tmp_path):
-    """End-to-end: load → align → points → export through the Controller."""
-    filepath, *_ = spectrum_hdf5
-    ctrl = _ctrl()
-    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
-    ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
-    ctrl.set_points(
-        name,
-        np.array([0.0, 2.0]),
-        np.array([5.0, 5.5]),
-        synthetic_pick_state(ctrl.state, name),
-    )
-    out = str(tmp_path / "spectrums.hdf5")
-    resolved = ctrl.export_spectrums(filepath=out)
-
-    from zcu_tools.analysis.fluxdep.io import load_spectrums
-
-    loaded = load_spectrums(resolved)
-    assert loaded["Q1_flux_1.hdf5"]["period"] == 2.0
-
-
-def test_realigning_keeps_native_points_and_updates_analysis_and_v2_export(
-    spectrum_hdf5,
-    search_database_hdf5,
-    tmp_path,
+def test_realigning_keeps_native_points_and_updates_search_inputs(
+    spectrum_hdf5, search_database_hdf5,
 ):
-    # Remove the v2 file assertions when the app stops writing v2 checkpoints.
-    from zcu_tools.analysis.fluxdep.io import load_spectrums
-
     ctrl = _ctrl()
     name = ctrl.load_spectrum(spectrum_hdf5[0], "TwoTone", "bias")
     ctrl.set_points(
@@ -312,10 +277,6 @@ def test_realigning_keeps_native_points_and_updates_analysis_and_v2_export(
     np.testing.assert_allclose(ctrl.selected_pointcloud()[0], [0.5])
     np.testing.assert_allclose(ctrl.capture_search().fluxs, [0.5])
     np.testing.assert_allclose(before.fluxs, [1.0])
-
-    out = ctrl.export_spectrums(filepath=str(tmp_path / "spectrums.hdf5"))
-    exported = load_spectrums(out)["Q1_flux_1.hdf5"]
-    np.testing.assert_allclose(exported["points"]["fluxs"], [0.0, 0.5])
 
 
 # --- database-search fit (v2) ----------------------------------------------

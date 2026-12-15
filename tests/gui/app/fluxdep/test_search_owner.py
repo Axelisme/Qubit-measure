@@ -25,6 +25,7 @@ from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerSch
 from zcu_tools.gui.session.operation_handles import OperationOutcome
 from zcu_tools.gui.session.ports import ProgressEvent
 from zcu_tools.gui.session.services.progress import ProgressService
+from zcu_tools.resources.fluxdep_session_file import FluxdepSession, save_fluxdep_session
 
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.fluxdep._points import synthetic_pick_state
@@ -89,6 +90,21 @@ def test_search_is_single_flight_until_delivery(search_case):
     assert ctrl.search.outcome(token) == OperationOutcome("finished")
     assert ctrl.search.result is result
     assert ctrl.state.fit.params == result.params
+
+
+def test_open_retires_pending_search_and_discards_its_late_success(search_case, tmp_path):
+    ctrl, bg, _owner, _progress, result = search_case
+    path = str(tmp_path / "replacement.h5")
+    save_fluxdep_session(path, FluxdepSession(spectrums={}))
+    facts = []
+    ctrl.bus.subscribe(FitChangedPayload, facts.append)
+    token = ctrl.search.start()
+    ctrl.open_session(path)
+    bg.deliver(result)
+    assert ctrl.search.outcome(token) == OperationOutcome("cancelled")
+    assert ctrl.search.current is None
+    assert ctrl.search.result is None
+    assert not facts
 
 
 @pytest.mark.parametrize(

@@ -50,13 +50,13 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 | 階段 | 操作與產物 |
 | --- | --- |
 | J1 資料可用性 | 在 Spectra 載入並預覽 OneTone 或 TwoTone HDF5。 |
-| J2 對齊 | 在 Spectra → Align 拖線，或在 **Half:**、**Integer:** 輸入儀器原生值後按 Enter。拖曳中兩格跟著預覽，放開才提交。Enter 允許線靠得很近，但兩線不能重合；不合法的輸入保留在紅框內。也可在 **Alignment source:** 選一張獨立的已對齊譜。沒有對齊結果時，第一次打開就發布初始對齊。拖曳放開、Enter、Swap Lines、Auto Align 或 Undo 改線時，立即發布並將來源切回 **None**。勾選 **Flux jump before this spectrum** 立即標記這張譜和載入順序的前一張之間有 flux jump，不改對齊、來源、選區或 fit，也不占 Undo。首張譜沒有前一張，因此停用勾選框；移除首張後，新的首張保留原勾選值，但該值沒有作用。標記只保留在記憶體。 |
+| J2 對齊 | 在 Spectra → Align 拖線，或在 **Half:**、**Integer:** 輸入儀器原生值後按 Enter。拖曳中兩格跟著預覽，放開才提交。Enter 允許線靠得很近，但兩線不能重合；不合法的輸入保留在紅框內。也可在 **Alignment source:** 選一張獨立的已對齊譜。沒有對齊結果時，第一次打開就發布初始對齊。拖曳放開、Enter、Swap Lines、Auto Align 或 Undo 改線時，立即發布並將來源切回 **None**。勾選 **Flux jump before this spectrum** 立即標記這張譜和載入順序的前一張之間有 flux jump，不改對齊、來源、選區或 fit，也不占 Undo。首張譜沒有前一張，因此停用勾選框；移除首張後，新的首張保留原勾選值，但該值沒有作用。標記會寫入分析工作檔。 |
 | J3 採樣 | 在 Spectra → Sample，OneTone 第一次打開就發布預設門檻的峰。拖曳 Threshold 時只預覽，放開時提交；鍵盤改值或 Undo 則立即提交；TwoTone 第一次開啟和每次改點的提交都在背景偵測，算完就發布。不必先對齊。 |
 | J6 剔除 | 在 Fit → Filter 打開跨譜 Selector。對有點且還沒有遮罩的譜先發布全選。拖曳 Min distance 時只預覽，放開時提交。鍵盤改值、放開筆刷、整譜選取或擦除、Undo 都立即提交。每張有點的譜都有遮罩後才解鎖 Search。 |
 | J4 躍遷假設與搜尋 | 在 Fit → Search 指定資料庫、參數範圍及 transitions，以採樣及篩選的點搜尋 EJ／EC／EL。 |
 | J5 驗收 | 在 Fit → Show 看結果疊圖，配合 Search 頁的診斷圖判讀。工具驗證通過不等於物理校準正確。 |
 
-步驟間直接傳資料。可在同一集合累積多張譜、覆做上游步驟、[保存採點 checkpoint](#採點-checkpoint)，並[匯出搜尋結果](#entry-and-export)。
+步驟間直接傳資料。可在同一集合累積多張譜、覆做上游步驟、[保存分析工作](#分析工作檔)，並[匯出搜尋結果](#entry-and-export)。
 
 用 Spectra 頁頂列的 **Spectrum** 下拉選單（objectName `fluxdep.spectrum.select`）切譜，旁邊的 **Remove** 移除選中的譜。選項顯示譜的顯示名、種類、階段與已發布的點數。選項也會列出被 Filter 排除的點數。切譜保留互動狀態與 Undo。切頁、切譜和改顯示不發布，也不讓已有的 fit 過期。
 
@@ -84,11 +84,15 @@ Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空�
 
 `LoadService` 用 `experiment.native_persistence.device_snapshot_from_container` 從同一個 `Container` 讀 snapshot，不需完整的 `RunMetadata`。`device.snapshot_numeric_values` 保存所有有限的數值型儀器，略過布林、文字和其他非數值項。數值項的單位欄無效時，錯誤會指名儀器。未記錄的 snapshot 保留 `None`，已記錄但沒有數值的 snapshot 保留空 mapping。
 
-### 採點 checkpoint
+### 分析工作檔
 
-`services.export.ExportService` 寫入採點後的中間集合，預設路徑是 `<entry>/fluxdep/spectrums.hdf5`。它保留全部已採點。v2 不保存 Filter 選區或採點頁的參數、選區與工具。還原後，Filter 初始全選，OneTone 和 TwoTone 用預設設定開啟編輯。重開不覆寫還原出的採點結果。匯出不變更分析資料或版本。對來源檔名為 `data.h5` 的譜，以檔案所在目錄的名稱作為 group 名。其他原始檔用檔名。還原的譜沿用原 group 名。如果 group 名為空（例如 `/data.h5` 沒有具名的上層目錄），或多張譜取到同一個 group 名，匯出列出相關身分，不建立檔案。寫入失敗不回復已完成的輸出，由 caller 決定後續清理。
+用 **Save…** 保存 v3，不必先開 Project。第一次 Save 不填檔名。之後以最近一次成功 Open 或 Save 的檔案為預設。要覆寫須確認，寫入失敗會保留原檔。
 
-`services.load.LoadService` 還原對齊及採點，包括已完成但沒有點的譜。Restore 不需先開 Project，也不做匯出單位預檢。兩個 service 透過 `analysis.fluxdep.io` 只讀寫 spectrums v2。v2 不記錄對齊狀態或來源，Restore 一律當成已對齊且來源為 None。Export spectra 因此拒絕有點但未對齊的譜，並指明譜名；沒有點的譜照常匯出。還原後，group 名就是譜的身分與顯示名。每張譜保存 offset、signed period、儀器身分及選填 snapshot。還原由 offset／period 算回 half／integer 線，不再加入 snapshot 的儀器貢獻。舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
+用 **Open…** 開啟 GUI 或 Notebook 保存的 [spectrums v3](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md)。驗證通過後才取代整份分析。不再讀原始譜檔；來源路徑只用於識別。尚未對齊的譜仍可存已發布的原生點。J2 跟隨譜保留檔內的線、帶號 period 與來源關係，直到來源再次提交對齊才同步。已採點但零點，和從未採點，開回來仍是不同狀態。
+
+開頁沿用已發布的 picker 與 Filter 選區；新的編輯才更新結果。Undo、縮放和筆刷回到初值。部分原始格點無法畫出時，畫面會標出限制。譜預覽仍可查看已存點，未編輯的峰和選區不會在重存時消失。
+
+`services.session.SessionService` 轉換 GUI 的分析狀態，HDF5 由 `resources.fluxdep_session_file` 處理。Open 不在讀檔時升級舊檔。
 
 ### 搜尋、版本與繪圖
 
@@ -96,7 +100,7 @@ J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，
 
 `gui.app.fluxdep.database.read_fluxdep_database_info` 讀 search HDF5 的 ranges、參數表與 energies 維度。它不讀 energy values，也不建 search cache。這是 app 專用的 metadata reader，不是通用 datafile 容器，見 [ADR-0080](../../../../../docs/adr/0080-datafile-generic-container.md)。
 
-[`FluxDepState`](state.py) 分開保存對齊與原生採點。重做對齊只更新原始譜的 flux 軸，不改採點。重做採點或對齊都不改 `SpectrumEntry.region_mask`；移除光譜才丟掉它。Filter、Search 與採點 checkpoint 用當下的對齊換算點的 flux。任一張有點的譜未對齊時，Filter、Search 和 Show 都鎖住。重新發布對齊、採點或篩選會讓既有 fit 過期。Show 仍畫搜尋時記錄的座標。`controller.Controller.set_fit_params` 完整替換資料庫、bounds、transitions、`r_f` 與 `sample_f` 時則清除 fit。`Controller`、[`FitService`](services/fit.py) 與 `FluxDepState` 傳遞 `analysis.fluxdep.search.ParamBounds`，其中 `EJ`、`EC`、`EL` 各有一組 GHz 上下限。Show 顯示過期結果與原因。過期結果的參數無法匯出。
+[`FluxDepState`](state.py) 分開保存對齊與原生採點。重做對齊只更新原始譜的 flux 軸，不改採點。重做採點或對齊都不改 `SpectrumEntry.region_mask`；移除光譜才丟掉它。Filter 與 Search 用當下的對齊換算點的 flux；v3 只存每張譜的原生點。任一張有點的譜未對齊時，Filter、Search 和 Show 都鎖住。重新發布對齊、採點或篩選會讓既有 fit 過期。Show 仍畫搜尋時記錄的座標。`controller.Controller.set_fit_params` 完整替換資料庫、bounds、transitions、`r_f` 與 `sample_f` 時則清除 fit。`Controller`、[`FitService`](services/fit.py) 與 `FluxDepState` 傳遞 `analysis.fluxdep.search.ParamBounds`，其中 `EJ`、`EC`、`EL` 各有一組 GHz 上下限。Show 顯示過期結果與原因。過期結果的參數無法匯出。
 
 `controller.Controller.search` 的 [`FluxDepSearchOwner`](search.py) 管理同時只跑一個搜尋、版本依賴與終局。Hide 或 detach 不取消搜尋。重新 activate 時，畫面讀取 owner snapshot。
 
@@ -206,4 +210,4 @@ I/O 或 schema 失敗不提供跨檔 rollback 或重試。已完成的寫入保�
 
 ### `spectrum_result_from_entry`
 
-`gui.app.fluxdep.state.spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult` 是唯一的 GUI 譜轉接。它由 half 與 signed period 產生 affine mapping，從原生點重算 flux，其他譜和點的陣列不複製。已記錄的空 snapshot 保留，未記錄的 snapshot 省略。[Checkpoint](#採點-checkpoint)、參數匯出及疊圖都用這份轉換。
+`gui.app.fluxdep.state.spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult` 供參數匯出及疊圖使用。它由 half 與 signed period 產生 affine mapping，從原生點重算 flux，其他譜和點的陣列不複製。已記錄的空 snapshot 保留，未記錄的 snapshot 省略。

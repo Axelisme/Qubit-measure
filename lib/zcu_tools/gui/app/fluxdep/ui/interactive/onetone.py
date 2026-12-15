@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 from qtpy import QtCore, QtWidgets
 
+from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.onetone import (
     OneTonePickState,
     analyze_onetone_pick,
@@ -27,17 +28,19 @@ logger = logging.getLogger(__name__)
 class OneToneWidget(InteractiveMplWidget):
     """Present the published threshold and peaks and their single-step Undo."""
 
-    def __init__(self, context: OneTonePickContext) -> None:
+    def __init__(self, context: OneTonePickContext, *, saved_points: NativePoints | None = None) -> None:
         """Attach an open context without taking domain ownership.
 
         Teardown detaches only presentation. The owner
         handles publication on commit and retires input when the spectrum is removed.
-        Closed input raises FailedPreconditionError before attachment.
+        saved_points supplies the actual published device/GHz points until a
+        new threshold is committed. Closed input raises FailedPreconditionError.
         """
         context.session.ensure_input_open()
         super().__init__()
         self.canvas.setObjectName(picker_object_name("spectrum"))
         self._context = context
+        self._saved_points = saved_points
         self._detached = False
         self._plot = OneTonePickPlot(self.figure, context.plugin.inputs)
         self._redraw_timer = QtCore.QTimer(self)
@@ -97,7 +100,10 @@ class OneToneWidget(InteractiveMplWidget):
 
     def _show_committed(self) -> None:
         if self._input_open():
-            self._committed = self._context.session.snapshot()
+            state = self._context.session.snapshot()
+            if state != self._committed:
+                self._saved_points = None
+            self._committed = state
             self._present_committed()
             self._undo.setEnabled(self._context.session.can_undo())
 
@@ -118,7 +124,8 @@ class OneToneWidget(InteractiveMplWidget):
         self._show_state(state)
 
     def _show_state(self, state: OneTonePickState) -> None:
-        self._plot.show_state(state)
+        published = self._saved_points if state == self._committed else None
+        self._plot.show_state(state, saved_points=published)
         self._info.setText(
             f"Threshold: {state.threshold:g}, points: {len(state.peak_indices)}"
         )
@@ -127,6 +134,8 @@ class OneToneWidget(InteractiveMplWidget):
 
     def get_result(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Return committed native device/GHz points, including an empty result."""
+        if self._saved_points is not None:
+            return self._saved_points["dev_values"].copy(), self._saved_points["freqs"].copy()
         result = analyze_onetone_pick(
             self._context.plugin.inputs, self._context.session.snapshot()
         )

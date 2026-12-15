@@ -95,7 +95,7 @@ class FilterStage(QWidget):
             return "Align all spectra with points to use Filter."
         if not any(entry.point_count for entry in self._ctrl.state.spectrums.values()):
             return "Select points on a spectrum first."
-        return None
+        return self._ctrl.state.filter_grid_issue
 
     def _refresh(self) -> None:
         reason = self._unavailable_reason()
@@ -105,7 +105,13 @@ class FilterStage(QWidget):
             self._status.setText(reason or "Reopen Filter to initialize the selection.")
             self._status.show()
             return
-        self._status.hide()
+        incomplete = any(
+            entry.point_count and entry.session_grid is not None
+            and not entry.session_grid.complete.all()
+            for entry in self._ctrl.state.spectrums.values()
+        )
+        self._status.setText("Incomplete traces have no IQ background; their saved cells and points remain." if incomplete else "")
+        self._status.setVisible(incomplete)
         if self._selector is None:
             self._selector = SelectorWidget(
                 live,

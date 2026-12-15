@@ -22,16 +22,16 @@ from zcu_tools.gui.error_messages import (
 
 
 def friendly_io_message(action: str, filepath: str, exc: Exception) -> str:
-    """Message for a file-IO failure (load / restore / export).
+    """Message for a file-I/O failure.
 
-    ``action`` is the verb ("Load" / "Restore" / "Export") so the wording fits;
+    ``action`` is the verb ("Load", "Open", "Save" or "Export");
     ``filepath`` is the file involved.
     """
     raw = str(exc).strip()
     name = os.path.basename(filepath) or filepath
 
     if isinstance(exc, FileNotFoundError) or "unable to open file" in raw.lower():
-        if action == "Export":
+        if action in ("Save", "Export"):
             head = (
                 f"Could not write {name!r}. The folder may not exist or is not "
                 "writable — pick a different location."
@@ -42,20 +42,16 @@ def friendly_io_message(action: str, filepath: str, exc: Exception) -> str:
             head = f"Could not open {name!r} — it may not be a valid HDF5 file."
     elif "file signature not found" in raw.lower() or "not a valid" in raw.lower():
         head = f"{name!r} is not a valid HDF5 file."
-    elif action == "Restore" and (
-        isinstance(exc, (AssertionError, KeyError)) or not raw
-    ):
+    elif action == "Open" and isinstance(exc, ValueError):
         head = (
-            f"{name!r} is not a processed spectrums.hdf5 (it lacks the expected "
-            "structure). To load a raw spectrum, use Add instead of Restore."
+            f"{name!r} is not a valid Fluxdep v3 session. "
+            "For a raw measurement file, use Add spectrum… instead."
         )
     elif "no frequency axis" in raw.lower():
         head = (
             f"{name!r} is not a 2D spectrum (no frequency axis). Add expects a "
             "device-value × frequency sweep."
         )
-    elif "no spectra to export" in raw.lower():
-        head = "Nothing to export — load and annotate a spectrum first."
     else:
         head = f"{action} of {name!r} failed."
 

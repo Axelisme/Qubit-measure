@@ -19,13 +19,7 @@ import os
 
 import numpy as np
 
-from zcu_tools.analysis.flux import (
-    DevicePeriod,
-    FluxFrame,
-    device_value_at_flux,
-)
 from zcu_tools.analysis.fluxdep import project_native_spectrum
-from zcu_tools.analysis.fluxdep.io import load_spectrums
 from zcu_tools.analysis.fluxdep.models import DeviceSnapshotValue, NativePoints
 from zcu_tools.analysis.fluxdep.native import project_labber_spectrum
 from zcu_tools.analysis.spectrum import SpectrumData, drop_nan_traces, format_rawdata
@@ -54,7 +48,7 @@ class LoadService:
     """Loads raw spectrum hdf5 files into the State's spectrum collection."""
 
     def __init__(self, state: FluxDepState) -> None:
-        """Bind raw Load and processed Restore to the given spectrum collection."""
+        """Bind raw Load to the given spectrum collection."""
         self._state = state
         self._alignment = AlignmentService(state)
 
@@ -174,60 +168,3 @@ class LoadService:
             )
         return identity
 
-    def load_processed_spectrums(self, filepath: str) -> list[str]:
-        """Restore a processed ``spectrums.hdf5`` (alignment + selected points).
-
-        Each restored spectrum is aligned with no source and picking-completed,
-        including zero points, so it shows in ResultPreview. Return loaded names. Read the
-        persisted spectrum type; legacy missing type defaults to "TwoTone".
-        No workflow metadata is required beyond the processed spectrum payload.
-        Reject the entire restore with InvalidInputError if any name already
-        exists, listing all conflicts before publishing any spectrum. No open
-        project, component context or export planner is required.
-        """
-        spectrums = load_spectrums(filepath)
-        conflicts = [name for name in spectrums if name in self._state.spectrums]
-        if conflicts:
-            raise InvalidInputError(
-                "Processed spectrum names already exist: " + ", ".join(conflicts),
-                reason_code="spectrum_name_conflict",
-            )
-        entries: list[SpectrumEntry] = []
-        for name, result in spectrums.items():
-            spec_type: SpecType = (
-                "OneTone" if result.get("type") == "OneTone" else "TwoTone"
-            )
-            frame = FluxFrame(
-                offset=result["offset"],
-                devices={
-                    result["device"]: DevicePeriod(result["period"], result["unit"])
-                },
-            )
-            entry = SpectrumEntry(
-                name=name,
-                spec_type=spec_type,
-                raw=result["spectrum"],
-                points=NativePoints(
-                    dev_values=result["points"]["dev_values"],
-                    freqs=result["points"]["freqs"],
-                ),
-                flux_half=device_value_at_flux(
-                    frame, {}, device_name=result["device"], flux=0.5
-                ),
-                flux_int=device_value_at_flux(
-                    frame, {}, device_name=result["device"], flux=0.0
-                ),
-                flux_period=result["period"],
-                device=result["device"],
-                unit=result["unit"],
-                device_snapshot=result.get("device_snapshot"),
-                aligned=True,
-                points_completed=True,
-            )
-            entries.append(entry)
-        names: list[str] = []
-        for entry in entries:
-            self._state.put_spectrum(entry)
-            names.append(entry.name)
-        logger.debug("load_processed_spectrums: %d from %r", len(names), filepath)
-        return names

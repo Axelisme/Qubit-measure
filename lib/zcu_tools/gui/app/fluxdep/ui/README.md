@@ -5,7 +5,7 @@
 ## 視窗與分析頁
 
 `MainWindow` 接收 Controller，呈現 Spectra 與 Fit 頁。Spectra 頁把 **Spectrum** 下拉選單、**Remove** 和 Align／Sample 階段放在同一列，互動 editor 使用下方的整個寬度。未選光譜時，只隱藏階段按鈕。
-載入與匯出 dialog 收集輸入，將命令交給 Controller，不另建領域 State。**Add spectrum…** 成功後打開 Align，即使新譜已有對齊來源也先顯示兩條線。
+載入、開啟、保存與匯出 dialog 收集輸入，再把命令交給 Controller。**Open…** 成功後回到 Spectra 的已發布結果預覽，不自動開啟編輯器。**Add spectrum…** 成功後打開 Align，即使新譜已有對齊來源也先顯示兩條線。
 `AnalyzePanelWidget` 在第一次進入 Fit 頁時建立，之後切頁只隱藏，保留分析階段狀態。
 進入 Filter 時，`FilterStage` 開啟[跨譜選區 editor](#filter-選區工具)。有點的譜都對齊後才能打開。開啟時為缺少遮罩的譜發布全選，全部有遮罩就解鎖 Search。
 
@@ -44,7 +44,7 @@ Mag、|z|、S 各自保留灰階範圍，改門檻或突出度不重設灰階。
 
 拖曳中的選區只篩選畫面上的點，不重跑偵測或補回合併淘汰的點。開啟時整張譜都選取，筆刷預設為 Erase（E，紅色實心圓）；Select（S）用藍色空心環。拖曳會讓筆畫內的點立即消失或出現，放開才提交一步 Undo。兩個來源共用選區。切到 Signal 或改用導覽工具會放棄未提交的筆畫。Signal 不畫點，也停用 Erase、Select 和 Width。
 
-用滑桿、Ctrl＋滾輪、`[` 或 `]` 改筆刷寬度，Width 旁顯示半徑對應的 MHz。拖曳滑桿只預覽，放開提交。鍵盤與滾輪立即提交。Erase all 清空選區，Restore all 選取整張譜，不受筆刷模式影響。Undo（Ctrl+Z）還原最近一次選區或參數提交。按住譜圖右鍵可暫時隱藏點，放開後恢復；GUI 譜圖不加標題和圖例，Notebook 保留。
+用滑桿、Ctrl＋滾輪、`[` 或 `]` 改筆刷寬度，Width 旁顯示半徑對應的 MHz。拖曳滑桿只預覽，放開提交。鍵盤與滾輪立即提交。Erase all 清空選區，Restore all 選取整張譜，不受筆刷模式影響。Undo（Ctrl+Z）還原最近一次選區或參數提交。按住譜圖右鍵可暫時隱藏點，放開後恢復；GUI 譜圖不加標題和圖例，Notebook 保留。從 v3 打開的 Display 先畫檔案保存的點，不猜來源、不重跑合併。改參數或選區才執行新的採點。
 
 底部顯示當前頁的可見點和隱藏點數，以及擦除格數。來源統計包含門檻、突出度與雜訊水準。Erased area 疊出擦除格；關閉 Origin 則將選區外的底圖留白。兩者都不改選區。等當前分頁的預覽時，頁底顯示 Calculating，譜圖不畫過期的點，但可沿用上一次的背景。如果要同時看兩個來源的合併點，切到 Display 並打開兩個來源開關。
 
@@ -93,7 +93,7 @@ J3 和 J6 預覽共用 app 的互動 runner。替換 editor 先解除 Session �
 
 **規則。** 當前分頁的預覽只補它缺的段。每個來源頁只畫該來源合併前的候選點，不用等合併。該來源的新檢定數回來前停用 NFA 和門檻欄，避免拿舊檢定數換算。
 
-每次會改點的提交另送一個完整偵測工作。它使用提交的參數及選區，經 app runner 執行。owner loop 收到最新結果才發布，不在主執行緒重算。等待期間 Sample 顯示 computing，階段按鈕、譜選單、Search 和兩個 Export 停用。最新工作失敗時 Sample 顯示 unpublished，tooltip 列出原因。原有採點、選區遮罩和 fit 保持原樣。
+每次會改點的提交另送一個完整偵測工作。它使用提交的參數及選區，經 app runner 執行。owner loop 收到最新結果才發布，不在主執行緒重算。等待期間 Sample 顯示 computing，階段按鈕、譜選單、Search、Open…、Save… 和 Export params… 停用。最新工作失敗時 Sample 顯示 unpublished，tooltip 列出原因。原有採點、選區遮罩和 fit 保持原樣。
 
 **例子。** 在 Source 2 改斜率上限後，當前頁只等新 S 和候選點。完整偵測一結束就發布，無須進 Display。離開 J3 再回來只重新顯示預覽，不重新發布。
 

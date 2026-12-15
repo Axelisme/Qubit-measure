@@ -21,7 +21,7 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
     validate_min_distance,
     validate_region_mask,
 )
-from zcu_tools.analysis.fluxdep.line_state import require_distinct_lines
+from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs, require_distinct_lines
 from zcu_tools.analysis.fluxdep.models import (
     DeviceSnapshotValue,
     NativePoints,
@@ -34,7 +34,7 @@ from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
 from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.analysis_project import spectrum_display_name
 from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
-from zcu_tools.gui.expected_error import InvalidInputError
+from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.owner import OwnerThreadGuard
 
 # Re-export the shared counter type. Fluxdep owns the keys documented below.
@@ -42,6 +42,8 @@ from zcu_tools.gui.version_table import (
     VersionTable as VersionTable,  # (re-export)
 )
 from zcu_tools.simulate import value2flux
+
+from .session_grid import SessionGrid
 
 logger = logging.getLogger(__name__)
 
@@ -105,9 +107,9 @@ class SpectrumEntry:
     """One loaded-and-annotated spectrum (≈ analysis.fluxdep.models.SpectrumResult + edit state).
 
     ``aligned`` / ``points_completed`` gate the pipeline stage; completion
-    includes zero points. name is the collection identity: the source's absolute realpath
-    or the restored checkpoint group name. spec_type selects OneTone or
-    TwoTone tooling. raw holds native device values, normalized flux, GHz
+    includes zero points. name is the source identity, not the HDF5 group
+    label. spec_type selects OneTone or TwoTone tooling. raw holds the ordered
+    GUI device values, normalized flux, GHz
     frequency and complex signals; points holds only native device values
     and GHz frequencies. flux_half/flux_int are native device positions of half/integer
     flux; flux_period is the signed device span of one flux quantum. aligned
@@ -136,10 +138,60 @@ class SpectrumEntry:
     flux_jump: bool = False
     # True means selected on the raw (device, GHz) grid; None means unpublished.
     region_mask: NDArray[np.bool_] | None = None
-    # Published OneTone threshold and peak indices; v2 does not store this.
+    # Sample projections refer to complete rows, not the Filter grid.
     onetone_state: OneTonePickState | None = None
-    # Published TwoTone settings, native-grid mask and brush; v2 omits these.
     twotone_state: TwoTonePickState | None = None
+    session_grid: SessionGrid | None = None
+    # Until the first new point submission, retain even nonvisible saved peaks.
+    saved_onetone: OneTonePickState | None = None
+
+    @property
+    def filter_grid_issue(self) -> str | None:
+        """Return why the stored cell coordinates cannot support the Filter."""
+        if self.session_grid is None:
+            return None
+        axes = (self.raw["dev_values"], self.raw["freqs"])
+        if any(axis.size < 2 or not np.all(np.diff(axis) > 0) for axis in axes):
+            return "Filter needs two distinct coordinates on each axis with no duplicates."
+        if not np.all(np.isfinite(self.raw["fluxs"])):
+            return "The saved alignment does not produce finite Filter coordinates."
+        return None
+
+    @property
+    def picker_grid_issue(self) -> str | None:
+        """Return why Align/Sample cannot use this spectrum, if any."""
+        if self.session_grid is not None and np.count_nonzero(self.session_grid.complete) < 2:
+            return "Align and Sample need at least two complete traces."
+        return self.filter_grid_issue
+
+    @property
+    def grid_notice(self) -> str | None:
+        """Explain any incomplete traces and controls limited by the loaded grid."""
+        usage = self.picker_grid_issue
+        grid = self.session_grid
+        if grid is not None and (missing := np.count_nonzero(~grid.complete)):
+            incomplete = (
+                f"{missing} incomplete trace(s). The IQ background and peak editor omit "
+                "these traces; saved points remain visible in the spectrum preview."
+            )
+            return f"{incomplete} {usage}" if usage is not None else incomplete
+        return usage
+
+    def picker_inputs(self) -> FluxPickInputs:
+        """Read detached inputs for Align/Sample, or reject an unusable grid."""
+        if (issue := self.picker_grid_issue) is not None:
+            raise FailedPreconditionError(issue, reason_code="unusable_spectrum")
+        raw = self.raw
+        if self.session_grid is not None:
+            keep = self.session_grid.complete
+            return FluxPickInputs(raw["signals"][keep], raw["dev_values"][keep], raw["freqs"])
+        return FluxPickInputs(raw["signals"], raw["dev_values"], raw["freqs"])
+
+    @property
+    def restored_points(self) -> NativePoints | None:
+        """Read the opened file's points if no newer picker result replaced them."""
+        grid = self.session_grid
+        return self.points if grid is not None and self.points is grid.source.points else None
 
     @property
     def point_count(self) -> int:
@@ -156,12 +208,10 @@ class SpectrumEntry:
 
 
 def spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult:
-    """Project a loaded GUI spectrum into the analysis and checkpoint format.
+    """Project a loaded GUI spectrum for numerical analysis and parameter export.
 
-    Use the entry's nonzero native period and half-flux position for the
-    affine mapping. Recompute reduced point fluxs for the v2 payload and share
-    the other arrays without copying. Preserve a recorded device snapshot,
-    including an empty one, and omit None.
+    Map point flux from the entry's signed span and half position and share
+    the other arrays. Keep a recorded device snapshot, including an empty one.
     """
     result = SpectrumResult(
         type=entry.spec_type,
@@ -213,6 +263,7 @@ class SelectionState:
     """
 
     min_distance: float = 0.0
+    published: bool = False
 
 
 @dataclass(frozen=True)
@@ -288,6 +339,29 @@ class FluxDepState:
         self.selection: SelectionState = SelectionState()
         self.fit: FitState = FitState()
         self.version = VersionTable()
+        self.session_revision = 0
+
+    def replace_session(
+        self, spectrums: dict[str, SpectrumEntry], selection: SelectionState
+    ) -> None:
+        """Install prepared spectra and Filter state, clearing the old fit.
+
+        Caller supplies a detached, validated work on the owner thread. The
+        selected spectrum defaults to the first stored entry. The analysis
+        target is separate from the work and stays open.
+        """
+        self._assert_owner()
+        for name in self.spectrums:
+            self.version.retire(spectrum_version_key(name))
+            self.version.retire(f"__pipeline:alignment:{name}")
+            self.version.retire(f"__pipeline:points:{name}")
+        self.spectrums = spectrums
+        self.active_spectrum = next(iter(spectrums), None)
+        self.selection = selection
+        self.fit = FitState()
+        self.session_revision += 1
+        for key in (SPECTRUM_SET_VERSION_KEY, SELECTION_VERSION_KEY, FIT_VERSION_KEY):
+            self.version.bump(key)
 
     # ------------------------------------------------------------------
     # Spectrum collection (services write these on the Qt main thread).
@@ -312,6 +386,14 @@ class FluxDepState:
         self.version.bump(f"__pipeline:points:{entry.name}")
         self.version.bump(SPECTRUM_SET_VERSION_KEY)
         logger.debug("put_spectrum: name=%r", entry.name)
+
+    @property
+    def filter_grid_issue(self) -> str | None:
+        """Return the first sampled spectrum's reason Filter cannot use its grid."""
+        for entry in self.spectrums.values():
+            if entry.point_count and (issue := entry.filter_grid_issue):
+                return f"{spectrum_display_name(entry.name)}: {issue}"
+        return None
 
     @property
     def has_unaligned_points(self) -> bool:
@@ -494,6 +576,7 @@ class FluxDepState:
             entry,
             points=points,
             points_completed=True,
+            saved_onetone=None,
             onetone_state=page_state
             if isinstance(page_state, OneTonePickState)
             else None,
@@ -549,7 +632,7 @@ class FluxDepState:
             )
             updates[name] = replace(entry, region_mask=region.copy())
         self.spectrums.update(updates)
-        self.selection = SelectionState(min_distance=min_distance)
+        self.selection = SelectionState(min_distance=min_distance, published=True)
         self.version.bump(SELECTION_VERSION_KEY)
 
     def set_project(self, project: AnalysisTarget | None) -> None:

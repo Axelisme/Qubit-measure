@@ -18,7 +18,6 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
 )
 from zcu_tools.analysis.fluxdep.line_state import (
     FluxPickAnalysis,
-    FluxPickInputs,
     FluxPickState,
     analyze_flux_pick,
     fold_initial_lines,
@@ -512,9 +511,7 @@ class FluxDepInteractiveOwner:
             self._view_selection = False
             return current
         entry = self._state.spectrums[name]
-        inputs = FluxPickInputs(
-            entry.raw["signals"], entry.raw["dev_values"], entry.raw["freqs"]
-        )
+        inputs = entry.picker_inputs()
         if entry.aligned:
             half, integer = entry.flux_half, entry.flux_int
         else:
@@ -628,16 +625,13 @@ class FluxDepInteractiveOwner:
             self._displayed[name] = "onetone"
             self._view_selection = False
             return current
-        inputs = OneToneInputs(
-            FluxPickInputs(
-                entry.raw["signals"], entry.raw["dev_values"], entry.raw["freqs"]
-            )
-        )
+        inputs = OneToneInputs(entry.picker_inputs())
         plugin = OneTonePickPlugin(inputs, page_state=entry.onetone_state)
         context = OneTonePickContext(name, plugin, plugin.open(self._owner))
         active = self._install_context(context)
         if (
             not entry.points_completed
+            and entry.onetone_state is None
             and self.current_onetone_pick(name) is context
             and self._publish_onetone(context)
         ):
@@ -697,18 +691,18 @@ class FluxDepInteractiveOwner:
             return current
         inputs = self._twotone_inputs.get(name)
         if inputs is None:
-            inputs = TwoToneInputs(
-                FluxPickInputs(
-                    entry.raw["signals"], entry.raw["dev_values"], entry.raw["freqs"]
-                )
-            )
+            inputs = TwoToneInputs(entry.picker_inputs())
             self._twotone_inputs[name] = inputs
         plugin = TwoTonePickPlugin(inputs, page_state=entry.twotone_state)
         if self._background is not None:
             plugin.bind_background(self._background)
         context = TwoTonePickContext(name, plugin, plugin.open(self._owner))
         self._install_context(context)
-        if not entry.points_completed and self.current_twotone_pick(name) is context:
+        if (
+            not entry.points_completed
+            and entry.twotone_state is None
+            and self.current_twotone_pick(name) is context
+        ):
             self._publish_twotone(context)
         return context
 
@@ -770,7 +764,7 @@ class FluxDepInteractiveOwner:
         # A matching calculation keeps its point inputs. Only the tools can
         # change here; a restored result may not have tool settings yet.
         try:
-            if published is not None and (snapshot.width, snapshot.mode) != (
+            if entry.twotone_state is not None and published is not None and (snapshot.width, snapshot.mode) != (
                 published.width,
                 published.mode,
             ):
@@ -920,11 +914,16 @@ class FluxDepInteractiveOwner:
             and cached.raw_signals is signals
         ):
             return cached.background
+        grid = entry.session_grid
+        use_phase = entry.spec_type == "TwoTone"
+        if grid is not None and not grid.complete.all():
+            values = np.full(signals.shape, np.nan, dtype=np.float64)
+            if grid.complete.any():
+                values[grid.complete] = cast2real_and_norm(signals[grid.complete], use_phase=use_phase)
+        else:
+            values = cast2real_and_norm(signals, use_phase=use_phase)
         background = CrossSelectionBackground(
-            entry.name,
-            spectrum.grid_fluxs(),
-            spectrum.freqs,
-            cast2real_and_norm(signals, use_phase=entry.spec_type == "TwoTone"),
+            entry.name, spectrum.grid_fluxs(), spectrum.freqs, values,
         )
         self._selection_backgrounds[entry.name] = _SelectionBackground(
             fluxs, signals, background
@@ -966,11 +965,32 @@ class FluxDepInteractiveOwner:
                 self._displayed.pop(name, None)
             self._retire(active)
 
-    def _retire(self, active: ActiveInteractiveContext) -> None:
+    def _retire(self, active: ActiveInteractiveContext, *, notify: bool = True) -> None:
         active.context.session.close_input()
         for unsubscribe in self._context_subscriptions.pop(active.context_id, ()):
             unsubscribe()
-        self._emit_interactive(active, "closed")
+        if notify:
+            self._emit_interactive(active, "closed")
+
+    def reset_session(self) -> None:
+        """Retire all old work without per-picker events, on the owner loop.
+
+        The Controller emits one SessionOpened fact after all owners reset.
+        An old completion can no longer match a current TwoTone job.
+        """
+        self._require_owner()
+        self._twotone_jobs.clear()
+        for active in self._contexts.values():
+            self._retire(active, notify=False)
+        if self._selection_context is not None:
+            self._retire(self._selection_context, notify=False)
+        self._contexts.clear()
+        self._displayed.clear()
+        self._selection_context = None
+        self._view_selection = False
+        self._selection_backgrounds.clear()
+        self._twotone_inputs.clear()
+        self._publication_failures.clear()
 
     def dispose(self) -> None:
         """Reject admission before retiring input, then release subscriptions.

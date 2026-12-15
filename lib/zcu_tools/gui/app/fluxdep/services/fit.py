@@ -62,6 +62,7 @@ class SearchInput:
     optional r_f/sample_f GHz values injected. bounds holds EJ/EC/EL GHz limits.
     render_frame owns the same capture's copied source backgrounds/calibration
     for the Show overlay, retained with the recorded result until cleared.
+    session_revision identifies the work present when the original was captured.
     The arrays and transition lists belong to this snapshot, never live State.
     """
 
@@ -73,6 +74,7 @@ class SearchInput:
     # Owner-captured dependency graph/counters, including zero-point sources.
     stages: tuple[PipelineStage, ...]
     render_frame: SearchRenderFrame
+    session_revision: int = 0
 
 
 class FitService:
@@ -185,6 +187,7 @@ class FitService:
             bounds=ParamBounds(EJ=fit.EJb, EC=fit.ECb, EL=fit.ELb),
             stages=self._state.pipeline_snapshot(),
             render_frame=self._state.capture_render_frame(),
+            session_revision=self._state.session_revision,
         )
 
     def compute_search(

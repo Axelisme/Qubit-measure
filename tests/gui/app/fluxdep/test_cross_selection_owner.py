@@ -284,16 +284,15 @@ def test_reopening_or_changing_distance_filters_from_published_regions(
     np.testing.assert_array_equal(ctrl.state.get_spectrum("a").region_mask, region)
 
 
-def test_v2_restored_spectrum_reopens_without_a_published_region(
+def test_reopened_filter_keeps_published_region_and_starts_without_undo(
     column_cloud_controller, tmp_path
 ):
     ctrl = column_cloud_controller
     first = ctrl.interactive.begin_cross_selection()
     first.plugin.erase_all.execute(first.session, None)
-    filepath = ctrl.export_spectrums(str(tmp_path / "checkpoint.hdf5"))
-    ctrl.remove_spectrum("a")
-    ctrl.load_processed_spectrums(filepath)
+    filepath = ctrl.save_session(str(tmp_path / "session.hdf5"))
+    ctrl.open_session(filepath)
 
     reopened = ctrl.interactive.begin_cross_selection()
-    assert bool(_draft_mask(reopened).all())
-    assert _draft_mask(reopened).size == 23
+    assert not _draft_mask(reopened).any()
+    assert not reopened.session.can_undo()

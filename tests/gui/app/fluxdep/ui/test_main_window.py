@@ -348,8 +348,8 @@ def test_shell_exposes_top_bar_commands_and_two_pages(window):
     for name in (
         "fluxdep.project",
         "fluxdep.spectrum.add",
-        "fluxdep.spectra.restore",
-        "fluxdep.spectra.export",
+        "fluxdep.session.open",
+        "fluxdep.session.save",
         "fluxdep.spectrum.remove",
     ):
         command(window, name)
@@ -563,7 +563,8 @@ def test_twotone_publication_blocks_navigation_and_exports(
         assert driver.observe(object_name=_SAMPLE).text == "2 Sample · computing"
         assert not driver.observe(object_name=_SAMPLE).enabled
         assert not driver.observe(object_name=SPECTRUM_CHOICE).enabled
-        assert not driver.observe("Export spectra…").enabled
+        assert not driver.observe("Open…").enabled
+        assert not driver.observe("Save…").enabled
         driver.screenshot(evidence / "01-computing.png")
 
         driver.select_tab("Fit")
@@ -577,7 +578,8 @@ def test_twotone_publication_blocks_navigation_and_exports(
         assert failed.tooltip == "detector ran out of memory"
         assert driver.observe(object_name=_ALIGN).enabled
         assert driver.observe(object_name=SPECTRUM_CHOICE).enabled
-        assert driver.observe("Export spectra…").enabled
+        assert driver.observe("Open…").enabled
+        assert driver.observe("Save…").enabled
         driver.screenshot(evidence / "03-unpublished.png")
 
         # The debounced preview shares this queue; let it enter before the edit

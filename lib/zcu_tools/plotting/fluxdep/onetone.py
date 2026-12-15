@@ -6,6 +6,7 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
+from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.onetone import (
     OneToneInputs,
     OneTonePickState,
@@ -66,16 +67,20 @@ class OneTonePickPlot:
         self._scatter_curve = ax_curve.scatter([], [], color=KEPT_COLOR, s=30, zorder=5)
         figure.tight_layout()
 
-    def show_state(self, state: OneTonePickState) -> None:
+    def show_state(self, state: OneTonePickState, *, saved_points: NativePoints | None = None) -> None:
         """Update existing peak artists from committed state without analysis writes.
 
-        ValueError rejects out-of-bounds indices. Caller chooses when to redraw.
+        When supplied, saved_points are the native coordinates to plot on the
+        IQ background; the lower curve still marks state.peak_indices. Otherwise
+        use the current slice for both panels. Out-of-bounds indices raise ValueError.
         """
         result = analyze_onetone_pick(self._inputs, state)
         indices = np.asarray(state.peak_indices, dtype=np.intp)
-        self._scatter_image.set_offsets(
-            np.column_stack((result.dev_values, result.freqs))
+        image_points = (
+            (result.dev_values, result.freqs) if saved_points is None
+            else (saved_points["dev_values"], saved_points["freqs"])
         )
+        self._scatter_image.set_offsets(np.column_stack(image_points))
         self._scatter_curve.set_offsets(
             np.column_stack((result.dev_values, self._inputs.smoothed[indices]))
         )

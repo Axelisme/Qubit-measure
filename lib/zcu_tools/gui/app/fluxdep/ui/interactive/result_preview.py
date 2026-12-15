@@ -9,6 +9,7 @@ column right) so the figure does not jump when a picker replaces it.
 
 from __future__ import annotations
 
+from matplotlib.axes import Axes
 from qtpy.QtWidgets import QWidget
 
 from zcu_tools.analysis.fluxdep import (
@@ -37,27 +38,8 @@ class ResultPreviewWidget(InteractiveMplWidget):
 
     def _render(self, entry: SpectrumEntry) -> None:
         ax = self.figure.add_subplot(1, 1, 1)
-        dev = entry.raw["dev_values"]
-        freqs = entry.raw["freqs"]
-        signals = entry.raw["signals"]  # no mask
-        # OneTone is locked to magnitude (phase uninformative) and drawn like
-        # its sample picker; TwoTone uses phase.
-        if entry.spec_type == "OneTone":
-            shown = onetone_background(signals)
-            amp, vmin, vmax = shown.values, shown.vmin, shown.vmax
-        else:
-            amp = cast2real_and_norm(signals, use_phase=True)
-            vmin, vmax = contrast_limits(amp)
-        ax.imshow(
-            amp.T,
-            aspect="auto",
-            origin="lower",
-            interpolation="none",
-            extent=(dev[0], dev[-1], freqs[0], freqs[-1]),
-            cmap="gray_r",  # white→black; orange points stand out on the dark feature
-            vmin=vmin,
-            vmax=vmax,
-        )
+        if entry.filter_grid_issue is None:
+            self._render_background(ax, entry)
         pts = entry.points
         if pts["dev_values"].size:
             ax.scatter(
@@ -81,3 +63,28 @@ class ResultPreviewWidget(InteractiveMplWidget):
         ax.set_title(f"{name}  ({pts['dev_values'].size} points)")
         self.figure.tight_layout()
         self.canvas.draw_idle()
+
+    @staticmethod
+    def _render_background(ax: Axes, entry: SpectrumEntry) -> None:
+        raw = entry.raw
+        signals = raw["signals"]
+        grid = entry.session_grid
+        if grid is not None and not grid.complete.any():
+            return
+        if entry.spec_type == "OneTone":
+            shown = onetone_background(signals)
+            amp, vmin, vmax = shown.values, shown.vmin, shown.vmax
+        else:
+            amp = cast2real_and_norm(signals, use_phase=True)
+            vmin, vmax = contrast_limits(amp)
+        dev, freqs = raw["dev_values"], raw["freqs"]
+        if grid is None:
+            ax.imshow(
+                amp.T, aspect="auto", origin="lower", interpolation="none",
+                extent=(dev[0], dev[-1], freqs[0], freqs[-1]),
+                cmap="gray_r", vmin=vmin, vmax=vmax,
+            )
+        else:
+            ax.pcolormesh(
+                dev, freqs, amp.T, shading="nearest", cmap="gray_r", vmin=vmin, vmax=vmax,
+            )

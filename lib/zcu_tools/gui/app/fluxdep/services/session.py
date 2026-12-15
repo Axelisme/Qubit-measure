@@ -1,0 +1,138 @@
+"""Adapt Fluxdep's published GUI state to the shared v3 session contract."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+
+from zcu_tools.analysis.fluxdep.models import NativePoints
+from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
+from zcu_tools.gui.app.fluxdep.session_grid import SessionGrid
+from zcu_tools.gui.app.fluxdep.state import FluxDepState, SelectionState, SpectrumEntry
+from zcu_tools.resources.fluxdep_session_file import (
+    FluxdepAlignment,
+    FluxdepSession,
+    FluxdepSpectrum,
+    FluxdepTwoTonePick,
+    load_fluxdep_session,
+    save_fluxdep_session,
+)
+from zcu_tools.simulate import value2flux
+
+
+def _entry_from_file(name: str, scan: FluxdepSpectrum) -> SpectrumEntry:
+    grid = SessionGrid.from_spectrum(scan)
+    raw = grid.ordered()
+    line = scan.alignment
+    if line is not None:
+        raw["fluxs"] = value2flux(raw["dev_values"], line.half, line.period)
+    return SpectrumEntry(
+        name=name,
+        spec_type=scan.spec_type,
+        raw=raw,
+        points=(
+            scan.points if scan.points is not None
+            else NativePoints(dev_values=np.empty(0), freqs=np.empty(0))
+        ),
+        flux_half=line.half if line is not None else 0.0,
+        flux_int=line.integer if line is not None else 0.0,
+        flux_period=line.period if line is not None else 1.0,
+        device=scan.device,
+        unit=scan.unit,
+        device_snapshot=scan.device_snapshot,
+        aligned=line is not None,
+        points_completed=scan.points is not None,
+        alignment_source=line.source if line is not None else None,
+        flux_jump=scan.flux_jump,
+        region_mask=(
+            grid.project_mask(scan.region_mask, sample=False)
+            if scan.region_mask is not None else None
+        ),
+        onetone_state=grid.project_peaks(scan.onetone) if scan.onetone is not None else None,
+        twotone_state=(
+            TwoTonePickState(
+                mask=grid.project_mask(scan.twotone.mask, sample=True),
+                params=scan.twotone.params,
+            )
+            if scan.twotone is not None else None
+        ),
+        session_grid=grid,
+        saved_onetone=scan.onetone,
+    )
+
+
+def _entry_to_file(entry: SpectrumEntry) -> FluxdepSpectrum:
+    grid = entry.session_grid
+    raw = entry.raw
+    source = grid.source if grid is not None else None
+    one, two, region = entry.onetone_state, entry.twotone_state, entry.region_mask
+    if grid is not None:
+        if one is not None:
+            one = entry.saved_onetone or grid.file_peaks(one)
+        if two is not None:
+            two = replace(two, mask=grid.file_mask(two.mask, sample=True))
+        if region is not None:
+            region = grid.file_mask(region, sample=False)
+    return FluxdepSpectrum(
+        spec_type=entry.spec_type,
+        device=entry.device,
+        unit=entry.unit,
+        dev_values=source.dev_values if source is not None else raw["dev_values"],
+        freqs_ghz=source.freqs_ghz if source is not None else raw["freqs"],
+        signals=source.signals if source is not None else raw["signals"],
+        alignment=(
+            FluxdepAlignment(
+                half=entry.flux_half,
+                integer=entry.flux_int,
+                period=entry.flux_period,
+                source=entry.alignment_source,
+            ) if entry.aligned else None
+        ),
+        points=entry.points if entry.points_completed else None,
+        flux_jump=entry.flux_jump,
+        device_snapshot=entry.device_snapshot,
+        onetone=one,
+        twotone=FluxdepTwoTonePick(params=two.params, mask=two.mask) if two is not None else None,
+        region_mask=region,
+    )
+
+
+class SessionService:
+    """Read and save the published work, with no Project or source-file I/O."""
+
+    def __init__(self, state: FluxDepState) -> None:
+        """Bind v3 persistence to the State owner."""
+        self._state = state
+        self._loaded_tail = FluxdepSession(spectrums={})
+
+    def open(self, filepath: str) -> None:
+        """Replace analysis work after v3 decoding and projection succeed.
+
+        Owner-thread only. Read errors propagate without replacing any state.
+        Preserve any stored search metadata without running Search or its form.
+        """
+        self._state.assert_owner_thread()
+        data = load_fluxdep_session(filepath)
+        entries = {name: _entry_from_file(name, scan) for name, scan in data.spectrums.items()}
+        distance = data.min_distance
+        selection = SelectionState(min_distance=distance or 0.0, published=distance is not None)
+        self._state.replace_session(entries, selection)
+        self._loaded_tail = replace(data, spectrums={})
+
+    def save(self, filepath: str, *, replace_existing: bool) -> str:
+        """Atomically save the published work to filepath; do not read Project.
+
+        The parent directory must exist. An existing destination raises
+        FileExistsError unless replace_existing is True. On failure leave the
+        destination and the current work unchanged.
+        """
+        self._state.assert_owner_thread()
+        selection = self._state.selection
+        snapshot = replace(
+            self._loaded_tail,
+            spectrums={name: _entry_to_file(entry) for name, entry in self._state.spectrums.items()},
+            min_distance=selection.min_distance if selection.published else None,
+        )
+        save_fluxdep_session(filepath, snapshot, replace=replace_existing)
+        return filepath

@@ -73,6 +73,8 @@ class SelectionService:
         without alignment raise FailedPreconditionError (spectrum_not_aligned).
         """
         self._require_aligned_points()
+        if (issue := self._state.filter_grid_issue) is not None:
+            raise FailedPreconditionError(issue, reason_code="unusable_spectrum")
         spectrums = tuple(
             CrossSelectionSpectrum(
                 name=entry.name,

@@ -2,7 +2,7 @@
 
   ┌───────────────────────────────────────────────────────────────┐
   │ Entry: entry / component             Project… Add spectrum…   │
-  │                                      Restore… Export spectra… │
+  │                                               Open… Save…     │
   ├───────────────────────────────────────────────────────────────┤
   │ [Spectra] [Fit]                                               │
   │ Spectrum [ a ▾ ] [Remove]   [1 Align ✓] → [2 Sample]           │
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
@@ -32,6 +33,7 @@ from qtpy.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
+    QFileDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -46,7 +48,6 @@ from qtpy.QtWidgets import (
 )
 
 from zcu_tools.gui.app.analysis_project import spectrum_display_name
-from zcu_tools.gui.app.analysis_project.entry import require_target
 from zcu_tools.gui.app.fluxdep.controller import Controller, SpectrumRow
 from zcu_tools.gui.app.fluxdep.event_bus import (
     ActiveSpectrumChangedPayload,
@@ -54,6 +55,7 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     InteractiveChangedPayload,
     ProjectChangedPayload,
     SelectionChangedPayload,
+    SessionOpenedPayload,
     SpectrumAddedPayload,
     SpectrumChangedPayload,
     SpectrumRemovedPayload,
@@ -75,6 +77,7 @@ from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import ResultPreviewWidget
 from zcu_tools.gui.app.fluxdep.ui.stage_bar import StageBar, stage_status
 from zcu_tools.gui.event_bus import EventSubscriptions
+from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.widgets.dialog_presenter import (
@@ -159,6 +162,7 @@ class MainWindow(QMainWindow):
         )
         self._dialogs = dialog_presenter or QtDialogPresenter()
         self._project_dialog: EntryDialog | None = None
+        self._session_dialog: QFileDialog | None = None
         self._load_location: LoadLocation | None = None
         self._last_load_type: SpecType = "TwoTone"
         self._close_requested = False
@@ -183,7 +187,7 @@ class MainWindow(QMainWindow):
         self._subscribe_events()
         self._refresh_project()
         self._refresh_spectrum_choices()
-        self._rebuild_editor(open_picker=True)
+        self._rebuild_editor(open_picker=self._ctrl.session_path is None)
 
     def deleteLater(self) -> None:
         """Retire view callbacks before direct Qt deletion, without domain shutdown."""
@@ -229,13 +233,13 @@ class MainWindow(QMainWindow):
         self._add_spectrum = self._command_button(
             "fluxdep.spectrum.add", "Add spectrum…", self._on_load_clicked
         )
-        self._restore_spectra = self._command_button(
-            "fluxdep.spectra.restore", "Restore…", self._on_reload_clicked
+        self._open_button = self._command_button(
+            "fluxdep.session.open", "Open…", self._on_open_clicked
         )
-        self._export_spectra = self._command_button(
-            "fluxdep.spectra.export", "Export spectra…", self._on_export_clicked
+        self._save_button = self._command_button(
+            "fluxdep.session.save", "Save…", self._on_save_clicked
         )
-        for button in (self._add_spectrum, self._restore_spectra, self._export_spectra):
+        for button in (self._add_spectrum, self._open_button, self._save_button):
             bar.addWidget(button)
         return bar
 
@@ -295,6 +299,10 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(row)
+        self._grid_notice = QLabel()
+        self._grid_notice.setObjectName("fluxdep.spectrum.grid_notice")
+        self._grid_notice.setWordWrap(True)
+        layout.addWidget(self._grid_notice)
         layout.addWidget(self._editor_stack, stretch=1)
         return page
 
@@ -303,6 +311,7 @@ class MainWindow(QMainWindow):
         subs = EventSubscriptions()
         self._event_scope.add_cleanup(subs.unsubscribe_all)
         callback = self._event_scope.callback
+        subs.subscribe(bus, SessionOpenedPayload, callback(self._on_session_opened))
         subs.subscribe(bus, SpectrumAddedPayload, callback(self._on_spectrum_added))
         subs.subscribe(bus, SpectrumRemovedPayload, callback(self._on_spectrum_removed))
         subs.subscribe(bus, SpectrumChangedPayload, callback(self._on_spectrum_changed))
@@ -342,6 +351,20 @@ class MainWindow(QMainWindow):
 
     def _on_selection_changed(self, _payload: SelectionChangedPayload) -> None:
         self._refresh_spectrum_choices()
+
+    def _on_session_opened(self, _payload: SessionOpenedPayload) -> None:
+        self._clear_editor()
+        self._picker_viewports.clear()
+        self._twotone_views.clear()
+        self._show_spectra_page()
+        if self._analyze_panel is not None:
+            self._analyze_panel.dispose()
+            self._fit_layout.removeWidget(self._analyze_panel)
+            self._analyze_panel.deleteLater()
+            self._analyze_panel = None
+        self._refresh_spectrum_choices()
+        self._rebuild_editor()
+        self.statusBar().showMessage(f"Opened {self._ctrl.session_path}")
 
     def _on_spectrum_added(self, _payload: SpectrumAddedPayload) -> None:
         self._refresh_spectrum_choices()
@@ -491,7 +514,7 @@ class MainWindow(QMainWindow):
         self._clear_editor()
         name = self._ctrl.state.active_spectrum
         if name is not None:
-            if open_picker:
+            if open_picker and self._ctrl.state.get_spectrum(name).picker_grid_issue is None:
                 self._mount_stage(name, "align")
             elif (active := self._ctrl.interactive.inspect(name)) is not None:
                 if not isinstance(active.context, CrossSelectionContext):
@@ -535,10 +558,13 @@ class MainWindow(QMainWindow):
                 lambda checked: self._ctrl.set_flux_jump(name, flux_jump=checked)
             )
             self._show_flux_jump(widget, name)
-        elif isinstance(context, OneTonePickContext):
-            widget = OneToneWidget(context)
         else:
-            widget = FindPointsWidget(context)
+            entry = self._ctrl.state.get_spectrum(context.spectrum_name)
+            widget = (
+                OneToneWidget(context, saved_points=entry.restored_points)
+                if isinstance(context, OneTonePickContext)
+                else FindPointsWidget(context, saved_points=entry.restored_points)
+            )
         self._mount(widget)
         active = self._ctrl.interactive.inspect(context.spectrum_name)
         if active is None or active.context is not context:
@@ -564,7 +590,7 @@ class MainWindow(QMainWindow):
         self._remove_button.setEnabled(
             not busy and self._ctrl.state.active_spectrum is not None
         )
-        for button in (self._add_spectrum, self._restore_spectra, self._export_spectra):
+        for button in (self._add_spectrum, self._open_button, self._save_button):
             button.setEnabled(not busy)
 
     def _refresh_stage_bar(self) -> None:
@@ -573,29 +599,34 @@ class MainWindow(QMainWindow):
         name = self._ctrl.state.active_spectrum
         self._stage_bar.setVisible(name is not None)
         if name is None:
+            self._grid_notice.hide()
             return
         entry = self._ctrl.state.spectrums[name]
+        notice = entry.grid_notice
+        self._grid_notice.setText(notice or "")
+        self._grid_notice.setVisible(notice is not None)
         status = self._ctrl.interactive.page_status(name)
         align = self._ctrl.interactive.page_status(name, page="align")
+        grid_issue = entry.picker_grid_issue
         self._stage_bar.set_status(
             "align",
             stage_status(
                 done=entry.aligned,
-                locked=False,
+                locked=grid_issue is not None,
                 computing=False,
                 unpublished=align.unpublished_reason is not None,
             ),
-            reason=align.unpublished_reason,
+            reason=grid_issue or align.unpublished_reason,
         )
         self._stage_bar.set_status(
             "sample",
             stage_status(
                 done=entry.points_completed,
-                locked=False,
+                locked=grid_issue is not None,
                 computing=status.computing,
                 unpublished=status.unpublished_reason is not None,
             ),
-            reason=status.unpublished_reason,
+            reason=grid_issue or status.unpublished_reason,
         )
         self._stage_bar.set_current(self._editor_stage)
 
@@ -687,30 +718,15 @@ class MainWindow(QMainWindow):
         self._load_dialog = dialog
         dialog.open()
 
-    def _on_reload_clicked(self) -> None:
-        """Restore a processed spectrums.hdf5 (aligned + selected spectra)."""
-        from qtpy.QtWidgets import QFileDialog
+    def _on_open_clicked(self) -> None:
+        self._choose_session_path("Open", self._open_path)
 
-        from .paths import processed_spectrum_dir
-
-        filepath, _ = QFileDialog.getOpenFileName(
-            self,
-            "Load spectrums.hdf5",
-            processed_spectrum_dir(self._ctrl.state.project),
-            filter="HDF5 (*.hdf5 *.h5);;All files (*)",
-            options=QFileDialog.Option.DontUseNativeDialog,
-        )
-        if not filepath:
-            return
+    def _open_path(self, filepath: str) -> None:
         try:
-            names = self._ctrl.load_processed_spectrums(filepath)
-        except Exception as exc:
-            logger.exception("load_processed_spectrums failed")
-            self._show_io_error("Restore", filepath, exc)
-            return
-        if names:
-            self._ctrl.set_active_spectrum(names[0])
-        self._show_spectra_page()
+            self._ctrl.open_session(filepath)
+        except (OSError, ValueError) as exc:
+            logger.exception("open session failed")
+            self._show_io_error("Open", filepath, exc)
 
     def _on_remove_clicked(self) -> None:
         name = self._ctrl.state.active_spectrum
@@ -754,37 +770,56 @@ class MainWindow(QMainWindow):
         )
         dialog.open()
 
-    def _on_export_clicked(self) -> None:
-        from .export_dialog import ExportSpectrumsDialog
+    def _on_save_clicked(self) -> None:
+        self._choose_session_path("Save", self._save_path)
 
-        # The default path comes from the project's result dir (set via Project…);
-        # the dialog only confirms / overrides the path.
-        try:
-            project = require_target(self._ctrl.state.project)
-        except RuntimeError as error:
-            self._show_error("Export", str(error))
-            return
-        dialog = ExportSpectrumsDialog(
-            result_path=str(project.resource.result_path), parent=self
-        )
+    def _choose_session_path(self, action: Literal["Open", "Save"], selected: Callable[[str], None]) -> None:
+        saving = action == "Save"
+        dialog = QFileDialog(self, f"{action} Fluxdep session")
+        dialog.setOption(QFileDialog.Option.DontUseNativeDialog)
+        dialog.setOption(QFileDialog.Option.DontConfirmOverwrite)
+        dialog.setNameFilters(["HDF5 (*.hdf5 *.h5)", "All files (*)"])
+        dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave if saving else QFileDialog.AcceptMode.AcceptOpen)
+        dialog.setFileMode(QFileDialog.FileMode.AnyFile if saving else QFileDialog.FileMode.ExistingFile)
+        if previous := self._ctrl.session_path:
+            dialog.setDirectory(str(Path(previous).parent))
+            dialog.selectFile(Path(previous).name)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        scope = LifetimeScope(dialog)
+        self._event_scope.add_cleanup(scope.close)
 
-        def _on_accepted() -> None:
-            path = dialog.export_path()
-            if path is None:
-                return
-            try:
-                resolved = self._ctrl.export_spectrums(filepath=path, mode="w")
-                self._show_info("Exported", f"Wrote {resolved}")
-            except Exception as exc:
-                logger.exception("export failed")
-                self._show_io_error("Export", path, exc)
+        def finished(result: int) -> None:
+            paths = dialog.selectedFiles()
+            self._session_dialog = None
+            scope.close()
+            if result == QDialog.DialogCode.Accepted:
+                (path,) = paths
+                selected(path)
 
-        dialog.accepted.connect(_on_accepted)
-        # Hold a reference so open()'s immediate return doesn't let the dialog be GC'd.
-        self._export_dialog = dialog
-        dialog.finished.connect(lambda _result=0: setattr(self, "_export_dialog", None))
+        scope.connect(dialog.finished, finished)
+        self._session_dialog = dialog
         dialog.open()
+
+    def _save_path(self, filepath: str, *, replace: bool = False) -> None:
+        try:
+            saved = self._ctrl.save_session(filepath, replace=replace)
+        except FileExistsError:
+            self._dialogs.destructive_confirm(
+                self,
+                DestructiveConfirmation(
+                    title="Replace session?",
+                    message=f"Replace the existing file?\n{filepath}",
+                    action_text="Replace",
+                ),
+                on_decision=self._event_scope.callback(
+                    lambda confirmed: self._save_path(filepath, replace=True) if confirmed else None
+                ),
+            )
+        except (OSError, ValueError, FailedPreconditionError) as exc:
+            logger.exception("save session failed")
+            self._show_io_error("Save", filepath, exc)
+        else:
+            self.statusBar().showMessage(f"Saved {saved}")
 
     # --- dialogs ---------------------------------------------------------
 
@@ -794,15 +829,11 @@ class MainWindow(QMainWindow):
         QMessageBox.critical(self, title, message)
 
     def _show_io_error(self, action: str, filepath: str, exc: Exception) -> None:
-        """Show a friendly message for a file IO failure (load / restore / export)."""
+        """Show a friendly message for a file I/O failure."""
         from .error_messages import friendly_io_message
 
         self._show_error(f"{action} failed", friendly_io_message(action, filepath, exc))
 
-    def _show_info(self, title: str, message: str) -> None:
-        from qtpy.QtWidgets import QMessageBox
-
-        QMessageBox.information(self, title, message)
 
     # --- close path --------------------------------------------------------
 
