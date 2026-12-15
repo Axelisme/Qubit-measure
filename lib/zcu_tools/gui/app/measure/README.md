@@ -421,8 +421,7 @@ RunInputs 固定 admission 的 DocumentSetCapture，RunPaneState 隨 result 保�
 `stop_requested` 表示前端在這次 Run 發出過 Stop 或成功的 selector cancel，包含只取消子層。
 Core 自己設 stop 不改這個欄位。Snapshot 與 wire 的 result_state 交付同一 bool。
 New Run 或非 acquisition replacement 重設為 False。
-Core 正常回傳就發布 record，GUI 顯示 finished，operation handle 也回 finished。
-Stop、root 與子孫 scope 的取消都不改這個 terminal。
+Core 正常回傳就發布 record。收尾畫圖、排存檔路徑或寫入 acquired 失敗時，Run 標 failed，但資料留在分頁，可 Analyze 和 Save。Stop 與 root 或子孫 scope 的取消不決定終局。
 Core 拋錯就標 failed、不發布 record，Stop 後的錯誤也顯示原訊息。
 RunMetadata.completion 的 stopped 表示 core 回傳前前端發出過停止請求，不判定資料是否完整。
 晚開 FIT、interactive factory、Post 與 WB 讀這份 result source，不讀後來的 tab binding。
@@ -432,7 +431,7 @@ Load 接受任意位置的檔案，不讀 live point，也不依 entry 身分選
 Run／Load 的輸出預覽與 Save 共用 `SaveService.plan_layout`，依目前 roots、記錄的 entry／point 與 adapter stem 計畫 paths。
 正常 Load 後立即有預覽，Analyze／PostAnalyze 後也有預覽，不要求 storage，狀態仍為 Not saved。
 Metadata 缺 native schema 必填 key 時只有 artifact/member declarations，沒有輸出預覽。
-預覽只隔離 `MetadataFieldError`，保留 Load 的原始內容；Save 仍完整驗證 metadata。
+Load 預覽只隔離 `MetadataFieldError`，保留原始內容。Run 的路徑規劃失敗時，輸出留待 Save 重新規劃。Save 仍完整驗證 metadata。
 缺 entry 名稱使用 unnamed_entry。Point 為 null 的 global 或歷史結果將圖片副本放在 entry 層 figures/，不建立 unnamed_point。Save report 發布實際 paths、成功與失敗。
 Load 不新增 Run token 或量測歷史。
 純計算來源為 None，不回退到 session；新 Run 與 clear 清除舊來源。Analyze／Post-analyze 不攜帶 predictor。Predictor 是獨立查詢工具，不自動參與實驗。

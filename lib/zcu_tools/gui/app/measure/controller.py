@@ -468,10 +468,9 @@ class Controller:
     def _on_run_finished(self, payload: RunFinishedPayload) -> None:
         if payload.outcome == "failed":
             self._notify("error", "Run failed", payload.error_message or "Run failed")
-            return
         tab_id = payload.tab_id
         if (
-            payload.outcome == "cancelled"
+            payload.outcome != "finished"
             and self._state.get_tab(tab_id).run.result is None
         ):
             return

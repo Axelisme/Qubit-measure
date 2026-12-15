@@ -29,8 +29,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "Wait for a known operation with the fixed wait(op) tool. MCP translates "
             "the exposed op handle to a GUI-local operation_id. Unknown or evicted "
             "ids fail; terminal failure and Stop feedback are returned as data. "
-            "Run core return is finished even after root or descendant Stop; "
-            "result_state.stop_requested records accepted requests.",
+            "A failed Run can still retain its data. Read result_state.available "
+            "for availability and result_state.stop_requested for accepted stops.",
             (
                 required_integer(
                     "operation_id", "GUI-local operation id mapped from an MCP handle"

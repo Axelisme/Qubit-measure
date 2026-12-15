@@ -170,8 +170,9 @@ finally 與 executor drain 後才交終局。原 owner terminal delivery 才釋�
 與 RUN lease，維持 [[0066]] 的 settlement。狀態仍以公開 reads／polling 觀察，
 此變更不承諾 native lifecycle push 或 subscribe。
 
-GUI 單次 Run 的 core 正常返回時，MCP wait／RPC operation.await 回 finished，
-不因停止 root 或子孫而改 cancelled。Core 拋錯仍為 failed。停止事實另由
+GUI 單次 Run 不因停止 root 或子孫而回 cancelled。Core 正常返回但收尾失敗時，
+MCP wait／RPC operation.await 回 failed，帶與 GUI 相同的原因及 Save 提示。
+資料是否保留讀 `tab.snapshot.result_state.available`。Core 拋錯仍為 failed。停止事實另由
 stop_requested 與存檔 completion stopped 表達。2026-11-01，使用者以
 「6b 其餘採用建議」選擇此規則。Workflow root Stop 的 ScriptCancelled
 與 terminal cancelled 仍依 [[0062]]，不與 GUI 單次 Run 混用。
