@@ -17,7 +17,7 @@ basis:
 
 2026-10-29，使用者選擇由 host 取數層用 herald 讀出篩選 shot，不做 FPGA 即時判斷或回饋重置。當時決定比照 `mux/*` 另開 `heralding/*`，先做單 qubit 的 pulse readout，再做 Mux。單 qubit 只看自己的 herald，雙 qubit 則要求所有參與者通過。
 
-2026-11-20 [Herald reset 與逐 shot 遮罩的裁定](2026-11-20-herald-reset-shot-masks.md)改把單類篩選放進既有實驗的 reset 欄位。同次也改了[普通平均的分母與接受率不另存的取捨](2026-11-20-herald-reset-shot-masks.md#平均公式)，因此不能把下文的 `pass_fraction` 存欄位當成現行設計。Host 後選和不做 active reset 仍成立。現行取數分工見 [ADR-0093 的 reset、平均與接受率](../adr/0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)及[保留獨立 heralded 實驗的條件](../adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)。
+2026-11-20 [Herald reset 與逐 shot 遮罩的裁定](2026-11-20-herald-reset-shot-masks.md)改把單類篩選放進既有實驗的 reset 欄位。同次也改了[普通平均的分母與接受率不另存的取捨](2026-11-20-herald-reset-shot-masks.md#為什麼每一層都收到同一張遮罩)，因此不能把下文的 `pass_fraction` 存欄位當成現行設計。Host 後選和不做 active reset 仍成立。現行取數分工見 [ADR-0093 的 reset、平均與接受率](../adr/0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)及[保留獨立 heralded 實驗的條件](../adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)。
 
 ## 為什麼需要 herald
 
