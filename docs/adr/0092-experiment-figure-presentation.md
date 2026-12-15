@@ -12,13 +12,13 @@ status: accepted
 
 ## Results browser 唯讀檢視
 
-**規則。** Results browser 是 Measure 選單開啟的獨立視窗。它與 `results.list` 唯讀索引 `Database/<entry>/runs/` 的原生結果，身分、角色和開始時間只取自 `data.h5` 的 metadata。只存圖或分析的 run 仍可瀏覽，缺少的身分或時間留空，不以 ledger 或現行 catalog 補齊。清單可用 run 目錄名定位檔案，但不把它當 Run ID。這是唯讀檢視入口，不要求歷史 cfg 符合目前 schema。按 Open 才由現行 catalog 解析 adapter，將索引確認的確切 `data.h5` 交給既有 Load admission；不改 Save、直接 Load 或它們的驗證，也不授權 GUI 探測 adapter 的 live cfg 或 Result。依賴沿用 `.importlinter` C8，frontend 依賴 experiment 再依賴能力模組，以及 C9，頂層 package 不互相形成循環。
+**規則。** Results browser 是 Measure 選單開啟的獨立視窗。它與 `results.list` 唯讀索引 `Database/<entry>/runs/` 的原生結果，身分、角色和開始時間只取自 `data.h5` 的 metadata。只存圖或分析的 run 仍可瀏覽，缺少的身分或時間留空，不以 ledger 或現行 catalog 補齊。清單的 Entry 與 run 目錄名提供檔案位置，不是歷史身分，也不當作 Run ID。這是唯讀檢視入口，不要求歷史 cfg 符合目前 schema。按 Open 才由現行 catalog 解析 adapter，將索引確認的確切 `data.h5` 交給既有 Load admission；不改 Save、直接 Load 或它們的驗證，也不授權 GUI 探測 adapter 的 live cfg 或 Result。依賴沿用 `.importlinter` C8，frontend 依賴 experiment 再依賴能力模組，以及 C9，頂層 package 不互相形成循環。
 
 **依據。** 使用者 2026-10-23 選獨立視窗以取得足夠空間，2026-10-24 裁定檔案仍可在原實驗已刪除或 cfg 已過時時瀏覽。使用者 2026-12-15 裁定移除 ledger fallback，索引也不再綁定 `result`。Ledger 仍可供人直接讀檔，見 [ADR-0091](0091-records-ledger.md)〈Ledger 只作紀錄〉。此次 RPC 只撤 `registered`，保留其餘欄位；改作「有 Run ID」會與原欄位重複，固定為 false 又只為相容留下無用欄位。也不為僅有圖或分析的 run 另寫身分，以免為瀏覽改長期保存格式。RPC 欄位見 [Measure remote〈Saved results〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#saved-results)。
 
 **規則。** 首次開窗背景掃描，逐 Database entry 交付；隱藏再開沿用索引，RPC 每次完整掃描。掃描不是 operation，不單獨觸發關窗確認。索引把設定的 Database 根固定到同一個實體目錄，允許目錄連結；根改指或不再是目錄時拒用舊索引，不自動重掃。固定目錄不代表凍結檔案，也不允許越過索引的讀取範圍。
 
-**依據。** 使用者 2026-11-18 裁定背景索引，避免首次開窗等掃完，又不必維護跨次啟動的快取；2026-11-19 覆核掃描不算 operation 的關窗邊界。使用者 2026-12-02 裁定索引不因連結改指而換來源；可以接受資料不完整。Windows junction 是適用的目錄連結，Windows 實機驗證留給使用者。見[開窗與背景索引](../discussions/2026-11-18-results-browser-open-speed.md)及[連結資料根](../discussions/2026-12-02-results-browser-linked-data-roots.md)。[Measure services〈Results index〉](../../lib/zcu_tools/gui/app/measure/services/README.md#results-index)說明範圍重驗、取消與壞檔隔離；[Results details](../../lib/zcu_tools/gui/app/measure/ui/results_details.py)說明如何分開顯示已存摘要與 parameters。
+**依據。** 使用者 2026-11-18 裁定背景索引，避免首次開窗等掃完，又不必維護跨次啟動的快取；2026-11-19 覆核掃描不算 operation 的關窗邊界。使用者 2026-12-02 裁定索引不因連結改指而換來源；可以接受資料不完整。Windows junction 是適用的目錄連結，Windows 實機驗證留給使用者。見[開窗與背景索引](../discussions/2026-11-18-results-browser-open-speed.md)及[當初的雙根方案及仍適用的改指保護](../discussions/2026-12-02-results-browser-linked-data-roots.md)。[Measure services〈Results index〉](../../lib/zcu_tools/gui/app/measure/services/README.md#results-index)說明範圍重驗、取消與壞檔隔離；[Results details](../../lib/zcu_tools/gui/app/measure/ui/results_details.py)說明如何分開顯示已存摘要與 parameters。
 
 ## 繪圖與限制
 
@@ -30,7 +30,7 @@ status: accepted
 
 **規則。** 操作員懂物理，但不必讀實作才能從表單、guide、liveplot 和分析圖理解實驗與判讀結果。圖放物理量、模型和判讀所需的事實。圖可列分析已回傳的品質值及估計失敗，不替操作員判定是否該寫回。Adapter 將預選與理由放在 Writeback review。Analyze 的採集摘要由 GUI 和 MCP 共用。Run 或載入的歷史來源在實驗 tab 的 tooltip 顯示，不必先 Analyze，也不借目前 Entry／Point 補資料。
 
-**依據。** 使用者 2026-11-20 裁定 R0–R9，2026-11-22 裁定共用摘要，2026-11-23 裁定圖上事實與建議分開，2026-12-06 裁定把已提交來源放在 tab 的 tooltip。見[當初的呈現取捨](../discussions/2026-11-22-presentation-rules.md)、[共用摘要](../discussions/2026-11-22-shared-presentation-facts.md)、[事實與建議](../discussions/2026-11-23-inverted-error-bars-and-figure-facts.md)與[來源 tooltip](../discussions/2026-12-06-measure-tab-source-tooltip.md)。[實驗呈現指南](../../zcu_lab/v2/figure-style.md)寫單位、線型、文字與圖例等編寫細則；其中一維連續掃描在沒有擬合曲線時才連量測點，見[量測點何時連線](../discussions/2026-11-22-data-point-lines.md)。顯示不改保存單位。
+**依據。** 使用者 2026-11-20 裁定 R0–R9，2026-11-22 裁定共用摘要，2026-11-23 裁定圖上事實與建議分開，2026-12-06 裁定把已提交來源放在 tab 的 tooltip。見[當初的呈現取捨，頻譜例外見後記](../discussions/2026-11-22-presentation-rules.md)、[共用摘要](../discussions/2026-11-22-shared-presentation-facts.md)、[事實與建議](../discussions/2026-11-23-inverted-error-bars-and-figure-facts.md)與[來源 tooltip](../discussions/2026-12-06-measure-tab-source-tooltip.md)。[實驗呈現指南](../../zcu_lab/v2/figure-style.md)寫單位、線型、文字與圖例等編寫細則；其中一維連續掃描在沒有擬合曲線時才連量測點，見[量測點何時連線](../discussions/2026-11-22-data-point-lines.md)。顯示不改保存單位。
 
 #### 能推導的誤差棒都畫
 
@@ -74,7 +74,7 @@ Workflow 的每次 operation 呼叫有自己的 Plots，與 workflow 圖共用 h
 
 | 政策 | 分工與理由 |
 | --- | --- |
-| G1 一般圖與 liveplot | GUI 在操作完成後呈現一般圖，live 圖執行中就呈現。作者不寫前端分支；圖的更新接縫見[繪圖與限制](#繪圖與限制)。 |
+| G1 一般圖與 liveplot | GUI 在 Plots 收尾時呈現尚未顯示的一般圖，live 圖執行中就呈現。呈現不表示操作已成功。作者不寫前端分支；圖的更新接縫見[繪圖與限制](#繪圖與限制)。 |
 | G2 圖形生命週期 | 停止 producer、最後刷新與 release 分開。Release 不銷毀使用者保留的原生 Figure，操作員還能重畫或存檔。見 [Plots 的完成與保留](../../lib/zcu_tools/plotting/README.md#完成與保留)。 |
 | G3 名稱與接管 | 一個操作內一名一圖，不從另一個仍存活的 owner 偷移 canvas。另一 host 可呈現已 release 的 Figure，這不等於把它登記為另一操作的產物。另一操作需要新產物時，從資料重畫。[Plots 的具名 Figure](../../lib/zcu_tools/plotting/README.md#具名-figure)說明重複登記與接管。 |
 | G4 多圖保存 | 保存處理整組分析圖，不依目前選圖；截圖才看選圖。逐圖記錄是否曾成功保存。Identity 用來將完成紀錄對應回原產物，不是內容 dirty 版本。改 artist、視圖或目的地不清除成功紀錄。部分失敗不承諾跨檔原子保存；Labber 每次產生新檔，失敗保留上次成功連結。命名與重存見 [ADR-0063](0063-persistence-ownership.md)〈Run 輸出位置與 writer 權責〉。 |

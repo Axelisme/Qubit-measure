@@ -22,13 +22,13 @@ status: accepted
 
 **依據。** 使用者 2026-10-29 裁定，見[分類校準放進 cfg 的理由](../discussions/2026-10-29-readout-classifier.md)。校準隨 readout 保留，不需要另一份實驗儲存。是否需要在取用時比對校準設定還不確定，使用者選擇先不做。各分類器的局部類別軸是 agent 選擇，使用者 2026-11-18 過目但未裁定；這不影響 [ADR-0093](0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)的取數軸分工。型別、矩陣方向與 IQ 座標見 [cfg_model](../../lib/zcu_tools/cfg_model/README.md)，按 ADC 取校準和分類邊界見 [Program readout](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration)。[Measure writeback〈Complete module proposals〉](../../lib/zcu_tools/gui/app/measure/writeback/README.md#complete-module-proposals)擁有現行 GE proposal 的合併與順序。早期討論的取數設計與兩次 Apply 的說法不適用。
 
-**規則。** `analysis.singleshot` 負責 GE 的 confusion 與 population correction 數值，lab 決定分析選項、圖和寫回的校準提案。對 Raman／STIRAP，Run 要求指定 ADC 的 centroid3；Analyze 讀已分類計數，只用合法 saved cfg 的矩陣。無校準或矩陣不可用時仍可報分類比例；不放寬錯型、未知 ADC 或非法 cfg。兩階段都不用模擬真值。奇異矩陣不阻擋校準提案。校正結果以 preparation label 為座標，不是能量態純布居。
+**規則。** `analysis.singleshot` 負責 GE 的 confusion 與 population correction 數值，lab 決定分析選項、圖和寫回的校準提案。對 Raman／STIRAP，Run 要求指定 ADC 的 centroid3；Analyze 讀已分類計數，只用合法 saved cfg 的矩陣。無校準或矩陣不可用時仍可報分類比例；不放寬錯型、未知 ADC 或非法 cfg。兩階段都不用模擬真值。奇異矩陣不阻擋校準提案。校正結果以 preparation label 為座標，不是能量態純布居，也不是 readout fidelity。
 
 **依據。** 使用者 2026-11-23 裁定，見[奇異矩陣視同沒有](../discussions/2026-11-23-singular-matrix-as-absent.md)與[Raman／STIRAP 的 Run 和 Analyze 分界](../discussions/2026-11-23-classified-raman-stirap-analysis.md)。GE 的數值 owner 見 [Analysis 子模組](../../lib/zcu_tools/analysis/README.md#子模組)，lab 的校準提案見 [Readout 分析與 writeback](../../zcu_lab/v2/measure-authoring.md#readout-分析與-writeback)。取數時分類及遮罩見 [ADR-0093〈Shot sums 與 heralding〉](0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)。
 
 ## 原生 QICK projection 的 readout 與 caller 分工
 
-**規則。** 普通 `acquire` 保留原生 IQ 和 QICK projection；呼叫端明填原生 `threshold`／`angle`，並對 ADC 順序、覆蓋範圍與校準是否適用負責。Readout 不翻譯 classifier、不補缺參數，也不在校準不足時自行退回普通 IQ。原生 projection 的 IQ 表示見 [Native acquisition](../../lib/zcu_tools/program/README.md#native-acquisition)；普通 `acquire` 不接 host 分類或 herald 選項。
+**規則。** 普通 `acquire` 保留原生 IQ 和 QICK projection；呼叫端明填原生 `threshold`／`angle`，並對 ADC 順序、覆蓋範圍與校準是否適用負責。Readout 不翻譯 classifier、不補缺參數，也不在校準不足時自行退回普通 IQ。原生 projection 的 IQ 表示見 [Native acquisition](../../lib/zcu_tools/program/README.md#native-acquisition)；普通 `acquire` 不接 host 分類或 herald 選項；原生 threshold 不與 [逐 shot 遮罩](0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)並用。
 
 **依據。** 使用者 2026-10-29 裁定保留等效 IQ，使原有 IQ 分析可以讀 0 到 1 的結果；使用者 2026-10-31 裁定由實驗呼叫端手動傳參。[已被取代的 host 分類設計](../discussions/2026-10-29-readout-classifier.md)不是現行 QICK projection 的契約；10-31 移除沒有 caller 的轉譯 helper，避免模組替實驗選擇通道、參數或退回 IQ，見 Git `dda262afd`。
 
@@ -48,7 +48,7 @@ status: accepted
 
 **規則。** Form 直接編輯平鋪 Readout，通道必填、不推導。Library 只在容器結構改變時升版，不因 module 或 waveform 欄位形狀改變而升版。舊 nested Readout 與 Direct 條目由作者按 library key 重建，不加相容讀取。歷史 Run 的 cfg 不可用時如何保留有效資料，見 [ADR-0063](0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。
 
-**依據。** 使用者 2026-10-15 裁定：改 module 不代表改容器，因此 Readout 的形狀變更沒有升 Library 版。現行容器另因 `gates` 分區改版，見[存檔格式變更歷程](../storage-format-history/2026-12-05-cz-gate-module.md#module-library-21)。Form wrapper 與 waveform 引用見 [Form adapter](../../lib/zcu_tools/gui/form_adapter/README.md)。
+**依據。** 使用者 2026-10-15 裁定：改 module 不等於改容器。Readout 平鋪改了實驗 cfg，沒有改 Library、Parameter、Native 或 ledger 的外層格式。現行容器另因 `gates` 分區改版，見[存檔格式變更歷程](../storage-format-history/2026-12-05-cz-gate-module.md#module-library-21)。Form wrapper 與 waveform 引用見 [Form adapter](../../lib/zcu_tools/gui/form_adapter/README.md)。
 
 ## Shot sums 與 heralding
 
