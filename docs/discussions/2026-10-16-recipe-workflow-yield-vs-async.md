@@ -6,7 +6,7 @@ superseded_by:
   - docs/adr/0075-agent-interface-layers.md
 related:
   - docs/adr/0075-agent-interface-layers.md
-  - docs/adr/0053-owner-scheduler-and-gate-presence.md
+  - docs/adr/retired/0053-owner-scheduler-and-gate-presence.md
   - docs/adr/0062-experiment-workflow.md
   - docs/discussions/2026-10-12-agent-interface-layers.md
 basis:
@@ -44,7 +44,7 @@ basis:
 
 改成有型別的 generator helper 只需改 recipe 框架與 11 個 recipe，和 `await` 一樣可讓每個呼叫各有回傳型別。普通阻塞函式案在 worker thread 直接跑每步，取消丟例外，也能完整標型別，但估計要改兩個 driver、55 處呼叫和約 150 行測試，也回到使用者 2026-10-06 否決的做法：將 workflow 寫成普通函式，把暫停藏在 `env.run` 的阻塞中。使用者當時要求保留 `yield` 控制流程，因此提議撤回。
 
-Async 案估計需改約 4,000 行 driver，讓每個 execution thread 跑 loop 並用 `to_thread` 包阻塞呼叫。它能讓腳本依先到事件選分支，但當時沒有這類需求。停止本就由 driver 和 port 中止當前工作，不交作者處理。以等裝置之際收到 Stop 為例，`asyncio.wait` 能知哪件事先到，不能中斷 `to_thread` 裡已在執行的阻塞硬體呼叫。原有的阻塞做法是讓裝置 `setup_device` 收協作式 `StopSignal`，並讓計時的 `wait_until` 呼叫 `event.wait(remaining)`。當時列的代價之一是必須推翻 ADR-0053。[該 ADR 只說當時不為 GUI scheduler 做 asyncio adapter](../adr/0053-owner-scheduler-and-gate-presence.md#ownerscheduler-port)，並未論及 worker 上的 loop。Repo 當時沒有 asyncio 或 qasync 依賴。
+Async 案估計需改約 4,000 行 driver，讓每個 execution thread 跑 loop 並用 `to_thread` 包阻塞呼叫。它能讓腳本依先到事件選分支，但當時沒有這類需求。停止本就由 driver 和 port 中止當前工作，不交作者處理。以等裝置之際收到 Stop 為例，`asyncio.wait` 能知哪件事先到，不能中斷 `to_thread` 裡已在執行的阻塞硬體呼叫。原有的阻塞做法是讓裝置 `setup_device` 收協作式 `StopSignal`，並讓計時的 `wait_until` 呼叫 `event.wait(remaining)`。當時列的代價之一是必須推翻 ADR-0053。該 ADR 只說當時不為 GUI scheduler 做 asyncio adapter，並未論及 worker 上的 loop；舊條文見 Git `65ce6a2f3`，[退役頁](../adr/retired/0053-owner-scheduler-and-gate-presence.md)列現行去向。Repo 當時沒有 asyncio 或 qasync 依賴。
 
 ## 留下的問題
 
