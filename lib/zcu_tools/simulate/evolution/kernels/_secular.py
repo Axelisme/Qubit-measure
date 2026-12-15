@@ -139,9 +139,7 @@ class SecularBathMap:
 
     def population_step(self, duration_ns: float) -> NDArray[np.float64]:
         """Return a new column-convention population map exp(Q * duration_ns)."""
-        return np.asarray(
-            expm(duration_ns * self.population_generator), dtype=np.float64
-        )
+        return _population_step(self.population_generator, duration_ns)
 
     def split_rates(self, model: SecularModel) -> "SecularSplitRates":
         """Return guard rates for the bath and this model's (possibly shifted) energies.
@@ -227,20 +225,20 @@ class SecularBathMap:
             step.populations, step.decay, _empty_coherence_blocks(), step.transfer_rate
         )
 
-    def lab_step(self, model: SecularModel, half_ns: float) -> "LabBathStep":
-        """Build a read-only phase-free half step for this bath's (possibly shifted) model.
-
-        half_ns is the bath evolution time in ns. Decay includes the model's
-        shift. Coupled blocks replace scalar decay when enabled; no Hamiltonian
-        phase enters either map.
-        """
+    def lab_generator(self, model: SecularModel) -> "LabBathGenerator":
+        """Resolve this physical bath with the possibly shifted model's decay."""
         loss = coherence_decay(model)
-        population = self.population_step(half_ns)
-        decay = np.exp(-half_ns * loss)
-        blocks, rate = _lab_coherence_blocks(self._transfer_layout, loss, half_ns)
-        for array in (population, decay, *blocks):
-            array.setflags(write=False)
-        return LabBathStep(population, decay, blocks, rate)
+        loss.setflags(write=False)
+        return LabBathGenerator(self.population_generator, loss, self._transfer_layout)
+
+    def lab_step(self, model: SecularModel, half_ns: float) -> "LabBathStep":
+        """Build a read-only phase-free half step for the possibly shifted model."""
+        return _lab_step(
+            self.population_generator,
+            coherence_decay(model),
+            self._transfer_layout,
+            half_ns,
+        )
 
     def coherence_step(
         self,
@@ -712,6 +710,51 @@ class LabBathStep(NamedTuple):
         """Select entire segments that cannot omit transfer within 1% of budget."""
         # ADR-0078: omit only if the whole-segment error bound fits 1% of its budget.
         return duration_ns * self.transfer_rate > _TRANSFER_BUDGET_FRACTION * budget
+
+
+def _population_step(generator: NDArray[np.float64], ns: float) -> NDArray[np.float64]:
+    return np.asarray(expm(ns * generator), dtype=np.float64)
+
+
+@dataclass(frozen=True)
+class LabBathGenerator:
+    """Phase-free bath for variable step lengths, with segment shifts resolved.
+
+    Q and the transfer layout are borrowed from SecularBathMap. Loss includes
+    any dephasing shift; no Hamiltonian or initial density enters the maps.
+    """
+
+    population_generator: NDArray[np.float64]
+    loss: NDArray[np.float64]
+    _transfer_layout: _TransferLayout | None
+
+    @property
+    def has_transfer(self) -> bool:
+        return self._transfer_layout is not None
+
+    def scalar_maps(self, ns: float) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return the population and element-wise coherence maps at length ns."""
+        return _population_step(self.population_generator, ns), np.exp(-ns * self.loss)
+
+    def step(self, ns: float) -> LabBathStep:
+        """Build a read-only map; coupled blocks replace decay on their entries."""
+        return _lab_step(
+            self.population_generator, self.loss, self._transfer_layout, ns
+        )
+
+
+def _lab_step(
+    generator: NDArray[np.float64],
+    loss: NDArray[np.float64],
+    layout: _TransferLayout | None,
+    ns: float,
+) -> LabBathStep:
+    population = _population_step(generator, ns)
+    decay = np.exp(-ns * loss)
+    blocks, rate = _lab_coherence_blocks(layout, loss, ns)
+    for array in (population, decay, *blocks):
+        array.setflags(write=False)
+    return LabBathStep(population, decay, blocks, rate)
 
 
 def _empty_coherence_blocks() -> CoherenceBlocks:

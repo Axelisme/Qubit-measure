@@ -266,36 +266,6 @@ def drive_bound(
     return work_plan.fact(key, build)
 
 
-def split_rate(
-    model: SecularModel,
-    port: int,
-    frequency: float,
-    gain: float,
-    work_plan: WorkPlan,
-) -> float:
-    """Resolve the period split bound per model/level/port/signed carrier/gain."""
-    key = FactKey(
-        ("period-split-rate", model.identity, model.level, port, frequency, gain), float
-    )
-
-    def build() -> float:
-        generator, decay = secular_operators(model)
-        gamma = max(float(np.linalg.norm(generator, 2)), float(np.max(decay)))
-        drive = model.drives[port]
-        strength = (
-            2
-            * np.pi
-            * abs(gain)
-            * (
-                np.linalg.norm(drive.in_phase_ghz, 2)
-                + np.linalg.norm(drive.quadrature_ghz, 2)
-            )
-        )
-        return float(gamma * (strength / frequency) ** 2)
-
-    return work_plan.fact(key, build)
-
-
 def packed_segments(
     table: SegmentTable, work_plan: WorkPlan, *, include_flux: bool = False
 ) -> Segments:

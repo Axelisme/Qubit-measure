@@ -1,5 +1,6 @@
 """Constant-tone Hilbert propagators with compact secular Strang stepping."""
 
+from bisect import bisect_left
 from dataclasses import dataclass
 from functools import partial
 from typing import Literal, NamedTuple
@@ -7,18 +8,24 @@ from typing import Literal, NamedTuple
 import numpy as np
 from numba import njit
 from numpy.typing import NDArray
-from scipy.linalg import expm
 
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularModel
-from ..workplan import ResourceHandle, WorkPlan
+from ..workplan import FactKey, ResourceHandle
 from . import _period_sambe
 from ._cf4_grid import coarse_count, finer_count, spectral_width
 from ._cf4_spectral import CF4Nodes, build_nodes, spectral_prefixes
 from ._dop853 import Tolerances, integrate_dense
 from ._period_channel import advance, advance_segments
-from ._secular import secular_operators
-from ._workload_facts import split_rate
+from ._secular import (
+    LabBathGenerator,
+    LabBathStep,
+    SecularSplitRates,
+    cached_secular_bath,
+    coherence_decay,
+    split_lab_bath_step,
+)
+from ._workload_facts import quadrature_norms
 
 MIN_FREQUENCY_GHZ = 0.03
 _MAX_SPLIT_ESTIMATE = 1.0
@@ -57,13 +64,56 @@ class _DensePeriod(NamedTuple):
     coherence_half: NDArray[np.float64]
 
 
+class _ScalarHalfStep(NamedTuple):
+    population: NDArray[np.complex128]
+    coherence: NDArray[np.float64]
+
+
+@dataclass(frozen=True)
+class _PeriodSplitBound:
+    legacy_rate: float
+    transfer_rates: SecularSplitRates
+    drive: float
+    carrier: float
+
+    def subdivisions(self, duration: float, budget: float) -> int:
+        if duration == 0:
+            return 1
+        count = _subdivisions(duration * self.legacy_rate)
+        rates = self.transfer_rates
+        if not rates.transfer or count > _MAX_SUBDIVISIONS:
+            return count
+        period = 1 / self.carrier
+        derivative = 2 * np.pi * self.carrier * self.drive
+
+        def negative_defect(m: int) -> float:
+            step = min(duration, period / m)
+            return (
+                -duration
+                * step**2
+                * rates.transfer_defect(self.drive, derivative, step_ns=step)
+            )
+
+        # The total estimate decreases with m even when the finite-step cap
+        # is active (its contribution then decreases as 1/m rather than 1/m²).
+        if negative_defect(count) >= -budget:
+            return count
+        return (
+            count
+            + 1
+            + bisect_left(
+                range(count + 1, _MAX_SUBDIVISIONS + 1), -budget, key=negative_defect
+            )
+        )
+
+
 @dataclass(frozen=True)
 class PeriodData:
     """Immutable constant-tone trajectory and secular playback arrays.
 
     times/coefficients encode DOP853 dense output or CF4 prefixes; unitary is
-    U(T). generator/decay and their half-period maps implement secular steps.
-    split_rate bounds the required subdivisions. magnus stores the CF4
+    U(T). The bath owner supplies a reusable half-period map and maps at other
+    lengths. split bounds the required subdivisions. magnus stores the CF4
     Hamiltonian (h0, x, y, signed frequency), or None for other builders.
     spectrum holds a Sambe trajectory instead of dense coefficients when used.
     nbytes charges every retained numeric array, excluding Python overhead.
@@ -72,11 +122,9 @@ class PeriodData:
     times: NDArray[np.float64]
     coefficients: NDArray[np.complex128]
     unitary: NDArray[np.complex128]
-    generator: NDArray[np.float64]
-    decay: NDArray[np.float64]
-    population_half: NDArray[np.complex128]
-    coherence_half: NDArray[np.float64]
-    split_rate: float
+    bath: LabBathGenerator
+    half_period: _ScalarHalfStep | LabBathStep
+    split: _PeriodSplitBound
     magnus: (
         tuple[
             NDArray[np.complex128],
@@ -91,21 +139,28 @@ class PeriodData:
 
     @property
     def nbytes(self) -> int:
+        # The transfer layout is shared by the physical source; the bath-step
+        # blocks have their own values for this period and count in the payload.
         return (
             (self.spectrum.nbytes if self.spectrum is not None else 0)
-            + sum(
-                array.nbytes
-                for array in (
-                    self.times,
-                    self.coefficients,
-                    self.unitary,
-                    self.generator,
-                    self.decay,
-                    self.population_half,
-                    self.coherence_half,
-                )
-            )
+            + sum(array.nbytes for array in self.retained_arrays())
             + (sum(a.nbytes for a in self.magnus[:3]) if self.magnus is not None else 0)
+        )
+
+    def retained_arrays(self) -> tuple[NDArray[np.generic], ...]:
+        half = self.half_period
+        maps = (
+            (half.population, half.coherence)
+            if isinstance(half, _ScalarHalfStep)
+            else (half.populations, half.decay, *half.blocks)
+        )
+        return (
+            self.times,
+            self.coefficients,
+            self.unitary,
+            self.bath.population_generator,
+            self.bath.loss,
+            *maps,
         )
 
 
@@ -139,6 +194,42 @@ def _check_budget(budget: float) -> None:
 
 def _subdivisions(estimate: float) -> int:
     return max(1, int(np.ceil(np.sqrt(estimate / _MAX_SPLIT_ESTIMATE))))
+
+
+def _split_bound(
+    model: SecularModel, tone: _Tone, context: KernelContext
+) -> _PeriodSplitBound:
+    port, frequency, gain = tone
+    key = FactKey(
+        ("period-split-bound", model.identity, model.level, port, frequency, gain),
+        _PeriodSplitBound,
+    )
+
+    def build() -> _PeriodSplitBound:
+        bath = cached_secular_bath(context.source, model.level)
+        gamma = max(
+            float(np.linalg.norm(bath.population_generator, 2)),
+            float(np.max(coherence_decay(model))),
+        )
+        norms = quadrature_norms(model, port, context.work_plan)
+        strength = 2 * np.pi * abs(gain) * (norms.in_phase + norms.quadrature)
+        return _PeriodSplitBound(
+            float(gamma * (strength / frequency) ** 2),
+            bath.split_rates(model),
+            2 * strength,
+            abs(frequency),
+        )
+
+    return context.work_plan.fact(key, build)
+
+
+def _scalar_half(bath: LabBathGenerator, ns: float) -> _ScalarHalfStep:
+    population, coherence = bath.scalar_maps(ns)
+    return _ScalarHalfStep(population.astype(complex), coherence)
+
+
+def _half_step(bath: LabBathGenerator, ns: float) -> _ScalarHalfStep | LabBathStep:
+    return bath.step(ns) if bath.has_transfer else _scalar_half(bath, ns)
 
 
 @njit(nogil=True, cache=True)
@@ -316,12 +407,12 @@ def _interpolate_prefixes(prefixes, weights):
 def _build(
     model: SecularModel,
     tone: _Tone,
-    budget: float,
     builder: PeriodBuilder,
+    context: KernelContext,
     *,
-    work_plan: WorkPlan,
     neighbours: _Continuation | None = None,
 ) -> PeriodData:
+    budget = context.budget
     port, frequency, gain = tone
     size = len(model.energies_ghz)
     period = 1 / abs(frequency)
@@ -373,31 +464,28 @@ def _build(
             Tolerances(tolerance, tolerance * 0.01, period / 4, np.inf, 0),
         )
         coefficients = coefficients.reshape(-1, 8, size, size)
-    generator, decay = secular_operators(model)
-    arrays = (
+    bath = cached_secular_bath(context.source, model.level).lab_generator(model)
+    entry = PeriodData(
         times,
         coefficients,
         _unitary(final.reshape(size, size)),
-        generator,
-        decay,
-        expm(generator * period / 2).astype(complex),
-        np.exp(-decay * period / 2),
+        bath,
+        _half_step(bath, period / 2),
+        _split_bound(model, tone, context),
+        magnus,
+        spectrum,
     )
-    for array in arrays:
+    for array in entry.retained_arrays():
         if not np.isfinite(array).all():
             raise RuntimeError("Floquet period preparation produced nonfinite data")
         array.setflags(write=False)
-    return PeriodData(
-        *arrays, split_rate(model, port, frequency, gain, work_plan), magnus, spectrum
-    )
+    return entry
 
 
 def _build_anchor(
     model: SecularModel, tone: _Tone, context: KernelContext, *, carrier_axis: bool
 ) -> PeriodAnchor:
-    period = _build(
-        model, tone, context.budget, PeriodBuilder("cf4"), work_plan=context.work_plan
-    )
+    period = _build(model, tone, PeriodBuilder("cf4"), context)
     if not carrier_axis:
         return PeriodAnchor(period)
     energies = model.energies_ghz - model.energies_ghz[0]
@@ -463,7 +551,7 @@ def _prepare_entry(
     # Repeated keys never reopen a handed-off or released dependency.
     reusable = _dependencies_reusable(dependencies, consumer)
     if not reusable:
-        return _build(model, tone, context.budget, builder, work_plan=context.work_plan)
+        return _build(model, tone, builder, context)
     for _, handle in dependencies:
         if not handle.sealed:
             handle.admit(consumer)
@@ -495,9 +583,8 @@ def _prepare_entry(
         else _build(
             model,
             tone,
-            context.budget,
             builder,
-            work_plan=context.work_plan,
+            context,
             neighbours=_Continuation(neighbours, coarse_nodes),
         )
     )
@@ -668,6 +755,25 @@ def _fundamental(entry: PeriodData, time: float) -> NDArray[np.complex128]:
     return value
 
 
+@njit(nogil=True, cache=True)
+def _advance_grouped(rho, unitaries, half_step, count):
+    for _ in range(count):
+        for unitary in unitaries:
+            rho = split_lab_bath_step(rho, unitary, half_step)
+    return rho
+
+
+def _advance_step(
+    rho: NDArray[np.complex128],
+    unitary: NDArray[np.complex128],
+    half: _ScalarHalfStep | LabBathStep,
+    count: int,
+) -> NDArray[np.complex128]:
+    if isinstance(half, _ScalarHalfStep):
+        return advance(rho, unitary, half.population, half.coherence, count)
+    return _advance_grouped(rho, unitary[None, :, :], half, count)
+
+
 def _subdivided_row(
     entry: PeriodData,
     origin: float,
@@ -686,23 +792,24 @@ def _subdivided_row(
             for start, end in zip(boundaries[:-1], boundaries[1:], strict=True)
         ]
     )
-    population = expm(entry.generator * step / 2).astype(complex)
-    coherence = np.exp(-entry.decay * step / 2)
+    half = _half_step(entry.bath, step / 2)
     count = int(duration // period)
-    result = advance_segments(rho, unitaries, population, coherence, count)
     tail = duration - count * period
     whole = min(int(tail // step), subdivisions - 1)
-    result = advance_segments(result, unitaries[:whole], population, coherence, 1)
+    if isinstance(half, _ScalarHalfStep):
+        result = advance_segments(
+            rho, unitaries, half.population, half.coherence, count
+        )
+        result = advance_segments(
+            result, unitaries[:whole], half.population, half.coherence, 1
+        )
+    else:
+        result = _advance_grouped(rho, unitaries, half, count)
+        result = _advance_grouped(result, unitaries[:whole], half, 1)
     residual = tail - whole * step
     if residual > 0:
         unitary = _fundamental(entry, origin + tail) @ boundaries[whole].conj().T
-        result = advance(
-            result,
-            unitary,
-            expm(entry.generator * residual / 2).astype(complex),
-            np.exp(-entry.decay * residual / 2),
-            1,
-        )
+        result = _advance_step(result, unitary, _half_step(entry.bath, residual / 2), 1)
     return result
 
 
@@ -712,45 +819,42 @@ def _row(
     theta: float,
     duration: float,
     rho: NDArray[np.complex128],
+    budget: float,
 ) -> NDArray[np.complex128]:
     if duration == 0:
         return rho
     period = float(entry.times[-1])
     origin = (theta / (2 * np.pi * frequency)) % period
-    subdivisions = _subdivisions(duration * entry.split_rate)
+    subdivisions = entry.split.subdivisions(duration, budget)
+    half = entry.half_period
+    if isinstance(half, LabBathStep):
+        # A forced or last-resort row can play after the grouped guard fails.
+        subdivisions = min(subdivisions, _MAX_SUBDIVISIONS)
     if subdivisions > 1:
         return _subdivided_row(entry, origin, duration, rho, subdivisions)
-    if entry.magnus is None and entry.spectrum is None:
-        tail = duration - int(duration // period) * period
-        tail_bath = (entry.population_half, entry.coherence_half)
-        if tail > 0:
-            tail_bath = (
-                expm(entry.generator * tail / 2).astype(complex),
-                np.exp(-entry.decay * tail / 2),
-            )
+    count = int(duration // period)
+    tail = duration - count * period
+    if (
+        isinstance(half, _ScalarHalfStep)
+        and entry.magnus is None
+        and entry.spectrum is None
+    ):
+        tail_bath = _scalar_half(entry.bath, tail / 2) if tail > 0 else half
         dense = _DensePeriod(
             entry.times,
             entry.coefficients,
             entry.unitary,
-            entry.population_half,
-            entry.coherence_half,
+            half.population,
+            half.coherence,
         )
         return _dense_row(dense, origin, duration, rho, tail_bath)
     start = _fundamental(entry, origin)
     unitary = start @ entry.unitary @ start.conj().T
-    count = int(duration // period)
-    tail = duration - count * period
-    result = advance(rho, unitary, entry.population_half, entry.coherence_half, count)
+    result = _advance_step(rho, unitary, half, count)
     if tail > 0:
-        end = origin + tail
-        tail_unitary = _fundamental(entry, end)
-        tail_unitary = tail_unitary @ start.conj().T
-        result = advance(
-            result,
-            tail_unitary,
-            expm(entry.generator * tail / 2).astype(complex),
-            np.exp(-entry.decay * tail / 2),
-            1,
+        tail_unitary = _fundamental(entry, origin + tail) @ start.conj().T
+        result = _advance_step(
+            result, tail_unitary, _half_step(entry.bath, tail / 2), 1
         )
     return result
 
@@ -831,16 +935,19 @@ class FloquetPeriodKernel:
         accepted = executable.copy()
         for index in np.flatnonzero(executable):
             row = rows[index]
-            frequency = float(table.tone_frequency_ghz[row, 0])
             model = table.model(context.source, row)
-            estimate = table.duration_ns[row] * split_rate(
-                model,
+            tone = _Tone(
                 int(table.tone_port[row, 0]),
-                frequency,
+                float(table.tone_frequency_ghz[row, 0]),
                 float(table.tone_amplitude[row, 0]),
-                context.work_plan,
             )
-            accepted[index] = estimate <= _MAX_SPLIT_ESTIMATE * _MAX_SUBDIVISIONS**2
+            bound = _split_bound(model, tone, context)
+            duration = float(table.duration_ns[row])
+            accepted[index] = (
+                duration * bound.legacy_rate
+                <= _MAX_SPLIT_ESTIMATE * _MAX_SUBDIVISIONS**2
+                and bound.subdivisions(duration, context.budget) <= _MAX_SUBDIVISIONS
+            )
         return GuardResult(
             accepted, accuracy_failed=executable & ~accepted, precondition=reason
         )
@@ -960,6 +1067,7 @@ class FloquetPeriodKernel:
                 float(table.tone_theta_rad[row, 0]),
                 float(table.duration_ns[row]),
                 states[index],
+                budget,
             )
         if not np.isfinite(states).all():
             raise RuntimeError("Floquet period apply produced nonfinite density")
