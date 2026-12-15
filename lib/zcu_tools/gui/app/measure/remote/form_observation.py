@@ -9,8 +9,18 @@ from pydantic import JsonValue, TypeAdapter
 
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource
-from zcu_tools.gui.form import FormErrors, FormPath, FormPreview, FormWritePath
-from zcu_tools.gui.form_adapter import FieldDiagnostic
+from zcu_tools.gui.form import (
+    FormErrors,
+    FormPath,
+    FormPreview,
+    FormValue,
+    FormWritePath,
+)
+from zcu_tools.gui.form_adapter import (
+    FieldDiagnostic,
+    LogicalFieldObservation,
+    authored_view,
+)
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.session.library_entry import (
     LibraryEntryInvalid,
@@ -18,7 +28,7 @@ from zcu_tools.gui.session.library_entry import (
     WaveformEntryForm,
 )
 
-from .form_description import RecipeFieldObservation, recipe_field_wire
+from .form_description import DraftDescription, draft_description_wire
 from .form_errors import FormError
 from .handlers._wire_values import context_wire_value
 
@@ -44,8 +54,23 @@ class FormObservation(TypedDict):
     diagnostics: NotRequired[list[FieldDiagnosticWire]]
 
 
+class DraftObservation(TypedDict):
+    """Draft slice with absolute logical paths and optional whole-tab diagnostics.
+
+    path identifies the requested subtree; input is its authored JSON, without
+    generated wrappers, or None if absent. values lists ordinary preview
+    leaves and errors lists validation failures within that subtree.
+    """
+
+    path: list[str | int]
+    input: JsonValue
+    values: list[FormWrite]
+    errors: list[FormError]
+    diagnostics: NotRequired[list[FieldDiagnosticWire]]
+
+
 class FieldDiagnosticWire(TypedDict):
-    """Canonical field error/seed facts; name/index identify the original element.
+    """Field error/seed facts; name/index identify the original element.
 
     message is None without a current error; seed_source identifies the original
     expression/key or author formula. seed_status is Open/Reset availability,
@@ -81,8 +106,8 @@ class EditPathHints(TypedDict):
     """Active canonical leaves and selectors for correcting a rejected cfg edit.
 
     editable_paths excludes hidden, fixed and readonly subtrees. selection_paths
-    identifies active option fields; tab.select_recipe_option takes logical
-    paths to select a module rather than replacing the selector with a key.
+    identifies active option fields; use draft.edit with select at a logical path
+    to choose a module rather than replacing the selector with a key.
     """
 
     editable_paths: list[list[str | int]]
@@ -123,79 +148,89 @@ def observe_form(resource: TabFormResource) -> FormObservation:
     return observed
 
 
-def observe_recipe_form(resource: TabFormResource) -> FormObservation:
+def observe_draft(resource: TabFormResource, path: FormWritePath) -> DraftObservation:
+    """Project a logical subtree from the current fixed-source tab draft.
+
+    path uses field names and original integer indexes; () reads the root.
+    Validation/source failures from the field or resource propagate. Missing
+    authored input is null; all row paths stay absolute. No state is changed.
+    """
+    if path:
+        resource.read_recipe_field(path)
+    draft = resource.draft_snapshot()
+    result = draft_read_wire(path, draft.input, draft.values, draft.errors)
+    result["diagnostics"] = diagnostic_rows(draft.diagnostics)
+    return result
+
+
+def draft_read_wire(
+    path: FormWritePath,
+    input: JsonValue,
+    values: Mapping[FormPath, FormValue],
+    errors: FormErrors | None,
+) -> DraftObservation:
+    """Slice logical root input and filter absolute value/error rows by path.
+
+    The caller validates path first. Missing authored input is null; row paths
+    stay absolute. Whole-tab diagnostics are added only by the tab projection.
+    """
+    size = len(path)
+    return {
+        "path": list(path),
+        "input": _authored_at(input, path),
+        "values": [
+            {"path": list(leaf), "value": context_wire_value(value)}
+            for leaf, value in values.items()
+            if leaf[:size] == path
+        ],
+        "errors": [
+            {"path": list(leaf), "message": message}
+            for leaf, message in (errors.messages.items() if errors else ())
+            if leaf[:size] == path
+        ],
+    }
+
+
+def describe_draft(resource: TabFormResource, path: FormWritePath) -> DraftDescription:
+    """Observe one logical field, using the tab's current input and fixed sources.
+
+    () describes the root. Readonly includes ref ancestry, fixed value,
+    fixed selection, and declared readonly. Invalid paths/source/lifetime
+    errors propagate; no capture, lowering or installation occurs.
+    """
+    field = resource.read_recipe_field(path)
+    return project_draft_description(field, authored_view(resource.input, resource.env))
+
+
+def project_draft_description(
+    field: LogicalFieldObservation, input: JsonValue
+) -> DraftDescription:
+    """Encode a logical field and slice its wrapper-free root input.
+
+    Both arguments describe the same owner turn. No evaluation or mutation
+    occurs in this projection.
+    """
+    return draft_description_wire(field, _authored_at(input, field.description.path))
+
+
+def _authored_at(raw: JsonValue, path: FormWritePath) -> JsonValue:
+    for part in path:
+        if isinstance(raw, dict) and isinstance(part, str):
+            raw = raw.get(part)
+        elif isinstance(raw, list) and isinstance(part, int) and 0 <= part < len(raw):
+            raw = raw[part]
+        else:
+            return None
+    return raw
+
+
+def observe_recaptured_form(resource: TabFormResource) -> FormObservation:
     """Project a recaptured draft with logical preview and cfg error paths."""
     return _observation(
-        resource.input.data, resource.recipe_preview(), resource.recipe_ready_errors()
+        authored_view(resource.input, resource.env),
+        resource.recipe_preview(),
+        resource.recipe_ready_errors(),
     )
-
-
-class ElementObservationWire(TypedDict):
-    """One original element with authored input and logical observation paths.
-
-    fields, when requested, contains same-turn logical observations in relative
-    path request order. Each observation carries the owner-captured identity.
-    """
-
-    index: int
-    name: str
-    path: list[str | int]
-    input: dict[str, JsonValue]
-    selections: list[FormWrite]
-    values: list[FormWrite]
-    errors: list[FormError]
-    fields: NotRequired[list[RecipeFieldObservation]]
-
-
-class ElementsObservationWire(TypedDict):
-    """The owner's model-list aggregate and complete Form errors, in one turn."""
-
-    path: list[str | int]
-    elements: list[ElementObservationWire]
-    errors: list[FormError]
-
-
-def observe_elements(
-    resource: TabFormResource,
-    path: FormWritePath,
-    *,
-    fields: tuple[FormWritePath, ...] = (),
-) -> ElementsObservationWire:
-    """Serialize the owner's single aggregate; never assemble per-element reads.
-
-    path is the logical model-list path. All rows retain original indexes,
-    authored input, available preview leaves and directed errors. Reads do not
-    lower cfg, capture sources, mutate state or focus a widget. fields optionally
-    requests nonempty relative logical paths in each element, in request order.
-    Invalid paths propagate owner errors; refs use only fixed captured sources.
-    """
-    observed = resource.read_elements(path, fields=fields)
-    rows: list[ElementObservationWire] = [
-        {
-            "index": item.index,
-            "name": item.name,
-            "path": list(item.path),
-            "input": item.input,
-            "selections": [
-                {"path": list(key), "value": value}
-                for key, value in item.selections.items()
-            ],
-            "values": [
-                {"path": list(key), "value": context_wire_value(value)}
-                for key, value in item.values.items()
-            ],
-            "errors": form_error_rows(item.errors.messages) if item.errors else [],
-        }
-        for item in observed.elements
-    ]
-    if fields:
-        for row, item in zip(rows, observed.elements, strict=True):
-            row["fields"] = [recipe_field_wire(field) for field in item.fields]
-    return {
-        "path": list(observed.path),
-        "elements": rows,
-        "errors": form_error_rows(observed.errors.messages) if observed.errors else [],
-    }
 
 
 def observe_entry(entry: ModuleEntryForm | WaveformEntryForm) -> FormObservation:
@@ -211,17 +246,20 @@ def observe_entry(entry: ModuleEntryForm | WaveformEntryForm) -> FormObservation
     )
 
 
-def entry_invalid_to_remote(exc: LibraryEntryInvalid) -> RemoteError:
-    """Report a rejected entry Form as invalid_params with its field errors.
+def entry_invalid_to_remote(
+    exc: LibraryEntryInvalid, *, spec_paths: bool
+) -> RemoteError:
+    """Report invalid_params with reason form_errors for a rejected entry.
 
-    data.errors lists every {path, message} with the same rows as an
-    observation's errors; reason is form_errors.
+    data.errors lists {path, message} rows. Use spec_paths for submission
+    edits that address the saved Spec, not canonical Form fields.
     """
+    errors = exc.spec_errors if spec_paths else exc.errors
     return RemoteError(
         ErrorCode.INVALID_PARAMS,
         str(exc),
         reason="form_errors",
-        data={"errors": form_error_rows(exc.errors.messages)},
+        data={"errors": form_error_rows(errors.messages)},
     )
 
 

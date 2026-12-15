@@ -37,7 +37,7 @@ class FieldDiagnostic:
     """One canonical field, with current error and original seed provenance.
 
     path includes original list indexes. message is None for no current error.
-    name/index identify the deepest model-list element, or None outside lists.
+    name/index identify the deepest model-list element, or None outside model lists.
     seed_source is an expression, library key, author description, or None.
     seed_status describes Open/Reset, not current validity. uncalibrated is True
     for an authored uncalibrated seed and None when unknown.
@@ -101,7 +101,7 @@ def field_diagnostics(
     messages = errors.messages if errors is not None else {}
     paths = dict.fromkeys((*sources, *input_leaves(input.data), *messages, *metadata))
     state = FormState(input)
-    elements: dict[FormWritePath, dict[int, str]] = {}
+    elements: dict[FormWritePath, dict[int, str] | None] = {}
     rows: list[FieldDiagnostic] = []
     for path in paths:
         if path not in messages:
@@ -117,13 +117,10 @@ def field_diagnostics(
                 continue
             parent = path[:position]
             if parent not in elements:
-                target = state.describe(parent, env).target
-                elements[parent] = (
-                    {item.index: item.name for item in (target.elements or ())}
-                    if target is not None
-                    else {}
-                )
-            index, name = segment, elements[parent].get(segment)
+                elements[parent] = _element_names(state, parent, env)
+            names = elements[parent]
+            if names is not None:
+                index, name = segment, names.get(segment)
         meta = metadata.get(path)
         seed = sources.get(path)
         if seed is None:
@@ -152,3 +149,16 @@ def field_diagnostics(
             )
         )
     return tuple(rows)
+
+
+def _element_names(
+    state: FormState[FormModel], path: FormWritePath, env: FormEnv
+) -> dict[int, str] | None:
+    try:
+        target = state.describe(path, env).target
+    except FormPathError:
+        # Validation can point inside a whole-leaf value, below addressable fields.
+        return None
+    if target is None or target.elements is None:
+        return None
+    return {item.index: item.name for item in target.elements}

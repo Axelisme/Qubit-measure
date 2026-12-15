@@ -16,7 +16,7 @@ from zcu_tools.gui.app.measure.services.form_contracts import (
 )
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource, TabFormSources
 from zcu_tools.gui.form import FormEnv, FormPath, FormPathError, InputConverter, Option
-from zcu_tools.gui.form_adapter import Form
+from zcu_tools.gui.form_adapter import Form, LogicalCommand
 from zcu_tools.resources.context.library import (
     ComponentLibrary,
     LibrarySnapshot,
@@ -180,7 +180,9 @@ def test_inline_command_preserves_invalid_draft_without_capture_or_publication(
 
     for _ in range(2):
         if recipe:
-            assert resource.run_recipe_command(path, "to_inline") is False
+            assert (
+                resource.apply_draft_ops([LogicalCommand(path, "to_inline")]) is False
+            )
         else:
             resource.run_command(path, "to_inline")
 
@@ -299,7 +301,7 @@ def test_recipe_ref_read_is_detached_and_does_not_authorize_descendant_write() -
     from zcu_tools.gui.form_adapter import LogicalEdit, LogicalEditError
 
     with pytest.raises(LogicalEditError) as rejected:
-        resource.edit_recipe_fields(
+        resource.apply_draft_ops(
             [
                 LogicalEdit(("amount",), 2.0),
                 LogicalEdit(("pulse", "freq"), 125.0),
@@ -317,7 +319,6 @@ def test_recipe_copy_and_batch_install_once_without_replacing_base() -> None:
         capture=lambda _aliases: TabFormSources(module_env(100.0)),
         mutation_allowed=lambda: True,
     )
-    assert hasattr(resource, "edit_recipe_fields"), "Missing logical batch command"
     from zcu_tools.gui.form_adapter import LogicalEdit
 
     base = resource.editor_state.base.data
@@ -329,7 +330,7 @@ def test_recipe_copy_and_batch_install_once_without_replacing_base() -> None:
     resource.editor_state.subscribe(lambda: state_notifications.append("changed"))
     assert resource.select_recipe_module(("pulse",), "use_inline") is False
     assert (
-        resource.edit_recipe_fields(
+        resource.apply_draft_ops(
             [
                 LogicalEdit(("amount",), 2.0),
                 LogicalEdit(("pulse", "freq"), {"expr": "125 + 5"}),
@@ -342,7 +343,7 @@ def test_recipe_copy_and_batch_install_once_without_replacing_base() -> None:
     assert resource.editor_state.base.data == base
     assert notifications == ["changed"]
     assert state_notifications == ["changed"]
-    resource.edit_recipe_fields([LogicalEdit(("amount",), {"expr": "1 / 0"})])
+    resource.apply_draft_ops([LogicalEdit(("amount",), {"expr": "1 / 0"})])
     invalid = resource.read_recipe_field(("amount",))
     assert invalid.value_status == "unavailable"
     assert invalid.errors is not None
@@ -462,13 +463,13 @@ def test_recipe_nested_and_extra_selectors_require_explicit_ancestor_copies() ->
     assert child.selector is not None
     assert child.selector.key == "Q1.waveforms.const"
     resource.select_recipe_module(("pulse", "waveform"), "use_inline")
-    resource.edit_recipe_fields([LogicalEdit(("pulse", "waveform", "length"), 0.08)])
+    resource.apply_draft_ops([LogicalEdit(("pulse", "waveform", "length"), 0.08)])
     assert resource.read_recipe_field(("pulse", "waveform", "length")).value == 0.08
     resource.select_recipe_module(
         ("extras", "reference"), "use_library", key="Q1.pulses.pi"
     )
     assert resource.read_recipe_field(("extras", "reference", "freq")).value == 100.0
     resource.select_recipe_module(("extras", "reference"), "use_inline")
-    resource.edit_recipe_fields([LogicalEdit(("extras", "reference", "freq"), 125.0)])
+    resource.apply_draft_ops([LogicalEdit(("extras", "reference", "freq"), 125.0)])
     assert resource.read_recipe_field(("extras", "reference", "freq")).value == 125.0
     assert library.module_spec("Q1.pulses.pi").model_dump() == library_before

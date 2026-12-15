@@ -20,6 +20,15 @@ class Choice(FormModel):
     branch: First | Second = Field(discriminator="kind")
 
 
+def test_input_identity_distinguishes_nested_json_booleans_from_numbers() -> None:
+    original = FormInput(Choice, {"branch": {"kind": "first", "amount": [1]}})
+    number = FormInput(Choice, {"branch": {"kind": "first", "amount": [1.0]}})
+    boolean = FormInput(Choice, {"branch": {"kind": "first", "amount": [True]}})
+
+    assert original.same_as(number)
+    assert not original.same_as(boolean)
+
+
 def test_selection_only_identity_dirty_accept_discard_and_noop() -> None:
     raw: dict[str, JsonValue] = {"branch": {"kind": "first", "amount": 2}}
     env = FormEnv()

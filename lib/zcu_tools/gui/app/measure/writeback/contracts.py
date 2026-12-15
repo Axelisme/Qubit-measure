@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
-from pydantic import JsonValue
-
-from zcu_tools.gui.form import FormWritePath
 from zcu_tools.resources.waveform_assets import ArbAssetUpdateStatus
 
 if TYPE_CHECKING:
+    from zcu_tools.gui.form_adapter import DraftOp
+
     from .service import WritebackDraft
 
 # Shared edit default: leave the proposal unchanged; None replaces its value.
@@ -24,14 +22,26 @@ class WritebackEdit:
 
     session_id is the draft-local item ID. target_name, when given, retargets
     the item. proposed_value, when supplied, replaces a parameter proposal.
-    edits, when given, is one Form write batch for a module item: model-field
-    leaf paths mapped to JSON input values, which may be {"expr": text}.
+    edits, when given, is an ordered atomic batch of value, select or command
+    operations at module Spec paths, without generated Form wrappers.
     """
 
     session_id: str
     target_name: str | None = None
     proposed_value: Any = UNCHANGED
-    edits: Mapping[FormWritePath, JsonValue] | None = None
+    edits: tuple[DraftOp, ...] | None = None
+
+
+@dataclass(frozen=True)
+class WritebackValueDraft:
+    """Detached root proposal for a non-Form item.
+
+    value is the parameter proposal, record object, or bounded arb summary.
+    readonly is true for records and arb assets; only parameters accept edits.
+    """
+
+    value: object
+    readonly: bool
 
 
 type WritebackKind = Literal["parameter", "module", "record", "arb_asset"]

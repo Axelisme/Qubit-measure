@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Mapping, Sequence
 from copy import copy, deepcopy
-from dataclasses import replace
 from types import MappingProxyType, new_class
 from typing import Literal
 
@@ -27,7 +26,16 @@ from zcu_tools.gui.form import (
     preview_tree,
 )
 
-from . import _logical
+from ._logical import (
+    command,
+    logical_errors,
+    logical_paths,
+    prepare_logical_command,
+    prepare_logical_edits,
+    prepare_logical_selection,
+    read_logical_field,
+    select,
+)
 from ._modules import (
     ModuleField,
     ModuleValues,
@@ -44,7 +52,6 @@ from .diagnostics import (
     capture_seed_sources,
     field_diagnostics,
 )
-from .elements import ElementObservation, ElementsObservation
 from .fixed_elements import FixedElements, FixedElementsForm
 from .logical import LogicalEdit, LogicalEditCandidate, LogicalFieldObservation
 
@@ -261,99 +268,11 @@ class Form[C: ConfigBase]:
         not declare element identity.
         """
         self._check_logical_input(input)
-        observation = _logical.read(input, path, env)
-        if issubclass(input.model, FixedElementsForm):
-            # The deepest matching declaration owns a nested fixed-list field.
-            for declaration in sorted(
-                input.model.fixed_elements,
-                key=lambda item: len(item.list_path),
-                reverse=True,
-            ):
-                element = declaration.identify(input.data, path)
-                if element is not None:
-                    return replace(observation, element=element)
-        return observation
-
-    def read_elements(
-        self,
-        input: FormInput[FormModel],
-        path: FormWritePath,
-        env: FormEnv,
-        *,
-        fields: tuple[FormWritePath, ...] = (),
-    ) -> ElementsObservation:
-        """Read every model-list element once from one detached input and capture.
-
-        path is a nonempty logical typed path to an authored model list. Unknown,
-        inactive or non-list targets raise FormPathError preserving the request.
-        Returns authored inputs, logical preview paths and directed errors in
-        original list order, even for invalid or nonparticipating elements.
-        A list inside a ref has no authored rows. No converter, source refresh,
-        materialization, mutation, notification or focus occurs.
-        fields optionally requests nonempty relative logical paths per element.
-        Their observations (including refs and FixedElements identity) use this
-        same detached input/env and preserve request order. Invalid paths raise
-        FormPathError; unavailable values keep their ordinary directed errors.
-        """
-        self._check_logical_input(input)
-        if any(not field for field in fields):
-            raise FormPathError(path, "Element fields must be nonempty relative paths")
-        canonical = _logical.authored_element_path(input, path, env)
-        state = FormState(input)
-        target = state.describe(canonical, env).target
-        if target is None or target.elements is None:
-            raise FormPathError(path, "Aggregate requires a model-list field")
-        preview = state.preview(env)
-        names = None
-        if issubclass(input.model, FixedElementsForm):
-            declaration = next(
-                (
-                    item
-                    for item in input.model.fixed_elements
-                    if item.list_path == canonical
-                ),
-                None,
-            )
-            if declaration is not None:
-                names = declaration.names(input.data)
-        elements: list[ElementObservation] = []
-        selections = self.logical_paths(input, input.selections, env)
-        values = self.logical_paths(input, preview.values, env)
-        errors = self.logical_errors(input, preview.errors, env)
-        for item in target.elements:
-            row_path = (*path, item.index)
-            raw = self._input_at(input.data, item.path)
-            if not isinstance(raw, dict):
-                raise FormPathError(row_path, "Expected an authored model element")
-            name = names[item.index] if names is not None else item.name
-            elements.append(
-                ElementObservation(
-                    item.index,
-                    name if isinstance(name, str) else item.name,
-                    row_path,
-                    raw,
-                    {
-                        key: value
-                        for key, value in selections.items()
-                        if key[: len(row_path)] == row_path
-                    },
-                    {
-                        key: value
-                        for key, value in values.items()
-                        if key[: len(row_path)] == row_path
-                    },
-                    _logical.errors_for_path(errors, row_path),
-                    tuple(
-                        self.read_logical_field(input, (*row_path, *field), env)
-                        for field in fields
-                    ),
-                )
-            )
-        return ElementsObservation(path, tuple(elements), errors)
+        return read_logical_field(input, path, env)
 
     def prepare_logical_edits(
         self, input: FormInput[FormModel], edits: Sequence[LogicalEdit], env: FormEnv
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Prepare one detached canonical candidate for a sequence of logical edits.
 
         Resolve every path against the initial active structure. Duplicate and
@@ -371,7 +290,7 @@ class Form[C: ConfigBase]:
         model raises TypeError; declaration/provider failures retain their types.
         """
         self._check_logical_input(input)
-        return _logical.edits(input, edits, env)
+        return prepare_logical_edits(input, edits, env)
 
     def prepare_logical_selection(
         self,
@@ -379,7 +298,7 @@ class Form[C: ConfigBase]:
         path: FormWritePath,
         option: str | None,
         env: FormEnv,
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Prepare an exact active Form option label or captured module key.
 
         path is logical, with original list indexes. None selects only a listed
@@ -389,7 +308,7 @@ class Form[C: ConfigBase]:
         invalid values remain draft candidates. Use within one guarded turn.
         """
         self._check_logical_input(input)
-        return _logical.choose(input, path, option, env)
+        return prepare_logical_selection(input, path, option, env)
 
     def prepare_command(
         self,
@@ -397,7 +316,7 @@ class Form[C: ConfigBase]:
         path: FormWritePath,
         name: str,
         env: FormEnv,
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Prepare an owner command at an active canonical model-field path.
 
         input belongs to this Form. to_inline on a generated inline selector
@@ -408,7 +327,7 @@ class Form[C: ConfigBase]:
         install the candidate in the same turn using the fixed env capture.
         """
         self._check_logical_input(input)
-        return _logical.command(input, path, name, env, canonical=True)
+        return command(input, path, name, env, canonical=True)
 
     def prepare_logical_command(
         self,
@@ -416,7 +335,7 @@ class Form[C: ConfigBase]:
         path: FormWritePath,
         name: str,
         env: FormEnv,
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Prepare an active declared command at a logical field path.
 
         name is a command identifier, for example to_inline copies the fixed
@@ -427,11 +346,11 @@ class Form[C: ConfigBase]:
         recapture or installation occurs. Candidate lifetime is one guarded turn.
         """
         self._check_logical_input(input)
-        return _logical.command(input, path, name, env)
+        return prepare_logical_command(input, path, name, env)
 
     def prepare_library_selection(
         self, input: FormInput[FormModel], path: FormWritePath, key: str, env: FormEnv
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Prepare a generated selector's actual captured key, never an alias.
 
         Validate active ancestry, declaration policy, captured family and allowed
@@ -440,11 +359,11 @@ class Form[C: ConfigBase]:
         TypeError. The result is a same-turn detached candidate, not publication.
         """
         self._check_logical_input(input)
-        return _logical.select(input, path, env, action="library", key=key)
+        return select(input, path, env, action="library", key=key)
 
     def prepare_inline_copy(
         self, input: FormInput[FormModel], path: FormWritePath, env: FormEnv
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Copy this selector's captured Spec into detached inline input explicitly.
 
         Preserve child keys, omit unsupported fields, never materialize
@@ -455,11 +374,11 @@ class Form[C: ConfigBase]:
         Wrong model raises TypeError. Candidate lifetime is one guarded turn.
         """
         self._check_logical_input(input)
-        return _logical.select(input, path, env, action="copy")
+        return select(input, path, env, action="copy")
 
     def prepare_module_disable(
         self, input: FormInput[FormModel], path: FormWritePath, env: FormEnv
-    ) -> LogicalEditCandidate:
+    ) -> LogicalEditCandidate[FormModel]:
         """Prepare null only for a nullable generated selector with writable ancestry.
 
         Ref ancestors, nonselectors and declaration-fixed/nonnullable selections
@@ -468,17 +387,24 @@ class Form[C: ConfigBase]:
         or publication occurs; use this candidate only in the same guarded turn.
         """
         self._check_logical_input(input)
-        return _logical.select(input, path, env, action="disable")
+        return select(input, path, env, action="disable")
 
     def logical_paths[V](
         self,
         input: FormInput[FormModel],
         entries: Mapping[FormWritePath, V],
         env: FormEnv,
+        *,
+        omit_wrapper_tags: bool = False,
     ) -> dict[FormWritePath, V]:
-        """Translate path-keyed observations using the current authored input."""
+        """Translate canonical rows using this Form's input and captured env.
+
+        Set omit_wrapper_tags for ordinary leaves, where generated tags have
+        no logical value. Otherwise direct tag rows to their selector. Wrong
+        input model raises TypeError; input and entries stay unchanged.
+        """
         self._check_logical_input(input)
-        return _logical.logical_paths(input, entries, env)
+        return logical_paths(input, entries, env, omit_wrapper_tags=omit_wrapper_tags)
 
     def logical_errors(
         self, input: FormInput[FormModel], errors: FormErrors | None, env: FormEnv
@@ -491,7 +417,7 @@ class Form[C: ConfigBase]:
         model raises TypeError. No state, sources or errors are changed.
         """
         self._check_logical_input(input)
-        return _logical.logical_errors(input, errors, env)
+        return logical_errors(input, errors, env)
 
     def _module_field(
         self, input: FormInput[FormModel], path: FormWritePath

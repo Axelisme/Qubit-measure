@@ -127,18 +127,14 @@ def test_library_mutation_refreshes_ref_and_explicit_inline_tab_cfg(
     bridge, invoke = mcp_client(fx.service.port, tmp_path)
     try:
         invoke("connect", {"port": fx.service.port})
-        before = invoke(
-            "rpc_call", {"method": "tab.get_cfg", "params": {"tab_id": tab_id}}
-        )
+        before = invoke("draft_read", {"target": {"kind": "tab", "tab_id": tab_id}})
         linked = before["input"]["linked"]
         if kind == "module":
-            assert linked == {"kind": "ref", "name": path}
+            assert linked == path
         else:
-            assert linked["module"]["waveform"] == {"kind": "ref", "name": path}
+            assert linked["waveform"] == path
         inline_path = (
-            ("inline", "module", field)
-            if kind == "module"
-            else ("inline", "module", "waveform", "module", field)
+            ("inline", field) if kind == "module" else ("inline", "waveform", field)
         )
         leaves = {tuple(item["path"]): item["value"] for item in before["values"]}
         assert leaves[inline_path] == 0.75
@@ -151,9 +147,7 @@ def test_library_mutation_refreshes_ref_and_explicit_inline_tab_cfg(
                 new_path=path.replace("seed", "moved") if action == "rename" else None,
             ),
         )
-        after = invoke(
-            "rpc_call", {"method": "tab.get_cfg", "params": {"tab_id": tab_id}}
-        )
+        after = invoke("draft_read", {"target": {"kind": "tab", "tab_id": tab_id}})
         assert after == before
         captured = owner.env.library
         if captured is None:
@@ -179,9 +173,7 @@ def test_library_mutation_refreshes_ref_and_explicit_inline_tab_cfg(
         )
         assert reset_keys == current_keys
         after["input"]["inline"] = None
-        again = invoke(
-            "rpc_call", {"method": "tab.get_cfg", "params": {"tab_id": tab_id}}
-        )
+        again = invoke("draft_read", {"target": {"kind": "tab", "tab_id": tab_id}})
         assert again["input"] == reset["input"]
     finally:
         bridge.disconnect()

@@ -31,7 +31,7 @@ creates its entry, first point and tab without a separate entry CLI or setup RPC
 
 ## 固定工具與 RPC
 
-`mcp_servers/measure.py` 把使用者的 `RecipeDeclaration` 清單注入 session 與 `assembly.py`。`@recipe(name, description)` 從 async 函式的 inputs model 產生 MCP JSON schema，工具表拒絕不一致的注入及重名。Framework 不反向 import 使用者 recipes，也不從 GUI catalog 產生 tools。共用工具為 `connect`、`status`、`wait`、`cancel`、`rpc_list`、`rpc_describe`、`rpc_call`、`tab_analyze`、`tab_interact`、`tab_close`、`answer_and_wait`、`apply_writeback`、`device_setup`、`recipe_guide` 與 `dialog_screenshot`。
+`mcp_servers/measure.py` 把使用者的 `RecipeDeclaration` 清單注入 session 與 `assembly.py`。`@recipe(name, description)` 從 async 函式的 inputs model 產生 MCP JSON schema，工具表拒絕不一致的注入及重名。Framework 不反向 import 使用者 recipes，也不從 GUI catalog 產生 tools。共用工具為 `connect`、`status`、`wait`、`cancel`、`rpc_list`、`rpc_describe`、`rpc_call`、`tab_analyze`、`tab_interact`、`tab_close`、`answer_and_wait`、`apply_writeback`、`device_setup`、`recipe_guide`、`dialog_screenshot`、`draft_read`、`draft_describe` 與 `draft_edit`。
 
 Server instructions 保留入口索引與共用 execution 生命週期，recipe description 只寫該 recipe 的用途。
 Tool description 與 schema 說明參數、回覆與錯誤，第一句寫用途與搜尋關鍵字。
@@ -178,31 +178,39 @@ Raw RPC 不提供高層工具的結果聚合或 PNG 解碼。例如 `device.setu
 
 ## Tab cfg 協定
 
-Agent 用 logical path 操作 tab。先用 `tab.read_recipe_field(path=[])` 讀根，再用回覆的子欄位路徑逐層查詢。
-路徑是欄位名字串與原始清單整數索引，例如 `["tones", 2, "drive", "gain"]`。
-Logical path 省略生成的 inline wrapper，不省略真實欄位名。
-`tab.read_elements` 一次讀全部元素，路徑與原始索引不受參與清單影響。
+固定工具 `draft_read`、`draft_describe`、`draft_edit` 接受 `target={"kind":"tab","tab_id":"t3"}`。
+每次呼叫原樣轉送一個 GUI RPC，不補參數、不重試。其他目標見 [Workflow tools](#workflow-tools) 與[分析、互動與寫回](#分析互動與寫回)。
 
-- `tab.edit_recipe_fields` 接受一批 `{path, value}`。普通字串是 literal，expression 用 `{"expr": "text"}`，complex 用可逆 `__complex__` tag。部分更改 range 時分開寫葉欄位。
-- `tab.select_recipe_option` 接受精確選項標籤或 captured library key。可清空的 selector 接受 null。
-- `tab.run_recipe_command` 執行該欄位列出的 command。例如 `tab.run_recipe_command(tab_id=..., path=["drive"], name="to_inline")` 複製固定 Library 來源，再編輯原本唯讀的後代。
-- `tab.check_recipe_ready` 回傳整份 Form 與 lowered cfg 的 logical errors。不修改草稿或啟動 Run。
+- `draft_read(target, path=[])` 回傳指定子樹的 `input`、普通葉值與 Run readiness 錯誤。省略 `path` 讀根。每次都附整表的逐 tone 診斷。
+- `draft_describe(target, path)` 回傳指定欄位與直接子欄位的選項、指令與唯讀標記。同次讀取也回傳原始輸入是否存在、值的狀態、局部錯誤與來源。
+- `draft_edit(target, ops)` 依序處理 `{path,value}`、`{path,select}` 或 `{path,command}`。生成的 module selector 必須用 `select` 或 `command`；不含 selector 的一般 union（例如 sweep）可整筆寫入。例：先對 `["pulse"]` 執行 `to_inline`，再寫 `["pulse","gain"]`。路徑或結構錯誤會標明失敗的操作，不安裝任何前綴。一般無效值仍可保留，並與整表 readiness 錯誤一起回傳。只有 holder 可編輯；observer 與 busy tab 仍可讀取。
 
-用 `tab.get_cfg` 查整份 canonical input、values、errors 與 diagnostics。
-需要修改時先用 logical read 確認欄位路徑。診斷含每個原始 tone 的 name／index、seed_source、seed_status 與 uncalibrated。
+`input` 不含生成的包裝層。引用是 library key 字串；inline 是包含 `type` 或 `style` 的 Spec 內容。
+葉值、錯誤與診斷的路徑皆從根開始。欄位路徑可直接用於下一個請求；普通 mapping 或純量清單內的錯誤路徑只指示驗證位置，請求或取代時用整個欄位的路徑。
+用路徑索引子樹輸入時，先去掉回覆 `path` 的前綴；診斷則索引根輸入。
+
+先用 `draft_describe(target, [])` 讀根，再用回覆的子欄位路徑逐層查詢。
+欄位名字串照字面使用，整數是原始清單索引，例如 `["tones", 2, "drive", "gain"]`。
+描述 model-list 欄位時，`target.elements` 列出名稱和原始索引，不受參與清單影響。
+
+`select` 接受精確選項標籤或捕捉的 library key；可清空的 selector 可傳 null。
+`command` 執行欄位列出的命令；`to_inline` 複製固定 library 來源，之後才能編輯原本唯讀的後代。
+普通字串是 literal，表達式用 `{"expr": "text"}`，complex 用可逆 `__complex__` tag。部分更新 range 時只寫要改的葉欄位。
+
+根讀取包含整表的 Form 與 lowered cfg 錯誤。診斷含每個原始 tone 的 name／index、seed_source、seed_status 與 uncalibrated。
 補值不改寫初值來源，缺值也不代表未校準。
-`tab.reset_cfg` 與 `tab.refresh_sources` 回傳 authored input 及採用 logical 路徑的 values／errors。
+`tab.reset_cfg` 與 `tab.refresh_sources` 回傳同形狀的無包裝 `input`，以及 logical 路徑的 `values`／`errors`。
 
 Open 與明確 Reset 各捕捉來源一次。Recipe 建立或重用 tab 後都先 Reset 再編輯。
 Reset 的 aliases 是單次來源覆寫，不改全域 aliases 或保存 input。
 Parameter read、cfg、edit 與 Run 沿用 capture，直到下一次明確 Refresh／Reset。
-`tab.parameter_read` 與 get_cfg 不收 aliases。
+`tab.parameter_read` 與草稿工具不收 aliases。
 `tab.run_start` 在焦點或 operation 效果前拒絕非空 aliases；
 None 或 {} 使用目前顯示值。Run 只接受目前合法 Form values。
 Load 只恢復 results 與分析來源，不回填 Form input；歷史 native cfg 另讀結果。
 
-Recipe `tab.read` 每次只送一個原子的 read_recipe_field RPC，沿固定來源讀取。
-回覆 locked 綜合 selection_fixed、fixed 與 readonly。
+Recipe `tab.read` 沿固定來源呼叫一次 `draft.describe`。作者收到的 `FormField.lock` 只反映 selection_fixed、fixed 與宣告唯讀。
+`set`、`select`、`command` 與每筆 override 各送一次 `draft.edit`。
 Recipe Form 省略保留值，null 清空／關閉 nullable 欄位。
 Overrides 依序在實驗值之後、check_ready 之前套用，重複 path 與 null 都保留。
 Check_ready 只讀全部 Form 與 lowered cfg errors，不改值、recapture 或啟動 Run。
@@ -273,7 +281,8 @@ Recipe 可按任意順序多次呼叫 `ask_writeback`。空候選直接返回略
 
 回答不寫入。同名的 Primary 與 Post 候選使用不同 ID。
 題目給每個候選一個 ID。`answer_and_wait` 的 `answer.selections` 只列要採用的候選。
-每筆填 `{id}` 沿用草稿、`{id,value}` 覆寫參數，或 `{id,edits:[{path,value}]}` 編輯 module Form。
+每筆填 `{id}` 沿用草稿、`{id,value}` 覆寫參數，或 `{id,edits}` 編輯 module。
+`edits` 使用 `draft_edit` 的有序 ops 格式，路徑是 Spec 欄位，例如 `{"path":["waveform","length"],"value":0.25}`。
 省略整筆候選可略過，整題略過用 `{accepted:false,selections:[]}`。明填 `value:null` 交 owner 驗證。
 拒絕卻選了候選、重複 ID 或未知 ID 時，helper 拋出 `InvalidWritebackSelectionError`。
 MCP `answer_and_wait` 回 `reason="invalid_input"`、`message` 與原 `pending_request_id`，caller 可用同一 request ID 重答。
@@ -291,7 +300,7 @@ Helper 提問前以分析 operation 及圖名向 GUI [取圖](../../gui/app/meas
 每次詢問都替換該 tab 的 proposal。作者只可接受最新 proposal 的候選。
 不在最新 proposal 或重複的 ID 會在第一筆寫入前拋出 `InvalidWritebackSelectionError`。
 要接受已不在最新 proposal 的候選，先重新詢問其 stage。
-Recipe 將選定 IDs 及覆寫一次交給 `tab.writeback_accept`。
+Recipe 將選定 IDs 及覆寫一次交給 `tab.writeback_accept`。Module 覆寫使用 Spec 路徑的 ops，參數覆寫仍用 `value`。
 Owner 在同一提交核對 Primary／Post 全部選定 IDs 與草稿編輯。問答期間的 draft 編輯或替換仍有效。
 這沿用 GUI／MCP 的所有權模型，見 ADR-0075 的 2026-10-23 使用者裁定。
 單 pane L1 `tab.writeback_write` 仍編輯並寫入當前 draft，不供 recipe captured acceptance 使用。
@@ -464,7 +473,7 @@ Analyze 回傳就發布結果。Analyze、record 或 writeback 拋錯時，recip
 如果下一次 Run 缺參，先前 Run 的保存收據和收尾錯誤仍在各自的 Run 下。
 Cfg preflight 額外回 `parameter_errors: [{path, message}]`，保留 owner 的全部 typed paths 與理由，包含未參與的 tone。
 有作者說明的必填空白 errors message 包含欄位與父欄位的 label、unit 及 description。
-回覆時分開報告 readout slot found 與 form valid：slot lookup 只證明來源存在，`status.ready.can_run` 只檢查環境就緒；目標表單是否有效要另讀 `tab.get_cfg.errors`，recipe preflight 則讀 `parameter_errors`，不新增重複的 readiness 欄位。
+回覆時分開報告 readout slot found 與 form valid：slot lookup 只證明來源存在，`status.ready.can_run` 只檢查環境就緒；目標表單是否有效要另讀 `draft_read` 根回覆的 `errors`，recipe preflight 則讀 `parameter_errors`，不新增重複的 readiness 欄位。
 Missing 的可讀路徑如 `tones[5].sweep.stop`，parameter_errors 的同一路徑為 `["tones", 5, "sweep", "stop"]`。
 `await tab.run()` 也先讀完整 Form errors，有錯就回 needs_parameters，不送 run_start。
 RecipeOutcome 仍只有 completed／failed／cancelled，不把缺參包成失敗。
@@ -525,7 +534,7 @@ Reason 取自例外訊息。若一般例外離開 `save_on_exit()` 區塊且收�
 Report 由作者定義，runs 記每次 Run 的 tab、adapter、run_id、operation status、
 stop_requested、Save 收據與收尾錯誤。`stop_requested` 記錄停止請求，資料完整性以實際結果為準。
 非終態另帶 execution 與明確的 pending question／analysis。
-`status(execution, detail="full")` 保留 detached Run 前 Form 條件、
+`status(execution, detail="full")` 保留 Run 前的 `conditions`（`draft_describe(target, [])` 的回覆，`input` 無生成包裝層）、
 各 stage 的 owner-native summary／invalid、最後明確捕捉的 writeback proposal、各次 writeback_receipts 與 error。
 Scalar、uncertainty、unit 與元素 identity 都沿 owner summary，不重算或套 reporting 宣告。
 Status 的 active_path 會讀 GUI 當前 scope，其餘 captured detail 不重讀 GUI，也不自動存檔。
@@ -536,8 +545,8 @@ Status 的 active_path 會讀 GUI 當前 scope，其餘 captured detail 不重�
 需要板子描述或 QICK cfg 時，用 `rpc_call` 呼叫 [`soc.info`](../../gui/app/measure/remote/README.md#soc-replies)。
 `ready.can_run` 只表示環境 readiness。它檢查 entry、active context、SoC 與至少一張 tab 是否存在，缺項列在 `ready.missing`。未 open entry 時 missing 包含 `entry`。它不驗證任何 tab 的表單，也不保證 holder、busy 或硬體 guard 會允許 Run。
 
-即使 `ready.can_run=true` 且 `ready.missing=[]`，表單仍可能缺必填值。Run 前用 `tab.check_recipe_ready` 讀 logical errors，再用 `tab.read_recipe_field` 查欄位能力。環境 readiness 不能代替表單驗證。
-`tab.get_cfg` 的 `diagnostics` 取整份已接受草稿的驗證結果，不受 tone picker 限制，也不含 Qt 尚未接受的文字。每列有 canonical `path`、目前的 `message`、原始 `name`／`index`、`seed_source`、`seed_status` 與 `uncalibrated`。
+即使 `ready.can_run=true` 且 `ready.missing=[]`，表單仍可能缺必填值。Run 前用 `draft_read(target)` 讀完整錯誤，再用 `draft_describe` 查欄位能力。環境 readiness 不能代替表單驗證。
+Tab `draft_read` 的 `diagnostics` 取整份已接受草稿的驗證結果，不受 tone picker 限制，也不含 Qt 尚未接受的文字。每列有 logical `path`、目前的 `message`、原始 `name`／`index`、`seed_source`、`seed_status` 與 `uncalibrated`。
 `message=null` 表示該列沒有目前錯誤。`seed_status` 的 missing／available／literal 描述 Open／Reset 的初值來源，補值不改寫它。`uncalibrated` 只讀作者標註，true 表示未校準候選，false 表示 measured，未知為 null。Run admission 仍會檢查目前表單與動態條件。
 
 全域 status 列 GUI operations 與本 MCP session 非終態 executions。
@@ -570,27 +579,31 @@ Workflow 工具在同一 measure MCP session，透過 `workflow_answer` 回答 w
 | `workflow_start` | `tab_id/run_id`，可選 `plan/tunables` batches。回 pending `handle`，用既有 `wait(op=handle)` 觀察終局。 |
 | `workflow_stop` | 明填 native `run_id`。Stop 維持 script scope，等 terminal delivery。 |
 | `cancel` | 明填 `run_id`，可選 scope 與 expected，經 `workflow.cancel` 核對 native active_path，不另建 workflow execution。 |
-| `workflow_form` | `tab_id/form`，form 是 plan 或 tunables。可選 batch 只 preview，回 input/values/errors。 |
-| `workflow_describe_form` | 同上另給 typed `path`，root 是 []。只加同一 candidate 的單層 metadata，不回整棵 schema。 |
-| `workflow_edit_form` | `tab_id/form/batch`，修改 owner 的 shared draft，回更新後觀察。 |
+| `draft_read` | Workflow target 加可選 logical `path`；省略讀根，回 authored input、普通葉值與 Form 錯誤。 |
+| `draft_describe` | Workflow target 加 logical `path`；`[]` 是根。回該欄位與直接子欄位的描述，以及同次讀取的局部值。 |
+| `draft_edit` | Workflow target 加有序 `ops`。回 `changed/errors`；不提交 native tunables。 |
 | `workflow_tunables` | `run_id/batch`，經 owner Apply，回 native revision/values。空 batch 提交當前 draft。 |
 | `workflow_records` | `run_id` 與可選 `since=0`，回 commit_seq 嚴格大於 since 的 native records。 |
 | `workflow_figures` | `run_id`，只回 names，不 render。 |
 | `workflow_figure` | `run_id/name`，回識別與 validated PNG image content，text 不保留 base64。 |
 | `workflow_answer` | `run_id/request_id/answer`，request_id 必須是原題 `pending_question.request_id`，answer 符合其 answer_schema。回 Start 的同一 pending handle，不宣稱已完成。 |
 
-Batch 是 `[{"path": ["field", 0, "leaf"], "value": ...}]`，路徑是 canonical
-欄位名與原始 list index。Form owner 決定 branch、expression、有效值與錯誤。
-MCP 不計算 defaults、不做 lowering，也不另建 Engine、run registry 或 holder 規則。
-`workflow_describe_form` 在 input／values／errors 之外，只加指定 path 的目標與直接子欄位 metadata。
+Workflow target 是 `{"kind":"workflow","tab_id":"workflow-1","form":"plan"}`，
+`form` 也可選 `"tunables"`。Start、Apply 與 `draft_edit` 使用同一套 ops。
+每筆是 `{path, value}`、`{path, select}` 或 `{path, command}`。
+路徑是欄位名與原始清單索引，不含生成的包裝層。
+例如先用 `{"path":["readout"],"command":"to_inline"}` 複製固定來源的引用，
+再用 `{"path":["readout","freq"],"value":6000}` 修改 inline 欄位。
+MCP 不計算 defaults，也不另建 Engine、run registry 或 holder 規則。
 生成表單的顯示單位與群組提示見 [form adapter 的 `Display` 投影](../../gui/form_adapter/README.md#依賴方向)。
 
-Start 省略/null batch 使用 shared GUI draft。明填 batch，包括 []，使用 owner
-當次 fresh captured defaults 加 edits。Form preview 的 [] 則讀當前 parsed draft，
-不重算 defaults。Tunables Apply 的 [] 提交當前 draft，不把它重設為 defaults。
+Start 的 `plan` 與 `tunables` 各自判定。省略或傳 null 使用當前 GUI 草稿。
+明填 batch（含 `[]`）則套用到 owner 當次捕捉來源後產生的預設值。
+Tunables Apply 的 ops 套用到當前草稿，`[]` 直接提交當前草稿。
+執行中不能改 plan，但仍可編輯 tunables；要更新 native revision，另呼叫 `workflow_tunables`。
 
 工具表是固定手寫，沿 live catalog 的 timeout、權限及 session operation mapping。
-錯誤保留 code/message/reason/data，不重試、不回滾。Readonly 可查詢與 preview，
+錯誤保留 code/message/reason/data，不重試、不回滾。Observer 可讀取草稿與 native 狀態，
 mutation 仍受 holder、busy 與 RUN lease 限制。Terminal records/figures 可繼續讀取。
 Status 的 `pending_question` 是固定
 `{request_id, question_type, question, answer_schema}` envelope。只有 question 含
@@ -698,7 +711,7 @@ Recipe `accept_writeback` 的 receipt 也保留 submission_id／recovery，逾�
 它的 items 仍是 confirmed IDs 對應的原捕捉候選，不取代 owner 的實際值 receipt。
 
 Recipe 的 captured 問答與這個當前 draft 工具不同。
-Recipe 只在 `accept_writeback(items)` 以已捕捉候選的 IDs 寫入當下 draft，
+Recipe 呼叫 `accept_writeback(selections)` 時，才將已捕捉候選的 IDs 及覆寫一次交給 owner。
 回答本身不授權寫入。
 Destination.path 保留 owner actual_path，entry_name 與 point 只報 preview 當下位置。
 RPC preview 的 destination_context 與 receipt destination 只含 entry_name、point，不含 kind。
@@ -715,7 +728,12 @@ Reserved 不代表已保存，run_id 存在也不代表任一輸出成功。
 Standalone 分析的當次回覆可附記憶體中的 MCP image content。Standalone `status` 回傳已捕捉的摘要與收據。
 之後用 `tab.get_figure` 讀 GUI 當下圖。Recipe 寫回題的首次交付（包含由 `status` 首次收到）則附審查圖與暫存路徑，見 [Recipe 與 Execution](#recipe-與-execution)。
 
-候選編輯用 tab.writeback_* RPC，module edit 與 tab Form 共用 typed path 陣列。
+用 `draft_read`、`draft_describe` 或 `draft_edit` 讀寫尚未提交的候選。指定
+`target={"kind":"writeback","tab_id":"t3","pane":"analysis","id":"ml-1"}`。
+Pane 可為 `analysis` 或 `post_analysis`，ID 取自該 pane 的 preview。
+Module 用不含表單包裝層的 Spec 路徑，例如 `["waveform","length"]`。
+參數的唯一路徑是 `[]`，只接收 `value`。Record 與 arb 資產只能讀。
+同次提交候選和覆寫時，`tab.writeback_write` 與 `tab.writeback_accept` 的 module `edits` 也接收 `draft_edit` 的 `{path,value}`、`{path,select}` 或 `{path,command}` 操作。目的地參照不變。
 參數、Library 與 aliases 的日常操作依上方「Point 檔案讀寫」直接讀檔、編輯並 reload。
 `value.list`／`value.read` 仍可經 `rpc_call` 查詢已註冊的值來源，不開 Inspect、不切頁，也不改既有 Form／Run 的 capture。
 Aliases 在 Inspect 第三頁。
@@ -735,7 +753,7 @@ GUI 在 owner dispatch 檢查目前 holder，不維護每連線 seen baseline。
 
 接手既有或重啟後的 GUI 時，按操作需要讀 tab、SoC、context 與 device snapshots，核對實際狀態，不是建立寫入許可。Context 可能包含大型敏感資料，不可序列化時完整讀取失敗。摘要與 resource counters 不代替內容。
 
-Cfg 欄位用 `tab.read_recipe_field` 逐層讀取，用 `tab.edit_recipe_fields` 與 `tab.select_recipe_option` 修改。三者沿用 tab 固定來源。Reset 重新捕捉來源及 defaults。Run 只接受目前有效值，並隔離執行值與 source provenance。後續編輯不改已接受 Run，轉移或斷線也不取消它。新 holder 可取消，observer 可 wait。
+用 `draft_read` 查 cfg 草稿、`draft_describe` 逐層查看欄位、`draft_edit` 修改。三者沿用 tab 固定來源。Reset 重新捕捉來源及 defaults。Run 只接受目前有效值，並隔離執行值與 source provenance。後續編輯不改已接受 Run，轉移或斷線也不取消它。新 holder 可取消，observer 可 wait。
 
 Admission 拒絕、斷線或 timeout 都不自動重送。傳輸失敗不證明 mutation 沒有副作用；先讀現況，再由 caller 決定下一步。
 

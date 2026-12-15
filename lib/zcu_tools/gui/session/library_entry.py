@@ -93,12 +93,20 @@ class LibraryEntryInvalid(InvalidInputError):
     """A library entry form was submitted while its input is invalid.
 
     errors holds every message by form field path, as FormState.result reports
-    them; an empty path is a model-wide error. The exception text lists them
-    as "dotted.path: message". Nothing was written.
+    them; an empty path is a model-wide error. spec_errors holds the same
+    failures addressed by saved Spec paths. The exception text lists the Form
+    errors as "dotted.path: message". Nothing was written.
     """
 
-    def __init__(self, kind: LibraryKind, errors: FormErrors) -> None:
+    def __init__(
+        self,
+        kind: LibraryKind,
+        errors: FormErrors,
+        *,
+        spec_errors: FormErrors | None = None,
+    ) -> None:
         self.errors = errors
+        self.spec_errors = errors if spec_errors is None else spec_errors
         details = "; ".join(
             f"{'.'.join(str(part) for part in path) or kind}: {message}"
             for path, message in errors.messages.items()
@@ -223,6 +231,9 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
         value = self._state.result(self._env)
         if isinstance(value, FormErrors):
             return value
+        return self._lower_value(value)
+
+    def _lower_value(self, value: FormModel) -> S | FormErrors:
         return self._form.to_cfg(value, self._env)
 
     def render(self) -> LibraryRoleRender:
@@ -259,10 +270,15 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
 
     def spec(self) -> S:
         """Return the valid Spec; invalid input raises LibraryEntryInvalid."""
-        value = self.result()
+        input = self._state.input
+        value = self._state.result(self._env)
         if isinstance(value, FormErrors):
-            raise LibraryEntryInvalid(self.kind, value)
-        return value
+            spec_errors = self._form.logical_errors(input, value, self._env)
+            raise LibraryEntryInvalid(self.kind, value, spec_errors=spec_errors)
+        spec = self._lower_value(value)
+        if isinstance(spec, FormErrors):
+            raise LibraryEntryInvalid(self.kind, spec)
+        return spec
 
     def put(self, name: str) -> LibraryChange:
         """Return a put change that writes the current Spec at root name.
@@ -362,15 +378,14 @@ class ModuleEntryForm(LibraryEntryForm[ModuleSpec]):
         """
         self.replace_metadata(self.metadata() | {key: value})
 
-    def result(self) -> ModuleSpec | FormErrors:
-        """Return a Spec with the draft metadata and valid form values, or field errors."""
-        value = super().result()
-        if isinstance(value, FormErrors):
-            return value
-        value.metadata = self.metadata()
+    def _lower_value(self, value: FormModel) -> ModuleSpec | FormErrors:
+        spec = super()._lower_value(value)
+        if isinstance(spec, FormErrors):
+            return spec
+        spec.metadata = self.metadata()
         if self._opened_spec is not None:
-            _retain_inline_metadata(value, self._opened_spec)
-        return value
+            _retain_inline_metadata(spec, self._opened_spec)
+        return spec
 
     def _change(
         self, action: Literal["put", "replace"], path: str, new_path: str | None
