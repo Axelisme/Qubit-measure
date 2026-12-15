@@ -1504,7 +1504,7 @@ uv run --directory <worktree> --no-sync -- python tools/doc_relations.py --check
   名稱以完整單詞比對，路徑以子字串比對。方法名稱不納入，因為會命中不相干的敘述。
 
 單一搜尋詞的命中超過 `--max-hits`（預設 40）時，只印一行 `too many:`，請換更精確的詞。
-討論快照與 `docs/adr/retired/` 是凍結文件，兩種行都不列。比較完成回傳 0；無法解析 base 則回傳 2。
+討論紀錄（不含索引）與 `docs/adr/retired/` 記的是過去的設計，程式改動不要求更新它們，因此兩種行都不列。比較完成回傳 0；無法解析 base 則回傳 2。
 如果 `<base>` 與 `HEAD` 沒有共同祖先，錯誤會列出 `<base>`。
 
 `doc_relations.py --check` 檢查所有 tracked Markdown：相對連結必須指到 tracked 檔案或含有 tracked 檔案的目錄，
@@ -1531,7 +1531,7 @@ uv run --directory <worktree> --no-sync -- python tools/check_doc_examples.py
 ```
 
 工具檢查 tracked Markdown 中標為 `python` 的 fenced code block。
-它略過 `docs/adr/`、`docs/discussions/`、`docs/simulator-attempts/` 的凍結文件和 `notebook_md/` 下的 notebook 來源。
+它略過 `docs/adr/`、`docs/discussions/`、`docs/simulator-attempts/` 下的文件，以及 `notebook_md/` 下的 notebook 來源。
 無法獨立解析的節錄、偽碼或引用讀者自行建立的模組，改標為 `python fragment`。
 如果內容不是 Python，就用對應的語言標記，例如 `asm`。
 
