@@ -37,7 +37,7 @@ basis:
 
 ## 多 worker 的配對結果
 
-另一批取 D=20 ns、L=8、K=9、N=1 的 Gaussian，64 個獨立點，Pump gain 0.8–1.2、Stokes 不變。同 checkout 固定 `families=("dop853",)`、budget `1e-3`，用共用 SampleRunner 的 `warm_clear_history`，CPU 0–7、native thread 數 1。各寬度熱機兩次，另丟一筆開場；以 [1,2,8,4]、[2,4,1,8]、[4,8,2,1]、[8,1,4,2] 四種順序各跑兩遍，共 8 輪、32 筆，telemetry off。每寬度最後一筆開 telemetry，只作診斷。
+另一批取 D=20 ns、L=8、K=9、N=1 的 Gaussian，64 個獨立點，Pump gain 0.8–1.2、Stokes 不變。同 checkout 固定 `families=("dop853",)`、budget `1e-3`，用共用 SampleRunner 的 `warm_clear_history`，CPU 0–7、native thread 數 1。各寬度熱機兩次，另丟一筆開場；原記錄沒有說明該筆是否按寬度各丟一次。以 [1,2,8,4]、[2,4,1,8]、[4,8,2,1]、[8,1,4,2] 四種順序各跑兩遍，共 8 輪、32 筆，telemetry off。32 筆之外，每寬度加一筆 telemetry-on 診斷，不進計時。
 
 每輪先取 1-worker 時間除以同輪 N-worker 時間，再取 8 個比值的中位與 linear Q25／Q75。IQR 是分散範圍而非信賴區間，不是兩組中位數相除。
 
@@ -52,7 +52,7 @@ basis:
 
 ## 取樣前導共享：省零不是擴充上限
 
-原 14 組各一點，64 點批次的 Pump 又從 t=0 起不同；重複段不會形成跨 timeline 前導。當時自動共享在無 caller 初態時，找 start>0、恰一個 active constant tone 的 probe；同起點須至少兩列，且之前完整物理歷史相同，才共享 probe 起點前的 density。前導本身可含取樣 drive。這是由 [prefix](../../lib/zcu_tools/simulate/evolution/_prefix.py)與 [planning](../../lib/zcu_tools/simulate/evolution/_planning.py)查到的當時行為，不是公開保證。
+原 14 組各一點，64 點批次的 Pump 又從 t=0 起不同；重複段不會形成跨 timeline 前導。當時自動共享在無 caller 初態時，找 start>0、恰一個 active constant tone 的 probe；同起點須至少兩列，且之前完整物理歷史相同，才共享 probe 起點前的 density。前導本身可含取樣 drive。這是當時查到的行為：[prefix 的 `certify`](../../lib/zcu_tools/simulate/evolution/_prefix.py)做分組，[planning 的 `plan`](../../lib/zcu_tools/simulate/evolution/_planning.py)負責初態條件與分段，不是公開保證。
 
 Drive-only Gaussian STIRAP 的 σ=0.07 µs、lead=0.105 µs，以及 GUI seed 的 σ=0.05 µs、lead=0.05 µs 都沒有合格 probe。相同 Stokes detuning 可以有相同 Stokes-only 前導，卻不觸發自動條件，GUI 也未做 caller 接續，故依條件判斷省零，未做有無共享計時。其他有至少 10 ns 等值平段的 gauss、cosine、drag、arb 設定尚不能推論。
 
@@ -64,7 +64,7 @@ Drive-only Gaussian STIRAP 的 σ=0.07 µs、lead=0.105 µs，以及 GUI seed �
 
 當時只准 fixed-flux、兩個 constant 包絡，取樣重疊先在 admission 被拒。等值平段若達至少 10 ns，會切為 constant 列，兩個平段仍可進 `two`，不在該拒收結論。重新放行不是調寬 guard，當時仍須依[過渡期拒收](2026-11-14-sampled-multitone-interim.md)另裁、驗完整序列精度並恢復 19／20 次成本邊界。後來的[取樣實測放行](2026-11-18-sampled-multitone-rwa-admission.md)是另案。
 
-`dop853_segment-gaussian-d20-l8-k9-r1-p1` 和 `dop853_segment-sampled-d20-l8-k9-r1-p1` 各做預設、只允許 `multitone_rwa` 兩次 inspect，budget `1e-3`、1 worker，不演化 density。兩個預設都在 batch0／point0／segment0、start 0 ns、duration 20 ns 報 multitone_rwa rejected、dop853 accepted 且 selected。固定 family 則各報 `NoValidKernel`，domain=multiple、attempted=[multitone_rwa]、points=[0]、segments=[0]。其餘 13 場景只依構造推論，未逐場 inspect。不能用 pinned 計時推定預設路由，也不能靠 inspect 證明內部沒誤走數值 guard，或把未列、deferred、untested_after_short_circuit 當數值拒收。`NoValidKernel` 只描述首個失敗 group。現行查詢限制見 [Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)。
+`dop853_segment-gaussian-d20-l8-k9-r1-p1` 和 `dop853_segment-sampled-d20-l8-k9-r1-p1` 各做預設、只允許 `multitone_rwa` 兩次 inspect，budget `1e-3`、1 worker，不演化 density。兩個預設都在 batch0／point0／segment0、start 0 ns、duration 20 ns 報 multitone_rwa rejected、dop853 accepted 且 selected。固定 family 則各報 `NoValidKernel`，domain=multiple、attempted=[multitone_rwa]、points=[0]、segments=[0]。研究共 15 場景，包括 14 個單點與一個 64 點批次；其餘 13 場景只依構造推論，未逐場 inspect。不能用 pinned 計時推定預設路由，也不能靠 inspect 證明內部沒誤走數值 guard，或把未列、deferred、untested_after_short_circuit 當數值拒收。`NoValidKernel` 只描述首個失敗 group。現行查詢限制見 [Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)。
 
 ## 載波積分器的有限負結果
 

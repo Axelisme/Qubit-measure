@@ -17,16 +17,16 @@ basis:
 
 ## 結論
 
-2026-11-17，`tools.dop853_segment.profile_inputs(scenario)` 實作依名稱選單列，先選，再呼叫 Input factory。共用 producer 接上這個入口，不另存座標或名稱表。新增 profile 宣告未改 Pareto 的原 19 個預設名稱，也不會準備 scene 或 reference 數值。
+2026-11-17，`tools.dop853_segment.profile_inputs(scenario)` 實作依名稱選單列，先選，再呼叫 Input factory。共用 producer 接上這個入口，不另存座標或名稱表。新增 profile 宣告未改 Pareto 的原 19 個預設名稱，也不會準備 scene 或 reference 數值。這次未新增架構規則。
 
 ## 為什麼先選再建
 
 共用清單當時已允許 profile 與 Pareto 列共存，但 producer 尚未接 profile owner。若整個 catalogue 建完再過濾，單列請求也得付未選模型的成本，甚至未知名稱可能先遇到無關模型的建構錯誤。Producer 若直接維護名稱到座標的映射，又要和 profile owner 更新兩份定義。
 
-因此由 `profile_inputs` 用座標衍生名稱，未知名稱在建模前失敗並列合法名稱；無參數仍回原整批 catalogue。`tools.family_pareto_scenarios.make_real_inputs(scenario)` 讓固定 scans 保留直接路由，其他名稱交 profile owner。預設 inventory 先列固定 scans 再附 profile 宣告。當時 `main(argv, inputs=...)` 仍讓 caller 交宣告，`--scenario NAME` 照用，不另加選取旗標。
+當時由 `profile_inputs` 用座標衍生名稱，未知名稱在建模前失敗並列合法名稱；無參數仍回原整批 catalogue。`tools.family_pareto_scenarios.make_real_inputs(scenario)` 讓固定 scans 保留直接路由，其他名稱交 profile owner。預設 inventory 先列固定 scans 再附 profile 宣告。當時 `main(argv, inputs=...)` 仍讓 caller 交宣告，`--scenario NAME` 照用，不另加 selector 或旗標。
 
 ## 接線並未開始數值準備
 
-接好宣告不等於更新 index、填 scene cache、求解 reference 或證明冷快取能重建。新增場景仍須明示 `--update-index --scenario NAME` 與取得對應執行授權，reference 留給 tests 側 producer。當時 profile 列也不是 family 去留的證據，沒有藉此擴大 Pareto 預設或改 worker、量法、reference key。
+接好宣告不等於更新 index、填 scene cache、求解 reference 或證明冷快取能重建。新增場景仍須明示 `--update-index --scenario NAME` 與取得對應執行授權，reference 留給 tests 側 producer。當時 profile 列也不是 family 去留的證據，沒有藉此擴大 Pareto 預設或改數值、worker、量法、reference key，也未據接線宣稱效能收益。
 
-[共用 Pareto 選集與新增規則](2026-11-17-pareto-selection-and-scene-append.md)記宣告、選取與發布的區別；[單段 benchmark](2026-11-15-single-segment-benchmark-boundary.md)記為何這些 Engine input 不另做 acquire workload。[ADR-0072〈開發工具的數值交接〉](../adr/0072-module-boundaries.md)與 [ADR-0078〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md)說明選取不屬於計時 owner 或 codec。現行呼叫方式與準備入口見 [Dedicated DOP853 segments](../../tools/README.md#dedicated-dop853-segments)。依據為 `2514d94be`，原工作檔未入庫。
+[共用 Pareto 選集與新增規則](2026-11-17-pareto-selection-and-scene-append.md)記宣告、選取與發布的區別；[單段 benchmark](2026-11-15-single-segment-benchmark-boundary.md)記為何這些 Engine input 不另做 acquire workload。[ADR-0072〈開發工具的數值交接〉](../adr/0072-module-boundaries.md)與 [ADR-0078〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md)說明選取不屬於計時 owner 或 codec。現行單列呼叫見 [Dedicated DOP853 segments](../../tools/README.md#dedicated-dop853-segments)，更新清單與求解指令見[凍結場景數值](../../tools/README.md#freeze-numeric-scenes)。原工作檔未入庫；`14abebca7` 是接線改動，`2514d94be` 的 `tools/family_pareto.py` 保留當時的 `PARETO_DEFAULT_NAMES`。

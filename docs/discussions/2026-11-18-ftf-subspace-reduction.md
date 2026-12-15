@@ -21,7 +21,7 @@ basis:
 
 ## 怎麼比較
 
-使用者請 agent 試作子空間和 GPU 優化，並要求在固定預算下找適用場景，不為了某種算法改預算。這次子空間研究原用完整 density 最大絕對元素差 ≤`2e-3`。正式選路與 guard 的責任見 [ADR-0078〈前置條件、guard 與數值失敗〉](../adr/0078-evolution-module-boundary.md)，模型宣告的責任見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md)。
+使用者請 agent 試作子空間和 GPU 優化，並要求在固定預算下找適用場景，不為了某種算法改預算。這次子空間研究原用完整 density 最大絕對元素差 ≤`2e-3`。正式選路與 guard 的責任見 [ADR-0078〈固定預算找適合的場景〉及〈前置條件、guard 與數值失敗〉](../adr/0078-evolution-module-boundary.md)，模型宣告的責任見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md)。
 
 下列原型比較以 `c04fb3823` 為 repo 基準，皆為非獨占單次計時。模型取自 `tools/family_pareto_settings.py`，樣板當時為 local 4×4×4、retained 24。獨立參考是 tests 的完整 Lindblad interaction-frame、不做 RWA，兩級容差互比 ≤`2e-6`。各原型與逐點收據未入庫；表內數字取自各次原型報告。參考解的當時路徑為 `tests/simulate/evolution/contract/interaction_reference.py`。
 
@@ -38,7 +38,7 @@ Tracked FTF、固定 DC，parent 64 態；F1 charge 單一常數 tone，基準 5
 | 逐點 defect／Duhamel 誤差界 | 以初態差加完整 32 態方程的殘差積分，界住 32 態解與近似軌跡之差的 trace norm。零階以截斷軌跡作近似，界 `1.3e-2` 至 2.3，過鬆。一階修正近似軌跡後用梯形取樣，109 點中 81 個「界」低於實際誤差，不能當嚴格界；成本中位為截斷演化的 304–748 倍，超界就退回的方案總計是全用 32 態的 510 倍。 |
 | 改用熱初態 | 0.05 K、32 態的 DC Gibbs density，最小 weight `7.64e-8`。三種 21 點一般掃描皆選 24，初態投影差 `6.84e-6`，全掃描最大差為 `1.13e-4`、`7.65e-5`、`7.32e-5`，成本比 0.67–0.69，與純態相近。 |
 
-非連續選態的 length、carrier 不過，二階 Floquet–Schrieffer–Wolff 也不過，兩案未採。三點 pilot 若只比較 M=20／24／28／32、建議使用者改成最小合格 M，不會直接加速；當時[FTF 欄位指南](../../zcu_lab/simulation_envs/FTF/field-guide.md)已有手動選 M 的依據，另做選維工具可單獨提案。寬 carrier（±200 MHz 以上）或中間磁通需 28 態，當時沒有自動提醒。
+非連續選態的 length、carrier 不過，二階 Floquet–Schrieffer–Wolff 也不過，兩案未採。三點 pilot 若只比較 M=20／24／28／32、建議使用者改成最小合格 M，不會直接加速；當時欄位指南已有手動選 M 的依據，[現行 Truncation 小節](../../zcu_lab/simulation_envs/FTF/field-guide.md#truncation)改說明維度上限，另做選維工具可單獨提案。寬 carrier（±200 MHz 以上）或中間磁通需 28 態，當時沒有自動提醒。
 
 ## 雙 qubit 長序列：主分量仍擴到全空間
 
@@ -53,4 +53,4 @@ Tracked FTF、固定 DC，parent 64 態；F1 charge 單一常數 tone，基準 5
 
 ## 為什麼不能只留實驗常用的兩三態
 
-有效模型經量測擬合，較高能階的虛躍遷效應已折進參數。FTF 則直接由電路參數計算，不做 RWA，必須把相關高能階留在基底才算得出虛躍遷效應。被截掉的未激發能階仍會經近共振虛態改變相位，百 ns 脈衝的差可超過 `2e-3`。F1、F2 的 0→1 約 0.60、0.30 GHz，coupler 激發高數 GHz，charge 又會連接不相鄰態。CZ 所用 |1,1,1⟩ 在整數磁通附近能量排序第 23–24，中間磁通最高第 28；[FTF 欄位指南](../../zcu_lab/simulation_envs/FTF/field-guide.md)可查維度設定。
+有效模型經量測擬合，較高能階的虛躍遷效應已折進參數。FTF 則直接由電路參數計算，不做 RWA，必須把相關高能階留在基底才算得出虛躍遷效應。被截掉的未激發能階仍會經近共振虛態改變相位，百 ns 脈衝的差可超過 `2e-3`。F1、F2 的 0→1 約 0.60、0.30 GHz，coupler 激發高數 GHz，charge 又會連接不相鄰態。CZ 所用 |1,1,1⟩ 在整數磁通附近能量排序第 23–24，中間磁通最高第 28；[現行 Truncation 小節](../../zcu_lab/simulation_envs/FTF/field-guide.md#truncation)可查 CZ 目標態的排序與工作點依據。

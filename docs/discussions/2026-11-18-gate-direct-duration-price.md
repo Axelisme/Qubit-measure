@@ -18,7 +18,7 @@ basis:
 
 2026-11-18，使用者採用依 row 長度估算 CPU `dop853` 成本的做法，供 dispatch 決定值不值得先建 `multitone_gate`。DRAG lab 留出窗未通過第一版估價，使用者把它納入訓練，重新決定長短兩端的係數。原 flat-top lab 連段未量，仍是留出案例。
 
-這次只改估價，沒有改求解器的 frame、tableau、gate 建構與播放、RWA 比價、split 判準或 fallback。係數與現行適用條件見 [Evolution 選路圖的 full-drive gate 比價與 dispatch 實作入口](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。
+這次只改估價，沒有改求解器的 frame、tableau、gate 建構與播放、RWA 比價、當時以 direct probe 和 tight Lindblad endpoint 檢查分段播放的 split 判準或 fallback。係數與現行適用條件見 [Evolution 選路圖的 full-drive gate 比價與 dispatch 實作入口](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。
 
 ## 為什麼不用同一係數
 

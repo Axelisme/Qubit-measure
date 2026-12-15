@@ -26,6 +26,6 @@ FTF 的 `FTFAcquire` 已持有 round 生命週期和兩個加總值，`CavityEvo
 
 ## 當時的驗收
 
-從公開 acquire/binding 查看 JSONL，讓 Engine 與 ADC observer 委派真實小模型，合成時鐘只在公開工作完成或拋錯時前進。這驗證加總和段歸屬，未設真實耗時或速度門檻。其他 environment 的接線、共通型別收緊、analyzer 或增欄均不在此改動。
+當時用 `c4bce357e` 的 `tests/simulators/ftf/environment/test_routing_telemetry.py`，從公開 acquire/binding 查看 JSONL，讓 Engine 與 ADC observer 委派真實小模型，合成時鐘只在公開工作完成或拋錯時前進。這驗證加總和段歸屬，未設真實耗時或速度門檻。其他 environment 的接線、共通型別收緊、analyzer 或增欄均不在此改動。
 
-設計依據為 `21810d020` 和已核准但未入庫的分層計時規格。現行欄位與範圍見 [FTF routing telemetry](../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)。
+設計依據為 `21810d020` 和已核准但未入庫的分層計時規格。不要直接把兩代欄位秒數相比；[現行 FTF routing telemetry](../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)另列 pilot 與重用的範圍，[共用 telemetry 說明](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)有未進入的填值與延後 raw 另補列的契約。

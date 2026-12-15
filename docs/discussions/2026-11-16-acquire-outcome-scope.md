@@ -17,12 +17,12 @@ basis:
 
 ## 為什麼由 binding 判定
 
-原先分開的 begin/end 不傳達 acquire 是否正常返回。Observer 要保留 builder 拋錯前的時間，也要區分編譯、執行或清理哪個階段拋錯。若由 program 傳旗標給 end，builder、round loop 和 cleanup 都得各自決定成敗。在 end 查外層的例外狀態也不行，因為 caller 的 `except` 裡可以正常完成另一筆 acquire。Binding 原已管理 admission 和 round 輸入，`with` 本體可直接判斷這次呼叫，新增 handle、Protocol、collector 或 environment 基類並不會轉移這些責任。
+原先分開的 begin/end 不傳達 acquire 是否正常返回。Observer 要保留 builder 拋錯前的時間，並且不論在編譯、執行或清理哪一段拋錯，`complete` 都須可靠地表示沒有正常返回。若由 program 傳旗標給 end，builder、round loop 和 cleanup 都得各自決定成敗。在 end 查外層的例外狀態也不行，因為 caller 的 `except` 裡可以正常完成另一筆 acquire。Binding 原已管理 admission 和 round 輸入，`with` 本體可直接判斷這次呼叫，新增 handle、Protocol、collector 或 environment 基類並不會轉移這些責任。
 
-`complete` 當時表示正常返回，不表示預定 rounds 全部完成，所以 Stop 返回部分資料也可為 true。Observer 的一般 `Exception` 只警告一次，不改回傳或遮蓋原錯；`BaseException` 沿既有方式外傳，保留原錯 context。Program 不 import writer，由 environment 將 outcome 投影到既有 summary。
+`complete` 當時表示正常返回，不表示預定 rounds 全部完成，所以 Stop 返回部分資料也可為 true。Observer 的一般 `Exception` 每個 binding 只警告一次，不改回傳或遮蓋原錯；`BaseException` 沿既有方式外傳，保留原錯 context。Program 不 import writer，由 environment 將 outcome 投影到既有 summary。
 
 ## 編譯只量 builder
 
-不把 install 或執行算成編譯。產物仍由 compiler 擁有，不把 compile lifecycle 移進 simulation。[ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md)與 [ADR-0066〈取消與互動〉](../adr/0066-operation-lifecycle.md)分別承載編譯責任和 Stop 語意。
+不把 install 或執行算成編譯。產物仍由 compiler 擁有，不把 compile lifecycle 移進 simulation。[ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md)與 [ADR-0066〈取消與互動〉](../adr/0066-operation-lifecycle.md)分別說明編譯責任與 GUI Run 的 Stop 邊界；後者不是 simulation outcome 的欄位定義。
 
-當時 FTF summary 的演化及讀出欄仍填未量測。之後的 [FTF 分層計時](2026-11-16-ftf-layer-walls.md)和 [single／six 聚合](2026-11-16-single-six-acquire-telemetry.md)才接上這兩段，並沿用 binding 的 outcome。原核准工作規格未入庫；repo 依據為 `1b1db6c13`。查現行 binding 入口與例外見 [Program simulation README](../../lib/zcu_tools/program/v2/simulation/README.md)，當時的相關方案見[模擬環境草稿〈Acquire 接線與 projective readout〉](../adr/draft/simulation-environments.md)。
+當時 FTF summary 的演化及讀出欄仍填未量測。之後的 [FTF 分層計時](2026-11-16-ftf-layer-walls.md)和 [single／six 聚合](2026-11-16-single-six-acquire-telemetry.md)才接上這兩段，並沿用 binding 的 outcome。原核准工作規格未入庫；repo 依據為 `1b1db6c13`。查未進 builder 的填值、admission 失敗不送 outcome 與例外邊界，見 [Program simulation README](../../lib/zcu_tools/program/v2/simulation/README.md)。較早的 mixin 接線背景見[模擬環境草稿〈Acquire 接線與 projective readout〉](../adr/draft/simulation-environments.md)。

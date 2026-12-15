@@ -21,7 +21,7 @@ basis:
 
 2026-11-18 的改動提早解析一部分 `shaped_sambe` guard，讓退到 `period_table` 的多條 timeline 共建一張表。落地審查保留同一 timeline 內已有的 Sambe spectral 共用；若 Sambe 全收，就沒有 fallback 省下的工作可抵銷重建 spectral coefficients 的成本。Guard、預算、白名單與價格均未變。
 
-這次也在 Engine 的 `FamilyRouting` 加了 `prepare_key_builds`，用來區別同一 key 建了多次，還是建一次供多條 timeline 用。它不保存 key 身分，也不寫進 acquire JSONL。現行欄位見 [Engine 路由診斷](../../lib/zcu_tools/simulate/evolution/README.md#routing-telemetry)，提前解析及拒收後的分工見 [shaped family 的 kernel 表](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。
+這次也在 Engine 的 `FamilyRouting` 加了 `prepare_key_builds`，已知受測數列共用一個 key 時，可以用建構次數判斷是否重建。它不保存 key 身分；只看一般總數不能區分一鍵重建或多鍵各建一次，也不寫進 acquire JSONL。現行欄位見 [Engine 路由診斷](../../lib/zcu_tools/simulate/evolution/README.md#routing-telemetry)，提前解析及拒收後的分工見 [Kernel summary 的提前解析、頻譜共用與 worker 備援分工](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。
 
 ## 為什麼提前解析
 
@@ -35,8 +35,8 @@ basis:
 
 Engine 已按 family 記 prepare CPU 與 guard 拒收，這次只需把同一次 evolve 的 key slots 加總。Guard 交出產品即計入，即使產品後來丟棄；未交出產品不計，重用已建產品也不加數。計數不能拆出每個 key 的 eigensolve 次數，也不能拆出接受與丟棄各花多少秒。`estimated_cost` 仍是相對排程單位，不換成秒。
 
-[逐輪 Engine capture](2026-11-17-engine-capture-events.md)提供回查一次呼叫的輸入與路由，不複製這個聚合欄位或逐鍵產品。量測直接呼叫 Engine，也不擴充[原 acquire writer 只投影明列欄位的設計](2026-11-16-shared-acquire-telemetry.md)。除錯不靠重算的理由見 [ADR-0078〈優化優先於周邊約定；除錯靠 dump，不靠重算〉](../adr/0078-evolution-module-boundary.md)。
+[逐輪 Engine capture](2026-11-17-engine-capture-events.md)提供回查一次呼叫的輸入與路由，不複製這個聚合欄位或逐鍵產品。量測直接呼叫 Engine，因此沒有擴充 acquire 欄位。發布邊界參照[原 acquire writer 的投影設計](2026-11-16-shared-acquire-telemetry.md)，現行欄位表見 [acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)。除錯不靠重算的理由見 [ADR-0078〈優化優先於周邊約定；除錯靠 dump，不靠重算〉](../adr/0078-evolution-module-boundary.md)。
 
 ## 留下的問題
 
-提前解析會把部分 Sambe 產品多留一段時間。`d9b86fbc7` 的去重原型在排程開始時持有 33 個接受的 Sambe keys，payload 自報 6,224,201 bytes；不是 peak RSS，不能推成其他負載的記憶體上限。產品未跨 evolve 保留。落地審查用 `1482f40e0` 對照兩條 timeline、各兩個 duration keys 的[`test_eager_sambe_preserves_timeline_spectral_reuse` 合成 sweep](../../tests/simulate/evolution/test_shaped_sweep.py)。四個 key 全收時，原候選算四次 spectral coefficients，保留原本共用只需兩次。這只驗是否重建；不把原候選的效能結果套到審查修正後的版本。掃描診斷採用凍結輸入，原診斷與審查收據未入庫；最終候選仍留待在相同完整 density 預算下做一次成對 CPU 驗收。
+提前解析會把部分 Sambe 產品多留一段時間。`d9b86fbc7` 的去重原型在排程開始時持有 33 個接受的 Sambe keys，payload 自報 6,224,201 bytes；不是 peak RSS，不能推成其他負載的記憶體上限。產品未跨 evolve 保留。落地審查用 `1482f40e0` 對照兩條 timeline、各兩個 duration keys 的[`test_eager_sambe_preserves_timeline_spectral_reuse` 合成 sweep](../../tests/simulate/evolution/test_shaped_sweep.py)。四個 key 全收時，原候選算四次 spectral coefficients，保留原本共用只需兩次。現行測試斷言至多兩次，並核對末態；不是重跑原候選的測量。同檔的 `test_shared_period_fallback_builds_one_table` 則驗多列退到同一張表。不把原候選的效能結果套到審查修正後的版本。掃描診斷採用凍結輸入，原診斷與審查收據未入庫；最終候選仍留待在相同完整 density 預算下做一次成對 CPU 驗收。

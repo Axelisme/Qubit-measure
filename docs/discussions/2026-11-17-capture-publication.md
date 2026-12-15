@@ -15,19 +15,19 @@ basis:
 
 ## 結論
 
-2026-11-17 的設計讓三個 environment 在一次 acquire 結束時各自發布該次 buffer，再把成功檔名放進 telemetry 的 `capture_file`。Capture 預設關閉；關閉或發布失敗都沒有檔名。這讓體檢工具能對回同次 acquire，不用從時間、family 或路徑猜。
+2026-11-17 的設計讓三個 environment 在一次 acquire 結束時各自發布該次 buffer，再把成功檔名放進 telemetry 的 `capture_file`。Capture 預設關閉；關閉或發布失敗都沒有檔名。這讓[唯讀體檢工具](2026-11-17-capture-inspection.md)能對回同次 acquire，不用從時間、family 或路徑猜。
 
 ## 誰寫檔
 
 [Engine 錄製](2026-11-17-engine-capture-events.md)只把一次次 evolve 加到 caller 持有的 buffer。若由 Engine 寫檔，就會在每次 evolve 決定發布時機，無法保存編譯就失敗、還沒有 evolve 的 acquire。當時選擇 on_end 先呼叫 `simulate.evolution.write_capture(buffer)`，再用結果建立 telemetry summary。空 buffer 仍發布零筆 manifest，因為 `None` 已表示發布失敗。
 
-Writer 產生 UUID 檔名，成功回傳絕對 `Path`；重寫同一 buffer 也不覆蓋舊檔。目錄由當時與 Numba 共用的 simulator cache-root resolver 決定，讓工具用 `capture_directory()` 取得，不再解析目錄。沒有第二套政策，因此不用 writer class、options 或額外 acquire ID，也不把命名與目錄版面散給 caller。沿用同目錄暫存檔加 `os.replace`，避免讀到半份檔；沿用 frozen manifest，沒有另一套 codec。依賴仍由 environment 指向 simulate，不反向依賴環境或 acquire。見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md)和 [ADR-0078〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md)。
+Writer 產生 UUID 檔名，成功回傳絕對 `Path`；重寫同一 buffer 也不覆蓋舊檔。目錄由當時與 Numba 共用的 simulator cache-root resolver 決定，讓工具用 `capture_directory()` 取得，不再解析目錄。沒有第二套政策，因此不用 writer class、options 或額外 acquire ID，也不把命名與目錄版面散給 caller。沿用同目錄暫存檔加 `os.replace`，避免讀到半份檔；沿用 frozen manifest，沒有另一套 codec。依賴仍由 environment 指向 simulate，不反向依賴環境或 acquire。見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md)和 [ADR-0078〈模擬器帶通用調試介面〉及〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md)。
 
 ## 哪些失敗能隔離
 
 Cache override 若空白或不是絕對路徑，照樣拋錯，取 records 的錯誤也不是磁碟故障。寫出的 `OSError` 或 JSON codec 拒絕則警告一次並回 `None`。Warnings-as-errors 不得讓這類診斷改變 acquire 結果；其他例外照拋。
 
-當時在[原八欄的共用 acquire writer](2026-11-16-shared-acquire-telemetry.md)加入第九個必填欄位，而非 simulator extras，因為三個 environment 共用。Writer 仍明列投影、不改 caller 的 summary；成功才寫 basename。Null 不區別未開啟和失敗，舊行缺欄位也只表示沒有關聯，不轉檔。從[既有 acquire outcome 的計時邊界](2026-11-16-acquire-outcome-scope.md)沿用 observer I/O 前結束計時，不事後扣發布秒數。
+當時在[原八欄的共用 acquire writer](2026-11-16-shared-acquire-telemetry.md)加入第九個必填欄位，而非 simulator extras，因為三個 environment 共用。Writer 仍明列投影、不改 caller 的 summary；成功才寫 basename。Null 不區別未開啟和失敗，舊行缺欄位也只表示沒有關聯，不轉檔。沿用 binding 在 observer I/O 前結束計時的邊界，見 [Program simulation 的 outcome 契約](../../lib/zcu_tools/program/v2/simulation/README.md)，不事後扣發布秒數。
 
 ## 當時的容量門檻
 

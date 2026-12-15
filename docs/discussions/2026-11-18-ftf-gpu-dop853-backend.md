@@ -22,9 +22,9 @@ basis:
 
 ## 結論
 
-2026-11-18，使用者選擇在 Windows 和 Linux 提供可選的 OpenCL backend。合格的 `dop853` 獨立列成批送到支援 FP64 的 GPU，每條 timeline 用一個 work-group；沒有套件或合格裝置，預設走原 CPU 路徑，結果逐位不變。使用者也選擇 GUI 背景做 CPU 準備與 GPU 預編譯。當時另定 private replay 綁錄製裝置；該項設計已由[移除 private replay、改讀 debug capture](2026-11-18-remove-private-replay.md)取代。
+2026-11-18，使用者選擇在 Windows 和 Linux 提供可選的 OpenCL backend。`dop853` 合格且可獨立演化的 timeline 段成批送到支援 FP64 的 GPU，每條 timeline 用一個 work-group；沒有套件或合格裝置，預設走原 CPU 路徑，結果逐位不變。使用者也選擇 GUI 背景做 CPU 準備與 GPU 預編譯。當時另定 private replay 綁錄製裝置；該項設計已由[移除 private replay、改讀 debug capture](2026-11-18-remove-private-replay.md)取代。
 
-在 `544af11bf` 的獨占驗收中，Intel Arc 跑 d=32 的 `simultaneous_drive` 24 點、7 workers，CPU 與 `auto` 在同次量測交錯跑三組 ABBA。整次 `Engine.evolve` 的 CPU／`auto` wall 中位比為 5.677 倍，IQR 5.527–5.751，高於 2 倍門檻，不含冷編譯。`auto` 將 24 個 `dop853` row 交給 GPU，24 個 `t4` 尾段留在 CPU。三組的完整 density 最大元素差都是 `9.04e-6`；這是 backend 差異，不是對獨立參考的誤差。後者的預算仍為 `2e-3`。
+在 `544af11bf` 的獨占驗收中，Intel Arc 跑 d=32 的 `simultaneous_drive` 24 點、7 workers，CPU 與 `auto` 在同次量測交錯跑三組 ABBA。整次 `Engine.evolve` 的 CPU／`auto` wall 中位比為 5.677 倍，IQR 5.527–5.751，高於 2 倍門檻，不含冷編譯。這是後於[延期的 14 組單段比較](2026-11-17-dop853-speed-route-summary.md)的另一個工作負載。`auto` 將 24 個 `dop853` row 交給 GPU，24 個 `t4` 尾段留在 CPU。三組的完整 density 最大元素差都是 `9.04e-6`；這是 backend 差異，不是對獨立參考的誤差。後者的預算仍為 `2e-3`。
 
 ## 為何重試 GPU
 
@@ -40,7 +40,7 @@ OpenCL 可在兩個目標平台共用 kernel，Intel Arc 原型已算過所需�
 
 原型 d=32、5 µs 單樣本，全 FP32 對參考差 `1.688e-3`，接近 `2e-3`；全 FP64 花 13.10 秒。每步起點的 interaction-frame phasor 改用 FP64，步內其餘用 FP32，單樣本花 3.75 秒、差 `5.201e-5`，與全 FP64 同級；10 µs 也量到同級誤差。實際掃描曾因 FP32 的 trace 和 Hermiticity 過不了下一段檢查，改在交出前對稱化並歸一，不放寬檢查。
 
-首版按結構認列，不從 knot 振幅猜 Gaussian 或加跨模組包絡標籤。前者可能誤判，兩者都沒有比結構條件提供更好的誤差證據。Knot 數和時長影響步數及重啟積分次數。精度矩陣加入同結構的非 Gaussian 及 960 knots、1 µs 案例；此角落 GPU 對 CPU 多出的差為 `1.9e-7`，低於半個預算。兩個上限 960 knots 和 10 µs 同時使用未實測。CPU DP5(4) 省 RHS，但同容差誤差較大；當時沒有證據可代替 GPU 的收益，留給[短列單獨校準](2026-11-18-short-dop853-dp54.md)。
+首版按結構認列，不從 knot 振幅猜 Gaussian 或加跨模組包絡標籤。前者可能誤判，兩者都沒有比結構條件提供更好的誤差證據。Knot 數和時長影響步數及重啟積分次數。精度矩陣加入同結構的非 Gaussian 及 960 knots、1 µs 案例；此角落 GPU 對 CPU 多出的差為 `1.9e-7`，低於半個預算。兩個上限 960 knots 和 10 µs 同時使用未實測。CPU DP5(4) 省 RHS，但同容差誤差較大；當時沒有證據可代替 GPU 的收益，留給[另案的短列 CPU 與同裝置 GPU 配對校準](2026-11-18-short-dop853-dp54.md)。
 
 ## 當時未採並行 CPU 和 GPU
 

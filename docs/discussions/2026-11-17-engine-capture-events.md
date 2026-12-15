@@ -15,7 +15,7 @@ basis:
 
 ## 結論
 
-2026-11-17 的設計由 caller 持有 `CaptureBuffer`，Engine 在記憶體追加一次次 evolve 的輸入和實際選路。呼叫端在返回或失敗後取紀錄，不重跑 guard 或成本計算。每次呼叫有新 `capture_id`，各 batch 存一筆，包含空 batch。直接寫檔會超出演化邊界，讓保存失敗現場綁定 Engine 的 I/O。寫檔與 acquire opt-in 另由[發布設計](2026-11-17-capture-publication.md)處理，體檢工具也不在這次 Engine 改動內。
+2026-11-17 的設計由 caller 持有 `CaptureBuffer`，Engine 在記憶體追加一次次 evolve 的輸入和實際選路。呼叫端在返回或失敗後取紀錄，不重跑 guard 或成本計算。每次呼叫有新 `capture_id`，各 batch 存一筆，包含空 batch。直接寫檔會超出演化邊界，讓保存失敗現場綁定 Engine 的 I/O。寫檔與 acquire opt-in 另由[發布設計](2026-11-17-capture-publication.md)處理，[唯讀體檢工具](2026-11-17-capture-inspection.md)也不在這次 Engine 改動內。
 
 ## 為何不能在事後查路由
 
@@ -23,7 +23,7 @@ basis:
 
 只留最後 family 會抹掉 caller 延後、worker 接受／拒絕之間的經過，也無法說明 worker 前失敗的列到底試過哪些路。當時逐列逐輪記 `round`；`family=null` 表示尚未選中。候選記首次提供順序與該輪最後一個 `GuardDecision`，不列結構上未提供的 family，不複製排序成本或 guard 數字。共用 prefix 只記代表 run，另列所有採用者的座標，含跨 batch 的採用。輸出先列 prefix runs，再列主體，各輪按輸入 point 和 segment 排序，不把實際執行順序當輸入順序。
 
-當時決定把事件放在既有 frozen record 的 opaque metadata，不改 codec。這遵循 [ADR-0078〈黑盒邊界是 simulate.evolution〉及〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md)；[ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md)說明為何不新增 simulate 依賴。後來的[路由 guard 版本](../storage-format-history/2026-12-08-simulator-debug-routing-guards.md)另記新版計數與 `unchecked`，不是首版已有的資訊。
+當時決定把事件放在既有 frozen record 的 opaque metadata，不改 codec。這遵循 [ADR-0078 的黑盒邊界、凍結資料與通用調試介面條文](../adr/0078-evolution-module-boundary.md)；[ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md)說明為何不新增 simulate 依賴。後來的[路由 guard 版本](../storage-format-history/2026-12-08-simulator-debug-routing-guards.md)另記新版計數與 `unchecked`，不是首版已有的資訊。
 
 ## 凍結輸入與失敗範圍
 
@@ -35,10 +35,10 @@ basis:
 
 ## 七個參數與同日的審查裁定
 
-新增的 `capture` 與 `Engine.evolve` 既有六個控制彼此獨立。合成 options 型別只會有一個使用者；kwargs 或 decorator 又會藏掉簽名。當時先保留七個參數，不放寬設定也不 suppression，只在交付上接受該定義的 `PLR0913` 計數從 0 到 1 不阻擋。這時 Ruff 與 gate 仍失敗，不能報全綠。
+新增的 `capture` 與當時 `Engine.evolve` 既有的 `source`、`batches`、`budget`、`cancel`、`telemetry` 和 `reuse_key` 彼此獨立。合成 options 型別只會有一個使用者；kwargs 或 decorator 又會藏掉簽名。當時先保留七個參數，不放寬設定也不 suppression，只在交付上接受該定義的 `PLR0913` 計數從 0 到 1 不阻擋。這時 Ruff 與 gate 仍失敗，不能報全綠。
 
 同日使用者改裁定只在 `Engine.evolve` 定義加同行 `# noqa: PLR0913  # tolerated: <reason>`，原地寫理由，不改設定，該診斷不再回報。這取代先前不 suppression、該診斷仍使 Ruff 與 gate 失敗的做法，沒有改七個參數或形成其他函式的先例。若再次新增參數或重組控制，須重審這項取捨。[程式碼品質的審查例外](../code-quality.md#審查裁決)說明如何評估這類限制。
 
 ## 當時怎麼驗
 
-以 `9c169e6d9` 的執行路徑和 codec 為調查起點。用小模型從公開 `Engine.evolve` 驗追加、事件與 telemetry 對照，涵蓋 deferred、跨 batch prefix、失敗、取消、並行拒絕與 correction 重建。合成 kernel 對照有無 buffer 的 guard 和 cost 呼叫次數，不直接測 `recording`。Overhead、單次錄製大小、效能及參考精度未在這次驗收。
+以 `9c169e6d9` 的執行路徑和 codec 為調查起點；`49606bce8` 中的 `tests/simulate/evolution/test_capture.py` 用小模型從公開 `Engine.evolve` 驗追加、事件與 telemetry 對照，涵蓋 deferred、跨 batch prefix、失敗、取消、並行拒絕與 correction 重建。合成 kernel 對照有無 buffer 的 guard 和 cost 呼叫次數，不直接測 `recording`。Overhead、單次錄製大小、效能及參考精度未在這次驗收。
