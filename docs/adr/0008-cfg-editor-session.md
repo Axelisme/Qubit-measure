@@ -6,11 +6,11 @@ status: accepted
 
 ## 結論
 
-Adapter 只提案，不在分析時改工作文件。GUI 和 MCP 操作同一份 `gui.app.measure.writeback.WritebackDraft`，不必先開 dialog。Dialog 仍留有無效的本地輸入時不能以先前有效的草稿值從該 dialog 提交。Draft 持有自己的固定來源和待提交值；Analysis 與 Post-Analysis 各有一份，依 Primary、Post 順序提交。Module 項目共用 Inspect 的持久 Spec 表單，但只在明確提交時寫入，不沿用 [Inspect 的隱式提交](0089-inspect-document-commit.md#library-與-inspect)。宿主撤銷草稿和 view 不帶來隱式提交，介面見 [WritebackDraft](../../lib/zcu_tools/gui/app/measure/writeback/service.py)。
+Adapter 只提案，不在分析時改工作文件。GUI 和 MCP 操作同一份 `gui.app.measure.writeback.WritebackDraft`，不必先開 dialog。Dialog 的 Save 只更新共用草稿，有無效的本地輸入就不能 Save。寫入工作文件另用 Apply。Draft 持有自己的固定來源和待提交值；Analysis 與 Post-Analysis 各有一份，依 Primary、Post 順序提交。Module 項目共用 Inspect 的持久 Spec 表單，但只在明確提交時寫入，不沿用 [Inspect 的隱式提交](0089-inspect-document-commit.md#library-與-inspect)。宿主撤銷草稿和 view 不帶來隱式提交，介面見 [WritebackDraft](../../lib/zcu_tools/gui/app/measure/writeback/service.py)。
 
 ## Writeback proposal 與提交
 
-Adapter 提供 parameter、module、record 或 arb asset 提案。更新既有校準時，module builder 從原 library Spec 建立完整 replacement，只改作者指定的欄位。其餘可執行內容須與 Run 的 native cfg 相符，否則拒絕；這讓校準能更新一個值而不抹掉既有 child library key 或 metadata，也不用 framework 解讀 classifier。寫 metadata 也走完整 module 提案；寫其他欄位時保留捕捉時的 metadata，由人判斷是否過時。Apply 寫完整提案，不把目標後來變更的 metadata 合併回去；framework 不加 provenance，也不解析各實驗的 key。比對細節見 [writeback README〈Complete module proposals〉](../../lib/zcu_tools/gui/app/measure/writeback/README.md#complete-module-proposals)。
+Adapter 提供 parameter、module、record 或 arb asset 提案。更新既有校準時，module builder 從原 library Spec 建立完整 replacement，只改作者指定的欄位。其餘可執行內容須與 Run 的 native cfg 相符，否則拒絕；這讓校準能更新一個值而不抹掉既有 child library key 或 metadata，也不用 framework 解讀 classifier。寫 metadata 也走完整 module 提案；寫其他欄位時保留捕捉時的 metadata，由人判斷是否過時。Apply 寫草稿輸出的完整 Spec，不把目標後來變更的 metadata 合併回去。生成表單未呈現的選填硬體欄位依 Spec 初值，見 [WritebackDraft 的建構契約](../../lib/zcu_tools/gui/app/measure/writeback/service.py)；framework 不加 provenance，也不解析各實驗的 key。比對細節見 [writeback README〈Complete module proposals〉](../../lib/zcu_tools/gui/app/measure/writeback/README.md#complete-module-proposals)。
 
 **依據。** 使用者 2026-10-29 裁定採完整 Spec replacement；2026-12-05 裁定 [普通欄位寫回保留 metadata 的規則](../discussions/2026-12-05-module-metadata.md)。
 
@@ -20,7 +20,7 @@ Selected Apply 先驗全部選中草稿的內容，逐份準備具體值和目�
 
 寫入 owner 形成逐項實際值，executor 回傳這些值與先前追加的 accepted event ID。GUI 以提案索引對應 item 與 pane，不按路徑猜、不在批次後重讀，也不拿提案冒充實際值。這樣後一項覆寫同一路徑也不會改掉先前項目的收據。預檢、例外與收據欄位見 [writeback README〈Captured acceptance〉](../../lib/zcu_tools/gui/app/measure/writeback/README.md#captured-acceptance)和 [executor 的提交契約](../../lib/zcu_tools/resources/entry/README.md#apply_writeback)。
 
-**依據。** 使用者 2026-10-23 裁定每份文件一次 edit，見[寫入慣例的效能考量](../discussions/2026-10-23-store-read-efficiency.md)；同日另裁定由寫入 owner 回傳逐項確認值。2026-10-29 裁定目的地使用當前作用中的文件組，取代只准寫到選定 point 的限制。2026-11-19 裁定 [arb 資產可由 GUI 與 MCP 共用的 writeback 發布](../discussions/2026-11-20-arb-asset-writeback.md)，不必為此把保存交給 recipe。
+**依據。** 使用者 2026-10-23 裁定一次使用者動作對每份文件只交一筆交易，見[寫入慣例的效能考量](../discussions/2026-10-23-store-read-efficiency.md)；同日另裁定由寫入 owner 回傳逐項確認值。2026-10-29 裁定目的地使用當前作用中的文件組，取代只准寫到選定 point 的限制。2026-11-19 裁定 [arb 資產可由 GUI 與 MCP 共用的 writeback 發布](../discussions/2026-11-20-arb-asset-writeback.md)，不必為此把保存交給 recipe。
 
 ### Arb 引用只在解析波形時檢查
 

@@ -13,7 +13,7 @@ Qt 和 remote 操作同一份 headless 草稿。開關 editor 不提交、不重
 
 `gui.form` 管 input、狀態、description、驗證及安裝；`gui.widgets.form` 只依 description 呈現，保留尚未解析的本地文字。宿主提交要用有效 result，不拿 preview 或較早有效值代替；尚未接受的本地文字錯誤不能進 remote 的草稿診斷。Engine revision 及何時接受 workflow 草稿另見 [ADR-0062](0062-experiment-workflow.md)。
 
-每欄最多一個 converter 處理所有目標選項；沒有 converter 只改 selection，原 branch 及 input 不變。Command 只可替換掛載欄位及其後代。Core 確認作用範圍及合法結構後一次安裝並通知。宣告者負責來源、繼承或換算，不直接寫 state、操作 UI 或發通知。這使同一欄的行為不因呼叫者變更，也不必讓 Core 認得 Sweep 或 module。公開接縫見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)。
+每欄最多一個 converter 處理所有目標選項；沒有 converter 時，model 選項只改 selection，保留原 branch 與 input；純量選項則寫入選中的值。Command 只可替換掛載欄位及其後代。Core 確認作用範圍及合法結構後一次安裝並通知。宣告者負責來源、繼承或換算，不直接寫 state、操作 UI 或發通知。這使同一欄的行為不因呼叫者變更，也不必讓 Core 認得 Sweep 或 module。公開接縫見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)。
 
 **依據。** 使用者 2026-10-16 裁定由宿主決定提交。10-18 裁定沒有 converter 就維持子表單，command 不可向上改父層。
 
@@ -41,7 +41,7 @@ Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整�
 
 ### 共用 inline 政策
 
-使用者 2026-10-18 裁定 `gui.form_adapter` 的 module 切換按同名、同可編輯 Form 型別繼承 raw，其餘用目標初值。這樣不必維護來源／目標配對表，亦不為每個實驗另寫規則。一般生成 tagged-model union 沿用同一規則，是 designer 2026-10-29 代裁，使用者未覆核。宣告者可覆寫通用 converter；Core 不自行補 defaults。明確的 Convert to inline 複製固定 library Spec，不重讀 live library。繼承、同型及 ref／inline 的例子見 [Form adapter README](../../lib/zcu_tools/gui/form_adapter/README.md)。
+使用者 2026-10-18 裁定 `gui.form_adapter` 的 module 切換按同名、同可編輯 Form 型別繼承 raw，其餘用目標初值。這樣不必維護來源／目標配對表，亦不為每個實驗另寫規則。一般生成 tagged-model union 沿用同一規則，是 designer 2026-10-29 代裁，使用者未覆核。宣告者可覆寫通用 converter；Core 不自行補 defaults。明確的 Convert to inline 複製固定 library Spec，不重讀 live library。本文沒有記這項複製規則的裁定者或日期。繼承、同型及 ref／inline 的例子見 [Form adapter README](../../lib/zcu_tools/gui/form_adapter/README.md)。
 
 使用者 2026-10-29 裁定 Sweep 的普通切換在座標和採樣兩個維度都可換算。生成器只在必要值都是有效 direct 數字時換算；不適用或失敗就整次退回 raw 繼承。明確 Sweep command 可求值參與欄位，成功才一次寫入 direct 值，失敗保留原稿。Qt 和 MCP 讀共用投影，不另算有效端點。見[生成器的 Sweep 表示](../../lib/zcu_tools/gui/form_adapter/README.md#sweep-表示)。
 
@@ -53,13 +53,13 @@ Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整�
 
 ### 固定具名元素與參與清單
 
-Core 提供型別化索引及清單的描述，不擁有領域身分。生成器依作者宣告固定清單長度；有名稱欄位時也固定名稱和次序。不宣告名稱及參與清單時只固定槽位數，不推斷身分。Open／Reset 建立新邊界，還原保留存檔位置與名稱，不與新 capture 做身分比對。一般編輯可留下無效參與清單以供修正，不因此變成有效 cfg。
+Core 提供型別化索引及清單的描述，不擁有領域身分。生成器依作者宣告固定清單長度；有名稱欄位時也固定名稱和次序。不宣告名稱及參與清單時只固定槽位數，不推斷身分。Open／Reset 建立新邊界，槽位模式的合法 ref／inline 切換也能建立新長度。還原保留存檔位置與名稱，不與新 capture 做身分比對。一般編輯可留下無效參與清單以供修正，不因此變成有效 cfg。
 
 使用者 2026-10-18 裁定採參與清單、路徑用原始索引，免去名稱路徑的轉換。10-20 同意從 mux group 建立固定清單並逐欄編輯；有序 list、名稱唯一性與固定槽位模式是 designer 的代裁，使用者未覆核。10-23 裁定 participants 由名稱改存索引，Open／Reset 將未參與 tone 的 drive、Echo π pulse 或逐 tone sweep 初值填 `None`，一般編輯參與者不重算。Lab 擁有完整清單、參與者和初值，不把 group 語意或執行順序交給 Core。Mux 所有 tones 都參與讀出，所以 readout 身分與通道必須完整。詳見[生成器的固定元素宣告](../../lib/zcu_tools/gui/form_adapter/README.md#固定元素宣告)及 [Mux 作者接線與索引規則](../../zcu_lab/v2/support/measure/README.md)。
 
 ### Remote 與 recipe
 
-欄位和 list 元素以 model-field path 定址，名稱供顯示及發現原始索引，不是第二種路徑。Owner 一次回傳清單，不由 MCP 逐項拼接或另維護名稱排序；參與次序不改原始位置。使用者 2026-10-18 裁定沿用核心索引，避免再加一套轉換。Agent 草稿工具、logical path 和 recipe 入口見 [ADR-0075](0075-agent-interface-layers.md)〈Agent 草稿工具〉及 [ADR-0068](0068-remote-transport.md)。
+欄位和 list 元素以 model-field path 定址，名稱供顯示及發現原始索引，不是第二種路徑。Owner 一次回傳元素目錄的索引及名稱，不由 MCP 逐項拼接或另維護名稱排序；參與次序不改原始位置。這不表示內部的命令 RPC 也支援整數路徑。使用者 2026-10-18 裁定沿用核心索引，避免再加一套轉換。Agent 草稿工具、logical path 和 recipe 入口見 [ADR-0075](0075-agent-interface-layers.md)〈Agent 草稿工具〉及 [ADR-0068](0068-remote-transport.md)。
 
 ### 模組分工與可執行依賴規則
 

@@ -26,7 +26,7 @@ status: accepted
 
 `Slot` 讀固定 capture；`Template` 從注入的持久範本建 inline。缺來源時，是否改用 Template 由 lab 的 helper 或 Python 分支決定，不讓生成器猜 fallback；來源存在但 family 不相容仍報錯。One-tone 的實際選擇見 [one-tone README](../../zcu_lab/v2/onetone/README.md)，不是所有實驗都用同一 Slot。
 
-只為組出最後 cfg 的固定值不曝露成表單欄位，由 `run` 補。輸入型別中必填而 Run 後來會覆寫的欄位，作者須宣告 `Hidden` 並填合法值；不從同名欄位或 sweep 推論。需要顯示的執行或分析欄位可依需要宣告可編輯或唯讀。必須由作者推導、不讓操作者更改的執行索引亦可用 `Hidden`，例如 two-qubit Form 從 capture 推導選中的 tone 位置。見 [Hidden 填入值](../../lib/zcu_tools/gui/form_adapter/README.md#hidden-填入值)及 [ADR-0079 的子樹唯讀](0079-form-field-transitions.md#宣告唯讀與子樹)。
+只為組裝執行所需的常數不進 Form。Adapter 可在交給 core 前組裝 cfg；只在實驗執行內部使用的固定值由 core 的 `run` 補，例如不在實驗 cfg 宣告固定的採集次數。輸入型別中必填而 Run 後來會覆寫的欄位，作者須宣告 `Hidden` 並填合法值；不從同名欄位或 sweep 推論。需要顯示的執行或分析欄位可依需要宣告可編輯或唯讀。必須由作者推導、不讓操作者更改的執行索引亦可用 `Hidden`，例如 two-qubit Form 從 capture 推導選中的 tone 位置。見 [Hidden 填入值](../../lib/zcu_tools/gui/form_adapter/README.md#hidden-填入值)及 [ADR-0079 的子樹唯讀](0079-form-field-transitions.md#宣告唯讀與子樹)。
 
 **依據。** 使用者 2026-10-19、10-20 裁定組裝用固定值不曝露，建議對 Run 覆寫欄位填合法佔位或標記路徑；`Hidden` 是 agent 的實作選擇。使用者 2026-11-01 裁定作者以 helper 避免重複來源名稱；2026-11-02 裁定 factory 接收宣告初值並採用完整回傳樹。使用者 2026-11-18 檢視推導、Hidden 與呈現設計，只把 agent 的選擇當作建議，不視為裁定。使用者 2026-11-21 追認 advisor 讓 LogPoints 沿用 Range 的樹上初值接縫及提供正值分支的代裁。現行只做整數，有實驗需要浮點對數掃描時，再連同 core 的清單掃描設計。局部做法見 [Log／List 整數清單](../../lib/zcu_tools/gui/form_adapter/README.md#loglist-整數清單)。
 
@@ -54,7 +54,7 @@ Registry 註冊時只查 adapter 契約，不執行 `make_form`、不預檢範�
 
 `cfg_model.TemplateDef` 宣告 Spec 及初值；`zcu_lab.templates` 持有目錄，由組合根注入 Registry。實驗 Form、Library 新建與 reload candidate 用這個目錄。模板名稱替換由呼叫端明填，不由 Session 或 startup 設隱含綁定；模板替換和 alias 求值是兩步。出現第二個需要依 `ctx` 選來源的範本時，再評估是否採函式型範本。
 
-**依據。** 使用者 2026-10-14 選擇目前只用資料型範本，2026-10-20 裁定模板和 startup alias 各自宣告。依使用者 2026-11-21 採簡單做法的原則，designer 代裁：有需要讀 seeds 的 factory 由 lab 組裝點綁注入目錄，不 import 全域目錄；使用者未覆核該接線選擇。觸發改評的條件見 [readout 時序預設的討論](../discussions/2026-11-21-readout-timing-defaults.md)。
+**依據。** 使用者 2026-10-14 選擇目前只用資料型範本，2026-10-20 裁定模板和 startup alias 各自宣告。依使用者 2026-11-21 採簡單做法的原則，designer 代裁：有需要讀 seeds 的 factory 由 lab 組裝點綁注入目錄，不 import 全域目錄；使用者未覆核該接線選擇。讀 seeds 的 factory 數量是重評目錄是否放進 `FormContext` 的條件，與是否要函式型範本分開。當時的依賴和重評門檻見 [readout 時序預設的討論](../discussions/2026-11-21-readout-timing-defaults.md)。
 
 ### Core 使用具名裝置欄位
 
@@ -70,7 +70,7 @@ Core 用 cfg 的具名裝置欄位取 driver，不認得 alias 或 session。For
 
 ### 自動推導點到為止
 
-一般實驗用固定的簡單公式，不為每個 point 都能 Run 而增加來源或依板子加分支。可先算 direct 值，也可填 expression；如果會超出不依板子的固定範圍，填數值時先截斷，寫 expression 時用 `min` 或 `max` 截斷。依輸入變動的限制交既有驗證，不再 clamp。這是慣例，不禁止作者為具體需求偵測環境；採特殊邏輯時在 guide 說明。
+一般實驗用固定的簡單公式，不為了讓個別 point 能 Run 而增加來源或板子分支。可先算 direct 值，也可填 expression；如果會超出不依板子的固定範圍，填數值時先截斷，寫 expression 時用 `min` 或 `max` 截斷。依輸入變動的限制交既有驗證，不再 clamp。這是慣例，不禁止作者為具體需求偵測環境；採特殊邏輯時在 guide 說明。
 
 **依據。** 使用者 2026-11-21 覆核慣例的措辭，保留具體需求的例外，見[板子限制討論](../discussions/2026-11-21-form-board-limits.md)。2026-11-23 使用者裁定 direct 和 expression 都可用，並覆核 designer 保留固定範圍截斷的做法。
 

@@ -6,7 +6,7 @@ status: accepted
 
 ## Library 與 Inspect
 
-Inspect 編輯完成就提交工作文件。使用者 2026-10-25 裁定以隱式提交配合 write-through，因此沒有 Apply 或 undo。無效或尚未完成的輸入不寫；寫入被拒時保留草稿和理由。同一目標的來源通知不丟草稿或改它的 revision；換目的地或關閉會丟棄未提交的輸入，不問要不要保存。碰到檔案衝突時，保留或明確 Reload 的選擇依 [ADR-0081](0081-point-data-disk-sync.md) 的 revision 規則。這只約束 Inspect；共用 Form 的 writeback 仍由 [ADR-0008](0008-cfg-editor-session.md) 的 Apply 邊界決定何時提交。
+Inspect 編輯完成就提交工作文件。使用者 2026-10-25 裁定以隱式提交配合 write-through，因此沒有 Apply 或 undo。無效或尚未完成的輸入不寫；寫入被拒時保留草稿和理由。同一目標的來源通知不丟草稿或改它的 revision；換條目、point、目的地或關閉會丟棄未提交的輸入，不問要不要保存。隱式提交也要核對載入時的 revision；碰到檔案衝突時，保留或明確 Reload 的選擇依 [ADR-0081](0081-point-data-disk-sync.md) 的 revision 規則。這只約束 Inspect；共用 Form 的 writeback 仍由 [ADR-0008](0008-cfg-editor-session.md) 的 Apply 邊界決定何時提交。
 
 Modules 編輯持久 ModuleSpec／WaveformSpec，用開啟時的來源求值，保留 child library keys，不先轉成 runtime cfg。Library entry owner 持有全部 Spec，包含生成 Form 不呈現的 metadata；Inspect 可另外編輯它，Measure 表單不顯示。使用者 2026-12-05 裁定 [GUI 與 agent 各用自己的入口編輯同一份 Spec](../discussions/2026-12-05-module-metadata.md)；欄位在 GUI 中不可見，不表示不能由檔案入口編輯。Agent 的改檔與 reload 規則見 [ADR-0075](0075-agent-interface-layers.md)〈Agent 編輯規則〉。操作觸發、Metadata 彈窗及建立條目時的範本選擇見 [session README〈Inspect 的編輯與範本〉](../../lib/zcu_tools/gui/session/README.md#inspect-的編輯與範本)。
 
