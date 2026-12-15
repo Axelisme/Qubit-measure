@@ -323,21 +323,21 @@
 - 2026-11-03 [白化 trace：用讀出鏈相對比較待測操作（已取代）](2026-11-03-readout-chain-trace-invariant.md)：相對指標。不另量參考鏈，以 lag trace 相對比較待測操作；[次日取代的是 trace 指標，不是參考鏈方案](2026-11-04-readout-chain-information-limits.md)。
 - 2026-11-04 [讀出鏈：顯示 λ，分析用完整 lag 矩陣與自校準](2026-11-04-readout-chain-information-limits.md)：資訊上限。逐點顯示只留 λ，等時間模擬指出將讀出視為未知及捨棄平均通道是主要的精度代價。
 - 2026-12-01 [讀出鏈能辨識哪些布居：共軛對稱與舊 single-shot 檢驗](2026-12-01-readout-chain-identifiability-singleshot-check.md)：可辨識性。讀出不設限時不能定絕對布居，舊資料也不支持整窗等速的兩態模型；三態若以不流入 f 的讀出作參考，可把漏態寫成相對於 K 目標 f 布居的比值；所測條件下逐點只能偵測，不能可靠量出大小。
-- 2026-11-15 [Two-qubit RB 的兩組都同時打單 qubit gates](2026-11-15-two-qubit-rb-simultaneous-gates.md)：並行排程。普通與heralded兩版的reference／interleaved都用每qubit時間線，在CZ共同同步，保留原frame與reset政策。
-- 2026-11-20 [Herald 改為 reset 模塊與逐 shot 遮罩](2026-11-20-herald-reset-shot-masks.md)：推翻放置選擇。Herald 改成既有 reset 欄位的模塊選項，取數層以逐 shot bool 遮罩篩選、所有下游統一收遮罩，tracker 改成顯式 reducer，FTF 沿用逐 shot 抽樣，決策見 [ADR-0074](../adr/0074-flat-readout-module.md#herald-reset-與逐-shot-遮罩)。
-- 2026-11-20 [只為共用參數保留獨立 heralded 實驗](2026-11-20-heralded-experiment-pruning.md)：刪除或收窄（superseded）。以共用參數限制獨立入口的判準已取代，reset 的單類篩選不變。
-- 2026-11-23 [以準備後的 herald 分支量條件頻譜](2026-11-23-heralded-conditional-spectroscopy.md)：實驗入口新增。先做名目 I／Xπ 準備，再依實測 herald 類別畫四支條件頻譜；後記連至搬移後的入口。
-- 2026-11-24 [多類 herald 分析改用獨立家族](2026-11-24-heralded-family.md)：實驗家族。Reset 仍只留一類，保留多類的八個入口在 `heralded` 選單，registry key 跟隨目錄。
-- 2026-11-19 [Integer fluxonium 的 MIST：與 half-flux 的差異及 erasure check 的注意事項](2026-11-19-integer-fluxonium-mist.md)：物理研究。Φ=0 的 e/f 是 parity 相反的計算態加 erasure 態，MIST 線成對、e/f 不經 k=0 交換但 10⁻³ Φ₀ 偏磁即破；check 宜讓 g、f 都暗，最糟後果是 e→g/f 或漏到不被標記的高態；重複 check 的 Stark 相位與磁通雜訊會相乘累積；An 的 check 期間 T1(e→g) 變短無法以閉系統 MIST 或平滑浴解釋。
-- 2026-11-20 [T1 二階矩實驗以 t1_cov 恢復](2026-11-20-t1-cov-restore.md)：恢復已刪除的概念。2026-11-09 誤刪的是二階矩方法，不是 post-selection；先恢復 T1，改稱 cov，讀出叫 pre_readout／post_readout，加可選脈衝 reset，舊資料不載入。
-- 2026-11-20 [Two-qubit RB 在 Clifford 邊界對齊兩條時間線](2026-11-20-rb-clifford-barrier.md)：排程修正。2026-11-15 的並行排程只在 CZ 同步，reference 組相鄰 Clifford 會重疊，interleaved 組不會；改為兩組都在 Clifford 邊界 join，interleaved 時序不變、reference 變長，新舊資料不混比。
+- 2026-11-15 [Two-qubit RB 的兩組都同時打單 qubit gates](2026-11-15-two-qubit-rb-simultaneous-gates.md)：並行排程。普通與 heralded RB 的基準組、插入 CZ 組都同時播單 qubit gate；[Clifford 邊界的對齊](2026-11-20-rb-clifford-barrier.md)後來另加。
+- 2026-11-20 [Herald 改為 reset 模塊與逐 shot 遮罩](2026-11-20-herald-reset-shot-masks.md)：取數分工。Herald 成為 reset 的模塊選項，依實測分類只留指定初態，不做主動 reset；其遮罩由取數層統一處理，tracker 換成 reducer，FTF 模擬保留逐發 IQ 抽樣；[多類分析另開實驗](2026-11-24-heralded-family.md)。
+- 2026-11-20 [只為共用參數保留獨立 heralded 實驗（已取代）](2026-11-20-heralded-experiment-pruning.md)：入口收窄。當時只為讓 gg、ee 共估同一個量而保留 RB 與 conditional phase，後改按[分析是否需要多類](2026-11-24-heralded-family.md)決定。
+- 2026-11-23 [以準備後的 herald 分支量條件頻譜](2026-11-23-heralded-conditional-spectroscopy.md)：新增入口。先做名目 I／Xπ 準備，再按實測 gg、ge、eg、ee 畫終端 P(e) 的條件頻譜；後搬入 [heralded 家族](2026-11-24-heralded-family.md)。
+- 2026-11-24 [多類 herald 分析改用獨立家族](2026-11-24-heralded-family.md)：實驗家族。多類分析改在與 `two_qubit` 並列的 `heralded` 開啟，搬入 RB、conditional phase 與條件頻譜的多類入口，另增五個入口；reset 仍只留一類。
+- 2026-11-19 [Integer fluxonium 的 MIST 與 erasure check](2026-11-19-integer-fluxonium-mist.md)：物理研究。對照零磁通與半磁通的 MIST；精確零磁通的單頻 drive 禁止 e/f 經零光子避交叉交換；在 gf 編碼中，check 要防 e 轉回計算態、漏到無旗標高態，以及 g/f 腔場分歧。
+- 2026-11-20 [T1 二階矩實驗以 t1_cov 恢復](2026-11-20-t1-cov-restore.md)：恢復實驗。更名區分二階矩自校準與 herald post-selection，先恢復 T1、加可選脈衝 reset，不載入舊 `heralding/t1` 檔。
+- 2026-11-20 [Two-qubit RB 在 Clifford 邊界對齊兩條時間線](2026-11-20-rb-clifford-barrier.md)：排程修正。普通與 heralded RB 的基準組、插入 CZ 組都在 Clifford 結尾 join；原先只有基準組可跨界重疊，加上對齊後也只有基準組變長。
 - 2026-11-20 [RB 每個 depth 的誤差棒](2026-11-20-rb-errorbars.md)：圖上診斷。裁定用 seed 間標準差看序列的分散，不另畫 shot noise 參考線；同次合併 RB 與 IRB 的數值工具。
-- 2026-11-21 [Herald 後的等待由 readout 的 post_delay 擁有](2026-11-21-herald-wait-readout-post-delay.md)：欄位歸屬。Herald 後的等待由 readout 的 `post_delay` 擁有，不加獨立欄位；guide 寫需求、症狀與驗證方法。
-- 2026-11-21 [Mux readout 的 post_delay 從五個光子衰減時間起步](2026-11-21-mux-readout-post-delay-seed.md)：表單初值。Mux Open／Reset 用 `5 / (2π · κ)` 給起點，操作者再用 herald 後的名目 Xπ 驗證。
-- 2026-11-21 [讀出鏈的 pulse 長度與間隔](2026-11-21-chain-readout-spacing.md)：讀出時序。九個 chain 實驗等前一個 pulse 結束加 post-delay，不另等 ADC 關窗。該篇的 pulse 長度公式已局部取代。
-- 2026-11-21 [Chain length 掃描固定 pulse 與 ADC window 的長度差](2026-11-21-chain-length-fixed-margin.md)：讀出時序。每點 pulse 長度為當點 ADC window 加上可編輯的長度差，不在 cfg 另填飛行時間。
-- 2026-11-21 [Rπ length 沿用讀出模組的長度差](2026-11-21-rpi-length-fixed-margin.md)：讀出時序。Rπ 的 ADC window 掃描沿用可編輯的模組長度差，保留交替脈衝序列與結果形狀。
-- 2026-11-21 [讀出範本在 ADC 窗口前後各留 0.015 µs](2026-11-21-readout-template-window-margin.md)：預設時序。範本、DPM 寫回與普通 onetone 表單共用 0.03 µs 的長度差。
-- 2026-11-23 [MIST single trace 保留平均 IQ 的位移大小](2026-11-23-mist-single-trace-observable.md)：讀圖語意。Live 與預設 Analyze 用同一掃描前段複數參考，畫幅值而不套用 shot SEM（不畫棒已由[新紀錄](2026-11-23-mist-trace-propagated-sem.md)取代）。
-- 2026-11-24 [CZ 最佳化只搜尋等長的 arb 脈衝](2026-11-24-cz-optimize-search-space.md)：搜尋空間。起點照原樣播放；後續只搜尋等長 arb，複數峰歸一，共同倍率與兩個 local Z 一起調。
-- 2026-11-25 [CZ 最佳化搜尋 FAST-DRAG 權重](2026-11-25-cz-optimize-fourier-basis.md)：搜尋空間與資料格式。固定一個 I 權重，搜尋其餘比例與 β；Native 用新版 tag 拒絕舊節點結果。
+- 2026-11-21 [Herald 後的等待由 readout 的 post_delay 擁有](2026-11-21-herald-wait-readout-post-delay.md)：欄位歸屬。Herald 和終端讀出共用 `post_delay`，不另加欄位；這次只補指南，用名目 Xπ 查等待不足；[表單給初值](2026-11-21-mux-readout-post-delay-seed.md)是後續裁決。
+- 2026-11-21 [Mux readout 的 post_delay 從五個光子衰減時間起步](2026-11-21-mux-readout-post-delay-seed.md)：表單初值。啟用 ring-up 推導的 Mux 表單在 Open／Reset 以 `5 / (2π · κ)` 給出五個光子衰減時間，κ 取最窄的半高全寬（MHz）。
+- 2026-11-21 [讀出鏈的步間等待與舊長度公式](2026-11-21-chain-readout-spacing.md)：九個 chain 實驗在 pulse 結束後只等 `post_delay`，不另等 ADC 關窗。步間規則未變；後續 [`chain_length` 改用固定長度差](2026-11-21-chain-length-fixed-margin.md)。
+- 2026-11-21 [Chain length 掃描固定 pulse 與 ADC window 的長度差](2026-11-21-chain-length-fixed-margin.md)：讀出時序。每點 pulse 和 ADC window 同增同減，用模組長度差作可編輯初值，移除唯讀的飛行時間欄位。
+- 2026-11-21 [Rπ length 沿用讀出模組的長度差](2026-11-21-rpi-length-fixed-margin.md)：讀出時序。交替讀出和 π 脈衝的 Rπ 掃描以讀出模組的長度差當初值，[用與 chain length 相同的規則](2026-11-21-chain-length-fixed-margin.md)，保留原序列和結果形狀。
+- 2026-11-21 [讀出範本在 ADC 窗口前後各留 0.015 µs](2026-11-21-readout-template-window-margin.md)：預設時序。範本在 ADC 窗口兩端各留 0.015 µs；DPM 寫回和普通 one-tone 的窗口初值引用總長度差 0.03 µs。
+- 2026-11-23 [MIST single trace 保留平均 IQ 的位移大小](2026-11-23-mist-single-trace-observable.md)：讀圖語意。Live 與預設 Analyze 把掃描開頭 5% 的 IQ 點平均成同一複數參考，各點畫平均 IQ 到該參考的距離；同日[新增從同批 IQ 矩推算的誤差棒](2026-11-23-mist-trace-propagated-sem.md)。
+- 2026-11-24 [CZ 最佳化只搜尋等長的 arb 脈衝](2026-11-24-cz-optimize-search-space.md)：搜尋空間。第 0 次評估照播原脈衝，候選只搜尋與起點等長的 arb，另調共同倍率和兩個 local Z；[候選後改搜 FAST-DRAG 權重與 β](2026-11-25-cz-optimize-fourier-basis.md)。
+- 2026-11-25 [CZ 最佳化搜尋 FAST-DRAG 權重](2026-11-25-cz-optimize-fourier-basis.md)：搜尋空間與資料格式。用傅立葉權重讓 I 的端點值與斜率都為零，Q 由 I 的導數與 β 決定，另搜尋共同場倍率與兩個 local Z。保留等長與評估 0 原樣首播；Native 換 tag 拒讀舊樣條節點檔。
