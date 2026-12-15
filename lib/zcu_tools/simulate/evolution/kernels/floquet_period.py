@@ -866,10 +866,15 @@ class FloquetPeriodKernel:
     density, duration or start. Immutable payloads retain U(T) and endpoint data.
     Theta translates time by theta/(2*pi*f) mod T. Subperiods and fractional tails
     use the same trajectory with secular D/2,U,D/2 steps; density is not normalized.
-    The density-free guard requires |f| >= 0.03 GHz and the smallest m in 1..64
-    satisfying duration*T**2*Gamma*V**2/m**2 <= 1.0. T=1/|f| is in ns,
+    The common bath owner supplies the population and coherence maps, including
+    transfer, and the bath rates for the density-free guard. The guard requires
+    |f| >= 0.03 GHz and a subdivision count m in 1..64 satisfying
+    duration*T**2*Gamma*V**2/m**2 <= 1.0. T=1/|f| is in ns,
     V=2*pi*|gain|*(||X||_2+||Y||_2) in rad/ns, and Gamma is the larger population
-    generator norm/coherence decay in 1/ns. Rejected rows still try T6.
+    generator norm/coherence decay in 1/ns. With transfer, the owner's estimate
+    of its contribution to whole-row split error must fit budget. Playback uses
+    the smallest such m.
+    Rejected rows can try T6.
 
     Dispatch selects the builder and fixed gain dependencies. Below 1 GHz, Sambe competes with CF4's original coarse count c and first
     1.5x finer count d, both rounded to eight. Cutoffs 2/3 cost
@@ -885,11 +890,12 @@ class FloquetPeriodKernel:
 
     Non-spectral low carriers retain CF4 and scoped gain anchors, as in the README.
 
-    Unsubdivided 16-level rows with at least 4096 complete periods apply the
-    same D/2,U,D/2 linear channel by real-matrix binary powering. Two real
-    coordinate vectors preserve complex density residuals without symmetrizing.
-    This changes rounding, not splitting or integration tolerances. All other
-    rows retain sequential half-bath/GEMM order with reusable scratch buffers.
+    Without transfer, unsubdivided 16-level rows with at least 4096 complete
+    periods apply the same D/2,U,D/2 channel by real-matrix binary powering.
+    Two real coordinate vectors preserve complex residuals without symmetrizing.
+    This changes rounding, not splitting or integration tolerances. The other
+    scalar paths keep sequential half-bath/GEMM order. Grouped paths repeat
+    the ordered Hilbert steps with coupled bath blocks, without binary powering.
     Power matrices are transient (about 1.1 MiB per worker), never cached.
 
     Higher carriers use DOP853 with min(1e-8,budget*1e-4), max_step=T/4.
