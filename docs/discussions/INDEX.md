@@ -67,15 +67,15 @@
 
 - 2026-11-19 [Evolution 輸出合法 density](2026-11-19-evolution-valid-density.md)：數值保證。短列積分可能使純態的最小特徵值變負，當時改由 Engine 在預算內修正輸出的 density。
 
-- 2026-11-18 [Full-drive gate 的 CPU 競品估價](2026-11-18-gate-direct-duration-price.md)：價格重校。當時按列長度估 CPU 競品，DRAG lab 未通過第一版估價而改列訓練窗，flat-top lab 留待驗收。
+- 2026-11-18 [Full-drive gate 的 CPU 競品估價](2026-11-18-gate-direct-duration-price.md)：價格重校。建多 tone gate 前改按列長度估直接 CPU 積分，DRAG lab 估價未過而由留出改列訓練，flat-top lab 留待驗收。
 
-- 2026-11-18 [成形脈衝的 fallback 共用與 prepare key 計數](2026-11-18-shaped-fallback-key-reuse.md)：重用與診斷。當時提前解析 guard 以共用備援 period table，保留 timeline 內的 Sambe 共用，並記實際建構次數。
+- 2026-11-18 [成形脈衝的 fallback 共用與 prepare key 計數](2026-11-18-shaped-fallback-key-reuse.md)：重用與診斷。當時提前解析 guard 以共用備援 period table，保留 timeline 內的 Sambe 共用；同一 key 重建也另計一次。
 
 - 2026-11-18 [移除 private replay](2026-11-18-remove-private-replay.md)：介面退役。FTF 與 single 不再維持逐位重算和舊 archive 入口，除錯改讀當次 capture。
 
 - 2026-11-18 [短 `dop853` row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md)：短列積分。當時在同一 family 加入 DP5(4)，分開計兩種方法的實際端點，合成精度矩陣不代替 FTF 實測。
 
-- 2026-11-18 [`dop853` 的 OpenCL GPU backend](2026-11-18-ftf-gpu-dop853-backend.md)：執行後端。當時採可選 OpenCL 批次與 GUI 背景暖機，沒有合格裝置仍走原 CPU，早期的 replay 裝置限制後來移除。
+- 2026-11-18 [`dop853` 的 OpenCL GPU backend](2026-11-18-ftf-gpu-dop853-backend.md)：執行後端。當時採可選 OpenCL 批次與 GUI 背景暖機，沒有合格裝置仍走原 CPU；綁裝置的重算後來由 [debug capture](2026-11-18-remove-private-replay.md)取代。
 
 - 2026-11-17 [Capture 的唯讀體檢與 typed metadata](2026-11-17-capture-inspection.md)：唯讀診斷。當時用 schema 擁有者的 reader 解 metadata，按檔名對回一次 acquire，條件不同僅標記、不重算。
 
@@ -83,13 +83,13 @@
 
 - 2026-11-17 [Engine capture 的逐輪選路事件](2026-11-17-engine-capture-events.md)：逐輪實錄。當時錄下 caller 延後、worker 解決與共用 prefix 的代表執行，避免事後查詢冒充原路由。
 
-- 2026-11-16 [Acquire wall 的分組與未量測資料](2026-11-16-acquire-wall-analysis.md)：耗時彙總。當時按正常返回與否分組，四個 wall 值齊才納入耗時；失敗列未進入階段原填零，11-22 改填 `null`。
+- 2026-11-16 [Acquire wall 的分組與未量測資料](2026-11-16-acquire-wall-analysis.md)：耗時彙總。當時按正常返回與否分組，四個 wall 值齊才納入耗時；失敗列未進入階段原填零，[11-22 改填 `null`](2026-11-22-stale-measured-numbers.md)。
 - 2026-11-16 [Single 與 six 的 acquire telemetry](2026-11-16-single-six-acquire-telemetry.md)：計時聚合。當時 single 和 six 以 acquire 為單位聚合各 source 與 projective span，沿用 binding 成敗。
 - 2026-11-16 [FTF acquire 的演化與讀出 wall](2026-11-16-ftf-layer-walls.md)：分層計時。當時 FTF 在 Engine 和 ADC 接縫累計各 round 與 continuation，拋錯也保留已耗時間。
 
 - 2026-11-16 [Acquire outcome 的作用域與編譯交接](2026-11-16-acquire-outcome-scope.md)：生命週期。當時改由 binding 作用域判正常返回，mixin 只量 builder，environment 收同一 outcome。
 
-- 2026-11-16 [共用 acquire telemetry writer](2026-11-16-shared-acquire-telemetry.md)：資料契約。原 FTF writer 移到共用層，當時用八欄 summary 明列寫出，projection 只放 FTF extras。
+- 2026-11-16 [共用 acquire telemetry writer](2026-11-16-shared-acquire-telemetry.md)：資料契約。原 FTF writer 移到共用層，當時明列八欄 summary，FTF 的 projection 統計放進 `extras`，不另設頂層欄位。
 
 - 2026-11-17 [DOP853 加速路線的證據與未驗項](2026-11-17-dop853-speed-route-summary.md)：證據比較。當時只有指定 Gaussian 批次的多 worker 有合格配對數字，載波原型未過精度，前導共享與 GPU 收益未量。
 
