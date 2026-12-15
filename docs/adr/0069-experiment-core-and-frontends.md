@@ -28,7 +28,7 @@ status: accepted
 
 ### 綁定身分留在 adapter
 
-**規則。** GUI adapter 以同次固定 capture 解出角色綁定，將位置換成 cfg 所需的數值。Run metadata 保留來源，寫回時由 adapter 核對來源元件名與順序。圖需要元件名時，由實驗的 analyze options 收顯示標籤；adapter 從同次 capture 提供預設。Core、量測 cfg 與表單欄位不保存角色身分，分析不查角色，標籤也不是寫回身分。Notebook 使用者明填位置、校準與標籤，不另做角色推論。
+**規則。** Two-qubit GUI adapter 以同次固定 capture 解出角色綁定，將位置換成 cfg 所需的數值。Run metadata 保留來源，寫回時由 adapter 核對來源元件名與順序。圖需要元件名時，由實驗的 analyze options 收顯示標籤；adapter 從同次 capture 提供預設。Core、量測 cfg 與表單欄位不保存角色身分，分析不查角色，標籤也不是寫回身分。Notebook 使用者明填位置、校準與標籤，不另做角色推論。
 
 **依據。** 使用者 2026-11-20 裁定，見[身分、位置與顯示的比較](../discussions/2026-11-22-two-qubit-identity-and-neutral-positions.md)。使用者 2026-12-12 裁定移除 Notebook 的角色推論：沒有呼叫端，保留它仍要同步 alias 的種類比對與名稱檢查。
 
@@ -54,7 +54,7 @@ status: accepted
 
 **規則。** 實驗用 `AXES_SPEC.tag` 宣告持久身分，GUI adapter 從同一 spec 轉接。框架只讀 adapter 的公開 tag，不取得具體實驗類，也不從泛型推回類別。
 
-**依據。** 使用者於 2026-10-16 確認沿用；原裁定日期本文沒有記。經 adapter 存取可讓框架不依賴實驗類別。Tag 如何參與保存和還原見 [ADR-0063](0063-persistence-ownership.md)〈保存目的與 owner〉。
+**依據。** 使用者於 2026-10-16 確認沿用；原裁定日期本文沒有記。經 adapter 存取可讓框架不依賴實驗類別。Tag 如何參與保存和還原見 [ADR-0063](0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。
 
 ## 顯式 cfg 與裝置環境
 

@@ -31,13 +31,13 @@
 | `heralded/conditional_phase` | `two_qubit/conditional_phase_heralded` |
 | `heralded/conditional_spectroscopy` | `two_qubit/conditional_spectroscopy_heralded` |
 
-以上三個舊 tag 也是搬移前的 registry keys。現在不註冊這些 key，不留舊 Python import 路徑，也不新增舊 schema reader。搬移當時保留 cfg schema 與 HDF5 映射。開新入口後，用 **Load** 讀取 Native 檔。移除首發等待欄位前的 cfg major 不會還原設定；結果格式相容時，仍可讀取結果與 metadata。需要原 cfg 的 Analyze 不會改用表單初值。舊 cfg 的載入規則見 [ADR-0069〈Cfg 欄位改名與 schema 版本〉](../../../docs/adr/0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本)。五個新入口中，`heralded/cz_optimize` 使用 Native tag `heralded/cz_optimize/fourier-v2`，其餘四個 tag 等於 registry key。CZ optimize 的舊節點格式不相容，請用原寫檔版本開啟。
+以上三個舊 tag 也是搬移前的 registry keys。現在不註冊這些 key，不留舊 Python import 路徑，也不新增舊 schema reader。搬移當時保留 cfg schema 與 HDF5 映射。開新入口後，用 **Load** 讀取 Native 檔。移除首發等待欄位前的 cfg major 不會還原設定；結果格式相容時，仍可讀取結果與 metadata。需要原 cfg 的 Analyze 不會改用表單初值。舊 cfg 的載入規則見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。五個新入口中，`heralded/cz_optimize` 使用 Native tag `heralded/cz_optimize/fourier-v2`，其餘四個 tag 等於 registry key。CZ optimize 的舊節點格式不相容，請用原寫檔版本開啟。
 
 既有 MCP recipes 改名為 [`heralded_rb`](../../recipes/two-qubit-guide.md#heralded_rb) 和 [`heralded_conditional_phase`](../../recipes/two-qubit-guide.md#heralded_conditional_phase)。RB recipe 仍只回報 gg、ee 兩類各兩臂的品質欄位，主估計仍用四類。Conditional spectroscopy 沒有對應 recipe，直接開 tab。
 
 ## 共用規則在哪裡
 
-[ADR-0074](../../../docs/adr/0074-flat-readout-module.md#保留獨立-heralded-實驗的條件) 擁有 herald reset 與獨立家族的規則。[ADR-0072](../../../docs/adr/0072-module-boundaries.md#可執行投影) 擁有 import 邊界。`two_qubit` 與 `heralded` 不互相 import；兩邊直接使用中立的 `zcu_lab/v2/support` 或既有 lib owner，不透過另一家族轉匯出。
+[ADR-0093〈保留獨立 heralded 實驗的條件〉](../../../docs/adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)說明 herald reset 與獨立家族的分工。[ADR-0072](../../../docs/adr/0072-module-boundaries.md#可執行投影) 擁有 import 邊界。`two_qubit` 與 `heralded` 不互相 import；兩邊直接使用中立的 `zcu_lab/v2/support` 或既有 lib owner，不透過另一家族轉匯出。
 
 - [Paired counts](../support/paired_counts.py) 檢查有序 mux tones 的 circle 和 radius，並從保存的計數算對比等統計量。[Heralded projection](../support/heralded_projection.py) 依 target 和 spectator 的 herald 分類對齊投影，由 phase、local Z 與 idle ZZ 各自選要擬合的類別。
 - [Paired RB sequence](../support/paired_rb_sequence.py) 與 [scheduling](../support/paired_rb_scheduling.py) 供普通 RB、heralded RB 與 CZ optimize 用。各入口寫自己的採集順序。[Paired RB analysis](../support/paired_rb_analysis.py) 匯出 `RBOptions` 與 `RBEstimate`；Notebook 從這裡 import 這兩個型別，RB recipes 的報告 helper 也從這裡取 `RBEstimate`。
