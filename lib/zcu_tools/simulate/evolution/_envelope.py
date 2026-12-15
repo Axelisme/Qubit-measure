@@ -1,11 +1,17 @@
 """Shared complex envelope interpolation for Python and numba consumers."""
 
 import numpy as np
-from numba import njit
 from numpy.typing import NDArray
 
+from ..compilation import warmup_njit
 
-@njit(nogil=True, cache=True)
+
+@warmup_njit(
+    "(float64, float64[::1], complex128[::1])",
+    "(float64, Array(float64, 1, 'C', readonly=True), "
+    "Array(complex128, 1, 'C', readonly=True))",
+    nogil=True,
+)
 def sample_value(
     local_ns: float,
     sample_ns: NDArray[np.float64],
@@ -26,7 +32,11 @@ def sample_value(
     )
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(float64[:, ::1], Array(float64, 1, 'C', readonly=True), "
+    "Array(complex128, 1, 'C', readonly=True))",
+    nogil=True,
+)
 def sample_values(
     local_ns: NDArray[np.float64],
     sample_ns: NDArray[np.float64],

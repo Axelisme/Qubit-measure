@@ -9,8 +9,75 @@ rounding a row-local difference back across an event.
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
+
+from ...compilation import warmup_njit
+
+
+class Segments(NamedTuple):
+    """Numba playback arrays with SegmentTable semantics.
+
+    timeline/start/duration/tones: (rows,) timeline index, ns support and count.
+    port/frequency/gain/theta/envelope/offset: (rows,P) active tone slots with
+    model port index, GHz, real gain, rad, envelope index and local offset ns.
+    sample_offsets: (envelopes+1,) ragged bounds into sample_time (ns) and
+    samples (complex amplitudes); an empty span denotes constant unity.
+    flux_offsets/time: optional ragged absolute flux-waveform sample times for
+    the row's sampled-control stops. Ordinary DOP853 leaves these empty;
+    only continuous-flux DOP853 packs them.
+    """
+
+    timeline: NDArray[np.int64]
+    start: NDArray[np.float64]
+    duration: NDArray[np.float64]
+    tones: NDArray[np.int64]
+    port: NDArray[np.int64]
+    frequency: NDArray[np.float64]
+    gain: NDArray[np.float64]
+    theta: NDArray[np.float64]
+    envelope: NDArray[np.int64]
+    offset: NDArray[np.float64]
+    sample_offsets: NDArray[np.int64]
+    sample_time: NDArray[np.float64]
+    samples: NDArray[np.complex128]
+    flux_offsets: NDArray[np.int64]
+    flux_time: NDArray[np.float64]
+
+
+def _segments_type(*, readonly_samples: bool):
+    readonly_ints = types.Array(types.int64, 1, "C", readonly=True)
+    readonly_times = types.Array(types.float64, 1, "C", readonly=True)
+    readonly_slots = types.Array(types.int64, 2, "C", readonly=True)
+    readonly_tone_values = types.Array(types.float64, 2, "C", readonly=True)
+    sample_indices = types.Array(types.int64, 1, "C", readonly=readonly_samples)
+    sample_times = types.Array(types.float64, 1, "C", readonly=readonly_samples)
+    sample_values = types.Array(types.complex128, 1, "C", readonly=readonly_samples)
+    return types.NamedTuple(
+        (
+            readonly_ints,  # timeline
+            readonly_times,  # start
+            readonly_times,  # duration
+            readonly_ints,  # tones
+            readonly_slots,  # port
+            readonly_tone_values,  # frequency
+            readonly_tone_values,  # gain
+            readonly_tone_values,  # theta
+            readonly_slots,  # envelope
+            readonly_tone_values,  # offset
+            sample_indices,  # sample_offsets
+            sample_times,  # sample_time
+            sample_values,  # samples
+            sample_indices,  # flux_offsets
+            sample_times,  # flux_time
+        ),
+        Segments,
+    )
+
+
+# WorkPlan freezes packed segments; period-table tails pack without a WorkPlan.
+SEGMENTS_TYPE = _segments_type(readonly_samples=True)
+TAIL_SEGMENTS_TYPE = _segments_type(readonly_samples=False)
 
 
 class Interval(NamedTuple):
@@ -31,7 +98,12 @@ class Interval(NamedTuple):
     envelope: NDArray[np.float64]
 
 
-@njit(nogil=True, cache=True)
+INTERVAL_TYPE = types.NamedTuple(
+    (types.float64,) * 5 + (types.float64[:, ::1],), Interval
+)
+
+
+@warmup_njit("(float64, float64)", nogil=True)
 def _difference(time, origin):
     """Return an error-free high/low representation of time minus origin."""
     high = time - origin
@@ -40,7 +112,7 @@ def _difference(time, origin):
     return high, low
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(float64, UniTuple(float64, 2))", nogil=True)
 def _source_time(origin, parts):
     """Add an origin to a compensated offset, rounding only the final sum."""
     high, low = parts
@@ -50,7 +122,11 @@ def _source_time(origin, parts):
     return total + (error + low)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(List(UniTuple(float64, 2)), float64[::1], float64, float64)",
+    "(List(UniTuple(float64, 2)), Array(float64, 1, 'C', readonly=True), float64, float64)",
+    nogil=True,
+)
 def _append_knots(knots, times, origin, duration):
     # Include neighboring source samples before comparing compensated offsets:
     # origin + duration can itself round onto either side of a boundary.
@@ -62,7 +138,11 @@ def _append_knots(knots, times, origin, duration):
             knots.append(parts)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(SEGMENTS_TYPE, int64)",
+    "(TAIL_SEGMENTS_TYPE, int64)",
+    nogil=True,
+)
 def row_intervals(segments, row):
     """Partition one row at all active envelope and packed flux sample knots.
 
@@ -113,7 +193,7 @@ def row_intervals(segments, row):
     return intervals
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(float64, float64, float64, float64)", nogil=True)
 def playback_time(time: float, start: float, end: float, duration: float) -> float:
     """Map interval-local ns to a source clock, retaining both exact endpoints.
 

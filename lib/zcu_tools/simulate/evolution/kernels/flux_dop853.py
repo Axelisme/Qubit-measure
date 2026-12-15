@@ -4,22 +4,34 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import FluxExpansion, ModelSource
+from ._dop853 import TOLERANCES_TYPE as TOLERANCES_TYPE
 from ._dop853 import tolerances
 from ._dop853_chain import ChainRows, run_chain
 from ._dop853_data import (
+    DRIVE_CONTEXT_TYPE,
+    MODELS_TYPE,
     Context,
     Models,
     Segments,
     fill_hamiltonian,
     pack_models,
 )
-from ._dop853_intervals import playback_time
-from ._flux_expansion import TERM_KINDS, PackedExpansion, fill_flux_hamiltonian
+from ._dop853_intervals import INTERVAL_TYPE as INTERVAL_TYPE
+from ._dop853_intervals import SEGMENTS_TYPE, playback_time
+from ._flux_expansion import (
+    FLUX_TIMES_TYPE,
+    FLUX_VALUES_TYPE,
+    PACKED_EXPANSION_TYPE,
+    TERM_KINDS,
+    PackedExpansion,
+    fill_flux_hamiltonian,
+)
 from ._workload_facts import model_keys, packed_segments
 
 
@@ -63,6 +75,29 @@ class _FluxContext(NamedTuple):
     workspace: _FluxWorkspace
 
 
+_FLUX_OFFSETS = types.Array(types.int64, 1, "C", readonly=True)
+_WAVEFORM_TYPE = types.NamedTuple(
+    (_FLUX_OFFSETS, FLUX_TIMES_TYPE, FLUX_VALUES_TYPE), _Waveform
+)
+_ENERGY_SHIFTS = types.float64[:, ::1]
+_FLUX_DATA_TYPE = types.NamedTuple(
+    (MODELS_TYPE, SEGMENTS_TYPE, PACKED_EXPANSION_TYPE, _WAVEFORM_TYPE, _ENERGY_SHIFTS),
+    _FluxData,
+)
+_FLUX_WORKSPACE_TYPE = types.NamedUniTuple(types.complex128[:, ::1], 8, _FluxWorkspace)
+_FLUX_CONTEXT_TYPE = types.NamedTuple(
+    (
+        DRIVE_CONTEXT_TYPE,
+        PACKED_EXPANSION_TYPE,
+        _WAVEFORM_TYPE,
+        _ENERGY_SHIFTS,
+        _FLUX_WORKSPACE_TYPE,
+    ),
+    _FluxContext,
+)
+_ROW_MODELS_TYPE = types.Tuple((types.int64[::1], types.int64[::1], _FLUX_OFFSETS))
+
+
 @dataclass(frozen=True)
 class _Prepared:
     source: ModelSource
@@ -90,7 +125,7 @@ def _pack_expansion(expansion: FluxExpansion) -> PackedExpansion:
     return packed
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(float64, complex128[::1], _FLUX_CONTEXT_TYPE)", nogil=True)
 def _rhs(time, state, context):
     drive, expansion, waveform, energy_shifts, workspace = context
     h, fixed_h, intermediate, transformed, left, right, derivative, basis_h = workspace
@@ -140,7 +175,11 @@ def _rhs(time, state, context):
     return flat
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_FLUX_DATA_TYPE, int64, int64, INTERVAL_TYPE, none)",
+    "(_FLUX_DATA_TYPE, int64, int64, INTERVAL_TYPE, _FLUX_CONTEXT_TYPE)",
+    nogil=True,
+)
 def _context(data, row, model, interval, previous):
     models, segments, expansion, waveform, energy_shifts = data
     if previous is not None:
@@ -172,7 +211,10 @@ def _context(data, row, model, interval, previous):
     )
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_FLUX_DATA_TYPE, _ROW_MODELS_TYPE, complex128[:, :, ::1], TOLERANCES_TYPE)",
+    nogil=True,
+)
 def _run(data, row_models, states, controls):
     # Keep RHS/context dispatchers inside the compiled entry point so its disk
     # cache key contains only data types, not process-specific callback IDs.
