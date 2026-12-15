@@ -11,6 +11,7 @@ from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._window import (
+    close_discarding_changes,
     fit_panel,
     show_page,
 )
@@ -47,7 +48,7 @@ def test_fit_page_reentry_reactivates_singleton_after_external_change(
         assert not result.point_mask.any()
         assert context.session.can_undo()
     finally:
-        window.close()
+        close_discarding_changes(window)
         qapp.processEvents()
 
 

@@ -34,6 +34,7 @@ from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import perfect_fit_result
+from tests.gui.app.fluxdep._window import close_discarding_changes
 from tests.gui.widgets.form._clock import Clock
 
 _WAITING = "正在等待背景工作…"
@@ -72,7 +73,7 @@ def _shown_window(
         for dialog in window.findChildren(QDialog):
             if dialog.isVisible():
                 dialog.reject()
-        window.close()
+        close_discarding_changes(window)
         window.deleteLater()
         qapp.processEvents()
 
@@ -85,8 +86,12 @@ def _submit_blocker(runner: BackgroundRunner, release: Event) -> None:
 
 @pytest.fixture
 def close_host(
-    qapp: QApplication, request: pytest.FixtureRequest, twotone_controller: Controller
+    qapp: QApplication,
+    request: pytest.FixtureRequest,
+    twotone_controller: Controller,
+    tmp_path: Path,
 ) -> Iterator[tuple[MainWindow, BackgroundRunner, Event]]:
+    twotone_controller.save_session(str(tmp_path / "before-close.h5"))
     # The queued callback releases the worker; this deadline only guards hangs.
     with _shown_window(qapp, twotone_controller, getattr(request, "param", 30_000)) as (
         window,
@@ -189,7 +194,10 @@ def test_close_retires_an_open_editor_before_waiting(close_host) -> None:
 
 
 def test_close_stops_pending_twotone_preview_and_discards_late_points(
-    qapp: QApplication, twotone_controller: Controller, monkeypatch: pytest.MonkeyPatch
+    qapp: QApplication,
+    twotone_controller: Controller,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     clock = Clock()
     # Replace the external timer so expiry is driven by the test, not 80 ms of wall time.
@@ -204,6 +212,22 @@ def test_close_stops_pending_twotone_preview_and_discards_late_points(
             driver.click(object_name="fluxdep.stage.sample")
             publication = queue.jobs.pop()
             driver.close_window()
+            prompt = driver.dialog("Unsaved changes")
+            assert not prompt.observe("Save").enabled
+            evidence = Path(os.environ.get("FLUXDEP_CLOSE_EVIDENCE", str(tmp_path)))
+            prompt.screenshot(evidence / "pending-sample-unsaved.png")
+            prompt.click("Cancel")
+            assert driver.observe(object_name="fluxdep.stage.sample").visible
+            assert (
+                "computing" in driver.observe(object_name="fluxdep.stage.sample").text
+            )
+            runner.submit(
+                lambda: None,
+                on_done=lambda _: None,
+                on_error=lambda exc: pytest.fail(str(exc)),
+            )
+            driver.close_window()
+            driver.dialog("Unsaved changes").click("Don't save")
             assert [dialog.title for dialog in driver.dialogs()] == [_TIMEOUT]
             clock.advance(80)
             assert not queue.jobs, "the pending preview must not submit during close"
@@ -240,6 +264,7 @@ def test_filter_preview_counts_as_app_work_and_is_abandoned_on_force(
             assert not runner.quiesce(timeout_ms=0)
 
             driver.close_window()
+            driver.dialog("Unsaved changes").click("Don't save")
             assert [dialog.title for dialog in driver.dialogs()] == [_TIMEOUT]
             assert driver.plots().axes
             driver.dialog(_TIMEOUT).click(_FORCE)
@@ -293,6 +318,7 @@ def test_close_cancels_search_and_force_discards_its_late_success(
             token = ctrl.search.start()
             qt_until(started.is_set, label="search worker entered")
             driver.close_window()
+            driver.dialog("Unsaved changes").click("Don't save")
             assert [dialog.title for dialog in driver.dialogs()] == [_TIMEOUT]
             driver.dialog(_TIMEOUT).click(_FORCE)
             assert not window.isVisible()

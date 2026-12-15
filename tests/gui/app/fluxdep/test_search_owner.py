@@ -36,6 +36,7 @@ from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import perfect_fit_result
 from tests.gui.app.fluxdep._search_runtime import ControlledBackground
 from tests.gui.app.fluxdep._window import (
+    close_discarding_changes,
     command,
     current_page,
     editor,
@@ -358,7 +359,7 @@ def test_native_search_activity_does_not_switch_pages_or_open_filter(qapp, searc
     finally:
         if ctrl.search.active_token is not None:
             bg.fail(SearchCancelled("cleanup"))
-        window.close()
+        close_discarding_changes(window)
         window.deleteLater()
         qapp.processEvents()
 
@@ -416,7 +417,7 @@ def test_search_panel_observes_app_start_progress_cancel_and_reopen(qapp, search
 
 @pytest.mark.parametrize("notification", ["search", "progress"])
 def test_startup_notification_close_waits_for_search_terminal(
-    qapp, search_case, notification
+    qapp, search_case, notification, tmp_path
 ):
     from qtpy import QtWidgets
     from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
@@ -445,6 +446,7 @@ def test_startup_notification_close_waits_for_search_terminal(
         show_page(window, "fit")
         panel = fit_panel(window)
         assert panel is not None
+        ctrl.save_session(str(tmp_path / "before-search.h5"))
         token = ctrl.search.start()
         assert close_results == [False]
         assert window.isVisible()
@@ -469,7 +471,6 @@ def test_startup_notification_close_waits_for_search_terminal(
         if ctrl.search.active_token is not None:
             bg.deliver(result)
         assert runner.quiesce()
-        window.close()
-        qapp.processEvents()
+        close_discarding_changes(window)
         window.deleteLater()
         qapp.processEvents()

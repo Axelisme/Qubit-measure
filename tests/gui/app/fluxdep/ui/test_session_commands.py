@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QApplication
 from zcu_tools.analysis.flux import ComponentFluxContext
 from zcu_tools.analysis.fluxdep.models import NativePoints
@@ -44,6 +45,7 @@ from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._components import skip_calibration
 from tests.gui.app.fluxdep._search_result import perfect_fit_result
+from tests.gui.app.fluxdep._window import close_discarding_changes
 
 _FILE_FIELD = "fileNameEdit"
 _SPECTRUM = "fluxdep.spectrum.select"
@@ -85,7 +87,7 @@ def _window(
     finally:
         assert runner.quiesce(timeout_ms=30_000)
         assert search_runner.quiesce(timeout_ms=30_000)
-        view.close()
+        close_discarding_changes(view)
         view.deleteLater()
         qapp.processEvents()
 
@@ -271,10 +273,26 @@ def test_open_notebook_in_new_window_and_resume_published_editors(
         second.screenshot(images / "07-limited-grid.png")
 
 
-def test_save_unsearched_form_and_reopen_without_database(
-    qapp: QApplication, notebook_work: Path, tmp_path: Path, evidence: Path
+def _cancel_save_before_open(driver: ComponentDriver) -> None:
+    driver.dialog("Unsaved changes").click("Save")
+    driver.dialog("Save Fluxdep session").click("Cancel")
+    assert not driver.dialogs()
+
+    driver.click("Open…")
+    driver.dialog("Unsaved changes").click("Save")
+    driver.dialog("Save Fluxdep session").click("&Save")
+    driver.dialog("Replace session?").click("Cancel")
+    assert not driver.dialogs()
+
+
+def test_open_saves_unsearched_form_only_after_save_succeeds(
+    qapp: QApplication,
+    notebook_work: Path,
+    limited_work: Path,
+    tmp_path: Path,
+    evidence: Path,
 ) -> None:
-    images = evidence / "search-form"
+    images = evidence / "save-before-open"
     db = tmp_path / "missing.h5"
     copied = tmp_path / "with-form.h5"
     db_field = "fluxdep.fit.search_db"
@@ -292,12 +310,21 @@ def test_save_unsearched_form_and_reopen_without_database(
         first.enter_text(value="6.75", object_name="fluxdep.fit.sample_f")
         first.enter_text(value=str(db), object_name=db_field)
         assert first.observe(object_name=search).enabled
-        first.screenshot(images / "01-entered-before-search.png")
-        first.click("Save…")
+        first.click("Open…")
+        prompt = first.dialog("Unsaved changes")
+        prompt.screenshot(images / "01-unsaved-open.png")
+        _cancel_save_before_open(first)
+        assert first.text_input(object_name=db_field).text == str(db)
+
+        first.click("Open…")
+        first.dialog("Unsaved changes").click("Save")
         _pick_path(first.dialog("Save Fluxdep session"), copied, "&Save")
         assert first.status().text == f"Saved {copied}"
         assert first.observe(object_name=status).text == ""
-        first.screenshot(images / "02-saved-without-search.png")
+        chooser = first.dialog("Open Fluxdep session")
+        chooser.screenshot(images / "02-open-after-save.png")
+        _pick_path(chooser, limited_work, "&Open")
+        assert first.status().text == f"Opened {limited_work}"
 
     with _window(qapp) as second:
         second.click("Open…")
@@ -320,6 +347,54 @@ def test_save_unsearched_form_and_reopen_without_database(
         second.click(object_name=search)
         assert second.observe(object_name=status).text == f"Search DB not found: {db}"
         second.screenshot(images / "04-search-reports-missing-database.png")
+
+
+def test_close_cancel_preserves_filter_edit_and_discard_keeps_saved_work(
+    qapp: QApplication, notebook_work: Path, evidence: Path
+) -> None:
+    images = evidence / "discard-before-close"
+    with _window(qapp) as driver:
+        driver.click("Open…")
+        _pick_path(driver.dialog("Open Fluxdep session"), notebook_work, "&Open")
+        driver.select_tab("Fit")
+        qt_until(
+            lambda: "Selected 1/2" in driver.observe(object_name=_STATUS).text,
+            label="restored Filter preview",
+        )
+        driver.click("Erased area")
+        driver.click(object_name="fluxdep.picker.select")
+        driver.select_tab("Spectra")
+        driver.select_tab("Fit")
+        driver.click("Open…")
+        driver.dialog("Open Fluxdep session").click("Cancel")
+
+        driver.click("Erase all")
+        qt_until(
+            lambda: "Selected 0/2" in driver.observe(object_name=_STATUS).text,
+            label="Filter edit published",
+        )
+        driver.close_window()
+        prompt = driver.dialog("Unsaved changes")
+        prompt.screenshot(images / "01-unsaved-close.png")
+        prompt.press_key(Qt.Key.Key_Escape)
+        assert not driver.dialogs()
+        assert "Selected 0/2" in driver.observe(object_name=_STATUS).text
+        assert driver.observe("Erase all").enabled
+        driver.screenshot(images / "02-cancelled-close.png")
+
+        driver.close_window()
+        driver.dialog("Unsaved changes").click("Don't save")
+        assert not driver.visible().widgets
+
+    with _window(qapp) as reopened:
+        reopened.click("Open…")
+        _pick_path(reopened.dialog("Open Fluxdep session"), notebook_work, "&Open")
+        reopened.select_tab("Fit")
+        qt_until(
+            lambda: "Selected 1/2" in reopened.observe(object_name=_STATUS).text,
+            label="saved Filter result unaffected by discard",
+        )
+        reopened.screenshot(images / "03-reopened-without-discarded-edit.png")
 
 
 def _install_synthetic_search(monkeypatch: pytest.MonkeyPatch) -> None:

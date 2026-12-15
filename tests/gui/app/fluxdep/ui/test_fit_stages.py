@@ -29,6 +29,7 @@ from tests.gui.app.fluxdep._search_result import (
 )
 from tests.gui.app.fluxdep._window import (
     click_fit_stage,
+    close_discarding_changes,
     fit_stage_button,
     fit_stage_status,
     named,
@@ -77,7 +78,7 @@ def window(qapp, cross_controller):
     view = MainWindow(cross_controller)
     view.show()
     yield view, cross_controller
-    view.close()
+    close_discarding_changes(view)
     view.deleteLater()
     qapp.processEvents()
 

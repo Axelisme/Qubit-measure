@@ -21,6 +21,7 @@ from tests.gui._user_input import ComponentDriver
 from tests.gui._user_input.menus import deliver_file_choice
 from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_runtime import ControlledBackground
+from tests.gui.app.fluxdep._window import close_discarding_changes
 
 
 @pytest.fixture
@@ -54,7 +55,7 @@ def window(
         if ctrl.search.active_token is not None:
             ctrl.search.begin_close()
             background.fail(SearchCancelled("test teardown"))
-        view.close()
+        close_discarding_changes(view)
         view.deleteLater()
         qapp.processEvents()
 

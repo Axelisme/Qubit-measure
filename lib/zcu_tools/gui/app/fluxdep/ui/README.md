@@ -85,7 +85,7 @@ Entry／component 選擇使用 [analysis_project](../../analysis_project/README.
 UI 回呼與訂閱經 LifetimeScope 登記，替換 editor 前先關閉它的 scope。
 J3 和 J6 預覽共用 app 的互動 runner。替換 editor 先解除 Session 訂閱並停止防抖計時，再移除 widget。已送出的預覽仍由 runner 持有，晚到的結果不碰已拆除的畫面。
 
-`MainWindow` 關窗時先停用編輯、停止預覽排程，再關閉 runner 的工作入口並要求搜尋取消。等待逾時會留窗，讓使用者再等或強制關閉。強制關閉先解除回呼和訂閱再釋放畫面，晚到結果不改 State。關窗規則見 [ADR-0066](../../../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)。
+[`SessionCommands`](session_commands.py) 管理 Open、Save 和未存確認。若有未存變更，只有存檔成功或選 Don't save 才繼續 Open 或關窗。取消、關閉對話框或存檔失敗都不執行原操作。`MainWindow` 確認關窗後才停用編輯、停止預覽排程、關閉 runner 的工作入口並要求搜尋取消。等待逾時會留窗，讓使用者再等或強制關閉。強制關閉先解除回呼和訂閱再釋放畫面，晚到結果不改 State。關窗規則見 [ADR-0066](../../../../../../docs/adr/0066-operation-lifecycle.md#fluxdep-關窗)。
 跨 app 的 owner 分界見 [ADR-0067](../../../../../../docs/adr/0067-gui-application.md)。
 
 ## 決策

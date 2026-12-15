@@ -27,10 +27,21 @@ from qtpy.QtWidgets import (
 )
 from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
 
+from tests.gui._user_input import ComponentDriver
+
 SPECTRUM_CHOICE = "fluxdep.spectrum.select"
 
 Page = Literal["spectra", "fit"]
 W = TypeVar("W", bound=QWidget)
+
+
+def close_discarding_changes(window: QWidget) -> None:
+    """Close a Fluxdep test window without saving; its workers must have drained."""
+    driver = ComponentDriver(window)
+    window.close()
+    if any(dialog.title == "Unsaved changes" for dialog in driver.dialogs()):
+        driver.dialog("Unsaved changes").click("Don't save")
+    assert not window.isVisible()
 
 
 def named(root: QWidget, kind: type[W], name: str) -> W:

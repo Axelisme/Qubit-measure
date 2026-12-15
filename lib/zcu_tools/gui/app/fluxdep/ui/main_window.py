@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
@@ -33,7 +32,6 @@ from qtpy.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -75,9 +73,9 @@ from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import (
 from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import ResultPreviewWidget
+from zcu_tools.gui.app.fluxdep.ui.session_commands import SessionCommands
 from zcu_tools.gui.app.fluxdep.ui.stage_bar import StageBar, stage_status
 from zcu_tools.gui.event_bus import EventSubscriptions
-from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.widgets.dialog_presenter import (
@@ -148,9 +146,10 @@ class MainWindow(QMainWindow):
         None gives a standalone window no matching native run names.
         Runners become child QObjects. If interactive_runner is omitted, the
         window creates one for Filter previews. The caller keeps any external
-        controller executors alive until their accepted work settles. Close
-        requests search cancellation and waits up to close_timeout_ms in total
-        for these runners. A negative timeout raises ValueError.
+        controller executors alive until their accepted work settles. After
+        unsaved changes are resolved, Close requests search cancellation and
+        waits up to close_timeout_ms in total for these runners. A negative
+        timeout raises ValueError.
         """
         if close_timeout_ms < 0:
             raise ValueError("close timeout must be nonnegative")
@@ -162,7 +161,6 @@ class MainWindow(QMainWindow):
         )
         self._dialogs = dialog_presenter or QtDialogPresenter()
         self._project_dialog: EntryDialog | None = None
-        self._session_dialog: QFileDialog | None = None
         self._load_location: LoadLocation | None = None
         self._last_load_type: SpecType = "TwoTone"
         self._close_requested = False
@@ -175,6 +173,13 @@ class MainWindow(QMainWindow):
             search_runner.setParent(self)
         self._interactive_runner.setParent(self)
         self._event_scope = LifetimeScope(self)
+        self._session_commands = SessionCommands(
+            self,
+            ctrl,
+            dialogs=self._dialogs,
+            scope=self._event_scope,
+            show_io_error=self._show_io_error,
+        )
         self._editor_context_id: int | None = None
         self._picker_viewports: dict[int, PlotViewport] = {}
         self._twotone_views: dict[int, TwoToneViewSettings] = {}
@@ -234,10 +239,10 @@ class MainWindow(QMainWindow):
             "fluxdep.spectrum.add", "Add spectrum…", self._on_load_clicked
         )
         self._open_button = self._command_button(
-            "fluxdep.session.open", "Open…", self._on_open_clicked
+            "fluxdep.session.open", "Open…", self._session_commands.open
         )
         self._save_button = self._command_button(
-            "fluxdep.session.save", "Save…", self._on_save_clicked
+            "fluxdep.session.save", "Save…", self._session_commands.save
         )
         for button in (self._add_spectrum, self._open_button, self._save_button):
             bar.addWidget(button)
@@ -722,16 +727,6 @@ class MainWindow(QMainWindow):
         self._load_dialog = dialog
         dialog.open()
 
-    def _on_open_clicked(self) -> None:
-        self._choose_session_path("Open", self._open_path)
-
-    def _open_path(self, filepath: str) -> None:
-        try:
-            self._ctrl.open_session(filepath)
-        except (OSError, ValueError) as exc:
-            logger.exception("open session failed")
-            self._show_io_error("Open", filepath, exc)
-
     def _on_remove_clicked(self) -> None:
         name = self._ctrl.state.active_spectrum
         if name is None:
@@ -773,70 +768,6 @@ class MainWindow(QMainWindow):
             lambda _result=0: setattr(self, "_project_dialog", None)
         )
         dialog.open()
-
-    def _on_save_clicked(self) -> None:
-        self._choose_session_path("Save", self._save_path)
-
-    def _choose_session_path(
-        self, action: Literal["Open", "Save"], selected: Callable[[str], None]
-    ) -> None:
-        saving = action == "Save"
-        dialog = QFileDialog(self, f"{action} Fluxdep session")
-        dialog.setOption(QFileDialog.Option.DontUseNativeDialog)
-        dialog.setOption(QFileDialog.Option.DontConfirmOverwrite)
-        dialog.setNameFilters(["HDF5 (*.hdf5 *.h5)", "All files (*)"])
-        dialog.setAcceptMode(
-            QFileDialog.AcceptMode.AcceptSave
-            if saving
-            else QFileDialog.AcceptMode.AcceptOpen
-        )
-        dialog.setFileMode(
-            QFileDialog.FileMode.AnyFile
-            if saving
-            else QFileDialog.FileMode.ExistingFile
-        )
-        if previous := self._ctrl.session_path:
-            dialog.setDirectory(str(Path(previous).parent))
-            dialog.selectFile(Path(previous).name)
-        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        scope = LifetimeScope(dialog)
-        self._event_scope.add_cleanup(scope.close)
-
-        def finished(result: int) -> None:
-            paths = dialog.selectedFiles()
-            self._session_dialog = None
-            scope.close()
-            if result == QDialog.DialogCode.Accepted:
-                (path,) = paths
-                selected(path)
-
-        scope.connect(dialog.finished, finished)
-        self._session_dialog = dialog
-        dialog.open()
-
-    def _save_path(self, filepath: str, *, replace: bool = False) -> None:
-        try:
-            saved = self._ctrl.save_session(filepath, replace=replace)
-        except FileExistsError:
-            self._dialogs.destructive_confirm(
-                self,
-                DestructiveConfirmation(
-                    title="Replace session?",
-                    message=f"Replace the existing file?\n{filepath}",
-                    action_text="Replace",
-                ),
-                on_decision=self._event_scope.callback(
-                    lambda confirmed: (
-                        self._save_path(filepath, replace=True) if confirmed else None
-                    )
-                ),
-            )
-        except (OSError, ValueError, FailedPreconditionError) as exc:
-            logger.exception("save session failed")
-            self._show_io_error("Save", filepath, exc)
-        else:
-            if (status := self.statusBar()) is not None:
-                status.showMessage(f"Saved {saved}")
 
     # --- dialogs ---------------------------------------------------------
 
@@ -940,14 +871,20 @@ class MainWindow(QMainWindow):
                 dialog.reject()
 
     def closeEvent(self, a0: QCloseEvent | None) -> None:
-        """Freeze input and drain accepted work before disposing owners and views."""
+        """Resolve unsaved changes before freezing input and draining work."""
         if self._shutting_down:
             super().closeEvent(a0)
             return
         if a0 is not None:
             a0.ignore()
-        if self._close_requested:
+        if self._close_requested or self._session_commands.awaiting_decision:
             return
+        if self._ctrl.has_unsaved_changes:
+            self._session_commands.confirm_close(self._begin_close)
+        else:
+            self._begin_close(a0)
+
+    def _begin_close(self, event: QCloseEvent | None = None) -> None:
         self._close_requested = True
         self._freeze_editor_input()
         self._interactive_runner.stop_accepting()
@@ -963,4 +900,4 @@ class MainWindow(QMainWindow):
             # search has submitted its worker. Let that command return first.
             QTimer.singleShot(0, self._event_scope.callback(self._perform_close))
         else:
-            self._perform_close(a0)
+            self._perform_close(event)

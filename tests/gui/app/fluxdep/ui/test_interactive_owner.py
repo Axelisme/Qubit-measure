@@ -28,6 +28,7 @@ from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._window import (
     SPECTRUM_CHOICE,
+    close_discarding_changes,
     editor,
     stage_button,
 )
@@ -46,7 +47,7 @@ def composition(qapp, tmp_path):
         lambda: all(runner.quiesce(timeout_ms=0) for runner in runners),
         label="composition background delivery before disposing Qt runners",
     )
-    assert assembly.window.close()
+    close_discarding_changes(assembly.window)
     assembly.window.deleteLater()
     qapp.processEvents()
 
@@ -462,7 +463,7 @@ def test_sample_twotone_erase_and_undo_publish(
         )
         driver.screenshot(tmp_path / "04-undone.png")
     finally:
-        window.close()
+        close_discarding_changes(window)
         window.deleteLater()
         qapp.processEvents()
 
@@ -485,7 +486,7 @@ def detection_host(
     try:
         yield ComponentDriver(window), f"{other} — TwoTone · loaded · 0 pts", queue
     finally:
-        window.close()
+        close_discarding_changes(window)
         window.deleteLater()
         qapp.processEvents()
 
@@ -522,6 +523,7 @@ def test_leaving_twotone_editor_closes_floating_detection(
             assert driver.observe(object_name="fluxdep.stage.align").checked
         case "window":
             driver.close_window()
+            driver.dialog("Unsaved changes").click("Don't save")
             # There is nothing left to capture once the last window closes.
             assert not driver.visible().widgets
     pending.complete()

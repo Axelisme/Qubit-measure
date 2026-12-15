@@ -19,6 +19,7 @@ from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 from tests._lab import synthetic_lab
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.fluxdep._window import close_discarding_changes
 
 _SOURCE_IDENTITY = "/datasets/entry/previous-run/data.h5"
 _SOURCE_DISPLAY = "previous-run/data.h5"
@@ -207,7 +208,7 @@ def alignment_source_window(qapp, cross_controller):
     window.resize(1100, 720)
     window.show()
     yield window
-    window.close()
+    close_discarding_changes(window)
     window.deleteLater()
     qapp.processEvents()
 

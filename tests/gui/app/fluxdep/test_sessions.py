@@ -1,5 +1,6 @@
 """Exercise session persistence through Controller and the shared v3 contract."""
 
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.resources.fluxdep_session_file import (
     FluxdepAlignment,
     FluxdepFit,
+    FluxdepSearchSettings,
     FluxdepSession,
     FluxdepSpectrum,
     load_fluxdep_session,
@@ -30,6 +32,88 @@ from zcu_tools.resources.fluxdep_session_file import (
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import perfect_fit_result
+
+
+def test_unsearched_settings_remain_unsaved_until_successful_save_or_open(
+    tmp_path: Path,
+) -> None:
+    seed = str(tmp_path / "work.h5")
+    copy = str(tmp_path / "copy.h5")
+    save_fluxdep_session(seed, FluxdepSession(spectrums={}))
+    ctrl = Controller(FluxDepState())
+    assert not ctrl.has_unsaved_changes
+    ctrl.open_session(seed)
+    assert not ctrl.has_unsaved_changes
+    settings = FluxdepSearchSettings(
+        database="not-mounted.h5",
+        bounds=ParamBounds(EJ=(2.0, 10.0), EC=(0.2, 2.0), EL=(0.1, 1.0)),
+        transitions={"transitions": [(0, 1)]},
+    )
+    ctrl.set_search_settings(settings)
+    assert ctrl.has_unsaved_changes
+
+    with pytest.raises(FileExistsError):
+        ctrl.save_session(seed)
+    with pytest.raises(FileNotFoundError):
+        ctrl.save_session(str(tmp_path / "missing-folder" / "work.h5"))
+    with pytest.raises(FileNotFoundError):
+        ctrl.open_session(copy)
+    assert ctrl.session_path == seed
+    assert ctrl.has_unsaved_changes
+
+    assert ctrl.save_session(copy) == copy
+    assert ctrl.session_path == copy
+    assert not ctrl.has_unsaved_changes
+    assert load_fluxdep_session(copy).search_settings == settings
+    ctrl.set_search_settings(settings)
+    assert not ctrl.has_unsaved_changes
+    ctrl.set_search_settings(replace(settings, database="another-missing.h5"))
+    ctrl.open_session(seed)
+    assert ctrl.session_path == seed
+    assert not ctrl.has_unsaved_changes
+
+
+@pytest.mark.parametrize(
+    "publish",
+    [
+        pytest.param(lambda ctrl: ctrl.remove_spectrum("scan"), id="remove"),
+        pytest.param(lambda ctrl: ctrl.set_alignment("scan", 0.5, 0.0), id="align"),
+        pytest.param(
+            lambda ctrl: ctrl.set_flux_jump("scan", flux_jump=True), id="jump"
+        ),
+        pytest.param(
+            lambda ctrl: ctrl.set_points(
+                "scan",
+                np.array([0.0]),
+                np.array([4.0]),
+                OneTonePickState(threshold=0.85, peak_indices=(0,)),
+            ),
+            id="points",
+        ),
+        pytest.param(lambda ctrl: ctrl.set_selection({}, 0.015), id="filter"),
+    ],
+)
+def test_spectrum_and_filter_publications_need_save(
+    tmp_path: Path, publish: Callable[[Controller], object]
+) -> None:
+    scan = FluxdepSpectrum(
+        spec_type="OneTone",
+        device="coil",
+        unit="mA",
+        dev_values=np.array([0.0, 1.0]),
+        freqs_ghz=np.array([4.0, 5.0]),
+        signals=np.ones((2, 2), dtype=complex),
+    )
+    path = str(tmp_path / "work.h5")
+    save_fluxdep_session(path, FluxdepSession(spectrums={"scan": scan}))
+    ctrl = Controller(FluxDepState())
+    ctrl.open_session(path)
+    ctrl.set_active_spectrum(None)
+    assert not ctrl.has_unsaved_changes
+    publish(ctrl)
+    assert ctrl.has_unsaved_changes
+    ctrl.save_session(path, replace=True)
+    assert not ctrl.has_unsaved_changes
 
 
 def test_open_fit_draws_current_points_and_resave_keeps_historical_search_summary(
@@ -58,6 +142,7 @@ def test_open_fit_draws_current_points_and_resave_keeps_historical_search_summar
     ctrl.set_selection(full_regions(ctrl.state), 0.0)
     bounds = ParamBounds(EJ=(2.0, 10.0), EC=(0.2, 2.0), EL=(0.1, 1.0))
     ctrl.set_fit_params(str(tmp_path / "not-needed.h5"), bounds, {}, None, None)
+    ctrl.save_session(str(tmp_path / "before-search.h5"))
     inputs = ctrl.capture_search()
     fluxs, freqs = inputs.fluxs, inputs.freqs
     quality = SearchQuality(
@@ -69,6 +154,7 @@ def test_open_fit_draws_current_points_and_resave_keeps_historical_search_summar
         quality=quality,
     )
     ctrl.record_search_result(result, inputs)
+    assert ctrl.has_unsaved_changes
     ctrl.set_selection(full_regions(ctrl.state, erased={"scan": [(1, 1)]}), 0.0)
     path = ctrl.save_session(str(tmp_path / "fit.h5"))
     saved = load_fluxdep_session(path)

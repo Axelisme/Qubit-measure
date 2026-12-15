@@ -37,6 +37,7 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     EventBus,
     FitChangedPayload,
     FluxJumpChangedPayload,
+    Payload,
     ProjectChangedPayload,
     SearchSettingsChangedPayload,
     SelectionChangedPayload,
@@ -128,6 +129,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
         self._selection = SelectionService(state)
         self._sessions = SessionService(state)
         self._session_path: str | None = None
+        self._session_dirty = False
         self._fit = FitService(state)
         owner = (
             interactive_owner
@@ -209,7 +211,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
             transpose_axes=transpose_axes,
             selection=selection,
         )
-        self._emit(SpectrumAddedPayload(name=name))
+        self._emit_session_change(SpectrumAddedPayload(name=name))
         return name
 
     def configure_flux_context(self, provider: ComponentFluxProvider) -> None:
@@ -222,6 +224,12 @@ class Controller(BaseController[FluxDepState, EventBus]):
         """Return the last successful Open/Save path, or None before either."""
         return self._session_path
 
+    @property
+    def has_unsaved_changes(self) -> bool:
+        """Report unsaved publications or committed J3 work pending on the owner."""
+        self._state.assert_owner_thread()
+        return self._session_dirty or self.interactive.computing()
+
     def open_session(self, filepath: str) -> None:
         """Open a v3 work at filepath, replacing the previous analysis on the owner.
 
@@ -230,14 +238,15 @@ class Controller(BaseController[FluxDepState, EventBus]):
         current work intact.
         """
         self._sessions.open(filepath)
+        self._session_path = filepath
+        self._session_dirty = False
         self._interactive.reset_session()
         self._search.reset_session()
-        self._session_path = filepath
         self._emit(SessionOpenedPayload())
 
     def remove_spectrum(self, name: str) -> None:
         self._store.remove_spectrum(name)
-        self._emit(SpectrumRemovedPayload(name=name))
+        self._emit_session_change(SpectrumRemovedPayload(name=name))
 
     def set_active_spectrum(self, name: str | None) -> None:
         self._store.set_active(name)
@@ -324,6 +333,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
             if entry.alignment_source == name
         ]
         publish()
+        self._session_dirty = True
         invalidated = self.state.invalidated(before)
         for changed in (name, *followers):
             self._emit(SpectrumChangedPayload(name=changed))
@@ -338,7 +348,9 @@ class Controller(BaseController[FluxDepState, EventBus]):
         if self.state.get_spectrum(name).flux_jump == flux_jump:
             return
         self.state.set_flux_jump(name, flux_jump=flux_jump)
-        self._emit(FluxJumpChangedPayload(name=name, flux_jump=flux_jump))
+        self._emit_session_change(
+            FluxJumpChangedPayload(name=name, flux_jump=flux_jump)
+        )
 
     def set_points(
         self,
@@ -358,7 +370,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
         before = self.state.pipeline_snapshot()
         self._points.set_points(name, dev_values, freqs, page_state)
         invalidated = self.state.invalidated(before)
-        self._emit(SpectrumChangedPayload(name=name))
+        self._emit_session_change(SpectrumChangedPayload(name=name))
         return invalidated
 
     # --- cross-spectrum selection ---------------------------------------
@@ -387,8 +399,12 @@ class Controller(BaseController[FluxDepState, EventBus]):
         before = self.state.pipeline_snapshot()
         self._selection.set_selection(regions, min_distance)
         invalidated = self.state.invalidated(before)
-        self._emit(SelectionChangedPayload())
+        self._emit_session_change(SelectionChangedPayload())
         return invalidated
+
+    def _emit_session_change(self, payload: Payload) -> None:
+        self._session_dirty = True
+        self._emit(payload)
 
     # --- export ----------------------------------------------------------
 
@@ -398,7 +414,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
         Include the latest valid Search form and the existing fit without running
         Search. On the owner thread, raise FailedPreconditionError while a committed
         TwoTone edit awaits publication. Existing files require replace=True.
-        File or validation errors propagate without changing the remembered path.
+        Only success updates the remembered path and clears unsaved changes.
         """
         if self.interactive.computing():
             raise FailedPreconditionError(
@@ -406,6 +422,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
             )
         result = self._sessions.save(filepath, replace_existing=replace)
         self._session_path = result
+        self._session_dirty = False
         return result
 
     # --- database-search fit --------------------------------------------
@@ -418,7 +435,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
         SearchSettingsChanged only if the persisted settings changed.
         """
         if self._state.set_search_settings(settings):
-            self._emit(SearchSettingsChangedPayload())
+            self._emit_session_change(SearchSettingsChangedPayload())
 
     def set_fit_params(
         self,
@@ -441,7 +458,11 @@ class Controller(BaseController[FluxDepState, EventBus]):
         I/O errors propagate before publication. Frequency/bounds validation
         remains search-owned. This command does not start a search.
         """
+        previous_settings = self._state.search_settings
+        had_fit = self._state.fit.has_result
         self._fit.set_params(search_db, bounds, transitions, r_f, sample_f)
+        if had_fit or self._state.search_settings != previous_settings:
+            self._session_dirty = True
         self._emit(FitChangedPayload(has_result=self._state.fit.has_result))
 
     def selected_pointcloud(
@@ -550,7 +571,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
         if inputs.session_revision != self.state.session_revision:
             raise FailedPreconditionError("Search belongs to a different session.")
         self._fit.record_result(result, inputs)
-        self._emit(FitChangedPayload(has_result=True))
+        self._emit_session_change(FitChangedPayload(has_result=True))
 
     def search_database(
         self,

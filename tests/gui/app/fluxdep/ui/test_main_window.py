@@ -33,6 +33,7 @@ from tests.gui.app.fluxdep._search_result import (
 )
 from tests.gui.app.fluxdep._window import (
     SPECTRUM_CHOICE,
+    close_discarding_changes,
     command,
     current_page,
     editor,
@@ -59,7 +60,7 @@ def ctrl(interactive_queue: InteractiveQueue):
 def window(qapp, ctrl):
     win = MainWindow(ctrl, experiment_types=synthetic_lab().fluxdep_experiment_types)
     yield win
-    win.close()
+    close_discarding_changes(win)
     win.deleteLater()
 
 
@@ -340,7 +341,7 @@ def test_interactive_delivery_skips_window_closed_during_emit(qapp, ctrl, caplog
     finally:
         subscription.unsubscribe()
         if not sip.isdeleted(win):
-            win.close()
+            close_discarding_changes(win)
             win.deleteLater()
 
 
@@ -417,7 +418,7 @@ def test_spectrum_choices_keep_selection_through_edit_and_filter_events(
         assert driver.observe(object_name=SPECTRUM_CHOICE).text == aligned_caption
         driver.screenshot(evidence / "06-align-reopened.png")
     finally:
-        win.close()
+        close_discarding_changes(win)
         win.deleteLater()
         qapp.processEvents()
 
@@ -475,7 +476,7 @@ def test_onetone_threshold_and_undo_survive_return_from_align(
         assert driver.observe(object_name=status).text == before
         driver.screenshot(tmp_path / "04-undo.png")
     finally:
-        view.close()
+        close_discarding_changes(view)
         view.deleteLater()
         qapp.processEvents()
 
@@ -543,7 +544,7 @@ def test_stage_shows_write_failure_until_next_publication(
         commit(retry=True)
         assert driver.observe(object_name=stage).text == f"{label} ✓"
     finally:
-        win.close()
+        close_discarding_changes(win)
         win.deleteLater()
         qapp.processEvents()
 
@@ -594,7 +595,7 @@ def test_twotone_publication_blocks_navigation_and_exports(
         )
         driver.screenshot(evidence / "04-published.png")
     finally:
-        win.close()
+        close_discarding_changes(win)
         win.deleteLater()
         qapp.processEvents()
 
@@ -630,7 +631,7 @@ def test_twotone_width_previews_during_drag_and_publishes_on_release(
         assert driver.observe(object_name=_SAMPLE).text == "2 Sample ✓"
         driver.screenshot(evidence / "02-width-published.png")
     finally:
-        win.close()
+        close_discarding_changes(win)
         win.deleteLater()
         qapp.processEvents()
 
@@ -672,7 +673,7 @@ def test_j3_job_blocks_search_and_export_of_a_fresh_fit_until_failure(
         assert driver.observe(object_name=export).enabled
         driver.screenshot(evidence / "03-export-restored.png")
     finally:
-        win.close()
+        close_discarding_changes(win)
         win.deleteLater()
         qapp.processEvents()
 
@@ -712,7 +713,7 @@ def test_twotone_reopen_keeps_tab_gray_range_and_brush(
         assert driver.observe(object_name="fluxdep.picker.brush_radius").text == radius
         driver.screenshot(evidence / "03-reopened.png")
     finally:
-        win.close()
+        close_discarding_changes(win)
         win.deleteLater()
         qapp.processEvents()
 
@@ -934,7 +935,7 @@ def test_show_keeps_title_and_axis_labels_inside_a_1200x800_window(
             )
             assert inside, f"{text.get_text()!r} is clipped by the canvas"
     finally:
-        win.close()
+        close_discarding_changes(win)
         win.deleteLater()
         qapp.processEvents()
 
@@ -967,7 +968,7 @@ def test_spectrum_work_does_not_replace_the_fit_page(
         assert fit_panel(win) is panel and panel.current_tab == "search"
         assert ctrl.state.fit.has_result
     finally:
-        win.close()
+        close_discarding_changes(win)
         win.deleteLater()
         qapp.processEvents()
 
@@ -988,6 +989,6 @@ def test_display_selection_alone_keeps_the_users_page(qapp, cross_controller):
         assert isinstance(shown, ResultPreviewWidget) and shown is not before
         assert ctrl.state.active_spectrum == "b"
     finally:
-        win.close()
+        close_discarding_changes(win)
         win.deleteLater()
         qapp.processEvents()
