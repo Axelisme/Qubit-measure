@@ -42,6 +42,6 @@ GUI 端的 feedback bar 與 nudge 入口已移除（由外部終端 Ctrl-C 取�
 
 ## 與既有設計關係
 
-- **擴展 ADR-0002**：在既有 async-handle await 上補一個返回條件，非新並發機制。
+- **擴展 [退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找)**：在既有 async-handle await 上補一個返回條件，非新並發機制。
 - **ADR-0019（Operation facets）**：wait 屬 Handle facet 的 await，語義不變、只多一個喚醒源。
 - **取代/具體化** `project_gui_agent_ux` 擱置的 user→agent gui-inbox：本 ADR 是**主動喚醒**實現；該記憶描述的「反向複用 piggyback」降為被動 residual 通道（兩者互補，非同一機制）。

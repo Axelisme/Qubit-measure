@@ -12,12 +12,8 @@ own README under `app/<name>/`. The common layer includes `event_bus`,
 
 ## Owner-loop execution (`session/adapters/`)
 
-Core state belongs to one owner thread. `OwnerScheduler` is the marshal seam：Qt
-composition使用queued-signal adapter，headless/test composition使用explicitly pumped manual
-adapter。`BackgroundExecutor`與scheduler分離：Qt runtime使用QThread/QThreadPool adapter；
-headless runtime使用pure `ThreadPoolBackgroundExecutor`，並在worker完成後透過scheduler
-投遞唯一terminal callback。Headless `quiesce()` 是 terminal close，會停止新工作並等待worker與owner delivery
-ack。Qt `quiesce()` 保持可重複 drain；terminal shutdown 先呼叫 `stop_accepting()`，再取消與drain。
+[ADR-0088〈OwnerScheduler port〉](../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)定義 State owner 與背景終局的投遞接縫。Qt 使用 queued signal 與 QThread／QThreadPool；headless 使用 `ThreadPoolBackgroundExecutor` 與須由 owner pump 的 `ManualOwnerScheduler`。Headless `quiesce()` 是 terminal close，會停止新工作並等待worker與owner delivery
+ack。如果只剩等待 owner 處理的 queued delivery，owner 呼叫 headless `quiesce()` 會回 `False`，應先 pump 再重試。其他返回條件見 [headless executor 的 `quiesce()`](session/adapters/thread_pool_background.py)。Qt `quiesce()` 保持可重複 drain；terminal shutdown 先呼叫 `stop_accepting()`，再取消與 drain。
 關閉入口後兩個executor的`submit`都立即拋`BackgroundAdmissionClosedError`，不排worker或callback。
 Session services只依賴`submit` port，不持有另一份admission狀態。
 
@@ -36,13 +32,12 @@ Shared endpoint 無法編碼 RPC 回覆時送有界的 `internal` error，reason
 
 ## Resource version lifecycle
 
-`VersionTable` owns the shared counter mechanism; apps own keys and semantic
-writes on their owner thread. Exact `retire(key)` makes an absent resource read
+資源版本在何時推進，見 [ADR-0088〈資源版本表〉](../../../docs/adr/0088-gui-state-owner-and-versions.md#資源版本表)。`VersionTable.retire(key)` makes an absent resource read
 as 0 while retaining its last counter. Same-key recreation advances beyond that
 counter, so owner projections can distinguish replacements after name reuse.
 `drop_prefix` instead forgets both live and retired counters, and later bumps
 restart at 1. Owners choose whether replacement history must survive name reuse.
-These counters are not RPC mutation baselines. History lasts only for the table lifetime.
+History lasts only for the table lifetime.
 
 ## Control identity
 

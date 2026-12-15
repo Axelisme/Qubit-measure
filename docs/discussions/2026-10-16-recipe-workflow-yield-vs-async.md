@@ -6,7 +6,7 @@ superseded_by:
   - docs/adr/0075-agent-interface-layers.md
 related:
   - docs/adr/0075-agent-interface-layers.md
-  - docs/adr/0053-owner-scheduler-and-gate-presence.md
+  - docs/adr/retired/0053-owner-scheduler-and-gate-presence.md
   - docs/adr/0062-experiment-workflow.md
   - docs/discussions/2026-10-12-agent-interface-layers.md
 basis:
@@ -57,7 +57,7 @@ Workflow step 位於 `zcu_lab/workflows/`，共 23 處 `yield from`。
 - `yield from env.run(...)` 直接回傳有型別的 `Completed | Failed`，整套沒有 cast。
 - 執行在專用的 QThread 上。
 
-Repo 內沒有 asyncio。ADR-0053 把 asyncio adapter 列為非目標，留給 web 或 headless consumer 出現時再處理。
+Repo 內沒有 asyncio。當時 ADR-0053 把 asyncio adapter 列為非目標，留給 web 或 headless consumer 出現時再處理。舊條文見 Git `65ce6a2f3` 的 ADR-0053〈非目標〉；[退役索引](../adr/retired/0053-owner-scheduler-and-gate-presence.md)另列現行去向。
 
 2026-10-06 的 workflow 提案曾否決「workflow 寫成普通函式，暫停靠 `env.run` 內阻塞」。當時使用者要求保留 `yield` 來控制 workflow 的進行。
 
@@ -94,17 +94,17 @@ Workflow 等裝置設定完成時，agent 可能送出停止命令，這就是�
 | --- | --- | --- | --- |
 | 有型別的 `yield from` helper（採用） | Recipe 比照 workflow，`run = yield from tab.run_step(...)`、`decision = yield from ask(question)` | 改 recipe 框架與 11 個 recipe | 每種呼叫各有回傳型別，與 `await` 等效 |
 | 普通阻塞函式 | 每一步直接呼叫，在 worker thread 上阻塞，取消時丟例外 | 改兩個 driver、55 處呼叫點、約 150 行測試 | 完整 |
-| async/await | `await agent.ask(...)`，每個 execution thread 跑自己的 loop | driver 約 4000 行改寫，每個阻塞呼叫要包 `to_thread`，要推翻 ADR-0053 | 完整 |
+| async/await | `await agent.ask(...)`，每個 execution thread 跑自己的 loop | driver 約 4000 行改寫，每個阻塞呼叫要包 `to_thread`，被認為會推翻上列 ADR-0053 的非目標 | 完整 |
 
 ## 被否決的選項與理由
 
-- **async/await**：它的主要好處是讓腳本作者依「哪個來源先到」分支，也就是 (c)。目前沒有 (c) 需求，而 (a)、(b) 用 token 與快照就能處理。型別上的好處，有型別的 `yield from` helper 也拿得到。換到 async，成本與 ADR-0053 衝突都不划算。
+- **async/await**：它的主要好處是讓腳本作者依「哪個來源先到」分支，也就是 (c)。目前沒有 (c) 需求，而 (a)、(b) 用 token 與快照就能處理。型別上的好處，有型別的 `yield from` helper 也拿得到。換到 async，當時認為改寫成本和上列 ADR-0053 的非目標都不值得。
 - **普通阻塞函式**：advisor 一度建議過，但它與使用者先前「保留 yield 控制進行」的裁決衝突，所以撤回。
 - **支援 (c)**：(c) 確實比較靈活，但腳本的行為會取決於訊息到達的時間，可重現性與測試都會變差，也削弱了「腳本負責確定性內容」的角色分工。Pause、修改 tunables、Resume 重做這一步，已經能涵蓋多數想在執行中改參數的情況，代價只是損失當前這一步的進度。
 
 ## 留下的問題
 
-- 什麼時候重新評估 async：出現 (c) 類需求，或 ADR-0053 預留的 web 或 headless consumer。
+- 什麼時候重新評估 async：出現 (c) 類需求，或 ADR-0053 當時預留的 web 或 headless consumer。
 - 如果只需要讓腳本在自己選的點接收帶資料訊息，先考慮 `update = yield from env.receive(SpanUpdate)` 這類接收點。接收點由腳本宣告，訊息寫進 journal，仍在 generator 模型內，不需要 async。
 - ADR-0075 Agent 介面分層提到 workflow 的 agent yield 由另一項重構實作，但目前沒有相應程式碼。實作時，它的回覆屬於「交還控制權」這一類，應該用有型別的 `ask` 呼叫。
 
@@ -113,7 +113,7 @@ Workflow 等裝置設定完成時，agent 可能送出停止命令，這就是�
 - 調查結果：檔案、yield 數量與機制已濃縮於上文「現況」；含行號的原調查筆記未入庫。
 - `lib/zcu_tools/mcp/measure/recipe.py`、`recipe_execution.py`
 - `lib/zcu_tools/experiment/workflows/execution.py`、`env.py`、`effects.py`、`models.py`、`clock.py`
-- `docs/adr/0053-owner-scheduler-and-gate-presence.md`
+- [退役 ADR-0053 的背景摘要與 Git 查找入口](../adr/retired/0053-owner-scheduler-and-gate-presence.md)
 - 2026-10-06 的 autofluxdep workflow 引擎提案（未入庫）：使用者當時否決「workflow 寫成普通函式」，要求保留 `yield` 控制 workflow 的進行，見上文「現況」。
 
 ## 後記（2026-10-22）
