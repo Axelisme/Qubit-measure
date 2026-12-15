@@ -16,7 +16,7 @@ basis:
 
 2026-12-13，使用者裁定選路與精度判斷應採用當時已知的狀態。試作因此用保留路徑的 density 估計省略項，再以 Gronwall 不等式界住兩條路徑的差。這只比較同一組有限 Fourier 諧波，不是連續原方程的誤差保證。
 
-試作另加一條供二階 modal Dyson 播放使用的 k=0 放行，不取代原 k=0 與 retained-sideband。預算的分攤見 [Evolution 的 kernel 表](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)，拒絕後如何重選見[選路圖](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。[ADR-0078〈選路與 guard 拿得到執行當下的資訊〉](../adr/0078-evolution-module-boundary.md)記共通裁定的範圍；本篇只記省略界的推導。
+試作另加一條供二階 modal Dyson 播放使用的 k=0 放行，不取代原 k=0 與 retained-sideband。預算的分攤見 [Evolution 的 kernel 表](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)，拒絕後如何重選見[選路圖](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。[ADR-0078〈選路與 guard 拿得到執行當下的資訊〉](../adr/0078-evolution-module-boundary.md)記何時要等實際 density、如何在同 frame 攤 kick，以及拒絕後由誰重選；本篇只記省略界的推導。
 
 ## 問題
 

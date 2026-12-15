@@ -17,7 +17,7 @@ basis:
 
 ## 結論
 
-2026-12-06，使用者決定分批遷移到共同浴。第一批只讓無驅動等待的 `t4` 與參考解使用共同跳躍，以保留同浴近頻躍遷間的相干轉移。FTF builder 同時提供方向總率與共同跳躍，ADC 仍只用方向總率。當時沒有更改派送，也沒有把其他尚未遷移的 secular family 當成已修正。各 kernel 的現行適用範圍見 [Evolution 的 kernel 表](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。
+2026-12-06，使用者決定分批遷移到共同浴。首批產品路徑只讓無驅動等待的 `t4` 使用共同跳躍。參考解也使用共同跳躍，包含有驅動場景。共同跳躍保留同浴近頻躍遷間的相干轉移。FTF builder 同時提供方向總率與共同跳躍，ADC 仍只用方向總率。當時沒有更改派送，也沒有把其他尚未遷移的 secular family 當成已修正。各 kernel 的現行適用範圍見 [Evolution 的 kernel 表](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。
 
 ## 問題
 
@@ -39,7 +39,7 @@ basis:
 
 校準輸入為 Q1/Q2 的 T₁ `105.409574/109.538035 µs`、純退相 `1.3383e−5/1.0246e−5 µs⁻¹`、Q2 熱激發布居 `0.447696`。分組用 **Q2 躍遷**兩條線較窄的 `0.00865291979 µs⁻¹`。它等於 Q2 `1/(2T₁)+Γφ` 加上較小的 Q1 離態率，不是 Q1 Ramsey 矩陣的對角衰減。
 
-在 `|χ|=k·Γ` 代入 2×2 的雙指數閉式解，計算 `maxₜ |C_grouped−C_split|`。分母是初始 Ramsey 振幅 1，所以門檻也涵蓋 X 和 Y 投影，不以已接近零的晚尾振幅為分母。`k=49.58` 有時間點超過 2%，所有更小的 0.01 格點也有。`k=49.59` 的上界為 `1.999862%`，極大值在約 `7.17 µs`。0–1600 µs 用複數插值誤差界補足網格間隔，之後兩曲線之差由 `2 exp(−Γ₁t)` 約束。方向率門檻保留零。用兩比特的解析式校準分組邊界，選定 k 後只在 Colab 量 FTF 名義點的前後差異。不掃 FTF 的 flux 邊界，所以這個結果不是任意 FTF 工作點的誤差界。現行同噪聲來源與近頻分群的規則，見 [FTF 電路和雜訊](../../lib/zcu_tools/simulate/README.md#ftf-circuits-and-noise)。
+在 `|χ|=k·Γ` 代入 2×2 的雙指數閉式解，計算 `maxₜ |C_grouped−C_split|`。分母是初始 Ramsey 振幅 1，所以門檻也涵蓋 X 和 Y 投影，不以已接近零的晚尾振幅為分母。`k=49.58` 有時間點超過 2%，所有更小的 0.01 格點也有。`k=49.59` 的上界為 `1.999862%`，極大值在約 `7.17 µs`。0–1600 µs 用複數插值誤差界補足網格間隔，之後兩曲線之差由 `2 exp(−Γ₁t)` 約束。方向率門檻保留零。用兩比特的解析式校準分組邊界，選定 k 後只在 Colab 量 FTF 名義點的前後差異。不掃 FTF 的 flux 邊界，所以這個結果不是任意 FTF 工作點的誤差界。現行同噪聲來源與近頻分群的規則，見 [FTF 近頻分群的現行條件](../../lib/zcu_tools/simulate/README.md#ftf-circuits-and-noise)。
 
 同一閉式解代入名義 `|ZZ|/2π=0.970349 kHz`，得到分跳／合併的 Ramsey 1/e `102.739 / 188.770 µs`、慢極點 `113.072 / 169.565 µs`、理想 echo 1/e `107.999 / 203.694 µs` [估]。慢極點不是有兩個模態相消時的單窗擬合值。
 
@@ -75,7 +75,7 @@ basis:
 
 ## 凍結場景與留下的問題
 
-Physical v3 保存非空的有序共同浴躍遷線，v3 reader 不讀舊容器。未變的數值輸入保留物理 pin 與參考解 key。FTF 分組參數也進入 model identity，數值物理變動時，不沿用修正前的參考解。重建採用[凍結場景 producer](../../tools/README.md#freeze-numeric-scenes)。原始分析與遠端工作檔未入庫；[重建清單與 hash 說明](../../tools/data/family_pareto/README.md)可查結果分類。
+Physical v3 保存非空的有序共同浴躍遷線，v3 reader 不讀舊容器。未變的數值輸入保留物理 pin 與參考解 key。FTF 分組參數也進入 model identity，數值物理變動時，不沿用修正前的參考解。重建採用[凍結場景 producer](../../tools/README.md#freeze-numeric-scenes)。原始分析與遠端工作檔未入庫；[重建結果分類與 hash 定義](../../tools/data/family_pareto/README.md)記結果總數和索引位置，不含本次的逐筆比對。[ADR-0078〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md)記升 v3 不留 v2 的裁決。
 
 用 `5d54864c8` 與 `944a67ce2` 在同一 Colab VM，各以單 native thread 和 `OPENBLAS_CORETYPE=Haswell` 重建並讀回 64 筆。17 筆 FTF 場景的物理與 oracle hash 改變，換成新 pin。另有 18 筆符合原 pin，共發布 35 筆 v3 場景。
 

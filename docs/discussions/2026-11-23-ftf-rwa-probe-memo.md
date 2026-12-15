@@ -15,7 +15,7 @@ basis:
 
 ## 結論
 
-2026-11-23，使用者採用一次 FTF preparation 內的精確探針快取。它只重用輸入完全相同的 sampled multitone RWA 證明，存最大 density 差與是否通過。每次 evolve 分別選路、記用量、演化及發佈 capture，即使兩點的物理 span 相同也不合併用量。
+2026-11-23，使用者採用一次 FTF preparation 內的精確探針快取。它只重用輸入完全相同的 [sampled multitone RWA 探針證明](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)，存最大 density 差與是否通過。每次 evolve 分別選路、記用量、演化及發佈 capture，即使兩點的物理 span 相同也不合併用量。
 
 這次僅放寬 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../adr/0078-evolution-module-boundary.md) 對 sampled guard 證明跨 evolve 的限制。Engine 不持久保存 memo，FTF 在 preparation 完成、取消或失敗時便丟棄。不存完整結果或損耗相關 payload。依賴方向與整數時基、相位換算不變，分別見 [ADR-0072〈模擬器是封閉的子模組〉](../adr/0072-module-boundaries.md)與 [ADR-0084〈時間契約〉](../adr/0084-simulation-integer-time-base.md)。
 

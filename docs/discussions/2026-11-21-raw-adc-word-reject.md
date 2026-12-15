@@ -22,7 +22,7 @@ basis:
 
 同一 raw word 可以代表不同 DDS image。[原方案如何選 DDS image](2026-11-21-ftf-legal-readout-timing.md#為什麼不能全部折頻)讓 ADC 選最靠近共用參考的 image，Six 用同餘距離選 cavity。使用者原先擔心非等距的 one-tone sweep 要先算好並存下頻率表，執行 table sweep 時可能丟掉來源，因而保留這些分支。[回歸測試](../../tests/program/v2/simulation/test_frequency_sweep_iq.py)比對四個非等距 table sweep 點與同頻的 linear 讀出，顯示可保有正確的物理載波，且各點 IQ 在 `1e-9` 容差內相同。當時只找到合成案例用無來源路徑，沒找到真實實驗。
 
-維持同餘類會讓編譯、解調與 cavity 選路都要理解一個額外語意。實機雖然接受 raw 字，模擬拒絕是因為缺少決定物理 image 的資訊，不是因為參數看來不合理。若窗起點已有具名來源，窗內 DDS word 和 phase 相同的 raw 更新仍可通過；若後一個 trigger 是由該 raw 字提供生效設定，就會拒絕後一窗。
+維持同餘類會讓編譯、解調與 cavity 選路都要理解一個額外語意。實機雖然接受 raw 字，模擬拒絕是因為缺少決定物理 image 的資訊，不是因為參數看來不合理。若窗起點已有具名來源，窗內 DDS word 和 phase 相同的 raw 更新仍可通過；若後一個 trigger 是由該 raw 字提供生效設定，就會拒絕後一窗。[Program 編譯文件](../../lib/zcu_tools/program/v2/simulation/README.md#compiled-request-builder)說明如何挑窗首生效設定與查 `ValueError`。
 
 ## 驗收範圍
 

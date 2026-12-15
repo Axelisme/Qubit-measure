@@ -33,4 +33,4 @@ Backend 也可能在 caller 旗標未設時拋 `Cancelled`。只結束 round loo
 
 在候選 `a3d1e640` 的非排他離線重測，原設定為 51 gains、100 reps、100 rounds，第 10 個 span 組裝時送 Stop。這次旗標在 0.0009 秒後被讀到，0.017 秒到離線 core 終態，沒有完成輪；這不含 Qt 或 Controller，不可與舊 GUI 秒數相比。
 
-同批非排他的單點診斷，plan 和 WorkPlan 外層都有超過 5 秒的區段。空快取、關 warmup 的首個 cold chunk 觀察為 5.4–8.5 秒，並非 GUI 條件。單點 600 秒逾時，沒有覆蓋 Engine 後的讀出分布、raw 準備和抽樣，也不能外推到 51 點首輪。後續工作原定先拆查 plan 與 WorkPlan，再量 GUI cold 路徑，並裁定如何覆蓋 Engine 後區段。後來[當輪必需 raw 又加了檢查點](2026-11-21-required-raw-stop-publication.md)，仍不能據此判 GUI 最差間隔。原始量測工作檔未入庫。
+同批非排他的單點診斷，plan 和 WorkPlan 外層都有超過 5 秒的區段。空快取、關 warmup 的首個 cold chunk 觀察為 5.4–8.5 秒，並非 GUI 條件。單點 600 秒逾時，沒有覆蓋 Engine 後的讀出分布、raw 準備和抽樣，也不能外推到 51 點首輪。後續工作原定先拆查 plan 與 WorkPlan，再量 GUI cold 路徑，並裁定如何覆蓋 Engine 後區段。後來[必需 raw 新增檢查點，並把當輪提交移到 raw 成功後](2026-11-21-required-raw-stop-publication.md)，仍不能據此判 GUI 最差間隔。原始量測工作檔未入庫。

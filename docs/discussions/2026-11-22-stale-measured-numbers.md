@@ -31,4 +31,4 @@ basis:
 
 當時沒有回填歷史零、訂通用戳記或新增 freshness gate。若同類事件再發生，就加固定戳記及檢查腳本，列出量測後碰過受測路徑的提交。各讀取端拒讀舊值的比對成本最高，因為各端的判準不同：Run 續跑比 commit 與 fixture，family 表比場景 fingerprint。
 
-原始收據、調查及問答未入庫，也沒有把缺收據的人工成本換成耗時。欄位契約見[共用 acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)與 [Run 牆鐘工具](../../tools/README.md#實驗-run-牆鐘)。
+原始收據、調查及問答未入庫，也沒有把缺收據的人工成本換成耗時。寫入端的欄位契約見[共用 acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)；讀取這些欄位的方式見 [Run 牆鐘工具](../../tools/README.md#實驗-run-牆鐘)。

@@ -18,7 +18,7 @@ basis:
 
 ## 為什麼只試兩態
 
-11-22，使用者暫停 raw 內優化，選擇本階段驗證直接取統計量。後來精確四階矩超過核准的成本而停。此次在 `chain_freq` 與 `chain_power` 的 profile 中，raw materialize 仍是最大分項。每次跳轉會解所有狀態的 baseline，但腔記憶更新只讀兩態。調查沒有找到 ADC 以外能去掉同一重工的地方。
+11-22，使用者暫停 raw 內優化，選擇本階段驗證直接取統計量。後來精確四階矩超過核准的成本而停。[速度優先與驗證成本](2026-11-22-simulator-speed-first-verification.md)是一般取捨，不是這兩項停線的原裁定。此次在 `chain_freq` 與 `chain_power` 的 profile 中，raw materialize 仍是最大分項。每次跳轉會解所有狀態的 baseline，但腔記憶更新只讀兩態。調查沒有找到 ADC 以外能去掉同一重工的地方。
 
 維持停線最省維護，但不減少等待。窄範圍試驗沿用原公式，不複製公式、不加快取。相比之下，先算 CDF 再選門檻可能省逐 shot 累積，卻會碰到 raw 與 trace 共用的狀態取樣，需另驗 draw 順序與稀疏列的準備成本；這次不做第二輪。讓只要 sums 的 caller 直接取統計量會改 Program 與環境交接，而仍需支援讀取單發 IQ 的 caller，當時也沒有更快的精確算法。只保留逐事件邊際的 compact 不能代替逐發配對。
 
@@ -30,7 +30,7 @@ basis:
 
 ## 裁決範圍
 
-[ADR-0078〈ADC raw plan 的 owner 與壽命〉](../adr/0078-evolution-module-boundary.md)與 [raw plan 接入討論](2026-11-22-adc-raw-plan-acquire-owner.md)的 plan 壽命、RNG、Stop 和發佈不變。保留同一物理模型的 projected prefix 重用是技術先例，省的是 ADC 採樣點間的傳播，並未授權越過停線。審查要求寫全 raw 條件，並保留 trace 和逐窗取樣的原路，因為它們同樣依賴跳時腔記憶。
+[ADR-0078〈ADC raw plan 的 owner 與壽命〉](../adr/0078-evolution-module-boundary.md)與 [raw plan 接入討論](2026-11-22-adc-raw-plan-acquire-owner.md)的 plan 壽命、RNG、Stop 和發佈不變。[ADC 的 projected prefix 重用](../../lib/zcu_tools/simulate/adc/README.md#integrated-raw-shots)是保留物理模型的技術先例，省的是 ADC 採樣點間的傳播，並未授權越過停線。審查要求寫全 raw 條件，並保留 trace 和逐窗取樣的原路，因為它們同樣依賴跳時腔記憶。
 
 ## 後記
 

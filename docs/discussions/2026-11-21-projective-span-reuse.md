@@ -90,7 +90,7 @@ MIST 用完整的 `mist/flux_dep` Run，未縮小 sweep，共 101 個 compositio
 
 - 結果只涵蓋三個固定前綴，不代表完整 acquire。後段 spans、readout 與 raw 沒有量。
 - 前綴用的是舊版 `chain_length`。main 之後把 pulse length 改成 `window + length_margin`，這裡的 density、命中與 RSS 不外推到新版。
-- `_flat_integral` 的 `expm` 仍是腔場成本的大宗，這次只少約 1%，另題處理。
+- `_flat_integral` 的 `expm` 仍是腔場成本的大宗，這次只少約 1%。後來另試[縮小 flat 腔場積分的指數矩陣](../simulator-attempts/2026-11-24-adc-cavity-product-integrals.md)。
 - 沒有量牆鐘。只在 FTF 模擬器上量，沒有接硬體。
 
 ## 依據
