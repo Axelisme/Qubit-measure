@@ -27,7 +27,7 @@ basis:
 
 ## 取數機制
 
-原案依 2026-10-30 的使用者裁定等待新的取數 processor 框架，改用巢狀讀出軸與累加總和。下文的 81 格是本文為了取得同次讀出的二次矩而提出的配置。舊的 `acquire_processed` 每個 ADC 各有 processor，回傳逐 shot 值，由框架對 reps 取平均。新案用一個 processor 同看所有 ADC，逐點累加各 shot 的特徵外積。框架只跨 rounds 加總，原樣存 Result。分類向量用 one-hot，不分類原先用 (1, I, Q)。兩個一階向量給 3×3 個數，缺 I₁²、I₁Q₁、Q₂² 等同一次讀出的二次矩，因此不能算變異數與 ρ。原案把兩個讀出各列兩次，得到 3⁴ = 81 個總和；四軸皆取常數項的位置是 shot 數，恰有兩軸不取常數項的位置就是二次矩。
+2026-10-30 的使用者裁定將取數 processor 改為巢狀讀出軸。原案等新框架完成後再做。下文的 81 格是本文為了取得同次讀出的二次矩而提出的配置。舊的 `acquire_processed` 每個 ADC 各有 processor，回傳逐 shot 值，由框架對 reps 取平均。新案用一個 processor 同看所有 ADC，逐點累加各 shot 的特徵外積。框架只跨 rounds 加總，原樣存 Result。分類向量用 one-hot，不分類原先用 (1, I, Q)。兩個一階向量給 3×3 個數，缺 I₁²、I₁Q₁、Q₂² 等同一次讀出的二次矩，因此不能算變異數與 ρ。原案把兩個讀出各列兩次，得到 3⁴ = 81 個總和；四軸皆取常數項的位置是 shot 數，恰有兩軸不取常數項的位置就是二次矩。
 
 ## 怎麼從矩取出指標
 
@@ -35,7 +35,7 @@ basis:
 
 | 要量的東西 | 用哪些資料 |
 | --- | --- |
-| 分離度與熱布居 | R1 在兩種製備下的平均 IQ 差給分離軸 û，差的長度 m₁ = Δ(1−2p)。垂直 û 的變異數是 σ²；沿 û 的變異數扣掉 σ² 得 v = Δ²p(1−p)。交換 p 和 1−p 不改變 v，兩種製備的 v 相同。所以 Δ² = m₁² + 4v，p = (1−m₁/Δ)/2。 |
+| 分離度與熱布居 | R1 在兩種製備下的平均 IQ 差給分離軸 û，當 p < ½ 時，差的長度 m₁ = Δ(1−2p)。垂直 û 的變異數是 σ²；沿 û 的變異數扣掉 σ² 得 v = Δ²p(1−p)。交換 p 和 1−p 不改變 v，兩種製備的 v 相同。所以 Δ² = m₁² + 4v，p = (1−m₁/Δ)/2。 |
 | SNR 與分離上限保真度 | SNR = Δ/σ；在兩團中點分類時，每態的誤判率都是 ½ erfc(SNR/(2√2))，故 F_sep = 1−½ erfc(SNR/(2√2))。不含製備錯誤或讀出窗內衰減。 |
 | 狀態保持與 QND | 用 R1 開、中間 I 的分支。R2 的兩製備平均差投影到 û 得 m₂；S = m₂/m₁ = 1−ε↑−ε↓，Q = (1+S)/2。ε↑ 是 g→e，ε↓ 是 e→g。令 P₂ = (x̄₂−μ_g)/Δ，μ_g = x̄₁(I)−Δp，則 ε↑−ε↓ = P₂(I) + P₂(π)−1。 |
 | 模型檢查 | 同一製備內，R1／R2 在 û 上的共變異除以 v 也應等於 S。兩法不合會提示窗內衰減造成的非高斯分布或 leakage，不能由差值反推修正。 |
@@ -48,8 +48,8 @@ basis:
 
 ## 後記（2026-11-01）
 
-`twotone/ro_optimize/power` 實作了八分支 gain sweep。按[當日的 81 格 native 格式](../storage-format-history/2026-11-01-readout-power-qnd.md)存 paired moments，Pareto 圖比較 F_sep 與 QND-on，不自動選 gain。當日也改用同 qubit cfg 的零增益 pulse 實作製備 I 與中間 I，讓原生編譯器決定時槽，不用 `nominal_duration` 手算等待。八個分支的 reset、製備、R1、等待、中間 pulse 與 R2 的位置逐一對齊。R1 off 仍有零增益 generator 時槽與 ADC trigger，R2 用共用的掃描 gain。2026-11-03 的 `90b7c640a` 把 Power 改為每分支 6×6 格。[後續裁定的二階特徵](2026-11-02-herald-transfer-matrix.md#從早晚讀出反解操作)解釋如何去掉重複分量；[現行 `readout_metrics` 的指標入口](../../lib/zcu_tools/analysis/README.md#readout-qnd-指標)用新版形狀。11-01 的格式歷程只記當日的檔案，不能用來判定 81 格檔能否由新版載入。[Power guide](../../zcu_lab/v2/twotone/ro_optimize/power/guide.md)可查現行設定與判讀方式。這是當日實作紀錄，不是已合併或已上機的證明。
+`twotone/ro_optimize/power` 實作了八分支 gain sweep，分析呼叫 `zcu_tools.analysis.readout_metrics.readout_metrics`。按[當日的 81 格 native 格式](../storage-format-history/2026-11-01-readout-power-qnd.md)存 paired moments，Pareto 圖比較 F_sep 與 QND-on，不自動選 gain。當日也改用同 qubit cfg 的零增益 pulse 實作製備 I 與中間 I，兩種 π 則使用 cfg 的增益，讓原生編譯器決定時槽，不用 `nominal_duration` 手算等待。八個分支的 reset、製備、R1、等待、中間 pulse 與 R2 的位置逐一對齊。R1 off 仍有零增益 generator 時槽與 ADC trigger，R2 用共用的掃描 gain。2026-11-03 的 `90b7c640a` 把 Power 改為每分支 6×6 格。[後續裁定的二階特徵](2026-11-02-herald-transfer-matrix.md#從早晚讀出反解操作)解釋如何去掉重複分量；[現行 `readout_metrics` 的指標入口](../../lib/zcu_tools/analysis/README.md#readout-qnd-指標)用新版形狀。11-01 的格式歷程只記當日的檔案，不能用來判定 81 格檔能否由新版載入。[Power guide](../../zcu_lab/v2/twotone/ro_optimize/power/guide.md)可查現行設定與判讀方式。這是當日實作紀錄，不是已合併或已上機的證明。
 
 ## 依據
 
-取數提案以 repo@97cc8b441 的 `acquire_processed` 與同 commit 的 `lib/zcu_tools/program/herald.py` 為起點。後者只讀單 ADC 一次來判 g，該路徑已移除。[前一天的後選討論](2026-10-29-heralding-post-selection.md)記錄為何用 host 處理 shot 而不限於平均。QICK 0.2.436 的 `qick_asm.py` 在 host 用 float64 對逐發 int64 積分取 round 平均，再平均各輪，提案的跨輪加總誤差與之同量級。指標推導只用本文的兩態高斯模型。
+取數提案以 repo@97cc8b441 的 `acquire_processed` 與同 commit 的 `lib/zcu_tools/program/herald.py` 為起點。後者只讀單 ADC 一次，且只保留判為 g 的 shot，該路徑已移除。[前一天的後選討論](2026-10-29-heralding-post-selection.md)記錄為何用 host 處理 shot 而不限於平均。QICK 0.2.436 的 `qick_asm.py` 在 host 用 float64 對逐發 int64 積分取 round 平均，再平均各輪，提案的跨輪加總誤差與之同量級。指標推導只用本文的兩態高斯模型。
