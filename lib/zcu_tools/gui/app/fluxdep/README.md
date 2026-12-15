@@ -50,7 +50,7 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 | 階段 | 操作與產物 |
 | --- | --- |
 | J1 資料可用性 | 在 Spectra 載入並預覽 OneTone 或 TwoTone HDF5。 |
-| J2 對齊 | 在 Spectra → Align 拖線，或在 **Half:**、**Integer:** 輸入儀器原生值後按 Enter。拖曳中兩格跟著預覽，放開才提交。Enter 允許線靠得很近，但兩線不能重合；不合法的輸入保留在紅框內。也可在 **Alignment source:** 選一張獨立的已對齊譜。沒有對齊結果時，第一次打開就發布初始對齊。拖曳放開、Enter、Swap Lines、Auto Align 或 Undo 改線時，立即發布並將來源切回 **None**。 |
+| J2 對齊 | 在 Spectra → Align 拖線，或在 **Half:**、**Integer:** 輸入儀器原生值後按 Enter。拖曳中兩格跟著預覽，放開才提交。Enter 允許線靠得很近，但兩線不能重合；不合法的輸入保留在紅框內。也可在 **Alignment source:** 選一張獨立的已對齊譜。沒有對齊結果時，第一次打開就發布初始對齊。拖曳放開、Enter、Swap Lines、Auto Align 或 Undo 改線時，立即發布並將來源切回 **None**。勾選 **Flux jump before this spectrum** 立即標記這張譜和載入順序的前一張之間有 flux jump，不改對齊、來源、選區或 fit，也不占 Undo。首張譜沒有前一張，因此停用勾選框；移除首張後，新的首張保留原勾選值，但該值沒有作用。標記只保留在記憶體。 |
 | J3 採樣 | 在 Spectra → Sample，OneTone 第一次打開就發布預設門檻的峰。拖曳 Threshold 時只預覽，放開時提交；鍵盤改值或 Undo 則立即提交；TwoTone 第一次開啟和每次改點的提交都在背景偵測，算完就發布。不必先對齊。 |
 | J6 剔除 | 在 Fit → Filter 打開跨譜 Selector。對有點且還沒有遮罩的譜先發布全選。拖曳 Min distance 時只預覽，放開時提交。鍵盤改值、放開筆刷、整譜選取或擦除、Undo 都立即提交。每張有點的譜都有遮罩後才解鎖 Search。 |
 | J4 躍遷假設與搜尋 | 在 Fit → Search 指定資料庫、參數範圍及 transitions，以採樣及篩選的點搜尋 EJ／EC／EL。 |

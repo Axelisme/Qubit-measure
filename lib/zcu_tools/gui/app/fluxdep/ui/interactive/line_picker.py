@@ -51,7 +51,7 @@ class LinePickerWidget(InteractiveMplWidget):
         the owner may mount another view of the same session.
         """
         context.session.ensure_input_open()
-        super().__init__()
+        super().__init__(controls_width=260)
         self._context = context
         self._detached = False
         inputs = context.plugin.inputs
@@ -71,6 +71,10 @@ class LinePickerWidget(InteractiveMplWidget):
         self._selected_source: str | None = None
         self.add_labelled("Alignment source:", "alignment_source", self._sources)
         self.show_alignment_sources({}, None)
+        self._flux_jump = QtWidgets.QCheckBox("Flux jump before this spectrum")
+        self._flux_jump.setObjectName(picker_object_name("flux_jump"))
+        self._flux_jump.setEnabled(False)
+        self.controls_layout.addWidget(self._flux_jump)
         self._line_values = FluxPickFields(
             self._scope, "fluxdep.picker", self._move_value, self._refresh_controls
         )
@@ -150,6 +154,21 @@ class LinePickerWidget(InteractiveMplWidget):
                     self._sources.count() - 1, name, QtCore.Qt.ItemDataRole.ToolTipRole
                 )
             self._sources.setCurrentIndex(self._sources.findData(selected))
+
+    def bind_flux_jump(self, change: Callable[[bool], None]) -> None:
+        """Send user clicks to the owner's jump-marker command, outside line Undo."""
+        self._scope.connect(self._flux_jump.clicked, change)
+
+    def show_flux_jump(self, *, checked: bool, has_predecessor: bool) -> None:
+        """Show the saved marker without sending a command.
+
+        If there is no predecessor in load order, show the value but disable editing.
+        """
+        self._flux_jump.setChecked(checked)
+        self._flux_jump.setEnabled(has_predecessor)
+        self._flux_jump.setToolTip(
+            "" if has_predecessor else "The first spectrum has no preceding spectrum."
+        )
 
     def _add_button(
         self, label: str, action: str, operation: Callable[[], object]
@@ -321,6 +340,7 @@ class LinePickerWidget(InteractiveMplWidget):
         self.removeEventFilter(self)
         for control in (
             self._sources,
+            self._flux_jump,
             self._line_values,
             self._conjugate,
             self._swap,

@@ -36,6 +36,7 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     ActiveSpectrumChangedPayload,
     EventBus,
     FitChangedPayload,
+    FluxJumpChangedPayload,
     ProjectChangedPayload,
     SelectionChangedPayload,
     SpectrumAddedPayload,
@@ -312,6 +313,17 @@ class Controller(BaseController[FluxDepState, EventBus]):
         for changed in (name, *followers):
             self._emit(SpectrumChangedPayload(name=changed))
         return invalidated
+
+    def set_flux_jump(self, name: str, *, flux_jump: bool) -> None:
+        """Mark or clear a jump before the named spectrum on the owner thread.
+
+        Notify only when the value changes. Alignment and fit stay current.
+        Unknown names raise InvalidInputError without publishing.
+        """
+        if self.state.get_spectrum(name).flux_jump == flux_jump:
+            return
+        self.state.set_flux_jump(name, flux_jump=flux_jump)
+        self._emit(FluxJumpChangedPayload(name=name, flux_jump=flux_jump))
 
     def set_points(
         self,

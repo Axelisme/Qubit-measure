@@ -23,6 +23,7 @@ class FluxDepEvent(str, Enum):
     SPECTRUM_ADDED = "spectrum_added"  # a spectrum was loaded into the collection
     SPECTRUM_REMOVED = "spectrum_removed"  # a spectrum was removed
     SPECTRUM_CHANGED = "spectrum_changed"  # a spectrum's alignment/points changed
+    FLUX_JUMP_CHANGED = "flux_jump_changed"
     ACTIVE_SPECTRUM_CHANGED = "active_spectrum_changed"  # the active spectrum switched
     SELECTION_CHANGED = "selection_changed"  # cross-spectrum selection mask changed
     PROJECT_CHANGED = "project_changed"  # the project info (chip/qub/paths) changed
@@ -54,6 +55,15 @@ class SpectrumRemovedPayload(Payload):
 class SpectrumChangedPayload(Payload):
     EVENT: ClassVar[FluxDepEvent] = FluxDepEvent.SPECTRUM_CHANGED
     name: str
+
+
+@dataclass(frozen=True)
+class FluxJumpChangedPayload(Payload):
+    """The loaded spectrum identified by name now has this flux_jump value."""
+
+    EVENT: ClassVar[FluxDepEvent] = FluxDepEvent.FLUX_JUMP_CHANGED
+    name: str
+    flux_jump: bool
 
 
 @dataclass(frozen=True)

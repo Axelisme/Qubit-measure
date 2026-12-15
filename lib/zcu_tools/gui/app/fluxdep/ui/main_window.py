@@ -49,6 +49,7 @@ from zcu_tools.gui.app.analysis_project.entry import require_target
 from zcu_tools.gui.app.fluxdep.controller import Controller, SpectrumRow
 from zcu_tools.gui.app.fluxdep.event_bus import (
     ActiveSpectrumChangedPayload,
+    FluxJumpChangedPayload,
     InteractiveChangedPayload,
     ProjectChangedPayload,
     SelectionChangedPayload,
@@ -298,6 +299,9 @@ class MainWindow(QMainWindow):
         subs.subscribe(bus, SpectrumRemovedPayload, callback(self._on_spectrum_removed))
         subs.subscribe(bus, SpectrumChangedPayload, callback(self._on_spectrum_changed))
         subs.subscribe(
+            bus, FluxJumpChangedPayload, callback(self._on_flux_jump_changed)
+        )
+        subs.subscribe(
             bus, ActiveSpectrumChangedPayload, callback(self._on_active_changed)
         )
         subs.subscribe(
@@ -364,6 +368,19 @@ class MainWindow(QMainWindow):
                 for source in self._ctrl.alignment_source_candidates(name)
             },
             self._ctrl.state.get_spectrum(name).alignment_source,
+        )
+
+    def _on_flux_jump_changed(self, payload: FluxJumpChangedPayload) -> None:
+        if payload.name == self._ctrl.state.active_spectrum and isinstance(
+            self._current_editor, LinePickerWidget
+        ):
+            self._show_flux_jump(self._current_editor, payload.name)
+
+    def _show_flux_jump(self, widget: LinePickerWidget, name: str) -> None:
+        state = self._ctrl.state
+        widget.show_flux_jump(
+            checked=state.get_spectrum(name).flux_jump,
+            has_predecessor=name != next(iter(state.spectrums)),
         )
 
     # --- top bar and spectrum choices ---------------------------------------
@@ -504,6 +521,10 @@ class MainWindow(QMainWindow):
                 )
             )
             self._show_line_sources(widget, name)
+            widget.bind_flux_jump(
+                lambda checked: self._ctrl.set_flux_jump(name, flux_jump=checked)
+            )
+            self._show_flux_jump(widget, name)
         elif isinstance(context, OneTonePickContext):
             widget = OneToneWidget(context)
         else:

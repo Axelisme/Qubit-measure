@@ -12,9 +12,11 @@ from typing import Literal
 import numpy as np
 import pytest
 from qtpy.QtCore import Qt
+from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
+from zcu_tools.gui.app.fluxdep.event_bus import FluxJumpChangedPayload
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 
@@ -23,6 +25,7 @@ from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._points import synthetic_pick_state
+from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._window import (
     SPECTRUM_CHOICE,
     editor,
@@ -169,6 +172,107 @@ def test_numeric_line_edit_publishes_and_undo_restores_both_lines(
     assert driver.text_input(object_name=integer).text == "0.75"
     assert not driver.observe("Undo").enabled
     driver.screenshot(evidence / "j2-values-undo.png")
+
+
+@pytest.fixture
+def flux_jump_view(composition, spectrum_hdf5, twotone_hdf5, search_database_hdf5):
+    ctrl, window = composition
+    first = ctrl.load_spectrum(spectrum_hdf5[0], "OneTone", "bias")
+    ctrl.set_alignment(first, 0.25, 0.75)
+    second = ctrl.load_spectrum(twotone_hdf5, "TwoTone", "bias", alignment_source=first)
+    ctrl.set_points(
+        second,
+        np.array([0.0]),
+        np.array([5.0]),
+        synthetic_pick_state(ctrl.state, second),
+    )
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_fit_params(
+        search_database_hdf5,
+        ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2)),
+        {"transitions": [(0, 1)]},
+        None,
+        None,
+    )
+    ctrl.state.set_fit_result((5.0, 1.0, 0.5))
+    ctrl.set_active_spectrum(first)
+    window.show()
+    return ComponentDriver(window), ctrl, first, second
+
+
+def _spectrum_caption(path: str) -> str:
+    source = Path(path)
+    return f"{source.parent.name}/{source.name}"
+
+
+def test_flux_jump_marks_second_spectrum_without_changing_fit_or_undo(
+    flux_jump_view, tmp_path
+):
+    driver, _, first_name, second_name = flux_jump_view
+    evidence = Path(os.environ.get("FLUXDEP_SPECTRUM_EVIDENCE", str(tmp_path)))
+    checkbox = "Flux jump before this spectrum"
+    marker = "fluxdep.picker.flux_jump"
+    source = "fluxdep.picker.alignment_source"
+    search = "fluxdep.fit.search"
+    export = "fluxdep.fit.export_params"
+    driver.click(object_name="fluxdep.stage.align")
+    first = driver.observe(checkbox)
+    assert first.visible and not first.enabled and not first.checked
+    assert "first spectrum" in first.tooltip
+    driver.screenshot(evidence / "flux-jump-first.png")
+    driver.select_combo(
+        f"{_spectrum_caption(second_name)} — TwoTone · sampled · 1 pts",
+        object_name=SPECTRUM_CHOICE,
+    )
+    driver.click(object_name="fluxdep.stage.align")
+    driver.select_tab("Fit")
+    driver.click(object_name="fluxdep.fit.stage.search")
+    assert driver.observe(object_name=search).enabled
+    assert driver.observe(object_name=export).enabled
+    driver.select_tab("Spectra")
+    assert driver.observe(object_name=marker).enabled
+    assert not driver.observe("Undo").enabled
+    driver.click(checkbox)
+    assert driver.observe(object_name=marker).checked
+    assert driver.observe(object_name=source).text == _spectrum_caption(first_name)
+    assert not driver.observe("Undo").enabled
+    driver.screenshot(evidence / "flux-jump-second.png")
+    driver.select_tab("Fit")
+    assert driver.observe(object_name=search).enabled
+    assert driver.observe(object_name=export).enabled
+
+    driver.select_tab("Spectra")
+    driver.click("Swap Lines")
+    driver.click(object_name=marker)
+    assert driver.observe("Undo").enabled
+    driver.click("Undo")
+    assert driver.text_input(object_name="fluxdep.picker.half").text == "0.25"
+    assert not driver.observe(object_name=marker).checked
+    assert not driver.observe("Undo").enabled
+
+
+def test_flux_jump_updates_from_controller_and_stays_checked_when_first(flux_jump_view):
+    driver, ctrl, first, second = flux_jump_view
+    marker = "fluxdep.picker.flux_jump"
+    driver.select_combo(
+        f"{_spectrum_caption(second)} — TwoTone · sampled · 1 pts",
+        object_name=SPECTRUM_CHOICE,
+    )
+    driver.click(object_name="fluxdep.stage.align")
+    seen: list[FluxJumpChangedPayload] = []
+    subscription = ctrl.bus.subscribe(FluxJumpChangedPayload, seen.append)
+    try:
+        ctrl.set_flux_jump(second, flux_jump=True)
+        assert driver.observe(object_name=marker).checked
+        assert seen == [FluxJumpChangedPayload(name=second, flux_jump=True)]
+    finally:
+        subscription.unsubscribe()
+
+    ctrl.remove_spectrum(first)
+    only = driver.observe(object_name=marker)
+    assert only.visible and not only.enabled and only.checked
+    assert "first spectrum" in only.tooltip
+    assert ctrl.state.get_spectrum(second).flux_jump
 
 
 @pytest.mark.parametrize("spec_type", ["OneTone", "TwoTone"])

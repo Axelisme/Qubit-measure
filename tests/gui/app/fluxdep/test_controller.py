@@ -10,6 +10,7 @@ from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.core import ComponentExportPlan, FluxWritebackReceipt
 from zcu_tools.gui.app.fluxdep.event_bus import (
     ActiveSpectrumChangedPayload,
+    FluxJumpChangedPayload,
     Payload,
     ProjectChangedPayload,
     SelectionChangedPayload,
@@ -74,6 +75,48 @@ def test_set_alignment_emits_changed(spectrum_hdf5):
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     assert ctrl.state.spectrums[name].aligned is True
     assert [p.name for p in seen] == [name]
+
+
+def test_flux_jump_is_a_versionless_fact(cross_controller, search_database_hdf5):
+    ctrl = cross_controller
+    state = ctrl.state
+    ctrl.link_alignment("b", "a")
+    regions = full_regions(state, erased={"b": [(0, 0)]})
+    ctrl.set_selection(regions, 0.0)
+    ctrl.set_fit_params(
+        search_database_hdf5,
+        ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2)),
+        {"transitions": [(0, 1)]},
+        None,
+        None,
+    )
+    state.set_fit_result((5.0, 1.0, 0.5))
+    assert not state.get_spectrum("b").flux_jump
+
+    versions = state.version.snapshot()
+    pipeline = state.pipeline_snapshot()
+    ctrl.capture_search()
+    marked = _record(ctrl, FluxJumpChangedPayload)
+    edited = _record(ctrl, SpectrumChangedPayload)
+
+    ctrl.set_flux_jump("b", flux_jump=True)
+    after = state.get_spectrum("b")
+    assert after.flux_jump
+    ctrl.set_flux_jump("b", flux_jump=True)
+    assert [(p.name, p.flux_jump) for p in marked] == [("b", True)]
+    assert state.version.snapshot() == versions
+    assert state.pipeline_snapshot() == pipeline
+    assert state.fit.params == (5.0, 1.0, 0.5)
+    assert not state.fit_stale_reasons
+    assert after.alignment_source == "a"
+    assert (after.flux_half, after.flux_int) == (0.5, 1.0)
+    np.testing.assert_array_equal(after.region_mask, regions["b"])
+    ctrl.capture_search()
+
+    ctrl.set_flux_jump("b", flux_jump=False)
+    assert not state.get_spectrum("b").flux_jump
+    assert [(p.name, p.flux_jump) for p in marked] == [("b", True), ("b", False)]
+    assert not edited
 
 
 @pytest.fixture

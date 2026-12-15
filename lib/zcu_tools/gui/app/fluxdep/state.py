@@ -131,6 +131,9 @@ class SpectrumEntry:
     aligned: bool = False
     points_completed: bool = False  # A result was committed, including zero points.
     alignment_source: str | None = None
+    # True marks a flux jump between this spectrum and the previous one in load order.
+    # The first spectrum retains its value, but it has no predecessor to mark.
+    flux_jump: bool = False
     # True means selected on the raw (device, GHz) grid; None means unpublished.
     region_mask: NDArray[np.bool_] | None = None
     # Published OneTone threshold and peak indices; v2 does not store this.
@@ -354,6 +357,16 @@ class FluxDepState:
         if self.active_spectrum == name:
             self.active_spectrum = None
         logger.debug("remove_spectrum: name=%r", name)
+
+    def set_flux_jump(self, name: str, *, flux_jump: bool) -> None:
+        """Set a loaded spectrum's jump marker on the owner thread.
+
+        True marks a jump before this spectrum. An unchanged value is a no-op.
+        No versions advance. Unknown names raise InvalidInputError.
+        """
+        entry = self.get_spectrum(name)
+        if entry.flux_jump != flux_jump:
+            self.spectrums[name] = replace(entry, flux_jump=flux_jump)
 
     def set_active(self, name: str | None) -> None:
         """Select an existing literal name, or clear selection with None.
