@@ -15,7 +15,7 @@ basis:
 
 ## 結論
 
-2026-11-21，使用者裁定 `chain_length` 在各點保持 pulse 和 ADC window 的長度差。Pulse 長度是當點 window 加上可編輯的 `length_margin`。Open／Reset 從擷取的 `$resonator.module.readout` 取得差值，沒有模組才由 readout 範本帶入。擷取到模組卻解析不到長度時，差值留空，須先填才能 Run。唯讀飛行時間不再放在 cfg；[時序初值討論](2026-11-21-readout-timing-defaults.md)記錄了 cfg 升到 6.0、不轉換舊 cfg 的取捨。
+2026-11-21，使用者裁定 `chain_length` 在各點保持 pulse 和 ADC window 的長度差。Pulse 長度是當點 window 加上可編輯的 `length_margin`。Open／Reset 從擷取的 `$resonator.module.readout` 取得差值，沒有模組才由 readout 範本帶入。擷取到模組卻解析不到長度時，差值留空，須先填才能 Run。唯讀飛行時間不再放在 cfg；[時序初值討論](2026-11-21-readout-timing-defaults.md)記錄了 cfg 升到 6.0、不轉換舊 cfg 的取捨。舊結果仍能載入 moments 重做分析，舊 cfg 不還原。
 
 ## 為什麼用模組的差值
 

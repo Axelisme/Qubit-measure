@@ -31,7 +31,7 @@ Interleaved 組每個 random Clifford 後都有 CZ，CZ 已會 join 兩條線。
 
 FTF 編譯驗收中，reference 組改動前找到 3 個跨 Clifford 重疊的案例。其中一次下一塊在 tick 60840 開始，前一塊到 tick 64100 才結束。改動後沒有重疊。Interleaved 組每個 pulse 和讀出 trigger 的 tick 不變。普通 RB 在 FTF 上改動前後都跑完，`sums` 都是 float64，形狀為 `(4, 1, 2, 1, 3, 3)`。
 
-Reference 組以下用 seed 2。每格是單一 shot body 的 FTF 編譯時長，含終端讀出，不含 relax delay，單位 µs。
+Reference 組以下用 seed 2。改動前、後欄是單一 shot body 的時長，含終端讀出，不含 relax delay；增量是兩者相差的時間，單位均為 µs。時長只在 FTF 的編譯結果上量過。
 
 | Depth | 改動前 | 改動後 | 增量 |
 | ---: | ---: | ---: | ---: |

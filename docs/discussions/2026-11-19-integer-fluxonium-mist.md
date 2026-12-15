@@ -35,7 +35,7 @@ An 模型的 bright-e 讓兩個計算態都暗，將 MIST 風險集中到 erasur
 
 使用者要求用論文裝置與 QuTiP、scqubits，研究 integer fluxonium 和一般 fluxonium 的 MIST 差異。第一輪偏向替 An 的裝置歸因後，使用者重申沒有實機，目的是找出 integer fluxonium 及 erasure check 的特有機制，同意調參讓機制容易看見。以下調參案例不是器件預測。
 
-模型取 $H/h=4E_C\hat n^2+E_L(\varphi-2\pi x)^2/2-E_J\cos\varphi+f_ra^\dagger a+g_n\hat n(a+a^\dagger)$，$x=\delta\Phi/\Phi_0$。耦合 $g_n$ 乘完整無因次電荷算符 $\hat n$，不先乘 $|n_{ge}|$。$\chi_{ij}=f_{r|i}-f_{r|j}$ 取腔頻全差，沿用 An Appendix B。
+模型取 $H/h=4E_C\hat n^2+E_L(\varphi-2\pi x)^2/2-E_J\cos\varphi+f_ra^\dagger a+g_n\hat n(a+a^\dagger)$，$x=\delta\Phi/\Phi_0$ 是以零磁通為原點的外加磁通座標；零磁通與半磁通對應 $x=0$ 和 $x=0.5$。耦合 $g_n$ 乘完整無因次電荷算符 $\hat n$，不先乘 $|n_{ge}|$。$\chi_{ij}=f_{r|i}-f_{r|j}$ 取腔頻全差，沿用 An Appendix B。
 
 - **量子化腔。** 依 Dumas 2024 的非 RWA branch analysis 對角化 joint Hamiltonian，用 $a^\dagger$ 接續光子階梯，零磁通時分 joint parity 算。這裡 $N$ 是光子階梯的 Fock 指標。
 - **半經典 drive。** 用 $2g_n\sqrt n\cos(2\pi f_dt)\hat n$，以 QuTiP FloquetBasis 看週期平均成分和 Sambe gap，$n$ 是 drive 的光子數參數。零磁通時按反射加半週期平移分類，Floquet 副本比較時要乘 $(-1)^m$，$m$ 是副本指標。
@@ -51,7 +51,7 @@ An 模型的 bright-e 讓兩個計算態都暗，將 MIST 風險集中到 erasur
 | Liu 2026 | 7.07/1.72/0.32 | gf，e 為 erasure | Tone 6.993 GHz，κ/2π 1.02 MHz，1.6 µs，未報裸腔與 g。用 e 腔與 χ01 校準印刷參數，預測 $\chi_{02}=+0.044$ MHz，實測 −0.147 MHz。 |
 | Wang 2026，理論 | 4/2/0.133 | gf，e 為 erasure | 13.634 GHz，$g$ 0.3 GHz，κ/2π≈0.318 MHz。印刷 Hamiltonian 給 pull 0.739/6.819/0.753 MHz，表列 0.378/3.820/0.379 MHz；原文排除明文的 half-χ 或 √2 解釋。 |
 
-Mencia 2024 的四個裝置都以 ge 編碼，只用 D 對照 parity 和能階。An、Liu 才是直接做 gf erasure 的實驗。
+Mencia 2024 的四個裝置都以 ge 編碼，只用 D 對照 parity 和能階。[Repo 的 Device D 同源合成環境](../../zcu_lab/simulation_envs/integer_fluxonium/field-guide.md)可以對照電路基準，但沒有跑本文的 MIST 或 check 模擬。An、Liu 才是直接做 gf erasure 的實驗。
 
 ## 零磁通與半磁通的共同規則及差異
 
@@ -108,7 +108,7 @@ Floquet–Markov 加入介電、電感及濾波 Purcell，以 idle 的 f→e、e
 
 ## 對量測的含義及仍未解的事
 
-當時的 mist_power_trace、mist_drive_frequency、mist_flux_dep 量的是 probe 後平均 IQ，不是轉移矩陣 $T(j|i)$。若用在 integer fluxonium，要分別準備 g、e、f。甜點附近，mist_flux_dep 需要 $5\times10^{-5}$–$10^{-4}\Phi_0$ 的步距，原預設約 $0.005\Phi_0$ 會跳過 e/f 的混合尺度。不同 tone 或磁通下，同一 gain 對到不同腔內光子數，需要逐點換算。可逆 dressing 和雙次穿越未必在 post-probe IQ 留訊號。
+當時的 [mist_power_trace](../../zcu_lab/recipes/mist_power_trace.py)、[mist_drive_frequency](../../zcu_lab/recipes/mist_drive_frequency.py)、[mist_flux_dep](../../zcu_lab/recipes/mist_flux_dep.py)分別掃 gain、tone 和磁通，量的是 probe 後平均 IQ，不是轉移矩陣 $T(j|i)$。若要從重複讀出估古典轉移，可另讀[讀出鏈的估計方法](2026-11-03-repeated-readout-chain.md)，該討論沒有上述 check 的 Ramsey 數字。若用在 integer fluxonium，要分別準備 g、e、f。甜點附近，mist_flux_dep 需要 $5\times10^{-5}$–$10^{-4}\Phi_0$ 的步距，原預設約 $0.005\Phi_0$ 會跳過 e/f 的混合尺度。不同 tone 或磁通下，同一 gain 對到不同腔內光子數，需要逐點換算。可逆 dressing 和雙次穿越未必在 post-probe IQ 留訊號。
 
 要驗 An 的損耗來源，還需要 idle $T_1(f_{ge})$ 掃描和 check-on 線形，並用同一組參數預測另一個 tone。單模高能階的誤差足以移動所有高光子數的預測，例如 Mencia D 的 $f_{03}$ 差 0.38 GHz。Zwanenburg 的 11 個 MIST 區域中有 5 個要算 array modes，此處未建模。An 在 $n\approx104$ 的 e↔81 是否在動力學上重要，仍不知道；Wang 和 Liu 未公開能重現各自 χ 的擬合參數或 convention。
 

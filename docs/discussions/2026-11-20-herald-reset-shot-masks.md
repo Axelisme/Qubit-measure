@@ -8,12 +8,11 @@ related:
   - lib/zcu_tools/program/README.md
   - lib/zcu_tools/program/acquisition.py
   - lib/zcu_tools/program/_shot_masks.py
-  - lib/zcu_tools/program/_shot_processing.py
+  - lib/zcu_tools/program/shot_processing.py
   - lib/zcu_tools/program/v2/modules/herald.py
   - zcu_lab/v2/two_qubit/rb/guide.md
   - docs/discussions/2026-10-29-heralding-post-selection.md
   - docs/discussions/2026-10-16-ftf-simulation-speedup.md
-  - docs/discussions/2026-11-20-t1-cov-restore.md
 basis:
   - "repo@95064aa80：裁決時的 main。Herald 只存在於 9 個 two_qubit `_heralded` 實驗；reset 模塊只播脈衝；`acquire_summed` 收 `processor=`；SNR 由 `TrackerMixin` 與 `MomentTracker` 計算"
   - "模擬路徑的兩組量測在 repo@f0b01de4d 加上未提交的路由改動上執行，物理參數是未修改的 `zcu_lab/simulation_envs/FTF/default.yaml`"
@@ -26,7 +25,7 @@ basis:
 
 2026-11-19 至 20，使用者裁定只需依實測初態篩 shot 時，就用既有 `reset` 欄位選 herald 模塊，由取數層統一提供逐 shot 遮罩。若實驗要保存多類結果，就另留入口。這取代[2026-10-29 由新實驗組提供 heralding](2026-10-29-heralding-post-selection.md)的放置選擇，也取代該篇結論第 3 點；底層仍支援 post-selection，不做 FPGA active reset。第一個接入的是普通 `two_qubit/rb`。當時先保留九個獨立變體，後來兩次改了保留入口的條件，沒有改遮罩或 reset 的位置。
 
-同次以顯式 reducer 取代 tracker。FTF 不採統計快路徑，保留同一發的 herald 與終端 IQ 抽樣。現行分工見 [ADR-0093〈Herald reset 與逐 shot 遮罩〉](../adr/0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)及 [ADR-0083〈Builder 與 Schedule 的職責〉](../adr/0083-program-macros-and-timelines.md#builder-與-schedule-的職責)。
+同次以顯式 reducer 取代 tracker。FTF 不採統計快路徑，保留同一發的 herald 與終端 IQ 抽樣。現行分工見 [ADR-0093〈Herald reset 與逐 shot 遮罩〉](../adr/0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)及 [ADR-0083〈每發 ADC 讀取數〉](../adr/0083-program-macros-and-timelines.md#每發-adc-讀取數)。
 
 ## 哪些資訊由 reset 留下
 
@@ -45,7 +44,7 @@ basis:
 取數分三種結果，不混用分母：
 
 - **普通平均。** `Σ m·x / N`，N 是 reps 乘已完成 rounds。被拒絕的 shot 在積分長度正規化和扣 IQ offset 之後才乘上 0，否則原始積分若先記 0，扣 offset 後會變成 −offset。使用者指出掃 flux 本來就會正規化，要求普通平均仍可分析出接受率，暫不另存；除以保留數會改變這個意義。
-- **分類計數。** 只計留下的 shot；機率的分母是通過的計數總和，而不是 reps × rounds。例如 gg herald 後的 RB joint00 存活率，是兩個 tone 都 herald g 時的條件比例。接受率另可用計數總和除以 reps × rounds 求得。舊 two-qubit 分析要求計數總和等於 reps × rounds，會把篩過的點誤判為不完整。若用同一總發數當分母，比例會包含接受率，也得改現有分析的分母。當時改為以每輪都跑完判定完整性，不要求計數總和等於總發數；後記記錄落地後對已完成 rounds 的處理。使用者先只改普通 RB 的分析，其他五個普通分析尚收不到遮罩，當時修改沒有行為差異。
+- **分類計數。** 只計留下的 shot；機率的分母是通過的計數總和，而不是 reps × rounds。例如 gg herald 後的 RB joint00 存活率，是兩個 tone 都 herald g 時的條件比例。接受率另可用計數總和除以 reps × rounds 求得。舊 two-qubit 分析要求計數總和等於 reps × rounds，會把篩過的點誤判為不完整。若用同一總發數當分母，比例會包含接受率，也得改現有分析的分母。當時改為以每輪都跑完判定完整性，不要求計數總和等於總發數。10-29 原案用通過數作平均分母並另存 `pass_fraction`；本次普通平均改以總發數為分母，條件比例才除以通過數，接受率不另存。落地後對已完成 rounds 的處理見後記。使用者先只改普通 RB 的分析，其他五個普通分析尚收不到遮罩，當時修改沒有行為差異。
 - **Shots。** 由 `ShotResult` 交回可見讀取的原始積分 IQ 和遮罩，實驗自行決定怎麼用。刪除會讓每點的陣列長度不同，補足會讓框架替實驗丟棄與重跑，取數時間不固定。把原始樣本改成 0 或 NaN 又會破壞直方圖、classifier 擬合或普通平均。
 
 有來源時，硬體 trigger 仍包括 herald；取數先讓遮罩來源消耗 herald 讀取，再在剩下的邏輯讀取上解析 label 和索引。如此 converter 與 `shot_sums` 不必為 herald 改索引。無來源時輸出逐位元不變。使用者覆核了兩個補充邊界：某 ADC 的所有讀取都被消耗時，平均、reducer、shots 都省略該 ADC，否則單 ADC 的預設 converter 會因欄數改變而報錯；有遮罩來源時，`run_acquire` 入口拒絕 QICK 原生 `threshold`，因為當時沒有 host 仿做 threshold 的需求，RB 也不走那條路。Decimated 只有時間軌跡，不能依逐 shot 積分值分類。掃 herald readout 的參數也不支援，classifier 只有一組校準。[Registered shot masks](../../lib/zcu_tools/program/README.md#registered-shot-masks)說明索引、形狀及拒絕條件。
@@ -90,8 +89,8 @@ basis:
 
 ## 離線驗收與後記
 
-普通 RB probe 使用未入庫的本機 FTF 環境檔，驗收前後 SHA256 相同；model seed 123、RB seed 5、256 reps × 2 rounds。無 herald 的普通 RB 和 `rb_heralded` 的計數都與改動前逐值相同。使用 `reset/mux_herald` 留 F1、F2 都是 g 時，Result 仍是 float64 `(2, 1, 2, 2, 3, 3)`，每格等於舊 `rb_heralded` 同批 shots 的 gg 切片。兩個 depth、兩個 arm 的接受率為 58.40% 至 63.09%，joint00 存活率為 75.85% 至 78.60%。兩套 circle 來自獨立 idle read 的合成分類區域，不是 GE 校準。這次沒有實機或 gate fidelity 驗證，也沒有開始逐 shot 存檔；RB 仍只存計數。
+普通 RB probe 使用未入庫的本機 FTF 環境檔，驗收前後 SHA256 相同；model seed 123、RB seed 5、256 reps × 2 rounds。無 herald 的普通 RB 和 `rb_heralded` 的計數都與改動前逐值相同。使用 `reset/mux_herald` 留 F1、F2 都是 g 時，Result 仍是 float64 `(2, 1, 2, 2, 3, 3)`，依序是 depth、seed、arm、round 和兩個 qubit 各自的終端類別。每格等於舊 `rb_heralded` 同批 shots 的 gg 切片。兩個 depth、兩個 arm 的接受率為 58.40% 至 63.09%，joint00 存活率為 75.85% 至 78.60%。兩套 circle 來自獨立 idle read 的合成分類區域，不是 GE 校準。這次沒有實機或 gate fidelity 驗證，也沒有開始逐 shot 存檔；RB 仍只存計數。
 
 2026-11-20 落地審查除了更動 `start(points)`，也讓 module 在 body 組好後以通用 hook 註冊來源，Program 不辨識 herald 型別。普通 RB 用 mux 終端讀出，cfg 驗證只接受 `reset/mux_herald`，拒絕 `reset/herald`。[普通 RB 指南](../../zcu_lab/v2/two_qubit/rb/guide.md#before-run)說明入口要用的讀出與 reset。
 
-使用者同日[先收窄獨立入口](2026-11-20-heralded-experiment-pruning.md)，只留 RB 與 conditional phase，其餘七個用普通入口的 mux reset。分析只看已完成 rounds 的計數，不要求跑完所有指定 rounds。當時也留下待辦：其他普通 two-qubit 分析與 CZ optimize 若接上 herald，需採條件機率，且不以計數總和判定完整性。11-24 又[設立多類 heralded 家族](2026-11-24-heralded-family.md)，兩種 reset 都繼續只留 `keep` 指定的一類。裁決以 `95064aa80` 的取數層和實驗為起點；問答與驗收紀錄未入庫。
+使用者同日[先收窄到能共同估同一參數的獨立入口](2026-11-20-heralded-experiment-pruning.md)，只留 RB 與 conditional phase，其餘七個用普通入口的 mux reset。分析只看已完成 rounds 的計數，不要求跑完所有指定 rounds。當時普通 RB 在 Result 的 round 軸保留已完成的格，未完成的格為 NaN。當時也留下待辦：其他普通 two-qubit 分析與 CZ optimize 若接上 herald，需採條件機率，且不以計數總和判定完整性。11-24 又[設立多類 heralded 家族](2026-11-24-heralded-family.md)，兩種 reset 都繼續只留 `keep` 指定的一類。裁決以 `95064aa80` 的取數層和實驗為起點；問答與驗收紀錄未入庫。
