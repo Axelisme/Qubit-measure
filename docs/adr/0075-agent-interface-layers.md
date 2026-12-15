@@ -131,19 +131,30 @@ Agent 用 Measure MCP 做量測，用腳本分析已保存的資料。Agent 需�
 
 ### Agent 編輯規則
 
-**規則。** Agent 只用一種方式改持久文件（作用中的 `parameters.yaml`、`library.yaml`、`aliases.yaml`）：直接編輯檔案，再呼叫 `context.reload(path, expected_revision)`。RPC 不提供這三份文件的寫入方法。檔案裡引用既有條目時寫 library key 字串，用 inline 時寫 Spec 內容本身，不寫 GUI 表單的選項或包裝層。新建 library 條目時，agent 先用 `context.ml_list_roles` 選範本，再呼叫唯讀的 `context.ml_render_role(role_id)`。回覆包含存檔形狀的內容、條目該放的分組，以及還缺的欄位。Agent 補齊欄位後寫進 `library.yaml`，再 reload。
+**規則。** Agent 改作用中的 `parameters.yaml`、`library.yaml`、`aliases.yaml` 這三份持久文件時，直接編輯檔案，再呼叫 `context.reload(path, expected_revision)`。作用中的三份文件由 GUI 目前開啟的 entry 決定。Entry 是用 `entry.new` 或 `entry.open` 開啟的工作區，有一組 global 檔案，也可以有多個工作點（point）。未選 point 時用 global 檔案，選了 point 之後整組換成該 point 的檔案。`expected_revision` 是編輯前已安裝的 revision，可以從 `entry.info` 或 `status` 讀到。Reload 會改變 GUI 已安裝的內容，所以 agent 必須是 holder，即目前持有 GUI 控制權的一方，見 [[0070]]。RPC 沒有這三份文件的寫入方法。檔案裡引用既有條目時寫 library key 字串，用 inline 時寫 Spec 內容本身，不寫 GUI 表單的選項或包裝層。
+
+新建 library 條目時，agent 先用 `context.ml_list_roles` 選範本，再呼叫唯讀的 `context.ml_render_role(role_id)`。回覆包含存檔形狀的內容、條目該放的分組（`pulses`、`readout`、`reset`、`gates` 或 `waveforms`），以及還缺的欄位。Agent 補齊欄位，把內容寫進 `library.yaml`，再 reload。
 
 Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 mapping key，字串裡的點不拆開；整數段是清單索引。回覆與錯誤裡的路徑也是陣列，可以直接貼回請求。
 
-**例子。** 把 Q1 的 `pi_amp` 改成長度 5.0 的 const 波形時，agent 在 `library.yaml` 的 `components.Q1.pulses.pi_amp` 下寫 `waveform: {style: const, length: 5.0}`，再 reload；若改用既有波形，就寫 `waveform: Q1.waveforms.base`。讀 metadata 裡名為 `fit.r2` 的 key 時，寫 `context.snapshot(path=["library", …, "metadata", "fit.r2"])`。Recipe override 寫成 `{"path": ["tones", 2, "drive", "waveform"], "select": "Inline: cosine"}`。
+**例子。** 要把 Q1 的 `pi_amp` 改成長度 5.0 的 const 波形，agent 在 `library.yaml` 的 `components.Q1.pulses.pi_amp` 下寫 `waveform: {style: const, length: 5.0}`，再 reload。改用既有波形時寫 `waveform: Q1.waveforms.base`。讀 metadata 裡名為 `fit.r2` 的 key 時寫 `context.snapshot(path=["library", …, "metadata", "fit.r2"])`，`"fit.r2"` 是一整段。Recipe override 是 agent 啟動 recipe 時一併傳入的欄位修改，寫成 `{"path": ["tones", 2, "drive", "waveform"], "select": "Inline: cosine"}`。
 
-**邊界。**
-- 下列路徑維持點字串：值裡的表達式與 alias 連結，例如 `{"expr": "$qubit.freq"}` 與 `$alias.field`；`tab.parameter_read` 的 `paths` 與 `module_refs`，它們和表達式用同一套參數查詢語法；lab-author 的 Python API，即 RecipeTab 的 `set`／`select`／`command`／`read`、`read_parameter` 與 `Template.set`／`Slot.set`。
-- GUI 的 Inspect、New 與寫回 Apply，以及 recipe 內部，仍經 owner API 寫入。
+**邊界。** 範圍是全 repo 的 agent 入口，效期是長期規則。
+- 下列路徑維持點字串：值裡的表達式與 alias 連結，例如 `{"expr": "$qubit.freq"}` 與 `$alias.field`；`tab.parameter_read` 的 `paths` 與 `module_refs`，它們和表達式用同一套參數查詢語法；lab-author（擴充 `zcu_lab/` 的人）用的 Python API，即 RecipeTab 的 `set`／`select`／`command`／`read`、`read_parameter` 與 `Template.set`／`Slot.set`。
+- 本節只管 agent 的入口。使用者在 GUI 裡的操作，即 Inspect 修改 library 條目、New 新建條目與寫回 Apply，以及 recipe 程式內部的寫入，仍經 GUI 內負責該文件的 owner 程式寫入，不經 agent 的檔案編輯。
 - GUI 草稿（tab cfg、workflow plan 與 tunables、寫回項目）不是持久文件，不寫成檔案，改用[〈Agent 草稿工具〉](#agent-草稿工具)的三個工具。
+- `context.ml_render_role` 回覆裡的分組可能改變。使用者 2026-12-05 表示分組機制礙事、預計日後移除，沒有說明具體原因；這是預期，不是裁定，也還沒排定時間。移除時回覆跟著改。
 - Reload 的驗證、revision 與 holder 規則見 [[0081]]；操作步驟見 [Point 檔案讀寫](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)與 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
 
-**依據。** 2026-12-05，使用者在盤點 agent 入口時說：「我认为有一些设计的张力，我们应该把类似的机制都放在一起讲。……我觉得要做一下一致性的讨论，打磨一下。」隨後問：「能不能精簡啊，就像我把library的修改改成讓agent直接去改檔案，或是像pi agent框架那樣只有四個工具，但覆蓋所有用途」。對持久文件只用檔案、移除 RPC 寫入、建立條目改成只產生內容，使用者裁定：「10A 11A  9A 12A」。路徑參數改成陣列，使用者答「6A 7A」，並更正後一題：「對，我打錯，9A才對」。對 `context.ml_render_role` 的回覆形狀答「採用建議。」；回覆是否帶分組欄位，答：「虽然我之后预计会想办法把分组的机制给去掉，因为我觉得很碍事。不过，为了不影响你这个 task，选 A 吧。」`tab.parameter_read` 維持點字串，答「採用建議。」見 [Agent 編輯規則討論](../discussions/2026-12-05-agent-edit-contract.md)。
+**否決的選項。**
+- 保留各組寫入 RPC，只統一路徑與操作：持久文件仍有檔案與 RPC 兩條寫入路，三個 RPC 也要各自維護 value、select、command。
+- `context.ml_create_from_role` 保留建立並寫入：library 會留下檔案以外的第二條寫入路。
+- 路徑統一成點字串，並規定名字不得含 `.`：module metadata 這類自由 mapping 的 key 要受限，回覆路徑也要全部改成字串。
+- `tab.parameter_read` 的路徑改成陣列，例如 `["$qubit", "freq"]`：同一個引用在表達式裡寫點字串，在這裡寫陣列。
+- `context.ml_render_role` 只回合法 Spec，不完整就報錯：agent 用空白範本時拿不到任何內容，只能從錯誤訊息拼出整個條目。
+- 回覆不帶分組，改在文件列出每種 module 該放的分組：agent 要自己推分組，推錯時 reload 回 `Wrong module family for partition`，也就是 module 種類與分組不符，多跑一輪。
+
+**依據。** 使用者 2026-12-05 盤點 agent 入口時，要求把同類機制放在一起檢討一致性。使用者並以 pi 為例，問 agent 介面能否同樣精簡；pi 是一個 coding agent 框架，只用讀檔、寫檔、改檔與執行指令四個工具涵蓋所有用途。同日使用者裁定本節規則。見 [Agent 編輯規則討論](../discussions/2026-12-05-agent-edit-contract.md)。
 
 ### Agent 草稿工具
 
