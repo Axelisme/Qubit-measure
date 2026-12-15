@@ -38,12 +38,12 @@ basis:
 
 Program 按輪明示 `require_raw`，另定 optional `CancellableRawShots.materialize_cancellable(reps, avg_level, *, cancel=...)`。ADC 結構符合介面，不 import Program，也不留 query。只實作兩參數 `RawShots.materialize` 的 source 仍可用，由 SoC 在同步呼叫前後查詢。若一律替簽名加 `cancel=None`，white-noise、Six wrapper 等也得遷移，否則收到新 keyword 就會拋 `TypeError`；靠捕捉 `TypeError` 回退會掩蓋 source 自己的錯。
 
-SoC 先驗證並 detach compact result，再抽與驗 raw、建立 transport buffers，然後做最後一次 Stop 查詢。通過才入帳、發布、前移 index。Binding 保留 snapshot／execute／pacing 的計時窗，raw 驗證與抽樣不計入 physical clock credit。發佈前 Stop、`Cancelled` 或 raw 錯誤都保留上一完成輪，不交出當輪。Program 取得獨立可寫副本，不共用 SoC buffer，也不重抽。
+SoC 先驗證並 detach compact result，再抽與驗 raw、建立 transport buffers，然後做最後一次 Stop 查詢。通過才入帳、發布、前移 index。Binding 保留 snapshot／execute／pacing 的計時窗，raw 驗證與抽樣不計入 physical clock credit。若在最後查詢前或當下觀察到 Stop，或先遇到 `Cancelled`、raw 錯誤，就保留上一完成輪，不交出當輪。Program 取得獨立可寫副本，不共用 SoC buffer，也不重抽。
 
 QICK `start_readout()` 同樣明示需要 transport raw，成功才可 poll。QICK 簽名、ADC/channel 次序和 poll 格式不改。直接 `run_round()` 與 statistics-only 路徑仍 compact；完成輪的 getter（含 round hook 內）照舊 lazy。把 query 留在 adapter/source 會污染晚取 raw；一律 eager 則破壞 statistics-only 捷徑。拆成即時與延遲兩種 source，又要重複管理身分與輸入壽命。Raw telemetry 仍只計一次，含 acquire 內失敗的 materialize，不計下游 shot processing；成功的 deferred getter 可按原 acquire identity 補充紀錄。見 [simulation acquisition](../../lib/zcu_tools/program/v2/simulation/README.md)與[共用 acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)。
 
 ## 沒有擴大的契約
 
-Stop 在發佈後才出現不回滾；processor 或 hook 失敗照常傳出。把 catch 擴到 processor 可能把真錯誤當成 Stop。若把 transport、clock、processor、hook 和 aggregate 全做成 pending transaction，就要加 stage／commit API 或 callback，改直接呼叫者與 QICK adapter 的可見提交點，而 reducer 的副作用未必能撤回。若有既有 caller 需要再另做設計與驗證。零輪仍由 `EarlyStopMixin` 收尾，不交 SoC 判定，[先前 Stop 討論](2026-11-21-ftf-stop-checkpoints.md)記其用法。此決定沿用 [ADR-0066 的取消與錯誤區別](../adr/0066-operation-lifecycle.md)，與 [ADR-0072 的封閉 simulate 子模組](../adr/0072-module-boundaries.md)；query 與 `Cancelled` 留在 `simulate.boundary`。
+Stop 若在最後查詢通過後才到，不再查一次；已發佈的輪不回滾。Processor 或 hook 失敗照常傳出。把 catch 擴到 processor 可能把真錯誤當成 Stop。若把 transport、clock、processor、hook 和 aggregate 全做成 pending transaction，就要加 stage／commit API 或 callback，改直接呼叫者與 QICK adapter 的可見提交點，而 reducer 的副作用未必能撤回。若有既有 caller 需要再另做設計與驗證。零輪仍由 `EarlyStopMixin` 收尾，不交 SoC 判定，[先前 Stop 討論](2026-11-21-ftf-stop-checkpoints.md)記其用法。此決定沿用 [ADR-0066 的取消與錯誤區別](../adr/0066-operation-lifecycle.md)，與 [ADR-0072 的封閉 simulate 子模組](../adr/0072-module-boundaries.md)；query 與 `Cancelled` 留在 `simulate.boundary`。
 
 上面的改前單點沒有量新查詢點的間隔或開銷；檢查點也不中斷單一同步步驟。若需靠加速算法、調 RNG 批次或改啟動等待達成放點目標，要另裁定。沒有操作實機；實機與 decimated Stop 行為不變。

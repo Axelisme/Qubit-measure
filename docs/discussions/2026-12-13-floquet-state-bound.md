@@ -26,7 +26,7 @@ basis:
 
 ### 比較的方程
 
-以下 `T` 是段長，不是載波週期。令 `L₀ = L_F + B₀`。`P(t)` 是保留的 probe，`Δ(t) = B(t) + V(t)` 是省略的浴與 probe，`B(t)` 不含 `B₀`。從同一個 frame 內的 density 出發，`ρ` 走完整有限諧波 generator，`ρ̄` 走 `L₀ + P`。`Φ̄(t,s)` 和 `S(t) = exp(t L₀)` 為 CPTP，由其對偶的算子範數收縮可知，它們對任意矩陣的 trace norm 收縮。下文 `‖·‖₁` 是矩陣 trace norm，`‖·‖` 是它的誘導範數。`s₀ = max(1, ‖ρ(0)‖₁)` 也覆蓋帶小數值誤差的 continuation 輸入。
+以下 `T` 是段長，不是載波週期。`L_F` 是 Floquet quasienergy 的交換子生成器，`B₀` 是浴的零模。令 `L₀ = L_F + B₀`。`P(t)` 保留 probe 在 Stark 諧波軸的零模，仍包含 probe 自身的載波相位。`Δ(t) = B(t) + V(t)` 收錄浴與 probe 在這個軸上省略的諧波。從同一個 frame 內的 density 出發，`ρ` 走完整有限諧波 generator，`ρ̄` 走 `L₀ + P`，兩者差記作 `δ = ρ−ρ̄`。`Φ̄(t,s)` 和 `S(t) = exp(t L₀)` 為 CPTP，由其對偶的算子範數收縮可知，它們對任意矩陣的 trace norm 收縮。下文 `‖·‖₁` 是矩陣 trace norm，`‖·‖` 是它的誘導範數。`s₀ = max(1, ‖ρ(0)‖₁)` 也覆蓋帶小數值誤差的 continuation 輸入。
 
 ### Kick 和殘差
 
@@ -61,7 +61,7 @@ Liouville 算子的誘導範數可用 Hilbert–Schmidt 算子範數的上界乘
 
 令 `d = λ_b + iσν − λ_a`，其中 `ν` 是 probe 角頻率。每個一階 divided difference 的模長 ≤ `exp(T max(0, max_a Re λ_a)) min(T, 2/|d|)`。第一項來自積分表示，第二項來自指數相減。乘初態模態係數及 probe coupling 後按絕對值加總，得到 `c_a`。末端的 `z(T)` 則直接用 divided difference 值計算。
 
-`z` 漏掉的 Dyson 餘項取 `s₀(pT)²/2` 和 `pT(Σ_a ‖V_m,a‖₁ c_a + ε_first)` 的較小值。前一式在第二層 Duhamel 保留 exact propagator，套收縮與 simplex 面積；後一式對 exact 一階項再積分。這個一階界只用於比較路徑。計算省略項的作用時，`ε` 還包含 zero-mode convergence 與 frame 額度傳入的路徑誤差。細網格點數為偶數、粗網格取其偶序點時，細減粗的 zero mode 差等於 Nyquist 係數的相反數，因此 convergence rate 取現行 rate 與 `‖B_Nyquist‖ + |gain|(‖comm(X_Nyquist)‖ + ‖comm(Y_Nyquist)‖)` 的較大值。
+`z` 漏掉的 Dyson 餘項取 `s₀(pT)²/2` 和 `pT(Σ_a ‖V_m,a‖₁ c_a + ε_first)` 的較小值。前一式在第二層 Duhamel 保留 exact propagator，套收縮與 simplex 面積；後一式對 exact 一階項再積分。這個一階界只用於比較路徑。計算省略項的作用時，路徑界 `ε` 由 `ε_free`、`ε_first`、上述一階 Dyson 餘項，以及 zero-mode convergence 與 frame 額度相加。細網格點數為偶數、粗網格取其偶序點時，細減粗的 zero mode 差等於 Nyquist 係數的相反數，因此 convergence rate 取現行 rate 與 `‖B_Nyquist‖ + |gain|(‖comm(X_Nyquist)‖ + ‖comm(Y_Nyquist)‖)` 的較大值。
 
 ### 對整條路徑取作用範數
 
@@ -82,7 +82,7 @@ D = A_* /(1−k),  α = f/(1−k)
 ‖δ(T)‖₁ ≤ a(T) + ‖K(T)‖ D exp(αT) + (1−k)D (exp(αT)−1)
 ```
 
-最後一項積分整條 prefix envelope，不用較鬆的終點最大值乘 `T`。終點省略界含上述路徑誤差對省略項的作用；與完整方程比時另加 convergence 和 frame 本身的額度。對實際的二階 modal Dyson 播放，另以指數級數界 `exp(pT)(pT)³/6` 限制三階以上項；若初態 trace norm 大於一，這一項亦乘 `s₀`。周期播放的局部 RK4 誤差估計不是整段的同類證明，因此沒有這條 state-aware 放行路徑。
+最後一項積分整條 prefix envelope，不用較鬆的終點最大值乘 `T`。終點省略界含上述路徑誤差對省略項的作用；對完整有限諧波方程的放行帳還另加 convergence 和 frame 本身的額度。對實際的二階 modal Dyson 播放，另以指數級數界 `exp(pT)(pT)³/6` 限制三階以上項；若初態 trace norm 大於一，這一項亦乘 `s₀`。周期播放的局部 RK4 誤差估計不是整段的同類證明，因此沒有這條 state-aware 放行路徑。
 
 ## 界的適用範圍
 
