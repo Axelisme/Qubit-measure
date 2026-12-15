@@ -50,7 +50,7 @@ OpenCL 可在兩個目標平台共用 kernel，Intel Arc 原型已算過所需�
 
 GPU 與 CPU 不逐位相同；版本檢查若不看裝置，純 CPU 機器可能把 GPU 錄製默默算成不同的結果。使用者當時選擇 CPU 錄製鎖 CPU，GPU 錄製則匹配裝置、driver、OpenCL kernel 與 pyopencl，不符就報錯。若改用重算機預設，把 CPU 錄製搬到有 GPU 的機器可能被誤拒；只查套件版本既不能保證逐位重現，也辨認不了裝置或 driver 差異；錄製一律走 CPU 會失去加速且改變 acquire 路徑；搬到 CPU 改用容差則放棄逐位契約。就算 GPU 身分相同，冷編譯若算進成本、或改用不同 worker 數，仍可能改變選路。設計者未經覆核的代裁，以 acquire 內容、worker 數和裝置決定選路，估熱 build 成本，重用錄製時的 worker 數，不記逐列路由，也不重建 Engine 的暖機歷史。另存逐列裝置要為一次性冷編譯擴充介面與記錄。這些是已移除的 replay 限制。
 
-GUI 暖機原代裁只做 GPU，理由誤讀了 2026-10-20 由 agent 寫入的 ADR-0069「GUI 不預編譯」，它並非使用者裁決。只做 GPU 預編譯會讓第一筆 acquire 仍付 CPU 準備的代價。使用者希望模擬執行速度一致，選擇 `warmup=True` 在背景依序做 23 項 CPU 準備和 GPU 預編譯，沒有另加 `"gpu"` 模式。Notebook 維持 `True`，直接叫 `ftf()` 預設 `False`。當時工廠不等準備，acquire 在 admission 之後、消耗 sequence 之前等待。現行責任見 [ADR-0069〈顯式 cfg 與裝置環境〉](../adr/0069-experiment-core-and-frontends.md#顯式-cfg-與裝置環境)和 [FTF startup preparation](../../lib/zcu_tools/simulators/ftf/environment/README.md#startup-preparation)。
+GUI 暖機原代裁只做 GPU，理由誤讀了 2026-10-20 由 agent 寫入的 ADR-0069「GUI 不預編譯」，它並非使用者裁決。只做 GPU 預編譯會讓第一筆 acquire 仍付 CPU 準備的代價。使用者希望模擬執行速度一致，選擇 `warmup=True` 在背景依序做 23 項 CPU 準備和 GPU 預編譯，沒有另加 `"gpu"` 模式。Notebook 維持 `True`，直接叫 `ftf()` 預設 `False`。當時工廠不等準備，acquire 在 admission 之後、消耗 sequence 之前等待。現行責任見 [ADR-0097〈GUI simulation workers〉](../adr/0097-simulation-environment.md#gui-simulation-workers)和 [FTF startup preparation](../../lib/zcu_tools/simulators/ftf/environment/README.md#startup-preparation)。
 
 ## 留下的問題
 

@@ -25,7 +25,7 @@ Kick 補的是省略 Fourier 耦合所留下的一階端點誤差；省略通道
 
 只回布林值分不出「不合格」和「還沒算到」。Restore 把耦合加回 mask 後，舊的 transfer／phase 值也不再描述最後的 mask。若還原後先遇到維度超限，查詢仍回算到的維度，但不拿上一輪的 omission 或 accumulation 冒充最終值。當時沿用 `RWAGuardMetric | RWAUncomputed` 區分算過與沒算過；same-port 是有效的拒收查詢；當時只有未知 port、非有限輸入、負 duration 或非法 budget 才拋 `ValueError`。放行、早退與輸入錯誤的驗收例見[公開診斷契約測試](../../tests/simulate/evolution/contract/test_rwa_diagnostic.py)。
 
-若另寫一套診斷判定，門檻、早退或 restore 行為可能與 kernel 分歧。因此當時從 package root 提供查詢，沿用 `587eaedcd` 已分開的兩個模組：[`_rwa_fourier`](../../lib/zcu_tools/simulate/evolution/kernels/_rwa_fourier.py) 算係數，[`_rwa_numeric`](../../lib/zcu_tools/simulate/evolution/kernels/_rwa_numeric.py) 持有共用判定及暫存結果，隨 WorkPlan 釋放。沒有新增通用 trace、跨呼叫快取或 dispatch inspection。外部入口的理由見 [ADR-0078〈黑盒邊界是 simulate.evolution〉與〈演化工具的公開邊界〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)；數值 guard 和定價分開的理由見 [common-frame 步長價格討論](2026-11-14-common-frame-step-pricing.md)。
+若另寫一套診斷判定，門檻、早退或 restore 行為可能與 kernel 分歧。因此當時從 package root 提供查詢，沿用 `587eaedcd` 已分開的兩個模組：[`_rwa_fourier`](../../lib/zcu_tools/simulate/evolution/kernels/_rwa_fourier.py) 算係數，[`_rwa_numeric`](../../lib/zcu_tools/simulate/evolution/kernels/_rwa_numeric.py) 持有共用判定及暫存結果，隨 WorkPlan 釋放。沒有新增通用 trace、跨呼叫快取或 dispatch inspection。外部入口的理由見 [ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)；數值 guard 和定價分開的理由見 [common-frame 步長價格討論](2026-11-14-common-frame-step-pricing.md)。
 
 ## 留下的問題
 

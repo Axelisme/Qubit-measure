@@ -53,7 +53,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 編譯器不默認配置 DMEM 存時間，也不把整個 sweep 建成逐點網格。作者顯式使用的表與 IR 的跳轉位址表不受此限。[Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)記 cycle、每次操作的取整與定點誤差。共用的證明模型和 s14 接線由 [Program 的時間證明](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明。
 
-**依據。** 使用者 2026-10-31 裁定 hint 可選、每個操作各自量化、DMEM 應由作者明示使用（接受 IR 跳轉位址表），並要求通用的 s14 接線，見[範圍與 s14 的取捨](../discussions/2026-10-31-timeline-variable-model.md)。使用者同日裁定定點換算在 500 µs 內不能早於物理結尾，最多晚 1 µs，並選擇 k=8。2026-11-01 確認相對容差；精確有理數時間模型留待評估。量化與容差公式見 [Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)。實體 channel 記帳是 designer 2026-10-31 代裁。允許未知上界及保留已知來源，是 designer 2026-11-01 為實作選擇的做法，不是使用者裁定。使用者 2026-11-18 過目後仍定位為建議；可選 hint 則是前面的使用者裁定。`LoadValue` 的同圈定義、signed32 檢查及 lowering 的其他 11-01 代裁細節未經使用者覆核。
+**依據。** 使用者 2026-10-31 裁定 hint 可選、每個操作各自量化、DMEM 應由作者明示使用（接受 IR 跳轉位址表），並要求通用的 s14 接線。現行[時間證明與 s14 接線](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明 hint 與事件時間的契約。使用者同日裁定定點換算在 500 µs 內不能早於物理結尾，最多晚 1 µs，並選擇 k=8。2026-11-01 確認相對容差；精確有理數時間模型留待評估。量化與容差公式見 [Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)。實體 channel 記帳是 designer 2026-10-31 代裁。允許未知上界及保留已知來源，是 designer 2026-11-01 為實作選擇的做法，不是使用者裁定。使用者 2026-11-18 過目後仍定位為建議；可選 hint 則是前面的使用者裁定。`LoadValue` 的同圈定義、signed32 檢查及 lowering 的其他 11-01 代裁細節未經使用者覆核。
 
 ## 收尾 WAIT 與 slack 護欄
 
@@ -67,7 +67,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 [Program 的 fork、branch 與 repeat 入口](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)說明名域、回邊證明與 register 次數的 hint；[Repeat 的 `RepeatLoweringEnter`](../../lib/zcu_tools/program/v2/_timeline_macros.py)記明寫同步時如何選取迴圈收尾的表示。
 
-**依據。** 使用者 2026-10-29 裁定 fork 與 join 只處理結尾；2026-10-31 裁定空 case、分支合流、預設名遮蔽和不自動推 reference，見 [Repeat 與 IR](../discussions/2026-10-31-timeline-variable-model.md#repeat-與-ir-展開)。使用者 2026-11-01 裁定分支或迴圈後可直接在外部 timeline 發射；儲存重用與 lowering 是 designer 代裁，使用者未覆核。
+**依據。** 使用者 2026-10-29 裁定 fork 與 join 只處理結尾；2026-10-31 裁定空 case、分支合流、預設名遮蔽和不自動推 reference；[Program 的具名 timeline](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)說明現行分支規則。使用者 2026-11-01 裁定分支或迴圈後可直接在外部 timeline 發射；儲存重用與 lowering 是 designer 代裁，使用者未覆核。
 
 ### 往後跳轉與 label 合併
 
