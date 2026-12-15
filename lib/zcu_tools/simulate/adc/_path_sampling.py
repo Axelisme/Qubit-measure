@@ -216,20 +216,13 @@ def _observe_flat_group(
     if type(batch.model.receiver.time_of_flight_ns) not in (float, np.float64):
         end = max(end, _receiver_end(batch, content, event_index))
     rates = batch.model.rates_per_ns
-    fast = isinstance(observer, FlatRawPaths)
-    if fast and path_rates is None:
-        path_rates = PathRates.prepare(rates)
-    paths = JumpPaths(
-        states[points].ravel(),
-        observer.start,
-        end,
-        rates,
-        observation.rng,
-        prepared=path_rates if fast else None,
-    )
+    initial = states[points].ravel()
     if isinstance(observer, FlatRawPaths):
-        jumped = paths.steps[1].shots if len(paths.steps) > 1 else paths.initial[:0]
-        values = observer.evaluate_flat(paths, jumped)
+        if path_rates is None:
+            path_rates = PathRates.prepare(rates)
+        values, paths, jumped = observer.draw_flat(
+            initial, end, path_rates, observation.rng
+        )
         if len(jumped):
             observation.rounding.append(
                 _FlatGroup(
@@ -237,6 +230,7 @@ def _observe_flat_group(
                 )
             )
     else:
+        paths = JumpPaths.draw(initial, observer.start, end, rates, observation.rng)
         values = np.stack(observer.evaluate(paths), axis=1)
     observation.output[channel][points, :, offset : offset + values.shape[1]] = (
         values.reshape((len(points), states.shape[1], *values.shape[1:]))
@@ -283,7 +277,7 @@ def _observe_general_group(
             for (_, batch), content in zip(batches, key, strict=True)
         ),
     )
-    paths = JumpPaths(
+    paths = JumpPaths.draw(
         states[points].ravel(),
         min(observer.start for _, observer in observers),
         end,

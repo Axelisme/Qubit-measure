@@ -43,7 +43,7 @@ class PathRates(NamedTuple):
 
 
 @njit(nogil=True, cache=True)
-def _draw_waves(initial, start, end, rates, rng):
+def draw_waves(initial, start, end, rates, rng):
     """Draw each wave's positive-rate waits before its continuing destinations."""
     terminal = np.nextafter(end, np.inf)
     active = np.arange(len(initial), dtype=np.int64)
@@ -83,7 +83,7 @@ def _draw_waves(initial, start, end, rates, rng):
     return steps
 
 
-class JumpPaths:
+class JumpPaths(NamedTuple):
     """Draw complete CTMC paths once for all carriers, receivers and windows.
 
     initial: valid int64 (shot,) model-state indices, retained independently.
@@ -97,21 +97,20 @@ class JumpPaths:
     unresolved floating-point jump times raise ValueError.
     """
 
-    def __init__(
-        self,
+    initial: NDArray[np.int64]
+    start: float
+    steps: tuple[PathStep, ...]
+
+    @classmethod
+    def draw(
+        cls,
         initial: NDArray[np.int64],
         start: float,
         end: float,
         rates: RealArray,
         rng: np.random.Generator,
-        *,
-        prepared: PathRates | None = None,
-    ) -> None:
-        self.initial = initial.copy()
-        self.start = start
-        if prepared is not None:
-            self.steps = tuple(_draw_waves(initial, float(start), end, prepared, rng))
-            return
+    ) -> "JumpPaths":
+        """Draw the general observer's shared path waves in waiting/destination order."""
         states = initial.copy()
         left = np.full(len(states), start, dtype=float)
         active = np.arange(len(states), dtype=np.int64)
@@ -143,4 +142,4 @@ class JumpPaths:
             active = next_active
             states[active] = destinations
             left[active] = jumps[continuing]
-        self.steps = tuple(steps)
+        return cls(initial.copy(), start, tuple(steps))

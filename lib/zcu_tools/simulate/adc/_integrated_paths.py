@@ -9,7 +9,7 @@ import numpy as np
 from numba import njit
 from numpy.typing import NDArray
 
-from ._jump_paths import JumpPaths, PathStep
+from ._jump_paths import JumpPaths, PathRates, PathStep, draw_waves
 from ._mode_basis import cavity_mode_basis
 from ._time import adc_to_device_time_ns
 from ._trajectories import PathFields
@@ -671,6 +671,69 @@ def _jumped_sums(modes, grid, wave, step, output):
 
 
 @njit(nogil=True, cache=True)
+def _advance_flat_memory(a, v, pulse, coupling, wave, step):
+    paired = len(a) > 2
+    pairs = None
+    if paired:
+        pairs = np.column_stack((wave.states[step.shots], step.targets))
+    # Preserve the baseline accumulation from zero used by VacuumFields.
+    baselines = _flat_baselines(a, v, pulse, coupling, step.right, pairs) + 0j
+    _jump_memory(a, step, baselines, wave, paired)
+    for i, shot in enumerate(step.shots):
+        wave.states[shot] = step.targets[i]
+        wave.left[shot] = step.right[i]
+
+
+@njit(nogil=True, cache=True)
+def _draw_flat_integrals(drive, prefixes, initial, window, rates, rng):
+    """Draw the original waves and integrate only the shots that jump."""
+    a, v, pulse, coupling = drive
+    modes, tables = prefixes
+    start, end = window
+    steps = draw_waves(initial, start, end, rates, rng)
+    jumped = steps[1].shots if len(steps) > 1 else initial[:0]
+    output = np.empty((len(tables), len(jumped)), dtype=np.complex128)
+    if not len(jumped):
+        return steps, jumped, output
+    first = steps[0]
+    times, targets = first.right[jumped], first.targets[jumped]
+    states = initial[jumped]
+    wave = _Wave(
+        states,
+        np.full(len(jumped), start),
+        np.zeros((len(jumped), len(v)), np.complex128),
+    )
+    for read, grid in enumerate(tables):
+        origin = np.searchsorted(grid.times, start)
+        for i, time in enumerate(times):
+            right = np.searchsorted(grid.times, time)
+            output[read, i] = (
+                grid.vacuum[right, states[i]] - grid.vacuum[origin, states[i]]
+            )
+    _advance_flat_memory(
+        a, v, pulse, coupling, wave, PathStep(np.arange(len(jumped)), times, targets)
+    )
+    for index in range(1, len(steps)):
+        step = steps[index]
+        local = PathStep(np.searchsorted(jumped, step.shots), step.right, step.targets)
+        for read, grid in enumerate(tables):
+            _jumped_sums(modes, grid, wave, local, output[read])
+        moving = local.targets >= 0
+        if np.any(moving):
+            _advance_flat_memory(
+                a,
+                v,
+                pulse,
+                coupling,
+                wave,
+                PathStep(
+                    local.shots[moving], local.right[moving], local.targets[moving]
+                ),
+            )
+    return steps, jumped, output
+
+
+@njit(nogil=True, cache=True)
 def _needs_rounding(clean, noise, margins):
     eps = np.finfo(np.float64).eps
     for shot in range(clean.shape[0]):
@@ -744,6 +807,13 @@ class FlatRawPaths(VacuumFields):
             tables.append(table)
         self.tables = tuple(tables)
         self.margins = np.array(margins)
+        (pulse,) = self.pulses
+        self.drive = (
+            pulse.start_ns,
+            pulse.end_ns,
+            pulse.amplitude * np.exp(1j * pulse.phase_rad),
+            2 * np.pi * (pulse.frequency_ghz - self.model.reference_frequency_ghz),
+        )
         return True
 
     def _roundoff(self, read: int, span: float, growth_log: float) -> float:
@@ -791,6 +861,7 @@ class FlatRawPaths(VacuumFields):
             or type(pulse) is not ReadoutPulse
             or type(pulse.start_ns) not in (float, np.float64)
             or type(pulse.end_ns) not in (float, np.float64)
+            or times.dtype != np.dtype(np.float64)
             or not pulse.start_ns < times[0] <= times[-1] <= pulse.end_ns
             or not np.all(safe)
         ):
@@ -798,12 +869,12 @@ class FlatRawPaths(VacuumFields):
         ages = times - pulse.start_ns
         omega = 2 * np.pi * (pulse.frequency_ghz - self.model.reference_frequency_ghz)
         incident = pulse.amplitude * np.exp(1j * pulse.phase_rad)
-        if (
-            memo is None
-            or type(omega) not in (float, np.float64)
-            or type(incident) not in (complex, np.complex128)
-            or ages.nbytes + len(ages) * coupling.nbytes > 4 * 1024**2
+        if type(omega) not in (float, np.float64) or type(incident) not in (
+            complex,
+            np.complex128,
         ):
+            return self.baseline(times)
+        if memo is None or ages.nbytes + len(ages) * coupling.nbytes > 4 * 1024**2:
             return _driven_grid_baselines(self.a, incident, omega, coupling, ages)
         # All observers share one model. Only reuse at exactly the same positive
         # float64 age, with identical drive bits. Demodulation still uses the
@@ -849,67 +920,34 @@ class FlatRawPaths(VacuumFields):
         memory = _memory_prefix(self.modes, times, oscillator)
         return _FlatGrid(times, vacuum, memory, mean)
 
-    def evaluate_flat(self, paths: JumpPaths, jumped: NDArray[np.int64]) -> RealArray:
-        """Return noiseless (shot, read, IQ) for the shared CTMC paths.
-
-        jumped contains exactly the shot indices with a nonterminal first
-        segment, in increasing order (empty if no shot jumps).
-        """
+    def draw_flat(
+        self,
+        initial: NDArray[np.int64],
+        end: float,
+        rates: PathRates,
+        rng: np.random.Generator,
+    ) -> tuple[RealArray, JumpPaths, NDArray[np.int64]]:
+        """Draw paths and return noiseless (shot, read, IQ) and jumped shot indices."""
+        steps, jumped, outgoing = _draw_flat_integrals(
+            (self.a, self.v, self.drive, self.couplings[0]),
+            (self.modes, self.tables),
+            initial,
+            (float(self.start), end),
+            rates,
+            rng,
+        )
+        paths = JumpPaths(initial, self.start, tuple(steps))
         values = (
-            self.tables[0].mean[paths.initial, None]
+            self.tables[0].mean[initial, None]
             if len(self.tables) == 1
-            else np.stack([grid.mean[paths.initial] for grid in self.tables], axis=1)
+            else np.stack([grid.mean[initial] for grid in self.tables], axis=1)
         )
         if len(jumped):
-            outgoing = self._integrate_jumps(paths, jumped)
             for read, (grid, sums) in enumerate(
                 zip(self.tables, outgoing, strict=True)
             ):
                 values[jumped, read] = self.iq(sums, len(grid.times))
-        return values
-
-    def _integrate_jumps(
-        self, paths: JumpPaths, jumped: NDArray[np.int64]
-    ) -> list[NDArray[np.complex128]]:
-        first = paths.steps[0]
-        times, targets = first.right[jumped], first.targets[jumped]
-        states = paths.initial[jumped]
-        wave = _Wave(
-            states,
-            np.full(len(jumped), paths.start, dtype=np.float64),
-            np.zeros((len(jumped), len(self.v)), complex),
-        )
-        # The first segments have zero memory and need only a vacuum difference.
-        output = [
-            grid.vacuum[np.searchsorted(grid.times, times), states]
-            - grid.vacuum[np.searchsorted(grid.times, paths.start), states]
-            for grid in self.tables
-        ]
-        self._advance_memory(wave, PathStep(np.arange(len(jumped)), times, targets))
-        for step in paths.steps[1:]:
-            local = PathStep(
-                np.searchsorted(jumped, step.shots), step.right, step.targets
-            )
-            for grid, sums in zip(self.tables, output, strict=True):
-                _jumped_sums(self.modes, grid, wave, local, sums)
-            moving = local.targets >= 0
-            if np.any(moving):
-                self._advance_memory(
-                    wave,
-                    PathStep(
-                        local.shots[moving], local.right[moving], local.targets[moving]
-                    ),
-                )
-        return output
-
-    def _advance_memory(self, wave: _Wave, step: PathStep) -> None:
-        pair = len(self.a) > 2
-        states = (
-            np.column_stack((wave.states[step.shots], step.targets)) if pair else None
-        )
-        _jump_memory(self.a, step, self.baseline(step.right, states), wave, pair)
-        wave.states[step.shots] = step.targets
-        wave.left[step.shots] = step.right
+        return values, paths, jumped
 
     def needs_exact_rounding(self, clean: RealArray, noise: RealArray | None) -> bool:
         """Is a jumped IQ close enough to a half-integer to need general sums?"""

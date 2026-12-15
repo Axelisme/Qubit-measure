@@ -423,8 +423,9 @@ times. The active batch memo owns the deterministic read tables and shares
 identical detuning solves across contents and events of the same model. It
 retires both with the event plans. Each event draws projection states, then draws CTMC waves
 in sorted content order. Eligible groups draw CTMC waves in a compiled loop
-using the same Generator and a call-local CDF of directional rates. Each wave's
-waiting draws precede all of its destination draws. Receiver noise follows the last
+using the same Generator and a call-local CDF of directional rates. The same
+compiled call integrates the jumped segments. Each wave's waiting draws precede
+all of its destination draws. Receiver noise follows the last
 event, preserving seeded integer IQ within this representation.
 
 Traces, `ProjectionReadout`, multiple ADCs or tones, shaped pulses, unobserved
