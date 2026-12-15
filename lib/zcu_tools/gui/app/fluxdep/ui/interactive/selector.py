@@ -253,22 +253,22 @@ class SelectorWidget(InteractiveMplWidget):
             lambda: self._context.plugin.stroke.execute(self._context.session, stroke)
         )
 
-    def quiesce(self) -> None:
-        """Disable this view, stop timer, join/flush owned runner on owner loop.
-
-        Invalidate deliveries first. External cleanup remains caller's. Does not
-        cancel the app-owned context. Safe to repeat; reattach with a new widget.
-        """
+    def stop_input(self) -> None:
+        """Stop edits, debounce and preview delivery without waiting or hiding."""
         self._detached = True
         self._scope.close()
         self._generation += 1
         self._view = None
         self._discard_stroke()
         self._spectrum_view.cancel_drag()
-        if self._runner is not None:
-            self._runner.quiesce()
         for control in self.findChildren(QtWidgets.QWidget):
             control.setEnabled(False)
+
+    def quiesce(self) -> None:
+        """Stop input and drain only the owned runner, not a borrowed executor."""
+        self.stop_input()
+        if self._runner is not None:
+            self._runner.quiesce()
 
     def teardown(self) -> None:
         """Permanently detach/unsubscribe and quiesce without cancelling context.
@@ -457,7 +457,9 @@ class SelectorWidget(InteractiveMplWidget):
                     return project_cross_selection(inputs, proposed)
                 return project_cross_selection(inputs, state, previous=previous)
 
-            self._submit_preview(compute, done, error)
+            self._submit_preview(
+                compute, self._scope.callback(done), self._scope.callback(error)
+            )
         except Exception as exc:
             # Submission failure is presentation-only; selection is already committed.
             logger.exception("Cross-selection preview submission failed")

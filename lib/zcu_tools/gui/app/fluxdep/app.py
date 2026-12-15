@@ -106,7 +106,11 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
             search_runner=search_runner,
         )
         search_transport.setParent(window)
-        return GuiAssembly(controller=ctrl, window=window)
+        return GuiAssembly(
+            controller=ctrl,
+            window=window,
+            exit_without_finalizers=window.force_exit_pending,
+        )
 
 
 __all__ = ["FluxDepGuiBehavior"]

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
 from qtpy.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -15,14 +18,30 @@ from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 from zcu_tools.gui.event_bus import EventSubscriptions
 from zcu_tools.gui.lifetime import LifetimeScope
 
+if TYPE_CHECKING:
+    from zcu_tools.analysis.fluxdep.cross_selection import CrossSelectionView
+    from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
+    from zcu_tools.gui.session.ports import BackgroundError
+
 
 class FilterStage(QWidget):
     """Keep display settings when detaching the global Filter's Qt editor."""
 
-    def __init__(self, ctrl: Controller, parent: QWidget | None = None) -> None:
-        """Build the detached stage; attach on the State-owner Qt thread."""
+    def __init__(
+        self,
+        ctrl: Controller,
+        parent: QWidget | None = None,
+        *,
+        preview_runner: BackgroundRunner | None = None,
+    ) -> None:
+        """Build the detached stage, borrowing preview_runner if provided.
+
+        Construct and attach on the State-owner Qt thread. The caller owns
+        drain for a borrowed runner; otherwise the Selector owns its worker.
+        """
         super().__init__(parent)
         self._ctrl = ctrl
+        self._preview_runner = preview_runner
         self._shown = False
         self._selector: SelectorWidget | None = None
         self._viewport: PlotViewport | None = None
@@ -60,9 +79,16 @@ class FilterStage(QWidget):
         if self._selector is not None:
             self._selector.quiesce()
 
-    def dispose(self) -> None:
-        """Release event subscriptions after draining the attached preview worker."""
+    def stop_input(self) -> None:
+        """Stop scheduling previews, without unmounting the current plot."""
         self._scope.close()
+        if self._selector is not None:
+            self._selector.stop_input()
+
+    def dispose(self) -> None:
+        """Retire the stage and release its subscriptions and attached view."""
+        self._scope.close()
+        self._retire_selector()
 
     def _unavailable_reason(self) -> str | None:
         if self._ctrl.state.has_unaligned_points:
@@ -81,11 +107,28 @@ class FilterStage(QWidget):
             return
         self._status.hide()
         if self._selector is None:
-            self._selector = SelectorWidget(live, show_changes=self._show_changes)
+            self._selector = SelectorWidget(
+                live,
+                show_changes=self._show_changes,
+                submit_preview=(
+                    self._submit_preview if self._preview_runner is not None else None
+                ),
+            )
             self._selector.set_show_erased_area(visible=self._show_erased_area)
             if self._viewport is not None:
                 self._selector.restore_viewport(self._viewport)
             self._layout.addWidget(self._selector, stretch=1)
+
+    def _submit_preview(
+        self,
+        compute: Callable[[], CrossSelectionView],
+        on_done: Callable[[CrossSelectionView], None],
+        on_error: Callable[[BackgroundError], None],
+    ) -> None:
+        runner = self._preview_runner
+        if runner is None:
+            raise RuntimeError("Filter preview runner was not supplied")
+        runner.submit(compute, on_done=on_done, on_error=on_error)
 
     def _retire_selector(self) -> None:
         selector = self._selector

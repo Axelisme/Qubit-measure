@@ -26,11 +26,12 @@ if TYPE_CHECKING:
 
     from .analyze_panel import AnalyzePanelWidget
 
-from qtpy.QtCore import QModelIndex, QSignalBlocker, Qt, QTimer
+from qtpy.QtCore import QDeadlineTimer, QModelIndex, QSignalBlocker, Qt, QTimer
 from qtpy.QtGui import QCloseEvent
 from qtpy.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -77,6 +78,7 @@ from zcu_tools.gui.event_bus import EventSubscriptions
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.widgets.dialog_presenter import (
+    DestructiveConfirmation,
     DialogPresenter,
     QtDialogPresenter,
 )
@@ -135,17 +137,22 @@ class MainWindow(QMainWindow):
         interactive_runner: BackgroundRunner | None = None,
         search_runner: BackgroundRunner | None = None,
         dialog_presenter: DialogPresenter | None = None,
+        close_timeout_ms: int = 5000,
     ) -> None:
         """Mount views and retain app-owned interactive/search Qt runners.
 
         experiment_types maps lab run names to Type and supplies the Skip list;
         None gives a standalone window no matching native run names.
-        Both runners become child QObjects. Close requests search cancellation
-        and refuses disposal until search_runner drains. Interactive work must
-        have settled before disposal. Omitted runners permit a caller-managed
-        executor; that caller must keep it alive until accepted work settles.
+        Runners become child QObjects. If interactive_runner is omitted, the
+        window creates one for Filter previews. The caller keeps any external
+        controller executors alive until their accepted work settles. Close
+        requests search cancellation and waits up to close_timeout_ms in total
+        for these runners. A negative timeout raises ValueError.
         """
+        if close_timeout_ms < 0:
+            raise ValueError("close timeout must be nonnegative")
         super().__init__()
+        self._close_timeout_ms = close_timeout_ms
         self._ctrl = ctrl
         self._experiment_types = (
             experiment_types if experiment_types is not None else {}
@@ -154,14 +161,15 @@ class MainWindow(QMainWindow):
         self._project_dialog: EntryDialog | None = None
         self._load_location: LoadLocation | None = None
         self._last_load_type: SpecType = "TwoTone"
+        self._close_requested = False
+        self._force_close_selected = False
         # Set once an accepted close starts disposing views and owners.
         self._shutting_down = False
-        self._interactive_runner = interactive_runner
+        self._interactive_runner = interactive_runner or BackgroundRunner()
         self._search_runner = search_runner
         if search_runner is not None:
             search_runner.setParent(self)
-        if interactive_runner is not None:
-            interactive_runner.setParent(self)
+        self._interactive_runner.setParent(self)
         self._event_scope = LifetimeScope(self)
         self._editor_context_id: int | None = None
         self._picker_viewports: dict[int, PlotViewport] = {}
@@ -467,7 +475,7 @@ class MainWindow(QMainWindow):
         (a successor picker or a stage advance) stays, and a window that is
         shutting down stays empty.
         """
-        if self._shutting_down or self._current_editor is not None:
+        if self._close_requested or self._current_editor is not None:
             return
         self._rebuild_editor()
 
@@ -478,6 +486,8 @@ class MainWindow(QMainWindow):
         inspect the lines, even if alignment is already published. Otherwise,
         show the existing picker or preview without opening a picker session.
         """
+        if self._close_requested:
+            return
         self._clear_editor()
         name = self._ctrl.state.active_spectrum
         if name is not None:
@@ -591,11 +601,15 @@ class MainWindow(QMainWindow):
 
     def _on_page_changed(self, _index: int) -> None:
         """Route a user tab switch: entering Fit activates, leaving detaches."""
+        if self._close_requested:
+            return
         if self._pages.currentWidget() is self._fit_page:
             if self._analyze_panel is None:
                 from .analyze_panel import AnalyzePanelWidget
 
-                self._analyze_panel = AnalyzePanelWidget(self._ctrl)
+                self._analyze_panel = AnalyzePanelWidget(
+                    self._ctrl, preview_runner=self._interactive_runner
+                )
                 self._fit_layout.addWidget(self._analyze_panel)
             self._analyze_panel.show_tab(self._analyze_panel.current_tab)
         elif self._analyze_panel is not None:
@@ -782,43 +796,110 @@ class MainWindow(QMainWindow):
 
     # --- close path --------------------------------------------------------
 
-    def _interactive_close_allowed(self, event: QCloseEvent | None) -> bool:
-        runner = self._interactive_runner
-        if runner is None or runner.quiesce(timeout_ms=0):
-            return True
-        status_bar = self.statusBar()
-        if status_bar is not None:
-            status_bar.showMessage(
-                "Cannot close while interactive work is running.", 4000
-            )
-        if event is not None:
-            event.ignore()
-        return False
+    def force_exit_pending(self) -> bool:
+        """Report whether explicit force left work that would block Qt destruction.
 
-    def closeEvent(self, a0: QCloseEvent | None) -> None:
-        """Dispose only after interactive work and search have drained.
-
-        Refused closes keep subscriptions, figures and Qt owners alive.
+        Query on the Qt owner thread after the event loop ends. This does not
+        pump events, wait, or terminate the process itself.
         """
-        if not self._interactive_close_allowed(a0):
-            return
-        self._ctrl.search.begin_close()
-        search_drained = self._search_runner is None or self._search_runner.quiesce()
-        # Startup notifications can reenter close before any worker is submitted.
-        if not search_drained or self._ctrl.search.active_token is not None:
-            if a0 is not None:
-                a0.ignore()
-            return
-        # Search drain pumps Qt events, so an interactive job may have entered.
-        if not self._interactive_close_allowed(a0):
-            return
-        if self._interactive_runner is not None:
-            self._interactive_runner.stop_accepting()
+        return self._force_close_selected and not self._drained()
+
+    def _runners(self) -> tuple[BackgroundRunner, ...]:
+        return tuple(
+            runner
+            for runner in (self._interactive_runner, self._search_runner)
+            if runner is not None
+        )
+
+    def _drained(self) -> bool:
+        return self._ctrl.search.active_token is None and all(
+            runner.quiesce(timeout_ms=0) for runner in self._runners()
+        )
+
+    def _perform_close(self, event: QCloseEvent | None = None) -> None:
+        if self._search_runner is not None:
+            self._search_runner.stop_accepting()
+        if self._drain_background():
+            self._teardown(event)
+        else:
+            self._present_drain_timeout()
+
+    def _drain_background(self) -> bool:
+        deadline = QDeadlineTimer(self._close_timeout_ms)
+        return (
+            all(
+                runner.quiesce(timeout_ms=deadline.remainingTime())
+                for runner in self._runners()
+            )
+            and self._ctrl.search.active_token is None
+        )
+
+    def _present_drain_timeout(self) -> None:
+        self._dialogs.destructive_confirm(
+            self,
+            DestructiveConfirmation(
+                title="背景工作仍在執行",
+                message="再等一下會繼續等待。強制關閉會捨棄尚未交付的採點、預覽和搜尋結果。",
+                action_text="強制關閉",
+                cancel_text="再等一下",
+            ),
+            on_decision=self._event_scope.callback(
+                lambda force: self._on_drain_decision(force=force)
+            ),
+        )
+
+    def _on_drain_decision(self, *, force: bool) -> None:
+        # Let the presenter finish closing the modal before retry or teardown.
+        self._force_close_selected = force
+        callback = self._teardown if force else self._perform_close
+        QTimer.singleShot(0, self._event_scope.callback(callback))
+
+    def _teardown(self, event: QCloseEvent | None = None) -> None:
         self._shutting_down = True
         self._event_scope.close()
         self._clear_editor()
-        self._ctrl.interactive.dispose()
         if self._analyze_panel is not None:
-            self._analyze_panel.quiesce()
             self._analyze_panel.dispose()
-        super().closeEvent(a0)
+        self._ctrl.interactive.dispose()
+        if event is None:
+            self.close()
+        else:
+            super().closeEvent(event)
+
+    def _freeze_editor_input(self) -> None:
+        if isinstance(self._current_editor, FindPointsWidget):
+            self._current_editor.stop_input()
+        if self._analyze_panel is not None:
+            self._analyze_panel.stop_input()
+        central = self.centralWidget()
+        if central is not None:
+            central.setEnabled(False)
+        for dialog in self.findChildren(QDialog):
+            if dialog.isVisible():
+                dialog.reject()
+
+    def closeEvent(self, a0: QCloseEvent | None) -> None:
+        """Freeze input and drain accepted work before disposing owners and views."""
+        if self._shutting_down:
+            super().closeEvent(a0)
+            return
+        if a0 is not None:
+            a0.ignore()
+        if self._close_requested:
+            return
+        self._close_requested = True
+        self._freeze_editor_input()
+        self._interactive_runner.stop_accepting()
+        self._ctrl.search.begin_close()
+        if not self._drained():
+            status = self.statusBar()
+            if status is not None:
+                status.showMessage("正在等待背景工作…")
+        if self._ctrl.search.active_token is not None and (
+            self._search_runner is None or self._search_runner.quiesce(timeout_ms=0)
+        ):
+            # A startup notification can request close before the accepted
+            # search has submitted its worker. Let that command return first.
+            QTimer.singleShot(0, self._event_scope.callback(self._perform_close))
+        else:
+            self._perform_close(a0)

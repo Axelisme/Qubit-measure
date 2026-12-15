@@ -48,6 +48,21 @@ Measure 的 caller 已另有背景 drain。`Controller.close(timeout_ms=5000)` �
 
 Disconnect 只處理 connection/session，不隱含 RF off、歸零、reset 或自動 retry。它也不保證設備在斷線後保持原狀。硬體安全狀態需要 app／experiment 明示的操作與證據，不能從 settled handle、closed session 或 shutdown timeout 推導。
 
+### Fluxdep 關窗
+
+**規則。** `gui.app.fluxdep.ui.main_window.MainWindow` 停用編輯和預覽排程，停止接收新工作，並要求搜尋取消。J3 採點與預覽、J6 預覽和搜尋共用 5 秒等待期限。沒有工作或已排空就關窗。若逾時，保留視窗與圖，讓使用者選「再等一下」或「強制關閉」。再等給一次新的 5 秒期限。強制關閉解除結果回呼並釋放畫面與 owner。若仍有工作，`gui.runtime` 在 Qt 事件迴圈及 app 收尾結束後關閉 logging，再用 Qt 的退出碼結束程序，不讓 Qt 物件的解構等背景工作。
+
+**例子。** 第一次調整 J3 參數可能觸發長時間編譯。若 5 秒後仍在編譯，使用者可以再等或捨棄結果。若工作在對話框開著時跑完，對話框保留，選再等就直接關窗，選強制關閉也照常結束，不跳過解構。
+
+**邊界。** Fluxdep GUI 的長期規則。Worker 不寫 State，不控制儀器。強制關閉後晚到的結果不寫 State，也不更新畫面。Measure、dispersive 與共用 shutdown driver 不採用此流程。
+
+**否決的選項。**
+
+- 工作未完成就拒絕關窗，或留窗等到完成才自動關。計算可能很久，使用者不能決定何時退出。
+- 強制關閉只藏起視窗。Qt 解構執行緒池時還是會等，程序沒有退出。
+
+**依據。** 使用者 2026-12-15 裁定。原始討論未入庫。理由：「因為可能計算會跑很久，要給用戶控制的權利」。
+
 ## 取捨與相鄰責任
 
 共用 runner／channel 減少各 operation 重複生命週期與跨線程事件組合，代價是各 domain 仍須清楚定義終局和清理。將長時工作一律包在 hardware gate 或讓 executor 辨認 experiment stop scope 都會混淆 owner；把 Stop reason 與取消拆成兩個通道會失去共同順序。本篇不新增硬體關閉政策、全域交易或強制退出承諾。局部 port、registry 同名 replacement、in-flight claim、driver lock 與 app 操作矩陣見 [session owner](../../lib/zcu_tools/gui/session/README.md)、[device owner](../../lib/zcu_tools/device/README.md) 和各 app README。Workflow segment／Pause／Stop 另見 [[0062]]，GUI process remote adapter 啟停另見 [[0064]]。

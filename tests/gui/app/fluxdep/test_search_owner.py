@@ -26,6 +26,7 @@ from zcu_tools.gui.session.operation_handles import OperationOutcome
 from zcu_tools.gui.session.ports import ProgressEvent
 from zcu_tools.gui.session.services.progress import ProgressService
 
+from tests.gui._qt_waits import qt_until
 from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import perfect_fit_result
@@ -438,58 +439,16 @@ def test_startup_notification_close_waits_for_search_terminal(
             label.text() == "Search cancelled."
             for label in panel.findChildren(QtWidgets.QLabel)
         )
-        assert window.close()
-        assert not window.isVisible()
+        qt_until(
+            lambda: not window.isVisible(),
+            label="accepted close drains after search startup",
+        )
     finally:
         dispose()
         if ctrl.search.active_token is not None:
             bg.deliver(result)
-        runner.quiesce()
+        assert runner.quiesce()
         window.close()
-        window.deleteLater()
         qapp.processEvents()
-
-
-def test_close_refuses_disposal_until_search_drains(qapp, search_case):
-    from qtpy import QtWidgets
-    from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
-    from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
-    from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
-
-    ctrl, bg, _owner, _progress, result = search_case
-
-    class DrainRunner(BackgroundRunner):
-        drained = False
-
-        def quiesce(self, timeout_ms: int = 5000) -> bool:
-            return self.drained
-
-    runner = DrainRunner()
-    window = MainWindow(ctrl, search_runner=runner)
-    window.show()
-    try:
-        show_page(window, "fit")
-        panel = fit_panel(window)
-        assert panel is not None
-        token = ctrl.search.start()
-        assert not window.close()
-        assert window.isVisible()
-        assert window.findChild(AnalyzePanelWidget) is panel
-        assert ctrl.search.active_token == token
-        with pytest.raises(RuntimeError, match="closing"):
-            ctrl.search.start()
-        bg.deliver(result)
-        assert ctrl.search.outcome(token).status == "cancelled"
-        assert ctrl.state.fit.params is None
-        assert any(
-            label.text() == "Search cancelled."
-            for label in panel.findChildren(QtWidgets.QLabel)
-        )
-        runner.drained = True
-        assert window.close()
-        assert not window.isVisible()
-    finally:
-        runner.drained = True
-        window.close()
         window.deleteLater()
         qapp.processEvents()

@@ -53,8 +53,8 @@ class FluxDepSearchRuntime:
 
     background runs detached work and delivers callbacks on State's owner.
     progress uses a transport delivering on that same owner. The composing
-    app retains/drains the executor and its transport before destroying views.
-    This pair carries no State, hardware gate or numeric terminal policy.
+    app keeps the executor and transport alive until delivery settles or the
+    process exits. This pair carries no State, hardware gate or terminal policy.
     """
 
     background: BackgroundExecutor
@@ -233,7 +233,8 @@ class FluxDepSearchOwner:
         """Permanently refuse new starts and request pending cancellation, on owner.
 
         Worker failure remains failed; closing success is discarded as cancelled.
-        Calling again is harmless. The app must drain its executor before disposal.
+        Calling again is harmless. A view being disposed before delivery settles
+        must unsubscribe from search activity and progress first.
         """
         self._assert_owner()
         self._closing = True

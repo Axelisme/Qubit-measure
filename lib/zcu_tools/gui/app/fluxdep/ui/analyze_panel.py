@@ -37,7 +37,7 @@ import os
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import replace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from matplotlib.backend_bases import Event
 from matplotlib.backends.backend_qt import NavigationToolbar2QT
@@ -96,6 +96,9 @@ from zcu_tools.plotting.plots import Plots
 from .error_messages import friendly_fit_message
 from .frequency_field import FrequencyField
 from .transitions_form import TransitionsForm
+
+if TYPE_CHECKING:
+    from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 
 logger = logging.getLogger(__name__)
 
@@ -195,7 +198,18 @@ def _published_inputs(
 class AnalyzePanelWidget(QWidget):
     """Filter -> Search -> Show stages over the selected joint point cloud."""
 
-    def __init__(self, ctrl: Controller, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        ctrl: Controller,
+        parent: QWidget | None = None,
+        *,
+        preview_runner: BackgroundRunner | None = None,
+    ) -> None:
+        """Mount Fit stages on the Qt owner, borrowing preview_runner for Filter.
+
+        With no runner, Filter owns its standalone preview worker. Search always
+        uses the supplied controller's app-owned search runtime.
+        """
         super().__init__(parent)
         self._ctrl = ctrl
         self._bus_subs = EventSubscriptions()
@@ -208,7 +222,7 @@ class AnalyzePanelWidget(QWidget):
         # Display choices taken by Apply; the controls may hold pending edits.
         self._applied_display = FitDisplay()
 
-        self._build_ui()
+        self._build_ui(preview_runner)
         self._plot_host = QtPlotHost(self._diag_container, QtOwnerScheduler())
         self._diagnostics = Plots(self._plot_host)
         self._load_from_state()
@@ -253,7 +267,7 @@ class AnalyzePanelWidget(QWidget):
         self._diagnostics.finish(present=False)
         self._diagnostics.release()
 
-    def _build_ui(self) -> None:
+    def _build_ui(self, preview_runner: BackgroundRunner | None) -> None:
         root = QVBoxLayout(self)
         # Clicks reach only unlocked stages; StageBar disables locked buttons.
         self._stages: StageBar[AnalyzeTab] = StageBar(
@@ -262,7 +276,7 @@ class AnalyzePanelWidget(QWidget):
             on_click=self.show_tab,
         )
         root.addWidget(self._stages)
-        self._filter = FilterStage(self._ctrl)
+        self._filter = FilterStage(self._ctrl, preview_runner=preview_runner)
         self._stage_pages: dict[AnalyzeTab, QWidget] = {
             "search": self._build_search_tab(),
             "show": self._build_show_tab(),
@@ -818,8 +832,12 @@ class AnalyzePanelWidget(QWidget):
         """
         self._filter.quiesce()
 
+    def stop_input(self) -> None:
+        """Stop automatic Filter previews while retaining Fit presentation."""
+        self._filter.stop_input()
+
     def dispose(self) -> None:
-        """Release subscriptions and presentation after app search has drained."""
+        """Release subscriptions and presentation; do not wait for borrowed work."""
         self._bus_subs.unsubscribe_all()
         self._filter.dispose()
         if self._progress_dispose is not None:

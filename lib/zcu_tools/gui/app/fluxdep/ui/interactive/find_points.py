@@ -114,6 +114,7 @@ class FindPointsWidget(QtWidgets.QWidget):
         context.session.ensure_input_open()
         super().__init__()
         self._scope = LifetimeScope(self)
+        self._input_stopped = False
         self._context = context
         self._generation = 0
         self._preview = TwoTonePreviewCache()
@@ -609,6 +610,12 @@ class FindPointsWidget(QtWidgets.QWidget):
             self._tabs.setCurrentIndex(settings.tab)
         self._tab_changed(settings.tab)
 
+    def stop_input(self) -> None:
+        """Keep the plot mounted but stop edits and pending preview submissions."""
+        self._input_stopped = True
+        self._tabs.setEnabled(False)  # Detection may be floating as its own window.
+        self._disable_input()
+
     def teardown(self) -> None:
         """Detach presentation, stop debounce and ignore late preview deliveries.
 
@@ -622,7 +629,7 @@ class FindPointsWidget(QtWidgets.QWidget):
         super().closeEvent(a0)
 
     def _input_open(self) -> bool:
-        if self._scope.closed:
+        if self._scope.closed or self._input_stopped:
             return False
         try:
             self._context.session.ensure_input_open()

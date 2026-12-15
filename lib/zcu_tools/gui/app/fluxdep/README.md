@@ -98,7 +98,7 @@ J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，
 
 [`FluxDepState`](state.py) 分開保存對齊與原生採點。重做對齊只更新原始譜的 flux 軸，不改採點。重做採點或對齊都不改 `SpectrumEntry.region_mask`；移除光譜才丟掉它。Filter、Search 與採點 checkpoint 用當下的對齊換算點的 flux。任一張有點的譜未對齊時，Filter、Search 和 Show 都鎖住。重新發布對齊、採點或篩選會讓既有 fit 過期。Show 仍畫搜尋時記錄的座標。`controller.Controller.set_fit_params` 完整替換資料庫、bounds、transitions、`r_f` 與 `sample_f` 時則清除 fit。`Controller`、[`FitService`](services/fit.py) 與 `FluxDepState` 傳遞 `analysis.fluxdep.search.ParamBounds`，其中 `EJ`、`EC`、`EL` 各有一組 GHz 上下限。Show 顯示過期結果與原因。過期結果的參數無法匯出。
 
-`controller.Controller.search` 的 [`FluxDepSearchOwner`](search.py) 管理同時只跑一個搜尋、版本依賴與終局。Hide 或 detach 不取消搜尋。重新 activate 時，畫面讀取 owner snapshot。關窗先拒絕新搜尋並要求取消。若 search runner 尚未排空，視窗拒絕關閉並保留 Qt owners 與圖。
+`controller.Controller.search` 的 [`FluxDepSearchOwner`](search.py) 管理同時只跑一個搜尋、版本依賴與終局。Hide 或 detach 不取消搜尋。重新 activate 時，畫面讀取 owner snapshot。
 
 `services.viz.render_fit_result` 為 Show 頁接好模型曲線的輸入。模型曲線只在 Show 頁顯示；Filter 打開就進入選區編輯，不顯示唯讀圖。`fit_backgrounds`、`derive_fit_auto_limits`、`format_stale_reasons` 也是 state 轉接。背景與模型線共用 [`plotting.fluxdep.fit`](../../../plotting/fluxdep/README.md) 的 `plot_spectrum_backgrounds` 和 `plot_model_lines`，不依賴 lab 的 live 圖工具。能譜計算由 `analysis.fluxdep.models.fit_model_energies` 負責。[搜尋 kernel](../../../analysis/fluxdep/README.md) 只回數值。`plotting.fluxdep.make_search_diagnostic_figure` 產生原生 Agg Figure，GUI 透過與 Measure 共用的 `gui.plotting` 呈現。診斷圖失敗另報警告，搜尋結果仍可用和匯出。
 
@@ -120,7 +120,13 @@ J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，
 
 [`interactive.FluxDepInteractiveOwner`](interactive.py) 為每張譜保留 Align、OneTone 與 TwoTone context，整個集合共用一個 Filter context。這些頁只在缺結果時發布初值。編輯提交後，owner 經 Controller 寫入 State。Align、Filter 和 TwoTone 比對已發布的值，沒有改變就不重新發布。Align 改線時以獨立對齊發布。改選來源即使線相同也發布，重選目前的來源不發布。State 一次提交對齊和跟隨關係，讓每張受影響譜的版本前進。來源從外部改線時，跟隨譜的 Align session 接收新值並清空 Undo。兩個採點頁把原生點和頁面狀態一起寫入 `SpectrumEntry.onetone_state` 或 `SpectrumEntry.twotone_state`。切頁或外部發布不會關閉 Session。TwoTone 偵測快取留到譜移除。
 
-Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點雲。若外部寫入與 Session 分歧，下次 J6 提交以 Session 為準。移除光譜會丟掉該譜的 context、顯示設定和 Filter 遮罩，也會清掉 Filter 的 Undo，避免還原同名譜的舊遮罩。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。替換 J3 editor 只解除預覽回呼，不等待背景工作。互動 runner 還有工作或結果尚未交付時，主窗不關閉。
+Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點雲。若外部寫入與 Session 分歧，下次 J6 提交以 Session 為準。移除光譜會丟掉該譜的 context、顯示設定和 Filter 遮罩，也會清掉 Filter 的 Undo，避免還原同名譜的舊遮罩。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。替換 J3 或 J6 editor 只解除預覽回呼，不等待背景工作。
+
+### 關窗
+
+關窗後不能再編輯，程式停止接收新的背景工作，並要求進行中的搜尋取消。狀態列顯示正在等待。J3 採點與預覽、J6 Filter 預覽和資料庫搜尋合計最多等 5 秒。沒有背景工作，或全部工作在期限內結束，視窗直接關閉。
+
+逾時會保留視窗與圖，並提示「再等一下」或「強制關閉」。再等一次有新的 5 秒期限。強制關閉會捨棄尚未交付的結果，釋放畫面與 owner 並寫完 log。若仍有工作，程式不等它跑完，直接用 Qt 事件迴圈的退出碼結束。見 [ADR-0066](../../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)。
 
 ### 中性模組的依賴
 

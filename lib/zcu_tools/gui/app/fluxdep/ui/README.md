@@ -82,7 +82,9 @@ Zoom（Z）拉矩形放大，Pan（P）拖動視野，Reset view（Home）回到
 Entry／component 選擇使用 [analysis_project](../../analysis_project/README.md)，不接 Measure 的硬體或 tab owners。
 
 UI 回呼與訂閱經 LifetimeScope 登記，替換 editor 前先關閉它的 scope。
-替換 J3 editor 時，先解除 Session 訂閱、停止防抖計時，再移除 widget。已送出的預覽由 app runner 跑完，晚到的結果不碰已拆除的畫面。互動 runner 排空後主窗才能釋放它。
+J3 和 J6 預覽共用 app 的互動 runner。替換 editor 先解除 Session 訂閱並停止防抖計時，再移除 widget。已送出的預覽仍由 runner 持有，晚到的結果不碰已拆除的畫面。
+
+`MainWindow` 關窗時先停用編輯、停止預覽排程，再關閉 runner 的工作入口並要求搜尋取消。等待逾時會留窗，讓使用者再等或強制關閉。強制關閉先解除回呼和訂閱再釋放畫面，晚到結果不改 State。關窗規則見 [ADR-0066](../../../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)。
 跨 app 的 owner 分界見 [ADR-0067](../../../../../../docs/adr/0067-gui-application.md)。
 
 ## 決策
