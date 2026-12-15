@@ -568,6 +568,19 @@ def _b5_f2_pulse(
     )
 
 
+def _f2_grouped_gate_manifest() -> dict[str, object]:
+    return {
+        "dc_flux_phi0": _B2_FLUX_PHI0,
+        "retained_levels": _B2_RETENTION,
+        "initial_equal_superposition": _B2_COHERENT_STATES,
+        "witness_transitions": ((4, 1), (6, 3)),
+        "purcell": "one bath channel per cavity",
+        "bath_level": _DC,
+        "port": _F2,
+        "transition": (0, 1),
+    }
+
+
 def _b5_ftf_shaped_input(
     name: str,
     family: str,
@@ -599,14 +612,7 @@ def _b5_ftf_shaped_input(
             family: {family: (len(pulses), len(pulses) * _B5_DURATION_NS)}
         },
         manifest={
-            "dc_flux_phi0": _B2_FLUX_PHI0,
-            "retained_levels": _B2_RETENTION,
-            "initial_equal_superposition": _B2_COHERENT_STATES,
-            "witness_transitions": ((4, 1), (6, 3)),
-            "purcell": "one bath channel per cavity",
-            "bath_level": _DC,
-            "port": _F2,
-            "transition": (0, 1),
+            **_f2_grouped_gate_manifest(),
             "coupling_ghz": pulses[0].coupling_ghz,
             "detuning_ghz": 0.0,
             "phase_origin_ns": 0.0,
@@ -699,14 +705,7 @@ def _b4_ftf_input(
         category="real",
         expected_routes={family: {family: (1, _B4_DURATION_NS)}},
         manifest={
-            "dc_flux_phi0": _B2_FLUX_PHI0,
-            "retained_levels": _B2_RETENTION,
-            "initial_equal_superposition": _B2_COHERENT_STATES,
-            "witness_transitions": ((4, 1), (6, 3)),
-            "purcell": "one bath channel per cavity",
-            "bath_level": _DC,
-            "port": _F2,
-            "transition": (0, 1),
+            **_f2_grouped_gate_manifest(),
             "couplings_ghz": tuple(pulse.coupling_ghz for pulse in pulses),
             "detunings_ghz": tuple(pulse.detuning_ghz for pulse in pulses),
             "phase_origin_ns": 0.0,

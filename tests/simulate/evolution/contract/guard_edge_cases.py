@@ -5,6 +5,7 @@ Inputs and margins are explicit here; no production guard/helper is imported.
 The paused sampled multitone gate has no numerical-density edge observation.
 """
 
+from contextlib import closing
 from dataclasses import replace
 
 import numpy as np
@@ -106,6 +107,72 @@ def constant_multitone_guard_case(
         ),
     )
     return coherent_source(model), batch
+
+
+def grouped_guard_edge_case(family: str, *, outside: bool = False) -> AccuracyCase:
+    """Build the grouped bath guard-edge inputs, with a fresh source each time."""
+    if family == "single_tone_gate":
+        # At 127.875 turns only 128 playback segments can resolve the fine
+        # grid. The matching decay of both coherences gives an endpoint
+        # trapezoid difference r*T*exp(-r*T)*|Q_128 - Q_256| for unit input.
+        duration, detuning = 32.0, 127.875 / 32
+        step = np.arange(129) / 128
+        half_step = (np.arange(128) + 0.5) / 128
+        phase = np.exp(2j * np.pi * detuning * duration * step)
+        coarse = (phase.sum() - (phase[0] + phase[-1]) / 2) / 128
+        midpoint = np.exp(2j * np.pi * detuning * duration * half_step).mean()
+        quadrature_gap = abs(coarse - midpoint) / 2
+        # Solve x exp(-x) = budget / quadrature_gap on its small-x branch.
+        x = 0.001 / quadrature_gap
+        for _ in range(5):
+            x = 0.001 / quadrature_gap * np.exp(x)
+        edge_rate = x / duration
+        envelope = EnvelopeSpec(
+            "sampled", np.array([1.0, 0.99, 1.0], complex), np.array([0.0, 16.0, 32.0])
+        )
+    elif family == "common_frame":
+        duration, detuning = 8.0, 0.025
+        # One 8 ns base step; the free transfer contribution is a*r²+b*r.
+        # The weak circular tones keep drive-induced terms negligible here.
+        angular = 2 * np.pi * detuning
+        a = duration**3 * (np.sqrt(2) + 1) * angular / 12
+        b = duration**3 * angular**2 / 12
+        edge_rate = 0.02 / (b + np.sqrt(b**2 + 0.04 * a))
+        envelope = EnvelopeSpec("constant")
+    else:
+        raise ValueError(f"no grouped numerical guard edge case for {family}")
+
+    rate = edge_rate * (1.0001 if outside else 0.9999)
+    rates = np.zeros((4, 4))
+    rates[1, 0] = rates[3, 2] = rate
+    dephasing = np.zeros((4, 4))
+    dephasing[1, 3] = dephasing[3, 1] = rate
+    positive = np.zeros((4, 4), dtype=complex)
+    positive[0, 2] = 1e-10
+    model = SecularModel(
+        (0,),
+        "grouped-guard-edge",
+        np.array([0, 0.03, 0.6, 0.63 + detuning]),
+        np.eye(4, dtype=complex),
+        (SecularDrive("drive", positive + positive.T, 1j * (positive - positive.T)),),
+        rates,
+        dephasing,
+        coherence_groups=(
+            ((1, 0, complex(np.sqrt(rate))), (3, 2, complex(np.sqrt(rate)))),
+        ),
+    )
+    batch = timeline(2, duration)
+    tracks = (drive_track(batch, envelope, frequency=0.6, gain=1.0),)
+    if family == "common_frame":
+        tracks += (drive_track(batch, envelope, frequency=0.605, gain=0.5),)
+    # Coherences remain nonzero in every quadrature without saturating the
+    # unit-input probe used by the guard.
+    with closing(coherent_source(model)) as coherent:
+        density = 0.25 * coherent.initial_density + 0.75 * np.eye(4) / 4
+    source = ModelSource(density, lambda _: model)
+    return AccuracyCase(
+        f"guard_edge/{family}/grouped", source, replace(batch, tracks=tracks), (family,)
+    )
 
 
 def guard_edge_case(family: str) -> AccuracyCase:

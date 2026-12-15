@@ -27,7 +27,9 @@ from zcu_tools.simulate.evolution.kernel import (
     SegmentTable,
 )
 from zcu_tools.simulate.evolution.kernels import REGISTRY
+from zcu_tools.simulate.evolution.kernels._gate_split import split_difference
 from zcu_tools.simulate.evolution.kernels._rwa_gate import GatePrepared
+from zcu_tools.simulate.evolution.kernels._secular import cached_secular_bath
 from zcu_tools.simulate.evolution.workplan import WorkPlan
 from zcu_tools.simulate.routing import RoutingHistory
 
@@ -81,6 +83,18 @@ def batch(count, phase=0.0):
         ),
         track.start_ns + 128.0,
     )
+
+
+def test_nonfinite_split_difference_is_a_numerical_failure() -> None:
+    with closing(source()) as model_source:
+        model = model_source.model((0,))
+        bath = cached_secular_bath(model_source, model.level)
+        coarse, fine = bath.lab_step(model, 0.5), bath.lab_step(model, 0.25)
+    # Valid model inputs cannot inject a corrupt propagator into the split trial.
+    unitaries = np.tile(np.eye(3, dtype=complex), (2, 1, 1))
+    unitaries[0, 0, 0] = np.nan
+    with pytest.raises(RuntimeError, match="nonfinite.*split|split.*nonfinite"):
+        split_difference(unitaries, np.zeros((3, 3)), np.zeros(3), coarse, fine)
 
 
 def test_inventory_amortizes_once_but_small_inventory_stays_sambe_even_when_warm(
