@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 
 import numpy as np
-from numba import njit
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import (
@@ -13,13 +12,14 @@ from zcu_tools.simulate.adc import (
     cavity_field_average,
     cavity_fields,
 )
+from zcu_tools.simulate.compilation import warmup_njit
 from zcu_tools.simulators.ftf.physics.model import JointModel, readout_model
 from zcu_tools.simulators.ftf.physics.parameters import Resonator
 
 RealArray = NDArray[np.float64]
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(complex128[:, :, :, ::1],)", nogil=True)
 def _moment_differences(products):
     """Gather diagonal blocks and subtract cross moments in the original order."""
     count = len(products)
