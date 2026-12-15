@@ -6,31 +6,31 @@ status: accepted
 
 ## Readout 擁有 generator 與 ADC 配置
 
-**規則。** `readout/pulse` 直接擁有 generator、ADC 和 waveform 的配置，不把 Pulse 或 DirectReadout 當子模組。兩端共用一個高階頻率，不提供純 ADC 模組、Direct 範本或獨立的 ADC 頻率；不以 `onetone/sa` 保留舊入口。Readout 可以引用 waveform，不引用 Pulse；Reset 的 Pulse 引用不變。
+**規則。** `readout/pulse` 直接擁有 generator、ADC 和 waveform 的配置，不把 Pulse 或 DirectReadout 當子模組。兩端共用一個高階頻率，不提供純 ADC 模組、Direct 範本或獨立的 ADC 頻率；舊 `onetone/sa` 同時退役，不留相容入口。Readout 可以引用 waveform，不引用 Pulse；Reset 的 Pulse 引用不變。
 
-**依據。** 使用者 2026-10-15 裁定。讓 generator 與 ADC 在同一個 module 設定，免除重複的頻率與通道配置，Pulse 與 Mux readout 也用同一種所有權。模型欄位、單位和引用見 [cfg_model 的 Readout 模型](../../lib/zcu_tools/cfg_model/README.md)，巢狀 ramp 引用見 [`FlatTopWaveformSpec`](../../lib/zcu_tools/cfg_model/waveform.py)；可設定的參數名與拒絕條件見 [native readout module](../../lib/zcu_tools/program/v2/modules/readout.py)。
+**依據。** 使用者 2026-10-15 裁定。讓 generator 與 ADC 在同一個 module 設定，免除重複的頻率與通道配置，Pulse 與 Mux readout 也用同一種所有權。退役 `onetone/sa` 的變更見 Git `d8c3c9541`。模型欄位、單位和引用見 [cfg_model 的 Readout 模型](../../lib/zcu_tools/cfg_model/README.md)，巢狀 ramp 引用見 [`FlatTopWaveformSpec`](../../lib/zcu_tools/cfg_model/waveform.py)；可設定的參數名與拒絕條件見 [native readout module](../../lib/zcu_tools/program/v2/modules/readout.py)。
 
 ## Mux readout 保存有序 tones
 
 **規則。** `readout/mux` 共用 generator 和取數時間窗。Tone 順序決定資料軸；顯示 label 與 ADC 編號都不重排資料。Lab adapter 用固定 capture 裡的 mux group 建初值。Form 可逐欄編輯固定槽位，但不猜硬體與校準值；core 仍接收普通的 tone list，不擴充 `InputPolicy`。
 
-**依據。** 使用者 2026-10-20 同意由 group 建可逐欄編輯的固定清單，2026-10-21 的紀錄確認用固定 model-list。Mux 設定和禁止 sweep 是 agent 選擇，使用者 2026-11-18 過目但未裁定。配置限制見 [cfg_model](../../lib/zcu_tools/cfg_model/README.md)；[Form adapter 的固定元素與 model-list 契約](../../lib/zcu_tools/gui/form_adapter/README.md)說明固定範圍和編輯入口。元件順序的 lab 契約見 [ADR-0072〈Mux group 是實驗室的 Component 定義〉](0072-module-boundaries.md#mux-group-是實驗室的-component-定義)。
+**依據。** 使用者 2026-10-20 同意由 group 建可逐欄編輯的固定清單，2026-10-21 的紀錄確認用固定 model-list，歷程見 Git `2277294b9`。Mux 設定和禁止 sweep 是 agent 選擇，使用者 2026-11-18 過目但未裁定。配置限制見 [cfg_model README 的 mux readout 欄目](../../lib/zcu_tools/cfg_model/README.md)；Form adapter 的[固定元素宣告](../../lib/zcu_tools/gui/form_adapter/README.md#固定元素宣告)與[原生 model lists](../../lib/zcu_tools/gui/form_adapter/README.md#native-model-lists)說明固定範圍和編輯入口。元件順序的 lab 契約見 [ADR-0072〈Mux group 是實驗室的 Component 定義〉](0072-module-boundaries.md#mux-group-是實驗室的-component-定義)。
 
 ## Classifier 隨 readout 保存
 
 **規則。** 校準跟 library readout module 一起保存。Pulse readout 和每個 mux tone 可以沒有 classifier。Readout 宣告與播放不分類；消費端從此次 run 的 cfg 取校準，不查 live library。舊 point 的 `readout_cal` 不讀、不寫、不遷移；以 readout 重做相應校準。Writeback 核對捕捉目標及非更新欄位，不猜目標；已存 classifier 不隨其他欄位改動自動清除，也不含可供比較的校準時設定。更換設定後由操作員重做相應校準。
 
-**依據。** 使用者 2026-10-29 裁定，見[分類校準放進 cfg 的理由](../discussions/2026-10-29-readout-classifier.md)。校準隨 readout 保留，不另建實驗儲存。當時新增 `classifier` 只改 cfg 內容，不升 `data.h5` 的容器版本。是否需要在取用時比對校準設定還不確定，使用者選擇先不做。各分類器的局部類別軸是 agent 選擇，使用者 2026-11-18 過目但未裁定；這不影響 [ADR-0093](0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)的取數軸分工。型別、矩陣方向與 IQ 座標見 [cfg_model](../../lib/zcu_tools/cfg_model/README.md)，按 ADC 取校準和分類邊界見 [Program readout](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration)。[Measure writeback〈Complete module proposals〉](../../lib/zcu_tools/gui/app/measure/writeback/README.md#complete-module-proposals)擁有現行 GE proposal 的合併與順序。早期討論的取數設計與兩次 Apply 的說法不適用。
+**依據。** 使用者 2026-10-29 裁定，見[分類校準的儲存位置取捨](../discussions/2026-10-29-readout-classifier.md#考慮過的選項與比較)。校準隨 readout 保留，不另建實驗儲存。當時新增 `classifier` 只改 cfg 內容，不升 `data.h5` 的容器版本。是否需要在取用時比對校準設定還不確定，使用者選擇先不做。各分類器的局部類別軸是 agent 選擇，使用者 2026-11-18 過目但未裁定；這不影響 [ADR-0093](0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)的取數軸分工。型別、矩陣方向與 IQ 座標見 [cfg_model README 的 ReadoutClassifier 欄目](../../lib/zcu_tools/cfg_model/README.md)，按 ADC 取校準和分類邊界見 [Program readout](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration)。[Measure writeback〈Complete module proposals〉](../../lib/zcu_tools/gui/app/measure/writeback/README.md#complete-module-proposals)說明 GE proposal 的完整替換與套用順序。早期討論的取數設計與兩次 Apply 的說法不適用。
 
-**規則。** `analysis.singleshot` 負責 GE 的 confusion 與 population correction 數值，lab 決定分析選項、圖和寫回的校準提案。對 Raman／STIRAP，Run 要求指定 ADC 的 centroid3；Analyze 讀已分類計數，只用合法 saved cfg 的矩陣。無校準或矩陣不可用時仍可報分類比例；不放寬錯型、未知 ADC 或非法 cfg。兩階段都不用模擬真值。對其餘輸入都有效的已分類 counts，若保存矩陣奇異或原本有效的點解出非有限值，記一次警告，整次 Analyze 採既有的無矩陣路徑。原有的擬合、摘要及寫回提案沿用該路徑，不因此新增提案；正常無矩陣不警告。缺點或缺 SEM 不單獨觸發這個退路。校正結果以 preparation label 為座標，不是能量態純布居，也不是 readout fidelity。
+**規則。** `analysis.singleshot` 負責 GE 的 confusion 與 population correction 數值，lab 決定分析選項、圖和寫回的校準提案。對 Raman／STIRAP，Run 要求指定 ADC 的 centroid3；Analyze 讀已分類計數，只用合法 saved cfg 的矩陣。無校準或矩陣不可用時仍可報分類比例；不放寬錯型、未知 ADC 或非法 cfg。兩階段都不用模擬真值。對其餘輸入都有效的已分類 counts，若保存矩陣奇異或原本有效的點解出非有限值，記一次警告，整次 Analyze 採既有的無矩陣路徑。原有的擬合、摘要及寫回提案沿用該路徑，不因此新增提案；正常無矩陣不警告。缺點或缺 SEM 不單獨觸發這個退路。Raman／STIRAP 的 centroid3 校正結果以 preparation label 為座標，不是能量態純布居，也不是 readout fidelity。
 
-**依據。** 使用者 2026-11-23 裁定，見[奇異矩陣視同沒有](../discussions/2026-11-23-singular-matrix-as-absent.md)與[Raman／STIRAP 的 Run 和 Analyze 分界](../discussions/2026-11-23-classified-raman-stirap-analysis.md)。GE 的數值 owner 見 [Analysis 子模組](../../lib/zcu_tools/analysis/README.md#子模組)，lab 的校準提案見 [Readout 分析與 writeback](../../zcu_lab/v2/measure-authoring.md#readout-分析與-writeback)。取數時分類及遮罩見 [ADR-0093〈Shot sums 與 heralding〉](0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)。
+**依據。** 使用者 2026-11-23 裁定，見[奇異矩陣視同沒有](../discussions/2026-11-23-singular-matrix-as-absent.md)與[Raman／STIRAP 的 Run 和 Analyze 分界](../discussions/2026-11-23-classified-raman-stirap-analysis.md)。GE 的數值 owner 見 [Analysis 子模組](../../lib/zcu_tools/analysis/README.md#子模組)，lab 的校準提案見[〈執行與分析契約〉](../../zcu_lab/v2/measure-authoring.md#執行與分析契約)，品質判準見[〈Readout 分析與 writeback〉](../../zcu_lab/v2/measure-authoring.md#readout-分析與-writeback)。取數時分類及遮罩見 [ADR-0093〈Shot sums 與 heralding〉](0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)。
 
 ## 原生 QICK projection 的 readout 與 caller 分工
 
 **規則。** 普通 `acquire` 保留原生 IQ 和 QICK projection；呼叫端明填原生 `threshold`／`angle`，並對 ADC 順序、覆蓋範圍與校準是否適用負責。Readout 不翻譯 classifier、不補缺參數，也不在校準不足時自行退回普通 IQ。原生 projection 的 IQ 表示見 [Native acquisition](../../lib/zcu_tools/program/README.md#native-acquisition)；普通 `acquire` 不接 host 分類或 herald 選項；原生 threshold 不與 [逐 shot 遮罩](0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)並用。
 
-**依據。** 使用者 2026-10-29 裁定保留等效 IQ，使原有 IQ 分析可以讀 0 到 1 的結果；使用者 2026-10-31 裁定由實驗呼叫端手動傳參。[已被取代的 host 分類設計](../discussions/2026-10-29-readout-classifier.md)不是現行 QICK projection 的契約；10-31 移除沒有 caller 的轉譯 helper，避免模組替實驗選擇通道、參數或退回 IQ，見 Git `dda262afd`。
+**依據。** 使用者 2026-10-29 裁定保留等效 IQ，使原有 IQ 分析可以讀 0 到 1 的結果；使用者 2026-10-31 裁定由實驗呼叫端手動傳參。[當時由 module 產生 acquire options 的方案](../discussions/2026-10-29-readout-classifier.md#結論)不是現行 QICK projection 的契約；10-31 移除沒有 caller 的轉譯 helper，避免模組替實驗選擇通道、參數或退回 IQ，見 Git `dda262afd`。
 
 ## Owner 不變，caller 不重建舊配置
 
