@@ -374,6 +374,57 @@ def test_floquet_period_transfers_spectator_coherence(
     assert density_error(result.densities, reference.density) <= 2e-3
 
 
+def test_dual_tone_floquet_transfers_spectator_coherence() -> None:
+    up, down = 0.06, 0.10
+    drive = np.kron(np.array([[0, 0.01], [0.01, 0]]), np.eye(2)).astype(complex)
+    model = replace(
+        _model(0.13, up, down),
+        drives=(evolution.SecularDrive("drive", drive, np.zeros_like(drive)),),
+        # A relative jump phase makes conjugating or reversing a transfer visible.
+        coherence_groups=(
+            ((1, 0, complex(np.sqrt(up))), (3, 2, 1j * np.sqrt(up))),
+            ((0, 1, complex(np.sqrt(down))), (2, 3, -1j * np.sqrt(down))),
+        ),
+    )
+    duration = 6.35
+    pulse = track(1, evolution.EnvelopeSpec("constant"), duration=duration)
+    timeline = replace(
+        batch(1, duration=duration),
+        tracks=(
+            replace(
+                pulse,
+                frequency_ghz=np.array([1.1]),
+                phase_rad=np.array([0.71]),
+                amplitude=np.array([0.006]),
+            ),
+            replace(
+                pulse,
+                frequency_ghz=np.array([0.41]),
+                phase_rad=np.array([-0.37]),
+                amplitude=np.array([0.0006]),
+            ),
+        ),
+    )
+    split = replace(model, coherence_groups=())
+    with (
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as grouped,
+        closing(evolution.ModelSource(_initial(0), lambda _: split)) as independent,
+    ):
+        reference = converged_reference(grouped, timeline)
+        split_reference = converged_reference(independent, timeline)
+        result = routing.evolve(engine, grouped, (timeline,), families=("floquet",))
+        no_groups = routing.evolve(
+            engine, independent, (timeline,), families=("floquet",)
+        )
+    for outcome in (result, no_groups):
+        assert outcome.paths.segments_by_kernel == {"floquet": 1}
+        assert not outcome.paths.guard_failed_by_family
+    assert density_error(no_groups.densities, split_reference.density) <= 1e-3
+    assert density_error(split_reference.density, reference.density) > 1e-2
+    assert density_error(result.densities, reference.density) <= 1e-3
+
+
 @pytest.mark.parametrize(
     ("family", "carrier", "duration"),
     [

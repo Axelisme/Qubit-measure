@@ -449,11 +449,13 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 
 環境只交 `SecularModel`，不直接呼叫 bath owner。FTF 模型建構提供逐方向總率與同浴近頻躍遷群組。`simulate.evolution.kernels._secular` 由模型提供布居生成器、逐元素衰減與同浴相干轉移，共同浴分組不改布居率。`t4` 與 `adiabatic_map` 從 `SecularBathMap` 取浴映射，將衰減與轉移和 Hamiltonian 相位一併演化。`dop853`（CPU 與 OpenCL）、`t6` 與 `flux_dop853` 從同一 owner 取含稀疏相干轉移的 ODE 數值。`period_table` 與 `shaped_sambe` 從 owner 取無 Hamiltonian 相位的浴半步，夾住 lab 能量基底的子週期 unitary；`shaped_sambe` 的映射尾段和兩族交給 `dop853` 的直接尾段也包含轉移。兩族的 guard 從 owner 讀耗散率與轉移的分裂誤差上界。獨立參考解從同一份數值模型重建共同跳躍，不讀 owner。
 
+單音恆幅的 `floquet_period` 從 `SecularBathMap` 取得已解析本段 shift 的 lab 浴生成器。每個 Hilbert 子步前後套用浴半步，包含整週期、細分週期和分數尾段。有同浴轉移時，guard 同時檢查原分裂門檻和 owner 的轉移誤差項，在最多 64 個子步內找可用步長。轉移項不是整段精度證明。沒有轉移時保留逐元素播放與長週期列的二進位乘冪。這不改雙音 `floquet`。
+
 `single_tone_gate`、`multitone_gate` 與 `common_frame` 也向 `SecularBathMap` 取無 Hamiltonian 相位的浴半步，在每個 unitary 子步前後套用。`multitone_gate` 在 lab 能量基底播放。`single_tone_gate` 與 `common_frame` 將旋轉座標的起點、終點相位交給 owner，換算相干轉移的來源與目標。三族只在省略轉移的整段誤差上界不超過該段預算的 1% 時省略，不逐半步重判。
 
 **例子。** ADC 擁有 flat 腔場 span 的精確結果 memo，負責 lossless key、有界容量與回傳陣列 ownership。同一次求解產出二階矩與各 state 的端點場，兩種產品共用容量與壽命；無法證明等價時分開求解、不收錄。FTF 的 projective 與非 projective 兩種 span composition 都經 `CavityAverageCache.span` 取得兩種產品。每次 composition 建立一個 owner，兩種 composition 用同一個 512 MiB 容量，供該次 composition 的各點與續演化節點串行共用；ADC 全庫預設仍是 64 MiB。正常返回或拋出 exception 時都清理。`CavityDrive` 只轉交 owner，不組 ADC key。FTF 為每個節點選態、建 shift。舊路的跨 history 重複診斷見[腔場重用討論](../discussions/2026-11-21-projective-span-reuse.md#問題)，不是現行命中數。詳細 key、容量依據與清理見 [ADC README](../../lib/zcu_tools/simulate/adc/README.md) 與 [FTF cavity drives](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)。
 
-FTF 無驅動時，若浴無法分辨 Q1 在 g 或 e，Q2 熱翻轉可把 Q1 相干傳到翻轉後的條件區。固定 flux 的等待由 `t4` 演化；連續 flux 的 ramp 由 `adiabatic_map` 演化，布居同時依浴弛豫。加上微波驅動的連續 flux 段由 `flux_dop853` 演化，同樣包含相干轉移。固定 flux 的成形微波段也能傳遞相干，例如走 `period_table` 或 `shaped_sambe` 的 Gaussian、走 `single_tone_gate` 的長單音，以及走 `multitone_gate` 的重疊包絡。同 port 雙音走 `common_frame` 時也包含轉移。ADC 仍使用總率，不取相干轉移。
+FTF 無驅動時，若浴無法分辨 Q1 在 g 或 e，Q2 熱翻轉可把 Q1 相干傳到翻轉後的條件區。固定 flux 的等待由 `t4` 演化；連續 flux 的 ramp 由 `adiabatic_map` 演化，布居同時依浴弛豫。加上微波驅動的連續 flux 段由 `flux_dop853` 演化，同樣包含相干轉移。固定 flux 的恆幅單音走 `floquet_period` 時也包含轉移。成形微波段亦可傳遞相干，例如走 `period_table` 或 `shaped_sambe` 的 Gaussian、走 `single_tone_gate` 的長單音，以及走 `multitone_gate` 的重疊包絡。同 port 雙音走 `common_frame` 時也包含轉移。ADC 仍使用總率，不取相干轉移。
 
 **邊界。** 單一 owner 是演化及 ADC 共用數值的長期規則。ADC memo 不留在 Engine、global 或長駐 source。FTF 逐節點建 Stark／dephasing shift。同一節點的演化可把場傳給下一個 span；遇到 projective read 時，下一個節點從真空開始。非 projective composition 不受這項重設影響。Shaped/callable 輸入與主分支選擇不進 memo。跨 package 的依賴維持 [[0072]] 與 C8、C9、C12，不新增依賴方向或放寬 `ignore_imports`。這些 contract 不檢查內部子模組的匯入路徑；package root 的公開入口由介面與 caller review 維持。
 

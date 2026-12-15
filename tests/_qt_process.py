@@ -1,23 +1,65 @@
-"""Force headless Qt before conftest loading and enforce one app per process.
+"""Set up headless Qt and Linux test fonts before conftest loading.
 
 Keep a strong reference to the observed QApplication until the process exits.
 """
 
 from __future__ import annotations
 
+import atexit
 import logging
 import os
 import sys
 from collections.abc import Generator
+from importlib.util import find_spec
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
+from xml.sax.saxutils import escape
 
 import pytest
 
 if TYPE_CHECKING:
     from PyQt6.QtWidgets import QApplication
 
+
+def _configure_test_fonts() -> None:
+    # Locate the bundled fonts without importing Matplotlib or NumPy at plugin load.
+    matplotlib = find_spec("matplotlib")
+    if matplotlib is None or matplotlib.origin is None:
+        raise RuntimeError("Matplotlib's bundled fonts are required for Linux Qt tests")
+    fonts = Path(matplotlib.origin).parent / "mpl-data" / "fonts" / "ttf"
+
+    # Fontconfig lives for the whole process, even across nested pytest sessions.
+    directory = TemporaryDirectory(prefix="pytest-qt-fonts-")
+    atexit.register(directory.cleanup)
+    config = Path(directory.name) / "fonts.conf"
+    cache = Path(directory.name) / "cache"
+    config.write_text(
+        f"""<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir>{escape(str(fonts))}</dir>
+  <cachedir>{escape(str(cache))}</cachedir>
+  <match target="pattern">
+    <edit name="family" mode="assign_replace" binding="strong">
+      <string>DejaVu Sans</string>
+    </edit>
+  </match>
+  <match target="font">
+    <edit name="hinting" mode="assign"><bool>true</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintslight</const></edit>
+  </match>
+</fontconfig>
+""",
+        encoding="utf-8",
+    )
+    os.environ["FONTCONFIG_FILE"] = str(config)
+
+
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["QT_QPA_PLATFORMTHEME"] = "generic"
+if sys.platform == "linux":
+    _configure_test_fonts()
 
 _application: QApplication | None = None
 _poisoned_by: str | None = None

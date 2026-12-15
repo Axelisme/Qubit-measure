@@ -91,7 +91,10 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
   共用浴遷移後以 `00b9b8202` → `f93ee5bfc` 同 VM 重量。`period_table` 的 `first_evolve` CPU／牆鐘中位從 1.102／1.105 s 變為 1.190／1.199 s，末態差仍為 7.74e-7。A/A 最大差為 3.85%／3.97%。同 VM 最快的合格對手 `dop853` 為 2.406／2.430 s，固定 `shaped_sambe` 與走 `shaped_sambe` 的預設選路均較慢。
 - `floquet_period` 沿用 `feature_single_plateau_long`，單點 52 段恆幅 gate。
   該列補量（`fa3642a24`）比最快合格對手 `single_tone_rwa` 快 1.72×／1.72×。預設每次的 52 段全走 `single_tone_rwa`，固定 `floquet_period` 比它快 1.82×／1.82×。A/A 最大差為 4.99%／5.25%，`floquet_period` 末態差為 8.71e-7。
-  固定 `t6` 合格且更慢，`dyson` 未過 guard。
+  固定 `t6` 合格且更慢，`dyson` 未過 guard。以上是遷移前的歷史比較。
+  [B6 配對證據](b6-floquet-period-evidence.json)用 `15f1ba46a` → `cd997a1d3` 在同一台 Colab CPU High-RAM VM 重量。`first_evolve` 的 CPU／wall 中位為 0.04946／0.04949 → 0.05103／0.05103 s，末態最大元素差仍為 8.71e-7。候選比最快合格對手 `single_tone_rwa`（0.08949／0.08952 s）少 42.98%／43.00%，超過這兩族最大的 A/A 波動 6.08%／6.16%。
+  候選也勝過固定 `t6` 和 52 段都走 `single_tone_rwa` 的預設選路，仍保有此列優勢。`dyson` 兩版均有 52 段未過精度 guard，不列入比價。B2c 的固定族與預設都仍走 `floquet_period`，末態差由 5.686e-3 降到 4.669e-8。
+  其餘 21 列的預設選路與末態誤差都未變。`feature_single_slow_constant` 的 `slow_envelope` 原本就超標（2.966e-3），其餘 20 列均達標。這份證據不更新歷史 pin，也不涵蓋後續新增的雙音 `floquet` 優勢列。
 - `common_frame` 的預設庫列為 `feature_common_frame_same_port`。Integer 單點，在同一 charge port 播放兩個 32 ns 恆幅 0→1 tone。耦合為 0.50／0.05 MHz，失諧為 0／+50 MHz，兩個 shot 原點相位皆為零。
   該列補量（`7ee3e1074`）的 CPU／wall 中位為 0.0205／0.0205 s，比唯一合格對手 `dop853` 快 4.68×／4.68×。A/A 最大差為 11.90%／11.97%，末態差為 1.19e-5。
   預設也走 `common_frame`。`floquet` 超過單次 300 s 限時。
