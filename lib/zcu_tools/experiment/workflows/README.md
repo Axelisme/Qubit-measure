@@ -74,7 +74,7 @@ Driver 的驗證、限制與 I/O 錯誤照原 cause 傳播，沒有固定查詢�
 每個 operation 只呼叫一次。框架不丟棄合作停止的回傳值，也不自動重跑 callable。
 
 `Engine.cancel(run_id, selector, expected=None)` 回 CancelResult，不等待 cleanup。
-ScriptHost 的根 ack 表示它已設 token，重複請求回原 ack，active_path 固定為根路徑。Engine 的 owner ack 與 Host 的 ack 不同；Host 已 drain 而 owner 還未定終局時，Engine 仍可接受 Stop。
+[`ScriptHost`](../script_host.py) 在 lock 內設根 token 並記 ack，只排程喚醒，不等待 loop。重複請求回原 ack，active_path 固定為根路徑。Engine 不另加一輪 loop ack；Host 已 drain 而 owner 還未定終局時，Engine 仍可接受 Stop。
 直接呼叫 Engine 的宿主等 `Engine.execute` 返回；Measure 等 operation handle settle。取消的 ack 不代表作者 finally 與 executor 已 drain。
 Acquire 只停一次取得，schedule 停該段，iteration 跳過目前點，run 是 operation 的別名。
 這些子層取消後，core 回傳就交付 Completed，core 拋錯就原樣傳給作者。作者在量測間檢查 `iteration.cancelled`。
@@ -101,7 +101,7 @@ Commit 後改 record 不會改已提交資料。完整範例見 [workflow 教學
 成功 commit 先追加並 flush record_committed journal，再發布 in-memory records。
 Record.json 以同目錄 temporary 加 replace 寫入。此副本寫入失敗只記 log，已 flush 的 journal 仍是權威。
 信封包含 scope_path、name、commit_seq、目錄、UTC 時間、型別、encoded record、revisions 與 operations。
-Manifest 以同目錄 temporary 加 replace 更新，為每種 model 保存一次資訊用 JSON schema，不作 runtime validator。Run 的 software provenance 存在 manifest，並保留 `run_started.identity` 副本，不逐 operation 複製。
+[Manifest](artifacts.py) 以同目錄 temporary 加 replace 更新，為每種 model 保存一次資訊用 JSON schema，不作 runtime validator。Run 的 software provenance 存在 manifest，並保留 `run_started.identity` 副本，不逐 operation 複製。
 Encoder 將非有限值轉 null。只有作者 record/summary 序列化可降級 repr，必要 metadata 與 I/O failure 不降級。
 
 作者自行建立量測或圖形子目錄、保存 RunRecord、圖與其他原始檔，並在 record 記相對檔名。Engine 不維護這些檔案的清單。

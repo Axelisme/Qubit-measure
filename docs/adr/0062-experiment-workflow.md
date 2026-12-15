@@ -10,7 +10,7 @@ status: accepted
 
 框架以 `Scope.call` 提供一般 operation 能力，由 `CallContext` 傳入當次資源。獨立的 `experiment.run_core.run_core` 才把取數函式轉接到 core 的 `RunContext` 和 `RunRecord`。這樣 Engine 不必知道 core 的簽名，也不必從 Schedule、buffer 或停止位元猜測資料的完整度。Engine 記 operation facts，作者決定如何處理 core 的原例外。
 
-[Engine 的宣告、call 與 facts](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)說明資源缺失、回傳型別和 helper。Core 入口與前端分工見 [ADR-0069](0069-experiment-core-and-frontends.md)〈核心與前端〉。
+[Engine 的 operation 入口](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)說明資源缺失、回傳型別和 helper；[Facts 與讀取](../../lib/zcu_tools/experiment/workflows/README.md#facts-與讀取)定義 Engine 記什麼。Core 入口與前端分工見 [ADR-0069](0069-experiment-core-and-frontends.md)〈核心與前端〉。
 
 **依據。** 使用者 2026-10-31 裁定 operation 不吞例外，2026-11-01 裁定框架能力、core helper 與 workflow 作者各自負責的三層分工。
 
@@ -24,7 +24,7 @@ Workflow 不必用 Schedule。取數觀察留在取數日誌，不是 operation�
 
 ## 表單 input 與 Engine 普通值
 
-**規則。** Form 宿主保存 expression input，並用同一個宣告的轉接方式把 Start 和 Apply 的輸入轉成 native model。Engine 不處理 expression，只驗證並接受完整 tunables。它先記 journal 才發布新版本，相同值也不比對差異。作者下次讀取 `tun.current` 才看到新值，已捕捉的 cfg 不會隨之更動。Commit 記錄作者實際讀過的 revisions。這樣 Engine 只記 run 用過的值，不用維護第二份表單；也不能從 journal 還原 expression。
+**規則。** Form 宿主保存 expression input，並用同一個宣告的轉接方式把 Start 和 Apply 的輸入轉成 native model。Engine 不處理 expression，只驗證並接受完整 tunables。它先記 journal 才發布新版本，相同值也不比對差異。作者下次讀取 `tun.current` 才看到新值，已捕捉的 cfg 不會隨之更動。Journal 保留每次完整發布；commit 只記作者實際讀過的 revisions。Engine 不用維護第二份表單，也不能從 journal 還原 expression。
 
 宿主只在 Engine 發布成功後接受這次 input；失敗保留可修正的 draft。見 [Measure 的發布與接受接縫](../../lib/zcu_tools/gui/app/measure/services/workflow_tunables.py)及[完整 model、revision 與 journal 的提交契約](../../lib/zcu_tools/experiment/workflows/README.md#宣告與-live-tunables)。單次 experiment tab 的 Form 使用與放行另見 [ADR-0065〈Measure tab 的 input 與使用〉](0065-cfg-editing.md#measure-tab-的-input-與使用)。依形狀還原輸入見 [ADR-0079〈保存與還原〉](0079-form-field-transitions.md#保存與還原)；[Lab 的 draft 生命週期](../../zcu_lab/workflows/forms.md#draft-與來源生命週期)說明表單何時留在工作階段及何時重讀。
 
@@ -38,7 +38,7 @@ Workflow 不必用 Schedule。取數觀察留在取數日誌，不是 operation�
 
 Engine 接受顯式 Stop 或未帶序號與 expected 的根取消時，先在 owner 端寫 Stop journal 和 manifest 並記住決定，再送 `ScriptHost` 取消；不在 loop 的控制回呼內寫檔。Host 已 drain 但 Engine 尚未決定終局時，這項 Stop 仍可使 workflow 終局為 cancelled。Engine 把帶序號或 expected 的根請求與其他 scope 請求交給 Host 核對，不寫 Stop 意圖。根的 birth sequence 是 0，正整數序號不可能匹配；Measure 的根 selector 也受此限制。接受 Stop 不等於清理完成。順序、拒絕條件與失敗處理見 [Engine 的 Stop 契約](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)。
 
-共用 Ask、正常結束和顯式 scope 的契約見 [ADR-0095](0095-workflow-recipe-cooperation.md)〈通用契約只有 ask 與正常結束〉和〈顯式 Scope 與取消出口〉。[Measure workflow 宿主](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)說明 draft 與 run 的身分、宿主接線和呈現；[WorkflowController](../../lib/zcu_tools/gui/app/measure/services/workflow_run.py)說明 pending binding 何時才算接受。
+共用 Ask、正常結束和顯式 scope 的契約見 [ADR-0095](0095-workflow-recipe-cooperation.md)〈通用契約只有 ask 與正常結束〉和〈顯式 Scope 與取消出口〉。[Measure workflow 宿主](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)說明 draft 與 run 的身分、宿主接線和呈現；[WorkflowController](../../lib/zcu_tools/gui/app/measure/services/workflow_run.py)說明 pending binding 何時才算接受；[ADR-0067〈Workflow 嵌入 Measure〉](0067-gui-application.md#workflow-嵌入-measure)記宿主整合的裁定。
 
 **依據。** 使用者 2026-11-01 裁定 Stop 的 scope 分界與移除 Pause／Resume。Engine 先記 Stop 再通知 Host 的接線見 [Engine 的實作](../../lib/zcu_tools/experiment/workflows/execution.py)；這項接線的裁定者本文沒有記。
 
@@ -54,7 +54,7 @@ Workflow 的既有決策把終局後的背景讀回交給宿主，由 State owne
 
 **規則。** Engine 提供 `scope.dir`／`iteration.dir`，由 `env.iterations()` 按作者的迴圈逐趟建立 scope。作者挑選要存的資料與檔名，再以同步的 `scope.commit(record)` 把具名引用和結果摘要提交一次。Completed 只代表 operation 返回，不能證明資料完整、已保存或檔案仍在。作者選擇保存用的 completion。根取消時作者也可在 finally 提交已取得的成果。
 
-Engine 擁有 manifest、journal 和逐 scope 的 `record.json`。先 flush journal 才寫提交副本；副本失敗不撤回 point。整次 run 的 `summary.json` 不是這筆提交的副本。作者擁有 native 檔案與圖，框架不追蹤、清理或回滾它們，也不提供從已存成果跨程序續跑。分開保存兩類資料，讓框架不用解讀每種 workflow 的資料格式及中斷語意。[Record 與目錄](../../lib/zcu_tools/experiment/workflows/README.md#record-與目錄)記檔名、提交順序與 reader 的限制；[Lab 的保存](../../zcu_lab/workflows/definitions.md#native裝置與前端邊界)記 saver 如何使用 capture 與 completion。Native 正本與 metadata 的 owner 見 [ADR-0063〈保存目的與 owner〉](0063-persistence-ownership.md#保存目的與-owner)。
+Engine 擁有 manifest、journal 和逐 scope 的 `record.json`。先 flush journal 才寫提交副本；副本失敗不撤回 point。整次 run 的 `summary.json` 不是這筆提交的副本。作者擁有 native 檔案與圖，框架不追蹤、清理或回滾它們，也不提供從已存成果跨程序續跑。分開保存兩類資料，讓框架不用解讀每種 workflow 的資料格式及中斷語意。[Record 與目錄](../../lib/zcu_tools/experiment/workflows/README.md#record-與目錄)記檔名與提交順序，[Facts 與讀取](../../lib/zcu_tools/experiment/workflows/README.md#facts-與讀取)記 reader 的限制；[Lab 的保存](../../zcu_lab/workflows/definitions.md#native裝置與前端邊界)記 saver 如何使用 capture 與 completion。Native 正本與 metadata 的 owner 見 [ADR-0063〈保存目的與 owner〉](0063-persistence-ownership.md#保存目的與-owner)。
 
 **依據。** 使用者 2026-10-12 裁定框架給目錄，作者自行保存，不做框架層檔案發布保證；2026-11-01 確認 caller 明選 completion。
 
@@ -72,4 +72,4 @@ Engine 擁有 manifest、journal 和逐 scope 的 `record.json`。先 flush jour
 
 ## 依賴方向
 
-`.importlinter` 的 C8 禁止底層能力依賴上層實驗框架或前端，C9 禁止頂層 package 循環，C12 禁止 `datafile` 等穩定工具依賴 Program 或 Device 等有狀態模組，C16 禁止框架匯入使用者實驗。C18 禁止 workflow 執行依賴前端或 Qt；`workflow-science-no-frontends`、`workflow-export-science-no-frontends` 與 `trend-science-no-frontends` 禁止對應 Lab 科學程式依賴前端。宿主可注入能力，Engine 不反向依賴宿主。
+`.importlinter` 的 C8 禁止底層能力依賴上層實驗框架或前端，C9 禁止 `zcu_tools` 頂層兄弟套件形成循環，C12 禁止 `datafile` 等穩定工具依賴 Program 或 Device 等有狀態模組，C16 禁止框架匯入使用者實驗。C18 禁止 workflow 執行依賴前端或 Qt；`workflow-science-no-frontends`、`workflow-export-science-no-frontends` 與 `trend-science-no-frontends` 禁止對應 Lab 科學程式依賴前端。宿主可注入能力，Engine 不反向依賴宿主。
