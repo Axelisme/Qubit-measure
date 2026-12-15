@@ -81,7 +81,7 @@ def mux_sweep_spec[T: ConfigBase](
         tag=tag,
         result_builder=_sweep_result,
         result_validator=validate_mux_result,
-        # ADR-0069: New major: the mux sweep cfg dropped initial_delay.
+        # ADR-0063: New major: the mux sweep cfg dropped initial_delay.
         cfg_schema_version="5.0",
     )
 
@@ -123,7 +123,7 @@ def mux_rabi_spec[T: ConfigBase](
         tag=tag,
         result_builder=build,
         result_validator=validate,
-        # ADR-0069: New major: the mux Rabi cfgs dropped initial_delay.
+        # ADR-0063: New major: the mux Rabi cfgs dropped initial_delay.
         cfg_schema_version="5.0",
         labber_variables=("coordinates", "signals"),
     )

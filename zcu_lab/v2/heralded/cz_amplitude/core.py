@@ -250,7 +250,7 @@ class HeraldedCZAmplitudeExp(
 ):
     """Acquire and analyze the four measured CZ return branches."""
 
-    # ADR-0074: keep joint class counts, not per-shot IQ.
+    # ADR-0093: keep joint class counts, not per-shot IQ.
     AXES_SPEC: ClassVar[
         GroupedAxesSpec[HeraldedCZAmplitudeResult, HeraldedCZAmplitudeCfg]
     ] = GroupedAxesSpec(
@@ -282,7 +282,7 @@ class HeraldedCZAmplitudeExp(
         ),
         result_type=HeraldedCZAmplitudeResult,
         cfg_type=HeraldedCZAmplitudeCfg,
-        # ADR-0069: Replacing drive with gate requires a new cfg major.
+        # ADR-0063: Replacing drive with gate requires a new cfg major.
         cfg_schema_version="3.0",
         tag="heralded/cz_amplitude",
         result_builder=_restore_result,

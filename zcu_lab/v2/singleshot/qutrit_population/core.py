@@ -97,7 +97,7 @@ class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg
             z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
             result_type=QutritPopulationResult,
             cfg_type=QutritPopulationCfg,
-            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+            # ADR-0063: Removing persisted initial_delay requires a new cfg major.
             cfg_schema_version="4.0",
             tag="singleshot/qutrit_population",
         )

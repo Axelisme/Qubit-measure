@@ -171,7 +171,7 @@ def _restore(data: GroupedLoadData[GainCfg]) -> GainResult:
 
 
 class GainExp(Experiment[GainResult, GainCfg]):
-    # ADR-0069: preserve historical data axes and export only the mean IQ to Labber.
+    # ADR-0063: preserve historical data axes and export only the mean IQ to Labber.
     AXES_SPEC: ClassVar[GroupedAxesSpec[GainResult, GainCfg]] = GroupedAxesSpec(
         variables=(
             VariableSpec(

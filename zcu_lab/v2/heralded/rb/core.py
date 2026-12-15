@@ -666,7 +666,7 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
             ),
             result_type=RBHeraldedResult,
             cfg_type=RBHeraldedCfg,
-            # ADR-0069: Replacing drive and phase_pair with gate requires a new cfg major.
+            # ADR-0063: Replacing drive and phase_pair with gate requires a new cfg major.
             cfg_schema_version="6.0",
             tag="two_qubit/rb_heralded",
             result_builder=restore_result,

@@ -173,7 +173,7 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
     Options: ClassVar[type[T1AnalyzeOptions]] = T1AnalyzeOptions
 
     # times stored as seconds on disk -> scale=1e-6
-    # ADR-0069: preserve the original trace; shot moments are optional on load.
+    # ADR-0063: preserve the original trace; shot moments are optional on load.
     AXES_SPEC: ClassVar[GroupedAxesSpec[T1Result, T1Cfg]] = GroupedAxesSpec(
         variables=(
             VariableSpec(

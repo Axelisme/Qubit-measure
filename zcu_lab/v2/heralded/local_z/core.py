@@ -305,7 +305,7 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
             ),
             result_type=LocalZHeraldedResult,
             cfg_type=LocalZHeraldedCfg,
-            # ADR-0069: Replacing drive with gate requires a new cfg major.
+            # ADR-0063: Replacing drive with gate requires a new cfg major.
             cfg_schema_version="3.0",
             tag="heralded/local_z",
             result_builder=restore_result,

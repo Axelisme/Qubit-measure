@@ -86,6 +86,7 @@ class _RunInterrupts:
                 # Target the main thread to interrupt blocking POSIX C calls.
                 signal.pthread_kill(self._thread_id, signal.SIGINT)
             else:
+                # A blocking native call can delay delivery on this path.
                 _thread.interrupt_main()
 
     def __exit__(

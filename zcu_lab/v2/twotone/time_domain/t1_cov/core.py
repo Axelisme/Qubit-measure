@@ -140,7 +140,7 @@ class T1CovExp(Experiment[T1CovResult, T1CovCfg]):
     """
 
     Options: ClassVar[type[T1CovAnalyzeOptions]] = T1CovAnalyzeOptions
-    # ADR-0074: preserve the raw shot sums; grouped axes are inner-first.
+    # ADR-0093: preserve the raw shot sums; grouped axes are inner-first.
     AXES_SPEC: ClassVar[GroupedAxesSpec[T1CovResult, T1CovCfg]] = GroupedAxesSpec(
         variables=(
             VariableSpec(
