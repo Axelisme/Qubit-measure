@@ -23,7 +23,7 @@ basis:
 
 2026-11-21，使用者裁定分兩步改 FTF：先在每次 DC 投影後從腔場真空續演化，再讓同點、同層、同 DC 態共用一列，交給 ADC 的 `ProjectionChain`。逐點 floor 對低機率的來源態用 identity 列，不丟機率。這沿用 single／six 的 [Markov 先例](2026-11-17-projection-markov-chain-readout.md)，取代 FTF 保留場記憶、逐 outcome history 演化的做法。見 [ADR-0078〈Projective read 的 Markov chain 表示〉](../adr/0078-evolution-module-boundary.md)。
 
-Compact 直取由 designer 代裁，使用者未覆核。ADC 從同一次 flow draw 取得各事件的 occupancy，再編成邊際 bins。Counts 乘條件均值再求和，得到該事件的 noiseless total。共用 flow 保留 occupancy 造成的 totals 關聯，卻不能從 bins 還原逐發的 herald × terminal 狀態對。Raw／trace 沿同一發的 chain 取樣，不配回 compact bin。現行 [ADC 的 projection readout 與抽樣](../../lib/zcu_tools/simulate/adc/README.md#projection-readout-and-sampling)說明兩種取樣粒度；哪些 caller 需要完整 shots 見 [Integrated raw shots](../../lib/zcu_tools/simulate/adc/README.md#integrated-raw-shots)。Mask、分類和 reducer 仍讀實際抽到的單發 IQ，見 [ADR-0074〈Herald reset 與逐 shot 遮罩〉](../adr/0074-flat-readout-module.md)。
+Compact 直取由 designer 代裁，使用者未覆核。ADC 從同一次 flow draw 取得各事件的 occupancy，再編成邊際 bins。Counts 乘條件均值再求和，得到該事件的 noiseless total。共用 flow 保留 occupancy 造成的 totals 關聯，卻不能從 bins 還原逐發的 herald × terminal 狀態對。Raw／trace 沿同一發的 chain 取樣，不配回 compact bin。現行 [ADC 的 projection readout 與抽樣](../../lib/zcu_tools/simulate/adc/README.md#projection-readout-and-sampling)說明兩種取樣粒度；哪些 caller 需要完整 shots 見 [Raw sampling](../../lib/zcu_tools/simulate/adc/README.md#raw-sampling)。Mask、分類和 reducer 仍讀實際抽到的單發 IQ，見 [ADR-0074〈Herald reset 與逐 shot 遮罩〉](../adr/0074-flat-readout-module.md)。
 
 ## 問題
 
@@ -54,4 +54,4 @@ Compact 直取由 designer 代裁，使用者未覆核。ADC 從同一次 flow d
 
 ## 依據
 
-Frontmatter 分別記早期成因調查、凍結的遷移與參考候選，以及交付前的程式版本。原始工作檔未入庫；本文保留判讀所需的數字與限制。驗證時序的使用者裁決見[模擬器的時間門檻與驗證成本](2026-11-22-simulator-speed-first-verification.md)。
+Frontmatter 分別記早期成因調查、凍結的遷移與參考候選，以及交付前的程式版本。原始工作檔未入庫；本文保留判讀所需的數字與限制。這批適用的縮樣門檻與補驗時序見[當時的時間門檻與驗證成本](2026-11-22-simulator-speed-first-verification.md)；隔日另改以[逐點速度門檻](2026-11-23-simulator-speed-per-point.md)驗掃描。

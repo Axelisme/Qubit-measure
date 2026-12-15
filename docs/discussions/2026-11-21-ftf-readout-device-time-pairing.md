@@ -19,7 +19,7 @@ basis:
 
 ## 結論
 
-2026-11-21，使用者要求用 ADC 觀察窗的裝置時間配對，不移動 pulse 發射時間。ADC 與 planner 因而共用 `adc_to_device_time_ns(adc_time_ns, *, time_of_flight_ns)` 做 `t−τ` 換算，取樣格點、相位、trigger 順序與解調仍用 ADC 時間。這取代了[發射時間配對及在途守門](2026-11-21-ftf-legal-readout-timing.md)。
+2026-11-21，使用者要求用 ADC 觀察窗的裝置時間配對，不移動 pulse 發射時間。ADC 與 planner 因而共用 `adc_to_device_time_ns(adc_time_ns, *, time_of_flight_ns)` 做 `t−τ` 換算，取樣格點、相位、trigger 順序與解調仍用 ADC 時間。這取代了[發射時間配對及在途守門](2026-11-21-ftf-legal-readout-timing.md#怎麼避免假接線與漏訊號)。
 
 每個視窗分別與包含 ringdown 的 block interval `[start,next_start)` 判交集，最後相交的 block 是 owner；最後一個 block 延伸至 point 結束。每個視窗保留自己的交集集合。不同窗口共用一個事件時，脈衝成員另由 designer 代裁，見[同 owner 的脈衝聯集](2026-11-21-shared-owner-readout-membership.md)。沒有入射 pulse 的事件只回傳 receiver offset 與 noise。完全早於第一個 block 的視窗使用該 ADC 沒有 field grids 的既有事件，不新增 projection。既有事件 layout 無法表示時，planner 精確失敗，不移動 grid 或 projection。
 

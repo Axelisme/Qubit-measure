@@ -27,7 +27,7 @@ Designer 另外決定讓模擬 SoC 在 request 生命週期借用同一取消查
 
 QICK 0.2.436 的 decimated round 走 `start_tproc()`，只改 `start_readout()` 到不了它。舊 decimated 路徑只能中斷 pacing。SoC 已持有 pacing 查詢，將它同時傳入求解即可。把旗標放進 `AcquireRequest` 會把執行控制混進數值 request；複製 decimated round 會多一份必須隨 QICK 升版對照的流程。
 
-Backend 也可能在 caller 旗標未設時拋 `Cancelled`。只結束 round loop 會讓 QICK 對零個完成輪求平均，得到 NaN。沒有另加要傳遞和重置的停止狀態，也沒有要求 backend 等旗標為真才可拋錯。替 caller 呼叫 `AcquireCancelFlag.set()` 也不可行，因為它表示作者設定的資料停止條件已滿足。真 QICK 0.2.436 的公開 acquisition 測試涵蓋兩種模擬模式：首輪在旗標未設時拋 `Cancelled`，修前未報停止例外；修後兩種模擬模式都先清理，再對零輪拋例外，後續輪中斷只平均完成輪，caller 旗標不變，實機不改。現行兩種 decimated 入口和零輪契約見 [simulation README](../../lib/zcu_tools/program/v2/simulation/README.md)。
+Backend 也可能在 caller 旗標未設時拋 `Cancelled`。只結束 round loop 會讓 QICK 對零個完成輪求平均，得到 NaN。沒有另加要傳遞和重置的停止狀態，也沒有要求 backend 等旗標為真才可拋錯。替 caller 呼叫 `AcquireCancelFlag.set()` 也不可行，因為它表示作者設定的資料停止條件已滿足。真 QICK 0.2.436 的公開 acquisition 測試涵蓋兩種模擬模式：首輪在旗標未設時拋 `Cancelled`，修前未報停止例外；修後兩種模擬模式都先清理，再對零輪拋例外，後續輪中斷只平均完成輪，caller 旗標不變，實機不改。現行[模擬取消契約](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)另區別原生 QICK 和框架各自的 decimated 入口；這不是上文的 accumulated／decimated 模式之分。
 
 ## 只量到哪些區段
 
