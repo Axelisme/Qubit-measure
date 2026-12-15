@@ -65,21 +65,21 @@
 
 - 2026-11-20 [FTF cavity Stark 反轉：從報錯改成警告](2026-11-20-ftf-stark-inversion-warning.md)：警告與拒絕。相鄰態反轉後，微波驅動與 projective 讀出仍能按原模型算；使用者選警告模型超出適用範圍，不拒絕 Run。
 
-- 2026-11-19 [Evolution 輸出合法 density](2026-11-19-evolution-valid-density.md)：數值保證。短列積分可能使純態的最小特徵值變負，當時改由 Engine 在預算內修正輸出的 density。
+- 2026-11-19 [Evolution 輸出合法 density](2026-11-19-evolution-valid-density.md)：數值保證。短列積分曾使純態的最小特徵值變負，當時改由 Engine 在預算內修正交給讀出的 density，不改內部 prefix。
 
-- 2026-11-18 [Full-drive gate 的 CPU 競品估價](2026-11-18-gate-direct-duration-price.md)：價格重校。建多 tone gate 前改按列長度估直接 CPU 積分，DRAG lab 估價過低，未通過留出驗收，改列訓練，flat-top lab 留待驗收。
+- 2026-11-18 [Full-drive gate 比較直接 CPU 積分的估價](2026-11-18-gate-direct-duration-price.md)：價格重校。建多 tone gate 前改按列長度估直接 CPU 積分，DRAG lab 估價過低，未通過留出驗收，改列訓練，flat-top lab 留待驗收。
 
-- 2026-11-18 [成形脈衝的 fallback 共用與 prepare key 計數](2026-11-18-shaped-fallback-key-reuse.md)：重用與診斷。當時提前解析 guard 以共用備援 period table，保留 timeline 內的 Sambe 共用；同一 key 重建也另計一次。
+- 2026-11-18 [成形脈衝的 fallback 共用與 prepare key 計數](2026-11-18-shaped-fallback-key-reuse.md)：重用與診斷。當時提前解析 guard，讓不同 timeline 共用備援 period table，保留 timeline 內的 Sambe 共用；同一 key 重建也另計一次。
 
 - 2026-11-18 [移除 private replay](2026-11-18-remove-private-replay.md)：介面退役。FTF 與 single 不再維持逐位重算和舊 archive 入口，除錯改讀當次 capture。
 
-- 2026-11-18 [短 `dop853` row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md)：短列積分。當時在同一 family 加入 DP5(4)，按實際採用的積分法分開計數，合成精度矩陣不代替 FTF 實測。
+- 2026-11-18 [短 `dop853` row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md)：短列積分。當時讓符合條件的短列改用同一 family 的 DP5(4)，按實際採用的積分法分開計數，合成精度矩陣不代替 FTF 實測。
 
 - 2026-11-18 [`dop853` 的 OpenCL GPU backend](2026-11-18-ftf-gpu-dop853-backend.md)：執行後端。當時採可選 OpenCL 批次與 GUI 背景暖機，沒有合格裝置仍走原 CPU；綁裝置的重算後來由 [debug capture](2026-11-18-remove-private-replay.md)取代。
 
 - 2026-11-17 [Capture 的唯讀體檢與 typed metadata](2026-11-17-capture-inspection.md)：唯讀診斷。當時用 schema 擁有者的 reader 解 metadata，按檔名對回一次 acquire，指定的比對條件和實錄不符時只作標記，不重算。
 
-- 2026-11-17 [Capture 的發布與 acquire 關聯](2026-11-17-capture-publication.md)：發布邊界。當時由 acquire 結束後原子發布一次 manifest，以成功檔名關聯 telemetry，編譯失敗也可發布含零筆演化紀錄的 manifest。
+- 2026-11-17 [Capture 的發布與 acquire 關聯](2026-11-17-capture-publication.md)：發布邊界。當時由 acquire 結束後原子發布一次 manifest，以已發布的檔名關聯 telemetry，編譯失敗也可發布含零筆演化紀錄的 manifest。
 
 - 2026-11-17 [Engine capture 的逐輪選路事件](2026-11-17-engine-capture-events.md)：逐輪實錄。當時錄下 caller 延後選路、worker 接受或拒絕候選，以及共用 prefix 的代表執行，避免事後查詢冒充原路由。
 
@@ -95,7 +95,7 @@
 
 - 2026-11-18 [FTF 模擬的子空間約化：各做法的結果與結案](2026-11-18-ftf-subspace-reduction.md)：已部分接替。原案不在 Engine 約化、由使用者固定維度；[同日後案](2026-11-18-ftf-dynamic-dimension.md)改為上限與 FTF runtime pilot，Engine 不變。
 
-- 2026-11-18 [FTF 動態維度：以 `retained_levels` 為上限，用 pilot 選維度](2026-11-18-ftf-dynamic-dimension.md)：維度上限。當時 FTF 對合格 acquire 做一次上限 pilot，划算才驗算較小基底，未選中則照上限。
+- 2026-11-18 [FTF 動態維度：以 `retained_levels` 為上限，用 pilot 選維度](2026-11-18-ftf-dynamic-dimension.md)：維度上限。接替[手動固定維度](2026-11-18-ftf-subspace-reduction.md)，當時 FTF 對合格 acquire 做一次上限 pilot，划算才驗算較小基底，未選中則照上限。
 
 - 2026-11-17 [DOP853 profile 場景的單列選取與 producer 接線](2026-11-17-dop853-profile-scenario-routing.md)：場景接線。當時 profile owner 先選名稱再建單一 Input，新增宣告不改 Pareto 預設，也不自動準備場景或參考解。
 
