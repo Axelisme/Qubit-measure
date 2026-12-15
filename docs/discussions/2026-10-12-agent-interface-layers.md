@@ -28,7 +28,7 @@ basis:
 | L2 recipe | 少量輸入，其餘由 recipe 推導；recipe 選何時交接。 | 沒有對應層，LLM 傳全部參數。 |
 | L3 workflow／跨實驗分析 | Workflow 一次設定後跑多組實驗；fluxdep、dispersive 整合跨實驗資料。 | 每個 workflow 節點由一個 subagent 執行，跨實驗分析要臨時寫腳本。 |
 
-當時列出的共享狀態是工作點、library、ledger 和 `data.h5`，不靠模型轉述。Ledger 在這裡指事件紀錄；沒有另定由它驅動流程。查共享狀態的分工，見 [ADR-0075〈層與層之間以共享狀態交接〉](../adr/0075-agent-interface-layers.md#層與層之間以共享狀態交接)；後來的 ledger 與量測正本分界另見 [ADR-0063〈Ledger 只作紀錄〉](../adr/0063-persistence-ownership.md#ledger-只作紀錄)。QCA 則只有 workflow context 和 LLM 記憶。
+當時列出的共享狀態是工作點、library、ledger 和 `data.h5`，不靠模型轉述。Ledger 在這裡指事件紀錄；沒有另定由它驅動流程。查共享狀態的分工，見 [ADR-0075〈層與層之間以共享狀態交接〉](../adr/0075-agent-interface-layers.md#層與層之間以共享狀態交接)；後來的 ledger 與量測正本分界另見 [ADR-0091〈Ledger 只作紀錄〉](../adr/0091-records-ledger.md#ledger-只作紀錄)。QCA 則只有 workflow context 和 LLM 記憶。
 
 ## 討論中使用者的判斷與修正
 

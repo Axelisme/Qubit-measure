@@ -66,11 +66,11 @@ participants: [$qubit.resonator, Q3]
 spare: ""
 ```
 
-[AliasTable](#aliastable) 只允許 `$alias.field` 指向前列。名稱和 link segments 必須是 public identifiers。空字串、空清單都表示未綁定。非空清單的元素必須是非空名稱或 link。YAML mapping 保留列順序、原始 link、空字串與空清單；清單以 YAML list 保存，不塞進字串。`participants` 是慣例列，順序隨 Run snapshot、storage 和 acquired payload 保留。一般元件路徑只接受單一名稱。Alias 解析不把名稱換成 tone index，見 ADR-0063、ADR-0065。
+[AliasTable](#aliastable) 只允許 `$alias.field` 指向前列。名稱和 link segments 必須是 public identifiers。空字串、空清單都表示未綁定。非空清單的元素必須是非空名稱或 link。YAML mapping 保留列順序、原始 link、空字串與空清單；清單以 YAML list 保存，不塞進字串。`participants` 是慣例列，順序隨 Run snapshot、storage 和 acquired payload 保留。一般元件路徑只接受單一名稱。Alias 解析不把名稱換成 tone index，見 ADR-0081、ADR-0065。
 
 ### 元件與定義
 
-`zcu_tools.resources.entry.registry.component_registry` 是初始化為空的共用 [ComponentRegistry](#componentregistry)。`role_registry` 指向其 `roles`。組合根載入定義並顯式註冊 model、供元件編輯器使用的 `RoleSpec` 和[版本政策](#保存與版本)。重複 bootstrap 報錯。依賴方向見 ADR-0063、ADR-0072 及 import contracts。
+`zcu_tools.resources.entry.registry.component_registry` 是初始化為空的共用 [ComponentRegistry](#componentregistry)。`role_registry` 指向其 `roles`。組合根載入定義並顯式註冊 model、供元件編輯器使用的 `RoleSpec` 和[版本政策](#保存與版本)。重複 bootstrap 報錯。依賴方向見 ADR-0090、ADR-0072 及 import contracts。
 
 `zcu_tools.resources.entry.schema.ComponentSchema` 只要求字串 `kind`，不特判 `ext`、`wiring` 或 `module`。完整元件投影與寫入執行原 model 的必填、extra、defaults、validators 與 post-init。Leaf read 只驗所需祖先、欄位 annotation 和 field validators，包括 before，不跑 model validators。缺值沿欄位 default 或 default factory，同份文件重讀保持穩定。只在 model validator 內處理的舊欄位，須走明確 edit 或 upgrade。
 
@@ -232,13 +232,13 @@ ResultEntry 管理的 store 在使用、refresh、edit 時都拒絕遮蔽 view �
 
 其他讀取和追加持同一 resolved path 的 per-user runtime lock，見[檔案鎖](../README.md#檔案鎖)。首讀後以 verified byte offset 及 event ID 索引續讀尾段。前 4096 bytes、前次 offset 前末行、檔案身分改變、縮短或同尺寸 mtime 改變，會從頭驗證。Append-only 不保證偵測同 inode、頭尾不變而中段原地改寫兼增長。`ledger.reload()` 明確重驗並更新索引。事件結果互相隔離，附檔不快取。
 
-新事件寫 1.0，寫前完整驗證。既有歷史只驗安全追加所需的行、版本及 ID，不因無關舊 payload 壞 leaf 阻擋。無效新事件不改 bytes。讀 1.x 時 envelope 和 kind payload 忽略未知欄，包括舊 `cfg_summary`。歷史 `ImportPayload` 保留 `source_event_id`、`source_event_json`，不解讀 `source_entry_id`。`ledger.get(id)` 保留 raw event JSON 的原行。Index 不驗未用附件。實際讀附件時須是 canonical `records/<event-id>.json` 且實體路徑未逃出 records。附 record 的 append 先發布新附件再追加事件，不改 caller model 或既有附件。失敗可留孤兒附件或不完整尾行，不提供 crash recovery。缺 records 時讀不建，第一次 append 才建。
+新事件寫 1.0，寫前完整驗證。既有歷史只驗安全追加所需的行、版本及 ID，不因無關舊 payload 壞 leaf 阻擋。無效新事件不改 bytes。讀 1.x 時 envelope 和 kind payload 忽略未知欄，包括舊 `cfg_summary`。歷史 `ImportPayload` 保留 `source_event_id`、`source_event_json`，不解讀 `source_entry_id`。`ledger.get(id)` 保留 raw event JSON 的原行。歷史 `import` 只供讀取，沒有現行 producer。Index 不驗未用附件。實際讀附件時須是 canonical `records/<event-id>.json` 且實體路徑未逃出 records。附 record 的 append 先發布新附件再追加事件，不改 caller model 或既有附件。失敗可留孤兒附件或不完整尾行，不提供 crash recovery。缺 records 時讀不建，第一次 append 才建。
 
 ### LedgerEventContent
 
 `ledger.content(id)`、`ledger.contents()` 和 `ledger.read_contents_snapshot()` 回傳獨立的 `LedgerEventContent`，不讀附件。`value(path)` 只驗指定 annotation、field validators 和必要祖先，支援零起算序列索引。缺值沿同一份內容的穩定 default。`project()`、`ledger.events()`、`ledger.read_events_snapshot()` 和 `ledger.get(event_id).event` 全驗 payload 與跨欄位約束。實際使用的壞欄位指名 ledger 路徑、行或欄位。
 
-Measure 的 Results 瀏覽器從 native `data.h5` 的 metadata 讀取 run 身分與開始時間，不讀 ledger。
+Ledger 的讀取用途及和 Run 正本的分界見 [ADR-0091](../../../../docs/adr/0091-records-ledger.md#ledger-只作紀錄)。
 
 ### ResultEntry.record_analysis
 
@@ -278,7 +278,7 @@ Accepted 不要求前序事件或 run。Executor 先追加 accepted，再依資�
 
 ### SaveLayout
 
-`SaveLayout` 用 [exact paths](#result-entry-的身分)、caller stem、選填 point 與帶時區 `saved_at` 計算輸出，拒非法路徑段和 symlink 逃逸，不建立目錄或檔案，不替 stem 補前綴或 run ID。`run_path` 為 exact absolute run 目錄，完整 run ID 一律取 native metadata 或 ledger 證據，不從 stem 推論。每次保存選集用新 layout，保存流程由 caller 編排。
+`SaveLayout` 用 [exact paths](#result-entry-的身分)、caller stem、選填 point 與帶時區 `saved_at` 計算輸出，拒非法路徑段和 symlink 逃逸，不建立目錄或檔案，不替 stem 補前綴或 run ID。`run_path` 為 exact absolute run 目錄；不從 stem 推論 run ID，也不查 ledger；歷史身分取自 native metadata。每次保存選集用新 layout，保存流程由 caller 編排。
 
 `ArtifactKey` 用 section、artifact name、member kind 定位；figure 和 analysis 另帶 `member_name`。各名稱沿用安全路徑段規則，不解物理含義。圖名 `<section>_<name>_<member_name>` 保留 token 裡的底線與 percent。同 layout 的兩個不同 figure keys 算到同路徑，`ValueError` 列路徑與兩 key；同一 key 可重算。不自動改名。Analysis 只用安全的 `member_name` 作 pane 檔名，不用 section/name。同 pane 可跨 artifact 共用，按選集順序覆寫。Data 與 analysis 不做 figure 式衝突預檢或批次去重。
 
@@ -311,10 +311,10 @@ Accepted 不要求前序事件或 run。Executor 先追加 accepted，再依資�
 
 `zcu_tools.resources.document_store.DocumentStore` 以單檔做衝突檢查和 atomic replace。不同 leaf 可合併，同 leaf 衝突拒整筆。List 是整欄的衝突與通知單位。等長編輯按位置保留未改資料；resize 保留 typed base/draft 最長等值前綴，替換的後綴不沿用舊位置 future keys。框架不猜元素身分，不提供 entry 鎖或多檔交易。
 
-`zcu.parameter-container` 寫 `format_version: '2.0'`，值在 `components`，`metadata` 是 dotted path 到 opaque YAML mapping。Header、metadata I/O 和 value staging 見[共用欄位視圖](../README.md#point-欄位視圖)。Open/refresh/空 edit 不改磁碟。Library 讀取也不寫檔，略過無效 Spec，經 `LibrarySnapshot.invalid_entries` 回原因。Open 和 point 入口拒舊 major、錯 header 或 `provenance` 旁表，列路徑、讀到及期望版本，不轉換或雙讀。
+`zcu.parameter-container` 寫 `format_version: '2.0'`，值在 `components`，`metadata` 是 dotted path 到 opaque YAML mapping。Header、metadata I/O 和 value staging 見[共用欄位視圖](../README.md#point-欄位視圖)。Open/refresh/空 edit 不改磁碟。Library 讀取也不寫檔，略過無效 Spec，經 `LibrarySnapshot.invalid_entries` 回原因。參數文件的 global Open 和 point 入口拒舊 major、錯 header 或頂層 `provenance` 旁表，列路徑、讀到及期望版本，不轉換或雙讀。這不是 Library 的讀取契約。
 
 非空提交在最新 normalized tree 合併並全驗。Owner 使用實際 `model_dump` 的序列化差異回寫 raw YAML，保未改節點的引號、註解、順序，不藉轉換生成 metadata。較新 2.x minor 保留未知容器欄位與 metadata，不覆寫 model 的 extra 規則。完整投影和 edit 仍由原 model 驗證。`forbid` 拒未知欄位，`ignore` 不投影未知欄位，非空 commit 移除；`allow` 保留並公開。Lax load/refresh 保未用元件原樣。Leaf、完整元件、edit、strict refresh 各用[自己的驗證邊界](#元件與定義)，edit 和 strict refresh 全驗，失敗不提交值或 metadata。Serializer 若讓未知欄位的原位置不再是 mapping，或佔用該 key，直接報錯。
 
 Global、point 和 entry template 另用 `schema_version: N`，它不取代 `format_version`。Caller 以 `component_registry.configure_schema(ParameterSchemaPolicy(current_version, upgrade_command))` 設定政策，框架無預設。Read、refresh、commit 只接受目前版本。缺版或不同版會列來源、文件版與目前版，不改檔。Preview/Apply 指令以整個 entry 目錄為目標，template 則指向單檔。Apply 含 `--apply` 且先備份。Create 寫目前版，seed/clone 複製已驗來源版；[read_identity](#resultentry) 不解析 component schema。元件定義者掌管 defaults、validators 和舊寫法。優先新增有預設的 optional 欄位而不升版；結構變更才加純函式步驟。
 
-`entry_component_paths(entry_root)` 供離線升級列 global 與排序後的 point YAML。它不解析 schema、不要求 library。`zcu_tools.resources.parameter_upgrade` 擁有通用升級鏈、逐檔 dry-run、備份與 apply；lab 擁有版本、完整分類和步驟。不作 runtime 相容讀取，也不依賴可刪的 migrations。型別和 callback 見該模組 docstring。上位依據為 ADR-0063、ADR-0072；GUI 的檔案同步另見 ADR-0081。
+`entry_component_paths(entry_root)` 供離線升級列 global 與排序後的 point YAML。它不解析 schema、不要求 library。`zcu_tools.resources.parameter_upgrade` 擁有通用升級鏈、逐檔 dry-run、備份與 apply；lab 擁有版本、完整分類和步驟。不作 runtime 相容讀取，也不依賴可刪的 migrations。型別和 callback 見該模組 docstring。上位依據為 ADR-0090、ADR-0072；GUI 的檔案同步另見 ADR-0081。

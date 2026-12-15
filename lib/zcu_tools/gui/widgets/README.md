@@ -15,7 +15,7 @@ module-entry form and edits it in a Key/Value popup. Inspect and the writeback
 Edit dialog host it. The host passes the validated metadata to `show_entry` and
 supplies the commit callback; the block never writes the library itself. The
 host calls `close()` at teardown. ADR-0089 governs the entry-editor boundary;
-ADR-0063 defines module metadata.
+ADR-0090 defines module metadata.
 
 **Rule.** The block lists one `key = value` line per key, with values in YAML
 flow style and `desc` first. Read-only hosts keep the summary readable and

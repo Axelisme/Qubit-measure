@@ -35,4 +35,4 @@ Runtime 只接受目前版本，缺版或不同版本時列出來源、文件版
 
 未標版文件不能在 runtime 猜成 v1。只有明確 upgrade，且 lab 的完整舊格式分類確認後，runner 才視為 v1。Lab 目前為版本 3，保留完整分類與 v1→v2→v3 步驟，見 [歷史 v2](component-flux.md) 與 [現行 v3](component-flux-v3.md)。上面的 `schema_version: 1` 是引入版本欄位時的形狀，不是目前 runtime 版本。
 
-操作、輸出、備份還原與 callback 契約見 [參數文件升級](../parameter-upgrades.md)。跨模組邊界見 [ADR-0063](../adr/0063-persistence-ownership.md#component-文件版本與明確升級)。長期鏈不依賴可刪除的 migrations，舊 repo 匯入仍由 caller 直接產生目前版本。
+操作、輸出、備份還原與 callback 契約見 [參數文件升級](../parameter-upgrades.md)。跨模組邊界見 [ADR-0090](../adr/0090-working-document-validation.md#component-文件版本與明確升級)。長期鏈不依賴可刪除的 migrations，舊 repo 匯入仍由 caller 直接產生目前版本。

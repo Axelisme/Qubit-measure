@@ -135,7 +135,7 @@ Producer delivery 後，domain 可保留未 settle 的 operation，呼叫 `Opera
 
 `zcu_tools.gui.session.persistence.SingleFileCaretaker` 是 app-neutral、typed 的單檔保存器，codec 由 app 注入，schema、版本和觸發時機歸 app。它不依賴 Pydantic、Qt、cfg 或 app。預設使用 `zcu_tools.utils.cache.user_cache_root()/gui`，與 discovery 共用 user cache root。`ZCU_TOOLS_CACHE_DIR` 要非空絕對路徑，不符在建立 caretaker 時報 `ValueError`。顯式 `cache_dir` 直接使用，不讀 override。Platformdirs 與 temp fallback 見 [user cache](../../utils/README.md#user-cache-root)。
 
-JSON、UTF-8 或 codec 格式錯用 defaults 開啟，透過 `RestoreOutcome.load_error` 通知 host；不改寫或備份原檔，正常保存時機不變。讀取 I/O 失敗也用 defaults 和 error outcome，不當作格式錯誤。Provider 或其他 restore 故障照傳。Measure framework 只保存 `measure_layout_v1.json` 的視窗尺寸與左面板寬度，不保存、還原或遷移 SoC、device、entry／point、tabs／input。Controller 從 `ProjectSettingsService` 查已記住的左面板寬。Session preferences 只供本程序 Entry／SoC 預填，不代表已開 entry 或硬體。Workspace snapshot 和 FormInput reload 只在 RAM，不是持久 schema，見 ADR-0063、ADR-0064、ADR-0079。
+JSON、UTF-8 或 codec 格式錯，以及讀檔 I/O 失敗，都用 fresh defaults 開啟並透過 `RestoreOutcome.load_error` 通知 host；I/O 不冒充 decode 失敗。不改寫或備份原檔，正常保存時機不變。Provider 或其他 restore 故障照傳。Measure framework 只保存 `measure_layout_v1.json` 的視窗尺寸與左面板寬度，不保存、還原或遷移 SoC、device、entry／point、tabs／input。Controller 從 `ProjectSettingsService` 查已記住的左面板寬。Session preferences 只供本程序 Entry／SoC 預填，不代表已開 entry 或硬體。Workspace snapshot 和 FormInput reload 只在 RAM，不是持久 schema，見 ADR-0063、ADR-0064、ADR-0079。
 
 Session 只提供 live read/build，不選腳本或決定要保存的領域資料。框架預設腳本的位置見 [ADR-0064〈Measure 啟動腳本〉](../../../../docs/adr/0064-process-startup.md#measure-啟動腳本)，逐項還原見 [Measure 組裝](../app/measure/README.md#composition-root)。
 
