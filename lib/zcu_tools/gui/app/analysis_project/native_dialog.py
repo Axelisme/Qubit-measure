@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import NDArray
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -61,6 +62,7 @@ class NativeSpectrumDialog(LoadDataDialog):
         opening a preview; parent is the Qt owner, if any.
         """
         self._native_container: Container | None = None
+        self._labber_source: LabberData | None = None
         self._device_choices = choices
         self._source_error = ""
         super().__init__(experiments, parent, location=location)
@@ -108,6 +110,7 @@ class NativeSpectrumDialog(LoadDataDialog):
 
     def _read_source(self, filepath: str) -> None:
         self._native_container = None
+        self._labber_source = None
         self._source_error = ""
         self._device.setEnabled(False)
         for control in (self._variable, self._device_axis):
@@ -120,25 +123,42 @@ class NativeSpectrumDialog(LoadDataDialog):
                 self._source_error = str(error)
             else:
                 if isinstance(source, LabberData):
-                    self._preview_labber(source)
+                    self._labber_source = source
+                    self._preview_labber(source, transpose=self._transpose)
                 else:
                     self._populate_native(source)
         self._update_load_eligibility()
 
-    def _preview_labber(self, source: LabberData) -> None:
+    def _preview_labber(self, source: LabberData, *, transpose: bool) -> None:
         self._info.setText(
             "Labber · "
             + " · ".join(f"{axis.name} ({axis.unit or '—'})" for axis in source.axes)
         )
         try:
-            projected = project_labber_spectrum(source)
+            projected = project_labber_spectrum(source, transpose=transpose)
         except ValueError:
             self._preview_notice = "Not a 2D spectrum"
             return
-        self._raw = (projected.signals, source.axes[0].values, source.axes[1].values)
-        self._source_error = self._source_load_error(source)
+        device, frequency = source.axes[:2]
+        if transpose:
+            device, frequency = frequency, device
+        self._set_preview(
+            source,
+            np.asarray(device.values, dtype=np.float64),
+            np.asarray(frequency.values, dtype=np.float64),
+            projected.signals,
+            transpose=transpose,
+        )
         self._axis_button.setEnabled(True)
         self._device.setEnabled(True)
+
+    def _on_axes_changed(self) -> None:
+        if self._labber_source is not None:
+            self._preview_labber(
+                self._labber_source, transpose=self._axis_button.isChecked()
+            )
+            self._update_load_eligibility()
+        super()._on_axes_changed()
 
     def _populate_native(self, source: Container) -> None:
         for control in (self._variable, self._device_axis, self._device):
@@ -200,10 +220,49 @@ class NativeSpectrumDialog(LoadDataDialog):
             except ValueError as error:
                 self._source_error = str(error)
             else:
-                self._raw = (spectrum.signals, spectrum.dev_values, spectrum.freqs_mhz)
-                self._source_error = self._source_load_error(source)
+                self._set_preview(
+                    source, spectrum.dev_values, spectrum.freqs_mhz, spectrum.signals
+                )
         self._update_load_eligibility()
         self._render_preview()
+
+    def _set_preview(
+        self,
+        source: Container | LabberData,
+        dev_values: NDArray[np.float64],
+        freqs: NDArray[np.float64],
+        signals: NDArray[np.complex128],
+        *,
+        transpose: bool = False,
+    ) -> None:
+        try:
+            dev_values, freqs, signals = self._prepare_preview(
+                dev_values, freqs, signals
+            )
+        except ValueError as error:
+            self._raw = None
+            self._source_error = str(error)
+            return
+        # The base renderer applies the display transpose to this stored grid.
+        self._raw = (
+            (signals.T, freqs, dev_values)
+            if transpose
+            else (signals, dev_values, freqs)
+        )
+        self._source_error = self._source_load_error(source)
+
+    def _prepare_preview(
+        self,
+        dev_values: NDArray[np.float64],
+        freqs: NDArray[np.float64],
+        signals: NDArray[np.complex128],
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.complex128]]:
+        """Adapt the selected device-major grid for display, preserving axis units.
+
+        Raise ValueError to clear the preview, show the reason and disable OK.
+        The default displays the grid unchanged.
+        """
+        return dev_values, freqs, signals
 
     def _source_load_error(self, _source: Container | LabberData) -> str:
         """Return a subclass-specific load restriction after successful projection."""

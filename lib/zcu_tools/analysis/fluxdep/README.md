@@ -14,6 +14,7 @@ Follow the linked functions to their docstrings for accepted inputs, error cases
 
 ```python
 from zcu_tools.analysis.fluxdep.native import project_labber_spectrum, project_native_spectrum
+from zcu_tools.analysis.spectrum import drop_nan_traces, format_rawdata
 from zcu_tools.datafile import Container, read_spectrum_source
 
 source = read_spectrum_source(path)
@@ -22,19 +23,19 @@ native = (
     if isinstance(source, Container)
     else project_labber_spectrum(source)
 )
+formatted = format_rawdata(native.dev_values, native.freqs_mhz * 1e6, native.signals)
+dev_values, freqs_ghz, signals = drop_nan_traces(*formatted)
 ```
+
+[`analysis.spectrum.format_rawdata`](../spectrum.py) orders both axes and converts Hz to GHz. [`drop_nan_traces`](../spectrum.py) removes every device trace containing a NaN, wherever it appears. It raises `ValueError` if fewer than two traces remain or any retained value is infinite. After removing a middle trace, the detector treats the two surviving traces on either side as neighbors.
 
 ### J2: Align the half- and integer-flux lines
 
-[`analyze_flux_pick`](#alignment-and-point-pickers) takes `FluxPickInputs` and `FluxPickState` and returns `FluxPickAnalysis`. Supply confirmed `half` and `integer` positions as floats in native device units. The picker takes GHz, so convert the projected MHz coordinates via [`analysis.spectrum.format_rawdata`](../spectrum.py), whose input frequencies are in Hz.
+[`analyze_flux_pick`](#alignment-and-point-pickers) takes `FluxPickInputs` and `FluxPickState` and returns `FluxPickAnalysis`. Supply confirmed `half` and `integer` positions as floats in native device units.
 
 ```python
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs, FluxPickState, analyze_flux_pick
-from zcu_tools.analysis.spectrum import format_rawdata
 
-dev_values, freqs_ghz, signals = format_rawdata(
-    native.dev_values, native.freqs_mhz * 1e6, native.signals
-)
 inputs = FluxPickInputs(signals, dev_values, freqs_ghz)
 line_state = FluxPickState(flux_half=half, flux_int=integer)
 alignment = analyze_flux_pick(inputs, line_state)

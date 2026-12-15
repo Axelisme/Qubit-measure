@@ -8,6 +8,7 @@ from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
 
+import numpy as np
 import pytest
 from qtpy.QtCore import Qt
 from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
@@ -111,6 +112,83 @@ def test_preview_axis_labels_follow_transpose_and_restore(
     request = dialog.result_request()
     assert request is not None
     assert request.transpose_axes is final_transposed
+
+
+@pytest.mark.parametrize("layout", ["native", "labber"])
+def test_preview_keeps_only_measured_traces(
+    dialog, write_spectrum, tmp_path: Path, layout, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    evidence = Path(os.environ.get("FLUXDEP_NAN_EVIDENCE", str(tmp_path)))
+    source = write_spectrum(
+        "early-stop",
+        np.array([[1j, 2j], [3j, 4j], [10j, np.nan], [np.nan, np.nan]]),
+        layout,
+    )
+    invalid = write_spectrum("all-nan", np.full((4, 2), np.nan, dtype=complex), layout)
+    dialog.show()
+    driver = ComponentDriver(dialog)
+    driver.resize_window(1100, 700)
+    driver.screenshot(evidence / f"{layout}-initial.png")
+
+    driver.choose_file(
+        "File…",
+        source.relative_to(tmp_path),
+        chooser_title="Load spectrum",
+        evidence=evidence / f"{layout}-chooser.png",
+    )
+    driver.screenshot(evidence / f"{layout}-trimmed.png")
+    assert driver.observe("OK").enabled
+    assert driver.plots().axes[0].xlim == pytest.approx((0.0, 1.0))
+    assert driver.plots().axes[0].image_limits == ((1.0, 4.0),)
+
+    driver.choose_file(
+        "File…",
+        invalid.relative_to(tmp_path),
+        chooser_title="Load spectrum",
+        evidence=evidence / f"{layout}-invalid-chooser.png",
+    )
+    driver.screenshot(evidence / f"{layout}-rejected.png")
+    assert not driver.observe("OK").enabled
+    error = driver.observe(object_name="native_input_error")
+    assert error.visible and "No traces remain" in error.text
+
+
+def test_swapped_labber_preview_validates_the_selected_trace_axis(
+    dialog, write_spectrum, tmp_path: Path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    evidence = Path(os.environ.get("FLUXDEP_NAN_EVIDENCE", str(tmp_path)))
+    source = write_spectrum(
+        "swapped", np.array([[1j, 2j], [3j, 4j], [np.nan, np.nan]]), "swapped-labber"
+    )
+    dialog.show()
+    driver = ComponentDriver(dialog)
+    driver.resize_window(1100, 700)
+    driver.screenshot(evidence / "swapped-initial.png")
+    driver.choose_file(
+        "File…",
+        source.relative_to(tmp_path),
+        chooser_title="Load spectrum",
+        evidence=evidence / "swapped-chooser.png",
+    )
+    driver.screenshot(evidence / "swapped-rejected.png")
+    assert not driver.observe("OK").enabled
+    assert driver.observe("Axis: X=Flux, Y=Frequency").enabled
+
+    driver.click("Axis: X=Flux, Y=Frequency")
+    driver.screenshot(evidence / "swapped-trimmed.png")
+    assert driver.observe("OK").enabled
+    axes = driver.plots().axes[0]
+    assert axes.xlim == pytest.approx((0.0, 1.0))
+    assert axes.ylim == pytest.approx((4e9, 5e9))
+    assert axes.image_limits == ((1.0, 4.0),)
+
+    driver.click("Axis: X=Frequency, Y=Flux")
+    driver.screenshot(evidence / "swapped-back-to-rejected.png")
+    assert not driver.observe("OK").enabled
+    error = driver.observe(object_name="native_input_error")
+    assert error.visible and "No traces remain" in error.text
 
 
 @pytest.fixture

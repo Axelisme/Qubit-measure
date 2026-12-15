@@ -5,11 +5,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import NamedTuple
 
+import numpy as np
 from matplotlib.axes import Axes
+from numpy.typing import NDArray
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from zcu_tools.analysis.fluxdep.line_picker import HALF_FLUX_COLOR, INTEGER_FLUX_COLOR
+from zcu_tools.analysis.spectrum import drop_nan_traces
 from zcu_tools.gui.app.analysis_project import spectrum_display_name
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.analysis_project.native_dialog import (
@@ -93,6 +96,14 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
         if experiment is not None and self.is_native_source:
             spec_type = self._experiment_types.get(experiment, spec_type)
         self._type.setCurrentText(spec_type)
+
+    def _prepare_preview(
+        self,
+        dev_values: NDArray[np.float64],
+        freqs: NDArray[np.float64],
+        signals: NDArray[np.complex128],
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.complex128]]:
+        return drop_nan_traces(dev_values, freqs, signals)
 
     def _draw_preview_overlay(self, ax: Axes) -> None:
         """Draw the chosen inherit source's half/integer lines, as its picker does.
