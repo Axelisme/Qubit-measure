@@ -104,7 +104,7 @@ Native `data.h5` 保存實驗的全部 Data Variables 與 cfg／metadata，Labbe
 
 ## 相關 ADR
 
-- [ADR-0063](../adr/0063-persistence-ownership.md) 區分 entry、實驗資料、record history 與 ledger 的保存權威，以及離線遷移邊界。
+- [ADR-0063](../adr/0063-persistence-ownership.md) 定義 entry 與 Run 資料保存；[ADR-0091](../adr/0091-records-ledger.md) 區分 record 和 ledger；[ADR-0090](../adr/0090-working-document-validation.md#失敗路徑與遷移邊界) 定義離線遷移邊界。
 - [ADR-0080](../adr/0080-datafile-generic-container.md) 定義現行 native Container 3 的表示法與 major 版本辨識。
 - [ADR-0072](../adr/0072-module-boundaries.md) 將離線遷移程式隔離於根 migrations，不接入 runtime。
 

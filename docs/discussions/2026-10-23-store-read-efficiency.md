@@ -20,7 +20,7 @@ basis:
 
 使用者問「怎麼在架構上或慣例上根本解決這種效率問題」，於 2026-10-23 對 store 層改善、寫入與測試慣例、延遲 warning 及本篇討論快照回覆「認同」。當時決定保留已裁定的 writeback 分組提交方案，再減少 store 層對已讀內容的重複 parse 與驗證，不把 I/O 搬離 owner thread。分組提交後來由 base 02 實作，收集至 `fbd681a42dfa1f8e8d7bde31156841445cd50718`。
 
-寫入邊界由 [ADR-0063](../adr/0063-persistence-ownership.md#資料表示與完整性) 擁有。一次使用者動作對每份文件提交一筆交易，owner API 接受該文件的一組變更，單項是長度 1 的批次。這不提供跨文件 rollback，也不改既有成功前綴與錯誤契約。
+寫入邊界由 [ADR-0090](../adr/0090-working-document-validation.md#資料表示與完整性) 擁有。一次使用者動作對每份文件提交一筆交易，owner API 接受該文件的一組變更，單項是長度 1 的批次。這不提供跨文件 rollback，也不改既有成功前綴與錯誤契約。
 
 效率回歸由 [tests/README](../../tests/README.md#測試成本) 的工作量測試保護。現場延遲另由 [共用 remote dispatcher](../../lib/zcu_tools/gui/remote/control_service.py) 記錄。Owner handler 執行超過 500 ms 時，不論成功或拋錯，都向 GUI log 記一行含 method 與毫秒耗時的 warning。計時只含 handler 呼叫，不含 owner 排隊、權限檢查與回覆處理；off-main handler 不在此 warning 範圍內，既有 10 s request timeout 不變。
 
@@ -45,7 +45,7 @@ basis:
 
 文件快取以內容是否相同為依據。讀取先 stat 並對完整 bytes 計算 hash；不同則重新驗證與清理。Library bytes 相同時，不重 parse YAML、不重跑 Pydantic、cleanup 或完整 validate，但不能直接沿用快照。Library owner 先檢查快照內全部 provenance source，以 ledger event 索引查事件存在性，再對 attachment 做 stat。這只查依賴存在，不重驗未變 library 或附檔內容。
 
-後續細化保留了當次讀取就偵測附檔缺失的行為。全部依賴存在才重用已驗證快照；任一依賴缺失就進完整驗證、清理、備份與錯誤傳遞路徑。不存在的本地事件仍使所屬 root 移除，attachment 缺失仍在當次讀取立即失敗，不等 YAML 改變。[DocumentStore](../../lib/zcu_tools/resources/document_store.py) 的 lock 範圍不變，完整失敗契約由 ADR-0063 擁有。
+後續細化保留了當次讀取就偵測附檔缺失的行為。全部依賴存在才重用已驗證快照；任一依賴缺失就進完整驗證、清理、備份與錯誤傳遞路徑。不存在的本地事件仍使所屬 root 移除，attachment 缺失仍在當次讀取立即失敗，不等 YAML 改變。[DocumentStore](../../lib/zcu_tools/resources/document_store.py) 的 lock 範圍不變；這段記當時的清理政策。
 
 ## 被否決的選項與理由
 
@@ -64,7 +64,7 @@ basis:
 
 ## 依據
 
-- [ADR-0063](../adr/0063-persistence-ownership.md) 定義 ledger 讀取、文件交易、library 清理與失敗邊界。
+- [ADR-0090](../adr/0090-working-document-validation.md) 定義文件驗證及升級；[ADR-0081](../adr/0081-point-data-disk-sync.md) 定義單檔提交；[ADR-0091](../adr/0091-records-ledger.md) 定義 ledger 的用途。
 - [ADR-0067](../adr/0067-gui-application.md) 與 [ADR-0068](../adr/0068-remote-transport.md) 定義單 owner 排程與 remote 責任。
 - [Library store](../../lib/zcu_tools/resources/context/library_store.py)、[RecordsLedger](../../lib/zcu_tools/resources/entry/ledger.py) 與 [DocumentStore](../../lib/zcu_tools/resources/document_store.py) 是當時調查的 store 接縫。
 - [測試慣例](../../tests/README.md) 區分工作量回歸與離線耗時量測。

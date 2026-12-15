@@ -12,7 +12,7 @@ Composition root 將 planner 注入 Run、Load、Analyze 與 PostAnalyze。
 正常 Load 完成後立即顯示預覽，分析後也顯示。
 Metadata 缺 native schema 必填 key 時沒有預覽。
 `pane_commit` 只隔離歷史欄位讀取的 `MetadataFieldError`，讓 Load 保留原始壞內容。
-其他計畫錯誤照常傳出。Save 在任何輸出前完整驗證 native schema 與 experiment tag，寫檔保留 metadata 的全部 key。
+其他計畫錯誤照常傳出。Save 在任何輸出前完整驗證 native metadata 並保留全部 key；只有 native 資料 writer 另核對 experiment tag，analysis-only 保存不核對。
 
 `ArtifactTracker` 保存 declarations 與最新 report 的輸出狀態。
 預覽是 reserved outputs，不表示已保存。

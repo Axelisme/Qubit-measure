@@ -60,7 +60,7 @@ data = repository.load("my_pulse")
 `publish_batch` 不覆寫。Time、I、Q 逐值相同時回 `existing`，保留原 bytes 與 recipe；缺席的 Q 與全零 Q 等價。
 同 key 樣本不同時，`publish_batch` 在回傳 iterator 前拋 `ArbWaveformError`，不寫任何資產檔。
 新檔先寫同目錄的暫存檔，再原子建立目的檔名。若檔名在檢查後被占用，發布失敗且不覆寫。
-I/O 失敗時保留已發布的前綴，不重試或 rollback，見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md#失敗路徑與遷移邊界)。
+I/O 失敗時保留已發布的前綴，不重試或 rollback，見 [ADR-0008](../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 
 Formula 寫入方法 `create_from_formula`／`update_formula` 完成寫入後返回 `None`。
 需要 metadata 時，caller 另呼叫 `inspect`；讀取失敗時已完成的寫入仍保留。

@@ -1,7 +1,7 @@
 ---
 date: 2026-11-17
 status: superseded
-superseded_by: ../adr/0063-persistence-ownership.md#global-與-point-alias-表
+superseded_by: ../adr/0081-point-data-disk-sync.md#global-與-point-alias-表
 related:
   - 2026-11-17-global-point-parameter-types-and-document-set.md
   - ../adr/0063-persistence-ownership.md

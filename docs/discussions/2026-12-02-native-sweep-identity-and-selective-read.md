@@ -34,4 +34,4 @@ basis:
 
 ## 依據
 
-遵循 [ADR-0063](../adr/0063-persistence-ownership.md#資料容器的讀取契約) 的按需讀取，以及 [ADR-0072](../adr/0072-module-boundaries.md#使用者空間的依賴原則) 的離線依賴方向。沿用[舊 Zigzag gain 離線另存](2026-12-02-zigzag-gain-offline-cutover.md)的三層辨識和不覆寫規則。本次審查使用合成的錯誤 JSON、屬性物件和 HDF5 連結重現問題，原始工作檔未入庫。
+遵循 [ADR-0090](../adr/0090-working-document-validation.md#資料容器的讀取契約) 的按需讀取，以及 [ADR-0072](../adr/0072-module-boundaries.md#使用者空間的依賴原則) 的離線依賴方向。沿用[舊 Zigzag gain 離線另存](2026-12-02-zigzag-gain-offline-cutover.md)的三層辨識和不覆寫規則。本次審查使用合成的錯誤 JSON、屬性物件和 HDF5 連結重現問題，原始工作檔未入庫。

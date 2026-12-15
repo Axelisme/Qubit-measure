@@ -70,15 +70,13 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 ## Persistence
 
-原則：同一種資料不因屬於 global 或 point 分成兩套型別或方法，選檔用 `point: str | None`（None 是 global），見 [ADR-0063](0063-persistence-ownership.md#同一種資料不因-global-或-point-分兩套)。
-
-原則：程式只追加 ledger 事件，不讀 ledger 來決定行為、顯示或回傳，見 [ADR-0063](0063-persistence-ownership.md#ledger-只作紀錄)。
-
-- [0063 — Persistence 保存權威與資料契約](0063-persistence-ownership.md)：保存權威、Container 讀寫、Run metadata、[Run 時固定值](0063-persistence-ownership.md#run-時固定值)、[module metadata](0063-persistence-ownership.md#module-metadata)、library 與 component 升級邊界。
-- [0080 — datafile 通用容器格式與獨立介面](0080-datafile-generic-container.md)：只接受 Container major 3；提供單一 Variable 的選讀與無 I/O 結構檢查。
-- [0081 — Global 與 point 資料以磁碟為真相](0081-point-data-disk-sync.md)：Global／point 以磁碟為真相、write-through、watcher 與 revision 樂觀鎖。
-- [0087 — 資料同步自己偵測變動](0087-data-sync-change-detection.md)：`sync_data.py bisync` 自己比對 LabData 與 Google Drive 的變動，改名依 ID 在對側只做一次，rclone 只傳內容。
-- [0082 — Component flux frame 與明確升級](0082-component-flux-frame.md)：Component offset／signed periods、flux_dev 與明確 v1→v2→v3 升級鏈。
+- [0063 — Run 歷史資料的身分、快照與保存](0063-persistence-ownership.md)：Native 正本、歷史 capture、重存目的地、實驗的 Load 與 cfg 版本。
+- [0080 — datafile 通用容器](0080-datafile-generic-container.md)：獨立於實驗語意的容器、版本與選讀入口。
+- [0081 — Global 與 point 工作文件的磁碟同步](0081-point-data-disk-sync.md)：共用文件組、alias 表、單檔提交及重載。
+- [0082 — Component flux frame](0082-component-flux-frame.md)：Offset 與 signed periods、量測寫回和 app 匯出的分工、歷史 frame。
+- [0087 — 資料同步自行偵測變更](0087-data-sync-change-detection.md)：`sync_data.py bisync` 判斷變更、在對側移動資料夾，rclone 只傳內容。
+- [0090 — 工作文件內容的驗證與明確升級](0090-working-document-validation.md)：Component 與 module 的驗證歸屬、按需投影和顯式版本轉換。
+- [0091 — Ledger 只記已發生的事實](0091-records-ledger.md)：事件與除錯紀錄分開，程式不以 ledger 決定行為。
 
 ## Experiment runtime / Readout / Workflows
 

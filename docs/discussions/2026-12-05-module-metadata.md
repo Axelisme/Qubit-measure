@@ -85,7 +85,7 @@ Metadata 不變更 Library 容器或實驗的 `cfg_schema_version`。本討論�
 
 ## 依據
 
-- **遵循 [ADR-0063](../adr/0063-persistence-ownership.md#資料表示與完整性)。** Library 不存 provenance，Run 的 [ParameterSnapshot](../adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)仍保留持久 Specs。Module 的量測摘要不是來源記錄。讓 cfg 也帶這份摘要，是為了直接讀取當時用的設定。
+- **遵循 [ADR-0090](../adr/0090-working-document-validation.md#資料表示與完整性)。** Library 不存 provenance，Run 的 [ParameterSnapshot](../adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)仍保留持久 Specs。Module 的量測摘要不是來源記錄。讓 cfg 也帶這份摘要，是為了直接讀取當時用的設定。
 - **使用者推翻 [ADR-0065](../adr/0065-cfg-editing.md#共用機制與領域-owner) 的原規則。** 舊規則讓生成器略過 `desc`，提交時也不保留。使用者選擇把描述改存 `metadata.desc`，由條目編輯器保留，生成器仍不把它當成執行參數。
 - **區別 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本)。** 移除實驗自己的 cfg 欄位要升 major。這次移除的是共用、只給人看的 module 欄位。Native Load 忽略未知欄位，故不升版；使用者在 2026-12-05 確認。
 - **遵循 [ADR-0072](../adr/0072-module-boundaries.md#共享核心-core-與-cfg_model) 的容器版號規則。** 改的是 Spec 欄位，Library header 和容器沒改。

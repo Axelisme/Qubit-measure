@@ -22,4 +22,4 @@ Clone 複製 point 參數、opaque metadata、合法 library Specs 與來源 poi
 
 ## 原因與依據
 
-使用者於 2026-10-28 說明：「我其實沒有要知道來源的需求，這功能純屬於錦上添花」「來源我一直以為只是metadata，沒想要解析」。模組來源不再限制移植後參數的使用，也不再觸發讀取時刪資料。決策見 [ADR-0063](../adr/0063-persistence-ownership.md#資料表示與完整性) 與 [ADR-0067](../adr/0067-gui-application.md#session狀態與協作)。
+使用者於 2026-10-28 說明：「我其實沒有要知道來源的需求，這功能純屬於錦上添花」「來源我一直以為只是metadata，沒想要解析」。模組來源不再限制移植後參數的使用，也不再觸發讀取時刪資料。決策見 [ADR-0090](../adr/0090-working-document-validation.md#資料表示與完整性) 與 [ADR-0067](../adr/0067-gui-application.md#session狀態與協作)。
