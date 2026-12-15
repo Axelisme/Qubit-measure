@@ -307,10 +307,16 @@ def test_production_background_delivery_and_gui_edits_publish_same_session(
     assert (entry.flux_half, entry.flux_int) == (aligned.flux_half, aligned.flux_int)
     driver.click("Undo")
     restored = ctrl.state.get_spectrum(name)
-    assert (restored.flux_half, restored.flux_int) == (initial.flux_half, initial.flux_int)
+    assert (restored.flux_half, restored.flux_int) == (
+        initial.flux_half,
+        initial.flux_int,
+    )
 
     driver.click("Swap Lines")
     swapped = ctrl.state.get_spectrum(name)
-    assert (swapped.flux_half, swapped.flux_int) == (initial.flux_int, initial.flux_half)
+    assert (swapped.flux_half, swapped.flux_int) == (
+        initial.flux_int,
+        initial.flux_half,
+    )
     assert ctrl.interactive.current_line_pick() is context
     driver.screenshot(tmp_path / "01-published-alignment.png")

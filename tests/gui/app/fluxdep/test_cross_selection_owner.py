@@ -143,7 +143,9 @@ def test_removal_forgets_the_region_and_undo_before_same_name_reload(
 
     ctrl.remove_spectrum("b")
     assert ctrl.state.version.get(SELECTION_VERSION_KEY) == version
-    np.testing.assert_array_equal(ctrl.state.get_spectrum("a").region_mask, remaining_region)
+    np.testing.assert_array_equal(
+        ctrl.state.get_spectrum("a").region_mask, remaining_region
+    )
     ctrl.state.put_spectrum(original)
 
     assert ctrl.interactive.current_cross_selection() is context

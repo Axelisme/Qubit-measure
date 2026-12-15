@@ -372,6 +372,7 @@ class FluxDepInteractiveOwner:
                 ),
             ]
         elif isinstance(context, OneTonePickContext):
+
             def onetone_committed() -> None:
                 self._publish_onetone(context)
                 self._updated(active)
