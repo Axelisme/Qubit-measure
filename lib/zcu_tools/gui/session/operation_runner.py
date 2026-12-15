@@ -82,20 +82,12 @@ class OperationInfrastructure:
 class ExclusionRequest:
     """What hardware exclusion lease this operation needs.
 
-    ``kind`` is the OperationKind wire string; ``owner_id`` is the human-
-    readable owner label (tab_id / device_name) written to the gate; optional
-    ``resource_id`` scopes the conflict check to a specific resource (device ops
-    use the device name so different devices can operate concurrently).
+    ``resource_id`` scopes the conflict check (device operations use a device
+    name; global operations leave it None). Kind, owner and display note come
+    from the operation spec, not from the exclusion request.
     """
 
-    kind: str
-    owner_id: str
-    note: str
     resource_id: str | None = None
-
-    def __post_init__(self) -> None:
-        if not self.note.strip():
-            raise ValueError("exclusion note must not be blank")
 
 
 @dataclass(frozen=True)
@@ -165,10 +157,12 @@ class OperationSpec:
     own scope — the runner never inspects those.
 
     Fields:
-    - ``exclusion``: hardware exclusion parameters, or ``None`` for analyze ops
-      (no exclusion facet, ADR-0066).
-    - ``owner_id``: progress-container owner label (tab_id / device_name). Only
-      consumed when ``wants_progress`` is True.
+    - ``kind``: category recorded on the handle and used by the hardware gate
+      for operations with exclusion.
+    - ``note``: nonblank text for humans, shared by the handle and gate presence.
+    - ``tab``: owning experiment/workflow tab ID, or None for a session operation.
+    - ``exclusion``: hardware exclusion parameters, or None without a lease.
+    - ``owner_id``: progress and gate owner label (e.g. tab ID or device name).
     - ``wants_progress``: whether to mint a per-op progress factory and pass it
       to ``work``. Device-setup and run need this; analyze ops do not.
     - ``cancel_hook``: forwarded to ``OperationHandles.create``; ``None`` for
@@ -191,10 +185,13 @@ class OperationSpec:
       A hook failure settles failed, cleans opened resources, and propagates.
     """
 
+    kind: str
+    note: str
     exclusion: ExclusionRequest | None
     owner_id: str
     wants_progress: bool
     cancel_hook: CancelHook | None
+    tab: str | None = None
     work: Callable[[Any], Any] | None = None
     run_in_pool: bool = False
     on_terminal: Callable[[BgResult, SettleFn], None] | None = None
@@ -286,7 +283,7 @@ class OperationRunner:
 
         Steps (in order):
         1. ``ensure_can_start`` (if exclusion) — fast-fail on conflict.
-        2. ``handles.create(cancel_hook)`` — mint the token.
+        2. Open a handle with the spec's metadata and captured origin.
         3. on_opened(token) (if configured), then gate.register (if exclusion).
         4. ``progress.make_factory`` (if wants_progress) — mint the pbar factory.
         5. Build the call-once settle closure and submit to bg.
@@ -338,10 +335,16 @@ class OperationRunner:
         """Check admission, capture origin and create a handle before cleanup applies."""
         if spec.exclusion is not None and self._gate is not None:
             self._gate.ensure_can_start(
-                spec.exclusion.kind, resource_id=spec.exclusion.resource_id
+                spec.kind, resource_id=spec.exclusion.resource_id
             )
         origin = self._bus.current_origin
-        token = self._handles.create(cancel_hook=spec.cancel_hook, origin=origin)
+        token = self._handles.create(
+            cancel_hook=spec.cancel_hook,
+            origin=origin,
+            kind=spec.kind,
+            note=spec.note,
+            tab=spec.tab,
+        )
         return token, origin
 
     def _register_resources(
@@ -357,10 +360,10 @@ class OperationRunner:
         if spec.exclusion is not None and self._gate is not None:
             self._gate.register(
                 token,
-                spec.exclusion.kind,
-                owner_id=spec.exclusion.owner_id,
+                spec.kind,
+                owner_id=spec.owner_id,
                 origin_kind=origin.kind,
-                note=spec.exclusion.note,
+                note=spec.note,
                 resource_id=spec.exclusion.resource_id,
             )
         return (

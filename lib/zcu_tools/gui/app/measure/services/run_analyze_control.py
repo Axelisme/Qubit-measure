@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from zcu_tools.experiment.stop_signal import CancelResult
@@ -20,6 +20,7 @@ from zcu_tools.gui.interactive import PluginDefinition, Session
 from zcu_tools.gui.plotting.explicit import QtPlotHost
 from zcu_tools.gui.session.context_types import CommandOrigin
 
+from .analyze import InteractiveMount
 from .guard import TabAction
 from .pane_commit import discard_unpublished_plots
 
@@ -78,22 +79,11 @@ class RunAnalyzeRenderHost(Protocol):
     def discard_interactive_preview(self, tab_id: str) -> None: ...
 
 
-@dataclass(frozen=True, slots=True)
-class ActiveTabOperation:
-    op: int
-    tab: str
-    kind: Literal["run", "analyze"]
-
-
 class RunAnalyzeControlPort(Protocol):
     """App-facing run/load/analyze operation surface for driving adapters."""
 
     def has_tab(self, tab_id: str) -> bool: ...
     def get_running_tab_id(self) -> str | None: ...
-    def active_tab_operations(self) -> tuple[ActiveTabOperation, ...]:
-        """Domain-admitted handles; busy may also include a start reservation."""
-        ...
-
     def get_tab_snapshot(self, tab_id: str) -> TabSnapshot: ...
 
     def preview_pane_transition(
@@ -126,7 +116,14 @@ class RunAnalyzeControlPort(Protocol):
         self, operation_id: int, scope: str, *, expected: int | None = None
     ) -> CancelResult: ...
 
-    def cancel_analyze(self, tab_id: str) -> bool: ...
+    def cancel_analyze(self, tab_id: str) -> bool:
+        """Cancel live interactive analysis on the owner thread; return True if cancelled.
+
+        Return False when no interactive analysis is live. A leftover frontend
+        is still unmounted and its committed result restored if a host is attached.
+        """
+        ...
+
     def get_tab_analyze_result(self, tab_id: str) -> object | None: ...
     def analyze(
         self,
@@ -217,23 +214,6 @@ class RunAnalyzeControlFacet:
     def get_running_tab_id(self) -> str | None:
         return self._state.running_tab_id
 
-    def active_tab_operations(self) -> tuple[ActiveTabOperation, ...]:
-        """Read admitted handles, including during synchronous startup notifications."""
-        operations: list[ActiveTabOperation] = []
-        running = self._state.running_tab_id
-        # State also reserves busy during start. Run publishes its domain handle
-        # only after begin succeeds; registration and failed-submit cleanup can
-        # synchronously notify before that transfer. Reads omit the reservation.
-        token = self._run.active_token
-        if running is not None and token is not None:
-            operations.append(ActiveTabOperation(token, running, "run"))
-        operations.extend(
-            ActiveTabOperation(token, tab, "analyze")
-            for service in (self._analyze, self._post_analyze)
-            for tab, token in service.active_operations()
-        )
-        return tuple(sorted(operations, key=lambda op: op.op))
-
     def get_tab_snapshot(self, tab_id: str) -> TabSnapshot:
         return self._tab.get_snapshot(tab_id)
 
@@ -310,10 +290,19 @@ class RunAnalyzeControlFacet:
         return self._run.cancel_run()
 
     def cancel_analyze(self, tab_id: str) -> bool:
+        """Cancel the tab's live interactive analysis on the owner thread.
+
+        Return True when the operation was cancelled. Return False when no
+        interactive operation is live, still unmounting a leftover frontend
+        and restoring the committed result if a host is attached.
+        """
+        if self._analyze.cancel_interactive(tab_id):
+            return True
+        # Preserve cleanup for a stale frontend with no live session to cancel.
         host = self._render_host()
         if host is not None:
             host.unmount_interactive_analysis(tab_id, restore_result=True)
-        return self._analyze.cancel_interactive(tab_id)
+        return False
 
     def get_tab_analyze_result(self, tab_id: str) -> object | None:
         return self._tab.get_tab_analyze_result(tab_id)
@@ -424,7 +413,12 @@ class RunAnalyzeControlFacet:
                 self._owner_scheduler,
                 analyze_params_instance=analyze_params_instance,
                 plots=plots,
-                session=session,
+                mount=InteractiveMount(
+                    session,
+                    lambda: host.unmount_interactive_analysis(
+                        tab_id, restore_result=True
+                    ),
+                ),
             )
             return session
 
@@ -451,15 +445,14 @@ class RunAnalyzeControlFacet:
             )
         except Exception:
             try:
-                host.unmount_interactive_analysis(tab_id, restore_result=True)
+                if not self.cancel_analyze(tab_id):
+                    logger.error(
+                        "interactive analysis setup failed without an active operation: tab_id=%r",
+                        tab_id,
+                    )
             except Exception:
                 logger.exception(
-                    "failed to unmount interactive analysis after setup failure: tab_id=%r",
-                    tab_id,
-                )
-            if not self._analyze.cancel_interactive(tab_id):
-                logger.error(
-                    "interactive analysis setup failed without an active operation: tab_id=%r",
+                    "failed to cancel interactive analysis after setup failure: tab_id=%r",
                     tab_id,
                 )
             raise

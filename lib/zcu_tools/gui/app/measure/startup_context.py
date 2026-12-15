@@ -129,7 +129,7 @@ class StartupSoc:
         return self.calls.call(self.service.current_request)
 
     def connect(self, address: str, port: int) -> None:
-        """Connect address/TCP port via the owner's async SOC_CONNECT operation.
+        """Connect address/TCP port via the owner's async SoC connection operation.
 
         Worker-only: owner calls raise RuntimeError before admission. Blocks
         this worker, not Qt, until terminal; no timeout/retry is added. Gate or
@@ -151,13 +151,14 @@ class StartupSoc:
         *,
         release: Callable[[], None] | None = None,
     ) -> None:
-        """Hand a built board/config to the GUI through the SOC_CONNECT gate.
+        """Hand a built board/config to the GUI through the `soc` exclusion lease.
 
         Replace an idle installed pair; Run/connect conflicts propagate without
         changing the current pair, and the caller keeps the board. On success
         the GUI owns the board and runs release once on the owner thread after
-        replacing or uninstalling it, including at shutdown. Pass None when the
-        board holds nothing to release. Safe from script worker or owner callback.
+        replacing it with a different instance or uninstalling it. Reinstalling
+        the same instance keeps its release if omitted, or replaces it without
+        calling the old one. Safe from script worker or owner callback.
         """
         self.calls.call(lambda: self.service.install_soc(soc, soccfg, release=release))
 

@@ -59,7 +59,7 @@ SoC 與 driver 的所有權見[〈啟動腳本交付的資源歸 GUI〉](#啟動
 
 ### 啟動腳本交付的資源歸 GUI
 
-**規則。** Startup 腳本在 `startup(ctx)` 返回時結束，GUI 活得比它久，所以腳本交給 GUI 使用的資源一律歸 GUI。腳本返回前，自己建立的每個資源要嘛交給 GUI，要嘛自己處置。`ctx.devices.register` 成功即把 driver 交給 GUI。`ctx.soc.install(soc, soccfg, release=...)` 即把 SoC 交給 GUI；`release` 是可選的無參數 callable，GUI 在替換或卸載該 SoC 後於 owner thread 呼叫一次，沒有可釋放的東西就不給。GUI 自己連上的板子以 `release_soc_proxy` 作為 release。Release 失敗記 log，不阻斷替換或關閉。關閉時先卸載 SoC，再關 driver，因為板子可能讀取 driver，例如模擬後端。`ctx.on_close` 只做腳本自己的收尾，例如保存自己的檔案，不負責 GUI 持有的資源。
+**規則。** Startup 腳本在 `startup(ctx)` 返回時結束，GUI 活得比它久，所以腳本交給 GUI 使用的資源一律歸 GUI。腳本返回前，自己建立的每個資源要嘛交給 GUI，要嘛自己處置。`ctx.devices.register` 成功即把 driver 交給 GUI。`ctx.soc.install(soc, soccfg, release=...)` 即把 SoC 交給 GUI；`release` 是可選的無參數 callable，GUI 在卸載或換成另一個 SoC 後於 owner thread 呼叫一次。重裝同一實例時，省略 `release` 就沿用原函式；傳入新函式就取代舊函式，不執行舊的。GUI 自己連上的板子以 `release_soc_proxy` 作為 release。Release 失敗記 log，不阻斷替換或關閉。關閉時先卸載 SoC，再關 driver，因為板子可能讀取 driver，例如模擬後端。`ctx.on_close` 只做腳本自己的收尾，例如保存自己的檔案，不負責 GUI 持有的資源。
 
 **例子。** 模擬 startup 以 `ctx.soc.install(environment.soc, environment.soccfg, release=environment.close)` 交出 SoC，register 每個 driver 後從 `environment.devices` 移出，不登記 `on_close`。GUI 關閉時先卸載 SoC，`environment.close` 釋放後端並關閉環境裡剩下的 driver，接著 GUI 關閉自己接管的 driver。預設腳本以 `ctx.soc.connect` 連板，GUI 自己釋放連線；它的 `on_close` 只保存 `measure-session.json`。
 

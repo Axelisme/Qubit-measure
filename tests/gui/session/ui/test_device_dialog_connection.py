@@ -53,7 +53,7 @@ def test_add_type_menu_offers_only_hardware_drivers(qapp, tmp_path: Path):
 def test_failed_address_shows_reason_and_allows_corrected_retry(qapp, tmp_path: Path):
     workers = DeviceWorkers()
     bus = EventBus()
-    gate = RunBlocksHardwareGate(run_kind="run", bus=bus)
+    gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus)
     bg = workers.background()
     handles = OperationHandles()
     progress = ProgressService(QtProgressTransport())
@@ -129,7 +129,7 @@ def test_disconnect_shows_terminal_status_and_allows_reconnect(qapp, tmp_path: P
     evidence = Path(os.environ.get("DEVICE_DIALOG_EVIDENCE", str(tmp_path)))
     workers = DeviceWorkers()
     bus = EventBus()
-    gate = RunBlocksHardwareGate(run_kind="run", bus=bus)
+    gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus)
     bg = workers.background()
     handles = OperationHandles()
     progress = ProgressService(QtProgressTransport())

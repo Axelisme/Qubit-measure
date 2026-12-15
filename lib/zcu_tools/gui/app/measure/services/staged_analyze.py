@@ -43,11 +43,14 @@ from zcu_tools.gui.session.operation_runner import (
 )
 from zcu_tools.gui.session.ports import BackgroundError
 
+from .pane_commit import OutputPlanningError
+
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 
+    from ..artifacts import LayoutPlanner
     from ..state import State
 
 
@@ -74,8 +77,11 @@ class StagedAnalyzeService:
         runner: OperationRunner,
         bus: EventBus,
         handles: OperationHandles,
+        *,
+        plan_layout: LayoutPlanner | None = None,
     ) -> None:
         self._state = state
+        self._plan_layout = plan_layout
         self._runner = runner
         self._bus = bus
         self._handles = handles
@@ -87,9 +93,19 @@ class StagedAnalyzeService:
         # Only interactive operations retain resources across owner callbacks.
         self._interactive_leases: dict[str, OperationLease] = {}
 
-    def active_operations(self) -> tuple[tuple[str, int], ...]:
-        """Return each tab's live handle for status, regardless of starter."""
-        return tuple(sorted(self._active_tokens.items()))
+    def _publish_with_preview(
+        self, tab_id: str, commit: Callable[[LayoutPlanner | None], None]
+    ) -> None:
+        try:
+            commit(self._plan_layout)
+        except OutputPlanningError as error:
+            logger.error(
+                "%s analysis output planning failed: tab_id=%r",
+                self.FAILURE_STAGE,
+                tab_id,
+                exc_info=error.cause,
+            )
+            commit(None)
 
     # -- shared handle bookkeeping -----------------------------------------
 
@@ -104,6 +120,9 @@ class StagedAnalyzeService:
         """Retain an interactive lease without retaining ambient event origin."""
         lease = self._runner.open_lease(
             OperationSpec(
+                kind="analyze",
+                note=f"interactive analysis (tab {tab_id})",
+                tab=tab_id,
                 exclusion=None,
                 owner_id=tab_id,
                 wants_progress=False,
@@ -206,6 +225,9 @@ class StagedAnalyzeService:
             )
 
         spec = OperationSpec(
+            kind="analyze",
+            note=f"{self.FAILURE_STAGE} analysis (tab {tab_id})",
+            tab=tab_id,
             exclusion=None,  # analyze has no exclusion facet (ADR-0066)
             owner_id=tab_id,
             wants_progress=False,
@@ -225,8 +247,7 @@ class StagedAnalyzeService:
                 )
             )
             raise
-        # Keep all live operations visible to status queries. Interactive
-        # accessors distinguish their own tokens through _interactive_tabs.
+        # Keep the token for the tab's interaction state and event origin.
         self._active_tokens[tab_id] = token
 
         # POST-BEGIN: mark analyzing after submit succeeds (begin-raise = no worker).

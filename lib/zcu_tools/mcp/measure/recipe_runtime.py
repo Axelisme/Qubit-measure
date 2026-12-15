@@ -890,8 +890,8 @@ class RecipeRuntime:
         try:
             completion = self._await(started.handle, ctx)
         except Exception:
-            # Failed Runs publish no record, but their frontend request facts
-            # still belong to this operation. Never borrow another Run's facts.
+            # Request facts can survive failure with or without a record.
+            # Never borrow another Run's facts.
             try:
                 failed = self._snapshot(tab).result_state
                 source = failed.source_operation_id

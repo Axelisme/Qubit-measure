@@ -49,8 +49,7 @@ def h_operation_active(
     del params
     return {
         "operations": [
-            {"op": op.op, "tab": op.tab, "kind": op.kind}
-            for op in adapter.operation_control.active_operations()
+            asdict(op) for op in adapter.operation_control.active_operations()
         ]
     }
 

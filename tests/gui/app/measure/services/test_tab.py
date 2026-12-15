@@ -117,6 +117,25 @@ def test_tab_snapshot_is_single_pure_render_model(
     assert state.get_tab("tab").analysis.params is analyze_params
 
 
+def test_removing_a_tab_only_forgets_its_own_versions() -> None:
+    state = _active_state()
+    first = "experiment-aabbccdd"
+    sibling = "experiment-aabbccdd-extra-eeff0011"
+    for tab_id in (first, sibling):
+        state.add_tab(
+            tab_id,
+            Session(adapter_name="fake", adapter=MagicMock(), cfg=MagicMock()),
+        )
+        state.update_tab_comment(tab_id, "draft")
+
+    state.remove_tab(first)
+
+    assert state.version.get(f"tab:{first}") == 0
+    assert state.version.get(f"tab:{first}:save") == 0
+    assert state.version.get(f"tab:{sibling}") == 1
+    assert state.version.get(f"tab:{sibling}:save") == 1
+
+
 @pytest.mark.parametrize("publication", ["absent", "numeric", "figures_only", "empty"])
 @pytest.mark.parametrize("stage", ["analysis", "post_analysis"])
 def test_snapshot_projects_analysis_presence(publication: str, stage: str) -> None:

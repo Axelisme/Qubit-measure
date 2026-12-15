@@ -28,14 +28,11 @@ from zcu_tools.gui.session.operation_handles import (
     OperationHandles,
     OperationOutcome,
 )
+from zcu_tools.gui.session.services.progress import ProgressService
 
+from tests.gui._progress_fakes import DirectProgressTransport
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._synthetic import SampleAdapter, SampleCfg
-from tests.gui.app.measure.services._operation_owner_fakes import (
-    DeviceOperationOwner,
-    TabOperationOwner,
-    UnusedProgress,
-)
 
 from ._helpers import Fixture, call, open_client, recv_response, send
 
@@ -136,9 +133,7 @@ def test_unknown_and_evicted_handle_do_not_become_finished():
     handles = OperationHandles()
     control = OperationControlFacet(
         handles=handles,
-        progress=UnusedProgress(),
-        run_analyze=TabOperationOwner(),
-        device=DeviceOperationOwner(),
+        progress=ProgressService(DirectProgressTransport()),
     )
     for op in (777,):
         with pytest.raises(RemoteError) as exc_info:
@@ -146,10 +141,14 @@ def test_unknown_and_evicted_handle_do_not_become_finished():
         assert exc_info.value.code == ErrorCode.INVALID_PARAMS
         assert exc_info.value.reason == "unknown_op"
 
-    first = handles.create(origin=EventOrigin(kind="user"))
+    first = handles.create(
+        origin=EventOrigin(kind="user"), kind="test", note="test operation"
+    )
     handles.settle(first, OperationOutcome("failed", "original failure"))
     for _ in range(40):
-        op = handles.create(origin=EventOrigin(kind="user"))
+        op = handles.create(
+            origin=EventOrigin(kind="user"), kind="test", note="test operation"
+        )
         handles.settle(op, OperationOutcome("finished"))
     with pytest.raises(RemoteError) as exc_info:
         _HANDLER(control, {"operation_id": first, "timeout": 0})
@@ -201,12 +200,12 @@ def test_cancelled_stop_reason_reaches_wire(
         if settle_in_hook:
             handles.settle(token, OperationOutcome("cancelled"))
 
-    token = handles.create(cancel_hook, origin=EventOrigin(kind="user"))
+    token = handles.create(
+        cancel_hook, origin=EventOrigin(kind="user"), kind="test", note="test operation"
+    )
     control = OperationControlFacet(
         handles=handles,
-        progress=UnusedProgress(),
-        run_analyze=TabOperationOwner(),
-        device=DeviceOperationOwner(),
+        progress=ProgressService(DirectProgressTransport()),
     )
     handles.stop(token, reason)
     params = {"operation_id": token, "timeout": 0}
