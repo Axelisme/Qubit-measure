@@ -53,6 +53,6 @@ A、B 都保留了使用者認為不必要的巢狀擬合。第一讀也不改�
 
 ## 依據
 
-當時以舊版分析與保存的 amp Rabi 掃描比較三案；原調查工作檔、數據與比較輸出未入庫。固定審查候選又用合成資料分別辨識了「joint 成功卻畫不出投影」和「合法短 Ramsey 被第一讀 FFT 擋住」兩條路徑。當時的數值輸入、輸出及失敗條件，見 `856cb6999` 的 `lib/zcu_tools/analysis/README.md`〈Readout chain K-cycle〉，這一節已不在現行 README。五族 guide 當時從 `zcu_lab/v2/README.md`〈Reading routes〉進入，舊 guide 已隨實驗移除。
+當時以舊版分析與保存的 amp Rabi 掃描比較三案；原調查工作檔、數據與比較輸出未入庫。固定審查候選又用合成資料分別辨識了「joint 成功卻畫不出投影」和「合法短 Ramsey 被第一讀 FFT 擋住」兩條路徑。舊分析的數值契約見 `7f43d78d6` 的 `lib/zcu_tools/analysis/README.md`〈Readout chain K-cycle〉；採用 C 後的診斷見 `856cb6999` 同一節。現行 README 已不是這套契約。五族 guide 當時從 `zcu_lab/v2/README.md`〈Reading routes〉進入，舊 guide 已隨實驗移除。
 
 沿用 [GE 寫回保護](2026-11-22-ge-gate-split-from-diagnostic.md) 將數值結果和寫回預選分開的做法。區別 [fast-flux 擬合失敗](2026-11-22-fastflux-distortion-fit-failure.md)：它缺必要的主要 row fit，chain 這兩個分支只缺輔助資訊。第一讀連點和 shot SEM 遵循[量測點呈現規則](2026-11-22-data-point-lines.md)。
