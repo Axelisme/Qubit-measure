@@ -1,0 +1,177 @@
+{
+  "family": "floquet_period",
+  "comparison": {
+    "before": {
+      "commit": "15f1ba46a2cbaa3f0db503779bcf8d10264d505c",
+      "tree": "584f32974d90fee4a0a6ec7ec5467b766b4798af"
+    },
+    "after": {
+      "commit": "cd997a1d31c874d8256ae72c9f4b3821a50e380a",
+      "tree": "2614b3b961aea5bf5d5d7567b991ce5e8eaff192"
+    }
+  },
+  "full_run": {
+    "batch_sha256": "7428829044c0b4c686f956fc5f4bdfb46df0fe56eaca49df9c343ba166547076",
+    "origin": "b6pairedpairedwall-fb78d0dd1bff",
+    "input": {
+      "scene_id": "twotone/freq",
+      "points": 301,
+      "acquires": 1,
+      "inputs_sha256": "c26b236c158cbe9f5ef5305e5c38c504b56ece49bb86dc8a4de869ba993a455f",
+      "input_files": {
+        "board-profile.yaml": "f3e142655fc0056922488fd7748f79175a348f60eb9cb66048b3cec64fac5834",
+        "case-inputs.json": "ab8e8773893c088c91b596722002f3393b94bd631924c837393671a977061d37",
+        "fixture/Database/ftf-demo/arb_waveforms/cz_survey.npz": "00444b3e34e6a91d32cf0e3b559059bc49b674e965e88770d6b7ad100de290c7",
+        "fixture/result/ftf-demo/library.yaml": "576472b0174e903b567a8a03e38c452f2b3b5d75dbf4e052ac527d32ba880039",
+        "fixture/result/ftf-demo/parameters.yaml": "aacc6a8233cce038ce64e8cc466fc2291e448669b9c38553b6337c7403e1037c",
+        "fixture/result/ftf-demo/points/initial/aliases.yaml": "f626724f1c68ad118d517d633db86429f2c8436e2dcf5447e187522abf53a149",
+        "fixture/result/ftf-demo/points/initial/library.yaml": "368c9ff055bfb30e0dad64d7f5743cb3d8132679e2b02b16b0a0f0acf93fad75",
+        "fixture/result/ftf-demo/points/initial/parameters.yaml": "0af9bc8e2b37c3dab4adb5a5a92c5e037130829403fe70defb646028ea964d7e",
+        "ftf-settings.yaml": "127360cb65e8117d71125328619667f04e3a0aea3d8c1adf12693bf74caa83d4"
+      }
+    },
+    "timing": {
+      "A1": {
+        "commit": "15f1ba46a2cbaa3f0db503779bcf8d10264d505c",
+        "wall_s": 2.227425160999985,
+        "core_s": 1.9685533539999938,
+        "wall_s_per_point": 0.0074000835913620765,
+        "core_s_per_point": 0.006540044365448484,
+        "numba_cache": {
+          "mode": "primed_process",
+          "in_process_pid": 2034,
+          "warm_numba_loads": 0,
+          "warm_numba_saves": 0,
+          "warm_numba_compile_events": {}
+        },
+        "families": {
+          "dyson": 0,
+          "floquet_period": 561,
+          "single_tone_rwa": 2449,
+          "t4": 3010
+        },
+        "route_shares": {
+          "dyson": 0,
+          "floquet_period": 0.09318936877076411,
+          "single_tone_rwa": 0.4068106312292359,
+          "t4": 0.5
+        },
+        "floquet_period_prepare_cpu_s": 0.5133565189999991,
+        "floquet_period_apply_cpu_s": 0.10810055899999974
+      },
+      "A2": {
+        "commit": "15f1ba46a2cbaa3f0db503779bcf8d10264d505c",
+        "wall_s": 2.341700527999933,
+        "core_s": 2.05756154300002,
+        "wall_s_per_point": 0.007779735973421705,
+        "core_s_per_point": 0.006835752634551561,
+        "numba_cache": {
+          "mode": "primed_process",
+          "in_process_pid": 2226,
+          "warm_numba_loads": 0,
+          "warm_numba_saves": 0,
+          "warm_numba_compile_events": {}
+        },
+        "families": {
+          "dyson": 0,
+          "floquet_period": 561,
+          "single_tone_rwa": 2449,
+          "t4": 3010
+        },
+        "route_shares": {
+          "dyson": 0,
+          "floquet_period": 0.09318936877076411,
+          "single_tone_rwa": 0.4068106312292359,
+          "t4": 0.5
+        },
+        "floquet_period_prepare_cpu_s": 0.5124206409999998,
+        "floquet_period_apply_cpu_s": 0.10490060500000126
+      },
+      "A": {
+        "commit": "15f1ba46a2cbaa3f0db503779bcf8d10264d505c",
+        "wall_s": 2.1779455009999538,
+        "core_s": 1.948081774000002,
+        "wall_s_per_point": 0.007235699338870278,
+        "core_s_per_point": 0.006472032471760804,
+        "numba_cache": {
+          "mode": "primed_process",
+          "in_process_pid": 2421,
+          "warm_numba_loads": 0,
+          "warm_numba_saves": 0,
+          "warm_numba_compile_events": {}
+        },
+        "families": {
+          "dyson": 0,
+          "floquet_period": 561,
+          "single_tone_rwa": 2449,
+          "t4": 3010
+        },
+        "route_shares": {
+          "dyson": 0,
+          "floquet_period": 0.09318936877076411,
+          "single_tone_rwa": 0.4068106312292359,
+          "t4": 0.5
+        },
+        "floquet_period_prepare_cpu_s": 0.4971175899999992,
+        "floquet_period_apply_cpu_s": 0.10254115299999972
+      },
+      "B": {
+        "commit": "cd997a1d31c874d8256ae72c9f4b3821a50e380a",
+        "wall_s": 5.165552660000003,
+        "core_s": 4.920213174999844,
+        "wall_s_per_point": 0.017161304518272434,
+        "core_s_per_point": 0.016346223172756958,
+        "numba_cache": {
+          "mode": "primed_process",
+          "in_process_pid": 2953,
+          "warm_numba_loads": 0,
+          "warm_numba_saves": 0,
+          "warm_numba_compile_events": {}
+        },
+        "families": {
+          "dyson": 0,
+          "floquet_period": 561,
+          "single_tone_rwa": 2449,
+          "t4": 3010
+        },
+        "route_shares": {
+          "dyson": 0,
+          "floquet_period": 0.09318936877076411,
+          "single_tone_rwa": 0.4068106312292359,
+          "t4": 0.5
+        },
+        "floquet_period_prepare_cpu_s": 0.6125774550000002,
+        "floquet_period_apply_cpu_s": 2.8846429180000044
+      }
+    },
+    "cache_verified": true,
+    "speed": {
+      "wall_s": {
+        "A_noise_ratio": 1.0513037964196494,
+        "B_over_A": 2.3717547834086563
+      },
+      "core_s": {
+        "A_noise_ratio": 1.0452150249416234,
+        "B_over_A": 2.5256707601638078
+      }
+    },
+    "coverage": {
+      "A1": 561,
+      "A2": 561,
+      "A": 561,
+      "B": 561
+    },
+    "optimize": true,
+    "cost_pass": false,
+    "seek_speedup_before_ruling": true,
+    "machine": {
+      "shape": "Colab CPU High-RAM",
+      "cpu": "AMD EPYC 7B12",
+      "vcpus": 8,
+      "engine_workers": 1
+    },
+    "deleted_and_absent": "2026-12-15T14:22:23.450100+00:00",
+    "cache_mode": "process",
+    "timed_run_index": 2
+  }
+}
