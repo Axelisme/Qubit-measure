@@ -20,6 +20,7 @@ from zcu_tools.gui.interactive import PluginDefinition, Session
 from zcu_tools.gui.plotting.explicit import QtPlotHost
 from zcu_tools.gui.session.context_types import CommandOrigin
 
+from .analyze import InteractiveMount
 from .guard import TabAction
 from .pane_commit import discard_unpublished_plots
 
@@ -282,10 +283,13 @@ class RunAnalyzeControlFacet:
         return self._run.cancel_run()
 
     def cancel_analyze(self, tab_id: str) -> bool:
+        if self._analyze.cancel_interactive(tab_id):
+            return True
+        # Preserve cleanup for a stale frontend with no live session to cancel.
         host = self._render_host()
         if host is not None:
             host.unmount_interactive_analysis(tab_id, restore_result=True)
-        return self._analyze.cancel_interactive(tab_id)
+        return False
 
     def get_tab_analyze_result(self, tab_id: str) -> object | None:
         return self._tab.get_tab_analyze_result(tab_id)
@@ -396,7 +400,12 @@ class RunAnalyzeControlFacet:
                 self._owner_scheduler,
                 analyze_params_instance=analyze_params_instance,
                 plots=plots,
-                session=session,
+                mount=InteractiveMount(
+                    session,
+                    lambda: host.unmount_interactive_analysis(
+                        tab_id, restore_result=True
+                    ),
+                ),
             )
             return session
 
@@ -423,15 +432,14 @@ class RunAnalyzeControlFacet:
             )
         except Exception:
             try:
-                host.unmount_interactive_analysis(tab_id, restore_result=True)
+                if not self.cancel_analyze(tab_id):
+                    logger.error(
+                        "interactive analysis setup failed without an active operation: tab_id=%r",
+                        tab_id,
+                    )
             except Exception:
                 logger.exception(
-                    "failed to unmount interactive analysis after setup failure: tab_id=%r",
-                    tab_id,
-                )
-            if not self._analyze.cancel_interactive(tab_id):
-                logger.error(
-                    "interactive analysis setup failed without an active operation: tab_id=%r",
+                    "failed to cancel interactive analysis after setup failure: tab_id=%r",
                     tab_id,
                 )
             raise

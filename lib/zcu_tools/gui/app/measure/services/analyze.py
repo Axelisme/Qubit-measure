@@ -60,6 +60,19 @@ class ActiveInteractive:
     plugin: PluginDefinition[Any, Any]
     session: Session[Any]
     plots: Plots
+    unmount_on_cancel: Callable[[], None] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class InteractiveMount[S]:
+    """An open session paired with its frontend's cancellation teardown.
+
+    unmount_on_cancel removes the frontend and restores the committed result
+    on the owner thread. The service disposes session after unmount returns.
+    """
+
+    session: Session[S]
+    unmount_on_cancel: Callable[[], None]
 
 
 class AnalyzeService(StagedAnalyzeService):
@@ -185,16 +198,16 @@ class AnalyzeService(StagedAnalyzeService):
         *,
         analyze_params_instance: object,
         plots: Plots,
-        session: Session[S] | None = None,
+        mount: InteractiveMount[S] | None = None,
     ) -> int:
         """Open plugin and return its service-owned interactive operation token.
 
         tab_id identifies an existing tab checked by GuardService.check_analyze
         in the same owner-thread command. plugin is its adapter's definition;
         owner schedules commits, analyze_params_instance supplies parameters and
-        plots is its owned host. session may supply the already-opened, paired
-        Session from the host's generic factory; otherwise open it here. After
-        admission this service owns its disposal on every terminal path.
+        plots is its owned host. mount supplies the open session paired with
+        frontend teardown; without it the service opens a session here. After
+        admission this service owns session disposal on every terminal path.
         Capture the historical Run source once. Busy or missing Run rejects
         before adopting a supplied session. Opening or handle admission failures
         raise without a live service-owned session.
@@ -223,7 +236,7 @@ class AnalyzeService(StagedAnalyzeService):
             params=analyze_params_instance,
             plots=plots,
         )
-        session = plugin.open(owner) if session is None else session
+        session = plugin.open(owner) if mount is None else mount.session
 
         def cancel() -> None:
             self.cancel_interactive(tab_id)
@@ -246,7 +259,12 @@ class AnalyzeService(StagedAnalyzeService):
             )
             raise
         self._captured_inputs[tab_id] = captured
-        self._interactive_instances[tab_id] = ActiveInteractive(plugin, session, plots)
+        self._interactive_instances[tab_id] = ActiveInteractive(
+            plugin,
+            session,
+            plots,
+            mount.unmount_on_cancel if mount is not None else None,
+        )
         self._interactive_tabs.add(tab_id)
         self._begin(tab_id)
         return token
@@ -316,32 +334,29 @@ class AnalyzeService(StagedAnalyzeService):
         return tab_id in self._interactive_tabs
 
     def cancel_interactive(self, tab_id: str) -> bool:
-        """Cancel an in-flight INTERACTIVE analyze: settle its handle as cancelled
-        and clear ``is_analyzing`` so the tab can close.
+        """On the owner thread, unmount, dispose and settle as cancelled.
 
-        Mirrors the ``_fail`` terminal (set_tab_analyzing(False) + _release +
-        interaction event) but with a ``cancelled`` outcome and WITHOUT emitting
-        ``AnalyzeFailedPayload`` — a user/agent cancel is not an error, so it must not
-        pop the "Analyze failed" diagnostic. Returns False (no-op) when the tab has
-        no in-flight interactive picker, so the caller can report a graceful
-        message instead of raising.
+        Return False when this tab has no live interactive analysis. A frontend
+        unmount error propagates without disposing the session. Cancellation
+        does not emit an AnalyzeFailed diagnostic.
         """
-        if tab_id not in self._interactive_tabs:
+        active = self._interactive_instances.get(tab_id)
+        if active is None:
             return False
         lease = self._interactive_leases[tab_id]
         with self._bus.origin(lease.origin):
+            if active.unmount_on_cancel is not None:
+                active.unmount_on_cancel()
             self._interactive_tabs.discard(tab_id)
-            active = self._interactive_instances.pop(tab_id, None)
-            if active is not None:
-                active.session.dispose()
+            self._interactive_instances.pop(tab_id)
+            active.session.dispose()
             self._captured_inputs.pop(tab_id, None)
-            if active is not None:
-                try:
-                    discard_unpublished_plots(active.plots)
-                except Exception:
-                    logger.exception(
-                        "cancelled interactive plot cleanup failed: tab_id=%r", tab_id
-                    )
+            try:
+                discard_unpublished_plots(active.plots)
+            except Exception:
+                logger.exception(
+                    "cancelled interactive plot cleanup failed: tab_id=%r", tab_id
+                )
             logger.info("cancel_interactive: tab_id=%r", tab_id)
             self._state.set_tab_analyzing(tab_id, analyzing=False)
             self._release(tab_id, OperationOutcome("cancelled"))

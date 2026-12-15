@@ -19,6 +19,7 @@ from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.plotting.figure_export import render_figure_png
 from zcu_tools.gui.session.context_types import CommandOrigin, PointCreateRequest
+from zcu_tools.gui.session.operation_handles import OperationOutcome
 from zcu_tools.resources.entry import component_registry
 
 from tests.gui._context_reads import capture_focus
@@ -170,6 +171,32 @@ def test_controller_interactive_mount_is_visible_from_run_or_data(
             "result"
         ]["status"] == ("finished" if terminal == "done" else "cancelled")
     assert window.interactive_presentation(tab_id) is None
+
+
+def test_shutdown_cancels_mounted_analysis_and_restores_committed_figure(
+    mounted_fx, qapp
+) -> None:
+    fx, window = mounted_fx
+    tab_id, _, _ = start_mounted(fx, window, "synthetic/magnitude")
+    with open_client(fx.service.port) as sock:
+        assert interact(sock, tab_id, {"command": "done"})["ok"]
+    tab = next(tab for tab in window.findChildren(ExpTabWidget) if tab.tab_id == tab_id)
+    committed_figure = tab.get_current_figure_for_pane("analysis")
+    assert committed_figure is not None
+
+    token = fx.ctrl.run_analyze_control.analyze(tab_id, FluxPickParams())
+    assert window.interactive_presentation(tab_id) is not None
+
+    drained = []
+    fx.ctrl.begin_shutdown(lambda: drained.append(True))
+    qapp.processEvents()
+
+    assert drained == [True]
+    assert window.interactive_presentation(tab_id) is None
+    assert tab.get_current_figure_for_pane("analysis") is committed_figure
+    assert fx.ctrl.operation_control.await_operation(
+        token, 0
+    ).outcome == OperationOutcome("cancelled")
 
 
 def _assert_mcp_interactive_discovery(

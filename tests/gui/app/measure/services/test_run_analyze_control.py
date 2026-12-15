@@ -12,7 +12,10 @@ from zcu_tools.gui.app.measure.events.tab import (
     TabContentChangedPayload,
     TabContentFact,
 )
-from zcu_tools.gui.app.measure.services.analyze import ActiveInteractive
+from zcu_tools.gui.app.measure.services.analyze import (
+    ActiveInteractive,
+    InteractiveMount,
+)
 from zcu_tools.gui.app.measure.services.guard import (
     AdmissionDecision,
     GuardError,
@@ -25,7 +28,7 @@ from zcu_tools.gui.app.measure.services.run_analyze_control import (
 from zcu_tools.gui.app.measure.ui.interactive_frontend import (
     InteractiveFrontendEnv,
 )
-from zcu_tools.gui.interactive import PluginDefinition, Session
+from zcu_tools.gui.interactive import PluginDefinition
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.gui.session.context_types import CommandOrigin
 from zcu_tools.gui.session.types import DocumentSetCapture
@@ -173,7 +176,7 @@ class RecordingAnalyze:
         *,
         analyze_params_instance: object,
         plots: Plots,
-        session: Session[int] | None = None,
+        mount: InteractiveMount[int] | None = None,
     ) -> int:
         self._log.add(
             "analyze",
@@ -185,7 +188,10 @@ class RecordingAnalyze:
             plots,
         )
         self.active = ActiveInteractive(
-            plugin, session if session is not None else plugin.open(owner), plots
+            plugin,
+            plugin.open(owner) if mount is None else mount.session,
+            plots,
+            mount.unmount_on_cancel if mount is not None else None,
         )
         return 23
 
@@ -198,6 +204,8 @@ class RecordingAnalyze:
         return True
 
     def cancel_interactive(self, tab_id: str) -> bool:
+        if self.active.unmount_on_cancel is not None:
+            self.active.unmount_on_cancel()
         self._log.add("analyze", "cancel_interactive", tab_id)
         return True
 
