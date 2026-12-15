@@ -185,23 +185,46 @@ Use the overlay and `result.quality` to review the evidence. If you also need th
 
 ### J6: Filter points and refit
 
-[`analyze_cross_selection`](#cross-spectrum-filtering) takes `CrossSelectionInputs` and `CrossSelectionState` and returns a `CrossSelectionResult` with the full cloud and a boolean keep mask. Supply finite `flux_bound` and `freq_bound` as increasing `tuple[float, float]` enclosing the cloud. With no interactive display, pass an empty background tuple. Supply `keep_mask` as your reviewed one-dimensional NumPy boolean mask in the same order as `fluxs` and `freqs`. Do not use the outlier flag as an automatic rejection rule.
+Create a `CrossSelectionSpectrum` for each aligned scan with points. Pass the raw device and GHz axes, the current affine calibration, and the native point coordinates. Supply `reviewed_regions` as a mapping from scan name to a two-dimensional boolean mask with shape `(len(dev_values), len(freqs))`. True keeps a cell. Omitted scans start all selected. Supply `min_distance` as a finite nonnegative distance in the normalized joint coordinates. Do not use the outlier flag as an automatic rejection rule.
 
 ```python
 from zcu_tools.analysis.fluxdep.cross_selection import (
     CrossSelectionInputs,
+    CrossSelectionSpectrum,
     analyze_cross_selection,
     make_cross_selection_state,
 )
 
-cloud = CrossSelectionInputs(fluxs, freqs, (), flux_bound, freq_bound)
-selection = make_cross_selection_state(cloud, selected=keep_mask)
-filtered = analyze_cross_selection(cloud, selection)
-fit_fluxs = filtered.fluxs[filtered.selected]
-fit_freqs = filtered.freqs[filtered.selected]
+grids = tuple(
+    CrossSelectionSpectrum(
+        name=scan_name,
+        dev_values=scan["spectrum"]["dev_values"],
+        freqs=scan["spectrum"]["freqs"],
+        offset=scan["offset"],
+        period=scan["period"],
+        points={
+            "dev_values": scan["points"]["dev_values"],
+            "freqs": scan["points"]["freqs"],
+        },
+    )
+    for scan_name, scan in spectrums.items()
+    if scan["points"]["freqs"].size
+)
+joint_fluxs = np.concatenate([axis for grid in grids for axis in (grid.grid_fluxs(), grid.point_fluxs())])
+joint_freqs = np.concatenate([axis for grid in grids for axis in (grid.freqs, grid.points["freqs"])])
+inputs = CrossSelectionInputs(
+    grids,
+    (),  # No plot backgrounds are needed to filter points.
+    (float(joint_fluxs.min()), float(joint_fluxs.max())),
+    (float(joint_freqs.min()), float(joint_freqs.max())),
+)
+selection = make_cross_selection_state(inputs, regions=reviewed_regions, min_distance=min_distance)
+filtered = analyze_cross_selection(inputs, selection)
+fit_fluxs = filtered.fluxs[filtered.point_mask]
+fit_freqs = filtered.freqs[filtered.point_mask]
 ```
 
-If the mask changes the fit inputs, run J4 and J5 again with `fit_fluxs` and `fit_freqs`. Reuse J4's search call, not the two lines that rebuild the unfiltered cloud. Use the new search result and the same filtered observations for the overlay. An empty keep mask is valid for filtering but leaves nothing to fit.
+If the region or distance changes the fit inputs, run J4 and J5 again with `fit_fluxs` and `fit_freqs` in place of the unfiltered cloud. Use the new search result and the same filtered observations for the overlay. An empty selection is valid but leaves nothing to fit.
 
 ### Export the accepted fit
 
@@ -279,7 +302,7 @@ Pass `SearchExecution(cancel_requested=...)` to supply a worker-safe predicate. 
 
 ## Cross-spectrum filtering
 
-[`cross_selection`](cross_selection.py) captures a reduced-flux/GHz cloud and read-only backgrounds. Brush operations work on the full mask before deterministic downsampling on normalized joint bounds. Cloud indices preserve distinct points at identical coordinates. `project_cross_selection` can show an Undo inverse from a previous snapshot without changing committed state.
+[`cross_selection`](cross_selection.py) keeps a region on each raw device × GHz grid. A stroke edits cells whose centers fall within its radius after mapping the grid through the current alignment and normalizing by joint bounds. `select_points` looks up each point's nearest native cell on each axis, then downsamples the eligible points together in normalized flux/GHz. Changing points or alignment does not change the region. `project_cross_selection` compares the same current point cloud under two selections for Show changes, including Undo. Equal coordinates do not merge point identities.
 
 [`stroke`](stroke.py) 判斷格點或點雲到筆畫線段的最近距離。先以各軸的跨度正規化，再把距離不超過筆刷半徑的點納入。單點筆畫是圓；半徑為零時，只影響筆畫上的點。OneTone 門檻、筆刷半徑與跨譜 Min distance 都接受有限非負值。TwoTone 偵測器仍依各來源的檢定格數決定 NFA 上限。
 

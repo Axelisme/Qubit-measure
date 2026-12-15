@@ -43,12 +43,17 @@ class FitDisplay(OverlayDisplay):
 
 
 def render_selection_result(
-    figure: Figure, spectrums: dict[str, SpectrumEntry], *, fit: FitState | None = None
+    figure: Figure,
+    spectrums: dict[str, SpectrumEntry],
+    selected: Mapping[str, NDArray[np.bool_]],
+    *,
+    fit: FitState | None = None,
 ) -> None:
     """Draw published sampled points and per-spectrum masks, never live drafts.
 
     figure is caller-owned and cleared. Backgrounds use native normalization;
-    excluded points are gray crosses, selected points dots in the shared Kept
+    selected maps each nonempty spectrum name to its published kept-point mask.
+    Excluded points are gray crosses, kept points dots of the shared Kept
     colour, in flux/GHz.
     fit optionally supplies stored EJ/EC/EL and transition choices for J6 model
     curves, including stale or params-only results. Filter points have no residual
@@ -58,11 +63,8 @@ def render_selection_result(
     ax = figure.add_subplot(111)
     backgrounds = _spectrum_results(spectrums)
     plot_spectrum_backgrounds(ax, backgrounds)
-    for name, entry in spectrums.items():
+    for name, kept in selected.items():
         points = backgrounds[name]["points"]
-        kept = entry.filter_mask
-        if kept is None:
-            kept = np.ones(entry.point_count, dtype=np.bool_)
         ax.scatter(
             points["fluxs"][~kept],
             points["freqs"][~kept],

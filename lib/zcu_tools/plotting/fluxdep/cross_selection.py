@@ -1,4 +1,4 @@
-"""Explicit Qt/native rendering of captured cross-spectrum selection."""
+"""Explicit Qt/native rendering of cross-spectrum point selection."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ class CrossSelectionPlot:
     def __init__(self, figure: Figure, inputs: CrossSelectionInputs) -> None:
         """Create the layout on figure without replacing its canvas.
 
-        inputs supplies read-only cloud/backgrounds and joint bounds.
+        inputs supplies the current backgrounds and joint bounds.
         Caller owns Figure lifetime; render on its canvas owner thread.
         """
         self._figure = figure
@@ -115,8 +115,9 @@ class CrossSelectionPlot:
         """
         state, result = view.state, view.result
         points = np.column_stack((result.fluxs, result.freqs))
-        self._kept.set_offsets(points[result.selected])
-        self._dropped.set_offsets(points[~result.selected])
+        kept = result.point_mask
+        self._kept.set_offsets(points[kept])
+        self._dropped.set_offsets(points[~kept])
         self._added.set_offsets(view.added_points)
         self._removed.set_offsets(view.removed_points)
         self._added.set_visible(show_changes)
@@ -125,7 +126,7 @@ class CrossSelectionPlot:
             view.stroke_vertices if show_changes else (), view.stroke_width
         )
         info = (
-            f"Selected {np.count_nonzero(result.selected)}/{result.selected.size}; "
+            f"Selected {np.count_nonzero(kept)}/{kept.size}; "
             f"min_distance {state.min_distance:g}; width (radius) {state.width:g}\n"
             f"Radius = {state.width * self._x_span:g} flux / "
             f"{state.width * self._y_span:g} GHz"

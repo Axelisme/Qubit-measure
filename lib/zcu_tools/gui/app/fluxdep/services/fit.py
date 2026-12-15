@@ -139,17 +139,15 @@ class FitService:
     def selected_pointcloud(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """The *selected* subset of the joint (flux, freq) cloud — the search input.
 
-        Concatenates every spectrum's selected points (insertion order), then
-        applies the per-spectrum Filter masks projected in the same order.
-        With no mask set, every point is included. Republished points are
-        all-selected without changing any other spectrum's exclusions. Raise
+        Use the current region masks and joint downsample projection in spectrum
+        order. Points use the current per-spectrum alignment. Raise
         FailedPreconditionError (spectrum_not_aligned) if points lack alignment.
         """
+        kept = self._selection.kept_points()
         fluxs, freqs = self._selection.derive_pointcloud()
-
-        mask = self._state.selection_mask()
-        if mask is None:
+        if not kept:
             return fluxs, freqs
+        mask = np.concatenate(tuple(kept.values()))
         return fluxs[mask], freqs[mask]
 
     # --- search ----------------------------------------------------------

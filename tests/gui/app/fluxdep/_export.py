@@ -6,6 +6,8 @@ from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
 
+from tests.gui.app.fluxdep._regions import full_regions
+
 
 def aligned_export_state(target: AnalysisTarget) -> FluxDepState:
     """Return a fresh fit with native anchors and an unlocked Search stage."""
@@ -31,7 +33,7 @@ def aligned_export_state(target: AnalysisTarget) -> FluxDepState:
             points_completed=True,
         )
     )
-    state.set_selection(np.array([True, True]))
+    state.set_selection(full_regions(state), 0.0)
     state.set_fit_params(
         "",
         ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2)),

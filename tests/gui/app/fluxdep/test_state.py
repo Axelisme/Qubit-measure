@@ -111,21 +111,21 @@ def test_put_spectrum_rejects_duplicate_without_mutation():
     assert st.version.snapshot() == versions
 
 
-def test_put_spectrum_rejects_filter_mask_without_mutation():
+def test_put_spectrum_rejects_a_prepopulated_region_without_mutation():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))
     st.set_active("a")
-    st.set_selection(np.empty(0, dtype=np.bool_), 0.2)
+    st.set_selection({}, 0.2)
     stored_entry = st.get_spectrum("a")
     before_versions = st.version.snapshot()
     incoming = _make_entry("new")
-    incoming.filter_mask = np.empty(0, dtype=np.bool_)
-    incoming_mask = incoming.filter_mask
+    incoming.region_mask = np.ones((3, 3), dtype=np.bool_)
+    incoming_mask = incoming.region_mask
 
-    with pytest.raises(ValueError, match="cannot carry a Filter mask"):
+    with pytest.raises(ValueError, match="cannot carry a region mask"):
         st.put_spectrum(incoming)
 
-    assert incoming.filter_mask is incoming_mask
+    assert incoming.region_mask is incoming_mask
     assert list(st.spectrums) == ["a"]
     assert st.get_spectrum("a") is stored_entry
     assert st.active_spectrum == "a"
@@ -291,6 +291,26 @@ def test_set_points_empty_completes_stage_without_available_points():
     assert st.version.get(spectrum_version_key("a")) == v0 + 1
 
 
+def test_republishing_points_and_alignment_leaves_the_published_region_unchanged():
+    state = _three_point_state()
+    assert state.get_spectrum("a").region_mask is None
+    area = np.ones((3, 3), dtype=np.bool_)
+    area[1, 2] = False
+    state.set_selection({"a": area}, 0.1)
+    selection_version = state.version.get(SELECTION_VERSION_KEY)
+
+    state.set_points(
+        "a", NativePoints(dev_values=np.array([0.51]), freqs=np.array([0.95]))
+    )
+    state.set_alignment(
+        "a", AlignmentPublication(0.5, 1.5, 2.0, None), np.array([0.25, 0.5, 0.75])
+    )
+
+    np.testing.assert_array_equal(state.get_spectrum("a").region_mask, area)
+    assert state.selection.min_distance == 0.1
+    assert state.version.get(SELECTION_VERSION_KEY) == selection_version
+
+
 def test_set_selection_bumps_selection():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))
@@ -298,9 +318,13 @@ def test_set_selection_bumps_selection():
         "a",
         NativePoints(dev_values=np.arange(3.0), freqs=np.arange(3.0)),
     )
-    st.set_selection(np.array([True, False, True]))
+    region = np.eye(3, dtype=np.bool_)
+    st.set_selection({"a": region}, 0.0)
     assert st.version.get(SELECTION_VERSION_KEY) == 1
-    assert st.selection_mask() is not None
+    region[:] = False
+    np.testing.assert_array_equal(
+        st.get_spectrum("a").region_mask, np.eye(3, dtype=np.bool_)
+    )
 
 
 def _three_point_state() -> FluxDepState:
@@ -317,63 +341,18 @@ def _three_point_state() -> FluxDepState:
     return st
 
 
-def test_brush_mask_projects_the_published_brush_beside_the_kept_mask():
-    st = _three_point_state()
-    assert st.brush_mask() is None
-    kept = np.array([True, False, False, False, True, False])
-    brush = np.array([True, True, False, False, True, True])
-    st.set_selection(kept, 0.1, brush)
-    np.testing.assert_array_equal(st.selection_mask(), kept)
-    np.testing.assert_array_equal(st.brush_mask(), brush)
-    # Without a separate brush the kept mask is the brush.
-    st.set_selection(kept, 0.0)
-    np.testing.assert_array_equal(st.brush_mask(), kept)
-
-
 @pytest.mark.parametrize(
-    ("brush", "message"),
-    [
-        (np.ones(5, dtype=np.bool_), "brush mask must match"),
-        (np.array([False, True, True, True, True, True]), "kept point"),
-    ],
+    "invalid",
+    [np.ones(3, dtype=np.bool_), np.ones((3, 3), dtype=np.float64)],
 )
-def test_set_selection_rejects_a_brush_that_is_misshaped_or_misses_kept_points(
-    brush, message: str
-):
+def test_rejecting_one_invalid_grid_publishes_no_regions(invalid):
     st = _three_point_state()
     before = st.version.snapshot()
-    with pytest.raises(ValueError, match=message):
-        st.set_selection(np.array([True, False, False, False, True, False]), 0.1, brush)
-    assert st.brush_mask() is None
-    assert st.selection_mask() is None
+    with pytest.raises(ValueError, match="region mask"):
+        st.set_selection({"a": np.ones((3, 3), dtype=np.bool_), "b": invalid}, 0.1)
+    assert st.get_spectrum("a").region_mask is None
+    assert st.get_spectrum("b").region_mask is None
     assert st.version.snapshot() == before
-
-
-@pytest.mark.parametrize("change", ["remove", "set_points", "reset_points"])
-def test_paths_that_drop_a_filter_mask_drop_its_brush(change: str):
-    st = _three_point_state()
-    st.set_selection(
-        np.array([True, False, False, False, True, False]),
-        0.1,
-        np.array([True, True, False, False, True, True]),
-    )
-    if change == "remove":
-        st.remove_spectrum("b")
-    elif change == "set_points":
-        st.set_points(
-            "b",
-            NativePoints(dev_values=np.arange(2.0), freqs=np.arange(2.0)),
-        )
-    else:
-        st.reset_points("b")
-    entry_b = st.spectrums.get("b")
-    assert entry_b is None or (
-        entry_b.filter_mask is None and entry_b.brush_mask is None
-    )
-    brush = st.brush_mask()
-    assert brush is not None
-    np.testing.assert_array_equal(brush[:3], [True, True, False])
-    assert brush[3:].all()
 
 
 def test_set_project_bumps_project():

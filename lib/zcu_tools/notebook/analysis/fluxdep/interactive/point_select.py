@@ -65,6 +65,7 @@ class InteractiveSelector:
         self.create_widgets(brush_width)
         self.init_background(spectrums)
         self.init_points(self.s_fluxs, self.s_freqs, self.selected)
+        self.update_points()
 
         self.fig.canvas.mpl_connect("button_press_event", self.on_press)
 
@@ -171,16 +172,10 @@ class InteractiveSelector:
 
     def set_plot_limit(self) -> None:
         spect_list = [s["spectrum"] for s in self.spectrums.values()]
-        sp_fluxs = np.concatenate([s["fluxs"] for s in spect_list])
-        sp_freqs = np.concatenate([s["freqs"] for s in spect_list])
-        self.flux_bound = (
-            min(np.nanmin(sp_fluxs), self.s_fluxs.min()),
-            max(np.nanmax(sp_fluxs), self.s_fluxs.max()),
-        )
-        self.freq_bound = (
-            min(np.nanmin(sp_freqs), self.s_freqs.min()),
-            max(np.nanmax(sp_freqs), self.s_freqs.max()),
-        )
+        fluxs = np.concatenate([self.s_fluxs, *(s["fluxs"] for s in spect_list)])
+        freqs = np.concatenate([self.s_freqs, *(s["freqs"] for s in spect_list)])
+        self.flux_bound = (np.nanmin(fluxs), np.nanmax(fluxs))
+        self.freq_bound = (np.nanmin(freqs), np.nanmax(freqs))
 
         # Set x and y axis range — explicit float() to satisfy mpl stubs which
         # do not accept np.float64 for set_xlim/set_ylim parameters.
@@ -193,7 +188,11 @@ class InteractiveSelector:
         return cur_selected
 
     def update_points(self) -> None:
-        self.scatter.set_array(self.get_cur_selected().astype(float))
+        selected = self.get_cur_selected()
+        self.scatter.set_array(selected.astype(float))
+        self.ax.set_title(
+            f"Selected {np.count_nonzero(selected)}/{selected.size} points"
+        )
 
     def toggle_near_mask(self, x, y, width):
         toggle_mask = points_in_normalized_stroke(

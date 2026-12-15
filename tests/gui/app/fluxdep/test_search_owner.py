@@ -26,6 +26,7 @@ from zcu_tools.gui.session.operation_handles import OperationOutcome
 from zcu_tools.gui.session.ports import ProgressEvent
 from zcu_tools.gui.session.services.progress import ProgressService
 
+from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import perfect_fit_result
 from tests.gui.app.fluxdep._search_runtime import ControlledBackground
 from tests.gui.app.fluxdep._window import (
@@ -97,7 +98,7 @@ def test_changed_input_rejects_success(search_case, mutation, fluxonium_entry):
     ctrl.bus.subscribe(FitChangedPayload, facts.append)
     token = ctrl.search.start()
     if mutation == "selection":
-        ctrl.set_selection(np.ones(4, dtype=np.bool_))
+        ctrl.set_selection(full_regions(ctrl.state), 0.0)
     elif mutation == "fit":
         fit = ctrl.state.fit
         ctrl.set_fit_params(
@@ -335,7 +336,9 @@ def test_search_panel_observes_app_start_progress_cancel_and_reopen(qapp, search
     from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
 
     ctrl, bg, owner, progress, _result = search_case
-    ctrl.set_selection(np.ones(4, dtype=np.bool_))  # a published Filter unlocks Search
+    ctrl.set_selection(
+        full_regions(ctrl.state), 0.0
+    )  # a published Filter unlocks Search
     panel = AnalyzePanelWidget(ctrl)
     panel.show()
     panel.show_tab("search")

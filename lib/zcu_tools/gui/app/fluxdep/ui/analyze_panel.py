@@ -290,7 +290,7 @@ class AnalyzePanelWidget(QWidget):
         state = self._ctrl.state
         drafting = self._ctrl.interactive.current_cross_selection() is not None
         sampled = [e for e in state.spectrums.values() if e.point_count > 0]
-        filtered = bool(sampled) and all(e.filter_mask is not None for e in sampled)
+        filtered = bool(sampled) and all(e.region_mask is not None for e in sampled)
         has_result = state.fit.has_result
         filter_locked = state.has_unaligned_points
         search_locked = filter_locked or drafting or not filtered

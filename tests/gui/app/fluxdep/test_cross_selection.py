@@ -6,8 +6,7 @@ import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep.cross_selection import (
     CrossSelectionInputs,
-    analyze_cross_selection,
-    project_cross_selection,
+    CrossSelectionSpectrum,
 )
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
 from zcu_tools.gui.app.fluxdep.cross_selection import CrossSelectionPlugin
@@ -17,15 +16,19 @@ from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerSch
 
 @pytest.fixture
 def plugin():
-    return CrossSelectionPlugin(
-        CrossSelectionInputs(
-            np.array([0.0, 0.5, 1.0, 0.5]),
-            np.array([4.0, 4.5, 5.0, 4.5]),
-            (),
-            (0.0, 1.0),
-            (4.0, 5.0),
-        )
+    spectrum = CrossSelectionSpectrum(
+        "a",
+        np.array([0.0, 0.5, 1.0]),
+        np.array([4.0, 4.5, 5.0]),
+        0.0,
+        1.0,
+        {
+            "dev_values": np.array([0.0, 0.5, 1.0, 0.5]),
+            "freqs": np.array([4.0, 4.5, 5.0, 4.5]),
+        },
     )
+    inputs = CrossSelectionInputs((spectrum,), (), (0.0, 1.0), (4.0, 5.0))
+    return CrossSelectionPlugin(lambda: inputs)
 
 
 def test_stroke_commits_once_with_single_undo(plugin):
@@ -35,9 +38,11 @@ def test_stroke_commits_once_with_single_undo(plugin):
     plugin.stroke.execute(session, BrushStroke((BrushPoint(0.5, 4.5),), 0.0, "erase"))
     assert len(notifications) == 1
     state = session.snapshot()
-    np.testing.assert_array_equal(state.selected, [True, False, True, False])
+    np.testing.assert_array_equal(
+        plugin.build_result(state).point_mask, [True, False, True, False]
+    )
     assert (state.width, state.mode) == (0.0, "erase")
-    assert session.undo().selected.all()
+    assert plugin.build_result(session.undo()).point_mask.all()
     with pytest.raises(FailedPreconditionError):
         session.undo()
 
@@ -48,11 +53,10 @@ def test_tool_preserves_undo_and_reads_do_not_consume_it(plugin):
     assert not session.can_undo()
     plugin.clear.execute(session, None)
     plugin.set_tool.execute(session, BrushTool(width=0.09, mode="select"))
-    view = project_cross_selection(plugin.inputs, session.snapshot())
-    assert view.removed_points.shape == (4, 2)
+    assert not plugin.build_result(session.snapshot()).point_mask.any()
     assert session.can_undo()
     restored = session.undo()
-    assert restored.selected.all()
+    assert plugin.build_result(restored).point_mask.all()
     assert (restored.width, restored.mode) == (0.02, "erase")
     assert not session.can_undo()
 
@@ -64,10 +68,10 @@ def test_distance_perform_all_and_empty_are_nonterminal(plugin):
     assert session.undo().min_distance == 0.0
     plugin.set_tool.execute(session, BrushTool(mode="erase"))
     plugin.perform_on_all.execute(session, None)
-    assert not analyze_cross_selection(plugin.inputs, session.snapshot()).selected.any()
+    assert not plugin.build_result(session.snapshot()).point_mask.any()
     plugin.set_tool.execute(session, BrushTool(mode="select"))
     plugin.perform_on_all.execute(session, None)
-    assert session.snapshot().selected.all()
+    assert plugin.build_result(session.snapshot()).point_mask.all()
 
 
 @pytest.mark.parametrize(
@@ -94,9 +98,9 @@ def test_invalid_action_preserves_state_and_history(
         apply_edit = partial(plugin.set_min_distance.execute, session, payload)
     with pytest.raises(InvalidInputError):
         apply_edit()
-    np.testing.assert_array_equal(session.snapshot().selected, before.selected)
+    np.testing.assert_array_equal(session.snapshot().regions["a"], before.regions["a"])
     assert session.snapshot().min_distance == before.min_distance
-    assert session.undo().selected.all()
+    assert plugin.build_result(session.undo()).point_mask.all()
 
 
 def test_closed_input_rejects_actions(plugin):

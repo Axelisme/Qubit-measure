@@ -1,22 +1,19 @@
-"""SpectrumStore + SelectionService — collection queries and cross-spectrum
-point-cloud selection.
-
-SpectrumStore is a thin query/CRUD facade over State's spectrum collection.
-SelectionService assembles the joint point cloud from every spectrum's selected
-points and records the cross-spectrum selection mask.
-"""
+"""Collection commands and current cross-spectrum region projection."""
 
 from __future__ import annotations
 
-import logging
+from collections.abc import Mapping
 
 import numpy as np
 from numpy.typing import NDArray
 
+from zcu_tools.analysis.fluxdep.cross_selection import (
+    CrossSelectionInputs,
+    CrossSelectionSpectrum,
+    select_points,
+)
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
 from zcu_tools.gui.expected_error import FailedPreconditionError
-
-logger = logging.getLogger(__name__)
 
 
 class SpectrumStore:
@@ -44,7 +41,7 @@ class SpectrumStore:
 
 
 class SelectionService:
-    """Cross-spectrum joint point cloud + selection mask."""
+    """Read the current grids and point selection; publish replacement regions."""
 
     def __init__(self, state: FluxDepState) -> None:
         self._state = state
@@ -57,11 +54,7 @@ class SelectionService:
         no selected points contributes nothing. Raise FailedPreconditionError
         (spectrum_not_aligned) if any spectrum with points lacks alignment.
         """
-        if self._state.has_unaligned_points:
-            raise FailedPreconditionError(
-                "Align all spectra with points before filtering or searching.",
-                reason_code="spectrum_not_aligned",
-            )
+        self._require_aligned_points()
         flux_parts: list[NDArray[np.float64]] = []
         freq_parts: list[NDArray[np.float64]] = []
         for entry in self._state.spectrums.values():
@@ -72,21 +65,81 @@ class SelectionService:
             return empty, empty.copy()
         return np.concatenate(flux_parts), np.concatenate(freq_parts)
 
-    def set_selection(
-        self,
-        selected: NDArray[np.bool_],
-        min_distance: float = 0.0,
-        brush: NDArray[np.bool_] | None = None,
-    ) -> None:
-        """Record the cross-spectrum kept mask and brush over the joint cloud.
+    def cross_selection_inputs(self) -> CrossSelectionInputs:
+        """Read detached grids and points for all nonempty spectra on the owner.
 
-        Fast-fails if a mask length disagrees with the current joint cloud size
-        (a stale mask from before a spectrum was added/removed) or a kept point
-        lies outside ``brush``. ``brush`` is the pre-downsample selection that a
-        new selector session starts from; None records ``selected`` as the brush.
-        ``min_distance`` is the downsample threshold, remembered for that session.
+        Joint bounds enclose the calibrated grids and the cloud. No backgrounds
+        are prepared here. An empty collection returns empty inputs; any points
+        without alignment raise FailedPreconditionError (spectrum_not_aligned).
         """
-        self._state.set_selection(selected, min_distance, brush)
-        logger.debug(
-            "set_selection: n_selected=%d/%d", int(selected.sum()), selected.size
+        self._require_aligned_points()
+        spectrums = tuple(
+            CrossSelectionSpectrum(
+                name=entry.name,
+                dev_values=entry.raw["dev_values"],
+                freqs=entry.raw["freqs"],
+                offset=0.5 - entry.flux_half / entry.flux_period,
+                period=entry.flux_period,
+                points=entry.points,
+            )
+            for entry in self._state.spectrums.values()
+            if entry.point_count
         )
+        return CrossSelectionInputs(
+            spectrums,
+            (),
+            _joint_bounds(
+                tuple(v for s in spectrums for v in (s.grid_fluxs(), s.point_fluxs()))
+            ),
+            _joint_bounds(
+                tuple(v for s in spectrums for v in (s.freqs, s.points["freqs"]))
+            ),
+        )
+
+    def published_regions(self) -> dict[str, NDArray[np.bool_]]:
+        """Read published raw-grid masks by name on the owner, omitting unpublished ones.
+
+        The masks are State-owned; callers that edit must first make a copy.
+        """
+        self._state.assert_owner_thread()
+        return {
+            name: entry.region_mask
+            for name, entry in self._state.spectrums.items()
+            if entry.region_mask is not None
+        }
+
+    def kept_points(self) -> dict[str, NDArray[np.bool_]]:
+        """Compute published kept-point masks for nonempty spectra in collection order.
+
+        The detached masks use the current regions, alignment and min distance.
+        Raise FailedPreconditionError (spectrum_not_aligned) for unaligned points.
+        """
+        inputs = self.cross_selection_inputs()
+        kept = select_points(
+            inputs, self.published_regions(), self._state.selection.min_distance
+        )
+        return {s.name: mask for s, mask in zip(inputs.spectrums, kept, strict=True)}
+
+    def set_selection(
+        self, regions: Mapping[str, NDArray[np.bool_]], min_distance: float
+    ) -> None:
+        """Publish detached raw-grid masks and a finite nonnegative threshold.
+
+        Only supplied spectrum names change. Unknown names or invalid masks
+        and distance fail before publication. Must run on the State owner.
+        """
+        self._state.set_selection(regions, min_distance)
+
+    def _require_aligned_points(self) -> None:
+        self._state.assert_owner_thread()
+        if self._state.has_unaligned_points:
+            raise FailedPreconditionError(
+                "Align all spectra with points before filtering or searching.",
+                reason_code="spectrum_not_aligned",
+            )
+
+
+def _joint_bounds(vectors: tuple[NDArray[np.float64], ...]) -> tuple[float, float]:
+    if not vectors:
+        return (0.0, 1.0)
+    return min(float(v.min()) for v in vectors), max(float(v.max()) for v in vectors)

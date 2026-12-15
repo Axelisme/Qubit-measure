@@ -51,13 +51,14 @@ def test_activate_detaches_old_view_reuses_context_and_discard_edit_resets(
         assert ctrl.interactive.current_cross_selection() is context
         assert selector.preview_view() is None
         stale_apply.click()
-        assert ctrl.state.selection_mask() is None
+        assert all(entry.region_mask is None for entry in ctrl.state.spectrums.values())
         filter_button(panel, "discard").click()
         assert ctrl.interactive.current_cross_selection() is None
         filter_button(panel, "edit").click()
         fresh = ctrl.interactive.current_cross_selection()
         assert fresh is not None and fresh is not context
-        assert fresh.session.snapshot().selected.all()
+        (fresh_view,) = _selectors(panel)
+        assert fresh_view.get_result().point_mask.all()
     finally:
         panel.quiesce()
         panel.detach()
@@ -77,17 +78,17 @@ def test_fit_page_reentry_reactivates_singleton_after_external_change(
         filter_button(panel, "edit").click()
         context = ctrl.interactive.current_cross_selection()
         assert context is not None
-        ctrl.set_points("b", np.array([0.8]), np.array([4.8]))
-        assert ctrl.interactive.current_cross_selection() is None
+        context.plugin.clear.execute(context.session, None)
         show_page(window, "spectra")
+        ctrl.set_points("b", np.array([0.8]), np.array([4.8]))
         show_page(window, "fit")
         assert fit_panel(window) is panel
-        # Re-entry shows the published masks; Edit captures the new cloud.
-        assert ctrl.interactive.current_cross_selection() is None
-        filter_button(panel, "edit").click()
-        fresh = ctrl.interactive.current_cross_selection()
-        assert fresh is not None and fresh is not context
-        np.testing.assert_array_equal(fresh.plugin.inputs.fluxs, [0.0, 0.5, 1.0, 0.8])
+        assert ctrl.interactive.current_cross_selection() is context
+        (selector,) = _selectors(panel)
+        result = selector.get_result()
+        np.testing.assert_array_equal(result.fluxs, [0.0, 0.5, 1.0, 0.8])
+        assert not result.point_mask.any()
+        assert context.session.can_undo()
     finally:
         window.close()
         qapp.processEvents()

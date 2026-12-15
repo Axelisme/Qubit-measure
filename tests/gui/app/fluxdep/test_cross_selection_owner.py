@@ -1,19 +1,16 @@
-"""Joint-cloud owner invalidation and nonterminal selection publication."""
+"""Live cross-spectrum region editing and published point projection."""
 
 from dataclasses import replace
 
 import numpy as np
 import pytest
-from zcu_tools.analysis.fluxdep.cross_selection import (
-    analyze_cross_selection,
-    make_cross_selection_state,
-)
+from zcu_tools.analysis.fluxdep.cross_selection import analyze_cross_selection
+from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke
 from zcu_tools.gui.app.fluxdep.controller import Controller
-from zcu_tools.gui.app.fluxdep.event_bus import (
-    SelectionChangedPayload,
-)
+from zcu_tools.gui.app.fluxdep.event_bus import SelectionChangedPayload
 from zcu_tools.gui.app.fluxdep.interactive import (
+    CrossSelectionContext,
     FluxDepInteractiveOwner,
     FluxDepInteractivePorts,
 )
@@ -21,162 +18,127 @@ from zcu_tools.gui.app.fluxdep.state import (
     SELECTION_VERSION_KEY,
     FluxDepState,
     SpectrumEntry,
-    spectrum_version_key,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
+from tests.gui.app.fluxdep._regions import full_regions
 
-def test_capture_full_cloud_sources_and_seed_published_mask_and_distance(
+
+def _draft_mask(context: CrossSelectionContext) -> np.ndarray:
+    return analyze_cross_selection(
+        context.read_inputs(), context.session.snapshot()
+    ).point_mask
+
+
+def test_republished_points_use_the_published_region_and_search_cloud(cross_controller):
+    ctrl = cross_controller
+    context = ctrl.interactive.begin_cross_selection()
+    context.plugin.stroke.execute(
+        context.session, BrushStroke((BrushPoint(0.0, 4.0),), 0.0, "erase")
+    )
+    ctrl.interactive.finish_cross_selection()
+
+    ctrl.set_points("a", np.array([0.08, 0.28]), np.array([4.08, 4.32]))
+
+    fluxs, freqs = ctrl.selected_pointcloud()
+    np.testing.assert_allclose(fluxs, [0.28, 0.5])
+    np.testing.assert_allclose(freqs, [4.32, 4.5])
+    summaries = {item.name: item for item in ctrl.spectrum_rows()}
+    assert summaries["a"].filter_excluded_count == 1
+
+
+def test_live_draft_survives_republication_and_new_spectra_start_selected(
     cross_controller,
 ):
     ctrl = cross_controller
-    ctrl.set_selection(np.array([False, True, False, False]), 0.08)
     context = ctrl.interactive.begin_cross_selection()
-    assert ctrl.interactive.begin_cross_selection() is context
+    context.plugin.clear.execute(context.session, None)
+
+    ctrl.set_points("a", np.array([0.2]), np.array([4.3]))
+    ctrl.set_alignment("a", 0.4, 1.0)
+    ctrl.state.put_spectrum(replace(ctrl.state.get_spectrum("b"), name="new"))
+
     assert ctrl.interactive.current_cross_selection() is context
-    assert context.source_versions == tuple(
-        (name, ctrl.state.version.get(spectrum_version_key(name)))
-        for name in ("a", "empty", "b")
-    )
-    inputs = context.plugin.inputs
+    assert context.session.can_undo()
+    result = ctrl.interactive.apply_cross_selection()
+    np.testing.assert_array_equal(result.point_mask, [False, False, True])
+
+
+def test_removal_forgets_the_draft_region_and_undo_before_same_name_reload(
+    cross_controller,
+):
+    ctrl = cross_controller
+    original = ctrl.state.get_spectrum("b")
+    context = ctrl.interactive.begin_cross_selection()
+    context.plugin.clear.execute(context.session, None)
+    context.plugin.set_min_distance.execute(context.session, 0.01)
+    assert context.session.can_undo()
+
+    ctrl.remove_spectrum("b")
+    ctrl.state.put_spectrum(original)
+
+    assert ctrl.interactive.current_cross_selection() is context
+    assert not context.session.can_undo()
+    result = ctrl.interactive.apply_cross_selection()
+    np.testing.assert_array_equal(result.point_mask, [False, False, False, True])
+
+
+def test_seed_uses_published_regions_and_distance_after_discard(cross_controller):
+    ctrl = cross_controller
+    regions = full_regions(ctrl.state, erased={"a": [(0, 0), (4, 2)], "b": [(2, 1)]})
+    ctrl.set_selection(regions, 0.08)
+    first = ctrl.interactive.begin_cross_selection()
+    assert ctrl.interactive.begin_cross_selection() is first
+    inputs = first.read_inputs()
     assert tuple(item.name for item in inputs.backgrounds) == ("a", "b")
-    np.testing.assert_array_equal(inputs.fluxs, [0.0, 0.5, 1.0, 0.5])
     assert inputs.flux_bound == (0.0, 1.0)
     assert inputs.freq_bound == (4.0, 5.0)
-    np.testing.assert_array_equal(
-        context.session.snapshot().selected, [False, True, False, False]
-    )
-    assert context.session.snapshot().min_distance == 0.08
-    assert not context.session.can_undo()
-    context.plugin.clear.execute(context.session, None)
-    ctrl.interactive.cancel()
+    np.testing.assert_array_equal(_draft_mask(first), [False, True, False, False])
+    assert first.session.snapshot().min_distance == 0.08
+    assert not first.session.can_undo()
+    first.plugin.clear.execute(first.session, None)
+    ctrl.interactive.cancel_selection()
+
     new = ctrl.interactive.begin_cross_selection()
-    # A cancelled draft publishes nothing, so the next one starts from the
-    # same published mask, not from the cancelled draft.
-    assert new is not context
-    np.testing.assert_array_equal(
-        new.session.snapshot().selected, [False, True, False, False]
-    )
+    assert new is not first
+    np.testing.assert_array_equal(_draft_mask(new), [False, True, False, False])
     assert new.session.snapshot().min_distance == 0.08
 
 
-def test_new_context_starts_all_selected_without_a_published_mask(cross_controller):
-    ctrl = cross_controller
-    assert ctrl.state.selection_mask() is None
-    context = ctrl.interactive.begin_cross_selection()
-    assert context.session.snapshot().selected.all()
-    assert context.session.snapshot().selected.size == 4
-
-
-def test_new_context_seeds_unmasked_spectra_all_selected(cross_controller):
-    ctrl = cross_controller
-    ctrl.set_selection(np.array([True, False, False, False]), 0.0)
-    # New points for b drop only b's mask; a keeps its published exclusions.
-    ctrl.set_points("b", np.array([0.2, 0.8]), np.array([4.2, 4.8]))
-    context = ctrl.interactive.begin_cross_selection()
-    np.testing.assert_array_equal(
-        context.session.snapshot().selected, [True, False, False, True, True]
-    )
-
-
-def test_finished_mask_seeds_the_next_context(cross_controller):
-    ctrl = cross_controller
-    first = ctrl.interactive.begin_cross_selection()
-    first.plugin.stroke.execute(
-        first.session, BrushStroke((BrushPoint(0.0, 4.0),), 0.0, "erase")
-    )
-    ctrl.interactive.finish_cross_selection()
-    assert ctrl.interactive.current_cross_selection() is None
-    reopened = ctrl.interactive.begin_cross_selection()
-    np.testing.assert_array_equal(
-        reopened.session.snapshot().selected, [False, True, True, True]
-    )
-
-
-def test_apply_publishes_exact_snapshot_once_retaining_input_and_undo(cross_controller):
+def test_apply_publishes_once_and_detaches_the_kept_masks(cross_controller):
     ctrl = cross_controller
     context = ctrl.interactive.begin_cross_selection()
-    notifications = []
-    unsubscribe = ctrl.bus.subscribe(
-        SelectionChangedPayload, lambda event: notifications.append(event)
-    ).unsubscribe
+    notifications: list[SelectionChangedPayload] = []
+    subscription = ctrl.bus.subscribe(SelectionChangedPayload, notifications.append)
     try:
         before_version = ctrl.state.version.get(SELECTION_VERSION_KEY)
+        # The two coincident points at (0.5, 4.5) occupy the grid cell (0.4, 4.3).
         context.plugin.stroke.execute(
-            context.session, BrushStroke((BrushPoint(0.5, 4.5),), 0.0, "erase")
+            context.session, BrushStroke((BrushPoint(0.4, 4.3),), 0.0, "erase")
         )
         result = ctrl.interactive.apply_cross_selection()
-        np.testing.assert_array_equal(result.selected, [True, False, True, False])
-        np.testing.assert_array_equal(ctrl.state.selection_mask(), result.selected)
+        np.testing.assert_array_equal(result.point_mask, [True, False, True, False])
+        result.selected[0][:] = False
+        np.testing.assert_array_equal(ctrl.selected_pointcloud()[0], [0.0, 1.0])
+        np.testing.assert_array_equal(_draft_mask(context), [True, False, True, False])
         assert len(notifications) == 1
         assert ctrl.state.version.get(SELECTION_VERSION_KEY) == before_version + 1
-        assert context.selection_version == before_version + 1
         assert ctrl.interactive.current_cross_selection() is context
-        assert context.session.can_undo()
-        assert context.session.undo().selected.all()
+
+        context.session.undo()
+        assert _draft_mask(context).all()
         context.plugin.clear.execute(context.session, None)
-        empty = ctrl.interactive.apply_cross_selection()
-        assert empty.selected.size == 4 and not empty.selected.any()
+        assert not ctrl.interactive.apply_cross_selection().point_mask.any()
         assert len(notifications) == 2
-        context.plugin.perform_on_all.execute(context.session, None)
-    finally:
-        unsubscribe()
-
-
-def test_apply_result_mutation_cannot_change_published_or_committed_mask(
-    cross_controller,
-):
-    ctrl = cross_controller
-    context = ctrl.interactive.begin_cross_selection()
-    notifications = []
-    subscription = ctrl.bus.subscribe(
-        SelectionChangedPayload, lambda event: notifications.append(event)
-    )
-    try:
-        context.plugin.stroke.execute(
-            context.session, BrushStroke((BrushPoint(0.5, 4.5),), 0.0, "erase")
-        )
-        before_version = ctrl.state.version.get(SELECTION_VERSION_KEY)
-        result = ctrl.interactive.apply_cross_selection()
-        result.selected[:] = False
-        np.testing.assert_array_equal(
-            ctrl.state.selection_mask(), [True, False, True, False]
-        )
-        np.testing.assert_array_equal(
-            context.session.snapshot().selected, [True, False, True, False]
-        )
-        assert ctrl.state.version.get(SELECTION_VERSION_KEY) == before_version + 1
-        assert len(notifications) == 1
-        assert ctrl.interactive.current_cross_selection() is context
-        assert context.session.can_undo()
     finally:
         subscription.unsubscribe()
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        "inactive_points",
-        "empty_source",
-        "add",
-        "remove",
-        "external_selection",
-    ],
-)
-def test_source_or_owner_switch_invalidates_old_full_cloud(cross_controller, change):
+def test_external_selection_retires_the_current_draft(cross_controller):
     ctrl = cross_controller
     context = ctrl.interactive.begin_cross_selection()
-    if change == "inactive_points":
-        ctrl.set_points("b", np.array([0.8]), np.array([4.8]))
-    elif change == "empty_source":
-        ctrl.set_alignment("empty", 0.4, 1.0)
-    elif change == "add":
-        ctrl.state.put_spectrum(replace(ctrl.state.spectrums["empty"], name="new"))
-    elif change == "remove":
-        ctrl.remove_spectrum("b")
-    elif change == "external_selection":
-        ctrl.set_selection(np.ones(4, dtype=bool), 0.01)
+    ctrl.set_selection(full_regions(ctrl.state), 0.01)
     assert ctrl.interactive.current_cross_selection() is None
     with pytest.raises(FailedPreconditionError):
         context.plugin.clear.execute(context.session, None)
@@ -202,9 +164,9 @@ def test_apply_failure_keeps_input_and_releases_self_publication_guard(
 ):
     ctrl = cross_controller
 
-    def fail_selection(selected, distance, brush):
+    def fail_selection(regions, distance):
         if publish_before_failure:
-            ctrl.set_selection(selected, distance, brush)
+            ctrl.set_selection(regions, distance)
         raise OSError("selection publication unavailable")
 
     owner = FluxDepInteractiveOwner(
@@ -215,7 +177,7 @@ def test_apply_failure_keeps_input_and_releases_self_publication_guard(
             background=None,
             publish_alignment=ctrl.set_alignment,
             publish_points=ctrl.set_points,
-            derive_pointcloud=ctrl.derive_pointcloud,
+            cross_selection_inputs=ctrl.cross_selection_inputs,
             publish_selection=fail_selection,
         ),
     )
@@ -225,10 +187,11 @@ def test_apply_failure_keeps_input_and_releases_self_publication_guard(
         with pytest.raises(OSError, match="publication unavailable"):
             owner.apply_cross_selection()
         assert owner.current_cross_selection() is context
-        assert context.session.undo().selected.all()
+        context.session.undo()
+        assert _draft_mask(context).all()
         if publish_before_failure:
-            assert not ctrl.state.selection_mask().any()
-        ctrl.set_selection(np.ones(4, dtype=bool), 0.0)
+            assert ctrl.selected_pointcloud()[0].size == 0
+        ctrl.set_selection(full_regions(ctrl.state), 0.0)
         assert owner.current_cross_selection() is None
         with pytest.raises(FailedPreconditionError):
             context.plugin.clear.execute(context.session, None)
@@ -236,26 +199,15 @@ def test_apply_failure_keeps_input_and_releases_self_publication_guard(
         owner.dispose()
 
 
-def test_reopened_cloud_backgrounds_follow_removed_and_reloaded_signals(
-    cross_controller,
-):
-    from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
-
+def test_live_background_follows_removed_and_reloaded_signals(cross_controller):
     ctrl = cross_controller
-    first = ctrl.interactive.begin_cross_selection()
-    before = {bg.name: bg.real_signals for bg in first.plugin.inputs.backgrounds}
-    ctrl.interactive.cancel()
-    reopened = ctrl.interactive.begin_cross_selection()
-    for background in reopened.plugin.inputs.backgrounds:
-        np.testing.assert_array_equal(background.real_signals, before[background.name])
-    ctrl.interactive.cancel()
-
-    entry = ctrl.state.spectrums["a"]
+    context = ctrl.interactive.begin_cross_selection()
+    entry = ctrl.state.get_spectrum("a")
     signals = np.arange(15, dtype=np.float64).reshape(5, 3) * (1 + 1j)
     ctrl.remove_spectrum("a")
     ctrl.state.put_spectrum(replace(entry, raw={**entry.raw, "signals": signals}))
-    replaced = ctrl.interactive.begin_cross_selection()
-    background = next(bg for bg in replaced.plugin.inputs.backgrounds if bg.name == "a")
+
+    background = next(bg for bg in context.read_inputs().backgrounds if bg.name == "a")
     np.testing.assert_array_equal(
         background.real_signals, cast2real_and_norm(signals, use_phase=True)
     )
@@ -297,84 +249,45 @@ def column_cloud_controller():
     ctrl.interactive.dispose()
 
 
-def _publish_brushed_draft(ctrl: Controller, min_distance: float) -> np.ndarray:
-    """Erase the first column, finish at min_distance, return the draft's brush."""
-    context = ctrl.interactive.begin_cross_selection()
-    context.plugin.stroke.execute(
-        context.session, BrushStroke((BrushPoint(0.0, 4.1),), 0.1, "erase")
+def test_reopening_or_changing_distance_filters_from_published_regions(
+    column_cloud_controller,
+):
+    ctrl = column_cloud_controller
+    draft = ctrl.interactive.begin_cross_selection()
+    draft.plugin.stroke.execute(
+        draft.session, BrushStroke((BrushPoint(0.0, 4.0),), 0.0, "erase")
     )
-    context.plugin.set_min_distance.execute(context.session, min_distance)
-    brush = context.session.snapshot().selected.copy()
+    draft.plugin.set_min_distance.execute(draft.session, 0.1)
     ctrl.interactive.finish_cross_selection()
-    return brush
-
-
-def test_unchanged_reopened_draft_finishes_to_the_published_kept_mask(
-    column_cloud_controller,
-):
-    ctrl = column_cloud_controller
-    brush = _publish_brushed_draft(ctrl, 0.1)
-    kept = ctrl.state.selection_mask()
-    assert kept is not None and kept.sum() < brush.sum()
+    first = ctrl.selected_pointcloud()
+    region = ctrl.state.get_spectrum("a").region_mask
+    assert region is not None and not region[0, 0]
 
     reopened = ctrl.interactive.begin_cross_selection()
-    np.testing.assert_array_equal(reopened.session.snapshot().selected, brush)
-    assert reopened.session.snapshot().min_distance == 0.1
-    ctrl.interactive.finish_cross_selection()
+    unchanged = ctrl.interactive.apply_cross_selection()
+    np.testing.assert_array_equal(unchanged.fluxs[unchanged.point_mask], first[0])
+    np.testing.assert_array_equal(unchanged.freqs[unchanged.point_mask], first[1])
 
-    np.testing.assert_array_equal(ctrl.state.selection_mask(), kept)
-    np.testing.assert_array_equal(ctrl.state.brush_mask(), brush)
-
-
-def test_reopened_draft_recomputes_a_changed_distance_from_the_brush(
-    column_cloud_controller,
-):
-    ctrl = column_cloud_controller
-    brush = _publish_brushed_draft(ctrl, 0.1)
-
-    reopened = ctrl.interactive.begin_cross_selection()
-    reopened.plugin.set_min_distance.execute(reopened.session, 0.05)
-    expected = analyze_cross_selection(
-        reopened.plugin.inputs,
-        make_cross_selection_state(
-            reopened.plugin.inputs, selected=brush, min_distance=0.05
-        ),
-    ).selected
-    ctrl.interactive.finish_cross_selection()
-
-    np.testing.assert_array_equal(ctrl.state.selection_mask(), expected)
-    np.testing.assert_array_equal(ctrl.state.brush_mask(), brush)
-    assert ctrl.state.selection.min_distance == 0.05
-
-
-def test_discarding_a_reopened_draft_keeps_published_kept_and_brush(
-    column_cloud_controller,
-):
-    ctrl = column_cloud_controller
-    brush = _publish_brushed_draft(ctrl, 0.1)
-    kept = ctrl.state.selection_mask()
-
-    reopened = ctrl.interactive.begin_cross_selection()
-    reopened.plugin.clear.execute(reopened.session, None)
     reopened.plugin.set_min_distance.execute(reopened.session, 0.0)
-    ctrl.interactive.cancel_selection()
+    ctrl.interactive.finish_cross_selection()
+    fluxs, _ = ctrl.selected_pointcloud()
+    assert fluxs.size > first[0].size
+    assert 0.0 not in fluxs
+    assert ctrl.state.selection.min_distance == 0.0
+    np.testing.assert_array_equal(ctrl.state.get_spectrum("a").region_mask, region)
 
-    np.testing.assert_array_equal(ctrl.state.selection_mask(), kept)
-    np.testing.assert_array_equal(ctrl.state.brush_mask(), brush)
-    assert ctrl.state.selection.min_distance == 0.1
 
-
-def test_restored_spectrum_reopens_all_selected_with_the_published_distance(
+def test_v2_restored_spectrum_reopens_without_a_published_region(
     column_cloud_controller, tmp_path
 ):
     ctrl = column_cloud_controller
-    _publish_brushed_draft(ctrl, 0.1)
+    first = ctrl.interactive.begin_cross_selection()
+    first.plugin.clear.execute(first.session, None)
+    ctrl.interactive.finish_cross_selection()
     filepath = ctrl.export_spectrums(str(tmp_path / "checkpoint.hdf5"))
     ctrl.remove_spectrum("a")
     ctrl.load_processed_spectrums(filepath)
 
     reopened = ctrl.interactive.begin_cross_selection()
-
-    assert reopened.session.snapshot().selected.all()
-    assert reopened.session.snapshot().selected.size == 23
-    assert reopened.session.snapshot().min_distance == 0.1
+    assert bool(_draft_mask(reopened).all())
+    assert _draft_mask(reopened).size == 23

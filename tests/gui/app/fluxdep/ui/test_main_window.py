@@ -25,6 +25,7 @@ from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.analysis_project._native import native_spectrum_file
+from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import (
     perfect_fit_result,
     synthetic_search_input,
@@ -397,7 +398,7 @@ def test_spectrum_choices_keep_selection_through_draft_and_filter_events(
 
         # Publish a Filter result through its app seam while Spectra is visible.
         # The joint cloud is a (3 points), empty, then the long name (1 point).
-        ctrl.set_selection(np.array([True, False, True, True]))
+        ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}), 0.0)
         assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
             f"{long_caption} · align draft"
         )
@@ -809,7 +810,7 @@ def test_show_keeps_title_and_axis_labels_inside_a_1200x800_window(
     ctrl.remove_spectrum("a")
     ctrl.state.put_spectrum(replace(entry, name=identity))
     ctrl.set_active_spectrum(identity)
-    ctrl.set_selection(np.ones(4, dtype=np.bool_))
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
     _record_fit(ctrl, search_database_hdf5)
     win = MainWindow(ctrl)
     win.resize(1600, 1000)

@@ -64,27 +64,49 @@ def apply_mask_stroke(
     *,
     select: bool,
 ) -> None:
-    """Select or erase grid cells within a normalized radius of a polyline.
+    """Edit a bool grid in place using a normalized radius on its native axes.
 
-    Axes are finite 1D arrays with at least two entries and distinct endpoints.
-    mask has shape (len(dev_values), len(freqs)). stroke is nonempty and finite,
-    in native axis units. Each axis is scaled by its absolute endpoint span;
-    width is a finite nonnegative radius in those units. A single vertex is a
-    disk; zero radius affects only points on the stroke. Out-of-bounds vertices
-    are allowed. select=True adds and False erases in place. ValueError rejects
-    invalid shapes, strokes, widths or unrepresentable normalized coordinates
-    or segment lengths before modifying mask. Axes and stroke are not modified.
+    dev_values/freqs are finite 1-D axes with distinct endpoints, and mask is
+    device-major. stroke is a nonempty sequence of device/GHz vertices.
+    width is finite, nonnegative and normalized by each axis' endpoint span.
+    select=True adds and False erases. As with apply_grid_stroke, invalid
+    shapes or geometry raise ValueError before modification.
     """
-    spans = (_axis_span(dev_values, "dev_values"), _axis_span(freqs, "freqs"))
-    if mask.shape != (dev_values.size, freqs.size):
-        raise ValueError("mask shape must match (len(dev_values), len(freqs))")
-    _validate_stroke(stroke, width)
+    mode: BrushMode = "select" if select else "erase"
+    apply_grid_stroke(dev_values, freqs, mask, BrushStroke(tuple(stroke), width, mode))
+
+
+def apply_grid_stroke(
+    xs: NDArray[np.float64],
+    ys: NDArray[np.float64],
+    mask: NDArray[np.bool_],
+    stroke: BrushStroke,
+    *,
+    bounds: tuple[tuple[float, float], tuple[float, float]] | None = None,
+) -> None:
+    """Edit the x-major bool grid where cell centers lie inside the stroke.
+
+    Each axis must be a finite 1-D vector with distinct endpoints. The stroke
+    uses the supplied axes' units and has finite nonnegative normalized radius.
+    Optional (x, y) bounds set the scale per axis, not clipping. Otherwise use
+    their endpoint spans. Out-of-bounds vertices are allowed; a single vertex
+    is a disk, and zero radius touches only centers on the stroke. Invalid
+    shapes or unrepresentable geometry raise ValueError before modifying mask.
+    """
+    spans = (_axis_span(xs, "xs"), _axis_span(ys, "ys"))
+    if bounds is not None:
+        spans = (_bound_span(bounds[0], "x_bound"), _bound_span(bounds[1], "y_bound"))
+    if mask.shape != (xs.size, ys.size):
+        raise ValueError("mask shape must match (len(xs), len(ys))")
+    _validate_stroke(stroke.vertices, stroke.width)
     membership = np.zeros(mask.shape, dtype=np.bool_)
-    for start, end, direction in _segments(stroke, spans):
-        start_offsets = _offsets(dev_values, freqs, start, spans)
-        end_offsets = _offsets(dev_values, freqs, end, spans)
-        _include_grid_segment(membership, start_offsets, end_offsets, direction, width)
-    mask[membership] = select
+    for start, end, direction in _segments(stroke.vertices, spans):
+        start_offsets = _offsets(xs, ys, start, spans)
+        end_offsets = _offsets(xs, ys, end, spans)
+        _include_grid_segment(
+            membership, start_offsets, end_offsets, direction, stroke.width
+        )
+    mask[membership] = stroke.mode == "select"
 
 
 def points_in_normalized_stroke(

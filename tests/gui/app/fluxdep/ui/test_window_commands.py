@@ -5,7 +5,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shutil import copyfile
 
-import numpy as np
 import pytest
 from qtpy.QtWidgets import QApplication, QFileDialog
 from zcu_tools.analysis.fluxdep.models import TransitionDict
@@ -20,6 +19,7 @@ from zcu_tools.resources.entry import ResultEntry
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui._user_input.menus import deliver_file_choice
+from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_runtime import ControlledBackground
 
 
@@ -38,7 +38,7 @@ def window(
         ),
     )
     ctrl.setup_project(str(fluxonium_entry.result_path.parent.parent), "synthetic")
-    ctrl.set_selection(np.ones(4, dtype=np.bool_))
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
     ctrl.set_fit_params(
         search_database_hdf5,
         ParamBounds(EJ=(2, 15), EC=(0.2, 2), EL=(0.1, 2)),

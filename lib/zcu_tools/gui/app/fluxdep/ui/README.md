@@ -7,7 +7,7 @@
 `MainWindow` 接收 Controller，呈現 Spectra 與 Fit 頁。Spectra 頁把 **Spectrum** 下拉選單、**Remove** 和 Align／Sample 階段放在同一列，互動 editor 使用下方的整個寬度。未選光譜時，只隱藏階段按鈕。
 載入與匯出 dialog 收集輸入，將命令交給 Controller，不另建領域 State。
 `AnalyzePanelWidget` 在第一次進入 Fit 頁時建立，之後切頁只隱藏，保留分析階段狀態。
-`FilterStage` 與 stage controls 呈現已提交的選點與遮罩，數值計算交給 app owner。
+`FilterStage` 呈現已發布的選點，數值計算交給 app owner。Edit 開啟原始格點上的草稿選區。Operation 預設 Erase，Perform on all 依模式選取或擦除整張格點，Clear 一律擦除。Apply 發布選區和 Min distance 並保留草稿，Finish 發布後關閉草稿。
 
 `interactive/` 擁有定線、OneTone、TwoTone 與預覽的 Qt widgets 和 canvas。
 Widget 連接 `FluxDepInteractiveOwner` 的 live context，不以畫面是否可見決定草稿是否存在。

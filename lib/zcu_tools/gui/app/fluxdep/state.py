@@ -9,6 +9,7 @@ Workers compute from detached inputs; only the State owner writes results.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import Literal
@@ -16,6 +17,10 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
+from zcu_tools.analysis.fluxdep.cross_selection import (
+    validate_min_distance,
+    validate_region_mask,
+)
 from zcu_tools.analysis.fluxdep.models import (
     DeviceSnapshotValue,
     NativePoints,
@@ -127,12 +132,8 @@ class SpectrumEntry:
     alignment_seeded: bool = False
     # Source of the published alignment, or None for direct/manual alignment.
     inherited_from: str | None = None
-    # None means no Filter (all selected). Otherwise, a bool array of length
-    # point_count, indexed by this spectrum's points, not joint-cloud positions.
-    filter_mask: NDArray[np.bool_] | None = None
-    # The pre-downsample brush selection published with filter_mask, same
-    # indexing and a superset of it. Set and dropped together with filter_mask.
-    brush_mask: NDArray[np.bool_] | None = None
+    # True means selected on the raw (device, GHz) grid; None means unpublished.
+    region_mask: NDArray[np.bool_] | None = None
 
     @property
     def can_seed_alignment(self) -> bool:
@@ -294,14 +295,14 @@ class FluxDepState:
     def put_spectrum(self, entry: SpectrumEntry) -> None:
         """Insert the caller's entry and bump its spectrum, pipeline and set versions.
 
-        An existing name or incoming Filter/brush mask raises ValueError without
+        An existing name or incoming region mask raises ValueError without
         changing the entry, state or versions.
         """
         self._assert_owner()
         if entry.name in self.spectrums:
             raise ValueError(f"Spectrum {entry.name!r} already exists")
-        if entry.filter_mask is not None or entry.brush_mask is not None:
-            raise ValueError("a new spectrum entry cannot carry a Filter mask")
+        if entry.region_mask is not None:
+            raise ValueError("a new spectrum entry cannot carry a region mask")
         self.spectrums[entry.name] = entry
         self.version.bump(spectrum_version_key(entry.name))
         self.version.bump(f"__pipeline:alignment:{entry.name}")
@@ -339,12 +340,10 @@ class FluxDepState:
         The removed key reads as 0; reloading the same name continues above its
         previous live version.
         The collection version advances, and an active removed name is cleared.
-        Discards this spectrum's Filter and brush masks; bumps
-        ``SELECTION_VERSION_KEY`` if the entry had them.
+        Discards the region mask with the spectrum.
         """
         self._assert_owner()
         self.get_spectrum(name)
-        self._discard_filter_mask(name)
         del self.spectrums[name]
         self.version.retire(spectrum_version_key(name))
         self.version.bump(SPECTRUM_SET_VERSION_KEY)
@@ -373,7 +372,7 @@ class FluxDepState:
 
         On the owner thread, replace raw fluxs with finite 1-D ``new_fluxs``
         matching raw dev_values. Preserve native points, picking completion and
-        Filter masks. alignment carries scalars and the current source.
+        the Filter region. alignment carries scalars and the current source.
         Unknown name raises KeyError; an invalid axis raises ValueError before
         any mutation.
         """
@@ -400,14 +399,11 @@ class FluxDepState:
     def set_points(self, name: str, points: NativePoints) -> None:
         """Commit native points and complete picking, including zero points.
 
-        Owner-thread command. Bumps ``spectrum:<name>`` and discards this
-        spectrum's Filter and brush masks. Bumps ``SELECTION_VERSION_KEY`` if it
-        had them.
-        Unknown name raises KeyError. Availability is point_count, not the
-        completion flag.
+        Preserve the published Filter region on the raw grid. Bumps spectrum
+        and point versions, not the selection version. Unknown name raises
+        KeyError. Availability is point_count, not the completion flag.
         """
         self._assert_owner()
-        self._discard_filter_mask(name)
         self.spectrums[name] = replace(
             self.spectrums[name],
             points=points,
@@ -419,9 +415,8 @@ class FluxDepState:
     def reset_points(self, name: str) -> None:
         """Clear points and completion on an aligned spectrum.
 
-        Keep alignment and its seed. Bumps ``spectrum:<name>`` and discards this
-        spectrum's Filter and brush masks. Bumps ``SELECTION_VERSION_KEY`` if it
-        had them.
+        Keep alignment, its seed and the region on the raw grid. Bumps spectrum
+        and point versions, not the selection version.
         Unknown name raises InvalidInputError
         (unknown_spectrum); unaligned raises FailedPreconditionError
         (spectrum_not_aligned). Both leave data/version unchanged.
@@ -434,9 +429,8 @@ class FluxDepState:
                 "spectrum must be aligned before resetting points",
                 reason_code="spectrum_not_aligned",
             )
-        self._discard_filter_mask(name)
         self.spectrums[name] = replace(
-            self.spectrums[name],
+            entry,
             points=NativePoints(
                 dev_values=np.empty(0, dtype=np.float64),
                 freqs=np.empty(0, dtype=np.float64),
@@ -457,91 +451,28 @@ class FluxDepState:
         self.version.bump(spectrum_version_key(name))
         self.version.bump(f"__pipeline:alignment:{name}")
 
-    def _discard_filter_mask(self, name: str) -> None:
-        """Drop a stored spectrum's Filter and brush masks, advancing selection
-        only if present."""
-        entry = self.spectrums[name]
-        if entry.filter_mask is not None:
-            self.version.bump(SELECTION_VERSION_KEY)
-            self.spectrums[name] = replace(entry, filter_mask=None, brush_mask=None)
-
     def set_selection(
-        self,
-        selected: NDArray[np.bool_],
-        min_distance: float = 0.0,
-        brush: NDArray[np.bool_] | None = None,
+        self, regions: Mapping[str, NDArray[np.bool_]], min_distance: float
     ) -> None:
-        """Publish a joint-cloud Filter mask, its brush and downsample threshold.
+        """Publish detached, raw-grid regions by spectrum name on the owner thread.
 
-        ``selected`` is the kept mask: a one-dimensional bool mask with one
-        value per annotated point across all spectra, in insertion order.
-        ``brush`` is the pre-downsample brush selection in the same shape and
-        must include every kept point; None publishes ``selected`` as the brush.
-        Split both into detached per-spectrum masks indexed by each spectrum's
-        points. ``min_distance`` is the normalized downsample threshold for the
-        next selector session. Bumps ``SELECTION_VERSION_KEY`` on publication.
-        Raises ValueError for a shape mismatch or a kept point outside the brush
-        before changing data or versions. Must run on the owner thread.
+        Unmentioned regions are unchanged. The distance is the nonnegative,
+        finite threshold for joint normalized downsampling. Unknown names or
+        invalid grids/distances fail before changing State or versions. Bump
+        SELECTION_VERSION_KEY once on success.
         """
         self._assert_owner()
-        mask = np.asarray(selected, dtype=np.bool_)
-        point_count = sum(entry.point_count for entry in self.spectrums.values())
-        if mask.ndim == 1 and mask.size != point_count:
-            raise ValueError(
-                f"selection mask length {mask.size} != joint point cloud "
-                f"size {point_count}"
+        validate_min_distance(min_distance)
+        updates: dict[str, SpectrumEntry] = {}
+        for name, region in regions.items():
+            entry = self.get_spectrum(name)
+            validate_region_mask(
+                region, (entry.raw["dev_values"].size, entry.raw["freqs"].size)
             )
-        if mask.shape != (point_count,):
-            raise ValueError("selection mask must match the joint point cloud shape")
-        brush_mask = mask if brush is None else np.asarray(brush, dtype=np.bool_)
-        if brush_mask.shape != mask.shape:
-            raise ValueError("brush mask must match the joint point cloud shape")
-        if np.any(mask & ~brush_mask):
-            raise ValueError("every kept point must be in the brush mask")
-        offset = 0
-        for name, entry in self.spectrums.items():
-            end = offset + entry.point_count
-            self.spectrums[name] = replace(
-                entry,
-                filter_mask=mask[offset:end].copy(),
-                brush_mask=brush_mask[offset:end].copy(),
-            )
-            offset = end
+            updates[name] = replace(entry, region_mask=region.copy())
+        self.spectrums.update(updates)
         self.selection = SelectionState(min_distance=min_distance)
         self.version.bump(SELECTION_VERSION_KEY)
-
-    def selection_mask(self) -> NDArray[np.bool_] | None:
-        """Project per-spectrum Filter masks in joint-cloud insertion order.
-
-        Return a detached mask, with unfiltered spectra all-selected. None
-        means no spectrum has a published mask. Alignment preserves indices;
-        publishing points, replacing or removing a spectrum drops its mask.
-        """
-        self._assert_owner()
-        return self._project_masks([e.filter_mask for e in self.spectrums.values()])
-
-    def brush_mask(self) -> NDArray[np.bool_] | None:
-        """Project per-spectrum brush masks in joint-cloud insertion order.
-
-        The brush is the pre-downsample selection published with each Filter
-        mask. Return a detached mask, with unfiltered spectra (restored ones
-        included) all-selected. None means no spectrum has a published mask.
-        The brush follows the same index and drop rules as selection_mask.
-        """
-        self._assert_owner()
-        return self._project_masks([e.brush_mask for e in self.spectrums.values()])
-
-    def _project_masks(
-        self, masks: list[NDArray[np.bool_] | None]
-    ) -> NDArray[np.bool_] | None:
-        if all(mask is None for mask in masks):
-            return None
-        return np.concatenate(
-            [
-                mask if mask is not None else np.ones(entry.point_count, np.bool_)
-                for mask, entry in zip(masks, self.spectrums.values(), strict=True)
-            ]
-        )
 
     def set_project(self, project: AnalysisTarget | None) -> None:
         self._assert_owner()

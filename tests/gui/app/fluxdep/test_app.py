@@ -52,8 +52,7 @@ def test_lab_registration_precedes_target_open_and_supplies_analysis_policies(
         ctrl.state.put_spectrum(
             replace(
                 aligned_export_state(target).get_spectrum("aligned"),
-                filter_mask=None,
-                brush_mask=None,
+                region_mask=None,
             )
         )
         ctrl.state.set_fit_result((5.0, 1.2, 0.4))

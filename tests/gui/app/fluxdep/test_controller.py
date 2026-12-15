@@ -22,6 +22,8 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 
+from tests.gui.app.fluxdep._regions import full_regions
+
 
 def _ctrl() -> Controller:
     return Controller(FluxDepState())
@@ -257,8 +259,8 @@ def test_selection_pipeline_emits(spectrum_hdf5):
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     ctrl.set_points(name, np.array([0.0, 1.0, 2.0]), np.array([5.0, 5.1, 5.2]))
     seen = _record(ctrl, SelectionChangedPayload)
-    ctrl.set_selection(np.array([True, False, True]))
-    assert ctrl.state.selection_mask() is not None
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    assert ctrl.state.get_spectrum(name).region_mask is not None
     assert len(seen) == 1
 
 
@@ -307,7 +309,7 @@ def test_realigning_keeps_native_points_and_updates_analysis_and_v2_export(
 
     ctrl.set_alignment(name, 0.0, 2.0)
     np.testing.assert_allclose(ctrl.derive_pointcloud()[0], [0.5, 1.0])
-    ctrl.set_selection(np.array([False, True]))
+    ctrl.set_selection(full_regions(ctrl.state, erased={name: [(3, 0), (4, 0)]}), 0.0)
     before = ctrl.capture_search()
     assert ctrl.set_alignment(name, 2.0, 4.0) == ["fit"]
 
@@ -316,7 +318,8 @@ def test_realigning_keeps_native_points_and_updates_analysis_and_v2_export(
     np.testing.assert_array_equal(current["dev_values"], [0.0, 2.0])
     np.testing.assert_array_equal(current["freqs"], [5.0, 5.5])
     j6 = ctrl.interactive.begin_cross_selection()
-    np.testing.assert_allclose(j6.plugin.inputs.fluxs, [0.0, 0.5])
+    (spectrum,) = j6.read_inputs().spectrums
+    np.testing.assert_allclose(spectrum.point_fluxs(), [0.0, 0.5])
     ctrl.interactive.cancel_selection()
     np.testing.assert_allclose(ctrl.selected_pointcloud()[0], [0.5])
     np.testing.assert_allclose(ctrl.capture_search().fluxs, [0.5])
@@ -482,16 +485,19 @@ def test_spectrum_rows_count_only_published_filter_exclusions(cross_controller):
 
     # No published mask counts as zero exclusions.
     assert excluded() == [("a", 0), ("empty", 0), ("b", 0)]
-    # Joint cloud order is a (3 points), empty, b (1 point).
-    ctrl.set_selection(np.array([True, False, True, False]))
+    # The points at (0.5, 4.5) in both spectra occupy cell (2, 1).
+    ctrl.set_selection(
+        full_regions(ctrl.state, erased={"a": [(2, 1)], "b": [(2, 1)]}), 0.0
+    )
     assert excluded() == [("a", 1), ("empty", 0), ("b", 1)]
     # An open Filter draft does not change the published count.
     ctrl.interactive.begin_cross_selection()
     assert excluded() == [("a", 1), ("empty", 0), ("b", 1)]
     ctrl.interactive.cancel_selection()
-    # min_distance downsampling is not a mask exclusion.
-    ctrl.set_selection(np.array([True, True, True, True]), min_distance=0.9)
-    assert excluded() == [("a", 0), ("empty", 0), ("b", 0)]
+    # The joint minimum distance alone drops the two midpoint observations.
+    ctrl.set_selection(full_regions(ctrl.state), min_distance=0.9)
+    assert excluded() == [("a", 1), ("empty", 0), ("b", 1)]
+    np.testing.assert_array_equal(ctrl.selected_pointcloud()[0], [0.0, 1.0])
 
 
 def test_spectrum_rows_report_pending_draft_kind(cross_controller):

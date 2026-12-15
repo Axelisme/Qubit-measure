@@ -52,7 +52,7 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 | J1 資料可用性 | 在 Spectra 載入並預覽 OneTone 或 TwoTone HDF5。 |
 | J2 對齊 | 在 Spectra → Align 用 LinePicker 定線。每張譜保有 `flux_half`、`flux_int` 與 `flux_period`，可讓另一張譜繼承。 |
 | J3 採樣 | 在 Spectra → Sample 用 OneTone slider，或從 TwoTone 自動起點用筆刷調整選區。不必先對齊。 |
-| J6 剔除 | 在 Fit → Filter 用跨譜 Selector 設定每張譜的遮罩和 `min_distance`。 |
+| J6 剔除 | 在 Fit → Filter 用跨譜 Selector 編輯每張譜在原始格點上的選區，再設定 `min_distance`。 |
 | J4 躍遷假設與搜尋 | 在 Fit → Search 指定資料庫、參數範圍及 transitions，以採樣及篩選的點搜尋 EJ／EC／EL。 |
 | J5 驗收 | 在 Fit → Show 看結果疊圖，配合 Search 頁的診斷圖判讀。工具驗證通過不等於物理校準正確。 |
 
@@ -82,7 +82,7 @@ Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空�
 
 ### 採點 checkpoint
 
-`services.export.ExportService` 寫入採點後的中間集合，預設路徑是 `<entry>/fluxdep/spectrums.hdf5`。它保留全部已採點，Filter 遮罩留在 Session。匯出不變更分析資料或版本。對來源檔名為 `data.h5` 的譜，以檔案所在目錄的名稱作為 group 名。其他原始檔用檔名。還原的譜沿用原 group 名。如果 group 名為空（例如 `/data.h5` 沒有具名的上層目錄），或多張譜取到同一個 group 名，匯出列出相關身分，不建立檔案。寫入失敗不回復已完成的輸出，由 caller 決定後續清理。
+`services.export.ExportService` 寫入採點後的中間集合，預設路徑是 `<entry>/fluxdep/spectrums.hdf5`。它保留全部已採點。已發布的 Filter 選區留在 app 的 State，不寫入 v2 檔；還原的譜沒有已發布的選區。匯出不變更分析資料或版本。對來源檔名為 `data.h5` 的譜，以檔案所在目錄的名稱作為 group 名。其他原始檔用檔名。還原的譜沿用原 group 名。如果 group 名為空（例如 `/data.h5` 沒有具名的上層目錄），或多張譜取到同一個 group 名，匯出列出相關身分，不建立檔案。寫入失敗不回復已完成的輸出，由 caller 決定後續清理。
 
 `services.load.LoadService` 還原對齊及採點，包括已完成但沒有點的譜。Restore 不需先開 Project，也不做匯出單位預檢。兩個 service 透過 `analysis.fluxdep.io` 只讀寫 spectrums v2。v2 不記錄是否已對齊，Restore 一律當成已對齊。Export spectra 因此拒絕有點但未對齊的譜，並指明譜名；沒有點的譜照常匯出。還原後，group 名就是譜的身分與顯示名。每張譜保存 offset、signed period、儀器身分及選填 snapshot。還原由 offset／period 算回 half／integer 線，不再加入 snapshot 的儀器貢獻。舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
 
@@ -92,7 +92,7 @@ J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，
 
 `gui.app.fluxdep.database.read_fluxdep_database_info` 讀 search HDF5 的 ranges、參數表與 energies 維度。它不讀 energy values，也不建 search cache。這是 app 專用的 metadata reader，不是通用 datafile 容器，見 [ADR-0080](../../../../../docs/adr/0080-datafile-generic-container.md)。
 
-[`FluxDepState`](state.py) 分開保存對齊與原生採點。重做對齊只更新原始譜的 flux 軸，不改採點或 Filter 遮罩。Filter、Search 與採點 checkpoint 用當下的對齊換算點的 flux；任一張有點的譜未對齊時，Filter、Search 和 Show 都鎖住。重新發布對齊、採點或篩選會讓既有 fit 過期。Show 仍畫搜尋時記錄的座標。`controller.Controller.set_fit_params` 完整替換資料庫、bounds、transitions、`r_f` 與 `sample_f` 時則清除 fit。`Controller`、[`FitService`](services/fit.py) 與 `FluxDepState` 傳遞 `analysis.fluxdep.search.ParamBounds`，其中 `EJ`、`EC`、`EL` 各有一組 GHz 上下限。Show 顯示過期結果與原因。過期結果的參數無法匯出。
+[`FluxDepState`](state.py) 分開保存對齊與原生採點。重做對齊只更新原始譜的 flux 軸，不改採點。重做採點或對齊都不改 `SpectrumEntry.region_mask`；移除光譜才丟掉它。Filter、Search 與採點 checkpoint 用當下的對齊換算點的 flux。任一張有點的譜未對齊時，Filter、Search 和 Show 都鎖住。重新發布對齊、採點或篩選會讓既有 fit 過期。Show 仍畫搜尋時記錄的座標。`controller.Controller.set_fit_params` 完整替換資料庫、bounds、transitions、`r_f` 與 `sample_f` 時則清除 fit。`Controller`、[`FitService`](services/fit.py) 與 `FluxDepState` 傳遞 `analysis.fluxdep.search.ParamBounds`，其中 `EJ`、`EC`、`EL` 各有一組 GHz 上下限。Show 顯示過期結果與原因。過期結果的參數無法匯出。
 
 `controller.Controller.search` 的 [`FluxDepSearchOwner`](search.py) 管理同時只跑一個搜尋、版本依賴與終局。Hide 或 detach 不取消搜尋。重新 activate 時，畫面讀取 owner snapshot。關窗先拒絕新搜尋並要求取消。若 search runner 尚未排空，視窗拒絕關閉並保留 Qt owners 與圖。
 
@@ -114,7 +114,7 @@ J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，
 
 所有 State 寫入都在 Qt 主執行緒。Worker 只經 owner loop 交付計算結果。TwoTone preview completion 只更新呈現，不改 Session 或譜中已提交的採點。定線、選點及結果預覽的[互動 widget](ui/interactive/)各有 canvas。
 
-[`interactive.FluxDepInteractiveOwner`](interactive.py) 對每張譜保存 live 定線、OneTone、TwoTone 的 context 與 Undo，跨譜 Filter 只有一份。每張 TwoTone 譜的偵測快取留到移除；改對齊後回採點可重用相同參數的偵測結果。OneTone、TwoTone 與 [Filter](ui/filter_stage.py) 的控制項直接呼叫 `gui.interactive` 的型別化 Action 與 Session，不宣告遠端命令。Active 只決定顯示，切換不退休草稿，detach 不中止 Session。窗口接受關閉後才 dispose contexts 並排空互動 runner。MainWindow 首次進入 Fit 頁才建立唯一的 [AnalyzePanelWidget](ui/analyze_panel.py)，切頁只隱藏，保留各階段狀態。
+[`interactive.FluxDepInteractiveOwner`](interactive.py) 對每張譜保存 live 定線、OneTone、TwoTone 的 context 與 Undo，跨譜 Filter 只有一份，草稿只保留選區、Min distance、筆刷與單層 Undo。畫面和筆刷都讀當下的譜與對齊；採點或對齊變更不關掉 Filter 草稿。每張 TwoTone 譜的偵測快取留到移除；改對齊後回採點可重用相同參數的偵測結果。OneTone、TwoTone 與 [Filter](ui/filter_stage.py) 的控制項直接呼叫 `gui.interactive` 的型別化 Action 與 Session，不宣告遠端命令。Active 只決定顯示，切換不退休草稿，detach 不中止 Session。窗口接受關閉後才 dispose contexts 並排空互動 runner。MainWindow 首次進入 Fit 頁才建立唯一的 [AnalyzePanelWidget](ui/analyze_panel.py)，切頁只隱藏，保留各階段狀態。
 
 ### 中性模組的依賴
 

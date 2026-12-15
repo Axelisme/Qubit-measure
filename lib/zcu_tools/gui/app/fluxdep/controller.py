@@ -11,7 +11,7 @@ device / tab) — only the fluxdep pipeline actions.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -19,6 +19,7 @@ import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
+from zcu_tools.analysis.fluxdep.cross_selection import CrossSelectionInputs
 from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
 from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
@@ -96,9 +97,9 @@ class SpectrumRow:
     alignment is committed (even with retained points), "aligned" once alignment
     is committed and sampling is not, and "sampled" once both are committed,
     including a zero-point completion. point_count is the nonnegative number of
-    published annotated points. filter_excluded_count is the number of False
-    values in this spectrum's published Filter mask, 0 without a mask; Filter
-    drafts and min_distance downsampling never change it. pending is the
+    published annotated points. filter_excluded_count counts points omitted by
+    the published region and joint downsampling, not a live draft. It is zero
+    while points lack alignment. pending is the
     spectrum's unfinished draft kind: "align" for a line pick, "sample" for
     OneTone/TwoTone sampling, or None. The global Filter draft belongs to no
     spectrum.
@@ -165,7 +166,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
                 background=interactive_background,
                 publish_alignment=self.set_alignment,
                 publish_points=self.set_points,
-                derive_pointcloud=self.derive_pointcloud,
+                cross_selection_inputs=self.cross_selection_inputs,
                 publish_selection=self.set_selection,
             ),
         )
@@ -269,6 +270,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
         """
         self.state.assert_owner_thread()
         rows: list[SpectrumRow] = []
+        kept = {} if self.state.has_unaligned_points else self._selection.kept_points()
         # Copy: a retirement callback must not invalidate this iteration.
         for entry in list(self.state.spectrums.values()):
             if not entry.aligned:
@@ -277,10 +279,11 @@ class Controller(BaseController[FluxDepState, EventBus]):
                 stage = "sampled"
             else:
                 stage = "aligned"
+            mask = kept.get(entry.name)
             excluded = (
-                0
-                if entry.filter_mask is None
-                else entry.point_count - int(np.count_nonzero(entry.filter_mask))
+                entry.point_count - int(np.count_nonzero(mask))
+                if mask is not None
+                else 0
             )
             active = self._interactive.inspect(entry.name)
             # inspect("selection") addresses the global Filter, not a spectrum.
@@ -364,22 +367,26 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def derive_pointcloud(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         return self._selection.derive_pointcloud()
 
-    def set_selection(
-        self,
-        selected: NDArray[np.bool_],
-        min_distance: float = 0.0,
-        brush: NDArray[np.bool_] | None = None,
-    ) -> list[str]:
-        """Publish a joint kept mask and return this publication's invalidated labels.
+    def cross_selection_inputs(self) -> CrossSelectionInputs:
+        """Read current aligned grids and native points without plot backgrounds.
 
-        min_distance is the normalized downsample threshold. brush is the
-        pre-downsample selection that the next Filter draft starts from, a
-        superset of selected; None publishes selected as the brush. Shape or
-        superset errors fail before publication. Capture facts before emitting, independent of
-        synchronous subscriber writes. No rollback is claimed on emit failure.
+        Must run on the owner. Unaligned points raise FailedPreconditionError;
+        spectra with no points do not contribute to the query.
+        """
+        return self._selection.cross_selection_inputs()
+
+    def set_selection(
+        self, regions: Mapping[str, NDArray[np.bool_]], min_distance: float
+    ) -> list[str]:
+        """Publish raw-grid masks and distance; return invalidated stage labels.
+
+        regions is a mapping from spectrum name to a bool device × GHz mask.
+        min_distance is the finite nonnegative threshold in joint normalized
+        coordinates. Invalid input fails before publication. Capture facts
+        before emitting; no rollback is claimed on emit failure.
         """
         before = self.state.pipeline_snapshot()
-        self._selection.set_selection(selected, min_distance, brush)
+        self._selection.set_selection(regions, min_distance)
         invalidated = self.state.invalidated(before)
         self._emit(SelectionChangedPayload())
         return invalidated
@@ -433,12 +440,17 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def render_selection(self, figure: Figure) -> None:
         """Draw published Filter evidence into caller-owned figure without a Session.
 
-        Uses every spectrum\'s published sampled points and Filter mask. No state,
+        Uses the current points projected through published regions and distance. No state,
         draft or display selection is changed. Stored fit params overlay model
         curves, including stale/params-only fits, without residual markings;
         rendering failures propagate.
         """
-        render_selection_result(figure, self.state.spectrums, fit=self.state.fit)
+        render_selection_result(
+            figure,
+            self.state.spectrums,
+            self._selection.kept_points(),
+            fit=self.state.fit,
+        )
 
     def fit_auto_limits(
         self,

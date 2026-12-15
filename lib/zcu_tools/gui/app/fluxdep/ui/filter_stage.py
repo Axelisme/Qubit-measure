@@ -5,7 +5,7 @@ per-spectrum masks read-only (``Controller.render_selection``). With a live
 context it hosts a SelectorWidget. Edit begins a context, Discard cancels it,
 and the Selector's Finish publishes and closes it. Leaving the stage only
 detaches the Selector view: the context
-stays until Finish or Discard (or an upstream change retires it).
+stays until Finish, Discard or an external selection publication.
 
 Public Qt seams (objectName): ``fluxdep.filter.edit``, ``fluxdep.filter.discard``
 and ``fluxdep.filter.published`` (the read-only canvas).
@@ -83,7 +83,7 @@ class FilterStage(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         self._edit = QPushButton("Edit")
         self._edit.setObjectName("fluxdep.filter.edit")
-        self._edit.setToolTip("Open a Filter draft from the published brush selection")
+        self._edit.setToolTip("Open a Filter draft from the published regions")
         self._edit.clicked.connect(self._on_edit)
         self._discard = QPushButton("Discard")
         self._discard.setObjectName("fluxdep.filter.discard")
@@ -144,7 +144,11 @@ class FilterStage(QWidget):
 
     def _refresh(self) -> None:
         live = self._ctrl.interactive.current_cross_selection()
-        if live is None:
+        if (
+            live is None
+            or not self._has_cloud()
+            or self._ctrl.state.has_unaligned_points
+        ):
             self._retire_selector()
             self._show_published()
         else:
@@ -241,9 +245,17 @@ class FilterStage(QWidget):
             self._refresh_buttons()
 
     def _on_published_changed(self, payload: object) -> None:
-        del payload
-        # A live draft's Selector follows its own Session; only the published
-        # view reads these publications.
-        if self._shown and self._selector is None:
+        if not self._shown:
+            self._refresh_buttons()
+            return
+        if isinstance(
+            payload,
+            (SpectrumAddedPayload, SpectrumChangedPayload, SpectrumRemovedPayload),
+        ):
+            selector = self._selector
+            self._refresh()
+            if selector is not None and self._selector is selector:
+                selector.refresh_sources()
+        elif self._selector is None:
             self._show_published()
-        self._refresh_buttons()
+            self._refresh_buttons()

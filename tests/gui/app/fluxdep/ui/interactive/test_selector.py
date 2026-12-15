@@ -73,15 +73,15 @@ def test_controls_share_state_tool_undo_and_nonterminal_apply(
         context.session.snapshot().min_distance,
     ) == (0.02, 0.06)
     control(widget, QtWidgets.QPushButton, "Perform on all").click()
-    assert not widget.get_result().selected.any()
+    assert not widget.get_result().point_mask.any()
     control(widget, QtWidgets.QPushButton, "Apply").click()
-    assert not cross_controller.state.selection_mask().any()
+    assert cross_controller.selected_pointcloud()[0].size == 0
     assert cross_controller.interactive.current_cross_selection() is context
     control(widget, QtWidgets.QPushButton, "Undo").click()
-    assert widget.get_result().selected.all()
+    assert widget.get_result().point_mask.all()
     mode.setCurrentText("Select")
     control(widget, QtWidgets.QPushButton, "Clear").click()
-    assert not context.session.snapshot().selected.any()
+    assert not widget.get_result().point_mask.any()
 
 
 def test_pointer_only_preview_release_once_and_outside_axes(selector):
@@ -89,21 +89,21 @@ def test_pointer_only_preview_release_once_and_outside_axes(selector):
     context.plugin.set_tool.execute(context.session, BrushTool(0.02, "erase"))
     widget.canvas.draw()
     axes = widget.figure.axes[0]
-    start = axes.transData.transform((0.5, 4.5))
+    start = axes.transData.transform((0.4, 4.3))
     notifications = []
     context.session.subscribe(lambda: notifications.append(context.session.snapshot()))
     press = MouseEvent(
         "button_press_event", widget.canvas, *start, button=MouseButton.LEFT
     )
     widget.canvas.callbacks.process("button_press_event", press)
-    assert context.session.snapshot().selected.all()
+    assert widget.get_result().point_mask.all()
     outside = MouseEvent(
         "button_release_event", widget.canvas, -10, -10, button=MouseButton.LEFT
     )
     widget.canvas.callbacks.process("button_release_event", outside)
     assert len(notifications) == 1
     np.testing.assert_array_equal(
-        widget.get_result().selected, [True, False, True, False]
+        widget.get_result().point_mask, [True, False, True, False]
     )
 
 
@@ -147,6 +147,43 @@ def test_distance_and_width_controls_can_exceed_the_old_limit(
     driver.screenshot(tmp_path / "02-j6-wide-brush.png")
 
 
+def test_default_erase_perform_all_undo_and_clear_are_region_actions(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    status = "fluxdep.picker.status"
+
+    def selected(count: int) -> None:
+        qt_until(
+            lambda: driver.observe(object_name=status).text.startswith(
+                f"Selected {count}/4"
+            ),
+            label=f"Filter shows {count}/4 selected points",
+        )
+
+    selected(4)
+    assert driver.observe(object_name="fluxdep.picker.operation").text == "Erase"
+    driver.screenshot(tmp_path / "01-default-erase.png")
+
+    driver.click("Perform on all")
+    selected(0)
+    driver.screenshot(tmp_path / "02-erased-all.png")
+
+    driver.click("Undo")
+    selected(4)
+    driver.screenshot(tmp_path / "03-restored-by-undo.png")
+
+    driver.select_combo("Select", object_name="fluxdep.picker.operation")
+    driver.click("Clear")
+    selected(0)
+    driver.screenshot(tmp_path / "04-clear-in-select-mode.png")
+
+    driver.click("Apply")
+    assert driver.observe(object_name=status).text == "Applied 0/4; input remains open"
+    assert driver.observe(object_name="fluxdep.picker.finish").enabled
+    driver.screenshot(tmp_path / "05-applied.png")
+
+
 def test_tool_only_commit_updates_controls_without_resubmitting_downsample(selector):
     widget, context, jobs = selector
     wait_for_debounce()
@@ -160,7 +197,7 @@ def test_tool_only_commit_updates_controls_without_resubmitting_downsample(selec
 
 def test_preview_presents_current_stroke_and_undo_inverse_geometry(selector):
     widget, context, jobs = selector
-    vertices = (BrushPoint(0.5, 4.5),)
+    vertices = (BrushPoint(0.4, 4.3),)
     context.plugin.stroke.execute(context.session, BrushStroke(vertices, 0.02, "erase"))
     wait_for_debounce()
     jobs[-1].on_done(jobs[-1].compute())
@@ -180,13 +217,13 @@ def test_preview_presents_current_stroke_and_undo_inverse_geometry(selector):
 def test_undo_after_opposite_strokes_uses_reverted_gesture(selector):
     widget, context, jobs = selector
     context.plugin.stroke.execute(
-        context.session, BrushStroke((BrushPoint(0.5, 4.5),), 0.02, "erase")
+        context.session, BrushStroke((BrushPoint(0.4, 4.3),), 0.02, "erase")
     )
-    reverted = (BrushPoint(0.51, 4.5),)
+    reverted = (BrushPoint(0.41, 4.3),)
     context.plugin.stroke.execute(
         context.session, BrushStroke(reverted, 0.04, "select")
     )
-    assert context.session.snapshot().selected.all()
+    assert widget.get_result().point_mask.all()
     control(widget, QtWidgets.QPushButton, "Undo").click()
     wait_for_debounce()
     jobs[-1].on_done(jobs[-1].compute())
@@ -210,7 +247,7 @@ def test_latest_success_discards_old_error_and_old_success(selector):
     old.on_error(RuntimeError("obsolete error"))
     old.on_done(old.compute())
     view = widget.preview_view()
-    assert view is not None and not view.result.selected.any()
+    assert view is not None and not view.result.point_mask.any()
     status = control(widget, QtWidgets.QLabel, "Status")
     assert "obsolete error" not in status.text()
 
@@ -226,7 +263,7 @@ def test_latest_error_is_visible_and_cannot_block_synchronous_apply(
     assert widget.preview_view() is None
     assert "latest failure" in control(widget, QtWidgets.QLabel, "Status").text()
     control(widget, QtWidgets.QPushButton, "Apply").click()
-    assert not cross_controller.state.selection_mask().any()
+    assert cross_controller.selected_pointcloud()[0].size == 0
     assert context.session.can_undo()
 
 
@@ -242,7 +279,9 @@ def test_teardown_rejects_stale_apply_and_late_preview_without_cancelling_owner(
     job.on_error(RuntimeError("late failure"))
     assert widget.preview_view() is None
     apply_button.click()
-    assert cross_controller.state.selection_mask() is None
+    assert all(
+        entry.region_mask is None for entry in cross_controller.state.spectrums.values()
+    )
     assert cross_controller.interactive.current_cross_selection() is context
     with pytest.raises(FailedPreconditionError):
         widget.get_result()

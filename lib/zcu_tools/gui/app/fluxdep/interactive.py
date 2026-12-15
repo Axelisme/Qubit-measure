@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import numpy as np
@@ -13,6 +13,7 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
     CrossSelectionBackground,
     CrossSelectionInputs,
     CrossSelectionResult,
+    CrossSelectionSpectrum,
     CrossSelectionState,
     analyze_cross_selection,
 )
@@ -50,7 +51,6 @@ from zcu_tools.gui.app.fluxdep.state import (
     SELECTION_VERSION_KEY,
     SPECTRUM_SET_VERSION_KEY,
     FluxDepState,
-    SpectrumEntry,
     spectrum_version_key,
 )
 from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
@@ -62,12 +62,12 @@ from zcu_tools.gui.session.ports import OwnerScheduler
 
 
 @dataclass(frozen=True, slots=True)
-class _NormalizedBackground:
-    """Cached normalization tied to a spectrum version and raw signals object."""
+class _SelectionBackground:
+    """Cached plot background tied to the raw axes and signals."""
 
-    spectrum_version: int
+    raw_fluxs: NDArray[np.float64]
     raw_signals: NDArray[np.complex128]
-    normalized_signals: NDArray[np.float64]
+    background: CrossSelectionBackground
 
 
 @dataclass(slots=True)
@@ -119,24 +119,18 @@ class TwoTonePickContext:
 
 @dataclass(slots=True)
 class CrossSelectionContext:
-    """Live full-cloud selection owned by the app, never a fake spectrum.
+    """Live global Filter, without a captured point cloud or source versions.
 
-    plugin owns captured numerical inputs and Actions; session is the sole
-    committed mask/distance/tool with single Undo. source_versions contains all
-    insertion-ordered (name, version) facts, including zero-point entries.
-    spectrum_set_version captures the collection identity. selection_version is
-    the captured publication version, updated only after this context's Apply.
-    source_point_counts preserves each source's captured cloud size for retained
-    result projection, including zero-point sources. Views may detach; closed
-    old sessions reject writes but retain snapshots.
+    plugin owns the editing Actions. session holds draft regions, distance
+    and tool, with single-level Undo. read_inputs queries the current points,
+    alignment and plot backgrounds on the owner loop. selection_version
+    tracks publication while this Apply/Finish draft is open. Detached views
+    do not close the session.
     """
 
     plugin: CrossSelectionPlugin
     session: Session[CrossSelectionState]
-    source_versions: tuple[tuple[str, int], ...]
-    # Captured insertion-order sizes map retained results to their source names.
-    source_point_counts: tuple[tuple[str, int], ...]
-    spectrum_set_version: int
+    read_inputs: Callable[[], CrossSelectionInputs]
     selection_version: int
 
 
@@ -215,19 +209,17 @@ class FluxDepInteractivePorts:
     publish_alignment receives spectrum name, native device half/integer lines,
     and the current inherited source (None for an edited or auto-aligned draft).
     publish_points receives name and native device/GHz arrays; PointsService owns
-    native coordinate sorting. derive_pointcloud queries the complete calibrated
-    flux/GHz cloud in spectrum insertion order. publish_selection receives that
-    cloud's full bool kept mask, normalized distance and the pre-downsample
-    brush mask; Controller owns its single version bump/fact. Publication errors propagate without rollback.
+    native coordinate sorting. cross_selection_inputs queries the current grids,
+    points and bounds, without plot backgrounds. publish_selection receives
+    raw-grid masks by name and the normalized distance; Controller owns its
+    single version bump and event. Publication errors propagate without rollback.
     """
 
     background: BackgroundSubmitter | None
     publish_alignment: Callable[[str, float, float, str | None], list[str]]
     publish_points: Callable[[str, NDArray[np.float64], NDArray[np.float64]], list[str]]
-    derive_pointcloud: Callable[[], tuple[NDArray[np.float64], NDArray[np.float64]]]
-    publish_selection: Callable[
-        [NDArray[np.bool_], float, NDArray[np.bool_]], list[str]
-    ]
+    cross_selection_inputs: Callable[[], CrossSelectionInputs]
+    publish_selection: Callable[[Mapping[str, NDArray[np.bool_]], float], list[str]]
 
 
 class FluxDepInteractiveOwner:
@@ -235,7 +227,7 @@ class FluxDepInteractiveOwner:
 
     Views and active display may change without retiring drafts. Replacing a
     spectrum's picker kind closes only that spectrum's old input. Source
-    publications retire affected pickers and the captured Filter cloud. Each
+    publications retire affected spectrum pickers, not the live Filter. Each
     line plugin has its own single-flight worker; late closed-input delivery
     cannot publish. dispose retires every draft and releases subscriptions.
     """
@@ -262,15 +254,13 @@ class FluxDepInteractiveOwner:
         self._background = ports.background
         self._publish_alignment = ports.publish_alignment
         self._publish_points = ports.publish_points
-        self._derive_pointcloud = ports.derive_pointcloud
+        self._cross_selection_inputs = ports.cross_selection_inputs
         self._publish_selection = ports.publish_selection
         self._contexts: dict[str, ActiveInteractiveContext] = {}
         self._twotone_inputs: dict[str, TwoToneInputs] = {}
         self._selection_context: ActiveInteractiveContext | None = None
         self._view_selection = False
-        # Each new Filter context would otherwise redo the wavelet normalization
-        # of every unchanged spectrum.
-        self._normalized_backgrounds: dict[str, _NormalizedBackground] = {}
+        self._selection_backgrounds: dict[str, _SelectionBackground] = {}
         self._next_context_id = 1
         self._context_subscriptions: dict[int, tuple[Callable[[], None], ...]] = {}
         self._disposed = False
@@ -448,8 +438,30 @@ class FluxDepInteractiveOwner:
     ) -> None:
         if isinstance(event, SpectrumRemovedPayload):
             self._twotone_inputs.pop(event.name, None)
+            self._selection_backgrounds.pop(event.name, None)
+            self._forget_selection_region(event.name)
         self.cancel(event.name)
-        self.cancel_selection()
+
+    def _forget_selection_region(self, name: str) -> None:
+        context = self.current_cross_selection()
+        if context is None:
+            return
+
+        def drop_name(state: CrossSelectionState) -> CrossSelectionState:
+            regions = {
+                key: value for key, value in state.regions.items() if key != name
+            }
+            change = state.last_change
+            if change is not None:
+                before = {
+                    key: value for key, value in change.regions.items() if key != name
+                }
+                change = replace(change, regions=before)
+            return replace(state, regions=regions, last_change=change)
+
+        context.session.clear_undo()
+        if self.current_cross_selection() is context:
+            context.session.commit(drop_name, record_undo=False)
 
     def _on_selection_changed(self, _event: SelectionChangedPayload) -> None:
         active = self._selection_context
@@ -711,19 +723,13 @@ class FluxDepInteractiveOwner:
         return PublicationReceipt(result, invalidated)
 
     def begin_cross_selection(self) -> CrossSelectionContext:
-        """Reuse valid open cross context or capture a cloud seeded from publication.
+        """Reuse an open Filter or seed a draft from published regions and distance.
 
-        Capture every source version, including zero-point entries, and bounds
-        from the usable spectra's raw axes and points. The new seed starts from
-        the published brush masks (State.brush_mask: unmasked spectra, restored
-        ones included, all-selected) and the published distance, so an unchanged
-        Finish reproduces the published kept mask; with no published mask it
-        starts all-selected. Spectrum drafts remain live when Filter opens.
-        FailedPreconditionError rejects disposed owner or no usable cloud;
-        invalid numeric input raises ValueError. Reentrant retirement that changes
-        context or spectrum/selection publications, or disposes the
-        owner raises FailedPreconditionError and keeps the callback's result.
-        Off-owner use raises RuntimeError.
+        Missing masks start all selected. Spectrum drafts remain live. Reject
+        disposed owners, no usable points or unaligned points via FailedPreconditionError.
+        Invalid grid data raises ValueError. Reentrant retirement that changes the
+        owner or its sources fails without replacing the callback's context.
+        Off-owner calls raise RuntimeError.
         """
         self._require_owner()
         if self._disposed:
@@ -733,106 +739,73 @@ class FluxDepInteractiveOwner:
         self._check_begin_checkpoint(checkpoint)
         if current is not None:
             return current
-        inputs = self._capture_cross_selection_inputs()
+        if not self._cross_selection_inputs().spectrums:
+            raise FailedPreconditionError(
+                "cross-selection requires a usable point cloud"
+            )
         plugin = CrossSelectionPlugin(
-            inputs,
-            selected=self._state.brush_mask(),
+            self._cross_selection_inputs,
+            regions={
+                name: entry.region_mask
+                for name, entry in self._state.spectrums.items()
+                if entry.region_mask is not None
+            },
             min_distance=self._state.selection.min_distance,
         )
         self._cancel_for_begin(checkpoint, None)
         context = CrossSelectionContext(
             plugin=plugin,
             session=plugin.open(self._owner),
-            source_versions=tuple(
-                (name, self._state.version.get(spectrum_version_key(name)))
-                for name in self._state.spectrums
-            ),
-            source_point_counts=tuple(
-                (name, entry.point_count)
-                for name, entry in self._state.spectrums.items()
-            ),
-            spectrum_set_version=self._state.version.get(SPECTRUM_SET_VERSION_KEY),
+            read_inputs=self._read_selection_display,
             selection_version=self._state.version.get(SELECTION_VERSION_KEY),
         )
         self._install_context(context)
         return context
 
-    def _capture_cross_selection_inputs(self) -> CrossSelectionInputs:
-        fluxs, freqs = self._derive_pointcloud()
-        if fluxs.size == 0:
-            raise FailedPreconditionError(
-                "cross-selection requires a usable point cloud"
-            )
-        backgrounds = tuple(
-            CrossSelectionBackground(
-                entry.name,
-                entry.raw["fluxs"],
-                entry.raw["freqs"],
-                self._normalized_background(entry),
-            )
-            for entry in self._state.spectrums.values()
-            if entry.point_count > 0
+    def _read_selection_display(self) -> CrossSelectionInputs:
+        inputs = self._cross_selection_inputs()
+        return replace(
+            inputs,
+            backgrounds=tuple(self._selection_background(s) for s in inputs.spectrums),
         )
-        flux_bound = (
-            min(float(fluxs.min()), *(float(bg.fluxs.min()) for bg in backgrounds)),
-            max(float(fluxs.max()), *(float(bg.fluxs.max()) for bg in backgrounds)),
-        )
-        freq_bound = (
-            min(float(freqs.min()), *(float(bg.freqs.min()) for bg in backgrounds)),
-            max(float(freqs.max()), *(float(bg.freqs.max()) for bg in backgrounds)),
-        )
-        return CrossSelectionInputs(fluxs, freqs, backgrounds, flux_bound, freq_bound)
 
-    def _normalized_background(self, entry: SpectrumEntry) -> NDArray[np.float64]:
-        """Return entry's read-only normalized signals, reused while unchanged.
-
-        A cached result is valid only for the same spectrum version and raw
-        signals object; any republication recomputes it.
-        """
-        version = self._state.version.get(spectrum_version_key(entry.name))
-        signals = entry.raw["signals"]
-        cached = self._normalized_backgrounds.get(entry.name)
+    def _selection_background(
+        self, spectrum: CrossSelectionSpectrum
+    ) -> CrossSelectionBackground:
+        entry = self._state.get_spectrum(spectrum.name)
+        fluxs, signals = entry.raw["fluxs"], entry.raw["signals"]
+        cached = self._selection_backgrounds.get(entry.name)
         if (
             cached is not None
-            and cached.spectrum_version == version
+            and cached.raw_fluxs is fluxs
             and cached.raw_signals is signals
         ):
-            return cached.normalized_signals
-        normalized = cast2real_and_norm(signals, use_phase=entry.spec_type == "TwoTone")
-        normalized.flags.writeable = False
-        self._normalized_backgrounds = {
-            name: item
-            for name, item in self._normalized_backgrounds.items()
-            if name in self._state.spectrums
-        }
-        self._normalized_backgrounds[entry.name] = _NormalizedBackground(
-            version, signals, normalized
+            return cached.background
+        background = CrossSelectionBackground(
+            entry.name,
+            spectrum.grid_fluxs(),
+            spectrum.freqs,
+            cast2real_and_norm(signals, use_phase=entry.spec_type == "TwoTone"),
         )
-        return normalized
+        self._selection_backgrounds[entry.name] = _SelectionBackground(
+            fluxs, signals, background
+        )
+        return background
 
     def current_cross_selection(self) -> CrossSelectionContext | None:
         """Return valid open context or None on owner loop, without starting one.
 
-        Verify collection version, all source names/versions and selection version.
-        Invalid context closes input; same-length reload cannot reuse its cloud.
-        Off-owner use raises RuntimeError. Reads never consume Undo.
+        External Filter publication closes the draft. Point, alignment and
+        collection changes do not retire it. Off-owner use raises RuntimeError.
+        Reads never consume Undo.
         """
         self._require_owner()
         active = self._selection_context
         context = active.context if active is not None else None
         if not isinstance(context, CrossSelectionContext):
             return None
-        source_versions = tuple(
-            (name, self._state.version.get(spectrum_version_key(name)))
-            for name in self._state.spectrums
-        )
-        if (
-            self._disposed
-            or context.source_versions != source_versions
-            or context.spectrum_set_version
-            != self._state.version.get(SPECTRUM_SET_VERSION_KEY)
-            or context.selection_version
-            != self._state.version.get(SELECTION_VERSION_KEY)
+        if self._disposed or context.selection_version != self._state.version.get(
+            SELECTION_VERSION_KEY
         ):
             self.cancel_selection()
             return None
@@ -852,7 +825,7 @@ class FluxDepInteractiveOwner:
         return self._publish_cross_selection().result
 
     def _publish_cross_selection(self) -> PublicationReceipt[CrossSelectionResult]:
-        """Synchronously publish the latest kept mask and brush once, nonterminally.
+        """Synchronously publish current regions and distance once, nonterminally.
 
         Validate current context and analyze its snapshot, never pending preview.
         Missing/invalid context raises FailedPreconditionError. Publish errors
@@ -870,13 +843,17 @@ class FluxDepInteractiveOwner:
         if active is None:
             raise FailedPreconditionError("cross-selection retired")
         snapshot = context.session.snapshot()
-        result = analyze_cross_selection(context.plugin.inputs, snapshot)
+        inputs = self._cross_selection_inputs()
+        result = analyze_cross_selection(inputs, snapshot)
+        regions = dict(snapshot.regions)
+        for spectrum in inputs.spectrums:
+            if spectrum.name not in regions:
+                regions[spectrum.name] = np.ones(
+                    (spectrum.dev_values.size, spectrum.freqs.size), dtype=np.bool_
+                )
         self._publishing_selection = True
         try:
-            # Publication and the detached caller result own independent masks.
-            invalidated = self._publish_selection(
-                result.selected.copy(), result.min_distance, snapshot.selected
-            )
+            invalidated = self._publish_selection(regions, snapshot.min_distance)
         finally:
             # A publisher may commit and then fail; preserve its actual version, not a rollback.
             context.selection_version = self._state.version.get(SELECTION_VERSION_KEY)
@@ -885,7 +862,7 @@ class FluxDepInteractiveOwner:
         return PublicationReceipt(result, invalidated)
 
     def finish_cross_selection(self) -> PublicationReceipt[CrossSelectionResult]:
-        """Publish the latest kept mask and retire Filter after successful publication.
+        """Publish the latest regions and retire Filter after successful publication.
 
         Require a valid global context. Publication failures propagate without
         closing input or claiming rollback. Return a PublicationReceipt with

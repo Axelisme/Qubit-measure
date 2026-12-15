@@ -42,6 +42,7 @@ from zcu_tools.gui.session.services.progress import ProgressService
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import (
     perfect_fit_result,
     synthetic_search_input,
@@ -212,7 +213,7 @@ def test_upstream_change_marks_search_and_show_stale_until_a_new_result(
 ):
     ctrl = cross_controller
     # A published Filter unlocks Search, whose form holds Export.
-    ctrl.set_selection(np.ones(4, dtype=np.bool_))
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
     ctrl.set_fit_params(
         search_database_hdf5,
         ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2)),
@@ -233,7 +234,7 @@ def test_upstream_change_marks_search_and_show_stale_until_a_new_result(
         assert "Outdated" not in _show_title(widget)
         assert _export_button(widget).isEnabled()
 
-        ctrl.set_selection(np.array([True, False, True, True]))
+        ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}), 0.0)
         assert ctrl.state.fit_stale_reasons == ["filter changed"]
         assert _freshness(widget).text() == "Outdated: filter changed"
         assert "Outdated: filter changed" in _show_title(widget)
@@ -281,9 +282,9 @@ def _set_joint_fit_inputs(ctrl: Controller, search_db: str) -> ParamBounds:
 def _publish_filter(ctrl: Controller) -> None:
     """Publish an all-kept Filter over the cross controller's four points.
 
-    An upstream change drops the masks, which locks Search and Show with it.
+    Search and Show can now use the published regions.
     """
-    ctrl.set_selection(np.ones(4, dtype=np.bool_))
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
 
 
 def _record_perfect_fit(ctrl: Controller, bounds: ParamBounds) -> None:
@@ -577,7 +578,7 @@ def _unlock_search(ctrl: Controller) -> None:
             points_completed=True,
         )
     )
-    ctrl.set_selection(np.ones(6, dtype=np.bool_))
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
 
 
 def test_search_blocked_on_empty_database_path(panel):
@@ -668,7 +669,9 @@ def test_search_waits_for_a_needed_frequency_and_keeps_the_result(
     qapp, cross_controller, search_database_hdf5, needing, field
 ):
     ctrl = cross_controller
-    ctrl.set_selection(np.ones(4, dtype=np.bool_))  # a published Filter unlocks Search
+    ctrl.set_selection(
+        full_regions(ctrl.state), 0.0
+    )  # a published Filter unlocks Search
     _record_perfect_fit(ctrl, _set_joint_fit_inputs(ctrl, search_database_hdf5))
     recorded = ctrl.state.fit.params
     widget = AnalyzePanelWidget(ctrl)
@@ -745,7 +748,7 @@ def test_filter_skips_completed_empty_spectra(qapp, spectrum_hdf5, usable):
         if usable:
             result = selectors[0].get_result()
             np.testing.assert_array_equal(result.freqs, [5.0, 5.1])
-            assert result.selected.all() and result.selected.size == 2
+            assert result.point_mask.all() and result.point_mask.size == 2
     finally:
         w.quiesce()
         w.dispose()
@@ -786,7 +789,7 @@ def test_edit_attaches_selector_when_points_exist(qapp):
         filter_button(w, "edit").click()
         selector = w.findChild(SelectorWidget)
         assert selector is not None
-        assert selector.get_result().selected.all()
+        assert selector.get_result().point_mask.all()
     finally:
         w.quiesce()
         w.dispose()
@@ -847,7 +850,9 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
             points_completed=True,
         )
     )
-    ctrl.set_selection(np.ones(3, dtype=np.bool_))  # a published Filter unlocks Search
+    ctrl.set_selection(
+        full_regions(ctrl.state), 0.0
+    )  # a published Filter unlocks Search
     ctrl.set_fit_params(
         _ranked_database(tmp_path),
         ParamBounds(EJ=(0.1, 10.0), EC=(0.1, 10.0), EL=(0.1, 10.0)),

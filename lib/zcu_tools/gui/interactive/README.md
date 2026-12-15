@@ -9,7 +9,9 @@ Frontends own pointer preview and presentation, not a second committed state.
 Domain plugins supply state, actions and terminal validation.
 
 Session undo consumes the snapshot before the last successful commit.
-It does not create redo. Closed input rejects mutations; disposal rejects reads.
+It does not create redo. When an external change makes that snapshot invalid,
+the owner can call `Session.clear_undo()` without replacing the current state.
+Closed input rejects mutations; disposal rejects reads.
 Measure uses the shared contracts without changing its wire commands.
 
 `SharedFluxPickPlugin` supplies device-axis line actions and single-flight auto

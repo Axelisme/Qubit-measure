@@ -90,13 +90,12 @@ def test_selection_name_draft_has_independent_global_lifetime(
             line.session.ensure_input_open()
         owner.finish_onetone_pick("selection")
         assert owner.inspect("selection") is None
-        assert owner.inspect_selection() is None
+        assert owner.inspect_selection() == global_draft
     elif retirement == "source":
         ctrl.set_points("selection", np.array([1.0]), np.array([4.6]))
         assert owner.inspect("selection") is None
-        assert owner.inspect_selection() is None
-        with pytest.raises(FailedPreconditionError, match="closed"):
-            joint.session.ensure_input_open()
+        assert owner.inspect_selection() == global_draft
+        joint.session.ensure_input_open()
     else:
         owner.dispose()
         assert owner.inspect("selection") is None
@@ -122,12 +121,12 @@ def test_selection_name_line_finish_publishes_literal_source(
     line.plugin.execute_command(
         line.session, "move_line", {"role": "integer", "position": 2.5}
     )
-    ctrl.interactive.begin_cross_selection()
+    joint = ctrl.interactive.begin_cross_selection()
     receipt = ctrl.interactive.finish_line_pick("selection")
     assert receipt.result.flux_half == 0.5
     assert ctrl.state.get_spectrum("selection").flux_half == 0.5
     assert ctrl.interactive.inspect("selection") is None
-    assert ctrl.interactive.inspect_selection() is None
+    assert ctrl.interactive.current_cross_selection() is joint
 
 
 def test_spectrum_drafts_survive_display_switch_and_finish_by_name(
@@ -230,7 +229,8 @@ def test_inspect_exposes_onetone_and_selection_without_consuming_undo(
     assert cross_controller.interactive.inspect() == joint
     assert selection.session.can_undo()
     cross_controller.set_points("b", np.array([0.8]), np.array([4.8]))
-    assert cross_controller.interactive.inspect() is None
+    assert cross_controller.interactive.inspect() == joint
+    assert selection.session.can_undo()
 
 
 def test_alignment_updates_stop_after_context_retirement(controller: Controller):
@@ -733,7 +733,7 @@ def test_twotone_publication_failure_does_not_reopen_input(twotone_controller):
             background=None,
             publish_alignment=ctrl.set_alignment,
             publish_points=fail_points,
-            derive_pointcloud=ctrl.derive_pointcloud,
+            cross_selection_inputs=ctrl.cross_selection_inputs,
             publish_selection=ctrl.set_selection,
         ),
     )
@@ -880,7 +880,7 @@ def test_onetone_publication_failure_does_not_reopen_input(onetone_controller):
             background=None,
             publish_alignment=ctrl.set_alignment,
             publish_points=fail_points,
-            derive_pointcloud=ctrl.derive_pointcloud,
+            cross_selection_inputs=ctrl.cross_selection_inputs,
             publish_selection=ctrl.set_selection,
         ),
     )

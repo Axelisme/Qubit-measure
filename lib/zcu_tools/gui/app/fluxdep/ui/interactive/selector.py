@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import replace
 
 import numpy as np
 from matplotlib.backend_bases import MouseButton, MouseEvent
+from numpy.typing import NDArray
 from qtpy import QtCore, QtWidgets
 
 from zcu_tools.analysis.fluxdep.cross_selection import (
+    CrossSelectionInputs,
     CrossSelectionResult,
     CrossSelectionState,
     CrossSelectionView,
@@ -84,8 +86,8 @@ class SelectorWidget(InteractiveMplWidget):
         self._previous: CrossSelectionState | None = None
         self._vertices: list[BrushPoint] = []
         self._gesture_width = 0.0
-        self._gesture_mode: BrushMode = "select"
-        self._plot = CrossSelectionPlot(self.figure, context.plugin.inputs)
+        self._gesture_mode: BrushMode = self._observed.mode
+        self._build_plot(context.read_inputs())
         self._runner = BackgroundRunner(self) if submit_preview is None else None
         self._submit_preview = (
             submit_preview if submit_preview is not None else self._submit_owned
@@ -163,8 +165,20 @@ class SelectorWidget(InteractiveMplWidget):
         if not self._input_open():
             raise FailedPreconditionError("cross-selection view is detached or closed")
         return analyze_cross_selection(
-            self._context.plugin.inputs, self._context.session.snapshot()
+            self._context.read_inputs(), self._context.session.snapshot()
         )
+
+    def refresh_sources(self) -> None:
+        """Request a new view after the app changes points, alignment or spectra.
+
+        Invalidate outstanding projections, retaining draft regions and tools.
+        Must run on the Qt owner; detached and closed views are ignored.
+        """
+        if self._input_open():
+            self._previous = None
+            self._vertices.clear()
+            self._render_pointer()
+            self._schedule_preview()
 
     def on_press(self, event: MouseEvent) -> None:
         """Begin a left-button gesture in plot axes, capturing committed tool."""
@@ -278,9 +292,9 @@ class SelectorWidget(InteractiveMplWidget):
             self._status.setText(str(exc))
 
     def _apply_selection(self) -> None:
-        result = self._on_apply()
+        kept = self._on_apply().point_mask
         self._status.setText(
-            f"Applied {np.count_nonzero(result.selected)}/{result.selected.size}; input remains open"
+            f"Applied {np.count_nonzero(kept)}/{kept.size}; input remains open"
         )
 
     def _reproject_controls(self) -> None:
@@ -337,7 +351,6 @@ class SelectorWidget(InteractiveMplWidget):
         generation = self._generation
         state = self._context.session.snapshot()
         previous = deepcopy(self._previous)
-        inputs = self._context.plugin.inputs
 
         def current() -> bool:
             return (
@@ -352,8 +365,9 @@ class SelectorWidget(InteractiveMplWidget):
             # Tool-only updates do not rerun downsampling; display their latest fields.
             self._view = replace(deepcopy(view), state=self._context.session.snapshot())
             self._render()
+            kept = view.result.point_mask
             self._status.setText(
-                f"Selected {np.count_nonzero(view.result.selected)}/{view.result.selected.size}; "
+                f"Selected {np.count_nonzero(kept)}/{kept.size}; "
                 f"added {len(view.added_points)}, removed {len(view.removed_points)}"
             )
 
@@ -364,6 +378,8 @@ class SelectorWidget(InteractiveMplWidget):
             self._status.setText(str(exc))
 
         try:
+            inputs = self._context.read_inputs()
+            self._update_plot(inputs)
             self._submit_preview(
                 lambda: project_cross_selection(inputs, state, previous=previous),
                 done,
@@ -373,6 +389,29 @@ class SelectorWidget(InteractiveMplWidget):
             # Submission failure is presentation-only; Apply still computes synchronously.
             logger.exception("Cross-selection preview submission failed")
             error(exc)
+
+    def _update_plot(self, inputs: CrossSelectionInputs) -> None:
+        bounds = (inputs.flux_bound, inputs.freq_bound)
+        same_backgrounds = len(self._backgrounds) == len(inputs.backgrounds) and all(
+            old is new
+            for old, new in zip(self._backgrounds, inputs.backgrounds, strict=True)
+        )
+        if self._bounds == bounds and same_backgrounds:
+            return
+        axes = self.figure.axes[0]
+        xlim, ylim = axes.get_xlim(), axes.get_ylim()
+        preserve_limits = self._bounds == bounds
+        self.figure.clear()
+        self._build_plot(inputs)
+        if preserve_limits:
+            axes = self.figure.axes[0]
+            axes.set_xlim(xlim)
+            axes.set_ylim(ylim)
+
+    def _build_plot(self, inputs: CrossSelectionInputs) -> None:
+        self._backgrounds = inputs.backgrounds
+        self._bounds = (inputs.flux_bound, inputs.freq_bound)
+        self._plot = CrossSelectionPlot(self.figure, inputs)
 
     def _render(self) -> None:
         if self._input_open() and self._view is not None:
@@ -399,7 +438,7 @@ class SelectorWidget(InteractiveMplWidget):
 
 def _same_analysis(first: CrossSelectionState, second: CrossSelectionState) -> bool:
     if not (
-        np.array_equal(first.selected, second.selected)
+        _same_regions(first.regions, second.regions)
         and first.min_distance == second.min_distance
     ):
         return False
@@ -407,8 +446,16 @@ def _same_analysis(first: CrossSelectionState, second: CrossSelectionState) -> b
     if a is None or b is None:
         return a is b
     return (
-        np.array_equal(a.selected, b.selected)
+        _same_regions(a.regions, b.regions)
         and a.min_distance == b.min_distance
         and a.vertices == b.vertices
         and a.width == b.width
+    )
+
+
+def _same_regions(
+    first: Mapping[str, NDArray[np.bool_]], second: Mapping[str, NDArray[np.bool_]]
+) -> bool:
+    return first.keys() == second.keys() and all(
+        np.array_equal(mask, second[name]) for name, mask in first.items()
     )
