@@ -18,7 +18,9 @@ from ._dop853_chain import ChainRows, run_chain
 from ._dop853_data import (
     DRIVE_CONTEXT_TYPE,
     MODELS_TYPE,
+    SEGMENTS_TYPE,
     TAIL_DRIVE_CONTEXT_TYPE,
+    TAIL_SEGMENTS_TYPE,
     Context,
     Models,
     Segments,
@@ -27,11 +29,7 @@ from ._dop853_data import (
     pack_models,
 )
 from ._dop853_intervals import INTERVAL_TYPE as INTERVAL_TYPE
-from ._dop853_intervals import (
-    SEGMENTS_TYPE,
-    TAIL_SEGMENTS_TYPE,
-    playback_time,
-)
+from ._dop853_intervals import playback_time
 from ._workload_facts import packed_segments
 
 _MAX_DP54_DURATION_NS = 10_000.0

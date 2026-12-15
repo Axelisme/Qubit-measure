@@ -10,14 +10,7 @@ from ...compilation import warmup_njit
 from .._envelope import sample_value
 from ..kernel import SegmentTable
 from ..secular import SecularModel
-from ._dop853_intervals import (
-    INTERVAL_TYPE,
-    SEGMENTS_TYPE,
-    TAIL_SEGMENTS_TYPE,
-    Interval,
-    playback_time,
-)
-from ._dop853_intervals import Segments as Segments
+from ._dop853_intervals import INTERVAL_TYPE, Interval, playback_time
 from ._secular import secular_bath_ode
 
 
@@ -50,6 +43,36 @@ class Models(NamedTuple):
     transfer_target: NDArray[np.int64]
     transfer_source: NDArray[np.int64]
     transfer_coefficient: NDArray[np.complex128]
+
+
+class Segments(NamedTuple):
+    """Numba playback arrays with SegmentTable semantics.
+
+    timeline/start/duration/tones: (rows,) timeline index, ns support and count.
+    port/frequency/gain/theta/envelope/offset: (rows,P) active tone slots with
+    model port index, GHz, real gain, rad, envelope index and local offset ns.
+    sample_offsets: (envelopes+1,) ragged bounds into sample_time (ns) and
+    samples (complex amplitudes); an empty span denotes constant unity.
+    flux_offsets/time: optional ragged absolute flux-waveform sample times for
+    the row's sampled-control stops. Ordinary DOP853 leaves these empty;
+    only continuous-flux DOP853 packs them.
+    """
+
+    timeline: NDArray[np.int64]
+    start: NDArray[np.float64]
+    duration: NDArray[np.float64]
+    tones: NDArray[np.int64]
+    port: NDArray[np.int64]
+    frequency: NDArray[np.float64]
+    gain: NDArray[np.float64]
+    theta: NDArray[np.float64]
+    envelope: NDArray[np.int64]
+    offset: NDArray[np.float64]
+    sample_offsets: NDArray[np.int64]
+    sample_time: NDArray[np.float64]
+    samples: NDArray[np.complex128]
+    flux_offsets: NDArray[np.int64]
+    flux_time: NDArray[np.float64]
 
 
 class Context(NamedTuple):
@@ -87,6 +110,41 @@ MODELS_TYPE = types.NamedTuple(
     ),
     Models,
 )
+
+
+def _segments_type(*, readonly_samples: bool):
+    readonly_ints = types.Array(types.int64, 1, "C", readonly=True)
+    readonly_times = types.Array(types.float64, 1, "C", readonly=True)
+    readonly_slots = types.Array(types.int64, 2, "C", readonly=True)
+    readonly_tone_values = types.Array(types.float64, 2, "C", readonly=True)
+    sample_indices = types.Array(types.int64, 1, "C", readonly=readonly_samples)
+    sample_times = types.Array(types.float64, 1, "C", readonly=readonly_samples)
+    sample_values = types.Array(types.complex128, 1, "C", readonly=readonly_samples)
+    return types.NamedTuple(
+        (
+            readonly_ints,  # timeline
+            readonly_times,  # start
+            readonly_times,  # duration
+            readonly_ints,  # tones
+            readonly_slots,  # port
+            readonly_tone_values,  # frequency
+            readonly_tone_values,  # gain
+            readonly_tone_values,  # theta
+            readonly_slots,  # envelope
+            readonly_tone_values,  # offset
+            sample_indices,  # sample_offsets
+            sample_times,  # sample_time
+            sample_values,  # samples
+            sample_indices,  # flux_offsets
+            sample_times,  # flux_time
+        ),
+        Segments,
+    )
+
+
+# WorkPlan freezes packed segments; period-table tails pack without a WorkPlan.
+SEGMENTS_TYPE = _segments_type(readonly_samples=True)
+TAIL_SEGMENTS_TYPE = _segments_type(readonly_samples=False)
 DRIVE_CONTEXT_TYPE = types.NamedTuple(
     (MODELS_TYPE, SEGMENTS_TYPE, types.int64, types.int64, INTERVAL_TYPE), Context
 )
