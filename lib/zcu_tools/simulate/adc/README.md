@@ -14,7 +14,8 @@ evolution share one successful bootstrap per process. Basic coordinate
 conversions at the `simulate` root do not initialize it. See the
 [cache contract](../README.md#numba-machine-code-cache) for source/version
 isolation, fail-fast storage and process-global effects. Raw-path dispatchers
-with `cache=False` still compile in each process.
+use this disk cache to load machine code for matching signatures on a later
+launch. It does not store raw shots or noise.
 
 <a id="readout-model"></a>
 
