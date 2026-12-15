@@ -19,7 +19,7 @@ basis:
 
 ## 兩次失敗發生在哪裡
 
-使用 298 MHz 模型先驗的 FTF Run 報 `NoValidKernel`，不能用來對照 Analyze。改用 599 MHz 先驗的另一組輸入在 26.83 s 取得 11×15 點，原生存檔重讀等值；其中一列有限 IQ 的 Lorentzian 擬合超過評估次數，公開 Analyze 約 31 s 後報 `AnalysisFailed`，沒有產圖。兩個頻率都是先驗，不是量到的共振。當時的診斷沒有定位失敗的等待列，也沒有確定擬合失敗的原因。
+以 298 MHz 為模型先驗的[離線 FTF 模擬](../../zcu_lab/simulation_envs/FTF/README.md) Run 報 `NoValidKernel`，不能用來對照 Analyze。改用 599 MHz 先驗的另一組輸入在 26.83 s 取得 11×15 點，原生存檔重讀等值；其中一列有限 IQ 的 Lorentzian 擬合超過評估次數，公開 Analyze 約 31 s 後報 `AnalysisFailed`，沒有產圖。兩個頻率都是先驗，不是量到的共振。當時的診斷沒有定位失敗的等待列，也沒有確定擬合失敗的原因。
 
 ## 為什麼不改成部分成功
 
