@@ -20,12 +20,12 @@ basis:
 
 Acquire 一起做前端、編譯、演化和 ADC sampling；部分重疊的脈衝還會加入單 tone 和 idle 段。即使總時間可重現，也不能拿來回答一段 sampled 雙 tone 的成本。因此不用 STIRAP acquire 代替。原 `single_model_input` 走公開 program 編譯掃描並加末端 readout；既有量表與參考解需要原來的輸入，因此不改它。
 
-專用 factory 只組公開 timeline、drive track 和 envelope，到目標段結尾即停，不附 readout 或 idle companion。做重複演化時把同一段接 N 次；掃 worker 則用獨立 point，這是與同段重複不同的量測軸，不把兩者混作 rows。場景自帶設定、不讀 lab YAML，脈衝計時不量化到硬體刻度。Factory 只用 package root 匯出的 Engine 與資料型別，不改 dispatch、guard 或環境的預設 worker 數。
+專用 factory 只組公開 timeline、drive track 和 envelope，到目標段結尾即停，不附 readout 或 idle companion。做重複演化時把同一段接 N 次；掃 worker 則用獨立 points。重複段落不增加掃描 point 數，但每個 point 的 N 段都算演化列。場景自帶設定、不讀 lab YAML，脈衝計時不量化到硬體刻度。量測在演化邊界只用 package root 匯出的 Engine 與資料型別，不改 dispatch、guard 或環境的預設 worker 數。
 
 ## 模型、參考解和時間由誰提供
 
 Factory 先驗 retained levels，再請 `SingleFluxoniumSource.model_facts` 重建模型與 Gibbs 初態，不切片既有固定維度矩陣，也不讓 caller 拼物理矩陣。當時的參考解與 key 交給 `family_pareto_reference`；凍結輸入與正式 cache-only 讀取共享公開 key 契約，不在 caller 複製算式或修補求解輸出。
 
-同維 oracle 只核演化誤差，不證明截斷收斂。完整 density 誤差和時間要用同一座標；wall/process 計當時的完整 `Engine.evolve`，含 routing 和 worker 管理。現行入口不同，見下列工具說明。Family prepare／apply 則只計呼叫 thread 的 CPU；逐 logical row 的攤提不能當成一次 apply 成本。當時實際速度及截斷範圍仍待量。
+同維 oracle 只核演化誤差，不證明截斷收斂。完整 density 誤差和時間要用同一座標；wall/process 計當時的完整 `Engine.evolve`，含 routing 和 worker 管理。現行入口不同，見下列工具說明。Family prepare／apply 則只計呼叫 thread 的 CPU；逐 logical row 的攤提不能當成一次 apply 成本。當時實際速度及跨維度截斷誤差仍待量；[後續 DOP853 耗時與選路](2026-11-17-dop853-speed-route-summary.md)報各自的同維測點，不是截斷收斂驗收。
 
 [Tools README〈Dedicated DOP853 segments〉](../../tools/README.md#dedicated-dop853-segments) 有 factory、reference 和計時用法；[ADR-0072〈使用者空間的依賴原則〉](../adr/0072-module-boundaries.md)記工具與 lab 的依賴分界，[ADR-0078〈每個 kernel 的量測場景只有一段〉與〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md)記段落和公開入口。

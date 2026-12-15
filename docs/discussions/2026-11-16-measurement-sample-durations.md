@@ -36,8 +36,8 @@ basis:
 
 成對統計不同。Baseline 總和零不能除，candidate 總和零又會得到可誤讀為免費執行的比值，誤導 median、IQR、telemetry 裁定及讀者對版本退化的判讀。本案沒有替成對工具另加退化門檻。補 epsilon、重取、丟區塊、填零或以不可用項繼續，都會改變估計方式。將比值標成不可用也要改每區塊輸出一個比值的契約。當時選擇明確失敗，而不是讓顯示缺值充當判定值。
 
-若兩 family 都讀成零，可能被判等；零對一 tick 也可能被判支配。樣本 owner 不保證解析度以下的速度結論。當時 family 去留仍依超過 10% 的規則與刪除前的人工審閱，不交給 clock owner 補救。
+若兩 family 都讀成零，可能被判等；零對一 tick 也可能被判支配。樣本 owner 不保證解析度以下的速度結論。當時 [family 去留](2026-11-13-family-dominance-within-tolerance.md) 仍看超過 10% 與刪除前的人工審閱，不交給 clock owner 補救。
 
 ## 依據
 
-[共用計時的用法](../../tools/README.md#shared-simulator-measurement) 與 [成對計時的輸出契約](../../tools/README.md#paired-engine-benchmark) 分別說明樣本與比值；實作接縫是 [`Sample` 所在的共用模組](../../tools/simulator_measurement.py) 和 [`summarize_blocks`](../../tools/paired_benchmark.py)。[依判定用途查核](../code-quality.md#依判定用途決定查核與記錄)提供分層理由，並未裁定嚴格正值本身違反先例。各層分工和 family 去留分別見 [ADR-0072〈開發工具的數值交接〉](../adr/0072-module-boundaries.md)與 [ADR-0078〈Family 去留：合格只比耗時〉](../adr/0078-evolution-module-boundary.md)。原本機調查、提案與挑戰工作檔未入庫；上列外部來源 11-17 重讀。
+[共用計時的用法](../../tools/README.md#shared-simulator-measurement) 與 [成對區塊比值、校準與輸出契約](../../tools/README.md#paired-engine-benchmark) 分別說明樣本與比值；實作接縫是 [`Sample` 所在的共用模組](../../tools/simulator_measurement.py) 和 [`summarize_blocks`](../../tools/paired_benchmark.py)。[依判定用途查核](../code-quality.md#依判定用途決定查核與記錄)提供分層理由，並未裁定嚴格正值本身違反先例。各層分工和 family 去留分別見 [ADR-0072〈開發工具的數值交接〉](../adr/0072-module-boundaries.md)與 [ADR-0078〈Family 去留：合格只比耗時〉](../adr/0078-evolution-module-boundary.md)。原本機調查、提案與挑戰工作檔未入庫；上列外部來源 11-17 重讀。

@@ -30,7 +30,7 @@ Estimator 對同一輸入分別量固定 family 與排除 family 的成本。`16
 - 放進共用計時 owner 會把場景與 policy 編排送進只接 prepared session 的層。另加 `--exclude FAMILY` 是新功能，當時沒找到用途，不等同搬回舊 helper。
 - 退休移除約 125 行，不需重新跑真實計時。需要時仍能查 Git。由於 `reference=None` 的量表路徑只服務 estimator，reference 隨之改必填；成對工具經共用計時 owner，不需要這個例外。
 
-沒有 CLI 不是刪除的理由；當時以入庫能力是否有現存用途來判斷。搬移只等場景接縫，不等共用計時 owner，排程和退休相近。作為對照，當時搬到 tools producer 的 [DOP853 專用座標 factory](2026-11-15-single-segment-benchmark-boundary.md) 服務已有的 workload 和凍結座標，且經使用者追認。退休不改白名單或公開 guard；若日後要估整個 family 不可用的成本，當時的建議是用 `Engine(families=...)` 與共用計時寫一次性 script，等兩項工作真的需要，再按入庫工具的原則設計。
+沒有 CLI 不是刪除的理由；當時以入庫能力是否有現存用途來判斷。搬移只等場景接縫，不等共用計時 owner，排程和退休相近。作為對照，當時搬到 tools producer 的 [DOP853 專用座標 factory](2026-11-15-single-segment-benchmark-boundary.md) 服務已有的 workload 和凍結座標，且經使用者追認。退休不改白名單或公開 guard；若日後要估整個 family 不可用的成本，當時的建議是用 `Engine(families=...)` 與共用計時寫一次性 script，等這種對照有兩個實際使用案例，再按入庫工具的原則設計。
 
 ## 依據
 
