@@ -29,7 +29,7 @@ basis:
 
 QICK 0.2.436 可用 `read_input`、`cond_jump`、`read_and_jump` 做直線門檻。圓形門檻需要平方，tProc ALU 無乘法，非同步 ARITH 又只回低 32 bit，未除以積分長度的暫存器讀值平方後容易溢位。從讀出結束到暫存器可用的延遲在 QICK 與 repo 都沒數字，當時要上機才知道。當時的 [QICK v2 bitfile 原始接線 XML](../../bitfiles/qick_216_v2.hwh)只有 avg buffer 0–7 接進 tProc，PFB 輸出 6、7 未接。本文沒有記各 tone 的對應。重試到通過也會和 `Trigger.preprocess` 編譯出的固定讀取筆數衝突，streamer 不會按重試結果改筆數。模擬每個掃描點只有一條 timeline，不支援資料相依 feedback；要移植須改架構。
 
-調查則發現 QICK 的 `finish_round` 本來就把整輪的逐 shot 積分 IQ 放進 host 的 `acc_buf`，由 `_average_buf` 做平均。後選可在這批資料丟掉前完成，不必存逐發 IQ。以 101 點、1000 reps 的 T1 估算，多一次 herald 讀出使每輪緩衝從 1.6 MB 增至 3.2 MB。兩顆 Pe 約 0.45 的 qubit 只保留約 30% 的 shot，FPGA 回饋重置則不必丟 shot。模擬已有中途投影讀出，可讓 herald 與終端讀出沿同一發的結果演化。使用者據此選擇 host 後選與獨立實驗組，不採 FPGA，也不在既有實驗新增 herald 欄位。
+調查則發現 QICK 的 `finish_round` 本來就把整輪的逐 shot 積分 IQ 放進 host 的 `acc_buf`，由 `_average_buf` 做平均。後選可在這批資料丟掉前完成，不必存逐發 IQ。以 101 點、1000 reps 的 T1 估算，多一次 herald 讀出使每輪緩衝從 1.6 MB 增至 3.2 MB。兩顆 Pe 約 0.45 的 qubit 只保留約 30% 的 shot，FPGA 回饋重置則不必丟 shot。模擬已有中途投影讀出，可讓 herald 與終端讀出沿同一發的結果演化。使用者據此選擇 host 後選與獨立實驗組，不採 FPGA，也不在既有實驗新增 herald 欄位。不採逐發存檔後才篩選；逐發存檔只留給一次性的可行性測試。
 
 ## 當時選定的取數契約
 
