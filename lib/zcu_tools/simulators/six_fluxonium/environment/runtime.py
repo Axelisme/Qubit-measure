@@ -41,6 +41,7 @@ from zcu_tools.simulate.evolution import (
     Engine,
     write_capture,
 )
+from zcu_tools.simulators import _warmup_process
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.single_fluxonium.config.schema import (
     DCBias,
@@ -603,7 +604,8 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
     soccfg is the required caller-owned QICK compile profile built from independent
     board YAML. It must include the configured drive/readout channels; this builder
     does not infer board capabilities or channel counts from physical wiring. Startup
-    applies each initial current once. No hardware or numerical warmup runs.
+    applies each initial current once. Construction starts no hardware or
+    background compilation. Call env.start_warmup() to opt in.
     After acquisition drains, call env.close(); clean up its devices separately.
     YAML supplies the shared mux generator, six mux ADCs and separate pulse route.
     Each qubit's microwave generator binds those ADCs for transport admission;
@@ -673,6 +675,7 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
                 clock=sim_clock,
             ),
             callbacks=SimulationCallbacks(
+                wait_ready=_warmup_process.wait,
                 on_begin=lambda: source.begin_acquire(seed=binding.root_seed),
                 on_end=source.finish_acquire
                 if (

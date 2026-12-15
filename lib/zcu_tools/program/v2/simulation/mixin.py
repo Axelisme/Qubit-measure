@@ -1,7 +1,7 @@
 """Single synchronous simulation entry ahead of the original acquisition mixins."""
 
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from inspect import Signature, signature
 from threading import Event
 from typing import Literal, overload
@@ -15,6 +15,7 @@ from zcu_tools.program.acquisition import (
     CancelFlagProtocol,
     ImproveAcquireMixin,
     ShotResult,
+    StoppedPartialAcquireError,
 )
 from zcu_tools.progress_bar import make_pbar
 from zcu_tools.simulate.boundary import (
@@ -432,14 +433,23 @@ class SimulationAcquireMixin(AveragerProgramV2):
 
         if self._simulation_active:
             raise RuntimeError("simulation acquisition is already active (reentry)")
-        with soc.binding.acquire() as sequence:
+        cancel = self._simulation_cancel(kwargs)
+        with ExitStack() as stack:
+            try:
+                sequence = stack.enter_context(soc.binding.acquire(cancel=cancel))
+            except Cancelled as error:
+                if cancel is None:
+                    raise
+                raise StoppedPartialAcquireError(
+                    "acquire stopped before the first round completed"
+                ) from error
             self._simulation_active = True
             try:
                 with soc.binding.compiling():
                     request = build_compiled_request(
                         self, mode, soc.binding, sequence, routes=soc.routes
                     )
-                soc.install_request(request, cancel=self._simulation_cancel(kwargs))
+                soc.install_request(request, cancel=cancel)
                 yield
             finally:
                 soc.release_request()

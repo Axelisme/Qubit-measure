@@ -127,6 +127,10 @@ or changes to external native libraries. It does not make those packages'
 cross-module caches safe. Old namespaces remain on disk until the cache owner
 removes them; importing a Numba tool does not prune them.
 
+The background compiler starts with the original `NUMBA_CACHE_DIR` input (or
+its absence), not the configured directory. Its cache bootstrap therefore
+chooses the same namespace without adding a second digest directory.
+
 Cached dispatchers, including the ADC raw-path dispatchers, can load machine
 code on a later launch with matching sources, versions and signatures. This
 does not persist physical results, density matrices or noisy IQ. ModelSource
@@ -216,8 +220,9 @@ These include geometry batches, WorkPlan population, evolution chunks, FTF
 projective outcome advances and sampling of raw shots required by the current
 round. A check that observes Stop raises `simulate.boundary.Cancelled` without a
 partial result. The program discards the interrupted round and retains earlier
-completed rounds. These checks do not guarantee a fixed Stop latency. Startup
-warmup has no acquire cancel query. See [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#ftf-stop-用合作式檢查點設計上-5-秒內).
+completed rounds. These checks do not guarantee a fixed Stop latency. The
+acquire also checks Stop while waiting for background compilation, before
+allocating its RNG sequence. Stop abandons only the wait. See [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#ftf-stop-用合作式檢查點設計上-5-秒內).
 
 `ControlSequence`, `Envelope` and `NumericModel` remain inputs to independent
 continuous-flux and model tools. They do not define an acquisition backend.

@@ -5,17 +5,22 @@ from hashlib import sha256
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import njit, types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from .._envelope import sample_value
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..workplan import FactKey
 from ._dop853 import Tolerances, integrate, tolerances
-from ._gate_split import split_difference
+from ._gate_split import COHERENCE_BLOCKS_TYPE, split_difference
 from ._multitone_gate_phase import FULL_DRIVE_GATE_POLICY
 from ._rwa_domain import single_gate_row_supported
-from ._rwa_fourier import RWACoefficients, interaction_hamiltonian
+from ._rwa_fourier import (
+    GATE_COEFFICIENTS_TYPE,
+    RWACoefficients,
+    interaction_hamiltonian,
+)
 from ._rwa_graph import RWA_GRAPH_POLICY, PhaseGraph, phase_graph, pruning_admitted
 from ._rwa_numeric import (
     COMPLEX_ENVELOPE_RWA_POLICY,
@@ -449,7 +454,31 @@ class _SingleContext(NamedTuple):
     edges: NDArray[np.int64] | None
 
 
-@njit(nogil=True, cache=True)
+_SINGLE_FIELDS = (
+    types.float64[::1],
+    GATE_COEFFICIENTS_TYPE,
+    types.Array(types.float64, 1, "C", readonly=True),
+    types.Array(types.complex128, 1, "C", readonly=True),
+    types.float64,
+    types.float64,
+    types.float64,
+)
+_SINGLE_CONTEXT = types.NamedTuple((*_SINGLE_FIELDS, types.none), _SingleContext)
+# np.argwhere returns a Fortran-order edge table, or C-order when it is empty.
+_SINGLE_CONTEXT_C_EDGES = types.NamedTuple(
+    (*_SINGLE_FIELDS, types.int64[:, ::1]), _SingleContext
+)
+_SINGLE_CONTEXT_F_EDGES = types.NamedTuple(
+    (*_SINGLE_FIELDS, types.int64[::1, :]), _SingleContext
+)
+
+
+@warmup_njit(
+    "(float64, complex128[::1], _SINGLE_CONTEXT)",
+    "(float64, complex128[::1], _SINGLE_CONTEXT_C_EDGES)",
+    "(float64, complex128[::1], _SINGLE_CONTEXT_F_EDGES)",
+    nogil=True,
+)
 def _single_rhs(time, state, context):
     # The solver restarts at each subsegment; the Hamiltonian and envelope use
     # row-local time, not solver-local time or absolute carrier start.
@@ -465,7 +494,12 @@ def _single_rhs(time, state, context):
     return (-2j * np.pi * h @ state.reshape(size, size)).ravel()
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_SINGLE_CONTEXT, float64)",
+    "(_SINGLE_CONTEXT_C_EDGES, float64)",
+    "(_SINGLE_CONTEXT_F_EDGES, float64)",
+    nogil=True,
+)
 def _single_unitaries(context, duration_ns):
     size = len(context.energy)
     result = np.empty((_MIN_SUBSEGMENTS, size, size), dtype=np.complex128)
@@ -497,7 +531,12 @@ def _single_unitaries(context, duration_ns):
     return result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_SINGLE_CONTEXT, float64, int64)",
+    "(_SINGLE_CONTEXT_C_EDGES, float64, int64)",
+    "(_SINGLE_CONTEXT_F_EDGES, float64, int64)",
+    nogil=True,
+)
 def _adaptive_unitaries(context, duration_ns, segments):
     size = len(context.energy)
     result = np.empty((segments, size, size), dtype=np.complex128)
@@ -658,7 +697,34 @@ def _build_unitaries(
     return _multi_unitaries(multi_context, float(table.duration_ns[row]), segments)
 
 
-@njit(nogil=True, cache=True)
+_RO_FLOAT_STACK = types.Array(types.float64, 3, "C", readonly=True)
+GATE_BATH_BATCH_TYPE = types.NamedTuple(
+    (
+        _RO_FLOAT_STACK,
+        _RO_FLOAT_STACK,
+        COHERENCE_BLOCKS_TYPE,
+        types.Array(types.int64, 2, "C", readonly=True),
+        types.Array(types.float64, 1, "C", readonly=True),
+    ),
+    GateBathBatch,
+)
+_GATE_PLAYBACK_DATA = types.Tuple(
+    (
+        types.Array(types.complex128, 4, "C", readonly=True),
+        GATE_BATH_BATCH_TYPE,
+        types.Array(types.int64, 3, "C", readonly=True),
+        types.Array(types.int64, 1, "C", readonly=True),
+    )
+)
+_PLAYBACK_ROW = types.Tuple(
+    (types.float64[:, ::1], types.float64[:, ::1], types.float64[::1], types.int64[::1])
+)
+
+
+@warmup_njit(
+    "(_GATE_PLAYBACK_DATA, int64[::1], _PLAYBACK_ROW, complex128[:, :, ::1])",
+    nogil=True,
+)
 def _play(
     data,
     keys,
@@ -702,7 +768,10 @@ def _play(
         states[row] = rho * end[:, None] * end.conj()[None, :]
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(Array(int64, 2, 'A', readonly=True), float64[::1], float64[::1], float64)",
+    nogil=True,
+)
 def _charge_phases(charges, theta, frequency, time):
     phase = np.empty(len(charges), dtype=np.complex128)
     for i in range(len(charges)):

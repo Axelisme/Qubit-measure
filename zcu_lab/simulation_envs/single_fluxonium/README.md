@@ -47,8 +47,8 @@ connect(launch="new", script="<checkout>/zcu_lab/simulation_envs/single_fluxoniu
 
 `startup.py` creates or reopens `single-fluxonium-demo/initial`. It installs the
 mock SoC and one fixed-unit DC FakeDevice through normal startup facets.
-It reads adjacent files, not files relative to the shell cwd. No acquisition,
-numeric warmup or real hardware access occurs during startup.
+It reads adjacent files, not files relative to the shell cwd. It calls
+`env.start_warmup()` without running an acquisition or accessing hardware.
 The script selects `max(1, (os.cpu_count() or 1) - 1)` workers through the shared
 GUI startup policy. Eight CPUs select seven workers. Direct factory calls keep
 `workers=1`; evolution only parallelizes when there are multiple timelines.
