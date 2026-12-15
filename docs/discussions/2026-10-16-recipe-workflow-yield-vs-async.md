@@ -14,108 +14,40 @@ basis:
   - "Python 3.13；repo 內沒有 asyncio 或 qasync 依賴"
 ---
 
-# Recipe 與 workflow 的協作模型：generator、阻塞函式或 async
+# Recipe 與 workflow 的協作模型：generator、阻塞函式或 async（已取代）
 
 ## 結論
 
-Recipe 與 workflow 保留 generator 的 coroutine 模型，由 driver 掌控進度。不改成 async/await，也不改成普通阻塞函式。
+2026-10-16，使用者選擇保留 driver 驅動的 generator，讓 recipe 仿 workflow 改用有型別的 `yield from` helper，將腳本等待工作和等待 agent 判斷分開。主動命令只支援立即中止類控制和步驟邊界讀入的 workflow tunables，不接收取數期間會改變參數的訊息。2026-10-22 改用 `async def`／`await`；接替的作者契約在 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md)，workflow 的 operation 契約在 [ADR-0062](../adr/0062-experiment-workflow.md)。
 
-Agent 或使用者主動送給執行中腳本的訊息，只支援兩類：
+## 兩套 generator
 
-- (a) 控制命令：cancel、finish_early、Stop、Pause。Run 進行中就會生效。
-- (b) 帶資料的訊息：workflow tunables。在步驟邊界生效。
+使用者把腳本交出資訊、等待 agent 或人判斷、收到答案後繼續，比作非同步 I/O。他指出 `Generator[Y, S, R]` 的每個 yield 共用一種 send 型別，effect 還得由 driver 解讀。他也問 agent 能否依 liveplot 主動送訊息給腳本。
 
-不支援 (c)：帶資料、而且 Run 進行中就要反應的訊息。
+以討論時的 commit 計，`zcu_lab/recipes/` 的 11 個 recipe 有 32 處 yield。它們交出 `RunOperation`、`AnalyzeOperation` 或 `WritebackQuestion`，卻都只收 `RecipeDelivery` tuple。11 個檔案重複寫 `assert isinstance(run, RecipeRun)`。Driver 在各 execution 的 daemon thread 以 `send`、`throw` 推進；等回答用 `Condition.wait_for`，不把 generator 存起來或留待另一個 MCP 呼叫推進。
 
-Recipe 改用和 workflow 一樣的有型別 `yield from` helper，並把「工作步驟」與「交還控制權」分成兩種呼叫。決策目前記在 storage-redesign map 的決策紀錄，之後寫進 [ADR-0075 Agent 介面分層](../adr/0075-agent-interface-layers.md)。
+`zcu_lab/workflows/` 有 23 處 `yield from`。Engine 在專用 QThread 處理 Run、Device、Wait effect，send 型別是 `None`。作者用 `yield from env.run(...)` 拿有型別的 `Completed | Failed`，不需 cast。故這次選 recipe 也用 `yield from tab.run_step(...)` 或 `yield from ask(question)`，兩者回不同型別。Run、Analyze、Device、Wait 是等待 driver 做確定的工作；`WritebackQuestion` 則是把判斷交還 agent 或人。
 
-## 問題
+## 主動訊息的三種時機
 
-使用者對 generator 提出兩點疑問：
+| 訊息 | 當時的機制或取捨 |
+| --- | --- |
+| 直接控制正在做的工作 | MCP cancel、finish_early、GUI Stop 及 workflow Pause、Stop 用 stop event。Acquire 在 round 內輪詢，ramp 和 `wait_until` 也檢查，不由腳本分辨哪個來源先到。 |
+| 帶資料，在步驟邊界讀入 | Workflow tunables 是帶 revision 的 JSON，每步開始讀一次。先 Pause、修改、Resume 重做，可涵蓋多數執行中改參數的情況，代價是當步已用的時間。 |
+| 帶資料，要求正在取數的 Run 立刻反應 | 未採用。結果會隨到達時機而異，難重現和測試，也破壞腳本負責確定性工作的分工。 |
 
-- async/await 是否比較原生。
-- `Generator[Y, S, R]` 的所有 yield 共用同一個 send 型別，而且 effect 需要 driver 特別處理。
+當時只查到一次主動介入：agent 看 live 圖後 cancel，保存了部分結果。未查到 Pause、tunables 或成功 finish_early 的使用。2026-10-06 的未入庫提案也把跳點、改 flux 清單、回頭重跑列為範圍外，且否決等當前點量完才停。
 
-使用者的設計脈絡是兩個角色的互動。程序化的腳本負責確定、穩定的內容。遇到需要抽象判斷的地方，腳本交還控制權並提交資訊給 agent 或使用者；對方判斷後回覆，腳本再繼續。這個互動模型很像 IO 的 async。
+## 為什麼當時沒有改用 async
 
-使用者另外指出第二個管道：agent 或使用者根據 liveplot 等即時資訊，主動傳訊息給腳本。
+改成有型別的 generator helper 只需改 recipe 框架與 11 個 recipe，和 `await` 一樣可讓每個呼叫各有回傳型別。普通阻塞函式案在 worker thread 直接跑每步，取消丟例外，也能完整標型別，但估計要改兩個 driver、55 處呼叫和約 150 行測試，且違反使用者 2026-10-06 保留 yield 控制流程的裁定，提議因此撤回。
 
-## 現況
-
-### 兩套 generator
-
-Recipe 位於 `zcu_lab/recipes/`，共 11 個檔、32 處 yield。
-
-- 它 yield 三種 operation：`RunOperation`、`AnalyzeOperation`、`WritebackQuestion`。
-- 每次 yield 收回的都是同一個 tuple 型別 `RecipeDelivery`（`lib/zcu_tools/mcp/measure/recipe.py`），所以 11 個 recipe 都重複寫了 `assert isinstance(run, RecipeRun)`。
-- Driver 在每個 execution 的 daemon thread 上用 `send` 與 `throw` 推進 generator（`recipe_execution.py`）。
-- 等 agent 回覆時，thread 停在 `Condition.wait_for`。Generator 沒有跨 MCP 呼叫暫停，也從不序列化。
-
-Workflow step 位於 `zcu_lab/workflows/`，共 23 處 `yield from`。
-
-- 它有三種 effect：Run、Device、Wait。send 型別是 `None`。
-- `yield from env.run(...)` 直接回傳有型別的 `Completed | Failed`，整套沒有 cast。
-- 執行在專用的 QThread 上。
-
-Repo 內沒有 asyncio。ADR-0053 把 asyncio adapter 列為非目標，留給 web 或 headless consumer 出現時再處理。
-
-2026-10-06 的 workflow 提案曾否決「workflow 寫成普通函式，暫停靠 `env.run` 內阻塞」。當時使用者要求保留 `yield` 來控制 workflow 的進行。
-
-### 兩種 yield
-
-這次討論把現有的 yield 分成兩種：
-
-- 工作步驟：Run、Analyze、Device、Wait。這是腳本自己的確定性工作，交給 driver 執行。
-- 交還控制權：例如 `WritebackQuestion`。腳本提交資訊，等 agent 或使用者判斷。
-
-Recipe 用同一個 send 型別承載這兩種 yield，這是型別薄弱的根本原因。
-
-### 主動訊息管道
-
-| 類型 | 現有機制 | 生效時機 |
-| --- | --- | --- |
-| (a) 控制命令 | MCP cancel、finish_early，GUI Stop，workflow Pause、Stop | 共用一個 stop event。acquire 迴圈在 round 內輪詢它，裝置 ramp 與 `wait_until` 也會檢查它 |
-| (b) 帶資料，邊界生效 | workflow tunables，一批 JSON，帶 revision | 每次呼叫 step 前讀一份快照。要讓當前這步生效，先 Pause、修改，再 Resume 重做這一步 |
-| (c) 帶資料，Run 中反應 | 沒有 | — |
-
-實際使用紀錄只有一次主動介入：agent 看了 live 圖後 cancel，再存下部分結果。Pause、tunables 與成功的 finish_early 都沒有使用紀錄。2026-10-06 的提案把跳過點、修改 flux 清單、回頭重跑列在範圍外，也否決了「等當前點量完再停」。
-
-### 多來源等待已經存在
-
-Workflow 等裝置設定完成時，agent 可能送出停止命令，這就是同時等兩件事。現在的做法是把協作式取消 token（`StopSignal`）傳進阻塞呼叫，例如 `setup_device(name, cfg, signal)` 與 `wait_until` 的 `event.wait(remaining)`。
-
-停止是一種特殊的第二來源，因為它的語意永遠是「中止這一步」。所以由 driver 與 port 統一處理，腳本作者看不到。
-
-改用 async 後，等待那一側可以寫成 `asyncio.wait({device_task, stop})`。但 `device_task` 底下仍是包在 `to_thread` 裡的阻塞硬體呼叫，asyncio 無法中斷它。要讓 ramp 停下來，仍然必須把 token 傳進去。
-
-## 考慮過的選項
-
-| 選項 | 內容 | 成本 | 型別 |
-| --- | --- | --- | --- |
-| 有型別的 `yield from` helper（採用） | Recipe 比照 workflow，`run = yield from tab.run_step(...)`、`decision = yield from ask(question)` | 改 recipe 框架與 11 個 recipe | 每種呼叫各有回傳型別，與 `await` 等效 |
-| 普通阻塞函式 | 每一步直接呼叫，在 worker thread 上阻塞，取消時丟例外 | 改兩個 driver、55 處呼叫點、約 150 行測試 | 完整 |
-| async/await | `await agent.ask(...)`，每個 execution thread 跑自己的 loop | driver 約 4000 行改寫，每個阻塞呼叫要包 `to_thread`，要推翻 ADR-0053 | 完整 |
-
-## 被否決的選項與理由
-
-- **async/await**：它的主要好處是讓腳本作者依「哪個來源先到」分支，也就是 (c)。目前沒有 (c) 需求，而 (a)、(b) 用 token 與快照就能處理。型別上的好處，有型別的 `yield from` helper 也拿得到。換到 async，成本與 ADR-0053 衝突都不划算。
-- **普通阻塞函式**：advisor 一度建議過，但它與使用者先前「保留 yield 控制進行」的裁決衝突，所以撤回。
-- **支援 (c)**：(c) 確實比較靈活，但腳本的行為會取決於訊息到達的時間，可重現性與測試都會變差，也削弱了「腳本負責確定性內容」的角色分工。Pause、修改 tunables、Resume 重做這一步，已經能涵蓋多數想在執行中改參數的情況，代價只是損失當前這一步的進度。
+Async 案估計需改約 4,000 行 driver，讓每個 execution thread 跑 loop 並用 `to_thread` 包阻塞呼叫。它能讓腳本依先到事件選分支，但當時沒有這類需求。停止本就由 driver 和 port 中止當前工作，不交作者處理。以等裝置之際收到 Stop 為例，`asyncio.wait` 能知哪件事先到，不能替執行緒裡的硬體 ramp 收尾；裝置的 `setup_device` 仍得收協作式 `StopSignal`，計時的 `wait_until` 仍用 `event.wait(remaining)`。當時也以和 ADR-0053 衝突為由否決。Repo 當時沒有 asyncio 或 qasync 的使用；[ADR-0053 的 scheduler 設計](../adr/0053-owner-scheduler-and-gate-presence.md)並未納入 asyncio adapter，原先要等 web 或 headless consumer。
 
 ## 留下的問題
 
-- 什麼時候重新評估 async：出現 (c) 類需求，或 ADR-0053 預留的 web 或 headless consumer。
-- 如果只需要讓腳本在自己選的點接收帶資料訊息，先考慮 `update = yield from env.receive(SpanUpdate)` 這類接收點。接收點由腳本宣告，訊息寫進 journal，仍在 generator 模型內，不需要 async。
-- ADR-0075 Agent 介面分層提到 workflow 的 agent yield 由另一項重構實作，但目前沒有相應程式碼。實作時，它的回覆屬於「交還控制權」這一類，應該用有型別的 `ask` 呼叫。
-
-## 依據
-
-- 調查結果：檔案、yield 數量與機制已濃縮於上文「現況」；含行號的原調查筆記未入庫。
-- `lib/zcu_tools/mcp/measure/recipe.py`、`recipe_execution.py`
-- `lib/zcu_tools/experiment/workflows/execution.py`、`env.py`、`effects.py`、`models.py`、`clock.py`
-- `docs/adr/0053-owner-scheduler-and-gate-presence.md`
-- 2026-10-06 的 autofluxdep workflow 引擎提案（未入庫）：使用者當時否決「workflow 寫成普通函式」，要求保留 `yield` 控制 workflow 的進行，見上文「現況」。
+若出現真正要依訊息到達順序分支的案例，或出現上述 consumer，才重評 async。若只要在腳本選的位置收資料，先考慮 `yield from env.receive(SpanUpdate)`，由作者宣告接收點，訊息寫入 journal。當時 ADR-0075 把 workflow 的 agent yield 留給另一項重構。交還控制權的程式碼還不存在，先列為有型別的 `ask` 待設計。
 
 ## 後記（2026-10-22）
 
-本文否決 async 的三個理由已不適用：driver 與 host 在 2026-10-22 的協定簡化後本來就要重寫；硬體阻塞需要合作式 token 在兩種模型都成立；loop 只跑在 worker thread，不碰 ADR-0053 的 GUI scheduler。一次性原型證明簡化後的協定可用 asyncio 寫成且作者看不到 CancelledError（原型是本機分支，未入庫，2026-10-25 刪除；情境清單見該後記連結的討論）。使用者裁定作者面改為 `async def`／`await`，理由是原生語法比框架的 yield 協定易上手。見 [Workflow 改為單一 generator](2026-10-22-workflow-single-generator.md) 的後記與 ADR-0075。
+10-21 的[三角色協定](2026-10-21-three-role-protocol.md)先具體區分 Wait、Ask、Signal。到 10-22，[單一 generator 設計的後記](2026-10-22-workflow-single-generator.md#後記2026-10-22)記下使用者改採原生 async 的裁定和原型驗證。原型也驗證作者不會收到 `CancelledError`。那時 host 和 driver 無論如何都要重寫；硬體仍靠 token 合作停止，而 loop 只跑在 worker thread，不改 ADR-0053 的 GUI scheduler。未入庫的原型在 2026-10-25 刪除。本文的數量與使用紀錄來自當時未入庫的查核，程式依據是基準版的 `lib/zcu_tools/mcp/measure/{recipe,recipe_execution}.py` 與 `lib/zcu_tools/experiment/workflows/{execution,env,effects,models,clock}.py`。

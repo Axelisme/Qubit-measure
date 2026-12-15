@@ -1,7 +1,7 @@
 ---
 date: 2026-11-20
 status: superseded
-superseded_by: ../adr/0075-agent-interface-layers.md#l3-跨實驗整合分析
+superseded_by: ../adr/0075-agent-interface-layers.md
 related:
   - 2026-10-12-fluxdep-mcp-design.md
   - ../adr/0075-agent-interface-layers.md
@@ -10,46 +10,22 @@ basis:
     main: 7fe0aa5eb
 ---
 
-# fluxdep GUI 跟隨 agent 操作
+# Fluxdep GUI 跟隨 agent 操作（已取代）
 
 ## 結論
 
-2026-11-20，使用者回答：「關於fluxdep gui，1A 2A」。使用者選擇讓 fluxdep GUI 跟隨 agent 操作的譜、主頁與階段。成功的非唯讀命令會跟隨，未編輯就按 Finish 或 Cancel 也一樣。唯讀命令不切換。跟隨不轉移控制權，沒有控制權的人只能檢視。決策見 [ADR-0075](../adr/0075-agent-interface-layers.md)〈Tool 即意圖〉（basis commit 當時的段落）。
+2026-11-20，使用者選擇讓 fluxdep GUI 隨 agent 成功的非唯讀命令切換譜、主頁與階段，不轉移控制權。2026-12-12 的裁定撤掉分析 GUI 的 MCP，改由 agent 寫腳本讀檔並呼叫分析工具。接替的邊界與撤除理由見 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md)，不是舊頁面切換規格。
 
-Agent 根據命令的目標決定四個細節。移除目前選中的譜時清空選取，不替使用者挑下一張。還原時選清單的第一張。搜尋成功完成時切到 Show。`project.setup` 只更新一直可見的專案標頭，不切頁。完整對照見 [fluxdep README](../../lib/zcu_tools/gui/app/fluxdep/README.md)〈跟隨遠端操作〉（basis commit 當時的段落）。
+## 為什麼跟到主頁
 
-## 問題
+試跑時，使用者看不到 agent 正在做什麼。當時只有新建或更新 Align／Sample 草稿才切換選中的譜。從不切換 Spectra／Fit 主頁，要先停在 Fit 才看得到 Filter 或 Search；載入、還原、移除、未編輯的 Finish／Cancel、擬合完成和匯出也不會帶畫面跟過去。
 
-2026-11-20 試跑時，使用者回報：「fluxdep gui在agent操作時顯示不會自動跟隨，導致我不知道agent現在在做什麼」。當時只有新開或更新 Align／Sample 草稿會切換選中的譜。Agent 事件從不切換 Spectra／Fit 主頁，使用者要先停在 Fit 才看得到 Filter 或 Search。載入、還原、移除、未編輯的 Finish／Cancel、擬合完成與匯出也不會帶畫面跟過去。
+2026-10-13 的 `8f8e389db` 由 agent 採用了「active 變更、picker、Filter 和等待中的 search 都更新目標頁但不切頁」，未經使用者覆核。它與當時 ADR-0075〈Tool 即意圖〉的「顯示跟隨操作對象」不一致。使用者 2026-10-14 又確定保留主視窗的 tab 跟隨。主視窗跟隨和不替 agent 移動 dialog 焦點的共通決策，可查 [ADR-0075〈不遷就 GUI 的操作方式〉](../adr/0075-agent-interface-layers.md)；這不是 fluxdep 舊命令的對照表。
 
-2026-10-13 的 commit `8f8e389db` 把不切主頁定成實作規則。這是當時 agent 自己的選擇：「Agent-origin active changes, pickers, Filter and pending search update their page without switching it」。這與 ADR-0075〈Tool 即意圖〉的「GUI 跟隨 agent 操作的對象」不一致。使用者也在 2026-10-14 確認「tab跟隨我保留」，見 [ADR-0075〈不遷就 GUI 的操作方式〉](../adr/0075-agent-interface-layers.md#不遷就-gui-的操作方式)。
+本次選主頁、階段和譜都跟隨，沿用 [10-12 設計把 active 譜當作顯示狀態的取捨](2026-10-12-fluxdep-mcp-design.md)。只切譜與階段、另加提示和「前往」按鈕，還是要使用者找到 agent 所在主頁再按一次；再加固定畫面開關，就要維護另一個位置，估計約兩倍實作量，試跑沒有該需求。只跟隨編輯或擬合也沒選，會漏掉換譜和匯出。
 
-## 考慮過的選項與比較
+## 當時的切換結果
 
-1. 顯示跟到哪裡？
-   - A：切換選中的譜、主頁與階段。使用者直接看到 agent 的目標；沒有控制權時仍是唯讀。
-   - B：切換譜與階段，但不切主頁。用提示列和「前往」按鈕讓使用者自行切頁。
-   - C：採用 A，再加一個固定畫面的開關。這得另外維護使用者固定的位置，實作量當時估計約為 A 的兩倍。
-2. 哪些命令觸發跟隨？
-   - A：所有改變狀態的命令成功後跟隨，包括未編輯就送出的 Finish；唯讀命令不跟隨。
-   - B：只跟隨編輯階段的命令與擬合操作。
+成功的非唯讀命令會跟隨，包含未編輯就送出的 Finish 或 Cancel；唯讀命令不切換。沒有控制權的人仍只能檢視。Agent 依命令的目標決定畫面，當時定了四個細節：移除當前譜會清空選取，不替人挑下一張；還原選清單第一張；搜尋成功後切到 Show；`project.setup` 只更新一直可見的專案標頭。
 
-## 被否決的選項與理由
-
-顯示選項 B 仍要使用者找 agent 在哪個主頁，再按一次「前往」。C 需要維護第二個顯示位置，試跑時沒有固定畫面的需求。觸發選項 B 會漏掉 agent 換譜或匯出，使用者仍看不到這些動作。
-
-本次遵循 ADR-0075 與「tab跟隨我保留」的裁決，也沿用 [fluxdep MCP 介面設計](2026-10-12-fluxdep-mcp-design.md) 將選中的譜當作顯示狀態的做法。`8f8e389db` 不切主頁的做法未經使用者覆核，只供參考，本次不再沿用。
-
-## 留下的問題
-
-無。
-
-## 依據
-
-- 2026-11-20 的試跑回報、選項比較與使用者裁決。原始工作檔未入庫，相關文字與取捨記在本文。
-- 本 repo 的調查基準為 `7fe0aa5eb`。舊行為出自 `8f8e389db`。
-- [ADR-0075](../adr/0075-agent-interface-layers.md)〈Tool 即意圖〉（basis commit 當時的段落）與 [〈不遷就 GUI 的操作方式〉](../adr/0075-agent-interface-layers.md#不遷就-gui-的操作方式) 分別記錄主視窗跟隨與不跟隨 dialog 焦點的規則。
-
-## 後記
-
-上文所指的 [fluxdep README](../../lib/zcu_tools/gui/app/fluxdep/README.md)〈跟隨遠端操作〉不在調查基準 `7fe0aa5eb`。該節隨實作在 `2fd4526c5` 首次加入，完整對照見該 commit 的 README。
+原調查工作檔未入庫。調查版為 `7fe0aa5eb`，不包含完整命令對照；後者隨實作首次寫入 `2fd4526c5` 的 `lib/zcu_tools/gui/app/fluxdep/README.md`〈跟隨遠端操作〉。當時沒有留下未決事項。

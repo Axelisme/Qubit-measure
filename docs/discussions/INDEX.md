@@ -6,28 +6,28 @@
 
 ## Agent 介面
 
-- 2026-10-12 [QCA 作為前端的可行性評估](2026-10-12-qca-frontend-evaluation.md)：QCA 不取代 measure-gui MCP，只借鏡規劃判準與校準 VLM 判圖。
-- 2026-10-12 [Agent 介面分層的推導](2026-10-12-agent-interface-layers.md)：自動化往下推，agent 只在宣告的判斷交接處介入，決策見 [ADR-0075](../adr/0075-agent-interface-layers.md)。
-- 2026-10-12 [fluxdep MCP 的定位與介面重設計](2026-10-12-fluxdep-mcp-design.md)：介面設計。記錄依 agent 決策點組裝 RPC 與證據圖的舊設計，已由 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)取代。
-- 2026-10-16 [Recipe 與 workflow 的協作模型：generator、阻塞函式或 async](2026-10-16-recipe-workflow-yield-vs-async.md)：Generator 的歷史選項已由 [ADR-0062](../adr/0062-experiment-workflow.md) 與 [ADR-0075](../adr/0075-agent-interface-layers.md) 的 async 契約取代。
-- 2026-10-21 [Recipe 接口重設計](2026-10-21-recipe-interface-redesign.md)：記錄 Wait／Ask 引擎與有型別 recipe 入口的歷史設計，現行作者介面見 [ADR-0075](../adr/0075-agent-interface-layers.md)。
+- 2026-10-12 [QCA 作為前端的可行性評估](2026-10-12-qca-frontend-evaluation.md)：外部工具評估。當時不採用 QCA 前端，只借鏡事前約定判準與用校準 VLM 複核圖。
+- 2026-10-12 [Agent 介面分層的推導](2026-10-12-agent-interface-layers.md)：介入點。當時保留讓 agent 自行分步操作的低層入口，將高層流程的判斷交接交給腳本作者。
+- 2026-10-12 [Fluxdep MCP 的定位與介面重設計](2026-10-12-fluxdep-mcp-design.md)：介面設計。當時按六個判斷點組裝 RPC 和證據圖；後由 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md) 的檔案分析取代。
+- 2026-10-16 [Recipe 與 workflow 的協作模型：generator、阻塞函式或 async](2026-10-16-recipe-workflow-yield-vs-async.md)：協作語法。當時選有型別的 `yield from` helper，後改用 [ADR-0075〈Async 協作與控制命令〉](../adr/0075-agent-interface-layers.md) 的 coroutine。
+- 2026-10-21 [Recipe 介面重設計](2026-10-21-recipe-interface-redesign.md)：作者介面。當時把 GUI 操作與驅動引擎分開，讓作者自訂輸入和報告；generator 介面後改為 [ADR-0075 的 async 契約](../adr/0075-agent-interface-layers.md)。
 - 2026-10-21 [三角色協定：Wait／Ask／Signal](2026-10-21-three-role-protocol.md)：協作協定。當時讓 recipe 與 workflow 共用 generator 協定、不合併 driver，後改用 [ADR-0062 的 workflow operation](../adr/0062-experiment-workflow.md#一個-run-的-operation)與 [ADR-0075 的 async 協作](../adr/0075-agent-interface-layers.md#async-協作與控制命令)。
-- 2026-10-21 [Workflow 定位、承載與執行基底](2026-10-21-workflow-positioning-and-hosting.md)：Recipe 操作 GUI tab，workflow 跑實驗核心並由 measure-gui 承載，現行分工見 [ADR-0062](../adr/0062-experiment-workflow.md) 與 [ADR-0075](../adr/0075-agent-interface-layers.md)。
-- 2026-10-22 [Workflow 改為單一 generator：取消、Signal、step 模型與回退](2026-10-22-workflow-single-generator.md)：單一 generator 與 Pause／Resume 的歷史設計已由 [ADR-0062](../adr/0062-experiment-workflow.md) 與 [ADR-0075](../adr/0075-agent-interface-layers.md) 取代。
-- 2026-10-22 [中斷 scope 成為顯式的 core 契約](2026-10-22-explicit-scope-contract.md)：中斷由顯式 Scope 區分目標並保證作用域，決策見 [ADR-0075](../adr/0075-agent-interface-layers.md)。
-- 2026-11-19 [Recipe 的寫回 helper 與 ask 原語](2026-11-19-recipe-ask-helpers.md)：原語與 helper。通用契約只有 ask 與正常結束；寫回 helper 依 stage 出題，原則見 [ADR-0075](../adr/0075-agent-interface-layers.md#通用契約只有-ask-與正常結束)。
-- 2026-11-20 [Agent 只用 logical cfg 路徑；recipe overrides 支援 value、select、command](2026-11-20-logical-cfg-paths-and-overrides.md)：介面收窄。Agent 只看 logical 路徑，canonical 方法改 internal；overrides 由各 recipe 宣告，決策見 [ADR-0068](../adr/0068-remote-transport.md) 與 [ADR-0075](../adr/0075-agent-interface-layers.md)。
-- 2026-11-20 [Recipe 報告與執行進度](2026-11-20-recipe-report-polish.md)：介面回報。轉出 owner 的 fit quality 與 STIRAP 網格峰值；取數中的 execution 顯示 Run 進度。
-- 2026-11-20 [Two-qubit MCP recipes 的首版範圍與輸入](2026-11-20-two-qubit-recipes.md)：介面設計。首版選七個實驗，每個 recipe 跑一輪，由各 recipe 宣告 Open／Reset 欄位。
-- 2026-11-20 [fluxdep GUI 跟隨 agent 操作](2026-11-20-fluxdep-gui-follows-agent.md)：顯示跟隨。記錄遠端操作切換畫面的舊設計，已由 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)取代。
-- 2026-12-03 [Recipe 寫回題的分析證據與選擇](2026-12-03-recipe-writeback-review.md) 記錄逐筆覆寫、adapter 證據、PNG 交付和存圖錯誤的取捨。
-- 2026-12-03 [Recipe 交接的等待預算](2026-12-03-recipe-handoff-wait.md) 記錄啟動、回答、互動完成的等待邊界與工具命名。
-- 2026-12-04 [Recipe 審查圖與正式存檔](2026-12-04-recipe-review-figures.md)：保存時機。審查圖隨 MCP 服務保留，正式產物由 recipe 收尾保存。
-- 2026-12-04 [Recipe 固定 Run 的收尾與保存收據](2026-12-04-recipe-run-save-scope.md) 記錄收尾區塊固定的來源、收據歸屬及雙重失敗診斷。
-- 2026-12-05 [Agent 只用檔案改持久文件，路徑參數改用陣列](2026-12-05-agent-edit-contract.md)：刪除或收窄。移除 parameters、library、aliases 的 RPC 寫入，範本改成唯讀 render；snapshot 與 overrides 的路徑改成陣列。決策見 [ADR-0075](../adr/0075-agent-interface-layers.md#agent-編輯規則)。
-- 2026-12-15 [Agent 讀寫 GUI 草稿共用三個工具](2026-12-15-agent-draft-tools.md)：刪除或收窄。Tab、workflow 與寫回的草稿讀寫改用 `draft_read`、`draft_describe`、`draft_edit`，路徑與回覆的 `input` 都不含包裝層。決策見 [ADR-0075](../adr/0075-agent-interface-layers.md#agent-草稿工具)。
+- 2026-10-21 [Workflow 定位、承載與執行基底](2026-10-21-workflow-positioning-and-hosting.md)：執行分工。當時選由 measure-gui 承載 workflow，步驟仍由 Engine 跑，實驗專用 helper 與 core 並列。
+- 2026-10-22 [Workflow 改為單一 generator：取消、Signal、step 模型與回退](2026-10-22-workflow-single-generator.md)：協作協定。當時刪除 Signal 與 step 模型；同日又改用 [ADR-0075 的 async 契約](../adr/0075-agent-interface-layers.md)。
+- 2026-10-22 [中斷 scope 成為顯式的 core 契約](2026-10-22-explicit-scope-contract.md)：停止範圍。當時讓作者顯式傳 Scope，並用 `with`、`for` 決定壽命。
+- 2026-11-19 [Recipe 的寫回 helper 與 ask 原語](2026-11-19-recipe-ask-helpers.md)：提問。當時為 GE 兩個分析階段各問一次寫回，沒有新增協作原語。
+- 2026-11-20 [Agent 只用 logical cfg 路徑；recipe overrides 支援 value、select、command](2026-11-20-logical-cfg-paths-and-overrides.md)：路徑與操作。當時收窄 tab 方法並讓 recipe 作者宣告 overrides，暫留的 `tab.get_cfg` 例外後由[共用草稿工具](2026-12-15-agent-draft-tools.md)取代。
+- 2026-11-20 [Recipe 報告與執行進度](2026-11-20-recipe-report-polish.md)：介面回報。當時選在 recipe 報告轉出擬合診斷和 STIRAP 網格峰值，並將 Run 進度投影到 execution。
+- 2026-11-20 [Two-qubit MCP recipes 的首版範圍與輸入](2026-11-20-two-qubit-recipes.md)：首版範圍。當時選七個單輪 recipe，由作者宣告開 tab 欄位，agent 判斷下一輪。
+- 2026-11-20 [Fluxdep GUI 跟隨 agent 操作](2026-11-20-fluxdep-gui-follows-agent.md)：顯示跟隨。當時讓成功的遠端操作切換譜與頁面；後由 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md) 的檔案分析取代。
+- 2026-12-03 [Recipe 寫回題的分析證據與選擇](2026-12-03-recipe-writeback-review.md)：分析證據。當時決定首次附分析 PNG，並在同一題逐筆選擇或覆寫。
+- 2026-12-03 [Recipe 交接的等待預算](2026-12-03-recipe-handoff-wait.md)：等待行為。當時選讓啟動、回答、互動完成共用等待預算，期滿不停止腳本。
+- 2026-12-04 [Recipe 審查圖與正式存檔](2026-12-04-recipe-review-figures.md)：保存時機。當時把審查 PNG 的暫存和正式 Run 產物的保存分開。
+- 2026-12-04 [Recipe 固定 Run 的收尾與保存收據](2026-12-04-recipe-run-save-scope.md)：保存來源。當時選由進入收尾區塊時的 Run 持有 handle 和收據。
+- 2026-12-05 [Agent 只用檔案改持久文件，路徑參數改用陣列](2026-12-05-agent-edit-contract.md)：介面收窄。當時刪除持久文件的 RPC 寫入，並讓 snapshot 與 recipe overrides 改用陣列路徑。
+- 2026-12-15 [Agent 讀寫 GUI 草稿共用三個工具](2026-12-15-agent-draft-tools.md)：草稿介面。當時統一三類草稿的工具和路徑，另記哪些整合細節未經使用者覆核。
 
-- 2026-12-03 [Measure 具名視窗的遠端開啟與取圖](2026-12-03-measure-named-dialogs.md)：介面擴充。由同一份 GUI 名單開窗與取圖，Predictor 在 Remote 下可看不可改。見 [ADR-0068](../adr/0068-remote-transport.md#measure-具名視窗) 與 [ADR-0070](../adr/0070-control-identity.md#measure-predictor)。
+- 2026-12-03 [Measure 具名視窗的遠端開啟與取圖](2026-12-03-measure-named-dialogs.md)：具名視窗。當時以同一份 GUI 名單開窗、取圖，並限制 Predictor 在 Remote 時的本機操作。
 
 ## 模擬量測環境
 

@@ -14,12 +14,10 @@ basis:
 
 ## 結論
 
-取得 Run 後，以 `with tab.save_on_exit():` 包住分析、寫回及報告。收尾保存區塊進入時固定的 Run。每次 Save 把收到的 owner report 附到呼叫使用的同一個 Run 紀錄。決策見 [ADR-0075](../adr/0075-agent-interface-layers.md#recipe-寫回審查圖)。
+2026-12-04 的裁定是 recipe 取得 Run 後，以 `with tab.save_on_exit():` 包住分析、寫回與報告。保存來源在進入區塊時固定；每次 Save 把 GUI owner 的 report 附回此次呼叫所用的 Run 紀錄，不按 tab 最新歷史列猜。查正式保存分工見 [ADR-0075〈Recipe 寫回審查圖〉](../adr/0075-agent-interface-layers.md)。
 
-## 問題
+## 為什麼由 Run 紀錄持有 handle
 
-同一 tab 再啟動 Run 被拒時，GUI 仍保存上一次 Run，但 MCP 從 tab 的最新歷史列找收據歸屬，導致收據出現在被拒的 Run 下。原收尾也從當前例外環境判斷主因，作者處理過的錯誤可能影響後續獨立 Save 的診斷。
+同一 tab 再 Run 但被拒時，GUI 仍保存前一個 Run，MCP 卻把收據記到被拒的新列。曾考慮以 handle 反查列表或維護索引；使用者質疑這樣取得紀錄的複雜度，接受由 Run 紀錄本身持有 handle 和收據。區塊捕捉該物件，GUI 用原 handle 核對保存來源。作者仍可明確呼叫 `tab.save()`，同步取得一次保存的收據。
 
-## 裁決
-
-曾考慮由 Run handle 反查列表或維護索引。使用者對從 handle 取得 Run 紀錄的複雜度提出疑問，並接受讓 Run 紀錄本身保存 handle 與收據。收尾在進入區塊時取用該物件，GUI 以當初的 handle 驗證來源。作者仍能明確呼叫 `tab.save()`，取得一次同步保存的收據。只有傳出區塊的錯誤參與雙重失敗診斷。
+舊收尾從當前例外環境猜主因，可能把作者已處理的錯誤算到後續獨立 Save。當時定只有傳出區塊的錯誤才與 Save 的錯誤一起納入雙重失敗診斷。審查用圖不走這次正式 Save，見[同日的保存取捨](2026-12-04-recipe-review-figures.md)。
