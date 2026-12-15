@@ -14,7 +14,6 @@ from numpy.typing import NDArray
 
 from .processing import downsample_points
 from .stroke import (
-    BRUSH_WIDTH_MAX,
     BRUSH_WIDTH_MIN,
     BrushMode,
     BrushPoint,
@@ -23,9 +22,7 @@ from .stroke import (
     points_in_normalized_stroke,
 )
 
-# Inclusive normalized downsampling-distance limits.
 MIN_DISTANCE_MIN = 0.0
-MIN_DISTANCE_MAX = 0.1
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,7 +117,7 @@ class CrossSelectionState:
     """Committed brush mask, downsample distance and tool for the full cloud.
 
     selected is a 1-D bool mask in captured cloud order. min_distance and width
-    are finite normalized values [0,0.1]; width is radius, not diameter. mode is
+    are finite nonnegative normalized values; width is radius, not diameter. mode is
     select or erase. last_change is one before-image/gesture or None on the seed.
     Transitions detach arrays and validate their length against captured inputs.
     """
@@ -173,14 +170,14 @@ def make_cross_selection_state(
     width: float = 0.05,
     mode: BrushMode = "select",
 ) -> CrossSelectionState:
-    """Make a seed with finite [0,0.1] distance/radius and no before-image.
+    """Make a seed with finite nonnegative distance/radius and no before-image.
 
     selected is the starting brush mask, one bool per captured cloud point in
     cloud order; the seed keeps a detached copy. None starts all-selected.
     Reject a mask of another shape or dtype, bool numbers and modes other than
     select/erase with ValueError.
     """
-    _number(min_distance, "min_distance", MIN_DISTANCE_MIN, MIN_DISTANCE_MAX)
+    _number(min_distance, "min_distance", MIN_DISTANCE_MIN)
     _number(width, "width")
     _validate_mode(mode)
     if selected is None:
@@ -194,12 +191,12 @@ def make_cross_selection_state(
 def set_cross_selection_distance(
     inputs: CrossSelectionInputs, state: CrossSelectionState, min_distance: float
 ) -> CrossSelectionState:
-    """Set finite [0,0.1] distance, retaining selection/tool and recording change.
+    """Set finite nonnegative distance, retaining selection/tool and recording change.
 
     Reject bool numbers and invalid state with ValueError without mutation.
     """
     _validate_state(inputs, state)
-    _number(min_distance, "min_distance", MIN_DISTANCE_MIN, MIN_DISTANCE_MAX)
+    _number(min_distance, "min_distance", MIN_DISTANCE_MIN)
     return replace(
         state,
         selected=state.selected.copy(),
@@ -213,7 +210,7 @@ def set_cross_selection_tool(
 ) -> CrossSelectionState:
     """Apply a nonempty partial width/mode update, retaining mask/last_change.
 
-    None retains the field; radius width is finite [0,0.1], not bool; mode is
+    None retains the field; radius width is finite and nonnegative; mode is
     select/erase. Empty/invalid update or state raises ValueError atomically.
     """
     _validate_state(inputs, state)
@@ -231,9 +228,9 @@ def stroke_cross_selection_state(
 ) -> CrossSelectionState:
     """Apply one calibrated flux/GHz stroke using normalized joint spans.
 
-    Share the kernel's 10,000-sample budget; zero radius requires stationary
-    vertices. Set the gesture tool and record before-image/geometry. Invalid
-    state, vertices, tool or sample-budget overflow raises ValueError atomically.
+    Include points within the finite nonnegative radius of the polyline. Set
+    the gesture tool and record before-image/geometry. Invalid state, vertices
+    or tool raise ValueError atomically.
     """
     _validate_state(inputs, state)
     _number(stroke.width, "width")
@@ -394,15 +391,10 @@ def _validate_boolean(value: object, name: str) -> None:
         raise ValueError(f"{name} must be bool")
 
 
-def _number(
-    value: float,
-    name: str,
-    lower: float = BRUSH_WIDTH_MIN,
-    upper: float = BRUSH_WIDTH_MAX,
-) -> None:
+def _number(value: float, name: str, lower: float = BRUSH_WIDTH_MIN) -> None:
     _finite_number(value, name)
-    if not lower <= value <= upper:
-        raise ValueError(f"{name} must be in [{lower:g},{upper:g}]")
+    if value < lower:
+        raise ValueError(f"{name} must be non-negative")
 
 
 def _validate_mode(mode: BrushMode) -> None:
@@ -425,17 +417,17 @@ def _validate_mask(mask: NDArray[np.bool_], size: int) -> None:
 
 def _validate_state(inputs: CrossSelectionInputs, state: CrossSelectionState) -> None:
     _validate_mask(state.selected, inputs.fluxs.size)
-    _number(state.min_distance, "min_distance", MIN_DISTANCE_MIN, MIN_DISTANCE_MAX)
+    _number(state.min_distance, "min_distance", MIN_DISTANCE_MIN)
     _number(state.width, "width")
     _validate_mode(state.mode)
     change = state.last_change
     if change is not None:
         _validate_mask(change.selected, inputs.fluxs.size)
-        _number(change.min_distance, "min_distance", MIN_DISTANCE_MIN, MIN_DISTANCE_MAX)
+        _number(change.min_distance, "min_distance", MIN_DISTANCE_MIN)
         _number(change.width, "stroke width")
         if change.vertices:
             _validate_vertices(change.vertices)
-            # Share stationary zero-radius and sample-budget validation with the kernel.
+            # Check stored geometry against the same normalization as a new stroke.
             points_in_normalized_stroke(
                 np.empty(0, dtype=np.float64),
                 np.empty(0, dtype=np.float64),

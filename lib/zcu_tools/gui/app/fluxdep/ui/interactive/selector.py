@@ -31,7 +31,7 @@ from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 from zcu_tools.plotting.fluxdep.cross_selection import CrossSelectionPlot
 
-from .base import InteractiveMplWidget
+from .base import InteractiveMplWidget, picker_object_name
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +74,7 @@ class SelectorWidget(InteractiveMplWidget):
         """
         context.session.ensure_input_open()
         super().__init__(controls_side="left")
+        self.canvas.setObjectName(picker_object_name("spectrum"))
         self._context = context
         self._on_apply = on_apply
         self._detached = False
@@ -137,6 +138,7 @@ class SelectorWidget(InteractiveMplWidget):
         self._status = QtWidgets.QLabel()
         make_label_selectable(self._status)
         self._status.setAccessibleName("Status")
+        self._status.setObjectName(picker_object_name("status"))
         self._status.setWordWrap(True)
         self.controls_layout.addWidget(self._status)
         self.controls_layout.addStretch()
@@ -231,7 +233,8 @@ class SelectorWidget(InteractiveMplWidget):
 
     def _slider(self, name: str, action: str) -> QtWidgets.QSlider:
         slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        slider.setRange(0, 100)
+        # The full normalized cloud diagonal is shorter than either control's maximum.
+        slider.setRange(0, 2000)
         self.add_labelled(name, action, slider)
         return slider
 
@@ -287,7 +290,8 @@ class SelectorWidget(InteractiveMplWidget):
             (self._distance, state.min_distance),
         ):
             blocked = slider.blockSignals(True)
-            slider.setValue(round(value * 1000))
+            visible = min(value, slider.maximum() / 1000)
+            slider.setValue(round(visible * 1000))
             slider.blockSignals(blocked)
         blocked = self._mode.blockSignals(True)
         self._mode.setCurrentText("Select" if state.mode == "select" else "Erase")

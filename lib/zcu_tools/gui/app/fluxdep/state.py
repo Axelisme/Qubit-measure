@@ -48,18 +48,8 @@ FIT_VERSION_KEY = "fit"
 
 
 def default_transitions() -> TransitionDict:
-    """The default transition set (the notebook's common 'basic' choice).
-
-    A fresh ``FitState`` starts here; the fit panel's preset dropdown swaps the
-    whole dict and the form lets the user fine-tune each category. Frequencies
-    (r_f / sample_f) are NOT stored here — they live on ``FitState`` directly.
-    """
-    return TransitionDict(
-        {
-            "transitions": [(0, 1), (0, 2), (1, 2), (1, 3)],
-            "mirror": [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3)],
-        }
-    )
+    """Return fresh Direct transitions that need neither ``r_f`` nor ``sample_f``."""
+    return TransitionDict({"transitions": [(0, 1), (0, 2), (1, 2), (1, 3)]})
 
 
 # Transition categories that require r_f / sample_f to be present (the model

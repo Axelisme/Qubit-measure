@@ -3,8 +3,9 @@
 Native Container arrays use the shared explicit spectrum projection; metadata
 uses experiment.native_persistence and scalar values use the device owner.
 Labber files use the shared Labber projection. Both formats take a caller-selected device.
-Both paths use format_rawdata for GHz and monotonic ordering. No experiment.v2
-or lab definitions are imported. OneTone/TwoTone only select downstream tools.
+Both paths order the axes, convert frequencies to GHz and discard incomplete
+traces. No experiment.v2 or lab definitions are imported. OneTone/TwoTone only
+select downstream tools.
 
 This module is the synchronous core. Wrapping it in a worker thread + OperationGate
 (so a slow load degrades to an operation handle, like measure's run/device setup)
@@ -27,7 +28,7 @@ from zcu_tools.analysis.fluxdep import project_native_spectrum
 from zcu_tools.analysis.fluxdep.io import load_spectrums
 from zcu_tools.analysis.fluxdep.models import DeviceSnapshotValue, NativePoints
 from zcu_tools.analysis.fluxdep.native import project_labber_spectrum
-from zcu_tools.analysis.spectrum import SpectrumData, format_rawdata
+from zcu_tools.analysis.spectrum import SpectrumData, drop_nan_traces, format_rawdata
 from zcu_tools.datafile import Container, read_spectrum_source
 from zcu_tools.device import snapshot_numeric_values
 from zcu_tools.experiment.native_persistence import device_snapshot_from_container
@@ -88,8 +89,9 @@ class LoadService:
         Returns the spectrum identity. InvalidInputError reports
         invalid_device for blank names, spectrum_name_conflict before reading
         a duplicate source, unknown_spectrum
-        for absent inheritance, or spectrum_not_2d with the Labber projection
-        diagnostic for an invalid grid, before State publication.
+        for absent inheritance, spectrum_not_2d for an invalid Labber grid,
+        or unusable_spectrum for fewer than two traces without NaN or infinite
+        values in the retained grid, before State publication.
         FailedPreconditionError reports alignment_not_seeded when the source has
         neither committed nor seeded alignment. Native I/O and
         parsing failures propagate without caller-correctable classification.
@@ -126,9 +128,15 @@ class LoadService:
                     reason_code="spectrum_not_2d",
                 ) from error
         unit = projected.unit
-        dev_values, freqs, signals2d = format_rawdata(
+        formatted = format_rawdata(
             projected.dev_values, projected.freqs_mhz * 1e6, projected.signals
         )
+        try:
+            dev_values, freqs, signals2d = drop_nan_traces(*formatted)
+        except ValueError as error:
+            raise InvalidInputError(
+                str(error), reason_code="unusable_spectrum"
+            ) from error
 
         flux_half, flux_int, flux_period = self._initial_alignment(inherit_from)
         fluxs = value2flux(dev_values, flux_half, flux_period)

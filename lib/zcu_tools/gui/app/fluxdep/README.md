@@ -74,6 +74,8 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 
 Fluxdep 不 import `experiment.v2`。共用的[原始譜對話框](../analysis_project/README.md#選擇原始光譜)負責開檔、預覽、選變數與軸。`ui.load_dialog.LoadSpectrumDialog` 加入 Type、Inherit 和 alignment overlay。Labber 由 `analysis.fluxdep.native.project_labber_spectrum` 投影，單位保存為 `native`。若 Labber 預覽軸向對調，按 **Axis: X=Flux, Y=Frequency** 切換為 **Axis: X=Frequency, Y=Flux**，不覆蓋 native 的選擇。
 
+Native 與 Labber 的預覽和載入都用 [`drop_nan_traces`](../../../analysis/fluxdep/README.md#j1-read-and-project-the-spectrum) 保留量測完整的 trace。無法載入時，對話框顯示原因並停用 **OK**。Labber 換軸後用新選定的儀器軸重新判斷。
+
 Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空白會去除。選單依載入順序列出集合中的儀器名稱，不重複。初值是最後一張譜的儀器名，集合為空時是 `unnamed_device`。Load 不需先開 Project，不對照 component 的儀器名稱或單位。
 
 `LoadService` 用 `experiment.native_persistence.device_snapshot_from_container` 從同一個 `Container` 讀 snapshot，不需完整的 `RunMetadata`。`device.snapshot_numeric_values` 保存所有有限的數值型儀器，略過布林、文字和其他非數值項。數值項的單位欄無效時，錯誤會指名儀器。未記錄的 snapshot 保留 `None`，已記錄但沒有數值的 snapshot 保留空 mapping。
@@ -85,6 +87,8 @@ Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空�
 `services.load.LoadService` 還原對齊及採點，包括已完成但沒有點的譜。Restore 不需先開 Project，也不做匯出單位預檢。兩個 service 透過 `analysis.fluxdep.io` 只讀寫 spectrums v2。還原後，group 名就是譜的身分與顯示名。每張譜保存 offset、signed period、儀器身分及選填 snapshot。還原由 offset／period 算回 half／integer 線，不再加入 snapshot 的儀器貢獻。舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
 
 ### 搜尋、版本與繪圖
+
+J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，`sample_f` 和 `r_f` 留空也能按 Search。加入 Mirror 時須填 `sample_f`，加入 Red 或 Blue sideband 時須填 `r_f`。
 
 `gui.app.fluxdep.database.read_fluxdep_database_info` 讀 search HDF5 的 ranges、參數表與 energies 維度。它不讀 energy values，也不建 search cache。這是 app 專用的 metadata reader，不是通用 datafile 容器，見 [ADR-0080](../../../../../docs/adr/0080-datafile-generic-container.md)。
 

@@ -114,6 +114,8 @@ measure app 的 `FluxPickState`/plugin 共用數值計算，但 notebook 不建�
 | `InteractiveFindPoints` | 從和 GUI 相同的 TwoTone 自動起點開始，整張譜全選 | `signals, dev_values, freqs, params, brush_width` | 依 device 排序的 `(dev_values, freqs)`，頻率為 GHz |
 | `InteractiveSelector` | 跨多個 `SpectrumResult` 用筆刷挑選/過濾點 | `spectrums: dict[str, SpectrumResult], selected?, brush_width` | `(fluxs, freqs, mask)` 3-tuple |
 
+Threshold、Brush Width 與 Min distance 用數字格輸入有限非負值，不受滑桿刻度限制。
+
 ### TwoTone 自動起點
 
 先執行 `%matplotlib widget`。輸入複數 IQ 譜，列是原生 device 值，欄是等距的 GHz。省略 `params` 即用 GUI 的偵測器預設。

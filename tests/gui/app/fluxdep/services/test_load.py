@@ -8,6 +8,7 @@ from shutil import copyfile
 import numpy as np
 import pytest
 from zcu_tools.datafile import LabberData
+from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.fluxdep.services.load import LoadService
 from zcu_tools.gui.app.fluxdep.state import (
     AlignmentPublication,
@@ -43,6 +44,59 @@ def test_load_spectrum_populates_state(spectrum_hdf5):
     assert entry.points["freqs"].size == 0
     # version keys bumped (per-spectrum + set)
     assert st.version.get(spectrum_version_key(name)) == 1
+
+
+@pytest.mark.parametrize("layout", ["native", "labber", "swapped-labber"])
+def test_load_keeps_only_measured_traces(write_spectrum, layout):
+    signals = np.array(
+        [[1j, 2j], [np.nan, np.nan], [3j, 4j], [5j, np.nan], [np.nan, np.nan]]
+    )
+    path = write_spectrum("early-stop", signals, layout)
+    state = FluxDepState()
+
+    name = LoadService(state).load_spectrum(
+        str(path),
+        "TwoTone",
+        "bias",
+        selection=NativeSpectrumSelection("signal", "bias")
+        if layout == "native"
+        else None,
+        transpose_axes=layout == "swapped-labber",
+    )
+
+    raw = state.get_spectrum(name).raw
+    np.testing.assert_array_equal(raw["dev_values"], [0.0, 2.0])
+    np.testing.assert_array_equal(raw["fluxs"], [0.5, 2.5])
+    np.testing.assert_array_equal(raw["freqs"], [4.0, 5.0])
+    np.testing.assert_array_equal(raw["signals"], [[1j, 2j], [3j, 4j]])
+
+
+@pytest.mark.parametrize("layout", ["native", "labber"])
+@pytest.mark.parametrize(
+    ("signals", "message"),
+    [
+        ([[np.nan, np.nan], [np.nan, np.nan]], "No traces remain"),
+        ([[1j, 2j], [np.nan, np.nan]], "At least two traces"),
+        ([[1j, 2j], [3j, -np.inf]], "infinite"),
+    ],
+    ids=["all-nan", "one-trace", "infinity"],
+)
+def test_load_rejects_unusable_traces_without_publishing(
+    write_spectrum, layout, signals, message
+):
+    path = write_spectrum("unusable", np.array(signals, dtype=np.complex128), layout)
+    state = FluxDepState()
+
+    with pytest.raises(InvalidInputError, match=message):
+        LoadService(state).load_spectrum(
+            str(path),
+            "TwoTone",
+            "bias",
+            selection=NativeSpectrumSelection("signal", "bias")
+            if layout == "native"
+            else None,
+        )
+    assert state.spectrums == {}
 
 
 def test_blank_device_cannot_publish_a_spectrum(spectrum_hdf5):

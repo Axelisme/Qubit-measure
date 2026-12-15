@@ -1,18 +1,4 @@
-"""Transition-set presets + a small structured editor for the fit panel.
-
-The notebook hand-writes a ``TransitionDict`` per fit (categories like
-``transitions`` / ``mirror`` / ``red side`` / ``blue side``, each a list of
-``(i, j)`` level pairs, plus optional ``r_f`` / ``sample_f`` scalars). The GUI
-offers a preset dropdown that fills the per-category fields, which the user can
-then fine-tune.
-
-``TransitionsForm`` is a QWidget with one line edit per category holding its
-``(i, j)`` pairs as text (e.g. ``(0,1),(0,2)``), each labelled by what the
-category plots rather than by its wire key. ``r_f`` / ``sample_f`` are NOT edited
-here (they are separate fields on the fit panel) — this widget owns only the
-transition lists. ``get_transitions`` parses the fields back to a
-``TransitionDict``; a malformed field raises ``ValueError`` (fast fail).
-"""
+"""Edit transition pairs by category; the fit panel edits frequencies separately."""
 
 from __future__ import annotations
 
@@ -41,26 +27,6 @@ _CATEGORY_LABELS: dict[str, str] = {
     "red side": "Red sideband (r_f − f)",
     "blue side": "Blue sideband (r_f + f)",
 }
-
-# Preset name → {category: list[(i, j)]}. The notebook's common choices.
-PRESETS: dict[str, dict[str, list[tuple[int, int]]]] = {
-    "basic": {
-        "transitions": [(0, 1), (0, 2), (1, 2), (1, 3)],
-        "mirror": [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3)],
-    },
-    "integer": {
-        "transitions": [(0, 1), (0, 2), (1, 2)],
-        "mirror": [(0, 1), (0, 2)],
-    },
-    "all": {
-        "transitions": [(i, j) for i in (0, 1) for j in range(5) if i < j],
-        "mirror": [(i, j) for i in (0, 1) for j in range(5) if i < j],
-        "red side": [(0, 1)],
-        "blue side": [(0, 1)],
-    },
-}
-
-_DEFAULT_PRESET = "basic"
 
 
 def format_pairs(pairs: list[tuple[int, int]]) -> str:
@@ -95,12 +61,10 @@ def parse_pairs(text: str) -> list[tuple[int, int]]:
 
 
 class TransitionsForm(QWidget):
-    """Per-category ``(i, j)`` line edits → ``TransitionDict`` (hand-entered).
+    """Edit one list of ``(i, j)`` level pairs per transition category.
 
-    Transitions are independent of the bounds preset (which the fit panel owns):
-    each category is a free-text list of ``(i, j)`` level pairs, seeded with the
-    default basic set. There is no preset dropdown here — bounds presets live on
-    the fit panel. ``changed`` fires after any field text changes, typed or set.
+    Fields start empty. The fit panel fills them with ``set_transitions``.
+    ``changed`` fires after any field text changes, whether typed or set.
     """
 
     changed = pyqtSignal()
@@ -116,11 +80,6 @@ class TransitionsForm(QWidget):
             self._fields[cat] = edit
             layout.addRow(_CATEGORY_LABELS[cat], edit)
 
-        # Seed with the default basic transition set so the form is not empty.
-        default = PRESETS[_DEFAULT_PRESET]
-        for cat, edit in self._fields.items():
-            edit.setText(format_pairs(default.get(cat, [])))
-
     def set_transitions(self, transitions: TransitionDict) -> None:
         """Fill the fields from an existing ``TransitionDict`` (categories only)."""
         for cat, edit in self._fields.items():
@@ -128,7 +87,7 @@ class TransitionsForm(QWidget):
             edit.setText(format_pairs(list(pairs)))
 
     def get_transitions(self) -> TransitionDict:
-        """Parse the fields back to a ``TransitionDict`` (empty categories dropped)."""
+        """Parse nonempty categories; malformed pairs raise ``ValueError``."""
         result: TransitionDict = {}
         for cat, edit in self._fields.items():
             pairs = parse_pairs(edit.text())
