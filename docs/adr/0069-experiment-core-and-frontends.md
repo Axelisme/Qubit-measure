@@ -28,7 +28,7 @@ status: accepted
 
 ### 綁定身分留在 adapter
 
-**規則。** Two-qubit GUI adapter 以同次固定 capture 解出角色綁定，將位置換成 cfg 所需的數值。Run metadata 保留來源，寫回時由 adapter 核對來源元件名與順序。圖需要元件名時，由實驗的 analyze options 收顯示標籤；adapter 從同次 capture 提供預設。Core、量測 cfg 與表單欄位不保存角色身分，分析不查角色，標籤也不是寫回身分。Notebook 使用者明填位置、校準與標籤，不另做角色推論。
+**規則。** Two-qubit GUI adapter 以同次固定 capture 解出角色綁定，將位置換成 cfg 所需的數值。Run metadata 保留來源，寫回時由 adapter 核對來源元件名與順序。圖需要元件名時，由實驗的 analyze options 收顯示標籤；adapter 從同次 capture 提供預設。Core、量測 cfg 與表單不另存 alias 的角色綁定；CZ Gate 自身的有序元件名仍是 gate 資料。分析不查角色，標籤也不是寫回身分。Notebook 使用者明填位置、校準與標籤，不另做角色推論。
 
 **依據。** 使用者 2026-11-20 裁定，見[身分、位置與顯示的比較](../discussions/2026-11-22-two-qubit-identity-and-neutral-positions.md)。使用者 2026-12-12 裁定移除 Notebook 的角色推論：沒有呼叫端，保留它仍要同步 alias 的種類比對與名稱檢查。
 
