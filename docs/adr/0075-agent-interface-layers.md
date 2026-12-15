@@ -140,20 +140,57 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 **邊界。**
 - 下列路徑維持點字串：值裡的表達式與 alias 連結，例如 `{"expr": "$qubit.freq"}` 與 `$alias.field`；`tab.parameter_read` 的 `paths` 與 `module_refs`，它們和表達式用同一套參數查詢語法；lab-author 的 Python API，即 RecipeTab 的 `set`／`select`／`command`／`read`、`read_parameter` 與 `Template.set`／`Slot.set`。
 - GUI 的 Inspect、New 與寫回 Apply，以及 recipe 內部，仍經 owner API 寫入。
-- GUI 草稿（tab cfg、workflow plan 與 tunables、寫回項目）不是持久文件，不寫成檔案，沿用 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)與 [Workflow tools](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools) 的入口。
+- GUI 草稿（tab cfg、workflow plan 與 tunables、寫回項目）不是持久文件，不寫成檔案，改用[〈Agent 草稿工具〉](#agent-草稿工具)的三個工具。
 - Reload 的驗證、revision 與 holder 規則見 [[0081]]；操作步驟見 [Point 檔案讀寫](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)與 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
 
 **依據。** 2026-12-05，使用者在盤點 agent 入口時說：「我认为有一些设计的张力，我们应该把类似的机制都放在一起讲。……我觉得要做一下一致性的讨论，打磨一下。」隨後問：「能不能精簡啊，就像我把library的修改改成讓agent直接去改檔案，或是像pi agent框架那樣只有四個工具，但覆蓋所有用途」。對持久文件只用檔案、移除 RPC 寫入、建立條目改成只產生內容，使用者裁定：「10A 11A  9A 12A」。路徑參數改成陣列，使用者答「6A 7A」，並更正後一題：「對，我打錯，9A才對」。對 `context.ml_render_role` 的回覆形狀答「採用建議。」；回覆是否帶分組欄位，答：「虽然我之后预计会想办法把分组的机制给去掉，因为我觉得很碍事。不过，为了不影响你这个 task，选 A 吧。」`tab.parameter_read` 維持點字串，答「採用建議。」見 [Agent 編輯規則討論](../discussions/2026-12-05-agent-edit-contract.md)。
+
+### Agent 草稿工具
+
+**規則。** Agent 讀寫 GUI 草稿只用三個工具。草稿指 measure tab 的 cfg、workflow 的 plan 或 tunables，以及寫回 pane 的單一項目。`draft_read(target, path)` 回傳該子樹的 `input`、普通葉值與錯誤，tab 另附整表的逐 tone diagnostics。`draft_describe(target, path)` 回傳該欄位與直接子欄位的選項、指令與唯讀標記。`draft_edit(target, ops)` 依序套用編輯。
+
+`target` 是帶 `kind` 的物件：`{"kind":"tab","tab_id":…}`、`{"kind":"workflow","tab_id":…,"form":"plan"|"tunables"}` 或 `{"kind":"writeback","tab_id":…,"pane":"analysis"|"post_analysis","id":…}`。
+
+路徑是草稿自己保存的資料的路徑，不含表單生成的包裝層。Tab 與 workflow 保存表單輸入，路徑是去掉包裝層的 logical 路徑。寫回的 module 項目保存 Spec，路徑就是 Spec 路徑；參數項目只有一個值，路徑是 `[]`。含包裝層的 canonical 路徑只留在 GUI 內部。回覆的 `input` 也不含包裝層。引用寫成 library key 字串，inline 寫成 Spec 內容本身，表達式保留 `{"expr": …}`。因此讀到的 tab input 與 library snapshot、`library.yaml` 是同一種形狀。
+
+每筆編輯是 `{path, value}`、`{path, select}` 或 `{path, command}`，草稿沒有對應機制就拒絕該筆。Form 生成的 module 選擇欄位（ref／inline 與可清空的 module）只能用 select 或 command 切換，整筆寫入的子樹含這類欄位時也一樣。其他 union，例如 sweep 的 Range／Center，可以整筆寫值。`select` 以 GUI 選項文字或 library key 識別選項，例如 `"Inline: const"`、`"Q1.waveforms.base"`。值可以是 JSON、`{"expr": text}` 或 `__complex__`；草稿保留表達式原文，到 preview、Run 或 Apply 才求值。
+
+Reset、Refresh、workflow Start、tunables Apply 與寫回 Accept 是動作，各留自己的入口，帶的編輯用同一套 ops。
+
+**例子。** 把 tab `t3` 第三個 tone 的 drive gain 改成 0.3，寫 `draft_edit(target={"kind":"tab","tab_id":"t3"}, ops=[{"path":["tones",2,"drive","gain"],"value":0.3}])`。Readout 引用 library 時，`input` 裡是 `"readout": "R1.readout.mux"`。要改它的頻率，先送 `{"path":["readout"],"command":"to_inline"}`，再寫 `["readout","freq"]`。寫回項目 `ml-1` 的 pulse 長度寫 `{"path":["waveform","length"],"value":5.0}`，和 `library.yaml` 的寫法相同。
+
+**邊界。** 範圍是全 repo 的 agent 草稿入口，效期是長期規則。
+- 持久文件改檔案，見[〈Agent 編輯規則〉](#agent-編輯規則)。寫回接受的 `edits` 見[〈Captured writeback acceptance〉](#captured-writeback-acceptance)。
+- 寫回的目的地參照與 `tab.parameter_read` 的參照是 library key 或參數參照，維持點字串。
+- GUI 的 Form editor、workflow pane、寫回 dialog 與 lab-author 的 RecipeTab API 不受影響。
+- Select 改用資料 tag 尚未決定，決定前維持選項文字。
+- 工具參數、錯誤碼與 guard 見 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)與 [ADR-0068〈Method 與一致性〉](0068-remote-transport.md#method-與一致性)。
+
+**否決的選項。**
+- 草稿也寫成檔案：要新做檔案生命週期、revision 與人機同時編輯的衝突處理；agent 編輯草稿的次數很少，recipe overrides 仍需要 ops。
+- 保留 tab、workflow、寫回各自的讀寫介面：三組做同一件事的介面並存，路徑寫法各不相同。
+- 分支選擇欄位也可直接寫存檔形狀的值：選 library key 會有兩種寫法。
+- 只用 Spec 路徑加 value，不提供 select 與 command：agent 用不到 `to_inline`，各草稿的操作分成兩套。
+- Select 改用資料 tag，例如 `{"inline": "const"}`：要改 recipe guide、README 與多個測試，目前沒有具體失敗。
+- 回覆的 `input` 維持表單內部編碼：路徑寫 `["drive","freq"]`，`input` 裡卻在 `drive.module.freq`。
+- 大批讀取不附 `input`，改成逐欄讀原文：看不到整份表達式原文。
+- `target` 攤平成 `tab_id`、`form`、`pane`、`id` 參數：多填或少填一個參數就變成另一種草稿。
+- `target` 用字串定位，例如 `"writeback/t3/analysis/ml-1"`：要解析字串，和陣列路徑的方向相反。
+
+**依據。** 使用者 2026-12-05 裁定工具、路徑、操作、select 識別與 `input` 形狀，2026-12-15 裁定 `target` 的形狀。見 [Agent 讀寫 GUI 草稿共用三個工具](../discussions/2026-12-15-agent-draft-tools.md)。
 
 ### Captured writeback acceptance
 
 **規則。** Recipe 問答捕捉候選，接受時把所選 IDs 及可選的覆寫一次交給 GUI owner 的 `tab.writeback_accept`。Module 覆寫用有序的 `value`、`select` 或 `command` ops，路徑是 Spec 欄位，不含包裝層。問答期間 holder 編輯或替換 draft 是有效意圖。Owner 在第一筆目的地寫入前核對 Primary／Post IDs 並驗證草稿編輯，通過後按 Primary、Post 和各 pane 的候選順序寫入當下草稿的值與目的地。首錯停止，保留成功前綴與診斷。
 
-**例子。** 同步寫入前先向 owner 取得一次性 `submission_id`，再帶同一 ID 提交；begin 不表示已寫入，重複提交會拒絕。若 10 秒 handler 逾時，拿回 ID 先查唯讀收據，再決定是否重送。收據只活在 GUI 記憶體，記當次成功 ID、實際值與固定目的地，不重讀當前 draft 或目的地。後續父／子路徑寫入可能改變先寫的值，不能在整批之後 readback；讀取失敗也不能抹去成功前綴。Wire 細節見 [Measure remote 收據契約](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)，具名結果與單一 accepted event 見 [ADR-0063](0063-persistence-ownership.md#失敗路徑與遷移邊界)。
+**例子。** 答寫回題時寫 `{"id":"ml-1","edits":[{"path":["waveform","length"],"value":5.0}]}`，就在同一題選擇 `ml-1` 並覆寫 pulse 長度。同步寫入前先向 owner 取得一次性 `submission_id`，再帶同一 ID 提交；begin 不表示已寫入，重複提交會拒絕。若 10 秒 handler 逾時，拿回 ID 先查唯讀收據，再決定是否重送。收據只活在 GUI 記憶體，記當次成功 ID、實際值與固定目的地，不重讀當前 draft 或目的地。後續父／子路徑寫入可能改變先寫的值，不能在整批之後 readback；讀取失敗也不能抹去成功前綴。Wire 細節見 [Measure remote 收據契約](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)，具名結果與單一 accepted event 見 [ADR-0063](0063-persistence-ownership.md#失敗路徑與遷移邊界)。
 
 **邊界。** `WritebackReceipt.items` 按成功 ID 關聯原捕捉候選，不比較 authored alias 與 concrete target，也不是實際值的快照；每筆實際值由寫入 owner 回傳，由 executor 保存，GUI 關聯 ID、pane 與固定目的地。作者處理 failed receipt，或用 `raise_for_error()` 保留診斷並終止，離開 `save_on_exit()` 區塊時仍保存。Report 不以 `answer.accepted` 宣稱已寫入；full execution details 保留每次接受收據。單 pane L1 `writeback_write` 仍編輯並寫入當前 draft。Preview 不回 revision，accept 不帶 `expected_revision`；workflow tunables 的 revision 是另一機制，見 [[0062]]。
 
-**依據。** 2026-10-23，使用者：「0464沒意義，目前gui/mcp是所有權模型，如果中途改了writeback那就是agent有意的」「那本來就該接受。」原裁決未附入庫討論，見 Git `acab11b8e`。一次性 ID 與逾時收據見 Git `6b571aa5a`、`927b14e7a`。2026-12-03，使用者以「第一個寫回，第二個覆寫成某個值寫回，第三個不要寫回」確認逐筆選擇與覆寫的需求。見 [Recipe 寫回題的分析證據與選擇](../discussions/2026-12-03-recipe-writeback-review.md)。
+**否決的選項。**
+- 移除 `tab.writeback_write`、`tab.writeback_accept` 與寫回題答案的 `edits`，agent 先用 `draft_edit` 改寫回項目再答 ID：module 欄位的覆寫會移出答案，參數值與 module 欄位的覆寫方式也變得不對稱。
+
+**依據。** 使用者 2026-10-23 裁定問答期間的草稿編輯是有效意圖：「目前gui/mcp是所有權模型，如果中途改了writeback那就是agent有意的」。原始討論未入庫，見 Git `acab11b8e`。一次性 ID 與逾時收據見 Git `6b571aa5a`、`927b14e7a`。使用者 2026-12-03 裁定同一題可以逐筆選擇與覆寫，見 [Recipe 寫回題的分析證據與選擇](../discussions/2026-12-03-recipe-writeback-review.md)。使用者 2026-12-15 裁定覆寫保留在 `edits`，格式改成 ops，見 [Agent 讀寫 GUI 草稿共用三個工具](../discussions/2026-12-15-agent-draft-tools.md)。
 
 ### Recipe 寫回審查圖
 
@@ -333,3 +370,4 @@ Recipe 與 workflow 把步驟寫在程式裡，省下 agent 的推理和工具�
 - [run-measure-gui skill](../../.agents/skills/run-measure-gui/SKILL.md)：agent 量測時的操作規則。
 - [討論紀錄](../discussions/2026-10-12-agent-interface-layers.md)：本篇的推導過程與被否決的選項。
 - [Agent 編輯規則討論](../discussions/2026-12-05-agent-edit-contract.md)：持久文件只用檔案、路徑參數用陣列的選項比較。
+- [Agent 讀寫 GUI 草稿共用三個工具](../discussions/2026-12-15-agent-draft-tools.md)：草稿工具、路徑、`input` 形狀、`target` 與寫回 `edits` 的選項比較。

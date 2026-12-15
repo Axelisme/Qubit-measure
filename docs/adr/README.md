@@ -68,6 +68,8 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 原則：agent 改 parameters、library、aliases 一律直接編輯檔案再呼叫 `context.reload`，傳給 API 的路徑參數寫成陣列，見 [ADR-0075](0075-agent-interface-layers.md#agent-編輯規則)。
 
+原則：agent 讀寫 tab cfg、workflow plan／tunables 與寫回項目只用 `draft_read`、`draft_describe`、`draft_edit`，路徑與回覆的 `input` 都不含表單包裝層，見 [ADR-0075](0075-agent-interface-layers.md#agent-草稿工具)。
+
 原則：guide 寫給懂物理、沒看過實作的讀者，只介紹實驗與它的行為；板子限制與底層報錯的判讀放知識庫的 judge 條目，見 [ADR-0075](0075-agent-interface-layers.md#判讀依據放知識庫)。
 
 - [0068 — 遠端前端、傳輸與 agent 介面](0068-remote-transport.md)：Measure 的共用傳輸、holder dispatch、RPC／MCP 與事件錯誤投影。等待策略見 [Measure MCP `device_setup`](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
