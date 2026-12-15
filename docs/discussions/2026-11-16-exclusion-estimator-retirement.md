@@ -18,52 +18,20 @@ basis:
 
 ## 結論
 
-退休 `guard_sweep_cost.py` 的 `measure_engine_cost`、`EngineCost` 與唯一測試，不搬到 tools，也不留相容層。它對 `tools.family_pareto` 的反向 import 一併消失。量表的 reference 改為必填，生效責任見 [ADR-0072](../adr/0072-module-boundaries.md#開發工具的數值交接)。
+設計者決定移除 `guard_sweep_cost.py` 的 `measure_engine_cost`、`EngineCost` 與專用測試，不搬遷、不留相容層。這也移除了 tests 對 `tools.family_pareto` 的反向 import。收窄 guard 或改 family 若要知道實際耗時差，改以成對計時比較改動前後。這不是使用者追認。
 
-收窄 guard 或改 family 的實際耗時影響改用成對計時比較前後版本。這是設計者對沒有現存使用者的開發 helper 所作定案，不記為使用者追認。
+## 已交付的一次量測，不必成為長期工具
 
-## 問題
+Estimator 對同一輸入分別量固定 family 與排除 family 的成本。`160301c98` 加入 helper 以完成一次 guard 邊緣量測。之後發現它和 Pareto 重做 mode、暖機與時計，遂改向 `measure_family` 委派；`e8192521c` 保留引入反向 import 的版本。
 
-Estimator 對同一個輸入分別量固定 family 與排除 family 的成本。分層要求移除 tests → tools 的反向 import，問題是搬到 tools，還是刪除這個能力。
+調查只找到一個 caller，`test_exclusion_estimator_preserves_policies_modes_and_observed_paths`。測試驗兩項 policy、三種 mode、每格五筆與路徑，沒有耗時門檻；白名單已有演化模組的測試。Helper 約 100 行，專用測試約 21 行，Pareto 主檔已有 1,291 行。
 
-來源 commit `160301c98` 為一次 guard 邊緣量測提供 helper，該需求已交付。後續 review 發現它與 Pareto 重複 mode、暖機與時計協定，於是改委派 `measure_family`，形成反向 import。這個版本留在 Git commit `e8192521c`。
+- 原地保留不能移除反向 import。搬到獨立 tools module 雖能改正依賴，卻增加約 120 行搬遷與測試，真 Engine 計時仍需另取運算授權。併入 Pareto 則讓已有 1,291 行的主檔再增約 100 行，並與計時遷移共改一檔。
+- 放進共用計時 owner 會把場景與 policy 編排送進只接 prepared session 的層。另加 `--exclude FAMILY` 是新功能，當時沒找到用途，不等同搬回舊 helper。
+- 退休移除約 125 行，不需重新跑真實計時。需要時仍能查 Git。由於 `reference=None` 的量表路徑只服務 estimator，reference 隨之改必填；成對工具經共用計時 owner，不需要這個例外。
 
-調查時唯一 caller 是 `test_exclusion_estimator_preserves_policies_modes_and_observed_paths`，沒有非測試 caller。測試只核兩個 policy、三個 mode、每格五筆與路徑，沒有耗時門檻。白名單本身另有 evolution 測試。Helper 約 100 行，專用測試約 21 行，而 Pareto 主檔當時已有 1,291 行。
-
-## 考慮過的選項與比較
-
-| 選項 | 成本與失敗模式 | 可否回頭 |
-| --- | --- | --- |
-| 原地保留 | 反向 import 不消失，違反邊界 | 可改，但不能作終態 |
-| 搬到獨立 tools module | 約 120 行搬遷與測試，多一個只有自己測試的 module；真 Engine 計時還需運算授權 | 可從獨立 module 再刪 |
-| 併入 Pareto | 編排職責相近，但超標主檔再增約 100 行，並與計時 cutover 共改一檔 | 可抽回，仍沒現存 caller |
-| 放共用計時 owner | 將 scenario／policy 編排塞進只收 prepared session 的 owner | 要再拆回，違反 owner 契約 |
-| 退休 | 移除約 125 行與專用測試，不需執行真實計時 | 需要時可從 Git 歷史取回 |
-
-| 先例 | 立場 |
-| --- | --- |
-| 使用者要求 guard 邊緣量測 | 區別。一次量測已交付，沒有要求常駐此 helper |
-| Tools／tests 分工 | 遵循，搬移或退休都移除反向 import |
-| 入庫能力需要現存使用者 | 遵循退休，不把一次性 runner 原樣留成通用工具 |
-| 速度工作把 DOP853 座標 factory 搬到 tools 的 producer 側 module，使用者追認 | 區別。座標 factory 有 workload 與凍結座標的現存使用者，estimator 沒有 |
-| 使用者先前不保留一次性驗收 runner 的裁決 | 遵循，以需求而非是否有 CLI 判斷。入庫範圍的相關比較見[工具標準化](2026-11-16-tools-standardization.md#先例與立場) |
-| [t6 channel 移除](2026-11-15-t6-channel-removal.md) | 遵循收窄沒有現存需求路徑的取捨，區別 production 算法與開發 helper |
-| [測試契約](../../tests/README.md#放置新增測試) | 遵循移除邏輯就移除專用測試，不新增已刪除斷言 |
-
-獨立挑戰後修正三處比較。第一，不再把沒有 CLI 當刪除理由，改看實際使用者。第二，將併入 Pareto 與新增量表欄位拆開。第三，搬移原案只等場景接縫，不必等計時 owner，兩案的排程成本相近。最後仍以使用需求與真實計時授權的成本選退休。
-
-## 被否決的選項與理由
-
-不原地保留反向 import。不新增只有自己測試的 module，也不為同一個缺少使用者的能力擴大 Pareto。共用計時 owner 不接受場景與 policy 編排。新增 `--exclude FAMILY` 量表欄位會是新功能，當時沒有使用需求。
-
-`reference=None` 的 production 路徑只服務 estimator，沒有為它保留量表分支。成對工具直接經共用計時 owner，不需要這個例外。
-
-## 留下的問題
-
-若要估計「整個 family 不可用」的反事實成本，可用公開 `Engine(families=...)` 加共用計時 owner 寫一次性 script。等兩處工作確實需要，再依入庫工具原則設計。退休 helper 不改白名單與 guard 的公開能力。
+沒有 CLI 不是刪除的理由。作為對照，當時搬到 tools producer 的 DOP853 座標 factory 有 workload 與凍結座標兩個現存使用者，且經使用者追認。退休不改白名單或公開 guard；若日後需要反事實量測，當時的建議是用 `Engine(families=...)` 與共用計時寫一次性 script，等兩處真的需要再考慮入庫。
 
 ## 依據
 
-- [量表 cache-only 遷移](2026-11-16-family-pareto-cache-only.md) 與 [共用計時](2026-11-16-shared-simulator-measurement.md)。
-- Git commit `160301c98` 與 `e8192521c` 保留來源與後續委派版本。
-- 原始調查與挑戰工作檔未入庫。本文保存使用現況、選項與修正理由，不引用原本的封存工作目錄。
+[工具標準化的收錄取捨](2026-11-16-tools-standardization.md#先例與立場) 記一次性 runner 的先例；[`t6` channel 移除](2026-11-15-t6-channel-removal.md) 是因無現存需要而收窄 production 能力的另一案，本篇只刪開發 helper。測試隨移除的邏輯一起移除，見[測試放置與維護規則](../../tests/README.md#放置新增測試)。量表必填參考的遷移見 [cache-only 討論](2026-11-16-family-pareto-cache-only.md)，實際前後計時的接縫見[共用模擬計時討論](2026-11-16-shared-simulator-measurement.md)與 [ADR-0072〈開發工具的數值交接〉](../adr/0072-module-boundaries.md)。原調查未入庫。
