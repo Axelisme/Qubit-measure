@@ -29,7 +29,7 @@ FTF 跨 acquire 的 preparation LRU 在入列時記大小，上限 4 MiB；stand
 
 ## 接線與退役
 
-ADC 按 prepared batch 物件身分重用，環境換 batch 或結束 acquire 時退役。只保留一批的事件 plan，空間隨該批內容而不是軟體輪數增加。兩環境不共用 acquire 流程；數值與鍵仍由 ADC 擁有，符合 [ADR-0072〈模擬器是封閉的子模組〉](../adr/0072-module-boundaries.md)的依賴方向。這沿用 [cavity span 的分工](2026-11-21-projective-span-reuse.md)，沒有沿用其跨 history 數值鍵或 byte cap。
+ADC 按 prepared batch 物件身分重用，環境換 batch 或結束 acquire 時退役。只保留一批的事件 plan，空間隨該批內容而不是軟體輪數增加。兩環境不共用 acquire 流程；數值與鍵仍由 ADC 擁有，符合 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md)的依賴方向。這沿用 [cavity span 的 ADC 數值與 FTF 壽命分工](2026-11-21-projective-span-reuse.md)，沒有沿用其跨 history 數值鍵或 byte cap。
 
 診斷關閉也須執行既有 `on_end`。晚到的 getter 不持 acquire admission lock，由 ADC 同步 memo 查找、發佈和退役，建構不持鎖；退役後不得回填。舊 raw source 可用保留的 immutable inputs 冷重算，不借活的 acquire。發佈與 Stop 延續 [required raw 討論](2026-11-21-required-raw-stop-publication.md)與 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md)的分界。
 

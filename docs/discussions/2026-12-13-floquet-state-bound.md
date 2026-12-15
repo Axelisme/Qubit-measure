@@ -88,4 +88,4 @@ D = A_* /(1−k),  α = f/(1−k)
 
 推導假定保留路徑和零階傳遞完全正且保跡（CPTP），沒有要求完整有限諧波 generator 在取樣點之間保持正性。Convergence 和 frame 額度沒有認證未取樣諧波、frame ODE 的全域誤差、浮點捨入或 eigensystem。
 
-原始討論與試作未入庫。實作如何選浴諧波並分 core 與 tail，見 [state model 與 kick 組裝](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_state_model.py)；如何加總各作用界及檢查點，見 [state bound 實作](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_state_bound.py)。這些連結不是試作收據。
+原始討論與試作未入庫。實作如何選浴諧波並分 core 與 tail，見 [state model 與 kick 組裝](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_state_model.py)；如何加總各作用界及檢查點，見 [state bound 實作](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_state_bound.py)。現行前兩道放行與 apply 的分工見 [`floquet.py`](../../lib/zcu_tools/simulate/evolution/kernels/floquet.py)；含 `s₀` 的二階 Dyson 預算檢查見 [`StateCheck` 的放行實作](../../lib/zcu_tools/simulate/evolution/kernels/_floquet_plan.py)。這些連結不是試作收據。
