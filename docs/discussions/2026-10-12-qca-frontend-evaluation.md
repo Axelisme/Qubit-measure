@@ -47,4 +47,4 @@ Web backend `server.py` 使用 FastAPI 與基於 LangGraph 的 `deepagents==0.5.
 
 ## 依據
 
-外部依據是上述 QCA 版本的 `core/`、`tools/{lab,vlm,workflow}_tool.py`、`server.py`、`cli.py`、`prompt.py` 和 `data/knowledge/`。本 repo 的比較以當時的 `zcu_lab/v2/twotone/time_domain/t1/` 接線與上列 ADR 為據；連結指現行版本。現行 GUI owner 和 MCP 的分工見 [ADR-0068〈分層與連線〉](../adr/0068-remote-transport.md#分層與連線)，execution ID 的 session 範圍見 [Measure MCP〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。後續如何從這次評估推導 agent 的介入點，見[介面分層討論](2026-10-12-agent-interface-layers.md)；現行層級見 [ADR-0075〈四層〉](../adr/0075-agent-interface-layers.md#四層)。
+外部依據是上述 QCA 版本的 `core/`、`tools/{lab,vlm,workflow}_tool.py`、`server.py`、`cli.py`、`prompt.py` 和 `data/knowledge/`。本 repo 的比較以當時的 `zcu_lab/v2/twotone/time_domain/t1/` 接線與上列 ADR 為據；連結指現行版本。現行 GUI owner 和 MCP 的分工見 [ADR-0068〈分層與連線〉](../adr/0068-remote-transport.md#分層與連線)，execution ID 的 session 範圍見 [Measure MCP〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。後續如何從這次評估推導 agent 的介入點，見[介面分層討論](2026-10-12-agent-interface-layers.md)；現行層級見 [ADR-0075〈四層〉](../adr/0075-agent-interface-layers.md#四層)。

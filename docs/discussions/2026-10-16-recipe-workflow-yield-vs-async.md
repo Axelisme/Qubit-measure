@@ -44,7 +44,7 @@ basis:
 
 改成有型別的 generator helper 只需改 recipe 框架與 11 個 recipe，和 `await` 一樣可讓每個呼叫各有回傳型別。普通阻塞函式案在 worker thread 直接跑每步，取消丟例外，也能完整標型別，但估計要改兩個 driver、55 處呼叫和約 150 行測試，也回到使用者 2026-10-06 否決的做法：將 workflow 寫成普通函式，把暫停藏在 `env.run` 的阻塞中。提議因此撤回。
 
-Async 案估計需改約 4,000 行 driver，讓每個 execution thread 跑 loop 並用 `to_thread` 包阻塞呼叫。它能讓腳本依先到事件選分支，但當時沒有這類需求。停止本就由 driver 和 port 中止當前工作，不交作者處理。以等裝置之際收到 Stop 為例，`asyncio.wait` 能知哪件事先到，不能替執行緒裡的硬體 ramp 收尾；裝置的 `setup_device` 仍得收協作式 `StopSignal`，計時的 `wait_until` 仍用 `event.wait(remaining)`。當時也把 [ADR-0053 不為 GUI scheduler 做 asyncio adapter 的決策](../adr/0053-owner-scheduler-and-gate-presence.md)列為反對理由；它並不解釋 execution thread 上的 loop 如何會改動 GUI scheduler，討論也沒記下這個論證。Repo 當時也未使用 asyncio 或 qasync。
+Async 案估計需改約 4,000 行 driver，讓每個 execution thread 跑 loop 並用 `to_thread` 包阻塞呼叫。它能讓腳本依先到事件選分支，但當時沒有這類需求。停止本就由 driver 和 port 中止當前工作，不交作者處理。以等裝置之際收到 Stop 為例，`asyncio.wait` 能知哪件事先到，不能替執行緒裡的硬體 ramp 收尾；裝置的 `setup_device` 仍得收協作式 `StopSignal`，計時的 `wait_until` 仍用 `event.wait(remaining)`。當時也把 [ADR-0053 不為 GUI scheduler 做 asyncio adapter 的決策](../adr/0053-owner-scheduler-and-gate-presence.md#ownerscheduler-port)列為反對理由；它並不解釋 execution thread 上的 loop 如何會改動 GUI scheduler，討論也沒記下這個論證。Repo 當時也未使用 asyncio 或 qasync。
 
 ## 留下的問題
 

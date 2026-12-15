@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-2026-12-03，使用者選擇在需要 agent 判斷的寫回題中一起提供候選、當次 adapter 分析結果和圖路徑，同一題首次送達時附 PNG。答案用 `selections` 逐筆採用或覆寫，未選者略過；回答本身不寫入，recipe 另交 GUI owner 提交。圖的保存位置後來另定，見[審查圖與正式存檔](2026-12-04-recipe-review-figures.md)。
+2026-12-03，使用者選擇在需要 agent 判斷的寫回題中一起提供候選、當次 adapter 分析結果和圖路徑，同一題首次送達時附 PNG。答案用 `selections` 逐筆採用或覆寫，未選者略過；回答本身不寫入，recipe 另交 GUI owner 提交。審查圖為什麼不再從正式 Save 取、暫存到何時，見[審查圖與正式存檔](2026-12-04-recipe-review-figures.md)。
 
 ## 為什麼問題要帶證據
 

@@ -19,7 +19,7 @@ basis:
 
 [QCA 評估](2026-10-12-qca-frontend-evaluation.md)使討論回到每步由 agent 規劃或由程式編排的問題。當時已有 measure、workflows、fluxdep 和 dispersive MCP，但各入口的定位、介入點與層間交接沒有集中說明。
 
-[QCA 把每步的參數與結果交給模型](2026-10-12-qca-frontend-evaluation.md#qca-當時怎麼跑實驗)。當時認為這降低新增實驗的成本，且 agent 看得到每步交給模型的完整回覆；只存檔的陣列不在回覆內。代價是 token、執行時間和結果隨模型變動，搬參數或換算單位也容易出錯，當時因此不把它視作可無人值守的量測方案。採用的做法讓同一份設定走同一串操作，但每個 recipe 和 workflow 都要寫好推導規則，規則沒涵蓋的異常也可能較晚被察覺。
+[QCA 把每步的參數與結果交給模型](2026-10-12-qca-frontend-evaluation.md#qca-當時怎麼跑實驗)。當時認為這降低新增實驗的成本，且 agent 看得到每步交給模型的完整回覆；只存檔的陣列不在回覆內。代價是 token、執行時間和結果隨模型變動，搬參數或換算單位也容易出錯，當時因此不把它視作可無人值守的量測方案。採用的做法由腳本按量測結果與答覆選分支，不讓模型臨場編排每一步，但每個 recipe 和 workflow 都要寫好推導規則，規則沒涵蓋的異常也可能較晚被察覺。
 
 | 當時分層 | 本 repo 的分工 | QCA 的對照 |
 | --- | --- | --- |
@@ -28,13 +28,13 @@ basis:
 | L2 recipe | 少量輸入，其餘由 recipe 推導；recipe 選何時交接。 | 沒有對應層，LLM 傳全部參數。 |
 | L3 workflow／跨實驗分析 | Workflow 一次設定後跑多組實驗；fluxdep、dispersive 整合跨實驗資料。 | 每個 workflow 節點由一個 subagent 執行，跨實驗分析要臨時寫腳本。 |
 
-當時列出的共享狀態是工作點、library、ledger 和 `data.h5`，不靠模型轉述。Ledger 在這裡指事件紀錄；沒有另定由它驅動流程。查共享狀態的分工，見 [ADR-0075〈層與層之間以共享狀態交接〉](../adr/0075-agent-interface-layers.md#層與層之間以共享狀態交接)；ledger 與量測正本的分界另見 [ADR-0063〈Ledger 只作紀錄〉](../adr/0063-persistence-ownership.md#ledger-只作紀錄)。QCA 則只有 workflow context 和 LLM 記憶。
+當時列出的共享狀態是工作點、library、ledger 和 `data.h5`，不靠模型轉述。Ledger 在這裡指事件紀錄；沒有另定由它驅動流程。查共享狀態的分工，見 [ADR-0075〈層與層之間以共享狀態交接〉](../adr/0075-agent-interface-layers.md#層與層之間以共享狀態交接)；後來的 ledger 與量測正本分界另見 [ADR-0063〈Ledger 只作紀錄〉](../adr/0063-persistence-ownership.md#ledger-只作紀錄)。QCA 則只有 workflow context 和 LLM 記憶。
 
 ## 討論中使用者的判斷與修正
 
 使用者最初把 L1 說成可以途中介入的多步流程，把 L2 說成只控制輸入和接受輸出的整體。他接著指出，recipe 的互動分析也需要中途交接。最後的區別是 L1 由 agent 決定何時介入，L2 由 recipe 在宣告處用 yield 交接。L3 workflow 當時也選 yield。
 
-推導規則留在各個 owner，包括 workflow、recipe 或生成初值的 GUI adapter。不抽成一份前端無關的規則，因為那會迫使三者共用定義。無人答覆時，先停在 yield 等待，不預設答案也不跳過。當時 L0 的限制只是 MEASUREMENT 角色的操作要求，不是程式驗證，需要時才另做強制機制。QCA 只供比較，使用者要求不把它寫進 ADR。
+[推導規則留在各個 owner](../adr/0075-agent-interface-layers.md#自動推導的-owner)，包括 workflow、recipe 或生成初值的 GUI adapter。不抽成一份前端無關的規則，因為那會迫使三者共用定義。無人答覆時，先停在 yield 等待，不預設答案也不跳過。當時 L0 的限制只是 MEASUREMENT 角色的操作要求，不是程式驗證，需要時才另做強制機制。QCA 只供比較，使用者要求不把它寫進 ADR。
 
 ## 留下的問題
 
