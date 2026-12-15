@@ -1,15 +1,14 @@
 """Smooth-envelope periods from shared finite Hilbert Fourier matrices."""
 
+from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 from numba import njit
 from numpy.typing import NDArray
-from scipy.linalg import expm
 
-from ...baths import population_generator
-from .._carrier_plan import ramp_families_for_rows
+from .._carrier_plan import SAMBE_MAX_SUBDIVISIONS, ramp_families_for_rows
 from .._carrier_plan import subdivisions as ramp_subdivisions
 from ..kernel import (
     ApplyContext,
@@ -27,7 +26,6 @@ from ._period_table import (
     PeriodEntry,
     PeriodPlayback,
     PeriodPrepared,
-    SecularMaps,
     UnitaryTable,
     advance_tail,
     band_keys,
@@ -35,10 +33,45 @@ from ._period_table import (
     periods,
 )
 from ._sambe import eigensystem
-from ._secular import coherence_decay
-from ._shaped import drive_bounds
-from ._workload_facts import drive_bound, envelope_bounds
+from ._secular import (
+    LabBathStep,
+    SecularBathMap,
+    apply_lab_coherences,
+    cached_secular_bath,
+)
+from ._shaped import SAMBE_SPLIT_LIMIT, row_drive_bounds, sambe_split
+from ._workload_facts import DriveBound, drive_bound, envelope_bounds
 from .dop853 import prepare_models
+
+
+def _frozen_block_cycles(
+    drive: DriveBound,
+    frequency_ghz: float,
+    peak_gain: float,
+    slope: float,
+    duration_ns: float,
+) -> int:
+    frequency = abs(frequency_ghz)
+    frozen_ns = min(
+        20.0, np.sqrt(0.05 / max(2 * np.pi * drive.strength * slope, 1e-30))
+    )
+    # Keep the conservative ceiling from the step-independent transfer estimate.
+    transfer = duration_ns * drive.transfer_defect(peak_gain, frequency)
+    if transfer > 0:
+        frozen_ns = min(frozen_ns, np.sqrt(SAMBE_SPLIT_LIMIT / transfer))
+    block = max(1, int(frozen_ns * frequency))
+    if block == 1 or not drive.secular.transfer:
+        return block
+
+    # ADR-0078: test split at the full span before merging whole cycles.
+    # Playback powers each bath half-step and the unitary separately.
+    period_ns = 1 / frequency
+    block = min(block, max(1, int(duration_ns / period_ns)))
+
+    def split(count: int) -> float:
+        return sambe_split(drive, peak_gain, frequency, duration_ns, count * period_ns)
+
+    return 1 + bisect_right(range(2, block + 1), SAMBE_SPLIT_LIMIT, key=split)
 
 
 def _spectral(
@@ -215,6 +248,7 @@ class _Data:
     # Period tables own arrays. Models/ports identify the frozen-tail Hamiltonian.
     periods: PeriodPrepared
     models: tuple[SecularModel, ...]
+    baths: tuple[SecularBathMap, ...]
     ports: tuple[int, ...]
     keys: NDArray[np.void]
     errors: NDArray[np.float64]
@@ -227,27 +261,22 @@ class _Data:
 
 @dataclass(frozen=True)
 class _TailMaps:
-    # Half-tail secular maps; population casting preserves the original playback.
+    # Complex population matvec preserves the original tail playback.
     populations: NDArray[np.complex128]
-    coherences: NDArray[np.float64]
+    step: LabBathStep
 
 
 def _tail_maps(
-    model: SecularModel, entry: PeriodEntry, tail: float, work_plan: WorkPlan
+    bath: SecularBathMap, model: SecularModel, tail: float, work_plan: WorkPlan
 ) -> _TailMaps:
-    """Share exact half-tail maps, retaining the original subperiod power."""
-    step = 1 / (abs(entry.frequency) * entry.subdivisions)
-    key = FactKey(
-        ("shaped-tail-maps", model.identity, model.level, tail, step), _TailMaps
-    )
+    """Share exact half-tail bath maps between equal residual durations."""
+    key = FactKey(("shaped-tail-maps", model.identity, model.level, tail), _TailMaps)
 
     def build() -> _TailMaps:
-        population = np.asarray(
-            expm(tail / 2 * population_generator(model.rates_per_ns)), dtype=complex
-        )
-        # The power, rather than exp(-tail/2 * decay), preserves rounding.
-        coherence = entry.coherences ** (tail / step)
-        return _TailMaps(population, coherence)
+        step = bath.lab_step(model, tail / 2)
+        populations = step.populations.astype(complex)
+        populations.setflags(write=False)
+        return _TailMaps(populations, step)
 
     return work_plan.fact(key, build)
 
@@ -276,6 +305,54 @@ def _tail_blocks(
     return work_plan.fact(
         key, lambda: _spectral(model, port, frequency, amplitude, 3, tail)
     )
+
+
+def _tail_unitary(
+    data: _Data,
+    index: int,
+    duration: float,
+    control: tuple[complex, float],
+    work_plan: WorkPlan,
+) -> NDArray[np.complex128]:
+    """Reconstruct and polar-project the frozen fractional-period unitary."""
+    amplitude, theta = control
+    if amplitude.imag == 0:
+        amp = amplitude.real
+    else:
+        amp = abs(amplitude)
+        theta += float(np.angle(amplitude))
+    blocks = _tail_blocks(
+        data.models[index],
+        data.ports[index],
+        data.periods.entries[index].frequency,
+        amp,
+        duration,
+        work_plan,
+    )
+    harmonics = np.fft.fftfreq(16) * 16
+    u = np.einsum("k,kij->ij", np.exp(1j * harmonics * theta), blocks)
+    left, _, right = np.linalg.svd(u)
+    return left @ right
+
+
+def _apply_tail_maps(
+    rho: NDArray[np.complex128],
+    unitary: NDArray[np.complex128],
+    maps: _TailMaps,
+    *,
+    transfer: bool,
+) -> NDArray[np.complex128]:
+    for half in range(2):
+        diagonal = maps.populations @ np.diag(rho)
+        if transfer:
+            blocks = maps.step.blocks
+            apply_lab_coherences(rho, maps.step.decay, blocks, blocks.values)
+        else:
+            rho = rho * maps.step.decay
+        np.fill_diagonal(rho, diagonal)
+        if half == 0:
+            rho = unitary @ rho @ unitary.conj().T
+    return rho
 
 
 class ShapedSambeKernel:
@@ -333,7 +410,8 @@ class ShapedSambeKernel:
         """Check calibrated bandwidth and envelope motion on buildable rows."""
         source = context.source
         subdivisions = ramp_subdivisions(table, rows, source, context.work_plan)
-        strength, _ = drive_bounds(table, rows, source, context.work_plan)
+        drives = row_drive_bounds(table, rows, source, context.work_plan)
+        strength = np.fromiter((drive.strength for drive in drives), dtype=np.float64)
         keys = self.prepare_keys(table, rows, context)
         frequency = np.abs(keys["frequency"])
         bounds = envelope_bounds(table, context.work_plan)
@@ -360,7 +438,9 @@ class ShapedSambeKernel:
                 table, selected, context.source, context.work_plan
             )
             executable[executable] = (
-                (frequency >= 0.03) & (bound > 0) & (subdivisions <= 32)
+                (frequency >= 0.03)
+                & (bound > 0)
+                & (subdivisions <= SAMBE_MAX_SUBDIVISIONS)
             )
         return executable
 
@@ -381,7 +461,7 @@ class ShapedSambeKernel:
         context: KernelContext,
     ) -> tuple[_Data, NDArray[np.float64]]:
         source, budget = context.source, context.budget
-        entries, models, ports, errors = [], [], [], []
+        entries, models, baths, ports, errors = [], [], [], [], []
         planned = ramp_families_for_rows(table, rows, context)
         # Spectral products remain call-local; only the family inventory moved
         # to the planner. Accepted payloads retain immutable coefficient arrays.
@@ -421,21 +501,17 @@ class ShapedSambeKernel:
             if id(coefficients) not in compact:
                 compact[id(coefficients)] = CompactPolynomial.from_dense(coefficients)
             errors.append((error + interpolation) * cycles)
-            populations = np.asarray(
-                expm(step / 2 * population_generator(model.rates_per_ns)), dtype=float
-            )
-            coherences = np.exp(-step / 2 * coherence_decay(model))
-            for array in (coefficients, populations, coherences):
-                array.setflags(write=False)
-            direct = prepare_models([model])
+            bath = cached_secular_bath(source, model.level)
+            bath_step = bath.lab_step(model, step / 2)
+            direct = prepare_models([model], include_transfer=True)
             # Integer-period blocks avoid thousands of tiny matrix products on
             # long high-carrier ramps. Subperiod playback retains every phase.
-            strength = drive_bound(model, port, context.work_plan).strength
-            frozen_ns = min(
-                20.0,
-                np.sqrt(0.05 / max(2 * np.pi * strength * float(key["slope"]), 1e-30)),
-            )
-            block = max(1, int(frozen_ns * abs(f))) if m == 1 else 1
+            block = 1
+            if m == 1:
+                drive = drive_bound(source, model, port, context.work_plan)
+                block = _frozen_block_cycles(
+                    drive, f, bound, float(key["slope"]), duration
+                )
             entries.append(
                 PeriodEntry(
                     direct,
@@ -443,8 +519,7 @@ class ShapedSambeKernel:
                     f,
                     bound,
                     compact[id(coefficients)],
-                    populations,
-                    coherences,
+                    bath_step,
                     m,
                     block,
                     True,
@@ -453,6 +528,7 @@ class ShapedSambeKernel:
                 )
             )
             models.append(model)
+            baths.append(bath)
             ports.append(port)
         owned_keys = keys.copy()
         convergence = np.asarray(errors)
@@ -461,6 +537,7 @@ class ShapedSambeKernel:
         return _Data(
             PeriodPrepared(tuple(entries)),
             tuple(models),
+            tuple(baths),
             tuple(ports),
             owned_keys,
             convergence,
@@ -546,7 +623,6 @@ class ShapedSambeKernel:
         """
         context.require_no_plan()
         budget = context.budget
-        del budget
         if not isinstance(prepared, _Data):
             raise ValueError("shaped_sambe requires its own prepared payload")
         for index, entry in enumerate(prepared.periods.entries):
@@ -556,7 +632,13 @@ class ShapedSambeKernel:
             selected = rows[mask]
             chunk = states[mask].copy()
             step = 1 / (abs(entry.frequency) * entry.subdivisions)
-            cycles = np.floor(table.duration_ns[selected] / step).astype(np.int64)
+            bath_step = entry.bath_step
+            if bath_step is None:
+                raise ValueError("shaped_sambe needs non-DC bath steps")
+            duration = table.duration_ns[selected]
+            # ADR-0078: reuse the whole-segment omission decision for the mapped tail.
+            transfer = bath_step.includes_transfer(duration, budget)
+            cycles = np.floor(duration / step).astype(np.int64)
             elapsed = (np.arange(int(cycles.max()))[None, :] + 0.5) * step
             elapsed = np.asarray(
                 np.broadcast_to(elapsed, (len(selected), elapsed.shape[1])), dtype=float
@@ -568,6 +650,7 @@ class ShapedSambeKernel:
                     envelopes(table, selected, elapsed),
                     table.tone_theta_rad[selected, 0],
                     cycles,
+                    transfer,
                 ),
                 UnitaryTable(
                     entry.bound,
@@ -578,7 +661,7 @@ class ShapedSambeKernel:
                     1 if entry.frequency > 0 else -1,
                     entry.harmonics,
                 ),
-                SecularMaps(entry.populations, entry.coherences),
+                bath_step,
             )
             if abs(entry.frequency) >= 1:
                 # Sub-ns tails cost less in the existing compiled density
@@ -592,10 +675,10 @@ class ShapedSambeKernel:
                 )
                 states[mask] = chunk
                 continue
-            model, port = prepared.models[index], prepared.ports[index]
+            model, bath = prepared.models[index], prepared.baths[index]
             for j, row in enumerate(selected):
                 start = cycles[j] * step
-                tail = table.duration_ns[row] - start
+                tail = duration[j] - start
                 if tail <= 1e-10:
                     continue
                 amplitude = envelopes(
@@ -604,30 +687,17 @@ class ShapedSambeKernel:
                 theta = (
                     table.tone_theta_rad[row, 0] + 2 * np.pi * entry.frequency * start
                 )
-                if amplitude.imag == 0:
-                    # Keep the signed-real spectral path numerically unchanged.
-                    amp = float(amplitude.real)
-                else:
-                    amp = float(abs(amplitude))
-                    theta += float(np.angle(amplitude))
-                blocks = _tail_blocks(
-                    model, port, entry.frequency, amp, tail, context.work_plan
+                u = _tail_unitary(
+                    prepared,
+                    index,
+                    float(tail),
+                    (complex(amplitude), float(theta)),
+                    context.work_plan,
                 )
-                harmonics = np.fft.fftfreq(16) * 16
-                u = np.einsum("k,kij->ij", np.exp(1j * harmonics * theta), blocks)
-                # Polar projection changes U, not density or populations.
-                left, _, right = np.linalg.svd(u)
-                u = left @ right
-                maps = _tail_maps(model, entry, tail, context.work_plan)
-                population, coherence = maps.populations, maps.coherences
-                rho = chunk[j]
-                for half in range(2):
-                    diagonal = population @ np.diag(rho)
-                    rho = rho * coherence
-                    np.fill_diagonal(rho, diagonal)
-                    if half == 0:
-                        rho = u @ rho @ u.conj().T
-                chunk[j] = rho
+                maps = _tail_maps(bath, model, float(tail), context.work_plan)
+                chunk[j] = _apply_tail_maps(
+                    chunk[j], u, maps, transfer=bool(transfer[j])
+                )
             if not np.isfinite(chunk).all():
                 raise RuntimeError("shaped_sambe produced nonfinite density")
             states[mask] = chunk
