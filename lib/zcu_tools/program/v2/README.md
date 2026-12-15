@@ -37,6 +37,8 @@
 原生 `t=None` 無法定位 ADC 起點，會使後一個同 ADC timeline trigger 無法證明不重疊。此未知標記不捏造 shot 收尾的 runtime 結尾。
 Branch 的每個 case 從入口的 ADC 狀態開始編譯。任一 case 在出口的 ADC 結尾未知，Branch 後的同 ADC timeline trigger 就會在編譯時報錯。
 Builder 原生布林控制選項只接受 keyword，其餘參數沿用同名 program 方法。
+`TimelineBuilder` 的 `initial_delay` 預設同 Program 為 1.0 µs；明確不需首發等待時，在取數程式傳 `0.0`。
+這與每發的 `relax_delay` 分開，實驗 cfg 不公開首發等待，見 [ADR-0083〈首發等待屬於 Program〉](../../../../docs/adr/0083-program-macros-and-timelines.md#首發等待屬於-program)。
 
 編譯器在 `PathState` 記錄逐路徑的 ADC 讀取數。Branch 的全部 case（含省略的空 case）必須各 ADC 一樣多，否則在 Branch 出口報錯。
 固定 Repeat 按次數累加 body 讀取。Register 次數只有在 `range_hint` 上下限相同時才算固定，否則 body 不得讀取 ADC。
@@ -223,6 +225,14 @@ Waveform-address selection 透過 `pulse_by_reg` 播放，置於 timeline 時要
 常數表與仿射表回傳等值 `QickParam`，不原樣回傳 `TableParam`。
 Runtime-only 或非仿射時間 raise RuntimeError，不能表示成線性值。
 作者資料表與 IR dispatch jump-address table 仍受支援。
+
+## 時間證明與 shot 收尾
+
+Program 用 producer bounds、實體 channel 結尾及路徑約束做證明。已知軸按軸 ID 對齊，跨軸極值用帶 `Abs` 項的式子取界，不列舉 sweep 的笛卡兒積。取界超過每個連通塊 20 個未定號 `Abs` 項的預算時退回區間界，不改 runtime 真值。
+既無 bounds 又無 `range_hint` 的作者時間 register 用非負、無上界的假設；編譯器核對名稱存在，不替作者證明範圍。框架管理的 producer 仍受定義、寫入與範圍稽核。Repeat 內的 `LoadValue` lookup 可在當輪執行後提供證明；未執行的路徑不建立該定義。
+已知時間與結尾須在 `[0, 2**31)`，中間算術須在 signed32。Runtime 跨格點長度的上限與誤差驗證見 [`_timeline_runtime.py`](_timeline_runtime.py)。常數事件用立即值時間，runtime 事件用 s14 接 QICK 的 event time，見[接線與失效條件](../README.md#runtime-event-time)。
+
+Body 收尾會同步具名結尾和無有限上界的實際 ADC 結尾；有限的 ADC tail 留給常數 shell WAIT。證明先配對並相減各條路徑的 raw tail 和已消耗時間，再求剩餘量的上下界。常數剩餘量用精確 WAIT，不警告。若精確最大值與最小值不同，就用最大值等候並回報 slack；slack 等於 `relax_delay` 仍只警告，超過才 raise `ValueError`。若只有保守界，回報 slack 的上界，不據此拒絕。見 [`TimelineBook.check_shell_wait`](_timeline_state.py)。
 
 ## IR 與硬體對齊
 

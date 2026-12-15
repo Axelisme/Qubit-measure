@@ -13,13 +13,15 @@ Plan 必須 frozen、extra-forbid。Tunables 必須 extra-forbid，且符合 JSO
 宿主顯式建立 WorkflowRegistry，每次 catalog 重載使用新 instance。
 
 作者 return 才結束 workflow。非 None 的 BaseModel return 只在 done 時寫 metadata root 的 `summary.json`，不算 commit。
-`RunEnded.summary` 記是否寫了 summary。`tun.current` 每次回最新 revision 的完整 detached model。
+`RunEnded.summary` 只記是否寫了 summary。GUI 和 MCP 不呈現這份獨立檔案；已保存摘要用 `saved_run.read_summary` 讀取。
+`tun.current` 每次回最新 revision 的完整 detached model。
 作者可以固定一份 capture，也可以在 operation 之間重讀。
 框架依讀取順序保存去重 revisions，不取最高值。每次 commit 保存自上次提交後的讀取紀錄。
 
 `Engine.update_tunables` 接完整 model、expected_revision 與 actor。
 它在 journal append 成功後發布新值。相同值仍增加 revision。
 驗證或 revision 衝突不改 run。Journal I/O failure 停止 run，保留原始 cause，等待作者與 executor 清理。
+[`TunablesChanged`](journal.py) 記更新者、前後 revision 與完整新值，不逐欄記錄差異或 expression。
 
 ## 顯式 Scope 與生命週期
 
@@ -66,7 +68,8 @@ Helper 不保存 raw 或圖。一般 blocking 工作直接用 call。
 `scope.get_device_cfg(name)` live-read detached 完整設定。
 `await scope.setup_device(name, cfg)` 把完整 capture 與 operation stop bit 交給 device owner。
 `await scope.wait_until(target)` 接 aware 絕對 deadline，呼叫 clock 一次。
-這兩種 operation 不要求 device snapshot。Driver 的驗證、限制與 I/O 錯誤照原 cause 傳播。
+這兩種 operation 不要求 device snapshot。Setup 按所選 driver 的 `info_model` 重驗完整設定，傳入 operation 的停止 event，並在 journal 記裝置名稱與完整 cfg。
+Driver 的驗證、限制與 I/O 錯誤照原 cause 傳播，沒有固定查詢或 settling 時間保證。
 
 每個 operation 只呼叫一次。框架不丟棄合作停止的回傳值，也不自動重跑 callable。
 
@@ -102,10 +105,10 @@ Commit 後改 record 不會改已提交資料。完整範例見 [workflow 教學
 成功 commit 先追加並 flush record_committed journal，再發布 in-memory records。
 Record.json 以同目錄 temporary 加 replace 寫入。此副本寫入失敗只記 log，已 flush 的 journal 仍是權威。
 信封包含 scope_path、name、commit_seq、目錄、UTC 時間、型別、encoded record、revisions 與 operations。
-Manifest 為每種 model 保存一次資訊用 JSON schema，不作 runtime validator。
+Manifest 以同目錄 temporary 加 replace 更新，為每種 model 保存一次資訊用 JSON schema，不作 runtime validator。Run 的 software provenance 存在 manifest，並保留 `run_started.identity` 副本，不逐 operation 複製。
 Encoder 將非有限值轉 null。只有作者 record/summary 序列化可降級 repr，必要 metadata 與 I/O failure 不降級。
 
-作者自行保存 RunRecord、圖與其他原始檔，並在 record 記相對檔名。
+作者自行建立量測或圖形子目錄、保存 RunRecord、圖與其他原始檔，並在 record 記相對檔名。Engine 不維護這些檔案的清單。
 Saver 錯誤沿作者例外路徑傳播。Stop 不回滾檔案，框架不追蹤或刪除作者檔案。
 Lab saver 將 Completed、歷史 snapshot、identity 與 spec.tag 交給 record_with_metadata。
 Caller 必須明填 completion。此函式以 RunMetadata 組內容，合併進 RunRecord.metadata，保留 helper 的 device_snapshot 與作者欄位。保存入口只接 record，native 輸出通用 Container。
@@ -143,7 +146,7 @@ Reader 不讀 journal，不從 leftover native files 補造遺失 record。
 
 `await env.ask(question)` 等一題一個 request_id 的 Answer，不回 Optional。
 等答覆時 lifecycle 是 waiting；Answer 讓同一作者 coroutine 繼續一次。
-根 Stop 可中斷等待。Journal 保留成功接受的 QuestionAnswered 事實。
+根 Stop 可中斷等待。Journal 只記成功接受的 `QuestionAnswered`，不記 `QuestionAsked` 或 Pause／Resume 事件。
 Engine.parse_answer 先比對 ID 再驗 schema。Engine.answer 通知同一 worker，不另起 execution segment。
 Wrong model、錯誤欄位、stale 或重複 ID 不消耗新問題。QuestionMismatch 帶目前 pending_request_id。
 Accepted answer 的記憶體交接留在 control callback，journal I/O 留在 callback 之外。
