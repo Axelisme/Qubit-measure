@@ -3,7 +3,9 @@
 import hashlib
 import os
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
+from typing import Literal
 
 import pytest
 from zcu_tools.utils.data_sync.drive import CloudItem, CloudListing, SkippedCloudItem
@@ -214,6 +216,73 @@ def test_directory_conflict_keeps_the_whole_subtree_frozen(
     assert conflict.path == "run"
     assert ("new" if local_change == "rename" else "deleted") in conflict.local
     assert ("added" if cloud_change == "add" else "modified") in conflict.cloud
+
+
+@pytest.mark.parametrize("deleted", ["file", "directory", "conflicted-directory"])
+def test_unrelated_new_file_is_uploaded_even_if_it_reuses_an_inode(
+    tmp_path: Path,
+    deleted: Literal["file", "directory", "conflicted-directory"],
+) -> None:
+    old_path = "a.h5" if deleted == "file" else "run/a.h5"
+    _write(tmp_path, old_path, b"old")
+    folder = _folder("run")
+    old_file = _file("a.h5", b"old", parent=_ROOT if deleted == "file" else folder.id)
+    cloud = (old_file,) if deleted == "file" else (folder, old_file)
+    baseline = _baseline(tmp_path, *cloud)
+    if deleted == "conflicted-directory":
+        cloud += (_file("cloud-only.h5", b"new", parent=folder.id),)
+
+    # Allocate the new file while the old entries still exist for a distinct inode.
+    _write(tmp_path, "b.h5", b"unrelated", _MTIME + 1)
+    (tmp_path / old_path).unlink()
+    if deleted != "file":
+        (tmp_path / "run").rmdir()
+    fresh_scan = scan_local(tmp_path, None)
+    reused_from = "run" if deleted == "directory" else old_path
+    reused_scan = replace(
+        fresh_scan,
+        items={
+            "b.h5": replace(fresh_scan.items["b.h5"], inode=baseline[reused_from].inode)
+        },
+    )
+    listing = CloudListing(cloud, ())
+
+    fresh = plan_sync(None, fresh_scan, _ROOT, listing, baseline, case_sensitive=True)
+    reused = plan_sync(None, reused_scan, _ROOT, listing, baseline, case_sensitive=True)
+
+    expected = {("copy", "cloud", "b.h5")}
+    if deleted != "conflicted-directory":
+        expected.update(("delete", "cloud", path) for path in baseline)
+    assert {(a.kind, a.target, a.path) for a in fresh.actions} == expected
+    assert [c.path for c in fresh.conflicts] == (
+        ["run"] if deleted == "conflicted-directory" else []
+    )
+    assert reused == fresh
+
+
+@pytest.mark.parametrize("content", [b"base", b"edit"], ids=["touch", "edit"])
+def test_file_rename_with_same_size_and_new_mtime(
+    tmp_path: Path, content: bytes
+) -> None:
+    _write(tmp_path, "a.h5", b"base")
+    original = _file("a.h5", b"base")
+    baseline = _baseline(tmp_path, original)
+    (tmp_path / "a.h5").rename(tmp_path / "b.h5")
+    _write(tmp_path, "b.h5", content, _MTIME + 10)
+
+    plan = _plan(tmp_path, original, baseline=baseline)
+
+    assert not plan.conflicts
+    if content == b"base":
+        assert {(a.kind, a.target, a.previous_path, a.path) for a in plan.actions} == {
+            ("move", "cloud", "a.h5", "b.h5"),
+            ("mtime", "local", None, "b.h5"),
+        }
+    else:
+        assert {(a.kind, a.target, a.previous_path, a.path) for a in plan.actions} == {
+            ("copy", "cloud", None, "b.h5"),
+            ("delete", "cloud", None, "a.h5"),
+        }
 
 
 def test_replan_after_interrupt_records_completed_move_and_copy_only_once(
