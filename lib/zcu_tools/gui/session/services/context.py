@@ -97,7 +97,6 @@ if TYPE_CHECKING:
     from zcu_tools.resources.entry import (
         ParameterView,
     )
-    from zcu_tools.resources.entry.ledger import RecordsLedger
 
 
 class ContextService:
@@ -105,9 +104,8 @@ class ContextService:
 
     Commands and captures run on the creating owner thread. Resource preparation
     precedes publication, so failure never replaces a valid binding. The service
-    keeps writable resource handles private; consumers get isolated snapshots or
-    the explicit entry_ledger capability. Construction does not open an entry,
-    read hardware, or bind assets for EMPTY.
+    keeps writable document handles private and gives consumers isolated snapshots.
+    Construction does not open an entry, read hardware, or bind assets for EMPTY.
     """
 
     def __init__(
@@ -859,16 +857,6 @@ class ContextService:
             selected.storage,
             parameter=False,
         )
-
-    def entry_ledger(self, entry_name: str) -> RecordsLedger:
-        """Return only the currently opened entry's ledger; never append an event.
-
-        No entry raises no_entry; a different name in the current result root raises entry_not_open.
-        Use capture_storage(parameters).ledger for a result's historical origin.
-        Ledger capabilities are not serialized into wire data.
-        """
-        self._owner.assert_owner()
-        return self._require_entry(entry_name).ledger
 
     def _documents_at(self, point: str | None) -> DocumentSet | None:
         if point is not None and point != self.current_point_label():

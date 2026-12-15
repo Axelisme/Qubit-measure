@@ -21,8 +21,9 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(path)
     (tmp_path / "account").mkdir()
     (tmp_path / "account" / "rclone.conf").touch()
-    # Replace only the external download and browser selection.
+    # The CLI cannot supply an offline binary for the download/bootstrap step.
     monkeypatch.setattr(rclone, "prepare_rclone", lambda cache: cache / "rclone")
+    # The CLI cannot submit a selection in place of the external browser picker.
     monkeypatch.setattr(setup, "select_remote_root", lambda *args, **kwargs: "lab:Data")
     return path
 
@@ -91,6 +92,7 @@ def test_setup_retries_undecodable_terminal_path_without_reopening_picker(
     root = checkout.parent / "量測資料"
     root.mkdir()
     select_remote = Mock(return_value="lab:Data")
+    # CLI output does not show how many times the external picker opened.
     monkeypatch.setattr(setup, "select_remote_root", select_remote)
     # Model the terminal delivering a malformed line and then a fresh line.
     stdin = io.StringIO()
@@ -147,6 +149,7 @@ def test_setup_enter_keeps_saved_roots_without_starting_rclone(
     def unexpected_rclone(cache: Path) -> Path:
         pytest.fail(f"started rclone using {cache} to keep saved roots")
 
+    # The saved settings cannot show whether external binary preparation ran.
     monkeypatch.setattr(rclone, "prepare_rclone", unexpected_rclone)
     monkeypatch.setattr(sys, "stdin", io.StringIO("\n\n"))
 
@@ -174,6 +177,7 @@ def test_setting_prefix_links_and_saves_without_rewriting_roots_or_starting_rclo
     def unexpected_rclone(cache: Path) -> Path:
         pytest.fail(f"started rclone at {cache} to link the checkout")
 
+    # The resulting links cannot show if external binary preparation ran.
     monkeypatch.setattr(rclone, "prepare_rclone", unexpected_rclone)
     monkeypatch.setattr(sys, "stdin", io.StringIO())
     assert _run(checkout, *command, "preferred/run") == 0
@@ -204,6 +208,7 @@ def test_omitting_scope_does_not_implicitly_use_checkout_links_or_entire_roots(
     def unexpected_rclone(cache: Path) -> Path:
         pytest.fail(f"started rclone at {cache} without an explicit or saved scope")
 
+    # An error alone cannot show if the CLI first prepared the external binary.
     monkeypatch.setattr(rclone, "prepare_rclone", unexpected_rclone)
     assert _run(checkout, *command) == 1
     error = capsys.readouterr().err
@@ -242,6 +247,7 @@ def test_setup_changes_roots_only_when_the_kept_prefix_can_use_them(
         assert _run(checkout, "link", "first") == 0
     replacement = checkout.parent / "Other"
     replacement.mkdir()
+    # The changed cloud root comes from the browser picker, not stdin or CLI flags.
     monkeypatch.setattr(
         setup, "select_remote_root", lambda *args, **kwargs: "lab:Other"
     )
@@ -402,6 +408,7 @@ def test_setup_refuses_unsafe_or_missing_root(
     def unexpected_setup(*args: object, **kwargs: object) -> None:
         pytest.fail("entered external setup for an invalid explicit root")
 
+    # The exit and saved files cannot show if external bootstrap or a browser started.
     monkeypatch.setattr(rclone, "prepare_rclone", unexpected_setup)
     monkeypatch.setattr(setup, "select_remote_root", unexpected_setup)
     (checkout.parent / "account" / "rclone.conf").unlink()

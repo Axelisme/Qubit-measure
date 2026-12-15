@@ -228,7 +228,7 @@ ResultEntry 管理的 store 在使用、refresh、edit 時都拒絕遮蔽 view �
 
 [ResultEntry](#resultentry) 的 `ledger` 綁 `records/`。`zcu_tools.resources.entry.ledger.RecordsLedger` 擁有 typed events、部分讀取、JSON 附檔和 append-only 儲存。新事件不帶 `entry_id`，舊欄位即使壞也不參與讀取或 append 歸屬檢查。公開事件型別從 entry package 匯出。Producer 提供事件 ID、UTC 時間及 `gui`、`notebook` 或 `mcp` origin。Acquired 只記 run、experiment、point、roles 和時間。Global 的 point 為 None，cfg 正本在 native data，不另存摘要。
 
-`ResultEntry.read_events_snapshot(name, result_root=...)` 和 `ResultEntry.read_contents_snapshot(name, result_root=...)` 讀歷史身分與 ledger，不開元件，不建 entry、檔案或鎖。缺 entry、records 或 ledger 回空 tuple。已有 entry 的身分、格式與 I/O 錯傳遞；路徑 containment 檢查拒絕重導位置的 symlink。Handle 上對應的 `read_events_snapshot()`、`read_contents_snapshot()` 也不取鎖、不讀附件、不改增量索引。它們驗 JSON、版本、event/run ID、重複 ID 及完整尾行。Events snapshot 另全驗 model。並行 append 的未完整尾行會報錯，caller 可稍後重查。
+`RecordsLedger` handle 的 `read_events_snapshot()` 和 `read_contents_snapshot()` 從頭讀 ledger，不建檔、不取鎖、不讀附件，也不更新增量索引。缺 ledger 回空 tuple，格式和 I/O 錯誤照常傳遞。兩者都驗 JSON、版本、event/run ID、重複 ID 及完整尾行。`read_events_snapshot()` 另驗完整事件。若同時 append 而讀到未完整的尾行，呼叫會報錯，caller 可稍後重試。
 
 其他讀取和追加持同一 resolved path 的 per-user runtime lock，見[檔案鎖](../README.md#檔案鎖)。首讀後以 verified byte offset 及 event ID 索引續讀尾段。前 4096 bytes、前次 offset 前末行、檔案身分改變、縮短或同尺寸 mtime 改變，會從頭驗證。Append-only 不保證偵測同 inode、頭尾不變而中段原地改寫兼增長。`ledger.reload()` 明確重驗並更新索引。事件結果互相隔離，附檔不快取。
 
@@ -236,9 +236,9 @@ ResultEntry 管理的 store 在使用、refresh、edit 時都拒絕遮蔽 view �
 
 ### LedgerEventContent
 
-`ledger.content(id)`、`ledger.contents()` 和部分 snapshot 操作回 detached [ledger 內容](#records-ledger)，不讀附件。`value(path)` 只驗指定 annotation、field validators 和必要祖先，支援零起算序列索引。缺值沿同一份內容的穩定 default。`project()`、`events()`、完整 snapshot 和 `ledger.get(event_id).event` 全驗 payload 與跨欄位約束。實際使用的壞欄位指名 ledger 路徑、行或欄位。
+`ledger.content(id)`、`ledger.contents()` 和 `ledger.read_contents_snapshot()` 回傳獨立的 `LedgerEventContent`，不讀附件。`value(path)` 只驗指定 annotation、field validators 和必要祖先，支援零起算序列索引。缺值沿同一份內容的穩定 default。`project()`、`ledger.events()`、`ledger.read_events_snapshot()` 和 `ledger.get(event_id).event` 全驗 payload 與跨欄位約束。實際使用的壞欄位指名 ledger 路徑、行或欄位。
 
-Results index 用 `acquisition()` 取時間和 acquired 身分，用 `saved_paths()` 取 run ID 與成功輸出路徑，不預驗未使用的 origin、附件、analyzed summary、Labber 路徑或 output metadata。路徑字串不授權開檔，讀檔前仍由 consumer 驗 containment。
+Measure 的 Results 瀏覽器從 native `data.h5` 的 metadata 讀取 run 身分與開始時間，不讀 ledger。
 
 ### ResultEntry.record_analysis
 

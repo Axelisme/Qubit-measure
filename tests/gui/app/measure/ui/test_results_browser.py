@@ -26,7 +26,6 @@ from zcu_tools.gui.session.context_types import (
 )
 
 from tests.gui._user_input import ComponentDriver
-from tests.gui.app.measure._directory_link import link_directory
 from tests.gui.app.measure._native_save_support import (
     AnalysisSavingAdapter,
     NativeSaveSession,
@@ -77,30 +76,6 @@ def test_browser_shows_item_read_issues_alongside_healthy_results(
     assert ui.observe(object_name="results.focus").text == "All results · 1 runs"
     assert ui.observe(object_name="results.issues").visible
     ui.screenshot(tmp_path / "item-issues-filtered.png")
-
-
-def test_browser_names_broken_result_root_in_empty_index(
-    browser_host: MainWindow, tmp_path: Path
-) -> None:
-    (tmp_path / "Database").mkdir()
-    target = tmp_path / "detached"
-    target.mkdir()
-    source = tmp_path / "result"
-    link_directory(source, target)
-    target.rmdir()
-
-    ui = ComponentDriver(browser_host)
-    ui.click("Results browser…")
-    wait_for_results(ui)
-    assert (
-        ui.observe(object_name="results.index_status").text
-        == "Index ready: 0 runs · 1 issues"
-    )
-    issue = ui.observe(object_name="results.issues")
-    assert issue.visible
-    assert issue.text == "Cannot index: result"
-    assert str(source) in issue.tooltip and "directory target" in issue.tooltip
-    ui.screenshot(tmp_path / "empty-index-result-root.png")
 
 
 @pytest.mark.parametrize("run_focus", [False, True])
@@ -264,12 +239,14 @@ def test_date_range_can_be_enabled_edited_and_disabled(
     ComponentDriver(popup).screenshot(tmp_path / "date-from-calendar.png")
     ui.choose_calendar_day(22)
     assert ui.observe(object_name="results.date_from").text == "2026-10-22"
-    # The two registered p1 runs use their acquired UTC day (21), not metadata day.
-    assert ui.observe(object_name="results.visible_count").text == "1 / 3 runs"
+    assert ui.observe(object_name="results.visible_count").text == "2 / 3 runs"
     assert navigation_paths(ui) == {
         ("alpha",),
         ("alpha", "p2"),
         ("alpha", "p2", "mux/readout"),
+        ("beta",),
+        ("beta", "p1"),
+        ("beta", "p1", "mux/readout"),
     }
     ui.expand_tree(
         navigation_path(ui, ("alpha", "p2", "mux/readout")),
@@ -283,7 +260,7 @@ def test_date_range_can_be_enabled_edited_and_disabled(
     assert ui.observe(object_name="results.visible_count").text == "3 / 3 runs"
     ui.open_calendar(object_name="results.date_to")
     ui.choose_calendar_day(21)
-    assert ui.observe(object_name="results.visible_count").text == "2 / 3 runs"
+    assert ui.observe(object_name="results.visible_count").text == "1 / 3 runs"
     ui.screenshot(tmp_path / "date-valid-range.png")
     ui.open_calendar(object_name="results.date_from")
     ui.choose_calendar_day(22)
@@ -401,7 +378,7 @@ def test_entry_tree_paths_keep_entries_isolated(
             ui.expand_tree(navigation_path(ui, path), object_name="results.navigation")
             path = (*path, caption)
         ui.expand_tree(navigation_path(ui, path), object_name="results.navigation")
-        path = (*path, "aaaaaa  ·  01:05:00")
+        path = (*path, "aaaaaa  ·  01:00:00")
         assert path in navigation_paths(ui)
         ui.select_tree_row(navigation_path(ui, path), object_name="results.navigation")
         assert ui.observe(object_name="results.focus").text == f"{run_id} · 1 runs"
@@ -590,7 +567,7 @@ def test_filters_grouping_and_focus_history(
     ui.click("Filter by date (UTC)")
     ui.open_calendar(object_name="results.date_from")
     ui.choose_calendar_day(22)
-    assert ui.observe(object_name="results.focus").text == "All results · 1 runs"
+    assert ui.observe(object_name="results.focus").text == "All results · 2 runs"
     ui.select_tree_row(
         navigation_path(ui, ("alpha", "p2")), object_name="results.navigation"
     )
@@ -598,7 +575,7 @@ def test_filters_grouping_and_focus_history(
     ui.select_combo("Experiment → point", object_name="results.group")
     assert ui.observe(object_name="results.focus").text == "alpha / p2 · 1 runs"
     ui.click("Back")
-    assert ui.observe(object_name="results.focus").text == "All results · 1 runs"
+    assert ui.observe(object_name="results.focus").text == "All results · 2 runs"
     ui.click("Forward")
     assert ui.observe(object_name="results.focus").text == "alpha / p2 · 1 runs"
     ui.enter_text(value="no-such-tone", object_name="results.search")
@@ -685,11 +662,6 @@ def test_run_without_images_is_reachable_from_tree(
         path = (*path, caption)
     ui.select_tree_row(navigation_path(ui, path), object_name="results.navigation")
     assert ui.observe(object_name="results.focus").text == "unknown · 1 runs"
-    assert ("registration", "Unregistered") in {
-        row.columns
-        for row in ui.visible().tree_rows
-        if row.tree_name == "results.details"
-    }
     assert (
         ui.observe(object_name="results.current_figure").text == "Current figure: none"
     )
@@ -711,16 +683,26 @@ def test_figure_only_run_explains_open_refusal(
     ui.click("Results browser…")
     assert ui.observe(object_name="results.focus").text == "All results · 1 runs"
     assert "results.figure.0" in {w.object_name for w in ui.visible().widgets}
+    ui.screenshot(tmp_path / "figure-only-gallery.png")
     ui.click(object_name="results.figure.0")
     button = ui.observe("Load into analysis tab")
     assert not button.enabled
     assert "No data.h5" in button.tooltip
-    assert ("registration", "Unregistered") in {
+    ui.screenshot(tmp_path / "figure-only.png")
+    assert [
         row.columns
         for row in ui.visible().tree_rows
-        if row.tree_name == "results.details"
-    }
-    ui.screenshot(tmp_path / "figure-only.png")
+        if row.tree_name == "results.details" and row.path[:1] == ("Identity",)
+    ] == [
+        ("Identity", ""),
+        ("entry", "orphan"),
+        ("point", "—"),
+        ("experiment", "—"),
+        ("run", "unknown"),
+        ("time", "—"),
+        ("roles", "{}"),
+        ("issues", "[]"),
+    ]
 
 
 @pytest.fixture

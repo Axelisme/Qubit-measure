@@ -63,6 +63,20 @@ MCP 的單次 aliases／target override 不寫 alias 表。RecordWriteback 不�
 
 **依據。** 2026-10-08，使用者以「採用建議」確認移除跨層 call id，只保留 origin。傳遞 call id 會耦合 MCP、GUI 與 ledger，卻不能讓 call log 成為可靠證據。原裁決未附入庫討論。
 
+### Ledger 只作紀錄
+
+**規則。** 程式只追加 ledger 事件，不讀 ledger 來決定行為、顯示或回傳。Run 的身分、時間與輸出路徑由 Experiment Data File 與各輸出檔提供。
+
+**例子。** Results browser 與 `results.list` 從 `data.h5` metadata 取 run 身分與開始時間。只存圖或 analysis 的 run 身分留空，不回查 ledger 的 acquired 或 saved 事件。Agent 想確認某次量測有沒有記進 ledger，直接讀該 entry 的 `records/ledger.jsonl`。
+
+**邊界。** 範圍是全 repo，時效是長期規則。以下情況不受此限：`RecordsLedger` 追加前讀既有行做驗證、測試讀 ledger 驗證寫入、人與 agent 直接看檔。`RecordsLedger` 保留的讀取方法只服務追加驗證與測試，不是給其他模組用的介面。新功能需要 ledger 裡的資訊時，改從擁有該資訊的檔案取得，或先問使用者。
+
+**否決的選項。**
+- 只改 ADR-0067 的 Results browser 描述，不訂通則：之後的新功能讀 ledger 時，沒有規則可以擋。
+- 寫進 CLAUDE.md：CLAUDE.md 放流程規則，這是設計規則。
+
+**依據。** 使用者 2026-12-15 裁定。原始討論未入庫。原話：「ledger我目前只想作為記錄使用，而不是讓架構去解析利用。」
+
 ### Run 輸出位置與 writer 權責
 
 **規則。** `result/` 是 Result root，`.gitignore` 只保留這個新格式名稱，不用 `/results/`。`ResultEntry` 的存在與歸屬由 `result/<name>/` 決定。Entry 不產生 UUID；create／open 只檢查 Result。Save 和資產發布各按需建立自己的 Database 目錄，沿用同名 Database、不偵測混雜。`ResultEntry` 提供名稱、UTC 建立時間、exact Result path、Database 輸出位置與 scoped ledger。Point 表示實驗語意下環境參數一致的單位，不限於 flux；一致性不包含當次掃描的參數。

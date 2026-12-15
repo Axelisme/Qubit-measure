@@ -78,9 +78,12 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 原則：同一種資料不因屬於 global 或 point 分成兩套型別或方法，選檔用 `point: str | None`（None 是 global），見 [ADR-0063](0063-persistence-ownership.md#同一種資料不因-global-或-point-分兩套)。
 
+原則：程式只追加 ledger 事件，不讀 ledger 來決定行為、顯示或回傳，見 [ADR-0063](0063-persistence-ownership.md#ledger-只作紀錄)。
+
 - [0063 — Persistence 保存權威與資料契約](0063-persistence-ownership.md)：保存權威、Container 讀寫、Run metadata、[Run 時固定值](0063-persistence-ownership.md#run-時固定值)、[module metadata](0063-persistence-ownership.md#module-metadata)、library 與 component 升級邊界。
 - [0080 — datafile 通用容器格式與獨立介面](0080-datafile-generic-container.md)：只接受 Container major 3；提供單一 Variable 的選讀與無 I/O 結構檢查。
 - [0081 — Global 與 point 資料以磁碟為真相](0081-point-data-disk-sync.md)：Global／point 以磁碟為真相、write-through、watcher 與 revision 樂觀鎖。
+- [0087 — 資料同步自己偵測變動](0087-data-sync-change-detection.md)：`sync_data.py bisync` 自己比對 LabData 與 Google Drive 的變動，改名依 ID 在對側只做一次，rclone 只傳內容。
 - [0082 — Component flux frame 與明確升級](0082-component-flux-frame.md)：Component offset／signed periods、flux_dev 與明確 v1→v2→v3 升級鏈。
 
 ## Experiment runtime / Readout / Workflows

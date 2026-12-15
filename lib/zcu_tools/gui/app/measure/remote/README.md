@@ -81,21 +81,21 @@ See [Wire contract](#wire-contract) for the current wire and GUI versions.
 `results.list()` returns `{runs: [...], issues: [...]}` from a fresh project-wide Database
 snapshot through `Controller.query_results() -> ResultsIndex`. It uses the same
 scanner as the Results Browser but runs a new complete scan for each request,
-without using the browser's partial or retained index. Each request binds its
-own physical `Database` and `result` roots, including configured directory links
-(ADR-0067). It needs neither an opened entry nor a selected point and does not
-switch either. A missing Database returns empty runs and issues.
+without using the browser's partial or retained index. Each request binds the
+configured `Database` to its physical directory, following a directory link at
+the root (ADR-0067). The scanner does not read `result` or the ledger. It needs
+neither an opened entry nor a selected point and does not change either. A missing
+Database returns empty runs and issues.
 Top-level issues contain `entry`, absolute `path` and `reason` for Database items
-that could not be safely enumerated. `entry` is null for a data-root error; `path`
-identifies the root. Escaping paths are not followed and do not hide healthy entries.
-Global parameters and ledger errors stay in the affected runs' issues; failed ledgers
-leave runs unregistered. If Database is bound but contains no indexed runs, a broken
-or unreadable `result` contributes one top-level issue instead.
+that could not be safely enumerated. `entry` is null for a Database root error.
+Escaping paths are not followed and do not hide healthy entries. Each run's
+`issues` report failures reading its own files.
 
 Each run includes opaque `key`, `entry`, historical `run_id`, `experiment`,
-`point`, captured `roles`, `at`, `registered`, absolute `run_path`,
-nullable `data_path`, `figure_paths`, `analysis_paths`, `figures`,
-`search_text` and `issues`. Missing historical identity stays null.
+`point`, captured `roles`, `at`, absolute `run_path`, nullable `data_path`,
+`figure_paths`, `analysis_paths`, `figures`, `search_text` and `issues`.
+Identity and roles come from `data.h5` metadata, and `at` is its `started_at`.
+Unknown identity and time are null; unknown roles are empty.
 `figures` lists exact PNG filename selectors. `search_text` includes tone names
 from cfg/analysis even when roles captured only one mux component. Full cfg,
 analysis documents and arrays are not returned. The caller filters this list;
@@ -325,6 +325,9 @@ the same. [Snapshot](#context-snapshot) requests and replies use array paths.
 Recipe overrides use array paths in inputs and failure reports.
 Both use literal strings for keys and integers for list indices.
 This advances `GUI_VERSION` to 180.
+Wire version 148 removes `registered` from [`results.list` runs](#saved-results)
+and uses `data.h5` metadata for identity and start time. It advances
+`GUI_VERSION` to 181.
 MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 

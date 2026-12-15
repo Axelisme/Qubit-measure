@@ -338,14 +338,6 @@ def _new_request(label: str, *, clone: str | None = None) -> PointCreateRequest:
     )
 
 
-def _entry_command(context: ContextService, command: str, entry_name: str) -> object:
-    if command == "use":
-        return context.use_point("new")
-    if command == "new":
-        return context.new_point(PointCreateRequest("new", "", CommandOrigin("gui")))
-    return context.entry_ledger(entry_name)
-
-
 def test_global_alias_changes_install_before_the_fact_and_reject_invalid_batches(
     tmp_path: Path,
 ) -> None:
@@ -505,12 +497,15 @@ def test_empty_read_rejects_instead_of_returning_default_parameters(
     assert error.value.reason_code == "no_context"
 
 
-@pytest.mark.parametrize("command", ["use", "new", "ledger"])
-def test_entry_commands_without_entry_fail_explicitly(
-    context: ContextService, command: str
-) -> None:
+def test_use_point_without_entry_fails_explicitly(context: ContextService) -> None:
     with pytest.raises(FailedPreconditionError) as error:
-        _entry_command(context, command, "not-open")
+        context.use_point("new")
+    assert error.value.reason_code == "no_entry"
+
+
+def test_new_point_without_entry_fails_explicitly(context: ContextService) -> None:
+    with pytest.raises(FailedPreconditionError) as error:
+        context.new_point(_new_request("new"))
     assert error.value.reason_code == "no_entry"
 
 
@@ -630,20 +625,6 @@ def test_use_point_detaches_capture_and_uses_same_entry_library(
         "first": "first point",
         "second": "second point",
     }
-
-
-def test_cross_entry_ledger_rejects_before_changing_binding(
-    context: ContextService, tmp_path: Path
-) -> None:
-    entry = _entry(tmp_path)
-    other = _entry(tmp_path, "other")
-    context.install_entry(entry)
-    before = context.get_session_env()
-    with pytest.raises(FailedPreconditionError) as error:
-        _entry_command(context, "ledger", other.result_path.name)
-    assert error.value.reason_code == "entry_not_open"
-    assert context.get_session_env() == before
-    assert entry.list_points() == [] and other.list_points() == []
 
 
 def test_failed_point_read_keeps_previous_capture(
@@ -827,14 +808,12 @@ def test_created_point_binding_failure_retains_point_and_previous_binding(
     assert context.get_session_env().readiness is ContextReadiness.GLOBAL
 
 
-def test_entry_ledger_is_the_real_capability_and_capture_never_appends(
+def test_point_capture_does_not_append_ledger_events(
     context: ContextService, tmp_path: Path
 ) -> None:
     entry = _entry(tmp_path)
     before = entry.ledger.events()
     context.install_entry(entry)
-    ledger = context.entry_ledger(entry.result_path.name)
-    assert ledger.events() == before
     context.new_point(_new_request("working"))
     capture_focus(context)
     assert entry.ledger.events() == before
