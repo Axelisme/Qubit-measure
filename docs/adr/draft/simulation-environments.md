@@ -10,7 +10,7 @@
 
 - [ADR-0094〈固定訊號契約與重現〉：固定訊號格式及抽樣身分](../0094-simulation-readout.md)
 - [量測 agent 何時可讀模擬真值](../0097-simulation-environment.md#每輪輸入)
-- [從實際執行結果擷取診斷資料](../0097-simulation-environment.md#debug-接線)
+- [維護者如何讀當時另存的 debug dump 與 telemetry](../0097-simulation-environment.md#debug-接線)
 
 ## Acquire 接線與 projective readout
 
