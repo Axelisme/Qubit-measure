@@ -173,7 +173,6 @@ def _aligned_twotone_controller(spectrum: FluxPickInputs) -> Iterator[Controller
             points={
                 "dev_values": np.empty(0),
                 "freqs": np.empty(0),
-                "fluxs": np.empty(0),
             },
         )
     )
@@ -208,7 +207,6 @@ def onetone_controller():
             points={
                 "dev_values": np.empty(0),
                 "freqs": np.empty(0),
-                "fluxs": np.empty(0),
             },
         )
     )
@@ -230,15 +228,17 @@ def selection_name_controller():
             spec_type="OneTone",
             raw={
                 "dev_values": axis.copy(),
-                "fluxs": axis.copy(),
+                "fluxs": axis / 2.0,
                 "freqs": np.linspace(4.0, 5.0, 5),
                 "signals": np.ones((5, 5), dtype=np.complex128),
             },
             points={
                 "dev_values": np.array([0.5]),
-                "fluxs": np.array([0.25]),
                 "freqs": np.array([4.5]),
             },
+            flux_half=1.0,
+            flux_int=2.0,
+            flux_period=2.0,
             aligned=True,
             points_completed=True,
         )
@@ -271,7 +271,7 @@ def cross_controller():
                     "freqs": np.array([4.0, 4.3, 5.0]),
                     "signals": np.ones((5, 3), dtype=np.complex128),
                 },
-                points={"dev_values": fluxs.copy(), "fluxs": fluxs, "freqs": freqs},
+                points={"dev_values": fluxs.copy(), "freqs": freqs},
                 flux_half=0.5,
                 flux_int=1.0,
                 flux_period=1.0,

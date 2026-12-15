@@ -25,7 +25,7 @@ from zcu_tools.analysis.flux import (
 )
 from zcu_tools.analysis.fluxdep import project_native_spectrum
 from zcu_tools.analysis.fluxdep.io import load_spectrums
-from zcu_tools.analysis.fluxdep.models import DeviceSnapshotValue, PointsData
+from zcu_tools.analysis.fluxdep.models import DeviceSnapshotValue, NativePoints
 from zcu_tools.analysis.fluxdep.native import project_labber_spectrum
 from zcu_tools.analysis.spectrum import SpectrumData, format_rawdata
 from zcu_tools.datafile import Container, read_spectrum_source
@@ -43,10 +43,10 @@ from zcu_tools.simulate import value2flux
 logger = logging.getLogger(__name__)
 
 
-def _empty_points() -> PointsData:
+def _empty_points() -> NativePoints:
     """A points block with no selected points yet (filled by PointsService)."""
     empty = np.empty(0, dtype=np.float64)
-    return PointsData(dev_values=empty.copy(), fluxs=empty.copy(), freqs=empty.copy())
+    return NativePoints(dev_values=empty.copy(), freqs=empty.copy())
 
 
 class LoadService:
@@ -215,7 +215,10 @@ class LoadService:
                 name=name,
                 spec_type=spec_type,
                 raw=result["spectrum"],
-                points=result["points"],
+                points=NativePoints(
+                    dev_values=result["points"]["dev_values"],
+                    freqs=result["points"]["freqs"],
+                ),
                 flux_half=device_value_at_flux(
                     frame, {}, device_name=result["device"], flux=0.5
                 ),

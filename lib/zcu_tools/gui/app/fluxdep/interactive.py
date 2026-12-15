@@ -91,37 +91,30 @@ class LinePickContext:
 
 @dataclass(frozen=True, slots=True)
 class OneTonePickContext:
-    """Live one-tone context with captured calibration references.
+    """Live OneTone selection on the captured native device/GHz grid.
 
-    spectrum_name identifies the aligned OneTone spectrum.
-    plugin supplies threshold actions/commands and native point results.
-    session owns complete committed threshold/indices and single-level undo.
-    flux_half and flux_int are captured, finite native device reference lines,
-    not editable calibration or a second analysis state.
+    spectrum_name identifies the OneTone spectrum. plugin supplies threshold
+    actions and native point results. session holds the committed threshold
+    and peak indices, with single-level undo.
     """
 
     spectrum_name: str
     plugin: OneTonePickPlugin
     session: Session[OneTonePickState]
-    flux_half: float
-    flux_int: float
 
 
 @dataclass(frozen=True, slots=True)
 class TwoTonePickContext:
     """Live TwoTone selection owned by the app rather than presentation.
 
-    spectrum_name identifies the aligned TwoTone spectrum. plugin owns
-    captured numerical inputs/actions; session holds committed mask/settings/
-    tools and single-level undo. flux_half/flux_int are captured native device
-    reference lines, not an editable or second calibration.
+    spectrum_name identifies the TwoTone spectrum. plugin owns the native
+    device/GHz inputs and actions. session holds committed mask/settings/tools
+    and single-level undo.
     """
 
     spectrum_name: str
     plugin: TwoTonePickPlugin
     session: Session[TwoTonePickState]
-    flux_half: float
-    flux_int: float
 
 
 @dataclass(slots=True)
@@ -222,7 +215,7 @@ class FluxDepInteractivePorts:
     publish_alignment receives spectrum name, native device half/integer lines,
     and the current inherited source (None for an edited or auto-aligned draft).
     publish_points receives name and native device/GHz arrays; PointsService owns
-    sorting/calibration. derive_pointcloud queries the complete calibrated
+    native coordinate sorting. derive_pointcloud queries the complete calibrated
     flux/GHz cloud in spectrum insertion order. publish_selection receives that
     cloud's full bool kept mask, normalized distance and the pre-downsample
     brush mask; Controller owns its single version bump/fact. Publication errors propagate without rollback.
@@ -272,6 +265,7 @@ class FluxDepInteractiveOwner:
         self._derive_pointcloud = ports.derive_pointcloud
         self._publish_selection = ports.publish_selection
         self._contexts: dict[str, ActiveInteractiveContext] = {}
+        self._twotone_inputs: dict[str, TwoToneInputs] = {}
         self._selection_context: ActiveInteractiveContext | None = None
         self._view_selection = False
         # Each new Filter context would otherwise redo the wavelet normalization
@@ -339,7 +333,7 @@ class FluxDepInteractiveOwner:
             return None
         if isinstance(context, TwoTonePickContext):
             entry = self._state.spectrums[context.spectrum_name]
-            if entry.spec_type != "TwoTone" or not entry.aligned:
+            if entry.spec_type != "TwoTone":
                 self.cancel(context.spectrum_name)
                 return None
         try:
@@ -452,6 +446,8 @@ class FluxDepInteractiveOwner:
         self,
         event: SpectrumAddedPayload | SpectrumRemovedPayload | SpectrumChangedPayload,
     ) -> None:
+        if isinstance(event, SpectrumRemovedPayload):
+            self._twotone_inputs.pop(event.name, None)
         self.cancel(event.name)
         self.cancel_selection()
 
@@ -555,8 +551,8 @@ class FluxDepInteractiveOwner:
     def begin_sample_pick(self, name: str) -> OneTonePickContext | TwoTonePickContext:
         """Open/reuse sampling for the named spectrum, using its published type.
 
-        Unknown names raise InvalidInputError. The native picker rejects
-        unaligned sources or a disposed owner with FailedPreconditionError.
+        Unknown names raise InvalidInputError. A disposed owner raises
+        FailedPreconditionError. Neither picker requires alignment.
         Return its actual OneTone/TwoTone context, retaining the same lifetime,
         replacement and owner-thread rules as the explicit picker entry points.
         """
@@ -567,10 +563,10 @@ class FluxDepInteractiveOwner:
         return self.begin_twotone_pick(name)
 
     def begin_onetone_pick(self, name: str) -> OneTonePickContext:
-        """Reuse a named context or open picking for an aligned OneTone.
+        """Reuse a named context or open native point picking for a OneTone.
 
-        Unknown name raises InvalidInputError. Unaligned/wrong-type or
-        disposed owner raises FailedPreconditionError. Switching picker kind
+        Unknown name raises InvalidInputError. Wrong type or a disposed owner
+        raises FailedPreconditionError. Switching picker kind
         closes old input before replacement. Reentrant retirement that changes
         context or spectrum/selection publications, or disposes the
         owner raises FailedPreconditionError and keeps the callback's result.
@@ -586,10 +582,6 @@ class FluxDepInteractiveOwner:
             raise FailedPreconditionError(
                 "one-tone picking requires a OneTone spectrum"
             )
-        if not entry.aligned:
-            raise FailedPreconditionError(
-                "one-tone picking requires an aligned spectrum"
-            )
         checkpoint = self._capture_begin_checkpoint()
         current = self.current_onetone_pick(name)
         self._check_begin_checkpoint(checkpoint)
@@ -602,9 +594,7 @@ class FluxDepInteractiveOwner:
             )
         )
         plugin = OneTonePickPlugin(inputs)
-        context = OneTonePickContext(
-            name, plugin, plugin.open(self._owner), entry.flux_half, entry.flux_int
-        )
+        context = OneTonePickContext(name, plugin, plugin.open(self._owner))
         self._install_context(context)
         return context
 
@@ -645,10 +635,10 @@ class FluxDepInteractiveOwner:
         return PublicationReceipt(result, invalidated)
 
     def begin_twotone_pick(self, name: str) -> TwoTonePickContext:
-        """Reuse a named aligned TwoTone context or open a captured seed.
+        """Reuse a named TwoTone context or open native point picking.
 
-        Unknown name raises InvalidInputError. Unaligned/wrong-type or
-        disposed owner raises FailedPreconditionError. Kind switch closes old
+        Unknown name raises InvalidInputError. Wrong type or a disposed owner
+        raises FailedPreconditionError. Kind switch closes old
         input. Reentrant retirement that changes context, spectrum/selection
         publications, or disposes the owner raises
         FailedPreconditionError and keeps the callback's result. Off-owner use
@@ -664,25 +654,22 @@ class FluxDepInteractiveOwner:
             raise FailedPreconditionError(
                 "two-tone picking requires a TwoTone spectrum"
             )
-        if not entry.aligned:
-            raise FailedPreconditionError(
-                "two-tone picking requires an aligned spectrum"
-            )
         checkpoint = self._capture_begin_checkpoint()
         current = self.current_twotone_pick(name)
         self._check_begin_checkpoint(checkpoint)
         if current is not None:
             return current
         self._cancel_for_begin(checkpoint, name)
-        inputs = TwoToneInputs(
-            FluxPickInputs(
-                entry.raw["signals"], entry.raw["dev_values"], entry.raw["freqs"]
+        inputs = self._twotone_inputs.get(name)
+        if inputs is None:
+            inputs = TwoToneInputs(
+                FluxPickInputs(
+                    entry.raw["signals"], entry.raw["dev_values"], entry.raw["freqs"]
+                )
             )
-        )
+            self._twotone_inputs[name] = inputs
         plugin = TwoTonePickPlugin(inputs)
-        context = TwoTonePickContext(
-            name, plugin, plugin.open(self._owner), entry.flux_half, entry.flux_int
-        )
+        context = TwoTonePickContext(name, plugin, plugin.open(self._owner))
         self._install_context(context)
         return context
 
@@ -964,6 +951,7 @@ class FluxDepInteractiveOwner:
                 self.cancel(name)
             self.cancel_selection()
         finally:
+            self._twotone_inputs.clear()
             for unsubscribe in self._subscriptions:
                 unsubscribe()
             self._subscriptions = ()

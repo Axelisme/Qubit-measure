@@ -314,8 +314,9 @@ class Controller(BaseController[FluxDepState, EventBus]):
 
         The picker passes inherited_from only when finishing an untouched
         inherited draft. Other callers omit it for manually determined alignment.
-        The owner service maps raw/point flux axes and publishes provenance under
-        the same version bump. Invalid separation/mapped values fail before writes.
+        The service publishes the raw spectrum's flux axis and provenance under
+        the same version bump, without changing native points. Invalid separation
+        or raw flux values fail before writes.
         """
         before = self.state.pipeline_snapshot()
         self._alignment.set_alignment(name, flux_half, flux_int, inherited_from)
@@ -347,7 +348,8 @@ class Controller(BaseController[FluxDepState, EventBus]):
     ) -> list[str]:
         """Publish native device/GHz points and return this publication's invalidated labels.
 
-        PointsService sorts/maps arrays. Validation failures publish nothing.
+        PointsService sorts native coordinates by device value without requiring
+        an alignment. Validation failures publish nothing.
         Capture downstream facts before emitting; reentrant subscribers cannot
         change this receipt. State and events remain committed if an emit fails.
         """
@@ -450,10 +452,13 @@ class Controller(BaseController[FluxDepState, EventBus]):
         raise RuntimeError; a fit result is not required.
         """
         self.state.assert_owner_thread()
-        fluxs, freqs = self.selected_pointcloud()
-        return derive_fit_auto_limits(
-            self.state.fit, self.state.spectrums, fluxs, freqs
+        fit = self.state.fit
+        fluxs, freqs = (
+            (fit.result_fluxs, fit.result_freqs)
+            if fit.result is not None
+            else self.selected_pointcloud()
         )
+        return derive_fit_auto_limits(fit, self.state.spectrums, fluxs, freqs)
 
     def render_fit(
         self,
@@ -484,7 +489,11 @@ class Controller(BaseController[FluxDepState, EventBus]):
             raise FailedPreconditionError(
                 "no fit result to render", reason_code="no_fit_result"
             )
-        fluxs, freqs = self.selected_pointcloud()
+        fluxs, freqs = (
+            (fit.result_fluxs, fit.result_freqs)
+            if fit.result is not None
+            else self.selected_pointcloud()
+        )
         display = FitDisplay(
             xlim=xlim,
             ylim=ylim,

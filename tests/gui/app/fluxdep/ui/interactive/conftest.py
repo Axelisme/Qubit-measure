@@ -18,7 +18,7 @@ def shown_picker_widget(
 ) -> Iterator[FindPointsWidget]:
     plugin = TwoTonePickPlugin(picker_inputs)
     session = plugin.open(ManualOwnerScheduler())
-    widget = FindPointsWidget(TwoTonePickContext("spectrum", plugin, session, 0.5, 0.0))
+    widget = FindPointsWidget(TwoTonePickContext("spectrum", plugin, session))
     widget.resize(1100, 700)
     widget.show()
     try:

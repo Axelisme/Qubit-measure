@@ -43,9 +43,7 @@ def short_picker(twotone_inputs: TwoToneInputs, qapp) -> Iterator[ComponentDrive
         FluxPickInputs(base.signals[:5, :10], base.dev_values[:5], base.freqs[:10])
     )
     plugin = TwoTonePickPlugin(inputs)
-    context = TwoTonePickContext(
-        "short", plugin, plugin.open(ManualOwnerScheduler()), 0.9, 1.0
-    )
+    context = TwoTonePickContext("short", plugin, plugin.open(ManualOwnerScheduler()))
     yield from _show_picker(context, qapp)
 
 
@@ -58,9 +56,7 @@ def coarse_picker(qapp) -> Iterator[ComponentDriver]:
     signals = rng.normal(size=shape) + 1j * rng.normal(size=shape)
     inputs = TwoToneInputs(FluxPickInputs(signals, devs, freqs))
     plugin = TwoTonePickPlugin(inputs)
-    context = TwoTonePickContext(
-        "coarse", plugin, plugin.open(ManualOwnerScheduler()), 0.9, 1.0
-    )
+    context = TwoTonePickContext("coarse", plugin, plugin.open(ManualOwnerScheduler()))
     yield from _show_picker(context, qapp)
 
 

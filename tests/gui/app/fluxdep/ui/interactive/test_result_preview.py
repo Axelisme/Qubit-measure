@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from zcu_tools.analysis.fluxdep.models import PointsData
+from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
 from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import ResultPreviewWidget
@@ -20,9 +20,8 @@ def _entry() -> SpectrumEntry:
         freqs=freqs,
         signals=np.ones((8, 6), dtype=np.complex128),
     )
-    pts = PointsData(
+    pts = NativePoints(
         dev_values=np.array([-2.0, 1.0]),
-        fluxs=np.array([0.3, 0.6]),
         freqs=np.array([5.2, 5.5]),
     )
     return SpectrumEntry(

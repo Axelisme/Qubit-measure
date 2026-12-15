@@ -177,6 +177,11 @@ class FilterStage(QWidget):
 
     def _show_published(self) -> None:
         self._views.setCurrentWidget(self._published)
+        if self._ctrl.state.has_unaligned_points:
+            self._published_figure.clear()
+            self._status.setText("Align all spectra with points to use Filter.")
+            self._published.draw_idle()
+            return
         try:
             self._ctrl.render_selection(self._published_figure)
         except Exception as exc:
@@ -195,7 +200,9 @@ class FilterStage(QWidget):
 
     def _refresh_buttons(self) -> None:
         live = self._ctrl.interactive.current_cross_selection() is not None
-        self._edit.setEnabled(not live and self._has_cloud())
+        self._edit.setEnabled(
+            not live and self._has_cloud() and not self._ctrl.state.has_unaligned_points
+        )
         self._discard.setEnabled(live)
 
     # --- actions and facts -----------------------------------------------------

@@ -215,7 +215,6 @@ def test_reset_and_realignment_preserve_native_points_and_publish_once(
     assert entry.aligned and entry.points_completed
     np.testing.assert_array_equal(entry.points["dev_values"], np.sort(devs))
     np.testing.assert_array_equal(entry.points["freqs"], np.sort(freqs))
-    np.testing.assert_allclose(entry.points["fluxs"], np.sort(devs) + 0.25)
     np.testing.assert_allclose(entry.raw["fluxs"], entry.raw["dev_values"] + 0.25)
     assert len(seen) == 2
     assert ctrl.state.version.get(spectrum_version_key(name)) == before + 2
@@ -279,6 +278,55 @@ def test_full_pipeline_export_roundtrip(spectrum_hdf5, tmp_path):
     assert loaded["Q1_flux_1.hdf5"]["period"] == 2.0
 
 
+def test_realigning_keeps_native_points_and_updates_analysis_and_v2_export(
+    spectrum_hdf5,
+    search_database_hdf5,
+    tmp_path,
+):
+    # Remove the v2 file assertions when the app stops writing v2 checkpoints.
+    from zcu_tools.analysis.fluxdep.io import load_spectrums
+
+    ctrl = _ctrl()
+    name = ctrl.load_spectrum(spectrum_hdf5[0], "TwoTone", "bias")
+    ctrl.set_points(name, np.array([2.0, 0.0]), np.array([5.5, 5.0]))
+    points = ctrl.state.get_spectrum(name).points
+    assert set(points) == {"dev_values", "freqs"}
+    np.testing.assert_array_equal(points["dev_values"], [0.0, 2.0])
+    np.testing.assert_array_equal(points["freqs"], [5.0, 5.5])
+    ctrl.set_fit_params(
+        search_database_hdf5,
+        ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2)),
+        {"transitions": [(0, 1)]},
+        None,
+        None,
+    )
+    with pytest.raises(FailedPreconditionError, match="Align"):
+        ctrl.interactive.begin_cross_selection()
+    with pytest.raises(FailedPreconditionError, match="Align"):
+        ctrl.capture_search()
+
+    ctrl.set_alignment(name, 0.0, 2.0)
+    np.testing.assert_allclose(ctrl.derive_pointcloud()[0], [0.5, 1.0])
+    ctrl.set_selection(np.array([False, True]))
+    before = ctrl.capture_search()
+    assert ctrl.set_alignment(name, 2.0, 4.0) == ["fit"]
+
+    current = ctrl.state.get_spectrum(name).points
+    assert set(current) == {"dev_values", "freqs"}
+    np.testing.assert_array_equal(current["dev_values"], [0.0, 2.0])
+    np.testing.assert_array_equal(current["freqs"], [5.0, 5.5])
+    j6 = ctrl.interactive.begin_cross_selection()
+    np.testing.assert_allclose(j6.plugin.inputs.fluxs, [0.0, 0.5])
+    ctrl.interactive.cancel_selection()
+    np.testing.assert_allclose(ctrl.selected_pointcloud()[0], [0.5])
+    np.testing.assert_allclose(ctrl.capture_search().fluxs, [0.5])
+    np.testing.assert_allclose(before.fluxs, [1.0])
+
+    out = ctrl.export_spectrums(filepath=str(tmp_path / "spectrums.hdf5"))
+    exported = load_spectrums(out)["Q1_flux_1.hdf5"]
+    np.testing.assert_allclose(exported["points"]["fluxs"], [0.0, 0.5])
+
+
 # --- database-search fit (v2) ----------------------------------------------
 
 
@@ -301,7 +349,7 @@ def _fit_db_file(tmp_path) -> str:
 
 
 def _seed_aligned_points(ctrl: Controller) -> None:
-    from zcu_tools.analysis.fluxdep.models import PointsData
+    from zcu_tools.analysis.fluxdep.models import NativePoints
     from zcu_tools.analysis.spectrum import SpectrumData
     from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
 
@@ -312,9 +360,8 @@ def _seed_aligned_points(ctrl: Controller) -> None:
         freqs=np.linspace(4.0, 6.0, 5).astype(np.float64),
         signals=np.zeros((4, 5), dtype=np.complex128),
     )
-    points = PointsData(
+    points = NativePoints(
         dev_values=fluxs.copy(),
-        fluxs=fluxs.copy(),
         freqs=np.array([5.0, 5.1, 5.2, 5.3]),
     )
     ctrl.state.put_spectrum(
@@ -323,8 +370,8 @@ def _seed_aligned_points(ctrl: Controller) -> None:
             spec_type="TwoTone",
             raw=raw,
             points=points,
-            flux_half=0.0,
-            flux_int=0.5,
+            flux_half=0.5,
+            flux_int=1.0,
             flux_period=1.0,
             aligned=True,
             points_completed=True,

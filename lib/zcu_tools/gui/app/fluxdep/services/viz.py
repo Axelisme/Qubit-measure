@@ -58,8 +58,8 @@ def render_selection_result(
     ax = figure.add_subplot(111)
     backgrounds = _spectrum_results(spectrums)
     plot_spectrum_backgrounds(ax, backgrounds)
-    for entry in spectrums.values():
-        points = entry.points
+    for name, entry in spectrums.items():
+        points = backgrounds[name]["points"]
         kept = entry.filter_mask
         if kept is None:
             kept = np.ones(entry.point_count, dtype=np.bool_)

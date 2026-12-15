@@ -79,7 +79,6 @@ def test_load_spectrum_inherits_alignment(spectrum_hdf5, another_spectrum):
         first,
         alignment=AlignmentPublication(flux_half=1.0, flux_int=2.0, flux_period=2.0),
         new_fluxs=st.spectrums[first].raw["dev_values"].copy(),
-        new_point_fluxs=np.empty(0, dtype=np.float64),
     )
 
     second = svc.load_spectrum(another_spectrum, "TwoTone", "bias", inherit_from=first)
@@ -117,7 +116,6 @@ def test_load_accepts_seeded_unaligned_inheritance(
         source,
         alignment=AlignmentPublication(flux_half=1.0, flux_int=2.0, flux_period=2.0),
         new_fluxs=st.get_spectrum(source).raw["dev_values"].copy(),
-        new_point_fluxs=np.empty(0, dtype=np.float64),
     )
     seeded = svc.load_spectrum(another_spectrum, "TwoTone", "bias", inherit_from=source)
     assert not st.get_spectrum(seeded).aligned
@@ -204,7 +202,6 @@ def test_inherited_load_marks_alignment_seeded(spectrum_hdf5, another_spectrum):
         first,
         alignment=AlignmentPublication(flux_half=1.0, flux_int=2.0, flux_period=2.0),
         new_fluxs=st.spectrums[first].raw["dev_values"].copy(),
-        new_point_fluxs=np.empty(0, dtype=np.float64),
     )
     second = svc.load_spectrum(another_spectrum, "TwoTone", "bias", inherit_from=first)
     # inheriting a spectrum's alignment marks the new one as seeded

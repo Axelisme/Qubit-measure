@@ -359,7 +359,7 @@ def test_source2_cell_mean_removes_coherent_points(qapp) -> None:
     session = plugin.open(ManualOwnerScheduler())
     queue = PreviewQueue()
     widget = FindPointsWidget(
-        TwoTonePickContext("coherent", plugin, session, 0.5, 0.0),
+        TwoTonePickContext("coherent", plugin, session),
         submit_preview=queue.submit,
     )
     try:

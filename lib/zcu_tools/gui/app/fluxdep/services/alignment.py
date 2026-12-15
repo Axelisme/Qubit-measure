@@ -14,7 +14,7 @@ from dataclasses import replace
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.analysis.fluxdep.models import PointsData
+from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.gui.app.fluxdep.core import (
     ComponentFluxProvider,
     ExportPlanner,
@@ -54,8 +54,8 @@ class AlignmentService:
         """Record half/integer flux positions; derive period and re-map fluxs.
 
         ``flux_period = 2 * |flux_int - flux_half|`` (the device-value span of one
-        flux quantum). Re-map both raw and selected-point fluxs from native
-        device values in one State commit, preserving points and completion.
+        flux quantum). Re-map the raw spectrum's flux axis in one State commit,
+        preserving native points and their completion.
         inherited_from is retained only for an unmodified inherited draft;
         omitted clears provenance for a direct/manual publication.
         Unknown name raises KeyError; a zero period or nonfinite mapped arrays
@@ -72,15 +72,8 @@ class AlignmentService:
         alignment = AlignmentPublication(
             flux_half, flux_int, flux_period, inherited_from
         )
-        # Compute the re-mapped flux axis here (this service owns the value2flux
-        # mapping), then hand it to State, which writes the axis + alignment
-        # scalars together under one version bump (no bypassing the boundary).
         new_fluxs = np.asarray(
             value2flux(entry.raw["dev_values"], flux_half, flux_period),
-            dtype=np.float64,
-        )
-        new_point_fluxs = np.asarray(
-            value2flux(entry.points["dev_values"], flux_half, flux_period),
             dtype=np.float64,
         )
         target = self._state.project
@@ -88,9 +81,10 @@ class AlignmentService:
             candidate = replace(
                 entry,
                 flux_half=flux_half,
+                flux_int=flux_int,
                 flux_period=flux_period,
                 raw={**entry.raw, "fluxs": new_fluxs},
-                points={**entry.points, "fluxs": new_point_fluxs},
+                aligned=True,
             )
             require_export_unit(
                 target.resource,
@@ -99,12 +93,7 @@ class AlignmentService:
                 planner=self._export_planner,
                 flux_context_provider=self._flux_context_provider,
             )
-        self._state.set_alignment(
-            name,
-            alignment,
-            new_fluxs,
-            new_point_fluxs,
-        )
+        self._state.set_alignment(name, alignment, new_fluxs)
         logger.debug(
             "set_alignment: %r half=%g int=%g period=%g",
             name,
@@ -140,19 +129,11 @@ class PointsService:
     ) -> None:
         """Record selected (dev_value, freq) points, sorted by device value.
 
-        Complete picking even for zero points. Derive flux coordinates from the
-        spectrum's current alignment, so points share its flux mapping.
+        Complete picking even for zero points. No alignment is required.
         """
-        entry = self._state.spectrums[name]
         order = np.argsort(dev_values)
         sorted_devs = np.asarray(dev_values, dtype=np.float64)[order]
         sorted_freqs = np.asarray(freqs, dtype=np.float64)[order]
-        fluxs = value2flux(sorted_devs, entry.flux_half, entry.flux_period)
-
-        points = PointsData(
-            dev_values=sorted_devs,
-            fluxs=np.asarray(fluxs, dtype=np.float64),
-            freqs=sorted_freqs,
-        )
+        points = NativePoints(dev_values=sorted_devs, freqs=sorted_freqs)
         self._state.set_points(name, points)
         logger.debug("set_points: %r n=%d", name, sorted_devs.size)

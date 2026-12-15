@@ -40,12 +40,7 @@ class OneToneWidget(InteractiveMplWidget):
         super().__init__()
         self._context = context
         self._detached = False
-        self._plot = OneTonePickPlot(
-            self.figure,
-            context.plugin.inputs,
-            flux_half=context.flux_half,
-            flux_int=context.flux_int,
-        )
+        self._plot = OneTonePickPlot(self.figure, context.plugin.inputs)
         self._redraw_timer = QtCore.QTimer(self)
         self._redraw_timer.setSingleShot(True)
         self._redraw_timer.setInterval(50)

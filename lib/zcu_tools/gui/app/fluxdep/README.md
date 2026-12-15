@@ -51,7 +51,7 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 | --- | --- |
 | J1 資料可用性 | 在 Spectra 載入並預覽 OneTone 或 TwoTone HDF5。 |
 | J2 對齊 | 在 Spectra → Align 用 LinePicker 定線。每張譜保有 `flux_half`、`flux_int` 與 `flux_period`，可讓另一張譜繼承。 |
-| J3 採樣 | 在 Spectra → Sample 用 OneTone slider，或從 TwoTone 自動起點用筆刷調整選區。 |
+| J3 採樣 | 在 Spectra → Sample 用 OneTone slider，或從 TwoTone 自動起點用筆刷調整選區。不必先對齊。 |
 | J6 剔除 | 在 Fit → Filter 用跨譜 Selector 設定每張譜的遮罩和 `min_distance`。 |
 | J4 躍遷假設與搜尋 | 在 Fit → Search 指定資料庫、參數範圍及 transitions，以採樣及篩選的點搜尋 EJ／EC／EL。 |
 | J5 驗收 | 在 Fit → Show 看結果疊圖，配合 Search 頁的診斷圖判讀。工具驗證通過不等於物理校準正確。 |
@@ -88,7 +88,7 @@ Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空�
 
 `gui.app.fluxdep.database.read_fluxdep_database_info` 讀 search HDF5 的 ranges、參數表與 energies 維度。它不讀 energy values，也不建 search cache。這是 app 專用的 metadata reader，不是通用 datafile 容器，見 [ADR-0080](../../../../../docs/adr/0080-datafile-generic-container.md)。
 
-[`FluxDepState`](state.py) 持有譜集合和 alignment → points → Filter → fit 的版本依賴。上游重新發布時保留 fit 並標為過期。`controller.Controller.set_fit_params` 完整替換資料庫、bounds、transitions、`r_f` 與 `sample_f` 時則清除 fit。`Controller`、[`FitService`](services/fit.py) 與 `FluxDepState` 傳遞 `analysis.fluxdep.search.ParamBounds`，其中 `EJ`、`EC`、`EL` 各有一組 GHz 上下限。Show 顯示過期結果與原因。過期結果的參數無法匯出。
+[`FluxDepState`](state.py) 分開保存對齊與原生採點。重做對齊只更新原始譜的 flux 軸，不改採點或 Filter 遮罩。Filter、Search 與採點 checkpoint 用當下的對齊換算點的 flux；任一張有點的譜未對齊時，Filter、Search 和 Show 都鎖住。重新發布對齊、採點或篩選會讓既有 fit 過期。Show 仍畫搜尋時記錄的座標。`controller.Controller.set_fit_params` 完整替換資料庫、bounds、transitions、`r_f` 與 `sample_f` 時則清除 fit。`Controller`、[`FitService`](services/fit.py) 與 `FluxDepState` 傳遞 `analysis.fluxdep.search.ParamBounds`，其中 `EJ`、`EC`、`EL` 各有一組 GHz 上下限。Show 顯示過期結果與原因。過期結果的參數無法匯出。
 
 `controller.Controller.search` 的 [`FluxDepSearchOwner`](search.py) 管理同時只跑一個搜尋、版本依賴與終局。Hide 或 detach 不取消搜尋。重新 activate 時，畫面讀取 owner snapshot。關窗先拒絕新搜尋並要求取消。若 search runner 尚未排空，視窗拒絕關閉並保留 Qt owners 與圖。
 
@@ -110,7 +110,7 @@ Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空�
 
 所有 State 寫入都在 Qt 主執行緒。Worker 只經 owner loop 交付計算結果。TwoTone preview completion 只更新呈現，不改 Session 或譜中已提交的採點。定線、選點及結果預覽的[互動 widget](ui/interactive/)各有 canvas。
 
-[`interactive.FluxDepInteractiveOwner`](interactive.py) 對每張譜保存 live 定線、OneTone、TwoTone 的 context 與 Undo，跨譜 Filter 只有一份。OneTone、TwoTone 與 [Filter](ui/filter_stage.py) 的控制項直接呼叫 `gui.interactive` 的型別化 Action 與 Session，不宣告遠端命令。Active 只決定顯示，切換不退休草稿，detach 不中止 Session。窗口接受關閉後才 dispose contexts 並排空互動 runner。MainWindow 首次進入 Fit 頁才建立唯一的 [AnalyzePanelWidget](ui/analyze_panel.py)，切頁只隱藏，保留各階段狀態。
+[`interactive.FluxDepInteractiveOwner`](interactive.py) 對每張譜保存 live 定線、OneTone、TwoTone 的 context 與 Undo，跨譜 Filter 只有一份。每張 TwoTone 譜的偵測快取留到移除；改對齊後回採點可重用相同參數的偵測結果。OneTone、TwoTone 與 [Filter](ui/filter_stage.py) 的控制項直接呼叫 `gui.interactive` 的型別化 Action 與 Session，不宣告遠端命令。Active 只決定顯示，切換不退休草稿，detach 不中止 Session。窗口接受關閉後才 dispose contexts 並排空互動 runner。MainWindow 首次進入 Fit 頁才建立唯一的 [AnalyzePanelWidget](ui/analyze_panel.py)，切頁只隱藏，保留各階段狀態。
 
 ### 中性模組的依賴
 
@@ -188,4 +188,4 @@ I/O 或 schema 失敗不提供跨檔 rollback 或重試。已完成的寫入保�
 
 ### `spectrum_result_from_entry`
 
-`gui.app.fluxdep.state.spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult` 是唯一的 GUI 譜轉接。它由 half 與 signed period 產生 affine mapping，沿用譜與點的陣列，保留已記錄的空 snapshot，省略未記錄的 snapshot。[Checkpoint](#採點-checkpoint)、參數匯出、單位預檢及疊圖皆用這份轉換。
+`gui.app.fluxdep.state.spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult` 是唯一的 GUI 譜轉接。它由 half 與 signed period 產生 affine mapping，從原生點重算 flux，其他譜和點的陣列不複製。已記錄的空 snapshot 保留，未記錄的 snapshot 省略。[Checkpoint](#採點-checkpoint)、參數匯出、單位預檢及疊圖皆用這份轉換。

@@ -556,7 +556,7 @@ def test_bounds_preset_names_the_preset_the_bounds_match(panel, search_database_
 
 def _unlock_search(ctrl: Controller) -> None:
     """Add one sampled spectrum and publish its Filter, which unlocks Search."""
-    from zcu_tools.analysis.fluxdep.models import PointsData
+    from zcu_tools.analysis.fluxdep.models import NativePoints
     from zcu_tools.analysis.spectrum import SpectrumData
     from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
 
@@ -567,13 +567,15 @@ def _unlock_search(ctrl: Controller) -> None:
         freqs=np.linspace(4.0, 6.0, 5),
         signals=np.ones((6, 5), complex),
     )
-    pts = PointsData(dev_values=fx, fluxs=fx, freqs=np.full(6, 5.0))
+    pts = NativePoints(dev_values=fx, freqs=np.full(6, 5.0))
     ctrl.state.put_spectrum(
         SpectrumEntry(
             name="sampled",
             spec_type="TwoTone",
             raw=raw,
             points=pts,
+            flux_half=0.5,
+            flux_int=1.0,
             aligned=True,
             points_completed=True,
         )
@@ -619,22 +621,9 @@ def test_show_tab_has_display_tools(panel):
     assert len(display.findChildren(TransitionsForm)) == 1
 
 
-def test_auto_limits_match_visualizer(panel, qapp):
-    import numpy as np
-    from zcu_tools.analysis.fluxdep.models import PointsData
-    from zcu_tools.analysis.spectrum import SpectrumData
-    from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
-
+def test_auto_limits_match_visualizer(panel):
     w, ctrl = panel
-    fx = np.linspace(0.0, 0.5, 6)
-    fr = np.linspace(4.0, 6.0, 5)
-    raw = SpectrumData(
-        dev_values=fx, fluxs=fx, freqs=fr, signals=np.ones((6, 5), complex)
-    )
-    pts = PointsData(dev_values=fx, fluxs=fx, freqs=np.full(6, 5.0))
-    ctrl.state.put_spectrum(
-        SpectrumEntry(name="a", spec_type="TwoTone", raw=raw, points=pts, aligned=True)
-    )
+    _unlock_search(ctrl)
     # Show is locked before a search result; its Auto limits come from the
     # Controller query, which spans the spectrum's freq range [4, 6].
     assert not named(w, QPushButton, "fluxdep.show.auto_limits").isEnabled()
@@ -755,7 +744,7 @@ def test_filter_skips_completed_empty_spectra(qapp, spectrum_hdf5, usable):
 
 def test_edit_attaches_selector_when_points_exist(qapp):
     import numpy as np
-    from zcu_tools.analysis.fluxdep.models import PointsData
+    from zcu_tools.analysis.fluxdep.models import NativePoints
     from zcu_tools.analysis.spectrum import SpectrumData
     from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
     from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
@@ -768,13 +757,15 @@ def test_edit_attaches_selector_when_points_exist(qapp):
         freqs=np.linspace(4, 6, 5),
         signals=np.ones((4, 5), complex),
     )
-    pts = PointsData(dev_values=fx, fluxs=fx, freqs=np.full(4, 5.0))
+    pts = NativePoints(dev_values=fx, freqs=np.full(4, 5.0))
     st.put_spectrum(
         SpectrumEntry(
             name="s1",
             spec_type="TwoTone",
             raw=raw,
             points=pts,
+            flux_half=0.5,
+            flux_int=1.0,
             aligned=True,
             points_completed=True,
         )
@@ -841,7 +832,6 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
             },
             points={
                 "dev_values": points.copy(),
-                "fluxs": points,
                 "freqs": np.array([1.0, 1.2, 1.4]),
             },
             flux_half=0.5,

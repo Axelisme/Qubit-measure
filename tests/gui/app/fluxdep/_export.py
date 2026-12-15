@@ -16,13 +16,12 @@ def aligned_export_state(target: AnalysisTarget) -> FluxDepState:
             spec_type="TwoTone",
             raw={
                 "dev_values": np.array([0.0, 1.0]),
-                "fluxs": np.array([0.0, 0.5]),
+                "fluxs": np.array([0.15, 0.65]),
                 "freqs": np.array([4.0, 5.0]),
                 "signals": np.ones((2, 2), dtype=complex),
             },
             points={
                 "dev_values": np.array([0.0, 1.0]),
-                "fluxs": np.array([0.0, 0.5]),
                 "freqs": np.array([4.0, 5.0]),
             },
             flux_half=0.7,

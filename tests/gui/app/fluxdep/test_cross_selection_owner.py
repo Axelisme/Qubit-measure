@@ -284,7 +284,7 @@ def column_cloud_controller():
                 "freqs": np.array([4.0, 4.5, 5.0]),
                 "signals": np.ones((3, 3), dtype=np.complex128),
             },
-            points={"dev_values": fluxs.copy(), "fluxs": fluxs, "freqs": freqs},
+            points={"dev_values": fluxs.copy(), "freqs": freqs},
             flux_half=0.5,
             flux_int=1.0,
             flux_period=1.0,

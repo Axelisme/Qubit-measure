@@ -20,7 +20,7 @@ raw = {
     "signals": np.array([[1 + 0j, 2 + 0j], [3 + 0j, 4 + 0j]]),
 }
 empty = np.empty(0)
-points = {"dev_values": empty, "fluxs": empty, "freqs": empty}
+points = {"dev_values": empty, "freqs": empty}
 figure = make_spectrum_figure(raw, points, alignment=None, onetone=False)
 with TemporaryDirectory() as directory:
     figure.savefig(Path(directory) / "spectrum.png")
@@ -49,7 +49,7 @@ Builder 不接受 fit、不保存圖。GUI 將圖以名稱登記到自己的 `Pl
 | 要畫的資料 | 從 `zcu_tools.plotting.fluxdep` 下匯入 | 契約 |
 | --- | --- | --- |
 | 已接受的對齊 | [`pick.make_flux_pick_figure(inputs, state, *, onetone=False)`](pick.py) | 重用 `TwoLinePicker` 繪製，建立獨立 Agg Figure，不建立 widget，也不登記或接管 Figure。`onetone=True` 使用 OneTone 取點背景。數值驗證留給 analysis。 |
-| OneTone 峰值 | [`onetone.OneTonePickPlot`、`onetone.make_onetone_pick_figure`](onetone.py) | 在 device/GHz 與正規化振幅面板投影擷取的譜及已提交的峰值索引。Qt view 與獨立 Agg builder 共用版面和可重用 artists，不提交 threshold 或 selection。 |
+| OneTone 峰值 | [`onetone.OneTonePickPlot`、`onetone.make_onetone_pick_figure`](onetone.py) | 在 device/GHz 與正規化振幅面板畫譜與已選峰值，不畫半整數／整數參考線。Qt view 與獨立 Agg builder 共用版面及 artists，不提交 threshold 或 selection。 |
 | TwoTone 取點 | [`twotone.TwoTonePickPlot`、`twotone.make_twotone_pick_figure`](twotone.py) | Qt、Notebook 與獨立 builder 共用 renderer，用 `TwoTonePickView` 畫原生 device/GHz 座標的目前點與選區。Builder 計算 projection 並建立獨立 Agg Figure。 |
 | 跨譜篩選 | [`cross_selection.CrossSelectionPlot`、`cross_selection.make_cross_selection_figure`](cross_selection.py) | 用共用 renderer 畫校準後的 flux/GHz cloud。保留／剔除點、可選的索引差量和筆刷帶採擷取時的 joint bounds。Builder 回獨立 Agg Figure。 |
 | 已發布的原始譜 | [`spectrum.make_spectrum_figure`](spectrum.py) | 在原生 device/GHz 座標畫譜，可加上已提交的半整數／整數線與取樣點。OneTone 畫 dip 深度，TwoTone 畫 `\|signals\|`。回獨立 Agg Figure，不開互動 session。 |
@@ -73,4 +73,4 @@ TwoTone 用 `show_cursor(point, width, mode)` 在游標下畫筆刷圓。Erase �
 
 [`plotting.fluxdep.palette`](palette.py) 為 Qt picker、preview 與 Notebook 共用 Okabe–Ito 色盤，讓有紅綠色覺障礙的讀者也能分辨。跨譜篩選用橘色畫保留點、灰色畫剔除點、藍色空心圓畫新增點、紅紫色叉號畫移除點。跨譜筆刷帶用天藍色。TwoTone 的來源點用偵測面板的色彩，來源 1 為橙色，來源 2 為藍色。
 
-`transition_color(index)` 依編譯次序循環使用八色，使 J5 模型線與歸因點顏色一致。半整數與整數 flux 線在 picker、preview 及頻譜 PNG 分別用 [`analysis.fluxdep.line_picker`](../../analysis/fluxdep/line_picker.py) 的 `HALF_FLUX_COLOR`（紅）和 `INTEGER_FLUX_COLOR`（藍）。
+`transition_color(index)` 依編譯次序循環使用八色，使 J5 模型線與歸因點顏色一致。定線頁、對齊後的預覽及頻譜 PNG 分別用 [`analysis.fluxdep.line_picker`](../../analysis/fluxdep/line_picker.py) 的 `HALF_FLUX_COLOR`（紅）和 `INTEGER_FLUX_COLOR`（藍）。

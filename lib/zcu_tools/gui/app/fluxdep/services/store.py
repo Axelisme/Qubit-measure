@@ -14,6 +14,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
+from zcu_tools.gui.expected_error import FailedPreconditionError
 
 logger = logging.getLogger(__name__)
 
@@ -53,12 +54,18 @@ class SelectionService:
 
         A derived value (not stored): the joint cloud the cross-spectrum selector
         operates on. Spectra are concatenated in insertion order; a spectrum with
-        no selected points contributes nothing.
+        no selected points contributes nothing. Raise FailedPreconditionError
+        (spectrum_not_aligned) if any spectrum with points lacks alignment.
         """
+        if self._state.has_unaligned_points:
+            raise FailedPreconditionError(
+                "Align all spectra with points before filtering or searching.",
+                reason_code="spectrum_not_aligned",
+            )
         flux_parts: list[NDArray[np.float64]] = []
         freq_parts: list[NDArray[np.float64]] = []
         for entry in self._state.spectrums.values():
-            flux_parts.append(np.asarray(entry.points["fluxs"], dtype=np.float64))
+            flux_parts.append(entry.point_fluxs())
             freq_parts.append(np.asarray(entry.points["freqs"], dtype=np.float64))
         if not flux_parts:
             empty = np.empty(0, dtype=np.float64)

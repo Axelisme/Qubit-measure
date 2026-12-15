@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 from matplotlib.figure import Figure
-from zcu_tools.analysis.fluxdep.models import PointsData
+from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
@@ -21,7 +21,7 @@ def _entry() -> SpectrumEntry:
         dev_values=fluxs.copy(), fluxs=fluxs.copy(), freqs=freqs.copy(), signals=signals
     )
     empty = np.empty(0, dtype=np.float64)
-    points = PointsData(dev_values=empty.copy(), fluxs=empty.copy(), freqs=empty.copy())
+    points = NativePoints(dev_values=empty.copy(), freqs=empty.copy())
     return SpectrumEntry(
         name="s1",
         spec_type="TwoTone",

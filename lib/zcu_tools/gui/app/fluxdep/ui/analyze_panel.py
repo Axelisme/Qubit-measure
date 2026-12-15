@@ -277,8 +277,8 @@ class AnalyzePanelWidget(QWidget):
     def _refresh_stages(self) -> None:
         """Mark each stage from published State and the live Filter draft.
 
-        Filter is done once every sampled spectrum has a published mask
-        (upstream changes drop masks, which reopens it); Search is done once
+        Filter needs alignment for every spectrum with points and is done once
+        each of them has a published mask. Search is done once
         a search result exists. Search needs a done Filter and no live Filter
         draft; Show needs an unlocked Search and a result, so an old result
         stays hidden behind a locked Search. A locked stage stays shown if it
@@ -292,8 +292,11 @@ class AnalyzePanelWidget(QWidget):
         sampled = [e for e in state.spectrums.values() if e.point_count > 0]
         filtered = bool(sampled) and all(e.filter_mask is not None for e in sampled)
         has_result = state.fit.has_result
-        search_locked = drafting or not filtered
-        filter_status = stage_status(done=filtered, draft=drafting, locked=False)
+        filter_locked = state.has_unaligned_points
+        search_locked = filter_locked or drafting or not filtered
+        filter_status = stage_status(
+            done=filtered, draft=drafting, locked=filter_locked
+        )
         search_status = stage_status(done=has_result, draft=False, locked=search_locked)
         show_status = stage_status(
             done=False, draft=False, locked=search_locked or not has_result

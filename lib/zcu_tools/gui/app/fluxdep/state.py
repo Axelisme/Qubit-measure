@@ -18,7 +18,7 @@ from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.models import (
     DeviceSnapshotValue,
-    PointsData,
+    NativePoints,
     SpectrumResult,
     TransitionDict,
 )
@@ -33,6 +33,7 @@ from zcu_tools.gui.owner import OwnerThreadGuard
 from zcu_tools.gui.version_table import (
     VersionTable as VersionTable,  # (re-export)
 )
+from zcu_tools.simulate import value2flux
 
 logger = logging.getLogger(__name__)
 
@@ -83,13 +84,13 @@ def spectrum_version_key(name: str) -> str:
 
 @dataclass(frozen=True)
 class AlignmentPublication:
-    """Alignment values and provenance published with both mapped axes.
+    """Alignment values and provenance published with the mapped spectrum axis.
 
     flux_half and flux_int are half/integer positions in native device units.
     flux_period is the positive native-device span of one flux quantum.
     inherited_from is the spectrum name supplying untouched alignment, or None
     for directly/manual/auto-aligned values. State commits this carrier with its
-    raw and point flux arrays under a single spectrum version bump.
+    raw flux array under a single spectrum version bump.
     """
 
     flux_half: float
@@ -109,8 +110,8 @@ class SpectrumEntry:
     points. name is the collection identity: the source's absolute realpath
     or the restored checkpoint group name. spec_type selects OneTone or
     TwoTone tooling. raw holds native device values, normalized flux, GHz
-    frequency and complex signals; points holds annotated coordinates in the
-    same units. flux_half/flux_int are native device positions of half/integer
+    frequency and complex signals; points holds only native device values
+    and GHz frequencies. flux_half/flux_int are native device positions of half/integer
     flux; flux_period is the device span of one flux quantum. aligned means
     alignment is committed; alignment_seeded means the scalars can seed a picker.
     device/unit identify the scanned axis (unnamed_device/native for external
@@ -121,7 +122,7 @@ class SpectrumEntry:
     name: str
     spec_type: SpecType
     raw: SpectrumData  # dev_values / fluxs / freqs / signals(complex)
-    points: PointsData  # selected points: dev_values / fluxs / freqs
+    points: NativePoints
     flux_half: float = 0.0
     flux_int: float = 0.0
     flux_period: float = 1.0
@@ -153,13 +154,22 @@ class SpectrumEntry:
         """Number of available annotated points, independent of stage completion."""
         return int(self.points["freqs"].size)
 
+    def point_fluxs(self) -> NDArray[np.float64]:
+        """Map annotated points to reduced flux in their stored order.
+
+        Use the stored half position and signed period. Callers requiring a
+        published alignment must check ``aligned`` before using the mapping.
+        """
+        return value2flux(self.points["dev_values"], self.flux_half, self.flux_period)
+
 
 def spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult:
     """Project a loaded GUI spectrum into the analysis and checkpoint format.
 
     Use the entry's nonzero native period and half-flux position for the
-    affine mapping. Share the raw and point arrays without copying. Preserve
-    a recorded device snapshot, including an empty one, and omit None.
+    affine mapping. Recompute reduced point fluxs for the v2 payload and share
+    the other arrays without copying. Preserve a recorded device snapshot,
+    including an empty one, and omit None.
     """
     result = SpectrumResult(
         type=entry.spec_type,
@@ -168,7 +178,7 @@ def spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult:
         device=entry.device,
         unit=entry.unit,
         spectrum=entry.raw,
-        points=entry.points,
+        points={**entry.points, "fluxs": entry.point_fluxs()},
     )
     if entry.device_snapshot is not None:
         result["device_snapshot"] = entry.device_snapshot
@@ -309,6 +319,14 @@ class FluxDepState:
         self.version.bump(SPECTRUM_SET_VERSION_KEY)
         logger.debug("put_spectrum: name=%r", entry.name)
 
+    @property
+    def has_unaligned_points(self) -> bool:
+        """Whether any nonempty spectrum's points lack a published alignment."""
+        return any(
+            entry.point_count > 0 and not entry.aligned
+            for entry in self.spectrums.values()
+        )
+
     def get_spectrum(self, name: str) -> SpectrumEntry:
         """Return the live entry for an opaque literal name, on the owner thread.
 
@@ -360,29 +378,21 @@ class FluxDepState:
         name: str,
         alignment: AlignmentPublication,
         new_fluxs: NDArray[np.float64],
-        new_point_fluxs: NDArray[np.float64],
     ) -> None:
-        """Commit alignment scalars and both mapped axes under one version bump.
+        """Commit alignment scalars and the mapped spectrum axis together.
 
-        On the owner thread, replace raw fluxs with the finite 1-D
-        ``new_fluxs`` matching raw dev_values, and point fluxs with the finite
-        1-D ``new_point_fluxs`` matching native point dev_values. Preserve native
-        points and completion. alignment carries scalars and current source.
-        Unknown name raises KeyError; invalid mapped
-        arrays raise ValueError before any mutation.
+        On the owner thread, replace raw fluxs with finite 1-D ``new_fluxs``
+        matching raw dev_values. Preserve native points, picking completion and
+        Filter masks. alignment carries scalars and the current source.
+        Unknown name raises KeyError; an invalid axis raises ValueError before
+        any mutation.
         """
         self._assert_owner()
         entry = self.spectrums[name]
         raw_fluxs = np.asarray(new_fluxs, dtype=np.float64)
-        point_fluxs = np.asarray(new_point_fluxs, dtype=np.float64)
         if raw_fluxs.ndim != 1 or raw_fluxs.shape != entry.raw["dev_values"].shape:
             raise ValueError("new_fluxs must match raw dev_values shape")
-        if (
-            point_fluxs.ndim != 1
-            or point_fluxs.shape != entry.points["dev_values"].shape
-        ):
-            raise ValueError("new_point_fluxs must match point dev_values shape")
-        if not np.all(np.isfinite(raw_fluxs)) or not np.all(np.isfinite(point_fluxs)):
+        if not np.all(np.isfinite(raw_fluxs)):
             raise ValueError("mapped fluxs must be finite")
         entry.raw["fluxs"] = raw_fluxs
         self.spectrums[name] = replace(
@@ -393,17 +403,12 @@ class FluxDepState:
             inherited_from=alignment.inherited_from,
             aligned=True,
             alignment_seeded=True,
-            points=PointsData(
-                dev_values=entry.points["dev_values"],
-                fluxs=point_fluxs,
-                freqs=entry.points["freqs"],
-            ),
         )
         self.version.bump(spectrum_version_key(name))
         self.version.bump(f"__pipeline:alignment:{name}")
 
-    def set_points(self, name: str, points: PointsData) -> None:
-        """Commit native/mapped points and complete picking, including zero points.
+    def set_points(self, name: str, points: NativePoints) -> None:
+        """Commit native points and complete picking, including zero points.
 
         Owner-thread command. Bumps ``spectrum:<name>`` and discards this
         spectrum's Filter and brush masks. Bumps ``SELECTION_VERSION_KEY`` if it
@@ -442,9 +447,8 @@ class FluxDepState:
         self._discard_filter_mask(name)
         self.spectrums[name] = replace(
             self.spectrums[name],
-            points=PointsData(
+            points=NativePoints(
                 dev_values=np.empty(0, dtype=np.float64),
-                fluxs=np.empty(0, dtype=np.float64),
                 freqs=np.empty(0, dtype=np.float64),
             ),
             points_completed=False,
@@ -658,14 +662,16 @@ class FluxDepState:
         self.version.bump(FIT_VERSION_KEY)
 
     def pipeline_snapshot(self) -> tuple[PipelineStage, ...]:
-        """Capture the single alignment → points → Filter → fit dependency graph.
+        """Capture fit dependencies on alignment, Filter masks and membership.
 
-        Reuses fit, collection and selection counters. Alignment and points have
-        private stage counters because spectrum counters also guard contexts.
+        The masks depend on native points, not alignment. Reuses fit,
+        collection and selection counters. Alignment and points have private
+        stage counters because spectrum counters also guard contexts.
         Includes zero-point sources. Owner-thread only; does not mutate State.
         """
         self._assert_owner()
         stages: list[PipelineStage] = []
+        alignments: list[str] = []
         masks: list[str] = []
         for name in self.spectrums:
             display_name = spectrum_display_name(name)
@@ -687,7 +693,7 @@ class FluxDepState:
                         points,
                         points,
                         self.version.get(points),
-                        (alignment,),
+                        (),
                         f"points of {name}",
                         f"points of {name} changed",
                         display_reason=f"points of {display_name} changed",
@@ -702,6 +708,7 @@ class FluxDepState:
                     ),
                 )
             )
+            alignments.append(alignment)
             masks.append(mask)
         if not masks:
             masks.append("__pipeline:mask")
@@ -730,7 +737,7 @@ class FluxDepState:
                 FIT_VERSION_KEY,
                 "__pipeline:fit-inputs",
                 self.version.get("__pipeline:fit-inputs"),
-                (SPECTRUM_SET_VERSION_KEY, *masks),
+                (SPECTRUM_SET_VERSION_KEY, *alignments, *masks),
                 "fit",
                 "fit parameters changed",
             )
@@ -742,7 +749,7 @@ class FluxDepState:
 
         before comes from pipeline_snapshot immediately before a publication.
         The publishing node is not itself downstream. Returns graph order,
-        deduplicated, including transitive points/mask/fit dependencies.
+        deduplicated, including transitive mask and fit dependencies.
         Does not clear results or mutate State.
         """
         self._assert_owner()

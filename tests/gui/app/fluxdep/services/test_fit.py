@@ -17,7 +17,7 @@ import pytest
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.collections import PathCollection, QuadMesh
 from matplotlib.figure import Figure
-from zcu_tools.analysis.fluxdep.models import PointsData, TransitionDict
+from zcu_tools.analysis.fluxdep.models import NativePoints, TransitionDict
 from zcu_tools.analysis.fluxdep.search import (
     DatabaseSearchResult,
     ParamBounds,
@@ -85,9 +85,8 @@ def _aligned_entry_with_points(name: str, fluxs, freqs) -> SpectrumEntry:
         freqs=np.linspace(4.0, 6.0, 5).astype(np.float64),
         signals=np.zeros((n, 5), dtype=np.complex128),
     )
-    points = PointsData(
+    points = NativePoints(
         dev_values=np.asarray(fluxs, dtype=np.float64),
-        fluxs=np.asarray(fluxs, dtype=np.float64),
         freqs=np.asarray(freqs, dtype=np.float64),
     )
     return SpectrumEntry(
@@ -95,8 +94,8 @@ def _aligned_entry_with_points(name: str, fluxs, freqs) -> SpectrumEntry:
         spec_type="TwoTone",
         raw=raw,
         points=points,
-        flux_half=0.0,
-        flux_int=0.5,
+        flux_half=0.5,
+        flux_int=1.0,
         flux_period=1.0,
         aligned=True,
         points_completed=True,
@@ -382,9 +381,8 @@ def test_show_keeps_search_capture_frame_after_alignment_and_source_publication(
             freqs=np.array([3.0, 4.0]),
             signals=np.array([[1 + 0j, 1 + 1j], [1 - 1j, -1 + 0j]]),
         ),
-        points=PointsData(
+        points=NativePoints(
             dev_values=np.array([0.1]),
-            fluxs=np.array([0.1]),
             freqs=np.array([3.5]),
         ),
         points_completed=True,

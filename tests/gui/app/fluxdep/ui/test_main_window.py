@@ -222,6 +222,30 @@ def same_named_sources(spectrum_hdf5, twotone_hdf5, tmp_path):
     return one, two
 
 
+@pytest.mark.parametrize("kind", ["OneTone", "TwoTone"])
+def test_sample_opens_before_alignment(
+    driver, same_named_sources, spectrum_evidence, kind
+):
+    evidence = spectrum_evidence / f"unaligned-{kind}"
+    path = same_named_sources[0 if kind == "OneTone" else 1]
+    _add_spectrum(driver, path, kind, evidence)
+    assert driver.observe(object_name=_SAMPLE).enabled
+    driver.screenshot(evidence / "01-align.png")
+    driver.click(object_name=_SAMPLE)
+    dialog = driver.dialog("Discard the align draft?")
+    dialog.click("Discard and sample")
+    assert driver.observe(object_name=_ALIGN).text == "1 Align"
+    assert driver.observe(object_name=_SAMPLE).text == "2 Sample · draft"
+    if kind == "OneTone":
+        assert [axes.visible_curves for axes in driver.plots().axes] == [1, 1]
+    else:
+        qt_until(
+            lambda: driver.observe(object_name="fluxdep.picker.finish").enabled,
+            label="TwoTone preview from an unaligned spectrum",
+        )
+    driver.screenshot(evidence / "02-sample.png")
+
+
 def test_spectrum_dropdown_loads_switches_and_removes_spectra(
     driver, same_named_sources, spectrum_evidence
 ):
@@ -239,7 +263,7 @@ def test_spectrum_dropdown_loads_switches_and_removes_spectra(
     _add_spectrum(driver, one, "OneTone", evidence / "02-add-one")
     assert driver.observe(object_name=SPECTRUM_CHOICE).text == one_draft
     assert driver.observe(object_name=_ALIGN).text == "1 Align · draft"
-    assert not driver.observe(object_name=_SAMPLE).enabled
+    assert driver.observe(object_name=_SAMPLE).enabled
     _assert_editor_layout(driver)
     driver.screenshot(evidence / "03-one-align.png")
 
@@ -421,18 +445,10 @@ def test_global_filter_draft_does_not_mark_spectrum_named_selection(
         qapp.processEvents()
 
 
-def test_stage_bar_marks_open_locked_done_and_draft_stages(window, ctrl, spectrum_hdf5):
+def test_stage_bar_marks_open_done_and_draft_stages(window, ctrl, spectrum_hdf5):
     filepath, *_ = spectrum_hdf5
     name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_active_spectrum(name)
-    # Unaligned: Align can be opened; Sample stays locked until Align is done.
-    assert stage_status(window, "align") == "open"
-    assert stage_status(window, "sample") == "locked"
-    assert stage_button(window, "align").isEnabled()
-    assert not stage_button(window, "sample").isEnabled()
-    stage_button(window, "sample").click()
-    assert ctrl.interactive.inspect(name) is None
-
     # Publishing the alignment opens the sampling draft.
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     assert stage_status(window, "align") == "done"

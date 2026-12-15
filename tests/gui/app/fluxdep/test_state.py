@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
-from zcu_tools.analysis.fluxdep.models import PointsData
+from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.fluxdep.state import (
@@ -28,9 +28,9 @@ from zcu_tools.gui.expected_error import (
 )
 
 
-def _empty_points() -> PointsData:
+def _empty_points() -> NativePoints:
     e = np.empty(0, dtype=np.float64)
-    return PointsData(dev_values=e.copy(), fluxs=e.copy(), freqs=e.copy())
+    return NativePoints(dev_values=e.copy(), freqs=e.copy())
 
 
 def _make_entry(name: str, spec_type: SpecType = "OneTone") -> SpectrumEntry:
@@ -257,7 +257,6 @@ def test_set_alignment_marks_aligned_and_bumps():
         "a",
         alignment=AlignmentPublication(flux_half=1.0, flux_int=2.0, flux_period=2.0),
         new_fluxs=new_fluxs,
-        new_point_fluxs=np.empty(0, dtype=np.float64),
     )
     entry = st.spectrums["a"]
     assert entry.aligned is True
@@ -269,9 +268,8 @@ def test_set_points_marks_selected_and_bumps():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))
     v0 = st.version.get(spectrum_version_key("a"))
-    pts = PointsData(
+    pts = NativePoints(
         dev_values=np.array([1.0]),
-        fluxs=np.array([0.5]),
         freqs=np.array([5.0]),
     )
     st.set_points("a", pts)
@@ -283,9 +281,8 @@ def test_set_points_empty_completes_stage_without_available_points():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))
     v0 = st.version.get(spectrum_version_key("a"))
-    empty = PointsData(
+    empty = NativePoints(
         dev_values=np.array([], dtype=np.float64),
-        fluxs=np.array([], dtype=np.float64),
         freqs=np.array([], dtype=np.float64),
     )
     st.set_points("a", empty)
@@ -294,44 +291,12 @@ def test_set_points_empty_completes_stage_without_available_points():
     assert st.version.get(spectrum_version_key("a")) == v0 + 1
 
 
-@pytest.mark.parametrize(
-    "invalid", [np.array([1.0]), np.array([[1.0, 2.0]]), np.array([np.nan, 2.0])]
-)
-def test_alignment_rejects_invalid_point_mapping_without_mutation(invalid):
-    st = FluxDepState()
-    st.put_spectrum(_make_entry("a"))
-    st.set_points(
-        "a",
-        PointsData(
-            dev_values=np.array([0.0, 1.0]),
-            fluxs=np.array([0.5, 1.0]),
-            freqs=np.array([5.0, 5.1]),
-        ),
-    )
-    entry = st.spectrums["a"]
-    version = st.version.get(spectrum_version_key("a"))
-    raw_fluxs = entry.raw["fluxs"].copy()
-    with pytest.raises(ValueError, match="new_point_fluxs|finite"):
-        st.set_alignment(
-            "a",
-            AlignmentPublication(0.0, 1.0, 2.0),
-            np.array([0.5, 0.75, 1.0]),
-            invalid,
-        )
-    assert st.spectrums["a"] is entry
-    np.testing.assert_array_equal(entry.raw["fluxs"], raw_fluxs)
-    np.testing.assert_array_equal(entry.points["fluxs"], [0.5, 1.0])
-    assert st.version.get(spectrum_version_key("a")) == version
-
-
 def test_set_selection_bumps_selection():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))
     st.set_points(
         "a",
-        PointsData(
-            dev_values=np.arange(3.0), fluxs=np.arange(3.0), freqs=np.arange(3.0)
-        ),
+        NativePoints(dev_values=np.arange(3.0), freqs=np.arange(3.0)),
     )
     st.set_selection(np.array([True, False, True]))
     assert st.version.get(SELECTION_VERSION_KEY) == 1
@@ -346,10 +311,9 @@ def _three_point_state() -> FluxDepState:
             name,
             AlignmentPublication(0.0, 1.0, 2.0, None),
             np.linspace(0.0, 1.0, 3),
-            np.empty(0),
         )
         three = np.arange(3.0)
-        st.set_points(name, PointsData(dev_values=three, fluxs=three, freqs=three))
+        st.set_points(name, NativePoints(dev_values=three, freqs=three))
     return st
 
 
@@ -398,9 +362,7 @@ def test_paths_that_drop_a_filter_mask_drop_its_brush(change: str):
     elif change == "set_points":
         st.set_points(
             "b",
-            PointsData(
-                dev_values=np.arange(2.0), fluxs=np.arange(2.0), freqs=np.arange(2.0)
-            ),
+            NativePoints(dev_values=np.arange(2.0), freqs=np.arange(2.0)),
         )
     else:
         st.reset_points("b")

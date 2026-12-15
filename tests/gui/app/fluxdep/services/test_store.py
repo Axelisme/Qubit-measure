@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from zcu_tools.analysis.fluxdep.models import PointsData
+from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.spectrum import SpectrumData
-from zcu_tools.gui.app.fluxdep.services.alignment import PointsService
+from zcu_tools.gui.app.fluxdep.services.alignment import AlignmentService, PointsService
 from zcu_tools.gui.app.fluxdep.services.store import SelectionService, SpectrumStore
 from zcu_tools.gui.app.fluxdep.state import (
     SELECTION_VERSION_KEY,
@@ -16,9 +16,9 @@ from zcu_tools.gui.app.fluxdep.state import (
 from zcu_tools.gui.expected_error import InvalidInputError
 
 
-def _empty_points() -> PointsData:
+def _empty_points() -> NativePoints:
     e = np.empty(0, dtype=np.float64)
-    return PointsData(dev_values=e.copy(), fluxs=e.copy(), freqs=e.copy())
+    return NativePoints(dev_values=e.copy(), freqs=e.copy())
 
 
 def _entry(name: str) -> SpectrumEntry:
@@ -69,6 +69,8 @@ def test_store_set_active():
 def _with_points(st: FluxDepState, name: str, devs, freqs) -> None:
     st.put_spectrum(_entry(name))
     PointsService(st).set_points(name, np.array(devs), np.array(freqs))
+    if devs:
+        AlignmentService(st).set_alignment(name, 0.0, 1.0)
 
 
 def test_derive_pointcloud_concatenates_in_order():
@@ -79,7 +81,7 @@ def test_derive_pointcloud_concatenates_in_order():
     assert st.spectrums["noise"].points_completed
     sel = SelectionService(st)
     fluxs, freqs = sel.derive_pointcloud()
-    assert fluxs.shape == (3,)
+    np.testing.assert_allclose(fluxs, [0.5, 1.0, 1.5])
     np.testing.assert_allclose(freqs, [5.0, 5.1, 5.2])
 
 

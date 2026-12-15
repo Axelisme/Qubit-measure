@@ -6,10 +6,6 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from zcu_tools.analysis.fluxdep.line_picker import (
-    HALF_FLUX_COLOR,
-    INTEGER_FLUX_COLOR,
-)
 from zcu_tools.analysis.fluxdep.onetone import (
     OneToneInputs,
     OneTonePickState,
@@ -31,25 +27,14 @@ class OneTonePickPlot:
     Does not own analysis state, Qt canvas, presentation, or a pyplot manager.
     """
 
-    def __init__(
-        self,
-        figure: Figure,
-        inputs: OneToneInputs,
-        *,
-        flux_half: float | None = None,
-        flux_int: float | None = None,
-    ) -> None:
+    def __init__(self, figure: Figure, inputs: OneToneInputs) -> None:
         """Build two panels in the supplied empty figure without switching canvas.
 
         inputs provides read-only spectrum and curve preprocessing.
-        Optional finite flux_half/int are native device-position reference lines.
-        ValueError rejects nonfinite reference positions or nonempty figure.
+        No flux reference lines are drawn. ValueError rejects a nonempty figure.
         """
         if figure.axes:
             raise ValueError("one-tone plotting requires an empty figure")
-        for position in (flux_half, flux_int):
-            if position is not None and not np.isfinite(position):
-                raise ValueError("calibration reference positions must be finite")
         self._inputs = inputs
         spectrum = inputs.spectrum
         ax_image = figure.add_subplot(2, 1, 1)
@@ -75,14 +60,6 @@ class OneTonePickPlot:
             axes.minorticks_on()
             axes.grid(True, which="major", alpha=0.35)
             axes.grid(True, which="minor", alpha=0.15)
-            if flux_half is not None:
-                axes.axvline(
-                    flux_half, color=HALF_FLUX_COLOR, linestyle="--", linewidth=1
-                )
-            if flux_int is not None:
-                axes.axvline(
-                    flux_int, color=INTEGER_FLUX_COLOR, linestyle="--", linewidth=1
-                )
         ax_image.set_ylabel("Frequency (GHz)")
         ax_curve.set_ylabel("Normalized amplitude")
         self._scatter_image = ax_image.scatter([], [], color=KEPT_COLOR, s=30, zorder=5)
@@ -107,17 +84,14 @@ class OneTonePickPlot:
 def make_onetone_pick_figure(
     inputs: OneToneInputs,
     state: OneTonePickState,
-    *,
-    flux_half: float | None = None,
-    flux_int: float | None = None,
 ) -> Figure:
     """Return a separate Agg Figure projecting native device/GHz peak selection.
 
-    No pyplot registration, presentation or ownership transfer. Reference line
-    and index validation follows OneTonePickPlot; caller owns figure lifetime.
+    No pyplot registration, presentation or ownership transfer. Invalid peak
+    indices raise ValueError. The caller owns the figure lifetime.
     """
     figure = Figure(figsize=(8, 7))
     FigureCanvasAgg(figure)
-    plot = OneTonePickPlot(figure, inputs, flux_half=flux_half, flux_int=flux_int)
+    plot = OneTonePickPlot(figure, inputs)
     plot.show_state(state)
     return figure

@@ -146,6 +146,34 @@ def test_search_locks_until_every_sampled_spectrum_has_a_published_mask(
     assert named(widget, QToolBar, "fluxdep.show.toolbar").isEnabled()
 
 
+def test_unaligned_points_lock_filter_search_and_show(
+    window, search_database_hdf5, tmp_path
+):
+    view, ctrl = window
+    ctrl.set_selection(np.ones(4, dtype=np.bool_))
+    _record_fit(ctrl, search_database_hdf5)
+    ctrl.set_active_spectrum("b")
+    ctrl.reset_alignment("empty")
+    ctrl.reset_alignment("b")
+    driver = ComponentDriver(view)
+
+    driver.select_tab("Fit")
+    driver.screenshot(tmp_path / "01-fit-locked.png")
+    for stage in ("filter", "search", "show"):
+        assert not driver.observe(object_name=f"fluxdep.fit.stage.{stage}").enabled
+    assert not driver.observe(object_name="fluxdep.filter.edit").enabled
+    assert driver.observe("Align all spectra with points to use Filter.").visible
+
+    driver.select_tab("Spectra")
+    driver.click(object_name="fluxdep.stage.align")
+    driver.screenshot(tmp_path / "02-align-b.png")
+    driver.click("Finish")
+    driver.select_tab("Fit")
+    driver.screenshot(tmp_path / "03-fit-unlocked.png")
+    for stage in ("filter", "search", "show"):
+        assert driver.observe(object_name=f"fluxdep.fit.stage.{stage}").enabled
+
+
 def test_live_filter_draft_locks_search_and_show_until_discard_or_finish(
     panel, search_database_hdf5
 ):

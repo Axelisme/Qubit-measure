@@ -499,9 +499,8 @@ class MainWindow(QMainWindow):
     def _refresh_stage_bar(self) -> None:
         """Mark the active spectrum's stages from State and its live draft.
 
-        Align is done once alignment is published; Sample is locked until
-        then and done once points are also published. A live draft of a stage
-        marks it draft. The current stage is the one whose picker is shown.
+        Align and Sample are both open on load. Each is done once its result
+        is published. A live draft marks its stage as draft. The current stage is the one whose picker is shown.
         Without an active spectrum only the stage bar is hidden; Spectrum and
         Remove stay in the row.
         """
@@ -519,9 +518,9 @@ class MainWindow(QMainWindow):
         self._stage_bar.set_status(
             "sample",
             stage_status(
-                done=entry.aligned and entry.points_completed,
+                done=entry.points_completed,
                 draft=pending == "sample",
-                locked=not entry.aligned,
+                locked=False,
             ),
         )
         self._stage_bar.set_current(self._editor_stage)

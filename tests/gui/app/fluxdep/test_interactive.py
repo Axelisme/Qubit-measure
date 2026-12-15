@@ -41,7 +41,6 @@ def controller():
             points={
                 "dev_values": np.empty(0),
                 "freqs": np.empty(0),
-                "fluxs": np.empty(0),
             },
         )
     )
@@ -588,6 +587,7 @@ def test_twotone_reuse_kind_switch_and_terminal_publication(twotone_controller):
     from zcu_tools.analysis.fluxdep.twotone import analyze_twotone_pick
 
     ctrl = twotone_controller
+    ctrl.reset_alignment("two")
     owner = ctrl.interactive
     line = owner.begin_line_pick("two")
     context = owner.begin_twotone_pick("two")
@@ -614,16 +614,38 @@ def test_twotone_reuse_kind_switch_and_terminal_publication(twotone_controller):
     assert entry.points_completed
     np.testing.assert_array_equal(entry.points["dev_values"], expected.dev_values)
     np.testing.assert_array_equal(entry.points["freqs"], expected.freqs)
-    np.testing.assert_allclose(
-        entry.points["fluxs"],
-        (entry.points["dev_values"] - entry.flux_half) / entry.flux_period + 0.5,
-    )
     assert changes == ["two"]
     assert owner.current_twotone_pick() is None
     with pytest.raises(FailedPreconditionError):
         context.plugin.erase_all.execute(context.session, None)
     with pytest.raises(FailedPreconditionError):
         owner.finish_twotone_pick()
+
+
+def test_twotone_reuses_detection_after_alignment_until_spectrum_is_removed(
+    twotone_hdf5,
+):
+    from zcu_tools.analysis.fluxdep.twotone_detect import twotone_signal
+
+    ctrl = Controller(FluxDepState())
+    owner = ctrl.interactive
+    try:
+        name = ctrl.load_spectrum(twotone_hdf5, "TwoTone", "bias")
+        context = owner.begin_twotone_pick(name)
+        params = context.session.snapshot().params
+        signal = twotone_signal(context.plugin.inputs, params)
+        owner.begin_line_pick(name)
+        ctrl.set_alignment(name, -0.5, 0.5)
+
+        reopened = owner.begin_twotone_pick(name)
+        assert twotone_signal(reopened.plugin.inputs, params) is signal
+
+        ctrl.remove_spectrum(name)
+        assert ctrl.load_spectrum(twotone_hdf5, "TwoTone", "bias") == name
+        fresh = owner.begin_twotone_pick(name)
+        assert twotone_signal(fresh.plugin.inputs, params) is not signal
+    finally:
+        owner.dispose()
 
 
 def test_invalid_twotone_finish_keeps_context_editable(twotone_controller):
@@ -651,7 +673,7 @@ def test_line_begin_closes_previous_twotone_input(twotone_controller):
         old.plugin.erase_all.execute(old.session, None)
 
 
-@pytest.mark.parametrize("condition", ["missing", "unaligned", "type", "disposed"])
+@pytest.mark.parametrize("condition", ["missing", "type", "disposed"])
 def test_twotone_begin_prerequisites(twotone_controller, condition):
     ctrl = twotone_controller
     name = "two"
@@ -659,8 +681,6 @@ def test_twotone_begin_prerequisites(twotone_controller, condition):
     if condition == "missing":
         name = "missing"
         error = InvalidInputError
-    elif condition == "unaligned":
-        ctrl.reset_alignment(name)
     elif condition == "type":
         entry = ctrl.state.get_spectrum(name)
         ctrl.remove_spectrum(name)
@@ -730,6 +750,7 @@ def test_twotone_publication_failure_does_not_reopen_input(twotone_controller):
 
 def test_onetone_reuse_kind_switch_and_terminal_publication(onetone_controller):
     ctrl = onetone_controller
+    ctrl.reset_alignment("one")
     owner = ctrl.interactive
     line = owner.begin_line_pick("one")
     context = owner.begin_onetone_pick("one")
@@ -757,10 +778,6 @@ def test_onetone_reuse_kind_switch_and_terminal_publication(onetone_controller):
     assert entry.points_completed
     np.testing.assert_array_equal(
         entry.points["dev_values"], np.sort(expected.dev_values)
-    )
-    np.testing.assert_allclose(
-        entry.points["fluxs"],
-        (entry.points["dev_values"] - entry.flux_half) / entry.flux_period + 0.5,
     )
     np.testing.assert_array_equal(
         entry.points["freqs"], expected.freqs[np.argsort(expected.dev_values)]
@@ -803,7 +820,7 @@ def test_line_begin_closes_previous_onetone_input(onetone_controller):
     assert not onetone_controller.state.spectrums["one"].points_completed
 
 
-@pytest.mark.parametrize("condition", ["missing", "unaligned", "type", "disposed"])
+@pytest.mark.parametrize("condition", ["missing", "type", "disposed"])
 def test_onetone_begin_prerequisites(onetone_controller, condition):
     ctrl = onetone_controller
     name = "one"
@@ -811,8 +828,6 @@ def test_onetone_begin_prerequisites(onetone_controller, condition):
     if condition == "missing":
         name = "missing"
         error = InvalidInputError
-    elif condition == "unaligned":
-        ctrl.reset_alignment(name)
     elif condition == "type":
         entry = ctrl.state.get_spectrum(name)
         ctrl.remove_spectrum(name)

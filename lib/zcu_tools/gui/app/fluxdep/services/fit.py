@@ -46,6 +46,7 @@ from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputEr
 from zcu_tools.progress_bar import BaseProgressBar, use_pbar_factory
 
 from ..database import read_fluxdep_database_info
+from .store import SelectionService
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +80,7 @@ class FitService:
 
     def __init__(self, state: FluxDepState) -> None:
         self._state = state
+        self._selection = SelectionService(state)
         self._export_planner: core.ExportPlanner | None = None
         self._flux_context_provider: core.ComponentFluxProvider | None = None
 
@@ -140,19 +142,10 @@ class FitService:
         Concatenates every spectrum's selected points (insertion order), then
         applies the per-spectrum Filter masks projected in the same order.
         With no mask set, every point is included. Republished points are
-        all-selected without changing any other spectrum's exclusions.
+        all-selected without changing any other spectrum's exclusions. Raise
+        FailedPreconditionError (spectrum_not_aligned) if points lack alignment.
         """
-        flux_parts: list[NDArray[np.float64]] = []
-        freq_parts: list[NDArray[np.float64]] = []
-        for entry in self._state.spectrums.values():
-            flux_parts.append(np.asarray(entry.points["fluxs"], dtype=np.float64))
-            freq_parts.append(np.asarray(entry.points["freqs"], dtype=np.float64))
-        if flux_parts:
-            fluxs = np.concatenate(flux_parts)
-            freqs = np.concatenate(freq_parts)
-        else:
-            fluxs = np.empty(0, dtype=np.float64)
-            freqs = np.empty(0, dtype=np.float64)
+        fluxs, freqs = self._selection.derive_pointcloud()
 
         mask = self._state.selection_mask()
         if mask is None:
@@ -167,7 +160,8 @@ class FitService:
         Rejects foreign threads, missing database path and empty selected cloud.
         Kernel validation of bounds, transitions and database contents happens
         during compute_search.
-        FailedPreconditionError reasons are no_search_db or no_selected_points.
+        FailedPreconditionError reasons are no_search_db, spectrum_not_aligned
+        or no_selected_points.
         Foreign threads raise RuntimeError.
         """
         self._state.assert_owner_thread()
