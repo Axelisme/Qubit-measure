@@ -334,9 +334,9 @@
 - 2026-11-20 [RB 每個 depth 的誤差棒](2026-11-20-rb-errorbars.md)：圖上診斷。裁定用 seed 間標準差看序列的分散，不另畫 shot noise 參考線；同次合併 RB 與 IRB 的數值工具。
 - 2026-11-21 [Herald 後的等待由 readout 的 post_delay 擁有](2026-11-21-herald-wait-readout-post-delay.md)：欄位歸屬。Herald 和終端讀出共用 `post_delay`，不另加欄位；這次只補指南，用名目 Xπ 查等待不足；[表單給初值](2026-11-21-mux-readout-post-delay-seed.md)是後續裁決。
 - 2026-11-21 [Mux readout 的 post_delay 從五個光子衰減時間起步](2026-11-21-mux-readout-post-delay-seed.md)：表單初值。啟用 ring-up 推導的 Mux 表單在 Open／Reset 以 `5 / (2π · κ)` 給出五個光子衰減時間，κ 取最窄的半高全寬（MHz）。
-- 2026-11-21 [讀出鏈的 pulse 長度與間隔](2026-11-21-chain-readout-spacing.md)：讀出時序。九個 chain 實驗在 pulse 結束後只等 `post_delay`，不另等 ADC 關窗；只有 `chain_length` 的長度公式[改為固定長度差](2026-11-21-chain-length-fixed-margin.md)。
+- 2026-11-21 [讀出鏈的 pulse 長度與間隔](2026-11-21-chain-readout-spacing.md)：步間等待。九個 chain 實驗在 pulse 結束後只等 `post_delay`，不另等 ADC 關窗；只有 `chain_length` 的長度公式[改為固定長度差](2026-11-21-chain-length-fixed-margin.md)。
 - 2026-11-21 [Chain length 掃描固定 pulse 與 ADC window 的長度差](2026-11-21-chain-length-fixed-margin.md)：讀出時序。每點 pulse 和 ADC window 同增同減，用模組長度差作可編輯初值，移除唯讀的飛行時間欄位。
-- 2026-11-21 [Rπ length 沿用讀出模組的長度差](2026-11-21-rpi-length-fixed-margin.md)：讀出時序。交替讀出和 π 脈衝的 Rπ 掃描[沿用 chain length 的差值](2026-11-21-chain-length-fixed-margin.md)，保留原序列和結果形狀。
+- 2026-11-21 [Rπ length 沿用讀出模組的長度差](2026-11-21-rpi-length-fixed-margin.md)：讀出時序。交替讀出和 π 脈衝的 Rπ 掃描以讀出模組的長度差當初值，[用與 chain length 相同的規則](2026-11-21-chain-length-fixed-margin.md)，保留原序列和結果形狀。
 - 2026-11-21 [讀出範本在 ADC 窗口前後各留 0.015 µs](2026-11-21-readout-template-window-margin.md)：預設時序。範本在 ADC 窗口兩端各留 0.015 µs；DPM 寫回和普通 one-tone 的窗口初值引用總長度差 0.03 µs。
 - 2026-11-23 [MIST single trace 保留平均 IQ 的位移大小](2026-11-23-mist-single-trace-observable.md)：讀圖語意。Live 與預設 Analyze 畫平均 IQ 到掃描開頭 5% 各點複數均值的距離；同日[改用同批 IQ 矩估算距離的誤差棒](2026-11-23-mist-trace-propagated-sem.md)。
 - 2026-11-24 [CZ 最佳化只搜尋等長的 arb 脈衝](2026-11-24-cz-optimize-search-space.md)：搜尋空間。第 0 次評估照播原脈衝，候選只搜尋與起點等長的 arb，另調共同倍率和兩個 local Z；[候選後改用傅立葉權重表示](2026-11-25-cz-optimize-fourier-basis.md)。
