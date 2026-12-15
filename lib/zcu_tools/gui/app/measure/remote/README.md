@@ -189,10 +189,32 @@ consumes the question or records an accepted answer.
 Status retains `last_exchange` with the latest question envelope, accepted
 answer fields or null, and waiting/submitted/answered/cancelled state. Host
 acknowledgement proves answer validation and delivery, not run completion.
-Ask and Answer retain one worker and RUN lease through terminal owner
-delivery; RPC/UI code never executes the author. Committed records project their
+Ask retains the original worker and the `workflow` lease until terminal owner
+delivery. The owner handles Answer and signals that worker; RPC/UI code never
+executes the author. Committed records project their
 directory, UTC commit time, read-order revisions, qualified model name and
 actual operation-attempt facts alongside the encoded authored record.
+
+## Operation lifecycle
+
+`operation.active` returns `{operations: [{op, tab, kind, by, doing, elapsed_s}]}`
+from the GUI's live handle registry. The [method entry](method_entries/operation.py)
+marks the RPC internal, so MCP does not expose it through `rpc_call`. Agents read
+[MCP `status().running`](../../../../mcp/measure/README.md#runtime-與回覆) instead.
+`tab` is the owning experiment or workflow
+tab, or null when there is no owning tab, as with startup, device or SoC work.
+`kind` is `run`, `analyze`, `workflow`, `startup`, `device` or `soc`. `by` is the captured origin (`user`, `agent` or
+`system`). `doing` is display text, not a field to parse. `elapsed_s` is the age
+in seconds since the handle opened. Pass the GUI-local integer `op` as
+`operation_id` to `operation.await` or `operation.cancel`. Cancelling a live
+handle with no hook fails with `not_cancellable`.
+
+`operation.await` distinguishes `reason="timeout"` (work continues) from
+`reason="completed"` (terminal status and, for failure, the owner's error).
+A cancelled outcome can carry Stop feedback in the same reply, not in a separate
+EventBus message. The handle channel assumes one consumer. Concurrent waits can
+time out independently; a later wait on a retained terminal handle can read the
+settled outcome. Do not rely on feedback replay to concurrent waiters.
 
 ## Run scope control
 
@@ -215,15 +237,20 @@ is not an atomic cross-process observation.
 or an accepted selector cancel during this Run, including descendant cancellation.
 Core-owned stops do not set it. The flag survives core failure and does not
 classify data completeness. New Run and result replacement reset it to false.
-Run metadata uses `stopped` if the flag is set when the worker reads it after core return; a later accepted Stop changes `stop_requested` but does not rewrite completion.
-Recipe RunResult reads stop_requested, not operation terminal status or cancel ack.
-`operation.await` reports `finished` only after the core returns, publication succeeds, and any required ledger append succeeds, regardless of Stop scope. See [the Run outcome rule in ADR-0066](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動).
-Core errors fail the operation and remain visible also after Stop. A failed Run still exposes this Run's `source_operation_id` and `stop_requested` in the tab result state; these fields do not prove a record exists.
-Wire version 134 introduced `stop_requested`.
-`operation.await` distinguishes `reason="timeout"` (work continues) from `reason="completed"` (terminal status and, for failure, the owner's error); a cancelled outcome can carry Stop feedback in the same reply, not in a separate EventBus message. The handle channel assumes one consumer. Concurrent waits can time out independently; a later wait on a retained terminal handle can read the settled outcome. Do not rely on feedback replay to concurrent waiters.
+The Run worker samples the flag after core return for persisted `completion`;
+see [Run evidence](../services/README.md#run-證據) for the difference from the live
+flag. Recipe RunResult reads `stop_requested`, not operation terminal status or
+cancel ack. Wire version 134 introduced `stop_requested`.
 
-Analyze returns publish results. Any analyze exception settles operation.await
-as failed with the original error message, regardless of exception type.
+Stop scope does not decide the [Run outcome](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動).
+If final drawing, output planning or the acquired ledger write fails and the
+result publishes, `operation.await` returns `failed` with the same first-cause
+message and Save guidance as the GUI. A core or publication failure produces no
+new result. The tab still reports this Run's `source_operation_id` and
+`stop_requested`. Read `tab.snapshot.result_state.available` to check for data.
+
+Analyze exceptions settle as failed with `repr(error)` via
+`OperationOutcome.from_exception`, regardless of exception type.
 Recipe raises the operation error to its author, just as it does for Run.
 Root cancellation uses ScriptCancelled after drain and does not overwrite genuine errors.
 
@@ -308,8 +335,12 @@ window returns `precondition_failed`. No automatic retry. See ADR-0068 and ADR-0
 
 ## Shutdown receipt
 
-`app.shutdown` checks idle, unsaved-data policy and view availability before
-acceptance. Shared dispatch binds its owner-thread close continuation to the
+In the same owner dispatch that accepts the request, `app.shutdown` returns
+`busy` if any handle in [the live registry](#operation-lifecycle) is active.
+`tab.close` checks only handles belonging to that tab. After the busy check,
+closing checks for unsaved `run/measurement_data` on the target tab or, for
+shutdown, across experiment tabs. `discard_unsaved` bypasses that data check,
+not `busy`. `app.shutdown` also requires a view before acceptance. Shared dispatch binds its owner-thread close continuation to the
 reply's terminal send. A blocked writer does not start shutdown. A complete
 success frame sent to the OS allows close; this is not a peer acknowledgement.
 Send, disconnect and enqueue failure also allow the accepted shutdown to close,
@@ -335,6 +366,8 @@ and uses `data.h5` metadata for identity and start time. It advances
 `GUI_VERSION` to 181.
 Wire version 149 adds the [draft RPCs](#草稿讀寫) and advances `GUI_VERSION` to 182.
 Wire version 152 adds writeback drafts and uses Spec-path ops for [writeback edits](#captured-writeback). It advances `GUI_VERSION` to 185.
+Wire version 154 exposes all live handles and their display metadata in
+[`operation.active`](#operation-lifecycle). It advances `GUI_VERSION` to 187.
 MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 

@@ -3,7 +3,7 @@ date: 2026-10-15
 status: superseded
 superseded_by: docs/discussions/2026-10-16-ftf-simulation-speedup.md
 related:
-  - docs/adr/draft/simulation-environments.md
+  - docs/adr/0078-evolution-module-boundary.md
   - docs/discussions/2026-10-13-simulation-environment-ftf-preset.md
 basis:
   - "repo@57f3370d3e24301b7554bf90ef8180f20c9c6b23，文件整理時HEAD；研究來源與既有未提交文件不在此commit內"
@@ -15,7 +15,7 @@ basis:
 
 ## 結論
 
-2026-10-15，使用者選擇離線預建傳播子檔案，模擬時載入及插值。一輪使用中的 simulation YAML 通常不改，可跨掃描攤建庫成本。當時有 CPU 建表與插值原型，正式載入未驗證；GPU 平行建庫仍是提案。10-16，使用者指出 FTF 一定有耗散，除非找到支援耗散的算法，否則可以刪離線 U 表。使用者後來同意移除離線 U 表及 exact density record；[FTF 模擬加速的 runtime 路線](2026-10-16-ftf-simulation-speedup.md)用按需建立、含耗散的常數 flux 傳播子處理平頂段：當時採 flux 值量化與 secular 解析演化，gate 段改用 runtime 分段快取。刪除排在原模擬環境工作收票之後，模擬環境 ADR 也要同步更新；表的依賴與失效規則由它決定，不由這篇原型紀錄另訂。當時的重算式重播方向後續也變更，見[模擬環境草稿〈分段引擎與 debug capture〉](../adr/draft/simulation-environments.md#分段引擎與-debug-capture)。
+2026-10-15，使用者選擇離線預建傳播子檔案，模擬時載入及插值。一輪使用中的 simulation YAML 通常不改，可跨掃描攤建庫成本。當時有 CPU 建表與插值原型，正式載入未驗證；GPU 平行建庫仍是提案。10-16，使用者指出 FTF 一定有耗散，除非找到支援耗散的算法，否則可以刪離線 U 表。使用者後來同意移除離線 U 表及 exact density record；[FTF 模擬加速的 runtime 路線](2026-10-16-ftf-simulation-speedup.md)用按需建立、含耗散的常數 flux 傳播子處理平頂段：當時採 flux 值量化與 secular 解析演化，gate 段改用 runtime 分段快取。刪除排在原模擬環境工作收票之後，模擬環境 ADR 也要同步更新；表的依賴與失效規則由它決定，不由這篇原型紀錄另訂。當時的重算式重播方向後續也變更，見[ADR-0097〈Debug 接線〉](../adr/0097-simulation-environment.md#debug-接線)。
 
 ## 當時如何分段與重用
 

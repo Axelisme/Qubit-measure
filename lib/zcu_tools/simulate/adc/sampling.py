@@ -87,7 +87,7 @@ class ADC(ConditionalReadout):
         states = rng.choice(len(populations.values), size=shots, p=populations.values)
         if grids and pulses and np.any(self.model.rates_per_ns):
             observer = IntegratedPaths(self.model, pulses, grids, self.rtol, self.atol)
-            paths = JumpPaths(
+            paths = JumpPaths.draw(
                 states, observer.start, observer.end, self.model.rates_per_ns, rng
             )
             return tuple(

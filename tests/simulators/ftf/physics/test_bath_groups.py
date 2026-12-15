@@ -246,7 +246,9 @@ def test_ftf_full_and_secular_baths_evolve_the_same_density(
     np.testing.assert_allclose(secular, explicit, rtol=0, atol=2e-7)
 
 
-@pytest.mark.parametrize("family", ["dop853", "flux_dop853", "shaped_sambe"])
+@pytest.mark.parametrize(
+    "family", ["dop853", "flux_dop853", "shaped_sambe", "multitone_gate"]
+)
 def test_ftf_builder_groups_transfer_coherence_during_a_drive(
     synthetic_bath: ftf.JointModel,
     resonators: tuple[ftf.Resonator, ftf.Resonator],
@@ -265,7 +267,7 @@ def test_ftf_builder_groups_transfer_coherence_during_a_drive(
         duration,
         np.array([0.4]),
         np.array([0.3]),
-        np.array([0.0002 if family == "shaped_sambe" else 0.02]),
+        np.array([0.0002 if family in ("shaped_sambe", "multitone_gate") else 0.02]),
         (envelope,),
         np.zeros(1, dtype=int),
         np.ones(1, dtype=bool),
@@ -279,6 +281,11 @@ def test_ftf_builder_groups_transfer_coherence_during_a_drive(
         start_ns=np.zeros(1),
         initial_densities=initial[None, :, :],
     )
+    if family == "multitone_gate":
+        timeline = replace(
+            timeline,
+            tracks=(track, replace(track, frequency_ghz=np.array([0.63]))),
+        )
     if family == "flux_dop853":
         waveform = evolution.FluxWaveform(
             np.array([0, 3]),
@@ -294,7 +301,7 @@ def test_ftf_builder_groups_transfer_coherence_during_a_drive(
         closing(evolution.Engine(1, backend="cpu")) as engine,
     ):
         assert source.model(_DC).coherence_groups
-        budget = 1e-3 if family == "shaped_sambe" else 1e-5
+        budget = 1e-3 if family in ("shaped_sambe", "multitone_gate") else 1e-5
         result = routing.evolve(
             engine, source, (timeline,), budget=budget, families=(family,)
         )

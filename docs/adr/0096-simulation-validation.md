@@ -28,7 +28,7 @@ status: accepted
 
 Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物理條件相同、只差實驗名的列只留一列；缺少主要成本或優勢場景就補列，不覆寫舊 pin 或基線。舊列留在 index 供顯式選取，不列入預設。遷移批用同一庫做前後對照。只有遷移批與整項工作收尾才跑整庫，不當每次改動的回歸。[Pareto 資料](../../tools/data/family_pareto/README.md)列出預設選集、優勢列和歷史列。
 
-完整 Run 在開工用來定位主要成本、核對特徵場景覆蓋，收尾再用來驗證整體成本。兩個時機內可為了做配對或估噪音重跑，見[維護流程的收尾確認](../../lib/zcu_tools/simulate/maintenance.md#5-確認)。迭代時回到可單獨改變輸入的特徵場景。整體速度與 [ADR-0086](0086-simulator-charter.md)〈成本關與數值精度〉的速度成本仍量完整 Run。
+完整 Run 在開工用來定位主要成本、核對特徵場景覆蓋，收尾再用來驗證整體成本。兩個時機內可為了做配對或估噪音重跑，見[維護流程的收尾確認](../../lib/zcu_tools/simulate/maintenance.md#5-確認)。迭代時回到可單獨改變輸入的特徵場景。整體速度與 [ADR-0086〈成本關與數值精度〉](0086-simulator-charter.md#成本關與數值精度)的速度成本仍量完整 Run。
 
 **依據。** 使用者 2026-11-14 裁定約化覆蓋，不堆疊個別實驗場景；[同日的 RB 場景取捨](../discussions/2026-11-14-random-gate-sequence-workloads.md)說明隨機相位的理由。使用者2026-11-12 至 11-15 裁定[固定場景不依賴作者可改的設定](../discussions/2026-11-14-lab-dependency-boundary.md)。2026-12-07 裁定共用特徵場景庫及完整 Run 的量測時機。直接以物理量宣告，避免比較隨實驗編譯結果漂移，也不用每次等完整 Run。
 
@@ -44,7 +44,7 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 **規則。** 比較算法時，固定 history 或 family 只為控制變因；舊路徑不是物理真值。用同模型的完整 Hamiltonian 獨立參考解，或有誤差界的替代解。完整序列的最終 density 與逐讀出 population 對參考解的最大絕對差都在 `1e-2` 內時，視為一樣準，選快的。只有為守[速度目標](#模擬器速度目標)無法避免時，才接受超過 `1e-2`，並記下誤差；任一差達 `1e-1` 不採用。
 
-各候選共用環境設定的同一個場景預算。用固定預算找划算的控制形狀、掃描點數、時長及初態，不為算法改預算。保留原已用 `2e-3` 的 guard 和驗收、[family 門檻](#family-去留合格只比耗時)、strict xfail 及逐段預算，不把 `2e-3` 套給所有 runtime guard。[FTF 子空間約化](../discussions/2026-11-18-ftf-subspace-reduction.md)記長 RB 按 gate 數放寬預算的適用範圍。採近似前先量物理影響，影響小且加速大才採用，記下取捨。放寬精度換速度，交 designer 逐案裁定，task 不自行決定。放寬 guard 或驗收門檻時，提交耗時、誤差及受影響實驗。新機制或新算法按 [ADR-0086](0086-simulator-charter.md)〈變更流程與先例〉辦理。驗收門檻與 [Evolution runtime guard](0078-evolution-module-boundary.md#前置條件guard-與數值失敗)不是同一個判定。
+各候選共用環境設定的同一個場景預算。用固定預算找划算的控制形狀、掃描點數、時長及初態，不為算法改預算。保留原已用 `2e-3` 的 guard 和驗收、[family 門檻](#family-去留合格只比耗時)、strict xfail 及逐段預算，不把 `2e-3` 套給所有 runtime guard。[FTF 子空間約化](../discussions/2026-11-18-ftf-subspace-reduction.md)記長 RB 按 gate 數放寬預算的適用範圍。採近似前先量物理影響，影響小且加速大才採用，記下取捨。放寬精度換速度，交 designer 逐案裁定，task 不自行決定。放寬 guard 或驗收門檻時，提交耗時、誤差及受影響實驗。新機制或新算法按 [ADR-0086〈變更流程與先例〉](0086-simulator-charter.md#變更流程與先例)辦理。驗收門檻與 [Evolution runtime guard](0078-evolution-module-boundary.md#前置條件guard-與數值失敗)不是同一個判定。
 
 **依據。** 使用者 2026-11-12 裁定用獨立物理參考，避免每次以前一版當真值而累積誤差。2026-11-18 裁定預算固定再找適合場景，見[當時的子空間約化比較](../discussions/2026-11-18-ftf-subspace-reduction.md)；12-03 再確認這項規則。使用者 2026-11-22 裁定[速度、誤差目標與底線](../discussions/2026-11-22-simulator-speed-first-verification.md)，2026-11-24、11-26 核准逐案衡量精度取捨。
 
@@ -62,6 +62,6 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 **規則。** 對外契約與 guard 不變的純效能替換，只比較受影響的場景，不以全庫獨立精度證明卡住交付。只改 host 時用同 seed 比逐位結果；改數值路徑時用同 seed 的縮樣前後對照，最大差在 `1e-2` 內可交付。可低成本取得獨立參考就先驗；否則記下未獨立驗證的範圍，交付後補。正式補驗不把遷移差當成獨立誤差。獨立解太貴可用收斂外推或較小的同型問題估計，記明假設、覆蓋及不確定度。驗證時間以不超過優化省下的時間為目標。補驗超標就修正，或按[精度原則](#歷史控制與精度驗收)裁定時間例外。
 
-既有 guard 和合法 density 條件不放寬。影響實機路徑、存檔格式或使用者看得到的結果時，先驗受影響的契約再落地。縮樣遷移對照不能代替這項驗證。對新物理、支援範圍或放寬驗收，見 [ADR-0086](0086-simulator-charter.md)〈變更流程與先例〉。FTF projective 先交付 chain 是使用者的個案例外，不把其尚未驗的 compact 統計與 raw 分類當成已驗。見 [Projective 遷移的比較與缺口](../discussions/2026-11-22-ftf-projective-markov.md)。
+既有 guard 和合法 density 條件不放寬。影響實機路徑、存檔格式或使用者看得到的結果時，先驗受影響的契約再落地。縮樣遷移對照不能代替這項驗證。對新物理、支援範圍或放寬驗收，見 [ADR-0086〈變更流程與先例〉](0086-simulator-charter.md#變更流程與先例)。FTF projective 先交付 chain 是使用者的個案例外，不把其尚未驗的 compact 統計與 raw 分類當成已驗。見 [Projective 遷移的比較與缺口](../discussions/2026-11-22-ftf-projective-markov.md)。
 
 **依據。** 使用者 2026-11-22 裁定[先做便宜的前後對照，再補獨立參考](../discussions/2026-11-22-simulator-speed-first-verification.md)。已知失準時的收窄 guard 見 [ADR-0078〈演化改動的准入〉](0078-evolution-module-boundary.md#演化改動的准入)，不能把補驗規則當成放行已知失準的理由。

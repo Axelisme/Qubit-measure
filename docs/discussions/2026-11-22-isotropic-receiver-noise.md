@@ -3,7 +3,7 @@ date: 2026-11-22
 status: active
 superseded_by: null
 related:
-  - ../adr/draft/simulation-environments.md
+  - ../adr/0094-simulation-readout.md
   - ../../zcu_lab/simulation_envs/FTF/field-guide.md
 basis:
   main_base: 4b834a7c46f2050a57adeb02981c27cb4f1bbf83
@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-22，使用者決定模型 YAML 的每個 receiver 只填一個白雜訊 PSD，使 I 與 Q 獨立、變異數相同。既有樣板只保留原來相等的對角值；舊矩陣在載入時報出欄位路徑，不自動轉換。[模擬環境草稿〈等向接收雜訊〉](../adr/draft/simulation-environments.md)記取捨，[FTF 欄位指南的 ADC 段](../../zcu_lab/simulation_envs/FTF/field-guide.md#adc)列出純量 PSD 的取樣公式；[工作副本指南](../../zcu_lab/simulation_envs/FTF/README.md#工作副本與調參)說明現行遷移與重新校準。
+2026-11-22，使用者決定模型 YAML 的每個 receiver 只填一個白雜訊 PSD，使 I 與 Q 獨立、變異數相同。既有樣板只保留原來相等的對角值；舊矩陣在載入時報出欄位路徑，不自動轉換。[ADR-0094](../adr/0094-simulation-readout.md) 的〈固定訊號契約與重現〉記現行模型界線，[FTF 欄位指南的 ADC 段](../../zcu_lab/simulation_envs/FTF/field-guide.md#adc)列出純量 PSD 的取樣公式；[工作副本指南](../../zcu_lab/simulation_envs/FTF/README.md#工作副本與調參)說明現行遷移與重新校準。
 
 ## 從 GE 擬合查到舊設定
 

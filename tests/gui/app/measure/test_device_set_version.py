@@ -53,6 +53,18 @@ def test_removing_a_device_bumps_set_version():
     assert st.version.get(DEVICE_SET_VERSION_KEY) == before + 1
 
 
+def test_removing_a_device_keeps_versions_for_names_with_the_same_prefix():
+    st = _make_state()
+    for name in ("flux", "flux2", "flux:spare"):
+        st.put_device(_dev(name))
+
+    st.remove_device("flux")
+
+    assert st.version.get("device:flux") == 0
+    assert st.version.get("device:flux2") == 1
+    assert st.version.get("device:flux:spare") == 1
+
+
 def test_status_transition_does_not_bump_set_version():
     """Re-putting / status-editing an existing member leaves the set unchanged."""
     st = _make_state()

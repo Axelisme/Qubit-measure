@@ -58,7 +58,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **規則。** 各 kernel 持有自己的算法，共用數值放在單一 owner，不借另一個 kernel class 的方法。環境提供 `SecularModel` 的能量基底、方向率、純退相干與共同浴群組，不直接呼叫 bath owner。缺必要的模型資料就拒絕，不從完整跳躍矩陣反推 secular 結構。`simulate.evolution.kernels._secular` 的 `SecularBathMap` 為已遷移的 kernel 與 guard 提供共用布居與相干數值；同浴近頻躍遷的分組不改布居率，但保留逐線分跳會丟失的相干轉移。各族現行取浴方式見 [Kernel 的算法 owner](../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)；[剩餘遷移草稿](draft/evolution-routing-and-bath.md#共用-bath-owner)說明留用 family 的遷移原則，不列族別進度。獨立參考解從數值模型重建共同跳躍，不呼叫 runtime bath owner；ADC 讀出仍用總率。
 
-`ModelSource` 也可提供完整 collapse operators。支援這項輸入的求解器在求解座標對每個矩陣整體計算 dissipator，不能拆成方向率。完整矩陣只由固定磁通、沒有 flux waveform 的 CPU `dop853` 消費。固定的是背景 Hamiltonian，微波 drive 仍可依時間變化。其他候選的 guard 不放寬，也不因 FTF 或 Fock 的模型組合增加第二套 API。其他共用數值模組見 [Algorithm ownership and reuse](../../lib/zcu_tools/simulate/evolution/README.md#algorithm-ownership-and-reuse)。共用數值不新增 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)的依賴方向。C8、C9、C12 管跨 package 方向與環，公開入口仍由介面與 caller review 維持。
+`ModelSource` 也可提供完整 collapse operators。支援這項輸入的求解器在求解座標對每個矩陣整體計算 dissipator，不能拆成方向率。完整矩陣只由固定磁通、沒有 flux waveform 的 CPU `dop853` 消費。固定的是背景 Hamiltonian，微波 drive 仍可依時間變化。其他候選的 guard 不放寬，也不因 FTF 或 Fock 的模型組合增加第二套 API。其他共用數值模組見 [Algorithm ownership and reuse](../../lib/zcu_tools/simulate/evolution/README.md#algorithm-ownership-and-reuse)。共用數值不新增跨 package 依賴，見 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)。公開入口仍由介面與 caller review 維持。
 
 **依據。** 使用者 2026-10-16 裁定模型提供 secular 形式，10-18 裁定算法內聚，11-22 裁定[完整 collapse operators](../discussions/2026-11-23-evolution-full-collapse-operators.md)，11-30、12-06 裁定[共同浴相干轉移與分批遷移](../discussions/2026-12-06-secular-coherence-transfer.md)。
 
@@ -68,7 +68,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 <a id="確定性數值可在同一次-acquire-內跨點共用"></a>
 
-同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。共用資料由數值 owner 管理，容量有上限，到 acquire 結束退役，不共用抽樣結果、RNG 或 noise。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097](0097-simulation-environment.md)〈每輪輸入〉；模組的重建與退役方式見 [FTF 整份 preparation 重建](../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)及 [single 保留損耗無關結構](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)。
+同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。共用資料由數值 owner 管理，容量有上限，不晚於 acquire 結束退役，不共用抽樣結果、RNG 或 noise。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)；模組的重建與退役方式見 [FTF 整份 preparation 重建](../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)及 [single 保留損耗無關結構](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)。
 
 **依據。** 使用者 2026-10-27 裁定支援損耗漂移並移除用不到的快取；FTF 的重建策略為同日 advisor 代裁，使用者未覆核（Git `257e8cc3a`）。使用者 2026-11-23 裁定暫存單次 preparation 的探針證明，2026-12-15 裁定確定性共用不限 ADC。
 
@@ -80,7 +80,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **規則。** 模擬器的數值算法和執行機制不依賴單一 OS 的設定，支援 Windows、Linux，不包含 macOS。Evolution 的 GPU 是 `dop853` 的可選執行裝置，不是新 family。自動模式按成本選 CPU 或 OpenCL；無可用裝置或套件時，沿用 CPU 路徑且結果逐位不變。明示 GPU 但不可用，或 GPU 執行中出錯時，直接報錯。裝置偵測、固定 CPU 比對與安裝見 [GPU backend](../../lib/zcu_tools/simulate/evolution/README.md#gpu-backend)。
 
-Engine 在規劃批次、WorkPlan 與播放的合作式檢查點讀呼叫端的唯讀取消查詢，取消回報 `simulate.boundary.Cancelled`。具體放點見 [Evolution 的取消行為](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)。整次取數的停止目標由 [ADR-0097](0097-simulation-environment.md)〈FTF Stop 用合作式檢查點，設計上 5 秒內〉定義，不是 Engine 的延遲上限。
+Engine 在規劃批次、WorkPlan 與播放的合作式檢查點讀呼叫端的唯讀取消查詢，取消回報 `simulate.boundary.Cancelled`。具體放點見 [Evolution 的取消行為](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)。整次取數的停止目標由 [ADR-0097〈FTF Stop 用合作式檢查點，設計上 5 秒內〉](0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)定義，不是 Engine 的延遲上限。
 
 **依據。** 使用者 2026-11-18 裁定[平台、可選 GPU 與執行裝置](../discussions/2026-11-18-ftf-gpu-dop853-backend.md)。使用者 2026-11-21 裁定[合作式 Stop](../discussions/2026-11-21-ftf-stop-checkpoints.md)；Engine 放點由 designer 代裁，使用者未覆核。
 
@@ -88,7 +88,7 @@ Engine 在規劃批次、WorkPlan 與播放的合作式檢查點讀呼叫端的�
 
 ## 演化改動的准入
 
-**規則。** 新物理機制、改變支援範圍或放寬驗收，依 [ADR-0086](0086-simulator-charter.md)〈變更流程與先例〉裁定。提議刪掉或收窄快速算法時，先交代誤差或變慢的原因及能否修。已知失準先試修；修不好的範圍才永久收窄 guard。修法時程不明時可先收窄，修好再放回；不要為了保留速度放過已知失準的輸入。對外契約與 guard 不變的純效能替換，不把全域獨立精度驗證當成前置關卡。按 [ADR-0096〈先求效率，正確性事後補〉](0096-simulation-validation.md#先求效率正確性事後補)做對照、記下未驗範圍並補驗。這是變更流程，不是 runtime 的分支。
+**規則。** 新物理機制、改變支援範圍或放寬驗收，依 [ADR-0086〈變更流程與先例〉](0086-simulator-charter.md#變更流程與先例)裁定。提議刪掉或收窄快速算法時，先交代誤差或變慢的原因及能否修。已知失準先試修；修不好的範圍才永久收窄 guard。修法時程不明時可先收窄，修好再放回；不要為了保留速度放過已知失準的輸入。對外契約與 guard 不變的純效能替換，不把全域獨立精度驗證當成前置關卡。按 [ADR-0096〈先求效率，正確性事後補〉](0096-simulation-validation.md#先求效率正確性事後補)做對照、記下未驗範圍並補驗。這是變更流程，不是 runtime 的分支。
 
 **依據。** 使用者 2026-11-14 裁定[當時已知失準的過渡個案](../discussions/2026-11-14-sampled-multitone-interim.md)，2026-11-22 裁定[速度優先及獨立補驗](../discussions/2026-11-22-simulator-speed-first-verification.md)。
 
@@ -120,13 +120,13 @@ Engine 在規劃批次、WorkPlan 與播放的合作式檢查點讀呼叫端的�
 <a id="支援範圍不看使用頻率"></a>
 <a id="模擬器裁決是暫時取捨精度逐案裁定"></a>
 
-- 合法參數、頻率與支援範圍見 [ADR-0086](0086-simulator-charter.md)〈支援格與模擬器邊界〉；以新證據變更准入見同篇〈變更流程與先例〉。
+- 合法參數、頻率與支援範圍見 [ADR-0086〈支援格與模擬器邊界〉](0086-simulator-charter.md#支援格與模擬器邊界)；以新證據變更准入見 [ADR-0086〈變更流程與先例〉](0086-simulator-charter.md#變更流程與先例)。
 
 <a id="ftf-stop-用合作式檢查點設計上-5-秒內"></a>
 <a id="模擬器帶通用調試介面"></a>
 <a id="優化優先於周邊約定除錯靠-dump不靠重算"></a>
 
-- FTF Stop、telemetry、capture 與重現所需資料，見 [ADR-0097](0097-simulation-environment.md)〈FTF Stop 用合作式檢查點，設計上 5 秒內〉及〈Debug 接線〉。私人 replay 不構成對外契約，見[移除理由](../discussions/2026-11-18-remove-private-replay.md)。
+- FTF Stop、telemetry、capture 與重現所需資料，見 [ADR-0097〈FTF Stop 用合作式檢查點，設計上 5 秒內〉](0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)及 [ADR-0097〈Debug 接線〉](0097-simulation-environment.md#debug-接線)。私人 replay 不構成對外契約，見[移除理由](../discussions/2026-11-18-remove-private-replay.md)。
 
 <a id="t6-只保留-direct"></a>
 

@@ -11,7 +11,7 @@ description: GUI 操作。透過 measure-gui MCP 連線或啟動 GUI、執行量
 
 ## 1. 核對 GUI 現況
 
-開始或恢復操作時，先讀 `measure-gui` MCP server instructions，再用 `connect()` 連既有 GUI。核對 `connect.status` 的實際 project、context、裝置、控制身份及執行中操作。以 GUI 現況校正任務文件中的上次觀察。
+開始或恢復操作時，先讀 `measure-gui` MCP server instructions，再用 `connect()` 連既有 GUI。核對 `connect.status` 的實際 project、context、裝置、控制身份及執行中操作。`status().running` 列出所有進行中的 GUI 操作，並寫明誰啟動（`by`）、在做什麼（`doing`）、跑了幾秒（`elapsed_s`）。以 GUI 現況校正任務文件中的上次觀察。
 
 只有當次授權涵蓋啟動 GUI 時，才用 `launch="if_missing"` 或 `launch="new"`。連線本身不連硬體，但 startup script 可能連硬體，啟動前審閱選用腳本與授權。需要換 script 或 project_root 時先關舊 GUI，再 launch new；attach 不重跑 startup，也拒絕顯式 script／project_root。選擇預設、可信 `startup(ctx)` 或 clean，以及隔離資料目錄前，讀 [Startup scripts](../../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)。離線 FTF 使用 `zcu_lab/simulation_envs/FTF/startup.py`，先依該環境 README 準備 YAML。Token 視為秘密；認證或 wire 不相容時先解決連線，不送動作。
 
@@ -51,7 +51,7 @@ Point 檔案編輯前確認自己是 holder，再依 [Point 檔案讀寫](../../
 
 ## 4. 處理逾時、斷線與 stale
 
-遇到逾時、斷線、busy、stale 或缺少完成回覆時，先讀 status、相關 snapshot 與確認保存的檔案。Client timeout 不取消操作，不自動重跑 recipe 或 mutation。分辨操作已完成、仍在執行、失敗或狀態未知，再決定後續動作。Operation handle 屬於目前 GUI 連線 generation；execution ID 只屬於目前 MCP server session。GUI 重連後從 status 重新發現 handle，不沿用舊 op。新 MCP session 的舊 execution ID 只作上次觀察的線索。
+遇到逾時、斷線、busy、stale 或缺少完成回覆時，先讀 status、相關 snapshot 與確認保存的檔案。Client timeout 不取消操作，不自動重跑 recipe 或 mutation。Run 回 `failed` 但訊息說資料已保留時，先 Save，不重新量測。分辨操作已完成、仍在執行、失敗或狀態未知，再決定後續動作。Operation handle 屬於目前 GUI 連線 generation；execution ID 只屬於目前 MCP server session。GUI 重連後從 status 重新發現 handle，不沿用舊 op。新 MCP session 的舊 execution ID 只作上次觀察的線索。
 
 Post `result_read` 失敗時，先讀 `tab.snapshot`，比對 `post_analysis_state.source_operation_id` 與回覆的 `recovery.params.operation_id`。不同則回報 superseded，不拿新結果代替舊結果。相同才用 `rpc_call(method=recovery.rpc, params=recovery.params)` 讀回。該 route 也會拒絕比對後發生的 replacement race，不重跑分析修復讀取。
 

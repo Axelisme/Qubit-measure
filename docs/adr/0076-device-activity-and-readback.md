@@ -28,7 +28,7 @@ status: accepted
 
 只有未連線、沒有進行中操作的 `MEMORY_ONLY` 列能改名。同名請求也先驗這些條件，通過後不修改。改名與註冊、寫入 flux frame 用同一名稱限制：拒絕空字串、全空白及含 ASCII `.` 的名字，不自動修剪。點是 component 路徑與攤平欄名的分隔符。改名拒絕撞名；`DeviceManager.register_device` 同名則警告並覆蓋。這不是 GUI Service 接管 live 同名 driver 的許可，該操作仍由 [DeviceService](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉) 拒絕。
 
-改名只改即時列，不改 aliases、已開 tab 的固定輸入或歷史證據。**依據。** 使用者 2026-10-19 裁定只改未連線列，不自動改 alias。名稱限制採用共用規則；flux frame 的物理座標與寫入見 [ADR-0082](0082-component-flux-frame.md)。
+改名只改即時列，不改 aliases、已開 tab 的固定輸入或歷史證據。**依據。** 使用者 2026-10-19 裁定只改未連線列，不自動改 alias。使用者 2026-12-15 裁定改名沿用註冊與寫入 flux frame 的名稱限制；flux frame 的物理座標與寫入見 [ADR-0082](0082-component-flux-frame.md)。
 
 ## FakeDevice 的 address 身分
 
@@ -36,6 +36,6 @@ status: accepted
 
 ## 活動資訊與數值讀回
 
-Run 前 capture 固定這次 Run 的裝置證據，讀取失敗不以 GUI cache 補值。Measure 的 experiment Run 交付終局後，host 另為符合讀取條件的已連線儀器排一次背景讀回，由 State owner 提交觀察 cache。即使 Run 在 capture 就失敗，已交付的終局仍觸發讀回。讀回失敗保留舊值，不改 Run 的終局。活動快照不把寫入目標當成實際值，也不為 setter 或 sweep 的每一步加讀取。讀回不改既有 Run 證據，不成為下次的控制命令。GUI cache 也不是 registry 身分。呼叫時機見 [RunService](../../lib/zcu_tools/gui/app/measure/services/run.py)，局部讀回與略過條件見 [DeviceService](../../lib/zcu_tools/gui/session/services/device.py)。
+Run 前 capture 固定這次 Run 的裝置證據，讀取失敗不以 GUI cache 補值。Measure 的 experiment Run 交付終局後，host 另為符合讀取條件的已連線儀器排一次背景讀回，由 State owner 提交觀察 cache。即使 Run 在 capture 就失敗，已交付的終局仍觸發讀回。讀回失敗保留舊值，不改 Run 的終局。活動快照不把寫入目標當成實際值，也不為 setter 或 sweep 的每一步加讀取。讀回不改既有 Run 證據，不成為下次的控制命令。GUI cache 也不是 registry 身分。呼叫時機見 [RunService](../../lib/zcu_tools/gui/app/measure/services/run.py)，使用者 2026-12-15 裁定背景讀回不得提交給同名的另一個 driver。身分核對、版本與通知見 [Session 的 Device 讀回契約](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉)。
 
 Capture 的呼叫時機與保存契約見 [ADR-0062](0062-experiment-workflow.md) 的〈裝置讀回〉與 [ADR-0063](0063-persistence-ownership.md) 的〈Run 輸出位置與 writer 權責〉；背景工作仍交回 [ADR-0088〈OwnerScheduler port〉](0088-gui-state-owner-and-versions.md#ownerscheduler-port)所述的 State owner。

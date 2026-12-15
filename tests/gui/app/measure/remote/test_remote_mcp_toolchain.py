@@ -79,9 +79,11 @@ def test_gui_started_analyze_handle_is_indexed_and_awaited_over_remote(
         qt_until(entered.is_set, label="adapter entered")
         active = call(sock, "operation.active")
         assert active["ok"] is True
-        assert active["result"]["operations"] == [
-            {"op": analysis_id, "tab": tab_id, "kind": "analyze"}
-        ]
+        (operation,) = active["result"]["operations"]
+        assert operation["op"] == analysis_id
+        assert operation["tab"] == tab_id
+        assert operation["kind"] == "analyze"
+        assert operation["by"] == "user"
         pending = call(
             sock, "operation.await", {"operation_id": analysis_id, "timeout": 0}
         )

@@ -443,9 +443,7 @@ Generic cancel(op=17) 維持整個 script Stop 語意。
 
 Ack 保留 execution／workflow snapshot，另帶 cancelled、reason、active_path 與 candidates。
 Cancelled=True 表示 owner 已接受命令，不證明 operation 或 cleanup 已 drain，終局仍讀 wait/status。
-GUI 單次 Run 的 `wait(op)` 與 `operation.await` 遵循 [ADR-0066 的 Run 終局](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)：core 正常回傳且發布與必要的 ledger 寫入都成功才回 `finished`，不因 Stop scope 改變。
-Core 拋錯仍回 failed。`tab.snapshot.result_state.stop_requested` 記錄這次 Run 接受過停止請求，
-`RunMetadata.completion` 的 `stopped` 取 [Run worker 固定的停止旗標](../../gui/app/measure/services/README.md#run-證據)，不表示資料是否完整。
+GUI 單次 Run 的 `wait(op)` 回 [ADR-0066 定義的 Run 終局](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)，不因 Stop scope 改變。若收尾畫圖、輸出規劃或寫 acquired ledger 失敗但資料已發布，`wait(op)` 回 `failed`，附與 GUI 相同的首因和 Save 提示。用 `tab.snapshot.result_state.available` 查資料，不用 `failed` 或 `stop_requested` 推斷；core 拋錯或真正的發布失敗不產生新結果。停止旗標與存檔的 `completion` 見 [Run 證據](../../gui/app/measure/services/README.md#run-證據)。
 Workflow 與 recipe 根停止仍交付 cancelled，不套用 GUI 單次 Run 的 terminal 規則。
 Workflow 根取消且 expected=None 時，Stop owner lock 先寫 StopRequested／manifest 並 latch，再由 host.cancel 原子設 root，持久化不進 control callback。
 這個分支的 accepted ack 表示 owner 已接受並記錄 Stop；host 若仍活則同時設 token。
@@ -527,7 +525,7 @@ Post 的 `result_read` 失敗另附 `recovery`，保留 owner 的唯讀 RPC、�
 相符後以 `rpc_call(method=recovery.rpc, params=recovery.params)` 讀回，不重跑分析。
 不相符表示結果已被替換，回報 superseded，不取用新結果代替舊結果。
 即使 snapshot 後發生替換，source-bound RPC 仍以 `result_superseded` 拒絕。
-Reason 取自例外訊息。若一般例外離開 `save_on_exit()` 區塊且收尾 Save 也拋錯，
+Reason 取自例外訊息。Recipe 的 Run 等待收到 `failed` 時，以 `operation_failed` 傳出 GUI 的訊息，不因資料保留就自動 Save。作者顯式呼叫 Save 或使用 `save_on_exit()` 是另一件事。若一般例外離開 `save_on_exit()` 區塊且收尾 Save 也拋錯，
 原例外繼續傳出，failed 回覆保留原 phase 並列出兩項診斷。
 根取消時若收尾 Save 拋錯，從摘要的 `runs[].save_errors` 或完整 `status` 的 `outcome.runs[].save_errors` 查詢。
 完整 `status` 的 `error` 保留主錯誤。當收尾 Save 例外成為主錯誤時，`error.phase` 為 `image_save`。
@@ -549,14 +547,14 @@ Status 的 active_path 會讀 GUI 當前 scope，其餘 captured detail 不重�
 Tab `draft_read` 的 `diagnostics` 取整份已接受草稿的驗證結果，不受 tone picker 限制，也不含 Qt 尚未接受的文字。每列有 logical `path`、目前的 `message`、原始 `name`／`index`、`seed_source`、`seed_status` 與 `uncalibrated`。
 `message=null` 表示該列沒有目前錯誤。`seed_status` 的 missing／available／literal 描述 Open／Reset 的初值來源，補值不改寫它。`uncalibrated` 只讀作者標註，true 表示未校準候選，false 表示 measured，未知為 null。Run admission 仍會檢查目前表單與動態條件。
 
-全域 [`status()`](tools_operation.py) 的 `running` 列 GUI operation 的 `op`（映射後的 handle）、`tab` 與 `kind`，`tabs` 列 tab、adapter 名及是否正在 Run；`executions` 只列本 MCP session 的非終態 execution。
+全域 [`status()`](tools_operation.py) 的 `running` 列 GUI registry 的全部 live operations，沿用 [`operation.active` 的欄位](../../gui/app/measure/remote/README.md#operation-lifecycle)，只將 `op` 映射成 MCP handle。`tabs` 列 tab、adapter 名及是否正在 Run；`executions` 只列本 MCP session 的非終態 execution，包含 recipe 和 standalone analysis，不列其他 MCP session 的 recipe。
 `terminal_count` 計算所有本地終態 execution，包含 standalone analysis。
 `recent_terminal_executions` 只列最近 10 筆終態 recipe，依 finished_at 新至舊排列。
 每筆含 execution、recipe、status、finished_at；finished_at 是發布終態的 UTC ISO-8601 時間，
 包含 completed、failed、cancelled 與 needs_parameters。索引不含 standalone analysis。
 超出最近 10 筆的 recipe 仍可按 ID 查詢；全域回覆保留 query_hint。
 [Standalone analysis 摘要](execution_reply.py)的 `run_id` 取當次捕捉的 Save report；沒有 report 時為 null，不能用它判斷是否發布分析或保存成功。
-`wait(op)` 只觀察 GUI operation，`wait(execution)` 等本地後續處理與當次 image 交付。
+以 `wait(op=...)` 等待已知的 GUI operation handle。可從 `running` 取得 handle；終局已交付時，只要 GUI 還保留該 handle 就可查結果。`wait(execution=...)` 等本地後續處理與當次 image 交付。活著的 GUI operation 沒有取消 hook 時，`cancel(op=...)` 回 `not_cancellable`。
 Recipe 正在 Run 取數時，`status(execution)` 讀取 GUI 的 `progress` bars，`wait(execution)` 使用同一 Run 最近一次由 status 取得的進度。
 若有 ETA，`eta_s` 取各 bar 的最大秒數。當前 Run 尚無進度快照或取數已結束時，省略兩欄。
 `wait.timeout` 單位為秒，預設 60，上限 300。逾時回目前狀態，不取消工作。
@@ -605,7 +603,7 @@ Tunables Apply 的 ops 套用到當前草稿，`[]` 直接提交當前草稿。
 
 工具表是固定手寫，沿 live catalog 的 timeout、權限及 session operation mapping。
 錯誤保留 code/message/reason/data，不重試、不回滾。Observer 可讀取草稿與 native 狀態，
-mutation 仍受 holder、busy 與 RUN lease 限制。Terminal records/figures 可繼續讀取。
+mutation 仍受 holder、busy 與[硬體 gate 的 Run／workflow 互斥](../../../../docs/adr/0062-experiment-workflow.md#一個-run-的-operation)限制。Terminal records/figures 可繼續讀取。
 Status 的 `pending_question` 是固定
 `{request_id, question_type, question, answer_schema}` envelope。只有 question 含
 作者欄位，沒有問題時為 null。原題 request_id 必須隨 answer 回傳。Engine 先比對
@@ -617,7 +615,7 @@ data 帶目前 pending_request_id 或 null，不改 lifecycle、不記 accepted 
 waiting/submitted/answered/cancelled 狀態。它與 GUI 共用 headless owner。
 Submitted 不表示已接受，錯型答案不記入 answer。整個 coroutine 留在同一 worker，
 Ask 與 Answer 都不新增 worker segment。根 Stop 令同一 worker 的 `ask` 拋 `ScriptCancelled`，
-不回 `None`。收尾後由 terminal owner delivery 釋放 RUN。
+不回 `None`。Ask 保留該次 `workflow` lease（不是實驗的 `run` lease），直到 owner 交付終局才釋放。
 
 Figures 與 GUI pane 使用相同投影。Workflow 圖名維持 `<name>`，目前 operation 圖名為 `operation/<name>`。新 attempt 整組替換 operation 圖，terminal 保留最新一組。Workflow 層登記圖名時拒絕 `operation/` 前綴。
 
@@ -748,7 +746,7 @@ GUI 在每次 dispatch 檢查 holder、source 與 readiness，preview 不取代�
 
 Control token 留在 session 供重新握手；顯式切換 port 不沿用前一 GUI token，tool log 遮蔽 token。認證失敗與 wire 不相容分別回報。Bridge 不會把仍活著的自有 GUI 當成可在另一空 port 再啟動的程序。
 
-Session 將 GUI operation ID 映射為 opaque integer handle。明確重連或 EOF 後清除 catalog 與舊 handle 對應。GUI 可重用 wire ID，MCP session 不重用已外露 handle。GUI-origin operation 經 `status` 使用同一映射。每次 wire 操作前先確認連線，再解析 handle；不向新 GUI 重送舊 ID。
+Session 將 GUI operation ID 映射為 opaque integer handle。明確重連或 EOF 後清除 catalog 與舊 handle 對應。GUI 可重用 wire ID，MCP session 不重用已外露 handle。`status().running` 中的 `op` 沿用同一映射，不論 operation 由誰啟動。每次 wire 操作前先確認連線，再解析 handle；不向新 GUI 重送舊 ID。
 
 GUI 在 owner dispatch 檢查目前 holder，不維護每連線 seen baseline。MCP 不保存第二份 authority 或版本表，也不以隱藏讀取解鎖 mutation。只讀 method 可由 observer 使用，`tab.interact` 的純讀與 command 都要求 holder。控制身份與 domain readiness、busy、source-bound operation 及 authentication 分別檢查，見 [ADR-0070](../../../../docs/adr/0070-control-identity.md)。
 
@@ -767,7 +765,7 @@ Logger 不寫 stdout，tool call log 維持獨立。
 
 Shared SocketTransport 以 shared framing 限制每個 frame 為 8 MiB UTF-8 bytes，不含換行，不分批。超大 request 在送出前拒絕，連線仍可用。超大 response 關閉連線並回 `message_too_large`，不能假定 mutation 未執行。重新連線會初始化身份並重載 catalog，舊 handle 不跨連線使用。
 
-`tab_close` 與 RPC `app.shutdown` 都由 GUI 在同次 owner dispatch 檢查 active operations 及 unsaved artifacts。`discard_unsaved` 不能略過 busy。Shutdown 回覆的 `shutting_down` 與 PID 表示已接受正常關閉要求，不保證程序已退出；RPC 不等 process exit、不強制終止。
+`tab_close` 只檢查該 tab 的 live operations 與未保存的量測資料；RPC `app.shutdown` 檢查整個 GUI。`discard_unsaved` 不能略過 `busy`。Shutdown 回覆的 `shutting_down` 與 PID 表示已接受正常關閉要求，不保證程序已退出；RPC 不等 process exit、不強制終止。見 [GUI 的關閉放行與收據](../../gui/app/measure/remote/README.md#shutdown-receipt)。
 
 MCP server 結束時斷線並加入其 workers。它不關閉 GUI，也不保證停止硬體。MCP 不訂閱或佇列 GUI events；完成情況透過 snapshots、operation wait 與 execution 讀取。
 

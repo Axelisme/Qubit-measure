@@ -100,18 +100,17 @@ Agent 的持久檔入口、資料欄位路徑與 GUI 草稿分別見 ADR-0075 �
 
 ## Analysis / Simulation / Waveform
 
-原則：演算法參數有更好的證據就換；模擬器參數只為測試目標調整，結果須標明假設，見[演算法參數看證據，模擬器參數看測試目標](draft/simulation-environments.md#演算法參數看證據模擬器參數看測試目標)。
-FTF 的整次取數停止目標與 debug 交付，見 [ADR-0097](0097-simulation-environment.md)〈FTF Stop 用合作式檢查點，設計上 5 秒內〉與〈Debug 接線〉。
-
-- [0085 — 實驗數值工具的 fitting owner](0085-numerical-fitting-owners.md)：六組純數值工具由 fitting 持有，lab 保留選資料、herald、維度換算、live 與畫圖。
+分析與模擬參數的取捨見 [ADR-0086〈演算法參數看證據，模擬器參數看測試目標〉](0086-simulator-charter.md#演算法參數看證據模擬器參數看測試目標)。
+[量測 agent 讀取模型真值的界線](0097-simulation-environment.md#每輪輸入)、[FTF Stop 的設計目標](0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)及[除錯接線](0097-simulation-environment.md#debug-接線)見 ADR-0097。
 
 - [0071 — Coherence 的頻率、時間與損耗單位](0071-coherence-units.md)：GHz、ns 和損耗參數的換算、pair／manifold T1 及 Purcell linewidth。
-- [0078 — Evolution 的公開邊界與選路](0078-evolution-module-boundary.md)：環境與 dispatch／kernel 的分工、guard、合法 density、共用浴、preparation 壽命及可選 GPU。
-- [0094 — 模擬讀出的投影、訊號與取樣](0094-simulation-readout.md)：投影與逐發配對、raw 所有權與取消、ADC 裝置時間、訊號契約與模型真值的使用界線。
-- [0096 — 模擬數值的精度與效能驗證](0096-simulation-validation.md)：凍結輸入與參考解、測試分層、特徵場景、Run 速度、精度與 family 去留。
-- [0084 — 模擬 request 的公共整數時基](0084-simulation-integer-time-base.md)：公共有理數時基、整數 request 與 compiled frontend。固定測試數值見 [Mock clock example](../../lib/zcu_tools/program/v2/simulation/README.md#mock-clock-example)。
-
-- [0086 — 模擬器章程](0086-simulator-charter.md)：方法驗證、支援格、機制影響與成本門檻、共用耗散目標與變更流程。
+- [0078 — Evolution 的公開邊界與選路](0078-evolution-module-boundary.md)：環境與 dispatch／kernel 的分工、guard、合法 density、共用浴、[同次 acquire 的確定性重用](0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)及可選 GPU。
+- [0084 — 模擬 request 的整數時基](0084-simulation-integer-time-base.md)：從板卡時鐘建立公共 tick、換算物理時間，以及結算模擬 round 時長。
+- [0085 — 共用擬合數值的 owner](0085-numerical-fitting-owners.md)：fitting 持有共用數值工具與 RB 的 seed 間統計，lab 選資料、換算實驗指標及畫圖。
+- [0086 — 模擬器的支援範圍與准入](0086-simulator-charter.md)：驗證量測方法、分環境判支援，以及機制的影響、成本和變更門檻。
+- [0097 — 模擬環境的組裝與每輪輸入](0097-simulation-environment.md)：Python 組裝與 preset、資源交接、workers、快照、FTF Stop 與診斷。
+- [0094 — 模擬讀出的投影、訊號與取樣](0094-simulation-readout.md)：投影與逐發配對、[raw 的所有權、取消與 plan 壽命](0094-simulation-readout.md#integrated-raw)、ADC 裝置時間與訊號契約。
+- [0096 — 模擬數值的精度與效能驗證](0096-simulation-validation.md)：凍結輸入與參考解、測試分層、特徵場景與完整 Run、速度、精度及 family 去留。
 
 改模擬器時的步驟見 [模擬器維護流程](../../lib/zcu_tools/simulate/maintenance.md)。
 
@@ -127,9 +126,7 @@ FTF 的整次取數停止目標與 debug 交付，見 [ADR-0097](0097-simulation
 
 ## Draft
 
-- [模擬器獨立成 package](draft/simulator-standalone-package.md)：使用者預計把模擬器拆成 `zcu_tools` 依賴的獨立 package；目前只做到封閉子模塊，拆分未排。
-
-- [模擬環境、FTF preset 與參數檔](draft/simulation-environments.md)：模擬環境與 FTF preset 的草稿及歷史驗證範圍，compiler owner 見 [[0083]]。
+- [模擬器獨立發佈](draft/simulator-standalone-package.md)：獨立 package 的依賴方向已確認，發佈方式與拆出範圍未決。
 - [演化算法的剩餘共用浴遷移](draft/evolution-routing-and-bath.md)：尚未接上共用 bath owner 的 family 與 guard；現行契約見 [[0078]]。
 - [GUI 訂閱端的事件收合](draft/remote-event-coalescing.md)：依 payload type 與 tab 的同 tick 收合，共用 coordinator 尚未落實。
 - [共用 shutdown 逾時與 quiescence](draft/shutdown-quiescence.md)：為何共用 driver 在逾時不應預設關窗，以及如何驗證無 handle 工作已清理。

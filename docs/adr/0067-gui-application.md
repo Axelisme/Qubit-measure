@@ -26,11 +26,11 @@ Measure 由 `pane_commit` 統一 pane 的提交和退役清理，State 交換資
 
 ## Workflow 嵌入 Measure
 
-Workflow 與 experiment 由同一 Measure 程序承載，借用同一份 session、runner、progress 與 RUN lease。同一時間只放行一個 experiment 或 workflow。每個 workflow tab 有自己的 headless owner；Qt pane 和 MCP 共用公開 control facet，不各自持有 plan 或執行狀態。關閉閒置 pane 只釋放該 pane，不關硬體或 drain session。
+Workflow 與 experiment 由同一 Measure 程序承載，借用同一份 session、runner 和 progress。共用 gate 與分開的 lease 見 [ADR-0062〈一個 run 的 operation〉](0062-experiment-workflow.md#一個-run-的-operation)。每個 workflow tab 有自己的 headless owner；Qt pane 和 MCP 共用公開 control facet，不各自持有 plan 或執行狀態。關閉閒置 pane 只釋放該 pane，不關硬體或 drain session。
 
 Ask 頁和 MCP 投影同一個問題及回答。錯誤回答不消耗問題，仍為 `waiting`。這是等待回答，不是暫停 operation；驗證、同一 worker 續跑與取消見 [ADR-0095](0095-workflow-recipe-cooperation.md) 的〈通用契約只有 ask 與正常結束〉。Tab 關閉許可、圖和問答的呈現契約見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
 
-**依據。** 使用者 2026-10-21 裁定共用程序和 RUN lease、允許多個 workflow tabs，見[承載選項](../discussions/2026-10-21-workflow-positioning-and-hosting.md)。2026-10-22 裁定兩組 tabs 以單一按鈕切換，Ask 與 Tunables 各有一頁。2026-11-01 將 Ask 等待定為 `waiting`，取代舊 Pause／Resume 設計。
+**依據。** 使用者 2026-10-21 裁定共用程序、一次只跑一個 experiment 或 workflow，並允許多開 workflow tabs，見[當時的承載選項](../discussions/2026-10-21-workflow-positioning-and-hosting.md)。2026-10-22 裁定兩組 tabs 以單一按鈕切換，Ask 與 Tunables 各有一頁。2026-11-01 將 Ask 等待定為 `waiting`，取代舊 Pause／Resume 設計。
 
 ## 動態資源與儀器 adapters
 
@@ -40,7 +40,7 @@ Ask 頁和 MCP 投影同一個問題及回答。錯誤回答不消耗問題，�
 
 ## SoC 連線與模擬來源
 
-Session 透過同一個 SoC owner 安裝、替換及卸載 board，不發布模擬身分，RPC 與 MCP 也不加專用查詢。模擬的來源由啟動組裝方在成功安裝後寫入當前 GUI 的 session log，記實際模型與板子設定檔路徑；沒有來源檔就明記。啟動方在交接時提供該 log 路徑。紀錄要對上同一程序和當前安裝；查不到只能說來源未知，不能推定為實機。來源紀錄不提供模型真值，不改放行或保存契約。實驗與 Run 不辨認模擬來源，見 [ADR-0069](0069-experiment-core-and-frontends.md) 的〈實驗與 Run 不解析模擬來源〉。
+Session 透過同一個 SoC owner 安裝、替換及卸載 board。放行與資源釋放見 [Session〈SoC 配對與釋放〉](../../lib/zcu_tools/gui/session/README.md#soc-配對與釋放)。Session 不發布模擬身分，RPC 與 MCP 也不加專用查詢。模擬的來源由啟動組裝方在成功安裝後寫入當前 GUI 的 session log，記實際模型與板子設定檔路徑；沒有來源檔就明記。啟動方在交接時提供該 log 路徑。紀錄要對上同一程序和當前安裝；查不到只能說來源未知，不能推定為實機。來源紀錄不提供模型真值，不改放行或保存契約。實驗與 Run 不辨認模擬來源，見 [ADR-0069](0069-experiment-core-and-frontends.md) 的〈實驗與 Run 不解析模擬來源〉。
 
 **依據。** 使用者 2026-12-04 要求可查模擬來源與 YAML 位置，但不為此新增 GUI／MCP 通道，見[原生 QICK 模擬邊界的來源日誌裁定](../discussions/2026-12-04-native-qick-simulation-boundary.md)與[核對目前程序及 YAML 的操作步驟](../../zcu_lab/simulation_envs/README.md#查核目前的模擬來源)。
 

@@ -54,6 +54,7 @@ def _noop_spec(
     gate: _FakeGate,
     wants_progress: bool = False,
     exclusion: ExclusionRequest | None = None,
+    note: str = "test operation",
     fail_submit: bool = False,
 ) -> OperationSpec:
     """Minimal spec: work returns sentinel, on_terminal captures bg result."""
@@ -64,6 +65,8 @@ def _noop_spec(
         settle(OperationOutcome("finished"))
 
     return OperationSpec(
+        kind="run",
+        note=note,
         exclusion=exclusion,
         owner_id="owner",
         wants_progress=wants_progress,
@@ -84,6 +87,8 @@ def test_terminal_callback_restores_captured_operation_origin() -> None:
         settle(OperationOutcome("finished"))
 
     spec = OperationSpec(
+        kind="analyze",
+        note="test operation",
         exclusion=None,
         owner_id="tab1",
         wants_progress=False,
@@ -110,10 +115,6 @@ def test_terminal_callback_restores_captured_operation_origin() -> None:
 
 def test_exclusion_present_calls_ensure_register_release():
     runner, gate, _handles, _progress, bg = _make_runner()
-    excl = ExclusionRequest(
-        kind="run", owner_id="tab1", note="test operation", resource_id=None
-    )
-
     collected_settle: list[SettleFn] = []
 
     def on_terminal(bgr: BgResult, settle: SettleFn) -> None:
@@ -121,7 +122,9 @@ def test_exclusion_present_calls_ensure_register_release():
         settle(OperationOutcome("finished"))
 
     spec = OperationSpec(
-        exclusion=excl,
+        kind="run",
+        note="test operation",
+        exclusion=ExclusionRequest(),
         owner_id="tab1",
         wants_progress=False,
         cancel_hook=None,
@@ -149,17 +152,22 @@ def test_exclusion_present_calls_ensure_register_release():
 def test_exclusion_register_uses_operation_captured_origin() -> None:
     bus = BaseEventBus()
     runner, gate, _handles, _progress, _bg = _make_runner(bus=bus)
-    exclusion = ExclusionRequest(kind="run", owner_id="tab1", note="run T1 (tab tab1)")
 
     with bus.origin(EventOrigin(kind="agent", client_id="client-a")):
-        runner.begin(_noop_spec(gate=gate, exclusion=exclusion))
+        runner.begin(
+            _noop_spec(
+                gate=gate, exclusion=ExclusionRequest(), note="run T1 (tab tab1)"
+            )
+        )
 
     assert gate.register_calls[0][3:5] == ("agent", "run T1 (tab tab1)")
 
 
-def test_exclusion_request_rejects_blank_note() -> None:
+def test_begin_rejects_blank_operation_note_before_opening() -> None:
+    runner, gate, handles, _progress, _bg = _make_runner()
     with pytest.raises(ValueError, match="note"):
-        ExclusionRequest(kind="run", owner_id="tab1", note=" ")
+        runner.begin(_noop_spec(gate=gate, note=" "))
+    assert handles.live_count() == 0
 
 
 def test_exclusion_absent_skips_ensure_register_release():
@@ -169,6 +177,8 @@ def test_exclusion_absent_skips_ensure_register_release():
         settle(OperationOutcome("finished"))
 
     spec = OperationSpec(
+        kind="analyze",
+        note="test operation",
         exclusion=None,
         owner_id="tab1",
         wants_progress=False,
@@ -187,18 +197,14 @@ def test_exclusion_absent_skips_ensure_register_release():
 
 def test_exclusion_with_resource_id_passes_resource_id_to_gate():
     runner, gate, _handles, _progress, bg = _make_runner()
-    excl = ExclusionRequest(
-        kind="device_setup",
-        owner_id="dev1",
-        note="test operation",
-        resource_id="dev1",
-    )
 
     def on_terminal(bgr: BgResult, settle: SettleFn) -> None:
         settle(OperationOutcome("finished"))
 
     spec = OperationSpec(
-        exclusion=excl,
+        kind="device",
+        note="test operation",
+        exclusion=ExclusionRequest(resource_id="dev1"),
         owner_id="dev1",
         wants_progress=False,
         cancel_hook=None,
@@ -209,10 +215,10 @@ def test_exclusion_with_resource_id_passes_resource_id_to_gate():
     token = runner.begin(spec)
     bg.deliver_result()
 
-    assert gate.ensure_calls[0] == ("device_setup", "dev1")
+    assert gate.ensure_calls[0] == ("device", "dev1")
     assert gate.register_calls[0] == (
         token,
-        "device_setup",
+        "device",
         "dev1",
         "user",
         "test operation",
@@ -235,6 +241,8 @@ def test_wants_progress_calls_make_factory_and_discard():
         settle(OperationOutcome("finished"))
 
     spec = OperationSpec(
+        kind="analyze",
+        note="test operation",
         exclusion=None,
         owner_id="tab1",
         wants_progress=True,
@@ -264,6 +272,8 @@ def test_wants_progress_false_skips_make_factory_and_discard():
         settle(OperationOutcome("finished"))
 
     spec = OperationSpec(
+        kind="analyze",
+        note="test operation",
         exclusion=None,
         owner_id="tab1",
         wants_progress=False,
@@ -289,8 +299,6 @@ def test_wants_progress_false_skips_make_factory_and_discard():
 def test_submit_fail_calls_settle_failed_and_unwinds():
     bg = _FakeBg(fail_submit=True)
     runner, gate, handles, progress, _ = _make_runner(bg=bg)
-    excl = ExclusionRequest(kind="run", owner_id="tab1", note="test operation")
-
     terminal_calls: list[BgResult] = []
 
     def on_terminal(bgr: BgResult, settle: SettleFn) -> None:
@@ -298,7 +306,9 @@ def test_submit_fail_calls_settle_failed_and_unwinds():
         settle(OperationOutcome("finished"))
 
     spec = OperationSpec(
-        exclusion=excl,
+        kind="run",
+        note="test operation",
+        exclusion=ExclusionRequest(),
         owner_id="tab1",
         wants_progress=True,
         cancel_hook=None,
@@ -336,6 +346,8 @@ def test_on_terminal_receives_ok_result_on_done():
 
     sentinel = object()
     spec = OperationSpec(
+        kind="analyze",
+        note="test operation",
         exclusion=None,
         owner_id="tab1",
         wants_progress=False,
@@ -364,6 +376,8 @@ def test_on_terminal_receives_error_result_on_error():
 
     exc = RuntimeError("boom")
     spec = OperationSpec(
+        kind="analyze",
+        note="test operation",
         exclusion=None,
         owner_id="tab1",
         wants_progress=False,
@@ -383,13 +397,14 @@ def test_on_terminal_receives_error_result_on_error():
 
 def test_terminal_callback_exception_settles_failed_and_releases(caplog):
     runner, gate, handles, progress, bg = _make_runner()
-    excl = ExclusionRequest(kind="run", owner_id="tab1", note="test operation")
 
     def on_terminal(_bgr: BgResult, _settle: SettleFn) -> None:
         raise RuntimeError("terminal boom")
 
     spec = OperationSpec(
-        exclusion=excl,
+        kind="run",
+        note="test operation",
+        exclusion=ExclusionRequest(),
         owner_id="tab1",
         wants_progress=True,
         cancel_hook=None,
@@ -414,13 +429,14 @@ def test_terminal_callback_exception_settles_failed_and_releases(caplog):
 def test_progress_discard_exception_still_settles_and_releases(caplog):
     progress = _FakeProgress(fail_discard=True)
     runner, gate, handles, _, bg = _make_runner(progress=progress)
-    excl = ExclusionRequest(kind="run", owner_id="tab1", note="test operation")
 
     def on_terminal(_bgr: BgResult, settle: SettleFn) -> None:
         settle(OperationOutcome("finished"))
 
     spec = OperationSpec(
-        exclusion=excl,
+        kind="run",
+        note="test operation",
+        exclusion=ExclusionRequest(),
         owner_id="tab1",
         wants_progress=True,
         cancel_hook=None,
@@ -447,8 +463,6 @@ def test_progress_discard_exception_still_settles_and_releases(caplog):
 
 def test_settle_call_once_second_call_is_logged_noop(caplog):
     runner, gate, handles, progress, bg = _make_runner(gate=_FakeGate())
-    excl = ExclusionRequest(kind="run", owner_id="tab1", note="test operation")
-
     settle_fn: list[SettleFn] = []
 
     def on_terminal(bgr: BgResult, settle: SettleFn) -> None:
@@ -458,7 +472,9 @@ def test_settle_call_once_second_call_is_logged_noop(caplog):
         settle(OperationOutcome("finished"))
 
     spec = OperationSpec(
-        exclusion=excl,
+        kind="run",
+        note="test operation",
+        exclusion=ExclusionRequest(),
         owner_id="tab1",
         wants_progress=True,
         cancel_hook=None,
@@ -491,15 +507,15 @@ def test_settle_call_once_second_call_is_logged_noop(caplog):
 def test_ensure_raises_does_not_create_handle_or_call_settle():
     gate = _FakeGate(conflict=True)
     runner, _, handles, progress, _bg = _make_runner(gate=gate)
-    excl = ExclusionRequest(kind="run", owner_id="tab1", note="test operation")
-
     terminal_calls: list[BgResult] = []
 
     def on_terminal(bgr: BgResult, settle: SettleFn) -> None:
         terminal_calls.append(bgr)
 
     spec = OperationSpec(
-        exclusion=excl,
+        kind="run",
+        note="test operation",
+        exclusion=ExclusionRequest(),
         owner_id="tab1",
         wants_progress=True,
         cancel_hook=None,
@@ -527,6 +543,8 @@ def test_no_facets_needed_can_run_without_injected_gate_or_progress():
     runner = OperationRunner(None, handles, None, bg, BaseEventBus())
     opened: list[int] = []
     spec = OperationSpec(
+        kind="analyze",
+        note="test operation",
         exclusion=None,
         owner_id="numeric",
         wants_progress=False,
@@ -549,9 +567,9 @@ def test_missing_requested_facet_rejects_before_opening_handle(facet):
     opened: list[int] = []
     runner = OperationRunner(None, handles, None, _FakeBg(), BaseEventBus())
     spec = OperationSpec(
-        exclusion=ExclusionRequest("run", "numeric", "test")
-        if facet == "gate"
-        else None,
+        kind="run",
+        note="test",
+        exclusion=ExclusionRequest() if facet == "gate" else None,
         owner_id="numeric",
         wants_progress=facet == "progress",
         cancel_hook=None,
@@ -594,7 +612,9 @@ def test_opened_commits_token_before_exclusion_notification(monkeypatch) -> None
     monkeypatch.setattr(gate, "register", notifying_register)
     token = runner.begin(
         OperationSpec(
-            exclusion=ExclusionRequest("run", "workflow", "test"),
+            kind="workflow",
+            note="test",
+            exclusion=ExclusionRequest(),
             owner_id="workflow",
             wants_progress=False,
             cancel_hook=None,
@@ -627,7 +647,9 @@ def test_continuation_retains_handle_lease_progress_and_origin() -> None:
     with bus.origin(EventOrigin(kind="agent", client_id="workflow-client")):
         token = runner.begin(
             OperationSpec(
-                exclusion=ExclusionRequest("run", "workflow", "test"),
+                kind="workflow",
+                note="test",
+                exclusion=ExclusionRequest(),
                 owner_id="workflow",
                 wants_progress=True,
                 cancel_hook=None,
@@ -670,7 +692,9 @@ def test_continuation_submit_failure_retains_ownership(monkeypatch) -> None:
     retained: list[SettleFn] = []
     token = runner.begin(
         OperationSpec(
-            exclusion=ExclusionRequest("run", "workflow", "test"),
+            kind="workflow",
+            note="test",
+            exclusion=ExclusionRequest(),
             owner_id="workflow",
             wants_progress=True,
             cancel_hook=None,
@@ -714,7 +738,9 @@ def test_continuation_terminal_callback_failure_settles_once() -> None:
     retained: list[SettleFn] = []
     token = runner.begin(
         OperationSpec(
-            exclusion=ExclusionRequest("run", "workflow", "test"),
+            kind="workflow",
+            note="test",
+            exclusion=ExclusionRequest(),
             owner_id="workflow",
             wants_progress=True,
             cancel_hook=None,
@@ -749,7 +775,9 @@ def test_continuation_rejects_unknown_or_settled_handle(known: bool) -> None:
     retained: list[SettleFn] = []
     token = runner.begin(
         OperationSpec(
-            exclusion=ExclusionRequest("run", "workflow", "test"),
+            kind="workflow",
+            note="test",
+            exclusion=ExclusionRequest(),
             owner_id="workflow",
             wants_progress=True,
             cancel_hook=None,
@@ -795,7 +823,9 @@ def test_terminal_admission_rejection_fails_and_unwinds_begin_without_producer()
     retained: list[SettleFn] = []
     produced: list[str] = []
     spec = OperationSpec(
-        exclusion=ExclusionRequest("run", "workflow", "admission test"),
+        kind="workflow",
+        note="admission test",
+        exclusion=ExclusionRequest(),
         owner_id="workflow",
         wants_progress=True,
         cancel_hook=None,

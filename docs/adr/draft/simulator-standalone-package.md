@@ -2,24 +2,18 @@
 status: draft
 ---
 
-# 模擬器獨立成 package
-
-已核准、尚未排程的方向。現行規則在 [ADR-0072](../0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)。
+# 模擬器獨立發佈
 
 ## 方向
 
-2026-11-15，使用者說：「先告訴你，我預計將模擬器功能獨立出zcu_tools成獨立的package，後者依賴前者，目前作為封閉子模塊可以」。
-拆分後，模擬器 package 不依賴 `zcu_tools`，`zcu_tools` 依賴模擬器。
+模擬器預計拆成獨立 package。拆分後由 `zcu_tools` 依賴模擬器 package，模擬器 package 不反向依賴 `zcu_tools`。使用者 2026-11-15 確認這個方向，也接受目前先保留為封閉子模組。這項工作尚未排程。
 
-## 已具備的前提
-
-`simulate` 已不 import `zcu_tools` 的其他 package，由 `.importlinter` 的 `simulate-closed` 檢查。
-Acquisition 邊界型別在 `simulate.boundary`，numba 快取根目錄由 `simulate` 自己解析。
+目前的 import 邊界見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)。[2026-11-15 的封閉子模組討論](../../discussions/2026-11-15-simulator-closed-submodule.md)記這個方向及當時移除的依賴。例如 `simulate` 不靠框架定位快取，見 [Numba 快取規則](../../../lib/zcu_tools/simulate/README.md#numba-machine-code-cache)。
 
 ## 尚未決定
 
-- 新 package 的名稱、發佈方式與版本規則。
-- `simulators`（FTF、single、six 的模型與 environment）跟著拆出、留在 `zcu_tools`，或另成 package。
-- `simulate` 內與量測框架共用的部分（例如 `simulate.fluxonium` 的 prediction 工具被 analysis、gui 使用）是否全部跟著拆出。
+- 獨立 package 的名稱、發佈方式與版本規則。
+- [模型及環境工廠 `zcu_tools.simulators`](../../../lib/zcu_tools/simulators/README.md#framework-boundary)要隨模擬器拆出、留在原處，還是獨立發佈。
+- `simulate` 與量測框架共用的部分是否全數拆出。例如 [`zcu_tools.simulate.fluxonium` 的預測工具](../../../lib/zcu_tools/simulate/fluxonium/README.md)目前由 analysis 和 GUI 使用。
 
-開始拆分時，先把以上各項帶回使用者裁決。
+開始拆分前，由使用者裁定上述三項。

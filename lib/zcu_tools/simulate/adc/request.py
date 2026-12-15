@@ -11,6 +11,8 @@ from zcu_tools.simulate.boundary import SamplingIdentity
 from .model import RealArray, readonly_array
 from .populations import validate_populations
 
+_NONFINITE_INCIDENT = "readout envelope must be finite"
+
 
 @dataclass(frozen=True, eq=False)
 class PiecewiseLinearEnvelope:
@@ -114,17 +116,43 @@ class ReadoutPulse:
             return 0j
         local = time_ns - self.start_ns
         value = 1.0 if self.envelope is None else self.envelope(local)
-        result = complex(
-            self.amplitude
-            * value
-            * np.exp(
-                -2j * np.pi * (self.frequency_ghz - reference_frequency_ghz) * local
-                + 1j * self.phase_rad
-            )
-        )
+        amplitude = self.amplitude * value
+        omega, phase = _incident_carrier(self, reference_frequency_ghz)
+        result = complex(amplitude * np.exp(omega * local + phase))
         if not np.isfinite(result):
-            raise ValueError("readout envelope must be finite")
+            raise ValueError(_NONFINITE_INCIDENT)
         return result
+
+
+def _incident_carrier(
+    pulse: ReadoutPulse, reference_frequency_ghz: float
+) -> tuple[complex, complex]:
+    omega = -2j * np.pi * (pulse.frequency_ghz - reference_frequency_ghz)
+    return omega, 1j * pulse.phase_rad
+
+
+def flat_incident(
+    pulse: ReadoutPulse, times: RealArray, reference_frequency_ghz: float
+) -> NDArray[np.complex128]:
+    """Internal flat-pulse sampler using scalar incident arithmetic and a zero sum."""
+    omega, phase = _incident_carrier(pulse, reference_frequency_ghz)
+    amplitude = pulse.amplitude * 1.0
+    start, stop = pulse.start_ns, pulse.end_ns
+    # Keep the half-open support check inline and validate once per grid.
+    # Add to zero as the general observer does, including for signed zeros.
+    rows = np.fromiter(
+        (
+            0 + complex(amplitude * np.exp(omega * (t - start) + phase))
+            if start <= t < stop
+            else 0j
+            for t in map(float, times)
+        ),
+        dtype=np.complex128,
+        count=len(times),
+    )
+    if not np.isfinite(rows).all():
+        raise ValueError(_NONFINITE_INCIDENT)
+    return rows
 
 
 @dataclass(frozen=True)

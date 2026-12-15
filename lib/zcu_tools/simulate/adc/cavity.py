@@ -1,6 +1,6 @@
 """State-conditioned coherent fields before scattering and calibration."""
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from struct import pack
@@ -10,9 +10,10 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.linalg import expm
 
+from ._cavity_modes import flat_mode_integral
 from ._constant import ConstantLine
 from ._trajectories import PathFields, line_parameters
-from .model import ReadoutModel, RealArray, readonly_array
+from .model import ReadoutModel, RealArray, Receiver, readonly_array
 from .request import PiecewiseLinearEnvelope, ReadoutPulse
 
 
@@ -172,9 +173,12 @@ class CavityAverageCache:
 
         For a nonempty flat pulse tuple starting from memory at start_ns, one
         solve supplies both products when the solvers use the same boundaries
-        and the inputs have an exact key. Pulses starting at or after end_ns
-        keep their original timing, carrier and phase but their amplitudes do
-        not affect reuse. Other inputs use separate solvers without admission.
+        and the inputs have an exact key. Two-cavity spans with at most one
+        active tone per subinterval use closed-form mode integrals if the modes
+        and drive are well conditioned. Other flat spans use the general
+        coherent integrator. Pulses starting at or after end_ns keep their
+        timing, carrier and phase but their amplitudes do not affect reuse.
+        Inputs that cannot share a solve use separate solvers without admission.
         Invalid input or solver failures propagate without a partial result.
         """
         initial = _average_initial(
@@ -204,9 +208,11 @@ class CavityAverageCache:
             )
         self.misses += 1
         near, converted, memory = _near_carrier(model, pulses, initial, initial_time_ns)
-        solved = _flat_integral(
-            near, converted, start_ns, end_ns, memory, initial_time_ns
-        )
+        solved = _single_tone_integral(near, converted, start_ns, end_ns, memory)
+        if solved is None:
+            solved = _flat_integral(
+                near, converted, start_ns, end_ns, memory, initial_time_ns
+            )
         # Use the same two query times and rotation as cavity_fields applies.
         times = np.array([start_ns, end_ns], dtype=np.float64)
         delta = near.reference_frequency_ghz - model.reference_frequency_ghz
@@ -446,26 +452,52 @@ def _flat_span_key(
         type(p) is not ReadoutPulse for p in pulses
     ):
         return None
+    scalars = _model_scalars(model)
+    # Pack the common native floats together, retaining the typed encoding
+    # for receiver settings that can carry other numeric scalar types.
+    if all(type(value) is float for value in scalars):
+        model_bits = b"F" + pack("!9d", *scalars)
+    else:
+        model_bits = _tagged_scalar_bits(scalars)
+    timing = _tagged_scalar_bits(times)
+    background = _tagged_scalar_bits(_span_background_scalars(model))
+    if model_bits is None or timing is None or background is None:
+        return None
+
     parts = [
-        b"cavity-flat-span-v2\0",
+        b"cavity-flat-span\0",
         _flat_model_labels(model, len(pulses)),
-        _flat_model_arrays(model, initial),
+        _span_model_arrays(model, initial),
+        model_bits,
+        timing,
+        background,
     ]
-    for value in _span_scalars(model, pulses, times):
-        encoded = _scalar_bits(value)
-        if encoded is None:
+    for pulse in pulses:
+        pulse_bits = _span_pulse_bits(pulse, times[1])
+        if pulse_bits is None:
             return None
-        parts.append(encoded)
+        parts.append(pulse_bits)
     return b"".join(parts)
 
 
-def _span_scalars(
-    model: ReadoutModel,
-    pulses: tuple[ReadoutPulse, ...],
-    times: tuple[float, float, float],
-) -> Iterator[object]:
-    yield from _model_scalars(model)
-    yield from times
+def _span_model_arrays(model: ReadoutModel, initial: NDArray[np.complex128]) -> bytes:
+    receiver = model.receiver
+    if type(receiver) is not Receiver and (
+        receiver.offset.shape != (2,)
+        or receiver.noise_covariance.shape != (2, 2)
+        or receiver.offset.dtype != np.dtype(np.float64)
+        or receiver.noise_covariance.dtype != np.dtype(np.float64)
+    ):
+        return b"T" + _flat_model_arrays(model, initial)
+    # Validated model and receiver arrays have fixed dtypes; state and cavity
+    # counts determine every shape. Store those counts once, and retain every
+    # element's bits, including signed zeros and otherwise unused model fields.
+    parts = [array.tobytes() for array in _model_arrays(model, initial)]
+    parts.insert(0, bytes((model.cavity_count,)))
+    return b"".join(parts)
+
+
+def _span_background_scalars(model: ReadoutModel) -> Iterator[object]:
     receiver = model.receiver
     yield len(receiver.extra_ripples)
     for wave in receiver.extra_ripples:
@@ -482,17 +514,34 @@ def _span_scalars(
             yield edge is not None
             if edge is not None:
                 yield from (edge.corner_ghz, edge.rolloff_db_per_ghz)
-    for pulse in pulses:
-        # Future amplitudes cannot contribute. Keep their carriers and corners.
-        yield from (
-            pulse.start_ns,
-            pulse.end_ns,
-            0j if pulse.start_ns >= times[1] else pulse.amplitude,
-            pulse.frequency_ghz,
-            pulse.phase_rad,
-            len(pulse.breakpoints_ns),
-            *pulse.breakpoints_ns,
-        )
+
+
+def _span_pulse_bits(pulse: ReadoutPulse, end: float) -> bytes | None:
+    # Future amplitudes cannot contribute. Keep their carriers and corners.
+    amplitude = 0j if pulse.start_ns >= end else pulse.amplitude
+    coordinates = (pulse.start_ns, pulse.end_ns, pulse.frequency_ghz, pulse.phase_rad)
+    if type(amplitude) is complex and not pulse.breakpoints_ns:
+        tags = tuple(_FLOAT64_TAGS.get(type(value), 0) for value in coordinates)
+        if all(tags):
+            return b"P" + pack(
+                "!4B6d", *tags, *coordinates, amplitude.real, amplitude.imag
+            )
+    return _tagged_scalar_bits(
+        (*coordinates, amplitude, len(pulse.breakpoints_ns), *pulse.breakpoints_ns)
+    )
+
+
+_FLOAT64_TAGS: dict[type, int] = {float: 1, np.float64: 2}
+
+
+def _tagged_scalar_bits(values: Iterable[object]) -> bytes | None:
+    parts = [b"T"]
+    for value in values:
+        encoded = _scalar_bits(value)
+        if encoded is None:
+            return None
+        parts.append(encoded)
+    return b"".join(parts)
 
 
 def _scalar_bits(value: object) -> bytes | None:
@@ -519,11 +568,13 @@ def _scalar_bits(value: object) -> bytes | None:
 
 
 def _flat_model_labels(model: ReadoutModel, pulse_count: int) -> bytes:
-    parts = [pack("!QQ", len(model.state_labels), pulse_count)]
-    for text in (model.identity, *model.state_labels):
-        encoded = text.encode("utf-8")
-        parts.extend((pack("!Q", len(encoded)), encoded))
-    return b"".join(parts)
+    labels = tuple(
+        text.encode("utf-8") for text in (model.identity, *model.state_labels)
+    )
+    header = pack(
+        f"!{len(labels) + 2}Q", len(model.state_labels), pulse_count, *map(len, labels)
+    )
+    return b"".join((header, *labels))
 
 
 def _model_scalars(model: ReadoutModel) -> tuple[float, ...]:
@@ -541,10 +592,11 @@ def _model_scalars(model: ReadoutModel) -> tuple[float, ...]:
     )
 
 
-def _flat_model_arrays(model: ReadoutModel, initial: NDArray[np.complex128]) -> bytes:
+def _model_arrays(
+    model: ReadoutModel, initial: NDArray[np.complex128]
+) -> tuple[RealArray | NDArray[np.complex128], ...]:
     receiver = model.receiver
-    parts: list[bytes] = []
-    for array in (
+    return (
         model.frequencies_ghz,
         model.kappa_internal_per_ns,
         model.kappa_external_per_ns,
@@ -553,7 +605,12 @@ def _flat_model_arrays(model: ReadoutModel, initial: NDArray[np.complex128]) -> 
         receiver.offset,
         receiver.noise_covariance,
         initial,
-    ):
+    )
+
+
+def _flat_model_arrays(model: ReadoutModel, initial: NDArray[np.complex128]) -> bytes:
+    parts: list[bytes] = []
+    for array in _model_arrays(model, initial):
         dtype = array.dtype.str.encode("ascii")
         parts.extend(
             (
@@ -703,6 +760,33 @@ def _flat_fields(
 
 def _reference_rotation(delta: float, times: RealArray) -> NDArray[np.complex128]:
     return np.exp(-2j * np.pi * delta * times)[:, None, None]
+
+
+def _single_tone_integral(
+    model: ReadoutModel,
+    pulses: tuple[ReadoutPulse, ...],
+    start: float,
+    end: float,
+    initial: NDArray[np.complex128],
+) -> _FlatSpan | None:
+    if model.cavity_count != 2:
+        return None
+    boundaries = _boundaries(pulses, start, end)
+    segments: list[tuple[float, float, complex]] = []
+    for left, right in zip(boundaries[:-1], boundaries[1:], strict=True):
+        active = tuple(p for p in pulses if p.start_ns <= left < p.end_ns)
+        if len(active) > 1:
+            return None
+        if active:
+            pulse = active[0]
+            omega = 2 * np.pi * (pulse.frequency_ghz - model.reference_frequency_ghz)
+            incident = pulse.incident(left, model.reference_frequency_ghz)
+        else:
+            omega, incident = 0.0, 0j
+        segments.append((float(right - left), omega, incident))
+    generator, coupling = line_parameters(model)
+    solved = flat_mode_integral(-generator, coupling, initial, segments, end - start)
+    return _FlatSpan(*solved) if solved is not None else None
 
 
 def _flat_integral(

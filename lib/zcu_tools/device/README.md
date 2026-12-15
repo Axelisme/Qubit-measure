@@ -53,7 +53,7 @@ DeviceInfo = Union[
 
 `register_device` 拒絕空字串、全空白或含 ASCII `.` 的名稱，拋出指出名稱的 `ValueError`，registry 不變且不做儀器 I/O。點號用於 component 路徑與 record 攤平欄名的分隔。其他有效名稱原樣保留，不 trim 前後空白，也不增加大小寫或 Unicode 字元限制。不查 setup 或連線狀態。
 
-名稱規則由 `cfg_model.validate_device_name` 擁有，與 `DeviceName` 型別驗證共用。`device.manager → cfg_model` 依賴穩定值型別層，符合 ADR-0072。Import contracts C8 允許同層使用，C9 禁止循環，C11 禁止 cfg_model 反向依賴 device；不需要忽略規則。
+`cfg_model.validate_device_name` 是註冊、`DeviceName` 型別驗證與 GUI 裝置改名共用的名稱規則。`device.manager → cfg_model` 依賴穩定值型別層，符合 ADR-0072。Import contracts C8 允許同層使用，C9 禁止循環，C11 禁止 cfg_model 反向依賴 device；不需要忽略規則。
 
 同一個 driver 在一個 `DeviceManager` 中只接受一個名字。`register_device` 遇到已用其他名字登記的同一實例時拋出 `ValueError`，registry 保留原狀。同名登記仍發出 warning 並覆寫該名稱，可以登記原 driver 或另一個 driver。不同名稱可以各自登記不同 driver。
 

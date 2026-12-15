@@ -98,6 +98,44 @@ def test_cavity_advance_inherits_main_branch_and_keeps_ringdown(
     )
 
 
+def test_cavity_advance_matches_field_quadrature_across_drive_and_ringdown(cavity):
+    joint, resonators, pulse, _ = cavity
+    model = ftf.readout_model(joint, resonators)
+    drive = ftf.CavityDrive(joint, resonators, (pulse,), cache=adc.CavityAverageCache())
+    initial = np.array([0.2 + 0.3j, -0.1j])
+    start, end = 10.0, 40.0
+    population = np.eye(len(model.state_labels))[1]
+    response, final = drive.advance(start, end, population, initial)
+
+    # Split at switch-off and resolve the fast beating from the detuned cavity.
+    nodes, weights = np.polynomial.legendre.leggauss(32)
+    edges = np.linspace(start, end, 7)
+    times = edges[:-1, None] + (nodes + 1) * 2.5
+    fields = adc.cavity_fields(
+        model,
+        (pulse,),
+        np.r_[times.ravel(), end],
+        initial_field=initial,
+        initial_time_ns=start,
+    )
+    samples = fields[:-1]
+    average_weights = np.tile(weights / 12, 6)
+    photons = np.einsum("t,tsr->sr", average_weights, np.abs(samples) ** 2)
+    chi = model.frequencies_ghz - [r.frequency_ghz for r in resonators]
+    delta = samples[:, :, None, :] - samples[:, None, :, :]
+    outgoing = delta @ np.sqrt(model.kappa_external_per_ns / 2)
+    decay = np.abs(outgoing) ** 2 / 2
+    decay += np.sum(np.abs(delta) ** 2 * model.kappa_internal_per_ns / 2, axis=-1)
+    for actual, expected in (
+        (response.chi_ghz, chi),
+        (response.photons, photons),
+        (response.stark_shift_ghz, np.sum(chi * photons, axis=-1)),
+        (response.dephasing_per_ns, np.einsum("t,tij->ij", average_weights, decay)),
+        (final, fields[-1, 1]),
+    ):
+        assert np.max(np.abs(actual - expected)) <= 1e-9 * np.max(np.abs(expected))
+
+
 def test_cavity_response_uses_joint_pulls_and_coherent_shared_line_fields(cavity):
     joint, resonators, pulse, drive_type = cavity
     assert callable(drive_type), (
@@ -205,8 +243,11 @@ def test_short_cavity_continuation_from_a_shared_field_produces_a_valid_shift(ca
     np.testing.assert_allclose(shift.dephasing_per_ns, expected, rtol=0, atol=5e-18)
 
 
-def test_cavity_shift_rejects_negative_dephasing_beyond_roundoff(cavity):
-    class CacheWithInvalidMoments(adc.CavityAverageCache):
+@pytest.mark.parametrize("within_roundoff", [True, False], ids=["clamp", "reject"])
+def test_cavity_shift_corrects_only_negative_dephasing_within_roundoff(
+    cavity, within_roundoff
+):
+    class CacheWithPerturbedMoments(adc.CavityAverageCache):
         @override
         def span(
             self,
@@ -226,22 +267,36 @@ def test_cavity_shift_rejects_negative_dephasing_beyond_roundoff(cavity):
                 initial_field=initial_field,
                 initial_time_ns=initial_time_ns,
             )
-            # Unit cross terms with zero diagonals violate PSD beyond roundoff.
             products = span.average.field_products
-            products[0, 0, 1, 0] = products[1, 0, 0, 0] = 1.0
+            if within_roundoff:
+                # Equal fields with a tiny perturbation to the cross moments.
+                # The imaginary entries contribute to the roundoff budget.
+                same = np.array([[1, 1j], [-1j, 1]])
+                cross = same + 14 * np.finfo(float).eps
+                products[0, :, 0, :] = products[1, :, 1, :] = same
+                products[0, :, 1, :] = products[1, :, 0, :] = cross
+            else:
+                # Unit cross terms with zero diagonals violate PSD beyond roundoff.
+                products[0, 0, 1, 0] = products[1, 0, 0, 0] = 1.0
             return span
 
     joint, resonators, _, _ = cavity
-    drive = ftf.CavityDrive(joint, resonators, (), cache=CacheWithInvalidMoments())
+    drive = ftf.CavityDrive(joint, resonators, (), cache=CacheWithPerturbedMoments())
     start, end = 10.0, 11.0
     response, _ = drive.advance(
         start, end, np.array([1.0, 0.0, 0.0]), np.zeros(2, dtype=np.complex128)
     )
 
-    with pytest.raises(
-        ValueError, match="shift dephasing must be nonnegative with zero diagonal"
-    ):
+    if within_roundoff:
+        np.testing.assert_array_equal(response.dephasing_per_ns[:2, :2], 0.0)
         SegmentShift(start, end, response.stark_shift_ghz, response.dephasing_per_ns)
+    else:
+        with pytest.raises(
+            ValueError, match="shift dephasing must be nonnegative with zero diagonal"
+        ):
+            SegmentShift(
+                start, end, response.stark_shift_ghz, response.dephasing_per_ns
+            )
 
 
 def test_cavity_segment_average_retains_ringdown_and_integrates_rates(cavity):

@@ -76,9 +76,8 @@ checks while sampling and before handing the shots back. The
 [program adapter](../../../program/v2/simulation/README.md#numeric-contract-and-extension-points)
 handles publication and retains completed rounds on Stop.
 
-[ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md#ftf-stop-用合作式檢查點設計上-5-秒內)
-sets five seconds as the design target between checks under normal parameters,
-not a deadline or a gate. Waiting for startup warmup does not check Stop and
+[ADR-0097](../../../../../docs/adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)
+explains the five-second checkpoint design target and its scope. Waiting for startup warmup does not check Stop and
 can take longer with empty caches. Cold raw sampling can also exceed the target
 between the first event check and the first point-group check. A single-point
 sample does not establish Stop latency for larger sweeps or more nodes.
@@ -728,6 +727,7 @@ One ADC `CavityAverageCache` serves each cavity span composition. FTF sets a
 models do not. ADC's library default remains 64 MiB.
 Both projective and non-projective paths call `CavityAverageCache.span`.
 An exact key match reuses flat second moments and all-state endpoint fields.
+FTF delegates cache misses to [ADC's cavity span solver](../../../simulate/adc/README.md#cavity-span).
 FTF selects the main branch, builds each `SegmentShift`, and passes the selected
 field to the next span. Projective continuation does these steps separately
 for each node, without a second memo. Neither path caches shaped inputs. ADC owns

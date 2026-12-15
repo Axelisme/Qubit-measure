@@ -16,7 +16,7 @@ status: accepted
 
 ## Capability 與 driver limits
 
-**規則。** Workflow 作者可先檢查所需資源並在缺少時立即報錯；未預查的能力在取用時報錯。Engine 不維護 `requires` 宣告，也不承諾事前檢查。框架只做已有能力所能做的防呆，信任作者檢查自己要用的資源。能力檢查不代替 RPC 的 holder 檢查或宿主的 RUN lease，也不授予任何額外的硬體操作權。裝置限制屬於 driver，讓不同呼叫端使用同一份領域檢查。Workflow 宿主不另做 limits policy，也不對 driver 失敗重試或鉗制設定值。[`WorkflowEnv` 的資源屬性](../../lib/zcu_tools/experiment/workflows/env.py)供作者在第一個 operation 前查 SoC、裝置 port 或 context；[Workflow 的裝置操作](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)說明如何讀回 native 設定和提交完整 cfg。
+**規則。** Workflow 作者可先檢查所需資源並在缺少時立即報錯；未預查的能力在取用時報錯。Engine 不維護 `requires` 宣告，也不承諾事前檢查。框架只做已有能力所能做的防呆，信任作者檢查自己要用的資源。能力檢查不代替 RPC 的 holder 檢查或宿主的硬體互斥，也不授予任何額外的硬體操作權。裝置限制屬於 driver，讓不同呼叫端使用同一份領域檢查。Workflow 宿主不另做 limits policy，也不對 driver 失敗重試或鉗制設定值。[`WorkflowEnv` 的資源屬性](../../lib/zcu_tools/experiment/workflows/env.py)供作者在第一個 operation 前查 SoC、裝置 port 或 context；[Workflow 的裝置操作](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)說明如何讀回 native 設定和提交完整 cfg。
 
 Workflow 不必用 Schedule。取數觀察留在取數日誌，不是 operation、摘要、原生 metadata 或 RPC 的事實。[Acquisition facts 的存檔變更](../storage-format-history/2026-10-26-remove-acquisition-facts.md)記 retry 與 early stop 的局部日誌及舊檔處置。
 
@@ -32,7 +32,7 @@ Workflow 不必用 Schedule。取數觀察留在取數日誌，不是 operation�
 
 ## 一個 run 的 operation
 
-**規則。** Measure 的 `WorkflowController` 擁有一次 Start 到終局的 binding，GUI 和 RPC 都交給同一 owner。宿主用一個 `OperationRunner` handle、worker 和 RUN lease 呼叫一次 `Engine.execute`。Ask 仍占用同一 worker 與本程序的 lease；Answer 不另啟 worker。等原 worker 的作者清理、executor drain 與 owner delivery 完成，才 settle handle、釋放 lease 並允許下一次 Start。本程序的 lease 不仲裁其他 GUI process。另一程序操作儀器不會替本程序刷新快取，也不保證儀器維持在某個值。
+**規則。** Measure 的 `WorkflowController` 擁有一次 Start 到終局的 binding，GUI 和 RPC 都交給同一 owner。宿主用一個 `OperationRunner` handle、worker 和 workflow lease 呼叫一次 `Engine.execute`。Ask 仍占用同一 worker 與本程序的 lease；Answer 不另啟 worker。Workflow 與單次 Run 使用不同 lease，由同一 gate 互斥；前者等答時也不讓出硬體。SoC 與裝置操作是否受阻，見 [Session 的 gate 互斥規則](../../lib/zcu_tools/gui/session/README.md#operation-的-lease-與取消)。等原 worker 的作者清理、executor drain 與 owner delivery 完成，才 settle handle、釋放 lease 並允許下一次 Start。本程序的 lease 不仲裁其他 GUI process。另一程序操作儀器不會替本程序刷新快取，也不保證儀器維持在某個值。
 
 子 scope 的 Stop 只要求該 scope 盡快合法結束。作者須停止安排新工作，不能把已設的 token 當成 Engine 拒絕下一次 call 的保證。合作完成的值交給上一層，不重跑。Workflow 根 Stop 是整次 workflow 的緊急停止；已開始的 operation 先完成並記 facts，再由 `ScriptHost` 向作者拋出 `ScriptCancelled`，不交付這次的部分回傳值。真正的執行、清理或提交錯誤仍使 workflow 失敗。這個根 Stop 出口不適用於單次 Measure Run；單次 Run 的終局判準和 Stop 的影響見 [ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動)。
 
@@ -44,7 +44,7 @@ Engine 接受顯式 Stop 或未帶序號與 expected 的根取消時，先在 ow
 
 ## 裝置讀回
 
-**規則。** Workflow Start 的表單用 DeviceService 的型別化快取，不逐台讀裝置，也不把快照寫入啟動 journal。每次 `run_core` 在同一 RUN lease 內、呼叫 core 前讀全部已連線 driver。讀取失敗就不執行 core，也不用快取替代。這份固定讀值交給 `RunRecord.metadata` 與 native saver，不進 operation 或 commit 信封，也不更新 GUI State。
+**規則。** Workflow Start 的表單用 DeviceService 的型別化快取，不逐台讀裝置，也不把快照寫入啟動 journal。每次 `run_core` 在該次 workflow lease 內、呼叫 core 前讀全部已連線 driver。讀取失敗就不執行 core，也不用快取替代。這份固定讀值交給 `RunRecord.metadata` 與 native saver，不進 operation 或 commit 信封，也不更新 GUI State。
 
 Workflow 的既有決策把終局後的背景讀回交給宿主，由 State owner 更新 dialog 快取，不改當次 capture 或保存的 provenance。這不是 Engine 的終局條件。原決策未列各種終局的觸發條件；目前 Measure 的 workflow 宿主沒有接這次讀回。[ADR-0076](0076-device-activity-and-readback.md)說明裝置活動與單次 Measure Run 的讀回分工。讀值不承諾跨欄位、跨裝置或跨程序的原子性，也不是硬體復原指令。
 
