@@ -58,7 +58,7 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 
 步驟間直接傳資料。可在同一集合累積多張譜、覆做上游步驟、[保存採點 checkpoint](#採點-checkpoint)，並[匯出搜尋結果](#entry-and-export)。
 
-用 Spectra 頁頂列的 **Spectrum** 下拉選單（objectName `fluxdep.spectrum.select`）切譜，旁邊的 **Remove** 移除選中的譜。選項顯示譜的顯示名、種類、階段與已發布的點數。選項也會列出 TwoTone 草稿和被 Filter 排除的點數。切譜保留互動狀態與 Undo。
+用 Spectra 頁頂列的 **Spectrum** 下拉選單（objectName `fluxdep.spectrum.select`）切譜，旁邊的 **Remove** 移除選中的譜。選項顯示譜的顯示名、種類、階段與已發布的點數。選項也會列出 TwoTone 草稿和被 Filter 排除的點數。切譜保留互動狀態與 Undo。切頁、切譜和改顯示不發布，也不讓已有的 fit 過期。
 
 新載入的譜以來源檔案的絕對 realpath 為身分。不同 run 的 `data.h5` 可以並存，同一路徑重複載入會報錯，經過符號連結也一樣。要重新載入，先按 **Remove**。**Spectrum** 與載入對話框的 **Inherit from** 都顯示「上層目錄/檔名」，滑鼠停在選項上可看完整身分。J3 結果預覽與 J5 過期原因也用顯示名。程式指定譜及錯誤訊息用身分，不用顯示名。
 
@@ -114,9 +114,9 @@ J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，
 
 所有 State 寫入都在 Qt 主執行緒。Worker 只經 owner loop 交付計算結果。TwoTone preview completion 只更新呈現，不改 Session 或譜中已提交的採點。定線、選點及結果預覽的[互動 widget](ui/interactive/)各有 canvas。
 
-[`interactive.FluxDepInteractiveOwner`](interactive.py) 為每張譜分別保留定線與 OneTone context。Filter 的 context 在整個集合中共用。這三頁的 Session 在提交後發布，切頁或外部發布不會關閉 Session。只有 TwoTone 草稿仍走 Finish。每張 TwoTone 譜的偵測快取留到譜移除。
+[`interactive.FluxDepInteractiveOwner`](interactive.py) 為每張譜保留 Align 與 OneTone context，整個集合共用一個 Filter context。這三頁只有在缺結果時才在開啟時發布。編輯提交後，owner 經 Controller 寫入 State。Align 與 Filter 比對已發布的值，沒有變更就不更新版本。OneTone 同時寫入原生點與 `SpectrumEntry.onetone_state`，包含門檻及峰索引。切頁或外部發布不會關閉這三個 Session。TwoTone 仍用 Finish 發布，偵測快取留到譜移除。
 
-Filter 不快取點雲。繪圖與筆刷讀取當下的點、對齊和原始格點。移除光譜會丟掉該譜的 context、顯示設定和 Filter 遮罩，並清除 Filter 的 Undo。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。關窗時先停止互動輸入，再排空 runner。
+Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點雲。若外部寫入與 Session 分歧，下次 J6 提交以 Session 為準。移除光譜會丟掉該譜的 context、顯示設定和 Filter 遮罩，也會清掉 Filter 的 Undo，避免還原同名譜的舊遮罩。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。關窗時先停止互動輸入，再排空 runner。
 
 ### 中性模組的依賴
 
@@ -136,7 +136,7 @@ Filter 不快取點雲。繪圖與筆刷讀取當下的點、對齊和原始格�
 
 ### `ExportPlanner`
 
-`ExportPlanner = Callable[[ComponentSchema, SpectrumResult], ComponentExportPlan]`。輸入是 detached global 元件與對齊後的譜。對齊發布可在還沒有 fit 時呼叫 planner。Planner 不寫檔，不依賴 fit 結果，也不猜儀器名稱或當時的儀器值。無效的校準拋出 `ValueError`。Lab 的[校準決策](#entry-and-export)由此注入。
+`ExportPlanner = Callable[[ComponentSchema, SpectrumResult], ComponentExportPlan]`。輸入是 detached global 元件與對齊後的譜。Planner 不寫檔，不依賴 fit 結果，也不猜儀器名稱或當時的儀器值。無效的校準拋出 `ValueError`。Lab 的[校準決策](#entry-and-export)由此注入。
 
 ### `ComponentExportPlan`
 
@@ -163,7 +163,7 @@ Filter 不快取點雲。繪圖與筆刷讀取當下的點、對齊和原始格�
 
 `require_export_unit(entry: ResultEntry, component: str, spectrum: SpectrumResult, *, planner: ExportPlanner, flux_context_provider: ComponentFluxProvider | None) -> None` 用對齊後的譜[預檢 P1](#entry-and-export)。缺元件或非 fluxonium 時在呼叫 planner 前拋出 `ValueError`。Planner 回報 `skipped` 時不用 provider，正常返回。回報 `written` 時，缺 provider 就拋出 `ValueError`；有 provider 時用 planner 收據的 `device` 查 `context.units`，缺 key 視為 `native`。它不以譜的 `device` 或 `context.default_device` 代替收據上的儀器，也不解析 component 欄位或 `plan.fields`。
 
-單位必須精確相同，`native` 只等於 `native`。`analysis.flux.require_matching_device_unit` 不換算，不相符時拋出指名儀器與兩個單位的 `ValueError`。檢查不擬合、不寫檔。GUI 在對齊發布前使用同一個 planner 和此檢查。沒有目標或未設定 planner 時，GUI 不加這項限制。失配時保留原 State 與版本，不發事件。匯出在寫檔前重查。
+單位必須精確相同，`native` 只等於 `native`。`analysis.flux.require_matching_device_unit` 不換算，不相符時拋出指名儀器與兩個單位的 `ValueError`。檢查不擬合、不寫檔。腳本可在匯出前單獨呼叫。GUI 對齊不執行這項預檢，參數匯出仍在寫檔前檢查。
 
 ### `export_fluxdep_fit`
 

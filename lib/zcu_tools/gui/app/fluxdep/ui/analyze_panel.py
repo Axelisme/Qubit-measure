@@ -7,8 +7,8 @@ published Filter mask, Show until Search is unlocked and a search result
 exists. A running search's Cancel
 ignores the locks.
 
-- **Filter**: the published masks read-only, or the live cross-spectrum
-  selector over the joint point cloud (``FilterStage``).
+- **Filter**: the live cross-spectrum selector over the joint point cloud
+  (``FilterStage``), with each changed selection published on commit.
 - **Search**: the database-search form + the search's native diagnostic figure.
 - **Show**: the fit visualisation (background / simulation lines / points /
   constant-freq lines), with display tools — y/x axis limits (default matching

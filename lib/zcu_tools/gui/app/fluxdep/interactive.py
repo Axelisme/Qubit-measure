@@ -353,33 +353,16 @@ class FluxDepInteractiveOwner:
             self._displayed[context.spectrum_name] = active.kind
         self._view_selection = isinstance(context, CrossSelectionContext)
         if isinstance(context, CrossSelectionContext):
-            previous = context.session.snapshot()
 
             def selection_committed() -> None:
-                nonlocal previous
-                state = context.session.snapshot()
-                changed = (
-                    previous.min_distance != state.min_distance
-                    or not _equal_regions(previous.regions, state.regions)
-                )
-                previous = state
-                if changed:
-                    self._publish_filter(state)
+                self._publish_filter(context.session.snapshot())
                 self._updated(active)
 
             subscriptions = [context.session.subscribe(selection_committed)]
         elif isinstance(context, LinePickContext):
-            previous_line = context.session.snapshot()
 
             def line_committed() -> None:
-                nonlocal previous_line
-                state = context.session.snapshot()
-                changed = (previous_line.flux_half, previous_line.flux_int) != (
-                    state.flux_half, state.flux_int
-                )
-                previous_line = state
-                if changed:
-                    self._publish_line(context.spectrum_name, state)
+                self._publish_line(context.spectrum_name, context.session.snapshot())
                 self._updated(active)
 
             subscriptions = [
@@ -769,13 +752,13 @@ class FluxDepInteractiveOwner:
         regions: dict[str, NDArray[np.bool_]] = {}
         for name, entry in self._state.spectrums.items():
             region = state.regions.get(name)
+            published = entry.region_mask
             if region is None:
-                if entry.region_mask is None:
+                if published is None or published.all():
                     continue
-                region = np.ones(entry.raw["signals"].shape, dtype=np.bool_)
-            if entry.region_mask is None or not np.array_equal(
-                entry.region_mask, region
-            ):
+                # An absent session region means all selected, including after Undo.
+                region = np.ones(published.shape, dtype=np.bool_)
+            if published is None or not np.array_equal(published, region):
                 regions[name] = region
         if regions or state.min_distance != self._state.selection.min_distance:
             self._publish_selection(regions, state.min_distance)
@@ -817,11 +800,3 @@ class FluxDepInteractiveOwner:
             for unsubscribe in self._subscriptions:
                 unsubscribe()
             self._subscriptions = ()
-
-
-def _equal_regions(
-    first: Mapping[str, NDArray[np.bool_]], second: Mapping[str, NDArray[np.bool_]]
-) -> bool:
-    return first.keys() == second.keys() and all(
-        np.array_equal(mask, second[name]) for name, mask in first.items()
-    )

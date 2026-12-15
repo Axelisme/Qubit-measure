@@ -1,4 +1,4 @@
-"""Production composition and line-picker Finish without independent processes."""
+"""Exercise production interactive contexts and owner-loop delivery."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import pytest
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
-from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests._lab import synthetic_lab
@@ -286,7 +285,7 @@ def test_leaving_twotone_editor_closes_floating_detection(
 
 
 def test_production_background_delivery_and_gui_edits_publish_same_session(
-    composition, spectrum_hdf5, qapp
+    composition, spectrum_hdf5, tmp_path
 ):
     ctrl, window = composition
     name = ctrl.load_spectrum(spectrum_hdf5[0], "OneTone", "bias")
@@ -296,28 +295,22 @@ def test_production_background_delivery_and_gui_edits_publish_same_session(
     caption = f"{Path(name).parent.name}/Q1_flux_1.hdf5 — OneTone · loaded · 0 pts"
     driver.select_combo(caption, object_name=SPECTRUM_CHOICE)
     assert driver.observe(object_name=SPECTRUM_CHOICE).text == caption
-    assert ctrl.interactive.current_line_pick() is None
     driver.click(object_name="fluxdep.stage.align")
     context = ctrl.interactive.current_line_pick()
     assert context is not None
-    context.plugin.start_alignment(context.session)
-    # start_alignment submitted the real worker; busy clears on owner delivery.
-    qt_until(lambda: not context.plugin.alignment_busy, label="alignment delivery")
-    assert context.plugin.info()["alignment_error"] is None
-    assert context.session.can_undo()
+    initial = ctrl.state.get_spectrum(name)
+    assert initial.aligned
+    driver.click("Auto Align")
+    qt_until(lambda: driver.observe("Undo").enabled, label="alignment delivered")
     aligned = context.session.snapshot()
     entry = ctrl.state.get_spectrum(name)
     assert (entry.flux_half, entry.flux_int) == (aligned.flux_half, aligned.flux_int)
-    context.session.undo()
-    context.plugin.execute_command(
-        context.session, "move_line", {"role": "half", "position": 0.5}
-    )
-    context.plugin.execute_command(
-        context.session, "move_line", {"role": "integer", "position": 2.0}
-    )
-    widget = window.findChild(LinePickerWidget)
-    assert widget is not None
-    assert widget.get_result() == (0.5, 2.0)
-    assert ctrl.state.spectrums[name].aligned
-    assert ctrl.state.spectrums[name].flux_period == 3.0
-    assert ctrl.interactive.current_line_pick() is None
+    driver.click("Undo")
+    restored = ctrl.state.get_spectrum(name)
+    assert (restored.flux_half, restored.flux_int) == (initial.flux_half, initial.flux_int)
+
+    driver.click("Swap Lines")
+    swapped = ctrl.state.get_spectrum(name)
+    assert (swapped.flux_half, swapped.flux_int) == (initial.flux_int, initial.flux_half)
+    assert ctrl.interactive.current_line_pick() is context
+    driver.screenshot(tmp_path / "01-published-alignment.png")

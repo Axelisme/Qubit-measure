@@ -170,7 +170,7 @@ class SelectorWidget(InteractiveMplWidget):
     def refresh_sources(self) -> None:
         """Request a new view after the app changes points, alignment or spectra.
 
-        Invalidate outstanding projections, retaining draft regions and tools.
+        Invalidate outstanding projections, retaining session regions and tools.
         Must run on the Qt owner; detached and closed views are ignored.
         """
         if self._input_open():
@@ -239,7 +239,7 @@ class SelectorWidget(InteractiveMplWidget):
     def teardown(self) -> None:
         """Permanently detach/unsubscribe and quiesce without cancelling context.
 
-        Late success/error cannot update this view or Apply; safe to repeat.
+        Late success/error cannot update this view; safe to repeat.
         """
         self._unsubscribe()
         self.quiesce()

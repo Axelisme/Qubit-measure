@@ -247,13 +247,10 @@ def test_sample_opens_before_alignment(
     driver.screenshot(evidence / "02-sample.png")
 
 
-def test_spectrum_dropdown_loads_switches_and_removes_spectra(
-    driver, same_named_sources, spectrum_evidence
-):
-    evidence = spectrum_evidence / "workflow"
-    one, two = same_named_sources
-    one_aligned = "one-run/data.h5 — OneTone · aligned · 0 pts"
-    two_draft = "two-run/data.h5 — TwoTone · aligned · 0 pts · sample draft"
+def _load_spectra_through_dialogs(
+    driver: ComponentDriver, one: Path, two: Path, evidence: Path
+) -> None:
+    """Open Align via each Load dialog and verify the published spectrum captions."""
     assert driver.observe(object_name=SPECTRUM_CHOICE).visible
     remove = driver.observe(object_name=_REMOVE)
     assert remove.visible and not remove.enabled
@@ -262,7 +259,9 @@ def test_spectrum_dropdown_loads_switches_and_removes_spectra(
     driver.screenshot(evidence / "01-empty.png")
 
     _add_spectrum(driver, one, "OneTone", evidence / "02-add-one")
-    assert driver.observe(object_name=SPECTRUM_CHOICE).text == one_aligned
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
+        "one-run/data.h5 — OneTone · aligned · 0 pts"
+    )
     assert driver.observe(object_name=_ALIGN).text == "1 Align ✓"
     assert driver.observe(object_name=_SAMPLE).enabled
     _assert_editor_layout(driver)
@@ -277,6 +276,15 @@ def test_spectrum_dropdown_loads_switches_and_removes_spectra(
     assert driver.observe("Conjugate Line").visible
     driver.screenshot(evidence / "05-two-align.png")
 
+
+def test_spectrum_dropdown_loads_switches_and_removes_spectra(
+    driver, same_named_sources, spectrum_evidence
+):
+    evidence = spectrum_evidence / "workflow"
+    one, two = same_named_sources
+    _load_spectra_through_dialogs(driver, one, two, evidence)
+    one_aligned = "one-run/data.h5 — OneTone · aligned · 0 pts"
+    two_draft = "two-run/data.h5 — TwoTone · aligned · 0 pts · sample draft"
     driver.click(object_name=_SAMPLE)
     finish = "fluxdep.picker.finish"
     qt_until(lambda: driver.observe(object_name=finish).enabled, label="TwoTone ready")
@@ -759,6 +767,11 @@ def test_show_keeps_title_and_axis_labels_inside_a_1200x800_window(
         driver.click(object_name="fluxdep.fit.stage.show")
         driver.select_tab("Spectra")
         driver.click(object_name=_ALIGN)
+        driver.click("Magnitude only")
+        driver.select_tab("Fit")
+        assert "Outdated:" not in driver.plots().axes[0].title
+        driver.screenshot(spectrum_evidence / "fresh-show.png")
+        driver.select_tab("Spectra")
         driver.click("Swap Lines")
         driver.select_tab("Fit")
         driver.resize_window(1200, 800)

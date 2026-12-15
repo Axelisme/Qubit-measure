@@ -111,8 +111,10 @@ def test_spectrum_contexts_survive_display_switch_and_publish_by_name(
     first.plugin.execute_command(
         first.session, "move_line", {"role": "half", "position": -1.0}
     )
+    controller.state.set_fit_result((5.0, 1.0, 0.5))
     controller.set_active_spectrum("other")
-    assert first.session.can_undo(), "display switching must retain the editable draft"
+    assert not controller.state.fit_stale_reasons
+    assert first.session.can_undo()
     first.session.ensure_input_open()
     second = owner.begin_line_pick("other")
     second.plugin.execute_command(

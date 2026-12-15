@@ -44,9 +44,10 @@ def test_filter_publishes_on_open_commit_and_undo_without_bumping_on_noop(
     before = ctrl.state.version.get(SELECTION_VERSION_KEY)
     assert owner.begin_cross_selection() is context
     context.plugin.clear.execute(context.session, None)
-    context.plugin.set_tool.execute(
-        context.session, BrushTool(width=0.1, mode="select")
-    )
+    context.plugin.set_tool.execute(context.session, BrushTool(width=0.1))
+    assert ctrl.state.version.get(SELECTION_VERSION_KEY) == before
+    assert not ctrl.state.fit_stale_reasons
+    context.plugin.set_tool.execute(context.session, BrushTool(mode="select"))
     assert ctrl.state.version.get(SELECTION_VERSION_KEY) == before
     assert not ctrl.state.fit_stale_reasons
     context.plugin.perform_on_all.execute(context.session, None)
@@ -68,6 +69,22 @@ def test_external_selection_keeps_session_and_undo(cross_controller):
     context.session.undo()
     assert ctrl.state.selection.min_distance == 0.0
     assert ctrl.selected_pointcloud()[0].size == 4
+
+
+def test_same_distance_commit_republishes_filter_after_an_external_write(
+    cross_controller,
+):
+    ctrl = cross_controller
+    context = ctrl.interactive.begin_cross_selection()
+    context.plugin.clear.execute(context.session, None)
+    ctrl.set_selection(full_regions(ctrl.state), 0.5)
+    before = ctrl.state.version.get(SELECTION_VERSION_KEY)
+
+    context.plugin.set_min_distance.execute(context.session, 0.0)
+
+    assert ctrl.state.selection.min_distance == 0.0
+    assert ctrl.selected_pointcloud()[0].size == 0
+    assert ctrl.state.version.get(SELECTION_VERSION_KEY) == before + 1
 
 
 def test_republished_points_use_the_published_region_and_search_cloud(cross_controller):
@@ -121,8 +138,12 @@ def test_removal_forgets_the_region_and_undo_before_same_name_reload(
     context.plugin.clear.execute(context.session, None)
     context.plugin.set_min_distance.execute(context.session, 0.01)
     assert context.session.can_undo()
+    version = ctrl.state.version.get(SELECTION_VERSION_KEY)
+    remaining_region = ctrl.state.get_spectrum("a").region_mask
 
     ctrl.remove_spectrum("b")
+    assert ctrl.state.version.get(SELECTION_VERSION_KEY) == version
+    np.testing.assert_array_equal(ctrl.state.get_spectrum("a").region_mask, remaining_region)
     ctrl.state.put_spectrum(original)
 
     assert ctrl.interactive.current_cross_selection() is context

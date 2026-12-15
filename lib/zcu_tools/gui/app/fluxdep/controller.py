@@ -316,8 +316,9 @@ class Controller(BaseController[FluxDepState, EventBus]):
         """Publish native device/GHz points and return this publication's invalidated labels.
 
         PointsService sorts native coordinates by device value without requiring
-        alignment. page_state is the snapshot from the picker for this spectrum. Validation failures publish nothing.
-        Capture downstream facts before emitting; reentrant subscribers cannot
+        alignment. page_state is the snapshot from the picker for this spectrum.
+        Validation failures publish nothing. Capture downstream facts before
+        emitting; reentrant subscribers cannot
         change this receipt. State and events remain committed if an emit fails.
         """
         before = self.state.pipeline_snapshot()
