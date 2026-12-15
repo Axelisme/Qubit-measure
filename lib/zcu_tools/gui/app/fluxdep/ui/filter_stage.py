@@ -106,11 +106,16 @@ class FilterStage(QWidget):
             self._status.show()
             return
         incomplete = any(
-            entry.point_count and entry.session_grid is not None
+            entry.point_count
+            and entry.session_grid is not None
             and not entry.session_grid.complete.all()
             for entry in self._ctrl.state.spectrums.values()
         )
-        self._status.setText("Incomplete traces have no IQ background; their saved cells and points remain." if incomplete else "")
+        self._status.setText(
+            "Incomplete traces have no IQ background; their saved cells and points remain."
+            if incomplete
+            else ""
+        )
         self._status.setVisible(incomplete)
         if self._selector is None:
             self._selector = SelectorWidget(

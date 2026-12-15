@@ -21,7 +21,6 @@ from zcu_tools.gui.expected_error import (
 )
 
 
-
 def test_load_spectrum_populates_state(spectrum_hdf5):
     filepath, dev_values, freqs_ghz, _signals = spectrum_hdf5
     st = FluxDepState()
@@ -262,4 +261,3 @@ def test_load_without_transpose_keeps_legacy_axes_wrong(transposed_spectrum_hdf5
 
 
 # --- processed reload ------------------------------------------------------
-

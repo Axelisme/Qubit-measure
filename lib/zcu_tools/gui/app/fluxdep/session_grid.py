@@ -16,9 +16,11 @@ from zcu_tools.resources.fluxdep_session_file import FluxdepSpectrum
 class SessionGrid:
     """Original v3 grid plus reversible index maps for the GUI.
 
-    Filter uses the ordered device/frequency grid, which still has physical
-    cell coordinates for incomplete traces. Align and Sample use only rows
-    with complete finite IQ. No operation here changes the file-grid arrays.
+    source owns the unopened grid's native order. rows and columns map
+    ascending GUI device/frequency indices back into source. complete marks
+    finite-IQ rows in GUI order; Align and Sample omit the remaining rows.
+    Filter still uses all cells with physical coordinates. None of these
+    projections modifies the file-grid arrays.
     """
 
     source: FluxdepSpectrum
@@ -31,23 +33,31 @@ class SessionGrid:
         """Build an ordered view and mark rows with nonfinite IQ as incomplete."""
         rows = np.argsort(source.dev_values, kind="stable")
         columns = np.argsort(source.freqs_ghz, kind="stable")
-        return cls(source, rows, columns, np.isfinite(source.signals[rows, :]).all(axis=1))
+        complete = np.asarray(np.isfinite(source.signals[rows, :]).all(axis=1))
+        return cls(source, rows, columns, complete)
 
     def ordered(self) -> SpectrumData:
-        """Return the complete ordered axes and IQ with nonfinite cells blanked."""
-        dev = self.source.dev_values[self.rows]
-        signals = self.source.signals[np.ix_(self.rows, self.columns)]
+        """Return ordered GUI float64 axes and complex128 IQ; blank incomplete rows."""
+        dev = np.asarray(self.source.dev_values[self.rows], dtype=np.float64)
+        freqs = np.asarray(self.source.freqs_ghz[self.columns], dtype=np.float64)
+        signals = np.asarray(
+            self.source.signals[np.ix_(self.rows, self.columns)], dtype=np.complex128
+        )
         signals[~self.complete, :] = np.nan
         return SpectrumData(
             dev_values=dev,
             fluxs=dev + 0.5,
-            freqs=self.source.freqs_ghz[self.columns],
+            freqs=freqs,
             signals=signals,
         )
 
-    def project_mask(self, mask: NDArray[np.bool_], *, sample: bool) -> NDArray[np.bool_]:
+    def project_mask(
+        self, mask: NDArray[np.bool_], *, sample: bool
+    ) -> NDArray[np.bool_]:
         """Map v3 cells to the ordered Filter or complete-row Sample grid."""
-        return mask[np.ix_(self.rows[self.complete] if sample else self.rows, self.columns)]
+        return mask[
+            np.ix_(self.rows[self.complete] if sample else self.rows, self.columns)
+        ]
 
     def file_mask(self, mask: NDArray[np.bool_], *, sample: bool) -> NDArray[np.bool_]:
         """Map an editor mask back to v3, keeping original unseen Sample cells."""
@@ -57,7 +67,9 @@ class SessionGrid:
             if sample and original is not None
             else np.ones(self.source.signals.shape, dtype=np.bool_)
         )
-        result[np.ix_(self.rows[self.complete] if sample else self.rows, self.columns)] = mask
+        result[
+            np.ix_(self.rows[self.complete] if sample else self.rows, self.columns)
+        ] = mask
         return result
 
     def project_peaks(self, saved: OneTonePickState) -> OneTonePickState:

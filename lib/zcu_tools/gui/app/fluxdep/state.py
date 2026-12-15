@@ -146,36 +146,64 @@ class SpectrumEntry:
     saved_onetone: OneTonePickState | None = None
 
     @property
-    def filter_grid_issue(self) -> str | None:
-        """Return why the stored cell coordinates cannot support the Filter."""
+    def native_grid_issue(self) -> str | None:
+        """Return why the opened spectrum's native axes cannot draw a grid."""
         if self.session_grid is None:
             return None
         axes = (self.raw["dev_values"], self.raw["freqs"])
-        if any(axis.size < 2 or not np.all(np.diff(axis) > 0) for axis in axes):
-            return "Filter needs two distinct coordinates on each axis with no duplicates."
-        if not np.all(np.isfinite(self.raw["fluxs"])):
+        if any(axis.size < 2 or np.any(axis[1:] <= axis[:-1]) for axis in axes):
+            return (
+                "Plots need two distinct coordinates on each axis with no duplicates."
+            )
+        return None
+
+    @property
+    def flux_offset(self) -> float:
+        """Normalized flux at device value zero, as used by Filter's affine map."""
+        return 0.5 - self.flux_half / self.flux_period
+
+    @property
+    def filter_grid_issue(self) -> str | None:
+        """Return why Filter cannot project an opened grid or its native points."""
+        issue = self.native_grid_issue
+        if issue is not None or self.session_grid is None or not self.aligned:
+            return issue
+        with np.errstate(over="ignore", invalid="ignore"):
+            grid = self.flux_offset + self.raw["dev_values"] / self.flux_period
+            point_devs = np.asarray(self.points["dev_values"], dtype=np.float64)
+            points = self.flux_offset + point_devs / self.flux_period
+        if not (np.isfinite(grid).all() and np.isfinite(points).all()):
             return "The saved alignment does not produce finite Filter coordinates."
+        ascending = grid if self.flux_period > 0 else grid[::-1]
+        if np.any(ascending[1:] <= ascending[:-1]):
+            return "The saved alignment maps distinct grid rows to the same Filter coordinate."
         return None
 
     @property
     def picker_grid_issue(self) -> str | None:
         """Return why Align/Sample cannot use this spectrum, if any."""
-        if self.session_grid is not None and np.count_nonzero(self.session_grid.complete) < 2:
+        if (
+            self.session_grid is not None
+            and np.count_nonzero(self.session_grid.complete) < 2
+        ):
             return "Align and Sample need at least two complete traces."
-        return self.filter_grid_issue
+        return self.native_grid_issue
 
     @property
     def grid_notice(self) -> str | None:
         """Explain any incomplete traces and controls limited by the loaded grid."""
-        usage = self.picker_grid_issue
+        notices: list[str] = []
+        for issue in (self.picker_grid_issue, self.filter_grid_issue):
+            if issue is not None and issue not in notices:
+                notices.append(issue)
         grid = self.session_grid
         if grid is not None and (missing := np.count_nonzero(~grid.complete)):
-            incomplete = (
+            notices.insert(
+                0,
                 f"{missing} incomplete trace(s). The IQ background and peak editor omit "
-                "these traces; saved points remain visible in the spectrum preview."
+                "these traces; saved points remain visible in the spectrum preview.",
             )
-            return f"{incomplete} {usage}" if usage is not None else incomplete
-        return usage
+        return " ".join(notices) if notices else None
 
     def picker_inputs(self) -> FluxPickInputs:
         """Read detached inputs for Align/Sample, or reject an unusable grid."""
@@ -184,14 +212,20 @@ class SpectrumEntry:
         raw = self.raw
         if self.session_grid is not None:
             keep = self.session_grid.complete
-            return FluxPickInputs(raw["signals"][keep], raw["dev_values"][keep], raw["freqs"])
+            return FluxPickInputs(
+                raw["signals"][keep], raw["dev_values"][keep], raw["freqs"]
+            )
         return FluxPickInputs(raw["signals"], raw["dev_values"], raw["freqs"])
 
     @property
     def restored_points(self) -> NativePoints | None:
         """Read the opened file's points if no newer picker result replaced them."""
         grid = self.session_grid
-        return self.points if grid is not None and self.points is grid.source.points else None
+        return (
+            self.points
+            if grid is not None and self.points is grid.source.points
+            else None
+        )
 
     @property
     def point_count(self) -> int:
@@ -258,8 +292,10 @@ class SearchRenderFrame:
 class SelectionState:
     """Stable downsample threshold remembered across selector sessions.
 
-    Filter masks live on each SpectrumEntry. A newly opened selector's brush
-    selection starts from their published brush masks (all-selected without one).
+    min_distance is a nonnegative distance in normalized joint coordinates.
+    published distinguishes a saved distance (including zero) from a missing
+    Filter step. Masks live on each SpectrumEntry; where there is no mask, the
+    selector starts all-selected.
     """
 
     min_distance: float = 0.0

@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.cross_selection import (
+    CrossSelectionBackground,
     CrossSelectionInputs,
     CrossSelectionSpectrum,
     select_points,
 )
+from zcu_tools.analysis.fluxdep.models import NativePoints
+from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
 from zcu_tools.gui.expected_error import FailedPreconditionError
 
@@ -80,9 +84,12 @@ class SelectionService:
                 name=entry.name,
                 dev_values=entry.raw["dev_values"],
                 freqs=entry.raw["freqs"],
-                offset=0.5 - entry.flux_half / entry.flux_period,
+                offset=entry.flux_offset,
                 period=entry.flux_period,
-                points=entry.points,
+                points=NativePoints(
+                    dev_values=np.asarray(entry.points["dev_values"], dtype=np.float64),
+                    freqs=np.asarray(entry.points["freqs"], dtype=np.float64),
+                ),
             )
             for entry in self._state.spectrums.values()
             if entry.point_count
@@ -139,6 +146,61 @@ class SelectionService:
                 "Align all spectra with points before filtering or searching.",
                 reason_code="spectrum_not_aligned",
             )
+
+
+@dataclass(frozen=True, slots=True)
+class _SelectionBackground:
+    raw_fluxs: NDArray[np.float64]
+    raw_signals: NDArray[np.complex128]
+    plot: CrossSelectionBackground
+
+
+class SelectionBackgrounds:
+    """Project and cache Filter backgrounds by spectrum and raw-array identity."""
+
+    def __init__(self) -> None:
+        """Start with no cached backgrounds; the caller owns invalidation."""
+        self._cache: dict[str, _SelectionBackground] = {}
+
+    def discard(self, name: str) -> None:
+        """Release the background for a removed spectrum; absence is harmless."""
+        self._cache.pop(name, None)
+
+    def clear(self) -> None:
+        """Release every background and raw-array reference after work replacement."""
+        self._cache.clear()
+
+    def read(
+        self, entry: SpectrumEntry, spectrum: CrossSelectionSpectrum
+    ) -> CrossSelectionBackground:
+        """Return a background in the matching spectrum's calibrated flux and GHz.
+
+        Reuse it until raw axes or signals change. Blank incomplete opened
+        traces; numerical and invalid-coordinate errors propagate from analysis.
+        """
+        fluxs, signals = entry.raw["fluxs"], entry.raw["signals"]
+        cached = self._cache.get(entry.name)
+        if (
+            cached is not None
+            and cached.raw_fluxs is fluxs
+            and cached.raw_signals is signals
+        ):
+            return cached.plot
+        grid = entry.session_grid
+        use_phase = entry.spec_type == "TwoTone"
+        if grid is not None and not grid.complete.all():
+            values = np.full(signals.shape, np.nan, dtype=np.float64)
+            if grid.complete.any():
+                values[grid.complete] = cast2real_and_norm(
+                    signals[grid.complete], use_phase=use_phase
+                )
+        else:
+            values = cast2real_and_norm(signals, use_phase=use_phase)
+        plot = CrossSelectionBackground(
+            entry.name, spectrum.grid_fluxs(), spectrum.freqs, values
+        )
+        self._cache[entry.name] = _SelectionBackground(fluxs, signals, plot)
+        return plot
 
 
 def _joint_bounds(vectors: tuple[NDArray[np.float64], ...]) -> tuple[float, float]:

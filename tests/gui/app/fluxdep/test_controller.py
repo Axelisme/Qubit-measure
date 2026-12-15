@@ -175,7 +175,11 @@ def test_open_preserves_published_alignment_without_export_unit_checks(
     ctrl.open_session(output)
     restored = ctrl.state.get_spectrum(name)
     assert restored.aligned and not restored.points_completed
-    assert (restored.flux_half, restored.flux_int, restored.flux_period) == (0.25, 1.25, 2.0)
+    assert (restored.flux_half, restored.flux_int, restored.flux_period) == (
+        0.25,
+        1.25,
+        2.0,
+    )
     assert restored.unit == "native"
     np.testing.assert_array_equal(restored.raw["fluxs"], aligned.raw["fluxs"])
     assert ctrl.state.fit.params is None
@@ -235,7 +239,8 @@ def test_selection_pipeline_emits(spectrum_hdf5):
 
 
 def test_realigning_keeps_native_points_and_updates_search_inputs(
-    spectrum_hdf5, search_database_hdf5,
+    spectrum_hdf5,
+    search_database_hdf5,
 ):
     ctrl = _ctrl()
     name = ctrl.load_spectrum(spectrum_hdf5[0], "TwoTone", "bias")

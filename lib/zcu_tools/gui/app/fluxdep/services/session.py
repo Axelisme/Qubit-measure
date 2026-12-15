@@ -32,7 +32,8 @@ def _entry_from_file(name: str, scan: FluxdepSpectrum) -> SpectrumEntry:
         spec_type=scan.spec_type,
         raw=raw,
         points=(
-            scan.points if scan.points is not None
+            scan.points
+            if scan.points is not None
             else NativePoints(dev_values=np.empty(0), freqs=np.empty(0))
         ),
         flux_half=line.half if line is not None else 0.0,
@@ -47,15 +48,19 @@ def _entry_from_file(name: str, scan: FluxdepSpectrum) -> SpectrumEntry:
         flux_jump=scan.flux_jump,
         region_mask=(
             grid.project_mask(scan.region_mask, sample=False)
-            if scan.region_mask is not None else None
+            if scan.region_mask is not None
+            else None
         ),
-        onetone_state=grid.project_peaks(scan.onetone) if scan.onetone is not None else None,
+        onetone_state=grid.project_peaks(scan.onetone)
+        if scan.onetone is not None
+        else None,
         twotone_state=(
             TwoTonePickState(
                 mask=grid.project_mask(scan.twotone.mask, sample=True),
                 params=scan.twotone.params,
             )
-            if scan.twotone is not None else None
+            if scan.twotone is not None
+            else None
         ),
         session_grid=grid,
         saved_onetone=scan.onetone,
@@ -87,13 +92,17 @@ def _entry_to_file(entry: SpectrumEntry) -> FluxdepSpectrum:
                 integer=entry.flux_int,
                 period=entry.flux_period,
                 source=entry.alignment_source,
-            ) if entry.aligned else None
+            )
+            if entry.aligned
+            else None
         ),
         points=entry.points if entry.points_completed else None,
         flux_jump=entry.flux_jump,
         device_snapshot=entry.device_snapshot,
         onetone=one,
-        twotone=FluxdepTwoTonePick(params=two.params, mask=two.mask) if two is not None else None,
+        twotone=FluxdepTwoTonePick(params=two.params, mask=two.mask)
+        if two is not None
+        else None,
         region_mask=region,
     )
 
@@ -114,9 +123,13 @@ class SessionService:
         """
         self._state.assert_owner_thread()
         data = load_fluxdep_session(filepath)
-        entries = {name: _entry_from_file(name, scan) for name, scan in data.spectrums.items()}
+        entries = {
+            name: _entry_from_file(name, scan) for name, scan in data.spectrums.items()
+        }
         distance = data.min_distance
-        selection = SelectionState(min_distance=distance or 0.0, published=distance is not None)
+        selection = SelectionState(
+            min_distance=distance or 0.0, published=distance is not None
+        )
         self._state.replace_session(entries, selection)
         self._loaded_tail = replace(data, spectrums={})
 
@@ -131,7 +144,10 @@ class SessionService:
         selection = self._state.selection
         snapshot = replace(
             self._loaded_tail,
-            spectrums={name: _entry_to_file(entry) for name, entry in self._state.spectrums.items()},
+            spectrums={
+                name: _entry_to_file(entry)
+                for name, entry in self._state.spectrums.items()
+            },
             min_distance=selection.min_distance if selection.published else None,
         )
         save_fluxdep_session(filepath, snapshot, replace=replace_existing)

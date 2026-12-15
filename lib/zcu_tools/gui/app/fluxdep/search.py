@@ -277,7 +277,9 @@ class FluxDepSearchOwner:
             self._current = None
             self._retired_token = None
             self._busy = False
-            self._bus.emit(SearchChangedPayload(token=activity.token, status="cancelled"))
+            self._bus.emit(
+                SearchChangedPayload(token=activity.token, status="cancelled")
+            )
             return
 
         display_error = None

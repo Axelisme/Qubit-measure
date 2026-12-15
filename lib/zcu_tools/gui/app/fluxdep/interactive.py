@@ -11,9 +11,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.cross_selection import (
-    CrossSelectionBackground,
     CrossSelectionInputs,
-    CrossSelectionSpectrum,
     CrossSelectionState,
 )
 from zcu_tools.analysis.fluxdep.line_state import (
@@ -27,7 +25,6 @@ from zcu_tools.analysis.fluxdep.onetone import (
     OneTonePickState,
     analyze_onetone_pick,
 )
-from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
 from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickResult,
     TwoTonePickState,
@@ -44,6 +41,7 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     SpectrumRemovedPayload,
 )
 from zcu_tools.gui.app.fluxdep.onetone import OneTonePickPlugin
+from zcu_tools.gui.app.fluxdep.services.store import SelectionBackgrounds
 from zcu_tools.gui.app.fluxdep.state import (
     SELECTION_VERSION_KEY,
     SPECTRUM_SET_VERSION_KEY,
@@ -58,15 +56,6 @@ from zcu_tools.gui.interactive.session import Session
 from zcu_tools.gui.session.ports import BackgroundError, OwnerScheduler
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class _SelectionBackground:
-    """Cached plot background tied to the raw axes and signals."""
-
-    raw_fluxs: NDArray[np.float64]
-    raw_signals: NDArray[np.complex128]
-    background: CrossSelectionBackground
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,7 +252,7 @@ class FluxDepInteractiveOwner:
         self._twotone_inputs: dict[str, TwoToneInputs] = {}
         self._selection_context: ActiveInteractiveContext | None = None
         self._view_selection = False
-        self._selection_backgrounds: dict[str, _SelectionBackground] = {}
+        self._selection_backgrounds = SelectionBackgrounds()
         self._next_context_id = 1
         self._context_subscriptions: dict[int, tuple[Callable[[], None], ...]] = {}
         self._disposed = False
@@ -462,7 +451,7 @@ class FluxDepInteractiveOwner:
 
     def _on_spectrum_removed(self, event: SpectrumRemovedPayload) -> None:
         self._twotone_inputs.pop(event.name, None)
-        self._selection_backgrounds.pop(event.name, None)
+        self._selection_backgrounds.discard(event.name)
         self._publication_failures.forget_spectrum(event.name)
         for kind in ("line", "onetone", "twotone"):
             self._retire_spectrum_context(event.name, kind)
@@ -764,9 +753,14 @@ class FluxDepInteractiveOwner:
         # A matching calculation keeps its point inputs. Only the tools can
         # change here; a restored result may not have tool settings yet.
         try:
-            if entry.twotone_state is not None and published is not None and (snapshot.width, snapshot.mode) != (
-                published.width,
-                published.mode,
+            if (
+                entry.twotone_state is not None
+                and published is not None
+                and (snapshot.width, snapshot.mode)
+                != (
+                    published.width,
+                    published.mode,
+                )
             ):
                 self._publish_page_state(
                     name, replace(published, width=snapshot.width, mode=snapshot.mode)
@@ -899,36 +893,11 @@ class FluxDepInteractiveOwner:
         inputs = self._cross_selection_inputs()
         return replace(
             inputs,
-            backgrounds=tuple(self._selection_background(s) for s in inputs.spectrums),
+            backgrounds=tuple(
+                self._selection_backgrounds.read(self._state.get_spectrum(s.name), s)
+                for s in inputs.spectrums
+            ),
         )
-
-    def _selection_background(
-        self, spectrum: CrossSelectionSpectrum
-    ) -> CrossSelectionBackground:
-        entry = self._state.get_spectrum(spectrum.name)
-        fluxs, signals = entry.raw["fluxs"], entry.raw["signals"]
-        cached = self._selection_backgrounds.get(entry.name)
-        if (
-            cached is not None
-            and cached.raw_fluxs is fluxs
-            and cached.raw_signals is signals
-        ):
-            return cached.background
-        grid = entry.session_grid
-        use_phase = entry.spec_type == "TwoTone"
-        if grid is not None and not grid.complete.all():
-            values = np.full(signals.shape, np.nan, dtype=np.float64)
-            if grid.complete.any():
-                values[grid.complete] = cast2real_and_norm(signals[grid.complete], use_phase=use_phase)
-        else:
-            values = cast2real_and_norm(signals, use_phase=use_phase)
-        background = CrossSelectionBackground(
-            entry.name, spectrum.grid_fluxs(), spectrum.freqs, values,
-        )
-        self._selection_backgrounds[entry.name] = _SelectionBackground(
-            fluxs, signals, background
-        )
-        return background
 
     def current_cross_selection(self) -> CrossSelectionContext | None:
         """Read the live Filter context without opening it or changing Undo."""

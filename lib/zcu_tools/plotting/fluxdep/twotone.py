@@ -363,7 +363,9 @@ class TwoTonePickPlot:
         background but is not used to re-filter these points.
         """
         self.show_page(state, display, background)
-        self._saved.set_offsets(np.column_stack((points["dev_values"], points["freqs"])))
+        self._saved.set_offsets(
+            np.column_stack((points["dev_values"], points["freqs"]))
+        )
         self._saved.set_visible(display.show_points)
         self._set_title(state, f"Saved points {points['dev_values'].size}")
 

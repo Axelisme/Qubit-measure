@@ -34,11 +34,12 @@ class ResultPreviewWidget(InteractiveMplWidget):
     def __init__(self, entry: SpectrumEntry, *, parent: QWidget | None = None) -> None:
         """Render entry's raw spectrum, published points and alignment once."""
         super().__init__(parent)
+        self.canvas.setObjectName("fluxdep.spectrum.preview")
         self._render(entry)
 
     def _render(self, entry: SpectrumEntry) -> None:
         ax = self.figure.add_subplot(1, 1, 1)
-        if entry.filter_grid_issue is None:
+        if entry.native_grid_issue is None:
             self._render_background(ax, entry)
         pts = entry.points
         if pts["dev_values"].size:
@@ -80,11 +81,22 @@ class ResultPreviewWidget(InteractiveMplWidget):
         dev, freqs = raw["dev_values"], raw["freqs"]
         if grid is None:
             ax.imshow(
-                amp.T, aspect="auto", origin="lower", interpolation="none",
+                amp.T,
+                aspect="auto",
+                origin="lower",
+                interpolation="none",
                 extent=(dev[0], dev[-1], freqs[0], freqs[-1]),
-                cmap="gray_r", vmin=vmin, vmax=vmax,
+                cmap="gray_r",
+                vmin=vmin,
+                vmax=vmax,
             )
         else:
             ax.pcolormesh(
-                dev, freqs, amp.T, shading="nearest", cmap="gray_r", vmin=vmin, vmax=vmax,
+                dev,
+                freqs,
+                amp.T,
+                shading="nearest",
+                cmap="gray_r",
+                vmin=vmin,
+                vmax=vmax,
             )

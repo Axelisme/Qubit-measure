@@ -67,7 +67,9 @@ class OneTonePickPlot:
         self._scatter_curve = ax_curve.scatter([], [], color=KEPT_COLOR, s=30, zorder=5)
         figure.tight_layout()
 
-    def show_state(self, state: OneTonePickState, *, saved_points: NativePoints | None = None) -> None:
+    def show_state(
+        self, state: OneTonePickState, *, saved_points: NativePoints | None = None
+    ) -> None:
         """Update existing peak artists from committed state without analysis writes.
 
         When supplied, saved_points are the native coordinates to plot on the
@@ -77,7 +79,8 @@ class OneTonePickPlot:
         result = analyze_onetone_pick(self._inputs, state)
         indices = np.asarray(state.peak_indices, dtype=np.intp)
         image_points = (
-            (result.dev_values, result.freqs) if saved_points is None
+            (result.dev_values, result.freqs)
+            if saved_points is None
             else (saved_points["dev_values"], saved_points["freqs"])
         )
         self._scatter_image.set_offsets(np.column_stack(image_points))

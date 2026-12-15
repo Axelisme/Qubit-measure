@@ -315,7 +315,9 @@ class AnalyzePanelWidget(QWidget):
         )
         show_status = "locked" if search_locked or not has_result else "open"
         self._stages.setEnabled(not self._ctrl.interactive.computing())
-        self._stages.set_status("filter", filter_status, reason=grid_issue or filter_reason)
+        self._stages.set_status(
+            "filter", filter_status, reason=grid_issue or filter_reason
+        )
         self._stages.set_status("search", search_status)
         self._stages.set_status("show", show_status)
         self._stages.set_current(self._tab)

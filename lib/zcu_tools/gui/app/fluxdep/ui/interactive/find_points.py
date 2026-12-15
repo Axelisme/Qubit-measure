@@ -680,7 +680,9 @@ class FindPointsWidget(QtWidgets.QWidget):
         params_changed = state.params != self._observed.params
         if params_changed:
             self._display_panel.cancel_pending_resets()
-        point_inputs_changed = params_changed or not np.array_equal(state.mask, self._observed.mask)
+        point_inputs_changed = params_changed or not np.array_equal(
+            state.mask, self._observed.mask
+        )
         replacing_saved = point_inputs_changed and self._saved_points is not None
         if point_inputs_changed:
             self._saved_points = None

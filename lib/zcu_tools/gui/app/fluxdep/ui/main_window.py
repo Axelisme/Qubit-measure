@@ -364,7 +364,8 @@ class MainWindow(QMainWindow):
             self._analyze_panel = None
         self._refresh_spectrum_choices()
         self._rebuild_editor()
-        self.statusBar().showMessage(f"Opened {self._ctrl.session_path}")
+        if (status := self.statusBar()) is not None:
+            status.showMessage(f"Opened {self._ctrl.session_path}")
 
     def _on_spectrum_added(self, _payload: SpectrumAddedPayload) -> None:
         self._refresh_spectrum_choices()
@@ -514,7 +515,10 @@ class MainWindow(QMainWindow):
         self._clear_editor()
         name = self._ctrl.state.active_spectrum
         if name is not None:
-            if open_picker and self._ctrl.state.get_spectrum(name).picker_grid_issue is None:
+            if (
+                open_picker
+                and self._ctrl.state.get_spectrum(name).picker_grid_issue is None
+            ):
                 self._mount_stage(name, "align")
             elif (active := self._ctrl.interactive.inspect(name)) is not None:
                 if not isinstance(active.context, CrossSelectionContext):
@@ -773,14 +777,24 @@ class MainWindow(QMainWindow):
     def _on_save_clicked(self) -> None:
         self._choose_session_path("Save", self._save_path)
 
-    def _choose_session_path(self, action: Literal["Open", "Save"], selected: Callable[[str], None]) -> None:
+    def _choose_session_path(
+        self, action: Literal["Open", "Save"], selected: Callable[[str], None]
+    ) -> None:
         saving = action == "Save"
         dialog = QFileDialog(self, f"{action} Fluxdep session")
         dialog.setOption(QFileDialog.Option.DontUseNativeDialog)
         dialog.setOption(QFileDialog.Option.DontConfirmOverwrite)
         dialog.setNameFilters(["HDF5 (*.hdf5 *.h5)", "All files (*)"])
-        dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave if saving else QFileDialog.AcceptMode.AcceptOpen)
-        dialog.setFileMode(QFileDialog.FileMode.AnyFile if saving else QFileDialog.FileMode.ExistingFile)
+        dialog.setAcceptMode(
+            QFileDialog.AcceptMode.AcceptSave
+            if saving
+            else QFileDialog.AcceptMode.AcceptOpen
+        )
+        dialog.setFileMode(
+            QFileDialog.FileMode.AnyFile
+            if saving
+            else QFileDialog.FileMode.ExistingFile
+        )
         if previous := self._ctrl.session_path:
             dialog.setDirectory(str(Path(previous).parent))
             dialog.selectFile(Path(previous).name)
@@ -812,14 +826,17 @@ class MainWindow(QMainWindow):
                     action_text="Replace",
                 ),
                 on_decision=self._event_scope.callback(
-                    lambda confirmed: self._save_path(filepath, replace=True) if confirmed else None
+                    lambda confirmed: (
+                        self._save_path(filepath, replace=True) if confirmed else None
+                    )
                 ),
             )
         except (OSError, ValueError, FailedPreconditionError) as exc:
             logger.exception("save session failed")
             self._show_io_error("Save", filepath, exc)
         else:
-            self.statusBar().showMessage(f"Saved {saved}")
+            if (status := self.statusBar()) is not None:
+                status.showMessage(f"Saved {saved}")
 
     # --- dialogs ---------------------------------------------------------
 
@@ -833,7 +850,6 @@ class MainWindow(QMainWindow):
         from .error_messages import friendly_io_message
 
         self._show_error(f"{action} failed", friendly_io_message(action, filepath, exc))
-
 
     # --- close path --------------------------------------------------------
 

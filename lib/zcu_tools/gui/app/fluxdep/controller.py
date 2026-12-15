@@ -252,7 +252,9 @@ class Controller(BaseController[FluxDepState, EventBus]):
         """
         self.state.assert_owner_thread()
         rows: list[SpectrumRow] = []
-        blocked = self.state.has_unaligned_points or self.state.filter_grid_issue is not None
+        blocked = (
+            self.state.has_unaligned_points or self.state.filter_grid_issue is not None
+        )
         kept = {} if blocked else self._selection.kept_points()
         for entry in self.state.spectrums.values():
             if not entry.aligned:
@@ -395,7 +397,9 @@ class Controller(BaseController[FluxDepState, EventBus]):
         File or validation errors propagate without changing the remembered path.
         """
         if self.interactive.computing():
-            raise FailedPreconditionError("Wait for the current Sample calculation before saving.")
+            raise FailedPreconditionError(
+                "Wait for the current Sample calculation before saving."
+            )
         result = self._sessions.save(filepath, replace_existing=replace)
         self._session_path = result
         return result

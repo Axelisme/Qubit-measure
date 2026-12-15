@@ -167,4 +167,3 @@ class LoadService:
                 reason_code="spectrum_name_conflict",
             )
         return identity
-

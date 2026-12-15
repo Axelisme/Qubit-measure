@@ -28,7 +28,9 @@ logger = logging.getLogger(__name__)
 class OneToneWidget(InteractiveMplWidget):
     """Present the published threshold and peaks and their single-step Undo."""
 
-    def __init__(self, context: OneTonePickContext, *, saved_points: NativePoints | None = None) -> None:
+    def __init__(
+        self, context: OneTonePickContext, *, saved_points: NativePoints | None = None
+    ) -> None:
         """Attach an open context without taking domain ownership.
 
         Teardown detaches only presentation. The owner
@@ -135,7 +137,9 @@ class OneToneWidget(InteractiveMplWidget):
     def get_result(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Return committed native device/GHz points, including an empty result."""
         if self._saved_points is not None:
-            return self._saved_points["dev_values"].copy(), self._saved_points["freqs"].copy()
+            return self._saved_points["dev_values"].copy(), self._saved_points[
+                "freqs"
+            ].copy()
         result = analyze_onetone_pick(
             self._context.plugin.inputs, self._context.session.snapshot()
         )
