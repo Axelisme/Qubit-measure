@@ -8,11 +8,11 @@ status: accepted
 
 **規則。** `simulate.evolution` 持有凍結數值的 codec、身分與 reference I/O，只接顯式路徑。凍結輸入容器不設 solver 欄位。Tools 選場景、解讀 metadata 並管理量測與比較；`tests` 持有獨立 solver 和參考解 producer。Producer 依顯式的場景與 solver 對應寫檔，不猜、不在失敗時切換 solver。Consumer 整批查齊輸入與參考解後才建 policy 或 Engine，缺件就列出待補的身分，不自行重算。Full-L 參考解須用獨立、已核對相同物理且證明完整 density 收斂的 solver。缺參考解時，producer 若沒有支援凍結模型物理的 solver，就拒絕求解，不發佈結果。[Evolution 凍結數值介面](../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)列出容器欄位與單位、身分核對及拒絕條件；[舊 capture 的辨認與讀取](../storage-format-history/2026-12-03-simulator-debug-physical-v3.md)說明 v3 如何與舊 capture 隔離。
 
-凍結資料及參考解預設留在 worktree 共用快取，Git 釘名稱與身分。重建對不上 pin 就停止，不能用新資料冒充原比較。只有[共用特徵場景庫](#場景庫)的輸入數值入庫，參考解仍留快取。入庫場景保住輸入 pin，快取遺失時只須補解，不必重做整套舊比較。[場景凍結與 pin](../../tools/README.md#freeze-numeric-scenes)說明 producer、重建及檔案位置；[量表補件與單列重測](../../tools/README.md#single-scenario-remeasurement)說明缺件如何列報。
+凍結資料及參考解預設留在 worktree 共用快取，Git 釘名稱與身分。重建對不上 pin 就停止，不能用新資料冒充原比較。只有[共用特徵場景庫](#場景庫)的輸入數值入庫，參考解仍留快取。入庫場景保住輸入 pin，快取遺失時只須補解，不必重做整套舊比較。[場景凍結與 pin](../../tools/README.md#freeze-numeric-scenes)說明 producer、重建及檔案位置；[整批參考解預查與缺件報表](../../tools/README.md#single-scenario-remeasurement)說明如何先列出待補的解。
 
 `tools.simulator_measurement` 只計準備好的 session，照錄實測零值。`tools.paired_benchmark` 才管理跨 process 的成對比較、ABBA 和 telemetry 的 IQR 校準；不得把無效的區塊放進比值。分開後，單筆讀值不用為了比值運算補值。見[共用計時](../../tools/README.md#shared-simulator-measurement)與[成對計時](../../tools/README.md#paired-engine-benchmark)。
 
-**依據。** 使用者 2026-11-16 裁定[凍結數值與檔案交接](../discussions/2026-11-16-frozen-simulator-inputs.md)、[快取存放](../discussions/2026-11-16-frozen-scene-storage.md)，2026-12-02 裁定隔離舊格式，避免舊 reader 靜默丟掉群組，重播時遺失相干轉移；2026-12-11 核准共用特徵場景庫的數值入庫。見[零值判讀](../discussions/2026-11-16-measurement-sample-durations.md)及[成對計時的跨程序取捨](../discussions/2026-11-16-paired-engine-timing.md)。
+**依據。** 使用者 2026-11-16 裁定[凍結數值與檔案交接](../discussions/2026-11-16-frozen-simulator-inputs.md)、[快取存放](../discussions/2026-11-16-frozen-scene-storage.md)，2026-12-02 裁定隔離舊格式，避免舊 reader 靜默丟掉群組，重播時遺失相干轉移（當時 ADR-0078 的記載見 Git `15f1ba46a`）；2026-12-11 核准共用特徵場景庫的數值入庫。見[零值判讀](../discussions/2026-11-16-measurement-sample-durations.md)及[成對計時的跨程序取捨](../discussions/2026-11-16-paired-engine-timing.md)。
 
 ## 模擬器的測試與量測分層，不做 e2e
 
@@ -24,11 +24,11 @@ status: accepted
 
 ## 場景庫
 
-**規則。** 比較與迭代用有物理意義的特徵場景。先按耦合、失諧、時長、包絡、tone 間距、讀出事件或能態數等約化軸定覆蓋，再檢查實驗座標是否已被覆蓋。從實驗取逐 tone 的代表量時，耦合用 gain 乘該 flux 的矩陣元，失諧取到最近相關躍遷的差。例如 AC Stark 與 FTF mux 的兩個恆幅 tone 可共用三軸：耦合乘時長、耦合除以失諧、耦合平方乘時長再除以失諧。若約化遺漏會改變結果的物理，就補物理軸，不為單一實驗命名新場景。序列按 gate 種類與數量宣告；RB 型場景用隨機相位，不用會抵消部分近似誤差的固定循環。入庫場景及測試自持固定模型，不讀可變的 lab YAML；一次性研究不受此限。組合根依賴 lab 的界線另見 [ADR-0072〈使用者空間的依賴原則〉](0072-module-boundaries.md#使用者空間的依賴原則)。
+**規則。** 比較與迭代用有物理意義的特徵場景。先按耦合、失諧、時長、包絡、tone 間距、讀出事件或能態數等約化軸定覆蓋，再檢查實驗座標是否已被覆蓋。從實驗取逐 tone 的代表量時，耦合用 gain 乘該 flux 的矩陣元，失諧取到最近相關躍遷的差。這是從實驗抽取座標的方法；[已凍結場景的 pulse](../../tools/README.md#fixed-scenarios-companions-and-reference-cache)仍用場景明列的能態對。例如 AC Stark 與 FTF mux 的兩個恆幅 tone 可共用三軸：耦合乘時長、耦合除以失諧、耦合平方乘時長再除以失諧。若約化遺漏會改變結果的物理，就補物理軸，不為單一實驗命名新場景。序列按 gate 種類與數量宣告；RB 型場景用隨機相位，不用會抵消部分近似誤差的固定循環。入庫場景及測試自持固定模型，不讀可變的 lab YAML；一次性研究不受此限。組合根依賴 lab 的界線另見 [ADR-0072〈使用者空間的依賴原則〉](0072-module-boundaries.md#使用者空間的依賴原則)。
 
 Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物理條件相同、只差實驗名的列只留一列；缺少主要成本或優勢場景就補列，不覆寫舊 pin 或基線。舊列留在 index 供顯式選取，不列入預設。遷移批用同一庫做前後對照。只有遷移批與整項工作收尾才跑整庫，不當每次改動的回歸。[Pareto 資料](../../tools/data/family_pareto/README.md)列出預設選集、優勢列和歷史列。
 
-完整 Run 在開工用來定位主要成本、核對特徵場景覆蓋，收尾再用來驗證整體成本。兩個時機內可為了做配對或估噪音重跑，見[維護流程的收尾確認](../../lib/zcu_tools/simulate/maintenance.md#5-確認)。迭代時回到可單獨改變輸入的特徵場景。整體速度與 [ADR-0086〈成本關與數值精度〉](0086-simulator-charter.md#成本關與數值精度)的速度成本仍量完整 Run。
+完整 Run 在開工用來定位主要成本、核對特徵場景覆蓋，收尾按[維護流程](../../lib/zcu_tools/simulate/maintenance.md#5-確認)再次驗證整體成本。兩個時機內都可為了配對或估噪音而重跑；[成對 Engine 計時](../../tools/README.md#paired-engine-benchmark)是另一項量測，不替代完整 Run。迭代時回到可單獨改變輸入的特徵場景。整體速度與 [ADR-0086〈成本關與數值精度〉](0086-simulator-charter.md#成本關與數值精度)的速度成本仍量完整 Run。
 
 **依據。** 使用者 2026-11-14 裁定約化覆蓋，不堆疊個別實驗場景；[同日的 RB 場景取捨](../discussions/2026-11-14-random-gate-sequence-workloads.md)說明隨機相位的理由。使用者2026-11-12 至 11-15 裁定[固定場景不依賴作者可改的設定](../discussions/2026-11-14-lab-dependency-boundary.md)。2026-12-07 裁定共用特徵場景庫及完整 Run 的量測時機。直接以物理量宣告，避免比較隨實驗編譯結果漂移，也不用每次等完整 Run。
 
@@ -44,7 +44,7 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 **規則。** 比較算法時，固定 history 或 family 只為控制變因；舊路徑不是物理真值。用同模型的完整 Hamiltonian 獨立參考解，或有誤差界的替代解。完整序列的最終 density 與逐讀出 population 對參考解的最大絕對差都在 `1e-2` 內時，視為一樣準，選快的。只有為守[速度目標](#模擬器速度目標)無法避免時，才接受超過 `1e-2`，並記下誤差；任一差達 `1e-1` 不採用。
 
-各候選共用環境設定的同一個場景預算。用固定預算找划算的控制形狀、掃描點數、時長及初態，不為算法改預算。保留原已用 `2e-3` 的 guard 和驗收、[family 門檻](#family-去留合格只比耗時)、strict xfail 及逐段預算，不把 `2e-3` 套給所有 runtime guard。[FTF 子空間約化](../discussions/2026-11-18-ftf-subspace-reduction.md)記長 RB 按 gate 數放寬預算的適用範圍。採近似前先量物理影響，影響小且加速大才採用，記下取捨。放寬精度換速度，交 designer 逐案裁定，task 不自行決定。放寬 guard 或驗收門檻時，提交耗時、誤差及受影響實驗。新機制或新算法按 [ADR-0086〈變更流程與先例〉](0086-simulator-charter.md#變更流程與先例)辦理。驗收門檻與 [Evolution runtime guard](0078-evolution-module-boundary.md#前置條件guard-與數值失敗)不是同一個判定。
+各候選共用環境設定的同一個場景預算。用固定預算找划算的控制形狀、掃描點數、時長及初態，不為算法改預算。保留原已用 `2e-3` 的 guard 和驗收、[family 門檻](#family-去留合格只比耗時)、strict xfail 及逐段預算，不把 `2e-3` 套給所有 runtime guard。[FTF 子空間約化](../discussions/2026-11-18-ftf-subspace-reduction.md)記長 RB 按 gate 數放寬預算的適用範圍。採近似前先量物理影響，影響小且加速大才採用，記下取捨。放寬精度換速度，交 designer 逐案裁定，task 不自行決定。放寬 guard 或驗收門檻時，提交耗時、誤差及受影響實驗。新機制、新算法及支援範圍或驗收條件變更仍按 [ADR-0086〈變更流程與先例〉](0086-simulator-charter.md#變更流程與先例)辦理；向 designer 提報精度取捨不替代該流程的使用者准入與驗收。驗收門檻與 [Evolution runtime guard](0078-evolution-module-boundary.md#前置條件guard-與數值失敗)不是同一個判定。
 
 **依據。** 使用者 2026-11-12 裁定用獨立物理參考，避免每次以前一版當真值而累積誤差。2026-11-18 裁定預算固定再找適合場景，見[當時的子空間約化比較](../discussions/2026-11-18-ftf-subspace-reduction.md)；12-03 再確認這項規則。使用者 2026-11-22 裁定[速度、誤差目標與底線](../discussions/2026-11-22-simulator-speed-first-verification.md)，2026-11-24、11-26 核准逐案衡量精度取捨。
 
@@ -56,11 +56,11 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 沒有優勢列就先不遷移。考慮刪除前，先在實驗可能遇到的座標做一次場景調查。找到新優勢列就追加到預設集合，不覆寫歷史資料。若仍無優勢，把放行範圍、試過的座標、誤差、耗時或未完成原因交使用者決定是否刪除。刪除被支配候選前，須有同型態、gate 數遠多於 24 的序列，證明支配者仍合格。獨占適用域的 `t4`、`slow_envelope`、`adiabatic_map`、`flux_dop853`，保底的 `dop853` 以及 plateau 最後候選 `t6` 不必找優勢列。這是 family 去留的證據，不改環境的支援格。
 
-**依據。** 使用者 2026-11-13 裁定[精度合格後只比耗時與長序列證據](../discussions/2026-11-13-family-dominance-within-tolerance.md)，2026-12-06、12-12 裁定優勢列與刪除前調查。現有表缺少某個 family 擅長的場景，不能據此判定它沒有用。
+**依據。** 使用者 2026-11-13 裁定[精度合格後只比耗時與長序列證據](../discussions/2026-11-13-family-dominance-within-tolerance.md)，2026-12-06 裁定 family 去留的比較；2026-12-12 要求每個保留的 family 有優勢列，並在刪除前先查可能漏掉的場景（Git `15f1ba46a` 的 ADR-0078）。現有表缺少某個 family 擅長的場景，不能據此判定它沒有用。
 
 ## 先求效率，正確性事後補
 
-**規則。** 對外契約與 guard 不變的純效能替換，只比較受影響的場景，不以全庫獨立精度證明卡住交付。估價或準確度受重用次數影響時，要驗高重用條件，即使用得少也不能省略。暫時拒收一條演化路徑時，仍量替代路徑的速度代價，例如 [sampled multitone 的過渡期拒收](../discussions/2026-11-14-sampled-multitone-interim.md#結論)。只改 host 時用同 seed 比逐位結果；改數值路徑時用同 seed 的縮樣前後對照，最大差在 `1e-2` 內可交付。可低成本取得獨立參考就先驗；否則記下未獨立驗證的範圍，交付後補。實驗 Run 牆鐘全表留到整批優化收尾；發現問題先重驗受影響的場景，不用 family 比價表代替。正式補驗不把遷移差當成獨立誤差。獨立解太貴可用收斂外推或較小的同型問題估計，記明假設、覆蓋及不確定度。驗證時間以不超過優化省下的時間為目標。補驗超標就修正，或按[精度原則](#歷史控制與精度驗收)裁定時間例外。
+**規則。** 對外契約與 guard 不變的純效能替換，只比較受影響的場景，不以全庫獨立精度證明卡住交付。不能以使用頻率低為由略過高重用條件或過渡期的效能代價。高重用的實測見 [t6 的重用次數對照](../discussions/2026-11-15-t6-channel-removal.md#問題在重用不在精度)；sampled multitone 的[過渡期驗收](../discussions/2026-11-14-sampled-multitone-interim.md#11-15-追認的合併驗收)則允許用候選範圍與 telemetry 查不受影響的情形，並要求改後佐證。它不是已量到的 slowdown。只改 host 時用同 seed 比逐位結果；改數值路徑時用同 seed 的縮樣前後對照，最大差在 `1e-2` 內可交付。可低成本取得獨立參考就先驗；否則記下未獨立驗證的範圍，交付後補。實驗 Run 牆鐘全表留到整批優化收尾；發現問題先重驗受影響的場景，不用 family 比價表代替。正式補驗不把遷移差當成獨立誤差。獨立解太貴可用收斂外推或較小的同型問題估計，記明假設、覆蓋及不確定度。驗證時間以不超過優化省下的時間為目標。補驗超標就修正，或按[精度原則](#歷史控制與精度驗收)裁定時間例外。
 
 既有 guard 和合法 density 條件不放寬。優化不改 GUI、公開設定介面或量測結果的語意；與效能目標衝突時交使用者裁定。私有重播不受此相容要求，見 [ADR-0097〈Debug 接線〉](0097-simulation-environment.md#debug-接線)。影響實機路徑、存檔格式或使用者看得到的結果時，先驗受影響的契約再落地。縮樣遷移對照不能代替這項驗證。對新物理、支援範圍或放寬驗收，見 [ADR-0086〈變更流程與先例〉](0086-simulator-charter.md#變更流程與先例)。FTF projective 先交付 chain 是使用者的個案例外，不把其尚未驗的 compact 統計與 raw 分類當成已驗。見 [Projective 遷移的比較與缺口](../discussions/2026-11-22-ftf-projective-markov.md)。
 
