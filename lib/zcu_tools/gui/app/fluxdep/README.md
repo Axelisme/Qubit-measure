@@ -96,7 +96,7 @@ J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，
 
 `controller.Controller.search` 的 [`FluxDepSearchOwner`](search.py) 管理同時只跑一個搜尋、版本依賴與終局。Hide 或 detach 不取消搜尋。重新 activate 時，畫面讀取 owner snapshot。關窗先拒絕新搜尋並要求取消。若 search runner 尚未排空，視窗拒絕關閉並保留 Qt owners 與圖。
 
-`services.viz.render_fit_result` 與 `services.viz.render_selection_result` 分別接好 J5 與 J6 的 GUI 輸入。`fit_backgrounds`、`derive_fit_auto_limits`、`format_stale_reasons` 也是 state 轉接。背景與模型線共用 [`plotting.fluxdep.fit`](../../../plotting/fluxdep/README.md) 的 `plot_spectrum_backgrounds` 和 `plot_model_lines`，不依賴 lab 的 live 圖工具。能譜計算由 `analysis.fluxdep.models.fit_model_energies` 負責。[搜尋 kernel](../../../analysis/fluxdep/README.md) 只回數值。`plotting.fluxdep.make_search_diagnostic_figure` 產生原生 Agg Figure，GUI 透過與 Measure 共用的 `gui.plotting` 呈現。診斷圖失敗另報警告，搜尋結果仍可用和匯出。
+`services.viz.render_fit_result` 為 Show 頁接好模型曲線的輸入。模型曲線只在 Show 頁顯示；Filter 打開就進入選區編輯，不顯示唯讀圖。`fit_backgrounds`、`derive_fit_auto_limits`、`format_stale_reasons` 也是 state 轉接。背景與模型線共用 [`plotting.fluxdep.fit`](../../../plotting/fluxdep/README.md) 的 `plot_spectrum_backgrounds` 和 `plot_model_lines`，不依賴 lab 的 live 圖工具。能譜計算由 `analysis.fluxdep.models.fit_model_energies` 負責。[搜尋 kernel](../../../analysis/fluxdep/README.md) 只回數值。`plotting.fluxdep.make_search_diagnostic_figure` 產生原生 Agg Figure，GUI 透過與 Measure 共用的 `gui.plotting` 呈現。診斷圖失敗另報警告，搜尋結果仍可用和匯出。
 
 ### Entry and export
 

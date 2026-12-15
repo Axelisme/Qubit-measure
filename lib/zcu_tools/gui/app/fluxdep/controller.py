@@ -61,7 +61,6 @@ from zcu_tools.gui.app.fluxdep.services.viz import (
     FitDisplay,
     derive_fit_auto_limits,
     render_fit_result,
-    render_selection_result,
 )
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpecType
 from zcu_tools.gui.controller_base import BaseController
@@ -401,21 +400,6 @@ class Controller(BaseController[FluxDepState, EventBus]):
         self,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         return self._fit.selected_pointcloud()
-
-    def render_selection(self, figure: Figure) -> None:
-        """Draw published Filter evidence into caller-owned figure without a Session.
-
-        Uses the current points projected through published regions and distance. No state,
-        draft or display selection is changed. Stored fit params overlay model
-        curves, including stale/params-only fits, without residual markings;
-        rendering failures propagate.
-        """
-        render_selection_result(
-            figure,
-            self.state.spectrums,
-            self._selection.kept_points(),
-            fit=self.state.fit,
-        )
 
     def fit_auto_limits(
         self,

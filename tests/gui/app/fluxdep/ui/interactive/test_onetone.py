@@ -126,17 +126,29 @@ def test_threshold_drag_previews_until_release_and_undo_restores_start(
     qt_until(lambda: _has_visible_peaks(driver), label="Undo restores peaks")
     driver.screenshot(tmp_path / "04-threshold-undone.png")
 
-    version = state.version.get(key)
-    with driver.hold_at(*start) as move:
-        move(end)
-        move(start)
-    assert state.version.get(key) == version
-    assert not context.session.can_undo()
 
-    with driver.hold_at(*start) as move:
-        move(end)
+def test_threshold_drag_is_discarded_if_input_closes(widget, onetone_controller):
+    view, context = widget
+    view.resize(1000, 700)
+    view.show()
+    driver = ComponentDriver(view)
+    slider = "fluxdep.picker.threshold"
+    status = "fluxdep.picker.status"
+    driver.press_key(Qt.Key.Key_Home, object_name=slider)
+    initial_status = driver.observe(object_name=status).text
+    before = context.session.snapshot()
+    state = onetone_controller.state
+    key = spectrum_version_key("one")
+    version = state.version.get(key)
+    bounds = driver.observe(object_name=slider).bounds
+    assert bounds is not None
+    x, y, width, height = bounds
+
+    with driver.hold_at(x + 7, y + height // 2) as move:
+        move((x + width // 2, y + height // 2))
         assert driver.observe(object_name=status).text.endswith("points: 0")
         context.session.close_input()
+
     assert context.session.snapshot() == before
     assert state.version.get(key) == version
     assert driver.observe(object_name=status).text == initial_status

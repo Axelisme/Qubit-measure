@@ -1,4 +1,4 @@
-"""Adapt published fluxdep state to the shared fit and selection plots."""
+"""Adapt published fluxdep fit state to the Show page's model overlay."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from numpy.typing import NDArray
 from zcu_tools.analysis.fluxdep.models import (
     SpectrumResult,
     fit_model_energies,
-    transitions_with_freqs,
 )
 from zcu_tools.gui.app.fluxdep.state import (
     FitState,
@@ -25,11 +24,8 @@ from zcu_tools.plotting.fluxdep.fit import (
 )
 from zcu_tools.plotting.fluxdep.fit import (
     derive_auto_limits,
-    plot_model_lines,
-    plot_spectrum_backgrounds,
     render_fit_figure,
 )
-from zcu_tools.plotting.fluxdep.palette import DROPPED_COLOR, KEPT_COLOR
 
 
 @dataclass(frozen=True)
@@ -40,60 +36,6 @@ class FitDisplay(OverlayDisplay):
     """
 
     stale_reasons: tuple[str, ...] = ()
-
-
-def render_selection_result(
-    figure: Figure,
-    spectrums: dict[str, SpectrumEntry],
-    selected: Mapping[str, NDArray[np.bool_]],
-    *,
-    fit: FitState | None = None,
-) -> None:
-    """Draw published sampled points and per-spectrum masks, never live drafts.
-
-    figure is caller-owned and cleared. Backgrounds use native normalization;
-    selected maps each nonempty spectrum name to its published kept-point mask.
-    Excluded points are gray crosses, kept points dots of the shared Kept
-    colour, in flux/GHz.
-    fit optionally supplies stored EJ/EC/EL and transition choices for J6 model
-    curves, including stale or params-only results. Filter points have no residual
-    markings. Empty collections produce empty axes. No State, draft or file changes.
-    """
-    figure.clear()
-    ax = figure.add_subplot(111)
-    backgrounds = _spectrum_results(spectrums)
-    plot_spectrum_backgrounds(ax, backgrounds)
-    for name, kept in selected.items():
-        points = backgrounds[name]["points"]
-        ax.scatter(
-            points["fluxs"][~kept],
-            points["freqs"][~kept],
-            color=DROPPED_COLOR,
-            marker="x",
-            zorder=2,
-        )
-        ax.scatter(
-            points["fluxs"][kept],
-            points["freqs"][kept],
-            color=KEPT_COLOR,
-            s=12,
-            zorder=3,
-        )
-    if fit is not None and fit.params is not None:
-        xlim, _ = derive_auto_limits(
-            backgrounds, np.empty(0), np.empty(0), fit.r_f, fit.sample_f
-        )
-        t_fluxs = _fit_flux_grid(xlim)
-        energies = fit_model_energies(fit.params, t_fluxs, [fit.transitions])
-        plot_model_lines(
-            ax,
-            t_fluxs,
-            energies,
-            transitions_with_freqs(fit.transitions, fit.r_f, fit.sample_f),
-        )
-    ax.set_xlabel("Flux")
-    ax.set_ylabel("Frequency (GHz)")
-    figure.tight_layout()
 
 
 def format_stale_reasons(reasons: Sequence[str]) -> str:
