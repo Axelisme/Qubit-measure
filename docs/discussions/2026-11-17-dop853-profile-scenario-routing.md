@@ -17,49 +17,16 @@ basis:
 
 ## 結論
 
-本輪由 `tools.dop853_segment` 持有 profile 座標與座標衍生名稱，公開 `profile_inputs(scenario)` 單列選取。
-Producer 的 `tools.family_pareto_scenarios` 接到這個 owner，不另存一份 profile 名稱或座標表。
-選取先於 Input factory，未知名稱在 factory 前失敗，列出合法 profile 名稱。
-預設 producer inventory 在固定 scans 後附加 profile 宣告，Pareto 預設選集仍維持原有 19 個名稱。
-既有分工仍由 [ADR-0072](../adr/0072-module-boundaries.md#開發工具的數值交接) 與 [ADR-0078](../adr/0078-evolution-module-boundary.md#凍結數值輸入與參考解交接) 擁有，本輪沒有新增架構規則。
+2026-11-17，`tools.dop853_segment.profile_inputs(scenario)` 實作依名稱選單列，先選，再呼叫 Input factory。共用 producer 接上這個入口，不另存座標或名稱表。新增 profile 宣告未改 Pareto 的原 19 個預設名稱，也不會準備 scene 或 reference 數值。這次未新增架構規則。
 
-## 問題
+## 為什麼先選再建
 
-既有共用清單已允許 profile 列與 Pareto 列共存，但 producer 還需要取得 profile 宣告並按名稱路由。
-Profile 座標在專用 module，若 producer 自行重列座標或解析名稱，兩邊都會成為場景定義的來源。
-若先建完整 catalogue 再挑一列，單列準備也會建構未選模型，未知名稱還可能先遇到無關的建模錯誤。
+共用清單當時已允許 profile 與 Pareto 列共存，但 producer 尚未接 profile owner。若整個 catalogue 建完再過濾，單列請求也得付未選模型的成本，甚至未知名稱可能先遇到無關模型的建構錯誤。Producer 若直接維護名稱到座標的映射，又要和 profile owner 更新兩份定義。
 
-本輪只補這個公開入口與接線的討論紀錄。
-原始工作檔未入庫，必要事實寫在本文，公開契約見 [工具用法](../../tools/README.md#dedicated-dop853-segments)。
+當時由 `profile_inputs` 用座標衍生名稱，未知名稱在建模前失敗並列合法名稱；無參數仍回原整批 catalogue。當時 factory 建立 `Input` 前會先開來源取得模型、組好 batch，再關臨時來源；之後 `Input.build()` 另開本次使用的來源。先選名稱免掉未選列的準備。`tools.family_pareto_scenarios.make_real_inputs(scenario)` 讓固定 scans 保留直接路由，其他名稱交 profile owner。預設 inventory 先列固定 scans 再附 profile 宣告。當時 `main(argv, inputs=...)` 仍讓 caller 交宣告，`--scenario NAME` 照用，不另加 selector 或旗標。
 
-## 考慮過的選項與比較
+## 接線並未開始數值準備
 
-完整 catalogue 建好後再篩選，可以沿用無參數入口，但單列請求仍承擔其他模型的建構成本與失敗。
-由 producer 維護名稱到座標的對照表，可以直接路由，卻要同步維護 profile owner 的宣告。
-讓 `profile_inputs(scenario)` 在座標宣告中先選名稱，再呼叫單一 Input factory，則名稱、座標與錯誤都留在同一個 owner。
-無參數呼叫仍回傳完整 catalogue，不改原本的整批用途。
+接好宣告不等於更新 index、填 scene cache、求解 reference 或證明冷快取能重建。新增場景仍須明示 `--update-index --scenario NAME` 與取得對應執行授權，reference 留給 tests 側 producer。當時 profile 列也不是 family 去留的證據，沒有藉此擴大 Pareto 預設或改數值、worker、量法、reference key，也未據接線宣稱效能收益。
 
-本輪採最後一項。
-`make_real_inputs(scenario)` 保留固定 scan 的直接路由，其他名稱交給 profile owner。
-Producer 的 `main(argv, inputs=...)` 沿用既有介面，仍接受 caller 提供的宣告，也沿用 `--scenario NAME`，不加新 selector 或旗標。
-
-## 被否決的選項與理由
-
-不在 producer 複製 profile 座標或名稱規則，避免改一個 profile 時必須同步兩份宣告。
-不以建好全部 Input 後篩選代替先選取，避免未選模型影響單列請求。
-不因 producer inventory 擴充就擴大 Pareto 預設集合，因為 profile 列不是 family 去留證據。
-不讓接線自動更新 index、填 scene cache 或求解 reference，因為宣告可建構的輸入不等於核可執行數值準備。
-這些準備仍須明確操作與各自適用的授權。
-
-## 留下的問題
-
-接線本身不表示 index、cache 或 reference 已備妥，也不證明冷快取可以重建。
-發布新列仍須透過既有 producer 明確指定 `--update-index --scenario NAME`，reference 準備仍由 tests 側 producer 負責。
-本輪沒有改數值、worker 預設或量測方法，也沒有以接線宣稱效能收益。
-
-## 依據
-
-- 遵循[共用清單的 Pareto 選集與明確新增場景](2026-11-17-pareto-selection-and-scene-append.md)的選集與發布契約。區別在於該篇處理共用選取與新增列，本輪補 profile owner 的公開單列入口及 producer 路由，不把先例當作已記錄本次接線。
-- 遵循[單段雙 tone benchmark 的量測邊界](2026-11-15-single-segment-benchmark-boundary.md)的專用 Engine input 與模型 owner 分工。區別在於該篇處理單段構造與量測邊界，本輪只接宣告來源，不新增 acquire workload，也不改 reference key。
-- 遵循 ADR-0072 的工具與計時 owner 分工，以及 ADR-0078 的 solver-free codec 與 tests 側獨立求解。本輪沒有把場景選取搬進計時 owner 或 codec。
-- [Profile owner](../../tools/dop853_segment.py) 的 `profile_inputs` 與 [producer](../../tools/family_pareto_scenarios.py) 的 `make_real_inputs`、`main` 擁有公開介面。[工具用法](../../tools/README.md#dedicated-dop853-segments)保存呼叫方式與準備邊界。
+[共用 Pareto 選集與新增規則](2026-11-17-pareto-selection-and-scene-append.md)記宣告、選取與發布的區別；[單段 benchmark](2026-11-15-single-segment-benchmark-boundary.md)記為何這些 Engine input 不另做 acquire workload。[ADR-0072〈開發工具的數值交接〉](../adr/0072-module-boundaries.md)與 [ADR-0078〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md)說明選取不屬於計時 owner 或 codec。現行單列呼叫見 [Dedicated DOP853 segments](../../tools/README.md#dedicated-dop853-segments)，更新清單與求解指令見[凍結場景數值](../../tools/README.md#freeze-numeric-scenes)。原工作檔未入庫。接線改動 `14abebca7` 的 `tests/tools/test_dop853_segment.py` 驗未知名稱不建任何 Input；`tests/tools/test_family_pareto_scenarios.py` 驗只建所選 profile、只附加指定列。`2514d94be` 的 `tools/family_pareto.py` 保留當時的 `PARETO_DEFAULT_NAMES`。

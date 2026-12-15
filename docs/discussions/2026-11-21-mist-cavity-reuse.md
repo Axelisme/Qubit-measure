@@ -28,7 +28,7 @@ ADC 公開的入口只有平均值，FTF 沒辦法在不複製 ADC 規則的情�
 
 ## 考慮過的選項與比較
 
-- **A：ADC 給一個 opaque 的等價 key，FTF 在自己的 composition 內重用整段 span 的產物**（平均值、端點場、shift）。ADC 的 memo 契約不用改，但同一份 ADC 數值會由 ADC 和 FTF 兩個 owner 各存一份，而且兩份的總記憶體沒有界線。
+- **A：ADC 給一個 opaque 的等價 key，FTF 在自己的 composition 內重用整段 span 的產物**（平均值、端點場、shift）。ADC 的 memo 契約不用改，但ADC 和 FTF 會各存一份同樣的 ADC 數值，違反單一 owner 規則，兩份合計也沒有記憶體上限，因此未採用。
 - **A′：ADC 擁有 flat span 結果的重用**（採用）。ADC 的單一 owner 在一次求解中記下二階矩和所有 state 的端點場：
   - key 由 ADC 定義，只忽略 span 結束前都未作用的 pulse 振幅，只在初始時間等於 span 起點時收錄；
   - 兩種產品合計 64 MiB，滿額不收錄、不逐出；
@@ -38,19 +38,19 @@ ADC 公開的入口只有平均值，FTF 沒辦法在不複製 ADC 規則的情�
 - **B：只讓既有的二階矩 memo 命中。** 改動最小，但毛上限 37.88% 低於門檻。
 - **C：FTF 自己組 ADC 的 key。** FTF 要懂 ADC 的時間邊界、carrier 與切段規則，兩處日後可能不一致。
 
-審查另指出「全段 flat、span 結束前沒有作用中的 drive」只是 guard，不能當完整等價證明。交由 ADC 使用精確鍵才能讓各模組只快取自己的數值。
+審查另指出「全段 flat、span 結束前沒有作用中的 drive」只是 guard，不能當完整等價證明。精確鍵判斷結果能否重用；由 ADC 單獨保留 ADC 結果才避免兩層各存一份。
 
 ## 先例與立場
 
-- 使用者 2026-10-21 的 [ADR-0078〈算法內聚，共用數值有單一 owner〉](../adr/0078-evolution-module-boundary.md) 裁決：
+- 使用者 2026-10-21 的 [ADR-0078〈算法內聚，共用數值有單一 owner〉的現行條文](../adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner) 裁決：
   - 遵循的部分：ADC 擁有、lossless key、64 MiB 上限、一次 composition 的壽命、FTF 不組 key、主分支選擇與 shaped 路徑不進 memo。
   - 放寬的部分：「末態場不進 memo」只放寬到 ADC 自己算出的各 state 端點場。
-  - 理由：該裁決寫明的理由全部保留，ADR 也沒有寫排除端點場的獨立理由；而只重用二階矩達不到門檻。
-- 驗收要求重用前後的同 seed 輸出一致。現行 ADR 已更新驗收與兩路容量，不是當時條文的快照。[ADC 的 flat span 數值契約](../../lib/zcu_tools/simulate/adc/README.md)仍可查精確鍵、拒收和滿額行為。
+  - 理由：單一 owner、精確鍵、有界容量與一次 composition 的限制不變；舊 ADR 沒有單獨說明為什麼排除端點場，只重用二階矩又達不到門檻。
+- 當時依 ADR-0078〈先保證正確，再優化瓶頸〉，驗收要求重用前後的同 seed 輸出一致。現行 ADR 已更新驗收與兩路容量，不是當時條文的快照。[ADC 的 flat span 數值契約](../../lib/zcu_tools/simulate/adc/README.md)仍可查精確鍵、拒收和滿額行為。
 
 ## 結果
 
-原表與落地候選各按當時正常參數量一個完整 `mist/flux_dep` Run（seed 123、101 bias × 101 gain、1000 reps × 10 rounds）。候選 `767c478b` 為 clean commit、CPU 0–7 排他，9 份 fixture hash 與原表相同。工作基準為 `0fb47e36f`；原表收據未入庫，無法另核對原表的執行 commit。
+原表與落地候選各按當時正常參數量一個完整 `mist/flux_dep` Run（seed 123、101 bias × 101 gain、1000 reps × 10 rounds）。候選 `767c478b` 為 clean commit、CPU 0–7 排他，9 份 fixture hash 與原表相同。工作基準為 `0fb47e36f`；本文沒有記原表的執行 commit。
 
 | 秒 | 原表 | 落地候選 |
 | --- | ---: | ---: |
