@@ -130,7 +130,7 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
         )
     )
     bus = BaseEventBus()
-    gate = RunBlocksHardwareGate(run_kind="run", bus=bus)
+    gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus)
     handles = OperationHandles()
     progress = ProgressService(OwnerProgressTransport(owner))
     background = ThreadPoolBackgroundExecutor(owner, max_pool_workers=2)
@@ -202,7 +202,7 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
     assert handles.live_count() == 1
     assert handles.poll(success_token) is None
     assert len(gate.snapshot()) == 1
-    assert gate.snapshot()[0].note == "connect SoC (remote)"
+    assert gate.snapshot()[0].note == "connect SoC at 192.0.2.1:8888"
     pump_until(lambda: handles.poll(success_token) is not None)
     success_outcome = handles.poll(success_token)
     assert success_outcome is not None and success_outcome.status == "finished"
@@ -238,11 +238,9 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
     with bus.origin(EventOrigin(kind="user")):
         cancel_token = session.runner.begin(
             OperationSpec(
-                exclusion=ExclusionRequest(
-                    kind="run",
-                    owner_id="cancel-owner",
-                    note="headless cancel",
-                ),
+                kind="run",
+                note="headless cancel",
+                exclusion=ExclusionRequest(),
                 owner_id="cancel-owner",
                 wants_progress=True,
                 cancel_hook=cancel_requested.set,

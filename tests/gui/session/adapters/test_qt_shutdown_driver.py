@@ -37,7 +37,10 @@ def test_begin_waits_then_closes_when_operation_settles(qapp) -> None:
     handles = OperationHandles()
     hook_called: list[bool] = []
     token = handles.create(
-        cancel_hook=lambda: hook_called.append(True), origin=EventOrigin(kind="user")
+        cancel_hook=lambda: hook_called.append(True),
+        origin=EventOrigin(kind="user"),
+        kind="test",
+        note="test operation",
     )
     driver = QtShutdownDriver(handles)
     closed: list[bool] = []
@@ -56,7 +59,7 @@ def test_timeout_forces_close(qapp, monkeypatch) -> None:
     monkeypatch.setattr(time, "monotonic", lambda: now[0])
     handles = OperationHandles()
     # A connect has no stop_event → never settles → only the timeout closes it.
-    handles.create(origin=EventOrigin(kind="user"))
+    handles.create(origin=EventOrigin(kind="user"), kind="test", note="test operation")
     driver = QtShutdownDriver(handles, timeout=10)
     closed: list[bool] = []
 

@@ -38,7 +38,7 @@ Dialog Apply、experiment、MCP 與 workflow 經由公開 driver 操作時，都
 
 使用者於 2026-10-19 裁定：「1可以，2不用」。此裁決採用只允許未連線 device 改名的方案，並明確不自動更新 alias。DeviceDialog 提供改名入口。DeviceService 只接受沒有進行中操作的 `MEMORY_ONLY` row，連線中必須先斷線。同名請求也先檢查這些前置條件，符合後不做任何修改。
 
-名稱沿用建立／連線時接受的範圍，拒絕空字串、全空白和既有名稱衝突，不另加字元語法限制，也不自動刪除前後空白。Owner 同次提交新舊鍵後發布集合變更，live value sources 與後續 preferences 保存使用新名。`MEMORY_ONLY` 沒有已登記 driver，不需要 DeviceManager 換鍵或新的 MCP rename RPC。改名不更新 `aliases.yaml`、已開 tab 或歷史 snapshot、samples、ledger。使用者自行調整 alias，已開 tab 保留固定輸入。
+改名與 `DeviceManager.register_device` 共用 `cfg_model.validate_device_name`，拒絕空字串、全空白及含 ASCII 點號的名稱，不刪除前後空白。`DeviceService.rename_device` 另拒絕與既有名稱衝突。Owner 同次提交新舊鍵後發布集合變更，live value sources 與後續 preferences 保存使用新名。`MEMORY_ONLY` 沒有已登記 driver，不需要 DeviceManager 換鍵或新的 MCP rename RPC。改名不更新 `aliases.yaml`、已開 tab 或歷史 snapshot、samples、ledger。使用者自行調整 alias，已開 tab 保留固定輸入。
 
 ## FakeDevice 的 address 身分
 
@@ -48,7 +48,7 @@ FakeDevice 的實例身分、容器上限與測試隔離見 [Device README](../.
 
 ## 活動資訊與數值讀回
 
-活動狀態不把寫入目標推定為儀器實際值，也不在每次 setter 或 sweep 的每一步新增硬體讀取。Run 結束後，host 在背景讀取一次已連線儀器，由 State owner 將讀回結果寫入 cached DeviceInfo。Device dialog 透過 State 的觀察投影顯示讀回值。
+活動狀態不把寫入目標推定為儀器實際值，也不在每次 setter 或 sweep 的每一步新增硬體讀取。Run 結束後，host 在背景讀取一次已連線儀器。`DeviceService.poll_device_info` 由 State owner 將讀回結果寫入 cached DeviceInfo。若同名已換成另一個 driver，owner 就丟棄結果，不改快取、不推進版本、不發通知。Device dialog 透過 State 的觀察投影顯示讀回值。
 
 Run 前 acquisition snapshot 與 run 後 cache 讀回的用途不同。Run 前 capture 在 experiment callback 前固定硬體證據，讀取失敗仍依 [[0062]]、[[0063]] 拒絕執行，不以 cache 補值。Run 後讀回只更新 GUI 觀察值，不改寫已保存的 provenance 或 `RunMetadata.device_snapshot`，也不把 cache 變成下一次 Run 的控制命令。
 
