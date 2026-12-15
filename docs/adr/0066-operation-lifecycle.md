@@ -6,7 +6,7 @@ status: accepted
 
 ## 問題與決策
 
-**規則。** View、application facet 與 remote 共用 Measure 的 `GuardService`，由它判斷領域前提與 tab 是否忙碌。放行不分配資源，啟動時是否有硬體衝突仍由 gate 裁決。呼叫者拿到的 operation handle 用於追蹤終局，不代表持有硬體 lease。只帶 tab ID 的 Permit 不能防止跳過檢查，因此不發 Permit，也不留相容別名。見 [Measure 的 Tab admission](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission) 的拒絕回報及 [service 命令的交接](../../lib/zcu_tools/gui/app/measure/services/README.md#操作-owners)。
+**規則。** View、application facet 與 remote 共用 Measure 的 `GuardService`，由它判斷領域前提與 tab 是否忙碌。放行不分配資源，啟動時是否有硬體衝突仍由 gate 裁決。呼叫者拿到的 operation handle 用於追蹤終局，不代表持有硬體 lease。只帶 tab ID 的 Permit 不能防止跳過檢查，因此不發 Permit，也不留相容別名；見[退役 ADR-0001 的取捨與 Git 線索](retired/0001-permit-lease-typed-guard.md#分界與取捨)。見 [Measure 的 Tab admission](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission) 的拒絕回報及 [service 命令的交接](../../lib/zcu_tools/gui/app/measure/services/README.md#操作-owners)。
 
 Measure Run 先放行檢查，不做硬體 I/O。放行後，`RunService` 在取得硬體 lease 後才讀並記錄每台已連線裝置的 `get_info()`，再交給 adapter 量測。這樣硬體讀值和量測都在租約內。`RunInputs` 是執行資料，不是放行憑證；欄位與來源見 [`RunInputs` 的契約](../../lib/zcu_tools/gui/app/measure/services/guard.py)，表單有效性見 [ADR-0065〈Measure tab 的 input 與使用〉](0065-cfg-editing.md#measure-tab-的-input-與使用)。
 
@@ -24,17 +24,17 @@ Save 由 `SaveService` 放行，不經 tab guard。它在 owner thread 同步回
 
 ### Hardware gate presence
 
-**規則。** Gate 持有佔用資料，操作的 service 提供描述。查詢端在 lease 存續期間仍可知道哪類發起者在做什麼、做了多久，不必先取得 lease。顯示用時間不參與互斥。Measure 程序內經 [`Controller.get_hardware_gate_presence`](../../lib/zcu_tools/gui/app/measure/controller.py) 查詢。互斥矩陣、欄位與變更事實見 [session 的 gate 接縫](../../lib/zcu_tools/gui/session/README.md#operation-的-lease-與取消)。Gate 不決定訂閱端怎麼投遞；見 [ADR-0067](0067-gui-application.md) 的〈Adapter capability 與事件〉。
+**規則。** Gate 持有佔用資料，操作的 service 提供描述。查詢端在 lease 存續期間仍可知道哪類發起者在做什麼、做了多久，不必先取得 lease。顯示用時間不參與互斥。Measure 程序內經 [`Controller.get_hardware_gate_presence`](../../lib/zcu_tools/gui/app/measure/controller.py) 查詢。互斥矩陣、欄位與變更事實見 [session 的 gate 接縫](../../lib/zcu_tools/gui/session/README.md#operation-的-lease-與取消)。Gate 不決定訂閱端怎麼投遞；見 [ADR-0067〈Adapter capability 與事件〉](0067-gui-application.md#adapter-capability-與事件)。
 
-Agent 接手或恢復上下文時，用 [Measure MCP 的 `status()`](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆) 查目前 GUI 狀態。
+Agent 接手或恢復上下文時，用 [Measure MCP 的全域 `status()`](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆) 查看 GUI 現況。
 
 **依據。** Gate 契約在 2026-07-12 凍結，讓前端不只知道操作被擋，也能知道佔用的原因。裁定者本文沒有記；背景與 Git 線索見[退役 ADR-0053](retired/0053-owner-scheduler-and-gate-presence.md)。
 
 ## 取消與互動
 
-**規則。** Cancel 只提出請求，不證明工作或清理已完成。`OperationHandles` 觸發取消，具體停止與 rollback 由工作 owner 處理，不由 gate 處理。Measure 如何按 handle 派送與回報拒絕，見 [Measure services 的 Stop 契約](../../lib/zcu_tools/gui/app/measure/services/README.md#取消)。
+**規則。** Cancel 只提出請求，不證明工作或清理已完成。`OperationHandles` 觸發取消，具體停止與 rollback 由工作 owner 處理，不由 gate 處理。Measure 的一般 handle 取消如何派送與拒絕，見 [Measure services 的取消契約](../../lib/zcu_tools/gui/app/measure/services/README.md#取消)；指定單次 Run 的 scope 見 [Measure remote 的 Run scope 入口](../../lib/zcu_tools/gui/app/measure/remote/README.md#run-scope-control)。
 
-Measure 單次 Run 的終局涵蓋量測與 Run owner 的收尾。Core 正常回傳、結果發布成功，且應寫的 `acquired` 已追加到 ledger，才標 `finished`。Core 拋錯保留原錯並標 `failed`。圖表收尾或發布結果失敗也標 `failed`，tab 不保留這次結果。若只在發布後追加 ledger 失敗，仍標 `failed`，但 tab 保留結果供 Save，之後不會補寫該筆 `acquired`。沒有 storage 或原生量測證據時原本就不寫 `acquired`，不算追加失敗。Stop 的對象是 Run 根節點或子節點，都不改變上述成功與失敗判斷。請求如何記入量測資料見 [Measure services 的 Run 證據](../../lib/zcu_tools/gui/app/measure/services/README.md#run-證據)；workflow 的根 Stop 另見 [ADR-0062](0062-experiment-workflow.md) 的〈一個 run 的 operation〉。
+Measure 單次 Run 的終局涵蓋量測與 Run owner 的收尾。Core 正常回傳、結果發布成功，且應寫的 `acquired` 已追加到 ledger，才標 `finished`。Core 拋錯保留原錯並標 `failed`。圖表收尾或發布結果失敗也標 `failed`，tab 不保留這次結果。若只在發布後追加 ledger 失敗，仍標 `failed`，但 tab 保留結果供 Save，之後不會補寫該筆 `acquired`。沒有 storage 或原生量測證據時原本就不寫 `acquired`，不算追加失敗。Stop 的對象是 Run 根節點或子節點，都不改變上述成功與失敗判斷。請求如何記入量測資料見 [Measure services 的 Run 證據](../../lib/zcu_tools/gui/app/measure/services/README.md#run-證據)；workflow 的根 Stop 另見 [ADR-0062〈一個 run 的 operation〉](0062-experiment-workflow.md#一個-run-的-operation)。
 
 **依據。** 使用者 2026-10-31 裁定 core 原錯照傳，不因 Stop 改成取消；2026-11-01 裁定單次 Run 不因 Stop 的 scope 改寫正常完成的終局。使用者 2026-12-15 確認發布或 ledger 失敗仍算失敗，否則 operation 可能顯示成功卻缺少結果或量測紀錄。
 

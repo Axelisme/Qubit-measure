@@ -50,11 +50,11 @@ State 不規劃 artifacts、不遞增提交版本，也不清理退役資源。
 `RunService` 在提交 worker 前固定 `DocumentSetCapture` 的參數快照。Worker 以 `RunMetadata` 組內容並將 JSON 放入 `record.metadata`，後續切換 point 不改這份分析環境。
 Run 用自己的 `stop_requested` 記錄 GUI Stop 與接受的 selector cancel，不讀 `StopSignal` 的完成或錯誤事實。
 Core 回傳後，`RunService` 讀取停止旗標並固定存檔的 `completion`；當時已收到請求才記為 `stopped`，不代表 core 提早返回。之後若仍接受 Stop，只更新 `stop_requested`，不回改 completion。
-Failed Run 仍在 tab 記錄該次的 operation ID 和停止請求，並回報原錯供 UI 顯示。結果何時發布及何時保留見 [ADR-0066〈取消與互動〉](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)及 [`RunService.start_run`](run.py)。
+Failed Run 仍在 tab 記錄該次的 operation ID 和停止請求，並回報原錯供 UI 顯示。發布失敗與 ledger 寫入失敗如何影響終局，以及哪種失敗仍可 Save，見 [ADR-0066 的 Run 終局](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)及 [`RunService.start_run`](run.py)。
 
 ## 取消
 
-[`OperationControlFacet`](operation_control.py) 對已知的 live handle 檢查取消 hook，沒有就回 `not_cancellable`；有 hook 仍須找到對應的 domain 入口，不能據此推定已接上該操作的清理。
+[`OperationControlFacet`](operation_control.py) 對已知的 live handle 檢查取消 hook，沒有就回 `not_cancellable`；有 hook 仍須找到 Run、互動 Analyze 或 device 的 owner，找不到就拋 `RuntimeError`，而不是宣稱已取消。
 遠端與 agent 入口拒絕未知或已淘汰的 handle。Run 和 device setup 由各自的 owner 合作式停止；沒有取消點的 connect 不會被中斷。
 
 ## 共用資源與相鄰 owners
