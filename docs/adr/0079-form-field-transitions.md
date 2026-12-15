@@ -11,11 +11,11 @@ Qt 和 remote 操作同一份 headless 草稿。開關 editor 不提交、不重
 
 ### 中立 Core 與單一安裝流程
 
-`gui.form` 管 input、狀態、description、驗證及安裝；`gui.widgets.form` 只依 description 呈現，保留尚未解析的本地文字。宿主提交要用有效 result，不拿 preview 或較早有效值代替；尚未接受的本地文字錯誤不能進 remote 的草稿診斷。Engine revision 及何時接受 workflow 草稿另見 [ADR-0062](0062-experiment-workflow.md#表單-input-與-engine-普通值)。
+`gui.form` 管 input、狀態、description、驗證及安裝；`gui.widgets.form` 只依 description 呈現，保留尚未解析的本地文字。宿主要提交 editor 內容時，先查本地文字錯誤，再取有效 result，不拿 preview 或較早有效值代替。宿主不另建 evaluator、validator 或 codec；尚未接受的本地文字錯誤不能進 remote 的草稿診斷。Engine revision 及何時接受 workflow 草稿另見 [ADR-0062](0062-experiment-workflow.md#表單-input-與-engine-普通值)。
 
 每欄最多一個 converter 處理所有目標選項；沒有 converter 時，model 選項只改 selection，保留原 branch 與 input；純量選項則寫入選中的值。Command 只可替換掛載欄位及其後代。Core 確認作用範圍及合法結構後一次安裝並通知。宣告者負責來源、繼承或換算，不直接寫 state、操作 UI 或發通知。這使同一欄的行為不因呼叫者變更，也不必讓 Core 認得 Sweep 或 module。公開接縫見 [Form Core README](../../lib/zcu_tools/gui/form/README.md)。
 
-**依據。** 使用者 2026-10-16 裁定由宿主決定提交。10-18 裁定沒有 converter 就維持子表單，command 不可向上改父層。
+**依據。** 使用者 2026-10-15 同意共用單層 description，使用方按需展開，不各自重建遞迴 schema（見 Git `54ea21f0d`）。2026-10-16 裁定由宿主決定提交。10-18 裁定沒有 converter 就維持子表單，command 不可向上改父層。
 
 ### 值寫入與選項切換
 
