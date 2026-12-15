@@ -169,18 +169,18 @@ class CavityDrive:
 
     def _response_for_moments(self, average: CavityFieldAverage) -> CavityResponse:
         products = average.field_products
-        n = len(self._chi)
-        same = products[np.arange(n), :, np.arange(n), :]
-        differences = (
-            same[:, None, :, :]
-            + same[None, :, :, :]
-            - products.transpose(0, 2, 1, 3)
-            - products.transpose(2, 0, 1, 3)
-        )
+        # Only the real moments enter this contraction. Keep the four terms
+        # in their original order before weighting, especially for equal fields.
+        real = products.real
+        states = np.arange(len(self._chi))
+        same = real[states, :, states, :]
+        differences = same[:, None, :, :] + same[None, :, :, :]
+        differences -= real.transpose(0, 2, 1, 3)
+        differences -= real.transpose(2, 0, 1, 3)
         v = np.sqrt(self._model.kappa_external_per_ns / 2)
         # Shared-line and internal-loss terms act on the same real covariance.
         weights = (np.outer(v, v) + np.diag(self._model.kappa_internal_per_ns)) / 2
-        dephasing = np.einsum("ijrq,rq->ij", differences.real, weights)
+        dephasing = np.einsum("ijrq,rq->ij", differences, weights)
         rows, cols = np.nonzero(dephasing < 0)
         if rows.size:
             # ADC moments are PSD up to roundoff. For nearly equal fields the

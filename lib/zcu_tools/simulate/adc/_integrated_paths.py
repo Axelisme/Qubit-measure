@@ -63,9 +63,21 @@ def _exp2(matrix, duration):
     """Exact scalar or two-dimensional exponential, including defective modes."""
     if matrix.shape[0] == 1:
         return np.exp(matrix * duration)
+    mean, reduced, root = _exp2_terms(matrix)
+    cosine, sine = _exp2_weights(mean, root, duration)
+    return cosine * np.eye(2, dtype=np.complex128) + sine * reduced
+
+
+@njit(inline="always", cache=True)
+def _exp2_terms(matrix):
     mean = (matrix[0, 0] + matrix[1, 1]) / 2
     reduced = matrix - mean * np.eye(2, dtype=np.complex128)
     root = np.sqrt(reduced[0, 0] ** 2 + reduced[0, 1] * reduced[1, 0])
+    return mean, reduced, root
+
+
+@njit(inline="always", cache=True)
+def _exp2_weights(mean, root, duration):
     z = root * duration
     if abs(z) < 1e-5:
         scale = np.exp(mean * duration)
@@ -76,7 +88,16 @@ def _exp2(matrix, duration):
         minus = np.exp((mean - root) * duration)
         cosine = (plus + minus) / 2
         sine = (plus - minus) / (2 * root)
-    return cosine * np.eye(2, dtype=np.complex128) + sine * reduced
+    return cosine, sine
+
+
+@njit(inline="always", cache=True)
+def _exp2_into(terms, duration, identity, matrix):
+    mean, reduced, root = terms
+    cosine, sine = _exp2_weights(mean, root, duration)
+    for i in range(2):
+        for j in range(2):
+            matrix[i, j] = cosine * identity[i, j] + sine * reduced[i, j]
 
 
 @njit(nogil=True, cache=True)
@@ -124,6 +145,45 @@ def _flat_baselines(a, v, pulse, driven_solution, times, state_pairs):
             if time > stop:
                 field = _exp2(-a[state], time - stop) @ field
             fields[index, column] = field
+    return fields
+
+
+@njit(nogil=True, cache=True)
+def _flat_grid_baselines(a, pulse, coupling, times):
+    """Reuse the two-cavity exponential's invariant terms and scratch arrays."""
+    start, stop, incident, omega = pulse
+    fields = np.zeros((len(times), len(a), 2), dtype=np.complex128)
+    carriers = np.empty(len(times), dtype=np.complex128)
+    first = np.searchsorted(times, start, side="right")
+    for i in range(first, len(times)):
+        carriers[i] = np.exp(-1j * omega * (min(times[i], stop) - start))
+    identity = np.eye(2, dtype=np.complex128)
+    propagator = np.empty((2, 2), dtype=np.complex128)
+    driven_field = np.empty(2, dtype=np.complex128)
+    propagated = np.empty_like(driven_field)
+    for state in range(len(a)):
+        terms = _exp2_terms(-a[state])
+        at_stop = False
+        for i in range(first, len(times)):
+            time = times[i]
+            if not at_stop:
+                # Same exponential entries and BLAS matvec as _flat_baselines.
+                # Hoist identical expressions, but don't distribute the drive
+                # multiply or change summation order: even a ULP can flip an
+                # exact half-integer for a shot with no jumps.
+                _exp2_into(terms, min(time, stop) - start, identity, propagator)
+                np.dot(propagator, coupling[state], propagated)
+                for cavity in range(2):
+                    driven_field[cavity] = incident * (
+                        carriers[i] * coupling[state, cavity] - propagated[cavity]
+                    )
+                at_stop = time >= stop
+            if time > stop:
+                _exp2_into(terms, time - stop, identity, propagator)
+                np.dot(propagator, driven_field, propagated)
+                fields[i, state] = propagated
+            else:
+                fields[i, state] = driven_field
     return fields
 
 
@@ -273,12 +333,22 @@ class VacuumFields:
 
     def grid(self, read: int) -> tuple[NDArray[np.complex128], NDArray[np.complex128]]:
         """Return demodulation and vacuum scattering at the actual sample times."""
+        return self._grid_scattering(read, self.baseline(self.times[read]))
+
+    def _grid_scattering(
+        self, read: int, baseline: NDArray[np.complex128], *, flat: bool = False
+    ) -> tuple[NDArray[np.complex128], NDArray[np.complex128]]:
         grid, times = self.grids[read], self.times[read]
         ref = self.model.reference_frequency_ghz
-        baseline = self.baseline(times)
-        incident = np.array(
-            [sum(pulse.incident(float(t), ref) for pulse in self.pulses) for t in times]
-        )
+        if flat and type(pulse := self.pulses[0]) is ReadoutPulse:
+            incident = _flat_incident(pulse, times, ref)
+        else:
+            incident = np.array(
+                [
+                    sum(pulse.incident(float(t), ref) for pulse in self.pulses)
+                    for t in times
+                ]
+            )
         outgoing = incident[:, None] - baseline @ self.scattering
         omega = 2 * np.pi * grid.detuning_ghz(ref)
         delay_phase = np.exp(2j * np.pi * ref * self.model.receiver.time_of_flight_ns)
@@ -292,8 +362,9 @@ class VacuumFields:
         omega = 2 * np.pi * (pulse.frequency_ghz - self.model.reference_frequency_ghz)
         coupling = np.zeros((len(self.a), self.model.cavity_count), dtype=np.complex128)
         safe = np.zeros(len(self.a), dtype=np.bool_)
+        identity = 1j * omega * np.eye(self.model.cavity_count)
         for state, a in enumerate(self.a):
-            shifted = a - 1j * omega * np.eye(self.model.cavity_count)
+            shifted = a - identity
             if np.linalg.cond(shifted) >= 1e4:
                 continue
             value = np.linalg.solve(shifted, self.v)
@@ -351,6 +422,30 @@ class VacuumFields:
         iq = np.stack((calibrated.real, calibrated.imag), axis=-1)
         iq += samples * receiver.offset
         return iq
+
+
+def _flat_incident(
+    pulse: ReadoutPulse, times: RealArray, reference: float
+) -> NDArray[np.complex128]:
+    # Keep the scalar complex exponential and multiplication used by incident().
+    # Hoist the pulse constants and check finiteness once, not for every sample.
+    omega = -2j * np.pi * (pulse.frequency_ghz - reference)
+    phase = 1j * pulse.phase_rad
+    amplitude = pulse.amplitude * 1.0
+    start, stop = pulse.start_ns, pulse.end_ns
+    rows = np.fromiter(
+        (
+            0 + complex(amplitude * np.exp(omega * (t - start) + phase))
+            if start <= t < stop
+            else 0j
+            for t in map(float, times)
+        ),
+        dtype=np.complex128,
+        count=len(times),
+    )
+    if not np.isfinite(rows).all():
+        raise ValueError("readout envelope must be finite")
+    return rows
 
 
 def vacuum_prefix(samples: NDArray[np.complex128]) -> NDArray[np.complex128]:
@@ -520,14 +615,13 @@ class _FlatGrid(NamedTuple):
     vacuum: complex128 (sample+1, state) demodulated vacuum sums; memory:
     complex128 (state, sample+1, mode) projected homogeneous sums referenced
     to the first sample. mean: calibrated float64 (state, IQ) vacuum sums from
-    the pulse origin. roundoff: absolute IQ margin for rounding after noise.
+    the pulse origin.
     """
 
     times: RealArray
     vacuum: NDArray[np.complex128]
     memory: NDArray[np.complex128]
     mean: RealArray
-    roundoff: float
 
 
 class _FlatModes(NamedTuple):
@@ -570,6 +664,25 @@ def _jumped_sums(modes, grid, wave, step, output):
             output[shot] += (grid.vacuum[last, state] - grid.vacuum[first, state]) - (
                 (rows[last] - rows[first]) @ at_reference
             )
+
+
+@njit(nogil=True, cache=True)
+def _needs_rounding(clean, noise, margins):
+    eps = np.finfo(np.float64).eps
+    for shot in range(clean.shape[0]):
+        for read in range(clean.shape[1]):
+            for iq in range(2):
+                value = clean[shot, read, iq]
+                scale = abs(value)
+                if noise is not None:
+                    sample = noise[shot, read, iq]
+                    scale += abs(sample)
+                    value += sample
+                if not np.isfinite(value):
+                    return True
+                if 0.5 - abs(value - np.rint(value)) <= margins[read] + 4 * eps * scale:
+                    return True
+    return False
 
 
 class FlatRawPaths(VacuumFields):
@@ -620,12 +733,13 @@ class FlatRawPaths(VacuumFields):
         if not all(0 <= margin < 0.5 for margin in margins):
             return False
         tables = []
-        for read, margin in enumerate(margins):
-            table = self._make_table(read, margin)
+        for read in range(len(margins)):
+            table = self._make_table(read)
             if table is None:
                 return False
             tables.append(table)
         self.tables = tuple(tables)
+        self.margins = np.array(margins)
         return True
 
     def _roundoff(self, read: int, span: float, growth_log: float) -> float:
@@ -663,9 +777,30 @@ class FlatRawPaths(VacuumFields):
             * abs(self.model.receiver.gain)
         )
 
-    def _make_table(self, read: int, margin: float) -> _FlatGrid | None:
+    def _make_table(self, read: int) -> _FlatGrid | None:
         times = self.times[read]
-        oscillator, samples = self.grid(read)
+        ((coupling, safe),) = self.couplings
+        (pulse,) = self.pulses
+        if self.model.cavity_count == 2 and np.all(safe):
+            omega = (
+                2 * np.pi * (pulse.frequency_ghz - self.model.reference_frequency_ghz)
+            )
+            baseline = _flat_grid_baselines(
+                self.a,
+                (
+                    pulse.start_ns,
+                    pulse.end_ns,
+                    pulse.amplitude * np.exp(1j * pulse.phase_rad),
+                    omega,
+                ),
+                coupling,
+                times,
+            )
+            # Match the general baseline's accumulation from zero.
+            baseline += 0j
+        else:
+            baseline = self.baseline(times)
+        oscillator, samples = self._grid_scattering(read, baseline, flat=True)
         vacuum = vacuum_prefix(samples)
         first = np.searchsorted(times, self.start)
         outgoing = vacuum[-1] - vacuum[first]
@@ -674,7 +809,7 @@ class FlatRawPaths(VacuumFields):
             return None
         mean = self.iq(outgoing, len(times))
         memory = _memory_prefix(self.modes, times, oscillator)
-        return _FlatGrid(times, vacuum, memory, mean, margin)
+        return _FlatGrid(times, vacuum, memory, mean)
 
     def evaluate_flat(self, paths: JumpPaths, jumped: NDArray[np.int64]) -> RealArray:
         """Return noiseless (shot, read, IQ) for the shared CTMC paths.
@@ -682,7 +817,11 @@ class FlatRawPaths(VacuumFields):
         jumped contains exactly the shot indices with a nonterminal first
         segment, in increasing order (empty if no shot jumps).
         """
-        values = np.stack([grid.mean[paths.initial] for grid in self.tables], axis=1)
+        values = (
+            self.tables[0].mean[paths.initial, None]
+            if len(self.tables) == 1
+            else np.stack([grid.mean[paths.initial] for grid in self.tables], axis=1)
+        )
         if len(jumped):
             outgoing = self._integrate_jumps(paths, jumped)
             for read, (grid, sums) in enumerate(
@@ -736,10 +875,5 @@ class FlatRawPaths(VacuumFields):
 
     def needs_exact_rounding(self, clean: RealArray, noise: RealArray | None) -> bool:
         """Is a jumped IQ close enough to a half-integer to need general sums?"""
-        values = clean if noise is None else clean + noise
         # Include the last receiver offset/noise addition in the error margin.
-        scale = np.abs(clean) if noise is None else np.abs(clean) + np.abs(noise)
-        margin = np.array([grid.roundoff for grid in self.tables])[:, None]
-        uncertainty = margin + 4 * np.finfo(float).eps * scale
-        distance = 0.5 - np.abs(values - np.rint(values))
-        return bool(np.any(~np.isfinite(values) | (distance <= uncertainty)))
+        return bool(_needs_rounding(clean, noise, self.margins))

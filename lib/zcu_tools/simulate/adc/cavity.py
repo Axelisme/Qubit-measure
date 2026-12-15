@@ -13,7 +13,7 @@ from scipy.linalg import expm
 from ._cavity_modes import flat_mode_integral
 from ._constant import ConstantLine
 from ._trajectories import PathFields, line_parameters
-from .model import ReadoutModel, RealArray, readonly_array
+from .model import ReadoutModel, RealArray, Receiver, readonly_array
 from .request import PiecewiseLinearEnvelope, ReadoutPulse
 
 
@@ -465,9 +465,9 @@ def _flat_span_key(
         return None
 
     parts = [
-        b"cavity-flat-span-v3\0",
+        b"cavity-flat-span\0",
         _flat_model_labels(model, len(pulses)),
-        _flat_model_arrays(model, initial),
+        _span_model_arrays(model, initial),
         model_bits,
         timing,
         background,
@@ -478,6 +478,28 @@ def _flat_span_key(
             return None
         parts.append(pulse_bits)
     return b"".join(parts)
+
+
+def _span_model_arrays(model: ReadoutModel, initial: NDArray[np.complex128]) -> bytes:
+    receiver = model.receiver
+    if type(receiver) is not Receiver:
+        return b"T" + _flat_model_arrays(model, initial)
+    # Validated model and receiver arrays have fixed dtypes; state and cavity
+    # counts determine every shape. Store those counts once, and retain every
+    # element's bits, including signed zeros and otherwise unused model fields.
+    return b"".join(
+        (
+            bytes((model.cavity_count,)),
+            model.frequencies_ghz.tobytes(),
+            model.kappa_internal_per_ns.tobytes(),
+            model.kappa_external_per_ns.tobytes(),
+            model.rates_per_ns.tobytes(),
+            model.mismatch_phase_rad.tobytes(),
+            receiver.offset.tobytes(),
+            receiver.noise_covariance.tobytes(),
+            initial.tobytes(),
+        )
+    )
 
 
 def _span_background_scalars(model: ReadoutModel) -> Iterator[object]:
@@ -551,11 +573,13 @@ def _scalar_bits(value: object) -> bytes | None:
 
 
 def _flat_model_labels(model: ReadoutModel, pulse_count: int) -> bytes:
-    parts = [pack("!QQ", len(model.state_labels), pulse_count)]
-    for text in (model.identity, *model.state_labels):
-        encoded = text.encode("utf-8")
-        parts.extend((pack("!Q", len(encoded)), encoded))
-    return b"".join(parts)
+    labels = tuple(
+        text.encode("utf-8") for text in (model.identity, *model.state_labels)
+    )
+    header = pack(
+        f"!{len(labels) + 2}Q", len(model.state_labels), pulse_count, *map(len, labels)
+    )
+    return b"".join((header, *labels))
 
 
 def _model_scalars(model: ReadoutModel) -> tuple[float, ...]:

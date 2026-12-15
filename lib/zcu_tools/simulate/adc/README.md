@@ -413,11 +413,16 @@ Each receiver adds independent noise.
 
 For integrated `ProjectionChain` shots with one ADC, one flat tone per event
 and one or two nondegenerate cavity modes, ADC gathers precomputed vacuum sums
-for shots without jumps. Jumped shots use exact discrete two-mode prefix sums
-at the original sample times. The active batch memo owns the deterministic
-read tables and retires them with the event plans. Each event draws projection
-states, then draws CTMC waves in sorted content order. Receiver noise follows
-the last event, preserving seeded integer IQ within this representation.
+for shots without jumps. When both driven cavity solves are safe in every state,
+the table builder reuses the two-cavity exponential's fixed terms and scratch
+storage across samples. It preserves the original exponential entries, matvec,
+and vacuum summation order so no-jump IQ needs no extra rounding margin.
+Jumped shots use exact discrete two-mode prefix sums at the original sample
+times. The active batch memo owns the deterministic read tables and retires them
+with the event plans. Each event draws projection states, then draws CTMC waves
+in sorted content order. Eligible groups reuse one call-local CDF of directional
+rates for all waves without reordering draws. Receiver noise follows the last
+event, preserving seeded integer IQ within this representation.
 
 Traces, `ProjectionReadout`, multiple ADCs or tones, shaped pulses, unobserved
 or receiver-only events, and numerically unsafe prefix factorizations use the

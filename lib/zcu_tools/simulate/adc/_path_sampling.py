@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 
 from ._integrated_paths import FlatRawPaths, IntegratedPaths
-from ._jump_paths import JumpPaths
+from ._jump_paths import JumpPaths, PathRates
 from ._noise import noise_root
 from ._time import adc_to_device_time_ns
 from .model import RealArray
@@ -37,6 +37,18 @@ class _FlatGroup(NamedTuple):
     offset: int
     content: int
     event_index: int
+
+
+type _PointGroup = tuple[tuple[int, ...], NDArray[np.int64]]
+
+
+class _Observation(NamedTuple):
+    prepared: "PreparedRawShots"
+    rng: np.random.Generator
+    traces: bool
+    output: dict[int, RealArray]
+    offsets: dict[int, int]
+    rounding: list[_FlatGroup]
 
 
 class EventPlanMemo:
@@ -106,7 +118,9 @@ def physical_shots(
     flat = not traces and _flat_batch(prepared)
     groups = _point_groups(prepared, points_count)
     flat_groups: list[_FlatGroup] = []
+    path_rates = None
     offsets = dict.fromkeys((channel for channel, _ in batches), 0)
+    observation = _Observation(prepared, rng, traces, output, offsets, flat_groups)
     for event_index, states in enumerate(
         _event_states(readout, reps, rng, memo=memo, flat=flat)
     ):
@@ -117,57 +131,13 @@ def physical_shots(
             if memo is None
             else memo.plans(prepared, event_index, flat=flat)
         )
-        for key, points in groups:
-            observers = [
-                (channel, plans[channel, content])
-                for (channel, _), content in zip(batches, key, strict=True)
-                if (channel, content) in plans
-            ]
-            if observers:
-                # Receiver-only windows still bound the shared physical event.
-                # Retuning one ADC must not shorten paths or shift receiver-noise draws.
-                end = max(
-                    max(observer.end for _, observer in observers),
-                    max(
-                        adc_to_device_time_ns(
-                            float(grid.times_ns[-1]),
-                            time_of_flight_ns=batch.model.receiver.time_of_flight_ns,
-                        )
-                        for (_, batch), content in zip(batches, key, strict=True)
-                        for grid in batch.events[content][event_index].grids
-                    ),
+        for group in groups:
+            if flat:
+                path_rates = _observe_flat_group(
+                    observation, plans, event_index, states, group, path_rates
                 )
-                paths = JumpPaths(
-                    states[points].ravel(),
-                    min(observer.start for _, observer in observers),
-                    end,
-                    batches[0][1].model.rates_per_ns,
-                    rng,
-                )
-                for channel, observer in observers:
-                    offset = offsets[channel]
-                    if isinstance(observer, FlatRawPaths):
-                        jumped = np.flatnonzero(paths.steps[0].targets >= 0)
-                        values = observer.evaluate_flat(paths, jumped)
-                        if len(jumped):
-                            flat_groups.append(
-                                _FlatGroup(
-                                    observer,
-                                    paths,
-                                    jumped,
-                                    points,
-                                    offset,
-                                    key[0],
-                                    event_index,
-                                )
-                            )
-                    else:
-                        values = np.stack(
-                            observer.evaluate(paths, traces=traces), axis=1
-                        )
-                    output[channel][points, :, offset : offset + values.shape[1]] = (
-                        values.reshape((len(points), reps, *values.shape[1:]))
-                    )
+            else:
+                _observe_general_group(observation, plans, event_index, states, group)
             if cancel is not None and cancel.is_set():
                 raise Cancelled()
         for channel, batch in batches:
@@ -181,6 +151,111 @@ def physical_shots(
             axis=2,
         )
     return output
+
+
+def _observe_flat_group(
+    observation: _Observation,
+    plans: _EventPlans,
+    event_index: int,
+    states: NDArray[np.int64],
+    group: _PointGroup,
+    path_rates: PathRates | None,
+) -> PathRates | None:
+    ((channel, batch),) = observation.prepared.batches
+    (content,), points = group
+    # Admission requires a pulse and grids in every content, including any
+    # observers that declined the modal prefix.
+    observer = plans[channel, content]
+    offset = observation.offsets[channel]
+    # With one observer and a float64 delay, the observer's emitted window
+    # bounds all sampling. Other delay types can promote differently.
+    end = observer.end
+    if type(batch.model.receiver.time_of_flight_ns) not in (float, np.float64):
+        end = max(end, _receiver_end(batch, content, event_index))
+    rates = batch.model.rates_per_ns
+    fast = isinstance(observer, FlatRawPaths)
+    if fast and path_rates is None:
+        path_rates = PathRates.prepare(rates)
+    paths = JumpPaths(
+        states[points].ravel(),
+        observer.start,
+        end,
+        rates,
+        observation.rng,
+        prepared=path_rates if fast else None,
+    )
+    if isinstance(observer, FlatRawPaths):
+        jumped = (
+            paths.steps[1].shots if len(paths.steps) > 1 else paths.steps[0].shots[:0]
+        )
+        values = observer.evaluate_flat(paths, jumped)
+        if len(jumped):
+            observation.rounding.append(
+                _FlatGroup(
+                    observer, paths, jumped, points, offset, content, event_index
+                )
+            )
+    else:
+        values = np.stack(observer.evaluate(paths), axis=1)
+    observation.output[channel][points, :, offset : offset + values.shape[1]] = (
+        values.reshape((len(points), states.shape[1], *values.shape[1:]))
+    )
+    return path_rates
+
+
+def _receiver_end(batch: "ReadoutBatch", content: int, event_index: int) -> float:
+    grids = batch.events[content][event_index].grids
+    return max(
+        (
+            adc_to_device_time_ns(
+                float(grid.times_ns[-1]),
+                time_of_flight_ns=batch.model.receiver.time_of_flight_ns,
+            )
+            for grid in grids
+        ),
+        default=-np.inf,
+    )
+
+
+def _observe_general_group(
+    observation: _Observation,
+    plans: _EventPlans,
+    event_index: int,
+    states: NDArray[np.int64],
+    group: _PointGroup,
+) -> None:
+    key, points = group
+    prepared = observation.prepared
+    batches = prepared.batches
+    observers = [
+        (channel, plans[channel, content])
+        for (channel, _), content in zip(batches, key, strict=True)
+        if (channel, content) in plans
+    ]
+    if not observers:
+        return
+    # Receiver-only windows still bound the shared physical event.
+    end = max(
+        max(observer.end for _, observer in observers),
+        max(
+            _receiver_end(batch, content, event_index)
+            for (_, batch), content in zip(batches, key, strict=True)
+        ),
+    )
+    paths = JumpPaths(
+        states[points].ravel(),
+        min(observer.start for _, observer in observers),
+        end,
+        batches[0][1].model.rates_per_ns,
+        observation.rng,
+    )
+    for channel, observer in observers:
+        assert isinstance(observer, IntegratedPaths)
+        offset = observation.offsets[channel]
+        values = np.stack(observer.evaluate(paths, traces=observation.traces), axis=1)
+        observation.output[channel][points, :, offset : offset + values.shape[1]] = (
+            values.reshape((len(points), prepared.reps, *values.shape[1:]))
+        )
 
 
 def _shot_arrays(
@@ -210,9 +285,7 @@ def _flat_batch(prepared: "PreparedRawShots") -> bool:
     )
 
 
-def _point_groups(
-    prepared: "PreparedRawShots", points_count: int
-) -> list[tuple[tuple[int, ...], NDArray[np.int64]]]:
+def _point_groups(prepared: "PreparedRawShots", points_count: int) -> list[_PointGroup]:
     # ADCs may deduplicate contents differently. Group by the complete tuple.
     keys = [
         tuple(int(batch.content_index[p]) for _, batch in prepared.batches)

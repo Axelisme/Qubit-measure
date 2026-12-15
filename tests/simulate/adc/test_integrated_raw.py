@@ -473,6 +473,37 @@ def test_flat_raw_preserves_nearest_even_rounding_at_a_jumped_shot_boundary():
         assert_array_equal(actual, two.bind(identity).materialize(reps, 0)[0])
 
 
+@pytest.mark.parametrize("cavities", [1, 2], ids=["scalar-mode", "coupled-modes"])
+def test_flat_raw_preserves_no_jump_iq_at_half_integer_boundaries(cavities):
+    readout_model = model(receiver=adc.Receiver(gain=327, phase_rad=0.4))
+    readout_model = replace(
+        readout_model,
+        frequencies_ghz=readout_model.frequencies_ghz[:, :cavities],
+        kappa_internal_per_ns=np.array([0.015, 0.02])[:cavities],
+        kappa_external_per_ns=np.array([0.036, 0.027])[:cavities],
+        mismatch_phase_rad=np.array([0.2, -0.3])[:cavities],
+    )
+    pulse = adc.ReadoutPulse(5, 65, 0.8 + 0.2j, 6.007, 0.2)
+    grid = adc.SampleGrid(np.array([17.4]), 6.003, 0.1)
+    event = adc.ReadoutEvent((pulse,), (grid,))
+    content = adc.ReadoutBatch(readout_model, ((event,),), np.array([0]))
+    chain = adc.ProjectionChain(np.array([0.0, 1.0, 0.0]), ())
+    identity = SamplingIdentity(52)
+    # One noiseless sample has the same receiver units as the raw sum.
+    center = adc.sample_traces(chain, {0: content}, reps=1, identity=identity)
+    iq = center.channels[0].iq[0, 0, 0]
+    boundary = np.floor(iq) + 0.5
+    for delta in (-1e-12, 0.0, 1e-12):
+        receiver = replace(readout_model.receiver, offset=boundary + delta - iq)
+        shifted = replace(content, model=replace(readout_model, receiver=receiver))
+        one = adc.PreparedRawShots(chain, {0: shifted}, reps=1)
+        # A second observer uses the general raw sum without changing the paths.
+        two = adc.PreparedRawShots(chain, {0: shifted, 1: shifted}, reps=1)
+        expected = two.bind(identity).materialize(1, 0)[0]
+        assert_array_equal(one.bind(identity).materialize(1, 0)[0], expected)
+        assert_array_equal(expected[0, 0], np.rint(boundary + delta))
+
+
 def test_owned_chain_raw_matches_direct_rounds_after_batch_changes():
     receiver = adc.Receiver(gain=200, noise_covariance=np.diag([4.0, 9.0]))
     rates = np.array([[0, 0.04, 0.02], [0.02, 0, 0.03], [0, 0.01, 0]])

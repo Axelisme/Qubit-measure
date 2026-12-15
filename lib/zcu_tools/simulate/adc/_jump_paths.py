@@ -3,6 +3,7 @@
 from typing import NamedTuple
 
 import numpy as np
+from numba import njit
 from numpy.typing import NDArray
 
 from .model import RealArray
@@ -21,6 +22,29 @@ class PathStep(NamedTuple):
     shots: NDArray[np.int64]
     right: RealArray
     targets: NDArray[np.int64]
+
+
+class PathRates(NamedTuple):
+    """Call-local CTMC totals and destination CDF indexed by source state."""
+
+    totals: RealArray
+    cdf: RealArray
+
+    @classmethod
+    def prepare(cls, rates: RealArray) -> "PathRates":
+        totals = rates.sum(axis=0)
+        if not np.isfinite(totals).all():
+            raise ValueError("transition rate totals must be finite")
+        # Same sequential sum along the destination axis as the per-wave CDF.
+        return cls(totals, np.ascontiguousarray(rates.cumsum(axis=0)[:-1].T))
+
+
+@njit(nogil=True, cache=True)
+def _destinations(cdf, current, uniforms):
+    targets = np.empty(len(current), dtype=np.int64)
+    for i, state in enumerate(current):
+        targets[i] = np.searchsorted(cdf[state], uniforms[i], side="right")
+    return targets
 
 
 class JumpPaths:
@@ -44,15 +68,18 @@ class JumpPaths:
         end: float,
         rates: RealArray,
         rng: np.random.Generator,
+        *,
+        prepared: PathRates | None = None,
     ) -> None:
         self.initial = initial.copy()
         self.start = start
         states = initial.copy()
         left = np.full(len(states), start, dtype=float)
         active = np.arange(len(states), dtype=np.int64)
-        totals = rates.sum(axis=0)
-        if not np.isfinite(totals).all():
+        totals = rates.sum(axis=0) if prepared is None else prepared.totals
+        if prepared is None and not np.isfinite(totals).all():
             raise ValueError("transition rate totals must be finite")
+        terminal = np.nextafter(end, np.inf)
         steps = []
         while len(active):
             total = totals[states[active]]
@@ -65,14 +92,19 @@ class JumpPaths:
                     "transition times are below floating-point time resolution"
                 )
             continuing = jumps < end
-            right = np.where(continuing, jumps, np.nextafter(end, np.inf))
+            right = np.where(continuing, jumps, terminal)
             targets = np.full(len(active), -1, dtype=np.int64)
-            current = states[active[continuing]]
-            cumulative = np.cumsum(rates[:, current], axis=0)
+            next_active = active[continuing]
+            current = states[next_active]
             uniforms = rng.random(len(current)) * totals[current]
-            targets[continuing] = (uniforms[None, :] >= cumulative[:-1]).sum(axis=0)
+            if prepared is None:
+                cumulative = np.cumsum(rates[:, current], axis=0)
+                destinations = (uniforms[None, :] >= cumulative[:-1]).sum(axis=0)
+            else:
+                destinations = _destinations(prepared.cdf, current, uniforms)
+            targets[continuing] = destinations
             steps.append(PathStep(active, right, targets))
-            active = active[continuing]
-            states[active] = targets[continuing]
+            active = next_active
+            states[active] = destinations
             left[active] = jumps[continuing]
         self.steps = tuple(steps)
