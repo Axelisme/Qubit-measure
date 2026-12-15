@@ -42,11 +42,11 @@ status: accepted
 
 **規則。** Pulse readout 只收一個語意頻率，Mux 則每個 tone 各有一個。Program 各按 generator 和 ADC 的 mixer／downconversion 規則編碼，不把成對 register words 暴露成兩個 cfg 頻率。
 
-**依據。** 沿用使用者 2026-10-15 的[單一 Readout 頻率](#readout-擁有-generator-與-adc-配置)。[Readout table sweeps](../../lib/zcu_tools/program/v2/modules/README.md#readout-table-sweeps)說明 QICK 逐點更新這對 words 的接縫。
+**依據。** 沿用使用者 2026-10-15 的[單一 Readout 頻率](#readout-擁有-generator-與-adc-配置)。[Readout table sweeps](../../lib/zcu_tools/program/v2/modules/README.md#readout-table-sweeps)說明 QICK 逐點更新這對 words 的接縫。當時模擬的 accumulated、raw 與 decimated 共用平鋪的讀出 plan；這次變更只改表示，不改數值單位或物理模型。現行讀出 plan 的分工見 [ADR-0094〈ADC plan〉](0094-simulation-readout.md#adc-plan)。
 
 ## 表單與持久資料
 
-**規則。** Form 直接編輯平鋪 Readout，通道必填、不推導。Library 只在容器結構改變時升版，不因 module 或 waveform 欄位形狀改變而升版。舊 nested Readout 與 Direct 條目由作者按 library key 重建，不加相容讀取。歷史 Run 的 cfg 不可用時如何保留有效資料，見 [ADR-0063〈歷史 Load 與 cfg 版本〉](0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
+**規則。** Form 直接編輯平鋪 Readout，通道必填、不推導。Library 只在容器結構改變時升版，不因 module 或 waveform 欄位形狀改變而升版。舊 nested Readout 與 Direct 條目由作者按 library key 重建，不加相容讀取。實驗 cfg 是否升 major 與宿主 wire 版號及 GUI revision 分開，由各 owner 按自己的契約決定。歷史 Run 的 cfg 不可用時如何保留有效資料，見 [ADR-0063〈歷史 Load 與 cfg 版本〉](0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
 **依據。** 使用者 2026-10-15 裁定：改 module 不等於改容器。Readout 平鋪改了實驗 cfg，沒有改 Library、Parameter、Native 或 ledger 的外層格式。現行容器另因 `gates` 分區改版，見[存檔格式變更歷程](../storage-format-history/2026-12-05-cz-gate-module.md#module-library-21)。Form wrapper 與 waveform 引用見 [Form adapter](../../lib/zcu_tools/gui/form_adapter/README.md)。
 
