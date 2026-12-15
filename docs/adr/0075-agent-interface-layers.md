@@ -4,7 +4,7 @@ status: accepted
 
 # 0075 — Agent 的操作層級與工具介面
 
-Agent 要能判斷從哪一層開始、何時介入、去哪裡取得前一步的結果。本篇定義入口與工具選擇。傳輸見 [ADR-0068](0068-remote-transport.md#分層與連線)，控制權見 [ADR-0070](0070-control-identity.md#owner-與身份)。
+Agent 要能判斷從哪一層開始、何時介入、去哪裡取得前一步的結果。本篇定義入口與工具選擇，不新增工具、不改 method policy，也不放寬既有 package 依賴限制。傳輸見 [ADR-0068](0068-remote-transport.md#分層與連線)，控制權見 [ADR-0070](0070-control-identity.md#owner-與身份)。
 
 ## 決策
 
