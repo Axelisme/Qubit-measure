@@ -54,7 +54,7 @@ Failed Run 仍在 tab 記錄該次的 operation ID 和停止請求，並回報�
 
 ## 取消
 
-[`OperationControlFacet`](operation_control.py) 對已知的 live handle 檢查取消 hook，沒有就回 `not_cancellable`；有 hook 仍須找到 Run、互動 Analyze 或 device 的 owner，找不到就拋 `RuntimeError`，而不是宣稱已取消。
+[`OperationControlFacet`](operation_control.py) 對已知的 live handle 檢查取消 hook，沒有就拋 `FailedPreconditionError`，原因碼為 `not_cancellable`；有 hook 仍須找到 Run、互動 Analyze 或 device 的 owner，找不到就拋 `RuntimeError`，而不是宣稱已取消。
 遠端與 agent 入口拒絕未知或已淘汰的 handle。Run 和 device setup 由各自的 owner 合作式停止；沒有取消點的 connect 不會被中斷。
 
 ## 共用資源與相鄰 owners
