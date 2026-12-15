@@ -37,10 +37,6 @@ from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputEr
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
-from zcu_tools.plotting.fluxdep.palette import (
-    TWOTONE_ERASE_COLOR,
-    TWOTONE_SELECT_COLOR,
-)
 from zcu_tools.plotting.fluxdep.twotone import (
     TwoToneBackground,
     TwoTonePickDisplay,
@@ -48,9 +44,10 @@ from zcu_tools.plotting.fluxdep.twotone import (
     twotone_background,
 )
 
+from ._spectrum_keys import SpectrumKeys
+from ._spectrum_toolbar import SpectrumToolActions, SpectrumToolbar
+from ._spectrum_view import NavigationTool, SpectrumView, control_held
 from ._twotone_display import DetectionTab, TwoToneDisplayPanel, TwoToneDisplaySettings
-from ._twotone_keys import SpectrumKeys
-from ._twotone_navigation import NavigationTool, SpectrumView, control_held
 from ._twotone_parameters import ParameterGroup, TwoToneParameterFields
 from ._twotone_preview import (
     TwoTonePreviewCache,
@@ -58,10 +55,9 @@ from ._twotone_preview import (
     TwoTonePreviewResults,
     TwoToneStage,
 )
-from .base import bind_commit_slider, picker_object_name
+from .base import picker_object_name
 
 logger = logging.getLogger(__name__)
-_WIDTH_STEP = 2
 _PARAMETER_GROUPS: tuple[ParameterGroup, ...] = (
     "signal",
     "source1",
@@ -177,7 +173,8 @@ class FindPointsWidget(QtWidgets.QWidget):
         window.addDockWidget(QtCore.Qt.DockWidgetArea.RightDockWidgetArea, dock)
         window.resizeDocks([dock], [350], QtCore.Qt.Orientation.Horizontal)
         self._scope.add_cleanup(lambda: _close_detection(dock))
-        window.addToolBar(self._build_toolbar())
+        self._toolbar = self._build_toolbar()
+        window.addToolBar(self._toolbar)
         bar = QtWidgets.QStatusBar(window)
         window.setStatusBar(bar)
         self._build_status(bar)
@@ -246,98 +243,31 @@ class FindPointsWidget(QtWidgets.QWidget):
         )
         return tabs
 
-    def _build_toolbar(self) -> QtWidgets.QToolBar:
-        toolbar = QtWidgets.QToolBar("Tools")
-        toolbar.setObjectName(picker_object_name("tools"))
-        toolbar.setMovable(True)
-        self._erase = self._action_button(
-            "Erase (E)", "erase", lambda: self._set_mode("erase")
-        )
-        self._select = self._action_button(
-            "Select (S)", "select", lambda: self._set_mode("select")
-        )
-        zoom = self._action_button(
-            "Zoom (Z)", "zoom", lambda: self._choose_navigation("zoom")
-        )
-        pan = self._action_button(
-            "Pan (P)", "pan", lambda: self._choose_navigation("pan")
-        )
-        reset = self._action_button("Reset view (Home)", "reset_view", self._reset_view)
-        _tint_selected_tool(self._erase, TWOTONE_ERASE_COLOR)
-        _tint_selected_tool(self._select, TWOTONE_SELECT_COLOR)
-        modes = QtWidgets.QButtonGroup(toolbar)
-        for button in (self._erase, self._select, zoom, pan):
-            button.setCheckable(True)
-            modes.addButton(button)
-            toolbar.addWidget(button)
-        self._keys.bind("E", "Erase brush", self._erase.click)
-        self._keys.bind("S", "Select brush", self._select.click)
-        self._keys.bind("Z", "Zoom: drag a rectangle", zoom.click)
-        self._keys.bind("P", "Pan: drag the view", pan.click)
-        self._keys.bind("Home", "Reset to the whole spectrum", reset.click)
-        toolbar.addWidget(reset)
-        self._add_width(toolbar)
-
+    def _build_toolbar(self) -> SpectrumToolbar:
         context = self._context
-        toolbar.addSeparator()
-        self._undo = self._action_button("Undo (Ctrl+Z)", "undo", self._undo_edit)
-        erase_all = self._action_button(
-            "Erase all",
-            "erase_all",
-            lambda: context.plugin.erase_all.execute(context.session, None),
-        )
-        restore_all = self._action_button(
-            "Restore all",
-            "restore_all",
-            lambda: context.plugin.restore_all.execute(context.session, None),
-        )
-        keys = QtWidgets.QPushButton("Keys (F1)")
-        keys.setObjectName(picker_object_name("keys"))
-        keys.setCheckable(True)
-        self._scope.connect(
-            keys.toggled, lambda visible: self._keys.show(visible=visible)
-        )
-        self._keys.bind(
-            "Ctrl+Z",
-            "Undo a selection or parameter edit",
-            self._undo.click,
-            editor_wide=True,
-        )
-        self._keys.bind("F1", "Show or hide this list", keys.click, editor_wide=True)
-        self._keys.hint("Left drag on spectrum", "Use the selected tool")
-        self._keys.hint("Wheel", "Zoom about the pointer")
-        self._keys.hint("Middle drag", "Pan the view")
-        self._keys.hint("Ctrl+middle drag", "Zoom to a rectangle")
-        self._keys.hint("Right button (hold)", "Hide points while held")
-        self._keys.hint(
-            "Left drag on histogram", "Adjust gray limits or a source threshold"
-        )
-        self._keys.bind("[", "", lambda: self._step_width(-1))
-        self._keys.bind("]", "", lambda: self._step_width(1))
-        self._keys.hint("[ / ] or Ctrl+wheel", "Change brush width")
-        for button in (self._undo, erase_all, restore_all, keys):
-            toolbar.addWidget(button)
-        return toolbar
-
-    def _add_width(self, toolbar: QtWidgets.QToolBar) -> None:
-        self._width_label = QtWidgets.QLabel("Width")
-        self._width = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        self._width.setObjectName(picker_object_name("brush_width"))
-        self._width.setAccessibleName("Brush width")
-        self._width.setToolTip("Brush radius. Ctrl+wheel or [ and ] over the spectrum.")
-        # A normalized radius of 2 already covers the full grid from any grid cell.
-        self._width.setRange(0, 2000)
-        self._width.setFixedWidth(110)
-        self._width_value = QtWidgets.QLabel()
-        self._width_value.setObjectName(picker_object_name("brush_radius"))
-        self._width_label.setBuddy(self._width)
-        for widget in (self._width_label, self._width, self._width_value):
-            toolbar.addWidget(widget)
-        bind_commit_slider(
+        return SpectrumToolbar(
             self._scope,
-            self._width,
-            preview=self._preview_width,
-            commit=self._change_width,
+            self._keys,
+            SpectrumToolActions(
+                execute=self._execute,
+                set_mode=self._set_mode,
+                choose_navigation=self._choose_navigation,
+                reset_view=self._reset_view,
+                undo=self._undo_edit,
+                erase_all=lambda: context.plugin.erase_all.execute(
+                    context.session, None
+                ),
+                restore_all=lambda: context.plugin.restore_all.execute(
+                    context.session, None
+                ),
+                change_width=self._change_width,
+                width_text=lambda width: f"{width * self._span_mhz:.3g} MHz",
+                preview_width=self._render_cursor,
+            ),
+            extra_gestures=(
+                ("Right button (hold)", "Hide points while held"),
+                ("Left drag on histogram", "Adjust gray limits or a source threshold"),
+            ),
         )
 
     def _build_status(self, bar: QtWidgets.QStatusBar) -> None:
@@ -376,14 +306,7 @@ class FindPointsWidget(QtWidgets.QWidget):
 
     def _tab_changed(self, index: int) -> None:
         brush_enabled = index != DetectionTab.SIGNAL
-        for control in (
-            self._erase,
-            self._select,
-            self._width_label,
-            self._width,
-            self._width_value,
-        ):
-            control.setEnabled(brush_enabled)
+        self._toolbar.set_brush_enabled(enabled=brush_enabled)
         if not brush_enabled:
             self._discard_stroke()
         self.update_points()
@@ -411,19 +334,11 @@ class FindPointsWidget(QtWidgets.QWidget):
         context = self._context
         context.plugin.set_tool.execute(context.session, BrushTool(mode=mode))
 
-    def _step_width(self, steps: int) -> None:
-        if self._width.isEnabled():
-            self._width.setValue(self._width.value() + steps * _WIDTH_STEP)
-
-    def _preview_width(self, value: int) -> None:
-        self._width_value.setText(f"{(value / 1000) * self._span_mhz:.3g} MHz")
-        self._render_cursor()
-
-    def _change_width(self, value: int) -> None:
+    def _change_width(self, width: float) -> None:
         context = self._context
         self._execute(
             lambda: context.plugin.set_tool.execute(
-                context.session, BrushTool(width=value / 1000)
+                context.session, BrushTool(width=width)
             )
         )
 
@@ -556,7 +471,7 @@ class FindPointsWidget(QtWidgets.QWidget):
             return
         self._track_pointer(event)
         if control_held(event):
-            self._step_width(int(event.step))
+            self._toolbar.step_width(int(event.step))
         elif not self._vertices:
             self._spectrum_view.zoom_at_pointer(event)
         self._render_cursor()
@@ -706,14 +621,6 @@ class FindPointsWidget(QtWidgets.QWidget):
         self.teardown()
         super().closeEvent(a0)
 
-    def _action_button(
-        self, name: str, action: str, operation: Callable[[], object]
-    ) -> QtWidgets.QPushButton:
-        control = QtWidgets.QPushButton(name)
-        control.setObjectName(picker_object_name(action))
-        self._scope.connect(control.clicked, lambda: self._execute(operation))
-        return control
-
     def _input_open(self) -> bool:
         if self._scope.closed:
             return False
@@ -748,13 +655,12 @@ class FindPointsWidget(QtWidgets.QWidget):
 
     def _reproject_toolbar(self) -> None:
         state = self._observed
-        with QtCore.QSignalBlocker(self._width):
-            visible = min(state.width, self._width.maximum() / 1000)
-            self._width.setValue(round(visible * 1000))
-        if self._navigation_tool is None:
-            (self._select if state.mode == "select" else self._erase).setChecked(True)
-        self._width_value.setText(f"{state.width * self._span_mhz:.3g} MHz")
-        self._undo.setEnabled(self._context.session.can_undo())
+        self._toolbar.project(
+            state.mode,
+            state.width,
+            navigating=self._navigation_tool is not None,
+            can_undo=self._context.session.can_undo(),
+        )
 
     def _show_committed(self) -> None:
         if not self._input_open():
@@ -948,11 +854,7 @@ class FindPointsWidget(QtWidgets.QWidget):
 
     def _render_cursor(self) -> None:
         point = self._cursor_point()
-        width = (
-            self._width.sliderPosition() / 1000
-            if self._width.isSliderDown()
-            else self._observed.width
-        )
+        width = self._toolbar.visible_width(self._observed.width)
         self._plot.show_cursor(point, width, self._observed.mode)
         self._canvas.draw_idle()
 
@@ -970,15 +872,6 @@ class FindPointsWidget(QtWidgets.QWidget):
             return None
         device, frequency = axes.transData.inverted().transform((x, y))
         return BrushPoint(float(device), float(frequency))
-
-
-def _tint_selected_tool(button: QtWidgets.QPushButton, color: str) -> None:
-    red, green, blue, _ = QtGui.QColor(color).getRgb()
-    button.setStyleSheet(
-        "QPushButton:checked:enabled {"
-        f" background-color: rgba({red}, {green}, {blue}, 70);"
-        f" border: 1px solid {color}; border-radius: 3px; }}"
-    )
 
 
 def _close_detection(dock: QtWidgets.QDockWidget) -> None:

@@ -7,10 +7,10 @@
 `MainWindow` 接收 Controller，呈現 Spectra 與 Fit 頁。Spectra 頁把 **Spectrum** 下拉選單、**Remove** 和 Align／Sample 階段放在同一列，互動 editor 使用下方的整個寬度。未選光譜時，只隱藏階段按鈕。
 載入與匯出 dialog 收集輸入，將命令交給 Controller，不另建領域 State。**Add spectrum…** 成功後打開 Align，即使新譜已有對齊來源也先顯示兩條線。
 `AnalyzePanelWidget` 在第一次進入 Fit 頁時建立，之後切頁只隱藏，保留分析階段狀態。
-進入 Filter 時，`FilterStage` 開啟共用的選區 editor。有點的譜都對齊後才能打開。開啟時為缺少遮罩的譜發布全選，全部有遮罩就解鎖 Search。Operation 預設 Erase；Perform on all 依模式選取或擦除所有格點，Clear 一律擦除。拖曳 Min distance 時只預覽，放開時提交；鍵盤改值立即提交。放開筆刷、操作整個選區或 Undo 也立即提交。遮罩與距離不變就不重發。改筆刷寬度、模式、Show changes 或視野不使 fit 過期。
+進入 Filter 時，`FilterStage` 開啟[跨譜選區 editor](#filter-選區工具)。有點的譜都對齊後才能打開。開啟時為缺少遮罩的譜發布全選，全部有遮罩就解鎖 Search。
 
 `interactive/` 擁有定線、OneTone、TwoTone 與預覽的 Qt widgets 和 canvas。
-Align 的控制欄最上方是 **Alignment source:**。改選來源時套用該譜的線，只有線改變才記一步 Undo。重選目前的來源不發布。選 **None** 會停止跟隨，線不動。放開拖曳、在 **Half:** 或 **Integer:** 改值後按 Enter、Swap Lines、Auto Align 完成或 Undo 會提交；線變了才停止跟隨。Conjugate Line 和 Magnitude only 不會停掉跟隨。OneTone 的 Threshold 滑桿在拖曳中只預覽，放開時才提交；鍵盤改值或 Undo 則立即提交。Widget 連接 `FluxDepInteractiveOwner` 的 Session。重開已有結果的頁面不發布。切譜或切頁保留 Align、OneTone、TwoTone 與 Filter 的 Session、Undo 和視野。Magnitude only 與 Show changes 也保留在記憶體，不寫進採點存檔。
+Align 的控制欄最上方是 **Alignment source:**。改選來源時套用該譜的線，只有線改變才記一步 Undo。重選目前的來源不發布。選 **None** 會停止跟隨，線不動。放開拖曳、在 **Half:** 或 **Integer:** 改值後按 Enter、Swap Lines、Auto Align 完成或 Undo 會提交；線變了才停止跟隨。Conjugate Line 和 Magnitude only 不會停掉跟隨。OneTone 的 Threshold 滑桿在拖曳中只預覽，放開時才提交；鍵盤改值或 Undo 則立即提交。Widget 連接 `FluxDepInteractiveOwner` 的 Session。重開已有結果的頁面不發布。切譜或切頁保留 Align、OneTone、TwoTone 與 Filter 的 Session、Undo 和視野。Magnitude only、Show changes 與 Erased area 也保留在記憶體，不寫進採點存檔。
 Owner 與完整 pipeline 見 [fluxdep README](../README.md#architecture-and-owners)。
 
 ## TwoTone 採點工具
@@ -65,6 +65,14 @@ J3 具名控制項的 objectName 都以 `fluxdep.picker.` 開頭：
 | 直方圖 | `signal_histogram`、`source1_histogram`、`source2_histogram`、`display_histogram` |
 | Display | `show_source1`、`show_source2`、`gray_lower`、`gray_upper` |
 | 底部 | `status`、`show_erased`、`show_origin` |
+
+## Filter 選區工具
+
+Filter 和 TwoTone 共用 `SpectrumToolbar`、快捷鍵、視野導覽和工具列的 objectName。Filter 在校準後的 flux／GHz 座標上對各原始格點擦除或選取，預設 Erase（E）；按 Select（S）可把格點選回。Width 顯示正規化的筆刷半徑。拖曳滑桿只預覽，放開才更新工具。滑桿上用鍵盤或滾輪會立即更新；譜圖上可用 Ctrl＋滾輪或 `[`、`]`。模式和寬度不發布遮罩、不新增 Undo，也不讓 fit 過期。
+
+Zoom（Z）拉矩形放大，Pan（P）拖動視野，Reset view（Home）回到完整範圍。滾輪縮放，中鍵平移，Ctrl＋中鍵框選放大。Keys（F1）列出按鍵和手勢。Erase all 擦掉所有有點的譜的格點，Restore all 全部選回，兩者不受筆刷模式影響。放開筆刷、按整批按鈕或 Undo（Ctrl+Z）立即提交；遮罩與距離都沒變就不重發。
+
+側欄只有 Min distance 和 Show changes。拖曳 Min distance 時只預覽，放開才提交；鍵盤與滾輪改值立即提交。Show changes 對照上次編輯前後的點。底部的 Erased area 預設關閉，打開會在背景上疊出擦掉的格點。兩個顯示開關和視野都不發布，離開 Filter 再回來照舊。
 
 ## 命令、結果與拆除
 

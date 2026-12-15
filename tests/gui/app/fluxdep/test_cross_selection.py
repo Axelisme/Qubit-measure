@@ -51,7 +51,7 @@ def test_tool_preserves_undo_and_reads_do_not_consume_it(plugin):
     session = plugin.open(ManualOwnerScheduler())
     plugin.set_tool.execute(session, BrushTool(0.02, "erase"))
     assert not session.can_undo()
-    plugin.clear.execute(session, None)
+    plugin.erase_all.execute(session, None)
     plugin.set_tool.execute(session, BrushTool(width=0.09, mode="select"))
     assert not plugin.build_result(session.snapshot()).point_mask.any()
     assert session.can_undo()
@@ -61,16 +61,16 @@ def test_tool_preserves_undo_and_reads_do_not_consume_it(plugin):
     assert not session.can_undo()
 
 
-def test_distance_perform_all_and_empty_are_nonterminal(plugin):
+def test_distance_and_global_selection_are_nonterminal(plugin):
     session = plugin.open(ManualOwnerScheduler())
     plugin.set_min_distance.execute(session, 0.1)
     assert session.snapshot().min_distance == 0.1
     assert session.undo().min_distance == 0.0
-    plugin.set_tool.execute(session, BrushTool(mode="erase"))
-    plugin.perform_on_all.execute(session, None)
-    assert not plugin.build_result(session.snapshot()).point_mask.any()
     plugin.set_tool.execute(session, BrushTool(mode="select"))
-    plugin.perform_on_all.execute(session, None)
+    plugin.erase_all.execute(session, None)
+    assert not plugin.build_result(session.snapshot()).point_mask.any()
+    plugin.set_tool.execute(session, BrushTool(mode="erase"))
+    plugin.restore_all.execute(session, None)
     assert plugin.build_result(session.snapshot()).point_mask.all()
 
 
@@ -88,7 +88,7 @@ def test_invalid_action_preserves_state_and_history(
     plugin, payload: float | BrushTool | BrushStroke
 ):
     session = plugin.open(ManualOwnerScheduler())
-    plugin.clear.execute(session, None)
+    plugin.erase_all.execute(session, None)
     before = session.snapshot()
     if isinstance(payload, BrushTool):
         apply_edit = partial(plugin.set_tool.execute, session, payload)
@@ -107,6 +107,6 @@ def test_closed_input_rejects_actions(plugin):
     session = plugin.open(ManualOwnerScheduler())
     session.close_input()
     with pytest.raises(FailedPreconditionError):
-        plugin.clear.execute(session, None)
+        plugin.erase_all.execute(session, None)
     with pytest.raises(FailedPreconditionError):
         plugin.set_min_distance.execute(session, 0.1)

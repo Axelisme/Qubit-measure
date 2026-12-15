@@ -59,7 +59,7 @@ Builder 不接受 fit、不保存圖。GUI 將圖以名稱登記到自己的 `Pl
 OneTone preview、取點與頻譜圖的 dip 背景由 [`analysis.fluxdep.processing.onetone_background`](../../analysis/fluxdep/README.md#alignment-and-point-pickers) 計算。OneTone 與 TwoTone picker 共用本 package 私有的 sample-centered 背景 renderer。跨譜背景也依樣本中心排列。遞減或非均勻座標保留和 signal 的對應，不依賴 lab live 工具或獨立 liveplot backend。
 
 TwoTone 用 `show_cursor(point, width, mode)` 在游標下畫筆刷圓。Erase 是半透明的紅色實心圓，Select 是藍色空心環，`point=None` 隱藏游標。半徑按兩軸的完整取樣範圍換算。用 `show_state(view, display, mask=...)` 可依暫時的選區畫已偵測的點，不更動已提交的 view。J3 用 `show_page(state, display, background, points)` 畫目前頁的部分結果，不需傳入完整偵測。更新保留目前的座標視窗。預設顯示標題與圖例（Notebook 和獨立 Figure）；Qt 的 J3 傳入 `annotated=False` 省略這兩項。
-跨譜 renderer 照舊用 [`BrushBand`](brush.py) 畫最近一次 stroke，也畫拖曳中的筆刷帶；每次更新都重排版面並折行。BrushBand 用同一條 compound path 包含每個頂點的圓及相鄰頂點間的帶，再以 nonzero rule 填滿一次。這個圖形用多邊形近似 [`analysis.fluxdep.stroke`](../../analysis/fluxdep/stroke.py) 以線段最近距離判斷的區域。
+跨譜 renderer 用 [`BrushBand`](brush.py) 畫最近一次 stroke，也畫拖曳中的筆刷帶；每次更新都重排版面並折行。`CrossSelectionPlot.show_erased_area` 可用各譜的區域遮罩疊出擦除格點；格點中心沿當前的對齊轉為 flux。BrushBand 用同一條 compound path 包含每個頂點的圓及相鄰頂點間的帶，再以 nonzero rule 填滿一次。這個圖形用多邊形近似 [`analysis.fluxdep.stroke`](../../analysis/fluxdep/stroke.py) 以線段最近距離判斷的區域。
 
 ### TwoTone 顯示選項
 

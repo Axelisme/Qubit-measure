@@ -38,19 +38,19 @@ def test_filter_publishes_on_open_commit_and_undo_without_bumping_on_noop(
         region = ctrl.state.get_spectrum(name).region_mask
         assert region is not None and region.all()
 
-    context.plugin.clear.execute(context.session, None)
+    context.plugin.erase_all.execute(context.session, None)
     assert ctrl.selected_pointcloud()[0].size == 0
     ctrl.state.set_fit_result((5.0, 1.0, 0.5))
     before = ctrl.state.version.get(SELECTION_VERSION_KEY)
     assert owner.begin_cross_selection() is context
-    context.plugin.clear.execute(context.session, None)
+    context.plugin.erase_all.execute(context.session, None)
     context.plugin.set_tool.execute(context.session, BrushTool(width=0.1))
     assert ctrl.state.version.get(SELECTION_VERSION_KEY) == before
     assert not ctrl.state.fit_stale_reasons
     context.plugin.set_tool.execute(context.session, BrushTool(mode="select"))
     assert ctrl.state.version.get(SELECTION_VERSION_KEY) == before
     assert not ctrl.state.fit_stale_reasons
-    context.plugin.perform_on_all.execute(context.session, None)
+    context.plugin.restore_all.execute(context.session, None)
     assert ctrl.selected_pointcloud()[0].size == 4
     context.session.undo()
     assert ctrl.selected_pointcloud()[0].size == 0
@@ -76,7 +76,7 @@ def test_same_distance_commit_republishes_filter_after_an_external_write(
 ):
     ctrl = cross_controller
     context = ctrl.interactive.begin_cross_selection()
-    context.plugin.clear.execute(context.session, None)
+    context.plugin.erase_all.execute(context.session, None)
     ctrl.set_selection(full_regions(ctrl.state), 0.5)
     before = ctrl.state.version.get(SELECTION_VERSION_KEY)
 
@@ -113,7 +113,7 @@ def test_live_filter_survives_republication_and_new_spectra_start_selected(
 ):
     ctrl = cross_controller
     context = ctrl.interactive.begin_cross_selection()
-    context.plugin.clear.execute(context.session, None)
+    context.plugin.erase_all.execute(context.session, None)
 
     ctrl.set_points(
         "a", np.array([0.2]), np.array([4.3]), synthetic_pick_state(ctrl.state, "a")
@@ -135,7 +135,7 @@ def test_removal_forgets_the_region_and_undo_before_same_name_reload(
     ctrl = cross_controller
     original = ctrl.state.get_spectrum("b")
     context = ctrl.interactive.begin_cross_selection()
-    context.plugin.clear.execute(context.session, None)
+    context.plugin.erase_all.execute(context.session, None)
     context.plugin.set_min_distance.execute(context.session, 0.01)
     assert context.session.can_undo()
     version = ctrl.state.version.get(SELECTION_VERSION_KEY)
@@ -263,7 +263,7 @@ def test_v2_restored_spectrum_reopens_without_a_published_region(
 ):
     ctrl = column_cloud_controller
     first = ctrl.interactive.begin_cross_selection()
-    first.plugin.clear.execute(first.session, None)
+    first.plugin.erase_all.execute(first.session, None)
     filepath = ctrl.export_spectrums(str(tmp_path / "checkpoint.hdf5"))
     ctrl.remove_spectrum("a")
     ctrl.load_processed_spectrums(filepath)
