@@ -182,7 +182,8 @@ def test_live_operation_status_cancel_and_close(
     listed = rpc.call("operation.active", {})["result"]["operations"]
     assert len(listed) == 1
     (operation,) = listed
-    assert operation.pop("elapsed_s") >= 0
+    elapsed_s = operation.pop("elapsed_s")
+    assert elapsed_s >= 0 and elapsed_s == round(elapsed_s, 2)
     assert subject in operation.pop("doing")
     assert operation == {"op": token, "tab": op_tab, "kind": kind, "by": origin}
     other = ctrl.tab_control.new_tab("fake")

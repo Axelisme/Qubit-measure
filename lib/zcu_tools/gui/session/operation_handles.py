@@ -298,7 +298,8 @@ class ActiveOperation:
 
     op is the wait/cancel token; tab is its tab ID, if any. kind is the
     caller's operation category and by is the captured frontend or system
-    origin. doing is display text only; elapsed_s is the age in seconds.
+    origin. doing is display text only; elapsed_s is the age in seconds,
+    rounded to 0.01 s.
     """
 
     op: int
@@ -540,7 +541,7 @@ class OperationHandles:
                 record.kind,
                 record.origin.kind,
                 record.note,
-                record.elapsed_at(now),
+                round(record.elapsed_at(now), 2),
             )
             for token, record in self._live.items()
         )
