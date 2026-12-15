@@ -68,7 +68,7 @@ class InteractiveMount[S]:
     """An open session paired with its frontend's cancellation teardown.
 
     unmount_on_cancel removes the frontend and restores the committed result
-    on the owner thread. The service disposes session after unmount returns.
+    on the owner thread. The service disposes session after the unmount attempt.
     """
 
     session: Session[S]
@@ -336,9 +336,9 @@ class AnalyzeService(StagedAnalyzeService):
     def cancel_interactive(self, tab_id: str) -> bool:
         """On the owner thread, unmount, dispose and settle as cancelled.
 
-        Return False when this tab has no live interactive analysis. A frontend
-        unmount error propagates without disposing the session. Cancellation
-        does not emit an AnalyzeFailed diagnostic.
+        Return False when this tab has no live interactive analysis. Log frontend
+        unmount errors and continue disposing and settling. Cancellation does not
+        emit an AnalyzeFailed diagnostic.
         """
         active = self._interactive_instances.get(tab_id)
         if active is None:
@@ -346,7 +346,13 @@ class AnalyzeService(StagedAnalyzeService):
         lease = self._interactive_leases[tab_id]
         with self._bus.origin(lease.origin):
             if active.unmount_on_cancel is not None:
-                active.unmount_on_cancel()
+                try:
+                    active.unmount_on_cancel()
+                except Exception:
+                    logger.exception(
+                        "cancelled interactive frontend cleanup failed: tab_id=%r",
+                        tab_id,
+                    )
             self._interactive_tabs.discard(tab_id)
             self._interactive_instances.pop(tab_id)
             active.session.dispose()

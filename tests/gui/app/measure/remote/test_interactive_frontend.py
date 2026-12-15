@@ -199,6 +199,61 @@ def test_shutdown_cancels_mounted_analysis_and_restores_committed_figure(
     ).outcome == OperationOutcome("cancelled")
 
 
+@pytest.mark.parametrize("entrypoint", ["operation_cancel", "mount_failure"])
+def test_interactive_cancel_settles_even_when_unmount_raises(
+    mounted_fx, monkeypatch, caplog, entrypoint: str
+) -> None:
+    fx, window = mounted_fx
+    tab_id, token, _ = start_mounted(fx, window, "synthetic/magnitude")
+    unmount = window.unmount_interactive_analysis
+    unmount_error = RuntimeError("restore analysis figure failed")
+
+    def fail_restoring_result(tab_id: str, *, restore_result: bool = False) -> None:
+        unmount(tab_id)
+        assert restore_result
+        raise unmount_error
+
+    with open_client(fx.service.port) as sock:
+        if entrypoint == "mount_failure":
+            assert interact(sock, tab_id, {"command": "done"})["ok"]
+        monkeypatch.setattr(
+            window, "unmount_interactive_analysis", fail_restoring_result
+        )
+
+        if entrypoint == "operation_cancel":
+            assert rpc(sock, "operation.cancel", {"operation_id": token})["ok"]
+        else:
+            mount = window.mount_interactive_analysis
+            setup_error = RuntimeError("interactive mount failed")
+            mounted_tokens: list[int] = []
+
+            def fail_after_mount(tab_id, frontend):
+                mount(tab_id, frontend)
+                mounted_token = fx.ctrl.run_analyze_control.get_interactive_operation(
+                    tab_id
+                )
+                assert mounted_token is not None
+                mounted_tokens.append(mounted_token)
+                raise setup_error
+
+            monkeypatch.setattr(window, "mount_interactive_analysis", fail_after_mount)
+            with pytest.raises(RuntimeError) as exc:
+                fx.ctrl.run_analyze_control.analyze(tab_id, FluxPickParams())
+            assert exc.value is setup_error
+            (token,) = mounted_tokens
+
+        outcome = rpc(sock, "operation.await", {"operation_id": token, "timeout": 0})
+        assert outcome["result"].get("status") == "cancelled", outcome
+        (snapshot,) = rpc(sock, "tab.snapshot", {"tab_id": tab_id})["result"]["tabs"]
+        assert snapshot["interaction"]["is_analyzing"] is False
+    assert any(
+        record.exc_info is not None
+        and record.exc_info[1] is unmount_error
+        and record.exc_info[2] is not None
+        for record in caplog.records
+    )
+
+
 def _assert_mcp_interactive_discovery(
     call: Callable[[str, dict[str, Any]], dict[str, Any]],
     tab_id: str,
