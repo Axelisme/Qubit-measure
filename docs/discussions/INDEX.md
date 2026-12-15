@@ -160,17 +160,17 @@
 - 2026-10-16 [FTF 模擬加速：快速路徑、shot 統計、分段快取與分派決策圖](2026-10-16-ftf-simulation-speedup.md)：每點演化一次後做 shot 統計抽樣，以 runtime 分派和快取取代離線 U 表與 density record。
 - 2026-10-17 [FTF 分段引擎：Dyson 門檻、分類成本與事後檢查](2026-10-17-ftf-dyson-guard-and-classification.md)：分類只做輕量判斷，Dyson 的 apply 後偏差只報告不重算，同一段不演化兩次。
 - 2026-10-18 [Dyson 的解析分類、輸入共用與 sparse scan](2026-10-18-dyson-input-reuse.md)：解析 B2 與 post-check 分工並共用前綴輸入，sparse scan 僅省 12.6% 因而未採用。
-- 2026-10-18 [常數 tone 的週期準備](2026-10-18-constant-period-builders.md)：改良 CF4 建表、採 Padé7 和 gain anchors，按建表成本比 Sambe 與 CF4；這輪常數載頻預測試驗沒有命中。
-- 2026-10-18 [Shaped period 與 gate 的準備成本](2026-10-18-shaped-period-and-gates.md)：Shaped Sambe 沿用數值檢查算出的資料，只有符合窄頻條件的載頻群組才插值；後來移除的 `gate_cache` 曾用探針檢查相位格點。
-- 2026-10-18 [雙 tone Floquet 的側帶與選路](2026-10-18-two-tone-floquet.md)：長段保留近共振側帶，證書只涵蓋有限 Fourier 近似；短段的效能配對支持改走 direct。
+- 2026-10-18 [常數 tone 的週期準備](2026-10-18-constant-period-builders.md)：改良 CF4 建表、採 Padé7 和 gain anchors，按建表成本比 Sambe 與 CF4；這輪用相鄰載頻預測建表結果，沒有一筆通過檢查。
+- 2026-10-18 [Shaped Sambe 的建表重用與舊 gate cache](2026-10-18-shaped-period-and-gates.md)：Shaped Sambe 沿用數值檢查算出的資料，只有符合窄頻條件的載頻群組才插值；後來移除的 `gate_cache` 曾用探針檢查相位格點。
+- 2026-10-18 [雙 tone Floquet 的側帶與選路](2026-10-18-two-tone-floquet.md)：長段保留近共振側帶，證書只涵蓋有限 Fourier 近似；在受測短段的配對計時中，DOP853 比 Floquet 快，選路改用 direct。
 - 2026-10-18 [Direct 積分的 RHS、步長與旋轉座標](2026-10-18-direct-integration.md)：採 Hermitian RHS、按取樣間距限步，合條件的單 tone 列各自在旋轉座標積分；撤掉受 worker 切法影響的 gain grouping。
 - 2026-10-18 [Flat readout 直接求 ADC 樣本和](2026-10-18-readout-discrete-sums.md)：用指數等比級數省掉逐樣本場解，逐讀出項目檢查條件，不合才回退，不退整批。
-- 2026-10-18 [Constant planner 的完整 Engine 呼叫驗收](2026-10-18-planner-evidence-and-overhead.md)：精度雖過，效能驗收未放行任何 profile；後來移除 planner 與 checked replay。
+- 2026-10-18 [Constant planner 的完整 Engine 呼叫驗收](2026-10-18-planner-evidence-and-overhead.md)：精度過關，沒有候選設定通過整次呼叫的效能門檻；後來移除 planner 與 checked replay。
 - 2026-10-21 [CKP 條件相位校準的約化腔模型](2026-10-21-ckp-reduced-closure-study.md)：Displaced-Fock 把總激發數截到 2，只過六點精度，未達全圖成本目標；使用者改選 [joint Fock 性能研究](2026-10-21-joint-fock-performance-study.md)。
-- 2026-10-21 [Joint Fock CKP 的兩能階保守版](2026-10-21-joint-fock-performance-study.md)：使用者選保守 RK4，截斷上限多留一階；局部精度合格，全圖耗時只做外推；多能階方向仍待驗證。
-- 2026-10-28 [FTF 磁通重置的固定 DC 投影測試](2026-10-28-ftf-fixed-dc-flux-benchmark.md)：保留 16 態只證明能執行；首個 24 態與唯一 32 態的參考在數值積分撞上限，其餘五個 24 態案例未跑，未認證 reset fidelity。
+- 2026-10-21 [Joint Fock CKP 的兩能階保守版](2026-10-21-joint-fock-performance-study.md)：使用者選固定 1 ns RK4，截斷上限多留一階；局部精度合格，完整腔中心未驗，全圖耗時只有外推。
+- 2026-10-28 [FTF 磁通重置的固定 DC 投影測試](2026-10-28-ftf-fixed-dc-flux-benchmark.md)：保留 8 態與 16 態在共同投影下結果仍有差異。首個 24 態和唯一 32 態的參考積分未收斂，其餘五個 24 態案例未跑，未認證 reset fidelity。
 - 2026-10-29 [從 Module 時間計算到 QICK macro 與具名 timeline](2026-10-29-module-to-macro.md)：原型後改為 module 負責宣告、每次發射各建 macro，timeline 與參考時間分開；另見[現行 macro 與 timeline 規則（ADR-0083）](../adr/0083-program-macros-and-timelines.md)。
-- 2026-11-14 [常數單 tone 的 t6 保底曾按整批重用量選路](2026-11-14-t6-direct-strategy.md)：翌日覆核[移除 channel 與成本估價](2026-11-15-t6-channel-removal.md)，只留 direct，仍按誤差預算設容差。
+- 2026-11-14 [常數單 tone 的 t6 保底曾按整批重用量選路](2026-11-14-t6-direct-strategy.md)：翌日覆核[t6 改為只走 direct，移除 channel 與成本估價](2026-11-15-t6-channel-removal.md)，仍按誤差預算設容差。
 
 ## Program 與 timeline 編譯
 
