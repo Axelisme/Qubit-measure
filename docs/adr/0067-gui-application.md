@@ -18,7 +18,7 @@ Qt 與 remote 都透過 app 的公開查詢與命令操作。畫面可以各自�
 
 `gui.session` 提供 context、SoC、device、共用操作機制與窄 control ports。Composition 建立及注入；app 不透過 EventBus 或私有 runner 尋找 session。C2 `session-no-app` 禁止 session 反向依賴具體 app；分析 GUI 不因此取得整套量測 session。
 
-先分辨合作是哪一種：查詢走 State 或唯讀契約，命令交擁有寫入權的 service，已提交的變化用 domain fact 通知。Owner 可單向呼叫；例如共享 dialog 需要 app 提供命令時，只給窄 port，不讓 dialog 認得 Controller。`ContextService` 與 `PredictorService` 直接實作窄 port，由組裝處檢查結構是否相容；已有組合或訂閱邏輯的 facets 保留。Coordinator 只安排觸發、次序及分支，不接管寫入。Port 和 EventBus 不會消除循環依賴。**依據。** 窄 port 的直接實作由 designer 依 2026-10-29 授權代裁，使用者 2026-11-21 追認。
+先分辨合作是哪一種：查詢走 State 或唯讀契約，命令交擁有寫入權的 service，已提交的變化用 domain fact 通知。Owner 可單向呼叫；只有跨 owner 或共享層與 app 之間需要隔離時才用窄 port。例如共享 dialog 需要 app 提供命令時，只給窄 port，不讓 dialog 認得 Controller。`ContextService` 與 `PredictorService` 直接實作窄 port，由組裝處檢查結構是否相容；已有組合或訂閱邏輯的 facets 保留。Coordinator 只安排觸發、次序及分支，不接管寫入。不維護通用 service tier 表，因為層級不能說明單條依賴的用途；也不把命令集中到 Controller，避免模糊寫入 owner。Port 和 EventBus 不會消除循環依賴。**依據。** 窄 port 的直接實作由 designer 依 2026-10-29 授權代裁，使用者 2026-11-21 追認。
 
 `ContextService` 是 GUI 參數、library、alias 的寫入 owner；resources 承擔單檔交易，成功才安裝投影並發 fact。作用中文件的切換、同步及不逐名 fallback 見 [ADR-0081](0081-point-data-disk-sync.md#同一種資料不因-global-或-point-分兩套)；表單和固定 capture 的使用見 [ADR-0065〈Measure tab 的 input 與使用〉](0065-cfg-editing.md#measure-tab-的-input-與使用)，Inspect 如何依選定位置提交，見 [session〈Inspect 的編輯與範本〉](../../lib/zcu_tools/gui/session/README.md#inspect-的編輯與範本)及 [ADR-0089〈共用 Inspect 與來源〉](0089-inspect-document-commit.md#共用-inspect-與來源)。State 提交由 [ADR-0088〈OwnerScheduler port〉](0088-gui-state-owner-and-versions.md#ownerscheduler-port) 的單 owner 序列化。
 
@@ -26,7 +26,7 @@ Measure 由 `pane_commit` 統一 pane 的提交和退役清理，State 交換資
 
 ## Workflow 嵌入 Measure
 
-Workflow 與 experiment 由同一 Measure 程序承載，借用同一份 session、runner 和 progress。共用 gate 與分開的 lease 見 [ADR-0062〈一個 run 的 operation〉](0062-experiment-workflow.md#一個-run-的-operation)。每個 workflow tab 有自己的 headless owner；Qt pane 和 MCP 共用公開 control facet，不各自持有 plan 或執行狀態。關閉閒置 pane 只釋放該 pane，不關硬體或 drain session。
+Workflow 與 experiment 由同一 Measure 程序承載，借用同一份 session、runner 和 progress。共用 gate 與分開的 lease 見 [ADR-0062〈一個 run 的 operation〉](0062-experiment-workflow.md#一個-run-的-operation)。每個 workflow tab 有自己的 headless owner；Qt pane 和 MCP 共用公開 control facet，不各自持有 plan 或執行狀態。GUI 不改寫或收窄 workflow 內 operation 的回傳型別。關閉閒置 pane 只釋放該 pane，不關硬體或 drain session。
 
 Ask 頁和 MCP 投影同一個問題及回答。等待、驗證、續跑與取消見 [ADR-0095〈通用契約只有 ask 與正常結束〉](0095-workflow-recipe-cooperation.md#通用契約只有-ask-與正常結束)。Tab 關閉許可、圖和問答的呈現契約見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
 
@@ -34,7 +34,7 @@ Ask 頁和 MCP 投影同一個問題及回答。等待、驗證、續跑與取�
 
 ## 動態資源與儀器 adapters
 
-`DeviceService` 管 driver 與未結束的工作，不依賴具體儀器類別。Service 與 Device dialog 共用 `gui.session.devices` 的顯式 catalog。新增儀器時，driver 留在 device；GUI adapter 和專屬 panel 留在 GUI，同模組並明確登錄。不要讓 service 探索目錄、推定能力或替未知 type 造通用 factory。接管前提、重新連線及 cache 見 [Session〈Device 的註冊、讀值與關閉〉](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉)。State 的連線與 cache 只是讀取投影；裝置身分見 [ADR-0076](0076-device-activity-and-readback.md#單名稱-registry)，已安裝資源的生命週期見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](0064-process-startup.md#啟動腳本交付的資源歸-gui)。
+`DeviceService` 管 driver 與未結束的工作，不依賴具體儀器類別。Service 與 Device dialog 共用 `gui.session.devices` 的顯式 catalog。新增儀器時，driver 留在 device；GUI adapter 和專屬 panel 留在 GUI，同模組並明確登錄。不要讓 service 探索目錄、推定能力或替未知 type 造通用 factory。接管前提、重新連線及 cache 見 [Session〈Device 的註冊、讀值與關閉〉](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉)。State 的連線與 cache 只是讀取投影。一般 experiment 與 workflow 不由宿主逐名預查裝置，也不替未使用的裝置套用設定；需要的裝置在實際取用時找不到就報錯。作者自行預查的邊界見 [ADR-0062〈Capability 與 driver limits〉](0062-experiment-workflow.md#capability-與-driver-limits)。裝置身分見 [ADR-0076](0076-device-activity-and-readback.md#單名稱-registry)，已安裝資源的生命週期見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](0064-process-startup.md#啟動腳本交付的資源歸-gui)。
 
 **依據。** 使用者 2026-10-19 裁定用 GUI 層 adapter 隔開 service 與具體儀器。
 
@@ -46,11 +46,11 @@ Session 透過同一個 SoC owner 安裝、替換及卸載 board。放行與資�
 
 ## 獨立 predictor
 
-`simulate` 擁有理論模型參數與 query，`resources.predictor_file` 擁有檔案格式，session predictor service 以 entry 或明填參數接入。Frontend 不把 lab component 或 alias 當作 predictor 輸入，也不把 dialog 的手動草稿安裝為 Run、Analyze 或 Post 的模型。Fluxdep 需要交接時寫 predictor 格式，不建立 component 轉譯層。試算與控件責任見 [Session〈獨立 predictor〉](../../lib/zcu_tools/gui/session/README.md#獨立-predictor)。
+`simulate` 的 predictor 只處理理論模型參數與 query，不讀容器或檔案。`resources.predictor_file` 擁有檔案格式，session predictor service 以 entry 或明填參數接入。Frontend 不把 lab component 或 alias 當作 predictor 輸入，也不把 dialog 的手動草稿安裝為 Run、Analyze 或 Post 的模型。Fluxdep 需要交接時寫 predictor 格式，不建立 component 轉譯層。試算與控件責任見 [Session〈獨立 predictor〉](../../lib/zcu_tools/gui/session/README.md#獨立-predictor)。
 
 使用者 2026-10-19 將控件拆分限定在 `PredictorDialog`。參數編輯與曲線互動分開，因為各有自己的控件及局部狀態；不為拆分引入 Protocol、factory 或 mixin。`PredictorControlPort`、`ModelParams` 與物理 owner 不變，公開行為、文字和版面也不改。原始討論未入庫，見 Git `28fe32144`。
 
-**依據。** 使用者 2026-10-20 裁定理論模型與使用者元件解耦，以 entry 層的檔案交接。
+**依據。** 使用者 2026-10-20 裁定理論模型與使用者元件解耦，以 entry 層的檔案交接。Qt-free `PredictorTrial` 的試算分工由 designer 依 2026-10-29 授權代裁，使用者 2026-11-21 追認。實作見 Git `73e00b1f3`。
 
 ## Adapter capability 與事件
 
@@ -62,7 +62,7 @@ GUI 顯示的 guide 和示意圖由 adapter 指名，不由框架依位置或檔
 
 Interactive 的 app owner 持有已提交 session，Qt 只持有暫時的 pointer preview，命令走同一份 Qt-free Action。C17 `interactive-below-apps` 禁止共用互動層依賴 app 政策；undo 與終局見 [Interactive README](../../lib/zcu_tools/gui/interactive/README.md)，遠端 holder 見 [ADR-0070](0070-control-identity.md#rpc-與-gui-寫入)。
 
-Domain owner 定義事件類型與具名 payload，只報已提交的事實。App 組裝訂閱，由 GUI coordinator 將 fact 轉成畫面動作，不讓 domain 指名 widget 或重畫範圍。非同步 SoC 連線、device connect/disconnect、analyze/post failure 和 Save completion 由 service 發布程序內具名 fact，不把 Exception 當錯誤欄位。這些 service 不靠 QObject、Signal 或 Qt parent 發布完成通知，也不加 EventBus 到舊 service signal 的轉接層。Qt adapter 仍可用 signal 派送到 owner thread。Run 和 device setup 使用各自的既有 fact。這批 completion facts 不進 remote serializer。原變更見 Git `6ed934d1d`，欄位見 [Session events](../../lib/zcu_tools/gui/session/events.py)與 [Measure completion events](../../lib/zcu_tools/gui/app/measure/events/completion.py)。Wire 只投影其公開契約，見 [ADR-0068〈事件與錯誤〉](0068-remote-transport.md#事件與錯誤)；畫面如何派送見 [GUI〈EventBus lifecycle〉](../../lib/zcu_tools/gui/README.md#eventbus-lifecycle)。
+Domain owner 定義事件類型與具名 payload，只報已提交的事實。App 組裝訂閱，由 GUI coordinator 將 fact 轉成畫面動作，不讓 domain 指名 widget 或重畫範圍。Pane 完整提交才發布內容變更；operation 終局另有自己的 fact，不用它再畫一次同一內容。非同步 SoC 連線、device connect/disconnect、analyze/post failure 和 Save completion 由 service 發布程序內具名 fact，不把 Exception 當錯誤欄位。這些 service 不靠 QObject、Signal 或 Qt parent 發布完成通知，也不加 EventBus 到舊 service signal 的轉接層。Qt adapter 仍可用 signal 派送到 owner thread。Run 和 device setup 使用各自的既有 fact。這批 completion facts 不進 remote serializer。原變更見 Git `6ed934d1d`，欄位見 [Session events](../../lib/zcu_tools/gui/session/events.py)與 [Measure completion events](../../lib/zcu_tools/gui/app/measure/events/completion.py)。Wire 只投影其公開契約，見 [ADR-0068〈事件與錯誤〉](0068-remote-transport.md#事件與錯誤)；畫面如何派送見 [GUI〈EventBus lifecycle〉](../../lib/zcu_tools/gui/README.md#eventbus-lifecycle)。
 
 ## Source catalog reload
 

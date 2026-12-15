@@ -22,7 +22,7 @@ Run 的身分、時間及完成度是當次量測的事實。無歷史證據就�
 
 GUI Run 固定當時的文件組。參數、Library Specs 與使用的 alias 表保留在 `ParameterSnapshot`，解析後的名稱另由 `RunSnapshot.roles` 記載，不展開取代原表。Notebook 的 `save_run` 從指定文件組取已提交的內容；一次性 alias 覆寫只改本次觀察，不改原檔。兩邊共用 [ADR-0081〈Global 與 point alias 表〉](0081-point-data-disk-sync.md#global-與-point-alias-表)所指的 entry 解析器。歷史分析使用自己的 capture；缺快照時用空環境。GUI Apply 的目的地另依 [ADR-0008](0008-cfg-editor-session.md#writeback-proposal-與提交)〈Writeback proposal 與提交〉選定。
 
-Device snapshot 記 Run 開始前已連線裝置的觀察，不是 Run 後的即時 cache。觀察失敗不以舊值補足；掃描與 Save 都不重讀。GUI 與 Notebook 的取值時機、無裝置與缺觀察的區別，見 [experiment 資料介面的兩個 capture 入口](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
+Device snapshot 記 Run 開始前已連線裝置的觀察，不是 Run 後的即時 cache。觀察失敗不以舊值補足；掃描與 Save 都不重讀。快照保留 driver 回傳的單位，不作換算；實際用於取數的值由 cfg 和掃描軸記錄。GUI 與 Notebook 的取值時機、無裝置與缺觀察的區別，見 [experiment 資料介面的兩個 capture 入口](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
 
 **依據。** 使用者 2026-10-14 裁定設定快照的位置；2026-10-19 同意歷史時間和完成度可未知、不加遷移來源標記（見 Git `b1956e3db`）；2026-10-28 裁定 Load 不依賴原 entry 或 point，缺快照仍可分析。2026-11-01 裁定 record 保持中立、保留原 metadata 欄位；2026-12-15 確認具名驗證屬於 experiment。使用者 2026-12-12 裁定 Notebook 與 GUI 存檔使用同一套 alias 規則。
 
@@ -38,13 +38,13 @@ Device snapshot 記 Run 開始前已連線裝置的觀察，不是 Run 後的即
 
 `bind_run_outputs` 依目前 Result／Database roots 及 Run record 的歷史身分算目的地，不找原路徑、原 storage、現選 entry 或 point。缺 entry 名用 `unnamed_entry`；缺 point 時圖副本放 entry 層。GUI Load 可從任意檔案路徑開啟，不因此改變重存的位置。預覽和 Save 共用規劃規則，預覽不建立目錄。[Measure artifacts](../../lib/zcu_tools/gui/app/measure/artifacts/README.md#輸出規劃)說明預覽規劃失敗時是否替換 pane，以及 Save 如何重新規劃；[Measure services](../../lib/zcu_tools/gui/app/measure/services/README.md#runload-與-pane-提交)說明 Analyze 與 PostAnalyze 的終局；[entry 的 `SaveLayout`](../../lib/zcu_tools/resources/entry/README.md#savelayout) 列出各類產物路徑。
 
-`SaveLayout` 使用 caller 提供的 stem。Adapter 或 Notebook／workflow 的 caller 決定名稱；框架傳入可用的歷史資訊，不替 callback 加 run ID 或前綴。Writer 只寫指定位置。Native 可明示同名原子覆寫；Labber 不覆寫，由上層避讓既有檔名。`experiment.artifacts` 編排選集及順序、隔離各輸出失敗並回報實際產物；ledger 追加失敗不回滾已保存的檔案。保存不改 acquisition 時間或完成度，也不承諾跨檔交易或掉電復原。各類 writer 與命名 callback 見 [experiment 保存介面](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
+`SaveLayout` 使用 caller 提供的 stem。Adapter 或 Notebook／workflow 的 caller 決定名稱；框架傳入可用的歷史資訊，不替 callback 加 run ID 或前綴。Writer 只寫指定位置。Native 可明示同名原子覆寫；Labber 不覆寫，由上層避讓既有檔名。選出的路徑不是跨程序保留；若寫入時撞名，上層回報失敗，不另選路徑重試。`experiment.artifacts` 編排選集及順序、隔離各輸出失敗並回報實際產物；ledger 追加失敗不回滾已保存的檔案。保存不改 acquisition 時間或完成度，也不承諾跨檔交易或掉電復原。各類 writer 與命名 callback 見 [experiment 保存介面](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
 
 **依據。** 使用者 2026-10-20 裁定 Database 只作輸出，不隨 entry 改名。2026-10-28 裁定以 Result 位置識別 entry、不用 UUID，歷史重存直接算目的地。2026-10-29 確認 global 也能 Run、Save，且首次 Save 前能預覽。使用者 2026-10-27 裁定名稱由 adapter 決定，框架不要加工。Native 同名重存的 agent 選擇經使用者 2026-11-18 過目，仍是建議性先例，不是另一次使用者裁定。
 
 ## 失敗、路徑與遷移邊界
 
-Native writer 驗後寫 caller 指定的 exact path，不把格式錯誤降成 defaults。舊資料由離線工具處理；UI 偏好的 [SingleFileCaretaker](../../lib/zcu_tools/gui/session/README.md#程序偏好與保存) 是不同契約。Apply 的成功前綴、逐項確認值與 accepted 事件另見 [ADR-0008](0008-cfg-editor-session.md#writeback-proposal-與提交)〈Writeback proposal 與提交〉。
+Native writer 驗後寫 caller 指定的 exact path，不把格式錯誤降成 defaults。讀取不觸發 autosave 或遷移；舊資料由使用者經離線工具處理。UI 偏好的 [SingleFileCaretaker](../../lib/zcu_tools/gui/session/README.md#程序偏好與保存) 是不同契約。Apply 的成功前綴、逐項確認值與 accepted 事件另見 [ADR-0008](0008-cfg-editor-session.md#writeback-proposal-與提交)〈Writeback proposal 與提交〉。
 
 ## 歷史 Load 與 cfg 版本
 
