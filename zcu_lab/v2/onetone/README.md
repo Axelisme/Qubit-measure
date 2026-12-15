@@ -31,9 +31,11 @@ Mux 不走這套單 resonator 政策。若要查 group 沒有 readout slot 時�
 
 ## `freq` 的 hanger 初值與 delay
 
-**規則。** `freq` 的 One pole 明選 `hm`、讓 delay 自由擬合、開振幅斜率且關二次相位時，才用[投影擬合](../../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。該分支不因此延伸至 Mux 或 power sweep。GUI 的 [`OneToneFreqAnalyzeParams`](freq/gui.py) 預設明選 `hm` 並開振幅斜率；Python 的 [`FreqExp.Options`](freq/core.py) 預設用 `auto` 並關振幅斜率。兩者都預設 One pole，不擬合二次相位。Adapter 用數值工具回傳的診斷決定 delay 寫回，不再判定擬合分支。
+**規則。** `freq` 的 One pole 明選 `hm`、讓 delay 自由擬合、開振幅斜率且關二次相位時，才用[投影擬合](../../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。該分支不因此延伸至 Mux 或 power sweep。投影擬合的 delay 寫回使用數值診斷，adapter 不重判擬合分支。
 
-**依據。** 使用者 2026-11-30 裁定。見[舊擬合的重播結果、投影版重啟策略的耗時與適用條件](../../../docs/discussions/2026-11-30-onetone-hanger-projection.md)。框架的通用分工見 [ADR-0085〈實驗保留的責任〉](../../../docs/adr/0085-numerical-fitting-owners.md#實驗保留的責任)。
+**依據。** 使用者 2026-11-30 裁定投影擬合的適用範圍與寫回分工。見[舊擬合的九筆 IQ 重播、投影擬合重啟策略的耗時與啟用條件](../../../docs/discussions/2026-11-30-onetone-hanger-projection.md)。框架的通用分工見 [ADR-0085〈實驗保留的責任〉](../../../docs/adr/0085-numerical-fitting-owners.md#實驗保留的責任)。
+
+GUI 的 [`OneToneFreqAnalyzeParams`](freq/gui.py) 預設明選 `hm` 並開振幅斜率；Python 的 [`FreqExp.Options`](freq/core.py) 預設用 `auto` 並關振幅斜率。兩者都預設 One pole，不擬合二次相位。
 
 預填 delay seed 的接線在 [`zcu_lab.v2.onetone.freq.gui`](freq/gui.py)，校準欄位是 `$resonator.ext.edelay`。[Electrical delay seed](freq/guide.md#electrical-delay-seed)說明通道何時算相符和清空欄位的效果。切換 [Two poles 的擬合與判讀](freq/guide.md#fit-a-two-pole-mixture)不改 Run 或 cfg；[分析後的寫回](freq/guide.md#next-step)先列 Two poles 的提案限制，再列 One pole 何時能提議共振和 delay。
 

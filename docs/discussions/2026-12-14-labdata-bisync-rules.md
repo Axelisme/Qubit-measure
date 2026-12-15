@@ -16,7 +16,7 @@ basis:
 
 2026-12-14，使用者裁定保留 `bisync` 命令，每台電腦按兩端資料根保存同步紀錄。重疊的同步範圍共用紀錄，衝突與是否刪除交給使用者處理；不另加偵測寫入的機制，同步工具也不在背景執行。為了避免兩次雙向同步同時寫入，當時選擇在共用狀態目錄取鎖，不按兩端資料根的配對分鎖。
 
-[ADR-0087](../adr/0087-data-sync-change-detection.md)比較舊引擎的列舉與改名成本，並說明為何改由套件偵測變動、rclone 只傳內容。現行的[模組規則](../../lib/zcu_tools/utils/data_sync/README.md#雙向同步的決策)交代範圍、紀錄與執行鎖；[操作指南](../data-sync.md#sync-in-both-directions)列首次接管、刪除確認及其例外、完整列舉的條件。
+[ADR-0087](../adr/0087-data-sync-change-detection.md)比較舊引擎的列舉與改名成本，並說明為何改由套件偵測變動、rclone 只傳內容。[模組 README](../../lib/zcu_tools/utils/data_sync/README.md#雙向同步的決策)列這六項現行規則與裁定日期；[操作指南](../data-sync.md#sync-in-both-directions)說明首次接管、刪除確認及其例外、完整列舉條件與換電腦前的交接順序。
 
 ## 命令與第一次接管
 
