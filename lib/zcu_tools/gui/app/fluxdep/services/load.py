@@ -33,13 +33,13 @@ from zcu_tools.datafile import Container, read_spectrum_source
 from zcu_tools.device import snapshot_numeric_values
 from zcu_tools.experiment.native_persistence import device_snapshot_from_container
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
+from zcu_tools.gui.app.fluxdep.services.alignment import AlignmentService
 from zcu_tools.gui.app.fluxdep.state import (
     FluxDepState,
     SpectrumEntry,
     SpecType,
 )
-from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.simulate import value2flux
+from zcu_tools.gui.expected_error import InvalidInputError
 
 logger = logging.getLogger(__name__)
 
@@ -56,13 +56,14 @@ class LoadService:
     def __init__(self, state: FluxDepState) -> None:
         """Bind raw Load and processed Restore to the given spectrum collection."""
         self._state = state
+        self._alignment = AlignmentService(state)
 
     def load_spectrum(
         self,
         filepath: str,
         spec_type: SpecType,
         device: str,
-        inherit_from: str | None = None,
+        alignment_source: str | None = None,
         *,
         transpose_axes: bool = False,
         selection: NativeSpectrumSelection | None = None,
@@ -70,12 +71,10 @@ class LoadService:
         """Load ``filepath`` as a new spectrum and write it into State.
 
         The spectrum identity is the source file's absolute realpath.
-        ``inherit_from`` (an existing spectrum identity with committed or seeded
-        alignment) seeds this spectrum's
-        flux alignment as an initial guess;
-        omitted, the alignment starts at the identity (flux_half=0, period=1) and
-        is refined later by the line-picker. The loaded ``fluxs`` are derived from
-        whatever alignment is in effect at load time (re-derived on alignment).
+        ``alignment_source`` optionally names an independent, aligned spectrum.
+        The new spectrum starts aligned with the source's published values and
+        follows subsequent changes. Without a source it starts unaligned, with
+        the default flux projection (half=0, period=1).
 
         ``device`` is the instrument name for either format, stripped of
         surrounding whitespace. Native selection explicitly names the variable
@@ -88,18 +87,19 @@ class LoadService:
 
         Returns the spectrum identity. InvalidInputError reports
         invalid_device for blank names, spectrum_name_conflict before reading
-        a duplicate source, unknown_spectrum
-        for absent inheritance, spectrum_not_2d for an invalid Labber grid,
+        a duplicate file, invalid_alignment_source for an ineligible source,
+        spectrum_not_2d for an invalid Labber grid,
         or unusable_spectrum for fewer than two traces without NaN or infinite
         values in the retained grid, before State publication.
-        FailedPreconditionError reports alignment_not_seeded when the source has
-        neither committed nor seeded alignment. Native I/O and
-        parsing failures propagate without caller-correctable classification.
+        Native I/O, parsing and alignment mapping errors propagate. Failed
+        alignment does not leave a spectrum in the collection.
         """
         device = device.strip()
         if not device:
             raise InvalidInputError("Enter a device name", reason_code="invalid_device")
         name = self._new_spectrum_identity(filepath)
+        if alignment_source is not None:
+            self._state.require_alignment_source(name, alignment_source)
         source = read_spectrum_source(name)
         snapshots: dict[str, DeviceSnapshotValue] | None = None
         if isinstance(source, Container):
@@ -138,12 +138,9 @@ class LoadService:
                 str(error), reason_code="unusable_spectrum"
             ) from error
 
-        flux_half, flux_int, flux_period = self._initial_alignment(inherit_from)
-        fluxs = value2flux(dev_values, flux_half, flux_period)
-
         raw = SpectrumData(
             dev_values=dev_values.astype(np.float64),
-            fluxs=np.asarray(fluxs, dtype=np.float64),
+            fluxs=np.asarray(dev_values + 0.5, dtype=np.float64),
             freqs=freqs.astype(np.float64),
             signals=signals2d.astype(np.complex128),
         )
@@ -153,16 +150,17 @@ class LoadService:
             spec_type=spec_type,
             raw=raw,
             points=_empty_points(),
-            flux_half=flux_half,
-            flux_int=flux_int,
-            flux_period=flux_period,
             device=device,
             unit=unit,
             device_snapshot=snapshots,
-            alignment_seeded=inherit_from is not None,
-            inherited_from=inherit_from,
         )
         self._state.put_spectrum(entry)
+        if alignment_source is not None:
+            try:
+                self._alignment.link_alignment(name, alignment_source)
+            except Exception:
+                self._state.remove_spectrum(name)
+                raise
         logger.debug("load_spectrum: %r as %s", name, spec_type)
         return name
 
@@ -176,25 +174,11 @@ class LoadService:
             )
         return identity
 
-    def _initial_alignment(
-        self, inherit_from: str | None
-    ) -> tuple[float, float, float]:
-        """Seed alignment from an existing spectrum, or the identity default."""
-        if inherit_from is None:
-            return 0.0, 0.0, 1.0
-        src = self._state.get_spectrum(inherit_from)
-        if not src.can_seed_alignment:
-            raise FailedPreconditionError(
-                f"Spectrum {inherit_from!r} has no alignment to inherit",
-                reason_code="alignment_not_seeded",
-            )
-        return src.flux_half, src.flux_int, src.flux_period
-
     def load_processed_spectrums(self, filepath: str) -> list[str]:
         """Restore a processed ``spectrums.hdf5`` (alignment + selected points).
 
-        Each restored spectrum is aligned and picking-completed, including zero
-        points, so it shows in ResultPreview. Return loaded names. Read the
+        Each restored spectrum is aligned with no source and picking-completed,
+        including zero points, so it shows in ResultPreview. Return loaded names. Read the
         persisted spectrum type; legacy missing type defaults to "TwoTone".
         No workflow metadata is required beyond the processed spectrum payload.
         Reject the entire restore with InvalidInputError if any name already
@@ -239,7 +223,6 @@ class LoadService:
                 device_snapshot=result.get("device_snapshot"),
                 aligned=True,
                 points_completed=True,
-                alignment_seeded=True,
             )
             entries.append(entry)
         names: list[str] = []

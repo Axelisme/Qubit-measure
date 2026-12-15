@@ -86,16 +86,15 @@ class AlignmentPublication:
 
     flux_half and flux_int are half/integer positions in native device units;
     nonfinite or coincident positions raise ValueError on construction.
-    flux_period is the positive native-device span of one flux quantum.
-    inherited_from is the spectrum name supplying untouched alignment, or None
-    for directly/manual/auto-aligned values. State commits this carrier with its
-    raw flux array under a single spectrum version bump.
+    flux_period is the signed native-device span of one flux quantum.
+    alignment_source is the name of the independent spectrum followed, or None
+    for standalone alignment. State commits these values with the mapped axis.
     """
 
     flux_half: float
     flux_int: float
     flux_period: float
-    inherited_from: str | None = None
+    alignment_source: str | None = None
 
     def __post_init__(self) -> None:
         require_distinct_lines(self.flux_half, self.flux_int)
@@ -105,17 +104,15 @@ class AlignmentPublication:
 class SpectrumEntry:
     """One loaded-and-annotated spectrum (≈ analysis.fluxdep.models.SpectrumResult + edit state).
 
-    ``flux_half`` / ``flux_int`` / ``flux_period`` are per-spectrum: each spectrum
-    is aligned on its own (the values may be *inherited* as an initial guess from
-    an already-loaded spectrum, then fine-tuned). ``aligned`` / ``points_completed``
-    gate the pipeline stage shown for this spectrum; completion includes zero
-    points. name is the collection identity: the source's absolute realpath
+    ``aligned`` / ``points_completed`` gate the pipeline stage; completion
+    includes zero points. name is the collection identity: the source's absolute realpath
     or the restored checkpoint group name. spec_type selects OneTone or
     TwoTone tooling. raw holds native device values, normalized flux, GHz
     frequency and complex signals; points holds only native device values
     and GHz frequencies. flux_half/flux_int are native device positions of half/integer
-    flux; flux_period is the device span of one flux quantum. aligned means
-    alignment is committed; alignment_seeded means the scalars can seed a picker.
+    flux; flux_period is the signed device span of one flux quantum. aligned
+    means alignment is committed. alignment_source names the independent aligned
+    spectrum supplying those values; None means the spectrum has no source.
     device/unit identify the scanned axis (unnamed_device/native for external
     files). device_snapshot preserves optional acquisition values and units;
     these never add to the per-spectrum affine alignment.
@@ -133,23 +130,13 @@ class SpectrumEntry:
     device_snapshot: dict[str, DeviceSnapshotValue] | None = None
     aligned: bool = False
     points_completed: bool = False  # A result was committed, including zero points.
-    # True when flux_half/int are a meaningful initial guess (inherited from
-    # another spectrum or already aligned), so the line-picker should seed from
-    # them rather than its centre/edge defaults.
-    alignment_seeded: bool = False
-    # Source of the published alignment, or None for direct/manual alignment.
-    inherited_from: str | None = None
+    alignment_source: str | None = None
     # True means selected on the raw (device, GHz) grid; None means unpublished.
     region_mask: NDArray[np.bool_] | None = None
     # Published OneTone threshold and peak indices; v2 does not store this.
     onetone_state: OneTonePickState | None = None
     # Published TwoTone settings, native-grid mask and brush; v2 omits these.
     twotone_state: TwoTonePickState | None = None
-
-    @property
-    def can_seed_alignment(self) -> bool:
-        """Whether committed or seeded alignment may be inherited by a new spectrum."""
-        return self.aligned or self.alignment_seeded
 
     @property
     def point_count(self) -> int:
@@ -306,14 +293,16 @@ class FluxDepState:
     def put_spectrum(self, entry: SpectrumEntry) -> None:
         """Insert the caller's entry and bump its spectrum, pipeline and set versions.
 
-        An existing name or incoming region mask raises ValueError without
-        changing the entry, state or versions.
+        An existing name, incoming region mask or incoming alignment source raises
+        ValueError without mutation. Link a spectrum after insertion.
         """
         self._assert_owner()
         if entry.name in self.spectrums:
             raise ValueError(f"Spectrum {entry.name!r} already exists")
         if entry.region_mask is not None:
             raise ValueError("a new spectrum entry cannot carry a region mask")
+        if entry.alignment_source is not None:
+            raise ValueError("a new spectrum entry cannot carry an alignment source")
         self.spectrums[entry.name] = entry
         self.version.bump(spectrum_version_key(entry.name))
         self.version.bump(f"__pipeline:alignment:{entry.name}")
@@ -351,11 +340,15 @@ class FluxDepState:
         The removed key reads as 0; reloading the same name continues above its
         previous live version.
         The collection version advances, and an active removed name is cleared.
-        Discards the region mask with the spectrum.
+        Discards its region mask. Followers keep their alignment values and
+        become independent, each advancing its alignment and spectrum versions.
         """
         self._assert_owner()
         self.get_spectrum(name)
         del self.spectrums[name]
+        for follower in self.spectrums.values():
+            if follower.alignment_source == name:
+                self._commit_alignment_entry(replace(follower, alignment_source=None))
         self.version.retire(spectrum_version_key(name))
         self.version.bump(SPECTRUM_SET_VERSION_KEY)
         if self.active_spectrum == name:
@@ -373,6 +366,32 @@ class FluxDepState:
             self.get_spectrum(name)
         self.active_spectrum = name
 
+    def alignment_source_candidates(self, name: str | None) -> list[str]:
+        """List aligned, independent spectra in collection order, except name.
+
+        Pass None when choosing a source for a new spectrum. Device, unit and
+        line spacing do not affect eligibility. Call on the owner thread.
+        """
+        self._assert_owner()
+        return [
+            entry.name
+            for entry in self.spectrums.values()
+            if entry.name != name and entry.aligned and entry.alignment_source is None
+        ]
+
+    def require_alignment_source(self, name: str, source: str) -> SpectrumEntry:
+        """Return an aligned, independent source other than the named target.
+
+        Target need not exist yet. On the owner thread, reject ineligible or
+        missing sources with InvalidInputError (invalid_alignment_source).
+        """
+        if source not in self.alignment_source_candidates(name):
+            raise InvalidInputError(
+                f"Spectrum {source!r} is not an alignment source for {name!r}",
+                reason_code="invalid_alignment_source",
+            )
+        return self.spectrums[source]
+
     def set_alignment(
         self,
         name: str,
@@ -382,30 +401,64 @@ class FluxDepState:
         """Commit alignment scalars and the mapped spectrum axis together.
 
         On the owner thread, replace raw fluxs with finite 1-D ``new_fluxs``
-        matching raw dev_values. Preserve native points, picking completion and
-        the Filter region. alignment carries scalars and the current source.
-        Unknown name raises KeyError; an invalid axis raises ValueError before
-        any mutation.
+        matching raw dev_values. Followers receive the same alignment values
+        and follow the new source, or keep following name when it is independent.
+        Preserve native points, picking completion and the Filter region.
+        Unknown name raises KeyError; an ineligible source raises InvalidInputError.
+        Linked values must match their source. A mismatch or invalid axis raises
+        ValueError. No validation failure changes the collection or versions.
         """
         self._assert_owner()
         entry = self.spectrums[name]
+        source = alignment.alignment_source
+        if source is not None:
+            source_entry = self.require_alignment_source(name, source)
+            if (alignment.flux_half, alignment.flux_int, alignment.flux_period) != (
+                source_entry.flux_half,
+                source_entry.flux_int,
+                source_entry.flux_period,
+            ):
+                raise ValueError("Linked alignment must match its source")
+        updates = [self._aligned_entry(entry, alignment, new_fluxs)]
+        follower_alignment = replace(
+            alignment, alignment_source=name if source is None else source
+        )
+        for follower in self.spectrums.values():
+            if follower.alignment_source == name:
+                fluxs = value2flux(
+                    follower.raw["dev_values"],
+                    alignment.flux_half,
+                    alignment.flux_period,
+                )
+                updates.append(self._aligned_entry(follower, follower_alignment, fluxs))
+        for updated in updates:
+            self._commit_alignment_entry(updated)
+
+    @staticmethod
+    def _aligned_entry(
+        entry: SpectrumEntry,
+        alignment: AlignmentPublication,
+        new_fluxs: NDArray[np.float64],
+    ) -> SpectrumEntry:
         raw_fluxs = np.asarray(new_fluxs, dtype=np.float64)
         if raw_fluxs.ndim != 1 or raw_fluxs.shape != entry.raw["dev_values"].shape:
             raise ValueError("new_fluxs must match raw dev_values shape")
         if not np.all(np.isfinite(raw_fluxs)):
             raise ValueError("mapped fluxs must be finite")
-        entry.raw["fluxs"] = raw_fluxs
-        self.spectrums[name] = replace(
+        return replace(
             entry,
+            raw={**entry.raw, "fluxs": raw_fluxs},
             flux_half=alignment.flux_half,
             flux_int=alignment.flux_int,
             flux_period=alignment.flux_period,
-            inherited_from=alignment.inherited_from,
+            alignment_source=alignment.alignment_source,
             aligned=True,
-            alignment_seeded=True,
         )
-        self.version.bump(spectrum_version_key(name))
-        self.version.bump(f"__pipeline:alignment:{name}")
+
+    def _commit_alignment_entry(self, entry: SpectrumEntry) -> None:
+        self.spectrums[entry.name] = entry
+        self.version.bump(spectrum_version_key(entry.name))
+        self.version.bump(f"__pipeline:alignment:{entry.name}")
 
     def set_points(
         self,

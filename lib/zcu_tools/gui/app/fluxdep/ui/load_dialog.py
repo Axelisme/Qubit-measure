@@ -1,4 +1,4 @@
-"""Fluxdep Type/Inherit controls and alignment overlay over the shared chooser."""
+"""Fluxdep type and alignment source controls over the shared chooser."""
 
 from __future__ import annotations
 
@@ -24,27 +24,27 @@ from zcu_tools.gui.widgets.load_dialog import LoadLocation
 
 
 class LoadRequest(NamedTuple):
-    """Exact source path, tooling type, device, alignment seed and native choice.
+    """Exact file path, tooling type, device, alignment source and native choice.
 
-    device is the trimmed name for either format. inherit_from is a seeded
-    spectrum identity or None. transpose_axes applies only to Labber;
+    device is the trimmed name for either format. alignment_source is the
+    identity to follow, or None. transpose_axes applies only to Labber;
     selection names the native variable and axis, or is None for Labber.
     """
 
     filepath: str
     spec_type: SpecType
     device: str
-    inherit_from: str | None
+    alignment_source: str | None
     transpose_axes: bool
     selection: NativeSpectrumSelection | None
 
 
 class LoadSpectrumDialog(NativeSpectrumDialog):
-    """Return a source request with fluxdep type and optional alignment inheritance."""
+    """Return a load request with fluxdep type and optional alignment source."""
 
     def __init__(
         self,
-        inherit_sources: Mapping[str, tuple[float, float]],
+        alignment_sources: Mapping[str, tuple[float, float]],
         devices: DeviceChoices,
         parent: QWidget | None = None,
         *,
@@ -52,15 +52,15 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
         location: LoadLocation | None = None,
         last_type: SpecType = "TwoTone",
     ) -> None:
-        """Offer seeded/aligned sources and caller-projected device options.
+        """Offer independent, aligned sources and caller-projected device options.
 
-        inherit_sources maps names to half/integer positions for the preview.
+        alignment_sources maps eligible names to half/integer positions for preview.
         location restores a previous folder cursor or chooser directory without
         previewing. last_type is the fallback for files without a mapped run name.
         devices supplies the suggested names and initial Device text.
         experiment_types maps accepted native run names to their preselected Type.
         """
-        self._inherit_sources = dict(inherit_sources)
+        self._alignment_sources = dict(alignment_sources)
         self._last_type = last_type
         self._experiment_types = dict(experiment_types)
         super().__init__(
@@ -76,18 +76,23 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
         self._type.addItems(["OneTone", "TwoTone"])
         self._type.setCurrentText(self._last_type)
         row.addWidget(self._type)
-        row.addWidget(QLabel("Inherit from:"))
-        self._inherit = QComboBox()
-        self._inherit.addItem("(none)", userData=None)
-        for name in self._inherit_sources:
-            self._inherit.addItem(spectrum_display_name(name), userData=name)
-            self._inherit.setItemData(
-                self._inherit.count() - 1, name, Qt.ItemDataRole.ToolTipRole
+        source_label = QLabel("Alignment source:")
+        self._alignment_source = QComboBox()
+        self._alignment_source.setObjectName("load.alignment_source")
+        self._alignment_source.setAccessibleName(source_label.text())
+        source_label.setBuddy(self._alignment_source)
+        row.addWidget(source_label)
+        self._alignment_source.addItem("None", userData=None)
+        for name in self._alignment_sources:
+            self._alignment_source.addItem(spectrum_display_name(name), userData=name)
+            self._alignment_source.setItemData(
+                self._alignment_source.count() - 1, name, Qt.ItemDataRole.ToolTipRole
             )
         self._scope.connect(
-            self._inherit.currentIndexChanged, lambda _index: self._render_preview()
+            self._alignment_source.currentIndexChanged,
+            lambda _index: self._render_preview(),
         )
-        row.addWidget(self._inherit, stretch=1)
+        row.addWidget(self._alignment_source, stretch=1)
         row.addWidget(self._axis_button)
         self._build_native_controls(rows)
 
@@ -106,16 +111,16 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
         return drop_nan_traces(dev_values, freqs, signals)
 
     def _draw_preview_overlay(self, ax: Axes) -> None:
-        """Draw the chosen inherit source's half/integer lines, as its picker does.
+        """Draw the chosen source's half/integer lines at its native positions.
 
         The lines mark device positions: vertical on the original x axis,
         horizontal on y after transposing. The spectrum keeps its extent, so
         positions outside the displayed device range remain clipped.
         """
-        source = self._inherit.currentData()
+        source = self._alignment_source.currentData()
         if source is None:
             return
-        flux_half, flux_int = self._inherit_sources[source]
+        flux_half, flux_int = self._alignment_sources[source]
         if self._transpose:
             extent = ax.get_ylim()
             ax.axhline(flux_half, color=HALF_FLUX_COLOR, linestyle="--", linewidth=1)
@@ -128,7 +133,7 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
             ax.set_xlim(extent)
 
     def result_request(self) -> LoadRequest | None:
-        """Return source, type, device and optional seed, or None if not ready."""
+        """Return the requested file, type, device and source, or None if not ready."""
         source = self._source_options()
         if source is None:
             return None
@@ -139,7 +144,7 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
             source.filepath,
             spec_type,
             source.device,
-            self._inherit.currentData(),
+            self._alignment_source.currentData(),
             source.transpose_axes,
             source.selection,
         )

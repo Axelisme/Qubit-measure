@@ -36,35 +36,48 @@ class AlignmentService:
         name: str,
         flux_half: float,
         flux_int: float,
-        inherited_from: str | None = None,
     ) -> None:
-        """Record half/integer flux positions; derive period and re-map fluxs.
+        """Publish native half/integer lines with no source; update any followers.
 
-        ``flux_period = 2 * |flux_int - flux_half|`` (the device-value span of one
-        flux quantum). Re-map the raw spectrum's flux axis in one State commit,
-        preserving native points and their completion.
-        Pass inherited_from to record a source name; omission records direct alignment.
-        Unknown name raises KeyError; nonfinite or coincident positions and
-        nonfinite mapped arrays raise ValueError without mutation.
-        Must run on the State owner thread.
+        Derive a positive period of twice the line spacing, except when
+        detaching without moving either line, which preserves the signed period. Unknown name raises
+        KeyError; nonfinite/coincident lines or a nonfinite mapped axis raise
+        ValueError without mutation. Call on the State owner thread.
         """
         entry = self._state.spectrums[name]
-        flux_period = 2.0 * abs(flux_int - flux_half)
-        alignment = AlignmentPublication(
-            flux_half, flux_int, flux_period, inherited_from
+        if entry.alignment_source is not None and (flux_half, flux_int) == (
+            entry.flux_half,
+            entry.flux_int,
+        ):
+            period = entry.flux_period
+        else:
+            period = 2.0 * abs(flux_int - flux_half)
+        self._publish(name, AlignmentPublication(flux_half, flux_int, period))
+
+    def link_alignment(self, name: str, source: str) -> None:
+        """Copy an eligible source's native lines and signed period unchanged.
+
+        Remap each affected spectrum on its own device axis, without checking
+        the device, unit, or line spacing. Existing followers switch to source.
+        InvalidInputError rejects an ineligible source; KeyError rejects an
+        unknown target; ValueError rejects nonfinite or coincident lines or a
+        nonfinite mapped axis. Call on the State owner thread.
+        """
+        entry = self._state.require_alignment_source(name, source)
+        self._publish(
+            name,
+            AlignmentPublication(
+                entry.flux_half, entry.flux_int, entry.flux_period, source
+            ),
         )
-        new_fluxs = np.asarray(
-            value2flux(entry.raw["dev_values"], flux_half, flux_period),
-            dtype=np.float64,
+
+    def _publish(self, name: str, alignment: AlignmentPublication) -> None:
+        entry = self._state.spectrums[name]
+        new_fluxs = value2flux(
+            entry.raw["dev_values"], alignment.flux_half, alignment.flux_period
         )
         self._state.set_alignment(name, alignment, new_fluxs)
-        logger.debug(
-            "set_alignment: %r half=%g int=%g period=%g",
-            name,
-            flux_half,
-            flux_int,
-            flux_period,
-        )
+        logger.debug("publish alignment: %r %s", name, alignment)
 
 
 class PointsService:

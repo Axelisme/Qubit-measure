@@ -144,6 +144,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
             ports=FluxDepInteractivePorts(
                 background=interactive_background,
                 publish_alignment=self.set_alignment,
+                link_alignment=self.link_alignment,
                 publish_points=self.set_points,
                 publish_page_state=self.state.set_page_state,
                 cross_selection_inputs=self.cross_selection_inputs,
@@ -182,7 +183,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
         filepath: str,
         spec_type: SpecType,
         device: str,
-        inherit_from: str | None = None,
+        alignment_source: str | None = None,
         *,
         transpose_axes: bool = False,
         selection: NativeSpectrumSelection | None = None,
@@ -191,14 +192,15 @@ class Controller(BaseController[FluxDepState, EventBus]):
 
         The stripped device name must be nonblank for either format. Native
         input needs explicit variable and axis selection; transpose applies
-        only to Labber. inherit_from optionally names an aligned or seeded
-        spectrum. Invalid inputs raise before publishing or emitting an event.
+        only to Labber. Choose an eligible alignment_source to load already
+        aligned and follow it; None leaves the new spectrum unaligned. Invalid
+        inputs raise instead of emitting a SpectrumAddedPayload.
         """
         name = self._load.load_spectrum(
             filepath,
             spec_type,
             device,
-            inherit_from,
+            alignment_source,
             transpose_axes=transpose_axes,
             selection=selection,
         )
@@ -272,20 +274,43 @@ class Controller(BaseController[FluxDepState, EventBus]):
         name: str,
         flux_half: float,
         flux_int: float,
-        inherited_from: str | None = None,
     ) -> list[str]:
-        """Publish native half/integer lines and return downstream invalidated labels.
+        """Publish independent native lines and update followers, without changing points.
 
-        Omit inherited_from for directly set alignment; callers may pass a
-        source name to record provenance.
-        The service publishes the raw spectrum's flux axis and provenance under
-        the same version bump, without changing native points. Invalid separation
-        or raw flux values fail before writes.
+        Return invalidated downstream labels and notify after the entire update.
+        Unknown name raises KeyError; invalid lines or axes raise ValueError
+        without publishing or notifying.
         """
+        return self._publish_alignment(
+            name, lambda: self._alignment.set_alignment(name, flux_half, flux_int)
+        )
+
+    def link_alignment(self, name: str, source: str) -> list[str]:
+        """Publish an eligible source's alignment and retarget existing followers.
+
+        Return invalidated downstream labels and notify after the entire update.
+        An ineligible source raises InvalidInputError, an unknown target raises
+        KeyError, and invalid lines or axes raise ValueError without publishing.
+        """
+        return self._publish_alignment(
+            name, lambda: self._alignment.link_alignment(name, source)
+        )
+
+    def alignment_source_candidates(self, name: str | None) -> list[str]:
+        """List eligible source names in collection order, excluding name if given."""
+        return self.state.alignment_source_candidates(name)
+
+    def _publish_alignment(self, name: str, publish: Callable[[], None]) -> list[str]:
         before = self.state.pipeline_snapshot()
-        self._alignment.set_alignment(name, flux_half, flux_int, inherited_from)
+        followers = [
+            entry.name
+            for entry in self.state.spectrums.values()
+            if entry.alignment_source == name
+        ]
+        publish()
         invalidated = self.state.invalidated(before)
-        self._emit(SpectrumChangedPayload(name=name))
+        for changed in (name, *followers):
+            self._emit(SpectrumChangedPayload(name=changed))
         return invalidated
 
     def set_points(

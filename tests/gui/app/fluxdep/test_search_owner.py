@@ -318,11 +318,13 @@ def test_native_search_activity_does_not_switch_pages_or_open_filter(qapp, searc
     window.show()
     try:
         original = current_page(window)
+        original_picker = ctrl.interactive.inspect()
         assert window.findChild(AnalyzePanelWidget) is None
         token = ctrl.search.start()
         assert current_page(window) == original
         assert window.findChild(AnalyzePanelWidget) is None
-        assert ctrl.interactive.inspect() is None
+        assert ctrl.interactive.inspect() == original_picker
+        assert ctrl.interactive.inspect_selection() is None
 
         ctrl.set_active_spectrum("b")
         user_page, user_view = current_page(window), editor(window)

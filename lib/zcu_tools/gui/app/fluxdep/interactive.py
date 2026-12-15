@@ -40,6 +40,7 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     EventBus,
     InteractiveChangedPayload,
     InteractiveKind,
+    SpectrumChangedPayload,
     SpectrumRemovedPayload,
 )
 from zcu_tools.gui.app.fluxdep.onetone import OneTonePickPlugin
@@ -205,6 +206,7 @@ class FluxDepInteractivePorts:
 
     background delivers computation on the owner loop; None rejects background work.
     publish_alignment receives spectrum name and native device half/integer lines.
+    link_alignment receives target name and the independent spectrum it will follow.
     publish_points receives name, native device/GHz arrays and the page snapshot.
     publish_page_state writes brush changes without updating points or versions.
     PointsService owns native coordinate sorting. cross_selection_inputs queries the current grids,
@@ -215,6 +217,7 @@ class FluxDepInteractivePorts:
 
     background: BackgroundSubmitter | None
     publish_alignment: Callable[[str, float, float], list[str]]
+    link_alignment: Callable[[str, str], list[str]]
     publish_points: Callable[
         [
             str,
@@ -259,6 +262,8 @@ class FluxDepInteractiveOwner:
         self._require_owner()
         self._background = ports.background
         self._publish_alignment = ports.publish_alignment
+        self._link_alignment = ports.link_alignment
+        self._selecting_line_source: set[str] = set()
         self._publish_points = ports.publish_points
         self._publish_page_state = ports.publish_page_state
         self._twotone_jobs: dict[str, _TwoToneJob] = {}
@@ -279,6 +284,9 @@ class FluxDepInteractiveOwner:
             ).unsubscribe,
             bus.subscribe(
                 SpectrumRemovedPayload, self._on_spectrum_removed
+            ).unsubscribe,
+            bus.subscribe(
+                SpectrumChangedPayload, self._sync_published_lines
             ).unsubscribe,
         )
 
@@ -406,6 +414,28 @@ class FluxDepInteractiveOwner:
         ):
             self._publish_alignment(entry.name, snapshot.flux_half, snapshot.flux_int)
 
+    def _sync_published_lines(self, event: SpectrumChangedPayload) -> None:
+        if event.name in self._selecting_line_source:
+            return  # The selecting command records its own Undo after publication.
+        context = self.current_line_pick(event.name)
+        if context is None:
+            return
+        entry = self._state.get_spectrum(event.name)
+        snapshot = context.session.snapshot()
+        if not entry.aligned or (snapshot.flux_half, snapshot.flux_int) == (
+            entry.flux_half,
+            entry.flux_int,
+        ):
+            return
+        context.session.commit(
+            lambda state: replace(
+                state, flux_half=entry.flux_half, flux_int=entry.flux_int
+            ),
+            record_undo=False,
+        )
+        if self.current_line_pick(event.name) is context:
+            context.session.clear_undo()
+
     def _updated(self, active: ActiveInteractiveContext) -> None:
         current = (
             self._selection_context
@@ -489,11 +519,7 @@ class FluxDepInteractiveOwner:
         if entry.aligned:
             half, integer = entry.flux_half, entry.flux_int
         else:
-            half, integer = fold_initial_lines(
-                inputs.dev_values,
-                entry.flux_half if entry.alignment_seeded else None,
-                entry.flux_int if entry.alignment_seeded else None,
-            )
+            half, integer = fold_initial_lines(inputs.dev_values, None, None)
         plugin = SharedFluxPickPlugin(
             inputs,
             FluxPickState(
@@ -522,6 +548,40 @@ class FluxDepInteractiveOwner:
             if active is not None and isinstance(active.context, LinePickContext)
             else None
         )
+
+    def select_alignment_source(self, name: str, source: str | None) -> None:
+        """Change the source for an open Align session, even if the lines match.
+
+        Only changed lines are written to the session and recorded for Undo.
+        None stops following without changing the lines or Undo. Selecting the
+        current source does nothing. On the owner loop, InvalidInputError reports
+        an unknown spectrum or ineligible source; FailedPreconditionError reports
+        a missing Align session or reentrant selection. Publication errors
+        propagate before the session is edited.
+        """
+        self._require_owner()
+        entry = self._state.get_spectrum(name)
+        context = self.current_line_pick(name)
+        if context is None or name in self._selecting_line_source:
+            raise FailedPreconditionError(f"No available Align session for {name!r}")
+        if source == entry.alignment_source:
+            return
+        if source is None:
+            self._publish_alignment(name, entry.flux_half, entry.flux_int)
+            return
+
+        # Publish directly, not from Session's exception-isolating subscriber.
+        self._selecting_line_source.add(name)
+        try:
+            self._link_alignment(name, source)
+            if self.current_line_pick(name) is context:
+                published = self._state.get_spectrum(name)
+                lines = (published.flux_half, published.flux_int)
+                snapshot = context.session.snapshot()
+                if lines != (snapshot.flux_half, snapshot.flux_int):
+                    context.plugin.actions.set_lines.execute(context.session, lines)
+        finally:
+            self._selecting_line_source.remove(name)
 
     def begin_sample_pick(self, name: str) -> OneTonePickContext | TwoTonePickContext:
         """Open/reuse sampling for the named spectrum, using its published type.

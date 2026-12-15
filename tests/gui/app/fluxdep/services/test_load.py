@@ -17,7 +17,6 @@ from zcu_tools.gui.app.fluxdep.state import (
 )
 from zcu_tools.gui.expected_error import (
     ExpectedError,
-    FailedPreconditionError,
     InvalidInputError,
 )
 
@@ -125,7 +124,9 @@ def another_spectrum(spectrum_hdf5, tmp_path):
     return str(copyfile(filepath, tmp_path / "another.hdf5"))
 
 
-def test_load_spectrum_inherits_close_alignment(spectrum_hdf5, another_spectrum):
+def test_load_publishes_close_alignment_and_follows_source(
+    spectrum_hdf5, another_spectrum
+):
     filepath, dev_values, _, _ = spectrum_hdf5
     st = FluxDepState()
     svc = LoadService(st)
@@ -139,13 +140,22 @@ def test_load_spectrum_inherits_close_alignment(spectrum_hdf5, another_spectrum)
         new_fluxs=(dev_values - 1.0) / 0.125 + 0.5,
     )
 
-    second = svc.load_spectrum(another_spectrum, "TwoTone", "bias", inherit_from=first)
-    entry = st.spectrums[second]
+    second = svc.load_spectrum(
+        another_spectrum, "TwoTone", "other_bias", alignment_source=first
+    )
+    entry = st.get_spectrum(second)
+    assert entry.aligned
+    assert entry.alignment_source == first
     assert (entry.flux_half, entry.flux_int, entry.flux_period) == (1.0, 1.0625, 0.125)
     np.testing.assert_allclose(entry.raw["fluxs"], (dev_values - 1.0) / 0.125 + 0.5)
 
+    st.set_alignment(first, AlignmentPublication(2.0, 2.5, 1.0), dev_values - 1.5)
 
-def test_load_rejects_unaligned_unseeded_inheritance_without_publication(
+    assert st.get_spectrum(second).flux_half == 2.0
+    np.testing.assert_allclose(st.get_spectrum(second).raw["fluxs"], dev_values - 1.5)
+
+
+def test_load_rejects_unaligned_source_without_publication(
     spectrum_hdf5, another_spectrum
 ):
     filepath, *_ = spectrum_hdf5
@@ -155,14 +165,14 @@ def test_load_rejects_unaligned_unseeded_inheritance_without_publication(
     original = st.get_spectrum(source)
     versions = st.version.snapshot()
 
-    with pytest.raises(FailedPreconditionError):
-        svc.load_spectrum(another_spectrum, "TwoTone", "bias", inherit_from=source)
+    with pytest.raises(InvalidInputError, match="is not an alignment source"):
+        svc.load_spectrum(another_spectrum, "TwoTone", "bias", alignment_source=source)
 
     assert st.get_spectrum(source) is original
     assert st.version.snapshot() == versions
 
 
-def test_load_accepts_seeded_unaligned_inheritance(
+def test_load_rejects_a_following_source_without_publication(
     spectrum_hdf5, another_spectrum, tmp_path
 ):
     filepath, *_ = spectrum_hdf5
@@ -171,24 +181,30 @@ def test_load_accepts_seeded_unaligned_inheritance(
     source = svc.load_spectrum(filepath, "OneTone", "bias")
     st.set_alignment(
         source,
-        alignment=AlignmentPublication(flux_half=1.0, flux_int=2.0, flux_period=2.0),
-        new_fluxs=st.get_spectrum(source).raw["dev_values"].copy(),
+        AlignmentPublication(1.0, 2.0, 2.0),
+        st.get_spectrum(source).raw["dev_values"] / 2,
     )
-    seeded = svc.load_spectrum(another_spectrum, "TwoTone", "bias", inherit_from=source)
-    assert not st.get_spectrum(seeded).aligned
+    follower = svc.load_spectrum(
+        another_spectrum, "TwoTone", "bias", alignment_source=source
+    )
     third = str(copyfile(filepath, tmp_path / "third.hdf5"))
-    inherited = svc.load_spectrum(third, "OneTone", "bias", inherit_from=seeded)
-    entry = st.get_spectrum(inherited)
-    assert entry.alignment_seeded
-    assert (entry.flux_half, entry.flux_int, entry.flux_period) == (1.0, 2.0, 2.0)
+    before = st.version.snapshot()
+
+    with pytest.raises(InvalidInputError, match="is not an alignment source"):
+        svc.load_spectrum(third, "OneTone", "bias", alignment_source=follower)
+
+    assert list(st.spectrums) == [source, follower]
+    assert st.version.snapshot() == before
 
 
-def test_load_spectrum_inherit_from_unknown_raises(spectrum_hdf5):
+def test_load_rejects_unknown_source_without_publication(spectrum_hdf5):
     filepath, *_ = spectrum_hdf5
     st = FluxDepState()
     with pytest.raises(InvalidInputError) as caught:
-        LoadService(st).load_spectrum(filepath, "OneTone", "bias", inherit_from="nope")
-    assert caught.value.reason_code == "unknown_spectrum"
+        LoadService(st).load_spectrum(
+            filepath, "OneTone", "bias", alignment_source="nope"
+        )
+    assert caught.value.reason_code == "invalid_alignment_source"
     assert st.spectrums == {}
     assert st.version.snapshot() == {}
 
@@ -246,26 +262,6 @@ def test_load_without_transpose_keeps_legacy_axes_wrong(transposed_spectrum_hdf5
     assert entry.raw["dev_values"].max() > 1e6  # clearly not the flux range
 
 
-# --- inherit seeding -------------------------------------------------------
-
-
-def test_inherited_load_marks_alignment_seeded(spectrum_hdf5, another_spectrum):
-    filepath, *_ = spectrum_hdf5
-    st = FluxDepState()
-    svc = LoadService(st)
-    first = svc.load_spectrum(filepath, "OneTone", "bias")
-    assert st.spectrums[first].alignment_seeded is False  # fresh load
-    st.set_alignment(
-        first,
-        alignment=AlignmentPublication(flux_half=1.0, flux_int=2.0, flux_period=2.0),
-        new_fluxs=st.spectrums[first].raw["dev_values"].copy(),
-    )
-    second = svc.load_spectrum(another_spectrum, "TwoTone", "bias", inherit_from=first)
-    # inheriting a spectrum's alignment marks the new one as seeded
-    assert st.spectrums[second].alignment_seeded is True
-    assert st.spectrums[second].flux_half == 1.0
-
-
 # --- processed reload ------------------------------------------------------
 
 
@@ -298,6 +294,7 @@ def test_processed_projection_uses_affine_offset_without_counting_snapshot_twice
     state = FluxDepState()
     LoadService(state).load_processed_spectrums(path)
     entry = state.get_spectrum("scan")
+    assert entry.aligned and entry.alignment_source is None
     assert (entry.flux_half, entry.flux_int, entry.flux_period) == (0.5, 1.5, -2.0)
     assert (entry.device, entry.unit) == ("bias", "A")
     assert entry.device_snapshot == result.get("device_snapshot")
