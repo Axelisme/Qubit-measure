@@ -21,7 +21,7 @@ Single 與 six 原本沒有 acquire telemetry。2026-11-16，兩者接上共用 
 
 兩個環境各自持有計數，不加 collector、Protocol 或 environment 基類。當時 source 在 admission 將累計值歸零，Engine 呼叫用 finally 加入 wall，即使拋錯也保留所花時間。Projective runner 留下已完成的 span 診斷，後段 continuation 失敗仍能交給 source。ADC preparation 與取樣另計讀出；延後才做的 raw materialization 不入該行。Six 聚合所有 source、routed group 與 projective span 才寫一次。
 
-這次只讀 Engine 公開的 `PathDiagnostics`。完整 preparation 若重用，呼叫公開的 `for_reuse` 取得該次零 CPU 的診斷，不把原求解成本再算一次。現行[路由診斷的重用欄位](../../lib/zcu_tools/simulate/evolution/README.md#routing-telemetry)可核對零 CPU 的意義；[ADR-0078〈演化工具的公開邊界〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)記接口由誰擁有。
+這次只讀 Engine 公開的 `PathDiagnostics`。完整 preparation 若重用，呼叫公開的 `for_reuse` 取得該次零 CPU 的診斷，不把原求解成本再算一次。現行[路由診斷的重用欄位](../../lib/zcu_tools/simulate/evolution/README.md#routing-telemetry)可核對零 CPU 的意義；[ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)記接口由誰擁有。
 
 ## 怎樣分辨失敗
 

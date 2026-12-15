@@ -129,7 +129,7 @@ tProc v2 的常數時間可用字面值，掃描時間只能用暫存器，須�
 
 ## 接替裁定與依據
 
-2026-10-30，使用者取消 builder 的 `with`。Builder 不管理資源生命週期，顯式 build 即可；取數交給 Schedule。2026-11-01，使用者再裁定整批遷移到 TimelineProgram，不保留舊 ModularProgram 或 Join／Branch／Repeat／ScanWith control modules。見 [ADR-0083〈Builder 與 Schedule 的職責〉與〈現行交付範圍與裁定沿革〉](../adr/0083-program-macros-and-timelines.md#program-基底與-module-owner)。
+2026-10-30，使用者取消 builder 的 `with`。Builder 不管理資源生命週期，顯式 build 即可；取數交給 Schedule。2026-11-01，使用者再裁定整批遷移到 TimelineProgram，不保留舊 ModularProgram 或 Join／Branch／Repeat／ScanWith control modules。見 [ADR-0083〈Builder 與 Schedule 的職責〉](../adr/0083-program-macros-and-timelines.md#builder-與-schedule-的職責)與[〈Program 基底與 module owner〉](../adr/0083-program-macros-and-timelines.md#program-基底與-module-owner)。
 
 主流程的掃描等待當時建議用原生 `delay_auto(sweep)`，免後續每個具名 timeline pulse 都要時間暫存器。作者指引與可能的 IR 優化尚待處理。B 階段 spec 還要定其餘 lowering、移除 block、整段進位與遷移差異報告。
 

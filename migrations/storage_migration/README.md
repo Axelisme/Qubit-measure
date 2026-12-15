@@ -180,7 +180,7 @@ RunMetadata、RunSnapshot 與 SoftwareProvenance 由 [experiment](../../lib/zcu_
   [`declare_migration_experiment`](../experiment_declaration.py) 未收到 `schemas` 時，由 `_legacy_schemas` 按 Native spec 的全部變數建立 disk schema；歷史 log 與現行 Native 變數不同時，明列 `schemas`。MIST gain 在 [`migration_experiments.py`](../migration_experiments.py) 以 `_MIST_GAIN_SCHEMA` 固定 `mist/gain / PowerDepCfg` 的歷史單 log。Profile 版號查 [`storage_mapping.py`](../storage_mapping.py) 的 `_KIND_REVISIONS`，另見[遷移總覽的兩種 profile 摘要](../README.md#legacy-resultdatabase--native-storage)。[MIST gain 的等價驗收依據](../../docs/discussions/2026-11-23-mist-legacy-labber-equivalence.md#依據)記錄當時保留版號的依據。
 
 - **只原樣保全的身分。** `singleshot/t1/t1_with_tone_sweep / T1WithToneSweepCfg` 與 `twotone/ge/zigzag_scan / ZigZagScanCfg` 都無法從共用 tag 確定當次掃描軸。保留歷史 evidence 與原始 Labber bytes，回報 `preserved`，不分配 Native Run ID、不新增 Native 檔或 ledger 事件。兩個現行 profile 皆拒絕續跑帶有舊分配的 manifest。
-- **現行 Native 驗證。** `declare_migration_experiment` 以目前的 Native spec 驗 cfg，並以 `load_run` 做 typed Native Load。Native 的必填與可選變數規則見 [ADR-0063〈Native 可選變數與 Labber 投影〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
+- **現行 Native 驗證。** `declare_migration_experiment` 以目前的 Native spec 驗 cfg，並以 `load_run` 做 typed Native Load。Native 的必填與可選變數規則見 [Experiment 資料介面的必填與可選變數](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
 
 - **現行 Labber 輸出。** `GroupedAxesSpec.labber_variables` 只選新匯出的變數，不決定 Native 必填欄位，也不供離線 reader 推導歷史輸入。
 

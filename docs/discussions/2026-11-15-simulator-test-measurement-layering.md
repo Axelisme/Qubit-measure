@@ -35,4 +35,4 @@ basis:
 
 ## 依據
 
-[成對計時的討論](2026-11-16-paired-engine-timing.md)記錄如何比較兩個實作；測試文件分列[後端精度矩陣](../../tests/README.md#evolution-精度矩陣)和 [FTF environment 的注入測試](../../tests/README.md#ftf-numeric-and-acquisition-tests)；[成對後端計時工具](../../tools/README.md#paired-engine-benchmark)說明現行入口與計時模式。Dispatch 查詢的唯讀 history 及 Floquet guard 用到的資訊，見 [ADR-0078〈黑盒邊界是 `simulate.evolution`〉與〈選路與 guard 拿得到執行當下的資訊〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)。原始調查與方案比較工作檔未入庫。
+[成對計時的討論](2026-11-16-paired-engine-timing.md)記錄如何比較兩個實作；測試文件分列[後端精度矩陣](../../tests/README.md#evolution-精度矩陣)和 [FTF environment 的注入測試](../../tests/README.md#ftf-numeric-and-acquisition-tests)；[成對後端計時工具](../../tools/README.md#paired-engine-benchmark)說明現行入口與計時模式。Dispatch 查詢的唯讀 history 及 Floquet guard 用到的資訊，見 [ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)與[〈前置條件、guard 與數值失敗〉](../adr/0078-evolution-module-boundary.md#前置條件guard-與數值失敗)。原始調查與方案比較工作檔未入庫。
