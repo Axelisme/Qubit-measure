@@ -9,7 +9,7 @@ date: 2026-10-23
 
 **規則。** Global 與 point 共用參數、library、aliases 的型別和入口。只在 point 使用的欄位保留為共用型別的選填欄位；文件本身格式不同才另設型別，例如 `EntryTemplate`。`point=None` 選 global；選 point 就整組切換，不逐名回退。Focus 在 ContextService 或 Notebook caller，不是底層 view 的型別。文件組型別、檔名與 seed 見 [entry 的文件接縫](../../lib/zcu_tools/resources/entry/README.md#文件與-seed)。Point availability 只判參數文件是否可讀及結構版本可用，不預驗每個元件、library 或 aliases；它不是 Load、Save 或直接切換的額外放行條件。驗證層次見 [ADR-0090](0090-working-document-validation.md#資料容器的讀取契約)。
 
-**依據。** 使用者 2026-10-29 裁定整組切換、沒有個別 fallback；2026-11-16 裁定[中立型別和共用文件組](../discussions/2026-11-17-global-point-parameter-types-and-document-set.md)，2026-11-17 追認切回 global 的入口。不為管理層的 focus 複製儲存介面。
+**依據。** 使用者 2026-10-29 裁定整組切換、沒有個別 fallback；2026-11-16 裁定[中立型別和共用文件組](../discussions/2026-11-17-global-point-parameter-types-and-document-set.md)，2026-11-17 追認切回 global 的入口。不為管理層的 focus 複製儲存介面。選填欄位與不同格式的例外，見當時 ADR-0063〈同一種資料不因 global 或 point 分兩套〉（Git `6a3cae3d6`）。
 
 ## Global 與 point alias 表
 

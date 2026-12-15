@@ -19,7 +19,7 @@ date: 2026-10-27
 
 獨立 fluxdep app 的 Export params 更新能量與選定 `flux_dev` 的 period，不改 component offset；當批資料的對齊只屬於該批的 predictor。多批量測之間可能發生 flux jump，單筆對齊不能用來決定目前的 component offset。[Fluxdep app 的 Export params](../../lib/zcu_tools/gui/app/fluxdep/README.md#entry-and-export)說明其結果與略過情形。
 
-**依據。** 使用者 2026-10-27 指出跨批資料可能有 flux jump，不能套成一份共同 offset。Advisor 於 2026-10-27 就快照解讀、單位比對與被掃儀器使用掃描軸的分工代裁，使用者未覆核。
+**依據。** 使用者 2026-10-27 指出跨批資料可能有 flux jump，不能套成一份共同 offset。Advisor 於 2026-10-27 代裁快照解讀、單位比對與被掃儀器使用掃描軸的分工（當時 ADR-0072〈Device snapshot 標量的解讀 owner〉，Git `257e8cc3a`）。使用者未覆核。
 
 ## Record 與分析
 
