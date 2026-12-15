@@ -4,14 +4,15 @@ from collections.abc import Iterator
 from itertools import groupby
 from math import prod
 from threading import Lock
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
+from numba import njit
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 
-from ._integrated_paths import IntegratedPaths
+from ._integrated_paths import FlatRawPaths, IntegratedPaths
 from ._jump_paths import JumpPaths
 from ._noise import noise_root
 from ._time import adc_to_device_time_ns
@@ -23,7 +24,19 @@ if TYPE_CHECKING:
     from .readout_batch import ReadoutBatch
 
 
-type _EventPlans = dict[tuple[int, int], IntegratedPaths]
+type _EventPlans = dict[tuple[int, int], IntegratedPaths | FlatRawPaths]
+
+
+class _FlatGroup(NamedTuple):
+    """Call-local paths and locations for a post-noise rounding check."""
+
+    plan: FlatRawPaths
+    paths: JumpPaths
+    jumped: NDArray[np.int64]
+    points: NDArray[np.int64]
+    offset: int
+    content: int
+    event_index: int
 
 
 class EventPlanMemo:
@@ -39,11 +52,13 @@ class EventPlanMemo:
             self._events = None
             self._chain_cdfs = None
 
-    def plans(self, prepared: "PreparedRawShots", event_index: int) -> _EventPlans:
+    def plans(
+        self, prepared: "PreparedRawShots", event_index: int, *, flat: bool
+    ) -> _EventPlans:
         with self._lock:
             if self._events is not None and event_index in self._events:
                 return self._events[event_index]
-        plans = _build_event_plans(prepared, event_index)
+        plans = _build_event_plans(prepared, event_index, flat=flat)
         with self._lock:
             # A late solve uses its own result without refilling a retired memo.
             if self._events is not None:
@@ -85,35 +100,24 @@ def physical_shots(
     )
     points_count = prod(point_dims)
     batches, reps = prepared.batches, prepared.reps
-    output = {}
-    for channel, batch in batches:
-        counts = tuple(
-            len(grid.times_ns) for event in batch.events[0] for grid in event.grids
-        )
-        if traces and len(set(counts)) != 1:
-            raise ValueError("trace reads of one ADC must have equal sample counts")
-        shape = (points_count, reps, len(counts))
-        output[channel] = np.zeros((*shape, *((counts[0],) if traces else ()), 2))
-        _fill_empty_events(batch, output[channel], traces=traces)
+    output = _shot_arrays(prepared, points_count, traces=traces)
     if not batches or not reps or not points_count:
         return output
-    # ADCs may deduplicate contents differently. Group by the complete tuple.
-    keys = [
-        tuple(int(batch.content_index[p]) for _, batch in batches)
-        for p in range(points_count)
-    ]
-    ordered = sorted(range(len(keys)), key=keys.__getitem__)
+    flat = not traces and _flat_batch(prepared)
+    groups = _point_groups(prepared, points_count)
+    flat_groups: list[_FlatGroup] = []
     offsets = dict.fromkeys((channel for channel, _ in batches), 0)
-    for event_index, states in enumerate(_event_states(readout, reps, rng, memo=memo)):
+    for event_index, states in enumerate(
+        _event_states(readout, reps, rng, memo=memo, flat=flat)
+    ):
         if cancel is not None and cancel.is_set():
             raise Cancelled()
         plans = (
-            _build_event_plans(prepared, event_index)
+            _build_event_plans(prepared, event_index, flat=flat)
             if memo is None
-            else memo.plans(prepared, event_index)
+            else memo.plans(prepared, event_index, flat=flat)
         )
-        for key, group in groupby(ordered, key=keys.__getitem__):
-            points = np.array(list(group), dtype=np.int64)
+        for key, points in groups:
             observers = [
                 (channel, plans[channel, content])
                 for (channel, _), content in zip(batches, key, strict=True)
@@ -141,8 +145,26 @@ def physical_shots(
                     rng,
                 )
                 for channel, observer in observers:
-                    values = np.stack(observer.evaluate(paths, traces=traces), axis=1)
                     offset = offsets[channel]
+                    if isinstance(observer, FlatRawPaths):
+                        jumped = np.flatnonzero(paths.steps[0].targets >= 0)
+                        values = observer.evaluate_flat(paths, jumped)
+                        if len(jumped):
+                            flat_groups.append(
+                                _FlatGroup(
+                                    observer,
+                                    paths,
+                                    jumped,
+                                    points,
+                                    offset,
+                                    key[0],
+                                    event_index,
+                                )
+                            )
+                    else:
+                        values = np.stack(
+                            observer.evaluate(paths, traces=traces), axis=1
+                        )
                     output[channel][points, :, offset : offset + values.shape[1]] = (
                         values.reshape((len(points), reps, *values.shape[1:]))
                     )
@@ -150,7 +172,7 @@ def physical_shots(
                 raise Cancelled()
         for channel, batch in batches:
             offsets[channel] += len(batch.events[0][event_index].grids)
-    _add_receiver_noise(prepared, output, rng, traces=traces)
+    _add_receiver_noise(prepared, output, rng, traces=traces, flat_groups=flat_groups)
     for channel, batch in batches:
         order = batch.column_order[batch.content_index][:, None, :]
         output[channel] = np.take_along_axis(
@@ -161,16 +183,111 @@ def physical_shots(
     return output
 
 
-def _build_event_plans(prepared: "PreparedRawShots", event_index: int) -> _EventPlans:
+def _shot_arrays(
+    prepared: "PreparedRawShots", points_count: int, *, traces: bool
+) -> dict[int, RealArray]:
+    output = {}
+    for channel, batch in prepared.batches:
+        counts = tuple(
+            len(grid.times_ns) for event in batch.events[0] for grid in event.grids
+        )
+        if traces and len(set(counts)) != 1:
+            raise ValueError("trace reads of one ADC must have equal sample counts")
+        shape = (points_count, prepared.reps, len(counts))
+        output[channel] = np.zeros((*shape, *((counts[0],) if traces else ()), 2))
+        _fill_empty_events(batch, output[channel], traces=traces)
+    return output
+
+
+def _flat_batch(prepared: "PreparedRawShots") -> bool:
+    if not isinstance(prepared.readout, ProjectionChain) or len(prepared.batches) != 1:
+        return False
+    batch = prepared.batches[0][1]
+    return batch.model.cavity_count in (1, 2) and all(
+        event.grids and len(event.pulses) == 1 and event.pulses[0].envelope is None
+        for events in batch.events
+        for event in events
+    )
+
+
+def _point_groups(
+    prepared: "PreparedRawShots", points_count: int
+) -> list[tuple[tuple[int, ...], NDArray[np.int64]]]:
+    # ADCs may deduplicate contents differently. Group by the complete tuple.
+    keys = [
+        tuple(int(batch.content_index[p]) for _, batch in prepared.batches)
+        for p in range(points_count)
+    ]
+    ordered = sorted(range(points_count), key=keys.__getitem__)
+    return [
+        (key, np.array(list(group), dtype=np.int64))
+        for key, group in groupby(ordered, key=keys.__getitem__)
+    ]
+
+
+def _build_event_plans(
+    prepared: "PreparedRawShots", event_index: int, *, flat: bool
+) -> _EventPlans:
     """Prepare noiseless observers for one logical event, keyed by ADC and content."""
-    return {
-        (channel, content): IntegratedPaths(
+    plans: _EventPlans = {}
+    for channel, batch in prepared.batches:
+        for content, events in enumerate(batch.events):
+            event = events[event_index]
+            if not event.grids or not event.pulses:
+                continue
+            inputs = (
+                batch.model,
+                event.pulses,
+                event.grids,
+                prepared.rtol,
+                prepared.atol,
+            )
+            if flat:
+                candidate = FlatRawPaths(*inputs)
+                if candidate.prepare_prefixes():
+                    plans[channel, content] = candidate
+                    continue
+            plans[channel, content] = IntegratedPaths(*inputs)
+    return plans
+
+
+def _resolve_flat_rounding(
+    prepared: "PreparedRawShots",
+    shots: RealArray,
+    noise: RealArray | None,
+    groups: list[_FlatGroup],
+) -> None:
+    """Redo only ambiguous groups in the original arithmetic, with the same paths."""
+    batch = prepared.batches[0][1]
+    for group in groups:
+        count = len(group.plan.grids)
+        columns = slice(group.offset, group.offset + count)
+        point = group.points[group.jumped // prepared.reps]
+        rep = group.jumped % prepared.reps
+        if not group.plan.needs_exact_rounding(
+            shots[point, rep, columns],
+            None if noise is None else noise[point, rep, columns],
+        ):
+            continue
+        event = batch.events[group.content][group.event_index]
+        observer = IntegratedPaths(
             batch.model, event.pulses, event.grids, prepared.rtol, prepared.atol
         )
-        for channel, batch in prepared.batches
-        for content, events in enumerate(batch.events)
-        if (event := events[event_index]).grids and event.pulses
-    }
+        original = np.stack(observer.evaluate(group.paths), axis=1)
+        shots[point, rep, columns] = original[group.jumped]
+
+
+@njit(nogil=True, cache=True)
+def _classify_chain_states(cdf, uniforms, previous):
+    """Gather the CDF row inside the shot loop; ignore the final boundary."""
+    states = np.empty(uniforms.shape, np.int64)
+    for point in range(states.shape[0]):
+        for shot in range(len(states[point])):
+            row = 0 if previous is None else previous[point, shot]
+            states[point, shot] = np.searchsorted(
+                cdf[point, row, :-1], uniforms[point, shot], side="right"
+            )
+    return states
 
 
 def _chain_event_states(
@@ -178,6 +295,8 @@ def _chain_event_states(
     reps: int,
     rng: np.random.Generator,
     memo: EventPlanMemo | None,
+    *,
+    flat: bool,
 ) -> Iterator[NDArray[np.int64]]:
     """Draw successive projection states, reusing CDF rows only within the memo."""
     state_count = readout.initial.shape[-1]
@@ -185,25 +304,34 @@ def _chain_event_states(
     shot_shape = (len(initial), reps)
     cdf = memo.chain_cdf(0, initial) if memo is not None else None
     if cdf is None:
-        initial = np.broadcast_to(initial, (*shot_shape, state_count))
-    states = np.sum(
-        rng.random(shot_shape)[..., None]
-        >= (initial.cumsum(axis=-1) if cdf is None else cdf)[..., :-1],
-        axis=-1,
+        cdf = initial.cumsum(axis=-1)
+    uniforms = rng.random(shot_shape)
+    states = (
+        _classify_chain_states(cdf, uniforms, None)
+        if flat
+        else np.sum(uniforms[..., None] >= cdf[..., :-1], axis=-1)
     )
     yield states
     points = np.arange(len(initial))[:, None]
     for event_index, transition in enumerate(readout.transitions, start=1):
         rows = transition.reshape((len(initial), state_count, state_count))
         cdf = memo.chain_cdf(event_index, rows) if memo is not None else None
-        # The cached route cumulates before gathering; both use the same float64
-        # addition order within the state axis. Cold sources only sum selected rows.
-        selected = (
-            rows[points, states].cumsum(axis=-1)[..., :-1]
-            if cdf is None
-            else cdf[points, states, :-1]
-        )
-        states = np.sum(rng.random(shot_shape)[..., None] >= selected, axis=-1)
+        if flat:
+            # Keep the event's uniform block in C order, before any CTMC waiting
+            # or destination draws. Only CDF lookup, not random sampling, is JITed.
+            states = _classify_chain_states(
+                rows.cumsum(axis=-1) if cdf is None else cdf,
+                rng.random(shot_shape),
+                states,
+            )
+        else:
+            # Cumulative addition order is the same before or after gathering.
+            selected = (
+                rows[points, states].cumsum(axis=-1)[..., :-1]
+                if cdf is None
+                else cdf[points, states, :-1]
+            )
+            states = np.sum(rng.random(shot_shape)[..., None] >= selected, axis=-1)
         yield states
 
 
@@ -213,10 +341,11 @@ def _event_states(
     rng: np.random.Generator,
     *,
     memo: EventPlanMemo | None = None,
+    flat: bool = False,
 ) -> Iterator[NDArray[np.int64]]:
     """Yield projection states, interleaving each event draw with its CTMC draws."""
     if isinstance(readout, ProjectionChain):
-        yield from _chain_event_states(readout, reps, rng, memo)
+        yield from _chain_event_states(readout, reps, rng, memo, flat=flat)
     else:
         weights = readout.weights.reshape((-1, readout.weights.shape[-1]))
         if weights.shape[-1] == 1:
@@ -259,6 +388,7 @@ def _add_receiver_noise(
     rng: np.random.Generator,
     *,
     traces: bool,
+    flat_groups: list[_FlatGroup],
 ) -> None:
     """Add independent receiver noise in ADC/read order, in place.
 
@@ -268,8 +398,9 @@ def _add_receiver_noise(
     """
     for channel, batch in prepared.batches:
         root = noise_root(batch.model.receiver.noise_covariance)
+        shots = output[channel]
+        noise = None
         if np.any(root):
-            shots = output[channel]
             noise = rng.standard_normal(shots.shape) @ root.T
             if not traces:
                 counts = np.array(
@@ -280,4 +411,7 @@ def _add_receiver_noise(
                     ]
                 )
                 noise *= np.sqrt(counts)[None, None, :, None]
+        if flat_groups:
+            _resolve_flat_rounding(prepared, shots, noise, flat_groups)
+        if noise is not None:
             shots += noise

@@ -7,7 +7,7 @@ import numpy as np
 from numba import njit
 from numpy.typing import NDArray
 
-from ._jump_paths import JumpPaths
+from ._jump_paths import JumpPaths, PathStep
 from ._time import adc_to_device_time_ns
 from ._trajectories import PathFields
 from .model import ReadoutModel, RealArray
@@ -127,11 +127,11 @@ def _flat_baselines(a, v, pulse, driven_solution, times, state_pairs):
 
 
 @njit(nogil=True, cache=True)
-def _build_projected_prefix(a, scattering, grid):
-    rows = np.zeros((len(grid.times) + 1, len(scattering)), dtype=np.complex128)
-    for i, time in enumerate(grid.times):
-        propagator = _exp2(-a, time - grid.times[0])
-        rows[i + 1] = rows[i] + grid.oscillator[i] * (scattering @ propagator)
+def _build_projected_prefix(a, scattering, times, oscillator):
+    rows = np.zeros((len(times) + 1, len(scattering)), dtype=np.complex128)
+    for i, time in enumerate(times):
+        propagator = _exp2(-a, time - times[0])
+        rows[i + 1] = rows[i] + oscillator[i] * (scattering @ propagator)
     return rows
 
 
@@ -211,29 +211,14 @@ def _jump_memory(a, step, baselines, wave, paired):
         )
 
 
-class IntegratedPaths:
-    """Noiseless coherent multi-carrier sums/traces with exact CTMC memory.
+class VacuumFields:
+    """Deterministic vacuum fields shared by both integrated path observers.
 
-    Internal workspace for one content; model/pulses/grids are validated ADC
-    records, rtol/atol are the existing deterministic baseline solver tolerances.
-    Flat vacuum fields use compiled phi1 propagation, including singular driven
-    blocks. Other envelopes use one DOP853 dense vacuum solve for all states,
-    never an ODE per shot or an artificial jump-time interpolation grid. Prefix
-    sums contain only the actual ADC sample coordinates. Uniform grids use exact
-    binary geometric sums; irregular grids factor homogeneous exponentials when
-    the memory work saved by a projected prefix pays for building it.
-
-    model/pulses/grids retain the constructor inputs for this workspace's lifetime.
-    v/scattering are complex128 (cavity,) drive/output couplings; a is (state,cavity,cavity)
-    complex128 damping/detuning. times holds each grid's emitted-ns vector;
-    start/end are the earliest pulse start and latest emitted time, with end
-    no earlier than start. path_fields holds a shaped vacuum solver or None
-    per carrier. couplings holds each guarded flat driven solution (state,cavity)
-    and its (state,) acceptance mask. plans holds one noiseless _GridSums per
-    read; eligible projected rows stay with those grids. No shot state survives
-    evaluate.
-    Solver failures raise RuntimeError. Invalid envelopes and unresolved
-    floating-point transition times raise ValueError without partial results.
+    Keep one content's calibrated carriers, cavity generator, and sample times
+    in emitted ns. `start` is the earliest pulse start; `end` is the last
+    sample time, clamped to `start`. A flat carrier uses a guarded driven solve
+    (or phi1 if singular). A shaped carrier uses a tolerance-controlled dense
+    vacuum solve. Neither stores shot data or interpolates flat jump times.
     """
 
     def __init__(
@@ -268,10 +253,8 @@ class IntegratedPaths:
                 for detuning in model.frequencies_ghz - model.reference_frequency_ghz
             ]
         )
-        # All states have the same real symmetric damping matrix. Its maximum
-        # row sum bounds the growth rate of backwards memory propagation.
-        self._damping_bound = float(self.a[0].real.sum(axis=1).max())
-        self._projected_rows: dict[tuple[int, int], NDArray[np.complex128]] = {}
+        # A maximum damping row sum bounds backwards memory amplification.
+        self.damping_bound = float(self.a[0].real.sum(axis=1).max())
         delay = model.receiver.time_of_flight_ns
         self.times = tuple(
             adc_to_device_time_ns(grid.times_ns, time_of_flight_ns=delay)
@@ -286,58 +269,22 @@ class IntegratedPaths:
             for pulse in pulses
         )
         self.couplings = tuple(self._flat_coupling(pulse) for pulse in pulses)
-        self.plans = []
-        delay_phase = np.exp(2j * np.pi * model.reference_frequency_ghz * delay)
-        for grid, times in zip(grids, self.times, strict=True):
-            baseline = self._baseline(times)
-            incident = np.array(
-                [
-                    sum(
-                        pulse.incident(float(t), model.reference_frequency_ghz)
-                        for pulse in pulses
-                    )
-                    for t in times
-                ]
-            )
-            outgoing = incident[:, None] - baseline @ self.scattering
-            omega = 2 * np.pi * grid.detuning_ghz(model.reference_frequency_ghz)
-            oscillator = (
-                np.exp(1j * omega * grid.times_ns - 1j * grid.phase_rad) * delay_phase
-            )
-            prefix = np.concatenate(
-                (
-                    np.zeros((1, len(self.a)), complex),
-                    np.cumsum(outgoing * oscillator[:, None], axis=0),
-                )
-            )
-            # No tolerance-based resampling: only exactly uniform stored grids
-            # use the geometric route. All others keep their original times.
-            uniform = len(times) == 1 or np.all(np.diff(times) == times[1] - times[0])
-            bits = max(1, len(times).bit_length())
-            c = model.cavity_count
-            powers = np.empty((len(self.a), bits, c, c), complex)
-            sums = np.empty_like(powers)
-            dt = float(times[1] - times[0]) if len(times) > 1 else 0.0
-            for state, a in enumerate(self.a):
-                powers[state, 0] = _exp2(-a + 1j * omega * np.eye(c), dt)
-                sums[state, 0] = np.eye(c)
-                for bit in range(1, bits):
-                    previous = powers[state, bit - 1]
-                    sums[state, bit] = (
-                        sums[state, bit - 1] + previous @ sums[state, bit - 1]
-                    )
-                    powers[state, bit] = previous @ previous
-            self.plans.append(
-                _GridSums(
-                    times,
-                    oscillator,
-                    prefix,
-                    outgoing * oscillator[:, None],
-                    powers,
-                    sums,
-                    bool(uniform),
-                )
-            )
+
+    def grid(self, read: int) -> tuple[NDArray[np.complex128], NDArray[np.complex128]]:
+        """Return demodulation and vacuum scattering at the actual sample times."""
+        grid, times = self.grids[read], self.times[read]
+        ref = self.model.reference_frequency_ghz
+        baseline = self.baseline(times)
+        incident = np.array(
+            [sum(pulse.incident(float(t), ref) for pulse in self.pulses) for t in times]
+        )
+        outgoing = incident[:, None] - baseline @ self.scattering
+        omega = 2 * np.pi * grid.detuning_ghz(ref)
+        delay_phase = np.exp(2j * np.pi * ref * self.model.receiver.time_of_flight_ns)
+        oscillator = (
+            np.exp(1j * omega * grid.times_ns - 1j * grid.phase_rad) * delay_phase
+        )
+        return oscillator, outgoing * oscillator[:, None]
 
     def _flat_coupling(self, pulse):
         """Use a guarded driven solve; singular/cancellation cases keep phi1."""
@@ -357,7 +304,7 @@ class IntegratedPaths:
                 coupling[state], safe[state] = value, True
         return coupling, safe
 
-    def _baseline(self, times, state_pairs: NDArray[np.int64] | None = None):
+    def baseline(self, times, state_pairs: NDArray[np.int64] | None = None):
         """Sum carrier baselines in order, for all states or flat jump pairs.
 
         state_pairs selects the (source, destination) columns for each time.
@@ -393,6 +340,80 @@ class IntegratedPaths:
                 )
         return fields
 
+    def iq(self, outgoing: NDArray[np.complex128], samples: int) -> RealArray:
+        """Calibrate sums (or one trace sample per element) without receiver noise."""
+        if not np.isfinite(outgoing).all():
+            raise RuntimeError("readout paths produced nonfinite fields")
+        receiver = self.model.receiver
+        # Background is already included carrier-wise in the fields and memory.
+        calibrated = np.conj(outgoing) * receiver.gain * np.exp(1j * receiver.phase_rad)
+        iq = np.stack((calibrated.real, calibrated.imag), axis=-1)
+        iq += samples * receiver.offset
+        return iq
+
+
+def vacuum_prefix(samples: NDArray[np.complex128]) -> NDArray[np.complex128]:
+    """Prefix discrete vacuum sums in sample order, with a leading zero row."""
+    return np.concatenate(
+        (np.zeros((1, samples.shape[1]), complex), np.cumsum(samples, axis=0))
+    )
+
+
+class IntegratedPaths(VacuumFields):
+    """General discrete sums/traces with exact CTMC cavity memory.
+
+    Validated inputs are retained for one content. Uniform grids use exact
+    binary geometric sums. Irregular grids use projected prefixes when a jump
+    wave saves enough work to build them. No shot data survives evaluation.
+    """
+
+    def __init__(
+        self,
+        model: ReadoutModel,
+        pulses: tuple[ReadoutPulse, ...],
+        grids: tuple[SampleGrid, ...],
+        rtol: float,
+        atol: float,
+    ) -> None:
+        super().__init__(model, pulses, grids, rtol, atol)
+        self._projected_rows: dict[tuple[int, int], NDArray[np.complex128]] = {}
+        self.plans = [self._grid_sums(read) for read in range(len(grids))]
+
+    def _grid_sums(self, read: int) -> _GridSums:
+        times = self.times[read]
+        oscillator, samples = self.grid(read)
+        omega = (
+            2
+            * np.pi
+            * self.grids[read].detuning_ghz(self.model.reference_frequency_ghz)
+        )
+        # No tolerance-based resampling: only exactly uniform stored grids
+        # use the geometric route. All others keep their original times.
+        uniform = len(times) == 1 or np.all(np.diff(times) == times[1] - times[0])
+        bits = max(1, len(times).bit_length())
+        c = self.model.cavity_count
+        powers = np.empty((len(self.a), bits, c, c), complex)
+        sums = np.empty_like(powers)
+        dt = float(times[1] - times[0]) if len(times) > 1 else 0.0
+        for state, a in enumerate(self.a):
+            powers[state, 0] = _exp2(-a + 1j * omega * np.eye(c), dt)
+            sums[state, 0] = np.eye(c)
+            for bit in range(1, bits):
+                previous = powers[state, bit - 1]
+                sums[state, bit] = (
+                    sums[state, bit - 1] + previous @ sums[state, bit - 1]
+                )
+                powers[state, bit] = previous @ previous
+        return _GridSums(
+            times,
+            oscillator,
+            vacuum_prefix(samples),
+            samples,
+            powers,
+            sums,
+            bool(uniform),
+        )
+
     def _projected_prefix(self, read, wave, shots, right) -> _ProjectedPrefix | None:
         grid = self.plans[read]
         times = grid.times
@@ -401,7 +422,7 @@ class IntegratedPaths:
         if (
             grid.uniform
             or len(shots) < 3
-            or self._damping_bound * (times[-1] - times[0]) > 8
+            or self.damping_bound * (times[-1] - times[0]) > 8
         ):
             return None
         has_memory = np.any(wave.memory[shots] != 0, axis=1)
@@ -424,7 +445,9 @@ class IntegratedPaths:
             key = (read, int(state))
             row = self._projected_rows.get(key)
             if row is None:
-                row = _build_projected_prefix(self.a[state], self.scattering, grid)
+                row = _build_projected_prefix(
+                    self.a[state], self.scattering, grid.times, grid.oscillator
+                )
                 # Concurrent evaluations may build the same row independently.
                 # Only publish completed arrays; neither evaluator mutates them.
                 row = self._projected_rows.setdefault(key, row)
@@ -479,21 +502,224 @@ class IntegratedPaths:
                     if pair_jumps
                     else None
                 )
-                baselines = self._baseline(jumps, state_pairs)
+                baselines = self.baseline(jumps, state_pairs)
                 _jump_memory(
                     self.a, (shots, jumps, destinations), baselines, wave, pair_jumps
                 )
                 states[shots], left[shots] = destinations, jumps
-        receiver = self.model.receiver
-        result = []
-        for grid, outgoing in zip(self.grids, output, strict=True):
-            if not np.isfinite(outgoing).all():
-                raise RuntimeError("readout paths produced nonfinite fields")
-            # B(f_abs) is already included carrier-wise in the baselines/memory.
-            calibrated = (
-                np.conj(outgoing) * receiver.gain * np.exp(1j * receiver.phase_rad)
+        return tuple(
+            self.iq(outgoing, 1 if traces else len(grid.times_ns))
+            for grid, outgoing in zip(self.grids, output, strict=True)
+        )
+
+
+class _FlatGrid(NamedTuple):
+    """Deterministic prefixes at the emitted sample times of one read.
+
+    vacuum: complex128 (sample+1, state) demodulated vacuum sums; memory:
+    complex128 (state, sample+1, mode) projected homogeneous sums referenced
+    to the first sample. mean: calibrated float64 (state, IQ) vacuum sums from
+    the pulse origin. roundoff: absolute IQ margin for rounding after noise.
+    """
+
+    times: RealArray
+    vacuum: NDArray[np.complex128]
+    memory: NDArray[np.complex128]
+    mean: RealArray
+    roundoff: float
+
+
+class _FlatModes(NamedTuple):
+    """Each state's decay exponents, cavity-to-mode basis, and modal scattering."""
+
+    decay: NDArray[np.complex128]
+    inverse: NDArray[np.complex128]
+    scattering: NDArray[np.complex128]
+
+
+@njit(nogil=True, cache=True)
+def _memory_prefix(modes, times, oscillator):
+    states, count = modes.decay.shape
+    rows = np.zeros((states, len(times) + 1, count), np.complex128)
+    for state in range(states):
+        for i, time in enumerate(times):
+            for mode in range(count):
+                decay = modes.decay[state, mode]
+                rows[state, i + 1, mode] = rows[state, i, mode] + (
+                    oscillator[i]
+                    * modes.scattering[state, mode]
+                    * np.exp(-decay * (time - times[0]))
+                )
+    return rows
+
+
+@njit(nogil=True, cache=True)
+def _jumped_sums(modes, grid, wave, step, output):
+    """Accumulate a wave's vacuum and two-mode memory prefix differences."""
+    for i, shot in enumerate(step.shots):
+        state = wave.states[shot]
+        left = wave.left[shot]
+        first = np.searchsorted(grid.times, left)
+        last = np.searchsorted(grid.times, step.right[i])
+        if first != last:
+            # E(t-left) = E(t-reference) E(reference-left), at actual times.
+            at_reference = modes.inverse[state] @ wave.memory[shot]
+            at_reference *= np.exp(-modes.decay[state] * (grid.times[0] - left))
+            rows = grid.memory[state]
+            output[shot] += (grid.vacuum[last, state] - grid.vacuum[first, state]) - (
+                (rows[last] - rows[first]) @ at_reference
             )
-            iq = np.stack((calibrated.real, calibrated.imag), axis=-1)
-            iq += (1 if traces else len(grid.times_ns)) * receiver.offset
-            result.append(iq)
-        return tuple(result)
+
+
+class FlatRawPaths(VacuumFields):
+    """One eligible event/content's deterministic flat raw plan.
+
+    No-jump IQ comes from the shared vacuum prefix. Only shots with a first
+    jump allocate memory and visit segment boundaries. Keep the original
+    cavity basis for memory transfers so the forced baselines and jump updates
+    use exactly the same arithmetic as general raw evaluation.
+    """
+
+    def prepare_prefixes(self) -> bool:
+        """Build read tables if the two-mode factorization is well conditioned."""
+        first_sample = min(float(times[0]) for times in self.times)
+        span = self.end - min(first_sample, self.start)
+        growth_log = self.damping_bound * span
+        if not np.isfinite(growth_log) or growth_log > 8:
+            return False
+        # Near coalescence, keep the singular-safe general arithmetic rather
+        # than factoring the homogeneous response in a badly conditioned basis.
+        try:
+            decay, basis = np.linalg.eig(self.a)
+            condition = float(np.max(np.linalg.cond(basis)))
+        except np.linalg.LinAlgError:
+            return False
+        if not condition <= 100:
+            return False
+        if self.model.cavity_count == 2 and np.any(
+            np.abs(decay[:, 0] - decay[:, 1])
+            <= 64 * np.finfo(float).eps * np.max(np.abs(decay), axis=-1)
+        ):
+            return False
+        inverse = np.asarray(np.linalg.inv(basis), dtype=np.complex128)
+        self.modes = _FlatModes(decay, inverse, self.scattering @ basis)
+        margins = [
+            condition * self._roundoff(read, span, growth_log)
+            for read in range(len(self.grids))
+        ]
+        if not all(0 <= margin < 0.5 for margin in margins):
+            return False
+        tables = []
+        for read, margin in enumerate(margins):
+            table = self._make_table(read, margin)
+            if table is None:
+                return False
+            tables.append(table)
+        self.tables = tuple(tables)
+        return True
+
+    def _roundoff(self, read: int, span: float, growth_log: float) -> float:
+        """Conservative roundoff budget for changing the memory-sum factorization."""
+        (pulse,) = self.pulses
+        grid = self.grids[read]
+        # The passive cavity is contractive forward in time. A constant bound
+        # on drive during the pulse therefore bounds vacuum and physical fields;
+        # their difference (carried memory) can be twice this amplitude.
+        driven = max(0.0, min(self.end, pulse.end_ns) - self.start)
+        field = abs(pulse.amplitude) * driven * np.linalg.norm(self.v)
+        envelope = abs(pulse.amplitude) + 2 * field * np.linalg.norm(self.scattering)
+        count = len(grid.times_ns)
+        omega = 2 * np.pi * grid.detuning_ghz(self.model.reference_frequency_ghz)
+        # Account for prefix/segment additions (at most one nonempty segment
+        # per sample), accumulated phase error and backwards amplification.
+        work = (
+            count
+            + span * np.max(np.abs(self.a))
+            + np.max(np.abs(omega * grid.times_ns - grid.phase_rad))
+        )
+        return float(
+            32
+            * np.finfo(float).eps
+            * work
+            * np.exp(growth_log)
+            * count
+            * envelope
+            * abs(self.model.receiver.gain)
+        )
+
+    def _make_table(self, read: int, margin: float) -> _FlatGrid | None:
+        times = self.times[read]
+        oscillator, samples = self.grid(read)
+        vacuum = vacuum_prefix(samples)
+        first = np.searchsorted(times, self.start)
+        outgoing = vacuum[-1] - vacuum[first]
+        if not np.isfinite(outgoing).all():
+            # The general observer reports nonfinite fields only for drawn states.
+            return None
+        mean = self.iq(outgoing, len(times))
+        memory = _memory_prefix(self.modes, times, oscillator)
+        return _FlatGrid(times, vacuum, memory, mean, margin)
+
+    def evaluate_flat(self, paths: JumpPaths, jumped: NDArray[np.int64]) -> RealArray:
+        """Return noiseless (shot, read, IQ) given the shared ordered CTMC waves."""
+        values = np.stack([grid.mean[paths.initial] for grid in self.tables], axis=1)
+        if len(jumped):
+            outgoing = self._integrate_jumps(paths, jumped)
+            for read, (grid, sums) in enumerate(
+                zip(self.tables, outgoing, strict=True)
+            ):
+                values[jumped, read] = self.iq(sums, len(grid.times))
+        return values
+
+    def _integrate_jumps(
+        self, paths: JumpPaths, jumped: NDArray[np.int64]
+    ) -> list[NDArray[np.complex128]]:
+        first = paths.steps[0]
+        times, targets = first.right[jumped], first.targets[jumped]
+        states = paths.initial[jumped]
+        wave = _Wave(
+            states,
+            np.full(len(jumped), paths.start, dtype=np.float64),
+            np.zeros((len(jumped), len(self.v)), complex),
+        )
+        # The first segments have zero memory and need only a vacuum difference.
+        output = [
+            grid.vacuum[np.searchsorted(grid.times, times), states]
+            - grid.vacuum[np.searchsorted(grid.times, paths.start), states]
+            for grid in self.tables
+        ]
+        self._advance_memory(wave, PathStep(np.arange(len(jumped)), times, targets))
+        for step in paths.steps[1:]:
+            local = PathStep(
+                np.searchsorted(jumped, step.shots), step.right, step.targets
+            )
+            for grid, sums in zip(self.tables, output, strict=True):
+                _jumped_sums(self.modes, grid, wave, local, sums)
+            moving = local.targets >= 0
+            if np.any(moving):
+                self._advance_memory(
+                    wave,
+                    PathStep(
+                        local.shots[moving], local.right[moving], local.targets[moving]
+                    ),
+                )
+        return output
+
+    def _advance_memory(self, wave: _Wave, step: PathStep) -> None:
+        pair = len(self.a) > 2
+        states = (
+            np.column_stack((wave.states[step.shots], step.targets)) if pair else None
+        )
+        _jump_memory(self.a, step, self.baseline(step.right, states), wave, pair)
+        wave.states[step.shots] = step.targets
+        wave.left[step.shots] = step.right
+
+    def needs_exact_rounding(self, clean: RealArray, noise: RealArray | None) -> bool:
+        """Is a jumped IQ close enough to a half-integer to need general sums?"""
+        values = clean if noise is None else clean + noise
+        # Include the last receiver offset/noise addition in the error margin.
+        scale = np.abs(clean) if noise is None else np.abs(clean) + np.abs(noise)
+        margin = np.array([grid.roundoff for grid in self.tables])[:, None]
+        uncertainty = margin + 4 * np.finfo(float).eps * scale
+        distance = 0.5 - np.abs(values - np.rint(values))
+        return bool(np.any(~np.isfinite(values) | (distance <= uncertainty)))

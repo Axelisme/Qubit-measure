@@ -27,6 +27,7 @@ model = adc.ReadoutModel(
 pulse = adc.ReadoutPulse(0, 24, 0.8 + 0.2j, 6.007)
 grid = adc.SampleGrid(np.array([1.0, 3.0, 9.0, 15.0, 20.0, 28.0]), 6.003)
 batch = adc.ReadoutBatch(model, ((adc.ReadoutEvent((pulse,), (grid,)),),), np.array([0]))
+# Keep exercising the general ADC raw dispatcher, not the flat chain fast path.
 readout = adc.ProjectionReadout.unprojected(np.array([0.0, 1.0]))
 prepared = adc.PreparedRawShots(readout, {0: batch}, reps=8)
 raw = prepared.bind(SamplingIdentity(52)).materialize(8, 0)
@@ -64,9 +65,16 @@ def test_fresh_process_loads_raw_shot_machine_code(tmp_path: Path) -> None:
     """A second launch uses the cold launch's machine code and preserves seeded IQ."""
     cold = _materialize_in_fresh_process(tmp_path)
     warm = _materialize_in_fresh_process(tmp_path)
-    assert "[cache] data loaded" in warm, warm
+    dispatcher = "_integrated_paths._segment_sums."
+    assert any(
+        "[cache] data loaded" in line and dispatcher in line
+        for line in warm.splitlines()
+    ), warm
     assert "[cache] data saved" not in warm, warm
-    assert "[cache] data saved" in cold, cold
+    assert any(
+        "[cache] data saved" in line and dispatcher in line
+        for line in cold.splitlines()
+    ), cold
     assert next(
         line for line in warm.splitlines() if line.startswith("RAW_IQ=")
     ) == next(line for line in cold.splitlines() if line.startswith("RAW_IQ="))

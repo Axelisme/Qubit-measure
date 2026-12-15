@@ -404,12 +404,24 @@ source without doing shot work. Materialization draws full CTMC paths, one per
 logical event. Within an event all carriers, ADCs and grids
 share the path. Different events draw independent paths after selecting one
 outcome shared by the whole shot, or following the chain's projection states.
-Each receiver adds
-independent noise. Zero jumps use direct vacuum sums. Jumped shots use compiled exact homogeneous propagation and discrete
-sample sums. Uniform samples use binary geometric sums; irregular samples keep
-their original coordinates. When a jump wave saves enough work to pay for setup,
-ADC sums cavity memory using a difference of per-state projected propagator prefixes
-at the actual sample times and one propagation per segment.
+Each receiver adds independent noise.
+
+For integrated `ProjectionChain` shots with one ADC, one flat tone per event
+and one or two nondegenerate cavity modes, ADC gathers precomputed vacuum sums
+for shots without jumps. Jumped shots use exact discrete two-mode prefix sums
+at the original sample times. The active batch memo owns the deterministic
+read tables and retires them with the event plans. Each event draws projection
+states, then draws CTMC waves in sorted content order. Receiver noise follows
+the last event, preserving seeded integer IQ within this representation.
+
+Traces, `ProjectionReadout`, multiple ADCs or tones, shaped pulses, unobserved
+or receiver-only events, and numerically unsafe prefix factorizations use the
+general observer. The general observer also resolves rounding when a jumped
+sum is too close to a half-integer after noise, without redrawing paths or
+noise. In the general observer, uniform samples use binary geometric sums;
+irregular samples keep their original coordinates. When a jump wave saves
+enough work, ADC sums cavity memory with projected propagator prefixes.
+
 Flat baselines use singular-safe phi1 propagation. With more than two states,
 flat-only raw materialization [evaluates only the source and destination](../../../../docs/simulator-attempts/2026-11-24-adc-flat-jump-baselines.md)
 at each jump. Sample-grid baselines and trace requests still solve all states.

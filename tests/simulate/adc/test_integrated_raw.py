@@ -328,6 +328,103 @@ def test_raw_rounds_reuse_noiseless_setup_only_in_the_active_batch():
     assert calls > after_replay
 
 
+@pytest.mark.parametrize("cavities", [1, 2], ids=["scalar-mode", "coupled-modes"])
+def test_flat_chain_raw_preserves_seeded_shots_with_or_without_a_second_adc(cavities):
+    rates = np.array([[0, 0.045, 0.02], [0.03, 0, 0.05], [0.02, 0.06, 0]])
+    receiver = adc.Receiver(
+        gain=327,
+        phase_rad=0.4,
+        offset=np.array([0.21, -0.17]),
+        time_of_flight_ns=1.5,
+        noise_covariance=np.array([[4.0, 1.5], [1.5, 3.0]]),
+    )
+    content = batch(model(rates, receiver=receiver))
+    content = replace(
+        content,
+        model=replace(
+            content.model,
+            frequencies_ghz=content.model.frequencies_ghz[:, :cavities],
+            kappa_internal_per_ns=np.array([0.015, 0.02])[:cavities],
+            kappa_external_per_ns=np.array([0.036, 0.027])[:cavities],
+            mismatch_phase_rad=np.array([0.2, -0.3])[:cavities],
+        ),
+    )
+    (event,) = content.events[0]
+    (pulse,) = event.pulses
+    uniform, irregular = event.grids
+    # Contents sort as point 1, then points 0 and 2. Both events have a flat
+    # drive, but use different sample counts, lookback and ringdown coordinates.
+    content = replace(
+        content,
+        events=(
+            (replace(event, grids=(uniform,)), replace(event, grids=(irregular,))),
+            (
+                replace(
+                    event, pulses=(replace(pulse, phase_rad=-0.5),), grids=(uniform,)
+                ),
+                replace(
+                    event, pulses=(replace(pulse, start_ns=9.0),), grids=(irregular,)
+                ),
+            ),
+        ),
+        content_index=np.array([1, 0, 1]),
+        output_order=np.array([[1, 0], [0, 1]]),
+    )
+    initial = np.array([[0.1, 0.7, 0.2], [0.2, 0.3, 0.5], [0.7, 0.2, 0.1]])
+    transition = np.broadcast_to(
+        np.array([[0.0, 0.2, 0.8], [0.9, 0.1, 0.0], [0.1, 0.8, 0.1]]),
+        (3, 3, 3),
+    )
+    readout = adc.ProjectionChain(initial, (transition,))
+    reps = 64
+    # A noiseless second observer leaves the shared paths and receiver draws
+    # unchanged. The first ADC must give the same seeded IQ with either layout.
+    quiet = replace(
+        content,
+        model=replace(
+            content.model, receiver=replace(receiver, noise_covariance=np.zeros((2, 2)))
+        ),
+    )
+    one = adc.PreparedRawShots(readout, {3: content}, reps=reps)
+    two = adc.PreparedRawShots(readout, {3: content, 7: quiet}, reps=reps)
+    owner = adc.RawPlanOwner()
+    for round_index in (0, 1):
+        identity = SamplingIdentity(931, (3, round_index, 1))
+        expected = two.bind(identity).materialize(reps, 1)[3]
+        raw = owner.bind(one, identity).materialize(reps, 1)[3]
+        assert_array_equal(raw, expected)
+
+
+def test_flat_raw_preserves_nearest_even_rounding_at_a_jumped_shot_boundary():
+    rates = np.array([[0, 0.09, 0], [0, 0, 0.15], [0, 0, 0]])
+    original = batch(
+        replace(model(rates), kappa_external_per_ns=np.array([0.04, 0.03]))
+    )
+    (event,) = original.events[0]
+    grid = event.grids[1]
+    content = replace(original, events=((replace(event, grids=(grid,)),),))
+    chain = adc.ProjectionChain(np.array([0.0, 0.0, 1.0]), ())
+    identity = SamplingIdentity(52)
+    reps = 8
+    traces = adc.sample_traces(chain, {0: content}, reps=reps, identity=identity)
+    first_iq = traces.channels[0].iq[0, 0].sum(axis=0)
+    # Move the seeded shot to a rounding boundary without changing the path.
+    # Use both sides of the boundary because the trace and sum addition orders differ.
+    boundary = np.floor(first_iq) + 0.5
+    for shift in (-1e-12, 0.0, 1e-12):
+        offset = (boundary + shift - first_iq) / len(grid.times_ns)
+        shifted = replace(
+            content,
+            model=replace(
+                content.model, receiver=replace(content.model.receiver, offset=offset)
+            ),
+        )
+        one = adc.PreparedRawShots(chain, {0: shifted}, reps=reps)
+        two = adc.PreparedRawShots(chain, {0: shifted, 1: shifted}, reps=reps)
+        actual = one.bind(identity).materialize(reps, 0)[0]
+        assert_array_equal(actual, two.bind(identity).materialize(reps, 0)[0])
+
+
 def test_owned_chain_raw_matches_direct_rounds_after_batch_changes():
     receiver = adc.Receiver(gain=200, noise_covariance=np.diag([4.0, 9.0]))
     rates = np.array([[0, 0.04, 0.02], [0.02, 0, 0.03], [0, 0.01, 0]])
