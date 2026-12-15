@@ -17,9 +17,9 @@ basis:
 
 ## 考慮過的選項與比較
 
-[QCA 評估](2026-10-12-qca-frontend-evaluation.md)使討論回到每步由 agent 規劃或由程式編排的問題。當時已有 measure、workflows、fluxdep 和 dispersive MCP，但各入口的定位、介入點與層間交接沒有集中說明。
+[QCA 兩種接法的評估](2026-10-12-qca-frontend-evaluation.md)使討論回到每步由 agent 規劃或由程式編排的問題。當時已有 measure、workflows、fluxdep 和 dispersive MCP，但各入口的定位、介入點與層間交接沒有集中說明。
 
-[QCA 把每步的參數與結果交給模型](2026-10-12-qca-frontend-evaluation.md#qca-當時怎麼跑實驗)。當時認為這降低新增實驗的成本，且 agent 看得到每步交給模型的完整回覆；只存檔的陣列不在回覆內。代價是 token、執行時間和結果隨模型變動，搬參數或換算單位也容易出錯，當時因此不把它視作可無人值守的量測方案。採用的做法由腳本按量測結果與答覆選分支，不讓模型臨場編排每一步，但每個 recipe 和 workflow 都要寫好推導規則，規則沒涵蓋的異常也可能較晚被察覺。
+當時把 QCA 理解為由 agent 決定每一步的參數、判斷和下一步，並讓 agent 看到每一步的完整資料。[QCA 實際交給模型的欄位](2026-10-12-qca-frontend-evaluation.md#qca-當時怎麼跑實驗)另有記錄；只存檔的陣列不在回覆中。當時認為這種編排降低新增實驗的成本。代價是 token、執行時間和結果隨模型變動，搬參數或換算單位也容易出錯，當時因此不把它視作可無人值守的量測方案。採用的做法由程式碼決定步驟；當時的比較認為同一份設定會得到同一串操作，不由模型臨場編排，但每個 recipe 和 workflow 都要寫好推導規則，規則沒涵蓋的異常也可能較晚被察覺。
 
 | 當時分層 | 本 repo 的分工 | QCA 的對照 |
 | --- | --- | --- |
@@ -38,4 +38,4 @@ basis:
 
 ## 留下的問題
 
-當時 workflow 的 yield 介面留給進行中的重構。查閱未入庫的規格沒有找到 agent 的判斷交接，可能要補進實作規格；引擎的 `yield from env.<effect>` 只等 runtime 的效果，不是向 agent 提問。四天後為何維持 generator、把有型別的 helper 帶到 recipe，見 [10-16 協作方案比較](2026-10-16-recipe-workflow-yield-vs-async.md)；後來為何改 async，見 [10-22 裁定](2026-10-22-workflow-single-generator.md#後記2026-10-22)。無人值守的流程可能整段停在 yield，當時的方向是用 workflow 宣告的接受度少問幾次，未另訂預設答覆。基準 `9c956097f` 的 `zcu_lab/workflows/README.md` 記載（現行版不含這個範例） `T1_fluxdep` 一點一點校準並量 T1；校準失敗或 fit 未過接受門檻時提交具名 `reason`，只有接受的 lifetime 進 history。當時還沒有等 agent 回答的接縫。
+當時已有重構在做 workflow 的 yield 協作，但查閱當時的規格沒有找到向 agent 交接判斷的設計，可能要補進實作規格；引擎的 `yield from env.<effect>` 只等 runtime 的效果，不是向 agent 提問。四天後為何維持 generator、把有型別的 helper 帶到 recipe，見 [10-16 協作方案比較](2026-10-16-recipe-workflow-yield-vs-async.md)；後來為何改 async，見 [10-22 裁定](2026-10-22-workflow-single-generator.md#後記2026-10-22)。無人值守的流程可能整段停在 yield，當時的方向是用 workflow 宣告的接受度少問幾次，未另訂預設答覆。基準 `9c956097f` 的 `zcu_lab/workflows/README.md` 記載（現行版不含這個範例） `T1_fluxdep` 一點一點校準並量 T1；校準失敗或 fit 未過接受門檻時提交具名 `reason`，只有接受的 lifetime 進 history。當時還沒有等 agent 回答的接縫。

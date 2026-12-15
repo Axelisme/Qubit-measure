@@ -29,7 +29,7 @@ basis:
 
 Library 當時有兩條寫入路：走檔案再 reload，或走專用 RPC。`context.ml_edit` 和 `context.ml_create_from_role` 依 GUI 表單編碼定址。例如改 pulse 長度要寫 `["waveform","module","length"]`，library 檔卻存成 `waveform.length`；表單沒畫出的 module metadata 也不能定址。使用者在 [module metadata〈留下的問題〉](2026-12-05-module-metadata.md#留下的問題)認為這是瑕疵並先另案處理。處理時，使用者要求把同類介面一起檢查。
 
-以盤點時的 main `de076f548` 比對（frontmatter 的 `main` 另指後來的交付基準），GUI remote 有 94 個方法：59 個 rpc、20 個 tool、15 個 internal。MCP 另有 28 個固定工具和約 48 個 recipe 工具，設定讀寫入口約 35 個。路徑有 canonical 陣列、logical 陣列、存檔形狀的點字串、整表四種；寫入有直接提交整檔或整批、改草稿、改草稿再 Apply 三種。
+以盤點時的 main `de076f548` 比對（不同於 frontmatter 的 `main`），GUI remote 有 94 個方法：59 個 rpc、20 個 tool、15 個 internal。MCP 另有 28 個固定工具和約 48 個 recipe 工具，設定讀寫入口約 35 個。路徑有 canonical 陣列、logical 陣列、存檔形狀的點字串、整表四種；寫入有直接提交整檔或整批、改草稿、改草稿再 Apply 三種。
 
 2026-11-27 至 12-05 的 11 份 MCP 紀錄共 887 次呼叫。`context.set_parameter` 2 次，`context.aliases_set`、`context.ml_edit` 都是 0 次；`context.ml_list_roles` 1 次、`context.ml_create_from_role` 3 次、`context.snapshot` 82 次。這是混有 preview 和測試 session 的實測總和，改檔不會進這些紀錄；盤點表、原始呼叫與對話未入庫。
 
@@ -51,7 +51,7 @@ Library 當時有兩條寫入路：走檔案再 reload，或走專用 RPC。`con
 
 `context.ml_render_role(role_id)` 取代建立並寫入的入口。使用者選讓不完整範本也回已有內容，而不是只允許合法 Spec。若只有錯誤，agent 得從錯誤訊息重建空白範本。當時定錯誤用存檔形狀的陣列路徑，不用 GUI 表單路徑。例如缺欄位時以 `path: ["tones"]` 定位 `Field required`。回覆欄位、補值後寫入 library 與 reload 的做法見 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
 
-`partition` 是後加的。只在文件列 family 對應的話，agent 要從 type tag 推出應放 `pulses`、`readout`、`reset`、`gates` 或 `waveforms`；推錯到 reload 才報 `Wrong module family for partition`。使用者同意先回欄位，也表示日後預計移除分組。落地前審查發現，model 先驗失敗就不再驗 choice，可能漏列無效的 arb asset。該驗證與 GUI New 共用，當時不改；reload 仍會報錯與路徑。
+`partition` 是後加的。只在文件列 family 對應的話，agent 要從 type tag 推出應放 `pulses`、`readout`、`reset`、`gates` 或 `waveforms`；推錯到 reload 才報 `Wrong module family for partition`。使用者同意先回欄位，也表示日後預計移除分組。落地前審查發現，範本不完整時先驗 model；model 有錯就不再驗 choice，可能漏列無效的 arb asset。該驗證與 GUI New 共用，當時不改；reload 仍會報錯與路徑。
 
 ## 當時另案與後續
 

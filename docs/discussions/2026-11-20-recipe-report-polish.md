@@ -18,11 +18,11 @@ basis:
 
 ## 報告採用的數字
 
-11-09 的 amplitude Rabi 報了 π gain 和誤差，但 `fit_quality` 是 null。11-19 的 mux Ramsey 也沒有轉出逐 tone 品質量。Caller 得另查分析回覆，才能分辨分析沒提供品質量，還是報告沒轉出。使用者選所有 recipe 都轉出 owner 已提供的主擬合診斷，mux 沿用 `mux_onetone` 的逐 tone 位置。不重算，也不據此改寫回。只補實際用過的七個仍留下無法解讀的 null；移除欄位則讓 caller 繼續查分析回覆。
+11-09 的 amplitude Rabi 報了 π gain 和誤差，但 `fit_quality` 是 null。11-19 的 mux Ramsey 也沒有轉出逐 tone 品質量。Caller 得另查分析回覆，才能分辨分析沒提供品質量，還是報告沒轉出。使用者選所有 recipe 都轉出 owner 已提供的主擬合診斷，mux 沿用 `mux_onetone` 的逐 tone 位置。不重算，也不據此改寫回。只補實際用過的七個仍留下無法解讀的 null；移除基底欄位則讓 caller 繼續查分析回覆。
 
 2026-11-20，使用者另定 GE 的 joint、ground、excited 三份結果。Joint 擬合供共用參數和 length ratio，ground、excited 各精化 histogram。Joint 放 `fit_quality`，其他診斷原樣入 `ground_fit_quality`、`excited_fit_quality`；mux 逐 tone 放。只報 joint 看不見個別擬合的問題；改報具名 mapping 並讓 `fit_quality` 留 null，反而保留原本的歧義。
 
-11-09 一輪 25 × 25 STIRAP detuning 掃描只回 confusion 診斷。Agent 另由圖與資料算出最大 corrected f population 約 1.0185，在 Pump +1.00 MHz、Stokes −0.50 MHz。調查沒有記量測 commit。使用者選報這次網格最高的有限值和座標，不裁切，也不稱 fidelity。只引導讀圖或存檔，仍需每次自己找峰值。
+11-09 一輪 25 × 25 STIRAP detuning 掃描只回 confusion 診斷。Agent 另由圖與資料算出最大 corrected f population 約 1.0185，在 Pump +1.00 MHz、Stokes −0.50 MHz。使用者選報這次網格最高的有限值和座標，不裁切，也不稱 fidelity。只引導讀圖或存檔，仍需每次自己找峰值。
 
 ## 執行進度
 
