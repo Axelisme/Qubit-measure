@@ -16,7 +16,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 演化不內建讀出，不必揭露積分步給 ADC。Density 到 I/Q 的環境交接見 [ADR-0094〈固定訊號契約與重現〉](0094-simulation-readout.md#固定訊號契約與重現)。
 
-**依據。** 使用者 2026-10-15 裁定演化與 ADC 是環境分別呼叫的工具，2026-10-18 裁定公開黑盒，2026-11-12、11-16 裁定選路診斷。為何查詢與演化分開驗，見[當時的分層取捨](../discussions/2026-11-15-simulator-test-measurement-layering.md)；現行入口在本節上方。使用者 2026-12-03、12-06 裁定顯式選路與呼叫端的壽命控制。
+**依據。** 使用者 2026-10-15 裁定演化與 ADC 是環境分別呼叫的工具，2026-10-18 裁定公開黑盒，2026-11-12、11-16 裁定選路診斷。為何查詢與演化分開驗，見[當時的分層取捨](../discussions/2026-11-15-simulator-test-measurement-layering.md)；現行測法見 [ADR-0096 的分層驗證](0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)。使用者 2026-12-03、12-06 裁定顯式選路與呼叫端的壽命控制。
 
 <a id="模擬器不從程式內容推斷實驗類型或硬體架構"></a>
 
@@ -54,7 +54,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 ## 算法內聚，共用數值有單一 owner
 
-**規則。** 各 kernel 持有自己的算法，共用數值放在單一 owner，不借另一個 kernel class 的方法。環境提供 `SecularModel` 的能量基底、方向率、純退相干與共同浴群組，不直接呼叫 bath owner。缺必要的模型資料就拒絕，不從完整跳躍矩陣反推 secular 結構。`simulate.evolution.kernels._secular` 的 `SecularBathMap` 為已遷移的 kernel 與 guard 提供共用布居與相干數值；同浴近頻躍遷的分組不改布居率，但保留逐線分跳會丟失的相干轉移。各族如何取用浴、哪些尚未遷移見 [Kernel 的算法 owner](../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)與[剩餘遷移草稿](draft/evolution-routing-and-bath.md#共用-bath-owner)。獨立參考解從數值模型重建共同跳躍，不呼叫 runtime bath owner；ADC 讀出仍用總率。
+**規則。** 各 kernel 持有自己的算法，共用數值放在單一 owner，不借另一個 kernel class 的方法。環境提供 `SecularModel` 的能量基底、方向率、純退相干與共同浴群組，不直接呼叫 bath owner。缺必要的模型資料就拒絕，不從完整跳躍矩陣反推 secular 結構。`simulate.evolution.kernels._secular` 的 `SecularBathMap` 為已遷移的 kernel 與 guard 提供共用布居與相干數值；同浴近頻躍遷的分組不改布居率，但保留逐線分跳會丟失的相干轉移。各族現行取浴方式見 [Kernel 的算法 owner](../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)；[剩餘遷移草稿](draft/evolution-routing-and-bath.md#共用-bath-owner)說明留用 family 的遷移原則，不列族別進度。獨立參考解從數值模型重建共同跳躍，不呼叫 runtime bath owner；ADC 讀出仍用總率。
 
 `ModelSource` 也可提供完整 collapse operators。支援這項輸入的求解器在求解座標對每個矩陣整體計算 dissipator，不能拆成方向率。完整矩陣只由固定磁通、沒有 flux waveform 的 CPU `dop853` 消費。固定的是背景 Hamiltonian，微波 drive 仍可依時間變化。其他候選的 guard 不放寬，也不因 FTF 或 Fock 的模型組合增加第二套 API。其他共用數值模組見 [Algorithm ownership and reuse](../../lib/zcu_tools/simulate/evolution/README.md#algorithm-ownership-and-reuse)。共用數值不新增 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)的依賴方向。C8、C9、C12 管跨 package 方向與環，公開入口仍由介面與 caller review 維持。
 
@@ -66,7 +66,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 <a id="確定性數值可在同一次-acquire-內跨點共用"></a>
 
-同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。共用資料由數值 owner 管理，容量有上限，到 acquire 結束退役，不共用抽樣結果、RNG 或 noise。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097](0097-simulation-environment.md)〈每輪輸入〉；preparation 如何重建及退役見 [FTF](../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)與 [single](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime) 的模組契約。
+同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。共用資料由數值 owner 管理，容量有上限，到 acquire 結束退役，不共用抽樣結果、RNG 或 noise。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097](0097-simulation-environment.md)〈每輪輸入〉；模組的重建與退役方式見 [FTF 整份 preparation 重建](../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)及 [single 保留損耗無關結構](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)。
 
 **依據。** 使用者 2026-10-27 裁定支援損耗漂移並移除用不到的快取；FTF 的重建策略為同日 advisor 代裁，使用者未覆核（Git `257e8cc3a`）。使用者 2026-11-23 裁定暫存單次 preparation 的探針證明，2026-12-15 裁定確定性共用不限 ADC。
 
@@ -97,7 +97,7 @@ Engine 在規劃批次、WorkPlan 與播放的合作式檢查點讀呼叫端的�
 <a id="adc-raw-plan-的-owner-與壽命"></a>
 <a id="ftf-讀出窗依裝置時間配對"></a>
 
-- 讀出的[投影](0094-simulation-readout.md#projective-chain)、[raw 與 plan 壽命](0094-simulation-readout.md#integrated-raw)、[ADC 裝置時間配對](0094-simulation-readout.md#adc-plan)由 ADR-0094 定義。
+- 讀出的[投影](0094-simulation-readout.md#projective-chain)、[Program 的 raw 介面與 ADC plan 壽命](0094-simulation-readout.md#integrated-raw)、[ADC 裝置時間配對](0094-simulation-readout.md#adc-plan)由 ADR-0094 定義。
 
 <a id="凍結數值輸入與參考解交接"></a>
 <a id="模擬器的測試與量測分層不做-e2e"></a>
