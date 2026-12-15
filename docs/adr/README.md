@@ -66,7 +66,7 @@
 - [0086 — 模擬器的支援範圍與准入](0086-simulator-charter.md)：查模擬器的用途、各環境的機制支援、變更所需的物理與成本證據。
 - [0094 — 模擬讀出的投影、訊號與取樣](0094-simulation-readout.md)：查中途投影、raw 的所有權與 plan 壽命、ADC 配窗及重現。
 - [0096 — 模擬數值的精度與效能驗證](0096-simulation-validation.md)：查數值參考解、特徵場景與完整 Run 的量測分工、速度、精度和 family 去留。
-- [0097 — 模擬環境的組裝與每輪輸入](0097-simulation-environment.md)：查模擬環境的 Python 組裝、資源交接、每輪輸入、FTF Stop 及診斷。
+- [0097 — 模擬環境的組裝與每輪輸入](0097-simulation-environment.md)：查模擬環境的 Python 組裝、[不經 GUI 的啟停](0097-simulation-environment.md#獨立模擬的組裝與清理)、[每輪輸入與真值的存取](0097-simulation-environment.md#每輪輸入)，以及 FTF Stop 和診斷。
 
 ## 局部契約與維護入口
 
@@ -76,24 +76,24 @@
 - Fluxonium 預測：[呼叫介面](../../lib/zcu_tools/simulate/fluxonium/README.md#predictpy--fluxoniumparams-與-fluxoniumpredictor)查躍遷頻率與矩陣元；[計算引擎](../../lib/zcu_tools/simulate/fluxonium/README.md#predictionpy--fluxoniumprediction-engine)查批次、快取與 fallback。
 - [Waveform 資產](../../lib/zcu_tools/resources/waveform_assets.md)：任意波形的儲存與引用。
 - [模擬器維護流程](../../lib/zcu_tools/simulate/maintenance.md)：修改模擬器時，從確認範圍到更新證據的工作順序。
-- [本 repo 的工作環境限制](../../CLAUDE.md#3-使用正確環境)：Python 環境與 worktree 隔離的範圍，以及共享硬體、GUI 與 port 的限制。
+- [本 repo 的工作環境限制](../../CLAUDE.md#3-使用正確環境)：查 Python 環境與 worktree 的適用範圍。
 
 ## 草稿
 
 這些頁面是尚未實作的方向，是否已裁定見各篇的依據。
 
-- [模擬器獨立發佈](draft/simulator-standalone-package.md)：拆出 package 的前提與尚待決定的發佈範圍。
+- [模擬器拆成獨立安裝套件](draft/simulator-standalone-package.md)：拆包的前提與尚待決定的發佈範圍。
 - [演化算法的剩餘共用浴遷移](draft/evolution-routing-and-bath.md)：查留用 family 接上共同浴的條件與順序。
 - [GUI 訂閱端的事件收合](draft/remote-event-coalescing.md)：同 tick 的畫面更新如何去重。
 - [共用 shutdown 逾時與 quiescence](draft/shutdown-quiescence.md)：關閉逾時的處置與無 handle 工作的清理證據。
 - [GUI 裝置斷線與 factory 清理](draft/gui-device-disconnect.md)：registry 與 ResourceManager 待實作的關閉分工。
-- [Timeline 迴圈的 Continue／Break](draft/control-flow-completeness.md)：未實作的跳過本輪剩餘步驟與離開迴圈設計。
+- [Timeline 迴圈的 Continue／Break](draft/control-flow-completeness.md)：跳過本輪剩餘步驟與離開迴圈的設計。
 
 原模擬環境草稿有[後繼文件導覽](draft/simulation-environments.md)，串起環境組裝、編譯交接、讀出、演化與驗證的現行規則，並保留早期 FTF 原型的連結。
 
 ## 退役
 
-以下是歷史設計，不是現行契約。查現行做法用上方的主題索引，或用條目附的接替段落。
+以下按舊題名查歷史設計，不是現行契約。查現行做法先用上方的主題索引。部分條目有接替連結；更完整的接替脈絡見各歷史文件。
 
 - [0001 — Domain guard 與 OperationLease 分離](retired/0001-permit-lease-typed-guard.md)：現行[領域放行與 lease](0066-operation-lifecycle.md#問題與決策)。
 - [0002 — 並發感知與 Operation handle](retired/0002-version-table-async-handle-off-main.md)：現行[資源版本](0088-gui-state-owner-and-versions.md#資源版本表)、[RPC 等待](0068-remote-transport.md#method-與一致性)與[操作終局](0066-operation-lifecycle.md#取消與互動)。
