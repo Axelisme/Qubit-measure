@@ -87,7 +87,7 @@ _Avoid_: cached observation, setup result, sweep values
 _Avoid_: live program cfg, environment snapshot
 
 **Simulation Environment Snapshot（模擬環境快照）**:
-一個 round 執行時固定的環境值與設定識別。它與該次 acquire 的量測要求及 round 抽樣身份共同構成模擬輸入，見[模擬環境 ADR](adr/draft/simulation-environments.md#每-round-捕捉輸入不承接前次量子態)。
+一個 round 執行時固定的環境值與設定識別。它與該次 acquire 的量測要求及 round 抽樣身份共同構成模擬輸入，見[ADR-0097〈每輪輸入〉](adr/0097-simulation-environment.md#每輪輸入)。
 _Avoid_: Run-level Device Snapshot, live device reference
 
 **Experiment Result**:

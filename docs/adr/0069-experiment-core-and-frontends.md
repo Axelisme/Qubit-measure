@@ -10,9 +10,9 @@ status: accepted
 
 **依據。** 使用者 2026-10-24 裁定實驗基底只留宣告，存讀交給外部函式；使用者 2026-10-31 裁定前端以黑箱呼叫 core。前端不必知道各實驗用了哪個 Schedule、buffer 或 Result 格式，實驗也不用照某個前端的呼叫習慣設計。改寫成函式或改用宣告式 definition 都不能代替這個責任分界。
 
-**規則。** 正常返回的 Result 在必要收尾成功後發布，core 拋出的錯誤不轉成另一筆 RunRecord，也不取代上一筆成功 record。是否攔截錯誤、用什麼 buffer、如何組成部分結果，由作者在 core 內決定。停止訊號請作者盡快結束並返回，不告訴前端結果缺了什麼。GUI 的單次 Run 不因 Stop 來自哪個 scope 而改寫終局；發布及必需的後續步驟由 [ADR-0066 的 Run 終局](0066-operation-lifecycle.md)規定。
+**規則。** Core 正常返回的 Result 交給前端，發布與終局是前端的責任。Core 拋出的錯誤不轉成另一筆 RunRecord，也不取代上一筆成功 record。是否攔截錯誤、用什麼 buffer、如何組成部分結果，由作者在 core 內決定。停止訊號請作者盡快結束並返回，不告訴前端結果缺了什麼。GUI 的單次 Run 不因 Stop 來自哪個 scope 而改寫終局；發布及必需的後續步驟由 [ADR-0066〈取消與互動〉的 Run 終局](0066-operation-lifecycle.md#取消與互動)規定。
 
-**依據。** 使用者 2026-10-31 裁定 core 是黑箱；使用者 2026-11-01 確認 GUI 的正常回傳走 finished 路徑。Workflow 如何組合一次 operation 的能力及轉接 core 介面，見 [ADR-0062](0062-experiment-workflow.md)〈問題與決策〉。Scope 的停止出口見 [ADR-0095](0095-workflow-recipe-cooperation.md)〈顯式 Scope 與取消出口〉。
+**依據。** 使用者 2026-10-31 裁定 core 是黑箱；使用者 2026-11-01 裁定 Stop 不把 GUI 的正常回傳改成取消。Workflow 如何組合一次 operation 的能力及轉接 core 介面，見 [ADR-0062](0062-experiment-workflow.md)〈問題與決策〉。Scope 的停止出口見 [ADR-0095](0095-workflow-recipe-cooperation.md)〈顯式 Scope 與取消出口〉。
 
 執行端在 Run 邊界固定具名 driver 綁定並建立新的 context、繪圖能力和停止作用域。Core 只借用 driver，不接管連線或 registry，也不往 cfg 或 record 放硬體 handle。Load、Analyze 和 Save 不要求連線。Schedule 和 Program acquire 如何傳遞 Stop、處理重試和在取數內早停，見 [experiment runtime〈Stop 與 Retry〉](../../lib/zcu_tools/experiment/v2/runtime/README.md#stop-與-retry)，不由 `TimelineBuilder` 接停止訊號。
 

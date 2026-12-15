@@ -97,7 +97,7 @@ def build_workflow_tools(ctx: MeasureToolContext) -> ToolTable:
         "workflow_start": _tool(
             ctx,
             "workflow.start",
-            "Start a workflow under the shared RUN lease. run_id requires 32 lowercase hex characters, e.g. uuid4().hex; invalid IDs fail before hardware access. Omit/null plan/tunables for shared drafts; explicit batches apply logical draft ops to fresh captured defaults. Returns pending handle, not acceptance; wait(op=handle) for terminal delivery.",
+            "Start a workflow under a lease exclusive with Run and other workflows. run_id requires 32 lowercase hex characters, e.g. uuid4().hex; invalid IDs fail before hardware access. Omit/null plan/tunables for shared drafts; explicit batches apply logical draft ops to fresh captured defaults. Returns pending handle, not acceptance; wait(op=handle) for terminal delivery.",
             {
                 "tab_id": _STRING,
                 "run_id": _STRING,
@@ -146,7 +146,7 @@ def build_workflow_tools(ctx: MeasureToolContext) -> ToolTable:
         "workflow_answer": _tool(
             ctx,
             "workflow.answer",
-            "Answer the exact pending_question.request_id from workflow_status using its answer_schema. Returns the original pending handle; execution stays on the same worker operation/RUN lease until terminal delivery. Invalid answers leave the question waiting for retry.",
+            "Answer the exact pending_question.request_id from workflow_status using its answer_schema. Returns the original pending handle; execution stays on the same worker and lease until terminal delivery. Invalid answers leave the question waiting for retry.",
             {"run_id": _STRING, "request_id": _STRING, "answer": {}},
             ("run_id", "request_id", "answer"),
         ),

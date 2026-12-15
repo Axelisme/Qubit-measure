@@ -108,12 +108,13 @@ Types、events、operation handles、ports、state、pbar_host 和 control facet
 
 #### Operation 的 lease 與取消
 
-`zcu_tools.gui.session.hardware_gate.RunBlocksHardwareGate` 按 wire 字串比對 session 的 `OperationKind` 和 app 的 RUN kind。RUN 擋 RUN、SoC 和 device mutations；device mutations 按 resource ID 互斥；SoC connect 擋 RUN 和 SoC connect。App gate 只保留自身 kind/policy 邊界。[`ExclusionRequest.note`](operation_runner.py) 是 service 提供的非空白描述；[`RunBlocksHardwareGate.snapshot()`](hardware_gate.py) 以單調時間算 `active_for_seconds`，連同 `kind`、`origin_kind`（`user`、`agent`、`system`）與 `note` 回傳 `GatePresence`，不暴露原始時鐘值。
-登記或釋放 lease 後，gate 發出 `GateChangedPayload`，包含當時所有仍有效的 lease。跨 owner 的查詢接縫見 [ADR-0066〈Hardware gate presence〉](../../../../docs/adr/0066-operation-lifecycle.md#hardware-gate-presence)。
+`zcu_tools.gui.session.hardware_gate.RunBlocksHardwareGate` 以 wire 字串識別 app 注入的 run kinds 和共用的 `soc`、`device`。App run kinds 彼此互斥，也擋 SoC 與 device 操作。SoC 操作彼此互斥，但不與 device 操作互斥。Device 操作按 resource ID 互斥；新 device 請求未指定 ID 時，任何有效的 device lease 都會擋下它。App 可另加自身的政策。
 
-`zcu_tools.gui.session.operation_runner.OperationRunner` 不認領域 kind。Owner 經 `OperationSpec` 交政策；runner 依序 ensure admission、create handle、register lease、建 progress、submit、settle。Run、Analyze、device 和 SoC connect 走同一機制。`open_lease` 交可跨 callback 保存的 token、settle、origin，`inline` 包同步 lexical body。Lease 不常駐 ambient origin，callback 執行時才進 captured origin。Terminal policy callback 例外記 log 並 settle failed。Cleanup 依序丟 progress、settle handle、release exclusion；任一步失敗記 log，仍嘗試其餘步驟。再次呼叫同一 closure 記錯並 no-op。
+Owner 在 [`OperationSpec`](operation_runner.py) 提供 `kind`、非空白的 `note` 和可省略的 `tab`。`note` 只供顯示。`exclusion=None` 表示不取 lease；`ExclusionRequest` 只帶排他政策用的 resource ID。Runner 把同一份 kind 與描述交給 handle 和需要的 lease。Gate 記下發起者類別 `origin_kind` 和單調起始時間；[`RunBlocksHardwareGate.snapshot()`](hardware_gate.py) 回傳 `GatePresence` 的 `kind`、`origin_kind`（`user`、`agent`、`system`）、`note` 和 `active_for_seconds`，不暴露原始時鐘值，也不按經過時間裁決互斥。每次登記或釋放 lease 都發出 `GateChangedPayload`，包含當時仍有效的 leases。這不是 live operation 清單；兩者的分工見 [ADR-0066〈Hardware gate presence〉](../../../../docs/adr/0066-operation-lifecycle.md#hardware-gate-presence)。
 
-`zcu_tools.gui.session.operation_handles.OperationHandles` 不存 kind。`create(cancel_hook=..., origin=...)` 要 caller 明示 captured origin；`event_origin(token)` 從 live 或 retained-done record 投影字串 operation ID。`has_cancel_hook` 和 channel 的 `can_cancel` 查一般取消能力。[`OperationChannel`](operation_handles.py) 將 Settled／Stop 依單一 FIFO 投遞，先送 Stop 再呼叫 hook；單一 consumer 依到達順序用換行合併理由，只對 cancelled 終局填 `AwaitResult.feedback`，不替 hook 或多個 awaiter 消除競爭，也不規定 MCP 回覆欄位。Cancel hook 失敗只記 log，Stop 仍入列，`cancel_all` 繼續其他 operations。
+`zcu_tools.gui.session.operation_runner.OperationRunner` 不認領域 kind。它依序 ensure admission、create handle、register lease、建 progress、submit、settle。Run、Analyze、workflow、startup、device 和 SoC 操作走同一機制。`open_lease` 交可跨 callback 保存的 token、settle、origin，`inline` 包同步 lexical body。Lease 不常駐 ambient origin，callback 執行時才進 captured origin。Terminal policy callback 例外記 log 並 settle failed。Cleanup 依序丟 progress、settle handle、release exclusion；任一步失敗記 log，仍嘗試其餘步驟。再次呼叫同一 closure 記錯並 no-op。
+
+`zcu_tools.gui.session.operation_handles.OperationHandles` 紀錄 kind、描述、tab、captured origin 和單調起始時間。Owner thread 的 `active_operations()` 與 `live_count()` 讀同一個 live registry，分別列出及計數未 settle 的 handles。`create` 要 caller 明示 captured origin；`event_origin(token)` 從 live 或 retained-done record 投影字串 operation ID。`has_cancel_hook` 和 channel 的 `can_cancel` 查一般取消能力。[`OperationChannel`](operation_handles.py) 將 Settled／Stop 依單一 FIFO 投遞，先送 Stop 再呼叫 hook；單一 consumer 依到達順序用換行合併理由，只對 cancelled 終局填 `AwaitResult.feedback`，不替 hook 或多個 awaiter 消除競爭，也不規定 MCP 回覆欄位。Cancel hook 失敗只記 log，Stop 仍入列，`cancel_all` 繼續其他 operations。
 
 `zcu_tools.gui.session.services.progress.ProgressService` 提供 per-operation pbar、bound factory 和 owner subscriptions，經 `ProgressTransport` 投遞。壞 listener 逐一記錄並 detach，其他 view 與 cleanup 繼續。`zcu_tools.gui.session.scopes.progress_ambient` 是 Qt-free pbar ContextVar，Figure 用 operation-owned Plots，不用該 scope。`pbar_host.ProgressBar` 給 worker `update(delta)` 與 `set_progress(n)`，主線程 `ProgressBarModel` 保狀態。UI 的 `LightweightProgressBar.setValue` 只更新狀態並排 repaint；`ProgressStack` 只寫改變的 maximum/format/value，可注入 profiling callback 分量測 derive 與 writes。
 
@@ -183,7 +184,7 @@ Expression 與固定 capture 共用 entry 的 [AliasReference](../../resources/e
 
 ### SoC 配對與釋放
 
-`zcu_tools.gui.session.services.connection.SoCConnectionService` 在 owner thread 以 `SoCConnectionService.install_soc(soc, soccfg, release=None)` 換 board/config，`uninstall_soc()` 發布空 pair。兩者走 `SOC_CONNECT` gate，Run 或 connect 中拒絕。不判斷來源身分，發布目前 pair；替換或卸載後執行舊板的 release 一次。自建連線用 `release_soc_proxy`，caller 安裝則用明示 release，省略就不執行。Release 失敗記 log，不阻止替換。SoC connect 是 off-main、無取消點的 `OperationRunner` client，終局發 `ConnectionFinishedPayload`。
+`zcu_tools.gui.session.services.connection.SoCConnectionService` 在 owner thread 以 `SoCConnectionService.install_soc(soc, soccfg, release=None)` 換 board/config，`uninstall_soc()` 發布空 pair。兩者走 `soc` lease，依[共用 gate 的互斥規則](#operation-的-lease-與取消)與 app 設定的 run kinds 放行，例如 Measure 的 [`run` 與 `workflow`](../app/measure/README.md#workflow-hosting)。放行後發布 pair，不依發起者類別決定是否發布。同一實例只影響 release。換成不同的 SoC 實例或卸載時，先發布新 pair，再在 owner thread 執行舊板的 release 一次。重裝同一實例時，省略 `release` 會沿用原 callback；另給 callback 則換用新的，不執行舊的。自建連線用 `release_soc_proxy`；caller 安裝不同實例時若沒給 `release`，新板沒有釋放 callback。Release 失敗記 log，不阻止替換。SoC connect 是 off-main、無取消點的 `OperationRunner` client，終局發 `ConnectionFinishedPayload`。
 
 ### Device 的註冊、讀值與關閉
 
@@ -195,14 +196,16 @@ Adapters 的同一 catalog 供 service 和 dialog 使用，base 定義 `DevicePr
 
 `DeviceService.get_device_unit` 從有效 cached Info 取 `value_unit`，YOKO 是 A/V，Fake 用 native。無 Info 時 UI／snapshot 顯示 none；strict binding 拋指名的 `DeviceRegistrationError`，不從 type 推測、不查硬體或改 connected/offline 狀態。Panel 保留 mode、output、value、rampstep，不給 `value_unit` 編輯。完整 cfg 以 Info 驗單位，snapshot 和 recipe 用同一事實。
 
-`DeviceService.poll_device_info(name)` best-effort off-main 讀 driver，回 owner 比較，再更新快取、版本與 `DEVICE_CHANGED`。Memory-only、connecting、disconnecting 略過；setup/ramp 仍可刷新 current value。單次讀失敗保快取，不在 worker 改 State。Cached lookup 不等於這項 live refresh；`DeviceControlPort.try_poll_device_info(name)` 由 guarded UI/host 判斷是否送出。
+`DeviceService.poll_device_info(name)` 在背景盡力讀 driver。Memory-only、connecting、disconnecting 和未知的 mutation 略過；setup/ramp 仍可讀 current value。回 owner 時若目標已不可讀，或同名 driver 已不是讀取時的實例，就丟棄讀值，不改快取、版本或發布事件。這是身分檢查，不替同一實例的多次讀取排序。仍可讀且實例相同時，更新快取並清除該裝置列的 `error`。State 比對整份 `BaseDeviceInfo` 的值，只在值不同時遞增版本；service 此時才發出 `DEVICE_CHANGED`。單次讀失敗保留快取，worker 不改 State。
+
+`SessionState.remove_device(name)` 只刪除 `device:<name>` 的版本鍵，不改同名前綴的其他 device 版本。裝置集合的 `DEVICE_SET_VERSION_KEY`（`devices:__set__`）在新增或移除成員時遞增，只改既有成員的狀態或讀值不會推進它。Cached lookup 不等於這項 live refresh；`DeviceControlPort.try_poll_device_info(name)` 由 guarded UI/host 判斷是否送出。背景觀察與 Run 證據的分界見 [ADR-0076〈活動資訊與數值讀回〉](../../../../docs/adr/0076-device-activity-and-readback.md#活動資訊與數值讀回)。
 
 正常關閉先 drain，再在 owner thread 反序執行 caller callbacks 各一次，最後關硬體。Callback 失敗記 log 後繼續，drain 逾時不先消耗 callbacks 或關閉硬體。`DeviceService` 的一般 disconnect 與 `close_all_devices()` 都用 registry 的 `close_device()`，整批關閉時每台各嘗試一次。成功轉 `MEMORY_ONLY`；失敗保 `CONNECTED` 與 error，最後拋 `ExceptionGroup`。Measure 的 `Controller.close()` 只收背景，`finish_close()` 共用關閉順序，`close_hardware()` 先卸載 SoC 和 release，再逐台關閉。錯誤記錄不阻擋 GUI 結束，重呼不自動重試。
 Disconnect 不隱含 RF off、歸零、reset 或自動重試，也不保證儀器狀態不變或重試安全。
 
 #### Disconnected device rename
 
-`DeviceService.rename_device(old_name, new_name)` 在 owner loop 改 idle `MEMORY_ONLY` row，不換 DeviceManager 的鍵，也沒有 MCP rename RPC。兩個 State 鍵同次提交後才發布集合變更，live snapshots、value sources 和後續 preferences 使用新名。同名的 idle 請求不修改資料。Dialog 只在未連線且可編輯時開 Rename 欄與按鈕。允許改名的條件、名稱限制和不連帶改寫的資料見 [ADR-0076〈未連線 device 改名〉](../../../../docs/adr/0076-device-activity-and-readback.md#未連線-device-改名)。
+`DeviceService.rename_device(old_name, new_name)` 在 owner loop 改 idle `MEMORY_ONLY` row，不換 DeviceManager 的鍵，也沒有 MCP rename RPC。兩個 State 鍵同次提交後才發布集合變更，live snapshots、value sources 和後續 preferences 使用新名。名稱用 `zcu_tools.cfg_model.validate_device_name` 驗證。改名時同時在 State 與 driver registry 查撞名；同名的 idle 請求不修改資料。Dialog 只在未連線且可編輯時開 Rename 欄與按鈕。允許改名的條件、名稱限制和不連帶改寫的資料見 [ADR-0076〈未連線 device 改名〉](../../../../docs/adr/0076-device-activity-and-readback.md#未連線-device-改名)。
 
 #### Operation markers
 

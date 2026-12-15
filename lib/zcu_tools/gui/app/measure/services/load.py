@@ -8,7 +8,10 @@ from typing import TYPE_CHECKING
 from zcu_tools.datafile import load
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.native_persistence import metadata_content_from_container
-from zcu_tools.gui.app.measure.services.pane_commit import commit_run
+from zcu_tools.gui.app.measure.services.pane_commit import (
+    OutputPlanningError,
+    commit_run,
+)
 from zcu_tools.gui.app.measure.state import RunPaneState
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.parameter_capture import restore_parameters
@@ -87,6 +90,7 @@ class LoadService:
         Retain native history without acquisition or Form input replacement.
         Busy or cfg notification reentrancy rejects before loading. Incompatible
         files and restore failures raise LoadDataError before replacing the pane.
+        Output planner failures propagate unchanged and leave the old pane intact.
         """
         if self._state.is_tab_busy(tab_id):
             raise FailedPreconditionError(f"Tab {tab_id!r} is busy")
@@ -128,17 +132,20 @@ class LoadService:
                 reason_code="invalid_data_file",
             ) from exc
 
-        commit_run(
-            self._state,
-            tab_id,
-            RunPaneState(
-                result=restored.record,
-                source_path=data_path,
-                parameters=parameters,
-                storage=None,
-            ),
-            plan_layout=self._plan_layout,
-        )
+        try:
+            commit_run(
+                self._state,
+                tab_id,
+                RunPaneState(
+                    result=restored.record,
+                    source_path=data_path,
+                    parameters=parameters,
+                    storage=None,
+                ),
+                plan_layout=self._plan_layout,
+            )
+        except OutputPlanningError as error:
+            raise error.cause from None
         return LoadTabResultOutcome(
             tab_id=tab_id,
             data_path=data_path,

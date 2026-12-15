@@ -12,7 +12,10 @@ from zcu_tools.gui.app.measure.events.tab import (
     TabContentChangedPayload,
     TabContentFact,
 )
-from zcu_tools.gui.app.measure.services.analyze import ActiveInteractive
+from zcu_tools.gui.app.measure.services.analyze import (
+    ActiveInteractive,
+    InteractiveMount,
+)
 from zcu_tools.gui.app.measure.services.guard import (
     AdmissionDecision,
     GuardError,
@@ -25,7 +28,7 @@ from zcu_tools.gui.app.measure.services.run_analyze_control import (
 from zcu_tools.gui.app.measure.ui.interactive_frontend import (
     InteractiveFrontendEnv,
 )
-from zcu_tools.gui.interactive import PluginDefinition, Session
+from zcu_tools.gui.interactive import PluginDefinition
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.gui.session.context_types import CommandOrigin
 from zcu_tools.gui.session.types import DocumentSetCapture
@@ -137,10 +140,6 @@ class RecordingRun:
         self._log.add("run", "cancel_run")
         return True
 
-    @property
-    def active_token(self) -> int | None:
-        return 11
-
 
 class RecordingLoad:
     def __init__(self, log: CallLog) -> None:
@@ -177,7 +176,7 @@ class RecordingAnalyze:
         *,
         analyze_params_instance: object,
         plots: Plots,
-        session: Session[int] | None = None,
+        mount: InteractiveMount[int] | None = None,
     ) -> int:
         self._log.add(
             "analyze",
@@ -189,7 +188,10 @@ class RecordingAnalyze:
             plots,
         )
         self.active = ActiveInteractive(
-            plugin, session if session is not None else plugin.open(owner), plots
+            plugin,
+            plugin.open(owner) if mount is None else mount.session,
+            plots,
+            mount.unmount_on_cancel if mount is not None else None,
         )
         return 23
 
@@ -202,11 +204,10 @@ class RecordingAnalyze:
         return True
 
     def cancel_interactive(self, tab_id: str) -> bool:
+        if self.active.unmount_on_cancel is not None:
+            self.active.unmount_on_cancel()
         self._log.add("analyze", "cancel_interactive", tab_id)
         return True
-
-    def active_operations(self) -> tuple[tuple[str, int], ...]:
-        return (("gui-fit", 22),)
 
 
 class RecordingPostAnalyze:
@@ -228,9 +229,6 @@ class RecordingPostAnalyze:
             plots,
         )
         return 33
-
-    def active_operations(self) -> tuple[tuple[str, int], ...]:
-        return (("gui-post", 33),)
 
 
 class RecordingTab:
@@ -384,16 +382,6 @@ def test_rejected_admission_does_not_touch_services_or_presentation(
     assert caught.value.reason_code == decision.reason
     assert str(caught.value) == decision.message
     assert log.calls == [call("guard", "admit", "tab-1", action)]
-
-
-def test_gui_started_run_and_both_analysis_stages_are_indexed() -> None:
-    facet, _log, _state, _bus = _facet()
-
-    assert [(op.op, op.tab, op.kind) for op in facet.active_tab_operations()] == [
-        (11, "running-tab", "run"),
-        (22, "gui-fit", "analyze"),
-        (33, "gui-post", "analyze"),
-    ]
 
 
 def test_run_control_starts_with_guard_and_live_container() -> None:

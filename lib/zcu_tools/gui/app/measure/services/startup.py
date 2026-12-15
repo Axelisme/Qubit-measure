@@ -107,9 +107,9 @@ class StartupService:
         try:
             token = self._runner.begin(
                 OperationSpec(
-                    exclusion=ExclusionRequest(
-                        OperationKind.STARTUP, "startup", f"Startup: {path.name}"
-                    ),
+                    kind=OperationKind.STARTUP.value,
+                    note=f"Startup: {path.name}",
+                    exclusion=ExclusionRequest(),
                     owner_id="startup",
                     wants_progress=False,
                     cancel_hook=None,

@@ -602,7 +602,7 @@ def test_start_run_while_device_setup_active_raises(cf, monkeypatch):
     token = devices.start_setup_device(SetupDeviceRequest("flux", info))
     try:
         _wait_for(entered.is_set)
-        with pytest.raises(OperationConflictError, match="device_setup is active"):
+        with pytest.raises(OperationConflictError, match="device is active"):
             cf.ctrl.run_analyze_control.start_run(tab_id)
     finally:
         release.set()
@@ -701,7 +701,7 @@ def test_run_rejected_while_soc_connect_lease_active(cf, monkeypatch):
     )
     try:
         _wait_for(entered.is_set)
-        with pytest.raises(OperationConflictError, match="soc_connect is active"):
+        with pytest.raises(OperationConflictError, match="soc is active"):
             cf.ctrl.run_analyze_control.start_run(tab_id)
     finally:
         release.set()
@@ -715,10 +715,14 @@ def test_device_connect_updates_state_and_presents_ui_feedback(
     cf: ControllerFixture,
 ):
     """A synthetic hardware driver connects through the public control facet."""
-    cf.ctrl.device_control.start_connect_device(
+    token = cf.ctrl.device_control.start_connect_device(
         ConnectDeviceRequest(type_name="YOKOGS200", name="flux", address="addr")
     )
-    _wait_for(lambda: not cf.ctrl.device_control.get_active_device_operations())
+    _wait_for(
+        lambda: (
+            cf.ctrl.operation_control.await_operation(token, 0).reason == "completed"
+        )
+    )
 
     dev = cf.state.get_device("flux")
     assert dev is not None and dev.status is DeviceStatus.CONNECTED

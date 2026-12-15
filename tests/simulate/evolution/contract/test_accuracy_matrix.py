@@ -47,6 +47,7 @@ from .accuracy_cases import (
 from .guard_edge_cases import (
     EDGE_FAMILIES,
     constant_multitone_guard_case,
+    grouped_guard_edge_case,
     guard_edge_case,
 )
 from .interaction_reference import interaction_reference
@@ -429,6 +430,50 @@ def test_guard_edge_density(
             )
         )
     assert error <= 2e-3, f"{case.name}: density error {error:.9g} > 2e-3"
+
+
+@pytest.mark.parametrize("family", ["single_tone_gate", "common_frame"])
+def test_grouped_guard_edge_density(
+    family: str,
+    request: pytest.FixtureRequest,
+    matrix_reference: Callable[[AccuracyCase], ReferenceResult],
+) -> None:
+    inside = grouped_guard_edge_case(family)
+    outside = grouped_guard_edge_case(family, outside=True)
+    with closing(inside.source), closing(outside.source), closing(Engine(1)) as engine:
+        if family == "common_frame":
+            for case, reason in ((inside, "accepted"), (outside, "bath")):
+                pump, probe = case.batch.tracks
+                metric = common_frame_diagnostic(
+                    case.source.model((0,)),
+                    (pump.port, probe.port),
+                    (float(pump.frequency_ghz[0]), float(probe.frequency_ghz[0])),
+                    (float(pump.amplitude[0]), float(probe.amplitude[0])),
+                    float(case.batch.end_ns[0]),
+                )
+                assert metric.reason == reason, metric
+                assert isinstance(metric.bath, RWAGuardMetric)
+                assert metric.bath.value == pytest.approx(
+                    metric.bath.threshold, rel=1e-3
+                )
+        else:
+            with pytest.raises(NoValidKernel, match="split budget"):
+                segment_routing.inspect_dispatch(
+                    engine, outside.source, (outside.batch,), families=(family,)
+                )
+        result = segment_routing.evolve(
+            engine, inside.source, (inside.batch,), families=(family,)
+        )
+        assert not result.paths.guard_failed_by_family
+        require_families(result.paths, (family,))
+        reference = matrix_reference(inside)
+    error = density_error(result.densities, reference.density)
+    request.node.user_properties.append(
+        measurement_property(
+            AccuracyMeasurement(inside.name, family, error, reference.convergence_error)
+        )
+    )
+    assert error <= 2e-3, f"{inside.name}: density error {error:.9g} > 2e-3"
 
 
 def test_constant_multitone_guard_edge_density(request: pytest.FixtureRequest) -> None:

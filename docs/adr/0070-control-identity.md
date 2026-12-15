@@ -30,7 +30,7 @@ Dispatcher 只認 socket 身份，不信任業務參數自稱的身份。信任�
 
 主視窗是唯一的 Qt 控制狀態訂閱者，把唯讀同步給新開與已開的 tab／view；共用 dialog 只提供唯讀 setter，不讀控制權或 run 狀態。Remote 時可開非 modal 觀察窗，純檢視仍可做；交回 Local 時恢復寫入但不放寬原有忙碌或有效性限制。Confirmation、chooser 與寫回編輯保留 modal 保護。各視窗實際禁用的動作由[宿主的視窗投影](../../lib/zcu_tools/gui/app/measure/ui/README.md)決定，不能從[可遠端開窗或取圖](0068-remote-transport.md#measure-具名視窗)推論本機編輯權。
 
-Local 操作者仍能按量測或裝置的 Stop：先鎖定為 Local，再請求停止。Measure 內的 workflow Stop 也走這條入口。Stop 是唯一自動收回的動作，讓人不必先操作控制權指示燈就能請求停止；不代表硬體已停止。本機使用者關主窗時，只要 holder 是 Remote 就先確認，即使該 holder 已離線。接受後走原本 shutdown，不隱含接管。`app.shutdown` 不走此本機確認，另見 [RPC 關閉收據](../../lib/zcu_tools/gui/app/measure/remote/README.md#shutdown-receipt)與 [Measure UI 的關閉流程](../../lib/zcu_tools/gui/app/measure/ui/README.md#關閉量測視窗)與 [ADR-0066 的 drain 契約](0066-operation-lifecycle.md)。
+Local 操作者仍能按量測或裝置的 Stop：先鎖定為 Local，再請求停止。Measure 內的 workflow Stop 也走這條入口。Stop 是唯一自動收回的動作，讓人不必先操作控制權指示燈就能請求停止；不代表硬體已停止。本機使用者關主窗時，只要 holder 是 Remote 就先確認，即使該 holder 已離線。接受後走原本 shutdown，不隱含接管。`app.shutdown` 不走此本機確認，也不能以 holder 身分略過活躍操作的檢查。另見 [RPC 關閉收據](../../lib/zcu_tools/gui/app/measure/remote/README.md#shutdown-receipt)與 [Measure UI 的關閉流程](../../lib/zcu_tools/gui/app/measure/ui/README.md#關閉量測視窗)與 [ADR-0066 的 drain 契約](0066-operation-lifecycle.md)。
 
 **依據。** 使用者 2026-10-12 裁定預設需持權、只標唯讀，2026-10-15 裁定 dialog 只提供 setter，2026-10-18 覆核由 Measure 主窗同步唯讀。嵌入 Measure 的 workflow Stop 沿用 reclaim 由 advisor 2026-10-22 代裁，仍待使用者覆核。
 

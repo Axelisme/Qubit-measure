@@ -28,7 +28,7 @@ from tests.gui._context_reads import capture_focus
 @pytest.mark.parametrize("field", ("runner", "progress"))
 def test_shared_build_preserves_session_infrastructure_instances(field: str) -> None:
     bus = BaseEventBus()
-    gate = RunBlocksHardwareGate(run_kind="run", bus=bus)
+    gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus)
     handles = OperationHandles()
     background = MagicMock()
     progress = ProgressService(MagicMock())

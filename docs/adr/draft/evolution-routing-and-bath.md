@@ -2,23 +2,14 @@
 status: draft
 ---
 
-# 共用耗散的遷移契約
+# 演化算法的剩餘共用浴遷移
 
-**讀者：** framework-dev、agent。查找已裁定但尚未實作的共用 bath owner 契約。
+**讀者：** framework-dev、agent。查找尚未完成的共用浴遷移，以及哪些算法不在遷移範圍內。
 
 ## 共用 bath owner
 
-已遷移的 family、成形驅動的分裂式耗散與 guard、獨立參考解及環境的現行契約見 [〈算法內聚，共用數值有單一 owner〉](../0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)。
+**規則。** 演化層的長期目標是讓其餘留用的 secular family 和需要耗散的 guard 分批接上同一個 bath owner。若只刪除部分 family 而不遷移，留下的 family 仍各自取用耗散數值。先按 [family 去留規則](../0096-simulation-validation.md#family-去留合格只比耗時)決定是否留用，不先改可能刪除的 family。
 
-**規則。** 其餘留用的 family 與需要耗散的 guard 分批改由同一個 bath owner 取數值。
+尚未遷移的恆幅 family 接上 owner 時，保留原演化方法。已有精確 generator 一併演化 Hamiltonian 與浴時，不為接 owner 拆出浴半步，以免引入新的分裂誤差。這個共用浴不納入非 Markov bath 與非 secular 完整 `L`。現行接縫見 [ADR-0078〈算法內聚，共用數值有單一 owner〉](../0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)，[Kernel 算法 owner](../../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)說明現有算法取浴的方式；[Pareto 資料](../../../tools/data/family_pareto/README.md#family-優勢場景)記優勢場景、遷移重測及未找到優勢的候選，不是剩餘批次清單。
 
-**例子。** 遷移尚未接上 owner 的恆幅 family 時，保留它的演化方法。若 kernel 與 guard 都需要浴數值，兩者各向 owner 取用。
-
-**邊界。** 這是演化層的長期目標。其他 family 在去留判定後分批遷移，要刪的不遷。未遷的 secular family 不算相干轉移。非 Markov bath 與非 secular 完整 `L` 不納入。
-
-**否決的選項。**
-- 一次遷完所有 family：會先改可能刪除的 family。
-- 只靠刪 family 降維護成本：其餘 family 仍各自讀耗散。
-- 把 bath 一律拆成獨立半步：拆開已有的精確 generator 會引入分裂誤差。
-
-**依據。** 使用者 2026-12-06 裁定。見[分批遷移討論](../../discussions/2026-12-06-secular-coherence-transfer.md#問題)。
+**依據。** 使用者 2026-12-06 裁定。[共同浴討論](../../discussions/2026-12-06-secular-coherence-transfer.md)保留首批取捨，不當作實作進度。

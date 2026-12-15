@@ -385,7 +385,7 @@ def test_run_finished_emits_outcome_finished():
 
 
 @pytest.mark.parametrize("cancel_requested", [False, True])
-def test_result_commit_failure_settles_run_as_failed(
+def test_output_planning_failure_remains_failed_even_after_stop(
     native_session, caplog, cancel_requested: bool
 ) -> None:
     state, tab_id, adapter = make_state()
@@ -399,23 +399,24 @@ def test_result_commit_failure_settles_run_as_failed(
         parameters=native_session.state.get_tab("tab").run.parameters,
     )
     token = svc.start_run(inputs, plots=plots)
-    failure = RuntimeError("commit refused")
+    failure = RuntimeError("output planning refused")
     adapter.save_stem.side_effect = failure
     if cancel_requested:
         assert svc.cancel_run()
     assert bg.last_on_done is not None
-    bg.last_on_done(
-        RunRecord(
-            None, object(), metadata=historical_metadata().model_dump(mode="json")
-        )
+    result = RunRecord(
+        None, object(), metadata=historical_metadata().model_dump(mode="json")
     )
+    bg.last_on_done(result)
 
     outcome = handles.poll(token)
     assert outcome is not None and outcome.status == "failed"
-    assert outcome.error == "RuntimeError('commit refused')"
+    assert outcome.error is not None and "output planning refused" in outcome.error
     assert svc.active_token is None
     assert not state.is_tab_running(tab_id)
-    assert state.get_tab(tab_id).run.result is None
+    pane = state.get_tab(tab_id).run
+    assert pane.result is result
+    assert pane.stop_requested is cancel_requested
     assert any(
         record.exc_info is not None and record.exc_info[1] is failure
         for record in caplog.records

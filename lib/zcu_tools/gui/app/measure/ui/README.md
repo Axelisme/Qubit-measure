@@ -29,7 +29,7 @@ same stacked area. New Tab lists registrations for the displayed kind.
 `WorkflowTabs` subscribes to the shared workflow facet, so remote opens mount
 panes without going through a GUI selection command. Same-name tabs keep
 monotonic display numbers. The status badge returns to the active workflow.
-The shared RUN lease locks competing panes and Entry/SoC submissions.
+An experiment Run or workflow lease locks competing panes and Entry/SoC submissions.
 
 `WorkflowPane` renders the facet's Plan and Tunables drafts with `FormEditor`.
 It forwards Refresh, Start, Stop, Apply and Discard to the facet.
@@ -107,8 +107,10 @@ text; the tab still opens.
 
 `ExperimentFigureArea` resolves the request against the current native Figure on
 its Qt thread. The gallery holds only the raster. It discards that raster on a
-figure refresh, when Data is hidden, or when the tab closes. An unpublished Run
-that fails clears its own preview and reading without changing the selected pane.
+figure refresh, when Data is hidden, or when the tab closes. A Run that fails
+without a result or during final drawing clears its preview and reading without
+changing the selected pane. Use the Run's error message, not the preview, to
+check whether [this Run retained data for Analyze or Save](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動).
 If draw reenters the owner, only the current reading request can update the view.
 A draw failure shows an inline error for that figure and does not disable Save.
 The reader does not load a saved image, write an artifact, or attach a canvas.
@@ -241,6 +243,7 @@ below the path and use the shared `gui.widgets.error_colour` rule.
 
 ## 關閉量測視窗
 
+本機關窗用 live handle 的總數與未保存的量測資料決定是否顯示關窗風險提示，不按操作種類篩選。Remote 持有控制權時另有[本機確認](../../../../../../docs/adr/0070-control-identity.md#rpc-與-gui-寫入)。
 `MainWindow._perform_close` 呼叫 `Controller.finish_close()`，逾時後由 `_on_drain_decision` 排下一輪 drain 或 teardown；何時允許關窗見 [ADR-0066〈Shutdown 與 device 資源〉](../../../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)。
 [Auto-align 的 worker 啟動](../../../interactive/flux_pick.py)走背景執行策略，沒有獨立 operation handle；同步 Save 不啟動 worker。
 

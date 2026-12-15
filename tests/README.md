@@ -812,7 +812,8 @@ Registry CRUD 使用真 `FakeDevice`。`services/test_device_registration.py` �
 
 `DeviceService.poll_device_info(name)` 測試應視為 best-effort off-main live-read contract：memory-only、
 connect/disconnect 等非 setup mutation 會 skip；`SETTING_UP` 的 selected device 可 poll current driver
-info 來刷新 cache/UI，但 late delivery 若已進入非 setup mutation 不可 bump/emit。
+info 來刷新 cache/UI。`tests/gui/session/services/test_device_polling.py` 驗證交付時若已進入
+非 setup mutation，或同名已換成另一個 driver，舊讀值不改 cache、版本或事件。
 
 等待 async device connect 時同時觀察 success 與 `operation_failed`，以共用 `qt_until` 等到其中
 一項已交付，再斷言結果。不要用只聽 success 的裸 `QEventLoop.exec()` 或 elapsed deadline 的

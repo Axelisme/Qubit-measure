@@ -132,6 +132,11 @@ class SecularBathMap:
     coherence_decay: NDArray[np.float64]
     _transfer_layout: _TransferLayout | None
 
+    @classmethod
+    def for_model(cls, model: SecularModel) -> "SecularBathMap":
+        """Build an uncached bath when standalone diagnostics or playback have no ModelSource."""
+        return _secular_bath_map(model)
+
     def population_step(self, duration_ns: float) -> NDArray[np.float64]:
         """Return a new column-convention population map exp(Q * duration_ns)."""
         return np.asarray(
@@ -163,6 +168,63 @@ class SecularBathMap:
             float(np.ptp(angular)),
             free_comm,
             free_double_comm,
+        )
+
+    def gate_split_rate(self, model: SecularModel) -> float:
+        """Return the single-tone gate segment proxy in ns⁻¹.
+
+        Take the max of outgoing rate and total pair loss in this bath's
+        possibly shifted model. This proxy does not include coherence transfer.
+        """
+        return float(
+            max(
+                (-self.population_generator.diagonal()).max(),
+                coherence_decay(model).max(),
+            )
+        )
+
+    def transfer_detuning_ghz(self, model: SecularModel) -> float:
+        """Return the largest Bohr-frequency gap joined by transfer, in GHz.
+
+        Use this bath's possibly shifted model, or return zero with no transfer.
+        Only pairs directly coupled by the nonzero bath generator count.
+        """
+        layout = self._transfer_layout
+        if layout is None:
+            return 0.0
+        energy = model.energies_ghz
+        gaps = energy[layout.rows] - energy[layout.cols]
+        largest = 0.0
+        for positions, transfer in layout.batches:
+            block = gaps[positions]
+            detuning = np.abs(block[..., None] - block[:, None, :])
+            largest = np.maximum(
+                largest, np.max(detuning, where=transfer != 0, initial=0)
+            )
+        return float(largest)
+
+    def driven_half_step(
+        self,
+        model: SecularModel,
+        half_ns: float,
+        duration_ns: float,
+        budget: float | None,
+    ) -> "LabBathStep":
+        """Build a lab half-step for this bath's possibly shifted driven row.
+
+        half_ns is the bath step length in ns and duration_ns is the full row
+        time in ns. None retains transfer; a finite budget omits it only when
+        the whole-row trace-norm error bound fits 1% of that allowance.
+        """
+        step = self.lab_step(model, half_ns)
+        if (
+            budget is None
+            or not len(step.blocks.rows)
+            or step.includes_transfer(np.asarray(duration_ns), budget)
+        ):
+            return step
+        return LabBathStep(
+            step.populations, step.decay, _empty_coherence_blocks(), step.transfer_rate
         )
 
     def lab_step(self, model: SecularModel, half_ns: float) -> "LabBathStep":
@@ -530,6 +592,17 @@ def secular_bath_ode(model: SecularModel, *, include_transfer: bool) -> SecularB
     )
 
 
+def common_frame_dressing_rate(model: SecularModel) -> float:
+    """Return the common-frame SW dressing scale in ns⁻¹ before grouped transfer.
+
+    This is the sum of the largest outgoing rate and the largest pure
+    dephasing rate in the supplied model, including any dephasing shift.
+    """
+    return float(
+        np.max(model.rates_per_ns.sum(axis=0)) + np.max(model.dephasing_per_ns)
+    )
+
+
 @dataclass(frozen=True)
 class SecularSplitRates:
     """Secular scalars for calibrated Strang estimates in the lab energy basis.
@@ -641,17 +714,21 @@ class LabBathStep(NamedTuple):
         return duration_ns * self.transfer_rate > _TRANSFER_BUDGET_FRACTION * budget
 
 
+def _empty_coherence_blocks() -> CoherenceBlocks:
+    indices = np.empty(0, dtype=np.int64)
+    blocks = CoherenceBlocks(
+        indices, indices, np.zeros(1, dtype=np.int64), np.empty(0, dtype=np.complex128)
+    )
+    for array in blocks:
+        array.setflags(write=False)
+    return blocks
+
+
 def _lab_coherence_blocks(
     layout: _TransferLayout | None, loss: NDArray[np.float64], duration_ns: float
 ) -> tuple[CoherenceBlocks, float]:
     if layout is None:
-        indices = np.empty(0, dtype=np.int64)
-        return CoherenceBlocks(
-            indices,
-            indices,
-            np.zeros(1, dtype=np.int64),
-            np.empty(0, dtype=np.complex128),
-        ), 0.0
+        return _empty_coherence_blocks(), 0.0
     rows, cols = layout.rows, layout.cols
     diagonal = np.asarray(-loss[rows, cols], dtype=np.complex128)
     batches = _constant_blocks(layout, duration_ns, diagonal)
@@ -707,32 +784,119 @@ def apply_lab_coherences(rho, decay, blocks, values):
             rho[blocks.rows[i], blocks.cols[i]] = value
 
 
-def secular_half_step(
-    model: SecularModel, half_ns: float
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Return new real population and coherence maps for a half-step in ns.
+class GateBathBatch(NamedTuple):
+    """Key-aligned half steps for compiled split gate playback.
 
-    The caller chooses the half-step duration and owns the mutable arrays.
+    Populations, decay and transfer rates are stacked by key. blocks concatenates
+    the sparse maps; bounds holds the boundaries in entries, offsets and values.
+    Each key's block offsets are relative to the start of that key's entries.
     """
-    generator, decay = secular_operators(model)
-    return np.asarray(expm(half_ns * generator), dtype=np.float64), np.exp(
-        -half_ns * decay
+
+    populations: NDArray[np.float64]
+    decay: NDArray[np.float64]
+    blocks: CoherenceBlocks
+    bounds: NDArray[np.int64]
+    transfer_rates: NDArray[np.float64]
+
+    @property
+    def nbytes(self) -> int:
+        """Return bytes owned by the stacked maps and sparse indices."""
+        return sum(
+            a.nbytes
+            for a in (
+                self.populations,
+                self.decay,
+                *self.blocks,
+                self.bounds,
+                self.transfer_rates,
+            )
+        )
+
+    @classmethod
+    def pack(cls, steps: list[LabBathStep]) -> "GateBathBatch":
+        """Stack selected half-steps in key order as a read-only compiled payload."""
+        bounds = np.zeros((len(steps) + 1, 3), dtype=np.int64)
+        for key, step in enumerate(steps):
+            block = step.blocks
+            bounds[key + 1] = bounds[key] + (
+                len(block.rows),
+                len(block.offsets),
+                len(block.values),
+            )
+        if len(steps) == 1:
+            step = steps[0]
+            populations, decay, blocks = (
+                step.populations[None],
+                step.decay[None],
+                step.blocks,
+            )
+        else:
+            populations = np.stack([step.populations for step in steps])
+            decay = np.stack([step.decay for step in steps])
+            blocks = CoherenceBlocks(
+                np.concatenate([step.blocks.rows for step in steps]),
+                np.concatenate([step.blocks.cols for step in steps]),
+                np.concatenate([step.blocks.offsets for step in steps]),
+                np.concatenate([step.blocks.values for step in steps]),
+            )
+        transfer_rates = np.array([step.transfer_rate for step in steps])
+        for array in (populations, decay, *blocks, bounds, transfer_rates):
+            array.setflags(write=False)
+        return cls(populations, decay, blocks, bounds, transfer_rates)
+
+
+@njit(nogil=True, cache=True)
+def gate_bath_at(baths: GateBathBatch, key: int) -> LabBathStep:
+    """Return the LabBathStep at key in the packed GateBathBatch."""
+    first, last = baths.bounds[key], baths.bounds[key + 1]
+    blocks = baths.blocks
+    return LabBathStep(
+        baths.populations[key],
+        baths.decay[key],
+        CoherenceBlocks(
+            blocks.rows[first[0] : last[0]],
+            blocks.cols[first[0] : last[0]],
+            blocks.offsets[first[1] : last[1]],
+            blocks.values[first[2] : last[2]],
+        ),
+        baths.transfer_rates[key],
     )
 
 
 @njit(nogil=True, cache=True)
-def split_step(rho, unitary, populations, coherences):
-    """Return one secular half-D/U/half-D step on a joint density matrix.
+def _phase_coupled_entries(rho, blocks, into_lab):
+    for i in range(len(blocks.rows)):
+        row, col = blocks.rows[i], blocks.cols[i]
+        rho[row, col] *= into_lab[row] * into_lab[col].conjugate()
 
-    populations and coherences are real half-step maps, not generators.
-    Diagonal population transfer replaces diagonal coherence damping. Inputs
-    remain untouched; the returned matrix is newly owned, without normalization.
+
+@njit(nogil=True, cache=True)
+def split_lab_bath_step(rho, unitary, half_step: LabBathStep, frames=None):
+    """Return half bath, unitary conjugation, half bath on a newly owned density.
+
+    Supply a LabBathStep built for half the duration of the unitary step.
+    In a rotating frame supply the into-lab ket phases at the start and end
+    of the unitary. Only coupled coherences need to change frame; populations
+    and scalar decay commute with it. The input density is untouched.
     """
+    populations, decay, blocks = (
+        half_step.populations,
+        half_step.decay,
+        half_step.blocks,
+    )
     result = rho.copy()
     for half in range(2):
         diagonal = np.diag(result).copy()
         updated = populations.astype(np.complex128) @ diagonal
-        result *= coherences
+        if not len(blocks.rows):
+            result *= decay
+        elif frames is None:
+            apply_lab_coherences(result, decay, blocks, blocks.values)
+        else:
+            frame = frames[half]
+            _phase_coupled_entries(result, blocks, frame)
+            apply_lab_coherences(result, decay, blocks, blocks.values)
+            _phase_coupled_entries(result, blocks, frame.conj())
         for i in range(len(result)):
             result[i, i] = updated[i]
         if half == 0:

@@ -122,8 +122,7 @@ resonator 名單與三個找谷門檻；框架只接收分析結果、Figure 和
 - [`services/`](services/app_services.py)：app service layer。Run、Analyze、PostAnalyze、Load 與 Tab 將 pane 提交及退役資源清理交給 `pane_commit`。
   GuardService 統一 domain admission，啟動時的 hardware exclusion 由 gate 裁決。
   各 operation 決定終局與觸發清理的時機。Run 與 Load 不依賴 WritebackService 來清理 draft。
-  Run metadata 的 `completion` 為 `stopped`，只表示前端在 core 返回前發出 Stop 或接受 scope cancel 請求。
-  這個欄位不說明結果是否完整，也不記錄 [runtime 的 `stop_condition`](../../../experiment/v2/runtime/README.md#stop-與-retry) 是否命中。
+  Run 的採集、停止標記與終局見 [services〈Run 證據〉](services/README.md#run-證據)。
   Primary Analyze 提交時從來源 RunRecord 擷取 adapter 摘要行。GUI Analysis 直接顯示這些行，MCP 透過 RPC 的
   [AnalysisPresentation](remote/README.md#analysis-presentation) 回傳同一份摘要行與來源 Run ID。
   摘要行依 [R10](../../../../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要) 呈現，不寫入原生分析結果或 [workflow operation wire](remote/README.md#workflow-operation-facts)。
@@ -138,10 +137,11 @@ resonator 名單與三個找谷門檻；框架只接收分析結果、Figure 和
   `preview_pane_transition` 與 Analysis/Post swap 共用退役選擇，回傳具名失效事實。
   查詢不改版本、artifacts、draft 或 plots，service/control 只轉接，remote 只投影 wire 字串與順序。
   State 不規劃 artifacts、不執行退役清理，也不在交換時遞增版本。
+  `State.remove_tab` 刪除 `tab:<id>` 及 `tab:<id>:` 開頭的版本鍵，不影響同名前綴的其他 tab。
   Analysis 與 PostAnalysis 各自保存 `WritebackDraft | None`，None 表示沒有 draft。
 - [`services/pane_commit.py`](services/pane_commit.py)：提交 Run、Analysis、PostAnalysis pane。
   它先規劃 artifacts，再交 State 交換，遞增版本，最後關閉退役 draft 並釋放 plots。
-  規劃失敗保留舊 pane。清理失敗逐項記錄，不回滾已提交結果，也不跳過其他資源。
+  規劃失敗時按 producer 決定保留舊 pane 或發布未規劃的新結果，見 [artifacts〈輸出規劃〉](artifacts/README.md#輸出規劃)。清理失敗逐項記錄，不回滾已提交結果，也不跳過其他資源。
   Run 提交清空 Analysis 與 PostAnalysis，Analysis 提交清空 PostAnalysis，PostAnalysis 提交保留 Analysis。
   Tab 移除後也由此 module 清理退役資源。未發布的 plots 由 `discard_unpublished_plots` 結束產生作業，不呈現最後一幀，並保證釋放 attachments。
 - [`artifacts/`](artifacts/handover.py)：tracker、SaveService、SaveControl、保存中心與 `ArtifactHandover`。
@@ -193,11 +193,10 @@ It does not duplicate the existing facet commands.
 same session bundle to embedded borrowers. `Controller.workflow_control()`
 provides the headless workflow tab registry, captured forms, native run control
 and retained figure/record queries. GUI panes and remote callers use this same
-owner. Workflow runs borrow the session RUN lease, runner and progress. Closing
-an idle workflow tab releases only its presentation. Panes dispose their own
-subscriptions, editors and timers before deleting children; they never drain
-or disconnect the shared session. Native Ask answers and cancellation drain
-continue on the retained operation worker and lease, never on the UI loop.
+owner. Workflow borrows the session runner, hardware gate and progress, not the
+experiment's lease; see [Workflow hosting](#workflow-hosting). Panes dispose their
+own subscriptions, editors and timers before deleting children; they never drain
+or disconnect the shared session.
 
 The toolbar keeps New Tab ▾ on the left and Entry…, SoC…, Devices…, Inspect…,
 Predictor…, Results browser…, and More ▾ on the right. When space is short,
@@ -220,17 +219,22 @@ unavailable under Remote control.
 The toolbar opens Entry… and SoC… as separate non-modal windows. Entry manages
 result entries and working points; SoC connects the board and displays soccfg
 through `Controller.soc_control`. The named `soc` window supports remote screenshots.
-Session dialogs remain available for inspection during Run or remote control.
-Run disables Entry and SoC submissions. Inspect, Devices and ARB retain their
-existing Run policy. Remote control makes the shared dialogs read-only,
-including [Predictor](ui/README.md). Local restores editing subject to each
-dialog's Run and validation gates.
+Session dialogs remain available for inspection during Run, workflow execution
+or remote control. The shared `run`/`workflow` lease check disables submissions
+only from Entry and SoC. Other dialogs retain their own operation policies.
+Remote control makes the shared dialogs read-only, including [Predictor](ui/README.md).
+Local restores editing subject to each dialog's operation and validation gates.
 
-`Controller.session_services.soc_connection.install_soc` / `uninstall_soc` publish
-or unpublish a board on the owner thread. `register_device` adopts a built driver through DeviceService.
-Ownership and close ordering are defined in [ADR-0064〈保存與關閉〉](../../../../../docs/adr/0064-process-startup.md#保存與關閉).
+The caller builds the board and config. A successful
+`Controller.session_services.soc_connection.install_soc` hands them to the GUI
+on the owner thread; `uninstall_soc` removes them. For replacement and release
+callbacks, see [Session〈SoC 配對與釋放〉](../../session/README.md#soc-配對與釋放).
+`register_device` adopts a built driver through DeviceService. Close ordering is
+defined in [ADR-0064〈保存與關閉〉](../../../../../docs/adr/0064-process-startup.md#保存與關閉).
 `Controller.close()` drains only; `finish_close()` also runs the callbacks and calls `close_hardware()`.
 MainWindow close, programmatic shutdown and the runtime fallback share `finish_close()`.
+Local close counts all live handles for [confirmation](ui/README.md#關閉量測視窗);
+[remote shutdown](remote/README.md#shutdown-receipt) refuses while any handle is live.
 
 The runtime's `MeasureGuiBehavior.close()` delegates to its owner-thread
 `dispose()`. After successful `finish_close()`, it stops the remote adapter and
@@ -266,7 +270,8 @@ On-close callbacks run on-owner and use nonblocking facets without self-queuing.
 own their files and close-time capture. `summary()` sets the successful terminal
 status line; unhandled script errors override it.
 `StartupService` shares the operation runner, handles and background drain.
-Its app-local startup lease blocks Run while allowing script hardware commands.
+Its app-local `startup` lease conflicts with another startup, experiment Run or
+workflow, without excluding the script's own SoC and device commands.
 Progress and terminal facts update the status bar and Run controls. Owner calls
 carry an app-local system startup origin through existing operation attribution.
 Script-initiated device failures retain their terminal fact, failed handle and
@@ -332,8 +337,9 @@ imports the lab registry.
 
 `Controller.workflow_control()` returns the headless facet. Each `open(name)`
 creates independent plan/tunables drafts, including repeated names. `tab_id`
-addresses a draft owner; `run_id` addresses its native run. Start, Stop and Apply
-use the same runner, operation and RUN lease as experiment tabs.
+addresses a draft owner; `run_id` addresses its native run. Experiment and
+workflow use the same runner and hardware gate. Workflow Start takes a `workflow`
+lease, mutually exclusive with experiment `run` leases and other workflow leases.
 Busy runs, including Ask waits, refuse tab close. Closing the last idle workflow tab
 does not drain services or disconnect hardware.
 
@@ -354,7 +360,7 @@ batch submits the current shared draft.
 `WorkflowAttachment(script=...)` pairs an async workflow with its native plan,
 live tunables and optional summary types. One Runner worker calls Engine.execute
 through terminal completion. Ask retains that worker, operation, progress and
-RUN lease. Answer signals it without another submission.
+`workflow` lease. Answer signals it without another submission.
 Running and waiting Apply both publish a complete tunables model and a new revision.
 The next tun.current read sees it; already captured operation cfg stays unchanged.
 Each operation calls its callable once. Cooperative child cancellation delivers
@@ -372,9 +378,9 @@ The headless owner retains `last_exchange` with the latest question, accepted
 answer and waiting/submitted/answered/cancelled presentation state. Qt panes and
 RPC/MCP status read the same facts. GUI Answer sends the rendered question ID,
 not whichever question is pending at click time. Submitted is not acceptance.
-Stop releases Ask with None on its existing worker. Control I/O failure retains
-its original cause and fails after worker cleanup. Only terminal owner delivery
-settles the operation and releases RUN.
+Stop makes Ask raise `ScriptCancelled` on its existing worker. Control I/O failure
+retains its original cause and fails after worker cleanup. Only terminal owner
+delivery settles the operation and releases the `workflow` lease.
 The tab injects `WorkflowPlots`. Each `Scope.call` receives fresh same-host operation Plots. The framework
 finishes them before returning or propagating an error; run_core adapts core calls.
 `WorkflowFigures` tiles workflow figures and the current operation together,
@@ -412,21 +418,13 @@ it never queries a live driver.
 RunService 在 run 終局後請 DeviceService 背景讀回已連線儀器。成功台更新觀察 cache，失敗台保留既有值。這項讀回不改變 run 終局、settlement、lease 或 run 前固定的 acquisition snapshot。
 
 RunInputs 固定 admission 的 DocumentSetCapture，RunPaneState 隨 result 保存同一引用。
-`stop_requested` 表示前端在這次 Run 發出過 Stop 或成功的 selector cancel，包含只取消子層。
-Core 自己設 stop 不改這個欄位。Snapshot 與 wire 的 result_state 交付同一 bool。
-New Run 或非 acquisition replacement 重設為 False。
-GUI 與 operation handle 依 [ADR-0066 的 Run 終局](../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動) 回報；core 正常回傳後，發布與必要的 ledger 寫入都成功才是 `finished`，不因 Stop scope 改變。
-Core 拋錯就標 failed、不發布 record，Stop 後的錯誤也顯示原訊息。
-RunMetadata.completion 的 stopped 表示 core 回傳前前端發出過停止請求，不判定資料是否完整。
+停止標記、結果發布和 `acquired` 的次序見 [services〈Run 證據〉](services/README.md#run-證據)。
+GUI 與 operation handle 共用 [ADR-0066〈取消與互動〉](../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動) 定下的 Run 終局。
 晚開 FIT、interactive factory、Post 與 WB 讀這份 result source，不讀後來的 tab binding。
 Native Load 保留檔案 metadata，從 parameter_snapshot 還原當次 point、library 與 alias。
 Load 接受任意位置的檔案，不讀 live point，也不依 entry 身分選來源。
 缺快照時使用沒有 general、target 或 storage 的空內容，分析可以使用自己的預設值。
-Run／Load 的輸出預覽與 Save 共用 `SaveService.plan_layout`，依目前 roots、記錄的 entry／point 與 adapter stem 計畫 paths。
-正常 Load 後立即有預覽，Analyze／PostAnalyze 後也有預覽，不要求 storage，狀態仍為 Not saved。
-Metadata 缺 native schema 必填 key 時只有 artifact/member declarations，沒有輸出預覽。
-預覽只隔離 `MetadataFieldError`，保留 Load 的原始內容；Save 仍完整驗證 metadata。
-缺 entry 名稱使用 unnamed_entry。Point 為 null 的 global 或歷史結果將圖片副本放在 entry 層 figures/，不建立 unnamed_point。Save report 發布實際 paths、成功與失敗。
+輸出預覽的 paths、缺 metadata 的行為與 Save 重新規劃的時機見 [artifacts〈輸出規劃〉](artifacts/README.md#輸出規劃)。Save report 發布實際 paths、成功與失敗。
 Load 不新增 Run token 或量測歷史。
 純計算來源為 None，不回退到 session；新 Run 與 clear 清除舊來源。Analyze／Post-analyze 不攜帶 predictor。Predictor 是獨立查詢工具，不自動參與實驗。
 

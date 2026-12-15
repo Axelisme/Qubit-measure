@@ -32,7 +32,7 @@ Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 drivi
 
 **規則。** 一般 RPC marshal 到 owner。曾有等待 handler 阻塞 Qt loop，令 owner 無法交付它自己正在等的終局。`operation.await` 在 IO worker 限時等 thread-safe channel，讓 owner 繼續處理；這個例外只給 thread-safe 唯讀等待，不能讀寫 owner State 或版本表。排程時限與 `MethodSpec.off_main_thread` 的限制見 [Measure RPC〈Authority and dispatch〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#authority-and-dispatch)。
 
-`operation.await` 與 MCP `wait(op)` 交付同一 owner 結果；等待逾時不停止工作。Run 的 `finished` 不只需要 core 正常返回，還需要結果發布與必要的 acquired entry 寫入成功。Stop 事實不決定終局。見 [ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動)；[Measure RPC 的 Run scope](../../lib/zcu_tools/gui/app/measure/remote/README.md#run-scope-control)說明 handle、逾時與 Stop feedback 的投影。`status()` 回 GUI 就緒資訊、作用中文件、tabs、進行中 operation 與 MCP session 的 execution 概況，欄位及依 execution 查詢的差異見 [Measure MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
+`operation.await` 與 MCP `wait(op)` 交付同一 owner 結果；等待逾時不停止工作。Run 收尾失敗但結果仍發布時，遠端回與 GUI 相同的錯誤。結果狀態說明有沒有可用資料；不能只看 `failed` 推斷。終局由 [ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動)定義；[Measure RPC〈Run scope control〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#run-scope-control)說明如何查資料與 Stop 回報。`operation.active` 投影 GUI 全部活躍操作，[MCP `status().running`](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)沿用資料，只映射 handle。Recipe 進度另列在啟動它的 MCP session。欄位見 [Measure RPC〈Operation lifecycle〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#operation-lifecycle)，關閉檢查與收據見 [Measure RPC〈Shutdown receipt〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#shutdown-receipt)。
 
 **依據。** Owner wait 死鎖的修復見 Git `1e91a3538`。Run 的終局依 ADR-0066，包含發布成功後 ledger 仍可能失敗的情況。
 

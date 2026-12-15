@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from enum import Enum
 
@@ -20,14 +20,8 @@ from zcu_tools.gui.session.ports import (
 __all__ = ["GatePresence", "RunBlocksHardwareGate"]
 
 
-_SOC_CONNECT = SessionOpKind.SOC_CONNECT.value
-_DEVICE_MUTATIONS = frozenset(
-    {
-        SessionOpKind.DEVICE_CONNECT.value,
-        SessionOpKind.DEVICE_DISCONNECT.value,
-        SessionOpKind.DEVICE_SETUP.value,
-    }
-)
+_SOC = SessionOpKind.SOC.value
+_DEVICE = SessionOpKind.DEVICE.value
 
 
 def _norm(kind: str) -> str:
@@ -49,21 +43,21 @@ class _ActiveLease:
 
 
 class RunBlocksHardwareGate(ExclusionGate):
-    """Mutual exclusion among RUN, SoC connect, and device mutations.
+    """Mutual exclusion among app run kinds, SoC and device operations.
 
-    Measurement-session apps own their app-local RUN enum value, but the hardware
-    policy is shared: RUN blocks RUN, SoC connect, and any device mutation;
-    device mutations conflict only with mutations of the same device.
+    Any run kind conflicts with all run kinds, SoC and device operations.
+    SoC operations conflict with each other. Device operations conflict with
+    mutations of the same device (or any device if no resource is requested).
     """
 
     def __init__(
         self,
         *,
-        run_kind: str,
+        run_kinds: Collection[str],
         bus: BaseEventBus,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._run = _norm(run_kind)
+        self._run_kinds = frozenset(_norm(kind) for kind in run_kinds)
         self._bus = bus
         self._clock = clock
         self._active: dict[int, _ActiveLease] = {}
@@ -136,7 +130,7 @@ class RunBlocksHardwareGate(ExclusionGate):
 
     def is_device_mutating(self, name: str) -> bool:
         return any(
-            lease.kind in _DEVICE_MUTATIONS and lease.resource_id == name
+            lease.kind == _DEVICE and lease.resource_id == name
             for lease in self._active.values()
         )
 
@@ -147,18 +141,14 @@ class RunBlocksHardwareGate(ExclusionGate):
         requested_resource: str | None,
     ) -> bool:
         existing_kind = existing.kind
-        if existing_kind == self._run:
-            return (
-                requested == self._run
-                or requested == _SOC_CONNECT
-                or requested in _DEVICE_MUTATIONS
-            )
-        if requested == self._run:
-            return existing_kind == _SOC_CONNECT or existing_kind in _DEVICE_MUTATIONS
-        if existing_kind == _SOC_CONNECT:
-            return requested == _SOC_CONNECT
-        if existing_kind in _DEVICE_MUTATIONS:
-            return requested in _DEVICE_MUTATIONS and (
+        if existing_kind in self._run_kinds:
+            return requested in self._run_kinds or requested in (_SOC, _DEVICE)
+        if requested in self._run_kinds:
+            return existing_kind in (_SOC, _DEVICE)
+        if existing_kind == _SOC:
+            return requested == _SOC
+        if existing_kind == _DEVICE:
+            return requested == _DEVICE and (
                 requested_resource is None or existing.resource_id == requested_resource
             )
         return False

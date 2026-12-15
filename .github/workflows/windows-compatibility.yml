@@ -1,0 +1,34 @@
+name: Windows compatibility
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-compatibility:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Install locked development dependencies
+        run: uv sync --locked --group quality
+
+      - name: Run Windows compatibility tests
+        run: >-
+          uv run --directory . --no-sync -- pytest -q
+          tests/utils/data_sync/test_binding.py
+          tests/notebook/test_saving.py
+          tests/utils/test_atomic_replace.py
+          tests/utils/test_logging_setup.py
+          tests/gui/session/test_shared_persistence.py
+          tests/gui/app/measure/test_entry_launch_flow.py

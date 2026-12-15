@@ -20,7 +20,7 @@ Agent 要能判斷從哪一層開始、何時介入、去哪裡取得前一步�
 | L3 Workflow | [Workflow 工具](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools)啟動 Measure 承載的實驗流程，不經實驗 tab | 作者決定何時提問，agent 可控制 Stop 與 tunables |
 | [L3 跨實驗整合分析](#l3-跨實驗整合分析) | 腳本直接使用 lib 分析工具 | Agent 判讀證據並選下一步 |
 
-Recipe 透過 GUI owner 操作；workflow 走實驗 runtime，Engine 持有執行事實，作者負責流程的資料保存，見 [ADR-0062](0062-experiment-workflow.md) 的〈Iteration 目錄與保存責任〉。共用 Measure session 與 lease 的位置見 [Measure GUI〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
+Recipe 透過 GUI owner 操作；workflow 走實驗 runtime，Engine 持有執行事實，作者負責流程的資料保存，見 [ADR-0062](0062-experiment-workflow.md) 的〈Iteration 目錄與保存責任〉。共用 Measure session 與硬體 gate 的位置見 [Measure GUI〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
 
 **依據。** 使用者 2026-10-12 裁定[分層及 L0 邊界](../discussions/2026-10-12-agent-interface-layers.md)，2026-10-21 裁定 [recipe 可編排多個 GUI 步驟](../discussions/2026-10-21-recipe-interface-redesign.md)及 [workflow 由 Measure 承載](../discussions/2026-10-21-workflow-positioning-and-hosting.md)。
 
@@ -42,7 +42,7 @@ Recipe 輸入由作者宣告。Framework 從 pydantic `BaseModel` 產生 MCP sch
 
 ### Async 協作與控制命令
 
-見 [ADR-0095〈Async 協作與控制命令〉](0095-workflow-recipe-cooperation.md#async-協作與控制命令)：作者 coroutine、等待與 host 控制的共用邊界。
+見 [ADR-0095〈Async 協作與控制命令〉](0095-workflow-recipe-cooperation.md#async-協作與控制命令)：作者 coroutine、等待與 host 控制的共用邊界。硬體互斥仍由 [ADR-0066 的 gate](0066-operation-lifecycle.md#hardware-gate-presence)裁決。
 
 #### 顯式 Scope 與取消出口
 
