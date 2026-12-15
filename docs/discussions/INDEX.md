@@ -67,19 +67,19 @@
 
 - 2026-11-19 [Evolution 輸出合法 density](2026-11-19-evolution-valid-density.md)：數值保證。短列積分可能使純態的最小特徵值變負，當時改由 Engine 在預算內修正輸出的 density。
 
-- 2026-11-18 [Full-drive gate 的 CPU 競品估價](2026-11-18-gate-direct-duration-price.md)：價格重校。建多 tone gate 前改按列長度估直接 CPU 積分，DRAG lab 估價未過而由留出改列訓練，flat-top lab 留待驗收。
+- 2026-11-18 [Full-drive gate 的 CPU 競品估價](2026-11-18-gate-direct-duration-price.md)：價格重校。建多 tone gate 前改按列長度估直接 CPU 積分，DRAG lab 估價過低，未通過留出驗收，改列訓練，flat-top lab 留待驗收。
 
 - 2026-11-18 [成形脈衝的 fallback 共用與 prepare key 計數](2026-11-18-shaped-fallback-key-reuse.md)：重用與診斷。當時提前解析 guard 以共用備援 period table，保留 timeline 內的 Sambe 共用；同一 key 重建也另計一次。
 
 - 2026-11-18 [移除 private replay](2026-11-18-remove-private-replay.md)：介面退役。FTF 與 single 不再維持逐位重算和舊 archive 入口，除錯改讀當次 capture。
 
-- 2026-11-18 [短 `dop853` row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md)：短列積分。當時在同一 family 加入 DP5(4)，分開計兩種方法的實際端點，合成精度矩陣不代替 FTF 實測。
+- 2026-11-18 [短 `dop853` row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md)：短列積分。當時在同一 family 加入 DP5(4)，按實際選路分別統計兩種方法的端點，合成精度矩陣不代替 FTF 實測。
 
 - 2026-11-18 [`dop853` 的 OpenCL GPU backend](2026-11-18-ftf-gpu-dop853-backend.md)：執行後端。當時採可選 OpenCL 批次與 GUI 背景暖機，沒有合格裝置仍走原 CPU；綁裝置的重算後來由 [debug capture](2026-11-18-remove-private-replay.md)取代。
 
-- 2026-11-17 [Capture 的唯讀體檢與 typed metadata](2026-11-17-capture-inspection.md)：唯讀診斷。當時用 schema 擁有者的 reader 解 metadata，按檔名對回一次 acquire，條件不同僅標記、不重算。
+- 2026-11-17 [Capture 的唯讀體檢與 typed metadata](2026-11-17-capture-inspection.md)：唯讀診斷。當時用 schema 擁有者的 reader 解 metadata，按檔名對回一次 acquire，和實錄條件不符只作標記，不重算。
 
-- 2026-11-17 [Capture 的發布與 acquire 關聯](2026-11-17-capture-publication.md)：發布邊界。當時由 acquire 結束後原子發布一次 manifest，以成功檔名關聯 telemetry，編譯失敗也可留零筆紀錄。
+- 2026-11-17 [Capture 的發布與 acquire 關聯](2026-11-17-capture-publication.md)：發布邊界。當時由 acquire 結束後原子發布一次 manifest，以成功檔名關聯 telemetry，編譯失敗也可發布含零筆演化紀錄的 manifest。
 
 - 2026-11-17 [Engine capture 的逐輪選路事件](2026-11-17-engine-capture-events.md)：逐輪實錄。當時錄下 caller 延後、worker 解決與共用 prefix 的代表執行，避免事後查詢冒充原路由。
 
