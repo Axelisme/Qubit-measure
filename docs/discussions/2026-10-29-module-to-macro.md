@@ -29,7 +29,7 @@ basis:
 | --- | --- |
 | 建 macro | `Module.run` 本來就往 `prog.macro_list` 追加 macro，repo 的迴圈 macro 已有巢狀展開。QICK 只對頂層呼叫 `preprocess`，子 macro 由父層轉發；巢狀 OpenLoop 和 tag 不會被登記。 |
 | 決定結束時間 | QICK 沒有向外報 macro 長度的 API。舊路徑在建構階段用 Python 算 `t`，新路徑需用延後解析的時間引用，並在 preprocess 重排 Join 的交錯順序。資料相依的結尾兩種都算不出，只能先同步再歸零。 |
-| 給 IR 和模擬前端資訊 | IR 只讀 `MetaMacro` 標記，不讀 Module 樹。逐 module 加邊界會切碎 basic block、限制優化並要改 parser。模擬前端才是按 Module 類別解讀、讀二十多個屬性的一方。 |
+| 給 IR 和模擬前端資訊 | IR 不需要改：它已有需要的結構資訊，只讀 `MetaMacro` 標記，不讀 Module 樹。逐 module 加邊界會切碎 basic block、限制優化並要改 parser。模擬前端才是按 Module 類別解讀、讀二十多個屬性的一方。 |
 
 `Module.run` 原本就能呼叫 `read_input`、`cond_jump` 與 `asm_inst`；資料相依控制流不必等 macro 化。可省的是 `Module.run`、模擬器 `vector.py` 和 `timeline.py` 各自重算的時間。第一個方案不能完全移除 Module：`Module.init()` 必須在 preprocess 前宣告 generator、readout、pulse、register 和 dmem，搬不進 macro。收益集中在少算時間，不值得一次改寫約 3100 行 modules、1500 行模擬核心和 6000 行測試，還有約 80 個實驗 `core.py` 受影響。Advisor 建議晚點評估；使用者選先做原型，正式遷移排在 heralding 第一階段之後。
 
