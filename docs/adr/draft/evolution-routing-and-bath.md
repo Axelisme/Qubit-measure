@@ -8,7 +8,7 @@ status: draft
 
 ## 共用 bath owner
 
-已遷移的 family、成形驅動的分裂式耗散與 guard、獨立參考解及環境的現行契約見 [〈算法內聚，共用數值有單一 owner〉](../0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)。
+已遷移的 family、成形驅動和 gate／common-frame 的浴半步與 guard，以及獨立參考解和環境的現行契約，見 [〈算法內聚，共用數值有單一 owner〉](../0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)。
 
 **規則。** 其餘留用的 family 與需要耗散的 guard 分批改由同一個 bath owner 取數值。
 

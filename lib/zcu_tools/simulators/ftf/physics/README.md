@@ -111,10 +111,10 @@ accepts `k` (linewidth multiplier, default `49.59`) and `minimum_rate_per_ns`
 enter the evolution model identity.
 ADC still receives the total directional rates. A segment Stark shift retains
 the original groups without rechecking the shifted transition frequencies.
-At fixed flux, `t4`, `dop853` (CPU and OpenCL) and `t6` apply common-bath
-coherence transfer, as do `period_table` and `shaped_sambe` on shaped drives.
-On flux ramps, `adiabatic_map` applies it without drive and `flux_dop853`
-with drive.
+The [secular bath owner table](../../../simulate/evolution/README.md#algorithm-ownership-and-reuse)
+lists the fixed-flux families that apply common-bath coherence transfer.
+On flux ramps, `adiabatic_map` applies transfer without drive and
+`flux_dop853` applies it with drive.
 Unmigrated secular families still use only the directional and pure rates.
 
 `FluxTrack` carries one source slot across all template points in ns/GHz/rad.
