@@ -39,7 +39,7 @@ Plain RB、heralded RB、CZ 形狀優化的 cfg schema major 分別升至 6、3�
 
 ## 編譯比較與範圍
 
-以 `c333da7d8` 上一版為基準，同一組合成脈衝、seed 7、無 reset。201 點 depth 0–200 的 reference／interleaved 用量從 3750／4145 降為 3728／4114 words；21 點 depth 0–400 從 2803／3612 降到 2777／3586 words。兩組均以提高記憶體內的上限取得超量用量，不表示板子裝得下。原始草稿與量測工作檔未入庫。
+以 `c333da7d8` 上一版為基準，同一組合成脈衝、seed 7、無 reset。201 點 depth 0–200 的 reference／interleaved 用量從 3750／4145 降為 3728／4114 words；21 點 depth 0–400 從 2803／3612 降到 2777／3586 words。兩組編譯都只在記憶體內調高上限，以便讀出超量時的字數。以 4096 words 為基準，只有 201 點的 interleaved 臂前後都超量。原始草稿與量測工作檔未入庫。
 
 當時尚未量測實板 tProc latency。合成設定不能替代用實際 gate 與 reset 設定編譯；若稀疏取點仍不夠，再比較加大掃描範圍和維護額外路徑的成本。[普通 RB guide 的兩臂序列](../../zcu_lab/v2/two_qubit/rb/guide.md#sequences-and-cost)說明如何構成兩臂，不提供板子容量的估算。
 
