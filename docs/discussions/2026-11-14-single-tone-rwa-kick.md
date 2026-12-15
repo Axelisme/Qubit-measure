@@ -17,7 +17,7 @@ basis:
 
 2026-11-14，使用者在簡化實作和保留速度優勢之間，選擇保留 `single_tone_rwa` 並用一階 endpoint kick 修正，也選擇在落地前不先把它移出預設選路。落地做法是在每列演化前後各 kick 一次，丟棄初始 kick 後小於 `1e-5` 的跨 component density 項。最後放行改用省略邊係數的譜範數指標 κ₂，上限 `0.08`，取代剩餘 population transfer 比較；根據 population 把邊加回的步驟仍保留。
 
-當時延期的是**調價工作**，不是 kick 有某種延後成本。Plateau 預設仍先試 RWA、再試 `floquet_period`，沒按兩者成本排序。脈衝長度掃描 L 和雙 gate 間的 idle 掃描 I，在當時 warm 對照中，kick 版 RWA 慢 16–48%，超過 10% 的原判準。審閱接受該交付缺口，但未放寬判準。
+當時延期的是**調價工作**，不是 kick 有某種延後成本。當時在 plateau 的預設候選中，RWA 仍排在 `floquet_period` 之前，兩者不比價。脈衝長度掃描 L 和雙 gate 間的 idle 掃描 I，在當時 warm 對照中，kick 版 RWA 慢 16–48%，超過 10% 的原判準。審閱接受該交付缺口，但未放寬判準。
 
 ## 為什麼不能只收 guard
 
