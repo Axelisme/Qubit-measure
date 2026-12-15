@@ -1,4 +1,4 @@
-"""Tests for the transitions form parsing/preset logic (headless)."""
+"""Headless tests for parsing and editing transition pairs."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def test_format_pairs_roundtrip():
 
 def test_form_get_transitions_drops_empty(qapp):
     form = TransitionsForm()
-    # set only one category, clear the rest
+    form.set_transitions(TransitionDict({"mirror": [(0, 2)]}))
     form.set_transitions(TransitionDict({"transitions": [(0, 1)]}))
     t = form.get_transitions()
     assert t == {"transitions": [(0, 1)]}
