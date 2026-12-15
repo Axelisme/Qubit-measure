@@ -306,7 +306,7 @@
 - 2026-12-09 [Twotone 第二個來源：流程重排、預設值與在 S 上找點](2026-12-09-twotone-source2-pipeline.md)：偵測流程。兩來源共用前處理、各自取峰再合併；其後更換同調窗格及白化流程，不再另扣背景 E。
 - 2026-12-08 [Twotone 第二個來源的同調平均頻譜：白化、限幅與格子同向](2026-12-08-twotone-coherent-average-spectrum.md)：訊號處理。用逐 trace IQ 白化、限幅及五格同向檢查提起弱線；後續以方向加權與中心檢查接替同向檢查。
 - 2026-12-08 [Twotone flux 譜的線訊號保持複數，不投影到單一方向](2026-12-08-twotone-line-signal-complex.md)：訊號表示。同條 trace 上的線在轉折點附近不同軸；單點投影沒有提高偵測率，沿路徑先加複數 IQ 再取模。
-- 2026-12-04 [One-tone 用同一條 IQ 檢查兩個 pole](2026-12-04-onetone-two-pole-analysis.md)：分析選項。預設 One pole；Two poles 只公布資料支持的估計，兩種成功狀態都不寫回。
+- 2026-12-04 [One-tone 用同一條 IQ 檢查兩個 pole](2026-12-04-onetone-two-pole-analysis.md)：分析選項。預設 One pole；Two poles 只公布資料支持的估計，兩種成功狀態都不提議寫回。
 - 2026-12-04 [在 Analyze 表單預填電延遲](2026-12-04-onetone-delay-seed.md)：分析選項。在 Run／Load 的固定來源預填同通道的電延遲；清空即自動搜尋，擬合時不暗中補值。
 - 2026-12-04 [One-tone 頻譜擁有自己的分析選項](2026-12-04-onetone-freq-analysis-options.md)：介面收窄。Python 分析入口只收實驗自己的選項，共用的 One pole 擬合不變。
 - 2026-12-03 [刪除舊讀出鏈原型](2026-12-03-remove-old-readout-chain.md)：移除原型。刪除循環式讀出鏈、two-tone 讀出鏈掃頻及兩種讀出調參，不留舊存檔相容層。

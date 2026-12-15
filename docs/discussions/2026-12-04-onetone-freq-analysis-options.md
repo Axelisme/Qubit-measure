@@ -24,4 +24,4 @@ basis:
 
 ## 依據
 
-這次裁定只收窄 `onetone/freq` 的 Python 輸入，不改共用型別、GUI 或寫回，也沒有留下待議的相容路徑。原始問答未入庫。[One-tone Python 分析選項](../../zcu_lab/v2/onetone/README.md#freq-的-python-分析選項)列出了可用的呼叫，以及直接傳共用型別的後果。
+這次裁定只收窄 `onetone/freq` 的 Python 輸入，不改共用型別、GUI 或寫回，也沒有留下待議的相容路徑。原始問答未入庫。[One-tone Python 分析選項](../../zcu_lab/v2/onetone/README.md#freq-的-python-分析選項)列出了可用的呼叫並指向型別驗證的契約。

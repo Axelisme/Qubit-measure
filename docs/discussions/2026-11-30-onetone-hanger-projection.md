@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-30，使用者只讓 `onetone/freq` 的預設 hanger 條件改用複數投影擬合，也要求還原原本的分析圖格式。共振可解析時仍可提議寫回中心與線寬，不因電延遲分支分不開就一起丟掉；等距 alias、非等距分支分不開或與 seed 衝突時，不提議 delay 校準。
+2026-11-30，使用者只讓 `onetone/freq` 的預設 hanger 條件改用複數投影擬合，也要求還原原本的分析圖格式。[One pole 操作指南](../../zcu_lab/v2/onetone/freq/guide.md#use-the-one-pole-fit)說明現行圖面和寫回條件。共振可解析時仍可提議寫回中心與線寬，不因電延遲分支分不開就一起丟掉；等距 alias、非等距分支分不開或與 seed 衝突時，不提議 delay 校準。
 
 ## 問題
 
@@ -35,7 +35,7 @@ One-tone 掃描量的是讀出共振附近的複數 IQ。電延遲沿頻率轉�
 
 一律只精修一次會漏掉有微小頻率擾動的近等距反例。該反例有四個近等價 delay，中心與線寬仍一致。
 一律精修三次也沒有改善這九筆保存資料。只有解的支持不足或存在接近的候選時才重啟。
-使用者把切換限在明選 hanger、delay 自由擬合、振幅斜率開且二次相位關的 `onetone/freq`；固定 delay、Auto 選模、Transmission 和其餘背景組合都沿用舊法。[One-tone 的適用範圍與寫回](../../zcu_lab/v2/onetone/README.md#freq-的-hanger-初值與-delay)列 GUI 和 Python 的預設差異。
+使用者把切換限在明選 hanger、delay 自由擬合、振幅斜率開且二次相位關的 `onetone/freq`；固定 delay、Auto 選模、Transmission 和其餘背景組合都沿用舊法。[One-tone 預設與 Python 選項](../../zcu_lab/v2/onetone/README.md#freq-的-hanger-初值與-delay)列出切換條件與兩個入口的預設差異。
 
 ## 留下的問題
 
@@ -44,4 +44,4 @@ One-tone 掃描量的是讀出共振附近的複數 IQ。電延遲沿頻率轉�
 
 ## 依據
 
-原始 IQ 與原型診斷未入庫。[hanger 數值入口](../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)列擬合輸入、失敗條件與分支診斷的回傳。依 [ADR-0085](../adr/0085-numerical-fitting-owners.md)〈實驗保留的責任〉，當時由數值工具判定分支，實驗負責呈現與寫回，不重做數值判斷。
+原始 IQ 與原型診斷未入庫。[hanger 數值入口](../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)列擬合輸入、失敗條件與分支診斷的回傳。當時由數值工具判定分支，實驗負責呈現與寫回，不重做數值判斷。一般分工見 [ADR-0085](../adr/0085-numerical-fitting-owners.md)〈實驗保留的責任〉。
