@@ -67,7 +67,7 @@
 
 - 2026-11-19 [Evolution 輸出合法 density](2026-11-19-evolution-valid-density.md)：數值保證。短列積分曾使純態的最小特徵值變負，當時改由 Engine 在預算內修正交給讀出的 density，不改內部 prefix。
 
-- 2026-11-18 [Full-drive gate 比較直接 CPU 積分的估價](2026-11-18-gate-direct-duration-price.md)：價格重校。當時選定按列長估直接 CPU 積分，以決定是否建多 tone gate。第一版低估 DRAG lab，未過留出驗收，重擬時改列訓練；flat-top lab 尚未驗收。
+- 2026-11-18 [Full-drive gate 比較直接 CPU 積分的估價](2026-11-18-gate-direct-duration-price.md)：價格重校。當時選定按列長估直接 CPU 積分，以決定是否建多 tone gate。第一版低估留出的 DRAG lab，重擬時改列訓練。新版未完成留出驗收，剩下的 flat-top lab 未量。
 
 - 2026-11-18 [成形脈衝的 fallback 共用與 prepare key 建構次數](2026-11-18-shaped-fallback-key-reuse.md)：重用與診斷。當時提前解析 guard，讓不同 timeline 共用備援 period table，保留 timeline 內的 Sambe 共用；同一 key 重建也另計一次。
 
