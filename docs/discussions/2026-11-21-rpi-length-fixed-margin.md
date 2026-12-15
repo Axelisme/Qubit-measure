@@ -17,25 +17,16 @@ basis:
 
 ## 結論
 
-使用者在 2026-11-21 確認 Rπ length 與 chain length 的問題相同：「不过它看起来问题是一样的，应该要比照办理。」Rπ length 延用 [chain length 的長度規則](2026-11-21-chain-length-fixed-margin.md)。每點的 pulse 長度為 ADC window 加上可編輯的 `length_margin`。Open 或 Reset 從擷取模組帶入差值。沒有讀出模組才用範本。Cfg schema 從 3.0 升到 4.0，不轉換舊 cfg。
+2026-11-21，使用者裁定 Rπ length 比照 [chain length 的固定長度差](2026-11-21-chain-length-fixed-margin.md)。每點 pulse 長度用 ADC window 加可編輯的 `length_margin`。Open／Reset 從擷取的讀出模組帶入差值，沒有模組才用範本。Cfg schema 從 3.0 升到 4.0，不轉換舊 cfg。
 
-## 問題
+## 比較
 
-Rπ length 原本在每個 ADC window 加 0.11 µs，和讀出模組原先的長度差無關。用含 ring-up 的讀出模組時，掃描會縮短原先為延後開窗保留的 pulse。
+原先每點都在 ADC window 上加 0.11 µs。若模組因 ring-up 已延後開窗，這個公式會縮短模組原為延後開窗保留的 pulse。一律換成讀出範本的 0.03 µs 一樣會丟掉模組原有的差值。只有沒有模組可擷取時，才用[新建範本的差值](2026-11-21-readout-template-window-margin.md)。
 
-## 考慮過的選項
+採用模組差值，操作者可改值，掃描時 pulse 與 window 一起增減。這沿用 [ADR-0073 的固定來源與簡單推導](../adr/0073-measure-form-derivation.md)。不採 `ro_optimize/length` 的固定 RF 長度：後者的目的正是用同一 pulse 長度比較不同的 ADC window。
 
-採用模組差值，讓掃描的 pulse 和 window 一起增減，同時保留操作員編輯差值的能力。這沿用 chain length 的共用初值，也遵循 [ADR-0073](../adr/0073-measure-form-derivation.md) 的固定來源與簡單推導。不使用 `ro_optimize/length` 的固定 RF 長度。後者用同一個 pulse 長度比較不同 ADC window，目的不同。
+## 不變的行為
 
-## 被否決的選項
+差值不會修正原模組的觸發時序。交替序列中從讀出到 π pulse 的等待仍從 RF pulse 結束起算，不另等 ADC 關窗，遵循 [ADR-0083 的 timeline 規則](../adr/0083-program-macros-and-timelines.md#timeline-只存結尾與-reference-分開)。Rπ sums 的形狀與分析契約沒有改。
 
-保留 0.11 µs 或一律改用範本的 0.03 µs，兩者都會捨棄模組已有的差值。0.03 µs 只用於建立範本，以及沒有讀出模組可擷取的表單初值。
-
-## 留下的問題
-
-差值不會修好原模組的觸發時序。R→π 的等待仍從 RF pulse 結束起算，遵循 [ADR-0083](../adr/0083-program-macros-and-timelines.md) 的 timeline 規則，不新增等待 ADC 關窗的步驟。既有 Rπ sums 與分析契約不變。
-
-## 依據
-
-- Rπ length guide（`zcu_lab/v2/twotone/ro_optimize/rpi_length/guide.md`，basis commit 當時的檔案，現已刪除）記錄了表單、序列與保存契約。
-- 使用者指示兩個 ADC window 掃描採同一長度差政策。原始任務工作檔未入庫。
+當時的 Rπ length guide（`zcu_lab/v2/twotone/ro_optimize/rpi_length/guide.md`，basis commit 的檔案，現已刪除）記錄表單、序列和保存契約。原始任務工作檔未入庫。
