@@ -35,4 +35,4 @@ Labber 的索引軸做法沒有修好這個實驗的匯出。即使略過無軸�
 
 ## 依據
 
-沿用 [ADR-0063](../adr/0063-persistence-ownership.md#資料表示與完整性) 的 Native 正本／Labber 衍生分工，以及 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#native-可選變數與-labber-投影) 的 Labber 選集。選集由 [CZ 最佳化的 AXES_SPEC](../../zcu_lab/v2/two_qubit/cz_optimize/core.py) 宣告。撤回的是[原索引軸處置](2026-11-23-labber-scalar-index-axis.md)，不改 reader。
+沿用 [ADR-0063](../adr/0063-persistence-ownership.md#保存目的與-owner) 的 Native 正本／Labber 衍生分工，以及 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#native-可選變數與-labber-投影) 的 Labber 選集。選集由 [CZ 最佳化的 AXES_SPEC](../../zcu_lab/v2/two_qubit/cz_optimize/core.py) 宣告。撤回的是[原索引軸處置](2026-11-23-labber-scalar-index-axis.md)，不改 reader。

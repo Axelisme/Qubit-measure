@@ -170,7 +170,7 @@ Workflow 的同步 `get_device_cfg(name)` 與完整 cfg `setup_device(name, cfg)
 
 Package root 保留公開 exports，只有存取對應名稱時才載入其 owner module；直接使用 persistence exports 仍會載入其所需依賴。
 
-GUI 的 Library、Inspect 與 module writeback 共用 `gui.form` 與 `gui.form_adapter`，直接提交持久 Spec，不經 experiment 的第二套編輯樹。ModuleWriteback 的 proposal 是 ModuleSpec；experiment 仍只接收執行用 typed cfg。跨宿主契約見 ADR-0065、ADR-0008。
+GUI 的 Library、Inspect 與 module writeback 共用 `gui.form` 與 `gui.form_adapter`，直接提交持久 Spec，不經 experiment 的第二套編輯樹。ModuleWriteback 的 proposal 是 ModuleSpec；experiment 仍只接收執行用 typed cfg。Form 機制見 ADR-0079；Inspect 與寫回的提交分工見 ADR-0089、ADR-0008。
 
 - [v2](v2/README.md)：program/v2 的通用 runtime、量化與 SNR 工具。[runtime](v2/runtime/README.md) 說明 Schedule、buffer、run_acquire 與 executor 的執行機制。具體實驗與前端附件由使用者套件提供，組合根注入 catalog，不由框架反向載入。
 - [GE 模型診斷](#ge-模型診斷)：`singleshot_ge_analysis` 的入口與 `fitting_ge_and_plot` 的診斷圖。

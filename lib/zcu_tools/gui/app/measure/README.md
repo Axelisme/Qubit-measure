@@ -395,7 +395,7 @@ Hosting decisions and their reasons are in ADR-0067 and ADR-0068.
 On the Run page, **Defaults** asks for confirmation before discarding form edits and rebuilding defaults from current sources. The corresponding RPC remains `tab.reset_cfg`.
 
 `Session.cfg` owns one `TabFormResource`. The resource owns one `FormState`
-and captures parameters, library and cached device infos on Open, Refresh and Reset. Preview, result and Run use that capture until the next explicit source action. Refresh preserves all authored data and explicit selections, including expression drafts and previously resolved direct defaults. Reset recaptures sources and computes fresh defaults. Capture and factory failures preserve the previous form.
+and captures parameters, library and cached device infos on Open, Refresh and Reset. Preview, result and Run use that capture until the next explicit source action. Refresh rebuilds the definition against the new capture but preserves authored data, explicit selections and seed diagnostics, including expression drafts and previously resolved direct defaults. Reset recaptures sources and computes fresh defaults. Capture and factory failures preserve the previous form.
 Only `open_tab_from_file` isolates adapter `make_form` failure so native history
 can still load without a Form. Template binding and default construction still
 fail before publication. The form area and disabled Run show the factory reason.
@@ -480,7 +480,7 @@ Resource revocation 與 author lower-hook 例外仍傳出，不偽裝成放行�
 UI 的 domain 拒絕停用按鈕並顯示 decision.message，Run 的表單錯誤 tooltip 則指向表單。
 `TabFormResource.result()` 先驗 Form，再轉 cfg。Measure 的 FormEditor 將未接受的無效文字加到這份結論。能確認是同一欄位時以眼前文字為準，無法對應的 native 理由則保留在表單摘要。
 Run 區的 `run.cfg_error` 讀 editor 的診斷數，顯示 `Config invalid: N fields`，單數用 `Config invalid: 1 field`。每次 editor `errors_changed` 都更新計數；全部修正後清空提示並恢復既有 admission。
-還原原值的拒絕只更新底部狀態列，不是表單錯誤。欄位和摘要的分工見 [Measure Qt views](ui/README.md#measure-qt-views) 和 ADR-0065。
+還原原值的拒絕只更新底部狀態列，不是表單錯誤。欄位和摘要的分工見 [Measure Qt views](ui/README.md#measure-qt-views) 和 ADR-0079。
 Run admission 放行後，UI 仍依序以 editor-local 錯誤、startup、其他 tab Run 阻擋 Run。
 Admission 不取得 lease，hardware exclusion 仍由 operation gate 在啟動時裁決，放行不保證啟動成功。
 Remote 也讀取 decision；只有 `unknown_tab` 投影成既有 `INVALID_PARAMS` 與空 reason，其餘拒絕保留 decision 的 reason/message。
@@ -505,5 +505,5 @@ Remote Run 保留 admission 後 `accept()` 執行時 `CfgPreconditionError` 的 
 - [`gui.plotting`](../../plotting/README.md)：explicit figure host、container 與 export。
 - [`mcp.measure`](../../../mcp/measure/README.md)：agent-facing MCP policy layer and tool surface。
 - [ADR-0067](../../../../../docs/adr/0067-gui-application.md)：GUI owners、pane lifecycle、adapter 與 domain facts。
-- [ADR-0065](../../../../../docs/adr/0065-cfg-editing.md)／[ADR-0008](../../../../../docs/adr/0008-cfg-editor-session.md)：Form、Library 與 writeback。
+- [ADR-0065](../../../../../docs/adr/0065-cfg-editing.md)／[ADR-0008](../../../../../docs/adr/0008-cfg-editor-session.md)：Measure Form 與 Run 交接、writeback。Library 編輯的提交見 [ADR-0089](../../../../../docs/adr/0089-inspect-document-commit.md)。
 - [ADR-0066](../../../../../docs/adr/0066-operation-lifecycle.md)／[ADR-0063](../../../../../docs/adr/0063-persistence-ownership.md)：operation、shutdown 與 persistence。

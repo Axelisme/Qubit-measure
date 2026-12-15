@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-Analyze 提出 `ArbAssetWriteback`，不寫檔。使用者可在 GUI 或 MCP 接受發布與引用新 key 的 module 提案。CZ 優化的例子是讓 `cz_f1` 和 `cz_f2` 指向同一份最佳樣本，再更新 local Z。資產屬於 entry，該 entry 的 global 與各 point 共用。Executor 先提交資產，再提交 parameters、library 與 records。發布不覆寫舊資產。現行規則見 [ADR-0008](../adr/0008-cfg-editor-session.md#writeback-proposal-與提交) 與 [ADR-0063](../adr/0063-persistence-ownership.md#失敗路徑與遷移邊界)。
+Analyze 提出 `ArbAssetWriteback`，不寫檔。使用者可在 GUI 或 MCP 接受發布與引用新 key 的 module 提案。CZ 優化的例子是讓 `cz_f1` 和 `cz_f2` 指向同一份最佳樣本，再更新 local Z。資產屬於 entry，該 entry 的 global 與各 point 共用。Executor 先提交資產，再提交 parameters、library 與 records。發布不覆寫舊資產。現行規則見 [ADR-0008](../adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 
 ## 問題
 
@@ -28,7 +28,7 @@ Analyze 提出 `ArbAssetWriteback`，不寫檔。使用者可在 GUI 或 MCP 接
 - 讓 Analyze 直接寫 NPZ，writeback 只改引用。這樣不必擴充 Apply，但無法用 Apply 決定要不要保存樣本。
 - 讓 recipe 寫檔。使用者在 2026-11-19 補充：「然后发布 arbitrary 资产这是可以的，但是我其实觉得 recipe 内想要写档案也是没有问题的。」比較過 writeback 可供 GUI 與 MCP 使用、recipe 寫檔只有 MCP 途徑後，使用者同日對維持 writeback 案答：「可以」。
 
-這次遵循 [ADR-0008](../adr/0008-cfg-editor-session.md) 的提案與提交分離，以及 [ADR-0063](../adr/0063-persistence-ownership.md) 的 accepted ledger 和分組提交。與 [range_find 的參數寫回](2026-11-16-range-find-writeback-upsert.md) 不同，既有同名資產可能已有別的 module 引用。相同的 time、I、Q 算已存在，原檔不動。樣本不同則整個資產組不寫，後續組也不提交。
+這次遵循 [ADR-0008](../adr/0008-cfg-editor-session.md#writeback-proposal-與提交) 的提案、接受紀錄和分組提交。與 [range_find 的參數寫回](2026-11-16-range-find-writeback-upsert.md) 不同，既有同名資產可能已有別的 module 引用。相同的 time、I、Q 算已存在，原檔不動。樣本不同則整個資產組不寫，後續組也不提交。
 
 以下兩項是 2026-11-20 agent 代裁，待使用者覆核：
 

@@ -99,4 +99,4 @@ Apply 先檢查備份位置，再取得 [per-user runtime lock](../lib/zcu_tools
 
 優先新增有預設值的欄位，不為新增 optional 欄位升版。結構步驟附真實舊文件樣本，與 [格式歷程](storage-format-history/parameter-schema-version.md) 同 commit 交付。通用機制的框架測試注入合成分類與步驟，lab 的真實樣本另做離線驗收。只有使用者確認所有資料都已升過某版後，才可刪除更早的步驟。
 
-通用型別與失敗契約見 `zcu_tools.resources.parameter_upgrade` 的 docstring。版本邊界見 [ADR-0063](adr/0063-persistence-ownership.md#component-文件版本與明確升級)。長期入口不依賴一次性 `migrations/`，舊 repo 匯入仍使用 [storage migration](storage-migration.md)。
+通用型別與失敗契約見 `zcu_tools.resources.parameter_upgrade` 的 docstring。版本邊界見 [ADR-0090](adr/0090-working-document-validation.md#component-文件版本與明確升級)。長期入口不依賴一次性 `migrations/`，舊 repo 匯入仍使用 [storage migration](storage-migration.md)。

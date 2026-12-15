@@ -33,7 +33,7 @@ Run／Load 的固定捕捉改名 `DocumentSetCapture`，位置值是 `DocumentSe
 這也回答 [range_find writeback 快照](2026-11-16-range-find-writeback-upsert.md)〈留下的問題〉的「兩種 View 要不要合併」：
 `SetupView` 與 `PointView` 已合併成 `ParameterView`，`commit_parameter_updates(view, updates)` 只收這一種。
 
-現行規則由 [ADR-0063〈同一種資料不因 global 或 point 分兩套〉](../adr/0063-persistence-ownership.md#同一種資料不因-global-或-point-分兩套) 與 [ADR-0067〈Session、狀態與協作〉](../adr/0067-gui-application.md) 擁有。
+現行規則由 [ADR-0081〈同一種資料不因 global 或 point 分兩套〉](../adr/0081-point-data-disk-sync.md#同一種資料不因-global-或-point-分兩套) 與 [ADR-0067〈Session、狀態與協作〉](../adr/0067-gui-application.md) 擁有。
 
 ## 問題
 
