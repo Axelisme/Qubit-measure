@@ -97,9 +97,9 @@
 
 - 2026-11-18 [FTF 動態維度：以 `retained_levels` 為上限，用 pilot 選維度](2026-11-18-ftf-dynamic-dimension.md)：維度上限。當時 FTF 對合格 acquire 做一次上限 pilot，划算才驗算較小基底，未選中則照上限。
 
-- 2026-11-17 [DOP853 profile 場景的單列選取與 producer 接線](2026-11-17-dop853-profile-scenario-routing.md)：場景接線。當時 profile owner 先選名稱再建單一 Input，新增宣告未改 Pareto 預設或自動準備數值。
+- 2026-11-17 [DOP853 profile 場景的單列選取與 producer 接線](2026-11-17-dop853-profile-scenario-routing.md)：場景接線。當時 profile owner 先選名稱再建單一 Input，新增宣告不改 Pareto 預設，也不自動準備場景或參考解。
 
-- 2026-11-17 [Projective read 的輸出改成 Markov chain](2026-11-17-projection-markov-chain-readout.md)：輸出表示。Single／six 當時以逐點 Markov chain 取代歷史枚舉，採 identity floor 與逐態 flow counts；該案不改 FTF。
+- 2026-11-17 [Projective read 的輸出改成 Markov chain](2026-11-17-projection-markov-chain-readout.md)：輸出表示。Single／six 當時以逐點 Markov chain 取代逐條枚舉投影結果路徑，採 identity floor 與逐態 flow counts；該案不改 FTF。
 
 - 2026-11-17 [共用清單的 Pareto 選集與明確新增場景](2026-11-17-pareto-selection-and-scene-append.md)：選取契約。當時 Pareto 自持預設名稱，明示更新才附加一列，reference producer 只解所選列。
 
