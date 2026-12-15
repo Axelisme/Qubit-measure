@@ -21,7 +21,7 @@ Owner 比較驅動與自由 interaction picture，以固定步長的端點積分
 `period_table` 用一個載波週期作步長。`shaped_sambe` 用候選子週期長度，選滿足包絡運動與 split 門檻的最小子週期數。
 每週期只有一個子週期時，保留原有凍結區塊上限。若有轉移，合併多個整週期前，用合併後的完整區塊長度重查 split。無轉移時沿用原有子週期數與區塊規則。
 
-`floquet_period` 從同一 owner 取整週期、子週期與分數尾段的浴半步。無轉移時保留原本逐元素播放、長列二進位乘冪和 split 門檻。有轉移時，guard 另以 owner 的分裂估計選子週期數。播放在每個 lab 基底 Hilbert 子步前後套用相干區塊。
+`floquet_period` 從同一 owner 取得 `LabBathGenerator`，用本段的 shift 建整週期、子週期與分數尾段的浴半步。無轉移時保留原本逐元素播放、長列二進位乘冪和 split 門檻。有轉移時，guard 在原門檻外再檢查 owner 的轉移分裂估計，最多用 64 個子步；這不是整段精度證明。播放在每個 lab 基底 Hilbert 子步前後套用相干區塊。雙音 `floquet` 不走此 adapter。
 
 `single_tone_gate`、`multitone_gate` 和 `common_frame` 共用 `SecularBathMap.driven_half_step`。它依整段長度套用相同的 1% 省略上界。
 三族經 `split_lab_bath_step` 在每個 Hilbert 子段的 unitary 前後套用浴映射。`multitone_gate` 直接在 lab 基底播放，另外兩族各提供端點的 dressed charge 或共同載波相位。

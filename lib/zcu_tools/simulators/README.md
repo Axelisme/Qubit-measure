@@ -224,7 +224,7 @@ The original discussions are not in Git.
 | Label | Mechanism and environments | Impact | Cost | Limits and status | Inputs or owner |
 | --- | --- | --- | --- | --- | --- |
 | Supported (existing) | Markov bath, dephasing, numerical drift, source-line response, rank-1 DC projection and ADC CTMC in FTF, single and six; integer shares single | No additional estimate. | No incremental timing. | Herald ADC CTMC jumps affect IQ only. White noise does not model pulse response. | [Numerics](../simulate/README.md), [FTF](ftf/environment/README.md), [single](single_fluxonium/environment/README.md), [six](six_fluxonium/environment/README.md), [integer](../../../zcu_lab/simulation_envs/integer_fluxonium/README.md) |
-| Supported | Secular coherence transfer in FTF | In the historical four-default-model estimate at `e13f88081`, removing transfer changes the pair-complete Ramsey T₂ by 28.74% for FTF Q1 and 29.77% for Q2, and by less than 10⁻⁵% in single, six and integer. | [Shaped-drive A/B](#shaped-drive-coherence-transfer-measurements) at `5b0c32f911` → `9edd60cfe`: the 51-point FTF Run took 35.648 → 41.936 s (1.176×), with the same routing. Both shaped-drive scenes meet the `2e-3` density error limit. [Continuous-flux A/B](#continuous-flux-coherence-transfer-measurements) measured 1.009× and 1.011× in two FTF Runs. Both continuous-flux scenes meet the `2e-3` density error limit. See also the [fixed-flux driven comparison](#driven-coherence-transfer-measurements) and the [gate and common-frame comparisons](#gate-and-common-frame-coherence-transfer-measurements). The [full Runs](#gate-and-common-frame-full-runs) measured 1.120× for `freq_gain` and 1.038× for `chevron`. | At fixed flux, the secular bath owner supplies transfer to `t4`, `dop853` (CPU and OpenCL), `t6`, `period_table`, `shaped_sambe`, `single_tone_gate`, `multitone_gate`, and `common_frame`. On ramps it supplies transfer to `adiabatic_map` without drive and `flux_dop853` with drive. Continuous-flux paths use the bath at each row's quantized flux level. `adiabatic_map` relaxes populations but does not model nonadiabatic transitions. The independent reference solver models transfer without using the owner. Unmigrated secular paths use element-wise decay. | [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner), [undriven `t4` measurements](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#後記2026-12-07-重量與速度驗收) |
+| Supported | Secular coherence transfer in FTF | In the historical four-default-model estimate at `e13f88081`, removing transfer changes the pair-complete Ramsey T₂ by 28.74% for FTF Q1 and 29.77% for Q2, and by less than 10⁻⁵% in single, six and integer. | [Shaped-drive A/B](#shaped-drive-coherence-transfer-measurements) at `5b0c32f911` → `9edd60cfe`: the 51-point FTF Run took 35.648 → 41.936 s (1.176×), with the same routing. Both shaped-drive scenes meet the `2e-3` density error limit. [Continuous-flux A/B](#continuous-flux-coherence-transfer-measurements) measured 1.009× and 1.011× in two FTF Runs. Both continuous-flux scenes meet the `2e-3` density error limit. See also the [fixed-flux driven comparison](#driven-coherence-transfer-measurements), [single-tone plateau coherence transfer](#single-tone-plateau-coherence-transfer), and the [gate and common-frame comparisons](#gate-and-common-frame-coherence-transfer-measurements). The [full Runs](#gate-and-common-frame-full-runs) measured 1.120× for `freq_gain` and 1.038× for `chevron`. | At fixed flux, the secular bath owner supplies transfer to `t4`, `dop853` (CPU and OpenCL), `t6`, `period_table`, `shaped_sambe`, `single_tone_gate`, `multitone_gate`, `common_frame`, and single-tone `floquet_period`. Two-tone `floquet` is not part of this migration. On ramps it supplies transfer to `adiabatic_map` without drive and `flux_dop853` with drive. Continuous-flux paths use the bath at each row's quantized flux level. `adiabatic_map` relaxes populations but does not model nonadiabatic transitions. The independent reference solver models transfer without using the owner. Unmigrated secular paths use element-wise decay. | [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner), [undriven `t4` measurements](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#後記2026-12-07-重量與速度驗收) |
 | Supported | Purcell loss on all retained transitions in FTF, single, six and integer | In [default-DC comparisons](#purcell-measurement-inputs), Purcell adds 12.54% to the intrinsic 0→3 linewidth for FTF F2 (`e357af4e6`), 21.83% for six Q6 (`0499d6a14`) and 1046.72% for integer (`5944106ba`). At `0499d6a14`, separately calibrated integer STIRAP gives final P₂ of 0.9384 without Purcell and 0.8416 with it, an 11.50% difference relative to the with-Purcell value. | In paired default 0→3 frequency sweeps with 31 points, 1000 reps and 10 rounds, mean full Run including model construction was 11.625→11.398 s for FTF (0.9805×), 13.381→13.333 s for single (0.9964×), 13.514→13.910 s for six (1.0293×) and 12.360→12.364 s for integer (1.0003×). Six's 2.93% increase is smaller than its 8.49% same-version repeat difference. | FTF treats two independent cavity baths at second order, which requires the coupling magnitude to be much smaller than the detuning. It omits shared-line cross-damping. Single, six and integer retain the legacy 0↔1 rates. For other transitions, they assign every bare label a distinct dressed state by maximum total overlap. Strongly mixed labels still get rates from their assigned states rather than being skipped. Dressed Fock cutoff convergence was checked only at default DC points. Neither method adds cavity Fock states to the evolution. | [Measurement inputs and scope](#purcell-measurement-inputs), [FTF physics](ftf/physics/README.md), [fluxonium model](../simulate/fluxonium/README.md). |
 | Supported (conditional) | MIST in all four environments | On the FTF F2 `chain_power` guide point at `3b51c35` (7.079687937 GHz, 2100.801 ns, n̄=447.75), the finite-pulse transition probability is 59.04%. | The FTF Form fixture at `e13f88081` used 31 gain points and 2000 reps. The sampling-only proxy adds 0.551% at 10 rounds and 0.888% at 20 rounds. An affine fit projects 2.115% at 320 rounds; this is not a full-size measurement. A semiclassical Floquet calculation takes 14–29 s per environment for a 610-point table at `3b51c35`, separate from sampling. The three non-FTF estimates use the FTF denominator. | Pending. Include table calculation in the full Run before deciding admission. Report the estimated absolute full-Run times before and after adding MIST. If it slows the Run to 2× or more, look for speedups before asking for a ruling; prefer Not modeled for single, six and integer. The old `chain_power` fixture has been removed; its timing does not apply to a current Run. | [FTF default](../../../zcu_lab/simulation_envs/FTF/default.yaml), [timing tool](../../../tools/experiment_wall_time.py), [FTF environment](ftf/environment/README.md) |
 | Not modeled (warning only) | Residual cavity field between reads in FTF, single and six; integer shares single | In a toy with n̄=1 and gap 5/κ, at `55fd73d2` for FTF and `de076f5488` for the other environments, adding the residual field lowered second-read assignment by about 10% in FTF, single and six and by about 0.5% in integer. The toy used a 1030 ns drive, a 1000 ns ADC window starting 15 ns after drive onset, g/e separation 1 √photon and receiver σ=0.2 √photon. It does not bound the error for other pulses or working points. | The withdrawn IQ implementation needed 24² transition categories in FTF. For the FTF `readout_chain_t1` manifest row (31 delays, 1000 reps and 6 rounds), one unoptimized Run at `8f0bba50f` took 1.475× the median of three preceding vacuum baseline Runs at `258670daa`. The optimized version `fbcee9978` and warning-only version `b5b953bf6` took 1.053× and 0.992× the same baseline commit, respectively, in a later interleaved comparison of four Runs per version using medians. Each batch used one Colab VM, one worker and cold caches. The largest same-version max/min in the interleaved batch was 1.263×. Compared with `258670daa`, readout at `fbcee9978` was slower in each of those four rounds and its median was 1.479 s higher. | The [ADC warning](../simulate/adc/README.md#residual-field-between-reads) fires when the estimated field from the preceding read leaves at least 0.01 photons at the next read start. Each read still starts from vacuum. The warning does not model effects on IQ or qubit evolution. We withdrew the IQ implementation because residual-field modeling was not a primary requirement and state-pair categories leave less room for readout-chain speedups. | [Residual-field attempt and timings](../../../docs/simulator-attempts/2026-12-09-readout-residual-field-carry.md#實測). |
@@ -294,8 +294,46 @@ and `warm_retain_history`. The table reports median wall seconds for
 
 The same-version error differences were zero. `t6` is not a sampled
 candidate. The constant plateau does not offer `dop853`, so that measurement
-uses a checked row override, not the default policy. The constant scene still
-defaults to `floquet_period`, whose error is unchanged at 5.686e−3.
+uses a checked row override, not the default policy. In this historical pair the
+constant scene still defaults to `floquet_period`, whose error stayed at
+5.686e−3 before its bath migration.
+
+### Single-tone plateau coherence transfer
+
+The frozen [B2c scene](../../../tools/data/family_pareto/README.md#場景範圍)
+is a 413.996 ns F2 pulse on a 24-level model with 261 common-bath groups.
+The [formal pair](../../../tools/data/family_pareto/b6-floquet-period-evidence.json)
+used the same independent reference on one Colab CPU High-RAM VM. The
+largest final density-element error fell from 5.686e−3 at `15f1ba46a` to
+4.669e−8 at `cd997a1d3`, below the 2e−3 limit. Fixed and default routing
+both executed `floquet_period` and gave the same error at each revision.
+
+In the earlier diagnostic pair at `c92439289` and `0ebb73821`, omitting
+transfer on the candidate restored the old error. Using up to 16 substeps
+per period on the old path did not materially change it. That isolates the
+missing transfer in this input. It does not bound the error of other plateaus.
+
+#### Single-tone plateau full Run
+
+The [301-point FTF `twotone/freq` Run](../../../tools/data/family_pareto/b6-floquet-period-evidence.json)
+used the tracked fixture and one Colab CPU High-RAM VM, with one engine
+worker. Each phase times the second Run in the same process. The timed Runs
+compiled and loaded no Numba code. Each completed one acquire and took the
+same routes: 561 `floquet_period`, 2,449 `single_tone_rwa` and 3,010 `t4`
+rows. No family was pinned.
+
+| Phase | Wall (s) | Core (s) | Wall (ms/point) | Core (ms/point) |
+| --- | ---: | ---: | ---: | ---: |
+| A1, `15f1ba46a` | 2.2274 | 1.9686 | 7.400 | 6.540 |
+| A2, `15f1ba46a` | 2.3417 | 2.0576 | 7.780 | 6.836 |
+| A, `15f1ba46a` | 2.1779 | 1.9481 | 7.236 | 6.472 |
+| B, `cd997a1d3` | 5.1656 | 4.9202 | 17.161 | 16.346 |
+
+A/A max/min was 1.051× wall and 1.045× core. B/A was 2.372× wall and 2.526×
+core. This fails the cost gate. `floquet_period` playback CPU rose from
+0.103 to 2.885 s; preparation rose from 0.497 to 0.613 s. The result calls
+for a speedup investigation before a cost ruling. It measures this fixture,
+not the cost of other plateaus or all FTF Runs.
 
 ### Continuous-flux coherence transfer measurements
 

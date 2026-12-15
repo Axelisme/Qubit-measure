@@ -192,6 +192,8 @@ def _classify(
                 local_inodes.get(old.inode, ()),
                 used_local,
                 left_expected,
+                old,
+                md5,
             )
         if left is None:
             left = _find_local_replacement(local, used_local, right_path, right, md5)
@@ -231,9 +233,16 @@ def _find_local_relocation(
     identity: Sequence[LocalItem],
     used: set[str],
     expected: str,
+    old: StateEntry,
+    md5: Callable[[LocalItem], str],
 ) -> LocalItem | None:
-    if len(identity) == 1 and identity[0].path not in used:
-        return identity[0]
+    if len(identity) == 1:
+        candidate = identity[0]
+        # At a new path, a recycled inode alone does not prove a move.
+        if candidate.path not in used and (
+            candidate.path == expected or not _local_edit(candidate, old, md5)
+        ):
+            return candidate
     # An edit (e.g. atomic save) can change inode at an inherited path.
     return None if expected in used else local.get(expected)
 
