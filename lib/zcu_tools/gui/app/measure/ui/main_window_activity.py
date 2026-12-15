@@ -59,7 +59,7 @@ def tab_header_presentation(
 
 
 def _source_lines(run: RunPaneSnapshot) -> list[str]:
-    # ADR-0069: the tab tooltip describes the committed Run/Load, not Analyze.
+    # ADR-0092: the tab tooltip describes the committed Run/Load, not Analyze.
     source = (
         f"Loaded file — {Path(run.source_path).name}"
         if run.source_path is not None

@@ -3,8 +3,8 @@
 **讀者：** framework-dev。量測 GUI 的 RPC 方法、控制權與來源投影契約。
 
 This package is the GUI-process side of measure-gui remote control. It exposes a
-local NDJSON RPC surface over the live `Controller`, injects the application's control identity into shared remote dispatch,
-serializes selected events, and pushes diagnostics.
+local NDJSON RPC surface over the live `Controller` and injects the application's control identity into shared remote dispatch.
+The package pushes diagnostics independently of EventBus subscriptions.
 
 The agent-facing MCP bridge lives in `zcu_tools.mcp.measure`. This package does
 not declare MCP tools and does not own stdio transport.
@@ -74,7 +74,7 @@ See [ADR-0062](../../../../../../docs/adr/0062-experiment-workflow.md#一個-run
 The operation wire carries neither [Analyze summary lines](#analysis-presentation)
 nor program acquisition observations. The runtime logs data-driven early stops
 as described in [Stop and Retry](../../../../experiment/v2/runtime/README.md#stop-與-retry).
-See [Wire contract](#wire-contract) for the current wire and GUI versions.
+See [`wire_version.py`](wire_version.py) for the current versions and [Wire contract](#wire-contract) for version history and handshake rules.
 
 ## Saved results
 
@@ -125,8 +125,8 @@ Arb 資產提案的 kind 是 `arb_asset`。Preview 回樣本數、微秒長度�
 單項格式是 `{id, target?, value?, edits?}`。Module 的 `edits` 是有序的 `{path,value}`、`{path,select}` 或 `{path,command}` 操作，使用不含包裝層的 Spec 路徑，例如 `["waveform","length"]`。`value` 仍覆寫參數，`target` 仍是目的地參照。
 Owner 在同一次 dispatch 核對全部 IDs、套用草稿編輯，並驗證所有選定的最終草稿，再依 Primary、Post 和各 pane 的候選順序寫入。
 草稿驗證失敗保留已完成的草稿變更，目的地寫入尚未開始。
-接受回覆 `{status, written, error}`，written 以 pane 與穩定 item ID 記錄已確認成功前綴。
-先呼叫 `tab.writeback_begin(tab_id)` 取得 owner 配置的一次性 `submission_id`，再帶到
+Pane 依 Primary、Post 提交候選，pane 內的實際寫入由保存 executor 依目的地分組；見 [ADR-0063](../../../../../../docs/adr/0063-persistence-ownership.md) 的〈失敗、路徑與遷移邊界〉。接受回覆 `{status, written, error}`，written 以 pane 與穩定 item ID 記錄已確認寫入，不以候選順序推定。
+若要在逾時後查當次提交，先呼叫 `tab.writeback_begin(tab_id)` 取得 owner 配置的一次性 `submission_id`，再帶到
 `tab.writeback_write` 或 `tab.writeback_accept`。Begin 不代表已寫入，同 ID 重複提交會拒絕。
 `tab.writeback_receipt(submission_id)` 唯讀回 `{submission_id, tab_id, status, completed, error}`。
 Status 是 pending、completed 或 failed。Pending 包含只 reserve 或仍執行，不能推論沒有副作用。
@@ -136,7 +136,7 @@ Apply 使用提交當下作用中的文件組，global 的 point 為 null，已�
 查詢不重讀當前 draft 或磁碟，僅保留 GUI 生命週期的記憶體 receipt。
 10 秒 handler 逾時不表示寫入失敗。Caller 先查該 ID 的狀態，再決定是否重送。
 Recipe receipt.items 是成功 ID 對應的原捕捉候選，實際值與目的地仍取提交當下的 draft。
-GUI／MCP 的所有權模型允許問答期間的 draft 編輯與替換，見 ADR-0075 的 2026-10-23 使用者裁定。
+GUI／MCP 的所有權模型允許問答期間的 draft 編輯與替換，見 [ADR-0075〈Captured writeback acceptance〉的 2026-10-23 使用者裁定](../../../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
 第一次寫入失敗就停止，不 retry／rollback。單 pane `tab.writeback_write` 仍編輯當前 draft。
 兩個提交入口在 module 草稿驗證失敗時回 `form_errors`；`data.errors` 的路徑是同一套可交給 `edits` 的 Spec 路徑。
 只編輯、不提交時用 `draft.edit`，它和 GUI Edit 對話框共用同一份項目草稿。
@@ -204,7 +204,7 @@ scope not active and never targets the next Run. The Run owner and workflow host
 reuse the experiment Scope resolver and CancelResult. Selectors include kind,
 kind#N, operation:<name> and exact full leaf paths. Multiple matches refuse with
 reason="ambiguous" and full-path candidates; kind#N only resolves same-parent
-sequences. Cross-parent duplicates still require an exact full path.
+sequences. An exact full path can distinguish duplicate leaves across parents, not non-leaf candidates.
 
 The GUI path starts with run. Recipe projects only its schedule/acquire tail
 onto the local recipe:<name>/operation#N path. Composite live_paths and cancel
@@ -215,11 +215,12 @@ is not an atomic cross-process observation.
 or an accepted selector cancel during this Run, including descendant cancellation.
 Core-owned stops do not set it. The flag survives core failure and does not
 classify data completeness. New Run and result replacement reset it to false.
-Run metadata uses stopped for requests recorded before core return.
+Run metadata uses `stopped` if the flag is set when the worker reads it after core return; a later accepted Stop changes `stop_requested` but does not rewrite completion.
 Recipe RunResult reads stop_requested, not operation terminal status or cancel ack.
 `operation.await` reports `finished` only after the core returns, publication succeeds, and any required ledger append succeeds, regardless of Stop scope. See [the Run outcome rule in ADR-0066](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動).
-Core errors fail the operation and remain visible also after Stop.
-Wire version 135 introduced stop_requested.
+Core errors fail the operation and remain visible also after Stop. A failed Run still exposes this Run's `source_operation_id` and `stop_requested` in the tab result state; these fields do not prove a record exists.
+Wire version 134 introduced `stop_requested`.
+`operation.await` distinguishes `reason="timeout"` (work continues) from `reason="completed"` (terminal status and, for failure, the owner's error); a cancelled outcome can carry Stop feedback in the same reply, not in a separate EventBus message. The handle channel assumes one consumer. Concurrent waits can time out independently; a later wait on a retained terminal handle can read the settled outcome. Do not rely on feedback replay to concurrent waiters.
 
 Analyze returns publish results. Any analyze exception settles operation.await
 as failed with the original error message, regardless of exception type.
@@ -245,7 +246,7 @@ Figure names are the native names in that pane's current collection.
 nonempty collection in the same Run and pane. It does not report disk writes.
 New Run/Load clears this history; Primary replacement also invalidates Post.
 An old operation-bound read rejects with `result_superseded` after replacement.
-Unbound summary reads retain their summary/invalid shape.
+Unbound summary reads retain their `summary` / `invalid` shape. [`summarize_analysis`](../summary.py) converts a dataclass, pydantic model or string-key mapping into a JSON object with the author's keys. Non-finite numbers become null in the summary. Their paths and `non_finite` reasons belong to the wire `invalid` field, not the saved artifact.
 For Primary, `h_tab_get_analyze_result` returns `summary: {}` when a
 figures-only result has been published, and `summary: null` when there is no
 analysis result. See the [adapter publication contract](../../../../../../zcu_lab/v2/gui-contracts.md#capability-宣告與實作)
@@ -479,21 +480,19 @@ are available, business writes return `not_holder`, and acquire/release return
 An identical repeat is inert; a different label or mode returns `invalid_params`.
 Reconnect to change identity. Label is a trusted LAN identity, not a credential.
 
+A new application starts with unlocked `gui` authority. `control.connect/status/acquire/release` return `{holder, locked, online, me}`: `holder` is `gui` or `rpc:<label>`, `locked` blocks Remote acquisition, `online` is `true` for Local or when any initialized connection has the holder's label, including readonly connections, and `me` requires this owner socket to match the holder.
+`control.status` can read that state before `control.connect`. Control refusals leave the holder unchanged and include `holder`, `locked` and `online` in the error data. Automatic acquisition on `control.connect` and explicit `control.acquire` both return `local_busy` (「Local 使用中」) if they would take unlocked Local while a modal is open. Explicit acquire while locked returns `control_locked`, and an online holder of another label returns `control_held`. Same-label owner acquire is idempotent. Readonly sockets cannot acquire or release. Release by a different owner returns `not_holder`; holder release returns to unlocked Local.
+
 Unmarked methods require holder at owner-loop execution, before domain effects and existing domain guards. `tab.interact` remains unmarked, including reads.
 A `not_holder` error includes `{holder, locked, online}`. `operation.await` is
 readonly; a new holder can cancel accepted work.
 Cfg commands use current inputs without refs. See ADR-0070 for authority and GUI gates.
 
-Normal handlers run on the State owner thread through the injected `OwnerScheduler`.
+Normal handlers use `OwnerScheduler.post()` and `Event.wait(timeout)` to give the RPC a bounded deadline; an unbounded `call()` cannot substitute for this pair.
 The Qt composition root supplies `QtOwnerScheduler`; headless tests use
 `ManualOwnerScheduler`. Handler exceptions become typed error envelopes.
 
-Only bounded wait handlers run off-main:
-
-- `operation.await`
-
-Off-main handlers only consume thread-safe channels. They do not read or mutate
-owner-thread state, version tables, controller objects or Qt widgets.
+`MethodSpec.off_main_thread` defaults to `False`. `RemoteControlServiceBase` rejects `True` on non-readonly methods. Reserve it for bounded waits. The only Measure method using it is `operation.await`. Off-main handlers wait on thread-safe channels on the IO worker, without reading or mutating owner-thread state, version tables, controller objects or Qt widgets.
 
 ## Completion and provenance
 
@@ -507,7 +506,7 @@ remote adapter sink, which broadcasts diagnostic payloads to clients regardless
 of subscription. Measure MCP does not subscribe, queue or piggyback events.
 Agent-visible async completion comes from operation request/reply, not pushes.
 
-Run 完成不保存 raw。RPC 呼叫 `tab.save_data` 才保存 raw；recipe worker 的保存也是顯式呼叫。
+Run 完成不自動保存 raw。需顯式呼叫 Save，例如 RPC `tab.save_data`；recipe worker 的保存也是顯式呼叫。
 `tab.snapshot`、`tab.analyze` 的 start reply 與 source-bound analysis result 的 `operation_state`
 提供 `raw_data: {run_id, saved}`。這個 run_id 是固定 Run／Load metadata 的身分，保存前就存在。
 Saved 只反映 measurement_data 在 owner tracker 是否全部保存，不查檔案是否仍存在。
@@ -548,7 +547,7 @@ Figure names come from the bound analysis reply's `presentation.figure_names`.
 `tab.get_figure` with `name`, `operation_id`, and the corresponding
 `subtab_id` renders that named figure from the committed analysis on the GUI owner thread.
 The reply contains `png_b64` and the decoded size in `bytes`. The read leaves
-the view selection and formal Save untouched. A missing name returns
+the view selection and formal Save untouched. A supplied name that does not exist returns
 `precondition_failed`. A replaced result returns `precondition_failed` with
 reason `result_superseded`. Passing `out_path` with `name` returns
 `invalid_params`. Unnamed view reads still accept `out_path`.

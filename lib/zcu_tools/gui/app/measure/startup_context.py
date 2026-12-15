@@ -46,7 +46,7 @@ def simulation_workers(cpu_count: int | None) -> int:
     This policy applies only to GUI startup, not simulator factory defaults.
     No CPU query, environment construction or numeric warmup runs here.
     """
-    # ADR-0069: normal GUI use reserves one CPU; direct callers stay serial.
+    # ADR-0097: normal GUI use reserves one CPU; direct callers stay serial.
     return max(1, (cpu_count or 1) - 1)
 
 

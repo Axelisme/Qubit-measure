@@ -442,7 +442,7 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
         ),
         result_type=ConditionalPhaseResult,
         cfg_type=ConditionalPhaseCfg,
-        # ADR-0069: Replacing drive with gate requires a new cfg major.
+        # ADR-0063: Replacing drive with gate requires a new cfg major.
         cfg_schema_version="9.0",
         tag="two_qubit/conditional_phase",
         result_builder=restore_result,

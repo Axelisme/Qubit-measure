@@ -14,8 +14,8 @@ file-dialog starting directory. It has no project identity or app dependency.
 module-entry form and edits it in a Key/Value popup. Inspect and the writeback
 Edit dialog host it. The host passes the validated metadata to `show_entry` and
 supplies the commit callback; the block never writes the library itself. The
-host calls `close()` at teardown. ADR-0065 governs the entry-editor boundary;
-ADR-0063 defines module metadata.
+host calls `close()` at teardown. ADR-0089 governs the entry-editor boundary;
+ADR-0090 defines module metadata.
 
 **Rule.** The block lists one `key = value` line per key, with values in YAML
 flow style and `desc` first. Read-only hosts keep the summary readable and
@@ -28,7 +28,7 @@ with that row's error. Cancel, Escape or closing the popup changes nothing.
 dialog, OK changes only the proposal draft; Apply writes the library.
 
 **Boundary.** Waveform entries have no metadata block. The Measure form does not
-show metadata; see ADR-0065.
+show metadata; see ADR-0089.
 
 **Basis.** 2026-12-05, the user chose a button with a popup over an in-form
 table: 「那就按钮加弹窗吧。记得正式实作前给我看一下 prototype。」 After comparing
