@@ -81,7 +81,7 @@ def close_lines_picker(
     )
     plugin = TwoTonePickPlugin(inputs, params)
     context = TwoTonePickContext(
-        "close-lines", plugin, plugin.open(ManualOwnerScheduler()), 0.9, 1.0
+        "close-lines", plugin, plugin.open(ManualOwnerScheduler())
     )
     yield from _show_picker(context, qapp)
 
