@@ -103,38 +103,38 @@
 
 - 2026-11-17 [共用清單的 Pareto 選集與明確新增場景](2026-11-17-pareto-selection-and-scene-append.md)：選取契約。當時 Pareto 自持預設名稱；明示更新才向共用場景清單附加一列，不改預設，reference producer 只解所選列。
 
-- 2026-11-16 [常數雙 tone 的 secular guard 與唯讀診斷](2026-11-16-constant-multitone-guard-diagnostic.md)：適用域收窄。Guard 與公開 query 共用最終 admission fact，固定證據不外推到日常 FTF 或價格。
-- 2026-11-15 [`common_frame` 的 coherent 門檻收窄與唯讀診斷](2026-11-15-common-frame-coherent-narrowing.md)：適用域收窄。只把既有 coherent 上限從 0.03 降到 0.0018，不加新指標；多拒絕的 5 個合成格與兩 tone 取樣列改由價格選 family。
+- 2026-11-16 [常數雙 tone 的 secular guard 與唯讀診斷](2026-11-16-constant-multitone-guard-diagnostic.md)：適用域收窄。當時以固定雙 tone 案例加上 secular guard，唯讀查詢共用判定；未驗日常 FTF 或選路價格。
+- 2026-11-15 [`common_frame` 收窄 coherent 門檻](2026-11-15-common-frame-coherent-narrowing.md)：適用域收窄。當時把 coherent 上限降到 0.0018，也適用兩 tone 取樣列；拒收後仍由價格選路。
 
 
-- 2026-11-16 [凍結場景改為共用快取，Git 只留名稱與 hash 清單](2026-11-16-frozen-scene-storage.md)：資料入庫。數值不入庫，每筆單筆 gzip，Git 只留兩份小清單，重建不符就停。
+- 2026-11-16 [凍結場景改存跨 worktree 快取（共用場景庫另有入庫例外）](2026-11-16-frozen-scene-storage.md)：資料入庫。數值當時全移到共用快取，後來 Pareto 共用特徵場景庫改為入庫。
 
-- 2026-11-16 [Exclusion estimator 退休](2026-11-16-exclusion-estimator-retirement.md)：刪除或收窄。退休沒有非測試 caller 的 helper，收窄 guard 的耗時影響改量實際改動。
+- 2026-11-16 [Exclusion estimator 退休](2026-11-16-exclusion-estimator-retirement.md)：介面退休。Estimator 無非測試呼叫者，因此移除；guard 的實際耗時差改量前後版本。
 
-- 2026-11-16 [量測樣本時間的值域與成對比值檢查](2026-11-16-measurement-sample-durations.md)：值域取捨。Owner 原樣記錄有限非負秒數，成對區塊比值要求兩側總和為正。
+- 2026-11-16 [樣本允許零秒，成對比值要求正總和](2026-11-16-measurement-sample-durations.md)：值域取捨。樣本保留有限非負秒數；成對統計另驗兩側總和為正。
 
-- 2026-11-16 [成對 Engine 計時的 process、身份與統計](2026-11-16-paired-engine-timing.md)：跨 process 計時。Warm 長駐、first/cold 每筆新 child，四項 telemetry 校準共用一個模式。
+- 2026-11-16 [成對 Engine 計時的 process、身份與統計](2026-11-16-paired-engine-timing.md)：跨 process 計時。當時 warm 保留 child，first／cold 每筆新開；校準兩側、兩鐘後才共同開 telemetry。
 
-- 2026-11-16 [共用模擬器計時與 reference 必填](2026-11-16-shared-simulator-measurement.md)：計時歸屬。Session、history 與 clock 共用 owner，consumer 保留 reference 與結果 schema，0 elapsed 原樣記錄。
+- 2026-11-16 [共用模擬器計時與 reference 必填](2026-11-16-shared-simulator-measurement.md)：計時歸屬。當時量表共用了 session 與時計管理，但保留 reference 檢查、結果與摘要。
 
-- 2026-11-16 [Family 量表改為整批 cache-only](2026-11-16-family-pareto-cache-only.md)：介面退休。Consumer 整批載入後才量測，check 不求解；公開接縫提供穩定的每筆 record 身份，存放已遷移到共用快取與小清單。
+- 2026-11-16 [Family 量表改為整批 cache-only](2026-11-16-family-pareto-cache-only.md)：介面退休。量表當時改為先讀齊參考解再量測；過渡用 manifest 後由共用清單接替。
 
-- 2026-11-16 [模擬器場景凍結與參考解數值交接](2026-11-16-frozen-simulator-inputs.md)：資料交接。場景 producer 自持控制與模型，通用 codec 保留既有 key，獨立 solver 留在 tests 側。
-- 2026-11-23 [Evolution 保留完整 collapse operators](2026-11-23-evolution-full-collapse-operators.md)：數值能力擴充。固定 H 的 CPU `dop853` 保留同一 jump 的相干轉移，不增加 FTF 專用介面。
-- 2026-11-23 [凍結數值升到 physical v2](2026-11-23-frozen-physical-v2.md)：資料格式版本。保留無 jump 身份，另設場景與 capture 根。不支援完整 jump 的 solver 不得在 cache miss 時發布參考解。
+- 2026-11-16 [模擬器場景凍結與參考解的數值交接（入庫方案已取代）](2026-11-16-frozen-simulator-inputs.md)：資料交接。保留場景 producer、codec 與參考 solver 的分工；數值入庫方案已由共用快取接替。
+- 2026-11-23 [Evolution 保留完整 collapse operators](2026-11-23-evolution-full-collapse-operators.md)：數值能力擴充。固定 H 的 CPU dop853 當時保留同一 jump 的相干轉移，不增加 FTF 專用入口。
+- 2026-11-23 [凍結數值升到 physical v2（已取代）](2026-11-23-frozen-physical-v2.md)：資料格式版本。當時以 physical v2 保存完整 jump 並隔離舊快取，後由 physical v3 接替。
 
-- 2026-11-14 [single_tone_rwa 以 endpoint kick 保留，guard 改用 κ2](2026-11-14-single-tone-rwa-kick.md)：保留或刪除。隨機相位序列從最大 1.07e-2 降到 ≤2e-3；價格計入 kick 延後，L、I 的預設選路暫時比 floquet_period 慢超過 10%。
+- 2026-11-14 [Single-tone RWA 以 endpoint kick 保留，guard 改用 κ₂](2026-11-14-single-tone-rwa-kick.md)：保留或刪除。當時用頭尾 kick 保留 RWA；調價延期，脈衝長度和雙 gate 間 idle 掃描仍比 floquet_period 慢。
 
-- 2026-11-16 [Floquet 的保留與價格重校](2026-11-16-floquet-kept-price.md)：保留或刪除。Committed 批次上 `floquet` 快 1.65–1.81 倍，保留並重校價格；三 family 排序等 `multitone_rwa` 修好。
-- 2026-11-16 [Floquet 的拒絕成本與單次 evolve 內的 frame 重用](2026-11-16-floquet-refusal-cost.md)：拒絕成本。既有拒絕條件提前，一次 evolve 內 exact-key frame 只建一次；不把拒絕機率算進價格，不跨 key 或跨 evolve 保留 frame，不做建 frame 前的 trace 下界。
+- 2026-11-16 [Floquet 的保留與價格重校](2026-11-16-floquet-kept-price.md)：保留或刪除。入庫批次曾顯示 Floquet 有勝出區間，當時保留並重校它與 DOP853 的價格，不改放行。
+- 2026-11-16 [Floquet 提前拒絕，單次 evolve 內重用 frame](2026-11-16-floquet-refusal-cost.md)：拒絕成本。當時提前既有拒絕條件並重用同次 evolve 的 frame，不改收拒、不跨呼叫快取。
 
-- 2026-11-15 [單段雙 tone benchmark 的量測邊界](2026-11-15-single-segment-benchmark-boundary.md)：量測邊界。專用 Engine factory 與既有 acquire 分開，模型與參考解仍由各自 owner 建立。
+- 2026-11-15 [單段雙 tone benchmark 的量測邊界](2026-11-15-single-segment-benchmark-boundary.md)：量測邊界。單段研究當時另建兩音同起同止的 Engine 輸入，不把 acquire 總時間當 kernel 成本。
 
-- 2026-11-21 [實驗 Run 牆鐘工具](2026-11-21-experiment-run-wall-time.md)：量測邊界。整個 Run 只用一支入庫工具記耗時，測試與 kernel 比較仍按層分開。
-- 2026-11-21 [牆鐘報表的 guide 與輸入](2026-11-21-wall-time-coverage.md)：宣告歸屬。Adapter 交付 guide 路徑；工具固定模擬輸入，只計 Run 到終態。
-- 2026-11-21 [牆鐘工具如何記錄 Run 失敗](2026-11-21-wall-time-run-failed.md)：失敗隔離。Controller 回報失敗時先寫列；idle 才續跑；exit status 區分未判定列與工具錯誤。
-- 2026-11-21 [牆鐘報表如何重建中斷列](2026-11-21-wall-time-interrupted-rows.md)：刪除或收窄。派送前 journal 不能證明 Run 耗時，重建不填秒數或下限。
-- 2026-11-22 [固定 FTF fixture 缺路由的十列](2026-11-22-wall-time-fixture-flux-routing.md)：量測邊界。固定 fixture 缺快磁通與共用 coil 的十列明示未量，不借示意係數或其他場景的 coil。
+- 2026-11-21 [實驗 Run 牆鐘工具（判定指標已更正）](2026-11-21-experiment-run-wall-time.md)：量測邊界。工具當時入庫並跑完整 Run；三分鐘指標更正為從 Run 取得的模擬器核心耗時。
+- 2026-11-21 [牆鐘報表的 guide 與輸入（全表稽核已取代）](2026-11-21-wall-time-coverage.md)：宣告歸屬。當時按 adapter 宣告核對 guide；後來手選場景的工具只核對場景引用，不再稽核整庫。
+- 2026-11-21 [牆鐘工具把 Run 失敗記成單列](2026-11-21-wall-time-run-failed.md)：失敗隔離。當時先保存 Controller 的 Run 失敗，再依 idle 決定是否續跑；未判定與工具錯誤分開。
+- 2026-11-21 [牆鐘報表不從中斷 journal 推算 Run 下限](2026-11-21-wall-time-interrupted-rows.md)：刪除或收窄。當時停止從派送前紀錄推估中斷列的 Run 下限；只有工具實際觀察到逾時才有 Run 下限。
+- 2026-11-22 [固定 FTF fixture 缺路由的十列（已取代）](2026-11-22-wall-time-fixture-flux-routing.md)：量測邊界。原 fixture 的十列曾因缺路由明示未量；手選場景後以更新輸入另驗派送，不等於完成計時。
 - 2026-11-23 [牆鐘工具量手選場景](2026-11-23-curated-wall-time-scenes.md)：資料與量測邊界。工具自備 FTF 設定和乾淨 point，由維護者選場景，派送現行實驗，不掃描 guide。
 - 2026-11-21 [模擬器核心耗時：從完整 Run 讀，不建凍結場景](2026-11-21-simulator-core-time.md)：量測指標。從完整 Run 讀編譯、演化、讀出與 raw materialize；不完整列只報下限。記錄當時使用的 180 秒判定，以及不採錄製重播或手寫場景的理由。
 - 2026-11-23 [模擬器速度改按每格點](2026-11-23-simulator-speed-per-point.md)：量測指標。掃描與逐次評估用平均每點 0.1 秒，無軸 shots 保留 180 秒；縮減場景的外推與實測分欄。

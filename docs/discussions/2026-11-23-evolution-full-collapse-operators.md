@@ -14,26 +14,16 @@ basis:
 
 ## 結論
 
-當時採用既有 ModelSource 和 Engine 傳遞完整 jump 矩陣。固定 H 的 CPU `dop853` 在求解座標計算完整 dissipator。沒有完整 jump 的列留在原路徑，也沒把腔模或 Fock 排列交給引擎。決策見 [ADR-0078](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)。
+2026-11-22，designer 代裁沿用 ModelSource 和 Engine 傳遞完整跳躍矩陣，使用者同日覆核接受固定 H 的引擎設計。固定 Hamiltonian 的 CPU `dop853` 在實際求解座標計算完整 dissipator。沒有顯式 jump 的列還走原路，不新增第二套數值入口或 Fock 專用型別，不全面更換 simulator source，也不在這一步交付連續磁通的完整跳躍矩陣。
 
-## 問題
+## 為什麼方向率不夠
 
-方向率只補回人口，不能重現同一 jump 的相干轉移。例如腔由一光子衰減至真空時，完整 `LρL†` 也把一光子 sector 的物質相干送到零光子 sector。若物質與腔解耦，trace 掉腔後物質相干應保持不變。只取 `|Lᵢⱼ|²` 做方向率會漏掉這項回補；換基不能補回已丟棄的交叉項。
+只以 `|Lᵢⱼ|²` 補回人口，會丟掉同一個 jump 裡的交叉項。腔從一光子衰減到真空時，完整 `LρL†` 還會把一光子 sector 的物質相干送到零光子 sector。物質與腔解耦時，把腔 trace 掉後物質相干應保持不變；方向率無法通過這項對照，換基也無法找回已丟掉的項。
 
-## 考慮過的選項與比較
+沿用 ModelSource 能保留既有控制播放、換基與 dispatch，不必遷移沒有完整 L 的模型。獨立的 `NumericModel` 也能帶矩陣，但若直接接入引擎，就要另定 shift、準備與重播。新增第二套數值入口或全面更換 simulator source，兩案對重播與選路的改動都超出這一步所需。也不讓引擎持有 photon × matter 的 tensor 型別：光子排列屬於 caller，且 product basis 的省算分解不保證在一般 dressed basis 成立。
 
-既有 ModelSource 接完整矩陣，可以沿用固定 H 的控制播放、座標變換與 dispatch。不帶 L 的模型也不必遷移。另一個數值軸是直接把獨立 `NumericModel` 接入引擎；它同樣能帶矩陣，但需要界定第二種來源的 shift、準備與重播。固定 photon × matter 的 tensor 表示在 product basis 可減少乘算，卻不能假定換到一般 dressed basis 後仍保有該分解。
+## 另案的 Purcell 對照
 
-無驅動的 Purcell 基礎浴另行驗證，不以固定 H 的數值能力或一光子截斷對照證明瞬時率有效。
+當時沒有用固定 H 或一光子截斷的結果替無驅動 Purcell 瞬時率背書。以 `ed93e2767` 的 `zcu_lab/simulation_envs/FTF/default.yaml` 取 24 個 retained states。DC 為 `[0.48, 0.2, 0.49] Φ₀`，R2 的 κ 為 `0.00691150384 ns⁻¹`，頻率調至 joint 1↔12 的 `7.206189513 GHz`。比較從 `|joint-12,0⟩` 出發，`P(12)` 為對光子數加總的 joint-12 布居。在 10 ns 觀察點，完整 H＋κ 參考算得 `P(12)=0.8702`，瞬時方向率模型算得同一機率為 0.000357。完整解在 40 ns 降到 0.0189，80 ns 又回到 0.7134；方向率模型沒有這筆回流。把同一 H 的光子截斷從 0–1 擴為 0–2，最大布居差是 `6.11e-4`，不能解釋這個反例。這是拒採候選近似的固定切片，不是所有失諧的判定，FTF 驅動段不在這次介面改動的交付範圍。原取捨調查、研究腳本與收據未入庫。
 
-## 被否決的選項與理由
-
-沒有擴成第二套數值入口，也沒有全面更換 simulator source。兩者的重播與選路改動超過這一步所需。沒有引入 Fock 專用型別；排列屬於呼叫端。沒有採用 dressed 方向率取代完整 jump；它不能通過解耦相干對照。不交付連續磁通的完整 L。
-
-## 留下的問題
-
-無驅動 Purcell 候選未通過。當時以 `ed93e2767` 的 FTF default 建立 24 個 retained states，取 DC `[0.48, 0.2, 0.49] Φ₀`，將 R2 調至 joint 1↔12 共振，從 `|joint-12,0⟩` 開始。單一 10 ns 觀察點的 `P(12)` 在完整 H＋κ 參考為 0.8702，瞬時方向率為 0.000357。完整解在後段出現激發回流，方向率沒有。這個切片作為不加該近似的證據，並非所有失諧域的判定。原研究腳本與收據未入庫。FTF 驅動段不在本次交付。
-
-## 依據
-
-2026-11-22 由 designer 代裁，使用者後覆核「其他两个是接受。」固定 H 的公開驗收見 [complete jump density](../../tests/simulate/evolution/test_collapse_operators.py)。原取捨調查未入庫。引擎黑盒與模擬器分層沿用 ADR-0072、ADR-0078。
+[完整 jump 的公開 density 驗收](../../tests/simulate/evolution/test_collapse_operators.py) 涵蓋固定 H 數值能力；引擎與 caller 的分工見 [ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md)。完整 L 的凍結格式另見 [當時的 physical v2 存檔方案與後來的接替](2026-11-23-frozen-physical-v2.md)。

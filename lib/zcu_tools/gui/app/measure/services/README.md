@@ -6,6 +6,7 @@
 
 `app_services.py` 建立 `AppServices`，將同一組 owners 交給 Controller。
 UI 與 remote 經 Controller／control facets 呼叫這些 owners，不各自建立量測流程。
+命令在同一個 owner turn 做 admission 檢查再以 tab ID 交給 service；Run 交的是已固定、含 tab ID 的 `RunInputs`。
 
 | 模組 | 負責的操作 |
 | --- | --- |
@@ -30,13 +31,6 @@ UI 與 remote 經 Controller／control facets 呼叫這些 owners，不各自建
 
 ## Run、Load 與 pane 提交
 
-`RunService` 在提交 worker 前固定 DocumentSetCapture 的參數快照。Worker 以 RunMetadata 組內容並將 JSON dump 放入 record.metadata，後續切換 point 不改這份分析環境。
-RunService 自己記錄 Stop 與成功的 selector cancel，交付 stop_requested。
-Core 正常回傳就發布並標 finished，不區分 root 或子孫停止。拋錯就 failed 並顯示錯誤。
-Stop 與被接受的 selector cancel 以 stop_requested 記錄。
-Core 回傳前接受的請求使存檔 completion 為 stopped。
-它不讀 StopSignal 的完成或錯誤事實。
-
 Load 只使用檔內 experiment tag、資料與參數快照，不讀 live point 或先驗完整 RunMetadata。缺快照使用空參數內容；壞快照由 owner 報錯，Load 保留原 pane 並回傳指名來源檔的 LoadDataError。未用的歷史 metadata 欄位延後到使用或完整投影時驗證。Analyze 與 interactive analysis 固定 detached metadata，將裝置證據 reader 交給 draft。Post 延續 Primary 的 reader，不在啟動時投影裝置設定。真正讀取 draft.device_snapshot 時仍由 experiment owner 驗證並回報欄位路徑。
 
 Run、Analyze、PostAnalyze、Load 與 Tab 將 pane 提交或退役清理交給 `pane_commit`。
@@ -52,6 +46,18 @@ State 保存已提交的 tab 與 pane 狀態，只被動交換已備妥的 pane 
 State 不規劃 artifacts、不遞增提交版本，也不清理退役資源。
 `ports.py` 定義 service 合作時使用的 snapshots 與窄介面，數值分析仍由 adapter 背後的實驗核心負責。
 `TabService.get_snapshot` 投影 Run pane 的載入路徑、採集 Run ID 與歷史 Entry／Point，供[實驗 tab tooltip](../ui/README.md#experiment-tab-tooltip)使用。它從已提交的 Run／Load 記錄讀取，不取目前 session 的選擇或 Save receipt。歷史選擇欄位缺失或不可讀時只略過該段；不增加 Load 的拒絕條件。
+
+## Run 證據
+
+`RunService` 在提交 worker 前固定 `DocumentSetCapture` 的參數快照。Worker 以 `RunMetadata` 組內容並將 JSON 放入 `record.metadata`，後續切換 point 不改這份分析環境。
+Run 用自己的 `stop_requested` 記錄 GUI Stop 與接受的 selector cancel，不讀 `StopSignal` 的完成或錯誤事實。
+Core 回傳後，`RunService` 讀取停止旗標並固定存檔的 `completion`；當時已收到請求才記為 `stopped`，不代表 core 提早返回。之後若仍接受 Stop，只更新 `stop_requested`，不回改 completion。
+Failed Run 仍在 tab 記錄該次的 operation ID 和停止請求，並回報原錯供 UI 顯示。發布失敗與 ledger 寫入失敗如何影響終局，以及哪種失敗仍可 Save，見 [ADR-0066 的 Run 終局](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)及 [`RunService.start_run`](run.py)。
+
+## 取消
+
+[`OperationControlFacet`](operation_control.py) 對已知的 live handle 檢查取消 hook，沒有就拋 `FailedPreconditionError`，原因碼為 `not_cancellable`；有 hook 仍須找到 Run、互動 Analyze 或 device 的 owner，找不到就拋 `RuntimeError`，而不是宣稱已取消。
+遠端與 agent 入口拒絕未知或已淘汰的 handle。Run 和 device setup 由各自的 owner 合作式停止；沒有取消點的 connect 不會被中斷。
 
 ## 共用資源與相鄰 owners
 

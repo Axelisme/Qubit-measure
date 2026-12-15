@@ -4,18 +4,18 @@ status: draft
 
 # GUI 裝置斷線與 factory 清理
 
-現行單名規則見 [ADR-0076〈單名稱 registry〉](../0076-device-activity-and-readback.md)。Registry claim、部分失敗及 notebook caller 的 factory 關閉順序見 [DeviceManager 契約](../../../lib/zcu_tools/device/README.md#devicemanagermanagerpy14)。[ADR-0066〈Shutdown 與 device 資源〉](../0066-operation-lifecycle.md#shutdown-與-device-資源)規範清理前須等哪些工作，及 disconnect 不能證明哪些硬體狀態。啟動腳本交給 GUI 的 driver 如何移交見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](../0064-process-startup.md#啟動腳本交付的資源歸-gui)；本稿只補 GUI teardown 的缺口。
+本稿只處理連線失敗的清理與 GUI factory 的關閉。一般斷線與整批關閉不在本稿範圍，現行路徑見 [DeviceService 的關閉接縫](../../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉)。
 
 ## 待實作邊界
 
-GUI 的正常關閉及失敗清理都須符合上列 `DeviceManager` 契約；GUI 建立的 `ResourceManager` 也須按同一先後順序關閉。關閉它與呼叫 driver 建構函式是兩件事。
+連線失敗時，[`DeviceService._cleanup_failed_connection`](../../../lib/zcu_tools/gui/session/services/device.py)在本次登記成功時按名稱移除登記，再直接關閉拿到的 driver；登記未成功時不移除登記，也會直接關閉拿到的 driver。清理須依 driver 身分分辨三種情況：未登記的新 driver 由本次連線收尾；已成功登記的 driver 經 registry 關閉；因已有同一 driver 而登記被拒，不關 registry 原有的 driver。登記時如何核對身分，以及 factory 的關閉順序，見 [DeviceManager 契約](../../../lib/zcu_tools/device/README.md#devicemanagermanagerpy14)。本文沒有記哪一層清理建構途中尚未交付的 session。
 
-GUI 尚未證明每條清理路徑皆由 registry 協調。例如 [`DeviceService._cleanup_failed_connection`](../../../lib/zcu_tools/gui/session/services/device.py) 會在建構或註冊後失敗時自行清理，也可能需要清理從未註冊的 driver。本文沒有記載 driver 建構函式未交出 driver 就拋錯時由哪一層清理已開 session，或關窗後誰能處置斷線失敗。[YOKO 的 GUI driver 建構入口](../../../lib/zcu_tools/gui/session/devices/yoko.py)與 [SGS100A 的 GUI driver 建構入口](../../../lib/zcu_tools/gui/session/devices/sgs100a.py) 會新建 `pyvisa.ResourceManager()`；目前沒有由 GUI 保證關閉這些 factory 的契約。
+[YOKO 的 GUI 連線 adapter](../../../lib/zcu_tools/gui/session/devices/yoko.py)與 [SGS100A 的 GUI 連線 adapter](../../../lib/zcu_tools/gui/session/devices/sgs100a.py)各自建立 `pyvisa.ResourceManager()`，目前沒有 GUI 關閉這些 factory 的保證。GUI factory 關閉須符合前述 DeviceManager 契約。
 
-**依據。** 原核准的日期與使用者答覆未記錄；registry 部分以 [ADR-0076](../0076-device-activity-and-readback.md) 的單名稱規則為準。
+**依據。** 使用者 2026-12-15 裁定草稿只保留這兩個尚未完成的缺口。
 
 ## 轉正條件
 
-- 核實正常 disconnect、整批關閉與失敗清理都維持 registry 的關閉契約。不能把已由 registry 管理的 driver 當成未登記資源直接清理。
-- 釐清每個 GUI `ResourceManager` 的 owner。驗證 factory 在所管 sessions 關閉後才清理，且建構失敗時仍能獨立清理未註冊的 session。
-- 清理不擴大 [disconnect 的副作用邊界](../0066-operation-lifecycle.md#shutdown-與-device-資源)。
+- 驗證連線失敗只清理本次接管或新建的資源；建構未完成時，owner 不靠 registry 登記也能清理已開的 session。
+- 確認 GUI 的 `ResourceManager` owner，驗證它遵守前述 factory 關閉順序。
+- 清理不擴大 [DeviceService 的斷線副作用邊界](../../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉)。

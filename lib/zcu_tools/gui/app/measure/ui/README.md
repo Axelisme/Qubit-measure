@@ -239,6 +239,11 @@ a failed retry leaves the notice and shows the current preparation error.
 actions above, and the secondary-colour path below. Failure messages appear
 below the path and use the shared `gui.widgets.error_colour` rule.
 
+## 關閉量測視窗
+
+`MainWindow._perform_close` 呼叫 `Controller.finish_close()`，逾時後由 `_on_drain_decision` 排下一輪 drain 或 teardown；何時允許關窗見 [ADR-0066〈Shutdown 與 device 資源〉](../../../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)。
+[Auto-align 的 worker 啟動](../../../interactive/flux_pick.py)走背景執行策略，沒有獨立 operation handle；同步 Save 不啟動 worker。
+
 ## Experiment tab tooltip
 
 Hover over the top-level experiment tab to see the current Run or the loaded
