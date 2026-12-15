@@ -5,12 +5,12 @@
 ## 視窗與分析頁
 
 `MainWindow` 接收 Controller，呈現 Spectra 與 Fit 頁。Spectra 頁把 **Spectrum** 下拉選單、**Remove** 和 Align／Sample 階段放在同一列，互動 editor 使用下方的整個寬度。未選光譜時，只隱藏階段按鈕。
-載入與匯出 dialog 收集輸入，將命令交給 Controller，不另建領域 State。
+載入與匯出 dialog 收集輸入，將命令交給 Controller，不另建領域 State。**Add spectrum…** 成功後打開 Align，即使新譜已有對齊來源也先顯示兩條線。
 `AnalyzePanelWidget` 在第一次進入 Fit 頁時建立，之後切頁只隱藏，保留分析階段狀態。
 進入 Filter 時，`FilterStage` 開啟共用的選區 editor。有點的譜都對齊後才能打開。開啟時為缺少遮罩的譜發布全選，全部有遮罩就解鎖 Search。Operation 預設 Erase；Perform on all 依模式選取或擦除所有格點，Clear 一律擦除。拖曳 Min distance 時只預覽，放開時提交；鍵盤改值立即提交。放開筆刷、操作整個選區或 Undo 也立即提交。遮罩與距離不變就不重發。改筆刷寬度、模式、Show changes 或視野不使 fit 過期。
 
 `interactive/` 擁有定線、OneTone、TwoTone 與預覽的 Qt widgets 和 canvas。
-Align 在放開拖曳、Swap Lines、Auto Align 完成或 Undo 時提交。OneTone 的 Threshold 滑桿在拖曳中只預覽，放開時才提交；鍵盤改值或 Undo 則立即提交。Widget 連接 `FluxDepInteractiveOwner` 的 Session。重開已有結果的頁面不發布。切譜或切頁保留 Align、OneTone 與 Filter 的 Session、Undo 和視野。Magnitude only 與 Show changes 也保留在記憶體，不寫進採點存檔。
+Align 的控制欄最上方是 **Alignment source:**。選譜會套用它的線並記一步 Undo；選 **None** 會停止跟隨，線不動。放開拖曳、Swap Lines、Auto Align 完成或 Undo 會提交；線變了才停止跟隨。Conjugate Line 和 Magnitude only 不會停掉跟隨。OneTone 的 Threshold 滑桿在拖曳中只預覽，放開時才提交；鍵盤改值或 Undo 則立即提交。Widget 連接 `FluxDepInteractiveOwner` 的 Session。重開已有結果的頁面不發布。切譜或切頁保留 Align、OneTone 與 Filter 的 Session、Undo 和視野。Magnitude only 與 Show changes 也保留在記憶體，不寫進採點存檔。
 Owner 與完整 pipeline 見 [fluxdep README](../README.md#architecture-and-owners)。
 
 ## TwoTone 採點工具

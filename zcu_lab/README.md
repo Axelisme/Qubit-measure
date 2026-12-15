@@ -46,7 +46,7 @@ Measure 先註冊 components，接著以 `lab.templates` 建 `Registry` 並呼�
 
 ### Fluxdep 的寫回與元件 flux
 
-撰寫 lab fluxdep callback 時，從 [`zcu_tools.gui.app.fluxdep.core`](../lib/zcu_tools/gui/app/fluxdep/core.py) import `ExportPlanner` 和 `ComponentFluxProvider`。兩個型別不需要 Qt 或 GUI state。`ExportPlanner` 接收 `(component: ComponentSchema, spectrum: SpectrumResult)`，回傳 `ComponentExportPlan`。第二個參數是已對齊的 [`zcu_tools.analysis.fluxdep.models.SpectrumResult`](../lib/zcu_tools/analysis/fluxdep/models.py)，不是 GUI 的 `AlignmentPublication`。呼叫者不用提供 `inherited_from`。
+撰寫 lab fluxdep callback 時，從 [`zcu_tools.gui.app.fluxdep.core`](../lib/zcu_tools/gui/app/fluxdep/core.py) import `ExportPlanner` 和 `ComponentFluxProvider`。兩個型別不需要 Qt 或 GUI state。`ExportPlanner` 接收 `(component: ComponentSchema, spectrum: SpectrumResult)`，回傳 `ComponentExportPlan`。第二個參數是已對齊的 [`zcu_tools.analysis.fluxdep.models.SpectrumResult`](../lib/zcu_tools/analysis/fluxdep/models.py)，不是 GUI 的 `AlignmentPublication`。
 
 `plan_fluxdep_export` 取 `abs(spectrum["period"])` 當作 `flux.period.<flux_dev>` 的寫回幅度，沿用該裝置已存的 period 方向，沒有已存方向才用正值。它不改 offset 或其他裝置的 period，也不寫檔。`ComponentFluxProvider` 接收 `ComponentSchema`，回傳 [`ComponentFluxContext`](../lib/zcu_tools/analysis/flux.py)。`zcu_lab.component_flux.component_flux_context` 投影 qubit 的 flux frame 與預設裝置，不查 driver。
 

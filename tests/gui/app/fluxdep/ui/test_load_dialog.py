@@ -1,4 +1,4 @@
-"""Headless tests for LoadSpectrumDialog (preview + transpose + inherit)."""
+"""Headless LoadSpectrumDialog tests for preview, transpose, and source choice."""
 
 from __future__ import annotations
 
@@ -11,15 +11,18 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import pytest
 from qtpy.QtCore import Qt
+from qtpy.QtWidgets import QToolTip
 from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 from zcu_tools.gui.app.fluxdep.ui.load_dialog import LoadSpectrumDialog
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests._lab import synthetic_lab
+from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 
-_INHERIT_IDENTITY = "/datasets/entry/previous-run/data.h5"
-_INHERIT_DISPLAY = "previous-run/data.h5"
+_SOURCE_IDENTITY = "/datasets/entry/previous-run/data.h5"
+_SOURCE_DISPLAY = "previous-run/data.h5"
+_LOAD_SOURCE = "load.alignment_source"
 _DEVICES = DeviceChoices((), "unnamed_device", closed=False)
 _EXPERIMENT_TYPES = synthetic_lab().fluxdep_experiment_types
 
@@ -27,7 +30,7 @@ _EXPERIMENT_TYPES = synthetic_lab().fluxdep_experiment_types
 @pytest.fixture
 def dialog(qapp):
     d = LoadSpectrumDialog(
-        {_INHERIT_IDENTITY: (0.5, 1.5)}, _DEVICES, experiment_types=_EXPERIMENT_TYPES
+        {_SOURCE_IDENTITY: (0.5, 1.5)}, _DEVICES, experiment_types=_EXPERIMENT_TYPES
     )
     yield d
     # Retire focus/signals while the Python dialog is still owned by this fixture.
@@ -46,7 +49,7 @@ def preview_dialog(qapp, spectrum_hdf5, monkeypatch):
         filename = Path("spectrum with spaces.hdf5")
         copyfile(spectrum_hdf5[0], filename)
         d = LoadSpectrumDialog(
-            {_INHERIT_IDENTITY: (0.5, 1.5)},
+            {_SOURCE_IDENTITY: (0.5, 1.5)},
             _DEVICES,
             experiment_types=_EXPERIMENT_TYPES,
         )
@@ -192,19 +195,16 @@ def test_swapped_labber_preview_validates_the_selected_trace_axis(
 
 
 @pytest.fixture
-def inheritance_window(qapp, cross_controller):
-    # Include aligned-only, seeded-only and fresh identity-default sources.
-    for name, identity, aligned, seeded in (
-        ("a", _INHERIT_IDENTITY, True, False),
-        ("b", "restored-run", False, True),
-        ("empty", "empty", False, False),
-    ):
-        entry = cross_controller.state.get_spectrum(name)
-        cross_controller.remove_spectrum(name)
-        cross_controller.state.put_spectrum(
-            replace(entry, name=identity, aligned=aligned, alignment_seeded=seeded)
-        )
+def alignment_source_window(qapp, cross_controller):
+    source = cross_controller.state.get_spectrum("a")
+    cross_controller.remove_spectrum("a")
+    cross_controller.state.put_spectrum(replace(source, name=_SOURCE_IDENTITY))
+    cross_controller.link_alignment("b", _SOURCE_IDENTITY)
+    empty = cross_controller.state.get_spectrum("empty")
+    cross_controller.remove_spectrum("empty")
+    cross_controller.state.put_spectrum(replace(empty, aligned=False))
     window = MainWindow(cross_controller)
+    window.resize(1100, 720)
     window.show()
     yield window
     window.close()
@@ -212,36 +212,62 @@ def inheritance_window(qapp, cross_controller):
     qapp.processEvents()
 
 
-def test_add_spectrum_offers_only_aligned_or_seeded_inheritance(
-    inheritance_window, tmp_path
+def test_add_spectrum_offers_independent_sources_and_loads_already_aligned(
+    alignment_source_window, spectrum_hdf5, tmp_path
 ):
-    driver = ComponentDriver(inheritance_window)
+    driver = ComponentDriver(alignment_source_window)
     evidence = Path(os.environ.get("FLUXDEP_SPECTRUM_EVIDENCE", str(tmp_path)))
     driver.click("Add spectrum…")
+    dialog = driver.dialog("Load spectrum")
     try:
-        driver.screenshot(evidence / "inheritance-none.png")
-        driver.click("(none)")
-        driver.screenshot(evidence / "inheritance-options.png")
+        assert dialog.observe("Alignment source:").visible
+        assert dialog.observe(object_name=_LOAD_SOURCE).text == "None"
+        dialog.enter_text(value=spectrum_hdf5[0], object_name="load.file", commit=False)
+        dialog.press_key(Qt.Key.Key_Tab, object_name="load.file")
+        dialog.choose_option(object_name="load.type", value="OneTone")
+        dialog.screenshot(evidence / "load-source-none.png")
+        for ineligible in ("b", "empty"):
+            with pytest.raises(LookupError):
+                dialog.choose_option(object_name=_LOAD_SOURCE, value=ineligible)
+        dialog.choose_option(object_name=_LOAD_SOURCE, value=_SOURCE_DISPLAY)
+        assert dialog.observe(object_name=_LOAD_SOURCE).text == _SOURCE_DISPLAY
+        assert dialog.plots().axes[0].visible_curves == 2
+        dialog.screenshot(evidence / "load-source-preview.png")
+    except Exception:
+        dialog.click("Cancel")
+        raise
+    dialog.click("OK")
+    assert driver.observe(object_name="fluxdep.stage.align").text.endswith("Align ✓")
+    assert driver.observe(object_name="fluxdep.stage.align").checked
+    assert not driver.observe(object_name="fluxdep.stage.sample").checked
+    assert driver.observe(object_name="fluxdep.spectrum.select").text.endswith(
+        "OneTone · aligned · 0 pts"
+    )
+    assert (
+        driver.observe(object_name="fluxdep.picker.alignment_source").text
+        == _SOURCE_DISPLAY
+    )
+    driver.screenshot(evidence / "load-source-aligned.png")
+
+
+def test_alignment_source_option_shows_full_identity(dialog, tmp_path):
+    dialog.show()
+    driver = ComponentDriver(dialog)
+    evidence = Path(os.environ.get("FLUXDEP_SPECTRUM_EVIDENCE", str(tmp_path)))
+    driver.click(object_name=_LOAD_SOURCE)
+    try:
         assert (
             driver.hover_option(
-                "(none)",
-                _INHERIT_DISPLAY,
-                evidence=evidence / "inheritance-tooltip.png",
+                "Alignment source:",
+                _SOURCE_DISPLAY,
+                evidence=evidence / "load-source-tooltip.png",
             )
-            == _INHERIT_IDENTITY
+            == _SOURCE_IDENTITY
         )
-        driver.press_key(Qt.Key.Key_Escape)
-        driver.choose_option("(none)", _INHERIT_DISPLAY)
-        assert driver.observe(_INHERIT_DISPLAY).text == _INHERIT_DISPLAY
-        driver.screenshot(evidence / "inheritance-aligned.png")
-        driver.choose_option(_INHERIT_DISPLAY, "restored-run")
-        assert driver.observe("restored-run").text == "restored-run"
-        driver.screenshot(evidence / "inheritance-seeded.png")
-        with pytest.raises(LookupError):
-            driver.choose_option("restored-run", "empty")
-        assert driver.observe("restored-run").text == "restored-run"
     finally:
-        driver.click("Cancel")
+        # Qt owns the tooltip; request dismissal and wait for the visible result.
+        QToolTip.hideText()
+        qt_until(lambda: driver.visible_tooltip() is None, label="tooltip dismissed")
 
 
 def test_builds_with_no_file(dialog):
@@ -267,9 +293,9 @@ def test_load_choices_accept_an_edited_device_name(preview_dialog, tmp_path):
     assert driver.observe(object_name="load.type").text == "TwoTone"
     assert driver.observe(object_name="native_device").text == "unnamed_device"
     driver.screenshot(evidence / "device-default.png")
-    driver.choose_option("(none)", _INHERIT_DISPLAY)
+    driver.choose_option(object_name=_LOAD_SOURCE, value=_SOURCE_DISPLAY)
     driver.enter_text(object_name="load.device.text", value="bias", commit=False)
-    assert driver.observe(_INHERIT_DISPLAY).visible
+    assert driver.observe(_SOURCE_DISPLAY).visible
     assert driver.observe(object_name="native_device").text == "bias"
     assert driver.observe("OK").enabled
     driver.screenshot(evidence / "device-edited.png")

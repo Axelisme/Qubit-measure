@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from shutil import copyfile
 from typing import Literal
 
 import numpy as np
@@ -37,6 +39,68 @@ def composition(qapp, tmp_path):
     assembly.window.close()
     assembly.window.deleteLater()
     qapp.processEvents()
+
+
+def test_alignment_source_follows_external_edits_and_line_edits_detach(
+    composition, twotone_hdf5, tmp_path
+):
+    ctrl, window = composition
+    source_path = Path(twotone_hdf5)
+    target_path = tmp_path / "target.hdf5"
+    copyfile(source_path, target_path)
+    source = ctrl.load_spectrum(str(source_path), "TwoTone", "source_bias")
+    target = ctrl.load_spectrum(str(target_path), "TwoTone", "other_bias")
+    ctrl.set_alignment(source, 0.25, 0.75)
+    ctrl.set_alignment(target, -0.5, 0.0)
+    ctrl.set_active_spectrum(target)
+    window.resize(1120, 800)
+    window.show()
+
+    driver = ComponentDriver(window)
+    evidence = Path(os.environ.get("FLUXDEP_SPECTRUM_EVIDENCE", str(tmp_path)))
+    picker_source = "fluxdep.picker.alignment_source"
+    status = "fluxdep.picker.status"
+    align = "fluxdep.stage.align"
+    source_caption = f"{source_path.parent.name}/{source_path.name}"
+    target_caption = f"{target_path.parent.name}/{target_path.name}"
+    driver.click(object_name=align)
+    assert driver.observe("Alignment source:").visible
+    assert driver.observe(object_name=picker_source).text == "None"
+    driver.screenshot(evidence / "j2-source-none.png")
+    with pytest.raises(LookupError):
+        driver.choose_option(object_name=picker_source, value=target_caption)
+
+    driver.choose_option(object_name=picker_source, value=source_caption)
+    assert driver.observe(object_name=picker_source).text == source_caption
+    assert "half flux: 0.25" in driver.observe(object_name=status).text
+    assert driver.observe("Undo").enabled
+    driver.screenshot(evidence / "j2-source-linked.png")
+
+    driver.click("Conjugate Line")
+    driver.click("Magnitude only")
+    assert driver.observe(object_name=picker_source).text == source_caption
+    driver.screenshot(evidence / "j2-source-display.png")
+
+    driver.choose_option(
+        object_name=SPECTRUM_CHOICE,
+        value=f"{source_caption} — TwoTone · aligned · 0 pts",
+    )
+    driver.click(object_name=align)
+    driver.click("Swap Lines")
+    driver.screenshot(evidence / "j2-source-edited.png")
+    driver.choose_option(
+        object_name=SPECTRUM_CHOICE,
+        value=f"{target_caption} — TwoTone · aligned · 0 pts",
+    )
+    assert driver.observe(object_name=picker_source).text == source_caption
+    assert "half flux: 0.75" in driver.observe(object_name=status).text
+    assert not driver.observe("Undo").enabled
+    assert driver.observe("Magnitude only").checked
+    driver.screenshot(evidence / "j2-source-followed.png")
+
+    driver.click("Swap Lines")
+    assert driver.observe(object_name=picker_source).text == "None"
+    driver.screenshot(evidence / "j2-source-detached.png")
 
 
 @pytest.mark.parametrize("spec_type", ["OneTone", "TwoTone"])

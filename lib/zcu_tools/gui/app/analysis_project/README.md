@@ -33,7 +33,7 @@ GUI 還要處理路徑、選單和預設值。它先以 [`AnalysisEntry`](#analy
 
 選了檔案不等於選了可供分析的二維譜。[`datafile.read_spectrum_source`](../../../datafile/README.md) 依檔頭回傳 `Container` 或 `LabberData`。宣告為 native 的檔案若讀取失敗，不改用 Labber。Native 的陣列與 metadata 來自同一個 `Container`。[`analysis.fluxdep.native`](../../../analysis/fluxdep/README.md) 負責把資料投影成 device-major 光譜，不推測 cfg 或容器布局。
 
-[`NativeSpectrumSelection`](#nativespectrumselection) 明示 native 變數與儀器軸。[`NativeSpectrumDialog`](#nativespectrumdialog) 預覽兩種格式，不讀 component 或 predictor。Caller 用 [`DeviceChoices`](#devicechoices) 提供可打字的 **Device** 下拉框初值和選項。Fluxdep [用已載入的譜](../fluxdep/README.md#領域邊界不碰-experimentv2) 提供建議名稱，另加 Type、Inherit 和 alignment overlay。Dispersive [只接受 predictor 的儀器名](../dispersive/README.md#以-predictor-投影-one-tone)。
+[`NativeSpectrumSelection`](#nativespectrumselection) 明示 native 變數與儀器軸。[`NativeSpectrumDialog`](#nativespectrumdialog) 預覽兩種格式，不讀 component 或 predictor。Caller 用 [`DeviceChoices`](#devicechoices) 提供可打字的 **Device** 下拉框初值和選項。Fluxdep [用已載入的譜](../fluxdep/README.md#領域邊界不碰-experimentv2) 提供建議名稱，另加 Type、**Alignment source:** 和對齊參考線。Dispersive [只接受 predictor 的儀器名](../dispersive/README.md#以-predictor-投影-one-tone)。
 
 Fluxdep 與 dispersive 使用共用的 `gui.app.analysis_project.spectrum_display_name(name)`。來源身分是絕對路徑時，只顯示「上層目錄/檔名」。已還原譜的 group 名不含斜線，直接顯示原名。此函式不讀檔，也不改變呼叫者保存的身分。
 

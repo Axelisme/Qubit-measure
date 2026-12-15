@@ -55,7 +55,7 @@ def test_line_open_edit_and_undo_publish_but_display_and_reopen_keep_fit(control
     line = owner.begin_line_pick("sample")
     first = controller.state.get_spectrum("sample")
     assert first.aligned
-    assert first.inherited_from is None
+    assert first.alignment_source is None
     assert first.flux_half == line.session.snapshot().flux_half
 
     line.plugin.actions.set_lines.execute(line.session, (1.0, 2.0))
@@ -71,6 +71,106 @@ def test_line_open_edit_and_undo_publish_but_display_and_reopen_keep_fit(control
     line.session.undo()
     assert controller.state.get_spectrum("sample").flux_int == 2.0
     assert controller.state.fit_stale_reasons
+
+
+@pytest.fixture
+def related_spectra(controller: Controller) -> Controller:
+    controller.state.put_spectrum(
+        replace(controller.state.get_spectrum("sample"), name="source")
+    )
+    controller.set_alignment("source", 1.0, 1.0625)
+    return controller
+
+
+def test_external_alignment_updates_existing_line_session_and_clears_undo(
+    related_spectra,
+):
+    ctrl = related_spectra
+    owner = ctrl.interactive
+    ctrl.link_alignment("sample", "source")
+    ctrl.state.set_fit_result((5.0, 1.0, 0.5))
+    before_open = ctrl.state.version.snapshot()
+    pick = owner.begin_line_pick("sample")
+    assert ctrl.state.version.snapshot() == before_open
+    assert ctrl.state.get_spectrum("sample").alignment_source == "source"
+    assert not ctrl.state.fit_stale_reasons
+    pick.plugin.actions.conjugate.execute(pick.session, True)
+    assert pick.session.can_undo()
+    ctrl.set_active_spectrum("source")
+
+    ctrl.set_alignment("source", 2.0, 2.125)
+
+    reopened = owner.begin_line_pick("sample")
+    assert reopened is pick
+    snapshot = reopened.session.snapshot()
+    assert (snapshot.flux_half, snapshot.flux_int) == (2.0, 2.125)
+    assert snapshot.conjugate
+    assert not reopened.session.can_undo()
+
+
+def test_source_selection_publishes_identical_lines_and_undo_detaches(related_spectra):
+    ctrl = related_spectra
+    owner = ctrl.interactive
+    pick = owner.begin_line_pick("sample")
+    pick.plugin.actions.set_lines.execute(pick.session, (1.0, 1.0625))
+    owner.select_alignment_source("sample", "source")
+    assert ctrl.state.get_spectrum("sample").alignment_source == "source"
+    assert pick.session.can_undo()
+    before = pick.session.snapshot()
+    owner.select_alignment_source("sample", None)
+    assert ctrl.state.get_spectrum("sample").alignment_source is None
+    assert pick.session.snapshot() == before
+
+    pick.plugin.actions.set_lines.execute(pick.session, (2.0, 3.0))
+    owner.select_alignment_source("sample", "source")
+    assert pick.session.snapshot().flux_int == 1.0625
+    pick.session.undo()
+    entry = ctrl.state.get_spectrum("sample")
+    assert (entry.flux_half, entry.flux_int, entry.alignment_source) == (2.0, 3.0, None)
+
+
+def test_retargeting_to_identical_lines_preserves_follower_undo(related_spectra):
+    ctrl = related_spectra
+    owner = ctrl.interactive
+    ctrl.state.put_spectrum(
+        replace(ctrl.state.get_spectrum("source"), name="other_source")
+    )
+    follower = owner.begin_line_pick("sample")
+    original = follower.session.snapshot()
+    owner.select_alignment_source("sample", "source")
+    linked = follower.session.snapshot()
+    owner.begin_line_pick("source")
+
+    owner.select_alignment_source("source", "other_source")
+
+    assert ctrl.state.get_spectrum("sample").alignment_source == "other_source"
+    assert follower.session.snapshot() == linked
+    assert follower.session.can_undo()
+    follower.session.undo()
+    assert follower.session.snapshot() == original
+    entry = ctrl.state.get_spectrum("sample")
+    assert (entry.alignment_source, entry.flux_half, entry.flux_int) == (
+        None,
+        original.flux_half,
+        original.flux_int,
+    )
+
+
+def test_source_selection_failure_reaches_caller_without_editing_session(
+    related_spectra,
+):
+    ctrl = related_spectra
+    owner = ctrl.interactive
+    pick = owner.begin_line_pick("sample")
+    before = pick.session.snapshot()
+    versions = ctrl.state.version.snapshot()
+
+    with pytest.raises(InvalidInputError, match="missing"):
+        owner.select_alignment_source("sample", "missing")
+
+    assert pick.session.snapshot() == before
+    assert not pick.session.can_undo()
+    assert ctrl.state.version.snapshot() == versions
 
 
 def test_onetone_publishes_threshold_peaks_and_undo_across_alignment(
@@ -588,6 +688,7 @@ def test_twotone_publication_failure_does_not_reopen_input(twotone_controller):
         ports=FluxDepInteractivePorts(
             background=None,
             publish_alignment=ctrl.set_alignment,
+            link_alignment=ctrl.link_alignment,
             publish_points=fail_points,
             cross_selection_inputs=ctrl.cross_selection_inputs,
             publish_selection=ctrl.set_selection,

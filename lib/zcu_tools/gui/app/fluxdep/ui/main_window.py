@@ -329,6 +329,7 @@ class MainWindow(QMainWindow):
 
     def _on_spectrum_added(self, _payload: SpectrumAddedPayload) -> None:
         self._refresh_spectrum_choices()
+        self._refresh_line_sources()
 
     def _on_spectrum_removed(self, _payload: SpectrumRemovedPayload) -> None:
         self._refresh_spectrum_choices()
@@ -336,6 +337,7 @@ class MainWindow(QMainWindow):
 
     def _on_spectrum_changed(self, payload: SpectrumChangedPayload) -> None:
         self._refresh_spectrum_choices()
+        self._refresh_line_sources()
         if payload.name == self._ctrl.state.active_spectrum:
             # Publications update status, not the live editor or its pointer gesture.
             if isinstance(self._current_editor, ResultPreviewWidget) or (
@@ -345,6 +347,20 @@ class MainWindow(QMainWindow):
                 self._rebuild_editor()
             else:
                 self._refresh_stage_bar()
+
+    def _refresh_line_sources(self) -> None:
+        name = self._ctrl.state.active_spectrum
+        if name is not None and isinstance(self._current_editor, LinePickerWidget):
+            self._show_line_sources(self._current_editor, name)
+
+    def _show_line_sources(self, widget: LinePickerWidget, name: str) -> None:
+        widget.show_alignment_sources(
+            {
+                source: spectrum_display_name(source)
+                for source in self._ctrl.alignment_source_candidates(name)
+            },
+            self._ctrl.state.get_spectrum(name).alignment_source,
+        )
 
     # --- top bar and spectrum choices ---------------------------------------
 
@@ -434,26 +450,22 @@ class MainWindow(QMainWindow):
         self._rebuild_editor()
 
     def _rebuild_editor(self, *, open_picker: bool = False) -> None:
-        """Show the draft or published data for the active spectrum.
+        """Show the active spectrum's picker or published preview.
 
-        On window opening, adding a spectrum or advancing the pipeline,
-        open_picker also begins the next picker if there is no draft.
-        A drop-down selection only changes which spectrum is shown.
+        With open_picker (window opening or Add), start at Align so the user can
+        inspect the lines, even if alignment is already published. Otherwise,
+        show the existing picker or preview without opening a picker session.
         """
         self._clear_editor()
         name = self._ctrl.state.active_spectrum
         if name is not None:
-            entry = self._ctrl.state.spectrums[name]
-            active = self._ctrl.interactive.inspect(name)
-            if active is not None:
+            if open_picker:
+                self._mount_stage(name, "align")
+            elif (active := self._ctrl.interactive.inspect(name)) is not None:
                 if not isinstance(active.context, CrossSelectionContext):
                     self._mount_picker(active.context)
-            elif open_picker and not entry.aligned:
-                self._mount_stage(name, "align")
-            elif open_picker and not entry.points_completed:
-                self._mount_stage(name, "sample")
             else:
-                self._mount(ResultPreviewWidget(entry))
+                self._mount(ResultPreviewWidget(self._ctrl.state.get_spectrum(name)))
         self._refresh_stage_bar()
 
     def _mount(self, widget: QWidget) -> None:
@@ -478,8 +490,15 @@ class MainWindow(QMainWindow):
     ) -> None:
         widget: LinePickerWidget | OneToneWidget | FindPointsWidget
         if isinstance(context, LinePickContext):
-            entry = self._ctrl.state.spectrums[context.spectrum_name]
+            name = context.spectrum_name
+            entry = self._ctrl.state.spectrums[name]
             widget = LinePickerWidget(context, onetone=entry.spec_type == "OneTone")
+            widget.bind_alignment_source(
+                lambda source: self._ctrl.interactive.select_alignment_source(
+                    name, source
+                )
+            )
+            self._show_line_sources(widget, name)
         elif isinstance(context, OneTonePickContext):
             widget = OneToneWidget(context)
         else:
@@ -595,9 +614,8 @@ class MainWindow(QMainWindow):
         devices = [entry.device for entry in spectrums.values()]
         dialog = LoadSpectrumDialog(
             {
-                name: (entry.flux_half, entry.flux_int)
-                for name, entry in spectrums.items()
-                if entry.can_seed_alignment
+                name: (spectrums[name].flux_half, spectrums[name].flux_int)
+                for name in self._ctrl.alignment_source_candidates(None)
             },
             DeviceChoices(
                 tuple(dict.fromkeys(devices)),
@@ -621,7 +639,7 @@ class MainWindow(QMainWindow):
                     req.filepath,
                     req.spec_type,
                     req.device,
-                    inherit_from=req.inherit_from,
+                    alignment_source=req.alignment_source,
                     transpose_axes=req.transpose_axes,
                     selection=req.selection,
                 )
@@ -631,7 +649,6 @@ class MainWindow(QMainWindow):
                 self._show_io_error("Load", req.filepath, exc)
                 return
             self._show_spectra_page()
-            # Adding starts alignment for the new spectrum.
             self._rebuild_editor(open_picker=True)
 
         scope = LifetimeScope(dialog)

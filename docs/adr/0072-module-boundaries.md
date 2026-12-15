@@ -358,7 +358,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 **例子。** GUI 依 `project_root` 的路徑慣例開 entry，再選 component。未明選 component 時，GUI 以 global `qubit` alias 作預設，缺失或無效則由 dialog 要求明選。匯出時，GUI 檢查 fit 是否存在、是否過期及有無對齊譜，再把 `target.resource`、`target.component` 及對齊後的光譜交給 `export_fluxdep_fit`。腳本可直接傳入 `ResultEntry`、元件名稱與對齊後的光譜，不必建立 `AnalysisTarget` 或 `AlignmentPublication`。
 
-**邊界。** 這是兩個分析 app 的長期分工。兩個 `core` 各以一條 import-linter contract 落實[模組定位](#模組定位)的限制，並禁止 import 同一個 app 的其他模組。`gui.app.fluxdep.core` 可依賴 `gui.app.analysis_project.core`。共用 GUI、session、remote、measure 與 workflows 不依賴分析 owner，由 `shared-no-analysis-project` 檢查。Framework 不 import lab。舊 chip／qubit 目錄由 `migrations` 處理，app 不做相容讀取、不呼叫 Database Save，也不以 Notebook 的 `params.json` 作 fallback。`NativeSpectrumDialog` 只接收 caller 提供的裝置選項，不讀 component 或 predictor，也不處理 fluxdep 的 Type、Inherit 或 overlay。`nearest_existing` 仍歸 `gui.widgets.file_dialog`。
+**邊界。** 這是兩個分析 app 的長期分工。兩個 `core` 各以一條 import-linter contract 落實[模組定位](#模組定位)的限制，並禁止 import 同一個 app 的其他模組。`gui.app.fluxdep.core` 可依賴 `gui.app.analysis_project.core`。共用 GUI、session、remote、measure 與 workflows 不依賴分析 owner，由 `shared-no-analysis-project` 檢查。Framework 不 import lab。舊 chip／qubit 目錄由 `migrations` 處理，app 不做相容讀取、不呼叫 Database Save，也不以 Notebook 的 `params.json` 作 fallback。`NativeSpectrumDialog` 只接收 caller 提供的裝置選項，不讀 component 或 predictor，也不處理 fluxdep 的 Type、對齊來源或對齊參考線。`nearest_existing` 仍歸 `gui.widgets.file_dialog`。
 
 **否決的選項。**
 

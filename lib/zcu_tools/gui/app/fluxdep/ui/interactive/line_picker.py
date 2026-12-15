@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 from matplotlib.backend_bases import MouseButton, MouseEvent
@@ -66,6 +66,10 @@ class LinePickerWidget(InteractiveMplWidget):
             onetone=onetone,
         )
         configure_flux_pick_axes(self.figure)
+        self._sources = QtWidgets.QComboBox()
+        self._selected_source: str | None = None
+        self.add_labelled("Alignment source:", "alignment_source", self._sources)
+        self.show_alignment_sources({}, None)
         self._conjugate = QtWidgets.QCheckBox("Conjugate Line")
         self._conjugate.setObjectName(picker_object_name("conjugate"))
         self._conjugate.toggled.connect(
@@ -105,6 +109,39 @@ class LinePickerWidget(InteractiveMplWidget):
         self.installEventFilter(self)
         self._show_committed()
 
+    def bind_alignment_source(self, select: Callable[[str | None], None]) -> None:
+        """Bind the view once to the owner's source-selection command.
+
+        The command receives the chosen spectrum identity or None. If it fails,
+        the displayed source stays at its published value and status shows why.
+        """
+
+        def choose(index: int) -> None:
+            source = self._sources.itemData(index)
+            self._sources.setCurrentIndex(self._sources.findData(self._selected_source))
+            self._execute(lambda: select(source))
+
+        self._scope.connect(self._sources.activated, choose)
+
+    def show_alignment_sources(
+        self, candidates: Mapping[str, str], selected: str | None
+    ) -> None:
+        """Show eligible names and captions in caller order, plus None.
+
+        selected is the published source, or None for independent alignment.
+        Refreshing the list never dispatches a selection command.
+        """
+        self._selected_source = selected
+        with QtCore.QSignalBlocker(self._sources):
+            self._sources.clear()
+            self._sources.addItem("None", userData=None)
+            for name, caption in candidates.items():
+                self._sources.addItem(caption, userData=name)
+                self._sources.setItemData(
+                    self._sources.count() - 1, name, QtCore.Qt.ItemDataRole.ToolTipRole
+                )
+            self._sources.setCurrentIndex(self._sources.findData(selected))
+
     def _add_button(
         self, label: str, action: str, operation: Callable[[], object]
     ) -> QtWidgets.QPushButton:
@@ -121,6 +158,7 @@ class LinePickerWidget(InteractiveMplWidget):
             self._context.session.ensure_input_open()
         except FailedPreconditionError:
             for control in (
+                self._sources,
                 self._conjugate,
                 self._swap,
                 self._align,

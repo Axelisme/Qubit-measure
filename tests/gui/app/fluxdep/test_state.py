@@ -180,6 +180,77 @@ def test_same_name_recreation_never_reuses_a_spectrum_version():
     assert st.version.get(SPECTRUM_SET_VERSION_KEY) == 5
 
 
+def _publish_alignment(
+    state: FluxDepState,
+    name: str,
+    half: float,
+    integer: float,
+    source: str | None = None,
+) -> None:
+    period = 2 * (integer - half)
+    entry = state.get_spectrum(name)
+    axis = 0.5 + (entry.raw["dev_values"] - half) / period
+    state.set_alignment(name, AlignmentPublication(half, integer, period, source), axis)
+
+
+def test_alignment_updates_followers_retargets_and_detaches_on_removal():
+    state = FluxDepState()
+    for name in ("a", "b", "c"):
+        state.put_spectrum(_make_entry(name))
+    _publish_alignment(state, "a", 0.0, 0.5)
+    _publish_alignment(state, "b", 0.0, 0.5, "a")
+    _publish_alignment(state, "c", 1.0, 0.5)
+    version_b = spectrum_version_key("b")
+    before = state.version.get(version_b)
+
+    _publish_alignment(state, "a", 0.5, 1.0)
+
+    b = state.get_spectrum("b")
+    assert (b.flux_half, b.flux_int) == (0.5, 1.0)
+    np.testing.assert_allclose(b.raw["fluxs"], [0.0, 0.5, 1.0])
+    assert state.version.get(version_b) == before + 1
+
+    _publish_alignment(state, "a", 1.0, 0.5, "c")
+
+    b = state.get_spectrum("b")
+    assert (b.flux_half, b.flux_int, b.flux_period, b.alignment_source) == (
+        1.0,
+        0.5,
+        -1.0,
+        "c",
+    )
+    assert state.version.get(version_b) == before + 2
+    state.remove_spectrum("a")
+    assert state.get_spectrum("b").alignment_source == "c"
+
+    state.remove_spectrum("c")
+
+    b = state.get_spectrum("b")
+    assert (b.flux_half, b.flux_int, b.alignment_source) == (1.0, 0.5, None)
+    assert b.aligned
+    assert state.version.get(version_b) == before + 3
+
+
+@pytest.mark.parametrize("invalid", ["missing", "target", "unpublished", "follower"])
+def test_alignment_rejects_invalid_sources_without_mutation(invalid):
+    state = FluxDepState()
+    for name in ("target", "source", "unpublished", "follower"):
+        state.put_spectrum(_make_entry(name))
+    _publish_alignment(state, "target", 0.0, 0.5)
+    _publish_alignment(state, "source", 0.25, 0.75)
+    _publish_alignment(state, "follower", 0.25, 0.75, "source")
+    before = state.spectrums.copy()
+    versions = state.version.snapshot()
+
+    with pytest.raises(InvalidInputError, match=invalid):
+        _publish_alignment(state, "target", 0.25, 0.75, invalid)
+
+    assert state.spectrums == before
+    assert state.version.snapshot() == versions
+    assert state.alignment_source_candidates("target") == ["source"]
+    assert state.alignment_source_candidates(None) == ["target", "source"]
+
+
 def test_remove_active_spectrum_clears_active():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))

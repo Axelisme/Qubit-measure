@@ -26,7 +26,8 @@ def test_onetone_line_picker_draws_the_sample_picker_background(
     ctrl = onetone_controller
     win = MainWindow(ctrl)
     try:
-        sample = editor(win)  # the window opens the aligned spectrum for sampling
+        stage_button(win, "sample").click()
+        sample = editor(win)
         assert isinstance(sample, OneToneWidget)
         expected, expected_clim = _background(sample)
         stage_button(win, "align").click()

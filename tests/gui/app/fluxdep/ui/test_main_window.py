@@ -461,6 +461,7 @@ def test_onetone_threshold_and_undo_survive_return_from_align(
     threshold = "fluxdep.picker.threshold"
     status = "fluxdep.picker.status"
     try:
+        driver.click(object_name=_SAMPLE)
         before = driver.observe(object_name=status).text
         assert before == "Threshold: 1, points: 2"
         driver.screenshot(tmp_path / "01-sample-open.png")
@@ -656,6 +657,7 @@ def test_empty_finish_advances_preview_and_reselect_can_finish_again(
     driver = ComponentDriver(win)
     caption = f"{name} — TwoTone · sampled · 0 pts"
     try:
+        driver.click(object_name=_SAMPLE)
         for attempt in range(2):
             shown = editor(win)
             context = ctrl.interactive.current_twotone_pick()
