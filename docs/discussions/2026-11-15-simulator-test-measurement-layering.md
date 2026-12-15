@@ -31,7 +31,7 @@ basis:
 
 ## 固定輸入，不共用參考 solver
 
-固定場景可以重複最核心的 pulse 序列，不依賴可變的 lab；工具自持輸入的邊界見 [ADR-0072〈使用者空間的依賴原則〉](../adr/0072-module-boundaries.md)。當時沒有把獨立參考 solver 搬進 `simulate`，避免讓參考解和 production 演化失去獨立性。[凍結數值的討論](2026-11-16-frozen-simulator-inputs.md)記下 solver 留在 tests、用數值 codec 交接的取捨，原入庫方案後由[存放補充](2026-11-16-frozen-simulator-inputs.md#2026-11-16-存放補充)改寫，後續搬遷見同篇〈場景快取遷移後記〉。凍結 I/O 沒有封閉整個 `simulate`，模型宣告、邊界型別和 import contracts 仍是其他工作。
+固定場景可以重複最核心的 pulse 序列，不依賴可變的 lab；工具自持輸入的邊界見 [ADR-0072〈使用者空間的依賴原則〉](../adr/0072-module-boundaries.md)。當時沒有把獨立參考 solver 搬進 `simulate`，避免讓參考解和 production 演化失去獨立性。[凍結數值的討論](2026-11-16-frozen-simulator-inputs.md)記下 solver 留在 tests、用數值 codec 交接的取捨，原入庫方案後由[〈原容器與後續遷移〉](2026-11-16-frozen-simulator-inputs.md#原容器與後續遷移)改寫，後續搬遷見同節。凍結 I/O 沒有封閉整個 `simulate`，模型宣告、邊界型別和 import contracts 仍是其他工作。
 
 ## 依據
 
