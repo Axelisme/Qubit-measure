@@ -45,7 +45,7 @@ Fork／join、Branch 結尾、Repeat、pulse 與 readout 結尾的彙整，當�
 
 ### 先比較極值節點，最後選 Abs
 
-最初打算把跨軸 max／min 留成極值節點，子節點是變數或相反方向的極值節點。夾逼對只保留一支下界最高的分支當下界，逐軸包絡當上界，使用者認為退化太快。改提保留上界最高的 m 支，其餘併成殘差包絡 R；證明下界只看保留支，上界另計 R。若有保留支支配 R，便可丟掉 R，節點仍精確。夾逼對是 m=1 的特例。
+最初打算把跨軸 max／min 留成極值節點，同方向的巢狀節點攤平；交替 max／min 則會隨程式增長而加深，所以子節點是變數或相反方向的極值節點。夾逼對只保留一支下界最高的分支當下界，逐軸包絡當上界，使用者認為退化太快。改提保留上界最高的 m 支，其餘併成殘差包絡 R；證明下界只看保留支，上界另計 R。若有保留支支配 R，便可丟掉 R，節點仍精確。夾逼對是 m=1 的特例。
 
 兩個節點相加最多有 (m+1)² 個候選。先按各支上下界做 O(n) 篩選，再對剩下的分支兩兩相減；一次相減成本按各軸長度之和，不是乘積。當時估 m=8 的最壞情況約 6,500 次比較，每次運算為毫秒級；m=16 約 83,000 次，每次運算約 0.1 秒。因此先選 m=8、候選 K=81。交替 max／min 的葉節點最多為 (m+1)^深度，因此暫定 D=2、總葉節點上限 81。超過就收合最深子節點，只要求保留支不高於真值，下包絡作保留支，另有一支併入 R。這些初值原擬按實測編譯時間與收合頻率再調。用全網格逐點剪枝成本會隨網格變大；依 loop index 比較斷點需條件跳轉，當時估一次約 40 cycle。
 
@@ -67,9 +67,9 @@ Fork／join、Branch 結尾、Repeat、pulse 與 readout 結尾的彙整，當�
 
 - 給 IR 加 timeline 長度標注會把 IR 綁到上層機制，使用者有疑慮。
 - `CarriedUpdate` 讓 IR 顯式知道跨圈 register 增量，合併每兩圈只省一條，卻要補償 dispatch 入口。
-- 採用 s14 時間指針，每圈做 `s14 += 圈長`。每圈 body 兩條，與 True 一樣。IR 按硬體語意把字面值 `s14 += #c` 和 `TIME inc_ref #c` 同樣計入窗口；register 增量視為未知窗口，不能用該增量作為展開依據。
+- 採用 s14 時間指針，每圈做 `s14 += 圈長`。每圈 body 兩條，與 True 一樣。IR 按硬體語意把字面值 `s14 += #c` 和 `TIME inc_ref #c` 同樣計入窗口；register 增量視為未知窗口，不展開。展開時也不合併 s14 更新。
 
-Repeat 不再收 `advance_ref`。只有進入時循環 timeline 結尾為 0，且 body 最外層最後一步對該 timeline 呼叫 `delay_by_timeline()`，才選擇固定邊界的 `inc_ref` 路徑；其他情況用 s14。這是當時提案的選路規則，不是現行指令保證；現行 Repeat 的限制見 [ADR-0083〈Fork／join 與 Repeat 邊界〉](../adr/0083-program-macros-and-timelines.md#forkjoin-與-repeat-邊界)。這是因為該操作把結尾歸零，不必寫一套不配置資源的分析或重跑 preprocess，也避開自訂 Macro 的副作用。代價是 `sync` 在 body 中間的巧合定點也照變數尾端處理。Branch case 內推進 ref 的操作在 build 時報錯。
+Repeat 不再收 `advance_ref`。只有進入時循環 timeline 結尾為 0，且 body 最外層最後一步對該 timeline 呼叫 `delay_by_timeline()`，當時才擬編成常數 `inc_ref`；其他情況用 s14。這是當時提案，不是現行指令保證；現行 Repeat 的限制見 [ADR-0083〈Fork／join 與 Repeat 邊界〉](../adr/0083-program-macros-and-timelines.md#forkjoin-與-repeat-邊界)。這是因為該操作把結尾歸零，不必寫一套不配置資源的分析或重跑 preprocess，也避開自訂 Macro 的副作用。代價是 `sync` 在 body 中間的巧合定點也照變數尾端處理。Branch case 內推進 ref 的操作在 build 時報錯。
 
 ## 哪些機制不值得做
 
