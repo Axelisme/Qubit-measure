@@ -18,7 +18,7 @@ basis:
 
 ## 結論
 
-當時的 constant planner 通過精度驗收，卻沒有任何 profile 通過正式效能放行。144 組完整 Engine call 的 acquire 配對中，候選有 100 組較慢。這個 gate 不含 Engine 以外的取數工作。短 acquire 的 planning、cover、guards 和 admission 固定成本，足以吃掉數值部分的收益。階段模型能解釋個別算法成本，不能代替完整 acquire 的驗收。後來 `46647a3a5` 移除未啟用的 planner 與 checked replay，隨 `06466e488` 併入。[退役 ADR-0077](../adr/retired/0077-numerical-plans-and-replay.md)保留舊架構，[Evolution 公開入口](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)說明後續如何建立與執行演化請求。
+當時的 constant planner 通過精度驗收，卻沒有任何 profile 通過正式效能放行。144 組完整 Engine call 的 acquire 配對中，候選有 100 組較慢。這個 gate 不含 Engine 以外的取數工作。短 acquire 的 planning、cover、guards 和 admission 固定成本，足以吃掉數值部分的收益。階段模型能解釋個別算法成本，不能代替完整 acquire 的驗收。後來 `46647a3a5` 移除未啟用的 planner 與 checked replay，隨 `06466e488` 併入。[退役 ADR-0077](../adr/retired/0077-numerical-plans-and-replay.md)保留 10 月 17 日的原裁定與 planner 放行規則，[Evolution 公開入口](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)說明後續如何建立與執行演化請求。
 
 ## 為什麼先收集整個 acquire 的資訊
 
@@ -61,6 +61,8 @@ Stage calibration 將 build、bind、apply 分開量，以獨立參考驗精度�
 不以 stage 擬合或用合成 weak-coupling factors 得到的 kernel 提速代替整體驗收。合成弱耦合的 component timing 沒有驗證 guards 與 representation transitions 在正式 acquire 的影響；舊 kernel revision 的係數也不能直接套到新 closure。刪除較慢的 held-out、挑快案、擴大 domain 或填入舊 16 能階 wall 都會換掉原驗證問題。
 
 ## 重掃只用來找瓶頸
+
+S9 的 throughput 與 qualitative 用不同控制，見[兩套 S9 場景](2026-10-18-two-tone-floquet.md#問題)。重掃記錄沒有逐輪列齊計時起訖，不與上面的完整 Engine 呼叫直接比秒數。
 
 - **早期 profiling。** `ee701ee7c`、一 worker、小規模暖機，含目標特有 JIT。S3／S5 的 singleton T6 prepare 為 36.197／20.294 秒；S9 的 guard 與 prepare 重建相同 frame 約 10.3 秒。S4／S6 被 readout 拒絕，RWA 沒有命中。這不足以支持立刻另寫 coherent-input 算法，也不是穩態吞吐量。
 - **同輪驗收。** `dcdc02353` 對 `ee701ee7c`，S1 classification 3.813 → 0.095 秒、acquire 16.762 → 6.889 秒。S3 201 點 7.268 秒、S9 五點 19.440 秒仍未達目標。S8 移出驗收，S9 shift 未解；報告、表和結論出自同一輪。`b5f8b8f23` 的後續全驗收，F9／F10 的 warm 仍是 3.589／5.175 秒，超過 3 秒。F15 全 grid 未解，F14 完整 strict 未完成，F1／F4／F8 的回退主要在 first process。主要驗收用兩 workers、native threads=1；S 完整目標暖機，L／F 仍小規模暖機，不能一律當穩態。截尾 runs 留在紀錄中，不算通過。
