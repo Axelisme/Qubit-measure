@@ -92,7 +92,7 @@ def test_cfg_preflight_lists_all_indexed_errors_without_starting_run(
 
     def respond(method: str, params: dict[str, object]) -> dict[str, object]:
         reply = gui.respond(method, params)
-        if method in {"tab.check_recipe_ready", "tab.read_recipe_field"}:
+        if method in {"draft.read", "draft.describe"}:
             return {**reply, "errors": errors}
         return reply
 
@@ -543,6 +543,21 @@ def test_full_recipe_status_retains_run_conditions_analysis_and_writeback(
     gui = SyntheticGui()
 
     def respond(method: str, params: dict[str, object]) -> dict[str, object]:
+        if method == "draft.describe":
+            assert params == {"target": {"kind": "tab", "tab_id": "tab-1"}, "path": []}
+            return {
+                "path": [],
+                "target": None,
+                "children": [],
+                "input_present": True,
+                "input": {"count": 9, "drive": "Q1.pulses.pi"},
+                "value": {"count": 9},
+                "value_status": "available",
+                "errors": [],
+                "selector": None,
+                "source": None,
+                "readonly": False,
+            }
         if method == "tab.get_analyze_result":
             return {
                 "summary": {"estimate": 3.5},
@@ -577,6 +592,10 @@ def test_full_recipe_status_retains_run_conditions_analysis_and_writeback(
             "native-1",
         )
         assert run["conditions"]["value"] == {"count": 9}
+        assert run["conditions"]["input"] == {"count": 9, "drive": "Q1.pulses.pi"}
+        assert run["conditions"]["path"] == []
+        assert run["conditions"]["target"] is None
+        assert run["conditions"]["children"] == []
         assert run["analyses"][0]["summary"] == {"estimate": 3.5}
         assert run["analyses"][0]["invalid"] == [
             {"path": "uncertainty", "reason": "unavailable"}

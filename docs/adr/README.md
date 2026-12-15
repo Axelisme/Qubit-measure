@@ -68,6 +68,8 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 原則：agent 改 parameters、library、aliases 一律直接編輯檔案再呼叫 `context.reload`，傳給 API 的路徑參數寫成陣列，見 [ADR-0075](0075-agent-interface-layers.md#agent-編輯規則)。
 
+原則：agent 讀寫 tab cfg、workflow plan／tunables 與寫回項目只用 `draft_read`、`draft_describe`、`draft_edit`，路徑與回覆的 `input` 都不含表單包裝層，見 [ADR-0075](0075-agent-interface-layers.md#agent-草稿工具)。
+
 原則：guide 寫給懂物理、沒看過實作的讀者，只介紹實驗與它的行為；板子限制與底層報錯的判讀放知識庫的 judge 條目，見 [ADR-0075](0075-agent-interface-layers.md#判讀依據放知識庫)。
 
 - [0068 — 遠端前端、傳輸與 agent 介面](0068-remote-transport.md)：Measure 的共用傳輸、holder dispatch、RPC／MCP 與事件錯誤投影。等待策略見 [Measure MCP `device_setup`](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
@@ -78,9 +80,12 @@ ADR 宣告 package 之間的依賴方向時，同時在 `.importlinter` 建立�
 
 原則：同一種資料不因屬於 global 或 point 分成兩套型別或方法，選檔用 `point: str | None`（None 是 global），見 [ADR-0063](0063-persistence-ownership.md#同一種資料不因-global-或-point-分兩套)。
 
+原則：程式只追加 ledger 事件，不讀 ledger 來決定行為、顯示或回傳，見 [ADR-0063](0063-persistence-ownership.md#ledger-只作紀錄)。
+
 - [0063 — Persistence 保存權威與資料契約](0063-persistence-ownership.md)：保存權威、Container 讀寫、Run metadata、[Run 時固定值](0063-persistence-ownership.md#run-時固定值)、[module metadata](0063-persistence-ownership.md#module-metadata)、library 與 component 升級邊界。
 - [0080 — datafile 通用容器格式與獨立介面](0080-datafile-generic-container.md)：只接受 Container major 3；提供單一 Variable 的選讀與無 I/O 結構檢查。
 - [0081 — Global 與 point 資料以磁碟為真相](0081-point-data-disk-sync.md)：Global／point 以磁碟為真相、write-through、watcher 與 revision 樂觀鎖。
+- [0087 — 資料同步自己偵測變動](0087-data-sync-change-detection.md)：`sync_data.py bisync` 自己比對 LabData 與 Google Drive 的變動，改名依 ID 在對側只做一次，rclone 只傳內容。
 - [0082 — Component flux frame 與明確升級](0082-component-flux-frame.md)：Component offset／signed periods、flux_dev 與明確 v1→v2→v3 升級鏈。
 
 ## Experiment runtime / Readout / Workflows

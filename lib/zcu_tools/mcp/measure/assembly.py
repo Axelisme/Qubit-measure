@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from zcu_tools.mcp.core.call_log import wrap_handler
 from zcu_tools.mcp.core.stdio_server import ToolTable
 from zcu_tools.mcp.measure import (
+    tools_draft,
     tools_lifecycle,
     tools_operation,
     tools_recipes,
@@ -38,6 +39,7 @@ def build_measure_tools(
         tools_operation.build_operation_tools(context),
         tools_rpc.build_rpc_tools(context),
         tools_tab.build_tab_read_tools(context),
+        tools_draft.build_draft_tools(context),
         tools_run_analyze.build_run_analyze_tools(context),
         tools_writeback.build_writeback_tools(context),
         tools_recipes.build_recipe_tools(context, recipes=recipes),

@@ -4,25 +4,12 @@ from collections.abc import Iterable, Iterator, Mapping
 
 from pydantic import BaseModel, JsonValue
 
+from zcu_tools.core.json_values import json_values_equal
+
 from ._display import field_display
 from ._structure import alternatives, list_model, selected
 from .model import FormInput, FormInputRejected, FormModel, FormWritePath
 from .options import Option
-
-
-def _equal(before: JsonValue, after: JsonValue) -> bool:
-    # JSON booleans must not compare equal to numbers, including inside containers.
-    if isinstance(before, bool) or isinstance(after, bool):
-        return type(before) is type(after) and before == after
-    if isinstance(before, dict) and isinstance(after, dict):
-        return before.keys() == after.keys() and all(
-            _equal(value, after[key]) for key, value in before.items()
-        )
-    if isinstance(before, list) and isinstance(after, list):
-        return len(before) == len(after) and all(
-            _equal(old, new) for old, new in zip(before, after, strict=True)
-        )
-    return before == after
 
 
 def _readonly_fields(
@@ -44,7 +31,9 @@ def _readonly_fields(
         old, new = before.get(name), after.get(name)
         display = field_display(info)
         if display.readonly:
-            changed = (name in before) != (name in after) or not _equal(old, new)
+            changed = (name in before) != (name in after) or not json_values_equal(
+                old, new
+            )
             yield path, old, changed
             continue
         element = list_model(info)
@@ -96,7 +85,7 @@ def _selection_changed(
             continue
         raw = _raw_at(current, key[len(path) :])
         old, new = before.get(key, raw), after.get(key, raw)
-        if _equal(old, new):
+        if json_values_equal(old, new):
             continue
         # A redundant override and the matching raw branch select the same value.
         if all(Option("Current selection", value).matches(raw) for value in (old, new)):

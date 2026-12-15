@@ -1,5 +1,7 @@
 """Detached logical form contracts; hosts own capture, guards and publication."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Literal
 
@@ -48,14 +50,38 @@ class LogicalEdit:
 
 
 @dataclass(frozen=True)
-class LogicalEditCandidate:
+class LogicalSelection:
+    """Select one active branch at path, without generated wrapper segments.
+
+    select is an exact GUI option label or captured library key. None selects
+    the disabled branch when the field supports it.
+    """
+
+    path: FormWritePath
+    select: str | None
+
+
+@dataclass(frozen=True)
+class LogicalCommand:
+    """Run the declared command name at path, without generated wrapper segments."""
+
+    path: FormWritePath
+    command: str
+
+
+type DraftOp = LogicalEdit | LogicalSelection | LogicalCommand
+"""One authored value replacement, option selection, or field command."""
+
+
+@dataclass(frozen=True)
+class LogicalEditCandidate[F: FormModel]:
     """Complete detached input candidate and content-change flag, not valid cfg.
 
     input retains the incoming model specialization. changed compares authored
     content only. Install only in the same host-guarded turn/current input/env.
     """
 
-    input: FormInput[FormModel]
+    input: FormInput[F]
     changed: bool
 
 
@@ -126,6 +152,7 @@ type LogicalEditReason = Literal[
     "module_state",
     "form_structure",
     "form_source",
+    "readonly",
 ]
 
 
@@ -155,6 +182,18 @@ class LogicalEditError(InvalidInputError):
         self.edit_index = edit_index
         self.selector_path = selector_path
         self.available_keys = available_keys
+        self._reason: LogicalEditReason = reason_code
+
+    def at_op(self, index: int, path: FormWritePath) -> LogicalEditError:
+        """Copy the rejection details and identify the failing op and request."""
+        return LogicalEditError(
+            f"ops[{index}] at {path!r}: {self}",
+            reason_code=self._reason,
+            path=path,
+            edit_index=index,
+            selector_path=self.selector_path,
+            available_keys=self.available_keys,
+        )
 
 
 class LogicalSourceError(FailedPreconditionError):

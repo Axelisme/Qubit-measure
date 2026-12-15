@@ -10,9 +10,10 @@ class ResultRunReply(TypedDict):
     """One saved run, with identity/search/diagnostic semantics from ResultRun.
 
     key is an opaque project-local selector. entry names the Database entry.
-    run_id, experiment, point and at retain unknown history as null; point can
-    also be global. roles preserves captured component names or ordered name
-    lists. registered means a matching acquired event.
+    run_id, experiment, point, roles and at come from data.h5 metadata. at is
+    the recorded start time. Unknown fields are null (roles is empty), and a
+    null point can also mean a global run. Role values are component names or
+    ordered name lists.
     run_path, data_path, figure_paths and analysis_paths
     are exact absolute paths; data_path is null without data.h5. figures lists
     exact filenames accepted by results.figure. search_text is casefolded
@@ -27,7 +28,6 @@ class ResultRunReply(TypedDict):
     point: str | None
     roles: dict[str, AliasValue]
     at: str | None
-    registered: bool
     run_path: str
     data_path: str | None
     figure_paths: list[str]
@@ -73,7 +73,6 @@ def project_result_run(run: ResultRun) -> ResultRunReply:
         "point": run.point,
         "roles": dict(run.roles),
         "at": run.at,
-        "registered": run.registered,
         "run_path": str(run.run_path),
         "data_path": str(run.data_path) if run.data_path is not None else None,
         "figure_paths": [str(path) for path in run.figure_paths],

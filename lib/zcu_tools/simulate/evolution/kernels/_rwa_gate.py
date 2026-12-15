@@ -12,6 +12,7 @@ from .._envelope import sample_value
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..workplan import FactKey
 from ._dop853 import Tolerances, integrate, tolerances
+from ._gate_split import split_difference
 from ._multitone_gate_phase import FULL_DRIVE_GATE_POLICY
 from ._rwa_domain import single_gate_row_supported
 from ._rwa_fourier import RWACoefficients, interaction_hamiltonian
@@ -29,6 +30,7 @@ from ._rwa_numeric import (
 )
 from ._secular import (
     GateBathBatch,
+    LabBathStep,
     cached_secular_bath,
     gate_bath_at,
     split_lab_bath_step,
@@ -36,6 +38,9 @@ from ._secular import (
 from ._workload_facts import TableIdentity, envelope_bounds, fixed_flux
 
 _MIN_SUBSEGMENTS = 4
+# Bound work on a cold key (no more than 128 playback or 256 trial steps).
+# A stricter row that cannot converge here needs a different family.
+_MAX_TRANSFER_SEGMENTS = 128
 _SPLIT_ALLOWANCE = 0.01
 _MAX_STEP_NS = 4.0
 _RTOL = 1e-9
@@ -289,58 +294,84 @@ def _admit_physics(
     return accepted
 
 
-def _gate_transfer_defect(
-    table: SegmentTable, row: int, context: KernelContext
-) -> float:
-    # Expressing D at both endpoints in the dressed frame is equivalent to
-    # splitting in the lab. Bound the retained lab drive, including rotation of
-    # its carrier and the possibly noncommuting virtual diagonal shifts.
+class _GateSplit(NamedTuple):
+    segments: int
+    unitaries: NDArray[np.complex128] | None = None
+    half_step: LabBathStep | None = None
+
+
+def _measured_split(
+    table: SegmentTable,
+    row: int,
+    context: KernelContext,
+    graph: PhaseGraph,
+    coarse_bath: LabBathStep,
+) -> _GateSplit:
     model = table.model(context.source, row)
     bath = cached_secular_bath(context.source, model.level)
-    rates = bath.split_rates(model)
-    if not rates.transfer:
-        return 0.0
-    graph = _row_graph(table, row, context)
-    count = table.tones[row]
-    frequencies = table.tone_frequency_ghz[row, :count]
-    coefficients = rwa_coefficients(
-        model,
-        tuple(int(v) for v in table.tone_port[row, :count]),
-        tuple(float(v) for v in frequencies),
-        _row_retention(table, row, context),
-    )
-    envelope = envelope_bounds(table, context.work_plan)
-    slots = table.tone_envelope[row, :count]
-    gains = np.abs(table.tone_amplitude[row, :count])
-    peaks, slopes = gains * envelope.peaks[slots], gains * envelope.slopes[slots]
-    angular = 2 * np.pi * np.abs(frequencies)
-    linear = 8 * np.pi * np.linalg.norm(graph.positive, 2, axis=(1, 2))
-    quadratic = 2 * np.pi * np.ptp(coefficients.diagonal, axis=1)
-    drive = linear @ peaks + quadratic @ (peaks**2)
-    derivative = linear @ (slopes + angular * peaks) + quadratic @ (2 * peaks * slopes)
-    return rates.transfer_defect(float(drive), float(derivative))
+    duration = float(table.duration_ns[row])
+    segments = _MIN_SUBSEGMENTS
+    while segments <= _MAX_TRANSFER_SEGMENTS:
+        fine_count = 2 * segments
+        fine_bath = bath.lab_step(model, duration / (2 * fine_count))
+        fine = _build_unitaries(table, row, context, graph, fine_count)
+        # Into-lab phases at the fine grid boundaries. The trial never uses a
+        # row's actual start/theta: all representatives of the key share it.
+        angles = (
+            np.linspace(
+                0.0,
+                2 * np.pi * table.tone_frequency_ghz[row, 0] * duration,
+                fine_count + 1,
+            )[:, None]
+            * graph.charges[:, 0]
+        )
+        if (
+            split_difference(fine, angles, graph.charges[:, 0], coarse_bath, fine_bath)
+            <= context.budget
+        ):
+            # Keep only the accepted coarse product, not the twice-larger trial.
+            coarse = fine[1::2] @ fine[::2]
+            coarse.setflags(write=False)
+            return _GateSplit(segments, coarse, coarse_bath)
+        segments, coarse_bath = fine_count, fine_bath
+    return _GateSplit(0)
 
 
 def gate_segments(table: SegmentTable, row: int, context: KernelContext) -> int:
-    """Return the density-free adaptive Strang count, shared per physics key.
+    """Return the playback subsegment count for a supported single-tone row.
 
-    The legacy drive/decay proxy is unchanged without transfer. With transfer,
-    include its lab-basis leading defect in the squared count, scaled by the
-    row budget. RWA and pruning admission remain separate.
+    Start at four segments. If transfer is retained, compare the Strang
+    playback on fixed coherence probes for n and 2n equal segments in the lab
+    basis. Use the first n whose maximum entrywise difference fits the segment
+    budget. Without transfer use the legacy drive/decay proxy. Preparation and
+    cold pricing share the count for the same physics and budget across phases.
+    Return zero if no tested count fits the budget; the row cannot use this
+    family. This is a splitting estimate, not a bound on arbitrary densities.
     """
+    return _gate_split(table, row, context).segments
+
+
+def _gate_split(table: SegmentTable, row: int, context: KernelContext) -> _GateSplit:
     key = FactKey(
         (
             "covariant-gate-segments",
             canonical_keys(table, context)[row],
             context.budget,
         ),
-        int,
+        _GateSplit,
     )
 
-    def build() -> int:
+    def build() -> _GateSplit:
         graph = _row_graph(table, row, context)
         model = table.model(context.source, row)
         bath = cached_secular_bath(context.source, model.level)
+        if model.coherence_groups:
+            duration = float(table.duration_ns[row])
+            half = bath.driven_half_step(
+                model, duration / (2 * _MIN_SUBSEGMENTS), duration, context.budget
+            )
+            if len(half.blocks.rows):
+                return _measured_split(table, row, context, graph, half)
         peaks = envelope_bounds(table, context.work_plan).peaks
         count = table.tones[row]
         amplitudes = (
@@ -354,15 +385,25 @@ def gate_segments(table: SegmentTable, row: int, context: KernelContext) -> int:
         )
         duration_cubed = table.duration_ns[row] ** 3
         squared = duration_cubed * gamma * strength**2 / _SPLIT_ALLOWANCE
-        if model.coherence_groups:
-            squared += (
-                duration_cubed
-                * _gate_transfer_defect(table, row, context)
-                / context.budget
-            )
-        return max(_MIN_SUBSEGMENTS, int(np.ceil(np.sqrt(squared))))
+        return _GateSplit(max(_MIN_SUBSEGMENTS, int(np.ceil(np.sqrt(squared)))))
 
     return context.work_plan.fact(key, build)
+
+
+def _split_supported(
+    table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+) -> NDArray[np.bool_]:
+    canonical = canonical_keys(table, context)
+    by_physics: dict[bytes, bool] = {}
+    for row in rows:
+        key = canonical[row]
+        if key not in by_physics:
+            model = table.model(context.source, row)
+            by_physics[key] = (
+                not model.coherence_groups
+                or gate_segments(table, int(row), context) > 0
+            )
+    return np.array([by_physics[canonical[row]] for row in rows], dtype=np.bool_)
 
 
 class _SingleContext(NamedTuple):
@@ -375,6 +416,7 @@ class _SingleContext(NamedTuple):
     gain: float
     offset_ns: float
     start_ns: float
+    edges: NDArray[np.int64] | None
 
 
 @njit(nogil=True, cache=True)
@@ -387,7 +429,7 @@ def _single_rhs(time, state, context):
         row_time + context.offset_ns, context.times, context.samples
     )
     h = interaction_hamiltonian(
-        row_time, context.energy, context.coefficients, amplitudes
+        row_time, context.energy, context.coefficients, amplitudes, context.edges
     )
     size = len(context.energy)
     return (-2j * np.pi * h @ state.reshape(size, size)).ravel()
@@ -408,6 +450,7 @@ def _single_unitaries(context, duration_ns):
             context.gain,
             context.offset_ns,
             start,
+            context.edges,
         )
         state = integrate(
             _single_rhs,
@@ -439,6 +482,7 @@ def _adaptive_unitaries(context, duration_ns, segments):
             context.gain,
             context.offset_ns,
             start,
+            context.edges,
         )
         state = integrate(
             _single_rhs,
@@ -552,6 +596,11 @@ def _build_unitaries(
             float(table.tone_amplitude[row, 0]),
             float(table.tone_envelope_offset_ns[row, 0]),
             0.0,
+            np.argwhere(
+                (coefficients.positive[0] != 0) | (coefficients.negative[0] != 0)
+            )
+            if model.coherence_groups
+            else None,
         )
         duration = float(table.duration_ns[row])
         if segments == _MIN_SUBSEGMENTS:
@@ -653,14 +702,16 @@ class CovariantGateKernel:
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
     ) -> NDArray[np.bool_]:
         """Return numerical admissions without reading density or cache warmth."""
-        return _admitted(table, rows, context, single_tone=self.single_tone)
+        accepted = _admitted(table, rows, context, single_tone=self.single_tone)
+        accepted[accepted] = _split_supported(table, rows[accepted], context)
+        return accepted
 
     def assess_guard(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
     ) -> GuardResult:
         reason = "requires one sampled tone with |carrier| >= 0.05 GHz at fixed flux"
         accepted = (
-            self.guard(table, rows, context)
+            _admitted(table, rows, context, single_tone=self.single_tone)
             if context.check_guard
             else np.zeros(len(rows), dtype=bool)
         )
@@ -668,6 +719,13 @@ class CovariantGateKernel:
         executable[~accepted] = [
             single_gate_row_supported(table, int(row)) for row in rows[~accepted]
         ]
+        # A split refusal leaves no executable product, even when the caller
+        # waives the RWA guard or accepts other accuracy refusals as fallbacks.
+        split_ok = _split_supported(table, rows[executable], context)
+        if not split_ok.all():
+            executable[executable] = split_ok
+            accepted &= executable
+            reason += " and retained bath transfer within the split budget"
         if not context.check_guard:
             return GuardResult(executable, precondition=reason)
         return GuardResult(
@@ -715,26 +773,31 @@ class CovariantGateKernel:
             raise ValueError(
                 "single-tone gate preparation requires executable key-aligned rows"
             )
-        segments = np.array(
-            [gate_segments(table, int(row), context) for row in rows], dtype=np.int64
-        )
+        splits = [_gate_split(table, int(row), context) for row in rows]
+        segments = np.array([split.segments for split in splits], dtype=np.int64)
+        if np.any(segments == 0):
+            raise ValueError("single-tone gate cannot prepare a split-budget refusal")
         unitaries, baths, charges = [], [], []
         width = int(np.max(table.tones[rows], initial=0))
-        for row, count in zip(rows, segments, strict=True):
+        max_segments = np.max(segments, initial=0)
+        for row, split in zip(rows, splits, strict=True):
+            count = split.segments
             graph = _row_graph(table, int(row), context)
-            model = table.model(context.source, row)
-            u = _build_unitaries(table, int(row), context, graph, int(count))
-            padding = int(segments.max() - count)
+            u, half = split.unitaries, split.half_step
+            if u is None:
+                u = _build_unitaries(table, int(row), context, graph, count)
+            padding = int(max_segments - count)
             unitaries.append(
                 np.pad(u, ((0, padding), (0, 0), (0, 0))) if padding else u
             )
-            duration = float(table.duration_ns[row])
-            bath = cached_secular_bath(context.source, model.level)
-            baths.append(
-                bath.driven_half_step(
+            if half is None:
+                model = table.model(context.source, row)
+                duration = float(table.duration_ns[row])
+                bath = cached_secular_bath(context.source, model.level)
+                half = bath.driven_half_step(
                     model, duration / (2 * count), duration, context.budget
                 )
-            )
+            baths.append(half)
             charges.append(
                 np.pad(graph.charges, ((0, 0), (0, width - graph.charges.shape[1])))
             )

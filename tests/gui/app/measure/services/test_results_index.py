@@ -1,6 +1,5 @@
 """Project result queries preserve historical facts and restrict file access."""
 
-import json
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event
@@ -23,7 +22,6 @@ from zcu_tools.gui.app.measure.services.results_index_owner import (
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.resources.entry import (
     AcquiredPayload,
-    AnalyzedPayload,
     LedgerEvent,
     ResultEntry,
     SavedOutput,
@@ -63,16 +61,14 @@ def _layout(root: Path, entry: str, experiment: str, run_id: str) -> SaveLayout:
     )
 
 
-def _native(run: Path, entry: ResultEntry, run_id: str, point: str) -> None:
+def _native(run: Path, entry: str, run_id: str, point: str) -> None:
     metadata = RunMetadata(
         run_id=run_id,
         experiment="mux/readout",
         started_at="2026-10-23T01:00:00Z",
         finished_at=None,
         completion="unknown",
-        snapshot=RunSnapshot(
-            entry_name=entry.result_path.name, point=point, roles={"qubit": "Q1"}
-        ),
+        snapshot=RunSnapshot(entry_name=entry, point=point, roles={"qubit": "Q1"}),
         provenance=SoftwareProvenance(
             software_versions={},
             git_commit=None,
@@ -93,7 +89,7 @@ def _native(run: Path, entry: ResultEntry, run_id: str, point: str) -> None:
     )
 
 
-def _acquired(entry: ResultEntry, run_id: str, point: str) -> None:
+def _acquired(entry: ResultEntry, run_id: str) -> None:
     entry.ledger.append(
         LedgerEvent(
             id=str(uuid4()),
@@ -102,9 +98,9 @@ def _acquired(entry: ResultEntry, run_id: str, point: str) -> None:
             origin="notebook",
             payload=AcquiredPayload(
                 run_id=run_id,
-                experiment="mux/readout",
-                point=point,
-                roles={"qubit": "Q1"},
+                experiment="ledger/readout",
+                point="ledger-point",
+                roles={"qubit": "Q9"},
             ),
         )
     )
@@ -136,9 +132,6 @@ def _saved_figure(entry: ResultEntry, run: Path, run_id: str) -> None:
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     for name in ("alpha", "beta"):
-        entry = ResultEntry.create(
-            name, result_root=tmp_path / "result", database_root=tmp_path / "Database"
-        )
         for run_id, point in ((_RUN1, "p1"), (_RUN2, "p2")):
             run = _layout(tmp_path, name, "mux/readout", run_id).run_path
             (run / "figures").mkdir(parents=True)
@@ -150,10 +143,7 @@ def project(tmp_path: Path) -> Path:
                 '"summary":{"Q2":{"frequency":5100.0}}}',
                 encoding="utf-8",
             )
-            _native(run, entry, run_id, point)
-            if run_id == _RUN1:
-                _acquired(entry, run_id, point)
-                _saved_figure(entry, run, run_id)
+            _native(run, name, run_id, point)
     orphan = _layout(tmp_path, "orphan", "unknown", _RUN3).run_path
     (orphan / "figures").mkdir(parents=True)
     (orphan / "figures" / "only.png").write_bytes(b"orphan PNG")
@@ -163,28 +153,31 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_linked_roots_match_a_physical_project_without_writes(project: Path) -> None:
-    database = project / "Database"
-    result = project / "result"
-    figure_only = _layout(project, "beta", "mux/readout", _RUN1).run_path
-    (figure_only / "data.h5").unlink()
-    physical = scan_results(project)
-    assert physical.get_run(f"beta/{figure_only.name}").registered
+@pytest.fixture
+def project_with_ledger(project: Path) -> Path:
+    entry = ResultEntry.create(
+        "alpha", result_root=project / "result", database_root=project / "Database"
+    )
+    _acquired(entry, _RUN1)
+    _saved_figure(
+        entry, _layout(project, "alpha", "mux/readout", _RUN1).run_path, _RUN1
+    )
+    return project
 
-    # The Database stays where the saved ledger paths name it; the two data
-    # roots now have different physical parents and are reached from a checkout.
-    checkout, ledger_storage = project / "checkout", project / "ledger-storage"
+
+def test_linked_database_matches_a_physical_project_without_writes(
+    project: Path,
+) -> None:
+    database = project / "Database"
+    physical = scan_results(project)
+    checkout = project / "checkout"
     checkout.mkdir()
-    ledger_storage.mkdir()
-    result = result.rename(ledger_storage / "result")
     link_directory(checkout / "Database", database)
-    link_directory(checkout / "result", result)
 
     def saved_files() -> dict[Path, bytes | None]:
         return {
             path: path.read_bytes() if path.is_file() else None
-            for root in (database, result)
-            for path in root.rglob("*")
+            for path in database.rglob("*")
         }
 
     before = saved_files()
@@ -201,54 +194,13 @@ def test_linked_roots_match_a_physical_project_without_writes(project: Path) -> 
         for analysis in run.analysis_paths:
             assert linked.read_analysis(run.key, analysis.name) == _ANALYSIS
     assert saved_files() == before
-    assert set(p.name for p in checkout.iterdir()) == {"Database", "result"}
-
-
-def test_figure_only_ledger_requires_the_exact_configured_or_physical_path(
-    project: Path,
-) -> None:
-    database = project / "Database"
-    checkout = project / "checkout"
-    checkout.mkdir()
-    link_directory(checkout / "Database", database)
-    link_directory(checkout / "result", project / "result")
-    link_directory(project / "unrelated-alias", database)
-    for name, spelling in (
-        ("alpha", checkout / "Database"),
-        ("beta", project / "unrelated-alias"),
-    ):
-        run = _layout(project, name, "mux/readout", _RUN1).run_path
-        # The new stem has no exact saved evidence at the physical path.
-        custom = run.with_name("custom")
-        run.rename(custom)
-        (custom / "data.h5").unlink()
-        entry = ResultEntry.open(
-            name, result_root=project / "result", database_root=database
-        )
-        _saved_figure(entry, spelling / custom.relative_to(database), _RUN1)
-
-    index = scan_results(checkout)
-
-    configured = index.get_run("alpha/custom")
-    assert (configured.registered, configured.run_id, configured.point) == (
-        True,
-        _RUN1,
-        "p1",
-    )
-    unrelated = index.get_run("beta/custom")
-    assert (unrelated.registered, unrelated.run_id, unrelated.point) == (
-        False,
-        None,
-        None,
-    )
-    assert index.read_figure(unrelated.key, "readout.png").startswith(b"\x89PNG")
+    assert set(p.name for p in checkout.iterdir()) == {"Database"}
 
 
 def test_first_background_batch_can_read_linked_contents(project: Path) -> None:
     checkout = project / "checkout"
     checkout.mkdir()
     link_directory(checkout / "Database", project / "Database")
-    link_directory(checkout / "result", project / "result")
     background = DeferredBackground()
     scheduler = ManualOwnerScheduler()
     owner = ResultsIndexOwner(checkout, background, scheduler)
@@ -278,11 +230,10 @@ def test_first_background_batch_can_read_linked_contents(project: Path) -> None:
         owner.cancel()
 
 
-def test_scan_keeps_both_bound_roots_when_links_are_retargeted(project: Path) -> None:
+def test_scan_keeps_bound_database_when_link_is_retargeted(project: Path) -> None:
     checkout = project / "checkout"
     checkout.mkdir()
     alternate = project / "alternate"
-    (alternate / "result").mkdir(parents=True)
     expected = scan_results(project)
     key = f"beta/mux_readout_{_RUN1}"
     run = expected.get_run(key)
@@ -292,19 +243,16 @@ def test_scan_keeps_both_bound_roots_when_links_are_retargeted(project: Path) ->
     figure = replacement / "figures/readout.png"
     figure.parent.mkdir(parents=True)
     figure.write_bytes(b"different source")
-    for name in ("Database", "result"):
-        link_directory(checkout / name, project / name)
+    link = checkout / "Database"
+    link_directory(link, project / "Database")
 
     def retarget(batch: ResultEntryBatch) -> None:
-        if batch.entry != "alpha":
-            return
-        for name in ("Database", "result"):
-            link = checkout / name
+        if batch.entry == "alpha":
             unlink_directory_link(link)
-            link_directory(link, alternate / name)
+            link_directory(link, alternate / "Database")
 
     retained = scan_results(checkout, on_entry=retarget)
-    assert retained.runs == expected.runs  # Includes the ledger identity of beta.
+    assert retained.runs == expected.runs
     assert not retained.issues
     # Published rows still describe A, but their files cannot be opened once
     # the configured Database points elsewhere. A new query can index B.
@@ -321,7 +269,7 @@ def test_scan_keeps_both_bound_roots_when_links_are_retargeted(project: Path) ->
     fresh = scan_results(checkout)
     other = fresh.get_run(key)
     assert other.run_path == replacement
-    assert not other.registered
+    assert other.run_id is None
     assert fresh.read_figure(key, "readout.png") == b"different source"
     assert retained.get_run(key).figure_paths == run.figure_paths
 
@@ -464,21 +412,26 @@ def test_cancel_discards_an_unfinished_entry_without_reading_later_runs(
     assert beta_second not in opened
 
 
-def test_index_spans_entries_points_and_preserves_slash_tag(project: Path) -> None:
-    index = scan_results(project)
-    assert len(index.runs) == 5
-    assert [(run.entry, run.point, run.registered) for run in index.runs] == [
-        ("alpha", "p1", True),
-        ("alpha", "p2", False),
-        ("beta", "p1", True),
-        ("beta", "p2", False),
-        ("orphan", None, False),
+def test_index_uses_native_identity_and_start_time_across_entries(
+    project_with_ledger: Path,
+) -> None:
+    index = scan_results(project_with_ledger)
+    assert [run.entry for run in index.runs] == [
+        "alpha",
+        "alpha",
+        "beta",
+        "beta",
+        "orphan",
     ]
     first = index.runs[0]
-    assert first.run_id == _RUN1
-    assert first.experiment == "mux/readout"
-    assert first.roles == {"qubit": "Q1"}
-    assert first.at == _AT
+    assert (first.at, first.run_id, first.experiment, first.point, first.roles) == (
+        "2026-10-23T01:00:00Z",
+        _RUN1,
+        "mux/readout",
+        "p1",
+        {"qubit": "Q1"},
+    )
+    assert [run.point for run in index.runs] == ["p1", "p2", "p1", "p2", None]
     assert index.runs[1].at == "2026-10-23T01:00:00Z"
     assert index.runs[-1].run_id is None
     assert index.runs[-1].at is None
@@ -550,162 +503,32 @@ def test_missing_document_does_not_hide_the_other_from_search(
     )
 
 
-def test_figure_only_acquisition_uses_ledger_identity(project: Path) -> None:
-    data = _layout(project, "alpha", "mux/readout", _RUN1).run_path / "data.h5"
-    data.unlink()
-    index = scan_results(project, entries=("alpha",))
-    assert len(index.runs) == 2
-    run = index.runs[0]
-    assert (run.run_id, run.experiment, run.point, run.registered) == (
-        _RUN1,
-        "mux/readout",
-        "p1",
-        True,
-    )
-    assert run.data_path is None
-    assert index.read_figure(run.key, "readout.png").startswith(b"\x89PNG")
-    with pytest.raises(FileNotFoundError, match="data.h5"):
-        index.read_cfg(run.key)
-
-
 @pytest.mark.parametrize("native_state", ["missing", "unreadable"])
-def test_custom_stem_figure_only_identity_uses_exact_saved_path(
-    project: Path, native_state: str
+def test_runs_without_readable_metadata_have_unknown_identity_but_keep_artifacts(
+    project_with_ledger: Path, native_state: str
 ) -> None:
-    original = _layout(project, "alpha", "mux/readout", _RUN1).run_path
-    renamed = original.with_name("custom_Q1+Q2")
-    original.rename(renamed)
-    entry = ResultEntry.open(
-        "alpha", result_root=project / "result", database_root=project / "Database"
-    )
-    _saved_figure(entry, renamed, _RUN1)
-    data = renamed / "data.h5"
+    directory = _layout(project_with_ledger, "alpha", "mux/readout", _RUN1).run_path
+    data = directory / "data.h5"
     if native_state == "missing":
         data.unlink()
     else:
         data.write_bytes(b"broken native data")
-    # Even a complete run_id suffix cannot establish identity without saved evidence.
-    lookalike = renamed.with_name(f"saving_{_RUN1}")
-    lookalike.mkdir()
-    index = scan_results(project, entries=("alpha",))
-    run = index.get_run(f"alpha/{renamed.name}")
-    assert (run.registered, run.run_id, run.experiment, run.point) == (
-        True,
-        _RUN1,
-        "mux/readout",
-        "p1",
-    )
-    assert run.roles == {"qubit": "Q1"}
-    assert run.at == _AT
-    assert len(run.figure_paths) == 1
-    assert bool(run.issues) == (native_state == "unreadable")
-    other = index.get_run(f"alpha/{lookalike.name}")
-    assert (other.registered, other.run_id, other.experiment, other.at) == (
-        False,
-        None,
-        None,
-        None,
-    )
+
+    index = scan_results(project_with_ledger, entries=("alpha",))
+    run = index.get_run(f"alpha/{directory.name}")
+    assert (run.run_id, run.experiment, run.point, run.at) == (None, None, None, None)
+    assert not run.roles
+    assert run.data_path == (data if native_state == "unreadable" else None)
+    if native_state == "unreadable":
+        assert any(str(data) in issue for issue in run.issues)
+    else:
+        assert not run.issues
+    assert index.read_figure(run.key, "readout.png").startswith(b"\x89PNG")
+    assert index.read_analysis(run.key, "analysis.json") == _ANALYSIS
+    assert "q2" in run.search_text
 
 
-@pytest.mark.parametrize(
-    ("kind", "field", "invalid"),
-    [
-        ("analyzed", "summary", "unused bad summary"),
-        ("acquired", "origin", "unknown frontend"),
-        ("acquired", "record", "../../outside.json"),
-        ("saved", "labber_path", {"unused": True}),
-        ("saved", "outputs.0.artifact", {"unused": True}),
-    ],
-)
-def test_index_ignores_unused_ledger_fields_without_writes(
-    project: Path, kind: str, field: str, invalid: object
-) -> None:
-    entry = ResultEntry.open(
-        "alpha", result_root=project / "result", database_root=project / "Database"
-    )
-    entry.ledger.append(
-        LedgerEvent(
-            id=str(uuid4()),
-            kind="analyzed",
-            at=_AT,
-            origin="notebook",
-            payload=AnalyzedPayload(
-                analysis_kind="unrelated", run_ids=(_RUN1,), summary={}
-            ),
-        )
-    )
-    ledger = entry.result_path / "records/ledger.jsonl"
-    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
-    row = next(row for row in rows if row["kind"] == kind)
-    target = row if field in ("origin", "record") else row["payload"]
-    parts = field.split(".")
-    for part in parts[:-1]:
-        target = target[int(part)] if isinstance(target, list) else target[part]
-    target[parts[-1]] = invalid
-    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
-    (_layout(project, "alpha", "mux/readout", _RUN1).run_path / "data.h5").unlink()
-    before = {p: p.read_bytes() for p in project.rglob("*") if p.is_file()}
-
-    index = scan_results(project)
-
-    run = index.get_run(f"alpha/mux_readout_{_RUN1}")
-    assert (run.registered, run.run_id, run.point, run.at) == (True, _RUN1, "p1", _AT)
-    assert not run.issues
-    assert index.get_run(f"beta/mux_readout_{_RUN1}").registered
-    assert not index.get_run(f"alpha/mux_readout_{_RUN2}").registered
-    assert {p: p.read_bytes() for p in project.rglob("*") if p.is_file()} == before
-    with pytest.raises(ValueError, match="ledger.jsonl"):
-        ResultEntry.read_events_snapshot("alpha", result_root=project / "result")
-
-
-@pytest.mark.parametrize(
-    ("kind", "field", "invalid"),
-    [
-        ("acquired", "experiment", []),
-        ("acquired", "roles", "bad roles"),
-        ("acquired", "at", "not UTC"),
-        ("saved", "outputs", "not a sequence"),
-        ("saved", "outputs", [{"status": "invalid"}]),
-        ("saved", "outputs", [{"status": "saved", "path": []}]),
-    ],
-)
-def test_consumed_ledger_fields_report_source_and_isolate_entry(
-    project: Path, kind: str, field: str, invalid: object
-) -> None:
-    ledger = project / "result/alpha/records/ledger.jsonl"
-    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
-    row = next(row for row in rows if row["kind"] == kind)
-    target = row if field == "at" else row["payload"]
-    target[field] = invalid
-    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows))
-    before = {p: p.read_bytes() for p in project.rglob("*") if p.is_file()}
-
-    index = scan_results(project)
-
-    affected = index.get_run(f"alpha/mux_readout_{_RUN1}")
-    assert not affected.registered
-    assert any(str(ledger) in issue and field in issue for issue in affected.issues)
-    # Existing entry-level isolation remains: native identities still survive.
-    assert index.get_run(f"alpha/mux_readout_{_RUN2}").run_id == _RUN2
-    assert index.get_run(f"beta/mux_readout_{_RUN1}").registered
-    assert all(not run.issues for run in index.runs if run.entry != "alpha")
-    assert {p: p.read_bytes() for p in project.rglob("*") if p.is_file()} == before
-
-
-def test_broken_native_is_retained_with_diagnostic(project: Path) -> None:
-    data = _layout(project, "alpha", "mux/readout", _RUN2).run_path / "data.h5"
-    data.write_bytes(b"not hdf5")
-    index = scan_results(project, entries=("alpha",))
-    assert len(index.runs) == 2
-    run = index.runs[1]
-    assert run.run_id is None
-    assert run.data_path == data
-    assert any(str(data) in issue for issue in run.issues)
-    assert len(run.figure_paths) == 1
-
-
-def test_browsing_is_read_only_including_ledgers(project: Path) -> None:
+def test_browsing_is_read_only(project: Path) -> None:
     before = {
         p.relative_to(project): p.read_bytes()
         for p in project.rglob("*")
@@ -870,7 +693,7 @@ def test_unenumerable_paths_have_item_issues_without_hiding_other_entries(
     index = scan_results(project)
 
     assert len(index.runs) == (4 if target == "run" else 3)
-    assert index.get_run(f"beta/mux_readout_{_RUN1}").registered
+    assert index.get_run(f"beta/mux_readout_{_RUN1}").run_id == _RUN1
     assert len(index.issues) == 1
     issue = index.issues[0]
     assert issue.entry == "alpha"
@@ -923,42 +746,3 @@ def test_unreadable_member_directory_is_reported_without_hiding_run(
 def test_entry_selection_rejects_traversal(project: Path) -> None:
     with pytest.raises(ValueError, match="entry"):
         scan_results(project, entries=("../elsewhere",))
-
-
-@pytest.mark.parametrize(
-    "damage", ["missing_global", "foreign_global", "partial_ledger", "foreign_ledger"]
-)
-def test_entry_read_failures_do_not_hide_other_results(
-    project: Path, damage: str
-) -> None:
-    entry = project / "result" / "alpha"
-    global_path = entry / "parameters.yaml"
-    ledger = entry / "records" / "ledger.jsonl"
-    if damage == "missing_global":
-        global_path.unlink()
-    elif damage == "foreign_global":
-        global_path.write_text("format: foreign\n", encoding="utf-8")
-    elif damage == "partial_ledger":
-        with ledger.open("a", encoding="utf-8") as stream:
-            stream.write('{"unfinished":')
-    else:
-        with ledger.open("a", encoding="utf-8") as stream:
-            stream.write('{"foreign": true}\n')
-    (project / "result" / "unrelated-data").mkdir()
-
-    index = scan_results(project)
-
-    assert len(index.runs) == 5
-    alpha = [run for run in index.runs if run.entry == "alpha"]
-    assert len(alpha) == 2
-    assert all(not run.registered for run in alpha)
-    if damage == "missing_global":
-        assert all(not run.issues for run in alpha)
-    else:
-        failed_path = global_path if damage == "foreign_global" else ledger
-        assert all(
-            any(str(failed_path) in issue for issue in run.issues) for run in alpha
-        )
-    assert index.get_run(f"beta/mux_readout_{_RUN1}").registered
-    assert all(not run.issues for run in index.runs if run.entry != "alpha")
-    assert index.get_run(f"orphan/unknown_{_RUN3}").figure_paths

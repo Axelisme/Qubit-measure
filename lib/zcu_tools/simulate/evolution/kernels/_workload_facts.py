@@ -231,15 +231,19 @@ class DriveBound:
     strength: float
     secular: SecularSplitRates
 
-    def transfer_defect(self, peak_gain: float, frequency_ghz: float) -> float:
-        """Return the transfer split coefficient for the peak gain and signed carrier."""
+    def transfer_defect(
+        self, peak_gain: float, frequency_ghz: float, *, step_ns: float | None = None
+    ) -> float:
+        """Return the transfer split coefficient, optionally for a fixed positive step."""
         if not self.secular.transfer:
             return 0.0
         # Both quadrature norms are <= strength, so any carrier phase has
         # ||[H, .]||₂ <= 4π sqrt(2) gain * strength.
         angular_drive = 4 * np.pi * np.sqrt(2) * peak_gain * self.strength
         carrier_rate = 2 * np.pi * abs(frequency_ghz)
-        return self.secular.transfer_defect(angular_drive, carrier_rate * angular_drive)
+        return self.secular.transfer_defect(
+            angular_drive, carrier_rate * angular_drive, step_ns=step_ns
+        )
 
 
 def drive_bound(

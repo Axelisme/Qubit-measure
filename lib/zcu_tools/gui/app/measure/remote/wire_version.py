@@ -41,8 +41,14 @@ from __future__ import annotations
 # Holder-gated open and capture methods use the named dialog registry.
 # SoC connection and info replies report board data without a mock flag.
 # Read-only ml_render_role returns saveable content, partition and field errors; set_parameter, aliases_set, ml_edit and ml_create_from_role give way to file edits and reload (same revisions). Snapshot and recipe overrides use array paths (literal keys or list indices) in requests, snapshot replies and override errors.
-WIRE_VERSION = 147
+# Results list reports native metadata identity and start time; no registration field.
+# Tab cfg drafts support logical reads, descriptions and ordered atomic edits.
+# Shared drafts replace legacy tab cfg RPCs; Reset and Refresh return logical input.
+# Workflow drafts use draft methods; Start and Apply batches take logical draft ops.
+# Writeback item drafts and submission edits use ordered ops at logical Spec paths.
+# Draft replies omit wrapper tag leaves, report authored list items and preserve JSON boolean changes; writeback submission errors use Spec paths.
+WIRE_VERSION = 153
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 180
+GUI_VERSION = 186

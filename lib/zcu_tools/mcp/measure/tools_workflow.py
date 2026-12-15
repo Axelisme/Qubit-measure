@@ -6,19 +6,9 @@ from zcu_tools.mcp.core.images import png_rpc_reply
 from zcu_tools.mcp.core.reply import ToolReply
 from zcu_tools.mcp.core.stdio_server import ToolTable
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
+from zcu_tools.mcp.measure.tools_draft import DRAFT_OPS_DEFS, DRAFT_OPS_SCHEMA
 
 _STRING = {"type": "string"}
-_FORM = {"type": "string", "enum": ["plan", "tunables"]}
-_PATH = {"type": "array", "items": {"type": ["string", "integer"]}}
-_BATCH = {
-    "type": "array",
-    "items": {
-        "type": "object",
-        "properties": {"path": _PATH, "value": {}},
-        "required": ["path", "value"],
-        "additionalProperties": False,
-    },
-}
 
 
 def _operation(ctx: MeasureToolContext, reply: dict[str, object]) -> dict[str, object]:
@@ -59,6 +49,8 @@ def _tool(
     description: str,
     properties: dict[str, object],
     required: tuple[str, ...],
+    *,
+    defs: dict[str, object] | None = None,
 ) -> dict[str, object]:
     return {
         "handler": partial(_call, ctx, method),
@@ -67,6 +59,7 @@ def _tool(
             "type": "object",
             "properties": properties,
             "required": list(required),
+            **({"$defs": defs} if defs is not None else {}),
         },
     }
 
@@ -104,14 +97,15 @@ def build_workflow_tools(ctx: MeasureToolContext) -> ToolTable:
         "workflow_start": _tool(
             ctx,
             "workflow.start",
-            "Start a workflow under the shared RUN lease. run_id requires 32 lowercase hex characters, e.g. uuid4().hex; invalid IDs fail before hardware access. Omit/null plan/tunables for shared drafts; explicit batches, including [], use fresh defaults. Returns pending handle, not acceptance; wait(op=handle) for terminal delivery.",
+            "Start a workflow under the shared RUN lease. run_id requires 32 lowercase hex characters, e.g. uuid4().hex; invalid IDs fail before hardware access. Omit/null plan/tunables for shared drafts; explicit batches apply logical draft ops to fresh captured defaults. Returns pending handle, not acceptance; wait(op=handle) for terminal delivery.",
             {
                 "tab_id": _STRING,
                 "run_id": _STRING,
-                "plan": {"anyOf": [_BATCH, {"type": "null"}]},
-                "tunables": {"anyOf": [_BATCH, {"type": "null"}]},
+                "plan": {"anyOf": [DRAFT_OPS_SCHEMA, {"type": "null"}]},
+                "tunables": {"anyOf": [DRAFT_OPS_SCHEMA, {"type": "null"}]},
             },
             ("tab_id", "run_id"),
+            defs=DRAFT_OPS_DEFS,
         ),
         "workflow_stop": _tool(
             ctx,
@@ -120,42 +114,13 @@ def build_workflow_tools(ctx: MeasureToolContext) -> ToolTable:
             {"run_id": _STRING},
             ("run_id",),
         ),
-        "workflow_form": _tool(
-            ctx,
-            "workflow.form",
-            "Read authored input, ordinary values/errors. Optional batch previews current draft only; never commits.",
-            {
-                "tab_id": _STRING,
-                "form": _FORM,
-                "batch": {"anyOf": [_BATCH, {"type": "null"}]},
-            },
-            ("tab_id", "form"),
-        ),
-        "workflow_describe_form": _tool(
-            ctx,
-            "workflow.describe_form",
-            "Observe the same candidate plus one layer of metadata at typed path; [] is root, not a whole schema.",
-            {
-                "tab_id": _STRING,
-                "form": _FORM,
-                "batch": {"anyOf": [_BATCH, {"type": "null"}]},
-                "path": _PATH,
-            },
-            ("tab_id", "form", "path"),
-        ),
-        "workflow_edit_form": _tool(
-            ctx,
-            "workflow.edit_form",
-            "Edit the shared owner draft and return input/values/errors. Owner enforces busy and Form rules. Module fields use nested tagged input, not native cfg; call workflow_describe_form at the field path for options and child paths.",
-            {"tab_id": _STRING, "form": _FORM, "batch": _BATCH},
-            ("tab_id", "form", "batch"),
-        ),
         "workflow_tunables": _tool(
             ctx,
             "workflow.tunables",
-            "Apply edits to the run's shared tunables draft; [] submits current draft, not defaults. Returns native revision/values.",
-            {"run_id": _STRING, "batch": _BATCH},
+            "Apply logical draft ops to the run's shared tunables draft; [] submits current draft, not defaults. Returns native revision/values.",
+            {"run_id": _STRING, "batch": DRAFT_OPS_SCHEMA},
             ("run_id", "batch"),
+            defs=DRAFT_OPS_DEFS,
         ),
         "workflow_records": _tool(
             ctx,

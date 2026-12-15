@@ -15,9 +15,13 @@ from zcu_tools.cfg_model import (
     Template,
     TemplateDef,
 )
-from zcu_tools.gui.app.measure.remote.form_description import recipe_field_wire
 from zcu_tools.gui.app.measure.remote.form_errors import recipe_form_errors
-from zcu_tools.gui.app.measure.remote.form_observation import observe_form
+from zcu_tools.gui.app.measure.remote.form_observation import (
+    describe_draft,
+    form_error_rows,
+    observe_draft,
+    observe_recaptured_form,
+)
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource, TabFormSources
 from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.form_adapter import Form, LogicalEdit
@@ -119,7 +123,6 @@ class LookbackGui:
         self.md: dict[str, Any] = {}
         self.library: dict[str, Any] = {}
         self._owner: TabFormResource | None = None
-        self.publication: dict[str, Any] = {}
         self.fixed_values: dict[str, object] = {}
 
     @property
@@ -227,7 +230,6 @@ class LookbackGui:
                 mutation_allowed=lambda: True,
             )
         self.owner.reset(aliases=aliases)
-        self.publication = dict(observe_form(self.owner))
 
     def _observations(self) -> dict[str, dict[str, Any]]:
         return {
@@ -261,35 +263,29 @@ class LookbackGui:
         }
 
     def _recipe_rpc(self, method, params):
-        if method == "tab.read_recipe_field":
-            with recipe_form_errors():
-                return dict(
-                    recipe_field_wire(
-                        self.owner.read_recipe_field(tuple(params["path"]))
-                    )
-                )
-        if method == "tab.edit_recipe_fields":
-            with recipe_form_errors():
-                changed = self.owner.edit_recipe_fields(
+        assert params["target"] == {"kind": "tab", "tab_id": "t"}
+        with recipe_form_errors():
+            if method == "draft.describe":
+                return dict(describe_draft(self.owner, tuple(params["path"])))
+            if method == "draft.read":
+                return dict(observe_draft(self.owner, tuple(params.get("path", ()))))
+            if method == "draft.edit":
+                changed = self.owner.apply_draft_ops(
                     [
-                        LogicalEdit(tuple(edit["path"]), edit["value"])
-                        for edit in params["edits"]
+                        LogicalEdit(tuple(op["path"]), op["value"])
+                        for op in params["ops"]
                     ]
                 )
-                errors = self.owner.recipe_errors()
-                self.publication = dict(observe_form(self.owner))
+                errors = self.owner.recipe_ready_errors()
                 return {
                     "changed": changed,
-                    "errors": [
-                        {"path": list(path), "message": message}
-                        for path, message in (errors.messages.items() if errors else ())
-                    ],
+                    "errors": form_error_rows(errors.messages) if errors else [],
                 }
         raise ValueError(f"Unknown recipe method: {method}")
 
     def __call__(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         observations = self._observations()
-        if method in ("tab.read_recipe_field", "tab.edit_recipe_fields"):
+        if method in ("draft.read", "draft.describe", "draft.edit"):
             observations[method] = self._recipe_rpc(method, params)
         if method == "tab.parameter_read":
             observations[method] = {
@@ -311,10 +307,9 @@ class LookbackGui:
             if method in expected:
                 assert params == expected[method]
             return deepcopy(observations[method])
-        if method in ("tab.get_cfg", "tab.reset_cfg"):
-            if method == "tab.reset_cfg":
-                self.reset_form(params.get("aliases"))
-            return deepcopy(self.publication)
+        if method == "tab.reset_cfg":
+            self.reset_form(params.get("aliases"))
+            return dict(observe_recaptured_form(self.owner))
         if method == "tab.run_start":
             assert params == {
                 "tab_id": "t",

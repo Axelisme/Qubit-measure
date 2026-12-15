@@ -4,7 +4,7 @@
 
 本 package 是 GUI 的 Qt-free 前端框架。它把輸入型別與作者寫的起始樹翻譯成 `gui.form` 的 `FormModel`，再把表單結果轉回驗證過的輸入物件。它供 measure、workflows、library 與 writeback 的表單定義共用。Measure 的註冊、protocol 與分頁 Form resource 使用 `Form`，workflows 的手寫 plan 表單使用 `ModuleInputField`。
 
-儀器名稱在 core 用 `cfg_model.DeviceName` 宣告，nullable 用 `DeviceName | None`。這是普通字串加中立標記，不查裝置、不增加 cfg 驗證。生成器將標記投影為 `InputSuggestions`，選項只取表單 Open／Reset 捕捉的 `FormEnv.devices` 名稱，nullable 另列 None。手寫 `FormModel` 使用本 package 的 `DeviceName` alias，自動附加同一建議 provider，不必逐表單寫 options hook。預設下拉保留清單外目前值，欄位右鍵或 `tab.run_recipe_command(path=[...], name="toggle_text")` 可切換文字輸入。模式不改 cfg、不保存。
+儀器名稱在 core 用 `cfg_model.DeviceName` 宣告，nullable 用 `DeviceName | None`。這是普通字串加中立標記，不查裝置、不增加 cfg 驗證。生成器將標記投影為 `InputSuggestions`，選項只取表單 Open／Reset 捕捉的 `FormEnv.devices` 名稱，nullable 另列 None。手寫 `FormModel` 使用本 package 的 `DeviceName` alias，自動附加同一建議 provider，不必逐表單寫 options hook。預設下拉保留清單外目前值，欄位右鍵可切換文字輸入。宿主可在目前的 `FormState` 執行 `run_presentation_command(path, "toggle_text", env)`。模式不改 cfg、不保存。
 
 主要生成入口如下：
 
@@ -31,7 +31,7 @@ Whole `dict`／`Mapping` 欄位的 `Expr(...)` 在 `Form(...)` 宣告入口以 `
 
 一般 tagged-model union 也由生成器宣告 converter，不依欄位名選擇行為。Native model branches 遞迴投影其內的 SweepCfg、module 與巢狀 model，並在 to_cfg 還原當前 branch 的 native 值。手寫 FormModel branches 保留作者的輸入宣告與 hooks。None→分支使用目標初值，必填欄位保持未填。不同分支沿 ADR-0079 繼承同名同可編輯型別的 raw，其餘欄位使用目標初值。同分支重選保留 raw，不保存離開分支的草稿。作者的 metadata 或 model hook converter 優先。明確預設 None 的 model union 補入 null，讓初始選單顯示 None。此政策不改 `gui.form` 無 converter 時只切 selection 的契約。
 
-Readout 的可選 classifier 在 Advanced 群組，None、circle、linear、centroid3 共用同一個選單。Pulse readout 與 mux 各 tone 的子欄位都可編輯，module Form 與 writeback draft 使用相同投影。Circle 與 centroid3 的 centers 使用 complex tag；linear angle 顯示 rad，其他 Phase 欄位仍顯示 deg。切換模式時，confusion_matrix 沿同名同可編輯型別規則繼承，形狀不符由目標 model 回報錯誤，不清空原稿。MCP 使用原始索引路徑，例如 `tones.1.classifier`，不按 picker 的選擇重新編號。
+Readout 的可選 classifier 在 Advanced 群組，None、circle、linear、centroid3 共用同一個選單。Pulse readout 與 mux 各 tone 的子欄位都可編輯，module Form 與 writeback draft 使用相同投影。Circle 與 centroid3 的 centers 使用 complex tag；linear angle 顯示 rad，其他 Phase 欄位仍顯示 deg。切換模式時，confusion_matrix 沿同名同可編輯型別規則繼承，形狀不符由目標 model 回報錯誤，不清空原稿。Logical 路徑使用原始索引，例如 `("tones", 1, "classifier")`，不按 picker 的選擇重新編號。
 
 Standalone native waveform 欄位沿用 module 的 ref／inline 投影。選項只列出其 annotation 允許的 WaveformSpec families，materialization 透過固定 capture 解析 library 與 arb asset path。Template 與 Slot 使用同一個 seed 與複製流程，波形本身不需要包成 Pulse。
 
@@ -103,13 +103,8 @@ Bath reset phase 維持可編輯。決策見 [ADR-0073](../../../../docs/adr/007
 
 宣告者另外提供 `Display(element_label=name_field)` 作 picker label，名稱欄位的 `Display(readonly=True)` 則由 Form core 強制唯讀。同值寫入通過，不同值拒絕；父層或批次寫入不能繞過唯讀名稱。名稱若不接受 expression，可用既有 `InputPolicy(expression=False)` 明訂 literal input。
 
-`Form.read_elements(input, path, env)` 與 tab resource 的 `read_elements(path)` 接受 authored model list 的 logical path。
-一次 preview 回傳所有原始位置，即使沒有參與量測。名稱取自 FixedElements 宣告或 description label。
-Authored input 保留原樣，row、selection、preview 與 error 路徑使用 logical paths。
-可選的 `fields=(("drive", "gain"), ("sweep", "start"))` 指定元素相對 logical paths。
-Owner 在同一份 input/env 依請求順序回傳 fields，包含宣告的 FixedElements identity。
-Aggregate 不展開 ref 內的清單。個別欄位可讀固定 Spec，明確 materialization 使用 `Form.read_module`。
-讀取不觸發 converter、capture 或 UI focus。Unknown path 拒絕，invalid leaf 保留 value_status 與定向 errors。
+Agent 用 `draft_describe` 讀 model-list 的 `target.elements`，取得原始索引與名稱。也可用 `draft_read` 查清單草稿及整表 diagnostics。
+讀個別欄位沿固定來源查看資料；需要明確 materialization 的 Form 呼叫端使用 `Form.read_module`。
 
 ### Native model lists
 
@@ -178,11 +173,15 @@ Log→List 帶入實際清單，List→Log 回填最大值與清單長度。切�
 
 生成器在 core cfg、Spec 與手寫 `ModuleInputField.annotation` 附上 `ModuleSelector` metadata。它記錄 wrapper 名稱、inline/ref families 與 module/waveform namespace，沒有 env 或 mutable state。Logical paths 只略過這些生成 wrapper，真實名為 `module` 的欄位保留。Canonical Form/widget paths 與持久 JSON 不變。
 
-`Form.read_logical_field(input, path, env)` 回 `LogicalFieldObservation`。Description、children 與 errors 使用 logical paths。Authored input、普通值、available/missing/unavailable、selector mode/key、最近 captured source 與 `readonly` 各自有欄位。`LogicalFieldObservation.readonly` 表示穿過 ref 祖先，不表示宣告唯讀，也不授予寫入權限。穿 ref 只讀 captured Spec，以 core 的 field-local preview 求值，不轉 native cfg、不載 asset samples，也不寫 input/base/library。目標 ref 缺來源時仍可觀察選擇與 unavailable errors。穿 ref 祖先讀 descendants 或執行 copy 缺來源時，raise `LogicalSourceError`，不補 defaults。
+從 `zcu_tools.gui.form_adapter` 匯入下列函式。每個函式接受任何 `FormInput`，包括手寫 `FormModel` 的 input，並使用宿主提供的固定 `FormEnv`。`Form` 的同名方法保留原本的 model 檢查與行為，並委派給這些函式。
 
-`prepare_logical_edits` 先按呼叫開始時的 active structure 解析整批 paths，再經 core prepare_write 一次產生候選。重複、重疊、不可達路徑與 ref 祖先整批拒絕，`LogicalEditError` 保留原 edit index。普通 model-invalid 值仍是可安裝的 draft。Generated selector 透過專用的 `prepare_library_selection`、`prepare_inline_copy` 與 `prepare_module_disable` 檢查 key、copy 與 null。`prepare_logical_selection` 依精確 option label 或 captured module key 選擇，未知或歧義選項立即拒絕。Inline label 沿宣告 converter 與同名同型繼承政策，不等於強制重設。`prepare_logical_command` 在 logical path 執行目前可用的宣告指令。兩者都沿 Form owner 的 ancestry、readonly 與來源檢查。Library selection 檢查 actual key/family 與宣告限制；copy 保留 child keys；disable 只允許 nullable selector。Inline copy 的 no-op 回 changed=False。Read 不會讓 ref descendants 變成可寫。
+- `read_logical_field(input, path, env)` 回傳一層描述、直接子欄位、canonical authored input、普通值及其狀態、錯誤、selector 與來源。`LogicalFieldObservation.readonly` 只表示路徑穿過 ref；宣告唯讀另見欄位描述。讀 ref 後代只使用 captured Spec，不轉 native cfg、不載 asset samples。Ref 本身缺來源時仍可描述；讀其後代或複製缺來源的 ref 時拒絕，不補 defaults。
+- `logical_paths(input, entries, env)` 與 `logical_errors(input, errors, env)` 翻譯已有 canonical 路徑，保留真實同名欄位及原始清單索引，不求值或新增診斷。普通葉值用 `omit_wrapper_tags=True` 略過生成的分支標籤；該標籤上的錯誤仍指向 selector。
+- `prepare_logical_edits` 一次準備一批不重疊的 `LogicalEdit`，所有路徑都按呼叫開始時的結構解析。`prepare_logical_selection` 接受精確 GUI 選項文字、可用 library key 或可停用欄位的 `None`。Select 沿用 GUI 的 converter 契約；手寫 tagged union 要切換 active branch 時必須宣告 converter。`prepare_logical_command` 執行欄位宣告的指令，例如 `to_inline` 複製 captured Spec 並保留 child keys。已 inline 時，`to_inline` 不改 input。
+- `prepare_ops(input, ops, env)` 依序套用 `LogicalEdit(path, value)`、`LogicalSelection(path, select)` 或 `LogicalCommand(path, command)`。每筆看到前一筆留下的結構。生成的 module selector 必須用 select 或 command；包含 selector 的容器也不可整筆替換。不含 selector 的一般 union 可整筆寫值。Ref 後代必須先將祖先轉成 inline。例如 agent 用 `draft_edit(target, [{"path": ["drive"], "command": "to_inline"}])` 複製固定來源。路徑、結構、來源或 guard 拒絕會帶 `ops[i]` 和請求路徑，原稿不變。一般無效值留在候選中。`changed` 表示候選有變更，不表示有效。
+- `authored_view(input, env)` 回傳去掉生成包裝層的 authored JSON。Ref 是 library key 字串；inline 是包括 `type`／`style` tag 的 authored Spec 內容。表達式、complex tag、掃描與清單原樣保留。沿 logical value 或 error 的路徑可找到 authored 值；缺值停在第一個缺席的欄位或索引，ref 後代停在 key 字串。無法索引的錯誤不折到祖先。
 
-候選保留範本的 input projection／model、requiredness 與唯讀宣告，不以單值 Literal 實作 lock。Adapter 不取得 host 控制權，也不 install 或發布 state。Host 在同一 guarded turn 以目前 input/env prepare，再 install。`logical_errors` 只翻譯已有 directed errors，保留真實同名欄位與 container indexes，不求值或新增診斷。
+候選保留原 input 的 model、requiredness 與唯讀宣告。Adapter 不取得 host 控制權，也不安裝或發布 state。Host 在同一 guarded turn 以目前 input 與 env prepare，再安裝候選。
 
 ## Seed diagnostics
 

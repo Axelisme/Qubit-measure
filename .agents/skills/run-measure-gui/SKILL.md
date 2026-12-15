@@ -31,7 +31,7 @@ description: GUI 操作。透過 measure-gui MCP 連線或啟動 GUI、執行量
 
 Tab：新建或重用工作頁、再次呼叫同 adapter 的 recipe、保存不完整或清理 tab 時，讀 [Tab 生命週期](references/tab-strategy.md)。
 
-Guard：依操作讀相關完整觀察。Tab 用 `tab.snapshot`，SoC 用 `soc.info(include_cfg=true)`，裝置用 `device.snapshot`。Cfg 寫入與 Run 前另讀 `tab.get_cfg` 的目前 input、values 與 errors。Guard 以這些完整觀察為依據。
+Guard：依操作讀相關完整觀察。Tab 用 `tab.snapshot`，SoC 用 `soc.info(include_cfg=true)`，裝置用 `device.snapshot`。Cfg 寫入與 Run 前另讀 `draft_read(target={"kind":"tab","tab_id":…}, path=[])` 的目前 input、values 與 errors。Guard 以這些完整觀察為依據。
 
 Point 檔案編輯前確認自己是 holder，再依 [Point 檔案讀寫](../../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫) 讀取、編輯與 reload。檔案系統不檢查 GUI 控制權，不能因為可以寫檔就省略確認。
 

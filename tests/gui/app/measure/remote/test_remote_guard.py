@@ -504,7 +504,9 @@ def test_current_cfg_runs_from_another_holder_connection(fx) -> None:
     source = _open_client(fx.service.port)
     runner = _open_client(fx.service.port)
     try:
-        assert _raw_call(source, "tab.get_cfg", {"tab_id": tab_id})["ok"]
+        assert _raw_call(
+            source, "draft.read", {"target": {"kind": "tab", "tab_id": tab_id}}
+        )["ok"]
         args = {"tab_id": tab_id}
         for method, params in (
             ("tab.snapshot", {"tab_id": tab_id}),

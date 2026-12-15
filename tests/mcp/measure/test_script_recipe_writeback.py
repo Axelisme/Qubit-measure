@@ -592,11 +592,11 @@ def test_accept_writes_current_post_draft_after_question(
         client.context.session.close()
 
 
-@pytest.mark.parametrize("kind", ["value", "module", "invalid_module"])
+@pytest.mark.parametrize("kind", ["value", "mixed", "invalid_module"])
 def test_writeback_answer_can_keep_override_and_skip(
     tmp_path: Path, kind: str, writeback_gui: Callable[[bool, bool], WritebackGui]
 ) -> None:
-    gui = writeback_gui(kind != "value", kind == "value")
+    gui = writeback_gui(kind != "value", kind != "invalid_module")
 
     @recipe("synthetic", "Apply selected entries from both analysis stages")
     async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
@@ -612,16 +612,26 @@ def test_writeback_answer_can_keep_override_and_skip(
     try:
         waiting = client.call("synthetic", {"count": 9}).data
         pending = waiting["pending_question"]
-        first, second, *_ = pending["question"]["proposal"]["items"]
-        override = (
-            {"value": 99.0}
-            if kind == "value"
-            else {
-                "edits": [
-                    {"path": ["gain"], "value": 0.9 if kind == "module" else "invalid"}
-                ]
-            }
-        )
+        first, second, *others = pending["question"]["proposal"]["items"]
+        selections = [{"id": first["id"]}]
+        if kind == "value":
+            selections.append({"id": second["id"], "value": 99.0})
+        else:
+            selections.append(
+                {
+                    "id": second["id"],
+                    "edits": [
+                        {"path": ["waveform"], "command": "to_inline"},
+                        {"path": ["waveform"], "select": "Inline: cosine"},
+                        {
+                            "path": ["waveform", "length"],
+                            "value": (0.25 if kind == "mixed" else "invalid"),
+                        },
+                    ],
+                }
+            )
+            if kind == "mixed":
+                selections.append({"id": others[0]["id"], "value": 99.0})
         reply = client.call(
             "answer_and_wait",
             {
@@ -629,10 +639,7 @@ def test_writeback_answer_can_keep_override_and_skip(
                 "request_id": pending["request_id"],
                 "answer": {
                     "accepted": True,
-                    "selections": [
-                        {"id": first["id"]},
-                        {"id": second["id"], **override},
-                    ],
+                    "selections": selections,
                 },
             },
         )
@@ -643,13 +650,13 @@ def test_writeback_answer_can_keep_override_and_skip(
         else:
             assert reply.data["status"] == "completed"
             assert context.value("general.ext.first") == 20.0
-            if kind == "module":
+            if kind == "mixed":
                 pulse = context.library.entry_value("Q1.pulses.pi", kind="module")
-                assert isinstance(pulse, dict) and pulse["gain"] == 0.9
-            else:
-                assert context.value("general.ext.second") == 99.0
-                assert not context.lookup("general.ext.rejected").present
-                assert not context.lookup("general.ext.later").present
+                assert isinstance(pulse, dict)
+                assert pulse["waveform"] == {"style": "cosine", "length": 0.25}
+            assert context.value("general.ext.second") == 99.0
+            assert not context.lookup("general.ext.rejected").present
+            assert not context.lookup("general.ext.later").present
     finally:
         client.context.session.close()
 

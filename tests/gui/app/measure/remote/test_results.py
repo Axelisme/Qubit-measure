@@ -4,7 +4,6 @@ from base64 import b64decode
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 from pydantic import TypeAdapter
@@ -19,7 +18,7 @@ from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.remote.rpc_endpoint import ClientLink
 from zcu_tools.gui.remote.wire import Request
 from zcu_tools.gui.session.context_types import EntryRequest
-from zcu_tools.resources.entry import AcquiredPayload, LedgerEvent, ResultEntry
+from zcu_tools.resources.entry import ResultEntry
 
 from tests.gui.app.measure._load_support import historical_metadata
 
@@ -123,25 +122,11 @@ def _native_run(root: Path, entry: str, point: str, run_id: str) -> Path:
 
 @pytest.fixture
 def saved_runs(tmp_path: Path) -> tuple[Path, Path, Path]:
-    entry = ResultEntry.create(
+    ResultEntry.create(
         "A", result_root=tmp_path / "result", database_root=tmp_path / "Database"
     )
     first = _native_run(tmp_path, "A", "p1", "20261008T000000Z-aaaaaa")
     second = _native_run(tmp_path, "B", "p2", "20261008T000000Z-bbbbbb")
-    entry.ledger.append(
-        LedgerEvent(
-            id=str(uuid4()),
-            kind="acquired",
-            at="2026-10-08T00:02:00Z",
-            origin="gui",
-            payload=AcquiredPayload(
-                run_id="20261008T000000Z-aaaaaa",
-                experiment="mux/scan",
-                point="p1",
-                roles={"qubit": "Q1"},
-            ),
-        )
-    )
     orphan = tmp_path / "Database" / "B" / "runs" / "figures-only"
     (orphan / "figures").mkdir(parents=True)
     (orphan / "figures" / "overview.png").write_bytes(_PNG)
@@ -156,32 +141,47 @@ def test_empty_project_results_are_readable_without_entry_or_control(
     assert results_rpc.result("control.status", {})["me"] is False
 
 
-def test_results_list_projects_all_entries_history_and_missing_mux_roles(
+def test_results_list_projects_native_runs_and_saved_artifact_selectors(
     results_rpc: ResultsRpc, saved_runs: tuple[Path, Path, Path]
 ) -> None:
     first, second, orphan = saved_runs
     rows = results_rpc.runs()
     assert len(rows) == 3
+    expected_keys = {
+        "key",
+        "entry",
+        "run_id",
+        "experiment",
+        "point",
+        "roles",
+        "at",
+        "run_path",
+        "data_path",
+        "figure_paths",
+        "figures",
+        "analysis_paths",
+        "search_text",
+        "issues",
+    }
+    for row in rows:
+        assert row.keys() == expected_keys
     by_path = {row["run_path"]: row for row in rows}
-    registered = by_path[str(first)]
-    assert registered["entry"] == "A"
-    assert registered["run_id"] == "20261008T000000Z-aaaaaa"
-    assert registered["experiment"] == "mux/scan"
-    assert registered["point"] == "p1"
-    assert registered["roles"] == {"qubit": "Q1"}
-    assert registered["at"] == "2026-10-08T00:02:00Z"
-    assert registered["registered"] is True
-    assert registered["data_path"] == str(first / "data.h5")
-    assert registered["figure_paths"] == [str(first / "figures" / "tone%2FQ2.png")]
-    assert registered["figures"] == ["tone%2FQ2.png"]
-    assert registered["analysis_paths"] == [str(first / "analysis" / "primary.json")]
-    assert "q2" in str(registered["search_text"])
-    assert registered["issues"] == []
+    native = by_path[str(first)]
+    assert native["entry"] == "A"
+    assert native["run_id"] == "20261008T000000Z-aaaaaa"
+    assert native["experiment"] == "mux/scan"
+    assert native["point"] == "p1"
+    assert native["roles"] == {"qubit": "Q1"}
+    assert native["at"] == "2026-10-08T00:00:00+00:00"
+    assert native["data_path"] == str(first / "data.h5")
+    assert native["figure_paths"] == [str(first / "figures" / "tone%2FQ2.png")]
+    assert native["figures"] == ["tone%2FQ2.png"]
+    assert native["analysis_paths"] == [str(first / "analysis" / "primary.json")]
+    assert "q2" in str(native["search_text"])
+    assert native["issues"] == []
     assert by_path[str(second)]["entry"] == "B"
     assert by_path[str(second)]["point"] == "p2"
-    assert by_path[str(second)]["registered"] is False
     unknown = by_path[str(orphan)]
-    assert unknown["registered"] is False
     assert unknown["run_id"] is None
     assert unknown["experiment"] is None
     assert unknown["at"] is None

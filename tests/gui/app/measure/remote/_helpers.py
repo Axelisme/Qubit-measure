@@ -90,7 +90,7 @@ def observe_run_inputs(
     """Explicitly read each run dependency; tab cfg exists without a widget."""
     for method, params in (
         ("tab.snapshot", {"tab_id": tab_id}),
-        ("tab.get_cfg", {"tab_id": tab_id}),
+        ("draft.read", {"target": {"kind": "tab", "tab_id": tab_id}}),
         ("soc.info", {"include_cfg": True}),
     ):
         invoke(method, params)

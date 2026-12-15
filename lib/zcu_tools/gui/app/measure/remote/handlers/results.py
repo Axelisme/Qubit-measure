@@ -23,9 +23,9 @@ def h_results_list(
 ) -> ResultsListReply:
     """Read all project runs with no parameters or entry/point prerequisite.
 
-    Each call scans a fresh disk snapshot; no filters or session changes apply.
-    Per-item failures are returned in issues, not raised for the whole listing.
-    Top-level issues name unenumerable paths; run issues include file/ledger errors.
+    Each call scans Database for native saved runs; no filters or session changes
+    apply. Top-level issues name unenumerable Database paths; each run's issues
+    report failures reading its own files.
     """
     index = adapter.ctrl.query_results()
     return {

@@ -16,6 +16,7 @@ from zcu_tools.gui.form import (
     FormErrors,
     FormFieldDescription,
     FormInput,
+    FormInputRejected,
     FormModel,
     FormPath,
     FormPathError,
@@ -40,6 +41,7 @@ from ._seeds import (
     spec_annotation,
     supported_input,
 )
+from .fixed_elements import FixedElementsForm
 from .logical import (
     LogicalEdit,
     LogicalEditCandidate,
@@ -182,6 +184,15 @@ class _Position:
         return _marker(self.target.info)
 
 
+def _inline_content(
+    target: Field, marker: ModuleSelector, env: FormEnv
+) -> Level | None:
+    wrapper = target.children(env)
+    if wrapper is None or marker.inline_field not in wrapper.model.model_fields:
+        return None
+    return wrapper.field(marker.inline_field).children(env)
+
+
 def _content(
     position: _Position, env: FormEnv, request: FormWritePath, *, writing: bool
 ) -> tuple[Level | None, LogicalSource | None]:
@@ -213,10 +224,7 @@ def _content(
             return level, source
         if selector.mode != "inline":
             return None, source
-        wrapper = target.children(env)
-        if wrapper is None or marker.inline_field not in wrapper.model.model_fields:
-            return None, source
-        level = wrapper.field(marker.inline_field).children(env)
+        level = _inline_content(target, marker, env)
     if level is not None and source is not None:
         level = replace(level, data=_shallow(level.model, level.data))
     return level, source
@@ -234,6 +242,7 @@ def _resolve(
         raise FormPathError(path, "Root is not an editable field")
     level = root_level(input.model, input.data, env, input.selections)
     source: LogicalSource | None = None
+    # ADR-0079 (remote and recipe): list segments use original indexes, not labels.
     for index, name in enumerate(path):
         if not level.has(name):
             raise FormPathError(
@@ -275,11 +284,7 @@ def _shell(target: Field) -> tuple[type[FormModel], dict[str, JsonValue]]:
         __base__=LocalField,
         value=(target.info.annotation, deepcopy(target.info)),
     )
-    data = (
-        {"value": target.level.value(target.name)}
-        if target.name in target.level.data
-        else {}
-    )
+    data = {"value": target.level.value(target.name)} if target.input_present else {}
     return model, data
 
 
@@ -303,7 +308,10 @@ def _metadata(
                 command,
                 target=path,
                 inputs=tuple(
-                    (*path[:-1], *_logical_path(level, entry[len(level.prefix) :], env))
+                    (
+                        *path[:-1],
+                        *_logical_path(level, entry[len(level.prefix) :], env).path,
+                    )
                     for entry in command.inputs
                 ),
             )
@@ -449,7 +457,7 @@ def _read_reference(
     path = position.path
     target = position.target
     readonly = position.source is not None
-    input_present = not readonly and target.name in target.level.data
+    input_present = not readonly and target.input_present
     raw = target.level.value(target.name) if input_present else None
     try:
         level, source = _content(position, env, path, writing=False)
@@ -488,7 +496,33 @@ def _read_reference(
     )
 
 
-def read(
+def read_logical_field(
+    input: FormInput[FormModel], path: FormWritePath, env: FormEnv
+) -> LogicalFieldObservation:
+    """Describe and read one active field of any FormInput in its fixed env.
+
+    path omits generated module wrappers; () reads the root. Authored input
+    stays canonical and separate from the ordinary value. Named fixed-list
+    descendants include the deepest declaring element's identity. Unknown or
+    inactive paths raise FormPathError. Ref descendants read captured Specs
+    without materializing assets; unresolved traversal raises LogicalSourceError.
+    No defaults, recapture, installation or publication occurs.
+    """
+    observation = _read(input, path, env)
+    if issubclass(input.model, FixedElementsForm):
+        # The deepest matching declaration owns a nested fixed-list field.
+        for declaration in sorted(
+            input.model.fixed_elements,
+            key=lambda item: len(item.list_path),
+            reverse=True,
+        ):
+            element = declaration.identify(input.data, path)
+            if element is not None:
+                return replace(observation, element=element)
+    return observation
+
+
+def _read(
     input: FormInput[FormModel], path: FormWritePath, env: FormEnv
 ) -> LogicalFieldObservation:
     validate_path(path)
@@ -513,7 +547,7 @@ def read(
     metadata = _metadata(position, input.model, env)
     selector = _selector(target, marker, env) if marker is not None else None
     authored = position.source is None
-    input_present = authored and target.name in target.level.data
+    input_present = authored and target.input_present
     raw = target.level.value(target.name) if input_present else None
     source = position.source
     if selector is not None and selector.mode == "key":
@@ -532,7 +566,7 @@ def read(
         present, value, errors = _local_value(position, env)
     status = (
         "missing"
-        if not present and target.name not in target.level.data
+        if not present and not target.input_present
         else "unavailable"
         if errors and not present
         else "available"
@@ -574,14 +608,14 @@ def _with_input_errors(
     )
 
 
-def _candidate(
-    input: FormInput[FormModel],
+def _candidate[F: FormModel](
+    input: FormInput[F],
     batch: Mapping[FormWritePath, JsonValue],
     env: FormEnv,
     path: FormWritePath,
     index: int | None = None,
     origins: Mapping[FormWritePath, tuple[FormWritePath, int]] | None = None,
-) -> LogicalEditCandidate:
+) -> LogicalEditCandidate[F]:
     try:
         candidate = FormState(input).prepare_write(batch, env)
     except PydanticCustomError as exc:
@@ -596,9 +630,16 @@ def _candidate(
     return LogicalEditCandidate(candidate, not candidate.same_as(input))
 
 
-def edits(
-    input: FormInput[FormModel], changes: Sequence[LogicalEdit], env: FormEnv
-) -> LogicalEditCandidate:
+def prepare_logical_edits[F: FormModel](
+    input: FormInput[F], changes: Sequence[LogicalEdit], env: FormEnv
+) -> LogicalEditCandidate[F]:
+    """Prepare simultaneous authored replacements against the initial structure.
+
+    Uses logical paths and the fixed env of any FormInput. Overlap, invalid
+    paths, ref ancestors, selector-bearing targets and write admission failures
+    raise LogicalEditError with the failing index. Ordinary invalid values
+    remain in the detached candidate. No installation or recapture occurs.
+    """
     batch: dict[FormWritePath, JsonValue] = {}
     previous: list[FormWritePath] = []
     origins: dict[FormWritePath, tuple[FormWritePath, int]] = {}
@@ -627,7 +668,7 @@ def edits(
         if _contains_selector(position.target.info):
             raise LogicalEditError(
                 "Edit selector-bearing containers through logical children; "
-                "use dedicated operations for module selection",
+                "use select or command for module selection",
                 reason_code="module_selector",
                 path=change.path,
                 edit_index=index,
@@ -652,16 +693,28 @@ def edits(
             path=path,
             edit_index=index,
         ) from exc
+    except FormInputRejected as exc:
+        # Core points at the request when the refusal matches a submitted field.
+        # A whole-candidate refusal without a matching path uses the last edit.
+        path, index = origins.get(
+            exc.path, (changes[-1].path, len(changes) - 1) if changes else ((), None)
+        )
+        raise LogicalEditError(
+            str(exc),
+            reason_code=exc.reason or "form_structure",
+            path=path,
+            edit_index=index,
+        ) from exc
 
 
-def select(
-    input: FormInput[FormModel],
+def select[F: FormModel](
+    input: FormInput[F],
     path: FormWritePath,
     env: FormEnv,
     *,
     action: str,
     key: str | None = None,
-) -> LogicalEditCandidate:
+) -> LogicalEditCandidate[F]:
     try:
         position = _resolve(input, path, env, writing=True)
     except FormPathError as exc:
@@ -727,13 +780,19 @@ def select(
     return _candidate(input, {position.target.path: value}, env, path)
 
 
-def choose(
-    input: FormInput[FormModel],
+def prepare_logical_selection[F: FormModel](
+    input: FormInput[F],
     path: FormWritePath,
     option: str | None,
     env: FormEnv,
-) -> LogicalEditCandidate:
-    """Resolve one exact option label in the active owner declaration."""
+) -> LogicalEditCandidate[F]:
+    """Prepare one selection at an active logical field, using its fixed env.
+
+    option is an exact GUI label or captured key. None disables a nullable
+    module or selects a listed null option. Uses the declared conversion and
+    inheritance rules. Path, ancestry, option, guard or source errors raise
+    without changing input. Ordinary invalid values remain in the candidate.
+    """
     position = _resolve(input, path, env, writing=True)
     target = position.target
     if option is None and position.marker is not None:
@@ -758,14 +817,26 @@ def choose(
     return LogicalEditCandidate(candidate, not candidate.same_as(input))
 
 
-def command(
-    input: FormInput[FormModel],
+def prepare_logical_command[F: FormModel](
+    input: FormInput[F], path: FormWritePath, name: str, env: FormEnv
+) -> LogicalEditCandidate[F]:
+    """Prepare one active command by name at a logical path in the fixed env.
+
+    For example, to_inline copies a captured Spec without materializing it and
+    is a no-op on an already-inline selector. Path, ancestry, command, guard
+    or source errors raise without changing input. Nothing is installed.
+    """
+    return command(input, path, name, env)
+
+
+def command[F: FormModel](
+    input: FormInput[F],
     path: FormWritePath,
     name: str,
     env: FormEnv,
     *,
     canonical: bool = False,
-) -> LogicalEditCandidate:
+) -> LogicalEditCandidate[F]:
     """Run an owner command; inline selectors accept to_inline without a menu action."""
     position = (
         _Position(resolve(input.model, input.data, path, env, input.selections), path)
@@ -785,16 +856,70 @@ def command(
     return LogicalEditCandidate(state.input, not state.input.same_as(input))
 
 
-def authored_element_path(
-    input: FormInput[FormModel], path: FormWritePath, env: FormEnv
-) -> FormWritePath:
-    position = _resolve(input, path, env)
-    if position.source is not None:
-        raise FormPathError(path, "Aggregate requires an authored model-list field")
-    return position.target.path
+def authored_view(input: FormInput[FormModel], env: FormEnv) -> dict[str, JsonValue]:
+    """Project a detached FormInput using logical paths in its fixed env.
+
+    A generated ref becomes its literal library key; inline becomes the authored
+    Spec content, including any authored type/style tag. Preserve other data,
+    including expressions, complex literals, nulls and missing keys. Do not
+    evaluate, fill defaults, dereference, or install input.
+
+    Logical values and errors do not traverse generated wrappers. A path with
+    authored input reaches that value in this view. At a missing key/index or
+    an untraversable container the authored path stops. Ref descendants stop
+    at the library key, not at captured values. Errors keep their original
+    logical paths even when there is no authored value there.
+    """
+    raw = input.data
+    projected = _project_authored(
+        raw, root_level(input.model, raw, env, input.selections), env
+    )
+    assert isinstance(projected, dict), "FormInput root projection must stay an object"
+    return projected
 
 
-def _logical_path(root: Level, canonical: FormPath, env: FormEnv) -> FormPath:
+def _project_authored(raw: JsonValue, level: Level | None, env: FormEnv) -> JsonValue:
+    if level is None:
+        return raw
+    if isinstance(raw, list) and level.items is not None:
+        return [
+            _project_authored(item, level.field(index).children(env), env)
+            for index, item in enumerate(raw)
+        ]
+    if not isinstance(raw, dict) or level.items is not None:
+        return raw
+    result: dict[str, JsonValue] = {}
+    for name, value in raw.items():
+        if not level.has(name):
+            result[name] = value
+            continue
+        content, child = _projected_field(level.field(name), value, env)
+        result[name] = _project_authored(content, child, env)
+    return result
+
+
+def _projected_field(
+    field: Field, raw: JsonValue, env: FormEnv
+) -> tuple[JsonValue, Level | None]:
+    marker = _marker(field.info)
+    if marker is None:
+        return raw, field.children(env) if isinstance(raw, (dict, list)) else None
+    if isinstance(raw, dict):
+        key = raw.get("name")
+        if raw.get("kind") == "ref" and isinstance(key, str):
+            return key, None
+        if raw.get("kind") == "inline" and marker.inline_field in raw:
+            return raw[marker.inline_field], _inline_content(field, marker, env)
+    return raw, None
+
+
+@dataclass(frozen=True)
+class _ProjectedPath:
+    path: FormPath
+    wrapper_tag: bool = False
+
+
+def _logical_path(root: Level, canonical: FormPath, env: FormEnv) -> _ProjectedPath:
     level = root
     logical: list[str | int] = []
     index = 0
@@ -807,10 +932,12 @@ def _logical_path(root: Level, canonical: FormPath, env: FormEnv) -> FormPath:
         marker = _marker(target.info)
         index += 1
         if marker is not None:
-            if index < len(canonical) and canonical[index] in ("kind", "name"):
-                return tuple(logical)
-            if index < len(canonical) and canonical[index] == marker.inline_field:
-                index += 1
+            if index < len(canonical):
+                member = canonical[index]
+                if member in ("kind", "name"):
+                    return _ProjectedPath(tuple(logical), wrapper_tag=member == "kind")
+                if member == marker.inline_field:
+                    index += 1
             position = _Position(target, tuple(logical))
             raw = level.value(name)
             child, _ = (
@@ -823,20 +950,41 @@ def _logical_path(root: Level, canonical: FormPath, env: FormEnv) -> FormPath:
         if child is None:
             break
         level = child
-    return (*logical, *canonical[index:])
+    return _ProjectedPath((*logical, *canonical[index:]))
 
 
 def logical_paths[V](
-    input: FormInput[FormModel], entries: Mapping[FormPath, V], env: FormEnv
+    input: FormInput[FormModel],
+    entries: Mapping[FormPath, V],
+    env: FormEnv,
+    *,
+    omit_wrapper_tags: bool = False,
 ) -> dict[FormPath, V]:
+    """Rekey canonical entries for the active input structure in its fixed env.
+
+    Remove generated module wrappers and ref internals. Keep real field names,
+    original indexes and unknown suffixes; values are not changed or evaluated.
+    For preview leaves, set omit_wrapper_tags to skip internal branch tags.
+    Keep the default for diagnostics so tag failures point to the selector.
+    """
     if not entries:
         return {}
     root = root_level(input.model, input.data, env, input.selections)
-    return {_logical_path(root, path, env): value for path, value in entries.items()}
+    result: dict[FormPath, V] = {}
+    for path, value in entries.items():
+        logical = _logical_path(root, path, env)
+        if not (omit_wrapper_tags and logical.wrapper_tag):
+            result[logical.path] = value
+    return result
 
 
 def logical_errors(
     input: FormInput[FormModel], errors: FormErrors | None, env: FormEnv
 ) -> FormErrors | None:
+    """Translate supplied canonical errors with logical_paths in the fixed env.
+
+    Preserve missing-field paths and unknown suffixes. None stays None. No
+    errors are added, and neither input nor supplied errors are changed.
+    """
     messages = logical_paths(input, errors.messages, env) if errors else {}
     return FormErrors(messages) if messages else None

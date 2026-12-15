@@ -1,10 +1,11 @@
 """Workflow RPC uses the shared headless facet, not the selected GUI pane."""
 
 import base64
+from collections.abc import Mapping
 
 import pytest
 from pydantic import BaseModel, ConfigDict, create_model
-from zcu_tools.cfg_model import PulseSpec
+from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
 from zcu_tools.experiment.workflows import (
     Live,
     WorkflowEnv,
@@ -17,7 +18,7 @@ from zcu_tools.gui.app.measure.remote import ControlOptions, RemoteControlAdapte
 from zcu_tools.gui.app.measure.services.workflow_attachment import WorkflowAttachment
 from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.event_bus import BaseEventBus
-from zcu_tools.gui.form import FormModel
+from zcu_tools.gui.form import FormEnv, FormModel, FormPath, InputConverter, Option
 from zcu_tools.gui.form_adapter import ModuleInputField
 from zcu_tools.gui.remote.errors import RemoteError
 from zcu_tools.gui.remote.rpc_endpoint import ClientLink
@@ -25,11 +26,13 @@ from zcu_tools.mcp.measure.session import GuiRpcError
 from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.simulators.environment import white_noise
 
+from tests.gui._context_reads import capture_focus
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._operation_plots import attachment as plot_attachment
 from tests.gui.app.measure._workflow_ask import AskAuthor, Decision
 from tests.mcp.measure._support import make_client
 from tests.program._profiles import load_soccfg
+from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
 
 from ._form_rpc import FormRpc, ImmediateScheduler
 
@@ -103,57 +106,136 @@ def workflow_rpc(qapp, tmp_path):
         qapp.processEvents()
 
 
-@pytest.mark.parametrize("method", ["edit_form", "form", "describe_form"])
-def test_malformed_waveform_returns_consuming_field_error(workflow_rpc, method):
+@pytest.fixture
+def pulse_workflow(workflow_rpc):
     controller, rpc = workflow_rpc
-    pulse = ModuleInputField(PulseSpec)
-    plan_model = create_model(
-        "PulsePlan", __base__=FormModel, drive=(pulse.annotation, ...)
+    pulse = ModuleInputField(PulseSpec, nullable=True)
+
+    class PulseValues(Values):
+        @classmethod
+        def options(cls, env: FormEnv) -> Mapping[FormPath, tuple[Option, ...]]:
+            return {("drive",): pulse.options(env)}
+
+        @classmethod
+        def converters(cls, env: FormEnv) -> Mapping[FormPath, InputConverter]:
+            return {("drive",): pulse.converter(env)}
+
+    model = create_model(
+        "PulseValuesModel", __base__=PulseValues, drive=(pulse.annotation, None)
     )
     controller.workflow_control().configure(
         (
             WorkflowAttachment(
                 script=script,
-                plan_model=plan_model,
-                knobs_model=Values,
-                plan_to_cfg=lambda form, env, snapshot: Native(),
+                plan_model=model,
+                knobs_model=model,
+                plan_to_cfg=lambda form, env, snapshot: Native(value=form.value),
                 knobs_to_cfg=lambda form: Native(value=form.value),
                 seed=lambda plan, form: None,
             ),
         )
     )
-    tab = result(rpc, "workflow.open", name="synthetic")["tab_id"]
-    before = result(rpc, "workflow.form", tab_id=tab, form="plan")
-    params = {
-        "tab_id": tab,
-        "form": "plan",
-        "batch": [
-            {
-                "path": ["drive"],
-                "value": {
-                    "kind": "inline",
-                    "module": {
-                        "type": "pulse",
-                        "waveform": {
-                            "style": "const",
-                            "length": 1,
-                        },
-                    },
-                },
-            }
-        ],
-    }
-    if method == "describe_form":
-        params["path"] = []
-    reply = rpc.call(f"workflow.{method}", params)
-    assert not reply["ok"], reply
-    error = reply["error"]
-    assert error["code"] == "invalid_params"
-    assert error["reason"] == "form_structure"
-    assert error["data"]["form_path"] == ["drive", "module", "waveform"]
-    assert "drive.module.waveform" in error["message"]
-    assert all(word in error["message"] for word in ("kind", "ref", "inline"))
-    assert result(rpc, "workflow.form", tab_id=tab, form="plan") == before
+    registry = registry_state()
+    try:
+        register_fakes()
+        context = controller.context_control
+        context.add_component("Q1", "fake/drive/a", {}, point="source")
+        target = capture_focus(context).target
+        assert target is not None
+
+        def set_pulse(freq: float) -> None:
+            context.set_module(
+                target,
+                "Q1.pulses.pi",
+                PulseSpec(
+                    ch=0,
+                    nqz=1,
+                    freq=freq,
+                    gain=0.2,
+                    waveform=ConstWaveformCfg(length=0.1),
+                ),
+            )
+
+        set_pulse(100)
+        tab = result(rpc, "workflow.open", name="synthetic")["tab_id"]
+        yield rpc, tab, set_pulse
+    finally:
+        restore_registry(registry)
+
+
+def test_workflow_start_ops_use_fresh_capture_and_reset_only_explicit_forms(
+    pulse_workflow,
+):
+    rpc, tab, set_pulse = pulse_workflow
+    plan = {"kind": "workflow", "tab_id": tab, "form": "plan"}
+    knobs = {**plan, "form": "tunables"}
+    select = {"path": ["drive"], "select": "Q1.pulses.pi"}
+    copy = {"path": ["drive"], "command": "to_inline"}
+    result(
+        rpc, "draft.edit", target=plan, ops=[select, {"path": ["value"], "value": 7}]
+    )
+    result(rpc, "draft.edit", target=knobs, ops=[{"path": ["value"], "value": 9}])
+    set_pulse(200)
+    assert (
+        result(rpc, "draft.describe", target=plan, path=["drive", "freq"])["value"]
+        == 100
+    )
+
+    result(
+        rpc,
+        "workflow.start",
+        tab_id=tab,
+        run_id=RUN_ID,
+        plan=[select, copy, {"path": ["drive", "gain"], "value": 0.4}],
+        tunables=None,
+    )
+
+    accepted = result(rpc, "draft.read", target=plan)["input"]
+    assert accepted["value"] == 3
+    assert accepted["drive"]["type"] == "pulse"
+    assert accepted["drive"]["freq"] == 200
+    assert accepted["drive"]["gain"] == 0.4
+    assert result(rpc, "draft.read", target=knobs)["input"]["value"] == 9
+
+
+def test_workflow_module_draft_ops_are_atomic_and_report_form_errors(pulse_workflow):
+    rpc, tab, _ = pulse_workflow
+    target = {"kind": "workflow", "tab_id": tab, "form": "plan"}
+    select = {"path": ["drive"], "select": "Q1.pulses.pi"}
+    copy = {"path": ["drive"], "command": "to_inline"}
+    expr = {"expr": "1 / 0"}
+    ops = [select, copy, {"path": ["drive", "gain"], "value": expr}]
+    path = ["drive", "unknown"]
+    before = result(rpc, "draft.read", target=target)
+    rejected = rpc.call(
+        "draft.edit", {"target": target, "ops": [*ops, {"path": path, "value": 2}]}
+    )["error"]
+    assert rejected["code"] == "invalid_params"
+    assert rejected["reason"] == "form_path"
+    assert "ops[3]" in rejected["message"]
+    assert rejected["data"]["form_path"] == path
+    branch_value = {"path": ["drive"], "value": None}
+    rejected = rpc.call("draft.edit", {"target": target, "ops": [branch_value]})[
+        "error"
+    ]
+    assert rejected["code"] == "invalid_params"
+    assert "ops[0]" in rejected["message"]
+    assert rejected["data"]["path"] == ["drive"]
+    assert result(rpc, "draft.read", target=target) == before
+
+    result(rpc, "draft.edit", target=target, ops=[select])
+    assert (
+        result(rpc, "draft.read", target=target, path=["drive"])["input"]
+        == "Q1.pulses.pi"
+    )
+    gain = result(rpc, "draft.describe", target=target, path=["drive", "gain"])
+    assert gain["readonly"] and gain["source"]["selector_path"] == ["drive"]
+    change = result(rpc, "draft.edit", target=target, ops=ops[1:])
+    read = result(rpc, "draft.read", target=target, path=["drive", "gain"])
+    assert read["input"] == expr
+    assert [error["path"] for error in read["errors"]] == [["drive", "gain"]]
+    assert change == {"changed": True, "errors": read["errors"]}
+    assert result(rpc, "draft.read", target=target)["errors"] == change["errors"]
 
 
 def result(rpc, method, **params):
@@ -436,37 +518,26 @@ def test_mcp_operation_projection_replaces_the_whole_set(workflow_rpc, tmp_path)
         client.context.session.close()
 
 
-def test_workflow_open_edit_preview_and_close_share_headless_drafts(workflow_rpc):
-    controller, rpc = workflow_rpc
+def test_workflow_tabs_keep_independent_shared_drafts(workflow_rpc):
+    _, rpc = workflow_rpc
     first = result(rpc, "workflow.open", name="synthetic")["tab_id"]
     second = result(rpc, "workflow.open", name="synthetic")["tab_id"]
-    edited = result(
-        rpc,
-        "workflow.edit_form",
-        tab_id=first,
-        form="plan",
-        batch=[{"path": ["value"], "value": 7}],
-    )
-    assert edited["input"] == {"value": 7}
-    preview = result(
-        rpc,
-        "workflow.describe_form",
-        tab_id=first,
-        form="plan",
-        path=["value"],
-        batch=[{"path": ["value"], "value": 11}],
-    )
-    assert preview["input"] == {"value": 11}
-    assert preview["values"] == [{"path": ["value"], "value": 11}]
-    assert preview["description"]["target"]["kind"] == "integer"
-    assert result(rpc, "workflow.form", tab_id=first, form="plan")["input"] == {
-        "value": 7
+    target = {"kind": "workflow", "tab_id": first, "form": "plan"}
+    assert result(
+        rpc, "draft.edit", target=target, ops=[{"path": ["value"], "value": 7}]
+    ) == {"changed": True, "errors": []}
+    assert result(rpc, "draft.read", target=target) == {
+        "path": [],
+        "input": {"value": 7},
+        "values": [{"path": ["value"], "value": 7}],
+        "errors": [],
     }
-    assert result(rpc, "workflow.form", tab_id=second, form="plan")["input"] == {
+    field = result(rpc, "draft.describe", target=target, path=["value"])
+    assert field["input_present"] is True
+    assert field["input"] == field["value"] == 7
+    assert field["target"]["kind"] == "integer"
+    assert result(rpc, "draft.read", target={**target, "tab_id": second})["input"] == {
         "value": 3
-    }
-    assert controller.workflow_control().form_state(first, "plan").input.data == {
-        "value": 7
     }
     assert len(result(rpc, "workflow.status")["tabs"]) == 2
     assert result(rpc, "workflow.close", tab_id=first) == {
@@ -484,10 +555,9 @@ def test_workflow_start_observes_draft_or_explicit_fresh_defaults_and_keeps_term
     tab = result(rpc, "workflow.open", name="synthetic")["tab_id"]
     result(
         rpc,
-        "workflow.edit_form",
-        tab_id=tab,
-        form="tunables",
-        batch=[{"path": ["value"], "value": 9}],
+        "draft.edit",
+        target={"kind": "workflow", "tab_id": tab, "form": "tunables"},
+        ops=[{"path": ["value"], "value": 9}],
     )
     args = {"plan": [], "tunables": []} if explicit else {}
     receipt = result(rpc, "workflow.start", tab_id=tab, run_id=RUN_ID, **args)
@@ -522,31 +592,47 @@ def test_workflow_start_observes_draft_or_explicit_fresh_defaults_and_keeps_term
     assert base64.b64decode(png["png_b64"]).startswith(b"\x89PNG")
 
 
-@pytest.mark.parametrize(
-    "batch",
-    [
-        [{"path": ["value"], "value": 1}, {"path": ["value"], "value": 2}],
-        [{"path": [], "value": 1}],
-    ],
-)
-def test_workflow_rejects_malformed_batch_without_editing_draft(workflow_rpc, batch):
-    _, rpc = workflow_rpc
-    tab = result(rpc, "workflow.open", name="synthetic")["tab_id"]
-    rejected = rpc.call(
-        "workflow.edit_form", {"tab_id": tab, "form": "plan", "batch": batch}
+def test_workflow_busy_plan_is_locked_but_tunables_edit_and_apply_are_separate(
+    workflow_rpc,
+):
+    controller, rpc = workflow_rpc
+    controller.workflow_control().configure((AskAuthor().attachment(),))
+    tab = result(rpc, "workflow.open", name="asking")["tab_id"]
+    plan = {"kind": "workflow", "tab_id": tab, "form": "plan"}
+    knobs = {**plan, "form": "tunables"}
+    result(rpc, "workflow.start", tab_id=tab, run_id=RUN_ID)
+    qt_until(
+        lambda: (
+            result(rpc, "workflow.status", run_id=RUN_ID)["pending_question"]
+            is not None
+        ),
+        label="waiting workflow permits tunables Apply",
     )
-    assert not rejected["ok"]
-    assert rejected["error"]["code"] == "invalid_params"
-    assert result(rpc, "workflow.form", tab_id=tab, form="plan")["input"] == {
-        "value": 3
-    }
+    rejected = rpc.call(
+        "draft.edit", {"target": plan, "ops": [{"path": ["value"], "value": 7}]}
+    )["error"]
+    assert rejected["code"] == "controller_error"
+    assert "locked" in rejected["message"] and "ops[" not in rejected["message"]
+    assert result(rpc, "draft.read", target=plan)["input"] == {"value": 3}
+
+    result(rpc, "draft.edit", target=knobs, ops=[{"path": ["value"], "value": 9}])
+    applied = result(rpc, "workflow.tunables", run_id=RUN_ID, batch=[])
+    assert applied["revision"] == 1 and applied["values"] == {"value": 9}
+    batch = [{"path": ["value"], "value": 11}, {"path": ["value"], "value": 13}]
+    applied = result(rpc, "workflow.tunables", run_id=RUN_ID, batch=batch)
+    assert applied["revision"] == 2 and applied["values"] == {"value": 13}
+    assert result(rpc, "draft.read", target=knobs)["input"] == {"value": 13}
 
 
 def test_workflow_invalid_path_and_stale_run_keep_native_errors(workflow_rpc):
     _, rpc = workflow_rpc
     tab = result(rpc, "workflow.open", name="synthetic")["tab_id"]
     bad_path = rpc.call(
-        "workflow.describe_form", {"tab_id": tab, "form": "plan", "path": ["unknown"]}
+        "draft.describe",
+        {
+            "target": {"kind": "workflow", "tab_id": tab, "form": "plan"},
+            "path": ["unknown"],
+        },
     )
     assert bad_path["error"]["reason"] == "form_path"
     assert bad_path["error"]["data"]["form_path"] == ["unknown"]
@@ -555,25 +641,16 @@ def test_workflow_invalid_path_and_stale_run_keep_native_errors(workflow_rpc):
     assert stale["error"]["reason"] == "run_mismatch"
 
 
-def test_workflow_readonly_connection_can_preview_but_cannot_edit(workflow_rpc):
-    controller, rpc = workflow_rpc
+def test_workflow_observer_can_read_but_cannot_edit_draft(workflow_rpc):
+    _, rpc = workflow_rpc
     tab = result(rpc, "workflow.open", name="synthetic")["tab_id"]
+    target = {"kind": "workflow", "tab_id": tab, "form": "plan"}
     result(rpc, "control.release")
     rpc.remote.on_client_close(rpc.link, on_owner_thread=True)
     rpc.link = ClientLink("observer", token_required=False)
     rpc.remote.on_client_open(rpc.link)
     result(rpc, "control.connect", label="observer", mode="readonly")
-    assert result(
-        rpc,
-        "workflow.form",
-        tab_id=tab,
-        form="plan",
-        batch=[{"path": ["value"], "value": 5}],
-    )["input"] == {"value": 5}
-    rejected = rpc.call(
-        "workflow.edit_form", {"tab_id": tab, "form": "plan", "batch": []}
-    )
+    assert result(rpc, "draft.read", target=target)["input"] == {"value": 3}
+    assert result(rpc, "draft.describe", target=target, path=["value"])["value"] == 3
+    rejected = rpc.call("draft.edit", {"target": target, "ops": []})
     assert rejected["error"]["reason"] == "not_holder"
-    assert controller.workflow_control().form_state(tab, "plan").input.data == {
-        "value": 3
-    }

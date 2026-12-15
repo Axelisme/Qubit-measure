@@ -592,6 +592,57 @@ def test_strang_split_adapts_without_changing_the_four_step_control(
         )
 
 
+def test_grouped_gate_uses_four_steps_when_transfer_nearly_commutes():
+    count, duration = 2, 128.0
+    pulse = batch(count)
+    rates = np.zeros((4, 4))
+    rates[0, 1] = rates[2, 3] = 0.01
+    x = np.zeros((4, 4), dtype=np.complex128)
+    # The two jump lines have exactly the same Bohr frequency. The weak
+    # near-resonant drive is the only appreciable source of splitting error.
+    x[0, 2] = x[2, 0] = 1e-5
+    model = SecularModel(
+        (0,),
+        "weak-drive-equal-bath-lines",
+        np.array([0.0, 0.08, 0.6, 0.68]),
+        np.eye(4, dtype=np.complex128),
+        (SecularDrive("drive", x, np.zeros_like(x)),),
+        rates,
+        np.zeros_like(rates),
+        coherence_groups=(((0, 1, 0.1 + 0j), (2, 3, 0.1 + 0j)),),
+    )
+    track = pulse.tracks[0]
+    table = SegmentTable(
+        timeline=np.arange(count),
+        start_ns=track.start_ns,
+        duration_ns=np.full(count, duration),
+        level=np.zeros((count, 1), dtype=np.int64),
+        tones=np.ones(count, dtype=np.int64),
+        tone_port=np.zeros((count, 1), dtype=np.int64),
+        tone_frequency_ghz=track.frequency_ghz[:, None],
+        tone_theta_rad=track.phase_rad[:, None],
+        tone_amplitude=np.ones((count, 1)),
+        tone_envelope=np.zeros((count, 1), dtype=np.int64),
+        tone_envelope_offset_ns=np.zeros((count, 1)),
+        envelopes=(envelope(),),
+    )
+    kernel = next(k for k in REGISTRY if k.name == "single_tone_gate")
+    with (
+        closing(
+            ModelSource(np.eye(4, dtype=np.complex128) / 4, lambda _: model)
+        ) as src,
+        closing(WorkPlan()) as plan,
+    ):
+        context = KernelContext(src, 1e-3, plan)
+        rows = np.arange(count)
+        assert kernel.guard(table, rows, context).all()
+        keys = kernel.prepare_keys(table, rows, context)
+        assert len(np.unique(keys)) == 1
+        gate = kernel.prepare(keys[:1], table, rows[:1], context)
+        assert isinstance(gate, GatePrepared)
+        np.testing.assert_array_equal(gate.segments, [4])
+
+
 def circular_gate_case(frequency: float, size: int = 2) -> KernelCase:
     """Smooth circular drive: full lab dynamics have no counter-rotating term."""
     strength = 0.04 if size == 2 else 0.001

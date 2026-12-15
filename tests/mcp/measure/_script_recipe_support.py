@@ -37,9 +37,11 @@ class SyntheticGui:
         self.submissions = 0
 
     def respond(self, method: str, params: dict[str, object]) -> dict[str, object]:
-        if method == "tab.read_recipe_field":
+        if method == "draft.describe":
             return {
-                "description": {"path": [], "target": None, "children": []},
+                "path": [],
+                "target": None,
+                "children": [],
                 "input_present": True,
                 "input": {"count": 9},
                 "value": {"count": 9},
@@ -49,19 +51,14 @@ class SyntheticGui:
                 "source": None,
                 "readonly": False,
             }
-        if method == "tab.check_recipe_ready":
+        if method == "draft.read":
             return {"errors": []}
         if method == "tab.writeback_begin":
             self.submissions += 1
             return {"submission_id": f"wb-{self.submissions}", "status": "pending"}
         if method == "tab.new":
             return {"tab_id": "tab-1"}
-        if method in {
-            "tab.reset_cfg",
-            "tab.edit_recipe_fields",
-            "tab.select_recipe_option",
-            "tab.run_recipe_command",
-        }:
+        if method in {"tab.reset_cfg", "draft.edit"}:
             return {"errors": [], "changed": True}
         return self._operation(method, params)
 
