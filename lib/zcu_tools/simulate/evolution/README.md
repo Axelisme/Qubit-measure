@@ -1409,6 +1409,14 @@ production-location counts.
 `ApplyContext` and guard handoff records. These are internal contracts, not
 additional package integration entry points.
 
+For point-aligned continuations with one positive span per point at fixed DC,
+the planner builds one `SegmentTable` for the entire call without sorting events
+or merging per-batch tables. This path requires a single DC flux knot per point,
+no drive tracks (including envelopes and carrier folding), no flux waveform,
+and no explicit row routes. Other inputs use general event planning. Both paths
+retain the input digest, point IDs, DC input densities, shift registration and
+Stark order diagnostics, and check Stop between batches.
+
 [Adiabatic transport](kernels/adiabatic_map.py) takes density in the continuous
 row-start eigenbasis and returns it in the continuous row-end eigenbasis.
 Populations relax under the quantized row bath. Coherence decay and transfer

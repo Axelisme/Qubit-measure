@@ -127,12 +127,11 @@ or changes to external native libraries. It does not make those packages'
 cross-module caches safe. Old namespaces remain on disk until the cache owner
 removes them; importing a Numba tool does not prune them.
 
-Existing `cache=True` dispatchers can load machine code on a later launch with
-matching sources, versions and signatures. This does not persist physical
-results, density matrices or noisy IQ. ModelSource models and caller-retained preparations remain
-process-local and retain their existing lifetimes. ADC raw-path dispatchers with
-`cache=False` still compile in each process. No solver, kernel or precision
-policy changes.
+Cached dispatchers, including the ADC raw-path dispatchers, can load machine
+code on a later launch with matching sources, versions and signatures. This
+does not persist physical results, density matrices or noisy IQ. ModelSource
+models and caller-retained preparations remain process-local and retain their
+existing lifetimes.
 
 ## Evolution and explicit populations
 

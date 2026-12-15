@@ -175,6 +175,20 @@ status: accepted
 
 **依據。** 使用者 2026-12-07 裁定。原始討論未入庫。
 
+### 特徵場景做比較，完整 Run 做低頻驗收
+
+**規則。** 算法比較和優化迭代用特徵場景。用時長、耦合、失諧、讀出事件數或能態數等物理量宣告輸入。場景要能驗證機制並單獨控制變因；具體實驗只用來選定特徵座標。開工用一次完整 Run 選對象、量分項成本，再查特徵場景是否覆蓋主要成本，缺了就補。收尾再用完整 Run 確認整體成本。開工與收尾是量測時機，配對和雜訊對照可在這兩個時機內重跑。
+
+**例子。** `readout_chain_t1` 的完整 Run 用來找出規劃、腔場讀出與 ADC 抽樣的成本。改法分別在單 DC 續接、雙腔平頂脈衝加 ringdown、定格 ADC 抽樣的場景上比較。收尾用原掃描格和讀出設定核對每點秒數。
+
+**邊界。** 全 repo 的長期維護守則。模擬器的[速度目標](#模擬器速度目標)和 [ADR-0086 的成本關](0086-simulator-charter.md#成本關與數值精度)仍由完整 Run 判定。各層都不能重現使用者回報的錯時，仍可依[分層規則](#模擬器的測試與量測分層不做-e2e)跑一次端到端定位。共用 family Pareto 的收錄依[場景庫規則](#pareto-預設集合是共用特徵場景庫)。
+
+**否決的選項。**
+- 只在算法比較用特徵場景。優化每輪仍要等完整 Run，且難以分離成本變因。
+- 只在優化迭代用特徵場景。Pareto 和 family 去留仍會隨實驗程式的編譯結果漂移。
+
+**依據。** 使用者 2026-12-07 裁定。原始討論未入庫。
+
 ### 模擬器速度目標
 
 **規則。** 正常參數下，有掃描軸的 Run 以模擬核心耗時除以 Result 的掃描格點數，目標是平均不超過 0.1 秒。格點數是各掃描軸長度的乘積，不乘 software rounds 或每點 reps。無掃描軸、只取 shots 的實驗如 singleshot GE，仍以整個 Run 的核心耗時不超過 180 秒為目標。逐次評估型實驗也用 0.1 秒，但只計有 acquire 的評估。像 CZ optimize 一次候選可量多個 seed，仍只算一點。拒幅候選和還沒走到的候選各報數量，不進分母。
@@ -235,7 +249,7 @@ status: accepted
 
 ### 先求效率，正確性事後補
 
-**規則。** 優化先量目標實驗的前後完整 Run，各一次，非排他。不用全表當每項優化的關卡。只改 host 的路徑用同 seed 比逐位結果；數值路徑改動用同 seed 的縮樣與舊路徑比，最大差在 `1e-2` 內可交付。獨立參考能低成本取得就做，不足時標「未獨立驗證」，落地後補。完整量表在整批優化收尾時跑；遇到問題，先重驗受影響的場景。
+**規則。** 目標實驗的完整 Run 在開工與收尾各量一次，非排他。迭代依[特徵場景規則](#特徵場景做比較完整-run-做低頻驗收)。不用全表當每項優化的關卡。只改 host 的路徑用同 seed 比逐位結果；數值路徑改動用同 seed 的縮樣與舊路徑比，最大差在 `1e-2` 內可交付。獨立參考能低成本取得就做，不足時標「未獨立驗證」，落地後補。完整量表在整批優化收尾時跑；遇到問題，先重驗受影響的場景。
 
 **例子。** FTF projective 的 Markov 表示在縮樣遷移對照中，逐事件 population 最大差為 `3.272e-3`。使用者同意先交付，獨立精度取證另報。遷移差不能當獨立誤差，也不能證明 raw IQ 分類一致。見 [FTF projective 的 Markov 表示](../discussions/2026-11-22-ftf-projective-markov.md)。
 
@@ -466,7 +480,7 @@ FTF 無驅動時，若浴無法分辨 Q1 在 g 或 e，Q2 熱翻轉可把 Q1 相
 
 ### 損耗漂移下的結構與 preparation lifetime
 
-**規則。** Single、six 與 FTF 都支援損耗漂移，預設關閉。每次 acquisition 開始取一次有效損耗，整次固定。只在 acquisition 之間命中，不足以保留沒有同次命中的快取層。Engine 不保留跨 evolve 的數值 preparation 或 exact result，source 不保留跨 preparation 的 ADC solver。Engine 的 routing-facts cache 只以 inventory 與 pricing facts 驗證 caller-owned preparation 的當前路由，不存傳播結果。唯一例外是 FTF 在一次完整 preparation 內借給 Engine 的 sampled multitone RWA guard memo。Evolution 擁有精確探針鍵和不可變證明，只保存每個探針的差值與通過與否。FTF 在 preparation 完成、取消或失敗時丟棄 memo。
+**規則。** Single、six 與 FTF 都支援損耗漂移，預設關閉。每次 acquisition 開始取一次有效損耗，整次固定。只在 acquisition 之間命中，不足以保留沒有同次命中的快取層。Engine 不保留跨 evolve 的數值 preparation 或 exact result，source 不保留跨 preparation 的 ADC solver。Engine 的 routing-facts cache 只以 inventory 與 pricing facts 驗證 caller-owned preparation 的當前路由，不存傳播結果。環境可按[同次 acquire 的共用規則](#確定性數值可在同一次-acquire-內跨點共用)借共用資料給 Engine。目前實作的是 FTF 在一次完整 preparation 內借出的 sampled multitone RWA guard memo。Evolution 擁有精確探針鍵和不可變證明，只保存每個探針的差值與通過與否。FTF 在 preparation 完成、取消或失敗時丟棄 memo。
 
 **例子。** Single 的物理模型擁有損耗無關的結構，experiment 只組合結果。損耗改變時，source 保留該結構，關閉舊 ModelSource，丟棄完整 models 與 preparation，按本次固定的 losses 建 rates。溫度、DC、truncation 等結構依賴改變時才丟棄結構。FTF 漂移開啟時不拆結構，按每次 acquisition 的 effective settings 重建完整 facts，包含 eigensystem，並清掉舊的完整 preparation；points 與 rounds 共用這次的 losses。漂移關閉時不採這套重建策略。相同物理 span 在兩個 FTF 點可取得同一份探針證明，兩次 evolve 仍各自選路、演化、計入 routing 用量並發佈 capture。見 [Single reuse and lifetime](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)、[FTF acquisition clock and loss drift](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)與 [FTF preparation reuse](../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)。
 
@@ -477,6 +491,18 @@ FTF 無驅動時，若浴無法分辨 Q1 在 g 或 e，Q2 熱翻轉可把 Q1 相
 - 2026-10-27，advisor 依使用者授權「B你可以自己開task，不用我看過」訂定 FTF 重建策略。原裁決未附入庫討論，見 Git `257e8cc3a`；未見使用者覆核這項策略的紀錄。
 - 2026-10-28，使用者以「A我認為可以完整版。」授權 single、six、FTF 的中途 projective readout。這句決定支援範圍，lifetime 沿用本節規則。原裁決未附入庫討論；[模擬環境草稿](draft/simulation-environments.md#acquire-接線與-projective-readout)也記有這項裁決。
 - 2026-11-23，使用者選單次 preparation 的精確探針證明暫存：「A，我再次聲明，只有可維護性與速度是模擬器的唯一要求，其他的都只是建議」。見 [FTF sampled RWA 探針的快取壽命](../discussions/2026-11-23-ftf-rwa-probe-memo.md)。
+
+### 確定性數值可在同一次 acquire 內跨點共用
+
+**規則。** 同一次 acquire 內，確定性數值可以跨等待點、跨 read、跨 event 共用，不限 ADC。條件是輸入相同，或依該數值的準確度規則證明等價。共用資料由該數值的單一 owner 持有，要有容量上限，acquire 結束就退役。不共用抽樣結果、RNG 與 noise。Engine 仍不保留資料，由環境在這次 acquire 內持有，再借給它用。
+
+**例子。** 31 個等待點的讀出脈衝相同時，若 qubit 轉移的其他輸入也相同，讀出期間的轉移可只算一次，各點共用。這個做法尚未實作。已實作的例子見[ADC raw plan 的 owner 與壽命](#adc-raw-plan-的-owner-與壽命)。
+
+**邊界。** 適用 single、six 與 FTF，長期有效。這種共用不跨兩次 acquire，因為開啟損耗漂移時，每次 acquire 的損耗可不同。既有完整 preparation 的重用仍依[損耗漂移規則](#損耗漂移下的結構與-preparation-lifetime)。
+
+**否決的選項。** 無。
+
+**依據。** 使用者 2026-12-15 裁定：「沒理由阻止跨點的共用，不只adc」。原始討論未入庫。
 
 ### Projective read 的 Markov chain 表示
 
@@ -506,9 +532,11 @@ FTF 無驅動時，若浴無法分辨 Q1 在 g 或 e，Q2 熱翻轉可把 Q1 相
 
 **例子。** `chain_power` 的固定 fixture 在一次 acquire 取 10 個 gain 點，共 320 輪。同一 prepared batch 的各輪重用已建立的事件 plan，換 prepared 物件才重建，不以 gain 點當失效邊界。用同一 fixture、非排他 1 worker 比較 `e602f0dc6` 與 `a4cd9f1bd`，`chain_power` core 為 350.160 → 165.755 s，materialize 為 343.737 → 159.082 s；Auto core 為 257.464 → 106.475 s。
 
-**邊界。** 只在同一 active batch 的輪間重用。不採用跨內容的數值鍵或其他快取的 byte cap。若要擴大重用範圍，先驗證等價鍵及保留量。Six-fluxonium、decimated 與無 owner 的 `bind(identity)` 照舊。同 seed 輸出逐位元不變，不改既有 Stop 檢查點與 raw 發佈。
+**邊界。** 只在同一 active batch 內重用。各 content 與 event 的輸入 bits 完全相同時，可共用 driven solve 與腔場基線；腔場基線表最多 4 MiB，隨 batch 退役。不合併相近的時間，不跨 batch。要再擴大，先驗證等價鍵及保留量。Six-fluxonium、decimated 與無 owner 的 `bind(identity)` 照舊。同 seed 輸出逐位元不變，不改既有 Stop 檢查點與 raw 發佈。
 
-**依據。** 2026-11-22，designer 代裁，使用者未覆核。使用者當天說「好維護與模擬效率是唯二考量，其他都只是建議」與「b，但我重點想放acquire內」。取捨與實測條件見 [ADC raw plan 由誰持有](../discussions/2026-11-22-adc-raw-plan-acquire-owner.md)；原始工作檔未入庫。
+**依據。**
+- Owner 與壽命：designer 2026-11-22 代裁，使用者未覆核。使用者當天說「好維護與模擬效率是唯二考量，其他都只是建議」。取捨與實測條件見 [ADC raw plan 由誰持有](../discussions/2026-11-22-adc-raw-plan-acquire-owner.md)；原始工作檔未入庫。
+- 使用者 2026-12-15 裁定 ADC 的重用範圍，見[同次 acquire 的共用規則](#確定性數值可在同一次-acquire-內跨點共用)。原始討論未入庫。
 
 ## 取捨
 
