@@ -16,6 +16,7 @@ from typing import (
     Any,
 )
 
+from zcu_tools.cfg_model import validate_device_name
 from zcu_tools.device import DeviceActivity, DeviceInfo
 from zcu_tools.device.base import BaseDevice, BaseDeviceInfo
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
@@ -658,10 +659,10 @@ class DeviceService:
     def rename_device(self, old_name: str, new_name: str) -> None:
         """Rename a MEMORY_ONLY device on the session owner thread, without I/O.
 
-        Names are preserved verbatim. Empty or all-whitespace names and names
-        already used by another device raise InvalidInputError. Unknown, live,
-        or in-flight devices raise FailedPreconditionError, even for a same-name
-        request. A same-name request on an idle memory row is a silent no-op.
+        Names are preserved verbatim. Empty or all-whitespace names, names with
+        an ASCII dot, and names already in use raise InvalidInputError. Unknown,
+        live, or in-flight devices raise FailedPreconditionError, even for a
+        same-name request. Otherwise a same-name request is a silent no-op.
         Rejection leaves all state unchanged. Success preserves the row's other
         fields and publishes one whole-device-set change after both keys have
         been updated, refreshing value sources and future settings captures.
@@ -676,8 +677,10 @@ class DeviceService:
             raise FailedPreconditionError(
                 f"Disconnect device {old_name!r} before renaming"
             )
-        if not new_name or not new_name.strip():
-            raise InvalidInputError("Device name must not be empty or all whitespace")
+        try:
+            validate_device_name(new_name)
+        except ValueError as exc:
+            raise InvalidInputError(str(exc)) from exc
         if new_name == old_name:
             return
         if (
@@ -954,20 +957,25 @@ class DeviceService:
         executor admission rejection also skips the tick without scheduling I/O.
         Return True only after executor submission succeeds, or False for a
         skipped tick. Submission does not guarantee a successful read or cache
-        installation; delivery may still fail or find the target no longer safe.
+        installation. Delivery drops the result if the target is no longer safe
+        or the name no longer refers to the driver that was read.
         """
         if not self._can_poll_device_info(name):
             return False
 
-        def read_work() -> BaseDeviceInfo:
-            # Worker thread: pure driver read, no State touch, no emit.
-            return self._registry.get_info(name)
+        def read_work() -> tuple[DeviceProtocol, BaseDeviceInfo]:
+            driver: DeviceProtocol = self._registry.get_device(name)
+            return driver, driver.get_info()
 
-        def on_read(info: BaseDeviceInfo) -> None:
-            # Main thread: the device may have gone away or started a non-setup
-            # mutation between submit and delivery; re-check before the cache
-            # refresh so a late poll result never bumps that State.
+        def on_read(result: tuple[DeviceProtocol, BaseDeviceInfo]) -> None:
             if not self._can_poll_device_info(name):
+                return
+            driver, info = result
+            try:
+                current = self._registry.get_device(name)
+            except ValueError:
+                return
+            if current is not driver:
                 return
             if self._state.refresh_device_info_cache(name, info):
                 self._emit_device_changed(name)

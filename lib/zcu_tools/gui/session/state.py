@@ -234,7 +234,7 @@ class SessionState:
         logger.debug("remove_device: name=%r", name)
         del self.devices[name]
         # A stale dependency on a removed device now reads as version 0 (gone).
-        self.version.drop_prefix(f"device:{name}")
+        self.version.drop(f"device:{name}")
         # The device set shrank — advance the set-cardinality key (symmetric to
         # the grow case in put_device) so a whole-set dependant detects it.
         self.version.bump(DEVICE_SET_VERSION_KEY)
