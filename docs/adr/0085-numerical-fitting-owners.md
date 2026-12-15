@@ -7,21 +7,21 @@ date: 2026-11-12
 
 ## 決策
 
-`zcu_tools.analysis.fitting` 持有共用數值計算與具名結果。它只收數值輸入與控制參數，不讀 Lab 的 cfg、Result、Options 或 Analysis。Lab 直接用其結果型別，不為同一結果另定一個型別，也不透過別的實驗取得工具。這樣雙比特 RB 能用單比特 IRB 所需的共同 IQ 投影與成對 seed 統計，而不依賴單比特實驗的資料選擇和畫圖。
+`zcu_tools.analysis.fitting` 持有共用數值計算與具名結果。它只收數值陣列、數值或布林控制參數，不讀 Lab 的 cfg、Result、Options 或 Analysis。Lab 直接用其結果型別，不為同一結果另定一個型別，也不透過別的實驗取得工具。這樣雙比特 RB 能用單比特 IRB 所需的共同 IQ 投影與成對種子重抽樣所需的數值工具，而不依賴單比特實驗的資料選擇和畫圖。
 
-規則涵蓋 ALLXY、IRB、雙比特 RB、gate-count quadrature、phase modulation 與 phase slope。RB 與 IRB 共用 `zcu_tools.analysis.fitting.rb`，公開入口從 `analysis.fitting` 匯出。即時圖可單獨呼叫 IQ 投影，不經需要完整資料的 IRB 擬合，也不放寬擬合的輸入條件。[Fitting README](../../lib/zcu_tools/analysis/fitting/README.md)列入口與數值契約，包含另外納入的加權 decay fringe。
+規則涵蓋 ALLXY、IRB、雙比特 RB、gate-count quadrature、phase modulation 與 phase slope。RB 與 IRB 的共同工具放在 `zcu_tools.analysis.fitting.rb`，從 `analysis.fitting` 匯出既有入口與結果型別；內部 helper 不因搬移而公開。即時圖與 IRB 擬合共用 IQ 投影，前者可單獨呼叫，不放寬擬合的輸入條件。[Fitting README](../../lib/zcu_tools/analysis/fitting/README.md)列入口與契約；各入口的 docstring 定義 shape、axis、單位及失敗條件。[加權 decay fringe 的數值入口](../../lib/zcu_tools/analysis/fitting/README.md#named-fitting-results)另有獨立依據。
 
 **依據。** 使用者 2026-11-12 裁定搬移六組數值計算，算法沿用；2026-11-20 裁定合併 RB 與 IRB，見 [RB 誤差棒與模組合併的討論](../discussions/2026-11-20-rb-errorbars.md)。加權 decay fringe 由 designer 2026-11-24 代裁，使用者未覆核。
 
 ### RB 圖上的 seed 間標準差
 
-Fitting 計算每臂、每個 depth 的 seed 間樣本標準差。IQ seed 先投影到計算均值的同一軸。即時圖用該點已有的 seeds，擬合圖用實際納入擬合的完整 seeds；不足兩個 seed 不畫。這是跨 seed 的散布，不是均值的標準誤，也不取代 heralded 的 binomial 擬合權重。圖只顯示這組誤差棒，不另畫 shot-noise 參考線，不把散布數值加進 Analyze 回傳。一般圖形政策見 [ADR-0092〈呈現規範〉](0092-experiment-figure-presentation.md#呈現規範)。
+Fitting 計算每臂、每個 depth 的 seed 間樣本標準差。IQ seed 先投影到計算均值的同一軸。即時圖用該點已有的 seeds，擬合圖用實際納入擬合的完整 seeds；不足兩個 seed 不畫。這是跨 seed 的散布，不是均值的標準誤，也不取代 heralded 的 binomial 擬合權重。這項診斷不另加 shot-noise 參考線，也不把散布數值加進 Analyze 回傳。它不限制 pooled 圖另外呈現逐點 shot SEM，見[普通 RB 的圖例](../../zcu_lab/v2/two_qubit/rb/guide.md#read-the-figures)與 [heralded RB 的圖例](../../zcu_lab/v2/heralded/rb/guide.md#read-the-figures)。一般圖形政策見 [ADR-0092〈呈現規範〉](0092-experiment-figure-presentation.md#呈現規範)。
 
 **依據。** 使用者 2026-11-20 裁定，見[為何圖上採 seed 間散布](../discussions/2026-11-20-rb-errorbars.md)。
 
 ## 實驗保留的責任
 
-Lab 選擇資料、解讀保存軸、判定完整度及接受門檻，並擁有即時圖、最後的圖與摘要。Fitting 可以判定數值模型的可辨識性，不據此替實驗決定某列資料是否有資格納入。例如 herald 的類別、符號與逐列門檻由實驗決定；雙比特 RB 的 `d=4` error 與信賴區間也由實驗解讀。IRB 的既有 `d=2` 比值仍由原數值入口處理，不套用雙比特的換算。
+Lab 選擇資料、解讀保存軸、建立完整度遮罩及判定接受門檻，並擁有即時圖的 callback、最後的圖與摘要。Fitting 可以判定數值模型的可辨識性，不據此替實驗決定某列資料是否有資格納入。例如 herald 的類別、符號與逐列門檻由實驗決定；雙比特 RB 的 `d=4` error 與信賴區間也由實驗解讀。IRB 的既有 `d=2` 比值仍由原數值入口處理，不套用雙比特的換算。
 
 雙比特 RB 的 herald bootstrap 由實驗決定重抽哪些 seed identities，同一批 identities 用於原始 survival 與 totals，重複抽中的 identity 仍按次數計入。樣本交給既有數值入口統計與擬合，實驗不另算 seed 統計，也不從已聚合資料反造 totals。加權 decay fringe 的類別選擇、有效點、符號、ζ 與發布同樣留在實驗。
 

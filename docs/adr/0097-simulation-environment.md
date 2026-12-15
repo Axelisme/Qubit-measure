@@ -8,7 +8,7 @@ status: accepted
 
 **規則。** 呼叫端用可信 Python 組合模型、backend、binding、路由與裝置。Builder 回傳具名的 `zcu_tools.simulators.environment.SimulationEnvironment`，不接收 GUI controller。GUI 透過一般啟動介面裝上資源，不解析模型，也不按描述重建 backend。[ADR-0064〈Measure 啟動腳本〉](0064-process-startup.md#measure-啟動腳本)管理腳本選擇與信任邊界。環境入口不再加一層 DSL、registry、自動探索、熱載入或 sandbox：拓樸與模型要能組合不同實作，固定欄位不足以描述它們。
 
-Preset loader 擁有 YAML schema，載入模型、數值設定及裝置初值。裝置初值只在啟動套用；當次 Program 的 pulse、sweep 與量測要求由編譯結果提供，YAML 不覆寫。FTF 模型 YAML 只描述通道與模型接線，不覆寫虛擬板卡的 clock、DDS、通道類型或記憶體能力。舊案要求採用固定能力規格；現行 FTF startup 另以 `zcu_tools.program.load_soccfg` 載入板卡 YAML，`zcu_tools.simulators.ftf.environment.ftf` 以該 `soccfg` 組成匹配的 SoC，不從接線推導板卡能力。[FTF 組裝介面](../../lib/zcu_tools/simulators/ftf/environment/README.md)列板卡須涵蓋的通道與路由；[FTF loader](../../lib/zcu_tools/simulators/ftf/config/README.md)列模型欄位、驗證及錯誤位置。
+Preset loader 擁有 YAML schema，載入模型、數值設定及裝置初值。裝置初值只在啟動套用；當次 Program 的 pulse、sweep 與量測要求由編譯結果提供，YAML 不覆寫。FTF 模型 YAML 只描述通道與模型接線，不覆寫虛擬板卡的 clock、DDS、通道類型或記憶體能力。舊案要求採用固定能力規格；現行 FTF startup 另以 `zcu_tools.program.load_soccfg` 載入板卡 YAML，`zcu_tools.simulators.ftf.environment.ftf` 以該 `soccfg` 組成匹配的 SoC，不從接線推導板卡能力。[FTF 讀出接線](../../lib/zcu_tools/simulators/ftf/environment/README.md#readout-and-sampling)列板卡 profile 如何和模型路由配對；[FTF loader](../../lib/zcu_tools/simulators/ftf/config/README.md)列模型欄位、驗證及錯誤位置。一般 Python 檔入口的 [`load_environment` 契約](../../lib/zcu_tools/simulators/README.md#environment-ownership)與 FTF 直接呼叫工廠是兩種接線方式。
 
 `zcu_lab/simulation_envs/` 放 lab startup 與調參入口。使用者與 agent 修改工作副本，不用程式覆寫代替操作；納入 Git 的樣板不是找不到工作副本時的 fallback。測試用覆寫不改這個分工。[Lab 環境入口](../../zcu_lab/simulation_envs/README.md)列所需檔案與缺檔處置。`zcu_lab/kickstart/` 只建立 entry、components 與 aliases，不組裝模擬資源。Startup 與 kickstart 各自維護 `entry-template.yaml`，不先抽成共用範本；[FTF 啟動步驟](../../zcu_lab/simulation_envs/FTF/README.md#建立-entry-與啟動)說明如何建立或重開工作 entry。
 
@@ -42,7 +42,7 @@ GUI 成功接手 SoC 後持有其 release；成功 register 的 driver 移出環
 
 **規則。** Program 每次 acquire 固定一份 `AcquireRequest`；環境在每輪執行前捕捉 `EnvironmentSnapshot`，記當下裝置值及可辨認的模型與校準身分。`zcu_tools.simulate.boundary.RoundRequest` 把兩者和輪次交給 backend。不能在準備階段提前凍結，也不在 ADC getter 重讀：兩輪之間可能改動 DC。同一 acquire 仍執行已編譯的 sweep；不同 DC 輪的平均是混合條件的平均，不自動新增 flux 軸。這不重載 YAML、不重編譯 cfg，也不放寬既有 mutation gate。[ADR-0094](0094-simulation-readout.md)〈固定訊號契約與重現〉接續說明訊號與抽樣身份；[Program 模擬數值契約](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)記 snapshot 與 hook 的接點。
 
-物理模型每個 shot 從明示的初態開始，不承接前一 shot、round 或 acquire 的量子態。Shot 內的 idle 仍演化；reps 之間的 relax delay 不積累殘留激發，也不形成跨 shot 的穩態。[FTF 的模型初態](../../lib/zcu_tools/simulators/ftf/environment/README.md#physical-facts-and-conditional-readout)說明共同溫度與 DC 基底。
+物理模型每個 shot 從明示的初態開始，不承接前一 shot、round 或 acquire 的量子態。Shot 內的 idle 仍演化；reps 之間的 relax delay 不積累殘留激發，也不形成跨 shot 的穩態。[FTF 物理模型的初態](../../lib/zcu_tools/simulators/ftf/physics/README.md)說明耦合 DC 基底的 Gibbs 態與共同溫度。
 
 Single fluxonium 與 FTF 若啟用損耗漂移，依模擬時鐘在 acquisition 開始時抽一次有效損耗，整次取數共用；DC 仍逐輪捕捉。牆鐘等待自然計入，只有完成的 round 補入牆鐘尚未經過的物理時間。`zcu_tools.simulate.drift.LogOU` 負責純數值，`zcu_tools.simulators.single_fluxonium.config.schema` 負責共用設定，兩個環境透過 `zcu_tools.simulators.single_fluxonium.environment.drift` 接上時鐘、凍結與私有 truth 記錄。[Single 的漂移契約](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#coherence-drift-and-simulated-time)及 [FTF 的漂移契約](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)各列時計、抽樣與 truth 輸出。
 

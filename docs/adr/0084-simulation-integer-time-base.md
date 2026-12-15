@@ -6,13 +6,13 @@ status: accepted
 
 ## 時間契約
 
-Program 從 `soccfg` 取出 tProc 及已宣告 generator、ADC 用到的時鐘，交給 `zcu_tools.simulate.boundary.TimeBase`。`TimeBase` 不讀板卡設定，以各時鐘有理數頻率的最小公倍數作為該 request 的 tick 頻率。只用 tProc tick 會遺失其他時鐘的格點；傳浮點微秒則會讓等價的時間加總因運算順序產生不同取樣座標。
+Program 從 `soccfg` 取出 tProc 及已宣告 generator、ADC 用到的時鐘，交給 `zcu_tools.simulate.boundary.TimeBase`。`TimeBase` 不讀板卡設定，以各時鐘有理數頻率的最小公倍數作為該 request 的 tick 頻率。只用 tProc tick 會遺失其他時鐘的格點；以浮點微秒加總，即使固定 seed，也可能因運算順序得到不同取樣座標。只調整加總順序只能固定其中一條計算路徑。
 
 [ADR-0083 的 compiled frontend](0083-program-macros-and-timelines.md) 用同一時基建立 request；消費端不從浮點微秒重組時間。新增未用在既有事件上的異質時鐘通道，可以改變 tick 大小，但不能改變既有事件的物理時間或 I/Q。測試手建 request 也要落在格點上。Planner 從 request 取得時基，template 不另存一份；會受時基影響的 plan 與 preparation 快取把它納入 key。
 
-物理模組在整數域組好 ADC 網格，再透過 `TimeBase.ns` 一次捨入成 ns。[`TimeBase`](../../lib/zcu_tools/simulate/boundary.py) 定義精確範圍與超界行為；[模擬取數的數值契約](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)說明 drive 與 readout 如何保留原編譯格點。FTF 的 2 ns 是[快磁通的局部數值格點](../../lib/zcu_tools/simulators/ftf/environment/README.md#flux-pulses)，不是一般 pulse 的量化規則。物理量的單位見 [ADR-0071〈共用單位契約〉](0071-coherence-units.md)。
+物理模組在整數域組好 ADC 網格。`TimeBase.ns` 是唯一的 tick 至 ns 換算入口，避免各 consumer 用不同規則捨入。[`TimeBase`](../../lib/zcu_tools/simulate/boundary.py) 定義精確範圍與超界行為；[模擬取數的數值契約](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)說明 drive 與 readout 如何保留原編譯格點。一般 pulse 不重對齊 2 ns：只重對齊 drive 會移動它相對於 readout 的起點，也可能改變長度，這不是硬體跨時鐘的效果。FTF 的 2 ns 是[快磁通的局部數值格點](../../lib/zcu_tools/simulators/ftf/environment/README.md#flux-pulses)，其端點契約是用精確時間就近取格，平手取偶數。物理量的單位見 [ADR-0071〈共用單位契約〉](0071-coherence-units.md)。
 
-**依據。** 使用者 2026-10-31 裁定採用整數 request。這項裁定改時間表示，不改 DDS 相位或 ADC 首樣點等物理模型。
+**依據。** 使用者 2026-10-31 裁定採用整數 request。這項裁定只改時間表示。平移不變性、整數 DDS 相位、ADC 相對動力學與首樣點是否對齊 ADC 時鐘留待另外決定。
 
 ### 模擬 round 時長
 
@@ -22,12 +22,12 @@ Program 從 `soccfg` 取出 tProc 及已宣告 generator、ADC 用到的時鐘�
 
 ### 原生 QICK shot 時長下界
 
-原生模擬單點時長至少涵蓋實際執行到的編譯 shot 結尾，也要涵蓋跨時鐘換算後完整的 pulse、ADC 視窗與 body 加一次量化 relax。QICK 未發出尾段 delay 時不另加 relax。分支跳過晚到的 pulse 不會截短仍執行的尾段；較晚結束的 ADC 視窗也不截到編譯結尾。這是模擬物理時長的下界，不是牆鐘門檻，不改單輪公式、repo 擴展路徑或實機編譯。
+原生模擬單點時長取兩者中較大者：實際執行到的編譯 shot 結尾，或跨時鐘換算後涵蓋完整 pulse、ADC 視窗與 body 再加一次量化 relax 的時長。QICK 未發出尾段 delay 時不另加 relax。分支跳過晚到的 pulse 不會截短仍執行的尾段；較晚結束的 ADC 視窗也不截到編譯結尾。這是模擬物理時長的下界，不是牆鐘門檻，不改單輪公式、repo 擴展路徑或實機編譯。
 
-**依據。** 使用者 2026-12-04 裁定，見[原生 QICK 模擬邊界的時長比較](../discussions/2026-12-04-native-qick-simulation-boundary.md)。
+**依據。** 使用者 2026-12-04 裁定以使用體感相近為準，未設定量時長門檻，見[原生 QICK 模擬邊界的時長比較](../discussions/2026-12-04-native-qick-simulation-boundary.md)。
 
 ## 取捨與範圍
 
-時基決定取樣位置，不負責猜 ADC 頻率。Frontend 使用具名設定及保有同一來源的修改或 sweep 所指定的物理頻率。若讀出窗起點只剩沒有具名來源的 ADC 頻率字，編譯時拒絕：同一頻率字可能對應多個物理頻率，不能從字值選出作者的意思。視窗中的等值更新不另解出新的物理頻率。見 [compiled frontend 的頻率來源及錯誤契約](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)。
+時基表示取樣座標，不負責猜 ADC 頻率。Frontend 使用具名設定及保有同一來源的修改或 sweep 所指定的物理頻率。若讀出窗起點只剩沒有具名來源的 ADC 頻率字，編譯時拒絕：同一頻率字可能對應多個物理頻率，不能從字值選出作者的意思。視窗中的等值更新不另解出新的物理頻率。見 [compiled frontend 的頻率來源及錯誤契約](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)。
 
 **依據。** 使用者 2026-11-21 裁定，見 [為何不在 ADC 用 DDS 同餘類猜頻率](../discussions/2026-11-21-raw-adc-word-reject.md)。

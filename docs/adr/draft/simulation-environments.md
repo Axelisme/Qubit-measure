@@ -12,3 +12,8 @@
 - [固定訊號、投影、讀出取樣及抽樣身分](../0094-simulation-readout.md)
 - [量測 agent 何時可讀模擬真值](../0097-simulation-environment.md#每輪輸入)
 - [從實際執行結果擷取診斷資料](../0097-simulation-environment.md#debug-接線)
+
+## Acquire 接線與 projective readout
+
+- [取數時如何接上 compiled frontend](../0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)
+- [中途投影讀出的支援範圍與續接](../0094-simulation-readout.md)
