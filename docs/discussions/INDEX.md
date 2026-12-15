@@ -174,14 +174,14 @@
 
 ## Program 與 timeline 編譯
 
-- 2026-10-31 [Timeline 編譯：變數模型、通用 join 與 s14 事件時間](2026-10-31-timeline-variable-model.md)：Timeline 合流採共用 join，範圍證明改用 Abs 表示，現行決策見 [ADR-0083](../adr/0083-program-macros-and-timelines.md)。
-- 2026-11-20 [Two-qubit RB 在板上掃 depth：提早結束本發與控制結構的完備性](2026-11-20-early-exit-and-control-flow-completeness.md)：控制結構完備性。現有 repeat／branch 無法結束本發；spike 用 CondJump 加手抄狀態可行但脆弱，改為抽出 Branch 與 Repeat 共用的編譯期狀態，再補「提早結束本發」，方向見 [草稿](../adr/draft/control-flow-completeness.md)。
+- 2026-10-31 [Timeline 編譯：變數模型、通用 join 與 s14 事件時間](2026-10-31-timeline-variable-model.md)：時間證明。所有合流先化簡，只為無法剔除的分支生成 runtime max；同日以 Abs 取代極值分支證明，ref 不自動推進。
+- 2026-11-20 [Two-qubit RB 在板上掃 depth：提早結束本發](2026-11-20-early-exit-and-control-flow-completeness.md)：控制流原型。原型能提早結束本發，但手抄狀態太脆弱；後續交付的是[最外層往後跳轉](../adr/0083-program-macros-and-timelines.md#往後跳轉與-label-合併)，[迴圈 Continue／Break](../adr/draft/control-flow-completeness.md#迴圈的-continuebreak已設計不實作)未實作。
 - 2026-11-20 [Timeline 共用的編譯期狀態：PathState 與 capture／restore](2026-11-20-timeline-path-state.md)：狀態歸屬。Branch 與 Repeat 改用一份按路徑擷取和還原的 `PathState`，各自保留合併規則。
-- 2026-11-20 [Timeline 編譯器推算每發 ADC 讀取數](2026-11-20-timeline-read-counts.md)：路徑會合規則。編譯器在 macro 包裝層計數 ADC trigger，每個 Branch 出口逐 ADC 要求各 case 相同，固定 Repeat 乘次數，變動次數 Repeat 不能讀；自動寫入每發讀取數，`set_reads_per_shot` 只核對；否決逐條路徑比對整發總數。
-- 2026-11-20 [CZ 優化候選用記憶體 arb 播放](2026-11-20-in-memory-arb-waveforms.md)：執行期波形。候選直接交 I/Q 樣本給 program，不寫檔；永久保存仍用既有 arb 資產。
+- 2026-11-20 [Timeline 編譯器推算每發 ADC 讀取數](2026-11-20-timeline-read-counts.md)：會合規則。使用者選逐 Branch 出口比對 ADC 讀取數，不追蹤跨 Branch 的整發路徑；編譯器代填 QICK buffer 所需的讀取數。
+- 2026-11-20 [CZ 優化候選用記憶體 arb 播放](2026-11-20-in-memory-arb-waveforms.md)：執行期波形。CZ 優化以記憶體樣本試播候選，只在接受寫回時把最佳波形發布成 arb 資產。
 - 2026-11-20 [Timeline 往後跳轉與 two-qubit RB 分塊](2026-11-20-timeline-forward-jumps.md)：控制流範圍。裁定跳轉限於 `_body` 最外層，由 label 合併入邊；RB 分塊代裁已由[不分塊的板上掃描](2026-11-20-rb-depth-program.md)取代。
-- 2026-11-20 [板上 RB 程式改寫](2026-11-20-rb-depth-program.md)：刪除或收窄。每個 seed、arm 保留一支 program，recovery 內嵌，PMEM 超量就報錯。
-- 2026-11-20 [RB 取數歸約與衰減擬合品質](2026-11-20-rb-round-reduction-and-fit-quality.md)：資料格式。取數端歸約 rounds，Result 以 (seed, arm, depth) 開頭，two-qubit fit quality 回報衰減長度相對誤差。
+- 2026-11-20 [板上 RB 程式改寫](2026-11-20-rb-depth-program.md)：容量取捨。取消[原先的超量分塊](2026-11-20-timeline-forward-jumps.md)，每 seed、arm 編一支板上掃描，recovery 就地插入，超量就報錯；[後續改取數歸約與擬合品質](2026-11-20-rb-round-reduction-and-fit-quality.md)。
+- 2026-11-20 [RB 取數歸約與衰減擬合品質](2026-11-20-rb-round-reduction-and-fit-quality.md)：資料與分析。由 acquire 歸約 rounds，不保留 round 軸；two-qubit RB 用衰減長度的相對誤差回報擬合品質。
 
 ## Measure UI
 

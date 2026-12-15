@@ -7,7 +7,7 @@ related:
   - lib/zcu_tools/program/v2/_timeline_macros.py
   - lib/zcu_tools/program/v2/read_axes.py
   - docs/adr/0083-program-macros-and-timelines.md
-  - docs/adr/draft/control-flow-completeness.md
+  - docs/discussions/2026-11-20-timeline-forward-jumps.md
   - docs/discussions/2026-11-20-timeline-path-state.md
 basis:
   - "repo@db00dbe6e：PathState 已落地；13 個 zcu_lab 呼叫端手動 set_reads_per_shot；read_axes、chain_cycle、chain_readout、rpi 各自比對路徑讀取數"
@@ -19,52 +19,28 @@ basis:
 
 ## 結論
 
-編譯器在 macro 包裝層記錄 QICK 每個 ADC 的 trigger 增量，存進 `PathState`，並在路徑會合處比對。Branch 的每個出口要求所有 case（含省略的空 case）讀取數相同。固定次數 Repeat 的出口等於入口加次數乘單輪增量。次數只在執行期知道的 Repeat，body 不能讀 ADC。編譯結束時，結果寫進 `ro_chs[ch]["trigs"]`。`set_reads_per_shot` 只核對，不符就報錯。規則本身寫在 [ADR-0083〈每發 ADC 讀取數〉](../adr/0083-program-macros-and-timelines.md#每發-adc-讀取數)。
+2026-11-20，使用者同意由 timeline 編譯器算每發的 ADC 讀取數，並選擇在**每個 Branch 出口**逐 ADC 核對各 case，而不是等到整發結束才比總數。這項修改排在 [PathState](2026-11-20-timeline-path-state.md) 之後、往後跳轉之前。[ADR-0083〈每發 ADC 讀取數〉](../adr/0083-program-macros-and-timelines.md#每發-adc-讀取數)記錄編譯與 buffer 配置的分工。
 
 ## 問題
 
-QICK 在 preprocess 時按原始碼累加 trigger：Branch 的各 case 全部相加，Repeat body 只算一次。這個值不是每發實際執行的讀取數，所以作者 build 後要手動呼叫 `set_reads_per_shot`。`zcu_lab` 有 13 個呼叫端這樣做。手動值和實際觸發不符時，硬體 buffer 形狀錯，CPU 模擬器要到 `finish()` 才發現。四個 consumer（`read_axes`、`chain_cycle`、`chain_readout`、`rpi`）各自重做「每條路徑讀取數相同」的檢查。
-
-使用者問：「那你要怎麼確定每條路徑的readout次數一樣多？」提案是讀取數進 `PathState`、在會合點比對、自動寫入每發讀取數，排在 `PathState` 之後、跳轉之前。使用者回「可以」。
+QICK preprocess 按原始碼計 trigger，會加總所有 Branch case，卻只計 Repeat body 一次。當時 13 個 `zcu_lab` 呼叫端在 build 後靠 `set_reads_per_shot` 指定實際數字。值填錯會讓硬體 buffer 形狀錯誤，CPU 模擬器要到 `Outputs.finish` 才能發現。`read_axes`、`chain_cycle`、`chain_readout`、`rpi` 也各自實作了路徑計數檢查。
 
 ## 考慮過的選項
 
-**會合規則。** 實作前的掃描找到兩個既有測試 program 的 Branch 出口讀取數不同，整發總數卻相同：
+如果只比整發總數，可以允許同一 selector 的兩個 Branch 互補，第一個在 case 0 讀、第二個在 case 1 讀。這要追蹤 selector 相關性，列舉可行路徑；加入跳轉後路徑會更多，也不能用後續補讀滿足 label 入邊的檢查。當時沒有 `zcu_lab` 實驗採用互補寫法。掃描找到兩個需改寫的測試：`test_correlated_branches_keep_one_selector_choice_for_the_whole_path` 測互補 case；`test_unknown_branch_local_adc_tail_closes_at_runtime_with_constant_shell_wait` 只在 case 0 讀 ADC。後者不只 Branch 出口不同，每發總數也不同：以當時的測試，case 0 有 1 次，其他 case 沒有。
 
-| 既有 program | 寫法 |
-| --- | --- |
-| `test_correlated_branches_keep_one_selector_choice_for_the_whole_path` | 同一 selector 的兩個 Branch 互補：第一個在 case 0 讀，第二個在 case 1 讀 |
-| `test_unknown_branch_local_adc_tail_closes_at_runtime_with_constant_shell_wait` | 只有 case 0 讀，其他 case 不讀 |
+Branch 從同一個入口編每個 case，含省略的空 case。計數進 `PathState`，各結構自己合流。固定次數 Repeat 以單輪增量乘圈數，執行期才知道次數的 Repeat 不能讀 ADC；上下界相同則按固定次數算。[編譯值寫入 QICK 的欄位與 Repeat 限制](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)見 Program README；[`TimelineProgramV2.set_reads_per_shot`](../../lib/zcu_tools/program/v2/timeline.py)只核對，不符時拋 `ValueError` 並列出手動值與編譯值。保留手動覆寫會掩蓋漏掉的 trigger。
 
-| 選項 | 內容 | 代價 |
-| --- | --- | --- |
-| 1 每個 Branch 出口對齊（採用） | 每個出口逐 ADC 比對所有 case | 兩個測試改寫；互補寫法不再支援 |
-| 2 逐條可行路徑比對整發總數 | 列舉 selector 相關的可行路徑，只要求整發總數相同 | 要追蹤 selector 之間的相關性，跳轉加入後路徑數會乘開；`zcu_lab` 沒有實驗使用互補寫法 |
+## 計數不是讀取索引
 
-使用者選嚴格規則：「3-1」（2026-11-20）。
+Macro 包裝層取 QICK `trigs` 的前後差值，因此能計到原生 trigger、module readout 及 QICK 內部 macro 的 trigger。若只讓 `observe_readout_paths` 掃原始碼，內部 trigger 會漏掉。但 `shot_sums` 必須辨識來源裡的讀取位置。如果它選的 ADC 在原始碼中可見的 trigger 數與編譯結果不同，仍須報錯，因為不能跨過不可見的 trigger 替 label 判定讀取索引。這不是另一套路徑相等規則。
 
-**計數位置。** 在 timeline macro 包裝層取 QICK `trigs` 的前後差值，涵蓋原生 trigger、module readout，以及 QICK 內部 macro 送出、原始碼看不到的 trigger。另一種做法是沿用 `observe_readout_paths` 只看原始碼中的 Trigger，會漏掉內部 macro 的 trigger。保留一個窄的檢查：`shot_sums` 選到的 ADC，原始碼看得到的 trigger 數必須等於編譯結果；不等時報錯，因為 label 的讀取索引無法跨過看不到的 trigger 解析。這不是第二條路徑相等規則。
+## 落地與限制
 
-**`set_reads_per_shot`。** 保留這個 QICK 方法，值與編譯結果相同時不做事，不同時 raise `ValueError` 並列出兩邊的值。不採「照舊覆寫」，因為手動值會蓋掉缺少的 trigger。
+移除 13 個手動宣告。變更前後編譯的 15 次 build 中，自動值全部等於舊手動值；13 張離線 run 的圖逐 byte 相同。四個 consumer 不再檢查路徑讀取數，仍檢查 label、讀取索引與 ADC 設定。只測舊檢查的測試刪除；其餘受影響測試改成每個 Branch 都平衡，保留原測試目的。
 
-## 被否決的選項與理由
+Raw ASM 的 trigger 不經 macro 記帳，仍由 CPU 模擬器在 `Outputs.finish` 逐發比對實際觸發數與 `trigs`。本文沒有記實機遇到 raw ASM 觸發時如何失敗。後續 [label 入邊的合併規則](2026-11-20-timeline-forward-jumps.md#第一版跳轉的範圍與代裁)也沿用逐 ADC 相等的規則。
 
-- 逐條路徑比對整發總數：見上表；沒有使用方，且和之後的跳轉合併規則（label 的所有入邊讀取數相同）不一致。
-- 繼續要求手動宣告：問題本身就是手動值無法保證和路徑一致。
+## 依據
 
-## 先例與立場
-
-- ADR-0083 的 Branch 規則（case 從同一入口開始、出口合併）：遵循，讀取數照同一方式合併。
-- [PathState 討論](2026-11-20-timeline-path-state.md)：遵循，讀取數是 `PathState` 的一個欄位，合併規則留在各結構。
-- CPU 模擬器 `Outputs.finish` 逐發比對實際觸發數與 `trigs`：保留，作為 raw ASM 觸發的第二道檢查。
-
-## 落地結果
-
-- 13 個 `zcu_lab` 呼叫端刪除手動宣告；改動前後逐一編譯的 15 次 build，自動值與原手動值全部相同，13 張離線 run 的圖逐 byte 相同。
-- 四個 consumer 的路徑讀取數檢查刪除，改依賴編譯器；label、讀取索引與 ADC 設定的檢查保留。
-- 被規則取代的 consumer 測試刪除；仍可編譯的既有測試改成每個 Branch 各自平衡，保留原主題。
-
-## 留下的問題
-
-- 直接以 raw ASM 送出的 ADC 觸發不經此記帳，只靠模擬器檢查。
-- 跳轉加入後，label 合併沿用同一條相等規則，見 [ADR 草稿](../adr/draft/control-flow-completeness.md)。
+盤點以 frontmatter 的 `db00dbe6e` 為基準，原始掃描紀錄未入庫。

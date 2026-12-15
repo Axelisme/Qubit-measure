@@ -3,6 +3,8 @@ date: 2026-11-20
 status: active
 superseded_by: null
 related:
+  - 2026-11-20-timeline-path-state.md
+  - 2026-11-20-timeline-forward-jumps.md
   - 2026-10-31-timeline-variable-model.md
   - 2026-11-15-two-qubit-rb-simultaneous-gates.md
   - 2026-11-19-single-qubit-rb-irb-merge.md
@@ -16,181 +18,88 @@ basis:
     - "MLIR LangRef and SCF dialect pages, accessed 2026-11-20"
 ---
 
-# Two-qubit RB 在板上掃 depth：提早結束本發與控制結構的完備性
+# Two-qubit RB 在板上掃 depth：提早結束本發
 
 ## 結論
 
-- Two-qubit RB 現在每個 (depth, seed, arm) 在主機上各編一支程式。這次評估改成一個 (seed, arm) 只編一支程式，depth 在板上掃。
-- 現有的 `repeat` 和 `branch` 都做不到「到了指定 depth 就結束本發」：條件區塊執行完，會回到後面的程式繼續跑。
-- Spike 用 QICK 的 `CondJump`、`Jump`、`Label`，加上手寫的編譯狀態儲存與還原，做出了提早結束本發。逐事件時序和舊程式完全相同。但手抄編譯狀態的寫法很脆弱，不作為正式做法。
-- 使用者裁定，這是既有控制結構不完備，而不是新需求需要新機制：抽出 Branch 與 Repeat 共用的編譯期狀態（存、還原、合併），再補上第四種結構「提早結束本發」（K1）。
-- 這個方向記在 [ADR 草稿：Timeline 控制結構的完備性](../adr/draft/control-flow-completeness.md)。共用狀態物件的設計，以及 RB 是否改成在板上掃 depth，都還沒決定。
+2026-11-20，使用者裁定先抽出 Branch 與 Repeat 共用的編譯期路徑狀態，再補上「提早結束本發」。當時的兩種控制結構都會在執行完區塊後回到後續程式。原型用 QICK 跳轉做出了提早結束，卻得手抄編譯器的狀態，不能作為正式寫法。使用者把這視為既有控制結構缺了一個出口，不另立一套 RB 機制。
 
-## 問題
+這次尚未定共用物件的介面，也未決定 RB 要不要改成板上掃 depth。當時這個方向寫在〈Timeline 控制結構的完備性〉草稿；同路徑後來改記尚未實作的迴圈控制。後續分別見 [PathState 的分工](2026-11-20-timeline-path-state.md)、[往後跳轉與 RB 分塊的覆核](2026-11-20-timeline-forward-jumps.md)、[不分塊的板上 RB](2026-11-20-rb-depth-program.md)。
 
-### 現在的做法與成本
+## 現在的做法與成本
 
-Two-qubit RB 在主機上依序掃 depth、seed、arm，每個組合編一支程式並取數一次。CZ 量測任務用了 9 個 depth（0 到 48）、12 個 seed、2 個 arm，每輪要編譯並取數 216 次。
+原本主機按 (depth, seed, arm) 各編一支、取數一次。CZ 任務的 9 個 depth（0 到 48）、12 個 seed、2 個 arm，每輪各要 216 次。
 
-### 單 qubit RB 為什麼能在板上掃
+### 為什麼不能照抄單 qubit RB
 
-單 qubit RB 不是靠提早結束：
+單 qubit RB 用 `add_loop("depth")` 從表載入前綴長度，register 次數的 Repeat 逐次載入 gate 編號，讓 `ComputedPulse` 從 Id、X90、X180、−X90、Y90、Y180、−Y90 選一支。Frame 只會是 90° 的倍數，所以七支就夠。每次迭代以 `delay_by_timeline()` 結束，編成常數 `inc_ref`，不用在執行期算 s14。
 
-- `add_loop("depth")`，從表載入該 depth 的前綴長度；
-- 用 register 次數的 `repeat` 播放前綴。每次迭代載入 gate 編號，用 `ComputedPulse` 從 7 個固定 pulse（Id、X90、X180、−X90、Y90、Y180、−Y90）挑一個；
-- 每次迭代結束呼叫 `delay_by_timeline()`，編出來是一個常數 `inc_ref`，不需要在執行期做 s14 運算。
+Two-qubit 的 CZ 帶任意角度的 local-Z 修正，例如 −3.61°，不能用有限的七支 pulse 表。依[當時的並行排程](2026-11-15-two-qubit-rb-simultaneous-gates.md)，F1、F2 各走自己的 timeline，在 CZ 處同步；Clifford 長度不固定，Clifford 邊界也不對齊。
 
-單 qubit 的 frame 只會是 90° 的倍數，所以 7 個 pulse 就夠用。Two-qubit 有兩點不同，不能照抄：
+使用者 11-19 提出預先保存各相位組合的 recovery，或在執行期載入相位。前者簡單但可能耗 PMEM，後者要多做執行期邏輯。討論比較了四案：
 
-- 每個 CZ 都帶任意角度的 local-Z 修正，例如 −3.61°。X90 的相位因此是連續值，不是 7 個候選之一。
-- 2026-11-15 定下的並行排程讓 F1、F2 各走自己的時間線，只在 CZ 處同步。Clifford 的長度不固定，兩條時間線在 Clifford 邊界也不對齊。
+| 方案 | 如何掃描 | 當時的代價 |
+| --- | --- | --- |
+| 維持主機迴圈 | 每個 depth 都編譯、取數。 | 每輪 216 次。 |
+| 執行期相位 | Pulse 讀 frame register，lab 產生事件表。 | 估 lib 200–400 行、lab 300–500 行，另需測試與模擬驗證。 |
+| 列舉候選 pulse | 把用到的相位都定義成 pulse。 | depth 100 時每顆 qubit 約幾百支，記憶體隨深度增加，抵消板上掃的收益，未採用。 |
+| 共用直線前綴 | 只有掃描中的 depth 才設檢查點，命中就播預編 recovery、讀取、結束本發。 | 需讓執行流程離開 shot body。HW3 原型採這個預存方案的最小版本，只存實際掃描點的 recovery。 |
 
-### 選項的來源
+## HW3 spike 的結果
 
-使用者 2026-11-19 提出兩種想法：「關於RB，我的想法有兩種，第一種是存所有可能的相位組合的recovery gate，第二種是執行期再載入對應的phase，後者比較複雜，前者可能很消耗pmem但簡單。」
+Register Repeat 可以只在某點執行 recovery，卻看不到另一條外部時間線（`rb_f2_time: unknown timeline`）。依 depth 分 Branch 也只能看到一條母時間線。兩者都會在 recovery 後回到前綴，不能結束本發。
 
-## 考慮過的選項與比較
+原型在每個 (seed, arm) 的板上 depth 迴圈裡用 `TEST depth_idx - #point` 判斷檢查點。`CondJump` 未命中就略過 recovery；命中則沿 F1、F2 的時間線播放、讀取並收尾，再用 `Jump` 跳到共用的 shot 外殼 `Label`。編譯沒命中的路徑時，要還原 timeline 結尾、QICK channel timestamp 和 ADC trigger 計數。編譯路徑的位置就像組譯器的 location counter；提早結束則像 guard clause 的 early return。另一條路沒經過該區塊，就不能接著用它的結尾。
 
-### 四個方向
+以 `0d871cbd5` 為基準，原型與舊程式比較，`ir.analyze_timing` 逐路徑比對 (kind, port, cycle, value)、waveform 參數、body_end、shot_end，646 條路徑和 399,037 個事件相同。這是編譯排程，不是實板 latency。使用者提醒反覆步進 s14 會耗指令，可用顯式 delay 轉成 `inc_ref`。11 個點（depth 0 到 100）的組語沒用 s14；共 13 個 `TIME inc_ref`（開頭 1、各檢查點收尾共 11、relax 1），前綴 pulse 用 `@T`。
 
-| 選項 | 做法 | 主要成本 |
-|---|---|---|
-| HW0 | 維持主機迴圈。 | 每輪 216 次編譯與取數。 |
-| HW1 | Pulse 的相位在執行期從 frame register 讀取；zcu_lab 產生 two-qubit 的事件表。 | lib 200–400 行、zcu_lab 300–500 行，再加測試與模擬器驗證。 |
-| HW2 | 把用到的每個相位都列成候選 pulse。 | 候選數隨 depth 增加，depth 100 時每顆 qubit 約幾百個 pulse 定義。 |
-| HW3 | 使用者的第一種想法的最小形式：前綴是共用的直線程式。到了每個要量的 depth 設一個檢查點，迴圈索引等於該點時播預先編好的 recovery、讀取、結束本發；否則繼續播前綴。只存實際用到的 depth。 | 需要「提早結束本發」的控制結構。 |
+容量用 seed 7、FTF 測試 profile、合成 X90／CZ、一次 mux readout、無 reset 編譯。全掃超量後只在記憶體內提高 PMEM 上限取得字數，沒有載入板上。
 
-### HW3 spike 的結果
+| 掃描（FTF PMEM 上限 4096 words） | Reference | Interleaved |
+| --- | ---: | ---: |
+| Depth 0–100 全掃，101 點 | 2161 | 2393 |
+| Depth 0–200，每 10 取 1，21 點 | 1601 | 2019 |
+| Depth 0–200 全掃，201 點 | 4348（超量） | 4743（超量） |
 
-**現有結構擋住的地方。**
-- `repeat(n=register)` 可以讓 recovery 只在某個點執行，但看不到第二條外部時間線（`rb_f2_time: unknown timeline`），執行完也會回到後面的前綴。
-- `branch(by="depth")` 也一樣：case 只看得到單一母時間線，執行完同樣回到前綴。
+FTF 模擬另用 seed 7、近共振而非已校準的 gate，在 depth 0、1、2、5 各取 8192 shots。原型用臨時的 compiled 前端接法執行跳轉，沿用同一個 FTF 物理後端；沒驗正式模擬器直接接這支程式。兩版的聯合基態機率相同；抽樣差及終端 IQ 分類的 `gg` 計數差都在逐點 95% 區間內。用 seed 7 的 interleaved 臂編譯 depth 0、6、…、48，原型單支耗時 0.38 s，主機九支合計 1.42 s；外推 24 組 (seed, arm) 約 9 s 對 34 s。每輪取數從 216 次減為 24 次，每次 round trip 的實板時間當時沒量，估計只占總時間幾個百分點。
 
-**原型。** 為每個 (seed, arm) 開一個板上 `depth` 迴圈。
-- 每個檢查點用 `TEST depth_idx - #point` 判斷，不相等就跳過 recovery。
-- 命中時沿 F1、F2 各自的時間線播 recovery、讀取、收尾，再跳到共用的 shell 收尾。
-- 沒命中的路徑還原 timeline 結尾、QICK 各 channel 的 timestamp 和 ADC trigger 計數，繼續編前綴。
+## 為什麼有跳轉指令還不夠
 
-**時序。** 用 `ir.analyze_timing` 逐路徑和舊程式比對 `(kind, port, cycle, value)`，以及 waveform 參數、body_end、shot_end。646 條路徑、399,037 個事件全部相同。這是編譯出來的排程時間，沒有驗證實板的 tProc latency。
+使用者問能否直接用 condition jump 加 label，不另立機制。指令層已經能做，五項依賴編譯資訊的行為卻不能只看原始碼順序：
 
-**s14。** 使用者提醒：「HW3-2你要注意，timeline機制沒寫好會導致編譯的結果出現反覆在執行期透過步進s14來決定pulse timestamp，通常可以透過插入inc_ref，也就是delay來解決。這能減少指令消耗。」（2026-11-20）
-- 傾印 11 個點（depth 0 到 100）的組語：沒有任何一行用到 s14，共 13 個 `TIME inc_ref`，分別是開頭 1 個、每個檢查點的收尾 11 個、relax 1 個。
-- 前綴 pulse 都用 `@T` 立即值。
+| 項目 | Builder 不知道跳轉時 |
+| --- | --- |
+| Timeline 結尾 | 沒命中的前綴要從進 recovery 前接續，卻會沿用 recovery 結尾。 |
+| QICK timestamp 和 ADC 計數 | 依語法計全部 trigger，例中配置每發 21 次，實際只讀 1 次。 |
+| Shot 收尾 | 外殼的 WAIT 是編譯期常數，只按最後編到的路算。 |
+| 模擬器 | 遇到未標記的原型指令報 `JumpInst ... unsupported instruction effect`。 |
+| 讀取解析 | `shot_sums` 預期 21 次而實得 1 次。 |
 
-**PMEM（FTF profile 上限 4096 word）。**
+把 recovery 放在 fork 後不 join 的新 timeline，只能避開第一個問題。當時 `TimelineBranch.preprocess` 每個 case 前已還原 timeline 結尾、QICK gen／ro timestamp、runtime end、time bounds 與 frames；Repeat 另用 `RepeatFrame` 和 `rebase_native`。原型手抄另一份狀態，日後新增一種狀態就得同步改，使用者認為危險且難讀。
 
-| Depth | Reference | Interleaved |
-|---|---:|---:|
-| 0–100 全掃，101 點 | 2161 | 2393 |
-| 0–200 每 10 取 1，21 點 | 1601 | 2019 |
-| 0–200 全掃，201 點 | 4348（超過） | 4743（超過） |
+另外，當時 QICK 按原始碼計 trigger，Branch 或 Repeat 要作者手動確認讀取數，13 個 lab 檔案呼叫 `set_reads_per_shot`，lib 的 `read_axes`、`rpi`、兩個 `chain_*` 模組各有要求。模擬器只認 producer 標好的 LOOP、BRANCH，不從 jump 反推；10-30 的取捨是暫不做通用標記，只擴有限的 LOOP metadata。[ADR-0083 的 compiled snapshot](../adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)說明編譯資料與模擬的接縫。
 
-**FTF。** depth 0、1、2、5，每點 8192 shots。新舊程式的聯合基態機率完全相同，抽樣差都在逐點 95% 區間內。終端 IQ 分類的 `gg` 計數差也在區間內。
+## 完備性
 
-**效益。**
-- 編譯時間：主機迴圈每個 (seed, arm) 1.42 s，HW3 0.38 s。24 個 (seed, arm) 合計約 34 s 對 9 s。
-- 取數次數：每輪從 216 次降到 24 次。每次 round trip 的時間沒有在實板上量過，估計只佔總時間幾個百分點。
-
-### 怎麼理解這個機制
-
-使用者質疑 spike 的寫法：「什么叫做编译器快照跟还原快照啊？我怎么觉得你引入了一种相当危险、复杂的机制？你确定它的可扩展性还有可维护性是高的吗？还有我自己觉得它的可读性好像有点糟，有没有什么？ 可以再简单的理解它的机制，用一些已经既有的程式概念之类的。」（2026-11-20）
-
-用既有的概念說：
-
-- Builder 把程式從頭走一次，邊走邊維護「目前位置」：各時間線的結尾、各 channel 的 timestamp、trigger 數。這相當於組譯器的 location counter。
-- 提早結束就是 guard clause 的 early return。被跳過的區塊之後，沒跳走的那條路從未執行過區塊內容，所以編譯要從進入區塊前的位置接著走。
-- Branch 早就這樣做：`TimelineBranch.preprocess` 在每個 case 編譯前，還原 timeline 結尾、QICK gen/ro timestamp、runtime 結尾、time bounds 和 frames。
-- Spike 把同樣的動作手抄了一份，涵蓋三種狀態。以後每多一種編譯狀態，兩處都要改，所以脆弱。
-
-使用者接著問：「那感觉起来用 condition jump 加上 label 应该就可以做到需要的效果，而不引入新的机制吧？」（2026-11-20）
-
-在 tProc 指令層級，答案是對的：spike 用的就是 `CondJump`、`Jump`、`Label`。但如果 builder 不知道有跳轉，lib 有五個地方會算錯：
-
-| 地方 | 不知道有跳轉時會怎樣 |
-|---|---|
-| Timeline 結尾 | recovery 寫完後游標往後走，後面的前綴從 recovery 結束的時間開始排。 |
-| QICK 的 timestamp 與 ADC trigger 計數 | QICK 依語法數 trigger，buffer 會配成每發 21 次讀取，實際只有 1 次。 |
-| 每條路徑的收尾 | Shell 的 WAIT 是編譯期常數，只按最後一條路徑算。 |
-| 模擬器 | 拒絕 raw jump：`JumpInst ... unsupported instruction effect`。 |
-| 讀取解析 | `shot_sums` 報 `expected 21 reads per shot; actual 1`。 |
-
-第一項有一個不用還原的做法：recovery 排在 fork 出來、不 join 回去的新時間線上。ADR-0083 允許 fork 之後不 join，這樣前綴的游標就不會被動到。其餘四項仍需要處理。
-
-### 完備性
-
-使用者的判斷：「我觉得这算是旧有的机制出现的不完备性，而不是新的需求需要新的机制。所以我们可能要讨论一下如何完善旧机制。」（2026-11-20）
-
-查證後，現有的直線、迴圈、分支三種結構，各自處理三件事：
-
-1. **編譯期狀態。** Branch 在 `TimelineBranch.preprocess` 自己存和還原；Repeat 另有 `RepeatFrame` 與 `rebase_native`。沒有一個共用的狀態型別。
-2. **每發的讀取數。** QICK 依語法數 trigger。用到 Branch 或 Repeat 時，作者要手動呼叫 `set_reads_per_shot`。lib 有 4 個模組要求這樣做（`read_axes`、`rpi`、`chain_*`），`zcu_lab` 有 13 個檔案在呼叫。
-3. **模擬器。** 依 ADR-0083〈Compiled snapshot 與 simulation 入口〉，只認 producer 標好的 LOOP、BRANCH 結構，不從 jump 反推。2026-10-30 的裁決是「通用標記暫緩」、只擴充有限的 LOOP metadata。
-
-Böhm–Jacopini 定理說，循序、選擇、迭代三種結構足以表達任何流程圖程式，但要靠輔助變數記住位置。允許結構化的提早結束，例如 early return 或 multi-level break，就不需要這些變數。現有 builder 有前三種，缺的是提早結束。
-
-每加一種結構，上面三件事都要各寫一次。Spike 手抄狀態，就是把第 1 件又重寫了一份。
-
-| 選項 | 內容 |
-|---|---|
-| K1（採用） | 先抽出共用的編譯期狀態物件，提供存、還原、合併三個操作。Branch 和 Repeat 改用它，行為不變。再補上「提早結束本發」，它用同一個狀態物件。模擬器多認一種有限的 metadata，這條路徑的讀取數由 lib 計算。 |
-| K2 | K1 再加上讀取數全面由 lib 推導，Branch 和固定次數的 Repeat 不再需要手動 `set_reads_per_shot`。會改 13 個實驗的寫法。 |
-| K3 | 只做狀態物件的重構，不加新結構，RB 維持主機迴圈。 |
-
-使用者回答：「K1，我關注怎麼設計這個共用機制與結構，使其容易維護，可讀性高，有專業術語對應，寫法又自然。」（2026-11-20）
+每多一種結構，當時就得分開處理編譯狀態、每發讀取數與模擬支援。使用者選「先整合狀態，再補出口」，要求做法易讀、容易維護、能對應已知術語，寫法也自然：先由一個共用物件負責存、還原和合併，Branch 和 Repeat 改用它且行為不變，再補提早結束本發，讓模擬端認有限的新標記，由 lib 算該路徑讀取數。當時沒採用「同時全面推導讀取數」或「只重構、RB 維持主機掃描」。[讀取數另案](2026-11-20-timeline-read-counts.md)記後續如何裁定全面計數。
 
 ### 對應的專業術語
 
-以下對應由文獻整理而來，套到 builder 上是推論：
+借用編譯器和程式分析的名詞來比較，這些是對 builder 的推論，不是另一次使用者裁定：
 
-- **抽象解譯（abstract interpretation）。** Builder 是一個依語法走一次的抽象解譯器。編譯狀態是 abstract state，每種結構的編譯規則是 transfer function，分支之後的合併是 join。見 Møller & Schwartzbach《Static Program Analysis》§4.2、§5.1、§5.10（<https://cs.au.dk/~amoeller/spa/spa.pdf>）。
-- **不可到達。** 提早結束之後的那個位置，記作 bottom（⊥），SPA §8.2 稱為 `unreachable`。由 join 的定義可得 join(⊥, s) = s，所以「沒跳走的路從進入前的狀態接著走」不需要特例。
-- **正常結束與中斷結束分開。** Cousot 把每個語句的語意分成正常結束與 `break` 兩部分，並給出 `[[S1;S2]]^b = [[S1]]^b ∪ ([[S1]]^e ; [[S2]]^b)`（POPL 2024，arXiv:2310.15340，§I.1.1 式 47）。對應到 builder：每個區塊編完回傳兩個狀態，一個是沒跳走的，一個是跳走的。
-- **SEME region。** 單入口、多出口的區塊，MLIR LangRef〈Regions〉用這個名稱（<https://mlir.llvm.org/docs/LangRef/>）。沒有提早結束時，每個 builder 區塊都是 SESE。
-- **Branch 的兩種合併。** 「取最大結尾」是編譯期的 join；「取實際執行那個 case 的 runtime 結尾」是執行期的 select，對應 MLIR `scf.if` 的結果與 LLVM 的 `phi`。Repeat 跨迭代保留的結尾，對應 `scf.for` 的 `iter_args`。
+- [Static Program Analysis](https://cs.au.dk/~amoeller/spa/spa.pdf) §4.2、§5.1、§5.10 的 abstract state、transfer function、join，可借來描述這個按語法走一次的 builder，分別對應編譯路徑狀態、每種結構的編譯規則、路徑會合。§8.2 的 unreachable（⊥）說明為什麼被提早結束的入邊不影響留下的路：join(⊥, s) = s。
+- [Cousot，POPL 2024](https://arxiv.org/pdf/2310.15340) §I.1.1 式 47 分開記語句的正常結束與 break；套到這裡是每個區塊可分別回傳未跳走與跳走的狀態。[MLIR LangRef 的 region](https://mlir.llvm.org/docs/LangRef/#regions)稱單入口多出口為 SEME，原區塊則是單入口單出口。
+- 編譯時取最大時間是 join；執行時取實際 case 的 runtime end 則像 [`scf.if` 的結果](https://mlir.llvm.org/docs/Dialects/SCFDialect/#scfif-scfifop)或 [LLVM 的 phi](https://llvm.org/docs/LangRef.html#phi-instruction)。Repeat 的跨迭代結尾對應 `scf.for` 的 `iter_args`。
+- [Böhm–Jacopini 的討論](https://cs.cornell.edu/kozen/Papers/BohmJacopini.pdf)指出循序、選擇、迭代可依靠輔助變數表示一般流程圖；可用結構化的提早結束時，不必再用變數記住流程走到哪裡。
 
-### 時間線計算的限制
+## 當時未決，後來交付的是什麼
 
-使用者的預期：「我预期比较困难的点是，目前的 timeline 机制是基于编译期计算，然后在无可奈何的情况下，在执行期进行比大小。如果加入了更多的条件跳转，这些 timeline 计算会变得非常复杂。我不确定能自然支援到什么地步，可能在某些地方要规定必须做一些 delay 或 sync，某种程度上限缩了表达上限，但应该够用。」（2026-11-20）
+使用者預期條件跳轉會讓時間證明變複雜，可能要要求顯式 delay 或 sync。未跳走的邊只有一個來源，不需合併；要處理的是所有跳到 shot 收尾的邊。原型在跳出前把各 timeline join，再用 `inc_ref` 推到自身結尾（例為 `TIME #249 inc_ref`），讓各路徑到共用收尾時有同一個時間狀態，不用再比較 runtime 時間。這像函式返回前恢復 stack pointer 與 callee-saved registers，呼叫端不用知道走了哪條路。
 
-分析如下：
+第一版提議只接受編譯期已知的出口長度，不含執行期長度的 Repeat 或 runtime 結尾，sync 才能用常數 `inc_ref`；出口只在 body 最外層，由結構自動插 sync。RB 的 recovery gate 長度固定，檢查點在最外層，符合提議；但三條限制當時尚未裁定。
 
-- 跳轉只在一個地方增加困難：多條路徑到達同一個位置，要合併狀態。合併得出常數，就不必在執行期比較。
-- 提早結束有兩條邊。沒跳走的那條只有一個來源，狀態就是進入前的狀態，不必合併。跳走的那些都到 shot 收尾，那裡才是匯合點。
-- 規定每個 exit 跳走前先 sync：把該路徑的時間線都 join，再用 `inc_ref` 推到自己的結尾。這樣每條路徑到收尾時的狀態都相同，不必在執行期比大小。Spike 的組語裡，exit 跳走前那行 `TIME #249 inc_ref` 就是這個 sync。
-- 這和 calling convention 的 function epilogue 同一個概念：函式 return 前恢復 stack pointer 和 callee-saved registers，呼叫端就不必知道函式內部走了哪條路。
+當時還要查兩套狀態的差異，以及 RB 要不要改板上掃描。執行期相位案未否決，也沒再評估；分塊與共用 readout 尾段都還沒量。Guide 要求 depth 互不相同，`RBCfg` 只驗排序，重複值怎麼處理還沒有決定。Heralded RB 是否跟進，及實板 latency、round trip 數字，也留到後續。
 
-提議的第一版限制，使用者尚未裁決：
+後來交付的是 [ADR-0083〈往後跳轉與 label 合併〉](../adr/0083-program-macros-and-timelines.md#往後跳轉與-label-合併)的 body 最外層往後跳轉；跳到最後的 label 可結束本發，外殼照常收尾。[Continue／Break 草稿](../adr/draft/control-flow-completeness.md#迴圈的-continuebreak已設計不實作)是未實作的迴圈控制，不是提早結束本發的入口。
 
-1. Exit 區塊的長度要在編譯期可知，不含 runtime 長度的 Repeat 或 runtime 結尾。這樣 sync 是一個常數 `inc_ref`。
-2. Exit 只能放在 shot body 的最外層，不能放在 Repeat 或 Branch case 裡。放在裡面時，Repeat 跨迭代的狀態與 Branch 的合併都要多處理一種「這條路已經離開」的狀態。
-3. Sync 由這個結構自動插入，作者不寫 delay。
-
-RB 的用法三條都符合：recovery 是固定的 gate，長度編譯期可知；檢查點都在 shot 最外層。
-
-## 被否決的選項與理由
-
-- **Spike 手寫的狀態儲存與還原。** 手抄三種編譯狀態，每多一種狀態兩處都要改；使用者認為危險、難讀。改為 K1 的共用狀態物件。
-- **在 builder 裡直接插 `CondJump` 與 `Label`，不讓 builder 知道。** timeline 結尾、QICK 計數、收尾、模擬器、讀取解析五處都會算錯。
-- **HW2。** 記憶體隨 depth 增長，抵消了在板上掃的好處。
-- **K2、K3。** 使用者選 K1。
-
-## 留下的問題
-
-- 共用狀態物件的介面：Branch 與 Repeat 現在各自保存哪些狀態、兩份清單的差異是否藏有 bug，調查進行中。
-- 第一版限制的三條規則，待使用者裁決。
-- RB 是否在 K1 完成後改成在板上掃 depth（HW3），還是維持主機迴圈（HW0）。HW1 沒有被否決，也沒有再評估。
-- Depth 0–200 全掃超過 4096 PMEM。可能的方向是分塊掃描，或把共用的讀取搬到 recovery 後的共用尾段，都沒有量測。
-- Guide 要求 depth 互不相同，但 `RBCfg` 只檢查排序，重複 depth 怎麼處理還沒決定。
-- `rb_heralded` 是否跟進還沒決定。
-- 實板的 tProc latency 與每次 round trip 的時間都還沒量。
-
-## 依據
-
-- Repo：討論時的 main `2b76fe05f`；spike 在 `0d871cbd5` 上執行。
-- Spike 的報告、probe 腳本、組語傾印與編譯時間量測放在本機工作檔，未入庫。本文已寫入結論與必要的數字。
-- 外部來源（2026-11-20 存取）：
-  - Møller & Schwartzbach，《Static Program Analysis》：<https://cs.au.dk/~amoeller/spa/spa.pdf>
-  - Cousot，"Calculational Design of [In]Correctness Transformational Program Logics by Abstract Interpretation"，POPL 2024：<https://arxiv.org/pdf/2310.15340>
-  - MLIR LangRef：<https://mlir.llvm.org/docs/LangRef/>；SCF dialect：<https://mlir.llvm.org/docs/Dialects/SCFDialect/>
-  - LLVM LangRef：<https://llvm.org/docs/LangRef.html>
-  - Kozen & Tseng，"The Böhm–Jacopini Theorem is False, Propositionally"：<https://cs.cornell.edu/kozen/Papers/BohmJacopini.pdf>
+原型報告、編譯量測、組語和 probe 未入庫，程式比較以 frontmatter 的 main 和 spike commit 為準。
