@@ -7,12 +7,12 @@ status: retired
 版本、RPC 等待與工作追蹤分別有自己的 owner。現行設計見下列入口。
 
 - 資源版本的提交與用途：[ADR-0088〈資源版本表〉](../0088-gui-state-owner-and-versions.md#資源版本表)。
-- RPC 逾時後的重送限制與可續等的例子，見 [ADR-0068](../0068-remote-transport.md#method-與一致性) 的〈Method 與一致性〉、〈分層與連線〉。要查哪些 handler 不在 owner thread 跑，見 [Measure RPC〈Authority and dispatch〉](../../../lib/zcu_tools/gui/app/measure/remote/README.md#authority-and-dispatch)。
+- RPC 逾時後的重送限制與可續等的例子，見 [ADR-0068〈Method 與一致性〉](../0068-remote-transport.md#method-與一致性)及[〈分層與連線〉](../0068-remote-transport.md#分層與連線)。要查哪些 handler 不在 owner thread 跑，見 [Measure RPC〈Authority and dispatch〉](../../../lib/zcu_tools/gui/app/measure/remote/README.md#authority-and-dispatch)。
 - Handle 與 lease 為何分開：[ADR-0066〈問題與決策〉](../0066-operation-lifecycle.md#問題與決策)；只想查 handle 回什麼、逾時會不會取消，見[〈取消與互動〉](../0066-operation-lifecycle.md#取消與互動)。
 
 ## 2. Operation handle（歷史設計）
 
-[Operation handle 舊模型](operation-handle.md#2-operation-handle歷史設計)保留 runner 管理選用資源的早期設計。
+[Operation handle 舊模型](operation-handle.md#2-operation-handle歷史設計)記錄早期 runner 如何分開建立 handle 與選用的排他租約。
 
 ## 舊版查找
 
