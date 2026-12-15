@@ -63,6 +63,7 @@ from zcu_tools.simulate.evolution import (
     SampledRWAProbeMemo,
     batch_populations,
 )
+from zcu_tools.simulators import _warmup_process
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.ftf.config import FTFSettings, load_ftf, parse_ftf
@@ -103,7 +104,6 @@ from zcu_tools.simulators.ftf.environment.template import (
 from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
 from zcu_tools.simulators.telemetry import RoutingTelemetry
-from zcu_tools.simulators.warmup import EnvironmentWarmup
 
 # Fixed-size digests and state counts outlive the larger byte-bounded preparations.
 _MAX_DIMENSION_RECORDS = 256
@@ -1204,7 +1204,6 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
     soccfg: QickConfig,
     acquisition: FTFAcquisitionOptions | None = None,
     workers: int = 1,
-    warmup: bool | EnvironmentWarmup = False,
     time_scale: float | None = None,
     history: routing.RoutingHistory | None = None,
     families: Collection[str] | None = None,
@@ -1225,17 +1224,11 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
     persists across acquires, using workers (default 1) as its sole parallel width.
     Worker threads live only during multi-timeline evolve; dropping the environment
     releases its in-memory routing facts. FTFSource.close explicitly clears it.
-    warmup=False starts no background work. True prepares common CPU paths, then
-    precompiles the OpenCL program for retained_levels if the device and dimension
-    are supported. No GPU item is scheduled without pyopencl or when families
-    excludes dop853. A CPU preparation failure stops the manifest before GPU work.
-    A failure after GPU detection succeeds also appears in the failed warmup
-    status. Neither failure blocks construction or prevents on-demand acquisition.
-    An explicit EnvironmentWarmup runs only the caller's items, which must not sample
-    or mutate live devices. env.wait_ready() waits before caller timing; acquire
-    also waits automatically.
-    After acquisitions drain, call env.close() to wait for startup work
-    and release numeric resources. The caller closes the device manager separately.
+    Construction starts no background work; call env.start_warmup() to opt in.
+    When families permits dop853, that call also builds the OpenCL programs for
+    retained_levels if a usable GPU is present and the dimension is supported.
+    After acquisitions drain, optional env.close() releases the backend and
+    closes the drivers without waiting for background compilation.
     time_scale overrides numerics.time_scale (default 1.0 = physical time)
     for binding rounds, including snapshot/execution time. None uses
     settings; finite nonnegative values override them. Zero disables pacing for
@@ -1304,17 +1297,6 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
         mux = readout.mux
         if mux is not None:
             routes += tuple((mux.gen_ch, adc.ro_ch) for adc in mux.adc)
-        from zcu_tools.simulators.ftf.environment.warmup import startup_warmup
-
-        preparation = (
-            startup_warmup(
-                settings.numerics.truncation.retained_levels,
-                families=families,
-            )
-            if warmup is True
-            else (warmup if isinstance(warmup, EnvironmentWarmup) else None)
-        )
-
         finish_diagnostics = (
             coordinator.telemetry is not None or settings.numerics.debug_capture
         )
@@ -1336,7 +1318,7 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
                 clock=sim_clock,
             ),
             callbacks=SimulationCallbacks(
-                wait_ready=None if preparation is None else preparation.wait_ready,
+                wait_ready=_warmup_process.wait,
                 on_begin=lambda: coordinator.begin_acquire(seed=binding.root_seed),
                 on_end=on_end,
                 on_materialize=coordinator.telemetry.write_materialize
@@ -1353,17 +1335,18 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
                 *_flux_generator_channels(settings),
             ),
         )
-        environment = SimulationEnvironment(
+        return SimulationEnvironment(
             soc,
             soccfg,
             devices,
             "FTF: independent shots, terminal shared-line readout, synchronous acquire/decimated",
-            preparation,
             _release_backend=coordinator.close,
+            _opencl_warmup_dimension=(
+                settings.numerics.truncation.retained_levels
+                if families is None or "dop853" in families
+                else None
+            ),
         )
-        if preparation is not None:
-            preparation.start()
-        return environment
     except Exception as error:
         try:
             devices.close_all_devices()

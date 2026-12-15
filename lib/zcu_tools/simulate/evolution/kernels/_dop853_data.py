@@ -3,13 +3,14 @@
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from .._envelope import sample_value
 from ..kernel import SegmentTable
 from ..secular import SecularModel
-from ._dop853_intervals import Interval, playback_time
+from ._dop853_intervals import INTERVAL_TYPE, Interval, playback_time
 from ._secular import secular_bath_ode
 
 
@@ -82,6 +83,74 @@ class Context(NamedTuple):
     row: int
     model: int
     interval: Interval
+
+
+_MODEL_SCALARS = types.Array(types.float64, 2, "C", readonly=True)
+_MODEL_RATES = types.Array(types.float64, 3, "C", readonly=True)
+_MODEL_MATRICES = types.Array(types.complex128, 3, "C", readonly=True)
+_MODEL_DRIVES = types.Array(types.complex128, 4, "C", readonly=True)
+_MODEL_INDICES = types.Array(types.int64, 1, "C", readonly=True)
+MODELS_TYPE = types.NamedTuple(
+    (
+        _MODEL_SCALARS,  # energies
+        _MODEL_RATES,  # rates
+        _MODEL_RATES,  # decay
+        _MODEL_DRIVES,  # x
+        _MODEL_DRIVES,  # y
+        _MODEL_MATRICES,  # basis
+        _MODEL_INDICES,  # ports
+        _MODEL_INDICES,  # jump_offsets
+        _MODEL_MATRICES,  # jumps
+        _MODEL_MATRICES,  # jumps_adjoint
+        _MODEL_MATRICES,  # loss
+        _MODEL_INDICES,  # transfer_offsets
+        _MODEL_INDICES,  # transfer_target
+        _MODEL_INDICES,  # transfer_source
+        types.Array(types.complex128, 1, "C", readonly=True),  # transfer_coefficient
+    ),
+    Models,
+)
+
+
+def _segments_type(*, readonly_samples: bool):
+    readonly_ints = types.Array(types.int64, 1, "C", readonly=True)
+    readonly_times = types.Array(types.float64, 1, "C", readonly=True)
+    readonly_slots = types.Array(types.int64, 2, "C", readonly=True)
+    readonly_tone_values = types.Array(types.float64, 2, "C", readonly=True)
+    sample_indices = types.Array(types.int64, 1, "C", readonly=readonly_samples)
+    sample_times = types.Array(types.float64, 1, "C", readonly=readonly_samples)
+    sample_values = types.Array(types.complex128, 1, "C", readonly=readonly_samples)
+    return types.NamedTuple(
+        (
+            readonly_ints,  # timeline
+            readonly_times,  # start
+            readonly_times,  # duration
+            readonly_ints,  # tones
+            readonly_slots,  # port
+            readonly_tone_values,  # frequency
+            readonly_tone_values,  # gain
+            readonly_tone_values,  # theta
+            readonly_slots,  # envelope
+            readonly_tone_values,  # offset
+            sample_indices,  # sample_offsets
+            sample_times,  # sample_time
+            sample_values,  # samples
+            sample_indices,  # flux_offsets
+            sample_times,  # flux_time
+        ),
+        Segments,
+    )
+
+
+# WorkPlan freezes packed segments; period-table tails pack without a WorkPlan.
+SEGMENTS_TYPE = _segments_type(readonly_samples=True)
+TAIL_SEGMENTS_TYPE = _segments_type(readonly_samples=False)
+DRIVE_CONTEXT_TYPE = types.NamedTuple(
+    (MODELS_TYPE, SEGMENTS_TYPE, types.int64, types.int64, INTERVAL_TYPE), Context
+)
+TAIL_DRIVE_CONTEXT_TYPE = types.NamedTuple(
+    (MODELS_TYPE, TAIL_SEGMENTS_TYPE, types.int64, types.int64, INTERVAL_TYPE), Context
+)
 
 
 def pack_models(
@@ -194,7 +263,7 @@ def pack_segments(table: SegmentTable, *, include_flux: bool = False) -> Segment
     )
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(float64, DRIVE_CONTEXT_TYPE)", nogil=True)
 def hamiltonian(time, context):
     """Return H0 plus drives in row eigenbasis at interval-local time in ns."""
     size = context.models.energies.shape[1]
@@ -203,7 +272,11 @@ def hamiltonian(time, context):
     return h
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(float64, DRIVE_CONTEXT_TYPE, int64)",
+    "(float64, TAIL_DRIVE_CONTEXT_TYPE, int64)",
+    nogil=True,
+)
 def drive_amplitude(time, context, tone):
     """Evaluate a tone at interval-local ns without restarting its carrier."""
     segments, row, interval = context.segments, context.row, context.interval
@@ -224,7 +297,11 @@ def drive_amplitude(time, context, tone):
     return segments.gain[row, tone] * amplitude * np.exp(1j * phase)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(float64, DRIVE_CONTEXT_TYPE, complex128[:, ::1])",
+    "(float64, TAIL_DRIVE_CONTEXT_TYPE, complex128[:, ::1])",
+    nogil=True,
+)
 def fill_hamiltonian(time: float, context: Context, h: NDArray[np.complex128]) -> None:
     """Overwrite row-owned H with H0 plus drives in the secular eigenbasis.
 
