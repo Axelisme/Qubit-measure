@@ -83,6 +83,46 @@ evolution time, excluding program compilation and ADC sampling. The
 family errors and timings. The acquisition comparisons above remain historical
 observations, not the current benchmark procedure.
 
+### Colab 首次 Run 編譯驗收
+
+2026-12-15 在同一台 Colab CPU High-RAM 主機量測
+`3dfdfff2fa373195125e6c958c3eeefd5e064a6e`。主機為 AMD EPYC 7B12、8 vCPU、約 51 GiB RAM，
+使用 Linux x86-64、Python 3.13.11、Numba 0.65.1、llvmlite 0.47.0、NumPy 2.4.6、
+SciPy 1.17.1、QICK 0.2.436 和 PyQt6 6.11.0。只量 CPU，未量 OpenCL，也未連硬體。
+
+[背景編譯](../simulators/README.md#background-compilation)從空快取到 `ready` 用 **317.72 s**，
+在新進程用冷快取暖機產物的複本到 `ready` 用 **8.66 s**。兩次都只計 `env.start_warmup()` 到
+`env.wait_warmup()`，不含環境組裝或第一次 Run。熱快取的 399 個檔案雜湊和修改時間都不變。
+這是四個環境共用的 CPU 編譯工作，不是四組啟動時間。是否縮短冷快取等待，由使用者決定。
+
+每列用新 Python 進程，獨立複製同一份只由空快取暖機寫出的 Numba 和模擬器快取。
+每列透過 headless Controller 只派送一次 Run，確認完成事件。23 列共完成 27 次 acquire。
+FTF 使用 [curated 場景清單](../../../tools/data/experiment_wall_time/case-inputs.json)和 1 個 worker。
+其餘環境用 7 個 worker、合成工作點與 scalar Form。掃描用 8 reps、1 round 和 5 點，six onetone 用
+15 點；`singleshot/ge` 每個 cloud 取 16 shots。四個環境都用 `time_scale=0`。
+從 Run 進程首次匯入 repo 模組前開始，數該進程的全部 `numba:compile` 開始事件，含原生 `@njit`，
+不只數 WARNING。背景編譯子進程的事件不算入 Run。
+
+| 模擬環境 | 首次 Run 場景 | 完成列 | Numba 編譯事件 |
+| --- | --- | ---: | ---: |
+| FTF | onetone、twotone、Rabi、T1、T2 echo、`singleshot/ge`、`readout_chain_t1`、`two_qubit/chevron` | 8/8 | 每列 0 |
+| single | onetone、twotone、Rabi、T1、`singleshot/ge` | 5/5 | 每列 0 |
+| integer | onetone、twotone、Rabi、T1、`singleshot/ge` | 5/5 | 每列 0 |
+| six | `onetone/range_find`、twotone、Rabi、T1、`singleshot/ge` | 5/5 | 每列 0 |
+
+先前的 `ced5e116c4` 在 FTF Rabi、T1、T2 echo 和 chevron 每列有 3 個事件。
+補上 `sample_values` 的可寫、連續一維時間向量簽名後，這四列不再編譯插值函式與它的兩個陣列配置函式。
+
+直接編譯確認型別可以產生機器碼。Acquire telemetry 確認選用的演化 family，沒有記下每次呼叫的簽名。
+
+| 預編譯目標 | 直接編譯證據 | Colab Run 觀察 |
+| --- | --- | --- |
+| ADC／FTF 腔場 | 23 組成功，含 `_draw_flat_integrals` 的 2-grid 簽名。 | `readout_chain_t1` 完成 31 點、10 rounds；未分辨是否走到 2-grid 簽名。 |
+| DOP853／共用 | 60 組成功，含 5 組 lab tail、內聯 `_add_interaction_transfer` 和未找到產品呼叫端的 `hamiltonian`。 | Chevron 選用 CPU `dop853`；未分辨是否走到 lab tail 或該內聯 helper。 |
+| RWA／gate | 60 組成功，含 `_single_unitaries` 四段的兩種 edge layout，以及 C-order 空 edge 的 3 組。 | 選用 `single_tone_rwa` 與 `single_tone_gate`；未分辨四段或空 edge 簽名。 |
+| Floquet 週期 | 54 組成功；`_advance_power` 的 `literal(1)` 只是編譯特化。 | FTF twotone 選用 `floquet_period`；未分辨長週期 power 分支。 |
+| Dyson／Floquet K0 | 33 組成功，先前的冷測也觀察到全部 33 組編譯事件。 | `dyson` 只有拒絕紀錄，未見兩音 `floquet` 成為選用 family；未分辨個別 helper 是否執行。 |
+
 ## Numba machine-code cache
 
 Importing `value2flux` or `flux2value` from `zcu_tools.simulate` requires only
