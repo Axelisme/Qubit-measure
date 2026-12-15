@@ -134,7 +134,7 @@ reasons stay in the summary even if their paths have the same name. A reason app
 at its visible field or in the form summary, not both. The summary shows the
 first error without a visible match, including folded and unpicked fields,
 whole-form errors and native paths not mapped to the Form. Run counts current
-editor errors and points back to the form, following ADR-0065.
+editor errors and points back to the form, following ADR-0079.
 
 A refused edit that restores the accepted setting reports the reason and
 unchanged configuration in the bottom status bar. It does not require

@@ -1,11 +1,17 @@
 ---
-status: draft
+status: accepted
 ---
 
 # 0089 — Inspect 編輯如何提交工作文件
 
-正文由票 06 完成。
-
 ## Library 與 Inspect
 
+Inspect 編輯完成就提交工作文件。使用者 2026-10-25 裁定以隱式提交配合 write-through，因此沒有 Apply 或 undo。無效或尚未完成的輸入不寫；寫入被拒時保留草稿和理由。同一目標的來源通知不丟草稿或改它的 revision；換條目、point、目的地或關閉會丟棄未提交的輸入，不問要不要保存。隱式提交也要核對載入時的 revision；碰到檔案衝突時，保留或明確 Reload 的選擇依 [ADR-0081](0081-point-data-disk-sync.md) 的 revision 規則。這只約束 Inspect；共用 Form 的 writeback 仍由 [ADR-0008](0008-cfg-editor-session.md) 的 Apply 邊界決定何時提交。
+
+Modules 編輯持久 ModuleSpec／WaveformSpec，用開啟時的來源求值，保留 child library keys，不先轉成 runtime cfg。Library entry owner 持有全部 Spec，包含生成 Form 不呈現的 metadata；Inspect 可另外編輯它，Measure 表單不顯示。使用者 2026-12-05 裁定 [GUI 與 agent 各用自己的入口編輯同一份 Spec](../discussions/2026-12-05-module-metadata.md)；欄位在 GUI 中不可見，不表示不能由檔案入口編輯。Agent 的改檔與 reload 規則見 [ADR-0075](0075-agent-interface-layers.md)〈Agent 編輯規則〉。操作觸發、Metadata 彈窗及建立條目時的範本選擇見 [session README〈Inspect 的編輯與範本〉](../../lib/zcu_tools/gui/session/README.md#inspect-的編輯與範本)。
+
 ## 共用 Inspect 與來源
+
+Session 提供 Inspect，宿主注入來源與寫入能力，不從 app 名稱推測可操作範圍。Parameters、Modules、Aliases 可選 Global；有作用中的 point 時也可選該 point。選 Global 不切換作用中的 point，也不更新既有 Form 或 Run 的固定來源。Parameters 編輯元件事實；Aliases 編輯工作焦點。使用者 2026-10-23 裁定 alias 表可存有序的 participants 名稱；依領域轉成 tone 索引是表單作者的工作，Inspect 不解讀 mux。表的語法見 [entry README〈Global 與 point alias 表〉](../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)；[ADR-0081](0081-point-data-disk-sync.md)定義寫入範圍與檔案同步。
+
+`gui.session.library_entry.LibraryEntryForm` 用固定 capture 準備持久 Spec，回傳一筆包含名稱和 Spec 的結構變更。Inspect 將變更和原目的地交給 `gui.session.services.context.ContextService` 提交。ContextService 不接表單輸入，也不用宿主提供轉換 callback。改名不連帶改寫引用；檔案保存成功後才發布新的已安裝內容。檔案版本衝突及重讀依 [ADR-0081](0081-point-data-disk-sync.md) 的磁碟權威規則。Run 期間或遠端持有控制權時，Measure 的本機 Inspect 禁止編輯，仍可唯讀查看；控制權的來源見 [ADR-0070](0070-control-identity.md)〈RPC 與 GUI 寫入〉。

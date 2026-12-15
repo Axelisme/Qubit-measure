@@ -35,7 +35,7 @@ Library 當時有兩條寫入路：走檔案再 reload，或走專用 RPC。`con
 
 第一版提案保留各組 RPC，只統一 `{path, value}`、`{path, select}`、`{path, command}`。Library 與寫回 module 用不帶包裝層的 Spec 路徑，草稿用 logical 路徑。使用者起初同意整理 library、寫回與 workflow，後來也納入 tab 讀取和路徑語法，原想五項同批。接著使用者改問能否減少工具。保留 RPC 即使統一路徑，也要維護另一條持久寫入路；草稿也寫成檔案則要新增壽命、revision 和人與 agent 的衝突處理。草稿寫入很少，recipe overrides 仍需要編輯格式；維持三組草稿介面也沒解決重複。使用者選持久文件只走檔案、草稿共用少量通用工具；持久文件與路徑小而獨立，先交付；較大的草稿工具另批接手。
 
-這使 `context.set_parameter`、`context.aliases_set`、`context.ml_edit` 得以移除。沒有讓 `ml_create_from_role` 繼續寫入，否則 library 仍有第二個入口。這延續 [ADR-0081〈Agent 直接讀寫檔案〉](../adr/0081-point-data-disk-sync.md#agent-直接讀寫檔案)的 2026-10-23 方向；連結說明現行檔案與 reload 契約，並不列那次仍保留的 RPC 寫入方法。也保留 [ADR-0065〈Library 與 Inspect〉](../adr/0065-cfg-editing.md#library-與-inspect)的分工：GUI 用生成表單，agent 走自己的入口，兩者改同一份 Spec。
+這使 `context.set_parameter`、`context.aliases_set`、`context.ml_edit` 得以移除。沒有讓 `ml_create_from_role` 繼續寫入，否則 library 仍有第二個入口。這延續 [ADR-0081〈Agent 直接讀寫檔案〉](../adr/0081-point-data-disk-sync.md#agent-直接讀寫檔案)的 2026-10-23 方向；連結說明現行檔案與 reload 契約，並不列那次仍保留的 RPC 寫入方法。也保留 [ADR-0089〈Library 與 Inspect〉](../adr/0089-inspect-document-commit.md#library-與-inspect)的分工：GUI 用生成表單，agent 走自己的入口，兩者改同一份 Spec。
 
 當天推翻了早先對「只用檔案改 metadata」的否決，見 [module metadata 討論的後記](2026-12-05-module-metadata.md#後記)：原理由仍成立，能否編輯不該取決於 GUI 有沒有畫出欄位；現在所有欄位一律走檔案，因此為 `ml_edit` 加的 metadata 路徑程式也隨它移除。這也沿用 [ADR-0075〈不遷就 GUI 的操作方式〉](../adr/0075-agent-interface-layers.md#不遷就-gui-的操作方式)與[〈先做簡單設計再按需加法〉](../adr/0075-agent-interface-layers.md#先做簡單設計再按需加法)的取捨。
 

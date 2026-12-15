@@ -60,7 +60,7 @@ data = repository.load("my_pulse")
 `publish_batch` 不覆寫。Time、I、Q 逐值相同時回 `existing`，保留原 bytes 與 recipe；缺席的 Q 與全零 Q 等價。
 同 key 樣本不同時，`publish_batch` 在回傳 iterator 前拋 `ArbWaveformError`，不寫任何資產檔。
 新檔先寫同目錄的暫存檔，再原子建立目的檔名。若檔名在檢查後被占用，發布失敗且不覆寫。
-I/O 失敗時保留已發布的前綴，不重試或 rollback，見 [ADR-0008](../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
+I/O 失敗時保留已發布的前綴，不重試或 rollback，見 [ADR-0008〈Writeback proposal 與提交〉](../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 
 Formula 寫入方法 `create_from_formula`／`update_formula` 完成寫入後返回 `None`。
 需要 metadata 時，caller 另呼叫 `inspect`；讀取失敗時已完成的寫入仍保留。
@@ -78,6 +78,10 @@ Formula 寫入方法 `create_from_formula`／`update_formula` 完成寫入後返
 - `ArbWaveform`（`program/v2/modules/waveform.py`）在建立波形時 lazy load asset，以完整 asset 時間軸（`time[-1]`）作為播放長度，依 generator 的 sample rate 用 `np.interp` 重採樣 I/Q；不截斷、不重設時間軸。
 
 **Preview helper**：`prepare_preview_series(data, normalize: bool) -> ArbWaveformPreview` 是純 numpy domain 函式，統一計算 peak-normalize（可選）+ I/Q/Abs 三條 series。GUI dialog 與 agent PNG service 共用此 helper，而非各自重寫 normalization 算式。
+
+## 資產引用與提交
+
+Library／module 的 arb 資產引用只當字串讀寫，不檢查 key 語法或資產是否存在。等到使用端解析波形讀取長度或樣本時，資產 owner 才檢查 key 並回報缺檔。實際發布資產仍驗證 key，見上方 `publish_batch`；[ADR-0008〈Arb 引用只在解析波形時檢查〉](../../../docs/adr/0008-cfg-editor-session.md#arb-引用只在解析波形時檢查)說明 Apply 為何不先檢查引用。
 
 ## FAST-DRAG 公式資產
 

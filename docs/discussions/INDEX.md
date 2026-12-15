@@ -160,17 +160,17 @@
 - 2026-10-16 [FTF 模擬加速：統計抽樣、分段分派與快取](2026-10-16-ftf-simulation-speedup.md)：演化與讀出。每點演化後統計抽樣，改用 runtime 分段分派和快取；同日用波次取代 ready queue。
 - 2026-10-17 [FTF 的 Dyson 分類成本與事後檢查](2026-10-17-ftf-dyson-guard-and-classification.md)：數值驗收。分類只做輕量判斷，apply 後偏差只記錄不重算；隔日由解析 B2 接替原分類提案。
 - 2026-10-18 [Dyson 的解析分類、輸入共用與 sparse scan](2026-10-18-dyson-input-reuse.md)：選路與成本。B2 與 post-check 分工，共用前綴輸入；R37 的 sparse scan 未達整次 acquire 的速度目標而未採用。
-- 2026-10-18 [Constant-tone period builders 的演進](2026-10-18-constant-period-builders.md)：比較 CF4、Padé7、Sambe 與 gain anchors，保留 carrier continuation 零命中及 RSS 超標的否決紀錄。
-- 2026-10-18 [Shaped periods、gate preparation 與 carrier reuse](2026-10-18-shaped-period-and-gates.md)：採 build-once handoff、phase-adaptive gates 與 narrow carrier interpolation，wide scan 保留 exact bypass。
-- 2026-10-18 [Two-tone Floquet 的 frame、sidebands 與成本交叉](2026-10-18-two-tone-floquet.md)：保留 divisor 修正、P residual 失敗與未認證假設，短段 throughput 改走 direct。
-- 2026-10-18 [Direct integration 的 RHS、step controls 與 interaction picture](2026-10-18-direct-integration.md)：採 Hermitian RHS、sample-spacing ceiling 與 row-independent IP，撤掉依賴 partition 的 gain grouping。
-- 2026-10-18 [Readout 的 guarded discrete sums](2026-10-18-readout-discrete-sums.md)：Flat integrated readout 直接求 ADC 樣本和，unsupported contents 保留 field fallback。
-- 2026-10-18 [Planner 的 evidence admission 與固定成本](2026-10-18-planner-evidence-and-overhead.md)：Accuracy 通過但 144 組比較有 100 組較慢，未取得 performance admission。
-- 2026-10-21 [CKP reduced closure 研究：精度過但成本 42 倍](2026-10-21-ckp-reduced-closure-study.md)：Displaced-Fock N2 精度過但成本為半古典的 41.9 倍，否決 Gaussian 並轉向 joint Fock 性能研究。
-- 2026-10-21 [Joint Fock CKP 性能研究：保守 RK4 加 N+1 cutoff 外推 129 s](2026-10-21-joint-fock-performance-study.md)：兩能階保守版外推 129 s，16 能階成本不可行，改評估動態 [0,2] 與四階診斷。
-- 2026-10-28 [FTF 固定 DC flux ramp 的截斷與成本界限](2026-10-28-ftf-fixed-dc-flux-benchmark.md)：M16 僅為最大成功尺寸，M24／M32 reference 失敗，不能認證大幅 excursion 或 reset fidelity。
-- 2026-10-29 [Module 改 QICK Macro 與模擬 frontend 改讀 macro](2026-10-29-module-to-macro.md)：記錄 Module 改 macro 與具名 timeline 的原型比較及六次後記，現行決策見 [ADR-0083](../adr/0083-program-macros-and-timelines.md)。
-- 2026-11-14 [t6 的 direct 加速策略與職責歸屬](2026-11-14-t6-direct-strategy.md)：加速策略與職責歸屬。`t6` 依完整 acquire 的 key 列數在 channel 與 H0 旋轉座標 direct 積分間選擇，direct 容差跟 budget，定價與選擇歸 dispatch helper。
+- 2026-10-18 [常數 tone 的週期準備](2026-10-18-constant-period-builders.md)：改良 CF4 建表、採 Padé7 和 gain anchors，按 key 比較成本，在 Sambe 與 CF4 間選路；L7strong 的相鄰載頻延拓試了 1103 次都沒通過檢查，未採用。
+- 2026-10-18 [Shaped Sambe 的建表重用與舊 gate cache](2026-10-18-shaped-period-and-gates.md)：Shaped Sambe 沿用數值檢查算出的資料，只有符合窄頻條件的載頻群組才插值；後來移除的 `gate_cache` 曾用獨立探針選相位格點。
+- 2026-10-18 [雙 tone Floquet 的側帶與選路](2026-10-18-two-tone-floquet.md)：長段在原檢查拒絕後才試保留近共振側帶，證書只界定有限 Fourier 模型內省略側帶的誤差上界；在受測短段的配對計時中，DOP853 比 Floquet 快，選路改用 direct。
+- 2026-10-18 [Direct 積分的 RHS、步長與旋轉座標](2026-10-18-direct-integration.md)：利用 Hermitian 對稱性少算一次矩陣乘法，按作用中包絡的樣本間距限步，合條件的單 tone 列各自在旋轉座標積分；正式版未採用受 worker 切法影響的 gain grouping。
+- 2026-10-18 [Flat readout 直接求 ADC 樣本和](2026-10-18-readout-discrete-sums.md)：判定快路徑與回退時，各份讀出內容分開處理；快路徑用指數等比級數加總原 ADC 樣本，要求 trace 的讀出走場解。
+- 2026-10-18 [Constant planner 的完整 Engine 呼叫驗收](2026-10-18-planner-evidence-and-overhead.md)：精度過關，沒有候選設定通過整次呼叫的效能門檻；後來移除 planner 與 checked replay。
+- 2026-10-21 [CKP 條件相位校準的約化腔模型](2026-10-21-ckp-reduced-closure-study.md)：Displaced-Fock 把總激發數截到 2，通過六點精度，但全圖耗時外推超過目標；使用者改選 joint Fock 性能研究。
+- 2026-10-21 [Joint Fock CKP 的兩能階保守版](2026-10-21-joint-fock-performance-study.md)：使用者選固定 1 ns RK4 做原型，在自適應的總激發數上限多留一階；局部精度合格，完整腔中心未驗，全圖耗時只有外推。
+- 2026-10-28 [FTF 磁通重置的固定 DC 投影測試](2026-10-28-ftf-fixed-dc-flux-benchmark.md)：保留 8 態與 16 態在共同投影下結果仍有差異。首個 24 態案例和唯一 32 態參考都撞上相位與 gauge 求積上限，其餘五個 24 態案例未跑，未認證 reset fidelity。
+- 2026-10-29 [從 Module 時間計算到 QICK macro 與具名 timeline](2026-10-29-module-to-macro.md)：原型後讓 module 只提供宣告；建構時每次 `emit` 各建 macro，timeline 與參考時間分開。另見[現行 macro 與 timeline 規則（ADR-0083）](../adr/0083-program-macros-and-timelines.md)。
+- 2026-11-14 [常數單 tone 的 t6 保底曾盤點整批、逐 key 選路](2026-11-14-t6-direct-strategy.md)：翌日覆核[t6 改為只走 direct，移除 channel 與成本估價](2026-11-15-t6-channel-removal.md)，仍按誤差預算設容差。
 
 ## Program 與 timeline 編譯
 
@@ -219,7 +219,7 @@
 ## Cfg 與表單
 
 - 2026-10-13 [Measure 表單重設計：從 builder 重抄到 core cfg 推導](2026-10-13-measure-form-redesign.md)：表單形狀從 core cfg 推導，說明與初值各有 owner，決策見 [ADR-0073](../adr/0073-measure-form-derivation.md)。
-- 2026-10-13 [表單選項的分層：生成器給選項，widget 照清單畫](2026-10-13-form-options-layering.md)：生成器給選項而 widget 只呈現，現行分工見 [ADR-0065](../adr/0065-cfg-editing.md) 與 [ADR-0073](../adr/0073-measure-form-derivation.md)。
+- 2026-10-13 [表單選項的分層：生成器給選項，widget 照清單畫](2026-10-13-form-options-layering.md)：生成器給選項而 widget 只呈現，現行分工見 [ADR-0079](../adr/0079-form-field-transitions.md#模組分工與可執行依賴規則) 與 [ADR-0073](../adr/0073-measure-form-derivation.md)。
 - 2026-10-17 [Measure Form 的校準初值與 sweep 模式切換](2026-10-17-measure-form-initial-values-and-sweep-mode.md)：校準初值在開 Form 時算成數字，缺值、無效值與故障分流，決策見 [ADR-0073](../adr/0073-measure-form-derivation.md)。
 - 2026-10-29 [Singleshot 分類參數放進 readout cfg](2026-10-29-readout-classifier.md)：Classifier 隨 readout cfg 保存，作者明確傳入 acquisition，決策見 [ADR-0074](../adr/0074-flat-readout-module.md)。
 - 2026-11-20 [v2 實驗命名與顯示：先對齊 two_qubit 的圖](2026-11-20-experiment-naming-and-display.md)：命名取捨。全 v2 共用分類，先定使用者看得到的名字；第一批只對齊 two_qubit 的圖與 guide 首標，不改 key、tag 或 cfg。
