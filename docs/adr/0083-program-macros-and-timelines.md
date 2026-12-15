@@ -13,7 +13,7 @@ date: 2026-10-29
 
 手寫 `declare`／`emit` 與 resource collision 見 [Program 的原生寫法](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)，設定覆寫見 [module 的 constructor overrides](../../lib/zcu_tools/program/v2/modules/README.md#constructor-overrides)。實驗全面使用 Timeline Program，不保留舊 modular program 或用 control module 表示控制流。
 
-**依據。** 使用者 2026-10-29 裁定分開宣告和發射，見[作者入口的取捨](../discussions/2026-10-29-module-to-macro.md#module-身分與作者入口)。使用者 2026-10-30 裁定 Program 持有宣告結果、數值覆寫用建構子，2026-10-31 裁定 generator 與 ADC 的重複宣告沿用原生 QICK，不另做一致性檢查。Route 保護與 register 的局部檢查是 10-31 designer 代裁，使用者未覆核。使用者 2026-11-01 裁定全面使用 Timeline Program，見[接替裁定](../discussions/2026-10-29-module-to-macro.md#接替裁定與依據)。早期寫法不代表現行規則。
+**依據。** 使用者 2026-10-29 裁定分開宣告和發射，見[作者入口的取捨](../discussions/2026-10-29-module-to-macro.md#module-身分與作者入口)。使用者 2026-10-30 裁定 Program 持有宣告結果、數值覆寫用建構子，2026-10-31 裁定 generator 與 ADC 的重複宣告沿用原生 QICK，不另做一致性檢查。其餘 module owner 細節是 designer 代裁；route 保護與 register 的局部檢查是 10-31 代裁，使用者未覆核。使用者 2026-11-01 裁定全面使用 Timeline Program，見[接替裁定](../discussions/2026-10-29-module-to-macro.md#接替裁定與依據)。早期寫法不代表現行規則。
 
 ## Builder 與 Schedule 的職責
 
@@ -45,7 +45,7 @@ date: 2026-10-29
 
 Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視窗留在實體 ADC 的結尾，供同 ADC 重疊檢查和 shot 收尾使用。這讓下一個 pulse 不必為了等待上一個 ADC 視窗而延後。換一條 timeline 也不能略過實體重疊檢查。[具名 API 與原生操作的差別](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)記具體放置規則與例外；[readout 設定](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration)及 [`TwoPulseReset.lower` 與 `BathReset.lower`](../../lib/zcu_tools/program/v2/modules/reset.py)說明 module 發射中實際結尾和 nominal 時長的差別。
 
-**依據。** 使用者 2026-10-29 選擇只存結尾、不綁 reference，見[時間模型比較](../discussions/2026-10-29-module-to-macro.md#timeline-模型不綁定參考時間只存結尾)。使用者 2026-10-30 至 10-31 裁定預設名 scope 和 timed API，2026-11-01 裁定 ADC 視窗不併回作者 timeline，2026-11-21 確認[讀出鏈間隔也遵守這項分工](../discussions/2026-11-21-chain-readout-spacing.md)。
+**依據。** 使用者 2026-10-29 選擇只存結尾、不綁 reference，見[時間模型比較](../discussions/2026-10-29-module-to-macro.md#timeline-模型不綁定參考時間只存結尾)。使用者 2026-10-30 至 10-31 裁定預設名 scope 和 timed API，2026-11-01 裁定 ADC 視窗不併回作者 timeline，2026-11-21 確認[讀出鏈間隔也遵守這項分工](../discussions/2026-11-21-chain-readout-spacing.md)。Timeline owner 與 lowering 細節是 2026-11-01 designer 代裁，使用者未覆核。
 
 ## Runtime end 與範圍證明
 
@@ -53,7 +53,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 編譯器不默認配置 DMEM 存時間，也不把整個 sweep 建成逐點網格。作者顯式使用的表與 IR 的跳轉位址表不受此限。[Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)記 cycle、每次操作的取整與定點誤差。共用的證明模型和 s14 接線由 [Program 的時間證明](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明。
 
-**依據。** 使用者 2026-10-31 裁定 hint 可選、每個操作各自量化、DMEM 應由作者明示使用（接受 IR 跳轉位址表），並要求通用的 s14 接線，見[範圍與 s14 的取捨](../discussions/2026-10-31-timeline-variable-model.md)。實體 channel 記帳是 designer 2026-10-31 代裁。允許未知上界及保留已知來源，是 designer 2026-11-01 為實作選擇的做法，不是使用者裁定。使用者 2026-11-18 過目後仍定位為建議；可選 hint 則是前面的使用者裁定。`LoadValue` 的同圈定義、signed32 檢查及 lowering 的其他 11-01 代裁細節未經使用者覆核。
+**依據。** 使用者 2026-10-31 裁定 hint 可選、每個操作各自量化、DMEM 應由作者明示使用（接受 IR 跳轉位址表），並要求通用的 s14 接線，見[範圍與 s14 的取捨](../discussions/2026-10-31-timeline-variable-model.md)。使用者同日裁定定點換算在 500 µs 內不能早於物理結尾，最多晚 1 µs，並選擇 k=8。2026-11-01 確認相對容差；精確有理數時間模型留待評估。量化與容差公式見 [Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)。實體 channel 記帳是 designer 2026-10-31 代裁。允許未知上界及保留已知來源，是 designer 2026-11-01 為實作選擇的做法，不是使用者裁定。使用者 2026-11-18 過目後仍定位為建議；可選 hint 則是前面的使用者裁定。`LoadValue` 的同圈定義、signed32 檢查及 lowering 的其他 11-01 代裁細節未經使用者覆核。
 
 ## 收尾 WAIT 與 slack 護欄
 
@@ -79,7 +79,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 ### 量測能力不抵可讀性成本時不加分支
 
-**規則。** 新增的量測範圍不足以抵掉第二條編譯或取數路徑的閱讀成本時，保留一條路徑，超容量就報錯。Two-qubit RB 的 plain 和 heralded 版因此都在板上掃 depth，每個 seed、arm 編一支 Program，取數前全部編完。各深度沿自己的 recovery 路徑同步後共用讀取。若減少取點還放不下實際需要的深度，且增加量測範圍的收益足以維護另一條路徑，再評估分塊。
+**規則。** 新增的量測範圍不足以抵掉第二條編譯或取數路徑的閱讀成本時，保留一條路徑，超容量就報錯。Two-qubit RB 的 plain 和 heralded 版都在板上掃 depth，每個 seed、arm 編一支 Program，取數前全部編完。各深度沿自己的 recovery 路徑同步後共用讀取。若減少取點還放不下實際需要的深度，且增加量測範圍的收益足以維護另一條路徑，再評估分塊。
 
 **依據。** 使用者 2026-11-20 裁定分塊的容量收益不足以抵消可讀性成本，見[板上 RB 比較](../discussions/2026-11-20-rb-depth-program.md)。
 
@@ -115,7 +115,7 @@ SoC 只把當輪必要 raw 的取消查詢借給生產者，已完成輪的 gett
 
 ## IR analysis 與驗收責任
 
-**規則。** `program.v2.ir` 以編譯結果做唯讀時序分析。Program 公開連結後的 `timing_layout`，只標 body 邊界與 loop 座標，不代替指令定義的控制流。分析不從 module 的 nominal duration 或私有 macro 猜時序，也不是 WAIT 證明或硬體延遲的 oracle。驗收以獨立算出的預期事件及 body、shot 結尾為準，不追求舊指令排法或逐位相同。
+**規則。** `program.v2.ir` 以編譯結果做唯讀時序分析。Program 公開連結後的 `timing_layout`，只標 body 邊界與 loop 座標，不代替指令定義的控制流。分析不從 module 的 nominal duration 或私有 macro 猜時序，也不是 WAIT 證明或硬體延遲的 oracle。驗收以獨立算出的預期事件及 body、shot 結尾為準，不以指令數、舊指令排法或逐位相同判定正確性。
 
 [IR analysis 契約](../../lib/zcu_tools/program/v2/ir/README.md#compiled-timing-analysis)記時基、輸入與不支援的指令；[Compiled timing 驗收](../../lib/zcu_tools/program/v2/modules/README.md#compiled-timing-驗收)說明如何獨立檢查時序。
 
