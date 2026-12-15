@@ -28,7 +28,7 @@ basis:
 
 ## 為什麼移除而不是換地方傳
 
-把 charge 角色放進 metadata 或 pulse tag，可移除 acquire 參數，卻要讓 Program IR 保存穩定的角色，再由 builder 和環境讀回。只猜 pulse 名稱也不可靠。Binding 外掛 hook 可以移除一般 acquire 的參數，但 lab 仍要組專用設定，環境仍要處理。Metadata 和 hook 都把只供一次檢查的工作分給更多模組。保留現狀則讓模擬細節留在共用估時和取數介面。
+把 charge 角色放進 metadata 或 pulse tag，可移除 acquire 參數，卻要讓 Program IR 保存穩定的角色，再由 builder 和環境讀回。只猜 pulse 名稱也不可靠。Binding 外掛 hook 可以移除一般 acquire 的參數，但 lab 仍要組專用設定，環境仍要處理。Metadata 要擴大跨層契約；hook 只搬動專用設定的入口，不能消除這份設定。保留現狀則讓模擬細節留在共用估時和取數介面。
 
 代裁選擇從 STIRAP 到 Program acquire、mixin、compiled builder 都刪掉專用參數，request 也移除該欄位。Single-fluxonium 不再替作者判斷線路類型，FTF 和 Six 不再因不支援這項檢查而拒絕；STIRAP 在 FTF 上可以照算，但不保證作者的接線正確。這遵循 [ADR-0078〈模擬器不替使用者擋實驗參數〉](../adr/0078-evolution-module-boundary.md#模擬器不替使用者擋實驗參數)的取捨：合法輸入照算，已知的近似可以警告。[Raw ADC 頻率字的拒收紀錄](2026-11-21-raw-adc-word-reject.md)處理的是另一種情況：raw word 缺少決定物理頻率的資訊，而不是少了一次檢查。
 

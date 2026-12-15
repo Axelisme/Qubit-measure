@@ -27,7 +27,7 @@ QICK preprocess 按原始碼計 trigger，會加總所有 Branch case，卻只�
 
 ## 考慮過的選項
 
-如果只比整發總數，可以允許同一 selector 的兩個 Branch 互補，第一個在 case 0 讀、第二個在 case 1 讀。這要追蹤 selector 相關性，列舉可行路徑；加入跳轉後路徑會更多，也不能用後續補讀滿足 label 入邊的檢查。當時沒有 `zcu_lab` 實驗採用互補寫法。掃描找到兩個需改寫的測試：`test_correlated_branches_keep_one_selector_choice_for_the_whole_path` 測互補 case；`test_unknown_branch_local_adc_tail_closes_at_runtime_with_constant_shell_wait` 只在 case 0 讀 ADC。後者只有 case 0 觸發。
+如果只比整發總數，可以允許同一 selector 的兩個 Branch 互補，第一個在 case 0 讀、第二個在 case 1 讀。這要追蹤 selector 相關性，列舉可行路徑；加入跳轉後路徑數會乘開，也不能用後續補讀滿足 label 入邊的檢查。當時沒有 `zcu_lab` 實驗採用互補寫法。掃描找到兩個需改寫的測試：`test_correlated_branches_keep_one_selector_choice_for_the_whole_path` 測互補 case；`test_unknown_branch_local_adc_tail_closes_at_runtime_with_constant_shell_wait` 只在 case 0 讀 ADC。後者只有 case 0 觸發。
 
 Branch 從同一個入口編每個 case，含省略的空 case。計數進 `PathState`，各結構自己合流。固定次數 Repeat 以單輪增量乘圈數，執行期才知道次數的 Repeat 不能讀 ADC；上下界相同則按固定次數算。[編譯值寫入 QICK 的欄位與 Repeat 限制](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)見 Program README；[`TimelineProgramV2.set_reads_per_shot`](../../lib/zcu_tools/program/v2/timeline.py)只核對，不符時拋 `ValueError` 並列出手動值與編譯值。保留手動覆寫會掩蓋漏掉的 trigger。
 

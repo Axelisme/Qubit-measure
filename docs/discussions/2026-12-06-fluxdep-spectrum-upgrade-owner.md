@@ -22,7 +22,7 @@ basis:
 
 當時 `tests/scripts/test_upgrade_spectrums.py` 從 `scripts/upgrade_spectrums.py` 匯入 CLI 的 `main`；刪掉該目錄，pytest 就收集不了這批測試。使用者指出，移除使用者腳本不應影響測試。這符合 [ADR-0072〈分層〉](../adr/0072-module-boundaries.md#分層)，不必另加限制。
 
-只抽出轉換函式也能解除測試依賴，但會留下一支只為舊格式存在的腳本，這個轉接沒有獨立職責，退役時卻得另外清理。整支搬遷讓 CLI、轉換和測試同進退，代價是操作員要換一次指令。[Lab 依賴討論](2026-11-14-lab-dependency-boundary.md)說明為什麼離線遷移可以直接依賴資料所屬模組。這次沿用 [ADR-0063 的離線遷移分工](../adr/0063-persistence-ownership.md#失敗路徑與遷移邊界)：轉換交離線工具，v2 reader 只驗證轉換結果，自身不認舊格式。
+只抽出轉換函式也能解除測試依賴，但會留下一支只為舊格式存在的腳本，退役時還要另外清理。整支搬遷讓 CLI、轉換和測試同進退，代價是操作員從 `python scripts/upgrade_spectrums.py` 換到新指令。保留舊路徑作 shim 也遭否決：轉接沒有獨立職責，只多出一個退役時要清掉的入口。[Lab 依賴討論](2026-11-14-lab-dependency-boundary.md)提供離線工具可直接依賴資料 owner 的先例。這支工具匯入的是 `zcu_tools.analysis.fluxdep.io` 的 v2 reader，並未直接依賴 lab。這次沿用 [ADR-0063 的離線遷移分工](../adr/0063-persistence-ownership.md#失敗路徑與遷移邊界)：轉換交離線工具，v2 reader 只驗證轉換結果，自身不認舊格式。
 
 ## 查證與後續
 

@@ -32,13 +32,13 @@ basis:
 | 未採方案 | 當時的代價 |
 | --- | --- |
 | 保留舊位置轉出 | C19 會讓中間每票 gate 失敗。 |
-| 一票切換 | 用 `git mv` 和腳本改 118 條 import，文件、contract 與驗收同票處理，一次跑全庫 pytest 和全樹 Pyright ratchet。不用 stub，但偏離核可的分批計畫，約 110 檔要同票審；未實測腳本能否把單一實作者需要同時掌握的改動減到可處理的範圍。 |
-| 先收 cache 再一票切換 | Cache 票已有綠燈證據，第二票負責全部邊界搬遷、文件、contract 與全庫 gate；仍需在一票審約 110 檔，故障時也要重查整票。 |
-| 把 importer 按 package 再切五票 | 深度仍是 3，總票數變 7，整次審查的範圍不變。 |
+| 一票切換 | 用 `git mv` 和腳本改 118 條 import，文件、contract 與驗收同票處理，一次跑全庫 pytest 和全樹 Pyright ratchet。不用 stub，但偏離核可的分批計畫，約 110 檔要同票審；未實測單一 lane 是否容得下，腳本只能降低一部分負荷。 |
+| 先收 cache 再一票切換 | Cache 票已有綠燈證據，不驗封閉。第二票接手全部邊界搬遷驗收、文件、contract 與全庫 gate，仍偏離使用者核可的分批計畫；約 110 檔需同票審，未實測單一 lane 容量。 |
+| 把 importer 按 package 再切五票 | 深度仍是 3，總票數變 7，但沒有讓審查變小。 |
 | 放寬 C19 或加 ignore | 會推翻拘束性的依賴規則，只有使用者能決定。 |
 | 新舊各留一份 dataclass | 混用兩處 import 時，物件身分與 `isinstance` 會分裂。 |
 
-以前有一次切換 136 檔（sim-framework `4847bd319`）、31 檔（`WaveformSamples`，`cf662fcd4`），也有中性 metadata 一次搬、放不下才分批的做法。這些沒有使用者核可的分批計畫，前兩件也沒有阻擋舊位置轉出的 contract。另一條「caller 直接改用新 owner，舊路徑不留 re-export」約束的是 main 上的長期入口；這次 stub 在新路徑，只是 integration 的過渡。當時找不到反向轉出的直接先例。
+以前有一次切換 136 檔（sim-framework `4847bd319`）、31 檔（`WaveformSamples`，`cf662fcd4`），也有中性 metadata 一次搬、放不下才分批的做法。這些沒有使用者核可的分批計畫，前兩件也沒有阻擋舊位置轉出的 contract。使用者先前確認「caller 直接改用新 owner，舊路徑不留 re-export」，約束的是 main 上的長期入口；這次 stub 在新路徑，只是 integration 的過渡。當時找不到反向轉出的直接先例。
 
 ## 後記（2026-11-17）
 
