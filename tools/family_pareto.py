@@ -124,6 +124,8 @@ PARETO_DEFAULT_NAMES = frozenset(
         "b3-ftf-driven-flux",
         "b5-ftf-gaussian-train",
         "b5-ftf-short-gaussians",
+        "b4-ftf-long-gaussian",
+        "b4-ftf-same-port-tones",
     }
 )
 

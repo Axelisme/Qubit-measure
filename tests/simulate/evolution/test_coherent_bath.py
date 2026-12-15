@@ -200,6 +200,63 @@ def test_grouped_evolution_is_covariant_under_eigenvector_phases() -> None:
     )
 
 
+def test_common_frame_transfers_coherence_between_different_carrier_labels() -> None:
+    # The two spectator flips are 49 and 54 MHz, on opposite sides of the
+    # 50 MHz rounding boundary. Their Q1 coherences rotate at different rates.
+    drive = np.kron(np.array([[0, 0.01], [0.01, 0]]), np.eye(2)).astype(complex)
+    model = replace(
+        _model(0.0, 0.02, 0.03),
+        energies_ghz=np.array([0.0, 0.049, 0.120, 0.174]),
+        drives=(evolution.SecularDrive("drive", drive, np.zeros_like(drive)),),
+    )
+    duration = 3.4
+    pulse = track(1, evolution.EnvelopeSpec("constant"), duration=duration)
+    timeline = replace(
+        batch(1, duration=duration),
+        tracks=(
+            replace(
+                pulse,
+                frequency_ghz=np.array([0.098]),
+                phase_rad=np.array([0.41]),
+                amplitude=np.array([0.005]),
+            ),
+            replace(
+                pulse,
+                frequency_ghz=np.array([0.102]),
+                phase_rad=np.array([-0.77]),
+                amplitude=np.array([0.008]),
+            ),
+        ),
+    )
+    with (
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        result = routing.evolve(engine, source, (timeline,), families=("common_frame",))
+        reference = converged_reference(source, timeline)
+    assert result.paths.segments_by_kernel == {"common_frame": 1}
+    assert not result.paths.guard_failed_by_family
+    assert density_error(result.densities, reference.density) <= 2e-3
+
+
+def test_common_frame_guard_counts_transfer_splitting_without_sw_dressing() -> None:
+    zero = np.zeros((4, 4), dtype=np.complex128)
+    model = replace(
+        _model(0.0, 0.02, 0.03),
+        energies_ghz=np.array([0.0, 0.049, 0.120, 0.174]),
+        drives=(evolution.SecularDrive("drive", zero, zero),),
+    )
+    # Zero gains remove the SW dressing contribution. The free phase still
+    # does not commute with transfer between the two Q1 coherences.
+    inputs = ("drive", "drive"), (0.098, 0.102), (0.0, 0.0), 160.0
+    independent = evolution.common_frame_diagnostic(
+        replace(model, coherence_groups=()), *inputs
+    )
+    grouped = evolution.common_frame_diagnostic(model, *inputs)
+    assert independent.accepted
+    assert (grouped.accepted, grouped.reason) == (False, "bath")
+
+
 @pytest.mark.parametrize("family", ["dop853", "t6", "flux_dop853"])
 def test_grouped_bath_transfers_coherence_during_a_drive(family: str) -> None:
     drive = np.asarray(
@@ -317,6 +374,146 @@ def test_period_table_admits_weak_drive_with_near_matched_grouped_coherences() -
     assert result.paths.segments_by_kernel == {"period_table": 1}
     assert density_error(result.densities, reference.density) <= 2e-3
     assert not result.paths.guard_failed_by_family
+
+
+def _gate_case(family: str) -> tuple[evolution.SecularModel, evolution.TimelineBatch]:
+    # Only the ground-spectator transition has a drive edge. Its coherence
+    # and the target coherence therefore carry different dressed charges.
+    positive = np.zeros((4, 4), dtype=complex)
+    positive[0, 2] = 0.008
+    model = replace(
+        _model(0.13, 0.06, 0.10),
+        drives=(
+            evolution.SecularDrive(
+                "drive",
+                positive + positive.conj().T,
+                1j * (positive - positive.conj().T),
+            ),
+        ),
+    )
+    duration = 3.0
+    phases = np.array([0.0, 1.2])
+    envelope = evolution.EnvelopeSpec(
+        "sampled", np.array([1.0, 0.98, 0.96]), np.array([0.0, duration / 2, duration])
+    )
+    pulse = replace(
+        track(len(phases), envelope, duration=duration),
+        frequency_ghz=np.full(len(phases), _QUBIT_GHZ),
+        phase_rad=phases,
+        amplitude=np.full(len(phases), 0.25),
+    )
+    tracks = (pulse,)
+    if family == "multitone_gate":
+        tracks += (
+            replace(
+                pulse,
+                frequency_ghz=np.full(len(phases), 0.18),
+                phase_rad=0.3 - phases,
+                amplitude=np.full(len(phases), 0.1),
+            ),
+        )
+    return model, replace(batch(len(phases), duration=duration), tracks=tracks)
+
+
+@pytest.mark.parametrize("family", ["single_tone_gate", "multitone_gate"])
+def test_grouped_bath_transfers_coherence_across_gate_phases(family: str) -> None:
+    model, timeline = _gate_case(family)
+    with (
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        result = routing.evolve(engine, source, (timeline,), families=(family,))
+        reference = converged_reference(source, timeline)
+    assert result.paths.segments_by_kernel == {family: 2}
+    assert not result.paths.guard_failed_by_family
+    errors = [
+        (phase, density_error(actual, expected))
+        for phase, actual, expected in zip(
+            timeline.tracks[0].phase_rad,
+            result.densities,
+            reference.density,
+            strict=True,
+        )
+    ]
+    assert all(error <= 2e-3 for _, error in errors), (
+        f"{family}: (phase, error) {errors}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("relative_turns", "drive_turns"),
+    [(8.0, 1e-6), (7.99, 1e-6), (0.0, 8.0)],
+    ids=["bohr-alias", "near-bohr-alias", "driven-alias"],
+)
+def test_single_tone_gate_resolves_fast_grouped_bath_phases(
+    relative_turns: float, drive_turns: float
+) -> None:
+    duration = 32.0
+    rate = (0.008 if relative_turns else 0.016) / duration
+    # Two relaxation lines transfer the initial |gg><eg| into |ge><ee|.
+    # The first 4-versus-8 comparison can place every kick at the same
+    # relative phase, missing the near cancellation between those kicks.
+    rates = np.zeros((4, 4))
+    rates[1, 0] = rates[3, 2] = rate
+    positive = np.zeros((4, 4), dtype=complex)
+    positive[0, 2] = drive_turns / duration
+    model = evolution.SecularModel(
+        (0,),
+        "grouped-split-alias",
+        np.array([0, 0.03, 0.6, 0.63 + relative_turns / duration]),
+        np.eye(4, dtype=complex),
+        (
+            evolution.SecularDrive(
+                "drive", positive + positive.T, 1j * (positive - positive.T)
+            ),
+        ),
+        rates,
+        np.zeros((4, 4)),
+        coherence_groups=(
+            ((1, 0, complex(np.sqrt(rate))), (3, 2, complex(np.sqrt(rate)))),
+        ),
+    )
+    envelope = evolution.EnvelopeSpec(
+        "sampled",
+        np.array([1.0, 1.0 - 1e-5, 1.0], complex),
+        np.array([0.0, duration / 2, duration]),
+    )
+    pulse = replace(
+        track(1, envelope, duration=duration),
+        frequency_ghz=np.array([0.6]),
+        phase_rad=np.array([np.pi / 2]),
+        amplitude=np.ones(1),
+    )
+    timeline = replace(batch(1, duration=duration), tracks=(pulse,))
+    with (
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        result = routing.evolve(
+            engine, source, (timeline,), families=("single_tone_gate",)
+        )
+        reference = converged_reference(source, timeline)
+    assert result.paths.segments_by_kernel == {"single_tone_gate": 1}
+    assert not result.paths.guard_failed_by_family
+    assert density_error(result.densities, reference.density) <= 2e-3
+
+
+def test_single_tone_gate_reports_split_budget_refusal() -> None:
+    model, timeline = _gate_case("single_tone_gate")
+    pulse = timeline.tracks[0]
+    timeline = replace(
+        timeline, tracks=(replace(pulse, amplitude=pulse.amplitude * 1e-6),)
+    )
+    # Even almost without a drive, the two bath-linked coherences have
+    # different Bohr frequencies. A tight budget exposes the split limit.
+    with (
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+        pytest.raises(evolution.NoValidKernel, match="split budget"),
+    ):
+        routing.evolve(
+            engine, source, (timeline,), budget=1e-8, families=("single_tone_gate",)
+        )
 
 
 def test_period_table_guard_counts_transfer_between_detuned_coherences() -> None:
