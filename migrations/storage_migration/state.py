@@ -354,7 +354,10 @@ class MigrationSession:
         return state
 
     def _prepare(
-        self, state: MigrationFileState, build: Callable[[Path], None] | None
+        self,
+        state: MigrationFileState,
+        build: Callable[[Path], None] | None,
+        validate: Callable[[Path], None] | None,
     ) -> MigrationFileState:
         if state.destination.exists() or state.destination.is_symlink():
             raise FileExistsError(state.destination)
@@ -366,6 +369,8 @@ class MigrationSession:
             shutil.copyfile(state.source, state.temp_path)
         else:
             build(state.temp_path)
+        if validate is not None:
+            validate(state.temp_path)
         destination_hash = file_hash(state.temp_path)
         if self.baseline(state.source) != state.source_hash or (
             state.operation in ("copy", "move_labber")
@@ -378,12 +383,19 @@ class MigrationSession:
         self.update_file(state)
         return state
 
-    def _publish_prepared(self, state: MigrationFileState) -> MigrationFileState:
-        if state.destination.exists() or state.destination.is_symlink():
+    def _publish_prepared(
+        self, state: MigrationFileState, validate: Callable[[Path], None] | None
+    ) -> MigrationFileState:
+        destination_exists = (
+            state.destination.exists() or state.destination.is_symlink()
+        )
+        if destination_exists:
             self.verify_destination(state)
-        else:
-            if file_hash(state.temp_path) != state.destination_hash:
-                raise MigrationInputError(f"{state.temp_path}: prepared hash changed")
+        elif file_hash(state.temp_path) != state.destination_hash:
+            raise MigrationInputError(f"{state.temp_path}: prepared hash changed")
+        if validate is not None:
+            validate(state.destination if destination_exists else state.temp_path)
+        if not destination_exists:
             os.link(state.temp_path, state.destination)
         state.temp_path.unlink(missing_ok=True)
         state = replace(state, phase="published")
@@ -397,13 +409,17 @@ class MigrationSession:
         *,
         operation: str,
         build: Callable[[Path], None] | None = None,
+        validate: Callable[[Path], None] | None = None,
     ) -> MigrationFileState:
         """Recover or publish one owned exact destination and return durable state.
 
         operation is copy/move_labber/native/samples/spectrums/spectrums_legacy.
-        build writes converted or residual temp bytes;
-        None copies source bytes. Verify hashes at every publication/removal
-        window. A move only removes source after published destination verification.
+        build writes converted or residual temp bytes; None copies source bytes.
+        validate optionally reads the candidate without changing it and raises
+        if its content is invalid. Run it before saving fresh prepared state,
+        or on hash-verified recovered bytes before publishing or reusing them.
+        Hash checks guard every publication and removal. A move only removes its
+        source after the published destination passes verification.
         Conflicts raise MigrationInputError/FileExistsError; execution failures
         persist diagnostic/recovery state and propagate. dry_run only plans.
         """
@@ -426,10 +442,13 @@ class MigrationSession:
         existing = state.phase in ("published", "source_removed")
         try:
             if state.phase == "planned":
-                state = self._prepare(state, build)
-            if state.phase == "prepared":
-                state = self._publish_prepared(state)
+                state = self._prepare(state, build, validate)
+                state = self._publish_prepared(state, validate=None)
+            elif state.phase == "prepared":
+                state = self._publish_prepared(state, validate)
             self.verify_destination(state, record_existing=existing)
+            if existing and validate is not None:
+                validate(state.destination)
             if operation == "move_labber" and state.phase == "published":
                 if source.exists():
                     if self.baseline(source) != state.source_hash:

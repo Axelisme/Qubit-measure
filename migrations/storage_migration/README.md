@@ -158,7 +158,7 @@ T1 的 fit 欄位包括 `params`、`stderr`、`bounds`、`fixed`、`free`、`cos
 
 兩種舊 signal 軸向以非平方 shape 與歷史 processing 規則判定。Frequency-major 轉置為 device-major；平方且無版本證據則保留原文並列 pending。已是複數的訊號保留 dtype，實數訊號的虛部寫零。v3 從原生座標與對齊重算 flux，中繼格式已存的 `fluxs` 與未使用的 integer dataset 原樣留在 companion。舊檔未做的 picker、選區或搜尋不補做。
 
-- Processed 未轉 datasets／attrs 留在 `data/fluxdep/spectrums.legacy.hdf5`，保留原 hierarchy、值與 dtype。已轉 dataset 只有 attrs 時，在 companion 建同路徑的 metadata-only group，不重存其 data。空的未知 group 也保留。Companion 由 migrations 擁有，runtime 不讀，不是正式 spectrum 格式。`key_mappings` 用 typed `action="preserved"`、literal `source_keys/destination_keys`、`new_path=None` 定位。Attribute row 的 display key 以 `attribute:` 開頭，literal keys 是 object path 加原 attr 名。未知原文不列 pending，真正缺少必要轉換證據才列 pending。正式與 companion 分別走 `spectrums`／`spectrums_legacy` publication，保留 prepared/published、hash 與 resume。Preflight 一次保護兩個目的，拒絕同名來源路由、既有未認領檔或 hash 改變；沒有剩餘原文就不建 companion。Dry-run 只列相同轉換／保留計畫，不寫檔。
+- Processed 未轉 datasets／attrs 留在 `data/fluxdep/spectrums.legacy.hdf5`，保留原 hierarchy、值與 dtype。已轉 dataset 只有 attrs 時，在 companion 建同路徑的 metadata-only group，不重存其 data。空的未知 group 也保留。Companion 由 migrations 擁有，runtime 不讀，不是正式 spectrum 格式。`key_mappings` 用 typed `action="preserved"`、literal `source_keys/destination_keys`、`new_path=None` 定位。Attribute row 的 display key 以 `attribute:` 開頭，literal keys 是 object path 加原 attr 名。未知原文不列 pending，真正缺少必要轉換證據才列 pending。正式與 companion 分別走 `spectrums`／`spectrums_legacy` publication，保留 prepared/published、hash 與 resume。續跑時，publication owner 在 hash 核對後用 v3 reader 驗證正式檔的準備內容，再發布。舊 v2 準備檔會被拒絕，不會發布或被自動修復。Preflight 一次保護兩個目的，拒絕同名來源路由、既有未認領檔或 hash 改變；沒有剩餘原文就不建 companion。Dry-run 只列相同轉換／保留計畫，不寫檔。
 
 ## Native 歷史證據
 

@@ -231,8 +231,9 @@ def convert_processed_spectrums(session: MigrationSession) -> None:
     The v3 session codec writes and validates output. Unmapped data and attributes
     retain hierarchy/values/dtypes in spectrums.legacy.hdf5; consumed datasets with
     attrs become metadata-only groups there. Runtime does not read the companion.
-    Dry-run only plans; owned prepared/published hashes recover on resume. Any
-    unowned collision or source/destination hash change raises before overwrite.
+    Dry-run only plans. Resume requires matching ownership and hashes; the
+    publication checks the current v3 codec before linking or accepting output.
+    Incompatible output raises without publishing or rewriting it.
     """
     report = session.manifest.report
     source = report.source.result_path / SPECTRUM_PATH
@@ -258,11 +259,13 @@ def convert_processed_spectrums(session: MigrationSession) -> None:
 
         def build(path: Path) -> None:
             save_fluxdep_session(str(path), FluxdepSession(spectrums=plan.results))
+
+        def validate(path: Path) -> None:
             load_fluxdep_session(str(path))
 
-        state = session.publish(source, target, operation="spectrums", build=build)
-        if not session.dry_run:
-            load_fluxdep_session(str(target))
+        state = session.publish(
+            source, target, operation="spectrums", build=build, validate=validate
+        )
         session.completed(state)
     if rows:
         state = session.publish(

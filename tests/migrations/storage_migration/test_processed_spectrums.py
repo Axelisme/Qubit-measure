@@ -1,5 +1,8 @@
 """Processed legacy collections convert through the migration and current I/O seams."""
 
+import hashlib
+import json
+import os
 from dataclasses import replace
 from pathlib import Path
 
@@ -59,6 +62,89 @@ def _legacy_collection(request: MigrationRequest, frequency_major: bool) -> Path
         points["mAs"] = np.array([1.0, 3.0])
         points["fpts"] = np.array([4.25, 5.75])
     return source
+
+
+@pytest.fixture
+def prepared_collection(
+    request_data: MigrationRequest,
+    mapping: MigrationMapping,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[Path, Path, Path]:
+    source = _legacy_collection(request_data, False)
+    entry = request_data.results_root / request_data.name
+    target = entry / "data/fluxdep/spectrums.hdf5"
+    link = os.link
+
+    def interrupt(src: Path, dst: Path) -> None:
+        if dst == target:
+            raise OSError("spectrum publication interrupted")
+        link(src, dst)
+
+    # Only an I/O interruption can leave a prepared file through the public seam.
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "link", interrupt)
+        with pytest.raises(OSError, match="spectrum publication interrupted"):
+            _convert(request_data, mapping)
+    return source, target, entry / "records/migration-state.json"
+
+
+@pytest.mark.parametrize("occupied", [False, True])
+def test_prepared_v2_is_not_published_on_resume(
+    request_data: MigrationRequest,
+    mapping: MigrationMapping,
+    prepared_collection: tuple[Path, Path, Path],
+    occupied: bool,
+) -> None:
+    source, target, manifest = prepared_collection
+    original = source.read_bytes()
+    # Synthesize a v2 writer's persisted file and hash, retaining manifest ownership.
+    document = json.loads(manifest.read_text())
+    state = next(row for row in document["files"] if row["destination"] == str(target))
+    staged = Path(state["temp_path"])
+    with h5py.File(staged, "w") as handle:
+        handle.attrs.update(format="zcu.fluxdep-spectrums", version=2)
+        scan = handle.create_group("scan.with.dots")
+        scan.attrs.update(
+            offset=0.0, period=4.0, device="unnamed_device", unit="native"
+        )
+        scan["spectrum/dev_values"] = [0.0, 4.0]
+        scan["spectrum/freqs"] = [4.0, 5.0, 6.0]
+        scan["spectrum/signals"] = [[1 + 2j, 3 - 4j, 5j], [6j, 7 + 8j, 9 - 1j]]
+        scan["spectrum/fluxs"] = [0.0, 1.0]
+        scan["points/dev_values"] = [1.0, 3.0]
+        scan["points/freqs"] = [4.25, 5.75]
+        scan["points/fluxs"] = [0.25, 0.75]
+    staged_bytes = staged.read_bytes()
+    state["destination_hash"] = hashlib.sha256(staged_bytes).hexdigest()
+    manifest.write_text(json.dumps(document))
+
+    if occupied:
+        target.write_bytes(b"existing output")
+        with pytest.raises(MigrationInputError, match="hash"):
+            _convert(replace(request_data, resume=True), mapping)
+        assert target.read_bytes() == b"existing output"
+    else:
+        with pytest.raises(ValueError, match="version 3"):
+            _convert(replace(request_data, resume=True), mapping)
+        assert not target.exists()
+    assert source.read_bytes() == original
+    assert staged.read_bytes() == staged_bytes
+
+
+def test_prepared_v3_resumes_with_its_original_bytes(
+    request_data: MigrationRequest,
+    mapping: MigrationMapping,
+    prepared_collection: tuple[Path, Path, Path],
+) -> None:
+    _, target, manifest = prepared_collection
+    document = json.loads(manifest.read_text())
+    state = next(row for row in document["files"] if row["destination"] == str(target))
+    prepared = Path(state["temp_path"]).read_bytes()
+
+    _convert(replace(request_data, resume=True), mapping)
+
+    assert target.read_bytes() == prepared
+    assert set(load_fluxdep_session(str(target)).spectrums) == {"scan.with.dots"}
 
 
 @pytest.mark.parametrize("frequency_major", [False, True])
