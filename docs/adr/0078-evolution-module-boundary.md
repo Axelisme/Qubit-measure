@@ -14,7 +14,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 演化不內建讀出，不必揭露積分步給 ADC。Density 到 I/Q 的環境交接見 [ADR-0094〈固定訊號契約與重現〉](0094-simulation-readout.md#固定訊號契約與重現)。
 
-**依據。** 使用者 2026-10-15 裁定把演化與 ADC 做成環境作者分別使用的工具（當時的模擬環境草稿，Git `f81847e65`）。數值介面見 [ADR-0094〈固定訊號契約與重現〉](0094-simulation-readout.md#固定訊號契約與重現)。使用者 2026-10-18 裁定公開黑盒，2026-11-12、11-16 裁定選路診斷。為何查詢與演化分開驗，見[當時的分層取捨](../discussions/2026-11-15-simulator-test-measurement-layering.md)；現行測法見 [ADR-0096 的分層驗證](0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)。使用者 2026-12-03、12-06 裁定顯式選路與呼叫端的壽命控制。
+**依據。** 使用者 2026-10-15 裁定把演化與 ADC 做成環境作者分別使用的工具（當時的模擬環境草稿，Git `f81847e65`）。使用者 2026-10-18 裁定公開黑盒；2026-11-12 與 11-16 裁定的歷史記載見 Git `a95315c32`、`2c59fcdec`、`0a81af3c7`。為何查詢與演化分開驗，見[當時的分層取捨](../discussions/2026-11-15-simulator-test-measurement-layering.md)；現行測法見 [ADR-0096 的分層驗證](0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)。使用者 2026-12-03、12-06 裁定顯式選路與呼叫端的壽命控制。
 
 ## 環境掌握語意，routing helper 提供預設選路
 
@@ -24,7 +24,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 ## 內部允許實質耦合，dispatch 擁有決策知識
 
-**規則。** Dispatch 先用全批輸入安排候選順序、成本與共用準備，並持有 family 內 builder、frame 和 chain 的選擇。Kernel 擁有數值證明和播放，不自行選 family。Dispatch 可直接讀 kernel 的數值中間結果；若只留宣告，選路會缺少品質或工作量的資訊，或得重算。不為了藏起這些資料另加 Protocol、registry 或通用宣告。Scheduler 不解讀數值計畫，原樣交給 apply；計畫不在 kernel 內跨次保存，也不承諾換 kernel 時 dispatch 不必改。見 [Row plans and the kernel seam](../../lib/zcu_tools/simulate/evolution/README.md#row-plans-and-the-kernel-seam)。引擎不提供[退役 planner](retired/0077-numerical-plans-and-replay.md#脈絡)的相容層，也不保證省掉所有中間結果的重算。日後若再設計 planner，須另定資料壽命和重用條件（Git `15f1ba46a` 的 ADR-0078〈取捨〉）。
+**規則。** Dispatch 先用全批輸入安排候選順序、成本與共用準備，並持有 family 內 builder、frame 和 chain 的選擇。Kernel 擁有數值證明和播放，不自行選 family。Dispatch 可直接讀 kernel 的數值中間結果；若只留宣告，選路會缺少品質或工作量的資訊，或得重算。不為了藏起這些資料另加 Protocol、registry 或通用宣告。Scheduler 不解讀數值計畫，原樣交給 apply；計畫不在 kernel 內跨次保存，也不承諾換 kernel 時 dispatch 不必改。見 [Row plans and the kernel seam](../../lib/zcu_tools/simulate/evolution/README.md#row-plans-and-the-kernel-seam)。引擎不提供[退役 planner](retired/0077-numerical-plans-and-replay.md#脈絡)的相容層，也不保證省掉所有中間結果的重算。[Planner 的舊效能放行結果](../discussions/2026-10-18-planner-evidence-and-overhead.md#試交付了什麼沒有放行什麼)另有記載。日後若再設計 planner，須另定資料壽命和重用條件（Git `15f1ba46a` 的 ADR-0078〈取捨〉）。
 
 預設選路可先付一筆有上限、不隨工作量增加的試算成本，換慢場景大幅加速，不必為這筆成本再做預估。試算路徑未被採用且同場景端到端耗時超過 main 的 1.2 倍時，交使用者決定。本文沒有記通用的試算秒數或攤提單位。
 
@@ -34,7 +34,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **規則。** 無效輸入或選路指令在入口拒絕。算法前置條件不符時排除候選。精度 guard 用判斷時能取得的資料：已知輸入在 dispatch 檢查；需要段首 density 時，apply 在播放前用該段的實際狀態檢查。只有尚未演化的結構化精度拒絕才可重選。Scheduler 維持全批的候選順序，用原狀態沿剩餘候選再選一次，不動其他列。
 
-若沒有候選通過精度檢查，演化採最早實際試過且能執行的精度拒絕候選，記錄並警告；查詢不採用這項退路。明示略過 guard 仍檢查前置條件，段落只記為未檢查，不記為通過或拒絕。建構或播放的數值失敗直接傳出；已完成但超過精度預算的結果只報超標，不重播。[Evolution 的失敗與診斷](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)有逐段診斷、無候選錯誤及重用行為，[選路流程](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)有重選順序。[Floquet 狀態檢查](../discussions/2026-12-13-floquet-state-bound.md)是待狀態放行的誤差界個案，不拘束其他 kernel。
+若沒有候選通過精度檢查，演化採最早實際試過且能執行的精度拒絕候選，記錄並警告；查詢不採用這項退路。明示略過 guard 仍檢查前置條件，段落只記為未檢查，不記為通過或拒絕。建構或播放的數值失敗直接傳出；已完成但超過精度預算的結果只報超標，不重播。[Evolution 的公開入口](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)有逐段診斷，[失敗與生命週期](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)有無候選錯誤及重用行為，[選路流程](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)有重選順序。[Floquet 狀態檢查](../discussions/2026-12-13-floquet-state-bound.md)是待狀態放行的誤差界個案，不拘束其他 kernel。
 
 `multitone_gate` 比價選中就建構及使用，不再因精度退回 `dop853`。這個例外不及於其他 family guard、sampled `multitone_rwa` 抽查或動態維度 pilot。數值失敗照常回報。
 
@@ -50,7 +50,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **規則。** 各 kernel 持有自己的算法，共用數值放在單一 owner，不借另一個 kernel class 的方法。環境提供 `SecularModel` 的能量基底、方向率、純退相干與共同浴群組，不直接呼叫 bath owner。缺必要的模型資料就拒絕，不從完整跳躍矩陣反推 secular 結構。`simulate.evolution.kernels._secular` 的 `SecularBathMap` 為已遷移的 kernel 與 guard 提供共用布居與相干數值；同浴近頻躍遷的分組不改布居率，但保留逐線分跳會丟失的相干轉移。各族現行取浴方式見 [Kernel 的算法 owner](../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)；[剩餘遷移草稿](draft/evolution-routing-and-bath.md#共用-bath-owner)說明留用 family 的遷移原則，不列族別進度。獨立參考解從數值模型重建共同跳躍，不呼叫 runtime bath owner；ADC 讀出仍用總率。
 
-`ModelSource` 也可提供完整 collapse operators。支援這項輸入的求解器在求解座標對每個矩陣整體計算 dissipator，不能拆成方向率。完整矩陣只由固定磁通、沒有 flux waveform 的 CPU `dop853` 消費。固定的是背景 Hamiltonian，微波 drive 仍可依時間變化。其他候選的 guard 不放寬，也不因 FTF 或 Fock 的模型組合增加第二套 API。其他共用數值模組見 [Algorithm ownership and reuse](../../lib/zcu_tools/simulate/evolution/README.md#algorithm-ownership-and-reuse)。共用數值不改變跨 package 的依賴方向，見 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)。公開入口仍由介面與 caller review 維持。
+`ModelSource` 也可提供完整 collapse operators。支援這項輸入的求解器在求解座標對每個矩陣整體計算 dissipator，不能拆成方向率。完整矩陣只由固定磁通、沒有 flux waveform 的 CPU `dop853` 消費。固定的是背景 Hamiltonian，微波 drive 仍可依時間變化。其他候選的 guard 不放寬，也不因 FTF 或 Fock 的模型組合增加第二套 API。其他共用數值模組見 [Algorithm ownership and reuse](../../lib/zcu_tools/simulate/evolution/README.md#algorithm-ownership-and-reuse)。共用數值不改變跨 package 的依賴方向，見 [ADR-0072 的跨 package 匯入檢查](0072-module-boundaries.md#可執行投影)。公開入口仍由介面與 caller review 維持。
 
 **依據。** 使用者 2026-10-16 裁定模型提供 secular 形式，10-18 裁定算法內聚，11-22 裁定[完整 collapse operators](../discussions/2026-11-23-evolution-full-collapse-operators.md)，11-30、12-06 裁定[共同浴相干轉移與分批遷移](../discussions/2026-12-06-secular-coherence-transfer.md)。
 

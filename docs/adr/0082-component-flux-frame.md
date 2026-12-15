@@ -9,7 +9,7 @@ date: 2026-10-27
 
 **規則。** Component 的 offset 是所有儀器輸出為零時的 reduced flux，以 Φ₀ 為單位，不做 mod 1。各儀器只保存一個有限非零的 signed period，單位是儀器原生單位／Φ₀。正向換算是 offset 加上各儀器的值除以其 period；負 period 表示提高輸出會降低 flux。缺 period 或缺儀器值不貢獻，明寫無效值則報錯。Half／integer 由模型投影，不是每條線另外保存的錨點。
 
-`flux_dev` 只指定主要或預設控制儀器，不參與公式，也不要求已校準。改名、註冊與 flux frame 共用的裝置名稱限制見 [ADR-0076〈未連線 device 改名〉](0076-device-activity-and-readback.md#未連線-device-改名)。文件只驗名稱語法；使用處才依自己的裝置資料查 membership，不新增 catalog。Component 欄位與選用規則見 [Lab component 定義](../../zcu_lab/components/README.md)。
+`flux_dev` 只指定主要或預設控制儀器，不參與公式，也不要求已校準。改名、註冊與 flux frame 共用的裝置名稱限制見 [ADR-0076〈未連線 device 改名〉](0076-device-activity-and-readback.md#未連線-device-改名)。文件只驗名稱語法；使用處才依自己的裝置資料查 membership，不新增 catalog。Component 欄位見 [Lab 的 Qubit flux frame](../../zcu_lab/components/README.md#qubit-flux-frame)，表單選用見[角色與引用](../../zcu_lab/components/README.md#角色與引用)。
 
 **依據。** 使用者 2026-10-27 裁定零輸出 offset、各線獨立係數及預設儀器。以其他線的 integer 作錨點會讓第一條線無法獨立校準。Membership 與 detached device 的接線為 advisor 代裁，使用者未覆核。
 
@@ -23,7 +23,7 @@ date: 2026-10-27
 
 ## Record 與分析
 
-**規則。** 實驗作者配對同次 Run 快照與固定的 flux frame，把量測當時的證據寫進 record。接受提案不重讀 live point、aliases 或 device，也不拿新校準覆蓋當時的 frame。裝置改名不改歷史。RecordTable 保存 producer 證據，不負責 flux 物理；分析函式按顯式 flux、該列 frame、明傳 fallback 的順序取證據。Fallback 的儀器值須使用相符的單位，不暗中換算。格式、缺值與 fallback 檢查見 [RecordTable 的作者 flux 換算](../../lib/zcu_tools/resources/record_table/README.md#作者-flux-換算)，adapter 組裝輸入與缺資料時的取樣裁定見 [Record policy](../../zcu_lab/v2/measure-authoring.md#record-policy)。
+**規則。** 實驗作者配對同次 Run 快照與固定的 flux frame，把量測當時的證據寫進 record。接受提案不重讀 live point、aliases 或 device，也不拿新校準覆蓋當時的 frame。裝置改名不改歷史。RecordTable 保存 producer 證據，不負責 flux 物理；分析函式按顯式 flux、該列 frame、明傳 fallback 的順序取證據。Fallback 的儀器值須使用相符的單位，不暗中換算。格式、缺值與 fallback 檢查見 [RecordTable 的作者 flux 換算](../../lib/zcu_tools/resources/record_table/README.md#作者-flux-換算)，adapter 組裝輸入及缺 Run 快照時是否提案，見 [GUI、Workflow 與 Notebook 的 record policy](../../zcu_lab/v2/measure-authoring.md#record-policy)。
 
 **依據。** 此分工沿用使用者 2026-10-25 裁定的中立 RecordWriteback，及 2026-10-27 對歷史資料對齊與目前 component 校準的區分。只保存儀器值，發生 flux jump 或重校後就無法還原該次 flux。
 
@@ -35,4 +35,4 @@ date: 2026-10-27
 
 ## Component 文件版本與升級
 
-[ADR-0090〈Component 文件版本與明確升級〉](0090-working-document-validation.md#component-文件版本與明確升級)定義長期升級的責任。舊線的參考點、保留 half 分支的方法與缺主來源時的處置見 [Component flux 格式歷程](../storage-format-history/component-flux-v3.md)；實際操作見[升級指南](../flux-migration.md)。
+[ADR-0090〈Component 文件版本與明確升級〉](0090-working-document-validation.md#component-文件版本與明確升級)定義長期升級的責任。舊線的參考點、保留 half 分支的方法與缺主來源時的處置見 [Component flux 格式歷程](../storage-format-history/component-flux-v3.md)；轉換操作見 [Flux 升級指南](../flux-migration.md)，套用前另查[逐檔備份位置](../parameter-upgrades.md#備份位置)。
