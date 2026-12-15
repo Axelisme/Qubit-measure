@@ -13,7 +13,7 @@ date: 2026-10-29
 
 手寫入口、建構子覆寫與 resource collision 見 [Program 的原生寫法](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)及 [module 的設計邊界](../../lib/zcu_tools/program/v2/modules/README.md#design-boundaries)。實驗全面使用 Timeline Program，不保留舊 modular program 或用 control module 表示控制流。
 
-**依據。** 使用者 2026-10-29 裁定分開宣告和發射，見[作者入口的取捨](../discussions/2026-10-29-module-to-macro.md#module-身分與作者入口)。使用者 2026-10-30 裁定 Program 持有宣告結果、數值覆寫用建構子；2026-11-01 裁定全面使用 Timeline Program，見[接替裁定](../discussions/2026-10-29-module-to-macro.md#接替裁定與依據)。
+**依據。** 使用者 2026-10-29 裁定分開宣告和發射，見[作者入口的取捨](../discussions/2026-10-29-module-to-macro.md#module-身分與作者入口)。使用者 2026-10-30 裁定 Program 持有宣告結果、數值覆寫用建構子，2026-10-31 裁定 generator 與 ADC 的重複宣告沿用原生 QICK，不另做一致性檢查。Route 保護與 register 的局部檢查是 10-31 designer 代裁，使用者未覆核。使用者 2026-11-01 裁定全面使用 Timeline Program，見[接替裁定](../discussions/2026-10-29-module-to-macro.md#接替裁定與依據)。
 
 ## Builder 與 Schedule 的職責
 
@@ -25,7 +25,7 @@ date: 2026-10-29
 
 ### Round 在取數端歸約
 
-已完成 rounds 如何歸約，以及何時可以保留逐輪資料，由 [ADR-0093](0093-acquisition-reduction-and-masks.md)〈Round 在取數端歸約〉定義。
+已完成 rounds 如何歸約，以及何時可以保留逐輪資料，由 [ADR-0093](0093-acquisition-reduction-and-masks.md)〈Round 在取數端歸約〉定義。RB 各實驗的加總與平均例子見[取數歸約的討論](../discussions/2026-11-20-rb-round-reduction-and-fit-quality.md)。
 
 ## 首發等待屬於 Program
 
@@ -43,7 +43,7 @@ date: 2026-10-29
 
 **規則。** 具名 timeline 保存相對 QICK `ref_time` 的結尾，與硬體 channel 無關。`default` 是普通 timeline。Emission 用所選結尾安排事件，再用實際 lowering 的結果更新結尾，不用 module 的 nominal duration 重建時序。`timeline_inc` 只加結尾；`delay_by_timeline` 按各點真值推進 reference，所有結尾扣除實際推進量，最小為零。除了 shot 收尾，只有作者明寫推進才改 reference。
 
-Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視窗留在實體 ADC 的結尾，供同 ADC 重疊檢查和 shot 收尾使用。這讓下一個 pulse 不必為了等待上一個 ADC 視窗而延後。換一條 timeline 也不能略過實體重疊檢查。[具名 API 與原生操作的差別](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)及 [readout 的實際與 nominal 時長](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration)記具體放置規則與例外。
+Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視窗留在實體 ADC 的結尾，供同 ADC 重疊檢查和 shot 收尾使用。這讓下一個 pulse 不必為了等待上一個 ADC 視窗而延後。換一條 timeline 也不能略過實體重疊檢查。[具名 API 與原生操作的差別](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)記具體放置規則與例外；[readout 設定](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration)及 [Reset lowering](../../lib/zcu_tools/program/v2/modules/reset.py)說明 module 發射中實際結尾和 nominal 時長的差別。
 
 **依據。** 使用者 2026-10-29 選擇只存結尾、不綁 reference，見[時間模型比較](../discussions/2026-10-29-module-to-macro.md#timeline-模型不綁定參考時間只存結尾)。使用者 2026-10-30 至 10-31 裁定預設名 scope 和 timed API，2026-11-01 裁定 ADC 視窗不併回作者 timeline，2026-11-21 確認[讀出鏈間隔也遵守這項分工](../discussions/2026-11-21-chain-readout-spacing.md)。
 
@@ -53,7 +53,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 編譯器不默認配置 DMEM 存時間，也不把整個 sweep 建成逐點網格。作者顯式使用的表與 IR 的跳轉位址表不受此限。[Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)記 cycle、每次操作的取整與定點誤差。共用的證明模型和 s14 接線由 [Program 的時間證明](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明。
 
-**依據。** 使用者 2026-10-31 裁定 hint 可選、每個操作各自量化、DMEM 應由作者明示使用（接受 IR 跳轉位址表），並要求通用的 s14 接線，見[範圍與 s14 的取捨](../discussions/2026-10-31-timeline-variable-model.md)。未知上界和編譯器的證明細節由 designer 2026-11-01 代裁；使用者 2026-11-18 看過，定位為建議而非使用者裁決。
+**依據。** 使用者 2026-10-31 裁定 hint 可選、每個操作各自量化、DMEM 應由作者明示使用（接受 IR 跳轉位址表），並要求通用的 s14 接線，見[範圍與 s14 的取捨](../discussions/2026-10-31-timeline-variable-model.md)。實體 channel 記帳是 designer 2026-10-31 代裁。未知上界與保留已知來源是 designer 2026-11-01 代裁，使用者 2026-11-18 過目後仍定位為建議。`LoadValue` 的同圈定義、signed32 檢查及 lowering 的其他 11-01 代裁細節未經使用者覆核。
 
 ## 收尾 WAIT 與 slack 護欄
 
@@ -79,7 +79,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 ### 量測能力不抵可讀性成本時不加分支
 
-**規則。** Two-qubit RB 的 plain 和 heralded 版都在板上掃 depth，每個 seed、arm 編一支 Program，取數前全部編完。PMEM 放不下就報錯，不另設分塊路徑。只有縮減所需 depth 取點仍放不下，而且增量量測範圍值得多維護一條編譯及取數路徑，才重評。各深度沿自己的 recovery 路徑同步後共用讀取。
+**規則。** 新增的量測範圍不足以抵掉第二條編譯或取數路徑的閱讀成本時，保留一條路徑，超容量就報錯。Two-qubit RB 的 plain 和 heralded 版因此都在板上掃 depth，每個 seed、arm 編一支 Program，取數前全部編完。各深度沿自己的 recovery 路徑同步後共用讀取。若減少取點還放不下實際需要的深度，且增加量測範圍的收益足以維護另一條路徑，再評估分塊。
 
 **依據。** 使用者 2026-11-20 裁定分塊的容量收益不足以抵消可讀性成本，見[板上 RB 比較](../discussions/2026-11-20-rb-depth-program.md)。
 
@@ -99,11 +99,11 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 ## Compiled snapshot 與 simulation 入口
 
-**規則。** IR compiler 在成功編譯後發布不可變的 `compiled_stream`，包含優化前的 logical instructions、labels 及有限的結構標記。編譯器擁有快照，不借用可變的 module graph；模擬 frontend 消費快照，不管理編譯或重跑 `_body()`。`SimulationAcquireMixin` 只對 `SimulationSoc` 走唯一的 compiled request builder，由它把編譯紀錄和 SoC routes 轉成 detached numeric request。物理 backend 不解讀 Program。實機取數與 mixin 的依賴界線見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。
+**規則。** IR compiler 在成功編譯後發布不可變的 `compiled_stream`，包含優化前的 logical instructions、labels 及有限的結構標記。編譯器擁有快照，不借用可變的 module graph 或 observer callback；模擬 frontend 消費快照，不管理編譯或重跑 `_body()`。`SimulationAcquireMixin` 只對 `SimulationSoc` 走唯一的 compiled request builder，由它把編譯紀錄和 SoC routes 轉成 detached numeric request。物理 backend 不解讀 Program。實機取數與 mixin 的依賴界線見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。
 
 支援按指令效果而定，不按 macro 名稱或來源。Frontend 核對結構標記與指令，不從無標記跳轉猜控制流，也不提供舊 frontend fallback。Sweep 點各自執行；shot 內的非 sweep 迴圈維持指令順序，不把它展成 sweep 點。[IR 快照](../../lib/zcu_tools/program/v2/ir/README.md#pre-optimization-compile-snapshot)記標記、位址與重編譯；[compiled request builder](../../lib/zcu_tools/program/v2/simulation/README.md#compiled-request-builder)記 admission、lane、FIFO 和獨立 shot 的限制；request 的整數時基見 [[0084]]。
 
-SoC 只把當輪必要 raw 的取消查詢借給生產者，已完成輪的 getter 不帶該輪 Stop。SoC 在 raw 驗證和最後一次查詢通過後才入帳、發佈並前移輪次，避免中斷輪取代已完成輪。發佈後才看到 Stop 不回滾；模擬 mixin 回報中斷，`EarlyStopMixin` 擁有零輪判定。[模擬取數的 round 交付](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)記 raw 與統計的接縫；[required raw 的討論](../discussions/2026-11-21-required-raw-stop-publication.md)說明為什麼不能只在 Program 補例外處理。FTF 的檢查點目標與 raw 物理取樣，分別見 [ADR-0097](0097-simulation-environment.md)〈FTF Stop 用合作式檢查點，設計上 5 秒內〉與 [ADR-0094](0094-simulation-readout.md)〈Integrated raw〉。
+SoC 只把當輪必要 raw 的取消查詢借給生產者，已完成輪的 getter 不帶該輪 Stop。SoC 在 raw 驗證和最後一次查詢通過後才入帳、發佈並前移輪次，避免中斷輪取代已完成輪。發佈後才看到 Stop 不回滾；模擬 mixin 回報中斷，`EarlyStopMixin` 擁有零輪判定。[模擬取數的 round 交付](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)記 raw 與統計的接縫，[SimulationSoc](../../lib/zcu_tools/program/v2/simulation/soc.py)記 QICK 入口與旗標的生命週期；[required raw 的討論](../discussions/2026-11-21-required-raw-stop-publication.md)說明為什麼不能只在 Program 補例外處理。FTF 的檢查點目標與 raw 物理取樣，分別見 [ADR-0097](0097-simulation-environment.md)〈FTF Stop 用合作式檢查點，設計上 5 秒內〉與 [ADR-0094](0094-simulation-readout.md)〈Integrated raw〉。
 
 **依據。** 使用者 2026-10-29 裁定只留 compiled frontend 並按運算效果支援，2026-10-30 裁定獨立 shot、向量化 sweep 和有限 metadata。使用者 2026-11-20 覆核跳轉標記與 lane 行為。使用者 2026-11-21 裁定零輪中斷由 `EarlyStopMixin` 持有，2026-11-22 覆核 required raw 的取消及發佈順序。
 

@@ -5,7 +5,7 @@
 ## 原生寫法與具名 timeline
 
 `TimelineProgramV2` 繼承 `MyProgramV2` 與 `ProgramResourcesMixin`，共用既有 IR compiler 與 acquisition 擴充。
-`TimelineBuilder` 從 package root 匯出，只記錄動作，`build()` 產生並編譯 `TimelineProgramV2`。
+`TimelineBuilder` 從 package root 匯出，只記錄動作，`build()` 產生並編譯 `TimelineProgramV2`。關閉錄製區塊後，開始編譯便凍結 Builder；編譯失敗也要另建 Builder。
 它不接收 SoC、不取數，也不依賴 experiment runtime。
 已有原生 QICK `AveragerProgramV2` 的作者可直接使用 [SimulationAcquireMixin](simulation/README.md)，不用改成 `TimelineProgramV2`。
 
@@ -28,13 +28,14 @@
 | `timing_layout`／`ir.analyze_timing` | 從 linked boundary metadata 觀察逐點事件、body_end 與含外殼的 shot_end。DMEM lookup 傳公開 `compile_datamem()` 給 `CompiledTimingInput.dmem`。另傳 `ir.compiled_wmem(prog)` 給 `wmem` 可觀察每次 wave 輸出的六個硬體字。未傳時 `wave_words` 為 None。Resync 讀硬體 s11，analysis 明確拒絕。 |
 
 每條 timeline 保存相對 reference 的結尾，`default` 不是 reference。
-帶 timeline 的 pulse／trigger 在結尾加 t 發射。Readout 的作者結尾只含 generator waveform 與 pre/post delay，ADC 視窗留在 ADC channel，shot 收尾仍等待全部 ADC。
+帶 timeline 的 pulse／trigger 在結尾加 t 發射。`send_readoutconfig` 在同樣的落點瞬時生效，不把設定或 ADC 視窗加進作者結尾；具名設定沿 QICK `add_readoutconfig` 的 template 契約。
+Readout 的作者結尾只含 generator waveform 與 pre/post delay，ADC 視窗留在 ADC channel，shot 收尾仍等待全部 ADC。
 未帶 timeline 且未進範圍的原生輸出保留 QICK 行為。
 `pulse_by_reg` 選到 timeline 時，須提供配對的 `selection` metadata。
 兩個普通 `Pulse` 的實際播放在同一個 generator 上重疊時，編譯器會以 `pulse overlap` 拒絕，分到不同 timeline 也一樣。
 `TwoPulseReset.lower` 的兩條子 timeline 共用原點。每個子 pulse 在共用原點加上各自的 `pre_delay` 後發射，仍受同一項重疊檢查。
 帶 timeline 的後一個 trigger 必須證明不與同 ADC 前一視窗重疊，否則在 build 時報錯。
-原生 `t=None` 無法定位 ADC 起點，會使後一個同 ADC timeline trigger 無法證明不重疊。此未知標記不捏造 shot 收尾的 runtime 結尾。
+原生 `t=None` 無法定位 ADC 起點，會使後一個同 ADC timeline trigger 無法證明不重疊。此未知標記不捏造 shot 收尾的 runtime 結尾；這種原生用法不新增 Timeline 等待保證。
 Branch 的每個 case 從入口的 ADC 狀態開始編譯。任一 case 在出口的 ADC 結尾未知，Branch 後的同 ADC timeline trigger 就會在編譯時報錯。
 Builder 原生布林控制選項只接受 keyword，其餘參數沿用同名 program 方法。
 `TimelineBuilder` 的 `initial_delay` 預設同 Program 為 1.0 µs；明確不需首發等待時，在取數程式傳 `0.0`。
@@ -61,7 +62,7 @@ Generator／ADC 宣告沿用 QICK 的後宣告覆蓋規則，作者負責一致�
 Timeline module 不自動保護 route，明確呼叫 `protect_readout_routes` 才啟用保護。
 不同 owner 重複保護報錯，失敗不保留部分 protection。Register 名稱與地址衝突會列出兩個 module。
 
-完整操作範例見 [experiment authoring](../../../../zcu_lab/v2/experiment-authoring.md#timeline-program-與-schedule-取數)。
+[實驗作者指南](../../../../zcu_lab/v2/experiment-authoring.md#timeline-program-與-schedule-取數)說明如何接 Schedule；[Rabi core](../../../../zcu_lab/v2/twotone/rabi/amp_rabi/core.py)示範完整錄製及取數。
 跨 owner 與控制流契約見 [ADR-0083](../../../../docs/adr/0083-program-macros-and-timelines.md)，其中包含
 [timeline 與 reference](../../../../docs/adr/0083-program-macros-and-timelines.md#timeline-只存結尾與-reference-分開)、
 [runtime 範圍證明](../../../../docs/adr/0083-program-macros-and-timelines.md#runtime-end-與範圍證明)、
@@ -100,7 +101,7 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 結果仍是同一 loop 的新表。與另一個掃描參數運算會 raise TypeError，即使兩表屬於同一 loop。
 `TableParam` 繼承 `QickParam`，但沒有仿射的 `start`、`spans`、`raw_param` 或 `derived_param`，讀取這些屬性會 raise TypeError。
 
-QICK 將每個物理值轉成 `TableRawParam` 的硬體字，每點嚴格等於以該值編出的純量 program。
+QICK 經 `QickParam.to_int` 協定將每個物理值轉成 `TableRawParam` 的硬體字，每點嚴格等於以該值編出的純量 program。
 所屬 loop 每圈結尾從 rotated DMEM 表更新 wave 欄位或時間 register。
 每發都前進，與該發是否播放該 pulse 無關。最後一點後回到第一點，供下一次外層 loop 或 reps 使用。
 同一 waveform 的不同欄位可分別使用線性掃描與查表掃描。
@@ -190,13 +191,13 @@ Path 保留 Repeat scope 與未宣告的空 case，不改 flatten traversal。Co
 
 **邊界。** 選取的 mux readout 在每發只做一次無條件積分。程式不含其他 ADC 讀取、edge counting 或 shot masks。此 reducer 不取跨 tone 外積，不放寬單 ADC opt-in，不改原生取數或分類。FTF 使用同一輪既有 required raw 路徑，不為了補誤差棒另取一批 shots。不要求同 seed 的 compact 與 required raw mean 逐值相同。
 
-**依據。** 2026-11-22，該點不確定度遵循使用者所說：「像我其实更想要设计的，其实应该是平均标准差，也就是这个点的预期误差。」Mux reducer 與矩保存細節由 designer 代裁，使用者未覆核。原始討論未入庫；取捨見 [Mux 逐 tone 校正 IQ 矩與 R11](../../../../docs/discussions/2026-11-22-mux-iq-moments-and-r11.md)。點平均的不確定度口徑見 [ADR-0069〈呈現規範〉](../../../../docs/adr/0069-experiment-core-and-frontends.md#呈現規範)；完成輪與模擬 raw 發佈邊界見 [ADR-0083](../../../../docs/adr/0083-program-macros-and-timelines.md)。
+**依據。** 2026-11-22，該點不確定度遵循使用者所說：「像我其实更想要设计的，其实应该是平均标准差，也就是这个点的预期误差。」Mux reducer 與矩保存細節由 designer 代裁，使用者未覆核。原始討論未入庫；取捨見 [Mux 逐 tone 校正 IQ 矩與 R11](../../../../docs/discussions/2026-11-22-mux-iq-moments-and-r11.md)。點平均的不確定度見[逐點 shot SEM](../../analysis/README.md#逐點-shot-sem)。完成輪與模擬 raw 發佈邊界見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../../../../docs/adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。
 
 <a id="timeline-rounding"></a>
 
 ## Timeline 取整
 
-具名 timeline 的操作將結果 ceil 到 tProc cycle 一次，事件起點也用 ceil。
+具名 timeline 的操作將結果 ceil 到 tProc cycle 一次，事件起點也用 ceil。Runtime 整數起點 `R` 帶小數尾段 `f` 時，偏移 `t` 的事件落在 `R + ceil(f + t)`。
 原生 QICK 時間轉換保留 nearest，不改成 timeline 的 ceil。
 `math.isclose(ticks, nearest, rel_tol=1e-12, abs_tol=1e-10)` 將接近整數的值視為該整數，吸收換算雜訊。
 例如 119/430.08 us 保持 119 cycles。在 2³¹ cycles 附近，相對容差也可能吸收約 0.002 cycle 的真實尾段，超出兩項容差的正尾段才向上取整。
@@ -207,14 +208,14 @@ Path 保留 Repeat scope 與未宣告的空 case，不改 flatten traversal。Co
 與 `trig_offset` 可用查表時間。編譯器以 `TableRawParam` 初始化時間 register，再於所屬 loop 結尾載入下一點。
 查表 length 保留 generator cycle 格點。Native auto follower 使用 QICK nearest 轉出的 channel 結尾，timeline finish 仍用 ceil。
 編譯器保留查表 timeline end 的原始 `TableParam`，供後續 ADC channel end 沿用逐點純量的 QICK nearest 轉換。
-非查表 register origin 仍使用 runtime ceil。Branch、fork 與 module 還原的 end 保留原來源，新寫入的非查表 end 不沿用舊表。
+觸發 ADC 時，完整的 scheduled end 必須保有查表來源才沿用 QICK nearest。混入其他 sweep／register 或無表來源仍使用 runtime ceil。Branch、fork 與 module 還原的 end 保留原來源，新寫入的非查表 end 不沿用舊表。
 
 Runtime 跨格點 generator 長度使用 k=8 上界定點換算。
 Compiler 選 canonical signed-digit 項數最少的 W，平手取較小 W。
 500 us 內的合法整數長度滿足 `ceil(n*W/256)` 不早於物理結束且最多晚 1 us，超出 500 us 不沿用此誤差上限。
 每個操作加入自己的 post 後才做最後 ceil，靜態與整數仿射 tProc 長度保持精確。
 換算只用至多 15-bit shifts 與加減，不用 ARITH、DIV 或時間表。時脈比為 1 不發出換算指令。
-乘積或中間值 signed32 overflow 在 build 時拒絕。
+乘積或中間值 signed32 overflow 在 build 時拒絕；k=8 格式的範圍不達 `2**23` tProc cycles。
 
 現有 native length sweep 與 `Pulse(length=TableParam)` 提供 runtime 長度。
 Waveform-address selection 透過 `pulse_by_reg` 播放，置於 timeline 時要求配對 address producer 與候選 waveform 的 selection metadata。
@@ -251,7 +252,7 @@ IR 分層、pipeline、pass owner 與 linking 契約見 [IR README](ir/README.md
 tProc v2 ALU 只使用 shift count 的低四位，包含 register operand。單次 shift 無法取出 bit 16 以上的 slot。
 `LoadValue` 保持完整 32-bit packing，將擷取拆成至多 15-bit shifts。
 Lookup 驗收見 [tests](../../../../tests/README.md#loadvalue-壓縮閾值)，pass 驗收見 [IR pass 測試](../../../../tests/README.md#ir-pass-測試)。
-Pass 行為速查見 [simulation](simulation/README.md#ir-pass-behavior)。
+個別 pass 的輸入和觸發條件見 [IR pass 行為速查](../../../../docs/reference/ir-pass-behavior.md)。
 
 ## 頻率 word 解碼
 

@@ -3,13 +3,13 @@
 **讀者：** framework-dev、lab-author。查閱 workflow 宣告、Scope、控制、operation 事實與 record 保存。
 
 此 package 擁有 workflow 宣告、控制與 framework JSON。Lab 擁有量測順序、分析、檔名與 record 欄位。
-框架不匯入 `zcu_lab`，也不解讀原始量測檔案。跨模組分工見 [ADR-0062](../../../../docs/adr/0062-experiment-workflow.md)。
+框架不匯入 `zcu_lab`，也不解讀原始量測檔案。[ADR-0062](../../../../docs/adr/0062-experiment-workflow.md)定義作者、Engine 與宿主在能力、tunables、Stop、裝置快照、保存和圖形上的分工。
 
 ## 宣告與 live tunables
 
 `@workflow(name, description)` 宣告一個 `async def (env, plan, tun)`。
 簽名以 `WorkflowEnv[C]`、Plan model、`Live[Tunables]` 與 `BaseModel | None` return annotation 配對。
-Plan 必須 frozen、extra-forbid。Tunables 必須 extra-forbid，且符合 JSON schema 限制。
+Plan 必須 frozen、extra-forbid。Tunables 必須 extra-forbid，欄位須符合 [`workflow` 宣告的 schema 限制](declaration.py)。
 宿主顯式建立 WorkflowRegistry，每次 catalog 重載使用新 instance。
 
 作者 return 才結束 workflow。非 None 的 BaseModel return 只在 done 時寫 metadata root 的 `summary.json`，不算 commit。
@@ -52,7 +52,7 @@ EnginePorts 注入 clock、devices、WorkflowPlots、progress factory 與 contex
 `await scope.call(fn)` 在 executor 執行 `fn(CallContext)`，回 Completed[T]。
 CallContext 提供本次 operation 的 scope、soc、soccfg、connected devices 與獨立 plots。
 未供應的資源為 None，devices={} 代表已供應但沒有連線裝置。Raw ScriptHost 只供應 scope。
-框架每次建立 operation plots，callback 結束後 finish，下一次 operation release 舊呈現。
+Operation Plots 的生命週期見〈Ask 與顯示〉。
 `Completed.value` 是原始值。`Completed.facts` 是同時寫入 journal 與 commit 的 immutable OperationFacts。
 facts.stopped 只記 operation 自己的 stop bit，不含只取消子孫的情況。
 任意程式例外直接傳回作者，不降級成 Failed。
@@ -60,7 +60,7 @@ facts.stopped 只記 operation 自己的 stop bit，不含只取消子孫的情�
 `from zcu_tools.experiment.run_core import run_core` 引入 core 轉接 helper。
 `await run_core(scope, fn, cfg, name="T1")` 接 core 的 `(cfg, *, context: RunContext) -> Result`，包括 bound Experiment.run。
 Helper 驗證 cfg 是 ConfigBase，深複製後以 CallContext 組 RunContext。
-必要資源為 None 時 raise MissingCapability，不把缺 devices 當成空 mapping。
+缺必要資源時 raise MissingCapability，不把缺 devices 當成空 mapping；[`run_core` 的參數契約](../run_core.py)列出必要資源。
 呼叫 core 前，helper 經 capture_device_snapshot 讀全部 connected drivers。
 任一讀取失敗就不執行 core。回傳 `Completed[RunRecord[Cfg, Result]]` 的 record.metadata["device_snapshot"] 保留呼叫前讀值。
 Helper 不保存 raw 或圖。一般 blocking 工作直接用 call。
@@ -74,19 +74,15 @@ Driver 的驗證、限制與 I/O 錯誤照原 cause 傳播，沒有固定查詢�
 每個 operation 只呼叫一次。框架不丟棄合作停止的回傳值，也不自動重跑 callable。
 
 `Engine.cancel(run_id, selector, expected=None)` 回 CancelResult，不等待 cleanup。
-Root cancel 在 Host lock 內設 bit 並記第一次 typed ack，loop wake 只排程，不等待。
-重複 root cancel 回同一 ack，active_path 固定為根路徑。Engine 不另加一輪 loop acknowledgement。
-這個 ack 只代表接受與 token 已 set，終態 future 才代表作者 finally 與 executor 已 drain。
+ScriptHost 的根 ack 表示它已設 token，重複請求回原 ack，active_path 固定為根路徑。Engine 的 owner ack 與 Host 的 ack 不同；Host 已 drain 而 owner 還未定終局時，Engine 仍可接受 Stop。
+直接呼叫 Engine 的宿主等 `Engine.execute` 返回；Measure 等 operation handle settle。取消的 ack 不代表作者 finally 與 executor 已 drain。
 Acquire 只停一次取得，schedule 停該段，iteration 跳過目前點，run 是 operation 的別名。
 這些子層取消後，core 回傳就交付 Completed，core 拋錯就原樣傳給作者。作者在量測間檢查 `iteration.cancelled`。
 根 Stop 或 workflow cancel 則在下一個 async operation 或 Ask raise 普通 ScriptCancelled。
 進行中的 call 先 drain 並保存 completion facts，再 raise。真實錯誤優先，不被取消覆蓋。
 終態為 cancelled，ScriptCancelled 不記 error。作者 finally 可以同步 commit 已有成果。
 
-未帶序號或 expected 的 workflow 根取消先由 Stop owner lock 記錄 StopRequested／manifest 並 latch，
-再呼叫 Host 設根 token。持久化不進 loop control callback。
-Host 已 drain、owner 尚未 finalization 時，Stop 仍可被 owner 接受並使終態 cancelled。
-帶序號或 expected 的根及其他 scope 只由 Host 核對，不寫 Stop 意圖。
+[ADR-0062〈一個 run 的 operation〉](../../../../docs/adr/0062-experiment-workflow.md#一個-run-的-operation)定義 Stop 持久化與通知 Host 的順序；Engine 寫 `StopRequested` 及 manifest。Host 不把帶正序號的根 selector 匹配到根，因為根的 birth sequence 是 0。
 Terminal owner 對合法請求回 scope-not-active refusal，錯誤語法仍 raise ValueError。
 GUI Stop 與 Engine.stop 共用此 owner。清理例外或 control I/O failure 保留 failed 與原始 cause。
 
@@ -119,7 +115,7 @@ Lab 以 facts.stopped 選 stopped 或 complete，並將 stopped 資料分類為 
 `write_outputs(..., save_stem=...)` 把 workflow name、完整 run_id、point、roles、cfg values 與 saved_at 放入共用 SaveContext。
 預設 callback 產生 dotted workflow name、hyphen-joined roles 與完整 run_id 的 stem。Caller 可完全替換 callback，框架不補名稱。
 Labber 寫日期樹內的 `<stem>.hdf5`，只有初始目的已存在時才沿用 suffix helper。Comment 在 cfg 旁帶歷史 snapshot.point 與 snapshot.roles。
-Workflow 自己的雙側 root 與 raw operation 檔名不變。
+Workflow 的 `metadata_root` 保存 manifest、journal 與摘要；`data_root` 保存 iteration 目錄與作者的 raw 檔。Measure 的 [`WorkflowTab`](../../gui/app/measure/services/workflow_tab.py)用 Result 一側配置前者、Database 一側配置後者。
 Coherence 的 samples 由 sample table owner 追加。Lab 工具依呼叫者提供的目的地決定輸出，未提供目的地時在寫入前拒絕。
 Merged 輸出依使用者 2026-10-25 裁定移除，見 [ADR-0062](../../../../docs/adr/0062-experiment-workflow.md#獨立-workflow-轉換工具)。
 
@@ -139,7 +135,7 @@ Stopped 是完成時 operation 自己的 bit，不推斷子孫的控制狀態或
 Commit 的 operations 保存該 scope 與其 children 的 attempts。未 commit 的 attempt 仍留 journal。
 `saved_run.read_records(run, Model | TypeAdapter(Model))` 走 nested 目錄樹，按 commit_seq 回 SavedRecord tuple。
 異質資料用 read_records_raw。型別不符、壞欄位、重複 commit_seq 或信封位置錯誤會指名 source raise。
-Reader 不讀 journal，不從 leftover native files 補造遺失 record。
+Reader 不讀 journal，不從 leftover native files 補造遺失 record。`record.json` 副本若沒寫成，離線 reader 看不到這筆，也不能區分它與未提交的 scope。
 `read_summary(run)` 讀 metadata root 的 summary.json，缺檔回 None。
 
 ## Ask 與顯示
@@ -158,4 +154,4 @@ Workflow 圖不得使用 operation/ 前綴。保存圖時從 Completed.value.res
 Progress bars 由 env 保留，execution owner 在 producer drain 後逐一嘗試 close，再發布終態。
 
 測試 owner 是 `tests/experiment/workflows/`，只用合成 workflow。
-Schedule 與 run_acquire 見 [runtime](../v2/runtime/README.md)，GUI 組裝見 [measure README](../../gui/app/measure/README.md#workflow-hosting)。
+單次取數重試與父子停止的分界見 [runtime〈Stop 與 Retry〉](../v2/runtime/README.md#stop-與-retry)；[workflow 教學](../../../../zcu_lab/tutorial/05-workflow.md)示範 core 回傳後如何選 completion、處理可恢復的例外。GUI 組裝見 [Measure workflow hosting](../../gui/app/measure/README.md#workflow-hosting)。
