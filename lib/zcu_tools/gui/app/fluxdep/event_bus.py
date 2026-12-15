@@ -28,6 +28,7 @@ class FluxDepEvent(str, Enum):
     ACTIVE_SPECTRUM_CHANGED = "active_spectrum_changed"  # the active spectrum switched
     SELECTION_CHANGED = "selection_changed"  # cross-spectrum selection mask changed
     PROJECT_CHANGED = "project_changed"  # the project info (chip/qub/paths) changed
+    SEARCH_SETTINGS_CHANGED = "search_settings_changed"  # valid form inputs changed
     SEARCH_CHANGED = "search_changed"  # app-owned search activity changed
     FIT_CHANGED = "fit_changed"  # the database-search fit inputs or result changed
     INTERACTIVE_CHANGED = "interactive_changed"  # a live interactive context changed
@@ -94,6 +95,13 @@ class ProjectChangedPayload(Payload):
 class FitChangedPayload(Payload):
     EVENT: ClassVar[FluxDepEvent] = FluxDepEvent.FIT_CHANGED
     has_result: bool = False
+
+
+@dataclass(frozen=True)
+class SearchSettingsChangedPayload(Payload):
+    """The persisted Search form changed without changing the active search inputs."""
+
+    EVENT: ClassVar[FluxDepEvent] = FluxDepEvent.SEARCH_SETTINGS_CHANGED
 
 
 @dataclass(frozen=True)

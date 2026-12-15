@@ -35,6 +35,26 @@ class FluxdepSearchSettings:
     bounds: ParamBounds
     transitions: TransitionDict
 
+    def validate(self) -> None:
+        """Raise ValueError for invalid v3 settings, without accessing the database.
+
+        Require a nonempty path, finite ordered bounds, known transition groups
+        and nonnegative integer levels. Used frequencies must be supplied and
+        any supplied frequencies must be finite. Does not check DB-level limits.
+        """
+        hdf.text(self.database, "database")
+        _check_bounds(self.bounds)
+        _check_transitions(self.transitions)
+        for name, value in self.transitions.items():
+            if name in ("r_f", "sample_f"):
+                hdf.number(value, name)
+            else:
+                if not isinstance(value, list):
+                    raise ValueError(f"{name}: expected a list of level pairs")
+                for i, j in value:
+                    if max(_level(i, name), _level(j, name)) > np.iinfo(np.int64).max:
+                        raise ValueError(f"{name}: level index exceeds int64")
+
 
 @dataclass(frozen=True, kw_only=True)
 class FluxdepSearchPoints:
@@ -94,7 +114,6 @@ def _check_bounds(bounds: ParamBounds) -> None:
 
 
 def _write_bounds(group: h5py.Group, bounds: ParamBounds) -> None:
-    _check_bounds(bounds)
     group.attrs["unit"] = "GHz"
     hdf.write_numbers(
         group,
@@ -131,22 +150,19 @@ def _level(value: object, field: str) -> int:
 
 
 def write_settings(group: h5py.Group, settings: FluxdepSearchSettings) -> None:
-    group.attrs["database"] = hdf.text(settings.database, f"{group.name}/database")
+    settings.validate()
+    group.attrs["database"] = settings.database
     group.attrs["unit"] = "GHz"
     _write_bounds(group.create_group("bounds"), settings.bounds)
     transitions = settings.transitions
-    _check_transitions(transitions)
     hdf.write_numbers(
         group, r_f=transitions.get("r_f"), sample_f=transitions.get("sample_f")
     )
     stored = group.create_group("transitions", track_order=True)
     for category, pairs in transitions.items():
-        if category not in ("r_f", "sample_f"):
-            if not isinstance(pairs, list):
-                raise ValueError(f"{category}: expected a list of level pairs")
-            levels = [(_level(i, category), _level(j, category)) for i, j in pairs]
+        if isinstance(pairs, list):
             stored.create_dataset(
-                category, data=np.asarray(levels, dtype=np.int64).reshape(-1, 2)
+                category, data=np.asarray(pairs, dtype=np.int64).reshape(-1, 2)
             )
 
 

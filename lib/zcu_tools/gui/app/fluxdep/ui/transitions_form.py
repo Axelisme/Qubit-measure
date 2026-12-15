@@ -69,19 +69,32 @@ class TransitionsForm(QWidget):
 
     changed = pyqtSignal()
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, *, name_prefix: str = "fluxdep.transitions"
+    ) -> None:
+        """Build the form; field object names use name_prefix and the category key."""
         super().__init__(parent)
-        layout = QFormLayout(self)
-
+        self._layout = QFormLayout(self)
+        self._name_prefix = name_prefix
         self._fields: dict[str, QLineEdit] = {}
-        for cat in CATEGORIES:
-            edit = QLineEdit()
-            edit.textChanged.connect(lambda _text: self.changed.emit())
-            self._fields[cat] = edit
-            layout.addRow(_CATEGORY_LABELS[cat], edit)
+        for category in CATEGORIES:
+            self._add_field(category)
+
+    def _add_field(self, category: str) -> None:
+        edit = QLineEdit()
+        edit.setObjectName(f"{self._name_prefix}.{category}")
+        edit.textChanged.connect(lambda _text: self.changed.emit())
+        self._fields[category] = edit
+        self._layout.addRow(_CATEGORY_LABELS.get(category, category), edit)
 
     def set_transitions(self, transitions: TransitionDict) -> None:
-        """Fill the fields from an existing ``TransitionDict`` (categories only)."""
+        """Fill the fields, adding rows for extra categories such as transitions2."""
+        for category in tuple(self._fields):
+            if category not in CATEGORIES and category not in transitions:
+                self._layout.removeRow(self._fields.pop(category))
+        for category, pairs in transitions.items():
+            if isinstance(pairs, list) and category not in self._fields:
+                self._add_field(category)
         for cat, edit in self._fields.items():
             pairs = transitions.get(cat, [])
             edit.setText(format_pairs(list(pairs)))

@@ -79,6 +79,7 @@ Zoom（Z）拉矩形放大，Pan（P）拖動視野，Reset view（Home）回到
 背景計算透過 owner-loop delivery 交回結果，不從 worker 直接寫 State。
 搜尋與擬合數值由 `analysis.fluxdep` 擁有。
 搜尋診斷圖由 `plotting.fluxdep` 建立原生 Figure，再由共用 `gui.plotting` 呈現。
+重開工作後，Search 在診斷圖的位置顯示已存 fit 摘要。Show 疊加目前的譜與選點，不重播原搜尋診斷。
 Entry／component 選擇使用 [analysis_project](../../analysis_project/README.md)，不接 Measure 的硬體或 tab owners。
 
 UI 回呼與訂閱經 LifetimeScope 登記，替換 editor 前先關閉它的 scope。

@@ -17,6 +17,7 @@ import pytest
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.collections import PathCollection, QuadMesh
 from matplotlib.figure import Figure
+from zcu_tools.analysis.flux import ComponentFluxContext
 from zcu_tools.analysis.fluxdep.models import NativePoints, TransitionDict
 from zcu_tools.analysis.fluxdep.search import (
     DatabaseSearchResult,
@@ -26,6 +27,8 @@ from zcu_tools.analysis.fluxdep.search import (
     TransitionResidual,
 )
 from zcu_tools.analysis.spectrum import SpectrumData
+from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
+from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import FitChangedPayload
 from zcu_tools.gui.app.fluxdep.services.fit import (
@@ -38,7 +41,10 @@ from zcu_tools.gui.app.fluxdep.state import (
     SpectrumEntry,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError
+from zcu_tools.resources.entry import ResultEntry
 
+from tests.gui.app.fluxdep._components import skip_calibration
+from tests.gui.app.fluxdep._export import aligned_export_state
 from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import perfect_fit_result
 
@@ -468,21 +474,26 @@ def test_export_params_fast_fails_without_result(tmp_path):
     assert st.version.snapshot() == before
 
 
-def test_export_params_stale_error_distinguishes_matching_display_names():
-    state = FluxDepState()
-    identities = ("/A/R/data.h5", "/B/R/data.h5")
-    for identity in identities:
-        state.put_spectrum(_aligned_entry_with_points(identity, [0.1], [4.5]))
-    state.set_fit_result((5.0, 1.2, 0.4))
+def test_export_writes_existing_fit_after_filter_excludes_a_point(
+    fluxonium_entry: ResultEntry,
+) -> None:
+    target = AnalysisTarget.open(
+        AnalysisSelection(fluxonium_entry.result_path.parent.parent, "synthetic", "Q1")
+    )
+    state = aligned_export_state(target)
     ctrl = Controller(state)
+    ctrl.configure_export(skip_calibration)
+    ctrl.configure_flux_context(
+        lambda _model: ComponentFluxContext(
+            None, "unnamed_device", {"unnamed_device": "native"}
+        )
+    )
     try:
-        for identity in identities:
-            ctrl.set_alignment(identity, 0.1, 0.6)
-        with pytest.raises(FailedPreconditionError) as caught:
-            FitService(state).export_params()
-        assert caught.value.reason_code == "fit_stale"
-        for identity in identities:
-            assert f"{identity} re-aligned" in str(caught.value)
+        ctrl.set_selection(full_regions(state, erased={"aligned": [(1, 1)]}), 0.0)
+        assert ctrl.selected_pointcloud()[0].size == 1
+        receipt = ctrl.export_params_receipt()
+        assert receipt.params == (5.0, 1.2, 0.4)
+        assert fluxonium_entry.ledger.get(receipt.analysis_id).event.kind == "analyzed"
     finally:
         ctrl.interactive.dispose()
 

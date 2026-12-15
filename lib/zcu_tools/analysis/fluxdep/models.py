@@ -157,7 +157,7 @@ def energy2linearform(
     names: list, 過渡名稱
     """
     N, M = energies.shape
-    K = np.sum([len(v) for v in transitions.values() if isinstance(v, list)])
+    K = sum(len(v) for v in transitions.values() if isinstance(v, list))
     Bs = np.empty((N, K))
     Cs = np.empty((N, K))
 

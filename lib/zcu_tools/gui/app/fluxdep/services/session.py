@@ -9,9 +9,15 @@ import numpy as np
 from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
 from zcu_tools.gui.app.fluxdep.session_grid import SessionGrid
-from zcu_tools.gui.app.fluxdep.state import FluxDepState, SelectionState, SpectrumEntry
+from zcu_tools.gui.app.fluxdep.state import (
+    FitState,
+    FluxDepState,
+    SelectionState,
+    SpectrumEntry,
+)
 from zcu_tools.resources.fluxdep_session_file import (
     FluxdepAlignment,
+    FluxdepFit,
     FluxdepSession,
     FluxdepSpectrum,
     FluxdepTwoTonePick,
@@ -113,13 +119,12 @@ class SessionService:
     def __init__(self, state: FluxDepState) -> None:
         """Bind v3 persistence to the State owner."""
         self._state = state
-        self._loaded_tail = FluxdepSession(spectrums={})
 
     def open(self, filepath: str) -> None:
         """Replace analysis work after v3 decoding and projection succeed.
 
         Owner-thread only. Read errors propagate without replacing any state.
-        Preserve any stored search metadata without running Search or its form.
+        Install the saved fit summary without reconstructing search diagnostics.
         """
         self._state.assert_owner_thread()
         data = load_fluxdep_session(filepath)
@@ -128,10 +133,35 @@ class SessionService:
         }
         distance = data.min_distance
         selection = SelectionState(
-            min_distance=distance or 0.0, published=distance is not None
+            min_distance=distance or 0.0,
+            published=distance is not None,
+            search_points=data.search_points,
         )
-        self._state.replace_session(entries, selection)
-        self._loaded_tail = replace(data, spectrums={})
+        saved = data.fit
+        fit = (
+            FitState()
+            if saved is None
+            else FitState(
+                params=saved.params,
+                best_distance=saved.best_distance,
+                quality=saved.quality,
+                restored=True,
+            )
+        )
+        settings = data.search_settings
+        if settings is not None:
+            transitions = settings.transitions.copy()
+            fit = replace(
+                fit,
+                search_db=settings.database,
+                EJb=settings.bounds.EJ,
+                ECb=settings.bounds.EC,
+                ELb=settings.bounds.EL,
+                r_f=transitions.pop("r_f", None),
+                sample_f=transitions.pop("sample_f", None),
+                transitions=transitions,
+            )
+        self._state.replace_session(entries, selection, fit, settings)
 
     def save(self, filepath: str, *, replace_existing: bool) -> str:
         """Atomically save the published work to filepath; do not read Project.
@@ -142,13 +172,20 @@ class SessionService:
         """
         self._state.assert_owner_thread()
         selection = self._state.selection
-        snapshot = replace(
-            self._loaded_tail,
+        fit = self._state.fit
+        snapshot = FluxdepSession(
             spectrums={
                 name: _entry_to_file(entry)
                 for name, entry in self._state.spectrums.items()
             },
             min_distance=selection.min_distance if selection.published else None,
+            search_points=selection.search_points,
+            search_settings=self._state.search_settings,
+            fit=FluxdepFit(
+                params=fit.params, best_distance=fit.best_distance, quality=fit.quality
+            )
+            if fit.params is not None
+            else None,
         )
         save_fluxdep_session(filepath, snapshot, replace=replace_existing)
         return filepath

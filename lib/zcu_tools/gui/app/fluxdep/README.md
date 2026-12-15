@@ -98,9 +98,15 @@ Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空�
 
 J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，`sample_f` 和 `r_f` 留空也能按 Search。加入 Mirror 時須填 `sample_f`，加入 Red 或 Blue sideband 時須填 `r_f`。
 
+Save 保存最近有效的 J4 表單設定，不用先 Search，也不清掉已有的 fit。Open 保留資料庫路徑、bounds、transitions 和需要的頻率。即使資料庫不在這台電腦，仍可開檔與查看 fit；按 Search 時才檢查該路徑。
+
 `gui.app.fluxdep.database.read_fluxdep_database_info` 讀 search HDF5 的 ranges、參數表與 energies 維度。它不讀 energy values，也不建 search cache。這是 app 專用的 metadata reader，不是通用 datafile 容器，見 [ADR-0080](../../../../../docs/adr/0080-datafile-generic-container.md)。
 
-[`FluxDepState`](state.py) 分開保存對齊與原生採點。重做對齊只更新原始譜的 flux 軸，不改採點。重做採點或對齊都不改 `SpectrumEntry.region_mask`；移除光譜才丟掉它。Filter 與 Search 用當下的對齊換算點的 flux；v3 只存每張譜的原生點。任一張有點的譜未對齊時，Filter、Search 和 Show 都鎖住。重新發布對齊、採點或篩選會讓既有 fit 過期。Show 仍畫搜尋時記錄的座標。`controller.Controller.set_fit_params` 完整替換資料庫、bounds、transitions、`r_f` 與 `sample_f` 時則清除 fit。`Controller`、[`FitService`](services/fit.py) 與 `FluxDepState` 傳遞 `analysis.fluxdep.search.ParamBounds`，其中 `EJ`、`EC`、`EL` 各有一組 GHz 上下限。Show 顯示過期結果與原因。過期結果的參數無法匯出。
+[`FluxDepState`](state.py) 分開保存對齊與原生採點。重做對齊只更新原始譜的 flux 軸，不改採點。重做採點或對齊都不改 `SpectrumEntry.region_mask`；移除光譜才丟掉它。Filter 與 Search 用當下的對齊換算點的 flux。v3 保存每張譜的原生點，也保存上一次發布的 Search 實際收到的 flux／GHz 點雲。任一張有點的譜未對齊時，Filter 和 Search 都鎖住。
+
+同一視窗內，重新發布對齊、採點或篩選會讓現有 fit 顯示過期原因。Show 仍用當次搜尋的點與背景。`Controller.set_search_settings` 更新可保存的表單，不改現有 fit；按 Search 通過參數檢查後，`Controller.set_fit_params` 才替換搜尋輸入並清除上次 fit。`analysis.fluxdep.search.ParamBounds` 為 `EJ`、`EC`、`EL` 各提供一組 GHz 上下限。
+
+Open 還原 EJ／EC／EL 和品質摘要，不還原過期標籤或逐點診斷。Show 疊加模型與目前的譜和選點，不把目前的點標成原搜尋的歸屬或殘差。重新 Search 才會產生新的診斷圖。
 
 `controller.Controller.search` 的 [`FluxDepSearchOwner`](search.py) 管理同時只跑一個搜尋、版本依賴與終局。Hide 或 detach 不取消搜尋。重新 activate 時，畫面讀取 owner snapshot。
 
@@ -206,7 +212,7 @@ I/O 或 schema 失敗不提供跨檔 rollback 或重試。已完成的寫入保�
 
 ### `FitService.export_params_receipt`
 
-`gui.app.fluxdep.services.fit.FitService.export_params_receipt(self) -> FitExportReceipt` 是[匯出](#entry-and-export)的 GUI 接縫。它在 owner thread 檢查 fit 缺失或過期、缺對齊譜、未開目標和未設定 planner，以 `FailedPreconditionError` 拒絕不符條件的操作。在寫入前選第一張已對齊的譜，包含零點的來源。它將 `target.resource`、`target.component`、fit 參數、來源譜的身分及轉換後的譜交給共用匯出器。
+`gui.app.fluxdep.services.fit.FitService.export_params_receipt(self) -> FitExportReceipt` 是[匯出](#entry-and-export)的 GUI 接縫。它在 owner thread 檢查 fit、對齊譜、目標與 planner 是否齊備。搜尋後改過選區或其他上游輸入，不阻止手動匯出。缺少必要資料時以 `FailedPreconditionError` 回報原因，寫入錯誤則由共用匯出器回報。在寫入前選第一張已對齊的譜，包含零點的來源。它將 `target.resource`、`target.component`、fit 參數、來源譜的身分及轉換後的譜交給共用匯出器。
 
 ### `spectrum_result_from_entry`
 

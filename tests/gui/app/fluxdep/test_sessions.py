@@ -6,13 +6,21 @@ from pathlib import Path
 import h5py
 import numpy as np
 import pytest
+from matplotlib.collections import PathCollection
+from matplotlib.figure import Figure
 from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
+from zcu_tools.analysis.fluxdep.search import (
+    ParamBounds,
+    SearchQuality,
+    TransitionResidual,
+)
 from zcu_tools.analysis.fluxdep.twotone import TwoTonePickResult
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.resources.fluxdep_session_file import (
     FluxdepAlignment,
+    FluxdepFit,
     FluxdepSession,
     FluxdepSpectrum,
     load_fluxdep_session,
@@ -20,6 +28,74 @@ from zcu_tools.resources.fluxdep_session_file import (
 )
 
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
+from tests.gui.app.fluxdep._regions import full_regions
+from tests.gui.app.fluxdep._search_result import perfect_fit_result
+
+
+def test_open_fit_draws_current_points_and_resave_keeps_historical_search_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "zcu_tools.gui.app.fluxdep.services.viz.fit_model_energies",
+        lambda _params, fluxs, _transitions: np.tile(np.arange(4.0), (fluxs.size, 1)),
+    )
+    scan = FluxdepSpectrum(
+        spec_type="TwoTone",
+        device="coil",
+        unit="mA",
+        dev_values=np.array([-0.5, 0.5]),
+        freqs_ghz=np.array([4.0, 5.0]),
+        signals=np.ones((2, 2), dtype=np.complex128),
+        alignment=FluxdepAlignment(half=1.0, integer=0.0, period=2.0),
+        points=NativePoints(
+            dev_values=np.array([-0.5, 0.5]), freqs=np.array([4.0, 5.0])
+        ),
+    )
+    seed = str(tmp_path / "seed.h5")
+    save_fluxdep_session(seed, FluxdepSession(spectrums={"scan": scan}))
+    ctrl = Controller(FluxDepState())
+    ctrl.open_session(seed)
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    bounds = ParamBounds(EJ=(2.0, 10.0), EC=(0.2, 2.0), EL=(0.1, 1.0))
+    ctrl.set_fit_params(str(tmp_path / "not-needed.h5"), bounds, {}, None, None)
+    inputs = ctrl.capture_search()
+    fluxs, freqs = inputs.fluxs, inputs.freqs
+    quality = SearchQuality(
+        0.15, 1, 0.18, (TransitionResidual("transitions 0-1", 2, 0.15, 0.2),)
+    )
+    result = replace(
+        perfect_fit_result(fluxs % 1, freqs, bounds),
+        best_distance=0.15,
+        quality=quality,
+    )
+    ctrl.record_search_result(result, inputs)
+    ctrl.set_selection(full_regions(ctrl.state, erased={"scan": [(1, 1)]}), 0.0)
+    path = ctrl.save_session(str(tmp_path / "fit.h5"))
+    saved = load_fluxdep_session(path)
+    assert saved.fit == FluxdepFit(
+        params=(5.0, 1.0, 0.5), best_distance=0.15, quality=quality
+    )
+    assert saved.search_points is not None
+    np.testing.assert_allclose(saved.search_points.fluxs, [-0.25, 0.25])
+    np.testing.assert_allclose(saved.search_points.freqs_ghz, [4.0, 5.0])
+
+    reopened = Controller(FluxDepState())
+    reopened.open_session(path)
+    figure = Figure()
+    reopened.render_fit(figure)
+    (axes,) = figure.axes
+    assert "EJ/EC/EL = (5.00, 1.00, 0.50)" in axes.get_title()
+    assert "Outdated" not in axes.get_title()
+    (selected,) = (
+        artist for artist in axes.collections if isinstance(artist, PathCollection)
+    )
+    np.testing.assert_allclose(
+        np.asarray(selected.get_offsets(), dtype=float), [[-0.25, 4.0]]
+    )
+    copied = load_fluxdep_session(reopened.save_session(str(tmp_path / "copy.h5")))
+    assert copied.fit == saved.fit
+    assert copied.search_points is not None
+    np.testing.assert_allclose(copied.search_points.fluxs, [-0.25, 0.25])
 
 
 def test_open_replaces_work_and_keeps_notebook_points_on_unusable_traces(

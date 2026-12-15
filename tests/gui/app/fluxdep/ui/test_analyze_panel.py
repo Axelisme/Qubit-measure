@@ -238,7 +238,6 @@ def test_upstream_change_marks_search_and_show_stale_until_a_new_result(
         assert ctrl.state.fit_stale_reasons == ["filter changed"]
         assert _freshness(widget).text() == "Outdated: filter changed"
         assert "Outdated: filter changed" in _show_title(widget)
-        assert not _export_button(widget).isEnabled()
         # Show keeps the recorded search cloud, not the newer Filter selection.
         scatter = next(
             artist

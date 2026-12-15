@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from contextlib import suppress
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import Literal
@@ -27,9 +28,14 @@ from zcu_tools.analysis.fluxdep.models import (
     NativePoints,
     SpectrumResult,
     TransitionDict,
+    transitions_with_freqs,
 )
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
-from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
+from zcu_tools.analysis.fluxdep.search import (
+    DatabaseSearchResult,
+    ParamBounds,
+    SearchQuality,
+)
 from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
 from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.analysis_project import spectrum_display_name
@@ -40,6 +46,10 @@ from zcu_tools.gui.owner import OwnerThreadGuard
 # Re-export the shared counter type. Fluxdep owns the keys documented below.
 from zcu_tools.gui.version_table import (
     VersionTable as VersionTable,  # (re-export)
+)
+from zcu_tools.resources.fluxdep_session_file import (
+    FluxdepSearchPoints,
+    FluxdepSearchSettings,
 )
 from zcu_tools.simulate import value2flux
 
@@ -295,11 +305,14 @@ class SelectionState:
     min_distance is a nonnegative distance in normalized joint coordinates.
     published distinguishes a saved distance (including zero) from a missing
     Filter step. Masks live on each SpectrumEntry; where there is no mask, the
-    selector starts all-selected.
+    selector starts all-selected. search_points holds the last published
+    search's original normalized-flux/GHz cloud, if stored; it is not the
+    current selection and is not recomputed from masks.
     """
 
     min_distance: float = 0.0
     published: bool = False
+    search_points: FluxdepSearchPoints | None = None
 
 
 @dataclass(frozen=True)
@@ -325,15 +338,16 @@ class PipelineStage:
 
 @dataclass
 class FitState:
-    """Database-search fit inputs and result (the v2 pipeline tail).
+    """Submitted or restored Search inputs and the current fit, if available.
 
-    The inputs (``search_db`` / bounds / ``transitions`` / ``r_f`` /
-    ``sample_f``) parameterise ``search_database``; the result
-    (``params`` = (EJ, EC, EL)) is filled by a search. All of it is a
-    process-lifetime singleton on State — one fit per session — so its version
-    key (``fit``) is never dropped, only bumped.
-
-    ``transitions`` is a ``TransitionDict`` (TypedDict, accessed with ``[...]``).
+    search_db is the database path. EJb, ECb and ELb are ordered GHz bounds;
+    transitions contains level pairs by category and optional r_f / sample_f
+    supply the separate GHz references. Live form edits do not change these
+    inputs. params holds (EJ, EC, EL) in GHz. best_distance is the winning
+    score in GHz and quality the aggregate residual summary, if provided.
+    restored distinguishes a file's summary from an in-process publication.
+    result and its coordinates/frame are available only for an in-process search.
+    input_stages is the versioned graph a live publication depends on.
     """
 
     search_db: str = ""
@@ -347,7 +361,10 @@ class FitState:
     sample_f: float | None = None
     params: tuple[float, float, float] | None = None  # (EJ, EC, EL)
 
-    # Recorded kernel diagnostics/attribution; None for params-only publication.
+    # Summary survives file round trips; diagnostics are in-memory only.
+    best_distance: float | None = None
+    quality: SearchQuality | None = None
+    restored: bool = False  # Indicates a file's fit summary, not a search capture.
     result: DatabaseSearchResult | None = None
     # Detached original normalized-flux/GHz search coordinates, in attribution order.
     # Empty for params-only publication; kernel result.fluxs is modulo-one instead.
@@ -374,13 +391,18 @@ class FluxDepState:
         self.active_spectrum: str | None = None
         self.selection: SelectionState = SelectionState()
         self.fit: FitState = FitState()
+        self.search_settings: FluxdepSearchSettings | None = None
         self.version = VersionTable()
         self.session_revision = 0
 
     def replace_session(
-        self, spectrums: dict[str, SpectrumEntry], selection: SelectionState
+        self,
+        spectrums: dict[str, SpectrumEntry],
+        selection: SelectionState,
+        fit: FitState,
+        search_settings: FluxdepSearchSettings | None,
     ) -> None:
-        """Install prepared spectra and Filter state, clearing the old fit.
+        """Install prepared spectra, Filter state and fit, replacing the old work.
 
         Caller supplies a detached, validated work on the owner thread. The
         selected spectrum defaults to the first stored entry. The analysis
@@ -394,7 +416,8 @@ class FluxDepState:
         self.spectrums = spectrums
         self.active_spectrum = next(iter(spectrums), None)
         self.selection = selection
-        self.fit = FitState()
+        self.fit = fit
+        self.search_settings = search_settings
         self.session_revision += 1
         for key in (SPECTRUM_SET_VERSION_KEY, SELECTION_VERSION_KEY, FIT_VERSION_KEY):
             self.version.bump(key)
@@ -668,13 +691,29 @@ class FluxDepState:
             )
             updates[name] = replace(entry, region_mask=region.copy())
         self.spectrums.update(updates)
-        self.selection = SelectionState(min_distance=min_distance, published=True)
+        self.selection = replace(
+            self.selection, min_distance=min_distance, published=True
+        )
         self.version.bump(SELECTION_VERSION_KEY)
 
     def set_project(self, project: AnalysisTarget | None) -> None:
         self._assert_owner()
         self.project = project
         self.version.bump(PROJECT_VERSION_KEY)
+
+    def set_search_settings(self, settings: FluxdepSearchSettings) -> bool:
+        """Publish valid form settings on owner, without touching the active fit.
+
+        The database need not exist. Invalid v3 settings raise ValueError without
+        publication. Returns True only if the persisted settings have changed.
+        Does not change search dependency versions or start a search.
+        """
+        self._assert_owner()
+        settings.validate()
+        if self.search_settings == settings:
+            return False
+        self.search_settings = deepcopy(settings)
+        return True
 
     def set_fit_params(
         self,
@@ -702,6 +741,16 @@ class FluxDepState:
         )
         self.version.bump(FIT_VERSION_KEY)
         self.version.bump("__pipeline:fit-inputs")
+        # Only the latest persistable settings are saved. Keep the existing
+        # search-time validation contract for direct callers of set_fit_params.
+        with suppress(ValueError):
+            self.set_search_settings(
+                FluxdepSearchSettings(
+                    database=search_db,
+                    bounds=bounds,
+                    transitions=transitions_with_freqs(transitions, r_f, sample_f),
+                )
+            )
 
     def set_fit_result(self, params: tuple[float, float, float]) -> None:
         """Publish params-only EJ/EC/EL GHz on current inputs, without quality.
@@ -714,6 +763,9 @@ class FluxDepState:
         self.fit = replace(
             self.fit,
             params=params,
+            best_distance=None,
+            quality=None,
+            restored=False,
             result=None,
             result_fluxs=np.empty(0),
             result_freqs=np.empty(0),
@@ -771,11 +823,17 @@ class FluxDepState:
         self.fit = replace(
             self.fit,
             params=result.params,
+            best_distance=result.best_distance,
+            quality=result.quality,
+            restored=False,
             result=result,
             result_fluxs=fluxs.copy(),
             result_freqs=freqs.copy(),
             input_stages=stages,
             render_frame=deepcopy(render_frame),
+        )
+        self.selection.search_points = FluxdepSearchPoints(
+            fluxs=self.fit.result_fluxs, freqs_ghz=self.fit.result_freqs
         )
         self.version.bump(FIT_VERSION_KEY)
 
@@ -890,14 +948,6 @@ class FluxDepState:
         Uses shortened spectrum display names. Reads current counters against
         the recorded graph, so removals and reloads cannot make a result fresh.
         """
-        return self._fit_stale_reasons(use_display_names=True)
-
-    @property
-    def fit_stale_identity_reasons(self) -> list[str]:
-        """Return root changes for errors, using full identities, or [] without a result."""
-        return self._fit_stale_reasons(use_display_names=False)
-
-    def _fit_stale_reasons(self, *, use_display_names: bool) -> list[str]:
         self._assert_owner()
         affected: set[str] = set()
         reasons: list[str] = []
@@ -905,11 +955,7 @@ class FluxDepState:
             upstream_changed = any(name in affected for name in stage.inputs)
             changed = self.version.get(stage.version_key) != stage.version
             if changed and not upstream_changed:
-                reasons.append(
-                    (stage.display_reason or stage.reason)
-                    if use_display_names
-                    else stage.reason
-                )
+                reasons.append(stage.display_reason or stage.reason)
             if changed or upstream_changed:
                 affected.add(stage.name)
         return list(dict.fromkeys(reasons))

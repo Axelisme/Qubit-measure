@@ -257,9 +257,9 @@ class FitService:
     def export_params_receipt(self) -> core.FitExportReceipt:
         """Export the current fit for the first aligned spectrum, even with zero points.
 
-        Must run on the State owner thread. Reject a missing or stale fit,
-        missing alignment or target, or an unconfigured export planner with
-        FailedPreconditionError before writing. export_fluxdep_fit owns the
+        Must run on the State owner thread. Input edits after the fit do not
+        prevent manual export. Reject a missing fit, alignment or target, or
+        an unconfigured export planner before writing. export_fluxdep_fit owns the
         predictor, global parameter and ledger writes and returns their receipt.
         """
         self._state.assert_owner_thread()
@@ -268,13 +268,6 @@ class FitService:
             raise FailedPreconditionError(
                 "no fit result to export (run search first)",
                 reason_code="no_fit_result",
-            )
-
-        reasons = self._state.fit_stale_identity_reasons
-        if reasons:
-            raise FailedPreconditionError(
-                f"fit is stale: {'; '.join(reasons)}",
-                reason_code="fit_stale",
             )
 
         aligned = next((e for e in self._state.spectrums.values() if e.aligned), None)

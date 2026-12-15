@@ -38,6 +38,7 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     FitChangedPayload,
     FluxJumpChangedPayload,
     ProjectChangedPayload,
+    SearchSettingsChangedPayload,
     SelectionChangedPayload,
     SessionOpenedPayload,
     SpectrumAddedPayload,
@@ -69,6 +70,7 @@ from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.interactive.plugin import BackgroundSubmitter
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.gui.session.ports import OwnerScheduler
+from zcu_tools.resources.fluxdep_session_file import FluxdepSearchSettings
 
 logger = logging.getLogger(__name__)
 
@@ -223,8 +225,9 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def open_session(self, filepath: str) -> None:
         """Open a v3 work at filepath, replacing the previous analysis on the owner.
 
-        This does not open source files or a Project. An unreadable or invalid
-        file raises OSError or ValueError and leaves the current work intact.
+        This does not open source files, a database, or a Project. An unreadable
+        or invalid session file raises OSError or ValueError and leaves the
+        current work intact.
         """
         self._sessions.open(filepath)
         self._interactive.reset_session()
@@ -392,7 +395,8 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def save_session(self, filepath: str, *, replace: bool = False) -> str:
         """Save the published analysis to an explicit v3 path and return it.
 
-        On the owner thread, raise FailedPreconditionError while a committed
+        Include the latest valid Search form and the existing fit without running
+        Search. On the owner thread, raise FailedPreconditionError while a committed
         TwoTone edit awaits publication. Existing files require replace=True.
         File or validation errors propagate without changing the remembered path.
         """
@@ -405,6 +409,16 @@ class Controller(BaseController[FluxDepState, EventBus]):
         return result
 
     # --- database-search fit --------------------------------------------
+
+    def set_search_settings(self, settings: FluxdepSearchSettings) -> None:
+        """Remember persistable Search form settings on the owner thread.
+
+        Raise ValueError for invalid v3 settings. Does not access the database,
+        clear the fit, change the active search inputs or run Search. Emits
+        SearchSettingsChanged only if the persisted settings changed.
+        """
+        if self._state.set_search_settings(settings):
+            self._emit(SearchSettingsChangedPayload())
 
     def set_fit_params(
         self,
@@ -587,8 +601,9 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def export_params_receipt(self) -> FitExportReceipt:
         """Write predictor, declared global fields and analysis ledger on owner.
 
-        Requires an opened entry/component, fresh fit and aligned source. Uses
-        the first aligned spectrum, even with zero sampled points. Receipt holds
+        Requires an opened entry/component, a fit and an aligned source. Later
+        input edits do not block export. Uses the first aligned spectrum, even
+        with zero sampled points. Receipt holds
         optional predictor path, independent predictor/component outcomes, GHz
         params, calibration source, component and analysis ID.
         Files are committed sequentially; I/O/schema failure preserves successful
