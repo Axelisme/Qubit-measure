@@ -180,7 +180,7 @@ def test_inspect_identity_and_facts_follow_committed_session(controller: Control
         assert owner.begin_line_pick("sample") is context
         assert owner.inspect() == active
         assert [fact.phase for fact in facts] == ["opened"]
-        context.plugin.actions.swap.execute(context.session, None)
+        context.plugin.execute_command(context.session, "swap_lines", {})
         context.session.undo()
         assert [fact.phase for fact in facts] == ["opened", "updated", "updated"]
 
@@ -199,7 +199,7 @@ def test_inspect_identity_and_facts_follow_committed_session(controller: Control
         assert new is not None and new.context is replacement
         assert new.context_id > active.context_id
         with pytest.raises(FailedPreconditionError, match="closed"):
-            context.plugin.actions.swap.execute(context.session, None)
+            context.plugin.execute_command(context.session, "swap_lines", {})
         assert facts[-1].phase == "opened"
     finally:
         subscription.unsubscribe()
@@ -321,7 +321,7 @@ def test_closed_callback_context_is_not_overwritten(
         with pytest.raises(FailedPreconditionError, match="closed"):
             old.session.ensure_input_open()
         current = reentered[0]
-        current.plugin.actions.swap.execute(current.session, None)
+        current.plugin.execute_command(current.session, "swap_lines", {})
         assert [fact.phase for fact in facts] == ["closed", "opened", "updated"]
         assert facts[-1].context_id == active.context_id
         owner.cancel()
@@ -329,7 +329,7 @@ def test_closed_callback_context_is_not_overwritten(
         assert facts[-1].phase == "closed"
         assert facts[-1].context_id == active.context_id
         with pytest.raises(FailedPreconditionError, match="closed"):
-            current.plugin.actions.swap.execute(current.session, None)
+            current.plugin.execute_command(current.session, "swap_lines", {})
     finally:
         subscription.unsubscribe()
 
@@ -347,7 +347,7 @@ def test_selection_and_spectrum_contexts_coexist(controller: Controller):
     assert line_active.context_id != selection_active.context_id
     line.session.ensure_input_open()
     selection.session.ensure_input_open()
-    line.plugin.actions.swap.execute(line.session, None)
+    line.plugin.execute_command(line.session, "swap_lines", {})
     selection.session.ensure_input_open()
 
 
@@ -407,7 +407,7 @@ def test_dispose_rejects_begin_from_closed_callback(controller: Controller):
         assert reentered_disposals == [facts[0].context_id]
         assert [fact.phase for fact in facts] == ["closed"]
         with pytest.raises(FailedPreconditionError, match="closed"):
-            old.plugin.actions.swap.execute(old.session, None)
+            old.plugin.execute_command(old.session, "swap_lines", {})
         owner.dispose()
         assert len(facts) == 1
     finally:
@@ -518,7 +518,7 @@ def test_begin_reuses_session_and_finish_publishes_alignment(controller: Control
     assert changes == ["sample"]
     assert owner.current_line_pick() is None
     with pytest.raises(FailedPreconditionError):
-        ctx.plugin.actions.swap.execute(ctx.session, None)
+        ctx.plugin.execute_command(ctx.session, "swap_lines", {})
 
 
 def test_equal_seed_finish_failure_keeps_context_editable(controller):
@@ -533,8 +533,12 @@ def test_equal_seed_finish_failure_keeps_context_editable(controller):
         controller.interactive.finish_line_pick()
     assert controller.interactive.current_line_pick() is ctx
     assert not controller.state.spectrums["sample"].aligned
-    ctx.plugin.actions.move.execute(ctx.session, ("half", 1.0))
-    assert controller.interactive.finish_line_pick().result.flux_period == 2.0
+    with pytest.raises(InvalidInputError, match="separated"):
+        ctx.plugin.actions.set_lines.execute(ctx.session, (0.0, 0.0))
+    ctx.plugin.actions.set_lines.execute(ctx.session, (0.03125, 0.0))
+    assert controller.interactive.finish_line_pick().result.flux_period == 0.0625
+    entry = controller.state.spectrums["sample"]
+    assert (entry.flux_half, entry.flux_int) == (0.03125, 0.0)
 
 
 @pytest.mark.parametrize("change", ["remove", "alignment"])
@@ -546,7 +550,7 @@ def test_spectrum_change_closes_old_input(controller, change):
         controller.set_alignment("sample", 0.0, 2.0)
     assert controller.interactive.current_line_pick() is None
     with pytest.raises(FailedPreconditionError):
-        ctx.plugin.actions.swap.execute(ctx.session, None)
+        ctx.plugin.execute_command(ctx.session, "swap_lines", {})
 
 
 def test_unknown_disposed_and_cancel_contract(controller):
@@ -757,7 +761,7 @@ def test_onetone_reuse_kind_switch_and_terminal_publication(onetone_controller):
     assert owner.current_line_pick() is None
     assert owner.begin_onetone_pick("one") is context
     with pytest.raises(FailedPreconditionError):
-        line.plugin.actions.swap.execute(line.session, None)
+        line.plugin.execute_command(line.session, "swap_lines", {})
     context.plugin.set_threshold.execute(context.session, 0.1)
     from zcu_tools.analysis.fluxdep.onetone import analyze_onetone_pick
 

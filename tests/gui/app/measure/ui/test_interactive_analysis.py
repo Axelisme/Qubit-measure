@@ -50,14 +50,24 @@ class _DeferredEnv:
         self.pending.append((compute, on_done, on_error))
 
 
-def _frontend(qapp, *, env: _DeferredEnv | None = None):
+def _frontend(
+    qapp,
+    *,
+    env: _DeferredEnv | None = None,
+    positions: tuple[float | None, float | None] = (None, None),
+):
     devs = np.linspace(-5.0, 5.0, 60)
     freqs = np.linspace(4.0, 5.0, 30)
     signals = np.exp(-(devs[:, None] ** 2)) * np.ones((1, 30))
     inputs = FluxPickInputs(np.asarray(signals, dtype=np.complex128), devs, freqs)
     plots = Plots(NonPresentingHost())
     plugin = make_flux_pick_plugin(
-        inputs, force_magnitude=True, plots=plots, result_builder=render_flux_pick
+        inputs,
+        flux_half=positions[0],
+        flux_int=positions[1],
+        force_magnitude=True,
+        plots=plots,
+        result_builder=render_flux_pick,
     )
     session = plugin.open(ManualOwnerScheduler())
     if env is None:
@@ -452,6 +462,66 @@ def test_right_click_does_not_select_or_place_a_line(qapp):
     widget.teardown()
     widget.close()
     widget.deleteLater()
+
+
+@pytest.mark.parametrize("integer", [0.0625, 0.0], ids=["close", "coincident"])
+def test_done_checks_distinct_lines_on_visible_frontend(
+    qapp, tmp_path: Path, integer: float
+) -> None:
+    widget, _, _, _, completed, _, _ = _frontend(qapp, positions=(0.0, integer))
+    ui = ComponentDriver(widget)
+    evidence = Path(os.environ.get("FLUX_PICK_EVIDENCE", str(tmp_path)))
+    try:
+        ui.screenshot(evidence / f"measure-{integer}-initial.png")
+        if integer:
+            ui.click("Swap Lines")
+            assert ui.observe(
+                "half flux: 0.06\ninteger flux: 0.00\nflux period: 0.12"
+            ).visible
+            ui.screenshot(evidence / "measure-close-swapped.png")
+        ui.click("Done")
+        ui.screenshot(evidence / f"measure-{integer}-done.png")
+        if integer:
+            assert not ui.observe("Done").enabled
+            assert [(r.flx_half, r.flx_int, r.flx_period) for r in completed] == [
+                (0.0625, 0.0, 0.125)
+            ]
+        else:
+            assert ui.observe("Done").enabled
+            assert ui.observe("flux lines must remain separated").visible
+            assert not completed
+    finally:
+        widget.teardown()
+        widget.close()
+        widget.deleteLater()
+
+
+def test_pointer_placement_pushes_close_lines_apart(qapp, tmp_path: Path) -> None:
+    widget, _, _, _, _, _, canvas = _frontend(qapp, positions=(0.0, 2.0))
+    ui = ComponentDriver(widget)
+    evidence = Path(os.environ.get("FLUX_PICK_EVIDENCE", str(tmp_path)))
+
+    try:
+        ui.screenshot(evidence / "measure-drag-initial.png")
+        red_left, _, red_width, _ = colour_bounds(canvas, "#ff0000")
+        blue_left, top, blue_width, height = colour_bounds(canvas, "#0000ff")
+        red_x = red_left + red_width / 2
+        blue_x = blue_left + blue_width / 2
+        y = round(top + height / 2)
+        start = canvas.mapToGlobal(QPoint(round(red_x), y))
+        # Land 0.05 device units left of the blue line (the two start 2 units apart).
+        end = canvas.mapToGlobal(QPoint(round(blue_x - (blue_x - red_x) / 40), y))
+        ui.click_at(start.x(), start.y())
+        ui.screenshot(evidence / "measure-drag-selected.png")
+        ui.click_at(end.x(), end.y())
+        ui.screenshot(evidence / "measure-drag-pushed.png")
+        assert ui.observe(
+            "half flux: 1.90\ninteger flux: 2.00\nflux period: 0.20"
+        ).visible
+    finally:
+        widget.teardown()
+        widget.close()
+        widget.deleteLater()
 
 
 def test_done_and_cancel_drop_unplaced_preview(qapp):

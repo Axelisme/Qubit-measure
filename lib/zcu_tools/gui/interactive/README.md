@@ -14,8 +14,11 @@ the owner can call `Session.clear_undo()` without replacing the current state.
 Closed input rejects mutations; disposal rejects reads.
 Measure uses the shared contracts without changing its wire commands.
 
-`SharedFluxPickPlugin` supplies device-axis line actions and single-flight auto
-alignment for measure and fluxdep. Numerical calculations stay in
-`analysis.fluxdep`; terminal result construction belongs to the injected app
-binding. Alignment completion installs positions against the latest snapshot,
-retains current presentation flags and ignores closed input.
+`SharedFluxPickPlugin` supplies two actions for Measure and fluxdep.
+`set_lines` installs `(half, integer)` in device units and rejects nonfinite or
+coincident positions. `conjugate` toggles translation of the pair on a line move.
+Frontends apply the minimum spacing only during pointer drags; the `move_line`
+command does not push lines apart. Swap and single-flight Auto Align use
+`set_lines`. Auto Align installs positions against the latest snapshot, retains
+its current flags, and ignores closed input. Terminal validation uses the same
+line rule; the injected app binding constructs the result.

@@ -19,18 +19,27 @@ def _loaded(spectrum_hdf5) -> tuple[FluxDepState, str]:
 
 def test_set_alignment_derives_period_and_remaps_fluxs(spectrum_hdf5):
     st, name = _loaded(spectrum_hdf5)
-    AlignmentService(st).set_alignment(name, flux_half=1.0, flux_int=2.0)
+    AlignmentService(st).set_alignment(name, flux_half=1.0, flux_int=1.0625)
     entry = st.spectrums[name]
     assert entry.aligned is True
-    assert entry.flux_period == 2.0  # 2*|2-1|
-    expected = value2flux(entry.raw["dev_values"], 1.0, 2.0)
+    assert entry.flux_period == 0.125
+    expected = value2flux(entry.raw["dev_values"], 1.0, 0.125)
     np.testing.assert_allclose(entry.raw["fluxs"], expected)
 
 
-def test_set_alignment_zero_period_raises(spectrum_hdf5):
+@pytest.mark.parametrize(
+    ("integer", "message"), [(1.0, "separated"), (float("inf"), "finite")]
+)
+def test_set_alignment_rejects_invalid_lines_without_publication(
+    spectrum_hdf5, integer, message
+):
     st, name = _loaded(spectrum_hdf5)
-    with pytest.raises(ValueError, match="flux_int must differ from flux_half"):
-        AlignmentService(st).set_alignment(name, flux_half=1.0, flux_int=1.0)
+    original = st.spectrums[name]
+    versions = st.version.snapshot()
+    with pytest.raises(ValueError, match=message):
+        AlignmentService(st).set_alignment(name, flux_half=1.0, flux_int=integer)
+    assert st.spectrums[name] is original
+    assert st.version.snapshot() == versions
 
 
 def test_set_points_sorts_native_points(spectrum_hdf5):

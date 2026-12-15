@@ -58,17 +58,14 @@ class AlignmentService:
         preserving native points and their completion.
         inherited_from is retained only for an unmodified inherited draft;
         omitted clears provenance for a direct/manual publication.
-        Unknown name raises KeyError; a zero period or nonfinite mapped arrays
-        raise ValueError without mutation. A configured export planner selects
-        the calibration device from these real positions; its context unit must
+        Unknown name raises KeyError; nonfinite or coincident positions and
+        nonfinite mapped arrays raise ValueError without mutation. A configured
+        export planner selects the calibration device from these positions; its unit must
         match the spectrum axis before publication. No conversion is performed.
         Must run on the State owner thread.
         """
         entry = self._state.spectrums[name]
         flux_period = 2.0 * abs(flux_int - flux_half)
-        if flux_period == 0.0:
-            raise ValueError("flux_int must differ from flux_half (period is zero)")
-
         alignment = AlignmentPublication(
             flux_half, flux_int, flux_period, inherited_from
         )

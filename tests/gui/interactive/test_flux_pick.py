@@ -34,8 +34,7 @@ def plugin():
 
 def test_actions_commands_and_undo_share_one_state(plugin):
     session = plugin.open(ManualOwnerScheduler())
-    plugin.actions.move.execute(session, ("half", 0.5))
-    after_gui = session.snapshot()
+    after_gui = plugin.actions.set_lines.execute(session, (0.5, 2.0))
     plugin.execute_command(session, "move_line", {"role": "integer", "position": 3.0})
     assert session.snapshot().flux_half == after_gui.flux_half
     assert session.snapshot().flux_int == 3.0
@@ -52,6 +51,63 @@ def test_actions_commands_and_undo_share_one_state(plugin):
         plugin.execute_command(session, "swap_lines", {})
 
 
+def test_move_command_does_not_push_apart_and_swap_keeps_close_lines(plugin):
+    session = plugin.open(ManualOwnerScheduler())
+    plugin.execute_command(session, "move_line", {"role": "half", "position": 1.9375})
+    assert session.snapshot().flux_half == 1.9375
+    plugin.execute_command(session, "set_conjugate", {"enabled": True})
+    plugin.execute_command(session, "move_line", {"role": "half", "position": 1.96875})
+    plugin.execute_command(session, "swap_lines", {})
+    result = plugin.finish(session)
+    assert (result.flux_half, result.flux_int, result.flux_period) == (
+        2.03125,
+        1.96875,
+        0.125,
+    )
+
+
+@pytest.mark.parametrize("invalid", [(2.0, 2.0), (2.0, float("inf"))])
+def test_set_lines_accepts_close_pair_and_rejects_invalid_pair_without_undo_loss(
+    plugin, invalid
+):
+    session = plugin.open(ManualOwnerScheduler())
+    previous = session.snapshot()
+    committed = plugin.actions.set_lines.execute(session, (0.0, 0.0625))
+    assert (committed.flux_half, committed.flux_int) == (0.0, 0.0625)
+    with pytest.raises(InvalidInputError):
+        plugin.actions.set_lines.execute(session, invalid)
+    assert session.snapshot() == committed
+    assert session.undo() == previous
+
+
+@pytest.mark.parametrize("integer", [0.0625, 0.0])
+def test_auto_align_commits_close_candidate_but_rejects_coincidence(plugin, integer):
+    class CalculatedAlignment(SharedFluxPickPlugin[FluxPickState]):
+        def calculate_alignment(self, state: FluxPickState) -> tuple[float, float]:
+            return 0.0, integer
+
+    picker = CalculatedAlignment(plugin.inputs, plugin.seed, build_result=lambda s: s)
+    session = picker.open(ManualOwnerScheduler())
+
+    def submit(compute, on_done, on_error):
+        on_done(compute())
+
+    picker.bind_background(submit)
+    picker.execute_command(session, "auto_align", {})
+    assert not picker.alignment_busy
+    if integer:
+        assert picker.info()["alignment_error"] is None
+        assert (session.snapshot().flux_half, session.snapshot().flux_int) == (
+            0.0,
+            integer,
+        )
+        assert session.undo() == picker.seed
+    else:
+        assert picker.info()["alignment_error"] == "flux lines must remain separated"
+        assert session.snapshot() == picker.seed
+        assert not session.can_undo()
+
+
 @pytest.mark.parametrize(
     "params",
     [
@@ -64,8 +120,7 @@ def test_actions_commands_and_undo_share_one_state(plugin):
 def test_invalid_move_preserves_state_and_undo(plugin, params):
     session = plugin.open(ManualOwnerScheduler())
     start = session.snapshot()
-    plugin.actions.move.execute(session, ("half", 0.5))
-    committed = session.snapshot()
+    committed = plugin.actions.set_lines.execute(session, (0.5, 2.0))
     with pytest.raises(InvalidInputError):
         plugin.execute_command(session, "move_line", params)
     assert session.snapshot() == committed
@@ -104,7 +159,7 @@ def test_single_flight_owner_delivery_and_terminal_late_result(plugin):
     calculated_positions = (calculated.flux_half, calculated.flux_int)
     assert calculated_positions != (start.flux_half, start.flux_int)
 
-    plugin.actions.move.execute(session, ("half", 1.0))
+    plugin.actions.set_lines.execute(session, (1.0, 2.0))
     plugin.execute_command(session, "set_conjugate", {"enabled": True})
     session.commit(lambda state: replace(state, magnitude_only=True))
     latest = session.snapshot()
@@ -141,5 +196,5 @@ def test_submission_failure_recovers_input(plugin):
         plugin.start_alignment(session)
     assert not plugin.alignment_busy
     assert plugin.info()["alignment_error"] == "pool unavailable"
-    plugin.actions.move.execute(session, ("half", 1.0))
+    plugin.actions.set_lines.execute(session, (1.0, 2.0))
     assert session.snapshot().flux_half == 1.0

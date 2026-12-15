@@ -119,7 +119,7 @@ def test_plugin_typed_actions_and_commands_share_committed_state():
     assert start.magnitude_only is True
     assert start.conjugate is False
 
-    plugin.actions.move.execute(session, ("half", start.flux_half + 0.6))
+    plugin.actions.set_lines.execute(session, (start.flux_half + 0.6, start.flux_int))
     after_gui = session.snapshot()
     assert after_gui.flux_half == pytest.approx(start.flux_half + 0.6)
     assert after_gui.flux_int == start.flux_int
