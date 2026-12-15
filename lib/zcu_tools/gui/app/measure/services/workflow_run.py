@@ -28,7 +28,10 @@ from zcu_tools.experiment.workflows import (
     RunStatus,
     TunablesSnapshot,
 )
-from zcu_tools.experiment.workflows.declaration import WorkflowScript
+from zcu_tools.experiment.workflows.declaration import (
+    WorkflowScript,
+    workflow_definition,
+)
 from zcu_tools.gui.form import FormErrors, FormModel
 from zcu_tools.gui.form_adapter import DraftOp
 from zcu_tools.gui.session.operation_handles import OperationOutcome
@@ -41,6 +44,7 @@ from zcu_tools.gui.session.operation_runner import (
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.session.services.progress import BoundProgressFactory
 
+from .operation_gate import OperationKind
 from .workflow_tunables import TunablesHost
 
 if TYPE_CHECKING:
@@ -126,7 +130,7 @@ class WorkflowController[F: FormModel, C]:
     A fixed controller accepts a replacement only after terminal cleanup. The
     current binding owns the unique form draft and fixed Start capture. Native
     Engine status remains authoritative; a token or binding is not acceptance.
-    Ask retains the original worker, operation, RUN lease and progress.
+    Ask retains the original worker, operation, exclusion lease and progress.
     Answer only signals that worker; it submits no producer. This does not
     arbitrate other processes or restore hardware. Commands run on the owner
     thread; startup publication and cooperative controls share a binding lock.
@@ -135,14 +139,14 @@ class WorkflowController[F: FormModel, C]:
     def __init__(
         self,
         runner: OperationRunner,
-        owner_id: str,
+        tab_id: str,
         *,
         on_finished: Callable[[RunStatus | None, BackgroundError | None], None],
     ) -> None:
         """Borrow runner and report terminal native delivery to the view.
 
-        owner_id labels the run lease and progress. runner owns that progress
-        service. on_finished receives authoritative native status (None before
+        tab_id identifies the workflow tab and labels its lease and progress.
+        runner owns progress. on_finished receives authoritative status (None before
         acceptance) and the original producer error, if any. Terminal cleanup
         fixes the native handle outcome and releases admission/lease/progress
         before notification. View errors are logged and do not alter outcome or
@@ -151,7 +155,7 @@ class WorkflowController[F: FormModel, C]:
         written after notification. No instrument call occurs here.
         """
         self._runner = runner
-        self._owner_id = owner_id
+        self._tab_id = tab_id
         self._on_finished = on_finished
         self._lock = RLock()
         self._run: _Run[F, C] | None = None
@@ -261,8 +265,11 @@ class WorkflowController[F: FormModel, C]:
         try:
             token = self._runner.begin(
                 OperationSpec(
-                    exclusion=ExclusionRequest("run", self._owner_id, "workflow run"),
-                    owner_id=self._owner_id,
+                    kind=OperationKind.WORKFLOW.value,
+                    note=f"workflow {workflow_definition(script).name} (tab {self._tab_id})",
+                    tab=self._tab_id,
+                    exclusion=ExclusionRequest(),
+                    owner_id=self._tab_id,
                     wants_progress=True,
                     cancel_hook=cancel,
                     work=work,
@@ -365,7 +372,7 @@ class WorkflowController[F: FormModel, C]:
 
         Engine owns ID matching, model/schema validation and loop delivery.
         Rejected answers propagate without changing the waiting exchange, worker
-        or RUN lease. Acceptance signals the retained worker; it is not terminal
+        or exclusion lease. Acceptance signals the retained worker; it is not terminal
         delivery. Author code never runs on this calling thread.
         """
         with self._lock:
@@ -407,7 +414,7 @@ class WorkflowController[F: FormModel, C]:
 
         Stale targets raise RunMismatch. Before native acceptance, record intent
         and return None. Ask resumes with None on its existing worker. The token,
-        progress and RUN lease remain until terminal owner delivery, including
+        progress and the exclusion lease remain until terminal owner delivery, including
         after native control I/O failure. No hardware rollback occurs.
         """
         with self._lock:

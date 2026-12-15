@@ -79,9 +79,11 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
 
     With no execution argument, files mirrors entry.info: ordered parameters,
     library and aliases records with absolute paths and installed SHA-256
-    revisions. Missing aliases uses null; no selected point returns []. This
-    query does not read point files or implicitly refresh them. ``soc.connected``
-    reports whether a board is installed, without reading its configuration.
+    revisions. Missing aliases uses null. An open entry with no selected point
+    reports the global files. With no open entry, files is []. This query does
+    not read point files or implicitly refresh them. ``soc.connected`` reports
+    whether a board is installed, without reading its configuration. ``running``
+    reports every live GUI operation with its origin, description and age.
     """
     detail = arguments.get("detail", "summary")
     if detail not in ("summary", "full"):
@@ -323,7 +325,7 @@ def build_operation_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]]:
     return {
         "status": {
             "handler": partial(status, ctx),
-            "description": "Read execution progress, full evidence, or global GUI status. First delivery of a writeback question attaches its PNGs. Global status lists operations, active executions, terminal_count and 10 recent terminal recipes. soc.connected reports board presence. ready.can_run is environment readiness; use draft_read for Form validity. files lists installed paths and revisions; no refresh.",
+            "description": "Read execution progress, evidence or GUI status. First writeback question attaches PNGs. running lists every live GUI op with tab, kind, by (user/agent/system), doing (display text) and elapsed_s. Also lists executions and recent terminal recipes. ready.can_run checks the environment; use draft_read for Form validity. files shows installed versions without refresh.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -361,7 +363,7 @@ def build_operation_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]]:
         },
         "cancel": {
             "handler": partial(cancel, ctx),
-            "description": "Cancel an execution, workflow run_id or GUI op. Omit scope to stop its root. Select kind, kind#N, operation:name or exact live_paths path; ambiguity returns candidates. Recipe run requires active tab.run. Acknowledgement is not cleanup completion.",
+            "description": "Ask an execution, workflow run_id or GUI op to stop. A live op without a stop hook returns not_cancellable. Omit scope for root; select kind, kind#N, operation:name or exact live_paths path. Ambiguity returns candidates. Recipe run needs active tab.run. Receipt is not completion.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

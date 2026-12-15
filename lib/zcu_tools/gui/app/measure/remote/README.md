@@ -189,7 +189,7 @@ consumes the question or records an accepted answer.
 Status retains `last_exchange` with the latest question envelope, accepted
 answer fields or null, and waiting/submitted/answered/cancelled state. Host
 acknowledgement proves answer validation and delivery, not run completion.
-Ask and Answer retain one worker and RUN lease through terminal owner
+Ask and Answer retain one worker and exclusion lease through terminal owner
 delivery; RPC/UI code never executes the author. Committed records project their
 directory, UTC commit time, read-order revisions, qualified model name and
 actual operation-attempt facts alongside the encoded authored record.
@@ -308,8 +308,10 @@ window returns `precondition_failed`. No automatic retry. See ADR-0068 and ADR-0
 
 ## Shutdown receipt
 
-`app.shutdown` checks idle, unsaved-data policy and view availability before
-acceptance. Shared dispatch binds its owner-thread close continuation to the
+`app.shutdown` returns `busy` while any operation handle is live, even with
+`discard_unsaved=true`. `tab.close` checks only handles belonging to that tab.
+Both use the registry behind `operation.active`; unsaved-data checks follow.
+Shared dispatch binds the owner-thread close continuation to the
 reply's terminal send. A blocked writer does not start shutdown. A complete
 success frame sent to the OS allows close; this is not a peer acknowledgement.
 Send, disconnect and enqueue failure also allow the accepted shutdown to close,
@@ -335,6 +337,8 @@ and uses `data.h5` metadata for identity and start time. It advances
 `GUI_VERSION` to 181.
 Wire version 149 adds the [draft RPCs](#草稿讀寫) and advances `GUI_VERSION` to 182.
 Wire version 152 adds writeback drafts and uses Spec-path ops for [writeback edits](#captured-writeback). It advances `GUI_VERSION` to 185.
+Wire version 154 reports every live handle via `operation.active`, adding `by`,
+`doing` and `elapsed_s`. It advances `GUI_VERSION` to 187.
 MCP imports `WIRE_VERSION` from
 [`wire_version.py`](wire_version.py) and rejects a GUI with a different wire version.
 
@@ -507,6 +511,12 @@ Diagnostics are separate from EventBus. The controller pushes diagnostics to the
 remote adapter sink, which broadcasts diagnostic payloads to clients regardless
 of subscription. Measure MCP does not subscribe, queue or piggyback events.
 Agent-visible async completion comes from operation request/reply, not pushes.
+`operation.active` returns `{operations: [{op, tab, kind, by, doing, elapsed_s}]}`.
+`tab` is the owning experiment or workflow tab, or null for session operations.
+`kind` is `run`, `analyze`, `workflow`, `startup`, `device` or `soc`. `by` is the
+origin captured at open (`user`, `agent` or `system`); `doing` is display text.
+Pass `op` as `operation_id` to await or cancel. Cancel without a hook returns
+`not_cancellable`.
 
 Run 完成不保存 raw。RPC 呼叫 `tab.save_data` 才保存 raw；recipe worker 的保存也是顯式呼叫。
 `tab.snapshot`、`tab.analyze` 的 start reply 與 source-bound analysis result 的 `operation_state`

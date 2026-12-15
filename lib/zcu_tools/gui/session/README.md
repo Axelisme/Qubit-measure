@@ -106,11 +106,11 @@ Types、events、operation handles、ports、state、pbar_host 和 control facet
 
 #### Operation 的 lease 與取消
 
-`zcu_tools.gui.session.hardware_gate.RunBlocksHardwareGate` 按 wire 字串比對 session 的 `OperationKind` 和 app 的 RUN kind。RUN 擋 RUN、SoC 和 device mutations；device mutations 按 resource ID 互斥；SoC connect 擋 RUN 和 SoC connect。App gate 只保留自身 kind/policy 邊界。Lease 記 captured origin、human note 和 monotonic start，在 register/release 發 `GateChangedPayload`；`snapshot()` 只投影 active duration，不露 raw epoch。
+`zcu_tools.gui.session.hardware_gate.RunBlocksHardwareGate` 按操作 kind 判斷互斥。App 傳入的 run kinds 彼此互斥，也與 `soc` 和 `device` 操作互斥。`device` 按 resource ID 互斥；`soc` 操作彼此互斥。Gate 從 `OperationSpec` 取得 kind 和描述，在 register/release 發 `GateChangedPayload`；`snapshot()` 投影租約已持有的秒數。
 
-`zcu_tools.gui.session.operation_runner.OperationRunner` 不認領域 kind。Owner 經 `OperationSpec` 交政策；runner 依序 ensure admission、create handle、register lease、建 progress、submit、settle。Run、Analyze、device 和 SoC connect 走同一機制。`open_lease` 交可跨 callback 保存的 token、settle、origin，`inline` 包同步 lexical body。Lease 不常駐 ambient origin，callback 執行時才進 captured origin。Terminal policy callback 例外記 log 並 settle failed。Cleanup 分別 best effort 丟 progress、settle handle、release exclusion。再次呼叫同一 closure 記錯並 no-op。
+`zcu_tools.gui.session.operation_runner.OperationRunner` 不認領域 kind。Owner 經 `OperationSpec` 交政策；runner 依序 ensure admission、create handle、register lease、建 progress、submit、settle。Run、Analyze、workflow、啟動腳本、device 和 SoC connect 走同一機制。`open_lease` 交可跨 callback 保存的 token、settle、origin，`inline` 包同步 lexical body。Lease 不常駐 ambient origin，callback 執行時才進 captured origin。Terminal policy callback 例外記 log 並 settle failed。Cleanup 分別 best effort 丟 progress、settle handle、release exclusion。再次呼叫同一 closure 記錯並 no-op。
 
-`zcu_tools.gui.session.operation_handles.OperationHandles` 不存 kind。`create(cancel_hook=..., origin=...)` 要 caller 明示 captured origin；`event_origin(token)` 從 live 或 retained-done record 投影字串 operation ID。`has_cancel_hook` 和 channel 的 `can_cancel` 查一般取消能力。`OperationChannel` 將 Settled／Stop 依單一 FIFO 投遞。Cancel hook 失敗只記 log，Stop 仍入列，`cancel_all` 繼續其他 operations。
+`zcu_tools.gui.session.operation_handles.OperationHandles` 記錄操作的 kind、描述、所屬 tab、發起 origin 和開始時間。`active_operations()` 與 `live_count()` 從同一份 live records 讀取。`event_origin(token)` 從 live 或 retained-done record 投影字串 operation ID。`has_cancel_hook` 和 channel 的 `can_cancel` 查一般取消能力。`OperationChannel` 將 Settled／Stop 依單一 FIFO 投遞。Cancel hook 失敗只記 log，Stop 仍入列，`cancel_all` 繼續其他 operations。
 
 `zcu_tools.gui.session.services.progress.ProgressService` 提供 per-operation pbar、bound factory 和 owner subscriptions，經 `ProgressTransport` 投遞。壞 listener 逐一記錄並 detach，其他 view 與 cleanup 繼續。`zcu_tools.gui.session.scopes.progress_ambient` 是 Qt-free pbar ContextVar，Figure 用 operation-owned Plots，不用該 scope。`pbar_host.ProgressBar` 給 worker `update(delta)` 與 `set_progress(n)`，主線程 `ProgressBarModel` 保狀態。UI 的 `LightweightProgressBar.setValue` 只更新狀態並排 repaint；`ProgressStack` 只寫改變的 maximum/format/value，可注入 profiling callback 分量測 derive 與 writes。
 
@@ -174,7 +174,7 @@ Expression 與固定 capture 共用 entry 的 [AliasReference](../../resources/e
 
 ### SoC 配對與釋放
 
-`zcu_tools.gui.session.services.connection.SoCConnectionService` 在 owner thread 以 `SoCConnectionService.install_soc(soc, soccfg, release=None)` 換 board/config，`uninstall_soc()` 發布空 pair。兩者走 `SOC_CONNECT` gate，Run 或 connect 中拒絕。不判斷來源身分，發布目前 pair；替換或卸載後執行舊板的 release 一次。自建連線用 `release_soc_proxy`，caller 安裝則用明示 release，省略就不執行。Release 失敗記 log，不阻止替換。SoC connect 是 off-main、無取消點的 `OperationRunner` client，終局發 `ConnectionFinishedPayload`。
+`zcu_tools.gui.session.services.connection.SoCConnectionService` 在 owner thread 以 `SoCConnectionService.install_soc(soc, soccfg, release=None)` 換 board/config，`uninstall_soc()` 發布空 pair。兩者用 `soc` kind 取得 lease，與 Run、workflow 和其他 SoC 操作互斥。不判斷來源身分，發布目前 pair；替換或卸載後執行舊板的 release 一次。自建連線用 `release_soc_proxy`，caller 安裝則用明示 release，省略就不執行。Release 失敗記 log，不阻止替換。SoC connect 是 off-main、無取消點的 `OperationRunner` client，終局發 `ConnectionFinishedPayload`。
 
 ### Device 的註冊、讀值與關閉
 

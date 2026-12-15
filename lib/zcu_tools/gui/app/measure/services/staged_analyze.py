@@ -87,10 +87,6 @@ class StagedAnalyzeService:
         # Only interactive operations retain resources across owner callbacks.
         self._interactive_leases: dict[str, OperationLease] = {}
 
-    def active_operations(self) -> tuple[tuple[str, int], ...]:
-        """Return each tab's live handle for status, regardless of starter."""
-        return tuple(sorted(self._active_tokens.items()))
-
     # -- shared handle bookkeeping -----------------------------------------
 
     def _release(self, tab_id: str, outcome: OperationOutcome) -> None:
@@ -104,6 +100,9 @@ class StagedAnalyzeService:
         """Retain an interactive lease without retaining ambient event origin."""
         lease = self._runner.open_lease(
             OperationSpec(
+                kind="analyze",
+                note=f"interactive analysis (tab {tab_id})",
+                tab=tab_id,
                 exclusion=None,
                 owner_id=tab_id,
                 wants_progress=False,
@@ -206,6 +205,9 @@ class StagedAnalyzeService:
             )
 
         spec = OperationSpec(
+            kind="analyze",
+            note=f"{self.FAILURE_STAGE} analysis (tab {tab_id})",
+            tab=tab_id,
             exclusion=None,  # analyze has no exclusion facet (ADR-0066)
             owner_id=tab_id,
             wants_progress=False,
@@ -225,8 +227,7 @@ class StagedAnalyzeService:
                 )
             )
             raise
-        # Keep all live operations visible to status queries. Interactive
-        # accessors distinguish their own tokens through _interactive_tabs.
+        # Keep the token for the tab's interaction state and event origin.
         self._active_tokens[tab_id] = token
 
         # POST-BEGIN: mark analyzing after submit succeeds (begin-raise = no worker).

@@ -819,7 +819,7 @@ def _check_workflow_cancelled(
     assert driver.observe(object_name="workflow.answer_status").text == "提問已取消"
     assert ctrl.workflow_control().tabs()[0].run_id == run_id
     assert ctrl.workflow_control().tabs()[0].operation_id is None
-    assert not any(p.kind == "run" for p in ctrl.get_hardware_gate_presence())
+    assert not any(p.kind == "workflow" for p in ctrl.get_hardware_gate_presence())
     completed = ctrl.operation_control.await_operation(token, 0)
     assert completed is not None and completed.reason == "completed"
     assert completed.outcome is not None
@@ -858,7 +858,7 @@ def test_remote_workflow_stop_reclaims_before_cancelling_same_operation(
     lease = tuple(
         (p.kind, p.origin_kind, p.note) for p in ctrl.get_hardware_gate_presence()
     )
-    assert any(kind == "run" for kind, _origin, _note in lease)
+    assert any(kind == "workflow" for kind, _origin, _note in lease)
     ctrl.control_identity.connect("workflow-client", "workflow-agent", "owner")
     observed: list[tuple[str, bool, str | None, int | None]] = []
 

@@ -592,6 +592,10 @@ class Controller:
         """
         return self._guard_svc.admit(tab_id, action)
 
+    def has_active_run_lease(self) -> bool:
+        """Return whether any experiment Run or workflow holds the hardware gate."""
+        return self._operation_gate.has_active_run()
+
     def get_hardware_gate_presence(self) -> tuple[GatePresence, ...]:
         return self._operation_gate.snapshot()
 
@@ -846,9 +850,11 @@ class Controller:
 
         Owner-only; returns an operation token. Script failures publish a
         path/line diagnostic and retain earlier commands. Repeated start raises
-        RuntimeError. The shared background drain includes this work.
+        RuntimeError. The shared background drain includes this work, which
+        starts with the system event origin.
         """
-        return self._services.startup.start(path, self._services.startup_context)
+        with self._bus.origin(STARTUP_ORIGIN):
+            return self._services.startup.start(path, self._services.startup_context)
 
     def finish_close(self, timeout_ms: int = 5000) -> None:
         """Drain, run script callbacks in reverse order, then close managed hardware.

@@ -28,7 +28,7 @@ Agent 用 Measure MCP 做量測，用腳本分析已保存的資料。Agent 需�
 
 **例子。** Overnight 或 T1 over flux 用 L3 workflow；聯合擬合多次量測的資料用同層的分析腳本。
 
-**邊界。** Notebook 是使用者的 L1 入口，agent 目前不經 Notebook。Recipe 透過 L1 owner 操作 GUI；workflow 走實驗 runtime、自行保存。Measure-gui 與 workflow 共用程序、session、RUN lease 和 MCP server，承載細節見 [Measure GUI README](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
+**邊界。** Notebook 是使用者的 L1 入口，agent 目前不經 Notebook。Recipe 透過 L1 owner 操作 GUI；workflow 走實驗 runtime、自行保存。Measure-gui 與 workflow 共用程序、session、operation gate 和 MCP server，承載細節見 [Measure GUI README](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
 
 **依據。** 使用者 2026-10-12 裁定分層及 L0 的存取邊界。見[分層討論](../discussions/2026-10-12-agent-interface-layers.md)。Recipe 依是否編排 GUI 操作來定義，不以參數少或單次實驗來定義；協作改用 async，見下文。使用者 2026-10-21 裁定由 measure-gui 承載 workflow。見 [Workflow 定位與承載](../discussions/2026-10-21-workflow-positioning-and-hosting.md)。
 
@@ -60,7 +60,7 @@ Agent 用 Measure MCP 做量測，用腳本分析已保存的資料。Agent 需�
 
 ### Async 協作與控制命令
 
-**規則。** Recipe 與 workflow 的作者使用 `async def`／`await`，共用 `experiment.script_host.ScriptHost`。Caller 以 catalog 實名建立根 Scope；`host.root` 就是該物件。Host 在 caller 指定的 worker 執行作者 coroutine 一次，完成 `finally` 與 executor drain 才返回或拋錯，不 cancel 作者 task。它不改 GUI scheduler、operation owner、RUN lease 或 drain 邊界。Workflow 框架提供 `Scope.call`、`CallContext`，lib 的 `run_core` 組合資源並轉接 core，作者使用兩者且明選保存的 completion。Device snapshot 存在 `RunRecord.metadata`，不進 operation facts，見 [[0062]]、[[0063]]。
+**規則。** Recipe 與 workflow 的作者使用 `async def`／`await`，共用 `experiment.script_host.ScriptHost`。Caller 以 catalog 實名建立根 Scope；`host.root` 就是該物件。Host 在 caller 指定的 worker 執行作者 coroutine 一次，完成 `finally` 與 executor drain 才返回或拋錯，不 cancel 作者 task。它不改 GUI scheduler、operation owner、硬體互斥或 drain 邊界。Workflow 框架提供 `Scope.call`、`CallContext`，lib 的 `run_core` 組合資源並轉接 core，作者使用兩者且明選保存的 completion。Device snapshot 存在 `RunRecord.metadata`，不進 operation facts，見 [[0062]]、[[0063]]。
 
 **例子。** Workflow 自行實作同步 `acquire(cfg, *, context)`，再 `await run_core(scope, acquire, cfg)`。一般工作用 `call`，每次只執行 `fn` 一次，不自動重試。`on_completed` 在作者 worker、operation 尚存活時同步記錄完成資料，再查根取消；hook 不 await、不重入，`fn` 或 hook 的原錯誤照樣傳出。[共用 ScriptHost](../../lib/zcu_tools/experiment/README.md#shared-async-script-host)與 [workflow 的 operation 契約](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)說明結果、資源與關閉。
 

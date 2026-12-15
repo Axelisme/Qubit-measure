@@ -168,7 +168,7 @@ def test_poll_receipt_distinguishes_skipped_from_submitted_reads(
     if skip == "gate":
         gate.register(
             99,
-            OperationKind.DEVICE_DISCONNECT,
+            OperationKind.DEVICE,
             owner_id="held",
             origin_kind="user",
             note="held mutation",
@@ -327,7 +327,7 @@ def test_poll_device_info_polls_setting_up_device(qapp, device_workers: DeviceWo
 
 @pytest.mark.parametrize(
     "kind",
-    [OperationKind.DEVICE_CONNECT, OperationKind.DEVICE_DISCONNECT],
+    [OperationKind.DEVICE, OperationKind.DEVICE],
 )
 def test_poll_device_info_skips_non_setup_device_mutation(
     qapp, device_workers: DeviceWorkers, kind: OperationKind

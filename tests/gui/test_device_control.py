@@ -9,7 +9,6 @@ from zcu_tools.device.fake import FakeDeviceInfo
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.session.device_control import DeviceControlFacet
 from zcu_tools.gui.session.device_models import (
-    ActiveDeviceOperation,
     ConnectDeviceRequest,
     DeviceEntry,
     DeviceSnapshot,
@@ -22,7 +21,6 @@ from zcu_tools.gui.session.events import (
     DeviceSetupStartedPayload,
 )
 from zcu_tools.gui.session.pbar_host import ProgressBarModel
-from zcu_tools.gui.session.ports import OperationKind
 from zcu_tools.gui.session.state import DeviceStatus
 
 from tests.gui._control_fakes import CallLog, RecordedCall, call
@@ -38,12 +36,6 @@ class RecordingDevice:
             address="addr",
             status=DeviceStatus.CONNECTED,
             info=self.info,
-        )
-        self.active_operation = ActiveDeviceOperation(
-            device_name="fd",
-            kind=OperationKind.DEVICE_CONNECT,
-            snapshot=self.snapshot,
-            token=21,
         )
 
     def start_connect_device(self, req: ConnectDeviceRequest) -> int:
@@ -95,10 +87,6 @@ class RecordingDevice:
     def get_device_unit(self, name: str) -> str:
         self._log.add("device", "get_device_unit", name)
         return "A"
-
-    def get_active_device_operations(self) -> tuple[ActiveDeviceOperation, ...]:
-        self._log.add("device", "get_active_device_operations")
-        return (self.active_operation,)
 
 
 class RecordingProgress:
@@ -234,12 +222,6 @@ def test_device_control_facet_forwards_deliberate_device_dialog_contract() -> No
             lambda: facet.get_device_unit("fd"),
             "A",
             call("device", "get_device_unit", "fd"),
-        ),
-        (
-            "get_active_device_operations",
-            facet.get_active_device_operations,
-            (device.active_operation,),
-            call("device", "get_active_device_operations"),
         ),
         (
             "attach_progress",

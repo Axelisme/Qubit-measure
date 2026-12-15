@@ -47,6 +47,10 @@ def _register(gate: ExclusionGate, *args, **kwargs) -> None:
             lambda: (MeasureOperationGate(BaseEventBus()), MeasureOpKind.RUN),
             id="measure",
         ),
+        pytest.param(
+            lambda: (MeasureOperationGate(BaseEventBus()), MeasureOpKind.WORKFLOW),
+            id="workflow",
+        ),
     ]
 )
 def gate_case(request: pytest.FixtureRequest) -> GateCase:
@@ -58,22 +62,19 @@ def gate_case(request: pytest.FixtureRequest) -> GateCase:
     ("active_getter", "requested_getter"),
     [
         (lambda run: run, lambda run: run),
-        (lambda run: run, lambda _run: OperationKind.SOC_CONNECT),
-        (lambda run: run, lambda _run: OperationKind.DEVICE_CONNECT),
-        (lambda _run: OperationKind.SOC_CONNECT, lambda run: run),
+        (lambda run: run, lambda _run: MeasureOpKind.RUN),
+        (lambda _run: MeasureOpKind.RUN, lambda run: run),
+        (lambda run: run, lambda _run: MeasureOpKind.STARTUP),
+        (lambda _run: MeasureOpKind.STARTUP, lambda run: run),
+        (lambda run: run, lambda _run: OperationKind.SOC),
+        (lambda run: run, lambda _run: OperationKind.DEVICE),
+        (lambda _run: OperationKind.SOC, lambda run: run),
         (
-            lambda _run: OperationKind.SOC_CONNECT,
-            lambda _run: OperationKind.SOC_CONNECT,
+            lambda _run: OperationKind.SOC,
+            lambda _run: OperationKind.SOC,
         ),
-        (lambda _run: OperationKind.DEVICE_CONNECT, lambda run: run),
-        (
-            lambda _run: OperationKind.DEVICE_CONNECT,
-            lambda _run: OperationKind.DEVICE_DISCONNECT,
-        ),
-        (
-            lambda _run: OperationKind.DEVICE_SETUP,
-            lambda _run: OperationKind.DEVICE_CONNECT,
-        ),
+        (lambda _run: OperationKind.DEVICE, lambda run: run),
+        (lambda _run: OperationKind.DEVICE, lambda _run: OperationKind.DEVICE),
     ],
 )
 def test_ensure_can_start_rejects_conflicts(
@@ -94,14 +95,12 @@ def test_allows_soc_connect_during_device_mutation(
     gate_case: GateCase,
 ) -> None:
     gate, _run_kind = gate_case
-    _register(
-        gate, 1, OperationKind.DEVICE_CONNECT, owner_id="device", resource_id="flux"
-    )
+    _register(gate, 1, OperationKind.DEVICE, owner_id="device", resource_id="flux")
 
-    gate.ensure_can_start(OperationKind.SOC_CONNECT)  # no conflict
-    _register(gate, 2, OperationKind.SOC_CONNECT, owner_id="soc")
+    gate.ensure_can_start(OperationKind.SOC)  # no conflict
+    _register(gate, 2, OperationKind.SOC, owner_id="soc")
 
-    assert gate.has_active(OperationKind.SOC_CONNECT)
+    assert gate.has_active(OperationKind.SOC)
     gate.release(2)
 
 
@@ -111,11 +110,11 @@ def test_device_mutations_of_different_devices_are_concurrent(
     """Phase C: a device mutation does not block a mutation of a *different*
     device (resource-aware conflict scoped by resource_id)."""
     gate, _run_kind = gate_case
-    _register(gate, 1, OperationKind.DEVICE_SETUP, owner_id="a", resource_id="devA")
+    _register(gate, 1, OperationKind.DEVICE, owner_id="a", resource_id="devA")
 
     # Different device → no conflict; it registers alongside.
-    gate.ensure_can_start(OperationKind.DEVICE_SETUP, resource_id="devB")
-    _register(gate, 2, OperationKind.DEVICE_SETUP, owner_id="b", resource_id="devB")
+    gate.ensure_can_start(OperationKind.DEVICE, resource_id="devB")
+    _register(gate, 2, OperationKind.DEVICE, owner_id="b", resource_id="devB")
 
     assert gate.is_device_mutating("devA")
     assert gate.is_device_mutating("devB")
@@ -128,10 +127,10 @@ def test_device_mutation_of_same_device_conflicts(
 ) -> None:
     """A mutation of the SAME device still conflicts (resource-aware match)."""
     gate, _run_kind = gate_case
-    _register(gate, 1, OperationKind.DEVICE_SETUP, owner_id="a", resource_id="devA")
+    _register(gate, 1, OperationKind.DEVICE, owner_id="a", resource_id="devA")
 
     with pytest.raises(OperationConflictError):
-        gate.ensure_can_start(OperationKind.DEVICE_CONNECT, resource_id="devA")
+        gate.ensure_can_start(OperationKind.DEVICE, resource_id="devA")
     gate.release(1)
 
 
@@ -145,13 +144,13 @@ def test_run_blocks_every_device_mutation_regardless_of_resource(
     _register(gate, 1, run_kind, owner_id="tab")
     # Any device, any name → still blocked.
     with pytest.raises(OperationConflictError):
-        gate.ensure_can_start(OperationKind.DEVICE_SETUP, resource_id="devA")
+        gate.ensure_can_start(OperationKind.DEVICE, resource_id="devA")
     with pytest.raises(OperationConflictError):
-        gate.ensure_can_start(OperationKind.DEVICE_SETUP, resource_id="devB")
+        gate.ensure_can_start(OperationKind.DEVICE, resource_id="devB")
     gate.release(1)
 
     # And the reverse: a device mutation blocks RUN.
-    _register(gate, 2, OperationKind.DEVICE_SETUP, owner_id="a", resource_id="devA")
+    _register(gate, 2, OperationKind.DEVICE, owner_id="a", resource_id="devA")
     with pytest.raises(OperationConflictError):
         gate.ensure_can_start(run_kind)
     gate.release(2)
@@ -161,7 +160,7 @@ def test_tracks_device_mutation_by_name(
     gate_case: GateCase,
 ) -> None:
     gate, _run_kind = gate_case
-    _register(gate, 1, OperationKind.DEVICE_SETUP, owner_id="setup", resource_id="flux")
+    _register(gate, 1, OperationKind.DEVICE, owner_id="setup", resource_id="flux")
 
     assert gate.is_device_mutating("flux")
     assert not gate.is_device_mutating("rf")
@@ -205,7 +204,7 @@ def test_presence_snapshot_uses_monotonic_age_and_emits_changes() -> None:
     bus = BaseEventBus()
     changed: list[GateChangedPayload] = []
     bus.subscribe(GateChangedPayload, changed.append)
-    gate = RunBlocksHardwareGate(run_kind="run", bus=bus, clock=lambda: now[0])
+    gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus, clock=lambda: now[0])
 
     gate.register(
         1,
@@ -242,10 +241,10 @@ def test_presence_snapshot_uses_monotonic_age_and_emits_changes() -> None:
 
 
 def test_presence_supports_multiple_device_leases() -> None:
-    gate = RunBlocksHardwareGate(run_kind="run", bus=BaseEventBus())
+    gate = RunBlocksHardwareGate(run_kinds=("run",), bus=BaseEventBus())
     gate.register(
         1,
-        OperationKind.DEVICE_SETUP,
+        OperationKind.DEVICE,
         owner_id="a",
         origin_kind="user",
         note="setup device: a",
@@ -253,7 +252,7 @@ def test_presence_supports_multiple_device_leases() -> None:
     )
     gate.register(
         2,
-        OperationKind.DEVICE_CONNECT,
+        OperationKind.DEVICE,
         owner_id="b",
         origin_kind="system",
         note="connect device: b",
@@ -261,13 +260,13 @@ def test_presence_supports_multiple_device_leases() -> None:
     )
 
     assert [(item.kind, item.note) for item in gate.snapshot()] == [
-        ("device_setup", "setup device: a"),
-        ("device_connect", "connect device: b"),
+        ("device", "setup device: a"),
+        ("device", "connect device: b"),
     ]
 
 
 def test_register_rejects_blank_presence_note() -> None:
-    gate = RunBlocksHardwareGate(run_kind="run", bus=BaseEventBus())
+    gate = RunBlocksHardwareGate(run_kinds=("run",), bus=BaseEventBus())
     with pytest.raises(ValueError, match="note"):
         gate.register(
             1,

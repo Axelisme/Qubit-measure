@@ -103,7 +103,7 @@ class SoCConnectionService:
 
         Call on the session owner thread. Replace any installed pair, clear the
         remote endpoint, bump the SoC version and publish SOC_CHANGED. Reject
-        Run or connect conflicts through the SOC_CONNECT gate. release is a
+        Run or connect conflicts through the SoC gate. release is a
         zero-argument callable this service runs once on the owner thread after
         the board is replaced or uninstalled; None means the board holds nothing
         to release. A release failure is logged and does not stop replacement.
@@ -131,11 +131,9 @@ class SoCConnectionService:
         release: Callable[[], None] | None,
     ) -> None:
         spec = OperationSpec(
-            exclusion=ExclusionRequest(
-                kind=OperationKind.SOC_CONNECT,
-                owner_id="soc",
-                note="replace SoC",
-            ),
+            kind=OperationKind.SOC.value,
+            note="replace SoC" if soc is not None else "disconnect SoC",
+            exclusion=ExclusionRequest(),
             owner_id="soc",
             wants_progress=False,
             cancel_hook=None,
@@ -191,7 +189,7 @@ class SoCConnectionService:
         The wire path (``soc.connect``) wants a single blocking call that returns
         the connected SoC directly, with all post-connect side effects applied
         before it returns — so it runs on-main and the IO worker blocks on it. It
-        still holds the same SOC_CONNECT exclusion lease as the async path (so the
+        still holds the same SoC exclusion lease as the async path (so the
         wire connect and the GUI's connect button cannot race), minting a token
         purely as the lease handle (no async await: the work runs inline here, not
         on a bg thread). On success it calls the shared ``_apply_connection`` — the
@@ -202,11 +200,9 @@ class SoCConnectionService:
             raise TypeError(f"Unsupported connect request: {type(req).__name__}")
 
         spec = OperationSpec(
-            exclusion=ExclusionRequest(
-                kind=OperationKind.SOC_CONNECT,
-                owner_id="soc",
-                note="connect SoC (remote)",
-            ),
+            kind=OperationKind.SOC.value,
+            note=f"connect SoC at {req.ip}:{req.port}",
+            exclusion=ExclusionRequest(),
             owner_id="soc",
             wants_progress=False,
             cancel_hook=None,
@@ -256,11 +252,9 @@ class SoCConnectionService:
                 )
 
         spec = OperationSpec(
-            exclusion=ExclusionRequest(
-                kind=OperationKind.SOC_CONNECT,
-                owner_id="soc",
-                note="connect SoC (remote)",
-            ),
+            kind=OperationKind.SOC.value,
+            note=f"connect SoC at {req.ip}:{req.port}",
+            exclusion=ExclusionRequest(),
             owner_id="soc",
             wants_progress=False,
             cancel_hook=None,

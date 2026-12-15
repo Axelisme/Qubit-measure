@@ -29,7 +29,7 @@ same stacked area. New Tab lists registrations for the displayed kind.
 `WorkflowTabs` subscribes to the shared workflow facet, so remote opens mount
 panes without going through a GUI selection command. Same-name tabs keep
 monotonic display numbers. The status badge returns to the active workflow.
-The shared RUN lease locks competing panes and Entry/SoC submissions.
+An experiment Run or workflow lease locks competing panes and Entry/SoC submissions.
 
 `WorkflowPane` renders the facet's Plan and Tunables drafts with `FormEditor`.
 It forwards Refresh, Start, Stop, Apply and Discard to the facet.

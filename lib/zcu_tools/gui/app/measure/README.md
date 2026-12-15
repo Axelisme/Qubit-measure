@@ -195,7 +195,7 @@ It does not duplicate the existing facet commands.
 same session bundle to embedded borrowers. `Controller.workflow_control()`
 provides the headless workflow tab registry, captured forms, native run control
 and retained figure/record queries. GUI panes and remote callers use this same
-owner. Workflow runs borrow the session RUN lease, runner and progress. Closing
+owner. Workflow runs borrow the session runner, hardware gate and progress. Closing
 an idle workflow tab releases only its presentation. Panes dispose their own
 subscriptions, editors and timers before deleting children; they never drain
 or disconnect the shared session. Native Ask answers and cancellation drain
@@ -234,7 +234,8 @@ a caller-built board on the owner thread and take ownership of it, with an optio
 `finish_close()` drains, runs startup callbacks in reverse order, then calls
 `close_hardware()` to unpublish the board, running its release, and then close registered drivers.
 MainWindow close, programmatic shutdown and the runtime fallback use this same
-ordering. Drain timeout preserves resources and raises for retry. Callback and
+ordering. Window close uses the live handle count for its confirmation dialog.
+Remote shutdown instead refuses while any handle is live. Drain timeout preserves resources and raises for retry. Callback and
 driver failures are logged without skipping the remaining cleanup. Boards remain
 caller-owned and have no required close method.
 
@@ -339,7 +340,8 @@ imports the lab registry.
 `Controller.workflow_control()` returns the headless facet. Each `open(name)`
 creates independent plan/tunables drafts, including repeated names. `tab_id`
 addresses a draft owner; `run_id` addresses its native run. Start, Stop and Apply
-use the same runner, operation and RUN lease as experiment tabs.
+use the same runner as experiment tabs. The `workflow` lease conflicts with
+`run` and other workflow leases.
 Busy runs, including Ask waits, refuse tab close. Closing the last idle workflow tab
 does not drain services or disconnect hardware.
 
@@ -360,7 +362,7 @@ batch submits the current shared draft.
 `WorkflowAttachment(script=...)` pairs an async workflow with its native plan,
 live tunables and optional summary types. One Runner worker calls Engine.execute
 through terminal completion. Ask retains that worker, operation, progress and
-RUN lease. Answer signals it without another submission.
+exclusion lease. Answer signals it without another submission.
 Running and waiting Apply both publish a complete tunables model and a new revision.
 The next tun.current read sees it; already captured operation cfg stays unchanged.
 Each operation calls its callable once. Cooperative child cancellation delivers
@@ -380,7 +382,7 @@ RPC/MCP status read the same facts. GUI Answer sends the rendered question ID,
 not whichever question is pending at click time. Submitted is not acceptance.
 Stop releases Ask with None on its existing worker. Control I/O failure retains
 its original cause and fails after worker cleanup. Only terminal owner delivery
-settles the operation and releases RUN.
+settles the operation and releases the lease.
 The tab injects `WorkflowPlots`. Each `Scope.call` receives fresh same-host operation Plots. The framework
 finishes them before returning or propagating an error; run_core adapts core calls.
 `WorkflowFigures` tiles workflow figures and the current operation together,

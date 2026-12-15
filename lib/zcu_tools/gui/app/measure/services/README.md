@@ -54,7 +54,7 @@ State 不規劃 artifacts、不遞增提交版本，也不清理退役資源。
 ## 共用資源與相鄰 owners
 
 [session](../../../session/README.md) 擁有 context、SoC、device、progress 與 OperationRunner。
-Measure 的實驗與 workflow 使用同一份 SessionServices，借用相同 runner、progress 與硬體 lease。
+Measure 的實驗與 workflow 使用同一份 SessionServices，借用同一 runner、progress 與硬體 gate。
 各操作提供自己的 policy，OperationRunner 執行共用的 operation 生命週期。
 
 保存由 [artifacts](../artifacts/) 擁有，proposal／draft／Apply 由 [writeback](../writeback/README.md) 擁有。

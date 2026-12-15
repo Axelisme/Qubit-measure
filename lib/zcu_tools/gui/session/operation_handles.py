@@ -34,7 +34,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
-from zcu_tools.gui.event_bus import EventOrigin
+from zcu_tools.gui.event_bus import EventOrigin, OriginKind
 
 logger = logging.getLogger(__name__)
 
@@ -292,12 +292,36 @@ class OperationChannel:
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class ActiveOperation:
+    """Live handle and display metadata, sampled on the owner thread.
+
+    op is the wait/cancel token; tab is its tab ID, if any. kind is the
+    caller's operation category and by is the captured frontend or system
+    origin. doing is display text only; elapsed_s is the age in seconds.
+    """
+
+    op: int
+    tab: str | None
+    kind: str
+    by: OriginKind
+    doing: str
+    elapsed_s: float
+
+
 @dataclass(frozen=True)
 class _OperationRecord:
     channel: OperationChannel
     origin: EventOrigin
+    kind: str
+    note: str
+    tab: str | None
     started_at: float
     finished_at: float | None = None
+
+    def elapsed_at(self, now: float) -> float:
+        end = self.finished_at if self.finished_at is not None else now
+        return max(0.0, end - self.started_at)
 
 
 class OperationHandles:
@@ -314,9 +338,18 @@ class OperationHandles:
         self._done: OrderedDict[int, _OperationRecord] = OrderedDict()
 
     def create(
-        self, cancel_hook: CancelHook | None = None, *, origin: EventOrigin
+        self,
+        cancel_hook: CancelHook | None = None,
+        *,
+        origin: EventOrigin,
+        kind: str,
+        note: str,
+        tab: str | None = None,
     ) -> int:
         """Mint an operation token and open its channel (pending).
+
+        Record the initiating origin, category, nonblank display note and
+        owning tab ID (or None). A blank note raises ValueError before opening.
 
         ``cancel_hook`` is the callable invoked by ``stop()`` after enqueueing
         the Stop event; it encapsulates how cancellation interrupts the work:
@@ -326,11 +359,16 @@ class OperationHandles:
 
         Returns the token (operation_id).
         """
+        if not note.strip():
+            raise ValueError("operation note must not be blank")
         token = self._next_token
         self._next_token += 1
         self._live[token] = _OperationRecord(
             channel=OperationChannel(cancel_hook),
             origin=origin,
+            kind=kind,
+            note=note,
+            tab=tab,
             started_at=time.monotonic(),
         )
         logger.debug("operation create: token=%d", token)
@@ -352,8 +390,7 @@ class OperationHandles:
         record = self._record(token)
         if record is None:
             return None
-        end = record.finished_at if record.finished_at is not None else time.monotonic()
-        return max(0.0, end - record.started_at)
+        return record.elapsed_at(time.monotonic())
 
     def settle(self, token: int, outcome: OperationOutcome) -> None:
         """Mark the operation terminal: settle its channel and retain (LRU).
@@ -493,10 +530,21 @@ class OperationHandles:
             record = self._done.get(token)
         return record
 
+    def active_operations(self) -> tuple[ActiveOperation, ...]:
+        """Snapshot every pending handle on the owner thread, in opening order."""
+        now = time.monotonic()
+        return tuple(
+            ActiveOperation(
+                token,
+                record.tab,
+                record.kind,
+                record.origin.kind,
+                record.note,
+                record.elapsed_at(now),
+            )
+            for token, record in self._live.items()
+        )
+
     def live_count(self) -> int:
-        """How many operations are live (pending) right now, of any facet —
-        run / device / connect AND analyze / interactive. The shutdown confirm
-        reads this to decide whether closing will interrupt work (Handles owns
-        the lifecycle, so it is the authority on "is anything in progress",
-        unlike the gate which only knows hardware exclusions)."""
+        """Count all pending handles on the owner thread for window close."""
         return len(self._live)

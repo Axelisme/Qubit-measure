@@ -413,11 +413,10 @@ class RunService:
             return result
 
         spec = OperationSpec(
-            exclusion=ExclusionRequest(
-                kind=OperationKind.RUN,
-                owner_id=tab_id,
-                note=f"run {inputs.adapter_name} (tab {tab_id})",
-            ),
+            kind=OperationKind.RUN.value,
+            note=f"run {inputs.adapter_name} (tab {tab_id})",
+            tab=tab_id,
+            exclusion=ExclusionRequest(),
             owner_id=tab_id,
             wants_progress=True,
             cancel_hook=request_cancel,

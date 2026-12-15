@@ -17,7 +17,9 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "operation.active",
         "operation:h_operation_active",
         MethodSpec(
-            5.0, "List all live operations from GUI domain owners.", readonly=True
+            5.0,
+            "List every live handle with its tab, kind, origin, description and age.",
+            readonly=True,
         ),
         agent=AgentMethodPolicy(exposure="internal"),
     ),
@@ -48,7 +50,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             5.0,
             "Request cancellation of a GUI-local operation by id (MCP exposes "
-            "the fixed cancel(op) tool instead of this internal method).",
+            "the fixed cancel(op) tool instead of this internal method). A live "
+            "handle without a stop hook returns not_cancellable.",
             (required_integer("operation_id", "Known GUI-local operation id"),),
         ),
         agent=AgentMethodPolicy(exposure="internal"),

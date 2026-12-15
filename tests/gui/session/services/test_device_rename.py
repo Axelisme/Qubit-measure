@@ -46,7 +46,7 @@ class RenameSession:
 def rename_session(qapp) -> Iterator[RenameSession]:
     state = SessionState(SessionEnv(parameters=None, soc=None, soccfg=None))
     bus = BaseEventBus()
-    gate = RunBlocksHardwareGate(run_kind="run", bus=bus)
+    gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus)
     handles = OperationHandles()
     workers = DeviceWorkers()
     background = workers.background()
@@ -172,7 +172,10 @@ def test_rename_requires_disconnected_idle_device_even_for_same_name(
     )
     if complete_connect:
         qt_until(
-            lambda: not session.device.get_active_device_operations(),
+            lambda: any(
+                item.name == "old" and item.status is DeviceStatus.CONNECTED
+                for item in session.device.list_device_snapshots()
+            ),
             label="synthetic device connect terminal",
         )
         connected = session.device.get_device_snapshot("old")

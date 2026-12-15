@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from zcu_tools.experiment.stop_signal import CancelResult
@@ -78,22 +78,11 @@ class RunAnalyzeRenderHost(Protocol):
     def discard_interactive_preview(self, tab_id: str) -> None: ...
 
 
-@dataclass(frozen=True, slots=True)
-class ActiveTabOperation:
-    op: int
-    tab: str
-    kind: Literal["run", "analyze"]
-
-
 class RunAnalyzeControlPort(Protocol):
     """App-facing run/load/analyze operation surface for driving adapters."""
 
     def has_tab(self, tab_id: str) -> bool: ...
     def get_running_tab_id(self) -> str | None: ...
-    def active_tab_operations(self) -> tuple[ActiveTabOperation, ...]:
-        """Domain-admitted handles; busy may also include a start reservation."""
-        ...
-
     def get_tab_snapshot(self, tab_id: str) -> TabSnapshot: ...
 
     def preview_pane_transition(
@@ -216,23 +205,6 @@ class RunAnalyzeControlFacet:
 
     def get_running_tab_id(self) -> str | None:
         return self._state.running_tab_id
-
-    def active_tab_operations(self) -> tuple[ActiveTabOperation, ...]:
-        """Read admitted handles, including during synchronous startup notifications."""
-        operations: list[ActiveTabOperation] = []
-        running = self._state.running_tab_id
-        # State also reserves busy during start. Run publishes its domain handle
-        # only after begin succeeds; registration and failed-submit cleanup can
-        # synchronously notify before that transfer. Reads omit the reservation.
-        token = self._run.active_token
-        if running is not None and token is not None:
-            operations.append(ActiveTabOperation(token, running, "run"))
-        operations.extend(
-            ActiveTabOperation(token, tab, "analyze")
-            for service in (self._analyze, self._post_analyze)
-            for tab, token in service.active_operations()
-        )
-        return tuple(sorted(operations, key=lambda op: op.op))
 
     def get_tab_snapshot(self, tab_id: str) -> TabSnapshot:
         return self._tab.get_snapshot(tab_id)

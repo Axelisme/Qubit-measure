@@ -794,7 +794,7 @@ def test_a_synthetic_host_opens_the_shared_arb_dialog(
     """A workflows-like host wires Inspect to session services only."""
     state = SessionState(SessionEnv(parameters=None, soc=None, soccfg=None))
     bus = BaseEventBus()
-    gate = RunBlocksHardwareGate(run_kind="run", bus=bus)
+    gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus)
     handles = OperationHandles()
     background = MagicMock()
     progress = ProgressService(MagicMock())
