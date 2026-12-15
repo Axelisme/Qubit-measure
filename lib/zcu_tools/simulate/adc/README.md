@@ -445,12 +445,16 @@ An acquire that reuses a prepared batch calls
 `RawPlanOwner.bind(prepared, identity)` instead of `prepared.bind(identity)`.
 ADC compares prepared objects by identity and retains plans for only the current
 batch. It builds each logical event's plan on demand during raw materialization.
-Before pulse turn-off, two-mode vacuum tables may reuse the original field
-calculation at exactly equal float64 pulse ages, for one waveform in the active
-batch. The shared age table holds at most 4 MiB of numeric data; each read still
-applies its oscillator at the original absolute times. Ringdown and other
-unmatched inputs use the original field calculation. For a projection chain,
-concurrent calls compute the CDF at most once per event
+Within the active batch, contents and events with the same model and
+bit-identical detuning can share the driven solve. For one waveform with matching
+incident and detuning bits, two-mode vacuum tables also reuse field calculations
+at exactly equal float64 pulse ages before pulse turn-off. The age table holds
+at most 4 MiB of numeric data and retires with the batch. Each read still applies
+its oscillator at the original absolute times. Ringdown and unmatched inputs
+use the original field calculation. The age table does not merge nearby times.
+Neither cache shares entries across batches. See [ADR-0078's raw plan lifetime](../../../../docs/adr/0078-evolution-module-boundary.md#adc-raw-plan-的-owner-與壽命).
+
+For a projection chain, concurrent calls compute the CDF at most once per event
 in the same active generation. Rebinding A after B starts a new generation,
 even for the same prepared object.
 [FTF](../../simulators/ftf/environment/README.md#preparation-reuse) and
