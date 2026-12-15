@@ -185,7 +185,7 @@ def test_inspect_exposes_onetone_and_selection_without_consuming_undo(
     joint = cross_controller.interactive.inspect()
     assert joint is not None and joint.context is selection
     assert joint.kind == "selection" and joint.spectrum_name is None
-    selection.plugin.clear.execute(selection.session, None)
+    selection.plugin.erase_all.execute(selection.session, None)
     assert cross_controller.interactive.inspect() == joint
     assert selection.session.can_undo()
     cross_controller.set_points(

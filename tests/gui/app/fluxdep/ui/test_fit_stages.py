@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from PIL import Image
 from qtpy.QtWidgets import (
     QComboBox,
     QLineEdit,
@@ -81,6 +82,14 @@ def window(qapp, cross_controller):
     qapp.processEvents()
 
 
+def _red_tint_area(path) -> int:
+    with Image.open(path) as screenshot:
+        red, green, blue = np.asarray(
+            screenshot.convert("RGB"), dtype=np.int16
+        ).transpose(2, 0, 1)
+        return int(np.count_nonzero((red - green > 20) & (red - blue > 20)))
+
+
 def test_opening_filter_enables_search_and_reopening_keeps_display_and_undo(
     window, tmp_path
 ):
@@ -91,25 +100,42 @@ def test_opening_filter_enables_search_and_reopening_keeps_display_and_undo(
     assert driver.observe(object_name="fluxdep.fit.stage.filter").text == "1 Filter ✓"
     driver.screenshot(tmp_path / "01-filter-open.png")
 
-    driver.click("Clear")
+    driver.click("Erase all")
     driver.click("Show changes")
-    assert driver.observe("Undo").enabled
+    assert driver.observe("Undo (Ctrl+Z)").enabled
     assert driver.observe("Show changes").checked is False
-    driver.screenshot(tmp_path / "02-filter-edited.png")
+    status = "fluxdep.picker.status"
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 0/4"))
+    erased = "fluxdep.picker.show_erased"
+    assert driver.observe(object_name=erased).checked is False
+    canvas = "fluxdep.picker.spectrum"
+    driver.wheel_at(driver.plot_point(0.5, 4.5, object_name=canvas), steps=1)
+    zoom = driver.plots().axes[0].xlim
+    without_tint = driver.screenshot(tmp_path / "02-filter-erased-tint-off.png")
+    driver.click(object_name=erased)
+    assert driver.observe(object_name=erased).checked is True
+    with_tint = driver.screenshot(tmp_path / "03-filter-erased-tint-on.png")
+    assert _red_tint_area(with_tint) > _red_tint_area(without_tint) + 10_000
 
     driver.click(object_name="fluxdep.fit.stage.search")
-    driver.screenshot(tmp_path / "03-search-unlocked.png")
+    driver.screenshot(tmp_path / "04-search-unlocked.png")
     driver.click(object_name="fluxdep.fit.stage.filter")
     assert driver.observe("Show changes").checked is False
-    assert driver.observe("Undo").enabled
-    driver.click("Undo")
+    assert driver.observe(object_name=erased).checked is True
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 0/4"))
+    assert driver.plots().axes[0].xlim == zoom
+    reopened = driver.screenshot(tmp_path / "05-filter-reopened.png")
+    assert _red_tint_area(reopened) > _red_tint_area(without_tint) + 10_000
+    assert driver.observe("Undo (Ctrl+Z)").enabled
+    driver.click("Undo (Ctrl+Z)")
     qt_until(
         lambda: driver.observe(object_name="fluxdep.picker.status").text.startswith(
             "Selected 4/4"
         ),
         label="Filter projection after Undo",
     )
-    driver.screenshot(tmp_path / "04-filter-restored.png")
+    restored = driver.screenshot(tmp_path / "06-filter-restored.png")
+    assert _red_tint_area(restored) < _red_tint_area(reopened) - 10_000
 
 
 def test_search_locks_until_every_sampled_spectrum_has_a_published_mask(

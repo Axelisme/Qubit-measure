@@ -27,6 +27,7 @@ class FilterStage(QWidget):
         self._selector: SelectorWidget | None = None
         self._viewport: PlotViewport | None = None
         self._show_changes = True
+        self._show_erased_area = False
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._status = QLabel()
@@ -81,6 +82,7 @@ class FilterStage(QWidget):
         self._status.hide()
         if self._selector is None:
             self._selector = SelectorWidget(live, show_changes=self._show_changes)
+            self._selector.set_show_erased_area(visible=self._show_erased_area)
             if self._viewport is not None:
                 self._selector.restore_viewport(self._viewport)
             self._layout.addWidget(self._selector, stretch=1)
@@ -91,6 +93,7 @@ class FilterStage(QWidget):
             return
         self._viewport = selector.viewport()
         self._show_changes = selector.show_changes
+        self._show_erased_area = selector.show_erased_area
         selector.teardown()
         self._layout.removeWidget(selector)
         selector.hide()

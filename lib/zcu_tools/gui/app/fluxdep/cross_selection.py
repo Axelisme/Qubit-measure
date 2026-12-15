@@ -26,7 +26,7 @@ from zcu_tools.gui.interactive import Action, PluginDefinition
 class CrossSelectionPlugin(PluginDefinition[CrossSelectionState, CrossSelectionResult]):
     """Commit brush and distance changes from the local region editor.
 
-    set_min_distance, stroke, perform_on_all and clear establish single Undo;
+    set_min_distance, stroke, erase_all and restore_all establish single Undo;
     set_tool preserves it. The input query supplies fresh grids and points.
     The app owner publishes changed regions and distance without closing input.
     ValueError from numeric transitions becomes InvalidInputError without commit.
@@ -36,8 +36,8 @@ class CrossSelectionPlugin(PluginDefinition[CrossSelectionState, CrossSelectionR
     set_min_distance: Action[CrossSelectionState, float]
     set_tool: Action[CrossSelectionState, BrushTool]
     stroke: Action[CrossSelectionState, BrushStroke]
-    perform_on_all: Action[CrossSelectionState, None]
-    clear: Action[CrossSelectionState, None]
+    erase_all: Action[CrossSelectionState, None]
+    restore_all: Action[CrossSelectionState, None]
 
     def __init__(
         self,
@@ -74,16 +74,14 @@ class CrossSelectionPlugin(PluginDefinition[CrossSelectionState, CrossSelectionR
                 lambda: stroke_cross_selection_state(read_inputs(), state, value)
             )
         )
-        perform: Action[CrossSelectionState, None] = Action(
-            lambda state, _: _transition(
-                lambda: fill_cross_selection_state(
-                    read_inputs(), state, select=state.mode == "select"
-                )
-            )
-        )
-        clear: Action[CrossSelectionState, None] = Action(
+        erase: Action[CrossSelectionState, None] = Action(
             lambda state, _: _transition(
                 lambda: fill_cross_selection_state(read_inputs(), state, select=False)
+            )
+        )
+        restore: Action[CrossSelectionState, None] = Action(
+            lambda state, _: _transition(
+                lambda: fill_cross_selection_state(read_inputs(), state, select=True)
             )
         )
 
@@ -101,8 +99,8 @@ class CrossSelectionPlugin(PluginDefinition[CrossSelectionState, CrossSelectionR
         object.__setattr__(self, "set_min_distance", distance)
         object.__setattr__(self, "set_tool", tool)
         object.__setattr__(self, "stroke", stroke)
-        object.__setattr__(self, "perform_on_all", perform)
-        object.__setattr__(self, "clear", clear)
+        object.__setattr__(self, "erase_all", erase)
+        object.__setattr__(self, "restore_all", restore)
 
 
 def _transition(compute: Callable[[], CrossSelectionState]) -> CrossSelectionState:

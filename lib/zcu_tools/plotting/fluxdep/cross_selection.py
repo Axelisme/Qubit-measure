@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.collections import QuadMesh
+from matplotlib.colors import ListedColormap
 from matplotlib.figure import Figure
+from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.cross_selection import (
     CrossSelectionInputs,
@@ -44,6 +47,11 @@ class CrossSelectionPlot:
         """
         self._figure = figure
         self._axes = figure.add_subplot(111)
+        self._region_grids = {
+            spectrum.name: (spectrum.grid_fluxs(), spectrum.freqs)
+            for spectrum in inputs.spectrums
+        }
+        self._erased: dict[str, QuadMesh] = {}
         self._x_span = inputs.flux_bound[1] - inputs.flux_bound[0]
         self._y_span = inputs.freq_bound[1] - inputs.freq_bound[0]
         for background in inputs.backgrounds:
@@ -139,6 +147,41 @@ class CrossSelectionPlot:
         # room above the axes for every line, which may change on each update.
         self._axes.set_title(info, fontsize=9, wrap=True)
         self._figure.tight_layout()
+
+    def show_erased_area(
+        self, regions: Mapping[str, NDArray[np.bool_]], *, visible: bool
+    ) -> None:
+        """Tint False cells on each original grid at its calibrated flux/GHz coordinates.
+
+        Pass the current region masks by spectrum name; a missing mask means
+        the whole grid is selected. Hidden meshes are kept for reuse. The
+        caller redraws.
+        """
+        if not visible:
+            for mesh in self._erased.values():
+                mesh.set_visible(False)
+            return
+        for name, (fluxs, freqs) in self._region_grids.items():
+            region = regions.get(name)
+            mesh = self._erased.get(name)
+            if region is None or region.all():
+                if mesh is not None:
+                    mesh.set_visible(False)
+                continue
+            erased = np.ma.masked_where(region.T, ~region.T)
+            if mesh is None:
+                self._erased[name] = self._axes.pcolormesh(
+                    fluxs,
+                    freqs,
+                    erased,
+                    shading="nearest",
+                    cmap=ListedColormap([(0.85, 0.10, 0.10, 0.15)]),
+                    rasterized=True,
+                    zorder=2,
+                )
+            else:
+                mesh.set_array(erased)
+                mesh.set_visible(True)
 
     def show_pointer(self, vertices: Sequence[BrushPoint], width: float) -> None:
         """Show an uncommitted drag: the band its brush sweeps along vertices.
