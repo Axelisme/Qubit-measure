@@ -56,6 +56,17 @@ def _multitone_rhs(time, flat, context):
     return result.ravel()
 
 
+@njit(nogil=True, cache=True)
+def _integrate_multitone_interval(
+    context: _MultitoneContext,
+    state: NDArray[np.complex128],
+    duration_ns: float,
+    controls: Tolerances,
+) -> NDArray[np.complex128]:
+    # Bind the RHS inside compiled code so the disk cache key has no dispatcher argument.
+    return integrate(_multitone_rhs, context, state, duration_ns, controls, 0.01)
+
+
 def build_multitone_endpoints(
     model: SecularModel,
     table: SegmentTable,
@@ -119,13 +130,11 @@ def build_multitone_endpoints(
         boundaries = np.r_[start, knots[(knots > start) & (knots < end)], end]
         unitary = identity.copy().ravel()
         for left, right in zip(boundaries[:-1], boundaries[1:], strict=True):
-            unitary = integrate(
-                _multitone_rhs,
+            unitary = _integrate_multitone_interval(
                 context._replace(origin=float(left)),
                 unitary,
                 float(right - left),
                 controls,
-                0.01,
             )
         left_u, _, right_u = np.linalg.svd(unitary.reshape(identity.shape))
         endpoints[segment] = left_u @ right_u
