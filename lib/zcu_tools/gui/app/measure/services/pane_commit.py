@@ -71,19 +71,18 @@ def commit_run(
     pane: RunPaneState,
     *,
     plan_layout: LayoutPlanner | None = None,
-    layout: SaveLayout | None = None,
 ) -> None:
     """Replace Run and invalidate Analysis/Post, then retire their resources.
 
-    plan_layout, if supplied, computes the layout for Load. Otherwise use the
-    supplied layout, or leave outputs unplanned when it is None. A None result
-    clears Run. Unknown tabs raise KeyError; off-owner calls raise RuntimeError
-    before mutation. Planning and cleanup follow the module contract.
+    plan_layout supplies Save's output planner; None leaves outputs unplanned.
+    pane fixes the result and acquisition evidence; None
+    result clears Run. Unknown tabs raise KeyError; off-owner calls raise
+    RuntimeError before mutation. Planning and cleanup follow the module contract.
     """
     # This read validates owner-thread access before adapter/path planning.
     state.get_artifact_snapshots(tab_id)
-    if plan_layout is not None:
-        layout = _save_layout(pane, tab=state.get_tab(tab_id), plan_layout=plan_layout)
+    tab = state.get_tab(tab_id)
+    layout = _save_layout(pane, tab=tab, plan_layout=plan_layout)
     artifacts = ArtifactTracker()
     if pane.result is not None:
         artifacts.replace_section(

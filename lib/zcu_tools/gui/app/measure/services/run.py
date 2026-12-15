@@ -183,32 +183,27 @@ class RunService:
             self._discard_plots(op, "Failed", finished=True)
         plots_finished = failure is None
 
-        layout = None
-        try:
-            if self._plan_layout is not None and has_native_metadata(result.metadata):
-                layout = self._plan_layout(
-                    self._state.get_tab(op.tab_id), result, datetime.now().astimezone()
-                ).layout
-        except Exception as error:
-            logger.exception("Run output planning failed: tab_id=%r", op.tab_id)
-            if failure is None:
-                failure = error
-
         try:
             if self._active_token is None:
                 raise RuntimeError("Run result has no active operation")
-            commit_run(
-                self._state,
-                op.tab_id,
-                RunPaneState(
-                    result=result,
-                    storage=None if op.parameters is None else op.parameters.storage,
-                    source_operation_id=self._active_token,
-                    parameters=op.parameters,
-                    stop_requested=op.stop_requested.is_set(),
-                ),
-                layout=layout,
+            pane = RunPaneState(
+                result=result,
+                storage=None if op.parameters is None else op.parameters.storage,
+                source_operation_id=self._active_token,
+                parameters=op.parameters,
+                stop_requested=op.stop_requested.is_set(),
             )
+            try:
+                commit_run(self._state, op.tab_id, pane, plan_layout=self._plan_layout)
+            except Exception as error:
+                logger.exception(
+                    "Run result publication with output planning failed: tab_id=%r",
+                    op.tab_id,
+                )
+                if failure is None:
+                    failure = error
+                # Planning errors occur before the swap. Publish without planning.
+                commit_run(self._state, op.tab_id, pane, plan_layout=None)
         except Exception as error:
             logger.exception("Run result publication failed: tab_id=%r", op.tab_id)
             if plots_finished:
