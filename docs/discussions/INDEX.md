@@ -144,12 +144,12 @@
 - 2026-11-15 [t6 只保留 direct](2026-11-15-t6-channel-removal.md)：刪除。代表性工作負載未用到 channel，刪除其建置與價格；保留 direct 的容差、候選順序和其他 family。
 
 - 2026-11-14 [Sampled multitone 的過渡期拒收（已取代）](2026-11-14-sampled-multitone-interim.md)：收窄 admission。兩個 family 暫停 sampled 列；後由逐群抽查的 RWA 和 full-drive gate 接替。
-- 2026-11-18 [Sampled multitone RWA 的實測放行](2026-11-18-sampled-multitone-rwa-admission.md)：實測放行。恢復逐群抽查的 RWA；24 點成形雙音增益掃描的成對計時快 3.149 倍，拒收回原路由。
+- 2026-11-18 [Sampled multitone RWA 的實測放行](2026-11-18-sampled-multitone-rwa-admission.md)：實測放行。恢復逐群抽查的 RWA；成形雙音增益掃描的成對計時支持放行，拒收回原路由。
 - 2026-11-19 [成形雙 tone 的共同選路](2026-11-19-shared-multitone-pricing.md)：候選排序。CPU 重疊群改以同一成本比較；RWA 抽查後，以 gate 剩餘使用次數重核建構成本。
 
 - 2026-11-14 [RB 型相位序列作為固定量表輸入](2026-11-14-random-gate-sequence-workloads.md)：場景擴充。Constant 與 Gaussian 共用離線固定的 phase prefix 和 recovery；參考解逾時後從 24 點減到八點。
 
-- 2026-11-14 [common_frame 的步長成本歸 dispatch](2026-11-14-common-frame-step-pricing.md)：成本歸屬。移除 kernel 的 2 ns 成本下限，改由 dispatch 按步數估價，仍用數值 guard 決定能否執行。
+- 2026-11-14 [common_frame 的步長成本歸 dispatch](2026-11-14-common-frame-step-pricing.md)：成本歸屬。移除 kernel 以 2 ns 步長作為成本下限，改由 dispatch 按步數估價，仍用數值 guard 決定能否執行。
 
 - 2026-11-13 [Family 支配以最終精度合格為前提](2026-11-13-family-dominance-within-tolerance.md)：取捨。合格者只比耗時；刪除前須有同型態長序列證據並經使用者確認。
 
@@ -159,7 +159,7 @@
 - 2026-10-15 [離線建庫與插值重用（已取代）](2026-10-15-offline-propagator-library.md)：重用。原擬離線建檔、runtime 載入插值，後改為 runtime 按需建立含耗散的分段傳播子。
 - 2026-10-16 [FTF 模擬加速：統計抽樣、分段分派與快取](2026-10-16-ftf-simulation-speedup.md)：演化與讀出。每點演化後統計抽樣，改用 runtime 分段分派和快取；同日用波次取代 ready queue。
 - 2026-10-17 [FTF 的 Dyson 分類成本與事後檢查](2026-10-17-ftf-dyson-guard-and-classification.md)：數值驗收。分類只做輕量判斷，apply 後偏差只記錄不重算；隔日由解析 B2 接替原分類提案。
-- 2026-10-18 [Dyson 的解析分類、輸入共用與 sparse scan](2026-10-18-dyson-input-reuse.md)：選路與成本。B2 與 post-check 分工，共用前綴輸入；R37 的 sparse scan 僅省 12.6% 而未採用。
+- 2026-10-18 [Dyson 的解析分類、輸入共用與 sparse scan](2026-10-18-dyson-input-reuse.md)：選路與成本。B2 與 post-check 分工，共用前綴輸入；R37 的 sparse scan 未達整次 acquire 的速度目標而未採用。
 - 2026-10-18 [Constant-tone period builders 的演進](2026-10-18-constant-period-builders.md)：比較 CF4、Padé7、Sambe 與 gain anchors，保留 carrier continuation 零命中及 RSS 超標的否決紀錄。
 - 2026-10-18 [Shaped periods、gate preparation 與 carrier reuse](2026-10-18-shaped-period-and-gates.md)：採 build-once handoff、phase-adaptive gates 與 narrow carrier interpolation，wide scan 保留 exact bypass。
 - 2026-10-18 [Two-tone Floquet 的 frame、sidebands 與成本交叉](2026-10-18-two-tone-floquet.md)：保留 divisor 修正、P residual 失敗與未認證假設，短段 throughput 改走 direct。

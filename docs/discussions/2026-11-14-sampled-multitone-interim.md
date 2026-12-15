@@ -23,13 +23,13 @@ basis:
 
 Sampled multitone 的 omission proxies 是局部指標，不能證明整條 pulse sequence 的最終 complex density 最大絕對差在 `2e-3` 內。維持原資格會繼續選到尚無完整序列驗證的路徑；只留弱耦合單列則須另訂門檻及留出驗證。等修法完成才合併會延後拒收。直接刪 family 超出了暫停的裁定，把 guard 放進共用 single-tone admission 又會擴大影響。
 
-過渡期，暫停只放在兩個 multitone guard。Inventory 未到 20 次或到了 20 次、以及使用 pinned allowlist，都仍拒收；原 19／20 次成本邊界要在恢復 sampled 資格時驗證。Pin 只能略過成本，不能略過數值拒絕，見 [ADR-0078〈黑盒邊界是 `simulate.evolution`〉](../adr/0078-evolution-module-boundary.md)。原 cheap RWA 的 sampled 列失去 common-frame 價格豁免，近載波列可能改走 `common_frame`，分隔較大的列仍可走 `dop853`，沒有把所有 sampled 列強制送去 `dop853`。沒有改定價，也沒有改 constant-tone omission guard、endpoint kick 或 single-tone 共用數值規則。當時候選順序由 `simulate.evolution._multitone_dispatch` 擁有，common-frame 價格由 `simulate.evolution._common_frame_dispatch` 擁有。[步數成本討論](2026-11-14-common-frame-step-pricing.md)說明為何成本略過不寫成數值 guard。
+過渡期，暫停只放在兩個 multitone guard。同一 gate key 的使用次數未到 20 或到了 20、以及使用 pinned allowlist，都仍拒收；原 19／20 次建構成本邊界要在恢復 sampled 資格時驗證。Pin 只能略過成本，不能略過數值拒絕，見 [Evolution README〈Decision graph〉的白名單與 guard 邊界](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。原 cheap RWA 的 sampled 列失去 common-frame 價格豁免，近載波列可能改走 `common_frame`，分隔較大的列仍可走 `dop853`，沒有把所有 sampled 列強制送去 `dop853`。沒有改定價，也沒有改 constant-tone omission guard、endpoint kick 或 single-tone 共用數值規則。當時候選順序由 `simulate.evolution._multitone_dispatch` 擁有，common-frame 價格由 `simulate.evolution._common_frame_dispatch` 擁有。[步數成本討論](2026-11-14-common-frame-step-pricing.md)說明為何成本略過不寫成數值 guard。
 
 當時 routing boundaries 驗 19／20 和 pin 仍拒收並保留 30 MHz 契約；[現行測試](../../tests/simulate/evolution/contract/test_routing_boundaries.py)驗的是接替後的路由；[Accuracy matrix](../../tests/simulate/evolution/contract/test_accuracy_matrix.py)以獨立 full-Hamiltonian Lindblad 參考解比較完整 timeline。當時既有 strict xfail 不變；暫停的 family 保留未執行狀態，不填零誤差。`multitone_gate` 去留及 STIRAP 基準為何採縮短 Gaussian 仍另案詢問。
 
 ## 11-15 追認的合併驗收
 
-原方案採排他計時，要求完整 benchmark 的任一 workload、history mode 或 clock 慢逾 10% 就在合併前回報，不能因使用者較少跑這類序列而免驗。使用者追認改用候選收窄的單調性和公開 telemetry：若 main 未把 sampled 多音列交給這兩個 family，移除其資格不會改變選到的 family。
+原方案採排他計時，要求完整 benchmark 的任一 workload、history mode 或 clock 慢逾 10% 就在合併前回報，不能因使用者較少跑這類序列而免驗。使用者追認改用候選收窄的單調性和公開 telemetry：若 main 未把 sampled 多音列交給這兩個 family，且其他候選的相對選路不受價格豁免改變，移除資格才不會改變結果。驗收仍要求以同一驅動作改後佐證，不只看候選有無刪除。
 
 以版本化設定、program 序列和 domain 分類確認四個非 overlap 工作負載不受影響。`ftf_overlap_shaped` 則擬以 `run_workload` 在 main 跑完整三個 mode，每側 19 次 acquire，含暖機；main 每次選到兩個目標 family 的列數都須為零，再用同一驅動重播改後一側佐證。這是方法，不是已完成的量測。Family 彙總相等不能充當逐列對照，非排他計時也不報正式 slowdown。若缺資料、前提不成立或兩側不一致，就先停合併並提交所需排他量測方法和時間額度。STIRAP 的本機模型未入庫，其選路和耗時推論不作合併門檻。沒有改後讀數的項目仍只是推論。
 

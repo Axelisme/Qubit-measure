@@ -37,7 +37,7 @@ basis:
 
 ## 隔日接替和限制
 
-[Dyson 輸入共用](2026-10-18-dyson-input-reuse.md)記下不演化 density 的 B2、實際共用前綴的輸出與 contracted paths，並比較不同入口態的短 plateau 和 period 成本。上述 371 秒、待確認規格及 RWA → T6 只是前一天的狀態，不可當 `f152eff67` 或現行路由。當時打算讓 Evolution README 的 Dispatch、Accuracy 對應事後檢查；查現行適用條件見 [Evolution README〈Decision graph〉](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。
+[Dyson 輸入共用](2026-10-18-dyson-input-reuse.md)記下不演化 density 的 B2、實際共用前綴的輸出與 contracted paths，並比較不同入口態的短 plateau 和 period 成本。上述 371 秒、待確認規格及 RWA → T6 只是前一天的狀態，不可當 `f152eff67` 或現行路由。當時打算讓 Evolution README 的 Dispatch、Accuracy 對應事後檢查；查現行 [Dyson 門檻](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)與[警告契約](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)，分別看何時選用和執行後怎麼報。
 
 輕量分類不表示各 family 都不准把已建的中間數值資料交給 apply。[Shaped preparation](2026-10-18-shaped-period-and-gates.md)和 [two-tone Floquet](2026-10-18-two-tone-floquet.md)說明各自 guard 需要什麼、為何重用 payload，且依自己的校準與限制，不借 Dyson 門檻聲稱更強的保證。
 

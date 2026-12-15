@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-當時以解析 B2 先排除不適合二階 Dyson 的輸入，用共用表只收縮一次相同輸入的 paths，不共用輸入的短 plateau 則優先比較 Hilbert period。跳過零 coupling 的 sparse scan 沒採用：R37 的完整 acquire 只省 12.6%，未達 20% 的研究目標。這是截至 `f152eff67` 的取捨，不是現行適用域；查現行候選見 [Evolution README〈Decision graph〉](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。
+當時以解析 B2 先排除不適合二階 Dyson 的輸入，用共用表只收縮一次相同輸入的 paths，不共用輸入的短 plateau 則優先比較 Hilbert period。跳過零 coupling 的 sparse scan 沒採用：R37 的完整 acquire 只省 12.6%，未達 20% 的研究目標。這是截至 `f152eff67` 的取捨，不是現行適用域；現行[候選門檻](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)見 kernel 總表；[dispatch 的 `classify_plateau`](../../lib/zcu_tools/simulate/evolution/_dispatch.py)可查平台段的實際候選順序。
 
 ## 分類和事後檢查不是同一件事
 
@@ -46,7 +46,7 @@ Driven-prefix 實作 `979541911` 的單核、同 process 交錯、空 prepare ca
 
 <a id="被否決的選項與理由"></a>
 
-同基準的 R37 sparse scan 跳過零 coupling，二階候選降至 5,630,400 個，但含 input capture 的完整兩 worker acquire 只從 32.728 → 28.606 秒，每版一次、完整暖機後清 cache。Density 和 retained paths 逐 byte 相同，仍得逐列重建大量 paths，故沒有入庫。Period apply 的成本仍隨 duration 增加；約 15 µs 交叉是外推，後來 `≤10 µs` 的偏好不表示量到精確交叉點。[Constant period 的研究](2026-10-18-constant-period-builders.md)補充替代 builder 的演進。成本交叉只驗到所測短 plateau，不能據此刪掉所有未知輸入、任意 duration 或模型的 ordinary Dyson。
+同基準的 R37 sparse scan 跳過零 coupling，二階候選降至 5,630,400 個，但含 input capture 的完整兩 worker acquire 只從 32.728 → 28.606 秒，每版一次、完整暖機後清 cache。Density 和 retained paths 逐 byte 相同，仍得逐列重建大量 paths，故沒有入庫。Period apply 的成本仍隨 duration 增加；約 15 µs 交叉是外推，後來 `≤10 µs` 的偏好不表示量到精確交叉點。[Constant period 的研究](2026-10-18-constant-period-builders.md)另外比較 builder，並非本篇 15 µs 外推的收據。成本交叉只驗到所測短 plateau，不能據此刪掉所有未知輸入、任意 duration 或模型的 ordinary Dyson。
 
 ## 正式驗收與研究不能互代
 

@@ -24,13 +24,13 @@ basis:
 
 2026-10-16，使用者同意 FTF 以快速算法作預設，把不變的每點演化從 reps 和 rounds 的重複工作中移出，再按統計生成 shots 的結果。序列採 runtime 分段分派與可重用的傳播子，刪除[不能服務含耗散請求的離線 U 表](2026-10-15-offline-propagator-library.md)和按輸入 density 命中的 exact record。第一批選 Numba，不做 GPU、Rust 或 process pool。使用者採用了規劃，也明確要求先別開工。
 
-原案的動態 ready queue 同日改為依 kernel 的 A 階段預算與波次排程。10-18 又調整了固定重用門檻、RWA 的位置及 prepare／replay 的做法；下文是當時的比較，不是現行決策圖。[模擬環境草稿〈分段引擎與重算式重播〉](../adr/draft/simulation-environments.md)記錄設計方向，[Evolution README〈Decision graph〉](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)可查現行路由。
+原案的動態 ready queue 同日改為依 kernel 的 A 階段先算傳播子及波次排程。10-18 又調整了固定重用門檻、RWA 的位置及 prepare／replay 的做法；下文是當時的比較，不是現行決策圖。[模擬環境草稿〈分段引擎與 debug capture〉](../adr/draft/simulation-environments.md#分段引擎與-debug-capture)記錄如何接替早期 prepare／replay，[Evolution README〈Decision graph〉](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)可查現行路由。
 
 <a id="問題"></a>
 
 ## 慢在重複工作
 
-使用者回報 Twotone flux-dependent spectrum 慢，要求先調查和試作。`e7f32506c` 的 128 ns 基準點約 2.9 秒，演化約 18 秒／µs、讀出約 3 秒／µs。放開 `max_step` 幾乎不減步數；lab frame 的 H0 約 7.7 GHz，coherence 振盪使 DOP853 的容差把步長壓到約 0.019 ns。Frontend 又逐 shot 解譯 timeline，每 execution 約 73 µs；外推到使用者的 301 flux × 2,001 freq、最多 1,000 reps × 100 rounds，只建 timeline 就約 12.5 小時。
+使用者回報 Twotone flux-dependent spectrum 慢，要求先調查和試作。`e7f32506c` 的 128 ns 基準點約 2.9 秒，演化約 18 秒／µs、讀出約 3 秒／µs。放開 `max_step` 幾乎不減步數；lab frame 的 H0 約 7.7 GHz，coherence 振盪使 DOP853 的容差把步長壓到約 0.019 ns。Frontend 又逐 shot 解譯 timeline，每 execution 約 73 µs；當時記為只建 timeline 估約 12.5 小時，卻沒記這筆外推用了多少 execution。使用者提供的上限是 301 flux × 2,001 freq、1,000 reps × 100 rounds；若全部相乘，建 timeline 約 1,221 小時，不能把兩者當同一口徑。
 
 若只加速物理、仍做重複工作，同規模外推約 8.1 天，含逐 shot 抽樣約 146 h、grouping 約 23 h、逐 round 重算物理約 20 h。每格只演化一次再統計抽樣，外推為 13 分鐘至 2 小時，差別在逐 execution 的 bookkeeping 能否移除。兩者不是全表實測。使用者要求把試作縮成小規模、每項一次、重用 baseline，獨立項目分開並行，不反覆跑舊路徑。
 
@@ -78,7 +78,7 @@ AC Stark 與 dual-tone reset 的兩個 carrier 無可用的短共同週期，不
 
 使用者要以分派圖為後續修改算法的依據，並指出不只 freq，reps 內都可批次，段的位置不必同步。當時預設將 reps 內各 sweep 點按 kernel 和模型相容性合批，不依段的位置或順序。原圖在 pulse 起訖、flat-top ramp／平台交界、flux 變化及 readout 起點切段。段記錄模型與 secular 形式、起點和長度、flux 是否固定、tone 的 port、carrier、gain、包絡、起始相位、r、r₂、guard 及重用數。Readout 走快取與精確 `expm`；變 flux 在第二批前退回原 Evolution，之後量化子段再分派。零 tone 走靜態解析；單 tone constant 的原圖在弱驅動且有入口態時以 `r ≤ 0.1` 試 Dyson、`0.1 < r ≤ 0.2` 或 guard 觸發試 reduced RWA；其他走每週期 1／4／8 步、相位用 Fourier 插值的傳播子。成形重複段走 gate 快取，非重複走 DOP853。兩個 constant tone、有弱 probe 且過 guard 才走 Floquet；其餘或三個以上走合併 drive DOP853。傳播子作用到當前 density，狀態類直接吃入口 density；共用前綴只算一次，實際路徑寫 diagnostics。
 
-原案對整批 acquire 中輸入態無關的內容去重並分批，可任意排序；對 Dyson、RWA、DOP853 則用 ready queue，須等同一 timeline 的入口態就緒。使用者提議把等初態的工作留到一起批次。改後規劃時去重計次，波數取各 timeline 的狀態類段數最大值。A 階段按 kernel 預算用至少兩次的傳播子；每波先沿傳播子乘積到下一狀態類段，再把各 timeline 的段按 kernel 合批；最後推到終點接讀出和抽樣。Twotone、Gaussian amplitude Rabi、AC Stark 預期一波；constant Rabi、T1、Ramsey、echo、RB 預期零波。只用一次的傳播子即建即用；若把 2,001 份約 1 MiB 的週期傳播子全存，約 2 GiB。個別 ready 就呼叫會減少 `prange` 和 Dyson 向量化效率，增加呼叫成本，而 acquire 本來整批交出。
+原案對整批 acquire 中輸入態無關的內容去重並分批，可任意排序；對 Dyson、RWA、DOP853 則用 ready queue，須等同一 timeline 的入口態就緒。使用者提議把等初態的工作留到一起批次。改後規劃時去重計次，波數取各 timeline 的狀態類段數最大值。A 階段按 kernel 先算用至少兩次的傳播子；每波先沿傳播子乘積到下一狀態類段，再把各 timeline 的段按 kernel 合批；最後推到終點接讀出和抽樣。Twotone、Gaussian amplitude Rabi、AC Stark 預期一波；constant Rabi、T1、Ramsey、echo、RB 預期零波。只用一次的傳播子即建即用；若把 2,001 份約 1 MiB 的週期傳播子全存，約 2 GiB。個別 ready 就呼叫會減少 `prange` 和 Dyson 向量化效率，增加呼叫成本，而 acquire 本來整批交出。
 
 逐 shot 解譯、分組、抽樣和逐 RHS 以 Python 組 H(t) 都是瓶頸。使用者要求 Python 迴圈不隨點數、段數乘點數、reps 或 rounds 增長，只隨模板、唯一內容、kernel 或波次增長。提案按模板以 NumPy 廣播，`np.unique` 去重、Numba 單 kernel 依段索引作用與連乘，組批和還原使用索引陣列。驗收擬在使用者規模另 profile Python，點數加倍不能讓這項也加倍。
 

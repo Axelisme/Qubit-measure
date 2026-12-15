@@ -27,7 +27,7 @@ basis:
 
 全資料入庫能省換機重解，但會把完整數值資料及樣本放進版本庫。完整矩陣含原始樣本與模型資料，不適合每次 review 都讀。為了讓參考解和完整量表不隨短期工作暫存清掉，當時由 Git common dir 定位共用 benchmark 目錄，工具建立缺少的目錄。清空或換機仍須先重解。也沒有轉存舊矩陣或加相容讀取，避免把舊容差、舊程式的結果當成新版實測。
 
-摘要以一次 run 為單位，不從多張表挑各 family 拼接。它保存 pinned、default、fixed 同組的狀態、最終 density 誤差、各歷史模式的時間、樣本數與未量原因；白名單與伴隨歸屬避免把整組耗時當 target 的單獨成本。不保存支配結論，後續才用同表誤差和時間重算。當時把五種結果及 `2e-3` 判斷集中在 `FamilyResult`，先判伴隨被擋，再讀公開拒絕分類。命令等結果型別初始化後才載入摘要 owner，不用搬移判定，也不用讓報表和摘要各算一次狀態。[摘要程式](../../tools/family_pareto_summary.py)是 schema、建置、JSON／Markdown 輸出和比對入口。
+摘要以一次 run 為單位，不從多張表挑各 family 拼接。它保存 pinned、default、fixed 同組的狀態、最終 density 誤差、各歷史模式的時間、樣本數與未量原因。Fixed 指固定白名單的對照組；白名單與伴隨歸屬避免把整組耗時當 target 的單獨成本。不保存支配結論，後續才用同表誤差和時間重算。當時把五種結果及 `2e-3` 判斷集中在 `FamilyResult`，先判伴隨被擋，再讀公開拒絕分類。命令等結果型別初始化後才載入摘要 owner，不用搬移判定，也不用讓報表和摘要各算一次狀態。[摘要程式](../../tools/family_pareto_summary.py)是 schema、建置、JSON／Markdown 輸出和比對入口。
 
 摘要由工具記 UTC 起始時間、HEAD、tree、dirty 狀態和輸入指紋。Exclusive 是命令旗標宣告，不驗證獨佔鎖；工具不看 CPU 數或執行器收據推定。非排他、dirty 或只跑部分 family，也能留摘要供 review 辨識。指紋不同就標不可比較；部分量測只比交集，另報缺少的 family。報表列秒數差，不裁定跨時段快慢，因負載會變。比對失敗不阻止保存本次摘要。[量表的單場景與摘要說明](../../tools/README.md#single-scenario-remeasurement)可查現行命令及輸出位置。
 
@@ -35,4 +35,4 @@ basis:
 
 這次交付的是工具和格式，不是新版正式量表。正式數值仍須另批在指定 clean commit 做一次排他、cache-only、全 family 量測，此文不提供執行額度。原始工作紀錄未入庫。
 
-11-16，量測 consumer 不再接受 prepare 或 freeze。後續也固定逐筆 record 身分，移除 builder 注入與舊 archive；預設來源、report 身分和存放起初仍待定，之後由[遷移討論的 11-17 後記](2026-11-16-family-pareto-cache-only.md)記下接替做法。引擎對工具的公開演化和診斷接縫見 [ADR-0078〈黑盒邊界是 `simulate.evolution`〉](../adr/0078-evolution-module-boundary.md)。
+11-16，量測 consumer 不再接受 prepare 或 freeze。後續也固定逐筆 record 身分，移除 builder 注入與舊 archive；預設來源、report 身分和存放起初仍待定，之後由[遷移討論的 11-17 後記](2026-11-16-family-pareto-cache-only.md#2026-11-17-後記)記下接替做法。引擎對工具的公開演化和診斷接縫見 [ADR-0078〈黑盒邊界是 `simulate.evolution`〉](../adr/0078-evolution-module-boundary.md)。

@@ -48,7 +48,7 @@ basis:
 2. Run 須在期限內到終態、有主紀錄、每筆主紀錄分項齊全且所有補充紀錄均配對，才報完整核心。其他列只加總齊全的主紀錄及配對補充紀錄；沒有齊全的主紀錄就寫 `null`。當時新 writer 按設計整筆寫出，不輸出部分分項，不完整來自尚未寫出的 acquire 或補充紀錄，或紀錄寫入失敗。只加零散分項會混入不同量測範圍。舊工具以期限至少 180 秒為由，把所有逾時列算作 Run 超標；改後只有完整核心或下限嚴格大於 180 秒才證明超標。也不由 Run 不超過 180 秒推定達標，因當時未查證 acquire 不重疊、核心工作都在 Run 內。舊 journal 的餘項意義不同，為免維護兩套格式與語意，新工具拒讀，須回原 commit 重建。
 3. 「完整」只對現存 telemetry 成立。Writer 採盡力寫入，保留上限不足會刪舊檔，寫入失敗只發警告；整筆遺失而無配對異常時，工具可能誤報完整。當時認為診斷量表若誤判一列，可從下次全表或單列重跑發現。沒有為未量到的遺失率加入跨 producer 與 consumer 的完備性協定，留待出現具體遺失或誤判案例再議。
 
-[牆鐘工具〈實驗 Run 牆鐘〉](../../tools/README.md#實驗-run-牆鐘)說明報表欄位與續跑；[acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)說明主紀錄與補充紀錄，[program 的 raw materialization timing](../../lib/zcu_tools/program/v2/simulation/README.md#raw-materialization-timing)說明 getter 和 callback 的計時邊界。11-22 另[修正未經過的階段不能寫成實測零](2026-11-16-acquire-wall-analysis.md)，不是本次判讀規則的一部分。
+[牆鐘工具〈實驗 Run 牆鐘〉](../../tools/README.md#實驗-run-牆鐘)說明報表欄位與續跑；[acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)說明主紀錄與補充紀錄，[program 的 raw materialization timing](../../lib/zcu_tools/program/v2/simulation/README.md#raw-materialization-timing)說明 getter 和 callback 的計時邊界。[Acquire wall 討論的 11-22 後記](2026-11-16-acquire-wall-analysis.md)另修正未經過的階段不能寫成實測零，不是本次判讀規則的一部分。
 
 ## 當時的驗證範圍
 
@@ -56,4 +56,4 @@ basis:
 
 ## 後記
 
-後續的[投影區段重用討論](2026-11-21-projective-span-reuse.md)列出 `3d73c92af` 排他重測的 `chain_length` 2.2 µs 案例。早期摘要把約 358.5 秒寫成核心；該數字是已記錄的讀出，另有約 4 秒演化，不能當完整核心。原始重測輸出未入庫。
+後續的[投影區段重用討論〈問題〉](2026-11-21-projective-span-reuse.md#問題)列出 `3d73c92af` 排他重測的 `chain_length` 2.2 µs 案例。早期摘要把約 358.5 秒寫成核心；該數字是已記錄的讀出，另有約 4 秒演化，不能當完整核心。原始重測輸出未入庫。

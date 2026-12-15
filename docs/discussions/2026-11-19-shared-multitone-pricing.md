@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-Designer 選擇讓 dispatch 在成形雙音列的 gate 與 sampled RWA 候選可能重疊、且原路由不是合格 GPU 波次時，用群總 CPU 秒決定先驗哪個方案。比較包括 RWA 抽查與播放、gate 建構與播放，以及不用兩者的原路由。這次沒改 solver、數值門檻和輸出。[Evolution README〈Decision graph〉](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)可查現行比較在哪些分支發生。
+Designer 選擇讓 dispatch 在成形雙音列的 gate 與 sampled RWA 候選可能重疊、且原路由不是合格 GPU 波次時，用群總 CPU 秒決定先驗哪個方案。比較包括 RWA 抽查與播放、gate 建構與播放，以及不用兩者的原路由。這次沒改 solver、數值門檻或輸出契約，並非驗到所有列的數值逐位相同。[Evolution README〈Decision graph〉](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)可查現行重疊條件、原路由和重核之後的回退分支。
 
 ## 為什麼攤提後還要重核
 
@@ -32,4 +32,4 @@ Designer 選擇讓 dispatch 在成形雙音列的 gate 與 sampled RWA 候選可
 
 <a id="留下的問題"></a>
 
-共用比較可能使短場景多付一次 RWA 探針。當時用既有正式場景核對逐列選路，沒有把查詢時間當整條序列的速度，也未建立 CPU gate 和 GPU 共用的估價。[路由契約測試](../../tests/simulate/evolution/contract/test_shared_multitone_routing.py)用合成雙音驗證先驗次序、拒收回退與跨群重核；[`_shared_multitone_dispatch.py`](../../lib/zcu_tools/simulate/evolution/_shared_multitone_dispatch.py)可查價格交接，[kernel README](../../lib/zcu_tools/simulate/evolution/kernels/README.md)可查數值放行。原決策調查未入庫。
+共用比較可能使短場景多付一次 RWA 探針。當時用既有正式場景核對逐列選路，沒有把查詢時間當整條序列的速度，也未建立 CPU gate 和 GPU 共用的估價。[路由契約測試](../../tests/simulate/evolution/contract/test_shared_multitone_routing.py)用合成雙音驗證先驗次序、拒收回退與跨群重核；[`_shared_multitone_dispatch.py`](../../lib/zcu_tools/simulate/evolution/_shared_multitone_dispatch.py)可查價格交接，[kernel README](../../lib/zcu_tools/simulate/evolution/kernels/README.md)可查 RWA 探針和 gate 檢查的區別。原決策調查未入庫。

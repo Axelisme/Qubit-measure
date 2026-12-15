@@ -15,11 +15,11 @@ basis:
 
 ## 結論
 
-2026-10-15，使用者選擇離線預建傳播子檔案，模擬時載入及插值。一輪使用中的 simulation YAML 通常不改，可跨掃描攤建庫成本。當時有 CPU 建表與插值原型，GPU 平行建庫及正式載入仍是提案。10-16，使用者指出 FTF 一定有耗散，除非找到支援耗散的算法，否則可以刪離線 U 表。使用者後來同意移除離線 U 表及 exact density record；[FTF 模擬加速的 runtime 路線](2026-10-16-ftf-simulation-speedup.md)用按需建立、含耗散的常數 flux 傳播子處理平頂段，gate 段改用 runtime 分段快取。刪除排在原模擬環境工作收票之後，模擬環境 ADR 也要同步更新。分段與重播方向見[模擬環境草稿〈分段引擎與重算式重播〉](../adr/draft/simulation-environments.md)。
+2026-10-15，使用者選擇離線預建傳播子檔案，模擬時載入及插值。一輪使用中的 simulation YAML 通常不改，可跨掃描攤建庫成本。當時有 CPU 建表與插值原型，GPU 平行建庫及正式載入仍是提案。10-16，使用者指出 FTF 一定有耗散，除非找到支援耗散的算法，否則可以刪離線 U 表。使用者後來同意移除離線 U 表及 exact density record；[FTF 模擬加速的 runtime 路線](2026-10-16-ftf-simulation-speedup.md)用按需建立、含耗散的常數 flux 傳播子處理平頂段，gate 段改用 runtime 分段快取。刪除排在原模擬環境工作收票之後，模擬環境 ADR 也要同步更新。當時的重算式重播方向後續也變更，見[模擬環境草稿〈分段引擎與 debug capture〉](../adr/draft/simulation-environments.md#分段引擎與-debug-capture)。
 
 ## 當時如何分段與重用
 
-目標是支援 two-qubit gate 及取得 gate 參數的前置量測，整體接近一秒／點。每點積分會重複工作，預先算完所有 amplitude、frequency、phase 與波形又太貴。試驗先後涵蓋標準 pulse、振幅插值、相位接續、雙路振幅和短平台頻率重用。原型對選定範圍建表後在記憶體求值，雖已輸出 NPZ，未驗證正式載入及快取管理。
+在[前案的 two-qubit gate 與每點成本目標](2026-10-13-simulation-environment-ftf-preset.md)下，這次比較如何重用演化，包含取得 gate 參數的前置量測。每點積分會重複工作，預先算完所有 amplitude、frequency、phase 與波形又太貴。試驗先後涵蓋標準 pulse、振幅插值、相位接續、雙路振幅和短平台頻率重用。原型對選定範圍建表後在記憶體求值，雖已輸出 NPZ，未驗證正式載入及快取管理。
 
 分段時仍按連續 envelope 與 carrier 細步積分，每段存一個演化矩陣，不把包絡變成階梯。不能在邊界任意重設相位或態；分段耗散的誤差與插值誤差分開。固定 YAML 也不保證逐 round 的實際 flux 相同。磁碟插值表能求新設定，exact 快取只重用完全相同條件，兩者都不重用獨立 shot 的隨機結果。
 

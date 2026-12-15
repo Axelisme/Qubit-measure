@@ -23,7 +23,7 @@ basis:
 
 ## 場景固定，實驗不凍結
 
-舊表按當時註冊的 adapter 決定分母。沿用 lab 樣板也會讓例行的雜訊或工作點調整改變計時輸入。使用者希望場景分母不再綁著實驗清單變動，改由維護者選入特定工作量及其參數。方案用標準設定和 point 一次建立 fixture，沒有沿用[缺少快磁通路由的舊 fixture](2026-11-22-wall-time-fixture-flux-routing.md)、舊 classifier 或 Run ledger，也沒有做自動同步。
+舊表按當時註冊的 adapter 決定分母。沿用 lab 樣板也會讓例行的雜訊或工作點調整改變計時輸入。使用者希望場景分母不再綁著實驗清單變動，改由維護者選入特定工作量及其參數。方案用標準設定和 point 一次建立 fixture，沒有沿用[舊 fixture 的十列快磁通及共用 coil 缺口](2026-11-22-wall-time-fixture-flux-routing.md#問題)、舊 classifier 或 Run ledger，也沒有做自動同步。
 
 每列由穩定 ID、精確 adapter key 和選入理由識別。同一 adapter 可以量多種工作量。當時工具只經 `zcu_lab.assembly` 取元件與實驗宣告，開現行 Form、套用限於該場景的覆寫，再走原 Controller Run。取用 lab 宣告的邊界見 [ADR-0072〈使用者空間的依賴原則〉](../adr/0072-module-boundaries.md)。複製核心演化序列雖能固定輸入，卻不能量現行實驗，還要維護第二份序列。固定 optimizer benchmark 仍另以自己的序列比較 `Engine.evolve`；查完整 Run 量表與 kernel／family 計時的區別，見 [ADR-0078〈模擬器的測試與量測分層〉](../adr/0078-evolution-module-boundary.md)。
 
@@ -37,4 +37,4 @@ basis:
 
 ## 依據
 
-[現行 manifest](../../tools/data/experiment_wall_time/case-inputs.json)可查場景 ID、輸入和選入理由，不是首批 62 列的快照；[牆鐘工具的使用說明](../../tools/README.md#實驗-run-牆鐘)可查 fixture、選列、續跑與未量原因。早期場景調查、選集工作檔及原始對話未入庫。缺路由的舊批次和新 fixture 的派送收據不能互代；本文沒有記交付版逐列派送收據，也不據此宣稱十列驗完。
+[現行 manifest](../../tools/data/experiment_wall_time/case-inputs.json)可查場景 ID、輸入和選入理由，不是首批 62 列的快照；[牆鐘工具的使用說明](../../tools/README.md#實驗-run-牆鐘)可查 fixture、部分場景前置、派送驗收及續跑與未量原因。早期場景調查、選集工作檔及原始對話未入庫。缺路由的舊批次和新 fixture 的派送收據不能互代；本文沒有記交付版逐列派送收據，也不據此宣稱十列驗完。
