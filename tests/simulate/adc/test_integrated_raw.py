@@ -510,6 +510,83 @@ def test_flat_raw_preserves_no_jump_iq_at_half_integer_boundaries(cavities):
         assert_array_equal(expected[0, 1], np.rint(boundary + delta))
 
 
+def test_flat_raw_preserves_iq_for_distinct_drives_and_partly_shared_ages():
+    readout_model = replace(
+        model(receiver=adc.Receiver(gain=4096)),
+        kappa_external_per_ns=np.array([0.036, 0.027]),
+    )
+    events = tuple(
+        adc.ReadoutEvent(
+            (adc.ReadoutPulse(origin, origin + 50.0, amplitude, frequency, phase),),
+            (adc.SampleGrid(origin + np.array(ages), 6.003, 0.1),),
+        )
+        for origin, amplitude, frequency, phase, ages in (
+            (0.0, 0.8 + 0.2j, 6.007, 0.2, (8.0, 12.0, 17.0)),
+            (100.0, 0.8 + 0.2j, 6.007, 0.2, (6.0, 12.0, 18.0)),
+            (200.0, 0.8 + 0.2j, 6.037, 0.2, (6.0, 12.0, 18.0)),
+            (300.0, 0.3 + 0.5j, 6.037, -0.4, (6.0, 12.0, 18.0)),
+        )
+    )
+    content = adc.ReadoutBatch(readout_model, (events,), np.array([0]))
+    chain = adc.ProjectionChain(np.array([0.0, 1.0, 0.0]), (np.eye(3),) * 3)
+    identity = SamplingIdentity(52)
+    one = adc.PreparedRawShots(chain, {0: content}, reps=3)
+    # A second noiseless ADC leaves the paths unchanged and uses general sums.
+    two = adc.PreparedRawShots(chain, {0: content, 1: content}, reps=3)
+    expected = two.bind(identity).materialize(3, 0)[0]
+    actual = adc.RawPlanOwner().bind(one, identity).materialize(3, 0)[0]
+    assert_array_equal(actual, expected)
+
+
+def test_flat_raw_materializes_receiver_with_extended_precision_gain():
+    readout_model = replace(
+        model(receiver=replace(adc.Receiver(), gain=np.longdouble(327))),
+        frequencies_ghz=np.array([[6.0], [6.04], [5.96]]),
+        kappa_internal_per_ns=np.array([0.015]),
+        kappa_external_per_ns=np.array([0.036]),
+        mismatch_phase_rad=np.array([0.2]),
+    )
+    pulse = adc.ReadoutPulse(0.0, 50.0, 0.8 + 0.2j, 6.007, 0.2)
+    grid = adc.SampleGrid(np.arange(10.0, 40.0, 2.0), 6.003, 0.1)
+    content = adc.ReadoutBatch(
+        readout_model, ((adc.ReadoutEvent((pulse,), (grid,)),),), np.array([0])
+    )
+    chain = adc.ProjectionChain(np.array([0.0, 1.0, 0.0]), ())
+    identity = SamplingIdentity(52)
+    one = adc.PreparedRawShots(chain, {0: content}, reps=3)
+    two = adc.PreparedRawShots(chain, {0: content, 1: content}, reps=3)
+    expected = two.bind(identity).materialize(3, 0)[0]
+    actual = adc.RawPlanOwner().bind(one, identity).materialize(3, 0)[0]
+    assert_array_equal(actual, expected)
+
+
+def test_flat_raw_does_not_invert_rates_of_unvisited_states():
+    readout_model = adc.ReadoutModel(
+        "rare-outgoing-transition",
+        ("g", "e"),
+        np.array([[6.0], [6.04]]),
+        6.0,
+        np.array([0.015]),
+        np.array([0.036]),
+        np.array([[0, 1e-320], [0, 0]]),
+        receiver=adc.Receiver(gain=327),
+        mismatch_phase_rad=np.array([0.2]),
+    )
+    pulse = adc.ReadoutPulse(0.0, 50.0, 0.8 + 0.2j, 6.007, 0.2)
+    grid = adc.SampleGrid(np.arange(10.0, 40.0, 2.0), 6.003, 0.1)
+    content = adc.ReadoutBatch(
+        readout_model, ((adc.ReadoutEvent((pulse,), (grid,)),),), np.array([0])
+    )
+    chain = adc.ProjectionChain(np.array([1.0, 0.0]), ())
+    identity = SamplingIdentity(52)
+    one = adc.PreparedRawShots(chain, {0: content}, reps=3)
+    two = adc.PreparedRawShots(chain, {0: content, 1: content}, reps=3)
+    with np.errstate(over="raise"):
+        expected = two.bind(identity).materialize(3, 0)[0]
+        actual = adc.RawPlanOwner().bind(one, identity).materialize(3, 0)[0]
+    assert_array_equal(actual, expected)
+
+
 def test_owned_chain_raw_matches_direct_rounds_after_batch_changes():
     receiver = adc.Receiver(gain=200, noise_covariance=np.diag([4.0, 9.0]))
     rates = np.array([[0, 0.04, 0.02], [0.02, 0, 0.03], [0, 0.01, 0]])

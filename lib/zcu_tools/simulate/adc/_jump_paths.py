@@ -8,6 +8,22 @@ from numpy.typing import NDArray
 
 from .model import RealArray
 
+_MIN_RECIPROCAL_RATE = 1.0 / float(np.finfo(np.float64).max)
+
+
+def can_precompute_wait_scales(rates: RealArray) -> bool:
+    # Every positive total is at least one of its directional rates. If a
+    # reciprocal might overflow, let NumPy invert only the rates actually drawn
+    # so warnings and the caller's errstate match the general observer.
+    return bool(np.min(rates, where=rates > 0, initial=np.inf) > _MIN_RECIPROCAL_RATE)
+
+
+def _rate_totals(rates: RealArray) -> RealArray:
+    totals = rates.sum(axis=0)
+    if not np.isfinite(totals).all():
+        raise ValueError("transition rate totals must be finite")
+    return totals
+
 
 class PathStep(NamedTuple):
     """One wave of path segments, including the final segment of each shot.
@@ -33,9 +49,7 @@ class PathRates(NamedTuple):
 
     @classmethod
     def prepare(cls, rates: RealArray) -> "PathRates":
-        totals = rates.sum(axis=0)
-        if not np.isfinite(totals).all():
-            raise ValueError("transition rate totals must be finite")
+        totals = _rate_totals(rates)
         # Same sequential sum along the destination axis as the per-wave CDF.
         scales = np.full_like(totals, np.inf)
         np.divide(1.0, totals, out=scales, where=totals > 0)
@@ -114,9 +128,7 @@ class JumpPaths(NamedTuple):
         states = initial.copy()
         left = np.full(len(states), start, dtype=float)
         active = np.arange(len(states), dtype=np.int64)
-        totals = rates.sum(axis=0)
-        if not np.isfinite(totals).all():
-            raise ValueError("transition rate totals must be finite")
+        totals = _rate_totals(rates)
         terminal = np.nextafter(end, np.inf)
         steps = []
         while len(active):

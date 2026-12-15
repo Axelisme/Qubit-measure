@@ -21,7 +21,7 @@ from ._integrated_paths import (
     IntegratedPaths,
     solve_driven_coupling,
 )
-from ._jump_paths import JumpPaths, PathRates
+from ._jump_paths import JumpPaths, PathRates, can_precompute_wait_scales
 from ._noise import noise_root
 from ._time import adc_to_device_time_ns
 from .model import RealArray
@@ -232,9 +232,7 @@ def _observe_flat_group(
     else:
         paths = JumpPaths.draw(initial, observer.start, end, rates, observation.rng)
         values = np.stack(observer.evaluate(paths), axis=1)
-    observation.output[channel][points, :, offset : offset + values.shape[1]] = (
-        values.reshape((len(points), states.shape[1], *values.shape[1:]))
-    )
+    _store_group_values(observation.output[channel], points, offset, values)
     return path_rates
 
 
@@ -288,9 +286,15 @@ def _observe_general_group(
         assert isinstance(observer, IntegratedPaths)
         offset = observation.offsets[channel]
         values = np.stack(observer.evaluate(paths, traces=observation.traces), axis=1)
-        observation.output[channel][points, :, offset : offset + values.shape[1]] = (
-            values.reshape((len(points), prepared.reps, *values.shape[1:]))
-        )
+        _store_group_values(observation.output[channel], points, offset, values)
+
+
+def _store_group_values(
+    output: RealArray, points: NDArray[np.int64], offset: int, values: RealArray
+) -> None:
+    output[points, :, offset : offset + values.shape[1]] = values.reshape(
+        (len(points), output.shape[1], *values.shape[1:])
+    )
 
 
 def _shot_arrays(
@@ -313,10 +317,14 @@ def _flat_batch(prepared: "PreparedRawShots") -> bool:
     if not isinstance(prepared.readout, ProjectionChain) or len(prepared.batches) != 1:
         return False
     batch = prepared.batches[0][1]
-    return batch.model.cavity_count in (1, 2) and all(
-        event.grids and len(event.pulses) == 1 and event.pulses[0].envelope is None
-        for events in batch.events
-        for event in events
+    return (
+        batch.model.cavity_count in (1, 2)
+        and all(
+            event.grids and len(event.pulses) == 1 and event.pulses[0].envelope is None
+            for events in batch.events
+            for event in events
+        )
+        and can_precompute_wait_scales(batch.model.rates_per_ns)
     )
 
 

@@ -492,19 +492,9 @@ def _span_model_arrays(model: ReadoutModel, initial: NDArray[np.complex128]) -> 
     # Validated model and receiver arrays have fixed dtypes; state and cavity
     # counts determine every shape. Store those counts once, and retain every
     # element's bits, including signed zeros and otherwise unused model fields.
-    return b"".join(
-        (
-            bytes((model.cavity_count,)),
-            model.frequencies_ghz.tobytes(),
-            model.kappa_internal_per_ns.tobytes(),
-            model.kappa_external_per_ns.tobytes(),
-            model.rates_per_ns.tobytes(),
-            model.mismatch_phase_rad.tobytes(),
-            receiver.offset.tobytes(),
-            receiver.noise_covariance.tobytes(),
-            initial.tobytes(),
-        )
-    )
+    parts = [array.tobytes() for array in _model_arrays(model, initial)]
+    parts.insert(0, bytes((model.cavity_count,)))
+    return b"".join(parts)
 
 
 def _span_background_scalars(model: ReadoutModel) -> Iterator[object]:
@@ -602,10 +592,11 @@ def _model_scalars(model: ReadoutModel) -> tuple[float, ...]:
     )
 
 
-def _flat_model_arrays(model: ReadoutModel, initial: NDArray[np.complex128]) -> bytes:
+def _model_arrays(
+    model: ReadoutModel, initial: NDArray[np.complex128]
+) -> tuple[RealArray | NDArray[np.complex128], ...]:
     receiver = model.receiver
-    parts: list[bytes] = []
-    for array in (
+    return (
         model.frequencies_ghz,
         model.kappa_internal_per_ns,
         model.kappa_external_per_ns,
@@ -614,7 +605,12 @@ def _flat_model_arrays(model: ReadoutModel, initial: NDArray[np.complex128]) -> 
         receiver.offset,
         receiver.noise_covariance,
         initial,
-    ):
+    )
+
+
+def _flat_model_arrays(model: ReadoutModel, initial: NDArray[np.complex128]) -> bytes:
+    parts: list[bytes] = []
+    for array in _model_arrays(model, initial):
         dtype = array.dtype.str.encode("ascii")
         parts.extend(
             (

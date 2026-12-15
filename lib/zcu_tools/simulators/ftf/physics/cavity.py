@@ -36,7 +36,7 @@ def _moment_differences(products):
                     value = same[i, r, q] + same[j, r, q]
                     value -= products[i, r, j, q].real
                     differences[i, j, r, q] = value - products[j, r, i, q].real
-    return same, differences
+    return differences
 
 
 @dataclass(frozen=True)
@@ -192,7 +192,7 @@ class CavityDrive:
         products = average.field_products
         # Only the real moments enter this contraction. Keep the four terms
         # in their original order before weighting, especially for equal fields.
-        same, differences = _moment_differences(products)
+        differences = _moment_differences(products)
         v = np.sqrt(self._model.kappa_external_per_ns / 2)
         # Shared-line and internal-loss terms act on the same real covariance.
         weights = (np.outer(v, v) + np.diag(self._model.kappa_internal_per_ns)) / 2
@@ -201,9 +201,10 @@ class CavityDrive:
         if rows.size:
             # ADC moments are PSD up to roundoff. For nearly equal fields the
             # four-moment subtraction can leave a small negative residual.
+            # Bound it using the original complex moments, not their real parts.
             magnitude = (
-                np.abs(same[rows])
-                + np.abs(same[cols])
+                np.abs(products[rows, :, rows, :])
+                + np.abs(products[cols, :, cols, :])
                 + np.abs(products[rows, :, cols, :])
                 + np.abs(products[cols, :, rows, :])
             )

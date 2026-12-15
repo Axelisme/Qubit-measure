@@ -14,7 +14,9 @@ from ._mode_basis import cavity_mode_basis
 from ._time import adc_to_device_time_ns
 from ._trajectories import PathFields
 from .model import ReadoutModel, RealArray
-from .request import ReadoutPulse, SampleGrid
+from .request import ReadoutPulse, SampleGrid, flat_incident
+
+_DRIVEN_GRID_BYTES = 4 * 1024**2
 
 
 class _Wave(NamedTuple):
@@ -156,6 +158,7 @@ def _driven_grid_baselines(a, incident, omega, coupling, ages):
     fields = np.empty((len(ages), len(a), 2), dtype=np.complex128)
     carriers = np.exp(-1j * omega * ages)
     identity = np.eye(2, dtype=np.complex128)
+    # Reuse scratch storage rather than allocating a matrix and vector per age.
     propagator = np.empty((2, 2), dtype=np.complex128)
     propagated = np.empty(2, dtype=np.complex128)
     for state in range(len(a)):
@@ -364,7 +367,7 @@ class VacuumFields:
         grid, times = self.grids[read], self.times[read]
         ref = self.model.reference_frequency_ghz
         if flat and type(pulse := self.pulses[0]) is ReadoutPulse:
-            incident = _flat_incident(pulse, times, ref)
+            incident = flat_incident(pulse, times, ref)
         else:
             incident = np.array(
                 [
@@ -426,30 +429,6 @@ class VacuumFields:
         iq = np.stack((calibrated.real, calibrated.imag), axis=-1)
         iq += samples * receiver.offset
         return iq
-
-
-def _flat_incident(
-    pulse: ReadoutPulse, times: RealArray, reference: float
-) -> NDArray[np.complex128]:
-    # Keep the scalar complex exponential and multiplication used by incident().
-    # Hoist the pulse constants and check finiteness once, not for every sample.
-    omega = -2j * np.pi * (pulse.frequency_ghz - reference)
-    phase = 1j * pulse.phase_rad
-    amplitude = pulse.amplitude * 1.0
-    start, stop = pulse.start_ns, pulse.end_ns
-    rows = np.fromiter(
-        (
-            0 + complex(amplitude * np.exp(omega * (t - start) + phase))
-            if start <= t < stop
-            else 0j
-            for t in map(float, times)
-        ),
-        dtype=np.complex128,
-        count=len(times),
-    )
-    if not np.isfinite(rows).all():
-        raise ValueError("readout envelope must be finite")
-    return rows
 
 
 def vacuum_prefix(samples: NDArray[np.complex128]) -> NDArray[np.complex128]:
@@ -618,14 +597,12 @@ class _FlatGrid(NamedTuple):
 
     vacuum: complex128 (sample+1, state) demodulated vacuum sums; memory:
     complex128 (state, sample+1, mode) projected homogeneous sums referenced
-    to the first sample. mean: calibrated float64 (state, IQ) vacuum sums from
-    the pulse origin.
+    to the first sample.
     """
 
     times: RealArray
     vacuum: NDArray[np.complex128]
     memory: NDArray[np.complex128]
-    mean: RealArray
 
 
 class _FlatModes(NamedTuple):
@@ -690,6 +667,7 @@ def _draw_flat_integrals(drive, prefixes, initial, window, rates, rng):
     a, v, pulse, coupling = drive
     modes, tables = prefixes
     start, end = window
+    # Draw all waves and integrate jumped segments in one compiled call.
     steps = draw_waves(initial, start, end, rates, rng)
     jumped = steps[1].shots if len(steps) > 1 else initial[:0]
     output = np.empty((len(tables), len(jumped)), dtype=np.complex128)
@@ -799,13 +777,17 @@ class FlatRawPaths(VacuumFields):
         ]
         if not all(0 <= margin < 0.5 for margin in margins):
             return False
-        tables = []
+        tables, means = [], []
         for read in range(len(margins)):
-            table = self._make_table(read, driven_grid)
-            if table is None:
+            built = self._make_table(read, driven_grid)
+            if built is None:
                 return False
+            table, mean = built
             tables.append(table)
+            means.append(mean)
         self.tables = tuple(tables)
+        # Calibrated vacuum sums stay in NumPy at the receiver's precision.
+        self.means = tuple(means)
         self.margins = np.array(margins)
         (pulse,) = self.pulses
         self.drive = (
@@ -874,7 +856,10 @@ class FlatRawPaths(VacuumFields):
             np.complex128,
         ):
             return self.baseline(times)
-        if memo is None or ages.nbytes + len(ages) * coupling.nbytes > 4 * 1024**2:
+        if (
+            memo is None
+            or ages.nbytes + len(ages) * coupling.nbytes > _DRIVEN_GRID_BYTES
+        ):
             return _driven_grid_baselines(self.a, incident, omega, coupling, ages)
         # All observers share one model. Only reuse at exactly the same positive
         # float64 age, with identical drive bits. Demodulation still uses the
@@ -898,7 +883,7 @@ class FlatRawPaths(VacuumFields):
             memo[key] = ages, new_fields
         elif (len(known) + len(missing)) * (
             ages.itemsize + coupling.nbytes
-        ) <= 4 * 1024**2:
+        ) <= _DRIVEN_GRID_BYTES:
             combined = np.concatenate((known, missing))
             order = np.argsort(combined)
             memo[key] = combined[order], np.concatenate((fields, new_fields))[order]
@@ -906,7 +891,7 @@ class FlatRawPaths(VacuumFields):
 
     def _make_table(
         self, read: int, driven_grid: DrivenGrid | None
-    ) -> _FlatGrid | None:
+    ) -> tuple[_FlatGrid, RealArray] | None:
         times = self.times[read]
         baseline = self._driven_grid_fields(times, driven_grid)
         oscillator, samples = self._grid_scattering(read, baseline, flat=True)
@@ -918,7 +903,7 @@ class FlatRawPaths(VacuumFields):
             return None
         mean = self.iq(outgoing, len(times))
         memory = _memory_prefix(self.modes, times, oscillator)
-        return _FlatGrid(times, vacuum, memory, mean)
+        return _FlatGrid(times, vacuum, memory), mean
 
     def draw_flat(
         self,
@@ -938,9 +923,9 @@ class FlatRawPaths(VacuumFields):
         )
         paths = JumpPaths(initial, self.start, tuple(steps))
         values = (
-            self.tables[0].mean[initial, None]
-            if len(self.tables) == 1
-            else np.stack([grid.mean[initial] for grid in self.tables], axis=1)
+            self.means[0][initial, None]
+            if len(self.means) == 1
+            else np.stack([mean[initial] for mean in self.means], axis=1)
         )
         if len(jumped):
             for read, (grid, sums) in enumerate(

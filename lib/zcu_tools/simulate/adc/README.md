@@ -74,10 +74,9 @@ with at most one active tone per subinterval integrates well-conditioned modes
 in closed form, including inherited fields, gaps and ringdown. Overlapping
 tones or numerically unsuitable modes retain the general flat integrator.
 The exact key keeps model content, initial field bits, and pulse order, timing,
-carrier, phase and breakpoints. Validated array shapes follow from the state
-and cavity counts; the key stores each count once and retains the element bits.
-It distinguishes numeric scalar types and bits without using their display format. Pulse amplitudes starting at or after the span end do not
-distinguish span keys. Shaped/callable pulses, an empty pulse tuple, earlier
+carrier, phase and breakpoints. The key preserves numeric types and exact
+values, including array element bits. Pulse amplitudes starting at or after
+the span end do not distinguish span keys. Shaped/callable pulses, an empty pulse tuple, earlier
 history and inputs with unproven equivalence use separate solvers without
 admission. The field solver must accept the endpoints as float64 query times;
 rounding that makes them coincide raises `ValueError`.
@@ -414,23 +413,16 @@ Each receiver adds independent noise.
 
 For integrated `ProjectionChain` shots with one ADC, one flat tone per event
 and one or two nondegenerate cavity modes, ADC gathers precomputed vacuum sums
-for shots without jumps. When both driven cavity solves are safe in every state,
-the table builder reuses the two-cavity exponential's fixed terms and scratch
-storage across samples. It preserves the original exponential entries, matvec,
-and vacuum summation order so no-jump IQ needs no extra rounding margin.
-Jumped shots use exact discrete two-mode prefix sums at the original sample
-times. The active batch memo owns the deterministic read tables and shares
-identical detuning solves across contents and events of the same model. It
-retires both with the event plans. Each event draws projection states, then draws CTMC waves
-in sorted content order. Eligible groups draw CTMC waves in a compiled loop
-using the same Generator and a call-local CDF of directional rates. The same
-compiled call integrates the jumped segments. Each wave's waiting draws precede
-all of its destination draws. Receiver noise follows the last
-event, preserving seeded integer IQ within this representation.
+for shots without jumps. Jumped shots use exact discrete sums at the original
+sample times. The active batch memo owns the deterministic read tables and
+retires them with the event plans. Each event draws projection states, then
+draws CTMC waves in sorted content order. Each wave draws all waiting times
+before drawing any destinations. Receiver noise follows the last event.
+The fast path preserves seeded integer IQ.
 
 Traces, `ProjectionReadout`, multiple ADCs or tones, shaped pulses, unobserved
-or receiver-only events, and numerically unsafe prefix factorizations use the
-general observer. The prefix guard bounds backwards propagation over each
+or receiver-only events, and numerically unsafe sums or waiting scales use
+the general observer. The prefix guard bounds backwards propagation over each
 read's sample window using the modal decay rates and basis condition. A jump
 before the first sample needs only forward propagation to that reference.
 The general observer also resolves rounding when a jumped sum is too close
