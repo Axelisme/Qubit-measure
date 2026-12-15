@@ -15,7 +15,7 @@ basis:
 
 ## 結論
 
-成對比較採單一入口 `tools.paired_benchmark`。使用者 2026-11-16 確認了區塊比值、median／IQR、校準與最終比較共用估計量，以及兩側共用 telemetry 模式。Designer 另定四項 clock 判定如何合併；同日也定了 process 邊界、first 每 child 一筆。這些是方法選擇，不把這些方法選擇記為使用者追認。
+成對比較採單一入口 `tools.paired_benchmark`。使用者 2026-11-16 確認了區塊比值、median／IQR、校準與最終比較共用估計量，以及兩側共用 telemetry 模式。Designer 另定四項 clock 判定如何合併；同日也定了 process 邊界、first 每 child 一筆。這些方法選擇不記為使用者追認。
 
 ## 為什麼 warm 留在同一個 process，first／cold 不留
 

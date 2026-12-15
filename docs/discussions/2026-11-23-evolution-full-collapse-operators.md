@@ -24,6 +24,6 @@ basis:
 
 ## 另案的 Purcell 對照
 
-當時沒有用固定 H 或一光子截斷的結果替無驅動 Purcell 瞬時率背書。以 `ed93e2767` 的 FTF default 取 24 個 retained states，DC 為 `[0.48, 0.2, 0.49] Φ₀`，R2 調到 joint 1↔12 共振，自 `|joint-12,0⟩` 出發。在 10 ns 觀察點，完整 H＋κ 參考算得 `P(12)=0.8702`，瞬時方向率模型算得同一機率為 0.000357。完整解後段有激發回流，方向率沒有。這是拒採候選近似的固定切片，不是所有失諧的判定，FTF 驅動段不在這次介面改動的交付範圍。原取捨調查、研究腳本與收據未入庫。
+當時沒有用固定 H 或一光子截斷的結果替無驅動 Purcell 瞬時率背書。以 `ed93e2767` 的 `zcu_lab/simulation_envs/FTF/default.yaml` 取 24 個 retained states。DC 為 `[0.48, 0.2, 0.49] Φ₀`，R2 的 κ 為 `0.00691150384 ns⁻¹`，頻率調至 joint 1↔12 的 `7.206189513 GHz`。比較從 `|joint-12,0⟩` 出發，`P(12)` 為對光子數加總的 joint-12 布居。在 10 ns 觀察點，完整 H＋κ 參考算得 `P(12)=0.8702`，瞬時方向率模型算得同一機率為 0.000357。完整解在 40 ns 降到 0.0189，80 ns 又回到 0.7134；方向率模型沒有這筆回流。把同一 H 的光子截斷從 0–1 擴為 0–2，最大布居差是 `6.11e-4`，不能解釋這個反例。這是拒採候選近似的固定切片，不是所有失諧的判定，FTF 驅動段不在這次介面改動的交付範圍。原取捨調查、研究腳本與收據未入庫。
 
 [完整 jump 的公開 density 驗收](../../tests/simulate/evolution/test_collapse_operators.py) 涵蓋固定 H 數值能力；引擎與 caller 的分工見 [ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md)。完整 L 的凍結格式另見 [physical v2 討論](2026-11-23-frozen-physical-v2.md)。

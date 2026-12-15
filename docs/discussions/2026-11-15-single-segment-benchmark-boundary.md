@@ -14,13 +14,13 @@ basis:
 
 ## 結論
 
-當時另建 `dop853_segment_input` 量單段，兩個 tone 同起同止、各有取樣包絡，不另做 acquire workload。端到端回歸當時仍用舊 acquire 工具 `tools/benchmark_simulator.py`，後依[測試與量測分層裁定](2026-11-15-simulator-test-measurement-layering.md)退休。本文記的是量測邊界，並未驗收速度或數值。
+當時另建 `dop853_segment_input` 量單段，兩個 tone 同起同止、各有取樣包絡，不另做 acquire workload。端到端回歸當時仍用舊 acquire 工具 `tools/benchmark_simulator.py`，11-16 在 `6a6838506` 依[測試與量測分層裁定](2026-11-15-simulator-test-measurement-layering.md)退休。本文記的是量測邊界，並未驗收速度或數值。
 
 ## 為什麼不從 acquire 取數
 
 Acquire 一起做前端、編譯、演化和 ADC sampling；部分重疊的脈衝還會加入單 tone 和 idle 段。即使總時間可重現，也不能拿來回答一段 sampled 雙 tone 的成本。因此不用 STIRAP acquire 代替。原 `single_model_input` 走公開 program 編譯掃描並加末端 readout；既有量表與參考解需要原來的輸入，因此不改它。
 
-專用 factory 只組公開 timeline、drive track 和 envelope，到目標段結尾即停，不附 readout 或 idle companion。做重複演化時把同一段接 N 次；掃 worker 則用獨立 point，這是與同段重複不同的量測軸，不把兩者混作 rows。場景自帶設定、不讀 lab YAML，不需要硬體時基。Factory 只用 package root 匯出的 Engine 與資料型別，不改 dispatch、guard 或環境的預設 worker 數。
+專用 factory 只組公開 timeline、drive track 和 envelope，到目標段結尾即停，不附 readout 或 idle companion。做重複演化時把同一段接 N 次；掃 worker 則用獨立 point，這是與同段重複不同的量測軸，不把兩者混作 rows。場景自帶設定、不讀 lab YAML，脈衝計時不量化到硬體刻度。Factory 只用 package root 匯出的 Engine 與資料型別，不改 dispatch、guard 或環境的預設 worker 數。
 
 ## 模型、參考解和時間由誰提供
 

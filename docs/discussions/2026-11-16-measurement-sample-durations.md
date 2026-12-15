@@ -32,9 +32,9 @@ basis:
 
 ## 哪些判定在意零
 
-原 matrix 與 median 可以保存零。當時 dominance 比 median 的 0.9 倍，slow 看首筆 wall 是否超過 60 秒，固定組報表會把分母不正顯示為 undefined。這些行為沒有要求 owner 拒絕單筆零。
+原 matrix 與 median 可以保存零。當時 dominance 比 median 的 0.9 倍，slow 看首筆 wall 是否超過 60 秒，固定組報表以預設路由的 median 除以固定 family 的 median；後者不正時顯示 `undefined`。這些行為沒有要求 owner 拒絕單筆零。
 
-成對統計不同。Baseline 總和零不能除，candidate 總和零又會得到可誤讀為免費執行的比值，進一步進入 median、IQR、telemetry 與退化判定。補 epsilon、重取、丟區塊、填零或以不可用項繼續，都會改變估計方式。將比值標成不可用也要改每區塊輸出一個比值的契約。當時選擇明確失敗，而不是讓顯示缺值充當判定值。
+成對統計不同。Baseline 總和零不能除，candidate 總和零又會得到可誤讀為免費執行的比值，誤導 median、IQR、telemetry 裁定及讀者對版本退化的判讀。本案沒有替成對工具另加退化門檻。補 epsilon、重取、丟區塊、填零或以不可用項繼續，都會改變估計方式。將比值標成不可用也要改每區塊輸出一個比值的契約。當時選擇明確失敗，而不是讓顯示缺值充當判定值。
 
 若兩 family 都讀成零，可能被判等；零對一 tick 也可能被判支配。樣本 owner 不保證解析度以下的速度結論。當時 family 去留仍依超過 10% 的規則與刪除前的人工審閱，不交給 clock owner 補救。
 

@@ -21,7 +21,7 @@ basis:
 
 ## 為什麼不猜 guide 檔名
 
-單一 tracer 原來手填路徑。擴到全 adapter 時，同一目錄可能有 `guide.md` 和 `guide_heralded.md`；光讀 `guide()` 的文字不能辨認檔名。當時盤點有 18 個 adapter 不合直接路徑慣例；按 key 猜再維護例外表，搬檔就要改第二份宣告。Designer 11-21 選擇由 adapter 公開原宣告值，使用者同日批次覆核未提出異議。原 `guide()` 仍讀呈現用的 Markdown，Run 不需要開這些文件。這也保持 tools 只經 assembly 讀 lab 宣告的分工，沒有重組 lab 內部配置。
+單一 tracer 原來手填路徑。擴到全 adapter 時，同一目錄可能有 `guide.md` 和 `guide_heralded.md`；光讀 `guide()` 的文字不能辨認檔名。當時盤點有 18 個 adapter 不符合 `<key>/guide.md` 的慣例；按 key 猜再維護例外表，搬檔就要改第二份宣告。Designer 11-21 代裁由 adapter 公開原宣告值，使用者同日批次覆核接受。宣告缺值、檔案不在盤點中、檔案無 adapter 宣告，分開報。原 `guide()` 仍讀呈現用的 Markdown，Run 不需要開這些文件。這也保持 tools 只經 assembly 讀 lab 宣告的分工，沒有重組 lab 內部配置。
 
 ## 固定的是哪個工作點，計時停在哪裡
 
