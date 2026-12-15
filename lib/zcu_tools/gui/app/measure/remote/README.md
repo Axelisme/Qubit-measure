@@ -217,8 +217,7 @@ Core-owned stops do not set it. The flag survives core failure and does not
 classify data completeness. New Run and result replacement reset it to false.
 Run metadata uses stopped for requests recorded before core return.
 Recipe RunResult reads stop_requested, not operation terminal status or cancel ack.
-Normal core return publishes its record and operation.await returns status=finished,
-including after Stop, unscoped operation.cancel, or root/descendant cancel_scope.
+`operation.await` reports `finished` only after the core returns, publication succeeds, and any required ledger append succeeds, regardless of Stop scope. See [the Run outcome rule in ADR-0066](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動).
 Core errors fail the operation and remain visible also after Stop.
 Wire version 135 introduced stop_requested.
 

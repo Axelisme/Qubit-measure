@@ -18,392 +18,72 @@ basis:
   - "本機：8 核 CPU，與其他 agent 共用；Intel Arc OpenCL（FP64）；Python 3.13.11、NumPy 2.4.6、SciPy 1.17.1、Numba 0.65.1、OpenBLAS 0.3.31、pyopencl 2026.1.4"
 ---
 
-# FTF 模擬加速：快速路徑、shot 統計、分段快取與分派決策圖
+# FTF 模擬加速：統計抽樣、分段分派與快取
 
 ## 結論
 
-twotone flux-dependent spectrum 慢，主因不是單點物理慢。acquire 框架把同一份計算重複了 reps × rounds 次，這才是主要成本。
+2026-10-16，使用者同意 FTF 以快速算法作預設，把不變的每點演化從 reps 和 rounds 的重複工作中移出，再按統計生成 shots 的結果。序列採 runtime 分段分派與可重用的傳播子，刪除[不能服務含耗散請求的離線 U 表](2026-10-15-offline-propagator-library.md)和按輸入 density 命中的 exact record。第一批選 Numba，不做 GPU、Rust 或 process pool。使用者採用了規劃，也明確要求先別開工。
 
-使用者的實際規模是 301 flux × 2001 freq，reps × rounds 最多 1000 × 100。只做物理加速時，這個規模推估約 8.1 天：
+原案的動態 ready queue 同日改為依 kernel 的 A 階段先算傳播子及波次排程。後來又調整了固定重用門檻、RWA 的位置及 prepare／replay 的做法；下文是早期比較，不是現行決策圖。當時要求把快速算法、離線表移除與重算式 replay 寫入 ADR。[模擬環境草稿〈分段引擎與 debug capture〉](../adr/draft/simulation-environments.md#分段引擎與-debug-capture)記錄如何接替早期 prepare／replay，[Evolution README〈Decision graph〉](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)可查現行路由。
 
-| 成本來源 | 推估時間 |
-| --- | ---: |
-| 逐 shot 抽樣 | 146 h |
-| grouping | 23 h |
-| 每個 round 重算物理 | 20 h |
+<a id="問題"></a>
 
-改成每個 sweep 點只算一次、再用統計方式產生雜訊後，推估降到 13 分鐘到 2 小時。區間的寬度取決於逐 execution 的 bookkeeping 能不能一併移除。
+## 慢在重複工作
 
-採用的整體方向：
+使用者回報 Twotone flux-dependent spectrum 慢，要求先調查和試作。`e7f32506c` 的 128 ns 基準點約 2.9 秒，演化約 18 秒／µs、讀出約 3 秒／µs。放開 `max_step` 幾乎不減步數；lab frame 的 H0 頻寬約 7.7 GHz，coherence 振盪使 DOP853 的容差把步長壓到約 0.019 ns。Frontend 又逐 shot 解譯 timeline，每 execution 約 73 µs；當時記為只建 timeline 估約 12.5 小時，卻沒記這筆外推用了多少 execution。使用者提供的上限是 301 flux × 2,001 freq、1,000 reps × 100 rounds；若全部相乘，建 timeline 約 1,221 小時，不能把兩者當同一口徑。
 
-- **快速算法成為預設數值方法。** 使用者：「同意，這個task就是來優化算法的」。
-- **精度判準。** 最終 readout basis 的 population 誤差 ≤ 1e-2。phase-sensitive 誤差（最低四態之間的 |Δρij|）也適用同一門檻。實驗最長約 10 µs，驗收要涵蓋誤差累積。
-- **compact acquire。**
-  - 每個 sweep 點只解譯一次 timeline，初態只演化一次。
-  - reps 與 rounds 都是重複計算。每個 (round, 點) 只抽一次統計：shot 數用 multinomial 抽樣，表示投影雜訊；總和再加上 Gaussian(0, reps·Σ)。
-  - raw 只在需要時，從同一個 realization 延後生成，型別維持 int64。
-  - timeline 若隨 rep 改變，直接報錯。
-- **分段分派。**
-  - 每段依內容選路徑，詳見[決策圖](#分段分派決策圖)。
-  - reps 內所有 sweep 點都預設批次計算。批次以 kernel 為單位，與段的位置和順序無關。
-  - 使用者要求之後修改算法時，都以這張決策圖為基礎。
-- **分段傳播子快取。** 多 gate 序列的每種 gate 只建一次與輸入態無關的傳播子，序列結果只剩矩陣乘法。RB 規模從約 20–40 小時降到約半分鐘。
-- **兩 tone。** 採用 Floquet 等效：stark tone 先換成等效靜態生成元，probe 再當成弱驅動計算。
-- **平行化。** 只用 numba，不做 GPU 與 Rust。只開一層平行，第一批不做 process pool。
-- **刪除既有機制。** FTF 一定有耗散，所以離線 U 表永遠不會被用到，一併刪除。exact density record 也刪除。
+若只加速物理、仍做重複工作，同規模外推約 8.1 天，含逐 shot 抽樣約 146 h、grouping 約 23 h、逐 round 重算物理約 20 h。每格只演化一次再統計抽樣，外推為 13 分鐘至 2 小時，差別在逐 execution 的 bookkeeping 能否移除。兩者不是全表實測。使用者要求把試作縮成小規模、每項一次、重用 baseline，獨立項目分開並行，不反覆跑舊路徑。
 
-正式實作還沒開工。使用者的指示是：「採用建議，先別開工」。
+## 當時的精度和 compact acquire
 
-## 問題
+最初把 population 誤差上限設為 `1e-3`，因為低於 `1e4` shots 的 shot noise。使用者要求把約 10 µs 實驗中的累積算進去，並接受最終 readout-basis population 誤差 `≤ 1e-2`。Ramsey 之類的實驗會把 coherence 誤差轉成 population 誤差，因此提案也對最低四態間的 `|Δρij|` 使用同一門檻。
 
-使用者回報：「Twotone flux dep spectrum太慢」。
+使用者提議一個 acquire 不重複解譯 timeline，按點批次演化初態。具體方案是每個 sweep 點只解譯並演化一次，reps 和 rounds 重用演化結果。每個 `(round, 點)` 只做一次統計：用 multinomial 抽各投影結果的 shot 數，再對總和加 `Gaussian(0, reps·Σ)` 接收雜訊。只把平均值加接收雜訊會少投影雜訊，讓 SNR 比實機好。這個工作負載最後只用平均值，逐 shot 抽樣卻仍要花數小時。使用者也同意按需延後生成 raw，與 averaged 共用一次隨機實現。為了與實機 `get_raw` 相同，raw 保留 `int64`，用來產生平均結果的總和計入取整變異 `reps/12`，不改 `float64`。使用者區分 reps 內的獨立 timeline 和外層重複；若同一點的 timeline 隨 rep 變，方案直接報錯，不為這種少見情況再維護一條逐 shot 的慢路徑。
 
-現況量測，base 為 06 lane commit：
+整合原型同輸入 1 flux × 6 freq 由 129.2 秒降到 0.25 秒；3 flux × 201 freq 全優化約 3.2 秒；誤差均 `≤ 1e-3`。向量化抽樣每個 flux 的 201 freq × 2 rounds 約 0.37 ms。下列原型實測也以 `e7f32506c` 為 lane 基準，原始 P1–P13 報告未入庫，本文沒有記各次追加原型的工作樹或完整參數。
 
-- 一個 128 ns 的 twotone 點要 2.9 s。evolve 約 18 s/µs，readout 約 3 s/µs。
-- 拿掉 `max_step` 上限後，步數幾乎不變。DOP853 的 tolerance 把步長壓在約 0.019 ns，原因是 lab frame 下 H0 約 7.7 GHz 的 coherence 振盪。所以放寬步長沒有用。
-- frontend 對每個 shot 都解譯一次 timeline，每個 execution 約 73 µs。在使用者的規模下，只建 timeline 就要約 12.5 小時。
+## 先做哪些數值路徑
 
-使用者的工作方式：先做 prototype 確認可行，再決定做哪些。原話是：「建一個新任務，先做調查與prototype，建議讓一些pi subagent實作來確認」。
-
-使用者也兩度修正 prototype 的做法：
-
-- 規模：「我只是要看可不可行而已，你規模跑那麼大，每次都跑舊路徑根本浪費時間，我要盡快確認優化方案」。之後的 prototype 改成小 workload、每項只跑一次、重用 baseline。
-- 平行度：「你為什麼不多派幾個subagent?」。之後彼此獨立的評估項目，各派一個 subagent 並行。
-
-## 考慮過的選項與比較
-
-### 精確等價的優化
-
-| 選項 | 結果 | 處置 |
-| --- | --- | --- |
-| readout 響應快取，加 constant readout 的 expm 精確解 | response 快 115–541 倍 | 採用 |
-| 跨 round 重用演化 | 預設環境已注入 library，收益低 | 由 compact acquire 取代 |
-| dense superoperator RHS | 只有舊路徑 0.44–0.52 倍的速度 | 否決 |
-| 同 flux 多 freq 批次 DOP853 | 1.03–1.05 倍 | 否決 |
-
-### 演化算法
-
-| 選項 | 結果 | 處置 |
-| --- | --- | --- |
-| interaction picture | 1.08–1.40 倍。drive 經 U0 共軛後仍帶有 Bohr 相位 | 否決 |
-| flux：H 仿射分解，bath 每個 interval 只設一次 | 4.5–4.8 倍，與舊路徑的 density 差 ≤ 5e-14 | 採用，第二批 |
-| Liouville space 4 階 Magnus | 步長要縮到 0.03 ns 才通過，比舊路徑慢 | 否決 |
-| 週期傳播子 | 13–1172 倍；10 µs 仍通過；強 drive 每週期需 8 步 | 採用，第一批 |
-| 靜態 idle 用解析傳播子 | 97 倍 | 採用 |
-| flux 值量化 | 30–79 倍，跨點 cache 命中率 87–91% | 採用，第二批 |
-| 弱驅動二階 Dyson 加 reduced RWA | 每個 flux 2001 freq 約 1.9 s，95 個驗證點全部通過 | 採用，twotone 的主路徑 |
-
-**flux tail。** 一階低通的 tail 理論上永遠不會歸零，flux 就一直在變，有 flux pulse 時分段演化無法使用固定生成元。使用者的裁決：「要做，不然分段演化在有flux pulse下就無用了，我會選flux絕對值，但還是以好實作與算的快為衡量辦法」。
-
-**量化一律開啟。** 使用者：「同意，我認為甚至是總是量化，不給設定」。
-
-**格點寬度 δ。** 比較了兩個值：
-
-| δ | 最大 phase 誤差 | 對 1e-2 門檻的餘裕 |
-| --- | ---: | ---: |
-| 3e-3 Φ₀ | 3.9e-3 | 約 2.5 倍 |
-| 1e-3 Φ₀ | 7.7e-4 | 約 13 倍 |
-
-採用 1e-3 Φ₀，因為較大的餘裕可以容納多個 pulse 疊加後的誤差累積。
-
-**週期傳播子提前到第一批。** 使用者要做 amplitude 與 length Rabi，強驅動是常態。原話是：「B，我需要做amplitude/length rabi」。兩條路徑的成本差異：
-
-- 週期傳播子：每個像素約 0.2–0.3 s，和 pulse 長度無關。
-- numba DOP853：成本和長度成正比。
-
-### 精度門檻的演變
-
-- 起初的門檻是 population ≤ 1e-3，理由是它低於 1e4 shots 的 shot noise。
-- 使用者補充了兩次：「但要注意誤差累積，實驗長度大概10us內」、「我可能太嚴格，最後population到1e-2的誤差即可」。
-- phase-sensitive 誤差也一起判定，因為 Ramsey 這類序列會把 coherence 誤差轉成 population 誤差。
-
-### acquire 的 shot 統計
-
-使用者提出的模型：「每次acquire只算一次timeline，初態批次演化一次，然後用機率線性組合結果，每個rep與round演化都一樣，再給每個點加上noise就好」。agent 補了兩點，使用者確認：
-
-- 加入 multinomial 投影雜訊；
-- raw 延後生成，與 averaged 結果共用同一個 realization。
-
-raw 的型別比較了兩種做法：
-
-- (a) 模擬時改用 float64；
-- (b) 保留 int64，averaged 的雜訊變異另外加上取整造成的 reps/12。
-
-使用者選 (b)，並訂下約定：「reps以內是獨立timeline，以外是重複計算」。
-
-整合 prototype 的結果：
-
-- 同一輸入下，1 flux × 6 freq 從 129.2 s 降到 0.25 s。
-- 3 flux × 201 freq 全部優化開啟，共 3.2 s。
-- 誤差都 ≤ 1e-3。
-- 向量化統計抽樣後，每個 flux 的 201 freq × 2 rounds 只要 0.37 ms。
-
-### 平行化與編譯
-
-使用者提出：「我認為可以討論平行化，這些機制都沒碰到平行化」。可用的工具有 numba、BLAS、GPU 和 multi process。需要的話也可以用 Rust 寫庫，並安裝所需依賴。
-
-量測方式：每項只跑一次，機器負載約 3–5。加速比只取同一 process 內的前後對照。
-
-| Kernel | 方法 | 時間 | 加速 |
-| --- | --- | ---: | ---: |
-| Dyson（2001 freq） | numpy 單 thread | 1.37 s | 1.00× |
-| | numpy thread pool 4 | 0.94 s | 1.47× |
-| | numba prange 6 | 0.40 s | 3.47× |
-| | OpenCL | 0.26 s | 5.40× |
-| | Rust rayon 4 | 0.52 s | 約 2.6× |
-| 退回路徑（128 ns 點） | 原 Evolution | 5.58 s | 1.00× |
-| | secular dissipator 加 numpy RHS | 2.91 s | 1.92× |
-| | 整個 DOP853 用 numba | 1.01 s | 5.50× |
-
-**誤差。** 各方法和基準的差都 ≤ 1e-13。編譯版的累加順序不同，所以和 numpy 不逐位元相同；同一後端在不同 thread 數下逐位元相同。使用者接受這一點，不另外保留 numpy 後端。
-
-**secular dissipator。** FTF 的 jump 都是 |i⟩⟨j|，dephasing 是對角項。所以 dissipator 可以拆成兩部分：population 經 rate matrix 轉移，coherence 逐元素衰減，不需要做 256×256 的 dense matvec。用隨機 ρ 驗證，殘差為 3e-18。
-
-**process pool。** 用 8 個像素測，4 個 worker 快 3.05 倍，6 個 worker 快 2.96 倍。
-
-**256×256 小矩陣。** BLAS 多 thread 和 GPU 批次 matmul 都沒有勝出。
-
-**Rust。** 在兩個 kernel 上都沒有贏過 numba，卻要多維護 native 建置鏈和兩份數值 kernel。
-
-**使用者的裁決：**「那先不用GPU與rust，用numba與compact acquire」。
-
-**process pool 先不做。** 只開 numba prange 一層平行，等量到實際有多少退回像素，再決定要不要加。
-
-**非 constant 包絡的強驅動。** gaussian、DRAG 這類包絡沒有週期傳播子可用。使用者選擇用 numba prange 沿退回點批次計算 DOP853，並說明「amplitude rabi都會用」。prototype 結果：
-
-- 12 點 gaussian amplitude sweep，6 thread 快 3.5 倍，換算 101 點約 44 s。
-- gaussian 與 DRAG 的誤差都 ≤ 1e-13。
-- 各 thread 數的結果逐位元相同。
-- 首次 JIT 約 12 s，所以 GUI 不能同步等待 JIT。
-
-### 多 gate 序列與分段傳播子快取
-
-使用者要求：「多gate優化必須做，請考慮快取，然後我以為分段演化自然支援快取演化，看起來你沒設計？」
-
-現有 `EvolutionLibrary` 有兩種快取，都無法在序列中重用 gate：
-
-- **離線 U 表**：只存 closed、static plateau，runtime 不會套用到含耗散的請求。
-- **exact density record**：key 包含初始 density，而序列中間每個 gate 的輸入 density 都不同。
-
-新方向是 runtime 的分段傳播子快取。每個段先算出一個與輸入態無關的傳播子，key 由模型與段內容組成，序列結果就是這些傳播子的乘積。
-
-難點在 lab frame 的 carrier phase：同一個 gate 在不同時刻播放，有效相位 θ 是連續值。
-
-prototype 使用 gaussian 名義 gate：X90 為 64 ns、X180 為 128 ns，carrier 在主躍遷 361.87 MHz。gain 用數值粗調，所以 Ω/ω 偏大，這組設定比實機保守。比較結果：
-
-| 選項 | 結果 |
+| 試作 | 當時證據與取捨 |
 | --- | --- |
-| θ 最近 bin 分箱 | K=256 時仍超過 1e-2 |
-| θ 的 Fourier 三角插值 | K=8 的插值誤差 6.6e-7，K=16 為 1.6e-11 |
-| 完整 superoperator | 一個 64 ns gate 的一個 phase 樣本就要 69–257 s |
-| 閉系統 U 加 secular 耗散，整個 gate 做一次 Strang 分裂 | 兩種 gate、K=16，建表共 16.7 s，快取約 140 KiB |
+| 讀出 response 快取、constant readout 的 `expm` | response 快 115–541 倍，採用。單做跨 round 重用收益低，因預設環境已注入 library；整合到 compact acquire。 |
+| Dense superoperator RHS、同 flux 多 freq 批次 DOP853 | 各為舊路徑速度的 0.44–0.52 和 1.03–1.05 倍，未採用。 |
+| Interaction picture、四階 Magnus | 前者快 1.08–1.40 倍，但 U0 共軛後仍有 Bohr 相位、步數只少三至四成且 population 誤差上升。Liouville space 的 Magnus 中，H0 頻寬與時變 ΔH 形成巢狀 commutator，要把步長壓至 0.03 ns，較舊路徑慢。都未採用。 |
+| H 仿射分解、每 interval 設一次 bath | flux 路徑快 4.5–4.8 倍，density 差 `≤ 5e-14`，排第二批。 |
+| 解析靜態傳播子、週期傳播子 | 靜態 idle 快 97 倍。週期路徑快 13–1,172 倍，10 µs 仍合格，強 drive 每週期要 8 步。約 0.2–0.3 秒／像素，不隨 pulse 長度增加；Numba DOP853 隨長度增加。使用者需要 amplitude／length Rabi 的強驅動，故提早到第一批。 |
+| Flux 值量化 | 快 30–79 倍，跨點命中 87–91%，排第二批。 |
+| 二階 Dyson 和 reduced RWA | 弱驅動 spectroscopy，每 flux 的 2,001 freq 約 1.9 秒，95 個驗證點通過；當時列為 twotone 的主路徑，排第一批。 |
 
-採用 Strang 分裂加上 Fourier K=16。
+一階低通的 flux tail 不會精確歸零，妨礙固定生成元的分段。使用者選以 flux 絕對值截尾，不用 `k·τ`，仍以好實作和算得快為衡量標準。使用者也要求 flux 值一律量化、不設開關。方案比較格距 `3e-3 Φ₀` 和 `1e-3 Φ₀`，最大 phase 誤差分別 `3.9e-3`、`7.7e-4`，對 `1e-2` 約有 2.5、13 倍餘量，採較細格距讓多 pulse 有餘裕。時間 sample-and-hold 可能引入 GHz 級非絕熱假象；flux 軸插值有 avoided crossing 附近 eigenvector 的 gauge 與排序風險，而每個 flux 預算只要數十 ms；3D flux 全表估 750 PB，改為按需快取。
 
-- **速度。** 快取命中的 gate 比 numba DOP853 快 2500–8000 倍。50 個 gate 的序列從 58.9 s 降到 1.4 ms。
-- **精度。** 50 gate、4 µs 的序列，population 誤差 4.1e-4，low-four 誤差 2.9e-3。誤差主要來自 Strang 分裂，增加 K 無法降低。
-- **RB 規模換算。** 400 條序列、19–38 萬個 gate，包含建表共約 22–27 s。逐點 batch DOP853 則要 20–40 小時。
-- **長序列對策。** 為了壓低長序列的累積誤差，每個 gate 再切成 m 個子段，各自做 Strang。
+模型的溫度、電容及電感 Q、quasiparticle 比例、flux noise、coupler 線路阻抗、腔 κ 與熱占據數決定耗散輸入。速率還取決於躍遷頻率、矩陣元、噪聲譜，隨 flux 改變。當時 FTF 在 H0 eigenbasis 的 secular jump 是 `|i⟩⟨j|`，dephasing 為對角，active 簡併直接報錯。方案由模型提供 rate matrix、coherence 衰減和 eigenbasis，缺 secular 形式即在入口報錯，不在 runtime 驗後退回原 Evolution。拆 population 轉移與逐元素 coherence 衰減可避開 256×256 dense matvec；隨機 ρ 對照殘差是 `3e-18`。
 
-### 刪除離線 U 表與 exact density record
+## 為什麼第一批不用 GPU、Rust 或 process pool
 
-使用者指出：「因為一定有耗散，離線U表機制可以刪除了，除非你找到可以支援耗散的算法」。
+原型在共享 8 核主機、負載約 3–5，每項只跑一次，加速比取同 process 前後。Dyson 的 2,001 freq：NumPy 單 thread 1.37 秒、四 thread pool 0.94 秒（1.47 倍）、Numba `prange` 六 thread 0.40 秒（3.47 倍）、OpenCL 0.26 秒（5.40 倍）、Rust rayon 四 thread 0.52 秒（約 2.6 倍）。退回路徑單個 128 ns 點：原 Evolution 5.58 秒、secular dissipator 加 NumPy RHS 2.91 秒（1.92 倍）、全 Numba DOP853 1.01 秒（5.50 倍）。誤差均 `≤ 1e-13`；編譯改累加順序所以不與 NumPy 逐位元同，但同一後端不同 thread 數相同。使用者同意不保留 NumPy 後端：差至 `1e-15` 對實驗沒有影響，卻要維護第二份 kernel。
 
-- **離線 U 表：刪除。** 能支援耗散的替代方案是 superoperator 表加 amplitude 插值。但它要服務的固定 DC plateau，已經由 flux 量化加 secular 傳播子涵蓋，這條路徑含耗散，在 runtime lazy 建立。替代方案每個節點還會大 256 倍。
-- **exact density record：一併刪除。** 有了 compact acquire 和傳播子快取之後，record 只剩「跨 process 重跑同一點」這個用途。它每次 direct solve 都要 fsync 寫檔，退回點一多就成為 I/O 瓶頸。private replay 改成在相同的數值與 RNG 版本下直接重算。
+Rust 在兩個受測 kernel 都沒勝 Numba，還得維護另一份數值 kernel 和 native 建置鏈。256×256 小矩陣的多 thread BLAS 或 GPU 批次 matmul 沒勝出。8 個像素的 process pool 試作，4 workers 快 3.05 倍、6 workers 快 2.96 倍；退回比例未明，使用者採 Numba 加 compact acquire，第一批只開一層平行，先量實際的退回像素再決定是否加 process pool。Gaussian、DRAG 等非 constant 強驅動沒有週期路徑，使用者為 amplitude Rabi 選沿退回點 `prange`。12 點 Gaussian sweep 六 thread 快 3.5 倍，101 點外推約 44 秒；Gaussian 與 DRAG 誤差 `≤ 1e-13`，不同 thread 數逐位元相同。首次 JIT 約 12 秒，不能讓 GUI 同步等待。
 
-### 兩 tone 同時驅動
+同日比較認為只有 Dyson 的 OpenCL 值得另試，對 Numba 約快 1.5 倍。先保留數值陣列進出的接縫，不用在第一批導入 GPU；批次 expm、gate 建表、DOP853 未見好處。`client` extra 已有 joblib，可留給無法 Numba 化的 SciPy expm、模型／bath 建立或 Floquet prepare。對 Numba kernel，pool 與 `prange` 速度相當，但 pool 另有啟動及 pickle 成本；等第一批 profile 顯示 Python 或 SciPy 成為最大項才加。
 
-AC stark 與 dual-tone reset 是兩個 tone 同時開。兩個頻率沒有共同週期，所以週期傳播子和 Dyson 都不能直接用。使用者問：「我不知道interleave算法有沒有辦法近似」。
+## 多 gate 和兩 tone
 
-| 近似 | 結果 |
-| --- | --- |
-| 單純 Trotter 交錯 | 每一小段都取決於兩個 tone 當下的 phase，無法快取；dt 要遠小於 1/carrier。只做評估，預期不會比直接積分快 |
-| 可公度頻率 | 使用者指出頻率約要量化到 0.1 MHz。這樣共同週期是 10 µs，比 pulse 還長，不可行 |
-| stroboscopic interleave 加 probe phase 插值 | 精度足夠，但含單週期 superoperator 預算後，只有嚴格解 0.1–0.43 倍的速度。K=3 時出現約 1e-6 的負 Choi eigenvalue |
-| Floquet k=0 | stark tone 先換成等效 H_F 與 micromotion，probe 在 H_F 上演化。12 個 reference 點（含 gain 1.2、失諧 8 MHz 的 stress 點）最大誤差 6.4e-5，快 7–15 倍 |
+離線 U 表和 exact density record 當時都是 `EvolutionLibrary` 的快取。Exact density record 把輸入 density 放進 key，序列中間態不同，命不中；有 compact acquire 和段快取後，只剩跨 process 重跑同一點的用途。Direct solve 又要 `fsync` 寫檔，退回點一多就是 I/O 瓶頸。離線 U 表只支援 closed、static plateau，含耗散的 FTF 不走它。支援耗散的替代案是 superoperator 表加振幅插值，每格大 256 倍，而固定 DC 已可用含耗散的懶建傳播子。使用者要求多 gate 優化，方案改按模型與段內容快取不依賴輸入態的 runtime 傳播子，private replay 在相同數值及 RNG 版本重算。
 
-使用者：「1納入，可以補測」。
+Gaussian 原型用 64 ns X90、128 ns X180、361.87 MHz carrier 對準主躍遷，粗調 gain 使 Ω/ω 偏大，較實機保守。有效相位連續，最近 bin 即使 K=256 也超 `1e-2`；Fourier 插值 K=8、16 誤差 `6.6e-7`、`1.6e-11`。完整 superoperator 的一個 64 ns gate 相位要 69–257 秒。閉系統 U 加 secular 耗散做一次 Strang，兩種 gate、K=16 合計 16.7 秒、約 140 KiB，故採此方案。命中比 Numba DOP853 快 2,500–8,000 倍；50 gate 從 58.9 秒變 1.4 ms，4 µs 序列的 population／low-four 誤差 `4.1e-4`／`2.9e-3`。誤差主要來自 Strang，不能靠增 K 修；長序列擬把 gate 再分 m 個 Strang 子段。400 條 RB、19–38 萬 gate，含建表外推約 22–27 秒，逐點 batch DOP853 外推約 20–40 小時，並非 RB 全表實測。
 
-- ac_stark 的 21 gain × 201 freq，單核約 44–64 分鐘；嚴格解約 5–11 小時。
-- 下一步要補測：probe 改成在 H_F 上做 Dyson，並在批次中向量化。
-- dual-tone reset 用的是強 probe 與激發態初態，必須另外驗收；通過前一律退回兩 tone 的 DOP853。
+AC Stark 與 dual-tone reset 的兩個 carrier 當時視為沒有共同週期，不能直接套原週期傳播子或 Dyson。Trotter 交錯的每段依賴當下兩個 phase，dt 又須遠小於 carrier 週期，不能快取，預期不比直接積分快；使用者指出 0.1 MHz 頻率量化所需共同週期 10 µs 長於 pulse；stroboscopic interleave 加 probe phase 插值夠準，但計入單週期 superoperator 預算後只達嚴格解速度的 0.1–0.43 倍，K=3 有約 `1e-6` 的負 Choi eigenvalue。使用者同意納入 Floquet k=0 作法，先把 Stark tone 換為等效 H_F 與 micromotion，弱 probe 在 H_F 上演化。12 個參考點含 gain 1.2、失諧 8 MHz，最大誤差 `6.4e-5`、快 7–15 倍。AC Stark 21 gain × 201 freq 的單核成本記為 44–64 分鐘，嚴格解 5–11 小時；本文沒有記這兩組成本是如何取得的。在 H_F 上對 probe 做 Dyson 並批次向量化的速度和精度仍待補測；強 probe、激發初態的 dual-tone reset 在另驗通過前退回兩 tone DOP853。
 
-### bath 與 secular 形式
+## 從 ready queue 改成波次
 
-FTF 的耗散速率由 YAML 參數算出：
+使用者要以分派圖為後續修改算法的依據，並指出不只 freq，reps 內都可批次，段的位置不必同步。當時預設將 reps 內各 sweep 點按 kernel 和模型相容性合批，不依段的位置或順序。原圖在 pulse 起訖、flat-top ramp／平台交界、flux 變化及 readout 起點切段。段記錄模型與 secular 形式、起點和長度、flux 是否固定、tone 的 port、carrier、gain、包絡、起始相位、r、r₂、guard 及重用數。Readout 走快取與精確 `expm`；變 flux 在第二批前退回原 Evolution，之後量化子段再分派。零 tone 走靜態解析；單 tone constant 的原圖在弱驅動且有入口態時以 `r ≤ 0.1` 試 Dyson、`0.1 < r ≤ 0.2` 或 guard 觸發試 reduced RWA；其他走每週期 1／4／8 步、相位用 Fourier 插值的傳播子。`cosine`、`arb`、`ramp` 等成形段若重複，走 gate 快取；不重複走 DOP853。兩個 constant tone、有弱 probe 且過 guard 才走 Floquet；其餘或三個以上走合併 drive DOP853。傳播子作用到當前 density，狀態類直接吃入口 density；共用前綴只算一次，實際路徑寫 diagnostics。
 
-- 電容與電感損耗的 Q；
-- quasiparticle 比例；
-- flux noise 振幅；
-- coupler 的線路阻抗；
-- 讀取腔的 κ 與熱占據數；
-- 模型溫度。
+原案對整批 acquire 中輸入態無關的內容去重並分批，可任意排序；對 Dyson、RWA、DOP853 則用 ready queue，須等同一 timeline 的入口態就緒。使用者提議把等初態的工作留到一起批次。改後規劃時去重計次，波數取各 timeline 的狀態類段數最大值。A 階段按 kernel 分批平行計算用至少兩次的傳播子，順序不限；每波先沿傳播子乘積到下一狀態類段，再把各 timeline 的段按 kernel 合批；最後推到終點接讀出和抽樣。Twotone、Gaussian amplitude Rabi、AC Stark 預期一波；constant Rabi、T1、Ramsey、echo、RB 預期零波。只用一次的傳播子在波次中建立，作用後即丟棄；若把 2,001 份約 1 MiB 的週期傳播子全存，約 2 GiB。個別 ready 就呼叫會減少 `prange` 和 Dyson 向量化效率，增加呼叫成本，而 acquire 本來整批交出。
 
-每個躍遷的速率由三者決定：躍遷頻率、矩陣元、噪聲譜密度。所以速率會隨 flux 改變。
+逐 shot 解譯、分組、抽樣和逐 RHS 以 Python 組 H(t) 都是瓶頸。使用者要求 Python 迴圈不隨點數、段數乘點數、reps 或 rounds 增長，只隨模板、唯一內容、kernel 或波次增長。提案按模板以 NumPy 廣播，`np.unique` 去重、Numba 單 kernel 依段索引作用與連乘，組批和還原使用索引陣列。驗收擬在使用者規模另 profile Python，點數加倍不能讓這項也加倍。
 
-bath 在建構時就是 secular 的：jump 是 H0 eigenbasis 上的 |i⟩⟨j|，dephasing 是對角項，active 的簡併躍遷會直接報錯。
+## 當時未決與後續證據
 
-裁決：secular 形式（rate matrix、coherence 衰減、eigenbasis）改由模型直接提供。模型若沒有 secular 形式，就在進入點報錯。不保留執行期驗證與退回原 Evolution 的路徑。
+第一批還包括 compact request、讀出、靜態與週期傳播子、依 flux 批次、統計抽樣、跨 round 重用及 Numba 退回。Gate 快取與 Floquet 已決定要做，尚未指定批次。舊 Evolution 在第二批 flux 量化後預計沒有呼叫端，是否保留當時未定。統籌者與開工時間由使用者決定。長序列當時還未驗。尚待驗的包括 Strang 子段數和 950 gate 累積、gate 建構重用門檻（當時粗估每種 6–11 秒，DOP853 每次 0.5–1 秒）、平頂週期成本交叉、avoided crossing 的分類和量化、DOP853 rejection、10 µs 強驅動及 flat-top 的連續 carrier phase。範例 YAML 的 gain 0–1.0 無 crossing，最小 gap 136 MHz，不代表一般情形。離線表與 record 須等原環境交付後才刪。
 
-### 分段分派決策圖
-
-使用者要求：「還有請記錄這個決策圖，之後修改算法都要基於這個圖」。之後又修正了兩次批次原則：
-
-1. 「不是只有freq要向量化，而是預設reps內都可以向量化」。
-2. 「位置路徑重要嗎？不一定要照順序或同步計算吧？」
-
-最後定下的批次原則：
-
-- 批次以 kernel 與模型相容性為單位，與段的位置和順序無關。
-- 傳播子類（靜態、週期、gate 快取、Floquet prepare）與輸入態無關。先對整個 acquire 的唯一段內容去重，再以任意順序平行計算。
-- 狀態類（Dyson、RWA、DOP853）用 ready queue 動態組成 batch。唯一的限制是：同一條 timeline 內，輸入態必須先算好。
-
-切段時機：任一 pulse 起訖、flat-top 的 ramp 與平台交界、flux 改變、readout 開始。
-
-每段的描述包括：
-
-- 模型 identity 與 secular 形式；
-- 起點與長度；
-- 段內 flux 是否為常數；
-- 每個 tone 的 port、carrier、gain、包絡種類與參數、有效起始相位 θ；
-- 推導出的驅動強度 r、二光子 r₂ 與各 guard；
-- 這段內容在本次 acquire 中出現幾次。
-
-以下是撰寫當時的版本。權威版本會隨 spec 移入模擬環境 ADR 或 `simulate/evolution` 的 README。
-
-```
-每個分段
-├─ readout 段 ─▶ readout 快取 + expm 精確解
-├─ 段內 flux 在變 ─▶ 量化成常數 flux 子段後重新分派（第二批之前退回原 Evolution）
-├─ 模型沒有 secular 形式 ─▶ 報錯
-└─ 同時播放的 tone 數
-   ├─ 0 ─▶ secular 解析靜態傳播子
-   ├─ 1
-   │  ├─ constant（含 flat-top 平台）
-   │  │  ├─ 弱驅動且輸入態已知：r ≤ 0.1 ─▶ 二階 Dyson；0.1 < r ≤ 0.2 或 guard 觸發 ─▶ reduced RWA
-   │  │  └─ 其他 ─▶ 週期傳播子（每週期 1／4／8 步，θ 用 Fourier 插值）
-   │  └─ 有形狀（gaussian、drag、cosine、arb、ramp）
-   │     ├─ 相同內容重複出現 ─▶ gate 快取（閉系統 U + m 子段 Strang，θ 用 Fourier K=16）
-   │     └─ 各點不同 ─▶ numba DOP853，沿工作項目 prange 批次
-   ├─ 2
-   │  ├─ 兩者皆 constant、一個是弱 probe、Floquet guard 通過 ─▶ Floquet k=0
-   │  └─ 其他 ─▶ 兩 drive 相加的 numba DOP853
-   └─ ≥ 3 ─▶ 多 drive 相加的 numba DOP853
-```
-
-段與段的組合方式：
-
-- 傳播子類用矩陣乘法作用在目前的 ρ 上。
-- 狀態類直接以目前的 ρ 為輸入。
-- 共同的前綴只算一次。
-- 每段實際走的路徑記錄在 author diagnostics 中。
-
-## 被否決的選項與理由
-
-- **dense superoperator RHS 與批次 DOP853**：沒有加速效果。
-- **interaction picture**：drive 期間的步數只少三到四成，而且 population 誤差比舊路徑大。
-- **Magnus 展開**：H0 頻寬 7.7 GHz 與時變 ΔH 形成巢狀 commutator，步長小到比舊路徑還慢。
-- **時間上的 flux 量化（sample-and-hold）**：可能引入 GHz 等級的非絕熱假象。
-- **flux 量化做成可選設定**：使用者要求一律開啟。
-- **以 k·τ 時間倍數為 tail 門檻**：使用者選了 flux 絕對值。
-- **保留現行精確路徑為預設**：與這個 task 的目的不符。
-- **只做「平均值加 receiver noise」**：少了投影雜訊，SNR 會比真機好。
-- **維持逐 shot 抽樣**：在使用者的規模下以小時計，而且最後只用到平均值。
-- **raw 改 float64**：`get_raw` 的型別會和真機不一致。
-- **timeline 隨 rep 變時退回逐 shot**：會留下一條很少用、卻要一直維護的慢速路徑。
-- **flux 軸插值**：每個 flux 的預算只要幾十 ms；avoided crossing 附近還有 eigenvector 的 gauge 與排序風險。
-- **3D flux 全表**：約 750 PB，改用 lazy 快取。
-- **GPU（OpenCL）與 Rust**：使用者決定先不做。Rust 沒有勝過 numba。
-- **第一批就做 process pool**：退回比例未知，收益不確定。
-- **保留 numpy 後端供逐位元比對**：要維護兩份 kernel，而 1e-15 的差異對實驗沒有影響。
-- **gate 快取用完整 superoperator 或 θ 分箱**：前者建構太貴，後者精度不足。
-- **離線 superoperator 表**：用途已被 runtime lazy 路徑涵蓋，每個節點大 256 倍。
-- **保留 exact density record**：剩下的用途很小，fsync 寫檔又會成為 I/O 瓶頸。
-- **兩 tone 用 Trotter 交錯、可公度頻率、stroboscopic interleave**：理由見上文的比較表。
-- **執行期驗證 secular 結構並退回原 Evolution**：對 FTF 永遠不會觸發，卻要一直維護一條退回路徑。
-- **依段的位置與路徑同步分組**：傳播子類不需要對齊位置，狀態類只受同一條 timeline 內的先後限制。
-
-## 留下的問題
-
-- **待補的 prototype：**
-  - Floquet 加 Dyson 的批次速度與精度。
-  - Strang 子段數 m，以及 950 gate 長序列的誤差累積。
-- **門檻：**
-  - 相同內容重複幾次才建 gate 快取。粗估建表每種 gate 約 6–11 s，DOP853 每次約 0.5–1 s。
-  - flat-top 平台多長才值得走週期傳播子。
-- **未驗證的情境：**
-  - avoided crossing 附近的分類與量化。範例 YAML 在 gain 0–1.0 內沒有 crossing，最小 gap 136 MHz。
-  - DOP853 rejection 分支、10 µs 的強驅動與長序列。
-  - flat-top 的接縫：carrier phase 要沿全域時間延續。
-  - dual-tone reset。
-- **原 Evolution：** 第二批的 flux 量化完成後，原 Evolution 就沒有呼叫端了，是否保留待決。
-- **範圍與排程：**
-  - 第一批包括：compact request、readout、靜態傳播子、週期傳播子、spectroscopy 快速路徑、統計抽樣、依 flux 批次分派與跨 round 重用，以及 numba 退回路徑。
-  - gate 快取與 Floquet 已確定要做，但歸入哪一批還沒定。
-  - 離線 U 表與 density record 要等 measure-simulation-environment 收票後才刪除。
-  - orchestrator 由誰擔任、何時開工，由使用者決定。
-- **ADR：** 快速算法取代預設數值方法、刪除離線表、replay 契約改為重算，這些都要寫進[模擬環境 ADR](../adr/draft/simulation-environments.md)。
-
-## 依據
-
-- 本文的數字都來自一次性 prototype（P1–P13 系列）的量測報告。報告是本機工作檔，沒有入庫；必要的結論與數字已寫在正文。
-- 程式位置以 basis 中的 06 lane commit 為準：
-  - `lib/zcu_tools/experiment/ftf/runtime.py`：`FTFSource.execute`
-  - `lib/zcu_tools/simulate/evolution/solver.py` 與 `README.md`：快取種類
-  - `lib/zcu_tools/simulate/baths.py` 與 `simulate/ftf/parameters.py`：bath 與耗散參數
-  - `lib/zcu_tools/simulate/adc/response.py`
-  - `lib/zcu_tools/program/v2/simulation/frontend.py`
-  - `zcu_lab/v2/twotone/rb/program.py`：gate 的 phase 組成
-  - `zcu_lab/v2/twotone/ac_stark/core.py`：兩 tone 同時播放
-
-## 後記（2026-10-16）
-
-快照 commit 之後，又定了三項。
-
-### 排程：A 階段加波次
-
-使用者指出：「既然計算不需要序列，除了需要初態的演化都可以考慮批次化+平行化，需要初態的演化可以等最後再一次批次計算，或是條件齊全在個別計算，但效率」。據此定下的排程，取代前文的 ready queue：
-
-1. **規劃。** 切段，並對段內容去重、計數。波次數等於各 timeline 中狀態類段數的最大值。
-2. **A 階段。** 使用兩次以上的傳播子類內容，依 kernel 分批平行計算，順序不限。
-3. **波次。** 每條 timeline 先用傳播子乘積，把狀態推進到下一個狀態類段的入口。接著把這一波所有 timeline 的狀態類段，依 kernel 合成一個 batch 一次算完。
-4. **收尾。** 推進到終點，再接 readout 與統計。
-
-多數實驗只要 0–1 個波次：twotone、gaussian amplitude Rabi、ac_stark 是 1 波；constant Rabi、T1、Ramsey、echo、RB 是 0 波。
-
-只用一次的傳播子不存，在波次中建好就作用到狀態上，用完即丟。2001 個週期傳播子各 1 MiB，存起來會吃掉 2 GiB。是否快取由使用次數決定，不由路徑種類決定。
-
-不採用「條件齊全就個別計算」，原因有三：batch 太小時，prange 吃不滿核心；Dyson 的向量化效益下降；每次呼叫都有開銷。acquire 的結果本來就整批交出，低延遲用不上。
-
-### GPU 與 joblib
-
-使用者選 A：「A，好，但請你注意python迴圈低效的問題」。
-
-- **只用 numba。**
-- **GPU。** Dyson batch 在 OpenCL 上約快 1.5 倍，是唯一值得上 GPU 的 kernel。批次 expm、gate 建表、DOP853 都不划算。第一批不做 GPU，但 Dyson kernel 的介面寫成「數值陣列進、結果陣列出」，以後可以換成 OpenCL 後端。
-- **joblib。** 已在 `client` extra 中。它只適合 numba 化不了的 Python 與 scipy 工作，例如 A 階段的 scipy expm、模型與 bath 建立、Floquet prepare。對 numba kernel 來說，process pool 和 prange 速度相當，還要多付 worker 啟動與 pickle 的成本。第一批完成後量各階段耗時，若上述工作成為最大項，再加 joblib。
-
-### Python 迴圈的界線
-
-這次找到的主要瓶頸，幾乎都是 Python 迴圈的次數隨 shot 或點數放大：逐 shot 解譯、分組、抽樣，以及逐 RHS 組 H(t)。
-
-使用者確認的規則：Python 層迴圈的次數，只能隨模板數、唯一內容數、kernel 種類或波次數增長；不能隨 sweep 點數、段數 × 點數、reps 或 rounds 增長。
-
-具體做法：
-
-- 規劃以模板為單位，參數用 numpy 陣列沿 sweep layout 廣播。
-- 去重用 `np.unique`。
-- 傳播子的作用與連乘，由單一 numba kernel 依段索引表執行。
-- batch 的組成與還原只用索引陣列。
-
-驗收時，在使用者規模下單獨 profile Python 層。點數加倍時，這部分的耗時不能跟著加倍。
-
-## 後記，2026-10-18
-
-上文保留 2026-10-16 的方案與當時估算，不是 main `f152eff67` 的完整決策圖。固定 reuse 門檻、RWA 的候選位置，以及早期 prepare/replay 敘述都有後續變更，不能直接當現況規格。
-
-後續試驗按家族分開保存。[Dyson input reuse](2026-10-18-dyson-input-reuse.md)記錄解析 B2、共同前綴與 sparse-scan 否決；[constant builders](2026-10-18-constant-period-builders.md)比較 CF4、Padé7、Sambe 與 gain anchors；[shaped preparation](2026-10-18-shaped-period-and-gates.md)保存成本交叉與 narrow carrier reuse。
-
-[Two-tone Floquet](2026-10-18-two-tone-floquet.md)說明 sideband admission 的未認證限制與 direct-first crossover；[direct integration](2026-10-18-direct-integration.md)保存 IP 與 gain grouping 撤回理由；[readout sums](2026-10-18-readout-discrete-sums.md)記錄 v6 的離散樣本和。這些算法收益不能再算成 [planner 的預期收益](2026-10-18-planner-evidence-and-overhead.md)，後者的 whole-acquire admission 曾因固定成本失敗。
+10-18 的[解析 Dyson](2026-10-18-dyson-input-reuse.md)比較 B2、共用前綴與 sparse scan；[constant builders](2026-10-18-constant-period-builders.md)比較 CF4、Padé7、Sambe 與 gain anchors；[shaped preparation](2026-10-18-shaped-period-and-gates.md)記成本交叉與窄 carrier 重用。[Two-tone Floquet](2026-10-18-two-tone-floquet.md)記 sideband 放行限制和 direct-first 交叉；[direct integration](2026-10-18-direct-integration.md)記 IP 與 gain grouping 撤回，[readout sums](2026-10-18-readout-discrete-sums.md)記 v6 離散樣本和。不要把這些算法收益再算成 [planner 的收益](2026-10-18-planner-evidence-and-overhead.md)，其 whole-acquire admission 曾敗於固定成本。這些後續研究也不是 `f152eff67` 的完整現行圖。

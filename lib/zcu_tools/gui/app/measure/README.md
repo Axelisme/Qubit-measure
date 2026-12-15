@@ -179,11 +179,9 @@ Logging、rendering、`QApplication`、control options 與 exit code 留在 shar
 根直接傳入 lab 的 logging namespaces；不另建 logging Protocol。
 組裝邊界見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。
 
-根選擇一份可信的 `startup(ctx)` 腳本。`--clean` 略過全部腳本且與 `--script` 互斥。
-顯式腳本取代框架的 `default_startup.py`；自訂腳本需要預設行為時，自行 import 並呼叫
-`zcu_tools.gui.app.measure.default_startup.startup`。
-Framework 不 import lab 來選腳本。視窗顯示後，`after_show` 在 Qt loop 排入背景執行。
-沒有選定腳本時開啟 shared Entry dialog。
+腳本選擇、預設值與可信邊界見 [ADR-0064〈Measure 啟動腳本〉](../../../../../docs/adr/0064-process-startup.md#measure-啟動腳本)。
+根向 `MeasureGuiBehavior` 注入選定的 `Path`。視窗顯示後，`after_show` 在 Qt loop 排入背景執行。
+`--clean` 也略過已保存的 Qt 外觀；沒有選定腳本時開啟 shared Entry dialog。
 
 `build_app_services()` constructs the app-local services and injects their driven
 ports. UI and remote code submit tab, run/analyze, save, writeback and session
@@ -229,14 +227,10 @@ including [Predictor](ui/README.md). Local restores editing subject to each
 dialog's Run and validation gates.
 
 `Controller.session_services.soc_connection.install_soc` / `uninstall_soc` publish
-a caller-built board on the owner thread and take ownership of it, with an optional release. `register_device` adopts a built driver through DeviceService.
-`close()` only drains work, leaving resources available for caller callbacks.
-`finish_close()` drains, runs startup callbacks in reverse order, then calls
-`close_hardware()` to unpublish the board, running its release, and then close registered drivers.
-MainWindow close, programmatic shutdown and the runtime fallback use this same
-ordering. Drain timeout preserves resources and raises for retry. Callback and
-driver failures are logged without skipping the remaining cleanup. Boards remain
-caller-owned and have no required close method.
+or unpublish a board on the owner thread. `register_device` adopts a built driver through DeviceService.
+Ownership and close ordering are defined in [ADR-0064〈保存與關閉〉](../../../../../docs/adr/0064-process-startup.md#保存與關閉).
+`Controller.close()` drains only; `finish_close()` also runs the callbacks and calls `close_hardware()`.
+MainWindow close, programmatic shutdown and the runtime fallback share `finish_close()`.
 
 The runtime's `MeasureGuiBehavior.close()` delegates to its owner-thread
 `dispose()`. After successful `finish_close()`, it stops the remote adapter and
@@ -301,7 +295,7 @@ SaveContext carries the full adapter path, run_id, historical point/roles, avail
 The default stem joins the dotted adapter path, hyphen-joined role values and full run_id, for example `twotone.time_domain.t1_Q1-R1_20261027T120000Z-a1b2c3`.
 An adapter can pass its own spec with a different callback. Save uses the returned stem verbatim for `runs/<stem>/` and the Labber date tree's `<stem>.hdf5`.
 Only an existing Labber name triggers numeric suffix selection. Native same-path replacement stays unchanged.
-Labber comments carry snapshot.point and snapshot.roles beside cfg. Figure-only result browsing links successful saved output paths to acquired facts, not directory-name suffixes.
+Labber comments carry snapshot.point and snapshot.roles beside cfg. For identity and file access in the read-only browser, see [Measure services〈Results index〉](services/README.md#results-index).
 
 User experiment adapters import `gui.app.measure` contracts. The framework
 receives their catalogs by injection and never imports the user package.
@@ -421,8 +415,7 @@ RunInputs 固定 admission 的 DocumentSetCapture，RunPaneState 隨 result 保�
 `stop_requested` 表示前端在這次 Run 發出過 Stop 或成功的 selector cancel，包含只取消子層。
 Core 自己設 stop 不改這個欄位。Snapshot 與 wire 的 result_state 交付同一 bool。
 New Run 或非 acquisition replacement 重設為 False。
-Core 正常回傳就發布 record，GUI 顯示 finished，operation handle 也回 finished。
-Stop、root 與子孫 scope 的取消都不改這個 terminal。
+GUI 與 operation handle 依 [ADR-0066 的 Run 終局](../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動) 回報；core 正常回傳後，發布與必要的 ledger 寫入都成功才是 `finished`，不因 Stop scope 改變。
 Core 拋錯就標 failed、不發布 record，Stop 後的錯誤也顯示原訊息。
 RunMetadata.completion 的 stopped 表示 core 回傳前前端發出過停止請求，不判定資料是否完整。
 晚開 FIT、interactive factory、Post 與 WB 讀這份 result source，不讀後來的 tab binding。

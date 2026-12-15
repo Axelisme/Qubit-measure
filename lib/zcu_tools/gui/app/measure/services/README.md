@@ -6,6 +6,7 @@
 
 `app_services.py` 建立 `AppServices`，將同一組 owners 交給 Controller。
 UI 與 remote 經 Controller／control facets 呼叫這些 owners，不各自建立量測流程。
+命令在同一個 owner turn 做 admission 檢查再以 tab ID 交給 service；Run 交的是已固定、含 tab ID 的 `RunInputs`。
 
 | 模組 | 負責的操作 |
 | --- | --- |
@@ -19,21 +20,16 @@ UI 與 remote 經 Controller／control facets 呼叫這些 owners，不各自建
 | `results_index.py`、`results_comparison.py` | 唯讀索引保存成果，將已存 summary 投影為比較列，不重新分析。 |
 | `results_index_owner.py` | 為瀏覽器啟動一次背景索引，在 owner thread 交付每個 entry。 |
 
-Results index 只讀 Database run 的原生檔。身分、角色與開始時間取自 `data.h5` metadata。
-Run 檔案的讀取錯誤留在 `ResultRun.issues`，不影響其他成果。
-無法安全列舉的 Database 項目以 `ResultsIndex.issues` 回報 entry、路徑與原因，不偽造 run。
-不跟隨超出索引範圍的 symlink。
-進度計入空目錄和有診斷的 entry，不計入 Database 下的普通檔案或不存在的指定名稱。
-ResultsIndexOwner 借用既有 executor 與 owner scheduler。索引不取得 operation handle 或 hardware lease。
-Controller 關閉時發出合作取消，再等背景工作與交付結束。掃描在每筆 run 之間檢查取消，不中斷已開始的檔案 I/O。
-`ResultsIndex` 固定掃描時解析的 `Database`。文件和圖檔讀取、縮圖 stat、Open 的 native path 都重驗設定根與 run 範圍。`checked_data_path` 不讀檔、不做 Load admission。行為見 [ADR-0067〈Results browser 唯讀檢視〉](../../../../../../docs/adr/0067-gui-application.md#results-browser-唯讀檢視)。
+## Results index
 
-`RunService` 在提交 worker 前固定 DocumentSetCapture 的參數快照。Worker 以 RunMetadata 組內容並將 JSON dump 放入 record.metadata，後續切換 point 不改這份分析環境。
-RunService 自己記錄 Stop 與成功的 selector cancel，交付 stop_requested。
-Core 正常回傳就發布並標 finished，不區分 root 或子孫停止。拋錯就 failed 並顯示錯誤。
-Stop 與被接受的 selector cancel 以 stop_requested 記錄。
-Core 回傳前接受的請求使存檔 completion 為 stopped。
-它不讀 StopSignal 的完成或錯誤事實。
+[`scan_results`](results_index.py) 可依呼叫端明填的單段 entry 名稱選擇掃描範圍。`ResultsIndex` 只讀 Database run 的原生檔。身分、角色與開始時間取自 `data.h5` metadata；沒有可讀的 metadata 就留空，不查 ledger 或用目錄名猜。只存圖或 analysis 的 run 照常列出成果。
+`datafile.read_docs` 在同次開檔取 metadata 與 cfg；一份壞掉不遮住另一份。Run 檔案的讀取錯誤留在 `ResultRun.issues`，不影響其他成果。無法安全列舉的 Database 項目以 `ResultsIndex.issues` 回報 entry、路徑與原因，不偽造 run。進度計入空目錄和有診斷的 entry，不計入 Database 下的普通檔案或不存在的指定名稱。
+
+`ResultsIndexOwner` 借用既有 executor 與 owner scheduler。索引不取得 handle 或 hardware lease。Controller 關閉時發出合作取消，再等背景工作與交付結束。掃描在每筆 run 之間檢查取消，不中斷已開始的檔案 I/O。
+
+`ResultsIndex` 固定掃描時解析的 `Database`。文件和圖檔讀取、縮圖 stat、Open 的 native path 都重驗設定根與 run 範圍。不跟隨超出範圍的 symlink；根改指或不再是目錄時拒用舊索引，不改綁到新根。`checked_data_path` 只查索引中的精確路徑，不讀檔、不做 Load admission。GUI 如何從選中項目交給 Load，見 [Measure Qt views](../ui/README.md) 的 Results browser 說明；跨模組分工見 [ADR-0092](../../../../../../docs/adr/0092-experiment-figure-presentation.md) 的〈Results browser 唯讀檢視〉。
+
+## Run、Load 與 pane 提交
 
 Load 只使用檔內 experiment tag、資料與參數快照，不讀 live point 或先驗完整 RunMetadata。缺快照使用空參數內容；壞快照由 owner 報錯，Load 保留原 pane 並回傳指名來源檔的 LoadDataError。未用的歷史 metadata 欄位延後到使用或完整投影時驗證。Analyze 與 interactive analysis 固定 detached metadata，將裝置證據 reader 交給 draft。Post 延續 Primary 的 reader，不在啟動時投影裝置設定。真正讀取 draft.device_snapshot 時仍由 experiment owner 驗證並回報欄位路徑。
 
@@ -50,6 +46,18 @@ State 保存已提交的 tab 與 pane 狀態，只被動交換已備妥的 pane 
 State 不規劃 artifacts、不遞增提交版本，也不清理退役資源。
 `ports.py` 定義 service 合作時使用的 snapshots 與窄介面，數值分析仍由 adapter 背後的實驗核心負責。
 `TabService.get_snapshot` 投影 Run pane 的載入路徑、採集 Run ID 與歷史 Entry／Point，供[實驗 tab tooltip](../ui/README.md#experiment-tab-tooltip)使用。它從已提交的 Run／Load 記錄讀取，不取目前 session 的選擇或 Save receipt。歷史選擇欄位缺失或不可讀時只略過該段；不增加 Load 的拒絕條件。
+
+## Run 證據
+
+`RunService` 在提交 worker 前固定 `DocumentSetCapture` 的參數快照。Worker 以 `RunMetadata` 組內容並將 JSON 放入 `record.metadata`，後續切換 point 不改這份分析環境。
+Run 用自己的 `stop_requested` 記錄 GUI Stop 與接受的 selector cancel，不讀 `StopSignal` 的完成或錯誤事實。
+Core 回傳後，`RunService` 讀取停止旗標並固定存檔的 `completion`；當時已收到請求才記為 `stopped`，不代表 core 提早返回。之後若仍接受 Stop，只更新 `stop_requested`，不回改 completion。
+Failed Run 仍在 tab 記錄該次的 operation ID 和停止請求，並回報原錯供 UI 顯示。發布失敗與 ledger 寫入失敗如何影響終局，以及哪種失敗仍可 Save，見 [ADR-0066 的 Run 終局](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)及 [`RunService.start_run`](run.py)。
+
+## 取消
+
+[`OperationControlFacet`](operation_control.py) 對已知的 live handle 檢查取消 hook，沒有就拋 `FailedPreconditionError`，原因碼為 `not_cancellable`；有 hook 仍須找到 Run、互動 Analyze 或 device 的 owner，找不到就拋 `RuntimeError`，而不是宣稱已取消。
+遠端與 agent 入口拒絕未知或已淘汰的 handle。Run 和 device setup 由各自的 owner 合作式停止；沒有取消點的 connect 不會被中斷。
 
 ## 共用資源與相鄰 owners
 

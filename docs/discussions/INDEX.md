@@ -135,32 +135,32 @@
 - 2026-11-21 [牆鐘工具把 Run 失敗記成單列](2026-11-21-wall-time-run-failed.md)：失敗隔離。當時先保存 Controller 的 Run 失敗，再依 idle 決定是否續跑；未判定與工具錯誤分開。
 - 2026-11-21 [牆鐘報表不從中斷 journal 推算 Run 下限](2026-11-21-wall-time-interrupted-rows.md)：刪除或收窄。當時停止從派送前紀錄推估中斷列的 Run 下限；只有工具實際觀察到逾時才有 Run 下限。
 - 2026-11-22 [固定 FTF fixture 缺路由的十列（已取代）](2026-11-22-wall-time-fixture-flux-routing.md)：量測邊界。原 fixture 的十列曾因缺路由明示未量；手選場景後以更新輸入另驗派送，不等於完成計時。
-- 2026-11-23 [牆鐘工具量手選場景](2026-11-23-curated-wall-time-scenes.md)：資料與量測邊界。工具自備 FTF 設定和乾淨 point，由維護者選場景，派送現行實驗，不掃描 guide。
-- 2026-11-21 [模擬器核心耗時：從完整 Run 讀，不建凍結場景](2026-11-21-simulator-core-time.md)：量測指標。從完整 Run 讀編譯、演化、讀出與 raw materialize；不完整列只報下限。記錄當時使用的 180 秒判定，以及不採錄製重播或手寫場景的理由。
-- 2026-11-23 [模擬器速度改按每格點](2026-11-23-simulator-speed-per-point.md)：量測指標。掃描與逐次評估用平均每點 0.1 秒，無軸 shots 保留 180 秒；縮減場景的外推與實測分欄。
+- 2026-11-23 [牆鐘工具量手選場景](2026-11-23-curated-wall-time-scenes.md)：資料與量測邊界。工具自備 FTF 設定與 point，按手選輸入跑現行實驗；十列派送驗收不要求完成 Run。
+- 2026-11-21 [模擬器核心耗時從完整 Run 讀取](2026-11-21-simulator-core-time.md)：量測指標。不凍結場景，從 Run 彙總模擬器四項耗時；掃描與逐次評估的 180 秒判定後改為按點。
+- 2026-11-23 [模擬器速度改按每格點](2026-11-23-simulator-speed-per-point.md)：量測指標。掃描與有 acquire 的逐次評估改按平均每點 0.1 秒；無軸 shots 保留 180 秒，縮減實測與外推分欄。
 
-- 2026-11-15 [模擬器測試與量測的分層](2026-11-15-simulator-test-measurement-layering.md)：分層。Kernel、dispatch、序列、前端與 environment 分開驗，退休 acquire e2e 量測，決策見 [ADR-0078](../adr/0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e)。
+- 2026-11-15 [模擬器測試與量測的分層](2026-11-15-simulator-test-measurement-layering.md)：分層。退休 acquire 端到端 benchmark，多段序列驗最終誤差與耗時；不禁止操作者用完整 Run 驗收。
 
-- 2026-11-15 [t6 只保留 direct](2026-11-15-t6-channel-removal.md)：刪除或收窄。移除代表性工作負載未選用的 channel 做法與價格分支，保留 direct 與既有 family。
+- 2026-11-15 [t6 只保留 direct](2026-11-15-t6-channel-removal.md)：刪除。代表性工作負載未用到 channel，刪除其建置與價格；保留 direct 的容差、候選順序和其他 family。
 
-- 2026-11-14 [Sampled multitone 的過渡期拒收](2026-11-14-sampled-multitone-interim.md)：收窄 admission。兩個 multitone family 暫停 sampled 列，保留 constant pairs 與既有 fallback 定價。
-- 2026-11-18 [Sampled multitone RWA 的實測放行](2026-11-18-sampled-multitone-rwa-admission.md)：實測放行。同形 sampled 雙 tone 列按群抽查並計價，24 點正例快 3.149 倍，拒收照原選路。
-- 2026-11-19 [成形雙 tone 的共同選路](2026-11-19-shared-multitone-pricing.md)：候選排序。CPU 重疊群按總 CPU 秒選路，跨群的 gate 建構按使用次數分攤並在建構前重核。
+- 2026-11-14 [Sampled multitone 的過渡期拒收（已取代）](2026-11-14-sampled-multitone-interim.md)：收窄 admission。兩個 family 暫停 sampled 列；後由逐群抽查的 RWA 和 full-drive gate 接替。
+- 2026-11-18 [Sampled multitone RWA 的實測放行](2026-11-18-sampled-multitone-rwa-admission.md)：實測放行。恢復逐群抽查的 RWA；成形雙音增益掃描的成對計時支持放行，拒收回原路由。
+- 2026-11-19 [成形雙 tone 的共同選路](2026-11-19-shared-multitone-pricing.md)：候選排序。CPU 重疊群改以同一成本比較；RWA 抽查後，以 gate 剩餘使用次數重核建構成本。
 
-- 2026-11-14 [RB 型相位序列作為固定量表輸入](2026-11-14-random-gate-sequence-workloads.md)：場景擴充。離線固定 phase prefix 與 recovery，constant／Gaussian 共用，不加入 runtime RB 代數。
+- 2026-11-14 [RB 型相位序列作為固定量表輸入](2026-11-14-random-gate-sequence-workloads.md)：場景擴充。Constant 與 Gaussian 共用離線固定的 phase prefix 和 recovery；參考解逾時後從 24 點減到八點。
 
-- 2026-11-14 [common_frame 的步長成本歸 dispatch](2026-11-14-common-frame-step-pricing.md)：成本歸屬。移除 kernel 的 2 ns 下限，dispatch 依 first-order 步數比較成本，數值 guard 決定適用域。
+- 2026-11-14 [common_frame 的步長成本歸 dispatch](2026-11-14-common-frame-step-pricing.md)：成本歸屬。移除 kernel 以 2 ns 步長作為成本下限，改由 dispatch 按步數估價，仍用數值 guard 決定能否執行。
 
-- 2026-11-13 [Family 支配的定義：容許範圍內只比耗時](2026-11-13-family-dominance-within-tolerance.md)：取捨原則。合格 family 只比耗時，刪除前仍須同型態長序列證據與使用者點頭。
+- 2026-11-13 [Family 支配以最終精度合格為前提](2026-11-13-family-dominance-within-tolerance.md)：取捨。合格者只比耗時；刪除前須有同型態長序列證據並經使用者確認。
 
-- 2026-11-14 [Family 量表的單場景重量與摘要](2026-11-14-family-pareto-remeasurement.md)：資料入庫。參考解與完整結果跨 worktree 共用本機儲存，摘要入庫，比對不判跨時段快慢。
+- 2026-11-14 [Family 量表的單場景重量與摘要](2026-11-14-family-pareto-remeasurement.md)：資料入庫。參考解與完整結果留在共用本機儲存，每場景的一次量測摘要入庫；原單命令凍結流程後改為整批 cache-only。
 
-- 2026-10-13 [模擬量測環境、低能投影與 FTF preset 的討論](2026-10-13-simulation-environment-ftf-preset.md)：保留環境與 preset 的早期選項，後續方向見[模擬環境草稿](../adr/draft/simulation-environments.md)。
-- 2026-10-15 [離線GPU建庫、分段演化與插值重用](2026-10-15-offline-propagator-library.md)：離線建庫的早期方案已由 [FTF 模擬加速討論](2026-10-16-ftf-simulation-speedup.md) 的 runtime 路線取代。
-- 2026-10-16 [FTF 模擬加速：快速路徑、shot 統計、分段快取與分派決策圖](2026-10-16-ftf-simulation-speedup.md)：每點演化一次後做 shot 統計抽樣，以 runtime 分派和快取取代離線 U 表與 density record。
-- 2026-10-17 [FTF 分段引擎：Dyson 門檻、分類成本與事後檢查](2026-10-17-ftf-dyson-guard-and-classification.md)：分類只做輕量判斷，Dyson 的 apply 後偏差只報告不重算，同一段不演化兩次。
-- 2026-10-18 [Dyson 的解析分類、輸入共用與 sparse scan](2026-10-18-dyson-input-reuse.md)：解析 B2 與 post-check 分工並共用前綴輸入，sparse scan 僅省 12.6% 因而未採用。
-- 2026-10-18 [常數 tone 的週期準備](2026-10-18-constant-period-builders.md)：改良 CF4 建表、採 Padé7 和 gain anchors，逐 key 估算建表成本，在 Sambe 與 CF4 間選路；L7strong 的相鄰載頻建表預測另行試驗，沒有一筆通過檢查。
+- 2026-10-13 [FTF 模擬量測環境與 preset 的早期選項（已取代）](2026-10-13-simulation-environment-ftf-preset.md)：原型。Conditional Ramsey 的 I/Q 支持繼續設計 FTF preset；草稿接替早期方案，查現行支援判準見 [ADR-0086](../adr/0086-simulator-charter.md)，各機制限制見[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)。
+- 2026-10-15 [離線建庫與插值重用（已取代）](2026-10-15-offline-propagator-library.md)：重用。原擬離線建檔、runtime 載入插值，後改為 runtime 按需建立含耗散的分段傳播子。
+- 2026-10-16 [FTF 模擬加速：統計抽樣、分段分派與快取](2026-10-16-ftf-simulation-speedup.md)：演化與讀出。每點演化後統計抽樣，改用 runtime 分段分派和快取；同日用波次取代 ready queue。
+- 2026-10-17 [FTF 的 Dyson 分類成本與事後檢查](2026-10-17-ftf-dyson-guard-and-classification.md)：數值驗收。分類只做輕量判斷，apply 後偏差只記錄不重算；隔日由解析 B2 接替原分類提案。
+- 2026-10-18 [Dyson 的解析分類、輸入共用與 sparse scan](2026-10-18-dyson-input-reuse.md)：選路與成本。B2 與 post-check 分工，共用前綴輸入；R37 的 sparse scan 未達整次 acquire 的速度目標而未採用。
+- 2026-10-18 [常數 tone 的週期準備](2026-10-18-constant-period-builders.md)：改良 CF4 建表、採 Padé7 和 gain anchors，按 key 比較成本，在 Sambe 與 CF4 間選路；L7strong 的相鄰載頻延拓試了 1103 次都沒通過檢查，未採用。
 - 2026-10-18 [Shaped Sambe 的建表重用與舊 gate cache](2026-10-18-shaped-period-and-gates.md)：Shaped Sambe 沿用數值檢查算出的資料，只有符合窄頻條件的載頻群組才插值；後來移除的 `gate_cache` 曾用獨立探針選相位格點。
 - 2026-10-18 [雙 tone Floquet 的側帶與選路](2026-10-18-two-tone-floquet.md)：長段在原檢查拒絕後才試保留近共振側帶，證書只界定有限 Fourier 模型內省略側帶的誤差上界；在受測短段的配對計時中，DOP853 比 Floquet 快，選路改用 direct。
 - 2026-10-18 [Direct 積分的 RHS、步長與旋轉座標](2026-10-18-direct-integration.md)：利用 Hermitian 對稱性少算一次矩陣乘法，按作用中包絡的樣本間距限步，合條件的單 tone 列各自在旋轉座標積分；正式版未採用受 worker 切法影響的 gain grouping。
@@ -169,7 +169,7 @@
 - 2026-10-21 [CKP 條件相位校準的約化腔模型](2026-10-21-ckp-reduced-closure-study.md)：Displaced-Fock 把總激發數截到 2，通過六點精度，但全圖耗時外推超過目標；使用者改選 joint Fock 性能研究。
 - 2026-10-21 [Joint Fock CKP 的兩能階保守版](2026-10-21-joint-fock-performance-study.md)：使用者選固定 1 ns RK4 做原型，在自適應的總激發數上限多留一階；局部精度合格，完整腔中心未驗，全圖耗時只有外推。
 - 2026-10-28 [FTF 磁通重置的固定 DC 投影測試](2026-10-28-ftf-fixed-dc-flux-benchmark.md)：保留 8 態與 16 態在共同投影下結果仍有差異。首個 24 態案例和唯一 32 態參考都撞上相位與 gauge 求積上限，其餘五個 24 態案例未跑，未認證 reset fidelity。
-- 2026-10-29 [從 Module 時間計算到 QICK macro 與具名 timeline](2026-10-29-module-to-macro.md)：原型後讓 module 提供宣告，由 program 保存；建構時每次 `emit` 各建 macro，timeline 與參考時間分開。另見[現行 macro 與 timeline 規則（ADR-0083）](../adr/0083-program-macros-and-timelines.md)。
+- 2026-10-29 [從 Module 時間計算到 QICK macro 與具名 timeline](2026-10-29-module-to-macro.md)：原型後讓 module 只提供宣告；建構時每次 `emit` 各建 macro，timeline 與參考時間分開。另見[現行 macro 與 timeline 規則（ADR-0083）](../adr/0083-program-macros-and-timelines.md)。
 - 2026-11-14 [常數單 tone 的 t6 保底曾盤點整批、逐 key 選路](2026-11-14-t6-direct-strategy.md)：翌日覆核[t6 改為只走 direct，移除 channel 與成本估價](2026-11-15-t6-channel-removal.md)，仍按誤差預算設容差。
 
 ## Program 與 timeline 編譯

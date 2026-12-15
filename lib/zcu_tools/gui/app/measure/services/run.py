@@ -309,12 +309,14 @@ class RunService:
         stays with this Run's metadata for Save, not later sweep settings.
         plots is this Run's owned host. Call on State's owner thread after
         admission.
-        origin attributes acquired to the initiating gui/mcp frontend. A usable
-        native result publishes to State before terminal appends acquired,
-        without Save or creating a run folder. Missing storage/native evidence
-        leaves Run usable but records a diagnostic, not a fabricated event.
-        Ledger errors settle failed with ERROR diagnostics, retaining the
-        published result and metadata for Save, without retry or rollback.
+        origin attributes acquired to the initiating gui/mcp frontend. After the
+        core returns, the result publishes to State before any acquired append,
+        without Save or creating a run folder. Run settles finished only after
+        publication and any required append succeed, regardless of Stop scope.
+        Missing storage/native evidence skips the append and logs a diagnostic.
+        Plot finalization or publication errors settle failed without retaining
+        this result. Ledger errors settle failed with ERROR diagnostics, retaining
+        the published result and metadata for Save, without retry or rollback.
         Busy, exclusion and submission failures raise before a token is returned.
         """
         # Admission checks precede this call; inputs are data, not a proof.
@@ -484,8 +486,9 @@ class RunService:
         Call on the owner thread. A stale/non-Run handle returns scope not active.
         Scope syntax and sequence checks use the shared experiment resolver.
         Accepted requests record stop_requested under the metadata snapshot lock.
-        Normal core return publishes a finished terminal for root and descendant
-        requests alike. Core exceptions remain failed.
+        Root and descendant requests do not change how Run settles; see
+        start_run for completion and publication failures. Core exceptions
+        remain failed.
         The reason forwarded to the core is opaque frontend request text.
         """
         parse_cancel_scope(scope, expected)
@@ -511,9 +514,9 @@ class RunService:
 
         Returns True when a live run token existed and was signalled (the request
         was issued), False when no run was in flight (a graceful no-op). This is
-        NOT a claim that the worker has stopped: a returned record is published
-        with a finished terminal, while an exception remains failed. Terminal is
-        observed via the GUI's operation.await RPC or the MCP wait(op) tool.
+        NOT a claim that the worker has stopped, nor does it change the outcome
+        rules in start_run. Observe terminal via the GUI's operation.await RPC or
+        the MCP wait(op) tool.
         """
         logger.info("cancel_run")
         # Async notification: set the operation's stop_event via the handle.

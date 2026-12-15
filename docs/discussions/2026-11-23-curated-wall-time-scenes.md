@@ -19,34 +19,22 @@ basis:
 
 ## 結論
 
-[牆鐘工具](../../tools/README.md#實驗-run-牆鐘)自備 FTF 設定、乾淨工作點和場景清單，只透過 `zcu_lab.assembly` 取得元件與實驗的宣告。每個場景開現行 Form，寫入有界覆寫，再走原 Controller Run。Lab 更改標準 preset 或新增 adapter 不會改量表。Lab 更改已選的 Form，下次就用新版。GUI 與 MCP 繼續使用各自原有的標準 preset、示範 point 和 Form 初值。
+使用者 2026-11-22 選擇讓牆鐘工具自備 FTF 設定和乾淨的離線 point。11-23，使用者把量測對象定為維護者手選的場景，並選擇呼叫現行實驗定義，不另外維護演化序列。如此一來，lab 改樣板或新增實驗不會改變量表輸入；若修改了已選場景的 Form，下次仍會跑新版。GUI 和 MCP 的標準樣板、示範 point 及 Form 初值沒有改動。
 
-首批選入 52 個已有選入理由的工作量，以及原先缺快磁通或共用 coil 的 10 個派送驗收場景。Fixture 從已驗的設定和 point 資料一次建立，不繼承舊 classifier 或 Run ledger。十列從交付版公開入口驗 Form Ready 與帶 admission token 的 RunStarted，不要求慢列完成。這不替代另行快磁通驗收，也不改正式全表的執行時點。
+## 場景固定，實驗不凍結
 
-## 問題
+舊表按當時註冊的 adapter 決定分母。沿用 lab 樣板也會讓例行的雜訊或工作點調整改變計時輸入。使用者希望場景分母不再綁著實驗清單變動，改由維護者選入特定工作量及其參數。方案用標準設定和 point 一次建立 fixture，沒有沿用[舊 fixture 的十列快磁通及共用 coil 缺口](2026-11-22-wall-time-fixture-flux-routing.md#缺的是校準路由不只是空-channel)、舊 classifier 或 Run ledger，也沒有做自動同步。
 
-舊全表隨 live adapter inventory 增長，讓新增實驗改變統計分母。共用標準 preset 的候選還會在 lab 調整雜訊或換工作點時改變計時場景，即使維護者沒有改過量測輸入。直接讀 lab 內部模擬檔與 startup 也不符合 [ADR-0072](../adr/0072-module-boundaries.md#使用者空間的依賴原則)。
+每列有穩定 ID、精確 adapter key 和選入理由。選入理由供審閱，不是場景身分。同一 adapter 可以量多種工作量。當時工具只經 `zcu_lab.assembly` 取元件與實驗宣告，開現行 Form、套用限於該場景的覆寫，再走原 Controller Run。取用 lab 宣告的邊界見 [ADR-0072〈使用者空間的依賴原則〉](../adr/0072-module-boundaries.md)。複製核心演化序列雖能固定輸入，卻不能量現行實驗，還要維護第二份序列。固定 optimizer benchmark 仍另以自己的序列比較 `Engine.evolve`；查完整 Run 量表與 kernel／family 計時的區別，見 [ADR-0078〈模擬器的測試與量測分層〉](../adr/0078-evolution-module-boundary.md)。
 
-舊報表還用 adapter 聲明的路徑掃描整庫 guide。這可回答文件覆蓋問題，但不驗證一個所選場景能否派送。使用者選擇讓量測工具只檢查會影響自己輸出的事項。
+使用者同日也撤掉[前案的全庫 guide 稽核](2026-11-21-wall-time-coverage.md)。Guide 稽核能查文件覆蓋，不能驗證所選場景能否派送。工具只核對已選場景引用的 adapter，沒有改 `guide_path` 或 GUI guide。引用失效就寫明哪列未量和原因，不補 Run 時間，也不沿用該列舊數字。維護者須更新或刪除該場景。
 
-## 考慮過的選項與比較
+## 首批場景與派送驗收
 
-- 使用者先確認工具應自備一份資料。這增加一份設定，換來維護者可自行決定何時改工作量。工具只在初始化時取用已有依據的標準值，之後不跟 lab 同步。前一份缺路由的 fixture 不能直接復用。
-- 自持場景，但用 live adapter 清單選列，仍會讓新增 adapter 改分母。改用人工選入、不依賴 live inventory 的 manifest。每列有穩定 ID、精確 adapter key 和選入理由；同一 adapter 可量多種工作量。
-- 工具跑現行實驗。當時比較了複製核心演化序列與呼叫實驗定義；使用者以維護為先，選擇後者。[ADR-0078](../adr/0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e) 保留這支完整 Run 工具的用途，固定 optimizer benchmark 仍各自持有序列並比較 `Engine.evolve`。
+首批選了 52 個已有選入理由的工作量，另加 10 個原先缺快磁通或共用 coil 的派送驗收場景。從交付版公開入口驗的是 Form Ready 與帶 admission token 的 RunStarted，不要求慢列跑完。這沒有替代另行快磁通驗收，也沒有改正式全表的執行時點。有序 Local Z 配對、GE Post classifier 仍是各自場景的前置條件。缺前置不代表模擬器不支援。
 
-## 被否決的選項與理由
-
-- 跟隨 GUI/MCP preset，或替工具建立自動同步。兩者都讓例行 lab 變更改寫原排定的輸入。
-- 搬入自己的演化序列。工具便不能告訴維護者現行實驗的耗時，還要維護另一份序列。
-- 繼續在牆鐘表內做整庫 guide 稽核。用不到 guide 的場景也能計時；工具只需核對已選場景引用的 adapter。移除稽核不改 adapter 的 `guide_path` 或 GUI guide。
-
-## 留下的問題
-
-若 adapter 失效，維護者要更新或刪除相應場景。報表保留未量原因，不造 Run 時間、不重用該列。180 秒判定只涵蓋所選場景。需要有序 Local Z 配對或 GE Post classifier 的場景仍須滿足各自前置；缺前置不等於模擬器不支援。舊批次應回原 commit 重建；新批次只有在相同 commit 與輸入雜湊時才可續跑。新舊 projection floor 不同，不能把跨 fixture 的耗時差直接當成優化收益。
+當時[核心耗時的 180 秒判定](2026-11-21-simulator-core-time.md)只涵蓋所選場景。掃描與逐次評估的判定單位同日另[改為每點](2026-11-23-simulator-speed-per-point.md)。重建舊批次用原 commit；新批次須在相同 commit 與輸入雜湊下才能續跑。新舊 fixture 的 projection floor 不同，不能把跨 fixture 的時間差直接算作優化收益。
 
 ## 依據
 
-- 2026-11-22，使用者：「沒有，我還是覺得工具應該自備一份」。2026-11-23 補充：「它其实不是量现在实验室有每个实验的时间，它是量特挑的场景模拟的时间。」比較演化序列與實驗定義後答：「以好维护为优先。」「就照你的建议，以呼叫实验定义来聊就好了。」
-- 2026-11-23，對移除 guide 稽核，使用者：「A，不要做多餘的事，想檢查格式是否合理應該是其他工具負責，不是計時工具，類似的工具都該遵守KISS原則」。檢查 scene 的精確 adapter 是否存在仍屬於計時工具的責任。
-- [入庫 manifest](../../tools/data/experiment_wall_time/case-inputs.json) 保存首批場景的理由。早期的場景調查、選集工作檔及原始對話未入庫；兩次工作的實測收據不能互代。
+[現行 manifest](../../tools/data/experiment_wall_time/case-inputs.json)可查場景 ID、輸入和選入理由，不是首批 62 列的快照；[牆鐘工具的使用說明](../../tools/README.md#實驗-run-牆鐘)可查 fixture、部分場景前置、派送驗收及續跑與未量原因。早期場景調查、選集工作檔及原始對話未入庫。缺路由的舊批次和新 fixture 的派送收據不能互代；本文沒有記交付版逐列派送收據，也不據此宣稱十列驗完。
