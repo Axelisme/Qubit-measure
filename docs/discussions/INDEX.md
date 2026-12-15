@@ -67,15 +67,15 @@
 
 - 2026-11-19 [Evolution 輸出合法 density](2026-11-19-evolution-valid-density.md)：數值保證。短列積分曾使純態的最小特徵值變負，當時改由 Engine 在預算內修正交給讀出的 density，不改內部 prefix。
 
-- 2026-11-18 [Full-drive gate 比較直接 CPU 積分的估價](2026-11-18-gate-direct-duration-price.md)：價格重校。建多 tone gate 前改按列長度估直接 CPU 積分，DRAG lab 估價過低，未通過留出驗收，改列訓練，flat-top lab 留待驗收。
+- 2026-11-18 [Full-drive gate 比較直接 CPU 積分的估價](2026-11-18-gate-direct-duration-price.md)：價格重校。當時選定按列長估直接 CPU 積分，以決定是否建多 tone gate。第一版低估 DRAG lab，未過留出驗收，重擬時改列訓練；flat-top lab 尚未驗收。
 
-- 2026-11-18 [成形脈衝的 fallback 共用與 prepare key 計數](2026-11-18-shaped-fallback-key-reuse.md)：重用與診斷。當時提前解析 guard，讓不同 timeline 共用備援 period table，保留 timeline 內的 Sambe 共用；同一 key 重建也另計一次。
+- 2026-11-18 [成形脈衝的 fallback 共用與 prepare key 建構次數](2026-11-18-shaped-fallback-key-reuse.md)：重用與診斷。當時提前解析 guard，讓不同 timeline 共用備援 period table，保留 timeline 內的 Sambe 共用；同一 key 重建也另計一次。
 
 - 2026-11-18 [移除 private replay](2026-11-18-remove-private-replay.md)：介面退役。FTF 與 single 不再維持逐位重算和舊 archive 入口，除錯改讀當次 capture。
 
-- 2026-11-18 [短 `dop853` row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md)：短列積分。當時讓符合條件的短列改用同一 family 的 DP5(4)，按實際採用的積分法分開計數，合成精度矩陣不代替 FTF 實測。
+- 2026-11-18 [短 `dop853` row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md)：短列積分。當時讓符合條件的短列改用同一 family 的 DP5(4)，按實際採用的積分法分開計數；另以 FTF 批次量速度、以實際單點驗精度。
 
-- 2026-11-18 [`dop853` 的 OpenCL GPU backend](2026-11-18-ftf-gpu-dop853-backend.md)：執行後端。當時採可選 OpenCL 批次與 GUI 背景暖機，沒有合格裝置仍走原 CPU；綁裝置的重算後來由 [debug capture](2026-11-18-remove-private-replay.md)取代。
+- 2026-11-18 [`dop853` 的 OpenCL GPU backend](2026-11-18-ftf-gpu-dop853-backend.md)：執行後端。當時採可選 OpenCL 批次與 GUI 背景暖機，沒有合格裝置仍走原 CPU；後來[移除 private replay](2026-11-18-remove-private-replay.md)，綁裝置的除錯重算改讀 capture。
 
 - 2026-11-17 [Capture 的唯讀體檢與 typed metadata](2026-11-17-capture-inspection.md)：唯讀診斷。當時用 schema 擁有者的 reader 解 metadata，按檔名對回一次 acquire，指定的比對條件和實錄不符時只作標記，不重算。
 
@@ -87,7 +87,7 @@
 - 2026-11-16 [Single 與 six 的 acquire telemetry](2026-11-16-single-six-acquire-telemetry.md)：計時聚合。當時 single 和 six 以 acquire 為單位聚合各 source 與 projective span，沿用 binding 成敗。
 - 2026-11-16 [FTF acquire 的演化與讀出 wall](2026-11-16-ftf-layer-walls.md)：分層計時。當時 FTF 在 Engine 和 ADC 接縫累計各 round 與 continuation，拋錯也保留已耗時間。
 
-- 2026-11-16 [Acquire outcome 的作用域與編譯交接](2026-11-16-acquire-outcome-scope.md)：生命週期。當時改由 binding 作用域判正常返回，mixin 只量 builder，environment 收同一 outcome。
+- 2026-11-16 [Acquire outcome 的作用域與編譯交接](2026-11-16-acquire-outcome-scope.md)：生命週期。當時由 binding 判定 acquire 是否正常返回，含編譯失敗；mixin 只量 builder 的編譯時間，environment 收同一 outcome。
 
 - 2026-11-16 [共用 acquire telemetry writer](2026-11-16-shared-acquire-telemetry.md)：資料契約。原 FTF writer 移到共用層，當時明列八欄 summary，FTF 的 projection 統計放進 `extras`，不另設頂層欄位。
 
@@ -101,7 +101,7 @@
 
 - 2026-11-17 [Projective read 的輸出改成 Markov chain](2026-11-17-projection-markov-chain-readout.md)：輸出表示。Single／six 當時以逐點 Markov chain 取代逐條枚舉投影結果路徑，採 identity floor 與逐態 flow counts；該案不改 FTF。
 
-- 2026-11-17 [共用清單的 Pareto 選集與明確新增場景](2026-11-17-pareto-selection-and-scene-append.md)：選取契約。當時 Pareto 自持預設名稱，明示更新才附加一列，reference producer 只解所選列。
+- 2026-11-17 [共用清單的 Pareto 選集與明確新增場景](2026-11-17-pareto-selection-and-scene-append.md)：選取契約。當時 Pareto 自持預設名稱；明示更新才向共用場景清單附加一列，不改預設，reference producer 只解所選列。
 
 - 2026-11-16 [常數雙 tone 的 secular guard 與唯讀診斷](2026-11-16-constant-multitone-guard-diagnostic.md)：適用域收窄。Guard 與公開 query 共用最終 admission fact，固定證據不外推到日常 FTF 或價格。
 - 2026-11-15 [`common_frame` 的 coherent 門檻收窄與唯讀診斷](2026-11-15-common-frame-coherent-narrowing.md)：適用域收窄。只把既有 coherent 上限從 0.03 降到 0.0018，不加新指標；多拒絕的 5 個合成格與兩 tone 取樣列改由價格選 family。
