@@ -68,7 +68,7 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 
 第一次打開沒有採點結果的譜時，J3 在背景偵測。預設選取整張譜，筆刷模式是 Erase。拖曳立即預覽擦除效果，放開才提交。改偵測參數、改選區或 Undo 後，J3 用提交的參數和選區在背景計算，完成後發布合併點。新提交取代進行中的計算。只調筆刷寬度或模式時，J3 保存工具設定，不重算、不讓 fit 過期。
 
-階段列顯示 computing 時，不能切換階段、換譜或匯出。若計算失敗，階段列顯示 unpublished，滑鼠停在 Sample 按鈕上可看原因。下游繼續使用上一次發布的點。再次成功計算後，階段列清除錯誤。
+TwoTone 計算中，Sample 顯示 computing，不能切換階段、換譜、開始搜尋或匯出。若計算失敗，或 Align、Sample、Filter 無法寫入 State，對應的階段按鈕顯示 unpublished，滑鼠停在按鈕上可看原因。下游繼續使用上一次發布的結果。再次成功發布後，階段列清除錯誤。
 
 譜圖上方的工具列可拖動。右側的 Detection 面板可移到其他邊或浮成獨立視窗。面板有 Signal、Source 1、Source 2、Display 四頁。第一次打開顯示 Display 和 |z| 背景。Signal 和 Display 共用 Mag、|z|、S 的背景選擇；按 V 切換。Source 1 和 Source 2 各自顯示背景與合併前的候選點。Display 顯示合併後的點。來源直方圖可拖曳門檻與灰階上下界。灰階是獨立的顯示設定，不隨門檻或突出度變動。Signal、兩個來源與合併各有 Reset，來源 Reset 也恢復對應背景的預設灰階。底部顯示取點狀態，並提供 Erased area 和 Origin。回到 J3 時保留參數、選區、工具、Undo、分頁、灰階和視野。按 Keys（F1）可查看目前的按鍵與滑鼠手勢。其他控制項見 [Fluxdep UI](ui/README.md#twotone-採點工具)；直接呼叫偵測器的方法見[腳本 J3](../../../analysis/fluxdep/README.md#twotone-自動採點)。
 
@@ -120,7 +120,7 @@ J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，
 
 [`interactive.FluxDepInteractiveOwner`](interactive.py) 為每張譜保留 Align、OneTone 與 TwoTone context，整個集合共用一個 Filter context。這些頁只在缺結果時發布初值。編輯提交後，owner 經 Controller 寫入 State。Align、Filter 和 TwoTone 比對已發布的值，沒有改變就不重新發布。Align 改線時以獨立對齊發布。改選來源即使線相同也發布，重選目前的來源不發布。State 一次提交對齊和跟隨關係，讓每張受影響譜的版本前進。來源從外部改線時，跟隨譜的 Align session 接收新值並清空 Undo。兩個採點頁把原生點和頁面狀態一起寫入 `SpectrumEntry.onetone_state` 或 `SpectrumEntry.twotone_state`。切頁或外部發布不會關閉 Session。TwoTone 偵測快取留到譜移除。
 
-Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點雲。若外部寫入與 Session 分歧，下次 J6 提交以 Session 為準。移除光譜會丟掉該譜的 context、顯示設定和 Filter 遮罩，也會清掉 Filter 的 Undo，避免還原同名譜的舊遮罩。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。替換 J3 或 J6 editor 只解除預覽回呼，不等待背景工作。
+Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點雲。若外部寫入與 Session 分歧，下次 J6 提交以 Session 為準。移除光譜會丟掉該譜的 context 和顯示設定。若 Filter session 有該譜的遮罩，一併丟掉遮罩並清掉 Filter 的 Undo，避免還原同名譜的舊遮罩。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。替換 J3 或 J6 editor 只解除預覽回呼，不等待背景工作。
 
 ### 關窗
 

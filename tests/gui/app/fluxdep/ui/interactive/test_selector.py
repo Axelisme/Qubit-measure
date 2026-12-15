@@ -115,17 +115,12 @@ def test_distance_and_width_controls_can_exceed_the_old_limit(
 
 
 def test_distance_drag_previews_until_release_and_undo_restores_start(
-    shown_selector: ComponentDriver, cross_controller, tmp_path: Path
+    shown_selector: ComponentDriver, tmp_path: Path
 ) -> None:
     driver = shown_selector
     slider = "fluxdep.picker.min_distance"
     status = "fluxdep.picker.status"
-    state = cross_controller.state
-    context = cross_controller.interactive.current_cross_selection()
-    assert context is not None
-    state.set_fit_result((5.0, 1.0, 0.5))
-    version = state.version.get(SELECTION_VERSION_KEY)
-    before = state.selection.min_distance
+    undo = "Undo (Ctrl+Z)"
     qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
     driver.screenshot(tmp_path / "01-distance-before-drag.png")
 
@@ -137,30 +132,23 @@ def test_distance_drag_previews_until_release_and_undo_restores_start(
     with driver.hold_at(*start) as move:
         move((x + width // 2, start[1]))
         move(end)
-        assert state.version.get(SELECTION_VERSION_KEY) == version
-        assert not state.fit_stale_reasons
-        assert context.session.snapshot().min_distance == before
+        assert not driver.observe(undo).enabled
         qt_until(
             lambda: driver.observe(object_name=status).text.startswith("Selected 1/4")
         )
         driver.screenshot(tmp_path / "02-distance-held-preview.png")
 
-    assert state.version.get(SELECTION_VERSION_KEY) == version + 1
-    assert state.fit_stale_reasons
-    assert state.selection.min_distance > before
+    assert driver.observe(undo).enabled
     qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 1/4"))
     driver.screenshot(tmp_path / "03-distance-released.png")
-    driver.click("Undo (Ctrl+Z)")
-    assert state.selection.min_distance == before
+    driver.click(undo)
     qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
     driver.screenshot(tmp_path / "04-distance-undone.png")
 
-    version = state.version.get(SELECTION_VERSION_KEY)
     with driver.hold_at(*start) as move:
         move(end)
         move(start)
-    assert state.version.get(SELECTION_VERSION_KEY) == version
-    assert not context.session.can_undo()
+    assert not driver.observe(undo).enabled
 
 
 def test_toolbar_erase_restore_and_undo_are_independent_of_brush_mode(

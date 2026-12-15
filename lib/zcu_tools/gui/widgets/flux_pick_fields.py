@@ -66,17 +66,15 @@ class FluxPickFields(QWidget):
         Canceling a pointer preview restores the numeric projection without a write.
         """
         positions = (half, integer)
-        changed = positions != self._committed
         for index, (role, field) in enumerate(self._fields.items()):
             value = positions[index]
+            changed = self._committed is None or self._committed[index] != value
             if changed and field.is_rejected:
                 field.set_rejection(None)
                 self._rejections.pop(role)
                 field.setText(_format_value(value))
             elif not field.is_rejected and (
-                self._shown is None
-                or self._shown[index] != value
-                or (self._committed is not None and self._committed[index] != value)
+                self._shown is None or self._shown[index] != value or changed
             ):
                 field.setText(_format_value(value))
         self._committed = self._shown = positions

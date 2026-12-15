@@ -14,7 +14,11 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     InteractiveChangedPayload,
     SpectrumChangedPayload,
 )
-from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
+from zcu_tools.gui.app.fluxdep.state import (
+    FluxDepState,
+    SpectrumEntry,
+    spectrum_version_key,
+)
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
@@ -72,6 +76,39 @@ def test_line_open_edit_and_undo_publish_but_display_and_reopen_keep_fit(control
     line.session.undo()
     assert controller.state.get_spectrum("sample").flux_int == 2.0
     assert controller.state.fit_stale_reasons
+
+
+@pytest.mark.parametrize(
+    ("traces", "half", "integer"),
+    [(2, 0.5, 1), (3, 1, 2), (4, 1.5, 3), (5, 2, 0), (9, 4, 8), (10, 4.5, 5)],
+)
+def test_align_publishes_distinct_initial_lines_for_short_spectra(
+    write_spectrum, traces, half, integer
+):
+    signals = np.random.default_rng(0).normal(size=(traces, 30)) + 0j
+    path = write_spectrum("short", signals, "labber")
+    queue = InteractiveQueue()
+    ctrl = Controller(FluxDepState(), interactive_background=queue.submit)
+    try:
+        name = ctrl.load_spectrum(str(path), "OneTone", "bias")
+        owner = ctrl.interactive
+
+        line = owner.begin_line_pick(name)
+        published = ctrl.state.get_spectrum(name)
+        assert published.aligned
+        assert (published.flux_half, published.flux_int) == (half, integer)
+        version = ctrl.state.version.snapshot()
+        assert owner.begin_line_pick(name) is line
+        assert ctrl.state.version.snapshot() == version
+
+        line.plugin.execute_command(line.session, "auto_align", {})
+        queue.jobs.pop().complete()
+        line.plugin.execute_command(
+            line.session, "move_line", {"role": "half", "position": 0.25}
+        )
+        assert ctrl.state.get_spectrum(name).flux_half == 0.25
+    finally:
+        ctrl.interactive.dispose()
 
 
 @pytest.fixture
@@ -217,7 +254,12 @@ def test_onetone_publishes_threshold_peaks_and_undo_across_alignment(
     assert first.points_completed and first.point_count == 2
     assert first.onetone_state == pick.session.snapshot()
 
+    ctrl.state.set_fit_result((5.0, 1.0, 0.5))
+    key = spectrum_version_key("one")
+    version = ctrl.state.version.get(key)
     pick.plugin.set_threshold.execute(pick.session, 20.0)
+    assert ctrl.state.version.get(key) == version + 1
+    assert ctrl.state.fit_stale_reasons
     edited = ctrl.state.get_spectrum("one")
     assert edited.point_count == 0
     assert edited.onetone_state == pick.session.snapshot()

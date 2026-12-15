@@ -234,12 +234,9 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def spectrum_rows(self) -> list[SpectrumRow]:
         """Return one SpectrumRow per spectrum in collection insertion order.
 
-        Owner-thread read; foreign threads raise RuntimeError. It writes no
-        State, display or Undo and never begins a draft. Each pending read goes
-        through interactive.inspect, which retires an invalidated or closed
-        draft; that retirement emits its usual events, so subscribers may
-        re-enter. A caller that renders rows should build all of them before
-        changing its view.
+        Read published stages, point counts and Filter exclusion counts
+        without changing State or interactive sessions. Off-owner calls raise
+        RuntimeError.
         """
         self.state.assert_owner_thread()
         rows: list[SpectrumRow] = []

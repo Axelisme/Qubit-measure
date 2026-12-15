@@ -54,7 +54,7 @@ Disconnect 只處理 connection/session，不隱含 RF off、歸零、reset 或�
 
 **例子。** 第一次調整 J3 參數可能觸發長時間編譯。若 5 秒後仍在編譯，使用者可以再等或捨棄結果。若工作在對話框開著時跑完，對話框保留，選再等就直接關窗，選強制關閉也照常結束，不跳過解構。
 
-**邊界。** Fluxdep GUI 的長期規則。Worker 不寫 State，不控制儀器。強制關閉後晚到的結果不寫 State，也不更新畫面。Measure、dispersive 與共用 shutdown driver 不採用此流程。
+**邊界。** Fluxdep GUI 的長期規則。Worker 不寫 State，不控制儀器。強制關閉後晚到的結果不寫 State，也不更新畫面。Measure 也先等待背景工作，逾時才詢問，但強制關閉後不提早結束程序。Measure、dispersive 與共用 shutdown driver 的關閉行為不變。
 
 **否決的選項。**
 

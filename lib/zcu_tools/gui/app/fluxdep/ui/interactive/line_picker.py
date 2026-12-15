@@ -315,10 +315,7 @@ class LinePickerWidget(InteractiveMplWidget):
 
     def _swap_lines(self) -> None:
         context = self._context
-        state = context.session.snapshot()
-        context.plugin.actions.set_lines.execute(
-            context.session, (state.flux_int, state.flux_half)
-        )
+        context.plugin.execute_command(context.session, "swap_lines", {})
 
     def get_result(self) -> tuple[float, float]:
         """Read committed half/integer device positions, not pointer preview."""

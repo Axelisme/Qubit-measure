@@ -277,11 +277,8 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
     def _swap_lines(self) -> None:
         if self._read_only or self._scope.closed:
             return
-        state = self._session.snapshot()
         try:
-            self._plugin.actions.set_lines.execute(
-                self._session, (state.flux_int, state.flux_half)
-            )
+            self._plugin.execute_command(self._session, "swap_lines", {})
         except InvalidInputError as exc:
             self.cancel_preview()
             self._info.setText(str(exc))

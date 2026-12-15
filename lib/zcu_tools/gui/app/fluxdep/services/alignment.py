@@ -95,10 +95,15 @@ class PointsService:
     ) -> None:
         """Record selected (dev_value, freq) points and the picker snapshot.
 
-        Sort paired coordinates by device value. State rejects the wrong picker type.
+        Sort paired coordinates by device value. Raise ValueError if the
+        coordinate arrays have different lengths or the picker type is wrong.
 
         Complete picking even for zero points. No alignment is required.
         """
+        if len(dev_values) != len(freqs):
+            raise ValueError(
+                "Device and frequency coordinates must have the same length"
+            )
         order = np.argsort(dev_values)
         sorted_devs = np.asarray(dev_values, dtype=np.float64)[order]
         sorted_freqs = np.asarray(freqs, dtype=np.float64)[order]

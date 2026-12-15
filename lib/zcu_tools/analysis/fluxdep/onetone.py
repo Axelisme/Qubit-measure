@@ -150,7 +150,7 @@ class OneTonePickResult:
 
     dev_values and freqs are equal-length 1D float64 arrays in captured axis order.
     dev_values uses native device units; freqs uses GHz at the captured slice.
-    Flux calibration and sorting belong to the app's PointsService.
+    The arrays contain no reduced flux coordinates.
     """
 
     dev_values: NDArray[np.float64]

@@ -5,6 +5,14 @@ import pytest
 from zcu_tools.analysis import spectrum
 
 
+@pytest.mark.parametrize("shape", [(3, 5), (4, 4), (4, 5, 1), (20,)])
+def test_drop_nan_traces_rejects_signal_shape_that_does_not_match_axes(shape):
+    with pytest.raises(ValueError, match="signals shape"):
+        spectrum.drop_nan_traces(
+            np.arange(4.0), np.arange(5.0), np.ones(shape, dtype=np.complex128)
+        )
+
+
 def test_drop_nan_traces_keeps_complete_device_rows_in_order():
     dev_values = np.array([-2.0, -1.0, 0.0, 1.0, 2.0])
     freqs = np.array([4.0, 5.0, 6.0])

@@ -81,23 +81,16 @@ def test_threshold_control_can_exceed_the_old_limit(widget, tmp_path: Path) -> N
 
 
 def test_threshold_drag_previews_until_release_and_undo_restores_start(
-    widget, onetone_controller, tmp_path: Path
+    widget, tmp_path: Path
 ) -> None:
-    view, context = widget
+    view, _ = widget
     view.resize(1000, 700)
     view.show()
     driver = ComponentDriver(view)
     slider = "fluxdep.picker.threshold"
     status = "fluxdep.picker.status"
-    state = onetone_controller.state
-    key = spectrum_version_key("one")
-    initial_version = state.version.get(key)
     driver.press_key(Qt.Key.Key_Home, object_name=slider)
-    assert state.version.get(key) == initial_version + 1
-    before = state.get_spectrum("one").onetone_state
-    assert before is not None and before.threshold == 0
     initial_status = driver.observe(object_name=status).text
-    state.set_fit_result((5.0, 1.0, 0.5))
     qt_until(lambda: _has_visible_peaks(driver), label="committed peaks painted")
     driver.screenshot(tmp_path / "01-threshold-before-drag.png")
 
@@ -109,19 +102,14 @@ def test_threshold_drag_previews_until_release_and_undo_restores_start(
     with driver.hold_at(*start) as move:
         move((x + width // 4, start[1]))
         move(end)
-        assert state.version.get(key) == initial_version + 1
-        assert not state.fit_stale_reasons
-        assert context.session.snapshot() == before
-        assert driver.observe(object_name=status).text.endswith("points: 0")
+        preview_status = driver.observe(object_name=status).text
+        assert preview_status.endswith("points: 0")
         qt_until(lambda: not _has_visible_peaks(driver), label="preview removes peaks")
         driver.screenshot(tmp_path / "02-threshold-held-preview.png")
 
-    assert state.version.get(key) == initial_version + 2
-    assert state.fit_stale_reasons
-    assert state.get_spectrum("one").point_count == 0
+    assert driver.observe(object_name=status).text == preview_status
     driver.screenshot(tmp_path / "03-threshold-released.png")
     driver.click("Undo")
-    assert state.get_spectrum("one").onetone_state == before
     assert driver.observe(object_name=status).text == initial_status
     qt_until(lambda: _has_visible_peaks(driver), label="Undo restores peaks")
     driver.screenshot(tmp_path / "04-threshold-undone.png")

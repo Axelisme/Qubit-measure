@@ -32,9 +32,14 @@ def drop_nan_traces(
     Signals must have shape (len(dev_values), len(freqs)). Drop a device
     coordinate and its row if any signal in that row has a NaN real or
     imaginary part. Preserve axis units and order, and do not change any
-    frequency coordinates. Raise ValueError if no traces or only one trace
-    remains, or if any retained signal or axis coordinate is infinite.
+    frequency coordinates. Raise ValueError if the signal shape does not
+    match the axes, fewer than two traces remain, or any retained signal
+    or axis coordinate is infinite.
     """
+    if signals.shape != (dev_values.size, freqs.size):
+        raise ValueError(
+            "signals shape must match the device and frequency axis lengths"
+        )
     keep = ~np.isnan(signals).any(axis=1)
     dev_values = dev_values[keep]
     signals = signals[keep]

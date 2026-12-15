@@ -323,7 +323,7 @@ class MainWindow(QMainWindow):
 
     def _on_interactive_changed(self, payload: InteractiveChangedPayload) -> None:
         if payload.phase == "updated":
-            if payload.kind == "twotone":
+            if payload.kind != "selection":
                 self._refresh_stage_bar()
             return
         if payload.phase == "closed" and payload.context_id == self._editor_context_id:
@@ -576,7 +576,17 @@ class MainWindow(QMainWindow):
             return
         entry = self._ctrl.state.spectrums[name]
         status = self._ctrl.interactive.page_status(name)
-        self._stage_bar.set_status("align", "done" if entry.aligned else "open")
+        align = self._ctrl.interactive.page_status(name, page="align")
+        self._stage_bar.set_status(
+            "align",
+            stage_status(
+                done=entry.aligned,
+                locked=False,
+                computing=False,
+                unpublished=align.unpublished_reason is not None,
+            ),
+            reason=align.unpublished_reason,
+        )
         self._stage_bar.set_status(
             "sample",
             stage_status(
@@ -835,11 +845,15 @@ class MainWindow(QMainWindow):
         )
 
     def _present_drain_timeout(self) -> None:
+        seconds = self._close_timeout_ms / 1000
         self._dialogs.destructive_confirm(
             self,
             DestructiveConfirmation(
                 title="背景工作仍在執行",
-                message="再等一下會繼續等待。強制關閉會捨棄尚未交付的採點、預覽和搜尋結果。",
+                message=(
+                    f"背景計算還沒完成，要再等 {seconds:g} 秒嗎？\n"
+                    "強制關閉會立刻結束程式，還沒算完的結果會丟掉。"
+                ),
                 action_text="強制關閉",
                 cancel_text="再等一下",
             ),

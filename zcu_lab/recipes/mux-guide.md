@@ -60,7 +60,7 @@ group order. Neither accepts a per-tone point count. `n` sets
 `df.n` in onetone or `expts` in twotone.
 `flux_n` sets `flux.n` globally or `flux_expts` locally.
 Range editors derive the core SweepCfg step and expts. Counts must be positive;
-a one-point scan requires equal bounds. Picking needs at least five completed
+a one-point scan requires equal bounds. Picking needs at least two completed
 DC points and two distinct frequency values.
 
 `target` overrides this Reset's mux alias. `reuse_tab_id` resets an idle

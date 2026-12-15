@@ -129,6 +129,28 @@ def test_live_filter_survives_republication_and_new_spectra_start_selected(
     np.testing.assert_array_equal(ctrl.selected_pointcloud()[0], [0.5])
 
 
+def test_removing_spectrum_without_filter_region_keeps_undo(cross_controller):
+    ctrl = cross_controller
+    ctrl.state.put_spectrum(
+        replace(
+            ctrl.state.get_spectrum("b"),
+            name="unsampled",
+            points={"dev_values": np.empty(0), "freqs": np.empty(0)},
+            points_completed=False,
+            region_mask=None,
+        )
+    )
+    context = ctrl.interactive.begin_cross_selection()
+    context.plugin.erase_all.execute(context.session, None)
+    assert ctrl.selected_pointcloud()[0].size == 0
+
+    ctrl.remove_spectrum("unsampled")
+
+    assert context.session.can_undo()
+    context.session.undo()
+    assert ctrl.selected_pointcloud()[0].size == 4
+
+
 def test_removal_forgets_the_region_and_undo_before_same_name_reload(
     cross_controller,
 ):
@@ -242,7 +264,11 @@ def test_reopening_or_changing_distance_filters_from_published_regions(
     draft.plugin.stroke.execute(
         draft.session, BrushStroke((BrushPoint(0.0, 4.0),), 0.0, "erase")
     )
+    ctrl.state.set_fit_result((5.0, 1.0, 0.5))
+    version = ctrl.state.version.get(SELECTION_VERSION_KEY)
     draft.plugin.set_min_distance.execute(draft.session, 0.1)
+    assert ctrl.state.version.get(SELECTION_VERSION_KEY) == version + 1
+    assert ctrl.state.fit_stale_reasons
     first = ctrl.selected_pointcloud()
     region = ctrl.state.get_spectrum("a").region_mask
     assert region is not None and not region[0, 0]

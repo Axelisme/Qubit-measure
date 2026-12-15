@@ -87,7 +87,8 @@ def _submit_blocker(runner: BackgroundRunner, release: Event) -> None:
 def close_host(
     qapp: QApplication, request: pytest.FixtureRequest, twotone_controller: Controller
 ) -> Iterator[tuple[MainWindow, BackgroundRunner, Event]]:
-    with _shown_window(qapp, twotone_controller, getattr(request, "param", 1000)) as (
+    # The queued callback releases the worker; this deadline only guards hangs.
+    with _shown_window(qapp, twotone_controller, getattr(request, "param", 30_000)) as (
         window,
         runner,
     ):

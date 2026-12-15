@@ -121,6 +121,33 @@ def test_visible_pointer_drag_pushes_close_lines_apart(widget, tmp_path: Path) -
     ui.screenshot(evidence / "j2-drag-swapped.png")
 
 
+@pytest.mark.parametrize("conjugate", [False, True])
+def test_only_moved_lines_clear_rejected_input(widget, conjugate, tmp_path):
+    widget.resize(1100, 700)
+    widget.show()
+    driver = ComponentDriver(widget)
+    half, integer = ("fluxdep.picker.half", "fluxdep.picker.integer")
+    normal_help = driver.observe(object_name=half).tooltip
+    if conjugate:
+        driver.click("Conjugate Line")
+
+    driver.enter_text(object_name=half, value="invalid")
+    rejected_help = driver.observe(object_name=half).tooltip
+    assert "Enter a number" in rejected_help
+    driver.enter_text(object_name=integer, value="3")
+
+    assert driver.text_input(object_name=integer).text == "3"
+    if conjugate:
+        assert driver.text_input(object_name=half).text == "1"
+        assert driver.observe(object_name=half).tooltip == normal_help
+    else:
+        assert driver.text_input(object_name=half).text == "invalid"
+        assert driver.observe(object_name=half).tooltip == rejected_help
+        assert driver.observe(object_name="fluxdep.picker.status").text == rejected_help
+    evidence = Path(os.environ.get("FLUX_PICK_EVIDENCE", str(tmp_path)))
+    driver.screenshot(evidence / f"j2-rejected-after-edit-{conjugate}.png")
+
+
 @pytest.mark.parametrize("previously_rejected", [False, True])
 def test_equivalent_numeric_input_preserves_undo(
     widget, previously_rejected: bool

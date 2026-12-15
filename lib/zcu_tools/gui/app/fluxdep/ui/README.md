@@ -93,8 +93,12 @@ J3 和 J6 預覽共用 app 的互動 runner。替換 editor 先解除 Session �
 
 **規則。** 當前分頁的預覽只補它缺的段。每個來源頁只畫該來源合併前的候選點，不用等合併。該來源的新檢定數回來前停用 NFA 和門檻欄，避免拿舊檢定數換算。
 
-**發布。** 每次會改點的提交另送一個完整偵測工作。它使用提交的參數及選區，經 app runner 執行。owner loop 收到最新結果才發布，不在主執行緒重算。等待期間 Sample 顯示 computing，階段按鈕、譜選單和兩個 Export 停用。最新工作失敗時 Sample 顯示 unpublished，tooltip 列出原因。原有採點、選區遮罩和 fit 保持原樣。
+每次會改點的提交另送一個完整偵測工作。它使用提交的參數及選區，經 app runner 執行。owner loop 收到最新結果才發布，不在主執行緒重算。等待期間 Sample 顯示 computing，階段按鈕、譜選單、Search 和兩個 Export 停用。最新工作失敗時 Sample 顯示 unpublished，tooltip 列出原因。原有採點、選區遮罩和 fit 保持原樣。
 
 **例子。** 在 Source 2 改斜率上限後，當前頁只等新 S 和候選點。完整偵測一結束就發布，無須進 Display。離開 J3 再回來只重新顯示預覽，不重新發布。
 
-分段偵測的設計見[逐 trace 白化與分段快取](../../../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#哪些結果該隨頁面計算)。
+**邊界。** Fluxdep GUI 的長期規則。來源頁可以先顯示預覽，下游仍只讀完整偵測發布的結果。只改筆刷寬度或模式不重算點。
+
+**否決的選項。** 同步計算會在編輯時卡住畫面。
+
+**依據。** 分段重算與來源頁畫法由使用者 2026-12-13 裁定。見[逐 trace 白化與分段快取](../../../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#哪些結果該隨頁面計算)。背景發布與等待期間的操作限制由使用者 2026-12-14 裁定，取代同日較早「Finish 保持同步」的裁定。原始討論未入庫。

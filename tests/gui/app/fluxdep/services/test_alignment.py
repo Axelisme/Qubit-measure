@@ -87,3 +87,16 @@ def test_set_points_sorts_native_points(spectrum_hdf5):
     np.testing.assert_allclose(pts["dev_values"], [-1.0, 2.0, 3.0])
     np.testing.assert_allclose(pts["freqs"], [5.1, 5.2, 5.3])
     assert st.spectrums[name].points_completed is True
+
+
+@pytest.mark.parametrize(("devs", "freqs"), [([1.0], [4.0, 5.0]), ([1.0, 2.0], [4.0])])
+def test_set_points_rejects_unpaired_coordinates(spectrum_hdf5, devs, freqs):
+    state, name = _loaded(spectrum_hdf5)
+    before = state.get_spectrum(name)
+
+    with pytest.raises(ValueError, match="same length"):
+        PointsService(state).set_points(
+            name, np.array(devs), np.array(freqs), synthetic_pick_state(state, name)
+        )
+
+    assert state.get_spectrum(name) is before

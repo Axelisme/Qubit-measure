@@ -176,11 +176,14 @@ class ActiveInteractiveContext:
         )
 
 
+_Page = Literal["align", "sample", "filter"]
+
+
 @dataclass(frozen=True, slots=True)
 class PageStatus:
-    """J3 publication status for one spectrum.
+    """Publication status of an interactive stage.
 
-    computing means the newest point calculation has not settled.
+    computing means the newest TwoTone point calculation has not settled.
     unpublished_reason is the last failed attempt's message, or None.
     """
 
@@ -267,6 +270,7 @@ class FluxDepInteractiveOwner:
         self._publish_points = ports.publish_points
         self._publish_page_state = ports.publish_page_state
         self._twotone_jobs: dict[str, _TwoToneJob] = {}
+        self._publication_failures: dict[tuple[_Page, str | None], str] = {}
         self._cross_selection_inputs = ports.cross_selection_inputs
         self._publish_selection = ports.publish_selection
         self._contexts: dict[tuple[str, InteractiveKind], ActiveInteractiveContext] = {}
@@ -364,7 +368,7 @@ class FluxDepInteractiveOwner:
         ):
             raise FailedPreconditionError("owner changed during context retirement")
 
-    def _install_context(self, context: InteractiveContext) -> None:
+    def _install_context(self, context: InteractiveContext) -> ActiveInteractiveContext:
         active = ActiveInteractiveContext(self._next_context_id, context)
         self._next_context_id += 1
         if isinstance(context, CrossSelectionContext):
@@ -405,14 +409,37 @@ class FluxDepInteractiveOwner:
             ]
         self._context_subscriptions[active.context_id] = tuple(subscriptions)
         self._emit_interactive(active, "opened")
+        return active
 
-    def _publish_line(self, name: str, snapshot: FluxPickState) -> None:
+    def _publish_sync(
+        self, page: _Page, name: str | None, publish: Callable[[], object]
+    ) -> bool:
+        """Log a failed write and report whether the stage's status changed."""
+        key = (page, name)
+        previous = self._publication_failures.get(key)
+        try:
+            publish()
+        except Exception as exc:
+            logger.exception("%s publication failed for %s", page, name)
+            reason = str(exc) or type(exc).__name__
+            self._publication_failures[key] = reason
+            return reason != previous
+        return self._publication_failures.pop(key, None) is not None
+
+    def _publish_line(self, name: str, snapshot: FluxPickState) -> bool:
         entry = self._state.get_spectrum(name)
         if not entry.aligned or (snapshot.flux_half, snapshot.flux_int) != (
             entry.flux_half,
             entry.flux_int,
         ):
-            self._publish_alignment(entry.name, snapshot.flux_half, snapshot.flux_int)
+            return self._publish_sync(
+                "align",
+                name,
+                lambda: self._publish_alignment(
+                    name, snapshot.flux_half, snapshot.flux_int
+                ),
+            )
+        return False
 
     def _sync_published_lines(self, event: SpectrumChangedPayload) -> None:
         if event.name in self._selecting_line_source:
@@ -466,13 +493,15 @@ class FluxDepInteractiveOwner:
     def _on_spectrum_removed(self, event: SpectrumRemovedPayload) -> None:
         self._twotone_inputs.pop(event.name, None)
         self._selection_backgrounds.pop(event.name, None)
+        for page in ("align", "sample"):
+            self._publication_failures.pop((page, event.name), None)
         for kind in ("line", "onetone", "twotone"):
             self._retire_spectrum_context(event.name, kind)
         self._forget_selection_region(event.name)
 
     def _forget_selection_region(self, name: str) -> None:
         context = self.current_cross_selection()
-        if context is None:
+        if context is None or name not in context.session.snapshot().regions:
             return
 
         def drop_name(state: CrossSelectionState) -> CrossSelectionState:
@@ -532,9 +561,13 @@ class FluxDepInteractiveOwner:
         if self._background is not None:
             plugin.bind_background(self._background)
         context = LinePickContext(name, plugin, plugin.open(self._owner))
-        self._install_context(context)
-        if not entry.aligned and self.current_line_pick(name) is context:
-            self._publish_line(name, context.session.snapshot())
+        active = self._install_context(context)
+        if (
+            not entry.aligned
+            and self.current_line_pick(name) is context
+            and self._publish_line(name, context.session.snapshot())
+        ):
+            self._updated(active)
         return context
 
     def current_line_pick(self, name: str | None = None) -> LinePickContext | None:
@@ -566,22 +599,25 @@ class FluxDepInteractiveOwner:
             raise FailedPreconditionError(f"No available Align session for {name!r}")
         if source == entry.alignment_source:
             return
+        # Publish directly so the caller receives source selection errors.
         if source is None:
             self._publish_alignment(name, entry.flux_half, entry.flux_int)
-            return
-
-        # Publish directly, not from Session's exception-isolating subscriber.
-        self._selecting_line_source.add(name)
-        try:
-            self._link_alignment(name, source)
-            if self.current_line_pick(name) is context:
-                published = self._state.get_spectrum(name)
-                lines = (published.flux_half, published.flux_int)
-                snapshot = context.session.snapshot()
-                if lines != (snapshot.flux_half, snapshot.flux_int):
-                    context.plugin.actions.set_lines.execute(context.session, lines)
-        finally:
-            self._selecting_line_source.remove(name)
+        else:
+            self._selecting_line_source.add(name)
+            try:
+                self._link_alignment(name, source)
+                if self.current_line_pick(name) is context:
+                    published = self._state.get_spectrum(name)
+                    lines = (published.flux_half, published.flux_int)
+                    snapshot = context.session.snapshot()
+                    if lines != (snapshot.flux_half, snapshot.flux_int):
+                        context.plugin.actions.set_lines.execute(context.session, lines)
+            finally:
+                self._selecting_line_source.remove(name)
+        if self._publication_failures.pop(("align", name), None) is not None:
+            active = self._contexts.get((name, "line"))
+            if active is not None and active.context is context:
+                self._updated(active)
 
     def begin_sample_pick(self, name: str) -> OneTonePickContext | TwoTonePickContext:
         """Open/reuse sampling for the named spectrum, using its published type.
@@ -629,9 +665,13 @@ class FluxDepInteractiveOwner:
         )
         plugin = OneTonePickPlugin(inputs, page_state=entry.onetone_state)
         context = OneTonePickContext(name, plugin, plugin.open(self._owner))
-        self._install_context(context)
-        if not entry.points_completed and self.current_onetone_pick(name) is context:
-            self._publish_onetone(context)
+        active = self._install_context(context)
+        if (
+            not entry.points_completed
+            and self.current_onetone_pick(name) is context
+            and self._publish_onetone(context)
+        ):
+            self._updated(active)
         return context
 
     def current_onetone_pick(
@@ -648,11 +688,16 @@ class FluxDepInteractiveOwner:
             else None
         )
 
-    def _publish_onetone(self, context: OneTonePickContext) -> None:
+    def _publish_onetone(self, context: OneTonePickContext) -> bool:
         snapshot = context.session.snapshot()
         result = analyze_onetone_pick(context.plugin.inputs, snapshot)
-        self._publish_points(
-            context.spectrum_name, result.dev_values, result.freqs, snapshot
+        name = context.spectrum_name
+        return self._publish_sync(
+            "sample",
+            name,
+            lambda: self._publish_points(
+                name, result.dev_values, result.freqs, snapshot
+            ),
         )
 
     def begin_twotone_pick(self, name: str) -> TwoTonePickContext:
@@ -711,11 +756,22 @@ class FluxDepInteractiveOwner:
             else None
         )
 
-    def page_status(self, name: str) -> PageStatus:
-        """Read J3 status by literal spectrum name on the owner loop; absent is idle."""
+    def page_status(self, name: str | None, *, page: _Page = "sample") -> PageStatus:
+        """Read Align or Sample status for a named spectrum, or global Filter status.
+
+        Pass None for Filter. A page with no failed write or current TwoTone job
+        is idle. Read on the owner loop.
+        """
         self._require_owner()
-        job = self._twotone_jobs.get(name)
-        return job.status if job is not None else PageStatus()
+        if page == "filter":
+            name = None
+        if page == "sample" and name is not None:
+            job = self._twotone_jobs.get(name)
+            if job is not None:
+                return job.status
+        return PageStatus(
+            unpublished_reason=self._publication_failures.get((page, name))
+        )
 
     def computing(self) -> bool:
         """Report whether any spectrum awaits its latest J3 calculation."""
@@ -861,8 +917,19 @@ class FluxDepInteractiveOwner:
                 for name, entry in self._state.spectrums.items()
                 if entry.point_count and entry.region_mask is None
             }
-            if missing:
-                self._publish_selection(missing, self._state.selection.min_distance)
+            active = self._selection_context
+            if (
+                missing
+                and active is not None
+                and self._publish_sync(
+                    "filter",
+                    None,
+                    lambda: self._publish_selection(
+                        missing, self._state.selection.min_distance
+                    ),
+                )
+            ):
+                self._updated(active)
         return current
 
     def _read_selection_display(self) -> CrossSelectionInputs:
@@ -915,7 +982,11 @@ class FluxDepInteractiveOwner:
             if published is None or not np.array_equal(published, region):
                 regions[name] = region
         if regions or state.min_distance != self._state.selection.min_distance:
-            self._publish_selection(regions, state.min_distance)
+            self._publish_sync(
+                "filter",
+                None,
+                lambda: self._publish_selection(regions, state.min_distance),
+            )
 
     def _retire_spectrum_context(self, name: str, kind: InteractiveKind) -> None:
         if kind == "twotone":
@@ -953,6 +1024,7 @@ class FluxDepInteractiveOwner:
                 self._retire(active)
         finally:
             self._twotone_inputs.clear()
+            self._publication_failures.clear()
             for unsubscribe in self._subscriptions:
                 unsubscribe()
             self._subscriptions = ()

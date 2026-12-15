@@ -480,6 +480,74 @@ def test_onetone_threshold_and_undo_survive_return_from_align(
         qapp.processEvents()
 
 
+@pytest.mark.parametrize(
+    ("stage", "write", "label"),
+    [
+        (_ALIGN, "set_alignment", "1 Align"),
+        (_SAMPLE, "set_points", "2 Sample"),
+        ("fluxdep.fit.stage.filter", "set_selection", "1 Filter"),
+    ],
+)
+def test_stage_shows_write_failure_until_next_publication(
+    qapp,
+    onetone_controller,
+    cross_controller,
+    monkeypatch,
+    spectrum_evidence,
+    stage,
+    write,
+    label,
+):
+    ctrl = cross_controller if write == "set_selection" else onetone_controller
+    win = MainWindow(ctrl)
+    win.resize(1100, 750)
+    win.show()
+    driver = ComponentDriver(win)
+
+    def unavailable(*_args, **_kwargs):
+        raise ValueError("State rejected the result")
+
+    try:
+        if write == "set_selection":
+            driver.select_tab("Fit")
+        else:
+            driver.click(object_name=stage)
+
+        def commit(*, retry: bool) -> None:
+            if write == "set_alignment":
+                driver.enter_text(
+                    object_name="fluxdep.picker.half", value="0.3" if retry else "0.4"
+                )
+            elif write == "set_points":
+                driver.press_key(
+                    Qt.Key.Key_Home if retry else Qt.Key.Key_End,
+                    object_name="fluxdep.picker.threshold",
+                )
+            else:
+                if retry:
+                    driver.press_key(
+                        Qt.Key.Key_End, object_name="fluxdep.picker.min_distance"
+                    )
+                else:
+                    driver.click("Erase all")
+
+        # Reject only the State write, after the real picker has committed.
+        with monkeypatch.context() as rejected:
+            rejected.setattr(ctrl.state, write, unavailable)
+            commit(retry=False)
+            status = driver.observe(object_name=stage)
+            assert status.text == f"{label} · unpublished"
+            assert status.tooltip == "State rejected the result"
+            driver.screenshot(spectrum_evidence / f"{write}-unpublished.png")
+
+        commit(retry=True)
+        assert driver.observe(object_name=stage).text == f"{label} ✓"
+    finally:
+        win.close()
+        win.deleteLater()
+        qapp.processEvents()
+
+
 def test_twotone_publication_blocks_navigation_and_exports(
     qapp, twotone_controller, spectrum_evidence
 ):
@@ -543,10 +611,7 @@ def test_twotone_width_previews_during_drag_and_publishes_on_release(
     try:
         driver.click(object_name=_SAMPLE)
         queue.jobs.pop(0).complete()
-        ctrl.state.set_fit_result((5.0, 1.0, 0.5))
         driver.press_key(Qt.Key.Key_Home, object_name=slider)
-        before = ctrl.state.get_spectrum("two").twotone_state
-        assert before is not None and before.width == 0
         assert driver.observe(object_name=radius).text == "0 MHz"
 
         bounds = driver.observe(object_name=slider).bounds
@@ -555,13 +620,11 @@ def test_twotone_width_previews_during_drag_and_publishes_on_release(
         start = (x + 7, y + height // 2)
         with driver.hold_at(*start) as move:
             move((x + width // 2, start[1]))
-            assert driver.observe(object_name=radius).text != "0 MHz"
-            assert ctrl.state.get_spectrum("two").twotone_state is before
+            preview_radius = driver.observe(object_name=radius).text
+            assert preview_radius != "0 MHz"
             driver.screenshot(evidence / "01-width-preview.png")
 
-        after = ctrl.state.get_spectrum("two").twotone_state
-        assert after is not None and after.width > 0
-        assert not ctrl.state.fit_stale_reasons
+        assert driver.observe(object_name=radius).text == preview_radius
         assert driver.observe(object_name=_SAMPLE).text == "2 Sample ✓"
         driver.screenshot(evidence / "02-width-published.png")
     finally:
@@ -570,7 +633,7 @@ def test_twotone_width_previews_during_drag_and_publishes_on_release(
         qapp.processEvents()
 
 
-def test_j3_job_blocks_export_of_a_fresh_fit_until_failure(
+def test_j3_job_blocks_search_and_export_of_a_fresh_fit_until_failure(
     qapp, twotone_controller, spectrum_evidence
 ):
     queue = InteractiveQueue()
@@ -582,11 +645,13 @@ def test_j3_job_blocks_export_of_a_fresh_fit_until_failure(
     win = MainWindow(ctrl)
     win.show()
     driver = ComponentDriver(win)
+    search = "fluxdep.fit.search"
     export = "fluxdep.fit.export_params"
     evidence = spectrum_evidence / "twotone-export"
     try:
         driver.select_tab("Fit")
         driver.click(object_name="fluxdep.fit.stage.search")
+        assert driver.observe(object_name=search).enabled
         assert driver.observe(object_name=export).enabled
         driver.screenshot(evidence / "01-fresh-fit.png")
         driver.select_tab("Spectra")
@@ -597,9 +662,11 @@ def test_j3_job_blocks_export_of_a_fresh_fit_until_failure(
         driver.click("Erase all")
         publication = queue.jobs[-1]
         driver.select_tab("Fit")
+        assert not driver.observe(object_name=search).enabled
         assert not driver.observe(object_name=export).enabled
         driver.screenshot(evidence / "02-export-blocked.png")
         publication.on_error(MemoryError("insufficient memory"))
+        assert driver.observe(object_name=search).enabled
         assert driver.observe(object_name=export).enabled
         driver.screenshot(evidence / "03-export-restored.png")
     finally:

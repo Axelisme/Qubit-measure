@@ -300,15 +300,21 @@ class AnalyzePanelWidget(QWidget):
         has_result = state.fit.has_result
         filter_locked = state.has_unaligned_points
         search_locked = filter_locked or not filtered
+        filter_reason = self._ctrl.interactive.page_status(
+            None, page="filter"
+        ).unpublished_reason
         filter_status = stage_status(
-            done=filtered, locked=filter_locked, computing=False, unpublished=False
+            done=filtered,
+            locked=filter_locked,
+            computing=False,
+            unpublished=filter_reason is not None,
         )
         search_status = stage_status(
             done=has_result, locked=search_locked, computing=False, unpublished=False
         )
         show_status = "locked" if search_locked or not has_result else "open"
         self._stages.setEnabled(not self._ctrl.interactive.computing())
-        self._stages.set_status("filter", filter_status)
+        self._stages.set_status("filter", filter_status, reason=filter_reason)
         self._stages.set_status("search", search_status)
         self._stages.set_status("show", show_status)
         self._stages.set_current(self._tab)
@@ -547,6 +553,7 @@ class AnalyzePanelWidget(QWidget):
     def _on_interactive_changed(self, payload: InteractiveChangedPayload) -> None:
         if payload.kind == "twotone":
             self._refresh_search()
+        if payload.kind in ("twotone", "selection"):
             self._refresh_stages()
 
     def _on_upstream_changed(self, payload: object) -> None:
@@ -691,10 +698,14 @@ class AnalyzePanelWidget(QWidget):
         self._refresh_search_button()
 
     def _refresh_search_button(self) -> None:
-        """Enable Search unless a search is pending or a needed frequency is blank."""
+        """Allow starting a search once points and required frequencies are ready."""
         activity = self._ctrl.search.current
         pending = activity is not None and activity.status == "pending"
-        self._search_btn.setEnabled(not pending and not self._needs_frequency)
+        self._search_btn.setEnabled(
+            not pending
+            and not self._needs_frequency
+            and not self._ctrl.interactive.computing()
+        )
 
     def _refresh_cancel_button(self) -> None:
         """Enable Cancel during a pending search, regardless of stage locks."""
