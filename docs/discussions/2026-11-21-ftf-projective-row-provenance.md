@@ -31,4 +31,4 @@ FTF acquire 若保留跨輪對照，狀態會隨輪次及 history 成長，仍�
 
 在不同 preparation 的不同組合 ID 撞到，還須整批其餘輸入逐位相同，才可能讓 Engine 少計一次。這可能影響選路，不會改當時用來驗 density 的精度預算。按均勻雜湊估計，一百萬個組合至少撞一對的機率上界約 `5×10⁻⁸`，不是用量少計的機率。當時留下三個重查條件：實際發現跨 preparation 碰撞、Engine 以點 ID 識別結果或快取而讓碰撞不只影響計數、單份 routing history 的不同組合數接近 `2³¹` 而須重估風險。
 
-[ADR-0078〈黑盒邊界〉](../adr/0078-evolution-module-boundary.md)仍把用量與選路交給 Engine；[共用 debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)說明 manifest 及發布。原始代裁工作檔未入庫。
+[ADR-0078〈演化工具的公開邊界〉](../adr/0078-evolution-module-boundary.md)記 Engine 如何回傳現行用量與選路摘要，不是舊 content digest 規格；[共用 debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)說明 manifest 及發布。原始代裁工作檔未入庫。

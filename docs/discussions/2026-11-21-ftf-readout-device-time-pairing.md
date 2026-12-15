@@ -5,7 +5,7 @@ superseded_by: null
 related:
   - ../adr/0078-evolution-module-boundary.md
   - ../adr/0083-program-macros-and-timelines.md
-  - ../../lib/zcu_tools/experiment/README.md
+  - ../../lib/zcu_tools/simulators/README.md#shared-readout-planning
   - ../../lib/zcu_tools/simulate/adc/README.md
   - ../../lib/zcu_tools/simulators/ftf/environment/README.md
   - 2026-11-21-ftf-legal-readout-timing.md
@@ -74,6 +74,6 @@ Planner 與 ADC solver 對同一 receiver delay 使用了兩種描述。ADC solv
 
 2026-11-21，使用者選擇整窗用一個 owner state，並授權 designer 處理同一套換算機制的細節，要求計算正確且可維護。使用者認為跨事件殘場是模型誤差，但不確定只記殘留光子等做法能否低成本補上。當時沒有 active reset；使用者認為去程延遲不影響這類操作，ADC 延遲也不改裝置端投影時刻。
 
-換算 owner 遵循 [ADR-0078](../adr/0078-evolution-module-boundary.md)；ADC 獨立 timeline 遵循 [ADR-0083](../adr/0083-program-macros-and-timelines.md)；receiver delay 與 ADC sample 語意查 [ADC 的 `Receiver.time_of_flight_ns`](../../lib/zcu_tools/simulate/adc/README.md)。Block 配對與模組 owner 記載於[Shared readout planning 的逐窗配對與早窗安置](../../lib/zcu_tools/simulators/README.md#shared-readout-planning)；已知近似與數值條件記載於[FTF environment README](../../lib/zcu_tools/simulators/ftf/environment/README.md)。
+[ADR-0078〈FTF 讀出窗依裝置時間配對〉](../adr/0078-evolution-module-boundary.md)區別使用者的配對裁定和未覆核的代裁。[ADR-0083〈Timeline 只存結尾，與 reference 分開〉](../adr/0083-program-macros-and-timelines.md)說明 ADC 時軸。Receiver delay 與 ADC sample 語意查 [ADC 的 `Receiver.time_of_flight_ns`](../../lib/zcu_tools/simulate/adc/README.md)。Block 配對與模組 owner 記載於[Shared readout planning 的逐窗配對與早窗安置](../../lib/zcu_tools/simulators/README.md#shared-readout-planning)；已知近似與數值條件記載於[FTF environment README](../../lib/zcu_tools/simulators/ftf/environment/README.md)。
 
 原始討論和離線收據未入庫。幾何、估算、比較數字與限制見本文及連結的模組文件。

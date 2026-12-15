@@ -40,7 +40,7 @@ Program 按輪明示 `require_raw`，另定 optional `CancellableRawShots.materi
 
 SoC 先驗證並 detach compact result，再抽與驗 raw、建立 transport buffers，然後做最後一次 Stop 查詢。通過才入帳、發布、前移 index。Binding 保留 snapshot／execute／pacing 的計時窗，raw 驗證與抽樣不計入 physical clock credit。若在最後查詢前或當下觀察到 Stop，或先遇到 `Cancelled`、raw 錯誤，就保留上一完成輪，不交出當輪。Program 取得獨立可寫副本，不共用 SoC buffer，也不重抽。
 
-QICK `start_readout()` 同樣明示需要 transport raw，成功才可 poll。QICK 簽名、ADC/channel 次序和 poll 格式不改。直接 `run_round()` 與 statistics-only 路徑仍 compact；完成輪的 getter（含 round hook 內）照舊 lazy。把 query 留在 adapter/source 會污染晚取 raw；一律 eager 則破壞 statistics-only 捷徑。拆成即時與延遲兩種 source，又要重複管理身分與輸入壽命。Raw telemetry 仍只計一次，含 acquire 內失敗的 materialize，不計下游 shot processing；成功的 deferred getter 可按原 acquire identity 補充紀錄。見 [simulation acquisition](../../lib/zcu_tools/program/v2/simulation/README.md)與[共用 acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)。ADC 內的查詢位置見 [Integrated raw shots](../../lib/zcu_tools/simulate/adc/README.md#integrated-raw-shots)。
+QICK `start_readout()` 同樣明示需要 transport raw，成功才可 poll。QICK 簽名、ADC/channel 次序和 poll 格式不改。直接 `run_round()` 與 statistics-only 路徑仍 compact；完成輪的 getter（含 round hook 內）照舊 lazy。把 query 留在 adapter/source 會污染晚取 raw；一律 eager 則破壞 statistics-only 捷徑。拆成即時與延遲兩種 source，又要重複管理身分與輸入壽命。Raw telemetry 仍只計一次，含 acquire 內失敗的 materialize，不計下游 shot processing；成功的 deferred getter 可按原 acquire identity 補充紀錄。見 [simulation 介面如何提交 transport raw 與 poll](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)與[共用 acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)。ADC 內的查詢位置見 [Integrated raw shots](../../lib/zcu_tools/simulate/adc/README.md#integrated-raw-shots)。
 
 ## 沒有擴大的契約
 

@@ -28,13 +28,13 @@ basis:
 
 舊 tProc ADC 解碼以窗內的 pulse carrier 作 DDS word 的物理參考，但窗起點的 ADC config 在沒有 carrier 時也已生效。當時採用的區分是看來源，不看 static 或 tProc 指令種類。具名 config、保留來源的 WMEM／`r_wave` 修改及 sweep 沿用語意頻率；無來源字傳 DDS 同餘類與 `f_dds`，ADC 將 `f_demod − f_ref` 折入 `[−f_dds/2,f_dds/2)`。Single、Six 等消費端對明示 image 比絕對距離，對 raw 類比 `min_m |f_phys − (f + m·f_dds)|`。合成 ADC6 例因此選到 Q4；當時把平手視為契約外，不任選 cavity。
 
-若不分來源全域取模，具名 MG12 ADC3 的 7079.6527 MHz 與 7189.9614 MHz 參考相差 −110.31 MHz，已超過 PFB 的 `f_dds/2`（19.2 MHz）。當時比較的 5520／5520 個具名 IQ 分量因而改變。單將 6000 MHz 換成 folded 1084.8 MHz、仍用絕對時間解調，在另一次對照也使 36 個複數樣點轉了 257.14°，72／72 個 I/Q 分量不等，旋轉隨 trigger tick 變。兩項是當時固定對照，不是硬體量測；原收據無法核對各自的執行 commit。相位仍採 [ADC 的絕對 shot-time 原點](../../lib/zcu_tools/simulate/adc/README.md)，硬體 phase epoch、reset 或 trigger 到首樣點相位沒有 RTL 或實測證據，因此沒有模擬。時基範圍見 [ADR-0084](../adr/0084-simulation-integer-time-base.md)。
+若不分來源全域取模，具名 MG12 ADC3 的 7079.6527 MHz 與 7189.9614 MHz 參考相差 −110.31 MHz，已超過 PFB 的 `f_dds/2`（19.2 MHz）。當時比較的 5520／5520 個具名 IQ 分量因而改變。單將 6000 MHz 換成 folded 1084.8 MHz、仍用絕對時間解調，在另一次對照也使 36 個複數樣點轉了 257.14°，72／72 個 I/Q 分量不等，旋轉隨 trigger tick 變。兩項是當時固定對照，不是硬體量測；原收據無法核對各自的執行 commit。相位仍採 [ADC 的絕對 shot-time 原點](../../lib/zcu_tools/simulate/adc/README.md)，硬體 phase epoch、reset 或 trigger 到首樣點相位沒有 RTL 或實測證據，因此沒有模擬。時基與具名來源見 [ADR-0084〈取捨與範圍〉](../adr/0084-simulation-integer-time-base.md)。
 
 使用者最初不採編譯時拒絕，因為擔心非等距 one-tone table sweep 會失去具名來源。這個理由後來由同日回歸測試排除，見上列接替紀錄。
 
 ## 怎麼避免假接線與漏訊號
 
-舊 routes 把 generator × receiver 的笛卡兒積當接線。預設只有 gen0 到 ADC0、gen7 到 PFB ADC2／3，gen2／3 是 charge DAC。採 `SimulationSoc` 的 `drive_generators` 明示純 drive DAC，不替它們建假的 ADC route，也不放行所有板卡範圍內未宣告的 DAC，因為會改其他模擬器的 admission，且不知未宣告 DAC 有沒有物理路徑。板卡範圍與逐窗 route 檢查保留，見 [Program v2 的 routes 與 drive admission 欄位](../../lib/zcu_tools/program/v2/README.md)。整份 `TimelineTemplate` 都沒有讀出 pulse 時可建 receiver-only event；只有部分點沒 pulse 時仍拒絕。
+舊 routes 把 generator × receiver 的笛卡兒積當接線。預設只有 gen0 到 ADC0、gen7 到 PFB ADC2／3，gen2／3 是 charge DAC。採 `SimulationSoc` 的 `drive_generators` 明示純 drive DAC，不替它們建假的 ADC route，也不放行所有板卡範圍內未宣告的 DAC，因為會改其他模擬器的 admission，且不知未宣告 DAC 有沒有物理路徑。板卡範圍與逐窗 route 檢查保留，見 [Program v2 的 routes 與 drive admission 欄位](../../lib/zcu_tools/program/v2/README.md#呼叫端-yaml-編譯設定)。整份 `TimelineTemplate` 都沒有讀出 pulse 時可建 receiver-only event；只有部分點沒 pulse 時仍拒絕。
 
 當時 `Outputs._routes` 按發射時間從窗內選 generator。第一層修正按「下一 block 起點 + receiver flight time」決定前窗是否結束；較晚 pulse 在前窗內抵達時一起相干相加，同 ADC trigger 仍不得重疊。這還不會替較早發射、仍在途的 pulse 重新配對，於是另在規劃檢查：若到達區間與窗重疊卻不是 event 成員，就報 ADC、window、generator 和發射時間。使用者要求合法但不合理的參數不報錯；這條擋的是尚未能算對的訊號。
 

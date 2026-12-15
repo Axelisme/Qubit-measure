@@ -25,4 +25,4 @@ basis:
 
 2026-11-20，designer 在授權下決定各層報自己看得到的量。FTF 知道設定的 cavity drive gain；pulse 與 ringdown 疊加時沒有唯一單一 pulse 的上限，所以固定 gain 比例與觀察到的腔場歷程，取各受影響 segment 最嚴格的共同縮放上限。一次 acquire 每組反轉只發一次 `UserWarning`，列出首個 point／segment、受影響總點與段數。跨輪或投影又遇到同一 segment 不重計。
 
-單獨呼叫 Engine 只知道 segment 的 Stark 位移，因此報 GHz 的 Stark 差值上限。色散模型不包含量測引起的躍遷或 MIST，超過上限只標示範圍，不修正輸出。現行 FTF 警告的欄位、計數與 gain 倍率見 [FTF cavity drives](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)，獨立 Engine 的差值解讀見 [Evolution 的 Stark 診斷介面](../../lib/zcu_tools/simulate/evolution/README.md)。原始工作紀錄未入庫。
+單獨呼叫 Engine 只知道 segment 的 Stark 位移，因此報 GHz 的 Stark 差值上限。色散模型不包含量測引起的躍遷或 MIST，超過上限只標示範圍，不修正輸出。現行 FTF 警告的欄位、計數與 gain 倍率見 [FTF cavity drives](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)，獨立 Engine 的差值解讀見 [Evolution 的 Stark 診斷介面](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)。原始工作紀錄未入庫。

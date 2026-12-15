@@ -18,7 +18,7 @@ basis:
 
 ## 問題
 
-在原表的完整 `mist/flux_dep` Run（比對版本與條件列在〈結果〉），光讀出經過 246.1 s，已超過整個 Run 的 3 分鐘目標。定位結果：
+在原表的完整 `mist/flux_dep` Run（比對版本與條件列在〈結果〉），光讀出經過 246.1 s。此估算仍用整個 Run 的 3 分鐘目標；[同日改用的核心耗時口徑](2026-11-21-simulator-core-time.md)不能用這張表回判。定位結果：
 
 - 既有的 `CavityAverageCache` 在 40,804 次查詢中零命中。key 含 pulse 振幅，而 probe 開始前的兩段 span 在不同 gain 下振幅不同，但這些 pulse 在 span 結束前都還沒作用。
 - 不比對這種 solver 讀不到的振幅時，二階矩、端點場與 `SegmentShift` 各有 20,200 次可重用。
@@ -46,7 +46,7 @@ ADC 公開的入口只有平均值，FTF 沒辦法在不複製 ADC 規則的情�
   - 遵循的部分：ADC 擁有、lossless key、64 MiB 上限、一次 composition 的壽命、FTF 不組 key、主分支選擇與 shaped 路徑不進 memo。
   - 放寬的部分：「末態場不進 memo」只放寬到 ADC 自己算出的各 state 端點場。
   - 理由：該裁決寫明的理由全部保留，ADR 也沒有寫排除端點場的獨立理由；而只重用二階矩達不到門檻。
-- 驗收要求重用前後的同 seed 輸出一致，依當時 ADR-0078〈先保證正確，再優化瓶頸〉辦理。
+- 驗收要求重用前後的同 seed 輸出一致。現行 ADR 已更新驗收與兩路容量，不是當時條文的快照。[ADC 的 flat span 數值契約](../../lib/zcu_tools/simulate/adc/README.md)仍可查精確鍵、拒收和滿額行為。
 
 ## 結果
 
