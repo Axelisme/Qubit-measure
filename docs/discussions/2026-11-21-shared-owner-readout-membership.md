@@ -6,7 +6,7 @@ related:
   - ../adr/0078-evolution-module-boundary.md
   - ../adr/0083-program-macros-and-timelines.md
   - 2026-11-21-ftf-readout-device-time-pairing.md
-  - ../../lib/zcu_tools/experiment/README.md
+  - ../../lib/zcu_tools/simulators/README.md#shared-readout-planning
   - ../../lib/zcu_tools/simulate/adc/README.md
   - ../../lib/zcu_tools/simulators/ftf/environment/README.md
 basis:
@@ -37,6 +37,6 @@ basis:
 
 ## 沒有量到什麼
 
-[裝置時間配對的近似對照](2026-11-21-ftf-readout-device-time-pairing.md)中，`rpi_length` 固定 pulse 聯集，只比整窗 owner state 和分段 state；`chain/t1` 比較 vacuum-start 與帶入前事件殘場。當時沒有單獨對照 column 63 的 `[63,62]` 和 `[63]`，也沒有依據說 block 62 的 I/Q 貢獻是零或很小。若後續要量，要先說明結果能回答哪一項物理取捨；結果也只回答固定 model、grid、state、phase 和 receiver 校準下的差，不是對硬體的誤差或無門檻的通過判定。歷史幾何不代表[後來的表單長度餘量](2026-11-21-rpi-length-fixed-margin.md)。
+[裝置時間配對當時的近似及 I/Q 對照](2026-11-21-ftf-readout-device-time-pairing.md)中，`rpi_length` 固定 pulse 聯集，只比整窗 owner state 和分段 state；`chain/t1` 比較 vacuum-start 與帶入前事件殘場。當時沒有單獨對照 column 63 的 `[63,62]` 和 `[63]`，也沒有依據說 block 62 的 I/Q 貢獻是零或很小。若後續要量，要先說明結果能回答哪一項物理取捨；結果也只回答固定 model、grid、state、phase 和 receiver 校準下的差，不是對硬體的誤差或無門檻的通過判定。歷史幾何不代表[後來的表單長度餘量](2026-11-21-rpi-length-fixed-margin.md)。
 
-這次沒有處理跨事件殘場、沒有把 ADC jump 回饋給 qubit evolution，也沒移動投影時間。跨投影沿用一個 owner state 是使用者另作的裁決。使用者當時指出投影時刻這項取捨只影響 ADC，不等於核准這次 pulse 聯集。幾何與對照的原始工作檔未入庫；ADC 獨立時軸見 [ADR-0083](../adr/0083-program-macros-and-timelines.md)。
+這次沒有處理跨事件殘場、沒有把 ADC jump 回饋給 qubit evolution，也沒移動投影時間。跨投影沿用一個 owner state 是使用者另作的裁決。使用者當時指出投影時刻這項取捨只影響 ADC，不等於核准這次 pulse 聯集。幾何與對照的原始工作檔未入庫；現行 [FTF 近似表](../../lib/zcu_tools/simulators/ftf/environment/README.md#known-approximations)有兩組對照的數值，但都不是該 pulse tuple 的比較。ADC 獨立時軸見 [ADR-0083](../adr/0083-program-macros-and-timelines.md)。

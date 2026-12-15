@@ -33,7 +33,7 @@ Planner 與 ADC solver 對同一 receiver delay 使用了兩種描述。ADC solv
 
 一個 `chain_length` 0.2 µs readout window 的離線 point 觸發了在途守門。這表示合法 caller 無法完成規劃，不能證明修正配對會縮短 Run。1.2 與 2.2 µs 的 Run 在改動前也分別超過時間限制，因此沒有從配對修正推論效能提升。
 
-第二個問題與配對無關：ADC 事件從 vacuum 起始，沒有帶入前一個事件的 cavity 殘場。對保存的 R1 fixture 以零 post-delay 做單模估算，下一個視窗起點漏掉的場振幅約為穩態振幅的 9.5%，窗末約為 0.4%。這是場振幅估算，不是 I/Q 誤差量測。
+第二個問題與配對無關：ADC 事件從 vacuum 起始，沒有帶入前一個事件的 cavity 殘場。舊讀出時序討論的 [R1 場振幅估算](2026-11-21-ftf-legal-readout-timing.md#怎麼避免假接線與漏訊號)只顯示可能有影響，不是 I/Q 量測。
 
 使用者要求將 ADC observation window 往前移，而不是移動 pulse emission time。FTF receiver 的 `time_of_flight_ns` 與 form 的 `time_of_fly` 是不同輸入。模擬器使用 receiver 設定的 delay；form 值仍用於 program trigger offset。
 
@@ -68,12 +68,12 @@ Planner 與 ADC solver 對同一 receiver delay 使用了兩種描述。ADC solv
 
 跨投影的 window 仍以一個 owner state 套用全窗。固定 `0.11 µs` 長度餘量的 `rpi_length` 對照中，最大差為 1,127.855 sample-sum units，是參考 g/e separation 的 9.62 倍、receiver-noise RMS 的 0.636 倍。這不是完整 Run 的分類估計。
 
-兩種比較都沒有量測硬體誤差，也沒有隔離[同 owner 的 pulse 聯集](2026-11-21-shared-owner-readout-membership.md)的貢獻。後來的表單改從讀出模組取得長度餘量，見 [`rpi_length` 長度差](2026-11-21-rpi-length-fixed-margin.md)；上述數字不代表新的表單預設。Active reset、receiver group-delay dispersion 與硬體 phase epoch 都在此模型範圍外；若加入這些需求，需另做物理與介面審查。
+兩種比較都沒有量測硬體誤差，也沒有隔離[同 owner 的 pulse 聯集](2026-11-21-shared-owner-readout-membership.md)的貢獻。後來的表單改從讀出模組取得長度餘量，見 [`rpi_length` 長度差](2026-11-21-rpi-length-fixed-margin.md)；上述數字不代表新的表單預設。後來另試[把殘場帶入 IQ](../simulator-attempts/2026-12-09-readout-residual-field-carry.md)，該次未採用。Active reset、receiver group-delay dispersion 與硬體 phase epoch 都在此模型範圍外；若加入這些需求，需另做物理與介面審查。
 
 ## 依據
 
 2026-11-21，使用者選擇整窗用一個 owner state，並授權 designer 處理同一套換算機制的細節，要求計算正確且可維護。使用者認為跨事件殘場是模型誤差，但不確定只記殘留光子等做法能否低成本補上。當時沒有 active reset；使用者認為去程延遲不影響這類操作，ADC 延遲也不改裝置端投影時刻。
 
-換算 owner 遵循 [ADR-0078](../adr/0078-evolution-module-boundary.md)；ADC 獨立 timeline 遵循 [ADR-0083](../adr/0083-program-macros-and-timelines.md)；receiver delay 與 ADC sample 語意記載於[ADC README](../../lib/zcu_tools/simulate/adc/README.md)。Block 配對與模組 owner 記載於[experiment README](../../lib/zcu_tools/experiment/README.md)；已知近似與數值條件記載於[FTF environment README](../../lib/zcu_tools/simulators/ftf/environment/README.md)。
+換算 owner 遵循 [ADR-0078](../adr/0078-evolution-module-boundary.md)；ADC 獨立 timeline 遵循 [ADR-0083](../adr/0083-program-macros-and-timelines.md)；receiver delay 與 ADC sample 語意查 [ADC 的 `Receiver.time_of_flight_ns`](../../lib/zcu_tools/simulate/adc/README.md)。Block 配對與模組 owner 記載於[Shared readout planning 的逐窗配對與早窗安置](../../lib/zcu_tools/simulators/README.md#shared-readout-planning)；已知近似與數值條件記載於[FTF environment README](../../lib/zcu_tools/simulators/ftf/environment/README.md)。
 
 原始討論和離線收據未入庫。幾何、估算、比較數字與限制見本文及連結的模組文件。

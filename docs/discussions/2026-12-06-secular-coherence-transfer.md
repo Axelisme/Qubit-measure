@@ -39,7 +39,7 @@ basis:
 
 校準輸入為 Q1/Q2 的 T₁ `105.409574/109.538035 µs`、純退相 `1.3383e−5/1.0246e−5 µs⁻¹`、Q2 熱激發布居 `0.447696`。分組用 **Q2 躍遷**兩條線較窄的 `0.00865291979 µs⁻¹`。它等於 Q2 `1/(2T₁)+Γφ` 加上較小的 Q1 離態率，不是 Q1 Ramsey 矩陣的對角衰減。
 
-在 `|χ|=k·Γ` 代入 2×2 的雙指數閉式解，計算 `maxₜ |C_grouped−C_split|`。分母是初始 Ramsey 振幅 1，所以門檻也涵蓋 X 和 Y 投影，不以已接近零的晚尾振幅為分母。`k=49.58` 有時間點超過 2%，所有更小的 0.01 格點也有。`k=49.59` 的上界為 `1.999862%`，極大值在約 `7.17 µs`。0–1600 µs 用複數插值誤差界補足網格間隔，之後兩曲線之差由 `2 exp(−Γ₁t)` 約束。方向率門檻保留零。用兩比特的解析式校準分組邊界，選定 k 後只在 Colab 量 FTF 名義點的前後差異。不掃 FTF 的 flux 邊界，所以這個結果不是任意 FTF 工作點的誤差界。
+在 `|χ|=k·Γ` 代入 2×2 的雙指數閉式解，計算 `maxₜ |C_grouped−C_split|`。分母是初始 Ramsey 振幅 1，所以門檻也涵蓋 X 和 Y 投影，不以已接近零的晚尾振幅為分母。`k=49.58` 有時間點超過 2%，所有更小的 0.01 格點也有。`k=49.59` 的上界為 `1.999862%`，極大值在約 `7.17 µs`。0–1600 µs 用複數插值誤差界補足網格間隔，之後兩曲線之差由 `2 exp(−Γ₁t)` 約束。方向率門檻保留零。用兩比特的解析式校準分組邊界，選定 k 後只在 Colab 量 FTF 名義點的前後差異。不掃 FTF 的 flux 邊界，所以這個結果不是任意 FTF 工作點的誤差界。現行同噪聲來源與近頻分群的規則，見 [FTF 電路和雜訊](../../lib/zcu_tools/simulate/README.md#ftf-circuits-and-noise)。
 
 同一閉式解代入名義 `|ZZ|/2π=0.970349 kHz`，得到分跳／合併的 Ramsey 1/e `102.739 / 188.770 µs`、慢極點 `113.072 / 169.565 µs`、理想 echo 1/e `107.999 / 203.694 µs` [估]。慢極點不是有兩個模態相消時的單窗擬合值。
 
@@ -83,7 +83,7 @@ Physical v3 保存非空的有序共同浴躍遷線，v3 reader 不讀舊容器�
 
 用 `944a67ce2` 的凍結 `multitone_gate_gaussian_n1` 在 Colab 求獨立交互作用繪景參考解。這個場景有 32 態、595 個共同跳躍群，量一個 100 ns 的完整 Gaussian gate 點。兩組容差 `rtol/atol = 2e−10/2e−12` 與 `2e−12/2e−14` 得到的完整 density 逐元素最大絕對差是 `1.66767e−10` [測]，低於 `2e−6` 的收斂門檻。同一解已按新場景的 reference key `91a04bbd8879baad07ff157b89b488aebfc8120b1d5edb0728452db9a1fb334c` 寫入共用快取。這是單一場景的 oracle 收斂檢查，不是其他 secular kernel 的正確性結果。
 
-紀錄當時，[ADR-0078](../adr/0078-evolution-module-boundary.md) 的共同浴規則另待核准；其他 secular family 尚未遷移。
+舊版格式隔離的脈絡見 [physical v2 討論](2026-11-23-frozen-physical-v2.md)。紀錄當時，[ADR-0078〈算法內聚，共用數值有單一 owner〉](../adr/0078-evolution-module-boundary.md) 的共同浴規則另待核准；其他 secular family 尚未遷移。
 
 ## 後記：2026-12-07 重量與速度驗收
 
@@ -114,7 +114,7 @@ Device A v2 名義點、24 態、0–800 µs，每 1 µs 一點。同一台 Cola
 
 這次驗收以完整尺寸達 2× 為回退。縮小首測達 1.5× 才需要在同一台 VM 依原尺寸複測。縮小低於 1.5× 不是完整尺寸通過的證明。暖輪 3,600 s 內沒跑完，列為不可比，不重量。這些判準只用於本次驗收。
 
-[清單](../../tools/data/experiment_wall_time/case-inputs.json)共 102 列，84 列有成對時間。12 列兩側同缺預設。兩列暖輪逾時：`twotone/chain` 為 62 頻點、1 round、12 reps，`singleshot/ac_stark` 為 62 gains × 162 頻點、1 round、1 rep。另有四列兩側的暖輪同樣失敗：三個 fast-flux distortion 場景在 flux domain 找不到合格的 kernel，`two_qubit/cz_optimize` 的任意波形超過 DAC 緩衝上限。
+當時的清單共 102 列（[現行場景檔](../../tools/data/experiment_wall_time/case-inputs.json)只列輸入，不含這次收據），84 列有成對時間。12 列兩側同缺預設。兩列暖輪逾時：`twotone/chain` 為 62 頻點、1 round、12 reps，`singleshot/ac_stark` 為 62 gains × 162 頻點、1 round、1 rep。另有四列兩側的暖輪同樣失敗：三個 fast-flux distortion 場景在 flux domain 找不到合格的 kernel，`two_qubit/cz_optimize` 的任意波形超過 DAC 緩衝上限。
 
 縮小首測最大 1.172×，沒有達到複測門檻。依原門檻已排定的五組完整尺寸複測均未達 2×，最大為 1.243×。84 列的完整尺寸合計估計為 8.252 → 8.321 小時，約增加 0.84%。有完整尺寸實測的七列用實測，其中五列為複測，另兩列取自暖快取 smoke 與冷啟動 pilot。其餘 77 列的縮小 wall-clock 乘上各掃描軸的完整點數／縮小點數之積。這個換算也會把固定開銷放大，不另校準 rounds、reps 或最佳化器走過的候選點。估值不是完整尺寸的實測。缺預設、逾時與兩側暖輪失敗的 18 列未納入合計。
 

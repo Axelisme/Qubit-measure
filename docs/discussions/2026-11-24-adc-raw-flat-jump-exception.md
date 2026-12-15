@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-2026-11-24，使用者夜間授權 designer 代裁方向、自行決定落地、直接做有利的優化，不必等覆核。Designer 據此放行一次試驗：多態 ADC 生成 integrated raw 時，若不回傳 trace、所有載波都是 flat，且實際發生狀態跳轉，就只算來源與目的兩態的基線場。公式、載波疊加順序及腔記憶更新不變。試驗通過，使用者同日追認。這沒有解除其他 raw kernel 或統計量直算的停線。
+2026-11-24，使用者夜間授權 designer 代裁方向、自行決定落地、直接做有利的優化，不必等覆核。Designer 據此放行一次試驗：ADC 以超過兩個狀態生成 integrated raw 時，若不回傳 trace、所有載波都是 flat，且實際發生狀態跳轉，就只算來源與目的兩態的基線場。公式、載波疊加順序及腔記憶更新不變。試驗通過，使用者同日追認。這沒有解除其他 raw kernel 或統計量直算的停線。
 
 ## 為什麼只試兩態
 
@@ -26,11 +26,11 @@ basis:
 
 先對同一 sampling identity 逐值驗證 raw int64，再比較兩場完整 Run。每一場都須 core 至少快 5%、materialize 同向下降、shot count 不變、Result 與 shot moments 的最大絕對差不超過 `1e-2`。任一場不等價、不可比或省時不足就捨棄，不留旗標或備選 kernel。5% 只用於這次裁決。
 
-[配對收據與 ADC 接縫驗證](../simulator-attempts/2026-11-24-adc-flat-jump-baselines.md)記錄了 `addd6c8fb` → `5e43af2c7`：同離線 fixture、seed 123、同 CPU slot、單 worker、各冷快取，每場每側一次完整 11 格 Run。`chain_freq` 與 `chain_power` 的 core 各減少 18.36% 與 18.39%，Result 和 shot moments 最大絕對差為零。同版配對的合成多態雙載波跳轉中，同一 sampling identity 的 256 個 int64 逐值相同。兩場仍以 materialize 為主，core 約 5 s／格，高於 0.1 s／格的目標；沒有量其他 caller。
+[完整 Run 分項耗時與 ADC 接縫驗證摘要](../simulator-attempts/2026-11-24-adc-flat-jump-baselines.md)記錄了 `addd6c8fb` → `5e43af2c7`：同離線 fixture、seed 123、同 CPU slot、單 worker、各冷快取，每場每側一次完整 11 格 Run。`chain_freq` 與 `chain_power` 的 core 各減少 18.36% 與 18.39%，Result 和 shot moments 最大絕對差為零。同版配對的合成多態雙載波跳轉中，同一 sampling identity 的 256 個 int64 逐值相同。兩場仍以 materialize 為主，core 約 5 s／格，高於 0.1 s／格的目標；沒有量其他 caller。
 
 ## 裁決範圍
 
-[ADR-0078〈ADC raw plan 的 owner 與壽命〉](../adr/0078-evolution-module-boundary.md)與 [raw plan 接入討論](2026-11-22-adc-raw-plan-acquire-owner.md)的 plan 壽命、RNG、Stop 和發佈不變。保留同一物理模型的 projected prefix 重用是技術先例，省的是格點間傳播，並未授權越過停線。審查要求寫全 raw 條件，並保留 trace 和逐窗取樣的原路，因為它們同樣依賴跳時腔記憶。
+[ADR-0078〈ADC raw plan 的 owner 與壽命〉](../adr/0078-evolution-module-boundary.md)與 [raw plan 接入討論](2026-11-22-adc-raw-plan-acquire-owner.md)的 plan 壽命、RNG、Stop 和發佈不變。保留同一物理模型的 projected prefix 重用是技術先例，省的是 ADC 採樣點間的傳播，並未授權越過停線。審查要求寫全 raw 條件，並保留 trace 和逐窗取樣的原路，因為它們同樣依賴跳時腔記憶。
 
 ## 後記
 

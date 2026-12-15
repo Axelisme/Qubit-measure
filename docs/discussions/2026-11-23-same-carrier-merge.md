@@ -16,17 +16,17 @@ basis:
 
 ## 結論
 
-2026-11-23，使用者決定讓 Evolution planner 記下同載波群與原 slots 的對照，同形時合成一個虛擬 tone，異形時保留多 tone 路由。異形快速路徑只做原型，不合入。公開 `DriveTrack`、capture 輸入與 FTF 介面沒有更改。[Evolution README](../../lib/zcu_tools/simulate/evolution/README.md)記實作，[同形嘗試紀錄](../simulator-attempts/2026-11-23-same-carrier-merge.md)有前後對照。
+2026-11-23，使用者決定讓 Evolution planner 記下同載波群與原 slots 的對照，同形時合成一個虛擬 tone，異形時保留多 tone 路由。異形快速路徑只做原型，不合入。公開 `DriveTrack`、capture 輸入與 FTF 介面沒有更改。[Evolution 選路圖](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)列實作的合併條件與選路；[同形嘗試紀錄](../simulator-attempts/2026-11-23-same-carrier-merge.md)有 RB 與 CZ 的前後對照。
 
 ## 為什麼保留 slot 軸
 
-當時每條 active drive 佔一個 slot，planner 依 slot 數選單 tone 或多 tone。同頻 CZ 的兩條線即使共用包絡，也會支付多 tone 的準備與演化成本，RB 與 E0 原型都見到這個問題。不能直接加 gain，因為各線的相位和算符可能不同；也不能光憑同頻合併包絡不同的線。
+當時每條 active drive 佔一個 slot，planner 依 slot 數選單 tone 或多 tone。同頻 CZ 的兩條線即使共用包絡，也會支付多 tone 的準備與演化成本，RB 與 CZ optimize 原型都見到這個問題。不能直接加 gain，因為各線的相位和算符可能不同；也不能光憑同頻合併包絡不同的線。
 
 採用的方案保留 slot 軸，另記載波群，否則第一階段就得改各 kernel 的輸入。包絡相同時，將 gain 和相位合入一對虛擬 I/Q 算符，交給既有 family。不保留群組對照的虛擬 port 捷徑也能做同形合併，卻省不了算符合成和快取鍵，已知呼叫端會產生異形線，日後加入異形 family 還得重做表示。反過來，若一次把所有 family 改成直接讀同載波多通道，第一批就要改各 kernel 的輸入、準備、guard 與 telemetry，還要處理異形包絡的交叉項，會延後同形路徑的收益。當時沒有異形加速的量測支持這個範圍。
 
 ## 落地後的界線
 
-2026-11-24 審查限定 `sample_ns` 逐項相同才合併。即使插值後成比例也不合併，免於另選取樣軸。依合併 recipe 製備的值和跨 evolve 的選路紀錄按 recipe 區分；準備完整模型、apply 才選 port 的 `dop853` 和 `flux_dop853` 仍按 model identity 重用。
+2026-11-24 審查限定 `sample_ns` 逐項相同才合併。即使插值後成比例也不合併，免於另選取樣軸。依合併 recipe 製備的值和跨 evolve 的選路紀錄按 recipe 區分；準備完整模型、apply 才選 port 的 `dop853` 和 `flux_dop853` 仍按 model identity 重用。兩種鍵的現行歸屬見 [WorkPlan and cache ownership](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。
 
 [異形 Sambe 原型](../simulator-attempts/2026-11-24-same-carrier-shaped-sambe.md)未通過受測輸入的誤差檢查。若往後慢場景主要花在異形列，再用實測路由和 prepare 次數判斷哪種快速 family 適合。
 

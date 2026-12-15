@@ -14,7 +14,7 @@ basis:
 
 2026-11-21，designer 在不 push、不操作真實硬體的授權下決定讓 ADC 既有 memo 同時收錄 flat span 的二階矩與各 state 端點場，使用者同日追認。FTF 照舊選態、建 Stark／dephasing shift、把場傳給下一段，不組 ADC 的 key。主分支選擇和 shaped／callable 求解未加入 memo。
 
-當時只放寬 MIST。後續[projective 的裁決](2026-11-21-projective-span-reuse.md)才讓 projective 共用合併解，並調整 FTF 的 composition 容量。這裡的 64 MiB 是當時兩種 ADC 產品的合計，不是後續 FTF 容量。
+當時只放寬 MIST。後續[projective 共用的裁決與 MIST 容量對照](2026-11-21-projective-span-reuse.md)才讓 projective 共用合併解，並調整 FTF 的 composition 容量。這裡的 64 MiB 是當時兩種 ADC 產品的合計，不是後續 FTF 容量。
 
 ## 問題
 

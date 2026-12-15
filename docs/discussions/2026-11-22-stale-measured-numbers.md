@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-22，使用者決定同時修引用及 telemetry：當時把量測來源與新鮮度要求寫進 CLAUDE.md〈文檔組織與搜尋〉，並讓未完成列尚未到達的階段寫 `null`。實際量得的零照留，commit 與 dirty 由呼叫端提供。現行引用規則後來移至[文件規範〈實測數字〉](../documentation.md#實測數字)；來源由誰提供見 [ADR-0078〈模擬器帶通用調試介面〉](../adr/0078-evolution-module-boundary.md)。
+2026-11-22，使用者決定同時修引用及 telemetry：當時把量測來源與新鮮度要求寫進 CLAUDE.md〈文檔組織與搜尋〉，並讓未完成列尚未到達的階段寫 `null`。實際量得的零照留，commit 與 dirty 由呼叫端提供。現行引用規則後來移至[文件規範〈實測數字〉的引用與舊裁決核對規則](../documentation.md#實測數字)；來源由誰提供見 [ADR-0078〈模擬器帶通用調試介面〉](../adr/0078-evolution-module-boundary.md)。
 
 ## 裁決前的四個案例
 
@@ -27,7 +27,7 @@ basis:
 
 ## 為什麼先修資料
 
-只訂引用規則，仍不能從失敗列辨認某一個零的含義。[Acquire wall 討論的後記](2026-11-16-acquire-wall-analysis.md)記錄如何區分未到階段與正常返回的不需階段；[共用計時討論](2026-11-16-shared-simulator-measurement.md)是保留實測零的先例。裁決也沿用 [ADR-0078〈模擬器的測試與量測分層〉](../adr/0078-evolution-module-boundary.md) 的量測範圍，不拿小型 profile 代替整列重測。
+只訂引用規則，仍不能從失敗列辨認某一個零的含義。[Acquire wall 討論末尾 2026-11-22 的後記](2026-11-16-acquire-wall-analysis.md)記錄如何區分未到階段與正常返回的不需階段；[family 量表的共用計時討論](2026-11-16-shared-simulator-measurement.md)是保留實測零的先例，不是 acquire writer 的契約。裁決也沿用 [ADR-0078〈模擬器的測試與量測分層〉](../adr/0078-evolution-module-boundary.md) 的量測範圍，不拿小型 profile 代替整列重測。
 
 當時沒有回填歷史零、訂通用戳記或新增 freshness gate。若同類事件再發生，就加固定戳記及檢查腳本，列出量測後碰過受測路徑的提交。各讀取端拒讀舊值的比對成本最高，因為各端的判準不同：Run 續跑比 commit 與 fixture，family 表比場景 fingerprint。
 

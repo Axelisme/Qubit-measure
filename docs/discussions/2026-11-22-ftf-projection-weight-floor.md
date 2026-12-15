@@ -33,6 +33,6 @@ basis:
 
 ## Markov 接替後驗的是什麼
 
-[Markov 方案](2026-11-22-ftf-projective-markov.md)對低機率來源態用 identity 列而非丟機率。以 `cc6b252c0` 的同模型、同 seed 成對比較 `1e-5` 和不剪枝的 `0`，六列涵蓋 chain amp_rabi 原表單首點、heralded CP、chain power、chain length、舊 phase 設定與一個 heralded RB seed。兩個 phase 輸入相同，共用一次配對。全 density 最大差為 `6.921e-6`，逐讀出 population 最大差為 `6.964e-6`，各列都低於 [ADR-0078〈歷史控制與精度驗收〉](../adr/0078-evolution-module-boundary.md)的 `1e-2`。Floor 0 連零權重列也不跳過，適合對照，不適合當節省演化的樣板值。
+[Markov 方案的模型變更](2026-11-22-ftf-projective-markov.md)對低機率來源態用 identity 列而非丟機率。以 `cc6b252c0` 的同模型、同 seed 成對比較 `1e-5` 和不剪枝的 `0`，六列涵蓋 chain amp_rabi 原表單首點、heralded CP、chain power、chain length、舊 phase 設定與一個 heralded RB seed。兩個 phase 輸入相同，共用一次配對。全 density 最大差為 `6.921e-6`，逐讀出 population 最大差為 `6.964e-6`，各列都低於 [ADR-0078〈歷史控制與精度驗收〉](../adr/0078-evolution-module-boundary.md)的 `1e-2`。Floor 0 連零權重列也不跳過，適合對照，不適合當節省演化的樣板值。
 
-[牆鐘工具的固定 YAML](../../tools/data/experiment_wall_time/ftf-settings.yaml)和 [family 比較的固定設定](../../tools/family_pareto_settings.py)沒有跟著更新，是否改讀標準樣板另議。從 checkpoint 恢復也沒有加入，另案處理。欄位契約見 [FTF environment 的 cavity drives](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)。原始工作檔未入庫。
+[牆鐘工具現行的固定 YAML](../../tools/data/experiment_wall_time/ftf-settings.yaml)和 [family 比較現行的固定設定](../../tools/family_pareto_settings.py)沒有跟著更新，是否改讀標準樣板另議。從 checkpoint 恢復也沒有加入，另案處理。欄位契約見 [FTF environment 的欄位契約與同模型對照摘要](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)。原始工作檔未入庫。

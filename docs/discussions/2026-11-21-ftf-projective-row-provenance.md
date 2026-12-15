@@ -17,7 +17,7 @@ basis:
 
 2026-11-21，designer 決定由 FTF 提供穩定列 ID，以單次 preparation 為碰撞檢查範圍，並用 capture 保存列來源。使用者授權代裁，但未覆核。
 
-當時的列身分是原點與依序投影出的 history。後來 [FTF 改用 Markov chain](2026-11-22-ftf-projective-markov.md)，不再按 history 續演化；現行列來源的原點、來源事件和 DC 態見 [FTF 的 cavity drives 與診斷](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)。本篇只記舊 history 設計怎麼處理身分。
+當時的列身分是原點與依序投影出的 history。後來 [FTF 改用 Markov chain](2026-11-22-ftf-projective-markov.md)，不再按 history 續演化；現行列來源的原點、來源事件和 DC 態見 [FTF 的 cavity drives 與失敗訊息](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)；現行 capture 欄位見 [FTF debug capture](../../lib/zcu_tools/simulators/ftf/environment/README.md#debug-capture)。本篇只記舊 history 設計怎麼處理身分。
 
 ## 為什麼不是批內序號
 

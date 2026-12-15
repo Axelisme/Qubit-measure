@@ -31,10 +31,10 @@ FTF 跨 acquire 的 preparation LRU 在入列時記大小，上限 4 MiB；stand
 
 ADC 按 prepared batch 物件身分重用，環境換 batch 或結束 acquire 時退役。只保留一批的事件 plan，空間隨該批內容而不是軟體輪數增加。兩環境不共用 acquire 流程；數值與鍵仍由 ADC 擁有，符合 [ADR-0072〈模擬器是封閉的子模組〉](../adr/0072-module-boundaries.md)的依賴方向。這沿用 [cavity span 的分工](2026-11-21-projective-span-reuse.md)，沒有沿用其跨 history 數值鍵或 byte cap。
 
-診斷關閉也須執行既有 `on_end`。晚到的 getter 不持 acquire admission lock，由 ADC 同步 memo 查找、發佈和退役，建構不持鎖；退役後不得回填。舊 raw source 可用保留的 immutable inputs 冷重算，不借活的 acquire。發佈與 Stop 延續 [required raw 討論](2026-11-21-required-raw-stop-publication.md)與 [ADR-0083](../adr/0083-program-macros-and-timelines.md)的分界。
+診斷關閉也須執行既有 `on_end`。晚到的 getter 不持 acquire admission lock，由 ADC 同步 memo 查找、發佈和退役，建構不持鎖；退役後不得回填。舊 raw source 可用保留的 immutable inputs 冷重算，不借活的 acquire。發佈與 Stop 延續 [required raw 討論](2026-11-21-required-raw-stop-publication.md)與 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md)的分界。
 
 ## 留下的問題
 
-`e602f0dc6` → `a4cd9f1bd`，同 fixture、非排他、1 worker，各為完整 Run。 `chain_power` 的 core 從 350.160 s 到 165.755 s，raw materialize 從 343.737 s 到 159.082 s；改後整個 Run 仍為 183.199 s。Auto 的 core 從 257.464 s 到 106.475 s。當時以 [Run 牆鐘工具所列的 core](../../tools/README.md#實驗-run-牆鐘) 判 180 秒，不以完整 Run 的牆鐘判。兩組時間不外推到 3-worker GUI。
+`e602f0dc6` → `a4cd9f1bd`，同 fixture、非排他、1 worker，各為完整 Run。 `chain_power` 的 core 從 350.160 s 到 165.755 s，raw materialize 從 343.737 s 到 159.082 s；改後整個 Run 仍為 183.199 s。Auto 的 core 從 257.464 s 到 106.475 s。當時依[整次核心耗時計量](2026-11-21-simulator-core-time.md)判 180 秒，不以完整 Run 的牆鐘判。兩組時間不外推到 3-worker GUI。
 
 當時沒量 shaped envelope 的保留量，沒有通用 byte cap。若要跨 batch 重用，仍欠記憶體與鍵等價證據。原調查、覆核與逐列收據未入庫。

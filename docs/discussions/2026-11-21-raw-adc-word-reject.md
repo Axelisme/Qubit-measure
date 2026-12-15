@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-21，使用者改決定：若 window 起點生效的是沒有具名來源的 raw ADC 頻率字，模擬 frontend 就在編譯時拒絕，報 ADC 與 trigger 時間並請作者改用具名 config。移除了 `DDSCongruence`、ADC 取模、Six 的同餘距離和同餘平手拒絕。具名 config 繼續使用作者指定的物理頻率。見 [ADR-0078 的契約外輸入界線](../adr/0078-evolution-module-boundary.md)與 [ADR-0084 的編譯與時基](../adr/0084-simulation-integer-time-base.md)。
+2026-11-21，使用者改決定：若 window 起點生效的是沒有具名來源的 raw ADC 頻率字，模擬 frontend 就在編譯時拒絕，報 ADC 與 trigger 時間並請作者改用具名 config。移除了 `DDSCongruence`、ADC 取模、Six 的同餘距離和同餘平手拒絕。具名 config 繼續使用作者指定的物理頻率。見 [ADR-0078〈模擬器不替使用者擋實驗參數〉](../adr/0078-evolution-module-boundary.md)與 [ADR-0084〈時間契約〉的 ADC 頻率來源](../adr/0084-simulation-integer-time-base.md)。
 
 ## 為什麼改判
 
@@ -26,4 +26,4 @@ basis:
 
 ## 驗收範圍
 
-在前後 `a42f7945d` → `8f36e1fc1` 的 [MG12 具名 fixture](../../tools/data/experiment_wall_time/fixture/result/ftf-demo/points/initial/library.yaml) 比對實際 MuxOnetone，固定 density 隔離演化。成對讀出的 integrated IQ、ADC2 與 ADC3 各 115 個 decimated 樣本皆逐值相等，最大絕對差為 0。原始收據未入庫。
+在前後 `a42f7945d` → `8f36e1fc1` 的 [MG12 的具名讀出輸入](../../tools/data/experiment_wall_time/fixture/result/ftf-demo/points/initial/library.yaml) 比對實際 MuxOnetone，固定 density 隔離演化。成對讀出的 integrated IQ、ADC2 與 ADC3 各 115 個 decimated 樣本皆逐值相等，最大絕對差為 0。原始收據未入庫。
