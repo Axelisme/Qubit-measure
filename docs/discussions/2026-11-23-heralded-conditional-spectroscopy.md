@@ -3,7 +3,7 @@ date: 2026-11-23
 status: active
 superseded_by: null
 related:
-  - zcu_lab/v2/README.md
+  - zcu_lab/v2/heralded/README.md
   - docs/discussions/2026-11-20-heralded-experiment-pruning.md
 basis: 8cd18afcda65bba24a81f0b7e6c03b8e7f56e613
 ---

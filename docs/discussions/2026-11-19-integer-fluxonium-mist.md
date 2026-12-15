@@ -61,16 +61,16 @@ Mencia 2024 的四個裝置都以 ge 編碼，只用 D 對照 parity 和能階�
 
 成對線在 Mencia D 可見於 g→3（7.2418 GHz）和 f→5（7.2380 GHz），e→5 禁戒。用 An 電路把 $E_L$ 改為 0.160 GHz，e→7、f→8 兩光子線分別在 4.4726、4.5305 GHz，gap 為 5.33、4.19 MHz；交錯配對的數值 gap $<4\times10^{-12}$ MHz。半磁通的 g/e 對適用同樣的選擇規則。
 
-在精確零磁通和單頻 drive 下，e、f 的 generalized parity 相反，$k=0$ 不開 gap。偏磁後，An 在 $|\delta\Phi|\approx2.16\times10^{-3}\Phi_0$（$f_{ef}=30.5$ MHz）、Mencia D 在 $6.6\times10^{-4}\Phi_0$（$f_{ef}=10.8$ MHz）便各有約 15% 混合。甜點附近新開的線只到 Hz–kHz；離開後例如 An 的 g→9 二光子線，零磁通禁戒，$|\delta\Phi|=0.027$–$0.030\Phi_0$ 時在 $n_g=4.3$–20.7 開 1.35–6.81 MHz 的 gap，兩側鏡射。
+在精確零磁通和單頻 drive 下，e、f 的 generalized parity 相反，$k=0$ 不開 gap。偏磁後，An 在 $|\delta\Phi|\approx2.16\times10^{-3}\Phi_0$（$f_{ef}=30.5$ MHz）、Mencia D 在 $6.6\times10^{-4}\Phi_0$（$f_{ef}=10.8$ MHz）便各有約 15% 混合。甜點附近新開的線只有 Hz–kHz 大小的 gap；離開後例如 An 的 g→9 二光子線，零磁通禁戒，$|\delta\Phi|=0.027$–$0.030\Phi_0$ 時在 $n_g=4.3$–20.7 開 1.35–6.81 MHz 的 gap，兩側鏡射。
 
-### 光子數不是跨裝置的門檻
+### 閉系統的光子數門檻不能跨裝置比較
 
-| 電路與讀出 | 分支、光子數 $k$ | 算到的位置及型態 |
+| 電路與讀出 | 分支、光子數差 $k$ | 算到的位置及型態 |
 | --- | --- | --- |
 | Mencia D，$g_n=114.9$ MHz、$f_d=f_r$ | g→3、f→5，1 | $n\approx8$–9 為平滑 dressing，失諧約 −218、−222 MHz。 |
 | 同上 | e↔24，5；3↔16，3 | 窄線分別在 $n\approx39$、$n\approx16$；e 的 gap 為 0.111 MHz。 |
 | An C1，check tone | g↔18，4 | 第一個可解析的成分交換，Fock $N=149$、Floquet $n=155.9$，gap 1.53 MHz。$E_C$ 少 1% 即移到 $n=28.9$，gap 0.051 MHz。 |
-| 同上 | e→6、f→5，1 | 至 $n=150$ 都未達 25% 混合。125 levels 時 e↔81、$k=-16$ 在 $n\approx104$ 有極窄 gap，無法定量。 |
+| 同上 | e→6、f→5，1 | 平滑混合，至 $n=150$ 都未達 25%。125 levels 時 e↔81、$k=-16$ 在 $n\approx104$ 有極窄 gap，無法定量。 |
 | An C1，固定腔改 tone | g→8，2，7.111 GHz；e→16，3，7.560 GHz | 前者在 $n=1.7$ 的 gap 0.748 MHz，後者在 $n=8$–10 換態。離腔 280 MHz 時維持同光子數約需 $1.5\times10^5$ 倍輸入功率。 |
 | An 電路，等 e 對比改腔到 8.0 GHz | f↔12，2 | $N=9$、$n=14.2$，gap 0.938 MHz；7.0、7.2 GHz 時至 150 未見。 |
 | Wang，13.634 GHz | e↔10，1；e↔48，5 | $n\approx22$ 先平滑混合，$n\approx106$ 出現 gap 0.343 MHz 的窄線。 |
@@ -84,7 +84,7 @@ $E_L$ 是 integer fluxonium 的主要取捨：增加耐偏磁程度，代價是�
 
 ## Erasure check 會把哪一種錯誤留下
 
-Check tone 的位置決定哪個輸入暴露於 MIST。選 e 的 dressed 腔頻作 tone（bright-e，An 與 Wang 用法），把光子主要放進 erasure 態。An 模型在同功率下，bright-e 得 $(n_g,n_e,n_f)=(0.22,1.70,0.22)$；用 g/f 的 dressed 腔頻（bright-gf）是 $(1.70,0.22,1.70)$，中點為各 0.64。e→g/f 使本應被標記的 erasure 消失；g↔f 是無旗標 bit flip；g/f→e 雖是假 erasure，仍有位置可用。漏進其他高態也未必被抓到。調參例的 e↔16 中，$|16\rangle$ 在 matched-template 座標（code=0、e=1）只有 0.126，較像計算態；f↔12 的 $|12\rangle$ 為 0.688。
+Check tone 的位置決定哪個輸入暴露於 MIST。選 e 的 dressed 腔頻作 tone（bright-e，An 與 Wang 用法），把光子主要放進 erasure 態。An 模型在同功率下，bright-e 得 $(n_g,n_e,n_f)=(0.22,1.70,0.22)$；用 g/f 的 dressed 腔頻（bright-gf）是 $(1.70,0.22,1.70)$，中點為各 0.64。e→g/f 使本應被標記的 erasure 消失；g↔f 是無旗標 bit flip；g/f→e 雖是假 erasure，仍有位置可用，只增加 erasure 成本。漏進其他高態也未必被抓到。調參例的 e↔16 中，$|16\rangle$ 在 matched-template 座標（code=0、e=1）只有 0.126，較像計算態；f↔12 的 $|12\rangle$ 為 0.688。
 
 ### 不漏態仍可能洩露邏輯資訊
 
@@ -96,7 +96,7 @@ Check 全程應維持 $\alpha_g(t)\approx\alpha_f(t)$，兩者是 g 或 f 條件
 
 ### 經過共振後的布居取決於 tone、腔頻和 pulse 邊緣
 
-保留 An 電路與 κ，讓線性標稱光子數 10 在共振上。Bright-e 的 e↔16（$k=3$，$f_r=7.5605$ GHz、$g_n=140$ MHz）在 1.65 µs 等待後得到 $(g,e,f,L)=(0,0.66,0,0.34)$。Bright-gf 的 f↔12（$k=2$，$f_r=7.9968$ GHz）則由 f 起始得到 $(0,0,0.62,0.38)$，L 表示漏態。腔頻朝避開共振的方向挪 12 MHz，plateau 光子數反增到約 9.2，排空後漏態卻降到 $4\times10^{-5}$、$7\times10^{-5}$。邊緣由 20 ns 放慢到 450 ns，末端漏態約為 49%、52%；匹配 pulse 能量後為 38%、41%。也可能在下降段回復，例如 g↔8 的 $|8\rangle$ 從 plateau 59% 降到排空後 8%。這些模型只含共振子空間，不含 qubit 浴。
+保留 An 電路與 κ，讓線性標稱光子數 10 在共振上。Bright-e 的 e↔16（$k=3$，$f_r=7.5605$ GHz、$g_n=140$ MHz）由 e 起始，在 1.65 µs 等待後得到 $(g,e,f,L)=(0,0.66,0,0.34)$。Bright-gf 的 f↔12（$k=2$，$f_r=7.9968$ GHz）則由 f 起始得到 $(0,0,0.62,0.38)$，L 表示漏態。腔頻朝避開共振的方向挪 12 MHz，plateau 光子數反增到約 9.2，排空後漏態卻降到 $4\times10^{-5}$、$7\times10^{-5}$。邊緣由 20 ns 放慢到 450 ns，末端漏態約為 49%、52%；匹配 pulse 能量後為 38%、41%。也可能在下降段回復，例如 g↔8 的 $|8\rangle$ 從 plateau 59% 降到排空後 8%。這些模型只含共振子空間，不含 qubit 浴。
 
 ### An 實驗的 20 µs 還沒有歸因
 

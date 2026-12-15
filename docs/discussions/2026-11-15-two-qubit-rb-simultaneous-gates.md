@@ -33,14 +33,14 @@ Interleaved RB 比的是有無插入 CZ。若只讓其中一組並行，CZ 數�
 
 ## 改動範圍
 
-兩個 RB core 當時在同一實驗目錄內共用 `scheduling.py`，不抽跨實驗的 helper，也不改 framework 介面。隨機序列的產生與各自的 recovery 不變。CZ 與末端讀出用 [ADR-0083 的 fork／join 契約](../adr/0083-program-macros-and-timelines.md#forkjoin-與-repeat-邊界)等到共同邊界；join 不移動 Program 的時間基準 `ref_time`。取數分類、herald 篩選與可選 reset 不在這次改動範圍，見[讀出與 herald 的責任分工](../adr/0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)。
+兩個 RB core 在 `a836e1353` 仍同放於 `zcu_lab/v2/two_qubit/rb/`，各由 `core.py`、`core_heralded.py` 呼叫同目錄的 `scheduling.py`，不抽跨實驗的 helper，也不改 framework 介面。隨機序列的產生與各自的 recovery 不變。CZ 與末端讀出用 [ADR-0083 的 fork／join 契約](../adr/0083-program-macros-and-timelines.md#forkjoin-與-repeat-邊界)等到共同邊界；join 不移動 Program 的時間基準 `ref_time`。取數分類、herald 篩選與可選 reset 不在這次改動範圍，現行分工見[後來的 herald 遮罩規則](../adr/0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)。
 
-使用者同日同意在 heralding 可達到其 reset 用途時保留入口，也提出可以考慮恢復單 qubit Big Gate。當次保留九個 two-qubit heralded 變體，`rb_heralded` 隨普通 RB 一起改排程。這既沒有驗證 heralding 等同物理 reset，也沒有啟動恢復單 qubit 實驗；後者仍待使用者指定需求。
+使用者同日同意在 heralding 可達到其 reset 用途時保留入口，也提出可以考慮恢復單 qubit Big Gate。當次保留九個 two-qubit heralded 變體，`rb_heralded` 隨普通 RB 一起改排程。這既沒有驗證 heralding 等同物理 reset，也沒有啟動恢復單 qubit 實驗；是否恢復或另開單 qubit heralding，仍待使用者指定需求。
 
-離線編譯和 probe 能核對排程、取數形狀及繪圖，不能驗硬體串擾、物理 fidelity 或 reset 效果。改動後的錯誤率不能直接與舊串行資料比較。[普通 RB 指南](../../zcu_lab/v2/two_qubit/rb/guide.md)與 [heralded RB 指南](../../zcu_lab/v2/heralded/rb/guide.md)說明各自的序列與讀圖方式。[共用序列](../../zcu_lab/v2/support/paired_rb_sequence.py)及[共用排程](../../zcu_lab/v2/support/paired_rb_scheduling.py)提供序列產生和播放入口。原始工作紀錄未入庫。
+離線編譯和 probe 能核對排程、取數形狀及繪圖，不能驗硬體串擾、物理 fidelity 或 reset 效果。`a836e1353` 的兩份指南記下排程改動的日期，並提醒改動後的錯誤率不能直接與舊串行資料比較。[現行普通 RB 指南](../../zcu_lab/v2/two_qubit/rb/guide.md)與 [heralded RB 指南](../../zcu_lab/v2/heralded/rb/guide.md)說明各自的序列與讀圖方式。搬移後的[共用序列](../../zcu_lab/v2/support/paired_rb_sequence.py)及[共用排程](../../zcu_lab/v2/support/paired_rb_scheduling.py)提供序列產生和播放入口。原始工作紀錄未入庫。
 
 ## 後記（2026-11-20）
 
 並行本身不保證兩組在 Clifford 邊界有一樣的排法。[11-20 的補充裁決](2026-11-20-rb-clifford-barrier.md)交代為何在 CZ 和末端讀出同步還不夠，並記下兩組都對齊後的時序比較。
 
-使用者同日[收窄九個獨立 heralded 入口](2026-11-20-heralded-experiment-pruning.md)，其中 RB 保留，排程裁決不變。入口條件在 [11-24 建立獨立家族](2026-11-24-heralded-family.md)時又有變更。
+使用者同日[收窄九個獨立 heralded 入口](2026-11-20-heralded-experiment-pruning.md)，其中 RB 保留，排程裁決不變。入口條件在 [11-24 改採多類分析的保留判準](2026-11-24-heralded-family.md)時又有變更。

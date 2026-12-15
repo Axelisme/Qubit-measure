@@ -20,7 +20,7 @@ basis:
 
 2026-11-09，使用者要求刪除舊 heralding，因為使用者沒有用過也沒有讀過。`188409d1d` 刪了五個單 qubit 實驗和 recipe，以及 `zcu_tools.analysis.herald_transfer` 和測試。這批實驗有 heralding 的名字，卻不是[依讀出分類篩 shot 的 post-selection](2026-10-29-heralding-post-selection.md)。[原二階矩裁決](2026-11-02-herald-transfer-matrix.md)用兩次 IQ 讀出的聯合總和自校準轉移矩陣，不用 classifier；六分量與只用 C = 1 − tr J 判讀的規則沒有變。這些規則當時載在 ADR-0074 第 1 至 6 項，恢復 T1 仍受其約束。
 
-2026-11-19，使用者澄清要刪的是 heralding，不是 cov，並要求按共變異方法正名。當時執行層、Form 與 recipe API 已改過，不能直接 revert；盤點後確認 T1 要用的 `IQ`、`shot_sums`、`run_acquire_summed`、Form helper 與 recipe API 都還在，呼叫方式沒變，可依當時介面重寫。
+2026-11-19，使用者澄清要刪的是 heralding，不是 cov，並要求按共變異方法正名。當時執行層、Form 與 recipe API 已改過，不能直接 revert；盤點後確認 T1 要用的 `IQ`、`shot_sums`、`run_acquire_summed`、Form helper 與 recipe API 都還在。盤點時，這些入口的呼叫方式與刪除前相同，能依當時介面重寫；隨後[遮罩與 reducer 的改動](2026-11-20-herald-reset-shot-masks.md#tracker-與-processor-的定位重複)才把 summed 的 `processor=` 換成 `reducer=`。
 
 ## 選擇與限制
 
