@@ -20,8 +20,9 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     SpectrumRemovedPayload,
 )
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
-from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
+from zcu_tools.gui.expected_error import FailedPreconditionError
 
+from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._regions import full_regions
 
 
@@ -99,24 +100,6 @@ def unit_checked_controller(fluxonium_entry):
     ctrl.interactive.dispose()
 
 
-def test_alignment_rejects_export_target_unit_before_publication(
-    unit_checked_controller, spectrum_hdf5
-):
-    ctrl = unit_checked_controller
-    name = ctrl.load_spectrum(spectrum_hdf5[0], "OneTone", "bias")
-    original = ctrl.state.get_spectrum(name)
-    versions = ctrl.state.version.snapshot()
-    seen = _record(ctrl, SpectrumChangedPayload)
-
-    with pytest.raises(ValueError, match="coil.*native.*A"):
-        ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
-
-    assert ctrl.state.get_spectrum(name) is original
-    assert ctrl.state.version.snapshot() == versions
-    assert seen == []
-    assert ctrl.state.fit.params is None
-
-
 @pytest.mark.parametrize("policy", ["matching", "skipped", "no_target"])
 def test_compatible_alignment_and_processed_restore_keep_native_positions(
     unit_checked_controller, spectrum_hdf5, tmp_path, policy
@@ -172,64 +155,14 @@ def test_set_points_emits_changed(spectrum_hdf5):
     name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     seen = _record(ctrl, SpectrumChangedPayload)
-    ctrl.set_points(name, np.array([0.0, 1.0]), np.array([5.0, 5.1]))
+    ctrl.set_points(
+        name,
+        np.array([0.0, 1.0]),
+        np.array([5.0, 5.1]),
+        synthetic_pick_state(ctrl.state, name),
+    )
     assert ctrl.state.spectrums[name].points_completed is True
     assert len(seen) == 1
-
-
-@pytest.mark.parametrize("empty", [False, True])
-def test_reset_and_realignment_preserve_native_points_and_publish_once(
-    spectrum_hdf5, empty
-):
-    from zcu_tools.gui.app.fluxdep.state import spectrum_version_key
-
-    filepath, *_ = spectrum_hdf5
-    ctrl = _ctrl()
-    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
-    ctrl.set_alignment(name, 0.0, 1.0)
-    devs = np.array([], dtype=np.float64) if empty else np.array([1.0, 0.0])
-    freqs = np.array([], dtype=np.float64) if empty else np.array([5.1, 5.0])
-    ctrl.set_points(name, devs, freqs)
-    seen = _record(ctrl, SpectrumChangedPayload)
-    before = ctrl.state.version.get(spectrum_version_key(name))
-    ctrl.reset_alignment(name)
-    entry = ctrl.state.spectrums[name]
-    assert not entry.aligned and entry.points_completed and entry.alignment_seeded
-    assert entry.point_count == devs.size
-    assert ctrl.state.version.get(spectrum_version_key(name)) == before + 1
-    assert len(seen) == 1
-
-    with pytest.raises(FailedPreconditionError) as caught:
-        ctrl.reset_points(name)
-    assert caught.value.reason_code == "spectrum_not_aligned"
-    with pytest.raises(InvalidInputError) as caught:
-        ctrl.reset_points("absent")
-    assert caught.value.reason_code == "unknown_spectrum"
-    with pytest.raises(InvalidInputError) as caught:
-        ctrl.reset_alignment("absent")
-    assert caught.value.reason_code == "unknown_spectrum"
-    assert ctrl.state.spectrums[name] is entry
-    assert len(seen) == 1
-    assert ctrl.state.version.get(spectrum_version_key(name)) == before + 1
-
-    ctrl.set_alignment(name, 0.25, 0.75)
-    entry = ctrl.state.spectrums[name]
-    assert entry.aligned and entry.points_completed
-    np.testing.assert_array_equal(entry.points["dev_values"], np.sort(devs))
-    np.testing.assert_array_equal(entry.points["freqs"], np.sort(freqs))
-    np.testing.assert_allclose(entry.raw["fluxs"], entry.raw["dev_values"] + 0.25)
-    assert len(seen) == 2
-    assert ctrl.state.version.get(spectrum_version_key(name)) == before + 2
-
-    ctrl.reset_points(name)
-    entry = ctrl.state.spectrums[name]
-    assert entry.aligned and entry.alignment_seeded and not entry.points_completed
-    assert entry.point_count == 0
-    assert len(seen) == 3
-    assert ctrl.state.version.get(spectrum_version_key(name)) == before + 3
-    ctrl.set_points(name, np.empty(0), np.empty(0))
-    assert ctrl.state.spectrums[name].points_completed
-    assert len(seen) == 4
 
 
 def test_set_active_emits(spectrum_hdf5):
@@ -257,7 +190,12 @@ def test_selection_pipeline_emits(spectrum_hdf5):
     ctrl = _ctrl()
     name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
-    ctrl.set_points(name, np.array([0.0, 1.0, 2.0]), np.array([5.0, 5.1, 5.2]))
+    ctrl.set_points(
+        name,
+        np.array([0.0, 1.0, 2.0]),
+        np.array([5.0, 5.1, 5.2]),
+        synthetic_pick_state(ctrl.state, name),
+    )
     seen = _record(ctrl, SelectionChangedPayload)
     ctrl.set_selection(full_regions(ctrl.state), 0.0)
     assert ctrl.state.get_spectrum(name).region_mask is not None
@@ -270,7 +208,12 @@ def test_full_pipeline_export_roundtrip(spectrum_hdf5, tmp_path):
     ctrl = _ctrl()
     name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
-    ctrl.set_points(name, np.array([0.0, 2.0]), np.array([5.0, 5.5]))
+    ctrl.set_points(
+        name,
+        np.array([0.0, 2.0]),
+        np.array([5.0, 5.5]),
+        synthetic_pick_state(ctrl.state, name),
+    )
     out = str(tmp_path / "spectrums.hdf5")
     resolved = ctrl.export_spectrums(filepath=out)
 
@@ -290,7 +233,12 @@ def test_realigning_keeps_native_points_and_updates_analysis_and_v2_export(
 
     ctrl = _ctrl()
     name = ctrl.load_spectrum(spectrum_hdf5[0], "TwoTone", "bias")
-    ctrl.set_points(name, np.array([2.0, 0.0]), np.array([5.5, 5.0]))
+    ctrl.set_points(
+        name,
+        np.array([2.0, 0.0]),
+        np.array([5.5, 5.0]),
+        synthetic_pick_state(ctrl.state, name),
+    )
     points = ctrl.state.get_spectrum(name).points
     assert set(points) == {"dev_values", "freqs"}
     np.testing.assert_array_equal(points["dev_values"], [0.0, 2.0])
@@ -320,7 +268,6 @@ def test_realigning_keeps_native_points_and_updates_analysis_and_v2_export(
     j6 = ctrl.interactive.begin_cross_selection()
     (spectrum,) = j6.read_inputs().spectrums
     np.testing.assert_allclose(spectrum.point_fluxs(), [0.0, 0.5])
-    ctrl.interactive.cancel_selection()
     np.testing.assert_allclose(ctrl.selected_pointcloud()[0], [0.5])
     np.testing.assert_allclose(ctrl.capture_search().fluxs, [0.5])
     np.testing.assert_allclose(before.fluxs, [1.0])
@@ -461,11 +408,13 @@ def test_spectrum_rows_report_published_stage_and_point_count(spectrum_hdf5):
     assert _stages(ctrl) == [(name, "OneTone", "loaded", 0)]
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
     assert _stages(ctrl) == [(name, "OneTone", "aligned", 0)]
-    ctrl.set_points(name, np.array([0.0, 1.0]), np.array([5.0, 5.1]))
+    ctrl.set_points(
+        name,
+        np.array([0.0, 1.0]),
+        np.array([5.0, 5.1]),
+        synthetic_pick_state(ctrl.state, name),
+    )
     assert _stages(ctrl) == [(name, "OneTone", "sampled", 2)]
-    # Reopened alignment keeps the points, but the published stage is loaded.
-    ctrl.reset_alignment(name)
-    assert _stages(ctrl) == [(name, "OneTone", "loaded", 2)]
 
 
 def test_spectrum_rows_count_zero_point_completion_as_sampled(spectrum_hdf5):
@@ -473,7 +422,9 @@ def test_spectrum_rows_count_zero_point_completion_as_sampled(spectrum_hdf5):
     ctrl = _ctrl()
     name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
-    ctrl.set_points(name, np.empty(0), np.empty(0))
+    ctrl.set_points(
+        name, np.empty(0), np.empty(0), synthetic_pick_state(ctrl.state, name)
+    )
     assert _stages(ctrl) == [(name, "OneTone", "sampled", 0)]
 
 
@@ -490,10 +441,9 @@ def test_spectrum_rows_count_only_published_filter_exclusions(cross_controller):
         full_regions(ctrl.state, erased={"a": [(2, 1)], "b": [(2, 1)]}), 0.0
     )
     assert excluded() == [("a", 1), ("empty", 0), ("b", 1)]
-    # An open Filter draft does not change the published count.
+    # An opening Filter does not change the published count.
     ctrl.interactive.begin_cross_selection()
     assert excluded() == [("a", 1), ("empty", 0), ("b", 1)]
-    ctrl.interactive.cancel_selection()
     # The joint minimum distance alone drops the two midpoint observations.
     ctrl.set_selection(full_regions(ctrl.state), min_distance=0.9)
     assert excluded() == [("a", 1), ("empty", 0), ("b", 1)]
@@ -508,14 +458,12 @@ def test_spectrum_rows_report_pending_draft_kind(cross_controller):
 
     assert pending() == [("a", None), ("empty", None), ("b", None)]
     ctrl.interactive.begin_line_pick("b")
-    assert pending() == [("a", None), ("empty", None), ("b", "align")]
-    ctrl.interactive.cancel("b")
+    assert pending() == [("a", None), ("empty", None), ("b", None)]
     ctrl.interactive.begin_sample_pick("a")
     assert pending() == [("a", "sample"), ("empty", None), ("b", None)]
-    ctrl.interactive.cancel("a")
-    # The global Filter draft is not a per-spectrum pending kind.
+    # The global Filter is not a per-spectrum pending kind.
     ctrl.interactive.begin_cross_selection()
-    assert pending() == [("a", None), ("empty", None), ("b", None)]
+    assert pending() == [("a", "sample"), ("empty", None), ("b", None)]
 
 
 def test_spectrum_rows_do_not_attribute_the_filter_draft_to_a_spectrum_named_selection(

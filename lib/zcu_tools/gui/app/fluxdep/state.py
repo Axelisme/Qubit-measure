@@ -28,11 +28,13 @@ from zcu_tools.analysis.fluxdep.models import (
     SpectrumResult,
     TransitionDict,
 )
+from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
 from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
+from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
 from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.analysis_project import spectrum_display_name
 from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
-from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
+from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.owner import OwnerThreadGuard
 
 # Re-export the shared counter type. Fluxdep owns the keys documented below.
@@ -139,6 +141,8 @@ class SpectrumEntry:
     inherited_from: str | None = None
     # True means selected on the raw (device, GHz) grid; None means unpublished.
     region_mask: NDArray[np.bool_] | None = None
+    # Published OneTone threshold and peak indices; v2 does not store this.
+    onetone_state: OneTonePickState | None = None
 
     @property
     def can_seed_alignment(self) -> bool:
@@ -401,60 +405,32 @@ class FluxDepState:
         self.version.bump(spectrum_version_key(name))
         self.version.bump(f"__pipeline:alignment:{name}")
 
-    def set_points(self, name: str, points: NativePoints) -> None:
-        """Commit native points and complete picking, including zero points.
+    def set_points(
+        self,
+        name: str,
+        points: NativePoints,
+        page_state: OneTonePickState | TwoTonePickState,
+    ) -> None:
+        """Commit native points and their picker snapshot, including zero points.
 
-        Preserve the published Filter region on the raw grid. Bumps spectrum
-        and point versions, not the selection version. Unknown name raises
-        KeyError. Availability is point_count, not the completion flag.
+        Preserve the published Filter region. Bump spectrum and point versions.
+        OneTone picker state is retained with its result; TwoTone passes its
+        state here but does not persist it yet. Unknown name raises KeyError;
+        a snapshot from the wrong picker raises ValueError before writing.
         """
         self._assert_owner()
-        self.spectrums[name] = replace(
-            self.spectrums[name],
-            points=points,
-            points_completed=True,
-        )
-        self.version.bump(spectrum_version_key(name))
-        self.version.bump(f"__pipeline:points:{name}")
-
-    def reset_points(self, name: str) -> None:
-        """Clear points and completion on an aligned spectrum.
-
-        Keep alignment, its seed and the region on the raw grid. Bumps spectrum
-        and point versions, not the selection version.
-        Unknown name raises InvalidInputError
-        (unknown_spectrum); unaligned raises FailedPreconditionError
-        (spectrum_not_aligned). Both leave data/version unchanged.
-        Must run on the owner thread.
-        """
-        self._assert_owner()
-        entry = self.get_spectrum(name)
-        if not entry.aligned:
-            raise FailedPreconditionError(
-                "spectrum must be aligned before resetting points",
-                reason_code="spectrum_not_aligned",
-            )
+        entry = self.spectrums[name]
+        onetone = isinstance(page_state, OneTonePickState)
+        if onetone != (entry.spec_type == "OneTone"):
+            raise ValueError(f"picker state does not match {entry.spec_type} spectrum")
         self.spectrums[name] = replace(
             entry,
-            points=NativePoints(
-                dev_values=np.empty(0, dtype=np.float64),
-                freqs=np.empty(0, dtype=np.float64),
-            ),
-            points_completed=False,
+            points=points,
+            points_completed=True,
+            onetone_state=page_state if onetone else None,
         )
         self.version.bump(spectrum_version_key(name))
         self.version.bump(f"__pipeline:points:{name}")
-
-    def reset_alignment(self, name: str) -> None:
-        """Reopen alignment, preserving native points, completion and last mapping.
-
-        Set aligned=False and bump once. Unknown name raises InvalidInputError
-        (unknown_spectrum) without mutation. Must run on the owner thread.
-        """
-        self._assert_owner()
-        self.spectrums[name] = replace(self.get_spectrum(name), aligned=False)
-        self.version.bump(spectrum_version_key(name))
-        self.version.bump(f"__pipeline:alignment:{name}")
 
     def set_selection(
         self, regions: Mapping[str, NDArray[np.bool_]], min_distance: float

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 
 from matplotlib.backend_bases import MouseButton, MouseEvent
 from qtpy import QtCore, QtGui, QtWidgets
@@ -30,11 +31,8 @@ logger = logging.getLogger(__name__)
 class LinePickerWidget(InteractiveMplWidget):
     """Present one owner's live context, without owning committed line state.
 
-    Controls use context.plugin actions and context.session undo. The finished
-    signal requests owner Finish; get_result is only a committed-state read.
-    Invalid moves restore the snapshot and display their error, not a commit.
-    The control column holds Conjugate Line, then Swap / Auto Align / Undo,
-    then the alignment status, with Finish pinned at the bottom.
+    Controls use the plugin's actions and the session's Undo; commits publish.
+    Invalid moves restore the snapshot and display their error without committing.
     """
 
     def __init__(
@@ -78,22 +76,26 @@ class LinePickerWidget(InteractiveMplWidget):
             )
         )
         self.controls_layout.addWidget(self._conjugate)
+        self._magnitude = QtWidgets.QCheckBox("Magnitude only")
+        self._magnitude.setObjectName(picker_object_name("magnitude_only"))
+        self._scope.connect(
+            self._magnitude.toggled,
+            lambda enabled: self._set_magnitude(enabled=enabled),
+        )
+        self.controls_layout.addWidget(self._magnitude)
+        self._magnitude.setVisible(not onetone)
         self._swap = self._add_button("Swap Lines", "swap", self._swap_lines)
         self._align = self._add_button(
             "Auto Align",
             "auto_align",
             lambda: context.plugin.start_alignment(context.session),
         )
-        self._undo = self._add_button("Undo", "undo", context.session.undo)
+        self._undo = self._add_button("Undo", "undo", self._undo_lines)
         self._info = QtWidgets.QLabel()
         make_label_selectable(self._info)
         self._info.setObjectName(picker_object_name("status"))
         self._info.setWordWrap(True)
         self.controls_layout.addWidget(self._info)
-        self._finish = self.add_finish_button()
-        # Replace the base's unguarded signal forwarding with an input-gated request.
-        self._finish.clicked.disconnect()
-        self._finish.clicked.connect(self._request_finish)
         self._unsubscribe = context.session.subscribe(self._show_committed)
         self._unsubscribe_alignment = context.plugin.subscribe_alignment(
             lambda _busy, _error: self._refresh_controls()
@@ -123,7 +125,7 @@ class LinePickerWidget(InteractiveMplWidget):
                 self._swap,
                 self._align,
                 self._undo,
-                self._finish,
+                self._magnitude,
             ):
                 control.setEnabled(False)
             return False
@@ -144,10 +146,19 @@ class LinePickerWidget(InteractiveMplWidget):
             self._show_committed()
             self._info.setText(str(exc))
 
-    def _request_finish(self) -> None:
-        if self._input_open():
-            self.cancel_preview()
-            self.finished.emit()
+    def _set_magnitude(self, *, enabled: bool) -> None:
+        self._execute(
+            lambda: self._context.session.commit(
+                lambda state: replace(state, magnitude_only=enabled), record_undo=False
+            )
+        )
+
+    def _undo_lines(self) -> None:
+        session = self._context.session
+        magnitude = session.snapshot().magnitude_only
+        if session.undo().magnitude_only != magnitude:
+            # Undo edits, not the current display preference.
+            self._set_magnitude(enabled=magnitude)
 
     def _refresh_controls(self) -> None:
         if not self._input_open():
@@ -167,6 +178,8 @@ class LinePickerWidget(InteractiveMplWidget):
         self._conjugate.blockSignals(True)
         self._conjugate.setChecked(state.conjugate)
         self._conjugate.blockSignals(False)
+        with QtCore.QSignalBlocker(self._magnitude):
+            self._magnitude.setChecked(state.magnitude_only)
         self._refresh_controls()
         self.redraw()
 
@@ -255,7 +268,7 @@ class LinePickerWidget(InteractiveMplWidget):
             self._swap,
             self._align,
             self._undo,
-            self._finish,
+            self._magnitude,
         ):
             control.setEnabled(False)
 

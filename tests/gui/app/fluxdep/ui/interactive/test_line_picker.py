@@ -23,10 +23,8 @@ from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerSch
 
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import (
-    column_tops,
     picker_button,
     picker_control,
-    unlabelled_inputs,
 )
 
 
@@ -124,29 +122,6 @@ def test_teardown_detaches_view_without_closing_owner_session(widget, context):
     assert context.session.snapshot().flux_half == 1.0
     picker_button(widget, "swap").click()
     assert context.session.snapshot().flux_half == 1.0
-
-
-def test_finish_requests_owner_without_using_preview(widget, context):
-    requests: list[tuple[float, float]] = []
-    widget.finished.connect(lambda: requests.append(widget.get_result()))
-    widget.on_press(_event(widget, "button_press_event", 0.0))
-    widget.on_move(_event(widget, "motion_notify_event", 0.8))
-    picker_button(widget, "finish").click()
-    assert requests == [(0.0, 2.0)]
-    assert context.session.snapshot().flux_half == 0.0
-
-
-def test_control_column_runs_settings_edits_status_then_finish(widget):
-    widget.resize(1000, 700)
-    widget.show()
-    tops = column_tops(
-        widget, ["conjugate", "swap", "auto_align", "undo", "status", "finish"]
-    )
-    assert tops == sorted(tops) and len(set(tops)) == len(tops)
-    finish = picker_button(widget, "finish")
-    assert finish.mapTo(widget, finish.rect().bottomLeft()).y() > 0.9 * widget.height()
-    assert widget.canvas.x() < finish.mapTo(widget, finish.rect().topLeft()).x()
-    assert unlabelled_inputs(widget) == []
 
 
 def test_alignment_values_use_fixed_decimals(widget, context):

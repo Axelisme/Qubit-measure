@@ -185,13 +185,6 @@ def show_canvas(root: QWidget) -> FigureCanvasQTAgg:
     return found
 
 
-def filter_button(root: QWidget, action: Literal["edit", "discard"]) -> QPushButton:
-    """The Filter stage's Edit or Discard button, fluxdep.filter.<action>."""
-    found = root.findChild(QPushButton, f"fluxdep.filter.{action}")
-    assert found is not None, f"missing Filter {action!r}"
-    return found
-
-
 def choose_file(path: Path | str, activate: Callable[[], None], *, cancel=False):
     """Accept or cancel the real Local file chooser that activate() opens."""
     errors: list[Exception] = []

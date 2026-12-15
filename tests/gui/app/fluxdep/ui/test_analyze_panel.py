@@ -42,13 +42,13 @@ from zcu_tools.gui.session.services.progress import ProgressService
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import (
     perfect_fit_result,
     synthetic_search_input,
 )
 from tests.gui.app.fluxdep._window import (
-    filter_button,
     fit_stage_button,
     named,
     show_canvas,
@@ -729,20 +729,24 @@ def test_filter_skips_completed_empty_spectra(qapp, spectrum_hdf5, usable):
     ctrl = Controller(FluxDepState())
     name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_alignment(name, 0.0, 1.0)
-    ctrl.set_points(name, np.empty(0), np.empty(0))
+    ctrl.set_points(
+        name, np.empty(0), np.empty(0), synthetic_pick_state(ctrl.state, name)
+    )
     if usable:
         from dataclasses import replace
 
         ctrl.state.put_spectrum(replace(ctrl.state.spectrums[name], name="signal"))
         other = "signal"
         ctrl.set_alignment(other, 0.0, 1.0)
-        ctrl.set_points(other, np.array([0.0, 1.0]), np.array([5.0, 5.1]))
+        ctrl.set_points(
+            other,
+            np.array([0.0, 1.0]),
+            np.array([5.0, 5.1]),
+            synthetic_pick_state(ctrl.state, other),
+        )
     w = AnalyzePanelWidget(ctrl)
     try:
         w.activate()
-        edit = filter_button(w, "edit")
-        assert edit.isEnabled() == usable
-        edit.click()
         selectors = w.findChildren(SelectorWidget)
         assert len(selectors) == (1 if usable else 0)
         if usable:
@@ -756,7 +760,7 @@ def test_filter_skips_completed_empty_spectra(qapp, spectrum_hdf5, usable):
         qapp.processEvents()
 
 
-def test_edit_attaches_selector_when_points_exist(qapp):
+def test_opening_filter_attaches_selector_when_points_exist(qapp):
     from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 
     st = FluxDepState()
@@ -784,9 +788,6 @@ def test_edit_attaches_selector_when_points_exist(qapp):
     w = AnalyzePanelWidget(ctrl)
     try:
         w.activate()
-        assert w.findChild(SelectorWidget) is None
-        assert ctrl.interactive.current_cross_selection() is None
-        filter_button(w, "edit").click()
         selector = w.findChild(SelectorWidget)
         assert selector is not None
         assert selector.get_result().point_mask.all()

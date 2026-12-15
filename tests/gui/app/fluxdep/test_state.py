@@ -23,9 +23,10 @@ from zcu_tools.gui.app.fluxdep.state import (
 from zcu_tools.gui.expected_error import (
     ExpectedError,
     ExpectedErrorCategory,
-    FailedPreconditionError,
     InvalidInputError,
 )
+
+from tests.gui.app.fluxdep._points import synthetic_pick_state
 
 
 def _empty_points() -> NativePoints:
@@ -197,8 +198,6 @@ def test_unknown_named_commands_leave_state_unchanged():
         lambda: st.get_spectrum("nope"),
         lambda: st.remove_spectrum("nope"),
         lambda: st.set_active("nope"),
-        lambda: st.reset_alignment("nope"),
-        lambda: st.reset_points("nope"),
     ):
         with pytest.raises(InvalidInputError) as caught:
             command()
@@ -235,19 +234,6 @@ def test_get_spectrum_rejects_foreign_thread_without_mutation():
     assert st.version.snapshot() == before
 
 
-def test_reset_points_unaligned_is_correctable_without_mutation():
-    st = FluxDepState()
-    entry = _make_entry("a")
-    st.put_spectrum(entry)
-    before = st.version.snapshot()
-    with pytest.raises(FailedPreconditionError) as caught:
-        st.reset_points("a")
-    assert caught.value.category is ExpectedErrorCategory.FAILED_PRECONDITION
-    assert caught.value.reason_code == "spectrum_not_aligned"
-    assert st.spectrums["a"] is entry
-    assert st.version.snapshot() == before
-
-
 def test_set_alignment_marks_aligned_and_bumps():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))
@@ -272,7 +258,7 @@ def test_set_points_marks_selected_and_bumps():
         dev_values=np.array([1.0]),
         freqs=np.array([5.0]),
     )
-    st.set_points("a", pts)
+    st.set_points("a", pts, synthetic_pick_state(st, "a"))
     assert st.spectrums["a"].points_completed is True
     assert st.version.get(spectrum_version_key("a")) == v0 + 1
 
@@ -285,7 +271,7 @@ def test_set_points_empty_completes_stage_without_available_points():
         dev_values=np.array([], dtype=np.float64),
         freqs=np.array([], dtype=np.float64),
     )
-    st.set_points("a", empty)
+    st.set_points("a", empty, synthetic_pick_state(st, "a"))
     assert st.spectrums["a"].points_completed is True
     assert st.spectrums["a"].point_count == 0
     assert st.version.get(spectrum_version_key("a")) == v0 + 1
@@ -300,7 +286,9 @@ def test_republishing_points_and_alignment_leaves_the_published_region_unchanged
     selection_version = state.version.get(SELECTION_VERSION_KEY)
 
     state.set_points(
-        "a", NativePoints(dev_values=np.array([0.51]), freqs=np.array([0.95]))
+        "a",
+        NativePoints(dev_values=np.array([0.51]), freqs=np.array([0.95])),
+        synthetic_pick_state(state, "a"),
     )
     state.set_alignment(
         "a", AlignmentPublication(0.5, 1.5, 2.0, None), np.array([0.25, 0.5, 0.75])
@@ -317,6 +305,7 @@ def test_set_selection_bumps_selection():
     st.set_points(
         "a",
         NativePoints(dev_values=np.arange(3.0), freqs=np.arange(3.0)),
+        synthetic_pick_state(st, "a"),
     )
     region = np.eye(3, dtype=np.bool_)
     st.set_selection({"a": region}, 0.0)
@@ -337,7 +326,11 @@ def _three_point_state() -> FluxDepState:
             np.linspace(0.0, 1.0, 3),
         )
         three = np.arange(3.0)
-        st.set_points(name, NativePoints(dev_values=three, freqs=three))
+        st.set_points(
+            name,
+            NativePoints(dev_values=three, freqs=three),
+            synthetic_pick_state(st, name),
+        )
     return st
 
 

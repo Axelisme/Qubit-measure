@@ -7,11 +7,10 @@
 `MainWindow` 接收 Controller，呈現 Spectra 與 Fit 頁。Spectra 頁把 **Spectrum** 下拉選單、**Remove** 和 Align／Sample 階段放在同一列，互動 editor 使用下方的整個寬度。未選光譜時，只隱藏階段按鈕。
 載入與匯出 dialog 收集輸入，將命令交給 Controller，不另建領域 State。
 `AnalyzePanelWidget` 在第一次進入 Fit 頁時建立，之後切頁只隱藏，保留分析階段狀態。
-`FilterStage` 呈現已發布的選點，數值計算交給 app owner。Edit 開啟原始格點上的草稿選區。Operation 預設 Erase，Perform on all 依模式選取或擦除整張格點，Clear 一律擦除。Apply 發布選區和 Min distance 並保留草稿，Finish 發布後關閉草稿。
+進入 Filter 時，`FilterStage` 開啟共用的選區 editor。有點的譜都對齊後才能打開。Operation 預設 Erase；Perform on all 依模式選取或擦除所有格點，Clear 一律擦除。放開筆刷、改 Min distance、操作整個選區或 Undo 都由 owner 發布。改筆刷寬度、模式、Show changes 或視野不使 fit 過期。
 
 `interactive/` 擁有定線、OneTone、TwoTone 與預覽的 Qt widgets 和 canvas。
-Widget 連接 `FluxDepInteractiveOwner` 的 live context，不以畫面是否可見決定草稿是否存在。
-Active spectrum 只決定顯示，切譜不退休其他 spectrum 的草稿。
+Align 放開拖曳就提交；OneTone 調 Threshold 就提交。Widget 連接 `FluxDepInteractiveOwner` 的 Session。切譜或切頁保留 Align、OneTone 與 Filter 的 Session、Undo 和視野。Magnitude only 與 Show changes 也是各自的顯示設定，不寫進採點存檔。
 Owner 與完整 pipeline 見 [fluxdep README](../README.md#architecture-and-owners)。
 
 ## TwoTone 採點工具

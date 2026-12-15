@@ -39,6 +39,9 @@ def picker_object_name(action: str) -> str:
     return f"fluxdep.picker.{action}"
 
 
+PlotViewport = tuple[tuple[tuple[float, float], tuple[float, float]], ...]
+
+
 class InteractiveMplWidget(QWidget):
     """Base widget: a Qt-embedded mpl canvas + a controls column + Finish.
 
@@ -141,6 +144,17 @@ class InteractiveMplWidget(QWidget):
     def _disconnect_canvas(self, connections: tuple[int, ...]) -> None:
         for connection in connections:
             self.canvas.mpl_disconnect(connection)
+
+    def viewport(self) -> PlotViewport:
+        """Capture each axes' visible x and y limits in figure order."""
+        return tuple((axes.get_xlim(), axes.get_ylim()) for axes in self.figure.axes)
+
+    def restore_viewport(self, viewport: PlotViewport) -> None:
+        """Restore a viewport captured from this picker layout."""
+        for axes, (xlim, ylim) in zip(self.figure.axes, viewport, strict=True):
+            axes.set_xlim(xlim)
+            axes.set_ylim(ylim)
+        self.redraw()
 
     def redraw(self) -> None:
         self.canvas.draw_idle()

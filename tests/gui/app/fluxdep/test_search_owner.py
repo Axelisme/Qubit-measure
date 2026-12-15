@@ -26,6 +26,7 @@ from zcu_tools.gui.session.operation_handles import OperationOutcome
 from zcu_tools.gui.session.ports import ProgressEvent
 from zcu_tools.gui.session.services.progress import ProgressService
 
+from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import perfect_fit_result
 from tests.gui.app.fluxdep._search_runtime import ControlledBackground
@@ -111,9 +112,16 @@ def test_changed_input_rejects_success(search_case, mutation, fluxonium_entry):
     elif mutation == "project":
         ctrl.setup_project(str(fluxonium_entry.result_path.parent.parent), "synthetic")
     elif mutation == "points":
-        ctrl.set_points("a", np.array([0.2]), np.array([4.1]))
+        ctrl.set_points(
+            "a", np.array([0.2]), np.array([4.1]), synthetic_pick_state(ctrl.state, "a")
+        )
     elif mutation == "empty":
-        ctrl.set_points("empty", np.array([]), np.array([]))
+        ctrl.set_points(
+            "empty",
+            np.array([]),
+            np.array([]),
+            synthetic_pick_state(ctrl.state, "empty"),
+        )
     else:
         entry = ctrl.state.spectrums["empty"]
         ctrl.remove_spectrum("empty")

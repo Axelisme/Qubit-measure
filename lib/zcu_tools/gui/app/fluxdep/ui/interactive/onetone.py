@@ -21,19 +21,13 @@ logger = logging.getLogger(__name__)
 
 
 class OneToneWidget(InteractiveMplWidget):
-    """Present one committed threshold/peak Session with Undo and Finish requests.
-
-    Controls use context.plugin.set_threshold and Session.undo. Finish is a
-    request to the app owner; get_result never reads artist or slider caches.
-    The control column holds the Threshold slider, Undo, then the status,
-    with Finish pinned at the bottom.
-    """
+    """Present the published threshold and peaks and their single-step Undo."""
 
     def __init__(self, context: OneTonePickContext) -> None:
         """Attach an open context without taking domain ownership.
 
         Teardown detaches only presentation. The owner
-        controls cancellation, spectrum invalidation and terminal publication.
+        handles publication on commit and retires input when the spectrum is removed.
         Closed input raises FailedPreconditionError before attachment.
         """
         context.session.ensure_input_open()
@@ -65,9 +59,6 @@ class OneToneWidget(InteractiveMplWidget):
         self._info.setObjectName(picker_object_name("status"))
         self._info.setWordWrap(True)
         self.controls_layout.addWidget(self._info)
-        self._finish = self.add_finish_button()
-        self._finish.clicked.disconnect()
-        self._finish.clicked.connect(self._request_finish)
         self._unsubscribe = context.session.subscribe(self._show_committed)
         self._show_committed()
 
@@ -77,7 +68,7 @@ class OneToneWidget(InteractiveMplWidget):
         try:
             self._context.session.ensure_input_open()
         except FailedPreconditionError:
-            for control in (self._threshold_slider, self._undo, self._finish):
+            for control in (self._threshold_slider, self._undo):
                 control.setEnabled(False)
             return False
         return True
@@ -112,10 +103,6 @@ class OneToneWidget(InteractiveMplWidget):
         )
         self._redraw_timer.start()
 
-    def _request_finish(self) -> None:
-        if self._input_open():
-            self.finished.emit()
-
     def get_result(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Return committed native device/GHz points, including an empty result."""
         result = analyze_onetone_pick(
@@ -130,5 +117,5 @@ class OneToneWidget(InteractiveMplWidget):
         self._detached = True
         self._redraw_timer.stop()
         self._unsubscribe()
-        for control in (self._threshold_slider, self._undo, self._finish):
+        for control in (self._threshold_slider, self._undo):
             control.setEnabled(False)

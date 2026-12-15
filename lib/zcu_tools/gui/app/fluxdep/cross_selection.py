@@ -28,7 +28,7 @@ class CrossSelectionPlugin(PluginDefinition[CrossSelectionState, CrossSelectionR
 
     set_min_distance, stroke, perform_on_all and clear establish single Undo;
     set_tool preserves it. The input query supplies fresh grids and points.
-    The app owner applies the selection without terminal finish.
+    The app owner publishes changed regions and distance without closing input.
     ValueError from numeric transitions becomes InvalidInputError without commit.
     Session owns off-owner/input-closed gates. Each action's payload is typed.
     """

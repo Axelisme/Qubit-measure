@@ -907,7 +907,7 @@ def test_undo_invalidates_pending_preview_and_closed_widget_cannot_finish(
     assert view.result.dev_values.size > 0
     emitted: list[bool] = []
     widget.finished.connect(lambda: emitted.append(True))
-    ctrl.interactive.cancel()
+    ctrl.interactive.begin_line_pick(context.spectrum_name)
     picker_button(widget, "finish").click()
     assert emitted == []
     assert widget.preview_view() is None

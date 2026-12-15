@@ -15,6 +15,8 @@ from zcu_tools.gui.app.fluxdep.state import (
 )
 from zcu_tools.gui.expected_error import InvalidInputError
 
+from tests.gui.app.fluxdep._points import synthetic_pick_state
+
 
 def _empty_points() -> NativePoints:
     e = np.empty(0, dtype=np.float64)
@@ -68,7 +70,9 @@ def test_store_set_active():
 
 def _with_points(st: FluxDepState, name: str, devs, freqs) -> None:
     st.put_spectrum(_entry(name))
-    PointsService(st).set_points(name, np.array(devs), np.array(freqs))
+    PointsService(st).set_points(
+        name, np.array(devs), np.array(freqs), synthetic_pick_state(st, name)
+    )
     if devs:
         AlignmentService(st).set_alignment(name, 0.0, 1.0)
 

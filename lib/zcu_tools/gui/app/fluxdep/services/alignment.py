@@ -9,21 +9,16 @@ write the spectrum entry on the Qt main thread.
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
 
 import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.models import NativePoints
-from zcu_tools.gui.app.fluxdep.core import (
-    ComponentFluxProvider,
-    ExportPlanner,
-    require_export_unit,
-)
+from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
+from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
 from zcu_tools.gui.app.fluxdep.state import (
     AlignmentPublication,
     FluxDepState,
-    spectrum_result_from_entry,
 )
 from zcu_tools.simulate import value2flux
 
@@ -33,16 +28,8 @@ logger = logging.getLogger(__name__)
 class AlignmentService:
     """Writes a spectrum's flux alignment (from the line-picker)."""
 
-    def __init__(
-        self,
-        state: FluxDepState,
-        *,
-        export_planner: ExportPlanner | None = None,
-        flux_context_provider: ComponentFluxProvider | None = None,
-    ) -> None:
+    def __init__(self, state: FluxDepState) -> None:
         self._state = state
-        self._export_planner = export_planner
-        self._flux_context_provider = flux_context_provider
 
     def set_alignment(
         self,
@@ -56,12 +43,9 @@ class AlignmentService:
         ``flux_period = 2 * |flux_int - flux_half|`` (the device-value span of one
         flux quantum). Re-map the raw spectrum's flux axis in one State commit,
         preserving native points and their completion.
-        inherited_from is retained only for an unmodified inherited draft;
-        omitted clears provenance for a direct/manual publication.
+        Pass inherited_from to record a source name; omission records direct alignment.
         Unknown name raises KeyError; nonfinite or coincident positions and
-        nonfinite mapped arrays raise ValueError without mutation. A configured
-        export planner selects the calibration device from these positions; its unit must
-        match the spectrum axis before publication. No conversion is performed.
+        nonfinite mapped arrays raise ValueError without mutation.
         Must run on the State owner thread.
         """
         entry = self._state.spectrums[name]
@@ -73,23 +57,6 @@ class AlignmentService:
             value2flux(entry.raw["dev_values"], flux_half, flux_period),
             dtype=np.float64,
         )
-        target = self._state.project
-        if target is not None and self._export_planner is not None:
-            candidate = replace(
-                entry,
-                flux_half=flux_half,
-                flux_int=flux_int,
-                flux_period=flux_period,
-                raw={**entry.raw, "fluxs": new_fluxs},
-                aligned=True,
-            )
-            require_export_unit(
-                target.resource,
-                target.component,
-                spectrum_result_from_entry(candidate),
-                planner=self._export_planner,
-                flux_context_provider=self._flux_context_provider,
-            )
         self._state.set_alignment(name, alignment, new_fluxs)
         logger.debug(
             "set_alignment: %r half=%g int=%g period=%g",
@@ -99,13 +66,6 @@ class AlignmentService:
             flux_period,
         )
 
-    def reset_alignment(self, name: str) -> None:
-        """Reopen alignment on the owner, preserving native points/completion.
-
-        Unknown names raise InvalidInputError (unknown_spectrum) without mutation.
-        """
-        self._state.reset_alignment(name)
-
 
 class PointsService:
     """Writes a spectrum's selected points (from the point-selection widget)."""
@@ -113,18 +73,16 @@ class PointsService:
     def __init__(self, state: FluxDepState) -> None:
         self._state = state
 
-    def reset_points(self, name: str) -> None:
-        """Clear points/completion on the owner, preserving alignment and seed.
-
-        InvalidInputError (unknown_spectrum) or FailedPreconditionError
-        (spectrum_not_aligned) leaves State and versions unchanged.
-        """
-        self._state.reset_points(name)
-
     def set_points(
-        self, name: str, dev_values: NDArray[np.float64], freqs: NDArray[np.float64]
+        self,
+        name: str,
+        dev_values: NDArray[np.float64],
+        freqs: NDArray[np.float64],
+        page_state: OneTonePickState | TwoTonePickState,
     ) -> None:
-        """Record selected (dev_value, freq) points, sorted by device value.
+        """Record selected (dev_value, freq) points and the picker snapshot.
+
+        Sort paired coordinates by device value. State rejects the wrong picker type.
 
         Complete picking even for zero points. No alignment is required.
         """
@@ -132,5 +90,5 @@ class PointsService:
         sorted_devs = np.asarray(dev_values, dtype=np.float64)[order]
         sorted_freqs = np.asarray(freqs, dtype=np.float64)[order]
         points = NativePoints(dev_values=sorted_devs, freqs=sorted_freqs)
-        self._state.set_points(name, points)
+        self._state.set_points(name, points, page_state)
         logger.debug("set_points: %r n=%d", name, sorted_devs.size)

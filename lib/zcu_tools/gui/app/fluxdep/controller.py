@@ -21,7 +21,9 @@ from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.cross_selection import CrossSelectionInputs
 from zcu_tools.analysis.fluxdep.models import TransitionDict
+from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
 from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
+from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
 from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
@@ -75,17 +77,8 @@ PendingKind = Literal["align", "sample"]
 
 
 def pending_kind(active: ActiveInteractiveContext) -> PendingKind | None:
-    """The spectrum draft kind a live interactive context stands for.
-
-    "align" for a line pick, "sample" for OneTone or TwoTone sampling, None
-    for the global Filter, which belongs to no spectrum. SpectrumRow.pending
-    and the GUI's stage-switch confirmation both read it.
-    """
-    if active.kind == "line":
-        return "align"
-    if active.kind == "selection":
-        return None
-    return "sample"
+    """Only a live TwoTone sampler has an unpublished draft."""
+    return "sample" if active.kind == "twotone" else None
 
 
 @dataclass(frozen=True)
@@ -99,10 +92,8 @@ class SpectrumRow:
     including a zero-point completion. point_count is the nonnegative number of
     published annotated points. filter_excluded_count counts points omitted by
     the published region and joint downsampling, not a live draft. It is zero
-    while points lack alignment. pending is the
-    spectrum's unfinished draft kind: "align" for a line pick, "sample" for
-    OneTone/TwoTone sampling, or None. The global Filter draft belongs to no
-    spectrum.
+    while points lack alignment. pending is "sample" for a live TwoTone draft,
+    otherwise None.
     """
 
     name: str
@@ -136,8 +127,6 @@ class Controller(BaseController[FluxDepState, EventBus]):
         project_root is optional export/path context, not an input-data location.
         """
         super().__init__(state, bus if bus is not None else EventBus(), project_root)
-        self._export_planner: ExportPlanner | None = None
-        self._flux_context_provider: ComponentFluxProvider | None = None
         self._load = LoadService(state)
         self._alignment = AlignmentService(state)
         self._points = PointsService(state)
@@ -226,18 +215,8 @@ class Controller(BaseController[FluxDepState, EventBus]):
         return name
 
     def configure_flux_context(self, provider: ComponentFluxProvider) -> None:
-        """Inject the lab projection for alignment and predictor exports.
-
-        Replaces the alignment service and fit export provider, preserving
-        spectra and the configured export planner.
-        """
+        """Inject the lab's flux projection for predictor exports on the owner."""
         self._state.assert_owner_thread()
-        self._flux_context_provider = provider
-        self._alignment = AlignmentService(
-            self.state,
-            export_planner=self._export_planner,
-            flux_context_provider=provider,
-        )
         self._fit.configure_flux_context(provider)
 
     def load_processed_spectrums(self, filepath: str) -> list[str]:
@@ -315,8 +294,8 @@ class Controller(BaseController[FluxDepState, EventBus]):
     ) -> list[str]:
         """Publish native half/integer lines and return downstream invalidated labels.
 
-        The picker passes inherited_from only when finishing an untouched
-        inherited draft. Other callers omit it for manually determined alignment.
+        Omit inherited_from for directly set alignment; callers may pass a
+        source name to record provenance.
         The service publishes the raw spectrum's flux axis and provenance under
         the same version bump, without changing native points. Invalid separation
         or raw flux values fail before writes.
@@ -327,37 +306,22 @@ class Controller(BaseController[FluxDepState, EventBus]):
         self._emit(SpectrumChangedPayload(name=name))
         return invalidated
 
-    def reset_alignment(self, name: str) -> None:
-        """Reopen alignment, keeping points/completion; emit one change on success.
-
-        Owner-thread command. Unknown name raises InvalidInputError
-        (unknown_spectrum) without publication.
-        """
-        self._alignment.reset_alignment(name)
-        self._emit(SpectrumChangedPayload(name=name))
-
-    def reset_points(self, name: str) -> None:
-        """Clear points/completion and reopen picking; emit one change on success.
-
-        Owner-thread command. Unknown name raises InvalidInputError
-        (unknown_spectrum); unaligned raises FailedPreconditionError
-        (spectrum_not_aligned). Failures do not publish.
-        """
-        self._points.reset_points(name)
-        self._emit(SpectrumChangedPayload(name=name))
-
     def set_points(
-        self, name: str, dev_values: NDArray[np.float64], freqs: NDArray[np.float64]
+        self,
+        name: str,
+        dev_values: NDArray[np.float64],
+        freqs: NDArray[np.float64],
+        page_state: OneTonePickState | TwoTonePickState,
     ) -> list[str]:
         """Publish native device/GHz points and return this publication's invalidated labels.
 
         PointsService sorts native coordinates by device value without requiring
-        an alignment. Validation failures publish nothing.
+        alignment. page_state is the snapshot from the picker for this spectrum. Validation failures publish nothing.
         Capture downstream facts before emitting; reentrant subscribers cannot
         change this receipt. State and events remain committed if an emit fails.
         """
         before = self.state.pipeline_snapshot()
-        self._points.set_points(name, dev_values, freqs)
+        self._points.set_points(name, dev_values, freqs, page_state)
         invalidated = self.state.invalidated(before)
         self._emit(SpectrumChangedPayload(name=name))
         return invalidated
@@ -583,19 +547,11 @@ class Controller(BaseController[FluxDepState, EventBus]):
 
         Composition calls this after construction and before creating the window.
         Replaces any previous policy. The callback supplies
-        calibration writes and a receipt from detached global/native positions;
-        alignment also queries its receipt before publishing, so incompatible
-        axis units fail before fitting. Its failures propagate
-        before publication or export output. Raises RuntimeError
+        calibration writes and a receipt from detached global/native positions.
+        Its failures propagate before export output. Raises RuntimeError
         off-owner. Until configured, export rejects with export_planner_missing.
         """
         self._state.assert_owner_thread()
-        self._export_planner = planner
-        self._alignment = AlignmentService(
-            self.state,
-            export_planner=planner,
-            flux_context_provider=self._flux_context_provider,
-        )
         self._fit.configure_export(planner)
 
     def export_params(self) -> str | None:

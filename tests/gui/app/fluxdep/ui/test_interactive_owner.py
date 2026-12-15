@@ -18,6 +18,7 @@ from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 from tests._lab import synthetic_lab
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._window import (
     SPECTRUM_CHOICE,
     editor,
@@ -51,7 +52,9 @@ def test_local_reopens_completed_point_picker_and_gui_uses_same_session(
     name = ctrl.load_spectrum(path, spec_type, "bias")
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, 0.0, 1.0)
-    ctrl.set_points(name, np.array([0.0]), np.array([5.0]))
+    ctrl.set_points(
+        name, np.array([0.0]), np.array([5.0]), synthetic_pick_state(ctrl.state, name)
+    )
     stage_button(window, "sample").click()
     if spec_type == "OneTone":
         context = ctrl.interactive.begin_onetone_pick(name)
@@ -85,6 +88,7 @@ def test_production_twotone_preview_and_finish_advance_stage(composition, twoton
     name = ctrl.load_spectrum(twotone_hdf5, "TwoTone", "bias")
     ctrl.set_active_spectrum(name)
     ctrl.set_alignment(name, 0.0, 1.0)
+    stage_button(window, "sample").click()
     context = ctrl.interactive.current_twotone_pick()
     widget = window.findChild(FindPointsWidget)
     assert context is not None
@@ -112,6 +116,7 @@ def test_shown_twotone_pages_background_edit_and_finish(
     window.show()
     picker = ComponentDriver(window)
     prefix = "fluxdep.picker."
+    picker.click(object_name="fluxdep.stage.sample")
 
     def capture(filename: str) -> None:
         qt_until(lambda: picker.observe("Finish").enabled, label=filename)
@@ -158,7 +163,12 @@ def test_shown_twotone_pages_background_edit_and_finish(
 def test_sample_twotone_erase_undo_and_finish(
     qapp, twotone_controller: Controller, tmp_path: Path
 ) -> None:
-    twotone_controller.set_points("two", np.empty(0), np.empty(0))
+    twotone_controller.set_points(
+        "two",
+        np.empty(0),
+        np.empty(0),
+        synthetic_pick_state(twotone_controller.state, "two"),
+    )
     window = MainWindow(twotone_controller)
     window.show()
     driver = ComponentDriver(window)
@@ -275,7 +285,7 @@ def test_leaving_twotone_editor_closes_floating_detection(
     assert not any(widget.object_name == dock for widget in driver.visible().widgets)
 
 
-def test_production_background_delivery_and_gui_finish_publish_same_session(
+def test_production_background_delivery_and_gui_edits_publish_same_session(
     composition, spectrum_hdf5, qapp
 ):
     ctrl, window = composition
@@ -295,6 +305,9 @@ def test_production_background_delivery_and_gui_finish_publish_same_session(
     qt_until(lambda: not context.plugin.alignment_busy, label="alignment delivery")
     assert context.plugin.info()["alignment_error"] is None
     assert context.session.can_undo()
+    aligned = context.session.snapshot()
+    entry = ctrl.state.get_spectrum(name)
+    assert (entry.flux_half, entry.flux_int) == (aligned.flux_half, aligned.flux_int)
     context.session.undo()
     context.plugin.execute_command(
         context.session, "move_line", {"role": "half", "position": 0.5}
@@ -305,7 +318,6 @@ def test_production_background_delivery_and_gui_finish_publish_same_session(
     widget = window.findChild(LinePickerWidget)
     assert widget is not None
     assert widget.get_result() == (0.5, 2.0)
-    picker_button(widget, "finish").click()
     assert ctrl.state.spectrums[name].aligned
     assert ctrl.state.spectrums[name].flux_period == 3.0
     assert ctrl.interactive.current_line_pick() is None

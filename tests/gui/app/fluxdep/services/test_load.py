@@ -21,6 +21,8 @@ from zcu_tools.gui.expected_error import (
     InvalidInputError,
 )
 
+from tests.gui.app.fluxdep._points import synthetic_pick_state
+
 
 def test_load_spectrum_populates_state(spectrum_hdf5):
     filepath, dev_values, freqs_ghz, _signals = spectrum_hdf5
@@ -319,6 +321,7 @@ def test_load_processed_roundtrip(spectrum_hdf5, tmp_path, empty):
         name,
         np.empty(0) if empty else np.array([0.0, 2.0]),
         np.empty(0) if empty else np.array([5.0, 5.5]),
+        synthetic_pick_state(st, name),
     )
     out = str(tmp_path / "spectrums.hdf5")
     ExportService(st).export_spectrums(filepath=out)

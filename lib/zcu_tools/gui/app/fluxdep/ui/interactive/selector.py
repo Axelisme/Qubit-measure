@@ -50,9 +50,7 @@ CrossSelectionPreviewSubmitter = Callable[
 class SelectorWidget(InteractiveMplWidget):
     """View of one context, never a second committed selection/filter mask.
 
-    Controls use shared Actions and Session.undo; Apply calls the app owner
-    and keeps input open. Finish (``fluxdep.picker.finish``) only emits
-    ``finished``; the host publishes and closes the context through the owner.
+    Controls commit through shared Actions and Session.undo; the owner publishes.
     Canvas press captures width/mode; release commits one complete stroke,
     including an outside-axes release. Move is pointer-only preview.
     """
@@ -61,13 +59,12 @@ class SelectorWidget(InteractiveMplWidget):
         self,
         context: CrossSelectionContext,
         *,
-        on_apply: Callable[[], CrossSelectionResult],
+        show_changes: bool = True,
         submit_preview: CrossSelectionPreviewSubmitter | None = None,
     ) -> None:
-        """Attach open context with Apply callback and 80ms-debounced projection.
+        """Attach an open context and show changes if requested.
 
-        on_apply publishes via owner and retains input/Undo; failures appear in
-        Status and remain editable. None submit_preview creates an owned runner.
+        None submit_preview creates an owned runner for debounced projections.
         Injected submitter delivers on owner loop; caller owns external cleanup.
         Success/error must match current numerical snapshot/generation, attached
         widget and open input. Tool-only changes reproject without downsampling.
@@ -78,7 +75,6 @@ class SelectorWidget(InteractiveMplWidget):
         super().__init__(controls_side="left")
         self.canvas.setObjectName(picker_object_name("spectrum"))
         self._context = context
-        self._on_apply = on_apply
         self._detached = False
         self._generation = 0
         self._view: CrossSelectionView | None = None
@@ -131,10 +127,9 @@ class SelectorWidget(InteractiveMplWidget):
             "Clear", lambda: context.plugin.clear.execute(context.session, None)
         )
         self._undo = self._button("Undo", context.session.undo)
-        self._button("Apply", self._apply_selection)
         self._show_changes = QtWidgets.QCheckBox("Show changes")
         self._show_changes.setAccessibleName("Show changes")
-        self._show_changes.setChecked(True)
+        self._show_changes.setChecked(show_changes)
         self._show_changes.toggled.connect(self._render)
         self.controls_layout.addWidget(self._show_changes)
         self._status = QtWidgets.QLabel()
@@ -144,10 +139,14 @@ class SelectorWidget(InteractiveMplWidget):
         self._status.setWordWrap(True)
         self.controls_layout.addWidget(self._status)
         self.controls_layout.addStretch()
-        self.add_finish_button()
         self._unsubscribe = context.session.subscribe(self._show_committed)
         self._reproject_controls()
         self._schedule_preview()
+
+    @property
+    def show_changes(self) -> bool:
+        """Whether differences from the previous selection are displayed."""
+        return self._show_changes.isChecked()
 
     def preview_view(self) -> CrossSelectionView | None:
         """Read detached latest successful view, or None pending/failed/detached.
@@ -291,12 +290,6 @@ class SelectorWidget(InteractiveMplWidget):
             self._reproject_controls()
             self._status.setText(str(exc))
 
-    def _apply_selection(self) -> None:
-        kept = self._on_apply().point_mask
-        self._status.setText(
-            f"Applied {np.count_nonzero(kept)}/{kept.size}; input remains open"
-        )
-
     def _reproject_controls(self) -> None:
         state = self._context.session.snapshot()
         for slider, value in (
@@ -386,7 +379,7 @@ class SelectorWidget(InteractiveMplWidget):
                 error,
             )
         except Exception as exc:
-            # Submission failure is presentation-only; Apply still computes synchronously.
+            # Submission failure is presentation-only; selection is already committed.
             logger.exception("Cross-selection preview submission failed")
             error(exc)
 

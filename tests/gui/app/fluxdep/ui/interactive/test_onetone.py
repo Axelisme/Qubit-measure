@@ -11,14 +11,11 @@ from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QSlider
 from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import ResultPreviewWidget
-from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import (
-    column_tops,
     picker_button,
-    unlabelled_inputs,
 )
 
 
@@ -80,20 +77,6 @@ def test_threshold_control_can_exceed_the_old_limit(widget, tmp_path: Path) -> N
     driver.screenshot(tmp_path / "02-threshold-high.png")
 
 
-def test_finish_request_rejected_after_terminal_input(widget, onetone_controller):
-    view, context = widget
-    fired: list[bool] = []
-    view.finished.connect(lambda: fired.append(True))
-    finish = picker_button(view, "finish")
-    finish.click()
-    assert fired == [True]
-    committed = context.session.snapshot()
-    onetone_controller.interactive.finish_onetone_pick()
-    assert context.session.snapshot() == committed
-    finish.click()
-    assert fired == [True]
-
-
 def test_detach_remount_retains_domain_and_undo(widget, onetone_controller, qapp):
     view, context = widget
     seed = context.session.snapshot()
@@ -113,38 +96,6 @@ def test_detach_remount_retains_domain_and_undo(widget, onetone_controller, qapp
         replacement.teardown()
         replacement.deleteLater()
         qapp.processEvents()
-
-
-def test_main_window_finish_publishes_and_advances_to_preview(qapp, onetone_controller):
-    window = MainWindow(onetone_controller)
-    try:
-        view = window.findChildren(OneToneWidget)[0]
-        context = onetone_controller.interactive.current_onetone_pick()
-        assert context is not None
-        context.plugin.set_threshold.execute(context.session, 0.1)
-        expected = view.get_result()
-        picker_button(view, "finish").click()
-        entry = onetone_controller.state.spectrums["one"]
-        assert entry.points_completed
-        np.testing.assert_array_equal(entry.points["dev_values"], np.sort(expected[0]))
-        assert window.findChildren(ResultPreviewWidget)
-        assert onetone_controller.interactive.current_onetone_pick() is None
-    finally:
-        window.close()
-        window.deleteLater()
-        qapp.processEvents()
-
-
-def test_control_column_runs_settings_edits_status_then_finish(widget):
-    view, _context = widget
-    view.resize(1000, 700)
-    view.show()
-    tops = column_tops(view, ["threshold", "undo", "status", "finish"])
-    assert tops == sorted(tops) and len(set(tops)) == len(tops)
-    finish = picker_button(view, "finish")
-    assert finish.mapTo(view, finish.rect().bottomLeft()).y() > 0.9 * view.height()
-    assert view.canvas.x() < finish.mapTo(view, finish.rect().topLeft()).x()
-    assert unlabelled_inputs(view) == []
 
 
 def test_background_matches_the_preview_and_draws_the_dip_dark(

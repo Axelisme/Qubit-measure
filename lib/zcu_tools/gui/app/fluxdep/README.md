@@ -50,15 +50,15 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 | 階段 | 操作與產物 |
 | --- | --- |
 | J1 資料可用性 | 在 Spectra 載入並預覽 OneTone 或 TwoTone HDF5。 |
-| J2 對齊 | 在 Spectra → Align 用 LinePicker 定線。每張譜保有 `flux_half`、`flux_int` 與 `flux_period`，可讓另一張譜繼承。 |
-| J3 採樣 | 在 Spectra → Sample 用 OneTone slider，或從 TwoTone 自動起點用筆刷調整選區。不必先對齊。 |
-| J6 剔除 | 在 Fit → Filter 用跨譜 Selector 編輯每張譜在原始格點上的選區，再設定 `min_distance`。 |
+| J2 對齊 | 在 Spectra → Align 用 LinePicker 定線。第一次打開發布初始對齊。移線、Swap Lines、Auto Align 或 Undo 改線時，立即發布。 |
+| J3 採樣 | 在 Spectra → Sample，OneTone 第一次打開就發布預設門檻的峰，調門檻或 Undo 就重發；TwoTone 用筆刷調整自動採點，再按 Finish 發布。不必先對齊。 |
+| J6 剔除 | 在 Fit → Filter 打開跨譜 Selector。對有點且還沒有遮罩的譜先發布全選。筆刷、整譜選取或擦除、Min distance 和 Undo 直接發布變更。每張有點的譜都有遮罩後才解鎖 Search。 |
 | J4 躍遷假設與搜尋 | 在 Fit → Search 指定資料庫、參數範圍及 transitions，以採樣及篩選的點搜尋 EJ／EC／EL。 |
 | J5 驗收 | 在 Fit → Show 看結果疊圖，配合 Search 頁的診斷圖判讀。工具驗證通過不等於物理校準正確。 |
 
 步驟間直接傳資料。可在同一集合累積多張譜、覆做上游步驟、[保存採點 checkpoint](#採點-checkpoint)，並[匯出搜尋結果](#entry-and-export)。
 
-用 Spectra 頁頂列的 **Spectrum** 下拉選單（objectName `fluxdep.spectrum.select`）切譜，旁邊的 **Remove** 移除選中的譜。選項顯示譜的顯示名、種類、階段與已發布的點數。有未完成的草稿或被 Filter 排除的點時，也會列在同一個選項。切譜不會捨棄草稿。
+用 Spectra 頁頂列的 **Spectrum** 下拉選單（objectName `fluxdep.spectrum.select`）切譜，旁邊的 **Remove** 移除選中的譜。選項顯示譜的顯示名、種類、階段與已發布的點數。選項也會列出 TwoTone 草稿和被 Filter 排除的點數。切譜保留互動狀態與 Undo。
 
 新載入的譜以來源檔案的絕對 realpath 為身分。不同 run 的 `data.h5` 可以並存，同一路徑重複載入會報錯，經過符號連結也一樣。要重新載入，先按 **Remove**。**Spectrum** 與載入對話框的 **Inherit from** 都顯示「上層目錄/檔名」，滑鼠停在選項上可看完整身分。J3 結果預覽與 J5 過期原因也用顯示名。程式指定譜及錯誤訊息用身分，不用顯示名。
 
@@ -82,7 +82,7 @@ Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空�
 
 ### 採點 checkpoint
 
-`services.export.ExportService` 寫入採點後的中間集合，預設路徑是 `<entry>/fluxdep/spectrums.hdf5`。它保留全部已採點。已發布的 Filter 選區留在 app 的 State，不寫入 v2 檔；還原的譜沒有已發布的選區。匯出不變更分析資料或版本。對來源檔名為 `data.h5` 的譜，以檔案所在目錄的名稱作為 group 名。其他原始檔用檔名。還原的譜沿用原 group 名。如果 group 名為空（例如 `/data.h5` 沒有具名的上層目錄），或多張譜取到同一個 group 名，匯出列出相關身分，不建立檔案。寫入失敗不回復已完成的輸出，由 caller 決定後續清理。
+`services.export.ExportService` 寫入採點後的中間集合，預設路徑是 `<entry>/fluxdep/spectrums.hdf5`。它保留全部已採點。v2 不保存已發布的 Filter 選區或 OneTone 門檻與峰索引。還原後，Filter 初始全選，OneTone 用預設門檻開啟編輯。匯出不變更分析資料或版本。對來源檔名為 `data.h5` 的譜，以檔案所在目錄的名稱作為 group 名。其他原始檔用檔名。還原的譜沿用原 group 名。如果 group 名為空（例如 `/data.h5` 沒有具名的上層目錄），或多張譜取到同一個 group 名，匯出列出相關身分，不建立檔案。寫入失敗不回復已完成的輸出，由 caller 決定後續清理。
 
 `services.load.LoadService` 還原對齊及採點，包括已完成但沒有點的譜。Restore 不需先開 Project，也不做匯出單位預檢。兩個 service 透過 `analysis.fluxdep.io` 只讀寫 spectrums v2。v2 不記錄是否已對齊，Restore 一律當成已對齊。Export spectra 因此拒絕有點但未對齊的譜，並指明譜名；沒有點的譜照常匯出。還原後，group 名就是譜的身分與顯示名。每張譜保存 offset、signed period、儀器身分及選填 snapshot。還原由 offset／period 算回 half／integer 線，不再加入 snapshot 的儀器貢獻。舊 collection 須先用 `python -m migrations.upgrade_spectrums` [離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v2.md#明確升級)。
 
@@ -108,13 +108,15 @@ J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，
 
 ### Architecture and owners
 
-[`app.py`](app.py) 的 `FluxDepGuiBehavior` 組裝 Controller 與 MainWindow，先透過 [`lab.FluxDepGuiLab`](lab.py) 呼叫 registrar，再從 `AnalysisSelection` 開啟目標。`FluxDepGuiLab` 也提供 planner、flux context provider 和 `fluxdep_experiment_types`。Controller 將 provider 交給 AlignmentService 與 FitService，不交給 LoadService。`MainWindow` 把實驗名對照交給 Load 對話框；同一份對照決定 Skip 的接受名單與 Type 預選。Framework 不 import lab。程序的組合根是 [`apps.fluxdep`](../../../../../apps/fluxdep.py)，`scripts/app/run_fluxdep_gui.py` 只委派 `main(argv)`，見 [ADR-0064](../../../../../docs/adr/0064-process-startup.md)。
+[`app.py`](app.py) 的 `FluxDepGuiBehavior` 組裝 Controller 與 MainWindow，先透過 [`lab.FluxDepGuiLab`](lab.py) 呼叫 registrar，再從 `AnalysisSelection` 開啟目標。`FluxDepGuiLab` 也提供 planner、flux context provider 和 `fluxdep_experiment_types`。Controller 將 provider 交給 FitService 的參數匯出。對齊和載入不做匯出單位預檢。`MainWindow` 把實驗名對照交給 Load 對話框；同一份對照決定 Skip 的接受名單與 Type 預選。Framework 不 import lab。程序的組合根是 [`apps.fluxdep`](../../../../../apps/fluxdep.py)，`scripts/app/run_fluxdep_gui.py` 只委派 `main(argv)`，見 [ADR-0064](../../../../../docs/adr/0064-process-startup.md)。
 
 [`MainWindow`](ui/main_window.py) 把使用者操作交給 [`Controller`](controller.py)。[Services](services/) 是同步、Qt-free 且可獨立呼叫的 state 轉接，不發 bus 事件。純運算共用 `analysis.fluxdep` 與 `analysis.spectrum`。Controller 持有此 app 的 State、services 和 event bus，協調 State 更新後再送事件。[`event_bus.py`](event_bus.py) 定義本 app 的 payload，經 `gui.event_bus.BaseEventBus` 訂閱各 `BasePayload` 子型別。不共用 Measure 的 state、版本或背景工作。
 
 所有 State 寫入都在 Qt 主執行緒。Worker 只經 owner loop 交付計算結果。TwoTone preview completion 只更新呈現，不改 Session 或譜中已提交的採點。定線、選點及結果預覽的[互動 widget](ui/interactive/)各有 canvas。
 
-[`interactive.FluxDepInteractiveOwner`](interactive.py) 對每張譜保存 live 定線、OneTone、TwoTone 的 context 與 Undo，跨譜 Filter 只有一份，草稿只保留選區、Min distance、筆刷與單層 Undo。畫面和筆刷都讀當下的譜與對齊；採點或對齊變更不關掉 Filter 草稿。每張 TwoTone 譜的偵測快取留到移除；改對齊後回採點可重用相同參數的偵測結果。OneTone、TwoTone 與 [Filter](ui/filter_stage.py) 的控制項直接呼叫 `gui.interactive` 的型別化 Action 與 Session，不宣告遠端命令。Active 只決定顯示，切換不退休草稿，detach 不中止 Session。窗口接受關閉後才 dispose contexts 並排空互動 runner。MainWindow 首次進入 Fit 頁才建立唯一的 [AnalyzePanelWidget](ui/analyze_panel.py)，切頁只隱藏，保留各階段狀態。
+[`interactive.FluxDepInteractiveOwner`](interactive.py) 為每張譜分別保留定線與 OneTone context。Filter 的 context 在整個集合中共用。這三頁的 Session 在提交後發布，切頁或外部發布不會關閉 Session。只有 TwoTone 草稿仍走 Finish。每張 TwoTone 譜的偵測快取留到譜移除。
+
+Filter 不快取點雲。繪圖與筆刷讀取當下的點、對齊和原始格點。移除光譜會丟掉該譜的 context、顯示設定和 Filter 遮罩，並清除 Filter 的 Undo。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。關窗時先停止互動輸入，再排空 runner。
 
 ### 中性模組的依賴
 
@@ -126,7 +128,7 @@ J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，
 
 ### `ComponentFluxProvider`
 
-`ComponentFluxProvider = Callable[[ComponentSchema], ComponentFluxContext]`。由 lab 實作這個 callable，解讀 detached global 元件 schema，提供對齊預檢及[匯出](#entry-and-export)所需的儀器與 flux frame。框架不解讀 lab 的 flux 欄位，也不讀 live device。
+`ComponentFluxProvider = Callable[[ComponentSchema], ComponentFluxContext]`。由 lab 實作這個 callable，解讀 detached global 元件 schema，提供[參數匯出](#entry-and-export)所需的儀器與 flux frame。框架不解讀 lab 的 flux 欄位，也不讀 live device。
 
 ### `component_flux_context`
 
@@ -192,4 +194,4 @@ I/O 或 schema 失敗不提供跨檔 rollback 或重試。已完成的寫入保�
 
 ### `spectrum_result_from_entry`
 
-`gui.app.fluxdep.state.spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult` 是唯一的 GUI 譜轉接。它由 half 與 signed period 產生 affine mapping，從原生點重算 flux，其他譜和點的陣列不複製。已記錄的空 snapshot 保留，未記錄的 snapshot 省略。[Checkpoint](#採點-checkpoint)、參數匯出、單位預檢及疊圖皆用這份轉換。
+`gui.app.fluxdep.state.spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult` 是唯一的 GUI 譜轉接。它由 half 與 signed period 產生 affine mapping，從原生點重算 flux，其他譜和點的陣列不複製。已記錄的空 snapshot 保留，未記錄的 snapshot 省略。[Checkpoint](#採點-checkpoint)、參數匯出及疊圖都用這份轉換。

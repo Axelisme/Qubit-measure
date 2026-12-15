@@ -29,7 +29,6 @@ def test_onetone_line_picker_draws_the_sample_picker_background(
         sample = editor(win)  # the window opens the aligned spectrum for sampling
         assert isinstance(sample, OneToneWidget)
         expected, expected_clim = _background(sample)
-        ctrl.interactive.cancel("one")
         stage_button(win, "align").click()
         lines = editor(win)
         assert isinstance(lines, LinePickerWidget)
@@ -101,9 +100,9 @@ def test_twotone_line_picker_keeps_the_phase_projection_of_its_preview(
         assert not np.allclose(expected, magnitude, rtol=0, atol=1)
     finally:
         preview.deleteLater()
+    ctrl.interactive.begin_line_pick("two")
     win = MainWindow(ctrl)
     try:
-        ctrl.interactive.cancel("two")  # the window opened the sample picker
         stage_button(win, "align").click()
         lines = editor(win)
         assert isinstance(lines, LinePickerWidget)

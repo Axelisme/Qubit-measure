@@ -48,7 +48,6 @@ def selector(qapp, cross_controller):
 
     widget = SelectorWidget(
         context,
-        on_apply=cross_controller.interactive.apply_cross_selection,
         submit_preview=submit,
     )
     yield widget, context, jobs
@@ -58,9 +57,7 @@ def selector(qapp, cross_controller):
     qapp.processEvents()
 
 
-def test_controls_share_state_tool_undo_and_nonterminal_apply(
-    selector, cross_controller
-):
+def test_controls_share_state_tool_undo_and_publish(selector, cross_controller):
     widget, context, _ = selector
     width = control(widget, QtWidgets.QSlider, "Brush width")
     distance = control(widget, QtWidgets.QSlider, "Min distance")
@@ -74,7 +71,6 @@ def test_controls_share_state_tool_undo_and_nonterminal_apply(
     ) == (0.02, 0.06)
     control(widget, QtWidgets.QPushButton, "Perform on all").click()
     assert not widget.get_result().point_mask.any()
-    control(widget, QtWidgets.QPushButton, "Apply").click()
     assert cross_controller.selected_pointcloud()[0].size == 0
     assert cross_controller.interactive.current_cross_selection() is context
     control(widget, QtWidgets.QPushButton, "Undo").click()
@@ -110,9 +106,7 @@ def test_pointer_only_preview_release_once_and_outside_axes(selector):
 @pytest.fixture
 def shown_selector(qapp, cross_controller):
     context = cross_controller.interactive.begin_cross_selection()
-    widget = SelectorWidget(
-        context, on_apply=cross_controller.interactive.apply_cross_selection
-    )
+    widget = SelectorWidget(context)
     widget.resize(1000, 700)
     widget.show()
     yield ComponentDriver(widget)
@@ -130,10 +124,8 @@ def test_distance_and_width_controls_can_exceed_the_old_limit(
     qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
     driver.press_key(QtCore.Qt.Key.Key_End, object_name="fluxdep.picker.min_distance")
     qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected "))
-    driver.click("Apply")
-    assert driver.observe(object_name=status).text in (
-        "Applied 1/4; input remains open",
-        "Applied 2/4; input remains open",
+    assert driver.observe(object_name=status).text.startswith(
+        ("Selected 1/4", "Selected 2/4")
     )
     driver.screenshot(tmp_path / "01-j6-large-distance.png")
 
@@ -142,8 +134,6 @@ def test_distance_and_width_controls_can_exceed_the_old_limit(
     driver.press_key(QtCore.Qt.Key.Key_End, object_name="fluxdep.picker.brush_width")
     driver.click_at(*driver.plot_point(0.5, 4.5, object_name="fluxdep.picker.spectrum"))
     qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 0/4"))
-    driver.click("Apply")
-    assert driver.observe(object_name=status).text == "Applied 0/4; input remains open"
     driver.screenshot(tmp_path / "02-j6-wide-brush.png")
 
 
@@ -178,9 +168,6 @@ def test_default_erase_perform_all_undo_and_clear_are_region_actions(
     selected(0)
     driver.screenshot(tmp_path / "04-clear-in-select-mode.png")
 
-    driver.click("Apply")
-    assert driver.observe(object_name=status).text == "Applied 0/4; input remains open"
-    assert driver.observe(object_name="fluxdep.picker.finish").enabled
     driver.screenshot(tmp_path / "05-applied.png")
 
 
@@ -252,7 +239,7 @@ def test_latest_success_discards_old_error_and_old_success(selector):
     assert "obsolete error" not in status.text()
 
 
-def test_latest_error_is_visible_and_cannot_block_synchronous_apply(
+def test_latest_error_is_visible_and_cannot_block_committed_publication(
     selector, cross_controller
 ):
     widget, context, jobs = selector
@@ -262,26 +249,23 @@ def test_latest_error_is_visible_and_cannot_block_synchronous_apply(
     jobs[-1].on_error(RuntimeError("latest failure"))
     assert widget.preview_view() is None
     assert "latest failure" in control(widget, QtWidgets.QLabel, "Status").text()
-    control(widget, QtWidgets.QPushButton, "Apply").click()
     assert cross_controller.selected_pointcloud()[0].size == 0
     assert context.session.can_undo()
 
 
-def test_teardown_rejects_stale_apply_and_late_preview_without_cancelling_owner(
+def test_teardown_rejects_stale_controls_and_late_preview_without_cancelling_owner(
     selector, cross_controller
 ):
     widget, context, jobs = selector
     wait_for_debounce()
     job = jobs[-1]
-    apply_button = control(widget, QtWidgets.QPushButton, "Apply")
+    clear = control(widget, QtWidgets.QPushButton, "Clear")
     widget.teardown()
     job.on_done(job.compute())
     job.on_error(RuntimeError("late failure"))
     assert widget.preview_view() is None
-    apply_button.click()
-    assert all(
-        entry.region_mask is None for entry in cross_controller.state.spectrums.values()
-    )
+    clear.click()
+    assert cross_controller.selected_pointcloud()[0].size == 4
     assert cross_controller.interactive.current_cross_selection() is context
     with pytest.raises(FailedPreconditionError):
         widget.get_result()

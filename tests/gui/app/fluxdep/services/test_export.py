@@ -20,6 +20,7 @@ from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpecType
 from zcu_tools.gui.expected_error import FailedPreconditionError
 
 from tests.gui.app.analysis_project._native import native_spectrum_file
+from tests.gui.app.fluxdep._points import synthetic_pick_state
 
 
 def test_export_empty_raises(tmp_path):
@@ -36,7 +37,9 @@ def test_v2_export_refuses_unaligned_spectrum_with_points(spectrum_hdf5, tmp_pat
     filepath, *_ = spectrum_hdf5
     state = FluxDepState()
     name = LoadService(state).load_spectrum(filepath, "OneTone", "bias")
-    PointsService(state).set_points(name, np.array([0.0]), np.array([5.0]))
+    PointsService(state).set_points(
+        name, np.array([0.0]), np.array([5.0]), synthetic_pick_state(state, name)
+    )
     path = tmp_path / "checkpoint.h5"
 
     with pytest.raises(FailedPreconditionError) as caught:
@@ -51,7 +54,9 @@ def test_export_accepts_unaligned_spectrum_with_empty_points(spectrum_hdf5, tmp_
     filepath, *_ = spectrum_hdf5
     state = FluxDepState()
     name = LoadService(state).load_spectrum(filepath, "OneTone", "bias")
-    PointsService(state).set_points(name, np.empty(0), np.empty(0))
+    PointsService(state).set_points(
+        name, np.empty(0), np.empty(0), synthetic_pick_state(state, name)
+    )
     path = tmp_path / "checkpoint.h5"
 
     output = ExportService(state).export_spectrums(str(path))
@@ -67,7 +72,9 @@ def test_export_roundtrips_via_load_spectrums(spectrum_hdf5, tmp_path):
     st = FluxDepState()
     name = LoadService(st).load_spectrum(filepath, "OneTone", "bias")
     AlignmentService(st).set_alignment(name, flux_half=0.0, flux_int=1.0)
-    PointsService(st).set_points(name, np.array([0.0, 2.0]), np.array([5.0, 5.5]))
+    PointsService(st).set_points(
+        name, np.array([0.0, 2.0]), np.array([5.0, 5.5]), synthetic_pick_state(st, name)
+    )
 
     out = str(tmp_path / "spectrums.hdf5")
     resolved = ExportService(st).export_spectrums(filepath=out)

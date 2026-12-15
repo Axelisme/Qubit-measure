@@ -4,7 +4,7 @@ One panel (a MainWindow singleton) gathers the three post-selection analysis
 steps under a stage bar ``1 Filter -> 2 Search -> 3 Show``. A stage is locked
 until the earlier ones are done: Search until every sampled spectrum has a
 published Filter mask, Show until Search is unlocked and a search result
-exists, and both while a Filter draft is live. A running search's Cancel
+exists. A running search's Cancel
 ignores the locks.
 
 - **Filter**: the published masks read-only, or the live cross-spectrum
@@ -67,7 +67,6 @@ from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import (
     FitChangedPayload,
-    InteractiveChangedPayload,
     SearchChangedPayload,
     SelectionChangedPayload,
     SpectrumAddedPayload,
@@ -216,9 +215,6 @@ class AnalyzePanelWidget(QWidget):
         self._bus_subs.subscribe(
             ctrl.bus, SearchChangedPayload, self._on_search_changed
         )
-        self._bus_subs.subscribe(
-            ctrl.bus, InteractiveChangedPayload, self._on_interactive_changed
-        )
         # Every fit upstream: spectrum collection, alignment/points, Filter masks.
         for upstream in (
             SpectrumAddedPayload,
@@ -275,28 +271,18 @@ class AnalyzePanelWidget(QWidget):
         root.addWidget(self._pages, stretch=1)
 
     def _refresh_stages(self) -> None:
-        """Mark each stage from published State and the live Filter draft.
+        """Gate Search on complete Filter masks and Show on a Search result.
 
-        Filter needs alignment for every spectrum with points and is done once
-        each of them has a published mask. Search is done once
-        a search result exists. Search needs a done Filter and no live Filter
-        draft; Show needs an unlocked Search and a result, so an old result
-        stays hidden behind a locked Search. A locked stage stays shown if it
-        is current; its form (Search, with Search and Export) or display
-        choices (Show) are disabled until it unlocks. A running search's
-        Cancel and Show's navigation toolbar remain usable regardless of
-        stage locks.
+        A locked stage stays visible if already current. Its inputs stay disabled
+        until it unlocks. Search Cancel and Show navigation stay usable.
         """
         state = self._ctrl.state
-        drafting = self._ctrl.interactive.current_cross_selection() is not None
         sampled = [e for e in state.spectrums.values() if e.point_count > 0]
         filtered = bool(sampled) and all(e.region_mask is not None for e in sampled)
         has_result = state.fit.has_result
         filter_locked = state.has_unaligned_points
-        search_locked = filter_locked or drafting or not filtered
-        filter_status = stage_status(
-            done=filtered, draft=drafting, locked=filter_locked
-        )
+        search_locked = filter_locked or not filtered
+        filter_status = stage_status(done=filtered, draft=False, locked=filter_locked)
         search_status = stage_status(done=has_result, draft=False, locked=search_locked)
         show_status = stage_status(
             done=False, draft=False, locked=search_locked or not has_result
@@ -555,9 +541,8 @@ class AnalyzePanelWidget(QWidget):
         """Show and refresh a stage on the State-owner Qt thread.
 
         Locks gate the stage bar's clicks; this entry still shows a locked
-        stage with its inputs disabled when returning to Fit. Filter reattaches
-        a live context's Selector without resetting input/Undo, else shows the
-        published masks; it never begins a context. Search/show detach the
+        stage with its inputs disabled when returning to Fit. Opening Filter
+        publishes missing masks and keeps any existing input and Undo. Search/show detach the
         Filter view and never cancel its context. Search forms/progress refresh
         from the app owner. Invalid tab raises ValueError; foreign-thread
         access raises RuntimeError.
@@ -575,17 +560,11 @@ class AnalyzePanelWidget(QWidget):
         self._refresh_stages()
         self._refresh_search()
 
-    def _on_interactive_changed(self, payload: InteractiveChangedPayload) -> None:
-        # The Filter stage follows its own view; opened/closed drafts move locks.
-        if payload.kind == "selection" and payload.phase != "updated":
-            self._refresh_stages()
-
     def activate(self) -> None:
         """Refresh the singleton; on Filter, rebuild the stage's view.
 
         Explicit refresh; MainWindow routes Fit page entries through show_tab.
-        Retire the old view first, so hidden controls cannot Apply stale data.
-        It never begins a Filter context; invalid inputs propagate.
+        Reattach Filter with its previous display settings and publish missing masks.
         """
         self._refresh_search()
         if self._tab == "filter":
@@ -597,7 +576,7 @@ class AnalyzePanelWidget(QWidget):
         """Retire Filter's view without cancelling the app context.
 
         Call when leaving the Fit page. Other stages/forms remain intact.
-        The app owns context invalidation on active/source/picker switches.
+        The owner retains Filter input until app disposal.
         """
         self._filter.detach()
 

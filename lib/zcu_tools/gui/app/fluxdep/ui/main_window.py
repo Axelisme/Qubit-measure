@@ -71,13 +71,13 @@ from zcu_tools.gui.app.fluxdep.interactive import (
     TwoTonePickContext,
 )
 from zcu_tools.gui.app.fluxdep.state import SpecType
+from zcu_tools.gui.app.fluxdep.ui.interactive.base import PlotViewport
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import ResultPreviewWidget
 from zcu_tools.gui.app.fluxdep.ui.stage_bar import StageBar, stage_status
 from zcu_tools.gui.event_bus import EventSubscriptions
-from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.widgets.dialog_presenter import (
@@ -171,6 +171,7 @@ class MainWindow(QMainWindow):
             interactive_runner.setParent(self)
         self._event_scope = LifetimeScope(self)
         self._editor_context_id: int | None = None
+        self._picker_viewports: dict[int, PlotViewport] = {}
         # The stage whose picker the editing area shows; None for a preview.
         self._editor_stage: PendingKind | None = None
         self.setWindowTitle("fluxdep-gui")
@@ -316,6 +317,8 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(
                 0, self._event_scope.callback(self._show_after_closed_draft)
             )
+        if payload.phase == "closed":
+            self._picker_viewports.pop(payload.context_id, None)
         self._refresh_stage_bar()
 
     def _on_project_changed(self, _payload: ProjectChangedPayload) -> None:
@@ -333,10 +336,15 @@ class MainWindow(QMainWindow):
 
     def _on_spectrum_changed(self, payload: SpectrumChangedPayload) -> None:
         self._refresh_spectrum_choices()
-        # A stage change (aligned / points_completed) on the active spectrum must
-        # advance its editing widget (line-picker → point-selector → done).
         if payload.name == self._ctrl.state.active_spectrum:
-            self._rebuild_editor(open_picker=True)
+            # Publications update status, not the live editor or its pointer gesture.
+            if isinstance(self._current_editor, ResultPreviewWidget) or (
+                self._current_editor is None
+                and self._ctrl.interactive.inspect(payload.name) is None
+            ):
+                self._rebuild_editor()
+            else:
+                self._refresh_stage_bar()
 
     # --- top bar and spectrum choices ---------------------------------------
 
@@ -394,6 +402,12 @@ class MainWindow(QMainWindow):
 
     def _clear_editor(self) -> None:
         if self._current_editor is not None:
+            if self._editor_context_id is not None and isinstance(
+                self._current_editor, (LinePickerWidget, OneToneWidget)
+            ):
+                self._picker_viewports[self._editor_context_id] = (
+                    self._current_editor.viewport()
+                )
             if isinstance(
                 self._current_editor,
                 (LinePickerWidget, OneToneWidget, FindPointsWidget),
@@ -466,14 +480,8 @@ class MainWindow(QMainWindow):
         if isinstance(context, LinePickContext):
             entry = self._ctrl.state.spectrums[context.spectrum_name]
             widget = LinePickerWidget(context, onetone=entry.spec_type == "OneTone")
-            widget.finished.connect(lambda: self._finish_lines(context.spectrum_name))
         elif isinstance(context, OneTonePickContext):
             widget = OneToneWidget(context)
-            widget.finished.connect(
-                lambda: self._ctrl.interactive.finish_onetone_pick(
-                    context.spectrum_name
-                )
-            )
         else:
             widget = FindPointsWidget(context)
             widget.finished.connect(
@@ -486,23 +494,19 @@ class MainWindow(QMainWindow):
         if active is None or active.context is not context:
             raise RuntimeError("picker context changed while attaching its view")
         self._editor_context_id = active.context_id
+        viewport = self._picker_viewports.get(active.context_id)
+        if viewport is not None and isinstance(
+            widget, (LinePickerWidget, OneToneWidget)
+        ):
+            widget.restore_viewport(viewport)
         self._editor_stage = (
             "align" if isinstance(context, LinePickContext) else "sample"
         )
 
-    def _finish_lines(self, name: str) -> None:
-        try:
-            self._ctrl.interactive.finish_line_pick(name)
-        except (FailedPreconditionError, ValueError, RuntimeError) as exc:
-            self._show_error("Alignment failed", str(exc))
-
     def _refresh_stage_bar(self) -> None:
-        """Mark the active spectrum's stages from State and its live draft.
+        """Show published stage status and any live TwoTone draft.
 
-        Align and Sample are both open on load. Each is done once its result
-        is published. A live draft marks its stage as draft. The current stage is the one whose picker is shown.
-        Without an active spectrum only the stage bar is hidden; Spectrum and
-        Remove stay in the row.
+        Only the stage bar is hidden when no spectrum is selected.
         """
         name = self._ctrl.state.active_spectrum
         self._stage_bar.setVisible(name is not None)
@@ -513,7 +517,7 @@ class MainWindow(QMainWindow):
         pending = None if draft is None else pending_kind(draft)
         self._stage_bar.set_status(
             "align",
-            stage_status(done=entry.aligned, draft=pending == "align", locked=False),
+            stage_status(done=entry.aligned, draft=False, locked=False),
         )
         self._stage_bar.set_status(
             "sample",
@@ -526,22 +530,21 @@ class MainWindow(QMainWindow):
         self._stage_bar.set_current(self._editor_stage)
 
     def _on_stage_clicked(self, stage: PendingKind) -> None:
-        """Open the picker; confirm before discarding another stage's draft."""
+        """Open a picker, confirming only when leaving a live TwoTone draft."""
         name = self._ctrl.state.active_spectrum
         if name is None:
             return
         draft = self._ctrl.interactive.inspect(name)
-        if draft is None or pending_kind(draft) == stage:
+        if draft is None or draft.kind != "twotone" or stage == "sample":
             self._switch_stage(name, stage)
             return
-        other = "sample" if stage == "align" else "align"
         self._dialogs.destructive_confirm(
             self,
             DestructiveConfirmation(
-                title=f"Discard the {other} draft?",
-                message=f"{name} has an unfinished {other} draft. "
-                f"Opening {stage} discards it; the published spectrum stays as it is.",
-                action_text=f"Discard and {stage}",
+                title="Discard the sample draft?",
+                message=f"{name} has an unfinished sample draft. "
+                "Opening align discards it; the published spectrum stays as it is.",
+                action_text="Discard and align",
             ),
             on_decision=lambda confirmed: self._on_discard_decision(
                 name, stage, draft.context_id, confirmed=confirmed

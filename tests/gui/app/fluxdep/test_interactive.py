@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import replace
-from typing import Literal
 
 import numpy as np
 import pytest
@@ -15,9 +14,10 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     InteractiveChangedPayload,
     SpectrumChangedPayload,
 )
-from zcu_tools.gui.app.fluxdep.interactive import CrossSelectionContext, LinePickContext
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
+
+from tests.gui.app.fluxdep._points import synthetic_pick_state
 
 
 @pytest.fixture
@@ -50,86 +50,57 @@ def controller():
     ctrl.interactive.dispose()
 
 
-@pytest.mark.parametrize("retirement", ["cancel", "replace", "source", "dispose"])
-def test_selection_name_draft_has_independent_global_lifetime(
-    selection_name_controller: Controller, retirement: str
+def test_line_open_edit_and_undo_publish_but_display_and_reopen_keep_fit(controller):
+    owner = controller.interactive
+    line = owner.begin_line_pick("sample")
+    first = controller.state.get_spectrum("sample")
+    assert first.aligned
+    assert first.inherited_from is None
+    assert first.flux_half == line.session.snapshot().flux_half
+
+    line.plugin.actions.set_lines.execute(line.session, (1.0, 2.0))
+    assert controller.state.get_spectrum("sample").flux_int == 2.0
+    controller.state.set_fit_result((5.0, 1.0, 0.5))
+    line.plugin.actions.conjugate.execute(line.session, True)
+    assert owner.begin_line_pick("sample") is line
+    assert not controller.state.fit_stale_reasons
+
+    line.session.undo()  # Conjugate changed no lines.
+    assert not controller.state.fit_stale_reasons
+    line.plugin.actions.set_lines.execute(line.session, (3.0, 4.0))
+    line.session.undo()
+    assert controller.state.get_spectrum("sample").flux_int == 2.0
+    assert controller.state.fit_stale_reasons
+
+
+def test_onetone_publishes_threshold_peaks_and_undo_across_alignment(
+    onetone_controller,
 ):
-    ctrl = selection_name_controller
+    ctrl = onetone_controller
     owner = ctrl.interactive
-    line = owner.begin_line_pick("selection")
-    named = owner.inspect("selection")
-    assert named is not None, "A literal spectrum name must read its own draft"
-    assert named.context is line
-    line.plugin.execute_command(
-        line.session, "move_line", {"role": "half", "position": 0.25}
+    pick = owner.begin_onetone_pick("one")
+    first = ctrl.state.get_spectrum("one")
+    assert first.points_completed and first.point_count == 2
+    assert first.onetone_state == pick.session.snapshot()
+
+    pick.plugin.set_threshold.execute(pick.session, 20.0)
+    edited = ctrl.state.get_spectrum("one")
+    assert edited.point_count == 0
+    assert edited.onetone_state == pick.session.snapshot()
+    assert edited.onetone_state.threshold == 20.0
+    line = owner.begin_line_pick("one")
+    line.plugin.actions.set_lines.execute(line.session, (0.1, 0.6))
+    ctrl.state.set_fit_result((5.0, 1.0, 0.5))
+    assert owner.begin_onetone_pick("one") is pick
+    assert not ctrl.state.fit_stale_reasons
+    pick.session.undo()
+    assert ctrl.state.get_spectrum("one").onetone_state == first.onetone_state
+    np.testing.assert_array_equal(
+        ctrl.state.get_spectrum("one").points["dev_values"], first.points["dev_values"]
     )
-    joint = owner.begin_cross_selection()
-    global_draft = owner.inspect_selection()
-    assert global_draft is not None and global_draft.context is joint
-    assert owner.inspect("selection") == named
-    assert owner.inspect() == global_draft
-    ctrl.set_active_spectrum("selection")
-    assert owner.inspect() == named
-    assert owner.inspect_selection() == global_draft
-    assert line.session.can_undo()
-
-    if retirement == "cancel":
-        owner.cancel_selection()
-        assert owner.inspect_selection() is None
-        assert owner.inspect("selection") == named
-        joint = owner.begin_cross_selection()
-        owner.cancel("selection")
-        assert owner.inspect("selection") is None
-        assert owner.current_cross_selection() is joint
-        joint.session.ensure_input_open()
-    elif retirement == "replace":
-        sample = owner.begin_sample_pick("selection")
-        assert owner.current_onetone_pick("selection") is sample
-        assert owner.current_cross_selection() is joint
-        with pytest.raises(FailedPreconditionError, match="closed"):
-            line.session.ensure_input_open()
-        owner.finish_onetone_pick("selection")
-        assert owner.inspect("selection") is None
-        assert owner.inspect_selection() == global_draft
-    elif retirement == "source":
-        ctrl.set_points("selection", np.array([1.0]), np.array([4.6]))
-        assert owner.inspect("selection") is None
-        assert owner.inspect_selection() == global_draft
-        joint.session.ensure_input_open()
-    else:
-        owner.dispose()
-        assert owner.inspect("selection") is None
-        assert owner.inspect_selection() is None
-        with pytest.raises(FailedPreconditionError, match="closed"):
-            joint.session.ensure_input_open()
-        with pytest.raises(FailedPreconditionError, match="disposed"):
-            owner.begin_line_pick("selection")
-    with pytest.raises(FailedPreconditionError, match="closed"):
-        line.session.ensure_input_open()
 
 
-def test_selection_name_line_finish_publishes_literal_source(
-    selection_name_controller: Controller,
-):
-    ctrl = selection_name_controller
-    line = ctrl.interactive.begin_line_pick("selection")
-    draft = ctrl.interactive.inspect("selection")
-    assert draft is not None and draft.context is line
-    line.plugin.execute_command(
-        line.session, "move_line", {"role": "half", "position": 0.5}
-    )
-    line.plugin.execute_command(
-        line.session, "move_line", {"role": "integer", "position": 2.5}
-    )
-    joint = ctrl.interactive.begin_cross_selection()
-    receipt = ctrl.interactive.finish_line_pick("selection")
-    assert receipt.result.flux_half == 0.5
-    assert ctrl.state.get_spectrum("selection").flux_half == 0.5
-    assert ctrl.interactive.inspect("selection") is None
-    assert ctrl.interactive.current_cross_selection() is joint
-
-
-def test_spectrum_drafts_survive_display_switch_and_finish_by_name(
+def test_spectrum_contexts_survive_display_switch_and_publish_by_name(
     controller: Controller,
 ):
     owner = controller.interactive
@@ -154,9 +125,8 @@ def test_spectrum_drafts_survive_display_switch_and_finish_by_name(
     assert inspected_second is not None and inspected_second.context is second
     first.session.undo()
     assert second.session.can_undo()
-    owner.finish_line_pick("other")
     assert controller.state.get_spectrum("other").aligned
-    assert owner.inspect("other") is None
+    assert owner.current_line_pick("other") is second
     inspected_first = owner.inspect("sample")
     assert inspected_first is not None and inspected_first.context is first
 
@@ -187,20 +157,11 @@ def test_inspect_identity_and_facts_follow_committed_session(controller: Control
         with pytest.raises(InvalidInputError, match="unknown"):
             context.plugin.execute_command(context.session, "unknown", {})
         assert len(facts) == 3
-        owner.cancel()
-        assert owner.inspect() is None
+        controller.remove_spectrum("sample")
         assert facts[-1].phase == "closed"
         assert {fact.context_id for fact in facts} == {active.context_id}
-        owner.cancel()
-        assert len(facts) == 4
-
-        replacement = owner.begin_line_pick("sample")
-        new = owner.inspect()
-        assert new is not None and new.context is replacement
-        assert new.context_id > active.context_id
         with pytest.raises(FailedPreconditionError, match="closed"):
             context.plugin.execute_command(context.session, "swap_lines", {})
-        assert facts[-1].phase == "opened"
     finally:
         subscription.unsubscribe()
 
@@ -217,18 +178,20 @@ def test_inspect_exposes_onetone_and_selection_without_consuming_undo(
     assert one.session.can_undo()
     assert controller.interactive.inspect() == active
     assert one.session.can_undo()
-    controller.interactive.finish_onetone_pick()
-    assert controller.interactive.inspect() is None
 
     selection = cross_controller.interactive.begin_cross_selection()
     joint = cross_controller.interactive.inspect()
     assert joint is not None and joint.context is selection
     assert joint.kind == "selection" and joint.spectrum_name is None
     selection.plugin.clear.execute(selection.session, None)
-    cross_controller.interactive.apply_cross_selection()
     assert cross_controller.interactive.inspect() == joint
     assert selection.session.can_undo()
-    cross_controller.set_points("b", np.array([0.8]), np.array([4.8]))
+    cross_controller.set_points(
+        "b",
+        np.array([0.8]),
+        np.array([4.8]),
+        synthetic_pick_state(cross_controller.state, "b"),
+    )
     assert cross_controller.interactive.inspect() == joint
     assert selection.session.can_undo()
 
@@ -249,7 +212,7 @@ def test_alignment_updates_stop_after_context_retirement(controller: Controller)
         context.plugin.start_alignment(context.session)
         assert context.plugin.alignment_busy
         assert facts[-1].phase == "updated"
-        owner.cancel()
+        controller.remove_spectrum("sample")
         count = len(facts)
         deliveries.pop()()
         assert len(facts) == count
@@ -273,9 +236,8 @@ def test_inspect_tracks_kind_switch_and_terminal_facts(twotone_controller):
         assert active is not None and active.context is picked
         assert active.kind == "twotone"
         assert active.context_id > old.context_id
-        assert [fact.phase for fact in facts] == ["closed", "opened"]
-        with pytest.raises(FailedPreconditionError):
-            line.session.ensure_input_open()
+        assert [fact.phase for fact in facts] == ["opened"]
+        assert owner.current_line_pick("two") is line
         owner.finish_twotone_pick()
         assert owner.inspect() is None
         assert facts[-1].phase == "closed"
@@ -285,58 +247,34 @@ def test_inspect_tracks_kind_switch_and_terminal_facts(twotone_controller):
         subscription.unsubscribe()
 
 
-@pytest.mark.parametrize("kind", ["line", "onetone", "twotone"])
-def test_closed_callback_context_is_not_overwritten(
-    controller: Controller, kind: Literal["line", "onetone", "twotone"]
-):
-    if kind == "twotone":
-        controller.state.spectrums["sample"].spec_type = "TwoTone"
-    controller.set_alignment("sample", -1.0, 1.0)
-    controller.set_points("sample", np.array([-0.5, 0.5]), np.array([4.2, 4.3]))
-    owner = controller.interactive
-    old = (
-        owner.begin_onetone_pick("sample")
-        if kind == "line"
-        else owner.begin_line_pick("sample")
-    )
-    reentered: list[LinePickContext] = []
-    facts: list[InteractiveChangedPayload] = []
+def test_closed_callback_context_is_not_overwritten(twotone_controller):
+    owner = twotone_controller.interactive
+    old = owner.begin_twotone_pick("two")
+    reentered = []
 
     def on_fact(fact: InteractiveChangedPayload) -> None:
-        facts.append(fact)
-        if fact.phase == "closed" and not reentered:
-            reentered.append(owner.begin_line_pick("sample"))
+        if fact.phase == "closed":
+            reentered.append(owner.begin_twotone_pick("two"))
 
-    begin: Callable[[], object] = {
-        "line": lambda: owner.begin_line_pick("sample"),
-        "onetone": lambda: owner.begin_onetone_pick("sample"),
-        "twotone": lambda: owner.begin_twotone_pick("sample"),
-    }[kind]
-    subscription = controller.bus.subscribe(InteractiveChangedPayload, on_fact)
+    subscription = twotone_controller.bus.subscribe(InteractiveChangedPayload, on_fact)
     try:
         with pytest.raises(FailedPreconditionError, match="retirement"):
-            begin()
-        active = owner.inspect()
-        assert active is not None and active.context is reentered[0]
-        with pytest.raises(FailedPreconditionError, match="closed"):
-            old.session.ensure_input_open()
-        current = reentered[0]
-        current.plugin.execute_command(current.session, "swap_lines", {})
-        assert [fact.phase for fact in facts] == ["closed", "opened", "updated"]
-        assert facts[-1].context_id == active.context_id
-        owner.cancel()
-        assert owner.inspect() is None
-        assert facts[-1].phase == "closed"
-        assert facts[-1].context_id == active.context_id
-        with pytest.raises(FailedPreconditionError, match="closed"):
-            current.plugin.execute_command(current.session, "swap_lines", {})
+            owner.begin_line_pick("two")
+        assert owner.current_twotone_pick("two") is reentered[0]
+        assert reentered[0] is not old
+        reentered[0].plugin.erase_all.execute(reentered[0].session, None)
     finally:
         subscription.unsubscribe()
 
 
 def test_selection_and_spectrum_contexts_coexist(controller: Controller):
     controller.set_alignment("sample", -1.0, 1.0)
-    controller.set_points("sample", np.array([-0.5, 0.5]), np.array([4.2, 4.3]))
+    controller.set_points(
+        "sample",
+        np.array([-0.5, 0.5]),
+        np.array([4.2, 4.3]),
+        synthetic_pick_state(controller.state, "sample"),
+    )
     owner = controller.interactive
     line = owner.begin_line_pick("sample")
     selection = owner.begin_cross_selection()
@@ -349,37 +287,6 @@ def test_selection_and_spectrum_contexts_coexist(controller: Controller):
     selection.session.ensure_input_open()
     line.plugin.execute_command(line.session, "swap_lines", {})
     selection.session.ensure_input_open()
-
-
-def test_selection_cancel_callback_keeps_editable_successor(controller: Controller):
-    controller.set_alignment("sample", -1.0, 1.0)
-    controller.set_points("sample", np.array([-0.5, 0.5]), np.array([4.2, 4.3]))
-    owner = controller.interactive
-    old = owner.begin_cross_selection()
-    old_active = owner.inspect_selection()
-    successors: list[CrossSelectionContext] = []
-
-    def reopen(fact: InteractiveChangedPayload) -> None:
-        if fact.kind == "selection" and fact.phase == "closed" and not successors:
-            successors.append(owner.begin_cross_selection())
-
-    subscription = controller.bus.subscribe(InteractiveChangedPayload, reopen)
-    try:
-        owner.cancel_selection()
-        active = owner.inspect_selection()
-        assert active is not None and active.context is successors[0]
-        assert old_active is not None and active.context_id != old_active.context_id
-        with pytest.raises(FailedPreconditionError, match="closed"):
-            old.session.ensure_input_open()
-        current = successors[0]
-        current.plugin.set_min_distance.execute(current.session, 0.01)
-        assert current.session.snapshot().min_distance == 0.01
-    finally:
-        subscription.unsubscribe()
-    owner.cancel_selection()
-    assert owner.inspect_selection() is None
-    with pytest.raises(FailedPreconditionError, match="closed"):
-        current.session.ensure_input_open()
 
 
 def test_dispose_rejects_begin_from_closed_callback(controller: Controller):
@@ -450,19 +357,18 @@ def test_dispose_isolates_closed_callback_failure(
         faulty.unsubscribe()
 
 
-def test_begin_cannot_cross_disposal_in_closed_callback(controller: Controller):
-    controller.set_alignment("sample", -1.0, 1.0)
-    owner = controller.interactive
-    old = owner.begin_line_pick("sample")
+def test_begin_cannot_cross_disposal_in_closed_callback(twotone_controller):
+    owner = twotone_controller.interactive
+    old = owner.begin_twotone_pick("two")
 
     def on_fact(fact: InteractiveChangedPayload) -> None:
         if fact.phase == "closed":
             owner.dispose()
 
-    subscription = controller.bus.subscribe(InteractiveChangedPayload, on_fact)
+    subscription = twotone_controller.bus.subscribe(InteractiveChangedPayload, on_fact)
     try:
         with pytest.raises(FailedPreconditionError, match="retirement"):
-            owner.begin_onetone_pick("sample")
+            owner.begin_line_pick("two")
         assert owner.inspect() is None
         with pytest.raises(FailedPreconditionError, match="closed"):
             old.session.ensure_input_open()
@@ -470,105 +376,51 @@ def test_begin_cannot_cross_disposal_in_closed_callback(controller: Controller):
         subscription.unsubscribe()
 
 
-def test_begin_rejects_source_removal_in_closed_callback(controller: Controller):
-    controller.set_alignment("sample", -1.0, 1.0)
-    owner = controller.interactive
-    old = owner.begin_line_pick("sample")
+def test_begin_rejects_source_removal_in_closed_callback(twotone_controller):
+    owner = twotone_controller.interactive
+    old = owner.begin_twotone_pick("two")
 
     def on_fact(fact: InteractiveChangedPayload) -> None:
         if fact.phase == "closed":
-            controller.remove_spectrum("sample")
+            twotone_controller.remove_spectrum("two")
 
-    subscription = controller.bus.subscribe(InteractiveChangedPayload, on_fact)
+    subscription = twotone_controller.bus.subscribe(InteractiveChangedPayload, on_fact)
     try:
         with pytest.raises(FailedPreconditionError, match="retirement"):
-            owner.begin_onetone_pick("sample")
+            owner.begin_line_pick("two")
         assert owner.inspect() is None
-        assert controller.list_spectrums() == []
+        assert twotone_controller.list_spectrums() == []
         with pytest.raises(FailedPreconditionError, match="closed"):
             old.session.ensure_input_open()
     finally:
         subscription.unsubscribe()
 
 
-def test_begin_reuses_session_and_finish_publishes_alignment(controller: Controller):
-    owner = controller.interactive
-    ctx = owner.begin_line_pick("sample")
-    assert owner.begin_line_pick("sample") is ctx
-    assert ctx.session.snapshot().magnitude_only
-    ctx.plugin.execute_command(
-        ctx.session, "move_line", {"role": "half", "position": 0.5}
-    )
-    ctx.plugin.execute_command(
-        ctx.session, "move_line", {"role": "integer", "position": 2.0}
-    )
-    changes: list[str] = []
-    subscription = controller.bus.subscribe(
-        SpectrumChangedPayload, lambda event: changes.append(event.name)
-    )
-    result = owner.finish_line_pick().result
-    subscription.unsubscribe()
-    assert result.flux_period == 3.0
-    entry = controller.state.spectrums["sample"]
-    assert entry.aligned
-    assert (entry.flux_half, entry.flux_int) == (0.5, 2.0)
-    np.testing.assert_allclose(
-        entry.raw["fluxs"], (entry.raw["dev_values"] - 0.5) / 3.0 + 0.5
-    )
-    assert changes == ["sample"]
-    assert owner.current_line_pick() is None
-    with pytest.raises(FailedPreconditionError):
-        ctx.plugin.execute_command(ctx.session, "swap_lines", {})
-
-
-def test_equal_seed_finish_failure_keeps_context_editable(controller):
-    entry = controller.state.spectrums["sample"]
-    controller.remove_spectrum("sample")
-    controller.state.put_spectrum(
-        replace(entry, alignment_seeded=True, flux_half=0.0, flux_int=0.0)
-    )
-    controller.set_active_spectrum("sample")
-    ctx = controller.interactive.begin_line_pick("sample")
-    with pytest.raises(FailedPreconditionError, match="separat"):
-        controller.interactive.finish_line_pick()
-    assert controller.interactive.current_line_pick() is ctx
-    assert not controller.state.spectrums["sample"].aligned
-    with pytest.raises(InvalidInputError, match="separated"):
-        ctx.plugin.actions.set_lines.execute(ctx.session, (0.0, 0.0))
-    ctx.plugin.actions.set_lines.execute(ctx.session, (0.03125, 0.0))
-    assert controller.interactive.finish_line_pick().result.flux_period == 0.0625
-    entry = controller.state.spectrums["sample"]
-    assert (entry.flux_half, entry.flux_int) == (0.03125, 0.0)
-
-
 @pytest.mark.parametrize("change", ["remove", "alignment"])
-def test_spectrum_change_closes_old_input(controller, change):
+def test_line_lifetime_depends_on_removal_not_publication(controller, change):
     ctx = controller.interactive.begin_line_pick("sample")
     if change == "remove":
         controller.remove_spectrum("sample")
     else:
         controller.set_alignment("sample", 0.0, 2.0)
-    assert controller.interactive.current_line_pick() is None
-    with pytest.raises(FailedPreconditionError):
-        ctx.plugin.execute_command(ctx.session, "swap_lines", {})
+    if change == "alignment":
+        assert controller.interactive.current_line_pick() is ctx
+    else:
+        with pytest.raises(FailedPreconditionError):
+            ctx.plugin.execute_command(ctx.session, "swap_lines", {})
 
 
-def test_unknown_disposed_and_cancel_contract(controller):
+def test_unknown_and_disposed_line_picker_contract(controller):
     owner = controller.interactive
     with pytest.raises(InvalidInputError):
         owner.begin_line_pick("missing")
-    old = owner.begin_line_pick("sample")
-    owner.cancel()
-    new = owner.begin_line_pick("sample")
-    assert new.session is not old.session
-    assert not controller.state.spectrums["sample"].aligned
     owner.dispose()
     owner.dispose()
     with pytest.raises(FailedPreconditionError):
         owner.begin_line_pick("sample")
 
 
-def test_cancelled_worker_cannot_publish_into_replacement_context(controller):
+def test_retired_worker_cannot_publish_into_replacement_context(controller):
     owner = controller.interactive
     old = owner.begin_line_pick("sample")
     deliveries: list[Callable[[], None]] = []
@@ -579,26 +431,26 @@ def test_cancelled_worker_cannot_publish_into_replacement_context(controller):
 
     old.plugin.bind_background(submit)
     old.plugin.start_alignment(old.session)
-    owner.cancel()
+    entry = controller.state.get_spectrum("sample")
+    controller.remove_spectrum("sample")
+    controller.state.put_spectrum(entry)
+    controller.set_active_spectrum("sample")
     new = owner.begin_line_pick("sample")
     before = new.session.snapshot()
     deliveries.pop()()
     assert new.session.snapshot() == before
-    assert not controller.state.spectrums["sample"].aligned
+    assert controller.state.get_spectrum("sample").flux_half == before.flux_half
 
 
 def test_twotone_reuse_kind_switch_and_terminal_publication(twotone_controller):
     from zcu_tools.analysis.fluxdep.twotone import analyze_twotone_pick
 
     ctrl = twotone_controller
-    ctrl.reset_alignment("two")
     owner = ctrl.interactive
     line = owner.begin_line_pick("two")
     context = owner.begin_twotone_pick("two")
-    assert owner.current_line_pick() is None
+    assert owner.current_line_pick("two") is line
     assert owner.begin_twotone_pick("two") is context
-    with pytest.raises(FailedPreconditionError):
-        line.session.undo()
     context.plugin.stroke.execute(
         context.session,
         BrushStroke((BrushPoint(-0.8, 4.56), BrushPoint(-0.3, 4.71)), 0.04, "erase"),
@@ -695,7 +547,7 @@ def test_twotone_begin_prerequisites(twotone_controller, condition):
         ctrl.interactive.begin_twotone_pick(name)
 
 
-@pytest.mark.parametrize("change", ["remove", "alignment", "cancel", "dispose"])
+@pytest.mark.parametrize("change", ["remove", "alignment", "dispose"])
 def test_twotone_invalidation_closes_input_without_points(twotone_controller, change):
     ctrl = twotone_controller
     owner = ctrl.interactive
@@ -704,8 +556,6 @@ def test_twotone_invalidation_closes_input_without_points(twotone_controller, ch
         ctrl.remove_spectrum("two")
     elif change == "alignment":
         ctrl.set_alignment("two", 0.1, 0.6)
-    elif change == "cancel":
-        owner.cancel()
     else:
         owner.dispose()
     assert owner.current_twotone_pick() is None
@@ -726,7 +576,7 @@ def test_twotone_publication_failure_does_not_reopen_input(twotone_controller):
 
     ctrl = twotone_controller
 
-    def fail_points(name, devs, freqs):
+    def fail_points(name, devs, freqs, page_state):
         raise OSError("publication unavailable")
 
     owner = FluxDepInteractiveOwner(
@@ -752,78 +602,6 @@ def test_twotone_publication_failure_does_not_reopen_input(twotone_controller):
         owner.dispose()
 
 
-def test_onetone_reuse_kind_switch_and_terminal_publication(onetone_controller):
-    ctrl = onetone_controller
-    ctrl.reset_alignment("one")
-    owner = ctrl.interactive
-    line = owner.begin_line_pick("one")
-    context = owner.begin_onetone_pick("one")
-    assert owner.current_line_pick() is None
-    assert owner.begin_onetone_pick("one") is context
-    with pytest.raises(FailedPreconditionError):
-        line.plugin.execute_command(line.session, "swap_lines", {})
-    context.plugin.set_threshold.execute(context.session, 0.1)
-    from zcu_tools.analysis.fluxdep.onetone import analyze_onetone_pick
-
-    expected = analyze_onetone_pick(context.plugin.inputs, context.session.snapshot())
-    assert expected.dev_values.size == 2
-    assert np.all(np.diff(expected.dev_values) < 0)
-    changes: list[str] = []
-    subscription = ctrl.bus.subscribe(
-        SpectrumChangedPayload, lambda event: changes.append(event.name)
-    )
-    try:
-        result = owner.finish_onetone_pick().result
-    finally:
-        subscription.unsubscribe()
-    np.testing.assert_array_equal(result.dev_values, expected.dev_values)
-    np.testing.assert_array_equal(result.freqs, expected.freqs)
-    entry = ctrl.state.spectrums["one"]
-    assert entry.points_completed
-    np.testing.assert_array_equal(
-        entry.points["dev_values"], np.sort(expected.dev_values)
-    )
-    np.testing.assert_array_equal(
-        entry.points["freqs"], expected.freqs[np.argsort(expected.dev_values)]
-    )
-    assert changes == ["one"]
-    assert owner.current_onetone_pick() is None
-    with pytest.raises(FailedPreconditionError):
-        context.plugin.set_threshold.execute(context.session, 1.0)
-    with pytest.raises(FailedPreconditionError):
-        owner.finish_onetone_pick()
-
-
-def test_invalid_onetone_finish_keeps_context_editable(onetone_controller):
-    from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
-
-    owner = onetone_controller.interactive
-    context = owner.begin_onetone_pick("one")
-    size = context.plugin.inputs.spectrum.dev_values.size
-    context.session.commit(
-        lambda state: OneTonePickState(threshold=state.threshold, peak_indices=(size,))
-    )
-    with pytest.raises(
-        ValueError, match="peak_indices must be within the captured device axis"
-    ):
-        owner.finish_onetone_pick()
-    assert owner.current_onetone_pick() is context
-    assert not onetone_controller.state.spectrums["one"].points_completed
-    context.plugin.set_threshold.execute(context.session, 0.1)
-    assert owner.finish_onetone_pick().result.dev_values.size == 2
-
-
-def test_line_begin_closes_previous_onetone_input(onetone_controller):
-    owner = onetone_controller.interactive
-    old = owner.begin_onetone_pick("one")
-    line = owner.begin_line_pick("one")
-    assert owner.current_line_pick() is line
-    assert owner.current_onetone_pick() is None
-    with pytest.raises(FailedPreconditionError):
-        old.plugin.set_threshold.execute(old.session, 1.0)
-    assert not onetone_controller.state.spectrums["one"].points_completed
-
-
 @pytest.mark.parametrize("condition", ["missing", "type", "disposed"])
 def test_onetone_begin_prerequisites(onetone_controller, condition):
     ctrl = onetone_controller
@@ -840,61 +618,3 @@ def test_onetone_begin_prerequisites(onetone_controller, condition):
         ctrl.interactive.dispose()
     with pytest.raises(error):
         ctrl.interactive.begin_onetone_pick(name)
-
-
-@pytest.mark.parametrize("change", ["remove", "alignment", "cancel", "dispose"])
-def test_onetone_invalidation_closes_input_without_points(onetone_controller, change):
-    ctrl = onetone_controller
-    owner = ctrl.interactive
-    context = owner.begin_onetone_pick("one")
-    if change == "remove":
-        ctrl.remove_spectrum("one")
-    elif change == "alignment":
-        ctrl.set_alignment("one", 0.1, 0.6)
-    elif change == "cancel":
-        owner.cancel()
-    else:
-        owner.dispose()
-    assert owner.current_onetone_pick() is None
-    with pytest.raises(FailedPreconditionError):
-        context.plugin.set_threshold.execute(context.session, 1.0)
-    if "one" in ctrl.state.spectrums:
-        assert not ctrl.state.spectrums["one"].points_completed
-
-
-def test_onetone_publication_failure_does_not_reopen_input(onetone_controller):
-    from zcu_tools.gui.app.fluxdep.interactive import (
-        FluxDepInteractiveOwner,
-        FluxDepInteractivePorts,
-    )
-    from zcu_tools.gui.session.adapters.manual_owner_scheduler import (
-        ManualOwnerScheduler,
-    )
-
-    ctrl = onetone_controller
-
-    def fail_points(name, devs, freqs):
-        raise OSError("publication unavailable")
-
-    owner = FluxDepInteractiveOwner(
-        ctrl.state,
-        ctrl.bus,
-        ManualOwnerScheduler(),
-        ports=FluxDepInteractivePorts(
-            background=None,
-            publish_alignment=ctrl.set_alignment,
-            publish_points=fail_points,
-            cross_selection_inputs=ctrl.cross_selection_inputs,
-            publish_selection=ctrl.set_selection,
-        ),
-    )
-    try:
-        context = owner.begin_onetone_pick("one")
-        with pytest.raises(OSError, match="publication unavailable"):
-            owner.finish_onetone_pick()
-        assert owner.current_onetone_pick() is None
-        with pytest.raises(FailedPreconditionError):
-            context.plugin.set_threshold.execute(context.session, 1.0)
-        assert not ctrl.state.spectrums["one"].points_completed
-    finally:
-        owner.dispose()

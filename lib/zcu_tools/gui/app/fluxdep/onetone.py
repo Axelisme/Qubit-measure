@@ -25,13 +25,24 @@ class OneTonePickPlugin(PluginDefinition[OneTonePickState, OneTonePickResult]):
     inputs: OneToneInputs
     set_threshold: Action[OneTonePickState, float]
 
-    def __init__(self, inputs: OneToneInputs, threshold: float = 1.0) -> None:
-        """Seed the selection at a finite, non-boolean prominence in [0, 5].
+    def __init__(
+        self,
+        inputs: OneToneInputs,
+        threshold: float = 1.0,
+        *,
+        page_state: OneTonePickState | None = None,
+    ) -> None:
+        """Seed with the published peak selection; otherwise detect at threshold.
 
-        An invalid seed threshold raises ValueError. Finish builds native
-        device/GHz points, including an empty selection.
+        An invalid threshold or a published index outside inputs raises ValueError.
         """
-        seed = pick_onetone_state(inputs, threshold)
+        if page_state is not None:
+            analyze_onetone_pick(inputs, page_state)
+        seed = (
+            page_state
+            if page_state is not None
+            else pick_onetone_state(inputs, threshold)
+        )
 
         def calculate(_state: OneTonePickState, value: float) -> OneTonePickState:
             try:

@@ -9,6 +9,8 @@ from zcu_tools.gui.app.fluxdep.services.load import LoadService
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.simulate import value2flux
 
+from tests.gui.app.fluxdep._points import synthetic_pick_state
+
 
 def _loaded(spectrum_hdf5) -> tuple[FluxDepState, str]:
     filepath, *_ = spectrum_hdf5
@@ -47,7 +49,7 @@ def test_set_points_sorts_native_points(spectrum_hdf5):
     # unsorted device values
     devs = np.array([3.0, -1.0, 2.0])
     freqs = np.array([5.3, 5.1, 5.2])
-    PointsService(st).set_points(name, devs, freqs)
+    PointsService(st).set_points(name, devs, freqs, synthetic_pick_state(st, name))
     pts = st.spectrums[name].points
     # sorted by device value
     np.testing.assert_allclose(pts["dev_values"], [-1.0, 2.0, 3.0])
