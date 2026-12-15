@@ -39,10 +39,10 @@ Load 只使用檔內 experiment tag、資料與參數快照，不讀 live point 
 
 Run、Analyze、PostAnalyze、Load 與 Tab 將 pane 提交或退役清理交給 `pane_commit`。
 Composition root 將同一個 `SaveService.plan_layout` 注入四個結果 producers，預覽與 Save 共用 adapter stem 及 `bind_run_outputs` 的路徑計算。
-正常 Load 後立即顯示預覽，Analyze／PostAnalyze 後也顯示，不要求 storage 或 live entry／point。
+Load、Analyze 與 PostAnalyze 規劃成功就顯示預覽，不要求 storage 或 live entry／point。
 預覽只使用計畫的 layout，不建立目錄或改變未保存狀態。
 Metadata 缺 native schema 必填 key 時沒有預覽，也不追加 acquired。逐欄讀取的 run_id、experiment 與 device_snapshot 不受其他缺 key 影響。
-歷史命名欄位讀取失敗時，Load 預覽只隔離 `MetadataFieldError`，保留原始內容。Run 規劃失敗時仍提交未規劃的輸出。Save 重新規劃、完整驗證 metadata，report 發布實際輸出與逐項失敗。
+歷史命名欄位讀取失敗時，Load 預覽只隔離 `MetadataFieldError`，保留原始內容。Run、Analyze 與 PostAnalyze 規劃失敗時仍提交未規劃的輸出。Analyze 與 PostAnalyze 記錄錯誤並以 finished 結束。Save 重新規劃、完整驗證 metadata，report 發布實際輸出與逐項失敗。
 `GuardService.admit` 統一 domain admission，啟動時的 hardware exclusion 仍由 operation gate 裁決。
 各 operation 決定終局與觸發清理的時機。
 State 保存已提交的 tab 與 pane 狀態，只被動交換已備妥的 pane 與 artifacts，回傳退役資源。

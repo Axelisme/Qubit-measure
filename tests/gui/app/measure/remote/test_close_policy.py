@@ -164,6 +164,7 @@ def test_live_operation_status_cancel_and_close(
         path.write_text("def startup(ctx):\n    pass\n")
         token = ctrl.start_startup(path)
     else:
+        # The connect command selects its own connector; replace it and release to avoid network I/O.
         monkeypatch.setattr(
             qick_remote, "make_soc_proxy", lambda *_: (MagicMock(), load_soccfg())
         )

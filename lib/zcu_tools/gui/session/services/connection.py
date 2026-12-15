@@ -120,8 +120,9 @@ class SoCConnectionService:
         """Clear the board/configuration and endpoint on the session owner thread.
 
         Publish SOC_CHANGED with None handles and bump the SoC version, even
-        when already empty. Reject Run/connect conflicts. After publication the
-        removed board's release runs once, with INFO log lines before and after.
+        when already empty. The gate rejects conflicts with other SoC operations
+        or active work that excludes hardware changes. After publication the removed
+        board's release runs once, with INFO log lines before and after.
         """
         self._replace_soc(None, None, None)
 

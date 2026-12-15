@@ -220,9 +220,10 @@ class WorkflowController[F: FormModel, C]:
         this generic Controller does not validate that conversion. Mismatched
         identity raises RunMismatch, accepted bindings raise RuntimeError.
         Pending/active/finishing replacement raises InvalidRunState before
-        mutation. Engine validates declaration/values on the worker. Admission,
-        factory and submit errors propagate, clear pending ownership and create
-        no native files. Stop before worker startup does not create a native run.
+        mutation. An undeclared script raises ValueError synchronously. Engine
+        validates native values on the worker. Admission, factory and submit
+        errors propagate, clear pending ownership and create no native files.
+        Stop before worker startup does not create a native run.
         Startup errors retain partial files and deliver the original error.
         The returned token is a receipt, not native acceptance or completion.
         """

@@ -32,7 +32,10 @@ from zcu_tools.gui.app.measure.events.tab import (
     TabInteractionChangedPayload,
     TabInteractionFact,
 )
-from zcu_tools.gui.app.measure.services.pane_commit import commit_run
+from zcu_tools.gui.app.measure.services.pane_commit import (
+    OutputPlanningError,
+    commit_run,
+)
 from zcu_tools.gui.app.measure.state import RunPaneState
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.context_types import CommandOrigin
@@ -146,10 +149,10 @@ class RunService:
                 logger.exception("Retired run view release failed: tab_id=%r", tab_id)
 
     def _discard_plots(
-        self, op: _RunOperation, context: str, *, finished: bool = False
+        self, op: _RunOperation, context: str, *, finish_attempted: bool = False
     ) -> None:
         try:
-            if finished:
+            if finish_attempted:
                 op.plots.release()
             else:
                 discard_unpublished_plots(op.plots)
@@ -180,7 +183,7 @@ class RunService:
         except Exception as error:
             logger.exception("Run plot finalization failed: tab_id=%r", op.tab_id)
             failure = error
-            self._discard_plots(op, "Failed", finished=True)
+            self._discard_plots(op, "Failed", finish_attempted=True)
         plots_finished = failure is None
 
         try:
@@ -195,19 +198,19 @@ class RunService:
             )
             try:
                 commit_run(self._state, op.tab_id, pane, plan_layout=self._plan_layout)
-            except Exception as error:
-                logger.exception(
-                    "Run result publication with output planning failed: tab_id=%r",
+            except OutputPlanningError as error:
+                logger.error(
+                    "Run output planning failed: tab_id=%r",
                     op.tab_id,
+                    exc_info=error.cause,
                 )
                 if failure is None:
-                    failure = error
-                # Planning errors occur before the swap. Publish without planning.
-                commit_run(self._state, op.tab_id, pane, plan_layout=None)
+                    failure = error.cause
+                commit_run(self._state, op.tab_id, pane)
         except Exception as error:
             logger.exception("Run result publication failed: tab_id=%r", op.tab_id)
             if plots_finished:
-                self._discard_plots(op, "Failed", finished=True)
+                self._discard_plots(op, "Failed", finish_attempted=True)
             self._run_failed(op, failure if failure is not None else error, settle)
             return False
         if plots_finished:

@@ -23,6 +23,7 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     SessionEnv,
 )
+from zcu_tools.gui.app.measure.artifacts import ArtifactTracker
 from zcu_tools.gui.app.measure.catalog import ExperimentAccess
 from zcu_tools.gui.app.measure.events.run import RunFinishedPayload
 from zcu_tools.gui.app.measure.registry import Registry
@@ -33,7 +34,7 @@ from zcu_tools.gui.app.measure.services.app_services import (
 from zcu_tools.gui.app.measure.services.guard import GuardService
 from zcu_tools.gui.app.measure.services.operation_gate import OperationGate
 from zcu_tools.gui.app.measure.services.run import RunService
-from zcu_tools.gui.app.measure.state import State
+from zcu_tools.gui.app.measure.state import RetiredPaneResources, RunPaneState, State
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
 from zcu_tools.gui.session.context_types import (
@@ -41,6 +42,7 @@ from zcu_tools.gui.session.context_types import (
     EntryRequest,
     PointCreateRequest,
 )
+from zcu_tools.gui.session.operation_handles import OperationOutcome
 from zcu_tools.gui.session.operation_runner import OperationRunner
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.session.services.progress import ProgressService
@@ -58,7 +60,11 @@ from tests.gui._progress_fakes import DirectProgressTransport
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._native_save_support import (
     GUI_ORIGIN,
+    AnalysisSavingAdapter,
     NativeSaveSession,
+    PaneParams,
+    PaneSummary,
+    PostSummary,
     SavingAdapter,
 )
 from tests.gui.app.measure._record_support import require_record, require_target
@@ -223,6 +229,21 @@ def role_application(
     bus = BaseEventBus()
     registry = Registry()
     registry.register("role_saving", RoleSavingAdapter)
+
+    def unavailable_stem(context: SaveContext) -> str:
+        raise ValueError("output planning persistently failed")
+
+    registry.register(
+        "unplanned",
+        Adapter(
+            spec=replace(AnalysisSavingAdapter.spec, save_stem=unavailable_stem),
+            make_form=AnalysisSavingAdapter.make_form,
+            run=AnalysisSavingAdapter.run,
+            guide=None,
+            analysis=AnalysisSavingAdapter.analysis,
+            post_analysis=AnalysisSavingAdapter.post_analysis,
+        ),
+    )
 
     def provenance(*, context: RunContext) -> SoftwareProvenance:
         return native_session.metadata.provenance
@@ -403,6 +424,91 @@ def test_native_run_core_stop_returns_record_but_exception_does_not(
     assert not (session.entry.database_path / "runs").exists()
 
 
+def _await_outcome(services: AppServices, token: int) -> OperationOutcome:
+    qt_until(
+        lambda: services.handles.known_outcome(token) is not None,
+        label="terminal outcome",
+    )
+    outcome = services.handles.known_outcome(token)
+    assert outcome is not None
+    return outcome
+
+
+def test_persistent_output_planning_failure_does_not_block_analysis(
+    role_application: tuple[State, AppServices, BaseEventBus],
+    native_session: NativeSaveSession,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    state, services, _ = role_application
+    tab_id = services.tab.new_tab("unplanned")
+    control = services.run_analyze_control
+    run = control.start_run(tab_id, origin=GUI_ORIGIN)
+    outcome = _await_outcome(services, run)
+    assert outcome == OperationOutcome(
+        "failed",
+        "Measurement data was retained in this tab. Save it to keep it on disk. "
+        "Cause: output planning persistently failed",
+    )
+    record = require_record(state.get_tab(tab_id).run)
+
+    primary = control.analyze(tab_id, PaneParams(), run_operation_id=run)
+    assert _await_outcome(services, primary).status == "finished"
+    assert services.tab.get_tab_analyze_result(tab_id) == PaneSummary()
+    post = control.start_post_analyze(tab_id, PaneParams(), operation_id=primary)
+    assert _await_outcome(services, post).status == "finished"
+    assert services.tab.get_tab_post_analyze_result(tab_id) == PostSummary()
+    members = [
+        member
+        for section in state.get_artifact_snapshots(tab_id)
+        for artifact in section.artifacts
+        for member in artifact.members
+    ]
+    assert members and all(not member.outputs for member in members)
+    assert (
+        sum(
+            entry.exc_info is not None
+            and "output planning persistently failed" in str(entry.exc_info[1])
+            for entry in caplog.records
+        )
+        == 3
+    )
+
+    with pytest.raises(ValueError, match="^output planning persistently failed$"):
+        services.save.save_data(tab_id, origin=GUI_ORIGIN)
+    native_session.save()
+    with pytest.raises(ValueError, match="^output planning persistently failed$"):
+        services.load.load_result(tab_id, str(native_session.native_data_path))
+    assert require_record(state.get_tab(tab_id).run) is record
+
+
+def test_non_planning_publication_failure_is_not_retried(
+    native_session: NativeSaveSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = native_session
+    original_publish = session.state.set_run_pane
+    attempts: list[str] = []
+
+    def refuse_result(
+        tab_id: str, pane: RunPaneState, artifacts: ArtifactTracker
+    ) -> RetiredPaneResources:
+        if pane.result is not None:
+            attempts.append(tab_id)
+            raise OSError("publication failed")
+        return original_publish(tab_id, pane, artifacts)
+
+    # No public Run input can force the State publication port to fail.
+    monkeypatch.setattr(session.state, "set_run_pane", refuse_result)
+    token, terminal = _acquire_to_terminal(session, monkeypatch)
+    assert terminal.outcome == "failed"
+    assert terminal.error_message == "publication failed"
+    assert session.handles.known_outcome(token) == OperationOutcome(
+        "failed", "OSError('publication failed')"
+    )
+    assert attempts == ["tab"]
+    assert session.state.get_tab("tab").run.result is None
+    assert session.entry.ledger.events() == ()
+
+
 class _FailingFinalDraw(NonPresentingHost):
     def __init__(self, *, fail_release: bool) -> None:
         self.fail_release = fail_release
@@ -432,6 +538,23 @@ def _assert_saved_acquisition(session: NativeSaveSession, run_id: str) -> RunMet
     return metadata
 
 
+def _retained_failed_acquisition(
+    session: NativeSaveSession, token: int, terminal: RunFinishedPayload
+) -> tuple[str, str]:
+    assert terminal.outcome == "failed"
+    pane = session.state.get_tab("tab").run
+    assert pane.source_operation_id == token
+    run_id = RunMetadataContent(require_record(pane).metadata).run_id
+    assert run_id != session.metadata.run_id
+    outcome = session.handles.known_outcome(token)
+    assert outcome is not None and outcome.status == "failed"
+    assert terminal.error_message == outcome.error
+    assert outcome.error is not None and outcome.error.startswith(
+        "Measurement data was retained in this tab. Save it to keep it on disk. Cause: "
+    )
+    return run_id, outcome.error
+
+
 @pytest.mark.parametrize("fail_release", [False, True])
 def test_native_run_final_draw_failure_preserves_acquisition(
     native_session: NativeSaveSession,
@@ -456,23 +579,8 @@ def test_native_run_final_draw_failure_preserves_acquisition(
         guide=None,
     )
     token, terminal = _acquire_to_terminal(session, monkeypatch, plots=Plots(host))
-    assert terminal.outcome == "failed"
-    pane = session.state.get_tab("tab").run
-    assert pane.source_operation_id == token
-    run_id = RunMetadataContent(require_record(pane).metadata).run_id
-    assert run_id != session.metadata.run_id
-    outcome = session.handles.known_outcome(token)
-    assert outcome is not None and outcome.status == "failed"
-    assert terminal.error_message == outcome.error
-    assert outcome.error is not None
-    assert (
-        "Measurement data was retained in this tab. Save it to keep it on disk."
-        in outcome.error
-    )
-    assert (
-        "final draw failed" in outcome.error
-        and "plot detach failed" not in outcome.error
-    )
+    run_id, message = _retained_failed_acquisition(session, token, terminal)
+    assert "final draw failed" in message and "plot detach failed" not in message
     assert len(host.released) == 1
     assert "RuntimeError: final draw failed" in caplog.text
     if fail_release:
@@ -506,20 +614,8 @@ def test_native_run_planning_failure_leaves_outputs_unplanned_until_save(
         guide=None,
     )
     token, terminal = _acquire_to_terminal(session, monkeypatch)
-    assert terminal.outcome == "failed"
-    pane = session.state.get_tab("tab").run
-    assert pane.source_operation_id == token
-    run_id = RunMetadataContent(require_record(pane).metadata).run_id
-    assert run_id != session.metadata.run_id
-    outcome = session.handles.known_outcome(token)
-    assert outcome is not None and outcome.status == "failed"
-    assert terminal.error_message == outcome.error
-    assert outcome.error is not None
-    assert (
-        "Measurement data was retained in this tab. Save it to keep it on disk."
-        in outcome.error
-    )
-    assert "output planning failed" in outcome.error
+    run_id, message = _retained_failed_acquisition(session, token, terminal)
+    assert "output planning failed" in message
     assert "ValueError: output planning failed" in caplog.text
     sections = session.state.get_artifact_snapshots("tab")
     assert sections[0].artifacts[0].members[0].outputs == ()

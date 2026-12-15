@@ -156,10 +156,11 @@ class DeviceService:
         be a BaseDevice; its info supplies type and address. Replace only an idle
         MEMORY_ONLY row, preserving its remember flag, or create a nonremembered
         row. Reject live names with FailedPreconditionError, invalid inputs with
-        InvalidInputError, and Run or same-device mutation with
-        OperationConflictError. Info/registry failures propagate without changing
-        the cache. Ownership transfers to this service only on success; rejected
-        candidates remain caller-owned and are not closed. No driver is rebuilt.
+        InvalidInputError, and conflicts with same-device mutations or active work
+        that excludes hardware changes with OperationConflictError. Info/registry
+        failures propagate without changing the cache. Ownership transfers only on
+        success; rejected candidates stay with the caller and are not closed.
+        No driver is rebuilt.
         """
         self._owner_guard.assert_owner()
         if not name.strip():
@@ -599,8 +600,9 @@ class DeviceService:
 
         name is session-unique; type_name is the driver's adapter key and address
         its connection string. Unknown types are allowed but have no factory.
-        Empty/blank fields raise InvalidInputError. Live or mutating rows and
-        Run conflicts reject before changing state. Repeating an idle identity
+        Empty/blank fields raise InvalidInputError. Reject live rows and gate
+        conflicts, including same-device mutations or active work that excludes
+        hardware changes, before changing state. Repeating an idle identity
         retains its error; changing it clears the obsolete error. No driver is
         owned or closed and no disk file is written. Reconnect uses this row.
         """

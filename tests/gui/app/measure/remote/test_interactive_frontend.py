@@ -216,6 +216,7 @@ def test_interactive_cancel_settles_even_when_unmount_raises(
     with open_client(fx.service.port) as sock:
         if entrypoint == "mount_failure":
             assert interact(sock, tab_id, {"command": "done"})["ok"]
+        # No public input can fail restoration after a real frontend unmount.
         monkeypatch.setattr(
             window, "unmount_interactive_analysis", fail_restoring_result
         )
@@ -236,6 +237,7 @@ def test_interactive_cancel_settles_even_when_unmount_raises(
                 mounted_tokens.append(mounted_token)
                 raise setup_error
 
+            # No public input can inject a failure after a frontend is mounted.
             monkeypatch.setattr(window, "mount_interactive_analysis", fail_after_mount)
             with pytest.raises(RuntimeError) as exc:
                 fx.ctrl.run_analyze_control.analyze(tab_id, FluxPickParams())

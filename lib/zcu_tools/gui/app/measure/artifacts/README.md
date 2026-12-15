@@ -9,10 +9,10 @@
 Save 使用 layout 寫檔，並以 binding 準備 ledger，不重新綁定目的地。
 
 Composition root 將 planner 注入 Run、Load、Analyze 與 PostAnalyze。
-正常 Load 完成後立即顯示預覽，分析後也顯示。
+Load、Analyze 與 PostAnalyze 規劃成功後立即顯示預覽。
 Metadata 缺 native schema 必填 key 時沒有預覽，Save 以 storage_unavailable 拒絕。
-`pane_commit` 只隔離歷史欄位讀取的 `MetadataFieldError`，讓 Load 保留原始壞內容。
-Run 的規劃錯誤使輸出保留未規劃狀態，Save 時再規劃。Save 在任何輸出前完整驗證 native schema 與 experiment tag，寫檔保留 metadata 的全部 key。
+`pane_commit` 隔離歷史欄位讀取的 `MetadataFieldError`，讓 Load 保留原始壞內容；其他規劃錯誤使 Load 拒絕替換結果。
+Run、Analyze 與 PostAnalyze 的規劃錯誤保留結果、不預排輸出。Save 重新規劃，若仍失敗就回報錯誤。Save 在任何輸出前完整驗證 native schema 與 experiment tag，寫檔保留 metadata 的全部 key。
 
 `ArtifactTracker` 保存 declarations 與最新 report 的輸出狀態。
 預覽是 reserved outputs，不表示已保存。

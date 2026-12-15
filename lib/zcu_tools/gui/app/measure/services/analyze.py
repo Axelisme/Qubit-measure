@@ -55,7 +55,13 @@ class _AnalyzeCapture:
 
 @dataclass(frozen=True, slots=True)
 class ActiveInteractive:
-    """The service-owned plugin and committed session for one active tab."""
+    """The service-owned plugin and committed session for one active tab.
+
+    The service takes unmount_on_cancel from the caller's InteractiveMount.
+    On cancellation it removes the mounted frontend and restores the committed
+    result before the service disposes the session. None means no frontend was
+    supplied and the service only tears down its own resources.
+    """
 
     plugin: PluginDefinition[Any, Any]
     session: Session[Any]
@@ -99,9 +105,8 @@ class AnalyzeService(StagedAnalyzeService):
         # an exclusion lease just to obtain the async handle (operation_id + await).
         # The handle is settled exactly once on the terminal slot (_finish /
         # _fail), the per-tab token map of which lives in the base.
-        super().__init__(state, runner, bus, handles)
+        super().__init__(state, runner, bus, handles, plan_layout=plan_layout)
         self._writeback = writeback
-        self._plan_layout = plan_layout
         # Tabs whose active token is an INTERACTIVE picker (no worker; settles only
         # on Done / cancel). FIT analyze shares the base's per-tab token map but is
         # NOT tracked here, so cancel_interactive cannot reach into a worker-backed
@@ -468,18 +473,19 @@ class AnalyzeService(StagedAnalyzeService):
                 device_snapshot=captured_inputs.device_snapshot,
             )
             plots.finish()
-            commit_analysis(
-                self._state,
+            pane = AnalysisPaneState(
+                result=analyze_result,
+                plots=plots,
+                params=analyze_params,
+                writeback_draft=draft,
+                source_operation_id=self._active_tokens[tab_id],
+                summary_lines=summary_lines,
+            )
+            self._publish_with_preview(
                 tab_id,
-                AnalysisPaneState(
-                    result=analyze_result,
-                    plots=plots,
-                    params=analyze_params,
-                    writeback_draft=draft,
-                    source_operation_id=self._active_tokens[tab_id],
-                    summary_lines=summary_lines,
+                lambda planner: commit_analysis(
+                    self._state, tab_id, pane, plan_layout=planner
                 ),
-                plan_layout=self._plan_layout,
             )
         except BaseException:
             if draft is not None:

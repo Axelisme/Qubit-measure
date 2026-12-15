@@ -43,11 +43,14 @@ from zcu_tools.gui.session.operation_runner import (
 )
 from zcu_tools.gui.session.ports import BackgroundError
 
+from .pane_commit import OutputPlanningError
+
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 
+    from ..artifacts import LayoutPlanner
     from ..state import State
 
 
@@ -74,8 +77,11 @@ class StagedAnalyzeService:
         runner: OperationRunner,
         bus: EventBus,
         handles: OperationHandles,
+        *,
+        plan_layout: LayoutPlanner | None = None,
     ) -> None:
         self._state = state
+        self._plan_layout = plan_layout
         self._runner = runner
         self._bus = bus
         self._handles = handles
@@ -86,6 +92,20 @@ class StagedAnalyzeService:
         self._active_tokens: dict[str, int] = {}
         # Only interactive operations retain resources across owner callbacks.
         self._interactive_leases: dict[str, OperationLease] = {}
+
+    def _publish_with_preview(
+        self, tab_id: str, commit: Callable[[LayoutPlanner | None], None]
+    ) -> None:
+        try:
+            commit(self._plan_layout)
+        except OutputPlanningError as error:
+            logger.error(
+                "%s analysis output planning failed: tab_id=%r",
+                self.FAILURE_STAGE,
+                tab_id,
+                exc_info=error.cause,
+            )
+            commit(None)
 
     # -- shared handle bookkeeping -----------------------------------------
 

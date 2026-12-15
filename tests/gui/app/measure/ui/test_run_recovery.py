@@ -47,7 +47,7 @@ def preview_failure_window(
             raise RuntimeError("synthetic final draw failed")
         original_refresh(host, figure, final=final)
 
-    # The real window fixes its Qt host; inject only the final render failure.
+    # The window fixes its Qt host; replace only the Run's final refresh with a failure.
     monkeypatch.setattr(QtPlotHost, "refresh", refresh)
 
     def acquire(

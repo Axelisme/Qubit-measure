@@ -116,7 +116,14 @@ class RunAnalyzeControlPort(Protocol):
         self, operation_id: int, scope: str, *, expected: int | None = None
     ) -> CancelResult: ...
 
-    def cancel_analyze(self, tab_id: str) -> bool: ...
+    def cancel_analyze(self, tab_id: str) -> bool:
+        """Cancel live interactive analysis on the owner thread; return True if cancelled.
+
+        Return False when no interactive analysis is live. A leftover frontend
+        is still unmounted and its committed result restored if a host is attached.
+        """
+        ...
+
     def get_tab_analyze_result(self, tab_id: str) -> object | None: ...
     def analyze(
         self,
@@ -283,6 +290,12 @@ class RunAnalyzeControlFacet:
         return self._run.cancel_run()
 
     def cancel_analyze(self, tab_id: str) -> bool:
+        """Cancel the tab's live interactive analysis on the owner thread.
+
+        Return True when the operation was cancelled. Return False when no
+        interactive operation is live, still unmounting a leftover frontend
+        and restoring the committed result if a host is attached.
+        """
         if self._analyze.cancel_interactive(tab_id):
             return True
         # Preserve cleanup for a stale frontend with no live session to cancel.

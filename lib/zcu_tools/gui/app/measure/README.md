@@ -141,7 +141,7 @@ resonator 名單與三個找谷門檻；框架只接收分析結果、Figure 和
   Analysis 與 PostAnalysis 各自保存 `WritebackDraft | None`，None 表示沒有 draft。
 - [`services/pane_commit.py`](services/pane_commit.py)：提交 Run、Analysis、PostAnalysis pane。
   它先規劃 artifacts，再交 State 交換，遞增版本，最後關閉退役 draft 並釋放 plots。
-  規劃失敗保留舊 pane。清理失敗逐項記錄，不回滾已提交結果，也不跳過其他資源。
+  規劃錯誤先於 pane 交換。Load 保留舊 pane；Run、Analyze 與 PostAnalyze 提交新結果但不預排輸出。清理失敗逐項記錄，不回滾已提交結果，也不跳過其他資源。
   Run 提交清空 Analysis 與 PostAnalysis，Analysis 提交清空 PostAnalysis，PostAnalysis 提交保留 Analysis。
   Tab 移除後也由此 module 清理退役資源。未發布的 plots 由 `discard_unpublished_plots` 結束產生作業，不呈現最後一幀，並保證釋放 attachments。
 - [`artifacts/`](artifacts/handover.py)：tracker、SaveService、SaveControl、保存中心與 `ArtifactHandover`。
@@ -431,9 +431,9 @@ Native Load 保留檔案 metadata，從 parameter_snapshot 還原當次 point、
 Load 接受任意位置的檔案，不讀 live point，也不依 entry 身分選來源。
 缺快照時使用沒有 general、target 或 storage 的空內容，分析可以使用自己的預設值。
 Run／Load 的輸出預覽與 Save 共用 `SaveService.plan_layout`，依目前 roots、記錄的 entry／point 與 adapter stem 計畫 paths。
-正常 Load 後立即有預覽，Analyze／PostAnalyze 後也有預覽，不要求 storage，狀態仍為 Not saved。
+Load、Analyze 與 PostAnalyze 規劃成功後立即有預覽，不要求 storage，狀態仍為 Not saved。
 Metadata 缺 native schema 必填 key 時只有 artifact/member declarations，沒有輸出預覽。
-Load 預覽只隔離 `MetadataFieldError`，保留原始內容。Run 的路徑規劃失敗時，輸出留待 Save 重新規劃。Save 仍完整驗證 metadata。
+Load 預覽只隔離 `MetadataFieldError`，保留原始內容。Run、Analyze 或 PostAnalyze 的路徑規劃失敗時，輸出留待 Save 重新規劃。Analyze 與 PostAnalyze 照常完成並記錄規劃錯誤。Save 仍完整驗證 metadata。
 缺 entry 名稱使用 unnamed_entry。Point 為 null 的 global 或歷史結果將圖片副本放在 entry 層 figures/，不建立 unnamed_point。Save report 發布實際 paths、成功與失敗。
 Load 不新增 Run token 或量測歷史。
 純計算來源為 None，不回退到 session；新 Run 與 clear 清除舊來源。Analyze／Post-analyze 不攜帶 predictor。Predictor 是獨立查詢工具，不自動參與實驗。
