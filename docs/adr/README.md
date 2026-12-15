@@ -85,7 +85,7 @@
 - [模擬器另發安裝套件](draft/simulator-standalone-package.md)：查拆包前提及待定的發佈範圍；[不開 GUI 的現行用法](0097-simulation-environment.md#獨立模擬的組裝與清理)不屬於拆包提案。
 - [演化算法的剩餘共用浴遷移](draft/evolution-routing-and-bath.md)：查留用 family 接上共同浴的條件與順序。
 - [GUI 訂閱端的事件收合](draft/remote-event-coalescing.md)：同 tick 的畫面更新如何去重。
-- [共用 shutdown 逾時與 quiescence](draft/shutdown-quiescence.md)：關閉逾時的處置與無 handle 工作的清理證據。
+- [共用 shutdown 逾時與 quiescence](draft/shutdown-quiescence.md)：擬讓共用 driver 處理逾時及無 handle 工作；[現行 Measure 關閉行為](0066-operation-lifecycle.md#shutdown-與-device-資源)另查。
 - [GUI 連線失敗與 factory 清理](draft/gui-device-disconnect.md)：查連線失敗時 registry 和 GUI factory 的清理責任；不涵蓋一般斷線。
 - [Timeline 迴圈的 Continue／Break](draft/control-flow-completeness.md)：跳過本輪剩餘步驟與離開迴圈的設計。
 
@@ -96,12 +96,12 @@
 以下按編號或主題查歷史設計，不是現行契約。查現行做法先用上方的主題索引。部分條目有接替連結；更完整的接替脈絡見各歷史文件。
 
 - [0001 — Domain guard 與 OperationLease 分離](retired/0001-permit-lease-typed-guard.md)：現行[領域放行與 lease](0066-operation-lifecycle.md#問題與決策)。
-- [0002 — 並發感知：資源版本表與 off-main blocking handler](retired/0002-version-table-async-handle-off-main.md)：現行[資源版本](0088-gui-state-owner-and-versions.md#資源版本表)、[RPC 等待的執行緒分工](0068-remote-transport.md#method-與一致性)與[操作終局](0066-operation-lifecycle.md#取消與互動)。
+- [0002 — 並發感知：資源版本表與 off-main blocking handler](retired/0002-version-table-async-handle-off-main.md)：現行[資源版本](0088-gui-state-owner-and-versions.md#資源版本表)、[RPC 為何在 owner 外等待](0068-remote-transport.md#method-與一致性)與[操作終局](0066-operation-lifecycle.md#取消與互動)。
 - [0003 — Shutdown coordinator](retired/0003-shutdown-coordinator-and-registry-cancel.md)：現行[共用關閉回呼與 Measure 留窗分工](0066-operation-lifecycle.md#shutdown-與-device-資源)。
 - [0004 — Service dependency three questions](retired/0004-service-dependency-three-questions.md)：現行 [Service 的查詢、命令與事件](0067-gui-application.md#session狀態與協作)。
 - [0005 — Service roles](retired/0005-service-roles-ddd-hexagonal.md)：現行 [Session 與 Service 協作](0067-gui-application.md#session狀態與協作)。
-- [0006 — ModuleLibrary／MetaDict 的單一寫入權](retired/0006-single-ml-md-write-authority.md)：查舊寫入規則，以及現行寫入與 cfg 轉換各自的入口。
-- [0007 — Device state lives in State](retired/0007-device-state-to-state-ssot.md)
+- [0006 — ModuleLibrary／MetaDict 的單一寫入權](retired/0006-single-ml-md-write-authority.md)：現行[跨 owner 寫入](0067-gui-application.md#session狀態與協作)與 [cfg 轉換](0065-cfg-editing.md#measure-tab-的-input-與使用)分開查。
+- [0007 — Device state lives in State](retired/0007-device-state-to-state-ssot.md)：現行[動態儀器與 adapter](0067-gui-application.md#動態資源與儀器-adapters)和[保存 owner](0063-persistence-ownership.md#保存目的與-owner)分開查。
 - [0009 — Spec/Value fluent + LiteralSpec lock](retired/0009-spec-value-fluent-and-literal-lock.md)
 - [0010 — Complete value tree](retired/0010-value-tree-complete-none-for-empty.md)
 - [0011 — Finished-cfg validation](retired/0011-cfgschema-validate-boundary.md)
