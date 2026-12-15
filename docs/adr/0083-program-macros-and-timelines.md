@@ -19,7 +19,7 @@ date: 2026-10-29
 
 **規則。** `TimelineBuilder` 記錄操作，由作者明確 `build()` 成 Program；不管理取數生命週期，也不接 SoC。`Schedule` 拿已建好的 Program，負責取數重試、停止條件和即時顯示等實驗政策。Program 的 `acquire*` 取數並回傳，不代 Schedule 決定實驗政策。手寫 Program 和 builder 產物可交給同一個 Schedule，不必各寫取數入口。
 
-[Builder 的錄製與 build 契約](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)說明哪些選項交給 Program；[取數 runtime](../../lib/zcu_tools/experiment/v2/runtime/README.md)說明 `run_acquire*`、`RunOptions` 及 cfg 交接。Program 的遮罩註冊和取數端如何消費遮罩，見 [ADR-0093](0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)〈Shot sums 與 heralding〉。
+[Builder 的錄製與 build 契約](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)說明哪些選項交給 Program；[取數 runtime](../../lib/zcu_tools/experiment/v2/runtime/README.md)說明 `run_acquire*`、`RunOptions` 及 cfg 交接。Program 如何註冊遮罩來源，以及取數端如何消費遮罩，見 [ADR-0093〈Herald reset 與逐 shot 遮罩〉](0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)。
 
 **依據。** 使用者 2026-10-30 裁定 builder 和 Schedule 解耦、build 不需要 context manager、取數介面先收 Program；2026-11-01 將 Schedule 不持有 cfg 納入遷移。
 
@@ -53,7 +53,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 編譯器不默認配置 DMEM 存時間，也不把整個 sweep 建成逐點網格。作者顯式使用的表與 IR 的跳轉位址表不受此限。[Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)記 cycle、每次操作的取整與定點誤差。共用的證明模型和 s14 接線由 [Program 的時間證明](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明。
 
-**依據。** 使用者 2026-10-31 裁定 hint 可選、每個操作各自量化、DMEM 應由作者明示使用（接受 IR 跳轉位址表），並要求通用的 s14 接線。現行[時間證明與 s14 接線](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明 hint 與事件時間的契約。使用者同日裁定定點換算在 500 µs 內不能早於物理結尾，最多晚 1 µs，並選擇 k=8。2026-11-01 確認相對容差；精確有理數時間模型留待評估。量化與容差公式見 [Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)。實體 channel 記帳是 designer 2026-10-31 代裁。允許未知上界及保留已知來源，是 designer 2026-11-01 為實作選擇的做法，不是使用者裁定。使用者 2026-11-18 過目後仍定位為建議；可選 hint 則是前面的使用者裁定。`LoadValue` 的同圈定義、signed32 檢查及 lowering 的其他 11-01 代裁細節未經使用者覆核。
+**依據。** 使用者 2026-10-31 裁定 hint 可選、每個操作各自量化、DMEM 應由作者明示使用（接受 IR 跳轉位址表），並要求通用的 s14 接線。現行[時間證明](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明 hint；[Runtime event time](../../lib/zcu_tools/program/README.md#runtime-event-time)說明 s14、事件基準與 author reference 的分工。使用者同日裁定定點換算在 500 µs 內不能早於物理結尾，最多晚 1 µs，並選擇 k=8。2026-11-01 確認相對容差；精確有理數時間模型留待評估，當時問答見 Git `3a8adfa93`。量化與容差公式見 [Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)。實體 channel 記帳是 designer 2026-10-31 代裁。允許未知上界及保留已知來源，是 designer 2026-11-01 為實作選擇的做法，不是使用者裁定。使用者 2026-11-18 過目後仍定位為建議；可選 hint 則是前面的使用者裁定。`LoadValue` 的同圈定義、signed32 檢查及 lowering 的其他 11-01 代裁細節未經使用者覆核。
 
 ## 收尾 WAIT 與 slack 護欄
 
@@ -85,7 +85,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 ## 每發 ADC 讀取數
 
-**規則。** Timeline compiler 以 QICK preprocess 的逐 ADC trigger 增量計算每發實體讀取數，原生和 module 發出的 trigger 共用記帳。每個 Branch 出口和作者 label 的全部可到達入邊必須逐 ADC 一樣多，不能靠後續 Branch 補讀。固定 Repeat 才可把 body 的讀取數乘以圈數。這讓 Program 交給 QICK 的 buffer 配置不依賴選到哪條路。Program 不因此改寫控制流。取數如何把實體讀取轉為邏輯輸入由 [ADR-0093](0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)〈Shot sums 與 heralding〉定義。
+**規則。** Timeline compiler 以 QICK preprocess 的逐 ADC trigger 增量計算每發實體讀取數，原生和 module 發出的 trigger 共用記帳。每個 Branch 出口和作者 label 的全部可到達入邊必須逐 ADC 一樣多，不能靠後續 Branch 補讀。固定 Repeat 才可把 body 的讀取數乘以圈數。這讓 Program 交給 QICK 的 buffer 配置不依賴選到哪條路。Program 不因此改寫控制流。遮罩如何把實體讀取轉為邏輯輸入由 [ADR-0093〈Herald reset 與逐 shot 遮罩〉](0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)定義。
 
 [Program 的讀取數契約](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)說明配置欄位、固定圈數與 `set_reads_per_shot` 驗證；raw ASM 不受編譯期記帳，模擬端仍核對實際讀取數。
 
@@ -99,7 +99,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 ## Compiled snapshot 與 simulation 入口
 
-**規則。** IR compiler 在成功編譯後發布不可變的 `compiled_stream`，包含優化前的 logical instructions、labels 及有限的結構標記。編譯器擁有快照，不借用可變的 module graph 或 observer callback；模擬 frontend 消費快照，不管理編譯或重跑 `_body()`。`SimulationAcquireMixin` 只對 `SimulationSoc` 走唯一的 compiled request builder，由它把編譯紀錄和 SoC routes 轉成 detached numeric request。物理 backend 不解讀 Program。實機取數與 mixin 的依賴界線見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。
+**規則。** IR compiler 在成功編譯後發布不可變的 `compiled_stream`，包含優化前的 logical instructions、labels 及有限的結構標記。編譯器擁有快照，不借用可變的 module graph 或 observer callback；模擬 frontend 消費快照，不管理編譯或重跑 `_body()`。`SimulationAcquireMixin` 只對 `SimulationSoc` 走唯一的 compiled request builder，由它把編譯紀錄和 SoC routes 轉成 detached numeric request。物理 backend 不解讀 Program。能建數值 request 不表示每個 backend 都支援該物理行為，見 [ADR-0086〈支援格與模擬器邊界〉](0086-simulator-charter.md#支援格與模擬器邊界)。實機取數與 mixin 的依賴界線見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。
 
 支援按指令效果而定，不按 macro 名稱或來源。Frontend 核對結構標記與指令，不從無標記跳轉猜控制流，也不提供舊 frontend fallback。Sweep 點各自執行；shot 內的非 sweep 迴圈維持指令順序，不把它展成 sweep 點。[IR 快照](../../lib/zcu_tools/program/v2/ir/README.md#pre-optimization-compile-snapshot)記標記、位址與重編譯；[compiled request builder](../../lib/zcu_tools/program/v2/simulation/README.md#compiled-request-builder)記 admission、lane、FIFO 和獨立 shot 的限制；request 的整數時基見 [ADR-0084〈時間契約〉](0084-simulation-integer-time-base.md#時間契約)。
 
@@ -123,4 +123,4 @@ SoC 只把當輪必要 raw 的取消查詢借給生產者，已完成輪的 gett
 
 ## 依賴方向
 
-`.importlinter` 的 C8 允許實驗依賴 Program，不允許 Program 反向依賴實驗；C9 禁止頂層 package 循環；C12 禁止穩定工具依賴 Program 等有狀態能力，C19 限制共用 core 對其他 package 的依賴。`program-simulation-entry` 禁止 Program 直接使用 compiled frontend 或 adapter 內部模組，只經模擬入口接合。
+[`.importlinter`](../../.importlinter) 的 C8 允許實驗依賴 Program，不允許 Program 反向依賴實驗；C9 禁止頂層 package 循環；C12 禁止穩定工具依賴 Program 等有狀態能力，C19 限制共用 core 對其他 package 的依賴。`program-simulation-entry` 禁止 Program 直接使用 compiled frontend 或 adapter 內部模組，只經模擬入口接合。通用依賴檢查的定位見 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)。
