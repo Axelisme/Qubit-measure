@@ -62,6 +62,6 @@ Truth 與 debug capture 不進 Run、Labber、MCP 或 GUI。量測 agent 從 I/Q
 
 **規則。** 診斷工具走各模擬器共用的具名介面；模型特有資料放擴充欄位。環境附上模型與 round 脈絡，數值層記實際輸入與選路。工具讀當時的 dump 定位問題；缺資料就補 manifest，不為除錯重算整段或保留舊 kernel。這是維護接縫，不是對外格式相容的承諾，也不是量測 agent 讀真值的許可。
 
-[Debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)列 manifest、檔案與各環境的記錄範圍；[Acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)列計時及彙總。量測版本與 dirty 標誌由 caller 提供，library 不執行 Git，見[實測數字的來源裁定](../discussions/2026-11-22-stale-measured-numbers.md)。
+直接以 `ModelSource` 呼叫 Engine 也能錄製並體檢，但不含未執行的前端和讀出耗時。[Debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)列 manifest、檔案與各環境的記錄範圍；[Acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)列計時及彙總。量測版本與 dirty 標誌由 caller 提供，library 不執行 Git，見[實測數字的來源裁定](../discussions/2026-11-22-stale-measured-numbers.md)。
 
 **依據。** 使用者 2026-11-16 裁定共用調試介面，供模擬器維護者定位與驗證問題，見[共用 acquire telemetry 的例子](../discussions/2026-11-16-shared-acquire-telemetry.md)。使用者 2026-11-18 裁定優化不必遷就私有重播格式，以 dump 保留實際計算脈絡，見[移除私有重播的取捨](../discussions/2026-11-18-remove-private-replay.md)。使用者 2026-11-22 裁定量測工具提供版本與工作樹狀態。
