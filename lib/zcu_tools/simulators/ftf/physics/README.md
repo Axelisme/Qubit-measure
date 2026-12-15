@@ -111,7 +111,10 @@ accepts `k` (linewidth multiplier, default `49.59`) and `minimum_rate_per_ns`
 enter the evolution model identity.
 ADC still receives the total directional rates. A segment Stark shift retains
 the original groups without rechecking the shifted transition frequencies.
-Idle `t4`, `adiabatic_map`, `dop853` (CPU and OpenCL), `t6` and driven continuous-flux `flux_dop853` apply common-bath coherence transfer.
+At fixed flux, `t4`, `dop853` (CPU and OpenCL) and `t6` apply common-bath
+coherence transfer, as do `period_table` and `shaped_sambe` on shaped drives.
+On flux ramps, `adiabatic_map` applies it without drive and `flux_dop853`
+with drive.
 Unmigrated secular families still use only the directional and pure rates.
 
 `FluxTrack` carries one source slot across all template points in ns/GHz/rad.

@@ -70,6 +70,7 @@ def _grouped_subdivisions(
 ) -> int:
     from .kernels._shaped import SAMBE_SPLIT_LIMIT, sambe_split
 
+    # ADR-0078: choose the fewest subdivisions that meet both motion and split limits.
     for count in range(minimum, SAMBE_MAX_SUBDIVISIONS + 1):
         step_ns = 1 / (frequency_ghz * count)
         split = sambe_split(drive, peak_gain, frequency_ghz, duration_ns, step_ns)

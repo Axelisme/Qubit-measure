@@ -63,8 +63,8 @@ def _frozen_block_cycles(
     if block == 1 or not drive.secular.transfer:
         return block
 
-    # Playback powers each bath half-step and the unitary separately, so the
-    # full block span (twice the powered bath half-step) is the split step.
+    # ADR-0078: test split at the full span before merging whole cycles.
+    # Playback powers each bath half-step and the unitary separately.
     period_ns = 1 / frequency
     block = min(block, max(1, int(duration_ns / period_ns)))
 
@@ -636,6 +636,7 @@ class ShapedSambeKernel:
             if bath_step is None:
                 raise ValueError("shaped_sambe needs non-DC bath steps")
             duration = table.duration_ns[selected]
+            # ADR-0078: reuse the whole-segment omission decision for the mapped tail.
             transfer = bath_step.includes_transfer(duration, budget)
             cycles = np.floor(duration / step).astype(np.int64)
             elapsed = (np.arange(int(cycles.max()))[None, :] + 0.5) * step

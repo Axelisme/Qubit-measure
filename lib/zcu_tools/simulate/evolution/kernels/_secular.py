@@ -569,6 +569,7 @@ class SecularSplitRates:
         driven = 4 * drive * (c + (self.free + drive) * t)
         derivative = 2 * t * drive_derivative
         if step_ns is not None:
+            # ADR-0078: cap the driven term by the fixed-step bound; keep free detuning.
             # To first order in the bath the two half-steps use endpoint
             # trapezoid quadrature of T in the interaction picture. Anchor both
             # the driven and free pictures at the step midpoint. At offset s
@@ -636,6 +637,7 @@ class LabBathStep(NamedTuple):
         self, duration_ns: NDArray[np.float64], budget: float
     ) -> NDArray[np.bool_]:
         """Select entire segments that cannot omit transfer within 1% of budget."""
+        # ADR-0078: omit only if the whole-segment error bound fits 1% of its budget.
         return duration_ns * self.transfer_rate > _TRANSFER_BUDGET_FRACTION * budget
 
 

@@ -100,10 +100,12 @@ dephasing in each quantized flux level's energy basis. Its optional
 complex amplitude)` lines in ns⁻½. Each group has distinct sources and distinct
 targets. The total directional rates already include the squared amplitudes.
 A group adds cross terms that transfer coherence between pairs of states without
-changing the populations' generator. Idle `t4`, `dop853` (CPU and OpenCL) and `t6`
-apply these cross terms. Unmigrated families use only directional rates and
-pure dephasing from the secular bath. Groups do not change dispatch domains
-or family candidates.
+changing the population generator. At fixed flux, `t4`, `dop853` (CPU and
+OpenCL) and `t6` apply these cross terms, as do `period_table` and
+`shaped_sambe` on shaped drives. On flux ramps, `adiabatic_map` applies them
+without drive and `flux_dop853` with drive. Unmigrated families use only
+directional rates and pure dephasing from the secular bath. Groups do not
+change dispatch domains or family candidates.
 A segment energy shift keeps the builder's groups even when
 the shift changes the transition frequencies.
 
@@ -1047,10 +1049,12 @@ tone with carrier magnitude at or above 30 MHz. `shaped` has one sampled tone. `
 has two tones with a sampled envelope, or at least three tones.
 A family in a domain is a candidate, not a promise of selection. Cost ordering,
 input preconditions and numerical guards still apply with `families=`.
-`t4`, `adiabatic_map`, `dop853` (CPU and OpenCL), `t6` and `flux_dop853` apply common-bath coherence transfer.
-The independent
-reference solver also applies transfer. Unmigrated paths retain their element-wise
-approximation. Grouping does not change the domains in this table.
+At fixed flux, `t4`, `dop853` (CPU and OpenCL) and `t6` apply common-bath
+coherence transfer, as do `period_table` and `shaped_sambe` on shaped drives.
+On flux ramps, `adiabatic_map` applies it without drive and `flux_dop853`
+with drive. The independent reference solver also applies transfer.
+Unmigrated paths retain their element-wise approximation. Grouping does not
+change the domains in this table.
 
 For shaped rows with `period_table` as the first allowed fallback and an exact
 table key shared across timelines, dispatch resolves the `shaped_sambe` guard

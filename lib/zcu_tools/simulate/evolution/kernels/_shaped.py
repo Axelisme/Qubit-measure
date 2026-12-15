@@ -40,6 +40,7 @@ def sambe_split(
 ) -> float:
     """Estimate whole-segment Strang split at the positive full step_ns."""
     legacy = drive.secular.rate * (peak_gain * drive.strength) ** 2
+    # ADR-0078: evaluate the transfer split at the candidate's full step.
     transfer = drive.transfer_defect(peak_gain, frequency_ghz, step_ns=step_ns)
     return duration_ns * step_ns**2 * (legacy + transfer)
 
@@ -50,13 +51,13 @@ def drive_bounds(
     source: ModelSource,
     work_plan: WorkPlan,
     *,
-    transfer_step_ns: NDArray[np.float64] | None = None,
+    transfer_step_ns: NDArray[np.float64],
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
     """Return drive norms, legacy secular rates and transfer split terms per row.
 
-    Multiply the transfer term by duration and step squared. Pass positive
-    transfer_step_ns aligned with rows to estimate at fixed steps; otherwise
-    return step-independent coefficients. No transfer gives a zero term.
+    transfer_step_ns supplies a positive fixed step in ns for each row, in row
+    order. Multiply the transfer term by duration and step squared. Rows
+    without transfer have a zero term.
     """
     drives = row_drive_bounds(table, rows, source, work_plan)
     strengths, rates = np.empty(len(rows)), np.empty(len(rows))
@@ -68,8 +69,9 @@ def drive_bounds(
             gain = (
                 abs(table.tone_amplitude[row, 0]) * peaks[table.tone_envelope[row, 0]]
             )
-            step = None if transfer_step_ns is None else float(transfer_step_ns[index])
             transfer[index] = bound.transfer_defect(
-                gain, table.tone_frequency_ghz[row, 0], step_ns=step
+                gain,
+                table.tone_frequency_ghz[row, 0],
+                step_ns=float(transfer_step_ns[index]),
             )
     return strengths, rates, transfer

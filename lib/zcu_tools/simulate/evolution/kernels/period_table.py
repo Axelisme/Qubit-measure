@@ -125,6 +125,7 @@ class PeriodTableKernel:
         keys = self.prepare_keys(table, rows, context)
         frequencies = np.abs(keys["frequency"])
         period = 1 / np.where(frequencies > 0, frequencies, 1)
+        # ADR-0078: use one carrier period as the fixed step for the transfer guard.
         strength, gamma, transfer = drive_bounds(
             table, rows, source, context.work_plan, transfer_step_ns=period
         )
@@ -253,6 +254,7 @@ class PeriodTableKernel:
             starts = np.zeros(len(selected))
             step = entry.bath_step
             if step is not None:
+                # ADR-0078: bound transfer omission over the whole segment, not per period.
                 duration = table.duration_ns[selected]
                 period = 1 / abs(entry.frequency)
                 cycles = np.floor(duration / period).astype(np.int64)

@@ -345,6 +345,10 @@ phases with cold caches, one CPU worker and `time_scale=0`. A/A divides the
 larger by the smaller of two baseline measurements before the A/B pair.
 The [wall-time fixture](../../../tools/data/experiment_wall_time/) for
 `singleshot/len_rabi` uses the manifest's 0.84 µs stop and all 51 points.
+The Single, Six and Integer controls each run an 11-point `twotone/freq`
+sweep at 575–585 MHz with 100 reps, one round, their respective
+[default environment models](../../../zcu_lab/simulation_envs/README.md), and the
+[QICK 216 v2 board profile](../../../zcu_lab/simulation_envs/profiles/qick_216_v2.yaml).
 
 | Run | Points | Complete acquires | Before → after (s) | B/A | A/A | Seconds per point before → after |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
