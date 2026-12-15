@@ -1,5 +1,6 @@
 """Exact discrete path sums; noiseless baselines are reusable, never shot LUTs."""
 
+from collections.abc import Callable
 from dataclasses import replace
 from typing import NamedTuple
 
@@ -272,6 +273,32 @@ def _jump_memory(a, step, baselines, wave, paired):
         )
 
 
+type _ComplexArray = NDArray[np.complex128]
+type DrivenCoupling = tuple[_ComplexArray, NDArray[np.bool_]]
+type DrivenSolve = Callable[[_ComplexArray, _ComplexArray, float], DrivenCoupling]
+
+
+def solve_driven_coupling(
+    a: _ComplexArray, v: _ComplexArray, omega: float
+) -> DrivenCoupling:
+    """Use a guarded driven solve; singular/cancellation cases keep phi1."""
+    coupling = np.zeros((len(a), len(v)), dtype=np.complex128)
+    safe = np.zeros(len(a), dtype=np.bool_)
+    shift = 1j * omega * np.eye(len(v))
+    for state, generator in enumerate(a):
+        shifted = generator - shift
+        if np.linalg.cond(shifted) >= 1e4:
+            continue
+        value = np.linalg.solve(shifted, v)
+        if (
+            np.isfinite(value).all()
+            and np.finfo(float).eps * np.linalg.norm(value, ord=np.inf) <= 1e-13
+            and np.linalg.norm(shifted @ value - v, ord=np.inf) <= 1e-13
+        ):
+            coupling[state], safe[state] = value, True
+    return coupling, safe
+
+
 class VacuumFields:
     """Deterministic vacuum fields shared by both integrated path observers.
 
@@ -289,6 +316,8 @@ class VacuumFields:
         grids: tuple[SampleGrid, ...],
         rtol: float,
         atol: float,
+        *,
+        driven_solve: DrivenSolve = solve_driven_coupling,
     ) -> None:
         # Linear propagation, including jump memory, commutes with a constant
         # factor per carrier. Weight noiseless baselines before superposition;
@@ -329,7 +358,14 @@ class VacuumFields:
             else None
             for pulse in pulses
         )
-        self.couplings = tuple(self._flat_coupling(pulse) for pulse in pulses)
+        self.couplings = tuple(
+            driven_solve(
+                self.a,
+                self.v,
+                2 * np.pi * (pulse.frequency_ghz - model.reference_frequency_ghz),
+            )
+            for pulse in pulses
+        )
 
     def grid(self, read: int) -> tuple[NDArray[np.complex128], NDArray[np.complex128]]:
         """Return demodulation and vacuum scattering at the actual sample times."""
@@ -356,25 +392,6 @@ class VacuumFields:
             np.exp(1j * omega * grid.times_ns - 1j * grid.phase_rad) * delay_phase
         )
         return oscillator, outgoing * oscillator[:, None]
-
-    def _flat_coupling(self, pulse):
-        """Use a guarded driven solve; singular/cancellation cases keep phi1."""
-        omega = 2 * np.pi * (pulse.frequency_ghz - self.model.reference_frequency_ghz)
-        coupling = np.zeros((len(self.a), self.model.cavity_count), dtype=np.complex128)
-        safe = np.zeros(len(self.a), dtype=np.bool_)
-        identity = 1j * omega * np.eye(self.model.cavity_count)
-        for state, a in enumerate(self.a):
-            shifted = a - identity
-            if np.linalg.cond(shifted) >= 1e4:
-                continue
-            value = np.linalg.solve(shifted, self.v)
-            if (
-                np.isfinite(value).all()
-                and np.finfo(float).eps * np.linalg.norm(value, ord=np.inf) <= 1e-13
-                and np.linalg.norm(shifted @ value - self.v, ord=np.inf) <= 1e-13
-            ):
-                coupling[state], safe[state] = value, True
-        return coupling, safe
 
     def baseline(self, times, state_pairs: NDArray[np.int64] | None = None):
         """Sum carrier baselines in order, for all states or flat jump pairs.

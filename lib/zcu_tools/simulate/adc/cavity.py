@@ -482,7 +482,12 @@ def _flat_span_key(
 
 def _span_model_arrays(model: ReadoutModel, initial: NDArray[np.complex128]) -> bytes:
     receiver = model.receiver
-    if type(receiver) is not Receiver:
+    if type(receiver) is not Receiver and (
+        receiver.offset.shape != (2,)
+        or receiver.noise_covariance.shape != (2, 2)
+        or receiver.offset.dtype != np.dtype(np.float64)
+        or receiver.noise_covariance.dtype != np.dtype(np.float64)
+    ):
         return b"T" + _flat_model_arrays(model, initial)
     # Validated model and receiver arrays have fixed dtypes; state and cavity
     # counts determine every shape. Store those counts once, and retain every

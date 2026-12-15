@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from itertools import groupby
 from math import prod
+from struct import pack
 from threading import Lock
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -12,7 +13,13 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 
-from ._integrated_paths import FlatRawPaths, IntegratedPaths
+from ._integrated_paths import (
+    DrivenCoupling,
+    DrivenSolve,
+    FlatRawPaths,
+    IntegratedPaths,
+    solve_driven_coupling,
+)
 from ._jump_paths import JumpPaths, PathRates
 from ._noise import noise_root
 from ._time import adc_to_device_time_ns
@@ -52,17 +59,19 @@ class _Observation(NamedTuple):
 
 
 class EventPlanMemo:
-    """Publish deterministic event plans and chain CDFs for one live batch."""
+    """Publish deterministic event plans, driven coupling and CDFs for one live batch."""
 
     def __init__(self) -> None:
         self._lock = Lock()
         self._events: dict[int, _EventPlans] | None = {}
         self._chain_cdfs: dict[int, RealArray] | None = {}
+        self._driven: dict[tuple[type, bytes], DrivenCoupling] | None = {}
 
     def retire(self) -> None:
         with self._lock:
             self._events = None
             self._chain_cdfs = None
+            self._driven = None
 
     def plans(
         self, prepared: "PreparedRawShots", event_index: int, *, flat: bool
@@ -70,12 +79,34 @@ class EventPlanMemo:
         with self._lock:
             if self._events is not None and event_index in self._events:
                 return self._events[event_index]
-        plans = _build_event_plans(prepared, event_index, flat=flat)
+        plans = _build_event_plans(
+            prepared, event_index, flat=flat, driven_solve=self._driven_coupling
+        )
         with self._lock:
             # A late solve uses its own result without refilling a retired memo.
             if self._events is not None:
                 return self._events.setdefault(event_index, plans)
         return plans
+
+    def _driven_coupling(
+        self, a: NDArray[np.complex128], v: NDArray[np.complex128], omega: float
+    ) -> DrivenCoupling:
+        # A flat batch has exactly one model. The guarded solve depends only
+        # on its generator and the carrier detuning, not on pulse coordinates.
+        if type(omega) not in (float, np.float64):
+            return solve_driven_coupling(a, v, omega)
+        key = type(omega), pack("!d", omega)
+        with self._lock:
+            if (
+                self._driven is not None
+                and (cached := self._driven.get(key)) is not None
+            ):
+                return cached
+        coupling = solve_driven_coupling(a, v, omega)
+        with self._lock:
+            if self._driven is not None:
+                return self._driven.setdefault(key, coupling)
+        return coupling
 
     def chain_cdf(self, event_index: int, probabilities: RealArray) -> RealArray | None:
         """Get the event's row-wise CDF, or None if already retired on lookup."""
@@ -185,9 +216,7 @@ def _observe_flat_group(
         prepared=path_rates if fast else None,
     )
     if isinstance(observer, FlatRawPaths):
-        jumped = (
-            paths.steps[1].shots if len(paths.steps) > 1 else paths.steps[0].shots[:0]
-        )
+        jumped = paths.steps[1].shots if len(paths.steps) > 1 else paths.initial[:0]
         values = observer.evaluate_flat(paths, jumped)
         if len(jumped):
             observation.rounding.append(
@@ -299,7 +328,11 @@ def _point_groups(prepared: "PreparedRawShots", points_count: int) -> list[_Poin
 
 
 def _build_event_plans(
-    prepared: "PreparedRawShots", event_index: int, *, flat: bool
+    prepared: "PreparedRawShots",
+    event_index: int,
+    *,
+    flat: bool,
+    driven_solve: DrivenSolve = solve_driven_coupling,
 ) -> _EventPlans:
     """Prepare noiseless observers for one logical event, keyed by ADC and content."""
     plans: _EventPlans = {}
@@ -316,7 +349,7 @@ def _build_event_plans(
                 prepared.atol,
             )
             if flat:
-                candidate = FlatRawPaths(*inputs)
+                candidate = FlatRawPaths(*inputs, driven_solve=driven_solve)
                 if candidate.prepare_prefixes():
                     plans[channel, content] = candidate
                     continue

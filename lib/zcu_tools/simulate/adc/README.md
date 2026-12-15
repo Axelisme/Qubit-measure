@@ -73,9 +73,10 @@ start and both solvers use the same time boundaries. A two-cavity flat span
 with at most one active tone per subinterval integrates well-conditioned modes
 in closed form, including inherited fields, gaps and ringdown. Overlapping
 tones or numerically unsuitable modes retain the general flat integrator.
-The exact key keeps model content, initial field bits, and pulse order, timing, carrier, phase and
-breakpoints. It distinguishes numeric scalar types and bits without using their
-display format. Pulse amplitudes starting at or after the span end do not
+The exact key keeps model content, initial field bits, and pulse order, timing,
+carrier, phase and breakpoints. Validated array shapes follow from the state
+and cavity counts; the key stores each count once and retains the element bits.
+It distinguishes numeric scalar types and bits without using their display format. Pulse amplitudes starting at or after the span end do not
 distinguish span keys. Shaped/callable pulses, an empty pulse tuple, earlier
 history and inputs with unproven equivalence use separate solvers without
 admission. The field solver must accept the endpoints as float64 query times;
@@ -418,8 +419,9 @@ the table builder reuses the two-cavity exponential's fixed terms and scratch
 storage across samples. It preserves the original exponential entries, matvec,
 and vacuum summation order so no-jump IQ needs no extra rounding margin.
 Jumped shots use exact discrete two-mode prefix sums at the original sample
-times. The active batch memo owns the deterministic read tables and retires them
-with the event plans. Each event draws projection states, then draws CTMC waves
+times. The active batch memo owns the deterministic read tables and shares
+identical detuning solves across contents and events of the same model. It
+retires both with the event plans. Each event draws projection states, then draws CTMC waves
 in sorted content order. Eligible groups reuse one call-local CDF of directional
 rates for all waves without reordering draws. Receiver noise follows the last
 event, preserving seeded integer IQ within this representation.
