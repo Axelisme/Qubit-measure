@@ -25,15 +25,15 @@ basis:
 
 ## 查到哪些耦合
 
-GUI 移除模擬專用知識後，使用者要求調查框架還在哪裡按具體名稱或配置分支。三份調查分別查 GUI、experiment／MCP／Notebook／scripts，以及 `device`、`program`、`simulate`、`resources`、`analysis`、`cfg_model`、`utils`，共列 54 項。主要問題是寫死的儀器、alias、模板名、predictor 與 recipe，以及仍假設兩層資料夾對應 chip／qubit 的 session。另一類是程式放在哪裡，例如 `experiment/ftf` 的模擬組裝、GUI 裡的 flux-pick、`experiment/utils` 的 t1_sampling／single_shot／snr、Notebook 的 fluxonium 分析、scripts 的演算法，以及跨能力模組依賴（program → resources、simulate → QubitParams、analysis 直接讀寫 h5py）。Fluxdep GUI、dispersive GUI 與 dispersive MCP 則是刻意做成的專用工具，不一概視為框架耦合。
+GUI 移除模擬專用知識後，使用者要求調查框架還在哪裡按具體名稱或配置分支。三份調查分別查 GUI、experiment／MCP／Notebook／scripts，以及 `device`、`program`、`simulate`、`resources`、`analysis`、`cfg_model`、`utils`，共列 54 項。主要問題是寫死的儀器、alias、模板名、predictor 與 recipe，以及仍假設兩層資料夾對應 chip／qubit 的 session。另一類是程式放在哪裡，例如 `experiment/ftf` 的模擬組裝、GUI 裡的 flux-pick、`experiment/utils` 的 t1_sampling／single_shot／snr、Notebook 的 fluxonium 分析、scripts 內可重用的演算法，以及跨能力模組依賴（program → resources、simulate → QubitParams、analysis 直接讀寫 h5py）。Fluxdep GUI、dispersive GUI 與 dispersive MCP 則是刻意做成的專用工具，不一概視為框架耦合。
 
 ## 儀器與對外說明
 
-`experiment/utils/device.py` 當時用 `isinstance` 判別四種儀器，其中五個 helper 只有 `zcu_lab/v2/jpa/auto_optimize` 用，整檔搬到 lab，不為唯一呼叫端定一個由各 driver 實作的 capability Protocol。`DeviceInfo` 保留四種儀器的聯集：`device` 知道自己支援哪些儀器是它的職責，不必改成 `BaseDeviceInfo` 或 TypeVar。
+`experiment/utils/device.py` 當時用 `isinstance` 判別四種儀器。它的五個 helper 除了測試只有 `zcu_lab` 在用，lib 內沒有使用者，所以整檔搬到 lab，不另定一個由各 driver 實作的 capability Protocol。`DeviceInfo` 保留四種儀器的聯集：`device` 知道自己支援哪些儀器是它的職責，不必改成 `BaseDeviceInfo` 或 TypeVar。
 
 MCP 原來按 YOKO 名稱檢查 value 更新是否明填單位。改成具體 Info 有 `value_unit` 欄位時，patch 有 `value` 就必須明填 `value_unit`；FakeDevice 也適用。Agent 可能以為值是 A，而快照單位是 V，因此要查呼叫端有沒有明說單位。不把責任移進 `YOKOGS200Info`：會破壞從 mode 推導單位的契約，而且 merged cfg 已帶快照單位。也不為這一條規則新增跨層的 partial-validation 接縫。
 
-使用者保留 `mcp/fluxdep` 的 onetone／twotone 分支，它本來就是專用工具；Measure MCP 寫死的 recipe 名稱與規則則移到各 recipe guide，框架只留通用說明。Workflow 快取檔名和 RPC server 名稱移除 T1，不相容舊快取。
+使用者保留 `mcp/fluxdep` 的 onetone／twotone 分支，它本來就是專用工具；Measure MCP 的說明寫死了 recipe 名稱與規則，其中的規則移到各 recipe guide，框架只留通用說明。Workflow 快取檔名和 RPC server 名稱移除 T1，不相容舊快取。
 
 ## 模板與 alias 分開
 
@@ -49,7 +49,7 @@ Alias 則與元件及 module cfg 一起走。每個 entry 只放一份表，切 
 
 Measure 和 Workflows 已採 `ResultEntry`；共用 session 的 `chip_name`、`qub_name`、`res_name` 當時卻永遠是 `unknown_*`，還會進 writeback 和 MCP 回覆。Fluxdep／dispersive GUI 與 `ResultScopeManager` 仍沿 `result/<chip>/<qubit>` 找 `params.json`。
 
-比較過三種順序與資料模型：一次全改為單層 ResultEntry，由各 point 的 components 承載多顆 qubit；讓 ResultEntry 接受兩層 namespace／sub-entry；或先清掉共用 session 的假設，不動既有資料。中性兩層會與 entry 的 `points/` 重疊，仍不能表示同一 entry 的多顆 qubit。一次改完符合 ADR-0063 的 entry 與保存分工、ADR-0067 的 session 佈局，但改動面最大。使用者選先清 session 與 wire 的死欄位，讓分析 GUI 自己持有 `ProjectInfo`、`ProjectDialog`、`ResultScopeManager`（移到 `gui.app.analysis_project`）；分析工具後續才改成選 entry 與目標 component。舊 `result/<chip>/<qub>/params.json` 由 `migrations/` 轉成 entry，工具不保留舊格式相容。
+比較過三種順序與資料模型：一次全改為單層 ResultEntry，由各 point 的 components 承載多顆 qubit；讓 ResultEntry 接受兩層 namespace／sub-entry；或先清掉共用 session 的假設，不動既有資料。中性兩層會與 entry 的 `points/` 重疊，也沒解決一個 entry 怎麼對應多顆 qubit。一次改完符合 ADR-0063 的 entry 與保存分工、ADR-0067 的 session 佈局，但改動面最大。使用者選先清 session 與 wire 的死欄位，讓分析 GUI 自己持有 `ProjectInfo`、`ProjectDialog`、`ResultScopeManager`（移到 `gui.app.analysis_project`）；分析工具後續才改成選 entry 與目標 component。舊 `result/<chip>/<qub>/params.json` 由 `migrations/` 轉成 entry，工具不保留舊格式相容。
 
 ## 注入不是預設做法
 
