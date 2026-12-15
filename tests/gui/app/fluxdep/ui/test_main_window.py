@@ -490,6 +490,7 @@ def test_twotone_publication_blocks_navigation_and_exports(
     driver = ComponentDriver(win)
     evidence = spectrum_evidence / "twotone-publication"
     try:
+        driver.click(object_name=_SAMPLE)
         assert not driver.observe(object_name=_ALIGN).enabled
         assert driver.observe(object_name=_SAMPLE).text == "2 Sample · computing"
         assert not driver.observe(object_name=_SAMPLE).enabled
@@ -537,6 +538,7 @@ def test_twotone_width_previews_during_drag_and_publishes_on_release(
     radius = "fluxdep.picker.brush_radius"
     evidence = spectrum_evidence / "twotone-width"
     try:
+        driver.click(object_name=_SAMPLE)
         queue.jobs.pop(0).complete()
         ctrl.state.set_fit_result((5.0, 1.0, 0.5))
         driver.press_key(Qt.Key.Key_Home, object_name=slider)
@@ -585,6 +587,7 @@ def test_j3_job_blocks_export_of_a_fresh_fit_until_failure(
         assert driver.observe(object_name=export).enabled
         driver.screenshot(evidence / "01-fresh-fit.png")
         driver.select_tab("Spectra")
+        driver.click(object_name=_SAMPLE)
         driver.click("Erase all")
         publication = queue.jobs[-1]
         driver.select_tab("Fit")
@@ -609,6 +612,7 @@ def test_twotone_reopen_keeps_tab_gray_range_and_brush(
     driver = ComponentDriver(win)
     evidence = spectrum_evidence / "twotone-reopen"
     try:
+        driver.click(object_name=_SAMPLE)
         queue.jobs[0].complete()
         driver.click("Select (S)")
         driver.press_key(Qt.Key.Key_Right, object_name="fluxdep.picker.brush_width")
