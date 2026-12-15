@@ -26,61 +26,24 @@ basis:
 
 ## 結論
 
-當 Program 為目前 integrated round 需要 raw 時，取消查詢只在該次 materialization 呼叫中借給支援 cooperative cancellation 的 source。`program.v2.simulation` 定義 optional `CancellableRawShots`，以 `materialize_cancellable(reps, avg_level, *, cancel=...)` 與原本兩參數 `RawShots.materialize` 區分。ADC 不 import Program，也不保存 query；沒有此能力的 source 繼續用兩參數方法，由 SoC 在同步呼叫前與交付前查詢。
+2026-11-21，designer 決定 integrated round 若需要 raw，SoC 須在 raw 抽樣、驗證和最後一次取消查詢都成功後，才入帳、發布並前移輪次。支援合作式取消的 source 只在該次呼叫借用查詢。這是依授權代裁，使用者未覆核，也不表示 5 秒放點目標已達成。[ADR-0078〈Integrated raw 由環境生成，介面由 Program 擁有〉](../adr/0078-evolution-module-boundary.md)與 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../adr/0083-program-macros-and-timelines.md)記責任邊界。
 
-Required raw 在 round 發佈之前完成。SoC 驗證、detach compact result、抽取並驗證 raw、建好 transport buffers，再做最後 Stop query。Binding 以原 snapshot／execute／pacing elapsed window 計算同一筆 physical clock credit；required raw 驗證和 materialization 不進入該時間窗，最後 query 通過才入帳。Raw telemetry 沿用單次計時，包含 acquire 內失敗的 materialize、不含下游 shot processing；成功的 deferred materialization 可按原 acquire identity 發出補充紀錄。SoC 隨後發布 buffers/source 並前移 index。Stop、`Cancelled` 或 raw 驗證／抽樣錯誤在這個界線之前發生時，保留上一個完成輪，不入帳、不前移，也不把該輪交給 Program。Program 使用獨立可寫副本，成功的 raw 不重抽。
+## 為什麼要改發佈順序
 
-QICK `start_readout()` 是 accumulated transport 的明示 raw demand，也走同一 required-raw 路徑；只有成功才允許該輪 `poll_data()`。QICK 簽名、ADC/channel 順序與 poll 格式不改。直接 `run_round()`、一般 statistics-only acquisition 與已完成輪 getter 保持 compact／lazy，不因本決定改為 eager raw。Stop 在發佈後才出現時，不回滾已發布 transport；processor 或 hook 失敗照常傳出，不建立整輪 stage／commit transaction。
+當時 `SimulationSoc.run_round()` 驗證 compact statistics 後，就替換 source 與 buffers、前移 index，`SimulationBinding` 也已入帳。Program 的 `SimulationAcquireMixin` 隨後才在原 backend catch 之外做 required raw。只補 `Cancelled` catch 無法撤回新輪；清空還會丟掉上一輪。QICK 的 `start_readout()` 與 `poll_data()` 也有同一問題，不能讓 poll 才做同步抽樣。
 
-這是 designer 依既有授權的代裁，使用者未覆核。此規則不宣稱 5 秒目標已達成。
+原診斷用 `chain/amp_rabi` 首 gain −0.3，`gain.expts=1`、100 reps、1 round、seed 123，只把 `low-snr.yaml` 副本的 `projection_weight_floor` 從 `1e-9` 改為 `1e-5`。一點含 554 outcomes、24 states、1 ADC、16 reads、每窗 304 samples。改前該輪 materialize 5.032161 秒，兩次取消查詢間隔 5.035913 秒，首個 event 4.940485 秒。沒有送 Stop；執行 commit `0aeff3a658` 見 [ADR-0078〈Integrated raw 由環境生成，介面由 Program 擁有〉](../adr/0078-evolution-module-boundary.md)，原始收據未入庫。這只定位查詢盲區，不代表 51 點首輪、floor `1e-9` 或 GUI retained-cache。Low-snr 的 DC bias 也與 FTF-demo 不同。
 
-## 問題
+## 選定的交付邊界
 
-FTF 先回傳 compact integrated statistics 和獨立 raw source。[`SimulationSoc.run_round()`](../../lib/zcu_tools/program/v2/simulation/soc.py) 已驗證 statistics、替換 source／transport buffers 並前移 index；[`SimulationBinding`](../../lib/zcu_tools/program/v2/simulation/binding.py) 也已完成該輪 physical clock credit。Program 的 [`SimulationAcquireMixin`](../../lib/zcu_tools/program/v2/simulation/mixin.py) 隨後才 materialize required raw，而這段工作已離開 backend `Cancelled` catch。只把 `Cancelled` catch 擴大，無法撤回已發布的 source、buffers、index 或 clock credit。
+Program 按輪明示 `require_raw`，另定 optional `CancellableRawShots.materialize_cancellable(reps, avg_level, *, cancel=...)`。ADC 結構符合介面，不 import Program，也不留 query。只實作兩參數 `RawShots.materialize` 的 source 仍可用，由 SoC 在同步呼叫前後查詢。若一律替簽名加 `cancel=None`，white-noise、Six wrapper 等也得遷移，否則收到新 keyword 就會拋 `TypeError`；靠捕捉 `TypeError` 回退會掩蓋 source 自己的錯。
 
-QICK 的直接 `start_readout()`／`poll_data()` 也是可觀察的 transport seam：若 start 先發布，poll 才同步抽 raw，Stop 或 raw error 就會留下未成功交付的輪。兩端的可寫 raw arrays 也不能共用同一份 storage，否則 Program 的 `get_raw()` 寫入會修改 SoC 的 transport 資料，反之亦然。ADC 的 [`ADCRawShots`](../../lib/zcu_tools/simulate/adc/raw.py) 與 [physical shot sampler](../../lib/zcu_tools/simulate/adc/_path_sampling.py) 擁有實際逐 shot 工作，不應反向依賴 Program。
+SoC 先驗證並 detach compact result，再抽與驗 raw、建立 transport buffers，然後做最後一次 Stop 查詢。通過才入帳、發布、前移 index。Binding 保留 snapshot／execute／pacing 的計時窗，raw 驗證與抽樣不計入 physical clock credit。發佈前 Stop、`Cancelled` 或 raw 錯誤都保留上一完成輪，不交出當輪。Program 取得獨立可寫副本，不共用 SoC buffer，也不重抽。
 
-在真實 `chain/amp_rabi` 的第一個 gain（−0.3）單點 caller 上，使用原 form 第一點、`gain.expts=1`、100 reps、1 round、seed 123，以及只把 `low-snr.yaml` 副本的 `projection_weight_floor` 從 `1e-9` 改成 `1e-5` 的離線樣本中，raw materialization 為 5.032161 秒；兩次取消查詢間隔為 5.035913 秒。首個 event 為 4.940485 秒。該次沒有送 Stop。樣本有 1 點、554 outcomes、24 states、1 ADC、16 reads、每窗口 304 samples。Low-snr 與 FTF-demo 的 DC bias 不同；輸入和尺寸不代表 51 點首輪或 floor `1e-9`。
+QICK `start_readout()` 同樣明示需要 transport raw，成功才可 poll。QICK 簽名、ADC/channel 次序和 poll 格式不改。直接 `run_round()` 與 statistics-only 路徑仍 compact；完成輪的 getter（含 round hook 內）照舊 lazy。把 query 留在 adapter/source 會污染晚取 raw；一律 eager 則破壞 statistics-only 捷徑。拆成即時與延遲兩種 source，又要重複管理身分與輸入壽命。Raw telemetry 仍只計一次，含 acquire 內失敗的 materialize，不計下游 shot processing；成功的 deferred getter 可按原 acquire identity 補充紀錄。見 [simulation acquisition](../../lib/zcu_tools/program/v2/simulation/README.md)與[共用 acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)。
 
-## 考慮過的選項與比較
+## 沒有擴大的契約
 
-| 選項 | 做法 | 優點 | 代價與失敗邊界 |
-| --- | --- | --- | --- |
-| 保持現狀 | raw 仍在 publish 後由 Program materialize。 | 不改 code。 | 必需 raw 期間沒有合作檢查；中斷後 raw 會逸出原 catch，SoC 已發布的 source、buffers、index 和 clock 不代表 raw 成功。 |
-| A：optional cancellable raw，加 required-raw 發佈界線（採用） | Program 按當輪 demand 明示 `require_raw`；source 可選擇實作 `CancellableRawShots`。SoC 在 raw 成功、驗證與最後 Stop query 後才入帳並發布。QICK `start_readout()` 同樣明示需要 transport raw。 | 不需要的輪保持 compact；只有具合作取消的 source 內部查詢；舊兩參數 source 繼續工作；已完成 getter 不帶過期 query；clock window、raw telemetry 和 QICK 介面可保留。 | 增加 optional protocol、per-round demand 與 publish handoff；必須複製 writable buffers。source 沒有 optional 能力時，Stop 只能在同步呼叫前後被看見。新的檢查點不保證每段在 5 秒內。 |
-| B：所有 raw source 共用新增的 `cancel` keyword | 修改 `materialize(reps, avg_level, *, cancel=None)` 並遷移每個 source／wrapper。 | 少一個 optional protocol。 | White-noise、Six wrapper 與不需合作取消的來源也得改；舊兩參數 source 若未更新會 TypeError。用 TypeError fallback 可能把 source 內真錯當成相容性問題。影響面超過目前需求。 |
-| C：只把 raw 放進 catch | 擴大 mixin 的 `Cancelled` catch，raw 中止時回報停止。 | 改動較小。 | SoC 在 raw 前已公開新 source／buffers、前移 index 並記 clock；catch 不能恢復前一輪。若清空又會丟失先前完成輪。 |
-| D：把 query 留在 FTF adapter 或 raw source | source 持續保存 Stop token，或為 FTF eager materialize raw。 | FTF 內看起來可直接接上 query。 | Retained source 可能被後續 getter 使用，過期 query 會污染已完成輪；eager raw 會破壞 statistics-only 捷徑。另建即時／延遲 source 也會重複管理 identity 與輸入生命週期。 |
-| E：完整 round stage／commit transaction | 所有 transport、clock、Program processor、hook 與 aggregate 都先留在 pending 狀態，全部成功後再 commit。 | 可以試圖把 processor error 也納入 transport rollback。 | 需要新的 stage／commit API 或 callback，更多直接 caller 與 QICK adapter 需改；reducer 可能已有副作用，不能承諾回滾。現有契約只要求中斷或 raw 失敗時不發布，不要求 processor failure 回滾。 |
+Stop 在發佈後才出現不回滾；processor 或 hook 失敗照常傳出。把 catch 擴到 processor 可能把真錯誤當成 Stop。若把 transport、clock、processor、hook 和 aggregate 全做成 pending transaction，就要加 stage／commit API 或 callback，改直接呼叫者與 QICK adapter 的可見提交點，而 reducer 的副作用未必能撤回。若有既有 caller 需要再另做設計與驗證。零輪仍由 `EarlyStopMixin` 收尾，不交 SoC 判定，[先前 Stop 討論](2026-11-21-ftf-stop-checkpoints.md)記其用法。此決定沿用 [ADR-0066 的取消與錯誤區別](../adr/0066-operation-lifecycle.md)，與 [ADR-0072 的封閉 simulate 子模組](../adr/0072-module-boundaries.md)；query 與 `Cancelled` 留在 `simulate.boundary`。
 
-採用 A 但明確限定為 required raw 的交付邊界，不把已發布 transport 變成等待整個 host processor 成功的交易。當輪 demand 由 Program 提供；直接 QICK `start_readout()` 以累積 transport 語意提供 demand；stats-only `run_round()` 仍是 compact。已完成輪的 deferred getter，包括 round hook 內的 getter，不攜帶該輪取消查詢。
-
-## 被否決的選項與理由
-
-- **保持現狀。** 已量到 required raw 的查詢盲區；中斷不會自動讓先前發布的 transport 或 clock credit 消失。
-- **B，所有實作者改用同一個新 keyword。** 目前只有部分 sources 需要在自身逐 shot 工作中合作檢查。擴大簽名會遷移 white noise、Six wrapper 與既有兩參數 source，沒有目前 caller 的理由支持這個範圍。
-- **C，只補 catch。** catch 只翻譯例外，不能撤銷已替換的 buffers、已發布 source、index 或 clock credit；catch 若包進 processor 又會把真實 processor error 誤當 Stop。
-- **D，把 live query 存進 source／adapter。** Query 的生命週期屬於當次呼叫。完成輪可在稍後獨立 materialize，source 不能保留舊的 Stop token；一律 eager 也會移除 statistics-only 捷徑。
-- **E，完整 pending transaction。** 該方案超出 raw 交付問題，須重新定義直接 `run_round()`、getter、clock、processor、hook 和 reducer 的可見提交點；reducer 的副作用未必可逆。
-- **只改 backend exception catch 而不改發佈順序。** 這是 C 的子集，仍不保證取消輪不會從 SoC getter、poll 或 clock 中漏出。
-
-## 留下的問題
-
-- 既有單點 run 沒有送 Stop，5.032161 秒 raw 與 5.035913 秒查詢間隔只證明改動前有盲區，不證明新檢查點的間隔或開銷。
-- 51 點首輪與 floor `1e-9` 尺寸未覆蓋。單點資料不得外推到一般尺寸或 GUI retained-cache raw。
-- 新查詢點是 cooperative checkpoints，不會中斷單一同步工作。若要達到放點目標需要改算法速度、調整 RNG 批次或改啟動等待，需另行裁決；不把 5 秒變成 gate。
-- Processor／hook 在 transport 發布後失敗仍讓錯誤原樣傳出，不回滾 transport。若未來有既有 caller 要求該部分也具 transaction 語意，需另行設計與驗證。
-- 不操作實機；實機 acquire 與 decimated Stop 只維持既有行為。
-
-## 依據
-
-- [ADR-0078](../adr/0078-evolution-module-boundary.md) 已定下 FTF 使用合作式檢查點、5 秒是正常參數下的放點依據而非 gate，也定下 ADC 生成 raw、Program 擁有 `RawShots` 介面。此 ruling 遵循 raw 與 statistics 的 owner 分離。
-- [ADR-0072](../adr/0072-module-boundaries.md) 將 `simulate` 定為封閉子模組。ADC 結構符合 Program protocol，不 import Program；取消 query 與 `Cancelled` 維持在 `simulate.boundary`。
-- [ADR-0083](../adr/0083-program-macros-and-timelines.md) 維持 QICK round 入口、`SimulationSoc` per-acquire query 及 raw 介面在 Program。此 ruling 遵循既有入口，不改 QICK signature。
-- [ADR-0066](../adr/0066-operation-lifecycle.md) 區分 cancellation 與真實失敗。此 ruling 只讓發佈前的 Stop／raw cancellation 留下上一個完成輪，不把 processor 或 hook failure 改成成功取消，也不擴成全 round rollback。
-- [Simulation acquisition README](../../lib/zcu_tools/program/v2/simulation/README.md) 與 [simulator acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry) 保留 `materialize_wall_s` 的單次計時、acquire 內失敗耗時與 deferred getter 的補充紀錄；這個決定不新增或重複計時。
-- [FTF Stop：合作式檢查點與取消傳輸](2026-11-21-ftf-stop-checkpoints.md) 記錄使用者 2026-11-21 的原話：「3C，但設計上5秒內」與「我认为能及时中断也是一个挺重要的功能。」這兩句支持合作式 Stop 與放點目標，不代表新方案已達標。
-- RawShots 放在 Program 而非 core 的既有使用者確認原話是：「基本認同丙，但我質疑有需要進core嗎？」對將介面放在 program 的方案答「同意」。
-- 零輪停止的使用者裁定原話是：「好吧，那就先保留。但这个东西应该属于 early stop mixing 的内容，而不只是模拟器或者是一些其他的模块的内容。其他模块应该只是利用这个机制而已。」本次延續由 `EarlyStopMixin` 統一收尾的 owner，不讓 SoC 重做零輪判定。
-- Required-raw protocol、clock 與發佈順序由 designer 依既有授權代裁，**使用者未覆核**。原因是現有程式已能指出單一發佈接縫，角度調查與獨立 challenge 沒有提出需要新增使用者方向的矛盾；若更短查詢間隔必須改算法或啟動行為，仍須另行取捨。
-- 離線收據未入庫。單點、輸入副本、原 query gap、Stop 點與輸出比對的必要事實已寫在本文；尺寸限制亦在「留下的問題」中明列。QICK 對應版本固定為 0.2.436。
+上面的改前單點沒有量新查詢點的間隔或開銷；檢查點也不中斷單一同步步驟。若需靠加速算法、調 RNG 批次或改啟動等待達成放點目標，要另裁定。沒有操作實機；實機與 decimated Stop 行為不變。

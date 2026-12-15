@@ -14,33 +14,24 @@ basis:
 
 ## 結論
 
-准試一次：多態 ADC 的 integrated raw 在不回傳 trace、所有載波皆為 flat 且實際跳轉時，只計算來源與目的兩態的基線場。原公式、載波疊加順序與腔記憶更新不變。這是 raw 內優化停線的單一例外，不重開其他 kernel 或統計量直算。
+2026-11-24，使用者夜間授權 designer 代裁方向、自行決定落地、直接做有利的優化，不必等覆核。Designer 據此放行一次試驗：多態 ADC 生成 integrated raw 時，若不回傳 trace、所有載波都是 flat，且實際發生狀態跳轉，就只算來源與目的兩態的基線場。公式、載波疊加順序及腔記憶更新不變。試驗通過，使用者同日追認。這沒有解除其他 raw kernel 或統計量直算的停線。
 
-Designer 依 2026-11-24 夜間授權代裁：「方向問題也授權你代裁，land也可以自己決定，優化任務也是有利就做，都不要等我，這是浪費時間」。這是代裁授權，不是使用者對本原型的回答。例外仍待使用者覆核。
+## 為什麼只試兩態
 
-試驗通過。[嘗試紀錄](../simulator-attempts/2026-11-24-adc-flat-jump-baselines.md)記下 `chain_freq` 與 `chain_power` 的 core 分別下降 18.36% 和 18.39%，Result 與 shot moments 最大絕對差為 0。兩側為 `addd6c8fb` 與 `5e43af2c7`，同離線 fixture、seed 123、同 CPU slot、單 worker、各冷 cache，每個場景每側一次完整 11 格 Run。另以同一對 commit 從公開 ADC 接縫測合成多態雙載波跳轉，固定 sampling identity 的 256 個 int64 值逐個相同。
+11-22，使用者暫停 raw 內優化，選擇本階段驗證直接取統計量。後來精確四階矩超過核准的成本而停。此次在 `chain_freq` 與 `chain_power` 的 profile 中，raw materialize 仍是最大分項。每次跳轉會解所有狀態的 baseline，但腔記憶更新只讀兩態。調查沒有找到 ADC 以外能去掉同一重工的地方。
 
-## 問題
+維持停線最省維護，但不減少等待。窄範圍試驗沿用原公式，不複製公式、不加快取。相比之下，先算 CDF 再選門檻可能省逐 shot 累積，卻會碰到 raw 與 trace 共用的狀態取樣，需另驗 draw 順序與稀疏列的準備成本；這次不做第二輪。讓只要 sums 的 caller 直接取統計量會改 Program 與環境交接，而仍需支援讀取單發 IQ 的 caller，當時也沒有更快的精確算法。只保留逐事件邊際的 compact 不能代替逐發配對。
 
-2026-11-22 使用者對 raw 內優化停線、統計量在本階段驗證的選項答「B」。後來精確四階矩試驗超過核准的成本上限，依當時裁決停止。這次 `chain_freq` 與 `chain_power` 仍以 materialize 為最大分項。兩場的 profile 都指到跳轉時的 baseline 求值；每個跳轉解所有狀態，腔記憶的更新卻只讀兩態。調查沒有找到 ADC 以外能省掉同一重工的路徑。
+## 採用門檻與結果
 
-## 比較過的選項
+先對同一 sampling identity 逐值驗證 raw int64，再比較兩場完整 Run。每一場都須 core 至少快 5%、materialize 同向下降、shot count 不變、Result 與 shot moments 的最大絕對差不超過 `1e-2`。任一場不等價、不可比或省時不足就捨棄，不留旗標或備選 kernel。5% 只用於這次裁決。
 
-- **維持停線。** 不改程式，有定位結果但不減少等待。一次窄範圍試驗若未證收益，就回到這條，不留下旗標或備選 kernel。
-- **只試 flat 跳轉的兩態基線。** 每個跳時使用原公式求兩態，不複製公式、不加快取。比較時先驗同 identity 的 raw int64 逐值相同，再量兩次完整前後配對。兩場各自須 core 降至少 5%、materialize 同向下降、shot count 不變、最大 Result／shot moments 差不超過 `1e-2`。任一對不等價、不可比或不足收益就捨棄。5% 是本次採用門檻，不是通用速度規則。
-- **先算 CDF 再擇門檻。** 有機會省掉逐 shot 累積，但狀態選擇由 raw 和 trace 共用。要另驗 draw 順序與稀疏 rows 的準備代價。這次不做，也不當第二輪試驗。
-- **Sums-only caller 直接取得統計量。** 仍須保留單發 IQ 的 caller。改走統計量會改 Program 與環境交接，而且沒有更快的精確算法，不能用只保留事件邊際的 compact 結果代替逐發配對。維持先前停止條件。
+[配對收據與 ADC 接縫驗證](../simulator-attempts/2026-11-24-adc-flat-jump-baselines.md)記錄了 `addd6c8fb` → `5e43af2c7`：同離線 fixture、seed 123、同 CPU slot、單 worker、各冷快取，每場每側一次完整 11 格 Run。`chain_freq` 與 `chain_power` 的 core 各減少 18.36% 與 18.39%，Result 和 shot moments 最大絕對差為零。同版配對的合成多態雙載波跳轉中，同一 sampling identity 的 256 個 int64 逐值相同。兩場仍以 materialize 為主，core 約 5 s／格，高於 0.1 s／格的目標；沒有量其他 caller。
 
-## 留下的問題
+## 裁決範圍
 
-本次只證明兩個指定場景受惠。兩場仍由 materialize 主導，core 仍約 5 s／格，遠高於 0.1 s／格的目標。其他 raw caller 未量，不因共用 ADC 而推定相同收益。
-
-## 依據
-
-[ADR-0078](../adr/0078-evolution-module-boundary.md) 與 [ADC raw plan 的 owner 討論](2026-11-22-adc-raw-plan-acquire-owner.md) 的限制維持不變：raw plan 壽命、RNG、Stop 與發布不動。相同物理的 projected prefix 是技術先例，省的是格點間的傳播，這次省的是跳時場。它不是這次越過停線的授權。審查也要求把 raw 的條件寫全，因為 trace 和 window 同樣需要跳時腔記憶。本案保留它們的原路，並以公開接縫對照。原調查、挑戰與計時原檔未入庫；數字與輸入範圍保存在前述嘗試紀錄。
+[ADR-0078〈ADC raw plan 的 owner 與壽命〉](../adr/0078-evolution-module-boundary.md)與 [raw plan 接入討論](2026-11-22-adc-raw-plan-acquire-owner.md)的 plan 壽命、RNG、Stop 和發佈不變。保留同一物理模型的 projected prefix 重用是技術先例，省的是格點間傳播，並未授權越過停線。審查要求寫全 raw 條件，並保留 trace 和逐窗取樣的原路，因為它們同樣依賴跳時腔記憶。
 
 ## 後記
 
-使用者在 2026-11-24 覆核這項裁決時說：「我没有要求不再做啊，我的要求真的就只有可维护性，还有执行的效率而已。那其他都只是当下环境做的暂时性裁决而已，那不随时是可以推翻的。」
-
-使用者追認本次 flat 跳轉試驗。先前暫停 raw 內優化與統計量直算是當時的裁決，不是使用者的要求。本試驗不再是待覆核的局部例外。
+使用者在 2026-11-24 追認，並說明可維護性與執行效率才是要求，暫停 raw 內優化與統計量直算只是按當時證據做的可撤回裁決。原調查與計時工作檔未入庫。

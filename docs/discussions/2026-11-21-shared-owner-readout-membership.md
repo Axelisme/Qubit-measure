@@ -19,47 +19,24 @@ basis:
 
 ## 結論
 
-同一 point、ADC 與 owner 的有場事件，使用其各視窗相交 block 的脈衝聯集，每個 block 只收一次。各視窗仍保留自己的交集、owner、ADC grid 與輸出 column。聯集不從其他 ADC 或 owner 借入脈衝。這讓同一事件的早期成員脈衝把場延續到只與後續 block 相交的 grid，不必拆開事件或增加每個 grid 個別保存 pulse list 的資料結構。
+2026-11-21，designer 代裁：同一 point、ADC 與 owner 的有場事件，使用各視窗相交 block 的 pulse 聯集，每個 block 只收一次。各窗仍有自己的交集、owner、ADC grid 與輸出 column，不從其他 ADC 或 owner 借脈衝。這修改了原本「不和這個窗相交的 block 不能進事件」的驗收條文，不是宣稱候選已符合舊條文。
 
-這項聯集規則是 designer 依使用者授權所作的完整代裁，使用者未覆核，`Review: pending`。它明確修改了原先「每個視窗不相交的 block 不得進事件」的驗收條件，不是宣稱舊條文已被滿足。使用者覆核前，這條規則以代裁身分生效。若覆核推翻，另寫決策與討論快照，再修改程式。
+使用者只授權處理這類細節，要求計算正確、機制統一且可維護，未覆核聯集規則。它在覆核前依代裁生效，不拘束後續設計；若覆核推翻，須另記裁決及討論，再改程式。
 
-## 問題
+## 哪兩個視窗暴露矛盾
 
-當時 `rpi_length` 用固定 `0.11 µs` 長度餘量。首點中，從零起算的 column 62 與 block 62、63 相交；column 63 只與 block 63 相交。兩窗最後相交的 owner 都是 terminal block 63。候選把兩個視窗放在同一個 ADC event，事件成員脈衝包含 block 63、62；原凍結驗收卻要求 column 63 不得因 column 62 的視窗而收到 block 62。程式行為與該驗收相矛盾。
+當時 `rpi_length` 長度餘量固定 0.11 µs，首點從零起算的 column 62 與 block 62、63 相交，column 63 只交 block 63，兩窗 owner 都是 terminal block 63。候選事件的 pulse 清單是 `[63,62]`，與舊條文對 column 63 的限制衝突。這是離線規劃幾何，沒跑 rounds 或 evolution，不是 I/Q 量測。
 
-一個 ADC `ReadoutEvent` 有一組 pulses 和多個 grids。此設計讓同一事件的場與 CTMC path 延續到各 grid。把 block 62 從後窗直接刪去，卻不傳遞該 pulse 留下的 cavity field，會把同 event 的 ringdown 一併刪掉。另一方面，CTMC path 可按 logical event 在多個 ADC 間共享；這不代表各 ADC 共用 pulse tuple。每個 ADC 仍有自己的 grids 與成員脈衝。
+一個 `ReadoutEvent` 只有一份 pulse 清單與多個 grids，同事件的場和 CTMC path（連續時間 Markov 跳躍路徑）在各 grid 間延續。如果移除 block 62 的 pulse，卻沒傳它留下的場，也會減掉後窗的 ringdown。CTMC path 可按 logical event 跨 ADC 共用，但各 ADC 的 pulses 與 grids 仍各自保存。
 
-幾何收據顯示兩個 column 共用 owner 63；前窗交 block 62、63，後窗只交 63；候選事件的 pulse 清單是 `[63,62]`。收據只記錄離線規劃幾何，沒有執行 rounds 或 evolution，不能當作場效應的 I/Q 收據。
+## 為什麼保留一個事件
 
-## 考慮過的選項與比較
+聯集決定保住單一場路徑、CTMC path、輸出對應和既有型別，但事件早段的 pulse 也可能影響只交 owner 的後窗。每 grid 各用一組 pulses 則要保存各自的 pulse list，或新增初場交接；只遮脈衝無法保住 ringdown，帶初場會改共用 ADC 和三個模擬器的介面。拆成不同事件還可能改 logical event、projection、抽樣 stream 與輸出拓撲。
 
-- **U：保留逐窗交集，event pulses 取 union（採用的代裁）。** 每窗仍按裝置時間和 block interval 配對；相同 ADC／owner 的事件收集各視窗交集 blocks。這保留既有單一事件場路徑、CTMC path 與輸出拓撲，不改 `ReadoutEvent` 型別。代價是同一事件的較早 pulse 也會影響只與 owner block 相交的後窗。
-- **W：每個 grid 使用自己的 pulse 集合，共享 CTMC path。** 這要求事件保存各 grid 個別的 pulse lists，或另有連續場交接。若只遮掉 pulse，後窗會丟失仍存在的 ringdown；若傳遞初場，則要擴充共享 ADC 與三個 simulator 的資料契約。
-- **S：把各 window 拆成不同 event。** 各 event 可有獨立 pulse tuple，但會切斷既有事件共用的 CTMC 與場歷史，也可能改變 logical event／projection 與抽樣 stream 的對應。這不是單純整理資料。
-- **R：同 owner windows 的交集不同就拒絕。** 當時 `rpi_length` 的預設已有這種幾何；拒絕會讓合法 caller 沒有結果。
-- **N：改成時間連續的場與狀態模型。** 這可直接表示各時刻的 incident field，但需另定投影、ADC jump、state history 與場如何交接，並改動多個共用 caller。它超出本次規格矛盾修正，應另設計與驗證。
-- **K：保持候選程式及原凍結條文。** 這會保留程式違反規格的狀態，review 無法判定預期契約。
+交集不同就拒絕會擋掉當時合法的 `rpi_length`。連續場與狀態模型則要重定義投影、ADC jump、state history 和場的交接，超出這次解決規格矛盾的範圍。保持候選及舊條文也不可行，因為 review 無法從互相矛盾的契約判定預期輸出。
 
-## 被否決的選項與理由
+## 沒有量到什麼
 
-- 逐 grid 遮掉所有不與該 grid 相交的 pulse，若不額外帶入初場，就會刪除同一物理 event 的既有 cavity ringdown。當時沒有只改 pulse tuple 的對照可證明這項貢獻大小，也沒有依據稱它為零或可忽略。
-- 拆 event 會讓同一 logical event 的 ADC 視窗不再共享現行 CTMC path，且事件拆分可能改變 projection、seed stream 與輸出拓撲。
-- 遇到 mixed intersections 就拒絕會擋掉當時的 `rpi_length`，與合法 caller 給出預期結果的原則不合。
-- 完整連續場模型需要重定義更多事件與狀態邊界，不應假裝是小幅修補逐窗驗收。
-- 維持原文會留下明確矛盾，因此不作為 promotion 結果。
+[裝置時間配對的近似對照](2026-11-21-ftf-readout-device-time-pairing.md)中，`rpi_length` 固定 pulse 聯集，只比整窗 owner state 和分段 state；`chain/t1` 比較 vacuum-start 與帶入前事件殘場。當時沒有單獨對照 column 63 的 `[63,62]` 和 `[63]`，也沒有依據說 block 62 的 I/Q 貢獻是零或很小。若後續要量，要先說明結果能回答哪一項物理取捨；結果也只回答固定 model、grid、state、phase 和 receiver 校準下的差，不是對硬體的誤差或無門檻的通過判定。歷史幾何不代表[後來的表單長度餘量](2026-11-21-rpi-length-fixed-margin.md)。
 
-## 留下的問題
-
-當時的 R5 與跨投影近似表沒有單獨比較 column 63 使用 `[63,62]` 或 `[63]` pulse tuple 的差異。固定 `0.11 µs` 的幾何只用於歷史比較，不代表後來從讀出模組取得長度餘量的[表單預設](2026-11-21-rpi-length-fixed-margin.md)。跨投影數字固定相同 pulse 聯集，只改整窗 owner state 與依投影點分段的參考；R5 數字比較跨事件的 vacuum 起始與帶入殘場。不能用這兩組數字推論 block 62 對 column 63 的 I/Q 差為零或很小。
-
-是否為未來設計量測該 pulse tuple 的條件 I/Q 增量，需先說明它回答什麼物理取捨。即使量測，也只能描述固定 model、grid、state、phase 與 receiver calibration 下的邊際貢獻，不能作成相對硬體的誤差或沒有門檻的 pass/fail gate。
-
-FTF event 的 vacuum 起始與跨投影使用 owner state 仍是近似。此聯集規則不處理跨 event 殘場、不把 ADC jump 回饋至 qubit evolution，也不改投影時間。
-
-## 依據
-
-使用者在 2026-11-21 把這類細節授權 designer，原話為：「你只要能确保计算是正确的，然后机制是统一的，好维护，你知道存在这个东西，而且不会造成什么 bug 之类的就好了。那具体上做细节，我没什么意见。」使用者另選擇跨投影沿用一個 owner state，並表示投影時刻只影響 ADC；這沒有直接裁定同 owner 多個 grids 的 pulse tuple 粒度。故 event-wide union 在此標為 designer 代裁、使用者未覆核，`Review: pending`。
-
-當時幾何、候選內容及誤差對照來自未入庫的離線收據與 probe。必要的幾何是：前窗交 block 62、63；後窗只交 63；兩者 owner 都是 63；候選事件成員為 63、62。既有近似表中的 `rpi_length` 數字是 owner-state 對分段-state，`chain/t1` 數字是 vacuum-start 對帶殘場；兩者都沒有改變 pulse tuple。
-
-相關的時間座標、block interval 與共用 ADC 行為見 [FTF 讀出窗依裝置時間配對](2026-11-21-ftf-readout-device-time-pairing.md)、[experiment README](../../lib/zcu_tools/experiment/README.md)、[ADC README](../../lib/zcu_tools/simulate/adc/README.md) 與 [FTF environment README](../../lib/zcu_tools/simulators/ftf/environment/README.md)。本篇遵循 [ADR-0083](../adr/0083-program-macros-and-timelines.md) 的 ADC 獨立時間軸，但不把它當成使用者已裁定 pulse 聯集規則的依據。
+這次沒有處理跨事件殘場、沒有把 ADC jump 回饋給 qubit evolution，也沒移動投影時間。跨投影沿用一個 owner state 是使用者另作的裁決。使用者當時指出投影時刻這項取捨只影響 ADC，不等於核准這次 pulse 聯集。幾何與對照的原始工作檔未入庫；ADC 獨立時軸見 [ADR-0083](../adr/0083-program-macros-and-timelines.md)。
