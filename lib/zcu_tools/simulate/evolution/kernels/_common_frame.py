@@ -7,11 +7,12 @@ Only repeated row admission and propagation are compiled. Frequencies use GHz.
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from .._envelope import sample_value
-from ._secular import split_lab_bath_step
+from ._secular import CoherenceBlocks, LabBathStep, split_lab_bath_step
 
 
 class Channels(NamedTuple):
@@ -186,7 +187,55 @@ def remainder_channels(channels, labels, groups, powers):
     return result
 
 
-@njit(cache=True, nogil=True)
+_RO_FLOAT_VECTOR = types.Array(types.float64, 1, "C", readonly=True)
+_RO_INT_VECTOR = types.Array(types.int64, 1, "C", readonly=True)
+_RO_COMPLEX_STACK = types.Array(types.complex128, 3, "C", readonly=True)
+_RO_FLOAT_MATRIX = types.Array(types.float64, 2, "C", readonly=True)
+_CHANNELS = types.NamedTuple(
+    (
+        _RO_FLOAT_VECTOR,
+        _RO_COMPLEX_STACK,
+        _RO_FLOAT_VECTOR,
+        _RO_INT_VECTOR,
+        _RO_INT_VECTOR,
+        _RO_COMPLEX_STACK,
+        _RO_FLOAT_VECTOR,
+        _RO_COMPLEX_STACK,
+        types.float64,
+    ),
+    Channels,
+)
+_REMAINDER_DATA = types.Tuple(
+    (
+        types.float64[::1],
+        types.float64[::1],
+        types.Array(types.float64, 3, "C", readonly=True),
+        types.Array(types.int64, 2, "C", readonly=True),
+        _RO_INT_VECTOR,
+        _RO_COMPLEX_STACK,
+    )
+)
+_ENVELOPE_ARGS = types.Tuple(
+    (_RO_FLOAT_VECTOR,) * 3
+    + (types.float64[:, ::1], types.complex128[:, ::1], types.int64[::1])
+)
+_PACKED_ENTRIES = types.Tuple(
+    (types.int64[::1], types.int64[::1], types.complex128[::1])
+)
+_DYNAMICS = types.Tuple((_CHANNELS, _ENVELOPE_ARGS, _PACKED_ENTRIES))
+_COHERENCE_BLOCKS = types.NamedTuple(
+    (_RO_INT_VECTOR,) * 3 + (types.Array(types.complex128, 1, "C", readonly=True),),
+    CoherenceBlocks,
+)
+_LAB_BATH_STEP = types.NamedTuple(
+    (_RO_FLOAT_MATRIX, _RO_FLOAT_MATRIX, _COHERENCE_BLOCKS, types.float64),
+    LabBathStep,
+)
+
+
+@warmup_njit(
+    "(_REMAINDER_DATA, float64[::1], float64[::1], float64, float64)", nogil=True
+)
 def remainder_estimates(data, gains, slopes, duration, gamma):
     energies, frequencies, remainder, monomials, degrees, generators = data
     count, size = len(generators), len(energies)
@@ -226,7 +275,7 @@ def remainder_estimates(data, gains, slopes, duration, gamma):
     )
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit("(float64, _ENVELOPE_ARGS)", nogil=True)
 def amplitudes(time, args):
     gain, theta, offset, times, values, counts = args
     result = np.empty(2 * len(gain), np.complex128)
@@ -239,7 +288,7 @@ def amplitudes(time, args):
     return result
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit("(_CHANNELS,)", nogil=True)
 def pack_entries(channels):
     """Pack exact nonzero entries in channel order for one propagation only.
 
@@ -265,7 +314,7 @@ def pack_entries(channels):
     return pointer, indices[:count].copy(), values[:count].copy()
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit("(float64, _CHANNELS, _ENVELOPE_ARGS, _PACKED_ENTRIES)", nogil=True)
 def hamiltonian(time, channels, args, packed):
     pointer, indices, values = packed
     z = amplitudes(time, args)
@@ -281,7 +330,7 @@ def hamiltonian(time, channels, args, packed):
     return h
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit("(complex128[:, ::1], float64)", nogil=True)
 def unitary(h, duration):
     """Return exp(-2πi duration h) for Hermitian h in GHz and duration in ns.
 
@@ -331,7 +380,9 @@ def unitary(h, duration):
 _DENSITY_ALLOWANCE = 1e-3
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit(
+    "(_DYNAMICS, complex128[:, ::1], float64, float64, _LAB_BATH_STEP)", nogil=True
+)
 def density_step(dynamics, rho, time, dt, bath):
     """One ordered CF4 / exact secular half-D, U, half-D density update."""
     channels, args, packed = dynamics
@@ -347,7 +398,10 @@ def density_step(dynamics, rho, time, dt, bath):
     return split_lab_bath_step(rho, u, bath, (into_lab_start, into_lab_end))
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit(
+    "(_DYNAMICS, Tuple((float64, float64, int64)), complex128[:, ::1], _LAB_BATH_STEP)",
+    nogil=True,
+)
 def fixed_steps(dynamics, control, rho, bath):
     """Run the fixed-step compatibility solver on (start, duration, steps)."""
     start, duration, steps = control
@@ -357,7 +411,11 @@ def fixed_steps(dynamics, control, rho, bath):
     return rho
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit(
+    "(_DYNAMICS, Tuple((float64, float64, int64, float64)), "
+    "complex128[:, ::1], UniTuple(_LAB_BATH_STEP, 7))",
+    nogil=True,
+)
 def adaptive(dynamics, control, rho, bath_bank):
     """Step-double a knot-free interval, without retaining a density schedule.
 
