@@ -300,14 +300,14 @@
 
 ## 量測策略
 
-- 2026-12-14 [TwoTone 逐 trace 白化與分段快取](2026-12-14-twotone-trace-whitening-stage-cache.md)：偵測流程。兩來源共用逐 trace 白化；來源 2 改用全譜雜訊尺度，兩來源保留預設 NFA。J3 只補算當前頁或 Finish 所需結果。
+- 2026-12-14 [TwoTone 逐 trace 白化與分段快取](2026-12-14-twotone-trace-whitening-stage-cache.md)：偵測流程。兩來源共用逐 trace 白化；來源 2 改用全譜雜訊尺度，記兩路預設 NFA 的驗收。J3 只補算當前頁或 Finish 所需結果。
 - 2026-12-10 [Twotone 逐格偵測：方向加權的同調平均取代同向檢查](2026-12-10-twotone-direction-weighted-coherent-average.md)：訊號處理。前後不同長度的窗格用中心訊號與方向權重壓低彎線旁的切線；同日後續裁定用於來源 2，不連鏈。
 - 2026-12-10 [Twotone 候選點的 NFA：點這一層定案，鏈這一層停在原型](2026-12-10-twotone-candidate-nfa.md)：誤報控制。兩來源合併點曾共用白雜訊評分；來源 2 在五格同調譜 `S` 上的取峰門檻改用閉式上界，連鏈只做到原型。
 - 2026-12-09 [Twotone 第二個來源：流程重排、預設值與在 S 上找點](2026-12-09-twotone-source2-pipeline.md)：偵測流程。兩來源共用前處理、各自取峰再合併；其後更換同調窗格及白化流程，不再另扣背景 E。
 - 2026-12-08 [Twotone 第二個來源的同調平均頻譜：白化、限幅與格子同向](2026-12-08-twotone-coherent-average-spectrum.md)：訊號處理。用逐 trace IQ 白化、限幅及五格同向檢查提起弱線；後續以方向加權與中心檢查接替同向檢查。
 - 2026-12-08 [Twotone flux 譜的線訊號保持複數，不投影到單一方向](2026-12-08-twotone-line-signal-complex.md)：訊號表示。同條 trace 上的線在轉折點附近不同軸；單點投影沒有提高偵測率，沿路徑先加複數 IQ 再取模。
-- 2026-12-04 [One-tone 用同一條 IQ 檢查兩個 pole](2026-12-04-onetone-two-pole-analysis.md)：分析選項。預設 One pole；Two poles 能拆分才公布個別估計，否則只留總擬合；兩者都不提議寫回。
-- 2026-12-04 [在 Analyze 表單預填電延遲](2026-12-04-onetone-delay-seed.md)：分析選項。從 Run／Load 的固定來源預填同 generator／ADC 的電延遲；清空即自動搜尋，擬合時不暗中補值。
+- 2026-12-04 [One-tone 用同一條 IQ 檢查兩個 pole](2026-12-04-onetone-two-pole-analysis.md)：分析選項。預設 One pole；Two poles 能拆分才公布個別估計，否則只留總擬合；此模式一律不提議寫回。
+- 2026-12-04 [在 Analyze 表單預填電延遲](2026-12-04-onetone-delay-seed.md)：分析選項。從 Run／Load 的固定來源預填同 generator／ADC 的電延遲；清空即自動搜尋；摘要移除 `edelay_source`。
 - 2026-12-04 [One-tone 頻譜擁有自己的分析選項](2026-12-04-onetone-freq-analysis-options.md)：介面收窄。Python 分析入口只收 `FreqExp.Options`，不再收 `ResonanceOptions`；One pole 擬合不變。
 - 2026-12-03 [刪除舊讀出鏈原型](2026-12-03-remove-old-readout-chain.md)：移除原型。刪除循環式讀出鏈、two-tone 讀出鏈掃頻及兩種讀出調參，不留舊存檔相容層。
 - 2026-12-02 [FAST-DRAG 公式資產怎麼選渲染密度](2026-12-02-fast-drag-formula-render-density.md)：資料格式。公式資產逐筆選渲染密度，FAST-DRAG 改存可編輯公式，不動其他波形的播放。
