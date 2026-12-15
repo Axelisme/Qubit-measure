@@ -80,7 +80,7 @@ class VersionTable:
         self._retired_versions.pop(key, None)
 
     def drop_prefix(self, prefix: str) -> None:
-        """Forget every key starting with ``prefix`` (e.g. ``tab:<id>:``)."
+        """Forget every key starting with ``prefix`` (e.g. ``tab:<id>:``).
 
         Matching live keys read as 0 and disappear from ``snapshot``. Retired
         counters also disappear; the next ``bump`` restarts at 1. This is a
