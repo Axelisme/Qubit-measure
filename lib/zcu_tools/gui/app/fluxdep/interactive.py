@@ -545,22 +545,24 @@ class FluxDepInteractiveOwner:
         )
 
     def select_alignment_source(self, name: str, source: str | None) -> None:
-        """Select a source for an open Align session; publish even identical lines.
+        """Change the source for an open Align session, even if the lines match.
 
-        An eligible source supplies the lines and records one Undo. None stops
-        following without changing the lines or Undo. On the owner loop,
-        InvalidInputError reports an unknown spectrum or ineligible source;
-        FailedPreconditionError reports a missing Align session or reentrant
-        selection. Publication errors propagate before the session is edited.
+        Only changed lines are written to the session and recorded for Undo.
+        None stops following without changing the lines or Undo. Selecting the
+        current source does nothing. On the owner loop, InvalidInputError reports
+        an unknown spectrum or ineligible source; FailedPreconditionError reports
+        a missing Align session or reentrant selection. Publication errors
+        propagate before the session is edited.
         """
         self._require_owner()
         entry = self._state.get_spectrum(name)
         context = self.current_line_pick(name)
         if context is None or name in self._selecting_line_source:
             raise FailedPreconditionError(f"No available Align session for {name!r}")
+        if source == entry.alignment_source:
+            return
         if source is None:
-            if entry.alignment_source is not None:
-                self._publish_alignment(name, entry.flux_half, entry.flux_int)
+            self._publish_alignment(name, entry.flux_half, entry.flux_int)
             return
 
         # Publish directly, not from Session's exception-isolating subscriber.
@@ -569,9 +571,10 @@ class FluxDepInteractiveOwner:
             self._link_alignment(name, source)
             if self.current_line_pick(name) is context:
                 published = self._state.get_spectrum(name)
-                context.plugin.actions.set_lines.execute(
-                    context.session, (published.flux_half, published.flux_int)
-                )
+                lines = (published.flux_half, published.flux_int)
+                snapshot = context.session.snapshot()
+                if lines != (snapshot.flux_half, snapshot.flux_int):
+                    context.plugin.actions.set_lines.execute(context.session, lines)
         finally:
             self._selecting_line_source.remove(name)
 

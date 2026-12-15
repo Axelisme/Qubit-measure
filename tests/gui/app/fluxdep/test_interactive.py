@@ -112,21 +112,54 @@ def test_source_selection_publishes_identical_lines_and_undo_detaches(related_sp
     ctrl = related_spectra
     owner = ctrl.interactive
     pick = owner.begin_line_pick("sample")
-    pick.plugin.actions.set_lines.execute(pick.session, (1.0, 1.0625))
+    pick.plugin.actions.set_lines.execute(pick.session, (-2.0, 2.0))
     owner.select_alignment_source("sample", "source")
-    assert ctrl.state.get_spectrum("sample").alignment_source == "source"
-    assert pick.session.can_undo()
-    before = pick.session.snapshot()
+    linked = pick.session.snapshot()
+    assert (linked.flux_half, linked.flux_int) == (1.0, 1.0625)
+
     owner.select_alignment_source("sample", None)
     assert ctrl.state.get_spectrum("sample").alignment_source is None
-    assert pick.session.snapshot() == before
+    assert pick.session.snapshot() == linked
 
-    pick.plugin.actions.set_lines.execute(pick.session, (2.0, 3.0))
     owner.select_alignment_source("sample", "source")
-    assert pick.session.snapshot().flux_int == 1.0625
+    assert ctrl.state.get_spectrum("sample").alignment_source == "source"
+    assert pick.session.snapshot() == linked
+    assert pick.session.can_undo()
+
     pick.session.undo()
     entry = ctrl.state.get_spectrum("sample")
-    assert (entry.flux_half, entry.flux_int, entry.alignment_source) == (2.0, 3.0, None)
+    assert (entry.flux_half, entry.flux_int, entry.alignment_source) == (
+        -2.0,
+        2.0,
+        None,
+    )
+
+
+def test_reselecting_current_alignment_source_is_noop(related_spectra):
+    ctrl = related_spectra
+    owner = ctrl.interactive
+    pick = owner.begin_line_pick("sample")
+    original = pick.session.snapshot()
+    owner.select_alignment_source("sample", "source")
+    linked = pick.session.snapshot()
+    ctrl.state.set_fit_result((5.0, 1.0, 0.5))
+    versions = ctrl.state.version.snapshot()
+
+    changes: list[SpectrumChangedPayload] = []
+    subscription = ctrl.bus.subscribe(SpectrumChangedPayload, changes.append)
+    try:
+        owner.select_alignment_source("sample", "source")
+    finally:
+        subscription.unsubscribe()
+
+    assert not changes
+    assert ctrl.state.version.snapshot() == versions
+    assert not ctrl.state.fit_stale_reasons
+    assert ctrl.state.get_spectrum("sample").alignment_source == "source"
+    assert pick.session.snapshot() == linked
+    assert pick.session.can_undo()
+    pick.session.undo()
+    assert pick.session.snapshot() == original
 
 
 def test_retargeting_to_identical_lines_preserves_follower_undo(related_spectra):

@@ -116,7 +116,7 @@ J4 的 Transitions 預設只填 Direct。資料庫與篩選後的點就緒時，
 
 所有 State 寫入都在 Qt 主執行緒。Worker 只經 owner loop 交付計算結果。TwoTone preview completion 只更新呈現，不改 Session 或譜中已提交的採點。定線、選點及結果預覽的[互動 widget](ui/interactive/)各有 canvas。
 
-[`interactive.FluxDepInteractiveOwner`](interactive.py) 為每張譜保留 Align 與 OneTone context，整個集合共用一個 Filter context。這三頁只有在缺結果時才在開啟時發布。編輯提交後，owner 經 Controller 寫入 State。Align 比對已發布的線，改線才以獨立對齊發布；選來源即使線相同也發布。State 一次提交對齊和跟隨關係，讓每張受影響譜的版本前進。來源從外部改線時，跟隨譜的 Align session 接收新值並清空 Undo。Filter 比對已發布的值，沒有變更就不更新版本。OneTone 同時寫入原生點與 `SpectrumEntry.onetone_state`，包含門檻及峰索引。切頁或外部發布不會關閉這三個 Session。TwoTone 仍用 Finish 發布，偵測快取留到譜移除。
+[`interactive.FluxDepInteractiveOwner`](interactive.py) 為每張譜保留 Align 與 OneTone context，整個集合共用一個 Filter context。這三頁只有在缺結果時才在開啟時發布。編輯提交後，owner 經 Controller 寫入 State。Align 比對已發布的線，改線才以獨立對齊發布。改選來源即使線相同也發布，重選目前的來源不發布。State 一次提交對齊和跟隨關係，讓每張受影響譜的版本前進。來源從外部改線時，跟隨譜的 Align session 接收新值並清空 Undo。Filter 比對已發布的值，沒有變更就不更新版本。OneTone 同時寫入原生點與 `SpectrumEntry.onetone_state`，包含門檻及峰索引。切頁或外部發布不會關閉這三個 Session。TwoTone 仍用 Finish 發布，偵測快取留到譜移除。
 
 Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點雲。若外部寫入與 Session 分歧，下次 J6 提交以 Session 為準。移除光譜會丟掉該譜的 context、顯示設定和 Filter 遮罩，也會清掉 Filter 的 Undo，避免還原同名譜的舊遮罩。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。關窗時先停止互動輸入，再排空 runner。
 
