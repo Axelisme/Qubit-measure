@@ -240,23 +240,42 @@ def test_tool_update_keeps_before_image_and_projection_detaches(inputs):
     state = stroke_cross_selection_state(
         inputs,
         make_cross_selection_state(inputs),
-        BrushStroke((BrushPoint(0.5, 4.5),), 0.05, "erase"),
+        BrushStroke((BrushPoint(0.5, 4.5),), 0.2, "erase"),
     )
-    updated = set_cross_selection_tool(inputs, state, BrushTool(0.08, "select"))
+    updated = set_cross_selection_tool(inputs, state, BrushTool(0.25, "select"))
     np.testing.assert_array_equal(updated.selected, state.selected)
     assert updated.last_change is not None and state.last_change is not None
     np.testing.assert_array_equal(
         updated.last_change.selected, state.last_change.selected
     )
     assert updated.last_change.vertices == state.last_change.vertices
-    assert (updated.width, updated.mode) == (0.08, "select")
+    assert (updated.width, updated.mode) == (0.25, "select")
     view = project_cross_selection(inputs, updated)
     view.state.selected[:] = False
     view.result.selected[:] = False
     assert updated.selected.any()
 
 
-@pytest.mark.parametrize("value", [-0.01, 0.101, np.inf, np.nan, True, 10**400])
+@pytest.mark.parametrize("distance", [0.25, 1e308])
+def test_distance_above_old_limit_is_used_for_selection_and_projection(
+    inputs, distance
+):
+    seed = make_cross_selection_state(inputs, min_distance=distance)
+    view = project_cross_selection(inputs, seed)
+    assert view.result.min_distance == distance
+    expected_distinct_fluxs = 3 if distance == 0.25 else 1
+    assert (
+        np.unique(view.result.fluxs[view.result.selected]).size
+        == expected_distinct_fluxs
+    )
+
+    reset = set_cross_selection_distance(inputs, seed, 0.0)
+    restored = project_cross_selection(inputs, reset)
+    assert restored.result.selected.all()
+    assert restored.added_points.shape[0] == np.count_nonzero(~view.result.selected)
+
+
+@pytest.mark.parametrize("value", [-0.01, np.inf, np.nan, True, 10**400])
 def test_invalid_distance_is_atomic(inputs, value):
     state = make_cross_selection_state(inputs)
     with pytest.raises(ValueError, match="min_distance"):
@@ -270,7 +289,6 @@ def test_invalid_distance_is_atomic(inputs, value):
     [
         BrushTool(),
         BrushTool(-0.01),
-        BrushTool(0.11),
         BrushTool(np.nan),
         BrushTool(True),
     ],
@@ -287,13 +305,11 @@ def test_invalid_tool_is_atomic(inputs, tool):
     [
         BrushStroke((), 0.05, "erase"),
         BrushStroke((BrushPoint(np.nan, 4.0),), 0.05, "erase"),
-        BrushStroke((BrushPoint(0.0, 4.0), BrushPoint(1.0, 5.0)), 0.0, "erase"),
-        BrushStroke((BrushPoint(0.0, 4.0), BrushPoint(1.0, 5.0)), 0.000001, "erase"),
     ],
 )
-def test_invalid_gesture_is_atomic_including_sample_budget(inputs, gesture):
+def test_invalid_gesture_is_atomic(inputs, gesture):
     state = make_cross_selection_state(inputs)
-    with pytest.raises(ValueError, match="stroke|width|vertices|sample|finite|radius"):
+    with pytest.raises(ValueError, match="stroke|vertices|finite"):
         stroke_cross_selection_state(inputs, state, gesture)
     assert state.selected.all()
     assert state.last_change is None

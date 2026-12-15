@@ -276,7 +276,7 @@ Pass `SearchExecution(cancel_requested=...)` to supply a worker-safe predicate. 
 
 [`cross_selection`](cross_selection.py) captures a reduced-flux/GHz cloud and read-only backgrounds. Brush operations work on the full mask before deterministic downsampling on normalized joint bounds. Cloud indices preserve distinct points at identical coordinates. `project_cross_selection` can show an Undo inverse from a previous snapshot without changing committed state.
 
-[`selection`](selection.py) and [`stroke`](stroke.py) share normalized brush geometry for grid masks and joint clouds. `stroke` owns the complete sampling budget and the `BrushTool` and `BrushStroke` types used by TwoTone and cross-spectrum filtering. The OneTone detector, brush radius, and cross-spectrum distance ranges come from domain constants. The TwoTone detector derives the NFA upper bound from each source's positive test count.
+[`stroke`](stroke.py) 判斷格點或點雲到筆畫線段的最近距離。先以各軸的跨度正規化，再把距離不超過筆刷半徑的點納入。單點筆畫是圓；半徑為零時，只影響筆畫上的點。OneTone 門檻、筆刷半徑與跨譜 Min distance 都接受有限非負值。TwoTone 偵測器仍依各來源的檢定格數決定 NFA 上限。
 
 ## Script export
 

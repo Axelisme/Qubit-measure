@@ -38,6 +38,7 @@ class OneToneWidget(InteractiveMplWidget):
         """
         context.session.ensure_input_open()
         super().__init__()
+        self.canvas.setObjectName(picker_object_name("spectrum"))
         self._context = context
         self._detached = False
         self._plot = OneTonePickPlot(
@@ -51,7 +52,7 @@ class OneToneWidget(InteractiveMplWidget):
         self._redraw_timer.setInterval(50)
         self._redraw_timer.timeout.connect(self.redraw)
         self._threshold_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        self._threshold_slider.setRange(0, 500)
+        self._threshold_slider.setRange(0, 10_000)
         self._threshold_slider.valueChanged.connect(
             lambda value: self._execute(
                 lambda: context.plugin.set_threshold.execute(
@@ -106,7 +107,8 @@ class OneToneWidget(InteractiveMplWidget):
         state = self._context.session.snapshot()
         self._plot.show_state(state)
         self._threshold_slider.blockSignals(True)
-        self._threshold_slider.setValue(round(state.threshold * 100))
+        visible = min(state.threshold, self._threshold_slider.maximum() / 100)
+        self._threshold_slider.setValue(round(visible * 100))
         self._threshold_slider.blockSignals(False)
         if self._input_open():
             self._undo.setEnabled(self._context.session.can_undo())

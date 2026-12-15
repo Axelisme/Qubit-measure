@@ -79,7 +79,9 @@ def test_picker_opens_without_search_cells_and_keeps_nfa_controls_disabled(
     )
 
     editors = [
-        w for w in _widget_tree(displayed[0]) if isinstance(w, widgets.BoundedFloatText)
+        w
+        for w in _widget_tree(displayed[0])
+        if isinstance(w, widgets.BoundedFloatText) and " NFA " in w.description
     ]
     assert len(editors) == 2
     assert all(editor.disabled for editor in editors)

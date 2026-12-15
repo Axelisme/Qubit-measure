@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from math import isfinite
+from sys import float_info
 from threading import Timer
 
 import ipywidgets as widgets
@@ -10,9 +12,10 @@ from matplotlib.patches import Ellipse
 from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep import (
+    BrushPoint,
     cast2real_and_norm,
     downsample_points,
-    points_in_normalized_brush,
+    points_in_normalized_stroke,
 )
 from zcu_tools.analysis.fluxdep.models import SpectrumResult
 
@@ -71,8 +74,8 @@ class InteractiveSelector:
                     _canvas_widget(self.fig.canvas),
                     widgets.VBox(
                         [
-                            self.width_slider,
-                            self.thresh_slider,
+                            self.width_editor,
+                            self.distance_editor,
                             self.operation_tb,
                             self.perform_all_bt,
                             self.finish_button,
@@ -82,21 +85,24 @@ class InteractiveSelector:
             )
         )
 
-    def create_thresh_silders(self) -> None:
-        self.thresh_slider = widgets.FloatSlider(
-            value=0.0, min=0.0, max=0.1, step=1e-3, description="Min distance:"
+    def create_widgets(self, brush_width) -> None:
+        self.width_editor = widgets.BoundedFloatText(
+            value=brush_width,
+            min=0.0,
+            max=float_info.max,
+            step=1e-4,
+            description="Brush Width:",
         )
-
-        self.thresh_slider.observe(
+        self.distance_editor = widgets.BoundedFloatText(
+            value=0.0,
+            min=0.0,
+            max=float_info.max,
+            step=1e-3,
+            description="Min distance:",
+        )
+        self.distance_editor.observe(
             lambda _: self.apply_filter_and_redraw(), names="value"
         )
-
-    def create_widgets(self, brush_width) -> None:
-        self.width_slider = widgets.FloatSlider(
-            value=brush_width, min=0.01, max=0.1, step=1e-4, description="Brush Width:"
-        )
-
-        self.create_thresh_silders()
 
         self.operation_tb = widgets.Dropdown(
             options=["Select", "Erase"], value="Select", description="Operation:"
@@ -118,7 +124,7 @@ class InteractiveSelector:
 
         sel_x = self.s_fluxs[self.selected] / (self.flux_bound[1] - self.flux_bound[0])
         sel_y = self.s_freqs[self.selected] / (self.freq_bound[1] - self.freq_bound[0])
-        thresh = self.thresh_slider.value
+        thresh = self.distance_editor.value
 
         self.filter_mask = downsample_points(sel_x, sel_y, thresh)
         self.update_points()
@@ -190,11 +196,10 @@ class InteractiveSelector:
         self.scatter.set_array(self.get_cur_selected().astype(float))
 
     def toggle_near_mask(self, x, y, width):
-        toggle_mask = points_in_normalized_brush(
+        toggle_mask = points_in_normalized_stroke(
             self.s_fluxs,
             self.s_freqs,
-            x=x,
-            y=y,
+            stroke=(BrushPoint(x, y),),
             width=width,
             x_bound=(float(self.flux_bound[0]), float(self.flux_bound[1])),
             y_bound=(float(self.freq_bound[0]), float(self.freq_bound[1])),
@@ -230,7 +235,7 @@ class InteractiveSelector:
             return
 
         # Toggle points inside the normalized brush around the click.
-        width = self.width_slider.value
+        width = self.width_editor.value
         self.toggle_near_mask(event.xdata, event.ydata, width)
 
         # Show the brush footprint and cancel any pending marker cleanup.
@@ -248,8 +253,13 @@ class InteractiveSelector:
             self.temp_circle_timer = None
 
         # Scale the normalized brush radius to the data coordinate ranges.
-        x_range = self.flux_bound[1] - self.flux_bound[0]
-        y_range = self.freq_bound[1] - self.freq_bound[0]
+        x_diameter = width * float(self.flux_bound[1] - self.flux_bound[0]) * 2
+        y_diameter = width * float(self.freq_bound[1] - self.freq_bound[0]) * 2
+        if not isfinite(x_diameter) or not isfinite(y_diameter):
+            # The brush can still select points even if its outline cannot be drawn.
+            self.temp_circle = None
+            self.temp_circle_timer = None
+            return
 
         # Use color to indicate the current operation.
         circle_color = "yellow" if self.operation_tb.value == "Select" else "black"
@@ -257,8 +267,8 @@ class InteractiveSelector:
         # Ellipse compensates for unequal axis scales.
         self.temp_circle = Ellipse(
             (x, y),
-            width=width * x_range * 2,
-            height=width * y_range * 2,
+            width=x_diameter,
+            height=y_diameter,
             angle=0,
             fill=False,
             color=circle_color,

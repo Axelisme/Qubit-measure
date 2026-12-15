@@ -76,15 +76,8 @@ def test_distance_perform_all_and_empty_are_nonterminal(plugin):
         pytest.param(-0.1, id="negative-distance"),
         pytest.param(float("nan"), id="nonfinite-distance"),
         pytest.param(BrushTool(), id="empty-tool-update"),
-        pytest.param(BrushTool(width=0.2), id="out-of-range-width"),
-        pytest.param(
-            BrushStroke((BrushPoint(0.0, 4.0), BrushPoint(1.0, 5.0)), 0.0, "erase"),
-            id="moving-zero-width-stroke",
-        ),
-        pytest.param(
-            BrushStroke((BrushPoint(0.0, 4.0), BrushPoint(1.0, 5.0)), 1e-6, "erase"),
-            id="stroke-exceeds-sample-budget",
-        ),
+        pytest.param(BrushTool(width=float("inf")), id="nonfinite-width"),
+        pytest.param(BrushStroke((), 0.0, "erase"), id="empty-stroke"),
     ],
 )
 def test_invalid_action_preserves_state_and_history(

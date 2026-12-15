@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from math import ceil, hypot, isfinite
+from math import hypot, isfinite
 from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
-
-from .selection import points_in_normalized_brush, toggle_near_mask
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,9 +23,7 @@ class BrushPoint:
     y: float
 
 
-# Inclusive normalized radius limits for the picking/filtering tool controls.
 BRUSH_WIDTH_MIN = 0.0
-BRUSH_WIDTH_MAX = 0.1
 
 BrushMode = Literal["select", "erase"]
 
@@ -36,7 +32,7 @@ BrushMode = Literal["select", "erase"]
 class BrushTool:
     """Partial brush tool update in the caller's native coordinate system.
 
-    width is finite normalized radius [0,0.1]; mode is select or erase.
+    width is a finite nonnegative normalized radius; mode is select or erase.
     None retains the committed value; transitions require at least one field.
     Both grid picking and joint-cloud filtering use this payload.
     """
@@ -50,9 +46,8 @@ class BrushStroke:
     """One complete gesture in native device-or-flux/GHz coordinates.
 
     vertices is a nonempty finite tuple in the caller's native axes.
-    width is normalized radius [0,0.1]; mode is select or erase.
-    The numerical kernel enforces its 10,000-sample limit. Zero width is
-    valid only for a stationary stroke. Both brush plugins use this payload.
+    width is a finite nonnegative normalized radius; mode is select or erase.
+    Both brush plugins use this payload.
     """
 
     vertices: tuple[BrushPoint, ...]
@@ -69,37 +64,27 @@ def apply_mask_stroke(
     *,
     select: bool,
 ) -> None:
-    """Select or erase a polyline brush in a grid mask, in place.
+    """Select or erase grid cells within a normalized radius of a polyline.
 
     Axes are finite 1D arrays with at least two entries and distinct endpoints.
     mask has shape (len(dev_values), len(freqs)). stroke is nonempty and finite,
-    in native axis units. width is a finite nonnegative normalized radius:
-    each axis is scaled by its absolute endpoint span. Samples include vertices
-    and have normalized separation at most width / 2. Each sample applies the
-    existing circular mask brush. select=True adds; False erases.
-
-    A zero radius is valid only for a stationary stroke. Out-of-bounds vertices
-    are allowed; only supplied grid positions can be changed. ValueError rejects
-    invalid shapes, nonfinite data, zero spans, an empty stroke, or invalid width
-    before modifying mask. Squared width, axis spans, normalized coordinates,
-    squared circle distances (including their sum) and segment distances must
-    also remain finite. A complete stroke may use at
-    most 10,000 samples including segment endpoints; validate the full sampling
-    budget before painting. Axes and stroke are not modified.
+    in native axis units. Each axis is scaled by its absolute endpoint span;
+    width is a finite nonnegative radius in those units. A single vertex is a
+    disk; zero radius affects only points on the stroke. Out-of-bounds vertices
+    are allowed. select=True adds and False erases in place. ValueError rejects
+    invalid shapes, strokes, widths or unrepresentable normalized coordinates
+    or segment lengths before modifying mask. Axes and stroke are not modified.
     """
-    x_span = _axis_span(dev_values, "dev_values")
-    y_span = _axis_span(freqs, "freqs")
+    spans = (_axis_span(dev_values, "dev_values"), _axis_span(freqs, "freqs"))
     if mask.shape != (dev_values.size, freqs.size):
         raise ValueError("mask shape must match (len(dev_values), len(freqs))")
-    samples = _stroke_samples(stroke, width, x_span, y_span)
-    _validate_normalized_coordinates(
-        dev_values, freqs, samples, x_span, y_span, grid=True
-    )
-
-    for point in samples:
-        toggle_near_mask(
-            dev_values, freqs, mask, point.x, point.y, width, select=select
-        )
+    _validate_stroke(stroke, width)
+    membership = np.zeros(mask.shape, dtype=np.bool_)
+    for start, end, direction in _segments(stroke, spans):
+        start_offsets = _offsets(dev_values, freqs, start, spans)
+        end_offsets = _offsets(dev_values, freqs, end, spans)
+        _include_grid_segment(membership, start_offsets, end_offsets, direction, width)
+    mask[membership] = select
 
 
 def points_in_normalized_stroke(
@@ -111,21 +96,15 @@ def points_in_normalized_stroke(
     x_bound: tuple[float, float],
     y_bound: tuple[float, float],
 ) -> NDArray[np.bool_]:
-    """Return point membership in a normalized polyline brush, without mutation.
+    """Return which points lie within a normalized radius of a polyline.
 
     xs and ys are same-shaped finite 1D arrays in native axis units. stroke is
-    a nonempty finite sequence in those units. Each finite bound pair has distinct
-    endpoints (either order). width is a finite nonnegative normalized radius.
-    Include vertices and sample segments at normalized separation <= width / 2;
-    return the union of the existing circular brush memberships for all samples.
-
-    A zero radius is valid only for a stationary stroke. Vertices outside bounds
-    remain valid; bounds define scaling, not clipping. An empty point cloud returns
-    a zero-length bool array for a valid request. ValueError rejects invalid shapes,
-    nonfinite data/bounds/vertices, zero or nonfinite spans, empty stroke or
-    invalid width. Squared width, normalized coordinates, squared circle distances
-    (including their sum) and segment distances must also be finite. A complete stroke may use at most 10,000 samples including
-    segment endpoints; validate its complete budget before evaluating membership.
+    a nonempty finite sequence in those units. Each bound pair has distinct
+    finite endpoints (either order) and sets scale, not clipping. width is a
+    finite nonnegative normalized radius. A single vertex is a disk; a zero
+    radius affects only points on the stroke. No input is mutated. ValueError
+    rejects invalid shapes, bounds, strokes, widths or unrepresentable normalized
+    coordinates or segment lengths. An empty cloud returns an empty bool array.
     """
     if xs.shape != ys.shape:
         raise ValueError("xs and ys must have the same shape")
@@ -133,21 +112,15 @@ def points_in_normalized_stroke(
         raise ValueError("xs and ys must be 1D arrays")
     if not np.isfinite(xs).all() or not np.isfinite(ys).all():
         raise ValueError("xs and ys must be finite")
-    x_span = _bound_span(x_bound, "x_bound")
-    y_span = _bound_span(y_bound, "y_bound")
-    samples = _stroke_samples(stroke, width, x_span, y_span)
-    _validate_normalized_coordinates(xs, ys, samples, x_span, y_span, grid=False)
-
+    spans = (_bound_span(x_bound, "x_bound"), _bound_span(y_bound, "y_bound"))
+    _validate_stroke(stroke, width)
     membership = np.zeros(xs.shape, dtype=np.bool_)
-    for point in samples:
-        membership |= points_in_normalized_brush(
-            xs,
-            ys,
-            x=point.x,
-            y=point.y,
-            width=width,
-            x_bound=x_bound,
-            y_bound=y_bound,
+    for start, end, direction in _segments(stroke, spans):
+        membership |= (
+            _segment_distances(
+                _offsets(xs, ys, start, spans), _offsets(xs, ys, end, spans), direction
+            )
+            <= width
         )
     return membership
 
@@ -172,76 +145,86 @@ def _axis_span(axis: NDArray[np.float64], name: str) -> float:
 
 
 def _validate_stroke(stroke: Sequence[BrushPoint], width: float) -> None:
-    """Reject invalid vertices or radius before any circular brush is applied."""
-    if not isfinite(width) or width < 0 or not isfinite(width * width):
-        raise ValueError(
-            "width must be non-negative with finite width and squared width"
-        )
+    if not isfinite(width) or width < BRUSH_WIDTH_MIN:
+        raise ValueError("width must be finite and non-negative")
     if not stroke:
         raise ValueError("stroke must be nonempty")
     for point in stroke:
         if not isfinite(point.x) or not isfinite(point.y):
             raise ValueError("stroke vertices must be finite")
-    if width == 0 and any(point != stroke[0] for point in stroke):
-        raise ValueError("width must be positive for a moving stroke")
 
 
-def _stroke_samples(
-    stroke: Sequence[BrushPoint], width: float, x_span: float, y_span: float
-) -> list[BrushPoint]:
-    """Validate and sample the full stroke within the 10,000-sample budget."""
-    _validate_stroke(stroke, width)
-    sample_limit = 10_000
-    if len(stroke) > sample_limit:
-        raise ValueError("stroke sample budget exceeds 10,000")
-    samples = [stroke[0]]
+def _segments(
+    stroke: Sequence[BrushPoint], spans: tuple[float, float]
+) -> Iterator[tuple[BrushPoint, BrushPoint, tuple[float, float]]]:
+    if len(stroke) == 1:
+        yield stroke[0], stroke[0], (0.0, 0.0)
     for start, end in zip(stroke[:-1], stroke[1:], strict=True):
-        distance = hypot((end.x - start.x) / x_span, (end.y - start.y) / y_span)
-        if not isfinite(distance):
-            raise ValueError("stroke segment distance must be finite")
-        intervals = 1
-        if distance > 0:
-            required_intervals = distance / width * 2
-            if not isfinite(required_intervals) or required_intervals > sample_limit:
-                raise ValueError("stroke sample budget exceeds 10,000")
-            intervals = max(1, ceil(required_intervals))
-        if len(samples) + intervals > sample_limit:
-            raise ValueError("stroke sample budget exceeds 10,000")
-        for index in range(1, intervals):
-            fraction = index / intervals
-            samples.append(
-                BrushPoint(
-                    start.x + (end.x - start.x) * fraction,
-                    start.y + (end.y - start.y) * fraction,
-                )
-            )
-        samples.append(end)
-    return samples
+        dx = (end.x - start.x) / spans[0]
+        dy = (end.y - start.y) / spans[1]
+        length = hypot(dx, dy)
+        if not isfinite(length):
+            raise ValueError("normalized stroke segment length must be finite")
+        direction = (dx / length, dy / length) if length else (0.0, 0.0)
+        yield start, end, direction
 
 
-def _validate_normalized_coordinates(
+_Offsets = tuple[NDArray[np.float64], NDArray[np.float64]]
+
+
+def _offsets(
     xs: NDArray[np.float64],
     ys: NDArray[np.float64],
-    samples: Sequence[BrushPoint],
-    x_span: float,
-    y_span: float,
-    *,
-    grid: bool,
+    point: BrushPoint,
+    spans: tuple[float, float],
+) -> _Offsets:
+    with np.errstate(over="ignore"):
+        dx, dy = (xs - point.x) / spans[0], (ys - point.y) / spans[1]
+    if not np.isfinite(dx).all() or not np.isfinite(dy).all():
+        raise ValueError("normalized stroke coordinates must be finite")
+    return dx, dy
+
+
+def _segment_distances(
+    start: _Offsets, end: _Offsets, direction: tuple[float, float]
+) -> NDArray[np.float64]:
+    sx, sy = start
+    ex, ey = end
+    ux, uy = direction
+    # Dot products locate the closest part of the segment. The absolute cross
+    # product with the unit direction is the perpendicular distance inside it.
+    # An overflowing distance exceeds every valid (finite) radius.
+    with np.errstate(over="ignore"):
+        if direction == (0.0, 0.0):
+            return np.hypot(sx, sy)
+        return np.where(
+            sx * ux + sy * uy <= 0,
+            np.hypot(sx, sy),
+            np.where(
+                ex * ux + ey * uy >= 0, np.hypot(ex, ey), np.abs(sx * uy - sy * ux)
+            ),
+        )
+
+
+def _include_grid_segment(
+    membership: NDArray[np.bool_],
+    start: _Offsets,
+    end: _Offsets,
+    direction: tuple[float, float],
+    width: float,
 ) -> None:
-    """Reject nonfinite circle arithmetic for a Cartesian grid or paired points."""
-    # Overflow is translated into a request error, never a partially painted mask.
-    with np.errstate(over="ignore", invalid="ignore"):
-        for point in samples:
-            if not isfinite(point.x) or not isfinite(point.y):
-                raise ValueError("stroke sample coordinates must be finite")
-            x_squared = ((xs - point.x) / x_span) ** 2
-            y_squared = ((ys - point.y) / y_span) ** 2
-            if not np.isfinite(x_squared).all() or not np.isfinite(y_squared).all():
-                raise ValueError("normalized squared stroke coordinates must be finite")
-            if grid:
-                # The farthest Cartesian pair bounds every sum without a 2D allocation.
-                finite_distances = np.isfinite(x_squared.max() + y_squared.max())
-            else:
-                finite_distances = np.isfinite(x_squared + y_squared).all()
-            if not finite_distances:
-                raise ValueError("normalized squared stroke distances must be finite")
+    # Exclude axes outside the segment's radius-expanded bounding box before
+    # broadcasting. The crop is conservative even on a nonuniform grid.
+    sx, sy = start
+    ex, ey = end
+    xs_in_box = (np.minimum(sx, ex) <= width) & (np.maximum(sx, ex) >= -width)
+    ys_in_box = (np.minimum(sy, ey) <= width) & (np.maximum(sy, ey) >= -width)
+    grid = np.ix_(xs_in_box, ys_in_box)
+    membership[grid] |= (
+        _segment_distances(
+            (sx[xs_in_box, None], sy[None, ys_in_box]),
+            (ex[xs_in_box, None], ey[None, ys_in_box]),
+            direction,
+        )
+        <= width
+    )

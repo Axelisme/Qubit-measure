@@ -17,7 +17,7 @@ class OneTonePickPlugin(PluginDefinition[OneTonePickState, OneTonePickResult]):
     """Commit threshold changes from the local picker.
 
     inputs contains read-only captured spectrum and preprocessing.
-    set_threshold computes a complete state at finite prominence [0, 5],
+    set_threshold computes a complete state at finite nonnegative prominence,
     translating ValueError to InvalidInputError without committing on failure.
     Inherited Session input closure rejects all terminal mutations.
     """
