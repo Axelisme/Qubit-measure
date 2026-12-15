@@ -82,12 +82,12 @@ Agent 用 Measure MCP 做量測，用腳本分析已保存的資料。Agent 需�
 - `StopSignal.set` 只影響自己和子孫，reason 只保存與轉交。出生時繼承已停止的祖先，不繼承已釋放 sibling 的停止。`CallResult.stopped` 與 `Completed.facts.stopped` 只讀 operation 自己的 token，不由子孫反推停止或資料完整度。`Scope.cancel` 在自己的鎖內核對並設 token，只回 `CancelResult`，沒有 callback；ScriptHost 不追蹤單次 `stop_requested`。GUI／recipe 前端在自己的取消入口記錄該事實；workflow 由作者明填 completion。
 - Workflow 根取消且 `expected=None` 時，Stop owner 先在自己的鎖內寫 `StopRequested`／manifest 並 latch，才通知 host 設 token；持久化不進 loop callback。Owner 還沒 finalization 時，即使 host 已退出，接受 Stop 仍可使終態 cancelled。其他 selector 交 host 核對，不寫 Stop 意圖。終態 workflow 對合法請求回 typed refusal，壞語法仍 fail fast；持久化失敗保留 failed 與原 cause。Host 首次根取消在自己的鎖內設 bit 並記 ack，不等 loop，重複請求回同一 ack；ack 不是已 drain。見 [workflow 控制契約](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)。
 - `run` 是 operation 的別名。Recipe 以同一 loop 回合核對並停止目前的 `tab.run`；分析、Ask 或閒置時回 `cancelled=False`、`reason="no run in progress"`，不停止下一個 operation。本地分析可選 operation；無結果的合作取消不是根取消，見[分析黑箱](#analyze-黑箱與作者的例外處理)。
-- GUI Run 的 core 正常回傳就發布結果並標為 finished，不論停止目標；拋錯就是 failed。GUI Stop、MCP 不帶 scope 的 cancel 與 `cancel_scope("run")` 記 `stop_requested`，不以它、`cancel_requested` 或 `on_cancel` 決定 terminal。存檔的 completion stopped 另記提早結束。Failed pane 的 `source_operation_id` 與 `stop_requested` 只屬此次請求，不代表有 record；recipe 只查同一 handle，查失敗仍傳原 acquisition error。Notebook 計時器與作者對 partial 的責任見 [[0069]]。沒有 Pause gate、epoch 或丟棄重跑。
+- GUI Run 的 core 正常回傳就發布結果，不論停止目標。收尾畫圖、排存檔路徑或寫入 acquired 失敗時，Run 標 failed 但保留結果。Core 拋錯則 failed 且不發布 record。GUI Stop、MCP 不帶 scope 的 cancel 與 `cancel_scope("run")` 記 `stop_requested`，不以它、`cancel_requested` 或 `on_cancel` 決定 terminal。存檔的 completion stopped 另記提早結束。Failed pane 的 `source_operation_id` 與 `stop_requested` 只屬此次請求，不代表有 record。Recipe 只查同一 handle，將 GUI 的錯誤訊息原樣交給作者，不自動 Save。Notebook 計時器與作者對 partial 的責任見 [[0069]]。沒有 Pause gate、epoch 或丟棄重跑。
 
 **依據。**
 - 2026-10-22，使用者：「signal scope應該搭配有作用域保證的with以及for來規範scope範圍」「你認為signal是不是應該是顯式的？」「可以考慮讓scope成為zcu_lib/core的契約」「it.commit_dir可以對應到scope的層級與深度」。見[顯式 Scope 討論](../discussions/2026-10-22-explicit-scope-contract.md)；現行正常回傳與例外規則以後續裁決為準。
 - 2026-10-31，使用者對停止通道、欄位改名與 `env.call` 例外直接傳出答「Signal可以有reason欄位可以填，但不解析，1同意 2你怎麼做？這能做到？  3可以 4a」。原裁決未附入庫討論，見 Git `76422a1cb`。當時 advisor 代裁的 ScriptHost 單次追蹤已被 2026-11-01 的三層分工取代；舊授權與設計見同一 Git 記錄，不影響前端的停止事實。
-- 2026-11-01，使用者將停止定為「1是，具體來說是，盡快合法結束這個scope，2B，這算是緊急操作？所以要快 3我考慮移除這功能，太難實作了」，再以「6b 其餘採用建議」移除 Pause／Resume 並定 GUI 正常回傳一律 finished。原裁決未附入庫討論，見 Git `2a710ae44`。
+- 2026-11-01，使用者將停止定為「1是，具體來說是，盡快合法結束這個scope，2B，這算是緊急操作？所以要快 3我考慮移除這功能，太難實作了」，再以「6b 其餘採用建議」移除 Pause／Resume 並確定停止請求不決定 GUI Run 終局。原裁決未附入庫討論，見 Git `2a710ae44`。
 
 #### 路徑、選擇器與跨 process 投影
 
@@ -101,7 +101,7 @@ Agent 用 Measure MCP 做量測，用腳本分析已保存的資料。Agent 需�
 
 #### Analyze 黑箱與作者的例外處理
 
-**規則。** `core.analyze` 正常回傳就發布，拋錯就把 operation 標為 failed 並將原錯誤交回呼叫者。前端不按型別或原因分類，outcome 與 wire 不帶 `failure_kind`。成功 summary 照作者型別驗證，缺欄位不補值。`OperationOutcome.from_exception` 是唯一把例外轉成失敗顯示訊息的地方，使用 `repr(error)`；失敗結果拒絕缺少或空的訊息，GUI wire、MCP recipe 與 setup 不補預設。
+**規則。** `core.analyze` 正常回傳就發布，拋錯就把 operation 標為 failed 並將原錯誤交回呼叫者。前端不按型別或原因分類，outcome 與 wire 不帶 `failure_kind`。成功 summary 照作者型別驗證，缺欄位不補值。分析失敗經 `OperationOutcome.from_exception` 用 `repr(error)` 轉成訊息；失敗結果拒絕缺少或空的訊息，GUI wire、MCP recipe 與 setup 不補預設。
 
 **例子。** Fitting owner 的 `fit_func` 以 `AnalysisFailed` 回報 optimizer 不收斂或已知自由參數數目時的資料不足，不回初猜加 warning。Model callback 自己的錯原樣傳播。作者可直接從 Qt-free 的 `zcu_tools.analysis.failure` import 這個型別，決定捕捉後保存、跳過、重試或停止；未捕捉則 recipe failed。像 `ValueError()` 或 `ValueError('fit did not converge')`，顯示原 `repr`，不靠文字或型別挑選流程。
 

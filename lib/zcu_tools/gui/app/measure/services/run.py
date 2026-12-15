@@ -145,9 +145,14 @@ class RunService:
             except Exception:
                 logger.exception("Retired run view release failed: tab_id=%r", tab_id)
 
-    def _discard_plots(self, op: _RunOperation, context: str) -> None:
+    def _discard_plots(
+        self, op: _RunOperation, context: str, *, finished: bool = False
+    ) -> None:
         try:
-            discard_unpublished_plots(op.plots)
+            if finished:
+                op.plots.release()
+            else:
+                discard_unpublished_plots(op.plots)
         except Exception:
             logger.exception(
                 "%s run plot cleanup failed: tab_id=%r", context, op.tab_id
@@ -161,50 +166,77 @@ class RunService:
                 self._run_finished(op, bg.result, settle)
                 return
             error = bg.error or RuntimeError("Run worker failed without an error")
+            self._discard_plots(op, "Failed")
             self._run_failed(op, error, settle)
         finally:
             self._refresh_devices()
 
     def _publish_run_result(
-        self, op: _RunOperation, result: Any, settle: SettleFn
+        self, op: _RunOperation, result: RunRecord[Any, Any], settle: SettleFn
     ) -> bool:
+        failure: Exception | None = None
         try:
             op.plots.finish()
+        except Exception as error:
+            logger.exception("Run plot finalization failed: tab_id=%r", op.tab_id)
+            failure = error
+            self._discard_plots(op, "Failed", finished=True)
+        plots_finished = failure is None
+
+        try:
             if self._active_token is None:
                 raise RuntimeError("Run result has no active operation")
-            commit_run(
-                self._state,
-                op.tab_id,
-                RunPaneState(
-                    result=result,
-                    storage=None if op.parameters is None else op.parameters.storage,
-                    source_operation_id=self._active_token,
-                    parameters=op.parameters,
-                    stop_requested=op.stop_requested.is_set(),
-                ),
-                plan_layout=self._plan_layout,
+            pane = RunPaneState(
+                result=result,
+                storage=None if op.parameters is None else op.parameters.storage,
+                source_operation_id=self._active_token,
+                parameters=op.parameters,
+                stop_requested=op.stop_requested.is_set(),
             )
+            try:
+                commit_run(self._state, op.tab_id, pane, plan_layout=self._plan_layout)
+            except Exception as error:
+                logger.exception(
+                    "Run result publication with output planning failed: tab_id=%r",
+                    op.tab_id,
+                )
+                if failure is None:
+                    failure = error
+                # Planning errors occur before the swap. Publish without planning.
+                commit_run(self._state, op.tab_id, pane, plan_layout=None)
         except Exception as error:
             logger.exception("Run result publication failed: tab_id=%r", op.tab_id)
-            self._run_failed(op, error, settle)
+            if plots_finished:
+                self._discard_plots(op, "Failed", finished=True)
+            self._run_failed(op, failure if failure is not None else error, settle)
             return False
-        self._view_plots[op.tab_id] = op.plots
+        if plots_finished:
+            self._view_plots[op.tab_id] = op.plots
+
         try:
             self._append_acquired(op, result)
         except Exception as error:
             logger.exception("Acquired ledger append failed: tab_id=%r", op.tab_id)
-            # Publication succeeded; keep its result and view resources for Save.
-            self._clear_running(op.tab_id)
-            settle(OperationOutcome.from_exception(error))
-            self._bus.emit(
-                RunFinishedPayload(
-                    tab_id=op.tab_id,
-                    outcome="failed",
-                    error_message=str(error),
-                )
+            if failure is None:
+                failure = error
+        if failure is None:
+            return True
+
+        message = (
+            "Measurement data was retained in this tab. Save it to keep it on disk. "
+            f"Cause: {str(failure) or repr(failure)}"
+        )
+        self._clear_running(op.tab_id)
+        settle(OperationOutcome("failed", error=message))
+        self._bus.emit(
+            RunFinishedPayload(
+                tab_id=op.tab_id,
+                outcome="failed",
+                error_message=message,
+                plots_discarded=not plots_finished,
             )
-            return False
-        return True
+        )
+        return False
 
     def _append_acquired(self, op: _RunOperation, result: RunRecord[Any, Any]) -> None:
         if op.storage is None:
@@ -265,7 +297,6 @@ class RunService:
         pane = self._state.get_tab(op.tab_id).run
         pane.source_operation_id = self._active_token
         pane.stop_requested = op.stop_requested.is_set()
-        self._discard_plots(op, "Failed")
         self._clear_running(op.tab_id)
         settle(OperationOutcome.from_exception(error))
         self._bus.emit(
@@ -313,8 +344,10 @@ class RunService:
         native result publishes to State before terminal appends acquired,
         without Save or creating a run folder. Missing storage/native evidence
         leaves Run usable but records a diagnostic, not a fabricated event.
-        Ledger errors settle failed with ERROR diagnostics, retaining the
-        published result and metadata for Save, without retry or rollback.
+        Plot finalization, output planning and acquired ledger errors settle
+        failed with the first cause, keeping the result available for Analyze
+        and Save. Plot finalization errors discard the preview. A planning
+        error leaves outputs unplanned until Save. No acquired event is retried.
         Busy, exclusion and submission failures raise before a token is returned.
         """
         # Admission checks precede this call; inputs are data, not a proof.
@@ -483,8 +516,9 @@ class RunService:
         Call on the owner thread. A stale/non-Run handle returns scope not active.
         Scope syntax and sequence checks use the shared experiment resolver.
         Accepted requests record stop_requested under the metadata snapshot lock.
-        Normal core return publishes a finished terminal for root and descendant
-        requests alike. Core exceptions remain failed.
+        Root and descendant requests follow the same terminal policy: a normal
+        core return publishes the result, but a later failure still settles failed.
+        Core exceptions remain failed without a result.
         The reason forwarded to the core is opaque frontend request text.
         """
         parse_cancel_scope(scope, expected)
@@ -510,9 +544,10 @@ class RunService:
 
         Returns True when a live run token existed and was signalled (the request
         was issued), False when no run was in flight (a graceful no-op). This is
-        NOT a claim that the worker has stopped: a returned record is published
-        with a finished terminal, while an exception remains failed. Terminal is
-        observed via the GUI's operation.await RPC or the MCP wait(op) tool.
+        NOT a claim that the worker has stopped. A returned record is published
+        even if plot finalization, output planning or ledger append fails. An
+        exception still settles failed. Observe the terminal outcome via the
+        GUI's operation.await RPC or the MCP wait(op) tool.
         """
         logger.info("cancel_run")
         # Async notification: set the operation's stop_event via the handle.

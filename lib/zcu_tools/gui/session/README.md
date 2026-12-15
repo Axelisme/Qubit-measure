@@ -174,7 +174,7 @@ Expression 與固定 capture 共用 entry 的 [AliasReference](../../resources/e
 
 ### SoC 配對與釋放
 
-`zcu_tools.gui.session.services.connection.SoCConnectionService` 在 owner thread 以 `SoCConnectionService.install_soc(soc, soccfg, release=None)` 換 board/config，`uninstall_soc()` 發布空 pair。兩者用 `soc` kind 取得 lease，與 Run、workflow 和其他 SoC 操作互斥。不判斷來源身分，發布目前 pair；替換或卸載後執行舊板的 release 一次。自建連線用 `release_soc_proxy`，caller 安裝則用明示 release，省略就不執行。Release 失敗記 log，不阻止替換。SoC connect 是 off-main、無取消點的 `OperationRunner` client，終局發 `ConnectionFinishedPayload`。
+`zcu_tools.gui.session.services.connection.SoCConnectionService` 在 owner thread 以 `SoCConnectionService.install_soc(soc, soccfg, release=None)` 換 board/config，`uninstall_soc()` 發布空 pair。兩者用 `soc` kind 取得 lease，與 Run、workflow 和其他 SoC 操作互斥。不判斷來源身分，發布目前 pair；卸載或換成另一實例後執行舊板的 release 一次。自建連線用 `release_soc_proxy`。重裝同一實例時，省略 release 就沿用原函式；傳入新函式就取代舊函式，不執行舊的。Release 失敗記 log，不阻止替換。SoC connect 是 off-main、無取消點的 `OperationRunner` client，終局發 `ConnectionFinishedPayload`。
 
 ### Device 的註冊、讀值與關閉
 
@@ -186,13 +186,13 @@ Adapters 的同一 catalog 供 service 和 dialog 使用，base 定義 `DevicePr
 
 `DeviceService.get_device_unit` 從有效 cached Info 取 `value_unit`，YOKO 是 A/V，Fake 用 native。無 Info 時 UI／snapshot 顯示 none；strict binding 拋指名的 `DeviceRegistrationError`，不從 type 推測、不查硬體或改 connected/offline 狀態。Panel 保留 mode、output、value、rampstep，不給 `value_unit` 編輯。完整 cfg 以 Info 驗單位，snapshot 和 recipe 用同一事實。
 
-`DeviceService.poll_device_info(name)` best-effort off-main 讀 driver，回 owner 比較，再更新快取、版本與 `DEVICE_CHANGED`。Memory-only、connecting、disconnecting 略過；setup/ramp 仍可刷新 current value。單次讀失敗保快取，不在 worker 改 State。Cached lookup 不等於這項 live refresh；`DeviceControlPort.try_poll_device_info(name)` 由 guarded UI/host 判斷是否送出。
+`DeviceService.poll_device_info(name)` best-effort off-main 讀 driver。Owner 收到讀值時，若名稱已換成另一個 driver，就丟棄結果，不寫快取、不推進版本、不發 `DEVICE_CHANGED`。同一 driver 的讀值有變才推進版本並通知。Memory-only、connecting、disconnecting 略過；setup/ramp 仍可刷新 current value。單次讀失敗保快取，不在 worker 改 State。Cached lookup 不等於這項 live refresh；`DeviceControlPort.try_poll_device_info(name)` 由 guarded UI/host 判斷是否送出。
 
 正常關閉先 drain，再在 owner thread 反序執行 caller callbacks 各一次，最後關硬體。Callback 失敗記 log 後繼續，drain 逾時不先消耗 callbacks 或關閉硬體。`close_all_devices()` 每台各嘗試一次。成功轉 `MEMORY_ONLY`；失敗保 `CONNECTED` 與 error，最後拋 `ExceptionGroup`。Measure 的 `Controller.close()` 只收背景，`finish_close()` 共用關閉順序，`close_hardware()` 先卸載 SoC 和 release，再逐台關閉。錯誤記錄不阻擋 GUI 結束，重呼不自動重試。
 
 #### Disconnected device rename
 
-`DeviceService.rename_device(old_name, new_name)` 在 owner loop 改 idle `MEMORY_ONLY` row，提交後更新 live snapshots 和 value sources。連線或有進行中操作時拒絕，包括新舊名相同。空字串、全空白或撞名也拒，不改狀態。其他名稱原樣保留。Dialog 只在未連線且可編輯時開 Rename 欄與按鈕。改名不改 alias、已開 tab 或歷史，見 ADR-0076。
+`DeviceService.rename_device(old_name, new_name)` 在 owner loop 改 idle `MEMORY_ONLY` row，提交後更新 live snapshots 和 value sources。連線或有進行中操作時拒絕，包括新舊名相同。與註冊、寫入 flux frame 共用 `cfg_model.validate_device_name`，拒絕空字串、全空白及含 ASCII 點號的名稱。撞名也拒。拒絕時不改狀態，有效名稱原樣保留。Dialog 只在未連線且可編輯時開 Rename 欄與按鈕。改名不改 alias、已開 tab 或歷史，見 ADR-0076。
 
 #### Operation markers
 

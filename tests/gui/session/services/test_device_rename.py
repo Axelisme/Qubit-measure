@@ -82,7 +82,7 @@ def _rename(session: RenameSession, old_name: str, new_name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "new_name", ["new", "with space", "a.b", "a/b", "$flux", "class", " 新名 "]
+    "new_name", ["new", "with space", "a/b", "$flux", "class", " 新名 "]
 )
 def test_rename_publishes_new_name_to_live_values_and_preferences(
     rename_session: RenameSession,
@@ -118,7 +118,7 @@ def test_rename_publishes_new_name_to_live_values_and_preferences(
     assert session.binder.snapshot().values[f"device.{new_name}.name"] == new_name
 
 
-@pytest.mark.parametrize("new_name", ["", " \t\n", "occupied"])
+@pytest.mark.parametrize("new_name", ["", " \t\n", "a.b", "occupied"])
 def test_rejected_rename_leaves_all_published_projections_unchanged(
     rename_session: RenameSession,
     new_name: str,

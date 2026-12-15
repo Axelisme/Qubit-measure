@@ -524,7 +524,7 @@ def test_ask_answer_or_cancel_preserves_visible_exchange(
         _ask_shot(driver, tmp_path, "ask-08-answer-edited")
         driver.click("Answer")
         # Answer releases the coroutine. Native done can precede owner delivery;
-        # the next Start also requires that delivery to release the RUN lease.
+        # the next Start also requires that delivery to release the workflow lease.
         qt_until(
             lambda: (
                 _status(driver, "done")

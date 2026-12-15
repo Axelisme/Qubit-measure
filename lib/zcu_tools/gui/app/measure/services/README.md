@@ -30,7 +30,7 @@ Controller 關閉時發出合作取消，再等背景工作與交付結束。掃
 
 `RunService` 在提交 worker 前固定 DocumentSetCapture 的參數快照。Worker 以 RunMetadata 組內容並將 JSON dump 放入 record.metadata，後續切換 point 不改這份分析環境。
 RunService 自己記錄 Stop 與成功的 selector cancel，交付 stop_requested。
-Core 正常回傳就發布並標 finished，不區分 root 或子孫停止。拋錯就 failed 並顯示錯誤。
+Core 正常回傳就發布 record，不區分 root 或子孫停止。收尾畫圖、排存檔路徑或寫入 acquired 失敗時，保留 record、記錄所有錯誤並用第一個原因標 failed。畫圖失敗清空預覽。前兩步失敗仍寫 acquired，寫入失敗不補寫。Core 拋錯則不發布 record，維持 failed。
 Stop 與被接受的 selector cancel 以 stop_requested 記錄。
 Core 回傳前接受的請求使存檔 completion 為 stopped。
 它不讀 StopSignal 的完成或錯誤事實。
@@ -42,8 +42,7 @@ Composition root 將同一個 `SaveService.plan_layout` 注入四個結果 produ
 正常 Load 後立即顯示預覽，Analyze／PostAnalyze 後也顯示，不要求 storage 或 live entry／point。
 預覽只使用計畫的 layout，不建立目錄或改變未保存狀態。
 Metadata 缺 native schema 必填 key 時沒有預覽，也不追加 acquired。逐欄讀取的 run_id、experiment 與 device_snapshot 不受其他缺 key 影響。
-歷史命名欄位讀取失敗時，預覽只隔離 `MetadataFieldError`，保留 Load 與原始內容；其他規劃錯誤照常傳出。
-Save 仍完整驗證 metadata，report 發布實際輸出與逐項失敗。
+歷史命名欄位讀取失敗時，Load 預覽只隔離 `MetadataFieldError`，保留原始內容。Run 規劃失敗時仍提交未規劃的輸出。Save 重新規劃、完整驗證 metadata，report 發布實際輸出與逐項失敗。
 `GuardService.admit` 統一 domain admission，啟動時的 hardware exclusion 仍由 operation gate 裁決。
 各 operation 決定終局與觸發清理的時機。
 State 保存已提交的 tab 與 pane 狀態，只被動交換已備妥的 pane 與 artifacts，回傳退役資源。

@@ -328,7 +328,8 @@ class State(SessionState):
         del self.tabs[tab_id]
         # Forget every version entry for this tab; a stale dependency on a
         # closed tab now reads as version 0 (gone) and the guard blocks.
-        self.version.drop_prefix(f"tab:{tab_id}")
+        self.version.drop(f"tab:{tab_id}")
+        self.version.drop_prefix(f"tab:{tab_id}:")
         if self.active_tab_id == tab_id:
             self.active_tab_id = None
         if self.running_tab_id == tab_id:

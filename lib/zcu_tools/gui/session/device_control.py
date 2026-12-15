@@ -47,10 +47,11 @@ class DeviceControlPort(Protocol):
     def rename_device(self, old_name: str, new_name: str) -> None:
         """Rename an idle MEMORY_ONLY row verbatim on the owner thread.
 
-        Empty/whitespace or conflicting names raise InvalidInputError; unknown,
-        live or in-flight rows raise FailedPreconditionError, including same-name
-        requests. Otherwise same-name is a no-op. Success refreshes live values
-        and remembered settings, not aliases, tabs or historical captures.
+        Empty or all-whitespace names, ASCII dots, and name conflicts raise
+        InvalidInputError. Unknown, live or in-flight rows raise
+        FailedPreconditionError, including same-name requests. Otherwise
+        same-name is a no-op. Success refreshes live values and remembered
+        settings, not aliases, tabs or historical captures.
         """
         ...
 

@@ -6,11 +6,17 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
+from matplotlib.figure import Figure
 from qtpy.QtWidgets import QApplication
 from zcu_tools.datafile import load
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.metadata import RunMetadataContent, SoftwareProvenance
+from zcu_tools.experiment.metadata import (
+    RunMetadata,
+    RunMetadataContent,
+    SoftwareProvenance,
+)
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -43,6 +49,7 @@ from zcu_tools.resources.entry import (
     AcquiredPayload,
     RecordsLedger,
     ResultEntry,
+    SaveContext,
 )
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
@@ -69,6 +76,7 @@ def _acquire_to_terminal(
     monkeypatch: pytest.MonkeyPatch,
     *,
     origin: CommandOrigin = GUI_ORIGIN,
+    plots: Plots | None = None,
 ) -> tuple[int, RunFinishedPayload]:
     gate = OperationGate(session.bus)
     progress = ProgressService(DirectProgressTransport())
@@ -82,6 +90,7 @@ def _acquire_to_terminal(
         gate=gate,
         devices=lambda: {},
         refresh_devices=lambda: None,
+        plan_layout=session.save_service.plan_layout,
     )
 
     def provenance(*, context: RunContext) -> SoftwareProvenance:
@@ -104,7 +113,11 @@ def _acquire_to_terminal(
 
     subscription = session.bus.subscribe(RunFinishedPayload, terminal)
     try:
-        token = run.start_run(inputs, plots=Plots(NonPresentingHost()), origin=origin)
+        token = run.start_run(
+            inputs,
+            plots=plots if plots is not None else Plots(NonPresentingHost()),
+            origin=origin,
+        )
         # The admitted offline run returns and publishes its terminal payload.
         qt_until(lambda: bool(finished), label="native acquisition terminal")
     finally:
@@ -390,6 +403,135 @@ def test_native_run_core_stop_returns_record_but_exception_does_not(
     assert not (session.entry.database_path / "runs").exists()
 
 
+class _FailingFinalDraw(NonPresentingHost):
+    def __init__(self, *, fail_release: bool) -> None:
+        self.fail_release = fail_release
+        self.released: list[Figure] = []
+
+    def refresh(self, figure: Figure, *, final: bool = False) -> None:
+        if final:
+            raise RuntimeError("final draw failed")
+
+    def release(self, figure: Figure) -> None:
+        self.released.append(figure)
+        if self.fail_release:
+            raise OSError("plot detach failed")
+
+
+def _assert_saved_acquisition(session: NativeSaveSession, run_id: str) -> RunMetadata:
+    saved = session.save()
+    assert all(output.status == "saved" for output in saved.outputs)
+    assert saved.run_id == run_id
+    (data_path,) = (
+        item.output.path for item in saved.outputs if item.output.path.name == "data.h5"
+    )
+    stored = load(data_path)
+    metadata = metadata_from_container(stored)
+    assert metadata.run_id == run_id
+    np.testing.assert_array_equal(stored.vars["data"].values, [1 + 2j, 3 - 4j, 5 + 6j])
+    return metadata
+
+
+@pytest.mark.parametrize("fail_release", [False, True])
+def test_native_run_final_draw_failure_preserves_acquisition(
+    native_session: NativeSaveSession,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fail_release: bool,
+) -> None:
+    session = native_session
+    host = _FailingFinalDraw(fail_release=fail_release)
+
+    def acquire(
+        cfg: SavingCfg, *, context: RunContext
+    ) -> RunRecord[SavingCfg, SavingResult]:
+        figure, _ = context.plots.subplots(num="measurement")
+        figure.show()
+        return SavingAdapter.run(cfg, context=context)
+
+    session.state.get_tab("tab").adapter = Adapter(
+        spec=SavingAdapter.spec,
+        make_form=SavingAdapter.make_form,
+        run=acquire,
+        guide=None,
+    )
+    token, terminal = _acquire_to_terminal(session, monkeypatch, plots=Plots(host))
+    assert terminal.outcome == "failed"
+    pane = session.state.get_tab("tab").run
+    assert pane.source_operation_id == token
+    run_id = RunMetadataContent(require_record(pane).metadata).run_id
+    assert run_id != session.metadata.run_id
+    outcome = session.handles.known_outcome(token)
+    assert outcome is not None and outcome.status == "failed"
+    assert terminal.error_message == outcome.error
+    assert outcome.error is not None
+    assert (
+        "Measurement data was retained in this tab. Save it to keep it on disk."
+        in outcome.error
+    )
+    assert (
+        "final draw failed" in outcome.error
+        and "plot detach failed" not in outcome.error
+    )
+    assert len(host.released) == 1
+    assert "RuntimeError: final draw failed" in caplog.text
+    if fail_release:
+        assert "OSError: plot detach failed" in caplog.text
+    (acquired,) = session.entry.ledger.events()
+    assert acquired.kind == "acquired" and isinstance(acquired.payload, AcquiredPayload)
+    assert acquired.payload.run_id == run_id
+    assert session.native_data_path.name == "data.h5"
+    assert not (session.entry.database_path / "runs").exists()
+    _assert_saved_acquisition(session, run_id)
+
+
+def test_native_run_planning_failure_leaves_outputs_unplanned_until_save(
+    native_session: NativeSaveSession,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    session = native_session
+    plans: list[SaveContext] = []
+
+    def save_stem(context: SaveContext) -> str:
+        plans.append(context)
+        if len(plans) == 1:
+            raise ValueError("output planning failed")
+        return SavingAdapter.save_stem(context)
+
+    session.state.get_tab("tab").adapter = Adapter(
+        spec=replace(SavingAdapter.spec, save_stem=save_stem),
+        make_form=SavingAdapter.make_form,
+        run=SavingAdapter.run,
+        guide=None,
+    )
+    token, terminal = _acquire_to_terminal(session, monkeypatch)
+    assert terminal.outcome == "failed"
+    pane = session.state.get_tab("tab").run
+    assert pane.source_operation_id == token
+    run_id = RunMetadataContent(require_record(pane).metadata).run_id
+    assert run_id != session.metadata.run_id
+    outcome = session.handles.known_outcome(token)
+    assert outcome is not None and outcome.status == "failed"
+    assert terminal.error_message == outcome.error
+    assert outcome.error is not None
+    assert (
+        "Measurement data was retained in this tab. Save it to keep it on disk."
+        in outcome.error
+    )
+    assert "output planning failed" in outcome.error
+    assert "ValueError: output planning failed" in caplog.text
+    sections = session.state.get_artifact_snapshots("tab")
+    assert sections[0].artifacts[0].members[0].outputs == ()
+    (acquired,) = session.entry.ledger.events()
+    assert acquired.kind == "acquired" and isinstance(acquired.payload, AcquiredPayload)
+    assert acquired.payload.run_id == run_id
+    assert not (session.entry.database_path / "runs").exists()
+    assert [plan.run_id for plan in plans] == [run_id]
+    _assert_saved_acquisition(session, run_id)
+    assert [plan.run_id for plan in plans] == [run_id, run_id]
+
+
 def test_native_run_ledger_failure_is_visible_and_retains_result_for_save(
     native_session: NativeSaveSession,
     monkeypatch: pytest.MonkeyPatch,
@@ -410,20 +552,22 @@ def test_native_run_ledger_failure_is_visible_and_retains_result_for_save(
         and record.levelno >= logging.ERROR
         and record.exc_info is not None
     )
-    assert outcome.error == repr(logged_error)
+    assert terminal.error_message == outcome.error
+    assert outcome.error is not None
+    assert (
+        "Measurement data was retained in this tab. Save it to keep it on disk."
+        in outcome.error
+    )
+    assert str(logged_error) in outcome.error
     tab = session.state.get_tab("tab")
-    assert require_record(tab.run) is not None
     metadata = RunMetadataContent(require_record(tab.run).metadata)
     assert tab.run.source_operation_id == token
     assert tab.run.confirmed_run_id is None
     assert not (session.entry.database_path / "runs").exists()
     blocked.rmdir()
-    saved = session.save()
-    assert all(output.status == "saved" for output in saved.outputs)
-    assert saved.run_id == metadata.run_id
-    stored = load(saved.outputs[0].output.path)
-    assert metadata_from_container(stored).started_at == metadata.started_at
-    assert metadata_from_container(stored).finished_at == metadata.finished_at
+    stored = _assert_saved_acquisition(session, metadata.run_id)
+    assert stored.started_at == metadata.started_at
+    assert stored.finished_at == metadata.finished_at
     assert [event.kind for event in session.entry.ledger.events()] == ["saved"]
 
 

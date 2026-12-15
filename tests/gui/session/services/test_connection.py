@@ -345,6 +345,26 @@ def test_installed_board_release_runs_once_after_the_board_is_unpublished():
     assert released == ["first", "second"]
 
 
+@pytest.mark.parametrize("replace_release", [False, True], ids=["keep", "replace"])
+def test_reinstalling_same_board_runs_only_its_final_release_on_uninstall(
+    replace_release: bool,
+) -> None:
+    svc, _background, _handles = _make_svc()
+    board = MagicMock()
+    released: list[str] = []
+    svc.install_soc(board, MagicMock(), release=lambda: released.append("original"))
+
+    if replace_release:
+        svc.install_soc(board, MagicMock(), release=lambda: released.append("new"))
+    else:
+        svc.install_soc(board, MagicMock())
+    assert released == []
+
+    svc.uninstall_soc()
+    svc.uninstall_soc()
+    assert released == (["new"] if replace_release else ["original"])
+
+
 def test_failed_installed_release_is_logged_and_uninstall_completes(caplog):
     def fail() -> None:
         raise RuntimeError("backend release failed")
@@ -485,7 +505,7 @@ def test_runtime_soc_changes_reject_busy_gate_without_losing_installed_pair(busy
 
 
 def test_connect_sync_rejects_concurrent_calls(qapp):
-    """connect_sync holds the same SOC_CONNECT lease as the async path, so a
+    """connect_sync holds the same SoC exclusion lease as the async path, so a
     concurrent connect (or the GUI button) fast-fails."""
     gate = OperationGate(EventBus())
     svc, _bg, _handles = _make_svc(gate=gate)

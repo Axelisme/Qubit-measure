@@ -107,8 +107,9 @@ text; the tab still opens.
 
 `ExperimentFigureArea` resolves the request against the current native Figure on
 its Qt thread. The gallery holds only the raster. It discards that raster on a
-figure refresh, when Data is hidden, or when the tab closes. An unpublished Run
-that fails clears its own preview and reading without changing the selected pane.
+figure refresh, when Data is hidden, or when the tab closes. A Run that fails
+without a result or during final drawing clears its preview and reading without
+changing the selected pane.
 If draw reenters the owner, only the current reading request can update the view.
 A draw failure shows an inline error for that figure and does not disable Save.
 The reader does not load a saved image, write an artifact, or attach a canvas.

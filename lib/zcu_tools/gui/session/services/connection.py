@@ -103,11 +103,12 @@ class SoCConnectionService:
 
         Call on the session owner thread. Replace any installed pair, clear the
         remote endpoint, bump the SoC version and publish SOC_CHANGED. Reject
-        Run or connect conflicts through the SoC gate. release is a
-        zero-argument callable this service runs once on the owner thread after
-        the board is replaced or uninstalled; None means the board holds nothing
-        to release. A release failure is logged and does not stop replacement.
-        The previous board's release runs after the new pair is published.
+        conflicts with Run, workflow or other SoC operations through the gate.
+        release is a zero-argument callable run once on the owner thread after
+        uninstalling the board or replacing it with a different instance.
+        Reinstalling the same instance with None keeps its release; a supplied
+        callback replaces the old one without running it. For a different board,
+        None means no release. Release runs after publication; failures are logged.
         """
         self._replace_soc(
             soc,
@@ -277,7 +278,8 @@ class SoCConnectionService:
         new_ctx = dataclasses.replace(self._state.session_env, soc=soc, soccfg=soccfg)
         self._state.set_context(new_ctx)
         self._connected_request = req
-        self._release = release
+        if previous is not soc or release is not None:
+            self._release = release
         # soc is its own resource (a run depends on it independently of context);
         # bump it here, on the main thread, where the soc is written. Deliberately
         # NOT bumping ``context``: set_context no longer does so, and a soc connect
