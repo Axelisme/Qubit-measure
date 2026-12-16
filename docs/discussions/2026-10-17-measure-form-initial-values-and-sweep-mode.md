@@ -4,7 +4,7 @@ status: active
 superseded_by: null
 related:
   - docs/adr/0065-cfg-editing.md
-  - ../../lib/zcu_tools/gui/app/measure/remote/README.md#form-commands
+  - lib/zcu_tools/gui/app/measure/remote/README.md#form-commands
   - docs/adr/0073-measure-form-derivation.md
   - docs/discussions/2026-10-13-measure-form-redesign.md
   - zcu_lab/v2/gui-contracts.md
