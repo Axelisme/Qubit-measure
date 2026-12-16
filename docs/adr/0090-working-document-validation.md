@@ -34,6 +34,6 @@ status: accepted
 
 **規則。** 升級與讀取分開。Apply 升級先重讀、驗證及備份原 bytes，再原子替換單檔；單檔驗證或 I/O 失敗不改來源，並繼續處理其餘檔案，不承諾跨檔交易。逐檔升級的備份位置由 `resources.upgrade_backup` 統一決定，預設放資料專案旁，不放資料項目或工具 checkout 內。檔名改動與內容升級各有入口，互不代做；見[先改檔名再升級內容](../parameter-upgrades.md#先改檔名再升級內容)。
 
-長期升級不依賴一次性的 `migrations/`。離線匯入可重用 lab 純轉換，先組完整文件、驗現行 schema，再發布；不讓框架猜 lab 欄位或接管舊工具的資料。離線驗證只查裝置名稱語法，不查連線中的裝置清單；實際取用的裝置檢查見 [ADR-0062〈Capability 與 driver limits〉](0062-experiment-workflow.md#capability-與-driver-limits)。C14、C16 禁止 framework 匯入 lab；C20、C21 禁止 lib 依賴 migrations 與 scripts，見 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)。舊 chip／qubit 目錄的資料搬移、路徑防護與清理由[離線遷移工具](../storage-migration.md)處理。
+長期升級不依賴一次性的 `migrations/`。離線匯入可重用 lab 純轉換，先組完整文件、驗現行 schema，再發布；不讓框架猜 lab 欄位或接管舊工具的資料。離線驗證只查裝置名稱語法，不查連線中的裝置清單；實際取用的裝置檢查見 [ADR-0062〈Capability 與 driver limits〉](0062-experiment-workflow.md#capability-與-driver-limits)。框架對 lab、migrations 與 scripts 的匯入限制見 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)。舊 chip／qubit 目錄的資料搬移、路徑防護與清理由[離線遷移工具](../storage-migration.md)處理。
 
 **依據。** 使用者 2026-10-28 裁定升級與遷移的[備份位置](../parameter-upgrades.md#備份位置)，2026-10-29 確認逐檔升級共用此規則，並裁定[統一文件名](../storage-format-history/document-file-names.md)。整樹遷移見[正式執行與備份](../storage-migration.md#正式執行與備份)。分開驗證、轉換與發布，不讓讀者把一次讀取變成對原檔的修改。

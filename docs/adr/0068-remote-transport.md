@@ -6,15 +6,15 @@ status: accepted
 
 ## 問題與選擇
 
-Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 driving adapter：`RemoteControlAdapter` 把查詢與命令交給原 owner，不另存草稿、重做驗證或提交 Qt 的指標預覽。Agent 寫入後切不切 tab 或 pane 由 Measure 的 view 命令決定，socket 與通用 MCP bridge 不決定跟隨。截圖也由前端提供。共用 owner 見 [ADR-0067〈結論〉](0067-gui-application.md#結論)，前端跟隨的理由見 [ADR-0075〈不遷就 GUI 的操作方式〉](0075-agent-interface-layers.md#不遷就-gui-的操作方式)，具名視窗取圖見[〈Measure 具名視窗〉](#measure-具名視窗)。
+Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 driving adapter：`RemoteControlAdapter` 把查詢與命令交給原 owner，不另存草稿、重做驗證或提交 Qt 的指標預覽。Agent 寫入後切不切 tab 或 pane 由 Measure 的 view 命令決定，socket 與通用 MCP bridge 不決定跟隨。截圖也由前端提供。GUI 如何組裝 app 命令及呈現，見 [ADR-0067〈結論〉](0067-gui-application.md#結論)，前端跟隨的理由見 [ADR-0075〈不遷就 GUI 的操作方式〉](0075-agent-interface-layers.md#不遷就-gui-的操作方式)，具名視窗取圖見[〈Measure 具名視窗〉](#measure-具名視窗)。
 
 ## 分層與連線
 
-**規則。** `gui.remote` 負責 socket、NDJSON、握手、各連線的投遞與背壓。Measure 注入 method、owner scheduler 與控制身份。`mcp.core.bridge` 持有 client 連線及選擇啟動的 GUI subprocess，`mcp.core.stdio_server` 提供 MCP 機制。C13 `mcp-remote-only` 限制 MCP 對 GUI 的依賴只能進 remote 契約。RPC 提供基礎、通用的控制並保留完整回覆，MCP 組裝 RPC、分派階段及摘要，減少 agent 的操作負擔，不另設業務狀態與驗證。工具選擇與回覆策略見 [ADR-0075〈MCP 設計原則〉](0075-agent-interface-layers.md#mcp-設計原則)。
+**規則。** `gui.remote` 負責 socket、NDJSON、握手、各連線的投遞與背壓。Measure 注入 method、owner scheduler 與控制身份。`mcp.core.bridge` 持有 client 連線及選擇啟動的 GUI subprocess，`mcp.core.stdio_server` 提供 MCP 機制。MCP 可匯入哪些 GUI 模組，見 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)。RPC 提供基礎、通用的控制並保留完整回覆，MCP 組裝 RPC、分派階段及摘要，減少 agent 的操作負擔，不另設業務狀態與驗證。工具選擇與回覆策略見 [ADR-0075〈MCP 設計原則〉](0075-agent-interface-layers.md#mcp-設計原則)。
 
 **依據。** 使用者 2026-10-12 裁定 [當時將摘要移回 MCP 的取捨](../discussions/2026-10-12-fluxdep-mcp-design.md#回覆等待與過期)，不是採納該記錄中的 Fluxdep server 方案。
 
-**規則。** `mcp_servers/measure.py` 在 repo 根目錄組裝 framework 與 lab recipe，將 `apps.measure` 的 module 名注入 lib server，不由 lib 反向載入組合根，兩個組合根也不互相 import。`scripts/` 留給使用者執行的入口，`tools/` 留給開發工具。組合根同時知道 framework 與 lab。放進 lib 會反向依賴 lab；放進 lab 則把框架啟動責任混進使用者套件。C16 禁止 framework 反向依賴 lab；`composition-roots-above-framework-and-lab` 限制 framework 或 lab 反向依賴組合根。見 [ADR-0072〈可執行投影〉的禁止依賴](0072-module-boundaries.md#可執行投影)與 [MCP server 的啟動入口](../../mcp_servers/README.md)。
+**規則。** `mcp_servers/measure.py` 在 repo 根目錄組裝 framework 與 lab recipe，將 `apps.measure` 的 module 名注入 lib server，避免 lib 反向載入組合根。放進 lib 會反向依賴 lab；放進 lab 則把框架啟動責任混進使用者套件。組合根、lib 與 lab 之間哪些匯入被禁止，見 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)；實際啟動入口見 [MCP servers README](../../mcp_servers/README.md)。
 
 **依據。** 使用者 2026-10-13 裁定 MCP 入口不放 `scripts/`，2026-10-25 裁定 GUI 組合根放 `apps/`。GUI 如何選腳本與交接資源，見 [ADR-0064〈Measure 啟動腳本〉](0064-process-startup.md#measure-啟動腳本)。
 

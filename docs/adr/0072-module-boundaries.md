@@ -124,7 +124,7 @@ Library 自管容器與分組，`cfg_model` 定義持久 Spec 的型別與驗證
 
 ## Mux group 是實驗室的 component 定義
 
-Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 或 wire schema。Group 擁有完整 readout 和有序 resonators，完整 tone 按原索引對應。Lab 解析 qubit／resonator 配對與參與順序；Program 只收 active tone 索引，不解讀 group。寫回由 adapter 用固定的 Run／Load 來源決定，不從目前 alias 猜。**依據。** 使用者 2026-10-16、18 裁定專屬 group、scalar alias 與分開的有序 qubits／resonators；10-20 裁定一般實驗優先用 readout slot，但 onetone 與直接處理讀出的實驗除外。Wiring、時間與初值見 [Lab components](../../zcu_lab/components/README.md#wiring)及 [mux readout 初值](../../zcu_lab/v2/README.md#mux-readout-與表單初值)。
+Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 或 wire schema。Group 擁有完整 readout 和有序 resonators，完整 tone 按原索引對應。Lab 解析 qubit／resonator 配對，Program 不解讀 group。Run 如何從完整清單選出讀出 tone，見 [ADR-0079〈固定具名元素與參與清單〉](0079-form-field-transitions.md#固定具名元素與參與清單)。寫回由 adapter 用固定的 Run／Load 來源決定，不從目前 alias 猜。**依據。** 使用者 2026-10-16、18 裁定專屬 group、scalar alias 與分開的有序 qubits／resonators；10-20 裁定一般實驗優先用 readout slot，但 onetone 與直接處理讀出的實驗除外。Wiring、時間與初值見 [Lab components](../../zcu_lab/components/README.md#wiring)及 [mux readout 初值](../../zcu_lab/v2/README.md#mux-readout-與表單初值)。
 
 ## 分析 app 的 entry/component owner
 
