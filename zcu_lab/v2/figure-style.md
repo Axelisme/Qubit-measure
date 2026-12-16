@@ -182,7 +182,7 @@ Run 身分與採集摘要是呈現資料，不寫進原生結果的 JSON `summar
 
 ### R11：一維資料的逐點誤差棒
 
-一維系列有逐點 shot SEM 時就畫誤差棒，包括用來判讀峰位的 spectrum。棒表示該點平均值的抽樣誤差，不是單發散布、輪間散布、fit 參數誤差或 RB 的跨 seed 標準差。分母及 mask 規則見 [Analysis〈逐點 shot SEM〉](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)。
+一維系列有逐點 shot SEM 時就畫誤差棒，包括用來判讀峰位的 spectrum。棒表示該點平均值的抽樣誤差，不是單發散布、輪間散布、fit 參數誤差或 RB 的跨 seed 標準差。SEM 只計保留的 shots；估計式見 [Analysis〈逐點 shot SEM〉](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)。
 
 一維反演量若能從原始量的 shot 共變異矩陣以一階誤差傳遞求出有限的逐點標準誤，也畫棒。以反演的 Jacobian `J` 和原始估計量的共變異矩陣 `Σ` 計算 `√diag(J Σ Jᵀ)`。有校正矩陣時視為已知，棒只含本次 shot 的抽樣誤差。讀出校正的一維布居用同一個不截斷的線性估計畫圖和擬合，可低於 0 或高於 1。Wrapped phase 的棒跨 ±180° 時，依圖軸截斷顯示。
 

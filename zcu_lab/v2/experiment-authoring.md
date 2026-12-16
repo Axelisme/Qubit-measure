@@ -298,7 +298,7 @@ CKP 的 prepared state 是 initial_states，GE 是 prepared_states，GE raw IQ s
 
 舊兩欄 population 與新 analyze 不相容，不提供轉換 adapter。
 `cfg_schema_version` 只標記 cfg 契約，不當作 Result 資料版本。
-`cfg_schema_version` 以各 core 的 persistence spec 為準；Tone sweep 分 [Gain 與 Freq](singleshot/t1_tone_sweep/__init__.py)，不沿用單次 T1 的 cfg 版本。
+`cfg_schema_version` 以各實驗的 persistence spec 為準：[AC Stark](singleshot/ac_stark/core.py)、MIST [Power](singleshot/mist/power/core.py)／[Freq](singleshot/mist/freq/core.py)／[PreFreq](singleshot/mist/pre_freq/core.py)／[FreqPower](singleshot/mist/power_freq/core.py)、[T1](singleshot/t1/core.py)、[固定 Tone T1](singleshot/t1_tone/core.py)、[Gain／Freq Tone sweep 的共用 spec](singleshot/t1_tone_sweep/core.py)。
 Homogeneous Result 保存單一 native data.h5，Labber 另匯出單一 .hdf5；離散狀態是 axis，不拆 sidecar variables。
 Runtime 不載入 legacy artifact，也不重排舊 `(2, Nsweep)` population HDF5 或 multi-sidecar z 方向。
 MIST Freq／Power／PreFreq／FreqPower 回純 Result，分類校準屬 typed cfg。

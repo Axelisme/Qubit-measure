@@ -29,7 +29,7 @@ The Live and Analyze figures are both titled `One-tone range find`. The horizont
 Analyze ranks candidates by SNR ÷ FWHM, selects up to the number of names, then assigns those names in increasing frequency order. If there are too few candidates, Analyze reports unmatched names. The assignments already made can also be wrong. With no candidates, the curve still appears. An incomplete sweep or nonfinite data causes analysis to fail. Rescan the full frequency window in that case.
 
 - **Measured** is the measured curve. **Named dips** marks the named dips with red stars, with the name and frequency below each star.
-- **Other dips** marks all unnamed candidates and the rejected dips listed in the summary with small black crosses. Rejected dips omitted from the summary are not marked. The summary lists only the 10 highest-ranked unnamed candidates and reports how many it omitted.
+- **Other dips** marks all unnamed candidates and the rejected dips listed in the summary with small black crosses. The plot and summary both omit rejections beyond the [survey’s per-gate limit](../../../../lib/zcu_tools/analysis/dips.py). The summary lists only the 10 highest-ranked unnamed candidates and reports how many it omitted.
 - The summary reports the thresholds used, plus the first failed threshold and value for each listed rejected dip. It lists up to three dips per rejection category. For separation rejections, it also reports the frequency of the candidate that took precedence.
 - The summary's `edges` marks scan edges that may still contain dips. Extend the window on that side to check for a dip outside the range.
 
