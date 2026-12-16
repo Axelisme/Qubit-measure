@@ -30,6 +30,6 @@ Designer 代裁、使用者 2026-11-23 追認：在離線遷移固定 `mist/gain
 
 ### 等價證據的範圍
 
-基線 `61f76a1f2` 已含 coherence、未改 MIST，和候選 `cd3ed7ab1` 對照；另以 `d79113199` 核對原宣告。兩 profile 各九次真 CLI 都成功結束，合成輸入有未標記單 log、較窄 dtype、有 marker 正例及五種負例。比對 Native 值、dtype、軸、單位、cfg、metadata、拒絕原因及原檔 hash。
+基線 `61f76a1f2` 已含 coherence、未改 MIST，和候選 `cd3ed7ab1` 對照；另以 `d79113199` 核對原宣告。兩 profile 各九次真 CLI 都成功結束，合成輸入有未標記單 log、較窄 dtype、有 marker 正例及五個負例。比對 Native 值、dtype、軸、單位、cfg、metadata、拒絕原因及原檔 hash。
 
 基線只轉 parameters 時，候選能補轉並驗 Native。基線已發布但未清理時，續跑保留 assignment 與檔案指紋，也能 typed Load 舊目的。已清理的案例只驗 guard：回原報告，不重驗 parser 或 Native、不改檔。合成工件未入庫；這不是實際歷史檔採用 marker 的證據，不涵蓋故障注入、真實遷移或其他歷史身分。
