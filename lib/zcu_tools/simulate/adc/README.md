@@ -1,576 +1,120 @@
-# ADC probability and readout contracts
+**讀者：** framework-dev、agent。準備 ADC 模型與事件、選擇 IQ 輸出，並診斷求解與快取的拒收條件。
 
-**讀者：** framework-dev、agent。ADC 機率、讀出訊號與 interval moment 契約。
+# ADC 讀出數值
 
-[ADR-0071](../../../../docs/adr/0071-coherence-units.md) defines frequency and decay-rate units.
-[ADR-0072](../../../../docs/adr/0072-module-boundaries.md) places ADC numerics in `simulate`, outside model environment assembly.
-[ADR-0094’s raw ownership and plan lifetime](../../../../docs/adr/0094-simulation-readout.md#integrated-raw) explains what the ADC owns and how acquisition borrows its plans.
+ADC 從固定 DC 模型、脈衝、樣點與已排序的古典布居產生 IQ。跨模組的[訊號與重現](../../../../docs/adr/0094-simulation-readout.md#固定訊號契約與重現)、[配窗](../../../../docs/adr/0094-simulation-readout.md#adc-plan)、[投影鏈](../../../../docs/adr/0094-simulation-readout.md#projective-chain)和 [raw 所有權](../../../../docs/adr/0094-simulation-readout.md#integrated-raw)由 ADR-0094 界定。單位與依賴方向見 [ADR-0071](../../../../docs/adr/0071-coherence-units.md#共用單位契約)及 [ADR-0072](../../../../docs/adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)。匯入 ADC 會在建立 dispatcher 前啟用[共用 Numba 快取](../README.md#numba-machine-code-cache)，該節說明跨啟動重用的條件及儲存失敗。
 
-See the [simulator optimization index](../../../../docs/simulator-attempts/INDEX.md) for attempts and historical measurements.
+[Joint-Fock prototype](../evolution/README.md#joint-fock-prototype)是獨立的 opt-in 診斷，不接 ADC 或量產取數。早期兩態／四態的[對照輸入、統計 gate 與 RK4 限制](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulate/adc/README.md#joint-fock-validation-limits)不是現行 readout 的誤差界。
 
-Importing `simulate.adc` initializes the shared simulator Numba cache policy
-before creating dispatchers, even if evolution has not been imported. ADC and
-evolution share one successful bootstrap per process. Basic coordinate
-conversions at the `simulate` root do not initialize it. See the
-[cache contract](../README.md#numba-machine-code-cache) for source/version
-isolation, fail-fast storage and process-global effects. Raw-path dispatchers
-use this disk cache to load machine code for matching signatures on a later
-launch. It does not store raw shots or noise.
+| 需要什麼 | 入口 |
+| --- | --- |
+| 按起始態分開的無雜訊均值 | [`ConditionalReadout.responses(batch)`](response.py)；單格點組的 ODE 參考入口是 `response(pulses, grid)`。 |
+| 不配置逐發陣列的讀出統計 | [`PreparedStatistics`／`round_statistics`](readout_batch.py)；見[條件均值如何生成統計](#integrated-chain-statistics)。 |
+| 保留跨讀出配對的逐發積分 IQ | [`PreparedRawShots`／`ADCRawShots`](raw.py)；見 [raw 的材料化、Stop 與 memo](#integrated-raw-shots)。 |
+| 保留每個 ADC 樣點 | [`sample_traces`](sampling.py)；見[逐發 trace](#raw-sampling)。 |
+| 不含 receiver 的腔場或二階 moments | [`cavity_fields`／`cavity_field_average`](cavity.py)；見[腔場 span](#cavity-span)。 |
 
-<a id="readout-model"></a>
+## Readout model
 
-`ReadoutModel` supports 1 or 2 cavities on a shared transmission line.
-`cavity_count` comes from the frequency array's second axis. Other counts raise
-`ValueError` at model construction. Frequencies have shape `(state,cavity)`;
-internal/external decay rates and scattering phases have shape `(cavity,)`.
-The two-cavity default `mismatch_phase_rad=zeros(2)` is unchanged. One-cavity
-callers must supply a one-element phase array, including `np.zeros(1)` for zero
-mismatch. Receiver I/Q offset and noise covariance remain `(2,)` and `(2,2)`.
-The scalar path propagator is exact; two-cavity paths retain the existing 2x2
-closed form. Constant, sampled and opaque drives share these model dimensions.
+[`ReadoutModel`](model.py) 支援同一條雙埠傳輸線上的一或兩個腔。`frequencies_ghz` 是 `(state,cavity)` 絕對頻率，κ 內／外損耗及 `mismatch_phase_rad` 是 `(cavity,)`；單腔須明傳一個相位值，即使為零。`rates_per_ns[target,source]` 是零對角的方向率，單位 ns⁻¹。`state_labels` 定義上述態軸；例如 [FTF 模型](../../simulators/ftf/physics/README.md#readout-and-floquet-paths)用 retained DC 能階。共線輻射阻尼和散射的方程在 `ReadoutModel`；mismatch 只改該腔散射的相位，不改共享阻尼或方向率；不是全線 impedance 模型或全域訊號旋轉。不能用布居平均頻率取代逐態場。
 
-`ReadoutModel.rates_per_ns` follows the model's state-label order, with
-`[target, source]` entries in 1/ns. In raw and trace sampling,
-`_build_event_plans` creates an observer for an ADC/content pair only when the
-event has both incident pulses and observation grids for that pair. A
-receiver-only window does not create an observer. For each content group in an
-event, sampling builds one shared `JumpPaths` to draw continuous-time Markov
-chain (CTMC) jumps from these rates if the group has at least one observer. A
-group with no observer skips this step. Between-event
-[projection transition probabilities](#projection-chain-sampling) are separate
-from these within-event jumps.
+[`ReadoutPulse` 與 `SampleGrid`](request.py) 使用 ns、GHz、radian。環境在整數域組好 ADC 格點，用 [`TimeBase.ns`](../boundary.py) 換成 ns；交給 ADC 後不重取整。讀出脈衝的 start/end ticks 各自轉 ns，不用已換算的浮點 start 加 duration 重組 end。配窗與參考時軸見 [ADR-0094〈ADC plan〉](../../../../docs/adr/0094-simulation-readout.md#adc-plan)及 [ADR-0084〈時間契約〉](../../../../docs/adr/0084-simulation-integer-time-base.md#時間契約)。最早 pulse 開始（無 pulse 時為 0）是布居原點，場從真空起步。更早的樣點沒有物理場、不推進布居，但仍有 offset 與 noise。
 
-FTF's
-[`readout_model`](../../simulators/ftf/physics/README.md#readout-and-floquet-paths)
-supplies the rates in retained DC energy-state order.
+[`Receiver`](model.py) 的 delay 是有限非負 ns。用 [`adc_to_device_time_ns`](_time.py) 轉成發射時間 `t−τ`，可以為負；格點原始 ADC 時間 `t` 不改。解調相位以絕對 shot time zero 為原點，頻差取 `f_demod−f_ref`。恢復延遲的旋轉座標因子後，再共軛成 microwave I+iQ，讓絕對 carrier 遇到延遲時得到 `exp(−2πi*f_abs*τ)`，只計一次 τ。Receiver 之後乘上 gain、套用相位旋轉，再加 `(2,)` offset。`(2,2)` 的 I/Q covariance 可以為零或奇異的半正定矩陣；它不隨 receiver gain、phase 或共軛而變。
 
-`cavity_fields` returns complex `(time,state,cavity)` fields in fixed joint-state
-order, without population mixing or receiver calibration. Its optional complex `(cavity,)`
-`initial_field` supplies the same field to every state at `initial_time_ns`.
-`cavity_field_average` accepts the same pair of inputs. Both use sqrt(photons)
-in the model's rotating reference at that absolute emitted time. The initial
-field defaults to zero and the initial time to 0 ns. Omitting both equals
-explicit vacuum at t=0, including mid-pulse queries. Propagation uses only later
-pulse history without restarting pulse-local phase or envelope coordinates.
-Queries before the initial time fail with both times in the error. `cavity_field_average`
-returns `CavityFieldAverage`: photon occupations and same-time field products
-averaged over an emitted-time interval, including coherent carriers and full
-ringdown. Flat inputs use analytic constant-line propagation and quadratic
-integrals. Small flat blocks [share the short-step product integral](../../../../docs/simulator-attempts/2026-11-24-adc-cavity-product-integrals.md)
-across states and keep augmented exponentials as a fallback.
-Shaped inputs retain the field ODE and converged quadrature, split at
-pulse boundaries, envelope corners and the decay timescale. ADC owns these
-field integrals; consumers project them into their own Stark or dephasing models.
-See the [FTF cavity span handoff](../../simulators/ftf/environment/README.md#cavity-drives)
-for how FTF supplies `initial_field` and `initial_time_ns` at span boundaries.
+### 固定接收背景
 
-<a id="cavity-span"></a>
-
-`CavityAverageCache.average` reuses flat second moments. `CavityAverageCache.span`
-returns both second moments and final fields for all states in the original model
-reference. It shares flat propagation when the initial time equals the span
-start and both solvers use the same time boundaries. A two-cavity flat span
-with at most one active tone per subinterval integrates well-conditioned modes
-in closed form, including inherited fields, gaps and ringdown. Overlapping
-tones or numerically unsuitable modes retain the general flat integrator.
-The exact key keeps model content, initial field bits, and pulse order, timing,
-carrier, phase and breakpoints. The key preserves numeric types and exact
-values, including array element bits. Pulse amplitudes starting at or after
-the span end do not distinguish span keys. Shaped/callable pulses, an empty pulse tuple, earlier
-history and inputs with unproven equivalence use separate solvers without
-admission. The field solver must accept the endpoints as float64 query times;
-rounding that makes them coincide raises `ValueError`.
-
-FTF projective continuation and non-projective (MIST) evolution both call
-`span` for cavity drives. `average` and `span` share one byte budget, 64 MiB by
-default. Results are writable copies independent of resident arrays. Full
-capacity declines new entries without eviction. Callers serialize access and
-clear the owner at the end of its lifetime. `cavity_field_average` and
-`cavity_fields` remain uncached.
-
-ADC consumes explicitly ordered classical populations, not densities. The
-probability tolerance is `POPULATION_TOLERANCE = 1e-6`. This is 1000 times below
-the segment population budget of 1e-3 and gives about 38 times margin above the
-measured shaped-kernel trace drift of 2.62e-8.
-
-Environment authors explicitly call `normalize_populations` after converting
-densities into readout-basis populations. This is the only probability repair
-operation. It checks finite values, a nonempty state axis, row sums in the closed
-float64 interval [1-1e-6, 1+1e-6]. It then clips every negative entry to zero
-and divides each row by its sum, returning an owned array without changing its
-input. There is no lower bound on negative entries. It never clips upper values
-or accepts row sums outside tolerance. Invalid shapes raise `ValueError`.
-Row validation raises `PopulationValidationError`, a `ValueError` subclass whose `rejected_rows: int`
-counts rows failing the first reported rule. It returns no partial results.
-Callers can retain this count without parsing error text.
-
-`PopulationInput`, `ProjectionReadout` and `ProjectionChain` validate the same
-probability trace interval and require nonnegative entries. `round_statistics`,
-`PreparedStatistics`, `PreparedRawShots` and `sample_traces` take either
-`ProjectionReadout` or `ProjectionChain` as their first argument.
-They expect explicitly normalized distributions and do not normalize or clip them. Their tolerance accommodates
-numeric residuals; it does not replace explicit preparation. State ordering must
-match the readout model and conditional responses. No basis inference occurs in
-ADC. Evolution retains its raw densities and reports trace drift separately.
-
-`ConditionalReadout.response` and `responses` return microwave I+iQ. They
-conjugate the demodulated physical field before receiver gain, phase, offset and
-noise. Receiver calibration does not conjugate or rotate the added noise's I/Q
-covariance. Constant and shaped pulses use the same convention.
-
-A `SampleGrid` carries an explicit demodulation frequency `f_demod`. Its
-oscillator uses the signed detuning `f_demod − f_ref`, multiplied by absolute
-shot time. The demodulation phase is specified at shot time zero. Multi-tone
-models share `f_ref` across tones; each grid uses its own `f_demod`.
-
-`Receiver.background(f)` supplies a fixed complex transmission background at
-each incident carrier's absolute frequency `f` in GHz:
+`Receiver.background(f)` 取各 incident carrier 的**絕對 GHz**，不是解調或旋轉參考頻率。每個 carrier 的 microwave I+iQ 乘自己的背景再疊加，之後只加一次 offset 與 noise；不改腔內場、Stark shift 或 noise PSD。基本式為：
 
 ```text
-B(f) = 10**(slope_db_per_ghz * (f - pivot_ghz) / 20)
-       * (1 + ripple_depth * exp(i * (2*pi*f/ripple_period_ghz + ripple_phase_rad)))
+10**(slope_db_per_ghz * (f - pivot_ghz) / 20)
+  * (1 + ripple_depth * exp(i * (2*pi*f/ripple_period_ghz + ripple_phase_rad)))
 ```
 
-The ADC multiplies each carrier's microwave I+iQ line response by `B(f)` before
-receiver gain and phase, then adds offset and noise once after superposition.
-It never evaluates the background at the ADC demodulation or rotating-reference
-frequency. The slope factor is unity at `pivot_ghz`; the complete background
-need not be unity there when ripple is nonzero. Zero depth and slope give unity
-at every frequency. Depth is in `[0,1)`, period is positive, and all five
-parameters must be finite. Optional extensions multiply this legacy background:
+斜率項在 `pivot_ghz` 為 1，完整背景不一定為 1。零 depth、零 slope 且無下列延伸項時為平背景。基本欄位都須有限，`depth ∈ [0,1)`、period 為正。延伸項相乘，未給時不改基本式：
 
-- `extra_ripples` is a sequence of `BackgroundRipple(depth, period_mhz, phase_deg)`.
-  Each contributes `1 + depth*exp(i*(2*pi*f*1000/period_mhz + phase_deg*pi/180))`.
-  Depth must be finite in `[0,1)`, period finite and positive, and phase finite.
-- `roughness=BackgroundRoughness(amplitude, correlation_mhz, seed=0)` contributes
-  `1 + z(f)`. Amplitude is the finite nonnegative complex RMS `sqrt(E[abs(z)**2])`,
-  not the RMS of each quadrature or of `abs(B)`. Correlation is a finite positive
-  frequency separation in MHz where the ensemble correlation falls to `e^-1`.
-  The field approximates `exp(-(df/correlation_mhz)**2)` correlation with 512
-  Gaussian-distributed spectral modes and independent uniform phases.
-  Finite-band RMS and correlation fluctuate around these ensemble definitions.
-  A local PCG64 stream uses `SeedSequence(seed, spawn_key=(0x424743,))`.
-  The nonnegative integer `roughness.seed` fixes the line shape independently
-  of `numerics.seed`, acquire identities and receiver noise. Equal settings,
-  seed and absolute frequency return identical values regardless of scan order,
-  spacing or point count. Global RNG state is unchanged. Reproduction assumes
-  matching NumPy and numeric implementation versions.
-- `band_edges=BackgroundBandEdges(low=..., high=...)` accepts either or both
-  `BackgroundBandEdge(corner_ghz, rolloff_db_per_ghz)` values. Corners must be
-  finite, rolloffs finite and positive, and the low corner below the high corner.
-  Outside each corner the attenuation grows linearly in dB with frequency
-  distance. Inside the band it is zero. Amplitude is continuous at each corner;
-  its derivative may change there. Omitted sides do not attenuate.
+| 欄位 | 意義與單位 |
+| --- | --- |
+| `extra_ripples` | [`BackgroundRipple(depth, period_mhz, phase_deg)`](model.py) 的序列。每項用同一 `1+depth*exp(i*phase)` 形式；週期用 MHz、相位偏移用度。 |
+| `roughness` | [`BackgroundRoughness(amplitude, correlation_mhz, seed)`](model.py) 乘 `1+z(f)`。Amplitude 是 `sqrt(E[abs(z)**2])`，非單一 I 或 Q 的 RMS。Correlation 是 ensemble 相關落至 `e^-1` 的 MHz 間距，不保證單一有限頻帶的統計量。零 amplitude 關閉擾動。 |
+| `band_edges` | [`BackgroundBandEdges(low, high)`](model.py) 可只設一側；每側指定 `corner_ghz` 與正的 `rolloff_db_per_ghz`，雙側須 low < high。界內不衰減，界外 dB 與離界距離成正比。 |
 
-The extensions default to an empty tuple, `None` and `None`. Omitting them
-preserves the legacy result point for point. Zero roughness amplitude disables
-its perturbation. In YAML the same nested fields live under each receiver's
-`background`; `extra_ripples` uses a list of records with `depth`, `period_mhz`
-and optional `phase_deg`. FTF and single-fluxonium use the shared schema;
-six-fluxonium delegates each cavity to single-fluxonium. Format/version do not
-change. Their tracked `default.yaml` templates enable 68/44/308/52.6 MHz waves,
-2% complex RMS roughness, a -4 dB/GHz slope and a 3.7 GHz low corner. Existing
-untracked working copies do not change. Add these fields to your working YAML
-and restart the environment to see the new background.
+Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedSequence(seed, spawn_key=(0x424743,))` 建本地 PCG64。`roughness.seed` 固定線形，與 `numerics.seed`、acquire identity 和 receiver noise 無關。相同設定與絕對頻率不因掃描順序、間距或點數而變；重現仍要求相同 NumPy／數值實作。背景與 delay、mismatch 都進精確數值鍵。
 
-Raw paths, conditional traces and integrated sums
-share this convention, including shaped and simultaneous carriers. Linear
-propagation permits weighting private ADC carrier amplitudes by `conj(B(f))`
-before field superposition and final conjugation. This does not change physical
-`cavity_fields`, photon averages, Stark shifts or backaction. Both readout and
-flat cavity-average cache keys include the legacy parameters and every optional
-background record, including the fixed roughness seed.
+### 事件順序與輸出順序
 
-`Receiver.time_of_flight_ns` is one finite nonnegative total line delay, default
-zero. Call `adc_to_device_time_ns(t, time_of_flight_ns=receiver.time_of_flight_ns)`
-to convert ADC times in ns to device times t−τ. Use the result once, for emitted
-time, and keep the original grid times for demodulation. Negative device times
-are valid. The solver evaluates the physical output at that device time and restores
-the rotating frame's exp(+2πi*f_ref*τ) before demodulation at ADC time t. Conjugation then gives
-exp(−2πi*f_abs*τ) at the absolute carrier, without counting τ twice. Onset,
-ringup, ringdown and envelopes all arrive late; offset/noise do not. Pulse phase
-retains its documented rotating-coordinate convention.
+[`ReadoutEvent(pulses, grids)` 和 `ReadoutBatch`](readout_batch.py) 把同一物理事件的所有 incident carriers 和該 ADC 的觀察格點放在一起。`pulses=()` 的觀察窗只有 offset 和 noise；`grids=()` 保留事件但不產生讀出欄。即使各 ADC 都不觀察 terminal，terminal 布居仍進統計。每份 content 至少要有一個被觀察格點，各 content 的事件與逐事件 grid 數須一致。用 `content_index` 把 C-order flat points 映到去重後的 content；不同 receiver 可各自去重。跨 ADC 須同態序與方向率。
 
-`ReadoutModel.mismatch_phase_rad` is a finite array with one phase per cavity.
-Each element multiplies only that resonator's scattered field by exp(−i*phi)
-before conjugation, giving the hanger model's +phi sign in microwave IQ. The
-reciprocal shared-line generator and transition rates are unchanged. This is a
-scattering-phase model, not a full impedance network or a global signal rotation.
-
-`ReadoutEvent(pulses, grids)` groups coherent incident pulses and ADC windows
-that share one physical read event. `ReadoutBatch(model, events, content_index)`
-stores ordered events per distinct content. Every grid in an event observes the
-sum of its incident carriers through the same physical line. Receiver offset
-is applied once per sample, not once per tone. Responses concatenate grids in
-event order. `ReadoutEvent.pulses=()` keeps observed grids and emits receiver
-offset and noise only, without CTMC or cavity propagation. `ReadoutEvent.grids=()` keeps an event's position when that ADC
-does not observe it. It emits no read column. All ADCs and projection populations
-use the same event axis, while each ADC keeps its own observed trigger order.
-All ADCs may omit terminal observations. The terminal event still occupies the
-last position in the common axis and contributes its populations to integrated
-counts, but produces no terminal read column. Each ADC content still requires
-at least one observed grid across its events.
-`ReadoutBatch.output_order` optionally maps each output column to an event-major
-column, separately for every content. `content_index` selects each point's row.
-None means identity order. Explicit rows must be complete int64 permutations.
-`ConditionalSums` retains event-major sums, traces and `event_indices`, and carries
-the same output permutation. Integrated sampling uses each read's logical
-event to select conditional means in output-column order. Raw and decimated
-sampling reorder after the shared paths and receiver noise.
-This preserves chronological physics while restoring the original channel-local
-trigger emission order, even when it differs between points.
+`ConditionalSums` 保留 event-major 次序與每欄的 `event_indices`。若原 trigger emission order 不同，用 `ReadoutBatch.output_order` 指定逐 content 的完整 int64 permutation，從輸出欄索引回 event-major 欄。數值仍按事件順序求解，統計、raw、trace 在輸出時才套欄序。對同一 ADC 的第 `r` 個 read，各 content 須有相同的樣點數。Dense trace 與 integrated statistics 另要求該 ADC 的所有 `r` 都有相同的樣點數。資料契約見 [`ConditionalSums`／`ChannelReadout`](readout_batch.py)。
 
 ### Residual field between reads
 
-Every read starts from vacuum. `warn_residual_photons(batch, points=None)`
-checks consecutive physical reads at each point. It considers the positive-duration
-owner tones, which share the start of the first positive-duration pulse in
-each event. Earlier pulses included by ADC windows do not count toward that
-estimate. An event with owner tones counts even when it has no grids; a
-receiver-only event does not count. When the owner pulses do not overlap, ADC
-computes the previous read's terminal field for each fixed-state branch and
-lets it decay freely until the next owner starts. This includes shared-line
-coupling and does not accumulate fields from older reads.
+每個讀出事件從真空開始。用 [`warn_residual_photons(batch, points=None)`](_residual.py) 在準備階段估前次物理讀出到下一次的自由衰減，不含更早讀出的累積。它用和第一個正長度 pulse 同起點的 owner tones；較早 pulse 即使在 ADC 窗內也不納入。有發射而無觀測的 event 仍算；只有 receiver 的 event 不算。相鄰兩次的 owner 脈衝重疊時不作自由衰減估計。任一固定態分支在下次讀出起點達 `0.01` 總殘餘 photons 即報 `UserWarning`，列前次事件、點號與最大值。`points` 傳原 acquire 點號；不傳用 batch row 序號。
 
-If any branch has at least 0.01 total residual cavity photons at the next read
-start, the function emits a `UserWarning` naming the points, previous event and
-maximum photon count. Pass one acquire point number per batch row via `points`
-when those numbers differ from the zero-based batch rows. The threshold
-corresponds to about 0.01 rad of Stark phase when χ ≈ κ/2. Residual fields never
-affect simulated IQ or qubit evolution.
+平坦脈衝與 `PiecewiseLinearEnvelope` 有可算的末場。需要 opaque callback 的末場時，每 batch 只報一次無法估算，不呼叫 callback；最後一次物理讀出沒有下一次要估。環境在 noiseless preparation 結束前對物理線做一次診斷，例如 [FTF 在 PFB 篩選前的路徑](../../simulators/ftf/environment/README.md#readout-and-sampling)。診斷不物化 raw、不改 IQ 或演化；求解與取樣入口不自動跑它。`0.01` photons 在 χ ≈ κ/2 時約對應 `0.01` rad Stark phase，不是 IQ 誤差界。
 
-Flat and `PiecewiseLinearEnvelope` pulses have analytic terminal fields. If a
-boundary needs the terminal field of an arbitrary callback pulse, the function
-issues one unassessed-field warning per batch without evaluating the callback.
-A callback in the last physical read does not need an estimate. The simulator
-environments call this diagnostic once per preparation on the physical readout
-line, using acquire point numbers before returning results or a deferred raw
-source. It does not materialize raw shots. `ADC.responses`, `PreparedRawShots`
-and `sample_traces` do not run the diagnostic.
+## 條件均值與快路徑
 
-`ConditionalReadout` computes state-conditioned responses once
-per distinct content. Integrated flat (`envelope=None`), common-start mux
-contents sum each carrier's linear response through the same line. Different
-pulse end times retain their own ringdown. Each carrier first tries guarded
-direct discrete sums on uniform ADC grids. A rejected carrier uses the existing
-constant-field solution, including full block exponentials when the coupling
-guard rejects the projected solution. Guards are not relaxed and one rejection
-does not send other carriers to the ODE. Calibration includes receiver offset
-only once per sample after superposition. The workspace stays local to the
-`ConditionalReadout` instance, not shared globally or across receivers.
-Flat common-start trace/decimated contents also superpose vacuum-start carrier
-fields through the same `ConstantLine`. Homogeneous propagators and sampled
-scattering projections are shared across carriers, with the existing full block
-exponential fallback for ill-conditioned coupling. Calibration adds receiver
-offset once after field superposition. Different-start multi-pulse contents and opaque envelope callbacks retain the
-field ODE. `PiecewiseLinearEnvelope(knots_ns, values)` owns read-only copies of
-finite complex values and increasing pulse-local ns starting at zero. It linearly
-interpolates and holds the final value through pulse end. Its lossless content
-key allows independently constructed copies to reuse responses. Common-start
-contents containing these envelopes superpose carrier-frame affine-input
-solutions. An augmented exponential supplies population/moment propagators and
-constant/linear forcing convolutions, including singular/defective generators.
-The workspace retains only the current knot state, ADC outputs, and at most 128
-step blocks per carrier. Nonfinite blocks retain the ODE fallback. Flat carriers
-in mixed sampled/flat contents still use ConstantLine. Calibration occurs once
-after superposition. The public single-grid `response` remains an ODE reference.
+[`ConditionalReadout.responses`](response.py) 回 `(contents, reads, states, 2)` 無雜訊離散和，可另取 `(contents, reads, states, samples, 2)` traces。不乘 sample period、不抽布居或 noise。以一個 solver 服務同次 preparation，按完整模型、脈衝與格點鍵重用；opaque callback 按物件身分且須保持 deterministic。Integrated-only sums 與 field cache 分開；跨輪若需要重用，保留確定性的 `ConditionalSums`，不跨 preparation 留 solver 或 noisy IQ。
 
-Integrated flat single-carrier contents sharing exact start/end and per-read
-time coordinates use tiles of at most 64 carriers. Amplitude, carrier phase and
-demodulation may differ. Uniform-grid validation and population evolution are
-shared; separation, cancellation and residual guards remain per carrier. Rejected
-contents retain their scalar sum/field fallback. No content-by-sample dense
-moment tensor is constructed.
-Integrated single flat pulses also use the guarded direct discrete sums. The constant moment solution
-comes from `(M+iω)X−XQ=B`. In the eigenbases of M and Q, its coefficients are
-`Y_ab=(Um⁻¹ B Uq)_ab/(μ_a+iω−λ_b)`. Each demodulated exponential sums to
-`exp(z*a)*expm1(N*z*h)/expm1(z*h)`; the sampled-alias limit is `N*exp(z*a)`.
-The incident active segment, causal on-step and opposite off-step are summed
-separately. The off-step retains `exp(Q*T)` population transfer. Conjugation,
-receiver gain/phase/offset, delay and mismatch follow the field convention.
-There is no sample-period factor, noise draw or population normalization here.
+| 輸入 | 選路與拒收 |
+| --- | --- |
+| 單 flat pulse 或同起點的 flat mux | Integrated 逐 carrier 試守衛式離散和，拒收改走 constant-field 解；若 driven block 病態，保留 full block exponential，不把整組 mux 送 ODE。各 tone 保留自己的 off-step 與 ringdown。Trace 走場解。相同相對格點足夠多才共用 sampled scattering projections，否則以共用 Schur bases 逐步推進；這兩種場解不假設 rate matrix 可對角化。 |
+| 精確同 start/end 和各 read 樣點的單 flat contents | Integrated 以最多 64 carriers 的 tile 共用格點與布居傳播，振幅、相位和解調可不同。分離、抵消與殘差仍逐 carrier 審查，不建 dense content×sample moment tensor。 |
+| 同起點的 `PiecewiseLinearEnvelope` ＋ flat carriers | 分段線性項用 carrier-frame affine convolution，支援奇異／defective generator，只保留當前 knot 和有界 step cache（最多 128 blocks／carrier）。Flat 項仍用 constant line；affine block 非有限時用 ODE。Envelope 使用從零開始遞增的 pulse-local ns，複數值有限，末值沿用到 pulse end。 |
+| 不同起點的多 pulse、opaque callback 或單格 `response` | DOP853 moment ODE。`rtol`／`atol` 是正且有限的局部數值容差，不是物理收斂門檻。無效輸入／callback 拋 `ValueError`，求解失敗或不合法 moment／布居拋 `RuntimeError`。 |
 
-Both eigenbasis condition numbers must be below 1e4, reconstruction residuals
-below 1e-13 and spectral separation at least 1e-10. The original Sylvester
-cancellation and residual guards also apply. Uniformity compares sample
-coordinates to the endpoint-fitted lattice, within four coordinate ULPs plus
-eight float64 epsilons times the grid span. Unlike a fixed ns tolerance on
-adjacent differences, this accounts for quantization at large absolute starts.
-Single samples are uniform. Direct sums reuse the exact-content cache across
-contents and batches. Trace requests retain a separate field cache.
+[`IntegratedLine`](_integrated.py) 用 `Q` 表 population generator、`M` 表 homogeneous moment generator，常輸入解滿足 `(M+iω)X−XQ=B`。在 M、Q 的 eigenbases，係數為 `(Um⁻¹ B Uq)_ab/(μ_a+iω−λ_b)`。格點 `tⱼ=a+jh` 上各項用 `exp(z*a)*expm1(N*z*h)/expm1(z*h)`；sampled alias 極限是 `N*exp(z*a)`。分開加 active incident、causal on-step 和反號 off-step，off-step 保留 `exp(Q*T)`。這也是[不改成連續積分的理由](../../../../docs/discussions/2026-10-18-readout-discrete-sums.md)。
 
-Create `ConditionalReadout(model, rtol=..., atol=...)` for the current preparation
-and call `responses(batch)`. Its internal exact-content reuse stays within that
-solver's lifetime. Sources do not retain ADC solvers across preparations.
-Caller-owned complete preparations may retain deterministic conditional sums.
-No solver cache stores noisy IQ.
+兩個 eigenbasis 的 condition number 都須 `<1e4`、重建 residual `<1e-13`、譜分離 `≥1e-10`，且通過 Sylvester cancellation／residual guards。均勻性以 endpoint-fitted lattice 驗證，容差為最大絕對座標的四個 ULP 加八倍 float64 epsilon 乘 grid span；單樣點視為均勻。非均勻格點等拒收各自留在場路徑，不更動樣點、容差或演化布居。這些是離散和的放行條件，不是 IQ 的端到端誤差界。
 
-Unsupported direct sums fall back individually, including nonuniform grids
-and defective generators. Single-pulse trace requests retain their original
-field route. Opaque callbacks retain the ODE. Flat fields share frequency-independent Schur bases and sampled output
-projections when enough contents reuse the same relative grid to amortize their
-construction. These grids evaluate scattered fields directly without advancing
-a dense moment tensor at every sample. Other grids retain step propagation with
-shared Schur bases. Ringdown subtracts the delayed step response;
-ill-conditioned driven blocks retain the full matrix-exponential propagation.
-The field routes do not assume diagonalizable rate matrices. No route changes
-the evolution populations.
-Its lossless numeric cache key includes delay and every cavity's mismatch phase.
-`ADC.sample` and `sample_windows` draw continuous-time Markov paths
-using the directional rates. The initial population origin is the earliest
-incident pulse start, or zero with no pulses.
-The path continues through ringdown to the latest emitted sample, including gaps
-between windows. Jumps retain every resonator's field and reciprocal shared-line
-damping. Vacuum baselines support flat, piecewise-linear and opaque envelopes;
-no ODE is solved per shot. Delay, mismatch and receiver calibration follow the
-same conventions as conditional responses. Windows share one path per shot and
-add independent receiver noise. Zero rates retain deterministic conditional
-traces. Multiple incident carriers superpose their vacuum fields and retain
-one cavity memory on the same path. Integrated direct means retain conditional
-moments and nearest-even shot rounding variance. Acquisition averaging belongs to program.
+## Cavity span
+
+[`cavity_fields`／`cavity_field_average`](cavity.py) 用 emitted time，場是 model rotating reference 的 `sqrt(photons)`。`cavity_fields` 回 `(time,state,cavity)`，`cavity_field_average` 回期間 photon occupations 和同時刻的 field products，不作布居混合或 receiver 校正。預設真空、起始時間 0；指定 `initial_field` 時以同一 `(cavity,)` 場初始化所有態，從 `initial_time_ns` 向後推。早於起始時間的查詢拒絕，不重啟 pulse 的相位或 envelope 時鐘。Flat 用解析傳播和二階積分；小區塊有[共享積分與 augmented exponential fallback](../../../../docs/simulator-attempts/2026-11-24-adc-cavity-product-integrals.md)。Shaped 用 ODE 和收斂的 quadrature，跨 pulse boundary、envelope corner 和 decay timescale 分段。
+
+`CavityAverageCache.average` 重用 flat 二階 moments，`span` 另回所有態的末場。兩者共用預設 64 MiB 的容量；滿額不新增、不驅逐。呼叫端序列化存取並在 owner 壽命結束清除；回傳是獨立可寫陣列。`span` 只在起始時間等於 span start、兩個求解用同一組邊界、且鍵可精確表達時共用求解。兩腔每小段最多一 active tone 且 modes 條件良好時用解析 mode integrals；其他 flat span 用一般 coherent integrator。
+
+鍵保留模型、初場、pulse 順序、時序、carrier、phase、breakpoints 的型別與精確 bits。起點在 span end 之後或剛好相等的 pulse 振幅不區分 span keys。空 pulse tuple、早期歷史、shaped／opaque 或未證明等價的輸入不准入 span 快取。兩端須為有效 float64 查詢時間，若 rounding 使兩端重合則拋 `ValueError`。不需快取時直接呼叫場或平均 helper；[FTF 腔驅動](../../simulators/ftf/environment/README.md#cavity-drives)另說明怎麼交接末場。
 
 ## Projection readout and sampling
 
-`ProjectionReadout(weights, populations)` owns outcome weights with shape
-`(*point_dims, K)` and one `(*point_dims, K, states)` population array per event.
-It validates and copies these arrays without clipping or normalization.
-`ProjectionReadout.unprojected(populations)` explicitly constructs one outcome
-and one event. A single outcome consumes no extra outcome RNG draw. Its raw,
-trace and integrated outputs retain the previous single-event RNG order,
-including shared-event multi-grid and multi-ADC arrangements.
+先依[演化的目標基底交接](../README.md#evolution-and-explicit-populations)取得布居。只有 [`normalize_populations`](populations.py) 修復布居：有限值、非空 state axis、列和在閉區間 `[1−1e-6,1+1e-6]`，才將所有負值 clipping 為零並重新歸一。這一步沒有個別負值下界，不 clipping 上界或修正超出容差的列和，也不修改輸入。形狀錯拋 `ValueError`；列檢查失敗拋 `PopulationValidationError`，`rejected_rows` 記第一項失敗規則的列數。舊有的[trace drift 與容差對照](populations.py)不是額外准入規則。
 
-<a id="projection-chain-sampling"></a>
+演化仍回原始 density；[數值稽核](../evolution/README.md#routing-telemetry)另報 trace drift。之後交 [`PopulationInput`](request.py)、[`ProjectionReadout` 或 `ProjectionChain`](projection.py)。它們只接受非負且符合列和容差的機率，不修復資料。`ProjectionReadout` 是 `(*point_dims,K)` outcome weights 加每事件 `(*point_dims,K,S)` populations；無投影用 `ProjectionReadout.unprojected` 構造單事件、單 outcome，不多抽 outcome RNG。這個單事件路徑保留其 raw、trace 和統計的抽樣次序，含同事件的多格點／多 ADC。
 
-`ProjectionChain(initial, transitions)` represents rank-1 projective reads
-without enumerating outcome histories. `initial` has shape `(*point_dims, S)`.
-Each subsequent event supplies one `(*point_dims, S, S)` transition array,
-indexed `[previous_projection_state, next_projection_state]`. Construction
-copies arrays read-only and validates every row without clipping or normalization.
-An empty transition tuple represents one event.
-[FTF projective chain construction](../../simulators/ftf/environment/README.md#projective-chain-construction)
-builds these rows and applies the projection floor before handing them to ADC.
-FTF passes a `ProjectionChain` for projective acquires and uses the single-event
-`ProjectionReadout.unprojected` without projections. The general `ProjectionReadout`
-outcome-mixture input remains available to ADC callers, but FTF does not use it
-as a projective fallback. See [ADR-0094's Markov chain decision](../../../../docs/adr/0094-simulation-readout.md#projective-chain).
+### Projection chain sampling
 
-Raw and trace sampling each draw a chain per shot. Reads at the same shot
-index stay paired across events and ADCs. ADCs and grids that observe the same
-event share its CTMC path. The next projection depends on the previous
-projection state, not on the readout CTMC endpoint. Raw and trace paths are
-sampled separately from compact flow counts. No compact bin identifies a shot.
-Chain sampling uses its own draw order. Equal inputs and identities reproduce
-results within the same numeric/RNG version; no bitwise parity with enumerated
-histories is promised. The existing single-event `ProjectionReadout` RNG order
-stays unchanged.
+`ProjectionChain` 收首次 `(*point_dims,S)` 布居和後續各事件 `(*point_dims,S,S)` 的 `[previous_projection_state,next_projection_state]` 轉移表。無後續事件傳空 tuple。不展開所有 outcome histories，不套新 projection floor，也不拿 IQ 分類當態。以供應的轉移表（含 identity rows）逐事件抽投影態；事件內 CTMC 終態不影響下一列的選擇。[FTF 投影構造](../../simulators/ftf/environment/README.md#projective-chain-construction)說明環境怎麼產生轉移列。
 
-<a id="integrated-chain-statistics"></a>
+逐發 raw 和 trace 都保留同一 shot index 的跨事件／ADC 配對。事件內有入射場且有觀測的 ADC 共用該組 CTMC path，receiver noise 獨立；不觀測就不為該組抽事件內跳躍。跳躍保存腔場記憶，路徑經過 gaps 及最後一個 emitted sample。變更表示法應保留 joint IQ 分佈而非只有各 read 邊際。同一物理模型且無投影 floor 近似時，同一鏈的枚舉與逐發 chain 抽樣等分佈。此結論不涵蓋使用不同 floor 或跨事件保留腔場的 history model，也不承諾改表示法後同 seed 逐發一致。重現以相同 inputs、`SamplingIdentity` 和數值／RNG 版本為限；不碰全域 RNG。
 
-Integrated chain sampling draws first-event occupancy with a multinomial.
-For each next event and source state it draws multinomial destination flows,
-then sums the incoming flows to obtain that event's histogram. No shot array
-or outcome history is constructed. `cumulative_count_bins(histograms)` encodes
-these histograms on sorted cumulative-count boundaries. It returns
-`HistogramBins.counts` and a tuple of per-histogram category `indices`.
-All histograms use the same point shape and total per point. Each total must
-be in `[0, 2**63-1]`, inclusive; larger totals raise `ValueError` before boundary
-encoding. Counts and indices remain int64, without clipping or normalization.
-The shared width is `1+sum(S_e-1)`, independent of reps; duplicate boundaries
-remain zero-count bins. Each read uses its `event_indices` entry and
-content-specific column order to select means on these bins. An ADC that skips
-a herald emits no column for it and keeps the later event indices. The terminal
-event contributes to the bins even if no ADC emits a terminal column. The same
-encoder can combine independent cavity histograms with different category counts.
+### Integrated chain statistics
 
-For FTF projective reads, the bins are the shared `state_counts`, partitioning
-reps at each point. They encode each event's marginal histogram, not a joint
-distribution over herald history and terminal state. Each read's
-`conditional_sums` holds its noiseless per-shot mean for each bin. Summing
-`state_counts * conditional_sums` over bins gives the noiseless total for
-each I/Q component. The common flow draw preserves the correlations between
-these totals due to event occupancies. It does not yield the joint IQ
-distribution of paired reads, CTMC trajectory variance, or cross-read
-receiver-noise covariance. ADC adds Gaussian noise to each read total
-independently, including the nearest-even rounding variance term. See [FTF compact statistics](../../simulators/ftf/environment/README.md#compact-statistics)
-for the environment's output and the [Program statistics contract](../../program/v2/simulation/README.md#compact-timelines-and-statistics)
-for the acquisition handoff.
+把每 ADC 的 `ConditionalSums`、point 到 content 的 mapping 與 receiver 包成 [`ChannelReadout`](readout_batch.py)。`PreparedStatistics` 持有不變的準備資料，分解各 ADC covariance 一次；每次 `draw(seed=..., acquire_sequence=..., round_index=...)` 都驗證傳入的 identity，不留 counts 或 noisy IQ。一次性呼叫 `round_statistics` 走同一套驗證與抽樣；它的 docstring 列同一 seed 的統計及 raw stream suffix 和 Gaussian covariance。`ProjectionReadout` 在 C-order `(outcome, terminal state)` 上用 `weights[k]*final[k,s]` 抽共用 counts；較早讀出的 conditional means 對該 outcome 的布居取平均，不按 terminal state 改變。
 
-The environment supplies projection probabilities in the retained DC energy
-basis. ADC samples the supplied rows, including identity rows, without applying
-another floor or choosing projection times. It does not group states by IQ
-distinguishability. ADC transitions during a herald event affect that event's
-IQ only. They do not feed back into the populations supplied for later events.
+`ProjectionChain` 先抽第一個事件的 multinomial occupancy，後續對各來源態用該態 count 和轉移列抽流量，再加總各目的態。 [`cumulative_count_bins`](histograms.py) 以共同累積邊界編碼每事件的邊際 histogram，可合併不同 category 數。各 histogram 的 counts 須是非負 int64，點形狀與各點總數相同，總數須為 `[0,2**63−1]` 內的整數；超界拋 `ValueError`。輸出 int64 counts／indices，寬度 `1+sum(S_e−1)` 與 reps 無關；重複邊界保留為零 count bins。
+
+用讀出欄的 `event_indices` 與欄序選 bins 上的 `conditional_sums`。對每個 I/Q 分量，將 `state_counts * conditional_sums` 沿 bin 求和得無雜訊總值。共同 flow 保留由 occupancy 造成的 totals 關聯，但 bins 不是逐發 joint IQ，沒有 CTMC 軌跡方差或跨讀 noise covariance。各讀出獨立加 Gaussian noise，含 nearest-even shot rounding 的 variance term。取數規格與交付形狀見 [Program 的 round statistics 契約](../../program/v2/simulation/README.md#compact-timelines-and-statistics)。
 
 ## Integrated raw shots
 
-`PreparedRawShots(readout, batches, reps=...)` owns noiseless probabilities
-and per-channel ReadoutBatch inputs. `bind(identity)` returns an `ADCRawShots`
-source without doing shot work. Materialization draws full CTMC paths, one per
-logical event. Within an event all carriers, ADCs and grids
-share the path. Different events draw independent paths after selecting one
-outcome shared by the whole shot, or following the chain's projection states.
-Each receiver adds independent noise.
+[`PreparedRawShots(readout, batches, reps=...)`](raw.py) 保留各 ADC 的實體 `ReadoutBatch` 與 noiseless probabilities；`bind(identity)` 不抽樣、不做 solver 工作。`ADCRawShots.materialize(reps, avg_level)` 用 private PCG64 從同一身份重啟，每次回獨立的 `dict[channel, int64 array]`，shape `(*loop_dims, reads, 2)`。`avg_level` 指 reps 軸在 C-order 點維度中的插入處，`reps` 必須等於準備值。`simulate.rounding` 處理 nearest-even int64 和軸布局；raw 不對齊另抽的平均值。無效參數、布局、非有限 receiver output 或整數溢位拋 `ValueError`；baseline 求解失敗拋 `RuntimeError`。
 
-For integrated `ProjectionChain` shots with one ADC, one flat tone per event
-and one or two nondegenerate cavity modes, ADC gathers precomputed vacuum sums
-for shots without jumps. Jumped shots use exact discrete sums at the original
-sample times. The active batch memo owns the deterministic read tables and
-retires them with the event plans. Each event draws projection states, then
-draws CTMC waves in sorted content order. Each wave draws all waiting times
-before drawing any destinations. Receiver noise follows the last event.
-The fast path preserves seeded integer IQ.
+`materialize_cancellable(..., cancel=...)` 只在此次借查詢：入口、各事件、各共享 ADC content 的點組後及交付前檢查；遇 Stop 拋 `simulate.boundary.Cancelled`，不回部分結果。未觀察到 Stop 時與無查詢的呼叫同 RNG、同結果。哪些 acquire 需要 raw、哪些 getter 才延遲物化，見 [Program raw materialization](../../program/v2/simulation/README.md#raw-materialization)。
 
-Traces, `ProjectionReadout`, multiple ADCs or tones, shaped pulses, unobserved
-or receiver-only events, and numerically unsafe sums or waiting scales use
-the general observer. The prefix guard bounds backwards propagation over each
-read's sample window using the modal decay rates and basis condition. A jump
-before the first sample needs only forward propagation to that reference.
-The general observer also resolves rounding when a jumped sum is too close
-to a half-integer after noise, without redrawing paths or noise. In the general observer, uniform samples use binary geometric sums;
-irregular samples keep their original coordinates. When a jump wave saves
-enough work, ADC sums cavity memory with projected propagator prefixes.
+要重用 deterministic raw plan，用 `RawPlanOwner.bind(prepared, identity)`。Owner 以 prepared **物件身分**只保留當批 memo。換批（即使 A→B→A）先退役舊 generation；明示 `retire()` 清除當批，下一次 bind 才建新的。Chain 的 CDF 在同一 active generation 每事件並行最多算一次。已交付來源保留原輸入，退役後可重算但不回填任一 memo。直接 bind 與 trace 不用 owner。[ADR-0094〈Integrated raw〉](../../../../docs/adr/0094-simulation-readout.md#integrated-raw)說明環境退役責任。
 
-Flat baselines use singular-safe phi1 propagation. With more than two states,
-flat-only raw materialization [evaluates only the source and destination](../../../../docs/simulator-attempts/2026-11-24-adc-flat-jump-baselines.md)
-at each jump. Sample-grid baselines and trace requests still solve all states.
-Shaped and opaque envelopes retain the existing DOP853 vacuum-baseline tolerances.
-There is no ODE per shot, jump-time LUT, path-count conditioning or tail cutoff.
-Windows within one event share its path through ringdown and gaps. Offset is
-added once per sample.
-All ADC models must declare identical state labels and directional rates.
-Different receivers may deduplicate contents differently; point mappings select
-physical inputs independently without changing the common path.
+同批、同模型、detuning bits 相同可共用 driven solve。一個 waveform 的 incident／detuning bits 相同時，two-mode vacuum table 可共用關閉前完全相等的 float64 pulse age，限 4 MiB；不合併鄰近時刻，ringdown 或不匹配照原求解，解調仍用原絕對時間。Cache 不存 RNG、跳躍、雜訊、IQ 或 Stop query；重用不改 seeded 輸出。
 
-An acquire that reuses a prepared batch calls
-`RawPlanOwner.bind(prepared, identity)` instead of `prepared.bind(identity)`.
-ADC compares prepared objects by identity and retains plans for only the current
-batch. It builds each logical event's plan on demand during raw materialization.
-Within the active batch, contents and events with the same model and
-bit-identical detuning can share the driven solve. For one waveform with matching
-incident and detuning bits, two-mode vacuum tables also reuse field calculations
-at exactly equal float64 pulse ages before pulse turn-off. The age table holds
-at most 4 MiB of numeric data and retires with the batch. Each read still applies
-its oscillator at the original absolute times. Ringdown and unmatched inputs
-use the original field calculation. The age table does not merge nearby times.
-Neither cache shares entries across batches. See [ADR-0094's raw plan lifetime](../../../../docs/adr/0094-simulation-readout.md#integrated-raw).
+| Raw 路徑 | 適用條件與 fallback |
+| --- | --- |
+| 專用 flat chain | Integrated `ProjectionChain`、一 ADC、每事件一個 flat tone、觀測格點存在、waiting scales 可安全預算，且一／兩個非退化 cavity modes 通過求和 guards。無跳躍取 vacuum sums；有跳躍在原始樣點做精確離散和。每事件先抽 projection states，再按 content 順序抽 CTMC waves，各 wave 先抽等待時間再抽目的態；最後才加 receiver noise。 |
+| 一般 observer | Trace、outcome mixture、多 ADC／tone、shaped、未觀察、receiver-only 或專用路徑數值不安全時使用。均勻格點用 binary geometric sums，非均勻保留原座標。跳躍 wave 夠大才用 projected prefixes；guard 以衰減率與 basis condition 限制向後傳播，首樣點前的跳只需向前傳播。加噪後太接近 half-integer 時重新求和，不重抽路徑或 noise。 |
 
-For a projection chain, concurrent calls compute the CDF at most once per event
-in the same active generation. Rebinding A after B starts a new generation,
-even for the same prepared object.
-[FTF](../../simulators/ftf/environment/README.md#preparation-reuse) and
-[standalone single-fluxonium](../../simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)
-retire the plans when the batch changes or the acquire ends, without moving
-plans into the source preparation cache.
-After retirement, previously delivered sources recompute their plans without
-filling either the old or the current memo. Direct `bind(identity)` and decimated
-traces do not use an owner.
-
-The source retains its inputs independently of later rounds and preparation
-eviction. Every call restarts its private PCG64 stream and returns fresh int64
-arrays, keyed by ADC channel with shape `(*loop_dims, reads, 2)`. It does not cache
-noisy results or adjust shots to independently drawn mean totals. Invalid reps,
-layout, shapes or states raise ValueError, as do unsafe integer sums. Solver
-failures raise RuntimeError. `simulate.rounding` owns shared numeric int64
-conversion and shot-axis layout. Numeric sources do not import program.
-
-`materialize(reps, avg_level)` remains available without a Stop query.
-`materialize_cancellable(reps, avg_level, cancel=...)` borrows a read-only query
-for the current call. It checks at entry, at each logical event, after each
-point group with shared ADC contents, and before returning. If it observes Stop,
-it raises `simulate.boundary.Cancelled` without returning partial arrays.
-The source does not retain the query. When Stop is not observed, both methods
-use the same RNG stream and batch order and return identical shots.
-
-`sample_traces(readout, batches, reps=..., identity=..., rtol=..., atol=...)`
-requires physical `ReadoutBatch` inputs keyed by ADC channel in declaration order.
-It returns `RoundSignals` with owned float64 arrays shaped
-`(prod(point_dims)*reps, reads, samples, 2)`, in point-major C order then shot order.
-Each ADC requires equal sample counts across reads and contents. The complete
-`SamplingIdentity` seeds PCG64 without an extra suffix. FTF supplies
-`(acquire_sequence, round_index, 0)` as its stream. Windows of one event share
-the full CTMC path, including times not observed by any window. Delay, mismatch and demodulation
-remain per receiver/grid; noise is independent per ADC/read/sample/shot. There
-is no integrated rounding term. Invalid probabilities, states, rates, layouts,
-counts or tolerances raise `ValueError`; baseline/field failures raise
-`RuntimeError`. There is no conditional-only trace sampler or fallback.
-
-`PreparedStatistics(readout, channels, reps=...)` validates and owns immutable
-integrated sampling inputs. For `ProjectionReadout` it draws counts on the C-order flattened
-`(outcome, terminal state)` axis with probabilities `weights[k] * final[k, s]`.
-Earlier-event conditional sums average that event's populations for each outcome,
-then repeat across terminal states. Terminal-event conditional sums depend on
-the terminal state and repeat across outcomes. Every ADC/read uses the same
-joint counts over `(outcome, terminal state)`. Preparation expands conditional
-means and factors each ADC's noise covariance once.
-`draw(seed=..., acquire_sequence=..., round_index=...)`
-validates a fresh identity and uses the same count/noise algorithm as
-`round_statistics`. `ProjectionChain` uses flow counts and the cumulative-boundary
-encoding described above. The preparation retains no noisy results or identities.
-The public `round_statistics` still validates arbitrary inputs by building a plan
-for that call. FTF retains plans with noiseless preparations; no RNG draws or
-deferred raw materialization move into preparation.
+[`_integrated_paths`](_integrated_paths.py) 的 cavity 傳播用精確 scalar 或 2×2 exponential；flat vacuum baseline 用 singular-safe phi1；超過兩態且只做 flat integrated raw 時，可[按跳躍只評估來源及目的態](../../../../docs/simulator-attempts/2026-11-24-adc-flat-jump-baselines.md)。Trace 與 sample-grid baseline 仍求所有態，shaped／opaque 的 vacuum baseline 保留 DOP853 容差。不做逐發 ODE、jump-time LUT、path-count conditioning 或截尾。
 
 ### Raw sampling
 
-A change in representation alone must preserve the joint distribution of raw
-I/Q across reads and ADCs at the same shot index, not just the distribution of
-each read by itself. With the same physical model and inputs and no projection
-floor approximation, sampling a `ProjectionChain` and sampling the enumeration
-of those same paths are equal in distribution. This does not establish parity
-with an FTF history model that retains cavity memory or uses a different floor.
-The [chain's RNG boundary](#projection-chain-sampling) does not promise bitwise
-parity for the same seed across representations. See ADR-0078 for
-[raw ownership](../../../../docs/adr/0094-simulation-readout.md#integrated-raw)
-and the [Markov representation](../../../../docs/adr/0094-simulation-readout.md#projective-chain).
+[`sample_traces`](sampling.py) 接按宣告順序的 `batches[channel]`、`readout`、`reps`、完整 `SamplingIdentity` 與正有限 solver 容差。PCG64 不在 stream 後加 suffix；trace 和 raw 不借 compact flow 的抽樣。回 `RoundSignals`，每 ADC 是擁有的 float64 `(prod(point_dims)*reps, reads, samples, 2)`，點為 C-order、再依 shot 排序。Receiver noise 每 ADC／read／sample／shot 獨立，無 integrated rounding term。機率、率、形狀或容差無效拋 `ValueError`；baseline／field 失敗拋 `RuntimeError`，不退回只有條件均值的 trace。
 
-On the simulated ADC path, these callers use raw rather than compact counts:
-
-- Shot reducers use `acquire_summed`, including through `run_acquire_summed`.
-  In `twotone/ro_optimize`, this includes `auto` and the
-  `freq`, `freq_gain`, and `length` scans. In `jpa`, `auto_optimize`, `flux`,
-  `freq`, and `power` use raw for SNR. `Classify` axes passed to `shot_sums`, as
-  in `two_qubit/joint_readout` and heralded `conditional_phase`, classify the
-  reducer's per-shot IQ.
-- In `SimulationAcquireMixin`, a registered shot mask (including `HeraldReset`)
-  or a native QICK `threshold` requires raw during an otherwise averaged
-  acquire. Direct `SimulationSoc.start_readout` also requires raw for `poll_data`.
-- `get_raw` and `get_shot_result` request the last completed round's raw.
-  `run_acquire_shots` reaches it through `get_shot_result`; mux single-shot g/e
-  reaches `get_raw` through `collect_raw_iq`. These getters only materialize
-  the retained round if its raw is not already available.
-
-See [Program's raw materialization contract](../../program/v2/simulation/README.md#raw-materialization)
-for when a round requires raw and when getters materialize it later.
-
-To locate the callers, use:
-
-```bash
-git grep -nE '\b(run_acquire_summed|acquire_summed|Classify|HeraldReset|register_shot_mask_source|SimulationAcquireMixin|start_readout|run_acquire_shots|get_shot_result|collect_raw_iq|get_raw)\b' -- '*.py' ':!tests/**'
-```
-
-## Joint-Fock validation limits
-
-The independent [evolution joint-Fock prototype](../evolution/README.md#joint-fock-prototype)
-requires an explicit request. It does not feed ADC or change Engine's flat or
-shaped routes. The conservative two-state path uses analytic one-jump prefill,
-a sampled-pointer cutoff with one extra excitation, and fixed CSR RK4 steps
-no larger than 1 ns. Its selected population and qubit-line-centre comparisons
-agree with the saved reference within their local statistical gates.
-Those gates do not bound errors at other coordinates. Fitted cavity-centre
-differences remain diagnostics, not acceptance criteria or accuracy bounds.
-
-An explicit `JointFockDiagnostic` selects numeric physical-vacuum, finite-pi,
-prefill and probe preparation with two or four retained levels. Its
-caller-selected `step_ns` can permit local diagnostics where the default 1-ns
-step produces nonfinite densities. Local two-level step convergence does not
-validate a full map, and the four-level sample has no separate step-halving
-study. Comparisons with the analytic path change both preparation and cutoff
-selection, so they do not isolate dynamic-level truncation error.
-
-The sampled coherent cutoff rule is not a complete-density error bound.
-A generator norm times the step only bounds scaled eigenvalue magnitudes;
-it is not an RK4 amplification factor or a stability or accuracy proof.
-Fixed RK4 does not guarantee positivity for arbitrary inputs. The prototype
-preserves finite population and density defects without clipping or repair.
-Nonfinite evolution fails without an automatic step reduction, retry or
-solver substitution. It remains opt-in, not a production acquisition backend.
+單 ADC 用 [`ADC.sample` 或 `sample_windows`](sampling.py) 取一次實現的 float64 traces 和其離散和。所有窗共享一發的選態與 CTMC path；零方向率時各起始態的條件 traces 不經跳躍。需要多 ADC pairing 時用 `sample_traces`，不要分別抽各 ADC。
