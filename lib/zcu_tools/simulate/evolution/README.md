@@ -1088,10 +1088,10 @@ apply common-bath coherence transfer on fixed-flux rows and flux ramps.
 The independent reference solver also applies transfer. Unmigrated paths retain
 their element-wise approximation. Grouping does not change the domains in this table.
 
-For shaped rows with `period_table` as the first allowed fallback and an exact
-table key shared across timelines, dispatch resolves the `shaped_sambe` guard
-before scheduling. After a refusal the scheduler can build one fallback table
-for those timelines. Dispatch batches local Sambe keys that share the same
+In default dispatch, if `period_table` is the first fallback after `shaped_sambe`
+and its table key is shared across timelines, dispatch resolves the `shaped_sambe`
+guard before scheduling. After a refusal the scheduler can build one fallback
+table for those timelines. Dispatch batches local Sambe keys that share the same
 spectral work in that timeline. If a key joins the batch only for spectral reuse
 and Sambe refuses it, its worker still handles the fallback. Other local Sambe
 keys stay deferred. This does not change guard thresholds or candidate order.

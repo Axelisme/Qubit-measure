@@ -460,7 +460,7 @@ FTF 無驅動時，若浴無法分辨 Q1 在 g 或 e，Q2 熱翻轉可把 Q1 相
 
 **邊界。** 單一 owner 是演化及 ADC 共用數值的長期規則。ADC memo 不留在 Engine、global 或長駐 source。FTF 逐節點建 Stark／dephasing shift。同一節點的演化可把場傳給下一個 span；遇到 projective read 時，下一個節點從真空開始。非 projective composition 不受這項重設影響。Shaped/callable 輸入與主分支選擇不進 memo。跨 package 的依賴維持 [[0072]] 與 C8、C9、C12，不新增依賴方向或放寬 `ignore_imports`。這些 contract 不檢查內部子模組的匯入路徑；package root 的公開入口由介面與 caller review 維持。
 
-共用 bath owner 不改候選順序。`period_table` 和 `shaped_sambe` 的計價規則不變。兩族的分裂估計保留同浴轉移的自由 Bohr 失諧項，驅動項取原估計和固定步長積分界的較小者。`period_table` 以一個載波週期檢查 guard。`shaped_sambe` 以各候選子週期長度估計，選同時滿足包絡運動與分裂門檻的最小子週期數。原本通過的列可能改用更多子週期，或由其他合格候選演化。兩族只在省略轉移的整段誤差上界不超過該段預算的 1% 時省略，不逐半步重判。連續 flux 兩族每列使用量化 flux level 的浴，不插值浴數值；`adiabatic_map` 不建模非絕熱躍遷。`t4` 與 `adiabatic_map` 可在輸入態的轉移誤差上界足夠小時只對相干套逐元素衰減與相位，判準見 [Kernel summary](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。
+共用 bath owner 的遷移未改候選順序或計價。`period_table` 和 `shaped_sambe` 的現行排序見 [Decision graph](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。兩族的分裂估計保留同浴轉移的自由 Bohr 失諧項，驅動項取原估計和固定步長積分界的較小者。`period_table` 以一個載波週期檢查 guard。`shaped_sambe` 以各候選子週期長度估計，選同時滿足包絡運動與分裂門檻的最小子週期數。原本通過的列可能改用更多子週期，或由其他合格候選演化。兩族只在省略轉移的整段誤差上界不超過該段預算的 1% 時省略，不逐半步重判。連續 flux 兩族每列使用量化 flux level 的浴，不插值浴數值；`adiabatic_map` 不建模非絕熱躍遷。`t4` 與 `adiabatic_map` 可在輸入態的轉移誤差上界足夠小時只對相干套逐元素衰減與相位，判準見 [Kernel summary](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。
 
 `single_tone_gate` 保留同浴轉移時，從細格每步相位前進少於半圈的最小倍增格開始，在固定相干探針上比較 n 段和 2n 段。這是取樣估計，不保證整段精度。準備和既有計價共用第一個符合預算的段數；找不到就不選該族。`common_frame` guard 從 owner 取 dressing 所需的率與轉移的分裂誤差項，以基步判定可否選用。通過後，播放用實際密度矩陣比較一步與兩個半步來調整試步；這個差值也不保證整段精度。`multitone_gate` 保留四段分裂，不新增精度 guard，也不因精度退回其他族。沒有同浴群組時，三族不走同浴轉移路徑。
 
