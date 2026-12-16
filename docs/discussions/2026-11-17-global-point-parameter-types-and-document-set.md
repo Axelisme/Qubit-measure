@@ -48,7 +48,7 @@ Designer 依授權於 2026-11-17 代裁下列細節。使用者同日追認前�
 
 1. 以 `use_point(point: str | None = None)` 取代 `use_global()` 和只包一欄的 `PointUseRequest`，不用 `PointUseRequest | None` 另定一種選檔形狀。`point.use` 的 wire 不變。
 2. 程式內識別同步改成 Entry 系列及 `DialogPrefill`，`open_dialogs` 的值改為 `"entry"`，wire 版本 139 升 140。保留舊識別會要求讀者對照兩個名稱；只改 Python、保留舊 wire 值也未採用。
-3. Migration 1.0 的 manifest 與 `migration-initialization.json` 仍用 `"setup"` 表示 global，不讓舊 manifest 無法續跑。改 token 要另行升版。Session 啟動準備、一般英文和持久 token 不在清除 setup 一詞的範圍。
+3. Migration 1.0 的 manifest 與 `migration-initialization.json` 仍用 `"setup"` 表示 global，不讓舊 manifest 無法續跑。改 token 要另行升版。Session 啟動準備、一般英文和持久 token 不在清除 setup 一詞的範圍；只改說明文字、區域名稱與 README 的 global 用詞。
 4. 本次清舊名不改歷史討論正文，也不逐篇補後記；由本文回答前篇留下的問題。
 
 當時 aliases 與 library 的存檔鎖不一致，改鎖另議。型別與文件組調查未入庫，repo 基準見 frontmatter。現行各檔入口和位置見 [entry 文件接縫](../../lib/zcu_tools/resources/entry/README.md#文件與-seed)。

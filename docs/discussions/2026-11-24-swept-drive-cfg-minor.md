@@ -16,38 +16,20 @@ basis:
 
 ## 結論
 
-五個掃頻入口各升一個 cfg minor。Chevron 寫 5.1，Conditional phase 與其 heralded 入口分別寫 7.1、4.1，Conditional spectroscopy 與其 heralded 入口分別寫 7.1、3.1。每個 writer 對所有新 cfg 用同一版號。保存兩條 drive 的完整來源值，不改 cfg 欄位、結果軸、tag 或 reader。
+Designer 2026-11-24 依授權代裁，五個掃頻入口各升 cfg minor：Chevron 5.1、Conditional phase 7.1、heralded phase 4.1、Conditional spectroscopy 7.1、heralded spectroscopy 3.1。使用者同日追認這五個 minor 和代答的讀回方向。所有新 cfg 都用新 minor，無論兩路載波是否相等；保存兩路完整來源值，不改 cfg 欄位、結果軸、tag 或 reader。
 
-Designer 依使用者睡前授權代裁；方向由 liaison 依使用者同日原話代答。這項裁定待使用者覆核，尚未升為 ADR-0069 的通則。
+[ADR-0063〈歷史 Load 與 cfg 版本〉](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)收錄值域變大與欄位改名的不同處理。保存兩個來源載波的做法已被[單一 CZ gate](2026-12-05-cz-gate-module.md)取代。
 
-## 問題
+## 為什麼不是 major
 
-改成 ref 後，兩路 drive 在 library 裡可以是不同的 carrier。Run 仍用同一個掃頻點播放兩條線。Native 檔的 cfg 應保留兩個來源值，而非播放頻點或人造的 0／0。舊 `QubitDriveCfg` 對二者驗證相等；同 major 的 reader 會比對 cfg type 並用自己的 validator，不會僅因 minor 改變而拒讀。問題是如何留下新值域的版本標記，而不讓原先可讀的 inline cfg 失去型別。
+改用引用後兩路 library drive 可以帶不同的 carrier，實際播放仍共用一個掃頻點。舊 `QubitDriveCfg` 只收等頻，卻不能為讀回而把來源改成等頻、掃頻點或人造 0／0。同 major 的 reader 用自己的 cfg type 和 validator，不只按 minor 判可讀性。採 minor 是標出 writer 值域擴張：新版仍讀合法舊 inline，舊版仍可讀等頻新檔，異頻新檔則留下 Result 和 metadata、明報 cfg 不可用。這不是[結果軸不相容的切換](2026-11-22-two-qubit-native-axis-cutover.md)。
 
-## 考慮過的選項與比較
+- 不改版號的跨版讀取效果相同，但同一標記會表示兩套合法值。升 major 會阻斷兩代還原彼此的 cfg，連等頻也不例外。
+- 按值挑版號、另標最低 reader 會讓一個 writer 有兩種版本語意，舊 reader 也不解釋新標記。另造相容投影或 decoder 多一份讀寫責任；來源快照才是正本。
+- Cfg 外的 documents、metadata、變數、groups 和根屬性不參與 cfg 驗證；改容器身分或 major 連資料也會擋。拆來源與播放型別要改五個入口及欄位；外部升版檢查不能使舊 validator 接受異頻。
 
-| 選項 | 結果 |
-| --- | --- |
-| 保持版號 | 新讀舊和舊讀新的行為與升 minor 相同，但同一標記代表不同合法值集合。 |
-| 升 cfg minor | 標出 writer 契約擴張，舊合法 inline 不需遷移。舊 reader 可讀等頻新 cfg；異頻 cfg 仍依舊 validator 成為不可用。 |
-| 升 cfg major | 兩代讀者都不還原對方的 cfg，即使兩路相等。只要 tag、軸和結果相容，仍可讀 Result 和 metadata。 |
-| 按值打標或另存最低 reader | 同一 writer 會產生兩套版本語意；舊 reader 不解釋新增的標記。 |
-| 改成等頻快照 | 滿足舊 validator，但抹掉了原設定。另存一份相容投影或 decoder 會增加第二套讀寫責任。 |
-| 另加 Native 標記或動容器 | cfg 外的文件、metadata、變數、groups 或根屬性不參與 cfg 驗證。改容器身分或 major 會讓既有讀者連結果也無法讀。 |
-| 分開來源與播放型別，或加外部 schema 門禁 | 前者要改五個入口與欄位格式；後者能檢查發版，不能讓已部署的 validator 接受異頻。 |
+## 讀不回 cfg 時怎麼辦
 
-## 被否決的選項與理由
+使用者先說格式不相容可讓 agent 解析，也可依賴原實驗程式；liaison 代答採用新版重分析、以原始 `data.h5` 加程式或 Git 追溯原值和數組，不承諾重建舊環境、不附 decoder。使用者的睡前授權不是直接選定版號；同日覆核才確認代答方向與五個 minor。
 
-不改版號無法區分值域，升 major 又切斷任務要保留的舊 inline 回載。拒絕相容投影與其他標記，因為 `/docs/cfg` 已是來源快照正本。這次遵循 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本) 的欄位改名先例，但本案沒有改名；也不同於 [Two-qubit 的 Native 軸切換](2026-11-22-two-qubit-native-axis-cutover.md)。通用容器依 [ADR-0080](../adr/0080-datafile-generic-container.md) 不認實驗 cfg 的相容史。
-
-## 留下的問題
-
-舊版載入器對異頻新檔能保留結果，不能據此重做 typed Analyze。要重分析請用能讀該 cfg 的新版。要追溯設定或數組，保留未重寫的 `data.h5`，必要時參照 Git 中的實驗定義。這次不打包 decoder，也不承諾重建舊環境。通用版號規則等使用者覆核後再處理。
-
-## 依據
-
-使用者 2026-11-24 表示「讓agent解析或是經Load看，前者是當資料格式不兼容時使用」，以及「其實是可以依賴程式碼的，至少是當前的對應實驗，只要能讀得懂就好」。這是對找回資料的方向，不是使用者親自選定這五個 minor。代裁依據是睡前的「我要睡了，之後你代裁」。原始討論未入庫。
-
-離線驗證用舊版 `2b8f628c3` 和候選版 `151b4c30d`。各版用實際五個實驗的 typed Cfg、Result 和 Native writer，共寫 15 份合成 HDF5，各五份舊合法 inline、新等頻和新異頻。等頻是 4123／4123 MHz，異頻是 4123／4234 MHz，共用掃描設定是 4100／4101／4102 MHz。新版五份舊 inline 完整回讀，五份新異頻完整往返；舊版五份新等頻仍可回讀，五份異頻都保留 Result 和 metadata 並回 `cfg=None`／`cfg_issue`。同一份 Chevron 異頻檔經 [Measure adapter](../../zcu_lab/v2/two_qubit/chevron/gui.py) 離線驗證。舊版拒絕 Analyze、data item 不補 cfg；新版用原 cfg 產生 Analyze 圖。合成樣本未觸發擬合，這不是模擬或實機驗證。
-
-讀取及 cfg 邊界見 [Native persistence](../../lib/zcu_tools/experiment/native_persistence.py) 和 [Chevron 核心](../../zcu_lab/v2/two_qubit/chevron/core.py)；來源快照契約見 [ADR-0063](../adr/0063-persistence-ownership.md)。
+跨版實測用 `2b8f628c3`、`151b4c30d` 的五個真實 writer，共十五份合成檔，各五份舊 inline、新等頻及新異頻。新版讀完舊 inline 及新異頻；舊版讀完新等頻，五份異頻均保留 Result 和 metadata 並回 `cfg=None`／`cfg_issue`。同份異頻 Chevron 在舊 Measure adapter 拒絕 Analyze、不補 cfg，新版可用原 cfg 產圖。這不是擬合、模擬或實機驗證。原始討論未入庫。
