@@ -8,10 +8,9 @@ from numpy.typing import NDArray
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
-from ...baths import population_generator
 from ..kernel import SegmentTable
 from ..secular import ModelSource, SecularModel
-from ._secular import SecularBathODE, relaxation_decay, secular_bath_ode
+from ._secular import SecularBathODE, secular_bath_ode
 from ._workload_facts import model_keys
 
 
@@ -37,22 +36,6 @@ def constant_mask(table: SegmentTable, rows: NDArray[np.int64]) -> NDArray[np.bo
     constant = np.array([env.kind == "constant" for env in table.envelopes])
     active = np.flatnonzero(result)
     result[active] &= constant[table.tone_envelope[rows[active], 0]]
-    return result
-
-
-def generator(model: SecularModel) -> NDArray[np.complex128]:
-    """Return L0 on row-major flattened density, in inverse ns."""
-    size = len(model.energies_ghz)
-    # Keep the two real losses separate: combining them changes rounding of
-    # the complex diagonal and therefore the modal eigensystem.
-    diagonal = (
-        -2j * np.pi * (model.energies_ghz[:, None] - model.energies_ghz[None, :])
-        - relaxation_decay(model.rates_per_ns)
-        - model.dephasing_per_ns
-    )
-    result = np.asarray(np.diag(diagonal.ravel()), dtype=np.complex128)
-    populations = np.arange(size) * (size + 1)
-    result[np.ix_(populations, populations)] = population_generator(model.rates_per_ns)
     return result
 
 
