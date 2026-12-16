@@ -34,11 +34,11 @@ plots.release()
 
 ## 預設外觀
 
-[`DEFAULT_STYLE`](experiment.mplstyle) 設定新圖字級、格線和 tight layout，不設定 backend 或存檔樣式，也不改既有 artists。直接建 `Plots` 或 `FigureCollection` 不套用樣式。呼叫端用 Matplotlib style 設定新圖；局部覆寫用原生 artist 參數，限制作用範圍則用 style context 或 rc context。
+[`DEFAULT_STYLE`](experiment.mplstyle) 設定新圖字級、格線和 tight layout，不設定 backend 或存檔樣式，也不改既有 artists。直接建 `Plots` 或 `FigureCollection` 不套用樣式。呼叫端用 Matplotlib style 設定新圖；局部覆寫用原生 artist 參數，限制作用範圍則用 style context 或 rc context。Notebook 的自動設定見 [Notebook〈圖的預設外觀〉](../notebook/README.md#圖的預設外觀)。
 
 ## 操作與呈現
 
-[`Plots`、`PlotHost`](plots.py) 將繪圖 operation 的具名圖交給 host 呈現。Host 同步執行 callback，負責 present、refresh 和 release。`NonPresentingHost` 直接執行 callback，不開視窗或安排繪製。Qt 的排程見 [GUI plotting](../gui/plotting/README.md)。
+[`Plots`、`PlotHost`](plots.py) 將繪圖 operation 的具名圖交給 host 呈現。Host 同步執行 callback，負責 present、refresh 和 release。`NonPresentingHost` 直接執行 callback，不開視窗或安排繪製。Qt 的排程見 [GUI plotting](../gui/plotting/README.md)。Notebook 的 host、widget backend 與換 manager 後的 show 轉送見 [Notebook〈共用責任與目前邊界〉](../notebook/README.md#共用責任與目前邊界)。
 
 `Plots.subplots` 不呈現；需要立即顯示用 Figure 的 `show()`，不用 `plt.show()`。同圖重複 show 不重建 view。沒有 show 的圖可交給 `finish(present=True)`。用 `Plots.save` 保存時不沿用 GUI 尺寸；預設幾何和尺寸／layout 的還原行為見[存檔 docstring](plots.py)。
 
@@ -57,4 +57,4 @@ Show 前的更新不開窗；稍後 show 會看到最新狀態。只修改回傳
 ## 專用圖
 
 - 頻譜、選點、搜尋和 fit overlay 用 [plotting.fluxdep](fluxdep/README.md)。
-- Singleshot GE 模型診斷用 [experiment〈GE 模型診斷〉](../experiment/README.md#ge-模型診斷)；專用的 joint-fit 圖在 [Amp Rabi](../../../zcu_lab/v2/singleshot/amp_rabi/core.py) 與 [Len Rabi](../../../zcu_lab/v2/singleshot/len_rabi/core.py)。
+- 專用分類圖歸 `zcu_lab.v2.singleshot`。GE 模型診斷用 [experiment〈GE 模型診斷〉](../experiment/README.md#ge-模型診斷)；專用的 joint-fit 圖在 [Amp Rabi](../../../zcu_lab/v2/singleshot/amp_rabi/core.py) 與 [Len Rabi](../../../zcu_lab/v2/singleshot/len_rabi/core.py)。
