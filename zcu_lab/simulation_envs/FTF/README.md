@@ -2,7 +2,7 @@
 
 # 模擬環境
 
-用這個目錄的樣板與 GUI startup 建立可從 New Tab 操作的 FTF demo。模擬用途與支援邊界見 [ADR-0086](../../../docs/adr/0086-simulator-charter.md)，讀出投影與訊號見 [ADR-0094](../../../docs/adr/0094-simulation-readout.md)。
+用這個目錄的樣板與 GUI startup 建立可從 New Tab 操作的 fluxonium／transmon／fluxonium（FTF）demo。模擬用途與支援邊界見 [ADR-0086](../../../docs/adr/0086-simulator-charter.md)，讀出投影與訊號見 [ADR-0094](../../../docs/adr/0094-simulation-readout.md)。
 
 | 檔案 | 用途 |
 | --- | --- |
@@ -29,7 +29,7 @@
 
    Windows 的參數見 [GUI 啟動腳本](../../../scripts/README.md#量測-gui-啟動腳本)；MCP 請依 [Startup scripts](../../../lib/zcu_tools/mcp/measure/README.md#startup-scripts) 在 launch 時指定同一腳本。指令選擇和資源交接依 [ADR-0064](../../../docs/adr/0064-process-startup.md)。
 
-3. 確認目前選了 `ftf-demo/initial`，再從 New Tab 開實驗。Startup 安裝離線 SoC 與 DC 裝置；可依[來源查核步驟](../README.md#查核目前的模擬來源)比對 session log。首次啟動以範本建立 global 元件與 library，再保存 initial 的 aliases。既有 entry 只重開、不覆寫；缺 initial 或只剩 `result/`、`Database/` 其中一邊會報錯，不修補或回滾。兩個路徑各放什麼，見 [Entry〈Result entry 的身分〉](../../../lib/zcu_tools/resources/entry/README.md#result-entry-的身分)。舊元件文件須[明確升級](../../../docs/parameter-upgrades.md)。
+3. 確認目前選了 `ftf-demo/initial`，再從 New Tab 開實驗。Startup 安裝離線 SoC 與 DC 裝置；可依[來源查核步驟](../README.md#查核目前的模擬來源)比對 session log。首次啟動以範本建立 global 元件與 library，再保存 initial 的 aliases。既有 entry 只重開、不覆寫；缺 `initial` 或 Result 文件不完整時會報錯，不自動修補。Entry 在 `result/`；`Database/` 供後續 Save，缺該目錄不妨礙開 entry。儲存位置見 [Entry〈Result entry 的身分〉](../../../lib/zcu_tools/resources/entry/README.md#result-entry-的身分)。舊元件文件須[明確升級](../../../docs/parameter-upgrades.md)。
 
 選 `qubit` 切換 scalar 目標，`resonator` 隨之解析；`mux` 綁定 MG12，順序仍是 Q1/R1、Q2/R2。Pulse 與 mux 的實際通道到 [FTF 欄位指南〈Generator／ADC 與 entry 接線對照〉](field-guide.md#generatoradc-與-entry-接線對照) 查，不從另一種路徑複製。Demo 頻率與線寬是模型推導的表單初值，不是量測校準；掃描範圍按[校準初值政策](../../v2/measure-authoring.md#校準初值政策)審閱。切換 qubit 後重新 Open／Defaults，讓 scalar flux 表單從新目標的 `$qubit.flux_dev` 取初值，不另綁裝置 alias。要重綁舊 point 的 CZ module，見 [Two-qubit guide](../../v2/two_qubit/guide.md#rebind-an-old-point)。
 
