@@ -31,15 +31,15 @@ FTF 在同一模型放入兩顆 fluxonium 與可調 coupler；這裡交付工作
 
 3. 確認目前選了 `ftf-demo/initial`，再從 New Tab 開實驗。Startup 安裝離線 SoC 與 DC 裝置；可依[來源查核步驟](../README.md#查核目前的模擬來源)比對 session log。首次啟動以範本建立 global 元件與 library，再保存 initial 的 aliases。既有 entry 只重開、不覆寫；缺 initial 或只剩 `result/`、`Database/` 其中一邊會報錯，不修補或回滾。舊元件文件須[明確升級](../../../docs/parameter-upgrades.md)。
 
-選 `qubit` 切換 scalar 目標，`resonator` 隨之解析；`mux` 綁定 MG12，順序仍是 Q1/R1、Q2/R2。Pulse 與 mux 的實際通道到 [FTF 欄位指南〈Generator／ADC 與 entry 接線對照〉](field-guide.md#generatoradc-與-entry-接線對照) 查，不從另一種路徑複製。Demo 頻率與線寬是模型推導的表單初值，不是量測校準；掃描範圍按[校準初值政策](../../v2/measure-authoring.md#校準初值政策)審閱。要重綁舊 point 的 CZ module，見 [Two-qubit guide](../../v2/two_qubit/guide.md#rebind-an-old-point)。
+選 `qubit` 切換 scalar 目標，`resonator` 隨之解析；`mux` 綁定 MG12，順序仍是 Q1/R1、Q2/R2。Pulse 與 mux 的實際通道到 [FTF 欄位指南〈Generator／ADC 與 entry 接線對照〉](field-guide.md#generatoradc-與-entry-接線對照) 查，不從另一種路徑複製。Demo 頻率與線寬是模型推導的表單初值，不是量測校準；掃描範圍按[校準初值政策](../../v2/measure-authoring.md#校準初值政策)審閱。切換 qubit 後重新 Open／Defaults，讓 scalar flux 表單從新目標的 `$qubit.flux_dev` 取初值，不另綁裝置 alias。要重綁舊 point 的 CZ module，見 [Two-qubit guide](../../v2/two_qubit/guide.md#rebind-an-old-point)。
 
 ## 工作副本與調參
 
-`ftf.yaml` 不納入 Git；更新樣板不會改工作副本、已保存的模組或元件。改樣本設定後重啟 GUI，Notebook 則重建環境。複製 startup 到別處時，連同相鄰三個設定檔一起複製，並把 `PROFILE_PATH` 改成實際的板子 YAML。Notebook 如何明填路徑見 [single_qubit 範例](../../../notebook_md/demo/single_qubit.md)。
+`ftf.yaml` 不納入 Git；更新樣板不會改工作副本、已保存的模組或元件。改樣本設定後重啟 GUI，Notebook 則重建環境。複製 startup 到別處時，連同相鄰三個設定檔一起複製，並把 `PROFILE_PATH` 改成實際的板子 YAML。變更 entry、point 或 tab 名稱也在自己的腳本處理。Notebook 如何明填路徑見 [single_qubit 範例](../../../notebook_md/demo/single_qubit.md)。
 
 - 先用 [欄位指南的調參順序](field-guide.md#採用-v2-與調參順序) 核對 YAML、接線與 v2 格式。既有 entry 的 resonator 和 mux group 若還用 `ext.time_of_fly`，須手動搬到頂層 `time_of_fly`，再核對已保存的模組和表單。
 - Receiver 雜訊用純量 PSD；舊矩陣不能載入。要沿用舊工作副本時，兩個對角相同可保留其值，否則須選一個共用值。變更後以 `singleshot/ge` 重查 SNR。模型原因見 [等向接收雜訊的選擇](../../../docs/discussions/2026-11-22-isotropic-receiver-noise.md)，欄位見 [ADC 設定](field-guide.md#adc)。
-- 模型背景及 `numerics.projection_weight_floor` 取值見 preset；只挑要採用的項目複製。小訊號 drive 和序列內快磁通是不同設定，見 [Drive lines](field-guide.md#drive-linescharge-與小訊號-flux-校準) 與 [Flux lines](field-guide.md#flux-lines序列內磁通校準與濾波)。動了接線也要核對 entry。
+- 沿用舊副本而要換新背景時，把新版 `background` 套到所用的 pulse／mux receivers；不要只添 `extra_ripples`、`roughness` 或 `band_edges` 而保留舊的 ripple、slope。各值見 preset，背景 seed 與量測 seed 的分工見 [ADC 背景契約](../../../lib/zcu_tools/simulate/adc/README.md)。要改投影剪枝則核對 [FTF config 的 `projection_weight_floor`](../../../lib/zcu_tools/simulators/ftf/config/README.md)。小訊號 drive 和序列內快磁通是不同設定，見 [Drive lines](field-guide.md#drive-linescharge-與小訊號-flux-校準) 與 [Flux lines](field-guide.md#flux-lines序列內磁通校準與濾波)。動了接線也要核對 entry。
 - 要跨 acquisition 漂移，在工作副本啟用 [drift 區塊](field-guide.md#drift跨-acquisition-損耗漂移) 並重啟；只選正的損耗，省略或 null 不啟用。時間、truth log 與失敗政策見 [FTF acquisition 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)。真值存取依 [ADR-0097〈每輪輸入〉](../../../docs/adr/0097-simulation-environment.md#每輪輸入)。
 
 ### 設計初猜與 predictor
@@ -48,10 +48,10 @@ FTF 在同一模型放入兩顆 fluxonium 與可調 coupler；這裡交付工作
 
 ### 整數 fluxonium 的三態參考驗收
 
-按 [Qutrit population guide](../../v2/singleshot/qutrit_population/guide.md) 取得三態參考。這個案例用 [integer-fluxonium 環境](../integer_fluxonium/README.md) 的兩條 charge drive，不是 FTF 標準 preset。讀出設定、準備標記誤差及矩陣驗收值見 [integer field guide〈Readout settings and five checks〉](../integer_fluxonium/field-guide.md#readout-settings-and-five-checks)；以獨立 seed 驗證，不把門檻外推到強 STIRAP／Raman drive 或硬體 reset。
+按 [Qutrit population guide](../../v2/singleshot/qutrit_population/guide.md) 取得三態參考。這個案例用 [integer-fluxonium 環境](../integer_fluxonium/README.md) 的兩條 charge drive，不是 FTF 標準 preset。讀出設定、準備標記誤差及矩陣驗收值見 [integer field guide〈Readout settings and five checks〉](../integer_fluxonium/field-guide.md#readout-settings-and-five-checks)；以獨立 seed 驗證。歷史 separation 的距離不同，不當作 shared-σ 門檻，也不把參考門檻外推到強 STIRAP／Raman drive。每個 shot 重新準備初態的設計見 [ADR-0097〈每輪輸入〉](../../../docs/adr/0097-simulation-environment.md#每輪輸入)，不驗證硬體 reset。
 
 ## 演化與除錯
 
 遇 [ADC 殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads) 時增加 `post_delay`；模擬會由真空開始下一次讀出，不將殘場納入 IQ。遇[光子數上限警告](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit) 時按警告降低讀出 gain；例如[原單音 R2 案例](https://github.com/Axelisme/Qubit-measure/blob/941f3113112be6d8c12719ca2917a4802dd1a575/zcu_lab/simulation_envs/FTF/README.md)的同頻率與電路設定下，gain 降至 0.040 以下。這不是其他條件的上限。
 
-要查演化維度，見 [FTF〈Dimension selection〉](../../../lib/zcu_tools/simulators/ftf/environment/README.md#dimension-selection)；要分開背景編譯等待和取數時間，見 [Workers 與 startup preparation](../README.md#workers-與-startup-preparation)。除錯時可在工作副本設定 `numerics.debug_capture: true` 並重建、再取數，依 [FTF〈Debug capture〉](../../../lib/zcu_tools/simulators/ftf/environment/README.md#debug-capture) 用 manifest 的 round 身分核對生效設定與 telemetry。Debug 檔不交給一般量測流程。
+要查演化維度，見 [FTF〈Dimension selection〉](../../../lib/zcu_tools/simulators/ftf/environment/README.md#dimension-selection)；要分開背景編譯等待和取數時間，見 [Workers 與 startup preparation](../README.md#workers-與-startup-preparation)。除錯時可在工作副本設定 `numerics.debug_capture: true` 並重建、再取數。用 [`capture_directory()`](../../../lib/zcu_tools/simulate/evolution/README.md#capture-persistence) 找 manifest，依 [FTF〈Debug capture〉](../../../lib/zcu_tools/simulators/ftf/environment/README.md#debug-capture) 用 manifest 的 round 身分核對生效設定與 telemetry。Debug 檔不交給一般量測流程。
