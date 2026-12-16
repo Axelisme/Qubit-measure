@@ -11,7 +11,7 @@ description: GUI 操作。透過 measure-gui MCP 連線或啟動 GUI、執行量
 
 ## 1. 核對 GUI 現況
 
-開始或恢復操作時，先讀 `measure-gui` MCP 初始化回覆的 `instructions`，再依 [Measure MCP〈連線與觀察〉](../../../lib/zcu_tools/mcp/measure/README.md#連線與觀察) attach 既有 GUI。用 `connect.status` 核對 project、context、裝置、控制身份與執行中操作，校正任務文件的上次觀察。
+開始或恢復操作時，先讀 `measure-gui` MCP 初始化回覆的 `instructions`，再依 [Measure MCP〈連線與觀察〉](../../../lib/zcu_tools/mcp/measure/README.md#連線與觀察) attach 既有 GUI。用 `connect` 回覆的 `status` 核對 entry、context、裝置及執行中操作，另查頂層 `control` 確認控制身份。用實際狀態校正任務文件的上次觀察。
 
 `status().running` 列出所有進行中的 GUI 操作，並寫明誰啟動（`by`）、在做什麼（`doing`）、跑了幾秒（`elapsed_s`）。
 
