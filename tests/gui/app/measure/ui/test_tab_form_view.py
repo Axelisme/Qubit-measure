@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import JsonValue
 from PyQt6.QtGui import QAction
-from qtpy.QtCore import QEvent, Qt
+from qtpy.QtCore import QEvent, Qt, QTimer
 from qtpy.QtWidgets import (
     QApplication,
     QLabel,
@@ -60,6 +60,7 @@ from zcu_tools.resources.context.library import (
     ModuleLibraryDocument,
 )
 
+from tests.device._snapshot_fakes import SnapshotDevice
 from tests.gui._context_reads import capture_focus
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._qt_waits import qt_until
@@ -69,6 +70,7 @@ from tests.gui.app.measure._form_fakes import (
     configure_form_lookup,
     make_form,
 )
+from tests.gui.app.measure._live_form import LiveBiasAdapter, other_hardware_operation
 from tests.gui.app.measure._record_support import require_target
 from tests.gui.app.measure._synthetic import SampleAdapter, SampleCfg
 from tests.gui.app.measure.artifacts._snapshots import with_artifacts
@@ -524,12 +526,11 @@ def source_window(tmp_path, qapp: QApplication) -> Iterator[MainWindow]:
 
 
 def test_tab_refresh_reset_edit_and_run_with_component_driver(
-    qapp: QApplication, tmp_path: Path, source_window: MainWindow
+    tmp_path: Path, source_window: MainWindow
 ) -> None:
     driver = ComponentDriver(source_window)
     images = Path(os.environ.get("RUN_DEFAULTS_EVIDENCE", str(tmp_path)))
     driver.screenshot(images / "01-open.png")
-    defaults = driver.observe(object_name="resetButton")
     assert (
         driver.observe(object_name="form.input.gain").text == "general.ext.amount * 1.5"
     )
@@ -555,27 +556,93 @@ def test_tab_refresh_reset_edit_and_run_with_component_driver(
     driver.screenshot(images / "04-ran.png")
     driver.select_tab("Run")
     driver.screenshot(images / "05-before-defaults.png")
-    # A queued user click answers the real modal confirmation.
-    from qtpy.QtCore import QTimer
-    from qtpy.QtWidgets import QMessageBox
-
-    def confirm_reset() -> None:
-        box = qapp.activeModalWidget()
-        assert isinstance(box, QMessageBox)
-        dialog = ComponentDriver(box)
-        dialog.screenshot(images / "06-confirmation.png")
-        dialog.click("&Yes")
-
-    QTimer.singleShot(0, confirm_reset)
-    driver.click(object_name="resetButton")
+    click_defaults(driver, images / "06-confirmation.png")
     driver.screenshot(images / "07-restored-defaults.png")
     assert driver.observe(object_name="form.input.gain").text == "general.ext.amount"
     assert any(item.text == "= 0.5" for item in driver.visible().widgets)
     assert driver.observe("Run").enabled
-    assert (defaults.text, defaults.tooltip) == (
-        "Defaults",
-        "Discard edits and reload defaults from current sources.",
-    )
+
+
+def click_defaults(driver: ComponentDriver, confirmation: Path) -> None:
+    """Drive the real modal confirmation from inside its Qt event loop."""
+
+    def answer() -> None:
+        prompt = driver.dialog("Reset config")
+        prompt.screenshot(confirmation)
+        prompt.click("&Yes")
+
+    QTimer.singleShot(0, answer)
+    driver.click("Defaults")
+
+
+@pytest.fixture
+def live_bias_window(tmp_path, qapp: QApplication):
+    application = Fixture(headless=True, project_root=str(tmp_path / "live-bias"))
+    application.registry.register("live-bias", LiveBiasAdapter)
+    ctrl = application.ctrl
+    bias = SnapshotDevice()
+    ctrl.session_services.device.register_device("bias", bias)
+    window = MainWindow(ctrl, templates=lambda: {})
+    ctrl.add_view(window)
+    tab = ctrl.tab_control.new_tab("live-bias")
+    window.refresh_context_panel()
+    window.resize(1100, 800)
+    window.show()
+    try:
+        yield window, ctrl, bias
+    finally:
+        application.stop()
+        ctrl.tab_control.close_tab(tab)
+        ctrl.session_services.device.close_all_devices()
+        window.dispose()
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        qapp.processEvents()
+
+
+@pytest.mark.parametrize("situation", ["success", "read-failure", "occupied"])
+def test_live_device_form_actions_with_component_driver(
+    live_bias_window, tmp_path: Path, situation: str
+) -> None:
+    window, ctrl, bias = live_bias_window
+    driver = ComponentDriver(window)
+    images = Path(os.environ.get("LIVE_BIAS_UI_EVIDENCE", str(tmp_path))) / situation
+    images.mkdir(parents=True, exist_ok=True)
+    start = "form.input.sweep.start"
+    local_field = "form.input.sweep.stop"
+    bias.value = 0.75
+    fold = "form.fold.sweep"
+    if driver.observe(object_name=fold).text.startswith("▸"):
+        driver.click(object_name=fold)
+    assert float(driver.observe(object_name=start).text) == 0.0
+    if situation == "success":
+        click_defaults(driver, images / "01-confirmation.png")
+        if driver.observe(object_name=fold).text.startswith("▸"):
+            driver.click(object_name=fold)
+        driver.screenshot(images / "02-form.png")
+        assert float(driver.observe(object_name=start).text) == 0.75
+        return
+
+    # A partial numeric edit cannot commit on focus loss to either button.
+    driver.enter_text(object_name=local_field, value="-", commit=False)
+    assert driver.observe(object_name=local_field).text == "-"
+    if situation == "read-failure":
+        bias.read_failure = OSError("synthetic timeout")
+        click_defaults(driver, images / "01-confirmation.png")
+        title, message = (
+            "Reset config failed",
+            "Device 'bias' read failed: synthetic timeout",
+        )
+    else:
+        with ctrl.session_services.runner.inline(other_hardware_operation("run")):
+            driver.click("Refresh")
+        title, message = "Refresh sources failed", "run is active for 'other'"
+    dialog = driver.dialog(title)
+    dialog.screenshot(images / "02-error.png")
+    assert any(message in item.text for item in dialog.visible().widgets)
+    dialog.click("OK")
+    driver.screenshot(images / "03-form.png")
+    assert float(driver.observe(object_name=start).text) == 0.0
+    assert driver.observe(object_name=local_field).text == "-"
 
 
 def test_detach_stops_following_the_resource(

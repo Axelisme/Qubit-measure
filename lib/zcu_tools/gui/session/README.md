@@ -140,6 +140,8 @@ Session preferences 只供本程序預填。啟動腳本、資源移交與 Measu
 
 `poll_device_info(name)` 在背景盡力讀取。未連線、連線中、斷線中或未知 mutation 不讀；setup/ramp 可讀。回 owner 時若已不可讀或 driver 已換實例，丟掉結果；不替同一實例的並行讀取排序。接受讀值就清該列 error，即使 info 等值。整份 info 值有變才推進 device 版本並發 `DEVICE_CHANGED`，單次讀失敗保留快取。集合版本 `devices:__set__` 只隨成員增減，移除單一 device 不清同名前綴的其他版本。
 
+`read_connected_devices()` 在 owner 執行緒同步讀每台已連線儀器一次，供 [Measure Refresh 與 Defaults](../app/measure/README.md#sources-and-workflow)在固定來源前更新裝置快取。沒有已連線儀器時直接返回。有 Run、workflow 或裝置操作時先拒絕，報 `device_busy`，不讀任何一台。單台讀取失敗就停止，報 `device_read_failed`，保留原例外及先前成功的觀察。變更的裝置值仍會推進版本並通知。VISA 單次 I/O 逾時設定為 2 秒；同步讀取期間視窗不能處理操作。
+
 `close_all_devices()` 逐台交 registry `close_device`。成功轉 `MEMORY_ONLY`，失敗保 `CONNECTED` 和 error，嘗試完再拋 `ExceptionGroup`。普通 disconnect 也走同一 registry 路徑。斷開不保證儀器狀態不變，也不保證 RF off、歸零、reset 或重試安全。宿主關閉與 callback 順序由 [ADR-0064〈保存與關閉〉](../../../../docs/adr/0064-process-startup.md#保存與關閉)定義。
 
 #### Disconnected device rename

@@ -38,4 +38,8 @@ status: accepted
 
 Run 前 capture 固定這次 Run 的裝置證據，讀取失敗不以 GUI cache 補值。Measure 的 experiment Run 交付終局後，host 另為符合讀取條件的已連線儀器排一次背景讀回，由 State owner 提交觀察 cache。讀回失敗保留舊值，不改 Run 的終局。活動快照不把寫入目標當成實際值，也不為 setter 或 sweep 的每一步加讀取。讀回不改既有 Run 證據，不成為下次的控制命令。GUI cache 也不是 registry 身分。包含 capture 失敗時的觸發條件見 [Measure services〈Run 證據〉](../../lib/zcu_tools/gui/app/measure/services/README.md#run-證據)，使用者 2026-12-15 裁定背景讀回不得提交給同名的另一個 driver。身分核對、版本與通知見 [Session 的 Device 讀回契約](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉)。
 
+**規則。** 明確的表單 Refresh 與 Defaults 在固定來源前向 Session 要求同步讀回。硬體被 Run、workflow 或裝置操作占用時不讀，以免取到操作中途的值。讀取失敗也不更新表單來源。已讀成功的裝置值仍屬有效觀察，不回滾。讀取契約見 [Session〈Device 的註冊、讀值與關閉〉](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉)，表單何時讀回見 [ADR-0065〈固定來源與 Form library key〉](0065-cfg-editing.md#固定來源與-form-library-key)。
+
+**依據。** 使用者 2026-12-15、2026-12-17 裁定。
+
 Capture 的呼叫時機與保存契約見 [ADR-0062〈裝置讀回〉](0062-experiment-workflow.md#裝置讀回)與 [ADR-0063](0063-persistence-ownership.md#設定快照與-acquired-事實) 的〈Run 輸出位置與 writer 權責〉；背景工作仍交回 [ADR-0088〈OwnerScheduler port〉](0088-gui-state-owner-and-versions.md#ownerscheduler-port)所述的 State owner。

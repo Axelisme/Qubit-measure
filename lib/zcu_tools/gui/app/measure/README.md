@@ -74,7 +74,7 @@ Behavior 組裝 State、Controller、MainWindow、caretaker 與 RemoteControlAda
 
 ## Sources and workflow
 
-`Session.cfg` 持有 [`TabFormResource`](services/tab_form.py)，與其 `FormState` 一起保留固定來源。Open、Refresh 與 Defaults 從當下已裝入的工作文件和快取裝置資訊 capture，不輪詢 driver。準備失敗時保留原 Form。Refresh 如何保留輸入、Defaults 如何重建、alias 覆寫的範圍見 [ADR-0065〈固定來源與 Form library key〉](../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)。Logical 草稿命令交 `TabFormResource`；readonly 讀固定 capture，不建立可寫草稿。批次拒絕與路徑接縫見 [Measure RPC〈草稿讀寫〉](remote/README.md#草稿讀寫)。
+`Session.cfg` 持有 [`TabFormResource`](services/tab_form.py)，與其 `FormState` 一起保留固定來源。Open 用當下已裝入的工作文件和已記住的裝置資訊固定來源，不讀 driver。有作用中文件組、已建立 Form 時，Refresh 和 Defaults 在固定來源前請 [Session 同步讀取已連線儀器](../../session/README.md#device-的註冊讀值與關閉)。Defaults 在使用者確認後才讀。準備失敗時保留原 Form、來源與未提交文字。Refresh 如何保留輸入、Defaults 如何重建、alias 覆寫的範圍見 [ADR-0065〈固定來源與 Form library key〉](../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)。Logical 草稿命令交 `TabFormResource`；readonly 讀固定 capture，不建立可寫草稿。批次拒絕與路徑接縫見 [Measure RPC〈草稿讀寫〉](remote/README.md#草稿讀寫)。
 
 只有 `open_tab_from_file` 隔離 `make_form` 失敗，讓歷史檔可在沒有 Form 的 tab 開啟；template binding 或 defaults 失敗仍阻擋發布。無 Form 時顯示 factory 原因。Defaults 可安裝新 Form；若準備又失敗，更新顯示原因並拋回原錯，不留下半成品。Native cfg 不填 Form。歷史 Form factory 的裁定見 [ADR-0073〈捕捉來源與使用時驗證〉](../../../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)；檔案來源、參數快照與 pane 提交見 [Run、Load 與 pane 提交](services/README.md#runload-與-pane-提交)。
 

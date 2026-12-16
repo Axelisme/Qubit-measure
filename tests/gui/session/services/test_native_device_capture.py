@@ -2,9 +2,12 @@
 
 import pytest
 from zcu_tools.device.base import BaseDeviceInfo
-from zcu_tools.device.fake import FakeDevice, FakeDeviceInfo
+from zcu_tools.device.fake import FakeDeviceInfo
+from zcu_tools.gui.expected_error import FailedPreconditionError
+from zcu_tools.gui.session.ports import OperationConflictError
 from zcu_tools.gui.session.state import DeviceState, DeviceStatus
 
+from tests.device._snapshot_fakes import SnapshotDevice
 from tests.gui.app.measure.services._workflow_harness import StartHarness
 
 
@@ -69,75 +72,70 @@ def test_live_device_without_native_cached_info_fails_instead_of_disappearing(
         harness.services.device.capture_native_device_info()
 
 
-def test_live_capture_reads_all_connected_drivers_instead_of_cached_values() -> None:
+def test_read_connected_devices_commits_each_value_until_the_first_failure() -> None:
     harness = StartHarness()
     service = harness.services.device
-    harness.publish_devices("flux", "readout")
-    for name, value in (("flux", 0.12), ("readout", 0.34)):
-        driver = service.get_connected_devices()[name]
-        assert isinstance(driver, FakeDevice)
-        driver.value = value
-        harness.state.set_device_info(name, FakeDeviceInfo(address=name, value=-1.0))
-    harness.state.put_device(
-        DeviceState(
-            name="remembered",
-            type_name="FakeDevice",
-            address="none",
-            status=DeviceStatus.MEMORY_ONLY,
-            remember=True,
-        )
+    first, failed, last = SnapshotDevice(), SnapshotDevice(), SnapshotDevice()
+    for name, device in (("first", first), ("failed", failed), ("last", last)):
+        service.register_device(name, device)
+        device.value = 0.25
+        device.events.clear()
+    failed.read_failure = OSError("no response")
+
+    with pytest.raises(FailedPreconditionError, match="failed.*no response") as caught:
+        service.read_connected_devices()
+
+    assert caught.value.reason_code == "device_read_failed"
+    assert caught.value.__cause__ is failed.read_failure
+    assert first.events == failed.events == ["read"]
+    assert last.events == []
+    assert service.get_cached_device_value("first") == 0.25
+    assert service.get_cached_device_value("failed") == 0.0
+    assert service.get_cached_device_value("last") == 0.0
+
+    failed.read_failure = None
+    for device in (first, failed, last):
+        device.events.clear()
+    service.read_connected_devices()
+    assert first.events == failed.events == last.events == ["read"]
+    assert service.get_cached_device_value("failed") == 0.25
+    assert service.get_cached_device_value("last") == 0.25
+
+
+@pytest.mark.parametrize("kind", ["run", "workflow", "device"])
+def test_read_connected_devices_admission_checks_all_hardware_before_reading(
+    kind: str,
+) -> None:
+    harness = StartHarness()
+    service = harness.services.device
+    harness.gate.register(
+        1,
+        kind,
+        owner_id="other",
+        origin_kind="user",
+        note="test hold",
+        resource_id="other" if kind == "device" else None,
     )
-
-    captured = service.capture_live_native_device_info()
-
-    assert tuple(captured) == ("flux", "readout")
-    assert captured["flux"].model_dump()["value"] == 0.12
-    assert captured["readout"].model_dump()["value"] == 0.34
-    snapshot = service.get_device_snapshot("flux")
-    assert snapshot is not None and snapshot.info == captured["flux"]
-    assert harness.handles.live_count() == 0
-    assert not harness.gate.snapshot()
-
-
-@pytest.mark.parametrize("error", [ValueError("bad response"), OSError("read failed")])
-def test_live_capture_names_failed_device_without_cached_fallback(
-    monkeypatch: pytest.MonkeyPatch, error: Exception
-) -> None:
-    harness = StartHarness()
-    service = harness.services.device
-    harness.publish_devices("flux")
-    harness.state.set_device_info("flux", FakeDeviceInfo(address="none", value=0.12))
-    driver = service.get_connected_devices()["flux"]
-
-    def reject_read() -> FakeDeviceInfo:
-        raise error
-
-    monkeypatch.setattr(driver, "get_info", reject_read)
-
-    with pytest.raises(RuntimeError, match="flux"):
-        service.capture_live_native_device_info()
-
-    assert service.get_cached_device_value("flux") == 0.12
-    assert harness.handles.live_count() == 0
-    assert not harness.gate.snapshot()
-
-
-def test_live_capture_rejects_non_native_info_with_device_name(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    harness = StartHarness()
-    service = harness.services.device
-    harness.publish_devices("flux")
-    driver = service.get_connected_devices()["flux"]
-
-    def unsupported_read() -> BaseDeviceInfo:
-        return BaseDeviceInfo(address="none", type="unsupported")
-
-    monkeypatch.setattr(driver, "get_info", unsupported_read)
-
-    with pytest.raises(RuntimeError, match="flux"):
-        service.capture_live_native_device_info()
-
-
-def test_live_capture_without_connected_devices_returns_empty_snapshot() -> None:
-    assert StartHarness().services.device.capture_live_native_device_info() == {}
+    try:
+        # Without connected devices the same hold is irrelevant.
+        service.read_connected_devices()
+    finally:
+        harness.gate.release(1)
+    driver = SnapshotDevice()
+    service.register_device("first", driver)
+    driver.events.clear()
+    harness.gate.register(
+        2,
+        kind,
+        owner_id="other",
+        origin_kind="user",
+        note="test hold",
+        resource_id="other" if kind == "device" else None,
+    )
+    try:
+        with pytest.raises(OperationConflictError, match=f"{kind}.*other") as caught:
+            service.read_connected_devices()
+        assert caught.value.reason_code == "device_busy"
+        assert driver.events == []
+    finally:
+        harness.gate.release(2)

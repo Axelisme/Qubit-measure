@@ -730,28 +730,45 @@ class DeviceService:
         """Borrow the registered drivers without transferring lifecycle ownership."""
         return dict(self._registry.get_all_devices())
 
-    def capture_live_native_device_info(self) -> dict[str, DeviceInfo]:
-        """Synchronously read every registered connected driver for provenance.
+    def read_connected_devices(self) -> None:
+        """Read each connected driver once and update the session cache.
 
-        Call on the session owner thread. Read each device once through
-        get_device_info, which owns mutation checks and State cache refresh.
-        Return detached native DeviceInfo models in registry order; no connected
-        devices returns an empty mapping. Missing reads, unsupported native info
-        and read exceptions raise RuntimeError naming the failing device. Never
-        substitute cached info or retry. Earlier successful reads may already
-        have refreshed State when a later read fails; there is no rollback.
-        Driver I/O can block, and a ramp can expose an intermediate value.
+        Call on the session owner thread; driver I/O blocks that thread. Return
+        immediately if no devices are connected. An active Run, workflow or
+        device operation raises OperationConflictError (device_busy) before I/O.
+        Stop at the first read failure and raise FailedPreconditionError
+        (device_read_failed) with the device name and original error. Keep
+        earlier successful observations and publish changed values even on failure.
         """
-        captured: dict[str, DeviceInfo] = {}
-        for name in self.get_connected_devices():
-            try:
-                info = self.get_device_info(name)
-            except Exception as error:
-                raise RuntimeError(f"Device {name!r} live read failed") from error
-            if not isinstance(info, DeviceInfo):
-                raise RuntimeError(f"Device {name!r} has no native live info")
-            captured[name] = info.model_copy(deep=True)
-        return captured
+        self._owner_guard.assert_owner()
+        devices = self.get_connected_devices()
+        if not devices:
+            return
+        try:
+            self._gate.ensure_can_start(OperationKind.DEVICE.value)
+        except OperationConflictError as error:
+            raise OperationConflictError(
+                f"Cannot read connected devices while hardware is in use.\n{error}",
+                reason_code="device_busy",
+            ) from error
+
+        changed: list[str] = []
+        try:
+            for name in devices:
+                try:
+                    info: BaseDeviceInfo = self._registry.get_info(name)
+                except Exception as error:
+                    reason = str(error) or type(error).__name__
+                    raise FailedPreconditionError(
+                        f"Device {name!r} read failed: {reason}",
+                        reason_code="device_read_failed",
+                    ) from error
+                if self._state.refresh_device_info_cache(name, info):
+                    changed.append(name)
+        finally:
+            # Do not let owner-side subscribers start work between device reads.
+            for name in changed:
+                self._emit_device_changed(name)
 
     def capture_native_device_info(self) -> dict[str, DeviceInfo]:
         """Capture ordered native info for live registered devices without I/O.

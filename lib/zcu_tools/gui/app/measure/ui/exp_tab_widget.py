@@ -41,7 +41,7 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.gui.app.measure.artifacts import ArtifactSaveCenter
 from zcu_tools.gui.app.measure.services import TabAction
 from zcu_tools.gui.app.measure.ui.interactive_frontend import InteractiveFrontend
-from zcu_tools.gui.expected_error import ExpectedError
+from zcu_tools.gui.expected_error import ExpectedError, FailedPreconditionError
 from zcu_tools.gui.form import FormErrors, FormModel, FormState
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.plotting import FigureContainer
@@ -321,7 +321,7 @@ class ExpTabWidget(QWidget):
         self.refresh_btn = QPushButton("Refresh")
         self.refresh_btn.setObjectName("refreshSourcesButton")
         self.refresh_btn.setToolTip(
-            "Recapture sources and revalidate, keeping all input"
+            "Read connected devices, then recapture sources and revalidate, keeping all input."
         )
         self.refresh_btn.setFixedHeight(30)
         self.refresh_btn.setSizePolicy(
@@ -331,7 +331,7 @@ class ExpTabWidget(QWidget):
         self.reset_btn = QPushButton("Defaults")
         self.reset_btn.setObjectName("resetButton")
         self.reset_btn.setToolTip(
-            "Discard edits and reload defaults from current sources."
+            "After confirmation, read connected devices and reload defaults, discarding edits."
         )
         self.reset_btn.setFixedHeight(30)
         self.reset_btn.setSizePolicy(
@@ -813,7 +813,10 @@ class ExpTabWidget(QWidget):
         try:
             self._cfg.reset()
         except Exception as exc:
-            if self._cfg.unavailable_reason is None:
+            device_read_rejected = isinstance(exc, FailedPreconditionError) and (
+                exc.reason_code in {"device_busy", "device_read_failed"}
+            )
+            if not device_read_rejected and self._cfg.unavailable_reason is None:
                 raise
             self._dialog_presenter.critical(self, "Reset config failed", str(exc))
             return

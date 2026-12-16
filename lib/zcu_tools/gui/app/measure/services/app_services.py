@@ -198,6 +198,7 @@ def build_app_services(  # noqa: PLR0913
 
     tab_forms = TabFormResources(
         mutation_allowed=lambda tab_id: not state.is_tab_busy(tab_id),
+        read_devices=device.read_connected_devices,
     )
     writeback = WritebackService(
         context,
