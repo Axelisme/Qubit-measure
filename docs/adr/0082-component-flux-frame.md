@@ -17,11 +17,11 @@ date: 2026-10-27
 
 **規則。** 量測 fluxdep 從擬合與同次 Run-start snapshot 提出 period 和 offset。Period 的大小可重校，原方向保留；被掃儀器的擬合位置取代其 snapshot 值，只扣一次。其他儀器以該次 snapshot 的值計入，不用目前 device cache 補。缺整份 snapshot 時無從還原其他線的貢獻；單台沒有觀察值不妨礙其餘值換算。量測端的拒絕與計算見 [Lab 的 fluxdep writeback 接縫](../../zcu_lab/v2/support/measure/README.md#fluxdep-writeback)。
 
-獨立 Fluxdep 的 `gui.app.fluxdep.core.export_fluxdep_fit` 用目前的 fit 取得能量，用目前所有已對齊的譜推導 predictor 的 offset 與 signed periods。推導用該批譜的對齊線、flux jump 與同次 snapshot，不讀 component 或 live device。選填的 global 寫回只更新已宣告的能量與推導出的 period，不讀 `flux_dev`、不比對 component 單位、不改 component offset。不同批次可能經歷 flux jump，資料集的對齊不能代替目前的校準。Flux 與 fit 各看當前對應步驟的狀態，不用匯出當下的選區決定參與的譜，也不在工作檔保存搜尋時的來源譜。
+獨立 Fluxdep 的 `gui.app.fluxdep.core.export_fluxdep_fit` 用目前的 fit 取得能量，用目前所有已對齊的譜推導 predictor 的 offset 與 signed periods。推導用該批譜的對齊線、flux jump 與同次 snapshot，不讀 component 或 live device。選填的寫回讀取當前 global，只更新已宣告的能量與推導出的 period，不讀 `flux_dev`、不比對 component 單位、不改 component offset。不同批次可能經歷 flux jump，資料集的對齊不能代替目前的校準。Flux 與 fit 各看當前對應步驟的狀態，不用匯出當下的選區決定參與的譜，工作檔不另存 fit 對應的來源譜清單。
 
-**方向。** 保留 component 已有的方向，即使兩台既有方向與推導的相對方向衝突也只警告。新儀器參照相對方向可解的共同儀器，無可用參照時寫正值並警告。若 component 沒有任何 period，沿用 predictor 選中的方向，即使部分方向不確定：資料可能已排除全正，也不應無故與 predictor 分歧。多儀器無任何 snapshot，或無自洽解而整組靠猜時，predictor 仍匯出，先假定儀器方向同號，再隨 offset 約化，並附警告。寫回仍保留既有方向，新儀器用正值；component 沒有任何 period 時則全寫正值。
+**方向。** 保留 component 已有的方向，即使兩台既有方向與推導的相對方向衝突也只警告。新儀器參照相對方向可解的共同儀器，無可用參照時寫正值並警告。若 component 沒有任何 period，沿用 predictor 選中的方向，即使部分方向不確定：資料可能已排除全正，也不應無故與 predictor 分歧。多儀器無任何 snapshot，或無自洽解而整組靠猜時，predictor 仍匯出，先假定儀器方向同號，再隨 offset 約化，並附警告。整組靠猜時，寫回仍保留既有方向，新儀器用正值。若這時 component 沒有任何 period，全部寫正值並警告，不沿用 predictor 約化後的號。
 
-**邊界。** `analysis.fluxdep.flux_frame` 擁有[資料集推導及寫回方向](../../lib/zcu_tools/analysis/fluxdep/README.md#推導-predictor-flux-frame)。Lab 的 [`plan_fluxdep_export`](../../zcu_lab/fluxdep_export.py) 將結果對應到 component 欄位；框架不解讀這些 lab 欄位。寫回與輸出的驗證及提交順序見 [ADR-0072〈分析 app 的輸出與寫回〉](0072-module-boundaries.md#分析-app-的輸出與寫回)。
+**邊界。** `analysis.fluxdep.flux_frame` 擁有[資料集推導及寫回方向](../../lib/zcu_tools/analysis/fluxdep/README.md#推導-predictor-flux-frame)。Lab 的 [`plan_fluxdep_export`](../../zcu_lab/fluxdep_export.py) 將結果對應到 component 欄位；框架不解讀這些 lab 欄位。何時要同時選 Entry 與 Qubit，以及驗證與提交順序，見 [ADR-0072〈分析 app 的輸出與寫回〉](0072-module-boundaries.md#分析-app-的輸出與寫回)。
 
 **依據。** 使用者 2026-10-27 指出跨批資料可能有 flux jump，不能套成一份共同 offset。使用者 2026-12-16 裁定輸出 frame 與能量各自取對齊與 fit 狀態、寫回方向，以及空 period 時沿用推導方向的例外。原始討論未入庫。
 
