@@ -1,64 +1,40 @@
-**讀者：** framework-dev、agent。開啟既有 entry、選 fluxonium 元件，或把原始譜選擇交給分析 app。
+**讀者：** framework-dev、agent。為分析 app 組裝選填的 global 寫回目標，或讀取使用者選取的原始譜。
 
 # Analysis project
 
 ## Quick start
 
-已持有 `ResultEntry` 的腳本，從 `zcu_tools.gui.app.analysis_project.core` 匯入 [`fluxonium_components`](#fluxonium_components)，傳 `snapshot(entry.parameters())`。有 UI 時，可用 [EntryDialog](#entrydialog) 或[啟動選項](#cli-options)取得 `AnalysisTarget`。
+腳本用 [`open_analysis_entry`](#open_analysis_entry) 及 [`ExportTarget`](#exporttarget) 從既有 entry 選寫回元件。已持有 `ResultEntry` 時，可傳 `snapshot(entry.parameters())` 給 [`fluxonium_components`](#fluxonium_components) 列候選。先[註冊 lab components](../../../../../zcu_lab/README.md#lab-組裝與註冊)。只輸出檔案時不必開 entry。
 
-## Fluxonium 元件與分析目標
+## 選填的寫回目標
 
-GUI 先用 [`AnalysisEntry`](#analysisentry) 開既有 entry，再用 [`AnalysisTarget`](#analysistarget) 保存已驗證的元件。路徑固定為 `project_root/result` 和 `project_root/Database`，不從 chip／qubit 名稱推導。Open 只讀指定 entry，不建立新 entry；需要列候選時才用 `list_names` 查該 Result root。呼叫端先註冊 lab components 才開目標，見[腳本的註冊與開檔範例](../../../analysis/fluxdep/README.md#export-the-accepted-fit)。
+[`EntryQubitFields`](export_fields.py) 供兩個 GUI 共用。Entry 路徑指向既有目錄本身；不掃描 Result root，也不建立 entry 或 Database。成功開啟後，Qubit 按 global 文件順序列 fluxonium。有效的 `qubit` alias 只作預選；沒有可用 alias 就由使用者明選。不合法的路徑或沒有候選時，在欄旁說明。兩欄都空白只寫輸出檔；只填一欄會擋下 Export。
 
-[ADR-0072〈分析 app 的 entry/component owner〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)界定共用選擇、檔案格式和數值 owner。需要依 component 取裝置校準時，用 [Fluxdep 的 `component_flux_context`](../fluxdep/README.md#component_flux_context)，不在這裡推導。
+[`SavePathField`](export_fields.py) 是兩個 GUI 的輸出欄。輸出與 Entry 欄接受 `~`，Browse 初次從程序工作目錄開始；再開時使用欄位展開後的位置。用輸出的 Browse 選既有檔或連結會要求確認；直接填路徑不另詢問。兩個 core 共用 [`validate_export_destination`](core.py)：父目錄須存在，輸出不能是目錄，也不能直接或透過連結指向所選 entry 的 global 檔。
 
 ## 選擇原始光譜
 
-[共用 Source 區](../../widgets/README.md#spectrum-load)負責檔案及資料夾瀏覽。這裡的 [`NativeSpectrumDialog`](#nativespectrumdialog) 加上 native 變數、儀器軸與兩種格式共用的 Device 欄。Native 資訊列列實驗名、point、開始時間；Labber 列軸與單位且可選頻率軸。預覽和載入使用同一組軸角色。裝置名稱與單位是否適用由 app 決定：[Fluxdep Load](../fluxdep/README.md#領域邊界不碰-experimentv2) 與 [Dispersive one-tone Load](../dispersive/README.md#以-predictor-投影-one-tone)分別記各自限制。
+[共用 Source 區](../../widgets/README.md#spectrum-load)負責檔案及資料夾瀏覽。這裡的 [`NativeSpectrumDialog`](#nativespectrumdialog) 加上 native 變數、儀器軸與兩種格式共用的 Device 欄。Native 資訊列列實驗名、point、開始時間；Labber 列軸與單位且可選頻率軸。預覽和載入使用同一組軸角色。各 app 在記憶體各自保存對話框的瀏覽位置，關閉程序不寫入偏好。裝置名稱與單位是否適用由 app 決定：[Fluxdep Load](../fluxdep/README.md#領域邊界不碰-experimentv2) 與 [Dispersive one-tone Load](../dispersive/README.md#以-predictor-投影-one-tone)分別記各自限制。
 
-格式選擇與讀取失敗的回報見 [`datafile.read_spectrum_source`〈Labber〉](../../../datafile/README.md#labber)；分析端使用 [J1 的光譜投影](../../../analysis/fluxdep/README.md#j1-read-and-project-the-spectrum)。`spectrum_display_name` 只截取 POSIX 或 Windows 路徑的「上層目錄/檔名」；純名稱照原文顯示。不更改識別或讀檔。
+格式選擇與讀取失敗的回報見 [`datafile.read_spectrum_source`〈Labber〉](../../../datafile/README.md#labber)；分析端用 [J1 的光譜投影](../../../analysis/fluxdep/README.md#j1-read-and-project-the-spectrum)。[`project_native_spectrum`](../../../analysis/fluxdep/native.py) 說明明選軸的驗證，不從 cfg 或實驗定義推測。`spectrum_display_name` 只截取 POSIX 或 Windows 路徑的「上層目錄/檔名」；純名稱照原文顯示。不更改識別或讀檔。
 
 ## 中性模組的依賴
 
-`analysis-project-core-no-gui` 阻止 `zcu_tools.gui.app.analysis_project.core` 匯入 Qt、GUI 機制及本 app 的其他模組；`shared-no-analysis-project` 阻止共用 GUI、Measure 與 workflows 反向依賴本 package。匯入規則見 [ADR-0072〈可執行投影〉](../../../../../docs/adr/0072-module-boundaries.md#可執行投影)。
+[ADR-0072〈分析 app 的輸出與寫回〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的輸出與寫回)界定共用目標及 app 匯出器的分工；[可執行投影](../../../../../docs/adr/0072-module-boundaries.md#可執行投影)列 `analysis-project-core-no-gui` 和 `shared-no-analysis-project` 擋住的匯入。
 
 ## Reference
 
 ### `fluxonium_components`
 
-[`core.fluxonium_components`](core.py) 從參數文件按原序取 `qubit/fluxonium` 或 `qubit/fluxonium/` 子 kind 的元件。不讀 alias，也不改文件或裝 GUI。
+[`core.fluxonium_components`](core.py) 從參數文件按原序取 `qubit/fluxonium` 或其斜線分隔的子 kind。不讀 alias、不改文件。
 
-### `AnalysisSelection`
+### `open_analysis_entry`
 
-[`AnalysisSelection`](selection.py) 保存尚未開啟的 root、entry 和 component。不讀檔；只有 component 而無 entry 時拒絕。
+[`open_analysis_entry(path)`](core.py) 開啟指定的既有 `ResultEntry`；目錄須含有效的 `parameters.yaml`。不寫檔。用 [`ResultEntry.parameters()`](../../../resources/entry/result_entry.py) 取 global 參數。路徑與讀取失敗見 docstring。
 
-### `AnalysisEntry`
+### `ExportTarget`
 
-[`AnalysisEntry`](entry.py) 的 `open`／`list_names` 共用 Result root。Open 不讀 alias，沒有合法元件時報錯。只有 `select()` 省略 component 時才解析 global `qubit`；缺失、未綁或無效不改選第一個。顯式名稱也必須是已知的 fluxonium 元件。
-
-### `AnalysisTarget`
-
-[`AnalysisTarget.open`](entry.py) 要求 `selection.entry` 非空，開啟既有 entry 並選已驗證的元件，帶 `ResultEntry` resource 和絕對 result root。開檔或選擇的失敗照傳。
-
-### `require_target`
-
-[`require_target`](entry.py) 缺 target 時以 `FailedPreconditionError(no_entry)` 拒絕分析寫入。
-
-### `EntryDialog`
-
-[`EntryDialog`](entry_dialog.py) 輸入 Project root 或按 **Browse…** 選資料夾，選 Entry 後按 **Open entry**，再選 Component。改 root 或 Entry 會清掉舊目標。能解析的 `qubit` alias 只作預選；解析失敗顯示原因，使用者明選前停用 OK。不補 alias 或採用失敗候選。`selected_target()` 未選齊時回 None。
-
-### CLI options
-
-`--project-root` 指定 root，`--entry` 指定既有 entry，`--component` 指定元件。省略 entry 可先開空視窗再手選，適合 alias 無效時。指定 entry 且省略 component 則依 [AnalysisEntry 的選擇規則](#analysisentry)解析 alias。
-
-### `add_analysis_entry_cli_options`
-
-[`add_analysis_entry_cli_options`](launcher.py) 將[共用選項](#cli-options)登記到 parser。
-
-### `analysis_selection_from_args`
-
-[`analysis_selection_from_args`](launcher.py) 用 flags 和預設 project root 組 [AnalysisSelection](#analysisselection)，不開檔。
+[`ExportTarget(entry, component)`](core.py) 接收既有 `ResultEntry` 與明填的 global 元件名稱，不解析 alias。匯出時再從當前 global 驗證元件仍在且 kind 未變；失敗後重新選取元件。
 
 ### `NativeSpectrumSelection`
 
@@ -70,4 +46,4 @@ GUI 先用 [`AnalysisEntry`](#analysisentry) 開既有 entry，再用 [`Analysis
 
 ### `NativeSpectrumDialog`
 
-[`NativeSpectrumDialog`](native_dialog.py) 不讀 component 或 predictor。唯一的二維複數變數可預選；所選變數的兩軸中恰有一個頻率軸，才預選另一軸為儀器軸。Axis 切換只用於 Labber 二維譜。缺可載入的二維譜、必填選擇或合法名稱時停用 OK；子類可拒絕譜並提供原因。
+[`NativeSpectrumDialog`](native_dialog.py) 只接收 caller 提供的裝置選項，不讀 component 或 predictor。唯一的二維複數變數可預選；所選變數的兩軸中恰有一個頻率軸，才預選另一軸為儀器軸。Axis 切換只用於 Labber 二維譜。缺可載入的二維譜、必填選擇或合法名稱時停用 OK；子類可拒絕譜並提供原因。

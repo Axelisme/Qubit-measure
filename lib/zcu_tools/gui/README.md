@@ -56,9 +56,13 @@ Runtime 安裝一個 application event filter，讓 `QMessageBox` 的主文字�
 
 `behavior.close()` 和 scope 都關完後才 arm watchdog；若卡在清理中，不會有 watchdog 記錄。Teardown 後看 session log 中的 `GUI exit watchdog armed`。若 5 秒後程序仍未退出，Python thread stacks（含 interpreter finalization）會進同一 log。停用 file logging 時改到 stderr。回報慢退出時附這份 log。
 
+視窗接受關閉後，若 [`GuiAssembly.exit_without_finalizers`](runtime.py) 表示不能等待在途的背景工作，runtime 先寫完 log，然後用 Qt 事件迴圈的退出碼直接結束程序，不析構仍可能使用的 Qt 物件。是否接受由 app 決定，見 [Fluxdep 的強制關窗](app/fluxdep/README.md#關窗)與 [Dispersive 的逾時處理](app/dispersive/README.md#gui-組裝與背景工作)。
+
+其它退出路徑在 behavior 與 scope 都成功關閉後，趁 QApplication 還在時析構剩餘視窗，避免 Python reference cycle 延長 Qt 視窗生命。關閉失敗則將視窗留給 app 重試並傳出錯誤；成功拆除視窗也不吞掉原啟動錯誤。
+
 ## Entry selection
 
-量測使用 [Session 的 entry/point 接縫](session/README.md#contextsession-environment-與-run-snapshot)，單機分析工具則用 [Analysis project 的 entry/component 接縫](app/analysis_project/README.md#fluxonium-元件與分析目標)。兩者的所有權見 [ADR-0072〈分析 app 的 entry/component owner〉](../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
+量測使用 [Session 的 entry/point 接縫](session/README.md#contextsession-environment-與-run-snapshot)。單機分析依路徑讀寫，只在 Export 時可選 [global 寫回目標](app/analysis_project/README.md#選填的寫回目標)，不建立量測 session。
 
 ## Shared session dialogs (`session/ui/`)
 

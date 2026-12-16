@@ -4,7 +4,7 @@
 
 ## Quick start: fit a fluxonium spectrum in a script
 
-把範例放在同一支腳本。先建一次集合，對每張譜跑 J1–J3，再存 checkpoint 和搜尋。需要頻譜檔、裝置名稱、兩條對齊線、拾點門檻，以及已生成的 [fluxonium 資料庫](../../notebook/analysis/fluxdep/README.md#資料庫產生scriptsgenerate_fluxonium_samplepy)。要寫入正式參數時才執行[匯出](#export-the-accepted-fit)。
+把範例放在同一支腳本。先建一次集合，對每張譜跑 J1–J3，再存 checkpoint 和搜尋。需要頻譜檔、裝置名稱、兩條對齊線、拾點門檻，以及已生成的 [fluxonium 資料庫](../../notebook/analysis/fluxdep/README.md#資料庫產生scriptsgenerate_fluxonium_samplepy)。檢查 fit 後可[匯出 predictor](#export-the-accepted-fit)，不必寫回正式參數。
 
 ```python
 from zcu_tools.analysis.fluxdep.models import SpectrumResult
@@ -214,34 +214,17 @@ fit_freqs = filtered.freqs[filtered.point_mask]
 
 ### Export the accepted fit
 
-人工接受之後才選擇寫入目的地。傳 `project_root`（Path）、`entry_name`、`component`，以及提供 alignment 的掃描。`require_export_unit` 只核對單位，不換算也不寫檔。[匯出函式的 docstring](../../gui/app/fluxdep/core.py)說明 predictor、global 欄位及 ledger 的寫入與部分失敗；用 receipt 分辨 predictor 與 calibration 的結果。
+人工接受後，將輸出路徑、GHz 的擬合參數及依載入順序保存的完整 `FluxdepSpectrum` 集合交匯出器。未對齊的譜也保留，因為其 flux jump 標記可能切開兩張已對齊的譜。這裡使用 [J3 重開的工作檔](#write-the-checkpoint)與已接受的搜尋結果：
 
-```python
-from zcu_lab.assembly import lab_definitions
-from zcu_tools.gui.app.analysis_project.core import fluxonium_components
-from zcu_tools.gui.app.fluxdep.core import export_fluxdep_fit, require_export_unit
-from zcu_tools.resources.entry import ResultEntry, snapshot
-from zcu_tools.resources.entry.registry import component_registry
+```python fragment
+from pathlib import Path
 
-lab = lab_definitions()
-lab.register_components(component_registry)
-entry = ResultEntry.open(
-    entry_name, result_root=project_root / "result", database_root=project_root / "Database"
-)
-if component not in fluxonium_components(snapshot(entry.parameters())):
-    raise ValueError(f"Choose a fluxonium component: {component!r}")
+from zcu_tools.gui.app.fluxdep.core import export_fluxdep_fit
 
-require_export_unit(
-    entry, component, aligned,
-    planner=lab.fluxdep_export_planner,
-    flux_context_provider=lab.component_flux_context_provider,
-)
-receipt = export_fluxdep_fit(
-    entry, component, result.params, name, aligned,
-    planner=lab.fluxdep_export_planner,
-    flux_context_provider=lab.component_flux_context_provider,
-)
+receipt = export_fluxdep_fit(Path("Q1.json"), result.params, reopened.spectrums)
 ```
+
+要另更新元件，依 [`export_fluxdep_fit` 的契約](../../gui/app/fluxdep/README.md#export_fluxdep_fit)傳入寫回目標及 lab planner。[Fluxdep Notebook](../../../../notebook_md/analysis/fluxdep_fit.md)示範兩種用法。
 
 ## Spectrum projection
 
@@ -265,6 +248,26 @@ receipt = export_fluxdep_fit(
 
 [`SpectrumResult`](models.py) 用 `offset + device_value / period` 投影該譜的點，period 帶符號且非零。J2 的正週期只是該譜的 alignment 結果。Device snapshot 的其他純量不是這個映射的加項。`spectrum_device_value_at_flux` 用該映射求目標 flux 對應的原生值。不要把這個逐譜校準與[多 device Component flux frame](../README.md#多-device-flux-座標)混用。
 
+## 推導 predictor flux frame
+
+[`derive_flux_frame`](flux_frame.py) 從依載入順序排列的已對齊譜，推導整批共同的 signed periods 及最後一段的 offset。呼叫端依全部譜的 flux jump 標記分段，再用各張已對齊譜的 half、period、儀器、原生單位與 acquisition snapshot 建立 `FrameScan`。函式不讀 fit 或檔案。
+
+```python
+from zcu_tools.analysis.fluxdep.flux_frame import FrameScan, derive_flux_frame
+
+derived = derive_flux_frame([
+    FrameScan("A", "coil", "mA", 1.0, 10.0, {"local": {"value": 0.2, "unit": "V"}}, 0),
+    FrameScan("B", "local", "V", 0.1, 1.0, {"coil": {"value": 0.0, "unit": "mA"}}, 0),
+])
+assert derived.relative_direction("coil", "local") == -1
+```
+
+同段的兩張譜約束出 0.4 Φ₀、coil −10 mA/Φ₀ 及 local +1 V/Φ₀。即使單台方向不唯一，一對儀器在所有自洽解裡相對方向相同，仍可定出該對的相對方向。結果的 warnings 區分缺快照、方向不確定與無自洽解。最後一張參與方程的譜決定 offset，約化到 0–0.5 Φ₀。方程容差、約化時何時翻號，以及整份快照缺失和個別值缺失如何分別處理，見 [`derive_flux_frame` 的 docstring](flux_frame.py)。
+
+## 規劃 component period
+
+[`plan_period_writeback`](flux_frame.py) 把結果換算到 component 已有的方向，回傳需要更新的 period 及警告，不碰 I/O。方向裁定與例外見 [ADR-0082〈量測 writeback 與獨立分析匯出〉](../../../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)；參照順序、無效輸入和回傳單位見 docstring。
+
 ## Checkpoints
 
 [`resources.fluxdep_session_file`](../../resources/fluxdep_session_file.py) 讀寫 [spectrums v3 工作檔](../../../../docs/storage-format-history/fluxdep-spectrums-v3.md)。重開不會讀原始譜或補做缺少的分析。Save 除非傳 `replace=True` 否則拒絕覆寫；工作檔不是量測正本。
@@ -283,7 +286,7 @@ receipt = export_fluxdep_fit(
 
 ## 前端與檔案邊界
 
-[Fluxdep GUI](../../gui/app/fluxdep/README.md) 管理 picker、確認與下游結果失效時機。[Notebook fluxdep](../../notebook/analysis/fluxdep/README.md) 提供獨立的互動入口與 least-squares 微調。[ADR-0072〈分析 app 的 entry/component owner〉](../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner) 劃分 core 匯出、前端與數值模組；[ADR-0075〈L3 跨實驗整合分析〉](../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析) 說明腳本為何直接呼叫分析庫。數值結果不代表操作者已接受 fit。
+[Fluxdep GUI](../../gui/app/fluxdep/README.md) 管理 picker、確認與下游結果失效時機。[Notebook fluxdep](../../notebook/analysis/fluxdep/README.md) 提供獨立的互動入口與 least-squares 微調。[ADR-0072〈分析 app 的輸出與寫回〉](../../../../docs/adr/0072-module-boundaries.md#分析-app-的輸出與寫回) 劃分 core 匯出、前端與數值模組；[ADR-0075〈L3 跨實驗整合分析〉](../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析) 說明腳本為何直接呼叫分析庫。數值結果不代表操作者已接受 fit。
 
 ## 決策
 

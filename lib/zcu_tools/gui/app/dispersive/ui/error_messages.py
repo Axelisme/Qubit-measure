@@ -32,7 +32,7 @@ def friendly_io_message(action: str, filepath: str, exc: Exception) -> str:
 
     if isinstance(exc, FileNotFoundError) or "unable to open file" in raw.lower():
         if action == "Export":
-            head = f"Could not write {name!r}. Check the entry path and permissions."
+            head = f"Could not write {name!r}. Check the output path and permissions."
         elif not os.path.exists(filepath):
             head = f"File not found: {name!r}. Check the path and try again."
         else:
@@ -55,17 +55,13 @@ def friendly_io_message(action: str, filepath: str, exc: Exception) -> str:
 _FIT_RULES: list[FriendlyRule] = [
     (
         lambda low: "no fluxonium fit inputs" in low,
-        "Load a fluxonium predictor from the opened entry first.",
+        "Load a fluxonium predictor first.",
     ),
     (lambda low: "no one-tone" in low, "Load a one-tone spectrum first."),
     (lambda low: "no preprocessing" in low, "Run preprocessing before fitting g."),
     (
-        lambda low: "no bare_rf" in low,
-        "No bare_rf set — load the fit inputs to seed it.",
-    ),
-    (
         lambda low: "no dispersive fit result" in low,
-        "Nothing to export yet — fit g first.",
+        "Accept g / r_f before exporting.",
     ),
 ]
 

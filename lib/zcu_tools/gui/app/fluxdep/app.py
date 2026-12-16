@@ -1,19 +1,17 @@
 """Composition root for the fluxdep-gui.
 
 Wires State + Controller + MainWindow behind the shared GUI process runtime.
-Unlike measure-gui there is no registry/role-catalog (no experiment adapters)
-and no automatic session restore. Load reads raw spectra; Open and Save use
-spectrums v3. Export writes an eligible predictor v2, declared global fields
-and the entry analysis ledger.
+There are no experiment adapters or automatic session restore. Load reads raw
+spectra; Open and Save use spectrums v3. Export writes a predictor at the
+selected path, with optional writeback to an existing entry.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
-from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.lab import FluxDepGuiLab
 from zcu_tools.gui.runtime import (
     GuiAssembly,
@@ -24,6 +22,7 @@ from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.resources.entry.registry import component_registry
 
 if TYPE_CHECKING:
+    from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
     from zcu_tools.gui.remote.rpc_endpoint import ControlOptions
 
 
@@ -36,23 +35,18 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
     def __init__(
         self,
         lab: FluxDepGuiLab,
-        selection: AnalysisSelection,
+        simulation_root: Path,
     ) -> None:
-        """Register lab components, then open the requested entry and bind policies.
+        """Register lab components and bind the app's run and export policies.
 
-        selection supplies the project root, entry and optional component. Empty
-        entry leaves the GUI unopened. AnalysisSelection construction rejects a
-        component without an entry before this behavior is constructed.
-        Registration and target errors propagate before window assembly.
-        A None planner preserves viewing/search but refuses export. A None flux
-        provider refuses operations that require component context.
+        simulation_root is the bundled search database directory, not an entry
+        path. Registration failures propagate; no entry is opened.
         """
         lab.register_components(component_registry)
-        self._export_planner = lab.fluxdep_export_planner
         self._experiment_types = lab.fluxdep_experiment_types
-        self._flux_context_provider = lab.component_flux_context_provider
-        self._project = AnalysisTarget.open(selection) if selection.entry else None
-        self._project_root = str(selection.project_root)
+        self._export_planner = lab.fluxdep_export_planner
+        self._simulation_root = simulation_root
+        self._window: MainWindow | None = None
 
     def assemble(self, control: ControlOptions | None) -> GuiAssembly:
         """Build the local controller and window on the Qt thread.
@@ -63,7 +57,6 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
         if control is not None:
             raise ValueError(f"{self.spec.app_name} does not support remote control")
         from zcu_tools.gui.app.fluxdep.controller import Controller
-        from zcu_tools.gui.app.fluxdep.event_bus import EventBus
         from zcu_tools.gui.app.fluxdep.search import FluxDepSearchRuntime
         from zcu_tools.gui.app.fluxdep.state import FluxDepState
         from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
@@ -88,29 +81,33 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
             runner.submit(compute, on_done=on_done, on_error=on_error)
 
         ctrl = Controller(
-            FluxDepState(self._project),
-            EventBus(),
-            project_root=self._project_root,
+            FluxDepState(),
+            simulation_root=self._simulation_root,
             interactive_owner=owner,
             interactive_background=submit_interactive,
             search_runtime=FluxDepSearchRuntime(search_runner, search_progress),
+            export_planner=self._export_planner,
         )
-        if self._flux_context_provider is not None:
-            ctrl.configure_flux_context(self._flux_context_provider)
-        if self._export_planner is not None:
-            ctrl.configure_export(self._export_planner)
         window = MainWindow(
             ctrl,
             experiment_types=self._experiment_types,
             interactive_runner=runner,
             search_runner=search_runner,
         )
+        self._window = window
         search_transport.setParent(window)
         return GuiAssembly(
             controller=ctrl,
             window=window,
             exit_without_finalizers=window.force_exit_pending,
         )
+
+    def close(self, assembly: GuiAssembly | None) -> None:
+        """Retire window callbacks, including on startup failure, without draining."""
+        del assembly
+        if self._window is not None:
+            self._window.dispose()
+            self._window = None
 
 
 __all__ = ["FluxDepGuiBehavior"]

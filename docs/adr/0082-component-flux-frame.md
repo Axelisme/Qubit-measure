@@ -13,15 +13,17 @@ date: 2026-10-27
 
 **依據。** 使用者 2026-10-27 裁定零輸出 offset、各線獨立係數及預設儀器。以其他線的 integer 作錨點會讓第一條線無法獨立校準。Membership 與 detached device 的接線為 advisor 代裁，使用者未覆核。
 
-## 量測 fluxdep writeback 與 app Export params 分開
+## 量測 writeback 與獨立分析匯出
 
-**規則。** 量測 fluxdep 從擬合與同次 Run-start snapshot 提出 period 和 offset。Period 的大小可重校，原方向保留；被掃儀器的擬合位置取代其 snapshot 值，只扣一次。其他儀器以該次 snapshot 的值計入，不用目前 device cache 補。缺整份 snapshot 時無從還原其他線的貢獻；單台沒有觀察值不妨礙其餘值換算。量測端的拒絕與計算見 [Lab 的 fluxdep writeback 接縫](../../zcu_lab/v2/support/measure/README.md#fluxdep-writeback)。快照標量的解讀見 [Device〈實驗控制與 acquisition snapshot〉](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)。詳見 [App 的 predictor 反解](../../lib/zcu_tools/gui/app/fluxdep/README.md#export_fluxdep_fit)。
+**規則。** 量測 fluxdep 從擬合與同次 Run-start snapshot 提出 period 和 offset。Period 的大小可重校，原方向保留；被掃儀器的擬合位置取代其 snapshot 值，只扣一次。其他儀器以該次 snapshot 的值計入，不用目前 device cache 補。缺整份 snapshot 時無從還原其他線的貢獻；單台沒有觀察值不妨礙其餘值換算。量測端的拒絕與計算見 [Lab 的 fluxdep writeback 接縫](../../zcu_lab/v2/support/measure/README.md#fluxdep-writeback)。
 
-獨立 fluxdep app 載入光譜時，保存同次快照裡每台有有限數值的儀器，不限於被掃儀器。
+獨立 Fluxdep 的 `gui.app.fluxdep.core.export_fluxdep_fit` 用目前的 fit 取得能量，用目前所有已對齊的譜推導 predictor 的 offset 與 signed periods。推導用該批譜的對齊線、flux jump 與同次 snapshot，不讀 component 或 live device。選填的 global 寫回只更新已宣告的能量與推導出的 period，不讀 `flux_dev`、不比對 component 單位、不改 component offset。不同批次可能經歷 flux jump，資料集的對齊不能代替目前的校準。Flux 與 fit 各看當前對應步驟的狀態，不用匯出當下的選區決定參與的譜，也不在工作檔保存搜尋時的來源譜。
 
-獨立 fluxdep app 的 Export params 更新能量與選定 `flux_dev` 的 period，不改 component offset；當批資料的對齊只屬於該批的 predictor。多批量測之間可能發生 flux jump，單筆對齊不能用來決定目前的 component offset。[Fluxdep app 的 Export params](../../lib/zcu_tools/gui/app/fluxdep/README.md#entry-and-export)說明其結果與略過情形。
+**方向。** 保留 component 已有的方向，即使兩台既有方向與推導的相對方向衝突也只警告。新儀器參照相對方向可解的共同儀器，無可用參照時寫正值並警告。若 component 沒有任何 period，沿用 predictor 選中的方向，即使部分方向不確定：資料可能已排除全正，也不應無故與 predictor 分歧。多儀器無任何 snapshot，或無自洽解而整組靠猜時，predictor 仍匯出，先假定儀器方向同號，再隨 offset 約化，並附警告。寫回仍保留既有方向，新儀器用正值；component 沒有任何 period 時則全寫正值。
 
-**依據。** 使用者 2026-10-27 指出跨批資料可能有 flux jump，不能套成一份共同 offset。App 反解的資料來源與單位分工由 advisor 於 2026-10-27 代裁（當時 ADR-0072〈Device snapshot 標量的解讀 owner〉，Git `257e8cc3a`）。使用者未覆核。載入時保存全部數值儀器由使用者 2026-12-14 裁定，2026-12-15 確認實作規格。指名讀取與全部讀取分成兩個函式，因為同一份含非數值項的快照，前者要報錯，後者要略過。
+**邊界。** `analysis.fluxdep.flux_frame` 擁有[資料集推導及寫回方向](../../lib/zcu_tools/analysis/fluxdep/README.md#推導-predictor-flux-frame)。Lab 的 [`plan_fluxdep_export`](../../zcu_lab/fluxdep_export.py) 將結果對應到 component 欄位；框架不解讀這些 lab 欄位。寫回與輸出的驗證及提交順序見 [ADR-0072〈分析 app 的輸出與寫回〉](0072-module-boundaries.md#分析-app-的輸出與寫回)。
+
+**依據。** 使用者 2026-10-27 指出跨批資料可能有 flux jump，不能套成一份共同 offset。使用者 2026-12-16 裁定輸出 frame 與能量各自取對齊與 fit 狀態、寫回方向，以及空 period 時沿用推導方向的例外。原始討論未入庫。
 
 ## Record 與分析
 
@@ -31,9 +33,9 @@ date: 2026-10-27
 
 ## Flux 數學與元件的分界
 
-**規則。** `analysis.flux` 擁有正向計算、單儀器投影與 offset 反解，只收中立型別及 caller 提供的值與單位。不讀 component、alias、cache 或硬體。Lab provider 轉換 component，組合根把 `ComponentFluxContext` 注入 app，GUI、MCP、workflow 與模擬 startup 都用共用入口，不重算仿射式。模擬 predictor 與 `simulate.fluxonium.physical_fit` 只收 reduced flux 與能量。Workflow FrequencyModel 保留單儀器的 native alignment；caller 用 `analysis.flux` 投影輸入，並將 Fit 的 Φ₀ correction 換回 native bias。不另開接收 native input 的 analysis 或 simulate 入口。共用數學介面見 [analysis 的多儀器 flux 座標](../../lib/zcu_tools/analysis/README.md#多-device-flux-座標)。[ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)的 C14、C16 禁止 framework 反向匯入 lab 定義。單儀器對齊與修正量反算見 [Workflow 的 `FrequencyModel`／`FrequencyTracker`](../../zcu_lab/workflows/common/frequency_tracking.py)。
+**規則。** `analysis.flux` 擁有正向計算、單儀器投影與 offset 反解，只收中立型別及 caller 提供的值與單位。不讀 component、alias、cache 或硬體。呼叫端用共用入口，不重算仿射式。模擬 predictor 與 `simulate.fluxonium.physical_fit` 只收 reduced flux 與能量。Workflow FrequencyModel 保留單儀器的 native alignment；caller 用 `analysis.flux` 投影輸入，並將 Fit 的 Φ₀ correction 換回 native bias。不另開接收 native input 的 analysis 或 simulate 入口。共用數學介面見 [analysis 的多儀器 flux 座標](../../lib/zcu_tools/analysis/README.md#多-device-flux-座標)。[ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)的 C14、C16 禁止 framework 反向匯入 lab 定義。單儀器對齊與修正量反算見 [Workflow 的 `FrequencyModel`／`FrequencyTracker`](../../zcu_lab/workflows/common/frequency_tracking.py)。
 
-**依據。** 使用者 2026-10-27 確認投影及反解工具介面，並授權 advisor 決定 provider 與 caller 責任。Advisor 2026-10-28 代裁以 reduced flux 交接，使用者未覆核；另一個 native 入口只會重複同一個換算。
+**依據。** 使用者 2026-10-27 確認投影及反解工具介面。Advisor 2026-10-28 代裁以 reduced flux 交接，使用者未覆核；另一個 native 入口只會重複同一個換算。
 
 ## Component 文件版本與升級
 

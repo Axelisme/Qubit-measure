@@ -26,7 +26,7 @@
 
 3. 確認 GUI 選到 `six-fluxonium-demo/initial`，並依[來源查核](../README.md#查核目前的模擬來源)核對模擬 SoC。首次會用 [entry template](entry-template.yaml) 建元件與 aliases，不建立 library。既有 entry 保留修改；若不完整就報錯，不切到別的環境。要用新版範本開新 entry，請選新的專案根目錄；原 entry 的校準、模組和 `Database/` 成果不移到新專案。
 
-範本中的 flux frame 和讀出欄位是模擬初值，不是量測校準。啟動與環境所有權見 [ADR-0064](../../../docs/adr/0064-process-startup.md) 和 [ADR-0097](../../../docs/adr/0097-simulation-environment.md)；元件的 offset 與 signed period 見 [ADR-0082](../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)；提交時可各自選取這兩個候選，見 [ADR-0008 的 Selected Apply](../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
+範本中的 flux frame 和讀出欄位是模擬初值，不是量測校準。啟動與環境所有權見 [ADR-0064](../../../docs/adr/0064-process-startup.md) 和 [ADR-0097](../../../docs/adr/0097-simulation-environment.md)；元件的 offset 與 signed period 見 [ADR-0082](../../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)；提交時可各自選取這兩個候選，見 [ADR-0008 的 Selected Apply](../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 
 <a id="migrate-existing-working-copies-and-entries"></a>
 

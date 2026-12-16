@@ -4,7 +4,9 @@
 
 ## 視窗與分析頁
 
-[`MainWindow`](main_window.py) 持 Spectra 和 Fit。Spectra 頂列的 **Spectrum**（`fluxdep.spectrum.select`）及 **Remove** 切換或刪除譜，未選譜時隱藏 Align／Sample。Fit 第一次打開才建立 [`AnalyzePanelWidget`](analyze_panel.py)，離開只隱藏。Filter 何時能開、Search 何時能跑與何時仍可匯出，見 [Fluxdep 分析步驟](../README.md#譜集合與分析步驟)和[匯出條件](../README.md#entry-and-export)。
+[`MainWindow`](main_window.py) 持 Spectra 和 Fit。Spectra 頂列的 **Spectrum**（`fluxdep.spectrum.select`）及 **Remove** 切換或刪除譜，未選譜時隱藏 Align／Sample。Fit 第一次打開才建立 [`AnalyzePanelWidget`](analyze_panel.py)，離開只隱藏。Filter 何時能開、Search 何時能跑與何時仍可匯出，見 [Fluxdep 分析步驟](../README.md#譜集合與分析步驟)和[匯出條件](../README.md#export)。
+
+[`PredictorExportBox`](_predictor_export.py) 在 Search 表單外呈現輸出路徑、收據與警告，用共用的 [`EntryQubitFields`](../../analysis_project/export_fields.py) 選取寫回目標，可留空。Open 替換工作時重用這些欄位。視窗高度不足時只捲動搜尋參數，Search、Cancel 與 Export 留在可見區。
 
 **Align。** 拖曳期間預覽兩條線與 Half／Integer 數字，放開才提交。改數值按 Enter、Swap Lines、Auto Align 完成或 Undo 也提交；不合法的值留紅框和原因。最小線距只限制拖曳。按 Enter 只提交改過的數值，兩線可接近但不能重合。Alignment source 在控制欄頂部。改選 Alignment source 只有線位改變才記一步 Undo。Conjugate Line 和 Magnitude only 不改跟隨關係。來源規則見 [Fluxdep 的譜集合](../README.md#譜集合與分析步驟)，線位契約見 [SharedFluxPickPlugin](../../../interactive/README.md)。
 
@@ -66,6 +68,6 @@ Min distance 拖曳只預覽，放開時提交；鍵盤或滾輪立即提交。S
 
 **規則。** 當前頁只補預覽所缺的段；來源頁不等合併。等該來源新的檢定數時停用 NFA 與門檻，避免用舊檢定數換算。首次需要採點、提交改點的參數／選區或 Undo 時，另送完整偵測；Undo 若回到已發布的參數和選區，沿用已發布的結果。完整偵測走背景，避免阻塞編輯。只改筆刷寬度或模式不重算。較新的提交取代尚未交付的偵測，只有最新工作完成才在 owner loop 發布；不用進 Display 或按 Finish。
 
-待發布時 Sample 顯示 computing，不能切到 Fit、換譜、切階段、開始 Search、Open、Save 或 Export params。Detection 內仍可切預覽分頁。成功／失敗後解除。最新工作失敗時 Sample 顯示 unpublished，原因在按鈕 tooltip；上一次的採點、遮罩和 fit 不變。解鎖後 Search 與 Export params 仍按各自的 [搜尋條件](../README.md#搜尋版本與繪圖) 和 [匯出條件](../README.md#entry-and-export) 使用已發布資料，不要求先重試到成功。
+待發布時 Sample 顯示 computing，不能切到 Fit、換譜、切階段、開始 Search、Open、Save 或 Export。Detection 內仍可切預覽分頁。成功／失敗後解除。最新工作失敗時 Sample 顯示 unpublished，原因在按鈕 tooltip；上一次的採點、遮罩和 fit 不變。解鎖後 Search 與 Export 仍按各自的 [搜尋條件](../README.md#搜尋版本與繪圖) 和 [匯出條件](../README.md#export) 使用已發布資料，不要求先重試到成功。
 
 **依據。** 使用者 2026-12-13 裁定按頁補算與來源頁畫法，2026-12-14 裁定提交觸發背景發布與既有等待限制，並覆核換算欄位的停用。見[逐 trace 白化與分段快取：從同步 Finish 改為背景發布](../../../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#哪些結果該隨頁面計算)。使用者 2026-12-16 裁定待發布時不切分析頁（含 Fit），避免進 Fit 後才發現需新點的操作無法使用。

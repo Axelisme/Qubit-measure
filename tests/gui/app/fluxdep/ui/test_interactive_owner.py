@@ -13,7 +13,6 @@ import numpy as np
 import pytest
 from qtpy.QtCore import Qt
 from zcu_tools.analysis.fluxdep.search import ParamBounds
-from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import FluxJumpChangedPayload
@@ -36,9 +35,7 @@ from tests.gui.app.fluxdep._window import (
 
 @pytest.fixture
 def composition(qapp, tmp_path):
-    assembly = FluxDepGuiBehavior(
-        synthetic_lab(), AnalysisSelection(tmp_path)
-    ).assemble(None)
+    assembly = FluxDepGuiBehavior(synthetic_lab(), tmp_path).assemble(None)
     assert isinstance(assembly.controller, Controller)
     assert isinstance(assembly.window, MainWindow)
     yield assembly.controller, assembly.window
@@ -229,6 +226,7 @@ def test_flux_jump_marks_second_spectrum_without_changing_fit_or_undo(
     driver.select_tab("Fit")
     driver.click(object_name="fluxdep.fit.stage.search")
     assert driver.observe(object_name=search).enabled
+    driver.enter_text(value="predictor.json", object_name="fluxdep.fit.predictor_path")
     assert driver.observe(object_name=export).enabled
     driver.select_tab("Spectra")
     assert driver.observe(object_name=marker).enabled

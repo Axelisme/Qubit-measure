@@ -114,7 +114,7 @@ def _entry_to_file(entry: SpectrumEntry) -> FluxdepSpectrum:
 
 
 class SessionService:
-    """Read and save the published work, with no Project or source-file I/O."""
+    """Project published spectra and read or save analysis work without source-file I/O."""
 
     def __init__(self, state: FluxDepState) -> None:
         """Bind v3 persistence to the State owner."""
@@ -163,8 +163,19 @@ class SessionService:
             )
         self._state.replace_session(entries, selection, fit, settings)
 
+    def capture_spectrums(self) -> dict[str, FluxdepSpectrum]:
+        """Project the current spectra to session inputs in load order without I/O.
+
+        Owner-thread only. Published alignment, flux jump and snapshot accompany
+        each source; raw arrays can share storage with current state.
+        """
+        self._state.assert_owner_thread()
+        return {
+            name: _entry_to_file(entry) for name, entry in self._state.spectrums.items()
+        }
+
     def save(self, filepath: str, *, replace_existing: bool) -> str:
-        """Atomically save the published work to filepath; do not read Project.
+        """Atomically save the published work to filepath.
 
         The parent directory must exist. An existing destination raises
         FileExistsError unless replace_existing is True. On failure leave the
@@ -174,10 +185,7 @@ class SessionService:
         selection = self._state.selection
         fit = self._state.fit
         snapshot = FluxdepSession(
-            spectrums={
-                name: _entry_to_file(entry)
-                for name, entry in self._state.spectrums.items()
-            },
+            spectrums=self.capture_spectrums(),
             min_distance=selection.min_distance if selection.published else None,
             search_points=selection.search_points,
             search_settings=self._state.search_settings,
