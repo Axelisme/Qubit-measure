@@ -1,6 +1,6 @@
 # Mux recipes
 
-**Readers:** operator, agent. Run mux resonator, qubit and DC flux recipes, save results and review calibration proposals.
+**Readers:** operator, agent. Run mux resonator, qubit and DC flux recipes, save results and review calibration proposals. All use the [terminal reply contract](../../lib/zcu_tools/mcp/measure/tools_recipes.py) with `status`, the authored `report` and `runs`.
 
 ## mux_onetone
 
@@ -346,7 +346,7 @@ axis are shared, not per-qubit controls.
 
 ## Read conditions and results
 
-For the qubit-drive recipes below, the reply contains `status`, an authored `report` and `runs`. See the separate [OneTone](#mux_onetone) and [flux map](#mux-flux-maps) report descriptions for those recipes.
+This section covers qubit-drive reports. See the separate [OneTone](#mux_onetone) and [flux map](#mux-flux-maps) report descriptions for those recipes.
 The report's `tones` list follows native analysis order. Each row carries its
 original `index`, captured `name`, fit estimates or a `failure` reason.
 For Q3/Q1, the first row has `index: 2`, not index 0. Use that original index

@@ -138,7 +138,7 @@ with tab.save_on_exit():
     )
 ```
 
-GUI 操作失敗經 RPC 傳到 MCP recipe 時是 `GuiRpcError(reason="operation_failed")`，不是原本的例外型別。同一個 recipe 程序內直接呼叫 fitting，仍可捕捉原例外，例如 `zcu_tools.analysis.failure.AnalysisFailed`。詳見 [Recipe 作者的錯誤處理](../recipes/README.md#analyze問答與取消)。
+GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(reason="operation_failed")`，不是原本的例外型別。同一個 recipe 程序內直接呼叫 fitting，仍可捕捉原例外，例如 `zcu_tools.analysis.failure.AnalysisFailed`。詳見 [Recipe 作者的錯誤處理](../recipes/README.md#analyze問答與取消)。
 未捕捉的例外會使 recipe failed，不會轉成 AnalysisResult 的失敗值。
 範例的 result=None 分支只處理子層分析取消且無結果的情況，
 此時 status="failed"，reason 說明取消原因，Report 用 analysis_failure 保存它。
