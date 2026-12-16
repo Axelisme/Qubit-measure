@@ -22,11 +22,11 @@ status: accepted
 
 ### Form 的形狀與初值
 
-`gui.form_adapter` 用 Pydantic 輸入型別與作者的 tree 推導表單及輸出轉換。作者可用 initial-values factory 表達條件或聚合邏輯；factory 接收尚未求值的宣告初值，回傳的完整樹就是起始輸入，不再合併一份 defaults。作者選擇來源和初值，生成器負責求值和驗證，widget 不重做。見 [Form adapter README](../../lib/zcu_tools/gui/form_adapter/README.md)的 tree、factory、Slot／Template 語法及初值求值。
+`gui.form_adapter` 用 Pydantic 輸入型別與作者的 tree 推導表單及輸出轉換。作者可用 initial-values factory 表達條件或聚合邏輯；factory 接收尚未求值的宣告初值，回傳的完整樹就是起始輸入，不再合併一份 defaults。作者選擇來源和初值，生成器負責求值和驗證，widget 不重做。見 [Form adapter 的 factory 契約](../../lib/zcu_tools/gui/form_adapter/README.md#選擇入口)與 [Seed diagnostics](../../lib/zcu_tools/gui/form_adapter/README.md#seed-diagnostics)。
 
 `Slot` 讀固定 capture；`Template` 從注入的持久範本建 inline。缺來源時，是否改用 Template 由 lab 的 helper 或 Python 分支決定，不讓生成器猜 fallback；來源存在但 family 不相容仍報錯。One-tone 的實際選擇見 [one-tone README](../../zcu_lab/v2/onetone/README.md)，不是所有實驗都用同一 Slot。
 
-只為組裝執行所需的常數不進 Form。Adapter 可在交給 core 前組裝 cfg；只在實驗執行內部使用的固定值由 core 的 `run` 補，例如不在實驗 cfg 宣告固定的採集次數。輸入型別中必填而 Run 後來會覆寫的欄位，作者須宣告 `Hidden` 並填合法值；不從同名欄位或 sweep 推論。需要顯示的執行或分析欄位可依需要宣告可編輯或唯讀。必須由作者推導、不讓操作者更改的執行索引亦可用 `Hidden`，例如 two-qubit Form 從 capture 推導選中的 tone 位置。見 [Hidden 填入值](../../lib/zcu_tools/gui/form_adapter/README.md#hidden-填入值)及 [ADR-0079 的子樹唯讀](0079-form-field-transitions.md#宣告唯讀與子樹)。
+只為組裝執行所需的常數不進 Form。Adapter 可在交給 core 前組裝 cfg；只在實驗執行內部使用的固定值由 core 的 `run` 補，例如不在實驗 cfg 宣告固定的採集次數。輸入型別中必填而 Run 後來會覆寫的欄位，作者須宣告 `Hidden` 並填合法值；不從同名欄位或 sweep 推論。需要顯示的執行或分析欄位可依需要宣告可編輯或唯讀。必須由作者推導、不讓操作者更改的執行索引亦可用 `Hidden`，例如 [two-qubit 的 tone 位置](../../zcu_lab/v2/support/measure/README.md#mux-綁定驗證)。見 [Hidden 填入值](../../lib/zcu_tools/gui/form_adapter/README.md#hidden-填入值)及 [ADR-0079 的子樹唯讀](0079-form-field-transitions.md#宣告唯讀與子樹)。
 
 **依據。** 使用者 2026-10-19、10-20 裁定組裝用固定值不曝露，建議對 Run 覆寫欄位填合法佔位或標記路徑；`Hidden` 是 agent 的實作選擇。使用者 2026-11-01 裁定作者以 helper 避免重複來源名稱；2026-11-02 裁定 factory 接收宣告初值並採用完整回傳樹。使用者 2026-11-18 檢視推導、Hidden 與呈現設計，只把 agent 的選擇當作建議，不視為裁定。使用者 2026-11-21 追認 advisor 讓 LogPoints 沿用 Range 的樹上初值接縫及提供正值分支的代裁。現行只做整數，有實驗需要浮點對數掃描時，再連同 core 的清單掃描設計。局部做法見 [Log／List 整數清單](../../lib/zcu_tools/gui/form_adapter/README.md#loglist-整數清單)。
 

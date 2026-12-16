@@ -20,7 +20,7 @@ status: accepted
 
 執行端在 Run 邊界固定具名 driver 綁定並建立新的 context、繪圖能力和停止作用域。Core 只借用 driver，不接管連線或 registry，也不往 cfg 或 record 放硬體 handle。所需能力由作者檢查，見 [ADR-0062〈Capability 與 driver limits〉](0062-experiment-workflow.md#capability-與-driver-limits)。單次取數的 buffer 和 cache 歸當次 Run。Load、Analyze 和 Save 不要求連線。Schedule 和 Program acquire 如何傳遞 Stop、處理重試和在取數內早停，見 [experiment runtime〈Stop 與 Retry〉](../../lib/zcu_tools/experiment/v2/runtime/README.md#stop-與-retry)，不由 `TimelineBuilder` 接停止訊號。
 
-[Experiment README〈實驗介面與資料〉](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)說明 RunContext 和 records 的責任、裝置綁定與 Run 開始時的取樣。[Notebook README〈共用實驗入口〉](../../lib/zcu_tools/notebook/README.md#共用實驗入口)說明綁定與預設來源；[Notebook 包裝的責任邊界](../../lib/zcu_tools/notebook/README.md#共用責任與目前邊界)說明 cfg／options 的隔離。
+[Experiment README〈實驗介面與資料〉](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)說明 RunContext 和 records 的責任、裝置綁定與 Run 開始時的取樣。[Notebook README〈共用實驗入口〉](../../lib/zcu_tools/notebook/README.md#共用實驗入口)說明綁定與預設來源；[Notebook 包裝的責任邊界](../../lib/zcu_tools/notebook/README.md#共用責任與目前邊界)說明 cfg／options 的隔離、結果發布與停止；Run 證據和已發布產物的入口見 [Notebook README](../../lib/zcu_tools/notebook/README.md)。
 
 ### 實驗與 Run 不解析模擬來源
 

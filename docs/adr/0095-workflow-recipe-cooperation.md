@@ -18,7 +18,7 @@ Workflow 與 recipe 共用作者協作介面，不共用業務 owner。Agent 的
 
 ## 顯式 Scope 與取消出口
 
-**規則。** `experiment.Scope` 以顯式 parent 劃分活躍工作，作者用 `with` 或迭代管理壽命，不能依靠隱含的 current scope。底層 driver、clock 與 program builder 只收 `scope.stop`，不用理解腳本控制樹。停止是讓目標儘快合法結束，不再為它排工作；只傳遞 reason，不靠 reason 選擇流程。停止訊號向下，不由子孫反推父層資料是否完整。
+**規則。** `experiment.Scope` 以顯式 parent 劃分活躍工作，作者用 `with` 或迭代管理壽命，不能依靠隱含的 current scope。底層 driver 和 clock 的合作停止介面只用 `scope.stop` 提供的停止能力，不接收整個 Scope 或解讀腳本控制樹。取數 runtime 將停止查詢交給 acquire，不交給 `TimelineBuilder`，見 [Experiment runtime〈Stop 與 Retry〉](../../lib/zcu_tools/experiment/v2/runtime/README.md#stop-與-retry)。停止是讓目標儘快合法結束，不再為它排工作；只傳遞 reason，不靠 reason 選擇流程。停止訊號向下，不由子孫反推父層資料是否完整。
 
 根取消在 call 或 Ask 的邊界交付普通 `ScriptCancelled`，不 cancel 作者 task。已開始的 call 先合作 drain 並交付完成事實，讓作者能在同一 worker 收尾保存；真實工作、記錄或清理錯誤不因根取消而吞掉。終態由各業務 owner 交付；Host 的取消狀態不是 workflow 或 recipe 的終局。根以下的停止只影響目標工作：正常回傳照交付，例外原樣傳出，作者決定保存、跳過或重試。確認停止請求不等於完成清理。GUI 單次 Run 的 Stop 與終局是另一項契約，見 [ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動)。請求事實由入口 owner 記錄，Host 不追蹤個別 operation 的 `stop_requested`。具體 scope 型別與停止範圍見 [`Scope.cancel` 的匹配與鎖](../../lib/zcu_tools/experiment/scope.py)及 [ScriptHost 與 Scope](../../lib/zcu_tools/experiment/README.md#shared-async-script-host)，recipe 取消時哪些資料留在 tab、哪些已進保存收尾，見 [Measure MCP〈取消與缺參〉](../../lib/zcu_tools/mcp/measure/README.md#取消與缺參)。
 

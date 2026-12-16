@@ -36,7 +36,7 @@ Save 由 `SaveService` 放行，不經 tab guard。它在 owner thread 同步回
 
 **規則。** Cancel 只提出請求，不證明工作或清理已完成。`OperationHandles` 觸發取消，具體停止與 rollback 由工作 owner 處理，不由 gate 處理。工作 owner 不因 Stop 改寫實際的 worker failure。Measure 的一般 handle 取消如何派送與拒絕，見 [Measure services 的取消契約](../../lib/zcu_tools/gui/app/measure/services/README.md#取消)；指定單次 Run 的 scope 見 [Measure remote 的 Run scope 入口](../../lib/zcu_tools/gui/app/measure/remote/README.md#run-scope-control)。
 
-Measure 單次 Run 要在 core 正常回傳、結果發布且必要的收尾步驟成功後才標 `finished`。收尾由 Run owner 納入這次終局的判斷；終局後的[背景裝置讀回](0076-device-activity-and-readback.md#活動資訊與數值讀回)不是收尾。Core 拋錯或結果無法發布時，這次 Run 標 `failed`，沒有新結果。若收尾畫圖、規劃輸出或追加 `acquired` 失敗，但結果可以發布，仍標 `failed`，保留資料供 Analyze 或 Save，不必重量。追加報錯的 `acquired` 不補寫。Stop 的對象是 Run 根節點或子節點，都不改變終局判準。各項失敗的交付、何時不需寫 ledger，以及 Stop 如何記入量測資料，見 [Measure services〈Run 證據〉](../../lib/zcu_tools/gui/app/measure/services/README.md#run-證據)；workflow 的根 Stop 另見 [ADR-0062〈一個 run 的 operation〉](0062-experiment-workflow.md#一個-run-的-operation)。
+Measure 單次 Run 要在 core 正常回傳、結果發布且必要的收尾步驟成功後才標 `finished`。收尾由 Run owner 納入這次終局的判斷；終局後的[背景裝置讀回](0076-device-activity-and-readback.md#活動資訊與數值讀回)不是收尾。Core 拋錯或結果無法發布時，這次 Run 標 `failed`，沒有新結果。若收尾畫圖、規劃輸出或追加 `acquired` 失敗，但結果可以發布，仍標 `failed`，保留資料供 Analyze 或 Save，不必重量。Stop 的對象是 Run 根節點或子節點，都不改變終局判準。各項失敗的交付、何時不需寫 ledger，以及 Stop 如何記入量測資料，見 [Measure services〈Run 證據〉](../../lib/zcu_tools/gui/app/measure/services/README.md#run-證據)；workflow 的根 Stop 另見 [ADR-0062〈一個 run 的 operation〉](0062-experiment-workflow.md#一個-run-的-operation)。
 
 **依據。** 使用者 2026-10-31 裁定保留 core 原錯的診斷，不因 Stop 改成取消；2026-11-01 裁定單次 Run 不因 Stop 的 scope 改寫正常完成的終局。使用者 2026-12-15 確認發布或 ledger 失敗仍算失敗，以免 operation 顯示成功卻缺少結果或量測紀錄。同日裁定收尾畫圖、規劃輸出或寫 ledger 報錯時保留已量到的資料。Log 已留下追加失敗的原因，ledger 不另補寫。
 

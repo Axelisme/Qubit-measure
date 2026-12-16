@@ -35,7 +35,7 @@ basis:
 
 搬到 worker 雖會減少直接占用 owner thread，但要重設計併發、發布和衝突處理，因此當時不加 worker 或另一份可寫快照。也不只調高 timeout，那只會讓 caller 等更久，找不到慢 method。使用者同意由[共用 remote dispatcher](../../lib/zcu_tools/gui/remote/control_service.py)記 warning。當時只計 owner handler 本身，超過 500 ms 不論成功或拋錯都向 GUI log 記 method 和毫秒耗時。不含排隊、權限檢查、回覆處理或 off-main handler；10 s request timeout 不改，不取消、重試或回滾。
 
-回歸測試改看合成資料下的工作量，不按秒數斷言。CPU 負載、檔案快取和平行測試都會影響耗時。現行[測試慣例](../../tests/README.md#測試成本)區分工作量回歸與離線計時；其中的 ledger 範例不授權應用查詢。
+回歸測試改看合成資料下的工作量，不按秒數斷言。CPU 負載、檔案快取和平行測試都會影響耗時。現行[測試慣例](../../tests/README.md#測試成本)區分工作量回歸與離線計時；應用查詢受 [ADR-0091〈Ledger 只作紀錄〉](../adr/0091-records-ledger.md#ledger-只作紀錄) 約束。
 
 ## 當時的驗收與依據
 

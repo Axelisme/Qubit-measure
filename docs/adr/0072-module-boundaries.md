@@ -74,7 +74,7 @@ GUI、MCP 組合根和開發工具需要真實 lab 宣告時，只直接 import 
 
 ### Lab 定義與組合根
 
-Lab 透過 `zcu_lab.assembly.lab_definitions()` 交付宣告，不註冊或啟動宿主。每個框架入口擁有自己的窄 Protocol。所需欄位見 [`MeasureGuiLab`](../../lib/zcu_tools/gui/app/measure/lab.py)、[`FluxDepGuiLab`](../../lib/zcu_tools/gui/app/fluxdep/lab.py)、[`DispersiveGuiLab`](../../lib/zcu_tools/gui/app/dispersive/lab.py)及 [`MeasureMcpLab`](../../lib/zcu_tools/mcp/measure/lab.py)。組合根注入宣告，app 註冊並開啟資源。四個入口不需共享完整 `LabDefinitions`，否則不需要它們的入口也會依賴 Measure catalog 或 fluxdep 政策。登錄步驟見 [Lab〈組裝與註冊〉](../../zcu_lab/README.md#lab-組裝與註冊)。Measure 啟動與交接見 [ADR-0064](0064-process-startup.md#measure-啟動腳本)。
+Lab 透過 `zcu_lab.assembly.lab_definitions()` 交付宣告，不註冊或啟動宿主。每個框架入口擁有自己的窄 Protocol。所需欄位見 [`MeasureGuiLab`](../../lib/zcu_tools/gui/app/measure/lab.py)、[`FluxDepGuiLab`](../../lib/zcu_tools/gui/app/fluxdep/lab.py)、[`DispersiveGuiLab`](../../lib/zcu_tools/gui/app/dispersive/lab.py)及 [`MeasureMcpLab`](../../lib/zcu_tools/mcp/measure/lab.py)。組合根注入宣告，app 註冊並開啟資源。四個入口不需共享完整 `LabDefinitions`，否則不需要它們的入口也會依賴 Measure catalog 或 fluxdep 政策。組合根使用的完整宣告欄位見 [`LabDefinitions`](../../zcu_lab/assembly.py)；登錄步驟見 [Lab〈組裝與註冊〉](../../zcu_lab/README.md#lab-組裝與註冊)。Measure 啟動與交接見 [ADR-0064](0064-process-startup.md#measure-啟動腳本)。
 
 組合根決定 log 位置；只有 Measure 另收資料根、startup 與 control port 選項。
 
@@ -124,7 +124,7 @@ Library 自管容器與分組，`cfg_model` 定義持久 Spec 的型別與驗證
 
 ## Mux group 是實驗室的 component 定義
 
-Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 或 wire schema。Group 擁有完整 readout 和有序 resonators，完整 tone 按原索引對應。Lab 解析 qubit／resonator 配對，Program 不解讀 group。Run 如何從完整清單選出讀出 tone，見 [ADR-0079〈固定具名元素與參與清單〉](0079-form-field-transitions.md#固定具名元素與參與清單)。寫回由 adapter 用固定的 Run／Load 來源決定，不從目前 alias 猜。**依據。** 使用者 2026-10-16、18 裁定專屬 group、scalar alias 與分開的有序 qubits／resonators；10-20 裁定一般實驗優先用 readout slot，但 onetone 與直接處理讀出的實驗除外。Wiring、時間與初值見 [Lab components](../../zcu_lab/components/README.md#wiring)及 [mux readout 初值](../../zcu_lab/v2/README.md#mux-readout-與表單初值)。
+Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 或 wire schema。Group 擁有完整 readout 和有序 resonators，完整 tone 按原索引對應。Lab 解析 qubit／resonator 配對，Program 不解讀 group。Run 如何從完整清單選出讀出 tone，見 [ADR-0079〈固定具名元素與參與清單〉](0079-form-field-transitions.md#固定具名元素與參與清單)。寫回由 adapter 用固定的 Run／Load 來源決定，不從目前 alias 猜。**依據。** 使用者 2026-10-16、18 裁定專屬 group、scalar alias 與分開的有序 qubits／resonators；10-20 裁定一般實驗優先用 readout slot，但 onetone 與直接處理讀出的實驗除外。Wiring、時間與初值見 [Lab components](../../zcu_lab/components/README.md#wiring)及 [Mux readout 初值](../../zcu_lab/v2/README.md#mux-readout-與表單初值)；完整 group 如何接到表單見 [Lab〈Mux 綁定驗證〉](../../zcu_lab/v2/support/measure/README.md#mux-綁定驗證)。
 
 ## 分析 app 的輸出與寫回
 

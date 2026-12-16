@@ -117,7 +117,7 @@ Anchor 資源在完整 inventory 排位置，再由實際已放行的 key 消費
 
 - `period_table`／`shaped_sambe` 取不含 H 相位的 lab bath 半步。與 `single_tone_gate`、`multitone_gate`、`common_frame` 一樣，驅動可在段內製造相干，省略轉移要按**整段**估最壞任意 density 的界，≤ `0.01B` 才能省。兩個 period 表族向 owner 取 Strang 領先缺陷估計，保留自由 Bohr detuning，以端點積分界限制 drive 項。前者以整個載波週期，後者以候選子週期估。只有一個子週期時，Sambe 仍用原凍結區塊上限，再查合併區塊的轉移分裂。Sambe 的 spectral 尾段沿用整段決定；兩族的 DOP853 尾段都含轉移。
 - Gate 和 common frame 共用 `driven_half_step`／`split_lab_bath_step`，端點座標由 family 給。`multitone_gate` 在 lab 基底，`single_tone_gate` 用 dressed-charge 相位，`common_frame` 用共同載波相位。單音 Floquet 的 variable-step adapter 和乘冪見 [`floquet_period` 放行與播放](#恆幅單音)。
-- `dop853` 的 CPU／OpenCL、`t6`、`flux_dop853` 取同一個 `SecularBathODE`，稀疏轉移疊加在逐元素項上。H0 旋轉 frame 用 source 與 target 的相對相位；flux direct 在各列固定浴基底，不加旋轉相位。完整 `L` 不由此 owner 拆成方向率，CPU `dop853` 一起轉換 recycling 和 anticommutator。
+- `dop853` 的 CPU／OpenCL、`t6`、`flux_dop853` 取同一個 `SecularBathODE`，稀疏轉移疊加在逐元素項上。H0 旋轉 frame 用 source 與 target 的相對相位；flux direct 在各列固定浴基底，不加旋轉相位。完整 `L` 不由此 owner 拆成方向率。只在固定背景 Hamiltonian、沒有 flux waveform 時，由 CPU `dop853` 一起轉換 recycling 和 anticommutator；微波 drive 仍可隨時間變化。
 - 雙音 `floquet` 在 [`fourier_averages`](_floquet_frame.py)用 `SecularBathODE` 的 row-major 轉移係數建 Stark-frame bath 諧波；無轉移有逐元素快路。k=0、retained sideband 和 state-check 後的 modal playback 用同一 frame 浴數值，不取單音 Floquet 的半步 adapter。[_floquet_k0](_floquet_k0.py)擁有 frame 評估、k=0 admission 及播放；[_floquet_plan](_floquet_plan.py)持有 row plan，[_floquet_state_model](_floquet_state_model.py)建 residual 和 kick。
 - 尚未接 common-bath transfer 的 `dyson`、常數與 sampled RWA（`single_tone_rwa`、`multitone_rwa`）及 `slow_envelope` 仍用方向率和逐元素 secular 衰減。`slow_envelope` 耗散 DC 共用 [_dyson_model](_dyson_model.py)的 row-major generator 和 commutator；含精確生成器的路徑不因換浴 owner 就強拆成半步。
 

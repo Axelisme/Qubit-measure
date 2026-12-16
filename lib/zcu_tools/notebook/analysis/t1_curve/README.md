@@ -32,7 +32,7 @@ Load 不會自動排除[Readout-chain T1 保存樣本](../../../../../zcu_lab/v2
 
 ## Manifold forward 與非單指數診斷
 
-[`predict_manifold_t1`](forward.py) 用 0↔1 π pulse 交換 Gibbs 布居，以 `1-p0(t)` 的最大**帶符號**振幅模態定義 T1。[ADR-0071〈Pair lifetime 與 manifold model T1〉](../../../../../docs/adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1) 說明為何不提供 pair forward。Combined intrinsic curve 先加各通道的 directional rates、再選模，不能把逐機制曲線的倒數相加重建；Purcell 等額外通道在選模後加 rate，不改 intrinsic 次模佔比。
+[`predict_manifold_t1`](forward.py) 用 0↔1 π pulse 交換 Gibbs 布居，以 `1-p0(t)` 的最大**帶符號**振幅模態的衰減率倒數定義 T1，不在量測 delay 窗內另擬單指數。[ADR-0071〈Pair lifetime 與 manifold model T1〉](../../../../../docs/adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1) 說明為何不提供 pair forward。Combined intrinsic curve 先加各通道的 directional rates、再選模，不能把逐機制曲線的倒數相加重建；Purcell 等額外通道在選模後加 rate，不改 intrinsic 次模佔比。
 
 `secondary_fractions` 回傳帶符號的 `a2/(a1+a2)`，不取絕對值或裁切；只有一個模時是 0。點的次模佔比嚴格大於 `secondary_threshold`（預設 0.1）才標為 non-single-exponential，不表示該點自動從 fit 排除。Pointwise table 保留原佔比；空模態不是零時間，會報錯。
 

@@ -19,7 +19,7 @@
    cp zcu_lab/simulation_envs/FTF/default.yaml zcu_lab/simulation_envs/FTF/ftf.yaml
    ```
 
-2. 用可信的 [startup.py](startup.py) 啟動 Measure。先備妥專案目錄，隔離模擬資料；`--project-root` 指向既存的目錄。Startup 按腳本位置找相鄰三個檔案 `ftf.yaml`、`entry-template.yaml` 與 `entry-library.yaml`，缺檔不退回樣板。
+2. 依 [Measure 啟動規則](../../../docs/adr/0064-process-startup.md#measure-啟動腳本)選用 [FTF startup.py](startup.py)。用獨立專案目錄隔離模擬資料；路徑規則見 [Measure launcher](../../../scripts/README.md#量測-gui-啟動腳本)。Startup 按腳本位置找相鄰三個檔案 `ftf.yaml`、`entry-template.yaml` 與 `entry-library.yaml`，缺檔不退回樣板。
 
    ```bash
    uv run --directory . --no-sync -- python -m apps.measure \

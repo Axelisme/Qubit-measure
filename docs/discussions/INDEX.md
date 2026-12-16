@@ -276,7 +276,7 @@
 - 2026-11-20 [用 writeback 發布 CZ 的 arb 資產](2026-11-20-arb-asset-writeback.md)：資產發布。Analyze 只提候選，Apply 先發布不覆寫的資產，再寫引用它的 library。
 - 2026-11-22 [Two-qubit 新 native 軸名與舊格式](2026-11-22-two-qubit-native-axis-cutover.md)：歷史版面。確認家族只有模擬測試檔才不加不相容舊 layout 的 reader，原檔保留。
 - 2026-11-22 [Amp Rabi 的 shot moments](2026-11-22-amp-rabi-shot-moments.md)：保存與匯出。Native 可選存同批校正六矩，先驗所有現有變數，Labber 仍只出原單 log。
-- 2026-11-22 [Mux 逐 tone 校正 IQ 矩與 R11](2026-11-22-mux-iq-moments-and-r11.md)：多 tone 歸約。同批校正 shots 歸約六矩，按參與順序輸出，只合併完成輪。
+- 2026-11-22 [Mux 逐 tone 校正 IQ 矩與 R11](2026-11-22-mux-iq-moments-and-r11.md)：多 tone 歸約。同批校正 shots 歸約六矩，按參與順序輸出，只合併完成輪；使用者翌日覆核。
 - 2026-11-23 [Labber scalar 匯出的索引軸](2026-11-23-labber-scalar-index-axis.md)：匯出 scalar（已撤回）。原案加無單位單點索引，後改選實驗要匯出的變數。
 - 2026-11-23 [CZ 最佳化的 Labber 選集](2026-11-23-cz-optimize-labber-selection.md)：匯出選集（已取代）。當時匯出參數矩陣與波形峰值，後改逐欄保存具名參數。
 - 2026-11-23 [Coherence 的 shot SEM 只隨當次 Run 交接](2026-11-23-coherence-run-only-shot-sem.md)：暫態交接（已取代）。一度只隨 Run 交接六矩，同日改為 Native 新檔也能保存。

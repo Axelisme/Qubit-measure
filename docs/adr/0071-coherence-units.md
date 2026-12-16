@@ -20,7 +20,7 @@ status: accepted
 
 ## Pair lifetime 與 manifold model T1
 
-**規則。** Pair lifetime 是指定兩態的 `1/(Γ↓ + Γ↑)`，描述其人口回到平衡，不含經其他能階的 cascade。`simulate.fluxonium.coherence` 的 manifold forward 回全部衰減模，不替 Notebook 選 fit 用的模。`notebook.analysis.t1_curve` 以主模衰減率的倒數作 model T1，次模佔比只供診斷，不對量測 delay 窗內的曲線另擬單指數，也不提供 pair forward 選項。見 [coherence 的回傳值與排序](../../lib/zcu_tools/simulate/fluxonium/coherence/README.md#回傳的模)及 [Notebook 的選模、非單指數診斷與低溫反例](../../lib/zcu_tools/notebook/analysis/t1_curve/README.md#manifold-forward-與非單指數診斷)。
+**規則。** Pair lifetime 是指定兩態的 `1/(Γ↓ + Γ↑)`，描述其人口回到平衡，不含經其他能階的 cascade。`simulate.fluxonium.coherence` 的 manifold forward 回全部衰減模，不替 Notebook 選 fit 用的模。`notebook.analysis.t1_curve` 決定 fit 採用的模，次模只供診斷，不提供 pair forward 選項。見 [coherence 的回傳值與排序](../../lib/zcu_tools/simulate/fluxonium/coherence/README.md#回傳的模)及 [Notebook 的選模、非單指數診斷與低溫反例](../../lib/zcu_tools/notebook/analysis/t1_curve/README.md#manifold-forward-與非單指數診斷)。
 
 兩種 forward 共用上節的單位與損耗定義，不保證模型 T1 相等。兩態 manifold 可退化成 pair；多態時熱激發和 cascade 可改變衰減，低溫也不能當作等價的保證。Pointwise Q 仍用 pair 反解；若 `Γ12/Γ10` 不小，只供粗估與初值。額外 relaxation 通道由 Notebook 加在選出的模上，不送回 manifold rate matrix。
 
@@ -28,7 +28,7 @@ status: accepted
 
 ## Purcell 的 linewidth 與雙向時間
 
-**規則。** 底層 `purcell` 回指定 initial→final 的 directional escape lifetime。兩態 flux sweep `calculate_purcell_t1_vs_flux` 合併雙向熱平均率，回 `1/(Γeg + Γge)`；Notebook 用這個總率加總損耗通道，不用單向逃逸時間。輸入 `kappa` 是 `κ/(2π)` 的 linewidth，單位 GHz，進 rate 計算用 `2π kappa`，單位 ns⁻¹。
+**規則。** 區分單向 escape lifetime 和兩態平衡 T1。Notebook 合併損耗通道時用雙向熱平均率 `Γeg + Γge`，不用單向逃逸時間；函式與輸出方向見 [Fluxonium〈T1 與 Purcell〉](../../lib/zcu_tools/simulate/fluxonium/README.md#coherence--t1-與-purcell)。輸入 `kappa` 是 `κ/(2π)` 的 linewidth，單位 GHz，進 rate 計算用 `2π kappa`，單位 ns⁻¹。
 
 保留依 dressed-state 能量差分開吸收與放出的 bath 模型。維持原模型的零溫極限：有效耦合非零且有可用衰減通道時，仍有 spontaneous emission。不改用完整 `a+a†` bath，也不把兩種 operator 的所有方向相加。Bath 的能量交換方向和 qubit `e→g`／`g→e` 方向不同；detailed balance 按相配的躍遷核對，不對跨頻率的熱平均強套單一 Boltzmann ratio。這個兩態入口不計更高 qubit 態的熱激發損耗。[Purcell 算符、熱因子與兩種 κ 參數](../../lib/zcu_tools/simulate/fluxonium/README.md#coherence--t1-與-purcell)見 Fluxonium 的公開 helper。[Purcell 驗證](../../tests/simulate/fluxonium/test_purcell.py)含弱耦合、零溫及有限溫的 matched-pair 案例。
 

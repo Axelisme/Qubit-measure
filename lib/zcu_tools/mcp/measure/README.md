@@ -34,8 +34,8 @@ Admission 拒絕、斷線或 timeout 都不自動重送。傳輸失敗不證明 
 
 - `connect(launch="new", script="/absolute/path/startup.py")` 選擇可信的 `startup(ctx)` 腳本，取代組合根預設。省略 `script` 用預設。`clean=True` 在啟動時跳過所有腳本；attach 時單獨給 clean 不改舊程序。明填 script 和 clean=True 在連線前拒絕。選項的檢查順序由 [MCP session](session.py) 負責。
 - 明填 `script` 的 attach 回 `script_requires_new_gui`，包括已連線的 early return 和 `if_missing` 找到既有程序。舊 GUI 不變且不重跑腳本。先關閉舊 GUI，再用 `launch="new"` 選腳本。
-- `connect(launch="new", project_root="/absolute/existing/directory")` 選擇獨立資料根；省略採 repo root。MCP 原樣傳遞路徑，launcher 在組裝前驗證目錄。它不換程式、catalog、log 或 script path 的根。`result/`、`Database/` 由 entry owner 按需建立，entry 名仍為單一路徑段。Attach 明填資料根回 `project_root_requires_new_gui`。
-- [FTF 啟動範例](../../../../zcu_lab/simulation_envs/FTF/README.md)會建立 entry、首個 point 及 tab，不必另跑 entry CLI 或 setup RPC。
+- `connect(launch="new", project_root="/absolute/existing/directory")` 選擇獨立資料根；省略採 repo root。MCP 原樣傳遞路徑；資料根與程式來源的分界及驗證見 [Measure launcher](../../../../scripts/README.md#量測-gui-啟動腳本)。Attach 明填資料根回 `project_root_requires_new_gui`。
+- [FTF 啟動範例](../../../../zcu_lab/simulation_envs/FTF/README.md#建立-entry-與啟動)會建立或重開示範 entry 並選 initial point；實驗 tab 另開。
 
 ## 固定工具與 RPC
 

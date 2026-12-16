@@ -86,7 +86,7 @@ flux:
 
 沒有 `flux_source` 或主要儀器缺 entry 時 offset=null，仍照抄全部 periods，包含正負號。
 `flux: {}` 轉為 `{offset: null, period: {}}`。
-此步才將 qubit、mux、JPA 的 `flux_source` 改名為 `flux_dev`。
+此步才將 qubit、mux、JPA 的 `flux_source` 改名為 `flux_dev`。`coil` 不保留為特殊別名。
 歷史步驟不刪除，也不把 v2 重新定義成 v3。
 
 ## Storage 匯入的來源與覆寫

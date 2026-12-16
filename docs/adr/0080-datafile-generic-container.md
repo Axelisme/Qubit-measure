@@ -7,7 +7,7 @@ date: 2026-10-22
 
 ## 容器只認三種東西
 
-**規則。** `zcu_tools.datafile` 依表示法分三個命名空間：`vars` 是附軸的數值陣列，`docs` 是具名的有限 JSON object，`groups` 是不透明的 HDF5 子樹。三者都可空。容器驗表示法，不解釋 `cfg`、`metadata` 或 `analysis` 的意思；命名及具名驗證是 producer 與 consumer 的約定。量測與分析可共用容器，不必讓分析填一個沒有意義的 cfg。資料結構見 [datafile〈Container〉](../../lib/zcu_tools/datafile/README.md#container)。
+**規則。** `zcu_tools.datafile` 依表示法分三個命名空間：`vars` 是附軸的數值陣列，`docs` 是具名的有限 JSON object，`groups` 是不透明的 HDF5 子樹。三者都可空。容器驗表示法，不解釋 `cfg`、`metadata` 或 `analysis` 的意思；命名及具名驗證是 producer 與 consumer 的約定。量測與分析可共用容器，不必讓分析填一個沒有意義的 cfg。陣列 dtype、`GroupSource` 與各命名空間的輸入驗證見 [datafile〈Container〉](../../lib/zcu_tools/datafile/README.md#container)。
 
 **依據。** 使用者 2026-10-22 裁定以資料及 JSON 為核心。其他 repo 應能直接讀寫同一個格式，不必匯入本 repo 的實驗模組。
 

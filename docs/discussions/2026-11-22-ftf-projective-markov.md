@@ -42,7 +42,7 @@ Compact 直取由 designer 代裁，使用者未覆核。ADC 從同一次 flow d
 - 保留帶場 histories 或逐位合併。前者維持瓶頸，後者在 floor `1e-5` 的樣本裡至多減到約 1／1.8 的列數；floor `1e-9` 的測試前綴沒有可合併的場。
 - 按場容差合併，或保留最近幾次 outcome。前者缺少從場差到最終誤差的界。後者要讓 ADC 認得額外的節點軸，而四組丟場對照沒有顯示保留記憶的必要。跨週期快取也沒有納入；短表的收益未證，不能只憑絕對 phase 不同就判定無法重用。
 - 為 compact 保留舊 joint 或另加指定事件對。舊 joint 會保留 history 成本，新增事件對也不能替代 IQ 分類。未找到需要 compact latent-state joint 的 repo 呼叫端；這不排除外部呼叫端。
-- 修正連續讀出的 IQ 近似（當時標為 R5）。ADC 的 event 原本就從真空起算。只改量子續演化不會移除這個 IQ 誤差。在 `chain/t1` fixture，零間隔的 IQ 差是 g/e 間距的 3.75%，間隔 `5/κ` 時是 0.328%。使用者 2026-11-21 裁定先保留該近似；依前後態計算 IQ 留待有需求再做。測試條件見 [FTF 已知近似](../../lib/zcu_tools/simulators/ftf/environment/README.md#known-approximations)。
+- 修正連續讀出的 IQ 近似（當時標為 R5）。ADC 的 event 原本就從真空起算。只改量子續演化不會移除這個 IQ 誤差。在 `chain/t1` fixture，零間隔的 IQ 差是 g/e 間距的 3.75%，間隔 `5/κ` 時是 0.328%。使用者 2026-11-21 裁定先保留該近似；依前後態計算 IQ 留待有需求再做。測試條件見 [歷史對照：FTF 的 R5 量測表](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/ftf/environment/README.md#known-approximations)。
 
 ## 量到什麼，還缺什麼
 

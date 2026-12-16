@@ -31,7 +31,7 @@ Data-only 不建立缺少的 point。附屬檔先列為有來源位置的 pendin
 
 ## Global 與 point mapping
 
-建立 seed 時先以 mapping 的 `components` 取代基底文件的元件區。匯入一組值時，基底改用當前 global 或 point 草稿，轉入的值取代同路徑的整個欄位。兩者都先把完整文件交給 [`MigrationMapping.parameter_transform`](models.py) 純轉換，再以 `ParameterDocument` 驗證；保留未填和明填 null 的差別。Seed 驗證失敗就停止；一組值失敗則保留該組原文並列 pending，不提交部分欄位。Callback 的 notes 不進 YAML，報告按實際目的位置去重。Shipped mapping 共用 lab 的純轉換，驗證並發布 v3，不發布中間版。`flux_dev` 的明示來源、offset 優先序與 point 覆寫見 [Flux 升級指南〈Storage 匯入的來源與覆寫〉](../../docs/flux-migration.md#storage-匯入的來源與覆寫)。缺裝置名稱的 period 依指南保存在佔位名稱；報告指出改名位置，不因此列 pending。框架只呈現 callback 的診斷，不解讀 lab 欄位。
+建立 seed 時先以 mapping 的 `components` 取代基底文件的元件區。匯入一組值時，基底改用當前 global 或 point 草稿，轉入的值取代同路徑的整個欄位。兩者都先把完整文件交給 [`MigrationMapping.parameter_transform`](models.py) 純轉換，再以 `ParameterDocument` 驗證；保留未填和明填 null 的差別。Seed 驗證失敗就停止；一組值失敗則保留該組原文並列 pending，不提交部分欄位。Callback 的 notes 不進 YAML，報告按實際目的位置去重。Shipped mapping 共用 lab 的純轉換，驗證並發布 v3，不發布中間版。`flux_dev` 的明示來源、offset 優先序與 point 覆寫見 [Flux 升級指南〈Storage 匯入的來源與覆寫〉](../../docs/flux-migration.md#storage-匯入的來源與覆寫)。缺裝置名稱的 period 診斷見 [Flux 升級指南〈核對分類與診斷〉](../../docs/flux-migration.md#核對分類與診斷)，不因此列 pending。框架只呈現 callback 的診斷，不解讀 lab 欄位。
 
 ### Meta 欄位對照
 

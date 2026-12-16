@@ -76,6 +76,11 @@ class FluxoniumPrediction:
         self.resolution = resolution
 
     def bind_flux_axis(self, fluxs: NDArray[np.float64]) -> FluxoniumPredictionSession:
+        """Copy the reduced-flux axis (Phi0) into a read-only, axis-bound session.
+
+        The session caches by coupling, bare readout frequency and return_dim
+        for its own lifetime. Create a new session for a different axis.
+        """
         return FluxoniumPredictionSession(self, fluxs)
 
     def predict_dispersive(
@@ -86,6 +91,13 @@ class FluxoniumPrediction:
         *,
         return_dim: int = 2,
     ) -> DispersivePredictionResult:
+        """Return dispersive frequency lines (GHz) and the backend used.
+
+        Supply a one-dimensional reduced-flux axis (Phi0), coupling g (GHz)
+        and bare_rf (GHz). A nonpositive return_dim raises PredictorInputError.
+        Only a fast-solver DressedLabelingError retries with scqubits; other
+        errors and failures in the fallback propagate.
+        """
         if return_dim <= 0:
             raise PredictorInputError(f"return_dim must be positive, got {return_dim}")
 

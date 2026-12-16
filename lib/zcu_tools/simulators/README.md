@@ -18,7 +18,7 @@
 
 [`SimulationEnvironment`](environment.py) 組合 `soc`、相符的 `soccfg`、唯一的 `devices` manager 和公開的 `description`。`create_device` 只能重接有明示位址的 startup `FakeDevice`，不重設值。不認得的型別或位址直接拒絕，不開啟硬體；匿名裝置不能重接。
 
-跨 Notebook cells 可沿用同一環境。需要在同一程序重建大模型並立即釋放原資源時，先等取數結束，再呼叫 `env.close()`，之後不再用它取數。它不取消取數。何時可交由 GC、後端釋放失敗時的 driver 清理，以及程序外資源該在哪裡登記 finalizer，見 [ADR-0097 的獨立組裝與清理](../../../docs/adr/0097-simulation-environment.md#獨立模擬的組裝與清理)。
+跨 Notebook cells 可沿用同一環境。需要在同一程序重建大模型並立即釋放原資源時，先等取數結束，再呼叫 `env.close()`，之後不再用它取數。它不取消取數。若不顯式關閉，記憶體與 OpenCL 資源由持有它們的物件釋放；環境、SoC 或 binding 仍被引用時，不以丟掉 bundle 或結束 acquire 觸發回收。後端釋放失敗時的 driver 清理，以及程序外資源該在哪裡登記 finalizer，見 [ADR-0097 的獨立組裝與清理](../../../docs/adr/0097-simulation-environment.md#獨立模擬的組裝與清理)。
 
 GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才從 `env.devices` 移出；到哪一步失敗，就按 [ADR-0064 的 startup 所有權](../../../docs/adr/0064-process-startup.md#啟動腳本交付的資源歸-gui)分辨哪些資源已交付，沒有通用 rollback。環境工廠不寫 GUI 來源 log；[`zcu_tools.simulators.startup.install_simulation_soc`](startup.py) 接呼叫端的安裝參數與 logger。查 [Lab 來源紀錄與核對方式](../../../zcu_lab/simulation_envs/README.md#查核目前的模擬來源)。
 

@@ -42,7 +42,7 @@ Writeback 只用 [`document_unit`](../lib/zcu_tools/resources/entry/views.py) �
 
 ## 實驗定義的離線驗收
 
-依[實驗定義驗收規則](../tests/README.md#實驗定義)選 probe 的階段，圖的改動也適用。改到 Form、adapter 或預設值時用 [Entry 快照](../tools/README.md#entry-快照)比對表單。改到 Analyze 選項、摘要行或寫回提案時，另做[接線核對](../tests/README.md#analyze-gui-接線的核對)。離線 probe 不驗證實機校準。若同時改到框架 UI，另按 [ComponentDriver 驗收](../tests/README.md#ui-驗證)操作。
+依 [Tests〈實驗定義〉](../tests/README.md#實驗定義)選驗收階段，查何時要比對表單快照、核對 Analyze 接線或另驗框架 UI。離線 probe 不驗證實機校準。
 
 ### 準備 Python 檔
 

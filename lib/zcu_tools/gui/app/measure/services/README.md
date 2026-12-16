@@ -23,7 +23,7 @@
 
 `datafile.read_docs` 同一次開檔讀 metadata 和 cfg，壞一份不遮住另一份。檔案錯誤留在 `ResultRun.issues`；無法列舉的項目記入 `ResultsIndex.issues`，不捏造 run。進度計入空目錄和有診斷的 entry，不計普通檔或不存在的指定名稱。
 
-瀏覽器用 `Controller.watch_results_index` 訂閱背景交付；RPC 用 `Controller.query_results` 取得一次新掃描，不取瀏覽器的部分快照。背景索引不取 handle 或硬體 lease。關閉 Controller 時停止並 drain 掃描；合作取消在每個 run 之間檢查，不中斷已開始的檔案 I/O。
+瀏覽器用 `Controller.watch_results_index` 訂閱逐 Database entry 的背景交付；RPC 用 `Controller.query_results` 取得一次新掃描，不取瀏覽器的部分快照。背景索引不取 handle 或硬體 lease。關閉 Controller 時停止並 drain 掃描；合作取消在每個 run 之間檢查，不中斷已開始的檔案 I/O。
 
 `ResultsIndex` 固定已解析的 Database 實體根。讀文件、圖、縮圖 stat 或取得 Open 路徑前重驗根與 run 邊界。只接受索引的 run key 與確切成員，不跟隨越界 symlink。根改指或不再是目錄時拒用舊索引，不自動改綁。`checked_data_path` 只查精確路徑，不讀檔或做 Load admission。索引不建檔、不加鎖、不改作用中 entry。
 
@@ -49,7 +49,7 @@ Run 用自己的 `stop_requested` 記下 GUI Stop 和被接受的 scope cancel�
 
 收尾出錯但資料發布時，Run 終局為 `failed`，GUI、RPC 等待及 recipe 都收到同一句首因與資料已保留、須 Save 的提示；各錯誤仍分別記 log。Core 拋錯或無法發布時沒有新結果、不寫此次 `acquired`，原錯不附資料已保留的提示。為何發布資料後仍可判失敗，見 [ADR-0066〈取消與互動〉](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)。
 
-`RunService` 在終局交付後請 `DeviceService` 背景讀回符合條件的已連線儀器。成功更新觀察 cache，失敗保留舊值，不改採集快照、終局或 lease。讀回邊界見 [ADR-0076〈活動資訊與數值讀回〉](../../../../../../docs/adr/0076-device-activity-and-readback.md#活動資訊與數值讀回)。
+`RunService` 在終局交付後請 `DeviceService` 背景讀回符合條件的已連線儀器，即使 Run 在 capture 就失敗也一樣。成功更新觀察 cache，失敗保留舊值，不改採集快照、終局或 lease。讀回邊界見 [ADR-0076〈活動資訊與數值讀回〉](../../../../../../docs/adr/0076-device-activity-and-readback.md#活動資訊與數值讀回)。
 
 ## 取消
 

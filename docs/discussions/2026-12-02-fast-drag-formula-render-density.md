@@ -45,4 +45,4 @@ FAST-DRAG 為 CZ 設計起始波形，壓低會驅動不想要躍遷的頻帶。
 
 改動以主線 `01b2d2d6d` 為基準。06d 內插比較的原始工作檔未入庫；波形設定、格點與比較結果記在上文。主線的離線播放測試保留了 raw 的比較設定，後續[公式資產的離線播放測試](../../tests/resources/test_fast_drag_asset.py)沿用比較設定，不是上面 raw 數字的原始紀錄。
 
-[波形資產契約](../../lib/zcu_tools/resources/waveform_assets.md)交代儲存的 recipe 與播放時的取樣；[波形編輯視窗的責任](../../lib/zcu_tools/gui/session/ui/README.md#dialog-owners)列出可編輯的密度欄位和使用預設值時的儲存方式；[格式史](../storage-format-history/arb-formula-render-density.md)記錄新舊 reader 怎麼處理選填密度。
+[波形資產契約](../../lib/zcu_tools/resources/waveform_assets.md)交代儲存的 recipe 與播放時的取樣；[Session UI〈Arb waveform editor〉](../../lib/zcu_tools/gui/session/ui/README.md#arb-waveform-editor)列出可編輯的密度欄位和使用預設值時的儲存方式；[格式史](../storage-format-history/arb-formula-render-density.md)記錄新舊 reader 怎麼處理選填密度。

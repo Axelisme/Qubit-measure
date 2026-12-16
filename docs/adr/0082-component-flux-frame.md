@@ -15,7 +15,7 @@ date: 2026-10-27
 
 ## 量測 writeback 與獨立分析匯出
 
-**規則。** 量測 fluxdep 從擬合與同次 Run-start snapshot 提出 period 和 offset。Period 的大小可重校，原方向保留；被掃儀器的擬合位置取代其 snapshot 值，只扣一次。其他儀器以該次 snapshot 的值計入，不用目前 device cache 補。缺整份 snapshot 時無從還原其他線的貢獻；單台沒有觀察值不妨礙其餘值換算。量測端的拒絕與計算見 [Lab 的 fluxdep writeback 接縫](../../zcu_lab/v2/support/measure/README.md#fluxdep-writeback)。
+**規則。** 量測 fluxdep 從擬合與同次 Run-start snapshot 提出 period 和 offset。Period 的大小可重校，原方向保留；未掃儀器只取同次 snapshot，不用目前 device cache 補。被掃線的位置如何替代 snapshot、缺值何時可繼續，見 [`fluxdep_writeback_items` 的 snapshot 契約](../../zcu_lab/v2/support/measure/writeback_helpers.py)與 [Lab〈Fluxdep writeback〉](../../zcu_lab/v2/support/measure/README.md#fluxdep-writeback)。
 
 獨立 Fluxdep 的 `gui.app.fluxdep.core.export_fluxdep_fit` 用目前的 fit 取得能量，用目前所有已對齊的譜推導 predictor 的 offset 與 signed periods。推導用該批譜的對齊線、flux jump 與同次 snapshot，不讀 component 或 live device。選填的寫回讀取當前 global，只更新已宣告的能量與推導出的 period，不讀 `flux_dev`、不比對 component 單位、不改 component offset。不同批次可能經歷 flux jump，資料集的對齊不能代替目前的校準。Flux 與 fit 各看當前對應步驟的狀態，不用匯出當下的選區決定參與的譜，工作檔不另存 fit 對應的來源譜清單。
 

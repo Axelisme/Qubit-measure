@@ -96,4 +96,4 @@ MIST 用完整的 `mist/flux_dep` Run，未縮小 sweep，共 101 個 compositio
 ## 依據
 
 - 計數探針、容量矩陣與真實呼叫者驗收的收據與工作檔未入庫，必要數字寫在正文。
-- 現行[ADC 的精確鍵與拒收條件](../../lib/zcu_tools/simulate/adc/README.md#readout-model)、[FTF 容量與續演化](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)及 [FTF 的選態與 shift 組裝](../../lib/zcu_tools/simulators/ftf/physics/README.md#cavity-drive-composition)。規則見 [ADR-0078〈算法內聚，共用數值有單一 owner〉](../adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)。
+- 現行[ADC〈Cavity span〉](../../lib/zcu_tools/simulate/adc/README.md#cavity-span)、[FTF 容量與續演化](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)及 [FTF 的選態與 shift 組裝](../../lib/zcu_tools/simulators/ftf/physics/README.md#cavity-drive-composition)。規則見 [ADR-0078〈算法內聚，共用數值有單一 owner〉](../adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)。

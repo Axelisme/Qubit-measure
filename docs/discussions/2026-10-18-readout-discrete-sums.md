@@ -27,7 +27,7 @@ S2 是 2001 點讀出頻率掃描。早期 warm acquire 重掃為 0.574 秒，re
 
 ### 對場模型求離散和，不做連續積分
 
-良態 eigenbases 讓常數輸入的 moment solution 成為指數的線性組合。`Q` 是 population generator，`M` 是 homogeneous moment generator。[ADC README，搜尋 `ConditionalReadout computes`](../../lib/zcu_tools/simulate/adc/README.md)列 Sylvester 方程、譜係數、`expm1` 離散和與 sampled alias 極限。均勻 ADC 格點為 `tⱼ=a+jh`，`a` 是起點，`h` 是間距。當時否決連續積分，因為它改變格點與 sampled alias；原契約只取樣本和，不乘 sample period。求和仍分 active incident、causal on-step 和反號的 off-step，沒有拿掉 ringdown 或該段的 population transfer。
+良態 eigenbases 讓常數輸入的 moment solution 成為指數的線性組合。`Q` 是 population generator，`M` 是 homogeneous moment generator。[ADC〈條件均值與快路徑〉](../../lib/zcu_tools/simulate/adc/README.md#條件均值與快路徑)列 Sylvester 方程、譜係數、`expm1` 離散和與 sampled alias 極限。均勻 ADC 格點為 `tⱼ=a+jh`，`a` 是起點，`h` 是間距。當時否決連續積分，因為它改變格點與 sampled alias；原契約只取樣本和，不乘 sample period。求和仍分 active incident、causal on-step 和反號的 off-step，沒有拿掉 ringdown 或該段的 population transfer。
 
 Delay、mismatch、microwave conjugation 和 receiver gain／phase／offset 的順序照舊，noise 仍由原 sampling 加入。直接求和不繪 traces，也不接管 normalization。當時 environment 把 raw density 顯式轉為 populations 並 normalize；ADC 的 population tolerance `1e-6` 和 segment budget `1e-3` 用在不同邊界。Sampled conditional moments 也不是隨機 jump trajectories。
 

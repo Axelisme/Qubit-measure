@@ -20,7 +20,7 @@ T1 cov 的 Result 和序列歸實驗，[雙讀出矩的自校準](../../lib/zcu_
 
 **規則。** 實驗可明示讓二階 IQ 矩採原生 QICK 平均的零點。Program 用同一批已完成的 shots 算校正後的總和，實驗以同一份總和算 live、早停、最終平均和 SEM，沒有另一趟模擬。單 ADC 的 opt-in 不改一般 IQ、分類或遮罩的預設，也不套到多 tone；多 tone 有獨立的 reducer，見 [Program〈Summed acquisition〉](../../lib/zcu_tools/program/README.md#summed-acquisition)。PFB 的 QICK 零點設定由 [`native_readout_iq_offset`](../../lib/zcu_tools/program/v2/base.py)讀取。
 
-**依據。** 使用者 2026-11-23 覆核 2026-11-22 的代裁，避免在加上不確定度時順便改變既有 IQ 平均。見 [Amp Rabi 的 shot moments 與文末覆核](../discussions/2026-11-22-amp-rabi-shot-moments.md)。多 tone reducer 是另案的 designer 代裁，使用者未覆核。其條件見 [Program v2〈Mux IQ sums〉](../../lib/zcu_tools/program/v2/README.md#mux-iq-sums)與 [mux IQ 矩的取捨](../discussions/2026-11-22-mux-iq-moments-and-r11.md)。
+**依據。** 使用者 2026-11-23 覆核 2026-11-22 的代裁，避免在加上不確定度時順便改變既有 IQ 平均。見 [Amp Rabi 的 shot moments 與文末覆核](../discussions/2026-11-22-amp-rabi-shot-moments.md)。多 tone reducer 是另案的 designer 代裁，使用者於 2026-11-23 覆核；只補充可由變異矩陣推導的反演量也要畫誤差棒。其條件見 [Program v2〈Mux IQ sums〉](../../lib/zcu_tools/program/v2/README.md#mux-iq-sums)與 [mux IQ 矩的取捨](../discussions/2026-11-22-mux-iq-moments-and-r11.md)。
 
 ### Herald reset 與逐 shot 遮罩
 

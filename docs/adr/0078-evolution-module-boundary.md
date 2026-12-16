@@ -26,9 +26,9 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **規則。** Dispatch 先用全批輸入安排候選順序、成本與共用準備，並持有 family 內 builder、frame 和 chain 的選擇。Kernel 擁有數值證明和播放，不自行選 family。Dispatch 可直接讀 kernel 的數值中間結果；若只留宣告，選路會缺少品質或工作量的資訊，或得重算。不為了藏起這些資料另加 Protocol、registry 或通用宣告。Scheduler 不解讀數值計畫，原樣交給 apply；計畫不在 kernel 內跨次保存，也不承諾換 kernel 時 dispatch 不必改。見 [Row plans and the kernel seam](../../lib/zcu_tools/simulate/evolution/README.md#row-plans-and-the-kernel-seam)。日後若再設計 planner，須另定資料壽命和重用條件（Git `15f1ba46a` 的 ADR-0078〈取捨〉）。
 
-雙音預設選路在建 `floquet` 的 Stark frame 前，就用整批資料與可用的 `dop853` 比價。Dispatch 按同一準備鍵的用量分攤 frame 與 probe-bin 證書的冷準備成本。初排只在準備成本加安全邊際，讓價差不大時優先走直接積分。這項預篩不改精度 guard、候選白名單或逐段指定的選路；有些精度檢查仍須先建 frame。安全邊際的算式見 [`quote_two_tone`](../../lib/zcu_tools/simulate/evolution/_two_tone_dispatch.py)。實際狀態檢查不向原先已放行的列加價，也不改初排順序。何時另計逐列檢查與共用 kick，見 [Evolution 的 Floquet 放行條件](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。
+雙音預設選路由 dispatch 在建 `floquet` 的 Stark frame 前，用整批資料與可用的 `dop853` 比價，價差不大時優先走直接積分。這項預篩不改精度 guard、候選白名單或逐段指定的選路；有些精度檢查仍須先建 frame。實際狀態檢查不向原先已放行的列加價，也不改初排順序。冷準備成本怎麼攤、何時加安全邊際，見 [Kernel 選路圖](../../lib/zcu_tools/simulate/evolution/kernels/README.md#選路圖)；逐列檢查與共用 kick 怎麼算，見 [雙音 Floquet 放行](../../lib/zcu_tools/simulate/evolution/kernels/README.md#雙音-floquet)。
 
-預設選路可先付一筆有上限、不隨工作量增加的試算成本，換慢場景大幅加速，不必為這筆成本再做預估。試算路徑未被採用且同場景端到端耗時超過 main 的 1.2 倍時，交使用者決定。本文沒有記通用的試算秒數或攤提單位。
+預設選路可先付一筆有上限、不隨工作量增加的試算成本，換慢場景大幅加速，不必為這筆成本再做預估。Sampled multitone RWA 探針拒收的場景，若端到端耗時超過同場景 main 基準的 1.2 倍，交使用者決定。這是該次裁定的回報線，不是其他選路的通用上限。本文沒有記通用的試算秒數或攤提單位。
 
 **依據。** 使用者 2026-10-18 裁定內部可直接共用數值資訊。使用者 2026-11-18 裁定可用快場景的小幅變慢換慢場景的大幅加速，1.2 倍的回報線見 [sampled multitone RWA 的放行依據](../discussions/2026-11-18-sampled-multitone-rwa-admission.md)。使用者 2026-12-16 裁定雙音預設選路只做建 frame 前的成本預篩，不用成本報價代替建 frame 後的精度檢查。
 
@@ -52,9 +52,9 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **規則。** 各 kernel 持有自己的算法，共用數值放在單一 owner，不借另一個 kernel class 的方法。環境提供 `SecularModel` 的能量基底、方向率、純退相干與共同浴群組，不直接呼叫 bath owner。缺必要的模型資料就拒絕，不從完整跳躍矩陣反推 secular 結構。`simulate.evolution.kernels._secular` 的 `SecularBathMap` 為已遷移的 kernel 與 guard 提供共用布居與相干數值；同浴近頻躍遷的分組不改布居率，但保留逐線分跳會丟失的相干轉移。獨立參考解從數值模型重建共同跳躍，不呼叫 runtime bath owner；ADC 讀出仍用總率。
 
-共用浴不要求共用傳播算法。單音恆幅 `floquet_period` 取 lab 浴生成器，雙音 `floquet` 取同一 owner 的 ODE 數值建 Stark frame 浴諧波；雙音的 guard 和各播放路徑取同一套浴數值。[Kernel 的算法 owner](../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)說明各族怎麼取浴，包括單音的半步與分裂檢查、雙音的 frame 交接。[剩餘遷移草稿](draft/evolution-routing-and-bath.md#共用-bath-owner)界定後續遷移的範圍。
+共用浴不要求共用傳播算法。雙音 Floquet 的 guard 和各播放路徑取同一套浴數值。[Kernel 的算法 owner](../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)說明各族怎麼取浴，包括單音的半步與分裂檢查、雙音的 frame 交接。
 
-`ModelSource` 也可提供完整 collapse operators。支援這項輸入的求解器在求解座標對每個矩陣整體計算 dissipator，不能拆成方向率。完整矩陣只由固定磁通、沒有 flux waveform 的 CPU `dop853` 消費。固定的是背景 Hamiltonian，微波 drive 仍可依時間變化。其他候選的 guard 不放寬，也不因 FTF 或 Fock 的模型組合增加第二套 API。其他共用數值模組見 [Algorithm ownership and reuse](../../lib/zcu_tools/simulate/evolution/README.md#algorithm-ownership-and-reuse)。共用數值不改變跨 package 的依賴方向，見 [ADR-0072 的跨 package 匯入檢查](0072-module-boundaries.md#可執行投影)。公開入口仍由介面與 caller review 維持。
+`ModelSource` 也可提供完整 collapse operators。支援這項輸入的求解器在求解座標對每個矩陣整體計算 dissipator，不能拆成方向率。完整矩陣支援的 flux、drive 與執行裝置條件見 [Kernel 的算法 owner](../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)。其他候選的 guard 不放寬，也不因 FTF 或 Fock 的模型組合增加第二套 API。其他共用數值模組見 [Algorithm ownership and reuse](../../lib/zcu_tools/simulate/evolution/README.md#algorithm-ownership-and-reuse)。共用數值不改變跨 package 的依賴方向，見 [ADR-0072 的跨 package 匯入檢查](0072-module-boundaries.md#可執行投影)。公開入口仍由介面與 caller review 維持。
 
 **依據。** 使用者 2026-10-16 裁定模型提供 secular 形式，10-18 裁定算法內聚，11-22 裁定[完整 collapse operators](../discussions/2026-11-23-evolution-full-collapse-operators.md)，11-30、12-06 裁定[共同浴相干轉移與分批遷移](../discussions/2026-12-06-secular-coherence-transfer.md)。使用者 2026-12-15 裁定雙音接上共用浴，保留 Fourier 傳播、狀態放行與拒後重選。既有 Fourier 浴已能表示相干轉移，不必重做傳播。
 
@@ -62,13 +62,13 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **規則。** 有損耗漂移時，每次 acquire 只取一份有效損耗，該次的點和輪共用。損耗無關的結構、可重用的完整 preparation 由呼叫端管理。Rates、傳播結果和完整 preparation 不跨不同損耗重用。`Engine` 留跨次的選路事實供重用檢查，不持有跨 evolve 的數值 preparation 或 exact result。只在 acquire 之間可能命中，不是保留一個沒有同次命中的快取層的理由。
 
-同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，須由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。共用資料由數值 owner 管理，容量有上限，不晚於 acquire 結束退役，不共用抽樣結果、RNG 或 noise。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)；模組的重建與退役方式見 [FTF 漂移時整份 preparation 重建](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)及 [single 保留損耗無關結構](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)。
+同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，須由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。數值 owner 管理限同次 acquire 共用的資料，容量有上限，不晚於該次 acquire 結束退役，不共用抽樣結果、RNG 或 noise。這個退役期限不適用於呼叫端持有的完整 preparation。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)；模組的重建與退役方式見 [FTF 漂移時整份 preparation 重建](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)及 [single 保留損耗無關結構](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)。
 
 **依據。** 使用者 2026-10-27 裁定支援損耗漂移並移除用不到的快取；FTF 的重建策略為同日 advisor 代裁，使用者未覆核（Git `257e8cc3a`）。使用者 2026-11-23 裁定暫存單次 preparation 的探針證明，2026-12-15 裁定確定性共用不限 ADC。
 
 ## 執行裝置與取消
 
-**規則。** 模擬器的數值算法和執行機制不依賴單一 OS 的設定，支援 Windows、Linux，不包含 macOS。Evolution 的 GPU 是 `dop853` 的可選執行裝置，不是新 family。自動模式按成本選 CPU 或 OpenCL；無可用裝置或套件時，沿用 CPU 路徑且結果逐位不變。明示 GPU 但不可用，或 GPU 執行中出錯時，直接報錯。裝置偵測、固定 CPU 比對與安裝見 [GPU backend](../../lib/zcu_tools/simulate/evolution/README.md#gpu-backend)。
+**規則。** 模擬器的數值算法和執行機制不依賴單一 OS 的設定，支援目標是 Windows 和 Linux，不包含 macOS。當時的 OpenCL 實測在 Linux，不能當作 Windows 的驗收。Evolution 的 GPU 是 `dop853` 的可選執行裝置，不是新 family。自動模式按成本選 CPU 或 OpenCL；無可用裝置或套件時，沿用 CPU 路徑且結果逐位不變。明示 GPU 但不可用，或 GPU 執行中出錯時，直接報錯。裝置偵測、固定 CPU 比對與安裝見 [GPU backend](../../lib/zcu_tools/simulate/evolution/README.md#gpu-backend)。
 
 Engine 在規劃批次、WorkPlan 與播放的合作式檢查點讀呼叫端的唯讀取消查詢，取消回報 `simulate.boundary.Cancelled`。具體放點見 [Evolution 的取消行為](../../lib/zcu_tools/simulate/evolution/README.md#accuracy-failures-and-lifecycle)。整次取數的停止目標由 [ADR-0097〈FTF Stop 用合作式檢查點，設計上 5 秒內〉](0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)定義，不是 Engine 的延遲上限。
 
