@@ -198,13 +198,8 @@ def _static_generator(
     size = len(h)
     identity = sparse.eye(size, format="csr")
     operator = sparse.csr_matrix(h)
-    generator = (
-        -2j
-        * np.pi
-        * (
-            sparse.kron(operator, identity, format="csr")
-            - sparse.kron(identity, operator.T, format="csr")
-        )
+    commutator = sparse.kron(operator, identity, format="csr") - sparse.kron(
+        identity, operator.T, format="csr"
     )
     decay = bath.coherence_decay.copy()
     np.fill_diagonal(decay, 0)
@@ -214,9 +209,11 @@ def _static_generator(
             bath.population_generator[targets, sources],
             (targets * (size + 1), sources * (size + 1)),
         ),
-        shape=generator.shape,
+        shape=(size**2, size**2),
     )
-    return sparse.csr_matrix(generator + pop - sparse.diags(decay.ravel()))
+    return sparse.csr_matrix(
+        commutator * (-2j * np.pi) + pop - sparse.diags(decay.ravel())
+    )
 
 
 def _freeze(matrix: sparse.csr_matrix) -> sparse.csr_matrix:
@@ -228,7 +225,7 @@ def _freeze(matrix: sparse.csr_matrix) -> sparse.csr_matrix:
 def _constant_bath(generator: sparse.csr_matrix) -> _ConstantBath:
     generator.eliminate_zeros()
     count, labels = connected_components(generator.astype(bool), directed=False)
-    diagonal = generator.diagonal()
+    diagonal = np.asarray(generator.diagonal(), dtype=np.complex128)
     diagonal.setflags(write=False)
     sectors = []
     for label in range(count):
@@ -313,7 +310,7 @@ def prepare_grouped_single_tone(
     packed = _SparseGenerator(
         generator.indptr.astype(np.int64),
         generator.indices.astype(np.int64),
-        generator.data.copy(),
+        np.array(generator.data, dtype=np.complex128),
     )
     effective_charges = charges.astype(np.float64)
     for array in (*packed, *transfer, effective_charges):
