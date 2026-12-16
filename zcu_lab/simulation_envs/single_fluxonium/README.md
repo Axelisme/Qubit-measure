@@ -1,143 +1,59 @@
-# Single-fluxonium demo
+**讀者：** operator、lab-author。啟動單顆 fluxonium 的離線環境，再準備單點 twotone 輸入。
 
-**Readers:** operator, lab-author. Start an offline single-fluxonium environment and supply a one-point twotone input.
+# Single-fluxonium 模擬環境
 
-This environment has one fluxonium, one DC source, one microwave line,
-one fast-flux line and one readout cavity. It has no coupler, second qubit or mux.
-The startup loads `../profiles/qick_216_v2.yaml` with `program.load_soccfg`
-and passes it as required `soccfg=`. The caller-owned shared YAML defines the
-board's channel inventory. This environment uses generators 0–2, all v6,
-and readout 0, a dyn readout on ADC "20".
-Board clocks and channel types stay separate from the physical settings.
+模型有一顆 fluxonium、一條 DC 線、一條微波線、一條快磁通線及一顆讀出腔，沒有 coupler 或 mux。參數、單位和通道見 [default.yaml](default.yaml) 及[欄位指南](field-guide.md)。支援機制見 [ADR-0086](../../../docs/adr/0086-simulator-charter.md)，腳本及模型設定的分工見 [ADR-0097](../../../docs/adr/0097-simulation-environment.md)。
 
-`default.yaml` is the tracked physical-settings template. Each user edits
-`single_fluxonium.yaml`, an untracked working copy beside the startup script.
-`entry-template.yaml` contains working components, wiring and aliases. Neither
-the physical settings nor the entry template supplies a calibrated pulse library.
+<a id="trusted-startup"></a>
 
-The template background multiplies 68/44/308/52.6 MHz waves with respective
-depths 0.088/0.066/0.044/0.043, 2% complex RMS roughness, a -4 dB/GHz slope
-and a 3.7 GHz low-frequency edge. Existing working
-copies do not update automatically. Copy the template's `background.extra_ripples`,
-`roughness` and `band_edges` into each receiver in your working YAML, update the
-legacy ripple/slope values too, then restart the environment. `roughness.seed`
-fixes the line shape independently of the measurement-noise `numerics.seed`.
-See the [ADC background contract](../../../lib/zcu_tools/simulate/adc/README.md)
-for field definitions and reproducibility limits.
+## 啟動與 entry
 
-## Trusted startup
+1. 初次在 repo root 建立工作副本。只改副本；更改後重啟。Startup 不讀 preset 代替缺失的工作副本，也不隨樣板更新副本。
 
-On first use, copy the tracked template from the checkout root:
+   ```bash
+   cp zcu_lab/simulation_envs/single_fluxonium/default.yaml zcu_lab/simulation_envs/single_fluxonium/single_fluxonium.yaml
+   ```
 
-```bash
-cp zcu_lab/simulation_envs/single_fluxonium/default.yaml zcu_lab/simulation_envs/single_fluxonium/single_fluxonium.yaml
-```
+2. 用可信的 [startup.py](startup.py) 啟動 Measure，指定獨立且既存的專案根目錄。
 
-Startup reads `single_fluxonium.yaml` beside the script, not `default.yaml`.
-If the working copy is missing, startup raises `FileNotFoundError` before
-creating an entry. The error names the absolute path and gives the copy command.
-It does not fall back to the template. Edit the working copy for local settings;
-restart the GUI to load those changes.
+   ```bash
+   uv run --directory . --no-sync -- python -m apps.measure \
+     --project-root /absolute/path/to/existing-project \
+     --script zcu_lab/simulation_envs/single_fluxonium/startup.py
+   ```
 
-Use this trusted script with the measure GUI's normal launch interface:
+3. 確認選到 `single-fluxonium-demo/initial`，再[查核模擬來源](../README.md#查核目前的模擬來源)。首次從 [entry template](entry-template.yaml) 建 Q1、R1 和 `flux_bias`，不含已校準的 pulse library。Startup 重開時保留修改和 aliases；缺檔、無效設定或 entry 不完整會報錯。舊版元件文件須[明確升級](../../../docs/parameter-upgrades.md)。
 
-```python
-connect(launch="new", script="<checkout>/zcu_lab/simulation_envs/single_fluxonium/startup.py")
-```
+資源交接見 [ADR-0064](../../../docs/adr/0064-process-startup.md)。若要把 preset 的接收背景用於自己的工作副本，核對 [ADC 背景契約](../../../lib/zcu_tools/simulate/adc/README.md) 的欄位和重現條件，再把要用的設定複製到 receiver。
 
-`startup.py` creates or reopens `single-fluxonium-demo/initial`. It installs the
-mock SoC and one fixed-unit DC FakeDevice through normal startup facets.
-It reads adjacent files, not files relative to the shell cwd. It calls
-`env.start_warmup()` without running an acquisition or accessing hardware.
-The script selects `max(1, (os.cpu_count() or 1) - 1)` workers through the shared
-GUI startup policy. Eight CPUs select seven workers. Direct factory calls keep
-`workers=1`; evolution only parallelizes when there are multiple timelines.
+## 單點 twotone 輸入
 
-A new entry contains Q1 as `qubit/fluxonium`, R1 as `resonator`, and `flux_bias`
-as `device/current_source`. Q1 uses generators 1 and 2. R1 uses generator 0 and
-ADC 0. Aliases are `qubit: Q1` and `resonator: $qubit.resonator`.
-Flux forms read `$qubit.flux_dev` on Open/Defaults without a device alias.
-The template seeds simulated-truth from `default.yaml`: Q1 has
-`flux: {offset: 0.5, period: {flux_bias: 0.01}}`, with offset in Phi0 and period
-in A/Phi0. The component template uses `schema_version: 3`.
-Existing v1/v2 documents require the explicit [upgrade command](../../../docs/parameter-upgrades.md);
-startup never upgrades saved entries. R1 has total linewidth 1.1 MHz and pulse-route flight
-time 0.4 us. These values are not measurement results. This environment has
-no mux route, global coil or readout amplifier component.
-Existing entries keep their edited values and aliases.
-Missing files, invalid settings, invalid templates and partial entries raise
-instead of opening another environment. Read the startup error before retrying.
-
-The script hands the SoC to the GUI with `release=environment.close` and moves
-each registered driver out of the environment; it registers no `on_close`. At
-shutdown the GUI uninstalls the SoC, which releases the backend, then closes
-the registered drivers.
-
-## One-point twotone input
-
-Open `twotone/freq`. The entry leaves Q1 frequency and linewidth uncalibrated.
-For form initial guesses, set Q1.freq to 580 MHz and Q1.kappa to 5 MHz before
-opening the tab, or supply all sweep values explicitly. These are starting
-values, not a measured calibration. Supply this complete physical input:
+開 `twotone/freq` 時 Q1 頻率和線寬尚未校準，因此直接指定 sweep。下列是 [`FreqCfg`](../../v2/twotone/freq/core.py) 的完整輸入，不是 GUI Form 的欄位路徑。頻率用 MHz，長度與延遲用 µs；trigger offset 對應 preset 的 receiver delay。參數只供走查，不是實測初值。
 
 ```json
 {
   "reps": 100,
   "rounds": 1,
   "relax_delay": 1.0,
-  "modules": {
-    "reset": null,
-    "init_pulse": null,
-    "qub_pulse": {
-      "type": "pulse", "ch": 1, "nqz": 1,
-      "freq": 580.0, "gain": 0.01,
-      "waveform": {"style": "const", "length": 0.5}
-    },
-    "readout": {
-      "type": "readout/pulse", "gen_ch": 0, "ro_ch": 0, "nqz": 1,
-      "freq": 7000.0, "gain": 0.1,
-      "waveform": {"style": "const", "length": 1.0},
-      "ro_length": 1.0, "trig_offset": 0.4
-    }
+  "reset": null,
+  "init_pulse": null,
+  "qub_pulse": {
+    "type": "pulse", "ch": 1, "nqz": 1,
+    "freq": 580.0, "gain": 0.01,
+    "waveform": {"style": "const", "length": 0.5}
   },
-  "sweep": {"freq": {"start": 580.0, "stop": 580.0, "expts": 1, "step": 0.0}}
+  "readout": {
+    "type": "readout/pulse", "gen_ch": 0, "ro_ch": 0, "nqz": 1,
+    "freq": 7000.0, "gain": 0.1,
+    "waveform": {"style": "const", "length": 1.0},
+    "ro_length": 1.0, "trig_offset": 0.4
+  },
+  "freq": {"start": 580.0, "stop": 580.0, "expts": 1, "step": 0.0}
 }
 ```
 
-Module lengths, trigger offset and relax delay use us. Frequencies use MHz.
-The 0.4 us trigger offset includes the configured 400 ns receiver delay.
-A one-point acquire produces one complex mean IQ value. It does not determine
-a transition frequency or support fitting a spectral line. Use a small scan
-for those conclusions. Startup assembly and a framework acquire probe do not
-replace a separate GUI/MCP acceptance run.
+單點取數只產生一個平均 IQ；要找躍遷或擬合線形，請依 [Twotone spectroscopy guide](../../v2/twotone/freq/guide.md) 選一段掃描。投影觸發及未配對腔驅動的限制見 [Single-fluxonium〈Complete timelines〉](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines)。遇 [ADC 殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads) 時增加 `post_delay`。
 
-## Readout limits
+## 除錯
 
-This environment has no library default for readout. The one-point
-`twotone/freq` example above (7000 MHz, gain 0.1, a 1 µs pulse and a 1 µs ADC
-window) did not trigger the [dispersive photon-limit warning](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)
-with the default physical settings.
-
-A nonterminal readout block with an ADC trigger causes one projective read at
-its pulse start. The terminal readout block still ends evolution. An earlier
-readout pulse without an ADC trigger raises ValueError before evolution.
-Each read starts from vacuum. Residual fields do not affect simulated IQ or
-qubit evolution. If the [ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
-`post_delay` to let the field decay.
-Each projective read splits the state into DC energy-basis outcomes. ADC CTMC
-jumps during that read change its IQ only, not later evolution. See
-[Complete timelines](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines)
-for trigger binding and layout rules, and [field-guide.md](field-guide.md) for
-basis, bath and line assumptions.
-
-## Debug capture
-
-Set `numerics.debug_capture: true` and acquire again to investigate a simulation.
-Use [`capture_directory()`](../../../lib/zcu_tools/simulate/evolution/README.md#capture-persistence)
-to find the new acquire's `capture-*.json.gz`. It records Engine inputs, actual
-routing and per-round DC values. Use the round's
-`model_identity` to look up its effective settings in `metadata.effective_settings`.
-If telemetry is enabled, match the manifest basename to `capture_file` in
-`routing-*.jsonl` for acquire timings and family totals.
-See the [environment's debug capture guide](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#debug-capture).
-Keep captures out of normal GUI/RPC metadata.
+設定 `numerics.debug_capture: true` 後重建環境、再取數。依 [Single-fluxonium〈Debug capture〉](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#debug-capture) 用當次 manifest 查有效設定及 per-round routing。模型真值不進一般 GUI／RPC 量測流程，見 [ADR-0097〈每輪輸入〉](../../../docs/adr/0097-simulation-environment.md#每輪輸入)。

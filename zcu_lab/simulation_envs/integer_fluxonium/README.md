@@ -1,181 +1,48 @@
-# Integer-fluxonium environment
+**讀者：** operator、lab-author、agent。啟動零磁通的離線環境，量得 Pump 與 Stokes 的載波再準備高能態。
 
-**Readers:** operator, lab-author, agent. Start the offline zero-flux environment and measure transition frequencies before preparing higher states.
+# Integer-fluxonium 模擬環境
 
-This environment uses the Mencia 2024 Device D circuit inputs
-EJ/EC/EL = 6.78/1.47/0.22 GHz, zero flux and a 20 mK qubit bath.
-They are synthetic inputs, not laboratory calibration.
-The model has one fluxonium, two charge-drive lines and one cavity readout line.
-The single-fluxonium backend supports terminal readout and triggered mid-sequence
-projective readout. Every read starts from vacuum. If the
-[ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
-`post_delay` to let the field decay. Residual fields do not affect simulated IQ
-or qubit evolution. The simulator rejects untriggered cavity drives. The model has no
-fast-flux route, coupler, mux or real hardware connection.
+這個範例用單顆 fluxonium、兩條 charge drive 和一條 cavity readout。沒有 fast-flux、coupler 或 mux。模型以 Mencia 2024 Device D 為電路起點；[default.yaml](default.yaml) 和[欄位指南](field-guide.md#circuit-bath-and-routing)列出設定及單位，不是實機校準。支援機制見 [ADR-0086](../../../docs/adr/0086-simulator-charter.md)，startup 與模型檔的分工見 [ADR-0097](../../../docs/adr/0097-simulation-environment.md)。
 
-The startup loads `../profiles/qick_216_v2.yaml` with `program.load_soccfg`
-and passes it as required `soccfg=`. The caller-owned shared YAML defines the
-board's channel inventory. This environment uses generators 0–2, all v6,
-and readout 0, a dyn readout on ADC "20".
-Board clocks and channel types stay separate from the physical settings.
+## 啟動與 entry
 
-## Trusted startup and working copy
+1. 初次使用時在 repo root 複製工作副本。只修改副本，再重啟 GUI 讀入設定。
 
-From the checkout root, create your local settings file:
+   ```bash
+   cp zcu_lab/simulation_envs/integer_fluxonium/default.yaml zcu_lab/simulation_envs/integer_fluxonium/integer_fluxonium.yaml
+   ```
 
-```bash
-cp zcu_lab/simulation_envs/integer_fluxonium/default.yaml zcu_lab/simulation_envs/integer_fluxonium/integer_fluxonium.yaml
-```
+2. 用可信的 [startup.py](startup.py) 開啟新 Measure GUI。指定獨立、既存的專案根目錄，不與硬體量測共用資料。
 
-Edit `integer_fluxonium.yaml`, then start a new measure GUI with this trusted
-script through the normal launch interface:
+   ```bash
+   uv run --directory . --no-sync -- python -m apps.measure \
+     --project-root /absolute/path/to/existing-project \
+     --script zcu_lab/simulation_envs/integer_fluxonium/startup.py
+   ```
 
-```python
-connect(launch="new", script="<checkout>/zcu_lab/simulation_envs/integer_fluxonium/startup.py")
-```
+3. 確認選到 `integer-fluxonium-demo/initial`，並用[來源查核步驟](../README.md#查核目前的模擬來源)核對模擬 SoC。首次建立 [entry template](entry-template.yaml) 的 Q1、R1 與 `flux_bias`，不含 pulse library；既有 entry 保留修改與 aliases。不完整的 entry 或無效設定會報錯，缺本機 YAML 不讀 preset。
 
-Startup reads the working copy beside the script, independent of the shell cwd.
-A missing working copy raises `FileNotFoundError` with its absolute path and a
-copy command before creating an entry. Startup never falls back to `default.yaml`.
-Restart the GUI to load settings changes. Existing working copies do not update
-when the tracked template changes.
+Q1 的 wiring 指向第一條 charge drive；第二條要在需要它的表單明填。比對 [preset 接線](default.yaml) 和 [readout 參考設定](field-guide.md#readout-settings-and-five-checks) 後，將經審閱的讀出填入表單或存為 `R1.module.readout` 所指的模組。通用表單初值不讀模型 YAML。啟動的資源交接依 [ADR-0064](../../../docs/adr/0064-process-startup.md)，舊元件文件須[明確升級](../../../docs/parameter-upgrades.md)。
 
-Startup creates or reopens `integer-fluxonium-demo/initial` under the selected
-project's `result/` and `Database/` roots.
-A new entry receives Q1, R1, a `flux_bias` current-source component and aliases
-`qubit: Q1`, `resonator: $qubit.resonator`.
-The schema-version-3 template leaves Q1.freq null and supplies no pulse library.
-Existing entries retain edited parameters, library contents and aliases.
-Partial entries, invalid templates and invalid settings raise errors rather
-than switching environments. Older component documents need the explicit
-[upgrade command](../../../docs/parameter-upgrades.md).
+## 量躍遷與準備高能態
 
-The script installs a simulated SoC and one fixed-unit DC FakeDevice using the
-same lifecycle as single-fluxonium. It calls `env.start_warmup()` without
-running an acquisition.
-The script selects `max(1, (os.cpu_count() or 1) - 1)` workers through the shared
-GUI startup policy. Eight CPUs select seven workers. Direct calls to the
-single-fluxonium factory keep `workers=1`.
-The script hands the SoC to the GUI with `release=environment.close` and moves
-each registered driver out of the environment; it registers no `on_close`. At
-shutdown the GUI uninstalls the SoC, which releases the backend, then closes
-the registered drivers.
+1. 開 `twotone/freq`，填自選掃頻範圍並審閱讀出、平均與 timing。`Q1.freq` 初始留空，不會用模型補頻率。
+2. 將 Init Pulse 留在 None，從基態分別量 0–1 和 0–3。以量得的 0–3 頻率，用 amplitude 或 length Rabi 校準 π03；保存審閱過的 pulse 或保留其設定。
+3. 回到 `twotone/freq`，以 library pulse 或 Inline 填 Init Pulse 的 π03，固定其載波，再掃 Probe Pulse 找 3–2。序列依序做 reset、π03、probe、readout。
+4. 用量得的 0–3、3–2 作 Pump、Stokes，不把它們寫回代表 0–1 的 `Q1.freq`。Raman 中心用光譜估計 0–2 splitting。
 
-Use a separate project root for this environment. Do not mix synthetic results
-with hardware results or reuse another environment's entry as calibration.
-Neither GUI nor MCP should read simulator truth, internal populations or debug
-captures. Use the acquired IQ and visible spectra as measurement evidence.
+擬合及寫回見 [Twotone spectroscopy guide](../../v2/twotone/freq/guide.md)。換來源後用 Defaults 重取初值，須先保留未保存的表單設定。不要用模型頻譜選搜尋範圍，見 [ADR-0097〈每輪輸入〉](../../../docs/adr/0097-simulation-environment.md#每輪輸入)。
 
-## Channels and units
+## 三態參考與後續量測
 
-| Route | Generator | Meaning |
-| --- | ---: | --- |
-| Readout | 0 | Cavity drive, ADC 0 |
-| Pump | 1 | Full charge operator, 1 GHz/gain |
-| Stokes | 2 | Full charge operator, 1 GHz/gain |
+| 入口 | 用途 |
+| --- | --- |
+| [Qutrit population](../../v2/singleshot/qutrit_population/guide.md) | 取得 g/e/f 參考，分析並 Apply centroid3 讀出校準。 |
+| [STIRAP delay](../../v2/twotone/stirap/delay/guide.md) | 掃 Stokes lead。 |
+| [STIRAP amplitude](../../v2/twotone/stirap/amplitude/guide.md) | 掃 Pump × Stokes signed gain。 |
+| [STIRAP detuning](../../v2/twotone/stirap/detuning/guide.md) | 掃 Pump × Stokes 相對載波頻偏。 |
+| [Raman](../../v2/twotone/raman_gf/guide.md) | 掃取樣 envelope 的雙光子頻率、area 或兩者。 |
 
-Q1.wiring.ch supplies the first drive channel. Enter the second channel explicitly
-in experiments that need it. The shared qubit wiring schema is unchanged.
-Generator 2 is not a fast-flux channel. Pulse routing rejects a generator absent
-from the working settings' `drive_lines` before evolution. Add a named charge
-line to those settings and restart before using a different channel.
+Apply 參考讀出後再開實驗或按 Defaults，讓下一次 Run 固定該校準。STIRAP／Raman 的 classified 與 corrected 結果及 MCP 入口見 [Recipes](../../recipes/README.md#讀出調參)。投影觸發與未配對腔驅動的限制見 [Single-fluxonium〈Complete timelines〉](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines)。
 
-Physical YAML uses GHz and ns. Experiment Forms use MHz and us.
-Thus a 400 ns readout is 0.4 us. The readout reference settings are 7460 MHz,
-gain 0.1, a constant 0.4 us waveform, 0.4 us acquisition and zero propagation
-delay. Enter these settings explicitly or save a reviewed readout module in
-R1.module.readout. The generic readout Form template has its own duration and
-trigger margin; it does not load this environment's physical YAML.
-Cavity coupling 0.10 GHz is distinct from charge-drive calibration 1 GHz/gain.
-
-This is an example readout, not a library default. This environment seeds no
-readout library module. A one-point `onetone/freq` Run at these settings did
-not trigger the [dispersive photon-limit warning](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)
-with the default physical settings.
-
-## Transition spectroscopy
-
-1. Open `twotone/freq` from New Tab. Q1.freq is null, so Frequency Start/Stop
-   remain blank and Invalid. Enter an operator-chosen search window and review
-   the probe, readout, averaging and timing settings. No transition frequency
-   comes from the simulator model.
-2. Keep Init Pulse at None. Find 0–1 from ground, refine the line and record its
-   measured frequency. Search for 0–3 from ground in a separate scan.
-   Keep each transition's calibration separate.
-3. Calibrate π03 using the existing Rabi amplitude or length experiment with
-   the measured 0–3 carrier. Store the reviewed pulse in the library, or retain
-   its frequency, gain, waveform and channel for inline entry.
-4. In `twotone/freq`, change Init Pulse from None to that library pulse or Inline.
-   Enter the calibrated π03 values. Keep its carrier fixed and sweep Probe Pulse
-   to find 3–2 after preparation. Run plays reset, π03, swept probe, then readout.
-   Init Pulse None preserves the original ground-state sequence.
-5. Use measured 0–3 and 3–2 carriers for Pump and Stokes in subsequent experiments.
-   Do not Apply those fits to Q1.freq as though they were the 0–1 transition.
-   For a Raman center, use spectroscopy to estimate the 0–2 splitting rather
-   than reading the model spectrum.
-
-The [spectroscopy guide](../../v2/twotone/freq/guide.md) explains fitting and
-writeback. After editing source parameters or library slots, Defaults recaptures
-them and may replace unsaved Form inputs. Refresh preserves authored inputs.
-A visible Form is not proof of a valid cfg or a calibrated preparation.
-
-## Experiments and MCP
-
-New Tab exposes the reference, three independent STIRAP scans and Raman:
-
-- [Qutrit population guide](../../v2/singleshot/qutrit_population/guide.md): acquire
-  g/e/f references, analyze them and Apply the centroid3 readout calibration.
-- [STIRAP delay](../../v2/twotone/stirap/delay/guide.md): scan Stokes lead in us.
-- [STIRAP amplitude](../../v2/twotone/stirap/amplitude/guide.md): scan independent
-  Pump × Stokes signed gains in one program with two hardware sweeps.
-- [STIRAP detuning](../../v2/twotone/stirap/detuning/guide.md): scan independent
-  Pump × Stokes carrier offsets in MHz with two hardware sweeps.
-- [Raman guide](../../v2/twotone/raman_gf/guide.md): scan a single carrier's
-  two-photon frequency, area or both using a sampled envelope.
-
-Each STIRAP Form lets Pump and Stokes independently select gauss, cosine, drag
-or arb waveforms. Each waveform supplies its own duration.
-
-Complete spectroscopy in the order above before entering their carriers.
-Apply the acquired reference readout, then open the STIRAP/Raman tab or choose Defaults there so the
-next Run captures it. Run requires centroid3. Analyze only uses that Run's
-saved calibration. A saved scan with valid cfg and counts can show classified
-fractions even without a usable matrix. Missing Run inputs stay Invalid.
-
-MCP provides `stirap_delay`, `stirap_amplitude`, `stirap_detuning` and
-`raman_gf`, each with Run, Analyze and Save. Each STIRAP recipe opens its own
-adapter and Form. There are no separate diagnostic tools or qutrit-reference
-recipe. These recipes do not tune controls or propose writeback.
-Restart the MCP server after changing recipe declarations and inspect
-`tools/list`; GUI Reload does not update that process.
-Use `recipe_guide(adapter="twotone/stirap/delay")`,
-`recipe_guide(adapter="twotone/stirap/amplitude")`,
-`recipe_guide(adapter="twotone/stirap/detuning")` or
-`recipe_guide(adapter="twotone/raman_gf")` to read the corresponding guide.
-The retired combined STIRAP experiment's runs are not migrated or loadable.
-
-## Numerical scope
-
-The default basis is oscillator cutoff 80 with 20 retained DC eigenstates.
-Raman's full-drive comparison required this increase from 15 levels.
-The new default passed the five independent-seed reference readout checks
-and bounded STIRAP acquisition, endpoint and sampled-peak regressions.
-The historical seven reference-only basis checks used 80/15 against a finite
-100/25 reference. They are not a new whole-grid validation at 80/20.
-Separate STIRAP characterization records acquired preparation-label transfer,
-amplitude response and basis comparisons at fixed seed and controls.
-The [field guide](field-guide.md) records those values and thresholds.
-It keeps the acquired-IQ results separate from lab-author-only environment
-oracle comparisons of basis size, full drive and finite-time level-3 samples.
-Operators, GUI and MCP use acquired IQ, never those oracle populations.
-
-The STIRAP evidence applies only to its recorded working points, controls,
-seeds, times and numerical budgets. It does not establish convergence over
-an entire scan grid, at stronger drives or for Raman, and it does not measure
-experimental gate fidelity. The field guide separately records Raman's
-12-point acquired-IQ and full-drive numerical limits, plus single-point
-80/15 and 80/20 acquisition wall times. Existing working YAML files do not
-inherit a changed template; review their basis and restart after editing.
-The fixed circuit's synthetic f03 is about 7.24 GHz rather than the literature's
-6.86 GHz. Do not retune the circuit to match that number, and do not copy it
-into a Form or entry as calibration.
+[Field guide 的 basis 檢查](field-guide.md#shared-default-and-historical-reference-basis) 只驗證其記錄的控制與預算，不保證整張掃描網格、較強驅動或硬體 fidelity。[Envelope 變更說明](field-guide.md#envelope-amplitude-revision) 列出不可用目前刻度重現的歷史設定；不要直接把舊轉移率當成驗收結果。
