@@ -845,9 +845,11 @@ dominance. This error is the maximum after each complete pulse sequence across
 all retained modes, not a per-kernel error or segment budget. Qualified policies
 are equally accurate. A competitor dominates only when its median time is
 **less than `0.9 * target_time`**. Exactly 10% is time-equivalent.
-`t4`, `adiabatic_map`, `flux_dop853` and `slow_envelope` have exclusive domains;
-`t6` and `dop853` are their domains' last candidates. These six families are
-directly retained and are neither dominators nor dominated targets. Refused,
+The report's legacy `DIRECTLY_RETAINED` list excludes `t4`, `adiabatic_map`,
+`flux_dop853`, `slow_envelope`, `t6` and `dop853` from its automated dominance
+summary. This is a report filter, not a routing contract. For example,
+`slow_envelope` specializes in low carriers, but `dop853` can also run there.
+Use the measured cells to compare them under the [family retention rule](../docs/adr/0078-evolution-module-boundary.md#family-去留合格只比耗時). Refused,
 companion-blocked, timed-out and over-limit policies provide no dominance evidence.
 Time-equivalent peers have neither direction faster by more than 10%, regardless
 of error. Wall/CPU and all three modes remain separate; there is no weighted score.
