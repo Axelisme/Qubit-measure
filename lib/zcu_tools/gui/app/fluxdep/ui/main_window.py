@@ -4,7 +4,7 @@
   │                                     Add spectrum… Open… Save… │
   ├───────────────────────────────────────────────────────────────┤
   │ [Spectra] [Fit]                                               │
-  │ Spectrum [ a ▾ ] [Remove]   [1 Align ✓] → [2 Sample]           │
+  │ Spectrum [ a ▾ ] [Edit…]    [1 Align ✓] → [2 Sample]           │
   │                                                               │
   │ Editing area: active spectrum's picker or result preview       │
   └───────────────────────────────────────────────────────────────┘
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from .analyze_panel import AnalyzePanelWidget
 
 from qtpy.QtCore import QDeadlineTimer, QModelIndex, QSignalBlocker, Qt, QTimer
-from qtpy.QtGui import QCloseEvent
+from qtpy.QtGui import QCloseEvent, QStandardItem, QStandardItemModel
 from qtpy.QtWidgets import (
     QApplication,
     QComboBox,
@@ -52,6 +52,7 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     SessionOpenedPayload,
     SpectrumAddedPayload,
     SpectrumChangedPayload,
+    SpectrumOrderChangedPayload,
     SpectrumRemovedPayload,
 )
 from zcu_tools.gui.app.fluxdep.interactive import (
@@ -75,6 +76,7 @@ from zcu_tools.gui.app.fluxdep.ui.stage_bar import StageBar, stage_status
 from zcu_tools.gui.event_bus import EventSubscriptions
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
+from zcu_tools.gui.widgets.dialog_lifecycle import DialogRefStore
 from zcu_tools.gui.widgets.dialog_presenter import (
     DestructiveConfirmation,
     DialogPresenter,
@@ -83,6 +85,7 @@ from zcu_tools.gui.widgets.dialog_presenter import (
 from zcu_tools.gui.widgets.load_dialog import LoadLocation
 
 from ._predictor_export import PredictorExportBox
+from .edit_spectra import FLUX_JUMP_SEPARATOR, EditSpectraDialog
 
 logger = logging.getLogger(__name__)
 _SpectrumStage = Literal["align", "sample"]
@@ -100,11 +103,16 @@ class _SpectrumCaptionDelegate(QStyledItemDelegate):
         if option is None or not index.isValid() or option.rect.isEmpty():
             return
         identity = index.data(Qt.ItemDataRole.UserRole)
+        if identity is None:
+            option.displayAlignment = Qt.AlignmentFlag.AlignCenter
+            return
         if not isinstance(identity, str):
             raise TypeError("spectrum options need a string name")
-        # Elide the display name, not the identity stored for selection/tooltips.
+        # Only shorten the name; keep both the ordinal and the stage details.
+        ordinal, _, caption = str(option.text).partition(" · ")
+        prefix = f"{ordinal} · "
         name = spectrum_display_name(identity)
-        suffix = str(option.text)[len(name) :]
+        suffix = caption[len(name) :]
         width = option.rect.width()
         style = QApplication.style()
         if style is not None:
@@ -114,9 +122,9 @@ class _SpectrumCaptionDelegate(QStyledItemDelegate):
         name = metrics.elidedText(
             name,
             Qt.TextElideMode.ElideMiddle,
-            max(0, width - metrics.horizontalAdvance(suffix)),
+            max(0, width - metrics.horizontalAdvance(prefix + suffix)),
         )
-        option.text = name + suffix
+        option.text = prefix + name + suffix
 
 
 def _spectrum_caption(row: SpectrumRow) -> str:
@@ -158,6 +166,7 @@ class MainWindow(QMainWindow):
         self._load_lab = load_lab or SpectrumLoadLab({}, lambda _source: None)
         self._dialogs = dialog_presenter or QtDialogPresenter()
         self._load_location: LoadLocation | None = None
+        self._edit_dialogs = DialogRefStore()
         self._last_load_type: SpecType = "TwoTone"
         self._close_requested = False
         self._force_close_selected = False
@@ -193,6 +202,7 @@ class MainWindow(QMainWindow):
 
     def deleteLater(self) -> None:
         """Retire view callbacks before direct Qt deletion, without domain shutdown."""
+        self._close_edit_dialog()
         self._event_scope.close()
         super().deleteLater()
 
@@ -247,7 +257,7 @@ class MainWindow(QMainWindow):
         return button
 
     def _build_spectra_page(self) -> QWidget:
-        """Put Spectrum, Remove and the stages in a row over the full editor."""
+        """Put Spectrum, Edit and the stages in a row over the full editor."""
         row = QHBoxLayout()
         label = QLabel("Spectrum")
         self._spectrum_choice = QComboBox()
@@ -266,10 +276,12 @@ class MainWindow(QMainWindow):
         label.setBuddy(self._spectrum_choice)
         row.addWidget(label)
         row.addWidget(self._spectrum_choice)
-        self._remove_button = self._command_button(
-            "fluxdep.spectrum.remove", "Remove", self._on_remove_clicked
+        self._spectrum_model = QStandardItemModel(self._spectrum_choice)
+        self._spectrum_choice.setModel(self._spectrum_model)
+        self._edit_button = self._command_button(
+            "fluxdep.spectrum.edit", "Edit…", self._on_edit_clicked
         )
-        row.addWidget(self._remove_button)
+        row.addWidget(self._edit_button)
 
         # The stage bar above the editing area marks the active spectrum's
         # stages; a click opens the corresponding picker.
@@ -309,9 +321,8 @@ class MainWindow(QMainWindow):
         subs.subscribe(bus, SpectrumAddedPayload, callback(self._on_spectrum_added))
         subs.subscribe(bus, SpectrumRemovedPayload, callback(self._on_spectrum_removed))
         subs.subscribe(bus, SpectrumChangedPayload, callback(self._on_spectrum_changed))
-        subs.subscribe(
-            bus, FluxJumpChangedPayload, callback(self._on_flux_jump_changed)
-        )
+        for fact in (FluxJumpChangedPayload, SpectrumOrderChangedPayload):
+            subs.subscribe(bus, fact, callback(self._on_order_or_jump_changed))
         subs.subscribe(
             bus, ActiveSpectrumChangedPayload, callback(self._on_active_changed)
         )
@@ -380,8 +391,11 @@ class MainWindow(QMainWindow):
         self._refresh_spectrum_choices()
         self._refresh_line_sources()
         if payload.name == self._ctrl.state.active_spectrum:
-            # Publications update status, not the live editor or its pointer gesture.
-            if isinstance(self._current_editor, ResultPreviewWidget) or (
+            if payload.type_changed:
+                self._release_spectrum_editors()
+                self._rebuild_editor()
+            # Other publications update status without replacing a live editor.
+            elif isinstance(self._current_editor, ResultPreviewWidget) or (
                 self._current_editor is None
                 and self._ctrl.interactive.inspect(payload.name) is None
             ):
@@ -403,11 +417,12 @@ class MainWindow(QMainWindow):
             self._ctrl.state.get_spectrum(name).alignment_source,
         )
 
-    def _on_flux_jump_changed(self, payload: FluxJumpChangedPayload) -> None:
-        if payload.name == self._ctrl.state.active_spectrum and isinstance(
-            self._current_editor, LinePickerWidget
-        ):
-            self._show_flux_jump(self._current_editor, payload.name)
+    def _on_order_or_jump_changed(self, _payload: object) -> None:
+        self._refresh_spectrum_choices()
+        self._refresh_line_sources()
+        name = self._ctrl.state.active_spectrum
+        if name is not None and isinstance(self._current_editor, LinePickerWidget):
+            self._show_flux_jump(self._current_editor, name)
 
     def _show_flux_jump(self, widget: LinePickerWidget, name: str) -> None:
         state = self._ctrl.state
@@ -428,8 +443,14 @@ class MainWindow(QMainWindow):
             choice.setPlaceholderText(
                 "Select a spectrum" if rows else "No spectra loaded"
             )
-            for row in rows:
-                choice.addItem(_spectrum_caption(row), userData=row.name)
+            for index, row in enumerate(rows, 1):
+                if index > 1 and self._ctrl.state.get_spectrum(row.name).flux_jump:
+                    separator = QStandardItem(FLUX_JUMP_SEPARATOR)
+                    separator.setFlags(Qt.ItemFlag.NoItemFlags)
+                    self._spectrum_model.appendRow(separator)
+                choice.addItem(
+                    f"{index}/{len(rows)} · {_spectrum_caption(row)}", userData=row.name
+                )
                 choice.setItemData(
                     choice.count() - 1, row.name, Qt.ItemDataRole.ToolTipRole
                 )
@@ -614,9 +635,7 @@ class MainWindow(QMainWindow):
         self._pages.setTabEnabled(self._pages.indexOf(self._fit_page), not busy)
         self._stage_bar.setEnabled(not busy)
         self._spectrum_choice.setEnabled(not busy and self._spectrum_choice.count() > 0)
-        self._remove_button.setEnabled(
-            not busy and self._ctrl.state.active_spectrum is not None
-        )
+        self._edit_button.setEnabled(not busy and self._spectrum_choice.count() > 0)
         for button in (self._add_spectrum, self._open_button, self._save_button):
             button.setEnabled(not busy)
 
@@ -749,21 +768,13 @@ class MainWindow(QMainWindow):
         self._load_dialog = dialog
         dialog.open()
 
-    def _on_remove_clicked(self) -> None:
-        name = self._ctrl.state.active_spectrum
-        if name is None:
-            return
-        # Pick the spectrum to focus next (the following one, else the previous).
-        names = self._ctrl.list_spectrums()
-        idx = names.index(name) if name in names else -1
-        successor = None
-        if idx >= 0:
-            rest = names[idx + 1 :] + names[:idx][::-1]
-            successor = rest[0] if rest else None
+    def _on_edit_clicked(self) -> None:
+        dialog = EditSpectraDialog(self, self._ctrl, self._dialogs)
+        self._edit_dialogs.open_named("edit_spectra", dialog)
 
-        self._ctrl.remove_spectrum(name)
-        if successor is not None:
-            self._ctrl.set_active_spectrum(successor)
+    def _close_edit_dialog(self) -> None:
+        if (dialog := self._edit_dialogs.get("edit_spectra")) is not None:
+            dialog.reject()
 
     # --- dialogs ---------------------------------------------------------
 
@@ -847,6 +858,7 @@ class MainWindow(QMainWindow):
         if self._disposed:
             return
         self._shutting_down = True
+        self._close_edit_dialog()
         self._event_scope.close()
         self._release_spectrum_editors()
         self._picker_viewports.clear()

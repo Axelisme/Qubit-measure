@@ -4,14 +4,22 @@
 
 ## 視窗與分析頁
 
-`MainWindow` 接收 Controller，呈現 Spectra 與 Fit 頁。Spectra 頁把 **Spectrum** 下拉選單、**Remove** 和 Align／Sample 階段放在同一列，互動 editor 使用下方的整個寬度。未選光譜時，只隱藏階段按鈕。
+`MainWindow` 接收 Controller，呈現 Spectra 與 Fit 頁。Spectra 頁把 **Spectrum** 選單、**Edit…** 和 Align／Sample 階段放在同一列，互動 editor 使用下方的整個寬度。未選光譜時，只隱藏階段按鈕。
 載入、開啟、保存與匯出 dialog 收集輸入，再把命令交給 Controller。**Open…** 成功後回到 Spectra 的已發布結果預覽，不自動開啟編輯器。**Add spectrum…** 成功後打開 Align，即使新譜已有對齊來源也先顯示兩條線。`SpectrumLoadLab` 把 lab 的實驗名對照和 Device 讀法交給視窗。`LoadSpectrumDialog` 的 `SpectrumTypeChoices` 包含該對照和視窗上次接受的 Type，供每次換檔預選。
 `AnalyzePanelWidget` 在第一次進入 Fit 頁時建立。`FilterStage` 保留建好的 Selector；離開時停止預覽排程。光譜、點或對齊變更時，Filter 若隱藏就記下待更新，回來時用當下的資料更新一次。未變更就保留畫面，不重算。架構仍由 Controller 擁有 Session，widget 只擁有畫面。
 進入 Filter 時，`FilterStage` 開啟[跨譜選區 editor](#filter-選區工具)。有點的譜都對齊後才能打開。開啟時為缺少遮罩的譜發布全選。每張有點的譜完成 Filter 後才解鎖搜尋輸入與 Search 按鈕。即使搜尋輸入鎖住，有 fit 且至少一張譜已對齊時仍可進入 Search 頁[匯出參數](../README.md#entry-and-export)。
 
 `interactive/` 擁有定線、OneTone、TwoTone 與預覽的 Qt widgets 和 canvas。
-Align 的控制欄最上方是 **Alignment source:**。改選來源時套用該譜的線，只有線改變才記一步 Undo。重選目前的來源不發布。選 **None** 會停止跟隨，線不動。放開拖曳、在 **Half:** 或 **Integer:** 改值後按 Enter、Swap Lines、Auto Align 完成或 Undo 會提交；線變了才停止跟隨。Conjugate Line 和 Magnitude only 不會停掉跟隨。OneTone 的 Threshold 滑桿在拖曳中只預覽，放開時才提交；鍵盤改值或 Undo 則立即提交。Widget 連接 `FluxDepInteractiveOwner` 的 Session。重開已有結果的頁面不發布。同一張譜的 Align 和 Sample 切頁不重建。切譜才釋放上一張譜的 editor，之後重開時保留 Session、Undo 和視野。Magnitude only、Show changes 與 Erased area 也保留在記憶體，不寫進採點存檔。
+Align 的控制欄最上方是 **Alignment source:**。改選來源時套用該譜的線，只有線改變才記一步 Undo。重選目前的來源不發布。選 **None** 會停止跟隨，線不動。放開拖曳、在 **Half:** 或 **Integer:** 改值後按 Enter、Swap Lines、Auto Align 完成或 Undo 會提交；線變了才停止跟隨。Conjugate Line 和 Magnitude only 不會停掉跟隨。OneTone 的 Threshold 滑桿在拖曳中只預覽，放開時才提交；鍵盤改值或 Undo 則立即提交。Widget 連接 `FluxDepInteractiveOwner` 的 Session。重開已有結果的頁面不發布。同一張譜的 Align 和 Sample 切頁不重建。切譜才釋放上一張譜的 editor，之後重開時保留 Session、Undo 和視野。改 Type 或移除譜會捨棄該譜的 Session 和 Undo。Magnitude only、Show changes 與 Erased area 保留在記憶體，不寫進採點存檔。
 Owner 與完整 pipeline 見 [fluxdep README](../README.md#architecture-and-owners)。
+
+## 編輯譜
+
+[EditSpectraDialog](edit_spectra.py) 開著時不能操作主畫面。左側選譜、拖曳或用 ↑ ↓ 調順序，右側預覽並編輯 Type、Device 與 flux jump。沒有譜或 J3 正在計算時不能開啟。**Close** 關閉視窗，不另套用變更。
+
+Device 選單依序列出集合用過的名稱、這張譜的 snapshot 名稱，並去除重複。也可輸入新名稱。按 Enter 或離開欄位時提交；空白會還原原名。只有欄位有焦點時，滾輪才會改 Type 或 Device。flux jump 與 Align 的勾選值同步；排在第一張時仍保留原值，但不能勾選。
+
+已有點的譜改 Type 前會確認。改 Type 會清掉點和兩種採點頁狀態，並結束 Align Session 和 Undo，因為背景與 Auto Align 依 Type 選擇處理方式。保留已發布的對齊、跟隨關係與 Filter 選區。**Remove** 確認後移除這張譜，不刪來源檔。如果移除主畫面正在看的譜，就改顯示下一張；沒有下一張時改顯示上一張。
 
 ## TwoTone 採點工具
 

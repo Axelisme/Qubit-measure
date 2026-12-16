@@ -35,7 +35,7 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 | 階段 | 操作與產物 |
 | --- | --- |
 | J1 資料可用性 | 在 Spectra 載入並預覽 OneTone 或 TwoTone HDF5。 |
-| J2 對齊 | 在 Spectra → Align 拖線，或在 **Half:**、**Integer:** 輸入儀器原生值後按 Enter。拖曳中兩格跟著預覽，放開才提交。Enter 允許線靠得很近，但兩線不能重合；不合法的輸入保留在紅框內。也可在 **Alignment source:** 選一張獨立的已對齊譜。沒有對齊結果時，第一次打開就發布初始對齊。拖曳放開、Enter、Swap Lines、Auto Align 或 Undo 改線時，立即發布並將來源切回 **None**。勾選 **Flux jump before this spectrum** 立即標記這張譜和載入順序的前一張之間有 flux jump，不改對齊、來源、選區或 fit，也不占 Undo。首張譜沒有前一張，因此停用勾選框；移除首張後，新的首張保留原勾選值，但該值沒有作用。標記會寫入分析工作檔。 |
+| J2 對齊 | 在 Spectra → Align 拖線，或在 **Half:**、**Integer:** 輸入儀器原生值後按 Enter。拖曳中兩格跟著預覽，放開才提交。Enter 允許線靠得很近，但兩線不能重合；不合法的輸入保留在紅框內。也可在 **Alignment source:** 選一張獨立的已對齊譜。沒有對齊結果時，第一次打開就發布初始對齊。拖曳放開、Enter、Swap Lines、Auto Align 或 Undo 改線時，立即發布並將來源切回 **None**。勾選 **Flux jump before this spectrum** 立即標記這張譜和目前順序的前一張之間有 flux jump，不改對齊、來源、選區或 fit，也不占 Undo。首張譜沒有前一張，因此停用勾選框；重排或移除譜後，新的首張保留原勾選值，但該值沒有作用。標記會寫入分析工作檔。 |
 | J3 採樣 | 在 Spectra → Sample，OneTone 第一次打開就發布預設門檻的峰。拖曳 Threshold 時只預覽，放開時提交；鍵盤改值或 Undo 則立即提交；TwoTone 第一次開啟和每次改點的提交都在背景偵測，算完就發布。不必先對齊。 |
 | J6 剔除 | 在 Fit → Filter 打開跨譜 Selector。對有點且還沒有遮罩的譜先發布全選。Min distance 用百分比顯示。拖曳 0–10% 的滑桿時只預覽，放開才提交。可在數字框輸入更大的值，按 Enter 或離開欄位即提交。放開筆刷、整譜選取或擦除、Undo 都立即提交。每張有點的譜完成 Filter 後才解鎖搜尋輸入與 Search 按鈕。 |
 | J4 躍遷假設與搜尋 | 在 Fit → Search 指定資料庫、參數範圍及 transitions，以採樣及篩選的點搜尋 EJ／EC／EL。 |
@@ -43,9 +43,13 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 
 步驟間直接傳資料。可在同一集合累積多張譜、覆做上游步驟、[保存分析工作](#分析工作檔)，並[匯出搜尋結果](#entry-and-export)。
 
-用 Spectra 頁頂列的 **Spectrum** 下拉選單（objectName `fluxdep.spectrum.select`）切譜，旁邊的 **Remove** 移除選中的譜。選項顯示譜的顯示名、種類、階段與已發布的點數。選項也會列出被 Filter 排除的點數。切譜保留互動狀態與 Undo。切頁、切譜和改顯示不發布，也不讓已有的 fit 過期。
+用 Spectra 頁的 **Spectrum** 選單切譜。每張譜顯示順序、名稱、Type、階段及已發布的點數，也會列出被 Filter 排除的點數。有 flux jump 的譜前顯示分隔線。切頁、切譜和改顯示保留 Undo，不會讓 fit 過期。
 
-新載入的譜以來源檔案的絕對 realpath 為身分。不同 run 的 `data.h5` 可以並存，同一路徑重複載入會報錯，經過符號連結也一樣。要重新載入，先按 **Remove**。**Spectrum** 與 J2、Load 的 **Alignment source:** 都顯示「上層目錄/檔名」，滑鼠停在選項上可看完整身分。J3 結果預覽與 J5 過期原因也用顯示名。程式指定譜及錯誤訊息用身分，不用顯示名。
+**Edit…** 開啟[編輯視窗](ui/README.md#編輯譜)。選取清單列只切換視窗內的預覽，不切換主畫面的譜。拖曳或按 ↑ ↓ 調整順序。調過的順序取代載入順序，供 flux jump 分段、Load 的備用 Device 和首次 Save／Export 的預設檔名使用。
+
+編輯視窗的五種動作立即生效，都算未存的變更。調順序、改 Device 或勾選 flux jump 不讓 fit 過期。改 Type 或移除譜會讓 fit 過期。改 Type 清掉點、採點頁狀態與 Align 的 Undo，保留已發布的對齊、跟隨關係與 Filter 選區。主畫面回到結果預覽，不會自動採點。舊 Type 的 Auto Align 結果不能再改對齊。
+
+新載入的譜以來源檔案的絕對 realpath 為身分。不同 run 的 `data.h5` 可以並存，同一路徑重複載入會報錯，經過符號連結也一樣。要重新載入，先在 **Edit…** 按 **Remove**。**Spectrum** 與 J2、Load 的 **Alignment source:** 都顯示「上層目錄/檔名」，滑鼠停在選項上可看完整身分。J3 結果預覽與 J5 過期原因也用顯示名。程式指定譜及錯誤訊息用身分，不用顯示名。
 
 **Alignment source:** 只列已對齊、沒有來源的其他譜。不篩儀器、單位或線距；直接使用來源的數字，不換算。來源改線時，跟隨的譜一起更新。來源改選另一張譜時，跟隨的譜改指同一張，關係不形成鏈。選 **None** 或移除來源時，跟隨的譜保留當下的線。
 
@@ -67,7 +71,7 @@ Fluxdep 不 import `experiment.v2`。共用的[原始譜對話框](../analysis_p
 
 Native 與 Labber 的預覽和載入都用 [`drop_nan_traces`](../../../analysis/fluxdep/README.md#j1-read-and-project-the-spectrum) 保留量測完整的 trace。無法載入時，對話框顯示原因並停用 **OK**。Labber 換軸後用新選定的儀器軸重新判斷。
 
-Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空白會去除。選單依載入順序列出集合中的儀器名稱，再加檔案 snapshot 裡有有限數值的儀器，不重複。每次換檔預選 lab 從該檔讀到的掃描儀器名；沒記錄就用最後一張已載入譜的儀器名，集合為空時用 `unnamed_device`。Load 不對照 component 的儀器名稱或單位。
+Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空白會去除。選單按目前的譜順序列出集合中的儀器名稱，再加檔案 snapshot 裡有有限數值的儀器，不重複。每次換檔預選 lab 從該檔讀到的掃描儀器名；沒記錄就用目前最後一張譜的儀器名，集合為空時用 `unnamed_device`。Load 不對照 component 的儀器名稱或單位。
 
 `LoadService` 用 `experiment.native_persistence.device_snapshot_from_container` 從同一個 `Container` 讀 snapshot，不需完整的 `RunMetadata`。`device.snapshot_numeric_values` 保存所有有限的數值型儀器，略過布林、文字和其他非數值項。數值項的單位欄無效時，錯誤會指名儀器。未記錄的 snapshot 保留 `None`，已記錄但沒有數值的 snapshot 保留空 mapping。
 
@@ -107,7 +111,7 @@ Open 還原 EJ／EC／EL 和品質摘要，不還原過期標籤或逐點診斷�
 
 **Entry:** 和 **Qubit:** 都可留空，只寫 predictor。要更新 global，選擇既有 entry 目錄本身，再選 fluxonium。只有有效的 `qubit` alias 會預選；如果只填一欄，Export 停用並說明原因。Entry 不合法時在欄旁顯示錯誤。Entry 第一次 Browse 也從程序工作目錄開始。三個欄位只在本次 GUI 內保留，Open 另一份工作不會清除，也不會寫進工作檔。
 
-有 predictor 路徑、有 fit、至少一張譜已對齊，且寫回欄位有效或皆空時即可匯出。搜尋輸入鎖住或 fit 過期不影響 Export；搜尋中或 J3 正在計算時不能匯出。EJ／EC／EL 取現有的 fit，flux frame 取當前 J2 的對齊線、快照與 flux jump，不看 J6 的點或遮罩。譜依載入順序；未對齊的譜也可切段，但不參與推導。
+有 predictor 路徑、有 fit、至少一張譜已對齊，且寫回欄位有效或皆空時即可匯出。搜尋輸入鎖住或 fit 過期不影響 Export；搜尋中或 J3 正在計算時不能匯出。EJ／EC／EL 取現有的 fit，flux frame 取當前 J2 的對齊線、快照與 flux jump，不看 J6 的點或遮罩。譜按目前的 Spectrum 順序分段。未對齊的譜也可切段，但不參與推導。
 
 Export 顯示 predictor offset、各儀器的 signed period 和單位、譜數及推導警告。寫回時另顯示元件、每個 period 的新舊值和 planner 警告。匯出重讀 global，拒絕已刪除或改了 kind 的元件。寫回只更新已宣告的 EJ／EC／EL 與 periods，不改 offset、不寫 ledger。所有驗證先於寫入。兩檔分開寫；global 成功後若 predictor I/O 失敗，訊息提醒 global 已更新，修正後可再 Export。參見 [Predictor v2](../../../../../docs/storage-format-history/predictor-v2.md) 與 [ADR-0082](../../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。
 
@@ -119,7 +123,7 @@ Export 顯示 predictor offset、各儀器的 signed period 和單位、譜數�
 
 所有 State 寫入都在 Qt 主執行緒。Worker 只經 owner loop 交付計算結果。TwoTone preview completion 只更新呈現，不改 Session 或譜中已提交的採點。定線、選點及結果預覽的[互動 widget](ui/interactive/)各有 canvas。
 
-[`interactive.FluxDepInteractiveOwner`](interactive.py) 為每張譜保留 Align、OneTone 與 TwoTone context，整個集合共用一個 Filter context。這些頁只在缺結果時發布初值。編輯提交後，owner 經 Controller 寫入 State。Align、Filter 和 TwoTone 比對已發布的值，沒有改變就不重新發布。Align 改線時以獨立對齊發布。改選來源即使線相同也發布，重選目前的來源不發布。State 一次提交對齊和跟隨關係，讓每張受影響譜的版本前進。來源從外部改線時，跟隨譜的 Align session 接收新值並清空 Undo。兩個採點頁把原生點和頁面狀態一起寫入 `SpectrumEntry.onetone_state` 或 `SpectrumEntry.twotone_state`。切頁或外部發布不會關閉 Session。TwoTone 偵測快取留到譜移除。
+[`interactive.FluxDepInteractiveOwner`](interactive.py) 為每張譜保留 Align、OneTone 與 TwoTone context，整個集合共用一個 Filter context。這些頁只在缺結果時發布初值。編輯提交後，owner 經 Controller 寫入 State。Align、Filter 和 TwoTone 比對已發布的值，沒有改變就不重新發布。Align 改線時以獨立對齊發布。改選來源即使線相同也發布，重選目前的來源不發布。State 一次提交對齊和跟隨關係，讓每張受影響譜的版本前進。來源從外部改線時，跟隨譜的 Align session 接收新值並清空 Undo。兩個採點頁把原生點和頁面狀態一起寫入 `SpectrumEntry.onetone_state` 或 `SpectrumEntry.twotone_state`。切頁不關閉 Session。改 Type 捨棄該譜的 Align 與 Sample Session 和 TwoTone 偵測快取，避免沿用舊 Type 的 Undo 與計算結果。
 
 `publication_status.py` 定義階段的發布狀態，並替 owner 記錄同步寫入失敗的原因。畫面從 `FluxDepInteractiveOwner.page_status` 讀狀態。
 
@@ -146,14 +150,14 @@ Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點�
 | `savepath` | 寫入的 predictor 路徑（`Path`）。 |
 | `params` | `(EJ, EC, EL)`，單位 GHz。 |
 | `frame` | 零輸出 offset 及各儀器的 signed period 與單位。 |
-| `spectrums` | 用於推導的各譜身分，依載入順序。 |
+| `spectrums` | 用於推導的各譜身分，沿用傳入順序。 |
 | `component` | 寫回的元件名稱，沒有寫回目標時為 `None`。 |
 | `period_changes` | 儀器對應 `(舊值或 None, 新值)`；沒有寫回時為空。 |
 | `warnings` | Frame 推導與選填 planner 的警告。 |
 
 ### `export_fluxdep_fit`
 
-`gui.app.fluxdep.core.export_fluxdep_fit(predictor_path, params, spectrums, *, target=None, planner=None)` 寫入 [v2 predictor](#entry-and-export) 並回傳 `FitExportReceipt`。路徑的上層須存在。傳入 GHz 的三個能量參數與依載入順序排列的完整 `Mapping[str, FluxdepSpectrum]`。傳 `ExportTarget` 時必須同時提供 planner。函式先驗證，再各自提交 global 與 predictor。
+`gui.app.fluxdep.core.export_fluxdep_fit(predictor_path, params, spectrums, *, target=None, planner=None)` 寫入 [v2 predictor](#entry-and-export) 並回傳 `FitExportReceipt`。路徑的上層須存在。傳入 GHz 的三個能量參數與按預期分段順序排列的完整 `Mapping[str, FluxdepSpectrum]`。傳 `ExportTarget` 時必須同時提供 planner。函式先驗證，再各自提交 global 與 predictor。
 
 ### `Controller.export_params`
 

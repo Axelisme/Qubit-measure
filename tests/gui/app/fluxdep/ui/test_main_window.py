@@ -66,7 +66,7 @@ def window(qapp, ctrl):
     win.deleteLater()
 
 
-_REMOVE = "fluxdep.spectrum.remove"
+_EDIT = "fluxdep.spectrum.edit"
 _ALIGN = "fluxdep.stage.align"
 _SAMPLE = "fluxdep.stage.sample"
 _CTRL = Qt.KeyboardModifier.ControlModifier
@@ -213,7 +213,7 @@ def _assert_editor_layout(driver: ComponentDriver) -> None:
     assert driver.window_size().width() == 1100
     assert 1070 <= editor_bounds[2] <= 1100
     previous_x = -1
-    for name in (SPECTRUM_CHOICE, _REMOVE, _ALIGN, _SAMPLE):
+    for name in (SPECTRUM_CHOICE, _EDIT, _ALIGN, _SAMPLE):
         bounds = driver.observe(object_name=name).bounds
         assert bounds is not None
         x, y, width, height = bounds
@@ -262,15 +262,15 @@ def _load_spectra_through_dialogs(
 ) -> None:
     """Open Align via each Load dialog and verify the published spectrum captions."""
     assert driver.observe(object_name=SPECTRUM_CHOICE).visible
-    remove = driver.observe(object_name=_REMOVE)
-    assert remove.visible and not remove.enabled
+    edit = driver.observe(object_name=_EDIT)
+    assert edit.visible and not edit.enabled
     assert not driver.observe(object_name=_ALIGN).visible
     assert not driver.observe(object_name=_SAMPLE).visible
     driver.screenshot(evidence / "01-empty.png")
 
     _add_spectrum(driver, one, "OneTone", evidence / "02-add-one")
     assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
-        "one-run/data.h5 — OneTone · aligned · 0 pts"
+        "1/1 · one-run/data.h5 — OneTone · aligned · 0 pts"
     )
     assert driver.observe(object_name=_ALIGN).text == "1 Align ✓"
     assert driver.observe(object_name=_SAMPLE).enabled
@@ -280,7 +280,7 @@ def _load_spectra_through_dialogs(
     _add_spectrum(driver, two, "TwoTone", evidence / "04-add-two")
     choice = driver.observe(object_name=SPECTRUM_CHOICE)
     assert (choice.text, choice.tooltip) == (
-        "two-run/data.h5 — TwoTone · aligned · 0 pts",
+        "2/2 · two-run/data.h5 — TwoTone · aligned · 0 pts",
         str(two.resolve()),
     )
     assert driver.observe("Conjugate Line").visible
@@ -293,11 +293,11 @@ def test_spectrum_dropdown_loads_switches_and_removes_spectra(
     evidence = spectrum_evidence / "workflow"
     one, two = same_named_sources
     _load_spectra_through_dialogs(driver, one, two, evidence)
-    one_aligned = "one-run/data.h5 — OneTone · aligned · 0 pts"
+    one_aligned = "1/2 · one-run/data.h5 — OneTone · aligned · 0 pts"
     driver.click(object_name=_SAMPLE)
     interactive_queue.jobs.pop(0).complete()
     two_sampled = driver.observe(object_name=SPECTRUM_CHOICE).text
-    assert two_sampled.startswith("two-run/data.h5 — TwoTone · sampled")
+    assert two_sampled.startswith("2/2 · two-run/data.h5 — TwoTone · sampled")
     assert driver.observe(object_name=_SAMPLE).text == "2 Sample ✓"
     _assert_editor_layout(driver)
     driver.screenshot(evidence / "06-two-sample.png")
@@ -311,14 +311,24 @@ def test_spectrum_dropdown_loads_switches_and_removes_spectra(
     assert driver.observe("Conjugate Line").visible
     driver.screenshot(evidence / "08-resume-one-align.png")
 
-    driver.click("Remove")
-    assert driver.observe(object_name=SPECTRUM_CHOICE).text == two_sampled
+    driver.click("Edit…")
+    edit = driver.dialog("Edit spectra")
+    edit.click("Remove")
+    edit.dialog("Remove spectrum").click("Remove")
+    edit.click("Close")
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == two_sampled.replace(
+        "2/2 ·", "1/1 ·"
+    )
     assert driver.observe(object_name=_SAMPLE).text == "2 Sample ✓"
     assert driver.observe(object_name=_SAMPLE).checked
     driver.screenshot(evidence / "09-remove-one-resume-two.png")
 
-    driver.click("Remove")
-    assert not driver.observe(object_name=_REMOVE).enabled
+    driver.click("Edit…")
+    edit = driver.dialog("Edit spectra")
+    edit.click("Remove")
+    edit.dialog("Remove spectrum").click("Remove")
+    edit.click("Close")
+    assert not driver.observe(object_name=_EDIT).enabled
     assert driver.observe(object_name=SPECTRUM_CHOICE).visible
     assert not driver.observe(object_name=_SAMPLE).visible
     driver.screenshot(evidence / "11-remove-last.png")
@@ -353,7 +363,7 @@ def test_shell_exposes_top_bar_commands_and_two_pages(window):
         "fluxdep.spectrum.add",
         "fluxdep.session.open",
         "fluxdep.session.save",
-        "fluxdep.spectrum.remove",
+        _EDIT,
     ):
         command(window, name)
     tabs = pages(window)
@@ -376,11 +386,11 @@ def test_spectrum_choices_keep_selection_through_edit_and_filter_events(
     win.show()
     driver = ComponentDriver(win)
     evidence = spectrum_evidence / "captions"
-    long_caption = f"{_LONG_NAME} — TwoTone · sampled · 1 pts"
+    long_caption = f"3/3 · {_LONG_NAME} — TwoTone · sampled · 1 pts"
     try:
         assert driver.observe(object_name=SPECTRUM_CHOICE).enabled
         assert not driver.observe(object_name=_ALIGN).visible
-        assert not driver.observe(object_name=_REMOVE).enabled
+        assert driver.observe(object_name=_EDIT).enabled
         driver.screenshot(evidence / "01-unselected.png")
 
         driver.click(object_name=SPECTRUM_CHOICE)
@@ -401,11 +411,11 @@ def test_spectrum_choices_keep_selection_through_edit_and_filter_events(
         ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}), 0.0)
         assert driver.observe(object_name=SPECTRUM_CHOICE).text == (long_caption)
         driver.select_combo(
-            "a — TwoTone · sampled · 3 pts · 1 excluded",
+            "1/3 · a — TwoTone · sampled · 3 pts · 1 excluded",
             object_name=SPECTRUM_CHOICE,
         )
         assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
-            "a — TwoTone · sampled · 3 pts · 1 excluded"
+            "1/3 · a — TwoTone · sampled · 3 pts · 1 excluded"
         )
         driver.screenshot(evidence / "05-filter-excluded.png")
 
@@ -433,11 +443,11 @@ def test_alignment_display_and_undo_survive_switching_spectra(
     driver.screenshot(spectrum_evidence / "align/01-edited.png")
 
     driver.select_combo(
-        "one-run/data.h5 — OneTone · loaded · 0 pts", object_name=SPECTRUM_CHOICE
+        "1/2 · one-run/data.h5 — OneTone · loaded · 0 pts", object_name=SPECTRUM_CHOICE
     )
     driver.screenshot(spectrum_evidence / "align/02-other-spectrum.png")
     driver.select_combo(
-        "two-run/data.h5 — TwoTone · aligned · 0 pts", object_name=SPECTRUM_CHOICE
+        "2/2 · two-run/data.h5 — TwoTone · aligned · 0 pts", object_name=SPECTRUM_CHOICE
     )
     assert driver.observe("Magnitude only").checked
     assert driver.observe("Undo").enabled
@@ -588,7 +598,7 @@ def test_twotone_publication_blocks_navigation_and_exports(
         assert driver.observe(object_name=_SAMPLE).text == "2 Sample ✓"
         assert (
             driver.observe(object_name=SPECTRUM_CHOICE).text
-            == "two — TwoTone · sampled · 0 pts"
+            == "1/1 · two — TwoTone · sampled · 0 pts"
         )
         driver.screenshot(evidence / "04-published.png")
         driver.press_key(Qt.Key.Key_Tab, object_name="fluxdep.pages", modifiers=_CTRL)
@@ -805,7 +815,7 @@ def test_stage_realign_reopens_editor_without_unpublishing(
     entry = ctrl.state.spectrums[name]
     assert entry.aligned and entry.points_completed and entry.point_count == 2
     assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
-        f"{Path(name).parent.name}/Q1_flux_1.hdf5 — OneTone · sampled · 2 pts"
+        f"1/1 · {Path(name).parent.name}/Q1_flux_1.hdf5 — OneTone · sampled · 2 pts"
     )
     # Re-aligning an aligned spectrum can still move on to sampling.
     assert stage_button(window, "sample").isEnabled()
@@ -822,22 +832,8 @@ def test_stage_sample_reopens_published_onetone_points(
     entry = ctrl.state.spectrums[name]
     assert entry.points_completed and entry.point_count == 2
     assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
-        f"{Path(name).parent.name}/Q1_flux_1.hdf5 — OneTone · sampled · 2 pts"
+        f"1/1 · {Path(name).parent.name}/Q1_flux_1.hdf5 — OneTone · sampled · 2 pts"
     )
-
-
-def test_remove_focuses_next_spectrum(window, ctrl, spectrum_hdf5, tmp_path):
-    filepath, *_ = spectrum_hdf5
-    a = ctrl.load_spectrum(filepath, "OneTone", "bias")
-    # Load a second source so removal can move focus to it.
-    import shutil
-
-    second_path = str(tmp_path / "other.hdf5")
-    shutil.copy(filepath, second_path)
-    b = ctrl.load_spectrum(second_path, "OneTone", "bias")
-    ctrl.set_active_spectrum(a)
-    command(window, "fluxdep.spectrum.remove").click()  # remove a → focus b
-    assert ctrl.state.active_spectrum == b
 
 
 def test_fit_page_without_points_opens_no_filter_input(window, ctrl, spectrum_hdf5):
@@ -964,7 +960,7 @@ def test_spectrum_work_does_not_replace_the_fit_page(
 
         show_page(win, "spectra")
         driver = ComponentDriver(win)
-        caption = "a — TwoTone · sampled · 3 pts"
+        caption = "1/3 · a — TwoTone · sampled · 3 pts"
         driver.select_combo(caption, object_name=SPECTRUM_CHOICE)
         assert driver.observe(object_name=SPECTRUM_CHOICE).text == caption
         assert fit_panel(win) is panel

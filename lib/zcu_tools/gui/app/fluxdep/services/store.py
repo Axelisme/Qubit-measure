@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from numpy.typing import NDArray
@@ -17,7 +17,7 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
 from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
-from zcu_tools.gui.expected_error import FailedPreconditionError
+from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 
 
 class SpectrumStore:
@@ -39,6 +39,39 @@ class SpectrumStore:
 
     def remove_spectrum(self, name: str) -> None:
         self._state.remove_spectrum(name)
+
+    def set_device(self, name: str, device: str) -> bool:
+        """Set a trimmed device label on the owner without advancing versions.
+
+        Return whether it changed. Unknown spectrum or blank device raises
+        InvalidInputError without changing the collection.
+        """
+        entry = self._state.get_spectrum(name)
+        device = device.strip()
+        if not device:
+            raise InvalidInputError("Device name cannot be blank")
+        if entry.device == device:
+            return False
+        self._state.spectrums[name] = replace(entry, device=device)
+        return True
+
+    def move_spectrum(self, name: str, index: int) -> bool:
+        """Move a spectrum to a zero-based position on the owner.
+
+        Return whether the order changed. Unknown names or out-of-range indices
+        raise InvalidInputError. Membership and its version do not change.
+        """
+        self._state.get_spectrum(name)
+        entries = self._state.spectrums
+        names = list(entries)
+        if not 0 <= index < len(names):
+            raise InvalidInputError(f"Spectrum position {index} is out of range")
+        if names[index] == name:
+            return False
+        names.remove(name)
+        names.insert(index, name)
+        self._state.spectrums = {key: entries[key] for key in names}
+        return True
 
     def set_active(self, name: str | None) -> None:
         self._state.set_active(name)

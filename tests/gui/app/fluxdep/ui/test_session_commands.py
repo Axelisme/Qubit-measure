@@ -300,7 +300,7 @@ def test_open_notebook_in_new_window_and_resume_published_editors(
 
         second.select_tab("Spectra")
         second.select_combo(
-            "R38/data.h5 — OneTone · sampled · 0 pts", object_name=_SPECTRUM
+            "2/2 · R38/data.h5 — OneTone · sampled · 0 pts", object_name=_SPECTRUM
         )
         assert (
             "incomplete trace"
