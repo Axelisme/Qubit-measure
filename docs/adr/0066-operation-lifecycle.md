@@ -6,9 +6,9 @@ status: accepted
 
 ## 問題與決策
 
-**規則。** View、application facet 與 remote 共用 Measure 的 `GuardService`，由它判斷領域前提與該 tab 是否忙碌。這與關閉程序時檢查所有 live handles 不同。放行不分配資源，啟動時是否有硬體衝突仍由 gate 裁決。Operation handle 用於追蹤終局，不代表持有硬體 lease。終局只描述這次工作，不證明 app 已停止或硬體已安全。共用放行檢查不發 Permit，也不留相容別名。歷史上的 [Permit 分工](retired/0001-permit-lease-typed-guard.md#分界與取捨)見退役 ADR-0001；[移除 Permit 的摘錄](retired/typed-permit-proof.md#現況)中的 cfg revision 不是現行 Run 前置條件。見 [Measure 的 Tab admission](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission) 的拒絕回報及 [service 命令的交接](../../lib/zcu_tools/gui/app/measure/services/README.md#操作-owners)。
+**規則。** View、application facet 與 remote 共用 Measure 的 `GuardService`，由它判斷領域前提與該 tab 是否忙碌。放行不分配資源，啟動時是否有硬體衝突仍由 gate 裁決。Operation handle 用於追蹤終局，不代表持有硬體 lease。終局只描述這次工作，不證明 app 已停止或硬體已安全。見 [Measure 的 Tab admission](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission) 的拒絕回報及 [service 命令的交接](../../lib/zcu_tools/gui/app/measure/services/README.md#操作-owners)。
 
-Measure Run 先放行檢查，不做硬體 I/O。放行後，`RunService` 在取得硬體 lease 後才讀每台已連線裝置的 `get_info()`，再交給 adapter 量測。這樣硬體讀值和量測都在租約內。有[原生量測證據](../../lib/zcu_tools/gui/app/measure/services/README.md#run-證據)才把快照寫入這次 Run 的 metadata。`RunInputs` 是執行資料，不是放行憑證；欄位與來源見 [`RunInputs` 的契約](../../lib/zcu_tools/gui/app/measure/services/guard.py)，表單有效性見 [ADR-0065〈Measure tab 的 input 與使用〉](0065-cfg-editing.md#measure-tab-的-input-與使用)。
+Measure Run 先放行檢查，不做硬體 I/O。放行後，`RunService` 在取得硬體 lease 後才讀每台已連線裝置的 `get_info()`，再交給 adapter 量測。這樣硬體讀值和量測都在租約內。快照與量測的關係見 [Measure services〈Run 證據〉](../../lib/zcu_tools/gui/app/measure/services/README.md#run-證據)。`RunInputs` 是執行資料，不是放行憑證；欄位與來源見 [`RunInputs` 的契約](../../lib/zcu_tools/gui/app/measure/services/guard.py)，表單有效性見 [ADR-0065〈Measure tab 的 input 與使用〉](0065-cfg-editing.md#measure-tab-的-input-與使用)。
 
 Save 由 `SaveService` 放行，不經 tab guard。它在 owner thread 同步回報，不開 handle、worker 或硬體 lease。無結果或缺原生 metadata 時的拒絕見 [Save 所需的資料](../../lib/zcu_tools/gui/app/measure/artifacts/README.md#save-的放行)，歷史重存的目的地見 [ADR-0063〈Run 輸出位置與 writer 權責〉](0063-persistence-ownership.md#run-輸出位置與-writer-權責)。
 
@@ -24,7 +24,7 @@ Save 由 `SaveService` 放行，不經 tab guard。它在 owner thread 同步回
 
 ### Hardware gate presence
 
-**規則。** 操作 owner 只宣告一次種類和描述，runner 將資料交給 handle，有 lease 時也交給 gate。Gate presence 只列硬體租約，不是所有進行中的操作。硬體租約不阻擋程序內已發布狀態的唯讀查詢。查詢端不必取得 lease 就能知道哪類發起者在做什麼、做了多久；這不授權直接向裝置讀值。顯示用時間不參與互斥。Measure 程序內經 [`Controller.get_hardware_gate_presence`](../../lib/zcu_tools/gui/app/measure/controller.py) 查詢。互斥矩陣、欄位與變更事實見 [session 的 gate 接縫](../../lib/zcu_tools/gui/session/README.md#operation-的-lease-與取消)。Gate 不決定訂閱端怎麼投遞；見 [ADR-0067 的事實發布與訂閱分工](0067-gui-application.md#adapter-capability-與事件)。
+**規則。** 操作 owner 只宣告一次種類和描述，runner 將資料交給 handle，有 lease 時也交給 gate。Gate presence 只列硬體租約，不是所有進行中的操作。硬體租約不阻擋程序內已發布狀態的唯讀查詢。這不授權直接向裝置讀值。顯示用時間不參與互斥。Measure 程序內經 [`Controller.get_hardware_gate_presence`](../../lib/zcu_tools/gui/app/measure/controller.py) 查詢。互斥矩陣、欄位與變更事實見 [session 的 gate 接縫](../../lib/zcu_tools/gui/session/README.md#operation-的-lease-與取消)。Gate 不決定訂閱端怎麼投遞；見 [ADR-0067 的事實發布與訂閱分工](0067-gui-application.md#adapter-capability-與事件)。
 
 **依據。** Gate 契約在 2026-07-12 凍結，讓前端不只知道操作被擋，也能知道佔用的原因。裁定者本文沒有記；契約的 Git 線索見[退役 ADR-0053](retired/0053-owner-scheduler-and-gate-presence.md#0053--owner-scheduler-seam-與-hardware-gate-presence)。
 
@@ -48,9 +48,9 @@ Measure 單次 Run 要在 core 正常回傳、結果發布且必要的收尾步�
 
 **規則。** 本機關窗確認與遠端關閉都讀同一份 live handles。遠端 `app.shutdown` 遇到任何活躍操作就拒絕，不能以丟棄未保存資料繞過；關 tab 的忙碌檢查只看該 tab。使用者 2026-12-15 裁定以活躍操作作為通則，不逐種列舉，以免關閉中斷工作。拒絕、收據與啟動時序見 [Measure RPC](../../lib/zcu_tools/gui/app/measure/remote/README.md#shutdown-receipt)。
 
-收到遠端關閉收據不等於關閉已啟動。Measure 真正開始 shutdown 時先關閉 [`ExperimentAccess`](../../lib/zcu_tools/gui/app/measure/catalog.py)，拒絕新的 Run、Save 等須經它放行的命令。接著由共用 `ShutdownCoordinator` 對那時仍活躍的 handles 請求停止，非阻塞地等待終局。這不涵蓋沒有 handle 的工作；例子見 [Measure 的關閉接縫](../../lib/zcu_tools/gui/app/measure/ui/README.md#關閉量測視窗)。共用 Qt driver 到期仍交付關閉回呼，不把逾時當作清理完成；具體回報條件見 [session 的 shutdown 接縫](../../lib/zcu_tools/gui/session/README.md#shutdown)。
+Measure 真正開始 shutdown 時先關閉 [`ExperimentAccess`](../../lib/zcu_tools/gui/app/measure/catalog.py)，拒絕新的 Run、Save 等須經它放行的命令。接著執行共用的 shutdown drain。這不涵蓋沒有 handle 的工作；例子見 [Measure 的關閉接縫](../../lib/zcu_tools/gui/app/measure/ui/README.md#關閉量測視窗)。共用 Qt driver 到期仍交付關閉回呼，不把逾時當作清理完成；具體回報條件見 [session 的 shutdown 接縫](../../lib/zcu_tools/gui/session/README.md#shutdown)。
 
-Measure 另外在釋放 View 前等背景 worker 與 owner delivery 結束。逾時保留 View 與 remote，讓使用者再等或明示強制關閉；強制關閉可能讓晚到的 callback 碰到已釋放的 View。這是 Measure 的保護，不是共用 driver 的保證。舊草稿以 Autofluxdep 作對照：該 app 的明示強關選項也不是共用預設（Git `6a3cae3d6`）。共用機制缺的條件見 [shutdown quiescence 草稿](draft/shutdown-quiescence.md#待實作邊界)。
+Measure 另外在釋放 View 前等背景 worker 與 owner delivery 結束。逾時保留 View 與 remote，讓使用者再等或明示強制關閉；強制關閉可能讓晚到的 callback 碰到已釋放的 View。這是 Measure 的保護，不是共用 driver 的保證。共用機制缺的條件見 [shutdown quiescence 草稿](draft/shutdown-quiescence.md#待實作邊界)。
 
 正常 teardown 在背景工作 drain 後才釋放資源。啟動腳本的 callbacks 與資源交接見 [ADR-0064〈保存與關閉〉](0064-process-startup.md#保存與關閉)。Registry 管 driver 身分與斷線，見 [ADR-0076〈單名稱 registry〉](0076-device-activity-and-readback.md#單名稱-registry)；部分失敗與 factory 關閉順序見 [DeviceManager 契約](../../lib/zcu_tools/device/README.md#devicemanagermanagerpy14)。Disconnect 只關連線。不可用連線已關、handle 已終結或 shutdown 已逾時證明硬體安全；需要安全狀態時，由 app 或 experiment 明示操作並取得證據。GUI 未完成的資源清理見[連線失敗與 factory 清理草稿](draft/gui-device-disconnect.md#待實作邊界)。
 

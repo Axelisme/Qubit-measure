@@ -18,13 +18,13 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 ## 環境掌握語意，routing helper 提供預設選路
 
-**規則。** 環境用接線、波形與物理量組裝數值批次，必要時接手個別段落的選路。共用判斷只有在數個環境都需要，且能用中性數值表達時才移入 `simulate.routing`。中性呼叫端也需要預設選路，因此不把它放在 `simulators`。現有的逐段入口已能指定選路，不需要環境 hook。引擎與共用 helper 不猜硬體架構；選路、精度與維度也不依實驗名、脈衝名或推測的實驗類型切換。同一實驗可能用不同接線和波形完成。環境設定誤差預算，實驗 cfg、GUI、MCP 不另開精度入口。按物理輸入或直接比對數值選路、截斷維度仍可用。各候選共用場景預算的驗證方式見 [ADR-0096〈歷史控制與精度驗收〉](0096-simulation-validation.md#歷史控制與精度驗收)。
+**規則。** 環境用接線、波形與物理量組裝數值批次，必要時接手個別段落的選路。共用判斷只有在數個環境都需要，且能用中性數值表達時才移入 `simulate.routing`。中性呼叫端也需要預設選路，因此不把它放在 `simulators`。引擎與共用 helper 不猜硬體架構；選路、精度與維度也不依實驗名、脈衝名或推測的實驗類型切換。同一實驗可能用不同接線和波形完成。環境設定誤差預算，實驗 cfg、GUI、MCP 不另開精度入口。按物理輸入或直接比對數值選路、截斷維度仍可用。各候選共用場景預算的驗證方式見 [ADR-0096〈歷史控制與精度驗收〉](0096-simulation-validation.md#歷史控制與精度驗收)。
 
 **依據。** 使用者 2026-11-18、11-30、12-03 裁定。[FTF 動態維度的預算與門檻](../discussions/2026-11-18-ftf-dynamic-dimension.md#預算與落地門檻)用不同接線做 CZ 的例子說明為何不能猜實驗種類。
 
 ## 內部允許實質耦合，dispatch 擁有決策知識
 
-**規則。** Dispatch 先用全批輸入安排候選順序、成本與共用準備，並持有 family 內 builder、frame 和 chain 的選擇。Kernel 擁有數值證明和播放，不自行選 family。Dispatch 可直接讀 kernel 的數值中間結果；若只留宣告，選路會缺少品質或工作量的資訊，或得重算。不為了藏起這些資料另加 Protocol、registry 或通用宣告。Scheduler 不解讀數值計畫，原樣交給 apply；計畫不在 kernel 內跨次保存，也不承諾換 kernel 時 dispatch 不必改。見 [Row plans and the kernel seam](../../lib/zcu_tools/simulate/evolution/README.md#row-plans-and-the-kernel-seam)。引擎不提供[退役 planner](retired/0077-numerical-plans-and-replay.md#脈絡)的相容層，也不保證省掉所有中間結果的重算。[Planner 的舊效能放行結果](../discussions/2026-10-18-planner-evidence-and-overhead.md#試交付了什麼沒有放行什麼)另有記載。日後若再設計 planner，須另定資料壽命和重用條件（Git `15f1ba46a` 的 ADR-0078〈取捨〉）。
+**規則。** Dispatch 先用全批輸入安排候選順序、成本與共用準備，並持有 family 內 builder、frame 和 chain 的選擇。Kernel 擁有數值證明和播放，不自行選 family。Dispatch 可直接讀 kernel 的數值中間結果；若只留宣告，選路會缺少品質或工作量的資訊，或得重算。不為了藏起這些資料另加 Protocol、registry 或通用宣告。Scheduler 不解讀數值計畫，原樣交給 apply；計畫不在 kernel 內跨次保存，也不承諾換 kernel 時 dispatch 不必改。見 [Row plans and the kernel seam](../../lib/zcu_tools/simulate/evolution/README.md#row-plans-and-the-kernel-seam)。日後若再設計 planner，須另定資料壽命和重用條件（Git `15f1ba46a` 的 ADR-0078〈取捨〉）。
 
 預設選路可先付一筆有上限、不隨工作量增加的試算成本，換慢場景大幅加速，不必為這筆成本再做預估。試算路徑未被採用且同場景端到端耗時超過 main 的 1.2 倍時，交使用者決定。本文沒有記通用的試算秒數或攤提單位。
 

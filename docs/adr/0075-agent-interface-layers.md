@@ -4,7 +4,7 @@ status: accepted
 
 # 0075 — Agent 的操作層級與工具介面
 
-Agent 要能判斷從哪一層開始、何時介入、去哪裡取得前一步的結果。本篇定義入口與工具選擇，不新增工具、不改 method policy，也不放寬既有 package 依賴限制。傳輸見 [ADR-0068](0068-remote-transport.md#分層與連線)，控制權見 [ADR-0070](0070-control-identity.md#owner-與身份)。
+Agent 要能判斷從哪一層開始、何時介入、去哪裡取得前一步的結果。傳輸見 [ADR-0068](0068-remote-transport.md#分層與連線)，控制權見 [ADR-0070](0070-control-identity.md#owner-與身份)。
 
 ## 決策
 
@@ -42,7 +42,7 @@ Recipe 輸入由作者宣告。Framework 從 pydantic `BaseModel` 產生 MCP sch
 
 ### Async 協作與控制命令
 
-見 [ADR-0095〈Async 協作與控制命令〉](0095-workflow-recipe-cooperation.md#async-協作與控制命令)：作者 coroutine、等待與 host 控制的共用邊界。硬體互斥仍由 gate 裁決，見 [Session〈Operation 的 lease 與取消〉](../../lib/zcu_tools/gui/session/README.md#operation-的-lease-與取消)。
+見 [ADR-0095〈Async 協作與控制命令〉](0095-workflow-recipe-cooperation.md#async-協作與控制命令)：作者 coroutine、等待與 host 控制的共用邊界。硬體放行見 [ADR-0066〈問題與決策〉](0066-operation-lifecycle.md#問題與決策)。
 
 #### 顯式 Scope 與取消出口
 
@@ -58,9 +58,9 @@ Recipe 輸入由作者宣告。Framework 從 pydantic `BaseModel` 產生 MCP sch
 
 ### 層與層之間以共享狀態交接
 
-**規則。** 下層寫共享狀態，上層再讀同一份狀態。後續實驗不從對話取記住的數值。寫回也不從對話補來源資料，要明確接受並保留來源證據。由交接產物與提交 owner 保存證據；[ledger 只作紀錄](0091-records-ledger.md#ledger-只作紀錄)，不是讀取交接資料的前提。共享狀態不會刷新既有 tab 的 source capture，何時取新值見 [ADR-0065](0065-cfg-editing.md#固定來源與-form-library-key) 的〈固定來源與 Form library key〉。保存目的和 owner 見 [ADR-0063](0063-persistence-ownership.md#保存目的與-owner) 的〈保存目的與 owner〉，工作文件的安裝與同步見 [ADR-0081](0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。分析 app 用[相同的 entry 選取與路徑](../../lib/zcu_tools/gui/app/analysis_project/README.md)找到資料；跨 app 產物的例子見 [Dispersive 如何讀取選定的 predictor](../../lib/zcu_tools/gui/app/dispersive/README.md#entry-and-predictor)。
+**規則。** 下層寫共享狀態，上層再讀同一份狀態。後續實驗不從對話取記住的數值。寫回也不從對話補來源資料，要明確接受並保留來源證據。寫回來源見 [ADR-0008〈Writeback proposal 與提交〉](0008-cfg-editor-session.md#writeback-proposal-與提交)；交接與紀錄的分界見 [ADR-0091〈Ledger 只作紀錄〉](0091-records-ledger.md#ledger-只作紀錄)。共享狀態不會刷新既有 tab 的 source capture，何時取新值見 [ADR-0065](0065-cfg-editing.md#固定來源與-form-library-key) 的〈固定來源與 Form library key〉。保存目的和 owner 見 [ADR-0063](0063-persistence-ownership.md#保存目的與-owner) 的〈保存目的與 owner〉，工作文件的安裝與同步見 [ADR-0081](0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。分析 app 用[相同的 entry 選取與路徑](../../lib/zcu_tools/gui/app/analysis_project/README.md)找到資料；跨 app 產物的例子見 [Dispersive 如何讀取選定的 predictor](../../lib/zcu_tools/gui/app/dispersive/README.md#entry-and-predictor)。
 
-**依據。** [分層及交接的方案比較](../discussions/2026-10-12-agent-interface-layers.md#考慮過的選項與比較)記早期取捨。使用者 2026-10-16 確認歸檔，見 Git `854f4198b`。
+**依據。** [分層及交接的方案比較](../discussions/2026-10-12-agent-interface-layers.md#考慮過的選項與比較)記早期取捨。
 
 ### Agent 編輯規則
 
@@ -95,7 +95,7 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 **規則。** 全 repo 的 agent 草稿讀寫採同一長期規則。Agent 讀寫 Measure tab cfg、workflow plan／tunables 與單一寫回項目，用 `draft_read`、`draft_describe`、`draft_edit`。以帶 kind 的物件指定草稿，避免用一組可省略的參數猜是哪一種。草稿由 GUI 持有，不為它另做持久檔、revision 與人機寫入衝突協定。
 
-路徑及回覆的 `input` 用草稿自己的資料形狀，不曝露表單包裝層。採同一組 `value`、`select`、`command` 操作，草稿有對應機制才接受。引用用 key，inline 用 Spec，保留表達式原文供檢查。分支選擇用 select 或 command；目前將這條限制套在生成的 module selector，具體可寫路徑、選項文字與值格式見 Measure MCP 的 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)、[Workflow tools](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools)及[分析、互動與寫回](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)。選項仍用 GUI 標籤或 library key，未改成資料 tag。
+路徑及回覆的 `input` 用草稿自己的資料形狀，不曝露表單包裝層。採同一組 `value`、`select`、`command` 操作，草稿有對應機制才接受。引用用 key，inline 用 Spec，保留表達式原文供檢查。分支選擇用 select 或 command；可寫選項與格式見 Measure MCP 的 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)、[Workflow tools](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools)及[分析、互動與寫回](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)。選項仍用 GUI 標籤或 library key，未改成資料 tag。
 
 Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，帶的編輯沿用同一套 ops。GUI editor 與 lab-author Python API 不改。持久檔案與點字串例外見[〈Agent 編輯規則〉](#agent-編輯規則)。
 
@@ -117,7 +117,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### 自動推導的 owner
 
-**規則。** Recipe、workflow 在自己的流程推導；GUI adapter 只管實驗初始參數，例如從工作點或 module library 取得初值，見 [ADR-0073〈Form 的形狀與初值〉](0073-measure-form-derivation.md#form-的形狀與初值)。量測流程不同，推導也可能不同。Recipe framework 不理解 calibration，不替作者選來源或退回策略。Recipe 作者只曝露入口需要 agent 選的參數，取值退回順序和欄位選擇不進 framework，實驗 helper 留在 lab，用共用 cfg 操作組合，不讓 framework 生成一份通用實驗參數介面。各 owner 可獨立改推導，若重複或不一致，由各 owner 對齊。
+**規則。** Recipe、workflow 在自己的流程推導；實驗初值的推導見 [ADR-0073〈Form 的形狀與初值〉](0073-measure-form-derivation.md#form-的形狀與初值)。量測流程不同，推導也可能不同。Recipe framework 不理解 calibration，不替作者選來源或退回策略。Recipe 作者只曝露入口需要 agent 選的參數，取值退回順序和欄位選擇不進 framework，實驗 helper 留在 lab，用共用 cfg 操作組合，不讓 framework 生成一份通用實驗參數介面。各 owner 可獨立改推導，若重複或不一致，由各 owner 對齊。
 
 **依據。** 使用者 2026-10-12 裁定[推導的歸屬](../discussions/2026-10-12-agent-interface-layers.md)；framework 不理解 calibration 與輸入由作者決定兩項規則在 2026-10-16 歸檔時確認沿用（Git `854f4198b`）。
 
@@ -125,7 +125,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 **規則。** 先找符合目標的 L3，再找 L2，最後才用 L1。降層要說明上層缺少什麼；不要長期在 L1 手動重組同一流程，反覆缺同一項能力才補上層。臨時排查或修正步驟可以直接用 L1。這是選工具的指引，不是權限。
 
-**依據。** [分層討論](../discussions/2026-10-12-agent-interface-layers.md)比較如何用較高層省下重複推理與操作，保留 L1 排查的代價是工具較多，agent 也可能太早降層。使用者 2026-10-16 確認歸檔，見 Git `854f4198b`。
+**依據。** [分層討論](../discussions/2026-10-12-agent-interface-layers.md)比較如何用較高層省下重複推理與操作，保留 L1 排查的代價是工具較多，agent 也可能太早降層。
 
 ## MCP 設計原則
 
@@ -171,7 +171,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### 長操作看 agent 中途能否影響結果
 
-**規則。** Agent 能根據進度改變結果時，主動提供 handle 與停止入口，例如 Measure Run。不能介入時，預設等到工作結束，不因耗時就多設一個操作 token。已定單次等待上限的工具可在期滿交還續等身分，不取消工作；例如 [Measure 的 device_setup](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
+**規則。** Agent 能根據進度改變結果時，主動提供 handle 與停止入口，例如 Measure Run。不能介入時，預設等到工作結束，不因耗時就多設一個操作 token。續等與逾時回覆見 [Measure MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。例如 [Measure 的 device_setup](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
 
 **依據。** 使用者 2026-10-12 修正[長操作一律給 token 的提議](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。工具等待預算與是否值得主動給 handle 分開決定。
 
@@ -183,13 +183,13 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### 先做簡單設計，再按需加法
 
-**規則。** GUI agent 的首版 MCP 只做決策點列出的命令與回覆內容。有具體需求才增加覆寫、選項或更細的欄位。便利功能等同一問題多次出現才加；第一次先用現有入口或補文件。錯誤結果、資料遺失或流程被擋，第一次就修。否則單項便利會累積成維護成本。
+**規則。** 有具體需求才增加覆寫、選項或更細的欄位。便利功能等同一問題多次出現才加；第一次先用現有入口或補文件。錯誤結果、資料遺失或流程被擋，第一次就修。否則單項便利會累積成維護成本。
 
 **依據。** 首版範圍見使用者 2026-10-12 的 [MCP 設計範式](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。便利功能的門檻由使用者 2026-11-19 裁定，見 [Point／library 摩擦的取捨](../discussions/2026-11-19-point-library-frictions.md)。
 
 ### 判讀依據放知識庫
 
-**規則。** Skill 寫流程、完成條件與決策點的最小判準，沒有額外知識庫時仍可依它執行基本流程。完整判讀、圖例與反例由 `measure_knowledge` 供 GUI、MCP、Notebook 共用。實驗 guide 寫給懂物理、沒看過實作的讀者，說明量什麼、如何操作、初值如何得到及如何讀結果；板子限制及 QICK／build／upload 報錯留知識庫疑難排解。症狀表收錯誤訊息，judge 條目收判讀、單位換算與改法。Guide 不連本 repo 未追蹤的知識庫檔案。表單或結果中直接可見的行為仍寫進 guide，即使來自固定上限。若固定上限會直接改變表單初值，寫清算式，不用沒有數字的中性說法。
+**規則。** 完整判讀、圖例與反例由 `measure_knowledge` 供 GUI、MCP、Notebook 共用。實驗 guide 寫給懂物理、沒看過實作的讀者，說明量什麼、如何操作、初值如何得到及如何讀結果；板子限制及 QICK／build／upload 報錯留知識庫疑難排解。症狀表收錯誤訊息，judge 條目收判讀、單位換算與改法。Guide 不連本 repo 未追蹤的知識庫檔案。表單或結果中直接可見的行為仍寫進 guide，即使來自固定上限。若固定上限會直接改變表單初值，寫清算式，不用沒有數字的中性說法。
 
 **依據。** Skill 與知識庫分工見 2026-10-12 的 [MCP 設計範式](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。使用者 2026-11-21 裁定[guide 讀者與板子限制的歸屬](../discussions/2026-11-21-form-board-limits.md)，同日覆核 designer 寫的條文，作為慣例。
 

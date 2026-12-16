@@ -54,7 +54,7 @@ Truth 與 debug capture 不進 Run、Labber、MCP 或 GUI。量測 agent 從 I/Q
 
 **規則。** FTF 使用合作式取消。以正常參數下相鄰查詢的工作區段不超過 5 秒為放置檢查點的目標；不設強制 timeout 或延遲 gate。環境推進投影鏈時查詢，Evolution 在自己的規劃與執行邊界查詢，binding 在 pacing 等待時查詢。只有當輪必須交付 raw 時，ADC 才借用該輪取消查詢，見 [ADR-0094](0094-simulation-readout.md#integrated-raw)〈Integrated raw〉。發佈、入帳、保留上一完成輪及零輪判定，見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)規定。
 
-[FTF Cooperative Stop](../../lib/zcu_tools/simulators/ftf/environment/README.md#cooperative-stop)列實作接點及冷快取等覆蓋限制。歷史診斷見 Git `15f1ba46a:docs/adr/0078-evolution-module-boundary.md`〈FTF Stop 用合作式檢查點，設計上 5 秒內〉：改用投影鏈前的非排他診斷未達整體目標，當次切換後未重新量端到端。局部檢查不證明端到端時延；啟動準備等待沒有 Stop 查詢，冷 raw 的區段也可能超過目標。
+[FTF Cooperative Stop](../../lib/zcu_tools/simulators/ftf/environment/README.md#cooperative-stop)列實作接點及冷快取等覆蓋限制。局部檢查不證明端到端時延；啟動準備等待沒有 Stop 查詢，冷 raw 的區段也可能超過目標。
 
 **依據。** 使用者 2026-11-21 裁定設計目標，見[為何不用強制上限](../discussions/2026-11-21-ftf-stop-checkpoints.md)。具體檢查點與覆蓋清單由 designer 代裁，使用者未覆核；當輪必要 raw 的取消與發佈條件由使用者 2026-11-22 覆核，見[必要 raw 與 Stop 的討論](../discussions/2026-11-21-required-raw-stop-publication.md)。
 
@@ -62,6 +62,6 @@ Truth 與 debug capture 不進 Run、Labber、MCP 或 GUI。量測 agent 從 I/Q
 
 **規則。** 診斷工具走各模擬器共用的具名介面；模型特有資料放擴充欄位。環境附上模型與 round 脈絡，數值層記實際輸入與選路。工具讀當時的 dump 定位問題。Acquire 與 round 可引用同一份錄製內容，但重現需要的模型、波形與設定必須可從錄製資料取得，不可只留會被覆寫的路徑。缺資料就補 manifest，不為除錯重算整段或保留舊 kernel。這是維護接縫，不是對外格式相容的承諾，也不是量測 agent 讀真值的許可。
 
-直接以 `ModelSource` 呼叫 Engine 時，用 [Engine capture](../../lib/zcu_tools/simulate/evolution/README.md#engine-capture)錄製數值輸入。它不含未執行的前端和讀出耗時，也不是[完整的 ADC 取樣紀錄](0094-simulation-readout.md#固定訊號契約與重現)。[環境的 Debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)列各環境的 manifest、檔案與記錄範圍；[Acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)列計時及彙總。量測版本與 dirty 標誌由 caller 提供，library 不執行 Git，見[實測數字的來源裁定](../discussions/2026-11-22-stale-measured-numbers.md)。
+數值輸入的錄製見 [Evolution〈Engine capture〉](../../lib/zcu_tools/simulate/evolution/README.md#engine-capture)。固定 ADC 訊號的重現另見 [ADR-0094〈固定訊號契約與重現〉](0094-simulation-readout.md#固定訊號契約與重現)。[環境的 Debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)列各環境的 manifest、檔案與記錄範圍；[Acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)列計時及彙總。量測版本與 dirty 標誌由 caller 提供，library 不執行 Git，見[實測數字的來源裁定](../discussions/2026-11-22-stale-measured-numbers.md)。
 
-**依據。** 使用者 2026-11-16 裁定共用調試介面，供模擬器維護者定位與驗證問題。其中一個例子是[當時共用欄位與模型擴充的 telemetry 方案](../discussions/2026-11-16-shared-acquire-telemetry.md)。使用者 2026-11-18 裁定優化不必遷就私有重播格式，以 dump 保留實際計算脈絡，見[移除私有重播的取捨](../discussions/2026-11-18-remove-private-replay.md)。使用者 2026-11-22 裁定量測工具提供版本與工作樹狀態。
+**依據。** 使用者 2026-11-16 裁定共用調試介面，供模擬器維護者定位與驗證問題。使用者 2026-11-18 裁定優化不必遷就私有重播格式，以 dump 保留實際計算脈絡，見[移除私有重播的取捨](../discussions/2026-11-18-remove-private-replay.md)。使用者 2026-11-22 裁定量測工具提供版本與工作樹狀態。

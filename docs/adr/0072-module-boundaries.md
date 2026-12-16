@@ -18,7 +18,7 @@ status: accepted
 | 儀器 driver、I/O、連線資源及登記 | `device` | 實驗決定何時操作與儀器角色；GUI 操作用公開命令，活動標記只讀投影，見 [ADR-0076〈GUI 觀察與標記〉](0076-device-activity-and-readback.md#gui-觀察與標記)。歷史快照的解讀與換算分工見 [ADR-0082〈量測 fluxdep writeback 與 app Export params 分開〉](0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。 |
 | QICK 板子設定、程式編譯、取數及 arb envelope | `program` | 運用呼叫端提供的板子 profile；不保存參數或資產，也不硬編時脈或通道設定。 |
 | QICK 遠端連線能力 | `qick_remote` | 不制定 GUI 的 RPC 契約。 |
-| 可重用的分析、擬合與模型自己的公開 renderer | `analysis` | 不負責讀量測檔或替實驗決定如何作圖；[分析中間檔 checkpoint](../../lib/zcu_tools/gui/app/fluxdep/README.md#採點-checkpoint)不是量測檔。 |
+| 可重用的分析、擬合與模型自己的公開 renderer | `analysis` | 不負責讀量測檔或替實驗決定如何作圖；分析中間檔見 [Fluxdep〈採點 checkpoint〉](../../lib/zcu_tools/gui/app/fluxdep/README.md#採點-checkpoint)。 |
 | 具名 Figure、圖的 owner 更新機制與共用診斷圖 | `plotting` | 不重算分析或定義 lab 的 live 圖樣式。 |
 | 數值模擬、共用 acquisition 邊界、凍結數值的 codec | `simulate` | 不讀量測檔或自行載入使用者的裝置佈局與環境設定；模型由呼叫端提供。 |
 | 具體環境、裝置組裝、環境讀出規劃與暖機 | `simulators` | 使用 `simulate`，不搬走通用演化、ADC、bath 或元件 Hamiltonian。 |
@@ -58,7 +58,7 @@ status: accepted
 
 `core` 在 repo 只依賴 `utils`，處理無狀態格式和轉換；`cfg_model` 可用 `utils` 與 `core` 的 waveform、complex codec。型別至少由兩個有狀態能力模組使用，才為跨模組協作收進 `cfg_model`；不因此將單一模組的邏輯搬下去。Resources 實作 resolver、文件模型和檔案操作；Program 用 cfg 建執行型別，不反過來讓 persistent library 收納 native 執行物件。
 
-**依據。** 使用者 2026-10-12 裁定 numpy scalar 的表示轉換歸 `core`，finite／strict JSON 的驗證留在 `datafile`、`resources` 各自邊界。使用者 2026-11-19 裁定波形候選只交取樣資料給 Program，不讓中間試播寫進永久資產庫，見[記憶體 arb 討論](../discussions/2026-11-20-in-memory-arb-waveforms.md)。Library header 的版號與逐筆 Spec 驗證見 [ModuleLibrary 的容器契約](../../lib/zcu_tools/resources/context/README.md#module-library)；Spec 與來源驗證的分界見 [ADR-0090〈資料表示與完整性〉](0090-working-document-validation.md#資料表示與完整性)。頂層模組 `format_version` 提供共用的檔頭版號檢查，不屬於 `simulate` 或 `datafile` 的依賴。
+**依據。** 使用者 2026-10-12 裁定 numpy scalar 的表示轉換歸 `core`，finite／strict JSON 的驗證留在 `datafile`、`resources` 各自邊界。使用者 2026-11-19 裁定波形候選只交取樣資料給 Program，不讓中間試播寫進永久資產庫，見[記憶體 arb 討論](../discussions/2026-11-20-in-memory-arb-waveforms.md)。Library header 的版號與逐筆 Spec 驗證見 [ModuleLibrary 的容器契約](../../lib/zcu_tools/resources/context/README.md#module-library)；Spec 與來源驗證的分界見 [ADR-0090〈資料表示與完整性〉](0090-working-document-validation.md#資料表示與完整性)。檔頭版號檢查見 [`format_version.py`](../../lib/zcu_tools/format_version.py)。
 
 ## 模組之間的合作
 
@@ -78,7 +78,7 @@ Lab 透過 `zcu_lab.assembly.lab_definitions()` 交付宣告，不註冊或啟�
 
 組合根決定 project root 與 log 位置；Measure 再選 startup 與 control port。
 
-查核工具由同次成功登錄取得宣告 Adapter 的來源，不用 `Adapter.run` 猜。這是工具的查核資訊，不進 framework Registry、啟動或 reload 用的 Protocol，也不成為註冊前提；路徑慣例偏差只警告。**依據。** 使用者 2026-10-28 採用各入口只依賴所需的宣告。來源交接由 designer 2026-11-25 代裁，使用者 2026-11-26 覆核保留同次交接，但改為警告，因為是維護慣例，不是使用門檻。見[來源為何隨成功登錄交付](../discussions/2026-11-24-registry-key-paths.md#後記來源隨成功登錄交付)、[路徑偏差的警告與來源資料異常的處置](../discussions/2026-11-26-registry-key-path-warning.md)與[檢查工具](../../tools/README.md#registry-key-paths)。
+查核工具由同次成功登錄取得宣告 Adapter 的來源，不用 `Adapter.run` 猜。路徑慣例偏差只警告。**依據。** 使用者 2026-10-28 採用各入口只依賴所需的宣告。來源交接由 designer 2026-11-25 代裁，使用者 2026-11-26 覆核保留同次交接，但改為警告，因為是維護慣例，不是使用門檻。見[來源為何隨成功登錄交付](../discussions/2026-11-24-registry-key-paths.md#後記來源隨成功登錄交付)、[路徑偏差的警告與來源資料異常的處置](../discussions/2026-11-26-registry-key-path-warning.md)與[檢查工具](../../tools/README.md#registry-key-paths)。
 
 ### 使用者元件與模擬環境的放置
 
@@ -88,7 +88,7 @@ Lab 自訂元件由 `zcu_lab.components` 明確註冊。Lab 的 `BuiltinComponen
 
 ## 模擬器是封閉的子模塊，模型由使用方聲明
 
-`simulate` 不 import 其他 `zcu_tools` package。它擁有 `simulate.boundary` 的共用型別與聲明模型的介面；只收物理參數的數值元件留在 `simulate`，具體裝置組合交使用方。框架只供機制和最小範例，不硬編模擬參數。具體環境放 `simulators`，板子 profile 由呼叫端提供。各環境持有自己的裝置組合與取數流程，共用中性的遙測及錄製介面。不把單一環境的[腔記憶](../../lib/zcu_tools/simulators/ftf/physics/README.md#cavity-drive-composition)或six 的路由後 scatter（屬於 [six 的路由與取數流程](../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#routing-and-acquisition)）變成共用環境的可選 hook。通用模擬測試和計時只需要模型介面；要量實際模型，由呼叫端提供場景，不讓通用計時核心 import 物理環境。
+`simulate` 不 import 其他 `zcu_tools` package。它擁有 `simulate.boundary` 的共用型別與聲明模型的介面；只收物理參數的數值元件留在 `simulate`，具體裝置組合交使用方。框架只供機制和最小範例，不硬編模擬參數。具體環境放 `simulators`，板子 profile 由呼叫端提供。各環境與共用錄製的分工見 [Simulators〈Environment ownership〉](../../lib/zcu_tools/simulators/README.md#environment-ownership)。不把單一環境的[腔記憶](../../lib/zcu_tools/simulators/ftf/physics/README.md#cavity-drive-composition)或six 的路由後 scatter（屬於 [six 的路由與取數流程](../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#routing-and-acquisition)）變成共用環境的可選 hook。通用模擬測試和計時只需要模型介面；要量實際模型，由呼叫端提供場景，不讓通用計時核心 import 物理環境。
 
 **依據。** 使用者 2026-11-01 裁定框架不硬編模擬參數，2026-11-15 裁定先維持封閉子模塊及模型注入，見[封閉子模塊討論](../discussions/2026-11-15-simulator-closed-submodule.md)。衰減模的數值與 Notebook 選模分工見 [coherence](../../lib/zcu_tools/simulate/fluxonium/coherence/README.md)與 [t1_curve](../../lib/zcu_tools/notebook/analysis/t1_curve/README.md)。PFB 的 Program 查詢和環境篩選見 [ADR-0094](0094-simulation-readout.md#adc-plan) 的〈ADC plan〉；漂移的設定及 truth log 見 [ADR-0097](0097-simulation-environment.md#每輪輸入) 的〈每輪輸入〉。獨立發佈仍是[草稿](draft/simulator-standalone-package.md#方向)，不是現行安裝契約。
 
@@ -104,7 +104,7 @@ Lab 自訂元件由 `zcu_lab.components` 明確註冊。Lab 的 `BuiltinComponen
 
 ## 實驗計算與 GUI 接線
 
-實驗的 `core.py` 各自取數、分析與作圖，`gui.py` 解析來源、接線與決定寫回。不呼叫另一個實驗的 run 或 analyze，也不造假來源或用旗標隱藏不同取數。可重用數值放 `analysis`；認得 lab 型別的 helper 放家族內部或 `zcu_lab/v2/support`，不要從外家族取私有 helper。各 leaf 宣告自己用的 cfg 欄位，不繼承別的實驗，原有 validator 除另有裁定須保留。單一家族的序列產生與查表留家族內；改 owner 不留 re-export。圖的軸、標籤、線與點直接交 Matplotlib。共用層只提供一致、常見且複雜的繪圖工具，不為多個實驗組整張分析圖。若數值 owner 已提供公開 renderer，實驗可直接使用，不另複製實作，也不呼叫私有 renderer。
+實驗的 `core.py` 各自取數、分析與作圖，`gui.py` 解析來源、接線與決定寫回。不呼叫另一個實驗的 run 或 analyze，也不造假來源或用旗標隱藏不同取數。可重用數值放 `analysis`；認得 lab 型別的 helper 放家族內部或 `zcu_lab/v2/support`，不要從外家族取私有 helper。各 leaf 宣告自己用的 cfg 欄位，不繼承別的實驗，原有 validator 除另有裁定須保留。單一家族的序列產生與查表留家族內；改 owner 不留 re-export。圖的軸、標籤、線與點直接交 Matplotlib。共用層只提供一致、常見且複雜的繪圖工具，不為多個實驗組整張分析圖。公開 renderer 的使用見 [Lab v2 README](../../zcu_lab/v2/README.md)。
 
 給 GUI 的分析摘要最多隨掃描點數或 shot 數成長到 O(log N)。完整數值留給計算或畫圖；GUI 不重跑擬合或另造摘要型別。Writeback 的有限值檢查與摘要整理不是分析。摘要大小的實際檢查見 [Measure 的摘要大小上限](../../lib/zcu_tools/gui/app/measure/README.md#immutable-definition-values)，作者分工見 [Lab GUI contracts](../../zcu_lab/v2/gui-contracts.md#ownership)。
 

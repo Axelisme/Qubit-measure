@@ -29,7 +29,7 @@ date: 2026-10-29
 
 ## 首發等待屬於 Program
 
-**規則。** Lab 實驗 cfg 與 Form 不提供 `initial_delay`，也不從 `relax_delay` 或其他 cfg 推導。一般實驗用 builder 預設值；明確不需要等第一發的實驗在自己的取數程式內寫死零，不增加 cfg 欄位。移除公開欄位不應順便改變使用原預設的量測時序，外部儀器 settle 和序列內等待也不受影響。改發與發之間的等待不應改到第一發。實際移除持久欄位的每個實驗各升一次 cfg major，含繼承該欄位的實驗；舊檔依 [ADR-0063〈歷史 Load 與 cfg 版本〉](0063-persistence-ownership.md#歷史-load-與-cfg-版本)處理。[Program 的建構參數](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)記預設值與單位。
+**規則。** Lab 實驗 cfg 與 Form 不提供 `initial_delay`，也不從 `relax_delay` 或其他 cfg 推導。一般實驗用 builder 預設值；明確不需要等第一發的實驗在自己的取數程式內寫死零，不增加 cfg 欄位。移除公開欄位不應順便改變使用原預設的量測時序，外部儀器 settle 和序列內等待也不受影響。改發與發之間的等待不應改到第一發。移除持久欄位的版號與舊檔讀法見 [ADR-0063〈歷史 Load 與 cfg 版本〉](0063-persistence-ownership.md#歷史-load-與-cfg-版本)。[Program 的建構參數](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)記預設值與單位。
 
 **依據。** 使用者 2026-12-04 裁定，見[首發等待與 relax 分開的理由](../discussions/2026-12-04-lab-first-shot-wait.md)。
 
@@ -53,7 +53,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 編譯器不默認配置 DMEM 存時間，也不把整個 sweep 建成逐點網格。作者顯式使用的表與 IR 的跳轉位址表不受此限。[Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)記 cycle、每次操作的取整與定點誤差。共用的證明模型和 s14 接線由 [Program 的時間證明](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明。
 
-**依據。** 使用者 2026-10-31 裁定 hint 可選、每個操作各自量化、DMEM 應由作者明示使用（接受 IR 跳轉位址表），並要求通用的 s14 接線。現行[時間證明](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明 hint；[Runtime event time](../../lib/zcu_tools/program/README.md#runtime-event-time)說明 s14、事件基準與 author reference 的分工。使用者同日裁定定點換算在 500 µs 內不能早於物理結尾，最多晚 1 µs，並選擇 k=8。2026-11-01 確認相對容差；精確有理數時間模型留待評估，當時問答見 Git `3a8adfa93`。量化與容差公式見 [Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)。實體 channel 記帳是 designer 2026-10-31 代裁。允許未知上界及保留已知來源，是 designer 2026-11-01 為實作選擇的做法，不是使用者裁定。使用者 2026-11-18 過目後仍定位為建議；可選 hint 則是前面的使用者裁定。`LoadValue` 的同圈定義、signed32 檢查及 lowering 的其他 11-01 代裁細節未經使用者覆核。
+**依據。** 使用者 2026-10-31 裁定 hint 可選、每個操作各自量化、DMEM 應由作者明示使用（接受 IR 跳轉位址表），並要求通用的 s14 接線。現行[時間證明](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明 hint；[Runtime event time](../../lib/zcu_tools/program/README.md#runtime-event-time)說明 s14、事件基準與 author reference 的分工。使用者同日裁定定點換算在 500 µs 內不能早於物理結尾，最多晚 1 µs，並選擇 k=8。2026-11-01 確認相對容差；量化與容差公式見 [Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)。實體 channel 記帳是 designer 2026-10-31 代裁。允許未知上界及保留已知來源，是 designer 2026-11-01 為實作選擇的做法，不是使用者裁定。使用者 2026-11-18 過目後仍定位為建議；可選 hint 則是前面的使用者裁定。`LoadValue` 的同圈定義、signed32 檢查及 lowering 的其他 11-01 代裁細節未經使用者覆核。
 
 ## 收尾 WAIT 與 slack 護欄
 
@@ -99,7 +99,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 ## Compiled snapshot 與 simulation 入口
 
-**規則。** IR compiler 在成功編譯後發布不可變的 `compiled_stream`，包含優化前的 logical instructions、labels 及有限的結構標記。編譯器擁有快照，不借用可變的 module graph 或 observer callback；模擬 frontend 消費快照，不管理編譯或重跑 `_body()`。`SimulationAcquireMixin` 只對 `SimulationSoc` 走唯一的 compiled request builder，由它把編譯紀錄和 SoC routes 轉成 detached numeric request。物理 backend 不解讀 Program。能建數值 request 不表示每個 backend 都支援該物理行為，見 [ADR-0086〈支援格與模擬器邊界〉](0086-simulator-charter.md#支援格與模擬器邊界)。實機取數與 mixin 的依賴界線見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。
+**規則。** IR compiler 在成功編譯後發布不可變的 `compiled_stream`，包含優化前的 logical instructions、labels 及有限的結構標記。編譯器擁有快照，不借用可變的 module graph 或 observer callback；模擬 frontend 消費快照，不管理編譯或重跑 `_body()`。`SimulationAcquireMixin` 只對 `SimulationSoc` 走唯一的 compiled request builder，由它把編譯紀錄和 SoC routes 轉成 detached numeric request。物理 backend 不解讀 Program。Backend 的支援判準見 [ADR-0086〈支援格與模擬器邊界〉](0086-simulator-charter.md#支援格與模擬器邊界)。實機取數與 mixin 的依賴界線見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。
 
 支援按指令效果而定，不按 macro 名稱或來源。Frontend 核對結構標記與指令，不從無標記跳轉猜控制流，也不提供舊 frontend fallback。Sweep 點各自執行；shot 內的非 sweep 迴圈維持指令順序，不把它展成 sweep 點。[IR 快照](../../lib/zcu_tools/program/v2/ir/README.md#pre-optimization-compile-snapshot)記標記、位址與重編譯；[compiled request builder](../../lib/zcu_tools/program/v2/simulation/README.md#compiled-request-builder)記 admission、lane、FIFO 和獨立 shot 的限制；request 的整數時基見 [ADR-0084〈時間契約〉](0084-simulation-integer-time-base.md#時間契約)。
 

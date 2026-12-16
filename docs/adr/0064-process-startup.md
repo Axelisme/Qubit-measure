@@ -14,7 +14,7 @@ status: accepted
 
 Measure 組合根在可信 Python 腳本中擇一：不帶選項就執行框架的 [`default_startup.py`](../../lib/zcu_tools/gui/app/measure/default_startup.py)，`--script` 只執行指定腳本，`--clean` 不執行任何腳本。兩個選項互斥。自訂腳本要沿用預設行為，就自行呼叫預設腳本；`zcu_lab/` 只放使用者腳本。遠端 `connect` 只有啟動新程序才選腳本；attach 的腳本選項與拒絕條件見 [Measure MCP〈Startup scripts〉](../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)。
 
-App 顯示視窗後在背景執行 `startup(ctx)`。Startup 持有與單次 Run、workflow 互斥的 lease。腳本仍透過一般 owner 介面開 entry、建立 tab 或安裝資源，沿用相同的驗證與操作權限。共享 dialog 與 control port 不接收 app 的啟動階段；手動和腳本使用同一套能力。腳本選用實機或模擬，GUI 不探索環境，沒有專用的模擬啟動模式。是否安裝模擬 SoC 不是拒絕實體裝置連線或操作的條件。使用者 2026-10-14 選擇用主機隔離，不新增依模擬身分拒絕實體資源的政策（Git `f81847e65`）。呼叫端仍須審閱並授權可能連硬體的腳本。既有控制權、lease 與寫入檢查照常適用。已完成的命令不因腳本失敗而回滾，也不改跑其他腳本。背景執行、錯誤呈現與同步命令的限制見 [Measure 的組裝流程](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)與 [`StartupContext`](../../lib/zcu_tools/gui/app/measure/startup_context.py)。
+App 顯示視窗後在背景執行 `startup(ctx)`。Startup 持有與單次 Run、workflow 互斥的 lease。腳本仍透過一般 owner 介面開 entry、建立 tab 或安裝資源，沿用相同的驗證與操作權限。共享 dialog 與 control port 不接收 app 的啟動階段；手動和腳本使用同一套能力。腳本選用實機或模擬，GUI 不探索環境，沒有專用的模擬啟動模式。使用者 2026-10-14 選擇用主機隔離，不新增依模擬身分拒絕實體資源的政策（Git `f81847e65`）。呼叫端仍須審閱並授權可能連硬體的腳本。放行與控制權見 [ADR-0066〈問題與決策〉](0066-operation-lifecycle.md#問題與決策)及 [ADR-0070〈RPC 與 GUI 寫入〉](0070-control-identity.md#rpc-與-gui-寫入)。已完成的命令不因腳本失敗而回滾，也不改跑其他腳本。背景執行、錯誤呈現與同步命令的限制見 [Measure 的組裝流程](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)與 [`StartupContext`](../../lib/zcu_tools/gui/app/measure/startup_context.py)。
 
 **依據。** 使用者 2026-10-19 裁定腳本是一般初始化入口，模擬只是用途之一。2026-10-20 裁定 `--clean` 連預設也略過，不能與 `--script` 同用。2026-10-21 裁定預設還原由框架交付，不由 lab 修改。
 
@@ -22,7 +22,7 @@ App 顯示視窗後在背景執行 `startup(ctx)`。Startup 持有與單次 Run�
 
 框架的 Measure 偏好只保存 Qt 外觀。重開哪些 SoC、devices、entry、point 或 tabs，由腳本決定，避免框架決定哪些領域資料值得保存。預設腳本擁有自己的 session 檔，alias 仍在工作文件，不另存進 session 檔；模板綁定也不是 session 屬性。啟動略過 tab 的原因，以及 catalog 重載時何時顯示 Retry skipped tabs，見 [Measure〈Composition root〉](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)。Catalog 與 app 的責任見 [ADR-0067〈Source catalog reload〉](0067-gui-application.md#source-catalog-reload)。工作文件與作用中位置見 [ADR-0081](0081-point-data-disk-sync.md#同一種資料不因-global-或-point-分兩套)，模板值的作者入口見 [ADR-0073](0073-measure-form-derivation.md#持久範本目錄)。
 
-本機關窗與遠端 `app.shutdown` 進入關閉的條件不同，見 [ADR-0066 的 live handle 判斷](0066-operation-lifecycle.md#shutdown-與-device-資源)。Measure 主窗依該節處理 drain 及逾時；`aboutToQuit` 停止 remote adapter 的程序清理不是另一條主窗 drain 路徑。確認 drain 後，才在 owner thread 反序執行腳本登記的 `on_close` callbacks，各一次。接著卸載 SoC，呼叫其 release，再關閉 GUI 管理的 drivers。SoC 可能還在使用 driver，所以先卸載 SoC；資源釋放也要在 logging 結束前完成。Drain 逾時保留 callbacks 和硬體，可重試。個別 callback 或資源釋放失敗會記 log，不跳過後續清理。強制 kill 不保證執行 hooks。
+本機關窗與遠端 `app.shutdown` 進入關閉的條件不同，見 [ADR-0066 的 live handle 判斷](0066-operation-lifecycle.md#shutdown-與-device-資源)。程序清理見 [GUI〈Process runtime〉](../../lib/zcu_tools/gui/README.md#process-runtime-runtimepy)。確認 drain 後，才在 owner thread 反序執行腳本登記的 `on_close` callbacks，各一次。接著卸載 SoC，呼叫其 release，再關閉 GUI 管理的 drivers。SoC 可能還在使用 driver，所以先卸載 SoC；資源釋放也要在 logging 結束前完成。Drain 逾時保留 callbacks 和硬體，可重試。個別 callback 或資源釋放失敗會記 log，不跳過後續清理。強制 kill 不保證執行 hooks。
 
 **依據。** 使用者 2026-10-20 裁定由腳本決定領域 session 的保存，預設腳本不另行還原 aliases。自訂腳本仍可初始化工作文件的 alias。模板綁定由呼叫端明填。預設腳本的逐項還原是 agent 的選擇，使用者 2026-11-18 過目並說明只作建議。使用者 2026-10-25 核准在結束 logging 前釋放連線。SoC 先於 driver 的順序是 designer 代裁，使用者未覆核。
 
