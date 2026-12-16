@@ -29,19 +29,19 @@ description: GUI 操作。透過 measure-gui MCP 連線或啟動 GUI、執行量
 
 需要調整等待或接續同一 execution 時，讀 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。裝置 setup 的等待與非同步入口另見 [〈Device setup 的等待〉](../../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
 
-新建或重用分頁、再次執行同 adapter recipe，依 [Tab 生命週期〈新建或重用〉](references/tab-strategy.md#新建或重用)。來源記錄含 `cloned_from` 且準備用於量測或校準時，讀 [Tab 生命週期〈沿用值驗證〉](references/tab-strategy.md#沿用值驗證) 查適用性與證據要求。
+新建或重用分頁、再次執行同 adapter recipe，依 [Tab 生命週期〈新建或重用〉](references/tab-strategy.md#新建或重用)。建立 point 時沿用 Global 或別的 point 的內容，或自己把值抄過來時，依 [Tab 生命週期〈複製 point 時檢查過時參數〉](references/tab-strategy.md#複製-point-時檢查過時參數) 當場檢查。
 
 Guard 依操作需要讀完整觀察：tab 用 `tab.snapshot`，SoC 用 `soc.info(include_cfg=true)`，裝置用 `device.snapshot`。Cfg 寫入與 Run 前再依 [Measure MCP〈Tab cfg 協定〉](../../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定) 讀根草稿的 input、values 與 errors 作 guard；摘要不能代替這些觀察。
 
 讀寫作用中 point 的參數、library 或 aliases 前，依 [Measure MCP〈Point 檔案讀寫〉](../../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫) 取得檔案與已安裝版本。直接編輯前依該節確認 holder，編輯後用 reload 或 watcher 的 revision 證據核對安裝，再把證據交回 round。
 
-完成條件：入口、schema、tab 選擇與必要 guard 已核對，依賴沿用值的操作已有驗證證據，或仍暫停。
+完成條件：入口、schema、tab 選擇與必要 guard 已核對，複製來的過時參數已重新校準，或仍暫停使用。
 
 ## 3. 執行並核對保存
 
 步驟已確定且無需中途判讀時批次操作；下一步依賴新證據時停在判斷點。共用同一 live resource 時先安排執行順序。
 
-保存或 writeback 前核對目標；回覆後依 [Measure MCP〈分析、互動與寫回〉](../../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回) 核對逐項寫回及保存收據。要比較同 pane 的新舊分析，或保存不完整時，讀 [Tab 生命週期〈證據保存與補救〉](references/tab-strategy.md#證據保存與補救)，查舊證據留存及缺項的處理步驟。
+保存或 writeback 前核對目標；只批准部分寫回時，逐項核對授權並明確傳入所選 items。回覆後依 [Measure MCP〈分析、互動與寫回〉](../../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回) 核對逐項寫回及保存收據。要比較同 pane 的新舊分析，或保存不完整時，讀 [Tab 生命週期〈證據保存與補救〉](references/tab-strategy.md#證據保存與補救)，查舊證據留存及缺項的處理步驟。
 
 保留 execution ID；全域 status 不是完整歷史。需要完整的原生證據或要區分等 execution 和等 GUI operation 時，按 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆) 查詢。把可追溯的操作、結果、實際產物位置及失敗／未知項目交給 [Round〈Round 模板〉](../measure-task/references/round.md#round-模板)。
 
