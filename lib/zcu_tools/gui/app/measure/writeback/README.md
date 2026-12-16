@@ -14,7 +14,7 @@ Adapter 交 [`items.py`](items.py) 的 parameter、module、record 或 arb 資�
 
 Ledger 經 `detach()` 結束 `LifetimeScope` 和尚開的 editor。`ExpTabWidget` 為兩個分析 pane 都登記清理。Dialog 完成前移除 callback 與 Form 訂閱，不等 Qt 子元件刪除。Module Edit 編輯獨立的表單輸入與 metadata，[與 Inspect 共用的 Metadata editor](../../../session/README.md#inspect-的編輯與範本)按 OK 後只改副本的預覽。Cancel、Esc、關窗或 owner 退役捨棄副本，不改 shared draft 或 Apply-as。
 
-Save 驗證後透過 control 先將 Form 和 metadata 裝回 draft，再提交變更的 Apply-as 名稱，不寫 library。拒絕時留窗就地顯示錯誤供修正，無效本機輸入不能 Save。允許開啟無效 shared draft 來修，Writes to library 和 Changes from library 仍顯示 unavailable，直到有效副本 Save 回 shared draft。Ledger 在 dialog 完成後更新。要寫入按 Apply Selected。
+Save 驗證後透過 control 先將 Form 和 metadata 裝回 draft，再提交變更的 Apply-as 名稱，不寫 library。若 Apply-as 改名被拒，已安裝的 Form 和 metadata 仍留在 shared draft，不回滾。拒絕時留窗就地顯示錯誤供修正，無效本機輸入不能 Save。允許開啟無效 shared draft 來修，Writes to library 和 Changes from library 仍顯示 unavailable，直到有效副本 Save 回 shared draft。Ledger 在 dialog 完成後更新。要寫入按 Apply Selected。
 
 ## Initial selection and notes
 
@@ -22,9 +22,9 @@ Adapter 可省略候選，或保留而設 `selected=False`。預設選取，`not
 
 ## Record 列
 
-`RecordWriteback` 帶 adapter 組裝的 JSON object；框架不補座標、不查裝置或 alias，也不因缺裝置資訊而省略提案。Producer 格式見 [lab Record policy](../../../../../../zcu_lab/v2/measure-authoring.md#record-policy)，信封、元件 binding 和路徑見 [Entry〈樣本歷史〉](../../../../resources/entry/README.md#樣本歷史)。Wire 名稱見 [Captured writeback](../remote/README.md#captured-writeback)。
+`RecordWriteback` 帶 adapter 組裝的 JSON object；框架不補座標、不查裝置或 alias，也不因缺裝置資訊而省略提案。Producer 格式見 [lab Record policy](../../../../../../zcu_lab/v2/measure-authoring.md#record-policy)，元件樣本的路徑與信封見 [Entry〈樣本歷史〉](../../../../resources/entry/README.md#樣本歷史)；accepted 是另一種 [Records ledger 事件](../../../../resources/entry/README.md#records-ledger)。Wire 名稱見 [Captured writeback](../remote/README.md#captured-writeback)。
 
-Ledger 的目標欄為 `<元件名> · record`，未 Apply 有 `*`，Current 為 `entry record`。Proposed 以單行逗號分隔的 `key=value` 顯示純量，巢狀欄位只列名稱與項目數，不辨識裝置或單位。過長從中間省略，tooltip 與 Copy 提供完整 JSON。Record 不開 Edit。
+GUI 的 Writeback Ledger 目標欄為 `<元件名> · record`，未 Apply 有 `*`，Current 為 `entry record`。Proposed 以單行逗號分隔的 `key=value` 顯示純量，巢狀欄位只列名稱與項目數，不辨識裝置或單位。過長從中間省略，tooltip 與 Copy 提供完整 JSON。Record 不開 Edit。
 
 ## Arb 資產列
 
@@ -40,7 +40,7 @@ Module Form 建立時固定 arb 選項，包含既有資產、同 draft 資產�
 
 Primary 和 Post 同時選取時按此順序提交。兩者是分開的 accepted 記錄與各自的 edits，不是合成一筆交易。[Entry〈apply_writeback〉](../../../../resources/entry/README.md#apply_writeback)列 accepted 事件、資產／參數／library／record 各組的提交順序，以及失敗保留哪些已寫入的部分。GUI 只標記確認成功的列。Apply 同步執行，不自動重試。
 
-`gate/cz` 提案必須包含兩支 inline PulseSpec；若改給 library key，拒絕並指出欄位。Library 保存完整 Spec，不保存 provenance 或逐葉 stderr。[ModuleLibrary](../../../../resources/context/README.md) 說明單檔驗證和未變 bytes 的快取；快取舊文件不替代新 draft 的驗證。
+`gate/cz` 提案必須包含兩支 inline PulseSpec；若改給 library key，拒絕並指出欄位。Library 保存完整 Spec，不保存 provenance 或逐葉 stderr。[Context〈Module library〉](../../../../resources/context/README.md#module-library) 說明 inline 要求、單檔驗證和未變 bytes 的快取；快取舊文件不替代新 draft 的驗證。
 
 ## Captured device evidence
 
@@ -48,7 +48,7 @@ Primary 和 Post 同時選取時按此順序提交。兩者是分開的 accepted
 
 ## Captured acceptance
 
-[`WritebackService.accept_drafts`](service.py) 在同一次 owner 呼叫先檢查所有 owner、draft 存活和選取 IDs，再安裝 edits 並驗所有選定草稿的最終內容。Unknown 或 duplicate ID 在寫入前拒絕；目的地還未寫時的預檢拒絕不回滾已安裝的 draft 編輯。普通無效值可留在草稿，結構拒絕不裝該項操作前綴。值和目的地以提交當下為準；問答期間 draft 編輯或替換的裁定見 [ADR-0075〈Captured writeback acceptance〉](../../../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
+[`WritebackService.accept_drafts`](service.py) 在同一次 owner 呼叫先檢查所有 owner、draft 存活和選取 IDs，再安裝 edits 並驗所有選定草稿的最終內容。Unknown 或 duplicate ID 在寫入前拒絕；目的地還未寫時的預檢拒絕不回滾已安裝的 draft 編輯。普通無效值可留在草稿，結構拒絕不裝該項操作前綴。預檢驗的是選定提案，不保證稍後每個目的地都可寫，也不驗 module 的 arb 引用。ID 只在當前 draft 內有意義，例如 Primary 換稿後若重用 `ml-1`，原題的 `ml-1` 指到新稿那一列。問答期間 draft 編輯或替換的裁定見 [ADR-0075〈Captured writeback acceptance〉](../../../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
 
 實際寫入 owner 在單組成功時交逐項 actual values。GUI 依 committed index 對回 item、pane 和固定目的地，不以 path 或 applied 數猜，也不在整批最後 readback。失敗可回已確認前綴及診斷。單一 draft 的 `WritebackDraftApplication.applied_ids`、`values` 已確認，`.written` 卻是準備路徑，不等於已提交。跨 pane 的 `WritebackAcceptance.written` 則保存各 pane 的確認值。RPC 的 `written` 是另一次投影，見 [Captured writeback](../remote/README.md#captured-writeback)。
 

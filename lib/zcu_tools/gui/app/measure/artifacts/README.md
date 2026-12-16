@@ -8,13 +8,13 @@ Adapter 實作 [`ArtifactHandover`](handover.py) 所定義的內容交接；`Sav
 
 [`SaveService.plan_layout`](save.py) 依 Result／Database roots、歷史 metadata 和 adapter 的 stem 固定一組 `OutputPlan`。它保留 [`bind_run_outputs`](../../../../resources/entry/README.md#bind_run_outputs) 的 binding 和據此建成的 layout；Save 用 layout 寫檔、用 binding 準備 ledger，不在寫到一半時重綁。自訂命名從 [`Adapter.save_stem`](../adapter/value.py) 進入，預設見 [`default_save_stem`](../../../../resources/entry/README.md#default_save_stem)。
 
-預覽只用 layout，不新增目錄或更改保存狀態。先用 [`has_native_metadata`](../../../../experiment/metadata.py) 檢查必要 key 是否存在，不驗每個值。接著 planner 只驗命名相關欄位。必要 key 缺漏或歷史命名欄位壞掉時，保留產物宣告但不顯示預覽。其他規劃錯誤怎麼影響 pane，見 [Run、Load 與 pane 提交](../services/README.md#runload-與-pane-提交)。
+預覽只用 layout，不新增目錄或更改保存狀態。先用 [`has_native_metadata`](../../../../experiment/metadata.py) 檢查必要 key 是否存在，不驗每個值。接著 planner 只驗命名相關欄位。必要 key 缺漏或歷史命名欄位壞掉時，保留產物宣告但不顯示預覽。`OutputPlanningError` 的 pane 處理見 [Run、Load 與 pane 提交](../services/README.md#runload-與-pane-提交)。Layout 建好後，[`ArtifactTracker.replace_section`](tracker.py) 才逐成員展開預覽。這時的路徑衝突或越界不是 `OutputPlanningError`，也不略過單檔；整次 pane 交換在發布前失敗。
 
-Save 在命令送出時重新規劃。它在任何輸出前驗證完整 native metadata 並保留全部 key；寫 native 資料另核對 experiment tag，analysis-only 不核對。規劃失敗拋原例外，不回 `SaveReport`。Save 逐個輸出展開和檢查路徑，不先驗整批。若輸出已寫、最後追加 ledger 失敗，例外會往外傳，不發布新報告或回滾已寫檔案。
+Save 在命令送出時重新規劃。它在任何輸出前驗證完整 native metadata 並保留全部 key；寫 native 資料另核對 experiment tag，analysis-only 不核對。規劃失敗拋原例外，不回 `SaveReport`。Save 逐個輸出展開和檢查路徑，不先驗整批。若輸出已寫、最後追加 ledger 失敗，例外會往外傳，不發布新報告或回滾已寫檔案。沒有可重查這一次逐檔結果的收據；現存同路徑檔案不一定是這次輸出。
 
 ## Save 的放行
 
-`SaveService` 找不到 Run result 時回 `no_run_result`、`No run result available to save.`；缺 native schema 必填 key 時回 `storage_unavailable`，不因缺 Run 當時的 storage 而拒絕。忙碌、reload 及 shutdown 的前提見 [`SaveService`](save.py) 的命令契約；與 tab gate 和 lease 的分界見 [ADR-0066〈問題與決策〉](../../../../../../docs/adr/0066-operation-lifecycle.md#問題與決策)。
+[`SaveService`](save.py) 先查 tab 存在（`unknown_tab`）和 Run result（`no_run_result`），再查 reload／shutdown、tab idle、native schema 必填 key（`storage_unavailable`），最後驗整份 metadata。Run 當時的 storage 不是前提。與 tab gate 和 lease 的分界見 [ADR-0066〈問題與決策〉](../../../../../../docs/adr/0066-operation-lifecycle.md#問題與決策)。
 
 ## 保存狀態
 

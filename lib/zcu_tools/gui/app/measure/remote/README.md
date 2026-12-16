@@ -37,7 +37,7 @@ NDJSON frame、共用 queue、response delivery 與編碼失敗見 [Shared GUI�
 
 ## Point selection
 
-`point.use` 必須傳 `label`：字串選該 point，null 選目前 entry 的 Global。省略回 `invalid_params`。`point.new` 的 mode 為 `inherit`（預設）、`empty` 或 `clone`；最後一種必須傳同 entry 的 `clone_from`，其他 mode 不收。各模式複製哪些文件見 [`h_point_new`](handlers/point.py)。兩者回 `{entry_name, point}`，Global 的 point 為 null，沒有 kind 欄。準備失敗保留選擇；既有 tab 不因切 point 更換 capture。
+`point.use` 必須傳 `label`：字串選該 point，null 選目前 entry 的 Global。省略回 `invalid_params`。`point.new` 的 mode 為 `inherit`（預設）、`empty` 或 `clone`；最後一種必須傳同 entry 的 `clone_from`，其他 mode 不收。複製範圍及錯誤見 [`h_point_new`](handlers/point.py)。兩者回 `{entry_name, point}`，Global 的 point 為 null，沒有 kind 欄。準備失敗保留選擇；若 point 已建但未安裝，用 `point.use` 恢復，不重送 New。
 
 ## Point availability
 
@@ -45,7 +45,7 @@ NDJSON frame、共用 queue、response delivery 與編碼失敗見 [Shared GUI�
 
 ## Context snapshot
 
-`context.snapshot` 以固定 capture 投影 `target`、`point`、`library` 與 `aliases`。Target 是 `{entry_name, point}`，Global 的 point 為 null。Library 是持久 Spec，不附 provenance 或解析資產。來源綁定只接受 `global`、`point`、`module_cfg` 這三種文件種類。
+`context.snapshot` 以固定 capture 投影 `target`、`point`、`library` 與 `aliases`。Target 是 `{entry_name, point}`，Global 的 point 為 null。Library 是持久 Spec，不附 provenance 或解析資產。`global`、`point`、`module_cfg` 是 [`ContextSource.document`](../../../session/context_types.py) 的內部來源識別，與此方法的四個投影欄位無關。
 
 無 `path` 或 `summaries` 時，owner 驗完整投影。`path` 從上述四個根欄位之一開始，字串是 literal key，非負整數是清單索引，回覆帶回所請求的 path。它優先於 summaries。Owner 只驗所選 subtree；回覆 `{target, aliases, path, value}` 還須編碼 `target` 和完整 resolved `aliases`，這兩個必回欄位不在未選 sibling 隔離承諾內。無效路徑先報第一個不能讀的 segment。
 
@@ -59,7 +59,7 @@ NDJSON frame、共用 queue、response delivery 與編碼失敗見 [Shared GUI�
 
 ## Installed-file reload
 
-`context.reload` 必填 `path`、`expected_revision`。後者是已安裝的 base revision，不是編輯後檔案的 hash；原本沒有 library 或 aliases 時用 null。讀候選並安裝，不回寫。錯誤路徑或內容回 `invalid_params`，舊 base 回 `precondition_failed/revision_mismatch`，非 holder 在變更前回 `not_holder`。[MCP〈Point 檔案讀寫〉](../../../../mcp/measure/README.md#point-檔案讀寫)列 `entry.info.files` 如何找作用中路徑與 revision；跨程序改檔與 watcher 的分工見 [ADR-0075〈Agent 編輯規則〉](../../../../../../docs/adr/0075-agent-interface-layers.md#agent-編輯規則)。
+`context.reload` 必填 `path`、`expected_revision`。後者是已安裝的 base revision，不是編輯後檔案的 hash；原本沒有 library 或 aliases 時用 null。讀候選並安裝，不回寫。錯誤路徑或內容回 `invalid_params`，舊 base 回 `precondition_failed/revision_mismatch`，非 holder 在變更前回 `not_holder`。可重載該 session 的已安裝文件，包括選 point 時保留的 Global 文件；查已裝路徑與 revision 見 [Session〈檔案重讀與 revision〉](../../../session/README.md#檔案重讀與-revision)。跨程序改檔與 watcher 的分工見 [ADR-0075〈Agent 編輯規則〉](../../../../../../docs/adr/0075-agent-interface-layers.md#agent-編輯規則)。
 
 ## Fixed element paths
 
@@ -130,7 +130,7 @@ Workflow operation wire 只投影 operation 身分、時間、outcome、reason�
 
 指定 `operation_id` 讀 `tab.get_analyze_result` 或 `tab.get_post_analyze_result` 時，回 `presentation: {run_id, stage, figure_names, figures_replaced}`。`run_id` 取 Run／Load 的 metadata（缺則 null），不是 Analyze 身分；`stage` 是 `primary` 或 `post`。`figures_replaced` 表示此次成功提交替換了同來源同 pane 的非空圖組，不報寫檔。換 Run／Load 清原歷史；換 Primary 也使 Post 失效。
 
-Primary 另可回有序 `presentation.summary_lines`，無文字省略欄位。它與 GUI 由同一次發布取得，不進 native `summary`、`RunMetadata` 或 [Workflow operation facts](#workflow-operation-facts)。內容見 [R10](../../../../../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要)。
+Primary 另可回有序 `presentation.summary_lines`，無文字省略欄位。它與 GUI 由同一次發布取得，不進 native `summary`、`RunMetadata` 或 [Workflow operation facts](#workflow-operation-facts)。採集文字的內容由 [Figure style 的 R10](../../../../../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要) 規定。
 
 分析 summary 使用 [`summarize_analysis`](../summary.py)，不改實驗的 key 或從圖名猜元素。非有限值在 summary 用 null，路徑與 `non_finite` 原因回 `invalid`，歷史檔不保存這份 `invalid`。已發布的 figures-only 結果回 `summary: {}`，沒有結果回 `summary: null`。
 
@@ -140,15 +140,15 @@ Primary 另可回有序 `presentation.summary_lines`，無文字省略欄位。�
 
 `tab.snapshot`、`tab.analyze` 的 start reply 及 source-bound analysis 的 `operation_state` 回 `raw_data: {run_id, saved}`（在 snapshot 位於 `tabs[i]` 內）。ID 在保存之前已存在；`saved` 只看 tracker 中所有 measurement_data 是否已存，不查磁碟，只存分析不算。唯讀 snapshot 的頂層 run_id 在至少一項持久輸出成功後才確認。
 
-Run 不自動存資料。`tab.save_data`／`tab.save_artifacts` 同步將完整保存報告投影成 [`SaveSnapshotWire`](save_types.py)；即使全部輸出失敗仍帶原 Run ID。應查各輸出的 status／error，不從 ID 推斷成功。沒有 Save handle，不用再 await；選填的 Run／Analyze ID 是來源綁定。保存前提與輸出位置見 [Measure artifacts](../artifacts/README.md)。
+Run 不自動存資料。`tab.save_data`／`tab.save_artifacts` 同步將完整保存報告投影成 [`SaveSnapshotWire`](save_types.py)；即使全部輸出失敗仍帶原 Run ID。應查各輸出的 status／error，不從 ID 推斷成功。沒有 Save handle，不用再 await；選填的 Run／Analyze ID 是來源綁定。保存放行見 [Measure artifacts](../artifacts/README.md#save-的放行)，檔案版面見 [Entry〈SaveLayout〉](../../../../resources/entry/README.md#savelayout)。
 
 分析 artifact 用 `{section:"analysis", name:"results"}` 或 `{section:"post_analysis", name:"results"}`。`members["figure:<name>"]` 的首項是 native Database PNG，之後才是 point／global copy，失敗嘗試也保留位置。用 `presentation.figure_names` 取 name。要讀已提交分析的原生圖，用 `tab.get_figure` 加 `name`、`operation_id` 和 `subtab_id`；回 `png_b64` 與 decoded `bytes`，不改選圖或正式 Save。不存在的圖或被替換的結果回 `precondition_failed`，後者的 reason 是 `result_superseded`。具名請求不收 `out_path`，未具名的 view read 可用。
 
 ## Captured writeback
 
-`tab.writeback_preview` 回當下候選、不帶 revision；`subtab_id` 須對應 adapter 已宣告的分析能力。`destination_context` 只投影 `{entry_name, point}`，global 的 point 為 null；未開 entry 時兩欄為 null。預覽和提交查位置的時機見 [Writeback〈Apply〉](../writeback/README.md#apply)。Record 用 kind `record`、ID `record-<n>`、written key `records`，`proposed_value` 投影 `RecordWriteback.record`。落檔與 ledger 位置見 [Writeback〈Record 列〉](../writeback/README.md#record-列)連到的 Entry 契約。Arb 用 kind `arb_asset`、ID `arb-<n>`，preview 的 `proposed_value` 為 `{sample_count, duration_us, peak_abs}`，並另回與現有資產的比較；同名異樣本時帶 `warning`。收據回當次 owner 確認的 `status`、`sample_count`、`duration_us`。Parameter 預覽的 `create_kind` 只是註記，不在 preview 建元件。
+`tab.writeback_preview` 回當下候選、不帶 revision；`subtab_id` 須對應 adapter 已宣告的分析能力。`destination_context` 只投影 `{entry_name, point}`，global 的 point 為 null；未開 entry 時兩欄為 null。預覽和提交查位置的時機見 [Writeback〈Apply〉](../writeback/README.md#apply)。Record 用 kind `record`、ID `record-<n>`、written key `records`，`proposed_value` 投影 `RecordWriteback.record`。樣本檔見 [Entry〈樣本歷史〉](../../../../resources/entry/README.md#樣本歷史)，提交事件見 [Entry〈Records ledger〉](../../../../resources/entry/README.md#records-ledger)。Arb 用 kind `arb_asset`、ID `arb-<n>`，preview 的 `proposed_value` 為 `{sample_count, duration_us, peak_abs}`，並另回與現有資產的比較；同名異樣本時帶 `warning`。收據回當次 owner 確認的 `status`、`sample_count`、`duration_us`。Parameter 預覽可回 `create_kind`，意義見 [Writeback〈Apply〉](../writeback/README.md#apply)。
 
-`tab.writeback_accept(tab_id, stages)` 收 `{subtab_id, ids, edits?}` 清單；編輯須對應同 pane 已選 ID。單項格式與 `tab.writeback_write` 相同，為 `{id, target?, value?, edits?}`。Module 的 `edits` 用有序的 logical Spec ops，parameter 用 `value`。兩個入口的 module 驗證錯回 `form_errors`，`data.errors` 用可交給 `edits` 的路徑。只改不交用 `draft.edit`。接受的預檢、Primary 先於 Post、目的地分組及成功前綴見 [Writeback〈Captured acceptance〉](../writeback/README.md#captured-acceptance)及 [〈Apply〉](../writeback/README.md#apply)。接受回覆為 `{status, written, error}`。這一層的 `written` 是確認已寫的 `{subtab_id, ids}`，不同於 `WritebackDraftApplication.written` 的準備路徑；不以候選順序推算成功。
+`tab.writeback_accept(tab_id, stages)` 收 `{subtab_id, ids, edits?}` 清單；編輯須對應同 pane 已選 ID。單項格式與 `tab.writeback_write` 相同，為 `{id, target?, value?, edits?}`。Module 的 `edits` 用有序的 logical Spec ops，parameter 用 `value`。兩個入口的 module 驗證錯回 `form_errors`，`data.errors` 用可交給 `edits` 的路徑。只改不交用 `draft.edit`。兩 pane 都交時，`stages` 必須 Primary 在前；倒序或重複回 `invalid_params`，不代排序。[Captured acceptance](../writeback/README.md#captured-acceptance) 列開始寫入前的預檢。這些拒絕走 RPC error；進入逐 pane Apply 後的失敗走正常回覆 `{status: "failed", written, error}`。成功則 `status: "completed"`、`error: null`。`written` 逐提交 pane 列 `{subtab_id, ids}`，IDs 只含確認成功的項目。
 
 用 `tab.writeback_begin(tab_id)` 保留一次性 `submission_id`，先帶到 `tab.writeback_write`／`tab.writeback_accept` 才能以它重查。`tab.writeback_receipt(submission_id)` 回 `{submission_id, tab_id, status, completed, error}`，completed 逐列為 `{subtab_id, item:{id, kind, target, value, destination}}`。Destination 固定 `{entry_name, point}`，已提交的 entry_name 必為字串。值取當次實際寫入，不重讀當今目的地。10 秒 handler 逾時時先查同一收據，再決定後續；不能從逾時推斷可重送。pending／completed／failed 的意義見 [Submission receipts](../writeback/README.md#submission-receipts)。捕捉候選與 Apply 不必相同的理由見 [ADR-0075〈Captured writeback acceptance〉](../../../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
 
@@ -162,7 +162,7 @@ Run 不自動存資料。`tab.save_data`／`tab.save_artifacts` 同步將完整�
 
 ## Predictor sources
 
-先用 `predictor.list_files` 讀目前 entry 下 `predictors/` 的排序 `.json` 檔名。不必選 point，沒開 entry 或目錄不存在回 `{files: []}`。`predictor.info`、`predictor.predict`、`predictor.calibrate` 的 entry 檔與 inline params 二擇一，見 [Predictor handlers](handlers/predictor.py) 的輸入與各 reply。它們不寫來源；frequency 用 MHz，offset correction 用 Φ0。用檔名查詢時，無效檔名／內容回 `invalid_params/invalid_predictor_file`，讀取失敗回 `precondition_failed/predictor_file_unavailable`，缺 entry 回 `precondition_failed/no_entry`。數值參數與衝突的原因查 [method entries](method_entries/predictor.py)。
+先用 `predictor.list_files` 讀目前 entry 下 `predictors/` 的排序 `.json` 檔名。不必選 point，沒開 entry 或目錄不存在回 `{files: []}`。`predictor.info`、`predictor.predict`、`predictor.calibrate` 的 entry 檔與 inline params 二擇一，見 [Predictor handlers](handlers/predictor.py) 的輸入與各 reply。三者都不寫來源，但 `predictor.calibrate` 仍須 holder；`predictor.info`、`predictor.predict` 和 `predictor.list_files` 標為 readonly。Frequency 用 MHz，offset correction 用 Φ0。用檔名查詢時，無效檔名／內容回 `invalid_params/invalid_predictor_file`，讀取失敗回 `precondition_failed/predictor_file_unavailable`，缺 entry 回 `precondition_failed/no_entry`。數值參數與衝突的原因查 [method entries](method_entries/predictor.py)。
 
 ## Named dialogs
 
@@ -176,6 +176,8 @@ Run 不自動存資料。`tab.save_data`／`tab.save_artifacts` 同步將完整�
 
 ## Contract references
 
-- [ADR-0065](../../../../../../docs/adr/0065-cfg-editing.md)／[ADR-0008](../../../../../../docs/adr/0008-cfg-editor-session.md)：固定 Form 來源與寫回提交。
-- [ADR-0063](../../../../../../docs/adr/0063-persistence-ownership.md)／[ADR-0088](../../../../../../docs/adr/0088-gui-state-owner-and-versions.md)：結果保存與版本表。
+- [ADR-0065〈固定來源與 Form library key〉](../../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)：Form context 與 library 來源。
+- [ADR-0008〈Writeback proposal 與提交〉](../../../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)：草稿與活躍目的地的分界。
+- [ADR-0063〈Run 輸出位置與 writer 權責〉](../../../../../../docs/adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)：歷史來源決定存放位置。
+- [ADR-0088〈資源版本表〉](../../../../../../docs/adr/0088-gui-state-owner-and-versions.md#資源版本表)：版本由發布的資源更新。
 - [ADR-0075〈Recipe 寫回審查圖〉](../../../../../../docs/adr/0075-agent-interface-layers.md#recipe-寫回審查圖)：審查圖與正式保存的分界。

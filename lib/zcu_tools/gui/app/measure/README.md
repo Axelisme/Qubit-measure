@@ -10,7 +10,7 @@ Measure 接收 lab 注入的實驗定義，管理實驗與 workflow tabs。開�
 
 ## Immutable definition values
 
-[`Adapter`](adapter/value.py) 是固定的實驗宣告。`spec` 指名實驗 tag 和持久格式，`make_form` 從固定 `FormContext` 建立 fresh Form，`run` 將表單輸入轉為實驗實際使用的 cfg，並回 `RunRecord`。即使不用轉型，仍由 adapter 宣告 `run`。`RunService` 附上 metadata，不另包一份 record，也不以 Form input 替換 record 的 cfg，包括 `cfg=None`。[ADR-0067〈Adapter capability 與事件〉](../../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)說明這項交接與事件分工。
+[`Adapter`](adapter/value.py) 是固定的實驗宣告。`spec` 指名實驗 tag 和持久格式，`make_form` 從固定 `FormContext` 建立 fresh Form，`run` 將表單輸入轉為實驗實際使用的 cfg，並回 `RunRecord`。即使不用轉型，仍由 adapter 宣告 `run`。`RunService` 依 [Run 證據](services/README.md#run-證據) 附上 metadata，不另包一份 record，也不以 Form input 替換 record 的 cfg，包括 `cfg=None`。[ADR-0067〈Adapter capability 與事件〉](../../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)說明這項交接與事件分工。
 
 | 宣告 | 決定的能力 |
 | --- | --- |
@@ -19,11 +19,11 @@ Measure 接收 lab 注入的實驗定義，管理實驗與 workflow tabs。開�
 | `analysis=None` | 不提供 Primary Analyze。 |
 | `post_analysis=PostAnalysis(...)` | 提供 Post Analyze，仍須有已採用的 Primary 結果。 |
 
-`AdapterCapabilities` 從此推導能力，不另收旗標。每個 adapter 都可嘗試 Load，由 spec 判斷相容性；Run 一律需要 SoC。能開 tab 不等於能執行，見 [Tab admission](#tab-admission)。`Analysis`、`Interactive` 和 `PostAnalysis` 的 options callback 以固定來源產生可編輯選項，Post 另取已採用的 Primary 結果。宿主準備新來源或 Primary 時建立並保留選項；`options=None` 表示沒有選項表單，不表示沒有能力。簽名見 [`adapter/value.py`](adapter/value.py) 及保留 `context=`、`plots=` 的 [`adapter/hooks.py`](adapter/hooks.py)。
+`AdapterCapabilities` 從此推導能力，不另收旗標。每個 adapter 都可嘗試 Load，由 spec 判斷相容性；Run 一律需要 SoC。能開 tab 不等於能執行，見 [Tab admission](#tab-admission)。`Analysis`、`Interactive` 和 `PostAnalysis` 的 options callback 以固定來源產生可編輯選項，Post 另取已採用的 Primary 結果。只有圖而無數值的 Primary 也算已採用；此時 `PostAnalyzeRequest.analyze_result` 是 `None`。宿主準備新來源或 Primary 時建立並保留選項；`options=None` 表示沒有選項表單，不表示沒有能力。簽名見 [`adapter/value.py`](adapter/value.py) 及保留 `context=`、`plots=` 的 [`adapter/hooks.py`](adapter/hooks.py)。
 
 `Guide(markdown, schematic=None)` 是文件宣告；新增文件種類屬於 `Guide`。`Adapter.guide_path` 只回路徑，`Adapter.guide()` 讀 Markdown、不讀示意圖。[ADR-0067〈Adapter capability 與事件〉](../../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)記錄不按檔名找文件的裁定；作者簽名見 [Guide 與 Form 的 lab hooks](../../../../../zcu_lab/v2/gui-contracts.md#共用-lifecycle-hooks)。
 
-`Interactive` 用具型別的 plugin 和 SessionFactory 組出配對的 session 與 frontend mount callback。App 擁有 session 與終局，Qt 驗證及掛載 widget；共用 [Interactive](../../interactive/README.md) 說明 session、前端與取消的接口。
+`Interactive` 用具型別的 plugin 和 SessionFactory 組出配對的 session 與 frontend mount callback。App 擁有 session 與終局，Qt 驗證及掛載 widget；共用 [Interactive](../../interactive/README.md) 說明 session 與前端接口；Measure 的還原與拆卸順序見 [取消](services/README.md#取消)。
 
 Primary 可用 `summary_lines(source)` 從保留的 `RunRecord` 產生有序文字，無內容回 `()`。[Analysis presentation](remote/README.md#analysis-presentation) 說明採集文字如何和 wire 的 native summary 分開，[R10](../../../../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要)說明該寫哪些資訊。
 
@@ -50,9 +50,9 @@ Artifact 與 Writeback 由 app 組裝，不彼此依賴，但可共用 State、e
 
 [`MeasureGuiBehavior`](app.py) 接收 [`MeasureGuiLab`](lab.py) 與程序選項。先註冊 components，再用 `lab.templates` 建 Registry 並註冊 experiments。`CatalogReloadPolicy` 指名重載與保留的模組邊界；`lab.workflow_attachments` 在掛載 UI 前交給 workflow facet。框架不反向 import `zcu_lab`，見 [ADR-0072〈Lab 定義與組合根〉](../../../../../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。
 
-Behavior 組裝 State、Controller、MainWindow、caretaker 與 RemoteControlAdapter。`Controller` 提供操作 facets；生命週期、重載及 library template 入口留在 Controller。`startup_context.simulation_workers` 依呼叫端提供的 CPU 數保留一核心，未知也至少給一個 worker；它不建立環境或改 factory defaults。`apps.measure` 把零參數 behavior factory 交給 [GUI runtime](../../README.md#process-runtime-runtimepy)，logging 就緒後才註冊 catalog。作用中文件 watcher 依 holder 決定只報 pending 或自動重載，切換 holder 時重查 pending；Controller 關閉先卸下 watcher 及 listener。適用檔案與自動重載條件見 [ADR-0081〈外部改檔由 watcher 重載〉](../../../../../docs/adr/0081-point-data-disk-sync.md#外部改檔由-watcher-重載)。
+Behavior 組裝 State、Controller、MainWindow、caretaker 與 RemoteControlAdapter。`Controller` 提供操作 facets；生命週期、重載及 library template 入口留在 Controller。`startup_context.simulation_workers` 依呼叫端提供的 CPU 數保留一核心，未知也至少給一個 worker；它不建立環境或改 factory defaults。`apps.measure` 把零參數 behavior factory 交給 [GUI runtime](../../README.md#process-runtime-runtimepy)，logging 就緒後才註冊 catalog。作用中文件 watcher 依 holder 決定只報 pending 或自動重載，切換 holder 時重查 pending；Controller 關閉先卸下 watcher 及 listener。[ADR-0081〈外部改檔由 watcher 重載〉](../../../../../docs/adr/0081-point-data-disk-sync.md#外部改檔由-watcher-重載)管檔案與重載裁定；[Session〈檔案重讀與 revision〉](../../session/README.md#檔案重讀與-revision)管 pending 與 revision，這裡只接 holder 和關閉事件。
 
-腳本選擇和可信邊界見 [ADR-0064〈Measure 啟動腳本〉](../../../../../docs/adr/0064-process-startup.md#measure-啟動腳本)。視窗顯示後 `after_show` 才排腳本 worker；沒有腳本時開 Entry。`--clean` 也略過已存 Qt 外觀。腳本用 [`StartupContext`](startup_context.py) 的 facets 跨到 owner；各 facet 的 docstring 說明哪些命令只能從 worker 等待。`StartupService` 的 `startup` lease 排除另一 startup、experiment Run 和 workflow，不排除腳本自己的 SoC／device 命令。進度與終局更新狀態列及 Run 控制。未處理的例外報腳本路徑與行號，保留已完成工作。腳本啟動的 device 失敗保留 handle 和 log，不另彈單項錯誤；手動操作仍通知。
+腳本選擇和可信邊界見 [ADR-0064〈Measure 啟動腳本〉](../../../../../docs/adr/0064-process-startup.md#measure-啟動腳本)。視窗顯示後 `after_show` 才排腳本 worker；沒有腳本時開 Entry。`--clean` 也略過已存 Qt 外觀。腳本用 [`StartupContext`](startup_context.py) 的 facets 跨到 owner；各 facet 的 docstring 說明哪些命令只能從 worker 等待。`StartupService` 的 `startup` lease 排除另一 startup、experiment Run 和 workflow，不排除腳本自己的 SoC／device 命令。進度與終局更新狀態列及 Run 控制。未處理的例外報腳本路徑與行號，保留已完成工作。腳本的 device 失敗留診斷於 operation 終局和 log，不另彈單項錯誤；手動操作仍通知。預設腳本另外嘗試記住裝置的名稱、類型與位址，以便從未連線列 Reconnect，不重用舊操作 handle。
 
 框架只用 `measure_layout_v1.json` 保存視窗尺寸和左欄寬度。[預設 startup 腳本](default_startup.py)以 `measure-session.json` 依序嘗試 SoC、devices、entry／point、tabs。Entry 開啟失敗或已存的具名 point 無法選取便略過 tabs，不回退至 Global，也不在日後選來源時補開。Point 為 `None` 時，成功開 entry 即可用 Global。裝置失敗時能保留的就記成未連線列。工具列的 Retry skipped tabs 只用於 catalog reload，不重試這些 startup tabs。腳本用 `TabInput` 傳回 `FormInput.to_json()` 的原稿；來源和結果不在其中。還原的丟棄路徑記 log；格式壞掉或 adapter 未知時不發布 tab。Aliases 由工作文件管理；腳本的 `apply_aliases` 入口見 [`StartupContext`](startup_context.py)。
 
@@ -68,7 +68,7 @@ Behavior 組裝 State、Controller、MainWindow、caretaker 與 RemoteControlAda
 
 [`WorkflowTab`](services/workflow_tab.py) 固定表單來源。Start 如何選共用草稿或 fresh defaults，見 [Workflow namespace 的 batch 契約](remote/README.md#workflow-namespace)。Running 或 waiting 可 Apply Tunables，送完整 model 及新 revision，下一次 `tun.current` 讀得到，不改已固定的 operation cfg。Stopping 不再接受編輯或提交。表單用快取的裝置資訊，不查 driver；作者的 [`Scope.get_device_cfg`](../../../experiment/workflows/README.md#operation-與控制) 才走 [`SessionDevices.get_device_cfg`](services/workflow_devices.py) 即時讀取。Workflow 終局目前不排單次 experiment Run 的背景裝置讀回。
 
-一個 worker 從 Start 跑到終局，Ask 不交還 lease。Stop 使等待中的作者收到 `ScriptCancelled`，不是空答案。真實的 control I/O 失敗保留原錯，清理後交付。Python 答案 model 或欄位有誤時拋 `TypeError` 或 `ValidationError`，不終止 run。問題比對和合作取消見 [ADR-0095〈Async 協作與控制命令〉](../../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)，狀態和 request ID 格式見 [Workflow namespace](remote/README.md#workflow-namespace)，本機 Stop 與問答畫面見 [Qt Workflow tabs](ui/README.md#workflow-tabs)。
+一個 worker 從 Start 跑到終局，Ask 不交還 lease。Stop 使等待中的作者收到 `ScriptCancelled`，不是空答案。真實的 control I/O 失敗保留原錯，清理後交付。Python 答案 model 或欄位有誤時拋 `TypeError` 或 `ValidationError`，不終止 run。問題比對和合作取消見 [ADR-0095〈Async 協作與控制命令〉](../../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)，狀態欄位和 request ID 的比對方式見 [Workflow namespace](remote/README.md#workflow-namespace)，本機 Stop 與問答畫面見 [Qt Workflow tabs](ui/README.md#workflow-tabs)。
 
 宿主為每次 `Scope.call` 建同 host 的 Plots，回傳或拋錯前收尾。`WorkflowPlots.figures()` 把 operation 的圖投影為 `operation/<name>`，workflow 本身不得註冊此類名稱。新嘗試替換整組 operation 圖，終局保留最後一組；重新 Start 或關 tab 才釋放兩組呈現資源，不銷毀已保留的 Figure。
 
@@ -76,7 +76,7 @@ Behavior 組裝 State、Controller、MainWindow、caretaker 與 RemoteControlAda
 
 `Session.cfg` 持有 [`TabFormResource`](services/tab_form.py)，與其 `FormState` 一起保留固定來源。Open、Refresh 與 Defaults 從當下已裝入的工作文件和快取裝置資訊 capture，不輪詢 driver。準備失敗時保留原 Form。Refresh 如何保留輸入、Defaults 如何重建、alias 覆寫的範圍見 [ADR-0065〈固定來源與 Form library key〉](../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)。Logical 草稿命令交 `TabFormResource`；readonly 讀固定 capture，不建立可寫草稿。批次拒絕與路徑接縫見 [Measure RPC〈草稿讀寫〉](remote/README.md#草稿讀寫)。
 
-只有 `open_tab_from_file` 隔離 `make_form` 失敗，讓歷史檔可在沒有 Form 的 tab 開啟；template binding 或 defaults 失敗仍阻擋發布。無 Form 時顯示 factory 原因。Defaults 可安裝新 Form；若準備又失敗，更新顯示原因並拋回原錯，不留下半成品。Native cfg 不填 Form。檔案來源、參數快照與 pane 提交見 [Run、Load 與 pane 提交](services/README.md#runload-與-pane-提交)。
+只有 `open_tab_from_file` 隔離 `make_form` 失敗，讓歷史檔可在沒有 Form 的 tab 開啟；template binding 或 defaults 失敗仍阻擋發布。無 Form 時顯示 factory 原因。Defaults 可安裝新 Form；若準備又失敗，更新顯示原因並拋回原錯，不留下半成品。Native cfg 不填 Form。歷史 Form factory 的裁定見 [ADR-0073〈捕捉來源與使用時驗證〉](../../../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)；檔案來源、參數快照與 pane 提交見 [Run、Load 與 pane 提交](services/README.md#runload-與-pane-提交)。
 
 Run 後的裝置讀回與本次採集證據分開，見 [Run 證據](services/README.md#run-證據)。在 Global 或 point 操作時，Run／Load 的歷史來源與 Writeback 的當前目的地不互換；[Writeback〈Apply〉](writeback/README.md#apply)說明如何選目的地。Predictor 是獨立查詢，不隨 Analyze 或 Post 傳入。
 

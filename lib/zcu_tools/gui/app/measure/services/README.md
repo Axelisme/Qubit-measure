@@ -41,11 +41,11 @@ Run 通過 admission、啟動前的 gate 檢查後先清理舊 pane；這和失�
 
 ## Run 證據
 
-`RunService` 在排 worker 前固定 admission 的 `DocumentSetCapture`。Worker 取得 lease 後、呼叫 adapter 前讀所有已連線 driver 的設定各一次。讀取失敗不執行 adapter，也不用 cache 補；無連線裝置時是 `{}`。有 native metadata 時，這份證據隨 `RunMetadata` 的 JSON 附到 `record.metadata`。結果 pane 保留同一參數快照，稍後選別的 point 不改分析來源。
+`RunService` 在排 worker 前固定 admission 的 `DocumentSetCapture`。Worker 取得 lease 後、呼叫 adapter 前讀所有已連線 driver 的設定各一次。讀取失敗不執行 adapter，也不用 cache 補；無連線裝置時是 `{}`。有 snapshot 與 experiment tag 才由 `RunService` 合成 `RunMetadata`，把裝置證據隨 JSON 附到 `record.metadata`；否則不替換 adapter 回傳的 metadata。結果 pane 保留同一參數快照，稍後選別的 point 不改分析來源。
 
 Run 用自己的 `stop_requested` 記下 GUI Stop 和被接受的 scope cancel，不讀 `StopSignal` 的完成或錯誤事實。Core 回傳後才讀旗標並固定存檔的 `completion`，當時已收到請求才記為 `stopped`。這不判定資料是否完整，也不表示 runtime 的 `stop_condition` 命中。晚到且被接受的 Stop 只更新旗標，不回改 completion。新 Run 或非採集結果替換重設旗標；wire 查法見 [Run scope control](../remote/README.md#run-scope-control)。
 
-發布後才寫 `acquired`。圖表收尾錯誤清空預覽，路徑規劃錯誤留下未預排輸出的結果；兩者都不阻止結果發布後嘗試追加。沒有保存位置的 storage 或缺 native metadata 必填鍵便略過。通過上述檢查才走追加；`finished_at` 缺值會使這次收尾失敗，不是略過條件。追加失敗記 log，不補寫。
+發布後才寫 `acquired`。圖表收尾錯誤清空預覽，路徑規劃錯誤留下未預排輸出的結果；兩者都不阻止結果發布後嘗試追加。沒有保存位置的 storage，或回傳文件缺 [`RunMetadata`](../../../../experiment/metadata.py) 的任一必填鍵，就略過。這裡只檢查 key，與 metadata 由誰合成無關。通過門檻後讀取追加需要的欄位；有 `finished_at` 鍵但值為 null 是收尾失敗，不是略過。追加失敗記 log，不補寫。
 
 收尾出錯但資料發布時，Run 終局為 `failed`，GUI、RPC 等待及 recipe 都收到同一句首因與資料已保留、須 Save 的提示；各錯誤仍分別記 log。Core 拋錯或無法發布時沒有新結果、不寫此次 `acquired`，原錯不附資料已保留的提示。為何發布資料後仍可判失敗，見 [ADR-0066〈取消與互動〉](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)。
 
