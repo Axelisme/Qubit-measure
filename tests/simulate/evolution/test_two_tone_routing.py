@@ -1,5 +1,6 @@
 """Constant two-tone cost routing at the Engine/Kernel boundary."""
 
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import replace
 from threading import Event
@@ -8,17 +9,21 @@ import numpy as np
 import pytest
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
+    CaptureBuffer,
     Engine,
     EnvelopeSpec,
     ModelSource,
     NoValidKernel,
+    TimelineBatch,
+    read_capture_metadata,
 )
 from zcu_tools.simulate.evolution.kernel import GuardResult, KernelContext
 from zcu_tools.simulate.evolution.kernels._floquet_plan import (
     FloquetAdmission,
     FloquetPlan,
 )
-from zcu_tools.simulate.evolution.kernels.dop853 import DOP853Plan
+from zcu_tools.simulate.evolution.kernels.dop853 import DOP853Kernel, DOP853Plan
+from zcu_tools.simulate.evolution.kernels.floquet import FloquetKernel
 
 from ._engine import RecordingKernel, batch, run, source, track
 from .contract.kernel_suite import synthetic_model
@@ -60,6 +65,113 @@ def route(batches, *, workers=1, chunks=1, reject=None):
         Engine(workers, chunks_per_worker=chunks, kernels=kernels), src, batches
     )
     return result, attempts
+
+
+@pytest.fixture
+def cold_two_tone() -> Iterator[tuple[ModelSource, TimelineBatch, Engine]]:
+    """Provide a weak-probe pair that benefits from sharing a cold frame."""
+    model = synthetic_model(8)
+    model = replace(
+        model,
+        rates_per_ns=np.zeros_like(model.rates_per_ns),
+        dephasing_per_ns=np.zeros_like(model.dephasing_per_ns),
+    )
+    initial = np.diag([1.0] + [0.0] * 7).astype(np.complex128)
+    timeline = two_tone_batch(370, 0.001, 0)
+    stark, probe = timeline.tracks
+    timeline = replace(
+        timeline, tracks=(stark, replace(probe, amplitude=np.array([1e-8])))
+    )
+    with (
+        closing(ModelSource(initial, lambda level: model)) as src,
+        closing(
+            Engine(1, kernels=(DOP853Kernel(), FloquetKernel()), backend="cpu")
+        ) as engine,
+    ):
+        yield src, timeline, engine
+
+
+@pytest.mark.parametrize("pin", ["dop853", "floquet"])
+def test_cold_floquet_offer_counts_only_pins_that_can_share_preparation(
+    cold_two_tone: tuple[ModelSource, TimelineBatch, Engine],
+    pin: str,
+    record_property: Callable[[str, object], None],
+) -> None:
+    src, automatic, engine = cold_two_tone
+    stark, probe = automatic.tracks
+    pinned = replace(
+        automatic,
+        points=np.array([1]),
+        tracks=(stark, replace(probe, frequency_ghz=np.array([0.437]))),
+    )
+    capture = CaptureBuffer()
+    result = routing.evolve(
+        engine,
+        src,
+        (automatic, pinned),
+        telemetry=True,
+        capture=capture,
+        routes={routing.RowKey(1, 1, 0): routing.Use(pin)},
+    )
+    (auto, pinned_record) = map(read_capture_metadata, capture.records)
+    (auto_family,) = [row["family"] for row in auto["routes"] if row["family"]]
+    (pinned_family,) = [
+        row["family"] for row in pinned_record["routes"] if row["family"]
+    ]
+    floquet = result.paths.routing.get("floquet")
+    builds = 0 if floquet is None else floquet.prepare_builds
+    record_property("routes", repr((auto_family, pinned_family)))
+    record_property("floquet_frame_builds", builds)
+    assert (auto_family, pinned_family, builds) == (pin, pin, int(pin == "floquet"))
+
+
+@pytest.mark.parametrize("independent", [False, True])
+def test_cold_floquet_offer_shares_preparation_between_prefix_and_main(
+    cold_two_tone: tuple[ModelSource, TimelineBatch, Engine],
+    independent: bool,
+    record_property: Callable[[str, object], None],
+) -> None:
+    src, same_frame, engine = cold_two_tone
+    # Two points adopt the same prefix. Only one executes it. A separate
+    # one-segment point with the same frame key does not adopt that prefix.
+    stop = float(same_frame.end_ns[0])
+    suffix = track(1, EnvelopeSpec("constant"), start=stop, duration=2)
+    first = replace(
+        same_frame,
+        points=np.array([1]),
+        end_ns=np.array([stop + 2]),
+        tracks=(*same_frame.tracks, suffix),
+    )
+    second = replace(first, points=np.array([2]))
+    batches = (same_frame, first, second) if independent else (first, second)
+    capture = CaptureBuffer()
+    result = routing.evolve(
+        engine,
+        src,
+        batches,
+        telemetry=True,
+        capture=capture,
+        routes={
+            routing.RowKey(len(batches) - 2, 1, 1): routing.Use("dop853"),
+            routing.RowKey(len(batches) - 1, 2, 1): routing.Use("dop853"),
+        },
+    )
+    prefix = read_capture_metadata(capture.records[-2])
+    (group,) = prefix["prefix_runs"]
+    assert {row["point"] for row in group["adopters"]} == {1, 2}
+    routes = [
+        (row["point"], row["family"])
+        for record in capture.records
+        for row in read_capture_metadata(record)["routes"]
+        if row["start_ns"] == 0 and row["family"]
+    ]
+    floquet = result.paths.routing.get("floquet")
+    builds = 0 if floquet is None else floquet.prepare_builds
+    record_property("routes", repr(routes))
+    record_property("floquet_frame_builds", builds)
+    assert (routes, builds) == (
+        ([(0, "floquet"), (1, "floquet")], 1) if independent else ([(1, "dop853")], 0)
+    )
 
 
 def multitone_batch(shaped, *, count=1):
