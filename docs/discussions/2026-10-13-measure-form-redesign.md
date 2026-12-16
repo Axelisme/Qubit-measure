@@ -12,85 +12,36 @@ basis:
   - main@553ac802f（撰寫時）
 ---
 
-# Measure 表單重設計：從 builder 重抄到 core cfg 推導
+# Measure 表單改從 core cfg 推導
 
 ## 結論
 
-決策見 [measure-form ADR draft](../adr/0073-measure-form-derivation.md)，實作驗收後轉正式 ADR。本篇記推導過程與被否決的路。
+當時選擇從 core 的 Pydantic cfg 推導表單，不再由 adapter 用 builder 重抄形狀。欄位說明用 core 的 `Annotated[..., FieldMeta]`，各實驗在 `form.py` 用與 cfg 對齊的樹放初值和覆寫。Adapter 仍是黑箱，只有外部形狀和 core 不同才明寫轉換。[ADR-0073〈Adapter 是黑箱〉](../adr/0073-measure-form-derivation.md#adapter-是黑箱)記現行的轉接責任；當時提議以 `extras` 宣告外部格式和 core 的差異，並用具名 `lower` 明寫轉換；這兩項和生成器的 `fallback` 都已退役。現行分工見[〈Form 的形狀與初值〉](../adr/0073-measure-form-derivation.md#form-的形狀與初值)。
 
-- 表單形狀從 core 的 pydantic cfg 推導，adapter 不再用 builder 重述。
-- 欄位說明用 `Annotated[..., FieldMeta]` 放 core；起始值與偏差放每個實驗目錄的 `form.py`，是一棵對齊 cfg 的樹。
-- module 節點只有 `Slot` 與 `Template`，加 `fallback`；角色表退化成「新建 module」的範本目錄，以元件 alias 為參數。
-- `dev` 袋子換成 core 的具名裝置欄位，adapter 把 alias 解析成 direct 名稱當起始值。
-- 對外格式與 core 的差異用 `extras` 加具名 `lower` 方法明寫。
+## 為什麼不再改 builder
 
-## 問題
+原題是如何搬移 seeds。使用者指出 seed 和 builder 是同一件事的兩面，都可以帶實驗知識。真正的問題是看了實驗模組，還是不知道表單長什麼樣。替 builder 加 `describe()`、收斂 23 個直接呼叫 `.field` 的宣告，或把預設值資料化，都還是維護兩份形狀。
 
-討論從 lab-boundary 票 02 的三個歸屬接縫開始（seeds 怎麼拆、notebook flux_dep、singleshot 的擬合與畫圖）。使用者把第 1 題的前提改掉：seed 與 builder 是一體兩面，可以帶實驗認知；真正的困擾是「生成的辦法不直觀，從實驗模組看不出表單長什麼樣」。
+52 個有 `cfg_definition` 的 adapter 中，只有 5 個的外部形狀不同於 core，且都只在 `super()` 後翻譯一個欄位。Core 約十種欄位型別也都對得到既有的 spec 型別。提案因此反轉預設：形狀預設等於 core，偏差明寫。使用者確認黑箱不等於內外形狀必須不同。舊 builder、seeds 和 spec helpers 的測試有 1,285 行，會隨舊機制退役；使用者接受把原訂的合成測試縮成機械搬移。
 
-調查結果：
+欄位說明可放 adapter overlay 或 core。作者以整個實驗為維護單位，使用者偏向放 core；判準是 MCP 的 schema 描述是否用得到。當時選 `zcu_tools.cfg_model` 放 `FieldMeta`，讓 program 也能用。若 core 從 `experiment.cfg_editing` 引用它，會間接依賴 `gui.cfg`，違反 C15。
 
-| 事實 | 數字 |
-| --- | --- |
-| 有 `cfg_definition` 的 adapter | 52 |
-| 對外格式真的與 core 不同的 adapter | 5，全是 `super()` 後改一個欄位 |
-| 用本地 `_blank_*` 工廠重寫角色預設的 adapter | 23，共 20 個函式 |
-| `custom(...)` seed 中真的讀 context 的 | 0，全部回傳運算式字串 |
-| core cfg 的欄位型別種類 | 約十種，全部可對到既有 spec 型別 |
-| builder、seeds、spec_helpers 的測試 | 1285 行，隨機制一起退役 |
+## 初值要能覆寫巢狀欄位
 
-## 考慮過的選項與比較
+推導後，原來的角色表只需保留新建 module 的範本。為免 52 個 adapter 各傳一次目錄，改由組合根注入。範本以 qubit／resonator alias 為參數，預備多 qubit。通用 path 對應不好讀，改用 lab 的 `pulse()`、`ro()` 小工具建立對應，讓 trigger offset 的預設看得見。
 
-### 改善 builder（方向 A 到 C）
+提案比較了三種初值寫法：
 
-可預覽的 `describe()`、收斂 23 個 raw `.field` 宣告、預設值資料化。能做，但仍是兩份形狀宣告。使用者：「我覺得你的建議有機會，繼續推進」指向更進一步的推導。
+- 放進 core 的 `Annotated`：使用者擔心個別實驗還得覆寫 module 裡的欄位。
+- 角色縮成槽位或範本，去掉 init 模式：使用者認為最值得試。庫裡找不到槽位時，使用者要求不能只標 Invalid，於是加回 `fallback=Template(...)`。
+- 另寫資料檔：使用者認為適合已有多個檔案的實驗，但不值得加專用解析。保留為日後可換的語法。
 
-### 形狀從 core 推導（方向 D 的前提）
+最後採第二種的語意，初值用 Python 字面值寫成樹。使用者要求確認複雜預設、`dev` 預設與是否獨立放 `form.py`。Singleshot 的 confusion matrix 是分析時從參數讀的，不是表單預設；舊 `custom` seed 不讀 context，只回運算式字串，`Expr` 足以表達。三種既有裝置預設可由 `str`／`str | None` 加 `AliasName` 表達。使用者接受方案並要求記下 `form.py` 慣例。未入庫的原型用真實 `PROGRAM_SHAPES` 和 spec 型別推導 twotone/freq 與 onetone/flux_dep，和舊 builder 比對只剩三項已知差異。
 
-卡住的點是 adapter 的黑盒子理念。使用者：「adapter內對外是黑盒子……但現實是往往內部格式都與外部極其接近」。5 個覆寫全是同一棵樹加一個欄位的翻譯，所以把預設翻過來：預設等於 core，偏差明寫。
+## 裝置直接寫具名欄位
 
-### label 放哪
-
-core 的 `Annotated` 或 adapter 的 overlay。使用者：「我想放core會比較簡單，而維護實驗的作者都是已一整個實驗為單位」。判準定為「MCP 的 schema 描述用不用得到」。`FieldMeta` 不能放 `experiment.cfg_editing`，它間接 import `gui.cfg` 會違反 C15；放 `zcu_tools.cfg_model`，`program` 層也能用。
-
-### 裝置欄位
-
-使用者指出 `dev` 是舊設計：device snapshot 已獨立存 `/device`，儀器改為直接操作 driver。第一版提案讓 core 宣告角色、`RunContext` 以角色為 key；使用者否決：「core不該有屬於gui/mcp/notebook/...的認知，就是單純的實驗宣告，應該是adapter負責包裝」，並要求「GUI的flux_dev初始值也要以direct的格式」。改為 core 具名 `str` 欄位。
-
-### 角色表怎麼交給 Form（設計槓桿）
-
-使用者：「3可以詳細討論，這是設計槓桿」。三個可動的點：shape 在推導後多餘；表由組合根注入而非每個 adapter 傳；seeds 以 `{qubit}`、`{resonator}` 為參數以備多 qubit。`Pulse`、`Ro` 載體先改成通用 path 對應，使用者覺得「有點難讀」，改回 zcu_lab 的 `pulse()`、`ro()` 小工具產生對應，trig_offset 政策成為可見預設。
-
-### G、F、D 三個方向
-
-概念數到了十五個，而且仍用字串路徑指欄位。我提了三條不同的路：
-
-- G：起始值也上 core 的 `Annotated`。使用者：「G我擔心的是，實驗專屬的參數覆寫的需求，比如寫某個module的欄位」。
-- F：角色退化成槽位加範本，去掉 init 模式。使用者：「F目前看起來最有希望。可以試試」。
-- D：起始值是資料檔。使用者：「考慮到一個實驗是core.py+adapter.py+...，D有相當大的吸引力，但特製解析邏輯有點過度工程的味道」。
-
-覆寫需求成了篩選器，它偏好樹。最後定案是 F 的語意加樹狀 `form.py`，用 Python 字面值寫；D 留作日後換語法的選項。
-
-### 壓力測試
-
-使用者要求三項：複雜預設值（singleshot 的 confusion_matrix）、`dev` 預設值、是否獨立 form.py。結果：confusion_matrix 是分析時從參數讀的，不是表單預設值；所有 `custom` seed 都是運算式字串，`Expr` 涵蓋 100%；裝置三種既有樣式對應 `str`／`str | None` 加 `AliasName`。使用者：「採用，更新草稿，form.py慣例也記進去」。
-
-## 被否決的選項與理由
-
-- 每個 adapter 傳角色表：52 處重複參數，改由組合根注入。
-- 角色退化後「庫裡沒有就 Invalid」：使用者「我認為需要fallback」，加回 `fallback=Template(...)`。
-- lab-boundary 票 02 為 builder 寫合成測試：1285 行將隨機制刪除，縮成機械搬移。使用者：「採用建議」。
-- `dev` 搬家寫 migration：「目前沒有實驗在改版後使用，所以不需要處理遷移邏輯」。
-- 裝置改 run 參數：provenance 要另外記。
+Device snapshot 已另存 `/device`，儀器也改為直接操作 driver。使用者否決讓 core 宣告角色再作為 `RunContext` 的 key：core 只宣告實驗，不知道 GUI、MCP 或 Notebook 的包裝。當時選擇把 `dev` 袋子換成具名欄位，由 adapter 解析 alias，連 GUI 的 `flux_dev` 初值也填 direct 名稱。改成額外 run 參數會另需 provenance。使用者不要遷移舊 `dev`，理由是改版後還沒有實驗在用。舊宣告背景見 [ADR-0012〈Context-free measure definition〉](../adr/retired/0012-cfgbuilder-value-layer-fluent-assembly.md)。
 
 ## 留下的問題
 
-- `list[...]` 型別的推導規則，連同 mux 欄位的多 qubit 顯示方式。
-- `Slot(copy=True)` 是複製 library 模組再套 `set`，與今天從角色 seeds 建 blank 不同；遷移時逐實驗確認。
-- 範本目錄接進現有 `TemplateCatalog`，以及 `Slot` 掛 library 槽位的實作，原型未碰。
-
-## 依據
-
-- 原型（一次性工作檔，未入庫）：用真實的 `PROGRAM_SHAPES` 與 spec 型別推導 twotone/freq 與 onetone/flux_dep，diff 舊 builder 只剩已知三項。
-- 現況程式：`zcu_lab/v2/support/measure/`（schema_builder、seeds、defaults/role_table）、`lib/zcu_tools/experiment/cfg_editing/catalog.py`、`lib/zcu_tools/gui/app/measure/adapter/analyze_params.py`（`Annotated` 推導的先例）。
-- 相關 ADR：[0012](../adr/retired/0012-cfgbuilder-value-layer-fluent-assembly.md)、[0009](../adr/retired/0009-spec-value-fluent-and-literal-lock.md)、[0065](../adr/0065-cfg-editing.md)。
+當時還要定 `list[...]` 的推導與 mux 多 qubit 的顯示。遷移也要逐實驗確認 `Slot(copy=True)` 複製庫中 module 後再套 `set` 是否合適，因為舊角色 seed 是新建 blank。原型沒有接上 `TemplateCatalog` 或 library 槽位。

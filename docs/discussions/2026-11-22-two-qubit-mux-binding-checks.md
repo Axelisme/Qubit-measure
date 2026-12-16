@@ -11,32 +11,20 @@ basis:
     review_candidate: 869a4b20c4ec942e3a207a2fdfd0f92c8183b177
 ---
 
-# Two-qubit mux 綁定與編輯後的檢查
+# Two-qubit 在開表與轉 cfg 時各驗一次 mux
 
 ## 結論
 
-2026-11-22，designer 代裁保留兩次檢查，使用者未覆核。Open／Reset 用固定 capture 驗有序元件對應及已綁定的 readout；表單正常 lowering 後再以同次 capture 驗實際輸出的完整 tone 數。後者不符時在 `readout` 回 `FormErrors`，不交付 cfg。決策見 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#只驗實驗所需的能力)。
+設計者 2026-11-22 代裁，使用者 11-23 覆核：Open／Reset 驗固定 capture 裡的有序元件連結和已綁 readout；Form 轉成 cfg 後，用同一份 capture 比對實際 readout 的完整 tone 數。不合就在 `readout` 回 `FormErrors`，不交付 cfg。[ADR-0069〈只驗實驗所需的能力〉](../adr/0069-experiment-core-and-frontends.md#只驗實驗所需的能力)記現行分工。
 
-## 問題
+## 兩次檢查各擋什麼
 
-原候選只驗兩顆 qubit 都在 group 及已綁 readout 等長。只交換 `resonators` 的順序，仍可開表，分類位置卻可能錯。另一例是三成員 group 選前兩個位置。操作者把完整三 tone readout 改成有效的二 tone ref 或 inline，兩個 index 仍合法，core 不知道還有第三個成員。
+候選只驗兩顆 qubit 在 group 且已綁 readout 等長，交換 `resonators` 順序也能開表。第一次沿用 [mux group 的有序拓撲](../adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)，逐項比 `qubits[i].resonator` 和 `resonators[i]`、驗元件大類，不限制物理子種類，也不改 onetone 無 qubit 的 bring-up。
 
-## 考慮過的選項與比較
+第二次才知道最終 ref 或 inline 是什麼。三成員 group 只選 0／1 時，操作者可以換成有效的二 tone readout，兩個 index 仍然合法，core 看不到第三個成員。家族在公開 Form 轉換入口先保留原 lowering 的錯誤，成功才核對完整數量。Refresh 重建 capture 和隱藏位置，用新來源檢查保留下來的草稿。
 
-在兩個擁有資訊的時點處理。Open／Reset 沿用 [ADR-0072 的有序 mux owner](../adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)，逐項比較 `qubits[i].resonator` 與 `resonators[i]`。它檢查元件大類，不恢復舊 FTF 物理子種類限制，也不改 onetone 無 qubits 的 bring-up。Lowering 後才知道實際 ref 或 inline 的 readout；由家族 Form 在公開轉換入口核對，保留一般 lowering 錯誤與可編輯草稿。這遵循 [ADR-0065](../adr/0065-cfg-editing.md) 與 [ADR-0073](../adr/0073-measure-form-derivation.md) 的分工，不需要通用 validator。
+## 為什麼不改 core、路由或編輯器
 
-只在 adapter.run 檢查能先於 acquisition 拒絕，但現有 RunContext 不帶 Form capture，recipe readiness 也不能提早得知。逐 tone 核對 ADC 路由能找到部分通道交換，卻不能證明該 tone 的元件與校準身分。若要可靠區分同長來源，需要讓 library 與 inline 輸入有明確的 tone owner，會改現有資產與編輯契約。
+只在 `adapter.run` 驗仍在 acquisition 前，但 RunContext 當時沒有 Form capture，recipe readiness 也不會提前拒絕。鎖 slot 或 selector 會拿掉手填和換源。比對 ADC 可抓某些路由交換，不能證明 tone 對應的元件和校準；顯式 tone owner 則要改資產和編輯契約。等長不代表順序正確，仍由操作員確認。這次不用通用校驗 hook，也不改 Qt 錯誤呈現；Qt 當時能擋 Run，但不能保證把 lowering 錯都畫在欄位旁。
 
-## 被否決的選項與理由
-
-- 維持候選或只補 Open：不會擋掉三 tone 變二 tone 的有效草稿。
-- 鎖定 selector 或 readout slot：拿掉既有手填與換源，沒有解決物理身分的問題。
-- 新增共用校驗 hook、Qt 錯誤呈現或資產身分：各有獨立用途，不是這次拒絕錯誤 cfg 的必要條件。
-
-## 留下的問題
-
-等長不代表順序正確，操作員仍須確認。Refresh 以新 capture 重建隱藏位置與檢查，保留既有草稿。Qt 當時能擋 Run，但不能承諾在欄位上顯示所有只在 lowering 才出現的錯誤。這個缺口與本次檢查分開。
-
-## 依據
-
-原始調查與離線 probe 未入庫。調查分別查 [有序 owner](../../zcu_lab/v2/support/measure/README.md#mux-綁定驗證) 和 [家族 Form](../../zcu_lab/v2/support/measure/paired_qubits.py)。後續以真 joint_readout 的 Form／Resource 查核兩 tone 範本、有明示來源的三成員合成變體及 ref／inline 的拒絕與恢復。未開 GUI、啟動實驗或讀取硬體。
+未入庫的離線驗收用真 joint_readout 的 Form／Resource，查兩 tone 範本、標成合成輸入的三成員變體，以及換成較短 ref／inline 時的拒絕與恢復。未開畫面、啟動實驗或讀硬體。[Lab 的 mux 綁定驗證](../../zcu_lab/v2/support/measure/README.md#mux-綁定驗證)有目前的接線與錯誤邊界。

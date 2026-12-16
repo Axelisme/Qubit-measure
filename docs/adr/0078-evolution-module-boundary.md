@@ -80,11 +80,7 @@ Engine 在規劃批次、WorkPlan 與播放的合作式檢查點讀呼叫端的�
 
 - 讀出的[投影](0094-simulation-readout.md#projective-chain)、[Program 的 raw 介面與 ADC plan 壽命](0094-simulation-readout.md#integrated-raw)、[ADC 裝置時間配對](0094-simulation-readout.md#adc-plan)由 ADR-0094 定義。
 
-<a id="模擬器速度目標"></a>
-
 - 開發驗證見 ADR-0096：[凍結輸入](0096-simulation-validation.md#凍結數值輸入與參考解交接)、[分層量測](0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)、[場景庫](0096-simulation-validation.md#場景庫)、[速度](0096-simulation-validation.md#模擬器速度目標)、[精度](0096-simulation-validation.md#歷史控制與精度驗收)及 [family 去留](0096-simulation-validation.md#family-去留合格只比耗時)。
-
-<a id="模擬器不替使用者擋實驗參數"></a>
 
 - 合法參數、頻率與支援範圍見 [ADR-0086〈支援格與模擬器邊界〉](0086-simulator-charter.md#支援格與模擬器邊界)；以新證據變更准入見 [ADR-0086〈變更流程與先例〉](0086-simulator-charter.md#變更流程與先例)。
 
