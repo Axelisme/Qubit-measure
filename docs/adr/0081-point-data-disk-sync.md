@@ -19,7 +19,7 @@ date: 2026-10-23
 
 ## 磁碟是真相，記憶體是帶 revision 的快取
 
-**規則。** Writer 先驗證並原子提交單檔，再更新 cache 和 revision、發布結果；不能先安裝後補寫。一次使用者動作對每份文件提交一次，不提供跨檔交易、fsync 或掉電保證。Notebook 可在文件 handle 暫存變更，明確 `save()` 或正常離開 edit 區塊才提交；量測存檔看已提交快照。外部編輯器仍可直接改檔，磁碟候選和已安裝快取可能暫時不同。操作見 [entry 的 Notebook 文件組](../../lib/zcu_tools/resources/entry/README.md#notebook-文件組)及 [session 的 Inspect 編輯入口](../../lib/zcu_tools/gui/session/README.md#inspect-的編輯與範本)。[ADR-0089〈共用 Inspect 與來源〉](0089-inspect-document-commit.md#共用-inspect-與來源)定義 Inspect 與文件 owner 的分工。
+**規則。** Writer 先驗證並原子提交單檔，再更新 cache 和 revision、發布結果；不能先安裝後補寫。一次使用者動作對每份文件提交一次，不提供跨檔交易、fsync 或掉電保證。同一次接受 Analysis 與 Post-Analysis 的例外見 [ADR-0008〈Writeback proposal 與提交〉](0008-cfg-editor-session.md#writeback-proposal-與提交)。Notebook 可在文件 handle 暫存變更，明確 `save()` 或正常離開 edit 區塊才提交；量測存檔看已提交快照。外部編輯器仍可直接改檔，磁碟候選和已安裝快取可能暫時不同。操作見 [entry 的 Notebook 文件組](../../lib/zcu_tools/resources/entry/README.md#notebook-文件組)及 [session 的 Inspect 編輯入口](../../lib/zcu_tools/gui/session/README.md#inspect-的編輯與範本)。[ADR-0089〈共用 Inspect 與來源〉](0089-inspect-document-commit.md#共用-inspect-與來源)定義 Inspect 與文件 owner 的分工。
 
 **依據。** 使用者 2026-10-23 認為讓 agent 直接改檔的同步方案可行，並同意[單檔批次提交](../discussions/2026-10-23-store-read-efficiency.md#結論)，2026-10-29 確認 global 和 point 都 write-through。記憶體先寫會讓外部讀到舊值，下次保存也可能蓋過外部編輯。使用者 2026-12-11 裁定 Notebook 可先完成多次賦值，不必逐次發布。
 

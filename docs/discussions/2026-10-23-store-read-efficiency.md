@@ -20,7 +20,7 @@ basis:
 
 使用者問「怎麼在架構上或慣例上根本解決這種效率問題」，於 2026-10-23 對 store 層改善、寫入與測試慣例、延遲 warning 及本篇討論快照回覆「認同」。當時決定保留已裁定的 writeback 分組提交方案，再減少 store 層對已讀內容的重複 parse 與驗證，不把 I/O 搬離 owner thread。分組提交後來由 base 02 實作，收集至 `fbd681a42dfa1f8e8d7bde31156841445cd50718`。
 
-現行的單檔提交規則見 [ADR-0081](../adr/0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。一次使用者動作對每份文件提交一筆交易，owner API 接受該文件的一組變更，單項是長度 1 的批次。這不提供跨文件 rollback，也不改既有成功前綴與錯誤契約。
+現行的單檔提交規則見 [ADR-0081](../adr/0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。一次使用者動作對每份文件提交一筆交易，owner API 接受該文件的一組變更，單項是長度 1 的批次。這不提供跨文件 rollback，也不改既有成功前綴與錯誤契約。使用者 2026-12-15 只放寬其中一部分：同一次接受 Analysis 與 Post-Analysis 時，不再限制整個動作對每份文件只提交一筆。現行提交單位與理由見 [ADR-0008〈Writeback proposal 與提交〉](../adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 
 效率回歸由 [tests/README](../../tests/README.md#測試成本) 的工作量測試保護。現場延遲另由 [共用 remote dispatcher](../../lib/zcu_tools/gui/remote/control_service.py) 記錄。Owner handler 執行超過 500 ms 時，不論成功或拋錯，都向 GUI log 記一行含 method 與毫秒耗時的 warning。計時只含 handler 呼叫，不含 owner 排隊、權限檢查與回覆處理；off-main handler 不在此 warning 範圍內，既有 10 s request timeout 不變。
 

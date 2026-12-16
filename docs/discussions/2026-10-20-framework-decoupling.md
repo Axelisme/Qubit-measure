@@ -61,4 +61,6 @@ Measure 和 Workflows 已採 `ResultEntry`；共用 session 的 `chip_name`、`q
 
 三份調查未入庫。Frontmatter 分別列出 alias、template 和 lab helper 去具體化、point 的獨立 alias 表與明填綁定、entry predictor，以及從共用 session 移除 chip／qubit 政策的 commits。跨 package 放置見 [ADR-0072〈模組定位〉](../adr/0072-module-boundaries.md#模組定位)。
 
+後記：原文把儀器 helper 的使用範圍限為 `zcu_lab/v2/jpa/auto_optimize`，但搬移前的程式顯示 `zcu_lab` 還有其他實驗使用，lib 沒有呼叫端，因此移到 lab 的理由不變。
+
 後來 startup 的初始化入口改為 `ctx.context.apply_aliases(aliases)`，接收有序 mapping；各範圍仍各存自己的 alias 檔。現行 [ContextService API](../../lib/zcu_tools/gui/session/README.md#contextserviceapply_aliases)說明寫 point 時怎麼指定目的地；[ADR-0064〈保存與關閉〉](../adr/0064-process-startup.md#保存與關閉)記保存責任。

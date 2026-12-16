@@ -10,9 +10,13 @@ status: accepted
 
 **依據。** 使用者 2026-10-24 裁定實驗基底只留宣告，存讀交給外部函式；使用者 2026-10-31 裁定前端以黑箱呼叫 core。前端不必知道各實驗用了哪個 Schedule、buffer 或 Result 格式，實驗也不用照某個前端的呼叫習慣設計。改寫成函式或改用宣告式 definition 都不能代替這個責任分界。
 
-**規則。** Core 正常返回的 Result 交給前端，發布與終局是前端的責任。Core 拋出的錯誤不轉成另一筆 RunRecord，也不取代上一筆成功 record。是否攔截錯誤、用什麼 buffer、如何組成部分結果，由作者在 core 內決定。停止訊號請作者盡快結束並返回，不告訴前端結果缺了什麼。GUI 的單次 Run 不因 Stop 來自哪個 scope 而改寫終局；發布及必需的後續步驟由 [ADR-0066〈取消與互動〉的 Run 終局](0066-operation-lifecycle.md#取消與互動)規定。
+**規則。** Core 正常返回的 Result 交給前端，發布與終局是前端的責任。Core 拋出錯誤時，前端不發布新 RunRecord。是否攔截錯誤、用什麼 buffer、如何組成部分結果，由作者在 core 內決定。停止訊號請作者盡快結束並返回，不告訴前端結果缺了什麼。GUI 的單次 Run 不因 Stop 來自哪個 scope 而改寫終局；發布及必需的後續步驟由 [ADR-0066〈取消與互動〉的 Run 終局](0066-operation-lifecycle.md#取消與互動)規定。
 
 **依據。** 使用者 2026-10-31 裁定 core 是黑箱；使用者 2026-11-01 裁定 Stop 不把 GUI 的正常回傳改成取消。Workflow 如何組合一次 operation 的能力及轉接 core 介面，見 [ADR-0062](0062-experiment-workflow.md#問題與決策)〈問題與決策〉。Scope 的停止出口見 [ADR-0095](0095-workflow-recipe-cooperation.md#顯式-scope-與取消出口)〈顯式 Scope 與取消出口〉。
+
+**規則。** GUI 接納 Run 時清掉該 tab 的上一筆結果，避免把舊圖誤認為失敗的這次 Run 的結果。Notebook 保留上一筆，直到新成果成功提交。
+
+**依據。** 使用者 2026-12-15 裁定這兩種展示行為，因為簡單的行為較好維護，也較容易預測。
 
 執行端在 Run 邊界固定具名 driver 綁定並建立新的 context、繪圖能力和停止作用域。Core 只借用 driver，不接管連線或 registry，也不往 cfg 或 record 放硬體 handle。所需能力由作者檢查，見 [ADR-0062〈Capability 與 driver limits〉](0062-experiment-workflow.md#capability-與-driver-limits)。單次取數的 buffer 和 cache 歸當次 Run。Load、Analyze 和 Save 不要求連線。Schedule 和 Program acquire 如何傳遞 Stop、處理重試和在取數內早停，見 [experiment runtime〈Stop 與 Retry〉](../../lib/zcu_tools/experiment/v2/runtime/README.md#stop-與-retry)，不由 `TimelineBuilder` 接停止訊號。
 
@@ -58,11 +62,9 @@ status: accepted
 
 ## 顯式 cfg 與裝置環境
 
-**規則。** Notebook 使用 `CfgEnv(ml, device_manager)` 借用固定 library snapshot 與 caller 的 DeviceManager。顯式呼叫 `make_cfg(raw_cfg, CfgModel, env, overrides=...)` 以該 library 的 validation context 組裝 typed cfg，不讀取或設定 devices。參數值由 caller 在建立 raw cfg dict 時直接讀 point 或 roles，不交給 CfgEnv 解析 expression 或延遲求值。組裝失敗直接報錯，不 refresh 來源或退回舊 cfg。
+**規則。** Notebook 的呼叫端直接建立該實驗的 typed cfg，再傳給 `NotebookExperiment.run(cfg)`。參數與 Library 值由呼叫端明確選取。Run 不重新組裝 cfg、不重連、不補裝置。這樣 core 不必管理工作文件或查全域裝置。
 
-CfgEnv 與 RunContext 分工不同。前者可跨次組裝重用；後者只有單次執行能力，不讓核心取得 point、library 或 registry 管理權。Run 不重新組裝 cfg、不重連、不補裝置。需要新的參數或 library 資訊時，caller 明確讀取來源、重建 CfgEnv，再次呼叫 make_cfg。
-
-**依據。** 分開組裝與執行，core 才不需要管理工作文件或查全域裝置。[Notebook 的共用實驗入口](../../lib/zcu_tools/notebook/README.md#共用實驗入口)說明 Run 的 typed cfg 與裝置接縫。Registry 身分與關閉責任見 [ADR-0076](0076-device-activity-and-readback.md#單名稱-registry)〈單名稱 registry〉；模擬組裝與暖機移見 [ADR-0097](0097-simulation-environment.md#顯式-cfg-與裝置環境)〈顯式 cfg 與裝置環境〉。
+**依據。** 使用者 2026-12-15 裁定，未找到既有使用者裁定時，以現行程式校正文檔。[Notebook 的共用實驗入口](../../lib/zcu_tools/notebook/README.md#共用實驗入口)說明 Run 的 typed cfg 與裝置接縫。Registry 身分與關閉責任見 [ADR-0076](0076-device-activity-and-readback.md#單名稱-registry)〈單名稱 registry〉；模擬組裝與暖機移見 [ADR-0097](0097-simulation-environment.md#顯式-cfg-與裝置環境)〈顯式 cfg 與裝置環境〉。
 
 ## 相關規則
 

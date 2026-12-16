@@ -8,7 +8,7 @@ status: accepted
 
 **規則。** `readout/pulse` 直接擁有 generator、ADC 和 waveform 的配置，不把 Pulse 或 DirectReadout 當子模組。兩端共用一個高階頻率，不提供純 ADC 模組、Direct 範本或獨立的 ADC 頻率；Readout 可以引用 waveform，不引用 Pulse；Reset 的 Pulse 引用不變。
 
-**依據。** 使用者 2026-10-15 裁定。讓 generator 與 ADC 在同一個 module 設定，免除重複的頻率與通道配置，Pulse 與 Mux readout 也用同一種所有權。模型欄位、單位和引用見 [cfg_model 的 Readout 模型](../../lib/zcu_tools/cfg_model/README.md)，巢狀 ramp 引用見 [`FlatTopWaveformSpec`](../../lib/zcu_tools/cfg_model/waveform.py)；可設定的參數名與拒絕條件見 [native readout module](../../lib/zcu_tools/program/v2/modules/readout.py)。
+**依據。** 使用者 2026-10-15 裁定。讓 generator 與 ADC 在同一個 module 設定，免除重複的頻率與通道配置，Pulse 與 Mux readout 也用同一種所有權。模型欄位、單位和引用見 [cfg_model 的 Readout 模型](../../lib/zcu_tools/cfg_model/README.md)，巢狀 ramp 引用見 [`FlatTopWaveformSpec`](../../lib/zcu_tools/cfg_model/waveform.py)；可更新欄位、單位與拒絕條件見 [Program modules README〈Constructor overrides〉](../../lib/zcu_tools/program/v2/modules/README.md#constructor-overrides)。
 
 ## Mux readout 保存有序 tones
 

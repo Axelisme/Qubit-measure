@@ -8,11 +8,13 @@ status: accepted
 
 **規則。** 呼叫端用可信 Python 組合模型、backend、binding、路由與裝置。Builder 回傳具名的 `zcu_tools.simulators.environment.SimulationEnvironment`，不接收 GUI controller。GUI 透過一般啟動介面裝上資源，不解析模型，也不按描述重建 backend。公開 `description` 不含模型真值。[ADR-0064〈Measure 啟動腳本〉](0064-process-startup.md#measure-啟動腳本)管理腳本選擇與信任邊界。環境入口不再加一層 DSL、registry、設定繼承、自動探索、熱載入或 sandbox：拓樸與模型要能組合不同實作，固定欄位不足以描述它們。
 
-Preset loader 擁有 YAML schema，載入模型、數值設定及裝置初值。裝置初值只在啟動套用；當次 Program 的 pulse、sweep 與量測要求由編譯結果提供，YAML 不覆寫。FTF 模型 YAML 可指定模型如何接通道，但不覆寫虛擬板卡的 clock、DDS、通道類型或記憶體能力。舊案要求用固定能力規格，只讓模型設定改通道數與接線；SoC 和 `soccfg` 直接回傳，不再包一個 board 物件。現行 FTF startup 另以 `zcu_tools.program.load_soccfg` 載入板卡 YAML，`zcu_tools.simulators.ftf.environment.ftf` 以該 `soccfg` 組成匹配的 SoC，不從接線推導板卡能力。[FTF 執行期如何按板卡 profile 配對讀出路由](../../lib/zcu_tools/simulators/ftf/environment/README.md#readout-and-sampling)與 [lab 樣板的通道配對](../../zcu_lab/simulation_envs/FTF/field-guide.md#generatoradc-與-entry-接線對照)分開維護；[FTF loader](../../lib/zcu_tools/simulators/ftf/config/README.md)列模型欄位、驗證及錯誤位置。一般 Python 檔入口的 [`load_environment` 契約](../../lib/zcu_tools/simulators/README.md#environment-ownership)與 FTF 直接呼叫工廠是兩種接線方式。
+Preset loader 擁有 YAML schema，載入模型、數值設定及裝置初值。裝置初值只在啟動套用；當次 Program 的 pulse、sweep 與量測要求由編譯結果提供，YAML 不覆寫。FTF 的 Python 呼叫端將與模型接線相容的 `soccfg` 傳入 `zcu_tools.simulators.ftf.environment.ftf`，工廠用同一設定組成匹配的 SoC。模型 YAML 指定模型如何接通道，不推導或覆寫板卡的 clock、DDS、通道類型或記憶體能力。板卡與模型分開設定，兩者的接線須相容。[FTF 執行期如何按板卡 profile 配對讀出路由](../../lib/zcu_tools/simulators/ftf/environment/README.md#readout-and-sampling)與 [lab 樣板的通道配對](../../zcu_lab/simulation_envs/FTF/field-guide.md#generatoradc-與-entry-接線對照)分開維護；[FTF loader](../../lib/zcu_tools/simulators/ftf/config/README.md)列模型欄位、驗證及錯誤位置。一般 Python 檔入口的 [`load_environment` 契約](../../lib/zcu_tools/simulators/README.md#environment-ownership)與 FTF 直接呼叫工廠是兩種接線方式。
 
 `zcu_lab/simulation_envs/` 放 lab startup 與調參入口。使用者與 agent 調參時直接改 YAML 工作副本，不用程式覆寫代替操作。測試可經啟動或工廠參數暫時覆寫本次設定，不改工作副本。納入 Git 的樣板不是找不到工作副本時的 fallback。[FTF 啟動檔案](../../zcu_lab/simulation_envs/FTF/README.md#模擬環境)說明缺檔處置；[效能診斷如何關閉補等](../../zcu_lab/simulation_envs/README.md#關閉補等與-telemetry)說明測試用覆寫。`zcu_lab/kickstart/` 只建立 entry、components 與 aliases，不組裝模擬資源。Startup 與 kickstart 各自維護 `entry-template.yaml`，不先抽成共用範本；[FTF 啟動步驟](../../zcu_lab/simulation_envs/FTF/README.md#建立-entry-與啟動)說明如何建立或重開工作 entry。
 
-**依據。** 使用者 2026-10-13、2026-10-14 裁定 Python 組裝、preset 用 YAML 調參，以及回傳已組好的資源以解耦 GUI，見[10-13 的未決事項與 10-14 接替](../discussions/2026-10-13-simulation-environment-ftf-preset.md#當時未決與-10-14-接替)。使用者 2026-10-16 採用固定能力規格，移除額外的 board 包裝。使用者 2026-10-21 裁定不過早共用範本；2026-10-26 裁定以工作副本調參，single、six 沿用 FTF 的方式。
+**依據。** 使用者 2026-10-13、2026-10-14 裁定 Python 組裝、preset 用 YAML 調參，以及回傳已組好的資源以解耦 GUI，見[10-13 的未決事項與 10-14 接替](../discussions/2026-10-13-simulation-environment-ftf-preset.md#當時未決與-10-14-接替)。使用者 2026-10-16 裁定 SoC 和 `soccfg` 不加一層 board 包裝，模型設定不覆寫板卡能力。使用者 2026-10-21 裁定不過早共用範本；2026-10-26 裁定以工作副本調參，single、six 沿用 FTF 的方式。
+
+**FTF 板卡入口的依據。** 使用者 2026-12-15 裁定，未找到既有使用者裁定時，以現行程式校正文檔。模型不能覆寫板卡能力，並不限定 Python 呼叫端只能使用固定的板卡設定。
 
 ## 獨立模擬的組裝與清理
 
@@ -26,9 +28,9 @@ GUI 成功接手 SoC 後持有其 release；成功 register 的 driver 移出環
 
 ## 顯式 cfg 與裝置環境
 
-**規則。** 一次執行使用明確選定的環境。GUI 從 startup、Notebook 從 caller 取得匹配的 SoC、`soccfg` 與裝置，不從實驗 cfg 推測環境或建立第二份板卡設定。模擬與實機共用 cfg 的入口；[ADR-0069〈顯式 cfg 與裝置環境〉](0069-experiment-core-and-frontends.md#顯式-cfg-與裝置環境)定義 `CfgEnv` 與 `make_cfg` 的分工，[ADR-0086〈支援格與模擬器邊界〉](0086-simulator-charter.md#支援格與模擬器邊界)管模擬參數不能從上層另開入口的限制。
+**規則。** 一次執行使用明確選定的環境。GUI 從 startup、Notebook 從 caller 取得匹配的 SoC、`soccfg` 與裝置，不從實驗 cfg 推測環境或建立第二份板卡設定。模擬與實機共用 cfg 的入口；[ADR-0069〈顯式 cfg 與裝置環境〉](0069-experiment-core-and-frontends.md#顯式-cfg-與裝置環境)說明 Notebook 呼叫端如何直接建立 typed cfg 並交給 Run，[ADR-0086〈支援格與模擬器邊界〉](0086-simulator-charter.md#支援格與模擬器邊界)管模擬參數不能從上層另開入口的限制。
 
-**依據。** 使用者 2026-10-14 裁定 builder 回傳環境，由呼叫端採用，不將模型組裝交給前端；見[早期環境方案的 10-14 接替](../discussions/2026-10-13-simulation-environment-ftf-preset.md#當時未決與-10-14-接替)。
+**依據。** 使用者 2026-10-14 裁定 builder 回傳環境，由呼叫端採用，不將模型組裝交給前端；見[早期環境方案的 10-14 接替](../discussions/2026-10-13-simulation-environment-ftf-preset.md#當時未決與-10-14-接替)。Notebook 的 cfg 入口以現行程式為準，依上述 2026-12-15 裁定校正。
 
 ## GUI simulation workers
 

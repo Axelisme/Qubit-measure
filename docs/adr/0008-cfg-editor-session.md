@@ -16,11 +16,11 @@ Adapter 提供 parameter、module、record 或 arb asset 提案。更新既有�
 
 Apply 使用歷史 Run／Load 來源求值，用命令當下作用中的文件組提交。Global 和 point 都可寫，不另要求選 point，也不自動建 point。Preview 不是寫入許可，不鎖定 Apply 的目的地；未開 entry 時仍可預覽，但非空 Apply 拒絕。缺歷史來源不阻擋不依賴來源的提案。詳見 [writeback README〈Apply〉](../../lib/zcu_tools/gui/app/measure/writeback/README.md#apply)的來源與位置。
 
-Selected Apply 先驗全部選中草稿的內容，逐份準備具體值和目的地再提交。Module Form 尚未有效就不寫；後一份的目的地準備或寫入仍可能在前一份已提交後失敗。Context owner 把準備好的項目交給 `resources.entry.writeback.apply_writeback`。Executor 先追加 accepted；追加失敗不寫任何目標。之後依序提交 arb 資產、parameters、library、逐筆 records。Parameters 與 library 各用一次單檔 edit，組內保留供應順序。先發布新資產，讓同批 library 可引用它；發布不得覆寫舊資產。首錯停止，保留已追加事件和實際提交的成功部分，不回滾、不自動重試，也不保證跨檔交易。Ledger 的角色見 [ADR-0091](0091-records-ledger.md#ledger-只作紀錄)〈Ledger 只作紀錄〉。
+Selected Apply 先驗全部選中草稿的內容，逐份準備具體值和目的地再提交。Module Form 尚未有效就不寫；後一份的目的地準備或寫入仍可能在前一份已提交後失敗。Context owner 把準備好的項目交給 `resources.entry.writeback.apply_writeback`。Executor 先追加 accepted；追加失敗不寫任何目標。之後依序提交 arb 資產、parameters、library、逐筆 records。同一次接受 Analysis 與 Post-Analysis 時，每份寫回各有自己的 accepted 紀錄，對每份要修改的文件各寫一次。Parameters 與 library 在每份寫回內各用一次單檔 edit，組內保留供應順序。先發布新資產，讓同批 library 可引用它；發布不得覆寫舊資產。首錯停止，保留已追加事件和實際提交的成功部分，不回滾、不自動重試，也不保證跨檔交易。Ledger 的角色見 [ADR-0091](0091-records-ledger.md#ledger-只作紀錄)〈Ledger 只作紀錄〉。
 
 寫入 owner 形成逐項實際值，executor 回傳這些值與先前追加的 accepted event ID。GUI 以提案索引對應 item 與 pane，不按路徑猜、不在批次後重讀，也不拿提案冒充實際值。這樣後一項覆寫同一路徑也不會改掉先前項目的收據。預檢、例外與收據欄位見 [writeback README〈Captured acceptance〉](../../lib/zcu_tools/gui/app/measure/writeback/README.md#captured-acceptance)和 [executor 的提交契約](../../lib/zcu_tools/resources/entry/README.md#apply_writeback)。
 
-**依據。** 使用者 2026-10-23 裁定一次使用者動作對每份文件只交一筆交易，見[寫入慣例的效能考量](../discussions/2026-10-23-store-read-efficiency.md)；同日另裁定由寫入 owner 回傳逐項確認值。2026-10-29 裁定目的地使用當前作用中的文件組，取代只准寫到選定 point 的限制。2026-11-19 裁定 [arb 資產可由 GUI 與 MCP 共用的 writeback 發布](../discussions/2026-11-20-arb-asset-writeback.md)，不必為此把保存交給 recipe。
+**依據。** 使用者 2026-10-23 裁定一次使用者動作對每份文件只交一筆交易，並由寫入 owner 回傳逐項確認值，見[寫入慣例的效能考量](../discussions/2026-10-23-store-read-efficiency.md#結論)。使用者 2026-12-15 放寬前一條：同一次接受兩份寫回時不合併交易，讓每份寫回的行為更容易維護與預測。2026-10-29 裁定目的地使用當前作用中的文件組，取代只准寫到選定 point 的限制。2026-11-19 裁定 [arb 資產可由 GUI 與 MCP 共用的 writeback 發布](../discussions/2026-11-20-arb-asset-writeback.md)，不必為此把保存交給 recipe。
 
 ### Arb 引用只在解析波形時檢查
 

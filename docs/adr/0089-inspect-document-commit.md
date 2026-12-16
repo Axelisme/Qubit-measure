@@ -14,4 +14,8 @@ Modules 編輯持久 ModuleSpec／WaveformSpec，用開啟時的來源求值，�
 
 Session 提供 Inspect，宿主注入來源與寫入能力，不從 app 名稱推測可操作範圍。Parameters、Modules、Aliases 可選 Global；有作用中的 point 時也可選該 point。選 Global 不切換作用中的 point，也不更新既有 Form 或 Run 的固定來源。Parameters 編輯元件事實；Aliases 編輯工作焦點。使用者 2026-10-23 裁定 alias 表可存有序的 participants 名稱；依領域轉成 tone 索引是表單作者的工作，Inspect 不解讀 mux。表的語法見 [entry README〈Global 與 point alias 表〉](../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)；[ADR-0081](0081-point-data-disk-sync.md#global-與-point-alias-表)定義寫入範圍與檔案同步。
 
-`gui.session.library_entry.LibraryEntryForm` 用固定 capture 準備持久 Spec，回傳一筆包含名稱和 Spec 的結構變更。Inspect 將變更和原目的地交給 `gui.session.services.context.ContextService` 提交。ContextService 不接表單輸入，也不用宿主提供轉換 callback。改名不連帶改寫引用；檔案保存成功後才發布新的已安裝內容。檔案版本衝突及重讀依 [ADR-0081](0081-point-data-disk-sync.md#外部改檔由-watcher-重載) 的磁碟權威規則。Run 期間或遠端持有控制權時，Measure 的本機 Inspect 禁止編輯，仍可唯讀查看；控制權的來源見 [ADR-0070](0070-control-identity.md#rpc-與-gui-寫入)〈RPC 與 GUI 寫入〉。
+`gui.session.library_entry.LibraryEntryForm` 用固定 capture 準備持久 Spec，回傳一筆包含名稱和 Spec 的結構變更。Inspect 將變更和原目的地交給 `gui.session.services.context.ContextService` 提交。ContextService 不接表單輸入，也不用宿主提供轉換 callback。改名不連帶改寫引用；檔案保存成功後才發布新的已安裝內容。檔案版本衝突及重讀依 [ADR-0081](0081-point-data-disk-sync.md#外部改檔由-watcher-重載) 的磁碟權威規則。
+
+**規則。** Measure 的本機持有控制權時，Run 期間仍可編輯 Inspect，只鎖 Entry 與 SoC。Run 已固定本次設定，操作員可以為下次 Run 準備。遠端持有控制權時，本機 Inspect 唯讀。持有者與本機寫入的分工見 [ADR-0070〈RPC 與 GUI 寫入〉](0070-control-identity.md#rpc-與-gui-寫入)。
+
+**依據。** 使用者 2026-12-15 裁定 Run 中保留本機 Inspect 編輯權。

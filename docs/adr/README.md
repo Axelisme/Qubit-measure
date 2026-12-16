@@ -2,13 +2,7 @@
 
 # 架構決策索引
 
-決策寫法、依據與收錄判準見[文件規範〈使用者決策的引用〉](../documentation.md#使用者決策的引用)；維護連結與搬移見[〈文件之間的關聯〉](../documentation.md#文件之間的關聯)。想查當時比較過的方案，從[討論紀錄索引](../discussions/INDEX.md)進入。
-
-## 格式規定
-
-有編號的正文標題用 `NNNN — 標題`，無編號的草稿與退役提案保留原標題。狀態只記在 YAML frontmatter；日期以原文為準，不用入庫日期代替裁定日。
-
-程式碼註解與記憶檔以 `ADR-NNNN` 引用。引用另一篇 ADR 的特定規則時連到該節。節名保持穩定；必須更名時，同批更新入鏈。ADR 規定 package 依賴方向時，必須有 `.importlinter` contract 檢查；[ADR 正文如何引用 `.importlinter` contract](../documentation.md#每種事實只寫在一處)見文件規範。
+ADR 的收錄、格式、草稿標記及引用方式見[文件規範](../documentation.md)。想查當時比較過的方案，從[討論紀錄索引](../discussions/INDEX.md)進入。
 
 ## 模組分層與組合根
 
