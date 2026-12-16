@@ -82,7 +82,7 @@ def test_labber_unknown_device_does_not_replace_loaded_one_tone(onetone_hdf5):
     assert state.version.snapshot() == versions
 
 
-def test_external_without_snapshot_rejects_multiple_predictor_devices(onetone_hdf5):
+def test_labber_with_multiple_predictor_devices_reports_assumed_zero(onetone_hdf5):
     path, *_ = onetone_hdf5
     st = DispersiveState()
     st.set_fit_inputs(
@@ -93,6 +93,8 @@ def test_external_without_snapshot_rejects_multiple_predictor_devices(onetone_hd
             ),
         )
     )
-    with pytest.raises(ValueError, match="snapshot.*bias.*coil"):
-        LoadService(st).load_onetone(path, "bias")
-    assert st.onetone is None
+    LoadService(st).load_onetone(path, "bias")
+
+    assert st.onetone is not None
+    np.testing.assert_allclose(st.onetone.raw["fluxs"][[0, -1]], [-2.25, 2.75])
+    assert st.onetone.zero_devices == ("coil",)

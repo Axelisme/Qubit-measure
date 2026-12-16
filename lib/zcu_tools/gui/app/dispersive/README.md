@@ -21,11 +21,11 @@ GUI 不開控制 socket。腳本用 `zcu_tools.analysis.dispersive` 分析，以
 
 ### Predictor
 
-Predictor 第一次空白，Browse 從程序工作目錄開始。可以選任何位置的檔案；成功載入後保留該路徑。`resources.predictor_file.load_predictor_file` 只讀 v2，`simulate.fluxonium` 驗證 EJ／EC／EL 的完整性與物理約束。舊 predictor 須先以 `scripts/upgrade_parameters.py` 升級。
+Predictor 第一次空白，Browse 從程序工作目錄開始。可以選任何位置的檔案。路徑接受 `~`，Browse 也以展開後的位置為起點。成功載入後保留該路徑。`resources.predictor_file.load_predictor_file` 只讀 v2，`simulate.fluxonium` 驗證 EJ／EC／EL 的完整性與物理約束。舊 predictor 須先以 `scripts/upgrade_parameters.py` 升級。
 
 投影用檔內 flux frame，不讀目前的 component 校準。Flux 以 Φ0 表示，計算式是 `offset + Σ(value[d] / period[d])`，period 可為負。Fluxdep 的[匯出器](../fluxdep/README.md#export_fluxdep_fit)可產生此檔。
 
-新 predictor 必須包含已載入譜的 Device，且單位須與該譜相容。切換失敗保留 predictor、inputs 與已載入譜。切換成功以原譜的掃描值和 acquisition snapshot 重算 flux 座標，清除舊的 preprocess 與接受結果。重新執行 Preprocess 後才能接受並匯出新結果。
+新 predictor 必須包含已載入譜的 Device，且單位須與該譜相容。切換失敗保留 predictor、inputs 與已載入譜。切換成功後，如果 EJ／EC／EL、offset、各儀器的 period 或單位有變，用原譜的掃描值和 acquisition snapshot 重算 flux 座標，並清除舊的 Preprocess 與接受結果。重新執行 Preprocess 後才能接受並匯出新結果。所有參數都相同時只更新路徑，保留 flux 座標與結果；檔內儀器的排列順序不影響判定。
 
 ### 以 predictor 投影 one-tone
 
@@ -33,9 +33,9 @@ Predictor 第一次空白，Browse 從程序工作目錄開始。可以選任何
 
 Native 明示 variable 和 device axis，預選規則見 [`NativeSpectrumDialog`](../analysis_project/README.md#nativespectrumdialog)。Native 與 Labber 都要在 **Device** 指名 predictor 中的儀器，預設第一台。名稱不在清單時，OK 停用並說明原因。**Axis** 只對 Labber 啟用，可交換 flux 與 frequency 角色。GUI 保存的頻率用 GHz。
 
-[`LoadService`](services/load.py) 從同一個 Container 讀 native metadata。被掃儀器只取掃描軸，不重加 snapshot 值。`device.snapshot_scalar_values` 只讀 predictor 的其他儀器。缺席的儀器貢獻為零；有記錄但數值無效時報錯。Load 與換 predictor 都呼叫 `analysis.flux.require_compatible_device_units` 比對掃描軸及用到的 snapshot 單位。`native`、`a.u.` 與空白未記錄單位，和任意單位相容；兩個已記錄的不同單位會報錯，不換算。Labber 軸投影為 `native`。
+Load 預覽、載入與換 predictor 都用 [`project_onetone_flux`](#project_onetone_flux)。被掃儀器只取掃描軸，不重加 snapshot 值。其他儀器只有在 predictor 和 snapshot 裡都有記錄時才取值。有效值的單位用 `analysis.flux.require_compatible_device_units` 和 predictor 比對，掃描軸也用同一規則。`native`、`a.u.` 與空白未記錄單位，和任意單位相容；兩個已記錄的不同單位會報錯，不換算。Labber 軸投影為 `native`。
 
-沒有整份 snapshot 時，例如 Labber 或舊 native，predictor 必須恰有一台儀器。無效的 metadata 不當成缺席。多儀器且缺 snapshot 時，預覽說明原因並停用 OK，直接呼叫 `LoadService` 也會拒絕。
+Labber 和舊 native 即使沒有 snapshot，也能搭配多儀器 predictor。依使用者 2026-12-16 裁定，無論整份 snapshot 未記錄，或只缺某台儀器，該儀器都當 0。Load 預覽指名提示，不停用 OK；載入後主視窗保留提示，換 predictor 時更新。有記錄但值無效或不相容時報錯並指名。無效的 native metadata 也報錯，不當成缺席。
 
 ### 調參與接受結果
 
@@ -45,7 +45,7 @@ Preprocess 後，r_f 從 `median_rf` 起調。g slider 是 0–200 MHz，r_f sli
 
 ### 匯出
 
-Output 和 Entry 第一次空白，Browse 從程序工作目錄開始。從 Output 的 Browse 選到既有檔時先確認；直接填路徑不另外詢問。Predictor、Output 和 Entry 只在本次 GUI 保留。
+Output 和 Entry 第一次空白，Browse 從程序工作目錄開始。兩欄都接受 `~`，Browse 也以展開後的位置為起點。從 Output 的 Browse 選到既有檔或連結時先確認；直接填路徑不另外詢問。Predictor、Output 和 Entry 只在本次 GUI 保留。
 
 只填 Output 時只寫檔。要更新 global，用[共用 Entry／Qubit 欄位](../analysis_project/README.md#fluxonium-元件與分析目標)選既有 entry 和 fluxonium；有效的 global `qubit` alias 可預選。只填 Entry 或只填 Qubit、Output 空白、尚未接受結果時，Export 停用並說明原因。選擇寫回目標不改目前的譜或 fit。
 
@@ -56,6 +56,10 @@ Output 和 Entry 第一次空白，Browse 從程序工作目錄開始。從 Outp
 [`PipelinePanelWidget`](ui/pipeline_panel.py) 負責控制項與圖。Preprocess、predict 與 Auto tune 在 `BackgroundRunner` 的 worker 計算，只在 owner thread 更新 State 和圖，見 [ADR-0067](../../../../../docs/adr/0067-gui-application.md)。計算中停用 predictor 與 Export。關窗前，`quiesce_background_work(timeout_ms=5000)` 等待 worker 和交付，逾時不阻止關窗。
 
 ## Reference
+
+### `project_onetone_flux`
+
+[`gui.app.dispersive.core.project_onetone_flux(frame, device, unit, dev_values, snapshot)`](core.py) 回傳 `(fluxs, zero_devices)`，分別是 Φ0 軸與當 0 的儀器名稱 tuple。使用 predictor 的 `flux.to_frame()`、譜的掃描軸和單位，以及 `onetone_source_snapshot(source)` 讀出的 acquisition snapshot。Notebook 可用這兩個無 Qt 的函式，不必自行解讀 snapshot 值。
 
 ### `export_dispersive_fit`
 

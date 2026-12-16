@@ -23,6 +23,8 @@ def analysis_candidates(entry: ResultEntry) -> tuple[str, ...]:
 
 腳本拿到 global 參數文件後，只需知道哪些元件可分析。[`gui.app.analysis_project.core.fluxonium_components`](#fluxonium_components) 是框架唯一判斷 fluxonium kind 的地方，不讀 alias，也不持有 GUI 狀態。
 
+兩個 app 用 `SavePathField` 顯示 Predictor（fluxdep）或 Output（dispersive）。它和 `EntryQubitFields` 的 Entry 都接受 `~`，Browse 也以展開後的位置為起點。從輸出檔的 Browse 選到既有檔或連結時先確認；直接填路徑不另外詢問。寫檔前，兩個 core 都用 `validate_export_destination` 驗證上層目錄存在、路徑不是目錄，也不是所選 entry 的 global 檔。
+
 兩個 app 共用的 `EntryQubitFields` 從 `export_fields.py` 把 Entry 和 Qubit 欄位放在 Export 表單，不依賴任一分析 app。它用 `open_analysis_entry(Path(...))` 唯讀開啟指定目錄，再列出 fluxonium。有效的 `qubit` alias 只做預選，其他情形由使用者選擇。兩欄皆空不寫回，只填一欄則停用 Export。`ExportTarget(entry, component)` 在選取時驗證元件名稱和 kind，匯出以新讀取的 global 再驗證一次。
 
 `resources.entry.ResultEntry` 擁有 global 參數的 `parameters()`、predictor／dispersive 目錄及 analysis ledger。兩個 app 匯出不寫 ledger，不呼叫 Database Save。App 不建立新 entry，不從 chip／qubit 推導舊兩級 project 路徑，不掃描 result scope，也沒有 `params.json` CLI 或 Notebook `params.json` fallback。

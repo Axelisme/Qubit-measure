@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from os.path import expanduser
 from pathlib import Path
 from typing import Literal
 
@@ -634,7 +635,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
         if not predictor_path.strip():
             raise InvalidInputError("Enter a predictor path.")
         return export_fluxdep_fit(
-            Path(predictor_path),
+            Path(expanduser(predictor_path.strip())),
             params,
             self._sessions.capture_spectrums(),
             target=target,

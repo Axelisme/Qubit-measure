@@ -12,6 +12,7 @@ tuning figure (no State write, no event).
 
 from __future__ import annotations
 
+from os.path import expanduser
 from pathlib import Path
 
 import numpy as np
@@ -57,10 +58,10 @@ class Controller(BaseController[DispersiveState, EventBus]):
     # --- load ------------------------------------------------------------
 
     def load_fit_inputs(self, predictor: str) -> None:
-        """Load a fluxonium predictor from any path, publishing only on success."""
-        self._load.load_fit_inputs(predictor)
-        self._invalidate_predictor()
-        self._emit(FitInputsLoadedPayload(has_inputs=True))
+        """Select a predictor from any path; publish only changed fit inputs."""
+        if self._load.load_fit_inputs(predictor):
+            self._invalidate_predictor()
+            self._emit(FitInputsLoadedPayload(has_inputs=True))
 
     def load_onetone(
         self,
@@ -196,7 +197,7 @@ class Controller(BaseController[DispersiveState, EventBus]):
             )
         if not output_path.strip():
             raise ValueError("Choose an output path.")
-        path = Path(output_path.strip()).expanduser()
+        path = Path(expanduser(output_path.strip()))
         export_dispersive_fit(path, fit.g, fit.bare_rf, target=target)
         message = f"Wrote {path} (g={fit.g:g} GHz, bare_rf={fit.bare_rf:g} GHz)."
         if target is None:

@@ -135,6 +135,59 @@ def test_entry_browse_uses_cwd_and_qubit_alias_then_reports_component_periods(
     driver.screenshot(tmp_path / "entry-06-qubit-only.png")
 
 
+@pytest.mark.parametrize("export_ui", ["Q1"], indirect=True)
+def test_entry_from_home_path_sets_qubit_and_browse_location(
+    export_ui: tuple[ComponentDriver, ResultEntry],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    driver, entry = export_ui
+    working = tmp_path / "working"
+    working.mkdir()
+    monkeypatch.chdir(working)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    driver.enter_text(
+        value=f"~/{entry.result_path.relative_to(tmp_path)}", object_name=ENTRY
+    )
+    driver.click(object_name=ENTRY_BROWSE)
+    chooser = driver.dialog("Select entry directory")
+    try:
+        assert chooser.observe(object_name="lookInCombo").text == str(entry.result_path)
+    finally:
+        chooser.click("Cancel")
+    assert driver.observe(object_name=QUBIT).text == "Q1"
+    assert driver.observe(object_name=EXPORT).enabled
+
+
+@pytest.mark.parametrize("action", ["browse", "export"])
+@pytest.mark.parametrize("export_ui", [None], indirect=True)
+def test_predictor_path_accepts_home_directory(
+    export_ui: tuple[ComponentDriver, ResultEntry],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+) -> None:
+    driver, _ = export_ui
+    working = tmp_path / "working"
+    working.mkdir()
+    monkeypatch.chdir(working)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    output = tmp_path / "predictors"
+    output.mkdir()
+    driver.enter_text(value="~/predictors/fit.json", object_name=PATH)
+    if action == "browse":
+        driver.click(object_name=BROWSE)
+        chooser = driver.dialog("Save predictor")
+        try:
+            assert chooser.observe(object_name="lookInCombo").text == str(output)
+        finally:
+            chooser.click("Cancel")
+    else:
+        driver.click(object_name=EXPORT)
+        assert "Predictor written" in driver.observe(object_name=MESSAGE).text
+        assert (output / "fit.json").is_file()
+
+
 @pytest.mark.parametrize("export_ui", [None, "R1", "missing"], indirect=True)
 def test_entry_without_valid_alias_requires_manual_fluxonium_selection(
     export_ui: tuple[ComponentDriver, ResultEntry], tmp_path: Path
@@ -152,6 +205,25 @@ def test_entry_without_valid_alias_requires_manual_fluxonium_selection(
     driver.click(object_name=EXPORT)
     assert "unnamed_device: +2 (new)" in driver.observe(object_name=MESSAGE).text
     driver.screenshot(tmp_path / "qubit-02-explicit.png")
+
+
+@pytest.mark.parametrize("export_ui", [None], indirect=True)
+def test_predictor_browse_confirms_dangling_symlink(
+    export_ui: tuple[ComponentDriver, ResultEntry], tmp_path: Path
+) -> None:
+    driver, _ = export_ui
+    link = tmp_path / "dangling.json"
+    link.symlink_to(tmp_path / "missing.json")
+    driver.click(object_name=BROWSE)
+    chooser = driver.dialog("Save predictor")
+    chooser.enter_text(value=link.name, object_name="fileNameEdit", commit=False)
+    chooser.click("&Save")
+    prompt = driver.dialog("Replace predictor?")
+    assert any(str(link) in widget.text for widget in prompt.visible().widgets)
+    driver.screenshot(tmp_path / "dangling-overwrite.png")
+    prompt.click("Cancel")
+    assert driver.observe(object_name=PATH).text == str(tmp_path / "predictor.json")
+    assert link.is_symlink()
 
 
 def _choose_existing_predictor(

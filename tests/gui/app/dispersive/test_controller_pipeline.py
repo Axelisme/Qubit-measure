@@ -140,6 +140,45 @@ def test_switch_predictor_reprojects_loaded_labber_and_invalidates_fit(
     assert not output.exists()
 
 
+def test_switch_to_equal_predictor_keeps_projection_preprocessing_and_fit(
+    predictor_path, tmp_path, onetone_hdf5
+):
+    ctrl = Controller(DispersiveState())
+    initial = replace(
+        load_predictor_file(predictor_path),
+        flux=PredictorFlux(
+            0.25, {"bias": 0.002, "coil": 0.01}, {"bias": "A", "coil": "A"}
+        ),
+    )
+    save_predictor_file(predictor_path, initial)
+    source, *_ = onetone_hdf5
+    ctrl.load_fit_inputs(str(predictor_path))
+    ctrl.load_onetone(source, "bias")
+    ctrl.preprocess()
+    ctrl.set_manual_fit(0.068, 5.35)
+    projection = ctrl.state.onetone
+    previous_axis = ctrl.predict_flux_axis().copy()
+    equivalent = tmp_path / "reordered.json"
+    save_predictor_file(
+        equivalent,
+        replace(
+            initial,
+            flux=PredictorFlux(
+                0.25, {"coil": 0.01, "bias": 0.002}, {"coil": "A", "bias": "A"}
+            ),
+        ),
+    )
+
+    ctrl.load_fit_inputs(str(equivalent))
+
+    assert ctrl.state.predictor == str(equivalent)
+    assert ctrl.state.onetone is projection
+    np.testing.assert_array_equal(ctrl.predict_flux_axis(), previous_axis)
+    output = tmp_path / "retained.json"
+    ctrl.export_params(str(output))
+    assert load_dispersive_file(output).params.require_g() == 0.068
+
+
 def test_switch_predictor_reprojects_using_other_device_snapshot(
     predictor_path, tmp_path
 ):

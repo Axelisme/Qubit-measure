@@ -1,6 +1,8 @@
-"""Entry and qubit rows shared by the analysis apps' Export areas."""
+"""Path and qubit rows shared by the analysis apps' Export areas."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
+from os.path import expanduser
 from pathlib import Path
 
 from qtpy.QtCore import QSignalBlocker, Qt
@@ -18,11 +20,121 @@ from ruamel.yaml.error import YAMLError
 
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.widgets.dialog_lifecycle import DialogRefStore
+from zcu_tools.gui.widgets.dialog_presenter import (
+    DestructiveConfirmation,
+    QtDialogPresenter,
+)
 from zcu_tools.gui.widgets.file_dialog import nearest_existing
 from zcu_tools.resources.entry import ResultEntry, snapshot
 from zcu_tools.resources.entry.schema import ParameterDocument
 
 from .core import ExportTarget, fluxonium_components, open_analysis_entry
+
+
+@dataclass(frozen=True, kw_only=True)
+class SavePathLabels:
+    """Visible labels and stable control names for one export path field."""
+
+    label: str
+    path_name: str
+    browse_name: str
+    chooser_title: str
+    replace_title: str
+    accessible_name: str = ""
+
+
+class SavePathField:
+    """Add a path and Browse button to an analysis app's Export form."""
+
+    def __init__(
+        self,
+        form: QFormLayout,
+        labels: SavePathLabels,
+        *,
+        on_changed: Callable[[], None],
+    ) -> None:
+        """Bind selection to a widget-owned form, without writing any file."""
+        parent = form.parentWidget()
+        assert parent is not None
+        self._parent = parent
+        self._scope = LifetimeScope(form)
+        self._refs = DialogRefStore()
+        self._dialogs = QtDialogPresenter(self._refs)
+        self._labels = labels
+
+        self._path = QLineEdit()
+        self._path.setObjectName(labels.path_name)
+        browse = QPushButton("Browse…")
+        browse.setObjectName(labels.browse_name)
+        if labels.accessible_name:
+            self._path.setAccessibleName(labels.accessible_name)
+            browse.setAccessibleName(f"Browse for {labels.accessible_name.lower()}")
+        row = QHBoxLayout()
+        row.addWidget(self._path, stretch=1)
+        row.addWidget(browse)
+        form.addRow(labels.label, row)
+
+        def changed(_text: str) -> None:
+            on_changed()
+
+        self._scope.connect(self._path.textChanged, changed)
+        self._scope.connect(browse.clicked, self._browse)
+
+    @property
+    def text(self) -> str:
+        """Return the trimmed user selection; controllers expand it for export."""
+        return self._path.text().strip()
+
+    def dispose(self) -> None:
+        """Retire pending chooser and confirmation callbacks."""
+        self._scope.close()
+
+    def _browse(self) -> None:
+        current = self.text
+        previous = Path(expanduser(current))
+        start = nearest_existing(str(previous.parent)) if current else str(Path.cwd())
+        chooser = QFileDialog(
+            self._parent,
+            self._labels.chooser_title,
+            start,
+            "JSON (*.json);;All files (*)",
+        )
+        chooser.setOption(QFileDialog.Option.DontUseNativeDialog)
+        # Confirm asynchronously after the chooser closes.
+        chooser.setOption(QFileDialog.Option.DontConfirmOverwrite)
+        chooser.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        chooser.setFileMode(QFileDialog.FileMode.AnyFile)
+        chooser.setDefaultSuffix("json")
+        if current:
+            chooser.selectFile(previous.name)
+
+        def finished(result: int) -> None:
+            if result == QDialog.DialogCode.Accepted:
+                (name,) = chooser.selectedFiles()
+                self._choose_path(name)
+
+        self._refs.open_transient(chooser, on_finished=self._scope.callback(finished))
+
+    def _choose_path(self, name: str) -> None:
+        path = Path(name)
+        if not (path.exists() or path.is_symlink()):
+            self._path.setText(name)
+            return
+
+        def decided(*, confirmed: bool) -> None:
+            if confirmed:
+                self._path.setText(name)
+
+        confirm = self._scope.callback(decided)
+        self._dialogs.destructive_confirm(
+            self._parent,
+            DestructiveConfirmation(
+                title=self._labels.replace_title,
+                message=f"Replace the existing file on Export?\n{name}",
+                action_text="Replace",
+            ),
+            on_decision=lambda confirmed: confirm(confirmed=confirmed),
+        )
 
 
 def _alias_qubit(entry: ResultEntry, document: ParameterDocument) -> str:
@@ -121,7 +233,7 @@ class EntryQubitFields:
             self._qubit.clear()
             self._qubit.addItem("")
             self._qubit.setEnabled(False)
-            self._populate_qubits(Path(text.strip()))
+            self._populate_qubits(Path(expanduser(text.strip())))
         self._select_qubit()
 
     def _populate_qubits(self, path: Path) -> None:
@@ -155,7 +267,7 @@ class EntryQubitFields:
 
     def _browse(self) -> None:
         current = self._path.text().strip()
-        start = nearest_existing(current) if current else str(Path.cwd())
+        start = nearest_existing(expanduser(current)) if current else str(Path.cwd())
         chooser = QFileDialog(self._parent, "Select entry directory", start)
         chooser.setOption(QFileDialog.Option.DontUseNativeDialog)
         chooser.setOption(QFileDialog.Option.ShowDirsOnly)

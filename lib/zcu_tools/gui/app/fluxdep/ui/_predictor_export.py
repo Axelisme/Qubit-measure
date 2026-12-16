@@ -1,32 +1,24 @@
 """Path selection and result presentation for the J4 Export area."""
 
-from pathlib import Path
-
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
-    QDialog,
-    QFileDialog,
     QFormLayout,
     QGroupBox,
-    QHBoxLayout,
     QLabel,
-    QLineEdit,
     QPushButton,
     QWidget,
 )
 from ruamel.yaml.error import YAMLError
 
-from zcu_tools.gui.app.analysis_project.export_fields import EntryQubitFields
+from zcu_tools.gui.app.analysis_project.export_fields import (
+    EntryQubitFields,
+    SavePathField,
+    SavePathLabels,
+)
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.core import FitExportReceipt
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.lifetime import LifetimeScope
-from zcu_tools.gui.widgets.dialog_lifecycle import DialogRefStore
-from zcu_tools.gui.widgets.dialog_presenter import (
-    DestructiveConfirmation,
-    QtDialogPresenter,
-)
-from zcu_tools.gui.widgets.file_dialog import nearest_existing
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 from zcu_tools.resources.document_store import ConflictError, LockTimeoutError
 
@@ -68,17 +60,8 @@ class PredictorExportBox(QGroupBox):
         super().__init__("Export", parent)
         self._ctrl = ctrl
         self._scope = LifetimeScope(self)
-        self._refs = DialogRefStore()
-        self._dialogs = QtDialogPresenter(self._refs)
         self._result = ""
 
-        self._path = QLineEdit()
-        self._path.setObjectName("fluxdep.fit.predictor_path")
-        browse = QPushButton("Browse…")
-        browse.setObjectName("fluxdep.fit.predictor_browse")
-        path_row = QHBoxLayout()
-        path_row.addWidget(self._path, stretch=1)
-        path_row.addWidget(browse)
         self._export = QPushButton("Export")
         self._export.setObjectName("fluxdep.fit.export_params")
         self._message = QLabel()
@@ -89,21 +72,29 @@ class PredictorExportBox(QGroupBox):
         make_label_selectable(self._message)
 
         layout = QFormLayout(self)
-        layout.addRow("Predictor:", path_row)
+        self._path = SavePathField(
+            layout,
+            SavePathLabels(
+                label="Predictor:",
+                path_name="fluxdep.fit.predictor_path",
+                browse_name="fluxdep.fit.predictor_browse",
+                chooser_title="Save predictor",
+                replace_title="Replace predictor?",
+            ),
+            on_changed=self._scope.callback(self.clear_result),
+        )
         self._entry_fields = EntryQubitFields(
             layout, on_changed=self._scope.callback(self.clear_result)
         )
         layout.addRow(self._export)
         layout.addRow(self._message)
-        self._scope.connect(self._path.textChanged, self.clear_result)
-        self._scope.connect(browse.clicked, self._browse)
         self._scope.connect(self._export.clicked, self._on_export)
         self.refresh()
 
     def refresh(self) -> None:
         """Update Export readiness from the current selections and publications."""
         reason = self._entry_fields.blocking_reason
-        if not reason and not self._path.text().strip():
+        if not reason and not self._path.text:
             reason = "Enter a predictor path to export."
         if not reason:
             try:
@@ -116,6 +107,7 @@ class PredictorExportBox(QGroupBox):
     def dispose(self) -> None:
         """Retire pending chooser callbacks and control signals before teardown."""
         self._scope.close()
+        self._path.dispose()
         self._entry_fields.dispose()
 
     def clear_result(self) -> None:
@@ -123,51 +115,8 @@ class PredictorExportBox(QGroupBox):
         self._result = ""
         self.refresh()
 
-    def _browse(self) -> None:
-        current = self._path.text().strip()
-        previous = Path(current)
-        start = nearest_existing(str(previous.parent)) if current else str(Path.cwd())
-        chooser = QFileDialog(
-            self, "Save predictor", start, "JSON (*.json);;All files (*)"
-        )
-        chooser.setOption(QFileDialog.Option.DontUseNativeDialog)
-        # Ask asynchronously after accepting the chooser; do not nest event loops.
-        chooser.setOption(QFileDialog.Option.DontConfirmOverwrite)
-        chooser.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
-        chooser.setFileMode(QFileDialog.FileMode.AnyFile)
-        chooser.setDefaultSuffix("json")
-        if current:
-            chooser.selectFile(previous.name)
-
-        def finished(result: int) -> None:
-            if result == QDialog.DialogCode.Accepted:
-                (name,) = chooser.selectedFiles()
-                self._choose_path(name)
-
-        self._refs.open_transient(chooser, on_finished=self._scope.callback(finished))
-
-    def _choose_path(self, name: str) -> None:
-        if not Path(name).exists():
-            self._path.setText(name)
-            return
-
-        def decided(*, confirmed: bool) -> None:
-            if confirmed:
-                self._path.setText(name)
-
-        confirm = self._scope.callback(decided)
-        self._dialogs.destructive_confirm(
-            self,
-            DestructiveConfirmation(
-                title="Replace predictor?",
-                message=f"Replace the existing file on Export?\n{name}",
-                action_text="Replace",
-            ),
-            on_decision=lambda confirmed: confirm(confirmed=confirmed),
-        )
-
     def _on_export(self) -> None:
-        path = self._path.text().strip()
+        path = self._path.text
         try:
             receipt = self._ctrl.export_params(path, self._entry_fields.export_target())
         except OSError as exc:

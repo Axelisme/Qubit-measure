@@ -1,4 +1,4 @@
-"""Component selection shared by analysis callers without GUI state (ADR-0072)."""
+"""Entry selection and export validation without GUI state (ADR-0072)."""
 
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +31,32 @@ def open_analysis_entry(path: Path) -> ResultEntry:
         raise ValueError(
             f"{root}: not an entry directory; expected {PARAMETERS_FILENAME}."
         ) from exc
+
+
+def validate_export_destination(
+    path: Path,
+    *,
+    label: str,
+    global_path: Path | None,
+    global_conflict_subject: str = "",
+) -> None:
+    """Reject non-file destinations and aliases of the selected global file.
+
+    The parent directory must already exist. A symlink or hard link to global
+    is also rejected. Existing destination files are otherwise allowed.
+    """
+    if not path.parent.is_dir():
+        raise ValueError(f"{label} parent directory does not exist: {path.parent}")
+    if path.is_dir():
+        raise ValueError(f"{label} path is a directory: {path}")
+    if global_path is not None and (
+        path.resolve() == global_path.resolve()
+        or (path.exists() and global_path.exists() and path.samefile(global_path))
+    ):
+        subject = global_conflict_subject or f"{label} path"
+        raise ValueError(
+            f"{subject} must not be the selected entry's global parameters file."
+        )
 
 
 @dataclass(frozen=True)

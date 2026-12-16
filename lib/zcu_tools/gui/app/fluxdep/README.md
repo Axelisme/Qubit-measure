@@ -101,7 +101,7 @@ Open 還原 EJ／EC／EL 和品質摘要，不還原過期標籤或逐點診斷�
 
 ### Entry and export
 
-**Predictor:** 第一次留空。使用者可輸入路徑，或按 **Browse…** 選擇；第一次從程序的工作目錄開始。從 Browse 選到既有檔先確認，直接輸入路徑則覆寫。Dispersive 可直接選取寫出的路徑。要在 Measure 使用時，將 predictor 寫進該 entry 的 `predictors/`。
+**Predictor:** 第一次留空。使用者可輸入路徑，或按 **Browse…** 選擇；第一次從程序的工作目錄開始。Predictor 和 Entry 都接受 `~`，Browse 也以展開後的位置為起點。從 Predictor 的 Browse 選到既有檔或連結時先確認；直接填路徑不另外詢問。Dispersive 可直接選取寫出的路徑。要在 Measure 使用時，將 predictor 寫進該 entry 的 `predictors/`。
 
 **Entry:** 和 **Qubit:** 都可留空，只寫 predictor。要更新 global，選擇既有 entry 目錄本身，再選 fluxonium。只有有效的 `qubit` alias 會預選；如果只填一欄，Export 停用並說明原因。Entry 不合法時在欄旁顯示錯誤。Entry 第一次 Browse 也從程序工作目錄開始。三個欄位只在本次 GUI 內保留，Open 另一份工作不會清除，也不會寫進工作檔。
 

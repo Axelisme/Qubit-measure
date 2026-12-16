@@ -1,9 +1,24 @@
-"""Qt-free export of accepted dispersive values (ADR-0072)."""
+"""Qt-free projection and export for dispersive analysis (ADR-0072)."""
 
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
-from zcu_tools.gui.app.analysis_project.core import ExportTarget
+import numpy as np
+from numpy.typing import NDArray
+
+from zcu_tools.analysis.flux import (
+    FluxFrame,
+    flux_from_device_values,
+    require_compatible_device_units,
+)
+from zcu_tools.datafile import Container, LabberData
+from zcu_tools.device import snapshot_scalar_values
+from zcu_tools.experiment.native_persistence import metadata_from_container
+from zcu_tools.gui.app.analysis_project.core import (
+    ExportTarget,
+    validate_export_destination,
+)
 from zcu_tools.resources.analysis_source import AnalysisSource
 from zcu_tools.resources.dispersive_file import (
     DispersiveFile,
@@ -13,6 +28,55 @@ from zcu_tools.resources.dispersive_file import (
     save_dispersive_file,
 )
 from zcu_tools.resources.entry import snapshot, source_path
+
+
+def onetone_source_snapshot(
+    source: Container | LabberData,
+) -> Mapping[str, Mapping[str, object]] | None:
+    """Return recorded native device settings, or None for unrecorded settings.
+
+    The source has already been read. Invalid recorded native metadata raises
+    ValueError rather than being treated as absent.
+    """
+    if isinstance(source, Container) and "metadata" in source.docs:
+        return metadata_from_container(source).device_snapshot
+    return None
+
+
+def project_onetone_flux(
+    frame: FluxFrame,
+    device: str,
+    unit: str,
+    dev_values: NDArray[np.float64],
+    snapshot: Mapping[str, Mapping[str, object]] | None,
+) -> tuple[NDArray[np.float64], tuple[str, ...]]:
+    """Return the one-tone flux axis in Phi0 and device names assumed zero.
+
+    The scanned device uses only the axis. Other predictor devices use recorded
+    scalars when present and contribute zero otherwise. Ignore devices outside
+    the predictor. Raise ValueError for an unknown scanned device, an invalid
+    used value, or incompatible units. No unit conversion is performed.
+    """
+    if device not in frame.devices:
+        raise ValueError(
+            f"Source device {device!r} is not in predictor flux frame; "
+            f"available devices: {list(frame.devices)}"
+        )
+    require_compatible_device_units(device, unit, frame.devices[device].unit)
+    others = tuple(name for name in frame.devices if name != device)
+    scalars = snapshot_scalar_values(snapshot or {}, others)
+    values: dict[str, float] = {}
+    for name, scalar in scalars.items():
+        require_compatible_device_units(name, scalar.unit, frame.devices[name].unit)
+        values[name] = scalar.value
+    fluxs = np.array(
+        [
+            flux_from_device_values(frame, {**values, device: float(value)})
+            for value in dev_values
+        ],
+        dtype=np.float64,
+    )
+    return fluxs, tuple(name for name in others if name not in scalars)
 
 
 def export_dispersive_fit(
@@ -33,24 +97,13 @@ def export_dispersive_fit(
     I/O fails after a global update, the OSError identifies the updated
     component and output path; there is no cross-file rollback.
     """
-    if not output_path.parent.is_dir():
-        raise ValueError(
-            f"Output parent directory does not exist: {output_path.parent}"
-        )
-    if output_path.is_dir():
-        raise ValueError(f"Output path is a directory: {output_path}")
-
     global_view = None if target is None else target.entry.parameters()
-    if global_view is not None:
-        global_path = source_path(global_view)
-        if output_path.resolve() == global_path.resolve() or (
-            output_path.exists()
-            and global_path.exists()
-            and output_path.samefile(global_path)
-        ):
-            raise ValueError(
-                f"Output {output_path} must not be the selected entry's global parameters file."
-            )
+    validate_export_destination(
+        output_path,
+        label="Output",
+        global_path=None if global_view is None else source_path(global_view),
+        global_conflict_subject=f"Output {output_path}",
+    )
 
     try:
         transitions = (

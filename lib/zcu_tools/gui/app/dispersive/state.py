@@ -65,6 +65,7 @@ class OnetoneEntry:
     device: str = "unnamed_device"  # source identity; LoadService sets this explicitly
     unit: str = "native"  # source instrument-axis unit, no automatic conversion
     device_snapshot: Mapping[str, Mapping[str, object]] | None = None
+    zero_devices: tuple[str, ...] = ()  # predictor devices without recorded values
 
 
 @dataclass
@@ -127,6 +128,11 @@ class DispersiveState:
         self.disp_fit = DispFitState()
         self.version.bump(PREDICTOR_VERSION_KEY)
         logger.debug("set_fit_inputs: params=%s", inputs.params)
+
+    def set_predictor_path(self, path: str) -> None:
+        """Update the selected file path without replacing equivalent inputs."""
+        self._assert_owner()
+        self.predictor = path
 
     def set_onetone(self, entry: OnetoneEntry) -> None:
         """Record the loaded one-tone; drops the stale preprocess + fit.

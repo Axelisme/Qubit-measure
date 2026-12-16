@@ -374,12 +374,12 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 **例子。** 指名讀取時，名稱缺席不回傳該鍵，名稱在但沒有有限數值則報錯。讀全部時，缺值、非數值、bool 或非有限數值都略過。兩種讀法都把缺單位視為 `native`，讀取的數值項帶無效單位就報錯並指名。詳細契約見 [Device README](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)。
 
-**邊界。** 這是 device 與呼叫模組之間的長期分工。Fluxdep Load 不比對 component 單位。換算時，被掃儀器的值來自掃描軸，不重加 snapshot 值。其他儀器只在參與換算時比對單位；Fluxdep Export、Dispersive Load 與切換 predictor 都使用 `analysis.flux.require_compatible_device_units`。`native`、`a.u.` 或空白代表未記錄，和任意單位相容；兩個已記錄的單位不同就拒絕。多儀器聯立求解仍精確比對。兩種規則都不換算。整份 snapshot 未記錄不等於已記錄但個別儀器缺席；個別缺席依 [[0082]] 貢獻 0。
+**邊界。** 這是 device 與呼叫模組之間的長期分工。Fluxdep Load 不比對 component 單位。換算時，被掃儀器的值來自掃描軸，不重加 snapshot 值。其他儀器只在參與換算時比對單位；Fluxdep Export、Dispersive Load 與切換 predictor 都使用 `analysis.flux.require_compatible_device_units`。`native`、`a.u.` 或空白代表未記錄，和任意單位相容；兩個已記錄的單位不同就拒絕。多儀器聯立求解仍精確比對。兩種規則都不換算。Dispersive 只用掃描軸與 predictor 和 snapshot 皆有的儀器。整份 snapshot 未記錄或只缺某台儀器時，該儀器都貢獻 0，並指名提示。Fluxdep Export 仍區分兩種情形：整份未記錄的譜不進方程，個別缺席依 [[0082]] 貢獻 0。
 
 **否決的選項。**
 - 替 `snapshot_scalar_values` 加上「全部儀器」模式。同一函式收到同一份含非數值項的 snapshot，會因模式不同而在報錯與略過之間切換。
 
-**依據。** 指名解讀的分工由 advisor 於 2026-10-27 代裁，使用者未覆核，見 Git `257e8cc3a`。讀取全部數值儀器由使用者 2026-12-14 在 fluxdep 載入改版中裁定，使用者 2026-12-15 確認實作規格。Dispersive 單位相容規則由使用者 2026-12-14 與 2026-12-16 裁定。原始討論未入庫。
+**依據。** 指名解讀的分工由 advisor 於 2026-10-27 代裁，使用者未覆核，見 Git `257e8cc3a`。讀取全部數值儀器由使用者 2026-12-14 在 fluxdep 載入改版中裁定，使用者 2026-12-15 確認實作規格。Dispersive 單位相容規則由使用者 2026-12-14 與 2026-12-16 裁定。使用者也在 2026-12-16 裁定，dispersive 不區分整份 snapshot 未記錄或個別儀器缺席。原始討論未入庫。
 
 ### 模組之間的合作
 

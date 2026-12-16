@@ -71,13 +71,15 @@ def test_invalid_other_device_is_named_before_publication(
     assert native_state.onetone is None
 
 
-def test_snapshot_absent_devices_contribute_zero(tmp_path, native_state):
-    path = native_spectrum_file(tmp_path / "empty.h5", {})
+@pytest.mark.parametrize("snapshot", [None, {}, {"rf": {"value": 1e9}}])
+def test_snapshot_absent_devices_contribute_zero(tmp_path, native_state, snapshot):
+    path = native_spectrum_file(tmp_path / "missing.h5", snapshot)
     LoadService(native_state).load_onetone(
         str(path), "bias", selection=NativeSpectrumSelection("signal", "bias")
     )
     assert native_state.onetone is not None
     np.testing.assert_allclose(native_state.onetone.raw["fluxs"], [1.75, 2.25])
+    assert native_state.onetone.zero_devices == ("coil",)
 
 
 @pytest.mark.parametrize("snapshot", [None, {}])
@@ -90,19 +92,15 @@ def test_unknown_source_device_is_named(tmp_path, native_state, snapshot):
     assert native_state.onetone is None
 
 
-@pytest.mark.parametrize("metadata", [None, {"run_id": "invalid"}])
-def test_metadata_absence_is_distinct_from_invalid_metadata(
-    tmp_path, native_state, metadata
-):
+def test_invalid_metadata_is_not_treated_as_missing_snapshot(tmp_path, native_state):
     path = native_spectrum_file(tmp_path / "metadata.h5", None)
     source = load(path)
     save(
         path,
-        replace(source, docs={} if metadata is None else {"metadata": metadata}),
+        replace(source, docs={"metadata": {"run_id": "invalid"}}),
         replace=True,
     )
-    message = "snapshot.*bias.*coil" if metadata is None else "/docs/metadata"
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError, match="/docs/metadata"):
         LoadService(native_state).load_onetone(
             str(path), "bias", selection=NativeSpectrumSelection("signal", "bias")
         )

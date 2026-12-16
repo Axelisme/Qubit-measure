@@ -10,8 +10,11 @@ from zcu_tools.analysis.fluxdep.flux_frame import (
     FrameScan,
     derive_flux_frame,
 )
-from zcu_tools.gui.app.analysis_project.core import ExportTarget
-from zcu_tools.resources.entry import snapshot
+from zcu_tools.gui.app.analysis_project.core import (
+    ExportTarget,
+    validate_export_destination,
+)
+from zcu_tools.resources.entry import ParameterView, snapshot
 from zcu_tools.resources.entry.schema import ComponentSchema, ParameterDocument
 from zcu_tools.resources.entry.views import EditView, document_value, source_path
 from zcu_tools.resources.fluxdep_session_file import FluxdepSpectrum
@@ -87,13 +90,6 @@ def _aligned_scans(spectrums: Mapping[str, FluxdepSpectrum]) -> list[FrameScan]:
     return scans
 
 
-def _check_predictor_destination(path: Path) -> None:
-    if not path.parent.is_dir():
-        raise ValueError(f"Predictor parent directory does not exist: {path.parent}")
-    if path.is_dir():
-        raise ValueError(f"Predictor path is a directory: {path}")
-
-
 def _apply_period_fields(
     draft: EditView,
     document: ParameterDocument,
@@ -128,21 +124,11 @@ def _apply_period_fields(
 # ADR-0082: commit global and predictor separately after validating both inputs.
 def _write_component(
     target: ExportTarget,
+    global_view: ParameterView,
     planner: ExportPlanner,
     params: tuple[float, float, float],
     derived: DerivedFluxFrame,
-    predictor_path: Path,
 ) -> tuple[dict[str, tuple[float | None, float]], tuple[str, ...]]:
-    global_view = target.entry.parameters()
-    global_path = source_path(global_view)
-    if predictor_path.resolve() == global_path.resolve() or (
-        predictor_path.exists()
-        and global_path.exists()
-        and predictor_path.samefile(global_path)
-    ):
-        raise ValueError(
-            "Predictor path must not be the selected entry's global parameters file."
-        )
     with global_view.edit() as draft:
         document = snapshot(draft)
         model = target.require_current(document)
@@ -179,7 +165,12 @@ def export_fluxdep_fit(
     not roll back committed files. If only predictor I/O fails, the raised
     OSError identifies the already-updated component and permits a retry.
     """
-    _check_predictor_destination(predictor_path)
+    global_view = None if target is None else target.entry.parameters()
+    validate_export_destination(
+        predictor_path,
+        label="Predictor",
+        global_path=None if global_view is None else source_path(global_view),
+    )
     scans = _aligned_scans(spectrums)
     derived = derive_flux_frame(scans)
     frame = derived.frame
@@ -197,11 +188,11 @@ def export_fluxdep_fit(
     validate_predictor_file(predictor)
     changes: dict[str, tuple[float | None, float]] = {}
     warnings = derived.warnings
-    if target is not None:
+    if target is not None and global_view is not None:
         if planner is None:
             raise ValueError("An export planner is required to update a component.")
         changes, writeback_warnings = _write_component(
-            target, planner, params, derived, predictor_path
+            target, global_view, planner, params, derived
         )
         warnings += writeback_warnings
     component = target.component if target is not None else None

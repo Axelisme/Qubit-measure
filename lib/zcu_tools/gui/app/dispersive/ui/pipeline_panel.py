@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from os.path import expanduser
 from pathlib import Path
 
 import numpy as np
@@ -241,8 +242,9 @@ class PipelinePanelWidget(QWidget):
         return self._preprocess_box
 
     def _build_info_row(self) -> QWidget:
-        """A shared single-line info bar (between steps 1/2/3 and step 4) that shows
-        the loaded fit inputs and one-tone status, so the step boxes above stay short."""
+        """Show loaded inputs, the spectrum and any assumed-zero devices."""
+        from qtpy.QtCore import Qt
+
         bar = QWidget()
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(4, 0, 4, 0)
@@ -251,9 +253,14 @@ class PipelinePanelWidget(QWidget):
         make_label_selectable(self._inputs_label)
         self._inputs_label.setWordWrap(True)
         self._onetone_label = QLabel("(no one-tone loaded)")
+        self._zero_devices_label = QLabel()
+        self._zero_devices_label.setTextFormat(Qt.TextFormat.PlainText)
+        self._zero_devices_label.setObjectName("dispersive.zero_devices")
+        self._zero_devices_label.setWordWrap(True)
         make_label_selectable(self._onetone_label)
         layout.addWidget(self._inputs_label, stretch=3)
         layout.addWidget(self._onetone_label, stretch=1)
+        layout.addWidget(self._zero_devices_label, stretch=2)
         return bar
 
     def _build_tune_section(self) -> QWidget:
@@ -359,11 +366,29 @@ class PipelinePanelWidget(QWidget):
         has_inputs = st.fit_inputs is not None
         has_onetone = st.onetone is not None
         has_preprocess = st.preprocess is not None
+        self._sync_onetone_info()
         self._load_box.setEnabled(has_inputs)
         self._preprocess_box.setEnabled(has_onetone)
         self._tune_controls.setEnabled(has_preprocess)
         self._export_box.reset_message()
         self._sync_auto_tune_enabled()
+
+    def _sync_onetone_info(self) -> None:
+        from .load_dialog import zero_devices_notice
+
+        onetone = self._ctrl.state.onetone
+        if onetone is None:
+            self._onetone_label.setText("(no one-tone loaded)")
+            self._onetone_label.setToolTip("")
+            notice = ""
+        else:
+            self._onetone_label.setText(
+                f"Loaded: {spectrum_display_name(onetone.name)}"
+            )
+            self._onetone_label.setToolTip(onetone.name)
+            notice = zero_devices_notice(onetone.zero_devices)
+        self._zero_devices_label.setText(notice)
+        self._zero_devices_label.setVisible(bool(notice))
 
     def _sync_auto_tune_enabled(self) -> None:
         """Auto tune needs sample-flux lines to define its objective; enable it only
@@ -378,7 +403,7 @@ class PipelinePanelWidget(QWidget):
 
     def _browse_predictor(self) -> None:
         current = self._predictor_path.text().strip()
-        previous = Path(current).expanduser()
+        previous = Path(expanduser(current))
         start = nearest_existing(str(previous.parent)) if current else str(Path.cwd())
         chooser = QFileDialog(
             self, "Open predictor", start, "JSON (*.json);;All files (*)"
@@ -399,6 +424,7 @@ class PipelinePanelWidget(QWidget):
         self._load_predictor(self._predictor_path.text().strip())
 
     def _load_predictor(self, path: str) -> None:
+        previous_inputs = self._ctrl.state.fit_inputs
         try:
             self._ctrl.load_fit_inputs(path)
         # tolerated: Keep arbitrary predictor I/O failures inside the Qt callback.
@@ -407,14 +433,16 @@ class PipelinePanelWidget(QWidget):
             self._warn("Load inputs failed", friendly_io_message("Load", path, exc))
             return
         self._predictor_path.setText(self._ctrl.state.predictor or path)
+        inputs = self._ctrl.state.fit_inputs
+        if inputs is previous_inputs:
+            return
+        assert inputs is not None
         self._dot_debounce.stop()
         self._diag_figure.clear()
         self._diag_canvas.draw_idle()
         self._tune_canvas.clear()
         self._tune_artists = None
         self._rf_label.clear()
-        inputs = self._ctrl.state.fit_inputs
-        assert inputs is not None
         ej, ec, el = inputs.params
         periods = ", ".join(
             f"{name}: period={period:.4g} {inputs.flux.unit[name]}/Φ0"
@@ -431,16 +459,13 @@ class PipelinePanelWidget(QWidget):
     def _on_load_onetone(self) -> None:
         from qtpy.QtCore import Qt
 
-        from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
-
         from .load_dialog import LoadOnetoneDialog
 
         inputs = self._ctrl.state.fit_inputs
         if inputs is None:
             return
-        names = tuple(inputs.flux.period)
         dialog = LoadOnetoneDialog(
-            DeviceChoices(names, default=names[0] if names else "", closed=True),
+            inputs.flux.to_frame(),
             self,
             experiments=self._experiments,
             location=self._load_location,
@@ -452,7 +477,7 @@ class PipelinePanelWidget(QWidget):
             if req is None:
                 return
             try:
-                name = self._ctrl.load_onetone(
+                self._ctrl.load_onetone(
                     req.filepath,
                     req.device,
                     transpose_axes=req.transpose_axes,
@@ -465,8 +490,6 @@ class PipelinePanelWidget(QWidget):
                     friendly_io_message("Load", req.filepath, exc),
                 )
                 return
-            self._onetone_label.setText(f"Loaded: {spectrum_display_name(name)}")
-            self._onetone_label.setToolTip(name)
             self._sync_enabled()
 
         scope = LifetimeScope(dialog)
