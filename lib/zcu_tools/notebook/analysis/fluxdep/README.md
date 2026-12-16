@@ -44,7 +44,7 @@ point_devs, point_freqs_ghz = picker.get_positions()
 
 ## 資料庫產生：`scripts/generate_fluxonium_sample.py`
 
-[腳本入口](../../../../../scripts/README.md#模擬資料庫產生) 說明生成環境、輸出旗標和資源成本。[取樣函式與 HDF5 writer](../../../../../scripts/generate_fluxonium_sample.py) 定義這四個欄位：
+[腳本入口](../../../../../scripts/README.md#資料作業)說明寫入與資源成本，`--help` 列範圍、網格和輸出選項。[取樣函式與 HDF5 writer](../../../../../scripts/generate_fluxonium_sample.py) 定義這四個欄位：
 
 | 欄位 | 形狀與意思 |
 | --- | --- |
