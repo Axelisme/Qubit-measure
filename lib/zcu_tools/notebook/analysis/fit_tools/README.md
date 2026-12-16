@@ -15,7 +15,11 @@
 | 缺測誤差或 flux 分布不均 | [`resolve_measurement_errors`、`build_flux_residual_weights`](weights.py) 決定有效誤差及逐樣本 residual multiplier。 |
 | Optimizer cost、觀測數與自由參數數 | [`least_squares_cost`、`reduced_chi2_from_cost`](loss.py) 計算 cost 與 reduced χ²；flux-bin 平衡時用有資料的 bin 數當有效觀測數。 |
 
-f01 校正選離 raw flux 最近的 periodic／mirror branch。超過最大位移（預設 0.03 Φ0）保留 raw flux，不當成校正成功。整欄 f01 缺少給 None，逐點缺少給 NaN；工具用 model f01 補值。結果的 mask 只描述本次校正。想使用校正結果，先明確取得 corrected flux，再傳 T1／T2 loader；loader 不推定校正歷史。
+f01 校正選離 raw flux 最近的 periodic／mirror branch。超過最大位移（預設 0.03 Φ0）保留 raw flux，不當成校正成功。整欄 f01 缺少給 None，逐點缺少給 NaN；工具用 model f01 補值。結果的 mask 只描述本次校正。
+
+### T1／T2 曲線的 flux 輸入
+
+兩個 loader 都要求依 CSV 列順序明傳有限的一維 normalized `fluxs`，不讀 CSV 同名欄。需要時先做[紀錄的 flux 換算](../../../resources/record_table/README.md#作者-flux-換算)，再選是否使用上面的 f01 校正。Loader 不代做換算或校正，也不推定前處理歷史。
 
 樣本併表不算 flux、不補 legacy aliases。輸出 CSV 是分析輸入，不取代原始 Run 或快照。Record 規則見 [RecordTable 的作者 flux 換算](../../../resources/record_table/README.md#作者-flux-換算)，CSV 組合見 [Sample merge Notebook](../../../../../notebook_md/analysis/Sample_merge.md)。副軸的座標與缺裝置值規則用 [analysis〈多 device flux 座標〉](../../../analysis/README.md#多-device-flux-座標)，不重做投影。
 

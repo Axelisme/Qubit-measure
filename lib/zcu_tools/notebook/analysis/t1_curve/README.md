@@ -6,9 +6,9 @@
 
 ## 準備輸入
 
-`load_t1_curve_context` 讀 `samples.csv` 中的 `t1_us`；`freq_mhz` 與 `t1_err_us` 可缺。每列須有呼叫端提供的有限一維 `fluxs` 項，不讀 CSV 的同名欄，loader 不做 frame 投影或 f01 校正。需要時先做[紀錄的 flux 換算](../../../resources/record_table/README.md#作者-flux-換算)或選用 [f01 校正](../fit_tools/README.md#按輸入選工具)。模型參數是 `(EJ, EC, EL)`，單位 GHz；需裝置副軸時另用 [`add_device_axis`](../fit_tools/flux_presentation.py)。
+`load_t1_curve_context` 讀 `samples.csv` 中的 `t1_us`；`freq_mhz` 與 `t1_err_us` 可缺。另外明傳[依 CSV 列對齊的 `fluxs`](../fit_tools/README.md#t1t2-曲線的-flux-輸入)。模型參數是 `(EJ, EC, EL)`，單位 GHz；需裝置副軸時另用 [`add_device_axis`](../fit_tools/flux_presentation.py)。
 
-Load 不會自動排除只有上限診斷的讀出鏈 T1。這類列的 `t1_us` 仍是點估計，`t1_upper95_us` 另存上限。若不採用這類點，先篩掉 `t1_upper95_us` 有值的列，再對 flux 陣列用同一 mask。缺誤差仍可保留樣本，按[誤差政策](../fit_tools/README.md#按輸入選工具)處理。
+Load 不會自動排除[Readout-chain T1 保存樣本](../../../../../zcu_lab/v2/readout_chain_t1/guide.md#next-step)時只有單側 95% 上限診斷的列。這類列的 `t1_us` 仍是點估計，`t1_upper95_us` 另存上限。若不採用這類點，先篩掉 `t1_upper95_us` 有值的列，再對 flux 陣列用同一 mask。缺誤差仍可保留樣本，按[誤差政策](../fit_tools/README.md#按輸入選工具)處理。
 
 ## 分階段分析
 

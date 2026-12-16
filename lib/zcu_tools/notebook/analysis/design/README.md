@@ -4,7 +4,7 @@
 
 | 問題 | 入口 |
 | --- | --- |
-| 哪組 `EJ / EC / EL` 通過門檻？ | [`search.py`](search.py) 建候選表、附上能譜、頻率、矩陣元、T1 與讀出 SNR，再對碰撞和門檻篩選。 |
+| 哪組 `EJ / EC / EL` 通過門檻？ | [`search.py`](search.py) 建候選表、附上能譜、頻率、矩陣元、T1 與讀出 SNR，再對碰撞和門檻篩選，例如最低 f01 和矩陣元。門檻由呼叫端選。 |
 | HFSS sweep 的頻率及 anticrossing 怎麼讀？ | [`hfss.py`](hfss.py) 讀 sweep CSV，[`fit_hfss_anticross`](hfss.py) 擬合反交叉。 |
 | 各 photon number 下的讀出 SNR 是多少？ | [`snr.calc_snr`](snr.py) 計算 photon sweep。 |
 

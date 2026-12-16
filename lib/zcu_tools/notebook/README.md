@@ -6,7 +6,7 @@
 
 ## 共用實驗入口
 
-用 [`NotebookAdapter`](adapter.py) 包裝實驗 instance。以下執行量測，需要事先備妥 `soc`、`soccfg`、`device_manager` 以及 `T1Exp` 的 typed `cfg`；`destination` 是要輸出 Labber 檔的本機路徑。
+用 [`NotebookAdapter`](adapter.py) 包裝實驗 instance。以下執行量測，需要事先備妥 `soc`、`soccfg`、`device_manager` 以及 `T1Exp` 的 typed `cfg`；[單 qubit Notebook 的組裝示例](../../../notebook_md/single_qubit.md#open-the-working-point)示範工作點、連線和 manager；不要照抄裝置位址。`destination` 是要輸出 Labber 檔的本機路徑。
 
 ```python fragment
 from zcu_lab.v2.twotone.time_domain.t1.core import T1Exp
@@ -15,7 +15,7 @@ from zcu_tools.notebook import NotebookAdapter
 nb_adapter = NotebookAdapter(soc=soc, soccfg=soccfg, device_manager=device_manager)
 exp = nb_adapter(T1Exp())
 source = exp.run(cfg)
-fit = exp.analyze(T1Exp.Options(skip=3), source=source)
+fit = exp.analyze(T1Exp.Options(skip=3), source=source)  # 範例：略過開頭三點。
 path = exp.save(destination, source=source, unique=True)
 ```
 
@@ -39,7 +39,7 @@ Core 正常回傳且呈現成功，才一起發布新 RunRecord 與 evidence。`
 
 ## Save 與接受校準
 
-1. 用 [`entry.documents(point=label)`](../resources/entry/README.md#notebook-文件組) 選目的地；省略 `point` 用 global。直接改本機物件要明確 `save()`，批次編輯可用 `document.edit()`。[Alias 表](../resources/entry/README.md#global-與-point-alias-表) 說明語法、文件驗證失敗與提交行為。
+1. 用 [`entry.documents(point=label)`](../resources/entry/README.md#notebook-文件組) 選目的地。global／point 的選法與文件如何提交見該連結。[Alias 表](../resources/entry/README.md#global-與-point-alias-表) 說明語法、文件驗證失敗與提交行為。
 2. 用 [`exp.save_run(point, source=source)`](adapter.py) 保存正式 Run。`source` 必須是該 adapter 最近成功 Run 的同一筆 record。它用 [ADR-0063 的保存契約](../../../docs/adr/0063-persistence-ownership.md#保存目的與-owner) 捕捉已提交文件與量測 evidence。`aliases={...}` 是本次覆寫，不改 alias 檔；解析後的 roles 用於保存的快照、ledger、Labber comment 和命名，不用來組 cfg 或挑寫回元件。輸出主檔的位置、命名 callback 和圖形見[一組產物的保存](../experiment/README.md#保存一組產物)。
 3. 用 [`SavedRun.accept`](saving.py) 明確提交校準。用具體 path、library key 或元件名，不用 `$alias` 或 role。帶 `source=fit.source` 可在寫入前核對 Run。此 handle 固定綁定保存時的文件，即使後來執行另一 Run 或切 point 也不改。Record 的校準內容由 caller 提供；要保存同次 flux frame 和 device snapshot，依 [lab 的 Notebook record policy](../../../zcu_lab/v2/measure-authoring.md#record-policy) 捕捉，不讀取接受時的 live 值。[ADR-0082〈Record 與分析〉](../../../docs/adr/0082-component-flux-frame.md#record-與分析) 說明這個來源限制。
 

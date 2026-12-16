@@ -6,7 +6,7 @@
 
 ## 準備輸入
 
-Load 讀 `samples.csv` 的 `t1_us` 和 `t2e_us`。把有限的一維 `fluxs` 按 CSV 列順序明傳，即使 CSV 有 `flux` 欄也不讀。缺頻率、誤差或 Ramsey lifetime 用 NaN 表示。要由 record 換算，先用 [作者 flux 換算](../../../resources/record_table/README.md#作者-flux-換算)；要校正 f01，先用 [fit_tools](../fit_tools/README.md#按輸入選工具)。Load 不隱式投影或校正。
+Load 讀 `samples.csv` 的 `t1_us` 和 `t2e_us`。另外明傳[依 CSV 列對齊的 `fluxs`](../fit_tools/README.md#t1t2-曲線的-flux-輸入)。缺頻率、誤差或 Ramsey lifetime 用 NaN 表示。
 
 ## 分階段分析
 
@@ -23,7 +23,7 @@ Photon-only fit 或平均容易把離開甜點位置的 flux noise 算入 photon
 
 ### `fit.py` — joint pure-dephasing fit
 
-[`fit_t2_noise_params`](fit.py) 預設擬合 `Γφ_obs = 1/T2 - 1/(2*T1)`，兩個時間都是實測。若有提供誤差，擬合會把誤差傳遞成 rate 權重。不用模型 T1 取代量測值。時間與時間誤差用 µs，Γφ 用 µs⁻¹；`domega_dflux` 用 rad/µs/Φ0。`A_phi` 用 Φ0/√Hz，echo 的 flux-noise rate 是 `sqrt(ln 2) * A_phi * |domega_dflux|`。`kappa_over_2pi_mhz` 和 `chi_over_2pi_mhz` 用 MHz，chi 是兩個讀出 pull 的完整差，不是半差。兩種 rate 的[純公式](../../../simulate/dephasing.py)由 simulate 擁有。
+[`fit_t2_noise_params`](fit.py) 預設擬合 `Γφ_obs = 1/T2 - 1/(2*T1)`，兩個時間都是實測。若有提供誤差，擬合會把誤差傳遞成 rate 權重。不用模型 T1 取代量測值。時間與時間誤差用 µs，Γφ 用 µs⁻¹；`domega_dflux` 用 rad/µs/Φ0。`A_phi` 用 Φ0/√Hz。`kappa_over_2pi_mhz` 和 `chi_over_2pi_mhz` 用 MHz，chi 是兩個讀出 pull 的完整差，不是半差。[兩種 rate 的公式](../../../simulate/dephasing.py)不含 T1；熱光子公式的 κ 和 χ 用角頻率，由 helper 將 MHz 輸入各乘 2π。
 
 `T2FitParams` 中非 None 的 `A_phi`、`n_th` 才進模型。固定 `n_th` 表示保留、但不估計 photon 通道；設為 None 才移除。結果的 `correlation` 按 `free` 排序，不包含固定或停用參數。除了 optimizer 的 `success`，另查 [Jacobian 的辨識診斷](../fit_tools/README.md#identifiability-diagnostics)，才能發現弱參數或 covariance 不可用的情形。
 
