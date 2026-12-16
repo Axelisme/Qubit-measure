@@ -74,9 +74,9 @@ def test_dyson_hard_weak_drive_limit_keeps_grouped_narrowing() -> None:
         closing(evolution.Engine(1, backend="cpu")) as engine,
     ):
         with pytest.raises(evolution.NoValidKernel, match=r"requires .*r <= 0.1"):
-            routing.inspect_dispatch(engine, grouped, (timeline,), families=("dyson",))
-        with pytest.raises(evolution.NoValidKernel, match=r"requires .*r <= 0.1"):
             routing.evolve(engine, grouped, (timeline,), routes=routes)
+        with pytest.raises(evolution.NoValidKernel, match=r"requires .*r <= 0.1"):
+            routing.inspect_dispatch(engine, grouped, (timeline,), families=("dyson",))
 
         independent = replace(model, coherence_groups=())
         with closing(evolution.ModelSource(initial, lambda _: independent)) as source:
