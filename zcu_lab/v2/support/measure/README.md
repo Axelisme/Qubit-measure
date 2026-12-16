@@ -2,7 +2,7 @@
 
 # Measure domain support
 
-`zcu_lab.v2.support.measure` 供 concrete adapter 共用，不 import leaf adapter 或 `zcu_lab.definitions`。只屬於一個實驗的政策留在該實驗；同一家族專用的 helper 留在家族內。Core 不依賴本 package。套件分工見 [ADR-0072〈實驗計算與 GUI 接線〉](../../../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線)，重載時的固定依賴見 [Measure authoring](../../measure-authoring.md#實驗重載)。
+`zcu_lab.v2.support.measure` 放至少兩個 concrete adapter 共用的表單政策、分析型別和寫回工具，不 import leaf adapter 或 `zcu_lab.definitions`。只屬於一個實驗的政策留在該實驗，也不從本 package 的 facade re-export；同一家族專用的 helper 留在家族內。共用表單初值不決定寫回或量測順序。Core 不依賴本 package。套件分工見 [ADR-0072〈實驗計算與 GUI 接線〉](../../../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線)，重載時的固定依賴見 [Measure authoring](../../measure-authoring.md#實驗重載)。
 
 ## Mux 綁定驗證
 
@@ -15,15 +15,15 @@
 | 需要兩個 qubit 位置 | [`captured_qubits`](paired_qubits.py) 找出兩個不同元件在完整 `$mux.qubits` 的位置，核對已綁 readout 的類別與 tone 數。只有 caller 要求時才解析 coupler，不限制 qubit 或 coupler 子種類。 |
 | Ref／inline readout 經編輯再送 Run | [`TwoQubitForm.to_cfg`](paired_qubits.py) 先做一般 lowering，再以同次 capture 核對實際 cfg 的完整 tone 數。不符便在 `readout` 返回 `FormErrors`，不修改草稿。 |
 
-這些查詢不選擇 active tones。Group 是 lab 定義，見 [ADR-0072〈Mux group 是實驗室的 component 定義〉](../../../../docs/adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)；完整清單與參與索引的規則見 [ADR-0079](../../../../docs/adr/0079-form-field-transitions.md#固定具名元素與參與清單)。
+需要檢查配對的 adapter 在 `make_form(ctx)` 建 Form 前呼叫驗證入口。這些查詢不選擇 active tones。Group 是 lab 定義，見 [ADR-0072〈Mux group 是實驗室的 component 定義〉](../../../../docs/adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)；完整清單與參與索引的規則見 [ADR-0079](../../../../docs/adr/0079-form-field-transitions.md#固定具名元素與參與清單)。
 
 ## Mux 表單初值
 
 [`mux_readout_initial`](mux_forms.py) 是 `$mux.module.readout` 的共用選源。一般表單有 slot 就引用完整 module，不讀未採用的 fallback；無 slot 才以 `readout/mux:blank` 和 group wiring、resonator 校準建立可編輯的初值，timing 留必填空白。Readout spectroscopy 選 `wait_for_ringup=True`，有 slot 時複製而不修改來源，兩條分支都依 group 建 tones。飛行時間、κ、ADC window 和 post-delay 的算法及缺值條件見該函式 docstring；初值不是裝置驗證，capability 仍在 Run 檢查。
 
-`READOUT_ELEMENTS` 固定 readout 的槽數而非欄位值。Tone 的 ADC 來自 `$mux.wiring.ro_ch[i]`，位置不是 ADC 編號。`captured_mux_participants` 將 capture 的 `$participants` 依完整 qubit 或 resonator 清單轉為原位索引。外群名稱留作 invalid draft，讓操作者可以改正；非空清單的未綁元素不當成「全選」。`mux_tone_initials` 只在建立初值時清空非參與 tone 的指定 drive、pulse 或 sweep 欄位，平常編輯選取不清除草稿。完整 readout 身分與局部 `flux_dev` 不因未參與而省略。參與欄位與 recovery 的預設詳見 [`mux_forms.py`](mux_forms.py)。
+`READOUT_ELEMENTS` 固定 readout 的槽數而非欄位值。Tone 的 ADC 來自 `$mux.wiring.ro_ch[i]`，位置不是 ADC 編號。`captured_mux_participants` 將 capture 的 `$participants` 依完整 qubit 或 resonator 清單轉為原位索引。外群名稱留作 invalid draft，讓操作者可以改正；非空清單的未綁元素不當成「全選」。`mux_tone_initials` 只在建立初值時清空非參與 tone 的指定 drive、pulse 或 sweep 欄位，平常編輯選取不清除草稿。完整 readout 身分與局部 `flux_dev` 不因未參與而省略。參與欄位與 recovery 的預設詳見 [`mux_forms.py`](mux_forms.py)。Recipe 省略值和明填 null 的差別見 [Mux recipe 輸入](../../../recipes/mux-guide.md#choose-inputs)，不要把 recipe 的 KEEP 當成表單預設。
 
-[`mux_readout_seed_metadata`](mux_forms.py) 依選到的 Slot 或 Template 記初值來源。只把固定常數 fallback 標為未校準，不把 capture 的推導值標為 measured，也不替 ref-only slot 補資料。捕捉時點及保留使用者輸入的規則見 [ADR-0073](../../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)。
+[`mux_readout_seed_metadata`](mux_forms.py) 依選到的 Slot 或 Template 記初值來源。Readout 與 flux 表單共用 [`seed_metadata`](seed_metadata.py)；只把固定常數 fallback 標為未校準，不把 capture 的推導值標為 measured，也不替 ref-only slot 補資料。捕捉時點及保留使用者輸入的規則見 [ADR-0073](../../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)。
 
 ## 其他表單初值
 
@@ -31,20 +31,20 @@
 | --- | --- |
 | 選 library 或 template | [`ctx_helpers.source`](ctx_helpers.py) 從固定 capture 選 ref-only `Slot` 或原本的 `Template`，不改 Template 的 seed。 |
 | T1 時間尺度 | [`t1_initial_time`](ctx_helpers.py) 分開普通 T1 與 tone T1 的選源，區分缺值與已存無效值。自然等待不選 tone T1，倍率由 caller 決定。 |
-| Rabi pulse 與掃描上限 | [`rabi_initial_values`](rabi_initial_values.py) 的 `len_rabi_length_stop` 和 `amp_rabi_initial_pulse` 分別推導上限或選 pulse，保留 arb 資產，不 materialize 或寫回校準。各 Form 自己宣告 gain endpoint。 |
+| Rabi pulse 與掃描上限 | [`rabi_initial_values`](rabi_initial_values.py) 的 `len_rabi_length_stop` 和 `amp_rabi_initial_pulse` 分別推導上限或選 pulse，保留 arb 資產，不 materialize 或寫回校準。各 Form 自己宣告掃描端點；[`qub_probe_gain_seed_metadata`](seed_metadata.py) 標記 Template 的 gain 初值，路徑由 caller 指定。 |
 | CZ library gate | [CZ gate](#cz-gate) 依兩個位置檢查 capture，並提供明選的 cosine fallback。 |
 
 ## Flux form defaults
 
-[`qubit_flux_initial_values`](flux_defaults.py) 讀固定 FormEnv，使用選定裝置及 detached device info 回推 half／integer，不讀 driver。缺 selected device 或校準時留空。掃描 margin 由 caller 選，global Mux 的區間合併見 [`global_flux_interval`](mux_flux_forms.py)。Local Mux 裝置須用同一原生單位，不換算。
+[`qubit_flux_initial_values`](flux_defaults.py) 讀固定 FormEnv，使用選定裝置及 detached device info 回推 half／integer，不讀 driver。缺 selected device 或校準時留空。掃描 margin 由 caller 選。Global Mux 用 `$mux.flux_dev`，由 [`global_flux_interval`](mux_flux_forms.py) 合併個別 qubit 的範圍。Local Mux 各 qubit 用自己的 DC 線，須用同一原生單位，不換算。
 
-Analyze 的 picker 改用同次 Run 的來源。[`flux_pick_initial_points`](ctx_helpers.py) 用實際 `cfg.flux_dev`、捕捉的 frame 和 Run snapshot 求初線，不用目前控制值。Mux 同樣使用原始 `tone` index，typed updates 只覆寫指名的初線，不改 capture 或其他 tone。操作員動線見 [Flux picker](../../operator-workflow.md#place-flux-lines)。
+Analyze 的 picker 改用同次 Run 的來源。[`flux_pick_initial_points`](ctx_helpers.py) 用實際 `cfg.flux_dev`、捕捉的 frame 和 Run snapshot 求初線，不用目前控制值。Mux 以原始 `tone` index 選 participant。以 [`MuxFluxPickParams`](../../mux/onetone_flux_local/gui.py) 查 `flux_half`／`flux_int` 的單位和各自的 fallback；在同次 Analyze 用 typed updates，只覆寫指名的初線，不改 capture 或其他 tone。Picker 完成只產生該 qubit 的提案，不執行 Apply。操作見 [Flux picker](../../operator-workflow.md#place-flux-lines)，MCP 交接見 [Mux recipe 的 picker handoff](../../../recipes/mux-guide.md#picker-handoff-and-selected-writeback)。
 
 ## Fluxdep writeback
 
 [`fluxdep_writeback_items`](writeback_helpers.py) 接收 Analyze 已選的 qubit、實際被掃的裝置和 Run record，按 [ADR-0082 的量測寫回規則](../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)生成三項提案：帶號的 `flux.period.<device>`、預選的 `flux.offset`、保存原始擬合與取得時 frame 的 ordinary record。它不執行 Apply，也不因同次掃到其他線而拒絕。Offset 的 note 列其他裝置的原生讀值、單位與 flux 貢獻，包含有效的 0；沒有此類裝置時無 note。缺 capture、缺 Run snapshot 和不合法貢獻值的處理見 docstring，不從目前裝置補值。
 
-[`captured_qubit_flux`](record_frame.py) 供 record writer 或 workflow Plan 複製固定 capture 的 `{offset, period}`，未校準不等於缺 capture。Ordinary record 保存原始的 fitted half／integer／正 period、被掃裝置及完整 connected-device snapshot，不把新 point 校準寫入 `flux_frame`。校準與原始 record 的分工見 [ADR-0082〈Record 與分析〉](../../../../docs/adr/0082-component-flux-frame.md#record-與分析)。
+[`captured_qubit_flux`](record_frame.py) 供 record writer 或 workflow Plan 複製固定 capture 的 `{offset, period}`，未校準不等於缺 capture。Ordinary record 保存原始的 fitted half／integer／正 period、被掃裝置及完整 connected-device snapshot，不把新 point 校準寫入 `flux_frame`。[`RecordWriteback`](../../../../lib/zcu_tools/gui/app/measure/writeback/items.py) 說明 run_id 等 provenance 由 append owner 補入，不由 Lab 重建。校準與原始 record 的分工見 [ADR-0082〈Record 與分析〉](../../../../docs/adr/0082-component-flux-frame.md#record-與分析)。
 
 ## CZ gate
 
@@ -54,7 +54,7 @@ Analyze 的 picker 改用同次 Run 的來源。[`flux_pick_initial_points`](ctx
 
 ## 結果、存檔和讀出寫回
 
-- [`mux_results.py`](mux_results.py) 供 recipe 消費 native analysis 的 JSON 形狀，保留 `index`、`outcomes` 與失敗原因。有來源 cfg 才提供 `names`；以 `names[index]` 查身分，不拿 outcome 的列號當原始序號。寫回目的地仍由固定 capture 驗證，沒有 capture 就不提案。JSON 轉換歸[框架的分析摘要契約](../../../../lib/zcu_tools/experiment/README.md)，adapter 不另建位置投影。
+- [`mux_results.py`](mux_results.py) 供 recipe 消費 native analysis 的 JSON 形狀，保留 `index`、`outcomes` 與失敗原因。有來源 cfg 才提供 `names`；以 `names[index]` 查身分，不拿 outcome 的列號當原始序號。寫回的 `ElementIdentity` 仍取原始位置，目的地由固定 capture 驗證，沒有 capture 就不提案。JSON 轉換歸[框架的分析摘要契約](../../../../lib/zcu_tools/experiment/README.md)，adapter 不另建位置投影。
 - [`mux_save_stem` 與 `mux_readout_save_stem`](mux_save_names.py) 為 GUI 自己的 `AXES_SPEC` 選命名，不改 core 宣告。前者用 cfg 中參與的 qubit 名，後者用 readout label；完整 run ID 不截短。缺可用 cfg 或名字則用預設 roles 命名，不查目前 group。
 - [`read_chi_kappa`](singleshot_shared.py) 從固定 Run capture 取 Analyze 的 χ／κ。分類與混淆矩陣讀 saved readout cfg。[`rabi_calibration_writeback`](singleshot_rabi.py) 將有效的聯合 fit 交給 builder，提出完整 classifier replacement，不以 live point 補 cfg 或 capture。讀出模組的校準規則見 [ADR-0074](../../../../docs/adr/0074-flat-readout-module.md)。
 - [`tuning_scalar_writeback`](readout_tuning.py) 取 Run 的讀出模組與選中格設定，目的地以 capture 解析 `$resonator.module.readout`。缺 pulse readout 目標時不提候選。DPM 的合併及 proposal 接法見 [Measure authoring〈Readout 分析與 writeback〉](../../measure-authoring.md#readout-分析與-writeback)。
