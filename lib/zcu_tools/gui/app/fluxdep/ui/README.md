@@ -80,7 +80,7 @@ Zoom（Z）拉矩形放大，Pan（P）拖動視野，Reset view（Home）回到
 搜尋與擬合數值由 `analysis.fluxdep` 擁有。
 搜尋診斷圖由 `plotting.fluxdep` 建立原生 Figure，再由共用 `gui.plotting` 呈現。
 重開工作後，Search 在診斷圖的位置顯示已存 fit 摘要。Show 疊加目前的譜與選點，不重播原搜尋診斷。
-Entry／component 選擇使用 [analysis_project](../../analysis_project/README.md)，不接 Measure 的硬體或 tab owners。
+Export 區獨立於 Search 表單，使用 `PredictorExportBox` 選擇路徑並顯示收據與警告。Fluxdep 不接 Measure 的硬體或 tab owners。
 
 UI 回呼與訂閱經 LifetimeScope 登記，替換 editor 前先關閉它的 scope。
 J3 和 J6 預覽共用 app 的互動 runner。替換 editor 先解除 Session 訂閱並停止防抖計時，再移除 widget。已送出的預覽仍由 runner 持有，晚到的結果不碰已拆除的畫面。
@@ -94,7 +94,7 @@ J3 和 J6 預覽共用 app 的互動 runner。替換 editor 先解除 Session �
 
 **規則。** 當前分頁的預覽只補它缺的段。每個來源頁只畫該來源合併前的候選點，不用等合併。該來源的新檢定數回來前停用 NFA 和門檻欄，避免拿舊檢定數換算。
 
-每次會改點的提交另送一個完整偵測工作。它使用提交的參數及選區，經 app runner 執行。owner loop 收到最新結果才發布，不在主執行緒重算。等待期間 Sample 顯示 computing，Fit 分頁、階段按鈕、譜選單、Search、Open…、Save… 和 Export params… 停用。最新工作失敗時 Sample 顯示 unpublished，tooltip 列出原因。原有採點、選區遮罩和 fit 保持原樣。
+每次會改點的提交另送一個完整偵測工作。它使用提交的參數及選區，經 app runner 執行。owner loop 收到最新結果才發布，不在主執行緒重算。等待期間 Sample 顯示 computing，Fit 分頁、階段按鈕、譜選單、Search、Open…、Save… 和 Export 停用。最新工作失敗時 Sample 顯示 unpublished，tooltip 列出原因。原有採點、選區遮罩和 fit 保持原樣。
 
 **例子。** 在 Source 2 改斜率上限後，當前頁只等新 S 和候選點。完整偵測一結束就發布，無須進 Display。離開 J3 再回來只重新顯示預覽，不重新發布。
 

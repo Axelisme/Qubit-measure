@@ -1,6 +1,6 @@
 # Analysis project
 
-**讀者：** framework-dev、agent。從既有 Result entry 找到可分析的 fluxonium 元件，並理解兩個分析 GUI 如何組裝目標與讀譜選擇。
+**讀者：** framework-dev、agent。從既有 Result entry 找到可分析的 fluxonium 元件，了解 Dispersive 如何組裝目標，以及兩個分析 GUI 共用的讀譜選擇。
 
 ## Quick start
 
@@ -15,17 +15,17 @@ def analysis_candidates(entry: ResultEntry) -> tuple[str, ...]:
     return fluxonium_components(snapshot(entry.parameters()))
 ```
 
-若從 GUI 選目標，使用 [Fluxdep 的 Project…](../fluxdep/README.md#quick-start) 或 [Dispersive 的 Entry](../dispersive/README.md#quick-start)。兩個 launcher 使用[同一組 CLI 選項](#cli-options)。
+從 Dispersive 的 [Entry](../dispersive/README.md#quick-start) 或 [CLI](#cli-options) 選擇目標。Fluxdep 從 [J4 指定 predictor 路徑](../fluxdep/README.md#entry-and-export)，不開 entry。
 
 ## Learn
 
 ### Fluxonium 元件與分析目標
 
-腳本拿到 global 參數文件後，只需知道哪些元件可分析。[`gui.app.analysis_project.core.fluxonium_components`](#fluxonium_components) 是框架唯一判斷 fluxonium kind 的地方，不讀 alias，也不持有 GUI 狀態。腳本若還需要儀器與校準資訊，呼叫 [`gui.app.fluxdep.core.component_flux_context`](../fluxdep/README.md#component_flux_context)。
+腳本拿到 global 參數文件後，只需知道哪些元件可分析。[`gui.app.analysis_project.core.fluxonium_components`](#fluxonium_components) 是框架唯一判斷 fluxonium kind 的地方，不讀 alias，也不持有 GUI 狀態。
 
-GUI 還要處理路徑、選單和預設值。它先以 [`AnalysisEntry`](#analysisentry) 開啟既有 entry，再用 [`AnalysisTarget`](#analysistarget) 保存明確選定的元件。`project_root/result` 是 Result root，`project_root/Database` 是 Database root。[`EntryDialog`](#entrydialog) 與 [CLI](#cli-options) 都遵守這個慣例。兩個 behavior 先呼叫注入的 lab registrar，再視 [`AnalysisSelection`](#analysisselection) 開啟目標。Framework 不 import lab。
+GUI 還要處理路徑、選單和預設值。它先以 [`AnalysisEntry`](#analysisentry) 開啟既有 entry，再用 [`AnalysisTarget`](#analysistarget) 保存明確選定的元件。`project_root/result` 是 Result root，`project_root/Database` 是 Database root。[`EntryDialog`](#entrydialog) 與 [CLI](#cli-options) 都遵守這個慣例。Dispersive behavior 先呼叫注入的 lab registrar，再視 [`AnalysisSelection`](#analysisselection) 開啟目標。Framework 不 import lab。
 
-`resources.entry.ResultEntry` 擁有 global 參數的 `parameters()`、predictor／dispersive 目錄及 analysis ledger。分析不呼叫 Database Save。[`gui.app.fluxdep.core.export_fluxdep_fit`](../fluxdep/README.md#export_fluxdep_fit) 決定 predictor 檔名，並在 [`FitExportReceipt`](../fluxdep/README.md#fitexportreceipt) 回報寫入路徑。App 不建立新 entry，不從 chip／qubit 推導舊兩級 project 路徑，不掃描 result scope，也沒有 `params.json` CLI 或 Notebook `params.json` fallback。
+`resources.entry.ResultEntry` 擁有 global 參數的 `parameters()`、predictor／dispersive 目錄及 analysis ledger。分析不呼叫 Database Save。App 不建立新 entry，不從 chip／qubit 推導舊兩級 project 路徑，不掃描 result scope，也沒有 `params.json` CLI 或 Notebook `params.json` fallback。
 
 ### 選擇原始光譜
 

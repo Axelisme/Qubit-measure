@@ -2,7 +2,6 @@
 
 Examples:
     uv run python -m apps.fluxdep
-    uv run python -m apps.fluxdep --project-root .. --entry cooldown --component Q1
 """
 
 from __future__ import annotations
@@ -12,10 +11,6 @@ import sys
 from functools import partial
 from pathlib import Path
 
-from zcu_tools.gui.app.analysis_project.launcher import (
-    add_analysis_entry_cli_options,
-    analysis_selection_from_args,
-)
 from zcu_tools.gui.launcher import (
     add_runtime_cli_options,
     runtime_options_from_args,
@@ -31,15 +26,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         description="Launch the fluxonium flux-dependence fitting GUI",
     )
     add_runtime_cli_options(parser)
-    add_analysis_entry_cli_options(parser)
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     """Launch the analysis GUI with CLI arguments; --help exits before assembly."""
     args = _parse_args(sys.argv[1:] if argv is None else argv)
-    # Anchor default result/database paths at the repo root, not cwd.
-    project_root = str(PROJECT_ROOT)
 
     from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
     from zcu_tools.gui.runtime import launch_gui_runtime
@@ -55,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
         behavior_factory=partial(
             FluxDepGuiBehavior,
             lab,
-            selection=analysis_selection_from_args(args, project_root=project_root),
+            simulation_root=PROJECT_ROOT / "Database" / "simulation",
         ),
     )
 

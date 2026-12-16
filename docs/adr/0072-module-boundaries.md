@@ -261,13 +261,13 @@ Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`s
 | 入口 | Protocol owner（省略 `zcu_tools` 前綴） | 欄位 |
 | --- | --- | --- |
 | Measure GUI | `gui.app.measure.lab.MeasureGuiLab` | `register_components`、`register_experiments`、`templates`、`workflow_attachments`、`catalog_reload_policy` |
-| Fluxdep GUI | `gui.app.fluxdep.lab.FluxDepGuiLab` | `register_components`、`fluxdep_export_planner`、`component_flux_context_provider`、`fluxdep_experiment_types` |
+| Fluxdep GUI | `gui.app.fluxdep.lab.FluxDepGuiLab` | `fluxdep_experiment_types` |
 | Dispersive GUI | `gui.app.dispersive.lab.DispersiveGuiLab` | `register_components`、`dispersive_experiments` |
 | Measure MCP | `mcp.measure.lab.MeasureMcpLab` | `register_components`、`recipes` |
 
 Lab 的 `register_experiments` 可接收選填 `record_source`，在 Registry 接受 Adapter 後交付該 key 和直接宣告常量或 factory 的模組。值與來源取自同一模組，不經 re-export、不讀 Run，也不另維護來源表。
 
-**例子。** 三個 GUI 根解析 CLI、取 lab 宣告，用 `functools.partial` 綁 behavior 參數。Launcher 先建 logging，再呼叫 zero-arg factory，讓註冊與建構錯誤進 session log。`logging_namespaces` 直接取 lab tuple，不另設 Protocol。兩個 analysis behavior 先註冊元件，再按 `AnalysisSelection` 開 target；selection 只轉換 CLI，未選 entry 不開 target，只有 component 沒有 entry 就報錯。註冊與開啟錯誤原樣傳遞，不藏在選擇 callback 或保留舊 `project` keyword。API 見[程序 runtime](../../lib/zcu_tools/gui/README.md#process-runtime-runtimepy)。Measure MCP 用 `main(lab, *, gui_module)` 註冊元件及取 recipes。
+**例子。** 三個 GUI 根解析 CLI、取 lab 宣告，用 `functools.partial` 綁 behavior 參數。Launcher 先建 logging，再呼叫 zero-arg factory，讓註冊與建構錯誤進 session log。`logging_namespaces` 直接取 lab tuple，不另設 Protocol。Fluxdep 根傳入 simulation database 目錄，behavior 不在啟動時開 entry。Dispersive behavior 先註冊元件，再按 `AnalysisSelection` 開 target；selection 只轉換 CLI，未選 entry 不開 target，只有 component 沒有 entry 就報錯。註冊與開啟錯誤原樣傳遞，不藏在選擇 callback 或保留舊 `project` keyword。API 見[程序 runtime](../../lib/zcu_tools/gui/README.md#process-runtime-runtimepy)。Measure MCP 用 `main(lab, *, gui_module)` 註冊元件及取 recipes。
 
 [Registry key 路徑檢查](../../tools/README.md#registry-key-paths) 用 assembly 提供的 registrar 和真 Registry 核對一對一覆蓋。例如 ZigZag 的 gain 和 freq 是兩個 key，來源都是直接宣告兩個 Adapter 的 `zigzag_scan.gui`。
 
@@ -348,22 +348,22 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 ### 分析 app 的 entry/component owner
 
-**規則。** Fluxdep 與 dispersive 共用讀檔、光譜投影及 fluxonium 目標判斷。腳本使用同一套 helper，不必啟動 GUI。
+**規則。** Fluxdep 與 dispersive 共用讀檔與光譜投影。腳本使用同一套 helper，不必啟動 GUI。
 
 - `datafile.read_spectrum_source` 讀取 native source。`analysis.fluxdep.native` 將已讀取的 Container 或 Labber 資料投影成光譜。
 - `resources.fluxdep_session_file` 讀寫 [spectrums v3](../storage-format-history/fluxdep-spectrums-v3.md)。Notebook 和 GUI 共用分析工作檔，數值分析及結果型別留在 `analysis`，離線轉換留在 `migrations`。
 - `resources.entry` 擁有 `AliasTable` 及其有序 alias mapping 的契約，見 [ADR-0063〈Global 與 point alias 表〉](0063-persistence-ownership.md#global-與-point-alias-表)。Alias 表不組裝分析目標，也不判斷元件 kind。
-- `gui.app.analysis_project.core` 的 `fluxonium_components` 是框架唯一判斷 fluxonium kind 的地方。兩個 app 都只接受 fluxonium 類目標。
-- `gui.app.fluxdep.core` 擁有 `export_fluxdep_fit`、匯出 planner 與收據型別、`require_export_unit`，以及 `component_flux_context` 和 `ComponentFluxProvider`。Predictor 與 dispersive 的檔案格式仍由 `resources` 擁有。
+- `gui.app.analysis_project.core` 的 `fluxonium_components` 是框架唯一判斷 fluxonium kind 的地方。Dispersive 只接受 fluxonium 類目標。
+- `gui.app.fluxdep.core` 擁有 `export_fluxdep_fit` 與收據型別。它把當前各譜的對齊線交給 `analysis.fluxdep.flux_frame` 推導 predictor 的 flux frame。Predictor 與 dispersive 的檔案格式仍由 `resources` 擁有。
 - `gui.app.analysis_project` 的其餘模組組裝 `AnalysisEntry` 與 `AnalysisTarget`，處理 CLI、`EntryDialog`、`NativeSpectrumDialog` 及變數和軸的預選。`gui.app.fluxdep` 的其餘模組檢查 fit state，並從 GUI state 組裝結果圖與 helper 的輸入。
 
-**例子。** GUI 依 `project_root` 的路徑慣例開 entry，再選 component。未明選 component 時，GUI 以 global `qubit` alias 作預設，缺失或無效則由 dialog 要求明選。手動匯出時，GUI 檢查 fit、分析目標和對齊譜是否齊備，再把 `target.resource`、`target.component` 及對齊後的光譜交給 `export_fluxdep_fit`。搜尋後改過輸入不阻止匯出已有的 fit，背景搜尋交付仍驗證輸入版本。腳本可直接傳入 `ResultEntry`、元件名稱與對齊後的光譜，不必建立 `AnalysisTarget` 或 `AlignmentPublication`。
+**例子。** Dispersive 依 `project_root` 的路徑慣例開 entry，再選 component。未明選 component 時，GUI 以 global `qubit` alias 作預設，缺失或無效則由 dialog 要求明選。Fluxdep 查有 fit 和對齊譜，就將指定的 predictor 路徑、fit 參數以及目前所有譜交給 `export_fluxdep_fit`。搜尋後改過輸入不阻止匯出已有的 fit，背景搜尋交付仍驗證輸入版本。腳本可直接傳入路徑、fit 與 `FluxdepSpectrum` 集合，不必建立 `AnalysisTarget` 或 `AlignmentPublication`。
 
 **邊界。** 這是兩個分析 app 的長期分工。兩個 `core` 各以一條 import-linter contract 落實[模組定位](#模組定位)的限制，並禁止 import 同一個 app 的其他模組。`gui.app.fluxdep.core` 可依賴 `gui.app.analysis_project.core`。共用 GUI、session、remote、measure 與 workflows 不依賴分析 owner，由 `shared-no-analysis-project` 檢查。Framework 不 import lab。舊 chip／qubit 目錄由 `migrations` 處理，app 不做相容讀取、不呼叫 Database Save，也不以 Notebook 的 `params.json` 作 fallback。`NativeSpectrumDialog` 只接收 caller 提供的裝置選項，不讀 component 或 predictor，也不處理 fluxdep 的 Type、對齊來源或對齊參考線。`nearest_existing` 仍歸 `gui.widgets.file_dialog`。
 
 **否決的選項。**
 
-- 讓腳本透過 GUI state 匯出。腳本只需要資源、元件與分析結果，不需要 GUI 的選擇或發布狀態。
+- 讓腳本透過 GUI state 匯出。腳本可直接傳入分析資料與路徑，不需要 GUI 的選擇或發布狀態。
 - 把所有中性物件都移到下層能力模組。只服務 app 流程的 helper 若分散到其他模組，會把 app 規則帶到下層。
 - 在 fluxdep 匯出模組定義 fluxonium kind。Dispersive 會經由共用選擇邏輯間接依賴 fluxdep 的匯出規則。
 - 由 lab 注入 fluxonium kind pattern。兩個 app 的啟動、lab 組裝與腳本匯出都得多傳一項共用判斷。
@@ -381,7 +381,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 **例子。** 指名讀取時，名稱缺席不回傳該鍵，名稱在但沒有有限數值則報錯。讀全部時，缺值、非數值、bool 或非有限數值都略過。兩種讀法都把缺單位視為 `native`，讀取的數值項帶無效單位就報錯並指名。詳細契約見 [Device README](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)。
 
-**邊界。** 這是 device 與呼叫模組之間的長期分工。Fluxdep Load 不比對 component 單位。換算時，被掃儀器的值來自掃描軸，不重加 snapshot 值。其他儀器只在參與換算時比對單位；單位須完全相同，`native` 只等於 `native`，不換算。整份 snapshot 未記錄不等於已記錄但個別儀器缺席；個別缺席依 [[0082]] 貢獻 0。
+**邊界。** 這是 device 與呼叫模組之間的長期分工。Fluxdep Load 不比對 component 單位。換算時，被掃儀器的值來自掃描軸，不重加 snapshot 值。其他儀器只在參與換算時比對單位；Fluxdep Export 使用 `analysis.flux.require_compatible_device_units`，未記錄的單位與任意單位相容。Dispersive Load 與多儀器聯立求解仍精確比對，`native` 只等於 `native`。兩種規則都不換算。整份 snapshot 未記錄不等於已記錄但個別儀器缺席；個別缺席依 [[0082]] 貢獻 0。
 
 **否決的選項。**
 - 替 `snapshot_scalar_values` 加上「全部儀器」模式。同一函式收到同一份含非數值項的 snapshot，會因模式不同而在報錯與略過之間切換。

@@ -34,7 +34,6 @@
 | `catalog_reload_policy` | `zcu_tools.gui.app.measure.lab.CatalogReloadPolicy` 指定 source packages、reload 與 preserved 模組和 catalog module。Source 路徑從 `zcu_lab.__file__` 與 `zcu_tools.__file__` 推得。 |
 | `logging_namespaces` | GUI launcher 使用的額外 logger namespace tuple。 |
 | `fluxdep_export_planner` | [`zcu_lab.fluxdep_export.plan_fluxdep_export`](fluxdep_export.py) 提出元件寫回。 |
-| `component_flux_context_provider` | [`zcu_lab.component_flux.component_flux_context`](component_flux.py) 投影元件 flux frame 與預設裝置。 |
 | `fluxdep_experiment_types` | `zcu_lab.assembly` 的掃 flux 實驗名到 OneTone／TwoTone 對照。Fluxdep 用鍵篩選 Skip，用值預選 Type。 |
 | `dispersive_experiments` | `zcu_lab.assembly` 的 one-tone 掃 flux 實驗名。Dispersive 用它篩選 Skip。 |
 
@@ -46,11 +45,9 @@ Measure 先註冊 components，接著以 `lab.templates` 建 `Registry` 並呼�
 
 ### Fluxdep 的寫回與元件 flux
 
-撰寫 lab fluxdep callback 時，從 [`zcu_tools.gui.app.fluxdep.core`](../lib/zcu_tools/gui/app/fluxdep/core.py) import `ExportPlanner` 和 `ComponentFluxProvider`。兩個型別不需要 Qt 或 GUI state。`ExportPlanner` 接收 `(component: ComponentSchema, spectrum: SpectrumResult)`，回傳 `ComponentExportPlan`。第二個參數是已對齊的 [`zcu_tools.analysis.fluxdep.models.SpectrumResult`](../lib/zcu_tools/analysis/fluxdep/models.py)，不是 GUI 的 `AlignmentPublication`。
+Fluxdep app 從譜的對齊線與 acquisition snapshot 推導 predictor，不讀 lab component。程序只從 lab 取 `fluxdep_experiment_types`，用來識別可載入的量測。
 
-`plan_fluxdep_export` 取 `abs(spectrum["period"])` 當作 `flux.period.<flux_dev>` 的寫回幅度，沿用該裝置已存的 period 方向，沒有已存方向才用正值。它不改 offset 或其他裝置的 period，也不寫檔。`ComponentFluxProvider` 接收 `ComponentSchema`，回傳 [`ComponentFluxContext`](../lib/zcu_tools/analysis/flux.py)。`zcu_lab.component_flux.component_flux_context` 投影 qubit 的 flux frame 與預設裝置，不查 driver。
-
-Fluxdep 匯出對元件與 predictor 分別處理，見 [ADR-0072〈分析 app 的 entry/component owner〉](../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。使用 predictor 時，輸入選自 entry 的 `predictors/*.json` 或手填參數，不直接把 lab component 轉成輸入。
+[`plan_fluxdep_export`](fluxdep_export.py) 提議寫回欄位，但不寫檔。它接收 detached `ComponentSchema` 與已對齊的 `SpectrumResult`，使用 `abs(spectrum["period"])` 更新 `flux.period.<flux_dev>` 的幅度，不改 offset 或其他裝置。它不是 predictor 匯出的一部分。
 
 ## Component 與實驗作者入口
 

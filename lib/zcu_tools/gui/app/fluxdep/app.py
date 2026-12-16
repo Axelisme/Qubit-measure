@@ -3,17 +3,15 @@
 Wires State + Controller + MainWindow behind the shared GUI process runtime.
 Unlike measure-gui there is no registry/role-catalog (no experiment adapters)
 and no automatic session restore. Load reads raw spectra; Open and Save use
-spectrums v3. Export writes an eligible predictor v2, declared global fields
-and the entry analysis ledger.
+spectrums v3. Export writes a predictor v2 to the selected path.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
-from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.lab import FluxDepGuiLab
 from zcu_tools.gui.runtime import (
     GuiAssembly,
@@ -21,7 +19,6 @@ from zcu_tools.gui.runtime import (
     GuiRuntimeSpec,
 )
 from zcu_tools.gui.session.ports import BackgroundError
-from zcu_tools.resources.entry.registry import component_registry
 
 if TYPE_CHECKING:
     from zcu_tools.gui.remote.rpc_endpoint import ControlOptions
@@ -36,23 +33,15 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
     def __init__(
         self,
         lab: FluxDepGuiLab,
-        selection: AnalysisSelection,
+        simulation_root: Path,
     ) -> None:
-        """Register lab components, then open the requested entry and bind policies.
+        """Bind lab spectrum classifications and the default database directory.
 
-        selection supplies the project root, entry and optional component. Empty
-        entry leaves the GUI unopened. AnalysisSelection construction rejects a
-        component without an entry before this behavior is constructed.
-        Registration and target errors propagate before window assembly.
-        A None planner preserves viewing/search but refuses export. A None flux
-        provider refuses operations that require component context.
+        simulation_root is the bundled search database directory, not an entry
+        path. Construction does not open analysis data or register components.
         """
-        lab.register_components(component_registry)
-        self._export_planner = lab.fluxdep_export_planner
         self._experiment_types = lab.fluxdep_experiment_types
-        self._flux_context_provider = lab.component_flux_context_provider
-        self._project = AnalysisTarget.open(selection) if selection.entry else None
-        self._project_root = str(selection.project_root)
+        self._simulation_root = simulation_root
 
     def assemble(self, control: ControlOptions | None) -> GuiAssembly:
         """Build the local controller and window on the Qt thread.
@@ -88,17 +77,13 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
             runner.submit(compute, on_done=on_done, on_error=on_error)
 
         ctrl = Controller(
-            FluxDepState(self._project),
+            FluxDepState(),
             EventBus(),
-            project_root=self._project_root,
+            simulation_root=self._simulation_root,
             interactive_owner=owner,
             interactive_background=submit_interactive,
             search_runtime=FluxDepSearchRuntime(search_runner, search_progress),
         )
-        if self._flux_context_provider is not None:
-            ctrl.configure_flux_context(self._flux_context_provider)
-        if self._export_planner is not None:
-            ctrl.configure_export(self._export_planner)
         window = MainWindow(
             ctrl,
             experiment_types=self._experiment_types,

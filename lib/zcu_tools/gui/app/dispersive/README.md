@@ -25,7 +25,7 @@ Dispersive 要用與譜相配的 predictor，不能用現在的 component 校準
 
 [`ProjectService`](#projectservice) 從 entry 的 predictors 目錄列出 JSON 檔，只接受目錄內的檔名。`resources.predictor_file.load_predictor_file` 只讀 v2，分別保存能量 EJ／EC／EL 與 `flux` 的 `offset`、`period`、`unit`。`simulate.fluxonium` 驗證能量完整性及物理約束。缺 flux 或載入失敗時，GUI 保留目前 inputs。若已載入 one-tone，新的 predictor 必須包含該譜的 Device。否則擋下切換，列出該 Device 和新 predictor 的儀器，保留原 predictor、inputs 和 one-tone。舊 predictor 須先用 `scripts/upgrade_parameters.py` 明確升級。
 
-投影只用所選檔案的 flux frame，不讀目前的 component 校準，不注入 [`ComponentFluxProvider`](../fluxdep/README.md#componentfluxprovider)。Flux 以 Φ0 表示，計算式是 `offset + Σ(value[d] / period[d])`。Period 可為負數。Fluxdep [何時寫出可供選取的 predictor](../fluxdep/README.md#export_fluxdep_fit)由匯出器決定。
+投影只用所選檔案的 flux frame，不讀目前的 component 校準。Flux 以 Φ0 表示，計算式是 `offset + Σ(value[d] / period[d])`。Period 可為負數。Fluxdep [何時寫出可供選取的 predictor](../fluxdep/README.md#export_fluxdep_fit)由匯出器決定。
 
 ### Bare resonator frequency 的初值
 

@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 from qtpy.QtCore import QMimeData, Qt
 from qtpy.QtWidgets import QApplication
-from zcu_tools.analysis.flux import ComponentFluxContext, DevicePeriod, FluxFrame
 from zcu_tools.analysis.fluxdep.models import NativePoints, TransitionDict
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
 from zcu_tools.analysis.fluxdep.search import (
@@ -27,8 +26,6 @@ from zcu_tools.analysis.fluxdep.twotone_detect import (
     TwoToneInputs,
     detect_twotone,
 )
-from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
-from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.search import FluxDepSearchRuntime
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
@@ -38,7 +35,6 @@ from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
 from zcu_tools.gui.session.adapters.qt_progress_transport import QtProgressTransport
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.session.services.progress import ProgressService
-from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.resources.fluxdep_session_file import (
     FluxdepAlignment,
     FluxdepFit,
@@ -52,7 +48,6 @@ from zcu_tools.resources.fluxdep_session_file import (
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
-from tests.gui.app.fluxdep._components import skip_calibration
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._search_result import perfect_fit_result
 from tests.gui.app.fluxdep._window import close_discarding_changes
@@ -67,10 +62,8 @@ _UNDO = "fluxdep.picker.undo"
 def _window(
     qapp: QApplication,
     *,
-    target: AnalysisTarget | None = None,
     interactive_jobs: InteractiveQueue | None = None,
     work_path: Path | None = None,
-    export_frame: FluxFrame | None = None,
 ) -> Generator[ComponentDriver]:
     runner = BackgroundRunner()
     search_runner = BackgroundRunner()
@@ -83,7 +76,7 @@ def _window(
         runner.submit(work, on_done=done, on_error=failed)
 
     ctrl = Controller(
-        FluxDepState(target),
+        FluxDepState(),
         interactive_owner=QtOwnerScheduler(),
         interactive_background=(
             submit if interactive_jobs is None else interactive_jobs.submit
@@ -92,11 +85,6 @@ def _window(
             search_runner, ProgressService(QtProgressTransport())
         ),
     )
-    if target is not None:
-        ctrl.configure_export(skip_calibration)
-        ctrl.configure_flux_context(
-            lambda _model: ComponentFluxContext(export_frame, "coil", {"coil": "mA"})
-        )
     if work_path is not None:
         ctrl.open_session(str(work_path))
     view = MainWindow(ctrl, interactive_runner=runner, search_runner=search_runner)
@@ -572,8 +560,14 @@ def _save_edited_fit(
         "Outdated: filter changed"
         in first.observe(object_name="fluxdep.fit.freshness").text
     )
+    first.enter_text(
+        value=str(path.with_suffix(".json")), object_name="fluxdep.fit.predictor_path"
+    )
     first.click(object_name="fluxdep.fit.export_params")
-    assert "Flux calibration skipped" in first.observe(object_name=_RESUME_STATUS).text
+    assert (
+        "Predictor written"
+        in first.observe(object_name="fluxdep.fit.export_message").text
+    )
     first.screenshot(images / "04-export-existing-fit.png")
     first.click("Save…")
     _pick_path(first.dialog("Save Fluxdep session"), path, "&Save")
@@ -615,7 +609,6 @@ def test_search_save_reopen_show_and_resume_after_filter_edit(
     qapp: QApplication,
     notebook_work: Path,
     search_database_hdf5: str,
-    fluxonium_entry: ResultEntry,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     evidence: Path,
@@ -623,11 +616,8 @@ def test_search_save_reopen_show_and_resume_after_filter_edit(
     _install_synthetic_search(monkeypatch)
     _install_synthetic_picker(monkeypatch)
     images = evidence / "resume-fit"
-    target = AnalysisTarget.open(
-        AnalysisSelection(fluxonium_entry.result_path.parent.parent, "synthetic", "Q1")
-    )
     path = tmp_path / "fit-session.h5"
-    with _window(qapp, target=target) as first:
+    with _window(qapp) as first:
         _save_edited_fit(first, notebook_work, search_database_hdf5, path, images)
 
     with _window(qapp) as second:
@@ -837,13 +827,9 @@ def test_reopened_fit_with_search_inputs_locked(
     limited_work: Path,
     tmp_path: Path,
     evidence: Path,
-    fluxonium_entry: ResultEntry,
     blocker: str,
 ) -> None:
     images = evidence / blocker
-    target = AnalysisTarget.open(
-        AnalysisSelection(fluxonium_entry.result_path.parent.parent, "synthetic", "Q1")
-    )
     scan = next(iter(load_fluxdep_session(str(notebook_work)).spectrums.values()))
     match blocker:
         case "no-points":
@@ -873,8 +859,7 @@ def test_reopened_fit_with_search_inputs_locked(
         str(path),
         FluxdepSession(spectrums=spectrums, fit=FluxdepFit(params=(5.0, 1.0, 0.5))),
     )
-    frame = FluxFrame(0.0, {"coil": DevicePeriod(2.0)})
-    with _window(qapp, target=target, export_frame=frame) as driver:
+    with _window(qapp) as driver:
         driver.click("Open…")
         _pick_path(driver.dialog("Open Fluxdep session"), path, "&Open")
         assert driver.status().text == f"Opened {path}"
@@ -895,11 +880,39 @@ def test_reopened_fit_with_search_inputs_locked(
         assert not driver.observe(object_name="fluxdep.fit.search").enabled
         assert not driver.observe(object_name="fluxdep.fit.search_db").enabled
         assert not driver.observe(object_name="fluxdep.fit.bounds_preset").enabled
+        output = path.with_suffix(".json")
+        driver.enter_text(value=str(output), object_name="fluxdep.fit.predictor_path")
         assert driver.observe(object_name="fluxdep.fit.export_params").enabled
         driver.click(object_name="fluxdep.fit.export_params")
-        assert "Predictor written" in driver.observe(object_name=_RESUME_STATUS).text
-        assert (fluxonium_entry.predictors_path / "Q1.json").is_file()
+        assert (
+            "Predictor written"
+            in driver.observe(object_name="fluxdep.fit.export_message").text
+        )
+        assert output.is_file()
         driver.screenshot(images / "04-exported.png")
+
+
+def test_predictor_path_stays_in_this_window_when_reopening_work(
+    qapp: QApplication, notebook_work: Path, tmp_path: Path
+) -> None:
+    predictor = str(tmp_path / "predictor.json")
+    field = "fluxdep.fit.predictor_path"
+    with _window(qapp, work_path=notebook_work) as driver:
+        driver.select_tab("Fit")
+        driver.click(object_name="fluxdep.fit.stage.search")
+        driver.enter_text(value=predictor, object_name=field)
+        driver.click("Open…")
+        _pick_path(driver.dialog("Open Fluxdep session"), notebook_work, "&Open")
+        driver.select_tab("Fit")
+        driver.click(object_name="fluxdep.fit.stage.search")
+        assert driver.text_input(object_name=field).text == predictor
+        driver.screenshot(tmp_path / "01-reopened-work.png")
+
+    with _window(qapp, work_path=notebook_work) as driver:
+        driver.select_tab("Fit")
+        driver.click(object_name="fluxdep.fit.stage.search")
+        assert driver.text_input(object_name=field).text == ""
+        driver.screenshot(tmp_path / "02-new-window.png")
 
 
 def test_open_without_a_usable_grid_still_shows_and_saves_native_points(

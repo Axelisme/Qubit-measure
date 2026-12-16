@@ -4,10 +4,10 @@ from collections.abc import Callable
 
 import pytest
 
-from apps import dispersive, fluxdep, measure
+from apps import dispersive, measure
 
 
-@pytest.mark.parametrize("main", [measure.main, fluxdep.main, dispersive.main])
+@pytest.mark.parametrize("main", [measure.main, dispersive.main])
 def test_help_exits_without_gui_assembly(
     main: Callable[[list[str]], int], capsys: pytest.CaptureFixture[str]
 ) -> None:

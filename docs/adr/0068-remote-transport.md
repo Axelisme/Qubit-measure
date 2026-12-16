@@ -14,7 +14,7 @@ Recipe 自動推導的 owner、async 協作及取消結果見 [[0075]]；MCP cal
 
 使用者在 2026-10-13 裁定：「mcp跑的腳本不要放scripts，這個資料夾是給用戶使用的。」因此 `scripts/` 只放使用者自己執行的入口。Agent 的 Measure MCP 組合根放在 repo root 的 `mcp_servers/`。Workflow 工具由同一 measure server 提供，不保留獨立 workflow server。組合根同時知道 lab 定義與 framework，放在 lib 會反向依賴使用者套件，放在 `zcu_lab` 則混入框架啟動責任。`tools/` 放 repo 內部開發工具：品質檢查、重運算執行器與模擬器量測工具。Measure 組合根委派 lib 的 stdio server。Repo 的三份 MCP client 設定指向同一個 Measure 入口。Workflow 離線驗證使用 measure headless owner、RPC 與 MCP 的合成定義，不維護第二個 app 或獨立模擬腳本。
 
-使用者 2026-10-25 裁定將 GUI 組合根放在 repo root 的 `apps/`。`apps/measure.py`、`apps/fluxdep.py`、`apps/dispersive.py` 各提供可 import 的 `main(argv)`，擁有 CLI、lab 注入與 runtime 接線。Measure 也選擇 startup 腳本。`scripts/app/` 只放使用者薄殼，`.bat` 在 repo root 執行 `uv run --directory . --extra gui -- python -m apps.<app>`。Measure 組合根注入實驗與 workflow，fluxdep、dispersive 組合根註冊 lab components。
+使用者 2026-10-25 裁定將 GUI 組合根放在 repo root 的 `apps/`。`apps/measure.py`、`apps/fluxdep.py`、`apps/dispersive.py` 各提供可 import 的 `main(argv)`，擁有 CLI、lab 注入與 runtime 接線。Measure 也選擇 startup 腳本。`scripts/app/` 只放使用者薄殼，`.bat` 在 repo root 執行 `uv run --directory . --extra gui -- python -m apps.<app>`。Measure 組合根注入實驗與 workflow。Fluxdep 根注入實驗名對照與搜尋資料庫目錄。Dispersive behavior 註冊 lab components。
 
 `mcp_servers/measure.py` 把 GUI module 名稱 `apps.measure` 注入 lib server 的 `gui_module` 參數。Bridge 使用目前 interpreter 執行 `[python, "-m", gui_module, ...]`，cwd 為 repo root，不知道 `scripts/` 路徑。Lib server 沒有預設 GUI module 名稱，也不 import `apps`。`apps` 與 `mcp_servers` 同層，可 import `zcu_lab` 與 `zcu_tools`，兩者互不 import；lab 與 framework 不反向 import 組合根。`.importlinter` 的 `composition-roots-above-framework-and-lab` layers contract 投影這個邊界，既有 C16 與 C21 繼續生效，見 [[0072]]。
 

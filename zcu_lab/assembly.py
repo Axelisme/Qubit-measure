@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Protocol
 
 import zcu_tools
 from zcu_tools.cfg_model import TemplateDef
-from zcu_tools.gui.app.fluxdep.core import ComponentFluxProvider, ExportPlanner
+from zcu_tools.gui.app.fluxdep.core import ExportPlanner
 from zcu_tools.gui.app.measure.lab import CatalogReloadPolicy
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.services.workflow_attachment import Attachment
@@ -55,8 +55,6 @@ class LabDefinitions[C]:
     logging_namespaces lists extra logger namespace prefixes; empty adds none.
     fluxdep_export_planner produces component writeback proposals from an aligned
     SpectrumResult and raises ValueError for unsupported component definitions.
-    component_flux_context_provider projects component flux frames/default devices
-    and raises ValueError for unsupported kinds. Neither callback reads hardware.
     fluxdep_experiment_types maps accepted native run names to Spectrum Type.
     dispersive_experiments lists native run names accepted by one-tone Skip.
 
@@ -72,7 +70,6 @@ class LabDefinitions[C]:
     catalog_reload_policy: CatalogReloadPolicy
     logging_namespaces: tuple[str, ...]
     fluxdep_export_planner: ExportPlanner
-    component_flux_context_provider: ComponentFluxProvider
     fluxdep_experiment_types: Mapping[str, SpecType]
     dispersive_experiments: frozenset[str]
 
@@ -83,7 +80,6 @@ def lab_definitions() -> LabDefinitions[Calibrated]:
     Imports and declaration errors propagate. This does not register components,
     open forms, acquire hardware, or start any GUI/MCP runtime.
     """
-    from zcu_lab.component_flux import component_flux_context
     from zcu_lab.components import register_all as register_components
     from zcu_lab.definitions import register_all as register_experiments
     from zcu_lab.fluxdep_export import plan_fluxdep_export
@@ -120,7 +116,6 @@ def lab_definitions() -> LabDefinitions[Calibrated]:
         ),
         logging_namespaces=("zcu_lab",),
         fluxdep_export_planner=plan_fluxdep_export,
-        component_flux_context_provider=component_flux_context,
         fluxdep_experiment_types=MappingProxyType(fluxdep_experiment_types),
         dispersive_experiments=onetone_flux_experiments,
     )

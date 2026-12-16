@@ -86,7 +86,6 @@ source_modules =
     mcp_servers
     tools
 forbidden_modules =
-    zcu_lab.component_flux
     zcu_lab.components
     zcu_lab.definitions
     zcu_lab.fluxdep_export

@@ -33,15 +33,13 @@ period 必須有限且非零，unit 必須是非空白字串。空的 period/uni
 可包含 flux jump，不代表 component 的目前校準。Source 保留作者給定的 run ID 與含時區時間，
 未知值寫 null，讀寫不補目前時間或查 ledger。
 
-Fluxdep app 匯出時，把光譜明示的被掃儀器放在 `flux.period` 第一位，供預設橫軸使用。
-被掃 period 取擬合正值 `2*abs(integer-half)`，其他儀器 period 保留 component 的符號。
-這與 component P1 保留被掃儀器原方向的規則分開。
-被掃 unit 取掃描軸。Offset 由 half 與其他儀器的 acquisition scalar 反解，不重加被掃 snapshot 值。
-只比對反解使用的其他 scalar unit 與 frame unit，字串須精確相同，缺 unit 視為 native。
-Native 只等 native，不換算。錯誤指名儀器與兩個單位，被掃 snapshot unit 不核對。
-缺席的其他 scalar 貢獻為 0。缺整份 snapshot 時，只有名稱吻合的單儀器來源可匯出。
-未校準、來源名稱不吻合或多儀器缺整份 snapshot 時，不寫 predictor，receipt 為 skipped、savepath=null。
-Global 與 ledger 仍寫入，既有 predictor 保持原樣。
+Fluxdep app 把現有 fit 的 EJ／EC／EL 和從 J2 所有已對齊的譜推出的 flux frame 寫到指定路徑。
+儀器依掃描首次出現順序排列。Flux jump 切出各段，檔案的 offset 取最後一段可用的對齊。
+其他儀器的固定值取自 acquisition snapshot，不重加被掃儀器的 snapshot 值。
+已記錄的掃描軸和參與推導的 snapshot 單位須相容，`native`、`a.u.` 或空白視為未記錄。
+每台儀器保存第一個有記錄的單位，皆未記錄才用 `native`。不換算單位。
+缺 snapshot 或無法確定方向時，匯出器仍寫出可推導的 frame，並顯示採用的假設與警告。
+單位衝突或參數無效時不寫入，既有檔保留。匯出不寫 ledger。Predictor 格式不變。
 
 ## 明確升級
 

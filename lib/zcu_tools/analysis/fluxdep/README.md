@@ -127,7 +127,7 @@ spectrum_type = "TwoTone"
 
 #### Write the checkpoint
 
-Add each scan under its full source path. `device` is the instrument name, not the file name. Keep the loaded arrays in the v3 session. Separately, build the [`SpectrumResult`](#per-spectrum-calibration) used by J4–J6 and export.
+Add each scan under its full source path. `device` is the instrument name, not the file name. Keep the loaded arrays in the v3 session. Separately, build the [`SpectrumResult`](#per-spectrum-calibration) used by J4–J6.
 
 ```python
 from zcu_tools.analysis.fluxdep.models import NativePoints
@@ -254,33 +254,14 @@ If the region or distance changes the fit inputs, run J4 and J5 again with `fit_
 
 ### Export the accepted fit
 
-[Open the project entry and select a fluxonium component](#script-export). In this example `project_root` is a `Path` and `entry_name` and `component` are strings. Register the lab's component types once per process. [`fluxonium_components`](../../gui/app/analysis_project/core.py) takes a `ParameterDocument` and returns the eligible names as `tuple[str, ...]`. Pass the scan that supplies the alignment, the accepted GHz parameter tuple, and the lab's [planner and flux context provider](../../../../zcu_lab/README.md#lab-組裝與註冊) to [`export_fluxdep_fit`](../../gui/app/fluxdep/core.py). It returns a `FitExportReceipt`.
+Pass the accepted GHz parameters, all spectra in load order, and the output path to [`export_fluxdep_fit`](../../gui/app/fluxdep/core.py). Use the `FluxdepSpectrum` values kept in the v3 session, including unaligned spectra: their flux-jump marks can separate aligned scans. No entry is required.
 
-```python
-from zcu_lab.assembly import lab_definitions
-from zcu_tools.gui.app.analysis_project.core import fluxonium_components
-from zcu_tools.gui.app.fluxdep.core import export_fluxdep_fit, require_export_unit
-from zcu_tools.resources.entry import ResultEntry, snapshot
-from zcu_tools.resources.entry.registry import component_registry
+```python fragment
+from pathlib import Path
 
-lab = lab_definitions()
-lab.register_components(component_registry)
-entry = ResultEntry.open(
-    entry_name, result_root=project_root / "result", database_root=project_root / "Database"
-)
-if component not in fluxonium_components(snapshot(entry.parameters())):
-    raise ValueError(f"Choose a fluxonium component: {component!r}")
+from zcu_tools.gui.app.fluxdep.core import export_fluxdep_fit
 
-require_export_unit(
-    entry, component, aligned,
-    planner=lab.fluxdep_export_planner,
-    flux_context_provider=lab.component_flux_context_provider,
-)
-receipt = export_fluxdep_fit(
-    entry, component, result.params, name, aligned,
-    planner=lab.fluxdep_export_planner,
-    flux_context_provider=lab.component_flux_context_provider,
-)
+receipt = export_fluxdep_fit(Path("Q1.json"), result.params, session.spectrums)
 ```
 
 ## Spectrum projection
@@ -360,7 +341,7 @@ Pass `SearchExecution(cancel_requested=...)` to supply a worker-safe predicate. 
 
 ## Script export
 
-[ADR-0072〈分析 app 的 entry/component owner〉](../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner) assigns the headless app rules to two `core` modules. `gui.app.analysis_project.core.fluxonium_components` identifies the fluxonium kind family. `gui.app.fluxdep.core.require_export_unit` checks the planner's written device unit without converting units or writing files. `gui.app.fluxdep.core.export_fluxdep_fit` writes the predictor when possible, the declared global fields, then the ledger event. Its receipt reports separate predictor and calibration outcomes. Check the [export docstrings](../../gui/app/fluxdep/core.py) for skip conditions, validation, and partial writes on failure. The exporter does not check GUI freshness or accept a fit for you.
+[`gui.app.fluxdep.core.export_fluxdep_fit`](../../gui/app/fluxdep/core.py) writes the predictor to the requested path. It projects aligned scans to [`FrameScan`](flux_frame.py) and passes them to `derive_flux_frame`. That function derives the offset and signed periods without file I/O, honors flux jumps, checks used units, and reports direction and snapshot warnings. The receipt includes the frame, the spectra used and all warnings. The exporter does not check GUI freshness or choose a fit. See [ADR-0072](../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner) for the app boundary.
 
 ## Frontend boundaries
 
