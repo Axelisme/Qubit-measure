@@ -1,6 +1,6 @@
 """Linear multi-device flux coordinates, independent of records and components."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 from numbers import Real
@@ -10,6 +10,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.cfg_model import validate_device_name
+
+from ._device_units import recorded_device_unit
 
 
 @dataclass(frozen=True)
@@ -50,32 +52,6 @@ class FluxFrame:
             validate_device_name(name)
             _require_device_period(device, name)
         object.__setattr__(self, "devices", MappingProxyType(dict(self.devices)))
-
-
-@dataclass(frozen=True)
-class ComponentFluxContext:
-    """Caller-projected component calibration, default device and native units.
-
-    frame is None when the component offset is uncalibrated, never a zero-offset
-    substitute. default_device is the lab's optional preferred instrument; it
-    need not have calibration. units maps device names to nonempty units, with
-    exactly the frame.devices keys when a frame exists. Construction detaches
-    units and rejects invalid names/units or inconsistent keys with ValueError.
-    """
-
-    frame: FluxFrame | None
-    default_device: str | None
-    units: Mapping[str, str]
-
-    def __post_init__(self) -> None:
-        if self.default_device is not None:
-            validate_device_name(self.default_device)
-        for name, unit in self.units.items():
-            validate_device_name(name)
-            _require_unit(unit)
-        if self.frame is not None and self.units.keys() != self.frame.devices.keys():
-            raise ValueError("context units must have exactly the frame device keys")
-        object.__setattr__(self, "units", MappingProxyType(dict(self.units)))
 
 
 def flux_from_device_values(frame: FluxFrame, values: Mapping[str, float]) -> float:
@@ -241,6 +217,73 @@ def require_matching_device_unit(
             f"Device {device_name!r} unit {actual!r} does not match "
             f"expected unit {expected!r}"
         )
+
+
+def require_compatible_device_units(
+    device_name: str, first: str | None, second: str | None
+) -> None:
+    """Require compatible units for a named device, without converting values.
+
+    device_name is a valid instrument name. None, blank strings, "native" and
+    "a.u." in either field mean unrecorded. Two recorded strings must be
+    identical, without trimming or case folding. Return None if compatible.
+    Invalid names or non-string labels other than None raise ValueError, as
+    do incompatible labels, with the device and both units in the message.
+    """
+    recorded_first = recorded_device_unit(first)
+    recorded_second = recorded_device_unit(second)
+    if recorded_first is None or recorded_second is None:
+        validate_device_name(device_name)
+    else:
+        require_matching_device_unit(device_name, recorded_first, recorded_second)
+
+
+@dataclass(frozen=True)
+class FixedFluxValues:
+    """Fixed native values and names assumed zero, in frame device order."""
+
+    fixed_values: Mapping[str, float]
+    zero_devices: tuple[str, ...]
+
+
+def select_fixed_flux_values(
+    frame: FluxFrame,
+    scanned_device: str,
+    scanned_unit: str | None = None,
+    *,
+    read_value: Callable[[str], tuple[float, str | None] | None] | None = None,
+) -> FixedFluxValues:
+    """Validate a scan against a predictor and select its fixed device values.
+
+    The scanned device must be in the frame and its axis unit must be
+    compatible. For each other frame device, read_value returns its recorded
+    native scalar and unit, or None if absent. With no reader, all other
+    devices are assumed zero. The scanned device and devices outside the frame
+    are not read. Missing names go in zero_devices and are omitted from
+    fixed_values. Raise ValueError for an unknown device, incompatible units
+    or an invalid used value. No conversion is performed.
+    """
+    if scanned_device not in frame.devices:
+        raise ValueError(
+            f"Source device {scanned_device!r} is not in predictor flux frame; "
+            f"available devices: {list(frame.devices)}"
+        )
+    require_compatible_device_units(
+        scanned_device, scanned_unit, frame.devices[scanned_device].unit
+    )
+    values: dict[str, float] = {}
+    zeros: list[str] = []
+    for name, calibration in frame.devices.items():
+        if name == scanned_device:
+            continue
+        recorded = None if read_value is None else read_value(name)
+        if recorded is None:
+            zeros.append(name)
+        else:
+            value, unit = recorded
+            require_compatible_device_units(name, unit, calibration.unit)
+            values[name] = _finite_value(value, field=f"device {name!r} value")
+    return FixedFluxValues(MappingProxyType(values), tuple(zeros))
 
 
 def _require_joint_frame_devices(

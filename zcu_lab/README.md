@@ -34,7 +34,6 @@
 | `catalog_reload_policy` | `zcu_tools.gui.app.measure.lab.CatalogReloadPolicy` 指定 source packages、reload 與 preserved 模組和 catalog module。Source 路徑從 `zcu_lab.__file__` 與 `zcu_tools.__file__` 推得。 |
 | `logging_namespaces` | GUI launcher 使用的額外 logger namespace tuple。 |
 | `fluxdep_export_planner` | [`zcu_lab.fluxdep_export.plan_fluxdep_export`](fluxdep_export.py) 提出元件寫回。 |
-| `component_flux_context_provider` | [`zcu_lab.component_flux.component_flux_context`](component_flux.py) 投影元件 flux frame 與預設裝置。 |
 | `fluxdep_experiment_types` | `zcu_lab.assembly` 的掃 flux 實驗名到 OneTone／TwoTone 對照。Fluxdep 用鍵篩選 Skip，用值預選 Type。 |
 | `dispersive_experiments` | `zcu_lab.assembly` 的 one-tone 掃 flux 實驗名。Dispersive 用它篩選 Skip。 |
 
@@ -46,11 +45,9 @@ Measure 先註冊 components，接著以 `lab.templates` 建 `Registry` 並呼�
 
 ### Fluxdep 的寫回與元件 flux
 
-撰寫 lab fluxdep callback 時，從 [`zcu_tools.gui.app.fluxdep.core`](../lib/zcu_tools/gui/app/fluxdep/core.py) import `ExportPlanner` 和 `ComponentFluxProvider`。兩個型別不需要 Qt 或 GUI state。`ExportPlanner` 接收 `(component: ComponentSchema, spectrum: SpectrumResult)`，回傳 `ComponentExportPlan`。第二個參數是已對齊的 [`zcu_tools.analysis.fluxdep.models.SpectrumResult`](../lib/zcu_tools/analysis/fluxdep/models.py)，不是 GUI 的 `AlignmentPublication`。
+Fluxdep app 從對齊線與 acquisition snapshot 推導 predictor，不讀 component。程序用 `fluxdep_experiment_types` 辨識量測。Fluxdep 與 dispersive 都在啟動時註冊 lab component，但不開 entry；只有在 Export 區填 Entry 和 Qubit 才會更新 global。Dispersive 把結果以 GHz 寫入所選元件的 `ext.g` 和 `ext.bare_rf`，不新增固定欄位。重複匯出覆蓋這兩個值，保留其他 `ext` 內容。
 
-`plan_fluxdep_export` 取 `abs(spectrum["period"])` 當作 `flux.period.<flux_dev>` 的寫回幅度，沿用該裝置已存的 period 方向，沒有已存方向才用正值。它不改 offset 或其他裝置的 period，也不寫檔。`ComponentFluxProvider` 接收 `ComponentSchema`，回傳 [`ComponentFluxContext`](../lib/zcu_tools/analysis/flux.py)。`zcu_lab.component_flux.component_flux_context` 投影 qubit 的 flux frame 與預設裝置，不查 driver。
-
-Fluxdep 匯出對元件與 predictor 分別處理，見 [ADR-0072〈分析 app 的 entry/component owner〉](../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。使用 predictor 時，輸入選自 entry 的 `predictors/*.json` 或手填參數，不直接把 lab component 轉成輸入。
+[`plan_fluxdep_export`](fluxdep_export.py) 把 lab fluxonium 已存的 signed periods 與 `DerivedFluxFrame` 交給 analysis 的方向規則。它把每筆結果對應到 `flux.period.<device>`，不寫檔、不讀 `flux_dev`，也不提出 offset 更新。框架只在指定 Entry 與 Qubit 時呼叫 planner。
 
 ## Component 與實驗作者入口
 
@@ -64,7 +61,7 @@ Fluxdep 匯出對元件與 predictor 分別處理，見 [ADR-0072〈分析 app �
 
 元件型別別名把靜態單位寫在既有 Field 的 `json_schema_extra`。`Frequency` 用 MHz，`Duration` 用 us，`Energy` 用 GHz，`PumpPower` 用 dBm。Qubit 的 `flux.offset` 用 Φ0，`flux.period.<device>` 用各裝置原生單位／Φ0 並保留方向。Global flux 原值仍可存於 `general.ext.flux_value`。Qubit 不再保存 `flux_unit`，JPA 的 `J1.flux_unit` 維持原契約。`Flux` 不標固定單位；沒有標記不等於無因次。
 
-[`zcu_tools.resources.entry.document_unit`](../lib/zcu_tools/resources/entry/views.py) 依文件和欄位路徑查靜態單位。GUI Writeback 列用查詢結果加標籤，不做換算。Ext 與 flux 類欄位不顯示單位，`RunContext` 不使用這些標記。
+[`zcu_tools.resources.entry.document_unit`](../lib/zcu_tools/resources/entry/views.py) 依文件和欄位路徑查靜態單位。GUI Writeback 列用查詢結果加標籤，不做換算。GUI 不會為 `ext` 與 flux 類欄位加單位標籤，`RunContext` 不使用這些標記。`ext.g` 和 `ext.bare_rf` 用 GHz，`ext.best_ro_freq` 和 `ext.reset_f` 等讀出頻率用 MHz。
 
 ### Mux group 的讀出歸屬
 

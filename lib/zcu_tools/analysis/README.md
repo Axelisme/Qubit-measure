@@ -190,7 +190,12 @@ Record 到這些型別的轉換由 resources 負責，Notebook 副軸使用同�
 缺單位以 None 表示，視為 native；native 只等於 native，mA 與 A 不換算。
 不符時 ValueError 指名儀器與兩個單位。Caller 先選出真正用於換算的值，
 再傳入單位字串；本函式不讀 snapshot 或依賴 device。
-Dispersive 投影比對參與換算的儀器單位。Fluxdep 載入不比對 component 的儀器單位；寫入 component 時才檢查。
+Dispersive Load、切換 predictor 與 Fluxdep Notebook 的對齊初值共用 `select_fixed_flux_values`。它確認掃描儀器在 predictor 中，再向呼叫方讀其他儀器的記錄值，回傳固定值和當 0 的儀器名。掃描軸與採用的固定值都用 `require_compatible_device_units` 比對。Fluxdep 載入不比對單位；匯出 predictor 時，只比對參與 frame 推導的掃描軸與 snapshot 單位。選填的 component 寫回不比對單位。
+
+`require_compatible_device_units("coil", "A", "native")` 用於接受未記錄單位的分析。
+`None`、空白、`native` 與 `a.u.` 都相容。兩個有記錄的單位必須完全相同；
+例如 `"A"` 和 `"V"` 不相容，會拋出指名儀器與兩個單位的 `ValueError`。
+函式不換算單位，也不改變聯立求解使用的精確比對規則。
 
 ## 子模組
 
@@ -199,7 +204,7 @@ Dispersive 投影比對參與換算的儀器單位。Fluxdep 載入不比對 com
 
 - `fluxdep/`：Flux-Dependence Analysis 的選點、filtering、line selection、one-tone peak detection
   共用 kernel。`fluxdep/models.py` 擁有頻譜校正／點位資料、transition 型別與能譜到躍遷頻率的共用轉換；
-  `fluxdep/search.py` 負責共用 database search。分析工作檔由 [`resources.fluxdep_session_file`](../resources/fluxdep_session_file.py) 讀寫。
+  `fluxdep/search.py` 負責共用 database search。`fluxdep/flux_frame.py` 從已對齊的譜推導 predictor 的 offset 與 signed periods，並可將結果換算到 component 已有的方向。分析工作檔由 [`resources.fluxdep_session_file`](../resources/fluxdep_session_file.py) 讀寫。
   診斷圖由 plotting 提供，顯示與 export workflow 由 notebook/GUI adapters 管理。
 - `dispersive/`：色散分析的前處理、electrical-delay refinement 與 auto-tune 數值核心；契約見 [dispersive README](dispersive/README.md)。
 - `fitting/`：擬合模型、shared/fixed fitting、singleshot 與 resonance fitting。契約見 [fitting README](fitting/README.md)。

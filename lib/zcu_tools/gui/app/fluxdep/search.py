@@ -13,7 +13,6 @@ from zcu_tools.gui.app.fluxdep.event_bus import EventBus, SearchChangedPayload
 from zcu_tools.gui.app.fluxdep.services.fit import FitService, PbarFactory, SearchInput
 from zcu_tools.gui.app.fluxdep.state import (
     FIT_VERSION_KEY,
-    PROJECT_VERSION_KEY,
     FluxDepState,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
@@ -166,7 +165,6 @@ class FluxDepSearchOwner:
             raise RuntimeError("search progress service is unavailable")
         inputs = self._fit.capture_search()
         dependencies = (
-            (PROJECT_VERSION_KEY, self._state.version.get(PROJECT_VERSION_KEY)),
             (FIT_VERSION_KEY, self._state.version.get(FIT_VERSION_KEY)),
             *((stage.version_key, stage.version) for stage in inputs.stages),
         )

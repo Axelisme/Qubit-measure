@@ -59,9 +59,8 @@ def friendly_io_message(action: str, filepath: str, exc: Exception) -> str:
 
 
 # Domain rules for friendly_fit_message — first match wins (substring on the
-# lowercased raw error). Covers the domain preconditions (no database / no points /
-# no result / no aligned spectrum), the mirror-needs-sample_f transition error and
-# the no-candidate search outcome.
+# lowercased raw error). Covers missing search inputs, the mirror-needs-sample_f
+# transition error and the no-candidate search outcome.
 _FIT_RULES: list[FriendlyRule] = [
     (lambda low: "no database path" in low, "Select a search DB before searching."),
     (
@@ -78,25 +77,14 @@ _FIT_RULES: list[FriendlyRule] = [
         "No match found in the search DB for these bounds. Widen the EJ / EC / "
         "EL bounds (or pick a different preset) and search again.",
     ),
-    (lambda low: "no fit result" in low, "Nothing to export yet — run a search first."),
-    (
-        lambda low: "no aligned spectrum" in low,
-        "Align at least one spectrum before exporting a predictor.",
-    ),
-    (
-        lambda low: "open an entry" in low,
-        "Open an entry and select a component via Project… before exporting.",
-    ),
 ]
 
 
 def friendly_fit_message(action: str, exc: Exception | str) -> str:
-    """Message for a database-search / params-export failure.
+    """Message for a database-search failure.
 
-    ``action`` is "Search" or "Export". ``exc`` may be the exception (export,
-    caught locally) or just its message string (search, which crosses a worker
-    signal as a string). A predictor/global write failure is delegated to
-    ``friendly_io_message``; otherwise the domain rules above match.
+    Pass "Search" as action and the exception or its worker-delivered message.
+    File errors use the shared I/O translation; other errors use search advice.
     """
     raw = normalize_raw(exc)
     redirect = fit_io_redirect(exc, raw, friendly_io_message)

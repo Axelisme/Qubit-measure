@@ -2,299 +2,215 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Literal
+from pathlib import Path
 
-from zcu_tools.analysis.flux import (
-    ComponentFluxContext,
-    DevicePeriod,
-    offset_for_flux,
-    require_matching_device_unit,
+from zcu_tools.analysis.flux import FluxFrame
+from zcu_tools.analysis.fluxdep.flux_frame import (
+    DerivedFluxFrame,
+    FrameScan,
+    derive_flux_frame,
 )
-from zcu_tools.analysis.fluxdep.models import (
-    SpectrumResult,
-    spectrum_device_value_at_flux,
+from zcu_tools.gui.app.analysis_project.core import (
+    ExportTarget,
+    validate_export_destination,
 )
-from zcu_tools.gui.app.analysis_project.core import fluxonium_components
-from zcu_tools.resources.entry import ResultEntry, snapshot
+from zcu_tools.resources.entry import ParameterView, snapshot
 from zcu_tools.resources.entry.schema import ComponentSchema, ParameterDocument
+from zcu_tools.resources.entry.views import EditView, document_value, source_path
+from zcu_tools.resources.fluxdep_session_file import FluxdepSpectrum
 from zcu_tools.resources.predictor_file import (
     PredictorFile,
     PredictorFlux,
     PredictorSource,
     save_predictor_file,
+    validate_predictor_file,
 )
 from zcu_tools.simulate.fluxonium.predict import FluxoniumParams
-
-ComponentFluxProvider = Callable[[ComponentSchema], ComponentFluxContext]
-
-
-def _component_model(
-    document: ParameterDocument, component: str, entry_name: str
-) -> ComponentSchema:
-    model = document.components.get(component)
-    if model is None:
-        raise ValueError(
-            f"Component {component!r} does not exist in entry {entry_name!r}"
-        )
-    return model
-
-
-def component_flux_context(
-    entry: ResultEntry, component: str, provider: ComponentFluxProvider | None
-) -> ComponentFluxContext:
-    """Read the named global component from entry and call the injected provider.
-
-    The provider interprets the schema; this helper does not filter by kind.
-    An unknown component raises ValueError before the provider is called.
-    Missing/rejecting providers raise ValueError identifying both component
-    and kind. An uncalibrated offset remains frame=None.
-    """
-    model = _component_model(
-        snapshot(entry.parameters()), component, entry.result_path.name
-    )
-    identity = f"component {component!r} (kind {model.kind!r})"
-    if provider is None:
-        raise ValueError(f"No component flux provider configured for {identity}")
-    try:
-        return provider(model)
-    except ValueError as error:
-        raise ValueError(f"Flux provider rejected {identity}: {error}") from error
-
-
-@dataclass(frozen=True)
-class FluxWritebackReceipt:
-    """Independent outcome for component calibration or dataset predictor export.
-
-    status is 'written' when the component plan supplies calibration fields or
-    the dataset predictor is written, otherwise 'skipped'. Each outcome has its
-    own receipt. device names the calibrated or scanned instrument, or the
-    intended instrument when known for 'skipped'. reason is None for 'written';
-    'skipped' requires a nonblank explanation and the next operator action.
-    Invalid status/field combinations raise ValueError at construction.
-    """
-
-    status: Literal["written", "skipped"]
-    device: str | None
-    reason: str | None
-
-    def __post_init__(self) -> None:
-        if self.status == "written":
-            if (
-                self.device is None
-                or not self.device.strip()
-                or self.reason is not None
-            ):
-                raise ValueError("written requires a device and no skip reason")
-        elif self.status != "skipped" or self.reason is None or not self.reason.strip():
-            raise ValueError("skipped requires a reason and next operator action")
 
 
 @dataclass(frozen=True)
 class ComponentExportPlan:
-    """Calibration writes and outcome produced without I/O by the lab planner.
+    """Period writes and warnings produced without I/O by a lab planner.
 
-    fields maps component-relative dotted scalar paths to native numeric values.
-    It excludes the fit's EJ/EC/EL, which the exporter writes when declared.
-    flux_writeback explains whether calibration fields are supplied or skipped.
-    The planner receives a detached ComponentSchema and an aligned spectrum
-    with its native device, unit and affine mapping. Alignment and processed
-    restore may call it before fitting to check the written device's unit.
-    Planning must not write files, require fit results or infer missing device
-    identities or contemporaneous instrument values. Invalid calibration raises
-    ValueError before export.
+    fields maps component-relative dotted paths to signed native periods. The
+    last path segment is the device name and must be unique in the plan. This
+    contains only period fields, never an offset or EJ/EC/EL. The exporter
+    supplies the energies separately for fields declared on the schema.
+    warnings are English messages for the caller to present, or an empty tuple.
+    The planner receives a detached current component and the derived dataset
+    frame. It raises ValueError when it cannot plan a write for that component.
     """
 
     fields: Mapping[str, float]
-    flux_writeback: FluxWritebackReceipt
+    warnings: tuple[str, ...]
 
 
-ExportPlanner = Callable[[ComponentSchema, SpectrumResult], ComponentExportPlan]
+ExportPlanner = Callable[[ComponentSchema, DerivedFluxFrame], ComponentExportPlan]
 
 
 @dataclass(frozen=True)
 class FitExportReceipt:
-    """Receipt for one completed fit export.
+    """Receipt returned only after a fit export writes its output.
 
-    savepath names the predictor file written, or is None when skipped.
-    params is (EJ, EC, EL) in GHz. alignment_from names the source spectrum.
-    component identifies the global target; analysis_id identifies the appended
-    ledger entry. flux_writeback and predictor_writeback report independent
-    outcomes for component calibration and dataset predictor, respectively.
+    savepath is the predictor path written. params is (EJ, EC, EL) in GHz.
+    frame gives the zero-output offset and signed native device periods.
+    spectrums names the aligned scans used, in load order. With no component
+    writeback, component is None and period_changes is empty; otherwise they
+    identify the target and map written devices to (old or None, new) periods.
+    warnings contains diagnostics for the caller to present, or an empty tuple.
     """
 
-    savepath: str | None
+    savepath: Path
     params: tuple[float, float, float]
-    alignment_from: str
-    component: str
-    analysis_id: str
-    flux_writeback: FluxWritebackReceipt
-    predictor_writeback: FluxWritebackReceipt
+    frame: FluxFrame
+    spectrums: tuple[str, ...]
+    component: str | None
+    period_changes: Mapping[str, tuple[float | None, float]]
+    warnings: tuple[str, ...]
 
 
-def _export_component(entry: ResultEntry, component: str) -> ComponentSchema:
-    document = snapshot(entry.parameters())
-    model = _component_model(document, component, entry.result_path.name)
-    if component not in fluxonium_components(document):
-        raise ValueError(
-            f"Component {component!r} (kind {model.kind!r}) is not fluxonium"
-        )
-    return model
+def _aligned_scans(spectrums: Mapping[str, FluxdepSpectrum]) -> list[FrameScan]:
+    scans: list[FrameScan] = []
+    segment = 0
+    for index, (name, spectrum) in enumerate(spectrums.items()):
+        if index and spectrum.flux_jump:
+            segment += 1
+        if (alignment := spectrum.alignment) is not None:
+            scans.append(
+                FrameScan(
+                    name=name,
+                    device=spectrum.device,
+                    unit=spectrum.unit,
+                    half=alignment.half,
+                    period=alignment.period,
+                    snapshot=spectrum.device_snapshot,
+                    segment=segment,
+                )
+            )
+    return scans
 
 
-def require_export_unit(
-    entry: ResultEntry,
+def _apply_period_fields(
+    draft: EditView,
+    document: ParameterDocument,
     component: str,
-    spectrum: SpectrumResult,
-    *,
+    fields: Mapping[str, float],
+) -> dict[str, tuple[float | None, float]]:
+    changes: dict[str, tuple[float | None, float]] = {}
+    for field, period in fields.items():
+        parts = field.split(".")
+        if not all(part.strip() for part in parts):
+            raise ValueError(f"Invalid period field path: {field!r}")
+        device = parts[-1]
+        if device in changes:
+            raise ValueError(f"Planner returned duplicate period device {device!r}.")
+        path = f"{component}.{field}"
+        try:
+            old = document_value(document, path)
+        except AttributeError:
+            old = None  # An existing period mapping may have no entry for this device.
+        if old is not None and (
+            isinstance(old, bool) or not isinstance(old, (int, float))
+        ):
+            raise ValueError(f"Existing period at {path!r} must be a number.")
+        try:
+            draft.set(path, period)
+        except (AttributeError, KeyError) as exc:
+            raise ValueError(f"Cannot write planned period at {path!r}: {exc}") from exc
+        changes[device] = (old, period)
+    return changes
+
+
+# ADR-0082: commit global and predictor separately after validating both inputs.
+def _write_component(
+    target: ExportTarget,
+    global_view: ParameterView,
     planner: ExportPlanner,
-    flux_context_provider: ComponentFluxProvider | None,
-) -> None:
-    """Check the axis unit against the planner's written calibration device.
-
-    Plan from the aligned spectrum and detached global component. A skipped
-    plan imposes no restriction and does not query the provider. A written
-    plan with no provider raises ValueError. Missing units mean native.
-    A mismatch raises ValueError naming the device and both units. There is no
-    fit, conversion or file write. An unknown or non-fluxonium component raises
-    ValueError before planning.
-    """
-    model = _export_component(entry, component)
-    receipt = planner(model, spectrum).flux_writeback
-    if receipt.status == "written":
-        context = component_flux_context(entry, component, flux_context_provider)
-        _require_planned_device_unit(receipt, spectrum["unit"], context)
-
-
-def _require_planned_device_unit(
-    receipt: FluxWritebackReceipt, axis_unit: str, context: ComponentFluxContext
-) -> None:
-    if receipt.status == "written" and receipt.device is not None:
-        require_matching_device_unit(
-            receipt.device, axis_unit, context.units.get(receipt.device)
-        )
-
-
-def _predictor_flux(
-    context: ComponentFluxContext, aligned: SpectrumResult
-) -> tuple[PredictorFlux | None, FluxWritebackReceipt]:
-    device = aligned["device"]
-    frame = context.frame
-    if frame is None:
-        return None, FluxWritebackReceipt(
-            "skipped",
-            device,
-            "Component offset is uncalibrated. Calibrate the component before exporting a predictor.",
-        )
-    if device not in frame.devices:
-        return None, FluxWritebackReceipt(
-            "skipped",
-            device,
-            f"Spectrum device {device!r} is not in component flux periods. "
-            "Load a spectrum with the matching device identity.",
-        )
-    if "device_snapshot" not in aligned and len(frame.devices) != 1:
-        return None, FluxWritebackReceipt(
-            "skipped",
-            device,
-            "No device snapshot for a multi-device component. Load native data with an acquisition snapshot.",
-        )
-
-    # Dataset alignment is positive; component P1 direction applies only to global.
-    devices = {device: DevicePeriod(abs(aligned["period"]), aligned["unit"])}
-    devices.update(
-        {name: period for name, period in frame.devices.items() if name != device}
-    )
-    # These are already owner-projected scalars, not raw driver Info settings.
-    values: dict[str, float] = {}
-    for name, scalar in aligned.get("device_snapshot", {}).items():
-        if name in devices and name != device:
-            require_matching_device_unit(name, scalar.get("unit"), devices[name].unit)
-            values[name] = scalar["value"]
-    values[device] = spectrum_device_value_at_flux(aligned, flux=0.5)
-    return (
-        PredictorFlux(
-            offset_for_flux(devices, values, flux=0.5),
-            {name: period.period for name, period in devices.items()},
-            {name: period.unit for name, period in devices.items()},
-        ),
-        FluxWritebackReceipt("written", device, None),
-    )
-
-
-# ADR-0072: callers pass an aligned spectrum; GUI fit-state checks stay outside core.
-def export_fluxdep_fit(
-    entry: ResultEntry,
-    component: str,
     params: tuple[float, float, float],
-    alignment_from: str,
-    aligned: SpectrumResult,
-    *,
-    planner: ExportPlanner,
-    flux_context_provider: ComponentFluxProvider | None,
-) -> FitExportReceipt:
-    """Export (EJ, EC, EL) in GHz for a global component using an aligned spectrum.
-
-    The planner proposes component-relative writes for the aligned spectrum;
-    the provider projects native units and the component flux frame. Write the
-    v2 predictor, then the declared energies and plan fields, then a ledger
-    event naming alignment_from. Without a calibrated frame, a matching scanned
-    device, or (for multiple devices) an acquisition snapshot, skip only the
-    predictor and leave an existing predictor intact.
-
-    An unknown or non-fluxonium component raises ValueError before planning.
-    A missing provider raises ValueError after planning, before any write.
-    Planner/provider errors, invalid used scalars and unit mismatches also fail
-    before any write. Written calibration uses the planner's device unit; predictor
-    inversion checks only the other snapshot scalars it uses. Neither check
-    converts units. I/O or schema failure preserves successful earlier writes
-    and returns no receipt; there is no retry or cross-file rollback.
-    """
-    parameters = entry.parameters()
-    parameters.refresh()
-    model = _export_component(entry, component)
-    plan = planner(model, aligned)
-    context = component_flux_context(entry, component, flux_context_provider)
-    _require_planned_device_unit(plan.flux_writeback, aligned["unit"], context)
-    flux, predictor_writeback = _predictor_flux(context, aligned)
-
-    EJ, EC, EL = params
-    savepath = None
-    if flux is not None:
-        predictor = PredictorFile(
-            model="fluxonium",
-            params=FluxoniumParams(EJ=EJ, EC=EC, EL=EL),
-            flux=flux,
-            source=PredictorSource(run_id=None, created_at=None),
-        )
-        path = entry.predictors_path / f"{component}.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        save_predictor_file(path, predictor)
-        savepath = str(path)
-
-    with parameters.edit() as draft:
-        for field, value in {"EJ": EJ, "EC": EC, "EL": EL}.items():
+    derived: DerivedFluxFrame,
+) -> tuple[dict[str, tuple[float | None, float]], tuple[str, ...]]:
+    with global_view.edit() as draft:
+        document = snapshot(draft)
+        model = target.require_current(document)
+        plan = planner(model, derived)
+        for field, value in zip(("EJ", "EC", "EL"), params, strict=True):
             if field in type(model).model_fields:
-                draft.set(f"{component}.{field}", value)
-        for field, value in plan.fields.items():
-            draft.set(f"{component}.{field}", value)
-    analysis_id = entry.record_analysis(
-        "fluxdep",
-        run_ids=[],
-        summary={
-            "component": component,
-            "predictor": savepath,
-            "EJ": EJ,
-            "EC": EC,
-            "EL": EL,
-            "alignment_from": alignment_from,
-        },
+                draft.set(f"{target.component}.{field}", value)
+        changes = _apply_period_fields(draft, document, target.component, plan.fields)
+    return changes, plan.warnings
+
+
+# ADR-0072: callers pass spectra by source; GUI fit-state checks stay outside core.
+def export_fluxdep_fit(
+    predictor_path: Path,
+    params: tuple[float, float, float],
+    spectrums: Mapping[str, FluxdepSpectrum],
+    *,
+    target: ExportTarget | None = None,
+    planner: ExportPlanner | None = None,
+) -> FitExportReceipt:
+    """Write a v2 fluxonium predictor at predictor_path (parent must exist).
+
+    params is the current (EJ, EC, EL) in GHz. Pass all loaded spectra in
+    load order, keyed by source name: flux jumps across that order define
+    segments, and the aligned spectra supply the frame independently of
+    any picked points or search selection. Return the written path, frame
+    and diagnostics. Supply target with a planner to additionally update the
+    selected global component's declared energies and planned periods. The
+    planner is unused without a target. No ledger is written.
+
+    Invalid destination, frame, predictor, target or global changes fail before
+    either file is written. With a target, reload and validate global in its edit,
+    commit global first, then atomically replace the predictor. I/O errors do
+    not roll back committed files. If only predictor I/O fails, the raised
+    OSError identifies the already-updated component and permits a retry.
+    """
+    global_view = None if target is None else target.entry.parameters()
+    validate_export_destination(
+        predictor_path,
+        label="Predictor",
+        global_path=None if global_view is None else source_path(global_view),
     )
+    scans = _aligned_scans(spectrums)
+    derived = derive_flux_frame(scans)
+    frame = derived.frame
+    EJ, EC, EL = params
+    predictor = PredictorFile(
+        model="fluxonium",
+        params=FluxoniumParams(EJ=EJ, EC=EC, EL=EL),
+        flux=PredictorFlux(
+            frame.offset,
+            {name: device.period for name, device in frame.devices.items()},
+            {name: device.unit for name, device in frame.devices.items()},
+        ),
+        source=PredictorSource(run_id=None, created_at=None),
+    )
+    validate_predictor_file(predictor)
+    changes: dict[str, tuple[float | None, float]] = {}
+    warnings = derived.warnings
+    if target is not None and global_view is not None:
+        if planner is None:
+            raise ValueError("An export planner is required to update a component.")
+        changes, writeback_warnings = _write_component(
+            target, global_view, planner, params, derived
+        )
+        warnings += writeback_warnings
+    component = target.component if target is not None else None
+    try:
+        save_predictor_file(predictor_path, predictor)
+    except OSError as exc:
+        if component is None:
+            raise
+        raise OSError(
+            f"Component {component!r} global parameters were updated, but the predictor "
+            f"was not written: {exc}. Fix the error and Export again."
+        ) from exc
     return FitExportReceipt(
-        savepath,
+        predictor_path,
         params,
-        alignment_from,
+        frame,
+        tuple(scan.name for scan in scans),
         component,
-        analysis_id,
-        plan.flux_writeback,
-        predictor_writeback,
+        changes,
+        warnings,
     )

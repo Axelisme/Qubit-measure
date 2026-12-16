@@ -5,7 +5,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from zcu_tools.datafile import LabberData
-from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.resources.entry import ResultEntry, component_registry
 from zcu_tools.resources.entry.aliases import EntryAliases
 from zcu_tools.resources.predictor_file import (
@@ -16,7 +15,7 @@ from zcu_tools.resources.predictor_file import (
 )
 from zcu_tools.simulate.fluxonium.predict import FluxoniumParams
 
-from ._entry_fakes import CoupledFluxonium, Fluxonium, Resonator
+from ._entry_fakes import CoupledFluxonium, Fluxonium
 
 
 @pytest.fixture(autouse=True, name="_drain_qt_events")
@@ -57,11 +56,10 @@ def onetone_hdf5(tmp_path):
 
 @pytest.fixture
 def analysis_entry(tmp_path):
-    """An entry with synthetic fluxonium kinds and a nonzero predictor bias."""
+    """An entry with synthetic fluxonium kinds and the qubit alias."""
     models = {
         "qubit/fluxonium/test_plain": Fluxonium,
         "qubit/fluxonium/test_coupled": CoupledFluxonium,
-        "resonator/test_dispersive": Resonator,
     }
     before = {kind: component_registry.get(kind) for kind in component_registry.kinds()}
     try:
@@ -73,30 +71,18 @@ def analysis_entry(tmp_path):
             database_root=tmp_path / "Database",
         )
         entry.parameters().add_component(
-            "q1", kind="qubit/fluxonium/test_plain", EJ=4.0, EC=1.0, EL=0.5
+            "Q2", kind="qubit/fluxonium/test_plain", EJ=4.0, EC=1.0, EL=0.5
         )
         entry.parameters().add_component(
-            "q2", kind="qubit/fluxonium/test_coupled", EJ=6.0, EC=1.5, EL=0.7
+            "Q1",
+            kind="qubit/fluxonium/test_coupled",
+            EJ=6.0,
+            EC=1.5,
+            EL=0.7,
+            ext={"best_ro_freq": 5351.0},
+            g=0.04,
         )
-        entry.parameters().add_component(
-            "r1", kind="resonator/test_dispersive", freq=5750.0
-        )
-        entry.aliases().save(EntryAliases(aliases={"qubit": "q1", "resonator": "r1"}))
-        entry.predictors_path.mkdir()
-        entry.dispersive_path.mkdir()
-        save_predictor_file(
-            entry.predictors_path / "fit.json",
-            PredictorFile(
-                model="fluxonium",
-                params=FluxoniumParams(
-                    EJ=4.0,
-                    EC=1.0,
-                    EL=0.5,
-                ),
-                flux=PredictorFlux(0.625, {"bias": -2.0}, {"bias": "V"}),
-                source=PredictorSource(run_id="source-run", created_at=None),
-            ),
-        )
+        entry.aliases().save(EntryAliases(aliases={"qubit": "Q2"}))
         yield entry
     finally:
         for kind in models:
@@ -106,11 +92,18 @@ def analysis_entry(tmp_path):
 
 
 @pytest.fixture
-def analysis_target(analysis_entry):
-    from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
-
-    return AnalysisTarget.open(
-        AnalysisSelection(
-            analysis_entry.result_path.parent.parent, analysis_entry.result_path.name
-        )
+def predictor_path(tmp_path):
+    """Save a standalone predictor with a nonzero offset and signed period."""
+    root = tmp_path / "predictors"
+    root.mkdir()
+    path = root / "fit.json"
+    save_predictor_file(
+        path,
+        PredictorFile(
+            model="fluxonium",
+            params=FluxoniumParams(EJ=4.0, EC=1.0, EL=0.5),
+            flux=PredictorFlux(0.625, {"bias": -2.0}, {"bias": "V"}),
+            source=PredictorSource(run_id="source-run", created_at=None),
+        ),
     )
+    return path

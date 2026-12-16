@@ -67,11 +67,15 @@ Note 列出其他有 period 且有 snapshot 值的儀器，包含值為 0 者，
 Devices 來自完整 Run-start snapshot，flux_frame 來自該 Run 的固定 parameter capture。
 接受時不重讀目前 point、alias 或 live device，也不把新校準放回該列 frame。
 
-獨立 fluxdep app 的 Export params 只更新 component EJ／EC／EL 與選定 `flux_dev` 的 period。
-單儀器、多儀器與 offset=null 都保留 component offset。缺 `flux_dev` 時跳過 period。
-Receipt 維持 `written`／`skipped`，不新增 `partial`，也不把它改為 offset-only receipt。
-資料可能經歷 flux jump，單筆 spectrum 的對齊不代表目前 component offset。
-使用者於 2026-10-27 指出：「多次twotone/onetone數據間可能經歷幾次的flux jump，所以往往會有幾次看起來不一致的flux position校準，不可能變成一個跨數據都合理的flux參數設置」。
+**規則。** 獨立 fluxdep app 的 `export_fluxdep_fit` 從 J2 所有已對齊的譜推導 offset 與 signed periods，寫入指定的 predictor 路徑。Predictor 不讀 component。Entry 與 Qubit 都填時，匯出另讀當前 global，更新該元件已宣告的 EJ／EC／EL 與 period。寫回不讀 `flux_dev`、不比對單位、不改 component offset，也不寫 ledger。
+
+**例子。** Component 原有 coil period `+0.006`。若譜推出 coil `−0.008` 與 local `+1.0`，且相對方向可解，寫回 coil `+0.008`、local `−1.0`。若兩台都已有 period 且其方向與推導矛盾，保留兩台的原方向並警告。
+
+**邊界。** `analysis.fluxdep.flux_frame.plan_period_writeback` 只收已存的 signed periods 和推導 frame。既有儀器保留方向；新儀器依 frame 順序使用第一台相對方向可解的共同儀器。沒有可用共同儀器時，新 period 寫正值並警告。Component 沒有任何 period 時，沿用推導選中的那組方向，即使部分方向不確定也和 predictor 檔一致，並保留推導警告。資料可能已排除全正的解，改寫全正也會與 predictor 檔不同。只有整組是猜的時（沒有自洽解，或多台儀器卻沒有任何 snapshot），才全寫正值並警告。`zcu_lab.fluxdep_export.plan_fluxdep_export` 負責把結果對應至 `flux.period.<device>`，框架不認得這些 lab 欄位。驗證完成後先提交 global，再寫 predictor。兩檔沒有跨檔 rollback，predictor I/O 失敗時已提交的 global 保留。
+
+**否決的選項。** 把 predictor 的 offset 寫回 component。資料可能經歷 flux jump，資料集的對齊不代表目前的 component offset。
+
+**依據。** 使用者於 2026-12-16 裁定匯出與寫回規則，確認 component 沒有 period 時沿用推導選中的方向。原始討論未入庫。使用者於 2026-10-27 指出：「多次twotone/onetone數據間可能經歷幾次的flux jump，所以往往會有幾次看起來不一致的flux position校準，不可能變成一個跨數據都合理的flux參數設置」。
 
 ### Record 與分析
 
@@ -136,9 +140,9 @@ Workflow FrequencyModel 的欄位與單儀器 affine 行為不變，初值由 `f
 Predictor 檔使用 [v2](../storage-format-history/predictor-v2.md)，分開保存能量與 offset／period／unit。Resources 透過 analysis 的 FluxFrame／DevicePeriod 驗證與轉換，simulate 只收 reduced flux。Predictor 與 component 的 offset 各自記錄資料對齊與目前校準，不互相覆寫。App snapshot 與 reference anchors 的擴充不屬於 component 模型。
 
 `analysis.flux` 擁有 frame 的正向計算、單儀器投影與 offset 反解。它只收中立型別與數值，不讀 component、alias、device cache 或硬體；caller 提供 frame、儀器值與單位。
-`ComponentFluxContext` 由 lab provider 產生，再由組合根注入 app；framework 不解析 lab 欄位，也不反向 import lab。
+`gui.app.fluxdep.core.export_fluxdep_fit` 將目前的對齊線、flux jump 段號與 acquisition snapshot 交給 `analysis.fluxdep.flux_frame.derive_flux_frame`。匯出器不硬編 lab 欄位路徑、不讀 live device，也不反向 import lab。
 GUI、MCP、workflow 與模擬 startup 都呼叫這三個入口，不在呼叫端重算仿射。
-使用者於 2026-10-27 確認投影與反解兩個工具的介面：「可以」、「11同意」。Provider 邊界與 caller 責任為 advisor 依同日授權「C也是，可以直接派」訂定。
+使用者於 2026-10-27 確認投影與反解兩個工具的介面：「可以」、「11同意」。
 
 `simulate` 的 predictor 與 `simulate.fluxonium.physical_fit` 只收 reduced φ 與能量。
 Fit 的 offset correction 以 Φ0 表示；snapshot 與 measured_points 不保存 native half、period 或 bias。

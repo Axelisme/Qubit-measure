@@ -14,7 +14,6 @@ from zcu_tools.gui.app.fluxdep.search import FluxDepSearchRuntime
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 from zcu_tools.gui.session.adapters.qt_progress_transport import QtProgressTransport
 from zcu_tools.gui.session.services.progress import ProgressService
-from zcu_tools.resources.entry import ResultEntry
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
@@ -28,7 +27,6 @@ from tests.gui.app.fluxdep._window import close_discarding_changes
 def window(
     qapp: QApplication,
     cross_controller: Controller,
-    fluxonium_entry: ResultEntry,
     search_database_hdf5: str,
 ) -> Iterator[tuple[ComponentDriver, ControlledBackground]]:
     background = ControlledBackground()
@@ -38,7 +36,6 @@ def window(
             background, ProgressService(QtProgressTransport())
         ),
     )
-    ctrl.setup_project(str(fluxonium_entry.result_path.parent.parent), "synthetic")
     ctrl.set_selection(full_regions(ctrl.state), 0.0)
     ctrl.set_fit_params(
         search_database_hdf5,
@@ -77,73 +74,45 @@ def _answer_chooser(
 
 
 @pytest.mark.parametrize("cancel", [False, True], ids=["choose", "cancel"])
-@pytest.mark.parametrize("owner", ["load", "project"])
 def test_browsing_updates_the_visible_path_only_on_accept(
     window: tuple[ComponentDriver, ControlledBackground],
     tmp_path: Path,
     spectrum_hdf5: tuple[str, object, object, object],
-    fluxonium_entry: ResultEntry,
     monkeypatch: pytest.MonkeyPatch,
-    owner: str,
     cancel: bool,
 ) -> None:
     driver, _ = window
     cwd = tmp_path / "initial-directory"
-    if owner == "load":
-        (cwd / "chosen").mkdir(parents=True)
-        monkeypatch.chdir(cwd)
-        command, title, chooser_title, accept = (
-            "Add spectrum…",
-            "Load spectrum",
-            "Load spectrum",
-            "&Open",
-        )
-        target = cwd / "chosen" / "source.hdf5"
-        copyfile(spectrum_hdf5[0], target)
-    else:
-        command, title, chooser_title, accept = (
-            "Project…",
-            "Analysis entry",
-            "Project root",
-            "&Choose",
-        )
-        target = tmp_path / "chosen-root"
-        target.mkdir()
+    (cwd / "chosen").mkdir(parents=True)
+    monkeypatch.chdir(cwd)
+    target = cwd / "chosen" / "source.hdf5"
+    copyfile(spectrum_hdf5[0], target)
 
-    driver.click(command)
-    dialog = driver.dialog(title)
+    driver.click("Add spectrum…")
+    dialog = driver.dialog("Load spectrum")
     dialog.screenshot(tmp_path / "01-before-browse.png")
 
     def answer(chooser: QFileDialog, check_active: Callable[[], None]) -> None:
         check_active()
         chooser_driver = ComponentDriver(chooser)
-        if owner == "load":
-            assert chooser_driver.observe(object_name="lookInCombo").text == str(cwd)
+        assert chooser_driver.observe(object_name="lookInCombo").text == str(cwd)
         _answer_chooser(
             chooser_driver,
-            target.relative_to(cwd) if owner == "load" else target,
-            accept,
+            target.relative_to(cwd),
+            "&Open",
             cancel=cancel,
             evidence=tmp_path / "02-file-chooser.png",
         )
 
-    opener = "File…" if owner == "load" else "Browse…"
-    deliver_file_choice(chooser_title, lambda: dialog.click(opener), answer)
+    deliver_file_choice("Load spectrum", lambda: dialog.click("File…"), answer)
     dialog.screenshot(tmp_path / "03-after-browse.png")
-    if owner == "load":
-        assert dialog.text_input(object_name="load.file").text == (
-            "" if cancel else str(target)
-        )
-        assert dialog.observe("OK").enabled is not cancel
-        assert not dialog.observe("◀").enabled and not dialog.observe("▶").enabled
-    else:
-        expected = fluxonium_entry.result_path.parent.parent if cancel else target
-        assert dialog.text_input(object_name="analysisProjectRoot").text == str(
-            expected
-        )
+    assert dialog.text_input(object_name="load.file").text == (
+        "" if cancel else str(target)
+    )
+    assert dialog.observe("OK").enabled is not cancel
+    assert not dialog.observe("◀").enabled and not dialog.observe("▶").enabled
     dialog.click("Cancel")
-
-    if owner == "load" and not cancel:
+    if not cancel:
         _check_remembered_directory(driver, target.parent, tmp_path)
 
 
@@ -183,7 +152,7 @@ def test_search_db_browsing_updates_the_visible_field_only_on_accept(
     previous = str(tmp_path / "previous.h5")
     driver.enter_text(value=previous, object_name=field, commit=False)
     driver.screenshot(tmp_path / "01-before-browse.png")
-    driver.click("Browse…")
+    driver.click(object_name="fluxdep.fit.search_db_browse")
     _answer_chooser(
         driver.dialog("Select search DB"),
         Path(search_database_hdf5),

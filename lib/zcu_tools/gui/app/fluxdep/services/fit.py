@@ -2,7 +2,7 @@
 
 The v2 pipeline tail: take the cross-spectrum selection's *selected* (flux, freq)
 points, search a precomputed fluxonium database for the best (EJ, EC, EL), record
-it on State, and export a component predictor and global values.
+it on State.
 
 Qt-free and synchronous. ``FluxDepSearchOwner`` runs the computation in a worker
 and publishes the result on the State owner. The worker can inject a
@@ -34,13 +34,10 @@ from zcu_tools.analysis.fluxdep.search_models import (
     transition_requires_levels,
     validate_transition_levels,
 )
-from zcu_tools.gui.app.analysis_project.entry import require_target
-from zcu_tools.gui.app.fluxdep import core
 from zcu_tools.gui.app.fluxdep.state import (
     FluxDepState,
     PipelineStage,
     SearchRenderFrame,
-    spectrum_result_from_entry,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.progress_bar import BaseProgressBar, use_pbar_factory
@@ -83,29 +80,6 @@ class FitService:
     def __init__(self, state: FluxDepState) -> None:
         self._state = state
         self._selection = SelectionService(state)
-        self._export_planner: core.ExportPlanner | None = None
-        self._flux_context_provider: core.ComponentFluxProvider | None = None
-
-    def configure_flux_context(self, provider: core.ComponentFluxProvider) -> None:
-        """Bind the caller's component flux projection for subsequent exports.
-
-        Replaces any prior provider on the owner thread. Exports use its periods
-        and units without interpreting component fields or reading live devices.
-        """
-        self._state.assert_owner_thread()
-        self._flux_context_provider = provider
-
-    def configure_export(self, planner: core.ExportPlanner) -> None:
-        """Bind the component calibration policy on State's owner thread.
-
-        Composition calls this before exposing the service to callers. The
-        callback receives the detached global component and aligned spectrum;
-        its errors propagate before output. Replaces any prior policy.
-        Raises RuntimeError off-owner. Without configuration, export fails with
-        export_planner_missing before output; other operations remain available.
-        """
-        self._state.assert_owner_thread()
-        self._export_planner = planner
 
     # --- inputs ----------------------------------------------------------
 
@@ -243,52 +217,3 @@ class FitService:
             result, inputs.fluxs, inputs.freqs, inputs.stages, inputs.render_frame
         )
         logger.debug("record_result: params=%s", result.params)
-
-    # --- export ----------------------------------------------------------
-
-    def export_params(self) -> str | None:
-        """Return the predictor path after export_params_receipt completes.
-
-        Returns None when the predictor is skipped; global and ledger still write.
-        Uses the same global/ledger writes and partial-failure contract.
-        """
-        return self.export_params_receipt().savepath
-
-    def export_params_receipt(self) -> core.FitExportReceipt:
-        """Export the current fit for the first aligned spectrum, even with zero points.
-
-        Must run on the State owner thread. Input edits after the fit do not
-        prevent manual export. Reject a missing fit, alignment or target, or
-        an unconfigured export planner before writing. export_fluxdep_fit owns the
-        predictor, global parameter and ledger writes and returns their receipt.
-        """
-        self._state.assert_owner_thread()
-        fit = self._state.fit
-        if fit.params is None:
-            raise FailedPreconditionError(
-                "no fit result to export (run search first)",
-                reason_code="no_fit_result",
-            )
-
-        aligned = next((e for e in self._state.spectrums.values() if e.aligned), None)
-        if aligned is None:
-            raise FailedPreconditionError(
-                "no aligned spectrum (align one before exporting)",
-                reason_code="no_aligned_spectrum",
-            )
-
-        target = require_target(self._state.project)
-        if self._export_planner is None:
-            raise FailedPreconditionError(
-                "Component export planner is not configured",
-                reason_code="export_planner_missing",
-            )
-        return core.export_fluxdep_fit(
-            target.resource,
-            target.component,
-            fit.params,
-            aligned.name,
-            spectrum_result_from_entry(aligned),
-            planner=self._export_planner,
-            flux_context_provider=self._flux_context_provider,
-        )

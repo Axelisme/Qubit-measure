@@ -10,7 +10,6 @@ from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.fluxdep.state import (
-    PROJECT_VERSION_KEY,
     SELECTION_VERSION_KEY,
     SPECTRUM_SET_VERSION_KEY,
     AlignmentPublication,
@@ -417,13 +416,6 @@ def test_rejecting_one_invalid_grid_publishes_no_regions(invalid):
     assert st.get_spectrum("a").region_mask is None
     assert st.get_spectrum("b").region_mask is None
     assert st.version.snapshot() == before
-
-
-def test_set_project_bumps_project():
-    st = FluxDepState()
-    st.set_project(None)
-    assert st.version.get(PROJECT_VERSION_KEY) == 1
-    assert st.project is None
 
 
 def test_set_fit_params_bumps_and_clears_result():
