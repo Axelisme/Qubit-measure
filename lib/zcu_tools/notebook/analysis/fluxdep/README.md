@@ -44,4 +44,13 @@ point_devs, point_freqs_ghz = picker.get_positions()
 
 ## 資料庫產生：`scripts/generate_fluxonium_sample.py`
 
-[腳本入口](../../../../../scripts/README.md#模擬資料庫產生) 說明生成環境與輸出旗標。搜尋檔由 `fluxs`、`params`、`energies` 與 `Ebounds` 組成，`params` 的取樣代表能量參數方向，搜尋再沿方向縮放。生成有可能耗費大量 CPU 與磁碟。`--dry-run` 寫入隨機能量，只供驗證檔案結構，不得用作擬合資料庫。
+[腳本入口](../../../../../scripts/README.md#模擬資料庫產生) 說明生成環境、輸出旗標和資源成本。[取樣函式與 HDF5 writer](../../../../../scripts/generate_fluxonium_sample.py) 定義這四個欄位：
+
+| 欄位 | 形狀與意思 |
+| --- | --- |
+| `fluxs` | `(N_flux,)`，normalized flux。 |
+| `params` | `(N_sample, 3)`，`(EJ, EC, EL)` 的取樣方向，搜尋再沿方向縮放。 |
+| `energies` | `(N_sample, N_flux, N_level)`，預先計算的能譜，GHz。 |
+| `Ebounds` | `(3, 2)`，依序是 `EJb`、`ECb`、`ELb` 的 GHz 範圍。 |
+
+`--dry-run` 寫入隨機能量，只供驗證檔案結構，不得用作擬合資料庫。
