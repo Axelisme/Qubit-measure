@@ -32,8 +32,8 @@ def project_native_spectrum(
 
     The remaining axis must have unit exactly Hz/kHz/MHz/GHz; convert it to MHz.
     Keep real device values and unit unchanged, arranging signals device-major.
-    Both axes must have real numeric dtype, be 1-D and match the selected data
-    dimensions. Complex axes, including zero-imaginary values, are rejected.
+    Both axes must have real numeric dtype, be nonempty and 1-D, and match the
+    selected data dimensions. Complex axes, including zero-imaginary values, are rejected.
     Invalid variable, dimensionality, dtype, axis or frequency unit raises
     ValueError listing every variable and its axis names/units. Never infer
     selection from cfg, experiment definitions or the number of candidates.
@@ -60,6 +60,8 @@ def project_native_spectrum(
         raise ValueError(
             f"Variable {variable!r} requires two matching real 1-D axes{diagnostic}"
         )
+    if 0 in selected.values.shape:
+        raise ValueError(f"Variable {variable!r} has an empty axis{diagnostic}")
     names = [axis.name for axis in selected.axes]
     if device_axis not in names:
         raise ValueError(f"Unknown device axis {device_axis!r}{diagnostic}")

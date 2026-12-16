@@ -40,6 +40,13 @@ class TwoTonePreviewResults:
     merged: TwoToneDetection | None = None
 
     @property
+    def source1_candidates(self) -> SourcePoints | None:
+        """Return pre-merge source-1 points, or None without a source-1 result."""
+        if self.merged is not None:
+            return self.merged.source1_candidates
+        return self.source1.points if self.source1 is not None else None
+
+    @property
     def source2_candidates(self) -> SourcePoints | None:
         """Return pre-merge source-2 points, or None without a source-2 result."""
         if self.merged is not None:

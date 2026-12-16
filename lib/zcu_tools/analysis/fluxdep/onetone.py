@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from math import isfinite
 
 import numpy as np
 from numpy.typing import NDArray
@@ -69,8 +70,7 @@ def detect_peaks(smoothed: NDArray[np.float64], threshold: float) -> NDArray[np.
 
     if smoothed.ndim != 1:
         raise ValueError("smoothed must be a 1D array")
-    if threshold < 0:
-        raise ValueError("threshold must be non-negative")
+    _require_threshold(threshold)
     peaks, _ = find_peaks(smoothed, prominence=threshold)
     return peaks
 
@@ -130,7 +130,7 @@ class OneToneInputs:
 class OneTonePickState:
     """Complete committed peak selection against one captured OneToneInputs.
 
-    threshold is finite prominence in [0, 5], dimensionless.
+    threshold is finite nonnegative prominence, dimensionless.
     peak_indices are unique ascending nonnegative indices into the device axis.
     Invalid threshold or index structure raises ValueError at construction.
     Input-dependent index bounds are checked by analyze_onetone_pick.
@@ -150,7 +150,7 @@ class OneTonePickResult:
 
     dev_values and freqs are equal-length 1D float64 arrays in captured axis order.
     dev_values uses native device units; freqs uses GHz at the captured slice.
-    Flux calibration and sorting belong to the app's PointsService.
+    The arrays contain no reduced flux coordinates.
     """
 
     dev_values: NDArray[np.float64]
@@ -158,12 +158,11 @@ class OneTonePickResult:
 
 
 def pick_onetone_state(inputs: OneToneInputs, threshold: float) -> OneTonePickState:
-    """Compute complete peak indices at finite dimensionless threshold [0, 5].
+    """Compute complete peak indices at a finite nonnegative threshold.
 
     Reuse captured preprocessing without writes; ValueError rejects invalid
     threshold before computation. No worker or presentation side effects.
     """
-    _require_threshold(threshold)
     peaks = detect_peaks(inputs.smoothed, threshold)
     return OneTonePickState(
         threshold=threshold, peak_indices=tuple(int(index) for index in peaks)
@@ -201,16 +200,13 @@ def _require_peak_indices(indices: object) -> None:
         previous = index
 
 
-# Inclusive dimensionless prominence limits for OneTone picking.
-THRESHOLD_MIN = 0.0
-THRESHOLD_MAX = 5.0
-
-
 def _require_threshold(threshold: object) -> None:
-    if (
-        isinstance(threshold, bool)
-        or not isinstance(threshold, (int, float))
-        or not THRESHOLD_MIN <= threshold <= THRESHOLD_MAX
-        or not np.isfinite(threshold)
-    ):
-        raise ValueError("threshold must be a finite number in [0, 5]")
+    message = "threshold must be a finite non-negative number"
+    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
+        raise ValueError(message)
+    try:
+        finite = isfinite(threshold)
+    except OverflowError as exc:
+        raise ValueError(message) from exc
+    if not finite or threshold < 0:
+        raise ValueError(message)

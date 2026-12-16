@@ -1,70 +1,80 @@
-"""Shared native spectrum chooser; callers supply device identities and units."""
+"""Shared native/Labber spectrum chooser with caller-supplied device names."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
+from numpy.typing import NDArray
+from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from zcu_tools.analysis.fluxdep import project_native_spectrum
-from zcu_tools.datafile import Container, read_spectrum_source
-from zcu_tools.gui.lifetime import LifetimeScope
-from zcu_tools.gui.widgets.load_dialog import LoadDataDialog
+from zcu_tools.analysis.fluxdep.native import project_labber_spectrum
+from zcu_tools.datafile import Container, LabberData, read_spectrum_source
+from zcu_tools.gui.widgets.load_dialog import LoadDataDialog, LoadLocation
 
 from .native import NativeSpectrumSelection
 
 
 @dataclass(frozen=True)
-class NativeDeviceChoices:
-    """Caller-selected device options, without component or predictor access.
+class DeviceChoices:
+    """Device combo entries; the combo also accepts typed names.
 
-    units maps selectable instrument names to native units. An empty mapping
-    offers only unnamed_device, using the source axis unit. default_device is
-    preselected only when in units. error is an optional visible caller failure.
+    names is the sequence of dropdown entries in display order.
+    default is the preselected text, or blank if there is no default.
+    closed requires a name from names; otherwise any nonblank name is allowed.
     """
 
-    units: Mapping[str, str]
-    default_device: str | None = None
-    error: str | None = None
+    names: tuple[str, ...]
+    default: str
+    closed: bool
+
+
+class LoadOnetoneRequest(NamedTuple):
+    """Exact source path and device, with format-specific options.
+
+    device is the trimmed instrument name. transpose_axes applies only to
+    Labber. selection names the native variable and axis, or is None for Labber.
+    """
+
+    filepath: str
+    device: str
+    transpose_axes: bool
+    selection: NativeSpectrumSelection | None = None
 
 
 class NativeSpectrumDialog(LoadDataDialog):
-    """File preview and explicit native selection over caller-supplied devices.
+    """Preview native and Labber spectra with an editable Device combo.
 
-    Unique 2-D complex variables and unambiguous frequency/device axes are only
-    preselected; all native choices remain editable. Labber retains transpose
-    and unnamed_device. Invalid native reads/selections disable submission.
-    Subclasses add domain controls in _build_source_options and return their
-    own result_request, using native_selection for the explicit native fields.
+    Unique 2-D complex variables and unambiguous native axes are preselected.
+    Labber uses the transpose control instead. An invalid preview or device
+    disables submission. Subclasses may add controls and extend the shared
+    source options with their own request fields.
     """
 
     def __init__(
         self,
-        choices: NativeDeviceChoices,
+        choices: DeviceChoices,
+        experiments: frozenset[str],
         parent: QWidget | None = None,
-        start_dir: str = "",
+        *,
+        location: LoadLocation | None = None,
     ) -> None:
-        self._scope = LifetimeScope(self)
+        """Use caller-supplied devices and Skip experiment names.
+
+        location restores the chooser directory or folder position without
+        opening a preview; parent is the Qt owner, if any.
+        """
         self._native_container: Container | None = None
+        self._labber_source: LabberData | None = None
         self._device_choices = choices
-        super().__init__(
-            window_title="Load spectrum",
-            file_placeholder="Choose a spectrum hdf5…",
-            browse_caption="Load spectrum",
-            no_preview_text="No preview\n(choose a 2D spectrum file)",
-            parent=parent,
-            start_dir=start_dir,
-        )
+        self._source_error = ""
+        super().__init__(experiments, parent, location=location)
 
-    def _build_options(self, opt_row: QHBoxLayout) -> None:
-        rows = QVBoxLayout()
-        opt_row.addLayout(rows)
-        basic = QHBoxLayout()
-        rows.addLayout(basic)
-        self._build_source_options(basic)
-
+    def _build_native_controls(self, rows: QVBoxLayout) -> QHBoxLayout:
+        """Add the shared fields and error; return the fields' horizontal row."""
         native = QHBoxLayout()
         rows.addLayout(native)
         self._variable = QComboBox()
@@ -73,8 +83,13 @@ class NativeSpectrumDialog(LoadDataDialog):
         self._device_axis.setObjectName("native_device_axis")
         self._device = QComboBox()
         self._device.setObjectName("native_device")
-        self._device.addItem("unnamed_device")
-        self._unit_label = QLabel("native")
+        self._device.setEditable(True)
+        self._device.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self._device.addItems(list(self._device_choices.names))
+        self._device.setEditText(self._device_choices.default)
+        editor = self._device.lineEdit()
+        if editor is not None:
+            editor.setObjectName("load.device.text")
         for caption, combo in (
             ("Variable:", self._variable),
             ("Device axis:", self._device_axis),
@@ -82,62 +97,78 @@ class NativeSpectrumDialog(LoadDataDialog):
         ):
             native.addWidget(QLabel(caption))
             native.addWidget(combo, stretch=1)
-        native.addWidget(self._unit_label)
         self._native_error = QLabel()
+        self._native_error.setTextFormat(Qt.TextFormat.PlainText)
         self._native_error.setObjectName("native_input_error")
         self._native_error.setWordWrap(True)
+        self._native_error.hide()
         rows.addWidget(self._native_error)
         self._variable.setEnabled(False)
         self._device_axis.setEnabled(False)
         self._device.setEnabled(False)
         self._scope.connect(self._variable.currentIndexChanged, self._choose_variable)
         self._scope.connect(self._device_axis.currentIndexChanged, self._native_preview)
-        self._scope.connect(self._device.currentIndexChanged, self._show_device_unit)
+        self._scope.connect(self._device.editTextChanged, self._update_load_eligibility)
+        return native
 
-    def _build_source_options(self, row: QHBoxLayout) -> None:
-        """Place the Labber axis mapping; subclasses may add domain options."""
-        row.addWidget(self._axis_button)
+    def _build_options(self, rows: QVBoxLayout) -> None:
+        self._build_native_controls(rows).addWidget(self._axis_button)
 
-    def _read_source(
-        self, filepath: str
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None] | None:
+    def _read_source(self, filepath: str) -> None:
         self._native_container = None
-        self._native_error.clear()
+        self._labber_source = None
+        self._source_error = ""
+        self._device.setEnabled(False)
+        for control in (self._variable, self._device_axis):
+            control.clear()
+            control.setEnabled(False)
+        if filepath:
+            try:
+                source = read_spectrum_source(filepath)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                self._source_error = str(error)
+            else:
+                if isinstance(source, LabberData):
+                    self._labber_source = source
+                    self._preview_labber(source, transpose=self._transpose)
+                else:
+                    self._populate_native(source)
+        self._update_load_eligibility()
+
+    def _preview_labber(self, source: LabberData, *, transpose: bool) -> None:
+        self._info.setText(
+            "Labber · "
+            + " · ".join(f"{axis.name} ({axis.unit or '—'})" for axis in source.axes)
+        )
         try:
-            source = read_spectrum_source(filepath)
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            self._variable.clear()
-            self._device_axis.clear()
-            self._device.clear()
-            self._device.addItem("unnamed_device")
-            for control in (
-                self._variable,
-                self._device_axis,
-                self._device,
-                self._axis_button,
-            ):
-                control.setEnabled(False)
-            self._unit_label.setText("native")
-            self._native_error.setText(str(error))
-            if self._ok_button is not None:
-                self._ok_button.setEnabled(False)
-            return None
-        native = isinstance(source, Container)
-        self._variable.setEnabled(native)
-        self._device_axis.setEnabled(native)
-        self._device.setEnabled(native)
-        self._axis_button.setEnabled(not native)
-        if native:
-            self._axis_button.setChecked(False)
+            projected = project_labber_spectrum(source, transpose=transpose)
+        except ValueError as error:
+            self._raw = None
+            self._source_error = str(error)
+            self._preview_notice = "No preview"
+            return
+        self._set_preview(
+            source,
+            projected.dev_values,
+            projected.freqs_mhz * 1e6,
+            projected.signals,
+        )
+        self._axis_button.setEnabled(True)
+        self._device.setEnabled(True)
+
+    def _on_axes_changed(self) -> None:
+        if self._labber_source is not None:
+            self._preview_labber(
+                self._labber_source, transpose=self._axis_button.isChecked()
+            )
+            self._update_load_eligibility()
+        super()._on_axes_changed()
+
+    def _populate_native(self, source: Container) -> None:
+        for control in (self._variable, self._device_axis, self._device):
+            control.setEnabled(True)
+        self._axis_button.setChecked(False)
         self._variable.blockSignals(True)
-        self._variable.clear()
-        self._device.clear()
-        self._device.addItem("unnamed_device")
-        if not native:
-            self._variable.blockSignals(False)
-            self._device_axis.clear()
-            self._unit_label.setText("native")
-            return self._read_best_effort(filepath)
         self._native_container = source
         self._variable.addItem("(choose variable)", userData=None)
         for name in source.vars:
@@ -150,26 +181,7 @@ class NativeSpectrumDialog(LoadDataDialog):
         if len(candidates) == 1:
             self._variable.setCurrentText(candidates[0])
         self._variable.blockSignals(False)
-        context = self._device_choices
-        if context.units:
-            self._device.clear()
-            self._device.addItem("(choose device)", userData=None)
-            self._device.addItems(list(context.units))
-            if (
-                context.default_device is not None
-                and context.default_device in context.units
-            ):
-                self._device.setCurrentText(context.default_device)
         self._choose_variable()
-        return self._raw
-
-    def _show_device_unit(self) -> None:
-        context = self._device_choices
-        self._unit_label.setText(
-            context.units.get(self._device.currentText(), "native")
-        )
-        if self._native_container is not None:
-            self._native_preview()
 
     def _choose_variable(self) -> None:
         source = self._native_container
@@ -201,39 +213,89 @@ class NativeSpectrumDialog(LoadDataDialog):
         if source is None:
             return
         self._raw = None
-        valid = False
         variable = self._variable.currentData()
         axis = self._device_axis.currentData()
-        message = "Choose a variable, device axis and device."
+        self._source_error = "Choose a variable and device axis."
         if variable is not None and axis is not None:
             try:
                 spectrum = project_native_spectrum(
                     source, variable=variable, device_axis=axis
                 )
-                self._raw = (spectrum.signals, spectrum.dev_values, spectrum.freqs_mhz)
-                if not self._device_choices.units:
-                    self._unit_label.setText(spectrum.unit)
-                valid = self._device.currentText() != "(choose device)"
-                message = "" if valid else message
             except ValueError as error:
-                message = str(error)
-        if self._device_choices.error:
-            message = self._device_choices.error + ("\n" + message if message else "")
-        self._native_error.setText(message)
-        if self._ok_button is not None:
-            self._ok_button.setEnabled(valid)
+                self._source_error = str(error)
+            else:
+                self._set_preview(
+                    source, spectrum.dev_values, spectrum.freqs_mhz, spectrum.signals
+                )
+        self._update_load_eligibility()
         self._render_preview()
 
-    def done(self, a0: int) -> None:
-        """Retire selection callbacks before closing the dialog."""
-        self._scope.close()
-        super().done(a0)
+    def _set_preview(
+        self,
+        source: Container | LabberData,
+        dev_values: NDArray[np.float64],
+        freqs: NDArray[np.float64],
+        signals: NDArray[np.complex128],
+    ) -> None:
+        try:
+            dev_values, freqs, signals = self._prepare_preview(
+                dev_values, freqs, signals
+            )
+        except ValueError as error:
+            self._raw = None
+            self._source_error = str(error)
+            return
+        self._raw = signals, dev_values, freqs
+        self._source_error = self._source_load_error(source)
+
+    def _prepare_preview(
+        self,
+        dev_values: NDArray[np.float64],
+        freqs: NDArray[np.float64],
+        signals: NDArray[np.complex128],
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.complex128]]:
+        """Adapt the selected device-major grid for display, preserving axis units.
+
+        Raise ValueError to clear the preview, show the reason and disable OK.
+        The default displays the grid unchanged.
+        """
+        return dev_values, freqs, signals
+
+    def _source_load_error(self, _source: Container | LabberData) -> str:
+        """Return a subclass-specific load restriction after successful projection."""
+        return ""
+
+    def _update_load_eligibility(self) -> None:
+        device = self.device_name()
+        message = self._source_error
+        if not message and self._raw is not None and device is None:
+            choices = self._device_choices
+            if not choices.closed:
+                message = "Enter a device name."
+            elif choices.names:
+                message = "Choose a device from the predictor: " + ", ".join(
+                    choices.names
+                )
+            else:
+                message = "The predictor has no devices."
+        self._native_error.setText(message)
+        self._native_error.setVisible(bool(message))
+        self._ok_button.setEnabled(self._raw is not None and not message)
+
+    def device_name(self) -> str | None:
+        """Return the trimmed name, or None if blank or outside closed choices."""
+        name = self._device.currentText().strip()
+        if not name or (
+            self._device_choices.closed and name not in self._device_choices.names
+        ):
+            return None
+        return name
 
     def native_selection(self) -> NativeSpectrumSelection | None:
         """Return explicit native choices, or None for Labber/unselected fields.
 
         Native callers must reject None when is_native_source is true. This
-        method never infers variable, axis or device at submission time.
+        method never infers the variable or axis at submission time.
         """
         if self._native_container is None:
             return None
@@ -241,9 +303,22 @@ class NativeSpectrumDialog(LoadDataDialog):
         axis = self._device_axis.currentData()
         if not isinstance(variable, str) or not isinstance(axis, str):
             return None
-        if self._device.currentText() == "(choose device)":
+        return NativeSpectrumSelection(variable, axis)
+
+    def _source_options(self) -> LoadOnetoneRequest | None:
+        """Return the submit-ready path and format options, or None if not ready."""
+        device = self.device_name()
+        if device is None or not self._ok_button.isEnabled():
             return None
-        return NativeSpectrumSelection(variable, axis, self._device.currentText())
+        selection = self.native_selection()
+        if self.is_native_source and selection is None:
+            return None
+        return LoadOnetoneRequest(
+            self._filepath,
+            device,
+            not self.is_native_source and self._transpose,
+            selection,
+        )
 
     @property
     def is_native_source(self) -> bool:

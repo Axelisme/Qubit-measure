@@ -160,8 +160,8 @@ class FluxDepInteraction(Generic[CfgT, ResultT]):
     def set_positions(self, half: float, integer: float) -> None:
         """Set preview half/integer in device-axis units and refresh the display.
 
-        Non-finite positions raise ValueError; a finished interaction raises
-        RuntimeError. This updates preview only, not the analyzer's saved record."""
+        Nonfinite or coincident positions raise ValueError; a finished interaction
+        raises RuntimeError. This updates only preview, not the saved record."""
         if self.is_finished:
             raise RuntimeError("Flux interaction has finished")
         self.picker.apply_positions(half, integer)
@@ -273,8 +273,12 @@ class FluxDepInteraction(Generic[CfgT, ResultT]):
 
     def _change(self, action: Callable[[], None]) -> None:
         if not self.is_finished:
-            action()
-            self._refresh()
+            try:
+                action()
+            except ValueError as exc:
+                self.status.value = str(exc)
+            else:
+                self._refresh()
 
     def _select(self, role: str) -> None:
         if self.is_finished:

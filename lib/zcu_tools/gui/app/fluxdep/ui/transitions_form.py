@@ -1,18 +1,4 @@
-"""Transition-set presets + a small structured editor for the fit panel.
-
-The notebook hand-writes a ``TransitionDict`` per fit (categories like
-``transitions`` / ``mirror`` / ``red side`` / ``blue side``, each a list of
-``(i, j)`` level pairs, plus optional ``r_f`` / ``sample_f`` scalars). The GUI
-offers a preset dropdown that fills the per-category fields, which the user can
-then fine-tune.
-
-``TransitionsForm`` is a QWidget with one line edit per category holding its
-``(i, j)`` pairs as text (e.g. ``(0,1),(0,2)``), each labelled by what the
-category plots rather than by its wire key. ``r_f`` / ``sample_f`` are NOT edited
-here (they are separate fields on the fit panel) — this widget owns only the
-transition lists. ``get_transitions`` parses the fields back to a
-``TransitionDict``; a malformed field raises ``ValueError`` (fast fail).
-"""
+"""Edit transition pairs by category; the fit panel edits frequencies separately."""
 
 from __future__ import annotations
 
@@ -24,6 +10,7 @@ from qtpy.QtWidgets import (
 )
 
 from zcu_tools.analysis.fluxdep.models import TransitionDict
+from zcu_tools.gui.lifetime import LifetimeScope
 
 # The editable categories as TransitionDict wire keys. r_f/sample_f are scalars
 # handled elsewhere, so they are not in this list.
@@ -41,26 +28,6 @@ _CATEGORY_LABELS: dict[str, str] = {
     "red side": "Red sideband (r_f − f)",
     "blue side": "Blue sideband (r_f + f)",
 }
-
-# Preset name → {category: list[(i, j)]}. The notebook's common choices.
-PRESETS: dict[str, dict[str, list[tuple[int, int]]]] = {
-    "basic": {
-        "transitions": [(0, 1), (0, 2), (1, 2), (1, 3)],
-        "mirror": [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3)],
-    },
-    "integer": {
-        "transitions": [(0, 1), (0, 2), (1, 2)],
-        "mirror": [(0, 1), (0, 2)],
-    },
-    "all": {
-        "transitions": [(i, j) for i in (0, 1) for j in range(5) if i < j],
-        "mirror": [(i, j) for i in (0, 1) for j in range(5) if i < j],
-        "red side": [(0, 1)],
-        "blue side": [(0, 1)],
-    },
-}
-
-_DEFAULT_PRESET = "basic"
 
 
 def format_pairs(pairs: list[tuple[int, int]]) -> str:
@@ -95,42 +62,51 @@ def parse_pairs(text: str) -> list[tuple[int, int]]:
 
 
 class TransitionsForm(QWidget):
-    """Per-category ``(i, j)`` line edits → ``TransitionDict`` (hand-entered).
+    """Edit one list of ``(i, j)`` level pairs per transition category.
 
-    Transitions are independent of the bounds preset (which the fit panel owns):
-    each category is a free-text list of ``(i, j)`` level pairs, seeded with the
-    default basic set. There is no preset dropdown here — bounds presets live on
-    the fit panel. ``changed`` fires after any field text changes, typed or set.
+    Fields start empty. The fit panel fills them with ``set_transitions``.
+    ``changed`` fires after any field text changes, whether typed or set.
     """
 
     changed = pyqtSignal()
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, *, name_prefix: str = "fluxdep.transitions"
+    ) -> None:
+        """Build the form; field object names use name_prefix and the category key."""
         super().__init__(parent)
-        layout = QFormLayout(self)
+        self._layout = QFormLayout(self)
+        self._name_prefix = name_prefix
+        self._rows: dict[str, tuple[QLineEdit, LifetimeScope]] = {}
+        for category in CATEGORIES:
+            self._add_field(category)
 
-        self._fields: dict[str, QLineEdit] = {}
-        for cat in CATEGORIES:
-            edit = QLineEdit()
-            edit.textChanged.connect(lambda _text: self.changed.emit())
-            self._fields[cat] = edit
-            layout.addRow(_CATEGORY_LABELS[cat], edit)
-
-        # Seed with the default basic transition set so the form is not empty.
-        default = PRESETS[_DEFAULT_PRESET]
-        for cat, edit in self._fields.items():
-            edit.setText(format_pairs(default.get(cat, [])))
+    def _add_field(self, category: str) -> None:
+        edit = QLineEdit()
+        edit.setObjectName(f"{self._name_prefix}.{category}")
+        scope = LifetimeScope(edit)
+        scope.connect(edit.textChanged, lambda: self.changed.emit())
+        self._rows[category] = edit, scope
+        self._layout.addRow(_CATEGORY_LABELS.get(category, category), edit)
 
     def set_transitions(self, transitions: TransitionDict) -> None:
-        """Fill the fields from an existing ``TransitionDict`` (categories only)."""
-        for cat, edit in self._fields.items():
+        """Fill the fields, adding rows for extra categories such as transitions2."""
+        for category, (edit, scope) in tuple(self._rows.items()):
+            if category not in CATEGORIES and category not in transitions:
+                scope.close()
+                self._layout.removeRow(edit)
+                del self._rows[category]
+        for category, pairs in transitions.items():
+            if isinstance(pairs, list) and category not in self._rows:
+                self._add_field(category)
+        for cat, (edit, _) in self._rows.items():
             pairs = transitions.get(cat, [])
             edit.setText(format_pairs(list(pairs)))
 
     def get_transitions(self) -> TransitionDict:
-        """Parse the fields back to a ``TransitionDict`` (empty categories dropped)."""
+        """Parse nonempty categories; malformed pairs raise ``ValueError``."""
         result: TransitionDict = {}
-        for cat, edit in self._fields.items():
+        for cat, (edit, _) in self._rows.items():
             pairs = parse_pairs(edit.text())
             if pairs:
                 result[cat] = pairs

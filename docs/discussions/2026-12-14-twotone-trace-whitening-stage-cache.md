@@ -115,4 +115,4 @@ R38 和 R22 的未編輯擬合與主基準相比，三個參數各差不到 0.00
 
 使用者 2026-12-13 裁定雜訊模型、前處理、按需重算和來源頁畫法。使用者 2026-12-14 裁定維持同步 Finish，覆核等待時停用欄位，並接受預設驗收結果。原始對話、譜和實驗腳本未入庫；程式於 `6608bf442` 合併。
 
-現行規則見偵測器的[雜訊模型](../../lib/zcu_tools/analysis/fluxdep/README.md#twotone-把跨-trace-的相關視為訊號)、[共用前處理](../../lib/zcu_tools/analysis/fluxdep/README.md#twotone-先白化再共用訊號)與 [J3 的重算規則](../../lib/zcu_tools/gui/app/fluxdep/ui/README.md#j3-只為當前頁或-finish-補算)。
+現行規則見偵測器的[雜訊模型](../../lib/zcu_tools/analysis/fluxdep/README.md#twotone-把跨-trace-的相關視為訊號)、[共用前處理](../../lib/zcu_tools/analysis/fluxdep/README.md#twotone-先白化再共用訊號)與 [J3 的重算規則](../../lib/zcu_tools/gui/app/fluxdep/ui/README.md#j3-分開計算當前預覽與發布結果)。

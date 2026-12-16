@@ -7,6 +7,7 @@ from zcu_tools.device import (
     DeviceScalar,
     FakeDeviceInfo,
     YOKOGS200Info,
+    snapshot_numeric_values,
     snapshot_scalar_values,
 )
 
@@ -42,3 +43,27 @@ def test_snapshot_scalars_preserve_fake_yoko_units_and_omit_missing_names():
 def test_present_invalid_scalar_fails_naming_the_device(info):
     with pytest.raises(ValueError, match="bad_coil"):
         snapshot_scalar_values({"bad_coil": info}, ["bad_coil"])
+
+
+def test_snapshot_numeric_values_skip_unusable_entries_and_keep_order():
+    values = snapshot_numeric_values(
+        {
+            "legacy": {"value": 2},
+            "missing": {},
+            "bool": {"value": False, "value_unit": None},
+            "text": {"value": "1"},
+            "nan": {"value": float("nan")},
+            "infinite": {"value": float("inf")},
+            "bias": {"value": -0.3, "value_unit": "A"},
+        }
+    )
+    assert list(values.items()) == [
+        ("legacy", DeviceScalar(2.0, "native")),
+        ("bias", DeviceScalar(-0.3, "A")),
+    ]
+
+
+@pytest.mark.parametrize("unit", ["", " ", None, 3])
+def test_numeric_snapshot_value_with_invalid_unit_names_device(unit):
+    with pytest.raises(ValueError, match="coil.*value_unit"):
+        snapshot_numeric_values({"coil": {"value": 3, "value_unit": unit}})

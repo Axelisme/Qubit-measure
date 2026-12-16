@@ -8,7 +8,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
-from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
+from zcu_tools.analysis.fluxdep.twotone_detect import (
+    PeakSourceParams,
+    Source2Params,
+    TwoToneDetectorParams,
+    TwoToneInputs,
+)
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.interactive import TwoTonePickContext
 from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
@@ -17,6 +22,7 @@ from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerSch
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.fluxdep.ui.interactive._preview_queue import deliver_preview
 
 _NFA = "fluxdep.picker.source1_nfa"
 _THRESHOLD = "fluxdep.picker.source1_threshold"
@@ -26,7 +32,7 @@ _MEDIAN_WINDOW = "fluxdep.picker.median_window_mhz"
 _SLOPE_CAP = "fluxdep.picker.max_slope_mhz_per_trace"
 _SOURCE2_SIGMA = "fluxdep.picker.smoothing_sigma_mhz"
 _STATUS = "fluxdep.picker.status"
-_FINISH = "fluxdep.picker.finish"
+_MIN_SPACING = "fluxdep.picker.min_spacing_mhz"
 
 
 @pytest.fixture
@@ -43,9 +49,7 @@ def short_picker(twotone_inputs: TwoToneInputs, qapp) -> Iterator[ComponentDrive
         FluxPickInputs(base.signals[:5, :10], base.dev_values[:5], base.freqs[:10])
     )
     plugin = TwoTonePickPlugin(inputs)
-    context = TwoTonePickContext(
-        "short", plugin, plugin.open(ManualOwnerScheduler()), 0.9, 1.0
-    )
+    context = TwoTonePickContext("short", plugin, plugin.open(ManualOwnerScheduler()))
     yield from _show_picker(context, qapp)
 
 
@@ -58,14 +62,32 @@ def coarse_picker(qapp) -> Iterator[ComponentDriver]:
     signals = rng.normal(size=shape) + 1j * rng.normal(size=shape)
     inputs = TwoToneInputs(FluxPickInputs(signals, devs, freqs))
     plugin = TwoTonePickPlugin(inputs)
+    context = TwoTonePickContext("coarse", plugin, plugin.open(ManualOwnerScheduler()))
+    yield from _show_picker(context, qapp)
+
+
+@pytest.fixture
+def close_lines_picker(
+    twotone_inputs: TwoToneInputs, qapp
+) -> Iterator[ComponentDriver]:
+    base = twotone_inputs.spectrum
+    center = 4.835 + 0.3 * base.dev_values
+    peak = np.exp(-0.5 * ((base.freqs[None, :] - center[:, None]) / 0.006) ** 2)
+    inputs = TwoToneInputs(
+        FluxPickInputs(base.signals + (11 + 8j) * peak, base.dev_values, base.freqs)
+    )
+    params = TwoToneDetectorParams(
+        source2=Source2Params(peaks=PeakSourceParams(prominence=100.0))
+    )
+    plugin = TwoTonePickPlugin(inputs, params)
     context = TwoTonePickContext(
-        "coarse", plugin, plugin.open(ManualOwnerScheduler()), 0.9, 1.0
+        "close-lines", plugin, plugin.open(ManualOwnerScheduler())
     )
     yield from _show_picker(context, qapp)
 
 
 def _show_picker(context: TwoTonePickContext, qapp) -> Iterator[ComponentDriver]:
-    widget = FindPointsWidget(context)
+    widget = FindPointsWidget(context, submit_preview=deliver_preview)
     widget.resize(1100, 700)
     widget.show()
     try:
@@ -82,11 +104,35 @@ def _number(picker: ComponentDriver, name: str) -> float:
 
 
 def _ready(picker: ComponentDriver) -> None:
-    qt_until(lambda: picker.observe(object_name=_FINISH).enabled, label="J3 projection")
+    qt_until(
+        lambda: picker.observe(object_name=_STATUS).text != "Calculating…",
+        label="J3 projection",
+    )
 
 
 def _point_summary(picker: ComponentDriver) -> str:
     return picker.observe(object_name=_STATUS).text.split(" · Erased cells:", 1)[0]
+
+
+def test_source1_tab_still_shows_both_lines_after_increasing_min_spacing(
+    close_lines_picker: ComponentDriver, tmp_path: Path
+) -> None:
+    picker = close_lines_picker
+    _ready(picker)
+    picker.screenshot(tmp_path / "01-before-spacing.png")
+    before = _point_summary(picker)
+
+    picker.enter_text(value="50", object_name=_MIN_SPACING)
+    _ready(picker)
+    picker.screenshot(tmp_path / "02-after-spacing.png")
+    merged_count = int(_point_summary(picker).split(" · ")[0].removeprefix("Points: "))
+    before_count = int(before.split(" · ")[0].removeprefix("Points: "))
+    assert merged_count < before_count
+
+    picker.select_tab("Source 1")
+    _ready(picker)
+    picker.screenshot(tmp_path / "03-source1-candidates.png")
+    assert _point_summary(picker) == before
 
 
 def test_source2_smoothing_width_accepts_implicit_default_and_reset(
@@ -166,7 +212,7 @@ def test_source1_nfa_threshold_rejection_and_window_points(
     _ready(picker)
     picker.screenshot(tmp_path / "05-rejected-nfa.png")
     assert "Enter x in [-3.97" in picker.observe(object_name=_STATUS).text
-    assert _number(picker, _NFA) == nfa_exponent
+    assert _number(picker, _NFA) == -5
     assert _number(picker, _THRESHOLD) == 5
     assert _number(picker, _PROMINENCE) == prominence
 
@@ -180,7 +226,6 @@ def test_source1_nfa_threshold_rejection_and_window_points(
     picker.select_tab("Display")
     picker.screenshot(tmp_path / "08-display-merge.png")
     assert picker.observe(object_name="fluxdep.picker.extent_traces").fully_visible
-    assert picker.observe(object_name=_FINISH).fully_visible
 
 
 @pytest.mark.parametrize(
@@ -305,7 +350,7 @@ def test_extreme_threshold_and_nfa_edits_report_each_fields_range(
     status = picker.observe(object_name=_STATUS).text
     assert "Threshold (σ): Enter a threshold in [0, 27." in status
     threshold_limit = status.split("in [0, ", 1)[1].split("]", 1)[0]
-    assert _number(picker, _THRESHOLD) == 27
+    assert _number(picker, _THRESHOLD) == 30
     assert _number(picker, _NFA) == exponent
 
     for index, out_of_range in enumerate(("-5", "324"), start=4):
@@ -315,14 +360,23 @@ def test_extreme_threshold_and_nfa_edits_report_each_fields_range(
         status = picker.observe(object_name=_STATUS).text
         assert "Enter x in [-3.97" in status
         assert ", 323.3" in status
-        assert _number(picker, _NFA) == exponent
+        assert _number(picker, _NFA) == float(out_of_range)
     exponent_limit = status.split(", ", 1)[1].split("]", 1)[0]
 
     picker.enter_text(value=threshold_limit, object_name=_THRESHOLD)
     _ready(picker)
     picker.screenshot(tmp_path / "06-accepted-upper-limits.png")
     assert _number(picker, _THRESHOLD) == float(threshold_limit)
+    assert (
+        _number(picker, _NFA) == 324
+    )  # A different field's success leaves this error.
+    assert "Enter x" in picker.observe(object_name=_NFA).tooltip
+
+    picker.enter_text(value=exponent_limit, object_name=_NFA)
+    _ready(picker)
+    picker.screenshot(tmp_path / "07-accepted-exponent-limit.png")
     assert _number(picker, _NFA) == float(exponent_limit)
+    assert "Enter x in" not in picker.observe(object_name=_NFA).tooltip
 
 
 def test_short_spectrum_disables_unavailable_threshold_and_rejects_invalid_sg(
@@ -346,14 +400,44 @@ def test_short_spectrum_disables_unavailable_threshold_and_rejects_invalid_sg(
         short_picker.observe(object_name="fluxdep.picker.median_window_points").text
         == "5 pts"
     )
+    normal_tip = short_picker.observe(object_name=_SG_WINDOW).tooltip
     short_picker.enter_text(value="1", object_name=_SG_WINDOW)
     qt_until(
         lambda: "SG 1 and median" in short_picker.observe(object_name=_STATUS).text,
         label="invalid SG window rejected",
     )
     short_picker.screenshot(tmp_path / "04-rejected-sg.png")
+    rejected = short_picker.observe(object_name=_SG_WINDOW)
+    assert rejected.text == "1"
+    assert rejected.tooltip == short_picker.observe(object_name=_STATUS).text
+
+    short_picker.select_tab("Display")
+    _ready(short_picker)
+    short_picker.screenshot(tmp_path / "05-other-tab.png")
+    short_picker.select_tab("Signal")
+    _ready(short_picker)
+    short_picker.screenshot(tmp_path / "06-rejected-value-preserved.png")
+    assert short_picker.observe(object_name=_SG_WINDOW).text == "1"
+    assert short_picker.observe(object_name=_SG_WINDOW).tooltip == rejected.tooltip
+    assert short_picker.observe(object_name=_STATUS).text == rejected.tooltip
+
+    short_picker.enter_text(value="25", object_name=_SG_WINDOW)
+    _ready(short_picker)
+    short_picker.screenshot(tmp_path / "07-accepted-sg.png")
+    assert "SG 1 and median" not in short_picker.observe(object_name=_STATUS).text
+    assert short_picker.observe(object_name=_SG_WINDOW).tooltip == normal_tip
+
+    short_picker.enter_text(value="abc", object_name=_SG_WINDOW)
+    short_picker.screenshot(tmp_path / "08-rejected-text.png")
+    assert short_picker.observe(object_name=_SG_WINDOW).text == "abc"
+    assert "could not convert" in short_picker.observe(object_name=_SG_WINDOW).tooltip
+
+    short_picker.click("Reset signal processing")
+    _ready(short_picker)
+    short_picker.screenshot(tmp_path / "09-reset-sg.png")
     assert _number(short_picker, _SG_WINDOW) == 25.0
-    assert short_picker.observe(object_name=_FINISH).enabled
+    assert short_picker.observe(object_name=_SG_WINDOW).tooltip == normal_tip
+    assert short_picker.observe(object_name=_STATUS).text.startswith("Points: 0")
 
 
 def test_coarse_short_spectrum_shows_effective_widths_for_implicit_windows(

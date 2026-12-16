@@ -4,10 +4,8 @@ A QWidget that owns a matplotlib Figure + FigureCanvasQTAgg and connects the
 canvas mouse events to overridable handlers (``on_press`` / ``on_move`` /
 ``on_release``, all no-ops by default). Subclasses add Qt controls to
 ``controls_layout`` top-down: settings, edit actions (Undo / Clear), then the
-status text. Finish stays pinned at the column bottom in ``bottom_layout``;
-the window's stage bar switches stages. Controls carry ``fluxdep.picker.<action>`` objectNames. A "Finish"
-button emits the ``finished`` signal so the host can collect the result and
-write it via the Controller.
+status text. The window's stage bar switches stages. Controls carry
+``fluxdep.picker.<action>`` objectNames.
 
 This mirrors the notebook tools' ``fig.canvas.mpl_connect`` interaction, but the
 canvas is a Qt-embedded FigureCanvasQTAgg (not an inline/ipympl canvas) — all
@@ -22,11 +20,12 @@ from collections.abc import Callable
 from matplotlib.backend_bases import Event, MouseEvent
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PyQt6.QtCore import pyqtSignal as Signal
+from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QHBoxLayout,
     QLabel,
-    QPushButton,
+    QMainWindow,
+    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -39,17 +38,29 @@ def picker_object_name(action: str) -> str:
     return f"fluxdep.picker.{action}"
 
 
-class InteractiveMplWidget(QWidget):
-    """Base widget: a Qt-embedded mpl canvas + a controls column + Finish.
+PlotViewport = tuple[tuple[tuple[float, float], tuple[float, float]], ...]
 
-    Layout: canvas on the left (stretches), a controls column on the right.
-    The column holds ``controls_layout`` on top and ``bottom_layout`` pinned
-    to the column bottom for Finish. ``addWidget`` on
-    either layout appends below what is already there. The ``finished`` signal
-    fires when the user clicks Finish; the host then calls ``get_result()``.
+
+def bind_commit_slider(
+    scope: LifetimeScope,
+    slider: QSlider,
+    *,
+    preview: Callable[[int], None],
+    commit: Callable[[int], None],
+) -> None:
+    """Preview thumb moves; commit on release or a non-drag value change.
+
+    Qt leaves value() unchanged during dragging and emits valueChanged only
+    when release or a non-drag action changes it. Callback values use the
+    slider's integer units. Block signals when projecting a committed value.
     """
+    slider.setTracking(False)
+    scope.connect(slider.sliderMoved, preview)
+    scope.connect(slider.valueChanged, commit)
 
-    finished = Signal()
+
+class InteractiveMplWidget(QWidget):
+    """Place a stretchable Qt-embedded canvas beside a control column."""
 
     def __init__(
         self,
@@ -57,12 +68,12 @@ class InteractiveMplWidget(QWidget):
         controls_side: str = "right",
         *,
         controls_width: int = 220,
-        expand_controls: bool = False,
+        tool_window: QMainWindow | None = None,
     ) -> None:
-        """Place the control column on the chosen side, with width in Qt pixels.
+        """Place the controls beside the canvas with width in Qt pixels.
 
-        Set expand_controls to offer spare height to expandable controls (e.g.
-        a scroll area) above Finish instead of leaving an empty gap.
+        An optional tool_window hosts this layout as its central widget and is
+        embedded here. The caller can add toolbars and a status bar to it.
         """
         super().__init__(parent)
         self._scope = LifetimeScope(self)
@@ -72,27 +83,29 @@ class InteractiveMplWidget(QWidget):
         controls = QWidget()
         column = QVBoxLayout(controls)
         self.controls_layout = QVBoxLayout()
-        column.addLayout(self.controls_layout, stretch=int(expand_controls))
-        if not expand_controls:
-            column.addStretch(1)
-        self.bottom_layout = QVBoxLayout()
-        column.addLayout(self.bottom_layout)
+        column.addLayout(self.controls_layout)
+        column.addStretch(1)
         controls.setFixedWidth(controls_width)
 
         # ``controls_side`` places the control column left or right of the canvas.
         # Default "right" suits the standalone editor widgets; the analysis tabs
         # put their controls on the LEFT, so the cross-spectrum filter uses "left"
         # to match Search / Show.
-        self._root = QHBoxLayout(self)
+        content = self
+        if tool_window is not None:
+            tool_window.setWindowFlags(Qt.WindowType.Widget)
+            root = QVBoxLayout(self)
+            root.setContentsMargins(0, 0, 0, 0)
+            root.addWidget(tool_window)
+            content = QWidget()
+            tool_window.setCentralWidget(content)
+        layout = QHBoxLayout(content)
         if controls_side == "left":
-            self._root.addWidget(controls)
-            self._root.addWidget(self.canvas, stretch=1)
+            layout.addWidget(controls)
+            layout.addWidget(self.canvas, stretch=1)
         else:
-            self._root.addWidget(self.canvas, stretch=1)
-            self._root.addWidget(controls)
-
-        # Subclasses populate controls_layout after super().__init__;
-        # add_finish_button() fills the pinned bottom.
+            layout.addWidget(self.canvas, stretch=1)
+            layout.addWidget(controls)
 
         # Plot builders lay out once for the default figure size; re-fit on resize
         # so tick and axis labels stay inside the canvas Qt actually gives us.
@@ -120,27 +133,30 @@ class InteractiveMplWidget(QWidget):
         self.controls_layout.addWidget(label)
         self.controls_layout.addWidget(control)
 
-    def add_finish_button(
-        self, on_click: Callable[[], None] | None = None
-    ) -> QPushButton:
-        """Pin ``fluxdep.picker.finish`` to the column bottom and return it.
-
-        A click emits ``finished`` by default, or invokes the supplied on_click.
-        """
-        finish = QPushButton("Finish")
-        finish.setObjectName(picker_object_name("finish"))
-        self._scope.connect(
-            finish.clicked, on_click if on_click is not None else self._emit_finish
-        )
-        self.bottom_layout.addWidget(finish)
-        return finish
-
-    def _emit_finish(self) -> None:
-        self.finished.emit()
+    def bind_commit_slider(
+        self,
+        slider: QSlider,
+        *,
+        preview: Callable[[int], None],
+        commit: Callable[[int], None],
+    ) -> None:
+        """Connect a slider's preview and commit callbacks to this view's scope."""
+        bind_commit_slider(self._scope, slider, preview=preview, commit=commit)
 
     def _disconnect_canvas(self, connections: tuple[int, ...]) -> None:
         for connection in connections:
             self.canvas.mpl_disconnect(connection)
+
+    def viewport(self) -> PlotViewport:
+        """Capture each axes' visible x and y limits in figure order."""
+        return tuple((axes.get_xlim(), axes.get_ylim()) for axes in self.figure.axes)
+
+    def restore_viewport(self, viewport: PlotViewport) -> None:
+        """Restore a viewport captured from this picker layout."""
+        for axes, (xlim, ylim) in zip(self.figure.axes, viewport, strict=True):
+            axes.set_xlim(xlim)
+            axes.set_ylim(ylim)
+        self.redraw()
 
     def redraw(self) -> None:
         self.canvas.draw_idle()

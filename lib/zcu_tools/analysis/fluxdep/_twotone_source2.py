@@ -27,7 +27,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.ndimage import convolve1d, maximum_filter1d
+from scipy.ndimage import convolve1d
 from scipy.signal import find_peaks
 
 from ._twotone_scan import scan_windows
@@ -157,8 +157,12 @@ def score_peaks(
     prominence: float,
     max_width: float,
     min_amplitude: float,
+    edge: int,
 ) -> list[list[ScoredPeak]]:
-    """Return per-trace candidates (power, frequency bin) in strength order."""
+    """Return per-trace (power, frequency bin) candidates in descending strength.
+
+    Exclude the first and last ``edge`` bins after refining peak positions.
+    """
     rows, cols = scan.signal.shape
     candidates: list[list[ScoredPeak]] = []
     for i, row in enumerate(scan.signal):
@@ -192,50 +196,8 @@ def score_peaks(
             right = min(cols, math.ceil(props["right_ips"][k]) + 1)
             peak = int(peaks[k])
             refined = left + int(np.argmax(unc[left:right]))
-            trace.append(
-                (
-                    float(score[peak] ** 2),
-                    refined if unc[refined] >= _REFINE_MIN else peak,
-                )
-            )
+            col = refined if unc[refined] >= _REFINE_MIN else peak
+            if edge <= col < cols - edge:
+                trace.append((float(score[peak] ** 2), col))
         candidates.append(sorted(trace, reverse=True))
     return candidates
-
-
-def merge_peaks(
-    candidates: list[list[ScoredPeak]],
-    source1: tuple[NDArray[np.int64], NDArray[np.int64]],
-    extents: NDArray[np.bool_],
-    extent_traces: int,
-    spacing_mhz: float,
-    step_mhz: float,
-) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
-    """Deduplicate source 2 by strength, then apply source-1 extent and spacing."""
-    rows, _ = extents.shape
-    radius = min(extent_traces, rows - 1)
-    excluded = (
-        np.asarray(
-            maximum_filter1d(extents, 2 * radius + 1, axis=0, mode="constant"),
-            dtype=bool,
-        )
-        if radius
-        else extents
-    )
-    source1_on_trace: list[list[int]] = [[] for _ in range(rows)]
-    for trace, col in zip(*source1, strict=True):
-        source1_on_trace[trace].append(int(col))
-    traces, indices = [], []
-    for trace, row in enumerate(candidates):
-        kept: list[int] = []
-        for _, col in row:
-            if any(col == q or abs(col - q) * step_mhz < spacing_mhz for q in kept):
-                continue
-            # Source-2 spacing is decided before source-1 exclusion, even if a
-            # nearer and stronger candidate will itself be dropped by source 1.
-            kept.append(col)
-            if not excluded[trace, col] and all(
-                abs(col - q) * step_mhz >= spacing_mhz for q in source1_on_trace[trace]
-            ):
-                traces.append(trace)
-                indices.append(col)
-    return np.array(traces, dtype=np.int64), np.array(indices, dtype=np.int64)

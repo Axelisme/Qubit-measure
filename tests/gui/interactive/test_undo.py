@@ -36,6 +36,22 @@ def test_undo_restores_only_last_commit_and_consumes_history() -> None:
     assert session.undo() == [2.0]
 
 
+def test_clearing_undo_preserves_state_and_updates_subscribers() -> None:
+    session = Session(1, ManualOwnerScheduler())
+    session.commit(lambda state: 2)
+    observed: list[tuple[int, bool]] = []
+    session.subscribe(lambda: observed.append((session.snapshot(), session.can_undo())))
+
+    session.clear_undo()
+
+    assert not session.can_undo()
+    assert observed == [(2, False)]
+    with pytest.raises(FailedPreconditionError, match="undo"):
+        session.undo()
+    session.commit(lambda state: 3)
+    assert session.undo() == 2
+
+
 def test_failed_commit_preserves_previous_history() -> None:
     session = Session([1.0], ManualOwnerScheduler())
     session.commit(lambda state: [2.0])
