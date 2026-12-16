@@ -10,7 +10,7 @@
 
 ## 參數驗證
 
-[`ParamSpec`](param_spec.py) 的 docstring 區分 schema 和驗值。普通 `ARRAY` 只驗外層 list，不驗宣告的 item schema；`NUMBER_PAIRS` 則驗每組的形狀與有限數值。領域 plugin 提供權威選項。領域 owner 用同一常數宣告範圍並驗值，有相依限制則寫入 `description`。`omit_when_missing` 不等於 `nullable`。
+[`ParamSpec`](param_spec.py) 的 docstring 區分 schema 和驗值。普通 `ARRAY` 只驗外層 list，不驗宣告的 item schema；`NUMBER_PAIRS` 則驗每組的形狀與有限數值。選項值由方法的領域契約提供；例如 [Measure 的具名視窗](../app/measure/remote/README.md#named-dialogs) 從 `DialogName` 產生 enum，transport 不另存一份。領域 owner 用同一常數宣告範圍並驗值，有相依限制則寫入 `description`。`omit_when_missing` 不等於 `nullable`。
 
 [`validate_params`](param_spec.py) 成功時忽略未宣告的參數。宣告欄位有錯時，只將第一個錯誤放入單行 `invalid_params` 訊息。診斷的 `error.data.params` 按宣告順序列 `{name, type, required}`，`type` 用 JSON Schema 表示，任意 JSON 為 `"json"`。`error.data.unknown` 按請求順序列未宣告的 `{name}`，有相近的宣告名才附 `suggestion`，沒有未知參數則回空 list。預期錯誤的共用分類見 [GUI 的 Expected Errors](../README.md#expected-errors-expected_errorpy)。
 
@@ -24,4 +24,4 @@
 
 ## 本機 discovery
 
-[`session_discovery`](session_discovery.py) 在 `user_cache_root()/sessions` 寫入執行中的控制 socket 資料，Measure 檔名是 `measure.json`。GUI 與 MCP 要在同一主機以同一使用者、同一 cache root 取用。要隔離工作環境，見 [User cache root](../../utils/README.md#user-cache-root) 的 `ZCU_TOOLS_CACHE_DIR`。
+[`session_discovery`](session_discovery.py) 在 `user_cache_root()/sessions` 寫入執行中的控制 socket 資料，Measure 檔名是 `measure.json`。GUI 與 MCP 要在同一主機以同一使用者、同一 cache root 取用。同一 cache root 只為每個 app 登記一個 instance；平行執行要隔離 cache root。要隔離工作環境，見 [User cache root](../../utils/README.md#user-cache-root) 的 `ZCU_TOOLS_CACHE_DIR`。

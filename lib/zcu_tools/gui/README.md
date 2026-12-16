@@ -24,7 +24,7 @@
 
 ## Resource version lifecycle
 
-[ADR-0088〈資源版本表〉](../../../docs/adr/0088-gui-state-owner-and-versions.md#資源版本表)定義何時推進版本。[`VersionTable`](version_table.py) 的 `retire(key)` 使讀值為 0，但同 key 重建後從原計數往上加。`drop(key)` 忘掉確切 key（含退休計數）；`drop_prefix(prefix)` 忘掉匹配的 live 或 retired keys。清一組時分別清根 key 與帶分隔符的 prefix，避免清到近似名稱。忘掉後下一次 bump 從 1 開始。歷史僅存於同一 table 的生命週期。
+[ADR-0088〈資源版本表〉](../../../docs/adr/0088-gui-state-owner-and-versions.md#資源版本表)定義版本推進及移除裝置時的清理分工。[`VersionTable`](version_table.py) 的 `retire(key)` 使讀值為 0，但同 key 重建後從原計數往上加。`drop(key)` 忘掉確切 key（含退休計數）；`drop_prefix(prefix)` 忘掉匹配的 live 或 retired keys。清一組時分別清根 key 與帶分隔符的 prefix，避免清到近似名稱。忘掉後下一次 bump 從 1 開始。歷史僅存於同一 table 的生命週期。
 
 ## Control identity
 
@@ -36,7 +36,7 @@
 
 ## Expected Errors (`expected_error.py`)
 
-[`ExpectedError`](expected_error.py) 使用 `INVALID_INPUT` 或 `FAILED_PRECONDITION`，可帶穩定的 `reason_code`。通用投影保留 message 與 reason，沒有 structured data。[ADR-0068〈事件與錯誤〉](../../../docs/adr/0068-remote-transport.md#事件與錯誤)定義何時選這兩類，及何時由 handler 明示 `RemoteError`。
+[`ExpectedError`](expected_error.py) 使用 `INVALID_INPUT` 或 `FAILED_PRECONDITION`，可帶穩定的 `reason_code`。通用投影保留 message 與 reason，沒有 structured data。兩類的選擇見該模組的 docstrings；[ADR-0068〈事件與錯誤〉](../../../docs/adr/0068-remote-transport.md#事件與錯誤)定義由誰分類，及何時由 handler 明示 `RemoteError`。
 
 ## Form generator (`form_adapter/`)
 
@@ -54,7 +54,7 @@
 
 Runtime 安裝一個 application event filter，讓 `QMessageBox` 的主文字、補充與詳細資料可選取，不需換類別。顯示資料的 `QLabel` 用 [`make_label_selectable`](widgets/selectable_text.py)，欄位名、提示和裝飾不開放選取。
 
-Teardown 後看 session log 中的 `GUI exit watchdog armed`。若 5 秒後程序仍未退出，Python thread stacks（含 interpreter finalization）會進同一 log。停用 file logging 時改到 stderr。回報慢退出時附這份 log。
+`behavior.close()` 和 scope 都關完後才 arm watchdog；若卡在清理中，不會有 watchdog 記錄。Teardown 後看 session log 中的 `GUI exit watchdog armed`。若 5 秒後程序仍未退出，Python thread stacks（含 interpreter finalization）會進同一 log。停用 file logging 時改到 stderr。回報慢退出時附這份 log。
 
 ## Entry selection
 
@@ -66,9 +66,9 @@ Teardown 後看 session log 中的 `GUI exit watchdog armed`。若 5 秒後程�
 
 ## Dialog presentation and lifetime
 
-Qt `show()` 搭 NonModal 才是非 modal；`open()` 是 window-modal，不能用來替代。用 [`dialog_lifecycle`](widgets/dialog_lifecycle.py) 或需要穩定名稱時由宿主 registry 保留 Python reference，到 `finished`／`destroyed` 再清理。可 hide 後重開的 dialog 仍由原 owner 管。Measure 具名窗見 [Measure Qt views](app/measure/ui/README.md#measure-qt-views)。[`RunLoadDialog`](app/measure/ui/run_load_dialog.py) 的 docstring 另定單次載入的巢狀 loop、結束與晚回 chooser。
+Qt `show()` 搭 NonModal 才是非 modal；`open()` 是 window-modal，不能用來替代。用 [`dialog_lifecycle`](widgets/dialog_lifecycle.py) 或需要穩定名稱時由宿主 registry 保留 Python reference，到 `finished`／`destroyed` 再清理。可 hide 後重開的 dialog 仍由原 owner 管。Measure 具名窗的 view 見 [Measure Qt views](app/measure/ui/README.md#measure-qt-views)，可傳入 RPC 的名稱見 [Named dialogs](app/measure/remote/README.md#named-dialogs)。[`RunLoadDialog`](app/measure/ui/run_load_dialog.py) 的 docstring 另定單次載入的巢狀 loop、結束與晚回 chooser。
 
-Widget 需提示或確認時收 [`DialogPresenter`](widgets/dialog_presenter.py)。有 `DialogRefStore` 時，提示、警告與錯誤框非阻塞而且保留 reference，預設仍是 window-modal。長流程或可與 operation 並行的 dialog 用非阻塞呈現。Close path 或已有 operation 的確認用 `confirm_async`／`destructive_confirm`。同步 `QMessageBox` 或 `QInputDialog` 只供沒有 operation 的直接短互動；Qt 的巢狀 loop 仍交付 owner 已排隊的回呼。不要讓同步 dialog 等 worker 才能關閉或顯示結果；等待背景結果的視窗用非阻塞入口，由 owner 回呼更新。測試可注入 presenter，不需修改 `QMessageBox`。
+Widget 需提示或確認時收 [`DialogPresenter`](widgets/dialog_presenter.py)。有 `DialogRefStore` 時，提示、警告與錯誤框非阻塞而且保留 reference，預設仍是 window-modal。長流程或可與 operation 並行的 dialog 用非阻塞呈現。Close path 或已有 operation 的確認用 `confirm_async`／`destructive_confirm`。同步 `QMessageBox` 或 `QInputDialog` 只供宿主沒有 in-flight operation 時的直接短互動；Qt 的巢狀 loop 仍交付 owner 已排隊的回呼。不要讓同步 dialog 等 worker 才能關閉或顯示結果；等待背景結果的視窗用非阻塞入口，由 owner 回呼更新。測試可注入 presenter，不需修改 `QMessageBox`。
 
 ## 共用 Qt Form editor
 
@@ -88,4 +88,4 @@ Widget 需提示或確認時收 [`DialogPresenter`](widgets/dialog_presenter.py)
 
 ## Qt Typing Invariants
 
-Qt overrides 用 binding stub 的 parameter names 和 nullable 型別。`closeEvent` 用 `a0: QCloseEvent | None`，`eventFilter` 用 `a0: QObject | None, a1: QEvent | None`；空參數先交 `super()`。呼叫 header 的 resize API 前，對 `horizontalHeader()` 回傳值做 `assert header is not None`。
+Qt overrides 用 binding stub 的 parameter names 和 nullable 型別。`closeEvent` 用 `a0: QCloseEvent | None`，`eventFilter` 用 `a0: QObject | None, a1: QEvent | None`；空參數先交 `super()`。呼叫 header 的 resize API 前，用 `assert header is not None` 明示 header 必須存在；不是略過沒有 header 的 resize。
