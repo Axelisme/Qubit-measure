@@ -1,997 +1,165 @@
-# FTF environment composition
-
-**讀者：** framework-dev、agent。FTF 環境的組裝接縫、數值接線與 acquisition 契約。
-
-`ftf(configuration, *, soccfg, acquisition=None, workers=1, time_scale=None, history=None, families=None)`
-builds the same `SimulationEnvironment` for GUI startup and Notebook callers. It creates fixed-unit V/A `FakeDevice` sources in one
-`DeviceManager`, uses each source name as its explicit FakeDevice address,
-applies initial values at environment construction and binds the caller's required
-`soccfg`. The caller builds that board from independent YAML with `program.load_soccfg`.
-The builder does not infer channel counts from wiring. `FTFSource` and
-`plan_template` require the same acquisition profile for numeric PFB carrier selection. The returned manager owns cleanup. A
-builder failure closes its resources and preserves both startup and close errors.
-Startup, Notebook calls and caller-owned YAML setup belong to
-[simulation environments](../../../../../zcu_lab/simulation_envs/README.md#ftf-startup-與-yaml-設定).
-Field units and entry wiring belong to the [FTF field guide](../../../../../zcu_lab/simulation_envs/FTF/field-guide.md);
-schema and validation belong to [FTF config](../config/README.md).
-
-See the [simulator optimization index](../../../../../docs/simulator-attempts/INDEX.md) for attempts and historical measurements.
-
-Pass `history=RoutingHistory()` from `zcu_tools.simulate.routing` to retain
-caller-controlled routing history across acquires and model rebuilds. The source
-borrows it and does not clear it on close. After acquires drain, `history.clear()`
-forces the next acquire to solve again without resetting sampling streams,
-simulated time or model caches. `families={"t4", "dop853"}` restricts every
-span, including projective continuations. FTF passes this allowlist to
-`routing.evolve` and `routing.reuse`, not to `Engine`. Unknown names raise at
-construction. Routing never falls back outside the allowlist. If no allowed
-candidate can run, acquire raises; a checked but executable accuracy refusal
-can still run with a warning. Omitting both keywords keeps default routing and
-source-owned history. The FTF factory does not expose per-segment instructions;
-these controls do not belong in physical YAML or program cfg.
-
-## Contents
-
-- [Round pacing](#round-pacing)
-- [Cooperative Stop](#cooperative-stop)
-- [Debug capture](#debug-capture)
-- [Routing telemetry](#routing-telemetry)
-- [Numeric source](#numeric-source)
-  - [Acquisition clock and loss drift](#acquisition-clock-and-loss-drift)
-  - [Workers and engine budget](#workers-and-engine-budget)
-  - [Physical facts and conditional readout](#physical-facts-and-conditional-readout)
-- [Startup preparation](#startup-preparation)
-- [Acquisition and numeric composition](#acquisition-and-numeric-composition)
-  - [Dimension selection](#dimension-selection)
-  - [Preparation reuse](#preparation-reuse)
-  - [Control conversion](#control-conversion)
-  - [Flux pulses](#flux-pulses)
-  - [Cavity drives](#cavity-drives)
-  - [Readout and sampling](#readout-and-sampling)
-  - [Projective migration evidence](#projective-migration-evidence)
-  - [Known approximations](#known-approximations)
-  - [Physical applicability](#physical-applicability)
-
-## Round pacing
-
-Set `numerics.time_scale` in FTF's environment YAML. It is a finite nonnegative
-multiplier for both acquisition modes and defaults to 1.0. Use zero to skip
-waiting without disabling the [acquisition clock](#acquisition-clock-and-loss-drift).
-The [Program binding's round pacing contract](../../../program/v2/simulation/README.md#round-pacing)
-defines the wait budget and what integrated and decimated acquisition return
-when Stop interrupts pacing.
-
-Profiling overrides and the caller's board-loading example belong to
-[environment setup](../../../../../zcu_lab/simulation_envs/README.md#關閉補等與-telemetry).
-
-## Cooperative Stop
-
-FTF checks Stop before building each projective transition layer and before
-advancing each node in a span. An observed Stop cancels the preparation without
-publishing a partial result.
-[Evolution](../../../simulate/evolution/README.md#accuracy-failures-and-lifecycle)
-checks during geometry and WorkPlan construction and at execution boundaries.
-When the current integrated round requires raw shots, [ADC](../../../simulate/adc/README.md#projection-readout-and-sampling)
-checks while sampling and before handing the shots back. The
-[program adapter](../../../program/v2/simulation/README.md#numeric-contract-and-extension-points)
-handles publication and retains completed rounds on Stop.
-
-[ADR-0097](../../../../../docs/adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)
-explains the five-second checkpoint design target and its scope. Waiting for background compilation checks Stop
-before the acquire takes its RNG sequence. Cold raw sampling can exceed the target
-between the first event check and the first point-group check. A single-point
-sample does not establish Stop latency for larger sweeps or more nodes.
-
-## Debug capture
-
-`numerics.debug_capture` defaults to false. Enable it to publish one frozen
-Engine-input and route manifest after each admitted acquire, including failure.
-Every evolve in that acquire shares the same buffer. Telemetry can remain off.
-Open the `capture-*.json.gz` manifest to read `inputs` for Engine inputs and per-row
-routes. In `metadata`, use a round's `model_identity` to look up its settings
-in `effective_settings`. Each attempted round retains its DC values, even if
-execution failed after its snapshot. If no snapshot was taken, read
-`admission_settings` instead. `sampling` shows the actual seed and sequence
-when a round snapshot exists.
-
-FTF owns `metadata.ftf.projective_spans`. Look up an input record's Engine
-`capture_id` to find the original C-order acquisition `point`, absolute
-`span_ns`, software `round_index`, and zero-based source `event_index`.
-The entry's `nodes` maps decimal-string Engine row IDs to DC energy-state
-indices. Before the first projection, both the event index and the node's
-state are `null`. The same row ID can appear in several spans and rounds,
-so use the capture ID first. Recorded failed calls use the same lookup.
-A reused preparation issues no new evolve and adds no entry.
-
-When telemetry is enabled, use `capture_file` in `routing-*.jsonl` to match the
-manifest to its acquire row. The row shows family totals, stage timings,
-continued-state counts and identity weights. Capture writes run before summary
-construction and outside binding's measured wall time.
-See the [shared switch contract](../../README.md#debug-capture) for empty
-captures, retention and the cache directory.
-
-## Routing telemetry
-
-`numerics.telemetry.enabled` defaults to **True**. Each admitted acquire writes
-one main JSON line, including all software rounds and partial work after a failure.
-`numerics.telemetry.directory` defaults to `null`, selecting
-`<project root>/.sim_telemetry/routing-YYYYMMDD.jsonl`. Dates and timestamps use
-UTC. Relative explicit directories resolve at environment startup. The GUI and
-experiment acquisition calls need no changes.
-
-YAML switches and `settings.with_telemetry(...)` setup belong to
-[environment configuration](../../../../../zcu_lab/simulation_envs/README.md#關閉補等與-telemetry).
-
-Each main line contains `timestamp`, `points` (request grid, excluding shots),
-`rounds` (captured attempts), `wall_s` (admitted acquire time including pacing,
-excluding telemetry I/O), `frontend_cpu_s` (geometry and WorkPlan calling-thread
-CPU), `estimated_cost_unit` and `families`. Failed calls
-before a captured request have zero points and empty families.
-Rows and hits sum across rounds. Noiseless reuse contributes logical rows and
-cache hits but zero kernel CPU, rejections and estimated work. Actual CPU excludes
-ADC, sampling and routing bookkeeping; wall includes those operations.
-Numeric templates contain no program/experiment identifier, so `experiment` is
-omitted rather than guessed from controls or caller frames.
-
-The [shared telemetry contract](../../README.md#acquire-telemetry) lists the
-persisted family fields and defines the common summary and directory settings.
-`FTFSource.finish_acquire(outcome)` receives the binding's `AcquireOutcome` and
-projects its builder-only `compile_wall_s`, in-acquire raw-shot
-`materialize_wall_s` and `complete`.
-`complete` means the acquire body and cleanup returned normally, including partial
-Stop results. An escaping error is false.
-`evolve_wall_s` sums each `routing.evolve` call, including dimension pilots,
-cavity-memory spans and projective node continuations across software rounds.
-`readout_wall_s` sums cavity field propagation, population conversion, conditional
-ADC preparation and integrated or decimated sampling. These scopes do not overlap
-evolution. A failing call contributes time through its exception. The writer
-follows the shared contract above for stages never entered. Reusing a
-preparation adds no evolution wall, but still counts fresh round sampling. Preparation and pacing remain in total wall's
-remainder. If a later getter materializes retained raw and returns successfully,
-the writer appends a [supplemental timing record](../../README.md#acquire-telemetry).
-The supplement carries the original `acquire_id` and materialization time, not
-`points` or `families`.
-FTF records one dimension decision per acquire in `extras`, not per round.
-See [Dimension selection](#dimension-selection) for the cases that skip the pilot.
-
-| Field | Meaning |
-| --- | --- |
-| `ftf.selected_dimension` | Selected dimension N, or `null` if selection did not finish. |
-| `ftf.dimension_reused` | `true` when N comes from an earlier acquire of the same content, even if this acquire needs to evolve again. Otherwise `false`. |
-| `ftf.pilot_point` | Pilot timeline's zero-based index in the whole acquire grid flattened in C order, not its position in a template. Later rounds keep this index. It is `null` if no pilot completed. |
-| `ftf.pilot_drop` | `drop(N)`, the largest magnitude of an upper-reference density entry outside the selected block. It is zero when a pilot selects the upper basis, or `null` if no pilot completed. |
-| `ftf.pilot_error` | Maximum absolute density difference between the upper reference and the zero-padded verification, even if verification rejects the smaller basis. It is `null` if no verification completed. |
-| `ftf.pilot_wall_s` | Pilot selection wall time in seconds, including elapsed pilot work on failure. It overlaps `evolve_wall_s` and is `0.0` when the pilot does not run. |
-| `ftf.pilot_verify_price_skipped` | `true` when the estimate ruled out a smaller-basis check, including break-even. Otherwise `false`. |
-| `ftf.pilot_candidate_dimension`, `ftf.pilot_candidate_drop` | Smaller basis k and `drop(k)` before verification. These describe the candidate even when N falls back to the upper basis. |
-| `ftf.pilot_upper_dimension`, `ftf.pilot_upper_wall_s` | Upper basis size and measured wall seconds c for the isolated upper solve. c excludes locating the pilot and checking discarded density entries. |
-| `ftf.pilot_timelines`, `ftf.pilot_workers`, `ftf.pilot_remaining_waves` | First-round timeline count T, configured host worker width W, and remaining waves R. |
-| `ftf.pilot_estimated_verify_s`, `ftf.pilot_estimated_savings_s` | Estimated wall seconds for one smaller solve and the wall seconds it could save over the remaining waves. |
-
-The estimate fields are `null` if no smaller candidate was priced and reported.
-An upper-only candidate has a pilot point but no estimate.
-A price skip has an estimate and no error. An accuracy rejection has an estimate
-and a completed verification error above `1e-3`. A reused N carries no pilot estimate
-from the earlier acquire.
-
-Projection diagnostics live in `extras` for the latest solved round. Both
-arrays are indexed by flattened C-order point and then by transition in
-logical-event order, including the transition to the terminal event.
-
-- `ftf.projection_continued_states` counts the DC source states actually solved
-  at each transition. Reused rows do not count as new solves.
-- `ftf.projection_identity_weight` sums the source marginal assigned to identity
-  rows for that transition. FTF does not discard this weight.
-
-Both arrays are empty for terminal-only templates or when no solve completed.
-Reused preparations retain these values. The counts exclude the pre-projection
-prefix and do not count semiclassical cavity branches.
-
-The writer caps its `routing-*.jsonl` files at **50 MiB**. Before each append it
-deletes oldest files by modification time, breaking ties by filename, until the
-line fits. Today's file can be removed and recreated. Unrelated files remain.
-A filesystem or serialization failure emits at most one warning per environment
-and never aborts acquire, even with warnings configured as errors. Local files
-are gitignored. `tools/analyze_routing_telemetry.py <directory or files...>` reports
-wall stages and their remainder by normal return, escaping error or unknown
-outcome, family usage shares, rejection counts, CPU per relative cost unit, and
-weighted `(actual - estimated) / estimated` error where CPU estimates exist.
-These statistics use main rows only.
-
-## Numeric source
-
-`FTFSource.snapshot` reads live DC values before each round. It checks units and
-limits without restoring startup values. Source identities survive session
-registry disconnects and name changes. Reconnection retrieves the original
-class-retained driver, preserving V/A units and current values.
-`execute` consumes detached templates. FTF routes their generator events using
-its configured drive, fast-flux and readout lines.
-
-### Acquisition clock and loss drift
-
-`FTFAcquisitionOptions(clock=None, truth_log=None)` selects
-one environment clock and the private drift truth log. Pass it as `acquisition=` to
-`ftf` or `FTFSource`, not as separate builder/source keywords. An omitted clock
-creates one per environment. A caller-owned clock must not be shared between
-independent environments. The builder shares it between acquisition admission and
-completed-round duration accounting; no hardware clock is read or changed.
-
-FTF uses that clock for the elapsed time between drift updates. Even at
-`time_scale=0`, the [Program binding credits completed rounds](../../../program/v2/simulation/README.md#completed-round-credit)
-using their unscaled physical duration.
-
-Optional `settings.drift` freezes independent f1, coupler and f2 log-OU losses
-at `begin_acquire(seed=...)`. Root seed and loop key derive separate streams.
-F1/f2 select q_cap, xqp and aphi; the coupler selects only q_cap and aphi.
-Every selected chip loss must be positive. `sigma` is the stationary standard
-deviation in ln(loss), with log mean ln(the configured chip loss). `tau_s` is the
-positive correlation time in seconds. The first acquisition uses chip initial
-values. Later begins transition by elapsed simulated seconds. All points and
-rounds use the same effective settings, with `drift=None`. Omitted or null loops
-and targets stay constant; q_ind never drifts. A seed alone does not fix the
-wall-clock time sequence. The commented YAML example and configuration limits
-are in the [Drift guide](../../../../../zcu_lab/simulation_envs/FTF/field-guide.md#drift跨-acquisition-損耗漂移).
-Direct `open_acquire` callers need not call begin; open samples once when no
-admission is pending. A new begin invalidates the previous session. Enabled drift
-rebuilds physical facts and clears complete preparations each acquisition.
-Conditional ADC solvers are request-local and need no source-level invalidation.
-Omitted/null drift leaves sampling streams and numerical outputs unchanged.
-
-Each enabled acquisition appends three loop rows to the private truth log.
-`truth_log=None` selects `~/.local/state/zcu-tools/simulation/ftf/<session>/truth.jsonl`.
-Each begin writes rows with `qubit` keys `f1`, `coupler`, `f2`, a session UUID,
-simulated seconds, UTC wall time and effective q_cap/q_ind/xqp/aphi.
-The coupler has JSON null q_ind/xqp. An explicit `truth_log=Path(...)` selects
-another file; relative paths resolve from cwd. Enabled drift creates parent
-directories and appends; callers own truth-log retention.
-A new source or environment restart creates a new session starting at chip values.
-Disabled drift writes nothing. Truth-log serialization and filesystem failures
-propagate before request construction.
-Routing telemetry remains a separate YAML-controlled policy. Keep truth logs
-and debug captures out of ordinary Run, GUI and MCP metadata.
-
-### Workers and engine budget
-
-The segment engine's fast algorithms are the default numeric path.
-One source owns one `Engine` with a 4 MiB routing-facts allowance.
-Numerical preparations live within one evolve. The source's complete preparation
-LRU remains separate from Engine and does not retain noisy outputs.
-The keyword `workers` selects the engine's sole parallel width; direct callers
-use one worker by default, including tests, benchmarks and research.
-GUI startup reserves one host CPU, with at least one worker. The Notebook
-reserves two CPUs. Both call `env.start_warmup()` after building the environment.
-The shared GUI worker policy is
-`gui.app.measure.startup_context.simulation_workers(cpu_count)`, defined by
-[ADR-0097〈GUI simulation workers〉](../../../../../docs/adr/0097-simulation-environment.md#gui-simulation-workers).
-Startup instructions belong to
-[FTF startup](../../../../../zcu_lab/simulation_envs/FTF/README.md#演化與除錯).
-Evolution limits
-native BLAS to one thread for the entire call. Overlapping evolves share a
-process-level reference count: the first sets the limit and the last restores
-it. Do not independently change threadpoolctl limits while an evolve is active.
-Empty work, one timeline, and `workers=1` run serially without a joblib pool.
-Other calls own a threading pool only during `evolve`; no idle pool survives.
-`FTFSource.close()` clears preparations, remembered dimensions and the engine's routing facts.
-It clears source-owned routing history but preserves caller-borrowed history.
-Dropping the environment also releases this in-memory state; no disk cache is involved.
-
-### Physical facts and conditional readout
-
-The source retains at most one snapshot's `FTFModelFacts` across acquires.
-The exact key includes full settings, the entire snapshot and backend/numeric
-revisions. Facts own the joint projection, Gibbs/source, DC eigen/bath memo and
-neutral readout model. All templates share these physical inputs. The photon
-limit and Purcell bath use the same numeric R1/R2 resonators and the joint's
-retained DC charge couplings.
-Evolved densities remain acquire/template data. Each preparation constructs
-`ConditionalReadout` for its current numeric model, receiver and tolerances.
-The complete preparation LRU retains conditional sums, not the ADC solver.
-Pulse/grid timing, carrier phases, demodulation and opaque callback identity
-keep their existing meanings. Every round still samples IQ.
-Settings, snapshot or numeric changes replace physical facts and invalidate
-complete preparations. No projected operators or rates cross flux points.
-
-## Startup preparation
-
-The factory does not start background compilation. GUI startup and the
-Notebook example call `env.start_warmup()` after constructing the environment.
-See [the shared contract](../../README.md#background-compilation) for process
-lifetime, cancellation and failure. Call `env.wait_warmup()` before a
-caller-owned timer if the timer should exclude the wait.
-
-If FTF makes the first call in this Python process and its `families` allows
-`dop853`, the compiler also builds DOP853 and DP5(4) OpenCL programs for
-`retained_levels`. It skips GPU builds if no usable device or supported
-dimension is available. The worker only fills the program cache; live
-routing still validates the device and picks CPU or GPU. If another dimension
-uses OpenCL later, it builds on demand. The worker touches no live devices,
-RNG state or Engine. A failed build is logged and leaves acquisition available.
-
-## Acquisition and numeric composition
-
-### Dimension selection
-
-`numerics.truncation.retained_levels` sets the upper joint basis. Acquires with
-fewer than eight timelines or an upper basis of at most twelve states use that
-basis directly. A projective read or an early cavity pulse also uses the upper
-basis: its continuation is not one terminal-only pilot evolution.
-
-For an eligible acquire, FTF selects one pilot from the first round. It takes
-the largest sum of absolute in-play drive areas scaled by the port matrix
-elements. Ties take the largest carrier detuning from the active port's
-strongest ground transition, then the first C-order point. The upper model
-evolves that timeline once. FTF finds the smallest integer dimension of at least
-twelve for which the largest magnitude of any discarded row or column entry is
-at most `5e-4`. If that dimension k is smaller than the upper basis, FTF estimates
-the cost of checking it. Let c be the isolated upper solve's wall time, r be
-k divided by the upper basis size, and R be `ceil((T - 1) / W)` for T timelines
-and configured worker width W. FTF uses linear scaling: the check costs `r * c`
-and could save `R * (1 - r) * c` over the remaining timelines. FTF skips the check
-and keeps the upper basis unless the expected savings strictly exceed the cost.
-The decision does not require telemetry to be enabled.
-
-If the check pays back, FTF evolves the pilot once at k. It accepts k only when
-the zero-padded density differs from the upper reference by at most `1e-3` in
-every entry. This checks accuracy on the pilot, not on untested sweep points.
-
-The reduced model projects the initial state onto the energy prefix and
-renormalizes it. The first successful selection fixes the batch dimension across
-software rounds. Each round builds its model from that round's live DC snapshot.
-In the pilot round, FTF uses the isolated upper solve for the pilot point and
-solves the rest as one batch at the selected dimension. The smaller verification
-never supplies output. Later rounds solve all points together at the selected
-dimension. FTF pads smaller densities with zero rows and columns before ADC.
-Isolated pilot solves do not add to the production source's routing history.
-See [Preparation reuse](#preparation-reuse) for when a later acquire can reuse
-the selected dimension independently of the prepared result.
-
-### Preparation reuse
-
-`open_acquire(request)` starts a session for a fixed request. Its
-`sample_round(snapshot, index)` reuses the preceding round's noiseless event
-populations and conditional response when the snapshot and solve shape match.
-The split pilot round does not supply a preparation for the next full batch.
-Every round draws a new stream.
-Opening another acquire invalidates the old session and drops its references.
-Projection continuation densities exist only during span preparation. At a single
-point, two interior cells can share solved source-state rows: both must start in
-vacuum and have one span, constant flux, and the same single flat cavity tone
-apart from phase. Span duration and pulse support must match exactly. Any
-nonempty, declared active microwave track that overlaps the half-open cell
-blocks reuse, even at zero gain. Each cell applies the floor to its own marginal
-and solves only selected sources without a reusable row. The terminal cell is
-solved separately to retain its full density. A later shot, round or acquire does
-not inherit a preceding outcome's terminal state or sampled herald result. Immutable outcome weights,
-event populations and conditional sums follow the complete-preparation reuse
-rules below. See [ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime).
-On a preparation build or refresh, FTF lends the same [sampled RWA probe memo](../../../simulate/evolution/README.md#workplan-and-cache-ownership)
-to every evolve, including any dimension pilot and projective continuations.
-Each evolve still records its own routing usage and capture. FTF closes the
-memo when preparation returns, raises, or is cancelled. Neither the complete
-preparation nor the acquire session retains it.
-A source-owned 4 MiB LRU retains owned, read-only probabilities, conditional sums,
-content mappings, path diagnostics and deferred raw inputs across acquires.
-The acquire session owns the [ADC raw plan memo](../../../simulate/adc/README.md#integrated-raw-shots).
-It retires that memo on batch invalidation, managed acquire exit, matching
-direct finish, a new acquire or close. The binding's completion callback
-retires the memo even when telemetry and debug capture are both disabled.
-It runs finish diagnostics only if either is enabled. A preparation cache hit
-in a new acquire starts without a raw plan.
-A later acquire can reuse either a pilot round's split preparation or a full-batch
-preparation. Both retain the N chosen by [Dimension selection](#dimension-selection).
-A separate 256-entry LRU remembers N for that same content after the
-preparation is evicted. On a preparation miss with a remembered N, FTF skips
-the pilot and evolves the full batch at N.
-The key still reads full current C1 content, layout, mode, reps and readout
-values, including absolute phase origins. Physical settings, snapshot or numeric
-changes, engine replacement, failed preparation and close clear both caches.
-A later round at a changed snapshot keeps its session's N and can reuse that
-round's preparation locally. A new acquire at that snapshot runs its own pilot. These caches never retain request seeds,
-acquire sequences, noisy IQ or round results. Hits update
-numeric-use identity and repeat report-only accuracy warnings through evolution's
-`PathDiagnostics.warn_exceeded()`. Hits call `routing.reuse` with the same family allowlist to resolve the current
-selection from immutable inventory and pricing facts. FTF neither inspects
-cumulative source counters nor infers history sensitivity from count increments. An unchanged
-selection returns the saved preparation without template conversion, geometry,
-WorkPlan construction, numerical preparation, population conversion or cache put.
-A changed route or evicted routing facts calls `routing.evolve` and refreshes
-populations and paths while retaining ADC channels. A prior N still applies, so
-this refresh evolves the full batch without a pilot. The split and full shapes
-register separate routing facts against the stable model source for their N. Content keys exclude
-cumulative counts, so growing usage does not force a preparation-cache miss.
-Evolution counts each distinct acquire content's complete row inventory once;
-identical repeats do not invent additional numerical playback to amortize a gate.
-Equal consecutive full-batch software rounds remain one preparation. The public
-`source.preparation_cache` reports cumulative `builds`, `hits` and `resident_bytes`.
-Its `max_bytes` can be adjusted between calls; zero disables preparation
-residency without discarding the separate N records. The budget
-counts Python containers/keys and whole ndarray allocations, including bases of
-views. Active/caller references are separate from resident budgets.
-Conditional ADC solvers are request-local. A separate source-owned
-32 MiB `envelope_encoder` retains a domain-separated SHA256 fingerprint for each
-resident immutable `PulseEnvelope`. The full binary content (types, dtypes,
-shapes, sample times and complex values) is hashed once on a miss. Each outer key
-occurrence hashes only a domain tag and the 32-byte fingerprint. Equal content
-produces equal keys with or without an encoder; identities only select resident
-reuse. These keys stay in process-local caches. The budget
-includes the full retained envelope, numeric objects, fingerprints and Python
-containers. It reports cumulative `builds`/`hits` and `resident_bytes`;
-`max_bytes` is adjustable between calls and zero disables
-residency. The capacity covers the full 101-length Gaussian host-scan working set,
-not just a short scan. Borrowed request arrays are reread on every key lookup.
-Generation changes still invalidate preparations; immutable fingerprints contain
-no generation data. Eviction or disabled residency recomputes the complete
-fingerprint without changing keys. Source close releases the fingerprints and
-envelopes too. Every round still captures a live snapshot and samples the
-original stream. The binding serializes calls;
-direct author callers must do the same.
-
-### Control conversion
-
-`plan_template` accepts optional matching `FTFModelFacts` for shared physical
-inputs; standalone calls build their own facts. `FTFSource.model_facts` supplies
-the source-owned latest facts and rejects calls after close.
-`plan_template` requires the originating request's `time_base` keyword.
-It converts QICK ticks/MHz/degrees into ns/GHz/radians with point arrays.
-`TimeBase.ns` converts drive start and duration ticks separately without
-resnapping, so equal duration ticks give equal durations at any onset. The
-drive ends at `start_ns + duration_ns`, within one ulp of the converted absolute
-end tick. Readout converts absolute start and end ticks separately without
-resnapping. ADC grids are built in ticks before conversion. Preparation keys
-include the clock. The shared `drive_track` converter preserves signed gains,
-complex sampled envelopes and the common carrier origin for evolution. See the [evolution input contract](../../../simulate/evolution/README.md#public-entry-points)
-for the signed carrier and pulse support in `DriveTrack`, `EnvelopeSpec.values`
-interpolation, and the I/Q operators in `SecularDrive`.
-Readout converts the program's common-origin phase to ADC's pulse-local phase
-by subtracting `2*pi*(f-f_ref)*pulse_start_ns`, with frequencies in GHz. When pulses are
-present, the first terminal carrier sets the model reference and its phase
-stays unchanged. The existing
-`phase_reference_ticks` contribution, converted through `TimeBase.ns`, stays part of the common-origin phase.
-ADC demodulation keeps its absolute-time grid and phase at shot time zero.
-Each ADC trigger uses the physical frequency from its named config, including
-static PFB configs.
-An isolated addressed carrier's conditional IQ center is invariant under a
-common pulse/grid time shift. Mux ADCs select incident carriers by the supplied board's PFB channel
-before demodulation. The caller's board YAML determines Nyquist folding,
-PFBv4 channel spacing, offset and passband. Changing its ADC clock ratios or
-decimation changes carrier selection.
-Different-channel carriers are excluded, including when only one carrier is
-incident. If an observed event has no in-channel carrier, planning retains its
-grids with empty pulses. Acquisition emits receiver background offset and noise
-without a cavity response.
-An addressed single carrier retains its previous output bits. Carriers
-in the same channel still superpose, so their finite-window leakage can depend
-on readout start. This ideal selection does not model FIR response, filter
-transients or anti-alias filtering.
-The model owner supplies a round-DC `ModelSource`. Charge and small-signal flux
-controls evolve to the terminal pulse start, or to the receiver's first trigger
-when the template has no active readout pulse. Each drive line selects full
-charge n or the derivative of the existing
-fixed-coordinate Hamiltonian at that round's DC point. Omitted operator means
-charge. Charge calibration uses GHz/gain; flux calibration uses Phi0/gain and
-multiplies the derivative in GHz/Phi0. Signed complex crosstalk uses
-`Re[c*z] = Re(c)*Re(z) - Im(c)*Im(z)` for either operator. FTF's `drive_sources`
-builds both quadrature operators. The shared [quantum resonator builder](../../../simulate/README.md#quantum-resonator-mode)
-drives through the real envelope component only and sets the imaginary
-quadrature operator to zero. Flux drives keep that linearized DC operator throughout the round, including
-secular energy-basis rotations. They do not activate the shared engine's
-large-amplitude flux controls, filtering or flux-tail paths. Version 2 settings
-group physical values, named DC/drive lines, readout and numerics. Version 1 is
-not accepted.
-
-### Flux pulses
-
-Optional `flux_lines.f1`, `flux_lines.coupler` and `flux_lines.f2` each bind one
-generator to one loop. A pulse on that generator contributes signed gain times
-`flux_phi0_per_gain` in Phi0. The caller's board profile must include those
-generator channels. Line display names may repeat across loops. Pulses on
-unbound generators still fail. With no flux lines, the existing fixed-DC batch
-and microwave controls remain unchanged.
-
-`plan_template` converts flux slots to `FluxTrack` inputs for the FTF numeric
-owner's `schedule` and `flux_waveform`. Each source passes through its own
-`delay_ns`, base `tau_ns` and signed `distortion_terms` before entering its loop.
-Complex envelopes and carrier phases form the real lab-frame signal before
-filtering. Nonzero flux carriers also select the continuous waveform.
-The numeric owner samples continuous waveforms every 2 ns and interpolates
-linearly. Pulse endpoints round independently to nearest 2 ns, ties even.
-Delayed pulse endpoints, sampled-envelope knots and actual interpolated plateau
-edges join cavity boundaries in `segment_boundaries`. Plateau edges follow the
-sampled waveform even when a line delay falls between DAC nodes.
-The snapshot still supplies the round's DC flux and Gibbs
-state. Pulses never change the snapshot or rebuild the fixed-DC projection.
-
-Bath levels round midpoint offsets from that DC to integer multiples of
-1e-3 Phi0, ties even. Offsets smaller than 5e-4 Phi0 snap to DC. Equal adjacent
-levels merge. Filtering retains tails until their conservative absolute sum is
-below 5e-4 Phi0 per loop, then appends DC. Signed cancellation does not shorten
-that bound. Evolution stops at the readout endpoint even if a tail continues.
-The terminal ADC model always uses the snapshot DC, including when the pulse
-has not settled. Sequences that need DC readout must allow settling first.
-
-Ideal constant baseband platforms with zero tau and no distortion omit the
-continuous waveform. Without microwaves they use `t4`, with sudden basis changes
-between levels. Filtered or varying sampled envelopes provide a continuous
-waveform. Without microwaves, continuous varying spans use `adiabatic_map`.
-The kernel applies population relaxation, coherence decay and common-bath
-coherence transfer at each row's quantized flux level. It keeps the dynamical
-and geometric phases from the continuous waveform. It does not model
-nonadiabatic transitions or check the physical adiabatic condition.
-With microwaves, continuous flux rows use [Evolution's `flux_dop853`](../../../simulate/evolution/README.md#flux-dop853).
-It integrates the continuous `H(flux(t))` with a fixed secular bath for each row
-at that row's quantized flux level. There is no separate sudden/adiabatic switch.
-
-The Hamiltonian uses the existing exact flux expansion inside the retained
-fixed-DC projection. Large excursions can leave that subspace. Users must check
-local and retained-level convergence for their excursion and ramp; these routes
-do not certify reset fidelity or nonadiabatic accuracy. Small-signal
-`DriveLine.operator: flux` remains a separate fixed-DC derivative control.
-The [fixed-DC flux benchmark](../../../../../docs/discussions/2026-10-28-ftf-fixed-dc-flux-benchmark.md)
-provides bounds only, not certification. M16 is the largest successful run, not
-a converged reference; M24's first point and the M32 reference fail phase/gauge
-quadrature. The other five M24 candidates were not run. Neither the excursion
-range nor device reset fidelity is certified.
-
-#### Reset interpretation
-
-A reset sequence ramps to a park flux, holds there, returns to the snapshot DC,
-and starts terminal readout after the return. Disable drift when comparing hold
-times. Compute park Gibbs weights from `JointModel.eigensystem(park_flux)` at the
-configured temperature. Adiabatic return follows the ordered energy labels
-back to DC. Relaxation can change their populations during the return; the
-change depends on the bath rates and time spent at each row's flux level.
-
-The continuous `adiabatic_map` ramps can contribute to reset. A truly constant
-park span uses `t4`. In a two-state model, that hold approaches park equilibrium with
-`T1 = 1 / (rates[0,1] + rates[1,0])`. Read `rates_per_ns` from the secular
-model at the park level to include both intrinsic and Purcell rates.
-A larger park gap alone does not guarantee a shorter T1. Check the rates too.
-A filter tail can relax populations, but it is not a hold at the park bath.
-To use the park-equilibrium estimate, allow settling into a constant park span.
-Allow settling back to DC before DC readout. The planner separates
-constant plateaus at the sampled waveform's motion boundaries. A merged row
-that still contains motion can remain `adiabatic_map` even if its quantized
-level is constant.
-
-`tests/simulators/ftf/environment/test_flux_reset.py` checks synthetic templates through
-`plan_template` and `routing.evolve`, observing the density at terminal readout
-start. Observing before the return shows long constant holds approach park
-Gibbs populations, including when line delays fall between waveform samples.
-The return comparison distinguishes adiabatic energy-label following from the
-basis-rotated park density produced by sudden steps.
-The short ramps do not establish physical adiabaticity. These small-model checks
-also do not certify local/retained-level convergence, ADC reset fidelity, or
-large-excursion device accuracy.
-
-### Cavity drives
-
-At each point, the latest active readout-channel block is terminal. The planner
-classifies earlier blocks with ADC triggers as projective reads and earlier blocks
-without owned windows as cavity drives. For pairing, the shared planner uses
-ADC's `adc_to_device_time_ns` to subtract
-[`Receiver.time_of_flight_ns`](../../../simulate/adc/README.md) from the window
-endpoints. The ADC keeps the original grid for demodulation.
-A block's pairing interval includes ringdown up to the next block or the point end.
-The planner records each window's intersections. The last intersecting block
-owns that window. Neither pairing nor sharing pulse history moves pulse emissions,
-projections or ADC grids.
-The timeline compiler still rejects overlapping windows for successive
-timeline triggers on the same ADC
-([ADR-0083](../../../../../docs/adr/0083-program-macros-and-timelines.md#timeline-只存結尾與-reference-分開)).
-
-`FTFTemplatePlan.projective_reads` retains each point's ordered projection times,
-incident pulses and bound triggers. The numeric batch includes projection starts
-as segment boundaries. Planning does not project or evolve densities.
-Projective block counts and each ADC's per-event grid counts must match across
-points. Planning rejects a difference with the point and differing counts.
-Before evolution or sampling, request preparation also compares all templates'
-projective counts and each ADC's per-event grid counts. A difference raises
-`ValueError` naming both templates and layouts, even when total reads match.
-This check belongs to environment preparation, not the program frontend.
-
-<a id="projective-chain-construction"></a>
-
-FTF projective acquisitions build a `ProjectionChain` for
-[ADC projection-chain sampling](../../../simulate/adc/README.md#projection-chain-sampling).
-The first projection uses the normalized diagonal of the incoming DC density.
-At each projective start, FTF checks for a reusable transition row for each
-selected DC energy state. On a miss, FTF evolves the state's rank-1 density
-from vacuum with the projective cavity pulse. FTF uses the normalized diagonal
-at the next event start as that state's transition row. The state axis uses retained
-physical energy levels, not IQ classification groups. ADC starts each readout
-event from vacuum too. Its herald CTMC jumps affect that event's IQ and do not
-feed back into the quantum transition rows. The model excludes active reset and
-measurement-induced state transitions.
-
-`N_occ` refers to the number of occupied DC energy levels at a point and event.
-The old `ftf.projection_outcomes` diagnostic counted retained outcome histories,
-which the chain does not enumerate. In [routing telemetry](#routing-telemetry),
-`ftf.projection_continued_states` counts the source levels actually solved at
-each transition, excluding reused rows.
-
-FTF applies `numerics.projection_weight_floor` when building transition rows.
-The setting is required and accepts finite values in `[0, 1)`. The standard
-[FTF preset](../../../../../zcu_lab/simulation_envs/FTF/default.yaml) sets it to `1e-5`.
-At each point and transition, a source state with current marginal below the
-floor skips evolution and gets an identity row. FTF keeps that weight in the
-same state without redistributing or renormalizing it. Even an all-identity
-layer keeps all probability. At floor zero, every source, including zero-weight
-states, gets a solved or reused transition row instead of an identity substitute.
-The terminal transition still solves each selected source separately to keep the
-full DC density.
-
-In the Markov model, six same-seed comparisons of the template floor against floor zero, including the original first point of chain amp_rabi, found maximum differences of 6.921e-6 in the full final density and 6.964e-6 in per-readout populations (commit cc6b252c0). This checks the floor within the model, not accuracy against an independent reference.
-The removed experiments last existed at commit `f38c8a925`.
-
-`FTFModelFacts.joint` supplies the fixed-DC model for the cavity calculation.
-`simulate.adc` solves the linear, state-conditioned cavity fields. The incident
-amplitude uses the same `input_per_gain` conversion as terminal readout.
-For state s and resonator r, the photon number is `n[s,r] = |alpha[s,r]|²`.
-The Stark energy shift in GHz is `sum_r chi[s,r] * n[s,r]`, where chi is the
-joint model's state-dependent cavity frequency minus its bare frequency.
-Differences between state-conditioned outgoing fields cause photon-shot-noise
-dephasing, including shared-line interference and independent internal losses.
-These driven contributions are separate from residual thermal-photon dephasing.
-
-FTF queries evolution's final spans with [`segment_spans`](../../../simulate/evolution/README.md#public-entry-points),
-then advances density and cavity memory sequentially. The first span and each
-projection start from vacuum. Otherwise, all state-conditioned branches inherit
-the previous main branch's final field. Each span passes its starting field and
-absolute start time to ADC through
-[`initial_field` and `initial_time_ns`](../../../simulate/adc/README.md#readout-model).
-Fields retain ringdown after pulse switch-off. See
-[Cavity drive composition](../physics/README.md#cavity-drive-composition)
-for how `CavityDrive.advance` selects the main branch.
-
-Production FTF uses semiclassical state-conditioned fields for cavity memory
-and [readout](#readout-and-sampling), without adding photon states to the
-evolution space. [ADC's Joint-Fock validation limits](../../../simulate/adc/README.md#joint-fock-validation-limits)
-describe the opt-in `JointFockDiagnostic` prototype, not an acquisition backend.
-To build a model with explicit photon states, call
-[`build_resonator_mode`](../../../simulate/README.md#quantum-resonator-mode)
-separately. The builder does not connect the model to FTF acquisition.
-
-FTF averages Stark energy shifts and driven dephasing over each span and passes
-neutral `SegmentShift` values to evolution in `TimelineBatch.segment_shifts`.
-See [Common-frame guard diagnostics](../../../simulate/evolution/README.md#common-frame-guard-diagnostics)
-for the guard query and capture entry point. Evolution propagates only that span
-from the preceding output density, without normalizing or clipping it. Absolute
-control coordinates, carrier phases and pulse-local envelopes keep their common
-origin. Within a span, evolution uses the averages rather than instantaneous
-fields. Templates with neither cavity drives nor projective reads retain their
-original single-evolve path.
-
-FTF batches the nodes of one point and event layer in one `routing.evolve`
-call per span. A node's Engine row ID identifies the original point, source
-event, and DC energy state. FTF checks for collisions within the preparation
-and matches returned densities by row ID, independent of Engine row order.
-
-`FTFNumericUse.projective_spans` lists each solved span's event and row-to-state
-mapping, Engine path class membership, and Stark inversions. Aggregate path
-classes and Stark warnings refer to the original point. If `routing.evolve`
-raises `NoValidKernel`, FTF reports the original point, absolute span, source
-event, and rejected states, with the routing exception as its cause. Other
-evolution exceptions retain their type and get a note with the batch context.
-See [ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)
-and [Debug capture](#debug-capture).
-
-Each cavity-driven preparation retains all span reuse keys. Cache hits check
-every key through `routing.reuse` with the same allowlist. Projective span keys include the node row
-IDs, initial densities and span shifts. A failed or cancelled batch publishes
-no partial preparation.
-
-One ADC `CavityAverageCache` serves each cavity span composition. FTF sets a
-512 MiB budget per composition. Its g/e points share the owner; different bias
-models do not. ADC's library default remains 64 MiB.
-Both projective and non-projective paths call `CavityAverageCache.span`.
-An exact key match reuses flat second moments and all-state endpoint fields.
-FTF delegates cache misses to [ADC's cavity span solver](../../../simulate/adc/README.md#cavity-span).
-FTF selects the main branch, builds each `SegmentShift`, and passes the selected
-field to the next span. Projective continuation does these steps separately
-for each node, without a second memo. Neither path caches shaped inputs. ADC owns
-keys, arrays and admission. Composition clears all entries on return or
-exception; Engine and the long-lived source do not retain the owner.
-
-The [span cache capacity measurements](../../../../../docs/discussions/2026-11-21-projective-span-reuse.md#結果)
-cover the earlier history-based projective route and a MIST Run. The projective
-prefix measurements do not describe node-based continuation.
-
-When a cavity-drive Stark shift reverses two adjacent state energies, FTF
-continues with the same dispersive calculation and keeps the original state order.
-At acquire completion, it emits one `UserWarning` per reversed pair, naming the
-states, first point and segment, and total affected points and segments. Repeated
-observations of the same segment across rounds or projection nodes count once.
-
-The warning gives the tightest upper limit on a common multiplier of the configured
-cavity-drive gain magnitudes. It holds gain ratios and the observed cavity histories
-fixed, including ringdown. Results above the limit are outside the dispersive
-model's validity. The model has no measurement-induced state transitions and does
-not model MIST onset.
-
-### Readout and sampling
-
-For a projective acquire, `evolve_projection_chain` builds the
-[projection transition rows](#projective-chain-construction) and
-`_readout_distribution` hands ADC a `ProjectionChain`. With no projections,
-`_readout_distribution` uses the single-event `ProjectionReadout.unprojected`.
-`evolve_projective_plans` is the historical outcome-history enumerator. It
-remains in the module, but acquisition does not call it. See [ADR-0094's Markov chain decision](../../../../../docs/adr/0094-simulation-readout.md#projective-chain).
-
-Readout uses the DC model and populations in its energy basis. Terminal-only
-preparations call ADC's `normalize_populations` once after `batch_populations`,
-before conditional responses or sampling. Projective preparations normalize
-the first-event diagonal and each solved transition row, including rows into
-the terminal event. ADC owns the 1e-6 row-sum tolerance, clipping of negative
-entries and row normalization. Invalid rows fail without sampling. For
-terminal-only population validation failures, FTF records the count in
-`FTFNumericUse.rejected_rows` alongside the solve diagnostics and re-raises
-`PopulationValidationError`. Successful preparations record zero rejected
-rows. Normalization does not modify the evolution densities.
-Drive-line controls evolve up to the terminal pulse start, including earlier
-control portions after a herald. With active pulses, the pulse path requires
-exactly one terminal pulse per point, including mutually exclusive slots. If
-its readout generator has no active pulse anywhere in the template, the bound
-ADC's first trigger sets the evolution endpoint at each point. This path uses
-the neutral 0 GHz model reference and retains the ADC grids without creating a
-carrier. Missing terminal pulses at only some points still raise `ValueError`.
-
-Mux readout permits 1..8 coherent incident tones with a common pulse start.
-Each mux ADC observes only the shared-line carriers in its PFB channel through
-its own demodulation, calibration, delay and sample grid. The first terminal
-carrier before PFB selection sets the rotating reference for every ADC. Logical
-events select independently when an ADC retunes between reads. Multiple grids
-within one event must address the same PFB channel; planning raises `ValueError`
-if they span different channels. The tones are not assigned to individual
-resonators. Multiple terminal readout blocks are not supported.
-
-Both an observed mux channel with no in-channel carrier and a receiver-only
-pulse-path event retain their read columns. With no incident field, the ADC
-emits only the receiver's configured offset and noise, without CTMC or cavity
-propagation.
-Constant readout envelope values
-fold into amplitude with `envelope=None`, enabling the exact field solution.
-Nonconstant samples become ADC `PiecewiseLinearEnvelope` inputs without changing
-knots, interpolation, final-value hold, gain or phase. Conditional responses are
-solved once per distinct content, not per shot.
-
-`plan_template` passes `readout.adc.time_of_flight_ns` to the numeric receiver
-and the ordered r1/r2 `mismatch_phase_rad` values to `ReadoutModel`. All default
-to zero. Delay does not move evolution's endpoint, pulse support or ADC grids.
-ADC owns the causal output shift, absolute carrier delay phase, per-resonator
-scattering phase and conjugation to microwave I+iQ before calibration/noise.
-
-`FTFReadoutConfig(pulse, mux=None)` is the detached author configuration below
-settings. `pulse` is one `FTFReceiverConfig`; its generator and incident amplitude
-calibration remain in `settings.readout.drive`. The optional
-`FTFMuxReadoutConfig(gen_ch, input_per_gain, receivers)` binds a separate generator
-and 1..8 unique receivers, disjoint from the pulse ADC. `readout_configuration`
-adapts the single `readout.adc` object and optional `readout.mux` section without
-changing calibrations. Omitting mux disables only that path. The removed
-`readout.drive.kind` field raises a field-path error at YAML loading. Generator
-and receiver indices are nonnegative integers with no fixed upper bound.
-Active readout generators select the pulse or mux path. With neither active,
-the planner uses the pulse path. Each readout window must use a receiver and
-generator from that path. `FTFSource.open_acquire` rejects
-pulse and mux generators anywhere in one request's templates and names both
-indices. Standalone `plan_template` rejects mixing within its template too.
-Separate acquires can select different paths in the same environment.
-The caller supplies the board profile independently of model wiring. Runtime
-uses that profile without inferring channel counts or selecting a mock profile;
-only the configured pulse and mux readout paths route to ADCs, while drive and fast-flux lines are declared as DACs only.
-`plan_template` and `FTFSource` accept an explicit `readout=` override. Plans expose
-`readouts`, an ordered tuple of `FTFReadoutPlan(channel, batch)`, not a singleton.
-Each batch retains the same chronological logical-event axis. At one point,
-grids with the same ADC and owner share the union of their intersecting pulse
-blocks, once per block, subject to mux PFB selection. An early member pulse
-can leave a field in a later grid that intersects only the owner block. A
-different ADC can have different pulse members for that event. The ADCs share
-the event's CTMC path, not each other's pulse lists or noise.
-
-A window entirely before the first block can use an existing event without
-field grids for that ADC at that point. The planner places baseline grids where
-the per-event grid counts can match across points. The baseline produces only
-receiver offset and noise without adding a projection or solving a cavity field.
-If the layout cannot represent that window, planning reports the ADC, trigger
-and reason.
-
-Empty grids mean the ADC does not observe the event or emit a read column.
-For example, a terminal-only ADC skips the herald columns and keeps the
-terminal's original logical event index. If no ADC observes the terminal event,
-FTF still evolves to its start and includes its transition and marginal in
-compact counts. No ADC gains a terminal column. Each ADC must still observe at
-least one event. Projective plans retain point-local event contents.
-Terminal-only plans deduplicate when every point
-has just its owner block or every point has empty pulses. Earlier members or
-mixed field and baseline membership require point-local rows. Integrated flat,
-common-start mux batches use ADC's carrier-wise linear sums. Each carrier keeps
-the guarded direct-sum or constant-field/full-exponential route. Delay, mismatch,
-ringdown and per-receiver offset remain part of ADC's response contract. Shaped
-mux batches use ADC affine-input convolution propagation for known numeric
-envelopes. Opaque callbacks and unsupported timing retain the field solver. Flat common-start
-decimated batches superpose vacuum-start carrier fields through the same line,
-then calibrate once per receiver. Single-carrier fast paths and evolution are unchanged.
-
-The receiver takes one two-sided white noise PSD in ADC²·ns. At ADC sample
-period `dt_ns`, independent I and Q samples each have variance `PSD/dt_ns`.
-Receiver gain does not scale noise.
+**讀者：** framework-dev、agent。組裝 FTF 環境，沿取數流程找控制、讀出、重用及診斷的接點。
+
+# FTF 模擬環境
+
+[`zcu_tools.simulators.ftf.environment.ftf`](runtime.py) 接受 `FTFSettings` 或模型 YAML 路徑，以及呼叫端提供的 `soccfg`。工廠建立一份 `SimulationEnvironment`。它按 `dc_bias.sources` 的名稱建立固定 V/A 的 `FakeDevice`，以同名作為重接位址，並在建構時套用初值。回傳前若建構失敗，工廠關閉已建立的 devices；若清理也失敗，兩個錯誤都保留。回傳後的資源交付及關閉見 [Simulators〈Environment ownership〉](../../README.md#environment-ownership)。
+
+用 [FTF 啟動方式](../../../../../zcu_lab/simulation_envs/FTF/README.md) 建工作副本、從 GUI 或 Notebook 接線。用 [FTF YAML 欄位指南](../../../../../zcu_lab/simulation_envs/FTF/field-guide.md) 填設定，用 [FTF config](../config/README.md) 查驗證錯誤。框架如何隔離裝置模型見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../../../../../docs/adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)；獨立板卡和環境工廠的邊界見 [ADR-0097〈Python 是環境入口，preset 的 YAML 是參數〉](../../../../../docs/adr/0097-simulation-environment.md#python-是環境入口preset-的-yaml-是參數)。
+
+<a id="workers-and-engine-budget"></a>
+
+## 執行資源與選路入口
+
+`ftf` 的 `workers` 是環境內 Evolution 的平行寬度，直接呼叫預設為 1。GUI、Notebook 怎麼留 CPU 給主機，見 [lab 的 workers 設定](../../../../../zcu_lab/simulation_envs/README.md#workers-與-startup-preparation)；平行和 BLAS 限制見 [Evolution 的執行契約](../../../simulate/evolution/README.md#accuracy-failures-and-lifecycle)。
+
+`families` 限制 FTF 交給 Evolution 的所有 spans，含投影續算；未知名稱在建構時拒絕。`history` 可借用同一個 `RoutingHistory` 跨模型重建，FTF 關閉時不清除借來的 history。取數結束後才清它；清除不重設抽樣或時鐘。FTF 不提供每段指定算法的工廠參數。候選、guard 及沒有可用算法時如何處理，見 [ADR-0078 的 Evolution 邊界](../../../../../docs/adr/0078-evolution-module-boundary.md)和 [Evolution〈Decision graph〉](../../../simulate/evolution/README.md#decision-graph)。哪些機制值得加入、哪些條件只保證能算，見 [ADR-0086](../../../../../docs/adr/0086-simulator-charter.md#支援格與模擬器邊界)。
+
+<a id="startup-preparation"></a>
+
+### FTF 的背景編譯
+
+啟動、等待與失敗處置見 [Simulators〈Background compilation〉](../../README.md#background-compilation)。若 FTF 是該 Python 程序第一個啟動編譯的環境，且 `families` 允許 `dop853`，也會嘗試替 `retained_levels` 編譯 DOP853 和 DP5(4) 的 OpenCL 程式。沒有可用裝置或維度不受支援時略過這項。其他維度需要時再編譯。
+
+<a id="round-pacing"></a>
+
+### 每輪補等
+
+`ftf` 的 `time_scale` 可覆寫 `numerics.time_scale`，它預設為 1。補等預算、設為 0 的效果與中斷時的回傳見 [Program〈Round pacing〉](../../../program/v2/simulation/README.md#round-pacing)。用來推進漂移的時鐘見[每輪 DC 與每次取數的損耗](#acquisition-clock-and-loss-drift)。
+
+<a id="acquisition-clock-and-loss-drift"></a>
+
+## 每輪 DC 與每次取數的損耗
+
+[`FTFSource.snapshot`](runtime.py) 在每輪讀取 DC bias 電源的當下值，驗證固定單位與限值，不重新套 startup 初值。Source 綁定的是建構時的 driver 身分，裝置在 session registry 改名或斷開後不因此換成另一台。每輪快照何時擷取、哪些真值可以讀，見 [ADR-0097〈每輪輸入〉](../../../../../docs/adr/0097-simulation-environment.md#每輪輸入)。Shot 初態及 DC 基底見 [FTF 固定座標模型](../physics/README.md)。
+
+[`FTFAcquisitionOptions`](acquisition.py) 經 `ftf` 或 `FTFSource` 的 `acquisition=` 傳入。`clock=None` 由環境建立一個時鐘；不要在獨立環境間共用注入的時鐘。補等為零時，[完成輪次仍補入的物理時間](../../../program/v2/simulation/README.md#completed-round-credit)會計入損耗更新的時間。固定 seed 並不固定兩次取數間的牆鐘間隔。
+
+[`FTFCoherenceDrift`](drift.py) 第一次採用 chip 初值，後續在 begin 按模擬經過時間更新各迴路的獨立 log-OU streams。FTF 將該次固定損耗寫入有效設定，重建物理資料並清除舊 preparation；所有點和輪使用同一份損耗。直接用 `open_acquire` 而未先 begin 時，FTF 也只抽一次。可漂移哪些欄位由 [FTF config](../config/README.md#欄位與驗證入口) 定義。
+
+啟用漂移時，每次寫 `f1`、`coupler`、`f2` 三筆私有 JSONL，coupler 的 `q_ind`、`xqp` 為 `null`。欄位見 [`FTFCoherenceDrift.sample`](drift.py) 和共用的 [`write_truth`](../../single_fluxonium/environment/drift.py)。`truth_log=None` 寫入 `~/.local/state/zcu-tools/simulation/ftf/<session>/truth.jsonl`；相對的自訂路徑以當前工作目錄解析。新環境開新 session。關閉漂移不寫檔；啟用時 I/O 失敗在建 request 前傳回。真值記錄的使用限制見 [ADR-0097〈每輪輸入〉](../../../../../docs/adr/0097-simulation-environment.md#每輪輸入)，它和 [routing telemetry](#routing-telemetry) 是不同的開關。
+
+<a id="control-conversion"></a>
+
+## 從編譯控制到數值輸入
+
+[`plan_template`](template.py) 以[從 Program 分離出的控制時間線 template](../../../program/v2/simulation/README.md#numeric-contract-and-extension-points)、該輪快照、原 request 的 `time_base` 及 `soccfg` 交付 `FTFTemplatePlan`。它可以借用 `FTFSource.model_facts` 提供的 `FTFModelFacts`，但完整設定、快照和數值 revision 必須符合。Source 只留最近一份 facts；它持有 DC 模型的物理輸入，不持有演化結果或 ADC 求解器。
+
+FTF 使用呼叫端同一份板卡設定建立 SoC，並依 ADC 的多相濾波器組（PFB）選 mux carriers。若要更換板卡能力，建立新環境。板卡要覆蓋模型綁定的 DAC 和 ADC；`SimulationSoc` 診斷超出板卡的通道，未綁定的 generator 或 receiver 不進數值執行。Drive 和 fast-flux generator 只宣告 DAC，只有 pulse 與 mux 讀出路徑綁 ADC。查 [SimulationSoc 的通道路由契約](../../../program/v2/simulation/soc.py)及[板卡通道與模型設定對照](../../../../../zcu_lab/simulation_envs/FTF/field-guide.md#generatoradc-與-entry-接線對照)。
+
+一般 drive、讀出及 ADC grid 用 [共用 planner 的 tick 與 phase 換算](../../README.md#shared-readout-planning)，不對齊快磁通的 2 ns 格點。`drive_sources` 把複數校準 `c` 和編譯後的 envelope `z` 接成 `Re(c*z) = Re(c) Re(z) − Im(c) Im(z)`。所選算符是 [FTF 固定 DC 的完整電荷或磁通導數](../physics/README.md#控制算符與損耗)；`operator: flux` 不會啟動快磁通的濾波或 Hamiltonian 展開。單位與時基見 [ADR-0071](../../../../../docs/adr/0071-coherence-units.md#共用單位契約)及 [ADR-0084〈時間契約〉](../../../../../docs/adr/0084-simulation-integer-time-base.md#時間契約)。
+
+<a id="flux-pulses"></a>
+
+### 快磁通脈衝
+
+`plan_template` 將 `flux_lines` 綁定 generator 上的事件轉成 `FluxTrack`。各線的有號 gain 校準、延遲與濾波進 [FTF 的磁通波形與 level 算法](../physics/README.md#flux-pulse-evolution-and-limits)。快磁通的脈衝端點各自取最近的 2 ns，平手取偶數。規劃器同時交付延遲後的脈衝端點、envelope knots、實際波形的平台邊緣及投影起點。平台邊緣以插值波形為準，避免把實際變動併進整段常值 hold。
+
+理想恆幅 baseband、零 `tau_ns` 且無 distortion 的線路可以省略連續波形；有濾波、幅度隨時間變化或非零 carrier 時提供連續波形。以 [Evolution 的選路圖與各 family 條件](../../../simulate/evolution/README.md#decision-graph) 判讀快照與序列怎麼演化，FTF 不另設 sudden／adiabatic 開關。不論尾段是否回到 DC，末端 ADC 仍用快照 DC 的模型。
+
+<a id="reset-interpretation"></a>
+
+#### 判讀 park reset
+
+比較 park hold 時先關閉損耗漂移。從 [`JointModel.eigensystem`](../physics/model.py) 的 park 能量算 Gibbs 權重；兩態、恆定 park 時，用該點的雙向 `rates_per_ns` 算 `T1 = 1 / (rates[0,1] + rates[1,0])`，包含 Purcell。大能隙不代表較短 T1。濾波尾段可改變布居，不能計作一整段固定 park 時間。要檢查恆定 hold，先讓磁通穩定在 park；要用 DC 讀出，比較前也要讓磁通回到 DC。
+
+[合成 reset 測試](../../../../../tests/simulators/ftf/environment/test_flux_reset.py) 透過 `plan_template` 檢查常值 hold 及 step 與 ramp 的差別，不認證 ramp 的物理絕熱性或裝置 reset fidelity。
+
+<a id="readout-and-sampling"></a>
+
+## 讀出與取樣
+
+同次 acquire 的 templates 只能使用 pulse 或 mux，不能混用兩個讀出 generator；`plan_template` 也拒絕同一 template 混用。混用的 `ValueError` 指出兩個 generator。Pulse 路徑每點只允許一個 terminal pulse；整份 template 都沒有 active readout pulse 時，以各點第一個 receiver trigger 作演化終點。只有部分點缺 terminal pulse 會拒絕。Mux 允許 1 至 8 個共起點的相干 tones，共用兩個物理 resonator，不把 tone 配給特定 resonator。
+
+FTF 在第一個 terminal carrier 的旋轉座標建讀出模型，carrier 在 PFB 篩選之前選定。ADC 解調仍用絕對時間；頻率取自 [Program〈ADC 路由與頻率〉](../../../program/v2/simulation/README.md#adc-路由與頻率)。`phase_reference_ticks` 如何帶入共用相位，以及如何換成 pulse-local phase，見 [`readout_plan` 的相位轉換](../../readout_plan.py)。每個 mux ADC 按 event 用 [Program 的 `pfb_channel`](../../../program/v2/mocksoc.py) 選入同頻帶 tones；同一 event 的 grids 跨 PFB channel 會拒絕。離開頻帶的單一 carrier 也不例外。共同平移 pulse 和 grid 不改單一 in-channel carrier 的條件 IQ 中心；同頻帶其他 carrier 的有限窗 leakage 仍可隨起點變化。選頻是理想頻帶選擇，不含 FIR 響應、濾波器 transient 或防混疊響應。合法 receiver-only 事件或 mux 同頻帶沒有 carrier 時，仍保留 read column，輸出只有 receiver offset 和 noise。配窗、早窗與 block pulse 聯集見 [ADR-0094〈ADC plan〉](../../../../../docs/adr/0094-simulation-readout.md#adc-plan)和[共用 planner 的布局限制](../../README.md#shared-readout-planning)。
+
+`FTFReadoutPlan` 按 Program 宣告順序交付每個 ADC 的 batch，不按通道排序，也不新增 tone 軸。即使沒有 ADC 觀測 terminal，FTF 仍演化到其起點。沒有觀測的 event 怎麼保留在同一條 event 軸上，見 [ADC 讀出模型](../../../simulate/adc/README.md#readout-model)。跨 template 若投影次數或任一 ADC 的逐 event grid 數不同，FTF 在演化前報兩份 template 和布局，不只比對總讀數。
+
+規劃器把恆定讀出 envelope 併入複數振幅，非恆定的取樣點交給 ADC `PiecewiseLinearEnvelope`。同起點 flat mux 可用逐 carrier 的解，不一律走 DOP853；積分及 decimated 的快路徑、分段線性輸入與一般場求解的條件見 [ADC 讀出模型](../../../simulate/adc/README.md#readout-model)。接收器的白雜訊 PSD 以 ADC²·ns 表示；以 sample period `dt_ns` 除 PSD 得各 I/Q 分量的變異數，I 與 Q 獨立，receiver gain 不縮放 noise。
 
 <a id="compact-statistics"></a>
 
-Integrated acquisition returns `IntegratedRound` with compact
-`RoundStatistics` and a separate ADC-owned `RawShots` source.
-For FTF projective reads, ADC draws one set of transition flows per point.
-The `state_counts` partition that point's reps over shared cumulative-count
-bins that encode each logical event's marginal histogram. These bins do not
-encode the joint distribution over herald history and terminal state.
+Integrated 交付 `RoundStatistics` 和 `RawShots`。要從 compact bins 取得各 read 的無雜訊總和，或要保留逐發 herald／terminal 配對，先查 [ADC chain 統計的兩種粒度](../../../simulate/adc/README.md#integrated-chain-statistics)。簽名、保留輸入與延後 materialization 見 [ADR-0094〈Integrated raw〉](../../../../../docs/adr/0094-simulation-readout.md#integrated-raw)及 [Program 的統計交付](../../../program/v2/simulation/README.md#compact-timelines-and-statistics)。
 
-For each ADC read, `conditional_sums` gives the noiseless per-shot I/Q mean of
-that read's event state in each bin. Multiply each bin's mean by its
-`state_counts` and sum over bins to get that read's noiseless total, before
-receiver noise and rounding variance. The shared flow draw preserves
-correlations between these totals due to event occupancies. The bins do not
-encode paired IQ shots, CTMC trajectory variance, or cross-read receiver-noise
-covariance. See [ADC integrated chain statistics](../../../simulate/adc/README.md#integrated-chain-statistics)
-for how ADC builds the bins and the [Program statistics contract](../../../program/v2/simulation/README.md#compact-timelines-and-statistics)
-for how acquisition uses them.
+<a id="known-approximations"></a>
 
-Raw and decimated sampling each draw a projection chain per shot. The
-herald and terminal reads stay paired at the same shot index. Each event has
-its own CTMC path; the event's carriers, ADCs and grids
-share it, while receiver noise is independent. ADC samples these shots
-separately from compact counts. There is no mapping from a shot to a compact
-bin. Herald selection, IQ classification, masks, thresholds, reducers, and raw
-getters still use the existing single-shot IQ path when they need shots. A
-matching seed does not guarantee the same shots as the old history sampler.
+### 讀出近似的適用範圍
 
-ADC retains the round's noiseless model, pulses, grids and sampling identity
-for delayed raw, even after later rounds, preparation eviction, or
-`FTFSource.close()`. Preparations hold no sampled paths or noisy outputs. The
-program getter uses its own retained round without capturing devices or
-rerunning evolution or readout preparation. Decimated acquisition uses the same
-physical inputs and returns `RoundSignals` in QICK loop order. ADC owns raw
-sampling and rounding. Program owns detached buffers and acquisition averaging.
-There is one output array per ADC in program declaration order, which is mux
-tone order rather than sorted channel index. There is no extra tone axis.
+FTF 用 PFB 篩選前的物理 tones 呼叫 [ADC 殘場診斷](../../../simulate/adc/README.md#residual-field-between-reads)。讀出真空起算與殘場警告的取捨見 [ADR-0094〈Projective chain〉](../../../../../docs/adr/0094-simulation-readout.md#projective-chain)；跨投影視窗選用一個 owner state 的規則見 [〈ADC plan〉](../../../../../docs/adr/0094-simulation-readout.md#adc-plan)。兩種近似的固定條件 I/Q 對照見[裝置時間配對的量測範圍](../../../../../docs/discussions/2026-11-21-ftf-readout-device-time-pairing.md#留下的問題)；那些數字不是硬體誤差，也不量後窗讀到前窗 pulse 聯集的效應。
 
-### Projective migration evidence
+微波 DAC 依 [Program 的 normalized gain](../../../program/v2/simulation/README.md#output-amplitude-scale) 線性作用。模型不含 DAC sinc 衰減、Nyquist images、跨 Nyquist zones 的增益變化或輸出壓縮。因此不會看見 image 落在相鄰躍遷帶來的激發，也不能用它驗證這些效應造成的 Rabi、CZ 增益校準偏移。損耗漂移不提供取數內的 TLS switching、頻率跳變、額外損耗或 TLS 引發的 I/Q 跳變；普通 bath 的假設見 [FTF 損耗模型](../physics/README.md#控制算符與損耗)。對機制的支援聲明查 [ADR-0086 的機制標籤](../../../../../docs/adr/0086-simulator-charter.md#機制標籤)，不從一次模擬能跑推定。
 
-Four reduced workloads compare the chain at floor `1e-5` with the prior
-vacuum-reset route and with the same chain at floor `0`. For both comparisons,
-the maximum absolute differences in final density and per-event populations
-are within the `1e-2` migration bound for candidate commit `e602f0dc6`.
-Floor zero removes the chain's floor approximation. It is not an independent
-accuracy reference. Independent comparisons for the same four reduced workloads
-passed at both floors for 41 of 75 keys (read populations or full final
-density). The remaining 34 keys were not independently verified. The reference
-checks cover only the frozen inputs in the vacuum-reset model, not other
-points, larger basis sizes or ADC classification.
+<a id="cavity-drives"></a>
 
-These comparisons do not establish IQ classification agreement or validate
-pre-reducer compact statistics across versions. The comparisons have only one
-shared root seed. The earlier heralded conditional-phase run lacks matched
-per-event compact means and totals before reduction. The classification
-comparison rules are not yet fixed and the counts remain unopened.
-Reduced workloads do not establish complete-Run speed or latency.
+## 腔驅動與投影續算
 
-### Known approximations
+有觸發的非終端讀出開始於投影，沒有觸發的前段腔脈衝只驅動腔。投影時間與分類由 [ADR-0094〈Projective chain〉](../../../../../docs/adr/0094-simulation-readout.md#projective-chain)及[共用 planner](../../README.md#shared-readout-planning) 定義。`FTFTemplatePlan.projective_reads` 只規劃時間、pulses 和觸發，不算 density。
 
-- **Vacuum at event start.** ADC readout propagates the event's member pulses
-  from vacuum. It does not inherit residual field from earlier events. The
-  cavity field carried between evolution spans does not initialize ADC readout.
-  Preparation calls the [ADC residual-field diagnostic](../../../simulate/adc/README.md#residual-field-between-reads)
-  once with acquire point numbers and the physical owner tones before PFB
-  selection. Residual fields do not affect simulated IQ or qubit evolution.
-- **One state per event before ADC jumps.** FTF initializes the whole window
-  with the owner block's state, even for samples emitted before that block's
-  projection. The projection still occurs at the pulse start. ADC can model
-  jumps within an event, but does not switch states at the projection boundary.
+<a id="projective-chain-construction"></a>
 
-The table compares noiseless I/Q sums on the same ADC grids and phases. It uses
-ADC 0 and the `ftf-demo/initial` R1 readout. The board, point and FTF settings
-are the historical `tools/data/experiment_wall_time/` files at the report
-candidate `a8ece4a3d7089a9dca7abce793ffc0e9ea86dbea`, not the current wall-time
-fixture. See the [original comparison](../../../../../docs/discussions/2026-11-21-ftf-readout-device-time-pairing.md)
-for scope and provenance. The receiver flight time is 400 ns, and R1's photon decay rate is
-`κ = 2π × 1.1 MHz`. Each comparison uses four fixed predecessor/owner histories
-from the same two DC states, `joint-0` and `joint-2`, corresponding to F1 g and e
-with the coupler and F2 in their ground states. These are conditional simulations
-without qubit evolution, ADC jumps, sampled noise or rounding.
-The removed experiments in the table last existed at commit `f38c8a925`.
+[`evolve_projection_chain`](cavity.py) 對每點取首次投影時的正規化 density diagonal。之後需要續算的 DC 能態從 rank-1 density 和真空腔場開始，以下一事件起點的正規化布居為一列轉移。FTF 不用 IQ 分類去定義這些態，ADC 的讀出跳變也不回饋轉移列。容差、負值處理與採樣見 [ADC 的布居與投影契約](../../../simulate/adc/README.md#projection-readout-and-sampling)；終端單讀在取樣前遇到非法布居會記 `FTFNumericUse.rejected_rows` 並傳回 `PopulationValidationError`。
 
-| Comparison | Worst history | ΔI | ΔQ | \|ΔIQ\| | Reference g/e distance | Single-shot noise RMS | \|ΔIQ\| / distance | \|ΔIQ\| / noise |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `chain/t1`, second read, `post_delay = 0 µs` | g→g | +355.3 | −767.6 | 845.8 | 22,572 | 3,961 | 3.75% | 0.214 |
-| `chain/t1`, second read, `post_delay = 5/κ ≈ 0.723 µs` | g→g | −23.5 | −65.4 | 69.5 | 21,168 | 3,961 | 0.328% | 0.0175 |
-| `rpi_length`, first sweep point with the original fixed 0.11 µs margin, 62 windows crossing a projection | e→g, column 61 (zero-based) | −250.9 | +1,099.6 | 1,127.9 | 117.2 | 1,774 | 9.62× | 0.636 |
+`projection_weight_floor` 按 [ADR-0094 的逐點 identity 規則](../../../../../docs/adr/0094-simulation-readout.md#projective-chain) 判定。設為 0 時，FTF 連零權重列也不因 floor 略過。固定初態與未剪轉移列時，各層 `ftf.projection_identity_weight` 的和是路徑 total variation 的上界，不含 solver 或硬體 I/Q 誤差。見[投影 floor 的 TV 界](../../../../../docs/discussions/2026-11-17-projection-markov-chain-readout.md)及 [FTF 同模型 floor 對照](../../../../../docs/discussions/2026-11-22-ftf-projection-weight-floor.md#markov-接替後驗的是什麼)。
 
-The signed differences are approximation minus reference. The table gives the
-largest Euclidean I/Q difference in each comparison. Signal, difference, g/e
-separation and noise all use ADC sample-sum units. The separation compares
-owner g and e in the reference while fixing the predecessor. Noise is the
-receiver-only RMS of the integrated I/Q vector, `sqrt(2 × N × PSD / dt_ns)`,
-for `N` independent samples. It excludes state mixture, jumps and rounding.
+FTF 向 Evolution 查最終 spans，再逐段交接 density 和腔場。第一段與每次投影從真空開始；其他段承接前一段 [CavityDrive 選出的末場](../physics/README.md#cavity-drive-composition)。FTF 以絕對時間把場和 ringdown 交給下一段，並把段平均的 Stark 位移與受驅動退相干打包成 `SegmentShift`，不把瞬時場或腔 Fock 態加到演化空間。無投影又無前段腔驅動的 template 走整批演化，不走這個逐段接續。
 
-The `chain/t1` comparison (R5) changes only the field at the start of the
-second event. The approximation starts that event from vacuum. The reference
-carries in the first read's complex field after free decay over 1.91 ns or
-725.03 ns. Each 0.99 µs nominal window has 304 samples. Neither window crosses
-a projection.
+一次 composition 配一個 512 MiB 的 `CavityAverageCache`，供平坦脈衝的 moments 與所有態的末場共用。不另為投影 nodes 設 memo；退離 composition 就清除。鍵、准入和 shaped span 的求解由 [ADC cavity span](../../../simulate/adc/README.md#cavity-span) 定義。512 MiB 及兩路共用由 designer 代裁，使用者未覆核，見[以命中率與 RSS 取捨容量的對照](../../../../../docs/discussions/2026-11-21-projective-span-reuse.md#結果)。其中的歷史前綴數字不能當現行 Markov nodes 的容量量測。
 
-The `rpi_length` comparison (G3) changes the state at the projection in the
-reference and uses the owner state throughout the window in the approximation.
-Both sides use the same pulses and start from vacuum. The comparison uses the
-original fixed 0.11 µs length margin, not the readout-seeded margin used later.
-Each 0.2 µs nominal crossing window has 25 samples before projection
-and 36 at or after it. The other two windows cross no projection and serve as controls. The ratio exceeds
-one because the short post-projection segment gives a small g/e separation in
-this fixture.
+同點、同層、同 span 的多個 DC nodes 交一批演化，以 row ID 對回能態，不依 Evolution 回傳順序。`NoValidKernel` 訊息附原點、絕對 span、事件和拒絕的能態；其他演化錯誤保留型別並加上下文。停止或失敗都不發佈部分 preparation。逐列對照見 [FTF capture](#debug-capture)。
 
-Neither comparison measures the contribution of block 62's pulse to column
-63's I/Q when the terminal event shares the pulse union. The numbers do not
-estimate hardware error or apply to other timings or calibrations.
+Stark 位移若反轉相鄰能態，FTF 繼續原色散計算並保留態的順序。取數結束時，每個倒序的能態對發一個 `UserWarning`，帶第一個點和段及受影響的總點、段數；跨 rounds 或 nodes 重遇同一段只計一次。警告的 gain 倍率上限保持所有腔驅動 gain 比例和已觀察的腔場歷程不變。警告不表示模型包含 MIST，即量測引發的態轉移；裁定見 [ADR-0094 的 Stark 警告依據](../../../../../docs/adr/0094-simulation-readout.md#adc-plan)。
 
-- **No dynamic TLS.** The [FTF bath](../physics/README.md) includes circuit loss
-  and Markov dephasing only. Within an acquisition, it models no two-level
-  system (TLS) telegraph switching, bursts, discrete frequency jumps or extra
-  loss at a TLS resonance. Optional `settings.drift` updates selected losses
-  between acquisitions with a log-OU process and holds them fixed within each
-  acquisition. See [Acquisition clock and loss drift](#acquisition-clock-and-loss-drift).
-  `FloquetWithTLSBranchAnalysis` is a standalone Floquet analysis with static
-  TLS coupling. Neither FTF model facts nor readout use it. Simulated readout
-  results omit TLS-induced jumps and dephasing and do not capture TLS-driven
-  T1 fluctuations.
-- **Ideal microwave DAC.** As described in [Control conversion](#control-conversion),
-  evolution uses the programmed complex envelope, carrier and calibration
-  coefficients. With the envelope and calibration coefficients fixed, drive
-  amplitude is proportional to the event's
-  [normalized compiled gain](../../../program/v2/simulation/README.md#output-amplitude-scale)
-  (`EventSlot.gain`). The model omits DAC sinc attenuation, Nyquist images, gain
-  changes across Nyquist zones and output compression. These omissions matter
-  for near-Nyquist microwave and CZ drives and broadband short pulses. FTF
-  misses extra excitation from DAC images that land on nearby transitions. It
-  also misses shifts in Rabi and CZ amplitude calibrations caused by DAC gain
-  variation or compression.
-  Fast-flux controls take a separate path with their own 2 ns DAC grid,
-  quantization and filtering (see [Flux pulses](#flux-pulses)). This entry
-  covers the transmit side; [Control conversion](#control-conversion) covers
-  the receive-side (ADC) limits.
+<a id="physical-applicability"></a>
 
-### Physical applicability
+### 色散光子數警告
 
-The model assumes weak dispersive readout, independent weak-coupling Markov
-secular baths and exponential echo-characteristic dephasing. Truncations and
-numerical tolerances remain user choices. Direct conditional means include
-multilevel relaxation. Direct-mean variance includes initial-state mixture,
-receiver noise and the integrated rounding term.
-Physical raw and traces additionally resolve continuous jump times and cavity
-memory. They need only agree with direct means in expectation, not realization.
+[`FTFPhotonMonitor`](photon_limits.py) 用 R1 和 R2 的耦合矩陣分別檢查腔驅動、herald 和終端讀出。它用 PFB 篩選前的物理 tones，並取脈衝起點的布居，不用測得的 IQ 決定是否警告。每個腔的耦合矩陣是三個完整電荷算符按該腔的校準係數加權。公式、`c_k` 校準值、1% 布居門檻與 gain 建議的定義見 [Simulators〈Dispersive readout photon limit〉](../../README.md#dispersive-readout-photon-limit)。這個警告用單 tone 穩態近似，不合計多 tone 或殘場，也不修正結果；弱色散模型不認證硬體讀出 fidelity。
 
-For each cavity R1 or R2 and retained DC level `k`, the critical photon
-number is `n_crit,k = min over j≠k, ± of (E_j - E_k ± f_r)² / (4 |G_jk|²)`.
-Here `f_r` is the bare cavity frequency and `G_jk` is the matrix element of
-the signed sum of the F1, coupler and F2 charge operators, weighted by that
-cavity's charge coefficients in GHz. Both rotating and counter-rotating
-terms count. Transitions with zero coupling do not set a limit.
+<a id="dimension-selection"></a>
 
-For each isolated tone at frequency `f_d`, the conditional steady-state
-estimate is `n_bar,k = (κ_ext/2) |A|² / ((κ/2)² + (2π (f_d - f_r,k))²)`.
-Here `κ = κ_ext + κ_int` is in 1/ns, `f_r,k` is the dressed cavity frequency
-in GHz, and `A` is the calibrated peak incident amplitude, including the
-gain and envelope. Both cavities see the physical tones on the shared line,
-regardless of ADC channel selection. The estimate does not add tones or
-cavities and does not model pulse transients or inherited fields.
+## 維度選擇與重用
 
-FTF checks terminal reads, heralds and untriggered cavity drives. At each
-pulse start, it checks only joint levels with at least 1% population. For
-each such level `k`, it compares `n_bar,k` with `n_max,k = c_k × n_crit,k`.
-The [mechanism catalog](../../README.md#dispersive-readout-photon-limit)
-lists each cavity's calibrated `c_k` values. A level without a calibrated
-value uses `c_k = 1`. Receiver-only events do not count.
+`retained_levels` 是 joint basis 上限。少於 8 條 timeline、上限不超過 12，或任一 template 有投影或前段腔驅動，都直接用上限。不依實驗名字選維度。
 
-If any checked level has `n_bar,k > n_max,k`, acquire end emits one
-`UserWarning` per exceeding cavity. It names the cavity (R1 or R2) and the
-joint level with the largest `n_bar,k / n_max,k` across the acquire. It
-reports that level's photon count, limit, strictest neighboring level and
-gain scale `sqrt(n_max,k / n_bar,k)`. It also lists the peak population of
-each joint level that reached 1% at a readout start. The Stark energy-order
-warning remains independent.
+[`pilot_dimension`](dimension.py) 從第一輪找 drive 面積經算符矩陣元素加權後最大的點；平手取對最強基態躍遷的 detuning 較大者，再取 C-order 首點，即最後一軸變化最快時最早的點。上限解給出最小候選 `k ≥ 12`，其捨去的任一 density entry 不超過 `5e-4`。
+
+令上限維度為 `M`，上限 pilot 秒數為 `c`，剩餘 `T−1` 條 timeline 由 `W` 個 workers 做 `R = ceil((T−1)/W)` 波。若 `R × (1−k/M) × c` 未嚴格大於驗算成本 `(k/M) × c`，保留上限。若值得驗算，只在補零後的最大逐元素差不超過 `1e-3` 時採用 `k`。這只驗 pilot，不認證其他掃描點。縮減模型用 [`prefix_model_source`](../physics/model.py) 將原初態投影至能量前綴後正規化。驗算結果不進輸出；首輪保留 pilot 的上限解，其他點用所選維度。後續輪對全部點用同一維度及各輪 DC。ADC 一律看上限基底，小矩陣先補零。
+
+<a id="preparation-reuse"></a>
+
+### Preparation 的壽命
+
+`open_acquire` 建固定 request 的 session。相同快照的下一輪可重用完整 noiseless preparation；首輪拆出 pilot 的 preparation 不供下一輪的 full batch 使用。每輪仍抽新樣本。Session 換批或結束就退役 [ADC raw plan](../../../simulate/adc/README.md#integrated-raw-shots)，即使關了 telemetry 和 capture 也一樣。延後 raw 可用保留輸入重算，不回填退役的 memo。
+
+跨 acquire 的完整 preparation 可保留首輪 split 或 full batch 的無雜訊資料。另有 256 筆的維度 LRU；若 preparation 淘汰但維度仍命中，同內容重跑 full batch、略過 pilot。`FTFSource` 的 4 MiB preparation cache 按當前編譯 request 的 detached template 內容、layout、模式、reps 和 readout 設定取鍵，含絕對 phase origins；不留 seed、sequence 或輸出。快照、物理／數值 revision、Engine 更換、建構 preparation 失敗或 close 會清除兩份快取。已開 session 的後續輪換 DC 仍保留該 session 維度；新 acquire 則按當前內容決定。FTF 用 `routing.reuse` 核對每個保存的 span；需要重新演化時以原選維度刷新，不重新跑 pilot。重用規則由 [ADR-0078 的 preparation 邊界](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime) 管轄。
+
+同點的中間投影單元只有在真空起算、恆定磁通、單 span、單 flat tone、相對脈衝支撐與時長完全匹配時，才可能重用已算的 source row。宣告為啟用且有非空支撐的 microwave track 重疊時，即使 gain 為零也不重用。各單元各自套 floor，終端單元另算以保留完整 density。條件見 [`flat_cell_keys`](_cell_reuse.py)。
+
+[`FTFSource`](runtime.py) 的 `preparation_cache` 與 `envelope_encoder` 提供 `builds`、`hits`、`resident_bytes`、可調的 `max_bytes`；各自設零可停用 residency，不改取樣。`envelope_encoder` 只為不可變脈衝 envelope 保留內容指紋，不取代對借用陣列的重讀。實際位元組計量、SHA256 鍵與停用 residency 時的行為見 [`PreparationCache`、`EnvelopeEncoder`](preparation.py)。用於[旋轉波近似（RWA）探針](../../../simulate/evolution/README.md#workplan-and-cache-ownership)的 memo 在該次 preparation 結束、失敗或取消時退役，不成為跨 acquire 的快取。直接呼叫 source 需自行序列化，透過 binding 呼叫由 binding 負責。
+
+<a id="cooperative-stop"></a>
+
+## Stop 與診斷
+
+FTF 在建各投影轉移層及推進一個 span 的各 node 前查 Stop。收到取消不回傳部分 preparation。[ADR-0097〈FTF Stop 用合作式檢查點，設計上 5 秒內〉](../../../../../docs/adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)區分設計目標和延遲保證，並指向 Program 已完成輪次及 ADC required raw 的交付規則。Cold raw 從第一個 event check 到第一個 point-group check 的區段仍可能超過目標；單點對照不能外推到多點或更多 nodes。
+
+<a id="debug-capture"></a>
+
+### Debug capture
+
+由 `numerics.debug_capture` 開啟，不需要同時開 telemetry。[Simulators〈Debug capture〉](../../README.md#debug-capture) 定義 manifest 的格式、有效設定與失敗時的記錄。FTF 在 `metadata.ftf.projective_spans` 用 Engine `capture_id` 對回 C-order `point`、絕對 `span_ns`、`round_index` 和來源 `event_index`。`nodes` 將十進位字串的 Engine row ID 對到 DC 能態索引。首次投影前，event 與態都是 `null`。Row ID 可能在不同 span 或輪次重現，先查 capture ID；重用 preparation 不新增 evolve 的記錄。
+
+<a id="routing-telemetry"></a>
+
+### Routing telemetry
+
+`numerics.telemetry.enabled` 預設開啟；`directory` 未設定時寫 project root 的 `.sim_telemetry/`，指定的相對路徑在建環境時解析。[Simulators〈Acquire telemetry〉](../../README.md#acquire-telemetry) 定義 JSONL 欄位、保留上限、失敗行與延後 raw 的附加列。FTF 的 numeric template 沒有 experiment 名稱，摘要不從控制事件或 caller 推測。彙整數次 acquire 的耗時、family 使用與估計誤差，見 [routing telemetry 分析工具](../../../../../tools/README.md#routing-telemetry-analysis)。FTF 的 `evolve_wall_s` 含 pilot、腔場分段與投影續算的 Evolution 呼叫；`readout_wall_s` 含腔場傳播、布居轉換、ADC preparation 與取樣。不重算的重用不增加演化 wall；匯總仍記新抽樣和重用的邏輯列，不把邏輯列當新 kernel 計算。
+
+`extras` 記整次的維度決定，不逐輪改寫。`ftf.selected_dimension` 可在選擇未完成時為 `null`。`ftf.dimension_reused` 表示沿用之前同內容選出的維度，不代表這次沒有演化。`ftf.pilot_point` 是整個 C-order acquire 的索引；`ftf.pilot_drop` 看被捨去的最大 entry；`ftf.pilot_error` 看補零的驗算和上限解。未驗算時 error 是 `null`，價格不足和誤差過大可用 `ftf.pilot_verify_price_skipped` 區分。價格欄位對應[維度選擇](#dimension-selection)的候選、實測上限耗時、工作波數、估計驗算成本與可省時間；`ftf.pilot_wall_s` 含在 pilot 上花的時間，與 `evolve_wall_s` 有交集，不另加到總 wall。其餘欄位鍵見 [runtime 的維度 telemetry](runtime.py)。
+
+用 C-order 點與邏輯事件轉移索引最新成功 preparation 的陣列，最後一項對應通往 terminal 的轉移。`ftf.projection_continued_states` 計實際續算的來源態，不含重用。`ftf.projection_identity_weight` 加總以 identity 代替的來源權重。兩者不計首次投影前的演化或半古典腔場 branches。終端單讀或沒有成功求解時兩陣列為空；重用沿用原診斷值。
+
+<a id="projective-migration-evidence"></a>
+
+### 驗證範圍
+
+[FTF 投影鏈遷移對照](../../../../../docs/discussions/2026-11-22-ftf-projective-markov.md#量到什麼還缺什麼)區分縮樣的密度／讀出布居對照、獨立解覆蓋及尚未驗證的跨版本逐發分類與歸約前 compact 統計。Floor 0 是無 floor 近似的對照，不是獨立解。開發時用 [FTF 測試接縫](../../../../../tests/README.md#ftf-numeric-and-acquisition-tests)定對照層級；精度和完整 Run 的驗收另見 [ADR-0096](../../../../../docs/adr/0096-simulation-validation.md)。
