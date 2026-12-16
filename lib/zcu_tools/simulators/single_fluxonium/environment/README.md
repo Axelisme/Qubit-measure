@@ -18,17 +18,17 @@
 
 依 [ADR-0094〈Projective chain〉](../../../../../docs/adr/0094-simulation-readout.md#projective-chain)，[`ProjectionRunner`](projection.py) 用 DC 能態投影，保留首事件的邊際機率與以後每個事件的轉移表，不枚舉 herald 歷史。終端仍在鏈上，即使沒有 ADC 觀察。無中途投影時，走 terminal-only 的準備與抽樣路徑。
 
-在每個點，近似 source-state 機率低於 `numerics.projection_prune_floor` 時，該列以 identity 代替求解，近似為留在原態。不丟棄或重新正規化機率；設 0 即求精確鏈。路徑分布的 total variation 上界是該點各次轉移的 `uncontinued_probability` 之和。[`ProjectionDiagnostics`](projection.py) 區分採用的轉移列和實際 `evolution_calls`；求解了其他點要用的列，不代表本點也採用。
+在每個點，近似 source-state 機率低於 [`numerics.projection_prune_floor`](../config/schema.py) 時，該列以 identity 代替求解，近似為留在原態。不丟棄或重新正規化機率；設 0 即求精確鏈。路徑分布的 total variation 上界是該點各次轉移的 `uncontinued_probability` 之和。[`ProjectionDiagnostics`](projection.py) 區分採用的轉移列和實際 `evolution_calls`；求解了其他點要用的列，不代表本點也採用。
 
 ## 同一腔的 ADC 組裝
 
 [`SingleFluxoniumSource`](runtime.py) 持有 startup driver 本身。每輪 `snapshot()` 讀取 live A/V 值；registry 移除或更名不會把值改回 startup 初值。讀出能態次序是保留的 DC 能量次序；用模型所給的 `Basis` 取 populations，修正交 ADC 的 `normalize_populations`。
 
-1. 呼叫 `preflight(request, snapshot, receivers=...)`。傳一個實體腔的完整 ADC 觀察集合，校準依 ADC request 順序。PSD 單位和換算為樣本方差見 [`Receiver`](../../../resources/simulation_schema.py)。省略 `receivers` 就使用單機的 receiver。這一步只驗證完整 template 與 layout，不演化、不求 ADC response。
+1. 呼叫 `preflight(request, snapshot, receivers=...)`。傳一個實體腔的完整 ADC 觀察集合，校準依 ADC request 順序。PSD 單位和換算為樣本方差見 [`Receiver`](../../../resources/simulation_schema.py)。省略 `receivers` 就使用單機的 receiver。這一步只驗證完整 template 與 layout，不演化、不求 ADC response。Layout 衝突會報 ADC、template 和布局。
 2. 呼叫 `prepare_readouts(validated)`。設定和 request arrays 在兩步之間不可變動。回傳的 [`SingleFluxoniumPreparation`](acquire.py) 含同一腔的投影鏈或未投影讀出，以及依 receiver 排列的 `channels` 與 `raw.batches`。`prepare` 是只用 standalone receiver 的入口；多 ADC 時不能取單數的 `channel`。
 3. 保留原邏輯 event ID。即使 ADC 只看 terminal，也不能把它重編成第一個 herald。相同腔同事件的 ADC 共享 CTMC 路徑，不共享 receiver noise。新 preparation 用 [ADC 殘場診斷](../../../simulate/adc/README.md#residual-field-between-reads)，可傳原 acquire 點號。Integrated/raw、trace 的取樣由 [ADC](../../../simulate/adc/README.md#integrated-raw-shots)負責；不能把 terminal 邊際當作投影鏈的 raw 輸入。
 
-`numerics.time_scale` 控制 round pacing。輸入、完成輪補時及 Stop 如何保留已完成輪，見 [Program 的 simulation 取數契約](../../../program/v2/simulation/README.md#numeric-contract-and-extension-points)。Integrated evolution 用合作式取消；ADC 取樣仍同步。
+`numerics.time_scale` 預設 1，按物理時間 pacing；設 0 略過等待。單輪時長與 Stop 如何打斷等待見 [Program 的 round pacing](../../../program/v2/simulation/README.md#round-pacing)。Integrated evolution 用合作式取消；ADC 取樣仍同步。
 
 ### Readout photon limit
 
