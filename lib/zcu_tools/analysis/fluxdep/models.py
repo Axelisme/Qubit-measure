@@ -17,10 +17,17 @@ class TransitionDict(TypedDict, extra_items=list[tuple[int, int]]):
     sample_f: NotRequired[float]
 
 
-class PointsData(TypedDict):
-    dev_values: NDArray[np.float64]
+class NativePoints(TypedDict):
+    """Paired annotated points, sorted by device value."""
+
+    dev_values: NDArray[np.float64]  # Native units of the scanned device.
+    freqs: NDArray[np.float64]  # Frequencies in GHz.
+
+
+class PointsData(NativePoints):
+    """Checkpoint point arrays, including the calibrated reduced flux axis."""
+
     fluxs: NDArray[np.float64]
-    freqs: NDArray[np.float64]
 
 
 class DeviceSnapshotValue(TypedDict):
@@ -150,7 +157,7 @@ def energy2linearform(
     names: list, 過渡名稱
     """
     N, M = energies.shape
-    K = np.sum([len(v) for v in transitions.values() if isinstance(v, list)])
+    K = sum(len(v) for v in transitions.values() if isinstance(v, list))
     Bs = np.empty((N, K))
     Cs = np.empty((N, K))
 

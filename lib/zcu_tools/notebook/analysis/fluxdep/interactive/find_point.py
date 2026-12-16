@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from functools import partial
+from sys import float_info
 from typing import Literal
 
 import ipywidgets as widgets
@@ -13,7 +14,6 @@ from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.stroke import (
-    BRUSH_WIDTH_MAX,
     BRUSH_WIDTH_MIN,
     BrushPoint,
     BrushStroke,
@@ -57,7 +57,7 @@ class InteractiveFindPoints:
 
     Give complex IQ samples in device-major order, native device coordinates,
     and an evenly spaced frequency axis in GHz. The selection starts full.
-    Params go to the detector; brush_width is a normalized radius in [0, 0.1].
+    Params go to the detector; brush_width is a finite nonnegative normalized radius.
     Each NFA control edits the exponent x in NFA = 10**(-x) and is disabled
     if its source has no cells to test. Degenerate data can yield empty
     selections without raising. Invalid spectrum shape, detector params or
@@ -110,10 +110,10 @@ class InteractiveFindPoints:
             value=self._state.mode,
             description="Operation:",
         )
-        self._width = widgets.FloatSlider(
+        self._width = widgets.BoundedFloatText(
             value=self._state.width,
             min=BRUSH_WIDTH_MIN,
-            max=BRUSH_WIDTH_MAX,
+            max=float_info.max,
             step=1e-4,
             description="Brush Width:",
         )

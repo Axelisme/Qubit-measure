@@ -72,6 +72,16 @@ def _type_text(line: QLineEdit, text: str) -> None:
             )
 
 
+def test_stepping_can_use_a_configured_increment(qapp):
+    editor = FiniteFloatSpinBox(single_step=0.1)
+    try:
+        editor.setValue(2.0004)
+        editor.stepBy(1)
+        assert editor.value() == pytest.approx(2.1004)
+    finally:
+        editor.close()
+
+
 @pytest.mark.parametrize(
     "initial,steps,expected",
     [

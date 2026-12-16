@@ -8,12 +8,11 @@ from dataclasses import dataclass, replace
 from typing import Generic, TypedDict, TypeVar
 
 from zcu_tools.analysis.fluxdep.line_state import (
-    FluxLineRole,
     FluxPickInputs,
     FluxPickState,
     align_lines,
     move_line,
-    swap_lines,
+    require_distinct_lines,
 )
 from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
@@ -42,16 +41,13 @@ class FluxPickInfo(TypedDict):
 class FluxPickActions:
     """Actions against the latest committed device-axis state.
 
-    move sets a half/integer role to a native device position.
-    conjugate enables translating both lines on subsequent moves.
-    swap exchanges the two roles. apply_alignment installs a calculated pair.
-    Invalid roles, nonfinite positions or insufficient separation reject commits.
+    set_lines installs (half, integer) in native device units, rejecting
+    nonfinite or coincident positions. conjugate enables translating both lines
+    on subsequent moves.
     """
 
-    move: Action[FluxPickState, tuple[FluxLineRole, float]]
+    set_lines: Action[FluxPickState, tuple[float, float]]
     conjugate: Action[FluxPickState, bool]
-    swap: Action[FluxPickState, None]
-    apply_alignment: Action[FluxPickState, tuple[float, float]]
 
 
 class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
@@ -75,8 +71,9 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
         """Capture inputs and seed; validate line separation before terminal build.
 
         build_result converts accepted state to the app result after input closes.
-        Its failure leaves input closed. Commands are move_line(role, position),
-        set_conjugate(enabled), swap_lines() and auto_align().
+        Its failure leaves input closed. Commands are move_line(role, position)
+        without pointer clamping, set_conjugate(enabled), swap_lines() and
+        auto_align().
         """
         move_params = (
             ParamSpec("role", JsonType.STRING, enum=("half", "integer")),
@@ -84,12 +81,7 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
         )
         conjugate_params = (ParamSpec("enabled", JsonType.BOOLEAN),)
         actions = FluxPickActions(
-            move=Action(lambda state, pair: _move(state, pair, inputs.min_distance)),
-            conjugate=Action(_set_conjugate),
-            swap=Action(lambda state, _unused: swap_lines(state)),
-            apply_alignment=Action(
-                lambda state, pair: _apply_alignment(state, pair, inputs.min_distance)
-            ),
+            set_lines=Action(_set_lines), conjugate=Action(_set_conjugate)
         )
 
         def move_command(
@@ -102,12 +94,26 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
                 raise InvalidInputError(
                     "move_line requires a role and numeric position"
                 )
-            # Explicit branches narrow the wire string to the domain role.
-            pair: tuple[FluxLineRole, float] = (
-                "half" if role == "half" else "integer",
-                position,
+            session.ensure_input_open()
+            try:
+                candidate = move_line(
+                    session.snapshot(),
+                    "half" if role == "half" else "integer",
+                    position,
+                    min_distance=0.0,
+                )
+            except ValueError as exc:
+                raise InvalidInputError(str(exc)) from exc
+            return actions.set_lines.execute(
+                session, (candidate.flux_half, candidate.flux_int)
             )
-            return actions.move.execute(session, pair)
+
+        def swap_command(
+            session: Session[FluxPickState], _params: Mapping[str, object]
+        ) -> FluxPickState:
+            session.ensure_input_open()
+            state = session.snapshot()
+            return actions.set_lines.execute(session, (state.flux_int, state.flux_half))
 
         def conjugate_command(
             session: Session[FluxPickState], params: Mapping[str, object]
@@ -124,18 +130,14 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
             commands=(
                 Command("move_line", move_params, move_command),
                 Command("set_conjugate", conjugate_params, conjugate_command),
-                Command[FluxPickState](
-                    "swap_lines",
-                    (),
-                    lambda session, _params: actions.swap.execute(session, None),
-                ),
+                Command("swap_lines", (), swap_command),
                 Command[FluxPickState](
                     "auto_align",
                     (),
                     lambda session, _params: self.start_alignment(session),
                 ),
             ),
-            can_finish=lambda state: _require_finishable(state, inputs.min_distance),
+            can_finish=_require_finishable,
             build_result=build_result,
         )
         object.__setattr__(self, "inputs", inputs)
@@ -218,7 +220,7 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
             try:
                 if not isinstance(value, FluxPickState):
                     raise TypeError("alignment worker must return FluxPickState")
-                self.actions.apply_alignment.execute(
+                self.actions.set_lines.execute(
                     session, (value.flux_half, value.flux_int)
                 )
             except Exception as exc:
@@ -252,23 +254,11 @@ def _validate_command(
         raise InvalidInputError(str(exc)) from exc
 
 
-def _move(
-    state: FluxPickState, pair: tuple[FluxLineRole, float], min_distance: float
-) -> FluxPickState:
-    if isinstance(pair[1], bool):
-        raise InvalidInputError("position must be a number, not a boolean")
+def _require_finishable(state: FluxPickState) -> None:
     try:
-        candidate = move_line(state, pair[0], pair[1], min_distance=min_distance)
+        require_distinct_lines(state.flux_half, state.flux_int)
     except ValueError as exc:
-        raise InvalidInputError(str(exc)) from exc
-    if abs(candidate.flux_int - candidate.flux_half) < min_distance:
-        raise InvalidInputError("flux lines must remain separated")
-    return candidate
-
-
-def _require_finishable(state: FluxPickState, min_distance: float) -> None:
-    if abs(state.flux_int - state.flux_half) < min_distance:
-        raise FailedPreconditionError("flux lines must remain separated")
+        raise FailedPreconditionError(str(exc)) from exc
 
 
 def _set_conjugate(state: FluxPickState, enabled: object) -> FluxPickState:
@@ -277,15 +267,10 @@ def _set_conjugate(state: FluxPickState, enabled: object) -> FluxPickState:
     return replace(state, conjugate=enabled)
 
 
-def _apply_alignment(
-    state: FluxPickState, positions: tuple[float, float], min_distance: float
-) -> FluxPickState:
-    if any(isinstance(position, bool) for position in positions):
-        raise InvalidInputError("positions must be numbers, not booleans")
+def _set_lines(state: FluxPickState, positions: tuple[float, float]) -> FluxPickState:
+    half, integer = positions
     try:
-        candidate = replace(state, flux_half=positions[0], flux_int=positions[1])
+        require_distinct_lines(half, integer)
     except ValueError as exc:
         raise InvalidInputError(str(exc)) from exc
-    if abs(candidate.flux_int - candidate.flux_half) < min_distance:
-        raise InvalidInputError("flux lines must remain separated")
-    return candidate
+    return replace(state, flux_half=half, flux_int=integer)

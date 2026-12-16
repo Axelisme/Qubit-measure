@@ -9,6 +9,8 @@ Workers compute from detached inputs; only the State owner writes results.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
+from contextlib import suppress
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import Literal
@@ -16,14 +18,27 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
+from zcu_tools.analysis.fluxdep.cross_selection import (
+    validate_min_distance,
+    validate_region_mask,
+)
+from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs, require_distinct_lines
 from zcu_tools.analysis.fluxdep.models import (
     DeviceSnapshotValue,
-    PointsData,
+    NativePoints,
     SpectrumResult,
     TransitionDict,
+    transitions_with_freqs,
 )
-from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
+from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
+from zcu_tools.analysis.fluxdep.search import (
+    DatabaseSearchResult,
+    ParamBounds,
+    SearchQuality,
+)
+from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
 from zcu_tools.analysis.spectrum import SpectrumData
+from zcu_tools.gui.app.analysis_project import spectrum_display_name
 from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.owner import OwnerThreadGuard
@@ -32,6 +47,13 @@ from zcu_tools.gui.owner import OwnerThreadGuard
 from zcu_tools.gui.version_table import (
     VersionTable as VersionTable,  # (re-export)
 )
+from zcu_tools.resources.fluxdep_session_file import (
+    FluxdepSearchPoints,
+    FluxdepSearchSettings,
+)
+from zcu_tools.simulate import value2flux
+
+from .session_grid import SessionGrid
 
 logger = logging.getLogger(__name__)
 
@@ -46,18 +68,8 @@ FIT_VERSION_KEY = "fit"
 
 
 def default_transitions() -> TransitionDict:
-    """The default transition set (the notebook's common 'basic' choice).
-
-    A fresh ``FitState`` starts here; the fit panel's preset dropdown swaps the
-    whole dict and the form lets the user fine-tune each category. Frequencies
-    (r_f / sample_f) are NOT stored here — they live on ``FitState`` directly.
-    """
-    return TransitionDict(
-        {
-            "transitions": [(0, 1), (0, 2), (1, 2), (1, 3)],
-            "mirror": [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3)],
-        }
-    )
+    """Return fresh Direct transitions that need neither ``r_f`` nor ``sample_f``."""
+    return TransitionDict({"transitions": [(0, 1), (0, 2), (1, 2), (1, 3)]})
 
 
 # Transition categories that require r_f / sample_f to be present (the model
@@ -82,35 +94,37 @@ def spectrum_version_key(name: str) -> str:
 
 @dataclass(frozen=True)
 class AlignmentPublication:
-    """Alignment values and provenance published with both mapped axes.
+    """Alignment values and provenance published with the mapped spectrum axis.
 
-    flux_half and flux_int are half/integer positions in native device units.
-    flux_period is the positive native-device span of one flux quantum.
-    inherited_from is the spectrum name supplying untouched alignment, or None
-    for directly/manual/auto-aligned values. State commits this carrier with its
-    raw and point flux arrays under a single spectrum version bump.
+    flux_half and flux_int are half/integer positions in native device units;
+    nonfinite or coincident positions raise ValueError on construction.
+    flux_period is the signed native-device span of one flux quantum.
+    alignment_source is the name of the independent spectrum followed, or None
+    for standalone alignment. State commits these values with the mapped axis.
     """
 
     flux_half: float
     flux_int: float
     flux_period: float
-    inherited_from: str | None = None
+    alignment_source: str | None = None
+
+    def __post_init__(self) -> None:
+        require_distinct_lines(self.flux_half, self.flux_int)
 
 
 @dataclass
 class SpectrumEntry:
     """One loaded-and-annotated spectrum (≈ analysis.fluxdep.models.SpectrumResult + edit state).
 
-    ``flux_half`` / ``flux_int`` / ``flux_period`` are per-spectrum: each spectrum
-    is aligned on its own (the values may be *inherited* as an initial guess from
-    an already-loaded spectrum, then fine-tuned). ``aligned`` / ``points_completed``
-    gate the pipeline stage shown for this spectrum; completion includes zero
-    points. name is the collection identifier; spec_type selects OneTone or
-    TwoTone tooling. raw holds native device values, normalized flux, GHz
-    frequency and complex signals; points holds annotated coordinates in the
-    same units. flux_half/flux_int are native device positions of half/integer
-    flux; flux_period is the device span of one flux quantum. aligned means
-    alignment is committed; alignment_seeded means the scalars can seed a picker.
+    ``aligned`` / ``points_completed`` gate the pipeline stage; completion
+    includes zero points. name is the source identity, not the HDF5 group
+    label. spec_type selects OneTone or TwoTone tooling. raw holds the ordered
+    GUI device values, normalized flux, GHz
+    frequency and complex signals; points holds only native device values
+    and GHz frequencies. flux_half/flux_int are native device positions of half/integer
+    flux; flux_period is the signed device span of one flux quantum. aligned
+    means alignment is committed. alignment_source names the independent aligned
+    spectrum supplying those values; None means the spectrum has no source.
     device/unit identify the scanned axis (unnamed_device/native for external
     files). device_snapshot preserves optional acquisition values and units;
     these never add to the per-spectrum affine alignment.
@@ -119,7 +133,7 @@ class SpectrumEntry:
     name: str
     spec_type: SpecType
     raw: SpectrumData  # dev_values / fluxs / freqs / signals(complex)
-    points: PointsData  # selected points: dev_values / fluxs / freqs
+    points: NativePoints
     flux_half: float = 0.0
     flux_int: float = 0.0
     flux_period: float = 1.0
@@ -128,36 +142,120 @@ class SpectrumEntry:
     device_snapshot: dict[str, DeviceSnapshotValue] | None = None
     aligned: bool = False
     points_completed: bool = False  # A result was committed, including zero points.
-    # True when flux_half/int are a meaningful initial guess (inherited from
-    # another spectrum or already aligned), so the line-picker should seed from
-    # them rather than its centre/edge defaults.
-    alignment_seeded: bool = False
-    # Source of the published alignment, or None for direct/manual alignment.
-    inherited_from: str | None = None
-    # None means no Filter (all selected). Otherwise, a bool array of length
-    # point_count, indexed by this spectrum's points, not joint-cloud positions.
-    filter_mask: NDArray[np.bool_] | None = None
-    # The pre-downsample brush selection published with filter_mask, same
-    # indexing and a superset of it. Set and dropped together with filter_mask.
-    brush_mask: NDArray[np.bool_] | None = None
+    alignment_source: str | None = None
+    # True marks a flux jump between this spectrum and the previous one in load order.
+    # The first spectrum retains its value, but it has no predecessor to mark.
+    flux_jump: bool = False
+    # True means selected on the raw (device, GHz) grid; None means unpublished.
+    region_mask: NDArray[np.bool_] | None = None
+    # Sample projections refer to complete rows, not the Filter grid.
+    onetone_state: OneTonePickState | None = None
+    twotone_state: TwoTonePickState | None = None
+    session_grid: SessionGrid | None = None
+    # Until the first new point submission, retain even nonvisible saved peaks.
+    saved_onetone: OneTonePickState | None = None
 
     @property
-    def can_seed_alignment(self) -> bool:
-        """Whether committed or seeded alignment may be inherited by a new spectrum."""
-        return self.aligned or self.alignment_seeded
+    def native_grid_issue(self) -> str | None:
+        """Return why the opened spectrum's native axes cannot draw a grid."""
+        if self.session_grid is None:
+            return None
+        axes = (self.raw["dev_values"], self.raw["freqs"])
+        if any(axis.size < 2 or np.any(axis[1:] <= axis[:-1]) for axis in axes):
+            return (
+                "Plots need two distinct coordinates on each axis with no duplicates."
+            )
+        return None
+
+    @property
+    def flux_offset(self) -> float:
+        """Normalized flux at device value zero, as used by Filter's affine map."""
+        return 0.5 - self.flux_half / self.flux_period
+
+    @property
+    def filter_grid_issue(self) -> str | None:
+        """Return why Filter cannot project an opened grid or its native points."""
+        issue = self.native_grid_issue
+        if issue is not None or self.session_grid is None or not self.aligned:
+            return issue
+        with np.errstate(over="ignore", invalid="ignore"):
+            grid = self.flux_offset + self.raw["dev_values"] / self.flux_period
+            point_devs = np.asarray(self.points["dev_values"], dtype=np.float64)
+            points = self.flux_offset + point_devs / self.flux_period
+        if not (np.isfinite(grid).all() and np.isfinite(points).all()):
+            return "The saved alignment does not produce finite Filter coordinates."
+        ascending = grid if self.flux_period > 0 else grid[::-1]
+        if np.any(ascending[1:] <= ascending[:-1]):
+            return "The saved alignment maps distinct grid rows to the same Filter coordinate."
+        return None
+
+    @property
+    def picker_grid_issue(self) -> str | None:
+        """Return why Align/Sample cannot use this spectrum, if any."""
+        if (
+            self.session_grid is not None
+            and np.count_nonzero(self.session_grid.complete) < 2
+        ):
+            return "Align and Sample need at least two complete traces."
+        return self.native_grid_issue
+
+    @property
+    def grid_notice(self) -> str | None:
+        """Explain any incomplete traces and controls limited by the loaded grid."""
+        notices: list[str] = []
+        for issue in (self.picker_grid_issue, self.filter_grid_issue):
+            if issue is not None and issue not in notices:
+                notices.append(issue)
+        grid = self.session_grid
+        if grid is not None and (missing := np.count_nonzero(~grid.complete)):
+            notices.insert(
+                0,
+                f"{missing} incomplete trace(s). The IQ background and peak editor omit "
+                "these traces; saved points remain visible in the spectrum preview.",
+            )
+        return " ".join(notices) if notices else None
+
+    def picker_inputs(self) -> FluxPickInputs:
+        """Read detached inputs for Align/Sample, or reject an unusable grid."""
+        if (issue := self.picker_grid_issue) is not None:
+            raise FailedPreconditionError(issue, reason_code="unusable_spectrum")
+        raw = self.raw
+        if self.session_grid is not None:
+            keep = self.session_grid.complete
+            return FluxPickInputs(
+                raw["signals"][keep], raw["dev_values"][keep], raw["freqs"]
+            )
+        return FluxPickInputs(raw["signals"], raw["dev_values"], raw["freqs"])
+
+    @property
+    def restored_points(self) -> NativePoints | None:
+        """Read the opened file's points if no newer picker result replaced them."""
+        grid = self.session_grid
+        return (
+            self.points
+            if grid is not None and self.points is grid.source.points
+            else None
+        )
 
     @property
     def point_count(self) -> int:
         """Number of available annotated points, independent of stage completion."""
         return int(self.points["freqs"].size)
 
+    def point_fluxs(self) -> NDArray[np.float64]:
+        """Map annotated points to reduced flux in their stored order.
+
+        Use the stored half position and signed period. Callers requiring a
+        published alignment must check ``aligned`` before using the mapping.
+        """
+        return value2flux(self.points["dev_values"], self.flux_half, self.flux_period)
+
 
 def spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult:
-    """Project a loaded GUI spectrum into the analysis and checkpoint format.
+    """Project a loaded GUI spectrum for numerical analysis and parameter export.
 
-    Use the entry's nonzero native period and half-flux position for the
-    affine mapping. Share the raw and point arrays without copying. Preserve
-    a recorded device snapshot, including an empty one, and omit None.
+    Map point flux from the entry's signed span and half position and share
+    the other arrays. Keep a recorded device snapshot, including an empty one.
     """
     result = SpectrumResult(
         type=entry.spec_type,
@@ -166,7 +264,7 @@ def spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult:
         device=entry.device,
         unit=entry.unit,
         spectrum=entry.raw,
-        points=entry.points,
+        points={**entry.points, "fluxs": entry.point_fluxs()},
     )
     if entry.device_snapshot is not None:
         result["device_snapshot"] = entry.device_snapshot
@@ -204,11 +302,17 @@ class SearchRenderFrame:
 class SelectionState:
     """Stable downsample threshold remembered across selector sessions.
 
-    Filter masks live on each SpectrumEntry. A newly opened selector's brush
-    selection starts from their published brush masks (all-selected without one).
+    min_distance is a nonnegative distance in normalized joint coordinates.
+    published distinguishes a saved distance (including zero) from a missing
+    Filter step. Masks live on each SpectrumEntry; where there is no mask, the
+    selector starts all-selected. search_points holds the last published
+    search's original normalized-flux/GHz cloud, if stored; it is not the
+    current selection and is not recomputed from masks.
     """
 
     min_distance: float = 0.0
+    published: bool = False
+    search_points: FluxdepSearchPoints | None = None
 
 
 @dataclass(frozen=True)
@@ -218,8 +322,9 @@ class PipelineStage:
     name is an internal unique node ID, not a spectrum identifier. version_key
     names a counter in State's VersionTable; version records its captured value.
     inputs names direct upstream nodes in the same snapshot. label is the
-    human-readable downstream invalidation target; reason describes a changed
-    input. Multiple per-spectrum mask nodes reuse the global selection counter.
+    human-readable downstream invalidation target. reason describes a changed
+    input using its identity, while display_reason overrides it in the GUI.
+    Multiple per-spectrum mask nodes reuse the global selection counter.
     """
 
     name: str
@@ -228,19 +333,21 @@ class PipelineStage:
     inputs: tuple[str, ...]
     label: str
     reason: str
+    display_reason: str | None = None
 
 
 @dataclass
 class FitState:
-    """Database-search fit inputs and result (the v2 pipeline tail).
+    """Submitted or restored Search inputs and the current fit, if available.
 
-    The inputs (``search_db`` / bounds / ``transitions`` / ``r_f`` /
-    ``sample_f``) parameterise ``search_database``; the result
-    (``params`` = (EJ, EC, EL)) is filled by a search. All of it is a
-    process-lifetime singleton on State — one fit per session — so its version
-    key (``fit``) is never dropped, only bumped.
-
-    ``transitions`` is a ``TransitionDict`` (TypedDict, accessed with ``[...]``).
+    search_db is the database path. EJb, ECb and ELb are ordered GHz bounds;
+    transitions contains level pairs by category and optional r_f / sample_f
+    supply the separate GHz references. Live form edits do not change these
+    inputs. params holds (EJ, EC, EL) in GHz. best_distance is the winning
+    score in GHz and quality the aggregate residual summary, if provided.
+    restored distinguishes a file's summary from an in-process publication.
+    result and its coordinates/frame are available only for an in-process search.
+    input_stages is the versioned graph a live publication depends on.
     """
 
     search_db: str = ""
@@ -254,7 +361,10 @@ class FitState:
     sample_f: float | None = None
     params: tuple[float, float, float] | None = None  # (EJ, EC, EL)
 
-    # Recorded kernel diagnostics/attribution; None for params-only publication.
+    # Summary survives file round trips; diagnostics are in-memory only.
+    best_distance: float | None = None
+    quality: SearchQuality | None = None
+    restored: bool = False  # Indicates a file's fit summary, not a search capture.
     result: DatabaseSearchResult | None = None
     # Detached original normalized-flux/GHz search coordinates, in attribution order.
     # Empty for params-only publication; kernel result.fluxs is modulo-one instead.
@@ -281,37 +391,76 @@ class FluxDepState:
         self.active_spectrum: str | None = None
         self.selection: SelectionState = SelectionState()
         self.fit: FitState = FitState()
+        self.search_settings: FluxdepSearchSettings | None = None
         self.version = VersionTable()
+        self.session_revision = 0
+
+    def replace_session(
+        self,
+        spectrums: dict[str, SpectrumEntry],
+        selection: SelectionState,
+        fit: FitState,
+        search_settings: FluxdepSearchSettings | None,
+    ) -> None:
+        """Install prepared spectra, Filter state and fit, replacing the old work.
+
+        Caller supplies a detached, validated work on the owner thread. The
+        selected spectrum defaults to the first stored entry. The analysis
+        target is separate from the work and stays open.
+        """
+        self._assert_owner()
+        for name in self.spectrums:
+            self.version.retire(spectrum_version_key(name))
+            self.version.retire(f"__pipeline:alignment:{name}")
+            self.version.retire(f"__pipeline:points:{name}")
+        self.spectrums = spectrums
+        self.active_spectrum = next(iter(spectrums), None)
+        self.selection = selection
+        self.fit = fit
+        self.search_settings = search_settings
+        self.session_revision += 1
+        for key in (SPECTRUM_SET_VERSION_KEY, SELECTION_VERSION_KEY, FIT_VERSION_KEY):
+            self.version.bump(key)
 
     # ------------------------------------------------------------------
     # Spectrum collection (services write these on the Qt main thread).
     # ------------------------------------------------------------------
 
     def put_spectrum(self, entry: SpectrumEntry) -> None:
-        """Insert or replace a spectrum entry.
+        """Insert the caller's entry and bump its spectrum, pipeline and set versions.
 
-        Bumps ``spectrum:<name>`` always; bumps ``spectrums:__set__`` only when
-        the name is a *new* member (so a whole-set op such as ``export`` detects
-        a concurrently-added spectrum; a re-load/replace of an existing name
-        leaves the set cardinality unchanged). Discards this spectrum's Filter
-        and brush masks; bumps ``SELECTION_VERSION_KEY`` if the stored entry had
-        them. The incoming entry must have neither. Otherwise raises ValueError
-        before changing state or versions. Stores the caller's entry directly,
-        without changing it.
+        An existing name, incoming region mask or incoming alignment source raises
+        ValueError without mutation. Link a spectrum after insertion.
         """
         self._assert_owner()
-        if entry.filter_mask is not None or entry.brush_mask is not None:
-            raise ValueError("a new spectrum entry cannot carry a Filter mask")
-        is_new = entry.name not in self.spectrums
-        if not is_new:
-            self._discard_filter_mask(entry.name)
+        if entry.name in self.spectrums:
+            raise ValueError(f"Spectrum {entry.name!r} already exists")
+        if entry.region_mask is not None:
+            raise ValueError("a new spectrum entry cannot carry a region mask")
+        if entry.alignment_source is not None:
+            raise ValueError("a new spectrum entry cannot carry an alignment source")
         self.spectrums[entry.name] = entry
         self.version.bump(spectrum_version_key(entry.name))
         self.version.bump(f"__pipeline:alignment:{entry.name}")
         self.version.bump(f"__pipeline:points:{entry.name}")
-        if is_new:
-            self.version.bump(SPECTRUM_SET_VERSION_KEY)
-        logger.debug("put_spectrum: name=%r new=%s", entry.name, is_new)
+        self.version.bump(SPECTRUM_SET_VERSION_KEY)
+        logger.debug("put_spectrum: name=%r", entry.name)
+
+    @property
+    def filter_grid_issue(self) -> str | None:
+        """Return the first sampled spectrum's reason Filter cannot use its grid."""
+        for entry in self.spectrums.values():
+            if entry.point_count and (issue := entry.filter_grid_issue):
+                return f"{spectrum_display_name(entry.name)}: {issue}"
+        return None
+
+    @property
+    def has_unaligned_points(self) -> bool:
+        """Whether any nonempty spectrum's points lack a published alignment."""
+        return any(
+            entry.point_count > 0 and not entry.aligned
+            for entry in self.spectrums.values()
+        )
 
     def get_spectrum(self, name: str) -> SpectrumEntry:
         """Return the live entry for an opaque literal name, on the owner thread.
@@ -335,18 +484,30 @@ class FluxDepState:
         The removed key reads as 0; reloading the same name continues above its
         previous live version.
         The collection version advances, and an active removed name is cleared.
-        Discards this spectrum's Filter and brush masks; bumps
-        ``SELECTION_VERSION_KEY`` if the entry had them.
+        Discards its region mask. Followers keep their alignment values and
+        become independent, each advancing its alignment and spectrum versions.
         """
         self._assert_owner()
         self.get_spectrum(name)
-        self._discard_filter_mask(name)
         del self.spectrums[name]
+        for follower in self.spectrums.values():
+            if follower.alignment_source == name:
+                self._commit_alignment_entry(replace(follower, alignment_source=None))
         self.version.retire(spectrum_version_key(name))
         self.version.bump(SPECTRUM_SET_VERSION_KEY)
         if self.active_spectrum == name:
             self.active_spectrum = None
         logger.debug("remove_spectrum: name=%r", name)
+
+    def set_flux_jump(self, name: str, *, flux_jump: bool) -> None:
+        """Set a loaded spectrum's jump marker on the owner thread.
+
+        True marks a jump before this spectrum. An unchanged value is a no-op.
+        No versions advance. Unknown names raise InvalidInputError.
+        """
+        entry = self.get_spectrum(name)
+        if entry.flux_jump != flux_jump:
+            self.spectrums[name] = replace(entry, flux_jump=flux_jump)
 
     def set_active(self, name: str | None) -> None:
         """Select an existing literal name, or clear selection with None.
@@ -359,204 +520,200 @@ class FluxDepState:
             self.get_spectrum(name)
         self.active_spectrum = name
 
+    def alignment_source_candidates(self, name: str | None) -> list[str]:
+        """List aligned, independent spectra in collection order, except name.
+
+        Pass None when choosing a source for a new spectrum. Device, unit and
+        line spacing do not affect eligibility. Call on the owner thread.
+        """
+        self._assert_owner()
+        return [
+            entry.name
+            for entry in self.spectrums.values()
+            if entry.name != name and entry.aligned and entry.alignment_source is None
+        ]
+
+    def require_alignment_source(self, name: str, source: str) -> SpectrumEntry:
+        """Return an aligned, independent source other than the named target.
+
+        Target need not exist yet. On the owner thread, reject ineligible or
+        missing sources with InvalidInputError (invalid_alignment_source).
+        """
+        if source not in self.alignment_source_candidates(name):
+            raise InvalidInputError(
+                f"Spectrum {source!r} is not an alignment source for {name!r}",
+                reason_code="invalid_alignment_source",
+            )
+        return self.spectrums[source]
+
     def set_alignment(
         self,
         name: str,
         alignment: AlignmentPublication,
         new_fluxs: NDArray[np.float64],
-        new_point_fluxs: NDArray[np.float64],
     ) -> None:
-        """Commit alignment scalars and both mapped axes under one version bump.
+        """Commit alignment scalars and the mapped spectrum axis together.
 
-        On the owner thread, replace raw fluxs with the finite 1-D
-        ``new_fluxs`` matching raw dev_values, and point fluxs with the finite
-        1-D ``new_point_fluxs`` matching native point dev_values. Preserve native
-        points and completion. alignment carries scalars and current source.
-        Unknown name raises KeyError; invalid mapped
-        arrays raise ValueError before any mutation.
+        On the owner thread, replace raw fluxs with finite 1-D ``new_fluxs``
+        matching raw dev_values. Followers receive the same alignment values
+        and follow the new source, or keep following name when it is independent.
+        Preserve native points, picking completion and the Filter region.
+        Unknown name raises KeyError; an ineligible source raises InvalidInputError.
+        Linked values must match their source. A mismatch or invalid axis raises
+        ValueError. No validation failure changes the collection or versions.
         """
         self._assert_owner()
         entry = self.spectrums[name]
+        source = alignment.alignment_source
+        if source is not None:
+            source_entry = self.require_alignment_source(name, source)
+            if (alignment.flux_half, alignment.flux_int, alignment.flux_period) != (
+                source_entry.flux_half,
+                source_entry.flux_int,
+                source_entry.flux_period,
+            ):
+                raise ValueError("Linked alignment must match its source")
+        updates = [self._aligned_entry(entry, alignment, new_fluxs)]
+        follower_alignment = replace(
+            alignment, alignment_source=name if source is None else source
+        )
+        for follower in self.spectrums.values():
+            if follower.alignment_source == name:
+                fluxs = value2flux(
+                    follower.raw["dev_values"],
+                    alignment.flux_half,
+                    alignment.flux_period,
+                )
+                updates.append(self._aligned_entry(follower, follower_alignment, fluxs))
+        for updated in updates:
+            self._commit_alignment_entry(updated)
+
+    @staticmethod
+    def _aligned_entry(
+        entry: SpectrumEntry,
+        alignment: AlignmentPublication,
+        new_fluxs: NDArray[np.float64],
+    ) -> SpectrumEntry:
         raw_fluxs = np.asarray(new_fluxs, dtype=np.float64)
-        point_fluxs = np.asarray(new_point_fluxs, dtype=np.float64)
         if raw_fluxs.ndim != 1 or raw_fluxs.shape != entry.raw["dev_values"].shape:
             raise ValueError("new_fluxs must match raw dev_values shape")
-        if (
-            point_fluxs.ndim != 1
-            or point_fluxs.shape != entry.points["dev_values"].shape
-        ):
-            raise ValueError("new_point_fluxs must match point dev_values shape")
-        if not np.all(np.isfinite(raw_fluxs)) or not np.all(np.isfinite(point_fluxs)):
+        if not np.all(np.isfinite(raw_fluxs)):
             raise ValueError("mapped fluxs must be finite")
-        entry.raw["fluxs"] = raw_fluxs
-        self.spectrums[name] = replace(
+        return replace(
             entry,
+            raw={**entry.raw, "fluxs": raw_fluxs},
             flux_half=alignment.flux_half,
             flux_int=alignment.flux_int,
             flux_period=alignment.flux_period,
-            inherited_from=alignment.inherited_from,
+            alignment_source=alignment.alignment_source,
             aligned=True,
-            alignment_seeded=True,
-            points=PointsData(
-                dev_values=entry.points["dev_values"],
-                fluxs=point_fluxs,
-                freqs=entry.points["freqs"],
-            ),
         )
-        self.version.bump(spectrum_version_key(name))
-        self.version.bump(f"__pipeline:alignment:{name}")
 
-    def set_points(self, name: str, points: PointsData) -> None:
-        """Commit native/mapped points and complete picking, including zero points.
+    def _commit_alignment_entry(self, entry: SpectrumEntry) -> None:
+        self.spectrums[entry.name] = entry
+        self.version.bump(spectrum_version_key(entry.name))
+        self.version.bump(f"__pipeline:alignment:{entry.name}")
 
-        Owner-thread command. Bumps ``spectrum:<name>`` and discards this
-        spectrum's Filter and brush masks. Bumps ``SELECTION_VERSION_KEY`` if it
-        had them.
-        Unknown name raises KeyError. Availability is point_count, not the
-        completion flag.
+    def set_points(
+        self,
+        name: str,
+        points: NativePoints,
+        page_state: OneTonePickState | TwoTonePickState,
+    ) -> None:
+        """Commit native points and their picker snapshot, including zero points.
+
+        Preserve the published Filter region. Bump spectrum and point versions.
+        Both picker types retain their state with the result. Unknown name raises KeyError;
+        a snapshot from the wrong picker raises ValueError before writing.
         """
         self._assert_owner()
-        self._discard_filter_mask(name)
+        entry = self.spectrums[name]
+        onetone = isinstance(page_state, OneTonePickState)
+        if onetone != (entry.spec_type == "OneTone"):
+            raise ValueError(f"picker state does not match {entry.spec_type} spectrum")
         self.spectrums[name] = replace(
-            self.spectrums[name],
+            entry,
             points=points,
             points_completed=True,
+            saved_onetone=None,
+            onetone_state=page_state
+            if isinstance(page_state, OneTonePickState)
+            else None,
+            twotone_state=page_state
+            if isinstance(page_state, TwoTonePickState)
+            else None,
         )
         self.version.bump(spectrum_version_key(name))
         self.version.bump(f"__pipeline:points:{name}")
 
-    def reset_points(self, name: str) -> None:
-        """Clear points and completion on an aligned spectrum.
+    def set_page_state(
+        self, name: str, page_state: OneTonePickState | TwoTonePickState
+    ) -> None:
+        """Update the TwoTone brush tools without changing published points or versions.
 
-        Keep alignment and its seed. Bumps ``spectrum:<name>`` and discards this
-        spectrum's Filter and brush masks. Bumps ``SELECTION_VERSION_KEY`` if it
-        had them.
-        Unknown name raises InvalidInputError
-        (unknown_spectrum); unaligned raises FailedPreconditionError
-        (spectrum_not_aligned). Both leave data/version unchanged.
-        Must run on the owner thread.
+        With no saved picker state on a restored result, page_state also
+        supplies the default params and grid mask for opening the picker.
+        Raise KeyError for an unknown name and ValueError for a non-TwoTone
+        request or a spectrum without a published result.
         """
         self._assert_owner()
-        entry = self.get_spectrum(name)
-        if not entry.aligned:
-            raise FailedPreconditionError(
-                "spectrum must be aligned before resetting points",
-                reason_code="spectrum_not_aligned",
-            )
-        self._discard_filter_mask(name)
-        self.spectrums[name] = replace(
-            self.spectrums[name],
-            points=PointsData(
-                dev_values=np.empty(0, dtype=np.float64),
-                fluxs=np.empty(0, dtype=np.float64),
-                freqs=np.empty(0, dtype=np.float64),
-            ),
-            points_completed=False,
-        )
-        self.version.bump(spectrum_version_key(name))
-        self.version.bump(f"__pipeline:points:{name}")
-
-    def reset_alignment(self, name: str) -> None:
-        """Reopen alignment, preserving native points, completion and last mapping.
-
-        Set aligned=False and bump once. Unknown name raises InvalidInputError
-        (unknown_spectrum) without mutation. Must run on the owner thread.
-        """
-        self._assert_owner()
-        self.spectrums[name] = replace(self.get_spectrum(name), aligned=False)
-        self.version.bump(spectrum_version_key(name))
-        self.version.bump(f"__pipeline:alignment:{name}")
-
-    def _discard_filter_mask(self, name: str) -> None:
-        """Drop a stored spectrum's Filter and brush masks, advancing selection
-        only if present."""
         entry = self.spectrums[name]
-        if entry.filter_mask is not None:
-            self.version.bump(SELECTION_VERSION_KEY)
-            self.spectrums[name] = replace(entry, filter_mask=None, brush_mask=None)
+        if (
+            entry.spec_type != "TwoTone"
+            or not entry.points_completed
+            or not isinstance(page_state, TwoTonePickState)
+        ):
+            raise ValueError("brush settings require a published TwoTone result")
+        published = entry.twotone_state
+        if published is not None:
+            page_state = replace(
+                published, width=page_state.width, mode=page_state.mode
+            )
+        self.spectrums[name] = replace(entry, twotone_state=page_state)
 
     def set_selection(
-        self,
-        selected: NDArray[np.bool_],
-        min_distance: float = 0.0,
-        brush: NDArray[np.bool_] | None = None,
+        self, regions: Mapping[str, NDArray[np.bool_]], min_distance: float
     ) -> None:
-        """Publish a joint-cloud Filter mask, its brush and downsample threshold.
+        """Publish detached, raw-grid regions by spectrum name on the owner thread.
 
-        ``selected`` is the kept mask: a one-dimensional bool mask with one
-        value per annotated point across all spectra, in insertion order.
-        ``brush`` is the pre-downsample brush selection in the same shape and
-        must include every kept point; None publishes ``selected`` as the brush.
-        Split both into detached per-spectrum masks indexed by each spectrum's
-        points. ``min_distance`` is the normalized downsample threshold for the
-        next selector session. Bumps ``SELECTION_VERSION_KEY`` on publication.
-        Raises ValueError for a shape mismatch or a kept point outside the brush
-        before changing data or versions. Must run on the owner thread.
+        Unmentioned regions are unchanged. The distance is the nonnegative,
+        finite threshold for joint normalized downsampling. Unknown names or
+        invalid grids/distances fail before changing State or versions. Bump
+        SELECTION_VERSION_KEY once on success.
         """
         self._assert_owner()
-        mask = np.asarray(selected, dtype=np.bool_)
-        point_count = sum(entry.point_count for entry in self.spectrums.values())
-        if mask.ndim == 1 and mask.size != point_count:
-            raise ValueError(
-                f"selection mask length {mask.size} != joint point cloud "
-                f"size {point_count}"
+        validate_min_distance(min_distance)
+        updates: dict[str, SpectrumEntry] = {}
+        for name, region in regions.items():
+            entry = self.get_spectrum(name)
+            validate_region_mask(
+                region, (entry.raw["dev_values"].size, entry.raw["freqs"].size)
             )
-        if mask.shape != (point_count,):
-            raise ValueError("selection mask must match the joint point cloud shape")
-        brush_mask = mask if brush is None else np.asarray(brush, dtype=np.bool_)
-        if brush_mask.shape != mask.shape:
-            raise ValueError("brush mask must match the joint point cloud shape")
-        if np.any(mask & ~brush_mask):
-            raise ValueError("every kept point must be in the brush mask")
-        offset = 0
-        for name, entry in self.spectrums.items():
-            end = offset + entry.point_count
-            self.spectrums[name] = replace(
-                entry,
-                filter_mask=mask[offset:end].copy(),
-                brush_mask=brush_mask[offset:end].copy(),
-            )
-            offset = end
-        self.selection = SelectionState(min_distance=min_distance)
-        self.version.bump(SELECTION_VERSION_KEY)
-
-    def selection_mask(self) -> NDArray[np.bool_] | None:
-        """Project per-spectrum Filter masks in joint-cloud insertion order.
-
-        Return a detached mask, with unfiltered spectra all-selected. None
-        means no spectrum has a published mask. Alignment preserves indices;
-        publishing points, replacing or removing a spectrum drops its mask.
-        """
-        self._assert_owner()
-        return self._project_masks([e.filter_mask for e in self.spectrums.values()])
-
-    def brush_mask(self) -> NDArray[np.bool_] | None:
-        """Project per-spectrum brush masks in joint-cloud insertion order.
-
-        The brush is the pre-downsample selection published with each Filter
-        mask. Return a detached mask, with unfiltered spectra (restored ones
-        included) all-selected. None means no spectrum has a published mask.
-        The brush follows the same index and drop rules as selection_mask.
-        """
-        self._assert_owner()
-        return self._project_masks([e.brush_mask for e in self.spectrums.values()])
-
-    def _project_masks(
-        self, masks: list[NDArray[np.bool_] | None]
-    ) -> NDArray[np.bool_] | None:
-        if all(mask is None for mask in masks):
-            return None
-        return np.concatenate(
-            [
-                mask if mask is not None else np.ones(entry.point_count, np.bool_)
-                for mask, entry in zip(masks, self.spectrums.values(), strict=True)
-            ]
+            updates[name] = replace(entry, region_mask=region.copy())
+        self.spectrums.update(updates)
+        self.selection = replace(
+            self.selection, min_distance=min_distance, published=True
         )
+        self.version.bump(SELECTION_VERSION_KEY)
 
     def set_project(self, project: AnalysisTarget | None) -> None:
         self._assert_owner()
         self.project = project
         self.version.bump(PROJECT_VERSION_KEY)
+
+    def set_search_settings(self, settings: FluxdepSearchSettings) -> bool:
+        """Publish valid form settings on owner, without touching the active fit.
+
+        The database need not exist. Invalid v3 settings raise ValueError without
+        publication. Returns True only if the persisted settings have changed.
+        Does not change search dependency versions or start a search.
+        """
+        self._assert_owner()
+        settings.validate()
+        if self.search_settings == settings:
+            return False
+        self.search_settings = deepcopy(settings)
+        return True
 
     def set_fit_params(
         self,
@@ -584,6 +741,16 @@ class FluxDepState:
         )
         self.version.bump(FIT_VERSION_KEY)
         self.version.bump("__pipeline:fit-inputs")
+        # Only the latest persistable settings are saved. Keep the existing
+        # search-time validation contract for direct callers of set_fit_params.
+        with suppress(ValueError):
+            self.set_search_settings(
+                FluxdepSearchSettings(
+                    database=search_db,
+                    bounds=bounds,
+                    transitions=transitions_with_freqs(transitions, r_f, sample_f),
+                )
+            )
 
     def set_fit_result(self, params: tuple[float, float, float]) -> None:
         """Publish params-only EJ/EC/EL GHz on current inputs, without quality.
@@ -596,6 +763,9 @@ class FluxDepState:
         self.fit = replace(
             self.fit,
             params=params,
+            best_distance=None,
+            quality=None,
+            restored=False,
             result=None,
             result_fluxs=np.empty(0),
             result_freqs=np.empty(0),
@@ -653,25 +823,34 @@ class FluxDepState:
         self.fit = replace(
             self.fit,
             params=result.params,
+            best_distance=result.best_distance,
+            quality=result.quality,
+            restored=False,
             result=result,
             result_fluxs=fluxs.copy(),
             result_freqs=freqs.copy(),
             input_stages=stages,
             render_frame=deepcopy(render_frame),
         )
+        self.selection.search_points = FluxdepSearchPoints(
+            fluxs=self.fit.result_fluxs, freqs_ghz=self.fit.result_freqs
+        )
         self.version.bump(FIT_VERSION_KEY)
 
     def pipeline_snapshot(self) -> tuple[PipelineStage, ...]:
-        """Capture the single alignment → points → Filter → fit dependency graph.
+        """Capture fit dependencies on alignment, Filter masks and membership.
 
-        Reuses fit, collection and selection counters. Alignment and points have
-        private stage counters because spectrum counters also guard contexts.
+        The masks depend on native points, not alignment. Reuses fit,
+        collection and selection counters. Alignment and points have private
+        stage counters because spectrum counters also guard contexts.
         Includes zero-point sources. Owner-thread only; does not mutate State.
         """
         self._assert_owner()
         stages: list[PipelineStage] = []
+        alignments: list[str] = []
         masks: list[str] = []
         for name in self.spectrums:
+            display_name = spectrum_display_name(name)
             alignment = f"__pipeline:alignment:{name}"
             points = f"__pipeline:points:{name}"
             mask = f"__pipeline:mask:{name}"
@@ -684,14 +863,16 @@ class FluxDepState:
                         (),
                         f"alignment of {name}",
                         f"{name} re-aligned",
+                        display_reason=f"{display_name} re-aligned",
                     ),
                     PipelineStage(
                         points,
                         points,
                         self.version.get(points),
-                        (alignment,),
+                        (),
                         f"points of {name}",
                         f"points of {name} changed",
+                        display_reason=f"points of {display_name} changed",
                     ),
                     PipelineStage(
                         mask,
@@ -703,6 +884,7 @@ class FluxDepState:
                     ),
                 )
             )
+            alignments.append(alignment)
             masks.append(mask)
         if not masks:
             masks.append("__pipeline:mask")
@@ -731,7 +913,7 @@ class FluxDepState:
                 FIT_VERSION_KEY,
                 "__pipeline:fit-inputs",
                 self.version.get("__pipeline:fit-inputs"),
-                (SPECTRUM_SET_VERSION_KEY, *masks),
+                (SPECTRUM_SET_VERSION_KEY, *alignments, *masks),
                 "fit",
                 "fit parameters changed",
             )
@@ -743,7 +925,7 @@ class FluxDepState:
 
         before comes from pipeline_snapshot immediately before a publication.
         The publishing node is not itself downstream. Returns graph order,
-        deduplicated, including transitive points/mask/fit dependencies.
+        deduplicated, including transitive mask and fit dependencies.
         Does not clear results or mutate State.
         """
         self._assert_owner()
@@ -761,11 +943,10 @@ class FluxDepState:
 
     @property
     def fit_stale_reasons(self) -> list[str]:
-        """Changed search inputs from the recorded graph, or [] without a result.
+        """Return root changes for GUI display, or [] without a result.
 
-        Reasons describe root changes, not every transitively invalid node.
-        Reads current counters against the recorded graph, so removals and
-        same-name reloads cannot make an old result fresh. Active is not an input.
+        Uses shortened spectrum display names. Reads current counters against
+        the recorded graph, so removals and reloads cannot make a result fresh.
         """
         self._assert_owner()
         affected: set[str] = set()
@@ -774,7 +955,7 @@ class FluxDepState:
             upstream_changed = any(name in affected for name in stage.inputs)
             changed = self.version.get(stage.version_key) != stage.version
             if changed and not upstream_changed:
-                reasons.append(stage.reason)
+                reasons.append(stage.display_reason or stage.reason)
             if changed or upstream_changed:
                 affected.add(stage.name)
         return list(dict.fromkeys(reasons))

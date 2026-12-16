@@ -2,23 +2,18 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
-
 from qtpy.QtWidgets import QWidget
 
-from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
+from zcu_tools.datafile import Container, LabberData
 from zcu_tools.gui.app.analysis_project.native_dialog import (
-    NativeDeviceChoices,
+    DeviceChoices,
     NativeSpectrumDialog,
 )
-
-
-class LoadOnetoneRequest(NamedTuple):
-    """Exact source path, Labber-only transpose and explicit native selection."""
-
-    filepath: str
-    transpose_axes: bool
-    selection: NativeSpectrumSelection | None = None
+from zcu_tools.gui.app.analysis_project.native_dialog import (
+    LoadOnetoneRequest as LoadOnetoneRequest,
+)
+from zcu_tools.gui.app.dispersive.services.load import onetone_source_snapshot
+from zcu_tools.gui.widgets.load_dialog import LoadLocation
 
 
 class LoadOnetoneDialog(NativeSpectrumDialog):
@@ -26,28 +21,29 @@ class LoadOnetoneDialog(NativeSpectrumDialog):
 
     def __init__(
         self,
+        devices: DeviceChoices,
         parent: QWidget | None = None,
-        start_dir: str = "",
         *,
-        choices: NativeDeviceChoices | None = None,
+        experiments: frozenset[str],
+        location: LoadLocation | None = None,
     ) -> None:
         """Preview one-tone sources with caller-supplied predictor device choices.
 
-        Without choices native inputs can only be unnamed_device. start_dir
-        controls Browse; it never chooses a file or infers an instrument.
+        devices lists the predictor's instrument names and preselected text.
+        experiments contains the exact native run names accepted by Skip.
+        location restores the chooser directory or folder cursor without
+        previewing.
         """
-        super().__init__(choices or NativeDeviceChoices({}), parent, start_dir)
+        super().__init__(devices, experiments, parent, location=location)
         self.setWindowTitle("Load one-tone spectrum")
+
+    def _source_load_error(self, source: Container | LabberData) -> str:
+        try:
+            onetone_source_snapshot(source, self._device_choices.names)
+        except ValueError as error:
+            return str(error)
+        return ""
 
     def result_request(self) -> LoadOnetoneRequest | None:
         """Return explicit source choices, or None without path/required fields."""
-        if not self._filepath:
-            return None
-        selection = self.native_selection()
-        if self.is_native_source and selection is None:
-            return None
-        return LoadOnetoneRequest(
-            self._filepath,
-            self._transpose if not self.is_native_source else False,
-            selection,
-        )
+        return self._source_options()

@@ -29,9 +29,13 @@ GUI 還要處理路徑、選單和預設值。它先以 [`AnalysisEntry`](#analy
 
 ### 選擇原始光譜
 
+用 [Source 區](../../widgets/README.md#spectrum-load) 的 **File…** 選單檔，或用 **Folder…** 及 ◀ ▶ 預覽資料夾。Native 的資訊列顯示實驗名、point 和開始時間；Labber 顯示軸名與單位。Labber 的 **Axis** 選定檔案中哪一軸是頻率。預覽、對齊參考線和載入都使用同一組軸角色。兩個 app 分開記住關窗時的位置，只保存在記憶體。重新開啟時不讀取上次停留的譜，按 ▶ 繼續。
+
 選了檔案不等於選了可供分析的二維譜。[`datafile.read_spectrum_source`](../../../datafile/README.md) 依檔頭回傳 `Container` 或 `LabberData`。宣告為 native 的檔案若讀取失敗，不改用 Labber。Native 的陣列與 metadata 來自同一個 `Container`。[`analysis.fluxdep.native`](../../../analysis/fluxdep/README.md) 負責把資料投影成 device-major 光譜，不推測 cfg 或容器布局。
 
-[`NativeSpectrumSelection`](#nativespectrumselection) 明示變數、儀器軸與儀器。共用 [`NativeSpectrumDialog`](#nativespectrumdialog) 預覽光譜，但不讀取 component 或 predictor。Caller 用 [`NativeDeviceChoices`](#nativedevicechoices) 提供儀器資訊。Fluxdep 從[注入的 component context](../fluxdep/README.md#領域邊界不碰-experimentv2) 取得選項，另加 Type、Inherit 與 alignment overlay。Dispersive 從[選定的 predictor](../dispersive/README.md#entry-and-predictor) 取得選項。
+[`NativeSpectrumSelection`](#nativespectrumselection) 明示 native 變數與儀器軸。[`NativeSpectrumDialog`](#nativespectrumdialog) 預覽兩種格式，不讀 component 或 predictor。Caller 用 [`DeviceChoices`](#devicechoices) 提供可打字的 **Device** 下拉框初值和選項。Fluxdep [用已載入的譜](../fluxdep/README.md#領域邊界不碰-experimentv2) 提供建議名稱，另加 Type、**Alignment source:** 和對齊參考線。Dispersive [只接受 predictor 的儀器名](../dispersive/README.md#以-predictor-投影-one-tone)。
+
+Fluxdep 與 dispersive 使用共用的 `gui.app.analysis_project.spectrum_display_name(name)`。POSIX 或 Windows 來源路徑只顯示「上層目錄/檔名」。Fluxdep v3 從檔案還原來源身分；沒有路徑分隔符的名稱直接顯示。此函式不讀檔，也不改變呼叫者保存的身分。
 
 ### 中性模組的依賴
 
@@ -86,12 +90,12 @@ GUI 還要處理路徑、選單和預設值。它先以 [`AnalysisEntry`](#analy
 
 ### `NativeSpectrumSelection`
 
-`NativeSpectrumSelection(variable: str, device_axis: str, device: str = "unnamed_device")` 定義於 `gui.app.analysis_project.native`，保存[原始譜選擇](#選擇原始光譜)的三個名稱。不讀取實驗 cfg。
+`NativeSpectrumSelection(variable: str, device_axis: str)` 定義於 `gui.app.analysis_project.native`，保存[原始譜選擇](#選擇原始光譜)的變數與軸。Native 與 Labber 的儀器名都由 Load 請求另外傳遞。
 
-### `NativeDeviceChoices`
+### `DeviceChoices`
 
-`NativeDeviceChoices(units: Mapping[str, str], default_device: str | None = None, error: str | None = None)` 定義於 `gui.app.analysis_project.native_dialog`。Caller 以它提供[原始譜對話框](#選擇原始光譜)的儀器名稱與單位、預設名稱，以及要顯示的錯誤。
+`DeviceChoices(names: tuple[str, ...], default: str, closed: bool)` 定義於 `gui.app.analysis_project.native_dialog`。`names` 依選單顯示順序排列，`default` 是初始文字。`closed=True` 時只接受清單上的名稱；否則接受任何去除前後空白後的非空名稱。
 
 ### `NativeSpectrumDialog`
 
-`NativeSpectrumDialog(choices: NativeDeviceChoices, parent: QWidget | None = None, start_dir: str = "")` 定義於 `gui.app.analysis_project.native_dialog`，預覽[原始光譜](#選擇原始光譜)，收集 native 變數、儀器軸與儀器。只有二維複數變數唯一時才預選變數。所選變數有兩軸且只有一個頻率軸時，才預選另一軸為儀器軸。
+`NativeSpectrumDialog(choices: DeviceChoices, experiments: frozenset[str], parent: QWidget | None = None, *, location: LoadLocation | None = None)` 定義於 `gui.app.analysis_project.native_dialog`。`experiments` 是 Skip 接受的精確實驗名。`location` 來自上次關窗後的 `load_location()`，不從 entry 推導。只有二維複數變數唯一時，才預選變數。所選變數有兩軸且只有一個頻率軸時，才預選另一軸為儀器軸。`device_name()` 回傳去除前後空白後的名稱，不合法則回 `None`。沒有可載入的二維譜、必要選擇未填或名稱不合法時，停用 OK。Axis 只用於 Labber 二維譜。子類可在選定儀器軸後調整預覽，也可用 `ValueError` 拒絕該譜並顯示原因。

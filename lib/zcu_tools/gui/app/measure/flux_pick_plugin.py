@@ -29,7 +29,7 @@ def render_flux_pick(
 
     inputs contains spectrum/device/frequency axes; state is the committed
     FluxPickState, not a frontend preview. plots is the operation figure owner.
-    Insufficient line separation raises ValueError before figure adoption;
+    Nonfinite or coincident lines raise ValueError before figure adoption;
     figure conflicts and rendering failures propagate. No context is read.
     """
     analysis = analyze_flux_pick(inputs, state)

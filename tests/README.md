@@ -105,6 +105,7 @@ pytest-qt 的例外捕獲預設開啟。Qt slot 或虛擬方法拋出未處理�
 
 判定只讀 driver 的具名可見狀態快照，包括底部 status、元件 enabled／visible／tooltip、
 可見對話框及其文字、欄位顯示值、圖例文字、圖上軸標與可見曲線數。
+下拉選項的 tooltip 先用 driver 開啟選單，再用 `hover_option` 停在可見的選項上。此操作讀取 Qt 顯示的 tooltip，可另存其截圖，不選取項目。
 圖磚驗收也可讀可見 Figure 的邏輯尺寸與渲染圖像的像素邊界。
 曲線觀察只讀公開 Matplotlib artist 的可見狀態，仍須看 PNG 確認外觀，不拿結果資料當判定。
 不讀 Controller、state store 或私有屬性。

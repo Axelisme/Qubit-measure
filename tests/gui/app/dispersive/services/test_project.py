@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from zcu_tools.gui.app.dispersive.services.load import LoadService
 from zcu_tools.gui.app.dispersive.services.project import ProjectService
 from zcu_tools.gui.app.dispersive.state import DispersiveState
 from zcu_tools.gui.expected_error import InvalidInputError
@@ -134,6 +135,38 @@ def test_incomplete_predictor_rejected_without_replacing_inputs(analysis_target)
         service.load_fit_inputs("partial.json")
     # A failed read must not publish a partial parameter set.
     assert state.fit_inputs is original
+
+
+def test_predictor_without_loaded_device_is_rejected_atomically(
+    analysis_target, onetone_hdf5
+):
+    state = DispersiveState(analysis_target)
+    service = ProjectService(state)
+    original = service.load_fit_inputs("fit.json")
+    path, *_ = onetone_hdf5
+    LoadService(state).load_onetone(path, "bias")
+    onetone = state.onetone
+    assert onetone is not None
+    versions = state.version.snapshot()
+    save_predictor_file(
+        analysis_target.resource.predictors_path / "other.json",
+        PredictorFile(
+            model="fluxonium",
+            params=FluxoniumParams(EJ=4.0, EC=1.0, EL=0.5),
+            flux=PredictorFlux(
+                0.5, {"coil": 1.0, "gate": 2.0}, {"coil": "A", "gate": "V"}
+            ),
+            source=PredictorSource(run_id=None, created_at=None),
+        ),
+    )
+
+    with pytest.raises(ValueError, match="bias.*coil.*gate"):
+        service.load_fit_inputs("other.json")
+
+    assert state.predictor == "fit.json"
+    assert state.fit_inputs is original
+    assert state.onetone is onetone
+    assert state.version.snapshot() == versions
 
 
 def test_missing_predictor_flux_does_not_replace_inputs(analysis_target):

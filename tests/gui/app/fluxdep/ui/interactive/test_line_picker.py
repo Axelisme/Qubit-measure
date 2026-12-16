@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 
 import numpy as np
 import pytest
 from matplotlib.backend_bases import MouseButton, MouseEvent
+from qtpy.QtCore import QPoint
 from qtpy.QtWidgets import QCheckBox, QLabel
 from zcu_tools.analysis.fluxdep.line_state import (
     FluxPickInputs,
@@ -18,11 +21,10 @@ from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidge
 from zcu_tools.gui.interactive.flux_pick import SharedFluxPickPlugin
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
+from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import (
-    column_tops,
     picker_button,
     picker_control,
-    unlabelled_inputs,
 )
 
 
@@ -84,6 +86,97 @@ def test_pointer_preview_does_not_commit_until_release(widget, context):
     assert context.session.undo() == before
 
 
+def test_visible_pointer_drag_pushes_close_lines_apart(widget, tmp_path: Path) -> None:
+    widget.resize(1100, 700)
+    widget.show()
+    ui = ComponentDriver(widget)
+    evidence = Path(os.environ.get("FLUX_PICK_EVIDENCE", str(tmp_path)))
+
+    def canvas_point(x: float) -> tuple[int, int]:
+        px, py = widget.figure.axes[0].transData.transform((x, 4.5))
+        canvas = widget.canvas
+        point = canvas.mapToGlobal(QPoint(round(px), canvas.height() - round(py)))
+        return point.x(), point.y()
+
+    half = "fluxdep.picker.half"
+    integer = "fluxdep.picker.integer"
+    ui.screenshot(evidence / "j2-drag-initial.png")
+    with ui.hold_at(*canvas_point(0.0)) as move:
+        move(canvas_point(1.95))
+        assert ui.text_input(object_name=half).text == "1.9"
+        assert ui.text_input(object_name=integer).text == "2"
+        assert not ui.observe("Undo").enabled
+        ui.screenshot(evidence / "j2-drag-preview.png")
+    status = ui.observe(object_name="fluxdep.picker.status")
+    assert status.text == "half flux: 1.90\ninteger flux: 2.00\nflux period: 0.20"
+    assert ui.observe("Undo").enabled
+    ui.screenshot(evidence / "j2-drag-pushed.png")
+
+    ui.enter_text(object_name=half, value="2")
+    assert "must remain separated" in ui.observe(object_name=half).tooltip
+    ui.click("Swap Lines")
+    assert ui.text_input(object_name=half).text == "2"
+    assert ui.text_input(object_name=integer).text == "1.9"
+    assert "Press Enter" in ui.observe(object_name=half).tooltip
+    ui.screenshot(evidence / "j2-drag-swapped.png")
+
+
+@pytest.mark.parametrize("conjugate", [False, True])
+def test_only_moved_lines_clear_rejected_input(widget, conjugate, tmp_path):
+    widget.resize(1100, 700)
+    widget.show()
+    driver = ComponentDriver(widget)
+    half, integer = ("fluxdep.picker.half", "fluxdep.picker.integer")
+    normal_help = driver.observe(object_name=half).tooltip
+    if conjugate:
+        driver.click("Conjugate Line")
+
+    driver.enter_text(object_name=half, value="invalid")
+    rejected_help = driver.observe(object_name=half).tooltip
+    assert "Enter a number" in rejected_help
+    driver.enter_text(object_name=integer, value="3")
+
+    assert driver.text_input(object_name=integer).text == "3"
+    if conjugate:
+        assert driver.text_input(object_name=half).text == "1"
+        assert driver.observe(object_name=half).tooltip == normal_help
+    else:
+        assert driver.text_input(object_name=half).text == "invalid"
+        assert driver.observe(object_name=half).tooltip == rejected_help
+        assert driver.observe(object_name="fluxdep.picker.status").text == rejected_help
+    evidence = Path(os.environ.get("FLUX_PICK_EVIDENCE", str(tmp_path)))
+    driver.screenshot(evidence / f"j2-rejected-after-edit-{conjugate}.png")
+
+
+@pytest.mark.parametrize("previously_rejected", [False, True])
+def test_equivalent_numeric_input_preserves_undo(
+    widget, previously_rejected: bool
+) -> None:
+    widget.resize(1100, 700)
+    widget.show()
+    ui = ComponentDriver(widget)
+    half = "fluxdep.picker.half"
+    status = "fluxdep.picker.status"
+    normal_help = ui.observe(object_name=half).tooltip
+    ui.enter_text(object_name=half, value="-2")
+    ui.enter_text(object_name=half, value="-1")
+    normal_status = ui.observe(object_name=status).text
+
+    if previously_rejected:
+        ui.enter_text(object_name=half, value="2")
+        tooltip = ui.observe(object_name=half).tooltip
+        assert "must remain separated" in tooltip
+        assert ui.observe(object_name=status).text == tooltip
+
+    ui.enter_text(object_name=half, value="-1.0")
+    assert ui.text_input(object_name=half).text == "-1"
+    assert ui.observe(object_name=half).tooltip == normal_help
+    assert ui.observe(object_name=status).text == normal_status
+    ui.click("Undo")
+    assert ui.text_input(object_name=half).text == "-2"
+    assert not ui.observe("Undo").enabled
+
+
 def test_command_cancels_old_pointer_preview(widget, context):
     widget.on_press(_event(widget, "button_press_event", 0.0))
     widget.on_move(_event(widget, "motion_notify_event", 0.8))
@@ -97,37 +190,22 @@ def test_command_cancels_old_pointer_preview(widget, context):
 def test_teardown_detaches_view_without_closing_owner_session(widget, context):
     widget.teardown()
     widget.teardown()
-    context.plugin.actions.move.execute(context.session, ("half", 1.0))
+    context.plugin.actions.set_lines.execute(context.session, (1.0, 2.0))
     assert context.session.snapshot().flux_half == 1.0
     picker_button(widget, "swap").click()
     assert context.session.snapshot().flux_half == 1.0
 
 
-def test_finish_requests_owner_without_using_preview(widget, context):
-    requests: list[tuple[float, float]] = []
-    widget.finished.connect(lambda: requests.append(widget.get_result()))
-    widget.on_press(_event(widget, "button_press_event", 0.0))
-    widget.on_move(_event(widget, "motion_notify_event", 0.8))
-    picker_button(widget, "finish").click()
-    assert requests == [(0.0, 2.0)]
-    assert context.session.snapshot().flux_half == 0.0
-
-
-def test_control_column_runs_settings_edits_status_then_finish(widget):
-    widget.resize(1000, 700)
-    widget.show()
-    tops = column_tops(
-        widget, ["conjugate", "swap", "auto_align", "undo", "status", "finish"]
-    )
-    assert tops == sorted(tops) and len(set(tops)) == len(tops)
-    finish = picker_button(widget, "finish")
-    assert finish.mapTo(widget, finish.rect().bottomLeft()).y() > 0.9 * widget.height()
-    assert widget.canvas.x() < finish.mapTo(widget, finish.rect().topLeft()).x()
-    assert unlabelled_inputs(widget) == []
+@pytest.mark.parametrize("action", ["swap", "undo", "auto_align"])
+def test_teardown_releases_button_connections(widget, action):
+    button = picker_button(widget, action)
+    assert button.receivers(button.clicked) > 0
+    widget.teardown()
+    assert button.receivers(button.clicked) == 0
 
 
 def test_alignment_values_use_fixed_decimals(widget, context):
-    context.plugin.actions.move.execute(context.session, ("half", 0.5))
+    context.plugin.actions.set_lines.execute(context.session, (0.5, 2.0))
     lines = picker_control(widget, "status", QLabel).text().splitlines()
     assert [line.split(":")[0] for line in lines] == [
         "half flux",

@@ -23,7 +23,7 @@ GUI 不開啟控制 socket。腳本不控制 GUI，直接用 `zcu_tools.analysis
 
 Dispersive 要用與譜相配的 predictor，不能用現在的 component 校準代替。[Analysis project](../analysis_project/README.md#fluxonium-元件與分析目標) 負責路徑慣例、選單與目標驗證，這個 app 不複製元件 kind 的判斷。若 `qubit` alias 缺失或錯誤，依[共用 CLI 與 dialog 規則](../analysis_project/README.md#cli-options)明選元件。
 
-[`ProjectService`](#projectservice) 從 entry 的 predictors 目錄列出 JSON 檔，只接受目錄內的檔名。`resources.predictor_file.load_predictor_file` 只讀 v2，分別保存能量 EJ／EC／EL 與 `flux` 的 `offset`、`period`、`unit`。`simulate.fluxonium` 驗證能量完整性及物理約束。缺 flux 或載入失敗時，GUI 保留目前 inputs。舊 predictor 須先用 `scripts/upgrade_parameters.py` 明確升級。
+[`ProjectService`](#projectservice) 從 entry 的 predictors 目錄列出 JSON 檔，只接受目錄內的檔名。`resources.predictor_file.load_predictor_file` 只讀 v2，分別保存能量 EJ／EC／EL 與 `flux` 的 `offset`、`period`、`unit`。`simulate.fluxonium` 驗證能量完整性及物理約束。缺 flux 或載入失敗時，GUI 保留目前 inputs。若已載入 one-tone，新的 predictor 必須包含該譜的 Device。否則擋下切換，列出該 Device 和新 predictor 的儀器，保留原 predictor、inputs 和 one-tone。舊 predictor 須先用 `scripts/upgrade_parameters.py` 明確升級。
 
 投影只用所選檔案的 flux frame，不讀目前的 component 校準，不注入 [`ComponentFluxProvider`](../fluxdep/README.md#componentfluxprovider)。Flux 以 Φ0 表示，計算式是 `offset + Σ(value[d] / period[d])`。Period 可為負數。Fluxdep [何時寫出可供選取的 predictor](../fluxdep/README.md#export_fluxdep_fit)由匯出器決定。
 
@@ -40,11 +40,15 @@ Dispersive 要用與譜相配的 predictor，不能用現在的 component 校準
 
 ### 以 predictor 投影 one-tone
 
-One-tone 可以從任意位置選檔，預設瀏覽 `project_root/Database`。使用[共用預覽和 native 選擇](../analysis_project/README.md#選擇原始光譜)。Native 明示 variable、device_axis、device，預選規則見 [`NativeSpectrumDialog`](../analysis_project/README.md#nativespectrumdialog)。儀器清單與單位取自 predictor。`analysis.fluxdep.project_native_spectrum` 不推測 cfg 或 Container 布局。`analysis.fluxdep.native.project_labber_spectrum` 的 **Transpose axes** 只用於 Labber，不覆蓋 native 的明確選擇。兩種投影都產生 device-major signals 與 MHz 頻率，GUI State 保存 GHz。
+選好 predictor 後，在 **Load one-tone…** 用 **File…** 選單檔，或用 **Folder…** 搭配 ◀ ▶ [逐檔預覽](../analysis_project/README.md#選擇原始光譜)。**Skip other experiments** 預設只停在 `onetone/flux_dep` 或 `OneTone/flux`，不在 two-tone 檔停留。起始目錄沿用上次 Load，首次使用程序工作目錄，不從 entry 推導。
 
-[`LoadService`](#loadservice) 從同一個 Container 解讀 native metadata。被掃儀器的數值只取掃描軸，不重加 snapshot 值。`device.snapshot_scalar_values` 只為 predictor 的其他儀器投影 scalar。缺席的儀器貢獻為零；在場但無效或單位不符會報錯並指名。Native 的掃描軸單位也須與 predictor 的被掃儀器單位相符。無效 metadata 不當作缺席，來源儀器不在 predictor frame 也報錯。
+載入後顯示 `Loaded: <上層目錄/檔名>`，滑鼠停在標籤上可看經 realpath 正規化的完整路徑。
 
-若沒記錄整份 snapshot，例如 Labber 或歷史 native，predictor 必須恰有一台儀器。掃描軸代表這唯一的儀器，但來源身分保存為 `unnamed_device`。多儀器且缺 snapshot 時拒絕載入。
+Native 明示 variable 和 device_axis，預選規則見 [`NativeSpectrumDialog`](../analysis_project/README.md#nativespectrumdialog)。Native 與 Labber 都在 **Device** 欄選擇或輸入儀器。選單來自 predictor，預設為第一台；名稱不在清單時，OK 停用並顯示原因。**Axis: X=Flux, Y=Frequency** 只對 Labber 啟用，可切換為 **Axis: X=Frequency, Y=Flux**。Native 與 Labber 投影都產生 device-major signals 與 MHz 頻率，GUI State 保存 GHz。
+
+[`LoadService`](#loadservice) 從同一個 Container 解讀 native metadata。被掃儀器只取掃描軸，不重加 snapshot 值。`device.snapshot_scalar_values` 只讀 predictor 的其他儀器。缺席的儀器貢獻為零；在場但值無效或單位不符會報錯並指名。Native 掃描軸也比對 predictor 的被掃儀器單位；Labber 掃描軸不做單位比對。無效 metadata 不當作缺席。
+
+若沒記錄整份 snapshot，例如 Labber 或歷史 native，predictor 必須恰有一台儀器。來源譜保存所選儀器名。多儀器且缺 snapshot 時，預覽顯示原因並停用 OK；直接呼叫 `LoadService` 也會被拒絕。
 
 ### 調參與接受結果
 
@@ -58,7 +62,7 @@ Preprocess 先顯示背景與 bare_rf 線。Tune 的 g slider 是 0–200 MHz，
 
 ### GUI 組裝與背景工作
 
-[`app.py`](app.py) 的 `DispersiveGuiBehavior` 組合 State、Controller 與 MainWindow。它先呼叫 `lab.DispersiveGuiLab` 的 component registrar，再依 [`AnalysisSelection`](../analysis_project/README.md#analysisselection) 開啟目標。Framework 不 import lab。組裝邊界見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
+[`app.py`](app.py) 的 `DispersiveGuiBehavior` 組合 State、Controller 與 MainWindow。它先呼叫 `lab.DispersiveGuiLab` 的 component registrar，再依 [`AnalysisSelection`](../analysis_project/README.md#analysisselection) 開啟目標。視窗把 lab 的 `dispersive_experiments` 傳給 Load 對話框作為 Skip 名單。Framework 不 import lab。組裝邊界見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
 
 [`DispersiveState`](state.py) 持有 pipeline 與 `VersionTable`。[`Controller`](controller.py) 提供命令並送 domain events。單一 [`PipelinePanelWidget`](ui/pipeline_panel.py) 管理控制項、Preprocess／Tune tabs 與各自的 Matplotlib figures。
 
@@ -71,11 +75,11 @@ Preprocess、predict 和 Auto tune 由 `gui.session.adapters.qt_background.Backg
 [`gui.app.dispersive.services.project.ProjectService`](services/project.py) 管理[所選 predictor](#entry-and-predictor)及 [bare_rf 初值](#bare-resonator-frequency-的初值)。
 
 - `list_predictors(self) -> tuple[str, ...]` 列出 entry 的 `predictors_path` 內的 JSON 檔名，不建目錄。
-- `load_fit_inputs(self, predictor: str) -> FluxoniumInputs` 驗證目錄內的 fluxonium predictor 和 seed，再發布 inputs。絕對路徑、穿越目錄、非 JSON 名稱或不支援的模型會拋出 `ValueError`。缺檔或無效內容的錯誤直接傳出。
+- `load_fit_inputs(self, predictor: str) -> FluxoniumInputs` 驗證目錄內的 fluxonium predictor 和 seed，再發布 inputs。絕對路徑、穿越目錄、非 JSON 名稱、不支援的模型，或新 predictor 不含已載入譜的 Device，都會拋出 `ValueError`。缺檔或無效內容的錯誤直接傳出。
 
 ### `LoadService`
 
-[`gui.app.dispersive.services.load.LoadService`](services/load.py) 把 [one-tone 投影](#以-predictor-投影-one-tone) 發布到 GUI。`load_onetone(self, filepath: str, *, transpose_axes: bool = False, selection: NativeSpectrumSelection | None = None) -> str` 回傳檔案 basename。無效選擇、metadata 或使用的 scalar 拋出 `ValueError`，不變更 state。I/O 錯誤直接傳出。
+[`gui.app.dispersive.services.load.LoadService`](services/load.py) 把 [one-tone 投影](#以-predictor-投影-one-tone) 發布到 GUI。`load_onetone(self, filepath: str, device: str, *, transpose_axes: bool = False, selection: NativeSpectrumSelection | None = None) -> str` 回傳檔案的絕對 realpath，亦為 `OnetoneEntry.name` 與 `OnetoneLoadedPayload.name`。`device` 必須是 predictor 的儀器名。無效選擇、metadata 或使用的 scalar 拋出 `ValueError`，不變更 state。I/O 錯誤直接傳出。
 
 ### `export_params`
 

@@ -22,7 +22,7 @@ from qtpy.QtWidgets import (
 )
 
 from zcu_tools.analysis.fluxdep.line_picker import TwoLinePicker
-from zcu_tools.analysis.fluxdep.line_state import FluxPickState
+from zcu_tools.analysis.fluxdep.line_state import FluxLineRole, FluxPickState, move_line
 from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.gui.app.measure.flux_pick_plugin import FluxPickPlugin
 from zcu_tools.gui.app.measure.ui.figure_tile import FigureTileCanvas
@@ -32,6 +32,7 @@ from zcu_tools.gui.app.measure.ui.interactive_frontend import (
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.interactive import PluginDefinition, Session
+from zcu_tools.gui.widgets.flux_pick_fields import FluxPickFields
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 from zcu_tools.plotting.plots import Plots
 
@@ -84,6 +85,20 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
         self._read_only = False
         self._alignment_busy = False
 
+        root = QHBoxLayout(self)
+        root.addWidget(self._canvas, stretch=1)
+        root.addWidget(self._build_controls(state))
+        self._connect_interaction()
+        self._scope.add_cleanup(
+            session.subscribe(self._scope.callback(self._on_committed))
+        )
+        self._scope.add_cleanup(
+            plugin.subscribe_alignment(self._scope.callback(self._on_alignment))
+        )
+        self._scope.add_cleanup(self._retire_controls)
+        self._canvas.draw_idle()
+
+    def _build_controls(self, state: FluxPickState) -> QWidget:
         controls = QWidget(self)
         buttons = QVBoxLayout(controls)
         controls.setMinimumWidth(200)
@@ -96,7 +111,13 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
         )
         hint.setWordWrap(True)
         buttons.addWidget(hint)
+        self._line_values = FluxPickFields(
+            self._scope, "measure.flux_pick", self._move_value, self._refresh_status
+        )
+        self._line_values.show_committed(state.flux_half, state.flux_int)
+        buttons.addWidget(self._line_values)
         self._info = QLabel(self._picker.info_text())
+        self._info.setObjectName("measure.flux_pick.status")
         make_label_selectable(self._info)
         self._info.setWordWrap(True)
         self._conjugate = QCheckBox("Conjugate Line")
@@ -115,18 +136,7 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
         buttons.addStretch(1)
         buttons.addWidget(self._done)
         buttons.addWidget(self._cancel)
-        root = QHBoxLayout(self)
-        root.addWidget(self._canvas, stretch=1)
-        root.addWidget(controls)
-        self._connect_interaction()
-        self._scope.add_cleanup(
-            session.subscribe(self._scope.callback(self._on_committed))
-        )
-        self._scope.add_cleanup(
-            plugin.subscribe_alignment(self._scope.callback(self._on_alignment))
-        )
-        self._scope.add_cleanup(self._retire_controls)
-        self._canvas.draw_idle()
+        return controls
 
     def _connect_interaction(self) -> None:
         self._scope.install_event_filter(self._canvas, self._on_canvas_event)
@@ -147,7 +157,13 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
         self._read_only = read_only
         if read_only:
             self.cancel_preview()
-        for widget in (self._conjugate, self._swap, self._done, self._cancel):
+        for widget in (
+            self._line_values,
+            self._conjugate,
+            self._swap,
+            self._done,
+            self._cancel,
+        ):
             widget.setEnabled(not read_only and not self._scope.closed)
         self._align.setEnabled(
             not read_only and not self._scope.closed and not self._alignment_busy
@@ -163,12 +179,23 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
         """Report an uncommitted pointer preview on a non-retired frontend."""
         return self._preview_active and not self._scope.closed
 
+    def _refresh_status(self) -> None:
+        self._info.setText(
+            self._line_values.rejection_message or self._picker.info_text()
+        )
+
     def _repaint(self) -> None:
-        self._info.setText(self._picker.info_text())
+        self._refresh_status()
         self._canvas.draw_idle()
+
+    def _move_value(self, role: FluxLineRole, position: float) -> None:
+        self._plugin.execute_command(
+            self._session, "move_line", {"role": role, "position": position}
+        )
 
     def _show_committed(self, state: FluxPickState) -> None:
         self._picker.show_state(state)
+        self._line_values.show_committed(state.flux_half, state.flux_int)
         self._committed = state
         self._preview_active = False
         self._conjugate.blockSignals(True)
@@ -207,10 +234,21 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
         # Recalculate against the latest committed snapshot; preview artists
         # never supply the replacement state.
         try:
-            committed = self._plugin.actions.move.execute(self._session, (role, x))
-        except InvalidInputError as exc:
-            self.cancel_preview()
-            self._info.setText(str(exc))
+            candidate = move_line(
+                self._session.snapshot(),
+                role,
+                x,
+                min_distance=self._plugin.inputs.min_distance,
+            )
+            committed = self._plugin.actions.set_lines.execute(
+                self._session, (candidate.flux_half, candidate.flux_int)
+            )
+        except (InvalidInputError, ValueError) as exc:
+            if not self._scope.closed:
+                self.cancel_preview()
+                self._info.setText(str(exc))
+            return
+        if self._scope.closed:
             return
         position = committed.flux_half if role == "half" else committed.flux_int
         self._picker.show_loss(role, position, event.ydata)
@@ -227,11 +265,11 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
         role = self._picker.selected_role
         if role is not None and x is not None and isfinite(x):
             try:
-                self._plugin.actions.move.calculate(self._committed, (role, x))
-            except InvalidInputError:
+                self._picker.on_move(x)
+            except ValueError:
                 return
-            self._picker.on_move(x)
             self._preview_active = True
+            self._line_values.show_preview(*self._picker.positions())
             self._repaint()
 
     # tolerated: Qt toggled(bool) delivers the checked state positionally.
@@ -240,8 +278,13 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
             self._plugin.actions.conjugate.execute(self._session, enabled)
 
     def _swap_lines(self) -> None:
-        if not self._read_only and not self._scope.closed:
-            self._plugin.actions.swap.execute(self._session, None)
+        if self._read_only or self._scope.closed:
+            return
+        try:
+            self._plugin.execute_command(self._session, "swap_lines", {})
+        except InvalidInputError as exc:
+            self.cancel_preview()
+            self._info.setText(str(exc))
 
     # tolerated: Shared alignment subscriptions deliver positional busy/error values.
     def _on_alignment(self, busy: bool, error: str | None) -> None:  # noqa: FBT001
@@ -283,7 +326,9 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
 
     def _retire_controls(self) -> None:
         self._picker.show_state(self._committed)
+        self._line_values.show_committed(*self._picker.positions())
         for widget in (
+            self._line_values,
             self._conjugate,
             self._align,
             self._swap,
