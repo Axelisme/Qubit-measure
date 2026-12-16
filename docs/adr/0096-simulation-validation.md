@@ -26,7 +26,7 @@ status: accepted
 
 **規則。** 比較與迭代用有物理意義的特徵場景。先按耦合、失諧、時長、包絡、tone 間距、讀出事件或能態數等約化軸定覆蓋，再檢查實驗座標是否已被覆蓋。凍結 pulse 的能態對見[工具的場景宣告契約](../../tools/README.md#fixed-scenarios-companions-and-reference-cache)。例如 AC Stark 與 FTF mux 的兩個恆幅 tone 可共用三軸：耦合乘時長、耦合除以失諧、耦合平方乘時長再除以失諧。若約化遺漏會改變結果的物理，就補物理軸，不為單一實驗命名新場景。序列按 gate 種類與數量宣告；RB 型場景用隨機相位，不用會抵消部分近似誤差的固定循環。固定場景、測試與一次性研究可讀哪些 lab 設定，見 [ADR-0072〈使用者空間的依賴原則〉](0072-module-boundaries.md#使用者空間的依賴原則)。
 
-Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物理條件相同、只差實驗名的列只留一列；缺少主要成本或優勢場景就補列，不覆寫舊 pin 或基線。舊列留在 index 供顯式選取，不列入預設。遷移批用同一庫做前後對照。只有遷移批與整項工作收尾才跑整庫，不當每次改動的回歸。預設選集見 [Pareto〈Owner 與用途〉](../../tools/data/family_pareto/README.md#owner-與用途)。落選範例見[〈未找到優勢場景〉](../../tools/data/family_pareto/README.md#未找到優勢場景)及[〈歷史場景〉](../../tools/data/family_pareto/README.md#歷史場景)。
+Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物理條件相同、只差實驗名的列只留一列；缺少主要成本或優勢場景就補列，不覆寫舊 pin 或基線。舊列留在 index 供顯式選取，不列入預設。遷移批用同一庫做前後對照。只有遷移批與整項工作收尾才跑整庫，不當每次改動的回歸。預設選集見 [Pareto〈Owner 與用途〉](../../tools/data/family_pareto/README.md#owner-與用途)。落選範例見[〈Dyson 的其他候選〉](../../tools/data/family_pareto/README.md#dyson-的其他候選)、[〈Floquet 的其他候選〉](../../tools/data/family_pareto/README.md#floquet-的其他候選)及[〈歷史場景〉](../../tools/data/family_pareto/README.md#歷史場景)。
 
 開工與收尾如何使用完整 Run，見[模擬維護流程](../../lib/zcu_tools/simulate/maintenance.md)。兩個時機內都可為了配對或估噪音而重跑；[成對 Engine 計時](../../tools/README.md#paired-engine-benchmark)是另一項量測，不替代完整 Run。迭代時回到可單獨改變輸入的特徵場景。整體速度與 [ADR-0086〈成本關與數值精度〉](0086-simulator-charter.md#成本關與數值精度)的速度成本仍量完整 Run。
 

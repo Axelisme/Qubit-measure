@@ -34,6 +34,10 @@ DocumentStore 的 explicit `lock_path` 仍可指定其他鎖檔。
 舊版使用資料檔旁的 sidecar，新版使用 runtime lock，因此新舊版本不可同時寫同一份資料。
 既有 `*.lock` 可能來自舊版本或其他機器，掃描與傳輸仍忽略它們。不自動刪除既有鎖檔。
 
+## 分析工作檔
+
+[`fluxdep_session_file.py`](fluxdep_session_file.py) 擁有 spectrums v3 HDF5。`FluxdepSession` 可從原始陣列與已發布的分析結果建構，不必先讀檔。`save_fluxdep_session` 預設拒絕覆寫，`load_fluxdep_session` 不讀取檔內記下的來源路徑或資料庫。共用數值型別留在 `analysis`，不在讀寫時偵測或搜尋。版面、選填狀態與版本規則見 [Fluxdep spectrums v3](../../../docs/storage-format-history/fluxdep-spectrums-v3.md)。
+
 ## Entry 分析格式檔
 
 `dispersive_file.py` 擁有 `zcu.dispersive` v1，公開 `DispersiveFile`、`DispersiveParams`、`PlotTransitions` 與 `load_dispersive_file`／`save_dispersive_file`。Resources root 不 re-export 這些名稱。

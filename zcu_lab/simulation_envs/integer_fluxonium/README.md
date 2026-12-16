@@ -51,7 +51,8 @@ than switching environments. Older component documents need the explicit
 [upgrade command](../../../docs/parameter-upgrades.md).
 
 The script installs a simulated SoC and one fixed-unit DC FakeDevice using the
-same lifecycle as single-fluxonium. It performs no acquisition or numeric warmup.
+same lifecycle as single-fluxonium. It calls `env.start_warmup()` without
+running an acquisition.
 The script selects `max(1, (os.cpu_count() or 1) - 1)` workers through the shared
 GUI startup policy. Eight CPUs select seven workers. Direct calls to the
 single-fluxonium factory keep `workers=1`.

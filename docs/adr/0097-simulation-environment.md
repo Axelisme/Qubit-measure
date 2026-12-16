@@ -20,7 +20,7 @@ Preset loader 擁有 YAML schema，載入模型、數值設定及裝置初值。
 
 **規則。** 安裝 `zcu-tools` 即可獨立模擬。組裝者呼叫模型工廠取得相配的 SoC、`soccfg` 和裝置，不必建立 GUI、Experiment 或 RunContext。Program 作者的取數邊界見 [`SimulationAcquireMixin` 的編譯與接線入口](0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。
 
-Builder 在成功回傳前負責清理。獨立使用不必手動關閉：現有後端的記憶體與 OpenCL 資源等到沒有人引用環境、SoC 或 binding 才回收，單次 acquire 結束不關閉。需要確定釋放時機才在取數結束後呼叫 `env.close()`，一次等完 warmup、釋放後端並關閉剩餘 drivers。即使釋放後端失敗，仍關閉這些 drivers。若後端持有程序外可見資源，由實際持有者登記 finalizer，不能掛在 bundle 上：caller 可能丟掉 bundle，仍保留 `env.soc`。實體 driver 由接收方關閉。[Environment ownership](../../lib/zcu_tools/simulators/README.md#environment-ownership)列跨 Notebook cells 重用與顯式關閉的用法。
+Builder 在成功回傳前負責清理。獨立使用不必手動關閉：現有後端的記憶體與 OpenCL 資源等到沒有人引用環境、SoC 或 binding 才回收，單次 acquire 結束不關閉。需要確定釋放時機才在取數結束後呼叫 `env.close()`，一次釋放後端並關閉剩餘 drivers。即使釋放後端失敗，仍關閉這些 drivers。若後端持有程序外可見資源，由實際持有者登記 finalizer，不能掛在 bundle 上：caller 可能丟掉 bundle，仍保留 `env.soc`。實體 driver 由接收方關閉。[Environment ownership](../../lib/zcu_tools/simulators/README.md#environment-ownership)列跨 Notebook cells 重用與顯式關閉的用法。
 
 模擬 startup 依 [ADR-0064 的資源交付規則](0064-process-startup.md#啟動腳本交付的資源歸-gui)移交 SoC 與成功註冊的 driver；後者也從環境管理器移除。[ADR-0076〈單名稱 registry〉](0076-device-activity-and-readback.md#單名稱-registry)管 driver 身分與註冊。這項接手規則不承諾失敗時回滾。
 
@@ -34,11 +34,21 @@ Builder 在成功回傳前負責清理。獨立使用不必手動關閉：現有
 
 ## GUI simulation workers
 
-**規則。** 一般 GUI 模擬由 startup 顯式選多核，有餘裕時留一核給主機。這是使用端的資源策略，不更改工廠、Engine 的預設，也不套用到測試或研究。FTF GUI startup 要求背景 CPU 準備與可用時的 GPU 預編譯，避免把所有編譯成本留給首次取數。準備不執行 acquire。工廠不等背景工作才回傳；binding 在首次需要時等通用 ready 訊號，準備失敗仍可按需編譯。
+**規則。** 一般 GUI 模擬由 startup 顯式選多核，有餘裕時留一核給主機。這是使用端的資源策略，不更改工廠、Engine 的預設，也不套用到測試或研究。[Lab workers 與 startup preparation](../../zcu_lab/simulation_envs/README.md#workers-與-startup-preparation)列 GUI、Notebook 與直接呼叫各用幾核。
 
-[Lab workers 與 startup preparation](../../zcu_lab/simulation_envs/README.md#workers-與-startup-preparation)列 GUI、Notebook 與直接呼叫的差異；[FTF startup preparation](../../lib/zcu_tools/simulators/ftf/environment/README.md#startup-preparation)列覆蓋範圍、失敗狀態與何時等 ready。
+**依據。** 使用者 2026-11-16 裁定一般 GUI 模擬採多核，包括所有 lab 物理模擬環境。
 
-**依據。** 使用者 2026-11-16 裁定一般 GUI 模擬採多核，包括所有 lab 物理模擬環境。2026-11-18 裁定 FTF GUI 啟用背景 CPU 與可用的 GPU 準備，見[FTF 預編譯取捨](../discussions/2026-11-18-ftf-gpu-dop853-backend.md#當時的-replay-與暖機決定)。
+## 背景編譯
+
+**規則。** FTF、single、integer 與 six fluxonium 的 GUI startup 建好環境後呼叫 `env.start_warmup()`，避免第一次 Run 承擔全部編譯時間。工廠不自行啟動編譯，從呼叫端就看得出在哪一步開始。編譯在子程序進行，每個 Python 程序只開一個，因此不拖慢 GUI，關閉時也不必等它編完。它只填磁碟快取，不碰裝置、RNG 或 Engine。`simulate` 擁有要編譯的目標，`simulators` 擁有啟動與等待。
+
+Acquire 在取得許可後、取用 RNG 序號前等編譯結束。Stop 只放棄這次 acquire 的等待，不停編譯。編譯失敗不擋 Run，缺的部分仍按需編譯。子程序由同一程序的環境共用，所以 `env.close()` 不等待也不終止它。狀態、等待方式與程序結束時的行為見 [Simulators〈Background compilation〉](../../lib/zcu_tools/simulators/README.md#background-compilation)；[FTF startup preparation](../../lib/zcu_tools/simulators/ftf/environment/README.md#startup-preparation)列 FTF 另外編譯的 GPU 程式。
+
+**依據。** 使用者 2026-12-15 裁定把介面綁在環境上，四個模擬器共用，並用子程序隔離編譯。這取代 2026-11-18 只在 FTF GUI 與 Notebook 用背景執行緒準備的做法，見[當時的 FTF 預編譯取捨](../discussions/2026-11-18-ftf-gpu-dop853-backend.md#當時的-replay-與暖機決定)。沒有採用的做法：
+
+- 讓工廠收旗標：看不出何時開始編譯，每個工廠也得重複接受同一個旗標。
+- 讓呼叫端傳保留態數：環境已持有這個設定，重傳可能編錯維度。
+- 只補齊 FTF：其他三個環境仍由第一次 Run 承擔編譯。
 
 ## 每輪輸入
 
@@ -54,9 +64,9 @@ Truth 與 debug capture 不進 Run、Labber、MCP 或 GUI。量測 agent 從 I/Q
 
 ## FTF Stop 用合作式檢查點，設計上 5 秒內
 
-**規則。** FTF 使用合作式取消。以正常參數下相鄰查詢的工作區段不超過 5 秒為放置檢查點的目標；不設強制 timeout 或延遲 gate。環境推進投影鏈時查詢，Evolution 在自己的規劃與執行邊界查詢，binding 在 pacing 等待時查詢。當輪 raw 何時借用取消查詢、入帳及零輪判定見 [ADR-0083 的 round 交付規則](0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)；ADC 的合作式取樣見 [ADR-0094〈Integrated raw〉](0094-simulation-readout.md#integrated-raw)。
+**規則。** FTF 使用合作式取消。以正常參數下相鄰查詢的工作區段不超過 5 秒為放置檢查點的目標；不設強制 timeout 或延遲 gate。環境推進投影鏈時查詢，Evolution 在自己的規劃與執行邊界查詢，binding 在等待背景編譯與 pacing 時查詢。當輪 raw 何時借用取消查詢、入帳及零輪判定見 [ADR-0083 的 round 交付規則](0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)；ADC 的合作式取樣見 [ADR-0094〈Integrated raw〉](0094-simulation-readout.md#integrated-raw)。
 
-[FTF Cooperative Stop](../../lib/zcu_tools/simulators/ftf/environment/README.md#cooperative-stop)列實作接點及冷快取等覆蓋限制。局部檢查不證明端到端時延；啟動準備等待沒有 Stop 查詢，冷 raw 的區段也可能超過目標。
+[FTF Cooperative Stop](../../lib/zcu_tools/simulators/ftf/environment/README.md#cooperative-stop)列實作接點及冷快取等覆蓋限制。局部檢查不證明端到端時延，冷 raw 的區段可能超過目標。
 
 **依據。** 使用者 2026-11-21 裁定設計目標，見[為何不用強制上限](../discussions/2026-11-21-ftf-stop-checkpoints.md)。具體檢查點與覆蓋清單由 designer 代裁，使用者未覆核。
 

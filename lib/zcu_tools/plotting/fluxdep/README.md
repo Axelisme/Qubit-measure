@@ -20,7 +20,7 @@ raw = {
     "signals": np.array([[1 + 0j, 2 + 0j], [3 + 0j, 4 + 0j]]),
 }
 empty = np.empty(0)
-points = {"dev_values": empty, "fluxs": empty, "freqs": empty}
+points = {"dev_values": empty, "freqs": empty}
 figure = make_spectrum_figure(raw, points, alignment=None, onetone=False)
 with TemporaryDirectory() as directory:
     figure.savefig(Path(directory) / "spectrum.png")
@@ -49,9 +49,9 @@ Builder 不接受 fit、不保存圖。GUI 將圖以名稱登記到自己的 `Pl
 | 要畫的資料 | 從 `zcu_tools.plotting.fluxdep` 下匯入 | 契約 |
 | --- | --- | --- |
 | 已接受的對齊 | [`pick.make_flux_pick_figure(inputs, state, *, onetone=False)`](pick.py) | 重用 `TwoLinePicker` 繪製，建立獨立 Agg Figure，不建立 widget，也不登記或接管 Figure。`onetone=True` 使用 OneTone 取點背景。數值驗證留給 analysis。 |
-| OneTone 峰值 | [`onetone.OneTonePickPlot`、`onetone.make_onetone_pick_figure`](onetone.py) | 在 device/GHz 與正規化振幅面板投影擷取的譜及已提交的峰值索引。Qt view 與獨立 Agg builder 共用版面和可重用 artists，不提交 threshold 或 selection。 |
+| OneTone 峰值 | [`onetone.OneTonePickPlot`、`onetone.make_onetone_pick_figure`](onetone.py) | 在 device/GHz 與正規化振幅面板畫譜與已選峰值，不畫半整數／整數參考線。Qt view 與獨立 Agg builder 共用版面及 artists，不提交 threshold 或 selection。 |
 | TwoTone 取點 | [`twotone.TwoTonePickPlot`、`twotone.make_twotone_pick_figure`](twotone.py) | Qt、Notebook 與獨立 builder 共用 renderer，用 `TwoTonePickView` 畫原生 device/GHz 座標的目前點與選區。Builder 計算 projection 並建立獨立 Agg Figure。 |
-| 跨譜篩選 | [`cross_selection.CrossSelectionPlot`、`cross_selection.make_cross_selection_figure`](cross_selection.py) | 用共用 renderer 畫校準後的 flux/GHz cloud。保留／剔除點、可選的索引差量和筆刷帶採擷取時的 joint bounds。Builder 回獨立 Agg Figure。 |
+| 跨譜篩選 | [`cross_selection.CrossSelectionPlot`、`cross_selection.make_cross_selection_figure`](cross_selection.py) | 用共用 renderer 畫校準後的 flux/GHz cloud。保留／剔除點和索引差量來自目前選區的投影，筆刷帶採目前各譜共用的座標範圍。Builder 回獨立 Agg Figure。 |
 | 已發布的原始譜 | [`spectrum.make_spectrum_figure`](spectrum.py) | 在原生 device/GHz 座標畫譜，可加上已提交的半整數／整數線與取樣點。OneTone 畫 dip 深度，TwoTone 畫 `\|signals\|`。回獨立 Agg Figure，不開互動 session。 |
 
 `pick.configure_flux_pick_axes(figure)` 提供 Qt preview 和獨立輸出的共用座標格線，不改狀態或 canvas 歸屬。各 builder 的輸入、參數與例外細節見連結中的 docstring。
@@ -59,7 +59,7 @@ Builder 不接受 fit、不保存圖。GUI 將圖以名稱登記到自己的 `Pl
 OneTone preview、取點與頻譜圖的 dip 背景由 [`analysis.fluxdep.processing.onetone_background`](../../analysis/fluxdep/README.md#alignment-and-point-pickers) 計算。OneTone 與 TwoTone picker 共用本 package 私有的 sample-centered 背景 renderer。跨譜背景也依樣本中心排列。遞減或非均勻座標保留和 signal 的對應，不依賴 lab live 工具或獨立 liveplot backend。
 
 TwoTone 用 `show_cursor(point, width, mode)` 在游標下畫筆刷圓。Erase 是半透明的紅色實心圓，Select 是藍色空心環，`point=None` 隱藏游標。半徑按兩軸的完整取樣範圍換算。用 `show_state(view, display, mask=...)` 可依暫時的選區畫已偵測的點，不更動已提交的 view。J3 用 `show_page(state, display, background, points)` 畫目前頁的部分結果，不需傳入完整偵測。更新保留目前的座標視窗。預設顯示標題與圖例（Notebook 和獨立 Figure）；Qt 的 J3 傳入 `annotated=False` 省略這兩項。
-跨譜 renderer 照舊用 [`BrushBand`](brush.py) 畫最近一次 stroke，也畫拖曳中的筆刷帶；每次更新都重排版面並折行。BrushBand 用同一條 compound path 包含每個頂點的圓及相鄰頂點間的帶，再以 nonzero rule 填滿一次。圓取樣幾何與 [`analysis.fluxdep.stroke`](../../analysis/fluxdep/stroke.py) 一致，顯示的是會選取或擦除的區域。
+跨譜 renderer 用 [`BrushBand`](brush.py) 畫最近一次 stroke，也畫拖曳中的筆刷帶；每次更新都重排版面並折行。`CrossSelectionPlot.show_erased_area` 可用各譜的區域遮罩疊出擦除格點；格點中心沿當前的對齊轉為 flux。BrushBand 用同一條 compound path 包含每個頂點的圓及相鄰頂點間的帶，再以 nonzero rule 填滿一次。這個圖形用多邊形近似 [`analysis.fluxdep.stroke`](../../analysis/fluxdep/stroke.py) 以線段最近距離判斷的區域。
 
 ### TwoTone 顯示選項
 
@@ -73,4 +73,4 @@ TwoTone 用 `show_cursor(point, width, mode)` 在游標下畫筆刷圓。Erase �
 
 [`plotting.fluxdep.palette`](palette.py) 為 Qt picker、preview 與 Notebook 共用 Okabe–Ito 色盤，讓有紅綠色覺障礙的讀者也能分辨。跨譜篩選用橘色畫保留點、灰色畫剔除點、藍色空心圓畫新增點、紅紫色叉號畫移除點。跨譜筆刷帶用天藍色。TwoTone 的來源點用偵測面板的色彩，來源 1 為橙色，來源 2 為藍色。
 
-`transition_color(index)` 依編譯次序循環使用八色，使 J5 模型線與歸因點顏色一致。半整數與整數 flux 線在 picker、preview 及頻譜 PNG 分別用 [`analysis.fluxdep.line_picker`](../../analysis/fluxdep/line_picker.py) 的 `HALF_FLUX_COLOR`（紅）和 `INTEGER_FLUX_COLOR`（藍）。
+`transition_color(index)` 依編譯次序循環使用八色，使 J5 模型線與歸因點顏色一致。定線頁、對齊後的預覽及頻譜 PNG 分別用 [`analysis.fluxdep.line_picker`](../../analysis/fluxdep/line_picker.py) 的 `HALF_FLUX_COLOR`（紅）和 `INTEGER_FLUX_COLOR`（藍）。

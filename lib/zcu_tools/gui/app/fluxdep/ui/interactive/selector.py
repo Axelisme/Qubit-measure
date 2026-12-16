@@ -3,20 +3,23 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import replace
 
 import numpy as np
 from matplotlib.backend_bases import MouseButton, MouseEvent
+from numpy.typing import NDArray
 from qtpy import QtCore, QtWidgets
 
 from zcu_tools.analysis.fluxdep.cross_selection import (
+    CrossSelectionInputs,
     CrossSelectionResult,
     CrossSelectionState,
     CrossSelectionView,
     analyze_cross_selection,
     project_cross_selection,
+    set_cross_selection_distance,
 )
 from zcu_tools.analysis.fluxdep.stroke import (
     BrushMode,
@@ -31,7 +34,10 @@ from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 from zcu_tools.plotting.fluxdep.cross_selection import CrossSelectionPlot
 
-from .base import InteractiveMplWidget
+from ._spectrum_keys import SpectrumKeys
+from ._spectrum_toolbar import SpectrumToolActions, SpectrumToolbar
+from ._spectrum_view import NavigationTool, SpectrumView, control_held
+from .base import InteractiveMplWidget, picker_object_name
 
 logger = logging.getLogger(__name__)
 
@@ -48,9 +54,7 @@ CrossSelectionPreviewSubmitter = Callable[
 class SelectorWidget(InteractiveMplWidget):
     """View of one context, never a second committed selection/filter mask.
 
-    Controls use shared Actions and Session.undo; Apply calls the app owner
-    and keeps input open. Finish (``fluxdep.picker.finish``) only emits
-    ``finished``; the host publishes and closes the context through the owner.
+    Controls commit through shared Actions and Session.undo; the owner publishes.
     Canvas press captures width/mode; release commits one complete stroke,
     including an outside-axes release. Move is pointer-only preview.
     """
@@ -59,13 +63,12 @@ class SelectorWidget(InteractiveMplWidget):
         self,
         context: CrossSelectionContext,
         *,
-        on_apply: Callable[[], CrossSelectionResult],
+        show_changes: bool = True,
         submit_preview: CrossSelectionPreviewSubmitter | None = None,
     ) -> None:
-        """Attach open context with Apply callback and 80ms-debounced projection.
+        """Attach an open context and show changes if requested.
 
-        on_apply publishes via owner and retains input/Undo; failures appear in
-        Status and remain editable. None submit_preview creates an owned runner.
+        None submit_preview creates an owned runner for debounced projections.
         Injected submitter delivers on owner loop; caller owns external cleanup.
         Success/error must match current numerical snapshot/generation, attached
         widget and open input. Tool-only changes reproject without downsampling.
@@ -73,9 +76,12 @@ class SelectorWidget(InteractiveMplWidget):
         ownership and does not cancel its session. Construct/use on the Qt owner.
         """
         context.session.ensure_input_open()
-        super().__init__(controls_side="left")
+        window = QtWidgets.QMainWindow()
+        super().__init__(controls_side="left", tool_window=window)
+        self.canvas.setObjectName(picker_object_name("spectrum"))
+        self.setFocusProxy(self.canvas)
+        self._navigation_tool: NavigationTool | None = None
         self._context = context
-        self._on_apply = on_apply
         self._detached = False
         self._generation = 0
         self._view: CrossSelectionView | None = None
@@ -83,8 +89,8 @@ class SelectorWidget(InteractiveMplWidget):
         self._previous: CrossSelectionState | None = None
         self._vertices: list[BrushPoint] = []
         self._gesture_width = 0.0
-        self._gesture_mode: BrushMode = "select"
-        self._plot = CrossSelectionPlot(self.figure, context.plugin.inputs)
+        self._gesture_mode: BrushMode = self._observed.mode
+        self._build_plot(context.read_inputs())
         self._runner = BackgroundRunner(self) if submit_preview is None else None
         self._submit_preview = (
             submit_preview if submit_preview is not None else self._submit_owned
@@ -92,58 +98,83 @@ class SelectorWidget(InteractiveMplWidget):
         self._timer = QtCore.QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(80)
-        self._timer.timeout.connect(self._start_preview)
-        self._width = self._slider("Brush width", "brush_width")
-        self._distance = self._slider("Min distance", "min_distance")
-        self._mode = QtWidgets.QComboBox()
-        self._mode.addItems(["Select", "Erase"])
-        self.add_labelled("Operation", "operation", self._mode)
-        self._width.valueChanged.connect(
-            lambda value: self._execute(
-                lambda: context.plugin.set_tool.execute(
-                    context.session, BrushTool(width=value / 1000)
-                )
-            )
+        # ADR-0067: Disconnect the timer, controls and subscription before removal.
+        self._scope.add_cleanup(self._timer.stop)
+        self._scope.connect(self._timer.timeout, self._start_preview)
+        keys = SpectrumKeys(self._scope, self, self.canvas)
+        self._toolbar = SpectrumToolbar(
+            self._scope,
+            keys,
+            SpectrumToolActions(
+                execute=self._execute,
+                set_mode=self._set_mode,
+                choose_navigation=self._choose_navigation,
+                reset_view=lambda: self._spectrum_view.reset(),
+                undo=self._undo_edit,
+                erase_all=lambda: context.plugin.erase_all.execute(
+                    context.session, None
+                ),
+                restore_all=lambda: context.plugin.restore_all.execute(
+                    context.session, None
+                ),
+                change_width=self._change_width,
+                width_text=lambda width: f"{width:.4g}",
+            ),
         )
-        self._distance.valueChanged.connect(
-            lambda value: self._execute(
+        window.addToolBar(self._toolbar)
+        connection = self.canvas.mpl_connect(
+            "scroll_event", self._scope.callback(self._scroll)
+        )
+        self._scope.add_cleanup(lambda: self.canvas.mpl_disconnect(connection))
+        self._distance = self._slider("Min distance", "min_distance")
+        self.bind_commit_slider(
+            self._distance,
+            preview=self._preview_distance,
+            commit=lambda value: self._execute(
                 lambda: context.plugin.set_min_distance.execute(
                     context.session, value / 1000
                 )
-            )
+            ),
         )
-        self._mode.currentTextChanged.connect(
-            lambda text: self._execute(
-                lambda: context.plugin.set_tool.execute(
-                    context.session,
-                    BrushTool(mode="select" if text == "Select" else "erase"),
-                )
-            )
-        )
-        self._button(
-            "Perform on all",
-            lambda: context.plugin.perform_on_all.execute(context.session, None),
-        )
-        self._button(
-            "Clear", lambda: context.plugin.clear.execute(context.session, None)
-        )
-        self._undo = self._button("Undo", context.session.undo)
-        self._button("Apply", self._apply_selection)
         self._show_changes = QtWidgets.QCheckBox("Show changes")
         self._show_changes.setAccessibleName("Show changes")
-        self._show_changes.setChecked(True)
-        self._show_changes.toggled.connect(self._render)
+        self._show_changes.setChecked(show_changes)
+        self._scope.connect(self._show_changes.toggled, self._render)
         self.controls_layout.addWidget(self._show_changes)
+        self._build_status(window)
+        self._scope.add_cleanup(
+            context.session.subscribe(self._scope.callback(self._show_committed))
+        )
+        self._reproject_controls()
+        self._schedule_preview()
+
+    def _build_status(self, window: QtWidgets.QMainWindow) -> None:
         self._status = QtWidgets.QLabel()
         make_label_selectable(self._status)
         self._status.setAccessibleName("Status")
-        self._status.setWordWrap(True)
-        self.controls_layout.addWidget(self._status)
-        self.controls_layout.addStretch()
-        self.add_finish_button()
-        self._unsubscribe = context.session.subscribe(self._show_committed)
-        self._reproject_controls()
-        self._schedule_preview()
+        self._status.setObjectName(picker_object_name("status"))
+        bar = QtWidgets.QStatusBar(window)
+        bar.setSizeGripEnabled(False)
+        bar.addWidget(self._status, 1)
+        self._show_erased = QtWidgets.QCheckBox("Erased area")
+        self._show_erased.setObjectName(picker_object_name("show_erased"))
+        self._scope.connect(self._show_erased.toggled, self._render_erased_area)
+        bar.addPermanentWidget(self._show_erased)
+        window.setStatusBar(bar)
+
+    @property
+    def show_changes(self) -> bool:
+        """Whether differences from the previous selection are displayed."""
+        return self._show_changes.isChecked()
+
+    @property
+    def show_erased_area(self) -> bool:
+        """Whether erased grid cells are tinted in this editor."""
+        return self._show_erased.isChecked()
+
+    def set_show_erased_area(self, *, visible: bool) -> None:
+        """Restore the display setting without committing an edit or changing Undo."""
+        self._show_erased.setChecked(visible)
 
     def preview_view(self) -> CrossSelectionView | None:
         """Read detached latest successful view, or None pending/failed/detached.
@@ -161,15 +192,29 @@ class SelectorWidget(InteractiveMplWidget):
         if not self._input_open():
             raise FailedPreconditionError("cross-selection view is detached or closed")
         return analyze_cross_selection(
-            self._context.plugin.inputs, self._context.session.snapshot()
+            self._context.read_inputs(), self._context.session.snapshot()
         )
 
+    def refresh_sources(self) -> None:
+        """Request a new view after the app changes points, alignment or spectra.
+
+        Invalidate outstanding projections, retaining session regions and tools.
+        Must run on the Qt owner; detached and closed views are ignored.
+        """
+        if self._input_open():
+            self._previous = None
+            self._vertices.clear()
+            self._render_pointer()
+            self._schedule_preview()
+
     def on_press(self, event: MouseEvent) -> None:
-        """Begin a left-button gesture in plot axes, capturing committed tool."""
-        if not self._input_open() or event.button != MouseButton.LEFT:
+        """Begin navigation or capture the committed brush for a left-button stroke."""
+        if not self._input_open() or self._vertices:
+            return
+        if self._spectrum_view.start_drag(event, self._navigation_tool):
             return
         point = self._point(event)
-        if point is None:
+        if point is None or event.button != MouseButton.LEFT:
             return
         state = self._context.session.snapshot()
         self._gesture_width, self._gesture_mode = state.width, state.mode
@@ -177,8 +222,10 @@ class SelectorWidget(InteractiveMplWidget):
         self._render_pointer()
 
     def on_move(self, event: MouseEvent) -> None:
-        """Append valid flux/GHz vertices to pointer preview, without commit."""
-        if not self._input_open() or not self._vertices:
+        """Move the view or append valid flux/GHz vertices without commit."""
+        if not self._input_open():
+            return
+        if self._spectrum_view.move_drag(event) or not self._vertices:
             return
         point = self._point(event)
         if point is not None and point != self._vertices[-1]:
@@ -186,11 +233,13 @@ class SelectorWidget(InteractiveMplWidget):
             self._render_pointer()
 
     def on_release(self, event: MouseEvent) -> None:
-        """Submit one stroke, using collected vertices even outside axes.
+        """Finish navigation or submit a complete stroke, even outside axes.
 
         Failed stroke makes no partial commit; restore controls and show error.
         """
-        if not self._input_open() or not self._vertices:
+        if not self._input_open() or self._spectrum_view.finish_drag(event):
+            return
+        if event.button != MouseButton.LEFT or not self._vertices:
             return
         point = self._point(event)
         if point is not None and point != self._vertices[-1]:
@@ -204,45 +253,70 @@ class SelectorWidget(InteractiveMplWidget):
             lambda: self._context.plugin.stroke.execute(self._context.session, stroke)
         )
 
-    def quiesce(self) -> None:
-        """Disable this view, stop timer, join/flush owned runner on owner loop.
-
-        Invalidate deliveries first. External cleanup remains caller's. Does not
-        cancel the app-owned context. Safe to repeat; reattach with a new widget.
-        """
+    def stop_input(self) -> None:
+        """Stop edits, debounce and preview delivery without waiting or hiding."""
         self._detached = True
+        self._scope.close()
         self._generation += 1
-        self._timer.stop()
         self._view = None
-        self._vertices.clear()
-        self._render_pointer()
-        if self._runner is not None:
-            self._runner.quiesce()
+        self._discard_stroke()
+        self._spectrum_view.cancel_drag()
         for control in self.findChildren(QtWidgets.QWidget):
             control.setEnabled(False)
+
+    def quiesce(self) -> None:
+        """Stop input and drain only the owned runner, not a borrowed executor."""
+        self.stop_input()
+        if self._runner is not None:
+            self._runner.quiesce()
 
     def teardown(self) -> None:
         """Permanently detach/unsubscribe and quiesce without cancelling context.
 
-        Late success/error cannot update this view or Apply; safe to repeat.
+        Late success/error cannot update this view; safe to repeat.
         """
-        self._unsubscribe()
         self.quiesce()
 
     def _slider(self, name: str, action: str) -> QtWidgets.QSlider:
         slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        slider.setRange(0, 100)
+        # The full normalized cloud diagonal is shorter than either control's maximum.
+        slider.setRange(0, 2000)
         self.add_labelled(name, action, slider)
         return slider
 
-    def _button(
-        self, name: str, operation: Callable[[], object]
-    ) -> QtWidgets.QPushButton:
-        button = QtWidgets.QPushButton(name)
-        button.setAccessibleName(name)
-        button.clicked.connect(lambda: self._execute(operation))
-        self.controls_layout.addWidget(button)
-        return button
+    def _choose_navigation(self, tool: NavigationTool) -> None:
+        self._navigation_tool = tool
+        self._discard_stroke()
+
+    def _set_mode(self, mode: BrushMode) -> None:
+        self._navigation_tool = None
+        self._spectrum_view.cancel_drag()
+        context = self._context
+        context.plugin.set_tool.execute(context.session, BrushTool(mode=mode))
+
+    def _change_width(self, width: float) -> None:
+        context = self._context
+        self._execute(
+            lambda: context.plugin.set_tool.execute(
+                context.session, BrushTool(width=width)
+            )
+        )
+
+    def _undo_edit(self) -> None:
+        self._discard_stroke()
+        self._context.session.undo()
+
+    def _discard_stroke(self) -> None:
+        self._vertices.clear()
+        self._render_pointer()
+
+    def _scroll(self, event: MouseEvent) -> None:
+        if not self._input_open() or self._point(event) is None:
+            return
+        if control_held(event):
+            self._toolbar.step_width(int(event.step))
+        elif not self._vertices:
+            self._spectrum_view.zoom_at_pointer(event)
 
     def _input_open(self) -> bool:
         if self._detached:
@@ -255,6 +329,11 @@ class SelectorWidget(InteractiveMplWidget):
             self._view = None
             self._vertices.clear()
             self._render_pointer()
+            with QtCore.QSignalBlocker(self._distance):
+                visible = min(
+                    self._observed.min_distance, self._distance.maximum() / 1000
+                )
+                self._distance.setValue(round(visible * 1000))
             for control in self.findChildren(QtWidgets.QWidget):
                 control.setEnabled(False)
             return False
@@ -274,25 +353,18 @@ class SelectorWidget(InteractiveMplWidget):
             self._reproject_controls()
             self._status.setText(str(exc))
 
-    def _apply_selection(self) -> None:
-        result = self._on_apply()
-        self._status.setText(
-            f"Applied {np.count_nonzero(result.selected)}/{result.selected.size}; input remains open"
-        )
-
-    def _reproject_controls(self) -> None:
+    def _reproject_controls(self, *, keep_distance_preview: bool = False) -> None:
         state = self._context.session.snapshot()
-        for slider, value in (
-            (self._width, state.width),
-            (self._distance, state.min_distance),
-        ):
-            blocked = slider.blockSignals(True)
-            slider.setValue(round(value * 1000))
-            slider.blockSignals(blocked)
-        blocked = self._mode.blockSignals(True)
-        self._mode.setCurrentText("Select" if state.mode == "select" else "Erase")
-        self._mode.blockSignals(blocked)
-        self._undo.setEnabled(self._context.session.can_undo())
+        if not (keep_distance_preview and self._distance.isSliderDown()):
+            with QtCore.QSignalBlocker(self._distance):
+                visible = min(state.min_distance, self._distance.maximum() / 1000)
+                self._distance.setValue(round(visible * 1000))
+        self._toolbar.project(
+            state.mode,
+            state.width,
+            navigating=self._navigation_tool is not None,
+            can_undo=self._context.session.can_undo(),
+        )
 
     def _show_committed(self) -> None:
         if not self._input_open():
@@ -304,12 +376,23 @@ class SelectorWidget(InteractiveMplWidget):
             forward = self._context.session.can_undo()
             self._previous = None if forward else self._observed
         self._observed = state
-        self._reproject_controls()
+        self._reproject_controls(keep_distance_preview=not changed)
         if changed:
             self._schedule_preview()
         elif self._view is not None:
-            self._view = replace(self._view, state=deepcopy(state))
+            self._update_preview_tool(self._view, state)
             self._render()
+
+    def _update_preview_tool(
+        self, view: CrossSelectionView, state: CrossSelectionState
+    ) -> None:
+        self._view = replace(
+            view, state=replace(view.state, width=state.width, mode=state.mode)
+        )
+
+    def _preview_distance(self, _value: int) -> None:
+        if self._input_open():
+            self._schedule_preview()
 
     def _schedule_preview(self) -> None:
         self._generation += 1
@@ -333,7 +416,8 @@ class SelectorWidget(InteractiveMplWidget):
         generation = self._generation
         state = self._context.session.snapshot()
         previous = deepcopy(self._previous)
-        inputs = self._context.plugin.inputs
+        position = self._distance.sliderPosition()
+        dragging = position != self._distance.value()
 
         def current() -> bool:
             return (
@@ -346,10 +430,12 @@ class SelectorWidget(InteractiveMplWidget):
             if not current():
                 return
             # Tool-only updates do not rerun downsampling; display their latest fields.
-            self._view = replace(deepcopy(view), state=self._context.session.snapshot())
+            self._update_preview_tool(deepcopy(view), self._context.session.snapshot())
             self._render()
+            self._render_erased_area()
+            kept = view.result.point_mask
             self._status.setText(
-                f"Selected {np.count_nonzero(view.result.selected)}/{view.result.selected.size}; "
+                f"Selected {np.count_nonzero(kept)}/{kept.size}; "
                 f"added {len(view.added_points)}, removed {len(view.removed_points)}"
             )
 
@@ -360,15 +446,48 @@ class SelectorWidget(InteractiveMplWidget):
             self._status.setText(str(exc))
 
         try:
+            inputs = self._context.read_inputs()
+            self._update_plot(inputs)
+
+            def compute() -> CrossSelectionView:
+                if dragging:
+                    proposed = set_cross_selection_distance(
+                        inputs, state, position / 1000
+                    )
+                    return project_cross_selection(inputs, proposed)
+                return project_cross_selection(inputs, state, previous=previous)
+
             self._submit_preview(
-                lambda: project_cross_selection(inputs, state, previous=previous),
-                done,
-                error,
+                compute, self._scope.callback(done), self._scope.callback(error)
             )
         except Exception as exc:
-            # Submission failure is presentation-only; Apply still computes synchronously.
+            # Submission failure is presentation-only; selection is already committed.
             logger.exception("Cross-selection preview submission failed")
             error(exc)
+
+    def _update_plot(self, inputs: CrossSelectionInputs) -> None:
+        bounds = (inputs.flux_bound, inputs.freq_bound)
+        same_backgrounds = len(self._backgrounds) == len(inputs.backgrounds) and all(
+            old is new
+            for old, new in zip(self._backgrounds, inputs.backgrounds, strict=True)
+        )
+        if self._bounds == bounds and same_backgrounds:
+            return
+        axes = self.figure.axes[0]
+        xlim, ylim = axes.get_xlim(), axes.get_ylim()
+        preserve_limits = self._bounds == bounds
+        self.figure.clear()
+        self._build_plot(inputs)
+        if preserve_limits:
+            axes = self.figure.axes[0]
+            axes.set_xlim(xlim)
+            axes.set_ylim(ylim)
+
+    def _build_plot(self, inputs: CrossSelectionInputs) -> None:
+        self._backgrounds = inputs.backgrounds
+        self._bounds = (inputs.flux_bound, inputs.freq_bound)
+        self._plot = CrossSelectionPlot(self.figure, inputs)
+        self._spectrum_view = SpectrumView(self.figure)
 
     def _render(self) -> None:
         if self._input_open() and self._view is not None:
@@ -376,6 +495,12 @@ class SelectorWidget(InteractiveMplWidget):
                 self._view, show_changes=self._show_changes.isChecked()
             )
             self.redraw()
+
+    def _render_erased_area(self) -> None:
+        self._plot.show_erased_area(
+            self._observed.regions, visible=self.show_erased_area
+        )
+        self.redraw()
 
     def _point(self, event: MouseEvent) -> BrushPoint | None:
         if (
@@ -395,7 +520,7 @@ class SelectorWidget(InteractiveMplWidget):
 
 def _same_analysis(first: CrossSelectionState, second: CrossSelectionState) -> bool:
     if not (
-        np.array_equal(first.selected, second.selected)
+        _same_regions(first.regions, second.regions)
         and first.min_distance == second.min_distance
     ):
         return False
@@ -403,8 +528,16 @@ def _same_analysis(first: CrossSelectionState, second: CrossSelectionState) -> b
     if a is None or b is None:
         return a is b
     return (
-        np.array_equal(a.selected, b.selected)
+        _same_regions(a.regions, b.regions)
         and a.min_distance == b.min_distance
         and a.vertices == b.vertices
         and a.width == b.width
+    )
+
+
+def _same_regions(
+    first: Mapping[str, NDArray[np.bool_]], second: Mapping[str, NDArray[np.bool_]]
+) -> bool:
+    return first.keys() == second.keys() and all(
+        np.array_equal(mask, second[name]) for name, mask in first.items()
     )

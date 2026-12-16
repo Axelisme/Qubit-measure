@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-2026-10-12，使用者選擇按六個判斷點重設 fluxdep MCP。MCP 組裝 GUI 的 RPC；每個判斷點回一張證據圖，程式能自行判斷的操作不回圖；操作按譜定址，GUI 跟隨 agent 的操作對象，人也能接手。這套逐譜開啟互動、跟隨顯示和回圖的舊設計已退役。接替的是 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)的檔案分析邊界。這項接替撤的是遠端入口；現行本機行為分見 [Fluxdep GUI 的逐譜草稿](../../lib/zcu_tools/gui/app/fluxdep/README.md#譜集合與分析步驟)、[採點 checkpoint](../../lib/zcu_tools/gui/app/fluxdep/README.md#採點-checkpoint)與[本機如何區分標過期、仍可檢視和清除 fit](../../lib/zcu_tools/gui/app/fluxdep/README.md#搜尋版本與繪圖)。
+2026-10-12，使用者選擇按六個判斷點重設 fluxdep MCP。MCP 組裝 GUI 的 RPC；每個判斷點回一張證據圖，程式能自行判斷的操作不回圖；操作按譜定址，GUI 跟隨 agent 的操作對象，人也能接手。這套逐譜開啟互動、跟隨顯示和回圖的舊設計已退役。接替的是 [ADR-0075〈L3 跨實驗整合分析〉](../adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)的檔案分析邊界。這項接替撤的是遠端入口；現行本機行為分見 [Fluxdep GUI 的逐譜草稿](../../lib/zcu_tools/gui/app/fluxdep/README.md#譜集合與分析步驟)、[分析工作檔的存取](../../lib/zcu_tools/gui/app/fluxdep/README.md#分析工作檔)與[本機如何區分標過期、仍可檢視和清除 fit](../../lib/zcu_tools/gui/app/fluxdep/README.md#搜尋版本與繪圖)。
 
 ## 問題與當時的量測
 

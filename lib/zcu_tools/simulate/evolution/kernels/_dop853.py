@@ -13,8 +13,10 @@ from collections.abc import Callable
 from typing import NamedTuple, TypeVar
 
 import numpy as np
-from numba import njit
+from numba import njit, types
 from numpy.typing import NDArray
+
+from ...compilation import warmup_njit
 
 Context = TypeVar("Context")
 
@@ -231,6 +233,12 @@ class Tolerances(NamedTuple):
     norm_size: int
 
 
+TOLERANCES_TYPE = types.NamedTuple(
+    (types.float64, types.float64, types.float64, types.float64, types.int64),
+    Tolerances,
+)
+
+
 def tolerances(budget: float) -> Tolerances:
     """Return budget-scaled local controls with no fixed time ceiling.
 
@@ -263,7 +271,7 @@ class Workspace(NamedTuple):
     candidate: NDArray[np.complex128]
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(complex128[::1],)", nogil=True)
 def make_workspace(state: NDArray[np.complex128]) -> Workspace:
     """Allocate uninitialized buffers matching a flat complex128 state."""
     return Workspace(
@@ -274,6 +282,7 @@ def make_workspace(state: NDArray[np.complex128]) -> Workspace:
     )
 
 
+# Keep native njit: the specialization depends on the compiled RHS callable.
 @njit(nogil=True, cache=True, inline="always")
 def _trial_into(rhs, context, state, time_step, buffers, tableau):
     """Overwrite trial buffers, retaining the tableau's accumulation order."""
@@ -297,6 +306,7 @@ def _trial_into(rhs, context, state, time_step, buffers, tableau):
                 candidate[index] += weight * stages[stage, index]
 
 
+# Keep native njit: the specialization depends on the compiled RHS callable.
 @njit(nogil=True, cache=True, inline="always")
 def _trial(rhs, context, state, time, step):
     # Dense integration retains its allocating trial and extension ownership.
@@ -314,7 +324,10 @@ def _trial(rhs, context, state, time, step):
     return candidate, stages
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[:, ::1], complex128[::1], complex128[::1], float64, TOLERANCES_TYPE)",
+    nogil=True,
+)
 def _error_norm(stages, state, candidate, step, controls):
     norm_size = controls.norm_size
     if norm_size == 0:
@@ -341,7 +354,10 @@ def _error_norm(stages, state, candidate, step, controls):
     )
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[:, ::1], complex128[::1], complex128[::1], float64, TOLERANCES_TYPE)",
+    nogil=True,
+)
 def _dp54_error_norm(stages, state, candidate, step, controls):
     norm_size = controls.norm_size or state.size
     squared_error = 0.0
@@ -368,6 +384,7 @@ class IntervalStep(NamedTuple):
     use_dp54: bool
 
 
+# Keep native njit: the specialization depends on the compiled RHS callable.
 @njit(nogil=True, cache=True, inline="always")
 def integrate(
     rhs: Callable[[float, NDArray[np.complex128], Context], NDArray[np.complex128]],
@@ -399,6 +416,7 @@ def integrate(
     )
 
 
+# Keep native njit: the specialization depends on the compiled RHS callable.
 @njit(nogil=True, cache=True, inline="always")
 def integrate_workspace(
     rhs: Callable[[float, NDArray[np.complex128], Context], NDArray[np.complex128]],
@@ -467,7 +485,7 @@ def integrate_workspace(
     return state
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(complex128[::1],)", nogil=True)
 def _finite(state):
     finite = True
     for value in state:
@@ -615,6 +633,7 @@ _D = np.array(
 )
 
 
+# Keep native njit: the specialization depends on the compiled RHS callable.
 @njit(nogil=True, cache=True, inline="always")
 def _dense_step(rhs, context, state, trial, time, step):
     """Build an accepted step polynomial with fused, nonzero weighted sums."""
@@ -648,6 +667,7 @@ def _dense_step(rhs, context, state, trial, time, step):
     return dense
 
 
+# Keep native njit: the specialization depends on the compiled RHS callable.
 @njit(nogil=True, cache=True, inline="always")
 def integrate_dense(
     rhs: Callable[[float, NDArray[np.complex128], Context], NDArray[np.complex128]],

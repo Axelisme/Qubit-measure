@@ -3,6 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from zcu_tools.notebook.analysis.fluxdep.interactive.find_line import InteractiveLines
 
 
@@ -15,13 +16,21 @@ def _spectrum() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return signals, devs, freqs
 
 
-def test_interactive_lines_accepts_equal_initial_lines() -> None:
+def test_interactive_lines_accepts_equal_seed_but_only_distinct_result() -> None:
     signals, devs, freqs = _spectrum()
-
     picker = InteractiveLines(signals, devs, freqs, flux_half=0.0, flux_int=0.0)
-
-    assert picker.get_positions(finish=False) == (0.0, 0.0)
-    picker.finish_interactive()
+    try:
+        assert picker.get_positions(finish=False) == (0.0, 0.0)
+        with pytest.raises(ValueError, match="separated"):
+            picker.get_positions()
+        assert not picker.is_finished
+        picker.flux_int = 0.0625
+        assert picker.get_positions() == (0.0, 0.0625)
+        assert picker.is_finished
+    finally:
+        if not picker.is_finished:
+            picker.flux_int = 0.0625
+            picker.finish_interactive()
 
 
 def test_interactive_lines_forwards_selection_and_drag() -> None:

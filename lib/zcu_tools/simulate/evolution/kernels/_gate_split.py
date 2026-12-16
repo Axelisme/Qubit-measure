@@ -1,12 +1,26 @@
 """Density probes for phase-covariant gate Strang playback."""
 
 import numpy as np
-from numba import njit
+from numba import types
 
-from ._secular import LabBathStep, split_lab_bath_step
+from ...compilation import warmup_njit
+from ._secular import (
+    COHERENCE_BLOCKS_TYPE,
+    LAB_BATH_STEP_TYPE,
+    LabBathStep,
+    split_lab_bath_step,
+)
+
+_RO_INT_VECTOR = types.Array(types.int64, 1, "C", readonly=True)
+_COHERENCE_BLOCKS = COHERENCE_BLOCKS_TYPE
+_LAB_BATH_STEP = LAB_BATH_STEP_TYPE
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit(
+    "(Array(complex128, 2, 'A'), complex128[:, :, ::1], "
+    "complex128[:, :, ::1], _LAB_BATH_STEP, _LAB_BATH_STEP)",
+    nogil=True,
+)
 def _probe_difference(probe, fine, coarse, fine_bath, coarse_bath):
     left = right = probe
     for i in range(len(coarse)):
@@ -19,7 +33,7 @@ def _probe_difference(probe, fine, coarse, fine_bath, coarse_bath):
     return difference
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit("(int64[::1], int64)", nogil=True)
 def _root(parents, index):
     while parents[index] != index:
         parents[index] = parents[parents[index]]
@@ -27,7 +41,7 @@ def _root(parents, index):
     return index
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit("(complex128[:, :, ::1], _COHERENCE_BLOCKS)", nogil=True)
 def _sectors(unitaries, blocks):
     size = unitaries.shape[1]
     hilbert = np.arange(size)
@@ -53,7 +67,7 @@ def _sectors(unitaries, blocks):
     return sectors, joined
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit("(complex128[:, :, ::1], _COHERENCE_BLOCKS)", nogil=True)
 def _coherence_probes(unitaries, blocks):
     sectors, joined = _sectors(unitaries, blocks)
     size = len(sectors)
@@ -76,7 +90,11 @@ def _coherence_probes(unitaries, blocks):
     return probes
 
 
-@njit(cache=True, nogil=True)
+@warmup_njit(
+    "(complex128[:, :, ::1], float64[:, ::1], _RO_INT_VECTOR, "
+    "_LAB_BATH_STEP, _LAB_BATH_STEP)",
+    nogil=True,
+)
 def split_difference(
     unitaries, angles, charges, coarse_step: LabBathStep, fine_step: LabBathStep
 ):

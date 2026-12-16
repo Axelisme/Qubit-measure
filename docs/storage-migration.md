@@ -102,7 +102,7 @@ V2 CSV 自帶 `dev_value/dev_unit`，不需 legacy CSV 宣告。假設單位只�
 - 每個 Labber 原檔都保存在 `Database/<new-entry>/Labber/<原相對路徑>`，bytes 不變。成功轉換者另有 `runs/<experiment>_<run_id>/data.h5`。
 - 缺少開始時間時，native 保存 `started_at=None`、`completion=unknown`、`finished_at=None`。缺可信 run_id 時，報告標「遷移賦值」，分配時間不代表量測時間。
 - Legacy CSV 有非法或缺證據的列時，合法列照常轉換，完整 CSV 另保存在新 entry 的 `samples.csv`。Pending 按來源列定位。
-- Processed spectrum 的正式檔與 residual companion 分開列出，未轉 datasets／attrs 在 `spectrums.legacy.hdf5` 可見。
+- Processed spectrum 的正式檔可用 GUI 或 Notebook 開啟，格式為 [spectrums v3](storage-format-history/fluxdep-spectrums-v3.md)。報告另列 `spectrums.legacy.hdf5`，用來查看未轉的 datasets／attrs。
 
 Pending 的重點是缺哪項證據，以及原文保在哪裡。未知但已完整保全的欄位不另列永久 pending。支援項目缺必要證據時仍列 pending，保全原文不能冒充轉換成功。
 

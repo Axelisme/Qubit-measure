@@ -24,8 +24,8 @@ def startup(ctx: StartupContext) -> None:
     and seed point aliases once; existing entries reopen unchanged. Physical
     values come only from adjacent integer_fluxonium.yaml. If it is missing,
     raise FileNotFoundError with a template copy command before creating an entry.
-    No hardware, acquire or numeric warmup runs during startup. The mock SoC runs
-    complete-timeline evolution and single-cavity acquisition on demand, with
+    Start shared compilation in the background, without acquiring or using hardware.
+    The mock SoC runs complete-timeline evolution and single-cavity acquisition with
     one fewer worker than host CPUs, at least one.
 
     The installed SoC and each registered driver become GUI-owned (ADR-0064).
@@ -67,6 +67,7 @@ def startup(ctx: StartupContext) -> None:
         soccfg=soccfg,
         readout_preset="integer_fluxonium",
     )
+    environment.start_warmup()
     install_simulation_soc(
         ctx.calls.call,
         lambda: ctx.soc.install(

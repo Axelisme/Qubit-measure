@@ -16,30 +16,18 @@ basis:
 
 ## 結論
 
-2026-11-23，使用者選同批 shot SEM。MIST single trace 改用同批的 `[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]` 計算平均 IQ，並把六矩另存為可選的 Native `iq_moments`。Labber 保留原單一 log。Live 與 Analyze 用同一公式，舊檔只有平均 IQ 時保留距離，不畫棒。
+2026-11-23，使用者裁定 MIST single trace 的距離要畫同批 shot SEM，便於在 Live 判斷是否早停。改用 summed acquisition，以同一組六矩算平均 IQ 和它的抽樣不確定度，Live 與 Analyze 用同一估計。這取代[前次不畫棒、不改取數與存檔](2026-11-23-mist-single-trace-observable.md)的部分；平均 IQ 位移與原參考不變。
 
-距離是 `d = |z − r|`，`z` 是該點平均 IQ，`r` 是參考。對非零距離，令 `u = (z − r)/d`，一階變異為 `σ_d² = uᵀ(Σ_z + Σ_r − 2Cov(z,r))u`。共變異是 shot 樣本共變異除以實收 shot 數。預設參考照原有掃描順序取開頭 5%，向下取整、至少一點。對參考集內的點，它和參考平均的共變異是該點共變異除以參考點數。明填 `g0` 時視為精確。恰零沒有徑向方向，取完整差值共變異最大特徵值的平方根。只有一個參考點時，該點與自己比較的差值恆為零。
+## 為什麼傳遞共變異
 
-## 問題
+畫的是點的平均 IQ 到複數參考的距離，不是把每發距離取平均，因此不能直接套逐發平均的 SEM。改成有號投影也會換掉觀測量。若用各輪均值估輪間 SEM，至少要有兩輪、還要存各輪均值，算的是另一種變動。只留中心則不能在採集中判斷當批抽樣誤差。
 
-[前一次裁決](2026-11-23-mist-single-trace-observable.md)保留位移大小及複數參考，但不畫棒。取模後的距離不是逐發距離的平均，不能直接套逐發平均的 SEM。使用者指出，即使只是一階近似，也能在 Live 幫助判斷是否早停。
+非零距離沿差向量方向傳遞點與參考的平均值共變異，還要扣除兩者的交叉項。預設參考由開頭一段掃描點共同算，參考集內的點與它不獨立；只有一個參考點時，它和自身的差恆為零。明填 `g0` 則視為精確。恰零沒有徑向方向，用完整差值共變異中變異最大的方向取 SEM。[MIST 讀圖指南](../../zcu_lab/v2/mist/power_dep/single_trace/guide.md#read-the-figures)列預設參考的範圍及零距離的讀法；[`_distance_sem`](../../zcu_lab/v2/mist/power_dep/single_trace/core.py)保留差值共變異的交叉項係數及參考集權重。[analysis〈逐點 shot SEM〉](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)查六矩與共變異的數值契約。
 
-## 選項與比較
+## 保存與限制
 
-- A。用同批 shot 矩傳遞平均 IQ 的不確定度。含點值、參考及兩者的相關。保存原矩後，重載可用同一個參考和公式重算。使用者採用。
-- B。以各輪的平均作樣本來估輪間 SEM。要保存每輪均值，而且至少兩輪才有棒。它衡量的是輪間變化，不是 A 的 shot SEM。
-
-遵循[一維反演量的誤差棒](2026-11-23-inverted-error-bars-and-figure-facts.md)對一階傳遞的取捨，以及同批實收 shot 的 SEM 慣例。這次只推翻[前次裁決](2026-11-23-mist-single-trace-observable.md)的不畫棒、不改取數與保存；觀測量和參考保留。
-
-## 未採用
-
-不畫棒無法把這份不確定度交給操作員。輪間 SEM 不等於這次要畫的 shot SEM。改成有號投影或逐發距離的平均會改變觀測量，也沒有採用。
-
-## 留下的問題
-
-近零時一階估計可能偏小，不能把棒當顯著性判準。跨輪合併的矩含投影雜訊，也吸收各輪平均值的變化，不能分開估計或扣除輪間漂移。
+此次只為 Native 增加選存的 `iq_moments`，不改 Labber 的單一 log 契約。只有平均 IQ 的舊檔仍畫距離、不補棒。跨輪合併的矩不能拆出輪間均值變動，見[第一層誤差棒的合併矩取捨](2026-11-23-errorbars-tier1-saved-stats.md#為什麼分批)。一階近似在近零處可能偏小，不能拿棒作顯著性判準。
 
 ## 依據
 
-- 2026-11-23，使用者：「0257應該能誤差傳遞吧？能推倒為什麼不畫？errorbar對於liveplot判斷早停是很重要的指標」。對 A／B 答「0257a」，同意改用 summed acquisition。
-- 當時依據為候選 `bcf894607`。[呈現規範](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)記共用規則，[MIST guide](../../zcu_lab/v2/mist/power_dep/single_trace/guide.md)記判讀限制。原始問答及離線驗收工件未入庫。
+以候選 `bcf894607` 為當時依據，原始問答和離線驗收未入庫。這次延伸[一維反演量的一階傳遞](2026-11-23-inverted-error-bars-and-figure-facts.md)；現行共用規則見 [ADR-0092〈能推導的誤差棒都畫〉](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)。

@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
-from zcu_tools.analysis.fluxdep.models import PointsData
+from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.fluxdep.state import (
@@ -23,14 +23,15 @@ from zcu_tools.gui.app.fluxdep.state import (
 from zcu_tools.gui.expected_error import (
     ExpectedError,
     ExpectedErrorCategory,
-    FailedPreconditionError,
     InvalidInputError,
 )
 
+from tests.gui.app.fluxdep._points import synthetic_pick_state
 
-def _empty_points() -> PointsData:
+
+def _empty_points() -> NativePoints:
     e = np.empty(0, dtype=np.float64)
-    return PointsData(dev_values=e.copy(), fluxs=e.copy(), freqs=e.copy())
+    return NativePoints(dev_values=e.copy(), freqs=e.copy())
 
 
 def _make_entry(name: str, spec_type: SpecType = "OneTone") -> SpectrumEntry:
@@ -95,30 +96,37 @@ def test_put_spectrum_new_bumps_per_key_and_set():
     assert "a" in st.spectrums
 
 
-def test_put_spectrum_replace_does_not_bump_set():
+def test_put_spectrum_rejects_duplicate_without_mutation():
     st = FluxDepState()
-    st.put_spectrum(_make_entry("a"))
-    st.put_spectrum(_make_entry("a"))  # replace existing
-    assert st.version.get(spectrum_version_key("a")) == 2  # per-key still moves
-    assert st.version.get(SPECTRUM_SET_VERSION_KEY) == 1  # set unchanged
+    original = _make_entry("a")
+    st.put_spectrum(original)
+    st.set_active("a")
+    versions = st.version.snapshot()
+
+    with pytest.raises(ValueError, match="already exists"):
+        st.put_spectrum(_make_entry("a", spec_type="TwoTone"))
+
+    assert list(st.spectrums) == ["a"]
+    assert st.get_spectrum("a") is original
+    assert st.active_spectrum == "a"
+    assert st.version.snapshot() == versions
 
 
-@pytest.mark.parametrize("name", ["a", "new"])
-def test_put_spectrum_rejects_filter_mask_without_mutation(name: str):
+def test_put_spectrum_rejects_a_prepopulated_region_without_mutation():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))
     st.set_active("a")
-    st.set_selection(np.empty(0, dtype=np.bool_), 0.2)
+    st.set_selection({}, 0.2)
     stored_entry = st.get_spectrum("a")
     before_versions = st.version.snapshot()
-    incoming = _make_entry(name)
-    incoming.filter_mask = np.empty(0, dtype=np.bool_)
-    incoming_mask = incoming.filter_mask
+    incoming = _make_entry("new")
+    incoming.region_mask = np.ones((3, 3), dtype=np.bool_)
+    incoming_mask = incoming.region_mask
 
-    with pytest.raises(ValueError, match="cannot carry a Filter mask"):
+    with pytest.raises(ValueError, match="cannot carry a region mask"):
         st.put_spectrum(incoming)
 
-    assert incoming.filter_mask is incoming_mask
+    assert incoming.region_mask is incoming_mask
     assert list(st.spectrums) == ["a"]
     assert st.get_spectrum("a") is stored_entry
     assert st.active_spectrum == "a"
@@ -141,7 +149,7 @@ def test_remove_spectrum_preserves_prefix_sibling(name: str):
     sibling = _make_entry(name + "bar")
     st.put_spectrum(_make_entry(name))
     st.put_spectrum(sibling)
-    st.put_spectrum(sibling)
+    sibling_version = st.version.get(spectrum_version_key(sibling.name))
     st.set_active(sibling.name)
 
     st.remove_spectrum(name)
@@ -149,7 +157,7 @@ def test_remove_spectrum_preserves_prefix_sibling(name: str):
     assert st.spectrums == {sibling.name: sibling}
     assert st.active_spectrum == sibling.name
     assert st.version.get(spectrum_version_key(name)) == 0
-    assert st.version.get(spectrum_version_key(sibling.name)) == 2
+    assert st.version.get(spectrum_version_key(sibling.name)) == sibling_version
     assert st.version.get(SPECTRUM_SET_VERSION_KEY) == 3
 
 
@@ -172,6 +180,77 @@ def test_same_name_recreation_never_reuses_a_spectrum_version():
     assert st.version.get(SPECTRUM_SET_VERSION_KEY) == 5
 
 
+def _publish_alignment(
+    state: FluxDepState,
+    name: str,
+    half: float,
+    integer: float,
+    source: str | None = None,
+) -> None:
+    period = 2 * (integer - half)
+    entry = state.get_spectrum(name)
+    axis = 0.5 + (entry.raw["dev_values"] - half) / period
+    state.set_alignment(name, AlignmentPublication(half, integer, period, source), axis)
+
+
+def test_alignment_updates_followers_retargets_and_detaches_on_removal():
+    state = FluxDepState()
+    for name in ("a", "b", "c"):
+        state.put_spectrum(_make_entry(name))
+    _publish_alignment(state, "a", 0.0, 0.5)
+    _publish_alignment(state, "b", 0.0, 0.5, "a")
+    _publish_alignment(state, "c", 1.0, 0.5)
+    version_b = spectrum_version_key("b")
+    before = state.version.get(version_b)
+
+    _publish_alignment(state, "a", 0.5, 1.0)
+
+    b = state.get_spectrum("b")
+    assert (b.flux_half, b.flux_int) == (0.5, 1.0)
+    np.testing.assert_allclose(b.raw["fluxs"], [0.0, 0.5, 1.0])
+    assert state.version.get(version_b) == before + 1
+
+    _publish_alignment(state, "a", 1.0, 0.5, "c")
+
+    b = state.get_spectrum("b")
+    assert (b.flux_half, b.flux_int, b.flux_period, b.alignment_source) == (
+        1.0,
+        0.5,
+        -1.0,
+        "c",
+    )
+    assert state.version.get(version_b) == before + 2
+    state.remove_spectrum("a")
+    assert state.get_spectrum("b").alignment_source == "c"
+
+    state.remove_spectrum("c")
+
+    b = state.get_spectrum("b")
+    assert (b.flux_half, b.flux_int, b.alignment_source) == (1.0, 0.5, None)
+    assert b.aligned
+    assert state.version.get(version_b) == before + 3
+
+
+@pytest.mark.parametrize("invalid", ["missing", "target", "unpublished", "follower"])
+def test_alignment_rejects_invalid_sources_without_mutation(invalid):
+    state = FluxDepState()
+    for name in ("target", "source", "unpublished", "follower"):
+        state.put_spectrum(_make_entry(name))
+    _publish_alignment(state, "target", 0.0, 0.5)
+    _publish_alignment(state, "source", 0.25, 0.75)
+    _publish_alignment(state, "follower", 0.25, 0.75, "source")
+    before = state.spectrums.copy()
+    versions = state.version.snapshot()
+
+    with pytest.raises(InvalidInputError, match=invalid):
+        _publish_alignment(state, "target", 0.25, 0.75, invalid)
+
+    assert state.spectrums == before
+    assert state.version.snapshot() == versions
+    assert state.alignment_source_candidates("target") == ["source"]
+    assert state.alignment_source_candidates(None) == ["target", "source"]
+
+
 def test_remove_active_spectrum_clears_active():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))
@@ -190,8 +269,6 @@ def test_unknown_named_commands_leave_state_unchanged():
         lambda: st.get_spectrum("nope"),
         lambda: st.remove_spectrum("nope"),
         lambda: st.set_active("nope"),
-        lambda: st.reset_alignment("nope"),
-        lambda: st.reset_points("nope"),
     ):
         with pytest.raises(InvalidInputError) as caught:
             command()
@@ -228,19 +305,6 @@ def test_get_spectrum_rejects_foreign_thread_without_mutation():
     assert st.version.snapshot() == before
 
 
-def test_reset_points_unaligned_is_correctable_without_mutation():
-    st = FluxDepState()
-    entry = _make_entry("a")
-    st.put_spectrum(entry)
-    before = st.version.snapshot()
-    with pytest.raises(FailedPreconditionError) as caught:
-        st.reset_points("a")
-    assert caught.value.category is ExpectedErrorCategory.FAILED_PRECONDITION
-    assert caught.value.reason_code == "spectrum_not_aligned"
-    assert st.spectrums["a"] is entry
-    assert st.version.snapshot() == before
-
-
 def test_set_alignment_marks_aligned_and_bumps():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))
@@ -250,7 +314,6 @@ def test_set_alignment_marks_aligned_and_bumps():
         "a",
         alignment=AlignmentPublication(flux_half=1.0, flux_int=2.0, flux_period=2.0),
         new_fluxs=new_fluxs,
-        new_point_fluxs=np.empty(0, dtype=np.float64),
     )
     entry = st.spectrums["a"]
     assert entry.aligned is True
@@ -262,12 +325,11 @@ def test_set_points_marks_selected_and_bumps():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))
     v0 = st.version.get(spectrum_version_key("a"))
-    pts = PointsData(
+    pts = NativePoints(
         dev_values=np.array([1.0]),
-        fluxs=np.array([0.5]),
         freqs=np.array([5.0]),
     )
-    st.set_points("a", pts)
+    st.set_points("a", pts, synthetic_pick_state(st, "a"))
     assert st.spectrums["a"].points_completed is True
     assert st.version.get(spectrum_version_key("a")) == v0 + 1
 
@@ -276,45 +338,36 @@ def test_set_points_empty_completes_stage_without_available_points():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))
     v0 = st.version.get(spectrum_version_key("a"))
-    empty = PointsData(
+    empty = NativePoints(
         dev_values=np.array([], dtype=np.float64),
-        fluxs=np.array([], dtype=np.float64),
         freqs=np.array([], dtype=np.float64),
     )
-    st.set_points("a", empty)
+    st.set_points("a", empty, synthetic_pick_state(st, "a"))
     assert st.spectrums["a"].points_completed is True
     assert st.spectrums["a"].point_count == 0
     assert st.version.get(spectrum_version_key("a")) == v0 + 1
 
 
-@pytest.mark.parametrize(
-    "invalid", [np.array([1.0]), np.array([[1.0, 2.0]]), np.array([np.nan, 2.0])]
-)
-def test_alignment_rejects_invalid_point_mapping_without_mutation(invalid):
-    st = FluxDepState()
-    st.put_spectrum(_make_entry("a"))
-    st.set_points(
+def test_republishing_points_and_alignment_leaves_the_published_region_unchanged():
+    state = _three_point_state()
+    assert state.get_spectrum("a").region_mask is None
+    area = np.ones((3, 3), dtype=np.bool_)
+    area[1, 2] = False
+    state.set_selection({"a": area}, 0.1)
+    selection_version = state.version.get(SELECTION_VERSION_KEY)
+
+    state.set_points(
         "a",
-        PointsData(
-            dev_values=np.array([0.0, 1.0]),
-            fluxs=np.array([0.5, 1.0]),
-            freqs=np.array([5.0, 5.1]),
-        ),
+        NativePoints(dev_values=np.array([0.51]), freqs=np.array([0.95])),
+        synthetic_pick_state(state, "a"),
     )
-    entry = st.spectrums["a"]
-    version = st.version.get(spectrum_version_key("a"))
-    raw_fluxs = entry.raw["fluxs"].copy()
-    with pytest.raises(ValueError, match="new_point_fluxs|finite"):
-        st.set_alignment(
-            "a",
-            AlignmentPublication(0.0, 1.0, 2.0),
-            np.array([0.5, 0.75, 1.0]),
-            invalid,
-        )
-    assert st.spectrums["a"] is entry
-    np.testing.assert_array_equal(entry.raw["fluxs"], raw_fluxs)
-    np.testing.assert_array_equal(entry.points["fluxs"], [0.5, 1.0])
-    assert st.version.get(spectrum_version_key("a")) == version
+    state.set_alignment(
+        "a", AlignmentPublication(0.5, 1.5, 2.0, None), np.array([0.25, 0.5, 0.75])
+    )
+
+    np.testing.assert_array_equal(state.get_spectrum("a").region_mask, area)
+    assert state.selection.min_distance == 0.1
+    assert state.version.get(SELECTION_VERSION_KEY) == selection_version
 
 
 def test_set_selection_bumps_selection():
@@ -322,13 +375,16 @@ def test_set_selection_bumps_selection():
     st.put_spectrum(_make_entry("a"))
     st.set_points(
         "a",
-        PointsData(
-            dev_values=np.arange(3.0), fluxs=np.arange(3.0), freqs=np.arange(3.0)
-        ),
+        NativePoints(dev_values=np.arange(3.0), freqs=np.arange(3.0)),
+        synthetic_pick_state(st, "a"),
     )
-    st.set_selection(np.array([True, False, True]))
+    region = np.eye(3, dtype=np.bool_)
+    st.set_selection({"a": region}, 0.0)
     assert st.version.get(SELECTION_VERSION_KEY) == 1
-    assert st.selection_mask() is not None
+    region[:] = False
+    np.testing.assert_array_equal(
+        st.get_spectrum("a").region_mask, np.eye(3, dtype=np.bool_)
+    )
 
 
 def _three_point_state() -> FluxDepState:
@@ -339,74 +395,28 @@ def _three_point_state() -> FluxDepState:
             name,
             AlignmentPublication(0.0, 1.0, 2.0, None),
             np.linspace(0.0, 1.0, 3),
-            np.empty(0),
         )
         three = np.arange(3.0)
-        st.set_points(name, PointsData(dev_values=three, fluxs=three, freqs=three))
+        st.set_points(
+            name,
+            NativePoints(dev_values=three, freqs=three),
+            synthetic_pick_state(st, name),
+        )
     return st
 
 
-def test_brush_mask_projects_the_published_brush_beside_the_kept_mask():
-    st = _three_point_state()
-    assert st.brush_mask() is None
-    kept = np.array([True, False, False, False, True, False])
-    brush = np.array([True, True, False, False, True, True])
-    st.set_selection(kept, 0.1, brush)
-    np.testing.assert_array_equal(st.selection_mask(), kept)
-    np.testing.assert_array_equal(st.brush_mask(), brush)
-    # Without a separate brush the kept mask is the brush.
-    st.set_selection(kept, 0.0)
-    np.testing.assert_array_equal(st.brush_mask(), kept)
-
-
 @pytest.mark.parametrize(
-    ("brush", "message"),
-    [
-        (np.ones(5, dtype=np.bool_), "brush mask must match"),
-        (np.array([False, True, True, True, True, True]), "kept point"),
-    ],
+    "invalid",
+    [np.ones(3, dtype=np.bool_), np.ones((3, 3), dtype=np.float64)],
 )
-def test_set_selection_rejects_a_brush_that_is_misshaped_or_misses_kept_points(
-    brush, message: str
-):
+def test_rejecting_one_invalid_grid_publishes_no_regions(invalid):
     st = _three_point_state()
     before = st.version.snapshot()
-    with pytest.raises(ValueError, match=message):
-        st.set_selection(np.array([True, False, False, False, True, False]), 0.1, brush)
-    assert st.brush_mask() is None
-    assert st.selection_mask() is None
+    with pytest.raises(ValueError, match="region mask"):
+        st.set_selection({"a": np.ones((3, 3), dtype=np.bool_), "b": invalid}, 0.1)
+    assert st.get_spectrum("a").region_mask is None
+    assert st.get_spectrum("b").region_mask is None
     assert st.version.snapshot() == before
-
-
-@pytest.mark.parametrize("change", ["replace", "remove", "set_points", "reset_points"])
-def test_paths_that_drop_a_filter_mask_drop_its_brush(change: str):
-    st = _three_point_state()
-    st.set_selection(
-        np.array([True, False, False, False, True, False]),
-        0.1,
-        np.array([True, True, False, False, True, True]),
-    )
-    if change == "replace":
-        st.put_spectrum(_make_entry("b"))
-    elif change == "remove":
-        st.remove_spectrum("b")
-    elif change == "set_points":
-        st.set_points(
-            "b",
-            PointsData(
-                dev_values=np.arange(2.0), fluxs=np.arange(2.0), freqs=np.arange(2.0)
-            ),
-        )
-    else:
-        st.reset_points("b")
-    entry_b = st.spectrums.get("b")
-    assert entry_b is None or (
-        entry_b.filter_mask is None and entry_b.brush_mask is None
-    )
-    brush = st.brush_mask()
-    assert brush is not None
-    np.testing.assert_array_equal(brush[:3], [True, True, False])
-    assert brush[3:].all()
 
 
 def test_set_project_bumps_project():
