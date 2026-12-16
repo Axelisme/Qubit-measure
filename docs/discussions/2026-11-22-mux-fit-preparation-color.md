@@ -21,7 +21,7 @@ basis:
 
 ## 為什麼圖例要同時寫準備與 probe
 
-Live 只知道存下來的列是 probe off 或 on，分別畫藍、紅。Analyze 才讀 **Initial State** 並將原始列對應到 g／e 準備。選 `excited` 時，probe off 算 e 準備，舊 Fit 卻沿用 Live 的藍，Diagnostic 與當時的 Post 都按 e 準備畫紅。顏色身分變了，IQ 座標和資料沒變。沿用 off／on 色雖好從 Live 追 Fit，同一組點在後面的分析圖卻會換色。
+Live 只知道存下來的列是 probe off 或 on，分別畫藍、紅。Analyze 才讀 **Initial State** 並將原始列對應到 g／e 準備。選 `excited` 時，probe off 算 e 準備，舊 Fit 卻沿用 Live 的藍，Diagnostic 與[當時分格、只用準備色的 Post](2026-11-22-ge-post-preparation-majority.md#後記2026-11-23)都按 e 準備畫紅。顏色身分變了，IQ 座標和資料沒變。沿用 off／on 色雖好從 Live 追 Fit，同一組點在後面的分析圖卻會換色。
 
 只標 g prep／e prep 可統一分析色義，仍得回設定或 guide 追原始列。Fit 已取得對應，直接寫在兩個色項：`excited` 時是 `g prep (probe on)`、`e prep (probe off)`，`ground` 時對應反過來。準備標籤描述整批如何準備，不是各發的真實態或分類。先前改 Post 時保留舊 Fit，不構成 Fit 必須用取數色的先例。
 

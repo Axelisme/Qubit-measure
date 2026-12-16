@@ -29,10 +29,10 @@ basis:
 
 只有操作員能從原處取得等價資訊才刪。表單、圖和摘要一起支援判讀，不用 guide 重抄介面。保留實驗獨有的前置校準、必要設定與理由，例如 T2 取樣窗口、shot SEM 的量義和 readout 等待起點。代表 guide 用表單、guide、Live、Analyze 一起做 [R0 讀者檢查](../../zcu_lab/v2/figure-style.md#r0不讀程式碼也能判讀)。
 
-- 共用的 Open、Defaults、Refresh、Apply、Save 搬到[操作員共用流程](../../zcu_lab/v2/operator-workflow.md)；一般寫回門檻由結果或預覽說明，若那裡交代不全，guide 仍留必要說明。
+- 共用的 Open、Defaults、Refresh、Apply、Save 搬到[操作員共用流程](../../zcu_lab/v2/operator-workflow.md)；當時一般寫回門檻由結果或預覽說明，若交代不全，guide 仍留必要說明。11-23 的 [Gd2 寫回例外](../../zcu_lab/v2/figure-style.md#gd2先核對操作員能在哪裡看到同一資訊)改由 Writeback owner 補齊，不在 guide、結果或圖上重列門檻判定。
 - 存檔和舊檔行為回存取介面或格式文件；recipe 留空行為回公開 schema，並核對何時失敗。
 - 模擬器限制進 [FTF README](../../zcu_lab/simulation_envs/FTF/README.md)，驗收缺口留相應工作紀錄。板子限制、排錯與可重用判讀依 [ADR-0075〈判讀依據放知識庫〉](../adr/0075-agent-interface-layers.md#判讀依據放知識庫)處理；只供維護者的理由留負責行為的程式註解。
 
 ## 依據
 
-這次與 Gd1–Gd3 同步改了[實驗寫法](../../zcu_lab/v2/experiment-authoring.md)、[實驗風格](../../zcu_lab/v2/experiment-style.md)和 [Measure 接線](../../zcu_lab/v2/measure-authoring.md)的 guide 範圍。原始分層盤點未入庫。更早的讀者定位見[表單板子限制討論](2026-11-21-form-board-limits.md)，不看實作也要能判讀的理由見[呈現規範討論](2026-11-22-presentation-rules.md)。
+這次與 Gd1–Gd3 同步調整了[程式 docstring 與 guide 的分工](../../zcu_lab/v2/experiment-authoring.md#3-docstring-說明量測序列與結果)、[如何寫 cfg 說明](../../zcu_lab/v2/experiment-style.md#3-寫法判斷)和 [Measure 的 guide 格式](../../zcu_lab/v2/measure-authoring.md#operator-guide-格式)。原始分層盤點未入庫。更早的讀者定位見[表單板子限制討論](2026-11-21-form-board-limits.md)，不看實作也要能判讀的理由見[呈現規範討論](2026-11-22-presentation-rules.md)。

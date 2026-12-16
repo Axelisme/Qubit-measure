@@ -27,8 +27,8 @@ basis:
 
 總標題當時列同次 fit 的 SNR、標準誤和中心警示。Core 決定何時畫及圖名，擬合 owner 的 renderer 只讀當次 covariance，不新增分析或保存欄位。兩個 core 和 adapter 共用 lab 的中心判讀，adapter 仍按原規則決定寫回初選；圖不讀 writeback note，也不反過來決定選取狀態。見 [ADR-0072 的分工](../adr/0072-module-boundaries.md#實驗計算與-gui-接線)。
 
-先恢復 `diagnostic`、`diagnostic_i`。當時選的取色方式也適用於 Live、原 IQ fit 和 Post 散點；另做接線，保留原方向。參考磚只驗版面，不能取代桌面 Analysis 與 Data 判讀。參考圖及原始討論未入庫。
+先恢復 Single 的 `diagnostic` 和 Mux 每個 tone 的 [`diagnostic_i`](../../zcu_lab/v2/mux/singleshot_ge/core.py)。當時選的取色方式也適用於 Live、原 IQ fit 和 Post 散點；另做接線，保留原方向。參考磚只驗版面，不能取代桌面 Analysis 與 Data 判讀。參考圖及原始討論未入庫。
 
 ## 後記（2026-11-23）
 
-使用者比較取色後改選 γ=6 的銳化混色，不再只取多數色；也撤回圖上的門檻判定，確認品質值是事實、過不過門檻是判斷。總標題改列同次聯合 fit 的 SNR、SE 與品質值；中心相對誤差未過門檻的理由仍由 Writeback note 說明。[現行圖形規範](../../zcu_lab/v2/figure-style.md#r4尺度跟著資料走)有取色、等比例與柱子的規則；操作見[單 tone GE](../../zcu_lab/v2/singleshot/ge/guide.md#read-the-figures)與 [Mux GE](../../zcu_lab/v2/mux/singleshot_ge/guide.md#read-the-figures)。
+使用者比較取色後改選 γ=6 的銳化混色，不再只取多數色；也撤回圖上的門檻判定，確認品質值是事實、過不過門檻是判斷。總標題改列同次聯合 fit 的 SNR、SE 與品質值；中心相對誤差未過門檻的理由仍由 Writeback note 說明。[現行圖形規範](../../zcu_lab/v2/figure-style.md#r4尺度跟著資料走)有取色、等比例與柱子的規則；圖中的柱高、assignment 與擬合品質怎麼讀，見[單 tone GE 的讀圖說明](../../zcu_lab/v2/singleshot/ge/guide.md#read-the-figures)與 [Mux GE 的讀圖說明](../../zcu_lab/v2/mux/singleshot_ge/guide.md#read-the-figures)。
