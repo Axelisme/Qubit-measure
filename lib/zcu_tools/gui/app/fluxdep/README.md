@@ -6,7 +6,7 @@
 
 在 repo 根執行 `python -m apps.fluxdep`。用 **Add spectrum…** 載入 HDF5，再依[分析步驟](#譜集合與分析步驟)對齊、採點、篩選和搜尋。分析本身不需要 Project；匯出前用 **Project…** [選既有 entry 和元件](../analysis_project/README.md#fluxonium-元件與分析目標)，或使用[共用 CLI 選項](../analysis_project/README.md#cli-options)。
 
-GUI 不開控制 socket；腳本直接用 [Fluxdep 分析工具](../../../analysis/fluxdep/README.md)與共用匯出器，見 [ADR-0075〈L3 跨實驗整合分析〉](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。例如已有 `ResultEntry`、已對齊的譜和 GHz 擬合值時：
+腳本用 [Fluxdep 分析工具](../../../analysis/fluxdep/README.md)與共用匯出器；控制介面範圍見 [ADR-0075〈L3 跨實驗整合分析〉](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。例如已有 `ResultEntry`、已對齊的譜和 GHz 擬合值時：
 
 ```python
 from zcu_tools.analysis.fluxdep.models import SpectrumResult
@@ -43,7 +43,7 @@ def write_fit(
 | J2 Align | 提交 half／integer 線，或跟隨另一張譜。畫面操作見 [Fluxdep UI〈視窗與分析頁〉](ui/README.md#視窗與分析頁)。 |
 | J3 Sample | OneTone 用門檻找峰；TwoTone [分開算預覽與完整發布](ui/README.md#j3-分開計算當前預覽與發布結果)。採點不必先對齊。 |
 | J6 Filter | 有點的譜都已對齊才可進入。開頁為有點但缺遮罩的譜發布全選，以[跨譜選區工具](ui/README.md#filter-選區工具)剔點。有點的譜都發布遮罩才解鎖搜尋。 |
-| J4 Search | 用資料庫、bounds 和 transitions 搜 EJ／EC／EL，不執行 Notebook 的 SciPy `fit_spectrum`。 |
+| J4 Search | 用[預先產生的資料庫](../../../notebook/analysis/fluxdep/README.md#資料庫產生scriptsgenerate_fluxonium_samplepy)、bounds 和 transitions 搜 EJ／EC／EL，不執行 Notebook 的 SciPy `fit_spectrum`。 |
 | J5 Show | 在 Show 看模型疊圖，配合 Search 的診斷圖。工具驗證通過不表示物理校準正確。 |
 
 從原始檔加入譜時，以來源絕對 realpath 識別；同一路徑（含 symlink）重複載入會拒絕，先 Remove 才能重載。Open 工作檔則保留檔內 `source`。UI 顯示名只取「上層目錄/檔名」，完整路徑在 tooltip。切頁、切譜和顯示設定不發布資料，也不讓 fit 過期。
@@ -72,7 +72,7 @@ Native 由 [`LoadService`](services/load.py) 從同一個 `Container` 讀譜與�
 
 有未存變更時，Open 或關窗先問 **Save**、**Don't save** 或 **Cancel**。保存失敗、Cancel 或關掉確認窗，不執行原動作。成功 Open／Save 才更新檔案路徑並清除 dirty 狀態。切頁、顯示和筆刷設定不算變更；初次開頁若發布原本缺少的結果則算。
 
-Open 回 Spectra 預覽，不自動打開編輯器。重開已有結果的 editor 使用已發布的採點和 Filter 選區，不因重開重算或重發已保存的結果；TwoTone 仍可補算當前頁的預覽。Undo、縮放和筆刷回到初值。格點不能投影時畫面標出限制，未編輯的已存點及選區不因重存丟失。 [`SessionService`](services/session.py) 負責在 State 和工作檔間轉換；檔案 owner 見 [ADR-0072〈分析 app 的 entry/component owner〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
+Open 回 Spectra 預覽，不自動打開編輯器。重開已有結果的 editor 使用已發布的採點和 Filter 選區，不因重開重算或重發已保存的結果；TwoTone 仍可補算當前頁的預覽。Undo、縮放和筆刷回到初值。Align／Sample 省略 IQ 不完整的 trace，完整 trace 不足兩條就停用。原生軸投影後有重複格點會阻擋編輯；已對齊的 Filter 另要求有限且可區分的 flux 座標。這些限制不是工作檔讀壞；舊點仍可出現在預覽，未編輯的已存點及選區不因重存丟失。 [`SessionService`](services/session.py) 負責在 State 和工作檔間轉換；檔案 owner 見 [ADR-0072〈分析 app 的 entry/component owner〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
 
 ## 搜尋、版本與繪圖
 
@@ -84,7 +84,7 @@ Open 只還原 fit 參數及品質摘要，不還原過期標籤或逐點診斷�
 
 ## Entry and export
 
-選定 [分析目標](../analysis_project/README.md#fluxonium-元件與分析目標) 後，有 fit 且至少一張譜已對齊即可 **Export params…**；不要求 fit 未過期，也不要求有效的 Filter 格點、完成遮罩或仍可 Search。搜尋或 J3 採點計算中不可匯出。不使用 Database Save。 [`FitService.export_params_receipt`](#fitserviceexport_params_receipt) 選目前集合中第一張已對齊的譜（可為零點）交共用匯出器，不一定是當次 Search 的譜。匯出前核對它的 alignment 是否代表這批資料；GUI 沒有獨立的匯出來源選單。腳本可傳明示的對齊譜。
+選定 [分析目標](../analysis_project/README.md#fluxonium-元件與分析目標) 後，有 fit 且至少一張譜已對齊即可 **Export params…**；不要求 fit 未過期，也不要求有效的 Filter 格點、完成遮罩或仍可 Search。搜尋中不可匯出；J3 的等待限制見[預覽與發布](ui/README.md#j3-分開計算當前預覽與發布結果)。不使用 Database Save。 [`FitService.export_params_receipt`](#fitserviceexport_params_receipt) 選目前集合中第一張已對齊的譜（可為零點）交共用匯出器，不一定是當次 Search 的譜。匯出前核對它的 alignment 是否代表這批資料；GUI 沒有獨立的匯出來源選單。腳本可傳明示的對齊譜。
 
 [ADR-0082〈量測 fluxdep writeback 與 app Export params 分開〉](../../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)定義 component period 與 dataset predictor 的分工。Lab 的 [`plan_fluxdep_export`](../../../../../zcu_lab/fluxdep_export.py) 有 `flux_dev` 時只提議其 period，沿舊方向、首次用正方向。操作員須核對它是被掃儀器，不從 snapshot 推定。沒設時略過該項，不擋能量、ledger 或 predictor；略過 predictor 也不擋單位相符的 period。兩者的收據分開。
 

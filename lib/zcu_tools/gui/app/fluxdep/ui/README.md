@@ -66,6 +66,6 @@ Min distance 拖曳只預覽，放開時提交；鍵盤或滾輪立即提交。S
 
 **規則。** 當前頁只補預覽所缺的段；來源頁不等合併。等該來源新的檢定數時停用 NFA 與門檻，避免用舊檢定數換算。首次需要採點、提交改點的參數／選區或 Undo 時，另送完整偵測；Undo 若回到已發布的參數和選區，沿用已發布的結果。完整偵測走背景，避免阻塞編輯。只改筆刷寬度或模式不重算。較新的提交取代尚未交付的偵測，只有最新工作完成才在 owner loop 發布；不用進 Display 或按 Finish。
 
-待發布時 Sample 顯示 computing，不能切到 Fit、換譜、切階段、開始 Search、Open、Save 或 Export params。Detection 內仍可切預覽分頁。成功／失敗後解除。最新工作失敗時 Sample 顯示 unpublished，原因在按鈕 tooltip；上一次的採點、遮罩和 fit 不變。
+待發布時 Sample 顯示 computing，不能切到 Fit、換譜、切階段、開始 Search、Open、Save 或 Export params。Detection 內仍可切預覽分頁。成功／失敗後解除。最新工作失敗時 Sample 顯示 unpublished，原因在按鈕 tooltip；上一次的採點、遮罩和 fit 不變。解鎖後 Search 與 Export params 仍按各自的 [搜尋條件](../README.md#搜尋版本與繪圖) 和 [匯出條件](../README.md#entry-and-export) 使用已發布資料，不要求先重試到成功。
 
-**依據。** 使用者 2026-12-13 裁定按頁補算與來源頁畫法，2026-12-14 裁定提交觸發背景發布與既有等待限制，並覆核換算欄位的停用。見[逐 trace 白化與分段快取的最後裁定](../../../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#哪些結果該隨頁面計算)。使用者 2026-12-16 裁定待發布時不切分析頁（含 Fit），避免進 Fit 後才發現需新點的操作無法使用。
+**依據。** 使用者 2026-12-13 裁定按頁補算與來源頁畫法，2026-12-14 裁定提交觸發背景發布與既有等待限制，並覆核換算欄位的停用。見[逐 trace 白化與分段快取：從同步 Finish 改為背景發布](../../../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#哪些結果該隨頁面計算)。使用者 2026-12-16 裁定待發布時不切分析頁（含 Fit），避免進 Fit 後才發現需新點的操作無法使用。

@@ -11,11 +11,11 @@
 3. 按 **Run preprocessing**，調整 g 與 r_f，按 **Use these g / r_f** [接受結果](#調參與接受結果)。
 4. 按 **Export dispersive** [寫出接受的結果](#export_params)。
 
-GUI 不開控制 socket。腳本直接用 `zcu_tools.analysis.dispersive` 與 `zcu_tools.resources.predictor_file`；本機 GUI 與腳本分工見 [ADR-0075〈L3 跨實驗整合分析〉](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。
+腳本入口是 `zcu_tools.analysis.dispersive` 與 `zcu_tools.resources.predictor_file`；控制介面範圍見 [ADR-0075〈L3 跨實驗整合分析〉](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。
 
 ## Entry and predictor
 
-從 entry 的 predictors 目錄選與該批譜一起保存的 JSON。GUI 可以核對 Device 等輸入，不能由同名裝置判定是同一批資料；有跨批次 flux jump 時不要以現行 component 或後來覆寫的 predictor 代替。[ADR-0082〈Component 保存 offset 與 signed periods〉](../../../../../docs/adr/0082-component-flux-frame.md#component-保存-offset-與-signed-periods)說明座標與單位。舊 predictor JSON 或 component 文件先按 [參數升級指南](../../../../../docs/parameter-upgrades.md#版本與目前限制) 處理。缺 flux、無效能量或新 predictor 不含已載入譜的 Device 時，保留原 predictor、inputs 和譜。
+從 entry 的 predictors 目錄選與該批譜一起保存的 JSON。GUI 可以核對 Device 等輸入，不能由同名裝置判定是同一批資料。匯出的 predictor 可沒有 run ID 或時間；沒有另存的量測批次對照，GUI 無法驗明配對。跨批次 flux jump 時不要以現行 component 或後來覆寫的 predictor 代替。[ADR-0082〈Component 保存 offset 與 signed periods〉](../../../../../docs/adr/0082-component-flux-frame.md#component-保存-offset-與-signed-periods)說明座標與單位。舊 predictor JSON 或 component 文件先按 [參數升級指南〈預覽與套用〉](../../../../../docs/parameter-upgrades.md#預覽與套用) 處理。缺 flux、無效能量或新 predictor 不含已載入譜的 Device 時，保留原 predictor、inputs 和譜。成功換檔會清 predictor 快取，但不重投影已載入的譜，也不清除舊的前處理或已接受結果。若新檔改了 flux frame，先重載原譜；匯出前以新的輸入重新檢查並接受結果。
 
 ## Bare resonator frequency 的初值
 

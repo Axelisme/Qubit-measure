@@ -8,7 +8,7 @@
 
 ## Fluxonium 元件與分析目標
 
-GUI 先用 [`AnalysisEntry`](#analysisentry) 開既有 entry，再用 [`AnalysisTarget`](#analysistarget) 保存已驗證的元件。路徑固定為 `project_root/result` 和 `project_root/Database`，不從 chip／qubit 名稱推導。Open 只讀指定 entry，不建立新 entry；需要列候選時才用 `list_names` 查該 Result root。呼叫端先註冊 lab components 才開目標。
+GUI 先用 [`AnalysisEntry`](#analysisentry) 開既有 entry，再用 [`AnalysisTarget`](#analysistarget) 保存已驗證的元件。路徑固定為 `project_root/result` 和 `project_root/Database`，不從 chip／qubit 名稱推導。Open 只讀指定 entry，不建立新 entry；需要列候選時才用 `list_names` 查該 Result root。呼叫端先註冊 lab components 才開目標，見[腳本的註冊與開檔範例](../../../analysis/fluxdep/README.md#export-the-accepted-fit)。
 
 [ADR-0072〈分析 app 的 entry/component owner〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)界定共用選擇、檔案格式和數值 owner。需要依 component 取裝置校準時，用 [Fluxdep 的 `component_flux_context`](../fluxdep/README.md#component_flux_context)，不在這裡推導。
 
@@ -16,7 +16,7 @@ GUI 先用 [`AnalysisEntry`](#analysisentry) 開既有 entry，再用 [`Analysis
 
 [共用 Source 區](../../widgets/README.md#spectrum-load)負責檔案及資料夾瀏覽。這裡的 [`NativeSpectrumDialog`](#nativespectrumdialog) 加上 native 變數、儀器軸與兩種格式共用的 Device 欄。Native 資訊列列實驗名、point、開始時間；Labber 列軸與單位且可選頻率軸。預覽和載入使用同一組軸角色。裝置名稱與單位是否適用由 app 決定：[Fluxdep Load](../fluxdep/README.md#領域邊界不碰-experimentv2) 與 [Dispersive one-tone Load](../dispersive/README.md#以-predictor-投影-one-tone)分別記各自限制。
 
-[`datafile.read_spectrum_source`](../../../datafile/README.md) 依檔頭打開來源，native 讀取失敗不改用 Labber；[`analysis.fluxdep.native`](../../../analysis/fluxdep/README.md#j1-read-and-project-the-spectrum) 將資料投影為 device-major 光譜。`spectrum_display_name` 只截取 POSIX 或 Windows 路徑的「上層目錄/檔名」；純名稱照原文顯示。不更改識別或讀檔。
+格式選擇與讀取失敗的回報見 [`datafile.read_spectrum_source`〈Labber〉](../../../datafile/README.md#labber)；分析端使用 [J1 的光譜投影](../../../analysis/fluxdep/README.md#j1-read-and-project-the-spectrum)。`spectrum_display_name` 只截取 POSIX 或 Windows 路徑的「上層目錄/檔名」；純名稱照原文顯示。不更改識別或讀檔。
 
 ## 中性模組的依賴
 
