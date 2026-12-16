@@ -22,7 +22,7 @@ basis:
 
 ## 快照只留一份正本
 
-調查時 `RunRecord.cfg` 同時寫入 ledger 的 `acquired.cfg_summary`、`data.h5` 和 Labber comment。Ledger 欄位名叫 summary，實際是無人讀取的完整 `model_dump`，所以刪除。Labber 仍複製快照給 Log Browser。當時 Notebook 只讀 Labber，改讀 `data.h5` 是後續工作。Ledger 與快照的現行分工見 [ADR-0091〈Ledger 只作紀錄〉](../adr/0091-records-ledger.md#ledger-只作紀錄)。
+調查時 `RunRecord.cfg` 同時寫入 ledger 的 `acquired.cfg_summary`、`data.h5` 和 Labber comment。Ledger 欄位名叫 summary，實際是無人讀取的完整 `model_dump`，所以刪除。Labber 仍複製快照給 Log Browser。當時 GUI 已經只讀 `data.h5`，Notebook 卻只讀 Labber，改讀 `data.h5` 是後續工作。Ledger 與快照的現行分工見 [ADR-0091〈Ledger 只作紀錄〉](../adr/0091-records-ledger.md#ledger-只作紀錄)。
 
 ## 一次寫入，多種項目
 
@@ -30,20 +30,20 @@ basis:
 
 Notebook 的 `save_run` 和 workflow 也要存取 Artifact，不能把共用存讀放進 GUI。使用者選擇把項目種類、格式和讀回放在 `experiment`，GUI 子模組留在 `gui/app/measure` 管顯示、追蹤與 adapter 介面。Writeback 也由 GUI 子模組收攏子類型、服務和顯示，executor 留在 `resources.entry`。
 
-使用者採用框架依固定項目種類選格式，adapter 只填內容和選要交哪些項目。若只由框架提供路徑、讓 adapter 自己寫，Notebook 無法統一讀回；Labber 產生、失敗隔離、原子替換和版號管理都會在約 52 個 adapter 重做。
+兩個子模組都由框架定義基底和固定子類型，adapter 選子類型並填內容。Artifact 的格式也由框架按項目種類選。若框架只提供路徑、由 adapter 自己寫，只有寫入的 adapter 讀得懂，Notebook 無法統一讀回；Labber 產生、失敗隔離、原子替換和版號管理都會在約 52 個 adapter 重做。
 
 ## 讀回先驗資料，再解讀 cfg
 
-當時 GUI Load 以 `getattr(result, "cfg", None)` 探查 adapter 結果，Run 則靠 `isinstance(result, RunRecord)`。雖然 ADR 說 cfg 可為 `None`，當時 native Load 遇到 cfg 驗證失敗就拒絕整檔。
+當時 GUI Load 以 `getattr(result, "cfg", None)` 探查 adapter 結果，Run 則靠 `isinstance(result, RunRecord)`。雖然當時的 ADR-0069 說 cfg 可為 `None`，native Load 遇到 cfg 驗證失敗就拒絕整檔。
 
-提案改由框架讀成 `StoredRun`，核心實驗透過 `from_stored` 轉成 `RunRecord`，GUI adapter 再解讀 cfg。使用者問 Notebook adapter 能不能收路徑或 `StoredRun`；提案讓 Notebook 的 `load` 只收路徑並在內部共用 `from_stored`，不公開兩種等效輸入。使用者在最後的摘要一併同意分工，未就簽名另作裁定。
+提案改由框架讀成 `StoredRun`，核心實驗提供公開的 `from_stored`，作為 GUI 與 Notebook 轉成 `RunRecord` 的唯一入口；GUI adapter 再解讀 cfg。使用者問 Notebook adapter 能不能收路徑或 `StoredRun`；提案讓 Notebook 的 `load` 只收路徑並在內部共用 `from_stored`，不公開兩種等效輸入。使用者在最後的摘要一併同意分工，未就簽名另作裁定。
 
-使用者問嚴格驗 cfg 是否會讓舊 `data.h5` 失效。當時離線遷移只能轉換可通過 typed 驗證的 cfg，不能用來保證所有舊檔可讀。使用者同意變數、軸或單位不符仍報錯；具體 cfg 驗證不過時回 `cfg=None`、附原因及警告，原始 JSON 留在 `StoredRun` 並供 GUI 唯讀檢視。當時保留「不提供版本遷移鏈」；型別不相容升 schema major，必要時才做一次性離線遷移。
+使用者問嚴格驗 cfg 是否會讓舊 `data.h5` 失效。當時的一次性離線遷移只轉換通過 typed 驗證的 cfg，其餘留待處理。若仍以 cfg 驗證失敗拒絕整檔，日後 schema 演進就可能使原本有效的舊量測也讀不到。使用者同意變數、軸或單位不符仍報錯；具體 cfg 驗證不過時回 `cfg=None`、附原因及警告，原始 JSON 留在 `StoredRun` 並供 GUI 唯讀檢視。當時保留「不提供版本遷移鏈」；型別不相容升 schema major，必要時才做一次性離線遷移。
 
 ## 當時未決與依據
 
-當時另議 workflow 的 `GroupedAxesSpec` 能容忍多少 cfg 缺失、Writeback 子模組的確切切分，以及 Notebook 單檔 Labber `save()` 的去留。使用者同意先寫 ADR 草稿與本篇，待 measure-form 和 cfgschema-retire 落地、提出實作計畫後再做。草稿轉正時也要修訂舊 ADR 對 cfg 缺失和「Result 不攜帶 cfg_snapshot」的敘述。調查和撰寫的 repo 基準見 frontmatter。
+Workflow 的 `GroupedAxesSpec` builder 讀 cfg 快照；能容忍多少缺失另議。Writeback 子模組的確切切分和 Notebook 單檔 Labber `save()` 的去留也還沒定。使用者同意先寫 ADR 草稿與本篇，待 measure-form 和 cfgschema-retire 落地、提出實作計畫後再做。草稿轉正時也要修訂當時 ADR-0069 對 cfg 缺失和「Result 不攜帶 cfg_snapshot」的敘述。調查和撰寫的 repo 基準見 frontmatter。
 
 ## 後記（2026-10-15）
 
-原提案把 GUI adapter 解讀 cfg 寫成表單回填，漏了 2026-10-13 已有的裁定。使用者 2026-10-15 確認維持原裁定：Load 只載入結果，設定用 Inspect 檢視。正式決策同日接替草稿，本文不再是待實作清單。
+原提案把 GUI adapter 解讀 cfg 寫成表單回填，漏了 2026-10-13 已有的裁定。使用者 2026-10-15 確認維持原裁定：Load 只載入結果，設定用 Inspect 檢視。同日由 ADR-0063、ADR-0069 和 ADR-0067 接替草稿。現行條款因後續整理而集中於〈結論〉所連的 ADR-0063 各節。

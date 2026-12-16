@@ -26,7 +26,9 @@ Designer 代裁、使用者 2026-11-23 追認：在離線遷移固定 `mist/gain
 
 不修改宣告會縮小同版接受範圍；直接升兩個 revision 則要用舊工具續跑或重驗。升版是無法證明等價時的另案，不自動採用。全面拆開歷史 registry 要考證每個身分，超出這次範圍；也不為了離線讀檔撤回 Native 六矩。現行 owner 見[離線 registry](../../migrations/migration_experiments.py)及[遷移說明](../../migrations/README.md)。
 
-## 證據能說到哪裡
+## 依據
+
+### 等價證據的範圍
 
 基線 `61f76a1f2` 已含 coherence、未改 MIST，和候選 `cd3ed7ab1` 對照；另以 `d79113199` 核對原宣告。兩 profile 各九次真 CLI 都成功結束，合成輸入有未標記單 log、較窄 dtype、有 marker 正例及五種負例。比對 Native 值、dtype、軸、單位、cfg、metadata、拒絕原因及原檔 hash。
 
