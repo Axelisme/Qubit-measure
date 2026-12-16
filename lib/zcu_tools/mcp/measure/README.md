@@ -1,64 +1,73 @@
-# `zcu_tools/mcp/measure/`
+**讀者：** agent、framework-dev。連接量測 GUI，查工具參數、回覆和失敗後的接續步驟。
 
-**讀者：** agent、framework-dev。查閱量測 MCP 的啟動、表單、operation 與寫回契約。
+# Measure MCP
 
-Measure MCP 透過 GUI 的 loopback remote socket 操作同一份 GUI 狀態。GUI core 不 import MCP。GUI `RemoteMethodEntry` 擁有 wire schema、exposure、readonly 與 operation policy。MCP 每次連線讀取 live `rpc.catalog`，不複製 policy 表，也不依 catalog 動態建立 tools。
+- 開始工作：先讀[連線與觀察](#連線與觀察)和[啟動選項](#startup-scripts)。需要設定裝置或讀 adapter guide，見 [Setup 工具](#setup-工具)。
+- 選擇工作入口：[Recipe 與 execution](#recipe-與-execution)、[Workflow tools](#workflow-tools)、[既有資料的分析與寫回](#分析互動與寫回)。
+- 查進度或接手：[Runtime 與回覆](#runtime-與回覆)、[取消與缺參](#取消與缺參)。改表單讀 [Tab cfg 協定](#tab-cfg-協定)，改持久文件讀 [Point 檔案讀寫](#point-檔案讀寫)。
 
-MCP 組合根 `mcp_servers/measure.py` 注入 `gui_module="apps.measure"`。Bridge 在 repo root 以目前 interpreter 執行 `python -m apps.measure`，不依賴 `scripts/`。
+本文用 holder 指目前持有 GUI 控制權的身份，用 capture 指 tab 或操作固定使用的來源，用 pane 區分 Primary 與 Post 分析。Admission 是 GUI 接受操作前的檢查。原生回覆指 GUI RPC 本身的回覆，尚未由 MCP 封裝。
+
+MCP 的 stdio、GUI 的本機 socket 及 live catalog（GUI 目前可用的方法表）的分工見 [ADR-0068〈分層與連線〉](../../../../docs/adr/0068-remote-transport.md#分層與連線)和[〈Method 與一致性〉](../../../../docs/adr/0068-remote-transport.md#method-與一致性)。啟動組合根與 profile 見 [mcp_servers](../../../../mcp_servers/README.md)。
+
+## 連線與觀察
+
+[`connect`](tools_lifecycle.py) 預設 `launch="never"`，只 attach。`"if_missing"` 找不到既有 GUI 時才啟動，`"new"` 要求啟動。啟動判斷與資料根見 [Startup scripts](#startup-scripts)。可明填 `port` 與 `token`。回覆含 `control` 和全域 `status`，GUI 鎖定或有其他在線 holder 仍可連線。首次 label 預設 `agent`，mode 預設 `owner`；`readonly` 永不取得控制權。省略 label/mode 的重連保留原身份，顯式換身份會重開 socket。
+
+重複 connect 同一身份只查詢現在的控制狀態，不自動再 acquire。使用 `rpc_call` 的 `control.status`、`control.acquire` 或 `control.release`。自動取得、拒絕條件、原生原因及 `control` 欄位見 [Measure RPC〈Authority and dispatch〉](../../gui/app/measure/remote/README.md#authority-and-dispatch)。MCP 在 `isError` 的文字 content 保留 JSON `error`，其中是原生 code、message、reason、data。
+
+Control token 留在 session 供重新握手；顯式切換 port 不沿用前一 GUI token，tool log 遮蔽 token。認證失敗與 wire 不相容分別回報。Bridge 不會把仍活著的自有 GUI 當成可在另一空 port 再啟動的程序。
+
+Session 將 GUI operation ID 映射為 opaque integer handle。明確重連或 EOF 後清除 catalog 與舊 handle 對應。GUI 可重用 wire ID，MCP session 不重用已外露 handle。`status().running` 中的 `op` 沿用同一映射，不論 operation 由誰啟動。每次 wire 操作前先確認連線，再解析 handle；不向新 GUI 重送舊 ID。
+
+GUI 決定控制權、readiness、busy 和來源是否允許該次操作；MCP 不儲存第二份 authority 或版本表。見 [ADR-0070〈RPC 與 GUI 寫入〉](../../../../docs/adr/0070-control-identity.md#rpc-與-gui-寫入)。Observer 可等既有操作，新 holder 可取消；`tab.interact` 的純讀與 command 都要求 holder。
+
+接手既有或重啟後的 GUI 時，按操作需要讀 tab、SoC、context 與 device snapshots，核對實際狀態，不是建立寫入許可。Context 可能包含大型敏感資料，不可序列化時完整讀取失敗。摘要與 resource counters 不代替內容。
+
+接手後要改草稿，走 [Tab cfg 協定](#tab-cfg-協定)。後續編輯不改已接受 Run，轉移或斷線也不取消它。
+
+Admission 拒絕、斷線或 timeout 都不自動重送。傳輸失敗不證明 mutation 沒有副作用；先讀現況，再由 caller 決定下一步。
 
 ## Startup scripts
 
-`connect(..., script="/absolute/path/startup.py")` forwards trusted
-`startup(ctx)` code only when this call launches a new GUI. An explicit script
-replaces the composition-supplied default. Omitting it uses the default;
-`clean=True` skips all scripts and conflicts with an explicit script. Scripts
-may connect hardware; launch only reviewed code with the required authorization.
+啟動腳本可連硬體，執行前須審閱腳本並取得授權。新程序的腳本選擇見 [ADR-0064〈Measure 啟動腳本〉](../../../../docs/adr/0064-process-startup.md#measure-啟動腳本)；連上 RPC 不代表背景腳本已完成，見 [Measure RPC〈Startup scripts〉](../../gui/app/measure/remote/README.md#startup-scripts)。
 
-Explicit paths on attach, including an already-connected early return or
-`if_missing` finding an existing GUI, fail with `script_requires_new_gui`.
-The existing GUI is unchanged and startup never reruns on attach. Close it and
-use `launch="new"` to select another script.
-
-`connect(launch="new", project_root="/absolute/existing/directory", script="...")`
-selects a separate data root. Omit `project_root` to use the repo root. MCP
-forwards path strings unchanged; the launcher validates the data directory
-before assembly. Entry owners create `result/` and `Database/` when needed.
-Code, catalogs, logs and script-path resolution keep their existing roots.
-Entry names remain single path segments.
-An explicit data root on attach fails with `project_root_requires_new_gui`.
-The [FTF startup example](../../../../zcu_lab/simulation_envs/FTF/README.md)
-creates its entry, first point and tab without a separate entry CLI or setup RPC.
+- `connect(launch="new", script="/absolute/path/startup.py")` 選擇可信的 `startup(ctx)` 腳本，取代組合根預設。省略 `script` 用預設。`clean=True` 在啟動時跳過所有腳本；attach 時單獨給 clean 不改舊程序。明填 script 和 clean=True 在連線前拒絕。選項的檢查順序由 [MCP session](session.py) 負責。
+- 明填 `script` 的 attach 回 `script_requires_new_gui`，包括已連線的 early return 和 `if_missing` 找到既有程序。舊 GUI 不變且不重跑腳本。先關閉舊 GUI，再用 `launch="new"` 選腳本。
+- `connect(launch="new", project_root="/absolute/existing/directory")` 選擇獨立資料根；省略採 repo root。MCP 原樣傳遞路徑，launcher 在組裝前驗證目錄。它不換程式、catalog、log 或 script path 的根。`result/`、`Database/` 由 entry owner 按需建立，entry 名仍為單一路徑段。Attach 明填資料根回 `project_root_requires_new_gui`。
+- [FTF 啟動範例](../../../../zcu_lab/simulation_envs/FTF/README.md)會建立 entry、首個 point 及 tab，不必另跑 entry CLI 或 setup RPC。
 
 ## 固定工具與 RPC
 
-`mcp_servers/measure.py` 把使用者的 `RecipeDeclaration` 清單注入 session 與 `assembly.py`。`@recipe(name, description)` 從 async 函式的 inputs model 產生 MCP JSON schema，工具表拒絕不一致的注入及重名。Framework 不反向 import 使用者 recipes，也不從 GUI catalog 產生 tools。共用工具為 `connect`、`status`、`wait`、`cancel`、`rpc_list`、`rpc_describe`、`rpc_call`、`tab_analyze`、`tab_interact`、`tab_close`、`answer_and_wait`、`apply_writeback`、`device_setup`、`recipe_guide`、`dialog_screenshot`、`draft_read`、`draft_describe` 與 `draft_edit`。
+工具名與 schema 由 [`assembly.py`](assembly.py) 組裝。共享工具固定；注入的 `RecipeDeclaration` 從作者的 inputs model 產生 recipe schema，重名或不一致的注入拒絕。
+
+| 需求 | 入口 |
+| --- | --- |
+| 連線、查進度或接手 | `connect`、`status`、`wait`、`cancel` |
+| 原生方法、視窗與裝置 | `rpc_list`、`rpc_describe`、`rpc_call`、`dialog_screenshot`、`device_setup`、`recipe_guide` |
+| 操作 tab 與草稿 | `tab_close`、`draft_read`、`draft_describe`、`draft_edit` |
+| 分析、交接與寫回 | `tab_analyze`、`tab_interact`、`answer_and_wait`、`apply_writeback` |
+
+原生 RPC 用 `rpc_list` 找方法、`rpc_describe` 查參數與放行條件，再 `rpc_call`。GUI [wire 方法與欄位](../../gui/app/measure/remote/README.md) 由 GUI owner 定義。Workflow 入口見 [Workflow tools](#workflow-tools)。
 
 Server instructions 保留入口索引與共用 execution 生命週期，recipe description 只寫該 recipe 的用途。
 Tool description 與 schema 說明參數、回覆與錯誤，第一句寫用途與搜尋關鍵字。
 一般 tool description 的中位數約 150 字元是寫作目標，不是 gate 的硬上限。
 硬預算與檢查命令見 [Measure MCP text budget](../../../../tools/README.md#measure-mcp-text-budget)。
-操作程序與判斷放在 `run-measure-gui` skill，量測策略放在 `measure-task` skill，
-檔案與協定契約放在本 README。Launch 授權硬規則仍在 instructions 或 `connect` description 留一句。
+Agent 要準備連線、執行及核對保存，先看 [run-measure-gui](../../../../.agents/skills/run-measure-gui/SKILL.md)。要規劃量測、分輪驗收或判斷結果，先看 [measure-task](../../../../.agents/skills/measure-task/SKILL.md)。工具參數、檔案與協定契約查本 README。Launch 授權硬規則仍在 instructions 或 `connect` description 留一句。
 
 ## 具名視窗
 
 先用 `rpc_describe(method="view.open_dialog")` 查詢 GUI 支援的名稱。
 例如 `rpc_call(method="view.open_dialog", params={"name":"predictor"})` 開啟或聚焦 Predictor，看到 `{name}` 表示 GUI 已顯示該視窗。
-`dialog_screenshot(name="predictor")` 回同一視窗當下的 PNG。前提是視窗已開、可見且未最小化。取圖不開窗、不還原視窗或改焦點。
-回覆附一張 PNG，文字只含 `name` 和 PNG 的 `bytes`，不存檔或重複放入 base64。
-兩個操作都要求 holder。名稱錯誤、未掛載 Qt 或不可擷取時，依 [GUI RPC 契約](../../gui/app/measure/remote/README.md#named-dialogs) 回報，不重送。
+`dialog_screenshot(name="predictor")` 將 GUI 的圖轉成一張 MCP PNG；文字只有 `name` 與 PNG 的 `bytes`，不存檔也不附 base64 文字。
+兩個操作都要求 holder。視窗須已開、可見且未最小化；取圖不開窗、不還原或改焦點。名稱錯誤、未掛載 Qt 或不可擷取時，依 [Measure RPC〈Named dialogs〉](../../gui/app/measure/remote/README.md#named-dialogs) 回報，不重送。
 
 ## Point 檔案讀寫
 
-作用中的 `parameters.yaml`、`library.yaml` 與 `aliases.yaml` 以磁碟檔案為權威。
-開 entry 後，未選 point 時使用 entry 層的 global 文件組，選 point 後整組換成該 point 的文件。
-選 point 時，Inspect 仍可編輯 global 文件，watcher 也繼續監看，但它們不列在 files。
-Agent 經 `rpc_call` 呼叫 `point.use`，params 傳 `{"label": null}` 切回 global，再取得 files 與 revision。
-label 必填，可為 point 字串或 null；省略為 invalid_params。回覆只含 `{entry_name, point}`，global 的 point 為 null，不含 kind。
-`point.new` 的 mode 預設 inherit，繼承 global 三檔；empty 只建最小有效 parameters，不建 library 或 aliases。
-clone 必須帶 clone_from，inherit 與 empty 禁止帶來源。GUI 與 `StartupSetup.use_point(None)` 使用相同選組規則。
-既有資料先依[升級指南](../../../../docs/parameter-upgrades.md#先改檔名再升級內容)離線改名，runtime 不讀舊名。
-GUI、writeback、recipe 與啟動腳本經 owner 寫入時，成功即落盤。
+作用中的是整組 `parameters.yaml`、`library.yaml` 與 `aliases.yaml`。以磁碟為權威，選 point 時整組切換，不逐檔 fallback；Global、Point 與 watcher 的分工見 [ADR-0081〈同一種資料不因 global 或 point 分兩套〉](../../../../docs/adr/0081-point-data-disk-sync.md#同一種資料不因-global-或-point-分兩套)與 [ADR-0075〈Agent 編輯規則〉](../../../../docs/adr/0075-agent-interface-layers.md#agent-編輯規則)。
+新建或開啟 entry 先安裝 Global，不自選 point。Global 與 point 都可 Run、Analyze、Save、寫回和 Inspect 編輯，各自通過該動作的放行檢查。選 point 時可在 Inspect 編輯 Global 文件，但作用中 `files` 不列它們。用 `rpc_call` 呼叫 `point.use`，傳 `{"label": null}` 切回 Global，再取得 files 與 revision；啟動腳本的 [`StartupSetup.use_point(None)`](../../gui/app/measure/startup_context.py) 選擇相同文件組。`point.new` 預設 inherit，繼承 Global 三檔；empty 只建最小 parameters，不建 library 或 aliases。Clone 的參數與已建未安裝的恢復方式見 [Measure RPC〈Point selection〉](../../gui/app/measure/remote/README.md#point-selection)。既有資料先按[升級指南](../../../../docs/parameter-upgrades.md#先改檔名再升級內容)離線改名，runtime 不讀舊名。
+
 Agent 一律直接讀寫這三份檔案，改完呼叫 `context.reload`。
 `entry.info` 與 `context.reload` 是 RPC methods，經 `rpc_call` 呼叫，不另設固定工具。
 
@@ -83,9 +92,7 @@ Agent 一律直接讀寫這三份檔案，改完呼叫 `context.reload`。
 `zcu.module-library` 2.1 文件，接著以 `expected_revision: null` 呼叫 `context.reload`。
 Owner 驗證後才安裝，既有 Tab／Run capture 不變。
 GUI library 編輯或 writeback 首次觸及 library 時，owner 會在單檔交易內建立文件。
-`context.reload` 接受任一已安裝文件的絕對路徑，包括選 point 時的 global 文件。
-非作用中 entry 文件重載只發布 file status，不推進作用中 content version 或改既有 capture。
-Inspect 對 entry 的明確寫入先更新 owner cache 與 revision，再發布非作用中通知，不冒充外部 reload。
+如果已知安裝的 Global 文件絕對路徑，選 point 時也可重載該檔；通知與版本的差異見 [GUI Session〈檔案重讀與 revision〉](../../gui/session/README.md#檔案重讀與-revision)。
 
 驗證失敗會回路徑與原因，owner 保留舊記憶體，不改磁碟候選。
 Revision 不符時重讀 files 與檔案，再決定是否修改，不自動覆寫或重試。
@@ -104,29 +111,20 @@ Recipe 內部仍走 owner API，無須改成直接編輯檔案。
 ## Library template RPC
 
 1. 經 `rpc_call` 呼叫 `context.ml_list_roles`，選一個 `role_id`。
-2. 呼叫 `context.ml_render_role`，例如傳 `{"role_id": "readout/mux:blank"}`。
-   回覆包含 `kind`、`partition`、`default_name`、`content` 與 `errors`。
-   Render 不需要 holder，不改檔、不切換焦點，也不更新既有 capture。
-   範本的佔位符取自同名的已解析 alias。缺少綁定、role 不存在，或 Slot 指向不相容的 module family 時回
-   `invalid_params`，並指出缺少的 alias、不存在的 role 或不相容的 Slot 路徑。
+2. 呼叫 `context.ml_render_role`，例如傳 `{"role_id": "readout/mux:blank"}`。回覆、佔位符來源及無效 alias／role／Slot 的錯誤見 [Measure RPC〈Library creation〉](../../gui/app/measure/remote/README.md#library-creation)。Render 不需要 holder，不改檔、不切換焦點，也不更新既有 capture。
 3. 補齊 `errors` 列出的每個欄位，再依[檔案讀寫流程](#point-檔案讀寫)取得控制權並編輯
    `library.yaml`。將 `content` 放入 `components.<component>.<partition>.<name>`，
    例如 `components.R1.readout.mux`。可以用 `default_name`，或自己選未使用的名稱。
    最後呼叫 `context.reload`。
 
-`errors` 為空表示 `content` 已是合法 Spec。不完整的範本只回已有值。
-每筆 error 有 `path` 與 `message`。Path 是存檔欄位的陣列，例如 `["tones"]` 或
-`["waveform", "length"]`，不含 Form wrapper。範本可能要求本來有 Spec 預設值的欄位。
-例如 blank mux 的 `trig_offset` 必須補齊，否則 reload 會使用 Spec 預設值而不報錯。
-
-`content` 中的 expression 已求成數字，Slot 保留 library key，inline 子項保留自己的
-`type` 或 `style`。要編輯既有條目或 module 的 `metadata`，直接修改檔案後 reload。
+`errors` 為空表示 `content` 已是合法 Spec。範本可能要求本來有 Spec 預設值的欄位。例如 blank mux 的 `trig_offset` 必須補齊，否則 reload 會使用 Spec 預設值而不報錯。
+`content` 中的 expression 已求成數字。要編輯既有條目或 module 的 `metadata`，直接修改檔案後 reload。
 
 ## Setup 工具
 
-`recipe_guide(adapter)` 以明填的 adapter 名查詢 GUI `adapter.guide`，回傳 adapter 與 `guide: {markdown, resource_dir}`。Recipe 可以操作多個 adapter，工具不推測 recipe 到 adapter 的 mapping。Markdown 保留全文；resource_dir 是 GUI host 的絕對目錄字串，未宣告 guide 時是 null。Guide 中的圖片使用相對路徑，agent 需要時自行從該目錄讀取。工具不讀圖、不附圖；跨機 agent 可能無法存取這個路徑。全域 status 不讀或投影 installed predictor。
+`recipe_guide(adapter)` 以明填的 adapter 名查詢 GUI `adapter.guide`，回傳 adapter 與 `guide: {markdown, resource_dir}`。Recipe 可以操作多個 adapter，工具不推測 recipe 到 adapter 的 mapping。Markdown 保留全文；resource_dir 是 GUI host 的絕對目錄字串，未宣告 guide 時是 null。Guide 中的圖片使用相對路徑，agent 需要時自行從該目錄讀取。工具不讀圖、不附圖；跨機 agent 可能無法存取這個路徑。
 
-`device_setup(name, cfg)` 接受 partial Info patch。工具先讀 before snapshot，合併 before.info 與 caller patch，再送一次完整 `device.setup(name, cfg)` RPC。Before Info 有 value_unit 欄位且 patch 含 value 時，caller 必須明填 value_unit，不能借 before 的 unit。這項規則同樣適用於 FakeDevice。只改 output／rampstep 不需要 unit。欄位必填、extra、mode/unit 與 limits 由 RPC 的同一 Info model validator 拒絕，connected admission 由 GUI DeviceService 擁有。儀器名稱、flux 規則與單位由 caller 和裝置 owner 決定。
+`device_setup(name, cfg)` 接受 partial Info patch。工具先讀 before snapshot，合併 before.info 與 caller patch，再送一次完整 `device.setup(name, cfg)` RPC。Before Info 有 value_unit 欄位且 patch 含 value 時，caller 必須明填 value_unit，不能借 before 的 unit。這項規則同樣適用於 FakeDevice。只改 output／rampstep 不需要 unit。欄位必填、extra、mode/unit 與 limits 由 RPC 的同一 Info model validator 拒絕，connected admission 由 GUI DeviceService 擁有。儀器名稱、flux 規則與單位由 caller 和裝置 owner 決定。校準量的定義與多儀器座標模型見 [analysis〈多 device flux 座標〉](../../analysis/README.md#多-device-flux-座標)。
 
 換工作點時，從目標 point 的 `parameters.yaml` 取各元件的 `components.<name>.flux`，使用 `offset` 與帶號的 `period`。
 離線腳本用 `from zcu_tools.analysis.flux import DevicePeriod, FluxFrame, solve_device_values`。
@@ -144,23 +142,17 @@ Device setup 保留 pre_read、start、wait、post_read、requested、before/aft
 
 `device_setup` 沒有 timeout 參數，最多等待 300 秒。逾時回 running 與已知 handle，不取消；caller 用 `wait(op)` 續等。需要短等時使用 raw RPC 與 caller 的 wait。Client deadline 必須大於 300 秒並預留 transport/reply overhead。
 
-使用者 2026-11-18 過目此條：「我大概看了一遍，基本上是没问题」，並說明這類規則「并不算是裁决，而算是建议」；它是 agent 的選擇，引用時視為僅供參考的先例。 原始討論未入庫，覆核見 Git `1f4b16aa0`。
-
 ## Context snapshot
 
-`rpc_call(method="context.snapshot", params={})` 讀取固定 capture 的完整 target、point、library 與 aliases。完整回覆驗證全部 schema 與 wire 值，不 materialize library assets。
+使用 `rpc_call(method="context.snapshot", params={})` 讀已安裝的 capture；完整讀取不 materialize library assets。只需一個值時給 `params={"path":["point","components","Q1","freq"]}`；只需結構時給 `params={"summaries":true}`。兩個選項同傳時 path 優先。
 
-`params={"path":["point","components","Q1","freq"]}` 只讀驗指定部分。回覆含 target、aliases、value，以及可貼回請求的同一個 path 陣列。
-第一段只能是 `target`、`point`、`library` 或 `aliases`。字串段是原樣使用的欄位名或 key，例如 `"fit.r2"` 不拆成兩段。清單索引用非負整數，不能寫成數字字串。
-選整個 component 或 subtree 時仍驗證該層的完整內容。未選 sibling 的壞 schema 或 nonfinite 不擋回覆。無效路徑的錯誤指名第一個不可讀的段落。
-
-`params={"summaries":true}` 保留 scalar 與 mapping，將 list/array 改為項數或形狀。只驗產生摘要實際需要或輸出的欄位，不先驗隱藏的 list elements。Path 優先於 summaries。真正輸出的 nonfinite、壞 scalar 與必要結構錯誤仍拒絕，不以 null 或空結果掩蓋。
+路徑讀取只驗所選子樹，但仍須編碼完整 `target` 與 `aliases`，這兩根不在未選 sibling 的隔離範圍。壞值不轉成 null。四個根、路徑語法、摘要與完整回覆格式見 [Measure RPC〈Context snapshot〉](../../gui/app/measure/remote/README.md#context-snapshot)。
 
 ## 日常與細部操作
 
 日常量測優先 recipe，既有資料分析使用共用分析工具。細部 setup、cfg、保存、writeback 及排查由 RPC 承接。日常／排查是使用指引，不是權限模式。`rpc_call` 接受 catalog 中全部 `rpc` 與 `tool` methods；tool 名稱只提示高層入口。GUI 仍驗證每次操作。公開 method 的參數、回覆及前置條件由 `rpc_describe` 提供。編輯 parameters、library 或 aliases 一律走[檔案讀寫流程](#point-檔案讀寫)，不從 cfg 編輯 RPC 寫入。
 
-`rpc_call(method="predictor.list_files")` 回傳 `{files: [filename, ...]}`，列出目前 entry 的 `predictors/` 內按名稱排序的 `.json` 檔名。不需要選 point。未開 entry 或目錄不存在時回 `{files: []}`，其他 I/O 錯誤保留診斷。列表不讀取或驗證內容，也不建立目錄或寫入檔案。把回傳的 filename 交給 `predictor.info`、`predictor.predict` 或 `predictor.calibrate`。
+先用 `rpc_call(method="predictor.list_files")` 查當前 entry 的可用檔名，再交給 `predictor.info`、`predictor.predict` 或 `predictor.calibrate`。檔案列表、唯讀權限及檔案來源錯誤見 [Measure RPC〈Predictor sources〉](../../gui/app/measure/remote/README.md#predictor-sources)。列表不驗證檔案內容，不建立目錄或寫檔；其他 I/O 失敗保留診斷。
 
 Predictor 透過 `rpc_call(method="predictor.predict"|"predictor.calibrate"|"predictor.info", params=...)` 查詢。每次恰填一個來源：`filename="fitted.json"` 讀 opened entry 的 v2 `predictors/fitted.json`，或以 inline `params={"model":"transmon","EJmax":20,"EC":0.25,"d":0.1}`（d 為 junction asymmetry）、`params={"model":"fluxonium","EJ":5,"EC":1,"EL":0.5}` 做獨立試算。能量用 GHz。filename 必須包含 `.json`，不接受 path、component 或 alias，也不需要選定工作點。Inline 不需要 entry。兩種來源都不讀 dialog/cache/component，也不讀硬體。
 
@@ -172,34 +164,24 @@ Predict 另填 `device_values={"coil":-0.4,"bias":0.6}`，每台值使用 flux �
 
 Calibrate 回 `{offset_correction, frequency_mhz, clamped}`，不寫元件、dialog、來源檔案或硬體。offset_correction 用 Φ0，caller 將它加到目前 offset。兩種模型都選最小絕對 correction 的根。frequency_mhz 是實際達到的 MHz。不可達目標回全域最近頻率並標 clamped=true，同距時選最小絕對 correction。可達目標標 clamped=false。無效輸入仍拒絕，數值求解失敗不以 fallback 掩蓋。
 
-filename 與 inline params 必須恰一個非 null。省略與 null 都視為未給。皆未給或皆給非 null 回 `invalid_params/invalid_predictor_source`。檔名或內容無效回 `invalid_params/invalid_predictor_file`。檔案無法讀取回 `precondition_failed/predictor_file_unavailable`；未開 entry 回 `precondition_failed/no_entry`。直接能量參數格式、物理值或儀器值無效回 `invalid_predictor_params`。Inline 缺 flux 回 `missing_predictor_flux`，flux 格式無效回 `invalid_predictor_flux`。Filename 另傳 flux 回 `invalid_predictor_source`。計算缺能量欄位回 `missing_predictor_params`，message 與 data.missing 列出缺項。工具沿 GUI 的 live catalog 描述與錯誤傳遞，不另建參數或寫回邏輯。沒有 target、load/set/clear 或 installed model。
+filename 與 inline params 必須恰一個非 null。省略與 null 都視為未給。皆未給或皆給非 null 回 `invalid_params/invalid_predictor_source`。檔名／內容、讀取失敗與缺 entry 的回覆見上方〈Predictor sources〉。直接能量參數格式、物理值或儀器值無效回 `invalid_predictor_params`。Inline 缺 flux 回 `missing_predictor_flux`，flux 格式無效回 `invalid_predictor_flux`。Filename 另傳 flux 回 `invalid_predictor_source`。計算缺能量欄位回 `missing_predictor_params`，message 與 data.missing 列出缺項。工具沿 GUI 的 live catalog 描述與錯誤傳遞，不另建參數或寫回邏輯。沒有 target、load/set/clear 或 installed model；全域 status 不查 Predictor。
 
-Raw RPC 不提供高層工具的結果聚合或 PNG 解碼。例如 `device.setup` 回傳 handle，caller 用 `wait(op)` 等待後再讀 `device.snapshot`。`tab.save_data` 與 `tab.save_artifacts` 同步返回當次完整 Save report，不回 Save handle。Report 的 run_id 沿用 Run 時產生的同一個 ID，即使全部輸出失敗也不為 null。Caller 用各路徑的 status 與 error 判斷保存成功，不以 run_id 是否存在判斷。Report 保留全部 members，不用 await 或再次讀 snapshot。Readonly snapshot 的 confirmed run_id 仍只表示已有持久輸出成功。
+Raw RPC 不做 MCP 的結果聚合或 PNG 解碼。裝置 setup 的接續流程見 [Setup 工具](#setup-工具)。原生 Save 方法及 run ID、status、error 的解讀見 [Measure RPC〈Completion and provenance〉](../../gui/app/measure/remote/README.md#completion-and-provenance)。
 
 ## Tab cfg 協定
 
-固定工具 `draft_read`、`draft_describe`、`draft_edit` 接受 `target={"kind":"tab","tab_id":"t3"}`。
-每次呼叫原樣轉送一個 GUI RPC，不補參數、不重試。其他目標見 [Workflow tools](#workflow-tools) 與[分析、互動與寫回](#分析互動與寫回)。
+固定工具 `draft_read`、`draft_describe`、`draft_edit` 接受 `target={"kind":"tab","tab_id":"t3"}`。每次原樣轉送一個 GUI RPC，不補參數、不重試。其他目標見 [Workflow tools](#workflow-tools) 與[分析、互動與寫回](#分析互動與寫回)。完整輸入形狀、回覆欄位、錯誤路徑與 draft admission 見 [Measure RPC〈草稿讀寫〉](../../gui/app/measure/remote/README.md#草稿讀寫)。
 
-- `draft_read(target, path=[])` 回傳指定子樹的 `input`、普通葉值與 Run readiness 錯誤。省略 `path` 讀根。每次都附整表的逐 tone 診斷。
-- `draft_describe(target, path)` 回傳指定欄位與直接子欄位的選項、指令與唯讀標記。同次讀取也回傳原始輸入是否存在、值的狀態、局部錯誤與來源。
-- `draft_edit(target, ops)` 依序處理 `{path,value}`、`{path,select}` 或 `{path,command}`。生成的 module selector 必須用 `select` 或 `command`；不含 selector 的一般 union（例如 sweep）可整筆寫入。例：先對 `["pulse"]` 執行 `to_inline`，再寫 `["pulse","gain"]`。路徑或結構錯誤會標明失敗的操作，不安裝任何前綴。一般無效值仍可保留，並與整表 readiness 錯誤一起回傳。只有 holder 可編輯；observer 與 busy tab 仍可讀取。
-
-`input` 不含生成的包裝層。引用是 library key 字串；inline 是包含 `type` 或 `style` 的 Spec 內容。
-葉值、錯誤與診斷的路徑皆從根開始。欄位路徑可直接用於下一個請求；普通 mapping 或純量清單內的錯誤路徑只指示驗證位置，請求或取代時用整個欄位的路徑。
-用路徑索引子樹輸入時，先去掉回覆 `path` 的前綴；診斷則索引根輸入。
-
-先用 `draft_describe(target, [])` 讀根，再用回覆的子欄位路徑逐層查詢。
-欄位名字串照字面使用，整數是原始清單索引，例如 `["tones", 2, "drive", "gain"]`。
-描述 model-list 欄位時，`target.elements` 列出名稱和原始索引，不受參與清單影響。
+- `draft_read(target, path=[])` 讀指定部位的輸入、普通葉值和驗證錯誤。省略路徑讀根；Run 前用根回覆核對整表 readiness，diagnostics 始終涵蓋整表。
+- 先用 `draft_describe(target, [])` 讀根，再用回覆的子欄位路徑逐層查詢。描述 model-list 欄位時，`target.elements` 列原始索引與名稱，不受參與清單影響。
+- `draft_edit(target, ops)` 按序執行 `{path,value}`、`{path,select}` 或 `{path,command}`。例如先對 `["pulse"]` 執行 `to_inline`，再寫 `["pulse","gain"]`。結構或來源錯誤不安裝任何前綴；一般無效值可留在草稿。只有 holder 可編輯；observer 與 busy tab 仍可讀取。
 
 `select` 接受精確選項標籤或捕捉的 library key；可清空的 selector 可傳 null。
 `command` 執行欄位列出的命令；`to_inline` 複製固定 library 來源，之後才能編輯原本唯讀的後代。
 普通字串是 literal，表達式用 `{"expr": "text"}`，complex 用可逆 `__complex__` tag。部分更新 range 時只寫要改的葉欄位。
 
-根讀取包含整表的 Form 與 lowered cfg 錯誤。診斷含每個原始 tone 的 name／index、seed_source、seed_status 與 uncalibrated。
-補值不改寫初值來源，缺值也不代表未校準。
-`tab.reset_cfg` 與 `tab.refresh_sources` 回傳同形狀的無包裝 `input`，以及 logical 路徑的 `values`／`errors`。
+整表 diagnostics 取自 GUI 已接受的草稿，不含 Qt 還沒接受的文字。Seed 診斷的欄位與 `uncalibrated` 的 true／null 投影見 [Measure RPC〈Form commands〉](../../gui/app/measure/remote/README.md#form-commands)。補值不改寫初值來源，缺值也不代表未校準。
+Refresh 和 Reset 的覆寫、無包裝 input 及 logical values／errors 見 [Measure RPC〈Source refresh〉](../../gui/app/measure/remote/README.md#source-refresh)。
 
 Open 與明確 Reset 各捕捉來源一次。Recipe 建立或重用 tab 後都先 Reset 再編輯。
 Reset 的 aliases 是單次來源覆寫，不改全域 aliases 或保存 input。
@@ -209,12 +191,7 @@ Parameter read、cfg、edit 與 Run 沿用 capture，直到下一次明確 Refre
 None 或 {} 使用目前顯示值。Run 只接受目前合法 Form values。
 Load 只恢復 results 與分析來源，不回填 Form input；歷史 native cfg 另讀結果。
 
-Recipe `tab.read` 沿固定來源呼叫一次 `draft.describe`。作者收到的 `FormField.lock` 只反映 selection_fixed、fixed 與宣告唯讀。
-`set`、`select`、`command` 與每筆 override 各送一次 `draft.edit`。
-Recipe Form 省略保留值，null 清空／關閉 nullable 欄位。
-Overrides 依序在實驗值之後、check_ready 之前套用，重複 path 與 null 都保留。
-Check_ready 只讀全部 Form 與 lowered cfg errors，不改值、recapture 或啟動 Run。
-驗證失敗不回滾較早的 selection／edit；Run admission 也檢查完整 Form errors。
+Recipe 欄位操作和 overrides 見下節與[共用輸入與自訂步驟](#共用輸入與自訂步驟)。
 
 ## Recipe 與 execution
 
@@ -257,14 +234,7 @@ set／select 收到 KEEP 就跳過 mutation。None 原樣交 Form，表示清空
 無效時拋 `RecipeNeedsParameters`，保留全部 owner path 與 reason。
 先前編輯不回滾，Run admission 仍會再次驗證。
 
-Lab 新增 `mux_onetone`、`onetone_range_find`、`twotone_flux_dep` 三個工具，
-由注入的 `RECIPES` 產生 schema 與註冊，不在 framework 硬編工具表。
-它們分別操作 `mux/onetone`、`onetone/range_find`、`twotone/flux_dep`。
-用這些 adapter 名呼叫 `recipe_guide` 可讀各自的參數、分析與 writeback 說明。
-三者都先 Run，再 Analyze，經問答接受選定候選後才寫入，最後保存。
-Range find 使用同步 Primary，無互動交接。透過 `updates` 傳入逗號分隔的 `resonators`，
-以及 `min_snr`、`max_fwhm`（MHz）和 `min_separation`（MHz）；它們不改掃描格點。
-空白名單只報候選，不提議寫回。操作與結果欄位見 [range find guide](../../../../zcu_lab/v2/onetone/range_find/guide.md)。
+可用 [Lab recipes 入口](../../../../zcu_lab/recipes/README.md)查工具用途和作者契約。操作哪個 adapter 就以該 adapter 名呼叫 `recipe_guide`。
 
 作者用 `await tab.run()`、`await tab.analyze("primary"|"post", result=T)`、
 `await tab.ask_writeback()` 串接流程。
@@ -281,30 +251,24 @@ Recipe 可按任意順序多次呼叫 `ask_writeback`。空候選直接返回略
 
 回答不寫入。同名的 Primary 與 Post 候選使用不同 ID。
 題目給每個候選一個 ID。`answer_and_wait` 的 `answer.selections` 只列要採用的候選。
-每筆填 `{id}` 沿用草稿、`{id,value}` 覆寫參數，或 `{id,edits}` 編輯 module。
+每筆填 `{id}` 沿用草稿、`{id,value}` 覆寫參數，或 `{id,edits}` 編輯 module。操作入口的挑選見 [run-measure-gui〈選擇 MCP 入口與 Tab〉](../../../../.agents/skills/run-measure-gui/SKILL.md#2-選擇-mcp-入口與-tab)。
 `edits` 使用 `draft_edit` 的有序 ops 格式，路徑是 Spec 欄位，例如 `{"path":["waveform","length"],"value":0.25}`。
 省略整筆候選可略過，整題略過用 `{accepted:false,selections:[]}`。明填 `value:null` 交 owner 驗證。
 拒絕卻選了候選、重複 ID 或未知 ID 時，helper 拋出 `InvalidWritebackSelectionError`。
 MCP `answer_and_wait` 回 `reason="invalid_input"`、`message` 與原 `pending_request_id`，caller 可用同一 request ID 重答。
-這兩種錯誤由 helper 依 ADR-0068 的 producer 分類規則宣告在 MCP，因 C13 禁止 MCP import `gui.expected_error`。
+這兩個錯誤由 [MCP 的 recipe writeback helper](recipe_writeback.py) 宣告。MCP 只使用 GUI remote 契約，不可匯入 `gui.expected_error`；producer 分工見 [ADR-0068〈事件與錯誤〉](../../../../docs/adr/0068-remote-transport.md#事件與錯誤)。
 
 `question.evidence` 附 tab、Run ID、指定階段的 adapter 分析 `summary`、`invalid`、`presentation` 與 PNG 路徑。
 Helper 提問前以分析 operation 及圖名向 GUI [取圖](../../gui/app/measure/remote/README.md#completion-and-provenance)，將 PNG 寫入該 execution 的暫存目錄。
 首次交付同一題時附上 PNG，包含由 `status` 或 `connect` 帶出的題目。
-後續查詢在題目等待期間仍回題目與路徑。路徑在 recipe 完成後仍可讀，MCP 服務關閉時清除。
-沒有產圖時 `figures` 為空。取圖或寫暫存圖失敗沿 execution 回報錯誤。
-若收尾 Save 同時拋錯，`failure.phase` 保留先前失敗的階段，`failure.reason` 回報兩項錯誤。
-是否需要問由 recipe 決定。分析欄位、單位與摘要文字由 adapter 定義。
+後續查詢在等待期間仍回題目與路徑。Recipe 完成後仍可讀圖，MCP 關閉時清除。無圖時 `figures` 為空；取圖或寫暫存圖失敗走 [execution 的錯誤回覆](#runtime-與回覆)。
+審查圖與正式保存的分界見 [ADR-0075〈Recipe 寫回審查圖〉](../../../../docs/adr/0075-agent-interface-layers.md#recipe-寫回審查圖)。
 
 `tab.accept_writeback(decision.selections)` 把選取與覆寫交給 GUI owner，使用當下 draft 的值與目的地。
 每次詢問都替換該 tab 的 proposal。作者只可接受最新 proposal 的候選。
 不在最新 proposal 或重複的 ID 會在第一筆寫入前拋出 `InvalidWritebackSelectionError`。
 要接受已不在最新 proposal 的候選，先重新詢問其 stage。
-Recipe 將選定 IDs 及覆寫一次交給 `tab.writeback_accept`。Module 覆寫使用 Spec 路徑的 ops，參數覆寫仍用 `value`。
-Owner 在同一提交核對 Primary／Post 全部選定 IDs 與草稿編輯。問答期間的 draft 編輯或替換仍有效。
-這沿用 GUI／MCP 的所有權模型，見 ADR-0075 的 2026-10-23 使用者裁定。
-單 pane L1 `tab.writeback_write` 仍編輯並寫入當前 draft，不供 recipe captured acceptance 使用。
-Primary 先於 Post，首錯停止，成功前綴保留，不 retry 或 rollback。
+`tab.writeback_accept` 的 ID 與覆寫欄位、當前草稿預檢及各 pane 寫入順序見 [Measure RPC〈Captured writeback〉](../../gui/app/measure/remote/README.md#captured-writeback)與 [ADR-0075〈Captured writeback acceptance〉](../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。MCP 如何回報部分成功、逾時與重查方法，見[分析、互動與寫回](#分析互動與寫回)。
 `WritebackReceipt.items` 是 owner 確認成功 ID 對應的原捕捉候選，不是寫入值快照。
 實際寫入值與目的地取 owner 當下 draft。Receipt 以 pane 與 owner item ID 關聯 confirmed items，不拿 alias 名稱比 concrete target。
 Proposal、receipt 與 full details 的 structured mappings 各自分離，不共用 retained acceptance evidence。
@@ -323,8 +287,7 @@ Transport 失敗會傳遞錯誤，不宣稱任何未收到的 raw 收據。
 每次 Save 的完整 owner report 記在對應 Run 的 `runs[].saves`。寫回題的暫存圖由 `question.evidence.figures` 回報絕對路徑。
 `save_on_exit()` 收尾 Save 拋出的例外記入同一 Run 的 `save_errors`，即使作者接住區塊例外後照常回傳，仍可查到保存診斷。
 Save 收據各自保留當次逐檔結果。
-同 run 的 native 成員可覆寫，Labber 每次另產新檔。
-每個 output 的 status／error 才是保存結果，不能只看 run_id。
+每個 output 的 status／error 才是保存結果，不能只看 run_id。重存與收據見[分析、互動與寫回](#分析互動與寫回)。
 取得 Run 結果後，用 `with tab.save_on_exit():` 包住分析、寫回與回傳報告的程式碼。
 區塊在進入時固定這次 Run，離開時同步嘗試保存一次。GUI 以 `result_superseded` 拒絕已被新結果取代的來源。
 若 tab 尚無已受理的 Run，進入區塊會拋出 `RuntimeError`。
@@ -487,20 +450,15 @@ GUI `result_state.stop_requested` 表示前端在這次 Run 發出過 Stop 或�
 只取消 acquire 子層也記 true，core 自己設 stop 不記。這一欄不判定資料是否完整。
 Recipe RunResult 與 RecipeRun 交付同名欄位，即使沒有 native metadata 也保留。
 GUI 依 [ADR-0066 的 Run 終局](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)發布結果並回報；Stop 後 core 拋錯仍為 `failed`，保留原錯。
-Wire version 134 首次加入 `stop_requested`。MCP 仍按[現行 wire 版號](../../gui/app/measure/remote/wire_version.py)握手，不接受不同版本。
+握手的版本規則見 [Measure RPC〈Wire contract〉](../../gui/app/measure/remote/README.md#wire-contract)。
 `recipe_runtime.py` 擁有 GUI binding、wire 解碼、合作取消與 operation source；
 Run 失敗時，runtime 補查與當次原生 operation ID 相符的 tab snapshot；補查失敗仍以原取數錯誤為準。
 `recipe_host.py` 組合 scheduler、runtime 與 author session。
 `recipe_execution.py` 管理注入 declarations、單一 recipe admission 與 execution 查詢。
 Recipe 不建隱式 iteration，路徑直接由 recipe:<name> 掛 operation#N。
 
-Host loop 只在 execution worker。作者 task 不被 cancel，阻塞操作由 executor 合作 drain。
-每個 operation 都有顯式 Scope child，底層讀 scope.stop。根已停止時不再開始新的 await operation。
-Core 錯誤沿 operation 傳出。GUI Run／Analyze 的終局失敗在 recipe 中是帶原診斷的 `GuiRpcError(reason="operation_failed")`，不重建 GUI 的例外型別，也不把 stop token 當成錯誤通道。
-跨 thread 的 cancel／answer／control 經同一 loop 控制序列與 acknowledgement。
-Acknowledgement 不是 operation drain 的證明。
-`control(fn)` 的公開 memory-only callback ABI 見
-[experiment README](../../experiment/README.md#shared-async-script-host)。
+Host 控制序列、合作 drain、顯式 Scope 和 `control(fn)` callback 契約見 [experiment〈Shared async script host〉](../../experiment/README.md#shared-async-script-host)和 [ADR-0095〈Async 協作與控制命令〉](../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。Acknowledgement 不是 operation drain 的證明。
+GUI Run／Analyze 的終局失敗在 recipe 中是帶原診斷的 `GuiRpcError(reason="operation_failed")`，不重建 GUI 的例外型別，也不把 stop token 當成錯誤通道。
 
 啟動 recipe、`answer_and_wait` 與 recipe 的 `tab_interact` 的 `done` 都接受頂層
 `timeout`，單位為秒，範圍為 0 至 300，預設 300。Recipe 作者宣告的輸入保留 `timeout` 給 MCP。
@@ -544,8 +502,7 @@ Status 的 active_path 會讀 GUI 當前 scope，其餘 captured detail 不重�
 `ready.can_run` 只表示環境 readiness。它檢查 entry、active context、SoC 與至少一張 tab 是否存在，缺項列在 `ready.missing`。未 open entry 時 missing 包含 `entry`。它不驗證任何 tab 的表單，也不保證 holder、busy 或硬體 guard 會允許 Run。
 
 即使 `ready.can_run=true` 且 `ready.missing=[]`，表單仍可能缺必填值。Run 前用 `draft_read(target)` 讀完整錯誤，再用 `draft_describe` 查欄位能力。環境 readiness 不能代替表單驗證。
-Tab `draft_read` 的 `diagnostics` 取整份已接受草稿的驗證結果，不受 tone picker 限制，也不含 Qt 尚未接受的文字。每列有 logical `path`、目前的 `message`、原始 `name`／`index`、`seed_source`、`seed_status` 與 `uncalibrated`。
-`message=null` 表示該列沒有目前錯誤。`seed_status` 的 missing／available／literal 描述 Open／Reset 的初值來源，補值不改寫它。`uncalibrated` 只讀作者標註，true 表示未校準候選，false 表示 measured，未知為 null。Run admission 仍會檢查目前表單與動態條件。
+整表與逐 tone 診斷見 [Tab cfg 協定](#tab-cfg-協定)。
 
 全域 [`status()`](tools_operation.py) 的 `running` 列 GUI registry 的全部 live operations，沿用 [`operation.active` 的欄位](../../gui/app/measure/remote/README.md#operation-lifecycle)，只將 `op` 映射成 MCP handle。`tabs` 列 tab、adapter 名及是否正在 Run；`executions` 只列本 MCP session 的非終態 execution，包含 recipe 和 standalone analysis，不列其他 MCP session 的 recipe。
 `terminal_count` 計算所有本地終態 execution，包含 standalone analysis。
@@ -557,7 +514,7 @@ Tab `draft_read` 的 `diagnostics` 取整份已接受草稿的驗證結果，不
 以 `wait(op=...)` 等待已知的 GUI operation handle。可從 `running` 取得 handle；終局已交付時，只要 GUI 還保留該 handle 就可查結果。`wait(execution=...)` 等本地後續處理與當次 image 交付。活著的 GUI operation 沒有取消 hook 時，`cancel(op=...)` 回 `not_cancellable`。
 Recipe 正在 Run 取數時，`status(execution)` 讀取 GUI 的 `progress` bars，`wait(execution)` 使用同一 Run 最近一次由 status 取得的進度。
 若有 ETA，`eta_s` 取各 bar 的最大秒數。當前 Run 尚無進度快照或取數已結束時，省略兩欄。
-`wait.timeout` 單位為秒，預設 60，上限 300。逾時回目前狀態，不取消工作。
+`wait.timeout` 單位為秒，範圍 0–300，預設 60。逾時回目前狀態，不取消工作。
 Execution ID 是 session-local，不是持久恢復機制；query 不建立新的寫回授權。
 
 ### 作者 await 邊界
@@ -566,7 +523,7 @@ Lab 作者的 await 邊界與檢查入口見 [recipe 作者契約](../../../../z
 
 ## Workflow tools
 
-Workflow 工具在同一 measure MCP session，透過 `workflow_answer` 回答 workflow 的問題。
+[Workflow 工具](tools_workflow.py)在同一 measure MCP session，透過 `workflow_answer` 回答 workflow 的問題。
 所有命令都不以 GUI toggle 或目前選中的 tab 作為 target，沒有 workflow 模式切換 RPC。
 名稱必須明填，不預選實驗室 workflow。GUI 掛載新開的 owner 時會選中新 tab，並切到 Workflow 模式。
 
@@ -575,7 +532,7 @@ Workflow 工具在同一 measure MCP session，透過 `workflow_answer` 回答 w
 | `workflow_open` | `name`，回 `tab_id/name/tab` snapshot，可同名多開。 |
 | `workflow_close` | `tab_id`，回 `tab_id/closed`。Busy 回 false，不替 caller Stop。 |
 | `workflow_status` | 可選 `run_id`。明填回 native status 與 tab 識別，省略/null 回 names 與全部 opened tabs。 |
-| `workflow_start` | `tab_id/run_id`，可選 `plan/tunables` batches。回 pending `handle`，用既有 `wait(op=handle)` 觀察終局。 |
+| `workflow_start` | `tab_id/run_id`，可選 `plan/tunables` batches。`run_id` 為 32 個小寫十六進位字元。回 pending `handle`，不是 native run 已放行的證明；用 `wait(op=handle)` 觀察終局。 |
 | `workflow_stop` | 明填 native `run_id`。Stop 維持 script scope，等 terminal delivery。 |
 | `cancel` | 明填 `run_id`，可選 scope 與 expected，經 `workflow.cancel` 核對 native active_path，不另建 workflow execution。 |
 | `draft_read` | Workflow target 加可選 logical `path`；省略讀根，回 authored input、普通葉值與 Form 錯誤。 |
@@ -604,59 +561,29 @@ Tunables Apply 的 ops 套用到當前草稿，`[]` 直接提交當前草稿。
 工具表是固定手寫，沿 live catalog 的 timeout、權限及 session operation mapping。
 錯誤保留 code/message/reason/data，不重試、不回滾。Observer 可讀取草稿與 native 狀態，
 mutation 仍受 holder、busy 與[硬體 gate 的 Run／workflow 互斥](../../../../docs/adr/0062-experiment-workflow.md#一個-run-的-operation)限制。Terminal records/figures 可繼續讀取。
-Status 的 `pending_question` 是固定
-`{request_id, question_type, question, answer_schema}` envelope。只有 question 含
-作者欄位，沒有問題時為 null。原題 request_id 必須隨 answer 回傳。Engine 先比對
-ID，再驗 schema。錯 ID 或無 pending 問題回 `precondition_failed/question_mismatch`，
-data 帶目前 pending_request_id 或 null，不改 lifecycle、不記 accepted answer。
-錯欄位回 `invalid_params/answer_validation`，問題保留供重試。
+答題先用 `workflow_status` 取 `pending_question.request_id` 和 `answer_schema`。錯 ID 或無 pending 問題、錯欄位都不消耗問題。錯誤和重答所需的 pending ID 見 [Measure RPC〈Workflow namespace〉](../../gui/app/measure/remote/README.md#workflow-namespace)。
 
-`last_exchange` 保留最近問題、已接受的 answer 或 null，以及
-waiting/submitted/answered/cancelled 狀態。它與 GUI 共用 headless owner。
-Submitted 不表示已接受，錯型答案不記入 answer。整個 coroutine 留在同一 worker，
-Ask 與 Answer 都不新增 worker segment。根 Stop 令同一 worker 的 `ask` 拋 `ScriptCancelled`，
-不回 `None`。Ask 保留該次 `workflow` lease（不是實驗的 `run` lease），直到 owner 交付終局才釋放。
+`last_exchange` 的 submitted 不表示已接受；狀態欄位見 [Measure RPC〈Workflow namespace〉](../../gui/app/measure/remote/README.md#workflow-namespace)。Ask／Answer 不另開 worker，工作在終局前保留 workflow lease；根 Stop 不用 None 代替答案，見 [ADR-0095〈Async 協作與控制命令〉](../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。
 
 Figures 與 GUI pane 使用相同投影。Workflow 圖名維持 `<name>`，目前 operation 圖名為 `operation/<name>`。新 attempt 整組替換 operation 圖，terminal 保留最新一組。Workflow 層登記圖名時拒絕 `operation/` 前綴。
 
-Records 依 commit_seq 查詢，包含配置 directory、committed_at、實際讀過的 revisions、
-record_type 與 operations。配置目錄順序不等於 commit 順序。Operation facts 包含
-kind、iteration 內 attempt、started_at/finished_at、
-outcome、reason 與 stopped，另有一基 iteration。這與作者 Completed.facts 使用同一
-OperationFacts 結構。裝置快照由 run_core 寫入 RunRecord metadata，不在 operation wire facts。這些是 framework 事實，不代表作者已保存所有原始量測檔案。
+Records 按 `commit_seq` 查。配置目錄順序不等於 commit 順序；持久內容不代表已存齊作者的原始資料。原生欄位及裝置證據所在見 [Measure RPC〈Workflow namespace〉](../../gui/app/measure/remote/README.md#workflow-namespace)與[〈Workflow operation facts〉](../../gui/app/measure/remote/README.md#workflow-operation-facts)。作者的 `Completed.facts`、iteration 和 attempt 的意義見 [Workflow〈Facts 與讀取〉](../../experiment/workflows/README.md#facts-與讀取)。
 Running 或 waiting 都可 Apply；revision 在下一次 tun.current 讀取生效，不追改當前
 operation 的 cfg。每個 operation 只呼叫一次，合作停止的回傳值直接交給作者。
 Status 仍用公開讀取／polling，不新增 lifecycle subscribe。
 
 ## 分析、互動與寫回
 
-`tab_analyze` 在既有 Run／Load 上啟動 Primary 或 Post，沒有 recipe 身分。
-它不補存 raw，raw_data 的 run_id／saved 沿 GUI owner 的當次觀察。
-run_id 在保存前已存在，saved 只在 measurement_data 全部保存時為 true；
-尚未捕捉到觀察時 raw_data 為 null。
-這與 analysis artifact 保存分開，status 不重查目前 tab。
+[`tab_analyze(tab, stage="primary", params={})`](tools_run_analyze.py) 在既有 Run／Load 上起一次分析，無 recipe 身分。`stage` 可選 `"post"`；`params` 是具名分析參數，省略則保留當前值。它不補存 raw。當次捕捉的 `raw_data` 不隨後續 status 重查；ID 與 saved 的意義見 [Measure RPC〈Completion and provenance〉](../../gui/app/measure/remote/README.md#completion-and-provenance)。
 
-Operation-bound analysis 回覆附 `presentation`，記錄來源 `run_id`、
-`stage`（primary／post）、目前 pane 的 `figure_names` 與 `figures_replaced`。
-Primary 的 `presentation.summary_lines` 是 GUI Analysis 同次顯示的 adapter 文字。
-沒有可顯示的行時省略此欄位。文字不在原生 `summary` 或 execution `actual`。
-Standalone summary 放在 `analysis.<stage>.presentation`，full 放在
-`result.presentation`；recipe full 放在 `details[].analyses[].presentation`。
-`figures_replaced=true` 表示同 Run、同 pane 原有非空圖集合已被這次分析替換，
-舊圖不能再從該 pane 取得。它不表示任何 Save 檔案已覆寫。
-需要比較模型時，先另存舊圖或保留當次 MCP image，再提交新分析。
-新 Run／Load 清除這個 pane 歷史；Primary 更新也使舊 Post 失效。
-缺來源 metadata 時 run_id 為 null，不拿目前工作點補歷史。
-Mux qubit summary 保留完整原始位置與 Q 名，例如 Q3／Q5 專掃仍為
-`position=2,name=Q3` 與 `position=4,name=Q5`，不把參與順序重編成 0／1。
-圖名仍由實驗定義，例如 `fit_2`；framework 不從圖名推測 Q 身分。
+`presentation` 的來源、圖名、pane 替換與 Primary 摘要文字見 [Measure RPC〈Analysis presentation〉](../../gui/app/measure/remote/README.md#analysis-presentation)。Standalone summary 放在 `analysis.<stage>.presentation`，full 放在 `result.presentation`；recipe full 放在 `details[].analyses[].presentation`。
+需要比較模型時，先另存舊圖或保留當次 MCP image，再提交新分析。Mux qubit summary 保留完整原始位置與 Q 名，例如 Q3／Q5 專掃仍為 `position=2,name=Q3` 與 `position=4,name=Q5`，不把參與順序重編成 0／1。圖名由實驗定義，framework 不從名字推測元素。
 
 Standalone analysis execution 等原 GUI operation 完成，讀結果、保存 analysis artifacts，
 再以原 opaque operation 讀一次 writeback preview。
 沒有圖也讀候選，Read 失敗保留已有 result、當次 Save report 與 image，回 writeback_read error。
 來源 superseded 不改讀新 pane，不 retry。
-Post start receipt 的 `result_read_timeout_seconds` 來自 owner，以 5 秒加每個 measured tone 5 秒計算，上限 60 秒。
-Standalone 與 recipe 使用同一欄位，缺欄時用 5 秒。GUI Post read handler 的 ceiling 是 60 秒。
+Standalone 與 recipe 都採 Post start receipt 的 `result_read_timeout_seconds`，缺欄才用 5 秒。GUI receipt 和 handler 的 60 秒上限見 [Measure RPC〈Completion and provenance〉](../../gui/app/measure/remote/README.md#completion-and-provenance)。
 Post 結果讀取失敗時，execution 回覆保留同一份 `recovery`；依上方 Runtime 的 snapshot 與 source-bound RPC 步驟讀回。
 這個自動保存是 standalone 工具契約。Recipe 作者用 `save_on_exit()` 收尾，或直接呼叫 `tab.save()`。
 
@@ -670,8 +597,8 @@ Owner 在同一個 tracked Primary／Post operation 驗證並套用更新，不�
 `answer_and_wait` 將回答交給明確提出問題的 recipe，由 recipe 決定後續動作。
 未知參數、型別不符與 owner admission 錯誤直接回報，不重試。
 
-`tab_interact` 不帶 payload 時讀 committed state、commands、info、preview_active 與圖，
-不改焦點。帶 payload 時 GUI 驗證命令並跟隨 Analysis pane。
+`tab_interact(tab, payload?, timeout?)` 不帶 payload 時讀 committed state、commands、info、preview_active 與圖，
+不改焦點。帶 `{"command": ..., "args": ...}` 時，從 committed state 的 commands 選動作，GUI 驗證後跟隨 Analysis pane。
 `done` 由原 operation 的 owner 接著處理。它接受頂層 `timeout`，recipe 預設 300 秒，
 standalone analysis 預設 2 秒。GUI 確認後，當前互動從待辦移除，並在等待期限內回傳下一個交接或終態。
 純讀與 command 都要求 holder，owner-loop commit 依序生效，沒有自動 retry。
@@ -690,10 +617,12 @@ Recipe 的 typed T 驗證不會補資料或更改這份 owner summary。
 `stage="primary"` 或 `"post"` 只讀寫該 stage，另一 stage 列為 skipped。
 省略或 null 讀寫兩個 stage。同 target 跨 stage 時仍回 ambiguous，訊息列出可選 stage。
 Arb 資產提案的 kind 是 `arb_asset`；以資產 key 選取，不能改 key 或樣本。
-Preview 只送 `sample_count`、`duration_us`、`peak_abs` 摘要。若已選 module 引用不存在的 arb key，
-必須同時選同一 stage 的資產提案。收據的 `after` 回提交狀態、樣本數與微秒長度。
+Preview 只送 `sample_count`、`duration_us`、`peak_abs` 摘要，收據的 `after` 回提交狀態、樣本數與微秒長度。
+
+**Arb 引用。** Apply 不檢查 module 引用的 arb key，也不要求同批選資產。使用前要先有該資產；key 在解析波形時才檢查。理由見 [ADR-0008〈Arb 引用只在解析波形時檢查〉](../../../../docs/adr/0008-cfg-editor-session.md#arb-引用只在解析波形時檢查)。
+
 Record proposal 的 kind 是 `record`，ID 是 `record-<n>`，逐目的地清單使用 `written.records`。
-Record JSON 由 adapter 組裝，框架只補 provenance 信封。Wire 123 不接受舊 sample 名稱。
+Record JSON 由 adapter 組裝，框架只補 provenance 信封。
 items 省略或 null 寫所選 stage 的全部項目，[] 寫零項，不看 GUI 勾選，也不回答 recipe。
 工具先讀所選 stage 的結果與 preview，再拒絕未知、重複或所選範圍內的同名，
 全部通過後才以當前 session ID 寫入。
@@ -713,9 +642,7 @@ Recipe 的 captured 問答與這個當前 draft 工具不同。
 Recipe 呼叫 `accept_writeback(selections)` 時，才將已捕捉候選的 IDs 及覆寫一次交給 owner。
 回答本身不授權寫入。
 Destination.path 保留 owner actual_path，entry_name 與 point 只報 preview 當下位置。
-RPC preview 的 destination_context 與 receipt destination 只含 entry_name、point，不含 kind。
-Global 的 point 為 null；未開 entry 仍可預覽合法 draft，兩個位置欄位與 current 都為 null。
-已提交 receipt 的 entry_name 必為字串。Apply 重新選當下作用中文件組，未開 entry 的非空寫入以 no_context 拒絕。
+原生 preview 和 receipt 的位置欄位見 [Measure RPC〈Captured writeback〉](../../gui/app/measure/remote/README.md#captured-writeback)。未開 entry 仍可預覽合法 draft，此時 current 為 null。Apply 重新選當下作用中文件組，未開 entry 的非空寫入以 no_context 拒絕。缺歷史來源不擋不依賴該來源的提案，見 [ADR-0008〈Writeback proposal 與提交〉](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 Recipe 型別與 execution 投影沿用這些欄位，固定來源與 opaque path 不變。
 元素 index／name 由 lab owner 明確提供，framework 不從 row offset 或 participants 猜 identity。
 Full 查詢保留原生候選與目的地，不把 preview 當成授權。
@@ -735,26 +662,7 @@ Module 用不含表單包裝層的 Spec 路徑，例如 `["waveform","length"]`�
 同次提交候選和覆寫時，`tab.writeback_write` 與 `tab.writeback_accept` 的 module `edits` 也接收 `draft_edit` 的 `{path,value}`、`{path,select}` 或 `{path,command}` 操作。目的地參照不變。
 參數、Library 與 aliases 的日常操作依上方「Point 檔案讀寫」直接讀檔、編輯並 reload。
 `value.list`／`value.read` 仍可經 `rpc_call` 查詢已註冊的值來源，不開 Inspect、不切頁，也不改既有 Form／Run 的 capture。
-Aliases 在 Inspect 第三頁。
 GUI 在每次 dispatch 檢查 holder、source 與 readiness，preview 不取代這些檢查。
-
-## 連線與觀察
-
-`connect` 可連既有 GUI 或依 launch 參數啟動。啟動腳本可連硬體，執行前須審閱腳本並取得授權。首次 label 預設 `agent`，mode 預設 `owner`；`readonly` 永不取得控制權。Owner 在未鎖定 Local 自動取得。GUI 鎖定或別的在線 holder 不阻止連線，回覆的 `control` 顯示 `{holder, locked, online, me}`。身份初始化在認證與 wire 檢查之後、catalog 之前。省略 label/mode 的重連保留原身份，顯式換身份會重開 socket。
-
-`rpc_call` 提供 `control.status`、`control.acquire`、`control.release`。重複 connect 同一身份只查詢現在的控制狀態，不自動再 acquire。四種控制拒絕 `not_holder`、`control_locked`、`control_held`、`readonly_connection` 在 MCP `isError` 的文字 content 中保留 JSON `error`，包含原生 code、message、reason、data。GUI 負責每次 dispatch 的權限判定，MCP 不複製 holder 規則。
-
-Control token 留在 session 供重新握手；顯式切換 port 不沿用前一 GUI token，tool log 遮蔽 token。認證失敗與 wire 不相容分別回報。Bridge 不會把仍活著的自有 GUI 當成可在另一空 port 再啟動的程序。
-
-Session 將 GUI operation ID 映射為 opaque integer handle。明確重連或 EOF 後清除 catalog 與舊 handle 對應。GUI 可重用 wire ID，MCP session 不重用已外露 handle。`status().running` 中的 `op` 沿用同一映射，不論 operation 由誰啟動。每次 wire 操作前先確認連線，再解析 handle；不向新 GUI 重送舊 ID。
-
-GUI 在 owner dispatch 檢查目前 holder，不維護每連線 seen baseline。MCP 不保存第二份 authority 或版本表，也不以隱藏讀取解鎖 mutation。只讀 method 可由 observer 使用，`tab.interact` 的純讀與 command 都要求 holder。控制身份與 domain readiness、busy、source-bound operation 及 authentication 分別檢查，見 [ADR-0070](../../../../docs/adr/0070-control-identity.md)。
-
-接手既有或重啟後的 GUI 時，按操作需要讀 tab、SoC、context 與 device snapshots，核對實際狀態，不是建立寫入許可。Context 可能包含大型敏感資料，不可序列化時完整讀取失敗。摘要與 resource counters 不代替內容。
-
-用 `draft_read` 查 cfg 草稿、`draft_describe` 逐層查看欄位、`draft_edit` 修改。三者沿用 tab 固定來源。Reset 重新捕捉來源及 defaults。Run 只接受目前有效值，並隔離執行值與 source provenance。後續編輯不改已接受 Run，轉移或斷線也不取消它。新 holder 可取消，observer 可 wait。
-
-Admission 拒絕、斷線或 timeout 都不自動重送。傳輸失敗不證明 mutation 沒有副作用；先讀現況，再由 caller 決定下一步。
 
 ## 傳輸與關閉
 
@@ -763,7 +671,7 @@ Measure MCP server 啟動 stdio loop 時，透過[共用 logging helper](../../u
 及其子 logger 的 DEBUG 以上訊息，也收錄傳到 root 的其他 WARNING 以上訊息與 Python warnings。
 Logger 不寫 stdout，tool call log 維持獨立。
 
-Shared SocketTransport 以 shared framing 限制每個 frame 為 8 MiB UTF-8 bytes，不含換行，不分批。超大 request 在送出前拒絕，連線仍可用。超大 response 關閉連線並回 `message_too_large`，不能假定 mutation 未執行。重新連線會初始化身份並重載 catalog，舊 handle 不跨連線使用。
+Frame 上限及 oversized request／response 的不同後果見 [GUI 共用 transport](../../gui/README.md#remote-response-delivery-remote)。超大 response 的 `message_too_large` 不證明 mutation 未執行；不要用舊 handle 跨連線等。
 
 `tab_close` 只檢查該 tab 的 live operations 與未保存的量測資料；RPC `app.shutdown` 檢查整個 GUI。`discard_unsaved` 不能略過 `busy`。Shutdown 回覆的 `shutting_down` 與 PID 表示已接受正常關閉要求，不保證程序已退出；RPC 不等 process exit、不強制終止。見 [GUI 的關閉放行與收據](../../gui/app/measure/remote/README.md#shutdown-receipt)。
 
@@ -771,6 +679,11 @@ MCP server 結束時斷線並加入其 workers。它不關閉 GUI，也不保證
 
 ## 驗證
 
-`tests/mcp/measure/` 經 public tools/session 與 recording transport 驗證 recipe、分析、catalog、連線、holder admission 與 operation。GUI remote/service 測試驗證 socket 與 GUI-origin 路徑。離線選集只用 fake/mock，不啟動真儀器；fixture 與測試歸屬見 `tests/README.md`。
+`tests/mcp/measure/` 經 public tools/session 與 recording transport 驗證 recipe、分析、catalog、連線、holder admission 與 operation。GUI remote/service 測試驗證 socket 與 GUI-origin 路徑。離線選集只用 fake/mock，不啟動真儀器；fixture 與測試歸屬見 [測試 README](../../../../tests/README.md)。
 
-Entry new/open 安裝 GLOBAL 參數環境，不自選 point。GLOBAL 與 POINT 都可 Run、Analyze、Save、WB 與 Inspect 編輯，各項仍須通過自己的 holder、busy 與輸入檢查。WB 的 Preview 顯示當下作用中位置，Apply 重新取得作用中文件組；歷史 capture 只供提案求值，不決定目的地。空歷史環境本身不阻擋寫回。
+## 跨模組契約
+
+- [ADR-0065〈固定來源與 Form library key〉](../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)：表單來源何時重新捕捉。
+- [ADR-0066〈取消與互動〉](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)與 [ADR-0095〈路徑、選擇器與跨 process 投影〉](../../../../docs/adr/0095-workflow-recipe-cooperation.md#路徑選擇器與跨-process-投影)：GUI 終局與腳本取消的分界。
+- [ADR-0067〈Adapter capability 與事件〉](../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)：分析互動由 GUI owner 提交。
+- [ADR-0075〈四層〉](../../../../docs/adr/0075-agent-interface-layers.md#四層)：agent、recipe、GUI 草稿與持久文件的接口。
