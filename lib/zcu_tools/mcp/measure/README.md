@@ -6,7 +6,9 @@
 - 選擇工作入口：[Recipe 與 execution](#recipe-與-execution)、[Workflow tools](#workflow-tools)、[既有資料的分析與寫回](#分析互動與寫回)。
 - 查進度或接手：[Runtime 與回覆](#runtime-與回覆)、[取消與缺參](#取消與缺參)。改表單讀 [Tab cfg 協定](#tab-cfg-協定)，改持久文件讀 [Point 檔案讀寫](#point-檔案讀寫)。
 
-MCP 的 stdio、GUI 的本機 socket 及 live catalog 的分工見 [ADR-0068〈分層與連線〉](../../../../docs/adr/0068-remote-transport.md#分層與連線)和[〈Method 與一致性〉](../../../../docs/adr/0068-remote-transport.md#method-與一致性)。啟動組合根與 profile 見 [mcp_servers](../../../../mcp_servers/README.md)。
+本文用 holder 指目前持有 GUI 控制權的身份，用 capture 指 tab 或操作固定使用的來源，用 pane 區分 Primary 與 Post 分析。Admission 是 GUI 接受操作前的檢查。原生回覆指 GUI RPC 本身的回覆，尚未由 MCP 封裝。
+
+MCP 的 stdio、GUI 的本機 socket 及 live catalog（GUI 目前可用的方法表）的分工見 [ADR-0068〈分層與連線〉](../../../../docs/adr/0068-remote-transport.md#分層與連線)和[〈Method 與一致性〉](../../../../docs/adr/0068-remote-transport.md#method-與一致性)。啟動組合根與 profile 見 [mcp_servers](../../../../mcp_servers/README.md)。
 
 ## 連線與觀察
 
@@ -122,7 +124,7 @@ Recipe 內部仍走 owner API，無須改成直接編輯檔案。
 
 `recipe_guide(adapter)` 以明填的 adapter 名查詢 GUI `adapter.guide`，回傳 adapter 與 `guide: {markdown, resource_dir}`。Recipe 可以操作多個 adapter，工具不推測 recipe 到 adapter 的 mapping。Markdown 保留全文；resource_dir 是 GUI host 的絕對目錄字串，未宣告 guide 時是 null。Guide 中的圖片使用相對路徑，agent 需要時自行從該目錄讀取。工具不讀圖、不附圖；跨機 agent 可能無法存取這個路徑。
 
-`device_setup(name, cfg)` 接受 partial Info patch。工具先讀 before snapshot，合併 before.info 與 caller patch，再送一次完整 `device.setup(name, cfg)` RPC。Before Info 有 value_unit 欄位且 patch 含 value 時，caller 必須明填 value_unit，不能借 before 的 unit。這項規則同樣適用於 FakeDevice。只改 output／rampstep 不需要 unit。欄位必填、extra、mode/unit 與 limits 由 RPC 的同一 Info model validator 拒絕，connected admission 由 GUI DeviceService 擁有。儀器名稱、flux 規則與單位由 caller 和裝置 owner 決定。
+`device_setup(name, cfg)` 接受 partial Info patch。工具先讀 before snapshot，合併 before.info 與 caller patch，再送一次完整 `device.setup(name, cfg)` RPC。Before Info 有 value_unit 欄位且 patch 含 value 時，caller 必須明填 value_unit，不能借 before 的 unit。這項規則同樣適用於 FakeDevice。只改 output／rampstep 不需要 unit。欄位必填、extra、mode/unit 與 limits 由 RPC 的同一 Info model validator 拒絕，connected admission 由 GUI DeviceService 擁有。儀器名稱、flux 規則與單位由 caller 和裝置 owner 決定。校準量的定義與多儀器座標模型見 [analysis〈多 device flux 座標〉](../../analysis/README.md#多-device-flux-座標)。
 
 換工作點時，從目標 point 的 `parameters.yaml` 取各元件的 `components.<name>.flux`，使用 `offset` 與帶號的 `period`。
 離線腳本用 `from zcu_tools.analysis.flux import DevicePeriod, FluxFrame, solve_device_values`。
@@ -254,7 +256,7 @@ Recipe 可按任意順序多次呼叫 `ask_writeback`。空候選直接返回略
 省略整筆候選可略過，整題略過用 `{accepted:false,selections:[]}`。明填 `value:null` 交 owner 驗證。
 拒絕卻選了候選、重複 ID 或未知 ID 時，helper 拋出 `InvalidWritebackSelectionError`。
 MCP `answer_and_wait` 回 `reason="invalid_input"`、`message` 與原 `pending_request_id`，caller 可用同一 request ID 重答。
-這兩個錯誤由 [MCP 的 recipe writeback helper](recipe_writeback.py) 宣告。C13 只讓 MCP 使用 GUI remote 契約，不可匯入 `gui.expected_error`；producer 分工見 [ADR-0068〈事件與錯誤〉](../../../../docs/adr/0068-remote-transport.md#事件與錯誤)。
+這兩個錯誤由 [MCP 的 recipe writeback helper](recipe_writeback.py) 宣告。MCP 只使用 GUI remote 契約，不可匯入 `gui.expected_error`；producer 分工見 [ADR-0068〈事件與錯誤〉](../../../../docs/adr/0068-remote-transport.md#事件與錯誤)。
 
 `question.evidence` 附 tab、Run ID、指定階段的 adapter 分析 `summary`、`invalid`、`presentation` 與 PNG 路徑。
 Helper 提問前以分析 operation 及圖名向 GUI [取圖](../../gui/app/measure/remote/README.md#completion-and-provenance)，將 PNG 寫入該 execution 的暫存目錄。
