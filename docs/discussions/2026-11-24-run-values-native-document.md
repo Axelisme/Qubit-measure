@@ -25,7 +25,7 @@ Mux Echo／Ramsey 的實際 detune 隨 Tone、不隨 delay；舊做法把它和�
 
 - Applied cfg 適合比對真的讀回的裝置設定，卻會把 detune 估值混進輸入，CZ 時長也沒有對應 cfg 路徑。掛變數屬性沒有哪個 CZ 變數負責時長；輔助座標能對 Tone，卻不自然地表達整次 Run 的時長，公開兩者還要改通用 reader。
 - `docs/metadata` 給只讀 Run 身分的 caller，不必與實驗欄位同時演進。根屬性夠放純量但向量需另定表示；不透明 `groups` 能存大陣列，為短向量另維護 HDF5 codec 不划算。新增命名空間會擴通用格式；另存檔也容易在搬移時漏帶。
-- 同檔獨立 JSON 用既有容器介面就能存純量和短向量，datafile 不解釋實驗欄位。這不是把 Run 固定值當成可選量測變數。
+- 同檔獨立 JSON 用既有容器介面就能存純量和短向量，datafile 不解釋實驗欄位。這不是把 Run 固定值當成可選量測變數；[ADR-0063 的 Native／Labber 分工](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)另定量測變數的驗證和匯出選集。
 
 ## 缺值、版本和遷移
 
