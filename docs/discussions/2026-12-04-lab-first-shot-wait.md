@@ -25,4 +25,4 @@ basis:
 
 ## 舊 Run 如何讀
 
-不加舊 cfg reader、alias 或遷移。若只去掉舊 key 再按新版欄位驗回，會遺失當時指定的等待，也無法保證新版 Analyze 適用。這次沿用[實驗 cfg 改名的先例](2026-11-20-experiment-naming-and-display.md)，升 cfg major。這不是[原生結果軸切換](2026-11-22-two-qubit-native-axis-cutover.md)，不改 tag、變數或軸。相容的 Result 和 metadata 仍能 Load，需要歷史 cfg 才能做的 Analyze 用能還原它的舊版。不改寫舊檔或打包舊環境；現行讀法見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
+不加舊 cfg reader、alias 或遷移。若只去掉舊 key 再按新版欄位驗回，會遺失當時指定的等待，也無法保證新版 Analyze 適用。這次沿用[實驗 cfg 改名的先例](2026-11-20-experiment-naming-and-display.md#改實驗-cfg-名稱時怎麼處理舊-run)，只有實際移除持久欄位的實驗升 cfg major。這不是[原生結果軸切換](2026-11-22-two-qubit-native-axis-cutover.md)，不改 key、tag、變數或軸。相容的 Result 和 metadata 仍能 Load，需要歷史 cfg 才能做的 Analyze 用能還原它的舊版。不改寫舊檔或打包舊環境；現行讀法見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。

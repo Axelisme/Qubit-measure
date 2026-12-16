@@ -4,7 +4,6 @@ status: active
 superseded_by: null
 related:
   - 2026-11-22-two-qubit-identity-and-neutral-positions.md
-  - 2026-11-21-form-gain-range.md
 basis:
   repo:
     review_base: 85e48d392961e9d990797febc27b761ea4b30fca
@@ -27,4 +26,4 @@ basis:
 
 只在 `adapter.run` 驗仍在 acquisition 前，但 RunContext 當時沒有 Form capture，recipe readiness 也不會提前拒絕。鎖 slot 或 selector 會拿掉手填和換源，仍不能證明物理身分。逐 tone 核對 ADC 可抓某些路由交換，不能證明 tone 對應的元件和校準。若要辨識同長來源，library 與 inline 都得有顯式 tone owner，會改資產和編輯契約。等長不代表順序正確，仍由操作員確認。這次不用通用校驗 hook，也不改 Qt 錯誤呈現；Qt 當時能擋 Run，但不能保證把只在 lowering 才出現的錯誤畫在欄位旁。
 
-原調查與離線驗收未入庫。驗收用真 joint_readout 的 Form／Resource，查兩 tone 範本、明示來源的三成員合成變體，以及換成較短 ref／inline 時的拒絕與恢復。未開畫面、啟動實驗或讀硬體。[Lab 的 mux 綁定驗證](../../zcu_lab/v2/support/measure/README.md#mux-綁定驗證)有目前的接線與錯誤邊界。
+原調查與離線驗收未入庫。驗收用真 joint_readout 的 Form／Resource，查兩 tone 範本、明示來源的三成員合成變體，以及換成較短 ref／inline 時的拒絕與恢復。未開畫面、啟動實驗或讀硬體。[Lab 的 mux 綁定驗證](../../zcu_lab/v2/support/measure/README.md#mux-綁定驗證)說明第一道拓撲檢查，[家族 Form](../../zcu_lab/v2/support/measure/paired_qubits.py)實作第二道 tone 數檢查和 `FormErrors`。

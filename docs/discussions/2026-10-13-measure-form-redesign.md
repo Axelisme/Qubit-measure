@@ -40,7 +40,7 @@ basis:
 
 ## 裝置直接寫具名欄位
 
-Device snapshot 已另存 `/device`，儀器也改為直接操作 driver。使用者否決讓 core 宣告角色再作為 `RunContext` 的 key：core 只宣告實驗，不知道 GUI、MCP 或 Notebook 的包裝。當時選擇把 `dev` 袋子換成具名欄位，由 adapter 解析 alias，連 GUI 的 `flux_dev` 初值也填 direct 名稱。改成額外 run 參數會另需 provenance。使用者不要遷移舊 `dev`，理由是改版後還沒有實驗在用。舊宣告背景見 [ADR-0012〈Context-free measure definition〉](../adr/retired/0012-cfgbuilder-value-layer-fluent-assembly.md)。
+Device snapshot 已另存 `/device`，儀器也改為直接操作 driver。使用者否決讓 core 宣告角色再作為 `RunContext` 的 key：core 只宣告實驗，不知道 GUI、MCP 或 Notebook 的包裝。當時選擇把 `dev` 袋子換成具名欄位，由 adapter 解析 alias，連 GUI 的 `flux_dev` 初值也填 direct 名稱。改成額外 run 參數會另需 provenance。使用者不要遷移舊 `dev`，理由是改版後還沒有實驗在用。[ADR-0073〈Core 使用具名裝置欄位〉](../adr/0073-measure-form-derivation.md#core-使用具名裝置欄位)記現行直接裝置名稱的分工；[退役 ADR-0012](../adr/retired/0012-cfgbuilder-value-layer-fluent-assembly.md)記的是舊 builder，不是裝置遷移規則。
 
 ## 留下的問題
 

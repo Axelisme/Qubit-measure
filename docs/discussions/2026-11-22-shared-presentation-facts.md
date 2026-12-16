@@ -19,7 +19,7 @@ basis:
 
 ## 為什麼不保存完整採集摘要
 
-當時 RunMetadata 沒有完成輪數、提前停、實際 shot 數或施加值。Schedule 知道取數進度，但一個 Run 可有多次 acquire 和 retry，合併這些數字得另訂規則。只在 session 顯示不必改存檔，卻仍需新增 runtime 到 Analyze 的通道，重開也沒了。使用者不需要前三項，不為此擴大 RunMetadata。[ADR-0062](../adr/0062-experiment-workflow.md)記 Schedule 所在的執行分工。
+當時 RunMetadata 沒有完成輪數、提前停、實際 shot 數或施加值。Schedule 知道取數進度，但一個 Run 可有多次 acquire 和 retry，合併這些數字得另訂規則。只在 session 顯示不必改存檔，卻仍需新增 runtime 到 Analyze 的通道，重開也沒了。使用者不需要前三項，不為此擴大 RunMetadata。[ADR-0062〈Capability 與 driver limits〉](../adr/0062-experiment-workflow.md#capability-與-driver-limits)說明為什麼取數觀察留在取數日誌。
 
 T2 Ramsey 已回傳實際 detune，原先卻沒有 GUI／MCP 共用的顯示入口，也沒有把它保存到 native 結果。重開只能列原 cfg 的 Reps×Rounds，不用 cfg 猜實際 detune。使用者把是否保存實際值留給各實驗。Adapter 直接提供顯示行，不用 Result summary 或 recipe payload 再編碼一份。
 

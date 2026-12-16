@@ -5,9 +5,6 @@ superseded_by: null
 related:
   - ../adr/0092-experiment-figure-presentation.md#呈現規範
   - ../adr/0075-agent-interface-layers.md#判讀依據放知識庫
-  - 2026-11-20-experiment-naming-and-display.md
-  - 2026-11-20-recipe-report-polish.md
-  - 2026-11-20-rb-round-reduction-and-fit-quality.md
 basis:
   repo:
     wave/presentation-rules-20261122/integration: 5832fe32321e68e7cde5b90a66528d32b8052a09
@@ -19,7 +16,7 @@ basis:
 
 ## 結論
 
-使用者 2026-11-22 選擇讓圖只放物理量、模型與判讀，由存檔路徑定位 Run，GUI 和 MCP 的 Analyze 摘要另列採集資料。當時只有對數值大小敏感的一維圖須畫逐點誤差棒，判峰位的 spectrum 和二維圖例外。這承接 11-20 的 R0–R9 及統一顯示單位；顯示改用同套詞彙（如 µs），不改保存的單位。[ADR-0092〈呈現規範〉](../adr/0092-experiment-figure-presentation.md#呈現規範)記現行摘要、來源與誤差棒分工。
+使用者 2026-11-22 選擇讓圖只放物理量、模型與判讀，由存檔路徑定位 Run，GUI 和 MCP 的 Analyze 摘要另列採集資料。當時只有對數值大小敏感的一維圖須畫逐點誤差棒，判峰位的 spectrum 和二維圖例外。這承接 11-20 的 R0–R9 和統一顯示單位；該版 `figure-style.md` 見 Git `5832fe323`。顯示改用同套詞彙（如 µs），不改保存的單位。[ADR-0092〈呈現規範〉](../adr/0092-experiment-figure-presentation.md#呈現規範)記現行摘要、來源與誤差棒分工。
 
 ## 讀者少了哪些資訊
 
@@ -42,6 +39,8 @@ R0 讀者懂物理、不看實作，只看表單、guide、Live、Analyze 圖與
 
 ## 後記
 
-11-22 稍後，[連線與 spectrum 討論](2026-11-22-data-point-lines.md)取消一維 spectrum 的 shot SEM 例外，二維圖仍不套用；[共用摘要討論](2026-11-22-shared-presentation-facts.md)把摘要限於 cfg 的 Reps×Rounds 和實驗已回傳的實際施加值，未加完成輪數、提前停或 shot 數。各家族先用已有資料，不把未做的共用能力當成已交付。
+11-22 稍後，[連線與 spectrum 討論](2026-11-22-data-point-lines.md)取消一維 spectrum 的 shot SEM 例外，二維圖仍不套用；[共用摘要討論](2026-11-22-shared-presentation-facts.md#為什麼不保存完整採集摘要)定下哪些採集資料列入摘要。各家族先用已有資料，不把未做的共用能力當成已交付。
+
+11-23，[圖上事實與寫回建議](2026-11-23-inverted-error-bars-and-figure-facts.md#圖上事實與寫回建議)撤回在原生圖上顯示既有選取判定的規則。
 
 12-06，[來源提示](2026-12-06-measure-tab-source-tooltip.md)讓 GUI Run 身分另顯示在頂層實驗 tab 的 tooltip，不改採集摘要或 MCP。

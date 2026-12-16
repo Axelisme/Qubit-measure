@@ -4,7 +4,7 @@ status: active
 superseded_by: null
 related:
   - docs/adr/0065-cfg-editing.md
-  - docs/adr/0068-remote-transport.md
+  - ../../lib/zcu_tools/gui/app/measure/remote/README.md#form-commands
   - docs/adr/0073-measure-form-derivation.md
   - docs/discussions/2026-10-13-measure-form-redesign.md
   - zcu_lab/v2/gui-contracts.md
@@ -46,6 +46,10 @@ basis:
 - 高階 recipe 和 `RecipeTab.set_sweep` 仍一次寫起點、終點和點數，重設為 Range + Expts。呼叫端不必知道當下模式，但會覆寫 GUI 的 center 模式和 expression；低階編輯須先讀欄位 description。當時遠端用通用 `tab.run_cfg_command`，不新增高階 MCP 工具或 sweep 專用 RPC，也不讓 `edit_cfg` 混入 command 增加批次語意。
 
 這次包含 2026-10-16～17 的 advisor 代裁和使用者審閱。使用者接受上述取捨並要求略過 GUI 走查，直接落地封存。原問答未入庫。
+
+## 後續改動
+
+使用者 2026-11-02 改定可表達原式的欄位保留合法的 expression 初值，讓操作者能看見公式。見 [ADR-0079〈原始草稿、求值與失敗〉](../adr/0079-form-field-transitions.md#原始草稿求值與失敗)。同日實作（Git `87e7315d3`）也恢復用各實驗的 x180 gain 倍率推導 Amplitude Rabi 終點，並加固定上限，不再一律取 1.0。本文沒有記倍率的另行裁定。
 
 ## 留下的問題
 
