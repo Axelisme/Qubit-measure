@@ -250,7 +250,7 @@ receipt = export_fluxdep_fit(Path("Q1.json"), result.params, reopened.spectrums)
 
 ## 推導 predictor flux frame
 
-[`derive_flux_frame`](flux_frame.py) 從依載入順序排列的已對齊譜，推導整批共同的 signed periods 及最後一段的 offset。呼叫端依全部譜的 flux jump 標記分段，再用各張已對齊譜的 half、period、儀器、原生單位與 acquisition snapshot 建立 `FrameScan`。函式不讀 fit 或檔案。
+[`derive_flux_frame`](flux_frame.py) 從依載入順序排列的已對齊譜，推導整批共同的 signed periods 與 predictor offset。呼叫端依全部譜的 flux jump 標記分段，再用各張已對齊譜的 half、period、儀器、原生單位與 acquisition snapshot 建立 `FrameScan`。函式不讀 fit 或檔案。
 
 ```python
 from zcu_tools.analysis.fluxdep.flux_frame import FrameScan, derive_flux_frame
