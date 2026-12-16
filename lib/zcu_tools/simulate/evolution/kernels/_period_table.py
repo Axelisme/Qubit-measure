@@ -5,13 +5,20 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from ..kernel import SegmentTable
 from ..workplan import WorkPlan
 from ._dop853_data import pack_segments
-from ._secular import LabBathStep, apply_lab_coherences, power_coherence_blocks
+from ._secular import (
+    COHERENCE_BLOCKS_TYPE,
+    LAB_BATH_STEP_TYPE,
+    LabBathStep,
+    apply_lab_coherences,
+    power_coherence_blocks,
+)
 from ._workload_facts import envelope_bounds
 from .dop853 import DOP853Plan, DOP853Prepared, EndpointData, advance_endpoints
 
@@ -178,7 +185,34 @@ class PeriodPrepared:
         return _allocation_bytes(arrays)
 
 
-@njit(nogil=True, cache=True)
+_RO_BLOCK_VALUES = types.Array(types.complex128, 1, "C", readonly=True)
+_COHERENCE_BLOCKS = COHERENCE_BLOCKS_TYPE
+_LAB_BATH_STEP = LAB_BATH_STEP_TYPE
+_PERIOD_PLAYBACK = types.NamedTuple(
+    (
+        types.int64[::1],
+        types.complex128[:, ::1],
+        types.float64[::1],
+        types.int64[::1],
+        types.boolean[::1],
+    ),
+    PeriodPlayback,
+)
+_UNITARY_TABLE = types.NamedTuple(
+    (
+        types.float64,
+        types.Array(types.complex128, 5, "C", readonly=True),
+        types.int64,
+        types.int64,
+        types.boolean,
+        types.int64,
+        types.int64,
+    ),
+    UnitaryTable,
+)
+
+
+@warmup_njit("(Array(complex128, 4, 'C', readonly=True), float64, int64)", nogil=True)
 def _phase_coefficients(coefficients, theta, harmonics):
     result = np.zeros_like(coefficients[:, 0])
     for mode_index in range(16):
@@ -196,7 +230,7 @@ def _phase_coefficients(coefficients, theta, harmonics):
     return result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(complex128[:, :, ::1], float64)", nogil=True)
 def _amplitude_unitary(coefficients, x):
     previous = np.zeros_like(coefficients[0])
     current = previous.copy()
@@ -206,7 +240,10 @@ def _amplitude_unitary(coefficients, x):
     return x * current - previous + coefficients[0]
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(Array(complex128, 4, 'C', readonly=True), float64, int64, int64, int64, boolean)",
+    nogil=True,
+)
 def _phase_tables(
     coefficients, theta, subdivisions, direction, harmonics, negative_used
 ):
@@ -224,7 +261,12 @@ def _phase_tables(
     return positive, negative
 
 
-@njit(nogil=True, cache=True)
+# The compiled periods() caller merges the block-values array and None.
+@warmup_njit(
+    "(complex128[:, ::1], complex128[:, ::1], int64, _LAB_BATH_STEP, "
+    "Optional(_RO_BLOCK_VALUES))",
+    nogil=True,
+)
 def _advance_frozen_block(rho, unitary, count, bath, values):
     populations, decay, blocks, _ = bath
     if count > 1:
@@ -246,7 +288,7 @@ def _advance_frozen_block(rho, unitary, count, bath, values):
     return rho
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(_COHERENCE_BLOCKS, int64, int64, _RO_BLOCK_VALUES)", nogil=True)
 def _block_values(blocks, count, block_cycles, full_values):
     if count == 1:
         return blocks.values
@@ -255,7 +297,10 @@ def _block_values(blocks, count, block_cycles, full_values):
     return power_coherence_blocks(blocks, count)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[:, :, ::1], _PERIOD_PLAYBACK, _UNITARY_TABLE, _LAB_BATH_STEP)",
+    nogil=True,
+)
 def periods(
     states: NDArray[np.complex128],
     playback: PeriodPlayback,

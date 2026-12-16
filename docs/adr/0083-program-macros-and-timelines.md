@@ -63,11 +63,13 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 ## Fork、join 與 Repeat 邊界
 
-**規則。** `fork` 複製一條 timeline 的結尾；`join` 只取 target 與來源的最大結尾，不發射、不耗掉來源，也不推 reference。Branch 按 sweep index 選 case，未宣告的點是空 case。合流可取所有 case 的最大結尾或實際 case 的結尾；前者也不執行沒選到的 case。Repeat 逐輪累積結尾，入口與回邊不替作者同步；零圈不執行或宣告 body。兩種結構都以自己的 timeline 遮蔽外層預設，局部 fork 不會自動併回。迴圈或分支後可沿外部 timeline 的實際結尾發射，不必為了使用外部時間再同步。
+**規則。** `fork` 複製一條 timeline 的結尾；`join` 只取 target 與來源的最大結尾，不發射、不耗掉來源，也不推 reference。Branch 按 sweep index 選 case，未宣告的點是空 case。合流可取所有 case 的最大結尾或實際 case 的結尾；前者也不執行沒選到的 case。Repeat 逐輪累積結尾，入口與回邊不替作者同步；零圈不發射 body，Builder 仍在初始化時宣告 body 使用的 module，因為資源宣告與發射分開。兩種結構都以自己的 timeline 遮蔽外層預設，局部 fork 不會自動併回。迴圈或分支後可沿外部 timeline 的實際結尾發射，不必為了使用外部時間再同步。
 
 [Program 的 fork、branch 與 repeat 入口](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)說明名域、回邊證明與 register 次數的 hint；[Repeat 的 `RepeatLoweringEnter`](../../lib/zcu_tools/program/v2/_timeline_macros.py)記明寫同步時如何選取迴圈收尾的表示。
 
 **依據。** 使用者 2026-10-29 裁定 fork 與 join 只處理結尾；2026-10-31 裁定空 case、分支合流、預設名遮蔽和不自動推 reference；[Program 的具名 timeline](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)說明現行分支規則。使用者 2026-11-01 裁定分支或迴圈後可直接在外部 timeline 發射；儲存重用與 lowering 是 designer 代裁，使用者未覆核。
+
+**零圈規則的依據。** 使用者 2026-12-15 裁定，未找到既有使用者裁定時，以現行程式校正文檔。
 
 ### 往後跳轉與 label 合併
 

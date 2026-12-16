@@ -12,15 +12,13 @@ from zcu_tools.simulate.evolution.kernel import (
     SegmentTable,
 )
 from zcu_tools.simulate.evolution.kernels import dyson
+from zcu_tools.simulate.evolution.kernels._dyson_paths import (
+    DriveExtent,
+    prune_dyson_paths,
+)
 from zcu_tools.simulate.evolution.workplan import WorkPlan
 
 from ..contract.kernel_suite import synthetic_model
-
-
-def prune_paths(*args):
-    prune = getattr(dyson, "prune_dyson_paths", None)
-    assert callable(prune), "shared Dyson paths need budgeted conjugate-pair pruning"
-    return dyson.prune_dyson_paths(*args)
 
 
 @pytest.mark.parametrize("growth", [0.0, 0.2])
@@ -42,13 +40,13 @@ def test_pruning_sorts_pair_bounds_but_retains_original_path_order(
     )
     coefficients = np.array([2 / 3, 0.05, 0.4, 0.1, 0.5, 0.4], dtype=complex)
     coefficients *= np.exp(-2 * growth)
-    result = prune_paths(
+    result = prune_dyson_paths(
         indices,
         coefficients,
         np.full(4, growth, dtype=complex),
         np.array([0, 2, 1, 3]),
         np.array([2.0, 3.0, 4.0, 1.0, 8.0]),
-        dyson.DriveExtent(max_abs_gain=0.5, max_duration_ns=2.0),
+        DriveExtent(max_abs_gain=0.5, max_duration_ns=2.0),
     )
     np.testing.assert_array_equal(result.indices, indices[[0, 4]])
     np.testing.assert_array_equal(result.coefficients, coefficients[[0, 4]])
@@ -59,13 +57,13 @@ def test_pruning_sorts_pair_bounds_but_retains_original_path_order(
 @pytest.mark.parametrize("gain,duration", [(0.0, 2.0), (-0.5, 0.0)])
 def test_zero_strength_can_prune_every_path(gain: float, duration: float) -> None:
     indices = np.array([[0, 0, -1, -1, 0], [0, 0, -1, 1, 0]])
-    result = prune_paths(
+    result = prune_dyson_paths(
         indices,
         np.ones(2, complex),
         np.array([0.2 + 0j]),
         np.array([0]),
         np.array([2.0, 1e-3]),
-        dyson.DriveExtent(max_abs_gain=abs(gain), max_duration_ns=duration),
+        DriveExtent(max_abs_gain=abs(gain), max_duration_ns=duration),
     )
     assert result.indices.shape == (0, 5)
     assert result.coefficients.shape == (0,)
@@ -158,13 +156,13 @@ def test_bound_apply_error_is_bounded_and_preserves_hermiticity(
     x, y = model.drives[0].in_phase_ghz, model.drives[0].quadrature_ghz
     indices, coefficients = direct_paths(initial, x, y)
     budget = 0.02
-    pruned = prune_paths(
+    pruned = prune_dyson_paths(
         indices,
         coefficients,
         np.zeros(9, complex),
         np.arange(9).reshape(3, 3).T.ravel(),
         np.r_[np.ones(9), budget],
-        dyson.DriveExtent(max_abs_gain=0.04, max_duration_ns=3.0),
+        DriveExtent(max_abs_gain=0.04, max_duration_ns=3.0),
     )
     assert 0 < pruned.discarded_bound <= budget / 8
     kernel = dyson.DysonKernel()

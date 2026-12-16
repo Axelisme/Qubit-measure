@@ -59,9 +59,8 @@ def startup(ctx: StartupContext) -> None:
     Template, entry, environment and binding failures propagate to
     the startup runner, which retains completed work and registered cleanup.
 
-    Reserve one host CPU, with at least one simulation worker. Prepare common
-    CPU paths and the OpenCL program in the background so the first acquisition
-    need not compile them after startup work finishes. This script never acquires
+    Reserve one host CPU, with at least one simulation worker. Start shared
+    background compilation of CPU targets and eligible OpenCL programs. This script never acquires
     or controls hardware. The installed SoC and each registered driver become
     GUI-owned (ADR-0064). Registered drivers leave the environment; the GUI
     releases the backend through environment.close when it uninstalls the SoC.
@@ -100,10 +99,10 @@ def startup(ctx: StartupContext) -> None:
     environment = ftf(
         settings,
         workers=simulation_workers(os.cpu_count()),
-        warmup=True,
         soccfg=soccfg,
     )
     _seed_predictors(ctx, settings, template, environment.devices)
+    environment.start_warmup()
     install_simulation_soc(
         ctx.calls.call,
         lambda: ctx.soc.install(

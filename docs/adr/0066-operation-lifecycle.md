@@ -55,3 +55,9 @@ Measure 另外在釋放 View 前等背景 worker 與 owner delivery 結束。逾
 正常 teardown 在背景工作 drain 後才釋放資源。啟動腳本的 callbacks 與資源交接見 [ADR-0064〈保存與關閉〉](0064-process-startup.md#保存與關閉)。Registry 管 driver 身分與斷線，見 [ADR-0076〈單名稱 registry〉](0076-device-activity-and-readback.md#單名稱-registry)；部分失敗與 factory 關閉順序見 [DeviceManager 契約](../../lib/zcu_tools/device/README.md#devicemanagermanagerpy14)。Disconnect 只關連線。不可用連線已關、handle 已終結或 shutdown 已逾時證明硬體安全；需要安全狀態時，由 app 或 experiment 明示操作並取得證據。GUI 未完成的資源清理見[連線失敗與 factory 清理草稿](draft/gui-device-disconnect.md#待實作邊界)。
 
 **依據。** 使用者 2026-10-15 裁定 Measure 的背景 drain 逾時留窗，由使用者選擇等待或強制關閉。
+
+### Fluxdep 關窗
+
+**規則。** Fluxdep 先處理未存變更，確認要關窗後才停止接收新工作。使用者取消或存檔失敗時，原有的背景工作照常進行。等待背景工作逾時就留窗，由使用者選擇再等或強制關閉。強制關閉後，晚到的結果不寫 State，程序也不等剩下的工作跑完就結束；只藏起視窗的話，Qt 解構執行緒池時仍會等。Fluxdep 的 worker 不寫 State、不控制儀器，所以可以這樣結束。Measure 強制關閉後不提早結束程序。等待期限與對話框行為見 [Fluxdep app〈關窗〉](../../lib/zcu_tools/gui/app/fluxdep/README.md#關窗)。
+
+**依據。** 使用者 2026-12-15 裁定，因為計算可能跑很久，要讓使用者決定何時離開。因此不採用「工作未完成就拒絕關窗」，也不採用「留窗等到跑完才自動關」。

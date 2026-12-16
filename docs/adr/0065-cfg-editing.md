@@ -12,7 +12,7 @@ status: accepted
 
 Run admission 要求目前 Form result 為 Valid。Accept 在既有 capture 下驗目前草稿。若結果是 Invalid，不另做一次求值來放行，即使用同一份 capture 也不例外；也不回退到上次的有效值。呼叫端不傳 cfg reference 或 expected revision。接受後，執行值及 provenance 與草稿隔離，後續編輯、Reset 或全域變更不能改寫該次 Run。Capture 的來源版本只記 provenance，不是額外的 admission 門檻。Run 期間禁止同一 tab 編輯、Refresh、Reset、以 Load 換結果或關閉；其他 tab 仍可編輯。
 
-Form 的 cached device info 不是 acquisition snapshot。[ADR-0066〈問題與決策〉](0066-operation-lifecycle.md#問題與決策)說明先放行、取 lease，再讀硬體的分界；[ADR-0063](0063-persistence-ownership.md#設定快照與-acquired-事實)說明 Run 歷史的來源與保存。Load 只安裝結果與其分析來源，無須目前 Form 有效，不回填輸入也不換 Form 的 capture。這項安排的沿革見 [ADR-0063〈歷史 Load 與 cfg 版本〉](0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
+Form 的 cached device info 不是 acquisition snapshot。[ADR-0066〈問題與決策〉](0066-operation-lifecycle.md#問題與決策)說明先放行、取 lease，再讀硬體的分界；[ADR-0063](0063-persistence-ownership.md#設定快照與-acquired-事實)說明 Run 歷史的來源與保存。Load 只安裝結果與其分析來源，無須目前 Form 有效，也不換 Form 的 capture。Load 與表單輸入的分界見 [ADR-0063〈歷史 Load 與 cfg 版本〉](0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
 **依據。** 使用者 2026-12-15 裁定以目前 Form 的有效性放行 Run，避免畫面顯示 Invalid 時仍用另一份值執行。生命週期、通知限制和撤銷見 [TabFormResource](../../lib/zcu_tools/gui/app/measure/services/tab_form.py)；歷史 Load 的診斷和目前可執行性見 [Measure README〈Sources and workflow〉](../../lib/zcu_tools/gui/app/measure/README.md#sources-and-workflow)及[〈Tab admission〉](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission)。
 

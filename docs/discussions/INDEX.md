@@ -252,16 +252,16 @@
 
 ## 測試與驗證
 
-- 2026-12-06 [品質工具的 base 以 merge-base 判定](2026-12-06-gate-base-merge-base.md)：比較基準。明填的 base 解析成與 HEAD 的 merge-base，移動中的 base 分支不再把新改動算給候選；派工時手算的改動清單也用同一個 base。
-- 2026-12-05 [實驗定義的快照比較](2026-12-05-entry-snapshot.md)：驗收方式。改 Form、adapter 或預設值時比較 base 與 candidate 的 entry 快照，不寫 pytest 預期值、不存標準答案；共用 fixture 補合成 JPA 讓 JPA 入口開表。
-- 2026-12-03 [pytest 中的 Matplotlib callback 例外](2026-12-03-pytest-matplotlib-callbacks.md)：測試例外政策。新 registry 省略處理器時重拋原例外，明定處理器、Qt 捕獲與產品行為不變。
-- 2026-11-27 [測試進程的 QApplication 所有權與 Qt 進程守衛](2026-11-27-qt-app-owner.md)：測試護欄。pytest-qt 按需提供進程共用的 app，守衛在破壞 app 生命週期或 wrapper 失效機制的測試 teardown 回報違規。
-- 2026-11-17 [GUI teardown 的可見視窗 guard 與 owner 清理](2026-11-17-gui-teardown-visible-window-guard.md)：測試護欄。GUI 測試 teardown 後仍可見的 top-level 視窗讓該測試失敗；guard 立即取樣，不先交付 DeferredDelete；fixture 只退休自己擁有的視窗；產品退休的 form row 明確隱藏。
-- 2026-11-16 [Tools 標準化：補工具缺口，不搬目錄、不加硬閘](2026-11-16-tools-standardization.md)：工具標準化。品質工具補 `-h`／argv 與 docstring，加只報告的 docstring 現況列與 README 正向規則；不搬目錄、不加硬閘。
-- 2026-11-16 [實驗 probe 的 snapshot 保存與比較](2026-11-16-probe-snapshots.md)：工具範圍。保存與比較留在 tools，階段不寫 snapshot，環境清理由獨立 context manager 收尾。
-- 2026-11-15 [Doc relations 略過 fenced code 示例連結](2026-11-15-doc-relations-fenced-links.md)：檢查器誤報，修正 checker 對示例的判讀，保留正文連結與 ADR 檢查。
-- 2026-10-16 [Agent 自行做 UI e2e：元件驅動情境](2026-10-16-agent-ui-e2e.md)：Agent 經使用者可操作的元件驗證可見行為，使用者走查判品味。
-- 2026-11-22 [Families 部分交付與代表 R0 缺口](2026-11-22-families-partial-delivery.md)：驗收範圍。已驗 leaf 與 mux reducer 進版；Coherence 四葉、MIST、JPA、Fast-flux、Chain 等代表 R0 未驗時如實保留缺口，不寫成通過。
+- 2026-12-06 [品質工具的 base 以 merge-base 判定](2026-12-06-gate-base-merge-base.md)：比較基準。工具與派工的檔案清單都以 merge-base 排除 base 分支在分岔後的改動。
+- 2026-12-05 [實驗定義的快照比較](2026-12-05-entry-snapshot.md)：表單回歸。使用者選擇比較 base 與 candidate 的表單快照，不把實驗預設值寫死在 pytest 或存成標準答案。
+- 2026-12-03 [pytest 中的 Matplotlib callback 例外](2026-12-03-pytest-matplotlib-callbacks.md)：測試例外。pytest 中新建的 Matplotlib registry 未明填處理器時重拋原例外，不再因先跑過 Qt 測試而把失敗當成通過。
+- 2026-11-27 [測試進程的 QApplication 所有權與 Qt 進程守衛](2026-11-27-qt-app-owner.md)：測試進程。pytest-qt 按需提供進程共用的 app；守衛將 app 或 wrapper 失效機制遭破壞的錯誤算給肇事測試。
+- 2026-11-17 [GUI teardown 的可見視窗 guard 與 owner 清理](2026-11-17-gui-teardown-visible-window-guard.md)：視窗清理。Teardown 後直接取樣，殘留可見視窗讓該測試失敗；fixture 不代關其他 owner 的視窗。
+- 2026-11-16 [Tools 標準化：補工具缺口，不搬目錄、不加硬閘](2026-11-16-tools-standardization.md)：工具標準化。Designer 代裁先補 `-h`、argv 與 docstring，只報告 docstring 缺口，不搬目錄或加硬閘。
+- 2026-11-16 [實驗 probe 的 snapshot 保存與比較](2026-11-16-probe-snapshots.md)：工具範圍。Tools 只保存並比較 probe 快照；探查由呼叫端執行，環境由 simulation owner 清理。
+- 2026-11-15 [Doc relations 略過 fenced code 示例連結](2026-11-15-doc-relations-fenced-links.md)：檢查器誤報。略過 fenced code 的示例連結，保留正文連結與 ADR 引用檢查。
+- 2026-10-16 [Agent 自行做 UI e2e：元件驅動情境](2026-10-16-agent-ui-e2e.md)：UI 行為。Agent 透過元件驗證使用者看見的結果，使用者走查只判斷外觀與手感。
+- 2026-11-22 [Families 部分交付與代表 R0 缺口](2026-11-22-families-partial-delivery.md)：部分交付。已驗實驗與 mux reducer 進版，Coherence 三葉與 MIST 單功率軌跡維持進版基線；未驗家族代表仍須過 R0，讓操作員不讀程式碼就能判讀實驗。
 
 ## 存檔與資料格式
 

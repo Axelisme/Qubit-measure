@@ -21,7 +21,7 @@ The example does not play fast-flux pulses. See the [FTF flux pulse contract](..
 
 ## Load the environment
 
-Copy `zcu_lab/simulation_envs/FTF/default.yaml` to `ftf.yaml` in the same directory before running. Run from the repository root, or supply an absolute YAML path below. This Notebook calls the public `ftf(...)` builder directly. It reserves two host CPUs and uses `warmup=True` to prepare common CPU paths and, when available, the OpenCL program for the configured model dimension.
+Copy `zcu_lab/simulation_envs/FTF/default.yaml` to `ftf.yaml` in the same directory before running. Run from the repository root, or supply an absolute YAML path below. This Notebook calls the public `ftf(...)` builder directly. It reserves two host CPUs and calls `env.start_warmup()` to compile declared CPU targets and, when available, the OpenCL programs for the configured state count. Acquire waits automatically. If you want to exclude background compilation from a measurement of Run time, call `env.wait_warmup()` before starting the timer.
 
 For the GUI, use `uv run --directory . --no-sync -- python -m apps.measure --script zcu_lab/simulation_envs/FTF/startup.py`. That script reserves one host CPU, uses at least one worker, and starts the same CPU and GPU preparation in the background. It installs resources through the GUI facets. See the [FTF startup instructions](../../zcu_lab/simulation_envs/FTF/README.md) for project setup. Changing YAML requires restarting the GUI or rebuilding the Notebook environment. A bias change through the existing device controls does not reload YAML.
 
@@ -45,8 +45,8 @@ env = ftf(
     settings_path,
     soccfg=load_soccfg("zcu_lab/simulation_envs/profiles/qick_216_v2.yaml"),
     workers=max(1, (os.cpu_count() or 1) - 2),
-    warmup=True,
 )
+env.start_warmup()
 nb_adapter = NotebookAdapter(
     soc=env.soc, soccfg=env.soccfg, device_manager=env.devices,
 )

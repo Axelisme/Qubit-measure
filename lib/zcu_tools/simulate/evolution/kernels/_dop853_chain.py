@@ -3,7 +3,7 @@
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import njit, types
 from numpy.typing import NDArray
 
 from ..state import transform_density
@@ -35,8 +35,24 @@ class ChainRows(NamedTuple):
     dp54: NDArray[np.bool_]
 
 
+CHAIN_ROWS_TYPE = types.NamedTuple(
+    (
+        types.int64[::1],
+        types.int64[::1],
+        types.Array(types.int64, 1, "C", readonly=True),
+        types.boolean[::1],
+    ),
+    ChainRows,
+)
+LOCAL_CHAIN_ROWS_TYPE = types.NamedTuple(
+    (types.int64[::1], types.int64[::1], types.int64[::1], types.boolean[::1]),
+    ChainRows,
+)
+
+
 # Inline callback-taking control into the kernel's cached entry point, so no
 # process-specific dispatcher pointer becomes a dynamic global in its cache.
+# Keep native njit: specialization depends on the RHS and context callables.
 @njit(nogil=True, cache=True, inline="always")
 def run_chain(
     rhs,

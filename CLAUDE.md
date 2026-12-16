@@ -40,7 +40,7 @@ MEASUREMENT 只套用本節與語言規則。以下規則屬於 DEVELOPMENT。
 - 需要判斷 Runtime Profiles 或全 repo 概觀時，讀 root `README.md`。
 - 實作、重構或 review 程式碼前，讀 [程式碼品質](docs/code-quality.md)，用於設計取捨與審查裁決。
 - 修改或 review 程式前，從 repo root 起，讀該檔案路徑上每一層目錄的 `README.md`，並照其中的指引讀相關文件。
-- 處理或記錄跨模組設計時，先讀 `docs/adr/README.md` 的格式與索引，再讀相關 ADR。
+- 處理或記錄跨模組設計時，先讀 `docs/adr/README.md` 的索引，再讀相關 ADR。
 - 處理舊資料與現行程式不符，或要改動長期保存的資料時，讀 [存檔格式變更歷程](docs/storage-format-history/INDEX.md)。
 - 寫或改 tracked 文件與 docstring、在 tracked 檔案引用 git 外的內容、記錄使用者決策或討論紀錄，或做設計決策前查先例時，讀 [文件規範](docs/documentation.md) 的對應段落。
 

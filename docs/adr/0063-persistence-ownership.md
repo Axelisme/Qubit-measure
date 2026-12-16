@@ -6,7 +6,7 @@ status: accepted
 
 ## 保存目的與 owner
 
-**規則。** 保存按用途分工，不設一個替各 owner 決定內容及路徑的 service。原生 `data.h5` 是單次 Run 的正本。Experiment 依 `AxesSpec` 或 `GroupedAxesSpec` 在 typed Result、cfg 與檔內資料間轉換。`zcu_tools.datafile` 只認[通用容器](0080-datafile-generic-container.md#容器只認三種東西)，不認實驗。Native writer 與 Labber writer 消費同一份準備好的資料，互不讀取對方的輸出。Notebook 與 GUI Load 讀 native；Labber 是供 Log Browser 用的衍生輸出。舊資料轉換走[按資料狀態選擇離線遷移工具](../../migrations/README.md#資料狀態--工具--結果)，不在 Load 猜格式。
+**規則。** 保存按用途分工，不設一個替各 owner 決定內容及路徑的 service。原生 `data.h5` 是單次 Run 的正本。Experiment 依 `AxesSpec` 或 `GroupedAxesSpec` 在 typed Result、cfg 與檔內資料間轉換。`zcu_tools.datafile` 的責任見 [ADR-0080 的通用容器邊界](0080-datafile-generic-container.md#容器只認三種東西)。Native writer 與 Labber writer 消費同一份準備好的資料，互不讀取對方的輸出。Notebook 與 GUI Load 讀 native；Labber 是供 Log Browser 用的衍生輸出。舊資料轉換走[按資料狀態選擇離線遷移工具](../../migrations/README.md#資料狀態--工具--結果)，不在 Load 猜格式。
 
 Reader 先辨認產物種類，再依該種類的版本及完整性規則讀取，不猜舊 shape 或單位。跨輪資料按各 workflow 的 layout 讀取，不因同為 HDF5 就當作單次 Run；Grouped Labber 的版本辨識見 [grouped reader](../../lib/zcu_tools/datafile/grouped.py)。[ADR-0062](0062-experiment-workflow.md#iteration-目錄與保存責任) 定義 engine 管的提交紀錄、作者管理的產物與每輪目錄。[ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動) 定義單次 Measure Run 的終局，以及收尾失敗後哪些結果可留待 Save。
 
@@ -52,6 +52,12 @@ Native writer 驗後寫 caller 指定的 exact path，不把格式錯誤降成 d
 
 結果仍相容但 cfg envelope 內的具體 cfg 不相容時，保留 Result 與 metadata，回報 cfg 不可用；需要 cfg 的操作明確拒絕。缺失或損壞的 cfg envelope 不等於具體 cfg 不相容。實驗自身持久欄位改名或移除升 major，不加別名或遷移。若須保留舊 Run 依原 cfg 重新分析的能力，先不改名，另行裁定相容方案。結構不變但新 writer 可寫出舊 validator 拒絕的值時升 minor。新 writer 對每份 cfg 都用新 minor，不依當筆值選版號。新版仍讀舊合法值，舊版也不只因 minor 不同就拒絕。與執行無關的共用 module 顯示欄位另見 [ADR-0090〈Module metadata〉](0090-working-document-validation.md#module-metadata)。
 
-Native 與 Labber 分開宣告所需變數及匯出選集。實驗層驗所有要保存的 native 變數，未選入 Labber 的也不略過；Labber 預設要求 common grid；異質 grid 必須由實驗明示，不能為修正一個匯出個案而放寬其他實驗的檢查。只有確認該家族僅有模擬測試資料時，才允許變更結果 layout 而不支援不相容的舊檔，不改動原檔。不確定有沒有實機資料時，先問使用者。完整驗證、缺 cfg 時的可用入口與選集宣告，見 [experiment 資料介面](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。Workflow trace 的讀取要求 complete，但開始時間可為 unknown；讀取入口見 [`export.load_trace`](../../lib/zcu_tools/experiment/workflows/export.py)，完整 metadata 的欄位契約見 [`RunMetadata`](../../lib/zcu_tools/experiment/metadata.py)。
+Native 與 Labber 分開宣告所需變數及匯出選集。實驗層驗所有要保存的 native 變數，未選入 Labber 的也不略過；Labber 預設要求 common grid；異質 grid 必須由實驗明示，不能為修正一個匯出個案而放寬其他實驗的檢查。只有確認該家族僅有模擬測試資料時，才允許變更結果 layout 而不支援不相容的舊檔，不改動原檔。不確定有沒有實機資料時，先問使用者。完整驗證、缺 cfg 時的可用入口與選集宣告，見 [experiment 資料介面](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
 
-**依據。** 使用者 2026-10-14、2026-10-15 裁定[優先保留有效資料且不回填表單](../discussions/2026-10-14-artifact-persistence.md)。使用者 2026-11-19 裁定[實驗欄位改名不保相容別名](../discussions/2026-11-20-experiment-naming-and-display.md)；2026-11-24 追認 designer 為五個掃頻入口採用 minor 的代裁。[掃頻 drive 的 minor 版本取捨](../discussions/2026-11-24-swept-drive-cfg-minor.md)說明值域擴張的先例。使用者 2026-10-16 裁定原 cfg 可離線讀、不加 GUI 入口，見 Git `b6fbfa57c`。使用者 2026-10-19 裁定 Labber 匯出問題單獨修，不改其他實驗的檢查。使用者 2026-11-22 界定[只有模擬資料的例外](../discussions/2026-11-22-two-qubit-native-axis-cutover.md)，2026-11-23 追認[單一 spec 與獨立的 Labber 選集](../discussions/2026-11-22-amp-rabi-shot-moments.md)。
+**依據。** 使用者 2026-10-14、2026-10-15 裁定[優先保留有效資料且不回填表單的 10-15 後記](../discussions/2026-10-14-artifact-persistence.md#後記2026-10-15)。使用者 2026-11-19 裁定[實驗欄位改名不保相容別名](../discussions/2026-11-20-experiment-naming-and-display.md)；2026-11-24 追認 designer 為五個掃頻入口採用 minor 的代裁。[掃頻 drive 的 minor 版本取捨](../discussions/2026-11-24-swept-drive-cfg-minor.md)說明值域擴張的先例。使用者 2026-10-16 裁定原 cfg 可離線讀、不加 GUI 入口，見 Git `b6fbfa57c`。使用者 2026-10-19 裁定 Labber 匯出問題單獨修，不改其他實驗的檢查。使用者 2026-11-22 界定[只有模擬資料的例外](../discussions/2026-11-22-two-qubit-native-axis-cutover.md)，2026-11-23 追認[單一 spec 與獨立的 Labber 選集](../discussions/2026-11-22-amp-rabi-shot-moments.md)。
+
+### Workflow 舊 trace 的接納
+
+**規則。** 重新匯出時，[`export.load_trace`](../../lib/zcu_tools/experiment/workflows/export.py) 預設只接納 `complete`。Workflow 作者可明確接納 `stopped`；`partial` 與 `unknown` 一律不接納。這些值記量測的完成狀態。開始時間是另一欄，仍可未知。
+
+**依據。** 使用者 2026-12-15 裁定，未找到既有使用者裁定時，以現行程式校正文檔。

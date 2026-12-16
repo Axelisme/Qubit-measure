@@ -1,115 +1,47 @@
-"""Captured joint-cloud filtering in calibrated flux/GHz, without caller mutation.
-
-Transitions reject invalid shapes/dtypes, nonfinite values, boolean numbers,
-ranges and gestures with ValueError. Radius/distance use the joint bounds.
-"""
+"""Multi-spectrum region editing and point selection in calibrated flux/GHz."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from math import isfinite
 
 import numpy as np
 from numpy.typing import NDArray
 
+from ._cross_selection_inputs import (
+    CrossSelectionBackground as CrossSelectionBackground,
+)
+from ._cross_selection_inputs import (
+    CrossSelectionInputs as CrossSelectionInputs,
+)
+from ._cross_selection_inputs import (
+    CrossSelectionSpectrum as CrossSelectionSpectrum,
+)
+from ._cross_selection_inputs import validate_finite_number
 from .processing import downsample_points
 from .stroke import (
-    BRUSH_WIDTH_MAX,
     BRUSH_WIDTH_MIN,
     BrushMode,
     BrushPoint,
     BrushStroke,
     BrushTool,
-    points_in_normalized_stroke,
+    apply_grid_stroke,
 )
 
-# Inclusive normalized downsampling-distance limits.
 MIN_DISTANCE_MIN = 0.0
-MIN_DISTANCE_MAX = 0.1
-
-
-@dataclass(frozen=True, slots=True)
-class CrossSelectionBackground:
-    """Read-only display background for one nonempty spectrum.
-
-    name is its nonempty collection name. fluxs/freqs are finite float64 1-D
-    calibrated-flux/GHz axes, strictly monotone with at least two samples.
-    real_signals is a flux-major float64 matrix; masked/NaN samples represent
-    missing data, infinity is invalid. Construction copies all arrays and raises
-    ValueError on invalid data. Numerical preprocessing belongs to analysis.
-    """
-
-    name: str
-    fluxs: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    real_signals: NDArray[np.float64]
-
-    def __post_init__(self) -> None:
-        if not self.name:
-            raise ValueError("background name must be nonempty")
-        fluxs = _capture_axis(self.fluxs, "flux axis")
-        freqs = _capture_axis(self.freqs, "frequency axis")
-        if self.real_signals.dtype != np.float64 or self.real_signals.shape != (
-            fluxs.size,
-            freqs.size,
-        ):
-            raise ValueError("real_signals must be a flux-major float64 matrix")
-        signals = np.array(np.ma.filled(self.real_signals, np.nan), copy=True)
-        if np.isinf(signals).any():
-            raise ValueError("real_signals must not contain infinity")
-        signals.setflags(write=False)
-        object.__setattr__(self, "fluxs", fluxs)
-        object.__setattr__(self, "freqs", freqs)
-        object.__setattr__(self, "real_signals", signals)
-
-
-@dataclass(frozen=True, slots=True)
-class CrossSelectionInputs:
-    """Immutable full cloud and backgrounds, in service insertion order.
-
-    fluxs/freqs are same-length finite float64 1-D arrays, at least one point.
-    backgrounds includes only spectra with points; empty entries still belong to
-    the app's source versions. flux_bound/freq_bound are finite (lower, upper)
-    tuples with positive spans enclosing cloud and background axes. Construction
-    copies all data read-only and raises ValueError on invalid data.
-    """
-
-    fluxs: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    backgrounds: tuple[CrossSelectionBackground, ...]
-    flux_bound: tuple[float, float]
-    freq_bound: tuple[float, float]
-
-    def __post_init__(self) -> None:
-        fluxs = _capture_vector(self.fluxs, "cloud fluxs")
-        freqs = _capture_vector(self.freqs, "cloud freqs")
-        if fluxs.shape != freqs.shape:
-            raise ValueError("cloud fluxs/freqs must have the same length")
-        backgrounds = tuple(replace(background) for background in self.backgrounds)
-        _validate_bound(self.flux_bound, "flux_bound")
-        _validate_bound(self.freq_bound, "freq_bound")
-        for xs, ys in [(fluxs, freqs)] + [
-            (background.fluxs, background.freqs) for background in backgrounds
-        ]:
-            if xs.min() < self.flux_bound[0] or xs.max() > self.flux_bound[1]:
-                raise ValueError("flux_bound must enclose cloud and backgrounds")
-            if ys.min() < self.freq_bound[0] or ys.max() > self.freq_bound[1]:
-                raise ValueError("freq_bound must enclose cloud and backgrounds")
-        object.__setattr__(self, "fluxs", fluxs)
-        object.__setattr__(self, "freqs", freqs)
-        object.__setattr__(self, "backgrounds", backgrounds)
 
 
 @dataclass(frozen=True, slots=True)
 class CrossSelectionChange:
     """One before-image, not an undo stack.
 
-    selected is the prior full-cloud bool mask; min_distance is its normalized
-    downsample distance. vertices is the latest calibrated flux/GHz stroke,
-    empty for distance/fill mutations. width is its normalized radius or zero.
+    regions is the prior per-spectrum region mapping; min_distance is its
+    normalized downsample distance. vertices is the latest calibrated flux/GHz
+    stroke (empty for distance/fill mutations). width is its normalized radius
+    or zero.
     """
 
-    selected: NDArray[np.bool_]
+    regions: Mapping[str, NDArray[np.bool_]]
     min_distance: float
     vertices: tuple[BrushPoint, ...] = ()
     width: float = 0.0
@@ -117,44 +49,54 @@ class CrossSelectionChange:
 
 @dataclass(frozen=True, slots=True)
 class CrossSelectionState:
-    """Committed brush mask, downsample distance and tool for the full cloud.
+    """Committed region masks, downsample distance and brush tool.
 
-    selected is a 1-D bool mask in captured cloud order. min_distance and width
-    are finite normalized values [0,0.1]; width is radius, not diameter. mode is
-    select or erase. last_change is one before-image/gesture or None on the seed.
-    Transitions detach arrays and validate their length against captured inputs.
+    regions maps spectrum names to bool masks on their raw device × GHz grids.
+    A missing name is all selected. A spectrum that currently has no points
+    may retain its stored mask. min_distance and width are finite nonnegative
+    normalized values; width is the radius. mode is select or erase.
+    last_change is the prior selection and gesture for Show changes, or None.
     """
 
-    selected: NDArray[np.bool_]
+    regions: Mapping[str, NDArray[np.bool_]]
     min_distance: float = 0.0
     width: float = 0.05
-    mode: BrushMode = "select"
+    mode: BrushMode = "erase"
     last_change: CrossSelectionChange | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class CrossSelectionResult:
-    """Detached cloud and complete kept mask after deterministic downsampling.
+    """Detached calibrated coordinates and kept masks in spectrum/point order.
 
-    fluxs/freqs retain every captured point, including same-coordinate identities.
-    selected is their full-length 1-D bool mask, not a subset-length mask.
-    min_distance is the normalized distance used. An all-false mask is valid.
+    fluxs/freqs are the concatenated *full* cloud, including coincident points.
+    selected has one boolean point mask for each input spectrum. min_distance
+    is the applied normalized distance. All-false or empty results are valid.
     """
 
     fluxs: NDArray[np.float64]
     freqs: NDArray[np.float64]
-    selected: NDArray[np.bool_]
+    selected: tuple[NDArray[np.bool_], ...]
     min_distance: float
+
+    @property
+    def point_mask(self) -> NDArray[np.bool_]:
+        """Return the masks concatenated in full-cloud order for display."""
+        return (
+            np.concatenate(self.selected)
+            if self.selected
+            else np.empty(0, dtype=np.bool_)
+        )
 
 
 @dataclass(frozen=True, slots=True)
 class CrossSelectionView:
-    """Detached exact snapshot, result and index-based point changes.
+    """Detached state, kept points and point changes for a render.
 
-    state is the projected committed snapshot; result includes the complete mask.
-    added_points/removed_points are (N,2) flux/GHz arrays comparing kept indices,
-    preserving distinct points at identical coordinates. stroke_vertices and
-    stroke_width describe the applicable gesture (empty/zero without one).
+    state is the committed snapshot; result is the current point projection.
+    added_points/removed_points are (N, 2) flux/GHz arrays comparing kept indices
+    on the same current cloud, preserving coincident identities. stroke_vertices
+    and stroke_width describe the relevant gesture (empty/zero without one).
     """
 
     state: CrossSelectionState
@@ -168,41 +110,35 @@ class CrossSelectionView:
 def make_cross_selection_state(
     inputs: CrossSelectionInputs,
     *,
-    selected: NDArray[np.bool_] | None = None,
+    regions: Mapping[str, NDArray[np.bool_]] | None = None,
     min_distance: float = 0.0,
     width: float = 0.05,
-    mode: BrushMode = "select",
+    mode: BrushMode = "erase",
 ) -> CrossSelectionState:
-    """Make a seed with finite [0,0.1] distance/radius and no before-image.
+    """Make a detached seed from regions, defaulting missing masks to all selected.
 
-    selected is the starting brush mask, one bool per captured cloud point in
-    cloud order; the seed keeps a detached copy. None starts all-selected.
-    Reject a mask of another shape or dtype, bool numbers and modes other than
-    select/erase with ValueError.
+    Seed masks are indexed by name and shaped like the raw grid. Distance and
+    radius must be finite and nonnegative; invalid values, modes and masks raise
+    ValueError. The seed has no previous change.
     """
-    _number(min_distance, "min_distance", MIN_DISTANCE_MIN, MIN_DISTANCE_MAX)
-    _number(width, "width")
-    _validate_mode(mode)
-    if selected is None:
-        start = np.ones(inputs.fluxs.size, dtype=np.bool_)
-    else:
-        _validate_mask(selected, inputs.fluxs.size)
-        start = selected.copy()
-    return CrossSelectionState(start, min_distance, width, mode)
+    supplied = {} if regions is None else regions
+    state = CrossSelectionState(supplied, min_distance, width, mode)
+    _validate_state(inputs, state)
+    return replace(state, regions=_copy_regions(supplied))
 
 
 def set_cross_selection_distance(
     inputs: CrossSelectionInputs, state: CrossSelectionState, min_distance: float
 ) -> CrossSelectionState:
-    """Set finite [0,0.1] distance, retaining selection/tool and recording change.
+    """Set a finite nonnegative distance, retaining regions/tool and recording change.
 
     Reject bool numbers and invalid state with ValueError without mutation.
     """
     _validate_state(inputs, state)
-    _number(min_distance, "min_distance", MIN_DISTANCE_MIN, MIN_DISTANCE_MAX)
+    validate_min_distance(min_distance)
     return replace(
         state,
-        selected=state.selected.copy(),
+        regions=_copy_regions(state.regions),
         min_distance=min_distance,
         last_change=_before_image(state),
     )
@@ -211,9 +147,9 @@ def set_cross_selection_distance(
 def set_cross_selection_tool(
     inputs: CrossSelectionInputs, state: CrossSelectionState, tool: BrushTool
 ) -> CrossSelectionState:
-    """Apply a nonempty partial width/mode update, retaining mask/last_change.
+    """Apply a nonempty partial width/mode update, retaining regions/last_change.
 
-    None retains the field; radius width is finite [0,0.1], not bool; mode is
+    None retains the field; radius width is finite and nonnegative; mode is
     select/erase. Empty/invalid update or state raises ValueError atomically.
     """
     _validate_state(inputs, state)
@@ -229,29 +165,34 @@ def set_cross_selection_tool(
 def stroke_cross_selection_state(
     inputs: CrossSelectionInputs, state: CrossSelectionState, stroke: BrushStroke
 ) -> CrossSelectionState:
-    """Apply one calibrated flux/GHz stroke using normalized joint spans.
+    """Brush each grid's calibrated cell centers within the joint normalized radius.
 
-    Share the kernel's 10,000-sample budget; zero radius requires stationary
-    vertices. Set the gesture tool and record before-image/geometry. Invalid
-    state, vertices, tool or sample-budget overflow raises ValueError atomically.
+    The grid indices stay in native order, even with a negative period. Set
+    the gesture tool and record before-image/geometry. Invalid inputs, state,
+    vertices or tool raise ValueError without mutation.
     """
     _validate_state(inputs, state)
     _number(stroke.width, "width")
     _validate_mode(stroke.mode)
     _validate_vertices(stroke.vertices)
-    membership = points_in_normalized_stroke(
-        inputs.fluxs,
-        inputs.freqs,
-        stroke=stroke.vertices,
-        width=stroke.width,
-        x_bound=inputs.flux_bound,
-        y_bound=inputs.freq_bound,
-    )
-    selected = state.selected.copy()
-    selected[membership] = stroke.mode == "select"
+    regions = _copy_regions(state.regions)
+    for spectrum in inputs.spectrums:
+        region = regions.get(spectrum.name)
+        if region is None:
+            region = np.ones(
+                (spectrum.dev_values.size, spectrum.freqs.size), dtype=np.bool_
+            )
+        apply_grid_stroke(
+            spectrum.grid_fluxs(),
+            spectrum.freqs,
+            region,
+            stroke,
+            bounds=(inputs.flux_bound, inputs.freq_bound),
+        )
+        regions[spectrum.name] = region
     return replace(
         state,
-        selected=selected,
+        regions=regions,
         width=stroke.width,
         mode=stroke.mode,
         last_change=replace(
@@ -263,40 +204,58 @@ def stroke_cross_selection_state(
 def fill_cross_selection_state(
     inputs: CrossSelectionInputs, state: CrossSelectionState, *, select: bool
 ) -> CrossSelectionState:
-    """Select/erase every point, retaining distance/tool and recording change.
+    """Select/erase every cell of the current spectra, retaining distance/tool.
 
-    select must be bool. Invalid state or select raises ValueError atomically.
+    Record one previous selection. select must be bool; invalid state or
+    select raises ValueError without mutation.
     """
     _validate_state(inputs, state)
     _validate_boolean(select, "select")
-    return replace(
-        state,
-        selected=np.full(inputs.fluxs.size, select, dtype=np.bool_),
-        last_change=_before_image(state),
+    regions = _copy_regions(state.regions)
+    for spectrum in inputs.spectrums:
+        regions[spectrum.name] = np.full(
+            (spectrum.dev_values.size, spectrum.freqs.size), select, dtype=np.bool_
+        )
+    return replace(state, regions=regions, last_change=_before_image(state))
+
+
+def select_points(
+    inputs: CrossSelectionInputs,
+    regions: Mapping[str, NDArray[np.bool_]],
+    min_distance: float,
+) -> tuple[NDArray[np.bool_], ...]:
+    """Return kept-point masks in inputs.spectrums order, without mutation.
+
+    Find the nearest cell center independently in native device and GHz units.
+    Ties choose the lower coordinate. Missing names use all cells; names not in
+    inputs have no effect. Downsample eligible points jointly in normalized
+    flux/GHz if distance is positive. Invalid masks or distance raise ValueError.
+    """
+    _validate_regions(inputs, regions)
+    validate_min_distance(min_distance)
+    selected = tuple(
+        _points_in_region(spectrum, regions.get(spectrum.name))
+        for spectrum in inputs.spectrums
     )
+    if min_distance > 0 and any(kept.any() for kept in selected):
+        _downsample_regions(inputs, selected, min_distance)
+    return selected
 
 
 def analyze_cross_selection(
     inputs: CrossSelectionInputs, state: CrossSelectionState
 ) -> CrossSelectionResult:
-    """Compute a detached full kept mask with deterministic downsampling.
+    """Project the current cloud with region lookup followed by joint downsampling.
 
-    Brush selection precedes downsampling in normalized joint bounds; distance
-    zero keeps all brushed points. Empty selection is valid. Invalid state
-    shape/dtype, tool or before-image raises ValueError without mutation.
+    Validates state (including tool and before-image) and returns detached
+    coordinates and masks. Invalid state raises ValueError without mutation.
     """
     _validate_state(inputs, state)
-    selected = state.selected.copy()
-    if state.min_distance > 0 and selected.any():
-        xs = (inputs.fluxs[selected] - inputs.flux_bound[0]) / (
-            inputs.flux_bound[1] - inputs.flux_bound[0]
-        )
-        ys = (inputs.freqs[selected] - inputs.freq_bound[0]) / (
-            inputs.freq_bound[1] - inputs.freq_bound[0]
-        )
-        selected[selected] = downsample_points(xs, ys, state.min_distance)
     return CrossSelectionResult(
-        inputs.fluxs.copy(), inputs.freqs.copy(), selected, state.min_distance
+        _join_vectors(tuple(s.point_fluxs() for s in inputs.spectrums)),
+        _join_vectors(tuple(s.points["freqs"] for s in inputs.spectrums)),
+        select_points(inputs, state.regions, state.min_distance),
+        state.min_distance,
     )
 
 
@@ -309,84 +268,93 @@ def project_cross_selection(
     """Project detached state/result and kept-index changes without mutation.
 
     Explicit previous overrides last_change, including gesture display, for Undo
-    inverse. No before-image means empty changes. Same-coordinate identities stay
-    distinct. Invalid state/previous raises ValueError; arrays detach.
+    inverse. No before-image means empty changes. Invalid states raise ValueError.
     """
     result = analyze_cross_selection(inputs, state)
-    vertices: tuple[BrushPoint, ...] = ()
-    width = 0.0
-    before: CrossSelectionResult | None = None
+    change = state.last_change
     if previous is not None:
-        before = analyze_cross_selection(inputs, previous)
-        if previous.last_change is not None:
-            vertices = previous.last_change.vertices
-            width = previous.last_change.width
-    elif state.last_change is not None:
-        change = state.last_change
-        before = analyze_cross_selection(
-            inputs,
-            replace(
-                state,
-                selected=change.selected,
-                min_distance=change.min_distance,
-                last_change=None,
-            ),
+        _validate_state(inputs, previous)
+        trace = previous.last_change
+        change = CrossSelectionChange(
+            previous.regions,
+            previous.min_distance,
+            trace.vertices if trace is not None else (),
+            trace.width if trace is not None else 0.0,
         )
-        vertices, width = change.vertices, change.width
-    points = np.column_stack((inputs.fluxs, inputs.freqs))
-    added = np.empty((0, 2), dtype=np.float64)
-    removed = np.empty((0, 2), dtype=np.float64)
-    if before is not None:
-        added = points[result.selected & ~before.selected]
-        removed = points[before.selected & ~result.selected]
+    if change is None:
+        empty = np.empty((0, 2), dtype=np.float64)
+        return CrossSelectionView(_detach_state(state), result, empty, empty.copy())
+    prior = select_points(inputs, change.regions, change.min_distance)
+    before = np.concatenate(prior) if prior else np.empty(0, dtype=np.bool_)
+    kept = result.point_mask
+    points = np.column_stack((result.fluxs, result.freqs))
     return CrossSelectionView(
-        _detach_state(state), result, added, removed, vertices, width
+        _detach_state(state),
+        result,
+        points[kept & ~before],
+        points[before & ~kept],
+        change.vertices,
+        change.width,
     )
 
 
-def _capture_vector(values: NDArray[np.float64], name: str) -> NDArray[np.float64]:
-    if (
-        np.ma.isMaskedArray(values)
-        or values.dtype != np.float64
-        or values.ndim != 1
-        or values.size == 0
-        or not np.isfinite(values).all()
-    ):
-        raise ValueError(f"{name} must be a nonempty finite float64 vector")
-    captured = values.copy()
-    captured.setflags(write=False)
-    return captured
+def validate_region_mask(mask: NDArray[np.bool_], shape: tuple[int, ...]) -> None:
+    """Check for an unmasked bool array with the supplied raw grid shape.
+
+    Raise ValueError before any mutation if dtype or shape does not match.
+    """
+    if mask.dtype != np.bool_ or mask.shape != shape or np.ma.isMaskedArray(mask):
+        raise ValueError(f"region mask must be a bool array of grid shape {shape}")
 
 
-def _capture_axis(values: NDArray[np.float64], name: str) -> NDArray[np.float64]:
-    axis = _capture_vector(values, name)
-    differences = np.diff(axis)
-    if axis.size < 2 or not (np.all(differences > 0) or np.all(differences < 0)):
-        raise ValueError(f"{name} must be strictly monotone with at least two samples")
-    return axis
+def validate_min_distance(min_distance: float) -> None:
+    """Reject bool, nonfinite or negative normalized distances with ValueError."""
+    _number(min_distance, "min_distance", MIN_DISTANCE_MIN)
 
 
-def _validate_bound(bound: tuple[float, float], name: str) -> None:
-    if len(bound) != 2:
-        raise ValueError(f"{name} must be a finite (lower, upper) tuple")
-    for value in bound:
-        _finite_number(value, name)
-    span = bound[1] - bound[0]
-    if not np.isfinite(span) or span <= 0:
-        raise ValueError(f"{name} must have a finite positive span")
+def _points_in_region(
+    spectrum: CrossSelectionSpectrum, region: NDArray[np.bool_] | None
+) -> NDArray[np.bool_]:
+    if region is None:
+        return np.ones(spectrum.points["freqs"].size, dtype=np.bool_)
+    x = _nearest_cells(spectrum.dev_values, spectrum.points["dev_values"])
+    y = _nearest_cells(spectrum.freqs, spectrum.points["freqs"])
+    return region[x, y]
 
 
-def _finite_number(value: object, name: str) -> None:
-    if isinstance(value, (bool, np.bool_)) or not isinstance(
-        value, (int, float, np.integer, np.floating)
-    ):
-        raise ValueError(f"{name} must be a finite number, not bool")
-    try:
-        finite = isfinite(value)
-    except OverflowError as exc:
-        raise ValueError(f"{name} must be a finite number") from exc
-    if not finite:
-        raise ValueError(f"{name} must be a finite number")
+def _nearest_cells(
+    axis: NDArray[np.float64], points: NDArray[np.float64]
+) -> NDArray[np.intp]:
+    descending = axis[0] > axis[-1]
+    ascending = axis[::-1] if descending else axis
+    right = np.searchsorted(ascending, points).clip(1, axis.size - 1)
+    left = right - 1
+    nearest = np.where(
+        points - ascending[left] <= ascending[right] - points, left, right
+    )
+    return axis.size - 1 - nearest if descending else nearest
+
+
+def _join_vectors(parts: tuple[NDArray[np.float64], ...]) -> NDArray[np.float64]:
+    return np.concatenate(parts) if parts else np.empty(0, dtype=np.float64)
+
+
+def _downsample_regions(
+    inputs: CrossSelectionInputs,
+    selected: tuple[NDArray[np.bool_], ...],
+    distance: float,
+) -> None:
+    pairs = tuple(zip(inputs.spectrums, selected, strict=True))
+    xs = _join_vectors(tuple(s.point_fluxs()[kept] for s, kept in pairs))
+    ys = _join_vectors(tuple(s.points["freqs"][kept] for s, kept in pairs))
+    x0, x1 = inputs.flux_bound
+    y0, y1 = inputs.freq_bound
+    sparse = downsample_points((xs - x0) / (x1 - x0), (ys - y0) / (y1 - y0), distance)
+    offset = 0
+    for kept in selected:
+        end = offset + int(np.count_nonzero(kept))
+        kept[kept] = sparse[offset:end]
+        offset = end
 
 
 def _validate_boolean(value: object, name: str) -> None:
@@ -394,15 +362,10 @@ def _validate_boolean(value: object, name: str) -> None:
         raise ValueError(f"{name} must be bool")
 
 
-def _number(
-    value: float,
-    name: str,
-    lower: float = BRUSH_WIDTH_MIN,
-    upper: float = BRUSH_WIDTH_MAX,
-) -> None:
-    _finite_number(value, name)
-    if not lower <= value <= upper:
-        raise ValueError(f"{name} must be in [{lower:g},{upper:g}]")
+def _number(value: float, name: str, lower: float = BRUSH_WIDTH_MIN) -> None:
+    validate_finite_number(value, name)
+    if value < lower:
+        raise ValueError(f"{name} must be non-negative")
 
 
 def _validate_mode(mode: BrushMode) -> None:
@@ -414,46 +377,48 @@ def _validate_vertices(vertices: tuple[BrushPoint, ...]) -> None:
     if not vertices:
         raise ValueError("stroke vertices must be a nonempty tuple")
     for point in vertices:
-        _finite_number(point.x, "stroke x")
-        _finite_number(point.y, "stroke y")
+        validate_finite_number(point.x, "stroke x")
+        validate_finite_number(point.y, "stroke y")
 
 
-def _validate_mask(mask: NDArray[np.bool_], size: int) -> None:
-    if mask.dtype != np.bool_ or mask.shape != (size,) or np.ma.isMaskedArray(mask):
-        raise ValueError("selected must be a complete 1-D bool cloud mask")
+def _validate_regions(
+    inputs: CrossSelectionInputs, regions: Mapping[str, NDArray[np.bool_]]
+) -> None:
+    for spectrum in inputs.spectrums:
+        if spectrum.name in regions:
+            validate_region_mask(
+                regions[spectrum.name], (spectrum.dev_values.size, spectrum.freqs.size)
+            )
 
 
 def _validate_state(inputs: CrossSelectionInputs, state: CrossSelectionState) -> None:
-    _validate_mask(state.selected, inputs.fluxs.size)
-    _number(state.min_distance, "min_distance", MIN_DISTANCE_MIN, MIN_DISTANCE_MAX)
+    _validate_regions(inputs, state.regions)
+    validate_min_distance(state.min_distance)
     _number(state.width, "width")
     _validate_mode(state.mode)
     change = state.last_change
     if change is not None:
-        _validate_mask(change.selected, inputs.fluxs.size)
-        _number(change.min_distance, "min_distance", MIN_DISTANCE_MIN, MIN_DISTANCE_MAX)
+        _validate_regions(inputs, change.regions)
+        validate_min_distance(change.min_distance)
         _number(change.width, "stroke width")
         if change.vertices:
             _validate_vertices(change.vertices)
-            # Share stationary zero-radius and sample-budget validation with the kernel.
-            points_in_normalized_stroke(
-                np.empty(0, dtype=np.float64),
-                np.empty(0, dtype=np.float64),
-                stroke=change.vertices,
-                width=change.width,
-                x_bound=inputs.flux_bound,
-                y_bound=inputs.freq_bound,
-            )
         elif change.width != 0:
             raise ValueError("stroke width without vertices must be zero")
 
 
+def _copy_regions(
+    regions: Mapping[str, NDArray[np.bool_]],
+) -> dict[str, NDArray[np.bool_]]:
+    return {name: mask.copy() for name, mask in regions.items()}
+
+
 def _before_image(state: CrossSelectionState) -> CrossSelectionChange:
-    return CrossSelectionChange(state.selected.copy(), state.min_distance)
+    return CrossSelectionChange(_copy_regions(state.regions), state.min_distance)
 
 
 def _detach_state(state: CrossSelectionState) -> CrossSelectionState:
     change = state.last_change
     if change is not None:
-        change = replace(change, selected=change.selected.copy())
-    return replace(state, selected=state.selected.copy(), last_change=change)
+        change = replace(change, regions=_copy_regions(change.regions))
+    return replace(state, regions=_copy_regions(state.regions), last_change=change)

@@ -106,13 +106,17 @@ measure app 的 `FluxPickState`/plugin 共用數值計算，但 notebook 不建�
 
 全部使用 `matplotlib` + `ipywidgets`，呼叫後會在 notebook 顯示 GUI，
 呼叫 `.get_positions()` / `.get_cur_selected()` 拿結果（會自動 finish）。
+`InteractiveLines` 的兩條線若重合，`get_positions()` 拒絕結果並保留編輯畫面。
+近但不重合的位置可以完成，最小距離只用於拖線。
 
 | 類別 | 用途 | 輸入 | 輸出 |
 |---|---|---|---|
 | `InteractiveOneTone` | onetone 資料找共振 dip vs flux | `signals, dev_values, freqs, threshold` | `(dev_values, freqs)` 於最大梯度頻率切面 |
 | `InteractiveLines` | 拖曳紅（half flux）/藍（integer flux）線做 mA→Φ 定標；ipywidgets adapter 只處理 UI lifecycle，line folding、mirror-loss、auto-align、swap、magnitude-only 的數值規則由 `analysis.fluxdep.line_state` 擁有；`TwoLinePicker` 保留 notebook 的 artist/gesture 行為 | `signals, dev_values, freqs, flux_half?, flux_int?` | `(flux_half, flux_int)` |
 | `InteractiveFindPoints` | 從和 GUI 相同的 TwoTone 自動起點開始，整張譜全選 | `signals, dev_values, freqs, params, brush_width` | 依 device 排序的 `(dev_values, freqs)`，頻率為 GHz |
-| `InteractiveSelector` | 跨多個 `SpectrumResult` 用筆刷挑選/過濾點 | `spectrums: dict[str, SpectrumResult], selected?, brush_width` | `(fluxs, freqs, mask)` 3-tuple |
+| `InteractiveSelector` | 跨多個 `SpectrumResult` 用筆刷挑選／過濾點。至少傳一張譜；沒有點時仍畫譜的範圍、顯示 0 點並回傳空陣列。 | `spectrums: dict[str, SpectrumResult], selected?, brush_width` | `(fluxs, freqs, mask)` 3-tuple |
+
+Threshold、Brush Width 與 Min distance 用數字格輸入有限非負值，不受滑桿刻度限制。
 
 ### TwoTone 自動起點
 

@@ -40,13 +40,13 @@ applied items, not merely an accepted answer.
 Read the [adapter guide](../v2/mux/onetone/guide.md) for source defaults,
 fit diagnostics, timing checks and proposal destinations.
 
-These seven recipes measure selected qubits with simultaneous mux readout, save
+These recipes measure selected qubits with simultaneous mux readout, save
 raw data and fits, and ask before applying calibration updates.
 
 ## Mux flux maps
 
-Four recipes open the matching flat-cfg adapters. All four take original full-tone indices as
-participants. `mux_onetone` uses the same index contract for its readout list.
+The flux-map recipes open the matching flat-cfg adapters and take original
+full-tone indices as participants. `mux_onetone` uses the same index contract for its readout list.
 
 | Recipe | Frequency input | DC input |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ group order. Neither accepts a per-tone point count. `n` sets
 `df.n` in onetone or `expts` in twotone.
 `flux_n` sets `flux.n` globally or `flux_expts` locally.
 Range editors derive the core SweepCfg step and expts. Counts must be positive;
-a one-point scan requires equal bounds. Picking needs at least five completed
+a one-point scan requires equal bounds. Picking needs at least two completed
 DC points and two distinct frequency values.
 
 `target` overrides this Reset's mux alias. `reuse_tab_id` resets an idle
@@ -248,7 +248,7 @@ Choose the recipe for the measurement:
 
 ## Choose inputs
 
-All seven recipes accept the following controls and Form edits:
+These recipes accept the following controls and Form edits:
 
 | Input | What to supply | If omitted |
 | --- | --- | --- |

@@ -27,7 +27,7 @@ gui.py 保留來源與 route prior 解析，以及 writeback。
 PostAnalysis 的 writeback 與 primary 各自持有 opaque draft，adapter 不接觸 Writeback 實作。
 `RecordWriteback` 只 append adapter 提供的 JSON object，framework 不補座標。
 格式由 adapter 間的 policy 決定，見 [Record policy](measure-authoring.md#record-policy)。
-這八個 adapter 自行複製 Run 的完整 device snapshot，mux 的 global coil 與各 local 線都保留。
+Adapter 寫 record 時從 Run 複製完整 device snapshot；mux 的 global coil 與各 local 線都保留。
 缺 metadata 或 snapshot 時，adapter 記 `no device snapshot` warning 並省略 record，其他 proposals 不受影響。
 RPC kind 與 ID prefix 使用 `record`，written key 使用 `records`，不接受舊名稱。
 
@@ -87,8 +87,7 @@ T1、T2Echo、T2Ramsey、AmpRabi、LenRabi 與 GE 的 summary 包含 core-owned 
 RunRecord 明確配對實驗 cfg 與 Result，framework 不從 opaque handle 猜 cfg 或資料。
 Primary options 在成功 Run／Load 後建立表單時生成一次，post 在 primary 成功後生成一次。
 Schema 查詢、JSON 重建與分析點擊不重跑生成函式。使用者編輯後的物件交給 fn。
-無 options 時表單為空但分析仍可用。既有三個歷史預設生成器已接入；
-16 個分析執行時讀歷史的 wrapper 尚保留，後續清理才會移到 options 生成階段。
+無 options 時表單為空但分析仍可用。
 要核對已發布的 Primary 結果使用哪些 options，見 [Completion and provenance](../../lib/zcu_tools/gui/app/measure/remote/README.md#completion-and-provenance) 的
 `result_params`、`source_operation_id` 與帶 `operation_id` 的 `tab.get_analyze_result`。
 Primary 發布時呼叫 `summary_lines(source)`。回傳有序的純文字 tuple；缺少來源值就省略該行。
