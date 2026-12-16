@@ -353,7 +353,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 - `datafile.read_spectrum_source` 讀 native 或 Labber source；`analysis.fluxdep.native` 將已讀取的資料投影成光譜。兩個 app 共用 `gui.app.analysis_project.native_dialog.NativeSpectrumDialog`，由 caller 提供裝置選項，不從 component 推導。
 - `gui.app.analysis_project.core.open_analysis_entry` 唯讀開啟指定的既有 entry。`ExportTarget` 驗證寫回元件，重用 `fluxonium_components` 的 kind 判斷。`gui.app.analysis_project.export_fields.EntryQubitFields` 提供兩個 GUI 共用的 Entry 和 Qubit 欄位。Alias 語法仍歸 `resources.entry.AliasTable`，見 [[0063]]。
 - `gui.app.fluxdep.core.export_fluxdep_fit` 透過 `analysis.fluxdep.flux_frame` 從各譜的對齊線推導 predictor 的 flux frame。`gui.app.dispersive.core.export_dispersive_fit` 寫接受的 g 與 bare_rf，保留既有輸出的 `plot_transitions`。提供 target 時，各函式先驗證，再提交 global，最後原子替換輸出檔。沒有跨檔 rollback。
-- `resources` 擁有 predictor、dispersive 與 [spectrums v3](../storage-format-history/fluxdep-spectrums-v3.md) 的格式。數值分析與結果型別留在 `analysis`，離線轉換留在 `migrations`。Fluxdep 的 Min distance 只在 Qt 控制項轉換成百分比；分析、State、Undo 和工作檔仍用正規化距離的比例（25% 仍是 0.25），因此不用更改檔案格式或分析介面。
+- `resources` 擁有 predictor、dispersive 與 [spectrums v3](../storage-format-history/fluxdep-spectrums-v3.md) 的格式。數值分析與結果型別留在 `analysis`，離線轉換留在 `migrations`。
 
 **例子。** 使用者將 Fluxdep predictor 匯出到任意路徑，再用 Dispersive 的 Predictor 欄選取它。Dispersive 可直接匯出接受的結果。要寫回，再選既有 entry 目錄與 fluxonium。GUI 與 Notebook 用同一個匯出函式，只把 GHz 值寫進 global 的 `ext.g` 與 `ext.bare_rf`，不加固定欄位。重複匯出覆蓋這兩個值，保留其他欄位和 `ext` 內容。元件沒有 `ext` 時不寫任何檔案。有效的 global `qubit` alias 會預選 Qubit，否則由使用者明選。Fluxdep 搜尋後修改輸入不阻止匯出已有的 fit，背景搜尋交付仍驗證輸入版本。
 
