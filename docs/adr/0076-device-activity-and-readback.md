@@ -2,79 +2,40 @@
 status: accepted
 ---
 
-# 0076 — Device 活動快照與 run 後讀回
+# 0076 — 裝置身分與觀察
 
-關聯 [[0062]] 的 acquisition capture、[[0067]] 的 Session／State 分工，以及 [[0066]] 的 operation 生命週期。保存權威見 [[0063]]，分層見 [[0072]]。
+## 結論
 
-## 問題與決策
-
-Experiment 直接透過公開 driver 操作儀器，不經 Device dialog 的 Apply 路徑。只觀察 Apply 無法辨認 experiment、MCP 或 workflow 實際操作哪台儀器。GUI 需要各台儀器目前是否在操作或剛結束，不需要逐次活動的事件歷史。Driver 記錄活動狀態，DeviceManager 提供具名快照，GUI 定時讀取。活動快照不攜帶數值，run 後另做背景讀回。
-
-使用者於 2026-10-18 接受活動狀態快照方案：「Device的建議採用」。此方案取代 sink 注入與活動事件投遞。同日使用者限制範圍：「請參考我的設計理念與分工明確的脈絡，我沒提到的請不要過度工程，沒想到的請不要猜」。本設計不加入額外的活動事件、queue 或硬體控制機制。
+`device` 擁有 driver、registry 與裝置活動。Experiment、workflow、MCP 及 Device dialog 經同一公開 driver 介面操作；GUI 觀察活動與讀回結果，並不因此取得硬體放行權。Driver 不認 flux 或 RF 角色，也不依賴實驗或前端。這個方向由 [`.importlinter`](../../.importlinter) 的 C8 `layers` 和 C9 `top-level-acyclic` 保護；C2 `session-no-app` 讓共用 session 不依賴 app 的 Run 或呈現政策。
 
 ## Driver 狀態與 manager 快照
 
-Device 層的 `device_operation` 是共同的活動記錄入口。Driver 在其中只為活動記錄更新兩個欄位，是否在操作中，以及最後一次操作結束的 monotonic 時間。活動記錄在持鎖期間只寫這兩個屬性，不呼叫外部 callback。Device README 的持鎖禁令不加例外。
+活動記在 driver，因為 experiment 可以直接操作儀器，不經 Device dialog。DeviceManager 按登記名提供固定大小快照，GUI 定時讀。不讀硬體，不推測設定值。活動記錄遵守 driver 的持鎖規則，不在鎖內呼叫外部 callback。快照只回答是否操作中和最後何時結束；GUI 不需要逐次活動歷史，因此不設 sink、事件流或 queue。既有 driver 互斥與 busy fail-fast 不變。欄位與時基見 [Device〈活動觀察〉](../../lib/zcu_tools/device/README.md#活動觀察)。
 
-`DeviceManager.activity_snapshot()` 回傳每個已登記名稱對應的活動狀態，每台一筆固定大小資料。沒有 consumer 時，活動資料也不增長。回傳資料以具名型別描述欄位與時間語意，不提供修改 driver 狀態的介面。快照不讀硬體，不攜帶寫入值，也不包含操作名稱、結果或事件歷史。不注入或取消注入 sink，不提供活動事件流或 queue。
-
-既有 driver 操作互斥、巢狀操作與 busy fail-fast 不變。活動資訊只供觀察，不接管硬體控制、取消、lease 或 operation settlement。這些責任仍依 [[0066]] 由各 owner 處理。
+**依據。** 使用者 2026-10-18 採用快照，並限制在活動觀察，不增加控制或為未提出的需求預留機制。
 
 ## GUI 觀察與標記
 
-Device dialog 的活動標記與輪詢時序見 [共用 session UI README](../../lib/zcu_tools/gui/session/ui/README.md#裝置活動標記)。
-
-Dialog Apply、experiment、MCP 與 workflow 經由公開 driver 操作時，都使用相同的活動狀態。GUI 不解析 cfg 預查裝置名稱，也不把全部已連線儀器一律標為操作中。標記不是 driver busy admission 或 operation lease，呼叫者不能用它決定能否操作硬體。
+活動標記只顯示快照。GUI 不從 cfg 猜會用哪台儀器，不把所有連線列標成操作中。硬體放行與終局仍走 [ADR-0066〈問題與決策〉](0066-operation-lifecycle.md#問題與決策)及[〈取消與互動〉](0066-operation-lifecycle.md#取消與互動)。標記的輪詢與保留時間見 [Session UI〈裝置活動標記〉](../../lib/zcu_tools/gui/session/ui/README.md#裝置活動標記)。
 
 ## 單名稱 registry
 
-使用者於 2026-10-18 裁定：「我認為devicemanager不要支援同儀器異名比較好」。DeviceManager 不支援同一 driver 同時登記多個名字。`register_device(name, device)` 遇到已用其他名字登記的 driver 時，在入口 raise，不提交第二筆登記。只為 alias 存在的 close cleanup、批次 identity 分組及專用測試一併移除。不加入 alias 相容、重新綁名或 fan-out。
+一個 DeviceManager 中，同一 driver 實例只能登記一個名字。這是 registry 身分，與工作文件的 alias 無關。Manager 擁有 driver 關閉權；用實例而不是名稱辨認關閉中的 driver，避免並行 close 或把替代者當成原 driver。`drop_device` 只移除登記，不斷線。Driver 自己保護 mutation 與單次 I/O。Notebook 要先成功關閉 device sessions，才由建立 ResourceManager 的 owner 關 factory。詳見 [DeviceManager 的 close 契約](../../lib/zcu_tools/device/README.md#devicemanagermanagerpy14)。
 
-不同 driver 的登記與同名 overwrite 契約不變。與 alias 無關的並行 close claims、失敗保留與重試、批次部分成功、成功清理、同名 replacement 保護及鎖外硬體 I/O 仍保留。
-
-顧問於 2026-10-18 細化 register 的拒絕條件。Register 使用既有 close claims，遇到正在 close 的 driver 時在入口 raise，即使原名字已被 drop 或 overwrite。這不新增 registry、鎖或追蹤結構，也不恢復 alias 掃描。`register_device` 的 docstring 寫明此契約。這是顧問對並行 close 邊界的細化，不是使用者原話。
+**依據。** 使用者 2026-10-18 裁定不支援同一 driver 多名。正在 close 的實例不得登記，是同日顧問依既有 claim 契約的細化。GUI teardown 的前提見 [ADR-0066〈Shutdown 與 device 資源〉](0066-operation-lifecycle.md#shutdown-與-device-資源)；GUI factory 清理另有[未實作草稿](draft/gui-device-disconnect.md#待實作邊界)。已交付的 GUI 資源由誰釋放見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](0064-process-startup.md#啟動腳本交付的資源歸-gui)。
 
 ### 未連線 device 改名
 
-使用者於 2026-10-19 裁定：「1可以，2不用」。此裁決採用只允許未連線 device 改名的方案，並明確不自動更新 alias。DeviceDialog 提供改名入口。DeviceService 只接受沒有進行中操作的 `MEMORY_ONLY` row，連線中必須先斷線。同名請求也先檢查這些前置條件，符合後不做任何修改。
+只有未連線、沒有進行中操作的 `MEMORY_ONLY` 列能改名。同名請求也先驗這些條件，通過後不修改。改名與註冊、寫入 flux frame 共用 [`DeviceName` 驗證](../../lib/zcu_tools/cfg_model/README.md#初值與提示)。改名拒絕撞名；底層 [DeviceManager 的登記契約](../../lib/zcu_tools/device/README.md#devicemanager-單名稱登記)不同。這不是 GUI Service 接管 live 同名 driver 的許可，該操作仍由 [DeviceService](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉) 拒絕。
 
-改名與 `DeviceManager.register_device` 共用 `cfg_model.validate_device_name`，拒絕空字串、全空白及含 ASCII 點號的名稱，不刪除前後空白。`DeviceService.rename_device` 另拒絕與既有名稱衝突。Owner 同次提交新舊鍵後發布集合變更，live value sources 與後續 preferences 保存使用新名。`MEMORY_ONLY` 沒有已登記 driver，不需要 DeviceManager 換鍵或新的 MCP rename RPC。改名不更新 `aliases.yaml`、已開 tab 或歷史 snapshot、samples、ledger。使用者自行調整 alias，已開 tab 保留固定輸入。
+改名只改即時列，不改 aliases、已開 tab 的固定輸入或歷史證據。**依據。** 使用者 2026-10-19 裁定只改未連線列，不自動改 alias。使用者 2026-12-15 裁定改名沿用註冊與寫入 flux frame 的名稱限制；flux frame 的物理座標與寫入見 [ADR-0082](0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)。
 
 ## FakeDevice 的 address 身分
 
-FakeDevice 的實例身分、容器上限與測試隔離見 [Device README](../../lib/zcu_tools/device/README.md#fakedevice-的-address-身分)。
-
-單名稱 registry 規則維持不變。同 address 的 driver 已連線時，第二個名稱的連線明確失敗。先斷開舊名再用新名連線，則取回同一實例。FTF source 以 source name 作 address，數值 owner 保留原 source 身分，不隨 GUI registry 改名。SimulationEnvironment 只保存可建模的 address metadata；composition 注入其 lookup，未知 type 或 address 明確失敗，不建立無作用的 FakeDevice。
+`FakeDevice` 的 address 決定取回哪一個 driver 實例。舊名仍連線時不能用新名再接同一 address；先斷線再用新名連線，仍取得同一實例。GUI 登記名不改模擬 source 的 address。使用者 2026-10-19 裁定以 address 識別實例。快取、上限與測試隔離見 [Device〈FakeDevice 的 address 身分〉](../../lib/zcu_tools/device/README.md#fakedevice-的-address-身分)。
 
 ## 活動資訊與數值讀回
 
-活動狀態不把寫入目標推定為儀器實際值，也不在每次 setter 或 sweep 的每一步新增硬體讀取。Run 結束後，host 在背景讀取一次已連線儀器。`DeviceService.poll_device_info` 由 State owner 將讀回結果寫入 cached DeviceInfo。若同名已換成另一個 driver，owner 就丟棄結果，不改快取、不推進版本、不發通知。Device dialog 透過 State 的觀察投影顯示讀回值。
+Run 前 capture 固定這次 Run 的裝置證據，讀取失敗不以 GUI cache 補值。Measure 的 experiment Run 交付終局後，host 另為符合讀取條件的已連線儀器排一次背景讀回，由 State owner 提交觀察 cache。讀回失敗保留舊值，不改 Run 的終局。活動快照不把寫入目標當成實際值，也不為 setter 或 sweep 的每一步加讀取。讀回不改既有 Run 證據，不成為下次的控制命令。GUI cache 也不是 registry 身分。包含 capture 失敗時的觸發條件見 [Measure services〈Run 證據〉](../../lib/zcu_tools/gui/app/measure/services/README.md#run-證據)，使用者 2026-12-15 裁定背景讀回不得提交給同名的另一個 driver。身分核對、版本與通知見 [Session 的 Device 讀回契約](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉)。
 
-Run 前 acquisition snapshot 與 run 後 cache 讀回的用途不同。Run 前 capture 在 experiment callback 前固定硬體證據，讀取失敗仍依 [[0062]]、[[0063]] 拒絕執行，不以 cache 補值。Run 後讀回只更新 GUI 觀察值，不改寫已保存的 provenance 或 `RunMetadata.device_snapshot`，也不把 cache 變成下一次 Run 的控制命令。
-
-[[0062]] 的 host capture 不更新 GUI State，適用範圍是 run 前 acquisition capture，不禁止 run 後的獨立背景讀回更新 cache。[[0067]] 的 State 提交仍由單一 owner loop 序列化。`DeviceService` 仍控制 driver 與 in-flight 工作，觀察需求不把 driver、worker 或 lease 的控制權交給 State。
-
-## 未採用的做法
-
-不採用 sink 注入、取消注入或持鎖投遞。Sink 是否非阻塞只能靠呼叫者遵守紀律，driver 沒有必要為活動記錄在持鎖期間呼叫外部程式碼。
-
-不建立 bounded queue。GUI 不需要事件歷史，queue 會多出取出與合併工作。若未來需要失敗紀錄或操作歷史，必須另行決定有上限的事件機制，本設計不預留。
-
-不在每個 driver 維護 operation 到 Info 欄位的映射。那會把 GUI 的數值投影規則放進儀器操作介面，還需要處理設定目標與實際讀回的差異。
-
-Experiment 繼續直接使用 driver，不改 experiment 層，也不在 RunContext 包 proxy。Proxy 只涵蓋 run 路徑，無法觀察所有呼叫者的操作。
-
-## 分層與依賴契約
-
-依 [[0072]]，`device` 是能力模組，`experiment` 是實驗框架，GUI host 是前端。Experiment 使用 device，GUI 透過公開 query 觀察活動。Device 不 import GUI 或 experiment，也不理解 flux／RF 角色。
-
-這些方向由既有 `.importlinter` contracts 涵蓋，不新增依賴例外。
-
-| Contract ID | `.importlinter` name | 本設計的適用範圍 |
-| --- | --- | --- |
-| C8，`layers` | C8: frontends over the experiment framework over capability modules | 前端依賴 experiment／device，experiment 依賴 device；device 不反向依賴前端或 experiment。 |
-| C9，`top-level-acyclic` | C9: top-level packages form no import cycle | GUI 查詢與 device 活動狀態不形成頂層 package import 循環。 |
-| C1，`experiment-no-gui` | C1: the experiment domain does not depend on the GUI | experiment 不為活動顯示依賴 GUI。 |
-| C2，`session-no-app` | C2: shared session does not depend on apps | 共用 session 不反向依賴各 app 的 run policy 或呈現。 |
-
-本篇記錄設計契約，不代表活動快照、單名稱 registry、GUI 呈現或 run 後讀回的程式碼已通過驗證。
+Capture 的呼叫時機與保存契約見 [ADR-0062〈裝置讀回〉](0062-experiment-workflow.md#裝置讀回)與 [ADR-0063](0063-persistence-ownership.md#設定快照與-acquired-事實) 的〈Run 輸出位置與 writer 權責〉；背景工作仍交回 [ADR-0088〈OwnerScheduler port〉](0088-gui-state-owner-and-versions.md#ownerscheduler-port)所述的 State owner。

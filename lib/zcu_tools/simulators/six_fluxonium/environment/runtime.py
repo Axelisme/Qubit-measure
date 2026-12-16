@@ -605,8 +605,8 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
     board YAML. It must include the configured drive/readout channels; this builder
     does not infer board capabilities or channel counts from physical wiring. Startup
     applies each initial current once. Construction starts no hardware or
-    background compilation. Call env.start_warmup() to opt in.
-    After acquisition drains, call env.close(); clean up its devices separately.
+    background compilation. See SimulationEnvironment for explicit close and
+    opt-in warmup. There is no separate device cleanup after close.
     YAML supplies the shared mux generator, six mux ADCs and separate pulse route.
     Each qubit's microwave generator binds those ADCs for transport admission;
     numeric routing keeps each control on its own circuit. Other IDs are unbound.

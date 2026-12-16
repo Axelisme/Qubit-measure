@@ -18,71 +18,30 @@ basis:
 
 ## 結論
 
-本篇所述的 task 裁決均由 designer 代裁。其中 raw 字的 DDS 同餘類與消費端的同餘距離，使用者同日覆核後選擇保留；其餘尚未覆核。使用者原則「模擬器要給出合法的預期結果，只要合法，不因為不合理就抱錯」（2026-11-21）是本題的約束。
+2026-11-21，designer 把具名 ADC config 與無來源 raw 頻率字分開：前者保留指定的物理 image，後者曾按 DDS 同餘類解調。同日，使用者追認按接線建立 ADC routes、另行宣告純 drive DAC，以及暫時以規劃守門拒絕漏配在途 pulse，不回傳缺訊號的 IQ。端到端驗收的重排由 designer 決定。使用者也推翻了保留「trigger 早於 pulse block 就拒絕」的限制，因為該時序合法。
 
-- 具名 ADC config 保留作者指定的物理 image；真正沒有具名來源的 raw 頻率字按該 ADC 的 DDS 同餘類解調。
-- 拿 readout 頻率和物理頻率比較的消費端，依同一個頻率語意標記選絕對距離或同餘距離。Six 依 raw 字選 cavity 時，同餘距離最近的 cavity 不唯一就拒絕，不默默任選。
-- FTF routes 只表示設定中的實際 ADC 接線；不接 ADC 的 charge 與 fast-flux DAC 由 `drive_generators` 明示 admission。
-- block 邊界按接收端到達時間判斷；在途 pulse 的到達區間與 ADC window 重疊、該 pulse 卻不在該 window 的 event 裡時，規劃時拒絕，不產生缺訊號 IQ。
-- 整個 `TimelineTemplate` 沒有 readout pulse 時，pulse path 產生 receiver-only event；單一 template 內只有部分點沒有 pulse 時仍拒絕。
-- 完整的讀出到達時間模型尚未實作；在途配對缺口由守門暫時攔住，trigger lookback 與跨 block 腔場記憶仍待設計。
-- chain_length 的端到端 Run 移到落地後第 6 步的排他重測批次；本次只完成離線編譯與規劃驗收。
+**已取代的部分。** 使用者同日先覆核保留 raw 同餘解調和消費端同餘選路，後來改成[編譯時拒絕無來源 raw 字](2026-11-21-raw-adc-word-reject.md)。[裝置時間配對](2026-11-21-ftf-readout-device-time-pairing.md)接著取代按發射時間配對的做法並移除了在途守門。具名 image、drive admission 和整份範本沒有讀出脈衝時的 receiver-only 輸出沒有被這兩項後續裁定取代。
 
-## 問題
+## 為什麼不能全部折頻
 
-FTF 原先把每個 generator 與每個 receiver 的笛卡兒積都當成 ADC routes。這讓 ADC0 看似接著 gen0、gen2、gen3、gen7，儘管 default settings 只有 gen0 接 ADC0、gen7 接 PFB ADC2／3，gen2／3 是 charge DAC。
+舊 tProc ADC 解碼要求窗內有 pulse carrier，並以它作 DDS word 的物理參考，但窗起點的 ADC config 在沒有 carrier 時也已生效。當時採用的區分是看來源，不看 static 或 tProc 指令種類。具名 config、保留來源的 WMEM／`r_wave` 修改及 sweep 沿用語意頻率；無來源字傳 DDS 同餘類與 `f_dds`，ADC 將 `f_demod − f_ref` 折入 `[−f_dds/2,f_dds/2)`。Single、Six 等消費端對明示 image 比絕對距離，對 raw 類比 `min_m |f_phys − (f + m·f_dds)|`。合成 ADC6 例因此選到 Q4；同餘距離平手時，raw 字無法指出 ADC 該讀哪個 cavity，因此拒絕而不任選。
 
-`Outputs._routes` 在多個候選接線中依 window 內的發射事件挑 generator。它按發射時間比較，不把 receiver 的飛行時間加進去。
+若不分來源全域取模，具名 MG12 ADC3 的 7079.6527 MHz 與 7189.9614 MHz 參考相差 −110.31 MHz，已超過 PFB 的 `f_dds/2`（19.2 MHz）。當時比較的 5520／5520 個具名 IQ 分量因而改變。單將 6000 MHz 換成 folded 1084.8 MHz、仍用絕對時間解調，在另一次對照也使 36 個複數樣點轉了 257.14°，72／72 個 I/Q 分量不等，旋轉隨 trigger tick 變。兩項是當時固定對照，不是硬體量測；本文沒有記各自的執行 commit，原始調查與驗收收據未入庫。相位仍採 [ADC 的絕對 shot-time 原點](../../lib/zcu_tools/simulate/adc/README.md#readout-model)，當時沒有硬體 phase epoch、reset 或 trigger 到首樣點相位的 RTL 或實測證據；同餘類契約不聲稱模擬這些相位。時基與具名來源見 [ADR-0084〈取捨與範圍〉](../adr/0084-simulation-integer-time-base.md#取捨與範圍)。
 
-tProc 控制的 ADC 原先要求 window 內有 pulse carrier，並用 carrier 作 DDS word 解碼的物理參考。ADC config 在 window 起點已生效，即使該 window 沒有 carrier。
+使用者最初不採編譯時拒絕，因為擔心非等距 one-tone table sweep 會失去具名來源。同日回歸測試排除了這個理由，見[拒絕 raw 字的接替裁決](2026-11-21-raw-adc-word-reject.md#為什麼改判)。
 
-整段沒有 pulse 的 pulse path 原先不能形成 receiver-only event。跨 block 時，讀出 window 也可能延伸到下一個 pulse block 的發射時間。
+## 怎麼避免假接線與漏訊號
 
-按發射時間分配的 event 可能漏掉一個已發射、但正在飛向 ADC 的 pulse。漏配時照常計算會回傳少了該 pulse 的 IQ。
+舊 routes 把 generator × receiver 的笛卡兒積當接線。預設只有 gen0 到 ADC0、gen7 到 PFB ADC2／3，gen2／3 是 charge DAC。採 `SimulationSoc` 的 `drive_generators` 明示純 drive DAC，不替它們建假的 ADC route，也不放行所有板卡範圍內未宣告的 DAC，因為會改其他模擬器的 admission，且不知未宣告 DAC 有沒有物理路徑。板卡範圍與逐窗 route 檢查保留，見 [Program v2 的 routes 與 drive admission 欄位](../../lib/zcu_tools/program/v2/README.md#呼叫端-yaml-編譯設定)。舊 pulse path 不能建立 receiver-only event。改後整份 `TimelineTemplate` 都沒有讀出 pulse 時可建這類事件；只有部分點沒 pulse 時仍拒絕。
 
-唯一一次原樹 chain_length Run 在 250 秒期限時發出取消請求，當時停在 projective evolution；每步有 24 個能階及 14／15／15 次 projective reads。之後沒有觀察到 Run 的終態，程序以 exit 134 結束，沒有產生三點的端到端結果。
+當時 `Outputs._routes` 按發射時間從窗內選 generator。第一層修正按「下一 block 起點 + receiver flight time」決定前窗是否結束；較晚 pulse 在前窗內抵達時一起相干相加，同 ADC trigger 仍不得重疊。這還不會替較早發射、仍在途的 pulse 重新配對，於是另在規劃檢查：若到達區間與窗重疊卻不是 event 成員，就報 ADC、window、generator 和發射時間。使用者要求合法但不合理的參數不報錯；這條擋的是尚未能算對的訊號。
 
-## 考慮過的選項與比較
+那次沒有一次處理 trigger lookback 和跨 block 殘場。殘場須與 projective outcome 對齊，統一時間、相位與 flight time 的交接，並擴大多個模擬器共用的 `ReadoutEvent`／`ReadoutBatch`。R1 fixture 的零 post-delay、0.99 µs 視窗只做單模估算：漏掉的場振幅約為穩態的 9.5%（窗首）、0.4%（窗末）。這不是 IQ 實測。[FTF 的已知近似](../../lib/zcu_tools/simulators/ftf/environment/README.md#known-approximations)記現行限制及後續 IQ 對照；[讀出鏈時序背景](2026-11-21-chain-readout-spacing.md)解釋 `chain_length` 掃什麼，不是上述估算的收據。
 
-- routes 若照實際 FTF settings 配對，ADC route 就不再把 charge DAC 當作 ADC source。`SimulationSoc` 因此另收 `drive_generators`，讓宣告的純 drive DAC 可通過 admission，而不建立假的 ADC 接線。板卡範圍與每個 window 的 ADC route 檢查仍保留，見 [program/v2 README](../../lib/zcu_tools/program/v2/README.md)。
-- ADC frequency provenance 分成具名與無來源 raw 兩種。具名 config、同來源的 WMEM／`r_wave` 修改與 sweep 沿用具名的語意頻率；無來源 raw word 傳 DDS 同餘類標記與 `f_dds`，由 ADC 將 `f_demod − f_ref` 折入 `[−f_dds/2, f_dds/2)`。這遵循 [ADR-0072](../adr/0072-module-boundaries.md) 的明示邊界傳遞與 [ADR-0078](../adr/0078-evolution-module-boundary.md) 的數值 owner 分工，也保留 [ADC README](../../lib/zcu_tools/simulate/adc/README.md) 記錄的絕對 shot-time 相位原點。
-- 頻率語意標記不只給 ADC 用。Single、Six 等拿 readout 頻率和物理頻率比較的地方，明示 image 照舊比絕對距離，DDS 同餘類比 `min_m |f_phys − (f + m·f_dds)|`。同一個 raw ADC6 程式因此選回 Q4；平手時物理上分不出 ADC 該看哪個 cavity，依 ADR-0078 的契約外 fast fail 拒絕。
-- R4 用「下一個 block 起點 + 該 receiver 的 time of flight」判斷前一個 window 是否已結束。下一個 pulse 在前一個 window 內抵達時，兩個 pulse 放進同一 event 相干相加；同 ADC trigger 不重疊的規則仍依 [ADR-0083](../adr/0083-program-macros-and-timelines.md)。
-- 因為 R4 仍按發射時間配對，另加規劃守門：若 pulse 的發射區間加上 flight time 與 ADC window 重疊，但該 pulse 不在該 event，就報出 ADC、window、generator 與發射時間並拒絕回傳 IQ。
-- 完整地把所有 pulse 依到達時間重新配對、處理早於 pulse block 的 trigger，並將先前 block 的腔場接入 ADC，會擴大 `ReadoutEvent`／`ReadoutBatch` 與 projective history 的資料交接。這些資料型別由多個 simulator 共用；本 task 先用守門避免已知漏訊號，將完整模型留待專題設計。
-- chain_length 的 0.2／1.2／2.2 µs 三點改在最終樹做離線規劃；0.2 µs 預期被守門拒絕，1.2／2.2 µs 預期通過。端到端 Run 併入落地後的排他批次，沿用 wall-time 工具的單列期限與 stack dump。
+## 驗收做到哪裡
 
-## 被否決的選項與理由
+原樹僅跑一次 chain_length，250 秒期限發出取消時在 projective evolution，每步 24 態、14／15／15 次投影。沒看到 Run 終態，程序以 exit 134 結束，沒有三點端到端結果。本文沒有記這次 Run 的執行 commit。
 
-- 對所有 ADC config 一律把頻差以 DDS 頻率取模，假設具名頻率與共用參考之差小於 `f_dds/2`。盤點推翻了這個前提：具名 MG12 ADC3 為 7079.6527 MHz，共用 reference 為 7189.9614 MHz，差值 −110.31 MHz；PFB 的 `f_dds/2` 只有 19.2 MHz。全域取模使具名 IQ 的 5520／5520 個分量改變，因此具名 config 必須保留明示 image。
-- 只把 raw alias 換成 folded baseband、仍以絕對時間直接解調。6000 MHz 與 folded 的 1084.8 MHz 會讓 36 個複數樣點整體旋轉 257.14°，72／72 個 I/Q 分量不相等；旋轉也隨 trigger tick 改變。
-- 沒有具名來源的 raw 字改成編譯時拒絕，拿掉同餘類標記、ADC 取模與消費端的同餘距離。這樣機制最少，但 raw 字是實機接受的程式。使用者覆核時否決：「那我选，K 吧，感觉有些少频率的，比如说像是 one tone frequency，如果不是等间距的话，要先计算 table，然后存起来。感觉就会出现模拟上需要解读弱智的问题。」（2026-11-21）。
-- 以指令種類（static 或 tProc）代替 config provenance 分流。具名 runtime config 也有語意頻率，指令種類不能判斷作者是否指定 image。
-- 允許所有板卡範圍內的 DAC 發射。這會改變其他 simulator 的 admission，且沒有證據證明未宣告的 generator 有可模擬的物理路徑。
-- 漏配在途 pulse 時仍照常給 IQ。chain_length 的 0.2 µs 點會靜默遺失一個與 window 重疊的 pulse；拒絕比回傳錯誤資料安全。
-- 在本 task 一次完成完整到達時間模型。跨 block 場需要和 projective outcome history 對齊，還要統一時間、相位與 flight-time handoff；這超出本次局部守門的範圍。
-- 在本 task 把 chain_length 三點端到端 Run 當作驗收門檻。原樹唯一一次 Run 在 250 秒期限時發出取消請求，沒有觀察到 Run 的終態，程序以 exit 134 結束。projective 分支成本又不能從輸入規模直接估算；三點改排到落地後的排他重測。
+最終樹的 0.2／1.2／2.2 µs 三點都通過離線編譯；0.2 µs 被當時守門拒絕；若略過守門，會靜默漏掉一個與窗重疊的 pulse。其餘兩點通過規劃。兩個 heralded 實驗的 14 份離線 timeline 也通過，幾何與原輸出相同。這不證明最短窗正確或 Run 完成。Projective 成本也不能由輸入尺寸直接推出，所以 E2E 改排落地後的排他重測，沿用[牆鐘工具的單列期限與 stack dump](../../tools/README.md#實驗-run-牆鐘)。當時預期 0.2 µs 為 `run_failed`，其餘點的耗時待定位，均不是實測結果。
 
-## 留下的問題
-
-完整到達時間模型仍要處理三個缺口：在途 pulse 的正確 event 配對、trigger 早於 pulse block 時的 lookback，以及前一個 block 的 cavity field 如何進入後續 ADC event。FTF 目前按發射時間配對；漏配守門只拒絕不完整 event，並未修正配對。
-
-trigger 早於 pulse block 的讀出仍被拒絕。ADC event 也不繼承前一個 block 的腔場；R1 fixture 的 `post_delay=0 µs`、0.99 µs window 單模估計，在 window 起點漏掉約 9.5% 的穩態場振幅，到 window 末端約漏掉 0.4%。[FTF environment README](../../lib/zcu_tools/simulators/ftf/environment/README.md) 記錄了這個限制。
-
-本次離線驗收中，chain_length 三點都完成編譯；0.2 µs 被守門拒絕，1.2／2.2 µs 完成規劃。兩個 heralded 實驗的 14 份離線 timelines 通過，幾何與原輸出相同。這些結果不證明 E2E 完成，也不證明最短窗訊號正確。
-
-落地後的排他重測批次才跑 chain_length E2E；0.2 µs 預期以 `run_failed` 結束，其他耗時仍是該批次的定位對象。原始硬體 ADC phase epoch、reset 與 trigger 到首樣點的相位沒有 RTL 或實測證據；本次 DDS 同餘類契約不聲稱模擬這些相位來源，符合 [ADR-0084](../adr/0084-simulation-integer-time-base.md) 的既有範圍。
-
-## 依據
-
-本次的使用者原則原文為「模擬器要給出合法的預期結果，只要合法，不因為不合理就抱錯」（2026-11-21）。ADR-0078 區分合法但不合理的參數與具體模擬器正確性缺口；漏配守門屬於後者。[ADR-0078](../adr/0078-evolution-module-boundary.md)
-
-[FTF environment README](../../lib/zcu_tools/simulators/ftf/environment/README.md) 記載實際 routes、純 drive DAC、arrival-time guard、receiver-only event 與未交接的前一 block 腔場。[program/v2 README](../../lib/zcu_tools/program/v2/README.md) 記載 routes、`drive_generators` 與 raw word frequency provenance。[ADC README](../../lib/zcu_tools/simulate/adc/README.md) 記載具名 image、DDS 同餘類與 `time_of_flight_ns` 的數值約定。
-
-[讀出鏈的 pulse 長度與間隔](2026-11-21-chain-readout-spacing.md) 記載 chain_length 不再等 ADC window 的既有時序背景。相關跨模組界線分別見 [ADR-0072](../adr/0072-module-boundaries.md)、[ADR-0083](../adr/0083-program-macros-and-timelines.md) 與 [ADR-0084](../adr/0084-simulation-integer-time-base.md)。
-
-原始 dossier、angle reports、task 工作檔與驗收收據未入庫；本快照已寫入必要數字與結論，不依賴那些檔案或本機路徑。
-
-## 後記
-
-2026-11-21，使用者改選「S」。模擬 frontend 現在拒絕在 window 起點生效且沒有具名來源的 raw ADC 頻率字。DDS 同餘類、ADC 取模與 Six 的同餘選路一併移除。本篇其他裁決不變。見 [raw ADC 頻率字改成編譯時拒絕](2026-11-21-raw-adc-word-reject.md)。
+以下是模組分工的依據，不是本次驗收或排他重測的收據。見 [ADR-0072 的封閉 simulate 邊界](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)、[ADR-0094〈ADC plan〉的 receiver-only 與裝置時間配對](../adr/0094-simulation-readout.md#adc-plan)與 [ADR-0083〈Timeline 只存結尾，與 reference 分開〉的 ADC 時序](../adr/0083-program-macros-and-timelines.md#timeline-只存結尾與-reference-分開)。

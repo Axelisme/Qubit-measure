@@ -398,7 +398,7 @@ class IdleZZHeraldedExp(Experiment[IdleZZHeraldedResult, IdleZZHeraldedCfg]):
             ),
             result_type=IdleZZHeraldedResult,
             cfg_type=IdleZZHeraldedCfg,
-            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+            # ADR-0063: Removing persisted initial_delay requires a new cfg major.
             cfg_schema_version="2.0",
             tag="heralded/idle_zz",
             result_builder=restore_result,

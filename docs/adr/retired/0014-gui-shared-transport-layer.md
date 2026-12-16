@@ -7,7 +7,7 @@ status: retired
 # 0014 — GUI 三 app 共用「純傳輸層」：gui/remote 的 NdjsonRpcEndpoint + McpBridge，policy 留在各 app
 
 **已實作**，Stage E。承 [[0013]]——RemoteControlAdapter 是與 MainWindow 平級的第二個 View；本 ADR 把它**拆成兩半**：純傳輸（共用）+ dispatch policy/domain（各 app 自有），adapter 退化成「跑在共用 endpoint 之上的 router」。
-**關聯：** [[0002]]（async emit / off-main 是 measure-gui-only policy 之一）、[[0002]]（version-table guard 同上）。EventBus 收斂見決策 4。
+**關聯：** [退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找)（async emit / off-main 是 measure-gui-only policy 之一）、[退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找)（version-table guard 同上）。EventBus 收斂見決策 4。
 
 ## 背景
 
@@ -16,7 +16,7 @@ measure-gui（main）的 remote 子系統先成形（[[0013]]）。隨後 fluxde
 - GUI 側：socket 生命週期 + accept loop + NDJSON 分幀 + per-client writer/outbound queue + `wire.version`/`auth` 握手 + reply 編碼 + push fan-out + Qt 主執行緒 marshal。
 - MCP 側：socket 連線 + reader thread + RID 路由 + pending map + pid 檔 + 啟動/停止 GUI 子進程 + stdio 協定 loop + 由 method-spec 表生 MCP 工具。
 
-三份各自演化會漂移。但**不是每樣東西都該共用**：measure-gui 有 fluxdep/dispersive 沒有的 policy——version-table guard（[[0002]]）、operation handle 追蹤、診斷渠道（[[0013]] 決策 2）、off-main 阻塞 handler（[[0002]]）。把這些一起抽進共用層，會讓只讀 app 背上用不到的機制、也讓共用層沾上 measure-gui 的實驗語義。
+三份各自演化會漂移。但**不是每樣東西都該共用**：measure-gui 有 fluxdep/dispersive 沒有的 policy——version-table guard（[退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找)）、operation handle 追蹤、診斷渠道（[[0013]] 決策 2）、off-main 阻塞 handler（[退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找)）。把這些一起抽進共用層，會讓只讀 app 背上用不到的機制、也讓共用層沾上 measure-gui 的實驗語義。
 
 ## 決策
 
@@ -63,7 +63,7 @@ MCP 側對稱地抽成 **`McpBridge` class**——一個進程的 socket 狀態�
 
 - `MCPBridgeConfig`：per-app 常數（name/prefix/port/版本/instructions/pid+log 檔/run-script）。
 - `on_event` hook：reader 把 event-push 行交給它，沒給就丟棄（只讀 app 丟、measure-gui 接進診斷佇列）。
-- `send_fn` 注入：`make_forwarder` 用它發 RPC——只讀 app 傳 `send_rpc_raw` 的薄 error-raising wrapper；measure-gui 傳它**自己的** guarded `send_gui_rpc`（疊上 [[0002]] guard）。
+- `send_fn` 注入：`make_forwarder` 用它發 RPC——只讀 app 傳 `send_rpc_raw` 的薄 error-raising wrapper；measure-gui 傳它**自己的** guarded `send_gui_rpc`（疊上 [退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找) guard）。
 
 module helper（`coerce_arg`/`make_forwarder`/`generate_tools`/`assemble_tools`/`run_stdio_loop`）由 method-spec 表生工具面。結果：fluxdep/dispersive 的 `mcp/<app>/server.py` 是薄入口（config + bridge + 3 個 lifecycle 工具）；measure-gui 保留全部自有 policy——guard bridge、operation 追蹤、診斷佇列（接 `on_event`）、22 個 override 工具，**並用自己的 stdio loop**（measure-gui 的 reason-tag error 契約 + piggyback 格式，不是共用的 `run_stdio_loop`）。
 

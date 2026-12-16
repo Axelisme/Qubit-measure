@@ -20,67 +20,45 @@ basis:
 
 ## 結論
 
-Branch 與 Repeat 改用一個共用的 frozen 值 `PathState`，裝下編譯器在某個程式位置上、隨路徑而變的全部狀態。`TimelineBook.capture` 一次讀出全部欄位，`TimelineBook.restore` 一次寫回去。合併規則仍留在各結構裡：Branch 取最大或保留實際執行的 case，Repeat 把一輪的結尾帶到下一輪。
+2026-11-20，Branch 和 Repeat 各自保存編譯狀態的做法改成共用 frozen `PathState`。Frozen 指不能重新指定 dataclass 的欄位，不表示每份內容都遞迴凍結。使用者接受用擷取與還原切換路徑：同一條路徑可有多條 timeline，而 QICK macro 直接讀寫 program 的欄位。這次只搬存取狀態的邏輯，沒有改合併結果。
 
-切換路徑用 capture／restore，不改成「每條 timeline 各有一份狀態」，也不改成「用指標切換目前路徑」。使用者接受這個理由，並要求寫進討論紀錄：「這個理由我接受，記得寫進discussion」（2026-11-20）。
+## 為什麼要存整條路徑
 
-這次是行為不變的重構。改動前後各編譯同一批 304 個 program，ASM 與 metadata 逐位元組相同。這批 program 包含既有的 Branch／Repeat 測試，以及 two-qubit RB 的 reference、interleaved 兩組。
+編譯器當時依序處理 macro，邊算下一個事件的位置，邊更新各具名 timeline 的結尾、generator 與 ADC 的時間戳，以及已定義的 register。Branch 的兩個 case 互斥，所以編譯兩個 case 時都要從同一個入口開始。
 
-## 問題
+例如 `default` 在入口結束於 1.00 µs，兩個 case 分別播 40 ns 和 200 ns 的 pulse。先編第一個 case 得 1.04 µs，還原後編第二個得 1.20 µs。若直接從 1.04 µs 往下編，第二個就會被誤算成 1.24 µs。對齊出口的 Branch 應取 1.20 µs。
 
-Timeline 編譯器依序走過每個 macro，一邊走一邊更新狀態：每條具名 timeline 結束在哪裡、每個 generator 和 ADC 上一個事件的時間戳、哪些值要到執行期才知道、哪些 register 已經定義過。下一個 macro 放在哪裡，由這份狀態決定。直線程式只有一份狀態。控制流程會從同一個位置分出幾條路徑，每條路徑都需要一份自己的狀態。
+當時狀態散在約七處，Branch 和 Repeat 各自列出要存取的欄位。一個 case 用 `t=None` 的原生 trigger 時，ADC 結尾無法定位。Branch 在還原各 case 的出口狀態時漏了該 case 的 unknown ADC 集合。漏還原本身不報錯，卻使 Branch 後同一個 ADC 的 managed trigger 失去對這個結尾的重疊檢查。當日的 `2e85c8e3d` 補回該集合；[ADR-0083 的 ADC 重疊規則](../adr/0083-program-macros-and-timelines.md#timeline-只存結尾與-reference-分開)說明受影響的是哪種 trigger。若照原寫法加跳轉，還會有第三份欄位清單。
 
-以 Branch 為例。兩個 case 分別播 40 ns 和 200 ns 的 pulse，進入時 `default` 結束在 1.00 µs。編譯器先 capture 入口狀態，再編 case 0 得到 1.04。接著 restore 回 1.00，編 case 1 得到 1.20。最後在出口 join：`align_timeline=True` 取最大，得到 1.20。如果漏了 restore，case 1 會從 1.04 開始編，算出 1.24。這是錯的，因為每發只會走一個 case。
+## 編譯器如何切換路徑
 
-改動前，這份狀態散在大約七個地方。Branch 和 Repeat 各自手寫要存哪些、還原哪些。同日修掉的缺陷就出在這裡：case 0 用了 `t=None` 的原生 trigger，ADC 結尾因此不可定位，但 Branch 在編下一個 case 前逐項還原時漏了 unknown-ADC 集合。結果 Branch 之後的 managed trigger 失去了重疊檢查。漏掉一項不會報錯，只會讓一個檢查失效。之後再加跳轉，同樣的手寫邏輯會出現第三份。
+`TimelineBook.capture` 把會隨路徑改變的欄位一次讀成 `PathState`，`TimelineBook.restore` 一次寫回。當時在 `f2c93291c` 收錄的是：
 
-## 考慮過的選項與比較
-
-這套做法對應編譯器理論的 abstract interpretation，也就是 dataflow analysis：每個程式位置有一份抽象狀態，每個 macro 是 transfer function，路徑會合時做 join，不可到達的位置記作 ⊥。PathState 就是這份抽象狀態。Branch 的兩種合併分別是 lattice join 與 SSA 的 phi。Repeat 跨迭代保留的狀態，對應 MLIR `scf.for` 的 `iter_args`。之後的 label 合併所有入邊，對應 MLIR 的 block arguments。
-
-`PathState` 收的欄位：
-- 具名 timeline 的結尾；
-- QICK generator 與 ADC 的時間戳，以及存在執行期儲存的結尾；
-- source／native 時間表達式與 unknown ADC；
+- 具名 timeline 的結尾 `ends`、當前 case 用過的名稱 `used`，以及 generator／ADC 的 QICK 時間戳與執行期結尾；
+- source／native 時間表達式、unknown ADC，以及 `read_counts` 保存的各 ADC QICK source trigger 計數；
 - 進行中的 Repeat frame 記下的推進量與 guard；
-- producer 已定義的 register 與 selection；
-- register pin；
-- 每個 ADC 的 QICK source trigger 計數。
+- producer 已定義的 register 與 selection，以及 register pin。
 
-已宣告的 module、waveform、register 配置不放進去，因為它們在每條路徑上都相同，只累加、不還原。判斷標準是「換一條路徑要不要還原」。
+已宣告的 module、waveform 和 register 配置在各路徑上相同，只累加、不還原。合併仍由各結構決定。這次未動 [ADR-0083〈Fork／Join 與 Repeat 邊界〉](../adr/0083-program-macros-and-timelines.md#forkjoin-與-repeat-邊界)的 fork、join、Branch 和 Repeat 語意。
 
-使用者問：「為什麼要設計成capture/restore，而不是每個timeline維護自己的PathState，這樣切換PathState就不用restore了」（2026-11-20）。回答有兩點。
+### 為什麼不讓 timeline 各存一份
 
-第一，狀態屬於路徑，不屬於 timeline。Timeline 是同一次執行裡並行的時間線，例如 RB 的 F1、F2，用 fork 分開、用 join 會合。路徑是互斥的執行可能，例如 Branch 的兩個 case，每發只走一條。一條路徑裡有好幾條 timeline。很多狀態不屬於任何一條 timeline：
-- 同一個 generator 被兩條 timeline 使用時，重疊檢查要同時看到兩者（ADR-0083：另一條 timeline 不能豁免此檢查）；
-- unknown ADC 和讀取數屬於 ADC；
-- 已定義的 register、selection 證明屬於程式位置；
-- register pin 屬於整個程式的 register 配置。
+使用者問：「為什麼要設計成capture/restore，而不是每個timeline維護自己的PathState，這樣切換PathState就不用restore了」。
 
-第二，「每條路徑擁有自己的一份」本來就成立：每個 case、每條之後的跳轉邊都持有自己的 frozen `PathState`。真正的差別在於正在編譯的那條路徑放在哪裡。用指標切換，就得讓所有讀寫都經過 `prog.current_path`。但 QICK 自己的 macro 在 preprocess 時直接讀寫 `prog._gen_ts`、`prog._ro_ts`，trigger 直接遞增 `ro_chs[ch]['trigs']`，producer 也直接改 `prog._time_bounds`。要做到換指標，只能改 QICK 的 macro，或用 property 攔截 QICK 的屬性。Restore 只需要在一個地方把值複製回這些位置。
+RB 的 F1、F2 可以在同一發裡 fork，最後再 join。Branch 的兩個 case 則是兩條路徑，每發只走其一。若兩條 timeline 共用一個 generator，重疊檢查要同時看見兩者；unknown ADC 和讀取數屬於 ADC，register 定義與 selection 證明屬於程式位置，pin 則管整個程式的 register 配置。按 timeline 分開保存仍無法個別切換這些狀態。
 
-成本與風險：
-- Restore 的次數等於 case 數加上跳轉邊數，每次複製幾個 dict。一個 RB program 編譯約 0.38 s，restore 的成本可以忽略。
-- 換指標也有同類的 bug：某段程式繞過 `current_path` 讀到舊欄位。Capture／restore 把風險集中在兩個函式裡。
+### 為什麼不換指標
 
-對先例的立場：
-- 遵循 [ADR-0083](../adr/0083-program-macros-and-timelines.md)：fork 複製結尾，join 取較大者，不移動 reference；Branch 與 Repeat 的語意不變。
-- 遵循 [控制結構完備性的討論](2026-11-20-early-exit-and-control-flow-completeness.md) 與 [ADR 草稿](../adr/draft/control-flow-completeness.md)：使用者選的 K1，先抽共用狀態，再做跳轉。
+這個設計讓每個 case 各持一份 frozen 值，預定的每條跳轉邊也各持一份。問題是正在編的路徑放在哪裡。QICK macro 在 preprocess 直接讀寫 `prog._gen_ts` 和 `prog._ro_ts`，trigger 遞增 `ro_chs[ch]['trigs']`，producer 直接改 `prog._time_bounds`。換 `prog.current_path` 指標，得改 QICK macro 或攔截屬性，否則仍可能讀到舊欄位。還原只需從一處把值複製回這些位置。按當時設計，還原次數等於 case 數加上跳轉邊數，每次只複製幾個 dict。當時以一支 RB program 約 0.38 s 的編譯時間作比較，判斷還原成本可以忽略。本文沒有記單次還原耗時，也沒有記這是否就是[同日 HW3 原型的 0.38 s](2026-11-20-early-exit-and-control-flow-completeness.md#hw3-spike-的結果)。
 
-## 被否決的選項與理由
+另一個方案是仿照當時比較的 MLIR data-flow framework，讓每個程式位置保存自己的狀態值，所有 macro 各自接收並回傳狀態，即 `preprocess(state) -> state`。這得改寫全部 timeline macro，還得包裝 QICK macro，超過這次重構範圍。若日後採用，仍可沿用 frozen `PathState`。使用者同日接受擷取與還原的理由，要求寫入討論紀錄。
 
-- **每條 timeline 維護自己的狀態：** 大部分狀態不屬於 timeline，切換路徑時仍然要處理整份。
-- **用指標切換目前路徑、不做 restore：** 要改 QICK 的 macro，或攔截 QICK 的屬性。
-- **完全的 functional state passing：** 每個 macro 改成 `preprocess(state) -> state`，每個程式位置保存自己的狀態值，這是 MLIR data-flow framework 的做法。這要改寫所有 timeline macro，還要包裝 QICK 的 macro，規模遠超過這次的目標。`PathState` 定成 frozen 值，以後要走這條路可以直接沿用。
+## 當時的驗證與後續
 
-## 留下的問題
+- 以已含 ADC 修正的 `abec61d9b` 和重構後的 tree 各編譯同一批 304 支 program，包含 Branch／Repeat 測試與 two-qubit RB 的 reference、interleaved 兩組。ASM 和 metadata 逐位元組相同，`tests/program` 的 3106 個測試都通過。重構實作為 `f2c93291c`；等價檢查的工作檔未入庫。要找這類實作的入口，[狀態物件與存取方法](../../lib/zcu_tools/program/v2/_timeline_state.py)在 `_timeline_state.py`，[Branch case 的存取在 `TimelineBranch.preprocess`](../../lib/zcu_tools/program/v2/_timeline_macros.py)，Repeat 的進場快照則在同檔的 `RepeatLoweringEnter.preprocess`；[reference Repeat 的累計器](../../lib/zcu_tools/program/v2/_timeline_repeat.py)說明進入迭代後如何用該狀態。這些連結指向現行檔案，不是當時的欄位快照或等價檢查產物。
+- 這次只保存 QICK source trigger 計數。該數字[不等於每發讀取數，原因見下一次的問題分析](2026-11-20-timeline-read-counts.md#問題)。各路徑計數的推算和會合點驗證留給下一步；後來分別有 [Branch 出口的比較與裁定](2026-11-20-timeline-read-counts.md#考慮過的選項)和[往後跳轉的入邊規則](2026-11-20-timeline-forward-jumps.md#第一版跳轉的範圍與代裁)及[使用者覆核](2026-11-20-timeline-forward-jumps.md#後記)。
+- 使用者在[早期提早結束本發的提案](2026-11-20-early-exit-and-control-flow-completeness.md#完備性)選了先抽共用狀態的 K1。原提案併列存、還原與合併，這次落地只共用前兩項，讓 Branch 和 Repeat 各自維持原有結果。當時的計畫是把 `cond_jump`、`jump`、`label` 和迴圈的 continue／break 建在這份狀態上；後來 continue／break 只留在[草稿](../adr/draft/control-flow-completeness.md#迴圈的-continuebreak已設計不實作)。
 
-- `PathState` 現在記的讀取數是 QICK 的 source trigger 計數。Branch 會把各 case 加總，Repeat body 只算一次，所以它不是每發實際執行的讀取數。每發讀取數的推算，以及在 Branch 出口、label 處比對各路徑讀取數，屬於之後的工作。
-- `cond_jump`、`jump`、`label`，以及迴圈的 continue／break，會在這個狀態物件上實作，方向見 ADR 草稿。
+## 比較所用的編譯器模型
 
-## 依據
-
-- 實作：[`_timeline_state.py`](../../lib/zcu_tools/program/v2/_timeline_state.py) 的 `PathState`、`TimelineBook.capture`、`TimelineBook.restore`；Branch 在 [`_timeline_macros.py`](../../lib/zcu_tools/program/v2/_timeline_macros.py)，Repeat 在 [`_timeline_repeat.py`](../../lib/zcu_tools/program/v2/_timeline_repeat.py)。
-- 等價檢查（工作檔未入庫）：在 `abec61d9b` 與改動後的 tree 上各編譯 304 次，ASM 與 metadata 逐位元組相同。`tests/program` 的 3106 個測試照舊通過。
-- [Møller & Schwartzbach, Static Program Analysis](https://cs.au.dk/~amoeller/spa/spa.pdf)，§4.2、§5.1（lattice 與 dataflow）。
-- [MLIR Language Reference](https://mlir.llvm.org/docs/LangRef/)（Blocks 與 block arguments）；[MLIR Data-flow Analysis](https://mlir.llvm.org/docs/Tutorials/DataFlowAnalysis/)。
+當時用抽象解譯中的資料流分析看這次拆分：`PathState` 是程式位置的抽象狀態，每個 macro 是更新該狀態的 transfer function。[前一篇的術語對照](2026-11-20-early-exit-and-control-flow-completeness.md#對應的專業術語)說明路徑的會合與不可到達性。預定的 label 入邊合併類比 MLIR 的 [block arguments](https://mlir.llvm.org/docs/LangRef/#blocks)。此次比較另參考 [Static Program Analysis §4.2、§5.1](https://cs.au.dk/~amoeller/spa/spa.pdf) 的 lattice 與 dataflow、MLIR 的 [`scf.for` 跨輪參數](https://mlir.llvm.org/docs/Dialects/SCFDialect/#scffor-scfforop) 和 [Data-flow Analysis](https://mlir.llvm.org/docs/Tutorials/DataFlowAnalysis/)。

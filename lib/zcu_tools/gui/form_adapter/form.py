@@ -78,9 +78,9 @@ class Form[C: ConfigBase]:
     change field shape, requiredness, hidden policy or generated declarations.
     For example, Form(Cfg, {}, initial_values=lambda env, defaults: {**defaults, "count": 5})
     seeds a declared count field while retaining the other defaults.
-    default_input resolves names once against the supplied captured FormEnv;
-    hosts use the same env until Reset. The host calls bind_templates with its
-    template catalog before resolving Template nodes. Slot copies
+    default_input checks seeds against the supplied captured FormEnv. Measure
+    replaces the capture on Refresh or Reset (ADR-0065). The host calls
+    bind_templates with its template catalog before resolving Template nodes. Slot copies
     and Template defaults are detached persistent Specs, not library-editor
     structural defaults. Whole dict/Mapping Expr declarations raise TypeError
     at construction with the field path and mapping type. Literal mappings
@@ -100,8 +100,10 @@ class Form[C: ConfigBase]:
     kind=inline/module at every depth. Inline values contain only branch tags
     and fields names the selected
     child form. The key option command to_inline (Convert to inline) copies
-    supported captured Spec content in one write. Ordinary selections use fresh
-    Template/type defaults, never copy the key or retain another kind's draft.
+    supported captured Spec content in one write. An ordinary switch to an
+    inline kind starts from the target's defaults and inherits same-name,
+    same-editable-type raw fields from the previous module. It does not retain
+    a separate draft for the old branch.
     A core_cfg that is a concrete persistent module or waveform Spec builds the
     same Spec form as module_form and requires an empty tree.
     field_order optionally puts named core-cfg fields first at the top level;
@@ -205,8 +207,10 @@ class Form[C: ConfigBase]:
         once per call, even with a factory.
         Source and default factory failures propagate. Unknown factory fields
         raise ValueError; ordinary invalid values remain errors in FormState.
-        The shared core evaluates expression defaults once into direct
-        input against this env. Unresolved or invalid defaults stay absent.
+        The shared core checks expression defaults against env. Accepted seeds
+        retain the expression envelope on Eval-capable fields; choice defaults
+        that accept evaluation store the direct value. Unresolved or invalid
+        expressions that were evaluated leave the field unfilled.
         """
         raw = self.model.defaults(env)
         if self._initial_values is not None:

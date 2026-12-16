@@ -16,50 +16,20 @@ basis:
 
 ## 結論
 
-使用者選擇以 row 的 duration 調整 `multitone_gate` 建構前比較的 CPU `dop853` 競品估價。
-Duration 是價格的代理量，不是 frame 或 tableau 的選擇規則。
-[選路說明](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)記錄係數與適用範圍。
-這次調價不改 gate 建構和播放、RWA 比價、split 判準或 fallback。
+2026-11-18，使用者採用依 row 長度估算 CPU `dop853` 成本的做法，供 dispatch 決定值不值得先建 `multitone_gate`。DRAG lab 留出窗未通過第一版估價，使用者把它納入訓練，重新決定長短兩端的係數。原 flat-top lab 連段未量，仍是留出案例。
 
-## 問題
+這次只改估價，沒有改求解器的 frame、tableau、gate 建構與播放、RWA 比價、當時以 direct probe 和 tight Lindblad endpoint 檢查分段播放的 split 判準或 fallback。係數與現行適用條件見 [Evolution 選路圖的 full-drive gate 比價與 dispatch 實作入口](../../lib/zcu_tools/simulate/evolution/README.md#decision-graph)。
 
-短 row 改用 [DP5(4)](2026-11-18-short-dop853-dp54.md) 後，原固定係數 0.15 在六組成形雙 tone 訓練案例上給出的估價／實測比為 0.383 至 1.984。
-三組低於 0.5。六組一律使用相同的預算 1e-3、CPU pinned `dop853` 的 DP5(4) 端點，以及各組的 apply thread CPU 秒數。
-估價偏差會改變是否先付 gate 建構成本，不代表求解精度有變。
+## 為什麼不用同一係數
 
-## 考慮過的選項與比較
+[短 row 改用 DP5(4)](2026-11-18-short-dop853-dp54.md) 後，原比例 0.15 在六組成形雙 tone 訓練案例的估價／實測比為 0.383 至 1.984，三組低於 0.5。要讓六組都落在 0.5 至 2，Gaussian pair 要求係數至少為 0.195980，flat-top ramp 卻要求最多為 0.151229。
 
-將係數限制在 0.12 到 0.24，以 25 至 100 ns 的 duration 線性內插。
-這讓較長 row 的估價相對原比例上升，較短 row 的估價下降。
-同一公式適用各種包絡和 frame。先用原實測 CPU 秒數重算訓練案例，不重解。
-
-[ADR-0078](../adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)將這項比較留在 dispatch。
-這次沿用 [Floquet 價格重校](2026-11-16-floquet-kept-price.md) 的做法，只改價格，不改 guard。
-這批證據比較的是估價和既有 apply CPU 秒數，並未重跑端到端速度量測。
-
-## 被否決的選項與理由
-
-固定係數無法使六組估價／實測比都落在 0.5 至 2。
-Gaussian pair 要求係數至少為 0.195980，flat-top ramp 卻要求係數最多為 0.151229。
-不按包絡或 frame 分開定係數；這次使用者選擇共用 duration 代理。
-
-## 留下的問題
-
-DRAG lab 與原 flat-top lab 連段是留出案例，尚未量測。
-兩者各自的估價／實測比都須落在 0.5 至 2 才繼續預篩；失敗不拿留出資料重擬係數。
-訓練比值不證明這兩組會通過，也不證明完整序列的速度或精度。
-
-## 依據
-
-原始訓練收據與工作檔未入庫。上文的比值及固定係數界線來自同六組 CPU DP5(4) 收據。
+這六組都以 `1e-3` 為預算，固定走 CPU `dop853` 的 DP5(4) 端點，分母取每組的 apply thread CPU 秒數。試算只替換係數，未重解。當時沿用 [Floquet 先例中只重校價格、不動 guard 的取捨](2026-11-16-floquet-kept-price.md)；[ADR-0078〈內部允許實質耦合，dispatch 擁有決策知識〉](../adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)記比價的責任。
 
 ## 後記：加入 DRAG lab 訓練點
 
-原 0.12／0.24 端點在 DRAG lab 留出窗得到 0.474 倍估／實比，低於 0.5。原 DRAG train
-窗的 apply 為 2.533 CPU s，lab 連段的 apply 為 3.279 CPU s。同一 key 在兩個窗的成本
-相差約 30%。這不是只改變入口態的對照實驗，不能據此隔離原因。
+第一版用 25 ns 的 0.12 與 100 ns 的 0.24 線性內插，區間外用端點值；各種包絡和 frame 共用。當時要求 DRAG 與 flat-top 兩個 lab 留出窗各自落在 0.5 至 2 才繼續預篩，失敗不拿留出資料重擬。六組訓練比值不能替兩個留出窗驗收。DRAG lab 留出窗的估價／實測只有 0.474。相同 key 的原 DRAG 訓練窗和 lab 連段各量 apply，分別為 2.533 與 3.279 thread CPU 秒，差約 30%。兩個窗並非只改入口態的對照，不能據此隔離原因。
 
-使用者將這個 DRAG 窗改列訓練點，保留原六組實測。新版取 25 ns 與 100 ns 各自可行係數
-區間的幾何中心，分別為 0.0891 與 0.412，維持區間內線性內插及兩端 clamp。不按包絡或
-frame 加係數。原 flat-top lab 連段是唯一未量的留出案例。若估／實比不在 0.5 至 2，即停止，
-不再擬合。
+使用者保留原六組，加上這個 DRAG 窗。更新後取兩端可行係數區間的幾何中心，25 ns 為 0.0891，100 ns 為 0.412，仍線性內插與限制端點，不為不同 frame 或包絡各定係數。原 flat-top lab 若估價／實測比不在 0.5 至 2，就停止，不再擬合。
+
+上述數字只比較 apply 成本和估價，未驗完整序列的速度或精度。設計依據為 `77dfb3450`；原始收據與工作檔未入庫，本文沒有記量測 commit。

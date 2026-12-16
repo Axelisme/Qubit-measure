@@ -15,26 +15,22 @@ basis:
 
 ## 結論
 
-`onetone/freq` 保留 **One pole** 為預設。操作員可改選 **Two poles**，對同一筆 Run 或 Load 的平均 IQ 擬合兩個共用線寬的響應。資料支持拆分時，分析公布由低到高的中心、有效混合權重與共同 FWHM。若只能支持總擬合，分析保留總曲線，以 **FWHM fit estimate** 標示線寬點估計，不給個別值。總擬合失敗則報錯。兩種成功狀態都不提出寫回。
+2026-12-04，使用者裁定 `onetone/freq` 預設維持 **One pole**，由操作員選擇是否用 **Two poles**。兩種模式都分析同一筆 Run 或 Load 的平均 IQ，擬合時都略去掃描首尾點；Two poles 不論有沒有拆出兩個響應，都不提出寫回。
 
-## 問題
+## 為什麼不從谷的數目選模型
 
-兩個相近的 pole 在 magnitude 上可能只形成一個谷或峰。One pole 的線寬可能吸收未建模的分裂，不能單靠谷或峰的數目選模型。同一條 IQ 也可能支持總曲線，卻不足以區分兩個中心或各自的權重。
+One-tone 窄掃量的是讀出共振附近的複數 IQ。兩個相近的響應可能在 magnitude 上只留下同一個谷或峰；用單 pole 擬合時，沒建模的分裂可能被算成較大的線寬。即使用兩個 pole，同一筆資料仍可能只確定總曲線，不能確定個別中心與權重。
 
-## 考慮的選項
+使用者讓 `auto` 繼續根據同一段資料的 magnitude 選 Hanger 或 Transmission，而不比較兩次複數擬合的殘差。它不替操作員選 pole 數。兩個模型都用同一套複數混合，再取校正相位與原始 magnitude；個別預期曲線用總擬合的共同參數，只把其中一個 pole 的權重設為 100%，沒有另做個別擬合。
 
-保留既有 `auto` 可以沿用同一段資料的 magnitude 選 Hanger 或 Transmission，無須新增比較兩次擬合殘差的流程。響應模型和 pole 數分開選。兩個模型沿用同一個複數混合契約，再取校正相位和原始 magnitude。個別預期曲線使用共同參數，把一個 pole 的權重設為 100%，不另外擬合。
+## 拆得開才發布個別估計
 
-[預設 Hanger 投影擬合](2026-11-30-onetone-hanger-projection.md) 已把數值結果和寫回分開。這次沿用分工：擬合工具判定資料是否支持拆分，實驗畫圖、組摘要，adapter 決定是否提案，遵循 ADR-0085。不同的是 Two poles 不需為寫回辨識絕對 delay；其等價取樣分支可選最小絕對值代表，且須一起旋轉複數係數。One pole 的分支與提案規則不改。
+資料支持拆分時，分析才按頻率從低到高列中心與有效混合權重，並報共同半高全寬（FWHM）。只支持總擬合時，保留總曲線，將線寬點估計標成 **FWHM fit estimate**，不填個別結果。對有效輸入，無法得到可用的總擬合才算擬合失敗；不能拆分本身不報錯。不能拿低頻 pole 當既有校準的中心，也不能把共同線寬或等價 delay 寫回舊欄位；掃描只給按頻率排序的響應，沒辨識出 qubit 態別，也不提供替換既有參數的依據。
 
-## 未採用的選項
-
-不讓 `auto` 選 pole 數。也不把低頻 pole 當成既有校準的中心，或把共同線寬、等價 delay 代表寫進舊欄位。掃描只提供依頻率排列的有效響應，不提供 qubit 態別或替換既有參數的依據。
-
-## 留下的問題
-
-首版不在圖上列 `J/df`，因為保存的平均 IQ 沒有對應的噪聲協方差。離線合成資料驗證了拆分與未拆分的對照，沒有校準實機的拆分門檻。數值輸入、判準與限制見 [fitter 契約](../../lib/zcu_tools/analysis/fitting/README.md#two-pole-iq-fitting)，圖面與摘要見 [One-tone guide](../../zcu_lab/v2/onetone/freq/guide.md#fit-a-two-pole-mixture)。
+[預設 hanger 投影擬合](2026-11-30-onetone-hanger-projection.md)先把數值判定與寫回分開；這次沿用 [ADR-0085](../adr/0085-numerical-fitting-owners.md#實驗保留的責任)〈實驗保留的責任〉的數值分工。擬合工具判斷能否拆分，實驗畫圖並組摘要；[One-tone 的 GUI adapter](../../zcu_lab/v2/onetone/freq/gui.py)負責提案，收到 Two poles 結果就不提案。Two poles 不必為了寫回辨識絕對電延遲。有無限多個 delay 分支在取樣點上等價時，可用絕對值最小的代表，複數係數也須隨之旋轉；One pole 的分支與寫回提案規則沒改。
 
 ## 依據
 
-2026-12-04，使用者：「那都可以auto，pole用戶指定，預設one pole。那就先不用J/df，等之後支援協方差數據再計算。」對樣本上等價的 delay 分支，使用者說：「其實不管那個delay是多少就好，我知道有無限種約化後的可能解，隨便取一種就好，比如絕對值最小的」。Hanger 與 Transmission 的三區圖面先分別確認，再定稿。原始規格、問答及圖面參考未入庫。
+使用者 2026-12-04 裁定 pole 數、`auto` 的用途與等價 delay 的處理，也同意首版不算 `J/df`（以噪聲白化的殘差平方和 `J` 除以殘差自由度 `df`）。它用來判斷總擬合是否符合量測噪聲，等存檔支援平均 IQ 的噪聲協方差再計算。Hanger 和 Transmission 的三區圖面分別確認後才定稿。合成資料核對過可拆和不可拆的情形，沒有校準實機的拆分門檻。規格、問答與圖面參考未入庫。
+
+[數值擬合的輸入與拆分判準](../../lib/zcu_tools/analysis/fitting/README.md#two-pole-iq-fitting)交代 fitter 負責的判斷；[One-tone 操作指南](../../zcu_lab/v2/onetone/freq/guide.md#fit-a-two-pole-mixture)說明怎麼讀圖和摘要。

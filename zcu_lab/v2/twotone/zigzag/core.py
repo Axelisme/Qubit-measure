@@ -130,7 +130,7 @@ def _build_result(data: GroupedLoadData[ZigZagCfg]) -> ZigZagResult:
 
 class ZigZagExp(Experiment[ZigZagResult, ZigZagCfg]):
     # times is an int counter (a.u.) -> Axis dtype int64, scale IDENTITY
-    # ADR-0069: preserve the original trace; shot moments are optional on load.
+    # ADR-0063: preserve the original trace; shot moments are optional on load.
     AXES_SPEC: ClassVar[GroupedAxesSpec[ZigZagResult, ZigZagCfg]] = GroupedAxesSpec(
         variables=(
             VariableSpec(

@@ -14,29 +14,14 @@ basis:
 
 ## 結論
 
-採用實驗專屬的 `FreqExp.Options()`，不再繼承或接受共用的 `ResonanceOptions`。
-[One-tone 的 Python 入口](../../zcu_lab/v2/onetone/README.md#freq-的-python-分析選項)記錄舊呼叫的改法。
+2026-12-04，使用者裁定 `onetone/freq` 的 Python 入口只接受實驗自己的 `FreqExp.Options`，不再繼承或接受共用擬合器的 `ResonanceOptions`。共用的 One pole 擬合沒有改。
 
-## 問題
+## 為什麼不兼收兩種型別
 
-原先實驗與共用擬合器的欄位相同，呼叫者可直接把共用選項傳給實驗。
-加入 [Two poles](2026-12-04-onetone-two-pole-analysis.md) 後，pole 數變成實驗自己的選擇。
-共用選項無法表達這個選擇，但仍可從實驗入口走 One pole。
+在只有 One pole 時，實驗與擬合器恰好需要同一組模型、背景和 delay 設定，呼叫者可把擬合器的選項直接交給實驗。[加入 Two poles](2026-12-04-onetone-two-pole-analysis.md)後，pole 數是這個實驗自己的分析選擇；`ResonanceOptions` 無法表示它。若延續原先直接傳共用型別的寫法，呼叫只能走 One pole。
 
-## 選項與取捨
-
-可讓實驗繼續接受兩種型別，使直接傳共用型別的舊 notebook 不必修改。
-也可只接受實驗型別，把需要的擬合設定交給原有 One pole 擬合器。
-後者遵循 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#核心與前端) 的實驗專屬選項，也保留既有數值工具的責任。
-
-## 未採用的選項
-
-不保留只為舊寫法服務的分流。模型、背景和 delay 欄位恰好相同，不代表共用型別能代表這個實驗的分析選擇。
-
-## 留下的問題
-
-沒有待定的相容路徑。這次裁決只收窄 `onetone/freq` 的 Python 輸入，不改共用型別、GUI 操作或寫回。
+兼收兩種型別能讓舊 notebook 不必修改，卻會留下只為舊寫法服務的分流。使用者認為最初共用只是需求恰好相同，需求分開後就該拆開。選定的寫法由實驗接收自己的選項，需要 One pole 時，再把擬合設定交給原來的數值工具。這沿用 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#核心與前端)〈核心與前端〉的實驗選項分工。
 
 ## 依據
 
-2026-12-04，使用者：「这属于是巧合的偶合， 也就是原本只是刚好有一样的需求， 所以共用。这种东西的处理方式就是一旦有不同的需求， 那就要结偶合。所以我会认为只有第二种」。原始問答未入庫。
+這次裁定只收窄 `onetone/freq` 的 Python 輸入，不改共用型別、GUI 或寫回，也沒有留下待議的相容路徑。原始問答未入庫。[One-tone Python 分析選項](../../zcu_lab/v2/onetone/README.md#freq-的-python-分析選項)列出了可用的呼叫並指向型別驗證的契約。

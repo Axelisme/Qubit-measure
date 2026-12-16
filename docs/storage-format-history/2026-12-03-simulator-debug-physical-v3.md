@@ -13,4 +13,4 @@ Capture 不會自動清除，可跨任務保留。
 沒有 v2 到 v3 的 capture 轉換器。需要含共同浴的 v3 capture 時，用現行程式重新擷取。
 可由 producer 重建的凍結量測場景與 debug capture 不同；場景重建見 [Frozen Engine scenes](../../tools/data/family_pareto/README.md)。
 
-容器版本的裁定見 [ADR-0078〈凍結數值輸入與參考解交接〉](../adr/0078-evolution-module-boundary.md#凍結數值輸入與參考解交接)。
+容器版本的裁定見 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)。

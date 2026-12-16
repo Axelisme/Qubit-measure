@@ -46,7 +46,7 @@ A point needs at least two retained shots and complete IQ moments for a bar. If 
 
 Analyze controls use the source Run without taking new data:
 
-- **Ground IQ reference (blank = scan start mean):** supply a reference in a.u. as complex text such as `1+2j`, or leave blank for the scan-start mean.
+- **Ground IQ reference (blank = scan start mean):** supply a reference in a.u. as complex text such as `1+2j`, or leave blank for the scan-start mean. This guide does not specify a calibration method for the manual reference; the experiment uses the supplied value as-is.
 - **Excited IQ (optional y-limit):** supply a complex IQ in a.u. to set the upper y limit to `1.1 × |Excited IQ − reference IQ|`. This only changes the display; blank uses automatic limits.
 - **Photon number / gain squared:** set an independently calibrated AC Stark coefficient in photons per a.u.² to plot `mean photon number = coefficient × gain²` on x. Blank keeps gain on x.
 

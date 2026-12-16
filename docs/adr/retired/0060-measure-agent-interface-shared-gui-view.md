@@ -6,7 +6,7 @@ status: retired
 
 # 0060 — measure-gui 的 agent 介面——共用 GUI 狀態的第二個 view
 
-**關聯：** [[0059]]（RPC channel）、[[0067]]（interactive plugin session）；[[0002]]（version guard / operation handle）、[[0008]]（CfgEditor session）、[[0013]]（remote adapter 為第二個 View）、[[0066]]（Stop feedback）、[[0063]]（刪改名不掃描參照）、[[0047]]（expected-error taxonomy）、[[0050]]（canonical cfg binding paths）。
+**關聯：** [[0059]]（RPC channel）、[[0067]]（interactive plugin session）；[退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找)（version guard / operation handle）、[[0008]]（CfgEditor session）、[[0013]]（remote adapter 為第二個 View）、[[0066]]（Stop feedback）、[[0063]]（刪改名不掃描參照）、[[0047]]（expected-error taxonomy）、[[0050]]（canonical cfg binding paths）。
 
 ## Context
 

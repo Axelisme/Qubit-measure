@@ -1,4 +1,4 @@
-"""Canonical Measure figure rendering and viewport fitting (ADR-0069)."""
+"""Canonical Measure figure rendering and viewport fitting (ADR-0092)."""
 
 from copy import copy
 

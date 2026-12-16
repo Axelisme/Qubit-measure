@@ -334,8 +334,8 @@ Single 與 grouped spec 共用此入口，不需要建構 core。所有 adapter 
 平鋪 cfg 的 schema major 為 3.0；舊 2.0 cfg 不轉換，record.cfg 為 None，資料與 metadata 保留。
 
 Load 保留 tab input 與表單固定來源，不從 loaded RunRecord.cfg 回填。分析與 writeback 另使用檔案
-history 的固定來源。同 entry 有 point 時讀該 point 的現存持久值，不重建未保存的歷史參數版本。
-跨 entry、EMPTY 或無 point 時來源為 None，不回退目前 aliases。Save storage 獨立固定於 Load request。
+history 的固定來源。從檔內 `ParameterSnapshot` 還原分析與提案來源，缺快照時用空環境；
+不讀原 Entry 或 Point，也不回退目前 aliases。Apply 的目的地由目前 context 另決定。
 分析與 writeback 只讀 record，不讀 current Form input。
 
 作者宣告 `Adapter(spec, make_form, run, guide, analysis=None, post_analysis=None)`。
@@ -463,8 +463,7 @@ Fluxdep 接受時透過一般 record writeback 保存原始擬合 half、integer
 Point proposal 分開提出被掃儀器的 signed period 與預設勾選的 offset，其他 periods 不變。
 Offset 以擬合 half 對應 flux 0.5，扣除其他有 period 且 snapshot 有值的儀器貢獻。
 被掃儀器的值由擬合 half 覆蓋一次。Note 列其他儀器值與扣除貢獻，包含值為 0 者，缺席儀器不列。
-獨立 app Export params 只寫 EJ／EC／EL 與選定 period，一律不寫 component offset。
-模型與版本邊界見 [ADR-0082](../../docs/adr/0082-component-flux-frame.md)。
+這不同於[獨立 Fluxdep app 的 predictor 匯出與選填寫回](../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)，後者不改 component offset。
 
 分析 caller 可用 `resources.record_table.flux_from_frame`，逐列依 explicit flux、新 row-frame、caller fallback 換算。
 Row-frame 使用 offset 與各儀器 signed periods，缺 offset 報錯並指出列與欄位，不退回 fallback。
@@ -555,8 +554,9 @@ Core 回傳分析品質，圖依 [R3b](figure-style.md#r3b結果旁寫-fit-品�
 有既有判準時，由 adapter 決定 proposal 的初選與理由。Draft 複製這兩個欄位，
 [writeback preview](../../lib/zcu_tools/gui/app/measure/writeback/README.md#initial-selection-and-notes) 顯示結果，不重判品質。
 
-若只改 adapter 的寫回政策，在 scratch 呼叫對應階段的公開 hook，核對 proposal 的 `selected` 與 `note`，不執行 Apply。
+改到 Analyze 選項、摘要行或寫回提案時，依[接線核對](../../tests/README.md#analyze-gui-接線的核對)在 scratch 呼叫對應的公開方法：
 
+- 選項與摘要行：用來源 `RunRecord` 呼叫 `adapter.get_analyze_params` 與 `adapter.get_analysis_summary_lines`。PostAnalyze 的選項用 `adapter.get_post_analyze_params`。
 - Analyze：用來源 `RunRecord`、Analyze 結果與固定 context 組成 `WritebackRequest`，呼叫 `adapter.get_writeback_items`。GUI 的 [`AnalyzeService`](../../lib/zcu_tools/gui/app/measure/services/analyze.py) 使用這個接縫。
 - PostAnalyze：用同一組輸入加上 PostAnalyze 結果組成 `PostWritebackRequest`，呼叫 `adapter.get_post_writeback_items`。GUI 的 [`PostAnalyzeService`](../../lib/zcu_tools/gui/app/measure/services/post_analyze.py) 使用這個接縫。
 

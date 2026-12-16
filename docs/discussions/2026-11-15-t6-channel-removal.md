@@ -16,56 +16,18 @@ basis:
 
 ## 結論
 
-使用者於 2026-11-15 對第二批選項答「2B」，選擇移除 `t6` 的 channel 做法與價格分支。
-`t6` 本身及 direct 做法保留。
-現行規則由 [ADR-0078](../adr/0078-evolution-module-boundary.md#t6-只保留-direct) 擁有。
+2026-11-15，使用者裁定移除 `t6` 的可重用 channel 與價格分支，只保留 direct。移除整個 `t6` 不在選項內。Direct 仍是平頂段最後一道候選，容差與候選順序不變。`floquet_period` 和 two-tone Floquet 的 channel 不在這次刪除範圍。[Evolution README〈t6 只保留 direct〉](../../lib/zcu_tools/simulate/evolution/README.md#t6-只保留-direct)保存現行適用域和數值契約；何時可刪較慢候選、何時應先修精度，見 [ADR-0096〈Family 去留：合格只比耗時〉](../adr/0096-simulation-validation.md#family-去留合格只比耗時)與 [ADR-0078〈演化改動的准入〉](../adr/0078-evolution-module-boundary.md#演化改動的准入)。
 
-## 問題
+<a id="問題"></a>
 
-[前一輪討論](2026-11-14-t6-direct-strategy.md) 保留了 channel，並依完整 acquire 的 key 重用量選擇做法。
-後續調查發現，channel 的問題是沒有工作負載選用，不是精度不足。
+## 問題在重用，不在精度
 
-當時的調查量到 channel 對 direct 的最大 density 差為 `1.6e-5`。
-21 能階模型要讓同一 key 累積超過約 `1.5e4` 個載波週期，channel 才開始划算。
-20、50、100 ns 的輸入，direct 每列便宜 4 至 21 倍。
-四個代表性場景與 benchmark 都沒有選到 channel。
-N-long 的 343 列有 196 種相位，類 CPMG 的 1,616 個 π pulse 有 1,565 種相位。
-相位包含 `2πf·start`，很難重用同一 phase 的結果。
-當時量過的 N-long、類 CPMG 與 RB 單一 acquire 最多 25.6 µs，沒有到門檻。
+[前一輪 direct 策略](2026-11-14-t6-direct-strategy.md)依同一 acquire 內相同輸入 key 的重用量，選逐列積分的 direct 或建置後重用的 channel。本次調查的 repo 基準是 `a836e1353`。當時 channel 對 direct 的最大 density 差為 `1.6e-5`；在 21 能階模型，估算同一 key 要累積超過約 `1.5e4` 個載波週期，channel 才開始划算。20、50、100 ns 對照中，direct 每列便宜 4 至 21 倍。四個代表性場景與 benchmark 都沒選 channel。
 
-這些數字來自當時未入庫的調查工作檔。
-本文保留裁決所需的數字，不要求讀者取得原始工作檔。
+相位包含 `2πf·start`，不同開始時間難以重用同相位結果。N-long 的 343 列有 196 種相位，類 CPMG 的 1,616 個 π pulse 有 1,565 種。調查涵蓋的 N-long、類 CPMG 與 RB，單次 acquire 最長是 25.6 µs，未達重用門檻。原始工作檔未入庫；本文沒有記四個代表性場景的完整輸入、每次量測的 commit 或重複次數，不能把這些比較當成落地後重測。
 
-## 考慮過的選項與比較
+## 為什麼不補價格
 
-- 保留 channel，補每列 apply 價格。它保留高重用輸入的加速機會，但代表性工作負載仍不會選到。
-- 移除 channel，保留 direct。它刪掉未使用的建置、插值與價格比較。代價是高重用的合成輸入會變慢。
-- 移除整個 `t6` 不在選項內。Direct 仍是 plateau 的 terminal candidate。
+保留 channel 並補每列 apply 價格，可保留對高重用輸入的加速機會，但代表性工作負載依舊沒選到。移除後省去未使用的建置、插值與比價，也會犧牲高重用情形，例如同一 key 重用兩萬個載波週期的合成輸入，改走 direct 後每列較慢。若日後出現高重用工作負載，須重新評估或從 git 恢復 channel；這類輸入仍須驗完整 density 誤差不超過 `2e-3`。[t6 kernel contract](../../tests/simulate/evolution/kernels/test_t6.py)驗高重用輸入仍逐列積分且誤差合格，不是速度對照，[精度矩陣](../../tests/README.md#evolution-精度矩陣)說明各 family 的最終誤差怎麼驗。
 
-採用了第二案，沒有改變 direct 的容差或候選順序。
-`floquet_period` 和 two-tone Floquet 的 channel 屬於其他算法，不在這次刪除範圍。
-
-## 被否決的選項與理由
-
-保留並補價格的建議曾引用「快速算法先修好，不輕易放棄」。
-覆核時區別了兩者。該原則處理有誤差問題的算法，channel 已算得準，卻沒有服務現有瓶頸。
-
-本次遵循 [容許範圍內只比耗時](2026-11-13-family-dominance-within-tolerance.md) 的精度與速度取捨。
-也遵循使用者先前同意的刪除先例，刪掉代表性工作負載上未被選用、只增加維護量的做法。
-這不表示只憑局部誤差或單次耗時就能刪除其他 family。
-
-## 留下的問題
-
-日後若有高重用輸入，要重新評估或從 Git 歷史恢復 channel。
-例如同一 key 重用兩萬個載波週期的合成輸入，改走 direct 後每列會較慢。
-這類輸入仍須驗證完整 density 誤差不超過 `2e-3`。
-
-## 依據
-
-- [Evolution README](../../lib/zcu_tools/simulate/evolution/README.md) 擁有現行 kernel 總表與數值契約。
-- [t6 Kernel contract](../../tests/simulate/evolution/kernels/test_t6.py) 驗證高重用 direct 路徑及完整 density。
-- [精度矩陣](../../tests/README.md#evolution-精度矩陣) 擁有跨 family 的最終誤差驗收方式。
-
-## 後記
-
-現行 `t6` 局部選路規則已搬到 [Evolution README〈t6 只保留 direct〉](../../lib/zcu_tools/simulate/evolution/README.md#t6-只保留-direct)。[ADR-0078](../adr/0078-evolution-module-boundary.md#t6-只保留-direct) 保留指標。
+「快速算法先修好」處理的是誤差問題；channel 已夠準，卻沒有服務當時的瓶頸。這次循[合格後只比耗時的取捨](2026-11-13-family-dominance-within-tolerance.md)，也沿用使用者先前同意的先例，刪除代表性負載未採用且增加維護量的做法，不是憑局部誤差或一次耗時刪除其他 family。

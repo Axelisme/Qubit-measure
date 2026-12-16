@@ -1210,10 +1210,12 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
 ) -> SimulationEnvironment:
     """Build an FTF environment from physical settings and a caller-owned board.
 
-    Startup creates fixed V/A FakeDevices and applies initial values once. The
-    returned manager owns cleanup; builder failures close all devices and preserve
-    both original and cleanup errors. soccfg is the required QICK compile profile,
-    built by the caller from independent board YAML. It must include all configured
+    configuration is validated FTF settings or a physical YAML path relative to
+    the working directory. Startup creates fixed V/A FakeDevices and applies
+    initial values once. Invalid settings or bindings fail construction. If
+    construction fails after driver setup begins, it closes registered drivers
+    and reports any cleanup failure with the original error. soccfg is the required
+    QICK compile profile, built by the caller from independent board YAML. It must include all configured
     drive/flux channels, pulse readout and optional mux/PFB routes. The settings
     bind each ADC to its readout generator and list drive/flux DACs separately.
     No channel counts or board settings are inferred from physical wiring.
@@ -1224,11 +1226,9 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
     persists across acquires, using workers (default 1) as its sole parallel width.
     Worker threads live only during multi-timeline evolve; dropping the environment
     releases its in-memory routing facts. FTFSource.close explicitly clears it.
-    Construction starts no background work; call env.start_warmup() to opt in.
-    When families permits dop853, that call also builds the OpenCL programs for
-    retained_levels if a usable GPU is present and the dimension is supported.
-    After acquisitions drain, optional env.close() releases the backend and
-    closes the drivers without waiting for background compilation.
+    See SimulationEnvironment for ownership, explicit close and opt-in warmup.
+    When families permits dop853, the first warmup call can also build OpenCL
+    programs for retained_levels on a usable GPU with a supported dimension.
     time_scale overrides numerics.time_scale (default 1.0 = physical time)
     for binding rounds, including snapshot/execution time. None uses
     settings; finite nonnegative values override them. Zero disables pacing for

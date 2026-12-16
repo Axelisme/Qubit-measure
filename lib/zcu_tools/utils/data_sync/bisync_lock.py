@@ -49,7 +49,7 @@ def _try_run_lock(file: BinaryIO) -> bool:
 def _busy(path: Path, holder: str) -> RuntimeError:
     return RuntimeError(
         f"Bisync is already running; lock file: {path} ({holder}). "
-        "Wait for it to finish, stop the process, or delete the lock file."
+        "Wait for it to finish or stop the process."
     )
 
 

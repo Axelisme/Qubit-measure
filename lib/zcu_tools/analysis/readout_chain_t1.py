@@ -117,15 +117,28 @@ def fit_readout_chain_t1(
 ) -> ReadoutChainT1Fit:
     """Fit a T1 readout-chain sweep and compute every interval.
 
+    sweep supplies waits in µs and accumulated ReadoutChainSums at each wait.
+    cpu_time_limit_s bounds thread CPU time for model selection; later profile
+    refits have a separate budget.
+
     T1 constraints: the wait relaxes toward thermal populations with six
     rates under detailed balance, f can be thermally excited, and each pair's
     two-state relaxation rate is at most 10 per µs. Readout transitions during
     and after the window are free and do not follow detailed balance.
 
-    The second GMM step uses long-run covariances except at zero wait in the
-    two-state fit. There it uses the covariance of the statistic sums per
-    round from the first-step thermal population, assuming independent rounds.
-    J and the profile intervals use the fixed weights of the fitted model.
+    Both GMM steps divide each moment's sum by its term count n (blocks or
+    adjacent pairs). Statistic 45 estimates noise and is omitted from the
+    residual. The first step scales each mean difference by sqrt(n) / sigma**d,
+    where d is the statistic's polynomial degree and sigma is the square root
+    of the final wait's pooled complex IQ variance. The second step whitens the
+    retained mean differences by the covariance predicted at the first fit:
+    per-block long-run covariance times the block count, divided by n_i*n_j
+    on the two statistic axes. For zero wait in the two-state fit, replace
+    the per-block covariance by the one-round sum covariance from the
+    first fit's thermal population divided by round length in blocks. This
+    assumes independent rounds at zero wait. See _readout_chain_gmm.whitening
+    for the correlation eigenvalue floor. J is the squared norm of the final
+    weighted residual; profiles keep those weights fixed.
     A nonconverged two-state fit with a zero wait gets one retry within the
     same CPU budget. A converged positive-wait fit seeds a new two-step fit
     on all waits, including new second-step weights. Only convergence of

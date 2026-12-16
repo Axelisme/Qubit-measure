@@ -1,27 +1,19 @@
-# mcp_servers
+**讀者：** agent、framework-dev。設定 Measure MCP 的 stdio 程序，並查 lab 與 GUI 的注入位置。
 
-**讀者：** framework-dev、agent。啟動並維護注入實驗室定義與 GUI module 的 MCP 組合根。
+# MCP 組合根
 
-這裡放 measure-gui MCP 的組合根，使用工作站 Python 3.13 GUI/MCP profile。
-`measure.py` 呼叫唯一的 `zcu_lab.assembly.lab_definitions()`，將 frozen lab 描述與 `gui_module="apps.measure"` 交給
-`zcu_tools.mcp.measure.server.main(lab, *, gui_module)`。
-Server 依自己的 `MeasureMcpLab` Protocol 註冊 components 並取得 recipes，不逐項接收 registrar 或 recipe 清單。
-Workflow 工具由同一 measure server 提供。GUI behavior 從 lab 取得 workflow attachments，MCP 不組裝 workflow Engine。
+## 啟動 Measure MCP
 
-Agent 做獨立分析時直接在腳本呼叫 lib 工具，不經 MCP。見 [ADR-0075](../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。
-四個 lab 消費入口與 C13／C16 的理由見 [ADR-0072](../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。
-公開 `main()` 委派 lib server，不另解析 CLI 參數。
+用[工作站 GUI 環境](../README.md#安裝並啟動量測-gui)，從 repo 根目錄啟動：
 
 ```bash
-uv run --directory <worktree> --no-sync -- python mcp_servers/measure.py
+uv run --directory . --no-sync -- python mcp_servers/measure.py
 ```
 
-Repo 的 `.mcp.json`、`.codex/config.toml` 與 `.pi/mcp.json` 都使用這個入口，不另開 workflow server。
-啟動 stdio server 不自行連接儀器或啟動 GUI。Agent 必須明確呼叫 lifecycle tools；量測與硬體操作仍須取得當次授權。
-Bridge 在 repo root 以目前 interpreter 執行 `python -m apps.measure`，不讀取 `scripts/` 路徑。
-EOF 只清理 MCP session 並斷線，不關閉 GUI 或硬體。工具與回覆見 [Measure MCP](../lib/zcu_tools/mcp/measure/README.md)。
+Repo 的 [Claude](../.mcp.json)、[Codex](../.codex/config.toml) 和 [Pi](../.pi/mcp.json) 設定指向這支程式。它在 stdio 等待工具呼叫，不自行開 GUI 或連儀器。用 [Measure MCP〈連線與觀察〉](../lib/zcu_tools/mcp/measure/README.md#連線與觀察)選擇 attach 或 launch；量測與硬體操作仍須取得當次授權。EOF 清理 MCP session 並斷線，不關閉 GUI 或硬體。
 
-`apps/` 與 `mcp_servers/` 同層，可 import lab 定義與 framework，兩者互不 import。
-Framework 與 lab 不反向 import 組合根，由 `.importlinter` 的 `composition-roots-above-framework-and-lab` 保護，依據見 [ADR-0068](../docs/adr/0068-remote-transport.md)。
-使用者 GUI 薄殼、板端與資料入口放在 [scripts/](../scripts/README.md)，品質檢查放在 [tools/](../tools/README.md)。
-Agent 的 workflow 行為驗證使用 measure 的 headless facet、RPC 與 MCP 合成案例，不啟動第二份 session。
+## 注入 lab 和 GUI 入口
+
+[`mcp_servers.measure.main()`](measure.py) 不另解析 CLI。它將 [`zcu_lab.assembly.lab_definitions()`](../zcu_lab/README.md#lab-組裝與註冊) 和 `gui_module="apps.measure"` 傳給 [`zcu_tools.mcp.measure.server.main`](../lib/zcu_tools/mcp/measure/server.py)。[`Bridge`](../lib/zcu_tools/mcp/core/bridge.py) 以目前的 interpreter 從 repo 根目錄執行 `python -m apps.measure`，不經 `scripts/app/` 的啟動檔。
+
+[ADR-0072〈Lab 定義與組合根〉](../docs/adr/0072-module-boundaries.md#lab-定義與組合根)列注入的 Protocol；[〈分層〉](../docs/adr/0072-module-boundaries.md#分層)與[〈可執行投影〉](../docs/adr/0072-module-boundaries.md#可執行投影)列組合根的匯入方向及檢查它的 contracts。[ADR-0068〈分層與連線〉](../docs/adr/0068-remote-transport.md#分層與連線)說明 Bridge 與 GUI 的責任，[〈Workflow 使用同一 measure owner〉](../docs/adr/0068-remote-transport.md#workflow-使用同一-measure-owner)說明為何不另開 workflow server。[ADR-0075〈L3 跨實驗整合分析〉](../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)說明何時跳過 MCP，直接用 Python 做分析。要找 workflow 合成驗證接縫，見[測試 README 的 owner 對照](../tests/README.md#跨接縫時找哪個-owner)。

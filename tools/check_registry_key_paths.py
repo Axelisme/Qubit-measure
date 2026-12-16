@@ -74,7 +74,7 @@ def check_registry_key_paths(
     definitions = [(entry, _definition_directory(entry.module)) for entry in entries]
     counts = Counter(directory for _, directory in definitions if directory is not None)
     violations: list[KeyPathViolation] = []
-    # ADR-0074: follow the key naming convention, with one variant segment
+    # ADR-0072: follow the key naming convention, with one variant segment
     # only for shared directories.
     for entry, directory in definitions:
         key = entry.key

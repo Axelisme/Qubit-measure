@@ -22,7 +22,7 @@ longest branch at that point. Pre/post delays stay
 unchanged. There is no end alignment, end padding or sweep-wide maximum padding.
 All participants share reps, rounds and relax_delay.
 The Program reducer applies each active ADC's native correction before forming
-shot sums (ADR-0074).
+shot sums (ADR-0093).
 
 Results and cancellation
 ------------------------
@@ -47,7 +47,7 @@ DAC full-scale fractions in a.u. within [-1, 1]. FitQuality describes the numeri
 alone does not establish calibration quality.
 
 Native persistence retains the full cfg, original indices, independent gain axes
-and complex IQ plus optional shot sums (ADR-0069). Labber keeps coordinates
+and complex IQ plus optional shot sums (ADR-0063). Labber keeps coordinates
 and signals on their original common grid. The source pulse and its scalar length remain available to a
 calibration caller for pulse-copy and pi-product proposals.
 

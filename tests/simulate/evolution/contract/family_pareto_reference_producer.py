@@ -1,7 +1,8 @@
 """Tests-owned independent reference preparation from frozen numeric inputs.
 
-This is the only preparation entry point. Measurement tools consume cache-only
-references through evolution and never import this module (ADR-0078).
+This producer writes references from explicit frozen inputs. Measurement tools
+read the prepared cache through evolution and do not import the producer
+(ADR-0096, frozen inputs and reference handoff).
 """
 
 import argparse

@@ -26,10 +26,7 @@ components:
 ```
 
 這是相關欄位節錄，不是完整可載入文件。
-公式為 `φ = offset + Σ V_d／period_d`。Offset 是所有儀器輸出 0 時的 flux，單位 Φ0，不做 mod 1。
-Period 使用該 device 原生單位／Φ0，可帶負號。當下沒有值的儀器不貢獻，period 保留。
-未校準形狀為 `flux: {offset: null, period: {}}`。
-Qubit、mux、JPA 的 `flux_dev` 是主要／預設控制儀器，不參與公式，也不必有校準。
+未校準形狀為 `flux: {offset: null, period: {}}`。核對 offset、signed period、缺值的換算及 `flux_dev` 的用途，見 [ADR-0082〈Component 保存 offset 與 signed periods〉](adr/0082-component-flux-frame.md#component-保存-offset-與-signed-periods)。
 
 ## 保留 v1→v2→v3 升級鏈
 
@@ -89,7 +86,7 @@ flux:
 
 沒有 `flux_source` 或主要儀器缺 entry 時 offset=null，仍照抄全部 periods，包含正負號。
 `flux: {}` 轉為 `{offset: null, period: {}}`。
-此步才將 qubit、mux、JPA 的 `flux_source` 改名為 `flux_dev`。
+此步才將 qubit、mux、JPA 的 `flux_source` 改名為 `flux_dev`。`coil` 不保留為特殊別名。
 歷史步驟不刪除，也不把 v2 重新定義成 v3。
 
 ## Storage 匯入的來源與覆寫
@@ -142,14 +139,15 @@ Dry-run 不建檔、不建鎖、不備份。
 核對各目的位置、signed periods、offset 分支、dropped coil 值、未知欄位與重校提醒。
 任何拒絕回傳 1，全成功或跳過回傳 0，其餘文件不因單一拒絕停止。
 
-確認授權及範圍後才加 `--apply`：
+確認授權及範圍後才加 `--apply`。範例副本不在 `result` 或 `Database` 下，須指定外部 `--backup-root`：
 
 ```bash
 uv run --directory /absolute/checkout --no-sync -- python scripts/upgrade_parameters.py \
-  /offline-copy/parameters.yaml /offline-copy/points/*/parameters.yaml --apply
+  /offline-copy/parameters.yaml /offline-copy/points/*/parameters.yaml \
+  --apply --backup-root /offline-copy-backup
 ```
 
-每份合法候選在同名 `.lock` 下重讀，先建原 bytes 的唯一 `.bak`，再以同目錄 temporary 檔原子替換。
+工具取得 [per-user runtime lock](../lib/zcu_tools/resources/README.md#檔案鎖)後重讀候選。先備份原 bytes，再以同目錄暫存檔原子替換。備份位置與鎖的等待時間見[通用升級指南](parameter-upgrades.md#預覽與套用)。
 報告列出備份。Partial／corrupt 不備份、不替換。備份後替換失敗仍保留備份。
 這不是跨文件交易，也不保證掉電時整批一致。重跑時合法 v3 全部顯示 `skipped`。
 
@@ -162,7 +160,7 @@ Coil 的舊 half／int 已捨棄，正式量測前以 fluxdep 重新校準。
 量測 writeback 可獨立接受 signed period 與預設勾選的 offset。
 Offset 扣除其他有 period 且有 Run snapshot 值的儀器貢獻，note 也列出值為 0 者。
 被掃儀器以擬合 half 覆蓋 snapshot 舊值一次。缺席儀器不貢獻、不列 note。
-獨立 Fluxdep app 預設只寫 predictor。Export 同時指定 Entry 與 Qubit 才更新 global 已宣告的 EJ／EC／EL 與推導涵蓋的 periods。它保留 component offset，因為譜可能跨越 flux jump。方向規則見 [ADR-0082](adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。
+獨立 Fluxdep app 的 Export 要選 predictor 輸出路徑。若也要更新 global，依 [Fluxdep〈Export〉](../lib/zcu_tools/gui/app/fluxdep/README.md#export)選 Entry 與 Qubit。它不改 component offset；更新範圍與方向見 [ADR-0082〈量測 writeback 與獨立分析匯出〉](adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)。
 Fluxdep Export 顯示 predictor 的 offset、各儀器的 signed period、使用的譜數與警告。寫回時另列出元件及各 period 的新舊值。
 
 還原前停止 writers，另存目前文件與診斷。

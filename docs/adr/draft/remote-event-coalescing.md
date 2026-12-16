@@ -2,19 +2,18 @@
 status: draft
 ---
 
-# GUI 事件收合（draft）
-
-保留舊確認待實作目標；原確認日期與使用者原話未記錄。不代表現行架構。來源為原事件 attribution 決策的 subscriber-side coalescing 目標。
+# GUI 訂閱端的事件收合
 
 ## 現況
 
-`gui/event_bus.py` 同步發布事件並蓋上 seq/origin；`gui/remote/rpc_endpoint.py` 在有訂閱者時才編碼和投遞。`CfgFormWidget` 已按 event-loop tick 收合整棵 cfg snapshot，逐次 validity 回饋維持即時（見 [GUI README](../../../lib/zcu_tools/gui/README.md) 的 Shared Qt Cfg Widgets）。GUI 訂閱端目前沒有依 payload type 與 tab 去重的共用 coordinator；各 reaction 仍逐事件執行。
+GUI 沒有依 payload type 和 tab 收合 reaction 的共用 coordinator。fact 與 UI reaction 的分工見 [ADR-0067〈Adapter capability 與事件〉](../0067-gui-application.md#adapter-capability-與事件)；bus 與遠端觀察的分工見 [ADR-0068〈事件與錯誤〉](../0068-remote-transport.md#事件與錯誤)。
 
 ## 待實作邊界
 
-GUI 訂閱端可以按同一 event-loop tick 的 payload type 和 tab 去重反應。Bus 仍同步且無 timer；收合不能改變必要的 domain commit 順序。Remote 已有 subscriber-aware lazy push，不要求 transport 作批次 flush。本 draft 不核准 replay buffer、Web 事件服務或新的高頻 wire channel。
-使用者 2026-11-18 過目此條：「我大概看了一遍，基本上是没问题」，並說明這類規則「并不算是裁决，而算是建议」；它是 agent 的選擇，引用時視為僅供參考的先例。
+同一個 event-loop tick 內，GUI 訂閱端可依 payload type 與 tab 只做一次 reaction，減少重複重畫或同步 View。收合的是前端反應，不是 domain commit；必要提交仍按原順序完成。不在 Bus 加 timer，也不改變現有的同步投遞。這個功能不要求 transport 批次 flush，不核准 replay buffer、Web 事件服務或新的高頻 wire channel。原紀錄沒有寫哪些 payload 可合併、單次 reaction 用哪一份資料、沒有 tab 的事件如何處理，或 reaction 中再收到事件歸哪一批。
+
+**依據。** 本稿接續[退役 ADR-0052〈Subscriber-side coalescing〉](../retired/0052-event-meta-and-frontend-attribution.md#subscriber-side-coalescing)中的 GUI coordinator 提議，同節的其他接線不在本稿範圍。使用者 2026-11-18 過目，確認這是 agent 的建議，只供參考，不是使用者裁定。
 
 ## 轉正條件
 
-GUI coordinator 接入收合，驗證同 tick 多次事件只產生一次 reaction，並確認 commit 順序；再依現行 ADR 的責任分界決定是否增補 0068 或 0067。
+收合機制接入 GUI reaction 後，驗證同一 tick 內同型、同 tab 只反應一次，且必要 commit 的順序不變。驗證通過才把 GUI reaction 規則寫入 ADR-0067，不把前端去重搬進 transport。

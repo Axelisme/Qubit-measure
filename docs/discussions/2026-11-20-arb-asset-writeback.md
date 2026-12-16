@@ -4,7 +4,6 @@ status: active
 superseded_by: null
 related:
   - ../adr/0008-cfg-editor-session.md
-  - ../adr/0063-persistence-ownership.md
   - 2026-11-20-in-memory-arb-waveforms.md
   - ../../lib/zcu_tools/resources/waveform_assets.md
 basis:
@@ -16,44 +15,23 @@ basis:
 
 ## 結論
 
-Analyze 提出 `ArbAssetWriteback`，不寫檔。使用者可在 GUI 或 MCP 接受發布與引用新 key 的 module 提案。CZ 優化的例子是讓 `cz_f1` 和 `cz_f2` 指向同一份最佳樣本，再更新 local Z。資產屬於 entry，該 entry 的 global 與各 point 共用。Executor 先提交資產，再提交 parameters、library 與 records。發布不覆寫舊資產。現行規則見 [ADR-0008](../adr/0008-cfg-editor-session.md#writeback-proposal-與提交) 與 [ADR-0063](../adr/0063-persistence-ownership.md#失敗路徑與遷移邊界)。
+使用者 2026-11-19 同意由 GUI 與 MCP 共用 writeback 發布 CZ 任意波形資產。Analyze 只提候選；Apply 先發布 entry 內不覆寫的資產，再寫引用它的 library。當時的同一批提案讓 `cz_f1`、`cz_f2` 用同一份最佳樣本，也把這次選出的 local Z 角度寫回 coupler 參數。資產由 entry 的 global 與各 point 共用。
 
-## 問題
+發布順序見 [ADR-0008〈Writeback proposal 與提交〉](../adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。使用者 2026-12-11 只撤除原先的 [Apply 引用預檢](../adr/0008-cfg-editor-session.md#arb-引用只在解析波形時檢查)，不改發布決定。
 
-當時的 module writeback 只能寫 library 參考，不能發布它指向的 NPZ。GUI 的 arb 編輯對話框只編公式，MCP 沒有發布原始樣本的入口。若 Analyze 先把最佳樣本寫進庫，使用者即使不接受引用，庫裡還是多一個檔案。
+## 為什麼另做發布提案
 
-## 考慮過的選項與比較
+當時寫回只能寫 library 引用，不能發布它指向的 NPZ。GUI 的 arb 編輯只能編公式，MCP 沒有發布原始樣本的入口。讓 Analyze 直接寫 NPZ、writeback 只改引用，不必擴充 Apply；但就算不接受引用，也會留下檔案。使用者說 recipe 寫檔也可以，但這個案例要讓 GUI 和 MCP 都能預覽並接受同一類提案，故不走只有 MCP 的 recipe 路徑；這不是一般性的 recipe 寫檔禁令。
 
-- 新增發布提案。GUI 和 MCP 都能預覽並選擇接受。資產排第一，library 開始寫時就已有新 key。
-- 讓 Analyze 直接寫 NPZ，writeback 只改引用。這樣不必擴充 Apply，但無法用 Apply 決定要不要保存樣本。
-- 讓 recipe 寫檔。使用者在 2026-11-19 補充：「然后发布 arbitrary 资产这是可以的，但是我其实觉得 recipe 内想要写档案也是没有问题的。」比較過 writeback 可供 GUI 與 MCP 使用、recipe 寫檔只有 MCP 途徑後，使用者同日對維持 writeback 案答：「可以」。
+當時方案新增 `ArbAssetWriteback`。不同於 [range_find 可覆寫既有參數](2026-11-16-range-find-writeback-upsert.md)，這個動作不能覆寫既有資產。同 key、同 time／I／Q 視為已存在；同 key 樣本不同則整個資產組不寫，後續組也不提交，因別的 module 可能正在引用舊資產。Library 後續寫入失敗不移除已發布資產，同樣本可重提。同名比較與 I/O 失敗的處理見[資產文件的 `publish_batch`](../../lib/zcu_tools/resources/waveform_assets.md)；[候選試播](2026-11-20-in-memory-arb-waveforms.md#結論)不經這個發布流程。
 
-這次遵循 [ADR-0008](../adr/0008-cfg-editor-session.md) 的提案與提交分離，以及 [ADR-0063](../adr/0063-persistence-ownership.md) 的 accepted ledger 和分組提交。與 [range_find 的參數寫回](2026-11-16-range-find-writeback-upsert.md) 不同，既有同名資產可能已有別的 module 引用。相同的 time、I、Q 算已存在，原檔不動。樣本不同則整個資產組不寫，後續組也不提交。
+## 代裁與追認
 
-以下兩項是 2026-11-20 agent 代裁，待使用者覆核：
+使用者 2026-11-20 授權 agent 繼續代裁設計及推進此任務，不必逐項先問。Agent 同日代裁兩項細節，使用者 2026-11-20 追認：
 
-- Apply 檢查已選 module 能沿作用中 library 解析出的 arb key。Key 必須已在作用中 entry，或有同份 draft 的已選資產提案。找不到資產時，在寫 accepted 前報出提案與 key。找不到 library child 時沿用原行為，不在這一步新增錯誤。Primary 與 Post 分開提交，後提交的 draft 不能替先提交的 draft 補 key。
-- CZ 優化用 `cz_opt_` 加樣本雜湊的前 12 個十六進位字元當 key。重提同一組樣本時可沿用先前已建的資產。即使短雜湊撞 key，executor 也會比對完整樣本，不會覆寫。
+- Apply 在送出 accepted 前，檢查已選 module 沿作用中 library 能解析到的 arb key，要求 key 已有於作用中 entry，或同份 draft 有已選發布提案。找不到資產就在追加 accepted 前報出提案與 key。找不到 library child 不在這一步加錯；後提交的 draft 也不能替先提交的 draft 補 key。後來只取代這項預檢。
+- CZ 優化以 `cz_opt_` 加樣本 hash 前 12 個十六進位字元為 key；[全零 Q 的裁定](2026-11-20-in-memory-arb-waveforms.md#全零-q)說明樣本雜湊如何看待省略 Q。同樣本可重用；短 hash 撞名也得比完整樣本，不覆寫。
 
-## 被否決的選項與理由
+## 當時未驗與依據
 
-- Analyze 直接寫檔會在接受前改動資產庫，使用者不採用結果時仍留下檔案。
-- Recipe 直接寫檔不作為此實驗的發布路徑，因為 GUI 沒有同一條操作路徑。這不是禁止 recipe 寫檔的一般規則。
-
-## 留下的問題
-
-成功發布資產不代表整批寫回成功。若 library 寫入失敗，executor 不移除已發布的資產。可重新接受同一份樣本，資產組會把同 key、同內容回報為已存在。
-
-使用者在 2026-11-19 表明「我希望最后知识库能整理出一个流程决策树给我审阅」，並提醒實機 single-shot 品質可能遠低於模擬。低 SNR 下的量測選法仍需用實機或低 SNR 模擬的結果驗證。
-
-## 依據
-
-當時的設計比較與原始工作檔未入庫。實作可核對 [resources executor](../../lib/zcu_tools/resources/entry/writeback.py)、[資產發布規則](../../lib/zcu_tools/resources/waveform_assets.md) 與 [Measure 的 draft 與 Apply](../../lib/zcu_tools/gui/app/measure/writeback/README.md)。
-
-代裁依使用者 2026-11-20 的授權：「STDO:我去睡了，我看過目前規劃方向沒有問題，請你之後幫我代裁設計與推進任務，都不需要問我，你自己決定」。
-
-## 後記
-
-2026-11-20，使用者覆核上文兩項代裁。agent 提議全部確認，使用者回覆「確認」。Apply 前檢查 arb key 能否解析，以及 `cz_opt_` 資產 key 加 12 碼雜湊，都維持原決定。
-
-2026-12-11，[ADR-0008〈Arb 引用只在解析波形時檢查〉](../adr/0008-cfg-editor-session.md#arb-引用只在解析波形時檢查)取代 Apply 前檢查 arb key 的決定。資產發布的決定仍有效。
+使用者 2026-11-19 希望最後把量測流程決策樹整理進知識庫供審閱，也提醒實機 single-shot 品質可能遠低於模擬；低 SNR 的量測選法待實機或低 SNR 模擬驗證。設計比較與原始工作檔未入庫。
