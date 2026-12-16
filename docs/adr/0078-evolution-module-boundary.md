@@ -449,7 +449,9 @@ FTF cavity drive 使相鄰態能量反轉時，原色散模型仍能算，不重
 
 環境只交 `SecularModel`，不直接呼叫 bath owner。FTF 模型建構提供逐方向總率與同浴近頻躍遷群組。`simulate.evolution.kernels._secular` 由模型提供布居生成器、逐元素衰減與同浴相干轉移，共同浴分組不改布居率。`t4` 與 `adiabatic_map` 從 `SecularBathMap` 取浴映射，將衰減與轉移和 Hamiltonian 相位一併演化。`dop853`（CPU 與 OpenCL）、`t6` 與 `flux_dop853` 從同一 owner 取含稀疏相干轉移的 ODE 數值。`period_table` 與 `shaped_sambe` 從 owner 取無 Hamiltonian 相位的浴半步，夾住 lab 能量基底的子週期 unitary；`shaped_sambe` 的映射尾段和兩族交給 `dop853` 的直接尾段也包含轉移。兩族的 guard 從 owner 讀耗散率與轉移的分裂誤差上界。獨立參考解從同一份數值模型重建共同跳躍，不讀 owner。
 
-單音恆幅的 `floquet_period` 從 `SecularBathMap` 取得已解析本段 shift 的 lab 浴生成器。每個 Hilbert 子步前後套用浴半步，包含整週期、細分週期和分數尾段。有同浴轉移時，guard 同時檢查原分裂門檻和 owner 的轉移誤差項，在最多 64 個子步內找可用步長。轉移項不是整段精度證明。沒有轉移時保留逐元素播放與長週期列的二進位乘冪。這不改雙音 `floquet`。
+單音恆幅的 `floquet_period` 從 `SecularBathMap` 取得已解析本段 shift 的 lab 浴生成器。每個 Hilbert 子步前後套用浴半步，包含整週期、細分週期和分數尾段。有同浴轉移時，guard 同時檢查原分裂門檻和 owner 的轉移誤差項，在最多 64 個子步內找可用步長。轉移項不是整段精度證明。沒有轉移時仍用逐元素播放。符合條件的長週期列也可對含轉移的整週期映射做二進位乘冪，分數尾段仍單獨播放。
+
+雙音 `floquet` 的 `simulate.evolution.kernels._floquet_frame` 從同一 owner 取 secular ODE 數值。布居生成器、逐元素衰減及同浴相干轉移以 row-major 索引換入 Stark frame。所有浴諧波取自同一生成器，供 guard、modal Dyson、periodic k=0 和 retained-sideband 使用。無轉移仍走布居與衰減的快路。依實際 density 放行與拒後重選仍照[現行 guard 契約](#選路與-guard-拿得到執行當下的資訊)。
 
 `single_tone_gate`、`multitone_gate` 與 `common_frame` 也向 `SecularBathMap` 取無 Hamiltonian 相位的浴半步，在每個 unitary 子步前後套用。`multitone_gate` 在 lab 能量基底播放。`single_tone_gate` 與 `common_frame` 將旋轉座標的起點、終點相位交給 owner，換算相干轉移的來源與目標。三族只在省略轉移的整段誤差上界不超過該段預算的 1% 時省略，不逐半步重判。
 

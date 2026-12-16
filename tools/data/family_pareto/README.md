@@ -92,9 +92,9 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 - `floquet_period` 沿用 `feature_single_plateau_long`，單點 52 段恆幅 gate。
   該列補量（`fa3642a24`）比最快合格對手 `single_tone_rwa` 快 1.72×／1.72×。預設每次的 52 段全走 `single_tone_rwa`，固定 `floquet_period` 比它快 1.82×／1.82×。A/A 最大差為 4.99%／5.25%，`floquet_period` 末態差為 8.71e-7。
   固定 `t6` 合格且更慢，`dyson` 未過 guard。以上是遷移前的歷史比較。
-  [B6 配對證據](b6-floquet-period-evidence.json)用 `15f1ba46a` → `cd997a1d3` 在同一台 Colab CPU High-RAM VM 重量。`first_evolve` 的 CPU／wall 中位為 0.04946／0.04949 → 0.05103／0.05103 s，末態最大元素差仍為 8.71e-7。候選比最快合格對手 `single_tone_rwa`（0.08949／0.08952 s）少 42.98%／43.00%，超過這兩族最大的 A/A 波動 6.08%／6.16%。
+  [B6 初次遷移的歷史證據](b6-floquet-period-evidence.json)用 `15f1ba46a` → `cd997a1d3` 在同一台 Colab CPU High-RAM VM 重量。`first_evolve` 的 CPU／wall 中位為 0.04946／0.04949 → 0.05103／0.05103 s，末態最大元素差仍為 8.71e-7。候選比最快合格對手 `single_tone_rwa`（0.08949／0.08952 s）少 42.98%／43.00%，超過這兩族最大的 A/A 波動 6.08%／6.16%。
   候選也勝過固定 `t6` 和 52 段都走 `single_tone_rwa` 的預設選路，仍保有此列優勢。`dyson` 兩版均有 52 段未過精度 guard，不列入比價。B2c 的固定族與預設都仍走 `floquet_period`，末態差由 5.686e-3 降到 4.669e-8。
-  其餘 21 列的預設選路與末態誤差都未變。`feature_single_slow_constant` 的 `slow_envelope` 原本就超標（2.966e-3），其餘 20 列均達標。這份證據不更新歷史 pin，也不涵蓋後續新增的雙音 `floquet` 優勢列。
+  其餘 21 列的預設選路與末態誤差都未變。`feature_single_slow_constant` 的 `slow_envelope` 原本就超標（2.966e-3），其餘 20 列均達標。這份證據不更新歷史 pin。最終候選 `5463f863` 用同一 21 態無群組場景，在同 VM 對 `cf530b7df` 重量。整列末態差仍為 8.709e-7，CPU／wall 多 0.15%／0.14%，小於 A/A 的 2.48%／2.54%。原優勢由未變的標量路徑與對手延續，不把兩台 VM 的秒數混作新比價。[最終數據](b6-floquet-verification.json)也保留 B2c 的同浴重驗，候選末態差為 4.669e-8。
 - `common_frame` 的預設庫列為 `feature_common_frame_same_port`。Integer 單點，在同一 charge port 播放兩個 32 ns 恆幅 0→1 tone。耦合為 0.50／0.05 MHz，失諧為 0／+50 MHz，兩個 shot 原點相位皆為零。
   該列補量（`7ee3e1074`）的 CPU／wall 中位為 0.0205／0.0205 s，比唯一合格對手 `dop853` 快 4.68×／4.68×。A/A 最大差為 11.90%／11.97%，末態差為 1.19e-5。
   預設也走 `common_frame`。`floquet` 超過單次 300 s 限時。
@@ -127,7 +127,37 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 - `dyson` 的預設庫列為 `feature_dyson_ftf_low_power_spectrum`，對應 `twotone/power_dep` 的 F1 低功率光譜。FTF 32 態，兩檔耦合 3.5／7.0 kHz，各掃 101 個頻點，失諧 ±0.75 MHz。202 點都用 1 µs 恆幅探針，共用 DC Gibbs 初態與一份 Dyson 路徑表。
   量測 commit 為 `fad9ed625`。整列 `first_evolve` 的 CPU／wall 中位為 3.8763／3.8861 s，比最快合格對手 `floquet_period` 快 2.229×／2.227×。A/A 最大差為 3.082%／3.283%，末態差為 5.4813e-6。預設 202 點全走 `dyson`，只作對照。
 - `floquet` 的預設庫列為 `feature_floquet_integer_stark_plateau`，對應 AC Stark 光譜。Integer 20 態，兩音同走 charge port，同起迄恆幅 1 µs，不含 ramp。Stokes 耦合 5.063 MHz，比 2↔3 裸線低 100 MHz，將 0→3 線下移 0.3 MHz。probe 耦合 0.2075 kHz，32 點掃移位後的 0→3 線 ±5 MHz，共用一個 Stark frame。
-  量測 commit 為 `bdd9b77ec`。整列 `first_evolve` 的 CPU／wall 中位為 22.289／22.300 s，比唯一合格對手 `dop853` 快 5.041×／5.040×。A/A 最大差為 2.019%／2.010%，末態差為 1.24e-6。預設 32 點全走 `floquet`，只作對照。固定 `common_frame` 未過精度 guard，照跑一次的末態差為 3.21e-4，仍比 `floquet` 慢 6.683×／6.681×。
+  歷史入庫比較在 `bdd9b77ec`：整列 `first_evolve` CPU／wall 中位 22.289／22.300 s，比唯一合格對手 `dop853` 快 5.041×／5.040×；A/A 最大差 2.019%／2.010%，末態差 1.24e-6。預設 32 點全走 `floquet`。固定 `common_frame` 未過 guard；歷史的強制演化不計入合格比價。遷移後結果見[雙音重驗](#雙音-floquet-重驗)。
+
+### 雙音 Floquet 重驗
+
+[B6 最終數據](b6-floquet-verification.json)比較 `08fd431a` 與 `5463f863`。Integer 20 態、32 點的 1 µs 平頂，固定 `floquet` 的整列 `first_evolve` 中位由 CPU／wall 34.132／34.161 s 降至 33.551／33.569 s。候選末態最大元素差 1.24445e-6，低於 2e-3。唯一合格對手 `dop853` 在候選版花 201.059／201.926 s；`floquet` 少用 83.31% CPU、83.38% wall，差距超過 10% 和同版 A/A 的 0.262%／0.273%。`common_frame` 在兩版都因精度 guard 拒絕全部 32 點，未逾時。
+
+固定族的計時只取原 Colab CPU High-RAM VM。另一台 VM 接續兩版的預設選路，兩版各 32/32 點走 `floquet`。接續的秒數不參與比價。
+
+同一對版本另在一台 Colab CPU High-RAM VM 重驗 J1 `feature_integer_constant_pair`。固定 `floquet` 的 guard 在每版都拒絕兩列，每列是 128 ns 的恆幅雙音。每版都記到一次進入 `periodic_k0`，沒有返回紀錄。兩版的 `routing.evolve` 都達單次 300 s 上限，沒有末態可比，不計為精度通過。
+
+### 單音完整 Run
+
+[B6 最終比較](b6-floquet-verification.json)重播完整的 FTF `twotone/freq` 301 點輸入。所有相位在一台 Colab CPU High-RAM VM 上跑，每相位量同程序第二次 Run，不含 Numba 編譯和磁碟快取載入。各相位均完成一次 acquire，自然選路包含 561 段 `floquet_period`，沒有雙音 `floquet`。
+
+| 相位 | 版本 | Wall (s) | Core (s) | Wall (ms/點) | Core (ms/點) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A1 | `08fd431a` | 2.878 | 2.584 | 9.562 | 8.585 |
+| A2 | `08fd431a` | 2.824 | 2.523 | 9.381 | 8.382 |
+| 改前 A | `08fd431a` | 2.777 | 2.491 | 9.227 | 8.276 |
+| 播放優化前 | `cf530b7df` | 7.087 | 6.798 | 23.545 | 22.584 |
+| 候選 B | `5463f863` | 4.451 | 4.140 | 14.788 | 13.754 |
+
+同版 A/A 為 1.019× wall、1.024× core。候選為改前 1.603× wall、1.662× core，低於 2× 成本關，未達 1.2× 目標。剩餘單音耗時另做優化，不改其他場景的門檻。[歷史 2.372× wall 證據](b6-floquet-period-evidence.json)是 `15f1ba46a` → `cd997a1d3` 的播放優化前比較，不是最終成本。
+
+### 雙音完整 Run 覆蓋
+
+目前可重播的場景未確認有自然走雙音 `floquet` 的完整 Run。雙音的同程序第二次 Run 沒有前後秒數，也沒有同版 A/A；不判雙音成本關。1 µs 平頂與 J1 都是 `routing.evolve` 場景，301 點 `twotone/freq` 只確認單音覆蓋。
+
+[縮小路由探測](b6-floquet-verification.json)用 `08fd431a`、`5463f863` 重播真實 FTF `twotone/ac_stark` Controller Run，只把 Stark gain 與探針頻率縮為 3×3 點。兩版各完成 3 次 acquire，各執行 90 段 `floquet_period` 與 90 段 `t4`，沒有雙音 `floquet`。先前的配置 HTTP 503 與 150 s 參數被 CLI 拒絕都未執行 Controller Run，不算路由證據。
+
+歷史 FTF census（`191467b67`）的 91 列中有 58 列完成。可讀的 76 份路由 journal 與另查的 22 份歷史 journal 都未記到雙音 `floquet`。逾時或缺輸入的列不能證明未使用該族。查到的 STIRAP 和 dual-tone reset 候選缺少可重播的校準輸入，沒有用合成場景補作完整 Run。
 
 ### Dyson 的其他候選
 
