@@ -71,11 +71,11 @@ Devices 來自完整 Run-start snapshot，flux_frame 來自該 Run 的固定 par
 
 **例子。** Component 原有 coil period `+0.006`。若譜推出 coil `−0.008` 與 local `+1.0`，且相對方向可解，寫回 coil `+0.008`、local `−1.0`。若兩台都已有 period 且其方向與推導矛盾，保留兩台的原方向並警告。
 
-**邊界。** `analysis.fluxdep.flux_frame.plan_period_writeback` 只收已存的 signed periods 和推導 frame。既有儀器保留方向；新儀器依 frame 順序使用第一台相對方向可解的共同儀器。沒有可用共同儀器時，新 period 寫正值並警告。Component 沒有任何 period 時沿用推導方向；整組是猜的就全寫正值並警告。`zcu_lab.fluxdep_export.plan_fluxdep_export` 負責把結果對應至 `flux.period.<device>`，框架不認得這些 lab 欄位。驗證完成後先提交 global，再寫 predictor。兩檔沒有跨檔 rollback，predictor I/O 失敗時已提交的 global 保留。
+**邊界。** `analysis.fluxdep.flux_frame.plan_period_writeback` 只收已存的 signed periods 和推導 frame。既有儀器保留方向；新儀器依 frame 順序使用第一台相對方向可解的共同儀器。沒有可用共同儀器時，新 period 寫正值並警告。Component 沒有任何 period 時，沿用推導選中的那組方向，即使部分方向不確定也和 predictor 檔一致，並保留推導警告。資料可能已排除全正的解，改寫全正也會與 predictor 檔不同。只有整組是猜的時（沒有自洽解，或多台儀器卻沒有任何 snapshot），才全寫正值並警告。`zcu_lab.fluxdep_export.plan_fluxdep_export` 負責把結果對應至 `flux.period.<device>`，框架不認得這些 lab 欄位。驗證完成後先提交 global，再寫 predictor。兩檔沒有跨檔 rollback，predictor I/O 失敗時已提交的 global 保留。
 
 **否決的選項。** 把 predictor 的 offset 寫回 component。資料可能經歷 flux jump，資料集的對齊不代表目前的 component offset。
 
-**依據。** 使用者 2026-12-16 裁定。原始討論未入庫。使用者於 2026-10-27 指出：「多次twotone/onetone數據間可能經歷幾次的flux jump，所以往往會有幾次看起來不一致的flux position校準，不可能變成一個跨數據都合理的flux參數設置」。
+**依據。** 使用者於 2026-12-16 裁定匯出與寫回規則，確認 component 沒有 period 時沿用推導選中的方向。原始討論未入庫。使用者於 2026-10-27 指出：「多次twotone/onetone數據間可能經歷幾次的flux jump，所以往往會有幾次看起來不一致的flux position校準，不可能變成一個跨數據都合理的flux參數設置」。
 
 ### Record 與分析
 

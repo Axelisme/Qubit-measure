@@ -345,7 +345,7 @@ Pass `SearchExecution(cancel_requested=...)` to supply a worker-safe predicate. 
 
 ## Component period writeback
 
-[`plan_period_writeback(existing, derived)`](flux_frame.py) takes stored signed periods by device and a `DerivedFluxFrame`. It keeps existing directions and uses the first shared device with a resolved relative direction to sign each new period. It returns periods to write and warnings, without reading files, comparing units or changing the offset. The lab planner maps the calculated periods to its component schema paths. See [ADR-0082](../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開) for the defaults and conflict policy.
+[`plan_period_writeback(existing, derived)`](flux_frame.py) takes stored signed periods by device and a `DerivedFluxFrame`. It keeps existing directions and uses the first shared device with a resolved relative direction to sign each new period. If there are prior periods but no such anchor, it writes positive and warns. With no prior periods, it keeps the signs selected for the predictor, even when some directions are ambiguous. The data may rule out all-positive signs. Export still presents the derivation warnings. Only an entirely guessed frame (no consistent solution or no snapshots for multiple devices) defaults to all positive periods and adds a writeback warning. The function neither reads files nor compares units or changes the offset. The lab planner maps the calculated periods to its component schema paths. See [ADR-0082](../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開) for the defaults and conflict policy.
 
 ## Frontend boundaries
 

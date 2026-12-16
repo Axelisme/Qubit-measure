@@ -9,7 +9,10 @@ import numpy as np
 import pytest
 from pydantic import Field
 from ruamel.yaml import YAML
-from zcu_tools.analysis.fluxdep.flux_frame import DerivedFluxFrame
+from zcu_tools.analysis.fluxdep.flux_frame import (
+    DerivedFluxFrame,
+    plan_period_writeback,
+)
 from zcu_tools.gui.app.analysis_project.core import ExportTarget, open_analysis_entry
 from zcu_tools.gui.app.fluxdep.core import ComponentExportPlan, export_fluxdep_fit
 from zcu_tools.resources import predictor_file
@@ -332,6 +335,61 @@ def test_unaligned_flux_jump_changes_frame_without_exporting_its_device(
     }
     assert any(
         "coil" in warning and "direction" in warning for warning in receipt.warnings
+    )
+
+
+def test_export_without_prior_periods_keeps_the_selected_ambiguous_directions(
+    tmp_path: Path, scans: dict[str, FluxdepSpectrum], target: ExportTarget
+) -> None:
+    parameters = target.entry.parameters()
+    with parameters.edit() as draft:
+        draft.set("Q1.tuning", {})
+
+    def plan_tuning(
+        model: ComponentSchema, derived: DerivedFluxFrame
+    ) -> ComponentExportPlan:
+        if not isinstance(model, SyntheticQubit):
+            raise ValueError("Expected the synthetic qubit schema")
+        plan = plan_period_writeback(model.tuning, derived)
+        return ComponentExportPlan(
+            {f"tuning.{name}": period for name, period in plan.periods.items()},
+            plan.warnings,
+        )
+
+    template = scans["coil sweep"]
+    segmented = {
+        name: replace(
+            template,
+            device=name,
+            unit="V",
+            alignment=FluxdepAlignment(half=half, integer=half + 0.5, period=1.0),
+            device_snapshot={
+                other: {"value": value, "unit": "V"} for other, value in fixed.items()
+            },
+            flux_jump=True,
+        )
+        for name, half, fixed in (
+            ("A", 0.0, {"B": 0.0, "C": 0.0}),
+            ("B", 0.0, {"A": 0.0, "C": 0.0}),
+            ("C", -0.3, {"A": 0.2, "B": -0.3}),
+        )
+    }
+    path = tmp_path / "ambiguous.json"
+
+    receipt = export_fluxdep_fit(
+        path, PARAMS, segmented, target=target, planner=plan_tuning
+    )
+
+    expected = {"A": 1.0, "B": 1.0, "C": -1.0}
+    assert load_predictor_file(path).flux.period == expected
+    assert document_value(snapshot(parameters), "Q1.tuning") == expected
+    assert receipt.period_changes == {
+        name: (None, period) for name, period in expected.items()
+    }
+    assert any(
+        "ambiguous direction" in warning.lower()
+        and all(repr(name) in warning for name in expected)
+        for warning in receipt.warnings
     )
 
 

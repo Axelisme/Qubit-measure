@@ -96,10 +96,17 @@ def plan_period_writeback(
     """Translate a derived frame into updates for existing signed native periods.
 
     Pass the component's finite nonzero prior periods by device, or an empty
-    mapping for a new calibration. Keep existing signs. For a new device use the
-    first shared device in frame order with a known relative sign. Warn about
-    conflicts without changing anchored signs. Without an anchor, prefer positive
-    for new devices unless starting from an empty mapping with a solved frame.
+    mapping for a new calibration. Keep existing signs even on conflict and
+    warn. Sign each new device through the first shared device in frame order
+    with a resolved relative direction; if none is available, use positive
+    and warn.
+
+    With no prior periods, use the derived signs even if some are ambiguous.
+    This matches the predictor; the data may rule out an all-positive solution.
+    Present derived.warnings alongside the plan warnings. Use all positive
+    periods and add a plan warning only when the entire frame was guessed
+    (no self-consistent solution or no snapshots for a multi-device frame).
+
     Raise ValueError naming any device with an invalid prior period. This does
     not read component fields, compare units, or change an offset.
     """
