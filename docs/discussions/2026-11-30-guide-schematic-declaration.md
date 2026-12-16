@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-30，使用者選擇讓 adapter 指名 Guide 頁右側的示意圖，不讓 GUI 依檔名尋找。同一輪討論又裁定用一個 `Guide(markdown, schematic=None)` 封裝正文與選填圖檔。選 Guide 才看圖；不指定就沒有示意圖，讀圖失敗只警告，不阻止開 tab。當時選的原則是 GUI 要顯示的檔案由宣告指名；這次改的是 Guide 正文和右側示意圖，不是 Markdown 裡的行內圖。
+2026-11-30，使用者選擇讓 adapter 指名 Guide 頁右側的示意圖，不讓 GUI 依檔名尋找。同一輪討論又裁定用一個 `Guide(markdown, schematic=None)` 指名正文檔與選填的圖檔。選 Guide 才看圖；不指定就沒有示意圖，讀圖失敗只警告，不阻止開 tab。當時選的原則是 GUI 要顯示的檔案由宣告指名；這次改的是 Guide 正文和右側示意圖，不是 Markdown 裡的行內圖。
 
 ## 為什麼指名，不自動找圖
 
@@ -24,7 +24,7 @@ basis:
 
 固定找 `schematic.png` 不需改介面，卻會讓同一目錄的不同 adapter 共用圖。從 `guide.gain.md` 推到 `guide.gain.png` 不必改註冊，也能分圖。混合方案可覆寫預設圖，但仍須知道宣告目錄。使用者否決的是混用發現與宣告，因為作者得記兩套找檔方式。
 
-若全改成發現，連 guide 也要找。讀呼叫者 stack frame 會把宣告位置變成隱藏輸入，經 helper 建 adapter 可能靜默找錯；從 Registry 推導則會讓[只供查核、不存入 Registry 的登錄來源](../../zcu_lab/README.md#lab-組裝與註冊)進入框架。如果靠目錄發現實驗，又會把路徑慣例變成硬規則。明列實驗保留固定順序，錯誤能定位到清單中的一行，也不妨礙 Reload experiments 重新匯入並執行 `register_all`。[舊牆鐘稽核設計](2026-11-21-wall-time-coverage.md#為什麼不猜-guide-檔名)也曾否決從 key 猜 guide 路徑，因為搬檔後容易不同步。
+若全改成發現，連 guide 也要找。讀呼叫者 stack frame 會把宣告位置變成隱藏輸入，經 helper 建 adapter 時會靜默指錯目錄；從 Registry 推導則會讓[只供查核、不存入 Registry 的登錄來源](../../zcu_lab/README.md#lab-組裝與註冊)進入框架。如果靠目錄發現實驗，又會把路徑慣例變成硬規則。明列實驗保留固定順序，錯誤能定位到清單中的一行，也不妨礙 Reload experiments 重新匯入並執行 `register_all`。[舊牆鐘稽核設計](2026-11-21-wall-time-coverage.md#為什麼不猜-guide-檔名)也曾否決從 key 猜 guide 路徑，因為搬檔後容易不同步。
 
 使用者同意缺圖時在右側顯示錯誤與路徑，條件是不加複雜判斷。既然讀圖失敗原本就要換成提示文字，直接附路徑即可。這次沒有改「宣告但缺 guide 正文」仍報錯的契約。
 

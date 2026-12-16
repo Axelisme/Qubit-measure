@@ -17,7 +17,7 @@ basis:
 
 ## 結論
 
-2026-11-22，designer 依流程授權選擇只交付已驗證的實驗呈現、存檔接合與 mux reducer。Mux Amp Rabi、Len Rabi、T1 保留[同批校正 IQ 矩](2026-11-22-mux-iq-moments-and-r11.md#結論)；Mux Ramsey、Mux Echo、單 tone Echo 和 MIST 單功率軌跡成套退回當時進版的 main，不把新畫法與未驗的取數、設定或保存接合拆開交。呈現工作的第 11 步只記部分交付，原家族代表和 [R0 不讀程式碼判讀驗收](../../zcu_lab/v2/figure-style.md#r0不讀程式碼也能判讀)不變。未驗的代表不補位、不寫通過。翌日的[一維反演量與圖上事實討論](2026-11-23-inverted-error-bars-and-figure-facts.md#圖上事實與寫回建議)和[存檔幾何討論](2026-11-23-figure-fixed-geometry.md#結論)分別取消「把寫回判定上圖」的條件，並把版面驗收從實際 pane 改到固定存檔 PNG。現行規則見 [ADR-0092〈呈現規範〉](../adr/0092-experiment-figure-presentation.md#呈現規範)。
+2026-11-22，designer 依流程授權選擇只交付已驗證的實驗呈現、存檔接合與 mux reducer。Mux Amp Rabi、Len Rabi、T1 保留[同批校正 IQ 矩](2026-11-22-mux-iq-moments-and-r11.md#結論)；Mux Ramsey、Mux Echo、單 tone Echo 和 MIST 單功率軌跡成套退回當時進版的 main，不把新畫法與未驗的取數、設定或保存接合拆開交。呈現工作的第 11 步只記部分交付，原家族代表和 [R0 不讀程式碼判讀驗收](../../zcu_lab/v2/figure-style.md#r0不讀程式碼也能判讀)不變。未驗的代表不補位、不寫通過。翌日的[一維反演量與圖上事實討論](2026-11-23-inverted-error-bars-and-figure-facts.md#圖報數值writeback-報建議)和[存檔幾何討論](2026-11-23-figure-fixed-geometry.md#結論)分別取消「把寫回判定上圖」的條件，並把版面驗收從實際 pane 改到固定存檔 PNG。現行規則見 [ADR-0092〈呈現規範〉](../adr/0092-experiment-figure-presentation.md#呈現規範)。
 
 ## 為什麼拆開交付與驗收
 
@@ -30,7 +30,7 @@ basis:
 | Fast-flux Distortion Freq | 舊檔能讀但 fit 失敗，先校準，不臨時加 fitter fallback。見[當時的失敗處置](2026-11-22-fastflux-distortion-fit-failure.md)。 |
 | Chain Amp Rabi | 完整 16-read 取證超過 600 秒窗口，還需證明原工作量的耗時上界。 |
 
-不採用只註缺口卻交付已知壞圖，也不拿 Writeback 代替當時 R0 C 所需的圖上說明。本批不拿普通 stage、舊圖或不同 Run 代替代表讀者包。當時對 [Data 共用閱讀介面](2026-11-22-data-figure-reading.md#留下的問題)的驗收也不能抵個別 pane 的缺口。離線驗證不算實機驗收。
+不採用只註缺口卻交付已知壞圖，也不拿 Writeback 代替當時 R0 C 所需的圖上說明。本批不拿普通 stage、舊圖或不同 Run 代替代表讀者包。當時對 [Data 共用閱讀介面](2026-11-22-data-figure-reading.md#當時的驗收要求)的驗收也不能抵個別 pane 的缺口。離線驗證不算實機驗收。
 
 ## 當時未驗收
 
