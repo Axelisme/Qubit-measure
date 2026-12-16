@@ -28,7 +28,7 @@ basis:
 | 當時的例子 | 選擇及理由 |
 | --- | --- |
 | 弛豫等待 | 用 5 × T1；JPA SNR 用 1 × T1。 |
-| Lookback | 無飛行時間時用 `trig_offset` 0 µs、`ro_length` 1.5 µs。有有限且非負的飛行時間就減 0.1 µs 作 `trig_offset`；負結果也照填，交後續驗證，不 clamp。 |
+| [Lookback](../../zcu_lab/v2/measure-authoring.md#lookback-與-onetone-採樣) | 無飛行時間時用 `trig_offset` 0 µs、`ro_length` 1.5 µs。有有限且非負的飛行時間就減 0.1 µs 作 `trig_offset`；負結果也照填，交後續驗證，不 clamp。 |
 | Probe | 取 1 µs，不讀 x180，因為 probe 通常比 x180 長很多。 |
 | Amplitude Rabi | Gain 掃 −0.3～1.0。長度取 1.5 × x180 長度 × x180 gain，讓掃 gain 的 pulse 面積相近；無 x180 才取 1 µs。 |
 | Length Rabi | Singleshot 原用 qub_probe，twotone 用 x180；改成一致優先 x180，掃描上限是其長度的 4 倍，缺長度用 1 µs。 |
@@ -42,7 +42,7 @@ basis:
 原表單只接受 start／stop／點數。使用者要能直接用校準頻率當中心或指定步長，不再手算。只在 Qt 做切換會讓 MCP 看見不同欄位，也存不了 center 的 `$qubit.freq`。因此把 Range／Center 和 Expts／Step 存進共用輸入，GUI、MCP 和 tab 還原看到同一個模式，硬體 cfg 和資料檔格式不改。
 
 - 步長除不盡時保留步長，取 `floor(|span| / |step|) + 1` 點並重算端點，不拒絕常見輸入。
-- Span 保留方向，10→4 是 center 7、span −6。換算全成或全不動，參與換算的 expression 成為數字。
+- Span 保留方向，10→4 是 center 7、span −6。換算全成或全不動，參與換算的 expression 成為數字。當時數值欄的右鍵命令承擔換算，普通分支選擇仍取目標初值（Git `72fd2f458`）。
 - 高階 recipe 和 `RecipeTab.set_sweep` 仍一次寫起點、終點和點數，重設為 Range + Expts。呼叫端不必知道當下模式，但會覆寫 GUI 的 center 模式和 expression；低階編輯須先讀欄位 description。當時遠端用通用 `tab.run_cfg_command`，不新增高階 MCP 工具或 sweep 專用 RPC，也不讓 `edit_cfg` 混入 command 增加批次語意。
 
 這次包含 2026-10-16～17 的 advisor 代裁和使用者審閱。使用者接受上述取捨並要求略過 GUI 走查，直接落地封存。原問答未入庫。

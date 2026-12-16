@@ -223,7 +223,7 @@
 - 2026-10-17 [Measure Form 的校準初值與 sweep 模式切換](2026-10-17-measure-form-initial-values-and-sweep-mode.md)：初值與輸入。缺校準填公允值、無效值留空、來源故障照報，掃描模式由共用 Form 保存。
 - 2026-10-29 [Singleshot 分類校準隨 readout 保存](2026-10-29-readout-classifier.md)：校準歸屬。分類校準由 readout 持有，作者明確交給 acquisition，舊 point 校準不遷移。
 - 2026-11-20 [v2 命名先定顯示名稱，第一批只改 two_qubit 圖與首標](2026-11-20-experiment-naming-and-display.md)：命名與相容性。全 v2 共用分類、分 family 改，首批不動持久資料。
-- 2026-11-21 [板子錯誤進知識庫，表單預設值另修](2026-11-21-form-board-limits.md)：文件與驗證。板子上限不加 Run 檢查，固定 gain 上限和 CPMG 的瑕疵另以改初值處理。
+- 2026-11-21 [板子錯誤進知識庫，表單預設值另修](2026-11-21-form-board-limits.md)：文件與驗證。不新增板卡上限的提前檢查，另外修正 `reset_check` 與 CPMG 的初值。
 - 2026-11-21 [Gain 的表單只驗純量，掃描超界留給 Run](2026-11-21-form-gain-range.md)：驗證範圍。沿用純量 `Gain`，撤回一般 sweep 的端點投影，Mux 保留依 participants 的驗證。
 - 2026-11-21 [Readout 初值採用固定長度差與線寬推導的等待](2026-11-21-readout-timing-defaults.md)：時序初值。兩個舊掃描保留 readout 與 ADC 視窗長度差，mux 等待用五個光子衰減時間作起點。
 - 2026-11-22 [實驗圖放判讀重點，採集資訊進摘要](2026-11-22-presentation-rules.md)：呈現規範。以讀者判讀需求決定圖、摘要和 guide 各寫什麼，初版的一維頻譜例外後來取消。
@@ -235,8 +235,8 @@
 - 2026-11-23 [等距掃描初值每軸至少 31 點，置中的用奇數](2026-11-23-scan-defaults-min-31-odd.md)：初值範圍。逐軸下限和置中奇數都不限制操作員輸入，不套到離散 protocol。
 - 2026-11-23 [表單先引用 library，試調再複製](2026-11-23-form-ref-not-copy.md)：來源。為填 Run 會覆寫的佔位值而複製沒有用，試調先 Convert to inline。
 - 2026-12-03 [Measure 表單分開顯示草稿錯誤與操作拒絕](2026-12-03-measure-form-feedback.md)：錯誤呈現。無效草稿擋 Run；選項清楚跳回、草稿不變的拒絕只在狀態列交代。
-- 2026-12-04 [Lab 從實驗 cfg 移除首發等待](2026-12-04-lab-first-shot-wait.md)：責任分界。沿用 builder 預設或在取數明填零，不從 `relax_delay` 推導；現行規則見 [ADR-0083〈首發等待屬於 Program〉](../adr/0083-program-macros-and-timelines.md#首發等待屬於-program)。
-- 2026-12-05 [Module 的描述與量測摘要隨設定保存](2026-12-05-module-metadata.md)：資料歸屬。描述和 fidelity 隨 module 進 Library 與 Run cfg，執行不讀；舊 `desc` 由離線工具搬移。
+- 2026-12-04 [Lab 從實驗 cfg 移除首發等待](2026-12-04-lab-first-shot-wait.md)：責任分界。一般沿用 builder 預設；確定不需首發等待才在取數填零，不從 `relax_delay` 推導。現行規則見 [ADR-0083〈首發等待屬於 Program〉](../adr/0083-program-macros-and-timelines.md#首發等待屬於-program)。
+- 2026-12-05 [Module 的描述與量測摘要隨設定保存](2026-12-05-module-metadata.md)：資料歸屬。描述和已寫回的量測摘要隨 module 進 Library 與 Run cfg，執行不讀；舊 `desc` 由離線工具搬移。
 
 ## 模組邊界
 
