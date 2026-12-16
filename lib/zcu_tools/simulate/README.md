@@ -217,9 +217,11 @@ exponentials between secular bath half-steps. Both dissipative paths include
 common-bath transfer from the shared owner.
 `numerics.slow_envelope_segments_per_period` sets the base grid in the
 single-fluxonium and six-fluxonium environments. The default is 20 base
-subdivisions per carrier period; the kernel uses four times that resolution. Population error against dense
-ODE is accepted within 1e-2; the 21-level Q1 calibration measured about 1e-4 or
-less. This is not a bound for arbitrary gains, durations or coherences.
+subdivisions per carrier period. The kernel can use finer steps to resolve drive
+curvature and, with a common-bath group, the owner's transfer-split estimate.
+An older calibration used a population tolerance of 1e-2 against a dense ODE and
+measured about 1e-4 or less on 21-level Q1. It does not bound the error for
+arbitrary gains, durations or coherences.
 Carriers at or above 30 MHz keep the existing dispatch.
 
 Numeric work checks the acquisition's Stop query at cooperative checkpoints.

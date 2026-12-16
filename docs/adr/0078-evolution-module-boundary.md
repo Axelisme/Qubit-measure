@@ -464,7 +464,7 @@ FTF 無驅動時，若浴無法分辨 Q1 在 g 或 e，Q2 熱翻轉可把 Q1 相
 
 `single_tone_gate` 保留同浴轉移時，從細格每步相位前進少於半圈的最小倍增格開始，在固定相干探針上比較 n 段和 2n 段。這是取樣估計，不保證整段精度。準備和既有計價共用第一個符合預算的段數；找不到就不選該族。`common_frame` guard 從 owner 取 dressing 所需的率與轉移的分裂誤差項，以基步判定可否選用。通過後，播放用實際密度矩陣比較一步與兩個半步來調整試步；這個差值也不保證整段精度。`multitone_gate` 保留四段分裂，不新增精度 guard，也不因精度退回其他族。沒有同浴群組時，三族不走同浴轉移路徑。
 
-`slow_envelope` 的耗散 DC 從 `secular_bath_ode` 取數值，與常數 Hamiltonian 合成精確生成器。非零載波在 midpoint unitary 兩側套用 owner 的 lab 浴半步。`single_tone_rwa` 和 `multitone_rwa` 從同一 owner 取浴，在各自的演化座標保留轉移相位，不按驅動裁剪結果篩掉浴端點。採樣雙音的 guard 仍以同一物理浴和完整驅動對照。`dyson` 的 `factor_free_modes` 將布居與相連的相干區塊分解成模態，弱驅動準備、播放和耗散 guard 使用同一個已套 shift 的浴。無可用模態分解屬數值失敗，不退回只用逐元素衰減。
+`slow_envelope` 的耗散 DC 從 `secular_bath_ode` 取數值，與常數 Hamiltonian 合成精確生成器。非零載波在 midpoint unitary 兩側套用 owner 的 lab 浴半步。步長解析設定的載波網格和驅動曲率；保留同浴轉移時也受 owner 的整段轉移分裂估計限制。這是網格選擇，不是末態精度證明。`single_tone_rwa` 和 `multitone_rwa` 從同一 owner 取浴，在各自的演化座標保留轉移相位，不按驅動裁剪結果篩掉浴端點。採樣雙音的 guard 仍以同一物理浴和完整驅動對照。`dyson` 的 `factor_free_modes` 將布居與相連的相干區塊分解成模態，弱驅動準備、播放和耗散 guard 使用同一個已套 shift 的浴。無可用模態分解屬數值失敗，不退回只用逐元素衰減。
 
 留用的 secular family 已接上共用 bath owner。早期逐元素近似只描述遷移前的路徑；無轉移時的逐元素快路仍是同一個 owner 的特例。分批順序見[歷史遷移契約](retired/evolution-routing-and-bath.md#共用-bath-owner)。
 

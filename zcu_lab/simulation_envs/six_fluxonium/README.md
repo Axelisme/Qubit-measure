@@ -55,8 +55,8 @@ exponentials with bath half-steps. At dissipative DC, it uses an exact constant
 Lindblad generator and dispatch compares its cost with the direct `dop853`
 solver, which is also the low-carrier fallback. The top-level
 `numerics.slow_envelope_segments_per_period` sets the base grid for all six qubits.
-The default is 20 base subdivisions per period; the kernel uses four midpoint
-steps per base interval at nonzero carrier. The [field guide](field-guide.md#low-frequency-drive-evolution)
+The default is 20 base subdivisions per period. The kernel can use finer steps
+for drive curvature and common-bath transfer. The [field guide](field-guide.md#low-frequency-drive-evolution)
 records the older population calibration and its limits.
 
 ## Physical model and single-fluxonium consistency

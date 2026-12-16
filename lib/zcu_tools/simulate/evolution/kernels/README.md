@@ -34,7 +34,7 @@ RHS 將相干轉移疊加於逐元素項。H0 旋轉座標使用轉入與轉出�
 `_workload_facts.py` 的 `SecularBath` 只快取 owner 的 population generator 與逐元素相干衰減，供 `single_tone_rwa` 的無轉移快路使用。
 `evolution/state.py` 擁有 density 基底轉換。
 `slow_envelope` 的耗散 DC 向 `secular_bath_ode` 取浴，與常數 Hamiltonian 一起組成 row-major Lindblad generator，再取矩陣指數。
-非零載波的 midpoint unitary 前後各套用 owner 的 lab 浴半步。無群組時保留布居矩陣與逐元素衰減路徑；無浴時只套用 unitary。
+非零載波的 midpoint unitary 前後各套用 owner 的 lab 浴半步。步數至少解析設定的載波網格及驅動曲率。有同浴群組時再按 owner 的 `transfer_defect` 限制整段分裂估計；接近 DC 時，自由 Bohr 項仍可能限制步長。無群組時保留布居矩陣與逐元素衰減路徑；無浴時只套用 unitary。
 `_flux_expansion.py` 擁有連續 flux 的插值與 Hamiltonian 累加。
 `_workload_facts.py` 的 `model_keys` 供 Dyson 與 flux DOP853 共用 flux-level／shift-content 分組。
 [`_dyson_paths.py`](_dyson_paths.py) 擁有 Dyson shared path 的建構與預算剪枝。
