@@ -2,7 +2,7 @@
 
 # Single-fluxonium 模擬環境
 
-模型有一顆 fluxonium、一條 DC 線、一條微波線、一條快磁通線及一顆讀出腔，沒有 coupler 或 mux。參數、單位和接線見 [default.yaml](default.yaml) 及[欄位指南](field-guide.md)；編譯用通道型別與時脈查[共用板子 profile](../profiles/qick_216_v2.yaml)。支援機制見 [ADR-0086](../../../docs/adr/0086-simulator-charter.md)，腳本及模型設定的分工見 [ADR-0097](../../../docs/adr/0097-simulation-environment.md)。
+模型有一顆 fluxonium、一條 DC 線、一條微波線、一條快磁通線及一顆讀出腔，沒有 coupler 或 mux。參數、單位和接線見 [default.yaml](default.yaml) 及[欄位指南](field-guide.md)；編譯用通道型別與時脈查[共用板子 profile](../profiles/qick_216_v2.yaml)。支援格與機制見 [ADR-0086](../../../docs/adr/0086-simulator-charter.md#支援格與模擬器邊界)，腳本及模型設定的分工見 [ADR-0097](../../../docs/adr/0097-simulation-environment.md)。
 
 <a id="trusted-startup"></a>
 
@@ -30,7 +30,7 @@
 
 ## 單點 twotone 輸入
 
-開 `twotone/freq` 時 Q1 頻率和線寬尚未校準。在 GUI 手填 sweep，或把相同輸入交給 core。下列是 [`FreqCfg`](../../v2/twotone/freq/core.py) 的完整輸入，不是 GUI Form 的欄位路徑。頻率用 MHz，長度與延遲用 µs；這個例子把 [preset](default.yaml) 的 `readout.adc.time_of_flight_ns`（400 ns）換成 `trig_offset: 0.4` µs，不再加其他等待。參數只供走查，不是實測初值。
+開 `twotone/freq` 時 Q1 頻率和線寬尚未校準。在 GUI 手填 sweep，或把相同輸入交給 [離線 experiment probe](../../../lib/zcu_tools/experiment/README.md#offline-experiment-probe) 跑 core。下列是 [`FreqCfg`](../../v2/twotone/freq/core.py) 的完整輸入，不是 GUI Form 的欄位路徑。頻率用 MHz，長度與延遲用 µs；這個例子把 [preset](default.yaml) 的 `readout.adc.time_of_flight_ns`（400 ns）換成 `trig_offset: 0.4` µs，不再加其他等待。參數只供走查，不是實測初值。
 
 ```json
 {
