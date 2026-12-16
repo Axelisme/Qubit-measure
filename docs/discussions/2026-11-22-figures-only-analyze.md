@@ -4,7 +4,7 @@ status: active
 superseded_by: null
 related:
   - ../../zcu_lab/v2/gui-contracts.md#capability-宣告與實作
-  - ../adr/0069-experiment-core-and-frontends.md
+  - ../adr/0092-experiment-figure-presentation.md#三種分析生命週期
   - 2026-11-22-shared-presentation-facts.md
 basis:
   repo_commit: a90cb66bbaa7e5269572d375fef321936dbeb3cc
@@ -19,10 +19,10 @@ basis:
 
 ## 為什麼從結果重畫
 
-四種 Result 已保存必需的 IQ 和座標，原先 Load 卻無法重看當次的圖。維持 live-only 就看不到沒另存 PNG 的功率掃描響應。改存末格 PNG 也補不了舊檔，還要另闢圖和摘要的發布路徑；重做 Run 與 Analyze renderer 超出所需。
+四種 Result 已保存必需的 IQ 和座標，原先 Load 卻無法重看當次的圖。維持 live-only 最少改動，但如果沒另存 PNG，就看不到例如功率掃描的共振響應。改存末格 PNG 也補不了舊檔，還要另闢圖和摘要的發布路徑；重做 Run 與 Analyze renderer 超出所需。
 
-當時照 `jpa/check` 的 figures-only 發布，不造空的數值結果型別。首圖沿用末格同類的投影和座標，缺測留空。只從原 cfg 取摘要，不用目前表單或重播取數。JPA flux 仍用裝置原生 a.u.，不把操作欄位的 A／V 套到舊結果。
+當時照 `jpa/check` 的 figures-only 發布，不造空的數值結果型別。首圖沿用末格同類的投影和座標，缺測留空。只從原 cfg 取摘要，不用目前表單，也不重播 Run 進度。JPA flux 仍用裝置原生 a.u.，不把操作欄位的 A／V 套到舊結果。
 
 ## 依據與限制
 
-以公開 core stage、實際註冊 adapter 和至少一個 app 發布驗證圖、來源摘要與無寫回。JPA 的離線合成資料只證明讀檔、重畫和接線，不是代表實驗的 pump-to-readout 行為或 R0 驗收，原始 probe 未入庫。查[四入口的現行能力](../../zcu_lab/v2/gui-contracts.md#capability-宣告與實作)、[ADR-0069 的明確 RunRecord 來源](../adr/0069-experiment-core-and-frontends.md#核心與前端)及 [ADR-0092 的具名圖分工](../adr/0092-experiment-figure-presentation.md#圖形產物與呈現)。
+各 leaf 以公開 core stage 和實際註冊 adapter 核對圖、來源摘要及無寫回；另走至少一個 app 發布接縫。JPA 的離線合成資料只證明讀檔、重畫和接線，不是代表實驗的 pump-to-readout 行為或 R0 驗收，原始 probe 未入庫。查[四入口的現行能力](../../zcu_lab/v2/gui-contracts.md#capability-宣告與實作)、[ADR-0092 的明確 Analyze 來源](../adr/0092-experiment-figure-presentation.md#三種分析生命週期)及 [ADR-0092 的具名圖分工](../adr/0092-experiment-figure-presentation.md#圖形產物與呈現)。

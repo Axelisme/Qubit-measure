@@ -23,7 +23,7 @@ basis:
 
 舊 circle 校正把布居截在 0–1，棒卻來自截斷前的線性反演。原估計若為 `−0.004 ± 0.006`，只把點移到 0，圖就不再表示那個估計。也不採用保留截斷再刪端點附近的棒，那裡正需要看抽樣誤差。改用未截斷的點，靠近邊界的點也會影響 T1 等 fit。二維 map 不改。
 
-Conditional phase 普通、heralded 與 Local Z 已有獨立 X/Y 計數可傳誤差；Raman 的兩個一維掃描與 STIRAP delay 本來就沒截斷，當時核對其棒。讀出校正只存矩陣，不存估矩陣的校正 counts；視矩陣為已知，就能用當次 counts 算棒而不改存檔。
+普通與 heralded Conditional phase、Local Z 已有可傳到相位的 X/Y 計數變異，當時卻沒畫棒；Raman 的兩個一維掃描與 STIRAP delay 本來就沒截斷，當時核對其棒。讀出校正只存矩陣，不存估矩陣的校正 counts；視矩陣為已知，就能用當次 counts 算棒而不改存檔。
 
 Designer 不以寫回的矩陣條件數門檻遮數值。高條件數未必算不出點或棒，較長的棒本身就有資訊。只在標準誤不有限時略棒並記 log；wrapped phase 的棒在 ±180° 軸邊截斷，不繞到對側。連點也算不出來是[另一項失敗處置](2026-11-23-singular-readout-analysis.md)，當時的一維代裁後來被取代。[ADR-0092 的逐點 SEM 契約](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)收錄現行邊界。
 
@@ -35,7 +35,7 @@ Designer 不以寫回的矩陣條件數門檻遮數值。高條件數未必算�
 
 ## 當時未涵蓋
 
-Readout gain／QND 診斷只有部分估計量有足夠共變異，當時未單獨替那些量加棒。T1 cov 的成對讀出積、R–π 的跨 lag 乘積和部分 readout gain 二階矩缺抽樣共變異所需資料；Fast-flux 相位與 detuning 只有格內平均 IQ。先讓各 guide 說明，若要補棒再決定取數資料。
+Readout gain／QND 的同一張診斷圖上，只有部分估計量有足夠的抽樣共變異，當時未單獨替那些量加棒。T1 cov 的成對讀出積、R–π 的跨 lag 乘積和部分 readout gain 二階矩，沒保存可估其抽樣共變異的統計量。Fast-flux 相位及由它導出的 detuning 只存各格的平均 IQ。先讓各 guide 說明，若要補棒再決定取數資料。
 
 ## 依據
 

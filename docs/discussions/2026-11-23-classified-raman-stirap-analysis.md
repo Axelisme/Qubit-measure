@@ -20,7 +20,7 @@ basis:
 
 ## 為什麼接受無校正 Analyze
 
-Run 要有指定 ADC 的 centroid3 才能分類。Analyze 收到的 counts 已分類，原本沿用 Run 的查找方式，缺 classifier 或矩陣奇異會在畫圖前中止。要落實[無矩陣等價](2026-11-23-singular-matrix-as-absent.md)，在 saved cfg 合法完整的前提下，合法缺 classifier、矩陣奇異或原有效點反解溢位都走同一條未校正路徑。後兩者各記一筆 warning，合法缺席不記異常。
+Run 要有指定 ADC 的 centroid3 才能分類。Analyze 收到的 counts 已分類，原本沿用 Run 的查找方式，缺 classifier 或矩陣奇異會在畫圖前中止。要落實[無矩陣等價](2026-11-23-singular-matrix-as-absent.md)，在 saved cfg 合法完整的前提下，合法缺 classifier、矩陣奇異或原有效點反解成非有限值都走同一條未校正路徑。後兩者各記一筆 warning，合法缺席不記異常。
 
 只在 reader 判斷會漏掉反解溢位，逐點遮掉又不等同整次未校正。因此由 reader 判定奇異、數值 owner 查實際解。不從 counts 猜 Raman mode、不重分類、不用偽逆。錯型、錯 ADC、無效 cfg 或原資料不合法仍拒絕；Run 的分類要求不變。成功且有限的校正仍照原先的[不截斷估計與可估 SEM](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)。
 

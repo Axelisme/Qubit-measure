@@ -15,7 +15,7 @@ basis:
 
 ## 結論
 
-2026-11-22，designer 選擇讓 `live_heatmap` 在建構時收已註冊的 Matplotlib 色盤名，預設仍是 `RdBu_r`。晚設 `viridis` 的五個實驗一次切換，不改色棒、座標、資料更新或其餘設定。使用者翌日覆核。
+2026-11-22，designer 選擇讓 `live_heatmap` 在建構時收已註冊的 Matplotlib 色盤名，預設仍是 `RdBu_r`。原先晚設 `viridis` 的五個實驗改在建構時選色，不改色棒、座標、資料更新或其餘設定。使用者翌日覆核。
 
 ## 為什麼得在建構時選
 
@@ -25,4 +25,4 @@ Matplotlib 3.11.0 的 `NonUniformImage` 裝資料後拒絕改色盤。Helper 建
 
 ## 依據與限制
 
-不增加後設色盤 API，也不承諾接受任意 `Colormap` 物件。[作者指南的建圖接縫](../../zcu_lab/v2/experiment-authoring.md#圖的建立顯示與更新)有用法。當時以 Agg 公開介面驗兩模式、錯名、升降序、缺值、色限及更新同一 artist，另用實驗公開 stage 驗圖。原始圖未入庫。原尺寸通過不能代替 Data／Save pane 驗收。
+不增加後設色盤 API，也不承諾接受任意 `Colormap` 物件。[作者指南的建圖接縫](../../zcu_lab/v2/experiment-authoring.md#圖的建立顯示與更新)有用法。當時以 Agg 公開介面驗兩模式、錯名、升降序、缺值、色限及更新同一 artist，另用實驗公開 stage 驗圖。原始對照圖未入庫。原尺寸圖的查驗不能代替 Data／Save pane 驗收。

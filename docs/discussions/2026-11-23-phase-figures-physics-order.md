@@ -27,7 +27,7 @@ Conditional phase 先準備 spectator 為 g 或 e，將 target 旋到赤道，�
 
 因此前兩格選同一實測頻率：先標各 `n` 的向量，再畫兩種準備各自的相位直線。第三格畫 `θe − θg` 隨頻率的變化，把 180° 放在 0–360° 視窗中央，標 π 交點與依既有規則能否提案。當時 heralded 版保留 gg、ee 以減少熱布居混合；ee 對調 spectator 標籤、反轉 `σ` 後共擬斜率，但各組有自己的 contrast 與截距。前兩格那時用 gg 的觀測和截距，第三格用聯合斜率差。[後來的合併顯示](2026-11-23-heralded-pooled-display.md)接替了前兩格的取法。
 
-Local Z 讓另一顆 qubit 保持名目 g，兩顆輪流當 target。左格用單位圓比較向量隨 `n` 旋轉，右格疊兩條累積相位線，列斜率、fit SE 和斜率取負得到的 correction。操作員不用再從分開的標題找兩個 correction。
+Local Z 讓另一顆 qubit 保持名目 g，兩顆輪流當 target。沿用 Conditional phase 的 Bloch 向量與累積相位畫法，左格用單位圓比較向量隨 `n` 旋轉，右格疊兩條累積相位線，列斜率、fit SE 和斜率取負得到的 correction。操作員不用再從分開的標題找兩個 correction。
 
 X/Y、contrast、reduced χ²、herald 分布、殘差及 heralded 的 gg-only 結果各留在相應的診斷圖，herald 熱圖色階採資料範圍。這沿用 [R10 的物理重點](../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要)和 [R4 的尺度](../../zcu_lab/v2/figure-style.md#r4尺度跟著資料走)。當時以 Ding 博論的物理觀測量呈現為參考，不照搬別的實驗的座標或圖格。
 

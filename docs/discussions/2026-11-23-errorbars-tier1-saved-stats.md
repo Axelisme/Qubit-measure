@@ -19,12 +19,12 @@ basis:
 
 ## 為什麼分批
 
-盤點依資料成本分四層：讀已有統計量、加存 reducer sums、改用 summed 取數、保留 fit covariance。第一層重載後也有同一批數據，先補不必改取數或格式。一次做四層會把這些改動綁在一起。以 Gaussian 或 Wishart 近似補 SNR、Fsep、QND 等協方差指標的棒，也先不做，因為還要決定是否接受分布假設。
+盤點依資料成本分四層：讀已有統計量、加存 reducer sums、改用 summed 取數、保留 fit covariance。第一層的統計量已隨 Result 保存，重載後也可算，不必改取數或格式。一次做四層會把這些改動綁在一起。以 Gaussian 或 Wishart 近似補 SNR、Fsep、QND 等協方差指標的棒，也先不做，因為還要決定是否接受分布假設。
 
-Designer 選了 reset bath length 和 readout power R1 的 Live／Analyze contrast；reset flux gain／length 只改 Analyze 的 ratio、residual 與選定點；chain 只改 Analyze 的 joint residual。Chain 上圖量測點用既有 CycleSums 算同一 pooled SEM，不是各點獨立估計，下圖 ±1 參考帶也是該 pooled SEM。
+Designer 選了 reset bath length 和 readout power R1 的 Live／Analyze contrast；reset flux gain／length 只改 Analyze 的 ratio、residual 與選定點；選定的五個 chain 實驗只改 Analyze 的 joint residual。Chain 上圖量測點用既有 CycleSums 算同一 pooled SEM，不是各點獨立估計，下圖 ±1 參考帶也是該 pooled SEM。
 
 審查指出，跨輪累加的矩沒保留各輪均值。棒包含投影雜訊，輪間均值變動也會併入散布，不能用它分開估計或扣除漂移。Designer 只更正說法，不改算法。
 
 ## 依據與限制
 
-當時的盤點未入庫。這批遵循 [ADR-0092 的同批 shot SEM 規則](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)和[一維反演量的一階傳遞](2026-11-23-inverted-error-bars-and-figure-facts.md)。使用者指出 Live 的棒有助早停；本批只補已列入範圍且有資料的 Live 圖。第二至四層另案，逐點 chain covariance 或拆分輪內、輪間散布也要另訂保存統計量。
+當時的盤點未入庫。這批遵循 [ADR-0092 的同批 shot SEM 規則](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)和[一維反演量的一階傳遞](2026-11-23-inverted-error-bars-and-figure-facts.md)。使用者指出 Live 的棒有助早停；列入本批的 Live 圖也只用已保存的統計量。第二至四層另案，逐點 chain covariance 或拆分輪內、輪間散布也要另訂保存統計量。

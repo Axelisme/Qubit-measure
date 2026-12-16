@@ -23,7 +23,7 @@ basis:
 
 使用者指出，guide 放了太多細節、特例和本該沉澱的知識。以 `91421a8d176b796718a4b37245b2bb61cb6cd383` 的 111 份 guide 盤點，行數中位數 55，最長 239。分層抽 20 份的 1,401 個非空行，量測、序列、物理、讀圖和下一步共 314 行，約 22.4%；Native、Labber 格式和舊檔行為占 24.6%，是最大單項。這是用來找重複，不用來判定哪些設定可刪。
 
-只改規則最省，但舊內容要等各實驗再次修改才會移走。讓 GUI guide pane 和 MCP `recipe_guide` 同時引介知識庫，可方便找排錯和判讀案例，卻要改兩個介面，且不是眼前 guide 太雜的解法。使用者選擇先清理，不改 GUI／MCP 顯示及傳遞；是否加知識庫入口留待實際需求。
+只改規則最省，但操作員還是得在多數舊 guide 裡找需要的資訊，直到各實驗再次修改。讓 GUI guide pane 和 MCP `recipe_guide` 同時引介知識庫，可方便找排錯和判讀案例，卻要改兩個介面，且不是眼前 guide 太雜的解法。使用者選擇先清理，不改 GUI／MCP 顯示及傳遞；清理完再按實際查找需求決定是否加知識庫入口。
 
 ## 當時依什麼去重
 
@@ -35,4 +35,4 @@ basis:
 
 ## 依據
 
-原始分層盤點未入庫。更早的讀者定位見[表單板子限制討論](2026-11-21-form-board-limits.md)，不看實作也要能判讀的理由見[呈現規範討論](2026-11-22-presentation-rules.md)。
+這次與 Gd1–Gd3 同步改了[實驗寫法](../../zcu_lab/v2/experiment-authoring.md)、[實驗風格](../../zcu_lab/v2/experiment-style.md)和 [Measure 接線](../../zcu_lab/v2/measure-authoring.md)的 guide 範圍。原始分層盤點未入庫。更早的讀者定位見[表單板子限制討論](2026-11-21-form-board-limits.md)，不看實作也要能判讀的理由見[呈現規範討論](2026-11-22-presentation-rules.md)。

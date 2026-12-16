@@ -202,7 +202,7 @@
 - 2026-11-23 [已存統計量的第一層誤差棒](2026-11-23-errorbars-tier1-saved-stats.md)：範圍分層。先補已存統計量足以估的 reset、chain joint residual 與 readout power 誤差棒，不改取數或格式。
 - 2026-11-23 [MIST 距離的一階誤差棒](2026-11-23-mist-trace-propagated-sem.md)：圖形呈現。用同批 IQ 六矩傳遞平均位移大小的 shot SEM，Live 和 Analyze 同式；只存平均 IQ 的舊檔不補棒。
 - 2026-11-23 [IQ 六矩共用原始矩捨入界](2026-11-23-shared-iq-rounding.md)：數值判準。矩陣與線性投影共用六矩的捨入界，但不保證同時可估；不可估時留有限中心，只略相依的棒。
-- 2026-11-23 [讀出矩陣奇異就當作沒有矩陣](2026-11-23-singular-matrix-as-absent.md)：Analyze 失敗語意。保存矩陣奇異或反解溢位時視同沒有矩陣，保留實驗原有的未校正 fit、摘要和寫回。
+- 2026-11-23 [讀出矩陣奇異就當作沒有矩陣](2026-11-23-singular-matrix-as-absent.md)：Analyze 失敗語意。保存矩陣奇異或把原有效點解成非有限值時，沿用無矩陣的分析與寫回路徑。
 - 2026-11-23 [無校正的 Raman／STIRAP 分類圖與摘要](2026-11-23-classified-raman-stirap-analysis.md)：Analyze 失敗語意。用合法保存來源的分類比例出圖，不把未用矩陣當診斷；STIRAP 無校正時另報分類 f 峰。
 - 2026-11-23 [一維讀出校正無解時保留分類比例](2026-11-23-singular-readout-analysis.md)：Analyze 失敗語意。只出分類圖的夜間代裁，已由[視同無矩陣](2026-11-23-singular-matrix-as-absent.md)取代。
 - 2026-11-23 [圖磚沿用存檔幾何](2026-11-23-figure-fixed-geometry.md)：圖形呈現。沿用 12×9 in 存檔排版，GUI 整圖等比嵌入；R7 在 PNG 驗版面，Data 保留 `View figure`。
