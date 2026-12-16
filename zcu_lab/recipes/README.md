@@ -6,7 +6,7 @@ Recipe 選來源、設定 GUI tab，並決定 Run、Analyze 和寫回問答的�
 
 ## 宣告與註冊
 
-以 [`@recipe(name, description)`](../../lib/zcu_tools/mcp/measure/recipe_api.py) 裝飾 `async def (session: RecipeSession, inputs: Inputs) -> Report`。Lab 的 `Inputs` 繼承 `RecipeInputs`，逐欄寫單位、預設和 null 的意思。這是本目錄的慣例；[框架接受 Pydantic model](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)，用它產生及驗證 MCP 輸入，不畫 GUI Form。
+以 [`@recipe(name, description)`](../../lib/zcu_tools/mcp/measure/recipe_api.py) 裝飾 `async def run_recipe(session: RecipeSession, inputs: Inputs) -> Report`。Lab 的 `Inputs` 繼承 `RecipeInputs`，逐欄寫單位、預設和 null 的意思。這是本目錄的慣例；[框架接受 Pydantic model](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)，用它產生及驗證 MCP 輸入，不畫 GUI Form。
 
 要選目標、重用 tab 或最後改欄位時，由 Inputs 明加 `target`、`reuse_tab_id`、`overrides`，型別從 `recipe_api` 匯入。單目標用 `SingleTarget`，多角色可用 [`TwoQubitTarget`](two_qubit_helpers.py) 或宣告自己的 model。可省略的實驗輸入用 `T | None | Keep = KEEP`，省略保留 Form 值、null 交 owner 驗證。KEEP 是 Python 省略標記，不是 JSON 輸入。
 

@@ -36,7 +36,7 @@ Log 不證明檔案尚未變更或裝置已就緒。來源未知不等於實機�
 
 ### 關閉補等與 telemetry
 
-Profiling 可用 `ftf(..., time_scale=0)` 關掉 round 補等，不改 YAML 或取數數值。下列範例從 repo root 只建立環境，不取數；正式調參請改用自己的工作副本。按 [FTF telemetry 契約](../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)，也可停用事件計時與寫檔。
+Profiling 可用 `ftf(..., time_scale=0)` 關掉 round 補等，不改工作 YAML。開了漂移時，關閉補等不會凍結模擬時鐘；見 [FTF 漂移契約](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)。下列範例從 repo root 只建立環境，不取數；正式調參請改用自己的工作副本。按 [FTF telemetry 契約](../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)，也可停用事件計時與寫檔。
 
 ```python
 from pathlib import Path
