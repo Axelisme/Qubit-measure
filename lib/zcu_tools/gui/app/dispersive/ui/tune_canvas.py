@@ -63,6 +63,16 @@ class TuneCanvasWidget(QWidget):
     def redraw(self) -> None:
         self.canvas.draw_idle()
 
+    def clear(self) -> None:
+        """Clear the figure and retire its sample lines and drag callbacks."""
+        self._artists = None
+        self._on_drag = None
+        self._on_drop = None
+        self._dragging = None
+        self._dragged = False
+        self.figure.clear()
+        self.redraw()
+
     def bind_drag(
         self,
         artists: TuneArtists,

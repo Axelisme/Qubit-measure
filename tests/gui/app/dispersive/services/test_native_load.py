@@ -22,7 +22,6 @@ def native_state():
             flux=PredictorFlux(
                 1.25, {"bias": 0.002, "coil": -0.01}, {"bias": "A", "coil": "A"}
             ),
-            bare_rf_seed=5.3,
         )
     )
     return state
@@ -72,13 +71,15 @@ def test_invalid_other_device_is_named_before_publication(
     assert native_state.onetone is None
 
 
-def test_snapshot_absent_devices_contribute_zero(tmp_path, native_state):
-    path = native_spectrum_file(tmp_path / "empty.h5", {})
+@pytest.mark.parametrize("snapshot", [None, {}, {"rf": {"value": 1e9}}])
+def test_snapshot_absent_devices_contribute_zero(tmp_path, native_state, snapshot):
+    path = native_spectrum_file(tmp_path / "missing.h5", snapshot)
     LoadService(native_state).load_onetone(
         str(path), "bias", selection=NativeSpectrumSelection("signal", "bias")
     )
     assert native_state.onetone is not None
     np.testing.assert_allclose(native_state.onetone.raw["fluxs"], [1.75, 2.25])
+    assert native_state.onetone.zero_devices == ("coil",)
 
 
 @pytest.mark.parametrize("snapshot", [None, {}])
@@ -91,19 +92,15 @@ def test_unknown_source_device_is_named(tmp_path, native_state, snapshot):
     assert native_state.onetone is None
 
 
-@pytest.mark.parametrize("metadata", [None, {"run_id": "invalid"}])
-def test_metadata_absence_is_distinct_from_invalid_metadata(
-    tmp_path, native_state, metadata
-):
+def test_invalid_metadata_is_not_treated_as_missing_snapshot(tmp_path, native_state):
     path = native_spectrum_file(tmp_path / "metadata.h5", None)
     source = load(path)
     save(
         path,
-        replace(source, docs={} if metadata is None else {"metadata": metadata}),
+        replace(source, docs={"metadata": {"run_id": "invalid"}}),
         replace=True,
     )
-    message = "snapshot.*bias.*coil" if metadata is None else "/docs/metadata"
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError, match="/docs/metadata"):
         LoadService(native_state).load_onetone(
             str(path), "bias", selection=NativeSpectrumSelection("signal", "bias")
         )
@@ -115,7 +112,7 @@ def test_historical_native_single_device_keeps_selected_device(tmp_path):
     state = DispersiveState()
     state.set_fit_inputs(
         FluxoniumInputs(
-            (4.0, 1.0, 0.5), PredictorFlux(1.25, {"bias": -0.002}, {"bias": "A"}), 5.3
+            (4.0, 1.0, 0.5), PredictorFlux(1.25, {"bias": -0.002}, {"bias": "A"})
         )
     )
     LoadService(state).load_onetone(
@@ -126,12 +123,43 @@ def test_historical_native_single_device_keeps_selected_device(tmp_path):
     np.testing.assert_allclose(state.onetone.raw["fluxs"], [0.75, 0.25])
 
 
+def test_unrecorded_native_axis_and_snapshot_units_match_documented_units(
+    tmp_path, native_state
+):
+    path = native_spectrum_file(
+        tmp_path / "missing-units.h5",
+        {"coil": {"value": 0.002, "value_unit": "native"}},
+    )
+    source = load(path)
+    variable = source.vars["signal"]
+    axis, frequency = variable.axes
+    save(
+        path,
+        replace(
+            source,
+            vars={
+                "signal": replace(
+                    variable, axes=(axis._replace(unit="a.u."), frequency)
+                )
+            },
+        ),
+        replace=True,
+    )
+
+    LoadService(native_state).load_onetone(
+        str(path), "bias", selection=NativeSpectrumSelection("signal", "bias")
+    )
+
+    assert native_state.onetone is not None
+    np.testing.assert_allclose(native_state.onetone.raw["fluxs"], [1.55, 2.05])
+
+
 def test_native_axis_unit_is_checked_for_the_unique_unrecorded_device(tmp_path):
     path = native_spectrum_file(tmp_path / "wrong-unit.h5", None)
     state = DispersiveState()
     state.set_fit_inputs(
         FluxoniumInputs(
-            (4.0, 1.0, 0.5), PredictorFlux(0.0, {"bias": 2.0}, {"bias": "V"}), 5.3
+            (4.0, 1.0, 0.5), PredictorFlux(0.0, {"bias": 2.0}, {"bias": "V"})
         )
     )
     with pytest.raises(ValueError, match="bias.*unit.*A.*V"):

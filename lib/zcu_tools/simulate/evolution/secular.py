@@ -483,10 +483,11 @@ class ModelSource:
     build: pure callable supplied by the model package; returns a SecularModel
         for each requested level. It owns physics/device-limit validation.
     expansion: optional exact fixed-coordinate flux Hamiltonian expansion.
-    slow_envelope_segments_per_period: strict positive integer base subdivisions
+    slow_envelope_segments_per_period: strict positive integer subdivisions
         per carrier period for midpoint plateau propagation, default 20. The
-        kernel uses a finer grid within each base subdivision. This policy is
-        immutable; invalid values raise ValueError at construction.
+        kernel may take shorter steps to resolve drive curvature or grouped
+        bath transfer. This setting is immutable; invalid values raise
+        ValueError at construction.
     history: optional caller-owned RoutingHistory borrowed without clearing on
         close. None creates a source-owned history, cleared by close. Acquires
         sharing a history must serialize, even across sources and Engines.
@@ -537,7 +538,7 @@ class ModelSource:
 
     @property
     def slow_envelope_segments_per_period(self) -> int:
-        """Read-only base subdivisions per carrier period, default 20."""
+        """Read-only carrier grid subdivisions per period, default 20."""
         return self._slow_envelope_segments_per_period
 
     def model(self, level: FluxLevel) -> SecularModel:

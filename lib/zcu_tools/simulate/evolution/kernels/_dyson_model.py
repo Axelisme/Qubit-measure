@@ -5,8 +5,6 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.sparse import csr_matrix
-from scipy.sparse.csgraph import connected_components
 
 from ..kernel import SegmentTable
 from ..secular import ModelSource, SecularModel
@@ -37,24 +35,6 @@ def constant_mask(table: SegmentTable, rows: NDArray[np.int64]) -> NDArray[np.bo
     active = np.flatnonzero(result)
     result[active] &= constant[table.tone_envelope[rows[active], 0]]
     return result
-
-
-def coherence_blocks(
-    bath: SecularBathODE,
-) -> Iterator[tuple[NDArray[np.int64], NDArray[np.complex128]]]:
-    """Yield row-major indices and recycling matrices for coupled coherences only."""
-    if not bath.transfer_coefficient.size:
-        return
-    size = bath.coherence_decay.size
-    transfer = csr_matrix(
-        (bath.transfer_coefficient, (bath.transfer_target, bath.transfer_source)),
-        shape=(size, size),
-    )
-    _, labels = connected_components(transfer, directed=False)
-    for label in np.unique(labels[bath.transfer_target]):
-        indices = np.flatnonzero(labels == label)
-        indices.setflags(write=False)
-        yield indices, transfer[indices, :][:, indices].toarray()
 
 
 @dataclass(frozen=True)
@@ -154,7 +134,7 @@ def factor_free_modes(model: SecularModel) -> FreeModes:
     values, rotation, inverse = _eigenbasis(
         bath.population_generator.astype(np.complex128), "population"
     )
-    coherence = tuple(coherence_blocks(bath))
+    coherence = tuple(bath.coupled_blocks())
     modes = FreeModes(
         diagonal.copy(),
         np.eye(size**2, dtype=np.complex128),

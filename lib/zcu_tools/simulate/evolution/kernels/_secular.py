@@ -6,7 +6,7 @@ Population transfer, pair decay and common-bath coherence transfer use the
 model's energy basis. Callers supply time steps, Hamiltonian phases and frames.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from threading import Lock
 from typing import NamedTuple
@@ -496,21 +496,27 @@ def _secular_bath_map(model: SecularModel) -> SecularBathMap:
     return SecularBathMap(population, decay, layout)
 
 
-def _transfer_layout(transfer: csr_matrix, size: int) -> _TransferLayout:
+def _transfer_components(transfer: csr_matrix) -> Iterator[NDArray[np.int64]]:
     targets, sources = transfer.nonzero()
     active = np.union1d(targets, sources).astype(np.int64, copy=False)
     local = transfer[active, :][:, active]
     count, labels = connected_components(local.astype(bool), directed=False)
+    for block in range(count):
+        indices = active[labels == block]
+        indices.setflags(write=False)
+        yield indices
+
+
+def _transfer_layout(transfer: csr_matrix, size: int) -> _TransferLayout:
     grouped: dict[int, list[_BlockBatch]] = {}
     indices, outgoing = [], []
     offset = 0
-    for block in range(count):
-        members = np.flatnonzero(labels == block)
-        matrix = local[members, :][:, members].toarray()
+    for members in _transfer_components(transfer):
+        matrix = transfer[members, :][:, members].toarray()
         width = len(members)
         positions = np.arange(offset, offset + width, dtype=np.int64)
         grouped.setdefault(width, []).append((positions, matrix))
-        indices.append(active[members])
+        indices.append(members)
         outgoing.append(np.abs(matrix).sum(axis=0))
         offset += width
 
@@ -571,6 +577,34 @@ class SecularBathODE:
     transfer_target: NDArray[np.int64]
     transfer_source: NDArray[np.int64]
     transfer_coefficient: NDArray[np.complex128]
+
+    def coupled_indices(self) -> Iterator[NDArray[np.int64]]:
+        """Yield read-only row-major indices per weak transfer component.
+
+        Skip isolated entries and do not form dense matrices.
+        """
+        if self.transfer_coefficient.size:
+            yield from _transfer_components(self._transfer_matrix())
+
+    def coupled_blocks(
+        self,
+    ) -> Iterator[tuple[NDArray[np.int64], NDArray[np.complex128]]]:
+        """Yield the same components with writable dense recycling matrices.
+
+        Each matrix is ordered by its row-major indices. It excludes diagonal
+        decay and Hamiltonian phases.
+        """
+        if self.transfer_coefficient.size:
+            transfer = self._transfer_matrix()
+            for indices in _transfer_components(transfer):
+                yield indices, transfer[indices, :][:, indices].toarray()
+
+    def _transfer_matrix(self) -> csr_matrix:
+        size = self.coherence_decay.size
+        return csr_matrix(
+            (self.transfer_coefficient, (self.transfer_target, self.transfer_source)),
+            shape=(size, size),
+        )
 
 
 def secular_bath_ode(model: SecularModel, *, include_transfer: bool) -> SecularBathODE:

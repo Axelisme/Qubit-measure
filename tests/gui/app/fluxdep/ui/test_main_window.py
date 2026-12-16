@@ -39,7 +39,6 @@ from tests.gui.app.fluxdep._window import (
     editor,
     fit_panel,
     pages,
-    project_label,
     show_page,
     stage_button,
 )
@@ -348,7 +347,6 @@ def test_interactive_delivery_skips_window_closed_during_emit(qapp, ctrl, caplog
 
 def test_shell_exposes_top_bar_commands_and_two_pages(window):
     for name in (
-        "fluxdep.project",
         "fluxdep.spectrum.add",
         "fluxdep.session.open",
         "fluxdep.session.save",
@@ -358,12 +356,6 @@ def test_shell_exposes_top_bar_commands_and_two_pages(window):
     tabs = pages(window)
     assert [tabs.tabText(i) for i in range(tabs.count())] == ["Spectra", "Fit"]
     assert current_page(window) == "spectra"
-
-
-def test_project_label_names_the_project_after_setup(window, ctrl, fluxonium_entry):
-    assert "Q5_2D" not in project_label(window).text()
-    ctrl.setup_project(str(fluxonium_entry.result_path.parent.parent), "synthetic")
-    assert project_label(window).text() == "Entry: synthetic / Q2"
 
 
 _LONG_NAME = "measurement_start_" + "long_directory_" * 8 + "flux_1534.hdf5"
@@ -660,6 +652,9 @@ def test_j3_failure_reopens_fit_with_the_last_published_result(
         driver.select_tab("Fit")
         driver.click(object_name="fluxdep.fit.stage.search")
         assert driver.observe(object_name=search).enabled
+        driver.enter_text(
+            value="predictor.json", object_name="fluxdep.fit.predictor_path"
+        )
         assert driver.observe(object_name=export).enabled
         driver.screenshot(evidence / "01-fresh-fit.png")
         driver.select_tab("Spectra")

@@ -1,11 +1,12 @@
 """Synthetic registered components for dispersive entry integration tests."""
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
+from zcu_tools.format_version import YamlMap
 from zcu_tools.resources.entry import ComponentSchema
 
 
 class Fluxonium(ComponentSchema):
-    """Fluxonium with only energies declared; fit outputs stay in artifacts."""
+    """Fluxonium with no extension mapping."""
 
     model_config = ConfigDict(extra="forbid")
     EJ: float | None = None
@@ -14,13 +15,7 @@ class Fluxonium(ComponentSchema):
 
 
 class CoupledFluxonium(Fluxonium):
-    """A kind that explicitly accepts coupling, but not bare_rf."""
+    """Fluxonium with ext and a separate, declared coupling field."""
 
-    g: float | None = None
-
-
-class Resonator(ComponentSchema):
-    """Readout frequency in MHz, as declared by the component contract."""
-
-    model_config = ConfigDict(extra="forbid")
-    freq: float | None = None
+    ext: YamlMap = Field(default_factory=dict)
+    g: float | None = Field(default=None, gt=0)

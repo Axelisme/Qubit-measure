@@ -12,7 +12,6 @@ from unittest.mock import patch
 
 from qtpy.QtCore import QTimer
 from qtpy.QtWidgets import QApplication
-from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.state import SpecType
@@ -86,7 +85,7 @@ def main(mode: str, log_path: Path) -> int:
             print("behavior.close reached", flush=True)
             logger.info("Fluxdep behavior closed")
 
-    behavior = CloseLoggedBehavior(synthetic_lab(), AnalysisSelection(log_path.parent))
+    behavior = CloseLoggedBehavior(synthetic_lab(), log_path.parent)
     # The CLI has no timeout override. Replace only view construction to supply
     # a zero deadline and inject a blocked worker through the actual app runner.
     with patch.object(main_window, "MainWindow", mount_window):

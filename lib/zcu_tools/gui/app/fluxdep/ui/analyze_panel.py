@@ -25,6 +25,7 @@ Public Qt seams (objectName): the stage buttons ``fluxdep.fit.stage.filter`` /
 ``search`` / ``show``, ``fluxdep.fit.search_db``, ``fluxdep.fit.bounds_preset``,
 ``fluxdep.fit.r_f`` / ``fluxdep.fit.sample_f`` with their ``.required`` marks,
 ``fluxdep.fit.search`` / ``cancel`` / ``export_params``, ``fluxdep.fit.status``,
+``fluxdep.fit.predictor_path`` / ``predictor_browse`` / ``export_message``,
 ``fluxdep.fit.freshness``; ``fluxdep.show.apply`` / ``auto_limits``,
 ``fluxdep.show.status``, the Show canvas ``fluxdep.show.canvas`` and its
 navigation ``fluxdep.show.toolbar``.
@@ -47,10 +48,12 @@ from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QCheckBox,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QLabel,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
@@ -90,6 +93,7 @@ from zcu_tools.plotting.figures import NamedFigures
 from zcu_tools.plotting.fluxdep import make_search_diagnostic_figure
 from zcu_tools.plotting.plots import Plots
 
+from ._predictor_export import PredictorExportBox
 from ._search_form import SearchSettingsForm, bound_row, bound_spinbox
 from .error_messages import friendly_fit_message
 from .transitions_form import TransitionsForm
@@ -201,11 +205,14 @@ class AnalyzePanelWidget(QWidget):
         parent: QWidget | None = None,
         *,
         preview_runner: BackgroundRunner | None = None,
+        export_box: PredictorExportBox | None = None,
     ) -> None:
         """Mount Fit stages on the Qt owner, borrowing preview_runner for Filter.
 
         With no runner, Filter owns its standalone preview worker. Search always
-        uses the supplied controller's app-owned search runtime.
+        uses the controller's app-owned search runtime. If supplied, export_box
+        is borrowed from its widget parent and returned there on dispose; it
+        keeps export selections across work files. Otherwise this panel owns it.
         """
         super().__init__(parent)
         self._ctrl = ctrl
@@ -218,7 +225,14 @@ class AnalyzePanelWidget(QWidget):
         # Display choices taken by Apply; the controls may hold pending edits.
         self._applied_display = FitDisplay()
 
+        self._export_box_home = (
+            export_box.parentWidget() if export_box is not None else None
+        )
+        self._predictor_export = (
+            export_box if export_box is not None else PredictorExportBox(ctrl)
+        )
         self._build_ui(preview_runner)
+        self._predictor_export.show()
         self._plot_host = QtPlotHost(self._diag_container, QtOwnerScheduler())
         self._diagnostics = Plots(self._plot_host)
         self._load_from_state()
@@ -361,10 +375,25 @@ class AnalyzePanelWidget(QWidget):
         self._diag_stack.addWidget(self._diag_placeholder)
         self._diag_container = FigureContainer(self._diag_stack, self._diag_placeholder)
 
+        # Keep the transition fields reachable when the export receipt takes up
+        # the remaining height on a short display. Export stays outside the scroll.
+        search_scroll = QScrollArea()
+        search_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        search_scroll.setWidgetResizable(True)
+        search_scroll.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
+        search_scroll.setWidget(_control_column(self._search_form))
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(
             _control_column(
-                self._search_form, self._cancel_btn, self._status, self._freshness
+                search_scroll,
+                self._search_btn,
+                self._progress,
+                self._cancel_btn,
+                self._status,
+                self._freshness,
+                self._predictor_export,
             )
         )
         splitter.addWidget(self._diag_stack)
@@ -376,21 +405,13 @@ class AnalyzePanelWidget(QWidget):
         return holder
 
     def _add_search_actions(self) -> None:
-        """Add Search, the progress bar and Export params…."""
+        """Create Search and progress controls that stay outside the scroll."""
         self._search_btn = QPushButton("Search")
         self._search_btn.setObjectName("fluxdep.fit.search")
         self._search_btn.clicked.connect(self._on_search)
-        self._search_form.add_control(self._search_btn)
 
         self._progress = QProgressBar()
         self._progress.setVisible(False)
-        self._search_form.add_control(self._progress)
-
-        self._export_btn = QPushButton("Export params…")
-        self._export_btn.setObjectName("fluxdep.fit.export_params")
-        self._export_btn.clicked.connect(self._on_export)
-        self._export_btn.setEnabled(False)
-        self._search_form.add_control(self._export_btn)
 
     # --- Show tab --------------------------------------------------------
 
@@ -624,11 +645,7 @@ class AnalyzePanelWidget(QWidget):
         )
         stale_reasons = self._stale_reasons()
         self._freshness.setText(format_stale_reasons(stale_reasons))
-        self._export_btn.setEnabled(
-            self._ctrl.state.fit.has_result
-            and not pending
-            and not self._ctrl.interactive.computing()
-        )
+        self._predictor_export.refresh()
         if pending:
             self._status.setText("Searching…")
             self._refresh_progress()
@@ -693,35 +710,17 @@ class AnalyzePanelWidget(QWidget):
         """Release subscriptions and presentation; do not wait for borrowed work."""
         self._form_scope.close()
         self._search_form.dispose()
+        if self._export_box_home is None:
+            self._predictor_export.dispose()
+        else:
+            self._predictor_export.hide()
+            self._predictor_export.setParent(self._export_box_home)
         self._bus_subs.unsubscribe_all()
         self._filter.dispose()
         if self._progress_dispose is not None:
             self._progress_dispose()
             self._progress_dispose = None
         self.release_figures()
-
-    def _on_export(self) -> None:
-        try:
-            receipt = self._ctrl.export_params_receipt()
-        # tolerated: Isolate arbitrary export failures and show failed Qt status.
-        except Exception as exc:  # noqa: BLE001
-            self._status.setText("Export failed.")
-            self._status.setToolTip("")
-            self._show_message("Export failed", friendly_fit_message("Export", exc))
-            return
-        outcome = receipt.flux_writeback
-        calibration = (
-            f"Flux calibration skipped: {outcome.reason}"
-            if outcome.status == "skipped"
-            else f"Flux calibration written: {outcome.device}."
-        )
-        predictor = (
-            f"Predictor skipped: {receipt.predictor_writeback.reason}"
-            if receipt.predictor_writeback.status == "skipped"
-            else f"Predictor written → {receipt.savepath}"
-        )
-        self._status.setText(f"{predictor}\n{calibration}")
-        self._status.setToolTip(receipt.savepath or "")
 
     def _show_message(self, title: str, message: str) -> None:
         from qtpy.QtWidgets import QMessageBox

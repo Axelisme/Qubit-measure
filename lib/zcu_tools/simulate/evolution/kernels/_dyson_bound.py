@@ -6,7 +6,7 @@ from numpy.typing import NDArray
 from ..kernel import KernelContext, SegmentTable
 from ..secular import SecularModel
 from ..state import transform_density
-from ._dyson_model import coherence_blocks, parameters
+from ._dyson_model import parameters
 from ._secular import SecularBathODE
 
 
@@ -27,7 +27,7 @@ def _transfer_bound(
     # per unit of coherence 1-norm (the population difference has trace zero).
     sideband_strength = 2 * np.pi * (abs(plus) + abs(plus.T))
     block_drive = np.zeros(size**2)
-    for indices, _ in coherence_blocks(bath):
+    for indices in bath.coupled_indices():
         block_drive[indices] = sideband_strength.ravel()[indices].max()
     source_weights = np.bincount(
         bath.transfer_source,

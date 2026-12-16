@@ -8,8 +8,8 @@ from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.dispersive.state import (
     FIT_VERSION_KEY,
     ONETONE_VERSION_KEY,
+    PREDICTOR_VERSION_KEY,
     PREPROCESS_VERSION_KEY,
-    PROJECT_VERSION_KEY,
     DispersiveState,
     FluxoniumInputs,
     OnetoneEntry,
@@ -41,11 +41,10 @@ def _make_preprocess(signature: tuple[object, ...] = ("a",)) -> PreprocessResult
     )
 
 
-def _inputs(bare_rf: float = 5.3) -> FluxoniumInputs:
+def _inputs() -> FluxoniumInputs:
     return FluxoniumInputs(
         params=(4.0, 1.0, 0.5),
         flux=PredictorFlux(0.0, {"bias": 1.0}, {"bias": "native"}),
-        bare_rf_seed=bare_rf,
     )
 
 
@@ -61,27 +60,12 @@ def test_version_table_is_shared_mechanism():
 # --- setter version discipline -----------------------------------------
 
 
-def test_set_project_bumps_project_version(analysis_target):
+def test_set_fit_inputs_bumps_predictor_version():
     st = DispersiveState()
-    before = st.version.get(PROJECT_VERSION_KEY)
-    st.set_project(analysis_target)
-    assert st.version.get(PROJECT_VERSION_KEY) > before
-
-
-def test_set_fit_inputs_seeds_bare_rf_and_bumps_project():
-    st = DispersiveState()
-    before = st.version.get(PROJECT_VERSION_KEY)
-    st.set_fit_inputs(_inputs(bare_rf=5.3))
+    before = st.version.get(PREDICTOR_VERSION_KEY)
+    st.set_fit_inputs(_inputs())
     assert st.fit_inputs is not None
-    assert st.disp_fit.bare_rf == 5.3  # seeded since it had no value
-    assert st.version.get(PROJECT_VERSION_KEY) > before
-
-
-def test_set_fit_inputs_does_not_clobber_existing_bare_rf():
-    st = DispersiveState()
-    st.set_disp_result(g=0.06, bare_rf=5.9, res_dim=4)
-    st.set_fit_inputs(_inputs(bare_rf=5.3))
-    assert st.disp_fit.bare_rf == 5.9  # kept the prior value
+    assert st.version.get(PREDICTOR_VERSION_KEY) > before
 
 
 def test_set_onetone_drops_preprocess_and_fit():

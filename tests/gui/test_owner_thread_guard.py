@@ -4,7 +4,6 @@ import threading
 from collections.abc import Callable
 from unittest.mock import MagicMock
 
-from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
 from zcu_tools.gui.app.dispersive.state import DispersiveState
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.gui.app.measure.state import State
@@ -40,21 +39,19 @@ def test_measure_state_rejects_foreign_thread_mutation() -> None:
 
 def test_fluxdep_state_rejects_foreign_thread_mutation() -> None:
     state = FluxDepState()
-    original = state.project
+    original = state.fit
 
-    error = _foreign_error(lambda: state.set_project(MagicMock(spec=AnalysisTarget)))
+    error = _foreign_error(lambda: state.set_fit_result((4.0, 1.0, 0.5)))
 
     assert isinstance(error, RuntimeError)
-    assert state.project is original
-    assert state.version.get("project") == 0
+    assert state.fit is original
 
 
 def test_dispersive_state_rejects_foreign_thread_mutation() -> None:
     state = DispersiveState()
-    original = state.project
+    original = state.disp_fit
 
-    error = _foreign_error(lambda: state.set_project(MagicMock(spec=AnalysisTarget)))
+    error = _foreign_error(lambda: state.set_disp_result(0.068, 5.35, res_dim=4))
 
     assert isinstance(error, RuntimeError)
-    assert state.project is original
-    assert state.version.get("project") == 0
+    assert state.disp_fit is original

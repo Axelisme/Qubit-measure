@@ -107,6 +107,43 @@ def test_slow_tone_evolves_spectator_coherence(
     np.testing.assert_allclose(result.densities, expected, rtol=0, atol=tolerance)
 
 
+def test_near_dc_slow_tone_resolves_bath_transfer_with_bohr_mismatch() -> None:
+    duration = 100.0
+    # One common spectator jump transfers rho[0,2] to rho[1,3]. The two
+    # Bohr frequencies differ by 10 MHz, a full relative turn during the shot.
+    rate = 0.02
+    rates = np.zeros((4, 4))
+    rates[1, 0] = rates[3, 2] = rate
+    drive = np.asarray(
+        0.0001 * np.kron([[0, 1], [1, 0]], np.eye(2)), dtype=np.complex128
+    )
+    model = SecularModel(
+        (0,),
+        "near-dc-common-bath",
+        np.array([0.0, 0.03, 0.08, 0.12]),
+        np.eye(4, dtype=complex),
+        (SecularDrive("drive", drive, np.zeros_like(drive)),),
+        rates,
+        np.zeros_like(rates),
+        coherence_groups=(
+            ((1, 0, complex(np.sqrt(rate))), (3, 2, complex(np.sqrt(rate)))),
+        ),
+    )
+    single = timeline(1, duration)
+    pulse = drive_track(single, EnvelopeSpec("constant"), frequency=0.00001, gain=1.0)
+    single = replace(single, tracks=(pulse,))
+    initial = np.asarray(np.kron(np.full((2, 2), 0.5), np.diag([1, 0])), dtype=complex)
+    with (
+        closing(ModelSource(initial, lambda _: model)) as source,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        result = routing.evolve(engine, source, (single,), families=("slow_envelope",))
+        expected = converged_reference(source, single).density
+    assert result.paths.segments_by_kernel == {"slow_envelope": 1}
+    assert abs(expected[0, 1, 3]) > 0.1
+    np.testing.assert_allclose(result.densities, expected, rtol=0, atol=2e-3)
+
+
 @pytest.mark.parametrize("frequency", [-0.03, 0.03])
 def test_slow_envelope_excludes_the_signed_plateau_boundary(frequency: float) -> None:
     single = timeline(1, 3.0)
