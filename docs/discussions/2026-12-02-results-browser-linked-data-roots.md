@@ -19,10 +19,10 @@ basis:
 
 ## 為什麼允許根連結，卻不接受改指
 
-同步工具在 Windows 用 NTFS junction，在 Linux 和 macOS 用目錄 symlink。舊掃描把 checkout 的 Database 根連結視為逸出，所以看不到已保存的 run。只做 Windows 特例會讓等效的目錄連結有不同契約；遞迴接受根以下的連結又會擴大原可讀範圍。當時 ledger 即使提供歷史身分，也不增加讀檔權限。
+同步工具在 Windows 用 NTFS junction，在 Linux 和 macOS 用目錄 symlink。舊掃描把 checkout 的 Database 根連結視為逸出，所以看不到已保存的 run。只做 Windows 特例會讓等效的目錄連結有不同契約；遞迴接受根以下的連結又會擴大原可讀範圍。當時 ledger 即使提供歷史身分，也不增加讀檔權限。只有 `result` 出問題時，Database runs 仍可列出。
 
 採掃描入口一次解析設定根，把實體目錄交背景批次及索引，縮圖和 Open 用索引確認的成員。不同來源可以有同名 entry、run 目錄或檔名，不能據此當作同一份結果。若開檔時只用索引的原實體路徑，雖然不會讀到 B，使用者選 B 後仍能在舊畫面操作 A；重綁或重掃則會讓已呈現清單換來源。因此比對後拒絕。這不改 [GUI 重開與 RPC 各自掃描的邊界](2026-11-18-results-browser-open-speed.md)，Open 仍交既有 Load admission。
 
 ## 驗證與邊界
 
-固定的是實體目錄，不凍結檔案；檢查與開檔間仍可能變更。不改 Save、直接 Load、格式或同步工具。Linux 的 ComponentDriver 情境驗目錄 symlink；NTFS junction 原生執行另驗。[公開索引案例](../../tests/gui/app/measure/services/test_results_index.py)與[視窗情境](../../tests/gui/app/measure/ui/test_results_browser_actions.py)驗改指拒絕、Open 移交及縮圖重用檢查。討論未入庫。
+固定的是實體目錄，不凍結檔案；檢查與開檔間仍可能變更。不改 Save、直接 Load、格式或同步工具。Linux 的 ComponentDriver 情境驗目錄 symlink；NTFS junction 仍在支援範圍，當時沒有 Windows 環境，使用者選擇先提交、日後自行實測。[公開索引案例](../../tests/gui/app/measure/services/test_results_index.py)與[視窗情境](../../tests/gui/app/measure/ui/test_results_browser_actions.py)驗改指拒絕、Open 移交及縮圖重用檢查。討論未入庫。

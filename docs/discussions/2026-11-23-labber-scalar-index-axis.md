@@ -13,7 +13,7 @@ basis:
 
 ## 結論
 
-當時替 Labber 的無軸 scalar 加一個無單位索引軸，唯一座標是 0，每個加軸的變數記一筆警告。Native 仍存無軸 scalar。使用者 2026-11-23 [撤回索引軸，改選 CZ 要匯出的變數](2026-11-23-cz-optimize-labber-selection.md)，writer 恢復拒絕無軸變數。
+Designer 當時未經使用者覆核，先替 Labber 的無軸 scalar 加一個無單位索引軸，唯一座標是 0，每個加軸的變數記一筆警告。Native 仍存無軸 scalar。使用者 2026-11-23 [撤回索引軸，改選 CZ 要匯出的變數](2026-11-23-cz-optimize-labber-selection.md)，writer 恢復拒絕無軸變數。
 
 ## 為什麼曾經加一點軸
 

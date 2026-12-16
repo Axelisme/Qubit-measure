@@ -20,7 +20,7 @@ basis:
 
 原先兩支 library pulse、兩個 slot 和一筆 `ext.cz_phase` 分開。表單只有在取 correction 時才核對元件名；只接受一支 pulse 或只寫角度，下次實驗可能混用兩次校準。把資料放在 coupler 的 `ext.cz` 不用新增分區，卻不能用既有 slot、Library 編輯或 module 寫回。使用者雖不確定以後要不要保留 library 分區，這次仍選暫加 gates，並接受格式升版。
 
-初案允許子 pulse 引用其他 pulse key，方便共用；但 Run cfg 只留解析後值，不留 key，之後改引用對象也會改 gate 所播的 pulse。要保存 key 得擴 Run 記錄。使用者改選子 pulse 一律 inline，波形本身仍可引用 waveform key 或 arb 資產。表單[依原先引用慣例](2026-11-23-form-ref-not-copy.md)只引用一個 gate，試調才 Convert to inline。單一 gate 共用一個載波，取消[掃頻原先保留兩個來源載波的例外](2026-11-24-swept-drive-cfg-minor.md)。這次改欄位，依 [ADR-0063](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)升 major，不是單純擴值域的 minor。
+初案允許子 pulse 引用其他 pulse key，方便共用；但 Run cfg 只留解析後值，不留 key，之後改引用對象也會改 gate 所播的 pulse。要保存 key 得擴 Run 記錄。使用者改選子 pulse 一律 inline，波形本身仍可引用 waveform key 或 arb 資產。表單[依原先引用慣例](2026-11-23-form-ref-not-copy.md)只引用一個 gate，試調才 Convert to inline。單一 gate 共用一個載波，取消[掃頻原先保留兩個來源載波的例外](2026-11-24-swept-drive-cfg-minor.md)。這次改欄位，依 [ADR-0063](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)升 major，不是單純擴值域的 minor。受影響的 schema 與舊欄位見[格式歷程](../storage-format-history/2026-12-05-cz-gate-module.md#實驗-cfg-schema-major)。
 
 ## 播放與 correction 怎麼分工
 

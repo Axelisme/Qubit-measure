@@ -34,6 +34,6 @@ basis:
 
 ## 等價證據的範圍
 
-當時以基準 `a077ffbd4` 和候選 `39baf330` 驗兩個 profile 的離線 CLI（fluxonium 用同實作的排版前 tree `0eaa6b508`）。各比對 81 筆 registry schema；每個 profile 的五份正例含單 Echo 一 log、兩個 Mux 各一份有 marker 及一份無 marker 的多 log 檔，轉出值與歷史 metadata 一致。錯 log 數及錯單位仍 pending，不發布 Native。部分完成及已完成 manifest 的續跑或重驗保留 run assignment、entry identity、既有產物指紋與 resume guard。之後只調空 schema 的報錯時機、移除 Labber Save 不需的矩值檢查，不改三筆歷史宣告與發布。
+當時以基準 `a077ffbd4` 和候選 `39baf330` 驗兩個 profile 的離線 CLI（fluxonium 用同實作的排版前 tree `0eaa6b508`）。各比對 81 筆 registry schema；每個 profile 的五份正例含單 Echo 一 log、兩個 Mux 各一份有 marker 及一份無 marker 的多 log 檔，轉出值與歷史 metadata 一致。錯 log 數及錯單位仍 pending，不發布 Native。部分完成及已完成 manifest 的續跑或重驗保留 run assignment、entry identity、既有產物的 SHA256、inode、mtime 與 resume guard。之後只調空 schema 的報錯時機、移除 Labber Save 不需的矩值檢查，不改三筆歷史宣告與發布。
 
 僅驗合成資料與 manifest，未讀寫真實歷史資料；舊檔缺矩無法回算 SEM。原始工件未入庫，[歷史 Labber 回歸案例](../../tests/migrations/test_legacy_labber.py)保存選擇此接縫的可重現證據。

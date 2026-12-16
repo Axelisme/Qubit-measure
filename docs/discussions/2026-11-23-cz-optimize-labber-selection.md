@@ -17,7 +17,7 @@ basis:
 
 ## 為什麼不從 cfg 取時長
 
-Run 讀波形時才知道起點時長。Native cfg 只留資產路徑與身分，同路徑換檔可能得到不同時長，原檔刪掉則讀不到。當時以合成檔核對過兩種情況。從 cfg 指到的現存資產取時長不是還原 Run；補進 arb cfg 又會改所有 arb 的 cfg 格式。
+Run 讀波形時才知道起點時長。Native cfg 只留資產路徑與身分，同路徑換檔可能得到不同時長，原檔刪掉則讀不到。當時以合成檔核對過兩種情況。使用者起初選從 cfg 找時長，實作前查證才發現前提不成立：從 cfg 指到的現存資產取時長不是還原 Run。補進 arb cfg 又會改所有 arb 的 cfg 格式。
 
 只替 scalar 加[索引軸](2026-11-23-labber-scalar-index-axis.md)也不夠，因為分類計數、參數和峰值仍不共用網格。既有 Labber 選集可保留所需參數與峰值，不用新增略過整份 Labber 的機制，也不必接受 Save All 長期部分失敗。Native 正本及匯出分工見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
