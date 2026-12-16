@@ -68,7 +68,7 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 ### Coherence transfer 的驗證入口
 
 - 固定 flux 或連續 flux：見[取樣及常振幅驅動的密度與 Run 比較](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#driven-coherence-transfer-measurements)及[連續 flux 的場景與 Run 比較](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#continuous-flux-coherence-transfer-measurements)。
-- Floquet：[單音 B2c 的前後密度比較](../../../tools/data/family_pareto/README.md#family-優勢場景)、[單音完整 Run](../../../tools/data/family_pareto/README.md#單音完整-run)、[雙音 Floquet 重驗](../../../tools/data/family_pareto/README.md#雙音-floquet-重驗)及[雙音完整 Run 的覆蓋限制](../../../tools/data/family_pareto/README.md#雙音完整-run-覆蓋)分開判讀。較早的 B2c 診斷比較 `c92439289` 與 `0ebb73821`：在候選關掉 transfer 會復現舊誤差，舊路徑每週期加到 16 個 substeps 則無顯著改善。這只定位固定場景的誤差來源，不為其他平頂給誤差界。
+- Floquet：[B2c 前後密度、關閉 transfer 與舊路徑步數的對照](../../../tools/data/family_pareto/README.md#單音-b2c-的機制診斷)、[單音完整 Run](../../../tools/data/family_pareto/README.md#單音完整-run)、[雙音 Floquet 重驗](../../../tools/data/family_pareto/README.md#雙音-floquet-重驗)及[雙音完整 Run 的覆蓋限制](../../../tools/data/family_pareto/README.md#雙音完整-run-覆蓋)分開判讀。
 
 ### Shaped-drive coherence transfer measurements
 
@@ -76,27 +76,11 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 ### Gate and common-frame coherence transfer measurements
 
-固定族量測在同一台 Colab CPU High-RAM VM，用同一場景和獨立參考解。前版是 `76189de14`。下表是單一數值場景，不是完整 Run。`multitone_gate` 的誤差不代表有 precision guard。
-
-| 場景／族 | 後版／計時模式 | 末態密度元素最大絕對誤差 | 前後 wall 秒 |
-| --- | --- | --- | --- |
-| `b4-ftf-long-gaussian`／`single_tone_gate` | `b834e6db1`／warm，清 history | 1.0403e−2 → 3.5451e−5 | 0.09691 → 0.08753 |
-| `b4-ftf-same-port-tones`／`common_frame` | `b834e6db1`／warm，清 history | 1.0368e−2 → 1.1802e−6 | 0.06555 → 0.07234 |
-| `b2-ftf-overlap-sampled`／`multitone_gate` | `d64835254`／`first_evolve` | 3.8856e−3 → 2.9442e−5 | 134.186 → 133.942 |
+[B4 固定族的相干轉移](../../../tools/data/family_pareto/README.md#b4-固定族的相干轉移)列 `single_tone_gate`、`common_frame` 和 `multitone_gate` 的 FTF 末態誤差與演化時間，不含完整 Run。
 
 #### Gate and common-frame full Runs
 
-前版是 `6a3cae3d6`；同一台 Colab CPU High-RAM VM 比較各版，量 fresh process 裡暖機後的第二次 Run，不含 Numba 編譯或磁碟快取活動。FTF 的 `freq_gain` 從 31×31、`chevron` 從 101×31 縮到 11×11 點；各控制組 11 點。沒有含完整 routing telemetry 的成功 `common_frame` Run，不能用上表的固定族比較替代。
-
-| Run | 後版 | 前後 wall 秒 | B/A | A/A |
-| --- | --- | --- | --- | --- |
-| `twotone/ro_optimize/freq_gain` | `8a472aaf1` | 7.932 → 8.883 | 1.120 | 1.006 |
-| `two_qubit/chevron` | `585a3294a` | 87.533 → 90.828 | 1.038 | 1.121 |
-| Single | `585a3294a` | 0.305238 → 0.299313 | 0.981 | A 1.025；B 1.020 |
-| Six | `585a3294a` | 0.342 → 0.311 | 0.911 | 1.003 |
-| Integer | `585a3294a` | 0.344 → 0.341 | 0.990 | 1.010 |
-
-`freq_gain` 兩版都執行 1,209 段 `single_tone_gate`，prepare CPU 為 0.317 → 0.831 s。B/A 是後版除以前版的 wall 秒。A/A 用兩次同版基準的較長 wall 秒除以較短者。Single 例外，表列前後時間各是同版 12 筆交錯 Run 的中位數；A/A 欄分別列各版奇數、偶數筆的中位數中，較長除以較短的比值。
+[B4 完整 Run 與單體控制](../../../tools/data/family_pareto/README.md#b4-完整-run-與單體控制)列 FTF 縮小掃描、三個 11 點控制組、同版波動，以及尚未覆蓋 `common_frame` 的限制。
 
 ### Dispersive readout photon limit
 
