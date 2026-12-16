@@ -10,11 +10,11 @@ status: accepted
 
 **依據。** 使用者 2026-10-24 裁定實驗基底只留宣告，存讀交給外部函式；使用者 2026-10-31 裁定前端以黑箱呼叫 core。前端不必知道各實驗用了哪個 Schedule、buffer 或 Result 格式，實驗也不用照某個前端的呼叫習慣設計。改寫成函式或改用宣告式 definition 都不能代替這個責任分界。
 
-**規則。** Core 正常返回的 Result 交給前端，發布與終局是前端的責任。Core 拋出錯誤時，前端不發布新 RunRecord。是否攔截錯誤、用什麼 buffer、如何組成部分結果，由作者在 core 內決定。停止訊號請作者盡快結束並返回，不告訴前端結果缺了什麼。GUI 的單次 Run 不因 Stop 來自哪個 scope 而改寫終局；發布及必需的後續步驟由 [ADR-0066〈取消與互動〉的 Run 終局](0066-operation-lifecycle.md#取消與互動)規定。
+**規則。** Core 正常返回的 Result 交給前端，發布與終局是前端的責任。Core 拋出錯誤時，前端不發布新 RunRecord。是否攔截錯誤、用什麼 buffer、如何組成部分結果，由作者在 core 內決定。停止訊號請作者盡快結束並返回，不告訴前端結果缺了什麼。GUI 的終局判準、Stop 的 scope 和必需的收尾步驟見 [ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動)。
 
-**依據。** 使用者 2026-10-31 裁定 core 是黑箱；使用者 2026-11-01 裁定 Stop 不把 GUI 的正常回傳改成取消。Workflow 如何組合一次 operation 的能力及轉接 core 介面，見 [ADR-0062](0062-experiment-workflow.md#問題與決策)〈問題與決策〉。Scope 的停止出口見 [ADR-0095](0095-workflow-recipe-cooperation.md#顯式-scope-與取消出口)〈顯式 Scope 與取消出口〉。
+**依據。** 使用者 2026-10-31 裁定 core 是黑箱。Workflow 如何組合一次 operation 的能力及轉接 core 介面，見 [ADR-0062](0062-experiment-workflow.md#問題與決策)〈問題與決策〉。Scope 的停止出口見 [ADR-0095](0095-workflow-recipe-cooperation.md#顯式-scope-與取消出口)〈顯式 Scope 與取消出口〉。
 
-**規則。** GUI 接納 Run 時清掉該 tab 的上一筆結果，避免把舊圖誤認為失敗的這次 Run 的結果。Notebook 保留上一筆，直到新成果成功提交。
+**規則。** GUI 接納 Run 時清掉該 tab 的上一筆結果，避免把舊圖誤認為失敗的這次 Run 的結果。Notebook 保留上一筆，直到新成果成功提交；[Notebook 的發布邊界](../../lib/zcu_tools/notebook/README.md#共用責任與目前邊界)說明呈現成功後如何交付整組成果。
 
 **依據。** 使用者 2026-12-15 裁定這兩種展示行為，因為簡單的行為較好維護，也較容易預測。
 
@@ -38,7 +38,7 @@ status: accepted
 
 ### 只驗實驗所需的能力
 
-**規則。** 不因範例樣品而限制元件的物理子種類。需要驗證某種物理種類時，先指出序列或分析依賴的能力，再由實驗的 Form 推導拒絕不相容的種類。這不放寬 [mux group 的有序拓撲契約](0072-module-boundaries.md#mux-group-是實驗室的-component-定義)。Two-qubit 的 Form 建構先核對 capture 的元件順序與已綁 readout，轉成 cfg 後再由該家族的 Form 核對同一次 capture 所要求的完整 tone 數。Tone 數相同不代表物理順序正確，仍由操作員核對。
+**規則。** 不因範例樣品而限制元件的物理子種類。需要驗證某種物理種類時，先指出序列或分析依賴的能力，再由實驗的 Form 推導拒絕不相容的種類。這不放寬 [mux group 的有序拓撲契約](0072-module-boundaries.md#mux-group-是實驗室的-component-定義)。Two-qubit 的 Form 建構先核對 capture 的元件順序與已綁 readout，轉成 cfg 後再由該家族的 Form 核對同一次 capture 所要求的 [完整 tone 清單](0079-form-field-transitions.md#固定具名元素與參與清單)長度。Tone 數相同不代表物理順序正確，仍由操作員核對。
 
 **依據。** 使用者 2026-11-21 裁定並覆核共用規則，見[身分與中性位置](../discussions/2026-11-22-two-qubit-identity-and-neutral-positions.md)。兩次檢查由 designer 2026-11-22 代裁，使用者 2026-11-23 覆核；[覆核前的檢查設計](../discussions/2026-11-22-two-qubit-mux-binding-checks.md)說明為何不能只查一次。各實驗的接線細節見 [Two-qubit guide 的 readout 與角色接線](../../zcu_lab/v2/two_qubit/guide.md#bind-qubit-positions-and-readout-tones)。
 
