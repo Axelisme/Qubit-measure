@@ -2,7 +2,7 @@
 
 # 量測 workflows
 
-[`zcu_lab.workflows.registry.build_registry`](registry.py) 將 `workflow.py` 的定義和 `form.py` 的 attachment 配對，經 [Lab 組裝入口](../README.md#lab-組裝與註冊)交給 Measure 的組合根。`common/` 放共享校準、取數、表單與保存工具；各 workflow 的科學流程留在自己的目錄。
+下表的 Measure workflow 入口由 [`zcu_lab.workflows.registry.build_registry`](registry.py) 配對 `workflow.py` 與 `form.py`，再經 [Lab 組裝入口](../README.md#lab-組裝與註冊)交給宿主。找共享校準、取數、表單與保存工具時查 `common/`；專用 helper 的位置依 [ADR-0072](../../docs/adr/0072-module-boundaries.md#使用者元件與模擬環境的放置)。
 
 | Workflow | 用途與入口 |
 | --- | --- |
@@ -32,7 +32,7 @@
 
 ## 每點 sample 與重新匯出
 
-Coherence 與 Overnight 類先 commit，再向 entry 的 component record table 追加 sample。失敗時保留已提交點，可離線補寫。逐點與逐輪的 row、key、失敗處理及重匯出的 latest-wins 規則見 [獨立 Run 轉換](definitions.md#獨立-run-轉換)。Headless Plan 若沒有 `result_path` 不會自動追加；手動匯出使用指定的目的地，不回寫 manifest 裡的舊路徑。
+Coherence 與 Overnight 類可把已提交點重新匯出到 entry 的 component record table，例如追加中斷後補寫。逐點與逐輪的 row、key、commit 和 append 的先後以及 latest-wins 規則見 [獨立 Run 轉換](definitions.md#獨立-run-轉換)。Headless Plan 若沒有 `result_path` 不會自動追加；手動匯出使用指定的目的地，不回寫 manifest 裡的舊路徑。
 
 在 lane 根目錄選對 `export` 模組，傳入 Run 的 **metadata 目錄** 而不是 data root。把 `run_metadata`、`entry_result` 設成既有 Run 的 metadata 路徑和目的 entry 的 Result 路徑；以下以 Coherence 的 sample 匯出為例。確認工具回報寫入目的地及狀態，失敗時查回報的來源或目的路徑。
 
