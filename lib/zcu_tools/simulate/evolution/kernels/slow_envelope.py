@@ -6,23 +6,32 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.linalg import expm
 
-from ...baths import population_generator
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
-from ._dyson_model import commutator, generator
-from ._secular import coherence_decay
+from ..secular import SecularModel
+from ._dyson_model import commutator
+from ._secular import (
+    LabBathStep,
+    cached_secular_bath,
+    secular_bath_ode,
+    split_lab_bath_step,
+)
+
+# Use a finer fixed grid to resolve the phase of successive low-carrier pulses.
+_MIDPOINT_REFINEMENT = 4
 
 
 @dataclass(frozen=True)
 class _Channel:
     unitaries: NDArray[np.complex128]
-    population_half: NDArray[np.float64]
-    coherence_half: NDArray[np.float64]
+    half_step: LabBathStep | None
 
     @property
     def nbytes(self) -> int:
-        return sum(
-            array.nbytes
-            for array in (self.unitaries, self.population_half, self.coherence_half)
+        step = self.half_step
+        if step is None:
+            return self.unitaries.nbytes
+        return self.unitaries.nbytes + sum(
+            array.nbytes for array in (step.populations, step.decay, *step.blocks)
         )
 
 
@@ -44,11 +53,51 @@ class _Prepared:
         return sum(channel.nbytes for channel in self.channels)
 
 
-def _bath(state: NDArray[np.complex128], channel: _Channel) -> NDArray[np.complex128]:
-    diagonal = channel.population_half @ np.diag(state)
-    result = state * channel.coherence_half
+def _dc_channel(
+    model: SecularModel, hamiltonian: NDArray[np.complex128], duration: float
+) -> _DCChannel:
+    # ADR-0078: the owner supplies the bath; embed its terms in this exact
+    # channel's dense row-major Liouvillian, without splitting H from the bath.
+    bath = secular_bath_ode(model, include_transfer=True)
+    size = len(hamiltonian)
+    generator = commutator(hamiltonian)
+    entries = np.arange(size**2)
+    generator[entries, entries] -= bath.coherence_decay.ravel()
+    populations = np.arange(size) * (size + 1)
+    # The Hamiltonian commutator has no population-to-population entries.
+    generator[np.ix_(populations, populations)] = bath.population_generator
+    generator[bath.transfer_target, bath.transfer_source] += bath.transfer_coefficient
+    propagator = np.asarray(expm(duration * generator), dtype=np.complex128)
+    propagator.setflags(write=False)
+    return _DCChannel(propagator)
+
+
+def _scalar_bath(
+    state: NDArray[np.complex128], step: LabBathStep
+) -> NDArray[np.complex128]:
+    diagonal = step.populations @ np.diag(state)
+    result = state * step.decay
     np.fill_diagonal(result, diagonal)
     return result
+
+
+def _advance_midpoints(
+    state: NDArray[np.complex128], channel: _Channel
+) -> NDArray[np.complex128]:
+    step = channel.half_step
+    if step is None:
+        for unitary in channel.unitaries:
+            state = unitary @ state @ unitary.conj().T
+    elif len(step.blocks.rows):
+        state = np.ascontiguousarray(state)
+        for unitary in channel.unitaries:
+            state = split_lab_bath_step(state, unitary, step)
+    else:
+        for unitary in channel.unitaries:
+            state = _scalar_bath(state, step)
+            state = unitary @ state @ unitary.conj().T
+            state = _scalar_bath(state, step)
+    return state
 
 
 def low_carrier(frequency_ghz: NDArray[np.float64]) -> NDArray[np.bool_]:
@@ -66,9 +115,9 @@ def low_carrier(frequency_ghz: NDArray[np.float64]) -> NDArray[np.bool_]:
 class SlowEnvelopeKernel:
     """Single constant-tone full-Hamiltonian propagation, without RWA.
 
-    Each carrier period has source.slow_envelope_segments_per_period midpoint
-    holds (default 20). A row uses max(1, ceil(duration/(T/segments))) equal
-    steps, where T=1/abs(f), with a secular bath half-step around each unitary.
+    Use at most 1/(4 * base_subdivisions * abs(f)) ns per nonzero-carrier
+    midpoint hold; base_subdivisions is the source's configured count (default
+    20). Each unitary is surrounded by the owner's secular bath half-steps.
     Dissipative DC instead exponentiates the complete constant Lindblad generator
     on row-major densities, without bath splitting; bath-free DC uses one unitary.
     The DC density channel stores O(M**4) complex values for M levels.
@@ -150,47 +199,35 @@ class SlowEnvelopeKernel:
         del table, rows
         channels: list[_Channel | _DCChannel] = []
         for key in keys:
-            model = context.source.shifted_model(
-                tuple(int(v) for v in key["level"]), bytes(key["shift"])
-            )
+            level = tuple(int(v) for v in key["level"])
+            model = context.source.shifted_model(level, bytes(key["shift"]))
             duration, frequency = float(key["duration"]), float(key["frequency"])
-            target_dt = (
-                (1.0 / abs(frequency)) / int(key["segments"]) if frequency else np.inf
-            )
-            steps = max(1, int(np.ceil(duration / target_dt)))
-            dt = duration / steps
             drive = model.drives[int(key["port"])]
             x = float(key["amplitude"]) * drive.in_phase_ghz
             y = float(key["amplitude"]) * drive.quadrature_ghz
-            if frequency == 0 and (
-                np.any(model.rates_per_ns) or np.any(model.dephasing_per_ns)
-            ):
-                # DC makes H constant, not commuting with the secular bath.
-                # A single full-duration Strang step misses bath-assisted transfer.
-                theta = float(key["theta"])
-                drive_h = np.cos(theta) * x + np.sin(theta) * y
-                propagator = np.asarray(
-                    expm(duration * (generator(model) + commutator(drive_h))),
-                    dtype=np.complex128,
-                )
-                propagator.setflags(write=False)
-                channels.append(_DCChannel(propagator))
-                continue
             h0 = np.diag(model.energies_ghz).astype(np.complex128)
+            phase = float(key["theta"])
+            has_bath = np.any(model.rates_per_ns) or np.any(model.dephasing_per_ns)
+            if frequency == 0 and has_bath:
+                h = h0 + np.cos(phase) * x + np.sin(phase) * y
+                channels.append(_dc_channel(model, h, duration))
+                continue
+            subdivisions = _MIDPOINT_REFINEMENT * int(key["segments"])
+            steps = max(1, int(np.ceil(duration * abs(frequency) * subdivisions)))
+            dt = duration / steps
             unitaries = []
             for step in range(steps):
-                theta = float(key["theta"]) + 2 * np.pi * frequency * dt * (step + 0.5)
+                theta = phase + 2 * np.pi * frequency * dt * (step + 0.5)
                 h = h0 + np.cos(theta) * x + np.sin(theta) * y
                 unitaries.append(expm(-2j * np.pi * dt * h))
             u = np.asarray(unitaries, dtype=np.complex128)
-            p = np.asarray(
-                expm(population_generator(model.rates_per_ns) * dt / 2),
-                dtype=np.float64,
+            u.setflags(write=False)
+            half_step = (
+                cached_secular_bath(context.source, level).lab_step(model, dt / 2)
+                if has_bath
+                else None
             )
-            c = np.exp(-coherence_decay(model) * dt / 2)
-            for array in (u, p, c):
-                array.setflags(write=False)
-            channels.append(_Channel(u, p, c))
+            channels.append(_Channel(u, half_step))
         return _Prepared(tuple(channels))
 
     def guard_prepared(
@@ -233,9 +270,5 @@ class SlowEnvelopeKernel:
                     state.shape
                 )
                 continue
-            for unitary in channel.unitaries:
-                state = _bath(state, channel)
-                state = unitary @ state @ unitary.conj().T
-                state = _bath(state, channel)
-            states[index] = state
+            states[index] = _advance_midpoints(state, channel)
         return np.zeros(len(rows), dtype=np.bool_)
