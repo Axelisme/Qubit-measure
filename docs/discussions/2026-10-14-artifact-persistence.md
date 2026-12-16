@@ -18,7 +18,7 @@ basis:
 
 2026-10-14，使用者裁定設定快照以 `data.h5` 的 `/cfg` 為正本，Notebook 和 GUI 都讀這份檔；只有 Log Browser 讀 Labber，ledger 不再重存 cfg。使用者同意框架依項目種類存檔，adapter 只選項目和給內容；讀回以量測資料為先，具體 cfg 讀不出來時仍保留有效資料。
 
-正式規則見 [ADR-0063 的快照位置](../adr/0063-persistence-ownership.md#設定快照與-acquired-事實)、[存檔分工](../adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)及[歷史 Load 與 cfg 相容邊界](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。Load 不回填表單，見[翌日修正](#後記2026-10-15)。
+正式規則見 [ADR-0063 的現行快照位置 `docs/cfg`](../adr/0063-persistence-ownership.md#設定快照與-acquired-事實)、[存檔分工](../adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)及[歷史 Load 與 cfg 相容邊界](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。`docs/cfg` 是 `0751411df` 的通用容器契約，不是本次討論的 `/cfg`。Load 不回填表單，見[翌日修正](#後記2026-10-15)。
 
 ## 快照只留一份正本
 
@@ -36,7 +36,7 @@ Notebook 的 `save_run` 和 workflow 也要存取 Artifact，不能把共用存�
 
 當時 GUI Load 以 `getattr(result, "cfg", None)` 探查 adapter 結果，Run 則靠 `isinstance(result, RunRecord)`。雖然當時的 ADR-0069 說 cfg 可為 `None`，native Load 遇到 cfg 驗證失敗就拒絕整檔。
 
-提案改由框架讀成 `StoredRun`，核心實驗提供公開的 `from_stored`，作為 GUI 與 Notebook 轉成 `RunRecord` 的唯一入口；GUI adapter 再解讀 cfg。使用者問 Notebook adapter 能不能收路徑或 `StoredRun`；提案讓 Notebook 的 `load` 只收路徑並在內部共用 `from_stored`，不公開兩種等效輸入。使用者在最後的摘要一併同意分工，未就簽名另作裁定。
+提案改由框架讀成 `StoredRun`，核心實驗提供公開的 `from_stored`，作為 GUI 與 Notebook 轉成 `RunRecord` 的唯一入口；GUI adapter 再解讀 cfg。使用者問 Notebook adapter 能不能收路徑或 `StoredRun`；提案讓 Notebook 的 `load` 只收路徑並在內部共用 `from_stored`，不公開兩種等效輸入。使用者在最後的摘要一併同意分工，未就簽名另作裁定。`e8a35f10d` 曾實作 `from_stored`；`43f571af3` 改由 GUI 和 Notebook 共用 `restore_run`。
 
 使用者問嚴格驗 cfg 是否會讓舊 `data.h5` 失效。當時的一次性離線遷移只轉換通過 typed 驗證的 cfg，其餘留待處理。若仍以 cfg 驗證失敗拒絕整檔，日後 schema 演進就可能使原本有效的舊量測也讀不到。使用者同意變數、軸或單位不符仍報錯；具體 cfg 驗證不過時回 `cfg=None`、附原因及警告，原始 JSON 留在 `StoredRun` 並供 GUI 唯讀檢視。當時保留「不提供版本遷移鏈」；型別不相容升 schema major，必要時才做一次性離線遷移。
 

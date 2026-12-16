@@ -35,10 +35,10 @@ basis:
 
 搬到 worker 雖會減少直接占用 owner thread，但要重設計併發、發布和衝突處理，因此當時不加 worker 或另一份可寫快照。也不只調高 timeout，那只會讓 caller 等更久，找不到慢 method。使用者同意由[共用 remote dispatcher](../../lib/zcu_tools/gui/remote/control_service.py)記 warning。當時只計 owner handler 本身，超過 500 ms 不論成功或拋錯都向 GUI log 記 method 和毫秒耗時。不含排隊、權限檢查、回覆處理或 off-main handler；10 s request timeout 不改，不取消、重試或回滾。
 
-回歸測試改看合成資料下的工作量，不按秒數斷言。CPU 負載、檔案快取和平行測試都會影響耗時。現行[測試慣例](../../tests/README.md#測試成本)區分工作量回歸與離線計時。
+回歸測試改看合成資料下的工作量，不按秒數斷言。CPU 負載、檔案快取和平行測試都會影響耗時。現行[測試慣例](../../tests/README.md#測試成本)區分工作量回歸與離線計時；其中的 ledger 範例不授權應用查詢。
 
 ## 當時的驗收與依據
 
 驗收目標是 100 筆歷史與乾淨專案的單項 `set_module` 耗時差小於 2 倍，另留 24 項寫回的 old／new 記錄。兩邊用同一 harness、相同資源配置，同輪背靠背跑。本文沒有記目標已通過。文件 hash 仍付出整份讀取成本，增量索引占記憶體，當時的 library 依賴檢查也隨來源數增加；若 warning 仍顯示 owner 長時間被占用，先查剩餘成本，不視為改併發模型的授權。
 
-延遲調查、裁定與後續細化的原始工作檔未入庫。當時的接縫在 `resources.context.library_store`、`RecordsLedger` 和 `DocumentStore`；現行驗證與升級見 [ADR-0090](../adr/0090-working-document-validation.md)，owner 與 remote 分工見 [ADR-0067](../adr/0067-gui-application.md#session狀態與協作)及 [ADR-0068](../adr/0068-remote-transport.md#分層與連線)。
+延遲調查、裁定與後續細化的原始工作檔未入庫。當時的接縫在 `resources.context.library_store`、`RecordsLedger` 和 `DocumentStore`；現行工作文件的驗證與升級見 [ADR-0090](../adr/0090-working-document-validation.md)，ledger 檔案接縫見 [entry README〈Records ledger〉](../../lib/zcu_tools/resources/entry/README.md#records-ledger)，owner 與 remote 分工見 [ADR-0067](../adr/0067-gui-application.md#session狀態與協作)及 [ADR-0068](../adr/0068-remote-transport.md#分層與連線)。

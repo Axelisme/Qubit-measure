@@ -4,9 +4,6 @@ status: active
 superseded_by: null
 related:
   - ../adr/0008-cfg-editor-session.md
-  - ../adr/0063-persistence-ownership.md
-  - ../adr/0072-module-boundaries.md
-  - ../adr/0075-agent-interface-layers.md
   - ../../zcu_lab/v2/onetone/range_find/guide.md
 basis:
   repo: 391aa362fcd9e8b9c5c4280ddadef9981df0a55b
@@ -21,7 +18,7 @@ basis:
 
 ## 為什麼用既有參數列
 
-原案只為 Run 或 Load 捕捉中已有的元件出列。全都缺名時 Writeback 區塊消失，即時分析看不到缺名診斷，存檔後才可在 Results Browser 的 Analysis 頁看。新裝置首次量測時，操作員得在 Component tree 新增 resonator，再去 Inspect 抄頻率。原 Add 對話框只收必填欄位，不能填 `freq`；建好後還要重 Run，因為分析用的是凍結的捕捉。
+原案只為 Run 或 Load 捕捉中已有的元件出列。已命名的谷都找不到同名元件時，Writeback 區塊消失，即時分析看不到找不到元件的診斷，存檔後才可在 Results Browser 的 Analysis 頁看。新裝置首次量測時，操作員得在 Component tree 新增 resonator，再去 Inspect 抄頻率。原 Add 對話框只收必填欄位，不能填 `freq`；建好後還要重 Run，因為分析用的是凍結的捕捉。
 
 Designer 先提議新增一種預設不勾的「新增元件」列，寫回捕捉來源。審查指出 Load 沒有持久的來源 target，且 [Apply 只寫作用中文件](../adr/0008-cfg-editor-session.md#writeback-proposal-與提交)，於是改提議寫 Apply 當下的文件，已有同名就整批拒絕。使用者不要額外列、預設不勾和同名拒絕等防禦設計：「為什麼建議不簡單的做法？沒有就建立，有就複寫」。既有參數 draft 可逐筆設值、整批提交，也能新增已註冊元件，因此只需讓參數列帶 kind，不增入口。Designer 估計改 3–5 個模組、40–80 行產品碼，未量測。
 
