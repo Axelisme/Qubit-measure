@@ -37,4 +37,5 @@ class MainWindow(QMainWindow):
         """Attempt the panel's default background drain before continuing Qt close."""
         # Preserve the existing close policy: a drain timeout does not veto close.
         self._panel.quiesce_background_work()
+        self._panel.dispose()
         super().closeEvent(a0)

@@ -14,7 +14,6 @@ def _inputs() -> FluxoniumInputs:
     return FluxoniumInputs(
         params=(4.0, 1.0, 0.5),
         flux=PredictorFlux(0.25, {"bias": 2.0}, {"bias": "native"}),
-        bare_rf_seed=5.3,
     )
 
 
@@ -92,7 +91,6 @@ def test_external_without_snapshot_rejects_multiple_predictor_devices(onetone_hd
             flux=PredictorFlux(
                 0.25, {"bias": 2.0, "coil": -4.0}, {"bias": "V", "coil": "A"}
             ),
-            bare_rf_seed=5.3,
         )
     )
     with pytest.raises(ValueError, match="snapshot.*bias.*coil"):

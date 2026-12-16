@@ -123,7 +123,7 @@ Agent 用 Measure MCP 做量測，用腳本分析已保存的資料。Agent 需�
 
 **規則。** 下層寫入共享狀態，上層讀同一份狀態。Writeback 更新工作點參數與 module library；Ledger 與 Experiment Data File 的保存權威見 [[0063]]。
 
-**例子。** [Fluxdep](../../lib/zcu_tools/gui/app/fluxdep/README.md#entry-and-export) 從目前的 fit 與已對齊的譜產生 predictor JSON，寫到指定路徑，不需要 entry。[Dispersive](../../lib/zcu_tools/gui/app/dispersive/README.md#entry-and-predictor) 從 entry 選取 predictor，使用檔內的能量與 flux frame。要交給 Dispersive 使用，可把 Fluxdep 的輸出路徑設在該 entry 的 `predictors/`。兩個 app 都不讀 `params.json`。
+**例子。** [Fluxdep](../../lib/zcu_tools/gui/app/fluxdep/README.md#entry-and-export) 從目前的 fit 與已對齊的譜產生 predictor JSON，寫到指定路徑，不需要 entry。[Dispersive](../../lib/zcu_tools/gui/app/dispersive/README.md#predictor) 可直接選取該輸出路徑，使用檔內的能量與 flux frame。它把接受的擬合寫到指定 Output。只有填 Entry 和 Qubit 時，分析 app 才另外更新該 entry 的 global。兩個 app 都不讀 `params.json`。
 
 **邊界。** Agent 可以讀資料做判斷，但後續實驗應取用共享狀態，不從對話帶入記住的數值。寫回需要明確接受與 provenance。
 

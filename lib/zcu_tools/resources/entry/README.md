@@ -270,7 +270,7 @@ Accepted 不要求前序事件或 run。Executor 先追加 accepted，再依資�
 
 [Result](#result-entry-的身分) 放小型資源與歷史。`entry.predictors_path`、`entry.fast_drag_designs_path` 回各自同名唯讀目錄，不建目錄、不列檔、不驗內容。Predictor JSON 由 `zcu_tools.resources.predictor_file` 讀寫，FAST-DRAG 由[設計檔 codec](../fast_drag_design_file.py) 讀寫，檔名由 caller 選。`entry_predictor_paths(entry_root)` 供明確升級列出排序的 `predictors/*.json`，不讀內容、不建目錄，拒 symlink 逃出 entry。它和 `entry_component_paths` 一樣以 `parameters.yaml` 辨識 entry。
 
-`entry.dispersive_path` 是 Result 下 `dispersive/`。它不建目錄、不讀元件或 ledger，拒 symlink 逃逸，不 seed 到 point。Caller 選 component 名或自訂名組 JSON 檔名，再交 [resources codec](../README.md#entry-分析格式檔)。
+`entry.dispersive_path` 是 Result 下 `dispersive/`。它不建目錄、不讀元件或 ledger，拒 symlink 逃逸，不 seed 到 point。Caller 可用這個目錄放 [dispersive JSON](../README.md#entry-分析格式檔)。Dispersive app 依使用者指定的 Output 路徑寫檔，不從 entry 推導；指定 Entry 和 Qubit 時才另外更新 global，不寫 ledger。
 
 ### capture_storage
 

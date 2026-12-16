@@ -153,11 +153,7 @@ Qt panes 與 remote commands 使用同一 facet。關閉 workflow tab 不 drain 
 三個 launcher 都用 `gui.launcher.add_runtime_cli_options` 加入 logging 旗標。
 Measure 另外用 `add_control_cli_options` 加入控制旗標。
 `runtime_options_from_args` 將 parser 結果轉成 `GuiLaunchOptions`。
-`app.analysis_project` 擁有 `AnalysisSelection`，以
-`project_root`、`entry`、`component` 保存尚未開啟的選擇。
-其 `launcher.analysis_selection_from_args` 只轉換 CLI，不讀檔或註冊 components。
-Dispersive behavior 先註冊 lab components，再呼叫 `AnalysisTarget.open(selection)`。Fluxdep 的組合根傳入預設搜尋資料庫目錄；behavior 註冊元件但不開 entry。Fluxdep 在 Export 區選填 Entry 和 Qubit。
-未選 entry 時不開 target，只有 component 沒有 entry 時報錯。註冊與開啟失敗原樣傳遞。
+Fluxdep 的組合根另外傳入預設搜尋資料庫目錄。Fluxdep 與 dispersive 的 behavior 註冊元件，但不在啟動時開 entry。兩者用路徑讀寫，只在 Export 區選填 Entry 和 Qubit。
 Shared `gui.launcher` 在 module import 時不載入 Qt、matplotlib 或 app modules。
 Runtime 等到 QApplication 建立後才初始化 explicit plot host、shutdown callback 與 mathtext。
 它不選擇 process-wide Matplotlib backend。
@@ -186,10 +182,7 @@ Measure 的 shared EntryDialog 使用 `ProjectSettingsService` 開啟或建立 R
 列出含 parameters.yaml 的條目，普通查詢重用 cache，明確 refresh 才重讀。開啟 entry
 不自選 point，不連硬體，也不從 chip／qubit／resonator 名稱推導路徑。
 
-Dispersive 的 `AnalysisEntry`、`AnalysisTarget`、`EntryDialog`、
-與 entry CLI 由 [`app.analysis_project`](app/analysis_project/README.md)
-擁有。它開啟既有 entry，從 global 選 fluxonium component，不使用 chip／qubit
-兩級目錄或 params.json。分析 app 不執行 Database Save。
+分析 app 的 Export 區使用 [`app.analysis_project`](app/analysis_project/README.md) 的 `EntryQubitFields`。它只在使用者指定既有 entry 路徑時開啟 global 供選擇 fluxonium，不依賴 chip／qubit 目錄或 `params.json`。分析 app 不執行 Database Save。
 Measure 的 entry binding 仍由 session 擁有。共用 GUI 不依賴此分析 owner。
 
 ## Shared session dialogs (`session/ui/`)

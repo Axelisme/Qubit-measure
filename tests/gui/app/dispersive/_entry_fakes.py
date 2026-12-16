@@ -1,6 +1,6 @@
 """Synthetic registered components for dispersive entry integration tests."""
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
 from zcu_tools.resources.entry import ComponentSchema
 
 
@@ -16,11 +16,4 @@ class Fluxonium(ComponentSchema):
 class CoupledFluxonium(Fluxonium):
     """A kind that explicitly accepts coupling, but not bare_rf."""
 
-    g: float | None = None
-
-
-class Resonator(ComponentSchema):
-    """Readout frequency in MHz, as declared by the component contract."""
-
-    model_config = ConfigDict(extra="forbid")
-    freq: float | None = None
+    g: float | None = Field(default=None, gt=0)

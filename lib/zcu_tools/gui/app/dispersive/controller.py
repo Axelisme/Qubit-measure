@@ -4,42 +4,38 @@ Holds State, EventBus and the domain services, and accepts commands from the
 Qt MainWindow. Services read and write State without Qt; the Controller calls
 a service and then emits the corresponding event so the view can react.
 
-It has only the dispersive single-flow pipeline actions: load fit inputs from
-an entry predictor → load a one-tone spectrum → preprocess → manually tune g & bare_rf
-(``set_manual_fit`` records the accepted values — there is no auto-fit) → export the
-entry dispersive artifact and declared global fields. ``predict_dispersive`` is a read for the
+The pipeline loads a predictor and one-tone spectrum, preprocesses the spectrum,
+records accepted tuning, and exports it to a chosen path with optional global
+writeback. ``predict_dispersive`` is a read for the
 tuning figure (no State write, no event).
 """
 
 from __future__ import annotations
 
-import logging
+from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.analysis.dispersive.models import PreprocessResult
-from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
+from zcu_tools.gui.app.analysis_project.core import ExportTarget
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
+from zcu_tools.gui.app.dispersive.core import export_dispersive_fit
 from zcu_tools.gui.app.dispersive.event_bus import (
     DispFitChangedPayload,
     EventBus,
     FitInputsLoadedPayload,
     OnetoneLoadedPayload,
     PreprocessChangedPayload,
-    ProjectChangedPayload,
 )
-from zcu_tools.gui.app.dispersive.services.export import ExportService
 from zcu_tools.gui.app.dispersive.services.load import LoadService
 from zcu_tools.gui.app.dispersive.services.predict import PredictService
 from zcu_tools.gui.app.dispersive.services.preprocess import PreprocessService
-from zcu_tools.gui.app.dispersive.services.project import ProjectService
 from zcu_tools.gui.app.dispersive.state import (
     DispersiveState,
 )
 from zcu_tools.gui.controller_base import BaseController
-
-logger = logging.getLogger(__name__)
+from zcu_tools.resources.entry import snapshot
 
 
 class Controller(BaseController[DispersiveState, EventBus]):
@@ -49,37 +45,22 @@ class Controller(BaseController[DispersiveState, EventBus]):
         self,
         state: DispersiveState,
         bus: EventBus | None = None,
-        project_root: str | None = None,
     ) -> None:
-        super().__init__(state, bus if bus is not None else EventBus(), project_root)
-        self._project = ProjectService(state)
+        super().__init__(state, bus if bus is not None else EventBus())
         self._load = LoadService(state)
         self._preprocess = PreprocessService(state)
-        self._export = ExportService(state)
         # PredictService is bound to one (params, flux-axis); rebuilt lazily when
         # the preprocessing result or fit inputs change (see _predictor).
         self._predict: PredictService | None = None
         self._predict_key: tuple[tuple[float, float, float], int] | None = None
 
-    # --- project ---------------------------------------------------------
-
-    def setup_project(self, project: AnalysisTarget) -> None:
-        """Install a validated entry target and clear previous pipeline data."""
-        self._state.set_project(project)
-        self._invalidate_predictor()
-        self._emit(ProjectChangedPayload())
-
-    def list_predictors(self) -> tuple[str, ...]:
-        """List opened entry predictor JSON filenames, without creating files."""
-        return self._project.list_predictors()
+    # --- load ------------------------------------------------------------
 
     def load_fit_inputs(self, predictor: str) -> None:
-        """Load an entry-local predictor filename; invalid inputs leave state intact."""
-        self._project.load_fit_inputs(predictor)
+        """Load a fluxonium predictor from any path, publishing only on success."""
+        self._load.load_fit_inputs(predictor)
         self._invalidate_predictor()
         self._emit(FitInputsLoadedPayload(has_inputs=True))
-
-    # --- load ------------------------------------------------------------
 
     def load_onetone(
         self,
@@ -200,9 +181,36 @@ class Controller(BaseController[DispersiveState, EventBus]):
 
     # --- export ----------------------------------------------------------
 
-    def export_params(self) -> str:
-        """Write the accepted fit to the selected entry component artifact."""
-        return self._export.export_params()
+    def export_params(
+        self, output_path: str, target: ExportTarget | None = None
+    ) -> str:
+        """Write accepted GHz values to the output path and optional global target.
+
+        Return an English summary of the output and declared fields. A blank
+        path, missing accepted result or export failure raises without a summary.
+        """
+        fit = self._state.disp_fit
+        if fit.g is None or fit.bare_rf is None:
+            raise RuntimeError(
+                "No dispersive fit result to export. Accept g / r_f first."
+            )
+        if not output_path.strip():
+            raise ValueError("Choose an output path.")
+        path = Path(output_path.strip()).expanduser()
+        export_dispersive_fit(path, fit.g, fit.bare_rf, target=target)
+        message = f"Wrote {path} (g={fit.g:g} GHz, bare_rf={fit.bare_rf:g} GHz)."
+        if target is None:
+            return message
+        model = snapshot(target.entry.parameters()).components[target.component]
+        fields = type(model).model_fields
+        updated = [field for field in ("g", "bare_rf") if field in fields]
+        undeclared = [field for field in ("g", "bare_rf") if field not in fields]
+        message += f" Component {target.component!r} global:"
+        if updated:
+            message += f" Updated {', '.join(updated)}."
+        if undeclared:
+            message += f" Not declared: {', '.join(undeclared)}."
+        return message
 
     # --- predictor lifecycle (cache bound to params + flux axis) ---------
 

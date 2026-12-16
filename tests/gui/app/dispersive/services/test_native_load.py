@@ -22,7 +22,6 @@ def native_state():
             flux=PredictorFlux(
                 1.25, {"bias": 0.002, "coil": -0.01}, {"bias": "A", "coil": "A"}
             ),
-            bare_rf_seed=5.3,
         )
     )
     return state
@@ -115,7 +114,7 @@ def test_historical_native_single_device_keeps_selected_device(tmp_path):
     state = DispersiveState()
     state.set_fit_inputs(
         FluxoniumInputs(
-            (4.0, 1.0, 0.5), PredictorFlux(1.25, {"bias": -0.002}, {"bias": "A"}), 5.3
+            (4.0, 1.0, 0.5), PredictorFlux(1.25, {"bias": -0.002}, {"bias": "A"})
         )
     )
     LoadService(state).load_onetone(
@@ -126,12 +125,43 @@ def test_historical_native_single_device_keeps_selected_device(tmp_path):
     np.testing.assert_allclose(state.onetone.raw["fluxs"], [0.75, 0.25])
 
 
+def test_unrecorded_native_axis_and_snapshot_units_match_documented_units(
+    tmp_path, native_state
+):
+    path = native_spectrum_file(
+        tmp_path / "missing-units.h5",
+        {"coil": {"value": 0.002, "value_unit": "native"}},
+    )
+    source = load(path)
+    variable = source.vars["signal"]
+    axis, frequency = variable.axes
+    save(
+        path,
+        replace(
+            source,
+            vars={
+                "signal": replace(
+                    variable, axes=(axis._replace(unit="a.u."), frequency)
+                )
+            },
+        ),
+        replace=True,
+    )
+
+    LoadService(native_state).load_onetone(
+        str(path), "bias", selection=NativeSpectrumSelection("signal", "bias")
+    )
+
+    assert native_state.onetone is not None
+    np.testing.assert_allclose(native_state.onetone.raw["fluxs"], [1.55, 2.05])
+
+
 def test_native_axis_unit_is_checked_for_the_unique_unrecorded_device(tmp_path):
     path = native_spectrum_file(tmp_path / "wrong-unit.h5", None)
     state = DispersiveState()
     state.set_fit_inputs(
         FluxoniumInputs(
-            (4.0, 1.0, 0.5), PredictorFlux(0.0, {"bias": 2.0}, {"bias": "V"}), 5.3
+            (4.0, 1.0, 0.5), PredictorFlux(0.0, {"bias": 2.0}, {"bias": "V"})
         )
     )
     with pytest.raises(ValueError, match="bias.*unit.*A.*V"):

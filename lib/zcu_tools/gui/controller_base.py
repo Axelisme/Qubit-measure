@@ -1,12 +1,7 @@
 """Shared Controller base for the analysis GUI apps (fluxdep, dispersive).
 
-A Qt-free, domain-free skeleton holding the three pieces every analysis-GUI
-Controller carries: the app ``State``, an ``EventBus``, and the ``project_root``
-(the base dir default result/database paths anchor under). Subclasses add their
-domain services in ``__init__`` and keep their per-command façade methods
-(``call a service then self._emit(SomePayload(...))``); the base only owns the
-storage + the ``state`` / ``bus`` read-only properties + ``get_project_root`` +
-the protected ``_emit`` helper.
+This Qt-free base stores app State and EventBus and dispatches payloads for
+its subclasses. Each subclass owns its command methods and domain services.
 
 The base is generic over both the State and the EventBus type, so
 ``self.state`` / ``self.bus`` return each app's concrete type with no casts. It
@@ -18,7 +13,6 @@ lifecycle); only the two copy-then-rewrite analysis siblings do.
 
 from __future__ import annotations
 
-import os
 from typing import Generic, TypeVar
 
 from zcu_tools.gui.event_bus import BaseEventBus, BasePayload
@@ -30,18 +24,9 @@ BusT = TypeVar("BusT", bound=BaseEventBus)
 class BaseController(Generic[StateT, BusT]):
     """Storage + property skeleton shared by the analysis-GUI Controllers."""
 
-    def __init__(
-        self,
-        state: StateT,
-        bus: BusT,
-        project_root: str | None = None,
-    ) -> None:
+    def __init__(self, state: StateT, bus: BusT) -> None:
         self._state = state
         self._bus = bus
-        # Base dir the default result/database paths anchor under (the repo root,
-        # injected by the entry script) so a .bat launcher that cd's into scripts/
-        # does not scope defaults under scripts/. None → cwd (legacy / tests).
-        self._project_root = project_root if project_root is not None else os.getcwd()
 
     @property
     def state(self) -> StateT:
@@ -50,13 +35,6 @@ class BaseController(Generic[StateT, BusT]):
     @property
     def bus(self) -> BusT:
         return self._bus
-
-    def get_project_root(self) -> str:
-        """Base dir the default result/database paths anchor under (the repo
-        root, injected by the entry script). Entry selection derives result/ and
-        Database/ against this, not cwd, so a launcher that changes into scripts/
-        still scopes defaults under the repo root."""
-        return self._project_root
 
     def _emit(self, payload: BasePayload) -> None:
         """Dispatch an EventBus payload to every subscriber of its type."""

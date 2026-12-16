@@ -45,7 +45,7 @@ Measure 先註冊 components，接著以 `lab.templates` 建 `Registry` 並呼�
 
 ### Fluxdep 的寫回與元件 flux
 
-Fluxdep app 從對齊線與 acquisition snapshot 推導 predictor，不讀 component。程序用 `fluxdep_experiment_types` 判斷可載入的量測，並註冊 lab component 供選填的 Entry／Qubit 使用。
+Fluxdep app 從對齊線與 acquisition snapshot 推導 predictor，不讀 component。程序用 `fluxdep_experiment_types` 辨識量測。Fluxdep 與 dispersive 都在啟動時註冊 lab component，但不開 entry；只有在 Export 區填 Entry 和 Qubit 才會更新 global。Dispersive 只寫所選元件已宣告的 `g`、`bare_rf`。
 
 [`plan_fluxdep_export`](fluxdep_export.py) 把 lab fluxonium 已存的 signed periods 與 `DerivedFluxFrame` 交給 analysis 的方向規則。它把每筆結果對應到 `flux.period.<device>`，不寫檔、不讀 `flux_dev`，也不提出 offset 更新。框架只在指定 Entry 與 Qubit 時呼叫 planner。
 

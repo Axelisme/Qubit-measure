@@ -138,6 +138,6 @@ uv run --directory . --no-sync -- python -m apps.measure \
   --project-root "$HOME/QubitData/alice/pc1/sim"
 ```
 
-`apps.dispersive` also takes `--project-root`. Fluxdep loads spectra and writes predictors at the paths you choose; its default search database is under the checkout's `Database/simulation`. When Measure MCP opens a new GUI, set `project_root`. Attaching to an existing GUI does not change its root. Save writes to the local copy. The next upload or bisync that covers this prefix can send those changes back to the cloud.
+Fluxdep and Dispersive read and write at the paths you choose. To update global parameters, select the downloaded entry directory and a qubit in the Export area. Fluxdep's default search database is under the checkout's `Database/simulation`. When Measure MCP opens a new GUI, set `project_root`. Attaching to an existing GUI does not change its root. Save writes to the local copy. The next upload or bisync that covers this prefix can send those changes back to the cloud.
 
 See the [data sync module README](../lib/zcu_tools/utils/data_sync/README.md) for the pinned rclone release, cache, and setup service.
