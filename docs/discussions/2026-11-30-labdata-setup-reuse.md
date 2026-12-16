@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-使用者 2026-11-30 同意 `setup` 先顯示已儲存的兩端根，直接按 Enter 就沿用，不開瀏覽器。首次設定或改根仍走官方 Web GUI。當時只改設定流程，不改設定格式或傳輸指令。[資料同步指南〈沿用或更改已儲存根〉](../data-sync.md#reuse-or-change-saved-roots)說明操作。
+使用者 2026-11-30 同意 `setup` 先顯示已儲存的兩端根，直接按 Enter 就沿用，不開瀏覽器。首次設定或改根仍走官方 Web GUI。當時只改設定流程，不改設定格式，傳輸沿用 [rclone 原生命令的分工](2026-11-27-native-rclone-labdata.md)。[資料同步指南〈沿用或更改已儲存根〉](../data-sync.md#reuse-or-change-saved-roots)說明操作。
 
 ## 為什麼只改預設流程
 

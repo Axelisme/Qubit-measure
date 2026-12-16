@@ -286,7 +286,7 @@
 - 2026-11-24 [CZ 最佳化的具名 Native 與 Labber 欄位](2026-11-24-cz-optimize-native-labber-format.md)：參數欄位。逐欄保存參數與單位，cfg 不能還原仍留資料與可用分析，舊格式用原版開。
 - 2026-11-24 [Run 時固定值另存 Native 文件](2026-11-24-run-values-native-document.md)：Run 固定值。另存 Native 文件，由實驗編解碼；缺文件按缺欄處理。
 - 2026-12-02 [舊 Zigzag gain 離線另存](2026-12-02-zigzag-gain-offline-cutover.md)：實機舊檔。先驗家族與版面，再查 cfg；只另存有唯一 gain 證據且能被現行 Load 讀取的資料。
-- 2026-12-02 [掃描身分與容器選讀](2026-12-02-native-sweep-identity-and-selective-read.md)：掃描身分。先選讀實際量測再查 cfg，各變體只收自己的掃描欄位，舊共用 tag 不猜變體。
+- 2026-12-02 [掃描身分與容器選讀](2026-12-02-native-sweep-identity-and-selective-read.md)：掃描身分。先選讀實際量測再查 cfg，各變體只要求自己的掃描欄位，舊共用 tag 不猜變體。
 
 - 2026-11-25 [多台電腦使用同構資料樹](2026-11-25-multi-machine-data-sync.md)：資料樹（已取代）。兩端保留同構樹並分來源開啟，當時 push 只寫設定的雲端 prefix。
 - 2026-11-25 [以逐檔基準交接 Labdata](2026-11-25-bidirectional-labdata-sync.md)：雙向同步（已取代）。逐檔比對上次一致後的變化選方向，啟動前攔下衝突和單邊刪除。

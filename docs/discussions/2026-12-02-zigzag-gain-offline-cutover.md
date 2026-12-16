@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-使用者 2026-12-02 指定辨識順序：先確認實驗家族，再驗資料版面，最後才看 cfg。辨識出家族和版面不代表已核對實際座標；cfg 不能解碼，不抹去前兩層的結果。只有 gain 有唯一證據，且另存結果能由當時的現行 Load 開啟，工具才另存。接縫見 [migrations〈舊 Zigzag gain → Native〉](../../migrations/README.md#舊-zigzag-gain--native)。
+使用者 2026-12-02 指定辨識順序：先確認實驗家族，再驗資料版面，最後才看 cfg。當時的預覽遇到 cfg 不能解碼，仍列出已辨識的家族和版面，但不據此聲稱已核對實際座標。後續的[容器選讀](2026-12-02-native-sweep-identity-and-selective-read.md)可獨立核對 IQ 和座標。只有 gain 有唯一證據，且另存結果能由當時的現行 Load 開啟，工具才另存。接縫見 [migrations〈舊 Zigzag gain → Native〉](../../migrations/README.md#舊-zigzag-gain--native)。
 
 ## 為什麼不能只換 tag
 
@@ -26,4 +26,4 @@ basis:
 
 ## 範圍與依據
 
-Git `e349e3688` 可查舊 writer 的三種掃描與轉置。實檔預檢確認可保留複數 IQ、gain 座標、cfg 文件，只需換軸並把已驗可整數化的次數轉成 int64。盤點及預檢工作檔未入庫。不轉 freq、length、其他同 tag 版面或 T1 tone sweep，不修 cfg、原檔或歷史 ledger；不接續既有 storage migration manifest。[操作指南](../../migrations/zigzag-gain.md)說明另存、pending 和工具退休。
+Git `e349e3688` 可查舊 writer 的三種掃描與轉置。實檔預檢確認可保留複數 IQ、gain 座標、cfg 文件，只需換軸並把已驗可整數化的次數轉成 int64。盤點及預檢工作檔未入庫。不轉 freq、length、其他同 tag 版面或 T1 tone sweep，不修 cfg、原檔或歷史 ledger；不接續既有 storage migration manifest，也不重建歷史 ledger。[操作指南](../../migrations/zigzag-gain.md)說明另存、pending 和工具退休。

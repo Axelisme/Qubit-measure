@@ -23,8 +23,9 @@ basis:
 
 Mux Echo／Ramsey 的實際 detune 隨 Tone、不隨 delay；舊做法把它和從 cfg 複製的 carrier 存成量測變數，單 qubit Echo／Ramsey 則沒有把實際 detune 存下來。CZ 起點時長只描述一次 Run，不屬於 evaluation 軸，原同名資產也可能已搬移或換樣本。使用者只想找 `data.h5`：可用 Load 看，遇不相容格式才讓 agent 解析。
 
-- Applied cfg 適合比對真的讀回的裝置設定，卻會把 detune 估值混進輸入，CZ 時長也沒有對應 cfg 路徑。掛變數屬性沒有哪個 CZ 變數負責時長；輔助座標能對 Tone，卻不自然地表達整次 Run 的時長，公開兩者還要改通用 reader。
-- `docs/metadata` 給只讀 Run 身分的 caller，不必與實驗欄位同時演進。根屬性夠放純量但向量需另定表示；不透明 `groups` 能存大陣列，為短向量另維護 HDF5 codec 不划算。新增命名空間會擴通用格式；另存檔也容易在搬移時漏帶。
+- 若真的讀回裝置設定，applied cfg 可沿用 cfg 欄位比較請求值和實值。但 detune 是估值，不該混進輸入；CZ 時長也沒有對應 cfg 路徑。
+- 量測變數可直接保存單位、dtype 與 Tone 軸，但沒有哪個 CZ 變數負責整次 Run 共用的起點時長。輔助座標能對 Tone，也不適合表達這個純量；公開變數屬性或輔助座標還要改通用 reader。
+- `docs/metadata` 可放自訂 key 而不擴標準欄，但只讀 Run 身分的 caller 不需要實驗欄位，兩份契約也不必同步演進。根屬性夠放純量，向量則需另定表示。不透明 `groups` 能存大陣列，為短向量另維護 HDF5 codec 不划算。新增命名空間會擴通用格式。另存檔可獨立演進，卻容易在搬移時漏帶。
 - 同檔獨立 JSON 用既有容器介面就能存純量和短向量，datafile 不解釋實驗欄位。這不是把 Run 固定值當成可選量測變數；[ADR-0063 的 Native／Labber 分工](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)另定量測變數的驗證和匯出選集。
 
 ## 缺值、版本和遷移
@@ -37,4 +38,4 @@ Mux Echo／Ramsey 的實際 detune 隨 Tone、不隨 delay；舊做法把它和�
 
 ## 依據與邊界
 
-使用者 2026-11-24 追認 liaison 依授權代答的 v1 和離線 writer 取捨。歷史 carrier 與原 cfg 不同時，Mux Ramsey 頻率建議基準可能和舊畫面不同。當時不改 workflow aggregate 或選集，大陣列若有需求另議。作者接縫見 [experiment 文件](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)，離線輸入與寫入邊界見[遷移說明](../../migrations/README.md#legacy-resultdatabase--native-storage)。原調查與裁定工作檔未入庫。
+使用者 2026-11-24 追認 liaison 依授權代答的 v1 和離線 writer 取捨。歷史 carrier 與原 cfg 不同時，Mux Ramsey 頻率建議基準可能和舊畫面不同。當時不改 workflow aggregate 或選集，若要存大量陣列，再評估表示方式，不沿用 v1 短向量的假設。作者接縫見 [experiment 文件](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)，離線輸入與寫入邊界見[遷移說明](../../migrations/README.md#legacy-resultdatabase--native-storage)。原調查與裁定工作檔未入庫。
