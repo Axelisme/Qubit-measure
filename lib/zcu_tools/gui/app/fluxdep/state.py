@@ -141,7 +141,7 @@ class SpectrumEntry:
     aligned: bool = False
     points_completed: bool = False  # A result was committed, including zero points.
     alignment_source: str | None = None
-    # True marks a flux jump between this spectrum and the previous one in load order.
+    # True marks a flux jump between this spectrum and its predecessor in the current order.
     # The first spectrum retains its value, but it has no predecessor to mark.
     flux_jump: bool = False
     # True means selected on the raw (device, GHz) grid; None means unpublished.

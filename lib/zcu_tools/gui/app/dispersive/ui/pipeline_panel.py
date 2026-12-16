@@ -763,8 +763,8 @@ class PipelinePanelWidget(QWidget):
 
         self._runner.submit(
             _predict,
-            on_done=self._on_tune_done,
-            on_error=self._on_tune_failed,
+            on_done=self._scope.callback(self._on_tune_done),
+            on_error=self._scope.callback(self._on_tune_failed),
             run_in_pool=True,
         )
 
@@ -830,8 +830,8 @@ class PipelinePanelWidget(QWidget):
 
         self._runner.submit(
             _optimise,
-            on_done=self._on_auto_tune_done,
-            on_error=self._on_auto_tune_failed,
+            on_done=self._scope.callback(self._on_auto_tune_done),
+            on_error=self._scope.callback(self._on_auto_tune_failed),
             run_in_pool=True,
         )
 

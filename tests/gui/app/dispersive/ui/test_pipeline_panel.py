@@ -88,8 +88,6 @@ class _SyntheticPipeline(Controller):
         super().__init__(DispersiveState())
         self.release = Event()
         self.failure: str | None = None
-        self.prediction: tuple[float, float] | None = None
-        self.sample_params: tuple[float, float] | None = None
         self.auto_tune_start: tuple[float, float] | None = None
 
     def compute_preprocess(self) -> PreprocessResult:
@@ -102,13 +100,11 @@ class _SyntheticPipeline(Controller):
     def predict_sample_points(
         self, fluxs: NDArray[np.float64], g: float, bare_rf: float
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        self.sample_params = (g, bare_rf)
         return np.full_like(fluxs, 5.25), np.full_like(fluxs, 5.75)
 
     def predict_dispersive(
         self, g: float, bare_rf: float, *, return_dim: int = 2
     ) -> tuple[NDArray[np.float64], ...]:
-        self.prediction = (g, bare_rf)
         fluxs = self.predict_flux_axis()
         return np.full_like(fluxs, 5.25), np.full_like(fluxs, 5.75)
 
@@ -290,7 +286,7 @@ def _accept_and_export(ui: ComponentDriver, output: Path) -> tuple[float, float 
 def test_typed_frequencies_sync_with_sliders_and_export_without_rounding(
     ready_pipeline, tmp_path
 ):
-    ctrl, ui, evidence = ready_pipeline
+    _, ui, evidence = ready_pipeline
     ui.enter_text(object_name=_G_FIELD, value="52.35")
     # Walk the real tab order; driver mouse events do not assign Qt focus.
     for _ in range(20):
@@ -301,12 +297,15 @@ def test_typed_frequencies_sync_with_sliders_and_export_without_rounding(
     ui.enter_text(object_name=_RF_FIELD, value="5432.13", commit=False)
     ui.press_key(Qt.Key.Key_Tab)  # commit via focus loss, not Enter
     assert not ui.text_input(object_name=_RF_FIELD).focused
+    (before_sample,) = ui.plots().axes
     ui.click("Add sample flux")
-    assert ctrl.sample_params == pytest.approx((0.05235, 5.43213), rel=1e-13)
+    (with_sample,) = ui.plots().axes
+    assert with_sample.visible_curves == before_sample.visible_curves + 1
+    assert ui.observe("Auto tune").enabled
     assert _accept_and_export(ui, tmp_path / "precise.json") == pytest.approx(
         (0.05235, 5.43213), rel=1e-13
     )
-    assert ctrl.prediction == pytest.approx((0.05235, 5.43213), rel=1e-13)
+    assert {"Ground state", "Excited state"} <= set(ui.legends().texts)
     ui.screenshot(evidence / "08-fractional-export.png")
 
     # A keyboard step starts at the nearest visual tick and commits the next one.
@@ -340,25 +339,37 @@ def test_typed_frequencies_sync_with_sliders_and_export_without_rounding(
     ui.screenshot(evidence / "11-slider-corrected.png")
 
 
-@pytest.mark.parametrize(
-    ("g", "rf", "expected_seed"),
-    [("52.35", "5432.13", (0.05235, 5.43213)), ("250.75", "4250.5", (0.2, 5.0))],
-)
-def test_auto_tune_preserves_result_precision_and_clamps_only_the_start(
-    ready_pipeline, tmp_path, g, rf, expected_seed
-):
-    ctrl, ui, evidence = ready_pipeline
+def _run_auto_tune(ui: ComponentDriver, g: str, rf: str) -> None:
     ui.enter_text(object_name=_G_FIELD, value=g)
     ui.enter_text(object_name=_RF_FIELD, value=rf)
     ui.click("Add sample flux")
     ui.click("Auto tune")
     qt_until(lambda: ui.observe("Auto tune").enabled, label="auto tune done")
+
+
+@pytest.mark.parametrize(
+    ("g", "rf", "expected_seed"),
+    [("52.35", "5432.13", (0.05235, 5.43213)), ("250.75", "4250.5", (0.2, 5.0))],
+)
+def test_auto_tune_passes_a_bounded_start_to_the_optimizer(
+    ready_pipeline, g, rf, expected_seed
+):
+    ctrl, ui, _ = ready_pipeline
+    _run_auto_tune(ui, g, rf)
+    # The initial guess is not shown by the UI; observe it at the optimizer seam.
     assert ctrl.auto_tune_start == pytest.approx(expected_seed, rel=1e-13)
+
+
+def test_auto_tune_preserves_result_precision_in_fields_and_export(
+    ready_pipeline, tmp_path
+):
+    _, ui, evidence = ready_pipeline
+    _run_auto_tune(ui, "250.75", "4250.5")
     assert float(ui.text_input(object_name=_G_FIELD).text) == pytest.approx(53.2712345)
     assert float(ui.text_input(object_name=_RF_FIELD).text) == pytest.approx(5423.45678)
-    ui.screenshot(evidence / f"12-auto-tuned-from-{g}.png")
+    ui.screenshot(evidence / "12-auto-tuned.png")
     assert _accept_and_export(ui, tmp_path / "auto-tuned.json") == (
         0.0532712345,
         5.42345678,
     )
-    ui.screenshot(evidence / f"13-auto-exported-from-{g}.png")
+    ui.screenshot(evidence / "13-auto-exported.png")

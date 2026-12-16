@@ -54,7 +54,7 @@ class FitExportReceipt:
 
     savepath is the predictor path written. params is (EJ, EC, EL) in GHz.
     frame gives the zero-output offset and signed native device periods.
-    spectrums names the aligned scans used, in load order. With no component
+    spectrums names the aligned scans used, in the supplied order. With no component
     writeback, component is None and period_changes is empty; otherwise they
     identify the target and map written devices to (old or None, new) periods.
     warnings contains diagnostics for the caller to present, or an empty tuple.
@@ -152,7 +152,7 @@ def export_fluxdep_fit(
     """Write a v2 fluxonium predictor at predictor_path (parent must exist).
 
     params is the current (EJ, EC, EL) in GHz. Pass all loaded spectra in
-    load order, keyed by source name: flux jumps across that order define
+    collection order, keyed by source name: flux jumps across that order define
     segments, and the aligned spectra supply the frame independently of
     any picked points or search selection. Return the written path, frame
     and diagnostics. Supply target with a planner to additionally update the

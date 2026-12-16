@@ -254,7 +254,7 @@ If the region or distance changes the fit inputs, run J4 and J5 again with `fit_
 
 ### Export the accepted fit
 
-Pass the accepted GHz parameters, all spectra in load order, and the output path to [`export_fluxdep_fit`](../../gui/app/fluxdep/core.py). Use the `FluxdepSpectrum` values kept in the v3 session, including unaligned spectra: their flux-jump marks can separate aligned scans. The [Notebook](../../../../notebook_md/analysis/fluxdep_fit.md) calls the same exporter. Neither file-only export nor optional global writeback appends to the ledger.
+Pass the accepted GHz parameters, all spectra in the current collection order, and the output path to [`export_fluxdep_fit`](../../gui/app/fluxdep/core.py). Use the `FluxdepSpectrum` values kept in the v3 session, including unaligned spectra: their flux-jump marks can separate aligned scans. The [Notebook](../../../../notebook_md/analysis/fluxdep_fit.md) calls the same exporter. Neither file-only export nor optional global writeback appends to the ledger.
 
 ```python fragment
 from pathlib import Path
@@ -287,7 +287,7 @@ The same numerical rules serve scripts, Notebook, and Qt. Qt adapters translate 
 
 ## 從多張譜推導 flux frame
 
-[`derive_flux_frame`](flux_frame.py) 接受依載入順序排列的已對齊譜，不讀取檔案或 fit。
+[`derive_flux_frame`](flux_frame.py) 接受已對齊的譜，依傳入的順序處理，不讀取檔案或 fit。
 呼叫端用每張譜的 half、period、掃描儀器、原生單位與 acquisition snapshot 建立 `FrameScan`。
 先按所有已載入譜的 flux jump 標記切段，再把段號交給已對齊的譜。
 
@@ -335,7 +335,7 @@ Pass `SearchExecution(cancel_requested=...)` to supply a worker-safe predicate. 
 
 ## Cross-spectrum filtering
 
-[`cross_selection`](cross_selection.py) keeps a region on each raw device × GHz grid. A stroke edits cells whose centers fall within its radius after mapping the grid through the current alignment and normalizing by joint bounds. `select_points` looks up each point's nearest native cell on each axis, then downsamples the eligible points together in normalized flux/GHz. Changing points or alignment does not change the region. `project_cross_selection` compares the same current point cloud under two selections for Show changes, including Undo. Equal coordinates do not merge point identities.
+[`cross_selection`](cross_selection.py) keeps a region on each raw device × GHz grid. A stroke edits cells whose centers fall within its radius after mapping the grid through the current alignment and normalizing by joint bounds. `select_points` looks up each point's nearest native cell on each axis, then downsamples the eligible points together in normalized flux/GHz. Thinning uses spectrum names so reordering the collection does not change which points are kept. The returned masks follow the input order. Changing points or alignment does not change the region. `project_cross_selection` compares the same current point cloud under two selections for Show changes, including Undo. Equal coordinates do not merge point identities.
 
 [`stroke`](stroke.py) 判斷格點或點雲到筆畫線段的最近距離。先以各軸的跨度正規化，再把距離不超過筆刷半徑的點納入。單點筆畫是圓；半徑為零時，只影響筆畫上的點。OneTone 門檻、筆刷半徑與跨譜 Min distance 都接受有限非負值。TwoTone 偵測器仍依各來源的檢定格數決定 NFA 上限。
 

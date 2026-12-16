@@ -370,7 +370,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 ### Device snapshot 標量的解讀 owner
 
-**規則。** `device` 擁有 acquisition snapshot 到 `DeviceScalar(value, unit)` 的解讀。`device.snapshot_scalar_values` 讀指名的儀器，`device.snapshot_numeric_values` 讀全部帶有限數值的儀器。Fluxdep Load 用後者保存每台有有限數值的儀器，不限於被掃儀器。兩個 app 的共用 Load 對話框也用它建立裝置選項，預選只看名字。`analysis.flux` 擁有換算時的單位比對，apps 不解讀 driver settings 或 cfg。
+**規則。** `device` 擁有 acquisition snapshot 到 `DeviceScalar(value, unit)` 的解讀。`device.snapshot_scalar_values` 讀指名的儀器，`device.snapshot_numeric_values` 讀全部帶有限數值的儀器。Fluxdep Load 用後者保存每台有有限數值的儀器，不限於被掃儀器。兩個 app 的共用 Load 對話框用 `device.snapshot_numeric_names` 建立裝置選項，只讀有限數值的儀器名，不讀單位。`analysis.flux` 擁有換算時的單位比對，apps 不解讀 driver settings 或 cfg。
 
 **例子。** 指名讀取時，名稱缺席不回傳該鍵，名稱在但沒有有限數值則報錯。讀全部時，缺值、非數值、bool 或非有限數值都略過。兩種讀法都把缺單位視為 `native`，讀取的數值項帶無效單位就報錯並指名。詳細契約見 [Device README](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)。
 

@@ -1,5 +1,6 @@
 """Selector controls/canvas and injected preview delivery through public seams."""
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -193,13 +194,37 @@ def test_distance_drag_previews_until_release_and_undo_restores_start(
     qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
     driver.screenshot(tmp_path / "04-distance-undone.png")
 
-    driver.enter_text(value="25", object_name=field)
-    with driver.hold_at(*end) as move:
-        move(start)
-        move(end)
-    assert driver.text_input(object_name=field).text == "25"
-    driver.click(undo)
-    assert not driver.observe(undo).enabled
+
+@pytest.mark.parametrize(
+    ("committed", "tick"), [("25", "10"), ("0.00001", "0")], ids=["clamped", "rounded"]
+)
+def test_distance_drag_back_to_start_commits_only_if_handle_moved(
+    shown_selector: ComponentDriver, tmp_path: Path, committed: str, tick: str
+) -> None:
+    driver = shown_selector
+    field = "fluxdep.picker.min_distance_percent"
+    bounds = driver.observe(object_name="fluxdep.picker.min_distance").bounds
+    assert bounds is not None
+    x, y, width, height = bounds
+    evidence = Path(os.environ.get("FLUXDEP_REVIEW_EVIDENCE", str(tmp_path)))
+    handle = (x + (width - 8 if tick == "10" else 7), y + height // 2)
+
+    driver.enter_text(value=committed, object_name=field)
+    driver.click_at(*handle)
+    assert driver.text_input(object_name=field).text == committed
+    driver.screenshot(evidence / f"distance-{tick}-01-no-move.png")
+
+    with driver.hold_at(*handle) as move:
+        move((x + width // 2, handle[1]))
+        assert 0 < float(driver.text_input(object_name=field).text) < 10
+        move(handle)
+        assert driver.text_input(object_name=field).text == tick
+        driver.screenshot(evidence / f"distance-{tick}-02-drag-return.png")
+    assert driver.text_input(object_name=field).text == tick
+    driver.screenshot(evidence / f"distance-{tick}-03-committed.png")
+
+    driver.click("Undo (Ctrl+Z)")
+    assert driver.text_input(object_name=field).text == committed
 
 
 def test_toolbar_erase_restore_and_undo_are_independent_of_brush_mode(

@@ -293,6 +293,7 @@ class SelectorWidget(InteractiveMplWidget):
         self.quiesce()
 
     def _build_distance_controls(self) -> None:
+        self._distance_moved = False
         self._distance = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self._distance.setRange(0, _DISTANCE_STEPS_PER_FRACTION // 10)
         self._distance.setAccessibleName("Min distance")
@@ -362,12 +363,13 @@ class SelectorWidget(InteractiveMplWidget):
         self._distance_percent.set_rejection(None)
 
     def _finish_distance_drag(self) -> None:
-        # Qt emits no valueChanged when the handle returns to its starting position.
-        if (
-            self._input_open()
-            and self._distance.sliderPosition() == self._distance.value()
-        ):
-            self._project_distance(self._observed.min_distance)
+        moved = self._distance_moved
+        self._distance_moved = False
+        # Qt emits no valueChanged if the handle returns to the starting tick.
+        # Commit that tick only after a real move, not a press on a rounded handle.
+        position = self._distance.sliderPosition()
+        if moved and position == self._distance.value():
+            self._commit_distance(position / _DISTANCE_STEPS_PER_FRACTION)
 
     def _choose_navigation(self, tool: NavigationTool) -> None:
         self._navigation_tool = tool
@@ -471,6 +473,7 @@ class SelectorWidget(InteractiveMplWidget):
         )
 
     def _preview_distance(self, position: int) -> None:
+        self._distance_moved = True
         if self._input_open():
             self._show_distance_percent(position / _DISTANCE_STEPS_PER_FRACTION)
             self._schedule_preview()

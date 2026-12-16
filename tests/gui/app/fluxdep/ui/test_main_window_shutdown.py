@@ -338,7 +338,8 @@ def test_close_cancels_search_and_force_discards_its_late_success(
             assert not window.isVisible()
 
             release.set()
-            assert search_runner.quiesce()
+            # The released worker imports Numba before reaching its cancel check.
+            assert search_runner.quiesce(timeout_ms=30_000)
             assert cancellation_observed.is_set()
             outcome = ctrl.search.outcome(token)
             assert outcome is not None and outcome.status == "cancelled"

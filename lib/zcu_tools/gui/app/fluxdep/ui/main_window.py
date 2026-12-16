@@ -202,8 +202,7 @@ class MainWindow(QMainWindow):
 
     def deleteLater(self) -> None:
         """Retire view callbacks before direct Qt deletion, without domain shutdown."""
-        self._close_edit_dialog()
-        self._event_scope.close()
+        self._dispose_view()
         super().deleteLater()
 
     def _build_ui(self) -> None:
@@ -858,6 +857,12 @@ class MainWindow(QMainWindow):
         if self._disposed:
             return
         self._shutting_down = True
+        self._dispose_view()
+        self._ctrl.interactive.dispose()
+        self._disposed = True
+
+    def _dispose_view(self) -> None:
+        """Close scopes of resident views before Qt can delete their widgets."""
         self._close_edit_dialog()
         self._event_scope.close()
         self._release_spectrum_editors()
@@ -865,8 +870,7 @@ class MainWindow(QMainWindow):
         self._twotone_views.clear()
         if self._analyze_panel is not None:
             self._analyze_panel.dispose()
-        self._ctrl.interactive.dispose()
-        self._disposed = True
+            self._analyze_panel = None
 
     def _teardown(self, event: QCloseEvent | None = None) -> None:
         self.dispose()

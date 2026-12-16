@@ -14,7 +14,7 @@ from qtpy.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from zcu_tools.analysis.fluxdep import project_native_spectrum
 from zcu_tools.analysis.fluxdep.native import project_labber_spectrum
 from zcu_tools.datafile import Container, LabberData, read_spectrum_source
-from zcu_tools.device import snapshot_numeric_values
+from zcu_tools.device import snapshot_numeric_names
 from zcu_tools.experiment.native_persistence import device_snapshot_from_container
 from zcu_tools.gui.widgets.load_dialog import LoadDataDialog, LoadLocation
 
@@ -152,7 +152,7 @@ class NativeSpectrumDialog(LoadDataDialog):
         snapshot = (
             device_snapshot_from_container(source) if source is not None else None
         )
-        recorded = snapshot_numeric_values(snapshot or {})
+        recorded = snapshot_numeric_names(snapshot or {})
         choices = self._device_choices
         preferred = self._recorded_device(source) if source is not None else None
         default = preferred or choices.default

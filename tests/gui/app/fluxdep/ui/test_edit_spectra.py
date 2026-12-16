@@ -6,7 +6,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from qtpy.QtCore import Qt
+from qtpy.QtCore import QModelIndex, Qt
+from qtpy.QtWidgets import QComboBox, QListWidget
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
@@ -14,7 +15,11 @@ from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._points import synthetic_pick_state
-from tests.gui.app.fluxdep._window import SPECTRUM_CHOICE, close_discarding_changes
+from tests.gui.app.fluxdep._window import (
+    SPECTRUM_CHOICE,
+    close_discarding_changes,
+    named,
+)
 
 _EDIT = "fluxdep.spectrum.edit"
 _TYPE = "fluxdep.edit.type"
@@ -24,7 +29,7 @@ _JUMP = "Flux jump before this spectrum"
 
 
 @pytest.fixture
-def spectra_window(qapp) -> Iterator[tuple[MainWindow, InteractiveQueue]]:
+def spectra_controller() -> tuple[Controller, InteractiveQueue]:
     queue = InteractiveQueue()
     ctrl = Controller(FluxDepState(), interactive_background=queue.submit)
     bias = np.linspace(-0.4, 0.6, 80)
@@ -58,6 +63,14 @@ def spectra_window(qapp) -> Iterator[tuple[MainWindow, InteractiveQueue]]:
         synthetic_pick_state(ctrl.state, "runs/b.hdf5"),
     )
     ctrl.set_flux_jump("runs/c.hdf5", flux_jump=True)
+    return ctrl, queue
+
+
+@pytest.fixture
+def spectra_window(
+    qapp, spectra_controller
+) -> Iterator[tuple[MainWindow, InteractiveQueue]]:
+    ctrl, queue = spectra_controller
     window = MainWindow(ctrl)
     window.show()
     try:
@@ -160,6 +173,38 @@ def test_edit_spectra_applies_five_actions_without_switching_on_row_selection(
     driver.click(object_name=SPECTRUM_CHOICE)
     driver.screenshot(evidence / "09-spectrum-menu.png")
     driver.press_key(Qt.Key.Key_Escape)
+
+
+def test_row_drag_updates_controller_list_and_spectrum_menu(
+    spectra_window, spectra_controller
+):
+    window, _ = spectra_window
+    ctrl, _ = spectra_controller
+    driver = ComponentDriver(window)
+    driver.click("Edit…")
+    edit = driver.dialog("Edit spectra")
+    listing = named(window, QListWidget, "fluxdep.edit.list")
+    menu = named(window, QComboBox, SPECTRUM_CHOICE)
+    model = listing.model()
+    assert model is not None
+    root = QModelIndex()
+    # Offscreen Qt cannot complete a native drag. moveRow delivers the same
+    # pre-move insertion slot to the editor's rowsMoved handler.
+    for source, destination, order in (
+        (1, 3, ("runs/a.hdf5", "runs/c.hdf5", "runs/b.hdf5")),
+        (2, 0, ("runs/b.hdf5", "runs/a.hdf5", "runs/c.hdf5")),
+    ):
+        assert model.moveRow(root, source, root, destination)
+        assert ctrl.list_spectrums() == list(order)
+        assert [
+            next(line for line in row.text.splitlines() if ".hdf5" in line)
+            for row in edit.list_rows()
+        ] == [f"{i}   {name}" for i, name in enumerate(order, 1)]
+        captions = [menu.itemText(i) for i in range(menu.count())]
+        assert [text.split(" — ")[0] for text in captions if ".hdf5" in text] == [
+            f"{i}/3 · {name}" for i, name in enumerate(order, 1)
+        ]
+    edit.click("Close")
 
 
 def test_edit_is_disabled_while_sample_computes(spectra_window):

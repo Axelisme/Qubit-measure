@@ -164,7 +164,7 @@ class LinePickerWidget(InteractiveMplWidget):
     def show_flux_jump(self, *, checked: bool, has_predecessor: bool) -> None:
         """Show the saved marker without sending a command.
 
-        If there is no predecessor in load order, show the value but disable editing.
+        If there is no predecessor in the current order, show the value but disable editing.
         """
         self._flux_jump.setChecked(checked)
         self._flux_jump.setEnabled(has_predecessor)

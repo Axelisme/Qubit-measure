@@ -12,7 +12,7 @@ python -m apps.fluxdep
 
 不必開 entry。在 Spectra 載入 HDF5，依[分析步驟](#譜集合與分析步驟)對齊、採點與搜尋。在 Fit → Search 填 **Predictor:**，按 **Export** [寫出結果](#entry-and-export)。
 
-腳本可用同一個匯出器，不必啟動 GUI 或使用 MCP，見 [ADR-0075](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。將選定的路徑、GHz 的 fit 參數及所有譜依載入順序傳入：
+腳本可用同一個匯出器，不必啟動 GUI 或使用 MCP，見 [ADR-0075](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。將選定的路徑、GHz 的 fit 參數及所有譜依目前的排列順序傳入：
 
 ```python
 from pathlib import Path
@@ -53,7 +53,7 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 
 **Alignment source:** 只列已對齊、沒有來源的其他譜。不篩儀器、單位或線距；直接使用來源的數字，不換算。來源改線時，跟隨的譜一起更新。來源改選另一張譜時，跟隨的譜改指同一張，關係不形成鏈。選 **None** 或移除來源時，跟隨的譜保留當下的線。
 
-Spectra／Fit、Align／Sample 與 Filter／Search／Show 切換時沿用已開啟的頁面。隱藏的頁面不接收快捷鍵，也不送出新預覽。點或對齊在 Filter 隱藏時改變，回來才更新一次；沒變就沿用上一張圖。換譜時重建 Align 和 Sample，還原各自在記憶體的視野與設定。
+Spectra／Fit、Align／Sample 與 Filter／Search／Show 切換時沿用已開啟的頁面。隱藏的頁面不接收快捷鍵，也不送出新預覽。點或對齊在 Filter 隱藏時改變，回來才更新一次。Show 也只在可見時重畫，返回時若結果、來源或已套用的顯示設定沒變，就沿用上一張圖。換譜時重建 Align 和 Sample，還原各自在記憶體的視野與設定。
 
 ### TwoTone 採點
 

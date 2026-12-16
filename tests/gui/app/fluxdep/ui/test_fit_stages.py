@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -34,6 +36,7 @@ from tests.gui.app.fluxdep._window import (
     fit_stage_button,
     fit_stage_status,
     named,
+    show_canvas,
 )
 
 
@@ -310,6 +313,56 @@ def test_search_stays_shown_but_disabled_when_it_locks_later(panel):
     )
     assert widget.current_tab == "search"
     assert _search_inputs_enabled(widget) == (False, False)
+
+
+@pytest.mark.parametrize("leave_fit", [True, False], ids=["spectra", "search"])
+def test_show_defers_redraw_until_visible(
+    window, tmp_path, search_database_hdf5, leave_fit
+):
+    view, ctrl = window
+    driver = ComponentDriver(view)
+    driver.resize_window(1100, 800)
+    evidence = Path(os.environ.get("FLUXDEP_REVIEW_EVIDENCE", str(tmp_path)))
+    tag = "spectra" if leave_fit else "search"
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    _record_fit(ctrl, search_database_hdf5)
+    driver.select_tab("Fit")
+    driver.click(object_name="fluxdep.fit.stage.show")
+    figure = show_canvas(view).figure
+    (before,) = figure.axes
+    driver.screenshot(evidence / f"show-{tag}-01-before.png")
+
+    def leave() -> None:
+        if leave_fit:
+            driver.select_tab("Spectra")
+        else:
+            driver.click(object_name="fluxdep.fit.stage.search")
+
+    def return_to_show() -> None:
+        if leave_fit:
+            driver.select_tab("Fit")
+        else:
+            driver.click(object_name="fluxdep.fit.stage.show")
+
+    leave()
+    driver.screenshot(evidence / f"show-{tag}-02-away.png")
+    ctrl.set_points(
+        "b", np.array([0.8]), np.array([4.8]), synthetic_pick_state(ctrl.state, "b")
+    )
+    assert figure.axes == [before], (
+        "a source change must not rebuild the hidden overlay"
+    )
+    _record_fit(ctrl, search_database_hdf5)
+    assert figure.axes == [before], "a new fit must not rebuild the hidden overlay"
+
+    return_to_show()
+    (updated,) = figure.axes
+    assert updated is not before
+    driver.screenshot(evidence / f"show-{tag}-03-return.png")
+    leave()
+    return_to_show()
+    assert figure.axes == [updated], "returning without a change keeps the drawing"
+    driver.screenshot(evidence / f"show-{tag}-04-unchanged.png")
 
 
 def test_show_stays_shown_with_display_disabled_while_locked(

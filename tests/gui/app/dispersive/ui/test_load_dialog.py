@@ -235,6 +235,37 @@ def test_preview_names_assumed_zero_devices_without_blocking_load(
         qapp.processEvents()
 
 
+@pytest.mark.parametrize("unrelated_unit", ["", 17])
+def test_native_preview_ignores_an_unrelated_device_unit(
+    qapp, tmp_path, unrelated_unit
+):
+    path = native_spectrum_file(
+        tmp_path / "unrelated-device.h5",
+        {
+            "bias": {"value": 0.001, "value_unit": "A"},
+            "unrelated": {"value": 0.1, "value_unit": unrelated_unit},
+        },
+    )
+    dialog = LoadOnetoneDialog(
+        _FRAME,
+        experiments=_EXPERIMENTS,
+        recorded_device=synthetic_lab().recorded_flux_device,
+    )
+    dialog.show()
+    driver = ComponentDriver(dialog)
+    try:
+        driver.enter_text(object_name="load.file", value=str(path))
+        assert driver.observe("OK").enabled
+        driver.click("OK")
+        request = dialog.result_request()
+        assert request is not None
+        assert request.device == "bias"
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        qapp.processEvents()
+
+
 def test_labber_preview_reports_the_projection_error(qapp, tmp_path):
     path = tmp_path / "three-axes.hdf5"
     axes = [

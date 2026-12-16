@@ -79,6 +79,7 @@ GUI 在既有操作 lease 後、core 前，Notebook 在建立 caller-owned `RunC
 
 - `snapshot_scalar_values` 只讀指名的儀器。缺席不回傳；在場卻缺少有限數值（不含布林）時，拋出指名儀器的 `ValueError`。
 - `snapshot_numeric_values` 依 snapshot 順序讀取所有帶有限整數或浮點數的儀器。缺值、布林、非數值和非有限數值都略過。
+- `snapshot_numeric_names(snapshot)` 用相同的數值條件依序列出儀器名，不讀單位。Load 的 Device 選單用它提供選項，載入資料時才驗證實際使用的單位。
 
 ## `BaseDeviceInfo`（`base.py:15`）
 
