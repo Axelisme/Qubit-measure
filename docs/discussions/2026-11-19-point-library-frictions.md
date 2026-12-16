@@ -23,7 +23,7 @@ basis:
 
 1. **改 Ramsey 頻率。** Agent 用 measure-gui MCP 做 FTF 模擬 CZ；Ramsey 只寫 `$qubit.freq`，agent 另手改 library pulse。曾比照 `onetone/freq` 提議讓頻率相同的 drive pulse 各有可選列，也考慮讓 library 持久參照 scalar。後者違反 [resolve-once](../adr/0037-measure-gui-value-lookup-resolve-once.md)。使用者不同意只連動頻率：換頻後 gain、length 也得重校，只改 freq 是半成品。兩份 Ramsey guide 已寫明用 Rabi 或 zigzag 重校，不另外補文件。
 2. **改回工作設定。** 要手改 library 與 parameters，再各自帶 revision reload；point 檔不在 Git，receipt 只在 GUI 記憶體，不能直接還原。曾建議先複製三份 YAML，也比過手動具名 snapshot 加 restore，以及用 receipt 找提交後的完整狀態。使用者追問何必複製；複製只為留原狀，不是直接改檔有顧慮。使用者接受自行改回，不新增機制，也維持 [ADR-0065](../adr/0065-cfg-editing.md) 不做 reverse undo。
-3. **已開 tab 看不出過時。** Reload 後舊 tab 仍用原 capture。曾提唯讀的來源變更標記、自動 Refresh 或只寫文件。自動 Refresh 違反固定來源；[ADR-0065](../adr/0065-cfg-editing.md#measure-tab-的-input-與-使用)與 [ADR-0081](../adr/0081-point-data-disk-sync.md#外部改檔由-watcher-重載)已交代 reload 的作用，使用者因維護成本不加標記。
+3. **已開 tab 看不出過時。** Reload 後舊 tab 仍用原 capture。曾提唯讀的來源變更標記、自動 Refresh 或只寫文件。自動 Refresh 違反固定來源；[ADR-0065 的固定來源](../adr/0065-cfg-editing.md#固定來源與-form-library-key)與 [ADR-0081](../adr/0081-point-data-disk-sync.md#外部改檔由-watcher-重載)已交代 reload 的作用，使用者因維護成本不加標記。
 4. **工作點的 crosstalk。** Coupler 對 F1、F2 有 crosstalk，三條電流要聯合計算，agent 曾漏算。比過純求解加唯讀 RPC、再加多 device 設定命令，或只寫手算流程。使用者接受純函式，讓 agent 自己在腳本呼叫，不做 RPC 或 GUI 內建。多 device 的硬體設定也不能原子回滾。函式用法交給 measure MCP README；操作時是否會想到要用，留待後續任務觀察。
 
 ## 依據

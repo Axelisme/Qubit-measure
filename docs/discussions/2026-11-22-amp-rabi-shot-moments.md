@@ -21,7 +21,7 @@ basis:
 
 傳統 Amp Rabi 保留原 complex IQ 平均，以同一批保留且已校正的 shots 算六矩。Native 同一份 spec 保留必要變數、可選存 `iq_moments`；Labber 明選原 `data`，維持單 log。Experiment 先驗所有要保存的 native 變數，再選 Labber 子集。
 
-使用者 2026-11-22 要的是每點平均的標準誤，不是 reducer 或格式。Designer 同日代裁可選變數與匯出選集、校正 IQ 歸約和公開 `validate_variable`；使用者 2026-11-23 追認三項。現行 [native 與 Labber 邊界](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)、[校正後 IQ 矩](../adr/0093-acquisition-reduction-and-masks.md#選用校正後的-iq-矩)及[完成輪歸約](../adr/0093-acquisition-reduction-and-masks.md#round-在取數端歸約)分別說明三處責任。
+使用者 2026-11-22 要的是每點平均的標準誤，不是 reducer 或格式。Designer 同日代裁可選變數與匯出選集、校正 IQ 歸約和公開 `validate_variable`，使用者翌日追認，見[後記](#後記2026-11-23)。現行 [native 與 Labber 邊界](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)、[校正後 IQ 矩](../adr/0093-acquisition-reduction-and-masks.md#選用校正後的-iq-矩)及[完成輪歸約](../adr/0093-acquisition-reduction-and-masks.md#round-在取數端歸約)分別說明三處責任。
 
 ## 為什麼不把六矩變成必填
 
@@ -42,3 +42,7 @@ basis:
 離線 probe 用 Amp Rabi spec 與 offset 23 的合成逐發資料，首個完成輪保留 300／1200，執行 backend 一次、raw 物化一次。Mean、矩、SEM 和早停與同批資料相符；另驗有矩和 mean-only 的 native roundtrip、普通 reader 的單 log，以及錯軸使兩種資料輸出失敗但其他 artifacts 可保存。沒有操作真硬體，原始工件未入庫。
 
 SEM 不含 IQ 投影方向或 fit 參數的不確定度，不拿來當 fit 權重。每點保留 shots 少於兩發，或只有平均沒有統計量，就不畫該點的棒。
+
+## 後記（2026-11-23）
+
+使用者追認 Native 可選變數與 Labber 選集、校正 IQ 矩，以及公開 `validate_variable` 三項代裁。
