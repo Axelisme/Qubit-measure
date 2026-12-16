@@ -19,7 +19,7 @@
 
 ## Compiled timing 驗收
 
-用 [IR compiled timing analysis](../ir/README.md#compiled-timing-analysis) 取得實體 port、事件 cycle、body end 和含外殼的 shot end。輸入應為同次編譯，若用 lookup 就帶 DMEM。分析不推實際播放與 ADC 積分結尾；驗收者從時脈、波形、ADC window 和 post-delay 獨立算預期。比如起點 4 cycles、39 個 384 MHz generator clocks、post 0.0005 µs，在 430.08 MHz tProc 上是 `ceil(4 + 43.68 + 0.21504) = 48`，不能先把兩段各取整得到 49。比較每點的時序，不用 address、指令數或最長候選當正確性預期。見 [ADR-0083〈IR analysis 與驗收責任〉](../../../../../docs/adr/0083-program-macros-and-timelines.md#ir-analysis-與驗收責任)。
+用 [IR compiled timing analysis](../ir/README.md#compiled-timing-analysis) 取得實體 port、事件 cycle、body end 和含外殼的 shot end。分析不推實際播放與 ADC 積分結尾；驗收者從時脈、波形、ADC window 和 post-delay 獨立算預期。比如起點 4 cycles、39 個 384 MHz generator clocks、post 0.0005 µs，在 430.08 MHz tProc 上是 `ceil(4 + 43.68 + 0.21504) = 48`，不能先把兩段各取整得到 49。比較每點的時序，不用 address、指令數或最長候選當正確性預期。見 [ADR-0083〈IR analysis 與驗收責任〉](../../../../../docs/adr/0083-program-macros-and-timelines.md#ir-analysis-與驗收責任)。
 
 ## 設定型別
 
