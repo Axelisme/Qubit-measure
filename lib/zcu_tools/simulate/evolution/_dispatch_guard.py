@@ -18,11 +18,39 @@ from .kernel import (
 )
 from .kernels.common_frame_kernel import CommonFrameKernel
 from .kernels.multitone_gate import MultitoneGateKernel
+from .kernels.slow_envelope import low_carrier
 
 FULL_LOSS_PRECONDITIONS = {
     "full_loss": "collapse operators require CPU dop853",
     "full_loss_flux": "collapse operators require fixed flux and no supplied flux waveform",
 }
+
+
+def domains(geometry: Geometry) -> dict[str, NDArray[np.bool_]]:
+    """Partition structural row domains before costs and numerical guards.
+
+    Each domain's classifier owns its named candidate choices.
+    """
+    table = geometry.table
+    secular_only = ~table.has_collapse_operators
+    flux = geometry.flux_drive & (table.tones > 0) & secular_only
+    ordinary = ~flux & secular_only
+    constant = table.constant_envelopes(np.arange(len(table.timeline), dtype=np.int64))
+    single = ordinary & (table.tones == 1)
+    slow = single & constant
+    if table.tone_frequency_ghz.shape[1]:
+        slow &= low_carrier(table.tone_frequency_ghz[:, 0])
+    adiabatic = geometry.flux_drive & (table.tones == 0) & secular_only
+    return {
+        "idle": (table.tones == 0) & ~adiabatic & secular_only,
+        "adiabatic": adiabatic,
+        "flux": flux,
+        "slow": slow,
+        "plateau": single & constant & ~slow,
+        "shaped": single & ~constant,
+        "two": ordinary & (table.tones == 2) & constant,
+        "multiple": ordinary & (((table.tones == 2) & ~constant) | (table.tones >= 3)),
+    }
 
 
 def explicit_preconditions(
