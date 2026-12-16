@@ -25,12 +25,12 @@ basis:
 
 ## 為什麼合併型別
 
-2026-10-04 的 agent 為了讓 point 疊在 setup 上而分出兩套型別；同日移除 layering 後沒有合回。兩份參數檔的 header、結構與驗證已相同，沒有使用者要求拆型別。選檔早已看 target 有沒有 point，卻還要依 View 型別分派 clone 和 migration。Global 也曾以 setup、entry 等不同名稱出現，GUI 甚至列兩個指向同一份檔的目的地。
+2026-10-04 的 agent 為了讓 point 疊在 setup 上而分出兩套型別；同日移除 layering 後沒有合回。兩份參數檔的 header、結構與驗證已相同，沒有使用者裁決要求兩種型別。選檔早已看 target 有沒有 point，卻還要依 View 型別分派 clone 和 migration。Global 也曾以 setup、entry 等不同名稱出現，GUI 甚至列兩個指向同一份檔的目的地。
 
 使用者要管理層持有 focus，不要底層資料結構跟著分兩套。採用案也收斂 capture、writeback target、session target 和 `ParameterContext` 的 factory；完整來源仍要核對，不能只比 label。新 View 保留兩種 View 公開成員的聯集，不新占元件名稱。
 
 - 留兩套或只在一個函式加 Protocol，仍到處保留兩套型別；使用者已拒絕為單一函式加局部 Protocol。只合併 View 也會留下完全相同的 Document 和 General。只改 resources，管理層仍分兩套，未達這次採用的範圍。
-- 不讓 View 新增公共 `point` 屬性，因為現有元件也可以叫 `point`，會破壞零遷移。也不移出已保留名稱 `resolve`，那會改 lab 教學與 Notebook 用法而沒有對應好處。
+- 不讓 View 新增公共 `point` 屬性，因為元件也可以叫 `point`；新增這個屬性後，就不能再保證磁碟檔一律不用遷移。也不移出已保留名稱 `resolve`，那會改 lab 教學與 Notebook 用法而沒有對應好處。
 - 不把 global 那一組叫 Entry。Result entry 本身包含所有 point，兩個意思會混。當時把「Setup」視窗改名「Entry」，指的是 entry／point 管理，而非專指 global。
 
 ## 為什麼把整組留給 session
@@ -40,7 +40,7 @@ basis:
 採用案用 session 的 `DocumentSet` 收攏兩組，ContextService 改持有 `global_set` 與 `active_set`。固定捕捉稱 `DocumentSetCapture`，位置稱 `DocumentSetRef(entry_name, point)`。各檔開啟都用同形的 `point` 參數，revision 與 refresh 分別統一成 `document_revision(x)` 和 `refresh(*, strict=False) -> bool`。檔案仍不逐名回退；這裡的 focus 是文件選擇，不是 MCP 要不要跟著 GUI dialog。
 
 - Resources 一次開三檔會令壞 aliases 擋住 library，單檔操作也要多讀兩檔，而且缺乏注入 library `assets` 的位置。Notebook 和 migration 當時並不需要整組。另加惰性文件組只給 session 用，准入與 watcher 邏輯仍在 session；有第二個整組使用者時再考慮。
-- 不用 DocumentGroup，因為 library group 另指分區；ActiveDocuments 把內容與當前 focus 混在一起，WorkingSet 和 working point 混，其餘 Scope／Workspace／Environment／Context 已另有含義。位置也不叫 Target 或 Context，前者通常能寫檔，後者太寬。
+- 不用 DocumentGroup，因為 library group 另指分區；ActiveDocuments 把內容與當前 focus 混在一起，WorkingSet 和 working point 混，其餘 Scope／Workspace／Environment／Context 已另有含義。位置也不叫 `DocumentSetTarget` 或 `ContextTarget`：repo 的 Target 指會寫檔的物件，Context 語意太寬。
 
 ## 實作時的決定與追認
 
