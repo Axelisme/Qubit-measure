@@ -84,7 +84,7 @@ Caller 在同一 guarded turn 準備與安裝；adapter 不取得控制權或自
 
 [`Form.with_seed_metadata`](form.py) 傳回新 Form，以 canonical typed paths 宣告 FieldMeta。整份替換；同路徑優先於採用範本的 `Template.seed_metadata`。來源公式用 description，校準狀態用 uncalibrated 或 None。Template 只提供自己宣告的 metadata，不沿 Slot 翻找別的範本。
 
-Fresh `default_input` 保存 Expression、Slot 或 Template 的原始 seed、求值狀態和本次採用範本的 metadata。保留草稿的 Refresh 由新 factory 選擇 Hidden 與 Expr 的宣告，但轉交原 `seed_sources`、`seed_metadata`、`template_seed_metadata`，不跑 `initial_values` 或重算初值；Reset 才建立新初值。 [`Form.diagnostics`](form.py) 將既有 canonical errors 與目前及 seed 欄位合成 `FieldDiagnostic`，可用於 detached candidate，不重新驗證或抓來源。校準狀態只讀作者 metadata，未知為 None。
+Fresh `default_input` 保存 Expression、Slot 或 Template 的原始 seed、[`SeedSource`](diagnostics.py) 的 `available`／`missing`／`literal` 狀態和本次採用範本的 metadata。保留草稿的 Refresh 由新 factory 選擇 Hidden 與 Expr 的宣告，但轉交原 `seed_sources`、`seed_metadata`、`template_seed_metadata`，不跑 `initial_values` 或重算初值；Reset 才建立新初值。 [`Form.diagnostics`](form.py) 將既有 canonical errors 與目前及 seed 欄位合成 `FieldDiagnostic`，可用於 detached candidate，不重新驗證或抓來源。校準狀態只讀作者 metadata，未知為 None。
 
 ## 依賴方向
 

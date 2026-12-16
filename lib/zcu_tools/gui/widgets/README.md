@@ -12,7 +12,7 @@ Widget 接受宿主給的值與 callback，不持有 domain state。編輯 Form 
 
 **File…** 選單檔。**Folder…** 或檔案欄貼入資料夾路徑可逐檔瀏覽 `.h5`、`.hdf5`：按名稱排序後深度優先，不進符號連結目錄，位置計數含略過檔。預設開啟 **Skip other experiments**，僅用 metadata 比對呼叫端提供的名稱，不讀跳過檔的陣列。找不到下一檔或上一檔時保留位置並提示。
 
-關窗後宿主可保存 `load_location()`。下次傳回該 `LoadLocation`，恢復資料夾位置和 chooser 起始目錄，不預覽。首次從程序的工作目錄開始。
+要維持連續瀏覽，宿主在關窗後保存 `load_location()`。下次傳回該 `LoadLocation`，恢復資料夾位置和 chooser 起始目錄，不預覽。首次從程序的工作目錄開始。
 
 ## Module metadata block
 
@@ -24,4 +24,4 @@ Widget 接受宿主給的值與 callback，不持有 domain state。編輯 Form 
 
 ## Colours
 
-以擁有可見背景的 widget 呼叫 `error_colour`、`success_colour`、`warning_colour` 或 `accent_colour`，不以透明子 label 的 stylesheet 取代 palette。`secondary_colour` 混合 Text 與 Window。用 `set_foreground` 設 label 或文字控件的 palette，stylesheets 只留非色彩格式；表格和清單項用 `setForeground`。固定背景的 chip 保留成對的背景與前景。
+顯示新狀態時，以擁有可見背景的 widget 呼叫 [`colours.py`](colours.py) 的狀態色函式。它按目前的 `Window` 亮度選前景；`secondary_colour` 混合 `Text` 與 `Window` 來淡化說明。Label 或文字控件用 `set_foreground`（詳見 docstring 的 palette roles），表格和清單項用 `setForeground` 套用算出的顏色。Stylesheet 只留非色彩格式；固定背景的 chip 保留成對的背景與前景。

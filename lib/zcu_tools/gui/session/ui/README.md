@@ -42,8 +42,8 @@ Dialog 自持 QtAgg，由 QtAgg 調整 Figure 大小並轉換滑鼠座標。同�
 
 ## Predictor 與生命週期
 
-參數與 flux 控件共用一份 [`PredictorTrial`](../predictor_trial.py)，曲線控件持 canvas、markers 和跨圖視野，不持物理模型。Dialog 協調 Load、校準、live mode 和另存；查詢與 trial 的責任見 [Session〈獨立 predictor〉](../README.md#獨立-predictor)及 [ADR-0067〈獨立 predictor〉](../../../../../docs/adr/0067-gui-application.md#獨立-predictor)。
+參數與 flux 控件共用一份 [`PredictorTrial`](../predictor_trial.py)，曲線控件持 canvas、markers 和跨圖視野，不持物理模型。[`PredictorCurveCanvas`](predictor_canvas.py) 在 GUI thread 同步繪製 native 值／flux 雙 x 軸，拖動 marker 不作週期折回，出窗就平移視野。Dialog 協調 Load、校準、live mode 和另存；查詢與 trial 的責任見 [Session〈獨立 predictor〉](../README.md#獨立-predictor)及 [ADR-0067〈獨立 predictor〉](../../../../../docs/adr/0067-gui-application.md#獨立-predictor)。
 
-選檔後按 Load 才預填，Refresh files 只更新清單。載入 frame 時讀裝置快取，缺值留白，預選檔內第一台作軸。重開不覆寫手填值；live 讀值由 host 給，Dialog 不訂閱裝置。能量用 GHz、offset 用 Φ0、裝置用檔內單位。Fluxonium 有頻率及矩陣曲線，SQUID transmon 只顯示頻率。預填完成立即刷新並保存一次；手填先清舊結果、同步狀態和保存，再等 150 ms 重算。校準先呈現新 offset，再更新成功狀態，不修改元件。
+選檔後按 Load 才預填，Refresh files 只更新清單且盡量保留選取；空清單提示開 entry 或加入檔案。載入 frame 時讀裝置快取，缺值留白，預選檔內第一台作軸。重開不覆寫手填值；live 讀值由 host 給，Dialog 不訂閱裝置。能量用 GHz、offset 用 Φ0、裝置用檔內單位。Fluxonium 有頻率及矩陣曲線，SQUID transmon 只顯示頻率。預填完成立即刷新並保存一次；手填先清舊結果、同步狀態和保存，再等 150 ms 重算。校準先呈現新 offset，再更新成功狀態，不修改元件。
 
 宿主可啟用本機 cache，standalone 用 `enable_parameter_cache(cache_dir=...)` 設隔離目錄並還原。只在可寫且原稿可解析時保存；壞 cache 用空 trial 並報錯。只有 Save as 寫明示的 PredictorFile。唯讀禁本機編輯、模型另存及圖表工具列的 Customize、Subplots、Save；仍可檢視、縮放、平移或切圖，不改 live mode、不在關窗寫 cache。圖表編輯是 Qt modal；儲存 chooser 用非原生 Qt modal，讓宿主能辨識 modal 狀態。圖檔錯誤交宿主的 `DialogPresenter`。控制權規則見 [ADR-0070〈Measure Predictor〉](../../../../../docs/adr/0070-control-identity.md#measure-predictor)。
