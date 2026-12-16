@@ -6,7 +6,7 @@
 
 | 要做什麼 | 入口 |
 | --- | --- |
-| 新增實驗或改取數 | [實驗寫法指南](experiment-style.md) 的範本；[Experiment authoring](experiment-authoring.md#寫法慣例) 的 cfg、分析與保存寫法。 |
+| 新增實驗或改取數 | [擴充教學](../tutorial/README.md)走完新增流程，再從[實驗寫法指南](experiment-style.md)取範本；[Experiment authoring](experiment-authoring.md#寫法慣例)查 cfg、分析與保存寫法。 |
 | 接 Measure 表單、Analyze、寫回 | [Measure authoring](measure-authoring.md) 的預演、固定來源與寫回；[GUI contracts](gui-contracts.md) 的 adapter hooks 與 capability。 |
 | 設計 live plot 或 Analyze 圖 | [實驗呈現規則](figure-style.md) 的軸、色與誤差棒；下文的[即時圖工具](#即時圖工具)提供 artist 更新。 |
 | 掃單 resonator | [One-tone 家族](onetone/README.md) 列出 registry 入口與共用表單。 |
@@ -21,6 +21,8 @@
 實驗目錄的 `core.py` 擁有 cfg、Result、量測與分析政策。`gui.py` 用 Adapter 值接 Form、固定來源與寫回；core-only caller 不載入 GUI 附件。共用計算放在 `support/` 或數值 owner，不能反向 import leaf。通用取數放在 [`zcu_tools.experiment.v2.runtime`](../../lib/zcu_tools/experiment/v2/runtime/README.md)；取數程式的宣告與量化查 [Program v2](../../lib/zcu_tools/program/v2/README.md)。
 
 方向由 [ADR-0069〈核心與前端〉](../../docs/adr/0069-experiment-core-and-frontends.md#核心與前端)及 [ADR-0072〈實驗計算與 GUI 接線〉](../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線)管轄，`.importlinter` C15 擋 core 直接或間接依賴 GUI framework。重載與固定 support 的範圍見[作者的重載規則](measure-authoring.md#實驗重載)。測試框架接縫不 import `zcu_lab`，實驗定義改動走[離線 probe](../README.md#實驗定義的離線驗收)。
+
+實驗作者選擇擬合的資料、參數和 covariance，將 `fit_quality` 附在摘要。數值可用 [`compute_fit_quality`](../../lib/zcu_tools/analysis/fitting/README.md#fitting-helpers) 計算。框架不靠該欄位重判接受或寫回，見 [ADR-0085〈實驗保留的責任〉](../../docs/adr/0085-numerical-fitting-owners.md#實驗保留的責任)。分析的原生回傳值交給 [Measure 摘要驗證](../../lib/zcu_tools/gui/app/measure/README.md#immutable-definition-values)，不在 adapter 另寫 serializer。
 
 Gain 和 Freq 掃描各有自己的 Exp、Cfg、Native tag 及 GUI／MCP registry key，不用共用舊 tag 猜掃描軸。從 [`singleshot.t1_tone_sweep`](singleshot/t1_tone_sweep/__init__.py) 和 [`twotone`](twotone/__init__.py) 查 Notebook imports；用各變體的 `AXES_SPEC` 查存檔軸。頻率座標在 Native 用 Hz，在 Result 和圖用 MHz。對舊檔先按 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)分清結果 tag 與 cfg 相容性，再選入口。變體拆分的理由見[掃描身分裁定](../../docs/discussions/2026-12-02-native-sweep-identity-and-selective-read.md)。
 
@@ -60,13 +62,15 @@ T1 用第一輪第一個等待點的第一個 cycle（16 發）當參考。讀�
 
 完整 tone 清單是固定的綁定座標，`participants` 以原始索引選擇本次讀出，不重排已保存的完整 cfg。Label 只供顯示，不是元件身分或 ADC 編號。欄位編輯與 lowering 的分工見 [ADR-0079〈固定具名元素與參與清單〉](../../docs/adr/0079-form-field-transitions.md#固定具名元素與參與清單)，readout 路由與資料軸見 [ADR-0074](../../docs/adr/0074-flat-readout-module.md)。
 
-[Measure support 的 Mux 表單](support/measure/README.md#mux-表單初值)說明固定 capture、`$participants` 與 group tone 初值，並分開說明 spectroscopy 的 ringup 例外。接線、功率與 timing 要由操作員核對，初值不是硬體安全保證。
+[Measure support 的 Mux 表單](support/measure/README.md#mux-表單初值)說明固定 capture、`$participants`、group tone 初值與 one-tone spectroscopy 的 ringup 例外。Mux two-tone spectroscopy 的[表單](mux/twotone_spectrum/form.py)另用固定 relax delay，不讀 T1。接線、功率與 timing 要由操作員核對，初值不是硬體安全保證。
 
 單 resonator 的 `range_find` 與 `freq` 各有 core cfg；共用的是頻率格點和表單起始樹。掃描入口、初值、搜尋與寫回分工見 [One-tone 家族](onetone/README.md#共用表單初值)。Mux 的頻率掃描改用選定 tones 共用的 MHz offset；在 [Mux one-tone guide](mux/onetone/guide.md)查初值與分析來源，逐 tone 寫回的配對與缺資料行為查 [`mux.onetone.gui`](mux/onetone/gui.py)。
 
 ## Two-qubit 實驗清單
 
-`qubit1`、`qubit2` 是位置，不是元件名。[Mux 綁定驗證](support/measure/README.md#mux-綁定驗證)說明完整 group 如何驗證、如何在 ref／inline lowering 後核對 tone 數。操作員仍須按 [Two-qubit guide](two_qubit/guide.md#bind-qubit-positions-and-readout-tones) 核對接線及 tone 順序。下表是普通入口；要保留多個 herald 類別，見 [Heralded 實驗家族](heralded/README.md) 和 [ADR-0093 的分流條件](../../docs/adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)。
+`qubit1`、`qubit2` 是位置，不是元件名。[Mux 綁定驗證](support/measure/README.md#mux-綁定驗證)說明完整 group 如何驗證、如何在 ref／inline lowering 後核對 tone 數。操作員仍須按 [Two-qubit guide](two_qubit/guide.md#bind-qubit-positions-and-readout-tones) 核對接線及 tone 順序。FTF 控制鏈能執行不表示實機校準或 fidelity 已驗收。
+
+下表是普通入口，保存兩個位置的 9 格終端聯合計數。支援的入口可用 [Mux herald reset](two_qubit/guide.md#herald-reset-and-dedicated-heralded-entries) 篩初態，仍只保存終端分類。要保留多個 herald 類別，見 [Heralded 實驗家族](heralded/README.md) 和 [ADR-0093 的分流條件](../../docs/adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)。
 
 | 實驗 | Registry key／guide |
 | --- | --- |
@@ -99,7 +103,13 @@ T1 用第一輪第一個等待點的第一個 cycle（16 發）當參考。讀�
 
 ## Mux qubit numeric cores
 
-Mux drive scan 將各參與 tone 的座標依點配對，不取 Cartesian product。座標與 IQ 陣列按 `tone_indices` 對應原始 tone 位置；partial IQ 的 NaN 不當成已取數。查各 core 的 cfg、`run` 與 `AXES_SPEC`。例如 [`prepare_frequency_scan`](mux/twotone_spectrum/core.py) 和 [`prepare_amplitude_scan`](mux/amp_rabi/core.py) 準備每 tone 的量化格點，不執行取數；[Mux GE guide](mux/singleshot_ge/guide.md#read-the-figures) 分開說明 Live 的 probe row 與 Analyze 的準備態配色。Lab 的無 GUI 數值 helpers 不經 `support/measure/` 取得資料。
+Mux drive scan 將各參與 tone 的座標依點配對，不取 Cartesian product。座標與 IQ 陣列按 `tone_indices` 對應原始 tone 位置；partial IQ 的 NaN 不當成已取數。查各 core 的 cfg、`run` 與 `AXES_SPEC`。例如 [`prepare_frequency_scan`](mux/twotone_spectrum/core.py) 和 [`prepare_amplitude_scan`](mux/amp_rabi/core.py) 準備每 tone 的量化格點，不執行取數；[Mux GE guide](mux/singleshot_ge/guide.md#read-the-figures) 分開說明 Live 的 probe row 與 Analyze 的準備態配色。[GE 共用模型診斷](../../lib/zcu_tools/experiment/README.md#ge-模型診斷)說明診斷圖，名稱由各 core 決定。Lab 的無 GUI 數值 helpers 不經 `support/measure/` 取得資料。
+
+## 序列與量化入口
+
+- 要看普通 T1、固定 tone 或 gain sweep 的量測序列，分別查 [`T1Exp`](twotone/time_domain/t1/core.py)、[固定 tone](twotone/time_domain/t1/t1_with_tone.py)及 [tone gain sweep](twotone/time_domain/t1/scan_t1_with_tone.py)。
+- AC Stark 的 [spectroscopy](twotone/ac_stark/guide.md) 和 [Ramsey](twotone/ac_stark_ramsey/guide.md) 是不同入口；[ZigZag core](twotone/zigzag/core.py) 另有 register loop 序列。
+- [Actual detune](support/detune.py) 說明 Ramsey／Echo 的 MHz 計算、`time_scaler` 與量化失敗。
 
 ## 實驗角色與 device 操作
 
