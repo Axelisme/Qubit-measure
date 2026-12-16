@@ -15,7 +15,7 @@
 
 | 該改哪一種候選的成本 | Dispatch owner |
 | --- | --- |
-| 低載波與 DC | [`_slow_dispatch`](../_slow_dispatch.py)。非零或無浴 DC 先試 `slow_envelope`。耗散 DC 按同一 acquire 的 exact key 用量攤 M⁶ 的 channel build，再加 M⁴ 的 apply，和 `dop853` 比。 |
+| 低載波與 DC | [`_slow_dispatch` 的耗散 DC 報價](../_slow_dispatch.py)。非零或無浴 DC 先試 `slow_envelope`。耗散 DC 以 [`SlowEnvelopeKernel` 的 prepare key](slow_envelope.py)比對整段輸入，按同一 acquire 的相同鍵用量攤 M⁶ 的 channel build，再加 M⁴ 的 apply，和 `dop853` 比。 |
 | 單音 plateau／shaped | Plateau 預設先試 `single_tone_rwa` 再 `floquet_period`，兩者不比價。Shaped 在 [`_shaped_dispatch`](../_shaped_dispatch.py)決定是否先試 `single_tone_gate`，其後是 `shaped_sambe` 及按成本排的 `period_table`／`dop853`。共享 table fallback 的 Sambe 鍵會提前解 guard；只為共用頻譜而同批的拒收鍵仍可由 worker 處理。 |
 | 雙音 Floquet | [`quote_two_tone` 與 `price_state_bound` 的報價公式](../_two_tone_dispatch.py)。放行不是成本函式的責任，見[雙音 Floquet guard](#雙音-floquet)。[ADR-0078 的建 frame 前比較](../../../../../docs/adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)用完整 acquire 的同鍵用量攤 frame／probe-bin 冷成本；只有初報價的準備項加安全邊際，不能拿來計 CPU 秒。此預篩只用於沒白名單、沒逐段指令的預設候選；冷報價不保證建完 frame 仍能放行。 |
 | 常數雙音、gate 或 sampled RWA 單獨出價 | [`_multitone_dispatch`](../_multitone_dispatch.py)按 gate key 攤 30 個 endpoint nodes 和 Fourier fit，另計各列工作及播放，無固定次數門檻。常數 pair RWA 的冷價用 history；gate 和 [`_sampled_rwa_dispatch`](../_sampled_rwa_dispatch.py)的 spot 價不用 history。探針積分用固定 DOP853；直接播放的替代路徑按生產 tableau 估價。 |
@@ -24,7 +24,7 @@
 
 ## Family 適用域與放行
 
-Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns 時長、`T` 是載波週期。列在表中的 family 只是候選，不一定是每列的最快路徑。限縮或明示 family 不會讓前置條件失效。
+Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns 時長、`T` 是載波週期，`m` 是週期內子步數、`n` 是 gate 段數。其他指標從各 family 連結的 docstring 查；RWA／common frame 的指標可用 [公開 guard 診斷](../README.md#dispatch-inspection)逐列核對。列在表中的 family 只是候選，不一定是每列的最快路徑。限縮或明示 family 不會讓前置條件失效。
 
 | 列的物理域 | 可用 family（適用條件見下文） |
 | --- | --- |
@@ -49,7 +49,7 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 
 - [`DysonKernel`](dyson.py)的 docstring 列固定 flux、單恆幅 tone 的 `r ≤ 0.1` 播放前置條件，以及 `r`／`r2`／`B2` 與剪枝預算。`B2` 用已知輸入或任意態的界，認證無驅動前綴才略過。超過播放上限不能當精度拒收備援。較強的近共振一光子旋轉會讓二階近似出現負布居；`r` 的播放上限用來排除這類輸入。二階 modal 播放不是 multilevel remainder 證明。[Dyson accuracy guard 的討論](../../../../../docs/discussions/2026-10-17-ftf-dyson-guard-and-classification.md)記 `r`、`r2`、布居與相干預算的取捨；[固定版本的播放前置修改](https://github.com/Axelisme/Qubit-measure/commit/47403efb6)對應 `r ≤ 0.1` 的適用域。
 - [`SingleToneRWAKernel` 和 `SingleToneRWADiagnostic`](single_tone_rwa.py)列固定 flux、`B ≥ 1e-3`、`|f| ≥ 50 MHz`、kappa2 `≤ 0.08`、strength `≤ 0.25`、phase `≤ 0.06 rad`、pruning `≤ min(B,1e-3)` 和實維度 `≤ 64`。Retention 起於 50 MHz 視窗，按 `5.8e-3` transfer 恢復邊及 adjoints；kappa2 的 `0.08` 來自[固定候選驗收](../README.md#recorded-real-workload-evidence)，不代表任意序列界。初、末端 kick 用 resolved mask 的補集，含對角項；初 kick 後跨 component 元素低於 `1e-5` 可丟棄。播放在 rotating-frame block 內直接演化 secular generator，不做 Strang 分裂。
-- [`FloquetPeriodKernel`](floquet_period.py)列 `|f| ≥ 0.03 GHz`、`m ∈ 1..64` 與 `d·T²·Γ·V²/m² ≤ 1` 的分裂門檻。含相干轉移時另外要求轉移分裂估計整段 ≤ `B`。無轉移沿用逐元素快路及原 split 門檻；[浴 adapter](_floquet_period_bath.py)從 `LabBathGenerator` 取整週期、子步及分數尾段半步，有轉移的小維度長列可用[整週期組合映射乘冪](_period_channel.py)。低於 1 GHz 時 CF4 或相鄰截斷的 Sambe 要通過 `min(1e-4,0.1B)` endpoint defect；高載波用 DOP853，rtol `min(1e-8,1e-4B)`、步上限 `T/4`。Sambe 的 builder 拒收退 standalone CF4；family 未通過可試 `t6`。局部分裂估計不證明整段 density。
+- [`FloquetPeriodKernel` 的驅動界 V、浴率 Γ 和分步契約](floquet_period.py)列 `|f| ≥ 0.03 GHz`、`m ∈ 1..64` 與 `d·T²·Γ·V²/m² ≤ 1` 的分裂門檻。含相干轉移時另外要求轉移分裂估計整段 ≤ `B`。無轉移沿用逐元素快路及原 split 門檻；[浴 adapter](_floquet_period_bath.py)從 `LabBathGenerator` 取整週期、子步及分數尾段半步，有轉移的小維度長列可用[整週期組合映射乘冪](_period_channel.py)。低於 1 GHz 時 CF4 或相鄰截斷的 Sambe 要通過 `min(1e-4,0.1B)` endpoint defect；高載波用 DOP853，rtol `min(1e-8,1e-4B)`、步上限 `T/4`。Sambe 的 builder 拒收退 standalone CF4；family 未通過可試 `t6`。局部分裂估計不證明整段 density。
 
 ### 成形單音
 
@@ -67,7 +67,7 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 
 ### 雙音 Floquet
 
-[`FloquetKernel`](floquet.py)用絕對 gain 較大的 tone 當 Stark，平手取第一個，該 carrier 必須為正。Frame overlap ≥ 0.5、modal condition ≤ `1e8`、最大實本徵值 ≤ `1e-10/ns`、residual ≤ `1e-9`，sampling extent ≤ 128 且至多 4096 phase samples。這一族和單音 `floquet_period` 不共用傳播方法。三條通過路徑如下：
+[`floquet.py` 的 frame 定義與建構](floquet.py)用絕對 gain 較大的 tone 當 Stark，平手取第一個，該 carrier 必須為正。Frame overlap ≥ 0.5、modal condition ≤ `1e8`、最大實本徵值 ≤ `1e-10/ns`、residual ≤ `1e-9`，sampling extent ≤ 128 且至多 4096 phase samples。這一族和單音 `floquet_period` 不共用傳播方法。三條通過路徑如下：
 
 | 放行 | 門檻與播放 |
 | --- | --- |
@@ -85,7 +85,7 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 
 ## 內部接縫
 
-[`kernel.py`](../kernel.py)定義 `SegmentTable`、`Kernel`、`Prepared`、`RowPlan`、`KernelContext` 和 `ApplyContext`。Dispatch 持有 routing、builder、frame、chain 選擇，kernel 持有數值證明及播放。Scheduler 不重分類 plan，按 global row index 綁定並原樣傳遞。設計理由見 [ADR-0078〈內部允許實質耦合〉](../../../../../docs/adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)。
+[`kernel.py`](../kernel.py)定義 `SegmentTable`、`Kernel`、`Prepared`、`RowPlan`、`KernelContext` 和 `ApplyContext`。Dispatch 編入 builder、frame、chain。Scheduler 按 global row index 綁定 `RowPlan` 並原樣傳遞，數值欄位只給 owning family 讀。設計理由見 [ADR-0078〈內部允許實質耦合〉](../../../../../docs/adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)。
 
 - `Prepared` 是唯讀數值產品，`nbytes` 計自有陣列。`prepare` 不看 density；`bind_input` 可對 known input 回傳暫時產品，沒產品回 `None` 照常 apply。Dyson 對初態及已認證前綴使用此接縫。共享前綴從上游開始依時間演化代表，再供各 adopter 使用。
 - `RowPlan` 是逐 family 的唯讀 global-row 決定；dispatch 每族至多給一份，另給 chain IDs。Floquet 和 CPU direct solvers 要求自己的 plan，缺了是 `ValueError`，給錯族型別是 `TypeError`。沒有 plan 的 family 拒絕非 `None`。Known-input 證明不能換另一個 density 後沿用。
@@ -98,7 +98,7 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 
 準備鍵跟著數值依賴走。會使用合併 drive 的產品以虛擬 port 識別本次 recipe；跨呼叫的路由事實用真正的 recipe digest，不用虛擬 port 號碼。Model-only `dop853`／`flux_dop853` 準備不依 recipe，apply 才選 active ports。跨 timeline 共用鍵先解 guard、集中準備；一般 local keys 隨 worker 逐 timeline 釋放，在 apply wave 才準備一次性鍵。`multitone_gate` 鍵產品到 evolve 結束才退役。完整分類只有 `t4` 和 `shaped_sambe` 且無延後列時，[排程器](../_schedule.py)可按 chunk 批次準備靜態鍵；預設至少每 worker 兩條 timeline、平均每條至少 64 rows，明示 `chunks_per_worker` 則保持 streaming。批次準備的靜態圖要留 `24·M²·K` bytes，`K` 為本 chunk 的相異 local keys，`M` 是模型維度。這不改鍵、路由或數值順序。
 
-[`SampledRWAProbeMemo`](../_probe_memo.py)是 caller 借用的有界 memo，只留 exact sampled multitone probe 的差值／判定，含 active drive matrices，不把虛擬 port 重新編號當物理相同。[FTF 的 preparation 壽命](../../../simulators/ftf/environment/README.md#preparation-reuse)界定可借用到何時。借用不保存挑選的 spot 或整群放行；查詢不借 memo。跨呼叫另有 [caller 精確重用檢查](../README.md#evolve-local-preparations-and-caller-reuse)，兩者都不使 Engine 保存演化結果。跨輸入的等價與資料所有權見 [ADR-0078〈preparation lifetime〉](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
+[`SampledRWAProbeMemo`](../_probe_memo.py)是 caller 借用的有界 memo，只留 exact sampled multitone probe 的差值／判定，含 active drive matrices，不把虛擬 port 重新編號當物理相同。[FTF〈Preparation 的壽命〉](../../../simulators/ftf/environment/README.md#preparation-的壽命)界定可借用到何時。借用不保存挑選的 spot 或整群放行；查詢不借 memo。跨呼叫另有 [caller 精確重用檢查](../README.md#evolve-local-preparations-and-caller-reuse)，兩者都不使 Engine 保存演化結果。跨輸入的等價與資料所有權見 [ADR-0078〈preparation lifetime〉](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
 
 ### Facts 與演算法分組
 
@@ -132,6 +132,6 @@ Anchor 資源在完整 inventory 排位置，再由實際已放行的 key 消費
 
 ## 新增 family
 
-1. 依 [ADR-0078 准入](../../../../../docs/adr/0078-evolution-module-boundary.md#演化改動的准入)和 [simulator 維護流程](../../maintenance.md)界定域、拒收與需要比較的證據。
+1. 先用 [ADR-0078〈演化改動的准入〉](../../../../../docs/adr/0078-evolution-module-boundary.md#演化改動的准入)區分同契約加速、guard 改動或新機制。[共用維護流程](../../maintenance.md)列場景、精度、計時與完整 Run 的順序。
 2. 在 family 模組實作 prepare key、guard、準備和 apply，在 [kernel 集合](__init__.py)實例化；將候選放進擁有該域的 [classifier](../_dispatch.py)。已有成本排序的分支用具名 score map，不加平行 tuple、數字索引或 registry。Family 特有 inventory 及 builder／frame 選擇放對應 dispatch helper。
-3. 加 [Engine 契約測試](../../../../../tests/simulate/evolution/contract/)與數值 edge，更新本頁的[適用域](#family-適用域與放行)。按[精度矩陣](../../../../../tests/README.md#evolution-精度矩陣)比讀出點的完整複數 density，預設比較的是最差元素，不是每段或布居的誤差。優勢場景用 [Pareto 場景庫](../../../../../tools/data/family_pareto/README.md#family-優勢場景)，歷史嘗試從[模擬器優化紀錄](../../../../../docs/simulator-attempts/INDEX.md)查，不當成本次的驗收。
+3. 加 [Engine 契約測試](../../../../../tests/simulate/evolution/contract/)與數值 edge，更新本頁的[適用域](#family-適用域與放行)。測試與量測入口看 [Evolution〈Kernel summary〉](../README.md#kernel-summary)的精度矩陣和歷史證據。只在核對某族的優勢場景時查 [Pareto 場景庫](../../../../../tools/data/family_pareto/README.md#family-優勢場景)；要查過去否決了什麼，再看[模擬器優化紀錄](../../../../../docs/simulator-attempts/INDEX.md)。
