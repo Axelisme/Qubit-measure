@@ -36,7 +36,7 @@ status: accepted
 
 **規則。** `cfg_model` 擁有持久 Spec、驗證與引用展開；`program` 擁有 native 轉換、QICK 宣告與排程；`resources` 擁有 library 文件與 I/O。`gui.form_adapter` 從實驗 cfg 與持久 Spec 推導 Form，Library entry 表單仍歸 session。Program 可重用 Pulse 播放，呼叫端不組裝另一份 ADC cfg，也不查全域 library。不為了復原舊配置另建 registry、factory 或跨 owner resolver。
 
-**依據。** 沿用 [ADR-0072 的模組定位](0072-module-boundaries.md#模組定位)、[ADR-0065 的 Measure 固定來源與 Run 交接](0065-cfg-editing.md#固定來源與-form-library-key)與 [ADR-0073 的 Form 推導](0073-measure-form-derivation.md#form-的形狀與初值)。局部硬體接線見 [Program readout](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration)。
+**依據。** 沿用 [ADR-0072 的模組定位](0072-module-boundaries.md#模組定位)、[ADR-0065 的 Measure 固定來源](0065-cfg-editing.md#固定來源與-form-library-key)與 [ADR-0073 的 Form 推導](0073-measure-form-derivation.md#form-的形狀與初值)。局部硬體接線見 [Program readout](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration)。
 
 ## 高階頻率與低階 words 分開
 
@@ -48,7 +48,7 @@ status: accepted
 
 **規則。** Form 直接編輯平鋪 Readout，通道必填、不推導。Library 只在容器結構改變時升版，不因 module 或 waveform 欄位形狀改變而升版。舊 nested Readout 與 Direct 條目由作者按 library key 重建，不加相容讀取。實驗 cfg 是否升 major 與宿主 wire 版號及 GUI revision 分開，由各 owner 按自己的契約決定。歷史 Run 的 cfg 不可用時如何保留有效資料，見 [ADR-0063〈歷史 Load 與 cfg 版本〉](0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
-**依據。** 使用者 2026-10-15 裁定：改 module 不等於改容器。Readout 平鋪改了實驗 cfg，沒有改 Library、Parameter、Native 或 ledger 的外層格式。現行容器另因 `gates` 分區改版，見[存檔格式變更歷程](../storage-format-history/2026-12-05-cz-gate-module.md#module-library-21)。Form wrapper 與 waveform 引用見 [Form adapter](../../lib/zcu_tools/gui/form_adapter/README.md)。
+**依據。** 使用者 2026-10-15 裁定：改 module 不等於改容器。Readout 平鋪改了實驗 cfg，沒有改 Library、Parameter、Native 或 ledger 的外層格式。現行容器另因 `gates` 分區改版，見[存檔格式變更歷程](../storage-format-history/2026-12-05-cz-gate-module.md#module-library-21)。Form wrapper 與 waveform 引用見 [Form adapter 的生成規則](../../lib/zcu_tools/gui/form_adapter/README.md)。
 
 ## Shot sums 與 heralding
 

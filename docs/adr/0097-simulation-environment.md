@@ -12,7 +12,7 @@ Preset loader 擁有 YAML schema，載入模型、數值設定及裝置初值。
 
 `zcu_lab/simulation_envs/` 放 lab startup 與調參入口。一般操作直接改 YAML 工作副本，不用啟動或工廠參數覆寫本次設定；測試入口的暫時覆寫不改工作副本。納入 Git 的樣板不是找不到工作副本時的 fallback。[FTF 啟動檔案](../../zcu_lab/simulation_envs/FTF/README.md#模擬環境)說明缺檔處置；[效能診斷如何關閉補等](../../zcu_lab/simulation_envs/README.md#關閉補等與-telemetry)說明測試用覆寫。`zcu_lab/kickstart/` 只建立 entry、components 與 aliases，不組裝模擬資源。Startup 與 kickstart 各自維護 `entry-template.yaml`，不先抽成共用範本；[FTF 啟動步驟](../../zcu_lab/simulation_envs/FTF/README.md#建立-entry-與啟動)說明如何建立或重開工作 entry。
 
-**依據。** 使用者 2026-10-13、2026-10-14 裁定 Python 組裝、preset 用 YAML 調參，以及回傳已組好的資源以解耦 GUI，見[早期環境方案的選項與熱初態、輪次快照脈絡](../discussions/2026-10-13-simulation-environment-ftf-preset.md)。使用者 2026-10-16 採用固定能力規格，移除額外的 board 包裝。使用者 2026-10-21 裁定不過早共用範本；2026-10-26 裁定以工作副本調參，single、six 沿用 FTF 的方式。
+**依據。** 使用者 2026-10-13、2026-10-14 裁定 Python 組裝、preset 用 YAML 調參，以及回傳已組好的資源以解耦 GUI，見[10-13 的未決事項與 10-14 接替](../discussions/2026-10-13-simulation-environment-ftf-preset.md#當時未決與-10-14-接替)。使用者 2026-10-16 採用固定能力規格，移除額外的 board 包裝。使用者 2026-10-21 裁定不過早共用範本；2026-10-26 裁定以工作副本調參，single、six 沿用 FTF 的方式。
 
 ## 獨立模擬的組裝與清理
 
@@ -28,7 +28,7 @@ GUI 成功接手 SoC 後持有其 release；成功 register 的 driver 移出環
 
 **規則。** 一次執行使用明確選定的環境。GUI 從 startup、Notebook 從 caller 取得匹配的 SoC、`soccfg` 與裝置，不從實驗 cfg 推測環境或建立第二份板卡設定。模擬與實機共用 cfg 的入口；[ADR-0069〈顯式 cfg 與裝置環境〉](0069-experiment-core-and-frontends.md#顯式-cfg-與裝置環境)定義 `CfgEnv` 與 `make_cfg` 的分工，[ADR-0086〈支援格與模擬器邊界〉](0086-simulator-charter.md#支援格與模擬器邊界)管模擬參數不能從上層另開入口的限制。
 
-**依據。** 使用者 2026-10-14 裁定 builder 回傳環境，由呼叫端採用，不將模型組裝交給前端；見[早期環境方案](../discussions/2026-10-13-simulation-environment-ftf-preset.md)。
+**依據。** 使用者 2026-10-14 裁定 builder 回傳環境，由呼叫端採用，不將模型組裝交給前端；見[早期環境方案的 10-14 接替](../discussions/2026-10-13-simulation-environment-ftf-preset.md#當時未決與-10-14-接替)。
 
 ## GUI simulation workers
 
@@ -64,4 +64,4 @@ Truth 與 debug capture 不進 Run、Labber、MCP 或 GUI。量測 agent 從 I/Q
 
 直接以 `ModelSource` 呼叫 Engine 時，用 [Engine capture](../../lib/zcu_tools/simulate/evolution/README.md#engine-capture)錄製數值輸入。它不含未執行的前端和讀出耗時，也不是[完整的 ADC 取樣紀錄](0094-simulation-readout.md#固定訊號契約與重現)。[環境的 Debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)列各環境的 manifest、檔案與記錄範圍；[Acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)列計時及彙總。量測版本與 dirty 標誌由 caller 提供，library 不執行 Git，見[實測數字的來源裁定](../discussions/2026-11-22-stale-measured-numbers.md)。
 
-**依據。** 使用者 2026-11-16 裁定共用調試介面，供模擬器維護者定位與驗證問題，見[當時共用欄位與模型擴充的 telemetry 方案](../discussions/2026-11-16-shared-acquire-telemetry.md)。使用者 2026-11-18 裁定優化不必遷就私有重播格式，以 dump 保留實際計算脈絡，見[移除私有重播的取捨](../discussions/2026-11-18-remove-private-replay.md)。使用者 2026-11-22 裁定量測工具提供版本與工作樹狀態。
+**依據。** 使用者 2026-11-16 裁定共用調試介面，供模擬器維護者定位與驗證問題。其中一個例子是[當時共用欄位與模型擴充的 telemetry 方案](../discussions/2026-11-16-shared-acquire-telemetry.md)。使用者 2026-11-18 裁定優化不必遷就私有重播格式，以 dump 保留實際計算脈絡，見[移除私有重播的取捨](../discussions/2026-11-18-remove-private-replay.md)。使用者 2026-11-22 裁定量測工具提供版本與工作樹狀態。

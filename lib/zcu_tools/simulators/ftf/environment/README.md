@@ -262,7 +262,7 @@ GUI startup reserves one host CPU, with at least one worker. The Notebook
 reserves two CPUs. Both pass `warmup=True` to start CPU and GPU preparation.
 The shared GUI worker policy is
 `gui.app.measure.startup_context.simulation_workers(cpu_count)`, defined by
-[ADR-0069](../../../../../docs/adr/0069-experiment-core-and-frontends.md#顯式-cfg-與裝置環境).
+[ADR-0097〈GUI simulation workers〉](../../../../../docs/adr/0097-simulation-environment.md#gui-simulation-workers).
 Startup instructions belong to
 [FTF startup](../../../../../zcu_lab/simulation_envs/FTF/README.md#演化與除錯).
 Evolution limits
