@@ -12,7 +12,7 @@ status: accepted
 
 Executor 跑 work；domain owner 決定如何提交結果。Headless executor 透過 `OwnerScheduler.post()` 交回 terminal callback。Qt 的投遞 adapter 是 [`QtOwnerScheduler`](../../lib/zcu_tools/gui/session/adapters/qt_owner_scheduler.py)；何時使用 Qt 與 headless 的投遞及 drain，見 [GUI 的 owner-loop 接縫](../../lib/zcu_tools/gui/README.md#owner-loop-execution-sessionadapters)。只有單執行緒測試能 inline 投遞；搭配 thread pool 會讓 worker 代替 owner 執行終局。只有真正的 Web 或 headless consumer 需要 asyncio adapter 時才考慮新增。
 
-`call()` 不設等待期限，不替代 RPC 的有界等待。RPC 回覆逾時不代表已回滾，重送規則見 [ADR-0068〈Method 與一致性〉](0068-remote-transport.md#method-與一致性)；哪些 handler 不投遞到 owner，見 [Measure RPC〈Authority and dispatch〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#authority-and-dispatch)。
+`call()` 不設等待期限，不替代 RPC 的有界等待。RPC 回覆逾時不代表已回滾，重送規則見 [ADR-0068〈Method 與一致性〉](0068-remote-transport.md#method-與一致性)；一般 handler 的投遞與限時等待、`operation.await` 的例外，見 [Measure RPC〈Authority and dispatch〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#authority-and-dispatch)。
 
 **依據。** [退役 ADR-0053](retired/0053-owner-scheduler-and-gate-presence.md#0053--owner-scheduler-seam-與-hardware-gate-presence) 記錄 owner port 於 2026-07-12 凍結，也提供舊 Qt dispatcher、headless 驗證摘要與原版 Git 線索。
 
@@ -22,6 +22,6 @@ Executor 跑 work；domain owner 決定如何提交結果。Headless executor �
 
 各 app 定義資源 key。例如 `context`、`soc`、`device:<name>` 各自計數，`tab:<id>` 記該 tab 的存在，`tab:<id>:cfg` 和 `tab:<id>:result` 分開追蹤。共用的保留與刪除操作（不含各 app 的 key 選擇）見 [GUI 的 resource version lifecycle](../../lib/zcu_tools/gui/README.md#resource-version-lifecycle)。
 
-版本可供來源核對、結果替換與 provenance，不用來等待 operation 或授權 RPC。例如 Measure 的表單 capture [用 `SourceBasis` 記下取用的資源版本](../../lib/zcu_tools/gui/app/measure/services/form_contracts.py)，其中的裝置集合版本能辨認移除後以同名加入的變動。何時換 capture 見 [ADR-0065〈固定來源與 Form library key〉](0065-cfg-editing.md#固定來源與-form-library-key)。Measure RPC 將結果版本投影為 [`tab.snapshot.result_state.revision`](../../lib/zcu_tools/gui/app/measure/remote/handlers/tab.py)，即使來源路徑與資料可用性都不變，仍可分辨結果替換；`source_operation_id` 追蹤該狀態對應的操作，不證明有新資料。Run 失敗而未發布時也可能帶該次 ID；使用 [Measure RPC 結果狀態](../../lib/zcu_tools/gui/app/measure/remote/README.md#run-scope-control)另查資料是否可用。讀取不替遠端連線建立寫入基準；誰能寫見 [ADR-0070〈RPC 與 GUI 寫入〉](0070-control-identity.md#rpc-與-gui-寫入)，method 的一致性見 [ADR-0068〈Method 與一致性〉](0068-remote-transport.md#method-與一致性)。
+版本可供來源核對、結果替換與 provenance，不用來等待 operation 或授權 RPC。例如 Measure 的表單 capture [用 `SourceBasis` 記下取用的資源版本](../../lib/zcu_tools/gui/app/measure/services/form_contracts.py)，其中的裝置集合版本能辨認移除後以同名加入的變動。何時換 capture 見 [ADR-0065〈固定來源與 Form library key〉](0065-cfg-editing.md#固定來源與-form-library-key)。Measure RPC 將結果版本投影到 [`tab.snapshot` 回覆中的 `tabs[i].result_state.revision`](../../lib/zcu_tools/gui/app/measure/remote/handlers/tab.py)，即使來源路徑與資料可用性都不變，仍可分辨結果替換；`source_operation_id` 追蹤該狀態對應的操作，不證明有新資料。Run 失敗而未發布時也可能帶該次 ID；使用 [Measure RPC 結果狀態](../../lib/zcu_tools/gui/app/measure/remote/README.md#run-scope-control)另查資料是否可用。讀取不替遠端連線建立寫入基準；誰能寫見 [ADR-0070〈RPC 與 GUI 寫入〉](0070-control-identity.md#rpc-與-gui-寫入)，method 的一致性見 [ADR-0068〈Method 與一致性〉](0068-remote-transport.md#method-與一致性)。
 
 **依據。** 原始討論未入庫。`3c2ce256e` 記錄資源版本表，`b85f54f6a` 記錄控制身份接替每條連線的 seen guard。
