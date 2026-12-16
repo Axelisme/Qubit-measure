@@ -2,7 +2,7 @@
 
 # MCP recipes
 
-Recipe 選來源、設定 GUI tab，並決定 Run、Analyze 和寫回問答的順序。Cfg、量測與分析計算仍由 adapter 與 core 擁有。協作、await 與取消的架構規則見 [ADR-0095](../../docs/adr/0095-workflow-recipe-cooperation.md)，草稿操作分工見 [ADR-0075〈Agent 草稿工具〉](../../docs/adr/0075-agent-interface-layers.md#agent-草稿工具) 和 [ADR-0079〈固定具名元素與參與清單〉](../../docs/adr/0079-form-field-transitions.md#固定具名元素與參與清單)。
+Recipe 選來源、設定 GUI tab，並決定 Run、Analyze 和寫回問答的順序。Core 擁有 cfg、量測與分析計算；adapter 接上表單、RunRecord 與分析來源。協作、await 與取消的架構規則見 [ADR-0095](../../docs/adr/0095-workflow-recipe-cooperation.md)，草稿操作分工見 [ADR-0075〈Agent 草稿工具〉](../../docs/adr/0075-agent-interface-layers.md#agent-草稿工具) 和 [ADR-0079〈固定具名元素與參與清單〉](../../docs/adr/0079-form-field-transitions.md#固定具名元素與參與清單)。
 
 ## 宣告與註冊
 
@@ -20,10 +20,10 @@ Recipe 選來源、設定 GUI tab，並決定 Run、Analyze 和寫回問答的�
 
 | 操作 | 何時用 |
 | --- | --- |
-| `session.open_tab(adapter, target=..., reuse=...)` | 用 role mapping 覆寫本次 Open／Reset 來源；未指定的 role 沿用 alias，不寫回 alias 表。重用須是同 adapter 的 idle tab。 |
+| `session.open_tab(adapter, target=..., reuse=...)` | 用 role mapping 覆寫本次 Open／Reset 來源；例如 range find 用 `resonator`，mux 用 `mux`。未指定的 role 沿用 alias，不寫回 alias 表。重用須是同 adapter 的 idle tab。 |
 | `tab.read_parameter`、`session.device_unit` | 讀 tab 固定參數、讀裝置快取單位；不刷新硬體。 |
 | `tab.read`、`tab.set` | 當前 Form 欄位用 dotted path，例如 `tones.2.drive.gain`。索引屬於完整清單，module 和 sweep 欄位不加外層包裝。Set 不切換引用或轉換單位。 |
-| `tab.select`、`tab.command` | Select 用精確 option label 或 captured key；nullable selector 用 null 關閉。改 scalar 前先 command `to_inline`，複製當前來源與 waveform family；已 inline 不改值，所有 scalar 都省略則不切來源。來源壞了不換 fallback。 |
+| `tab.select`、`tab.command` | Select 用精確 option label 或 captured key。Inline 選項是 `Inline` 或 `Inline: <kind>`，以 owner 實際提供的為準；nullable selector 用 null 關閉。改 scalar 前先 command `to_inline`，複製當前來源與 waveform family；已 inline 不改值，所有 scalar 都省略則不切來源。來源壞了不換 fallback。 |
 | `tab.apply_overrides`、`tab.check_ready` | 先 set 實驗值，再套 overrides，最後驗整份 cfg。覆寫逐筆執行，失敗不回滾；check 不 Run 或刷新來源，缺參時列出路徑與原因。 |
 | `await tab.run()`、`await tab.analyze(..., result=...)` | 先取得 Run，再分析。匯入分析 owner 的具名 summary 供驗證；不要另造鏡像型別。`updates` 略過 KEEP，null 原樣交分析 owner。 |
 | `await tab.ask_writeback()`、`tab.accept_writeback` | 有候選才問；只接受選定項目。用 `receipt.raise_for_error()` 保留失敗，`writeback_applied` 依收據的成功項目，不依答覆的 accepted。 |
@@ -53,14 +53,15 @@ Figures-only 成功時 summary 是 `{}`，例如 [MIST recipe](mist_drive_freque
 | 掃雙光子 Raman | `raman_gf`／[`twotone/raman_gf`](../v2/twotone/raman_gf/guide.md) |
 | 以雙讀估 T1 或熱布居 | [`t1_cov`](t1_cov.py)／`twotone/time_domain/t1_cov`；`readout_chain_t1`／[Chain T1](../v2/readout_chain_t1/guide.md) |
 | 掃一軸讀出條件 | `readout_tune_power`／[Power](../v2/readout_tune_power/guide.md)；`readout_tune_length`／[Length](../v2/readout_tune_length/guide.md)；`readout_tune_freq`／[Frequency](../v2/readout_tune_freq/guide.md) |
+| 量 CPMG coherence | [`cpmg`](cpmg.py)；報告列可加權的 fit rows，沒有 fit 仍保存 Run。 |
 | 量 scalar flux map 並用 picker 擬合 | [`twotone_flux_dep`](twotone_flux_dep.py)／`twotone/flux_dep` |
 | 校準 CZ、local Z 或量 paired RB | [Two-qubit guide](two-qubit-guide.md)，含 heralded conditional phase 與 RB |
 
 ### 讀出調參
 
-調參回報只帶選點的 gain、length 或 freq、該格未平滑的 `r2` 和 `selection`，不帶逐格陣列。要查各格及無有效格的處置，見對應 guide 的分析圖及 [RPC 圖形工具](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)。候選以 Run 捕捉的 pulse readout slot 為目標，包含掃描選值和兩個固定條件；沒有該 slot 就不提案。積分窗變動時保留 Run 模組的脈衝減積分窗差距。只接受選定候選。
+調參回報只帶選點的 gain、length 或 freq、該格未平滑的 `r2` 和 [`selection`](../v2/support/readout_tuning.py)，不帶逐格陣列。無有效格時不選點，選值、`r2`、`index` 與 `position` 都為 null，不問寫回。要查各格，見對應 guide 的分析圖及 [RPC 圖形工具](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)。候選以 Run 捕捉的 pulse readout slot 為目標，包含掃描選值和兩個固定條件；沒有該 slot 就不提案。積分窗變動時保留 Run 模組的脈衝減積分窗差距。只接受選定候選。
 
-STIRAP 與 Raman 先取得並 Apply [三態參考](../v2/singleshot/qutrit_population/guide.md)，Run 才能使用 centroid3。Analyze 用保存的 g/e/f counts 和該 Run 的校正。[ADR-0074〈Classifier 隨 readout 保存〉](../../docs/adr/0074-flat-readout-module.md#classifier-隨-readout-保存) 說明來源；[ADR-0092](../../docs/adr/0092-experiment-figure-presentation.md) 說明圖與摘要的分界。沒有可用矩陣時只畫分類圖，**不表示沒有摘要**。矩陣的 condition number 與 minimum singular value 在未校正時為 null；[Raman report](raman_gf.py) 不報 f 峰。這幾條 recipe 不提寫回。
+STIRAP 與 Raman 的 Run 需選已存 centroid3 校正的讀出；缺校正才做並 Apply [三態參考](../v2/singleshot/qutrit_population/guide.md)。Analyze 用保存的 g/e/f counts 和該 Run 的校正。缺可用矩陣的分析摘要與 [Native restore 的 `cfg_issue`](../../lib/zcu_tools/experiment/README.md#實驗介面與資料) 是不同診斷。[ADR-0074〈Classifier 隨 readout 保存〉](../../docs/adr/0074-flat-readout-module.md#classifier-隨-readout-保存) 說明來源；[ADR-0092](../../docs/adr/0092-experiment-figure-presentation.md) 說明圖與摘要的分界。沒有可用矩陣時只畫分類圖，**不表示沒有摘要**。矩陣的 condition number 與 minimum singular value 在未校正時為 null；[Raman report](raman_gf.py) 不報 f 峰。這幾條 recipe 不提寫回。
 
 STIRAP 的 `f_population_estimate` 取最大的有限校正 f，不裁切。有校正時不另報分類峰。無校正時，校正峰與座標為 null；改由 `classified_f_peak` 報 `f_label_fraction` 和掃描座標。並列按[原掃描陣列順序](../v2/twotone/stirap/_population_peak.py)取第一個，圖和摘要共用。若無有限峰或 Analyze 無結果，峰值與座標留 null；掃描峰不是 gate fidelity 或全域最佳值。
 
