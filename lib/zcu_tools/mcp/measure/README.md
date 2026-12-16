@@ -52,8 +52,7 @@ Server instructions 保留入口索引與共用 execution 生命週期，recipe 
 Tool description 與 schema 說明參數、回覆與錯誤，第一句寫用途與搜尋關鍵字。
 一般 tool description 的中位數約 150 字元是寫作目標，不是 gate 的硬上限。
 硬預算與檢查命令見 [Measure MCP text budget](../../../../tools/README.md#measure-mcp-text-budget)。
-操作程序與判斷放在 `run-measure-gui` skill，量測策略放在 `measure-task` skill，
-檔案與協定契約放在本 README。Launch 授權硬規則仍在 instructions 或 `connect` description 留一句。
+Agent 要準備連線、執行及核對保存，先看 [run-measure-gui](../../../../.agents/skills/run-measure-gui/SKILL.md)。要規劃量測、分輪驗收或判斷結果，先看 [measure-task](../../../../.agents/skills/measure-task/SKILL.md)。工具參數、檔案與協定契約查本 README。Launch 授權硬規則仍在 instructions 或 `connect` description 留一句。
 
 ## 具名視窗
 
@@ -250,7 +249,7 @@ Recipe 可按任意順序多次呼叫 `ask_writeback`。空候選直接返回略
 
 回答不寫入。同名的 Primary 與 Post 候選使用不同 ID。
 題目給每個候選一個 ID。`answer_and_wait` 的 `answer.selections` 只列要採用的候選。
-每筆填 `{id}` 沿用草稿、`{id,value}` 覆寫參數，或 `{id,edits}` 編輯 module。
+每筆填 `{id}` 沿用草稿、`{id,value}` 覆寫參數，或 `{id,edits}` 編輯 module。操作入口的挑選見 [run-measure-gui〈選擇 MCP 入口與 Tab〉](../../../../.agents/skills/run-measure-gui/SKILL.md#2-選擇-mcp-入口與-tab)。
 `edits` 使用 `draft_edit` 的有序 ops 格式，路徑是 Spec 欄位，例如 `{"path":["waveform","length"],"value":0.25}`。
 省略整筆候選可略過，整題略過用 `{accepted:false,selections:[]}`。明填 `value:null` 交 owner 驗證。
 拒絕卻選了候選、重複 ID 或未知 ID 時，helper 拋出 `InvalidWritebackSelectionError`。
@@ -267,9 +266,7 @@ Helper 提問前以分析 operation 及圖名向 GUI [取圖](../../gui/app/meas
 每次詢問都替換該 tab 的 proposal。作者只可接受最新 proposal 的候選。
 不在最新 proposal 或重複的 ID 會在第一筆寫入前拋出 `InvalidWritebackSelectionError`。
 要接受已不在最新 proposal 的候選，先重新詢問其 stage。
-Recipe 將選定 IDs 及覆寫一次交給 `tab.writeback_accept`。Module 覆寫使用 Spec 路徑的 ops，參數覆寫仍用 `value`。
-若答題期間草稿已編輯或替換，Apply 仍按 owner 當前 draft。預檢及單 pane 寫入與 captured acceptance 的分別見 [Measure RPC〈Captured writeback〉](../../gui/app/measure/remote/README.md#captured-writeback)與 [ADR-0075〈Captured writeback acceptance〉](../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
-Primary 先於 Post，首錯停止，成功前綴保留，不 retry 或 rollback。
+`tab.writeback_accept` 的 ID 與覆寫欄位、當前草稿預檢及各 pane 寫入順序見 [Measure RPC〈Captured writeback〉](../../gui/app/measure/remote/README.md#captured-writeback)與 [ADR-0075〈Captured writeback acceptance〉](../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。MCP 如何回報部分成功、逾時與重查方法，見[分析、互動與寫回](#分析互動與寫回)。
 `WritebackReceipt.items` 是 owner 確認成功 ID 對應的原捕捉候選，不是寫入值快照。
 實際寫入值與目的地取 owner 當下 draft。Receipt 以 pane 與 owner item ID 關聯 confirmed items，不拿 alias 名稱比 concrete target。
 Proposal、receipt 與 full details 的 structured mappings 各自分離，不共用 retained acceptance evidence。
@@ -618,7 +615,10 @@ Recipe 的 typed T 驗證不會補資料或更改這份 owner summary。
 `stage="primary"` 或 `"post"` 只讀寫該 stage，另一 stage 列為 skipped。
 省略或 null 讀寫兩個 stage。同 target 跨 stage 時仍回 ambiguous，訊息列出可選 stage。
 Arb 資產提案的 kind 是 `arb_asset`；以資產 key 選取，不能改 key 或樣本。
-Preview 只送 `sample_count`、`duration_us`、`peak_abs` 摘要，收據的 `after` 回提交狀態、樣本數與微秒長度。Apply 不檢查 module 引用的 arb key，也不要求同批選資產。使用前要先有該資產；key 在解析波形時才檢查。理由見 [ADR-0008〈Arb 引用只在解析波形時檢查〉](../../../../docs/adr/0008-cfg-editor-session.md#arb-引用只在解析波形時檢查)。
+Preview 只送 `sample_count`、`duration_us`、`peak_abs` 摘要，收據的 `after` 回提交狀態、樣本數與微秒長度。
+
+**Arb 引用。** Apply 不檢查 module 引用的 arb key，也不要求同批選資產。使用前要先有該資產；key 在解析波形時才檢查。理由見 [ADR-0008〈Arb 引用只在解析波形時檢查〉](../../../../docs/adr/0008-cfg-editor-session.md#arb-引用只在解析波形時檢查)。
+
 Record proposal 的 kind 是 `record`，ID 是 `record-<n>`，逐目的地清單使用 `written.records`。
 Record JSON 由 adapter 組裝，框架只補 provenance 信封。
 items 省略或 null 寫所選 stage 的全部項目，[] 寫零項，不看 GUI 勾選，也不回答 recipe。

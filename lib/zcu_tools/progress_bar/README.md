@@ -2,7 +2,7 @@
 
 # `zcu_tools.progress_bar`
 
-從 `zcu_tools.progress_bar` 匯入 [`make_pbar`](interface.py)。呼叫時使用當前 context 的 factory；沒有指定就使用 [tqdm adapter](backend/tqdm.py)。前端用同檔的 `use_pbar_factory` 在一個區塊內安裝自己的 factory。
+從 `zcu_tools.progress_bar` 匯入 [`make_pbar`](interface.py)。呼叫時使用當前 context 的 factory；沒有指定就使用 [tqdm adapter](backend/tqdm.py)。需要指定呈現方式的呼叫端（例如 GUI session）用同檔的 `use_pbar_factory` 在一個區塊內安裝自己的 factory。
 
 [`BaseProgressBar`](base.py) 的 `update(value=1)` 加上增量，`set_progress(value)` 設定絕對進度。如果已有絕對計數，直接用後者，不必先讀 `n` 再相減。`reset` 歸零，`refresh` 發布當前狀態。用 `close` 結束進度列，是否保留畫面由 backend 決定。每個 backend 都須提供 `total`、`n` 與 `desc`；停用顯示後如何計數見上方 tqdm adapter。
 
