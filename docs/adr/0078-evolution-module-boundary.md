@@ -26,9 +26,11 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **規則。** Dispatch 先用全批輸入安排候選順序、成本與共用準備，並持有 family 內 builder、frame 和 chain 的選擇。Kernel 擁有數值證明和播放，不自行選 family。Dispatch 可直接讀 kernel 的數值中間結果；若只留宣告，選路會缺少品質或工作量的資訊，或得重算。不為了藏起這些資料另加 Protocol、registry 或通用宣告。Scheduler 不解讀數值計畫，原樣交給 apply；計畫不在 kernel 內跨次保存，也不承諾換 kernel 時 dispatch 不必改。見 [Row plans and the kernel seam](../../lib/zcu_tools/simulate/evolution/README.md#row-plans-and-the-kernel-seam)。日後若再設計 planner，須另定資料壽命和重用條件（Git `15f1ba46a` 的 ADR-0078〈取捨〉）。
 
+雙音預設選路在建 `floquet` 的 Stark frame 前，就用整批資料與可用的 `dop853` 比價。Dispatch 按同一準備鍵的用量分攤 frame 與 probe-bin 證書的冷準備成本。初排只在準備成本加安全邊際，讓價差不大時優先走直接積分。這項預篩不改精度 guard、候選白名單或逐段指定的選路；有些精度檢查仍須先建 frame。安全邊際的算式見 [`quote_two_tone`](../../lib/zcu_tools/simulate/evolution/_two_tone_dispatch.py)。實際狀態檢查不向原先已放行的列加價，也不改初排順序。何時另計逐列檢查與共用 kick，見 [Evolution 的 Floquet 放行條件](../../lib/zcu_tools/simulate/evolution/README.md#kernel-summary)。
+
 預設選路可先付一筆有上限、不隨工作量增加的試算成本，換慢場景大幅加速，不必為這筆成本再做預估。試算路徑未被採用且同場景端到端耗時超過 main 的 1.2 倍時，交使用者決定。本文沒有記通用的試算秒數或攤提單位。
 
-**依據。** 使用者 2026-10-18 裁定內部可直接共用數值資訊。使用者 2026-11-18 裁定可用快場景的小幅變慢換慢場景的大幅加速，1.2 倍的回報線見 [sampled multitone RWA 的放行依據](../discussions/2026-11-18-sampled-multitone-rwa-admission.md)。
+**依據。** 使用者 2026-10-18 裁定內部可直接共用數值資訊。使用者 2026-11-18 裁定可用快場景的小幅變慢換慢場景的大幅加速，1.2 倍的回報線見 [sampled multitone RWA 的放行依據](../discussions/2026-11-18-sampled-multitone-rwa-admission.md)。使用者 2026-12-16 裁定雙音預設選路只做建 frame 前的成本預篩，不用成本報價代替建 frame 後的精度檢查。
 
 ## 前置條件、guard 與數值失敗
 
@@ -48,11 +50,13 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 ## 算法內聚，共用數值有單一 owner
 
-**規則。** 各 kernel 持有自己的算法，共用數值放在單一 owner，不借另一個 kernel class 的方法。環境提供 `SecularModel` 的能量基底、方向率、純退相干與共同浴群組，不直接呼叫 bath owner。缺必要的模型資料就拒絕，不從完整跳躍矩陣反推 secular 結構。`simulate.evolution.kernels._secular` 的 `SecularBathMap` 為已遷移的 kernel 與 guard 提供共用布居與相干數值；同浴近頻躍遷的分組不改布居率，但保留逐線分跳會丟失的相干轉移。各族現行取浴方式見 [Kernel 的算法 owner](../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)；[剩餘遷移草稿](draft/evolution-routing-and-bath.md#共用-bath-owner)說明留用 family 的遷移原則，不列族別進度。獨立參考解從數值模型重建共同跳躍，不呼叫 runtime bath owner；ADC 讀出仍用總率。
+**規則。** 各 kernel 持有自己的算法，共用數值放在單一 owner，不借另一個 kernel class 的方法。環境提供 `SecularModel` 的能量基底、方向率、純退相干與共同浴群組，不直接呼叫 bath owner。缺必要的模型資料就拒絕，不從完整跳躍矩陣反推 secular 結構。`simulate.evolution.kernels._secular` 的 `SecularBathMap` 為已遷移的 kernel 與 guard 提供共用布居與相干數值；同浴近頻躍遷的分組不改布居率，但保留逐線分跳會丟失的相干轉移。獨立參考解從數值模型重建共同跳躍，不呼叫 runtime bath owner；ADC 讀出仍用總率。
+
+共用浴不要求共用傳播算法。單音恆幅 `floquet_period` 取 lab 浴生成器，雙音 `floquet` 取同一 owner 的 ODE 數值建 Stark frame 浴諧波；雙音的 guard 和各播放路徑取同一套浴數值。[Kernel 的算法 owner](../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)說明各族怎麼取浴，包括單音的半步與分裂檢查、雙音的 frame 交接。[剩餘遷移草稿](draft/evolution-routing-and-bath.md#共用-bath-owner)界定後續遷移的範圍。
 
 `ModelSource` 也可提供完整 collapse operators。支援這項輸入的求解器在求解座標對每個矩陣整體計算 dissipator，不能拆成方向率。完整矩陣只由固定磁通、沒有 flux waveform 的 CPU `dop853` 消費。固定的是背景 Hamiltonian，微波 drive 仍可依時間變化。其他候選的 guard 不放寬，也不因 FTF 或 Fock 的模型組合增加第二套 API。其他共用數值模組見 [Algorithm ownership and reuse](../../lib/zcu_tools/simulate/evolution/README.md#algorithm-ownership-and-reuse)。共用數值不改變跨 package 的依賴方向，見 [ADR-0072 的跨 package 匯入檢查](0072-module-boundaries.md#可執行投影)。公開入口仍由介面與 caller review 維持。
 
-**依據。** 使用者 2026-10-16 裁定模型提供 secular 形式，10-18 裁定算法內聚，11-22 裁定[完整 collapse operators](../discussions/2026-11-23-evolution-full-collapse-operators.md)，11-30、12-06 裁定[共同浴相干轉移與分批遷移](../discussions/2026-12-06-secular-coherence-transfer.md)。
+**依據。** 使用者 2026-10-16 裁定模型提供 secular 形式，10-18 裁定算法內聚，11-22 裁定[完整 collapse operators](../discussions/2026-11-23-evolution-full-collapse-operators.md)，11-30、12-06 裁定[共同浴相干轉移與分批遷移](../discussions/2026-12-06-secular-coherence-transfer.md)。使用者 2026-12-15 裁定雙音接上共用浴，保留 Fourier 傳播、狀態放行與拒後重選。既有 Fourier 浴已能表示相干轉移，不必重做傳播。
 
 ## 損耗漂移下的結構與 preparation lifetime
 
