@@ -4,11 +4,11 @@ One panel (a MainWindow singleton) gathers the three post-selection analysis
 steps under a stage bar ``1 Filter -> 2 Search -> 3 Show``. A stage is locked
 until the earlier ones are done: Search until every sampled spectrum has a
 published Filter mask, Show until Search is unlocked and a search result
-exists, and both while a Filter draft is live. A running search's Cancel
+exists. A running search's Cancel
 ignores the locks.
 
-- **Filter**: the published masks read-only, or the live cross-spectrum
-  selector over the joint point cloud (``FilterStage``).
+- **Filter**: the live cross-spectrum selector over the joint point cloud
+  (``FilterStage``), with each changed selection published on commit.
 - **Search**: the database-search form + the search's native diagnostic figure.
 - **Show**: the fit visualisation (background / simulation lines / points /
   constant-freq lines), with display tools — y/x axis limits (default matching
@@ -37,7 +37,7 @@ import os
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import replace
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from matplotlib.backend_bases import Event
 from matplotlib.backends.backend_qt import NavigationToolbar2QT
@@ -46,14 +46,9 @@ from matplotlib.figure import Figure
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QCheckBox,
-    QComboBox,
-    QDoubleSpinBox,
-    QFileDialog,
     QFormLayout,
     QGroupBox,
-    QHBoxLayout,
     QLabel,
-    QLineEdit,
     QProgressBar,
     QPushButton,
     QSizePolicy,
@@ -63,7 +58,7 @@ from qtpy.QtWidgets import (
 )
 
 from zcu_tools.analysis.fluxdep.models import TransitionDict
-from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
+from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import (
     FitChangedPayload,
@@ -85,6 +80,8 @@ from zcu_tools.gui.app.fluxdep.state import (
 from zcu_tools.gui.app.fluxdep.ui.filter_stage import FilterStage
 from zcu_tools.gui.app.fluxdep.ui.stage_bar import StageBar, stage_status
 from zcu_tools.gui.event_bus import EventSubscriptions
+from zcu_tools.gui.expected_error import InvalidInputError
+from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.plotting import FigureContainer
 from zcu_tools.gui.plotting.explicit import QtPlotHost
 from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
@@ -93,9 +90,12 @@ from zcu_tools.plotting.figures import NamedFigures
 from zcu_tools.plotting.fluxdep import make_search_diagnostic_figure
 from zcu_tools.plotting.plots import Plots
 
+from ._search_form import SearchSettingsForm, bound_row, bound_spinbox
 from .error_messages import friendly_fit_message
-from .frequency_field import FrequencyField
 from .transitions_form import TransitionsForm
+
+if TYPE_CHECKING:
+    from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 
 logger = logging.getLogger(__name__)
 
@@ -106,17 +106,6 @@ _ANALYZE_TABS: tuple[AnalyzeTab, ...] = ("filter", "search", "show")
 # version the renderer reads (stale reasons derive from them), and the
 # applied display choices. Pending control edits are not part of it.
 _ShowKey = tuple[int, tuple[tuple[str, int], ...], FitDisplay]
-
-
-# (EJb, ECb, ELb) bound presets — the notebook's named fitting ranges (GHz),
-# in the order the Bounds preset combo lists them.
-_BOUND_PRESETS: dict[str, tuple[tuple[float, float], ...]] = {
-    "general": ((2.0, 15.0), (0.2, 2.0), (0.1, 2.0)),
-    "integer": ((3.0, 6.0), (0.8, 2.0), (0.08, 0.2)),
-    "all": ((1.0, 20.0), (0.1, 4.0), (0.01, 3.0)),
-}
-# Preset combo entry shown while the bounds match no preset; choosing it keeps them.
-_CUSTOM_PRESET = "custom"
 
 
 class _ShowToolbar(NavigationToolbar2QT):
@@ -133,15 +122,6 @@ class _ShowToolbar(NavigationToolbar2QT):
     ]
 
 
-def _bound_spinbox(value: float, hi: float = 1000.0) -> QDoubleSpinBox:
-    box = QDoubleSpinBox()
-    box.setRange(-hi, hi)
-    box.setDecimals(3)
-    box.setSingleStep(0.1)
-    box.setValue(value)
-    return box
-
-
 def _message_label(accessible_name: str, object_name: str) -> QLabel:
     """A selectable, wrapping message label that never widens the form (Ignored horizontal)."""
     label = QLabel("")
@@ -151,6 +131,26 @@ def _message_label(accessible_name: str, object_name: str) -> QLabel:
     label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     label.setWordWrap(True)
     return label
+
+
+def _param_caption(params: tuple[float, float, float]) -> str:
+    ej, ec, el = params
+    return f"EJ={ej:.3f}  EC={ec:.3f}  EL={el:.3f}"
+
+
+def _saved_fit_caption(fit: FitState) -> str:
+    if not fit.restored or fit.params is None:
+        return ""
+    lines = [f"Saved fit (GHz): {_param_caption(fit.params)}"]
+    if fit.best_distance is not None:
+        lines.append(f"Search score: {fit.best_distance:.3g} GHz")
+    if fit.quality is not None:
+        quality = fit.quality
+        lines.append(f"Mean absolute residual: {quality.mean:.3g} GHz")
+        lines.append(
+            f"Outliers: {quality.outliers} above {quality.outlier_threshold:.3g} GHz"
+        )
+    return "\n".join(lines)
 
 
 def _control_column(*widgets: QWidget) -> QWidget:
@@ -195,29 +195,36 @@ def _published_inputs(
 class AnalyzePanelWidget(QWidget):
     """Filter -> Search -> Show stages over the selected joint point cloud."""
 
-    def __init__(self, ctrl: Controller, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        ctrl: Controller,
+        parent: QWidget | None = None,
+        *,
+        preview_runner: BackgroundRunner | None = None,
+    ) -> None:
+        """Mount Fit stages on the Qt owner, borrowing preview_runner for Filter.
+
+        With no runner, Filter owns its standalone preview worker. Search always
+        uses the supplied controller's app-owned search runtime.
+        """
         super().__init__(parent)
         self._ctrl = ctrl
         self._bus_subs = EventSubscriptions()
+        self._form_scope = LifetimeScope(self)
         self._shown_token: int | None = None
         self._tab: AnalyzeTab = "filter"
+        self._search_locked = True
         self._shown_fit: _ShowKey | None = None
-        self._db_chooser: QFileDialog | None = None
-        # True while the entered transitions need a blank r_f / sample_f.
-        self._needs_frequency = False
         # Display choices taken by Apply; the controls may hold pending edits.
         self._applied_display = FitDisplay()
 
-        self._build_ui()
+        self._build_ui(preview_runner)
         self._plot_host = QtPlotHost(self._diag_container, QtOwnerScheduler())
         self._diagnostics = Plots(self._plot_host)
         self._load_from_state()
         self._bus_subs.subscribe(ctrl.bus, FitChangedPayload, self._on_fit_changed)
         self._bus_subs.subscribe(
             ctrl.bus, SearchChangedPayload, self._on_search_changed
-        )
-        self._bus_subs.subscribe(
-            ctrl.bus, InteractiveChangedPayload, self._on_interactive_changed
         )
         # Every fit upstream: spectrum collection, alignment/points, Filter masks.
         for upstream in (
@@ -227,14 +234,20 @@ class AnalyzePanelWidget(QWidget):
             SelectionChangedPayload,
         ):
             self._bus_subs.subscribe(ctrl.bus, upstream, self._on_upstream_changed)
+        self._bus_subs.subscribe(
+            ctrl.bus, InteractiveChangedPayload, self._on_interactive_changed
+        )
         progress = ctrl.search.progress_control
         self._progress_dispose = (
             progress.attach_progress(SEARCH_OWNER_ID, self._refresh_progress)
             if progress is not None
             else None
         )
+        fit = self._ctrl.state.fit
+        if fit.restored and fit.params is not None:
+            self._status.setText(f"Saved fit: {_param_caption(fit.params)}")
         self._refresh_search()
-        if self._ctrl.state.fit.has_result:
+        if fit.has_result and not fit.restored:
             self._apply_auto_limits()
             self._apply_limit_boxes()
         self._refresh_show()
@@ -253,7 +266,7 @@ class AnalyzePanelWidget(QWidget):
         self._diagnostics.finish(present=False)
         self._diagnostics.release()
 
-    def _build_ui(self) -> None:
+    def _build_ui(self, preview_runner: BackgroundRunner | None) -> None:
         root = QVBoxLayout(self)
         # Clicks reach only unlocked stages; StageBar disables locked buttons.
         self._stages: StageBar[AnalyzeTab] = StageBar(
@@ -262,7 +275,7 @@ class AnalyzePanelWidget(QWidget):
             on_click=self.show_tab,
         )
         root.addWidget(self._stages)
-        self._filter = FilterStage(self._ctrl)
+        self._filter = FilterStage(self._ctrl, preview_runner=preview_runner)
         self._stage_pages: dict[AnalyzeTab, QWidget] = {
             "search": self._build_search_tab(),
             "show": self._build_show_tab(),
@@ -275,34 +288,48 @@ class AnalyzePanelWidget(QWidget):
         root.addWidget(self._pages, stretch=1)
 
     def _refresh_stages(self) -> None:
-        """Mark each stage from published State and the live Filter draft.
+        """Gate search inputs on complete Filter masks and Show on a fit.
 
-        Filter is done once every sampled spectrum has a published mask
-        (upstream changes drop masks, which reopens it); Search is done once
-        a search result exists. Search needs a done Filter and no live Filter
-        draft; Show needs an unlocked Search and a result, so an old result
-        stays hidden behind a locked Search. A locked stage stays shown if it
-        is current; its form (Search, with Search and Export) or display
-        choices (Show) are disabled until it unlocks. A running search's
-        Cancel and Show's navigation toolbar remain usable regardless of
-        stage locks.
+        Export uses an existing fit and an aligned spectrum, so incomplete
+        search inputs need not prevent visiting Search to export. Search Cancel
+        and Show navigation remain independent.
         """
         state = self._ctrl.state
-        drafting = self._ctrl.interactive.current_cross_selection() is not None
         sampled = [e for e in state.spectrums.values() if e.point_count > 0]
-        filtered = bool(sampled) and all(e.filter_mask is not None for e in sampled)
+        filtered = bool(sampled) and all(e.region_mask is not None for e in sampled)
         has_result = state.fit.has_result
-        search_locked = drafting or not filtered
-        filter_status = stage_status(done=filtered, draft=drafting, locked=False)
-        search_status = stage_status(done=has_result, draft=False, locked=search_locked)
-        show_status = stage_status(
-            done=False, draft=False, locked=search_locked or not has_result
+        grid_issue = state.filter_grid_issue
+        filter_locked = state.has_unaligned_points or grid_issue is not None
+        self._search_locked = filter_locked or not filtered
+        filter_reason = self._ctrl.interactive.page_status(
+            None, page="filter"
+        ).unpublished_reason
+        filter_status = stage_status(
+            done=filtered,
+            locked=filter_locked,
+            computing=False,
+            unpublished=filter_reason is not None,
         )
-        self._stages.set_status("filter", filter_status)
+        can_visit_search_to_export = has_result and any(
+            e.aligned for e in state.spectrums.values()
+        )
+        search_status = stage_status(
+            done=has_result,
+            locked=self._search_locked and not can_visit_search_to_export,
+            computing=False,
+            unpublished=False,
+        )
+        show_locked = not has_result or (self._search_locked and not state.fit.restored)
+        show_status = "locked" if show_locked else "open"
+        self._stages.setEnabled(not self._ctrl.interactive.computing())
+        self._stages.set_status(
+            "filter", filter_status, reason=grid_issue or filter_reason
+        )
         self._stages.set_status("search", search_status)
         self._stages.set_status("show", show_status)
         self._stages.set_current(self._tab)
-        self._search_form.setEnabled(search_status != "locked")
+        self._search_form.set_inputs_enabled(enabled=not self._search_locked)
+        self._refresh_search_button()
         self._display_box.setEnabled(show_status != "locked")
 
     # --- Search tab ------------------------------------------------------
@@ -310,7 +337,11 @@ class AnalyzePanelWidget(QWidget):
     def _build_search_tab(self) -> QWidget:
         from qtpy.QtWidgets import QSplitter
 
-        form_box = self._build_search_form()
+        self._search_form = SearchSettingsForm(self._ctrl)
+        self._form_scope.connect(
+            self._search_form.readiness_changed, self._refresh_search_button
+        )
+        self._add_search_actions()
         # Cancel sits outside the form, so the Search stage lock that disables
         # the form never reaches it; _refresh_cancel_button gates it instead.
         self._cancel_btn = QPushButton("Cancel")
@@ -323,14 +354,18 @@ class AnalyzePanelWidget(QWidget):
 
         # Right: the search's native diagnostic figure, explicitly presented.
         self._diag_stack = QStackedWidget()
-        diag_placeholder = QLabel("Search to see the diagnostic plot.")
-        diag_placeholder.setEnabled(False)
-        self._diag_stack.addWidget(diag_placeholder)
-        self._diag_container = FigureContainer(self._diag_stack, diag_placeholder)
+        self._diag_placeholder = _message_label(
+            "Search diagnostics", "fluxdep.fit.diagnostic_placeholder"
+        )
+        self._diag_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._diag_stack.addWidget(self._diag_placeholder)
+        self._diag_container = FigureContainer(self._diag_stack, self._diag_placeholder)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(
-            _control_column(form_box, self._cancel_btn, self._status, self._freshness)
+            _control_column(
+                self._search_form, self._cancel_btn, self._status, self._freshness
+            )
         )
         splitter.addWidget(self._diag_stack)
         splitter.setStretchFactor(0, 0)
@@ -340,82 +375,22 @@ class AnalyzePanelWidget(QWidget):
         QVBoxLayout(holder).addWidget(splitter)
         return holder
 
-    def _build_search_form(self) -> QGroupBox:
-        form_box = QGroupBox("Search parameters")
-        form = QFormLayout(form_box)
-        self._search_form = form_box
-
-        self._db_edit = QLineEdit()
-        self._db_edit.setObjectName("fluxdep.fit.search_db")
-        browse = QPushButton("Browse…")
-        browse.clicked.connect(self._on_browse_db)
-        db_row = QHBoxLayout()
-        db_row.setContentsMargins(0, 0, 0, 0)
-        db_row.addWidget(self._db_edit, stretch=1)
-        db_row.addWidget(browse)
-        db_holder = QWidget()
-        db_holder.setLayout(db_row)
-        form.addRow("Search DB", db_holder)
-
-        self._preset = QComboBox()
-        self._preset.setObjectName("fluxdep.fit.bounds_preset")
-        self._preset.addItems([*_BOUND_PRESETS, _CUSTOM_PRESET])
-        self._preset.activated.connect(self._on_preset_selected)
-        form.addRow("Bounds preset", self._preset)
-
-        self._ej_lo, self._ej_hi = _bound_spinbox(2.0), _bound_spinbox(15.0)
-        self._ec_lo, self._ec_hi = _bound_spinbox(0.2), _bound_spinbox(2.0)
-        self._el_lo, self._el_hi = _bound_spinbox(0.1), _bound_spinbox(2.0)
-        form.addRow("EJ (GHz)", self._bound_row(self._ej_lo, self._ej_hi))
-        form.addRow("EC (GHz)", self._bound_row(self._ec_lo, self._ec_hi))
-        form.addRow("EL (GHz)", self._bound_row(self._el_lo, self._el_hi))
-        for box in self._bound_boxes():
-            box.valueChanged.connect(self._sync_preset)
-
-        self._add_frequency_rows(form)
-
-        self._transitions_form = TransitionsForm()
-        form.addRow(QLabel("Transitions"))
-        form.addRow(self._transitions_form)
-        self._transitions_form.changed.connect(self._refresh_frequency_marks)
-        for field in (self._r_f, self._sample_f):
-            field.on_change(self._refresh_frequency_marks)
-
-        self._add_search_actions(form)
-        return form_box
-
-    def _add_frequency_rows(self, form: QFormLayout) -> None:
-        """Add the r_f / sample_f fields, each with its hidden required mark.
-
-        Both are optional (blank = unset). A field is marked while the entered
-        transitions need it, and Search stays disabled until it is filled; a
-        submitted search still leaves validation to the Controller.
-        """
-        self._r_f = FrequencyField(
-            "fluxdep.fit.r_f", "Needed by the sideband transitions."
-        )
-        self._sample_f = FrequencyField(
-            "fluxdep.fit.sample_f", "Needed by the mirror transitions."
-        )
-        form.addRow("r_f (GHz)", self._r_f)
-        form.addRow("sample_f (GHz)", self._sample_f)
-
-    def _add_search_actions(self, form: QFormLayout) -> None:
+    def _add_search_actions(self) -> None:
         """Add Search, the progress bar and Export params…."""
         self._search_btn = QPushButton("Search")
         self._search_btn.setObjectName("fluxdep.fit.search")
         self._search_btn.clicked.connect(self._on_search)
-        form.addRow(self._search_btn)
+        self._search_form.add_control(self._search_btn)
 
         self._progress = QProgressBar()
         self._progress.setVisible(False)
-        form.addRow(self._progress)
+        self._search_form.add_control(self._progress)
 
         self._export_btn = QPushButton("Export params…")
         self._export_btn.setObjectName("fluxdep.fit.export_params")
         self._export_btn.clicked.connect(self._on_export)
         self._export_btn.setEnabled(False)
-        form.addRow(self._export_btn)
+        self._search_form.add_control(self._export_btn)
 
     # --- Show tab --------------------------------------------------------
 
@@ -426,10 +401,10 @@ class AnalyzePanelWidget(QWidget):
         self._display_box = tools_box
         tools = QFormLayout(tools_box)
 
-        self._x_lo, self._x_hi = _bound_spinbox(0.0), _bound_spinbox(1.0)
-        self._y_lo, self._y_hi = _bound_spinbox(0.0), _bound_spinbox(10.0)
-        tools.addRow("x limits", self._bound_row(self._x_lo, self._x_hi))
-        tools.addRow("y limits", self._bound_row(self._y_lo, self._y_hi))
+        self._x_lo, self._x_hi = bound_spinbox(0.0), bound_spinbox(1.0)
+        self._y_lo, self._y_hi = bound_spinbox(0.0), bound_spinbox(10.0)
+        tools.addRow("x limits", bound_row(self._x_lo, self._x_hi))
+        tools.addRow("y limits", bound_row(self._y_lo, self._y_hi))
         auto_btn = QPushButton("Auto limits")
         auto_btn.setObjectName("fluxdep.show.auto_limits")
         auto_btn.clicked.connect(self._apply_auto_limits)
@@ -439,7 +414,7 @@ class AnalyzePanelWidget(QWidget):
         self._show_const_freq.setChecked(True)
         tools.addRow(self._show_const_freq)
 
-        self._transitions_show = TransitionsForm()
+        self._transitions_show = TransitionsForm(name_prefix="fluxdep.show.transitions")
         tools.addRow(QLabel("Transitions to show"))
         tools.addRow(self._transitions_show)
 
@@ -450,6 +425,7 @@ class AnalyzePanelWidget(QWidget):
 
         # Show's drawing problems; the Search status line stays Search's.
         self._show_status = _message_label("Show status", "fluxdep.show.status")
+        self._show_summary = _message_label("Saved fit", "fluxdep.show.saved_fit")
 
         self._fit_figure = Figure(figsize=(6, 4))
         self._fit_canvas = FigureCanvasQTAgg(self._fit_figure)
@@ -466,7 +442,9 @@ class AnalyzePanelWidget(QWidget):
         plot_layout.addWidget(self._fit_canvas, stretch=1)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.addWidget(_control_column(tools_box, self._show_status))
+        splitter.addWidget(
+            _control_column(tools_box, self._show_summary, self._show_status)
+        )
         splitter.addWidget(plot)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
@@ -477,53 +455,11 @@ class AnalyzePanelWidget(QWidget):
 
     # --- helpers ---------------------------------------------------------
 
-    def _bound_boxes(self) -> tuple[QDoubleSpinBox, ...]:
-        """The Search EJ/EC/EL lower and upper bound boxes, in that order."""
-        return (
-            self._ej_lo,
-            self._ej_hi,
-            self._ec_lo,
-            self._ec_hi,
-            self._el_lo,
-            self._el_hi,
-        )
-
-    def _bound_row(self, lo: QDoubleSpinBox, hi: QDoubleSpinBox) -> QWidget:
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(lo)
-        row.addWidget(QLabel("–"))
-        row.addWidget(hi)
-        holder = QWidget()
-        holder.setLayout(row)
-        return holder
-
     def _load_from_state(self) -> None:
-        from .paths import default_database_file
-
         fit = self._ctrl.state.fit
-        # Seed the database path: the prior fit's path, else a bundled default so
-        # the user usually doesn't have to browse at all.
-        self._db_edit.setText(
-            fit.search_db
-            or default_database_file(
-                self._ctrl.state.project, self._ctrl.get_project_root()
-            )
-        )
-        self._ej_lo.setValue(fit.EJb[0])
-        self._ej_hi.setValue(fit.EJb[1])
-        self._ec_lo.setValue(fit.ECb[0])
-        self._ec_hi.setValue(fit.ECb[1])
-        self._el_lo.setValue(fit.ELb[0])
-        self._el_hi.setValue(fit.ELb[1])
-        self._r_f.set_value(fit.r_f)
-        self._sample_f.set_value(fit.sample_f)
-        self._transitions_form.set_transitions(fit.transitions)
+        self._search_form.load_fit(fit)
         self._transitions_show.set_transitions(fit.transitions)
-        self._sync_preset()
-        self._refresh_frequency_marks()
         self._applied_display = self._display_from_controls()
-        self._export_btn.setEnabled(fit.has_result)
         # Compare published inputs, not results, to preserve local display edits.
         self._loaded_fit_inputs = _published_inputs(fit)
 
@@ -534,6 +470,12 @@ class AnalyzePanelWidget(QWidget):
         self._refresh_search()
         self._refresh_show()
         self._refresh_stages()
+
+    def _on_interactive_changed(self, payload: InteractiveChangedPayload) -> None:
+        if payload.kind == "twotone":
+            self._refresh_search()
+        if payload.kind in ("twotone", "selection"):
+            self._refresh_stages()
 
     def _on_upstream_changed(self, payload: object) -> None:
         """Re-read freshness and stage locks after a publication fit depends on."""
@@ -552,9 +494,8 @@ class AnalyzePanelWidget(QWidget):
         """Show and refresh a stage on the State-owner Qt thread.
 
         Locks gate the stage bar's clicks; this entry still shows a locked
-        stage with its inputs disabled when returning to Fit. Filter reattaches
-        a live context's Selector without resetting input/Undo, else shows the
-        published masks; it never begins a context. Search/show detach the
+        stage with its inputs disabled when returning to Fit. Opening Filter
+        publishes missing masks and keeps any existing input and Undo. Search/show detach the
         Filter view and never cancel its context. Search forms/progress refresh
         from the app owner. Invalid tab raises ValueError; foreign-thread
         access raises RuntimeError.
@@ -571,18 +512,14 @@ class AnalyzePanelWidget(QWidget):
             self._filter.detach()
         self._refresh_stages()
         self._refresh_search()
-
-    def _on_interactive_changed(self, payload: InteractiveChangedPayload) -> None:
-        # The Filter stage follows its own view; opened/closed drafts move locks.
-        if payload.kind == "selection" and payload.phase != "updated":
-            self._refresh_stages()
+        if tab == "show":
+            self._refresh_show()
 
     def activate(self) -> None:
         """Refresh the singleton; on Filter, rebuild the stage's view.
 
         Explicit refresh; MainWindow routes Fit page entries through show_tab.
-        Retire the old view first, so hidden controls cannot Apply stale data.
-        It never begins a Filter context; invalid inputs propagate.
+        Reattach Filter with its previous display settings and publish missing masks.
         """
         self._refresh_search()
         if self._tab == "filter":
@@ -594,7 +531,7 @@ class AnalyzePanelWidget(QWidget):
         """Retire Filter's view without cancelling the app context.
 
         Call when leaving the Fit page. Other stages/forms remain intact.
-        The app owns context invalidation on active/source/picker switches.
+        The owner retains Filter input until app disposal.
         """
         self._filter.detach()
 
@@ -624,70 +561,15 @@ class AnalyzePanelWidget(QWidget):
             )
         return None
 
-    def _commit_params(self) -> None:
-        transitions = self._transitions_form.get_transitions()
-        r_f = self._r_f.value()
-        sample_f = self._sample_f.value()
-        self._ctrl.set_fit_params(
-            search_db=self._db_edit.text().strip(),
-            bounds=ParamBounds(
-                EJ=(self._ej_lo.value(), self._ej_hi.value()),
-                EC=(self._ec_lo.value(), self._ec_hi.value()),
-                EL=(self._el_lo.value(), self._el_hi.value()),
-            ),
-            transitions=transitions,
-            r_f=r_f,
-            sample_f=sample_f,
-        )
-
-    def _on_preset_selected(self, index: int) -> None:
-        """Fill the bound boxes from the chosen preset; custom keeps them."""
-        preset = _BOUND_PRESETS.get(self._preset.itemText(index))
-        if preset is None:
-            self._sync_preset()
-            return
-        values = [bound for pair in preset for bound in pair]
-        for box, value in zip(self._bound_boxes(), values, strict=True):
-            box.setValue(value)
-
-    def _sync_preset(self) -> None:
-        """Name the preset the bound boxes hold exactly, else custom."""
-        lo_hi = [box.value() for box in self._bound_boxes()]
-        shown = (
-            (lo_hi[0], lo_hi[1]),
-            (lo_hi[2], lo_hi[3]),
-            (lo_hi[4], lo_hi[5]),
-        )
-        name = next(
-            (name for name, preset in _BOUND_PRESETS.items() if preset == shown),
-            _CUSTOM_PRESET,
-        )
-        self._preset.setCurrentText(name)
-
-    def _refresh_frequency_marks(self) -> None:
-        """Mark r_f / sample_f while the entered transitions need a blank one.
-
-        A shown mark also disables Search: that search could only be rejected,
-        and its parameter replacement would clear the recorded result.
-        """
-        try:
-            transitions = self._transitions_form.get_transitions()
-        except ValueError:
-            # Malformed pairs are reported when Search parses them; until then
-            # no category counts as entered.
-            transitions = TransitionDict()
-        needs_r_f = self._r_f.mark_needed(needed=transitions_need_r_f(transitions))
-        needs_sample_f = self._sample_f.mark_needed(
-            needed=transitions_need_sample_f(transitions)
-        )
-        self._needs_frequency = needs_r_f or needs_sample_f
-        self._refresh_search_button()
-
     def _refresh_search_button(self) -> None:
-        """Enable Search unless a search is pending or a needed frequency is blank."""
-        activity = self._ctrl.search.current
-        pending = activity is not None and activity.status == "pending"
-        self._search_btn.setEnabled(not pending and not self._needs_frequency)
+        """Allow starting a search once points and required frequencies are ready."""
+        pending = self._ctrl.search.active_token is not None
+        self._search_btn.setEnabled(
+            not self._search_locked
+            and not pending
+            and self._search_form.frequencies_ready
+            and not self._ctrl.interactive.computing()
+        )
 
     def _refresh_cancel_button(self) -> None:
         """Enable Cancel during a pending search, regardless of stage locks."""
@@ -695,32 +577,8 @@ class AnalyzePanelWidget(QWidget):
         pending = activity is not None and activity.status == "pending"
         self._cancel_btn.setEnabled(pending)
 
-    def _on_browse_db(self) -> None:
-        from .paths import database_dir
-
-        # Start in the current path's folder if set, else the project / bundled
-        # simulation database directory.
-        current = self._db_edit.text().strip()
-        start = os.path.dirname(current) if current else ""
-        if not start or not os.path.isdir(start):
-            start = database_dir(
-                self._ctrl.state.project, self._ctrl.get_project_root()
-            )
-        chooser = QFileDialog(
-            self, "Select search DB", start, "HDF5 (*.h5 *.hdf5);;All files (*)"
-        )
-        chooser.setOption(QFileDialog.Option.DontUseNativeDialog)
-        chooser.setFileMode(QFileDialog.FileMode.ExistingFile)
-        # Deliver the chosen path on fileSelected without a nested event loop.
-        chooser.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        chooser.fileSelected.connect(self._db_edit.setText)
-        # Hold a reference so open()'s immediate return doesn't let it be GC'd.
-        self._db_chooser = chooser
-        chooser.finished.connect(lambda _result=0: setattr(self, "_db_chooser", None))
-        chooser.open()
-
     def _on_search(self) -> None:
-        db_path = self._db_edit.text().strip()
+        db_path = self._search_form.database
         if not db_path:
             self._status.setText("Select a search DB first.")
             return
@@ -730,8 +588,8 @@ class AnalyzePanelWidget(QWidget):
         # Search is disabled while a needed r_f / sample_f is blank; any other
         # rejection comes from the Controller and the status line reports it.
         try:
-            self._commit_params()
-        except ValueError as exc:
+            self._search_form.submit_inputs()
+        except (ValueError, InvalidInputError, OSError) as exc:
             self._status.setText(f"Invalid parameters: {exc}")
             return
         previous = self._ctrl.search.current
@@ -759,11 +617,17 @@ class AnalyzePanelWidget(QWidget):
         self._refresh_search_button()
         self._refresh_cancel_button()
         self._progress.setVisible(pending)
+        saved = _saved_fit_caption(self._ctrl.state.fit)
+        placeholder = "Search to see the diagnostic plot."
+        self._diag_placeholder.setText(
+            f"{saved}\n\n{placeholder}" if saved else placeholder
+        )
         stale_reasons = self._stale_reasons()
         self._freshness.setText(format_stale_reasons(stale_reasons))
-        # Stale params are refused by export; the reasons above say why.
         self._export_btn.setEnabled(
-            self._ctrl.state.fit.has_result and not pending and not stale_reasons
+            self._ctrl.state.fit.has_result
+            and not pending
+            and not self._ctrl.interactive.computing()
         )
         if pending:
             self._status.setText("Searching…")
@@ -795,9 +659,7 @@ class AnalyzePanelWidget(QWidget):
             self._progress.setRange(0, 0)
 
     def _present_search_result(self, result: DatabaseSearchResult) -> None:
-        EJ, EC, EL = result.params
-        self._status.setText(f"EJ={EJ:.3f}  EC={EC:.3f}  EL={EL:.3f}")
-        self._export_btn.setEnabled(True)
+        self._status.setText(_param_caption(result.params))
         try:
             self.release_figures()
             self._diagnostics = Plots(self._plot_host)
@@ -823,8 +685,14 @@ class AnalyzePanelWidget(QWidget):
         """
         self._filter.quiesce()
 
+    def stop_input(self) -> None:
+        """Stop automatic Filter previews while retaining Fit presentation."""
+        self._filter.stop_input()
+
     def dispose(self) -> None:
-        """Release subscriptions and presentation after app search has drained."""
+        """Release subscriptions and presentation; do not wait for borrowed work."""
+        self._form_scope.close()
+        self._search_form.dispose()
         self._bus_subs.unsubscribe_all()
         self._filter.dispose()
         if self._progress_dispose is not None:
@@ -909,7 +777,11 @@ class AnalyzePanelWidget(QWidget):
         Pending control edits (transition subset, reference lines, limits) stay
         in the controls until Apply.
         """
-        if self._ctrl.state.fit.params is None:
+        fit = self._ctrl.state.fit
+        saved = _saved_fit_caption(fit)
+        self._show_summary.setText(saved)
+        self._show_summary.setVisible(bool(saved))
+        if fit.params is None or (fit.restored and self._tab != "show"):
             return
         if self._show_key() != self._shown_fit:
             self._redraw_show()
@@ -922,12 +794,11 @@ class AnalyzePanelWidget(QWidget):
         fit = self._ctrl.state.fit
         if fit.params is None:
             return
-        display = self._applied_display
         # The show-transitions subset may need an r_f/sample_f that's unset;
         # check before drawing so it surfaces a friendly message, not a crash.
         show_transitions = (
-            display.plot_transitions
-            if display.plot_transitions is not None
+            self._applied_display.plot_transitions
+            if self._applied_display.plot_transitions is not None
             else fit.transitions
         )
         notice = self._show_subset_notice(show_transitions, fit.r_f, fit.sample_f)
@@ -935,6 +806,10 @@ class AnalyzePanelWidget(QWidget):
             show_transitions = fit.transitions
 
         try:
+            if fit.restored and self._shown_fit is None:
+                self._apply_auto_limits()
+                self._apply_limit_boxes()
+            display = self._applied_display
             self._ctrl.render_fit(
                 self._fit_figure,
                 xlim=display.xlim,
@@ -946,6 +821,9 @@ class AnalyzePanelWidget(QWidget):
             logger.exception("render_fit_figure failed")
             self._show_status.setText(f"Could not draw: {exc}")
             return
+        if fit.restored:
+            overlay_note = "Overlay uses current spectra and selected points, not search attribution."
+            notice = f"{overlay_note}\n{notice}" if notice else overlay_note
         self._show_status.setText(notice or "")
         self._shown_fit = self._show_key()
         # A new drawing starts a new navigation history: Home returns to it.

@@ -61,3 +61,12 @@ class PreviewQueue:
     ) -> None:
         """Record work and callbacks without invoking any of them."""
         self.requests.append(PreviewRequest(compute, on_done, on_error))
+
+
+def deliver_preview(
+    compute: TwoTonePreviewRequest,
+    on_done: Callable[[TwoTonePreviewResults], None],
+    _on_error: Callable[[Exception], None],
+) -> None:
+    """Settle successful isolated widget previews as soon as they are submitted."""
+    on_done(compute())

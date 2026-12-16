@@ -11,7 +11,7 @@ device / tab) — only the fluxdep pipeline actions.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -19,9 +19,11 @@ import numpy as np
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
-from zcu_tools.analysis.flux import ComponentFluxContext
+from zcu_tools.analysis.fluxdep.cross_selection import CrossSelectionInputs
 from zcu_tools.analysis.fluxdep.models import TransitionDict
+from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
 from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
+from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
 from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
@@ -34,32 +36,34 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     ActiveSpectrumChangedPayload,
     EventBus,
     FitChangedPayload,
+    FluxJumpChangedPayload,
+    Payload,
     ProjectChangedPayload,
+    SearchSettingsChangedPayload,
     SelectionChangedPayload,
+    SessionOpenedPayload,
     SpectrumAddedPayload,
     SpectrumChangedPayload,
     SpectrumRemovedPayload,
 )
 from zcu_tools.gui.app.fluxdep.interactive import (
-    ActiveInteractiveContext,
     FluxDepInteractiveOwner,
     FluxDepInteractivePorts,
 )
 from zcu_tools.gui.app.fluxdep.search import FluxDepSearchOwner, FluxDepSearchRuntime
 from zcu_tools.gui.app.fluxdep.services.alignment import AlignmentService, PointsService
-from zcu_tools.gui.app.fluxdep.services.export import ExportService
 from zcu_tools.gui.app.fluxdep.services.fit import (
     FitService,
     PbarFactory,
     SearchInput,
 )
 from zcu_tools.gui.app.fluxdep.services.load import LoadService
+from zcu_tools.gui.app.fluxdep.services.session import SessionService
 from zcu_tools.gui.app.fluxdep.services.store import SelectionService, SpectrumStore
 from zcu_tools.gui.app.fluxdep.services.viz import (
     FitDisplay,
     derive_fit_auto_limits,
     render_fit_result,
-    render_selection_result,
 )
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpecType
 from zcu_tools.gui.controller_base import BaseController
@@ -67,25 +71,11 @@ from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.interactive.plugin import BackgroundSubmitter
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.gui.session.ports import OwnerScheduler
+from zcu_tools.resources.fluxdep_session_file import FluxdepSearchSettings
 
 logger = logging.getLogger(__name__)
 
 SpectrumStage = Literal["loaded", "aligned", "sampled"]
-PendingKind = Literal["align", "sample"]
-
-
-def pending_kind(active: ActiveInteractiveContext) -> PendingKind | None:
-    """The spectrum draft kind a live interactive context stands for.
-
-    "align" for a line pick, "sample" for OneTone or TwoTone sampling, None
-    for the global Filter, which belongs to no spectrum. SpectrumRow.pending
-    and the GUI's stage-switch confirmation both read it.
-    """
-    if active.kind == "line":
-        return "align"
-    if active.kind == "selection":
-        return None
-    return "sample"
 
 
 @dataclass(frozen=True)
@@ -93,16 +83,13 @@ class SpectrumRow:
     """Published facts for one row in the spectrum list.
 
     name is the literal collection identifier; spec_type is OneTone or TwoTone.
-    stage is the published state, independent of pending: "loaded" until
+    stage is the published state: "loaded" until
     alignment is committed (even with retained points), "aligned" once alignment
     is committed and sampling is not, and "sampled" once both are committed,
     including a zero-point completion. point_count is the nonnegative number of
-    published annotated points. filter_excluded_count is the number of False
-    values in this spectrum's published Filter mask, 0 without a mask; Filter
-    drafts and min_distance downsampling never change it. pending is the
-    spectrum's unfinished draft kind: "align" for a line pick, "sample" for
-    OneTone/TwoTone sampling, or None. The global Filter draft belongs to no
-    spectrum.
+    published annotated points. filter_excluded_count counts points omitted by
+    the published region and joint downsampling. It is zero while points lack
+    alignment.
     """
 
     name: str
@@ -110,7 +97,6 @@ class SpectrumRow:
     stage: SpectrumStage
     point_count: int
     filter_excluded_count: int
-    pending: PendingKind | None
 
 
 class Controller(BaseController[FluxDepState, EventBus]):
@@ -136,14 +122,14 @@ class Controller(BaseController[FluxDepState, EventBus]):
         project_root is optional export/path context, not an input-data location.
         """
         super().__init__(state, bus if bus is not None else EventBus(), project_root)
-        self._export_planner: ExportPlanner | None = None
-        self._flux_context_provider: ComponentFluxProvider | None = None
         self._load = LoadService(state)
         self._alignment = AlignmentService(state)
         self._points = PointsService(state)
         self._store = SpectrumStore(state)
         self._selection = SelectionService(state)
-        self._export = ExportService(state)
+        self._sessions = SessionService(state)
+        self._session_path: str | None = None
+        self._session_dirty = False
         self._fit = FitService(state)
         owner = (
             interactive_owner
@@ -165,8 +151,10 @@ class Controller(BaseController[FluxDepState, EventBus]):
             ports=FluxDepInteractivePorts(
                 background=interactive_background,
                 publish_alignment=self.set_alignment,
+                link_alignment=self.link_alignment,
                 publish_points=self.set_points,
-                derive_pointcloud=self.derive_pointcloud,
+                publish_page_state=self.state.set_page_state,
+                cross_selection_inputs=self.cross_selection_inputs,
                 publish_selection=self.set_selection,
             ),
         )
@@ -201,63 +189,64 @@ class Controller(BaseController[FluxDepState, EventBus]):
         self,
         filepath: str,
         spec_type: SpecType,
-        inherit_from: str | None = None,
+        device: str,
+        alignment_source: str | None = None,
         *,
         transpose_axes: bool = False,
         selection: NativeSpectrumSelection | None = None,
     ) -> str:
-        """Load a raw spectrum with explicit native variable/axis/device selection.
+        """Load a raw spectrum and return its absolute realpath identity.
 
-        Labber keeps its transpose option and unnamed_device identity. Native
-        selections and metadata are validated before any State publication.
+        The stripped device name must be nonblank for either format. Native
+        input needs explicit variable and axis selection; transpose applies
+        only to Labber. Choose an eligible alignment_source to load already
+        aligned and follow it; None leaves the new spectrum unaligned. Invalid
+        inputs raise instead of emitting a SpectrumAddedPayload.
         """
         name = self._load.load_spectrum(
             filepath,
             spec_type,
-            inherit_from,
+            device,
+            alignment_source,
             transpose_axes=transpose_axes,
             selection=selection,
         )
-        self._emit(SpectrumAddedPayload(name=name))
+        self._emit_session_change(SpectrumAddedPayload(name=name))
         return name
 
     def configure_flux_context(self, provider: ComponentFluxProvider) -> None:
-        """Inject the lab projection for loads, alignment and predictor exports.
-
-        Replaces stateless load/alignment services and the export provider,
-        preserving spectra and the configured export planner.
-        """
+        """Inject the lab's flux projection for predictor exports on the owner."""
         self._state.assert_owner_thread()
-        self._flux_context_provider = provider
-        self._load = LoadService(
-            self.state,
-            flux_context_provider=provider,
-            export_planner=self._export_planner,
-        )
-        self._alignment = AlignmentService(
-            self.state,
-            export_planner=self._export_planner,
-            flux_context_provider=provider,
-        )
         self._fit.configure_flux_context(provider)
 
-    def flux_context(self) -> ComponentFluxContext | None:
-        """Return the opened target's injected calibration; errors name component/kind.
+    @property
+    def session_path(self) -> str | None:
+        """Return the last successful Open/Save path, or None before either."""
+        return self._session_path
 
-        None means no target; a context whose frame is None means uncalibrated.
+    @property
+    def has_unsaved_changes(self) -> bool:
+        """Report unsaved publications or committed J3 work pending on the owner."""
+        self._state.assert_owner_thread()
+        return self._session_dirty or self.interactive.computing()
+
+    def open_session(self, filepath: str) -> None:
+        """Open a v3 work at filepath, replacing the previous analysis on the owner.
+
+        This does not open source files, a database, or a Project. An unreadable
+        or invalid session file raises OSError or ValueError and leaves the
+        current work intact.
         """
-        return self._load.flux_context()
-
-    def load_processed_spectrums(self, filepath: str) -> list[str]:
-        """Restore a processed spectrums.hdf5 (aligned + selected spectra)."""
-        names = self._load.load_processed_spectrums(filepath)
-        for name in names:
-            self._emit(SpectrumAddedPayload(name=name))
-        return names
+        self._sessions.open(filepath)
+        self._session_path = filepath
+        self._session_dirty = False
+        self._interactive.reset_session()
+        self._search.reset_session()
+        self._emit(SessionOpenedPayload())
 
     def remove_spectrum(self, name: str) -> None:
         self._store.remove_spectrum(name)
-        self._emit(SpectrumRemovedPayload(name=name))
+        self._emit_session_change(SpectrumRemovedPayload(name=name))
 
     def set_active_spectrum(self, name: str | None) -> None:
         self._store.set_active(name)
@@ -269,34 +258,28 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def spectrum_rows(self) -> list[SpectrumRow]:
         """Return one SpectrumRow per spectrum in collection insertion order.
 
-        Owner-thread read; foreign threads raise RuntimeError. It writes no
-        State, display or Undo and never begins a draft. Each pending read goes
-        through interactive.inspect, which retires an invalidated or closed
-        draft; that retirement emits its usual events, so subscribers may
-        re-enter. A caller that renders rows should build all of them before
-        changing its view.
+        Read published stages, point counts and Filter exclusion counts
+        without changing State or interactive sessions. Off-owner calls raise
+        RuntimeError.
         """
         self.state.assert_owner_thread()
         rows: list[SpectrumRow] = []
-        # Copy: a retirement callback must not invalidate this iteration.
-        for entry in list(self.state.spectrums.values()):
+        blocked = (
+            self.state.has_unaligned_points or self.state.filter_grid_issue is not None
+        )
+        kept = {} if blocked else self._selection.kept_points()
+        for entry in self.state.spectrums.values():
             if not entry.aligned:
                 stage: SpectrumStage = "loaded"
             elif entry.points_completed:
                 stage = "sampled"
             else:
                 stage = "aligned"
+            mask = kept.get(entry.name)
             excluded = (
-                0
-                if entry.filter_mask is None
-                else entry.point_count - int(np.count_nonzero(entry.filter_mask))
-            )
-            active = self._interactive.inspect(entry.name)
-            # inspect("selection") addresses the global Filter, not a spectrum.
-            pending = (
-                None
-                if active is None or active.spectrum_name != entry.name
-                else pending_kind(active)
+                entry.point_count - int(np.count_nonzero(mask))
+                if mask is not None
+                else 0
             )
             rows.append(
                 SpectrumRow(
@@ -305,7 +288,6 @@ class Controller(BaseController[FluxDepState, EventBus]):
                     stage=stage,
                     point_count=entry.point_count,
                     filter_excluded_count=excluded,
-                    pending=pending,
                 )
             )
         return rows
@@ -317,53 +299,78 @@ class Controller(BaseController[FluxDepState, EventBus]):
         name: str,
         flux_half: float,
         flux_int: float,
-        inherited_from: str | None = None,
     ) -> list[str]:
-        """Publish native half/integer lines and return downstream invalidated labels.
+        """Publish independent native lines and update followers, without changing points.
 
-        The picker passes inherited_from only when finishing an untouched
-        inherited draft. Other callers omit it for manually determined alignment.
-        The owner service maps raw/point flux axes and publishes provenance under
-        the same version bump. Invalid separation/mapped values fail before writes.
+        Return invalidated downstream labels and notify after the entire update.
+        Unknown name raises KeyError; invalid lines or axes raise ValueError
+        without publishing or notifying.
         """
+        return self._publish_alignment(
+            name, lambda: self._alignment.set_alignment(name, flux_half, flux_int)
+        )
+
+    def link_alignment(self, name: str, source: str) -> list[str]:
+        """Publish an eligible source's alignment and retarget existing followers.
+
+        Return invalidated downstream labels and notify after the entire update.
+        An ineligible source raises InvalidInputError, an unknown target raises
+        KeyError, and invalid lines or axes raise ValueError without publishing.
+        """
+        return self._publish_alignment(
+            name, lambda: self._alignment.link_alignment(name, source)
+        )
+
+    def alignment_source_candidates(self, name: str | None) -> list[str]:
+        """List eligible source names in collection order, excluding name if given."""
+        return self.state.alignment_source_candidates(name)
+
+    def _publish_alignment(self, name: str, publish: Callable[[], None]) -> list[str]:
         before = self.state.pipeline_snapshot()
-        self._alignment.set_alignment(name, flux_half, flux_int, inherited_from)
+        followers = [
+            entry.name
+            for entry in self.state.spectrums.values()
+            if entry.alignment_source == name
+        ]
+        publish()
+        self._session_dirty = True
         invalidated = self.state.invalidated(before)
-        self._emit(SpectrumChangedPayload(name=name))
+        for changed in (name, *followers):
+            self._emit(SpectrumChangedPayload(name=changed))
         return invalidated
 
-    def reset_alignment(self, name: str) -> None:
-        """Reopen alignment, keeping points/completion; emit one change on success.
+    def set_flux_jump(self, name: str, *, flux_jump: bool) -> None:
+        """Mark or clear a jump before the named spectrum on the owner thread.
 
-        Owner-thread command. Unknown name raises InvalidInputError
-        (unknown_spectrum) without publication.
+        Notify only when the value changes. Alignment and fit stay current.
+        Unknown names raise InvalidInputError without publishing.
         """
-        self._alignment.reset_alignment(name)
-        self._emit(SpectrumChangedPayload(name=name))
-
-    def reset_points(self, name: str) -> None:
-        """Clear points/completion and reopen picking; emit one change on success.
-
-        Owner-thread command. Unknown name raises InvalidInputError
-        (unknown_spectrum); unaligned raises FailedPreconditionError
-        (spectrum_not_aligned). Failures do not publish.
-        """
-        self._points.reset_points(name)
-        self._emit(SpectrumChangedPayload(name=name))
+        if self.state.get_spectrum(name).flux_jump == flux_jump:
+            return
+        self.state.set_flux_jump(name, flux_jump=flux_jump)
+        self._emit_session_change(
+            FluxJumpChangedPayload(name=name, flux_jump=flux_jump)
+        )
 
     def set_points(
-        self, name: str, dev_values: NDArray[np.float64], freqs: NDArray[np.float64]
+        self,
+        name: str,
+        dev_values: NDArray[np.float64],
+        freqs: NDArray[np.float64],
+        page_state: OneTonePickState | TwoTonePickState,
     ) -> list[str]:
         """Publish native device/GHz points and return this publication's invalidated labels.
 
-        PointsService sorts/maps arrays. Validation failures publish nothing.
-        Capture downstream facts before emitting; reentrant subscribers cannot
+        PointsService sorts native coordinates by device value without requiring
+        alignment. page_state is the snapshot from the picker for this spectrum.
+        Validation failures publish nothing. Capture downstream facts before
+        emitting; reentrant subscribers cannot
         change this receipt. State and events remain committed if an emit fails.
         """
         before = self.state.pipeline_snapshot()
-        self._points.set_points(name, dev_values, freqs)
+        self._points.set_points(name, dev_values, freqs, page_state)
         invalidated = self.state.invalidated(before)
-        self._emit(SpectrumChangedPayload(name=name))
+        self._emit_session_change(SpectrumChangedPayload(name=name))
         return invalidated
 
     # --- cross-spectrum selection ---------------------------------------
@@ -371,41 +378,64 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def derive_pointcloud(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         return self._selection.derive_pointcloud()
 
-    def set_selection(
-        self,
-        selected: NDArray[np.bool_],
-        min_distance: float = 0.0,
-        brush: NDArray[np.bool_] | None = None,
-    ) -> list[str]:
-        """Publish a joint kept mask and return this publication's invalidated labels.
+    def cross_selection_inputs(self) -> CrossSelectionInputs:
+        """Read current aligned grids and native points without plot backgrounds.
 
-        min_distance is the normalized downsample threshold. brush is the
-        pre-downsample selection that the next Filter draft starts from, a
-        superset of selected; None publishes selected as the brush. Shape or
-        superset errors fail before publication. Capture facts before emitting, independent of
-        synchronous subscriber writes. No rollback is claimed on emit failure.
+        Must run on the owner. Unaligned points raise FailedPreconditionError;
+        spectra with no points do not contribute to the query.
+        """
+        return self._selection.cross_selection_inputs()
+
+    def set_selection(
+        self, regions: Mapping[str, NDArray[np.bool_]], min_distance: float
+    ) -> list[str]:
+        """Publish raw-grid masks and distance; return invalidated stage labels.
+
+        regions is a mapping from spectrum name to a bool device × GHz mask.
+        min_distance is the finite nonnegative threshold in joint normalized
+        coordinates. Invalid input fails before publication. Capture facts
+        before emitting; no rollback is claimed on emit failure.
         """
         before = self.state.pipeline_snapshot()
-        self._selection.set_selection(selected, min_distance, brush)
+        self._selection.set_selection(regions, min_distance)
         invalidated = self.state.invalidated(before)
-        self._emit(SelectionChangedPayload())
+        self._emit_session_change(SelectionChangedPayload())
         return invalidated
+
+    def _emit_session_change(self, payload: Payload) -> None:
+        self._session_dirty = True
+        self._emit(payload)
 
     # --- export ----------------------------------------------------------
 
-    def export_spectrums(self, filepath: str | None = None, mode: str = "x") -> str:
-        """Write the native spectrum collection and return its output path.
+    def save_session(self, filepath: str, *, replace: bool = False) -> str:
+        """Save the published analysis to an explicit v3 path and return it.
 
-        Owner-thread command. None uses
-        <entry.result_path>/fluxdep/spectrums.hdf5.
-        mode is the native h5py mode: x creates only, w replaces an existing
-        file. Empty collection raises FailedPreconditionError (no_spectrums)
-        before I/O. I/O errors propagate and may leave partial output.
-        State and resource observations do not change.
+        Include the latest valid Search form and the existing fit without running
+        Search. On the owner thread, raise FailedPreconditionError while a committed
+        TwoTone edit awaits publication. Existing files require replace=True.
+        Only success updates the remembered path and clears unsaved changes.
         """
-        return self._export.export_spectrums(filepath, mode)
+        if self.interactive.computing():
+            raise FailedPreconditionError(
+                "Wait for the current Sample calculation before saving."
+            )
+        result = self._sessions.save(filepath, replace_existing=replace)
+        self._session_path = result
+        self._session_dirty = False
+        return result
 
-    # --- database-search fit (v2) ---------------------------------------
+    # --- database-search fit --------------------------------------------
+
+    def set_search_settings(self, settings: FluxdepSearchSettings) -> None:
+        """Remember persistable Search form settings on the owner thread.
+
+        Raise ValueError for invalid v3 settings. Does not access the database,
+        clear the fit, change the active search inputs or run Search. Emits
+        SearchSettingsChanged only if the persisted settings changed.
+        """
+        if self._state.set_search_settings(settings):
+            self._emit_session_change(SearchSettingsChangedPayload())
 
     def set_fit_params(
         self,
@@ -428,23 +458,17 @@ class Controller(BaseController[FluxDepState, EventBus]):
         I/O errors propagate before publication. Frequency/bounds validation
         remains search-owned. This command does not start a search.
         """
+        previous_settings = self._state.search_settings
+        had_fit = self._state.fit.has_result
         self._fit.set_params(search_db, bounds, transitions, r_f, sample_f)
+        if had_fit or self._state.search_settings != previous_settings:
+            self._session_dirty = True
         self._emit(FitChangedPayload(has_result=self._state.fit.has_result))
 
     def selected_pointcloud(
         self,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         return self._fit.selected_pointcloud()
-
-    def render_selection(self, figure: Figure) -> None:
-        """Draw published Filter evidence into caller-owned figure without a Session.
-
-        Uses every spectrum\'s published sampled points and Filter mask. No state,
-        draft or display selection is changed. Stored fit params overlay model
-        curves, including stale/params-only fits, without residual markings;
-        rendering failures propagate.
-        """
-        render_selection_result(figure, self.state.spectrums, fit=self.state.fit)
 
     def fit_auto_limits(
         self,
@@ -459,10 +483,13 @@ class Controller(BaseController[FluxDepState, EventBus]):
         raise RuntimeError; a fit result is not required.
         """
         self.state.assert_owner_thread()
-        fluxs, freqs = self.selected_pointcloud()
-        return derive_fit_auto_limits(
-            self.state.fit, self.state.spectrums, fluxs, freqs
+        fit = self.state.fit
+        fluxs, freqs = (
+            (fit.result_fluxs, fit.result_freqs)
+            if fit.result is not None
+            else self.selected_pointcloud()
         )
+        return derive_fit_auto_limits(fit, self.state.spectrums, fluxs, freqs)
 
     def render_fit(
         self,
@@ -493,7 +520,11 @@ class Controller(BaseController[FluxDepState, EventBus]):
             raise FailedPreconditionError(
                 "no fit result to render", reason_code="no_fit_result"
             )
-        fluxs, freqs = self.selected_pointcloud()
+        fluxs, freqs = (
+            (fit.result_fluxs, fit.result_freqs)
+            if fit.result is not None
+            else self.selected_pointcloud()
+        )
         display = FitDisplay(
             xlim=xlim,
             ylim=ylim,
@@ -534,11 +565,13 @@ class Controller(BaseController[FluxDepState, EventBus]):
 
         inputs carries detached original normalized-flux/GHz coordinates, point
         order and captured dependency versions. It is not reconstructed from
-        live State. Late direct publication stays stale; search owner rejects
-        changed inputs before delivery. Shape failures raise without a fact.
+        live State. A capture from work replaced by Open raises
+        FailedPreconditionError. Shape failures raise without a fact.
         """
+        if inputs.session_revision != self.state.session_revision:
+            raise FailedPreconditionError("Search belongs to a different session.")
         self._fit.record_result(result, inputs)
-        self._emit(FitChangedPayload(has_result=True))
+        self._emit_session_change(FitChangedPayload(has_result=True))
 
     def search_database(
         self,
@@ -570,24 +603,11 @@ class Controller(BaseController[FluxDepState, EventBus]):
 
         Composition calls this after construction and before creating the window.
         Replaces any previous policy. The callback supplies
-        calibration writes and a receipt from detached global/native positions;
-        alignment and processed restore also query its receipt before publishing,
-        so incompatible axis units fail before fitting. Its failures propagate
-        before publication or export output. Raises RuntimeError
+        calibration writes and a receipt from detached global/native positions.
+        Its failures propagate before export output. Raises RuntimeError
         off-owner. Until configured, export rejects with export_planner_missing.
         """
         self._state.assert_owner_thread()
-        self._export_planner = planner
-        self._load = LoadService(
-            self.state,
-            flux_context_provider=self._flux_context_provider,
-            export_planner=planner,
-        )
-        self._alignment = AlignmentService(
-            self.state,
-            export_planner=planner,
-            flux_context_provider=self._flux_context_provider,
-        )
         self._fit.configure_export(planner)
 
     def export_params(self) -> str | None:
@@ -602,8 +622,9 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def export_params_receipt(self) -> FitExportReceipt:
         """Write predictor, declared global fields and analysis ledger on owner.
 
-        Requires an opened entry/component, fresh fit and aligned source. Uses
-        the first aligned spectrum, even with zero sampled points. Receipt holds
+        Requires an opened entry/component, a fit and an aligned source. Later
+        input edits do not block export. Uses the first aligned spectrum, even
+        with zero sampled points. Receipt holds
         optional predictor path, independent predictor/component outcomes, GHz
         params, calibration source, component and analysis ID.
         Files are committed sequentially; I/O/schema failure preserves successful

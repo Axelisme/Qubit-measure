@@ -891,7 +891,7 @@ class ComponentDriver:
         """
         target = selection.tab_target(self._window, caption)
         point = selection.tab_hover_point(target)
-        return self._hover_tooltip(
+        return observing.hover_tooltip(
             target.bar, point, target.bar.tabToolTip(target.index), caption, evidence
         )
 
@@ -902,20 +902,19 @@ class ComponentDriver:
         """
         widget = self._find(caption, None)
         point = selection.widget_hover_point(widget)
-        return self._hover_tooltip(widget, point, widget.toolTip(), caption, evidence)
+        return observing.hover_tooltip(
+            widget, point, widget.toolTip(), caption, evidence
+        )
 
-    @staticmethod
-    def _hover_tooltip(
-        widget: QWidget,
-        point: QPoint,
-        expected: str,
-        target: str,
-        evidence: Path | None,
+    def hover_option(
+        self, text: str, value: str, *, evidence: Path | None = None
     ) -> str:
-        if not expected:
-            raise LookupError(f"{target!r} has no tooltip")
-        input.mouse_hover(widget, point)
-        return observing.await_tooltip(expected, target=target, evidence=evidence)
+        """Hover an exact option caption in the open combo named by text.
+
+        Return the rendered tooltip; optionally save its popup. Closed, clipped,
+        ambiguous or missing options/tooltips raise LookupError. Does not select.
+        """
+        return observing.hover_option(self._field_control(text, None), value, evidence)
 
     def visible_tooltip(self, *, evidence: Path | None = None) -> str | None:
         """Observe the currently displayed Qt tooltip without moving the pointer."""
@@ -952,7 +951,7 @@ class ComponentDriver:
         return observing.plot_marker_count(self._find(None, object_name))
 
     def plots(self) -> PlotObservation:
-        """Read axis labels, limits and visible stroked-curve counts."""
+        """Read axis labels, center titles, limits and visible stroked-curve counts."""
         return observing.plots(self._window)
 
     def plot_point(

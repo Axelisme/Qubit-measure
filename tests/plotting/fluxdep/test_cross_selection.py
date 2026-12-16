@@ -5,6 +5,8 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from zcu_tools.analysis.fluxdep.cross_selection import (
     CrossSelectionInputs,
+    CrossSelectionSpectrum,
+    analyze_cross_selection,
     make_cross_selection_state,
     project_cross_selection,
     stroke_cross_selection_state,
@@ -17,20 +19,19 @@ from zcu_tools.plotting.fluxdep.cross_selection import (
 
 
 def test_native_builder_and_renderer_leave_state_and_caller_canvas_untouched():
-    inputs = CrossSelectionInputs(
-        np.array([0.0, 0.5, 1.0]),
-        np.array([4.0, 4.5, 5.0]),
-        (),
-        (0.0, 1.0),
-        (4.0, 5.0),
+    devs = np.array([0.0, 0.5, 1.0])
+    freqs = np.array([4.0, 4.5, 5.0])
+    spectrum = CrossSelectionSpectrum(
+        "a", devs, freqs, 0.0, 1.0, {"dev_values": devs, "freqs": freqs}
     )
+    inputs = CrossSelectionInputs((spectrum,), (), (0.0, 1.0), (4.0, 5.0))
     seed = make_cross_selection_state(inputs)
     state = stroke_cross_selection_state(
         inputs, seed, BrushStroke((BrushPoint(0.5, 4.5),), 0.02, "erase")
     )
-    kept = state.selected.copy()
+    region = state.regions["a"].copy()
     assert state.last_change is not None
-    previous = state.last_change.selected.copy()
+    previous = project_cross_selection(inputs, state).removed_points
     first = make_cross_selection_figure(inputs, state, show_changes=True)
     second = make_cross_selection_figure(
         inputs, seed, previous=state, show_changes=True
@@ -43,6 +44,8 @@ def test_native_builder_and_renderer_leave_state_and_caller_canvas_untouched():
     renderer = CrossSelectionPlot(supplied, inputs)
     renderer.show_state(project_cross_selection(inputs, state), show_changes=True)
     assert supplied.canvas is canvas
-    np.testing.assert_array_equal(state.selected, kept)
-    np.testing.assert_array_equal(state.last_change.selected, previous)
-    assert seed.selected.all()
+    np.testing.assert_array_equal(state.regions["a"], region)
+    np.testing.assert_array_equal(
+        project_cross_selection(inputs, state).removed_points, previous
+    )
+    assert analyze_cross_selection(inputs, seed).point_mask.all()
