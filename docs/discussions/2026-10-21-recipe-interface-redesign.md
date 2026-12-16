@@ -1,7 +1,7 @@
 ---
 date: 2026-10-21
-status: superseded
-superseded_by: docs/adr/0075-agent-interface-layers.md
+status: active
+superseded_by: null
 related:
   - docs/adr/0075-agent-interface-layers.md
   - docs/adr/0068-remote-transport.md

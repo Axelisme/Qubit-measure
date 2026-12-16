@@ -14,7 +14,7 @@ status: accepted
 
 **依據。** 使用者 2026-10-31 裁定 core 是黑箱。Workflow 如何組合一次 operation 的能力及轉接 core 介面，見 [ADR-0062](0062-experiment-workflow.md#問題與決策)〈問題與決策〉。Scope 的停止出口見 [ADR-0095](0095-workflow-recipe-cooperation.md#顯式-scope-與取消出口)〈顯式 Scope 與取消出口〉。
 
-**規則。** GUI 接納 Run 時清掉該 tab 的上一筆結果，避免把舊圖誤認為失敗的這次 Run 的結果。Notebook 保留上一筆，直到新成果成功提交；[Notebook 的發布邊界](../../lib/zcu_tools/notebook/README.md#共用責任與目前邊界)說明呈現成功後如何交付整組成果。
+**規則。** GUI 的 Run 通過放行與啟動檢查後，清掉該 tab 的上一筆結果，避免把舊圖誤認為失敗的這次 Run 的結果。啟動前就被拒絕時，舊結果不動。Notebook 保留上一筆，直到新成果成功提交；[Notebook 的發布邊界](../../lib/zcu_tools/notebook/README.md#共用責任與目前邊界)說明呈現成功後如何交付整組成果。
 
 **依據。** 使用者 2026-12-15 裁定這兩種展示行為，因為簡單的行為較好維護，也較容易預測。
 

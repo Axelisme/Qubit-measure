@@ -64,4 +64,4 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 既有 guard 和合法 density 條件不放寬。優化不改 GUI、公開設定介面或量測結果的語意；與效能目標衝突時交使用者裁定。私有診斷格式見 [ADR-0097〈Debug 接線〉](0097-simulation-environment.md#debug-接線)。影響實機路徑、存檔格式或使用者看得到的結果時，先驗受影響的契約再落地。縮樣遷移對照不能代替這項驗證。不屬於純效能替換的改動如何准入，見 [ADR-0086〈變更流程與先例〉](0086-simulator-charter.md#變更流程與先例)。FTF projective 先交付 chain 是使用者的個案例外，不把其尚未驗的 compact 統計與 raw 分類當成已驗。見 [Projective 遷移的比較與缺口](../discussions/2026-11-22-ftf-projective-markov.md)。
 
-**依據。** 使用者 2026-11-18 接受[私有重播退役與對外邊界](../discussions/2026-11-18-remove-private-replay.md)。使用者 2026-11-22 裁定[先做便宜的前後對照，再補獨立參考](../discussions/2026-11-22-simulator-speed-first-verification.md)。已知失準時的收窄 guard 見 [ADR-0078〈演化改動的准入〉](0078-evolution-module-boundary.md#演化改動的准入)，不能把補驗規則當成放行已知失準的理由。
+**依據。** 使用頻率不影響驗證範圍，出自使用者 2026-11-16 的裁定，見 [ADR-0086〈支援格與模擬器邊界〉](0086-simulator-charter.md#支援格與模擬器邊界)。使用者 2026-11-18 接受[私有重播退役與對外邊界](../discussions/2026-11-18-remove-private-replay.md)。使用者 2026-11-22 裁定[先做便宜的前後對照，再補獨立參考](../discussions/2026-11-22-simulator-speed-first-verification.md)。已知失準時的收窄 guard 見 [ADR-0078〈演化改動的准入〉](0078-evolution-module-boundary.md#演化改動的准入)，不能把補驗規則當成放行已知失準的理由。

@@ -33,7 +33,7 @@ description: GUI 操作。透過 measure-gui MCP 連線或啟動 GUI、執行量
 
 Guard 依操作需要讀完整觀察：tab 用 `tab.snapshot`，SoC 用 `soc.info(include_cfg=true)`，裝置用 `device.snapshot`。Cfg 寫入與 Run 前再依 [Measure MCP〈Tab cfg 協定〉](../../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定) 讀根草稿的 input、values 與 errors 作 guard；摘要不能代替這些觀察。
 
-讀寫作用中 point 的參數、library 或 aliases 前，依 [Measure MCP〈Point 檔案讀寫〉](../../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫) 取得檔案與已安裝版本。直接編輯前依該節確認 holder，編輯後用 reload 或 watcher 的 revision 證據核對安裝，再把證據交回 round。
+讀寫作用中 point 的參數、library 或 aliases 前，依 [Measure MCP〈Point 檔案讀寫〉](../../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫) 取得檔案與已安裝版本。直接編輯前依該節確認 holder，編輯後呼叫 reload，依回覆的 revision 核對安裝；watcher 先安裝時也依該節核對。再把證據交回 round。
 
 完成條件：入口、schema、tab 選擇與必要 guard 已核對，複製來的過時參數已重新校準，或仍暫停使用。
 

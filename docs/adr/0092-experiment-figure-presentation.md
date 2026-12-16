@@ -14,7 +14,7 @@ status: accepted
 
 **規則。** Results browser 是由 Measure 開啟的獨立視窗。它與 `results.list` 唯讀索引 `Database/<entry>/runs/` 的原生結果，身分、角色和開始時間只取自 `data.h5` 的 metadata。只存圖或分析的 run 仍可瀏覽，缺少的身分或時間留空，不以 ledger 或現行 catalog 補齊。清單的 Entry 與 run 目錄名提供檔案位置，不是歷史身分，也不當作 Run ID。這是唯讀檢視入口，不要求歷史 cfg 符合目前 schema。按 Open 才由現行 catalog 解析 adapter，將索引確認的確切 `data.h5` 交給既有 Load admission；不改 Save、直接 Load 或它們的驗證，也不授權 GUI 探測 adapter 的 live cfg 或 Result。依賴沿用 `.importlinter` C8，frontend 依賴 experiment 再依賴能力模組，以及 C9，頂層 package 不互相形成循環。
 
-**依據。** 使用者 2026-10-23 選獨立視窗以取得足夠空間，2026-10-24 裁定檔案仍可在原實驗已刪除或 cfg 已過時時瀏覽。原始討論未入庫，見 Git `2bc9107ea`。使用者 2026-12-15 裁定移除 ledger fallback，索引也不再綁定 `result`。Ledger 仍可供人直接讀檔，見 [ADR-0091](0091-records-ledger.md#ledger-只作紀錄)〈Ledger 只作紀錄〉。此次 RPC 只撤 `registered`，保留其餘欄位；改作「有 Run ID」會與原欄位重複，固定為 false 又只為相容留下無用欄位。也不為僅有圖或分析的 run 另寫身分，以免為瀏覽改長期保存格式。RPC 欄位見 [Measure remote〈Saved results〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#saved-results)。
+**依據。** 使用者 2026-10-23 選獨立視窗以取得足夠空間，2026-10-24 裁定檔案仍可在原實驗已刪除或 cfg 已過時時瀏覽。原始討論未入庫，見 Git `2bc9107ea`。使用者 2026-12-15 裁定移除 ledger fallback，索引也不再綁定 `result`。Ledger 仍可供人直接讀檔，見 [ADR-0091](0091-records-ledger.md#ledger-只作紀錄)〈Ledger 只作紀錄〉。不為僅有圖或分析的 run 另寫身分，以免為瀏覽改長期保存格式。RPC 欄位見 [Measure remote〈Saved results〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#saved-results)。
 
 **規則。** 瀏覽器首次開窗在背景索引，RPC 不借用瀏覽器的索引。掃描不是 operation，不單獨觸發關窗確認。索引固定 Database 實體根，允許目錄連結，不能隨改指變更讀取來源。固定目錄不代表凍結檔案，也不允許越過索引的讀取範圍。
 

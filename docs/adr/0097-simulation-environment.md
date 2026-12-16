@@ -56,7 +56,7 @@ Acquire 在取得許可後、取用 RNG 序號前等編譯結束；binding 的�
 
 物理模型每個 shot 從明示的初態開始，不承接前一 shot、round 或 acquire 的量子態。Shot 內的 idle 仍演化；reps 之間的 relax delay 不積累殘留激發，也不形成跨 shot 的穩態。[FTF 物理模型的初態](../../lib/zcu_tools/simulators/ftf/physics/README.md)說明耦合 DC 基底的 Gibbs 態與共同溫度。
 
-Single、six fluxonium 與 FTF 若啟用損耗漂移，依模擬時鐘在 acquisition 開始時抽一次有效損耗，整次取數共用；DC 仍逐輪捕捉。牆鐘等待自然計入，只有完成的 round 補入牆鐘尚未經過的物理時間。`zcu_tools.simulate.drift.LogOU` 負責純數值，`zcu_tools.simulators.single_fluxonium.config.schema` 負責共用設定。各環境接上時鐘、凍結損耗；six 用 `zcu_tools.simulators.single_fluxonium.environment.drift` 的逐設備漂移實作，FTF 重用該模組的 truth 記錄。[Single 的漂移契約](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#coherence-drift-and-simulated-time)、[six 的逐設備漂移](../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#independent-coherence-drift)及 [FTF 的漂移契約](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)各列時計、抽樣與 truth 輸出。
+Single、six fluxonium 與 FTF 若啟用損耗漂移，依模擬時鐘在 acquisition 開始時抽一次有效損耗，整次取數共用；DC 仍逐輪捕捉。牆鐘等待自然計入，只有完成的 round 補入牆鐘尚未經過的物理時間。漂移的數值模型屬 `simulate`；設定、時鐘、損耗凍結與 truth 紀錄屬環境。[Single 的漂移契約](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#coherence-drift-and-simulated-time)、[six 的逐設備漂移](../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#independent-coherence-drift)及 [FTF 的漂移契約](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)各列時計、抽樣與 truth 輸出。
 
 Truth 與 debug capture 不進 Run、Labber、MCP 或 GUI。量測 agent 從 I/Q 取得初值、估計及裁定的依據。這些估計可供後續量測使用，不直接改寫模型真值。只有在使用者為 debug 明確授權的任務，才讀模型真值及其推導量；每輪和交付把這些數字標為 debug 對照，不當成量測結果。這是操作規則，不是本機檔案的存取控制。維護者診斷模型的介面另見[〈Debug 接線〉](#debug-接線)。
 

@@ -6,7 +6,7 @@ status: accepted
 
 ## 結論
 
-`device` 擁有 driver、registry 與裝置活動。Experiment、workflow、MCP 及 Device dialog 經同一公開 driver 介面操作；GUI 觀察活動與讀回結果，並不因此取得硬體放行權。Driver 不認 flux 或 RF 角色，也不依賴實驗或前端。這個方向由 [`.importlinter`](../../.importlinter) 的 C8 `layers`、C9 `top-level-acyclic` 和 C1 `experiment-no-gui` 保護；C2 `session-no-app` 讓共用 session 不依賴 app 的 Run 或呈現政策。
+`device` 擁有 driver、registry 與裝置活動。Experiment、workflow、MCP 及 Device dialog 經同一公開 driver 介面操作；GUI 觀察活動與讀回結果，並不因此取得硬體放行權。Driver 不認 flux 或 RF 角色，也不依賴實驗或前端。這個方向由 [`.importlinter`](../../.importlinter) 的 C8 `layers` 和 C9 `top-level-acyclic` 保護；C2 `session-no-app` 讓共用 session 不依賴 app 的 Run 或呈現政策。
 
 ## Driver 狀態與 manager 快照
 

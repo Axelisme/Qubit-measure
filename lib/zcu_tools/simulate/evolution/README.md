@@ -151,7 +151,7 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 ## Kernel summary
 
-[Kernel 的 family 表](kernels/README.md#family-適用域與放行)查每一族的適用域、guard 和備援，含雙音 Floquet 的三種放行及逐列 kick 計價。想看某列實際是否合格，用 [dispatch inspection](#dispatch-inspection)。[精度矩陣](../../../../tests/README.md#evolution-精度矩陣)以讀出點的完整複數 density 最大元素差對獨立 Lindblad 解，參考解須通過雙容差的 `2e-6` 一致性檢查；不是逐段或布居誤差。[固定版本的 kernel 表及 guard-edge 數字](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulate/evolution/README.md#kernel-summary)保留 kappa2、common-frame 合成邊緣以及耗散 DC 冷估價的測量條件。[同版選路圖的低載波校準](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulate/evolution/README.md#decision-graph)量的是布居，不是新 family 或 guard 的 full-density 驗收。
+[Kernel 的 family 表](kernels/README.md#family-適用域與放行)查每一族的適用域、guard 和備援，含雙音 Floquet 的三種放行及逐列 kick 計價。想看某列實際是否合格，用 [dispatch inspection](#dispatch-inspection)。[精度矩陣](../../../../tests/README.md#evolution-精度矩陣)以讀出點的完整複數 density 最大元素差對獨立 Lindblad 解，不是逐段或布居誤差；參考解的收斂條件也列在該節。[固定版本的 kernel 表及 guard-edge 數字](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulate/evolution/README.md#kernel-summary)保留 kappa2、common-frame 合成邊緣以及耗散 DC 冷估價的測量條件。[同版選路圖的低載波校準](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulate/evolution/README.md#decision-graph)量的是布居，不是新 family 或 guard 的 full-density 驗收。
 
 ### Constant-pair guard evidence
 

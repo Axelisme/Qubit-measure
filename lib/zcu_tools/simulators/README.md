@@ -86,7 +86,7 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 [`readout_limits`](readout_limits.py) 以目前 DC 點的保留能態計算 `n_crit,k = min_(j≠k, ±) (E_j − E_k ± f_r)² / (4 |G_jk|²)`。頻率用 GHz，`f_r` 是裸腔頻率，`G_jk` 是耦合矩陣元；取正負兩項，略過零耦合。Single、integer 與 six 用完整 charge 矩陣元乘該腔耦合強度；FTF 用[各腔的加權電荷矩陣](ftf/environment/README.md#physical-applicability)。
 
-每腔每階的上限為 `n_max,k = c_k × n_crit,k`。`c_k` 不是 YAML 選項。Fock toy 以 Poisson 加權的腔體 pull（含 Stark shift）與色散值之差，首度超過 5% 腔線寬時的平均光子數除以 `n_crit,k` 定係數。比較 GHz 時，線寬用 `(κ_ext + κ_int)/(2π)`。若掃至 `min(1000, n_crit,k)` 還無 crossing，用 `1`，並保留先前已驗證的更高 crossing；掃到 1000 未到臨界值時，中間區間未驗證。`k ≥ 3` 用 `1`。原掃描版本與參數見[歷史 README 的光子上限校準](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)。
+使用者 2026-12-15 裁定改為每次依現行參數計算，不再存比例；程式尚未改，以下是目前行為。每腔每階的上限為 `n_max,k = c_k × n_crit,k`。`c_k` 不是 YAML 選項。Fock toy 以 Poisson 加權的腔體 pull（含 Stark shift）與色散值之差，首度超過 5% 腔線寬時的平均光子數除以 `n_crit,k` 定係數。比較 GHz 時，線寬用 `(κ_ext + κ_int)/(2π)`。若掃至 `min(1000, n_crit,k)` 還無 crossing，用 `1`，並保留先前已驗證的更高 crossing；掃到 1000 未到臨界值時，中間區間未驗證。`k ≥ 3` 用 `1`。原掃描版本與參數見[歷史 README 的光子上限校準](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)。
 
 | 環境／腔 | `c_0` | `c_1` | `c_2` |
 | --- | --- | --- | --- |
