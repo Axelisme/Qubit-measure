@@ -61,11 +61,15 @@ def project_onetone_flux(
 ) -> OnetoneFluxProjection:
     """Project a one-dimensional dev_values axis in the scanned device's unit.
 
-    Return fluxs as a one-dimensional Phi0 axis in the same sample order, and
-    zero_devices as the names of other predictor devices without a recorded
-    value. Those devices contribute zero. The scan uses only dev_values, not
-    its own snapshot setting. Raise ValueError for an unknown scanned device,
-    an invalid used value, or incompatible units. No conversion is performed.
+    frame supplies the predictor's device periods and offset. The scanned
+    device uses dev_values in unit, not its own snapshot setting. snapshot
+    supplies fixed settings for the other predictor devices; None means no
+    settings were recorded. Return fluxs in Phi0 in the original sample order
+    and list devices with no recorded value in zero_devices (each contributes
+    zero). An omitted value_unit on a recorded setting means native; an explicit
+    blank unit raises ValueError when reading the setting, before the unit
+    compatibility check. Unknown scanned devices, invalid used values and
+    incompatible units also raise ValueError. No unit conversion is performed.
     """
 
     def read_value(name: str) -> tuple[float, str] | None:

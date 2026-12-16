@@ -271,10 +271,11 @@ def plan_template(
     """Convert one complete QICK template to evolution and logical read events.
 
     settings is validated physical/wiring data; snapshot supplies exactly the live
-    DC source value in its native A/V unit. template arrays use ticks/MHz/degrees with the request's time_base.
-    Support uses the shared nearest-2-ns, ties-even conversion. Only the bound
-    microwave generators enter tracks under their own source names. Fast-flux
-    controls pass through FilteredFlux including delay, signed complex envelopes and all exponential
+    DC source value in its native A/V unit. template arrays use ticks/MHz/degrees
+    with the request's time_base. Microwave and readout timing follow compiled
+    ticks without resnapping. Only bound microwave generators enter drive tracks.
+    For fast flux, FilteredFlux rounds pulse support to the nearest 2 ns (ties to
+    even) before applying line delay, signed complex envelopes and exponential
     tails. Absolute Phi0 waveform samples use a 2 ns grid plus event sides and
     readout endpoint; interpolation is linear. Quantized bath levels use
     midpoint flux at solver.bath_segment_ns intervals plus delayed events,
