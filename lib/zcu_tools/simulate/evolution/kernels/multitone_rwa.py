@@ -664,7 +664,7 @@ class MultitoneRWAKernel:
     def prepare_keys(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
     ) -> NDArray[np.void]:
-        """Hash policy, budget and complete active tone/envelope content."""
+        """Hash policy, budget, level/shift and active tone/envelope content."""
         return self._physics_keys(table, rows, context, canonical_ports=False)
 
     def history_keys(
@@ -694,6 +694,8 @@ class MultitoneRWAKernel:
             ):
                 digest.update(repr(CONSTANT_RWA_POLICY).encode("ascii"))
             digest.update(table.level[row].astype("<i8").tobytes())
+            shift = table.shift(row)
+            digest.update(len(shift).to_bytes(1, "little") + shift)
             digest.update(
                 np.array(
                     [table.start_ns[row], table.duration_ns[row]], dtype="<f8"
