@@ -35,7 +35,7 @@ Core 正常回傳且呈現成功，才一起發布新 RunRecord 與 evidence。`
 
 ### 顯示與重用圖形
 
-[`NotebookPlotHost`](plotting.py) 在 caller 執行緒同步呈現。建構套用 [plotting 預設外觀](../plotting/README.md#預設外觀)，首次呈現才載入 ipympl，不另登記 pyplot figure。ipympl 的 backend 切換不由框架還原。Widget 無法呈現時不自動降級；刷新送完整 frame，避免 cell 忙時將差異疊到空白畫布。`show`、更新、完成與釋放用 [Plots 契約](../plotting/README.md#操作與呈現)，不是 Notebook 自訂一套呈現時機。[ADR-0092〈繪圖與限制〉](../../../docs/adr/0092-experiment-figure-presentation.md#繪圖與限制) 說明圖形及前端責任。
+[`NotebookPlotHost`](plotting.py) 在 caller 執行緒同步呈現。建構套用 [plotting 預設外觀](../plotting/README.md#預設外觀)，所以整組圖要用的 `plt.style.context(...)` 放在建構之後。首次呈現才載入 ipympl，不另登記 pyplot figure。ipympl 的 backend 切換不由框架還原。Widget 無法呈現時不自動降級；刷新送完整 frame，避免 cell 忙時將差異疊到空白畫布。`show`、更新、完成與釋放用 [Plots 契約](../plotting/README.md#操作與呈現)，不是 Notebook 自訂一套呈現時機。[ADR-0092〈繪圖與限制〉](../../../docs/adr/0092-experiment-figure-presentation.md#繪圖與限制) 說明圖形及前端責任。
 
 ## Save 與接受校準
 

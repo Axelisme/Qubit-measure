@@ -34,7 +34,7 @@ plots.release()
 
 ## 預設外觀
 
-[`DEFAULT_STYLE`](experiment.mplstyle) 設定新圖字級、格線和 tight layout，不設定 backend 或存檔樣式，也不改既有 artists。直接建 `Plots` 或 `FigureCollection` 不套用樣式。呼叫端用 Matplotlib style 設定新圖；局部覆寫用原生 artist 參數，限制作用範圍則用 style context 或 rc context。Notebook 的自動設定見 [Notebook〈圖的預設外觀〉](../notebook/README.md#圖的預設外觀)。
+[`DEFAULT_STYLE`](experiment.mplstyle) 設定新圖字級、格線和 tight layout，不設定 backend 或存檔樣式，也不改既有 artists。直接建 `Plots` 或 `FigureCollection` 不套用樣式。呼叫端用 Matplotlib style 設定新圖；局部覆寫用原生 artist 參數，限制作用範圍則用 style context 或 rc context。Notebook 的自動設定見 [Notebook〈顯示與重用圖形〉](../notebook/README.md#顯示與重用圖形)。
 
 ## 操作與呈現
 
