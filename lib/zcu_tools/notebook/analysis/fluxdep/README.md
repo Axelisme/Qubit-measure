@@ -34,7 +34,7 @@ point_devs, point_freqs_ghz = picker.get_positions()
 ## 能譜搜尋與微調
 
 1. [`search_in_database`](fitting.py) 接收配對的 normalized flux、GHz 頻率、資料庫路徑、躍遷和 `EJb/ECb/ELb`（GHz）。回傳 `(params, fig)`；預設將診斷圖以 PNG 顯示，`plot=False` 則不畫圖。`n_jobs=-1` 使用所有 Numba 執行緒。目標函數、候選尺度與中斷條件見[共用搜尋契約](../../../analysis/fluxdep/README.md#database-search)。
-2. [`fit_spectrum`](fitting.py) 以初始 `(EJ, EC, EL)`、相同配對點和 bounds 做 least-squares 微調，每次 residual 重算能譜。`maxfun` 傳給 SciPy 的 `max_nfev`；介面只回傳參數，不回傳 optimizer 狀態。檢視擬合線與觀測，再決定是否接受。躍遷名稱、所需欄位和頻率符號以[分析端的躍遷契約](../../../analysis/fluxdep/README.md#transition-and-model-inputs)為準。
+2. [`fit_spectrum`](fitting.py) 以初始 `(EJ, EC, EL)`、相同配對點和 bounds 做 least-squares 微調，每次 residual 重算能譜。先由資料庫搜尋定出要精修的區域，不用 `fit_spectrum` 作寬範圍掃描。`maxfun` 傳給 SciPy 的 `max_nfev`；介面只回傳參數，不回傳 optimizer 狀態。檢視擬合線與觀測，再決定是否接受。躍遷名稱、所需欄位和頻率符號以[分析端的躍遷契約](../../../analysis/fluxdep/README.md#transition-and-model-inputs)為準。
 
 [共用診斷圖](../../../plotting/fluxdep/README.md#search-diagnostics)可用來判斷初值對哪些點有系統偏差。`processing.py` 是[數值前處理](../../../analysis/fluxdep/processing.py)的 re-export；不另外定義 wavelet 平滑、mirror loss 或稀疏化規則。
 

@@ -15,7 +15,7 @@ Load 讀 `samples.csv` 的 `t1_us` 和 `t2e_us`。把有限的一維 `fluxs` 按
 | 1. 選真實樣本 | [`load_t2_curve_context`、`calibrate_t2_flux`、`prepare_t2_dephasing_data`](preparation.py) 按位置（不是 DataFrame label）記錄選擇，對齊整數週期與 window。缺的 observed f01 以對齊後的 model f01 補。Ramsey 資料保留自己的位置、對齊與 window 診斷，不替代 echo 資料。 |
 | 2. 比較單機制 | [`analyze_flux_noise_limit`、`analyze_photon_shot_noise_limit`](workflow.py) 計算 pointwise 上限與初值。容許固定另一項機制。 |
 | 3. 擬合 | [`make_t2_fit_init`、`fit_t2_curve`](workflow.py) 用實際樣本和選定機制綜合擬合，缺誤差按[權重政策](../fit_tools/README.md#按輸入選工具)處理。 |
-| 4. 比較曲線 | [`build_t2_channel_curves`](workflow.py) 與 [`plot_t2_channel_analysis`](presentation.py) 畫各機制上限和 effective T2。需要一鍵重跑用 `run_t2_curve_analysis`。 |
+| 4. 比較曲線 | [`build_t2_channel_curves`](workflow.py) 與 [`plot_t2_channel_analysis`](presentation.py) 畫各機制上限和 effective T2。逐步 API 要寫圖才叫用 [`save_t2_curve_figure`](presentation.py)。一鍵 `run_t2_curve_analysis` 則依 [`T2CurveAnalysisConfig.save_figures`](models.py) 寫圖，預設開啟。 |
 
 Photon-only fit 或平均容易把離開甜點位置的 flux noise 算入 photon noise。預設以 pointwise minimum 當 `n_th_init`；單機制 `n_th_fit` 保留作診斷，不直接當綜合擬合的初值。
 

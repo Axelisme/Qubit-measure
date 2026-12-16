@@ -2,7 +2,7 @@
 
 # Notebook 擬合輔助工具
 
-此目錄不擬合 T1／T2 的物理機制；兩種模型各自把觀測值和模型轉為 residual，再選用這裡的數值工具。模組分工見 [ADR-0072〈模組定位〉](../../../../../docs/adr/0072-module-boundaries.md#模組定位)。
+[T1](../t1_curve/README.md) 和 [T2](../t2_curve/README.md) 各自定義物理機制與 residual；此目錄供應共用的資料處理、殘差權重與診斷，另提供匯出及繪圖 helper。模組分工見 [ADR-0072〈模組定位〉](../../../../../docs/adr/0072-module-boundaries.md#模組定位)。
 
 ## 按輸入選工具
 
@@ -17,16 +17,16 @@
 
 f01 校正選離 raw flux 最近的 periodic／mirror branch。超過最大位移（預設 0.03 Φ0）保留 raw flux，不當成校正成功。整欄 f01 缺少給 None，逐點缺少給 NaN；工具用 model f01 補值。結果的 mask 只描述本次校正。想使用校正結果，先明確取得 corrected flux，再傳 T1／T2 loader；loader 不推定校正歷史。
 
-樣本併表不算 flux、不補 legacy aliases。Record 規則見 [RecordTable 的作者 flux 換算](../../../resources/record_table/README.md#作者-flux-換算)，CSV 組合見 [Sample merge Notebook](../../../../../notebook_md/analysis/Sample_merge.md)。副軸的座標與缺裝置值規則用 [analysis〈多 device flux 座標〉](../../../analysis/README.md#多-device-flux-座標)，不重做投影。
+樣本併表不算 flux、不補 legacy aliases。輸出 CSV 是分析輸入，不取代原始 Run 或快照。Record 規則見 [RecordTable 的作者 flux 換算](../../../resources/record_table/README.md#作者-flux-換算)，CSV 組合見 [Sample merge Notebook](../../../../../notebook_md/analysis/Sample_merge.md)。副軸的座標與缺裝置值規則用 [analysis〈多 device flux 座標〉](../../../analysis/README.md#多-device-flux-座標)，不重做投影。
 
 `MeasurementErrorPolicy(nan_policy="bin_median")` 先用同一 flux bin 的有限誤差中位數，沒有才用全域中位數。`FluxResidualWeighting(mode="equal_flux_bin")` 讓每個樣本乘 1/√N_bin，因此每個有資料的 bin 總權重相同，前提是使用線性 least-squares loss；它不改物理模型。
 
 ### Identifiability diagnostics
 
-[`calculate_fit_correlation`、`FitCorrelation`](identifiability.py) 用 column-normalized Jacobian 判秩，回傳按自由參數順序排列的 natural-log covariance、correlation、rank 與條件數。零欄或被截掉方向上的參數，variance 為 inf、correlation 列與欄為 NaN；小但獨立的非零欄仍可有有限、很大的 variance。秩不足的條件數為 inf。Jacobian 或 cost 非有限時沒有矩陣，不視為「沒發現弱參數」。Covariance 用 optimizer-cost reduced χ² 縮放，correlation 不因 cost 為 0 就失去相關資訊。
+[`calculate_fit_correlation`、`FitCorrelation`](identifiability.py) 用 column-normalized Jacobian 判秩，回傳按自由參數順序排列的 natural-log covariance、correlation、rank 與條件數。零欄或被截掉方向上的參數，variance 為 inf、correlation 列與欄為 NaN；小但獨立的非零欄仍可有有限、很大的 variance。秩不足的條件數為 inf。Jacobian 或 cost 非有限時沒有矩陣。T1／T2 fit 回報這些不可估的自由參數 stderr 為 inf，不視為「沒發現弱參數」。Covariance 用 optimizer-cost reduced χ² 縮放，correlation 不因 cost 為 0 就失去相關資訊。
 
 `find_weak_parameters` 以 |correlation| > 0.95 或 σ(ln p) > 1 標記弱參數。σ(ln p) 為 inf 表示資料不約束此參數。用 [`plot_fit_correlation`、`make_weak_parameter_table`](identifiability_presentation.py) 查熱圖與原因；沒有矩陣時不畫熱圖，表為空。不要把空表解讀成擬合有辨識力。
 
 ## 熱衰減鏈
 
-[`effective_temperature.calculate_thermal_chain`](effective_temperature.py) 接受 Hz 頻率陣列及一串被動 `ThermalAttenuatorStage`（實體溫度 K、衰減 dB），估算 output-referred PSD、等效 photon number 與等效溫度。只看單頻可用 `evaluate_thermal_chain_at_frequency`，不需從圖內插再反解。PSD 圖的各溫區曲線是 raw source PSD；只有黑色 Effective 曲線是經下游衰減後的總輸出。
+[`effective_temperature.calculate_thermal_chain`](effective_temperature.py) 接受 Hz 頻率陣列及一串被動 `ThermalAttenuatorStage`（實體溫度 K、衰減 dB），估算 output-referred PSD、等效 photon number 與等效溫度。只看單頻可用 `evaluate_thermal_chain_at_frequency`，不需從圖內插再反解。[`plot_thermal_chain_psd` 與 `plot_effective_temperature_vs_frequency`](effective_temperature.py) 回傳圖和 axes，caller 決定頻率範圍及存檔。PSD 圖的各溫區曲線是 raw source PSD；只有黑色 Effective 曲線是經下游衰減後的總輸出。

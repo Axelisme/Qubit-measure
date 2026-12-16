@@ -250,7 +250,7 @@ receipt = export_fluxdep_fit(
 | Native `Container` | [`project_native_spectrum`](native.py) 要求明填 complex 2D variable 與裝置軸。兩軸須是非空實數 1D 陣列，形狀匹配；頻率只收 Hz、kHz、MHz 或 GHz。 |
 | `LabberData` | [`project_labber_spectrum`](native.py) 預設原譜是頻率在外、裝置在內；僅舊檔交換兩軸時用 `transpose=True`，不接受 stacked logs 當成單張譜。 |
 
-兩者都回傳 device-major `NativeSpectrum`，頻率 MHz；Native 保留裝置單位，Labber 用 `native`。它們不讀檔、不猜軸。[`format_rawdata`](../spectrum.py) 將 Hz 轉 GHz，遞減軸會連訊號同時反轉。
+兩者都回傳 device-major `NativeSpectrum`，頻率 MHz；Native 保留裝置單位，Labber 用 `native`。它們不讀檔、不猜軸。[`analysis.spectrum`](../spectrum.py) 定義共用 `SpectrumData`；其 `format_rawdata` 將 Hz 轉 GHz，遞減軸會連訊號同時反轉。
 
 ## Alignment and point pickers
 
@@ -279,7 +279,7 @@ receipt = export_fluxdep_fit(
 
 ## Transition and model inputs
 
-[`TransitionDict`、`energy2linearform` 與 `energy2transition`](models.py) 共用躍遷定義。Levels 由 0 起算，pairs 是 (i, j)。能譜陣列按 (flux, level) 排列，能量和頻率均為 GHz。非空 sideband 要有 `r_f`，非空 mirror 要有 `sample_f`；mirror sideband 要兩者。動態多光子 key 的 n 從 2 到可用能階數減一，未知類別或超出 level 範圍由 [`search_models`](search_models.py) 拒絕。躍遷頻率形式為 `|a B + C|`，`a` 是共同能量 scale，`C` 是固定頻率項。要畫疊線，`fit_model_energies` 先求所需能階的能量，再由 renderer 使用同一躍遷定義。
+[`TransitionDict`、`energy2linearform` 與 `energy2transition`](models.py) 共用躍遷定義。Levels 由 0 起算，pairs 是 (i, j)。能譜陣列按 (flux, level) 排列，能量和頻率均為 GHz。非空 sideband 要有讀出頻率 `r_f`，非空 mirror 要有取樣頻率 `sample_f`；mirror sideband 要兩者。動態多光子 key 的 n 從 2 到可用能階數減一，未知類別或超出 level 範圍由 [`search_models`](search_models.py) 拒絕。躍遷頻率形式為 `|a B + C|`，`a` 是 `(EJ, EC, EL)` 的共同尺度，能階差 `B` 隨它同倍縮放；固定頻率項 `C` 不縮放。因此搜尋可變更尺度而不用重新對角化。要畫疊線，`fit_model_energies` 先求所需能階的能量，再由 renderer 使用同一躍遷定義。
 
 ## 前端與檔案邊界
 

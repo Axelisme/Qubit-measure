@@ -8,7 +8,7 @@
 
 `load_t1_curve_context` 讀 `samples.csv` 中的 `t1_us`；`freq_mhz` 與 `t1_err_us` 可缺。每列須有呼叫端提供的有限一維 `fluxs` 項，不讀 CSV 的同名欄，loader 不做 frame 投影或 f01 校正。需要時先做[紀錄的 flux 換算](../../../resources/record_table/README.md#作者-flux-換算)或選用 [f01 校正](../fit_tools/README.md#按輸入選工具)。模型參數是 `(EJ, EC, EL)`，單位 GHz；需裝置副軸時另用 [`add_device_axis`](../fit_tools/flux_presentation.py)。
 
-Load 不會自動排除以點估計保存、但診斷只有上限的讀出鏈 T1。若不採用這類點，先篩掉 `t1_upper95_us` 有值的列，再對 flux 陣列用同一 mask。缺誤差仍可保留樣本，按[誤差政策](../fit_tools/README.md#按輸入選工具)處理。
+Load 不會自動排除只有上限診斷的讀出鏈 T1。這類列的 `t1_us` 仍是點估計，`t1_upper95_us` 另存上限。若不採用這類點，先篩掉 `t1_upper95_us` 有值的列，再對 flux 陣列用同一 mask。缺誤差仍可保留樣本，按[誤差政策](../fit_tools/README.md#按輸入選工具)處理。
 
 ## 分階段分析
 
@@ -18,7 +18,7 @@ Load 不會自動排除以點估計保存、但診斷只有上限的讀出鏈 T1
 | 2. 設定額外 Purcell 損耗 | [`load_t1_purcell_params`、`estimate_purcell_Temp_upper_bound`](purcell.py) 讀 dispersive 的 `bare_rf/g`（GHz），另明填正有限的 `kappa_ghz`，是 linewidth κ/(2π)。`0.001` 表示 1 MHz，不是 decay rate κ。可指定正的 Purcell bath 溫度（K），否則沿用 qubit 溫度。 |
 | 3. 比較單機制 | [`analyze_t1_mechanism_limit`](probes.py) 或 capacitive、inductive、quasiparticle 具名 wrapper 做 pointwise 反解，回傳初值建議及診斷；若傳 Purcell，先在 rate domain 扣除。操作 window 的 `omega_range` 用 rad/ns，溫度範圍用 K。 |
 | 4. 綜合擬合 | [`make_t1_fit_init`、`make_t1_fit_bounds`、`fit_t1_curve`](workflow.py) 組初值、bounds 和 active／fixed 機制。若已選 Purcell，綜合擬合及 channel curves 都帶同一設定。 |
-| 5. 檢視和保存 | [`build_t1_channel_curves`](workflow.py) 和 [`plot_t1_channel_analysis`](presentation.py) 比較 effective T1、各機制和次模診斷。呼叫 `write_t1_curve_fit` 才寫 `params.json`，保存擬合參數、誤差與設定，不把 sample/residual/曲線陣列寫入。 |
+| 5. 檢視和保存 | [`build_t1_channel_curves`](workflow.py) 和 [`plot_t1_channel_analysis`](presentation.py) 比較 effective T1、各機制和次模診斷。Channel curves 的時間欄位用 ns，繪圖時才按標籤轉換。呼叫 `write_t1_curve_fit` 才寫 `params.json`，保存擬合參數、誤差與設定，不把 sample/residual/曲線陣列寫入。 |
 
 `estimate_purcell_Temp_upper_bound` 要求每個採用的點都滿足 `T1_Purcell ≥ T1_observed`，由此只能推估溫度上限。Fit 與圖用雙向 0↔1 thermal average 的總率，非指定單向 escape lifetime，不把這兩態模型當成包含高態 leakage 的完整估計。底層 [Purcell 模型與 κ 的轉換](../../../../../docs/adr/0071-coherence-units.md#purcell-的-linewidth-與雙向時間)有適用條件。[`clear_t1_purcell_cache`](purcell.py) 可釋放或強制重算 sweep。
 
