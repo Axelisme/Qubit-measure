@@ -138,7 +138,16 @@ def node_names(group: h5.Group) -> tuple[str, ...]:
 
 
 def copy_group(destination: h5.Group, name: str, source: GroupSource) -> None:
-    """Copy a caller-provided or detached HDF5 group, preserving its subtree."""
+    """Copy source.node from a file or detached image into destination under name.
+
+    HDF5 recursively copies the hard-linked object graph reached from the group.
+    Soft and external links are copied as links, not resolved or rebased; a link
+    may still dangle in the destination. h5py copy uses expand_refs=True, so it
+    can copy referenced objects outside the subtree without rebinding them to
+    existing destination objects at matching paths. This is not an in-place edit
+    of the original file graph. A missing source node raises KeyError, and a
+    non-group source raises ValueError. Open and copy errors propagate.
+    """
     stream = (
         io.BytesIO(source.source) if isinstance(source.source, bytes) else source.source
     )

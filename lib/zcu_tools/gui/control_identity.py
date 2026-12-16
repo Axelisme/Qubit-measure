@@ -1,4 +1,4 @@
-"""Application-owned write authority shared by Measure and Fluxdep.
+"""Application-owned write authority for local and RPC commands.
 
 All methods run on the constructing application owner thread. Socket adapters
 supply opaque connection IDs after authentication; labels are trusted LAN

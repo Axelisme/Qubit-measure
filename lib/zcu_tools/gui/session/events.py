@@ -1,11 +1,10 @@
 """Session event vocabulary — the data / SoC / device / predictor events.
 
 These are the events every measurement-session app raises as the session core
-changes: the active context's md/ml, the SoC connection, the device set, and the
-freq-predictor. They build on the shared :class:`BaseEventBus` (keyed by payload
-*type*); each payload carries its own ``EVENT`` tag (a :class:`SessionEvent`) used
-only for wire serialisation. Experiment-surface events (tabs / runs / node-sweep)
-stay in each app's own event module.
+changes. The shared :class:`BaseEventBus` dispatches by payload type. An
+``EVENT`` tag names the payload for serialization; it does not subscribe a
+remote client or promise delivery. See ADR-0068 for the RPC event boundary.
+App-specific events stay in the app's own event module.
 
 Import-clean: only TYPE_CHECKING references to the session ``SocHandle`` surfaces
 and source diagnostics, so this sits in ``gui/session`` below the apps.

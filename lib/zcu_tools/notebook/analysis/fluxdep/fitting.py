@@ -91,6 +91,16 @@ def fit_spectrum(
     param_b: tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
     maxfun: int = 1000,
 ) -> tuple[float, float, float]:
+    """Refine fluxonium energies using paired one-dimensional flux/frequency points.
+
+    fluxs is reduced flux (Phi/Phi0); freqs is in GHz. init_params is the
+    starting (EJ, EC, EL) in GHz, and param_b gives (lower, upper) bounds in the
+    same order and units. transitions supplies the allowed level pairs and GHz
+    offsets; each point uses its nearest allowed line. Supply at least one line.
+    maxfun is SciPy least_squares' max_nfev. Return the last (EJ, EC, EL) estimate
+    in GHz even if the optimizer stops without convergence; no status is returned.
+    Invalid transitions, data or optimizer inputs raise rather than returning a fit.
+    """
     max_lvl = count_max_evals(transitions)
 
     pbar = tqdm(desc="Distance: nan", total=maxfun, leave=False)
