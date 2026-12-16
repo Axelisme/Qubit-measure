@@ -136,6 +136,13 @@ log, including waits during interpreter finalization. Send the session log to
 the developers when reporting a slow exit. With file logging disabled, the
 header and stacks go to stderr. Normal exit adds the header without stacks.
 
+`GuiAssembly.exit_without_finalizers` is optional. After the event loop and
+`behavior.close` finish, the runtime calls this nonblocking query if provided.
+Only an app that lets the user explicitly abandon live work should return true.
+The runtime then shuts down logging and exits using the event-loop exit code,
+without running Python finalizers or waiting for Qt worker destruction. With no
+query or a false result, the runtime returns the code to the caller as usual.
+
 只有 measure 的 runtime spec 宣告控制 port。Fluxdep 與 dispersive 不開啟
 控制 socket；若程式呼叫者仍要求 port、token 或對外連線，runtime 會拋出
 `ValueError`。共用 `gui.remote` 擁有傳輸與 dispatch，measure 擁有 RPC handlers，

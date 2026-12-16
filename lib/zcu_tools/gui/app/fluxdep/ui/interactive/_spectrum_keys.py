@@ -1,4 +1,4 @@
-"""J3 keyboard focus and the shortcut and gesture card over the spectrum."""
+"""Keyboard focus and the shortcut and gesture card over the spectrum."""
 
 from collections.abc import Callable
 from html import escape
@@ -12,7 +12,7 @@ from .base import picker_object_name
 
 
 class SpectrumKeys:
-    """Keep the J3 shortcut bindings and their visible hints in sync."""
+    """Keep the spectrum shortcut bindings and their visible hints in sync."""
 
     def __init__(
         self, scope: LifetimeScope, editor: QtWidgets.QWidget, canvas: QtWidgets.QWidget

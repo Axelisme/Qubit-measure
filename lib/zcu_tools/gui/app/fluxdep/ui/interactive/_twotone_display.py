@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from dataclasses import dataclass
 from enum import IntEnum
 from functools import partial
 from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from qtpy import QtWidgets
+from qtpy import QtCore, QtWidgets
 
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     SourceDetection,
@@ -41,6 +42,23 @@ class DetectionTab(IntEnum):
     SOURCE1 = 1
     SOURCE2 = 2
     DISPLAY = 3
+
+
+@dataclass(frozen=True)
+class TwoToneDisplaySettings:
+    """Detached J3 background, per-background limits and overlay choices.
+
+    provisional lists ranges derived without source criteria, which still
+    adopt the source-specific defaults when the criteria arrive. sources is
+    the visibility pair in source order; origin and erased control the grid.
+    """
+
+    background: TwoToneBackground
+    ranges: dict[TwoToneBackground, _Range]
+    provisional: set[TwoToneBackground]
+    sources: tuple[bool, bool]
+    origin: bool
+    erased: bool
 
 
 class TwoToneDisplayPanel(QtWidgets.QWidget):
@@ -187,6 +205,33 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         for buttons in self._background_buttons:
             buttons[signal].setChecked(True)
         self._change_background()
+
+    def settings(self) -> TwoToneDisplaySettings:
+        """Capture display preferences without retaining widgets or histograms."""
+        return TwoToneDisplaySettings(
+            self._signal,
+            self._ranges.copy(),
+            self._provisional_ranges.copy(),
+            (self._source1.isChecked(), self._source2.isChecked()),
+            self.origin.isChecked(),
+            self.erased_area.isChecked(),
+        )
+
+    def restore_settings(self, settings: TwoToneDisplaySettings) -> None:
+        """Restore detached preferences; the caller refreshes the current page."""
+        self._signal = settings.background
+        self._ranges = settings.ranges.copy()
+        self._provisional_ranges = settings.provisional.copy()
+        for buttons in self._background_buttons:
+            buttons[self._signal].setChecked(True)
+        for control, checked in (
+            (self._source1, settings.sources[0]),
+            (self._source2, settings.sources[1]),
+            (self.origin, settings.origin),
+            (self.erased_area, settings.erased),
+        ):
+            with QtCore.QSignalBlocker(control):
+                control.setChecked(checked)
 
     def options(self, tab: DetectionTab, *, hide_points: bool) -> TwoTonePickDisplay:
         """Project this tab's background and source visibility without editing preferences.

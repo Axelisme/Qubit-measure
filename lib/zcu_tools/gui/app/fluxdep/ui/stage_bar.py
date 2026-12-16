@@ -2,7 +2,7 @@
 
 The bar only draws what its host tells it and reports clicks. The host derives
 each stage's status from published State and live interactive facts, decides
-what a click does (such as opening a picker or confirming discard), and marks
+what a click does (such as opening a picker), and marks
 the stage whose content it shows as current. ``stage_status`` gives every
 host the same priority when facts overlap. The Spectra page uses it for
 ``Align → Sample`` and the Fit page for ``Filter → Search → Show``.
@@ -15,40 +15,43 @@ from typing import Literal
 
 from qtpy.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
-StageStatus = Literal["open", "done", "draft", "locked"]
+StageStatus = Literal["open", "done", "locked", "computing", "unpublished"]
 """What a stage shows.
 
-open: can be entered and has no published result yet. done: its result is
-published (shown with ✓). draft: an unfinished draft of it is live (shown
-with "draft"). locked: a previous stage is not done yet, so the button is
-disabled and cannot be clicked.
+Open has no published result; done has one (✓). Locked is unavailable until
+an upstream result exists. Computing awaits a result; unpublished indicates
+an attempt failed and leaves the last result available downstream.
 """
 
 _SUFFIX: dict[StageStatus, str] = {
     "open": "",
     "done": " ✓",
-    "draft": " · draft",
     "locked": "",
+    "computing": " · computing",
+    "unpublished": " · unpublished",
 }
 
 _TOOLTIP: dict[StageStatus, str] = {
     "open": "Not done yet",
     "done": "Done; click to view or redo",
-    "draft": "Unfinished draft",
-    "locked": "Finish the previous stage first",
+    "locked": "Complete the previous stage first",
+    "computing": "Calculating points…",
+    "unpublished": "Points were not published",
 }
 
 
-def stage_status(*, done: bool, draft: bool, locked: bool) -> StageStatus:
-    """Pick one status from a stage's facts: draft, then locked, then done.
+def stage_status(
+    *, done: bool, locked: bool, computing: bool, unpublished: bool
+) -> StageStatus:
+    """Project pending calculation, failed publication, lock, then result.
 
-    done means the stage's result is published; draft means an unfinished
-    draft of it is live; locked means a previous stage is not done. A live
-    draft wins over a lock, and a lock hides a published result. Returns
-    "open" when none of them holds.
+    computing means the latest calculation is pending; unpublished means it
+    failed. Both hide locked and done. Return open when no facts apply.
     """
-    if draft:
-        return "draft"
+    if computing:
+        return "computing"
+    if unpublished:
+        return "unpublished"
     if locked:
         return "locked"
     return "done" if done else "open"
@@ -102,15 +105,18 @@ class StageBar[K: str](QWidget):
             layout.addWidget(button)
             self._labels[key] = f"{number} {label}"
             self._buttons[key] = button
-            self._show(key, "open")
+            self._show(key, "open", None)
         layout.addStretch(1)
 
-    def set_status(self, key: K, status: StageStatus) -> None:
-        """Show status on stage key; "locked" disables its button.
+    def set_status(
+        self, key: K, status: StageStatus, reason: str | None = None
+    ) -> None:
+        """Show status by key; locked and computing disable the button.
 
-        Raises KeyError for a key the bar was not built with.
+        A reason replaces the unpublished tooltip only. Unknown keys raise
+        KeyError.
         """
-        self._show(key, status)
+        self._show(key, status, reason)
 
     def set_current(self, key: K | None) -> None:
         """Mark key as the stage whose content the host shows; None marks none.
@@ -123,12 +129,14 @@ class StageBar[K: str](QWidget):
         for stage, button in self._buttons.items():
             button.setChecked(stage == key)
 
-    def _show(self, key: K, status: StageStatus) -> None:
+    def _show(self, key: K, status: StageStatus, reason: str | None) -> None:
         button = self._buttons[key]
         button.setText(self._labels[key] + _SUFFIX[status])
-        button.setToolTip(_TOOLTIP[status])
+        button.setToolTip(
+            reason if status == "unpublished" and reason else _TOOLTIP[status]
+        )
         button.setProperty("stage_status", status)
-        button.setEnabled(status != "locked")
+        button.setEnabled(status not in ("locked", "computing"))
 
     def _clicked(self, key: K) -> None:
         # Qt toggles a checkable button before clicked; only the host moves current.
