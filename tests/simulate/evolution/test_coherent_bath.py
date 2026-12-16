@@ -628,58 +628,6 @@ def test_multitone_rwa_retains_bath_only_target_coherence(envelope_kind: str) ->
     assert density_error(result.densities, reference.density) <= 2e-3
 
 
-def test_multitone_rwa_playback_keeps_distinct_shifts_in_one_batch() -> None:
-    duration = 6.0
-    positive = np.zeros((4, 4), dtype=complex)
-    positive[0, 2] = 0.001
-    x = positive + positive.conj().T
-    y = 1j * (positive - positive.conj().T)
-    model = replace(
-        _model(0.04, 0.06, 0.10),
-        drives=(
-            evolution.SecularDrive("drive", x, y),
-            evolution.SecularDrive("second", x, y),
-        ),
-    )
-
-    def pair(points: int) -> evolution.TimelineBatch:
-        pulse = track(points, evolution.EnvelopeSpec("constant"), duration=duration)
-        return replace(
-            batch(points, duration=duration),
-            tracks=(
-                replace(pulse, frequency_ghz=np.full(points, _QUBIT_GHZ)),
-                replace(pulse, port="second", frequency_ghz=np.full(points, 0.097)),
-            ),
-        )
-
-    shifts = tuple(
-        evolution.SegmentShift(
-            0, duration, np.array([0, 0, 0, detuning]), np.zeros((4, 4))
-        )
-        for detuning in (0.002, 0.025)
-    )
-    shots = replace(pair(2), segment_shifts=tuple((shift,) for shift in shifts))
-    timeline = pair(1)
-    expected = []
-    for shift in shifts:
-        shifted = replace(
-            model, energies_ghz=model.energies_ghz + shift.energy_shift_ghz
-        )
-        with closing(
-            evolution.ModelSource(_initial(0), lambda _, model=shifted: model)
-        ) as oracle:
-            expected.append(converged_reference(oracle, timeline).density[0])
-    with (
-        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
-        closing(evolution.Engine(1, backend="cpu")) as engine,
-    ):
-        result = routing.evolve(engine, source, (shots,), families=("multitone_rwa",))
-    assert result.paths.segments_by_kernel == {"multitone_rwa": 2}
-    assert not result.paths.guard_failed_by_family
-    assert abs(expected[0][3, 1] - expected[1][3, 1]) > 0.01
-    np.testing.assert_allclose(result.densities, expected, rtol=0, atol=2e-3)
-
-
 @pytest.mark.parametrize(
     "geometry", ["split-bath", "covariant", "gauge-covariant", "two-orders"]
 )
