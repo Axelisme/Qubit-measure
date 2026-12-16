@@ -74,7 +74,7 @@ with TemporaryDirectory() as directory:
 
 ### `write_labber` 與 `encode_labber_comment`
 
-[`write_labber`](labber_writer.py) 只匯出 vars；`LabberMetadata` 由 caller 傳入。每個變數至少有一個 step axis。預設 `grouped_layout="common"` 要求共用網格。選 `"independent"` 時，一維和二維變數各保留原 identity；三維沿第一個 NumPy 軸拆成二維，identity 用 `<variable>_<i>`（從 0 起），log 名用 `<stem> - <variable> <第一軸名稱>=<該片軸值>`。三維變數的第一軸為空、派生名撞輸入 identity 或變數超過三維時，建檔前拋 `ValueError`；輸出是 finalized grouped v1。
+[`write_labber`](labber_writer.py) 只匯出 vars；`LabberMetadata` 由 caller 傳入。每個變數至少有一個 step axis。預設 `grouped_layout="common"` 要求共用網格：單變數寫 single log，多變數寫 [grouped v2](grouped.py)。選 `"independent"` 時，各變數可用不同網格，輸出為 [finalized grouped v1](_labber_layout.py)。一維和二維變數各保留原 identity；三維沿第一個 NumPy 軸拆成二維，identity 用 `<variable>_<i>`（從 0 起），log 名用 `<stem> - <variable> <第一軸名稱>=<該片軸值>`。三維變數的第一軸為空、派生名撞輸入 identity 或變數超過三維時，建檔前拋 `ValueError`。
 
 要保存 cfg，由 caller 用 [`encode_labber_comment`](comment.py) 建立 root comment。它保留 cfg、可選 comment、可選 snapshot 和本地格式化時間 timestamp。Codec 不解讀 snapshot keys；生成時間不是 Run 起訖。缺 snapshot 的檔案怎麼辨識及讀取，見 [Labber 目標身分與 caller 命名〈如何辨識〉](../../../docs/storage-format-history/2026-10-27-labber-identity.md#如何辨識)。
 
