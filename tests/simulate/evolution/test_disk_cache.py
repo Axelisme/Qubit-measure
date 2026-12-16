@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+from ast import FunctionDef, parse
 from pathlib import Path
 
 import numpy as np
@@ -174,16 +175,23 @@ def test_callee_source_change_uses_new_machine_code_in_a_new_process(
     )
     caller = kernels / "_rwa_fourier.py"
     source = caller.read_text()
-    source = source.replace(
-        "from ._dop853_data import Models",
-        "from ._disk_cache_fixture import disk_cache_scale\n"
-        "from ._dop853_data import Models",
+    hamiltonian = next(
+        (
+            node
+            for node in parse(source).body
+            if isinstance(node, FunctionDef) and node.name == "interaction_hamiltonian"
+        ),
+        None,
     )
-    start = source.index("def interaction_hamiltonian(")
-    source = source[:start] + source[start:].replace(
-        "    return h\n", "    return h * disk_cache_scale()\n", 1
+    assert hamiltonian is not None, "Cannot locate the Hamiltonian fixture target"
+    lines = source.splitlines(keepends=True)
+    return_index = hamiltonian.body[-1].lineno - 1
+    assert lines[return_index] == "    return h\n", "Cannot locate the fixture return"
+    lines[return_index] = "    return h * disk_cache_scale()\n"
+    # The caller compiles lazily, so the callee can be imported at module end.
+    caller.write_text(
+        "".join(lines) + "\nfrom ._disk_cache_fixture import disk_cache_scale\n"
     )
-    caller.write_text(source)
 
     root = tmp_path / "cache"
     first = result(launch(copied_package, root))
