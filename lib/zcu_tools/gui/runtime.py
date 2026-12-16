@@ -15,6 +15,7 @@ import sys
 import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Protocol, TextIO
@@ -137,9 +138,9 @@ class GuiAssembly:
     """Objects the runtime needs after app-specific assembly.
 
     exit_without_finalizers is an optional nonblocking owner-thread query. Return
-    True only after an explicit forced shutdown with live work that must not be
-    joined during finalization. The standalone runtime then flushes logging and
-    exits the process instead of returning to the launcher.
+    True only when the app has accepted shutdown with live work that must not
+    be joined during finalization. The standalone runtime then flushes logging
+    and exits the process instead of returning to the launcher.
     """
 
     controller: object
@@ -256,54 +257,82 @@ def run_gui_runtime(
     behavior.close, including failure paths. Plotting stays in shutdown mode
     after quit to protect canvas destructors during process finalization.
     If the assembly requests exit_without_finalizers after the event loop and
-    close complete, flush logging and exit the process with the event-loop code.
-    Otherwise return that code, without changing the caller's exit policy.
+    close complete, flush logging and exit with the event-loop code without
+    destroying the window; abandoned work may still be using Qt. On other
+    exits, destroy any remaining window while QApplication is alive, but only
+    after app close and scope close both succeed. If close fails, leave the
+    window with the app for retry. Preserve a startup or teardown exception.
     """
     from zcu_tools.gui.lifetime import LifetimeScope
 
     app = _get_or_create_qapplication()
     scope = LifetimeScope()
     assembly = None
-    try:
-        _initialize_rendering(app, scope)
-        assembly = behavior.assemble(control)
-        _validate_control_assembly(control, assembly)
-        behavior.before_show(assembly)
-        assembly.window.show()
-
-        if assembly.control_adapter is not None:
-            if not _start_control_adapter(
-                behavior.spec, control, assembly.control_adapter
-            ):
-                return 1
-            # stop() unsubscribes app-side listeners synchronously, so keep it on the
-            # Qt main thread; aboutToQuit is emitted there.
-            scope.connect(app.aboutToQuit, assembly.control_adapter.stop)
-
-        behavior.after_show(assembly)
-        exit_code = int(app.exec())
-        force_exit = assembly.exit_without_finalizers
-    finally:
-        # Runs after admission/drain on success and on every startup failure.
-        # A close failure retains the original exception as its context.
+    shutdown_complete = False
+    with ExitStack() as window_lifetime:
         try:
-            behavior.close(assembly)
-        finally:
-            scope.close()
-        threads = "; ".join(
-            f"name={thread.name!r} daemon={thread.daemon} ident={thread.ident}"
-            for thread in threading.enumerate()
-        )
-        logging.getLogger(__name__).info(
-            "GUI teardown complete; live Python threads: %s", threads
-        )
-        if exit_diagnostics is not None:
-            exit_diagnostics.arm()
+            _initialize_rendering(app, scope)
+            assembly = behavior.assemble(control)
+            window = assembly.window
+            window_lifetime.push(
+                lambda _kind, error, _trace: (
+                    _destroy_gui_window(window, error) if shutdown_complete else None
+                )
+            )
+            _validate_control_assembly(control, assembly)
+            behavior.before_show(assembly)
+            assembly.window.show()
 
-    if force_exit is not None and force_exit():
-        logging.shutdown()
-        os._exit(exit_code)
-    return exit_code
+            if assembly.control_adapter is not None:
+                if not _start_control_adapter(
+                    behavior.spec, control, assembly.control_adapter
+                ):
+                    return 1
+                # stop() unsubscribes app-side listeners synchronously, so keep it on the
+                # Qt main thread; aboutToQuit is emitted there.
+                scope.connect(app.aboutToQuit, assembly.control_adapter.stop)
+
+            behavior.after_show(assembly)
+            exit_code = int(app.exec())
+            force_exit = assembly.exit_without_finalizers
+        finally:
+            # Runs after admission/drain on success and on every startup failure.
+            # A close failure retains the original exception as its context.
+            try:
+                behavior.close(assembly)
+            finally:
+                scope.close()
+            shutdown_complete = True
+            threads = "; ".join(
+                f"name={thread.name!r} daemon={thread.daemon} ident={thread.ident}"
+                for thread in threading.enumerate()
+            )
+            logging.getLogger(__name__).info(
+                "GUI teardown complete; live Python threads: %s", threads
+            )
+            if exit_diagnostics is not None:
+                exit_diagnostics.arm()
+
+        if force_exit is not None and force_exit():
+            window_lifetime.pop_all()
+            logging.shutdown()
+            os._exit(exit_code)
+        return exit_code
+
+
+def _destroy_gui_window(window: GuiWindow, during: BaseException | None) -> None:
+    """Delete a real Qt window synchronously, preserving any runtime failure."""
+    from PyQt6 import sip
+    from qtpy.QtWidgets import QWidget
+
+    try:
+        if isinstance(window, QWidget) and not sip.isdeleted(window):
+            # The event loop has stopped; deleteLater may not be delivered.
+            sip.delete(window)
+    except Exception as error:
+        if during is None:
+            raise
+        during.add_note(f"Could not destroy the GUI window: {error}")
 
 
 def _validate_control_assembly(

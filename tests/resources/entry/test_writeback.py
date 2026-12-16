@@ -10,6 +10,7 @@ from zcu_tools.cfg_model import ArbWaveformCfg, ConstWaveformCfg, PulseSpec
 from zcu_tools.core.waveform_format import validate_samples
 from zcu_tools.resources.entry import (
     AcceptedPayload,
+    AnalyzedPayload,
     ParameterView,
     ResultEntry,
     capture_storage,
@@ -272,8 +273,20 @@ def test_writeback_appends_acceptance_after_transplanted_foreign_history(
     foreign = ResultEntry.create(
         "foreign", result_root=tmp_path / "source", database_root=tmp_path / "db"
     )
-    foreign.record_analysis("prior-fit", run_ids=[], summary={})
+    foreign.ledger.source_path.write_text(
+        '{"format":"zcu.ledger","format_version":"1.0",'
+        '"id":"56a2079c-7549-4eb7-8109-db0db068c2f7","kind":"analyzed",'
+        '"at":"2026-10-06T02:00:00Z","origin":"notebook","record":null,'
+        '"payload":{"analysis_kind":"prior-fit","run_ids":["run-1"],'
+        '"summary":{"rate":5300.0}}}\n',
+        encoding="utf-8",
+    )
     history = foreign.ledger.events()
+    assert [event.payload for event in history] == [
+        AnalyzedPayload(
+            analysis_kind="prior-fit", run_ids=("run-1",), summary={"rate": 5300.0}
+        )
+    ]
     writer.ledger.source_path.write_bytes(foreign.ledger.source_path.read_bytes())
 
     result = apply_writeback(

@@ -15,7 +15,7 @@ status: accepted
 | 要放的程式碼 | Owner | 分界 |
 | --- | --- | --- |
 | Native／Labber 等量測檔的格式、通道型別、metadata 編碼與容器驗證 | `datafile` | 實驗 metadata 的欄位語意與 typed 驗證，以及保存位置和批次，不在這裡。見 [ADR-0063](0063-persistence-ownership.md#設定快照與-acquired-事實)。 |
-| 儀器 driver、I/O、連線資源及登記 | `device` | 實驗決定何時操作與儀器角色；GUI 操作用公開命令，活動標記只讀投影，見 [ADR-0076〈GUI 觀察與標記〉](0076-device-activity-and-readback.md#gui-觀察與標記)。歷史快照的解讀與換算分工見 [ADR-0082〈量測 fluxdep writeback 與 app Export params 分開〉](0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。 |
+| 儀器 driver、I/O、連線資源及登記 | `device` | 實驗決定何時操作與儀器角色；GUI 操作用公開命令，活動標記只讀投影，見 [ADR-0076〈GUI 觀察與標記〉](0076-device-activity-and-readback.md#gui-觀察與標記)。歷史快照的解讀與換算分工見 [ADR-0082〈量測 writeback 與獨立分析匯出〉](0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)。 |
 | QICK 板子設定、程式編譯、取數及 arb envelope | `program` | 運用呼叫端提供的板子 profile；不保存參數或資產，也不硬編時脈或通道設定。 |
 | QICK 遠端連線能力 | `qick_remote` | 不制定 GUI 的 RPC 契約。 |
 | 可重用的分析、擬合與模型自己的公開 renderer | `analysis` | 不負責讀量測檔或替實驗決定如何作圖；分析工作檔由 `resources` 讀寫。 |
@@ -74,9 +74,9 @@ GUI、MCP 組合根和開發工具需要真實 lab 宣告時，只直接 import 
 
 ### Lab 定義與組合根
 
-Lab 透過 `zcu_lab.assembly.lab_definitions()` 交付宣告，不註冊或啟動宿主。每個框架入口擁有自己的窄 Protocol：`MeasureGuiLab`、`FluxDepGuiLab`、`DispersiveGuiLab` 及 `MeasureMcpLab`。組合根注入宣告，app 註冊並開啟資源。四個入口不需共享完整 `LabDefinitions`，否則不需要它們的入口也會依賴 Measure catalog 或 fluxdep 政策。欄位與登錄步驟見 [Lab〈組裝與註冊〉](../../zcu_lab/README.md#lab-組裝與註冊)。Measure 啟動與交接見 [ADR-0064](0064-process-startup.md#measure-啟動腳本)。
+Lab 透過 `zcu_lab.assembly.lab_definitions()` 交付宣告，不註冊或啟動宿主。每個框架入口擁有自己的窄 Protocol。所需欄位見 [`MeasureGuiLab`](../../lib/zcu_tools/gui/app/measure/lab.py)、[`FluxDepGuiLab`](../../lib/zcu_tools/gui/app/fluxdep/lab.py)、[`DispersiveGuiLab`](../../lib/zcu_tools/gui/app/dispersive/lab.py)及 [`MeasureMcpLab`](../../lib/zcu_tools/mcp/measure/lab.py)。組合根注入宣告，app 註冊並開啟資源。四個入口不需共享完整 `LabDefinitions`，否則不需要它們的入口也會依賴 Measure catalog 或 fluxdep 政策。登錄步驟見 [Lab〈組裝與註冊〉](../../zcu_lab/README.md#lab-組裝與註冊)。Measure 啟動與交接見 [ADR-0064](0064-process-startup.md#measure-啟動腳本)。
 
-組合根決定 project root 與 log 位置；Measure 再選 startup 與 control port。
+組合根決定 log 位置；只有 Measure 另收資料根、startup 與 control port 選項。
 
 查核工具由同次成功登錄取得宣告 Adapter 的來源，不用 `Adapter.run` 猜。路徑慣例偏差只警告。**依據。** 使用者 2026-10-28 採用各入口只依賴所需的宣告。來源交接由 designer 2026-11-25 代裁，使用者 2026-11-26 覆核保留同次交接，但改為警告，因為是維護慣例，不是使用門檻。見[來源為何隨成功登錄交付](../discussions/2026-11-24-registry-key-paths.md#後記來源隨成功登錄交付)、[路徑偏差的警告與來源資料異常的處置](../discussions/2026-11-26-registry-key-path-warning.md)與[檢查工具](../../tools/README.md#registry-key-paths)。
 
@@ -126,11 +126,27 @@ Library 自管容器與分組，`cfg_model` 定義持久 Spec 的型別與驗證
 
 Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 或 wire schema。Group 擁有完整 readout 和有序 resonators，完整 tone 按原索引對應。Lab 解析 qubit／resonator 配對，Program 不解讀 group。Run 如何從完整清單選出讀出 tone，見 [ADR-0079〈固定具名元素與參與清單〉](0079-form-field-transitions.md#固定具名元素與參與清單)。寫回由 adapter 用固定的 Run／Load 來源決定，不從目前 alias 猜。**依據。** 使用者 2026-10-16、18 裁定專屬 group、scalar alias 與分開的有序 qubits／resonators；10-20 裁定一般實驗優先用 readout slot，但 onetone 與直接處理讀出的實驗除外。Wiring、時間與初值見 [Lab components](../../zcu_lab/components/README.md#wiring)及 [mux readout 初值](../../zcu_lab/v2/README.md#mux-readout-與表單初值)。
 
-## 分析 app 的 entry/component owner
+## 分析 app 的輸出與寫回
 
-`datafile.read_spectrum_source` 讀 native 檔，`analysis.fluxdep.native` 把讀出的資料投影成光譜，`plotting.fluxdep` 畫圖。`resources.entry` 擁有 AliasTable，不判斷分析目標。`gui.app.analysis_project.core` 持有兩個分析 app 共用的 `fluxonium_components` 判斷；`gui.app.fluxdep.core` 管 fluxdep 匯出與所需的 flux context。前者不依賴後者，腳本和 GUI 共用這些 core 入口；GUI 須自行組裝目標和檢查 fit state，不能把 State 傳進匯出 helper。Predictor、dispersive 資源檔與 [Fluxdep 分析工作檔](../../lib/zcu_tools/resources/README.md#分析工作檔)的格式由 `resources` 擁有；Notebook 和 GUI 共用同一份工作檔，數值型別留在 `analysis`。舊 chip／qubit 目錄及舊 Fluxdep 光譜集合的離線轉換歸 `migrations/`。
+**規則。** Fluxdep 與 Dispersive 依路徑讀寫。輸出是獨立產物；不需開 entry，也不從 entry 推導檔名。只有選了既有 entry 及其中的 fluxonium，匯出才另外更新 global。若先開 entry 才能讀譜或匯出，外部光譜便無法獨立處理；若從 entry 推導路徑，只想換寫回目標也會改變輸出位置。
 
-**依據。** 使用者 2026-10-20 裁定先設共用分析 app owner，10-23 選目標範圍。使用者 2026-12-12 裁定把 native 讀取與光譜投影交給各能力 owner，取代 10-27 將讀檔交分析 app 的代裁；app 專用的無頭規則仍留 app core，讓腳本不依賴其 UI。使用者 2026-12-15 確認分析工作檔的 owner，並確認手動匯出不因 fit 過期而拒絕，行為見 [Fluxdep〈Entry and export〉](../../lib/zcu_tools/gui/app/fluxdep/README.md#entry-and-export)。模組接縫見 [analysis project](../../lib/zcu_tools/gui/app/analysis_project/README.md) 與 [Fluxdep app](../../lib/zcu_tools/gui/app/fluxdep/README.md)。
+`gui.app.analysis_project.core` 驗證共用目標及元件 kind；兩個 app 的 core 分別擁有自己的匯出規則，供 GUI 與 Notebook 使用，不收 GUI state：路徑、fit 與選填的寫回目標已足以匯出。不為每個 app 各寫一套 kind 判斷，也不要求 lab 注入這項共用判斷。詳細接縫見 [Analysis project 的寫回目標](../../lib/zcu_tools/gui/app/analysis_project/README.md#選填的寫回目標)、[Fluxdep 的匯出器](../../lib/zcu_tools/gui/app/fluxdep/README.md#export_fluxdep_fit)與 [Dispersive 的匯出器](../../lib/zcu_tools/gui/app/dispersive/README.md#export_dispersive_fit)。
+
+**邊界。** 寫回與輸出分開提交：先驗證兩份資料，再提交 global，最後原子替換輸出檔。不做跨檔 rollback；輸出 I/O 失敗不撤銷已提交的 global。匯出不呼叫 Database Save、不追加 ledger，也不以舊的 `params.json` 補值。分析 app 不接 Measure 的硬體或 tab owner。這不改變 [Measure 的 entry 與 predictor 選擇](0067-gui-application.md#獨立-predictor)。Fluxdep 分開處理 predictor frame 與 component period，見 [ADR-0082](0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)；Dispersive 寫回用元件的 `ext`，避免過早加固定欄位。直接放在第一層，與其他 `ext` 值一致，不另加 dispersive 子表。只留輸出檔或移除 Entry／Qubit 欄都無法完成選填的 global 寫回。
+
+`datafile.read_spectrum_source` 讀檔，`analysis.fluxdep.native` 把 native 或 Labber 資料投影成光譜，`plotting.fluxdep` 畫圖。App 的共用 [NativeSpectrumDialog](../../lib/zcu_tools/gui/app/analysis_project/README.md#nativespectrumdialog)只呈現 caller 提供的裝置選項。`resources` 擁有 alias 語法及 [分析工作檔與結果格式](../../lib/zcu_tools/resources/README.md#分析工作檔)，不判斷元件 kind；舊格式的離線轉換歸 `migrations/`。
+
+**依據。** 使用者 2026-10-20 設立共用分析 app owner，2026-10-23 選元件範圍，2026-12-12 將 native 讀取交給 `datafile`，2026-12-15 確認分析工作檔的 owner、手動匯出不因 fit 過期而拒絕，並裁定 Export 不記 ledger。使用者 2026-12-14 與 2026-12-16 裁定依路徑匯出，2026-12-16 裁定 Dispersive 寫回只用 `ext`。原始討論未入庫。
+
+### 裝置快照與分析投影
+
+`device` 解讀 snapshot 標量。Fluxdep 載入保留同次快照裡所有有限數值，不用 component 過濾；Dispersive 只向快照取換算所需的裝置。指名讀取與讀取全部是兩個入口，因為指名的非數值項要報錯，讀取全部時非數值項要略過。見 [Device 的 snapshot 讀取契約](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)。
+
+被掃儀器取掃描軸，不重加該儀器的快照值。Fluxdep 匯出、Dispersive 載入和切換 predictor 都只比對參與換算的單位。比對時，`native`、`a.u.` 與空白的單位標籤（如掃描軸標籤）視為未記錄，可與任何單位相容。兩個已記錄的單位不同就拒絕。這不放寬多儀器聯立求解的精確比對，也不做單位換算。見 [analysis 的單位契約](../../lib/zcu_tools/analysis/README.md#多-device-flux-座標)。Dispersive 把 predictor 中無觀察值的其他儀器當 0，不論整份或個別值缺失，並指名提示。掃描軸的儀器缺定義仍拒絕。若無快照就拒絕，多儀器 predictor 便無法配 Labber 譜；也不在 Load 時補填採集當時的值。Fluxdep 推導 frame 區分整份與單值缺失，見 [Fluxdep 的 frame 推導](../../lib/zcu_tools/analysis/fluxdep/README.md#推導-predictor-flux-frame)。
+
+切換 Dispersive predictor 時，沿用已載入譜並用新參數重算 flux 軸。不得把新能量配舊 flux 軸擬合，也不要求使用者重讀原譜。參數相同只換路徑，不清結果。驗證及結果失效範圍見 [Dispersive〈Predictor〉](../../lib/zcu_tools/gui/app/dispersive/README.md#predictor)。
+
+**依據。** 指名讀取由 advisor 於 2026-10-27 代裁，使用者未覆核（Git `257e8cc3a`）。使用者 2026-12-14 裁定 Fluxdep 讀取全部數值，2026-12-15 確認實作規格；2026-12-14 與 2026-12-16 裁定分析單位相容規則，2026-12-16 裁定 Dispersive 缺值與換 predictor 的處理。指名提示沿用這一題的提案。
 
 ## 開發工具的數值交接
 
@@ -152,8 +168,8 @@ Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 
 | `composition-roots-above-framework-and-lab`、`lab-assembly-only` | 兩組合根互相依賴，或從 lab／框架反向依賴組合根；組合根和 tools 直接匯入 assembly 以外的 lab 子模組。 |
 | `simulate-closed`、`datafile-standalone` | 各自匯入任何其他框架 package。 |
 | `framework-no-simulators`、`simulator-environments-no-host` | 框架依賴具體環境；環境依賴 Experiment 或 GUI。 |
-| `measure-core-no-gui`、`analysis-project-core-no-gui`、`fluxdep-core-no-gui` | App core 匯入 Qt 或 GUI 政策。 |
-| `shared-no-analysis-project` | 共用 GUI 依賴 `gui.app.analysis_project`。 |
+| `measure-core-no-gui`、`analysis-project-core-no-gui`、`fluxdep-core-no-gui`、`dispersive-core-no-gui` | App core 匯入 Qt、共用 GUI 機制或同 app 的其他模組。兩個分析匯出 core 可依賴 `gui.app.analysis_project.core`。 |
+| `shared-no-analysis-project` | 共用 GUI、session、remote 或 Measure 匯入 `gui.app.analysis_project`。Workflow core 的前端限制另由 C18 `workflows-core-no-ui` 檢查。 |
 | `form-core-no-ui-policy`、`form-adapter-no-host`、`form-editor-no-host` | Core 依賴 app、widgets、remote、experiment 或 Qt；生成器依賴 host；Editor 依賴 app、remote、experiment 或 MCP。 |
 
 新增 lab 直接子模組時補進 `lab-assembly-only` 的禁止清單；新增框架頂層 package 時補進 `simulate-closed` 和 `datafile-standalone` 的禁止清單，維持兩者封閉。記為債務的 `ignore_imports` 只減不增，依確切 module 對註明是債務及由誰移除。明列的合法例外不是債務。例如 C10 尚容忍部分 `program.v2.modules` 依賴 `resources.context`；新程式應依賴 `cfg_model` 的契約，不仿照舊依賴。

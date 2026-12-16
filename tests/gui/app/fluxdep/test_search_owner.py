@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -96,6 +97,22 @@ def test_search_is_single_flight_until_delivery(search_case):
     assert ctrl.state.fit.params == result.params
 
 
+def test_pending_search_does_not_allow_predictor_export(
+    search_case, tmp_path: Path
+) -> None:
+    ctrl, bg, _owner, _progress, result = search_case
+    path = tmp_path / "fit.json"
+    ctrl.record_search_result(result, ctrl.capture_search())
+    token = ctrl.search.start()
+    with pytest.raises(FailedPreconditionError, match="Wait for Search"):
+        ctrl.export_params(str(path))
+    assert not path.exists()
+
+    bg.deliver(result)
+    assert ctrl.search.outcome(token) == OperationOutcome("finished")
+    assert ctrl.export_params(str(path)).savepath == path
+
+
 def test_open_retires_pending_search_and_discards_its_late_success(
     search_case, tmp_path
 ):
@@ -114,9 +131,9 @@ def test_open_retires_pending_search_and_discards_its_late_success(
 
 
 @pytest.mark.parametrize(
-    "mutation", ["selection", "fit", "project", "points", "empty", "membership"]
+    "mutation", ["selection", "fit", "points", "empty", "membership"]
 )
-def test_changed_input_rejects_success(search_case, mutation, fluxonium_entry):
+def test_changed_input_rejects_success(search_case, mutation):
     ctrl, bg, _owner, _progress, result = search_case
     facts = []
     ctrl.bus.subscribe(FitChangedPayload, facts.append)
@@ -132,8 +149,6 @@ def test_changed_input_rejects_success(search_case, mutation, fluxonium_entry):
             None,
             None,
         )
-    elif mutation == "project":
-        ctrl.setup_project(str(fluxonium_entry.result_path.parent.parent), "synthetic")
     elif mutation == "points":
         ctrl.set_points(
             "a", np.array([0.2]), np.array([4.1]), synthetic_pick_state(ctrl.state, "a")

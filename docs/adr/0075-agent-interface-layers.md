@@ -58,7 +58,7 @@ Recipe 輸入由作者宣告。Framework 從 pydantic `BaseModel` 產生 MCP sch
 
 ### 層與層之間以共享狀態交接
 
-**規則。** 下層寫共享狀態，上層再讀同一份狀態。後續實驗不從對話取記住的數值。寫回也不從對話補來源資料，要明確接受並保留來源證據。寫回來源見 [ADR-0008〈Writeback proposal 與提交〉](0008-cfg-editor-session.md#writeback-proposal-與提交)；交接與紀錄的分界見 [ADR-0091〈Ledger 只作紀錄〉](0091-records-ledger.md#ledger-只作紀錄)。共享狀態不會刷新既有 tab 的 source capture，何時取新值見 [ADR-0065](0065-cfg-editing.md#固定來源與-form-library-key) 的〈固定來源與 Form library key〉。保存目的和 owner 見 [ADR-0063](0063-persistence-ownership.md#保存目的與-owner) 的〈保存目的與 owner〉，工作文件的安裝與同步見 [ADR-0081](0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。分析 app 用[相同的 entry 選取與路徑](../../lib/zcu_tools/gui/app/analysis_project/README.md)找到資料；跨 app 產物的例子見 [Dispersive 如何讀取選定的 predictor](../../lib/zcu_tools/gui/app/dispersive/README.md#entry-and-predictor)。
+**規則。** 下層寫共享狀態，上層再讀同一份狀態。後續實驗不從對話取記住的數值。寫回也不從對話補來源資料，要明確接受並保留來源證據。寫回來源見 [ADR-0008〈Writeback proposal 與提交〉](0008-cfg-editor-session.md#writeback-proposal-與提交)；交接與紀錄的分界見 [ADR-0091〈Ledger 只作紀錄〉](0091-records-ledger.md#ledger-只作紀錄)。共享狀態不會刷新既有 tab 的 source capture，何時取新值見 [ADR-0065](0065-cfg-editing.md#固定來源與-form-library-key) 的〈固定來源與 Form library key〉。保存目的和 owner 見 [ADR-0063](0063-persistence-ownership.md#保存目的與-owner) 的〈保存目的與 owner〉，工作文件的安裝與同步見 [ADR-0081](0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。跨 app 的檔案交接見 [Dispersive 如何依路徑讀取 Fluxdep 的 predictor](../../lib/zcu_tools/gui/app/dispersive/README.md#predictor)；這與[分析 app 選填的 global 寫回](0072-module-boundaries.md#分析-app-的輸出與寫回)分開。
 
 **依據。** [分層及交接的方案比較](../discussions/2026-10-12-agent-interface-layers.md#考慮過的選項與比較)記早期取捨。
 

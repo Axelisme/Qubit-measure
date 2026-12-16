@@ -21,7 +21,7 @@ basis:
 
 ## 結論
 
-2026-10-20，使用者把具體 alias、系統裝了哪種儀器與元件、實驗室模型的認知留給 `zcu_lab`，不讓通用框架依這些名稱分支，也不要求框架靠注入提供所有能力。Form adapter 的模板只展開呼叫端明填的名稱，startup 或 Inspect 設定的是 alias，不是模板。Predictor 直接讀自己的參數檔，不再由 component 轉換。共用 session 移除「一個晶片一個 qubit」的假設；分析工具以 entry＋component 為改造目標，舊資料走離線遷移。[ADR-0072〈分析 app 的 entry/component owner〉](../adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)記錄後續各層的責任。
+2026-10-20，使用者把具體 alias、系統裝了哪種儀器與元件、實驗室模型的認知留給 `zcu_lab`，不讓通用框架依這些名稱分支，也不要求框架靠注入提供所有能力。Form adapter 的模板只展開呼叫端明填的名稱，startup 或 Inspect 設定的是 alias，不是模板。Predictor 直接讀自己的參數檔，不再由 component 轉換。共用 session 移除「一個晶片一個 qubit」的假設；分析工具以 entry＋component 為改造目標，舊資料走離線遷移。[ADR-0072〈分析 app 的輸出與寫回〉](../adr/0072-module-boundaries.md#分析-app-的輸出與寫回)記錄後續各層的責任。
 
 ## 查到哪些耦合
 

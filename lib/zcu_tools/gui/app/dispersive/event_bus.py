@@ -20,8 +20,7 @@ from zcu_tools.gui.event_bus import BaseEventBus, BasePayload
 class DispersiveEvent(str, Enum):
     """Internal event identifiers for the dispersive analysis pipeline."""
 
-    PROJECT_CHANGED = "project_changed"  # entry/component target changed
-    FIT_INPUTS_LOADED = "fit_inputs_loaded"  # entry predictor loaded
+    FIT_INPUTS_LOADED = "fit_inputs_loaded"  # predictor loaded
     ONETONE_LOADED = "onetone_loaded"  # a one-tone spectrum was loaded
     PREPROCESS_CHANGED = "preprocess_changed"  # the preprocessing result changed
     DISP_FIT_CHANGED = (
@@ -34,11 +33,6 @@ class Payload(BasePayload):
     """Base for all dispersive EventBus payloads. Subclasses set ``EVENT``."""
 
     EVENT: ClassVar[DispersiveEvent]
-
-
-@dataclass(frozen=True)
-class ProjectChangedPayload(Payload):
-    EVENT: ClassVar[DispersiveEvent] = DispersiveEvent.PROJECT_CHANGED
 
 
 @dataclass(frozen=True)

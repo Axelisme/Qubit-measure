@@ -7,14 +7,15 @@ competing for vertical space.
 
 The pipeline (each step enabled only once the prior completes — fast-fail UX):
 
-1. **Entry & inputs** — choose an entry/component and fluxonium predictor.
+1. **Fit inputs** — choose a fluxonium predictor by path.
 2. **Load one-tone** — browse + transpose a raw one-tone hdf5.
 3. **Preprocess** — run the (off-main) signal pipeline → the Preprocess tab.
 4. **Tune g / r_f** — drag the g / r_f sliders (or click "Auto tune" to let a scipy
    optimiser pre-fit them against the dropped sample-flux lines), then "Use these
    g/r_f" runs the predictor off-main, draws the Tune tab, and records the result (the
    accepted values are the final fit). The button is disabled while computing.
-5. **Export** — write the entry dispersive artifact and declared global fields.
+   Export writes the chosen output path and optionally updates the selected
+   component's global ext.g and ext.bare_rf in GHz.
 
 The heavy work (preprocess, predict, auto-tune) runs off-main via the shared
 ``BackgroundRunner`` (pool strategy), calling only the pure ``compute_*`` /
@@ -27,17 +28,20 @@ live on local ``FigureCanvasQTAgg`` widgets in the tabs.
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass
+from os.path import expanduser
+from pathlib import Path
 
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from qtpy.QtWidgets import (
+    QDialog,
+    QFileDialog,
     QGroupBox,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QProgressBar,
     QPushButton,
@@ -47,7 +51,6 @@ from qtpy.QtWidgets import (
 
 from zcu_tools.analysis.dispersive.models import PreprocessResult
 from zcu_tools.gui.app.analysis_project import spectrum_display_name
-from zcu_tools.gui.app.analysis_project.entry_dialog import EntryDialog
 from zcu_tools.gui.app.dispersive.controller import Controller
 from zcu_tools.gui.app.dispersive.services.viz import (
     SampleArtists,
@@ -62,9 +65,12 @@ from zcu_tools.gui.app.dispersive.services.viz import (
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.ports import BackgroundError
+from zcu_tools.gui.widgets.dialog_lifecycle import DialogRefStore
+from zcu_tools.gui.widgets.file_dialog import nearest_existing
 from zcu_tools.gui.widgets.load_dialog import LoadLocation
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
+from ._fit_export import DispersiveExportBox
 from .error_messages import friendly_fit_message, friendly_io_message
 from .tune_canvas import TuneCanvasWidget
 
@@ -130,6 +136,8 @@ class PipelinePanelWidget(QWidget):
         super().__init__(parent)
         self._ctrl = ctrl
         self._experiments = experiments
+        self._scope = LifetimeScope(self)
+        self._refs = DialogRefStore()
         self._runner = BackgroundRunner(self)
         self._load_location: LoadLocation | None = None
         self._tune_artists = None
@@ -164,6 +172,10 @@ class PipelinePanelWidget(QWidget):
         """
         return self._runner.quiesce(timeout_ms=timeout_ms)
 
+    def dispose(self) -> None:
+        """Retire the predictor and export controls before the window closes."""
+        self._scope.close()
+
     # --- construction ----------------------------------------------------
 
     def _build_ui(self) -> None:
@@ -184,21 +196,23 @@ class PipelinePanelWidget(QWidget):
         root.addWidget(self._build_figure_tabs(), stretch=1)
 
     def _build_inputs_section(self) -> QWidget:
-        # Buttons only — the loaded-inputs text shows in the shared info row below
-        # (built by _build_info_row), so this box stays short.
-        box = QGroupBox("1. Entry & predictor")
+        box = QGroupBox("1. Fit inputs")
         self._inputs_box = box
-        layout = QVBoxLayout(box)
-        row = QHBoxLayout()
-        project_btn = QPushButton("Entry…")
-        project_btn.clicked.connect(self._on_project)
-        load_btn = QPushButton("Load predictor…")
-        self._load_inputs_btn = load_btn
-        load_btn.clicked.connect(self._on_load_inputs)
-        row.addWidget(project_btn)
-        row.addWidget(load_btn)
-        row.addStretch(1)
-        layout.addLayout(row)
+        layout = QHBoxLayout(box)
+        self._predictor_path = QLineEdit()
+        self._predictor_path.setObjectName("dispersive.predictor_path")
+        self._predictor_path.setAccessibleName("Predictor")
+        self._predictor_path.setPlaceholderText("Type a path and press Enter")
+        browse = QPushButton("Browse…")
+        browse.setObjectName("dispersive.predictor_browse")
+        browse.setAccessibleName("Browse for predictor")
+        layout.addWidget(QLabel("Predictor:"))
+        layout.addWidget(self._predictor_path, stretch=1)
+        layout.addWidget(browse)
+        self._scope.connect(
+            self._predictor_path.returnPressed, self._submit_predictor_path
+        )
+        self._scope.connect(browse.clicked, self._browse_predictor)
         return box
 
     def _build_load_section(self) -> QWidget:
@@ -228,42 +242,42 @@ class PipelinePanelWidget(QWidget):
         return self._preprocess_box
 
     def _build_info_row(self) -> QWidget:
-        """A shared single-line info bar (between steps 1/2/3 and step 4) that shows
-        the loaded fit inputs and one-tone status, so the step boxes above stay short."""
+        """Show loaded inputs, the spectrum and any assumed-zero devices."""
+        from qtpy.QtCore import Qt
+
         bar = QWidget()
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(4, 0, 4, 0)
-        target = self._ctrl.state.project
-        caption = (
-            f"{target.entry} / {target.component}" if target else "Open an entry first."
-        )
-        self._inputs_label = QLabel(caption)
+        self._inputs_label = QLabel("(no predictor loaded)")
         self._inputs_label.setObjectName("predictorInfo")
         make_label_selectable(self._inputs_label)
         self._inputs_label.setWordWrap(True)
         self._onetone_label = QLabel("(no one-tone loaded)")
+        self._zero_devices_label = QLabel()
+        self._zero_devices_label.setTextFormat(Qt.TextFormat.PlainText)
+        self._zero_devices_label.setObjectName("dispersive.zero_devices")
+        self._zero_devices_label.setWordWrap(True)
         make_label_selectable(self._onetone_label)
         layout.addWidget(self._inputs_label, stretch=3)
         layout.addWidget(self._onetone_label, stretch=1)
+        layout.addWidget(self._zero_devices_label, stretch=2)
         return bar
 
     def _build_tune_section(self) -> QWidget:
-        # The tune figure lives in the shared tab area below. Dragging a slider moves
-        # its line + refreshes the sample dots live (cheap single-point predicts); only
-        # "Use these g/r_f" runs the full off-main predictor, draws the dispersion
-        # lines, and records the result (the manual tuning IS the final fit). Export
-        # (writing the entry dispersive artifact) lives at the bottom-right of
-        # this section — it enables once a tuning has been accepted.
-        self._tune_box = QGroupBox("4. Tune g / r_f  (drag to match, accept, export)")
-        outer = QVBoxLayout(self._tune_box)
+        box = QGroupBox("4. Tune g / r_f and export")
+        outer = QHBoxLayout(box)
+        self._tune_controls = QWidget()
+        controls = QVBoxLayout(self._tune_controls)
 
         # Two sliders stacked vertically at the top: g, then r_f.
         self._g_slider, self._g_label = self._build_g_slider()
-        outer.addLayout(self._slider_row("g (MHz)", self._g_slider, self._g_label))
+        controls.addLayout(self._slider_row("g (MHz)", self._g_slider, self._g_label))
         self._rf_slider, self._rf_label = self._build_rf_slider()
-        outer.addLayout(self._slider_row("r_f (MHz)", self._rf_slider, self._rf_label))
+        controls.addLayout(
+            self._slider_row("r_f (MHz)", self._rf_slider, self._rf_label)
+        )
 
-        # Bottom row: action buttons on the left, Export pushed to the right.
+        # Keep tune actions disabled separately from the path fields.
         bottom = QHBoxLayout()
         self._add_sample_btn = QPushButton("Add sample flux")
         self._add_sample_btn.clicked.connect(self._on_add_sample)
@@ -280,18 +294,15 @@ class PipelinePanelWidget(QWidget):
         bottom.addWidget(self._auto_tune_btn)
         bottom.addWidget(self._tune_btn)
         bottom.addStretch(1)
-        self._export_label = QLabel("")
-        make_label_selectable(self._export_label)
-        bottom.addWidget(self._export_label)
-        self._export_btn = QPushButton("Export dispersive")
-        self._export_btn.clicked.connect(self._on_export)
-        bottom.addWidget(self._export_btn)
-        outer.addLayout(bottom)
-
+        controls.addLayout(bottom)
         self._tune_progress = QProgressBar()
         self._tune_progress.setVisible(False)
-        outer.addWidget(self._tune_progress)
-        return self._tune_box
+        controls.addWidget(self._tune_progress)
+        outer.addWidget(self._tune_controls, stretch=1)
+        self._export_box = DispersiveExportBox(self._ctrl)
+        self._scope.add_cleanup(self._export_box.dispose)
+        outer.addWidget(self._export_box, stretch=1)
+        return box
 
     def _slider_row(self, name: str, slider: QWidget, value_label: QLabel):
         """A horizontal row: a fixed-width name label, the slider, and its selectable value."""
@@ -356,14 +367,29 @@ class PipelinePanelWidget(QWidget):
         has_inputs = st.fit_inputs is not None
         has_onetone = st.onetone is not None
         has_preprocess = st.preprocess is not None
-        has_result = st.disp_fit.has_result
-        self._load_inputs_btn.setEnabled(st.project is not None)
+        self._sync_onetone_info()
         self._load_box.setEnabled(has_inputs)
         self._preprocess_box.setEnabled(has_onetone)
-        self._tune_box.setEnabled(has_preprocess)
-        # Export (now inside step 4) only enables once a tuning has been accepted.
-        self._export_btn.setEnabled(has_result)
+        self._tune_controls.setEnabled(has_preprocess)
+        self._export_box.reset_message()
         self._sync_auto_tune_enabled()
+
+    def _sync_onetone_info(self) -> None:
+        from .load_dialog import zero_devices_notice
+
+        onetone = self._ctrl.state.onetone
+        if onetone is None:
+            self._onetone_label.setText("(no one-tone loaded)")
+            self._onetone_label.setToolTip("")
+            notice = ""
+        else:
+            self._onetone_label.setText(
+                f"Loaded: {spectrum_display_name(onetone.name)}"
+            )
+            self._onetone_label.setToolTip(onetone.name)
+            notice = zero_devices_notice(onetone.zero_devices)
+        self._zero_devices_label.setText(notice)
+        self._zero_devices_label.setVisible(bool(notice))
 
     def _sync_auto_tune_enabled(self) -> None:
         """Auto tune needs sample-flux lines to define its objective; enable it only
@@ -376,66 +402,56 @@ class PipelinePanelWidget(QWidget):
 
     # --- section 1: inputs ----------------------------------------------
 
-    def _on_project(self) -> None:
-        from qtpy.QtCore import Qt
-
-        dialog = EntryDialog(
-            self._ctrl.state.project,
-            self,
-            project_root=self._ctrl.get_project_root(),
+    def _browse_predictor(self) -> None:
+        current = self._predictor_path.text().strip()
+        previous = Path(expanduser(current))
+        start = nearest_existing(str(previous.parent)) if current else str(Path.cwd())
+        chooser = QFileDialog(
+            self, "Open predictor", start, "JSON (*.json);;All files (*)"
         )
-        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        chooser.setOption(QFileDialog.Option.DontUseNativeDialog)
+        chooser.setFileMode(QFileDialog.FileMode.ExistingFile)
+        if current:
+            chooser.selectFile(previous.name)
 
-        def _on_accepted() -> None:
-            target = dialog.selected_target()
-            if target is None:
-                return
-            self._ctrl.setup_project(target)
-            self._inputs_label.setText(f"{target.entry} / {target.component}")
-            self._onetone_label.setText("(no one-tone loaded)")
-            self._onetone_label.setToolTip("")
-            self._export_label.clear()
-            self._diag_figure.clear()
-            self._diag_canvas.draw_idle()
-            self._tune_canvas.figure.clear()
-            self._tune_canvas.redraw()
-            self._tune_artists = None
-            self._sync_enabled()
+        def finished(result: int) -> None:
+            if result == QDialog.DialogCode.Accepted and self._inputs_box.isEnabled():
+                (name,) = chooser.selectedFiles()
+                self._load_predictor(name)
 
-        dialog.accepted.connect(_on_accepted)
-        self._project_dialog = dialog  # hold a reference so it is not GC'd while open
-        dialog.finished.connect(
-            lambda _result=0: setattr(self, "_project_dialog", None)
-        )
-        dialog.open()
+        self._refs.open_transient(chooser, on_finished=self._scope.callback(finished))
 
-    def _on_load_inputs(self) -> None:
-        names = self._ctrl.list_predictors()
-        if not names:
-            self._warn("No predictors", "This entry has no predictor JSON files.")
-            return
-        path, accepted = QInputDialog.getItem(
-            self, "Select predictor", "Predictor file:", list(names), 0, False
-        )
-        if not accepted:
-            return
+    def _submit_predictor_path(self) -> None:
+        self._load_predictor(self._predictor_path.text().strip())
+
+    def _load_predictor(self, path: str) -> None:
+        previous_inputs = self._ctrl.state.fit_inputs
         try:
             self._ctrl.load_fit_inputs(path)
-        # tolerated: Keep arbitrary params I/O failures inside the Qt callback.
+        # tolerated: Keep arbitrary predictor I/O failures inside the Qt callback.
         except Exception as exc:  # noqa: BLE001
+            self._predictor_path.setText(self._ctrl.state.predictor or "")
             self._warn("Load inputs failed", friendly_io_message("Load", path, exc))
             return
+        self._predictor_path.setText(self._ctrl.state.predictor or path)
         inputs = self._ctrl.state.fit_inputs
+        if inputs is previous_inputs:
+            return
         assert inputs is not None
+        self._dot_debounce.stop()
+        self._diag_figure.clear()
+        self._diag_canvas.draw_idle()
+        self._tune_canvas.clear()
+        self._tune_artists = None
+        self._rf_label.clear()
         ej, ec, el = inputs.params
         periods = ", ".join(
             f"{name}: period={period:.4g} {inputs.flux.unit[name]}/Φ0"
             for name, period in inputs.flux.period.items()
         )
         self._inputs_label.setText(
-            f"{path} · EJ/EC/EL = {ej:.3f}/{ec:.3f}/{el:.3f} GHz · "
-            f"offset={inputs.flux.offset:.4g} Φ0 · {periods} · "
-            f"bare_rf seed={inputs.bare_rf_seed:.4f} GHz"
+            f"EJ/EC/EL = {ej:.3f}/{ec:.3f}/{el:.3f} GHz · "
+            f"offset={inputs.flux.offset:.4g} Φ0 · {periods}"
         )
         self._sync_enabled()
 
@@ -444,16 +460,13 @@ class PipelinePanelWidget(QWidget):
     def _on_load_onetone(self) -> None:
         from qtpy.QtCore import Qt
 
-        from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
-
         from .load_dialog import LoadOnetoneDialog
 
         inputs = self._ctrl.state.fit_inputs
         if inputs is None:
             return
-        names = tuple(inputs.flux.period)
         dialog = LoadOnetoneDialog(
-            DeviceChoices(names, default=names[0] if names else "", closed=True),
+            inputs.flux.to_frame(),
             self,
             experiments=self._experiments,
             location=self._load_location,
@@ -465,7 +478,7 @@ class PipelinePanelWidget(QWidget):
             if req is None:
                 return
             try:
-                name = self._ctrl.load_onetone(
+                self._ctrl.load_onetone(
                     req.filepath,
                     req.device,
                     transpose_axes=req.transpose_axes,
@@ -478,8 +491,6 @@ class PipelinePanelWidget(QWidget):
                     friendly_io_message("Load", req.filepath, exc),
                 )
                 return
-            self._onetone_label.setText(f"Loaded: {spectrum_display_name(name)}")
-            self._onetone_label.setToolTip(name)
             self._sync_enabled()
 
         scope = LifetimeScope(dialog)
@@ -825,29 +836,20 @@ class PipelinePanelWidget(QWidget):
         if idx >= 0:
             self._tabs.setCurrentIndex(idx)
 
-    def _on_export(self) -> None:
-        try:
-            path = self._ctrl.export_params()
-        # tolerated: Keep arbitrary params write failures inside the Qt callback.
-        except Exception as exc:  # noqa: BLE001
-            self._warn(
-                "Export failed", friendly_io_message("Export", "dispersive file", exc)
-            )
-            return
-        self._export_label.setText(f"Exported → {os.path.basename(path)}")
-
     # --- progress + messages --------------------------------------------
 
     def _begin_progress(self, bar: QProgressBar) -> None:
         """Show ``bar`` as a busy/indeterminate spinner (the compute is a black box)."""
         self._active_progress = bar
         self._inputs_box.setEnabled(False)
+        self._export_box.setEnabled(False)
         bar.setVisible(True)
         bar.setRange(0, 0)
 
     def _end_progress(self) -> None:
         """Hide the active progress bar."""
         self._inputs_box.setEnabled(True)
+        self._export_box.setEnabled(True)
         if self._active_progress is not None:
             self._active_progress.setVisible(False)
         self._active_progress = None

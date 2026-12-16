@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
-from zcu_tools.analysis.flux import ComponentFluxContext, DevicePeriod, FluxFrame
 from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.gui.app.fluxdep.controller import Controller
-from zcu_tools.gui.app.fluxdep.core import ComponentExportPlan, FluxWritebackReceipt
 from zcu_tools.gui.app.fluxdep.event_bus import (
     ActiveSpectrumChangedPayload,
     FluxJumpChangedPayload,
     Payload,
-    ProjectChangedPayload,
     SelectionChangedPayload,
     SpectrumAddedPayload,
     SpectrumChangedPayload,
@@ -21,6 +20,7 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.gui.expected_error import FailedPreconditionError
 
+from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._regions import full_regions
 
@@ -33,29 +33,6 @@ def _record[P: Payload](ctrl: Controller, payload_type: type[P]) -> list[P]:
     seen: list[P] = []
     ctrl.bus.subscribe(payload_type, lambda p: seen.append(p))
     return seen
-
-
-def test_get_project_root_returns_injected_root():
-    # The entry script injects the repo root so default paths anchor there, not
-    # cwd (the .bat launcher cd's into scripts/).
-    ctrl = Controller(FluxDepState(), project_root="/repo")
-    assert ctrl.get_project_root() == "/repo"
-
-
-def test_get_project_root_falls_back_to_cwd_when_not_injected():
-    import os
-
-    ctrl = Controller(FluxDepState())
-    assert ctrl.get_project_root() == os.getcwd()
-
-
-def test_setup_project_mutates_and_emits(fluxonium_entry):
-    ctrl = _ctrl()
-    seen = _record(ctrl, ProjectChangedPayload)
-    ctrl.setup_project(str(fluxonium_entry.result_path.parent.parent), "synthetic")
-    assert ctrl.state.project is not None
-    assert ctrl.state.project.component == "Q2"
-    assert len(seen) == 1
 
 
 def test_load_spectrum_emits_added(spectrum_hdf5):
@@ -117,72 +94,6 @@ def test_flux_jump_is_a_versionless_fact(cross_controller, search_database_hdf5)
     assert not state.get_spectrum("b").flux_jump
     assert [(p.name, p.flux_jump) for p in marked] == [("b", True), ("b", False)]
     assert not edited
-
-
-@pytest.fixture
-def unit_checked_controller(fluxonium_entry):
-    ctrl = _ctrl()
-    ctrl.setup_project(
-        str(fluxonium_entry.result_path.parent.parent), "synthetic", "Q1"
-    )
-    ctrl.configure_flux_context(
-        lambda _model: ComponentFluxContext(
-            FluxFrame(0.0, {"bias": DevicePeriod(1.0), "coil": DevicePeriod(2.0, "A")}),
-            "bias",
-            {"bias": "native", "coil": "A"},
-        )
-    )
-    ctrl.configure_export(
-        lambda _model, spectrum: ComponentExportPlan(
-            {"EL": spectrum["period"]}, FluxWritebackReceipt("written", "coil", None)
-        )
-    )
-    yield ctrl
-    ctrl.interactive.dispose()
-
-
-@pytest.mark.parametrize("policy", ["matching", "skipped", "no_target"])
-def test_open_preserves_published_alignment_without_export_unit_checks(
-    unit_checked_controller, spectrum_hdf5, tmp_path, policy
-):
-    ctrl = unit_checked_controller
-    if policy == "matching":
-        # Replace context after the planner. Its default is deliberately not the
-        # export target, and would reject native if used as the authority.
-        ctrl.configure_flux_context(
-            lambda _model: ComponentFluxContext(
-                None, "bias", {"bias": "A", "coil": "native"}
-            )
-        )
-    elif policy == "skipped":
-        ctrl.configure_export(
-            lambda _model, _points: ComponentExportPlan(
-                {}, FluxWritebackReceipt("skipped", "coil", "No calibration requested.")
-            )
-        )
-    else:
-        ctrl.state.set_project(None)
-    name = ctrl.load_spectrum(spectrum_hdf5[0], "OneTone", "bias")
-    ctrl.set_alignment(name, flux_half=0.25, flux_int=1.25)
-    aligned = ctrl.state.get_spectrum(name)
-    assert aligned.aligned
-    assert (aligned.flux_half, aligned.flux_int, aligned.flux_period) == (
-        0.25,
-        1.25,
-        2.0,
-    )
-    output = ctrl.save_session(str(tmp_path / "compatible.hdf5"))
-    ctrl.open_session(output)
-    restored = ctrl.state.get_spectrum(name)
-    assert restored.aligned and not restored.points_completed
-    assert (restored.flux_half, restored.flux_int, restored.flux_period) == (
-        0.25,
-        1.25,
-        2.0,
-    )
-    assert restored.unit == "native"
-    np.testing.assert_array_equal(restored.raw["fluxs"], aligned.raw["fluxs"])
-    assert ctrl.state.fit.params is None
 
 
 def test_set_points_emits_changed(spectrum_hdf5):
@@ -396,6 +307,60 @@ def test_search_database_records_and_emits(tmp_path):
     assert len(result.params) == 3
     assert ctrl.state.fit.has_result
     assert len(seen) == 1
+
+
+@pytest.mark.parametrize("has_fit", [False, True])
+def test_export_requires_fit_and_at_least_one_aligned_spectrum(
+    tmp_path: Path, *, has_fit: bool
+) -> None:
+    ctrl = _ctrl()
+    if has_fit:
+        ctrl.state.set_fit_result((5.0, 1.2, 0.4))
+    path = tmp_path / "predictor.json"
+
+    with pytest.raises(FailedPreconditionError) as caught:
+        ctrl.export_params(str(path))
+
+    assert caught.value.reason_code == (
+        "no_aligned_spectrum" if has_fit else "no_fit_result"
+    )
+    assert not path.exists()
+
+
+def test_pending_sample_does_not_allow_predictor_export(
+    twotone_controller: Controller, tmp_path: Path
+) -> None:
+    queue = InteractiveQueue()
+    ctrl = Controller(twotone_controller.state, interactive_background=queue.submit)
+    ctrl.interactive.begin_twotone_pick("two")
+    ctrl.state.set_fit_result((5.0, 1.2, 0.4))
+    path = tmp_path / "predictor.json"
+    try:
+        with pytest.raises(FailedPreconditionError, match="Wait for Sample"):
+            ctrl.export_params(str(path))
+        assert not path.exists()
+        queue.jobs[0].complete()
+        assert ctrl.export_params(str(path)).savepath == path
+    finally:
+        ctrl.interactive.dispose()
+
+
+def test_standalone_export_keeps_fit_but_uses_current_alignment(tmp_path: Path) -> None:
+    ctrl = _ctrl()
+    _seed_aligned_points(ctrl)
+    ctrl.state.set_fit_result((5.0, 1.2, 0.4))
+    path = tmp_path / "predictor.json"
+
+    initial = ctrl.export_params(str(path))
+    ctrl.set_selection(full_regions(ctrl.state, erased={"s1": [(0, 0)]}), 0.0)
+    filtered = ctrl.export_params(str(path))
+    ctrl.set_alignment("s1", flux_half=0.3, flux_int=1.3)
+    edited = ctrl.export_params(str(path))
+
+    assert filtered.frame == initial.frame
+    assert edited.params == initial.params == (5.0, 1.2, 0.4)
+    assert edited.frame.offset == pytest.approx(0.35)
+    assert edited.frame.devices["unnamed_device"].period == pytest.approx(2.0)
 
 
 # --- spectrum_rows: one row of published facts per spectrum ----------------

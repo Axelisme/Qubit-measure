@@ -7,7 +7,6 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from qtpy.QtCore import QTimer
 from zcu_tools.gui.app.dispersive.controller import Controller
 from zcu_tools.gui.app.dispersive.state import DispersiveState
 from zcu_tools.gui.app.dispersive.ui.main_window import MainWindow
@@ -33,9 +32,8 @@ def test_main_window_builds_with_pipeline_panel(qapp):
 
 
 @pytest.fixture
-def folder_with_one_tones_and_predictor(analysis_target, tmp_path) -> Path:
-    """Match the synthetic predictor to the native axis and interleave run types."""
-    predictor_path = analysis_target.resource.predictors_path / "fit.json"
+def folder_with_one_tones_and_predictor(predictor_path, tmp_path) -> Path:
+    """Match the standalone predictor to the native axis and interleave run types."""
     save_predictor_file(
         predictor_path,
         replace(
@@ -55,22 +53,17 @@ def folder_with_one_tones_and_predictor(analysis_target, tmp_path) -> Path:
     return native_spectrum_file(runs / "d-one.h5", {}, experiment="synthetic/one")
 
 
-def _select_predictor(driver: ComponentDriver, evidence: Path) -> None:
-    failures = []
-
-    def choose() -> None:
-        try:
-            driver.screenshot(evidence / "02-predictor-choice.png")
-            assert driver.observe("fit.json").visible
-            driver.click("OK")
-        except (AssertionError, LookupError, ValueError) as error:
-            failures.append(error)
-            driver.click("Cancel")
-
-    QTimer.singleShot(0, choose)
-    driver.click("Load predictor…")
-    if failures:
-        raise failures[0]
+def _select_predictor(driver: ComponentDriver, predictor: Path, evidence: Path) -> None:
+    assert driver.text_input(object_name="dispersive.predictor_path").text == ""
+    driver.click(object_name="dispersive.predictor_browse")
+    chooser = driver.dialog("Open predictor")
+    assert chooser.observe(object_name="lookInCombo").text == str(Path.cwd())
+    chooser.screenshot(evidence / "02-predictor-choice.png")
+    chooser.enter_text(value=str(predictor), object_name="fileNameEdit", commit=False)
+    chooser.click("&Open")
+    assert driver.text_input(object_name="dispersive.predictor_path").text == str(
+        predictor
+    )
 
 
 def _choose_onetone_device(dialog: ComponentDriver, evidence: Path) -> None:
@@ -88,12 +81,12 @@ def _choose_onetone_device(dialog: ComponentDriver, evidence: Path) -> None:
 
 
 def test_predictor_and_folder_resume_are_driven_through_visible_controls(
-    qapp, analysis_target, tmp_path, monkeypatch, folder_with_one_tones_and_predictor
+    qapp, predictor_path, tmp_path, monkeypatch, folder_with_one_tones_and_predictor
 ):
     monkeypatch.chdir(tmp_path)
     evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
     window = MainWindow(
-        Controller(DispersiveState(analysis_target)),
+        Controller(DispersiveState()),
         experiments=synthetic_lab().dispersive_experiments,
     )
     window.show()
@@ -109,7 +102,7 @@ def test_predictor_and_folder_resume_are_driven_through_visible_controls(
 
     try:
         driver.screenshot(evidence / "01-initial.png")
-        _select_predictor(driver, evidence)
+        _select_predictor(driver, predictor_path, evidence)
         driver.screenshot(evidence / "03-predictor-loaded.png")
         assert "offset=1.25 Φ0" in driver.observe(object_name="predictorInfo").text
         driver.click("Load one-tone…")

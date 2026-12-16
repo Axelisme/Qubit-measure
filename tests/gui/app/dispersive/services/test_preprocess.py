@@ -45,7 +45,6 @@ def test_service_compute_then_record_writes_state():
         FluxoniumInputs(
             params=(4.0, 1.0, 0.5),
             flux=PredictorFlux(0.25, {"bias": 2.0}, {"bias": "native"}),
-            bare_rf_seed=5.3,
         )
     )
     st.set_onetone(

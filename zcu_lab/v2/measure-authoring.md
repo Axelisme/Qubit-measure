@@ -463,8 +463,7 @@ Fluxdep 接受時透過一般 record writeback 保存原始擬合 half、integer
 Point proposal 分開提出被掃儀器的 signed period 與預設勾選的 offset，其他 periods 不變。
 Offset 以擬合 half 對應 flux 0.5，扣除其他有 period 且 snapshot 有值的儀器貢獻。
 被掃儀器的值由擬合 half 覆蓋一次。Note 列其他儀器值與扣除貢獻，包含值為 0 者，缺席儀器不列。
-獨立 app Export params 只寫 EJ／EC／EL 與選定 period，一律不寫 component offset。
-模型與版本邊界見 [ADR-0082](../../docs/adr/0082-component-flux-frame.md)。
+這不同於[獨立 Fluxdep app 的 predictor 匯出與選填寫回](../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)，後者不改 component offset。
 
 分析 caller 可用 `resources.record_table.flux_from_frame`，逐列依 explicit flux、新 row-frame、caller fallback 換算。
 Row-frame 使用 offset 與各儀器 signed periods，缺 offset 報錯並指出列與欄位，不退回 fallback。

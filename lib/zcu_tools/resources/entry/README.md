@@ -117,7 +117,7 @@ Global、point 與 template 另須使用 caller 提供的目前 `schema_version`
 
 `entry.ledger` 綁 `records/ledger.jsonl`。新事件寫 1.0，帶 producer 提供的 ID、UTC 時間與 `gui`、`notebook` 或 `mcp` origin，不寫 `entry_id`。Acquired 記 run、experiment、point、roles 和時間，不另存 cfg 摘要；accepted 是寫回意圖，不代表所有項目已寫成，見 [apply_writeback](#apply_writeback)。各型別見 [ledger models](ledger_models.py)，可讀 ledger 的用途和正本邊界見 [ADR-0091](../../../../docs/adr/0091-records-ledger.md#ledger-只作紀錄)。
 
-[`RecordsLedger`](ledger.py) 以 [per-user runtime lock](../README.md#檔案鎖)保護增量讀寫；外部改寫後用 `reload()` 重驗。兩個 `read_*_snapshot()` 從頭讀、不取鎖、不讀附檔、不更新索引，遇並行追加的不完整尾行可能須重讀。讀取 methods 的 docstring 區分完整事件與延遲驗證的 `LedgerEventContent`。無效新事件不改 bytes；安全追加只驗已存事件的結構、版本及 ID，不驗未用 payload。選填附檔為 `records/<event-id>.json`，先發布附檔再追加事件；失敗可留下孤兒附檔或不完整尾行，不修復或回滾。`entry.record_analysis` 只追加跨 Run 事件，可帶 caller 的 JSON 附檔，不寫參數。
+[`RecordsLedger`](ledger.py) 以 [per-user runtime lock](../README.md#檔案鎖)保護增量讀寫；外部改寫後用 `reload()` 重驗。兩個 `read_*_snapshot()` 從頭讀、不取鎖、不讀附檔、不更新索引，遇並行追加的不完整尾行可能須重讀。讀取 methods 的 docstring 區分完整事件與延遲驗證的 `LedgerEventContent`。無效新事件不改 bytes；安全追加只驗已存事件的結構、版本及 ID，不驗未用 payload。選填附檔為 `records/<event-id>.json`，先發布附檔再追加事件；失敗可留下孤兒附檔或不完整尾行，不修復或回滾。既有 `analyzed` 事件及選填 JSON 附檔仍可讀取。分析匯出是否寫 ledger 見 [ADR-0072〈分析 app 的輸出與寫回〉](../../../../docs/adr/0072-module-boundaries.md#分析-app-的輸出與寫回)。
 
 ## apply_writeback
 
