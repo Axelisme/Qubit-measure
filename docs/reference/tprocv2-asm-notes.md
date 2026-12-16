@@ -3,7 +3,7 @@
 **讀者：** framework-dev、agent。查閱 QICK tProc v2 指令、暫存器與編譯時的硬體限制。
 
 > 來源：`qick/tprocv2_assembler.py` + `qick/asm_v2.py`
-> tProc v2 指令寬度為 72 bits，每條指令佔一個 program memory word（WAIT 例外，展開為 2 words）。
+> tProc v2 指令寬度為 72 bits。每條硬體指令佔一個 program memory word；[`WAIT` 是會展開的偽指令](#20-wait-c_op-timet)。
 
 ---
 
@@ -52,14 +52,13 @@
     - `op`：ALU 運算，需搭配 `-op(...)`。
     - `dmem`：從 data memory 讀取，需搭配 `[address]`。
     - `wmem`：從 wave memory 讀取到 wave registers（`r_wave`），需搭配 `[address]`。
-    - `label`：將 program memory 地址寫入 `s15`（用於大程式 branch）。
+    - `label`：將 label 的 program memory 地址寫入 `dst`。間接跳轉使用 `s15`。
   - `-op(A op B)`：ALU 運算式（`src=op` 時必填）。
   - `-if(COND)`：條件執行（`wmem` 來源時**不支援**條件）。
   - `-uf`：更新 ALU flags（`src=op` 才有效）。
   - `-wr(reg op/imm)`：同時寫入一個額外暫存器（side-data injection）。
   - `-ww`：同時將 wave registers 寫回 wave memory（`src=wmem` 時）。
-  - `-wp(r_wave/wmem) pN`：同時送出到 wave port N（`src=wmem` 時）。
-  - `@T`：指定輸出時間（`src=wmem` 時才支援）。
+  - `-wp(r_wave/wmem) pN`：同時送出到 wave port N（`src=wmem` 時）。Assembler 不接受 `@T`；在[下文引用的 RTL](#九時序系統重點)中，這個輸出取 `s14`。
   - `[addr]`：dmem/wmem 的記憶體地址（支援 `&literal`、`sN`、`rN`，或 `base+offset` 格式）。
 
 ---
@@ -82,7 +81,7 @@
 - **用處**：將 wave registers（w0~w5）的當前值寫入 wave memory。
 - **屬性**：
   - `[addr]`：目標地址（`&literal` 或 `rN`）。
-  - `@T`：指定時間（此時**不能**搭配 `-wr` 或 `-op`）。
+  - `@T`：assembler 可編碼，但不接受同時加 `-wr` 或 `-op`。在[下文引用的 RTL](#九時序系統重點)中，`WMEM_WR` 的 `-wp` 輸出仍取 `s14`。只寫 wave memory 時不排程 port 輸出。
   - `-op(...)`：ALU 運算（無 `@T` 時可選）。
   - `-uf`：更新 flags。
   - `-wr(reg op/imm)`：side-data injection。
@@ -133,15 +132,15 @@
 
 - **用處**：無條件或有條件跳轉。
 - **屬性**：
-  - 目標：label 名稱（小程式）或 `s15`（大程式，pmem > 2^11）。
+  - 目標：直接地址（可用 label）或 `s15` 間接地址。
   - `-if(COND)`：條件跳轉（見條件列表）。
   - `-wr(reg op/imm)` + `-op(...)`：跳轉同時執行 side-data injection（用於 loop counter 遞增 + 比較 + 跳轉合併在一條指令）。
   - `-uf`：更新 flags。
   - 特殊 label：`PREV`（當前 -1）、`HERE`（當前）、`NEXT`（當前 +1）、`SKIP`（當前 +2）。
 - **地址範圍限制**：
   - 立即數地址（`&N`）：**最大 2047**（11-bit unsigned，硬體 encoding 限制）。
-  - 暫存器間接（`s15`）：無上限，需先用 `REG_WR s15 label X` 載入地址。
-  - 程式超過 2048 words 時，所有 `JUMP`/`CALL`/`WAIT` **都必須**改用 s15 間接跳轉。Python 框架已自動處理（`pmem_size > 2^11` 判斷）。
+  - 暫存器間接（`s15`）：先用 `REG_WR s15 label X` 載入地址，目標仍受板卡 PMEM 容量限制。
+  - 框架產生的跳轉按板卡容量選路：`pmem_size > 2048` 用 `s15`，不看編譯後的程式長度。見 [IR〈Serialization boundary〉](../../lib/zcu_tools/program/v2/ir/README.md#serialization-boundary)。
 
 ---
 
@@ -161,13 +160,13 @@
 
 ### 13. `TIME C_OP [R1 / #N]`
 
-- **用處**：控制時間基準暫存器（`s_out_time`）。
+- **用處**：控制時間系統。Reference 和輸出時間暫存器 `s14` 是不同的儲存位置。
 - **屬性**：
   - `C_OP` 選項：
-    - `rst`：重置時間為 0。
-    - `updt`：更新時間戳（從硬體讀取當前時間）。
-    - `set_ref`：將 `s_out_time` 設為指定值（`R1` 或 `#N`）。
-    - `inc_ref`：將 `s_out_time` 增加指定值（用於 `delay()` 實作）。
+    - `rst`：將硬體絕對時間歸零並開始計時。
+    - `updt`：用 `R1` 或 `#N` 的 32-bit 有號值調整硬體絕對時間，並非讀取時間。見 [QICK RTL 的計時器](https://github.com/openquantumhardware/qick/blob/d0e456793b77b8ffb741545f9c1a0078921e017a/firmware/ip/qick_processor/src/qproc_time_ctrl.sv)。
+    - `set_ref`：將 reference 設為 `R1` 或 `#N`，不寫 `s14`。
+    - `inc_ref`：將 `R1` 或 `#N` 加到 reference，不寫 `s14`。`delay()` 使用這個操作。
   - `R1`：來源暫存器（s/d 類型）。
   - `#N`：立即數（32-bit）。
 
@@ -279,7 +278,7 @@
 | `NOT` / `!` | 位元非 |
 | `PAR` | 同位（parity） |
 
-> `ASR`/`SR`/`SL` 的移位量同時支援立即數（`#N`，上限 15）與 register 形式（assembler `df=01`，無 15 上限）。
+> `ASR`／`SR`／`SL` 可用立即數或暫存器指定移位量，但 ALU 只讀低四位。例如暫存器值 16 的有效移位量是 0，而不是 16。程式如何拆較大的移位，見 [Program v2〈打包的 data-memory lookup〉](../../lib/zcu_tools/program/v2/README.md#打包的-data-memory-lookup)。
 
 ### 精簡 ALU（`-wr()` side-data injection 專用）
 
@@ -321,11 +320,11 @@ tProc v2 有三類暫存器：
 | `s8` / `s_port_l` | DPORT_RD 結果 I（低字）| DPORT_RD 後有效 |
 | `s9` / `s_port_h` | DPORT_RD 結果 Q（高字）| DPORT_RD 後有效 |
 | `s10` / `s_status` | 外設狀態旗標 | 各 bit 含義見下方 |
-| `s11` / `s_usr_time` / `curr_usr_time` | 目前硬體時間（只讀）| 用於 WAIT time 比較 |
+| `s11` / `s_usr_time` / `curr_usr_time` | 目前 user time（唯讀）| 用於 WAIT time 比較 |
 | `s12` / `s_core_w1` | 可外部讀取的寫暫存器 1（shot counter）| 可由 tProc 寫入，外部（Python）可讀取 |
 | `s13` / `s_core_w2` | 可外部讀取的寫暫存器 2 | |
-| `s14` / `s_out_time` / `out_usr_time` | 輸出時間暫存器（基準時間）| 所有 timed instruction 以此為參考 |
-| `s15` / `s_addr` | Program address（大程式跳轉用）| 需先用 `REG_WR s15 label X` 載入地址再 JUMP |
+| `s14` / `s_out_time` / `out_usr_time` | 輸出時間 offset | Port 輸出未指定 `@T` 時使用 |
+| `s15` / `s_addr` | 間接跳轉地址 | 需先用 `REG_WR s15 label X` 載入地址再 JUMP |
 
 #### `s10` (`s_status`) 各 bit
 
@@ -408,7 +407,7 @@ Wave registers 是一個 6-field buffer，對應 wave memory 的一個 entry：
 | `-wr(reg op/imm)` | 同時寫入附加暫存器 | REG_WR, DMEM_WR, JUMP, CALL |
 | `-ww` | 同時寫回 wave memory | REG_WR (wmem src), WPORT_WR |
 | `-wp(src) pN` | 同時送到 wave port | REG_WR (wmem src), WMEM_WR |
-| `@T` | 指定輸出時間（立即數）| WMEM_WR, WPORT_WR, DPORT_WR, TRIG |
+| `@T` | 指定 port 輸出時間（立即數）| WPORT_WR, DPORT_WR, TRIG |
 | `[addr]` | 記憶體地址（`&N`, `sN`, `rN`, `base + &offset`）| REG_WR, DMEM_WR, WMEM_WR |
 
 ---
@@ -476,13 +475,12 @@ JUMP   label -if(NZ) -wr(reg op) -op(reg + #1)  # 跳回並遞增
 
 | 暫存器 | 別名 | 含義 |
 |--------|------|------|
-| `s11` | `s_usr_time` | 當前硬體時間（只讀，持續增加） |
-| `s14` | `s_out_time` | 輸出基準時間（timed instruction 的絕對時間參考） |
+| `s11` | `s_usr_time` | 目前絕對時間減去 reference（唯讀） |
+| `s14` | `s_out_time` | 未指定 `@T` 時使用的 port 輸出 offset |
 
-- `TIME inc_ref #N`：`s14 += N`（`delay()` 的底層實作）。
-- `TIME set_ref R1`：`s14 = R1`。
-- timed instruction（`WPORT_WR @T`、`DPORT_WR @T`）的實際發送時間 = `s14 + T`。
-- `WAIT time @T`：阻塞直到 `s11 >= (s14 + T - WAIT_TIME_OFFSET)`，其中 `WAIT_TIME_OFFSET = 10`。
+- `TIME inc_ref`／`set_ref` 更新 reference，不更新 `s14`。[QICK RTL](https://github.com/openquantumhardware/qick/blob/d0e456793b77b8ffb741545f9c1a0078921e017a/firmware/ip/qick_processor/src/qproc_ctrl.sv)將這兩個操作的 32-bit 輸入零擴充成 48-bit。這些時序行為由原始碼核對，未在板上實測。
+- `WPORT_WR`、`DPORT_WR`、`TRIG` 的排程時間是 reference 加上 offset。有 `@T` 就用 `T`，沒有才讀 `s14`。見 [RTL 的 offset 選擇](https://github.com/openquantumhardware/qick/blob/d0e456793b77b8ffb741545f9c1a0078921e017a/firmware/ip/qick_processor/src/qcore_cpu.sv)和[輸出排程](https://github.com/openquantumhardware/qick/blob/d0e456793b77b8ffb741545f9c1a0078921e017a/firmware/ip/qick_processor/src/qproc_dispatcher.sv)。
+- QICK assembler 將 `WAIT time @T` 展開成 `TEST` 和負號條件跳轉。`TEST` 計算 `s11 - (T - WAIT_TIME_OFFSET)`，`WAIT_TIME_OFFSET = 10`；不讀 `s14`，也不推進 reference。
 - `WAIT` 只接受純量時間，**不支援 sweep**（Python 框架會自動取 max 並警告）。
 
 ---
@@ -572,9 +570,8 @@ tProc v2 程式與 v1 不同，採用**兩階段編譯**：
    - `r_wave` 與 `w0`~`w5` 在硬體上是連動的。修改 `r_wave` 會同時覆寫所有的 `w0`~`w5`；反之修改任何 `wN` 也會改變從 `r_wave` 讀取到的內容。
 
 2. **隱性讀取相依**
-   - **基準時間 (`s14`)**: 所有的定時指令（`WPORT_WR`, `WMEM_WR`, `DPORT_WR`, `TRIG`）不論是否顯式標註 `@T`，底層皆以 `s14` 為參考基準。若在此類指令前後挪動修改 `s14` 的指令（如 `TIME inc_ref`），將導致波形時間偏移。
-   - **當前時間 (`s11`)**: `WAIT` 與 `TIME updt` 指令會隱性讀取硬體當前時間。
-   - **WAIT 組合**: `WAIT` 指令會同時比較 `s11` 與 `s14`。
+   - 最佳化器不可把 reference 更新當作 `s14` 寫入，否則可能刪掉後續 port 輸出仍需要的 offset。見 [IR〈Output offsets and scheduling windows〉](../../lib/zcu_tools/program/v2/ir/README.md#output-offsets-and-scheduling-windows)。
+   - [靜態時序分析](../../lib/zcu_tools/program/v2/ir/compiled_timing.py)只支援 `TIME inc_ref`，不模擬其他 `TIME` 操作。
 
 3. **具備副作用的寫入 (Volatile Writes)**
    - 寫入 `s0`-`s14` 通常具有即時的硬體副作用。

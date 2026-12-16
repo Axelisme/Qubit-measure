@@ -23,7 +23,9 @@ scripts\app\run_measure_gui.bat --script zcu_lab\kickstart\FTF\startup.py
 
 板端使用 PYNQ Python 3.8，不使用工作站的 GUI 環境。在板端 repo 根目錄執行 `python scripts/start_server.py`；先加 `--help` 可查 SoC 版本、port 與網卡選項。腳本按自身位置加入 repo 根，讓 server 啟動時可匯入 [bitfiles](../bitfiles/README.md)。部署時也要讓 `lib/` 中的 [`zcu_tools.qick_remote`](../lib/zcu_tools/qick_remote/README.md) 與板端 QICK 可匯入。
 
-若改用 Notebook，工作目錄設為 `scripts/`。它有一格安裝 `typing_extensions`，並依相對路徑加入 repo 根和 `lib/`。板端部署與實機啟動**待核實**。
+若改用 Notebook，工作目錄設為 `scripts/`。它有一格安裝 `typing_extensions`，並依相對路徑加入 repo 根和 `lib/`。
+
+板端部署與實機啟動**待核實**。資產相容性見 [板端 bitfiles](../bitfiles/README.md)。
 
 ## 量測 GUI 啟動腳本
 

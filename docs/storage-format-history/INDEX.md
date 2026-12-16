@@ -27,6 +27,7 @@
 | 2026-12-03 | `d2f225499` | [模擬器 debug capture physical v3](2026-12-03-simulator-debug-physical-v3.md) | `capture-*.json.gz` 中的 `"version":2` 或 `"version":3`、`inputs`、選用的 `coherence_groups` | v3 reader 拒讀 v2；用 v2 checkout 檢視舊檔，不覆寫原檔 |
 | 2026-12-02 | `6a38c016c` | [Arb formula recipe 渲染密度](arb-formula-render-density.md) | NPZ `recipe_json` 的 `render_samples_per_us` | 舊 recipe 照常讀取，不補欄位；舊版 recipe reader 拒讀帶新欄位的資產 |
 | 2026-12-02 | `f10efea4f` | [FAST-DRAG 設計檔 v1](fast-drag-design-v1.md) | JSON `format: zcu.fast_drag_design`、`version: 1` | 新格式，沒有舊檔要遷移；未知版本拒讀 |
+| 2026-11-03 | `90b7c640a` | [Readout power QND second-order IQ sums](2026-11-01-readout-power-qnd.md#second-order-iq-sums-2026-11-03) | 同一 `power_qnd` tag；`sums` 由 `(Ngain, 8, 3, 3, 3, 3)` 改為 `(Ngain, 8, 6, 6)` | 新 reader 拒絕舊六軸檔；用相符的舊版讀取，不改原檔 |
 | 2026-11-01 | `91232f13a` | [Readout power QND](2026-11-01-readout-power-qnd.md) | Tag `twotone/ro_optimize/power_qnd`；舊 tag `twotone/ge/ro_optimize/gain` | 新 tag 與 grouped paired-IQ sums 取代 SNR-only power；舊 tag 明確拒讀，無法由 SNR 重建 QND moments |
 | 2026-11-01 | `b76c50766` | [Readout optimization SNR dtype](2026-11-01-readout-optimization-snr-dtype.md) | Tag `twotone/ge/ro_optimize/freq`、`twotone/ge/ro_optimize/gain` 的 `signals` dtype float64（舊為 complex128） | 舊檔的零虛部 complex SNR 照常讀回，不重寫檔案 |
 | 2026-11-01 | `ee2cf26ae` | [MIST drive-frequency native 軸順序](2026-11-01-mist-drive-frequency-axes.md) | Tag `mist/power_dep/drive_freq`；`data` 維度依序為 `Pulse frequency`、`Pulse gain` | 舊方陣檔的 gain 軸在前，Load 明確拒絕；目前無轉換工具，原檔不改不刪 |

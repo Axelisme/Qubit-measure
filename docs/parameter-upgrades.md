@@ -65,7 +65,7 @@ Apply 先檢查備份位置，再取得 [per-user runtime lock](../lib/zcu_tools
 
 ### 備份位置
 
-檔名、component、predictor、record 與 processed spectrum 升級共用備份規則。工具從來源向上找最近的 `result` 或 `Database` 目錄，其父目錄是資料專案根。備份位於 `<專案根>-backup/`，不是工具 checkout 旁，也不寫進資料項目。它鏡像來源相對於專案根的路徑，並加 UUID 防止覆寫。例如 `/data/project/result/device/parameters.yaml` 備份為 `/data/project-backup/result/device/parameters.yaml.<UUID>.bak`。此根目錄也供 storage migration 使用。
+檔名、component、predictor、record 與 processed spectrum 升級共用備份規則。工具從來源向上找最近的 `result` 或 `Database` 目錄，其父目錄是資料專案根。備份位於 `<專案根>-backup/`，不是工具 checkout 旁，也不寫進資料項目。它鏡像來源相對於專案根的路徑，並加 UUID 防止覆寫。例如 `/data/project/result/device/parameters.yaml` 備份為 `/data/project-backup/result/device/parameters.yaml.<UUID>.bak`。[Storage migration 的預設備份根](storage-migration.md#正式執行與備份)在 checkout 旁，與逐檔升級的預設不同。要共用，可把升級的 `--backup-root` 指向遷移實際使用的 `<checkout-name>-backup/`；遷移的 `--backup-parent` 指定的是該目錄的上層。
 
 `--backup-root /absolute/archive-backup` 可覆寫備份根目錄。有專案根時仍鏡像相對路徑。來源不在 `result`／`Database` 下時，apply 必須提供此選項，備份直接放在 `<backup-root>/<原檔名>.<UUID>.bak`。例如升級 checkout 中的 entry template 時，指定 checkout 外的備份目錄。公開 runner 接受對應的 `backup_root=Path(...)`。
 
