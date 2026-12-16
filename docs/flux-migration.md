@@ -163,7 +163,7 @@ Coil 的舊 half／int 已捨棄，正式量測前以 fluxdep 重新校準。
 Offset 扣除其他有 period 且有 Run snapshot 值的儀器貢獻，note 也列出值為 0 者。
 被掃儀器以擬合 half 覆蓋 snapshot 舊值一次。缺席儀器不貢獻、不列 note。
 獨立 Fluxdep app 預設只寫 predictor。Export 同時指定 Entry 與 Qubit 才更新 global 已宣告的 EJ／EC／EL 與推導涵蓋的 periods。它保留 component offset，因為譜可能跨越 flux jump。方向規則見 [ADR-0082](adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。
-兩者不是同一個校準入口，receipt 仍為 written／skipped。
+Fluxdep Export 顯示 predictor 的 offset、各儀器的 signed period、使用的譜數與警告。寫回時另列出元件及各 period 的新舊值。
 
 還原前停止 writers，另存目前文件與診斷。
 將報告所列 `<原檔名>.<唯一識別碼>.bak` 複製回 YAML 原路徑，核對 bytes，再 reopen 或 reload。
