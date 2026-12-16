@@ -1,5 +1,8 @@
 """The fluxdep entry consumes lab definitions before opening a target."""
 
+import os
+import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -49,12 +52,10 @@ def test_lab_registration_precedes_target_open_and_supplies_analysis_policies(
         assert target is not None
         assert target.component == "Q2"
         assert target.result_root == root / "result"
-        assert ctrl.flux_context() == synthetic_flux_context(SyntheticFluxonium())
         ctrl.state.put_spectrum(
             replace(
                 aligned_export_state(target).get_spectrum("aligned"),
-                filter_mask=None,
-                brush_mask=None,
+                region_mask=None,
             )
         )
         ctrl.state.set_fit_result((5.0, 1.2, 0.4))
@@ -90,6 +91,39 @@ def test_component_without_entry_is_rejected(tmp_path: Path) -> None:
 def test_target_open_failure_propagates_from_construction(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="not-created"):
         FluxDepGuiBehavior(synthetic_lab(), AnalysisSelection(tmp_path, "not-created"))
+
+
+@pytest.mark.requires_subprocess
+@pytest.mark.parametrize("mode", ["idle", "settled", "force"])
+def test_fluxdep_process_preserves_qt_exit_code_and_flushes_close_log(
+    tmp_path: Path, mode: str
+) -> None:
+    log = tmp_path / "close.log"
+    try:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "tests.gui.app.fluxdep._shutdown_process",
+                mode,
+                str(log),
+            ],
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,  # Watchdog: the force worker never releases on its own.
+        )
+    except subprocess.TimeoutExpired as exc:
+        pytest.fail(
+            f"Fluxdep did not exit; stdout={exc.stdout!r}; stderr={exc.stderr!r}"
+        )
+
+    assert result.returncode == 23, result.stderr
+    assert ("runtime returned" in result.stdout) == (mode != "force")
+    lines = log.read_text().splitlines()
+    assert lines[-2] == "Fluxdep behavior closed"
+    assert lines[-1].startswith("GUI teardown complete;")
 
 
 def construct_with_legacy_keyword(

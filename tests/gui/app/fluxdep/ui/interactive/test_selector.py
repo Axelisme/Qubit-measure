@@ -2,15 +2,21 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pytest
 from matplotlib.backend_bases import MouseButton, MouseEvent
 from qtpy import QtCore, QtWidgets
+from qtpy.QtCore import Qt
 from zcu_tools.analysis.fluxdep.cross_selection import CrossSelectionView
 from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
+from zcu_tools.gui.app.fluxdep.state import SELECTION_VERSION_KEY
 from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 from zcu_tools.gui.expected_error import FailedPreconditionError
+
+from tests.gui._qt_waits import qt_until
+from tests.gui._user_input import ComponentDriver
 
 
 @dataclass
@@ -20,10 +26,9 @@ class PreviewJob:
     on_error: Callable[[Exception], None]
 
 
-def wait_for_debounce():
-    loop = QtCore.QEventLoop()
-    QtCore.QTimer.singleShot(100, loop.quit)
-    loop.exec()
+def _preview_job(jobs: list[PreviewJob], number: int = 1) -> PreviewJob:
+    qt_until(lambda: len(jobs) >= number, label="Selector preview submitted")
+    return jobs[number - 1]
 
 
 def control[Control: QtWidgets.QWidget](
@@ -44,7 +49,6 @@ def selector(qapp, cross_controller):
 
     widget = SelectorWidget(
         context,
-        on_apply=cross_controller.interactive.apply_cross_selection,
         submit_preview=submit,
     )
     yield widget, context, jobs
@@ -54,100 +58,329 @@ def selector(qapp, cross_controller):
     qapp.processEvents()
 
 
-def test_controls_share_state_tool_undo_and_nonterminal_apply(
-    selector, cross_controller
-):
-    widget, context, _ = selector
-    width = control(widget, QtWidgets.QSlider, "Brush width")
-    distance = control(widget, QtWidgets.QSlider, "Min distance")
-    mode = control(widget, QtWidgets.QComboBox, "Operation")
-    width.setValue(20)
-    distance.setValue(60)
-    mode.setCurrentText("Erase")
-    assert (
-        context.session.snapshot().width,
-        context.session.snapshot().min_distance,
-    ) == (0.02, 0.06)
-    control(widget, QtWidgets.QPushButton, "Perform on all").click()
-    assert not widget.get_result().selected.any()
-    control(widget, QtWidgets.QPushButton, "Apply").click()
-    assert not cross_controller.state.selection_mask().any()
-    assert cross_controller.interactive.current_cross_selection() is context
-    control(widget, QtWidgets.QPushButton, "Undo").click()
-    assert widget.get_result().selected.all()
-    mode.setCurrentText("Select")
-    control(widget, QtWidgets.QPushButton, "Clear").click()
-    assert not context.session.snapshot().selected.any()
-
-
 def test_pointer_only_preview_release_once_and_outside_axes(selector):
     widget, context, _ = selector
     context.plugin.set_tool.execute(context.session, BrushTool(0.02, "erase"))
     widget.canvas.draw()
     axes = widget.figure.axes[0]
-    start = axes.transData.transform((0.5, 4.5))
+    start = axes.transData.transform((0.4, 4.3))
     notifications = []
     context.session.subscribe(lambda: notifications.append(context.session.snapshot()))
     press = MouseEvent(
         "button_press_event", widget.canvas, *start, button=MouseButton.LEFT
     )
     widget.canvas.callbacks.process("button_press_event", press)
-    assert context.session.snapshot().selected.all()
+    assert widget.get_result().point_mask.all()
     outside = MouseEvent(
         "button_release_event", widget.canvas, -10, -10, button=MouseButton.LEFT
     )
     widget.canvas.callbacks.process("button_release_event", outside)
     assert len(notifications) == 1
     np.testing.assert_array_equal(
-        widget.get_result().selected, [True, False, True, False]
+        widget.get_result().point_mask, [True, False, True, False]
     )
 
 
-def test_failed_zero_width_moving_gesture_is_atomic_and_restores_controls(selector):
-    widget, context, _ = selector
-    context.plugin.set_tool.execute(context.session, BrushTool(0.0, "erase"))
-    widget.canvas.draw()
-    axes = widget.figure.axes[0]
-    for event_name, point in (
-        ("button_press_event", (0.1, 4.1)),
-        ("motion_notify_event", (0.9, 4.9)),
-        ("button_release_event", (0.9, 4.9)),
-    ):
-        position = axes.transData.transform(point)
-        event = MouseEvent(
-            event_name, widget.canvas, *position, button=MouseButton.LEFT
+@pytest.fixture
+def shown_selector(qapp, cross_controller):
+    context = cross_controller.interactive.begin_cross_selection()
+    widget = SelectorWidget(context)
+    widget.resize(1000, 700)
+    widget.show()
+    yield ComponentDriver(widget)
+    widget.teardown()
+    widget.close()
+    widget.deleteLater()
+    qapp.processEvents()
+
+
+def test_distance_and_width_controls_can_exceed_the_old_limit(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    status = "fluxdep.picker.status"
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
+    driver.press_key(QtCore.Qt.Key.Key_End, object_name="fluxdep.picker.min_distance")
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected "))
+    assert driver.observe(object_name=status).text.startswith(
+        ("Selected 1/4", "Selected 2/4")
+    )
+    driver.screenshot(tmp_path / "01-j6-large-distance.png")
+
+    driver.press_key(QtCore.Qt.Key.Key_Home, object_name="fluxdep.picker.min_distance")
+    driver.press_key(QtCore.Qt.Key.Key_End, object_name="fluxdep.picker.brush_width")
+    driver.click_at(*driver.plot_point(0.5, 4.5, object_name="fluxdep.picker.spectrum"))
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 0/4"))
+    driver.screenshot(tmp_path / "02-j6-wide-brush.png")
+
+
+def test_distance_drag_previews_until_release_and_undo_restores_start(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    slider = "fluxdep.picker.min_distance"
+    status = "fluxdep.picker.status"
+    undo = "Undo (Ctrl+Z)"
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
+    driver.screenshot(tmp_path / "01-distance-before-drag.png")
+
+    bounds = driver.observe(object_name=slider).bounds
+    assert bounds is not None
+    x, y, width, height = bounds
+    start = (x + 7, y + height // 2)
+    end = (x + width - 8, start[1])
+    with driver.hold_at(*start) as move:
+        move((x + width // 2, start[1]))
+        move(end)
+        assert not driver.observe(undo).enabled
+        qt_until(
+            lambda: driver.observe(object_name=status).text.startswith("Selected 1/4")
         )
-        widget.canvas.callbacks.process(event_name, event)
-    assert context.session.snapshot().selected.all()
-    assert not context.session.can_undo()
-    assert control(widget, QtWidgets.QSlider, "Brush width").value() == 0
-    assert control(widget, QtWidgets.QLabel, "Status").text()
+        driver.screenshot(tmp_path / "02-distance-held-preview.png")
+
+    assert driver.observe(undo).enabled
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 1/4"))
+    driver.screenshot(tmp_path / "03-distance-released.png")
+    driver.click(undo)
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
+    driver.screenshot(tmp_path / "04-distance-undone.png")
+
+    with driver.hold_at(*start) as move:
+        move(end)
+        move(start)
+    assert not driver.observe(undo).enabled
+
+
+def test_toolbar_erase_restore_and_undo_are_independent_of_brush_mode(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    status = "fluxdep.picker.status"
+
+    def selected(count: int) -> None:
+        qt_until(
+            lambda: driver.observe(object_name=status).text.startswith(
+                f"Selected {count}/4"
+            ),
+            label=f"Filter shows {count}/4 selected points",
+        )
+
+    selected(4)
+    assert driver.observe(object_name="fluxdep.picker.tools").visible
+    assert driver.observe("Erase (E)").checked is True
+    driver.screenshot(tmp_path / "01-default-erase.png")
+
+    driver.click("Select (S)")
+    driver.click("Erase all")
+    selected(0)
+    driver.screenshot(tmp_path / "02-erased-all-in-select-mode.png")
+
+    driver.click("Undo (Ctrl+Z)")
+    selected(4)
+    driver.screenshot(tmp_path / "03-restored-by-undo.png")
+
+    driver.click("Erase all")
+    selected(0)
+    driver.click("Erase (E)")
+    driver.click("Restore all")
+    selected(4)
+    driver.screenshot(tmp_path / "04-restored-all-in-erase-mode.png")
+    driver.press_key(
+        QtCore.Qt.Key.Key_Z,
+        modifiers=QtCore.Qt.KeyboardModifier.ControlModifier,
+        object_name="fluxdep.picker.spectrum",
+    )
+    selected(0)
+    driver.screenshot(tmp_path / "05-keyboard-undo.png")
+
+
+_SPECTRUM = "fluxdep.picker.spectrum"
+_PICKER = "fluxdep.picker."
+
+
+def test_brush_shortcuts_apply_in_flux_and_ghz(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    status = _PICKER + "status"
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
+    point = driver.plot_point(0.4, 4.3, object_name=_SPECTRUM)
+    driver.press_key(Qt.Key.Key_E, object_name=_SPECTRUM)
+    assert driver.observe("Erase (E)").checked
+    with driver.hold_at(*point):
+        assert driver.observe(object_name=status).text.startswith("Selected 4/4")
+        driver.screenshot(tmp_path / "01-stroke-preview.png")
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 2/4"))
+    driver.screenshot(tmp_path / "02-stroke-erased.png")
+
+    driver.press_key(Qt.Key.Key_S, object_name=_SPECTRUM)
+    assert driver.observe("Select (S)").checked
+    driver.click_at(*driver.plot_point(0.4, 4.3, object_name=_SPECTRUM))
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
+    driver.screenshot(tmp_path / "03-stroke-restored.png")
+
+
+def test_tool_width_drag_previews_and_shortcuts_commit_without_editing_selection(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    slider = _PICKER + "brush_width"
+    status = _PICKER + "status"
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
+
+    def width() -> float:
+        return float(driver.observe(object_name=_PICKER + "brush_radius").text)
+
+    driver.press_key(Qt.Key.Key_Home, object_name=slider)
+    assert width() == 0
+    bounds = driver.observe(object_name=slider).bounds
+    assert bounds is not None
+    x, y, span, height = bounds
+    mid_y = y + height // 2
+    with driver.hold_at(x + 7, mid_y) as drag:
+        drag((x + span // 2, mid_y))
+        assert width() > 0
+        assert "width (radius) 0\n" in driver.plots().axes[0].title
+        preview = width()
+        driver.screenshot(tmp_path / "01-width-held.png")
+    assert width() == preview
+    assert "width (radius) 0\n" not in driver.plots().axes[0].title
+    driver.screenshot(tmp_path / "02-width-committed.png")
+
+    driver.press_key(Qt.Key.Key_BracketLeft, object_name=_SPECTRUM)
+    assert width() < preview
+    driver.press_key(Qt.Key.Key_BracketRight, object_name=_SPECTRUM)
+    assert width() == preview
+    view = driver.plots().axes[0].xlim
+    driver.wheel_at(
+        driver.plot_point(0.5, 4.5, object_name=_SPECTRUM),
+        steps=2,
+        modifiers=Qt.KeyboardModifier.ControlModifier,
+    )
+    assert width() > preview
+    assert driver.plots().axes[0].xlim == view
+    assert driver.observe(object_name=status).text.startswith("Selected 4/4")
+    assert not driver.observe("Undo (Ctrl+Z)").enabled
+    driver.screenshot(tmp_path / "03-width-shortcuts.png")
+
+
+def test_toolbar_navigation_buttons_and_keys_do_not_edit_selection(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    status = _PICKER + "status"
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
+
+    def limits() -> tuple[tuple[float, float], tuple[float, float]]:
+        axes = driver.plots().axes[0]
+        return axes.xlim, axes.ylim
+
+    def drag_cloud(
+        *,
+        margin: float = 0.32,
+        button: Qt.MouseButton = Qt.MouseButton.LeftButton,
+        modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
+    ) -> None:
+        start = driver.plot_point(margin, 4 + margin, object_name=_SPECTRUM)
+        end = driver.plot_point(1 - margin, 5 - margin, object_name=_SPECTRUM)
+        driver.drag_at(start, end, button=button, modifiers=modifiers)
+
+    whole = limits()
+    driver.click("Zoom (Z)")
+    assert driver.observe("Zoom (Z)").checked
+    drag_cloud()
+    zoom = limits()
+    assert zoom[0] == pytest.approx((0.32, 0.68), abs=0.02)
+    assert zoom[1] == pytest.approx((4.32, 4.68), abs=0.02)
+    driver.screenshot(tmp_path / "01-zoom.png")
+
+    driver.click("Pan (P)")
+    assert driver.observe("Pan (P)").checked
+    drag_cloud(margin=0.4)
+    panned = limits()
+    assert panned[0][0] < zoom[0][0]
+    assert panned[0][1] - panned[0][0] == pytest.approx(zoom[0][1] - zoom[0][0])
+    driver.screenshot(tmp_path / "02-pan.png")
+
+    driver.click("Reset view (Home)")
+    assert limits() == whole
+    driver.press_key(Qt.Key.Key_Z, object_name=_SPECTRUM)
+    assert driver.observe("Zoom (Z)").checked
+    driver.press_key(Qt.Key.Key_P, object_name=_SPECTRUM)
+    assert driver.observe("Pan (P)").checked
+
+    drag_cloud(
+        button=Qt.MouseButton.MiddleButton,
+        modifiers=Qt.KeyboardModifier.ControlModifier,
+    )
+    assert limits()[0] == pytest.approx(zoom[0], abs=0.01)
+    drag_cloud(margin=0.4, button=Qt.MouseButton.MiddleButton)
+    assert limits()[0] == pytest.approx(panned[0], abs=0.01)
+    driver.press_key(Qt.Key.Key_Home, object_name=_SPECTRUM)
+    assert limits() == whole
+    driver.wheel_at(driver.plot_point(0.5, 4.5, object_name=_SPECTRUM), steps=1)
+    assert limits() != whole
+    driver.press_key(Qt.Key.Key_Home, object_name=_SPECTRUM)
+    assert limits() == whole
+
+    driver.click("Keys (F1)")
+    hints = driver.observe(object_name=_PICKER + "key_hints")
+    assert hints.visible and "Undo a selection or parameter edit" in hints.text
+    driver.screenshot(tmp_path / "03-keys.png")
+    driver.press_key(Qt.Key.Key_F1, object_name=_SPECTRUM)
+    assert not driver.observe(object_name=_PICKER + "key_hints").visible
+    assert not driver.observe("Undo (Ctrl+Z)").enabled
+    assert driver.observe(object_name=status).text.startswith("Selected 4/4")
+    driver.screenshot(tmp_path / "04-reset.png")
+
+
+def test_dragged_toolbar_stays_usable_and_retires_with_the_editor(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    tools = _PICKER + "tools"
+    status = _PICKER + "status"
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
+    top = driver.observe(object_name=tools).bounds
+    canvas = driver.observe(object_name=_SPECTRUM).bounds
+    assert top is not None and canvas is not None
+    x, y, _, height = top
+    _, canvas_top, _, canvas_height = canvas
+    driver.screenshot(tmp_path / "01-toolbar-top.png")
+    with driver.hold_at(x + 7, y + height // 2) as move:
+        move((x + 33, y + height // 2))
+        move((x + 33, canvas_top + canvas_height - 2))
+    bottom = driver.observe(object_name=tools).bounds
+    assert bottom is not None
+    assert bottom[1] > canvas_top + canvas_height // 2
+    driver.click("Select (S)")
+    assert driver.observe("Select (S)").checked
+    driver.screenshot(tmp_path / "02-toolbar-after-drag.png")
 
 
 def test_tool_only_commit_updates_controls_without_resubmitting_downsample(selector):
     widget, context, jobs = selector
-    wait_for_debounce()
-    count = len(jobs)
+    first = _preview_job(jobs)
+    first.on_done(first.compute())
     context.plugin.set_tool.execute(context.session, BrushTool(0.03, "erase"))
-    wait_for_debounce()
-    assert len(jobs) == count
+    view = widget.preview_view()
+    assert view is not None and view.state.width == 0.03
     assert control(widget, QtWidgets.QSlider, "Brush width").value() == 30
-    assert control(widget, QtWidgets.QComboBox, "Operation").currentText() == "Erase"
 
 
 def test_preview_presents_current_stroke_and_undo_inverse_geometry(selector):
     widget, context, jobs = selector
-    vertices = (BrushPoint(0.5, 4.5),)
+    vertices = (BrushPoint(0.4, 4.3),)
     context.plugin.stroke.execute(context.session, BrushStroke(vertices, 0.02, "erase"))
-    wait_for_debounce()
-    jobs[-1].on_done(jobs[-1].compute())
+    forward = _preview_job(jobs)
+    forward.on_done(forward.compute())
     view = widget.preview_view()
     assert view is not None
     assert view.stroke_vertices == vertices and view.stroke_width == 0.02
     np.testing.assert_array_equal(view.removed_points, [[0.5, 4.5], [0.5, 4.5]])
-    control(widget, QtWidgets.QPushButton, "Undo").click()
-    wait_for_debounce()
-    jobs[-1].on_done(jobs[-1].compute())
+    context.session.undo()
+    backward = _preview_job(jobs, 2)
+    backward.on_done(backward.compute())
     inverse = widget.preview_view()
     assert inverse is not None
     assert inverse.stroke_vertices == vertices and inverse.stroke_width == 0.02
@@ -157,16 +390,16 @@ def test_preview_presents_current_stroke_and_undo_inverse_geometry(selector):
 def test_undo_after_opposite_strokes_uses_reverted_gesture(selector):
     widget, context, jobs = selector
     context.plugin.stroke.execute(
-        context.session, BrushStroke((BrushPoint(0.5, 4.5),), 0.02, "erase")
+        context.session, BrushStroke((BrushPoint(0.4, 4.3),), 0.02, "erase")
     )
-    reverted = (BrushPoint(0.51, 4.5),)
+    reverted = (BrushPoint(0.41, 4.3),)
     context.plugin.stroke.execute(
         context.session, BrushStroke(reverted, 0.04, "select")
     )
-    assert context.session.snapshot().selected.all()
-    control(widget, QtWidgets.QPushButton, "Undo").click()
-    wait_for_debounce()
-    jobs[-1].on_done(jobs[-1].compute())
+    assert widget.get_result().point_mask.all()
+    context.session.undo()
+    backward = _preview_job(jobs)
+    backward.on_done(backward.compute())
     inverse = widget.preview_view()
     assert inverse is not None
     assert inverse.stroke_vertices == reverted
@@ -177,49 +410,54 @@ def test_undo_after_opposite_strokes_uses_reverted_gesture(selector):
 
 def test_latest_success_discards_old_error_and_old_success(selector):
     widget, context, jobs = selector
-    wait_for_debounce()
-    old = jobs[-1]
-    context.plugin.clear.execute(context.session, None)
-    wait_for_debounce()
-    latest = jobs[-1]
+    old = _preview_job(jobs)
+    context.plugin.erase_all.execute(context.session, None)
+    latest = _preview_job(jobs, 2)
     latest.on_done(latest.compute())
     assert widget.preview_view() is not None
     old.on_error(RuntimeError("obsolete error"))
     old.on_done(old.compute())
     view = widget.preview_view()
-    assert view is not None and not view.result.selected.any()
+    assert view is not None and not view.result.point_mask.any()
     status = control(widget, QtWidgets.QLabel, "Status")
     assert "obsolete error" not in status.text()
 
 
-def test_latest_error_is_visible_and_cannot_block_synchronous_apply(
+def test_latest_error_is_visible_and_cannot_block_committed_publication(
     selector, cross_controller
 ):
     widget, context, jobs = selector
-    wait_for_debounce()
-    context.plugin.clear.execute(context.session, None)
-    wait_for_debounce()
-    jobs[-1].on_error(RuntimeError("latest failure"))
+    context.plugin.erase_all.execute(context.session, None)
+    _preview_job(jobs).on_error(RuntimeError("latest failure"))
     assert widget.preview_view() is None
     assert "latest failure" in control(widget, QtWidgets.QLabel, "Status").text()
-    control(widget, QtWidgets.QPushButton, "Apply").click()
-    assert not cross_controller.state.selection_mask().any()
+    assert cross_controller.selected_pointcloud()[0].size == 0
     assert context.session.can_undo()
 
 
-def test_teardown_rejects_stale_apply_and_late_preview_without_cancelling_owner(
+def test_teardown_rejects_stale_controls_and_late_preview_without_cancelling_owner(
     selector, cross_controller
 ):
     widget, context, jobs = selector
-    wait_for_debounce()
-    job = jobs[-1]
-    apply_button = control(widget, QtWidgets.QPushButton, "Apply")
-    widget.teardown()
+    job = _preview_job(jobs)
+    erase_all = widget.findChild(QtWidgets.QPushButton, "fluxdep.picker.erase_all")
+    assert erase_all is not None
+    widget.resize(1000, 700)
+    widget.show()
+    driver = ComponentDriver(widget)
+    bounds = driver.observe(object_name="fluxdep.picker.min_distance").bounds
+    assert bounds is not None
+    x, y, width, height = bounds
+    version = cross_controller.state.version.get(SELECTION_VERSION_KEY)
+    with driver.hold_at(x + 7, y + height // 2) as move:
+        move((x + width // 2, y + height // 2))
+        widget.teardown()
+    assert cross_controller.state.version.get(SELECTION_VERSION_KEY) == version
     job.on_done(job.compute())
     job.on_error(RuntimeError("late failure"))
     assert widget.preview_view() is None
-    apply_button.click()
-    assert cross_controller.state.selection_mask() is None
+    erase_all.click()
+    assert cross_controller.selected_pointcloud()[0].size == 4
     assert cross_controller.interactive.current_cross_selection() is context
     with pytest.raises(FailedPreconditionError):
         widget.get_result()

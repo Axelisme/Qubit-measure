@@ -2,9 +2,9 @@
 
 Wires State + Controller + MainWindow behind the shared GUI process runtime.
 Unlike measure-gui there is no registry/role-catalog (no experiment adapters)
-and no session-restore caretaker. The tool starts by loading raw spectra or a
-spectrums v2 checkpoint. Export writes an eligible predictor v2, declared global
-fields and the entry analysis ledger.
+and no automatic session restore. Load reads raw spectra; Open and Save use
+spectrums v3. Export writes an eligible predictor v2, declared global fields
+and the entry analysis ledger.
 """
 
 from __future__ import annotations
@@ -49,6 +49,7 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
         """
         lab.register_components(component_registry)
         self._export_planner = lab.fluxdep_export_planner
+        self._experiment_types = lab.fluxdep_experiment_types
         self._flux_context_provider = lab.component_flux_context_provider
         self._project = AnalysisTarget.open(selection) if selection.entry else None
         self._project_root = str(selection.project_root)
@@ -99,10 +100,17 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
         if self._export_planner is not None:
             ctrl.configure_export(self._export_planner)
         window = MainWindow(
-            ctrl, interactive_runner=runner, search_runner=search_runner
+            ctrl,
+            experiment_types=self._experiment_types,
+            interactive_runner=runner,
+            search_runner=search_runner,
         )
         search_transport.setParent(window)
-        return GuiAssembly(controller=ctrl, window=window)
+        return GuiAssembly(
+            controller=ctrl,
+            window=window,
+            exit_without_finalizers=window.force_exit_pending,
+        )
 
 
 __all__ = ["FluxDepGuiBehavior"]

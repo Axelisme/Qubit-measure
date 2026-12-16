@@ -68,14 +68,24 @@ class _DeferredEnv:
         self.pending.append((compute, on_done, on_error))
 
 
-def _frontend(qapp, *, env: _DeferredEnv | None = None):
+def _frontend(
+    qapp,
+    *,
+    env: _DeferredEnv | None = None,
+    positions: tuple[float | None, float | None] = (None, None),
+):
     devs = np.linspace(-5.0, 5.0, 60)
     freqs = np.linspace(4.0, 5.0, 30)
     signals = np.exp(-(devs[:, None] ** 2)) * np.ones((1, 30))
     inputs = FluxPickInputs(np.asarray(signals, dtype=np.complex128), devs, freqs)
     plots = Plots(NonPresentingHost())
     plugin = make_flux_pick_plugin(
-        inputs, force_magnitude=True, plots=plots, result_builder=render_flux_pick
+        inputs,
+        flux_half=positions[0],
+        flux_int=positions[1],
+        force_magnitude=True,
+        plots=plots,
+        result_builder=render_flux_pick,
     )
     session = plugin.open(ManualOwnerScheduler())
     if env is None:
@@ -176,6 +186,30 @@ def test_click_follow_and_click_place_use_latest_committed_state(qapp):
     widget.teardown()
     widget.close()
     widget.deleteLater()
+
+
+def test_placement_does_not_repaint_after_a_commit_subscriber_retires_view(qapp):
+    widget, _plugin, session, _env, _done, _cancel, canvas = _frontend(qapp)
+    x = session.snapshot().flux_half
+    loss_axes = widget.figure.axes[1]
+    retired_limits: list[tuple[float, float]] = []
+
+    def retire_view() -> None:
+        widget.teardown()
+        retired_limits.append(loss_axes.get_ylim())
+
+    unsubscribe = session.subscribe(retire_view)
+    try:
+        _pointer(canvas, "button_press_event", x)
+        _pointer(canvas, "button_press_event", x + 0.7, y=4.2)
+        assert session.snapshot().flux_half == pytest.approx(x + 0.7, abs=0.03)
+        assert [loss_axes.get_ylim()] == retired_limits
+    finally:
+        unsubscribe()
+        session.dispose()
+        widget.teardown()
+        widget.close()
+        widget.deleteLater()
 
 
 def test_measure_preview_coalesces_loss_and_second_click_uses_final_coordinate(
@@ -395,6 +429,30 @@ def test_auto_align_failure_keeps_session_editable_and_cancel_ignores_late_resul
     widget.deleteLater()
 
 
+def test_auto_align_replaces_visible_line_values_and_clears_rejection(qapp) -> None:
+    widget, _, session, env, _, _, _ = _frontend(qapp, positions=(-0.25, 1.75))
+    ui = ComponentDriver(widget)
+    half = "measure.flux_pick.half"
+    integer = "measure.flux_pick.integer"
+    try:
+        ui.enter_text(object_name=half, value="bad")
+        assert "Enter a number" in ui.observe(object_name=half).tooltip
+        ui.click("Auto Align")
+        assert not ui.observe("Auto Align").enabled
+        compute, on_done, _ = env.pending[0]
+        on_done(compute())
+        # The synthetic map is symmetric about zero; Auto Align finds the half line there.
+        assert float(ui.text_input(object_name=half).text) == pytest.approx(0, abs=0.05)
+        assert float(ui.text_input(object_name=integer).text) < 1.75
+        assert "Press Enter" in ui.observe(object_name=half).tooltip
+        assert ui.observe("Auto Align").enabled
+    finally:
+        widget.teardown()
+        session.dispose()
+        widget.close()
+        widget.deleteLater()
+
+
 @pytest.mark.parametrize("error_type", [RuntimeError, LookupError])
 def test_auto_align_submission_failure_keeps_editing_and_logs_traceback(
     qapp, caplog, error_type
@@ -478,6 +536,118 @@ def test_right_click_does_not_select_or_place_a_line(qapp):
     widget.deleteLater()
 
 
+@pytest.mark.parametrize("integer", [0.0625, 0.0], ids=["close", "coincident"])
+def test_done_checks_distinct_lines_on_visible_frontend(
+    qapp, tmp_path: Path, integer: float
+) -> None:
+    widget, _, _, _, completed, _, _ = _frontend(qapp, positions=(0.0, integer))
+    ui = ComponentDriver(widget)
+    evidence = Path(os.environ.get("FLUX_PICK_EVIDENCE", str(tmp_path)))
+    try:
+        ui.screenshot(evidence / f"measure-{integer}-initial.png")
+        if integer:
+            ui.click("Swap Lines")
+            assert ui.observe(
+                "half flux: 0.06\ninteger flux: 0.00\nflux period: 0.12"
+            ).visible
+            ui.screenshot(evidence / "measure-close-swapped.png")
+        ui.click("Done")
+        ui.screenshot(evidence / f"measure-{integer}-done.png")
+        if integer:
+            assert not ui.observe("Done").enabled
+            assert [(r.flx_half, r.flx_int, r.flx_period) for r in completed] == [
+                (0.0625, 0.0, 0.125)
+            ]
+        else:
+            assert ui.observe("Done").enabled
+            assert ui.observe("flux lines must remain separated").visible
+            assert not completed
+    finally:
+        widget.teardown()
+        widget.close()
+        widget.deleteLater()
+
+
+def test_numeric_move_rejects_bad_input_and_leaves_result_to_done(
+    qapp, tmp_path: Path
+) -> None:
+    widget, _, session, _, completed, cancelled, _ = _frontend(
+        qapp, positions=(0.0, 2.0)
+    )
+    ui = ComponentDriver(widget)
+    evidence = Path(os.environ.get("FLUX_PICK_EVIDENCE", str(tmp_path)))
+    half = "measure.flux_pick.half"
+    integer = "measure.flux_pick.integer"
+    status = "measure.flux_pick.status"
+    try:
+        assert ui.observe("Half:").visible
+        assert ui.observe("Integer:").visible
+        assert ui.text_input(object_name=half).text == "0"
+        assert ui.text_input(object_name=integer).text == "2"
+        ui.screenshot(evidence / "measure-values-initial.png")
+
+        for text, reason in [
+            ("bad", "Enter a number"),
+            ("nan", "must be finite"),
+            ("2", "must remain separated"),
+        ]:
+            ui.enter_text(object_name=half, value=text)
+            assert ui.text_input(object_name=half).text == text
+            assert ui.text_input(object_name=integer).text == "2"
+            assert reason in ui.observe(object_name=half).tooltip
+            assert (
+                ui.observe(object_name=status).text
+                == ui.observe(object_name=half).tooltip
+            )
+            assert not completed
+        ui.screenshot(evidence / "measure-values-rejected.png")
+
+        ui.enter_text(object_name=half, value="1.999")
+        assert ui.text_input(object_name=half).text == "1.999"
+        assert ui.text_input(object_name=integer).text == "2"
+        assert "Press Enter" in ui.observe(object_name=half).tooltip
+        assert ui.observe("Done").enabled and ui.observe("Cancel").enabled
+        assert not completed
+        ui.screenshot(evidence / "measure-values-final.png")
+
+        ui.click("Done")
+        assert [(r.flx_half, r.flx_int) for r in completed] == [(1.999, 2.0)]
+        assert not cancelled
+    finally:
+        widget.teardown()
+        session.dispose()
+        widget.close()
+        widget.deleteLater()
+
+
+def test_pointer_placement_pushes_close_lines_apart(qapp, tmp_path: Path) -> None:
+    widget, _, _, _, _, _, canvas = _frontend(qapp, positions=(0.0, 2.0))
+    ui = ComponentDriver(widget)
+    evidence = Path(os.environ.get("FLUX_PICK_EVIDENCE", str(tmp_path)))
+
+    try:
+        ui.screenshot(evidence / "measure-drag-initial.png")
+        red_left, _, red_width, _ = colour_bounds(canvas, "#ff0000")
+        blue_left, top, blue_width, height = colour_bounds(canvas, "#0000ff")
+        red_x = red_left + red_width / 2
+        blue_x = blue_left + blue_width / 2
+        y = round(top + height / 2)
+        start = canvas.mapToGlobal(QPoint(round(red_x), y))
+        # Land 0.05 device units left of the blue line (the two start 2 units apart).
+        end = canvas.mapToGlobal(QPoint(round(blue_x - (blue_x - red_x) / 40), y))
+        ui.click_at(start.x(), start.y())
+        ui.screenshot(evidence / "measure-drag-selected.png")
+        ui.click_at(end.x(), end.y())
+        ui.screenshot(evidence / "measure-drag-pushed.png")
+        assert ui.observe(
+            "half flux: 1.90\ninteger flux: 2.00\nflux period: 0.20"
+        ).visible
+    finally:
+        widget.teardown()
+        widget.close()
+        widget.deleteLater()
+
+
 def test_done_and_cancel_drop_unplaced_preview(qapp):
     widget, _plugin, session, _env, completed, _cancel, canvas = _frontend(qapp)
     start = session.snapshot()
@@ -521,6 +691,10 @@ def test_readonly_frontend_keeps_plot_viewing_but_blocks_buttons_and_line_edits(
     assert not widget.preview_active
     assert canvas.isEnabled()
     assert all(not b.isEnabled() for b in widget.findChildren(QPushButton))
+    ui = ComponentDriver(widget)
+    half = "measure.flux_pick.half"
+    assert not ui.observe(object_name=half).enabled
+    ui.enter_text(object_name=half, value="0.25")
     _pointer(canvas, "button_press_event", start.flux_half)
     _pointer(canvas, "motion_notify_event", start.flux_half + 0.5)
     _pointer(canvas, "button_press_event", start.flux_half + 0.5)
@@ -531,6 +705,7 @@ def test_readonly_frontend_keeps_plot_viewing_but_blocks_buttons_and_line_edits(
     plugin.execute_command(session, "swap_lines", {})
     assert all(not b.isEnabled() for b in widget.findChildren(QPushButton))
     widget.set_read_only(read_only=False)
+    assert ui.observe(object_name=half).enabled
     assert _button(widget, "Swap Lines").isEnabled()
     _button(widget, "Swap Lines").click()
     assert session.snapshot().flux_half == pytest.approx(start.flux_half)

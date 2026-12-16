@@ -26,35 +26,74 @@ jupyter:
 
 **Readers:** operator, lab-author. Select spectral lines, fit fluxonium parameters and export an entry-local predictor.
 
-Set the entry name and component name below. The component must have kind
-`qubit/fluxonium` in the entry global parameters. This notebook does not choose from aliases.
-It writes the predictor, declared global fields and analysis ledger in separate steps.
-It does not save Database output or read the old two-level params.json.
-The [fluxdep GUI](../../lib/zcu_tools/gui/app/fluxdep/README.md) uses the same artifact format.
+Start with a native or Labber spectrum file. Save raw spectra or add alignments
+and picks first. Saving and opening a spectrums v3 file do not need an entry,
+predictor, Filter run, or Search run. The [format reference](../../docs/storage-format-history/fluxdep-spectrums-v3.md)
+describes what the notebook and GUI exchange.
+
+For the optional predictor workflow, select a component of kind
+`qubit/fluxonium` from entry global parameters by its exact name, not an alias.
+Predictor output, global fields, and the analysis ledger are written in separate
+steps. The notebook does not save Database output or read the old two-level `params.json`.
 
 ```python
 %load_ext autoreload
-import os
 import json
+import os
+from dataclasses import replace
 from pathlib import Path
-from pprint import pprint
+
 import numpy as np
 
 %autoreload 2
-from zcu_tools.simulate.fluxonium import calculate_energy_vs_flux
 import zcu_tools.notebook.analysis.fluxdep as zf
-from zcu_lab.components import register_all
-from zcu_tools.resources.entry import ResultEntry, component_registry, snapshot
-from zcu_tools.resources.predictor_file import (
-    PredictorFile, PredictorSource, load_predictor_file, save_predictor_file,
+from zcu_tools.analysis.fluxdep.models import (
+    DeviceSnapshotValue,
+    NativePoints,
+    SpectrumResult,
+    TransitionDict,
 )
-from zcu_tools.simulate.fluxonium.predict import FluxoniumParams
-from zcu_tools.analysis.fluxdep.io import dump_spectrums, load_spectrums
-from zcu_tools.analysis.fluxdep.models import SpectrumResult, TransitionDict
+from zcu_tools.analysis.fluxdep.native import (
+    project_labber_spectrum,
+    project_native_spectrum,
+)
+from zcu_tools.analysis.spectrum import drop_nan_traces, format_rawdata
+from zcu_tools.datafile import Container, read_spectrum_source
+from zcu_tools.device import snapshot_numeric_values
+from zcu_tools.experiment.native_persistence import device_snapshot_from_container
 from zcu_tools.notebook.utils import savefig
-from zcu_tools.simulate import value2flux, flux2value
-import zcu_lab.v2 as ze
+from zcu_tools.resources.entry import ResultEntry, component_registry, snapshot
+from zcu_tools.resources.fluxdep_session_file import (
+    FluxdepAlignment,
+    FluxdepSession,
+    FluxdepSpectrum,
+    load_fluxdep_session,
+    save_fluxdep_session,
+)
+from zcu_tools.resources.predictor_file import (
+    PredictorFile,
+    PredictorSource,
+    load_predictor_file,
+    save_predictor_file,
+)
+from zcu_tools.simulate import flux2value, value2flux
+from zcu_tools.simulate.fluxonium import calculate_energy_vs_flux
+from zcu_tools.simulate.fluxonium.predict import FluxoniumParams
+
+from zcu_lab.components import register_all
 ```
+
+```python
+# Run once for a new session. To reopen an existing v3 file, use the Open cell instead.
+session = FluxdepSession(spectrums={})
+flux_half = flux_int = flux_period = None
+```
+
+## Optional entry and predictor setup
+
+Skip both cells for standalone spectrum work. Run the first cell before using the
+entry-specific figure paths or predictor export. Run the second only to seed the
+alignment from an existing predictor.
 
 ```python
 project_root = Path("../..").resolve()
@@ -69,11 +108,6 @@ entry = ResultEntry.open(
 component_model = snapshot(entry.parameters()).components[component]
 if component_model.kind != "qubit/fluxonium":
     raise ValueError(f"Expected qubit/fluxonium, got {component_model.kind!r}")
-
-flux_half = None
-flux_int = None
-flux_period = None
-spectrums = dict[str, SpectrumResult]()
 
 result_dir = entry.result_path
 fluxdep_dir = result_dir / "fluxdep"
@@ -97,23 +131,51 @@ flux_period = predictor.flux_period
 flux_int = flux_half + 0.5 * flux_period
 ```
 
-# Load Spectrum
+## Load a spectrum
+
+Set a source path and instrument name for each scan. For a native `data.h5`,
+choose the complex variable and device-axis names in that file. For Labber, set
+`transpose_labber=True` only if the file stores device and frequency axes in the
+opposite order. Repeat this cell for other source paths to accumulate scans.
 
 ```python
-# spect_path = r"..\..\Database\Si001\2025\10\Data_1028\Si001_flux_1.hdf5"
-# spect_path = r"..\..\Database\Q5_2D\Q1\2026\05\Data_0504\Q1_flux_1534.hdf5"
-spect_path = r"..\..\Database\Q5_2D\Q1\2026\05\Data_0504\R1_flux_2.hdf5"
+source_path = Path("path/to/data.h5").expanduser().resolve()
+source_key = str(source_path)
+spec_type = "OneTone"  # or "TwoTone"
+device = "coil"
+variable = "signals"   # native variable name
+axis = "flux_dev"      # native device axis name
+transpose_labber = False
 
-type = "OneTone"  # or "TwoTone"
-# type = "TwoTone"  # or "OneTone"
-
-if type == "OneTone":
-    spectrum_run = ze.onetone.flux_dep.core.FluxDepExp().load(Path(spect_path))
+source = read_spectrum_source(source_key)
+device_snapshot = None
+if isinstance(source, Container):
+    projected = project_native_spectrum(source, variable=variable, device_axis=axis)
+    if "metadata" in source.docs and (captured := device_snapshot_from_container(source)) is not None:
+        device_snapshot = {
+            name: DeviceSnapshotValue(value=item.value, unit=item.unit)
+            for name, item in snapshot_numeric_values(captured).items()
+        }
 else:
-    spectrum_run = ze.twotone.flux_dep.core.FreqFluxExp().load(Path(spect_path))
-spectrum = spectrum_run.result
-dev_values, freqs, signals = spectrum.values, spectrum.freqs, spectrum.signals
-freqs = freqs * 1e-3  # MHz -> GHz; leave the loaded spectrum unchanged.
+    projected = project_labber_spectrum(source, transpose=transpose_labber)
+
+session.spectrums[source_key] = FluxdepSpectrum(
+    spec_type=spec_type, device=device, unit=projected.unit,
+    dev_values=projected.dev_values, freqs_ghz=projected.freqs_mhz / 1e3,
+    signals=projected.signals, device_snapshot=device_snapshot,
+)
+list(session.spectrums)
+```
+
+## Optional alignment and picks
+
+Prepare a separate grid for the pickers. The session keeps the loaded arrays in
+their original order, including incomplete signal traces. Skip these cells if
+you only want to save the raw scan. You can also pick points without alignment.
+
+```python
+formatted = format_rawdata(projected.dev_values, projected.freqs_mhz * 1e6, projected.signals)
+dev_values, freqs, signals = drop_nan_traces(*formatted)
 ```
 
 ```python
@@ -124,10 +186,10 @@ actLine = zf.InteractiveLines(signals, dev_values, freqs, flux_half, flux_int)
 ```python
 flux_half, flux_int = actLine.get_positions()
 flux_period = 2 * abs(flux_int - flux_half)
-
-fluxs = value2flux(dev_values, flux_half, flux_period)
-
-flux_half, flux_int, flux_period
+session.spectrums[source_key] = replace(
+    session.spectrums[source_key],
+    alignment=FluxdepAlignment(half=flux_half, integer=flux_int, period=flux_period),
+)
 ```
 
 The TwoTone picker starts with the same automatic points as the GUI, with the whole spectrum selected.
@@ -137,7 +199,7 @@ Click Finish, then run the next cell to read the points. See the [picker guide](
 
 ```python
 %matplotlib widget
-if type == "OneTone":
+if spec_type == "OneTone":
     actSel = zf.InteractiveOneTone(signals, dev_values, freqs, threshold=2.5)
 else:
     actSel = zf.InteractiveFindPoints(signals, dev_values, freqs)
@@ -145,51 +207,63 @@ else:
 
 ```python
 ss_dev_values, ss_freqs = actSel.get_positions()
-ss_fluxs = value2flux(ss_dev_values, flux_half, flux_period)
-```
-
-```python
-name = os.path.basename(spect_path)
-spectrums.update(
-    {
-        name: {
-            "type": type,
-            "flux_half": flux_half,
-            "flux_int": flux_int,
-            "flux_period": flux_period,
-            "spectrum": {
-                "dev_values": dev_values,
-                "fluxs": fluxs,
-                "freqs": freqs,
-                "signals": signals,
-            },
-            "points": {
-                "dev_values": ss_dev_values,
-                "fluxs": ss_fluxs,
-                "freqs": ss_freqs,
-            },
-        }
-    }
+session.spectrums[source_key] = replace(
+    session.spectrums[source_key],
+    points=NativePoints(dev_values=ss_dev_values, freqs=ss_freqs),
 )
-spectrums.keys()
 ```
 
-# Save & Load
+## Save or open a session
+
+Set the destination below. Save refuses an existing file. Pass `replace=True`
+only when you intend to replace it. Open replaces `session` after the whole
+file validates and does not open any of the original spectrum files.
 
 ```python
-processed_spect_path = fluxdep_dir / "spectrums.hdf5"
-dump_spectrums(str(processed_spect_path), spectrums, mode="x")
+session_path = Path("spectrums.hdf5")
 ```
 
 ```python
-processed_spect_path = fluxdep_dir / "spectrums.hdf5"
-spectrums = load_spectrums(str(processed_spect_path))
-spectrums.keys()
+save_fluxdep_session(str(session_path), session)
 ```
 
-# Align half flux
+```python
+session = load_fluxdep_session(str(session_path))
+list(session.spectrums)
+```
+
+## Prepare aligned spectra for fitting
+
+The following cells use the existing numerical `SpectrumResult` interface.
+Only aligned scans with published picks enter this fit. Flux coordinates are
+computed here from the stored lines and period. They are not saved as raw points.
 
 ```python
+spectrums = dict[str, SpectrumResult]()
+for source_key, scan in session.spectrums.items():
+    if scan.alignment is None or scan.points is None:
+        continue
+    alignment = scan.alignment
+    formatted = format_rawdata(scan.dev_values, scan.freqs_ghz * 1e9, scan.signals)
+    dev_values, freqs, signals = drop_nan_traces(*formatted)
+    spectrums[source_key] = SpectrumResult(
+        type=scan.spec_type, device=scan.device, unit=scan.unit,
+        offset=value2flux(0.0, alignment.half, alignment.period), period=alignment.period,
+        spectrum=dict(
+            dev_values=dev_values, freqs=freqs, signals=signals,
+            fluxs=value2flux(dev_values, alignment.half, alignment.period),
+        ),
+        points={**scan.points, "fluxs": value2flux(scan.points["dev_values"], alignment.half, alignment.period)},
+    )
+    if scan.device_snapshot is not None:
+        spectrums[source_key]["device_snapshot"] = scan.device_snapshot
+
+if not spectrums:
+    raise ValueError("Align and pick points on at least one scan before fitting.")
+reference = session.spectrums[next(iter(spectrums))].alignment
+assert reference is not None
+flux_half, flux_int, flux_period = reference.half, reference.integer, reference.period
+
 s_selected = None
 flux_bound = zf.derive_bound(spectrums, lambda s: s["spectrum"]["fluxs"])
 freq_bound = zf.derive_bound(spectrums, lambda s: s["spectrum"]["freqs"])

@@ -5,7 +5,7 @@ import pytest
 from matplotlib.collections import QuadMesh
 from matplotlib.figure import Figure
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs, FluxPickState
-from zcu_tools.analysis.fluxdep.models import PointsData
+from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.onetone import OneToneInputs
 from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.plotting.fluxdep.onetone import OneTonePickPlot
@@ -41,8 +41,8 @@ def _sample_picker_background(
     return np.asarray(image.get_array()), image.get_clim()
 
 
-def _empty_points() -> PointsData:
-    return PointsData(dev_values=np.empty(0), fluxs=np.empty(0), freqs=np.empty(0))
+def _empty_points() -> NativePoints:
+    return NativePoints(dev_values=np.empty(0), freqs=np.empty(0))
 
 
 def _mesh(figure: Figure) -> QuadMesh:

@@ -25,10 +25,18 @@ from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerSch
 from zcu_tools.gui.session.operation_handles import OperationOutcome
 from zcu_tools.gui.session.ports import ProgressEvent
 from zcu_tools.gui.session.services.progress import ProgressService
+from zcu_tools.resources.fluxdep_session_file import (
+    FluxdepSession,
+    save_fluxdep_session,
+)
 
+from tests.gui._qt_waits import qt_until
+from tests.gui.app.fluxdep._points import synthetic_pick_state
+from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import perfect_fit_result
 from tests.gui.app.fluxdep._search_runtime import ControlledBackground
 from tests.gui.app.fluxdep._window import (
+    close_discarding_changes,
     command,
     current_page,
     editor,
@@ -88,6 +96,23 @@ def test_search_is_single_flight_until_delivery(search_case):
     assert ctrl.state.fit.params == result.params
 
 
+def test_open_retires_pending_search_and_discards_its_late_success(
+    search_case, tmp_path
+):
+    ctrl, bg, _owner, _progress, result = search_case
+    path = str(tmp_path / "replacement.h5")
+    save_fluxdep_session(path, FluxdepSession(spectrums={}))
+    facts = []
+    ctrl.bus.subscribe(FitChangedPayload, facts.append)
+    token = ctrl.search.start()
+    ctrl.open_session(path)
+    bg.deliver(result)
+    assert ctrl.search.outcome(token) == OperationOutcome("cancelled")
+    assert ctrl.search.current is None
+    assert ctrl.search.result is None
+    assert not facts
+
+
 @pytest.mark.parametrize(
     "mutation", ["selection", "fit", "project", "points", "empty", "membership"]
 )
@@ -97,7 +122,7 @@ def test_changed_input_rejects_success(search_case, mutation, fluxonium_entry):
     ctrl.bus.subscribe(FitChangedPayload, facts.append)
     token = ctrl.search.start()
     if mutation == "selection":
-        ctrl.set_selection(np.ones(4, dtype=np.bool_))
+        ctrl.set_selection(full_regions(ctrl.state), 0.0)
     elif mutation == "fit":
         fit = ctrl.state.fit
         ctrl.set_fit_params(
@@ -110,9 +135,16 @@ def test_changed_input_rejects_success(search_case, mutation, fluxonium_entry):
     elif mutation == "project":
         ctrl.setup_project(str(fluxonium_entry.result_path.parent.parent), "synthetic")
     elif mutation == "points":
-        ctrl.set_points("a", np.array([0.2]), np.array([4.1]))
+        ctrl.set_points(
+            "a", np.array([0.2]), np.array([4.1]), synthetic_pick_state(ctrl.state, "a")
+        )
     elif mutation == "empty":
-        ctrl.set_points("empty", np.array([]), np.array([]))
+        ctrl.set_points(
+            "empty",
+            np.array([]),
+            np.array([]),
+            synthetic_pick_state(ctrl.state, "empty"),
+        )
     else:
         entry = ctrl.state.spectrums["empty"]
         ctrl.remove_spectrum("empty")
@@ -309,11 +341,13 @@ def test_native_search_activity_does_not_switch_pages_or_open_filter(qapp, searc
     window.show()
     try:
         original = current_page(window)
+        original_picker = ctrl.interactive.inspect()
         assert window.findChild(AnalyzePanelWidget) is None
         token = ctrl.search.start()
         assert current_page(window) == original
         assert window.findChild(AnalyzePanelWidget) is None
-        assert ctrl.interactive.inspect() is None
+        assert ctrl.interactive.inspect() == original_picker
+        assert ctrl.interactive.inspect_selection() is None
 
         ctrl.set_active_spectrum("b")
         user_page, user_view = current_page(window), editor(window)
@@ -325,7 +359,7 @@ def test_native_search_activity_does_not_switch_pages_or_open_filter(qapp, searc
     finally:
         if ctrl.search.active_token is not None:
             bg.fail(SearchCancelled("cleanup"))
-        window.close()
+        close_discarding_changes(window)
         window.deleteLater()
         qapp.processEvents()
 
@@ -335,7 +369,9 @@ def test_search_panel_observes_app_start_progress_cancel_and_reopen(qapp, search
     from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
 
     ctrl, bg, owner, progress, _result = search_case
-    ctrl.set_selection(np.ones(4, dtype=np.bool_))  # a published Filter unlocks Search
+    ctrl.set_selection(
+        full_regions(ctrl.state), 0.0
+    )  # a published Filter unlocks Search
     panel = AnalyzePanelWidget(ctrl)
     panel.show()
     panel.show_tab("search")
@@ -381,7 +417,7 @@ def test_search_panel_observes_app_start_progress_cancel_and_reopen(qapp, search
 
 @pytest.mark.parametrize("notification", ["search", "progress"])
 def test_startup_notification_close_waits_for_search_terminal(
-    qapp, search_case, notification
+    qapp, search_case, notification, tmp_path
 ):
     from qtpy import QtWidgets
     from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
@@ -410,6 +446,7 @@ def test_startup_notification_close_waits_for_search_terminal(
         show_page(window, "fit")
         panel = fit_panel(window)
         assert panel is not None
+        ctrl.save_session(str(tmp_path / "before-search.h5"))
         token = ctrl.search.start()
         assert close_results == [False]
         assert window.isVisible()
@@ -425,58 +462,15 @@ def test_startup_notification_close_waits_for_search_terminal(
             label.text() == "Search cancelled."
             for label in panel.findChildren(QtWidgets.QLabel)
         )
-        assert window.close()
-        assert not window.isVisible()
+        qt_until(
+            lambda: not window.isVisible(),
+            label="accepted close drains after search startup",
+        )
     finally:
         dispose()
         if ctrl.search.active_token is not None:
             bg.deliver(result)
-        runner.quiesce()
-        window.close()
-        window.deleteLater()
-        qapp.processEvents()
-
-
-def test_close_refuses_disposal_until_search_drains(qapp, search_case):
-    from qtpy import QtWidgets
-    from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
-    from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
-    from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
-
-    ctrl, bg, _owner, _progress, result = search_case
-
-    class DrainRunner(BackgroundRunner):
-        drained = False
-
-        def quiesce(self, timeout_ms: int = 5000) -> bool:
-            return self.drained
-
-    runner = DrainRunner()
-    window = MainWindow(ctrl, search_runner=runner)
-    window.show()
-    try:
-        show_page(window, "fit")
-        panel = fit_panel(window)
-        assert panel is not None
-        token = ctrl.search.start()
-        assert not window.close()
-        assert window.isVisible()
-        assert window.findChild(AnalyzePanelWidget) is panel
-        assert ctrl.search.active_token == token
-        with pytest.raises(RuntimeError, match="closing"):
-            ctrl.search.start()
-        bg.deliver(result)
-        assert ctrl.search.outcome(token).status == "cancelled"
-        assert ctrl.state.fit.params is None
-        assert any(
-            label.text() == "Search cancelled."
-            for label in panel.findChildren(QtWidgets.QLabel)
-        )
-        runner.drained = True
-        assert window.close()
-        assert not window.isVisible()
-    finally:
-        runner.drained = True
-        window.close()
+        assert runner.quiesce()
+        close_discarding_changes(window)
         window.deleteLater()
         qapp.processEvents()

@@ -2,7 +2,7 @@
 
   ┌───────────────────────────────────────────────────────────────┐
   │ Entry: entry / component             Project… Add spectrum…   │
-  │                                      Restore… Export spectra… │
+  │                                               Open… Save…     │
   ├───────────────────────────────────────────────────────────────┤
   │ [Spectra] [Fit]                                               │
   │ Spectrum [ a ▾ ] [Remove]   [1 Align ✓] → [2 Sample]           │
@@ -10,30 +10,28 @@
   │ Editing area: active spectrum's picker or result preview       │
   └───────────────────────────────────────────────────────────────┘
 
-The Spectra page shows the active spectrum's published preview or live
-draft under a stage bar; clicking a stage opens that stage's picker. A
-widget's ``finished`` signal writes its result back through the Controller,
-which advances the stage and re-triggers the swap. A GUI Add opens the new
-spectrum's line picker. The Fit page hosts the AnalyzePanel singleton
-(Filter -> Search -> Show stages).
+The Spectra page shows the active spectrum's picker or published preview.
+Click a stage to edit; commits publish without replacing the editor. The
+Fit page hosts the AnalyzePanel singleton (Filter -> Search -> Show).
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from zcu_tools.gui.app.analysis_project.entry_dialog import EntryDialog
 
     from .analyze_panel import AnalyzePanelWidget
 
-from qtpy.QtCore import QModelIndex, QSignalBlocker, Qt, QTimer
+from qtpy.QtCore import QDeadlineTimer, QModelIndex, QSignalBlocker, Qt, QTimer
 from qtpy.QtGui import QCloseEvent
 from qtpy.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -47,18 +45,15 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from zcu_tools.gui.app.analysis_project.entry import require_target
-from zcu_tools.gui.app.fluxdep.controller import (
-    Controller,
-    PendingKind,
-    SpectrumRow,
-    pending_kind,
-)
+from zcu_tools.gui.app.analysis_project import spectrum_display_name
+from zcu_tools.gui.app.fluxdep.controller import Controller, SpectrumRow
 from zcu_tools.gui.app.fluxdep.event_bus import (
     ActiveSpectrumChangedPayload,
+    FluxJumpChangedPayload,
     InteractiveChangedPayload,
     ProjectChangedPayload,
     SelectionChangedPayload,
+    SessionOpenedPayload,
     SpectrumAddedPayload,
     SpectrumChangedPayload,
     SpectrumRemovedPayload,
@@ -69,13 +64,18 @@ from zcu_tools.gui.app.fluxdep.interactive import (
     OneTonePickContext,
     TwoTonePickContext,
 )
-from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
+from zcu_tools.gui.app.fluxdep.state import SpecType
+from zcu_tools.gui.app.fluxdep.ui.interactive.base import PlotViewport
+from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import (
+    FindPointsWidget,
+    TwoToneViewSettings,
+)
 from zcu_tools.gui.app.fluxdep.ui.interactive.line_picker import LinePickerWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import ResultPreviewWidget
+from zcu_tools.gui.app.fluxdep.ui.session_commands import SessionCommands
 from zcu_tools.gui.app.fluxdep.ui.stage_bar import StageBar, stage_status
 from zcu_tools.gui.event_bus import EventSubscriptions
-from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.widgets.dialog_presenter import (
@@ -83,9 +83,11 @@ from zcu_tools.gui.widgets.dialog_presenter import (
     DialogPresenter,
     QtDialogPresenter,
 )
+from zcu_tools.gui.widgets.load_dialog import LoadLocation
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
 logger = logging.getLogger(__name__)
+_SpectrumStage = Literal["align", "sample"]
 
 
 class _SpectrumCaptionDelegate(QStyledItemDelegate):
@@ -98,10 +100,11 @@ class _SpectrumCaptionDelegate(QStyledItemDelegate):
         # Qt can also ask the delegate to paint the unselected placeholder.
         if option is None or not index.isValid() or option.rect.isEmpty():
             return
-        name = index.data(Qt.ItemDataRole.UserRole)
-        if not isinstance(name, str):
+        identity = index.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(identity, str):
             raise TypeError("spectrum options need a string name")
-        # The model keeps the full caption for keyboard search and accessibility.
+        # Elide the display name, not the identity stored for selection/tooltips.
+        name = spectrum_display_name(identity)
         suffix = str(option.text)[len(name) :]
         width = option.rect.width()
         style = QApplication.style()
@@ -119,11 +122,9 @@ class _SpectrumCaptionDelegate(QStyledItemDelegate):
 
 def _spectrum_caption(row: SpectrumRow) -> str:
     details = [row.spec_type, row.stage, f"{row.point_count} pts"]
-    if row.pending is not None:
-        details.append(f"{row.pending} draft")
     if row.filter_excluded_count:
         details.append(f"{row.filter_excluded_count} excluded")
-    return f"{row.name} — {' · '.join(details)}"
+    return f"{spectrum_display_name(row.name)} — {' · '.join(details)}"
 
 
 class MainWindow(QMainWindow):
@@ -133,34 +134,57 @@ class MainWindow(QMainWindow):
         self,
         ctrl: Controller,
         *,
+        experiment_types: Mapping[str, SpecType] | None = None,
         interactive_runner: BackgroundRunner | None = None,
         search_runner: BackgroundRunner | None = None,
         dialog_presenter: DialogPresenter | None = None,
+        close_timeout_ms: int = 5000,
     ) -> None:
         """Mount views and retain app-owned interactive/search Qt runners.
 
-        Both runners become child QObjects. Close requests search cancellation
-        and refuses disposal until search_runner drains. Interactive disposal
-        then precedes its runner drain. Omitted runners support headless
-        composition; a caller injecting search background must also supply its
-        lifecycle runner here so close can drain queued owner deliveries.
+        experiment_types maps lab run names to Type and supplies the Skip list;
+        None gives a standalone window no matching native run names.
+        Runners become child QObjects. If interactive_runner is omitted, the
+        window creates one for Filter previews. The caller keeps any external
+        controller executors alive until their accepted work settles. After
+        unsaved changes are resolved, Close requests search cancellation and
+        waits up to close_timeout_ms in total for these runners. A negative
+        timeout raises ValueError.
         """
+        if close_timeout_ms < 0:
+            raise ValueError("close timeout must be nonnegative")
         super().__init__()
+        self._close_timeout_ms = close_timeout_ms
         self._ctrl = ctrl
+        self._experiment_types = (
+            experiment_types if experiment_types is not None else {}
+        )
         self._dialogs = dialog_presenter or QtDialogPresenter()
         self._project_dialog: EntryDialog | None = None
+        self._load_location: LoadLocation | None = None
+        self._last_load_type: SpecType = "TwoTone"
+        self._close_requested = False
+        self._force_close_selected = False
         # Set once an accepted close starts disposing views and owners.
         self._shutting_down = False
-        self._interactive_runner = interactive_runner
+        self._interactive_runner = interactive_runner or BackgroundRunner()
         self._search_runner = search_runner
         if search_runner is not None:
             search_runner.setParent(self)
-        if interactive_runner is not None:
-            interactive_runner.setParent(self)
+        self._interactive_runner.setParent(self)
         self._event_scope = LifetimeScope(self)
+        self._session_commands = SessionCommands(
+            self,
+            ctrl,
+            dialogs=self._dialogs,
+            scope=self._event_scope,
+            show_io_error=self._show_io_error,
+        )
         self._editor_context_id: int | None = None
+        self._picker_viewports: dict[int, PlotViewport] = {}
+        self._twotone_views: dict[int, TwoToneViewSettings] = {}
         # The stage whose picker the editing area shows; None for a preview.
-        self._editor_stage: PendingKind | None = None
+        self._editor_stage: _SpectrumStage | None = None
         self.setWindowTitle("fluxdep-gui")
         self.resize(1100, 700)
 
@@ -168,7 +192,7 @@ class MainWindow(QMainWindow):
         self._subscribe_events()
         self._refresh_project()
         self._refresh_spectrum_choices()
-        self._rebuild_editor(open_picker=True)
+        self._rebuild_editor(open_picker=self._ctrl.session_path is None)
 
     def deleteLater(self) -> None:
         """Retire view callbacks before direct Qt deletion, without domain shutdown."""
@@ -206,13 +230,22 @@ class MainWindow(QMainWindow):
         bar.addWidget(self._project_label)
         bar.addStretch(1)
 
-        for object_name, text, on_click in (
-            ("fluxdep.project", "Project…", self._on_project_clicked),
-            ("fluxdep.spectrum.add", "Add spectrum…", self._on_load_clicked),
-            ("fluxdep.spectra.restore", "Restore…", self._on_reload_clicked),
-            ("fluxdep.spectra.export", "Export spectra…", self._on_export_clicked),
-        ):
-            bar.addWidget(self._command_button(object_name, text, on_click))
+        bar.addWidget(
+            self._command_button(
+                "fluxdep.project", "Project…", self._on_project_clicked
+            )
+        )
+        self._add_spectrum = self._command_button(
+            "fluxdep.spectrum.add", "Add spectrum…", self._on_load_clicked
+        )
+        self._open_button = self._command_button(
+            "fluxdep.session.open", "Open…", self._session_commands.open
+        )
+        self._save_button = self._command_button(
+            "fluxdep.session.save", "Save…", self._session_commands.save
+        )
+        for button in (self._add_spectrum, self._open_button, self._save_button):
+            bar.addWidget(button)
         return bar
 
     def _command_button(
@@ -250,7 +283,7 @@ class MainWindow(QMainWindow):
 
         # The stage bar above the editing area marks the active spectrum's
         # stages; a click opens the corresponding picker.
-        self._stage_bar: StageBar[PendingKind] = StageBar(
+        self._stage_bar: StageBar[_SpectrumStage] = StageBar(
             "fluxdep.stage",
             (("align", "Align"), ("sample", "Sample")),
             on_click=self._event_scope.callback(self._on_stage_clicked),
@@ -271,6 +304,10 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(row)
+        self._grid_notice = QLabel()
+        self._grid_notice.setObjectName("fluxdep.spectrum.grid_notice")
+        self._grid_notice.setWordWrap(True)
+        layout.addWidget(self._grid_notice)
         layout.addWidget(self._editor_stack, stretch=1)
         return page
 
@@ -279,9 +316,13 @@ class MainWindow(QMainWindow):
         subs = EventSubscriptions()
         self._event_scope.add_cleanup(subs.unsubscribe_all)
         callback = self._event_scope.callback
+        subs.subscribe(bus, SessionOpenedPayload, callback(self._on_session_opened))
         subs.subscribe(bus, SpectrumAddedPayload, callback(self._on_spectrum_added))
         subs.subscribe(bus, SpectrumRemovedPayload, callback(self._on_spectrum_removed))
         subs.subscribe(bus, SpectrumChangedPayload, callback(self._on_spectrum_changed))
+        subs.subscribe(
+            bus, FluxJumpChangedPayload, callback(self._on_flux_jump_changed)
+        )
         subs.subscribe(
             bus, ActiveSpectrumChangedPayload, callback(self._on_active_changed)
         )
@@ -296,14 +337,18 @@ class MainWindow(QMainWindow):
 
     def _on_interactive_changed(self, payload: InteractiveChangedPayload) -> None:
         if payload.phase == "updated":
+            if payload.kind != "selection":
+                self._refresh_stage_bar()
             return
-        self._refresh_spectrum_choices()  # A draft opened or closed changes its option.
         if payload.phase == "closed" and payload.context_id == self._editor_context_id:
             self._clear_editor()
             # The owner is still emitting; refill once this event returns.
             QTimer.singleShot(
-                0, self._event_scope.callback(self._show_after_closed_draft)
+                0, self._event_scope.callback(self._show_after_closed_context)
             )
+        if payload.phase == "closed":
+            self._picker_viewports.pop(payload.context_id, None)
+            self._twotone_views.pop(payload.context_id, None)
         self._refresh_stage_bar()
 
     def _on_project_changed(self, _payload: ProjectChangedPayload) -> None:
@@ -312,8 +357,24 @@ class MainWindow(QMainWindow):
     def _on_selection_changed(self, _payload: SelectionChangedPayload) -> None:
         self._refresh_spectrum_choices()
 
+    def _on_session_opened(self, _payload: SessionOpenedPayload) -> None:
+        self._clear_editor()
+        self._picker_viewports.clear()
+        self._twotone_views.clear()
+        self._show_spectra_page()
+        if self._analyze_panel is not None:
+            self._analyze_panel.dispose()
+            self._fit_layout.removeWidget(self._analyze_panel)
+            self._analyze_panel.deleteLater()
+            self._analyze_panel = None
+        self._refresh_spectrum_choices()
+        self._rebuild_editor()
+        if (status := self.statusBar()) is not None:
+            status.showMessage(f"Opened {self._ctrl.session_path}")
+
     def _on_spectrum_added(self, _payload: SpectrumAddedPayload) -> None:
         self._refresh_spectrum_choices()
+        self._refresh_line_sources()
 
     def _on_spectrum_removed(self, _payload: SpectrumRemovedPayload) -> None:
         self._refresh_spectrum_choices()
@@ -321,10 +382,43 @@ class MainWindow(QMainWindow):
 
     def _on_spectrum_changed(self, payload: SpectrumChangedPayload) -> None:
         self._refresh_spectrum_choices()
-        # A stage change (aligned / points_completed) on the active spectrum must
-        # advance its editing widget (line-picker → point-selector → done).
+        self._refresh_line_sources()
         if payload.name == self._ctrl.state.active_spectrum:
-            self._rebuild_editor(open_picker=True)
+            # Publications update status, not the live editor or its pointer gesture.
+            if isinstance(self._current_editor, ResultPreviewWidget) or (
+                self._current_editor is None
+                and self._ctrl.interactive.inspect(payload.name) is None
+            ):
+                self._rebuild_editor()
+            else:
+                self._refresh_stage_bar()
+
+    def _refresh_line_sources(self) -> None:
+        name = self._ctrl.state.active_spectrum
+        if name is not None and isinstance(self._current_editor, LinePickerWidget):
+            self._show_line_sources(self._current_editor, name)
+
+    def _show_line_sources(self, widget: LinePickerWidget, name: str) -> None:
+        widget.show_alignment_sources(
+            {
+                source: spectrum_display_name(source)
+                for source in self._ctrl.alignment_source_candidates(name)
+            },
+            self._ctrl.state.get_spectrum(name).alignment_source,
+        )
+
+    def _on_flux_jump_changed(self, payload: FluxJumpChangedPayload) -> None:
+        if payload.name == self._ctrl.state.active_spectrum and isinstance(
+            self._current_editor, LinePickerWidget
+        ):
+            self._show_flux_jump(self._current_editor, payload.name)
+
+    def _show_flux_jump(self, widget: LinePickerWidget, name: str) -> None:
+        state = self._ctrl.state
+        widget.show_flux_jump(
+            checked=state.get_spectrum(name).flux_jump,
+            has_predecessor=name != next(iter(state.spectrums)),
+        )
 
     # --- top bar and spectrum choices ---------------------------------------
 
@@ -337,7 +431,6 @@ class MainWindow(QMainWindow):
 
     def _refresh_spectrum_choices(self) -> None:
         """Show the Controller's latest captions with the active spectrum selected."""
-        # Rows first: the query may retire a dead draft and re-enter this refresh.
         rows = self._ctrl.spectrum_rows()
         active = self._ctrl.state.active_spectrum
         choice = self._spectrum_choice
@@ -361,8 +454,7 @@ class MainWindow(QMainWindow):
             else QComboBox.LabelDrawingMode.UseDelegate
         )
         choice.setToolTip(active or "")
-        choice.setEnabled(bool(rows))
-        self._remove_button.setEnabled(active is not None)
+        self._refresh_publication_controls()
 
     # --- actions ---------------------------------------------------------
 
@@ -370,7 +462,7 @@ class MainWindow(QMainWindow):
         name = self._spectrum_choice.itemData(index)
         if not isinstance(name, str):
             raise TypeError("spectrum options need a string name")
-        # Selecting a spectrum only shows its existing draft or preview.
+        # Selecting a spectrum only shows its existing context or preview.
         if name != self._ctrl.state.active_spectrum:
             self._ctrl.set_active_spectrum(name)
 
@@ -382,6 +474,15 @@ class MainWindow(QMainWindow):
 
     def _clear_editor(self) -> None:
         if self._current_editor is not None:
+            if self._editor_context_id is not None:
+                if isinstance(self._current_editor, (LinePickerWidget, OneToneWidget)):
+                    self._picker_viewports[self._editor_context_id] = (
+                        self._current_editor.viewport()
+                    )
+                elif isinstance(self._current_editor, FindPointsWidget):
+                    self._twotone_views[self._editor_context_id] = (
+                        self._current_editor.view_settings()
+                    )
             if isinstance(
                 self._current_editor,
                 (LinePickerWidget, OneToneWidget, FindPointsWidget),
@@ -395,39 +496,40 @@ class MainWindow(QMainWindow):
         self._editor_stack.setMinimumSize(0, 0)
         self._editor_stack.setCurrentWidget(self._placeholder)
 
-    def _show_after_closed_draft(self) -> None:
-        """Refill an editing area a closed draft left empty, opening no input.
+    def _show_after_closed_context(self) -> None:
+        """Refill an editing area a closed context left empty, opening no input.
 
         It runs after the closing event has returned, so the rebuild's inspect
         never re-enters the owner during retirement. A view mounted meanwhile
         (a successor picker or a stage advance) stays, and a window that is
         shutting down stays empty.
         """
-        if self._shutting_down or self._current_editor is not None:
+        if self._close_requested or self._current_editor is not None:
             return
         self._rebuild_editor()
 
     def _rebuild_editor(self, *, open_picker: bool = False) -> None:
-        """Show the draft or published data for the active spectrum.
+        """Show the active spectrum's picker or published preview.
 
-        On window opening, adding a spectrum or advancing the pipeline,
-        open_picker also begins the next picker if there is no draft.
-        A drop-down selection only changes which spectrum is shown.
+        With open_picker (window opening or Add), start at Align so the user can
+        inspect the lines, even if alignment is already published. Otherwise,
+        show the existing picker or preview without opening a picker session.
         """
+        if self._close_requested:
+            return
         self._clear_editor()
         name = self._ctrl.state.active_spectrum
         if name is not None:
-            entry = self._ctrl.state.spectrums[name]
-            active = self._ctrl.interactive.inspect(name)
-            if active is not None:
+            if (
+                open_picker
+                and self._ctrl.state.get_spectrum(name).picker_grid_issue is None
+            ):
+                self._mount_stage(name, "align")
+            elif (active := self._ctrl.interactive.inspect(name)) is not None:
                 if not isinstance(active.context, CrossSelectionContext):
                     self._mount_picker(active.context)
-            elif open_picker and not entry.aligned:
-                self._mount_stage(name, "align")
-            elif open_picker and not entry.points_completed:
-                self._mount_stage(name, "sample")
             else:
-                self._mount(ResultPreviewWidget(entry))
+                self._mount(ResultPreviewWidget(self._ctrl.state.get_spectrum(name)))
         self._refresh_stage_bar()
 
     def _mount(self, widget: QWidget) -> None:
@@ -440,7 +542,7 @@ class MainWindow(QMainWindow):
         )
         self._editor_stack.setCurrentWidget(widget)
 
-    def _mount_stage(self, name: str, stage: PendingKind) -> None:
+    def _mount_stage(self, name: str, stage: _SpectrumStage) -> None:
         """Begin (or reuse) name's picker for stage and mount it as the editor."""
         if stage == "align":
             self._mount_picker(self._ctrl.interactive.begin_line_pick(name))
@@ -452,105 +554,99 @@ class MainWindow(QMainWindow):
     ) -> None:
         widget: LinePickerWidget | OneToneWidget | FindPointsWidget
         if isinstance(context, LinePickContext):
-            entry = self._ctrl.state.spectrums[context.spectrum_name]
+            name = context.spectrum_name
+            entry = self._ctrl.state.spectrums[name]
             widget = LinePickerWidget(context, onetone=entry.spec_type == "OneTone")
-            widget.finished.connect(lambda: self._finish_lines(context.spectrum_name))
-        elif isinstance(context, OneTonePickContext):
-            widget = OneToneWidget(context)
-            widget.finished.connect(
-                lambda: self._ctrl.interactive.finish_onetone_pick(
-                    context.spectrum_name
+            widget.bind_alignment_source(
+                lambda source: self._ctrl.interactive.select_alignment_source(
+                    name, source
                 )
             )
+            self._show_line_sources(widget, name)
+            widget.bind_flux_jump(
+                lambda checked: self._ctrl.set_flux_jump(name, flux_jump=checked)
+            )
+            self._show_flux_jump(widget, name)
+        elif isinstance(context, OneTonePickContext):
+            entry = self._ctrl.state.get_spectrum(context.spectrum_name)
+            widget = OneToneWidget(context, saved_points=entry.restored_points)
         else:
-            widget = FindPointsWidget(context)
-            widget.finished.connect(
-                lambda: self._ctrl.interactive.finish_twotone_pick(
-                    context.spectrum_name
-                )
+            widget = FindPointsWidget(
+                context,
+                read_saved_points=lambda: (
+                    self._ctrl.interactive.restored_twotone_points(context)
+                ),
             )
         self._mount(widget)
         active = self._ctrl.interactive.inspect(context.spectrum_name)
         if active is None or active.context is not context:
             raise RuntimeError("picker context changed while attaching its view")
         self._editor_context_id = active.context_id
+        viewport = self._picker_viewports.get(active.context_id)
+        if viewport is not None and isinstance(
+            widget, (LinePickerWidget, OneToneWidget)
+        ):
+            widget.restore_viewport(viewport)
+        if isinstance(widget, FindPointsWidget):
+            settings = self._twotone_views.get(active.context_id)
+            if settings is not None:
+                widget.restore_view_settings(settings)
         self._editor_stage = (
             "align" if isinstance(context, LinePickContext) else "sample"
         )
 
-    def _finish_lines(self, name: str) -> None:
-        try:
-            self._ctrl.interactive.finish_line_pick(name)
-        except (FailedPreconditionError, ValueError, RuntimeError) as exc:
-            self._show_error("Alignment failed", str(exc))
+    def _refresh_publication_controls(self) -> None:
+        busy = self._ctrl.interactive.computing()
+        self._pages.setTabEnabled(self._pages.indexOf(self._fit_page), not busy)
+        self._stage_bar.setEnabled(not busy)
+        self._spectrum_choice.setEnabled(not busy and self._spectrum_choice.count() > 0)
+        self._remove_button.setEnabled(
+            not busy and self._ctrl.state.active_spectrum is not None
+        )
+        for button in (self._add_spectrum, self._open_button, self._save_button):
+            button.setEnabled(not busy)
 
     def _refresh_stage_bar(self) -> None:
-        """Mark the active spectrum's stages from State and its live draft.
-
-        Align is done once alignment is published; Sample is locked until
-        then and done once points are also published. A live draft of a stage
-        marks it draft. The current stage is the one whose picker is shown.
-        Without an active spectrum only the stage bar is hidden; Spectrum and
-        Remove stay in the row.
-        """
+        """Show published stage status and project any current J3 calculation."""
+        self._refresh_publication_controls()
         name = self._ctrl.state.active_spectrum
         self._stage_bar.setVisible(name is not None)
         if name is None:
+            self._grid_notice.hide()
             return
         entry = self._ctrl.state.spectrums[name]
-        draft = self._ctrl.interactive.inspect(name)
-        pending = None if draft is None else pending_kind(draft)
+        notice = entry.grid_notice
+        self._grid_notice.setText(notice or "")
+        self._grid_notice.setVisible(notice is not None)
+        status = self._ctrl.interactive.page_status(name)
+        align = self._ctrl.interactive.page_status(name, page="align")
+        grid_issue = entry.picker_grid_issue
         self._stage_bar.set_status(
             "align",
-            stage_status(done=entry.aligned, draft=pending == "align", locked=False),
+            stage_status(
+                done=entry.aligned,
+                locked=grid_issue is not None,
+                computing=False,
+                unpublished=align.unpublished_reason is not None,
+            ),
+            reason=grid_issue or align.unpublished_reason,
         )
         self._stage_bar.set_status(
             "sample",
             stage_status(
-                done=entry.aligned and entry.points_completed,
-                draft=pending == "sample",
-                locked=not entry.aligned,
+                done=entry.points_completed,
+                locked=grid_issue is not None,
+                computing=status.computing,
+                unpublished=status.unpublished_reason is not None,
             ),
+            reason=grid_issue or status.unpublished_reason,
         )
         self._stage_bar.set_current(self._editor_stage)
 
-    def _on_stage_clicked(self, stage: PendingKind) -> None:
-        """Open the picker; confirm before discarding another stage's draft."""
+    def _on_stage_clicked(self, stage: _SpectrumStage) -> None:
         name = self._ctrl.state.active_spectrum
-        if name is None:
+        if name is None or self._ctrl.interactive.computing():
             return
-        draft = self._ctrl.interactive.inspect(name)
-        if draft is None or pending_kind(draft) == stage:
-            self._switch_stage(name, stage)
-            return
-        other = "sample" if stage == "align" else "align"
-        self._dialogs.destructive_confirm(
-            self,
-            DestructiveConfirmation(
-                title=f"Discard the {other} draft?",
-                message=f"{name} has an unfinished {other} draft. "
-                f"Opening {stage} discards it; the published spectrum stays as it is.",
-                action_text=f"Discard and {stage}",
-            ),
-            on_decision=lambda confirmed: self._on_discard_decision(
-                name, stage, draft.context_id, confirmed=confirmed
-            ),
-        )
-
-    def _on_discard_decision(
-        self, name: str, stage: PendingKind, draft_id: int, *, confirmed: bool
-    ) -> None:
-        if not confirmed:
-            return
-        # The confirmation covers only the spectrum and draft the user saw.
-        current = self._ctrl.interactive.inspect(name)
-        if self._ctrl.state.active_spectrum != name or (
-            current is not None and current.context_id != draft_id
-        ):
-            return
-        self._switch_stage(name, stage)
-
-    def _switch_stage(self, name: str, stage: PendingKind) -> None:
         self._clear_editor()
         self._mount_stage(name, stage)
         self._refresh_stage_bar()
@@ -559,11 +655,15 @@ class MainWindow(QMainWindow):
 
     def _on_page_changed(self, _index: int) -> None:
         """Route a user tab switch: entering Fit activates, leaving detaches."""
+        if self._close_requested:
+            return
         if self._pages.currentWidget() is self._fit_page:
             if self._analyze_panel is None:
                 from .analyze_panel import AnalyzePanelWidget
 
-                self._analyze_panel = AnalyzePanelWidget(self._ctrl)
+                self._analyze_panel = AnalyzePanelWidget(
+                    self._ctrl, preview_runner=self._interactive_runner
+                )
                 self._fit_layout.addWidget(self._analyze_panel)
             self._analyze_panel.show_tab(self._analyze_panel.current_tab)
         elif self._analyze_panel is not None:
@@ -573,25 +673,26 @@ class MainWindow(QMainWindow):
         self._pages.setCurrentWidget(self._spectra_page)
 
     def _on_load_clicked(self) -> None:
-        from .load_dialog import LoadSpectrumDialog
-        from .paths import raw_spectrum_dir
+        from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 
-        context_error = None
-        try:
-            flux_context = self._ctrl.flux_context()
-        except ValueError as error:
-            flux_context = None
-            context_error = str(error)
+        from .load_dialog import LoadSpectrumDialog
+
+        spectrums = self._ctrl.state.spectrums
+        devices = [entry.device for entry in spectrums.values()]
         dialog = LoadSpectrumDialog(
             {
-                name: (entry.flux_half, entry.flux_int)
-                for name, entry in self._ctrl.state.spectrums.items()
-                if entry.can_seed_alignment
+                name: (spectrums[name].flux_half, spectrums[name].flux_int)
+                for name in self._ctrl.alignment_source_candidates(None)
             },
+            DeviceChoices(
+                tuple(dict.fromkeys(devices)),
+                default=devices[-1] if devices else "unnamed_device",
+                closed=False,
+            ),
             parent=self,
-            start_dir=raw_spectrum_dir(self._ctrl.state.project),
-            flux_context=flux_context,
-            context_error=context_error,
+            experiment_types=self._experiment_types,
+            location=self._load_location,
+            last_type=self._last_load_type,
         )
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
@@ -599,11 +700,13 @@ class MainWindow(QMainWindow):
             req = dialog.result_request()
             if req is None:
                 return
+            self._last_load_type = req.spec_type
             try:
                 name = self._ctrl.load_spectrum(
                     req.filepath,
                     req.spec_type,
-                    inherit_from=req.inherit_from,
+                    req.device,
+                    alignment_source=req.alignment_source,
                     transpose_axes=req.transpose_axes,
                     selection=req.selection,
                 )
@@ -613,39 +716,20 @@ class MainWindow(QMainWindow):
                 self._show_io_error("Load", req.filepath, exc)
                 return
             self._show_spectra_page()
-            # Adding starts alignment for the new spectrum.
             self._rebuild_editor(open_picker=True)
 
-        dialog.accepted.connect(_on_accepted)
+        scope = LifetimeScope(dialog)
+
+        def _on_finished() -> None:
+            self._load_location = dialog.load_location()
+            self._load_dialog = None
+            scope.close()
+
+        scope.connect(dialog.accepted, _on_accepted)
+        scope.connect(dialog.finished, _on_finished)
         # Hold a reference so open()'s immediate return doesn't let the dialog be GC'd.
         self._load_dialog = dialog
-        dialog.finished.connect(lambda _result=0: setattr(self, "_load_dialog", None))
         dialog.open()
-
-    def _on_reload_clicked(self) -> None:
-        """Restore a processed spectrums.hdf5 (aligned + selected spectra)."""
-        from qtpy.QtWidgets import QFileDialog
-
-        from .paths import processed_spectrum_dir
-
-        filepath, _ = QFileDialog.getOpenFileName(
-            self,
-            "Load spectrums.hdf5",
-            processed_spectrum_dir(self._ctrl.state.project),
-            filter="HDF5 (*.hdf5 *.h5);;All files (*)",
-            options=QFileDialog.Option.DontUseNativeDialog,
-        )
-        if not filepath:
-            return
-        try:
-            names = self._ctrl.load_processed_spectrums(filepath)
-        except Exception as exc:
-            logger.exception("load_processed_spectrums failed")
-            self._show_io_error("Restore", filepath, exc)
-            return
-        if names:
-            self._ctrl.set_active_spectrum(names[0])
-        self._show_spectra_page()
 
     def _on_remove_clicked(self) -> None:
         name = self._ctrl.state.active_spectrum
@@ -689,38 +773,6 @@ class MainWindow(QMainWindow):
         )
         dialog.open()
 
-    def _on_export_clicked(self) -> None:
-        from .export_dialog import ExportSpectrumsDialog
-
-        # The default path comes from the project's result dir (set via Project…);
-        # the dialog only confirms / overrides the path.
-        try:
-            project = require_target(self._ctrl.state.project)
-        except RuntimeError as error:
-            self._show_error("Export", str(error))
-            return
-        dialog = ExportSpectrumsDialog(
-            result_path=str(project.resource.result_path), parent=self
-        )
-        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-
-        def _on_accepted() -> None:
-            path = dialog.export_path()
-            if path is None:
-                return
-            try:
-                resolved = self._ctrl.export_spectrums(filepath=path, mode="w")
-                self._show_info("Exported", f"Wrote {resolved}")
-            except Exception as exc:
-                logger.exception("export failed")
-                self._show_io_error("Export", path, exc)
-
-        dialog.accepted.connect(_on_accepted)
-        # Hold a reference so open()'s immediate return doesn't let the dialog be GC'd.
-        self._export_dialog = dialog
-        dialog.finished.connect(lambda _result=0: setattr(self, "_export_dialog", None))
-        dialog.open()
-
     # --- dialogs ---------------------------------------------------------
 
     def _show_error(self, title: str, message: str) -> None:
@@ -729,41 +781,127 @@ class MainWindow(QMainWindow):
         QMessageBox.critical(self, title, message)
 
     def _show_io_error(self, action: str, filepath: str, exc: Exception) -> None:
-        """Show a friendly message for a file IO failure (load / restore / export)."""
+        """Show a friendly message for a file I/O failure."""
         from .error_messages import friendly_io_message
 
         self._show_error(f"{action} failed", friendly_io_message(action, filepath, exc))
 
-    def _show_info(self, title: str, message: str) -> None:
-        from qtpy.QtWidgets import QMessageBox
-
-        QMessageBox.information(self, title, message)
-
     # --- close path --------------------------------------------------------
 
-    def closeEvent(self, a0: QCloseEvent | None) -> None:
-        """Cancel search and refuse disposal until the search and runner drain.
+    def force_exit_pending(self) -> bool:
+        """Report whether explicit force left work that would block Qt destruction.
 
-        Refused closes keep subscriptions, figures and Qt owners alive.
-        A later close attempt can finish once pending work settles.
+        Query on the Qt owner thread after the event loop ends. This does not
+        pump events, wait, or terminate the process itself.
         """
-        self._ctrl.search.begin_close()
-        search_drained = self._search_runner is None or self._search_runner.quiesce()
-        # Startup notifications can reenter close before any worker is submitted.
-        if not search_drained or self._ctrl.search.active_token is not None:
-            if a0 is not None:
-                a0.ignore()
-            return
+        return self._force_close_selected and not self._drained()
+
+    def _runners(self) -> tuple[BackgroundRunner, ...]:
+        return tuple(
+            runner
+            for runner in (self._interactive_runner, self._search_runner)
+            if runner is not None
+        )
+
+    def _drained(self) -> bool:
+        return self._ctrl.search.active_token is None and all(
+            runner.quiesce(timeout_ms=0) for runner in self._runners()
+        )
+
+    def _perform_close(self, event: QCloseEvent | None = None) -> None:
+        if self._search_runner is not None:
+            self._search_runner.stop_accepting()
+        if self._drain_background():
+            self._teardown(event)
+        else:
+            self._present_drain_timeout()
+
+    def _drain_background(self) -> bool:
+        deadline = QDeadlineTimer(self._close_timeout_ms)
+        return (
+            all(
+                runner.quiesce(timeout_ms=deadline.remainingTime())
+                for runner in self._runners()
+            )
+            and self._ctrl.search.active_token is None
+        )
+
+    def _present_drain_timeout(self) -> None:
+        seconds = self._close_timeout_ms / 1000
+        self._dialogs.destructive_confirm(
+            self,
+            DestructiveConfirmation(
+                title="背景工作仍在執行",
+                message=(
+                    f"背景計算還沒完成，要再等 {seconds:g} 秒嗎？\n"
+                    "強制關閉會立刻結束程式，還沒算完的結果會丟掉。"
+                ),
+                action_text="強制關閉",
+                cancel_text="再等一下",
+            ),
+            on_decision=self._event_scope.callback(
+                lambda force: self._on_drain_decision(force=force)
+            ),
+        )
+
+    def _on_drain_decision(self, *, force: bool) -> None:
+        # Let the presenter finish closing the modal before retry or teardown.
+        self._force_close_selected = force
+        callback = self._teardown if force else self._perform_close
+        QTimer.singleShot(0, self._event_scope.callback(callback))
+
+    def _teardown(self, event: QCloseEvent | None = None) -> None:
         self._shutting_down = True
-        self._ctrl.interactive.dispose()
-        if self._interactive_runner is not None:
-            self._interactive_runner.quiesce()
         self._event_scope.close()
-        if isinstance(self._current_editor, LinePickerWidget):
-            self._current_editor.teardown()
-        if isinstance(self._current_editor, FindPointsWidget):
-            self._current_editor.quiesce()
+        self._clear_editor()
         if self._analyze_panel is not None:
-            self._analyze_panel.quiesce()
             self._analyze_panel.dispose()
-        super().closeEvent(a0)
+        self._ctrl.interactive.dispose()
+        if event is None:
+            self.close()
+        else:
+            super().closeEvent(event)
+
+    def _freeze_editor_input(self) -> None:
+        if isinstance(self._current_editor, FindPointsWidget):
+            self._current_editor.stop_input()
+        if self._analyze_panel is not None:
+            self._analyze_panel.stop_input()
+        central = self.centralWidget()
+        if central is not None:
+            central.setEnabled(False)
+        for dialog in self.findChildren(QDialog):
+            if dialog.isVisible():
+                dialog.reject()
+
+    def closeEvent(self, a0: QCloseEvent | None) -> None:
+        """Resolve unsaved changes before freezing input and draining work."""
+        if self._shutting_down:
+            super().closeEvent(a0)
+            return
+        if a0 is not None:
+            a0.ignore()
+        if self._close_requested or self._session_commands.awaiting_decision:
+            return
+        if self._ctrl.has_unsaved_changes:
+            self._session_commands.confirm_close(self._begin_close)
+        else:
+            self._begin_close(a0)
+
+    def _begin_close(self, event: QCloseEvent | None = None) -> None:
+        self._close_requested = True
+        self._freeze_editor_input()
+        self._interactive_runner.stop_accepting()
+        self._ctrl.search.begin_close()
+        if not self._drained():
+            status = self.statusBar()
+            if status is not None:
+                status.showMessage("正在等待背景工作…")
+        if self._ctrl.search.active_token is not None and (
+            self._search_runner is None or self._search_runner.quiesce(timeout_ms=0)
+        ):
+            # A startup notification can request close before the accepted
+            # search has submitted its worker. Let that command return first.
+            QTimer.singleShot(0, self._event_scope.callback(self._perform_close))
+        else:
+            self._perform_close(event)

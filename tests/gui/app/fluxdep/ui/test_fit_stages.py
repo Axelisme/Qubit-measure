@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from matplotlib.collections import PathCollection
-from matplotlib.figure import Figure
-from qtpy.QtCore import QEvent
+from PIL import Image
 from qtpy.QtWidgets import (
-    QApplication,
     QComboBox,
     QLineEdit,
     QPushButton,
@@ -17,27 +15,24 @@ from qtpy.QtWidgets import (
 )
 from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.analysis.fluxdep.search import ParamBounds
-from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
-from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.fluxdep._points import synthetic_pick_state
+from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import (
     perfect_fit_result,
     synthetic_search_input,
 )
 from tests.gui.app.fluxdep._window import (
     click_fit_stage,
-    filter_button,
-    fit_panel,
+    close_discarding_changes,
     fit_stage_button,
     fit_stage_status,
     named,
-    picker_button,
-    show_page,
 )
 
 
@@ -65,40 +60,10 @@ def _statuses(panel: AnalyzePanelWidget) -> tuple[str, str, str]:
     )
 
 
-def _selectors(panel: AnalyzePanelWidget) -> list[SelectorWidget]:
-    """Selector views under panel once deferred Qt deletions have run."""
-    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    return panel.findChildren(SelectorWidget)
-
-
-def _scatter_offsets(figure: Figure) -> list[list[list[float]]]:
-    return [
-        np.asarray(artist.get_offsets()).tolist()
-        for axes in figure.axes
-        for artist in axes.collections
-        if isinstance(artist, PathCollection)
-    ]
-
-
-def _published_view(panel: AnalyzePanelWidget) -> FigureCanvasQTAgg:
-    return named(panel, FigureCanvasQTAgg, "fluxdep.filter.published")
-
-
-def _shows_published_masks(panel: AnalyzePanelWidget, ctrl: Controller) -> bool:
-    """Whether the Filter stage shows what Controller.render_selection draws."""
-    view = _published_view(panel)
-    expected = Figure()
-    ctrl.render_selection(expected)
-    return view.isVisibleTo(panel) and _scatter_offsets(
-        view.figure
-    ) == _scatter_offsets(expected)
-
-
 @pytest.fixture
 def panel(qapp, cross_controller):
     widget = AnalyzePanelWidget(cross_controller)
     widget.show()
-    widget.show_tab("filter")
     yield widget, cross_controller
     widget.quiesce()
     widget.detach()
@@ -113,18 +78,75 @@ def window(qapp, cross_controller):
     view = MainWindow(cross_controller)
     view.show()
     yield view, cross_controller
-    view.close()
+    close_discarding_changes(view)
     view.deleteLater()
     qapp.processEvents()
 
 
-def test_search_locks_until_every_sampled_spectrum_has_a_published_mask(
+def _red_tint_area(path) -> int:
+    with Image.open(path) as screenshot:
+        red, green, blue = np.asarray(
+            screenshot.convert("RGB"), dtype=np.int16
+        ).transpose(2, 0, 1)
+        return int(np.count_nonzero((red - green > 20) & (red - blue > 20)))
+
+
+def test_opening_filter_enables_search_and_reopening_keeps_display_and_undo(
+    window, tmp_path
+):
+    view, _ = window
+    driver = ComponentDriver(view)
+    driver.select_tab("Fit")
+    assert driver.observe(object_name="fluxdep.fit.stage.search").enabled
+    assert driver.observe(object_name="fluxdep.fit.stage.filter").text == "1 Filter ✓"
+    driver.screenshot(tmp_path / "01-filter-open.png")
+
+    driver.click("Erase all")
+    driver.click("Show changes")
+    assert driver.observe("Undo (Ctrl+Z)").enabled
+    assert driver.observe("Show changes").checked is False
+    status = "fluxdep.picker.status"
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 0/4"))
+    erased = "fluxdep.picker.show_erased"
+    assert driver.observe(object_name=erased).checked is False
+    canvas = "fluxdep.picker.spectrum"
+    driver.wheel_at(driver.plot_point(0.5, 4.5, object_name=canvas), steps=1)
+    zoom = driver.plots().axes[0].xlim
+    without_tint = driver.screenshot(tmp_path / "02-filter-erased-tint-off.png")
+    driver.click(object_name=erased)
+    assert driver.observe(object_name=erased).checked is True
+    with_tint = driver.screenshot(tmp_path / "03-filter-erased-tint-on.png")
+    assert _red_tint_area(with_tint) > _red_tint_area(without_tint) + 10_000
+
+    driver.click(object_name="fluxdep.fit.stage.search")
+    driver.screenshot(tmp_path / "04-search-unlocked.png")
+    driver.click(object_name="fluxdep.fit.stage.filter")
+    assert driver.observe("Show changes").checked is False
+    assert driver.observe(object_name=erased).checked is True
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 0/4"))
+    assert driver.plots().axes[0].xlim == zoom
+    reopened = driver.screenshot(tmp_path / "05-filter-reopened.png")
+    assert _red_tint_area(reopened) > _red_tint_area(without_tint) + 10_000
+    assert driver.observe("Undo (Ctrl+Z)").enabled
+    driver.click("Undo (Ctrl+Z)")
+    qt_until(
+        lambda: driver.observe(object_name="fluxdep.picker.status").text.startswith(
+            "Selected 4/4"
+        ),
+        label="Filter projection after Undo",
+    )
+    restored = driver.screenshot(tmp_path / "06-filter-restored.png")
+    assert _red_tint_area(restored) < _red_tint_area(reopened) - 10_000
+
+
+def test_search_inputs_lock_until_every_sampled_spectrum_has_a_published_mask(
     panel, search_database_hdf5
 ):
     widget, ctrl = panel
+    driver = ComponentDriver(widget)
     assert _statuses(widget) == ("open", "locked", "locked")
     assert not fit_stage_button(widget, "search").isEnabled()
-    ctrl.set_selection(np.array([True, False, True, True]))
+    ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}), 0.0)
     assert _statuses(widget) == ("done", "open", "locked")
     click_fit_stage(widget, "search")
     assert widget.current_tab == "search"
@@ -133,171 +155,52 @@ def test_search_locks_until_every_sampled_spectrum_has_a_published_mask(
     assert _statuses(widget) == ("done", "done", "open")
     click_fit_stage(widget, "show")
     assert widget.current_tab == "show"
-    # New points for b drop b's mask: Filter is no longer complete, so Search
-    # locks and Show locks with it, though the old result is still recorded.
-    ctrl.set_points("b", np.array([0.8]), np.array([4.8]))
-    assert ctrl.state.fit.has_result
-    assert _statuses(widget) == ("open", "locked", "locked")
-    assert not fit_stage_button(widget, "search").isEnabled()
+    # The first points for a never-filtered spectrum make Filter incomplete.
+    # The previous fit stays exportable while new searches and Show are locked.
+    ctrl.set_points(
+        "empty",
+        np.array([0.2]),
+        np.array([4.3]),
+        synthetic_pick_state(ctrl.state, "empty"),
+    )
+    assert _statuses(widget) == ("open", "done", "locked")
     assert not fit_stage_button(widget, "show").isEnabled()
     # Show stays shown: Display is off, the local view toolbar stays on.
     assert widget.current_tab == "show"
     assert _show_inputs_enabled(widget) == (False, False)
     assert named(widget, QToolBar, "fluxdep.show.toolbar").isEnabled()
 
+    driver.click(object_name="fluxdep.fit.stage.search")
+    assert not driver.observe(object_name="fluxdep.fit.search_db").enabled
+    assert not driver.observe(object_name="fluxdep.fit.bounds_preset").enabled
+    assert not driver.observe(object_name="fluxdep.fit.search").enabled
+    assert driver.observe(object_name="fluxdep.fit.export_params").enabled
 
-def test_live_filter_draft_locks_search_and_show_until_discard_or_finish(
-    panel, search_database_hdf5
+
+def test_unaligned_points_lock_filter_search_and_show(
+    window, search_database_hdf5, tmp_path
 ):
-    widget, ctrl = panel
-    ctrl.set_selection(np.array([True, True, True, True]))
-    _record_fit(ctrl, search_database_hdf5)
-    assert _statuses(widget) == ("done", "done", "open")
-    filter_button(widget, "edit").click()
-    assert _statuses(widget) == ("draft", "locked", "locked")
-    filter_button(widget, "discard").click()
-    assert ctrl.interactive.current_cross_selection() is None
-    assert _statuses(widget) == ("done", "done", "open")
-    filter_button(widget, "edit").click()
-    assert _statuses(widget) == ("draft", "locked", "locked")
-    (selector,) = _selectors(widget)
-    picker_button(selector, "finish").click()
-    assert ctrl.interactive.current_cross_selection() is None
-    assert _statuses(widget) == ("done", "done", "open")
-
-
-def test_filter_edit_remains_available_after_leaving_fit(window, tmp_path):
     view, ctrl = window
-    ctrl.set_selection(np.array([True, False, True, False]))
+    # Load a sampled but not yet aligned source through State's entry seam.
+    entry = ctrl.state.get_spectrum("b")
+    ctrl.remove_spectrum("b")
+    ctrl.state.put_spectrum(replace(entry, aligned=False))
+    ctrl.set_active_spectrum("b")
     driver = ComponentDriver(view)
 
-    def preview_ready() -> bool:
-        return any(
-            widget.text.startswith("Selected ") for widget in driver.visible().widgets
-        )
-
     driver.select_tab("Fit")
-    driver.screenshot(tmp_path / "01-published.png")
-    assert driver.observe(object_name="fluxdep.filter.published").visible
-    assert driver.observe(object_name="fluxdep.filter.edit").enabled
-    assert not driver.observe(object_name="fluxdep.filter.discard").enabled
-
-    driver.click(object_name="fluxdep.filter.edit")
-    qt_until(preview_ready, label="Filter preview")
-    driver.screenshot(tmp_path / "02-edit.png")
-    assert driver.observe(object_name="fluxdep.picker.finish").enabled
-    assert driver.observe(object_name="fluxdep.filter.discard").enabled
-    assert not driver.observe(object_name="fluxdep.filter.published").visible
+    driver.screenshot(tmp_path / "01-fit-locked.png")
+    for stage in ("filter", "search", "show"):
+        assert not driver.observe(object_name=f"fluxdep.fit.stage.{stage}").enabled
+    assert driver.observe("Align all spectra with points to use Filter.").visible
 
     driver.select_tab("Spectra")
-    driver.screenshot(tmp_path / "03-spectra.png")
-    assert driver.tabs("Spectra").current == "Spectra"
+    driver.click(object_name="fluxdep.stage.align")
+    driver.screenshot(tmp_path / "02-align-b.png")
     driver.select_tab("Fit")
-    qt_until(preview_ready, label="Filter preview after reattaching the draft")
-    driver.screenshot(tmp_path / "04-return-to-draft.png")
-    assert driver.observe(object_name="fluxdep.picker.finish").enabled
-
-    driver.click(object_name="fluxdep.picker.finish")
-    driver.screenshot(tmp_path / "05-finished.png")
-    assert driver.observe(object_name="fluxdep.filter.published").visible
-    assert driver.observe(object_name="fluxdep.filter.edit").enabled
-    assert not driver.observe(object_name="fluxdep.filter.discard").enabled
-
-
-def test_published_view_follows_a_new_publication(panel):
-    widget, ctrl = panel
-    assert _shows_published_masks(widget, ctrl)
-    ctrl.set_selection(np.array([False, True, True, False]))
-    assert _shows_published_masks(widget, ctrl)
-
-
-def test_edit_opens_a_session_and_leaving_filter_keeps_its_draft(window):
-    view, ctrl = window
-    show_page(view, "fit")
-    panel = fit_panel(view)
-    assert panel is not None
-    filter_button(panel, "edit").click()
-    context = ctrl.interactive.current_cross_selection()
-    assert context is not None
-    (selector,) = _selectors(panel)
-    assert not _published_view(panel).isVisibleTo(panel)
-    assert not filter_button(panel, "edit").isEnabled()
-    assert filter_button(panel, "discard").isEnabled()
-    context.plugin.stroke.execute(
-        context.session, BrushStroke((BrushPoint(0.0, 4.0),), 0.0, "erase")
-    )
-    draft = context.session.snapshot().selected.tolist()
-
-    # A programmatic stage switch also leaves Filter.
-    panel.show_tab("search")
-    assert _selectors(panel) == []
-    assert ctrl.interactive.current_cross_selection() is context
-    panel.show_tab("filter")
-    (selector,) = _selectors(panel)
-    assert selector.get_result().selected.tolist() == [False, True, True, True]
-    assert ctrl.interactive.current_cross_selection() is context
-    assert context.session.snapshot().selected.tolist() == draft
-    assert context.session.can_undo()
-
-    # Leaving the Fit page keeps the same draft as well.
-    show_page(view, "spectra")
-    assert _selectors(panel) == []
-    show_page(view, "fit")
-    assert panel.current_tab == "filter"
-    assert len(_selectors(panel)) == 1
-    assert ctrl.interactive.current_cross_selection() is context
-    assert context.session.snapshot().selected.tolist() == draft
-
-
-def test_edit_starts_from_the_published_mask_and_discard_keeps_it(panel):
-    widget, ctrl = panel
-    ctrl.set_selection(np.array([True, False, True, False]), 0.025)
-    filter_button(widget, "edit").click()
-    context = ctrl.interactive.current_cross_selection()
-    assert context is not None
-    assert context.session.snapshot().selected.tolist() == [True, False, True, False]
-    assert context.session.snapshot().min_distance == 0.025
-    context.plugin.clear.execute(context.session, None)
-    filter_button(widget, "discard").click()
-    assert ctrl.interactive.current_cross_selection() is None
-    assert ctrl.state.selection_mask().tolist() == [True, False, True, False]
-    assert _selectors(widget) == []
-    assert _shows_published_masks(widget, ctrl)
-
-
-def test_finish_publishes_the_draft_and_returns_to_the_published_view(panel):
-    widget, ctrl = panel
-    filter_button(widget, "edit").click()
-    context = ctrl.interactive.current_cross_selection()
-    assert context is not None
-    context.plugin.stroke.execute(
-        context.session, BrushStroke((BrushPoint(1.0, 5.0),), 0.0, "erase")
-    )
-    (selector,) = _selectors(widget)
-    picker_button(selector, "finish").click()
-    assert ctrl.interactive.current_cross_selection() is None
-    assert ctrl.state.selection_mask().tolist() == [True, True, False, True]
-    assert _selectors(widget) == []
-    assert _shows_published_masks(widget, ctrl)
-
-
-def test_edit_without_points_stays_disabled(qapp):
-    from zcu_tools.gui.app.fluxdep.state import FluxDepState
-
-    ctrl = Controller(FluxDepState())
-    widget = AnalyzePanelWidget(ctrl)
-    try:
-        widget.show_tab("filter")
-        edit = filter_button(widget, "edit")
-        assert not edit.isEnabled()
-        edit.click()
-        assert ctrl.interactive.current_cross_selection() is None
-        assert _statuses(widget) == ("open", "locked", "locked")
-    finally:
-        widget.quiesce()
-        widget.dispose()
-        widget.deleteLater()
-        ctrl.interactive.dispose()
+    driver.screenshot(tmp_path / "03-fit-unlocked.png")
+    for stage in ("filter", "search"):
+        assert driver.observe(object_name=f"fluxdep.fit.stage.{stage}").enabled
 
 
 def _search_inputs_enabled(panel: AnalyzePanelWidget) -> tuple[bool, bool]:
@@ -322,23 +225,28 @@ def test_a_locked_search_is_shown_disabled_until_it_unlocks(panel):
     assert widget.current_tab == "search"
     assert fit_stage_status(widget, "search") == "locked"
     assert _search_inputs_enabled(widget) == (False, False)
-    ctrl.set_selection(np.array([True, True, True, True]))
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
     assert _search_inputs_enabled(widget) == (True, True)
 
 
 def test_search_stays_shown_but_disabled_when_it_locks_later(panel):
     widget, ctrl = panel
-    ctrl.set_selection(np.array([True, True, True, True]))
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
     click_fit_stage(widget, "search")
     assert _search_inputs_enabled(widget) == (True, True)
-    # A Filter draft locks Search; the user keeps seeing Search.
-    ctrl.interactive.begin_cross_selection()
+    # Republishing points for a previously filtered spectrum preserves completion.
+    ctrl.set_points(
+        "b", np.array([0.8]), np.array([4.8]), synthetic_pick_state(ctrl.state, "b")
+    )
     assert widget.current_tab == "search"
-    assert _search_inputs_enabled(widget) == (False, False)
-    ctrl.interactive.cancel_selection()
     assert _search_inputs_enabled(widget) == (True, True)
-    # New points for b drop its mask: Search locks again, still shown.
-    ctrl.set_points("b", np.array([0.8]), np.array([4.8]))
+    # The first points for a spectrum without a region lock Search again.
+    ctrl.set_points(
+        "empty",
+        np.array([0.2]),
+        np.array([4.3]),
+        synthetic_pick_state(ctrl.state, "empty"),
+    )
     assert widget.current_tab == "search"
     assert _search_inputs_enabled(widget) == (False, False)
 
@@ -350,13 +258,18 @@ def test_show_stays_shown_with_display_disabled_while_locked(
     widget.show_tab("show")
     assert fit_stage_status(widget, "show") == "locked"
     assert _show_inputs_enabled(widget) == (False, False)
-    ctrl.set_selection(np.array([True, True, True, True]))
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
     _record_fit(ctrl, search_database_hdf5)
     assert _show_inputs_enabled(widget) == (True, True)
-    ctrl.interactive.begin_cross_selection()
+    ctrl.set_points(
+        "empty",
+        np.array([0.2]),
+        np.array([4.3]),
+        synthetic_pick_state(ctrl.state, "empty"),
+    )
     assert widget.current_tab == "show"
     assert _show_inputs_enabled(widget) == (False, False)
     # The toolbar only moves this viewer's view of the drawing.
     assert named(widget, QToolBar, "fluxdep.show.toolbar").isEnabled()
-    ctrl.interactive.cancel_selection()
+    ctrl.interactive.begin_cross_selection()
     assert _show_inputs_enabled(widget) == (True, True)

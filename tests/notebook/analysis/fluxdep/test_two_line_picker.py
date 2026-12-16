@@ -182,10 +182,12 @@ def test_compute_aligned_positions_is_pure_and_in_range():
     assert -5.0 <= integer <= 5.0
 
 
-def test_apply_positions_sets_both_lines():
+def test_apply_positions_sets_close_lines_and_rejects_coincidence():
     picker = _make_picker()
-    picker.apply_positions(1.25, -2.5)
-    assert picker.positions() == (1.25, -2.5)
+    picker.apply_positions(1.25, 1.3125)
+    with pytest.raises(ValueError, match="separated"):
+        picker.apply_positions(1.25, 1.25)
+    assert picker.positions() == (1.25, 1.3125)
 
 
 def test_auto_align_keeps_positions_in_range():
