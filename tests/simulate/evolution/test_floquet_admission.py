@@ -15,6 +15,8 @@ from zcu_tools.simulate.evolution import (
     EnvelopeSpec,
     ModelSource,
     NoValidKernel,
+    SecularDrive,
+    SecularModel,
     read_capture_metadata,
 )
 
@@ -437,7 +439,9 @@ def test_inspect_pulsed_stark_plateau_waits_for_live_density(
 ) -> None:
     source, batch = _pulsed_stark_plateau(grouped_bath=grouped_bath)
     batch = batch.select_points(range(point_count))
-    families = ("floquet", "dop853") if grouped_bath else None
+    # Unlike evolve with an explicit DOP853 pin, inspection needs an allowed
+    # single-tone candidate for the heating pulse before it can reach the plateau.
+    families = ("t6", "floquet", "dop853") if grouped_bath else None
     with closing(source), closing(Engine(1, backend="cpu")) as engine:
         inspection = segment_routing.inspect_dispatch(
             engine, source, (batch,), families=families
@@ -454,43 +458,46 @@ def test_inspect_pulsed_stark_plateau_waits_for_live_density(
 
 
 def test_floquet_sidebands_preserve_common_jump_coherence() -> None:
-    case = floquet_case("sideband")
-    with closing(case.source):
-        base = case.source.model((0,))
-    # Two isolated spectator sectors see the same drives. A common relaxation
-    # jump transfers their mutual coherence from the excited to the ground
-    # manifold, with a relative phase that independent jumps would erase.
-    sectors = np.eye(2)
-    rates = np.kron(sectors, base.rates_per_ns)
+    # |gg>, |ge>, |eg>, |ee>: two near-resonant circular tones drive the
+    # first qubit. Relaxation of the spectator groups the 1→0 and 3→2 lines.
+    lowering = np.zeros((4, 4), complex)
+    lowering[0, 2], lowering[1, 3] = 0.01, 0.01j
+    x = lowering + lowering.conj().T
+    y = 1j * (lowering - lowering.conj().T)
+    rates = np.zeros((4, 4))
+    rates[0, 1] = rates[2, 3] = 0.004
     amplitude = np.sqrt(rates[0, 1])
-    model = replace(
-        base,
-        energies_ghz=np.concatenate((base.energies_ghz, base.energies_ghz + 0.27)),
-        eigenvectors=np.eye(4, dtype=complex),
-        drives=tuple(
-            replace(
-                drive,
-                in_phase_ghz=np.kron(sectors, drive.in_phase_ghz),
-                quadrature_ghz=np.kron(sectors, drive.quadrature_ghz),
-            )
-            for drive in base.drives
-        ),
-        rates_per_ns=rates,
-        dephasing_per_ns=np.zeros_like(rates),
-        coherence_groups=(((0, 1, complex(amplitude)), (2, 3, 1j * amplitude)),),
+    # The jump phases differ from the drive phases, so the bath is not
+    # invariant under Stark dressing. Small dressed splittings keep these
+    # oscillating terms near resonance instead of relying on k=0 playback.
+    model = SecularModel(
+        (0,),
+        "sideband-spectator-relaxation",
+        np.array([0.0, 0.05, 0.254, 0.304]),
+        np.eye(4, dtype=complex),
+        (SecularDrive("stark", x, y), SecularDrive("probe", x, y)),
+        rates,
+        np.zeros_like(rates),
+        coherence_groups=(((0, 1, complex(amplitude)), (2, 3, -1j * amplitude)),),
     )
+    batch = timeline(1, 32.0)
+    envelope = EnvelopeSpec("constant")
+    tracks = (
+        drive_track(batch, envelope, frequency=0.25, gain=0.2, port="stark"),
+        drive_track(batch, envelope, frequency=0.252, gain=0.005, port="probe"),
+    )
+    batch = replace(batch, tracks=tracks)
     with (
         closing(Engine(1, backend="cpu")) as engine,
         closing(coherent_source(model)) as source,
         closing(coherent_source(replace(model, coherence_groups=()))) as split,
     ):
-        result = segment_routing.evolve(
-            engine, source, (case.batch,), families=("floquet",)
-        )
-        reference = converged_reference(source, case.batch)
-        split_reference = converged_reference(split, case.batch)
+        result = segment_routing.evolve(engine, source, (batch,), families=("floquet",))
+        reference = converged_reference(source, batch)
+        split_reference = converged_reference(split, batch)
     assert result.paths.segments_by_kernel == {"floquet": 1}
     assert not result.paths.guard_failed_by_family
+    assert not result.paths.guard_unchecked_by_family
     assert density_error(reference.density, split_reference.density) > 2e-3
     assert density_error(result.densities, reference.density) <= 1e-3
 
