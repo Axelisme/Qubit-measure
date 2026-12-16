@@ -16,6 +16,7 @@ from ._carrier_plan import populate_carrier_plan
 from ._common_frame_dispatch import preferred as common_frame_preferred
 from ._dispatch_guard import (
     FULL_LOSS_PRECONDITIONS,
+    domains,
     explicit_preconditions,
     pending_state_rows,
 )
@@ -58,7 +59,13 @@ from ._shaped_dispatch import (
 )
 from ._shared_multitone_dispatch import route_sampled, split_gate_outsiders
 from ._slow_dispatch import direct_preferred as slow_direct_preferred
-from ._two_tone_dispatch import floquet_plan, quote_two_tone, with_state_pricing
+from ._two_tone_dispatch import (
+    floquet_cold_usage,
+    floquet_plan,
+    quote_two_tone,
+    use_cold_floquet_offer,
+    with_state_pricing,
+)
 from .exceptions import NoValidKernel
 from .kernel import (
     AssessedGuard,
@@ -75,7 +82,6 @@ from .kernels.common_frame_kernel import CommonFrameKernel
 from .kernels.dop853 import DOP853Kernel
 from .kernels.floquet import FloquetKernel
 from .kernels.multitone_rwa import MultitoneRWAKernel
-from .kernels.slow_envelope import low_carrier
 from .secular import ModelSource
 from .workplan import WorkPlan
 
@@ -103,33 +109,6 @@ def populate_work_plan(
         raise Cancelled()
     populate_single_gate_plan(table, source, plan, budget)
     populate_multitone_inventory(table, source, plan, budget)
-
-
-def _domains(geometry: Geometry) -> dict[str, NDArray[np.bool_]]:
-    """Partition structural row domains before costs and numerical guards.
-
-    Each domain's classifier owns its named candidate choices.
-    """
-    table = geometry.table
-    secular_only = ~table.has_collapse_operators
-    flux = geometry.flux_drive & (table.tones > 0) & secular_only
-    ordinary = ~flux & secular_only
-    constant = table.constant_envelopes(np.arange(len(table.timeline), dtype=np.int64))
-    single = ordinary & (table.tones == 1)
-    slow = single & constant
-    if table.tone_frequency_ghz.shape[1]:
-        slow &= low_carrier(table.tone_frequency_ghz[:, 0])
-    adiabatic = geometry.flux_drive & (table.tones == 0) & secular_only
-    return {
-        "idle": (table.tones == 0) & ~adiabatic & secular_only,
-        "adiabatic": adiabatic,
-        "flux": flux,
-        "slow": slow,
-        "plateau": single & constant & ~slow,
-        "shaped": single & ~constant,
-        "two": ordinary & (table.tones == 2) & constant,
-        "multiple": ordinary & (((table.tones == 2) & ~constant) | (table.tones >= 3)),
-    }
 
 
 def require(
@@ -175,7 +154,7 @@ class Classifier:
         self.context = context
         self.source, self.budget = context.source, context.budget
         self.table = geometry.table
-        self.domains = _domains(geometry)
+        self.domains = domains(geometry)
         self.names = np.full(len(self.table.timeline), "", dtype="U16")
         self.costs = np.zeros(len(self.names))
         self.deferred = np.zeros(len(self.names), dtype=bool)
@@ -871,9 +850,28 @@ class Classifier:
         ]
         if not len(selected):
             return
-        if self.two_tone_prices is None:
-            self.two_tone_prices = quote_two_tone(self.table, rows, self.context)
         expanded = expanded_direct(self.table, selected, self.context, self.kernels)
+        use_cold_offer = use_cold_floquet_offer(self.kernels, self.context)
+        if self.two_tone_prices is None:
+            cold_usage = ()
+            if use_cold_offer:
+                # A Floquet pin deferred to its worker has no family name yet.
+                pins = np.fromiter(
+                    (
+                        row
+                        for row, use in self.geometry.routes.items()
+                        if use.family == "floquet"
+                        and self.domains["two"][row]
+                        and (self.names[row] == "floquet" or self.deferred[row])
+                    ),
+                    dtype=np.int64,
+                )
+                cold_usage = floquet_cold_usage(
+                    self.table, np.union1d(selected[~expanded], pins), self.context
+                )
+            self.two_tone_prices = quote_two_tone(
+                self.table, rows, self.context, cold_usage=cold_usage
+            )
         prefix = ("multitone_rwa",) if "multitone_rwa" in self.kernels else ()
         self.accept(
             "two",
@@ -882,10 +880,13 @@ class Classifier:
             cost_skipped=("common_frame",),
         )
         selected = selected[~expanded]
-        direct = (
-            self.two_tone_prices.direct[selected]
-            < self.two_tone_prices.floquet[selected]
+        # ADR-0078: only the default initial comparison uses the cold offer.
+        floquet_offer = (
+            self.two_tone_prices.floquet_cold_offer
+            if use_cold_offer
+            else self.two_tone_prices.floquet
         )
+        direct = self.two_tone_prices.direct[selected] < floquet_offer[selected]
         # Production DOP853 accepts every valid row and is terminal here.
         # Keep the Floquet tail for injected same-name kernels that may reject.
         self.accept(
