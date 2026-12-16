@@ -15,30 +15,16 @@ basis:
 
 ## 結論
 
-2026-11-22，使用者選擇新檔用中性軸名，舊軸不符就按現有 Load 契約拒絕。舊檔原樣保留，用對應舊版讀取。這個選擇只適用於已確認只有模擬器測試資料的家族。規則見 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#只有模擬測試資料時的舊結果格式)。
+使用者 2026-11-22 裁定 two-qubit 新檔改用中性位置軸名。舊檔原樣保留，不相容 layout 由既有 Load 拒絕，用舊版開啟。這個取捨只適用已確認只有模擬器測試資料的家族；[ADR-0063〈歷史 Load 與 cfg 版本〉](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)說明不確定資料來源時的處置。
 
-## 問題
+## 為什麼只升 cfg major 不夠
 
-前一次同意的是 cfg 改名升 major，仍讀回相容的 Result 和 metadata。本次也要改 HDF5 的位置軸。Native restore 先檢查結果 layout 才處理 cfg，所以同 shape 的 `terminal_f1` 與 `terminal_qubit1` 不是可互換的宣告。只升 cfg major 無法讓兩份 layout 一起讀入。
+Native restore 先驗結果 layout，才解讀 cfg。即使 shape 相同，`terminal_f1` 和 `terminal_qubit1` 也不是同一個軸。裁定前，合成 joint_readout 的原 spec 可完整 roundtrip 36 個計數；只換新宣告，舊檔就在結果軸驗證被拒絕。這不同於 Local Z 的 cfg-only 改名：layout 相容時，仍可回傳 Result、metadata 和 `cfg=None`。
 
-## 考慮過的選項與比較
+- 保留 F1/F2 舊軸、只改 cfg、表單和圖，舊檔能讀，但新 HDF5 仍是舊名。另加一組持久 key 與顯示 label 也不能消掉既有 layout 差異，本案不需要通用格式機制。
+- 支援兩套 layout 要由實驗聲明歷史 layout，讓共用 restore 按完整軸和變數辨識，還要處理錯序或混合宣告。不能把 cfg major 當結果格式版本；通用容器也不負責實驗歷史。
+- 使用者說「我沒有舊資料，可以直接換到新格式」，並說 chain、herald 和 two_qubit 沒跑過實機，只有模擬器測試資料。因此採改動最小的嚴格切換，不為舊檔加 reader 或離線轉換。這次未批准改 chain 或 heralding 格式，未取消 cfg 版號或原檔保留規則。
 
-保留舊軸，僅改 cfg、表單與圖，可以維持原檔讀取，但新 HDF5 還是顯示 F1/F2。同時支援兩種 layout 則需由實驗聲明歷史 layout，共用 restore 依完整軸和 variable 辨識，不能拿 cfg major 當結果版本。直接改新檔且保留嚴格 reader 的改動最小，代價是舊檔需在舊版開。
+## 範圍與依據
 
-裁定前曾以合成 joint_readout 結果驗證原 spec 的 36 個計數可完整 roundtrip；只換宣告後，舊檔在結果軸驗證就被拒絕。這一點區別於 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本) 的 Local Z cfg-only 改名例。既有 Load 在 layout 相容時仍回傳 Result、metadata 與 `cfg=None`。實驗擁有映射，通用容器不認實驗歷史，沿用 [ADR-0063](../adr/0063-persistence-ownership.md) 與 [ADR-0080](../adr/0080-datafile-generic-container.md)。
-
-使用者答「我沒有舊資料，可以直接換到新格式」，並說 chain、herald 和 two_qubit 沒有在實機上跑過，只有模擬器測試資料。這收窄了舊檔直接 Load 的承諾，沒有取消 cfg 版本或原檔保存規則。
-
-## 被否決的選項與理由
-
-- 保留舊軸：會捨棄已確認的新檔命名。
-- 加歷史 reader 或離線轉換：目前沒有實機歷史結果需要它。歷史 layout、錯序或混合宣告會多一組維護與驗證責任。
-- 新增另一套持久 key 和顯示 label 宣告：不能免去已存在的 layout 差異，且本次不需要通用格式機制。
-
-## 留下的問題
-
-有實機資料或不知道資料來源的家族，不能直接套用本次取捨。原決定沒有批准改 chain 或 heralding 的格式。Two-qubit 只改位置軸名，不改 tag、variables、raw Result 欄位、軸序、座標、單位、shape 或 dtype。
-
-## 依據
-
-原始調查與合成檔未入庫。舊 joint_readout 的保存宣告可查 basis commit。對外的舊檔處理步驟在 [two-qubit guide](../../zcu_lab/v2/two_qubit/guide.md#open-defaults-and-manual-apply)。
+Two-qubit 當時只改位置軸名，不改 tag、變數、原始 Result 欄位、軸序、座標、單位、shape 或 dtype。舊宣告可查 basis commit；原始調查及合成檔未入庫。操作員如何以對應版本開舊檔，見 [two-qubit guide 的通用 Load 操作](../../zcu_lab/v2/two_qubit/guide.md#open-defaults-and-manual-apply)。

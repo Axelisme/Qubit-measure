@@ -21,4 +21,4 @@ Chevron 等表單先複製兩條 CZ drive，才能隱藏 `freq` 並填零。Run 
 
 CZ amplitude 的舊 guide 承諾 Open 給可編輯的 inline pulse，Constructive phase 也可能要換 carrier。兩者都能先引用，再明確複製試調；CZ amplitude 寫回依舊取該次 Run 的 pulse，不回頭讀現在的 library。
 
-本題不改 Slot、轉 inline 或持久化機制。掃頻與固定頻率原由 two-qubit drive cfg 分別檢查，非通用 Slot 的規則。當時[掃頻 drive cfg 的 minor 變更](2026-11-24-swept-drive-cfg-minor.md)放寬 carrier 相等限制。使用者 11-24 追認五個入口升 minor 的代裁，見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。後來 [CZ gate](2026-12-05-cz-gate-module.md#考慮過的選項與比較)恢復共同載波，只保留預設引用 library 的做法。原問答未入庫。
+本題不改 Slot、轉 inline 或持久化機制。掃頻與固定頻率原由 two-qubit drive cfg 分別檢查，非通用 Slot 的規則。當時[掃頻 drive cfg 的 minor 變更](2026-11-24-swept-drive-cfg-minor.md)放寬 carrier 相等限制。使用者 11-24 追認五個入口升 minor 的代裁，見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。後來 [CZ gate](2026-12-05-cz-gate-module.md#為什麼合成一筆)恢復共同載波，只保留預設引用 library 的做法。原問答未入庫。

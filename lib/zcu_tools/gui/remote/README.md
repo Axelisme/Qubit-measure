@@ -1,86 +1,27 @@
-# `zcu_tools.gui.remote` — shared remote adapter
+**讀者：** framework-dev。組裝 NDJSON RPC adapter，查參數驗證、回覆送出及本機 discovery。
 
-**讀者：** framework-dev。共用 NDJSON RPC 傳輸、排程與連線契約。
+# `zcu_tools.gui.remote`
 
-This package owns NDJSON framing, typed envelopes, authentication, socket queues,
-owner-scheduler dispatch and diagnostic delivery. Measure supplies methods and
-application authority; transport does not own experiment policy.
-`RemoteAppSpec` groups handshake metadata, the method registry and reply
-continuations. Socket options, the owner scheduler and a control identity are
-separate, required constructor inputs.
+## 組裝與放行
 
-Measure injects the same `ControlIdentity` used by its Qt frontend.
-Business methods require holder by default; explicit readonly declarations allow
-observers. Control management and catalog remain callable with their own admission
-rules. Dispatch checks current holder on the owner loop before domain effects.
-Fixed socket identity, trusted labels, lock/reclaim and structured refusals are
-specified in [ADR-0070](../../../../docs/adr/0070-control-identity.md).
+將 app 的握手資料、method registry 和回覆後動作裝入 [`RemoteAppSpec`](control_service.py)。建立 `RemoteControlServiceBase` 時另傳 socket options、owner scheduler 和 app 已持有的 `ControlIdentity`；呼叫 `start()` 才開 socket。
 
-Reads return current projections, not mutation baselines. MCP does not keep a
-second authority or version table. Authentication, exposure, domain validation,
-busy checks and source-bound operations remain independent.
+[ADR-0068〈分層與連線〉](../../../../docs/adr/0068-remote-transport.md#分層與連線)定義認證與 RPC／MCP 分工；[〈Method 與一致性〉](../../../../docs/adr/0068-remote-transport.md#method-與一致性)說明 owner dispatch、唯讀等待的例外及未確認的 mutation 為何不可盲目重送。[ADR-0070〈RPC 與 GUI 寫入〉](../../../../docs/adr/0070-control-identity.md#rpc-與-gui-寫入)定義 holder、observer 和本機唯讀的門檻。Measure 專屬方法、回覆和診斷見 [Measure RPC 契約](../app/measure/remote/README.md)。
 
-RPC is measure's remote control interface. Measure MCP composes RPCs into
-tools without duplicating the app's state or validation. The Measure GUI owner
-supplies analysis figures to both the GUI and MCP.
+## 參數驗證
 
-`NdjsonRpcEndpoint.reply_ok(on_complete=...)` binds a single reply's terminal
-send callback at enqueue. `ReplyDelivery.DELIVERED` means every byte of the success frame
-was sent to the OS socket, not that the peer acknowledged or consumed it.
-Encoding/enqueue/send failure and close/stop complete with `ReplyDelivery.FAILED`. Callbacks run
-once outside transport locks on the completing thread and must not block.
-`RemoteAppSpec.reply_continuations` maps accepted methods to owner-thread actions.
-Shared dispatch posts these actions after terminal send, including failure;
-handler rejection does not run an action. No new timeout or wire message is added.
+[`ParamSpec`](param_spec.py) 的 docstring 區分 schema 和驗值。普通 `ARRAY` 只驗外層 list，不驗宣告的 item schema；`NUMBER_PAIRS` 則驗每組的形狀與有限數值。選項值由方法的領域契約提供；例如 [Measure 的具名視窗](../app/measure/remote/README.md#named-dialogs) 從 `DialogName` 產生 enum，transport 不另存一份。領域 owner 用同一常數宣告範圍並驗值，有相依限制則寫入 `description`。`omit_when_missing` 不等於 `nullable`。
 
-Response failure or timeout can follow a committed command. Transport neither
-rolls back domain effects nor retries requests. Controller diagnostics retain
-their independent broadcast and queue/backpressure behavior.
+[`validate_params`](param_spec.py) 成功時忽略未宣告的參數。宣告欄位有錯時，只將第一個錯誤放入單行 `invalid_params` 訊息。診斷的 `error.data.params` 按宣告順序列 `{name, type, required}`，`type` 用 JSON Schema 表示，任意 JSON 為 `"json"`。`error.data.unknown` 按請求順序列未宣告的 `{name}`，有相近的宣告名才附 `suggestion`，沒有未知參數則回空 list。預期錯誤的共用分類見 [GUI 的 Expected Errors](../README.md#expected-errors-expected_errorpy)。
 
-`validate_params` ignores undeclared parameters when validation succeeds.
-When a declared parameter is missing or invalid, `invalid_params` reports the
-first failure and appends the following details to its one-line message:
+## 回覆與連線
 
-- `error.data.params` lists each declared wire parameter as
-  `{name, type, required}` in declaration order. `type` is the JSON Schema type
-  (a list for nullable types) or `"json"` when any JSON value is accepted.
-- `error.data.unknown` lists undeclared parameters as `{name}` in request order.
-  An entry includes `suggestion` if a declared name is close enough. The list
-  is empty when the request has no undeclared parameters.
+每則 NDJSON request 或 response 最多 8 MiB UTF-8 bytes，不含換行。不分批；[Measure〈Context snapshot〉](../app/measure/remote/README.md#context-snapshot)列完整 context 失敗後可改用的查詢。每條連線有 16 MiB 待送預算，包含 queue 和 writer 正在送的完整 encoded frame，送完才釋放。Socket 暫不可寫時 writer 保存 byte cursor，接續傳送，不重送整個 frame。掉線（含超預算）由 I/O thread 叫 router 清理；主動 `stop()` 則由 State owner 同步叫 router，再退役各連線的 queue。
 
-`ParamSpec.minimum` / `maximum` project inclusive numeric JSON-schema limits.
-These declarations do not add generic range admission: domain owners validate
-ranges and provide the same constants to schemas, including dependent limits
-in descriptions.
+若 RPC 回覆無法編碼，endpoint 嘗試送有界的 `internal` 錯誤，reason 為 `response_encoding_failed`。若 fallback 仍不能編碼或 reply queue 拒收，終止該連線。Push 有獨立的 drop policy，見 [`NdjsonRpcEndpoint`](rpc_endpoint.py)；這些規則不解讀 method、guard 或 operation。
 
-`ParamSpec.nullable=True` admits explicit null as `None`, independently of
-whether the key is required. Schemas retain required keys and add `"null"` to
-the declared type and enum when present. JSON parameters keep their untyped
-schema. The default `False` preserves existing null handling: required values
-reject null, while optional values use their declared default. Missing optional
-keys still use that default, even when nullable is True.
+[`NdjsonRpcEndpoint.reply_ok`](rpc_endpoint.py) 的 `on_complete` 綁定這一則回覆，完成的 thread 在 transport lock 外呼叫一次。Callback 不可阻塞。`ReplyDelivery` 的成功及失敗條件見同一 docstring，不能從成功推論 peer 已讀。要將後續動作交 owner thread，用 [`RemoteAppSpec.reply_continuations`](control_service.py)；這不是 transport 重試或回滾。實例見 [Measure〈Shutdown receipt〉](../app/measure/remote/README.md#shutdown-receipt)。Controller 診斷走獨立投遞，見 [ADR-0068〈事件與錯誤〉](../../../../docs/adr/0068-remote-transport.md#事件與錯誤)。
 
-`ParamSpec.omit_when_missing=True` 讓 optional、default=None 的欄位在 absent 時不進 handler params，explicit null 仍以 None 傳入。Handler 可用 membership 判斷有沒有提供該欄位。Required 或帶非 None default 的宣告在建構時拒絕此設定。預設 False 保持原有 absent/null/default 行為，schema requiredness 仍由 required 決定。
+## 本機 discovery
 
-Measure startup selection belongs to the launch composition, not transport.
-MCP forwards a trusted script only when launching a new GUI; attach never reruns
-startup. Shared remote does not load simulation environments or restore domain
-sessions. Script failures and script-origin device notification policy remain
-with the measure app, while operation facts and outcomes retain their origin.
-
-Session discovery stores a `measure.json` entry for the running control socket under
-`utils.cache.user_cache_root()/sessions`. GUI writers and MCP readers must use
-the same user and cache-root environment on the same host. Set
-`ZCU_TOOLS_CACHE_DIR` to a non-empty absolute root path to isolate both discovery
-and GUI persistence. Empty or relative overrides raise ValueError.
-Platform defaults and the tempdir fallback are documented in the
-[utils README](../../utils/README.md#user-cache-root). Discovery does not read the
-old `~/.cache/zcu-tools/sessions` location.
-
-Wire details live in the [measure remote README](../app/measure/remote/README.md).
-App composition and error boundaries are in
-[ADR-0068](../../../../docs/adr/0068-remote-transport.md).
-
-Local modal dialogs refuse owner acquisition with `local_busy` and "Local 使用中".
-Qt app adapters query the active modal on the owner turn; shared control remains
-Qt-free. Readonly and existing Remote holder reconnects keep their contracts.
+[`session_discovery`](session_discovery.py) 在 `user_cache_root()/sessions` 寫入執行中的控制 socket 資料，Measure 檔名是 `measure.json`。GUI 與 MCP 要在同一主機以同一使用者、同一 cache root 取用。同一 cache root 只為每個 app 登記一個 instance；平行執行要隔離 cache root。要隔離工作環境，見 [User cache root](../../utils/README.md#user-cache-root) 的 `ZCU_TOOLS_CACHE_DIR`。

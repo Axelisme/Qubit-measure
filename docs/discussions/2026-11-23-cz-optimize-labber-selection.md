@@ -13,26 +13,14 @@ basis:
 
 ## 結論
 
-CZ 最佳化的 Native 檔保留所有 Result 變數，包含起點時長 `duration`。Labber 各用一個 log 匯出 `params` 和 `peak`，保留各自的軸。`sums` 和 `duration` 只存在 Native 檔。Labber writer 恢復拒絕無軸變數。
+使用者 2026-11-23 確認完整 RunResult 要能從 Native 還原，採 Native 保存所有 Result 變數，包括分類計數 `sums` 和 CZ 起點時長 `duration`。使用者也確認 Labber 只匯出 `params` 和 `peak`，各用一個 log 並保留原軸。當時由 `CZOptimizeExp.AXES_SPEC` 宣告獨立網格與選集。Writer 恢復拒絕無軸變數，不改 reader。逐欄單位的需求隨後使 [具名 Native 與 Labber 欄位](2026-11-24-cz-optimize-native-labber-format.md)取代這套矩陣格式。
 
-2026-11-23，使用者說：「理論上RunResult都應該要能存檔與讀取還原」。對原則只管 Native、CZ 保留時長、撤回索引軸、Labber 只匯出候選參數與波形峰值的提議，使用者答：「都對」。
+## 為什麼不從 cfg 取時長
 
-## 問題
+Run 讀波形時才知道起點時長。Native cfg 對起點 arb 只留資產路徑與身分，同路徑換檔可能得到不同時長，原檔刪掉則讀不到。當時以合成檔核對過兩種情況。使用者起初選從 cfg 找時長，實作前查證才發現前提不成立：從 cfg 指到的現存資產取時長不是還原 Run。補進 arb cfg 又會改所有 arb 的 cfg 格式。
 
-起點時長在 Run 讀取波形時確定。Native cfg 只保存 arb 資產的路徑與身分，不保存時長。同一路徑覆寫後可能指向不同時長的波形，原檔移除後也不能從該路徑讀取。實作前以合成檔查核這兩種情況，原始查核紀錄未入庫。
+只替 scalar 加[索引軸](2026-11-23-labber-scalar-index-axis.md)也不夠，因為分類計數、參數和峰值仍不共用網格。既有 Labber 選集可保留所需參數與峰值，不用新增略過整份 Labber 的機制，也不必接受 Save All 長期部分失敗。Native 正本和衍生輸出見 [ADR-0063〈保存目的與 owner〉](../adr/0063-persistence-ownership.md#保存目的與-owner)，選集規則見[〈歷史 Load 與 cfg 版本〉](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
-Labber 的索引軸做法沒有修好這個實驗的匯出。即使略過無軸的 `duration`，分類計數、參數和峰值仍不共用網格。
+## 當時留下的問題
 
-## 選項與取捨
-
-- 採用：保留完整的 Native 結果；以既有選集匯出 `params` 和 `peak`，用 independent layout 保存不同的軸。
-- 移除 Native 時長並改從 cfg 讀取：讀到的是現存資產的時長，不是 Run 當時的時長。把數值補進 arb cfg 又會改變所有 arb 的 cfg 格式。
-- 新增略過整份 Labber 的選項，或繼續讓匯出失敗：前者需加新機制，後者仍會讓 Save All 只完成部分輸出。
-
-## 留下的問題
-
-如果往後定出專供 Run 時計算的固定值保存的 metadata 欄位，再單獨評估是否搬移 `duration`。這次不改 Native 格式。
-
-## 依據
-
-沿用 [ADR-0063](../adr/0063-persistence-ownership.md#保存目的與-owner) 的 Native 正本／Labber 衍生分工，以及 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#native-可選變數與-labber-投影) 的 Labber 選集。選集由 [CZ 最佳化的 AXES_SPEC](../../zcu_lab/v2/two_qubit/cz_optimize/core.py) 宣告。撤回的是[原索引軸處置](2026-11-23-labber-scalar-index-axis.md)，不改 reader。
+當時未改 Native 格式；等有專供 Run 固定值的 metadata 欄位，再評估是否搬移時長。查核紀錄未入庫。
