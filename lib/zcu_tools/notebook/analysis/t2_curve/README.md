@@ -1,64 +1,30 @@
-# `t2_curve` 模塊重點文檔
+**讀者：** lab-author、framework-dev。從 echo T2 與 T1 估計 flux noise 及 readout photon noise。
 
-**讀者：** lab-author。Echo T2 資料準備、rate model 與分析呈現契約。
+# T2 曲線分析
 
-Load stage 讀 `samples.csv` 的 `t1_us`、`t2e_us`，並接收作者提供的 `fluxs` 陣列。每個 flux 按 CSV 列順序對應一筆量測。CSV 不必有 `flux`，即使有也不使用；缺頻率、誤差與 Ramsey lifetime 時補 NaN。未用欄位與 metadata 不影響分析。
+從 [T2 曲線 Notebook](../../../../../notebook_md/analysis/T2_curve.md) 開始。如缺 `params.json` 的 dispersive 設定，不做 photon probe，綜合結果的 `n_th` 為 None。T1 的物理單位與量測／模型分界見 [ADR-0071](../../../../../docs/adr/0071-coherence-units.md)；Notebook 與模擬計算分工見 [ADR-0072〈模組定位〉](../../../../../docs/adr/0072-module-boundaries.md#模組定位)。
 
-Fluxonium echo T2 vs. flux 的分析工具：把實測 `T2e` 先扣除 relaxation bound `1/(2*T1)` 後，以 rate model 擬合 first-order flux noise 與可選的 readout thermal-photon shot noise。`params.json` 缺 `dispersive` 時，`T2CurveContext.photon_shot_noise_enabled` 為 False，photon probe 回傳 None，combined fit 的 `n_th` 為 None。結果表與 notebook 輸出註明 photon 通道停用，不產生 photon probe 圖。
+## 準備輸入
 
-## 單位慣例
+Load 讀 `samples.csv` 的 `t1_us` 和 `t2e_us`。把有限的一維 `fluxs` 按 CSV 列順序明傳，即使 CSV 有 `flux` 欄也不讀。缺頻率、誤差或 Ramsey lifetime 用 NaN 表示。要由 record 換算，先用 [作者 flux 換算](../../../resources/record_table/README.md#作者-flux-換算)；要校正 f01，先用 [fit_tools](../fit_tools/README.md#按輸入選工具)。Load 不隱式投影或校正。
 
-- T1 / T2 / T1err / T2err: us。
-- `domega_dflux`: rad/us/Phi0。
-- `A_phi`: Phi0/sqrt(Hz)，在 echo 近似中以 `sqrt(ln 2) * A_phi * |domega/dflux|` 形成純退相干率。
-- `kappa_over_2pi_mhz` / `chi_over_2pi_mhz`: MHz；函數內轉成 rad/us。
-- 所有 `Gamma_phi` rate: 1/us。
+## 分階段分析
 
-## 檔案與角色
+| 步驟 | 入口 |
+| --- | --- |
+| 1. 選真實樣本 | [`load_t2_curve_context`、`calibrate_t2_flux`、`prepare_t2_dephasing_data`](preparation.py) 按位置（不是 DataFrame label）記錄選擇，對齊整數週期與 window。缺的 observed f01 以對齊後的 model f01 補。Ramsey 資料保留自己的位置、對齊與 window 診斷，不替代 echo 資料。 |
+| 2. 比較單機制 | [`analyze_flux_noise_limit`、`analyze_photon_shot_noise_limit`](workflow.py) 計算 pointwise 上限與初值。容許固定另一項機制。 |
+| 3. 擬合 | [`make_t2_fit_init`、`fit_t2_curve`](workflow.py) 用實際樣本和選定機制綜合擬合，缺誤差按[權重政策](../fit_tools/README.md#按輸入選工具)處理。 |
+| 4. 比較曲線 | [`build_t2_channel_curves`](workflow.py) 與 [`plot_t2_channel_analysis`](presentation.py) 畫各機制上限和 effective T2。需要一鍵重跑用 `run_t2_curve_analysis`。 |
 
-### `base.py` — notebook plotting / common analysis helpers
-
-- `predict_f01_mhz(params, fluxs)` 與 `predict_domega_dflux(params, fluxs)`：提供 notebook 用的 fluxonium f01 與 `domega/dflux` 計算，避免每份分析 notebook 重複定義。
-- `dispersive_chi01_over_2pi_mhz(params, fluxs, bare_rf, g, ...)`：計算 readout-state dispersive frequency separation，供 photon shot-noise model 使用。
-- `make_thermal_limit_table(...)`：建立 `n_th`、`Gamma_phi_th`、`T2_limit` 表。
-- `calculate_t2_channel_curves(...)`：用 `T2FitResult`、dense `t_fluxs`、`domega/dflux`、`chi/2pi` 與可選 `T1CurveFit` 建立 `2*T1`、pure flux-noise、pure photon-shot-noise、effective T2 四組曲線。
-- `plot_t2e_vs_flux(...)`、`plot_thermal_photon_t2_limit(...)`、`plot_flux_noise_sensitivity(...)`、`plot_t2_channel_curves(...)`：回傳 `(fig, ax)`，notebook 只負責決定存檔路徑與是否顯示。`plot_t2_channel_curves` 支援 `parameter_text`，讓圖內 legend 保留短機制名。
-- `t2_parameter_text(fit_result, ...)`：產生放在座標軸外側的 fit parameter summary。
-
-### Staged T2 workflow
-
-`models.py` 共用各 stage 的 records 與預設值。`preparation.py` 負責 CSV 載入、作者 flux 的 row selection、integer alignment 與 window selection。`presentation.py` 負責繪圖、保存與表格顯示。`workflow.py` 保留單機制 probe、combined fit、channel curves 與一鍵編排。
-
-- Notebook 使用逐步 API：`load_t2_curve_context(result_dir=..., fluxs=...)` → `calibrate_t2_flux(ctx)` → `prepare_t2_dephasing_data(cal)` → 單機制 probe → `fit_t2_curve(...)` → `build_t2_channel_curves(...)`。Row selection 以 positional boolean masks 記錄 T2e/T2r，duplicate DataFrame labels 不擴增 selection。作者的 flux 在 stage 內只做 integer alignment，不做 f01 correction。
-- `plot_t2_flux_calibration(data)` 顯示作者 flux 到 integer-aligned flux 的變化。Stage 不記錄或推定作者先前的校正歷史。
-- `analyze_flux_noise_limit(...)`：在可選 fixed `n_th` 下做 flux-noise-only probe，回傳 `A_phi_init`、`A_phi_fit`、pointwise `A_phi(flux)` 與 summary table；fit residual 可使用 `MeasurementErrorPolicy` 與 `FluxResidualWeighting`。
-- `analyze_photon_shot_noise_limit(...)`：在可選 fixed `A_phi` 下做 photon-shot-noise probe；預設用 pointwise minimum 作為 `n_th_init`，因為 photon-only fit/平均值會把 non-sweet-spot flux noise 吃進 `n_th` 而高估。`n_th_fit` 仍保留為診斷值；fit residual 使用和 combined fit 相同的 weighting 設定。
-- `make_t2_fit_init(...)`：用單機制 probe 結果組出 combined fit 初值；photon channel 使用 `n_th_init`，不是 photon-only `n_th_fit`。`active_mechanisms=("flux_noise",)` 或 `("photon_shot_noise",)` 可只納入部分機制。
-- `fit_t2_curve(...)`：只使用 fit window 內的實際 sample。`T2e err = NaN` 的點由 `MeasurementErrorPolicy(nan_policy="bin_median")` 補 effective error；`FluxResidualWeighting(mode="equal_flux_bin", ...)` 配合預設 `loss="linear"`，讓每個 occupied flux bin 對 least-squares loss 的總權重一致，避免 sample-dense 區域主導結果。
-- `mechanisms_to_fixed_params(...)`：把 notebook 面向使用者的 `fixed_mechanisms` 轉成 fit layer 的 `fixed=("A_phi", "n_th")` 語義；固定代表該 channel 留在模型中但不擬合。
-- `prepare_t2_dephasing_data(...)` 的 branch coverage 與 summary 記錄 observed/model f01、integer shifts 與 window selection。`T2DephasingAnalysis.t2r_diagnostics` 保留每個 finite Ramsey 列的 positional sample index、作者與對齊 flux、in-window 狀態及 observed/model/used f01。缺 observed f01 時使用對齊位置的 model f01。
-- `run_t2_curve_analysis(config, display_fn=None)` 保留為薄 wrapper，供需要一鍵重跑時使用；互動式 notebook 優先用逐步 API。
+Photon-only fit 或平均容易把離開甜點位置的 flux noise 算入 photon noise。預設以 pointwise minimum 當 `n_th_init`；單機制 `n_th_fit` 保留作診斷，不直接當綜合擬合的初值。
 
 ### `fit.py` — joint pure-dephasing fit
 
-- `T2FitParams(A_phi=None, n_th=None)`：fit 初值與結果容器；只有非 `None` 的參數會納入模型，語義與 `t1_curve.T1FitParams` 的 white-list 一致。
-- `fit_t2_noise_params(T1s, T2s, domega_dflux, chi_over_2pi_mhz, *, kappa_over_2pi_mhz, init, bounds=None, fixed=(), T1errs=None, T2errs=None, residual_mode="gamma", progress=False, ...)`：用 log-parameter least-squares 擬合 active `A_phi` 與/或 `n_th`。預設 residual 是純退相干率 `Gamma_phi`，其中 `Gamma_phi_obs = 1/T2 - 1/(2*T1)`，若提供 error 會傳播成 rate 權重。
-- `T2FitResult.correlation` 提供按 `free` 排序的 natural-log covariance、correlation、Jacobian rank 與 column-normalized 條件數。固定與未啟用參數不進矩陣。沒有自由參數、Jacobian 或 cost 非有限、矩陣分解失敗時為 `None`，自由參數的 stderr 為 inf。Covariance 使用 optimizer-cost reduced χ² 縮放，stderr 等於參數值乘以 log covariance 對角線開根號。零欄或在 column-normalized SVD 被截掉方向上有分量的參數，其 variance 與 stderr 為 inf、correlation 列與欄為 NaN。很小但獨立的非零欄保留有限且可能很大的 variance。
-- Combined fit 後，notebook 從 `fit_result.correlation` 取診斷，直接呼叫 `fit_tools.find_weak_parameters(...)`、`plot_fit_correlation(...)` 與 `make_weak_parameter_table(...)`。共用規則以 |correlation| > 0.95 或 σ(ln p) > 1 標出弱參數。σ(ln p) = inf 的理由會說明資料不約束此參數；沒有矩陣時不畫熱圖，弱參數表為空。
-- `fixed=("n_th",)` 表示 photon channel 仍在模型中、但固定 `n_th`；若不想納入 photon shot noise，建立 `T2FitParams` 時不要提供 `n_th`。
-- `flux_noise_gamma_phi_per_us(A_phi, domega_dflux)`：從 `simulate.dephasing` 重新匯出同一純公式，回傳 first-order 1/f flux-noise echo rate。數值 owner 同時支援 FTF joint dephasing，不反向 import Notebook。
-- `thermal_photon_gamma_phi_per_us(n_th, kappa_over_2pi_mhz, chi_over_2pi_mhz)`：從 `simulate.dephasing` 重新匯出同一純公式，回傳 PRX Appendix A15 readout photon shot-noise rate。Chi 使用完整兩態 pull 差，不在新 owner 改變倍率。
-- `thermal_photon_t2_limit_us(...)` 與 `equivalent_n_th_from_t2(...)` 供 notebook 畫 thermal-photon ceiling 與 half-flux 初值估算使用。
+[`fit_t2_noise_params`](fit.py) 預設擬合 `Γφ_obs = 1/T2 - 1/(2*T1)`，兩個時間都是實測。若有提供誤差，擬合會把誤差傳遞成 rate 權重。不用模型 T1 取代量測值。時間與時間誤差用 µs，Γφ 用 µs⁻¹；`domega_dflux` 用 rad/µs/Φ0。`A_phi` 用 Φ0/√Hz，echo 的 flux-noise rate 是 `sqrt(ln 2) * A_phi * |domega_dflux|`。`kappa_over_2pi_mhz` 和 `chi_over_2pi_mhz` 用 MHz，chi 是兩個讀出 pull 的完整差，不是半差。兩種 rate 的[純公式](../../../simulate/dephasing.py)由 simulate 擁有。
 
-## 典型使用流程
+`T2FitParams` 中非 None 的 `A_phi`、`n_th` 才進模型。固定 `n_th` 表示保留、但不估計 photon 通道；設為 None 才移除。結果的 `correlation` 按 `free` 排序，不包含固定或停用參數。不能從 optimizer 終止推論兩個機制可區分；依 [辨識診斷](../fit_tools/README.md#identifiability-diagnostics) 查弱參數及 covariance 不可用的情形。
 
-1. 用 `pd.read_csv` 讀量測表，自行建立 flux 或呼叫 `flux_from_frame`。選用 `correct_flux_from_f01` 時，先明確校正，再傳入 load stage。缺整欄頻率傳 None，逐值缺頻率用 NaN，校正工具以 model f01 補值並回報自身結果。
-2. 選定 T2 fit window，例如 `0.49 <= flux <= 0.53`，並設定 `MeasurementErrorPolicy` / `FluxResidualWeighting`。
-3. 對 fit sample 計算 `domega/dflux` 與 dispersive `chi/2pi`；`NaN` error 留在 fit window 中，由 fit layer 補 effective error。
-4. 先用 `analyze_flux_noise_limit(...)` 與 `analyze_photon_shot_noise_limit(...)` 分別看單機制上限/初值。
-5. 用 `make_t2_fit_init(...)` 與 `fit_t2_curve(...)` 做 combined fit；`active_mechanisms` 決定模型白名單，`fixed_mechanisms` 決定保留但固定的參數。
-6. 用 `build_t2_channel_curves(...)` 與 `plot_t2_channel_analysis(...)` 分別畫 pure flux-noise、pure photon-shot-noise、`2*T1` 與三者合併的 effective T2。
+### `base.py` — notebook plotting / common analysis helpers
 
-Notebook 的每個 stage 保留用戶要調的參數與一個 step-level helper call，函數定義由模組提供。
-
-模型只需 EJ／EC／EL；缺 dispersive 時 photon channel 關閉。Normalized-flux 圖不要求 device frame。需要儀器值軸時，作者另呼叫 `fit_tools.add_device_axis(ax, frame, device_name=...)`。作者可自行建立 flux，或先呼叫 `resources.record_table.flux_from_frame`。Loader 不解析 frame、不投影裝置、不做 f01 校正。`fluxs` 必須為一維、列數相同且值有限，否則 load stage 拋出指出問題的 `ValueError`。
+[`base.py`](base.py) 可算 f01、flux-noise sensitivity 與 dispersive chi，並輸出 thermal-limit 表和圖。要區分圖上的 `2*T1` ceiling 和 fit 輸入：`calculate_t2_channel_curves` 可用保存的 `T1CurveFit` 產生 model T1，再加上 dephasing rates 作圖；選 measured T1 時直接用量測時間。圖上的 ceiling 不會回頭改本次 fit 的 relaxation 扣除。函式回傳圖，Notebook 明確決定顯示和存檔。

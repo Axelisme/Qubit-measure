@@ -1,81 +1,32 @@
-# `fit_tools` 模塊重點文檔
+**讀者：** lab-author、framework-dev。挑選座標、樣本與權重工具，再檢查哪些擬合參數未被資料約束。
 
-**讀者：** lab-author。T1／T2 共用的座標校正、樣本合併與 residual 工具。
+# Notebook 擬合輔助工具
 
-`fit_tools` 放跨 T1/T2 分析都會用到的純計算工具。T1/T2 物理機制模型由各自的 `t1_curve` / `t2_curve` 模塊擁有。
+此目錄不擬合 T1／T2 的物理機制；兩種模型各自把觀測值和模型轉為 residual，再選用這裡的數值工具。模組分工見 [ADR-0072〈模組定位〉](../../../../../docs/adr/0072-module-boundaries.md#模組定位)。
 
-## 檔案與角色
+## 按輸入選工具
 
-### `flux.py` — normalized-flux f01 correction
+| 手上的資料 | 工具 |
+| --- | --- |
+| Raw flux 與量得的 f01 | [`correct_flux_from_f01`](flux.py) 接受 normalized flux、GHz 的 f01 與模型參數。預測 helper `predict_f01_mhz` 則回傳 MHz，`predict_domega_dflux` 回傳 rad/µs/Φ0。 |
+| 要比較同一 flux 週期的資料 | [`align_flux_to_window`](flux.py) 只加整數週期，挑離 window midpoint 最近的表示；window 須有限、遞增且寬不超過 1。 |
+| 多個 JSONL record 來源 | [`merge_sample_sources`、`write_merged_samples`](sample_merge.py) 按來源串接攤平欄名的資料，可另存 CSV，不覆寫來源 JSONL。 |
+| 已有 normalized-flux 圖，要附裝置單位 | [`add_device_axis`](flux_presentation.py) 加上方原生單位軸，明選 `FluxFrame`、`device_name` 和固定的其他儀器值。不自動轉 milli 單位，支持帶負號的 period。 |
+| 缺測誤差或 flux 分布不均 | [`resolve_measurement_errors`、`build_flux_residual_weights`](weights.py) 決定有效誤差及逐樣本 residual multiplier。 |
+| Optimizer cost、觀測數與自由參數數 | [`least_squares_cost`、`reduced_chi2_from_cost`](loss.py) 計算 cost 與 reduced χ²；flux-bin 平衡時用有資料的 bin 數當有效觀測數。 |
 
-- `predict_f01_mhz(params, fluxs)`：用 fluxonium 能階計算 f01，回傳 MHz。
-- `predict_domega_dflux(params, fluxs)`：用有限差分計算 `domega01/dflux`，回傳 rad/us/Phi0。
-- `correct_flux_from_f01(raw_fluxs, f01_freqs_ghz, params, *, max_abs_flux_correction=0.03)`：以實測 f01 校正 dimensionless normalized flux；`f01_freqs_ghz` 明確以 GHz 輸入，內部先轉成 MHz 再呼叫 MHz-based predictor。校正候選會先展開 periodic / mirror equivalent flux branch，再選離 raw flux 最近者；tie 規則 deterministic（等距時 periodic 獲勝）。超過 `max_abs_flux_correction` 的行拒絕並保留 raw flux。回傳 `F01FluxCorrectionResult` 只有 raw/corrected flux、accepted mask 與 applied correction。作者決定是否在 load stage 前呼叫。整欄頻率缺少傳 None，逐值缺少傳 NaN，工具以作者 flux 的 model f01 補值。校正結果只描述本工具的操作，不由 analysis stage 推定或重建。
-- `align_flux_to_window(fluxs, analysis_flux_range)`：analysis-local integer-period alignment。window 必須 finite、strictly increasing 且 width `<= 1.0`；每一 flux 選離 window midpoint 最近的 `flux + k`（`k ∈ ℤ`）branch，等距 tie 選較小的 resulting flux。回傳 aligned flux、integer shift 與 alignment 後的 in-window mask；width 超過一個 period 直接 fail。
+f01 校正選離 raw flux 最近的 periodic／mirror branch。超過最大位移（預設 0.03 Φ0）保留 raw flux，不當成校正成功。整欄 f01 缺少給 None，逐點缺少給 NaN；工具用 model f01 補值。結果的 mask 只描述本次校正。想使用校正結果，先明確取得 corrected flux，再傳 T1／T2 loader；loader 不推定校正歷史。
 
-### `sample_merge.py` — record flattening and concatenation
+樣本併表不算 flux、不補 legacy aliases。Record 規則見 [RecordTable 的作者 flux 換算](../../../resources/record_table/README.md#作者-flux-換算)，CSV 組合見 [Sample merge Notebook](../../../../../notebook_md/analysis/Sample_merge.md)。副軸的座標與缺裝置值規則用 [analysis〈多 device flux 座標〉](../../../analysis/README.md#多-device-flux-座標)，不重做投影。
 
-`merge_sample_sources(sources=[path1, path2])` 只匯整 record JSONL。它使用 resources 的 `JsonlRecordTable.read(flatten=True)`，每個 run_id 取最後一整行。巢狀物件攤成點號欄名，例如 `devices.bias.value`，再依來源順序串接。來源值保留，不解釋舊欄位別名。缺量測、裝置或 frame 欄位、未用 NaN 與額外 metadata 都不阻擋匯整。
-
-回傳 `SampleMergeResult`。`merged` 是攤平後的 DataFrame，`source_paths` 保存所有來源的絕對路徑，包含空檔。`write_merged_samples(result, path)` 將表寫成 CSV，建立缺少的父目錄，並拒絕覆寫來源 JSONL。它可以替換既有的輸出 CSV。
-
-匯整不算 flux、不收 fallback frame，也不做 integer offset、batch f01 fit 或 target-frame 映射。作者另外呼叫 resources 的 [`flux_from_frame`](../../../resources/record_table/README.md#作者-flux-換算)，或自行建立 flux 陣列，再決定是否呼叫 f01 校正。Notebook 組裝示例見 [Sample_merge](../../../../../notebook_md/analysis/Sample_merge.md)。
-
-### `flux_presentation.py` — author-selected device axis
-
-`add_device_axis(ax, frame, device_name=..., values=...)` 在 normalized-flux 橫軸圖加上方儀器值軸。
-`frame` 只收 `analysis.flux.FluxFrame`，單儀器與多儀器共用此型別。
-函式以 `device_value_at_flux(..., flux=0)` 求選定儀器的 integer，再以其 signed period 建立雙向轉換。
-`values` 固定其他儀器的原生值，沒有值的儀器不貢獻；單儀器可省略。
-Boolean、NaN 與 inf 等使用中無效值會報錯並指名儀器。
-
-`device_name` 共用 `cfg_model.validate_device_name`，拒絕 ASCII 點號、空字串與全空白。
-有效名稱原樣用於查找與軸標。副軸使用選定儀器宣告的原生單位，不轉成 milli 單位。
-回傳的 Matplotlib SecondaryAxis 隨主軸 limits 更新，也支持負 period。
-作者選擇儀器、frame 與當下值；T1/T2 主軸仍只需要 normalized flux。
-數學型別與契約見 [analysis README](../../../analysis/README.md#多-device-flux-座標)。
-
-### `weights.py` — residual weighting
-
-- `MeasurementErrorPolicy` 描述未知 measurement error 的填補方式與誤差下限。
-- `FluxResidualWeighting` 描述 residual 在 flux 軸上的權重方式。
-- `build_flux_residual_weights(...)` 產生 per-sample residual multiplier；`mode="equal_flux_bin"` 時，同一 flux bin 內每個點乘上 `1/sqrt(N_bin)`，讓每個 occupied flux bin 對線性 least-squares loss 的總權重相同。
-- `resolve_measurement_errors(...)` 將 `NaN` error 依 policy 補成 finite effective error。`nan_policy="bin_median"` 先用同一 flux bin 的 finite error median，沒有時退回全域 median。
-
-### `loss.py` — least-squares diagnostics
-
-- `least_squares_cost(residuals)` 回傳 `0.5 * sum(residuals**2)`。
-- `reduced_chi2_from_cost(cost, observation_count, free_parameter_count)` 用 effective observation count 計算 reduced chi2；flux-bin 平衡時 observation count 是 occupied bin 數，而不是 sample 數。
+`MeasurementErrorPolicy(nan_policy="bin_median")` 先用同一 flux bin 的有限誤差中位數，沒有才用全域中位數。`FluxResidualWeighting(mode="equal_flux_bin")` 讓每個樣本乘 1/√N_bin，因此每個有資料的 bin 總權重相同，前提是使用線性 least-squares loss；它不改物理模型。
 
 ### Identifiability diagnostics
 
-`identifiability.py` 擁有 `FitCorrelation` 與 `WeakParameter`。
-`calculate_fit_correlation(...)` 保留按自由參數順序排列的完整 natural-log covariance。
-它以 column-normalized Jacobian 的 SVD 計算 covariance，再轉回 natural-log 參數座標，並乘上 optimizer-cost reduced χ²。
-Rank 與被截掉方向的判定使用同一個相對容差：float64 epsilon 乘以 Jacobian 的最大維度。
-這避免先形成 JᵀJ 而平方條件數，也保留欄縮放下的 rank。
-Correlation 由未縮放矩陣正規化，cost 為 0 時仍保留相關資訊。
-零欄或在被截掉方向上有分量的參數，其 covariance 對角為 inf，correlation 列與欄為 NaN，fit stderr 為 inf。
-很小但獨立的非零欄仍有有限且可能很大的 variance，不因幅度小而截掉。
-秩不足時條件數為 inf；Jacobian 或 cost 非有限時回傳 None，fit 的自由參數 stderr 為 inf。
+[`calculate_fit_correlation`、`FitCorrelation`](identifiability.py) 用 column-normalized Jacobian 判秩，回傳按自由參數順序排列的 natural-log covariance、correlation、rank 與條件數。零欄或被截掉方向上的參數，variance 為 inf、correlation 列與欄為 NaN；小但獨立的非零欄仍可有有限、很大的 variance。秩不足的條件數為 inf。Jacobian 或 cost 非有限時沒有矩陣，不視為「沒發現弱參數」。Covariance 用 optimizer-cost reduced χ² 縮放，correlation 不因 cost 為 0 就失去相關資訊。
 
-`find_weak_parameters(...)` 擁有共用規則：|correlation| > 0.95 或 σ(ln p) > 1。
-`CORRELATION_THRESHOLD` 與 `LOG_STD_THRESHOLD` 定義這兩個門檻。
-函式回傳每個弱參數及全部理由，理由包含觀察值。σ(ln p) = inf 仍依第二條規則標弱，並說明資料不約束此參數。沒有矩陣時回傳空 tuple。
-`identifiability_presentation.py` 的 `plot_fit_correlation(...)` 回傳標數值的熱圖，圖上標明 covariance 位於 log 參數空間。
-`make_weak_parameter_table(...)` 回傳參數與原因表。T1/T2 notebook 直接呼叫這些共用函式。
+`find_weak_parameters` 以 |correlation| > 0.95 或 σ(ln p) > 1 標記弱參數。σ(ln p) 為 inf 表示資料不約束此參數。用 [`plot_fit_correlation`、`make_weak_parameter_table`](identifiability_presentation.py) 查熱圖與原因；沒有矩陣時不畫熱圖，表為空。不要把空表解讀成擬合有辨識力。
 
-### `effective_temperature.py` — attenuator-chain thermal noise
+## 熱衰減鏈
 
-- `ThermalAttenuatorStage(name, Temp_K, attenuation_db)` 描述一個實際位於該溫度的 passive attenuator；任意多層用 tuple/list 串起來。
-- `calculate_thermal_chain(frequencies_hz, stages, input_temperature_K=300.0, impedance_ohm=50.0)` 用 passive attenuator cascade 計算 output-referred PSD、等效 photon number 與等效溫度。每層視為無長度 lumped attenuator，只輸入溫度與 attenuation；自身熱噪聲使用 `linear_loss = 10^(att_db/10)` 對應的 emissivity `1 - 1/linear_loss`，source 與各層 emission 再乘以下游 attenuation 後相加。
-- `evaluate_thermal_chain_at_frequency(...)` 對單一 probe/readout 頻率回傳 `T_eff`、`n` 與 PSD，避免 notebook 先插值再反解。
-- `plot_thermal_chain_psd(...)` 與 `plot_effective_temperature_vs_frequency(...)` 回傳 `(fig, ax)`，notebook 只決定頻率軸、probe frequency、highlight range 與存檔路徑。PSD 圖維持舊 notebook 的顯示口徑：各溫區曲線是 raw source PSD，黑色 `Effective` 曲線才是 attenuator chain 後的 output-referred total。
-
-## 設計原則
-
-- 公共模組處理資料軸、sample canonicalization、誤差與 residual 權重。`Q_cap`、`A_phi`、`n_th` 等物理參數由 T1/T2 模型解讀。
-- T1/T2 各自負責把物理模型轉成 residual，然後呼叫這裡的 helper 做 shared weighting。
-- `sample_merge.py` 只匯整 JSONL 成 CSV。[`T1_curve.md`](../../../../../notebook_md/analysis/T1_curve.md) 與 [`T2_curve.md`](../../../../../notebook_md/analysis/T2_curve.md) 由作者組裝 CSV 讀取、flux 換算與選用 f01 校正。Load stage 接受逐列對應的作者 flux。Flux 換算與 f01 校正不隱藏在匯整或 loader 裡。
-
-SampleMerge 的 CSV 是分析輸入，不是 adapter 原始記錄。匯整只攤平欄名，不改寫來源 JSONL 或 Run snapshot。
+[`effective_temperature.calculate_thermal_chain`](effective_temperature.py) 接受 Hz 頻率陣列及一串被動 `ThermalAttenuatorStage`（實體溫度 K、衰減 dB），估算 output-referred PSD、等效 photon number 與等效溫度。只看單頻可用 `evaluate_thermal_chain_at_frequency`，不需從圖內插再反解。PSD 圖的各溫區曲線是 raw source PSD；只有黑色 Effective 曲線是經下游衰減後的總輸出。

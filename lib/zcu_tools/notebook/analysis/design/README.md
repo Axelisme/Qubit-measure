@@ -1,11 +1,13 @@
-# Design analysis
+**讀者：** lab-author。篩選設計候選，並把模型掃描和實測樣本放在同一張圖比較。
 
-**讀者：** lab-author。模型參數搜尋、設計候選與實測樣本比較工具。
+# 設計分析
 
-`add_real_sample(..., samples=entry.records(component), device_name=...)` 要求 caller 明示 `JsonlRecordTable`，也接受 caller 自行綁定的表。`result_dir` 只提供 `params.json`，不推論樣本路徑或元件。函式使用該表的 `read()`，從 `devices` 投影指定裝置後依 resolved flux 選 row，再取 `t1_us` 繪製實測值。JSONL reader 每個 run_id 只回傳最後一行，缺少 flux 的 row 需要呼叫端提供同單位的 `analysis.flux.FluxFrame` fallback，且必須恰有一台儀器。HFSS sweep 仍讀 CSV。
+| 問題 | 入口 |
+| --- | --- |
+| 哪組 `EJ / EC / EL` 通過門檻？ | [`search.py`](search.py) 建候選表、附上能譜、頻率、矩陣元、T1 與讀出 SNR，再對碰撞和門檻篩選。 |
+| HFSS sweep 的頻率及 anticrossing 怎麼讀？ | [`hfss.py`](hfss.py) 讀 sweep CSV，[`fit_hfss_anticross`](hfss.py) 擬合反交叉。 |
+| 各 photon number 下的讀出 SNR 是多少？ | [`snr.calc_snr`](snr.py) 計算 photon sweep。 |
 
-這裡評估模型參數、設計需求與候選組合，不建構版圖。`search.py` 建立 `(EJ, EC, EL)` 參數表，計算能譜、頻率、矩陣元、T1 與讀出 SNR，以碰撞及門檻條件篩選候選，並在 SNR–T1 圖上標出比較結果。`hfss.py` 讀取 HFSS sweep CSV，分析與參考頻率的距離及 anticrossing。`snr.py` 計算 photon sweep 上的讀出 SNR。用法見 [`notebook_md/analysis/design.md`](../../../../../notebook_md/analysis/design.md)。
+[`search.add_real_sample`](search.py) 的 `samples` 要給明確的 `JsonlRecordTable`，可用 `entry.records(component)`。它按指定的 `device_name` 與解析後的 flux 選樣本，畫出實測 `t1_us`；`result_dir` 只用於讀 `params.json`。缺校正的樣本可由呼叫端提供符合[紀錄 flux 換算規則](../../../resources/record_table/README.md#作者-flux-換算)的單儀器 fallback。
 
-本目錄組合評估指標；物理模型由 `zcu_tools.simulate` 擁有，設計搜尋呼叫其中的 fluxonium / Floquet 計算。此流程與 [`notebook/circuit_design`](../../circuit_design/README.md) 的電路建構和 GDS 輸出彼此獨立，沒有固定上下游；它也不與 GUI fluxdep search 合併。
-
-待核實：範例 Notebook 在特定設備資料與模擬環境中的端到端執行結果；此 README 僅描述已見於模組程式與 Notebook 的用途。
+操作見[設計分析 Notebook](../../../../../notebook_md/analysis/design.md)。這裡組裝評估步驟，物理求解屬於 [`simulate.fluxonium`](../../../simulate/fluxonium/README.md)；[ADR-0072〈模組定位〉](../../../../../docs/adr/0072-module-boundaries.md#模組定位)說明這條依賴方向。這裡不建構版圖；需要畫幾何或輸出 GDS 時，使用[獨立的電路設計工具](../../circuit_design/README.md)。
