@@ -8,9 +8,10 @@ from scipy.fft import fft
 from scipy.integrate import solve_ivp
 from scipy.linalg import schur
 from scipy.optimize import linear_sum_assignment
+from scipy.sparse import csr_matrix
 
 from ..secular import SecularModel
-from ._secular import coherence_decay
+from ._secular import secular_bath_ode
 
 Real = NDArray[np.float64]
 Complex = NDArray[np.complex128]
@@ -138,10 +139,27 @@ def fourier_averages(
     without mutation; FFT temporaries and returned arrays are owned locally.
     """
     count, size, _ = rotations.shape
-    loss = model.rates_per_ns.sum(axis=0)
-    gamma = coherence_decay(model)
-    # Population rows use the transfer matrix, which already contains -loss.
-    np.fill_diagonal(gamma, loss)
+    # ADR-0078: take all three secular terms from the common bath owner so
+    # k=0, retained sidebands and the live-state guard sample the same bath.
+    bath_ode = secular_bath_ode(model, include_transfer=True)
+    gamma = bath_ode.coherence_decay
+    # Q already contains all the diagonal population loss.
+    np.fill_diagonal(gamma, 0.0)
+    transfer = None
+    if bath_ode.transfer_coefficient.size:
+        # Compress only the basis rows touched by the sparse transfer.
+        active, slots = np.unique(
+            np.concatenate((bath_ode.transfer_target, bath_ode.transfer_source)),
+            return_inverse=True,
+        )
+        target, source = np.split(slots, [bath_ode.transfer_target.size])
+        transfer = (
+            *np.divmod(active, size),
+            csr_matrix(
+                (bath_ode.transfer_coefficient, (target, source)),
+                shape=(active.size, active.size),
+            ),
+        )
     baths = np.empty((count, size * size, size * size), dtype=np.complex128)
     drives = model.drives[: ports.physical_count] + tuple(
         model.drives[p] for p in ports.virtual
@@ -156,19 +174,27 @@ def fourier_averages(
     ]
     for index, rotation in enumerate(rotations):
         adjoint = rotation.conj().T
-        # The secular bath is diagonal coherence loss plus population transfer.
-        # pairs[i,a,c] = conj(R[i,a])*R[i,c] contracts each part with two
-        # small dense products, without a full Liouville basis transform.
-        # Transfer already has (a,b,c,d) order. Decay starts in (a,c,b,d)
-        # order, so its middle axes must be swapped for row-major rho.
+        # pairs[i,a,c] = conj(R[i,a])*R[i,c] contracts Q and coherence
+        # decay without a full Liouville basis transform. The Q term already
+        # has (a,b,c,d) order. Decay starts in (a,c,b,d) order.
         pairs = (rotation.conj()[:, :, None] * rotation[:, None, :]).reshape(
             size, size * size
         )
         decay = (pairs.T @ gamma @ pairs.conj()).reshape((size,) * 4)
-        transfer = (pairs.T @ model.rates_per_ns @ pairs.conj()).reshape((size,) * 4)
-        baths[index] = (transfer - decay.transpose(0, 2, 1, 3)).reshape(
+        population = (pairs.T @ bath_ode.population_generator @ pairs.conj()).reshape(
+            (size,) * 4
+        )
+        baths[index] = (population - decay.transpose(0, 2, 1, 3)).reshape(
             size * size, size * size
         )
+        if transfer is not None:
+            rows, cols, coefficients = transfer
+            # An active lab coherence (i,j) contributes conj(R[i,a])*R[j,b]
+            # to row-major (a,b) in the Stark frame. Source factors are conjugate.
+            basis = (rotation[rows, :, None].conj() * rotation[cols, None, :]).reshape(
+                rows.size, size * size
+            )
+            baths[index] += basis.T @ (coefficients @ basis.conj())
         for port, matrix in active_x:
             xs[index, port] = adjoint @ matrix @ rotation
         for port, matrix in active_y:

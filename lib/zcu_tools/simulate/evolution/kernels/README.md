@@ -21,6 +21,8 @@ Owner 比較驅動與自由 interaction picture，以固定步長的端點積分
 `period_table` 用一個載波週期作步長。`shaped_sambe` 用候選子週期長度，選滿足包絡運動與 split 門檻的最小子週期數。
 每週期只有一個子週期時，保留原有凍結區塊上限。若有轉移，合併多個整週期前，用合併後的完整區塊長度重查 split。無轉移時沿用原有子週期數與區塊規則。
 
+`floquet_period` 從同一 owner 取得 `LabBathGenerator`，用本段的 shift 建整週期、子週期與分數尾段的浴半步。無轉移時保留逐元素播放和原 split 門檻。有轉移時，guard 另查 owner 的轉移分裂估計，最多用 64 個子步。這不是整段精度證明。[整週期播放](../README.md#algorithm-ownership-and-reuse)可重用符合條件的整週期映射。
+
 `single_tone_gate`、`multitone_gate` 和 `common_frame` 共用 `SecularBathMap.driven_half_step`。它依整段長度套用相同的 1% 省略上界。
 三族經 `split_lab_bath_step` 在每個 Hilbert 子段的 unitary 前後套用浴映射。`multitone_gate` 直接在 lab 基底播放，另外兩族各提供端點的 dressed charge 或共同載波相位。
 `single_tone_gate` 無轉移時沿用既有率與門檻。保留轉移時，起始段數取 4、8、16、… 中第一個能讓細格（2n 段）每步相位前進少於半圈的 n。這個條件涵蓋有轉移的相干對之間的最大 Bohr 頻差，以及保留驅動的旋轉上界。之後倍增 n，比較 n 與 2n 段對固定相干探針的末態差，直到最大元素差不超過逐段預算。這是取樣估計，不是任意 density 的誤差上界。計價、guard 與準備共用同一 gate key 的段數。找不到不超過 128 的合格段數時，guard 拒絕該族。差值非有限則直接拋出，不換路。
@@ -72,10 +74,8 @@ Scheduler 只建構獲選的 key。Key 不含起始相位，同一次 evolve 的
 局部容差不保證整條序列的最終誤差；見 [DP5(4) 精度案例](../README.md#cpu-dp54-accuracy)。
 `t6` 的每一列都走 direct，不依 key 重用數選算法，也不掃描完整 acquire inventory。
 Preparation 只打包 model operators；[`_t6_dispatch`](../_t6_dispatch.py) 保留 prepare-key 建構。
-`floquet` 用 `_floquet_frame.py` 採樣 Stark frame，並將浴與 probe 換到 Fourier 座標。
-`_floquet_state_model.py` 準備每個 Stark frame 的浴 kick 與殘差。
-`_floquet_state_bound.py` 將兩者作用於列的實際 density 路徑，界住 k=0 省略誤差。
-預算與推導見 [Floquet 的放行條件](../README.md#kernel-summary)。
+雙音 `floquet` 不使用 `floquet_period` 的浴半步 adapter。它在建構 [Stark frame](../README.md#algorithm-ownership-and-reuse) 時向共用 owner 取浴。
+逐列預算與實際 density 放行見 [Floquet 的放行條件](../README.md#kernel-summary)。
 完整 owner 對照見 [evolution README](../README.md#algorithm-ownership-and-reuse)。
 
 ## 內部接縫
