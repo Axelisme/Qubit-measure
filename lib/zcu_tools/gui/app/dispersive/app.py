@@ -50,7 +50,11 @@ class DispersiveGuiBehavior(GuiRuntimeBehavior):
 
         ctrl = Controller(DispersiveState())
         window = MainWindow(ctrl, experiments=self._experiments)
-        return GuiAssembly(controller=ctrl, window=window)
+        return GuiAssembly(
+            controller=ctrl,
+            window=window,
+            exit_without_finalizers=window.force_exit_pending,
+        )
 
 
 __all__ = ["DispersiveGuiBehavior"]

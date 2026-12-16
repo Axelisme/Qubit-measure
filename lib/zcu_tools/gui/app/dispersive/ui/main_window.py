@@ -28,14 +28,21 @@ class MainWindow(QMainWindow):
         """Mount the pipeline with the lab's native run names for one-tone Skip."""
         super().__init__(parent)
         self._ctrl = ctrl
+        self._close_timed_out = False
         self.setWindowTitle("dispersive-fit-gui")
         self.resize(1100, 900)
         self._panel = PipelinePanelWidget(ctrl, experiments=experiments)
         self.setCentralWidget(self._panel)
 
+    def force_exit_pending(self) -> bool:
+        """Check without waiting whether a timed-out close left work behind."""
+        return self._close_timed_out and not self._panel.quiesce_background_work(
+            timeout_ms=0
+        )
+
     def closeEvent(self, a0: QCloseEvent | None) -> None:
         """Attempt the panel's default background drain before continuing Qt close."""
         # Preserve the existing close policy: a drain timeout does not veto close.
-        self._panel.quiesce_background_work()
+        self._close_timed_out = not self._panel.quiesce_background_work()
         self._panel.dispose()
         super().closeEvent(a0)

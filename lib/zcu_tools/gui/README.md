@@ -138,7 +138,9 @@ header and stacks go to stderr. Normal exit adds the header without stacks.
 
 `GuiAssembly.exit_without_finalizers` is optional. After the event loop and
 `behavior.close` finish, the runtime calls this nonblocking query if provided.
-Only an app that lets the user explicitly abandon live work should return true.
+It returns true only if the app has accepted shutdown with work still pending.
+Fluxdep requires the user to choose Force close. Dispersive closes after its
+five-second drain deadline without prompting.
 The runtime then flushes logging and exits using the event-loop exit code. It
 skips window destruction and Python finalization because workers may still
 be using Qt objects.

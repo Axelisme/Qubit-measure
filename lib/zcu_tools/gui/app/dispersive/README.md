@@ -53,7 +53,7 @@ Output 和 Entry 第一次空白，Browse 從程序工作目錄開始。兩欄�
 
 [`DispersiveGuiBehavior(lab)`](app.py) 註冊 lab 元件，不開 entry。它組裝 State、Controller 和 MainWindow，並將 `dispersive_experiments` 傳給 Load 的 Skip。Framework 不 import lab。組裝邊界見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
 
-[`PipelinePanelWidget`](ui/pipeline_panel.py) 負責控制項與圖。Preprocess、predict 與 Auto tune 在 `BackgroundRunner` 的 worker 計算，只在 owner thread 更新 State 和圖，見 [ADR-0067](../../../../../docs/adr/0067-gui-application.md)。計算中停用 predictor 與 Export。關窗前，`quiesce_background_work(timeout_ms=5000)` 等待 worker 和交付，逾時不阻止關窗。
+[`PipelinePanelWidget`](ui/pipeline_panel.py) 負責控制項與圖。Preprocess、predict 與 Auto tune 在 `BackgroundRunner` 的 worker 計算，只在 owner thread 更新 State 和圖，見 [ADR-0067](../../../../../docs/adr/0067-gui-application.md)。計算中停用 predictor 與 Export。關窗前，`quiesce_background_work(timeout_ms=5000)` 等待 worker 和交付，逾時仍關窗，不跳出確認對話框。若退出時工作仍未完成，runtime 先寫完 log，再以 Qt 事件迴圈的退出碼結束程序，不等 worker 或析構視窗。工作已完成時照常析構視窗。
 
 ## Reference
 

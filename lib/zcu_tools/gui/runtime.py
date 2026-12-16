@@ -138,9 +138,9 @@ class GuiAssembly:
     """Objects the runtime needs after app-specific assembly.
 
     exit_without_finalizers is an optional nonblocking owner-thread query. Return
-    True only after an explicit forced shutdown with live work that must not be
-    joined during finalization. The standalone runtime then flushes logging and
-    exits the process instead of returning to the launcher.
+    True only when the app has accepted shutdown with live work that must not
+    be joined during finalization. The standalone runtime then flushes logging
+    and exits the process instead of returning to the launcher.
     """
 
     controller: object
