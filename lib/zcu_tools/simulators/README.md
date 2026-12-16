@@ -8,11 +8,11 @@
 | Single fluxonium，單電路與單腔 | [Single YAML](single_fluxonium/config/README.md) | [Single 環境](single_fluxonium/environment/README.md)、[共用 fluxonium 數值模型](../simulate/fluxonium/README.md) | [Single preset](../../../zcu_lab/simulation_envs/single_fluxonium/README.md)、[Integer preset](../../../zcu_lab/simulation_envs/integer_fluxonium/README.md)，後者用同一工廠 |
 | Six fluxonium，共用線圈的六個獨立電路 | [Six YAML](six_fluxonium/config/README.md) | [Six 環境](six_fluxonium/environment/README.md) | [Six preset](../../../zcu_lab/simulation_envs/six_fluxonium/README.md) |
 
-先用模型的 `config` loader 驗證物理 YAML，再用 `environment` 工廠組裝。直接把 YAML 路徑傳給工廠也可以。板卡設定另交 `zcu_tools.program.load_soccfg` 讀取，傳為 `soccfg=`。只有解碼後的 board mapping 時，用 `zcu_tools.program.build_soccfg`。板卡能力不從物理接線推導，見 [ADR-0097 的 Python 與 YAML 分工](../../../docs/adr/0097-simulation-environment.md#python-是環境入口preset-的-yaml-是參數)。要安裝到 GUI，從 [Lab 環境入口](../../../zcu_lab/simulation_envs/README.md)選 startup。
+先用模型的 `config` loader 驗證物理 YAML，再用 `environment` 工廠組裝。直接把 YAML 路徑傳給工廠也可以。板卡設定另交 `zcu_tools.program.load_soccfg` 讀取，傳為 `soccfg=`。只有解碼後的 board mapping 時，用 `zcu_tools.program.build_soccfg`。板卡能力與物理接線的分界見 [ADR-0097 的 Python 與 YAML 分工](../../../docs/adr/0097-simulation-environment.md#python-是環境入口preset-的-yaml-是參數)。要安裝到 GUI，從 [Lab 環境入口](../../../zcu_lab/simulation_envs/README.md)選 startup。
 
 ## Framework boundary
 
-`zcu_tools.simulators` 把物理設定和裝置組成可取數的環境，並維護本頁的共用接線。依 [ADR-0072 的模組方向](../../../docs/adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)，框架不 import `simulators`，環境也不 import Experiment 或 GUI。模型 schema 可單獨載入，不先匯入環境工廠。共用值型別與 YAML 解碼在 `zcu_tools.resources.simulation_schema` 和 `zcu_tools.resources.yaml`。演化、採樣和線路數值從 [simulate 工具索引](../simulate/README.md)找；呼叫數值引擎的邊界見 [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)。
+`zcu_tools.simulators` 把物理設定和裝置組成可取數的環境，並維護本頁的共用接線。哪些層能 import 具體環境，見 [ADR-0072 的模組方向](../../../docs/adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)。模型 schema 可單獨載入，不先匯入環境工廠。共用值型別與 YAML 解碼在 `zcu_tools.resources.simulation_schema` 和 `zcu_tools.resources.yaml`。演化、採樣和線路數值從 [simulate 工具索引](../simulate/README.md)找；呼叫數值引擎的邊界見 [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)。
 
 ## Environment ownership
 
@@ -20,14 +20,14 @@
 
 跨 Notebook cells 可沿用同一環境。需要在同一程序重建大模型並立即釋放原資源時，先等取數結束，再呼叫 `env.close()`，之後不再用它取數。它不取消取數。何時可交由 GC、後端釋放失敗時的 driver 清理，以及程序外資源該在哪裡登記 finalizer，見 [ADR-0097 的獨立組裝與清理](../../../docs/adr/0097-simulation-environment.md#獨立模擬的組裝與清理)。
 
-GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才從 `env.devices` 移出；沒有通用的失敗 rollback。GUI 卸載 SoC 時呼叫 release，再關閉已接手的 drivers，依 [ADR-0064 的 startup 所有權](../../../docs/adr/0064-process-startup.md#啟動腳本交付的資源歸-gui)。環境工廠不寫 GUI 來源 log；[`zcu_tools.simulators.startup.install_simulation_soc`](startup.py) 接呼叫端的安裝參數與 logger。查 [Lab 來源紀錄與核對方式](../../../zcu_lab/simulation_envs/README.md#查核目前的模擬來源)。
+GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才從 `env.devices` 移出；到哪一步失敗，就按 [ADR-0064 的 startup 所有權](../../../docs/adr/0064-process-startup.md#啟動腳本交付的資源歸-gui)分辨哪些資源已交付，沒有通用 rollback。環境工廠不寫 GUI 來源 log；[`zcu_tools.simulators.startup.install_simulation_soc`](startup.py) 接呼叫端的安裝參數與 logger。查 [Lab 來源紀錄與核對方式](../../../zcu_lab/simulation_envs/README.md#查核目前的模擬來源)。
 
 - [`load_environment(path)`](environment.py) 執行一份信任的 Python 檔，再呼叫一次無參數的 `build_environment()`。它要求回傳 `SimulationEnvironment`，不搜尋入口、不做 sandbox。
 - [`white_noise`](environment.py) 只做獨立 Gaussian I/Q 噪音，不模擬脈衝響應。參數與 route 格式見 docstring；可從 [White-noise builder](../../../zcu_lab/simulation_envs/white_noise/README.md)開始驗證取數格式。
 
 ## Background compilation
 
-工廠不自行啟動編譯。要在取數前填入快取，明示呼叫 `env.start_warmup()`。每個 Python 程序只有第一次呼叫啟動獨立 interpreter，呼叫立即返回。子程序把[宣告的編譯目標](../simulate/README.md#declare-background-compilation-targets)寫入父程序也會使用的快取；[FTF 的額外 OpenCL 準備](ftf/environment/README.md#startup-preparation)取決於第一次呼叫所用環境。
+工廠不自行啟動編譯。要在取數前填入快取，明示呼叫 `env.start_warmup()`。每個 Python 程序只有第一次呼叫啟動獨立 interpreter，呼叫立即返回。子程序把[宣告的編譯目標](../simulate/README.md#declare-background-compilation-targets)寫入父程序也會使用的快取。[FTF 的背景編譯](ftf/environment/README.md#startup-preparation)另列何時預編 OpenCL。
 
 `env.wait_warmup()` 在未啟動時回 `None`；否則等到 `WarmupStatus` 為 `ready` 或 `failed`，失敗原因也寫 log。想把編譯等待排除在 caller timer 之外才手動等。一般取數已在 admission 後、分配 RNG 序號前等待。Stop 放棄本次等待，不消耗序號，也不停 worker。編譯失敗仍可 Run，未編譯的部分按需編譯。GUI 的啟動政策及這個順序見 [ADR-0097〈背景編譯〉](../../../docs/adr/0097-simulation-environment.md#背景編譯)。
 
@@ -39,28 +39,30 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 `classify_readout` 把同時開始的 tones 歸成一個 block。最後一個 block 是 terminal，之前有自己 trigger 的 block 是 projective read，未觸發者是 `cavity_drives`。Terminal tones 即使沒有 ADC 觀察仍保留。裝置時間的跨窗配對、最後相交 block 的 owner state、同 ADC 同 owner 的脈衝聯集及不移動取樣 grid 的規則，見 [ADR-0094〈ADC plan〉](../../../docs/adr/0094-simulation-readout.md#adc-plan)。
 
-完全早於第一個 block 的 ADC 窗只收 receiver baseline。規劃先用早窗填齊其他點的固定 event grid 數量，同一 ADC 在同一點的 event 不混用 field 與 baseline grids。還有早窗時，選所有點都沒有 field grids 的事件，優先用 terminal。放不下就以 ADC、trigger 與原因報錯，不補投影。支援 `allow_receiver_only` 的呼叫端可收完全沒有活動讀出脈衝的 template；每點以第一個 trigger 定 endpoint。只有部分點缺 terminal 仍是錯誤。
+完全早於第一個 block 的 ADC 窗只收 receiver baseline。規劃先用早窗填齊其他點的固定 event grid 數量，同一 ADC 在同一點的 event 不混用 field 與 baseline grids。還有早窗時，選所有點都沒有 field grids 的事件，優先用 terminal。放不下就以 ADC、trigger 與原因報錯，不補投影。例：某事件在兩個點分別有 2 個和 1 個有場 grid，不能從早窗補到 2 個，因為同一點、同一事件不能混用兩類 grid。支援 `allow_receiver_only` 的呼叫端可收完全沒有活動讀出脈衝的 template；只有部分點缺 terminal 仍是錯誤。[FTF 讀出與取樣](ftf/environment/README.md#readout-and-sampling)說明這類 template 的演化終點、載波篩選和交付順序。
 
 `logical_event_contents` 與 `map_readout_events` 把配好的窗轉成 ADC 所需的 event 與 grid，保留原 trigger 欄、解調頻率和相位，並給輸出重排。`read_event_contents` 可取單一讀出事件的脈衝與 grids；`readout_contents` 取 terminal tones 與 ADC grids，不作逐窗配對。各 ADC 保留同一邏輯事件軸，未觀察的 event 以空 grids 表示。每個 ADC 至少觀察一個事件，不必觀察 terminal。
 
-同一 preparation 內，各 template 的 projective count 與每 ADC/event 的 grid count 須相容。Six 按實體來源驗證，不要求不同腔有相同 layout。物理線路準備後的 [ADC 殘場診斷](../simulate/adc/README.md#residual-field-between-reads)用原 acquire 點號，包含有發射但該 ADC 未取樣的前次讀出。事件取樣、投影、raw 與 compact 統計的分工見 [ADR-0094](../../../docs/adr/0094-simulation-readout.md#projective-chain)。
+一起準備同一物理來源的讀出時，各 template 的 projective count 與每 ADC/event 的 grid count 須相容。不要求不同來源的腔有相同 layout。準備如何重用另見 [Single 的壽命](single_fluxonium/environment/README.md#reuse-and-lifetime)與 [FTF 的壽命](ftf/environment/README.md#preparation-reuse)。物理線路準備後的 [ADC 殘場診斷](../simulate/adc/README.md#residual-field-between-reads)用原 acquire 點號，包含有發射但該 ADC 未取樣的前次讀出。事件取樣、投影、raw 與 compact 統計的分工見 [ADR-0094](../../../docs/adr/0094-simulation-readout.md#projective-chain)。FTF 的[腔驅動與投影續算](ftf/environment/README.md#cavity-drives)說明無 trigger 的腔脈衝、Stark 警告及續算的起始條件。
 
 ## Mechanism catalog
 
-這張表列能使用的物理效果與已知限制，不是個別脈衝或工作點的驗收表。Integer fluxonium 使用 single 後端。[ADR-0086 的標籤與支援格](../../../docs/adr/0086-simulator-charter.md#機制標籤)決定哪些機制列入範圍；[ADR-0096 的場景與完整 Run 驗證](../../../docs/adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)說明怎樣比較精度和耗時。表內的估計只適用所標的版本與輸入，不代表目前 Run 成本。
+這張表列能使用的物理效果與已知限制，不是個別脈衝或工作點的驗收表。Integer fluxonium 使用 single 後端。[ADR-0086 的標籤與支援格](../../../docs/adr/0086-simulator-charter.md#機制標籤)決定哪些機制列入範圍；[ADR-0096 的場景與完整 Run 驗證](../../../docs/adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)說明怎樣比較精度和耗時。表內的估計只適用所標的版本與輸入，不代表目前 Run 成本。要判定一份編譯序列能否取數，先查該工廠的通道路由及讀出限制。
+
+使用者 2026-12-05 選擇 FTF 的相干轉移、四環境的 Purcell 與有條件支援 MIST，並排除靜態 TLS、顯式腔 Fock 態及需要外部輸入的板卡響應。MIST 目前未實作是功能狀態，不是另一次裁定。各列連固定版本的歷史 README 時，只用該版本所記的比較，不把它當目前的量測或獨立收據。
 
 | 機制與狀態 | 可用效果、估計與限制 |
 | --- | --- |
 | 支援：Markov 浴、退相干、數值漂移、源線響應、投影與 ADC CTMC | 物理組裝見上方環境入口。中段觸發讀出投影至 rank-1 DC 能態，不依 IQ 群集，也不做資料相依的 active reset。White noise 沒有脈衝響應。 |
 | 支援：FTF secular coherence transfer | 歷史無驅動比較 `e13f88081` 的四個預設模型中，拿掉 pair-complete transfer，FTF Q1/Q2 的 Ramsey T₂ 改變約 29%，其餘環境小於 10⁻⁵%。這不是現行路由或其他輸入的誤差界。見[無驅動量測](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#後記2026-12-07-重量與速度驗收)及下方驅動證據。 |
 | 支援：各環境保留躍遷的 Purcell 損耗 | 預設 DC 點的 0→3 linewidth 相對本徵值增加 12.54%（FTF F2，`e357af4e6`）、21.83%（Six Q6，`0499d6a14`）、1046.72%（Integer，`5944106ba`）。[FTF 雙腔模型](ftf/physics/README.md)不含共線交叉阻尼，二階估計要求耦合遠小於 detuning。[Fluxonium 模型](../simulate/fluxonium/README.md)為強混合能態也指派不同的 dressed state；Fock 截斷只在預設 DC 檢查過。見[DC／STIRAP 輸入與 Run 計時條件](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#purcell-measurement-inputs)。 |
-| 支援但待實作：四個環境的 MIST | FTF F2 在 `3b51c35` 的 `chain_power` 工作點（7.079687937 GHz、2100.801 ns、n̄=447.75），有限脈衝躍遷估計為 59.04%。先試 Purcell 式近似；抽樣 proxy 沒有包括算表，不能代替完整 Run。把算表納入 [ADR-0086 的完整 Run 成本關](../../../docs/adr/0086-simulator-charter.md#成本關與數值精度)。若加速後仍不過關，single、six、integer 優先考慮不建模。見[歷史查表與抽樣估計](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
+| 支援但待實作：四個環境的 MIST | MIST 是量測誘發態轉移（measurement-induced state transitions）。FTF F2 在 `3b51c35` 的 `chain_power` 工作點（7.079687937 GHz、2100.801 ns、n̄=447.75），有限脈衝躍遷估計為 59.04%。先試 Purcell 式近似；抽樣 proxy 沒有包括算表，不能代替完整 Run。把算表納入 [ADR-0086 的完整 Run 成本關](../../../docs/adr/0086-simulator-charter.md#成本關與數值精度)。若加速後仍不過關，single、six、integer 優先考慮不建模。見[歷史查表與抽樣估計](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 不建模，只報警告：跨讀出殘場 | 在 n̄=1、間隔 5/κ 的 toy，加入殘場使第二讀 assignment 降約 10%（FTF、single、six）或 0.5%（integer）；FTF `55fd73d2`，其餘 `de076f5488`。不外推至別的脈衝。每次讀出仍從真空開始；[ADC 警告](../simulate/adc/README.md#residual-field-between-reads)不改 IQ。將殘場納入 IQ 不是主要需求，還會增加前後狀態配對類別，見[撤回的理由](../../../docs/simulator-attempts/2026-12-09-readout-residual-field-carry.md#為何採用或否決)和[歷史 toy 輸入與 A/B/C 計時](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 不建模：ADC jump 續接 | `e13f88081` 的 1 µs 無 receiver noise toy 中，single、six、integer 最大條件翻轉差約 0.25%–1.27%；FTF 的 Monte Carlo 95% CI 絕對上界為 5.98%。代理量未達當時的 10% 影響門檻，也不能推斷真實 IQ 相關性。Herald ADC jump 只影響當次 IQ，不回饋演化。見[各環境的 toy 比較](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 不建模：靜態 TLS | `3b51c35` 的預設 FTF，對每 qubit 做 100,000 次 prior 抽樣，T1 相對改變中位數約 16%，第 5 至第 95 百分位約 2%–72%。單點可用既有 bath 損耗吸收，不能再現隨 flux 的 T1 凹陷；非指數 T1、向上率未估，其餘環境缺裝置 TLS 輸入。見[分位數與 T1 計時](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 放棄：顯式腔 Fock 態 | `43b169f` 的 Six 100,000-shot 原型，每 qubit/branch 共用一份 Fock response，完整耗時中位比為 14.729×。這是原型成本，不是現行警告成本。保留色散模型與[逐腔光子數上限](#dispersive-readout-photon-limit)，超限不重算 IQ。見[原型成本](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 不建模：理想 DAC response；實板 response 不支援 | `83b5f404` 的分別校正脈衝，ideal 與 box-ZOH 的 transfer error 相對差約 −6.83% 至 +0.36%（single 32 ns、six 50 ns、integer 100 ns）。FTF 的 400/480 ns cosine 只有形狀 proxy，不是 gate 演化。缺高功率讀出、mux 和實板類比響應輸入，不能以 box-ZOH 代表硬體。見[各脈衝與缺少的板卡輸入](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
-| 放棄：準靜態 1/f 與其他低頻噪音 | 使用者排除，未估影響。無驅動相位演化只保證 Markov dephasing T₂，不保證 Ramsey、echo、CPMG 的差異或 Gaussian Ramsey envelope。 |
+| 放棄：準靜態 1/f 與其他低頻噪音 | 使用者 2026-12-04 排除，未估影響。無驅動相位演化只保證 Markov dephasing T₂，不保證 Ramsey、echo、CPMG 的差異或 Gaussian Ramsey envelope。 |
 | 不建模：其他未列機制與支援格 | 需要但缺少外部物理輸入的機制不納入。依 [ADR-0086 的機制標籤](../../../docs/adr/0086-simulator-charter.md#機制標籤)標明缺什麼，不把未估當零。 |
 
 ### Coherence transfer 的驗證入口
@@ -94,13 +96,13 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 | Six | `585a3294a` | 0.342 → 0.311 | 0.911 | 1.003 |
 | Integer | `585a3294a` | 0.344 → 0.341 | 0.990 | 1.010 |
 
-`freq_gain` 兩版都執行 1,209 段 `single_tone_gate`，prepare CPU 為 0.317 → 0.831 s。Single 為每版 12 次、交錯順序的中位數，A/A 欄是各版奇偶中位數比的較大比值。其餘 A/A 比較同版基準。
+`freq_gain` 兩版都執行 1,209 段 `single_tone_gate`，prepare CPU 為 0.317 → 0.831 s。B/A 是後版除以前版的 wall 秒。A/A 用兩次同版基準的較長 wall 秒除以較短者。Single 例外，表列前後時間各是同版 12 筆交錯 Run 的中位數；A/A 欄分別列各版奇數、偶數筆的中位數中，較長除以較短的比值。
 
 ### Dispersive readout photon limit
 
-[`readout_limits`](readout_limits.py) 以目前 DC 點的保留能態計算 `n_crit,k = min_(j≠k, ±) (E_j − E_k ± f_r)² / (4 |G_jk|²)`。頻率用 GHz，`f_r` 是裸腔頻率，`G_jk` 是耦合矩陣元；取正負兩項，略過零耦合。Single、integer 與 six 用完整 charge 矩陣元乘該腔耦合強度；FTF 用各 charge 運算子按該腔耦合加權的和。
+[`readout_limits`](readout_limits.py) 以目前 DC 點的保留能態計算 `n_crit,k = min_(j≠k, ±) (E_j − E_k ± f_r)² / (4 |G_jk|²)`。頻率用 GHz，`f_r` 是裸腔頻率，`G_jk` 是耦合矩陣元；取正負兩項，略過零耦合。Single、integer 與 six 用完整 charge 矩陣元乘該腔耦合強度；FTF 用[各腔的加權電荷矩陣](ftf/environment/README.md#physical-applicability)。
 
-每腔每階的上限為 `n_max,k = c_k × n_crit,k`。`c_k` 不是 YAML 選項。Fock toy 以 Poisson 加權的腔體 pull（含 Stark shift）與色散值之差，首度超過 5% 腔線寬時的平均光子數除以 `n_crit,k` 定係數。比較 GHz 時，線寬用 `(κ_ext + κ_int)/(2π)`。若掃至 `min(1000, n_crit,k)` 還無 crossing，用 `1`，並保留先前已驗證的更高 crossing；掃到 1000 未到臨界值時，中間區間未驗證。`k ≥ 3` 用 `1`。原掃描參數與收據見[光子上限校準](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)。
+每腔每階的上限為 `n_max,k = c_k × n_crit,k`。`c_k` 不是 YAML 選項。Fock toy 以 Poisson 加權的腔體 pull（含 Stark shift）與色散值之差，首度超過 5% 腔線寬時的平均光子數除以 `n_crit,k` 定係數。比較 GHz 時，線寬用 `(κ_ext + κ_int)/(2π)`。若掃至 `min(1000, n_crit,k)` 還無 crossing，用 `1`，並保留先前已驗證的更高 crossing；掃到 1000 未到臨界值時，中間區間未驗證。`k ≥ 3` 用 `1`。原掃描版本與參數見[歷史 README 的光子上限校準](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)。
 
 | 環境／腔 | `c_0` | `c_1` | `c_2` |
 | --- | --- | --- | --- |
@@ -121,7 +123,7 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 ## Acquire telemetry
 
-`numerics.telemetry` 控制 JSONL，不控制數值診斷。預設 `enabled=true`，`directory=null` 使用 project-root `.sim_telemetry`。要分開比較各環境就指定不同目錄，再逐目錄呼叫[路由分析工具](../../../tools/README.md#routing-telemetry-analysis)；一次傳多目錄會合併。主列沒有 simulator ID，不靠路徑或 family 猜。`commit`、`dirty` 由呼叫端在開始量測時提供，writer 不查 Git。
+`numerics.telemetry` 控制 JSONL，不控制數值診斷。[`TelemetrySettings`](telemetry.py) 定義路徑與預設；`enabled=true`，`directory=null` 使用 project-root `.sim_telemetry`。要分開比較各環境就指定不同目錄，再逐目錄呼叫[路由分析工具](../../../tools/README.md#routing-telemetry-analysis)；一次傳多目錄會合併。主列沒有 simulator ID，不靠路徑或 family 猜。`commit`、`dirty` 由呼叫端在開始量測時提供，writer 不查 Git。
 
 [`RoutingTelemetry`](telemetry.py) 在 acquire 邊界寫一列，包括進入後失敗的取數。`AcquireTelemetry` 是 caller 摘要，`RoutingRecord` 是存檔欄位；[Engine 的欄位合併方式](../simulate/evolution/README.md#routing-telemetry)只涵蓋路由資料。JSONL 只投影明示的 family 欄位，不含逐列 method 或 `dp54_rows`、`dop853_rows`。Family CPU 不含 ADC、採樣或選路記帳，不是 wall time。
 

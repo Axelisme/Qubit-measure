@@ -2,7 +2,7 @@
 
 # Single-fluxonium 環境
 
-[`zcu_tools.simulators.single_fluxonium.environment.single_fluxonium`](runtime.py) 接收[已驗證的模型或 YAML 路徑](../config/README.md)，以及 caller 提供的 board `soccfg`。它回傳 `SimulationEnvironment`，組合固定 A/V 單位的 DC 裝置、SoC 和一個 ADC。所有已設定的 generator 都能以該 ADC 取得 transport admission；只有設定的讀出 generator 產生物理讀出。建立環境不開硬體，也不提前演化。關閉與重接見[共用環境所有權](../../README.md#environment-ownership)。操作員從 [Lab 接線與取 Run 的步驟](../../../../../zcu_lab/simulation_envs/single_fluxonium/README.md)開始。
+[`zcu_tools.simulators.single_fluxonium.environment.single_fluxonium`](runtime.py) 接收[已驗證的模型或 YAML 路徑](../config/README.md)，以及 caller 提供的 [board `soccfg`](../../README.md#物理模擬環境)。它回傳 `SimulationEnvironment`，組合固定 A/V 單位的 DC 裝置、SoC 和一個 ADC。所有已設定的 generator 都能以該 ADC 取得 transport admission；只有設定的讀出 generator 產生物理讀出。建立環境不開硬體，也不提前演化。關閉與重接見[共用環境所有權](../../README.md#environment-ownership)。操作員從 [Lab 接線與取 Run 的步驟](../../../../../zcu_lab/simulation_envs/single_fluxonium/README.md)開始。
 
 直接呼叫的 `workers` 預設 1，控制多 timeline 的 Engine 寬度，不在組裝時開 worker pool。GUI 政策見 [ADR-0097〈GUI simulation workers〉](../../../../../docs/adr/0097-simulation-environment.md#gui-simulation-workers)。是否先填編譯快取，見[共用背景編譯契約](../../README.md#background-compilation)。
 
@@ -24,7 +24,7 @@
 
 [`SingleFluxoniumSource`](runtime.py) 持有 startup driver 本身。每輪 `snapshot()` 讀取 live A/V 值；registry 移除或更名不會把值改回 startup 初值。讀出能態次序是保留的 DC 能量次序；用模型所給的 `Basis` 取 populations，修正交 ADC 的 `normalize_populations`。
 
-1. 呼叫 `preflight(request, snapshot, receivers=...)`。傳一個實體腔的完整 ADC 觀察集合，校準依 ADC request 順序。省略 `receivers` 就使用單機的 receiver。這一步只驗證完整 template 與 layout，不演化、不求 ADC response。
+1. 呼叫 `preflight(request, snapshot, receivers=...)`。傳一個實體腔的完整 ADC 觀察集合，校準依 ADC request 順序。PSD 單位和換算為樣本方差見 [`Receiver`](../../../resources/simulation_schema.py)。省略 `receivers` 就使用單機的 receiver。這一步只驗證完整 template 與 layout，不演化、不求 ADC response。
 2. 呼叫 `prepare_readouts(validated)`。設定和 request arrays 在兩步之間不可變動。回傳的 [`SingleFluxoniumPreparation`](acquire.py) 含同一腔的投影鏈或未投影讀出，以及依 receiver 排列的 `channels` 與 `raw.batches`。`prepare` 是只用 standalone receiver 的入口；多 ADC 時不能取單數的 `channel`。
 3. 保留原邏輯 event ID。即使 ADC 只看 terminal，也不能把它重編成第一個 herald。相同腔同事件的 ADC 共享 CTMC 路徑，不共享 receiver noise。新 preparation 用 [ADC 殘場診斷](../../../simulate/adc/README.md#residual-field-between-reads)，可傳原 acquire 點號。Integrated/raw、trace 的取樣由 [ADC](../../../simulate/adc/README.md#integrated-raw-shots)負責；不能把 terminal 邊際當作投影鏈的 raw 輸入。
 
@@ -36,7 +36,7 @@ Single 與 integer 共用[逐腔光子數判定與警告](../../README.md#disper
 
 ## Coherence drift and simulated time
 
-[Single YAML 的漂移欄位](../config/README.md#驗證入口)選要變動的損耗。數值 log-OU 由 [`zcu_tools.simulate.drift.LogOU`](../../../simulate/drift.py) 負責；[`zcu_tools.simulators.single_fluxonium.environment.drift.CoherenceDrift`](drift.py) 從 root seed 派生獨立流，不耗 ADC RNG。第一次取數用 YAML 損耗，之後按時鐘推進；同一 root 還要有相同的取數時間順序才能重現。有效損耗與逐輪 DC 的凍結範圍見 [ADR-0097〈每輪輸入〉](../../../../../docs/adr/0097-simulation-environment.md#每輪輸入)。
+[Single YAML 的漂移欄位](../config/README.md#驗證入口)選要變動的損耗。數值 log-OU 由 [`zcu_tools.simulate.drift.LogOU`](../../../simulate/drift.py) 負責；[`zcu_tools.simulators.single_fluxonium.environment.drift.CoherenceDrift`](drift.py) 從 root seed 派生獨立流，不耗 ADC RNG。第一次取數用 YAML 損耗，之後按時鐘推進。要重現損耗路徑，須使用相同 root seed 及相同的取數時刻序列，只有相同順序不夠。有效損耗與逐輪 DC 的凍結範圍見 [ADR-0097〈每輪輸入〉](../../../../../docs/adr/0097-simulation-environment.md#每輪輸入)。
 
 工廠可注入 `clock=SimulationClock(...)`；時計採用 wall 秒加完成輪補時，見 [Program〈Completed round credit〉](../../../program/v2/simulation/README.md#completed-round-credit)。Standalone source 可用 [`SingleFluxoniumRuntimeOptions`](runtime.py) 傳 clock 與 truth 路徑；無 binding 時由 `open_acquire` 開始一次漂移抽樣。
 
@@ -44,11 +44,11 @@ Single 與 integer 共用[逐腔光子數判定與警告](../../README.md#disper
 
 ## Reuse and lifetime
 
-直接使用 `SingleFluxoniumSource` 時，由 caller 序列化 source 呼叫。`open_acquire` 使上次 session 失效，新 session 不接續前次採樣態。關 source 釋放自己所用的 Engine 與準備，不關 caller 的 drivers。已交付的 raw 保有獨立輸入，之後物化仍回傳新的陣列。單機的 `SingleFluxoniumAcquire` 擁有 [ADC raw plan memo](../../../simulate/adc/README.md#integrated-raw-shots)；完成、失效或關閉就退役，即使 telemetry 和 capture 都關閉。
+直接使用 `SingleFluxoniumSource` 時，由 caller 序列化 source 呼叫。`open_acquire` 使上次 session 失效，新 session 不接續前次採樣態。要供其他環境組裝單腔時，以 [`SingleFluxoniumRuntimeOptions.engine`](runtime.py) 交入這個 source 獨占的 Engine。關 source 時釋放 Engine 與準備，不關 caller 的 drivers。已交付的 raw 保有獨立輸入，之後物化仍回傳新的陣列。單機的 `SingleFluxoniumAcquire` 擁有 [ADC raw plan memo](../../../simulate/adc/README.md#integrated-raw-shots)；完成、失效或關閉就退役，即使 telemetry 和 capture 都關閉。
 
 單腔保留一份 loss-independent 結構與一份完整的無噪音 preparation。改損耗會重建 rates、model、plans、preparation；改 DC、溫度或截斷也換結構。結構鍵與準備鍵的細節見 [`SingleFluxoniumSource`](runtime.py)。準備鍵包含完整 snapshot、輸入 layout、原波形內容與數值版本，每次查詢重讀借用的陣列。重用前仍以 `routing.reuse` 驗證每段。退役規則見 [ADR-0078 的 preparation 壽命](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。重指派 validated settings 不重接或重設 startup driver。
 
-工廠的 Python 專用 `history` 可借用 `zcu_tools.simulate.routing.RoutingHistory`；關閉不清除借用的物件，取數完成後由 caller 呼叫 `clear()` 才會重解，不重設取樣流或時鐘。`families` 限制所有 span，含投影續接；未知名稱在組裝時拒絕，無可執行候選在取數時失敗，不跳出 allowlist。可執行但沒通過 guard 的處置見 [ADR-0078〈前置條件、guard 與數值失敗〉](../../../../../docs/adr/0078-evolution-module-boundary.md#前置條件guard-與數值失敗)。不在模型 YAML 或 program cfg 設這兩項。
+工廠的 Python 專用 `history` 可借用 `zcu_tools.simulate.routing.RoutingHistory`；關閉不清除借用的物件，取數完成後由 caller 呼叫 `clear()` 才會重解，不重設取樣流、時鐘或模型快取。`families` 限制所有 span，含投影續接；未知名稱在組裝時拒絕，無可執行候選在取數時失敗，不跳出 allowlist。可執行但沒通過 guard 的處置見 [ADR-0078〈前置條件、guard 與數值失敗〉](../../../../../docs/adr/0078-evolution-module-boundary.md#前置條件guard-與數值失敗)。兩項只能在 Python 組裝時傳入，不在模型 YAML 或 program cfg 設定，也不指定個別 span 的路由。
 
 ## Debug capture
 
