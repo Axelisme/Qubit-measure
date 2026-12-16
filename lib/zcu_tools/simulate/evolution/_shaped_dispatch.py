@@ -6,10 +6,11 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from ._carrier_plan import plan_ramp_families
+from ._carrier_plan import plan_ramp_families, ramp_families_for_rows
 from .kernel import Kernel, KernelContext, SegmentTable
 from .kernels._rwa_gate import canonical_keys, gate_segments
 from .kernels._rwa_numeric import retained_edges
+from .kernels._shaped import row_drive_bounds
 from .kernels._workload_facts import envelope_bounds, fixed_flux
 from .kernels.period_table import PeriodTableKernel
 from .kernels.single_tone_gate import SingleToneGateKernel
@@ -33,15 +34,15 @@ def preference(
     rows: NDArray[np.int64],
     kernels: Mapping[str, Kernel],
     context: KernelContext,
+    inventory: NDArray[np.int64],
 ) -> NDArray[np.str_]:
-    """Order period_table and dop853 by estimated amortized work.
+    """Return (len(rows), 3) ordered shaped candidates after the gate offer.
 
-    Scores are relative work units calibrated on 16-level FTF models, not clock
-    measurements at dispatch. Table preparation is charged per port/frequency/
-    amplitude-band key. Guards still decide numerical validity. Canonical keys
-    allow missing required kernels to fail later with the ordinary segment-specific
-    error. Return a (len(rows), 2) array of family names, cheapest first, with
-    period_table first on ties.
+    inventory indexes all pending automatic shaped offers in this preparation
+    scope. Outside calibrated period/Sambe pricing, keep Sambe first and order
+    period_table and dop853 by their legacy amortized work estimate (period
+    table first on ties). Missing required kernels still fail with the ordinary
+    segment-specific error. Prices never replace a numerical guard.
     """
     period = kernels.get("period_table", PeriodTableKernel())
     frequency = np.abs(table.tone_frequency_ghz[rows, 0])
@@ -63,9 +64,74 @@ def preference(
     period_work[frequency == 0] = np.inf  # Direct DC has no table benefit.
     costs = {"period_table": period_work, "dop853": direct}
     names = np.array(tuple(costs))
-    return names[
+    fallback = names[
         np.argsort(np.column_stack(tuple(costs.values())), axis=1, kind="stable")
     ]
+    order = np.column_stack((np.full(len(rows), "shaped_sambe"), fallback))
+    if context.families is None and {"period_table", "shaped_sambe"} <= kernels.keys():
+        cheaper = _cheaper_period_rows(table, inventory, period, context)
+        first = np.isin(rows, cheaper) & (fallback[:, 0] == "period_table")
+        order[first, :2] = ("period_table", "shaped_sambe")
+    return order
+
+
+def _cheaper_period_rows(
+    table: SegmentTable,
+    inventory: NDArray[np.int64],
+    period: Kernel,
+    context: KernelContext,
+) -> NDArray[np.int64]:
+    """Quote short, smooth real pulses near the measured 20-level CPU workload."""
+    frequency = np.abs(table.tone_frequency_ghz[inventory, 0])
+    duration = table.duration_ns[inventory]
+    envelope = table.tone_envelope[inventory, 0]
+    bounds = envelope_bounds(table, context.work_plan)
+    rows = inventory[
+        table.complete_pulses[inventory]
+        & (frequency >= 6)
+        & (frequency <= 8)
+        & (duration >= 12)
+        & (duration <= 20)
+        & bounds.real[envelope]
+        & (bounds.slopes[envelope] <= 0.05 * bounds.peaks[envelope] * frequency)
+    ]
+    if not len(rows):
+        return rows
+    ramps = ramp_families_for_rows(table, rows, context)
+    spectral_uses = np.array([len(ramp.rows) for ramp in ramps])
+    models = [table.model(context.source, row) for row in rows]
+    supported = np.array(
+        [
+            ramp.subdivisions == 1
+            and ramp.bound > 0
+            and 16 <= len(model.energies_ghz) <= 24
+            and not model.coherence_groups
+            for ramp, model in zip(ramps, models, strict=True)
+        ]
+    )
+    frequency = np.abs(table.tone_frequency_ghz[rows, 0])
+    drives = row_drive_bounds(table, rows, context.source, context.work_plan)
+    peak_drive = np.array(
+        [ramp.bound * drive.strength for ramp, drive in zip(ramps, drives, strict=True)]
+    )
+    supported &= peak_drive <= 0.01 * frequency
+    rows, frequency, spectral_uses = (
+        rows[supported],
+        frequency[supported],
+        spectral_uses[supported],
+    )
+    cycles = table.duration_ns[rows] * frequency
+    whole = np.floor(cycles + 1e-10)
+    tail_ns = np.maximum(0, cycles - whole) / frequency
+    # Colab CPU, 20 levels, 16 ns at 7.24 GHz: 96 peak gains paid
+    # 0.014 s per Sambe preparation vs 0.52 s for one band table. Playback
+    # cost 0.226 s (Sambe) / 0.314 s (table) over about 11k carrier periods.
+    # Use a higher band-build and lower spectral-build charge near crossover.
+    # The Sambe denominator also credits coefficients shared across row keys.
+    period_seconds = 0.65 * (7.24 / frequency) / _usage(period, table, rows, context)
+    period_seconds += 0.000030 * whole + 0.002 * tail_ns
+    sambe_seconds = 0.012 / spectral_uses + 0.000020 * whole + 0.001 * tail_ns
+    return rows[period_seconds < sambe_seconds]
 
 
 @dataclass(frozen=True)

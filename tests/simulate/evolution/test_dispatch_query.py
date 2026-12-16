@@ -5,10 +5,13 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine, EnvelopeSpec, ModelSource
+from zcu_tools.simulate.evolution.kernel import KernelContext, SegmentTable
+from zcu_tools.simulate.evolution.kernels.period_table import PeriodTableKernel
 
-from ._engine import batch, source, track
+from ._engine import RecordingKernel, batch, source, track
 from .contract.synthetic_models import synthetic_model
 
 
@@ -140,3 +143,81 @@ def test_query_marks_candidates_after_an_accepted_guard_as_untested():
             c.guard == "untested_after_short_circuit" for c in row.candidates[1:]
         )
         assert all(c.scheduling_cost is None for c in row.candidates[1:])
+
+
+class _PeriodTableOffer(RecordingKernel):
+    """Keep physical key equivalence while substituting numerical admission."""
+
+    def prepare_keys(
+        self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+    ) -> NDArray[np.void]:
+        return PeriodTableKernel().prepare_keys(table, rows, context)
+
+
+@pytest.mark.parametrize(
+    ("sweep", "admit_period", "families", "expected"),
+    [
+        pytest.param("gain", True, None, ("period_table",), id="shared-band"),
+        pytest.param("carrier", True, None, ("shaped_sambe",), id="separate-bands"),
+        pytest.param("phase", True, None, ("shaped_sambe",), id="shared-sambe"),
+        pytest.param(
+            "gain", False, None, ("period_table", "shaped_sambe"), id="period-refusal"
+        ),
+        pytest.param(
+            "gain", True, ("shaped_sambe",), ("shaped_sambe",), id="sambe-pin"
+        ),
+    ],
+)
+def test_gaussian_cost_order_uses_physical_preparation_reuse(
+    sweep: str,
+    admit_period: bool,
+    families: tuple[str, ...] | None,
+    expected: tuple[str, ...],
+) -> None:
+    count, duration = 96, 16.0
+    times = np.linspace(0, duration, 33)
+    gaussian = EnvelopeSpec(
+        "sampled", np.exp(-0.5 * ((times - 8) / 3.5) ** 2).astype(complex), times
+    )
+    pulse = replace(
+        track(count, gaussian, duration=duration),
+        frequency_ghz=(
+            np.linspace(7.15, 7.25, count)
+            if sweep == "carrier"
+            else np.full(count, 7.2)
+        ),
+        amplitude=(
+            np.full(count, 0.00046)
+            if sweep == "phase"
+            else np.linspace(0.00041, 0.00048, count)
+        ),
+        phase_rad=np.linspace(0, 2 * np.pi, count, endpoint=False),
+    )
+    timeline = replace(batch(count, duration=duration), tracks=(pulse,))
+    model = replace(synthetic_model(20), energies_ghz=np.linspace(0, 32, 20))
+    kernels = (
+        _PeriodTableOffer("period_table", accepts=admit_period),
+        RecordingKernel("shaped_sambe"),
+        RecordingKernel("dop853"),
+    )
+    initial = (np.eye(20) / 20).astype(np.complex128)
+    with (
+        closing(ModelSource(initial, lambda _: model)) as src,
+        closing(Engine(1, kernels=kernels, backend="cpu")) as engine,
+    ):
+        inspection = routing.inspect_dispatch(
+            engine, src, (timeline,), families=families
+        )
+
+    assert len(inspection.rows) == count
+    assert {row.family for row in inspection.rows} == {expected[-1]}
+    for row in inspection.rows:
+        assert (
+            tuple(
+                candidate.family
+                for candidate in row.candidates
+                if candidate.guard in ("rejected", "accepted")
+            )
+            == expected
+        )
+        assert {c.family: c.guard for c in row.candidates}[expected[-1]] == "accepted"

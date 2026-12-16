@@ -21,7 +21,8 @@ class ShapedPlan:
     """Acquire-wide shaped costs, fixed before any numerical guard.
 
     rows: all ordinary shaped global rows, in ascending order.
-    order: (len(rows), 2) cheapest-first period_table/dop853 names.
+    order: (len(rows), 3) ordered shaped_sambe/period_table/dop853 names,
+    after the existing single-tone gate offer.
     Workers borrow these arrays and never recalculate reuse from their subset.
     """
 
