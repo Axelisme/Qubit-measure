@@ -265,37 +265,37 @@
 
 ## 存檔與資料格式
 
-- 2026-10-14 [量測成果 Artifact、設定快照與讀回的推導](2026-10-14-artifact-persistence.md)：設定快照正本只在 data.h5，保存與讀回決策見 [ADR-0063](../adr/0063-persistence-ownership.md)、[ADR-0069](../adr/0069-experiment-core-and-frontends.md) 與 [ADR-0067](../adr/0067-gui-application.md)。
-- 2026-10-23 [Store 讀取效率與寫入慣例](2026-10-23-store-read-efficiency.md)：保留分組提交，以增量讀和內容 hash 快照減少重複驗證。
-- 2026-11-16 [range_find 的 writeback：沒有就建立，有就覆寫](2026-11-16-range-find-writeback-upsert.md)：寫回目標缺元件。參數列帶選填 create_kind，Apply 在同一次 edit 先建元件再設值；不加列種類或入口，決策見 [ADR-0008](../adr/0008-cfg-editor-session.md)。
-- 2026-11-17 [Global／point 參數型別收斂與文件組](2026-11-17-global-point-parameter-types-and-document-set.md)：型別收斂。Global 與 point 共用 `ParameterView` 等一套型別，以 `point=None` 選 global；三檔合稱文件組由 session 持有，每種檔一個形狀相同的開檔入口，決策見 [ADR-0081](../adr/0081-point-data-disk-sync.md#同一種資料不因-global-或-point-分兩套)。
-- 2026-11-17 [Aliases 綁檔物件的讀取、refresh 與候選准入](2026-11-17-alias-file-cached-observation.md)：公開契約語意。當時選擇由 session 驗語法並以候選准入。語法歸屬已由 [ADR-0081](../adr/0081-point-data-disk-sync.md#global-與-point-alias-表) 取代，候選准入不變。
-- 2026-11-18 [Results Browser 開窗與背景索引](2026-11-18-results-browser-open-speed.md)：背景工作邊界。開窗逐批交付，隱藏不重掃；唯讀索引不算 operation，見 [Measure README](../../lib/zcu_tools/gui/app/measure/README.md#owners)。
-- 2026-11-19 [Point 與 library 資料流的摩擦](2026-11-19-point-library-frictions.md)：便利功能取捨。Ramsey 頻率寫回、回滾、過時 tab 都不改，crosstalk 只做純函式；小功能要多次遇到才加，原則見 [ADR-0075](../adr/0075-agent-interface-layers.md#先做簡單設計再按需加法)。
-- 2026-11-19 [單 qubit RB 與 IRB 合併成 twotone/rb](2026-11-19-single-qubit-rb-irb-merge.md)：實驗合併與資料格式。`target_gate=None` 只跑 reference，指定 gate 才跑兩臂；Result 改為 (round, seed, arm, depth)；`twotone/irb` 移除不留 alias，舊 run 只保留原檔。
-- 2026-11-20 [用 writeback 發布 CZ 的 arb 資產](2026-11-20-arb-asset-writeback.md)：資產發布。Apply 先發布不覆寫的 entry 資產，再寫引用該 key 的 library 提案。
-- 2026-11-22 [Two-qubit 新 native 軸名與舊格式](2026-11-22-two-qubit-native-axis-cutover.md)：資料格式。只有模擬測試資料的家族不新增不相容舊 layout 的 reader，原檔保留。
-- 2026-11-22 [Amp Rabi 的 shot moments](2026-11-22-amp-rabi-shot-moments.md)：資料格式。同批校正 IQ 保留既有平均，native 可選 moments；驗所有現有變數後，Labber 仍只匯出原單 log。
-- 2026-11-22 [Mux 逐 tone 校正 IQ 矩與 R11](2026-11-22-mux-iq-moments-and-r11.md)：資料格式。Reducer 按參與 tone 順序計算完成輪的同批校正六矩，保留既有平均與舊檔。
-- 2026-11-23 [Labber scalar 匯出的索引軸](2026-11-23-labber-scalar-index-axis.md)：資料格式（已撤回）。原做法是替無軸 scalar 加一點索引軸。
-- 2026-11-23 [CZ 最佳化的 Labber 選集](2026-11-23-cz-optimize-labber-selection.md)：資料格式（superseded）。匯出 `params` 矩陣的做法由 [具名 Native 與 Labber 欄位](2026-11-24-cz-optimize-native-labber-format.md) 取代。
-- 2026-11-23 [Coherence 的 shot SEM 只隨當次 Run 交接](2026-11-23-coherence-run-only-shot-sem.md)：資料入庫（superseded）。只在記憶體交接矩的保存決策已由 [Native 保存六矩](2026-11-23-coherence-native-shot-moments.md) 取代。
-- 2026-11-23 [Coherence 的 shot 矩寫入 Native 檔](2026-11-23-coherence-native-shot-moments.md)：資料入庫。三個 leaf 可選保存同次六矩，重載後重算 SEM；Labber 匯出與三個歷史輸入契約不變。
-- 2026-11-23 [舊 MIST gain Labber 的同版轉換](2026-11-23-mist-legacy-labber-equivalence.md)：歷史格式。固定原單 log 宣告，兩種 profile 證明等價才保留版號。
-- 2026-11-24 [掃頻 drive cfg 的值域擴張升 minor](2026-11-24-swept-drive-cfg-minor.md)：資料格式（superseded）。保留兩個來源載波的做法已由[單一 CZ gate](2026-12-05-cz-gate-module.md)取代。
-- 2026-11-24 [CZ 最佳化的具名 Native 與 Labber 欄位](2026-11-24-cz-optimize-native-labber-format.md)：資料格式。逐欄保存參數及單位；cfg 無法還原時保留量測和分析，舊格式用原版本開啟。
-- 2026-11-24 [Run 時固定值另存 Native 文件](2026-11-24-run-values-native-document.md)：資料格式。Run 時固定值另存獨立的 `docs/run_values` 文件，由實驗層宣告與編解碼；缺文件等同缺欄。
-- 2026-12-02 [舊 Zigzag gain 離線另存](2026-12-02-zigzag-gain-offline-cutover.md)：資料格式。先辨識實驗和資料，再查 cfg；只將有唯一 gain 證據的舊版面另存。
-- 2026-12-02 [掃描身分與容器選讀](2026-12-02-native-sweep-identity-and-selective-read.md)：資料格式。選讀實際量測後再查 cfg，具名 cfg 只收該變體的掃描軸，既有 Labber 匯入不代選變體。
+- 2026-10-14 [量測成果 Artifact、設定快照與讀回的推導](2026-10-14-artifact-persistence.md)：保存正本。設定快照只以 Native 為正本，框架依項目類型存檔，Load 優先保留有效資料。
+- 2026-10-23 [Store 讀取效率與寫入慣例](2026-10-23-store-read-efficiency.md)：寫入效率。保留分組提交，以增量讀和 hash 快照減少重驗；兩份寫回的交易邊界後來放寬。
+- 2026-11-16 [range_find 的 writeback：沒有就建立，有就覆寫](2026-11-16-range-find-writeback-upsert.md)：寫回缺元件。在同一次 edit 依名稱建立或覆寫，不另加列種類或入口。
+- 2026-11-17 [Global／point 參數型別收斂與文件組](2026-11-17-global-point-parameter-types-and-document-set.md)：文件型別。Global 與 point 共用參數型別，focus 留在管理層；三檔整組切換、各自開啟。
+- 2026-11-17 [Aliases 綁檔物件的讀取、refresh 與候選准入](2026-11-17-alias-file-cached-observation.md)：Alias 准入。嚴格重載驗過候選才換表與觀察；當時的 session 語法檢查後來移交 entry。
+- 2026-11-18 [Results Browser 開窗與背景索引](2026-11-18-results-browser-open-speed.md)：背景掃描。開窗逐 entry 交付，隱藏不重掃，唯讀掃描不觸發 operation 關窗確認。
+- 2026-11-19 [Point 與 library 資料流的摩擦](2026-11-19-point-library-frictions.md)：工作點編輯。不連動 Ramsey 頻率、不做回滾、不標過時 tab；crosstalk 只做純求解。
+- 2026-11-19 [單 qubit RB 與 IRB 合併成 twotone/rb](2026-11-19-single-qubit-rb-irb-merge.md)：合併與格式。單 qubit 共用 RB 入口，指定 gate 才跑雙臂；不留舊 key，round 軸次日移除。
+- 2026-11-20 [用 writeback 發布 CZ 的 arb 資產](2026-11-20-arb-asset-writeback.md)：資產發布。Analyze 只提候選，Apply 先發布不覆寫的資產，再寫引用它的 library。
+- 2026-11-22 [Two-qubit 新 native 軸名與舊格式](2026-11-22-two-qubit-native-axis-cutover.md)：歷史版面。確認家族只有模擬測試檔才不加不相容舊 layout 的 reader，原檔保留。
+- 2026-11-22 [Amp Rabi 的 shot moments](2026-11-22-amp-rabi-shot-moments.md)：保存與匯出。Native 可選存同批校正六矩，先驗所有現有變數，Labber 仍只出原單 log。
+- 2026-11-22 [Mux 逐 tone 校正 IQ 矩與 R11](2026-11-22-mux-iq-moments-and-r11.md)：多 tone 歸約。同批校正 shots 歸約六矩，按參與順序輸出，只合併完成輪。
+- 2026-11-23 [Labber scalar 匯出的索引軸](2026-11-23-labber-scalar-index-axis.md)：匯出 scalar（已撤回）。原案加無單位單點索引，後改選實驗要匯出的變數。
+- 2026-11-23 [CZ 最佳化的 Labber 選集](2026-11-23-cz-optimize-labber-selection.md)：匯出選集（已取代）。當時匯出參數矩陣與波形峰值，後改逐欄保存具名參數。
+- 2026-11-23 [Coherence 的 shot SEM 只隨當次 Run 交接](2026-11-23-coherence-run-only-shot-sem.md)：暫態交接（已取代）。一度只隨 Run 交接六矩，同日改為 Native 新檔也能保存。
+- 2026-11-23 [Coherence 的 shot 矩寫入 Native 檔](2026-11-23-coherence-native-shot-moments.md)：重載與誤差棒。三個實驗可存六矩以重算 SEM，不改 Labber 選集或三種歷史輸入。
+- 2026-11-23 [舊 MIST gain Labber 的同版轉換](2026-11-23-mist-legacy-labber-equivalence.md)：歷史匯入。固定原 MIST 單 log 宣告，兩個 profile 經等價驗證才保留版號。
+- 2026-11-24 [掃頻 drive cfg 的值域擴張升 minor](2026-11-24-swept-drive-cfg-minor.md)：Cfg 版號（已取代）。使用者追認五個入口以 minor 標示值域擴張，兩個來源載波後改為單一 gate。
+- 2026-11-24 [CZ 最佳化的具名 Native 與 Labber 欄位](2026-11-24-cz-optimize-native-labber-format.md)：參數欄位。逐欄保存參數與單位，cfg 不能還原仍留資料與可用分析，舊格式用原版開。
+- 2026-11-24 [Run 時固定值另存 Native 文件](2026-11-24-run-values-native-document.md)：Run 固定值。另存 Native 文件，由實驗編解碼；缺文件按缺欄處理。
+- 2026-12-02 [舊 Zigzag gain 離線另存](2026-12-02-zigzag-gain-offline-cutover.md)：實機舊檔。先驗家族與版面，再查 cfg；只另存有唯一 gain 證據且能被現行 Load 讀取的資料。
+- 2026-12-02 [掃描身分與容器選讀](2026-12-02-native-sweep-identity-and-selective-read.md)：掃描身分。先選讀實際量測再查 cfg，各變體只要求自己的掃描欄位，舊共用 tag 不猜變體。
 
-- 2026-11-25 [多台電腦使用同構資料樹](2026-11-25-multi-machine-data-sync.md)：資料格式。每個來源 prefix 自成 project root，當時的 push 只寫設定的雲端前綴，彙整機分開開啟各來源。
-- 2026-11-25 [以逐檔基準交接 Labdata](2026-11-25-bidirectional-labdata-sync.md)：雙向同步。當時的逐檔計畫先攔下未解衝突，再按方向傳輸與核對基準。
-- 2026-11-27 [LabData 用 rclone 原生命令傳輸](2026-11-27-native-rclone-labdata.md)：原生命令。每個動詞採同名 rclone 命令，預設整根，checkout 資料另行連結。
-- 2026-11-30 [LabData setup 預設沿用兩端根](2026-11-30-labdata-setup-reuse.md)：設定流程。已有設定時先讓操作者沿用；首次設定和改根保留官方 Web GUI。
-- 2026-12-01 [LabData 的預設傳輸 prefix 由 setup 保存](2026-12-01-labdata-default-prefix.md)：傳輸範圍（superseded）。當時的預設獨立於資料連結，整根改用 `--all`。
-- 2026-12-01 [Checkout 的資料連結與傳輸共用 prefix](2026-12-01-labdata-checkout-prefix.md)：設定流程。`setup` 和 `link` 共用保存流程，`status` 只讀設定。
-- 2026-12-02 [Results Browser 資料根連結](2026-12-02-results-browser-linked-data-roots.md)：索引來源。只在設定的資料根接受目錄連結；`Database` 改指後舊索引拒絕讀檔與 Open。
-- 2026-12-05 [一個 library gate 保存兩路 CZ 與 local Z](2026-12-05-cz-gate-module.md)：資料格式。Coupler 用一個 slot 選擇可播放的 gate，整筆保存兩支 inline pulse 和 local Z correction。
+- 2026-11-25 [多台電腦使用同構資料樹](2026-11-25-multi-machine-data-sync.md)：資料樹（已取代）。兩端保留同構樹並分來源開啟，當時 push 只寫設定的雲端 prefix。
+- 2026-11-25 [以逐檔基準交接 Labdata](2026-11-25-bidirectional-labdata-sync.md)：雙向同步（已取代）。逐檔比對上次一致後的變化選方向，啟動前攔下衝突和單邊刪除。
+- 2026-11-27 [LabData 用 rclone 原生命令傳輸](2026-11-27-native-rclone-labdata.md)：傳輸分工。當時三個動詞用同名 rclone 命令且預設整根；雙向引擎與預設範圍後來各自變更。
+- 2026-11-30 [LabData setup 預設沿用兩端根](2026-11-30-labdata-setup-reuse.md)：設定流程。重跑先提供沿用兩端根，首次設定與改根仍走官方 Web GUI。
+- 2026-12-01 [LabData 的預設傳輸 prefix 由 setup 保存](2026-12-01-labdata-default-prefix.md)：傳輸範圍（已取代）。另存預設 prefix、不以連結推導，整根須明示。
+- 2026-12-01 [Checkout 的資料連結與傳輸共用 prefix](2026-12-01-labdata-checkout-prefix.md)：連結與設定。Setup 與 link 一次確立連結並保存 prefix，status 不從連結推導。
+- 2026-12-02 [Results Browser 資料根連結](2026-12-02-results-browser-linked-data-roots.md)：索引來源。設定根可用目錄連結；Database 改指後，舊索引拒絕讀檔與 Open。
+- 2026-12-05 [一個 library gate 保存兩路 CZ 與 local Z](2026-12-05-cz-gate-module.md)：Gate 保存。兩路 inline pulse 與 local Z correction 合成一筆，由 coupler 一個 slot 選擇。
 - 2026-12-14 [LabData 雙向同步的六組取捨](2026-12-14-labdata-bisync-rules.md)：同步政策。保留 `bisync` 命令名，改由套件比對變動，首次同步不用初始化。同一台電腦同一對根的重疊範圍共用紀錄，衝突由人處理，刪除預設確認。正文也比較寫入偵測、完整列舉時機與執行鎖的邊界。
 
 ## 量測策略
