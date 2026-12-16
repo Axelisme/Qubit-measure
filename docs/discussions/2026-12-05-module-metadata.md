@@ -27,9 +27,9 @@ basis:
 
 ## 看與改是不同入口
 
-當時 ADR-0065〈共用機制與領域 owner〉讓生成器略過頂層 `desc`，提交其他欄位還可能清掉它。留在頂層或變成一般表單欄位會讓給人看的資料分兩處。使用者選併入 metadata，由條目編輯器保留完整 Spec；Measure 的實驗表單暫不顯示，也不在 slot 選項旁顯示 fidelity。當時 Measure 的 Convert to inline 不帶原 module 的量測紀錄。
+當時生成器略過頂層 `desc`，提交其他欄位會用 Spec 預設、不保留舊值（舊 ADR-0065〈共用機制與領域 owner〉，見 Git `6fcb945d5^`）。留在頂層或變成一般表單欄位會讓給人看的資料分兩處。使用者選併入 metadata，由條目編輯器保留完整 Spec；Measure 的實驗表單暫不顯示，也不在 slot 選項旁顯示 fidelity。當時 Measure 的 Convert to inline 不帶原 module 的量測紀錄；[Form adapter 的 module 欄位規則](../../lib/zcu_tools/gui/form_adapter/README.md#guiform_adapter--從輸入型別生成-form)明列目前不複製 metadata，保留 ref 則仍會載入 metadata。
 
-表單內嵌編輯表會擠占版面，使用者先選按鈕加彈窗，要求先看原型，最後選 Key／Value 表格加表單下方的常駐摘要。樹狀彈窗未採用，YAML 文字框也不如表格能指出出錯列。摘要一行一個 `key = value`，`desc` 放第一，唯讀也能看。Library 條目編輯的 OK 提交，Cancel 不寫；寫回項目裡的 metadata 彈窗只動草稿，Apply 才寫 Library。現行 Library 分工見 [ADR-0089〈Library 與 Inspect〉](../adr/0089-inspect-document-commit.md#library-與-inspect)。
+表單內嵌編輯表會擠占版面，使用者先選按鈕加彈窗，要求先看原型，最後選 Key／Value 表格加表單下方的常駐摘要。樹狀彈窗未採用，YAML 文字框也不如表格能指出出錯列。摘要一行一個 `key = value`，`desc` 放第一，唯讀也能看。Library 條目編輯的 OK 提交，Cancel 不寫；寫回項目裡的 OK 只動草稿，Apply 才寫 Library。現行操作分見 [Inspect 編輯](../../lib/zcu_tools/gui/session/README.md#inspect-的編輯與範本)和 [Writeback 彈窗](../../lib/zcu_tools/gui/app/measure/writeback/README.md#dialog-lifetime)。
 
 Agent 不應因 GUI 不畫欄位就不能改同一份 Spec。當時沒有採用只能改檔後 reload 的方案，先選 `context.ml_edit` 或 `context.ml_create_from_role`，用 `["metadata"]` 換整份 mapping，或用 `["metadata", "<key>"]` 改一個 key，與同批其他 edits 一起驗證，錯了給路徑、不寫 Library。
 

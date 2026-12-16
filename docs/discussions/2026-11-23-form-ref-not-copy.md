@@ -13,7 +13,7 @@ basis:
 
 ## 結論
 
-使用者 2026-11-23 要求查修無理由的複製。當時採用的分界是：只有表單實際改了 Run 不會覆寫的值，Open／Reset 才複製成 inline。試調先用 Convert to inline。11-24 使用者確認兩個 CZ 校準入口都預設用 ref。現行規則見 [ADR-0073〈表單預設引用 library〉](../adr/0073-measure-form-derivation.md#表單預設引用-library只在改了-run-不覆寫的欄位時複製)。
+使用者 2026-11-23 要求查修無理由的複製。當時清查按作者宣告與 Run 行為分：若表單為了給 Run 使用而改 module 的值，才在 Open／Reset 複製成 inline；不是讓 Open／Reset 逐欄比較新舊數字。試調先用 Convert to inline。11-24 使用者確認兩個 CZ 校準入口都預設用 ref。現行複製分界見 [ADR-0073〈表單預設引用 library〉](../adr/0073-measure-form-derivation.md#表單預設引用-library只在改了-run-不覆寫的欄位時複製)；引用不隨 Library 即時更新，見 [ADR-0065〈固定來源與 Form library key〉](../adr/0065-cfg-editing.md#固定來源與-form-library-key)。
 
 ## 為什麼不為隱藏欄位複製
 
@@ -21,4 +21,4 @@ Chevron 等表單先複製兩條 CZ drive，才能隱藏 `freq` 並填零。Run 
 
 CZ amplitude 的舊 guide 承諾 Open 給可編輯的 inline pulse，Constructive phase 也可能要換 carrier。兩者都能先引用，再明確複製試調；CZ amplitude 寫回依舊取該次 Run 的 pulse，不回頭讀現在的 library。
 
-本題不改 Slot、轉 inline 或持久化機制。掃頻與固定頻率原由 two-qubit drive cfg 分別檢查，非通用 Slot 的規則。掃頻 cfg 放寬 carrier 相等限制，版號另見[掃頻 drive cfg 值域擴張](2026-11-24-swept-drive-cfg-minor.md)。原問答未入庫。
+本題不改 Slot、轉 inline 或持久化機制。掃頻與固定頻率原由 two-qubit drive cfg 分別檢查，非通用 Slot 的規則。當時[掃頻 drive cfg 的 minor 變更](2026-11-24-swept-drive-cfg-minor.md)放寬 carrier 相等限制。後來 [CZ gate](2026-12-05-cz-gate-module.md#考慮過的選項與比較)恢復共同載波，只保留預設引用 library 的做法。原問答未入庫。
