@@ -27,4 +27,4 @@ Designer 代裁 Mux Amp Rabi、Len Rabi 與 T1 明示選用 `mux_iq_sums`：每 
 
 ## 當時未驗與依據
 
-離線驗了各 ADC 不同非零 offset、當輪 PFB 校正與中斷輪，另用實際 T1 實驗的兩 tone 檔驗 Native、mean-only 舊檔和 Labber。Mux Ramsey／Echo 的接合延期；實機 offset、Stop 和呈現待驗。這次不以輸入均值的 SEM 充當非線性分數的不確定度。原始討論及離線工件未入庫。
+離線驗了各 ADC 不同非零 offset、當輪 PFB 校正與中斷輪，另用實際 T1 實驗的兩 tone 檔驗 Native、mean-only 舊檔和 Labber。Mux Ramsey／Echo 的接合延期；實機 offset、Stop 和呈現待驗。這次不以輸入均值的 SEM 充當非線性分數的不確定度；本案只驗同批點平均，沒有傳遞衍生量的不確定度。原始討論及離線工件未入庫。

@@ -15,7 +15,7 @@ basis:
 
 使用者 2026-11-19 選定以 IRB 為基礎合併單 qubit RB。當時 `twotone/rb` 的 `target_gate=None` 只跑 reference；指定 gate 則以同一組 seeds 跑 reference 和 interleaved。舊 key `twotone/irb` 移除，不留 alias；舊檔原樣保留，不讀入或轉換。
 
-翌日的[取數歸約裁定](2026-11-20-rb-round-reduction-and-fit-quality.md)取代下文的 round 軸和輪流先跑的 arm：取數端平均已完成 rounds，結果只留 `(seed, arm, depth)`，當時也不接納舊的帶 round 軸檔案。IRB 分析程式併進 [`analysis.fitting.rb`](../../lib/zcu_tools/analysis/fitting/rb.py)，package 匯出名稱不變。
+翌日的[取數歸約裁定](2026-11-20-rb-round-reduction-and-fit-quality.md)取代下文的 round 軸和輪流先跑的 arm：取數端平均已完成 rounds，結果只留 `(seed, arm, depth)`，當時也不接納舊的帶 round 軸檔案。IRB 的 fitting 和 bootstrap 併進 [`analysis.fitting.rb`](../../lib/zcu_tools/analysis/fitting/rb.py)，package 匯出名稱不變。
 
 ## 為什麼不固定跑兩臂
 

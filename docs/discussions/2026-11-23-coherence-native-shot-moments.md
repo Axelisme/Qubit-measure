@@ -18,7 +18,7 @@ basis:
 
 ## 結論
 
-使用者 2026-11-23 裁定 Mux Ramsey、Mux Echo 與單 qubit Echo 的 Native 新檔可保存同次 Run 的校正六矩。這取代[只在當次 Run 交接的保存決定](2026-11-23-coherence-run-only-shot-sem.md)：重載時用相同的 Analyze 選項，依同一選點、投影和公式重算 SEM；舊檔沒有矩仍可讀和擬合，不畫 SEM。Labber 選集不變。
+使用者 2026-11-23 裁定 Mux Ramsey、Mux Echo 與單 qubit Echo 的 Native 新檔可保存同次 Run 的校正六矩。這取代[只在當次 Run 交接的保存決定](2026-11-23-coherence-run-only-shot-sem.md)：重載時用相同的 Analyze 選項，依同一選點、投影和公式重算 SEM；舊檔沒有矩仍可讀和擬合，不畫 SEM。Labber 不新增矩，Mux 兩個入口仍只匯出 `signals`、`actual_detunes`、`source_frequencies`。
 
 使用者同日選擇固定三個歷史 Labber 輸入宣告、用當時的 Native spec 驗證轉出結果，並在證明等價後保留 fluxonium `1.28` 與 transmon `1.29`。不是一般免升版規則。
 
@@ -36,4 +36,4 @@ basis:
 
 當時以基準 `a077ffbd4` 和候選 `39baf330` 驗兩個 profile 的離線 CLI（fluxonium 用同實作的排版前 tree `0eaa6b508`）。各比對整個 registry 的 81 筆 schema；每個 profile 的五份正例含單 Echo 一 log、兩個 Mux 各一份有 marker 及一份無 marker 的多 log 檔，轉出值與歷史 metadata 一致。錯 log 數及錯單位各一份，仍 pending，不發布 Native。兩個 profile 都用基準 CLI 建立部分完成與已完成的 manifest，再用候選續跑或重驗。每個 profile 的五筆 run assignments、entry identity、12 個已發布 Database 產物的 SHA256、inode 和 mtime 不變，resume guard 也不改。之後只調空 schema 的報錯時機、移除 Labber Save 不需的矩值檢查，不改三筆非空歷史宣告、歷史 reader 或發布。
 
-僅驗合成資料與 manifest，未讀寫真實歷史資料；舊檔缺矩無法回算 SEM。原始工件未入庫，[歷史 Labber 回歸案例](../../tests/migrations/test_legacy_labber.py)保存選擇此接縫的可重現證據。
+僅驗合成資料與 manifest，未讀寫真實歷史資料；舊檔缺矩無法回算 SEM。原始工件未入庫，[固定輸入宣告的 reader 回歸案例](../../tests/migrations/test_legacy_labber.py)保存選擇此接縫的可重現證據。

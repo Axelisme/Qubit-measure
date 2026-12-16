@@ -21,7 +21,7 @@ basis:
 
 傳統 Amp Rabi 保留原 complex IQ 平均，以同一批保留且已校正的 shots 算六矩。Native 同一份 grouped spec 必須有 `data`，`iq_moments` 可選；Labber 明選 `data`，維持單 log。Experiment 先驗所有要保存的 native 變數，再選 Labber 子集。
 
-使用者 2026-11-22 要的是每點平均的標準誤，不是 reducer 或格式。Designer 同日代裁可選變數與匯出選集、校正 IQ 歸約和公開 `validate_variable`，使用者翌日追認，見[後記](#後記2026-11-23)。現行 [native 與 Labber 邊界](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)、[校正後 IQ 矩](../adr/0093-acquisition-reduction-and-masks.md#選用校正後的-iq-矩)及[完成輪歸約](../adr/0093-acquisition-reduction-and-masks.md#round-在取數端歸約)分別說明三處責任。
+使用者 2026-11-22 要的是每點平均的標準誤，不是 reducer 或格式。Designer 同日代裁可選變數與匯出選集、校正 IQ 歸約和公開 `validate_variable`，使用者翌日追認，見[後記](#後記2026-11-23)。現行 [native 與 Labber 邊界](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)、[取數在哪裡校正 IQ](../adr/0093-acquisition-reduction-and-masks.md#選用校正後的-iq-矩)及[完成輪歸約](../adr/0093-acquisition-reduction-and-masks.md#round-在取數端歸約)分別說明三處責任。六矩的分量見 [Program README〈Summed acquisition〉](../../lib/zcu_tools/program/README.md#summed-acquisition)，使用者為何選 SEM 見[共用呈現規則的討論](2026-11-22-shared-presentation-facts.md)。
 
 ## 為什麼不把六矩變成必填
 

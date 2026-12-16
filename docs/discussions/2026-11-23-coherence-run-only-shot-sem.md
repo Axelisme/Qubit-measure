@@ -20,7 +20,7 @@ basis:
 
 Designer 依使用者 2026-11-23 的授權，在當日夜間代裁，待使用者追認：Mux Ramsey、Mux Echo 和單 qubit Echo 用同批完成 rounds 的校正 shots 求平均與 SEM，累加矩只在當次 Run 的記憶體結果交給 Analyze，不寫 Native 或 Labber。從檔案重做分析仍有平均 IQ 和可得的擬合，但不畫棒；原先匯出的圖不變。
 
-這是凍結保存格式時的窄例外。它撤回先前經使用者覆核的 Mux Ramsey 與 Mux Echo 新檔可選存矩要求。驗收仍核對同批、完成輪、實際實驗入口和 Echo Stop。存檔 owner 不改，Mux Amp Rabi、Len Rabi 和 T1 已存的矩也不改。單 qubit Echo 不在較早的 mux 裁定內。使用者同日改採[三個實驗的 Native 新檔均可保存六矩](2026-11-23-coherence-native-shot-moments.md)。
+這是當時任務凍結保存格式下的窄例外。11 月 22 日的代裁本來讓 Mux Ramsey、Mux Echo 新檔可選存矩，使用者 11 月 23 日覆核時接受這項保存條件；夜間代裁暫撤這一部分。驗收仍核對同批、完成輪、實際實驗入口和 Echo Stop。存檔 owner 不改，Mux Amp Rabi、Len Rabi 和 T1 已存的矩也不改。單 qubit Echo 不在較早的 mux 裁定內。使用者同日改採[三個實驗的 Native 新檔均可保存六矩](2026-11-23-coherence-native-shot-moments.md)。
 
 ## 為什麼交接矩而不是先算棒
 

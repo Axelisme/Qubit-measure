@@ -27,4 +27,4 @@ Native restore 先驗結果 layout，才解讀 cfg。即使 shape 相同，`term
 
 ## 範圍與依據
 
-Two-qubit 當時只改位置軸名，不改 tag、變數、原始 Result 欄位、軸序、座標、單位、shape 或 dtype。舊宣告可查 basis commit；原始調查及合成檔未入庫。操作員如何以對應版本開舊檔，見 [two-qubit guide](../../zcu_lab/v2/two_qubit/guide.md#open-defaults-and-manual-apply)。
+Two-qubit 當時只改位置軸名，不改 tag、變數、原始 Result 欄位、軸序、座標、單位、shape 或 dtype。舊宣告可查 basis commit；原始調查及合成檔未入庫。操作員如何以對應版本開舊檔，見 [two-qubit guide 的通用 Load 操作](../../zcu_lab/v2/two_qubit/guide.md#open-defaults-and-manual-apply)。

@@ -22,7 +22,7 @@ Designer 2026-11-24 依授權代裁，五個掃頻入口各升 cfg minor：Chevr
 
 ## 為什麼不是 major
 
-改用引用後兩路 library drive 可以帶不同的 carrier，實際播放仍共用一個掃頻點。舊 `QubitDriveCfg` 只收等頻，卻不能為讀回而把來源改成等頻、掃頻點或人造 0／0。同 major 的 reader 用自己的 cfg type 和 validator，不只按 minor 判可讀性。採 minor 是標出 writer 值域擴張：新版仍讀合法舊 inline，舊版仍可讀等頻新檔，異頻新檔則留下 Result 和 metadata、明報 cfg 不可用。當時比對 ADR-0069 的改欄名先例：那是結構改變，本案沒有改名，也不同於[結果軸不相容的切換](2026-11-22-two-qubit-native-axis-cutover.md)。
+改用引用後兩路 library drive 可以帶不同的 carrier，實際播放仍共用一個掃頻點。舊 `QubitDriveCfg` 只收等頻，卻不能為讀回而把來源改成等頻、掃頻點或人造 0／0。同 major 的 reader 用自己的 cfg type 和 validator，不只按 minor 判可讀性。採 minor 是標出 writer 值域擴張：新版仍讀合法舊 inline，舊版仍可讀等頻新檔，異頻新檔則留下 Result 和 metadata、明報 cfg 不可用。當時比對 [Local Z 改欄名的先例](2026-11-20-experiment-naming-and-display.md#考慮過的選項與比較)：那是結構改變，本案沒有改名，也不同於[結果軸不相容的切換](2026-11-22-two-qubit-native-axis-cutover.md)。
 
 - 不改版號的跨版讀取效果相同，但同一標記會表示兩套合法值。升 major 會阻斷兩代還原彼此的 cfg，連等頻也不例外。
 - 按值挑版號、另標最低 reader 會讓一個 writer 有兩種版本語意，舊 reader 也不解釋新標記。另造相容投影或 decoder 多一份讀寫責任；來源快照才是正本。

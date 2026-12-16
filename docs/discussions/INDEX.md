@@ -269,7 +269,7 @@
 - 2026-10-23 [Store 讀取效率與寫入慣例](2026-10-23-store-read-efficiency.md)：寫入效率。保留分組提交，以增量讀和 hash 快照減少重驗；兩份寫回的交易邊界後來放寬。
 - 2026-11-16 [range_find 的 writeback：沒有就建立，有就覆寫](2026-11-16-range-find-writeback-upsert.md)：寫回缺元件。在同一次 edit 依名稱建立或覆寫，不另加列種類或入口。
 - 2026-11-17 [Global／point 參數型別收斂與文件組](2026-11-17-global-point-parameter-types-and-document-set.md)：文件型別。Global 與 point 共用參數型別，focus 留在管理層；三檔整組切換、各自開啟。
-- 2026-11-17 [Aliases 綁檔物件的讀取、refresh 與候選准入](2026-11-17-alias-file-cached-observation.md)：Alias 准入。候選通過才換表與觀察，當時的 session 語法檢查後來移交 entry。
+- 2026-11-17 [Aliases 綁檔物件的讀取、refresh 與候選准入](2026-11-17-alias-file-cached-observation.md)：Alias 准入。嚴格重載驗過候選才換表與觀察；當時的 session 語法檢查後來移交 entry。
 - 2026-11-18 [Results Browser 開窗與背景索引](2026-11-18-results-browser-open-speed.md)：背景掃描。開窗逐 entry 交付，隱藏不重掃，唯讀掃描不觸發 operation 關窗確認。
 - 2026-11-19 [Point 與 library 資料流的摩擦](2026-11-19-point-library-frictions.md)：工作點編輯。不連動 Ramsey 頻率、不做回滾、不標過時 tab；crosstalk 只做純求解。
 - 2026-11-19 [單 qubit RB 與 IRB 合併成 twotone/rb](2026-11-19-single-qubit-rb-irb-merge.md)：合併與格式。單 qubit 共用 RB 入口，指定 gate 才跑雙臂；不留舊 key，round 軸次日移除。
