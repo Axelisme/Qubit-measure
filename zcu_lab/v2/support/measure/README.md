@@ -21,7 +21,7 @@
 
 [`mux_readout_initial`](mux_forms.py) 是 `$mux.module.readout` 的共用選源。一般表單有 slot 就引用完整 module，不讀未採用的 fallback；無 slot 才以 `readout/mux:blank` 和 group wiring、resonator 校準建立可編輯的初值，timing 留必填空白。Readout spectroscopy 選 `wait_for_ringup=True`，有 slot 時複製而不修改來源，兩條分支都依 group 建 tones。飛行時間、κ、ADC window 和 post-delay 的算法及缺值條件見該函式 docstring；初值不是裝置驗證，capability 仍在 Run 檢查。
 
-`READOUT_ELEMENTS` 固定 readout 的槽數而非欄位值。由 group 產生 tone 初值時，ADC 取 `$mux.wiring.ro_ch[i]`；直接引用 slot 時保留已存的 ADC。位置不是 ADC 編號，顯示 label 也不是元件身分。`captured_mux_participants` 將 capture 的 `$participants` 依完整 qubit 或 resonator 清單轉為原位索引。外群名稱留作 invalid draft，讓操作者可以改正；非空清單的未綁元素不當成「全選」。`mux_tone_initials` 只在建立初值時清空非參與 tone 的指定 drive、pulse 或 sweep 欄位，平常編輯選取不清除草稿。完整 readout 身分與局部 `flux_dev` 不因未參與而省略。參與欄位與 recovery 的預設詳見 [`mux_forms.py`](mux_forms.py)。Recipe 省略值和明填 null 的差別見 [Mux recipe 輸入](../../../recipes/mux-guide.md#choose-inputs)，不要把 recipe 的 KEEP 當成表單預設。
+`READOUT_ELEMENTS` 固定 readout 的槽數而非欄位值。由 group 產生 tone 初值時，ADC 取 `$mux.wiring.ro_ch[i]`；直接引用 slot 時保留已存的 ADC。位置不是 ADC 編號，顯示 label 也不是元件身分。`captured_mux_participants` 將 capture 的 `$participants` 依完整 qubit 或 resonator 清單轉為原位索引。缺 alias 或 [AliasTable 判為未綁的值](../../../../lib/zcu_tools/resources/entry/README.md#roleresolutionerror)（包含 `[]`）在建立初值時選全部；非空清單內的未綁元素報錯，不用這個 fallback。外群名稱留作 invalid draft，讓操作者可以改正。`mux_tone_initials` 只在建立初值時清空非參與 tone 的指定 drive、pulse 或 sweep 欄位，平常編輯選取不清除草稿。完整 readout 身分與局部 `flux_dev` 不因未參與而省略。參與欄位與 recovery 的預設詳見 [`mux_forms.py`](mux_forms.py)。Recipe 省略值和明填 null 的差別見 [Mux recipe 輸入](../../../recipes/mux-guide.md#choose-inputs)，不要把 recipe 的 KEEP 當成表單預設。
 
 [`mux_readout_seed_metadata`](mux_forms.py) 依選到的 Slot 或 Template 記初值來源。Readout 與 flux 表單共用 [`seed_metadata`](seed_metadata.py)；只把固定常數 fallback 標為未校準，不把 capture 的推導值標為 measured，也不替 ref-only slot 補資料。捕捉時點及保留使用者輸入的規則見 [ADR-0073](../../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)。
 
@@ -42,7 +42,7 @@ Analyze 的 picker 改用同次 Run 的來源。[`flux_pick_initial_points`](ctx
 
 ## Fluxdep writeback
 
-[`fluxdep_writeback_items`](writeback_helpers.py) 接收 Analyze 已選的 qubit、實際被掃的裝置和 Run record，按 [ADR-0082 的量測寫回規則](../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)生成三項提案：帶號的 `flux.period.<device>`、預選的 `flux.offset`、保存原始擬合與取得時 frame 的 ordinary record。它不執行 Apply，也不因同次掃到其他線而拒絕。Offset 的 note 列其他裝置的原生讀值、單位與 flux 貢獻，包含有效的 0；沒有此類裝置時無 note。缺 capture、缺 Run snapshot 和不合法貢獻值的處理見 docstring，不從目前裝置補值。
+[`fluxdep_writeback_items`](writeback_helpers.py) 接收 Analyze 已選的 qubit、實際被掃的裝置和 Run record，按 [ADR-0082 的量測寫回規則](../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)準備 point 校準與 ordinary record，不執行 Apply。期望的 snapshot、offset note、預選欄位與拒絕條件皆由該 helper 定義。
 
 [`captured_qubit_flux`](record_frame.py) 供 record writer 或 workflow Plan 複製固定 capture 的 `{offset, period}`，未校準不等於缺 capture。Ordinary record 保存原始的 fitted half／integer／正 period、被掃裝置及完整 connected-device snapshot，不把新 point 校準寫入 `flux_frame`。[`RecordWriteback`](../../../../lib/zcu_tools/gui/app/measure/writeback/items.py) 說明 run_id 等 provenance 由 append owner 補入，不由 Lab 重建。校準與原始 record 的分工見 [ADR-0082〈Record 與分析〉](../../../../docs/adr/0082-component-flux-frame.md#record-與分析)。
 
@@ -50,7 +50,7 @@ Analyze 的 picker 改用同次 Run 的來源。[`flux_pick_initial_points`](ctx
 
 [`captured_cz_gate`](cz_gate.py) 核對 gate 內的元件名與 `captured_qubits` 的位置，來源為 `$coupler.module.cz`。缺 slot 時預設為必填空白；只有 `cosine_fallback=True` 才用固定 qubit 名稱與接線建立 inline gate。掃描共同載波時可用 `hide_swept_frequency=True` 隱藏 inline 頻率欄，不改 library 引用值。
 
-[`cz_gate_writeback_items`](cz_gate.py) 以來源 Run 的 gate 提出 `$coupler.gates.cz` 和 `$coupler.module.cz`，只替換 caller 指定的欄位。若要將兩支 pulse 換成同一 arb 資產，可傳 `arb_waveform`，但 caller 必須另提案發布資產。兩列沿用 caller 的選取與 note，不自行 Apply 或重讀 slot。提交邊界見 [ADR-0008〈Writeback proposal 與提交〉](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
+[`cz_gate_writeback_items`](cz_gate.py) 以來源 Run 的 gate 提出 `$coupler.gates.cz` 和 `$coupler.module.cz`。查該函式的 docstring 決定要替換的欄位、資產提案、初選和 note。實際提交另依 [ADR-0008〈Writeback proposal 與提交〉](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 
 ## 結果、存檔和讀出寫回
 
