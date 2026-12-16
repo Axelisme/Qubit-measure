@@ -4,21 +4,23 @@
 
 [`zcu_tools.simulators.single_fluxonium.environment.single_fluxonium`](runtime.py) 接收[已驗證的模型或 YAML 路徑](../config/README.md)，以及 caller 提供的 [board `soccfg`](../../README.md#物理模擬環境)。它回傳 `SimulationEnvironment`，組合固定 A/V 單位的 DC 裝置、SoC 和一個 ADC。所有已設定的 generator 都能以該 ADC 取得 transport admission；只有設定的讀出 generator 產生物理讀出。建立環境不開硬體，也不提前演化。關閉與重接見[共用環境所有權](../../README.md#environment-ownership)。操作員從 [Lab 接線與取 Run 的步驟](../../../../../zcu_lab/simulation_envs/single_fluxonium/README.md)開始。
 
-直接呼叫的 `workers` 預設 1，控制多 timeline 的 Engine 寬度，不在組裝時開 worker pool。GUI 政策見 [ADR-0097〈GUI simulation workers〉](../../../../../docs/adr/0097-simulation-environment.md#gui-simulation-workers)。是否先填編譯快取，見[共用背景編譯契約](../../README.md#background-compilation)。
+## 執行資源
+
+直接呼叫的 `workers` 預設 1，控制多 timeline 的 Engine 寬度，不在組裝時開 worker pool。小於 1 時 Engine 拒絕。GUI startup 選 worker 的方式見 [ADR-0097〈GUI simulation workers〉](../../../../../docs/adr/0097-simulation-environment.md#gui-simulation-workers)。是否先填編譯快取，見[共用背景編譯契約](../../README.md#background-compilation)。
 
 ## Complete timelines
 
 [`plan_template`](template.py) 把一個 compiled template 和當輪 DC snapshot 轉成一個 `SingleFluxoniumPlan`。傳 request 的 `time_base`；數位脈衝時間和相位依[共用轉換](../../README.md#shared-readout-planning)解讀。各微波 generator 進自己的命名 track，以各自校準乘同一全 charge operator。未知 generator 報事件路徑及 channel。實際切分及選路交 [ADR-0078 的 Evolution 接縫](../../../../../docs/adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)。
 
-沒有 fast-flux 設定時不綁 flux generator。有設定但沒有活動脈衝時，維持 live DC，不取樣磁通歷程。有活動脈衝時，`zcu_tools.simulate.lines.FilteredFlux` 的因果響應含 passive tail，連續波形延伸到 terminal，不強迫回 DC；理想常值平臺可用突然切換的 schedule。波形格點、bath flux 量化及回傳 layout 見 [`plan_template` 的 docstring](template.py)。讀出使用 DC 模型，即使磁通尚未回到 DC。
+沒有 fast-flux 設定時不綁 flux generator。有設定但沒有活動脈衝時，維持 live DC，不取樣磁通歷程。有活動脈衝時，查 [`plan_template` 的快磁通編譯](template.py)：因果響應與 passive tail 到 terminal，理想常值平臺則可用突然切換的 schedule。讀出使用 DC 模型，即使磁通尚未回到 DC。
 
 每點須有 terminal block。預設 `pulse` 收單 tone；用 `mux` 的組裝可讓同一腔收同起點的相干 tones。中途觸發的 block 在開頭投影；多次 trigger 共享該次投影。未觸發的早期腔驅動保留在 plan 的 `cavity_drives`，但 preflight 拒絕，不以微波或較短 timeline 代替。窗的 owner 與空 grids 見[共用讀出規劃](../../README.md#shared-readout-planning)。
 
 ### 投影近似
 
-依 [ADR-0094〈Projective chain〉](../../../../../docs/adr/0094-simulation-readout.md#projective-chain)，[`ProjectionRunner`](projection.py) 用 DC 能態投影，保留首事件的邊際機率與以後每個事件的轉移表，不枚舉 herald 歷史。終端仍在鏈上，即使沒有 ADC 觀察。無中途投影時，走 terminal-only 的準備與抽樣路徑。
+[`ProjectionRunner`](projection.py) 按 [ADR-0094 的 DC 投影與逐點 identity 規則](../../../../../docs/adr/0094-simulation-readout.md#projective-chain)建轉移表。終端仍在鏈上，即使沒有 ADC 觀察。無中途投影時，走 terminal-only 的準備與抽樣路徑。
 
-在每個點，近似 source-state 機率低於 [`numerics.projection_prune_floor`](../config/schema.py) 時，該列以 identity 代替求解，近似為留在原態。不丟棄或重新正規化機率；設 0 即求精確鏈。路徑分布的 total variation 上界是該點各次轉移的 `uncontinued_probability` 之和。[`ProjectionDiagnostics`](projection.py) 區分採用的轉移列和實際 `evolution_calls`；求解了其他點要用的列，不代表本點也採用。
+用 [`numerics.projection_prune_floor`](../config/schema.py) 選取逐點的續算門檻；設 0 即不作這項近似。路徑分布的 total variation 上界是該點各次轉移的 `uncontinued_probability` 之和。[`ProjectionDiagnostics`](projection.py) 區分採用的轉移列和實際 `evolution_calls`；求解了其他點要用的列，不代表本點也採用。
 
 ## 同一腔的 ADC 組裝
 
@@ -36,7 +38,7 @@ Single 與 integer 共用[逐腔光子數判定與警告](../../README.md#disper
 
 ## Coherence drift and simulated time
 
-[Single YAML 的漂移欄位](../config/README.md#驗證入口)選要變動的損耗。數值 log-OU 由 [`zcu_tools.simulate.drift.LogOU`](../../../simulate/drift.py) 負責；[`zcu_tools.simulators.single_fluxonium.environment.drift.CoherenceDrift`](drift.py) 從 root seed 派生獨立流，不耗 ADC RNG。第一次取數用 YAML 損耗，之後按時鐘推進。要重現損耗路徑，須使用相同 root seed 及相同的取數時刻序列，只有相同順序不夠。有效損耗與逐輪 DC 的凍結範圍見 [ADR-0097〈每輪輸入〉](../../../../../docs/adr/0097-simulation-environment.md#每輪輸入)。
+可啟用的損耗及欄位驗證見 [Single YAML 的漂移設定](../config/README.md#驗證入口)。數值 log-OU 由 [`zcu_tools.simulate.drift.LogOU`](../../../simulate/drift.py) 負責；[`zcu_tools.simulators.single_fluxonium.environment.drift.CoherenceDrift`](drift.py) 從 root seed 派生獨立流，不耗 ADC RNG。第一次取數用 YAML 損耗，之後按時鐘推進。要重現損耗路徑，須使用相同 root seed 及相同的取數時刻序列，只有相同順序不夠。有效損耗與逐輪 DC 的凍結範圍見 [ADR-0097〈每輪輸入〉](../../../../../docs/adr/0097-simulation-environment.md#每輪輸入)。
 
 工廠可注入 `clock=SimulationClock(...)`；時計採用 wall 秒加完成輪補時，見 [Program〈Completed round credit〉](../../../program/v2/simulation/README.md#completed-round-credit)。Standalone source 可用 [`SingleFluxoniumRuntimeOptions`](runtime.py) 傳 clock 與 truth 路徑；無 binding 時由 `open_acquire` 開始一次漂移抽樣。
 
