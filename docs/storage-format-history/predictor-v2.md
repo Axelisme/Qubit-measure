@@ -39,7 +39,7 @@ Fluxdep app 把現有 fit 的 EJ／EC／EL 和從 J2 所有已對齊的譜推出
 已記錄的掃描軸和參與推導的 snapshot 單位須相容，`native`、`a.u.` 或空白視為未記錄。
 每台儀器保存第一個有記錄的單位，皆未記錄才用 `native`。不換算單位。
 缺 snapshot 或無法確定方向時，匯出器仍寫出可推導的 frame，並顯示採用的假設與警告。
-單位衝突或參數無效時不寫入，既有檔保留。匯出不寫 ledger。Predictor 格式不變。
+單位衝突或參數無效時不寫入，既有檔保留。Export 可另選 Entry 與 Qubit 更新 global，但 predictor 仍記錄資料集的 frame，不從 global 取值。匯出不寫 ledger。Predictor 格式不變。
 
 ## 明確升級
 

@@ -1,11 +1,18 @@
 """J4 predictor export through visible controls, with Search inputs locked."""
 
+from collections.abc import Iterator
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from zcu_tools.analysis.fluxdep.flux_frame import DerivedFluxFrame
 from zcu_tools.gui.app.fluxdep.controller import Controller
+from zcu_tools.gui.app.fluxdep.core import ComponentExportPlan
 from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
+from zcu_tools.resources.entry import ResultEntry, component_registry
+from zcu_tools.resources.entry.aliases import EntryAliases
+from zcu_tools.resources.entry.schema import ComponentSchema
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
@@ -15,6 +22,136 @@ PATH = "fluxdep.fit.predictor_path"
 EXPORT = "fluxdep.fit.export_params"
 MESSAGE = "fluxdep.fit.export_message"
 BROWSE = "fluxdep.fit.predictor_browse"
+ENTRY = "analysis.export.entry_path"
+ENTRY_BROWSE = "analysis.export.entry_browse"
+ENTRY_ERROR = "analysis.export.entry_error"
+QUBIT = "analysis.export.qubit"
+
+
+class ExportQubit(ComponentSchema):
+    spans: dict[str, float] = {}
+
+
+def _plan_qubit(
+    model: ComponentSchema, derived: DerivedFluxFrame
+) -> ComponentExportPlan:
+    return ComponentExportPlan(
+        {
+            f"spans.{name}": device.period
+            for name, device in derived.frame.devices.items()
+        },
+        ("Planner warning from the synthetic lab.",),
+    )
+
+
+@pytest.fixture
+def export_ui(
+    qapp, tmp_path: Path, request: pytest.FixtureRequest
+) -> Iterator[tuple[ComponentDriver, ResultEntry]]:
+    with ExitStack() as cleanup:
+        for kind in ("qubit/fluxonium", "resonator"):
+            component_registry.register(kind, ExportQubit)
+            cleanup.callback(component_registry.unregister, kind)
+        entry = ResultEntry.create(
+            "offline",
+            result_root=tmp_path / "result",
+            database_root=tmp_path / "Database",
+        )
+        params = entry.parameters()
+        params.add_component(
+            "Q1", kind="qubit/fluxonium", spans={"unnamed_device": -1.5}
+        )
+        params.add_component("Q2", kind="qubit/fluxonium")
+        params.add_component("R1", kind="resonator")
+        if request.param is not None:
+            entry.aliases().save(EntryAliases(aliases={"qubit": request.param}))
+        ctrl = Controller(aligned_export_state(), export_planner=_plan_qubit)
+        panel = AnalyzePanelWidget(ctrl)
+        panel.resize(1130, 900)
+        panel.show()
+        driver = ComponentDriver(panel)
+        try:
+            driver.click(object_name="fluxdep.fit.stage.search")
+            driver.enter_text(value=str(tmp_path / "predictor.json"), object_name=PATH)
+            yield driver, entry
+        finally:
+            panel.quiesce()
+            panel.dispose()
+            panel.close()
+            panel.deleteLater()
+            ctrl.interactive.dispose()
+
+
+@pytest.mark.parametrize("export_ui", ["Q1"], indirect=True)
+def test_entry_browse_uses_cwd_and_qubit_alias_then_reports_component_periods(
+    export_ui: tuple[ComponentDriver, ResultEntry],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    driver, entry = export_ui
+    monkeypatch.chdir(tmp_path)
+    assert driver.observe(object_name=ENTRY).text == ""
+    assert driver.observe(object_name=QUBIT).text == ""
+    assert driver.observe(object_name=EXPORT).enabled
+    driver.screenshot(tmp_path / "entry-01-empty.png")
+
+    driver.enter_text(value=str(tmp_path), object_name=ENTRY)
+    assert not driver.observe(object_name=EXPORT).enabled
+    assert "not an entry directory" in driver.observe(object_name=ENTRY_ERROR).text
+    driver.screenshot(tmp_path / "entry-02-invalid.png")
+    driver.enter_text(value="", object_name=ENTRY)
+
+    driver.click(object_name=ENTRY_BROWSE)
+    chooser = driver.dialog("Select entry directory")
+    assert chooser.observe(object_name="lookInCombo").text == str(tmp_path)
+    chooser.screenshot(tmp_path / "entry-03-browse.png")
+    try:
+        chooser.enter_text(
+            value=str(entry.result_path), object_name="fileNameEdit", commit=False
+        )
+        chooser.click("Choose")
+    finally:
+        if any(dialog.title == "Select entry directory" for dialog in driver.dialogs()):
+            chooser.click("Cancel")
+    assert driver.observe(object_name=ENTRY).text == str(entry.result_path)
+    assert driver.observe(object_name=QUBIT).text == "Q1"
+    assert driver.observe(object_name=EXPORT).enabled
+    driver.screenshot(tmp_path / "entry-04-selected.png")
+    driver.click(object_name=EXPORT)
+    qt_until(
+        lambda: driver.observe(object_name=MESSAGE).caption_fits,
+        label="writeback receipt layout",
+    )
+    message = driver.observe(object_name=MESSAGE).text
+    assert "Updated component 'Q1'" in message
+    assert "unnamed_device: -1.5 → +2" in message
+    assert "Planner warning from the synthetic lab." in message
+    driver.screenshot(tmp_path / "entry-05-written.png")
+
+    driver.enter_text(value="", object_name=ENTRY)
+    assert driver.observe(object_name=QUBIT).text == "Q1"
+    assert not driver.observe(object_name=EXPORT).enabled
+    assert "enter an entry" in driver.observe(object_name=MESSAGE).text.lower()
+    driver.screenshot(tmp_path / "entry-06-qubit-only.png")
+
+
+@pytest.mark.parametrize("export_ui", [None, "R1", "missing"], indirect=True)
+def test_entry_without_valid_alias_requires_manual_fluxonium_selection(
+    export_ui: tuple[ComponentDriver, ResultEntry], tmp_path: Path
+) -> None:
+    driver, entry = export_ui
+    driver.enter_text(value=str(entry.result_path), object_name=ENTRY)
+    assert driver.observe(object_name=QUBIT).text == ""
+    assert not driver.observe(object_name=EXPORT).enabled
+    assert "select a qubit" in driver.observe(object_name=MESSAGE).text.lower()
+    driver.screenshot(tmp_path / "qubit-01-required.png")
+    with pytest.raises(LookupError):
+        driver.choose_option(object_name=QUBIT, value="R1")
+    driver.choose_option(object_name=QUBIT, value="Q2")
+    assert driver.observe(object_name=EXPORT).enabled
+    driver.click(object_name=EXPORT)
+    assert "unnamed_device: +2 (new)" in driver.observe(object_name=MESSAGE).text
+    driver.screenshot(tmp_path / "qubit-02-explicit.png")
 
 
 def _choose_existing_predictor(

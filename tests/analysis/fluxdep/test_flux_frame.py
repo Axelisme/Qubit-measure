@@ -3,7 +3,11 @@
 from dataclasses import replace
 
 import pytest
-from zcu_tools.analysis.fluxdep.flux_frame import FrameScan, derive_flux_frame
+from zcu_tools.analysis.fluxdep.flux_frame import (
+    FrameScan,
+    derive_flux_frame,
+    plan_period_writeback,
+)
 
 
 @pytest.fixture
@@ -16,6 +20,109 @@ def coil_and_local() -> tuple[FrameScan, FrameScan]:
             "B", "local", "V", 0.1, 1.0, {"coil": {"value": 0.0, "unit": "mA"}}, 0
         ),
     )
+
+
+def test_writeback_updates_existing_magnitude_and_converts_new_relative_sign(
+    coil_and_local: tuple[FrameScan, FrameScan],
+) -> None:
+    existing = {"coil": 8.0, "unscanned": -2.0}
+    plan = plan_period_writeback(existing, derive_flux_frame(coil_and_local))
+
+    assert plan.periods == {"coil": 10.0, "local": -1.0}
+    assert plan.warnings == ()
+    assert existing == {"coil": 8.0, "unscanned": -2.0}
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_writeback_guesses_positive_without_a_resolved_shared_device(
+    coil_and_local: tuple[FrameScan, FrameScan], *, shared: bool
+) -> None:
+    coil, local = coil_and_local
+    existing = {"local": -2.0} if shared else {"unscanned": -2.0}
+    scans = (coil, replace(local, segment=1)) if shared else coil_and_local
+
+    plan = plan_period_writeback(existing, derive_flux_frame(scans))
+
+    assert plan.periods["coil"] == 10.0
+    assert any("coil" in warning and "positive" in warning for warning in plan.warnings)
+
+
+def test_writeback_without_existing_periods_uses_derived_directions(
+    coil_and_local: tuple[FrameScan, FrameScan],
+) -> None:
+    plan = plan_period_writeback({}, derive_flux_frame(coil_and_local))
+
+    assert plan.periods == {"coil": -10.0, "local": 1.0}
+    assert plan.warnings == ()
+
+
+@pytest.mark.parametrize("devices", [1, 2])
+def test_writeback_without_existing_periods_uses_positive_when_entire_frame_guessed(
+    coil_and_local: tuple[FrameScan, FrameScan], devices: int
+) -> None:
+    coil, local = coil_and_local
+    scans = (
+        (
+            replace(coil, snapshot=None),
+            replace(coil, name="jump", half=-1.0, snapshot=None),
+        )
+        if devices == 1
+        else (replace(coil, snapshot=None), replace(local, half=-0.1, snapshot=None))
+    )
+    derived = derive_flux_frame(scans)
+    assert all(device.period < 0 for device in derived.frame.devices.values())
+
+    plan = plan_period_writeback({}, derived)
+
+    assert plan.periods == (
+        {"coil": 10.0} if devices == 1 else {"coil": 10.0, "local": 1.0}
+    )
+    assert any(
+        "guess" in warning and "positive" in warning for warning in plan.warnings
+    )
+
+
+def test_writeback_warns_on_contradiction_and_uses_first_solvable_anchor_in_frame_order(
+    coil_and_local: tuple[FrameScan, FrameScan],
+) -> None:
+    coil, local = coil_and_local
+    third = FrameScan(
+        "C",
+        "third",
+        "V",
+        -0.2,
+        2.0,
+        {"coil": {"value": 0.0, "unit": "mA"}, "local": {"value": 0.0, "unit": "V"}},
+        0,
+    )
+    derived = derive_flux_frame((coil, local, third))
+    # Both anchors imply different signs for third; coil is earlier in the frame
+    # but later in the component's mapping.
+    plan = plan_period_writeback({"local": 2.0, "coil": 8.0}, derived)
+
+    assert plan.periods == {"coil": 10.0, "local": 1.0, "third": 2.0}
+    (warning,) = plan.warnings
+    assert "coil" in warning and "local" in warning and "conflict" in warning
+
+
+def test_writeback_skips_unresolved_anchor_and_uses_next_shared_device() -> None:
+    scans = (
+        FrameScan("A", "ambiguous", "A", 0.0, 10.0, {}, 0),
+        FrameScan(
+            "B", "anchor", "V", 0.2, 1.0, {"new": {"value": 0.2, "unit": "V"}}, 0
+        ),
+        FrameScan(
+            "C", "new", "V", -0.3, 1.0, {"anchor": {"value": -0.3, "unit": "V"}}, 0
+        ),
+    )
+    derived = derive_flux_frame(scans)
+    assert derived.relative_direction("ambiguous", "new") is None
+    assert derived.relative_direction("anchor", "new") == -1
+
+    plan = plan_period_writeback({"ambiguous": 8.0, "anchor": 2.0}, derived)
+
+    assert plan.periods == {"ambiguous": 10.0, "anchor": 1.0, "new": -1.0}
+    assert plan.warnings == ()
 
 
 def test_same_segment_recovers_a_negative_period_and_the_true_offset(

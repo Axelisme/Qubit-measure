@@ -80,8 +80,8 @@ class SearchSettingsForm(QGroupBox):
     """Edit and remember J4 settings without submitting a search.
 
     Valid edits update the controller's persisted form. readiness_changed
-    reports changes to the required frequency hints. The caller owns Search
-    and its actions and calls dispose before replacing the form.
+    reports changes to the required frequency hints. The caller owns the
+    Search actions and calls dispose before replacing the form.
     """
 
     readiness_changed = pyqtSignal()
@@ -137,15 +137,11 @@ class SearchSettingsForm(QGroupBox):
         self._input_items = form.count()
 
     def set_inputs_enabled(self, *, enabled: bool) -> None:
-        """Enable or disable form inputs without disabling appended actions."""
+        """Enable or disable the form's input widgets."""
         for index in range(self._input_items):
             item = self._form.itemAt(index)
             if item is not None and (widget := item.widget()) is not None:
                 widget.setEnabled(enabled)
-
-    def add_control(self, widget: QWidget) -> None:
-        """Append an action or indicator in a full-width row."""
-        self._form.addRow(widget)
 
     @property
     def database(self) -> str:

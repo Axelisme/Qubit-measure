@@ -48,10 +48,12 @@ from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QCheckBox,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QLabel,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
@@ -203,13 +205,14 @@ class AnalyzePanelWidget(QWidget):
         parent: QWidget | None = None,
         *,
         preview_runner: BackgroundRunner | None = None,
-        predictor_path: str = "",
+        export_box: PredictorExportBox | None = None,
     ) -> None:
         """Mount Fit stages on the Qt owner, borrowing preview_runner for Filter.
 
         With no runner, Filter owns its standalone preview worker. Search always
-        uses the supplied controller's app-owned search runtime. predictor_path
-        restores the window's in-memory destination after opening new work.
+        uses the controller's app-owned search runtime. If supplied, export_box
+        is borrowed from its widget parent and returned there on dispose; it
+        keeps export selections across work files. Otherwise this panel owns it.
         """
         super().__init__(parent)
         self._ctrl = ctrl
@@ -222,8 +225,14 @@ class AnalyzePanelWidget(QWidget):
         # Display choices taken by Apply; the controls may hold pending edits.
         self._applied_display = FitDisplay()
 
-        self._predictor_export = PredictorExportBox(ctrl, predictor_path=predictor_path)
+        self._export_box_home = (
+            export_box.parentWidget() if export_box is not None else None
+        )
+        self._predictor_export = (
+            export_box if export_box is not None else PredictorExportBox(ctrl)
+        )
         self._build_ui(preview_runner)
+        self._predictor_export.show()
         self._plot_host = QtPlotHost(self._diag_container, QtOwnerScheduler())
         self._diagnostics = Plots(self._plot_host)
         self._load_from_state()
@@ -260,11 +269,6 @@ class AnalyzePanelWidget(QWidget):
         # MainWindow routes every Fit page entry through show_tab.
 
     # --- construction ----------------------------------------------------
-
-    @property
-    def predictor_path(self) -> str:
-        """Return the entered destination, independent of session data."""
-        return self._predictor_export.predictor_path
 
     @property
     def figures(self) -> Mapping[str, Figure]:
@@ -371,10 +375,21 @@ class AnalyzePanelWidget(QWidget):
         self._diag_stack.addWidget(self._diag_placeholder)
         self._diag_container = FigureContainer(self._diag_stack, self._diag_placeholder)
 
+        # Keep the transition fields reachable when the export receipt takes up
+        # the remaining height on a short display. Export stays outside the scroll.
+        search_scroll = QScrollArea()
+        search_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        search_scroll.setWidgetResizable(True)
+        search_scroll.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
+        search_scroll.setWidget(_control_column(self._search_form))
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(
             _control_column(
-                self._search_form,
+                search_scroll,
+                self._search_btn,
+                self._progress,
                 self._cancel_btn,
                 self._status,
                 self._freshness,
@@ -390,15 +405,13 @@ class AnalyzePanelWidget(QWidget):
         return holder
 
     def _add_search_actions(self) -> None:
-        """Add Search and the progress bar to the Search form."""
+        """Create Search and progress controls that stay outside the scroll."""
         self._search_btn = QPushButton("Search")
         self._search_btn.setObjectName("fluxdep.fit.search")
         self._search_btn.clicked.connect(self._on_search)
-        self._search_form.add_control(self._search_btn)
 
         self._progress = QProgressBar()
         self._progress.setVisible(False)
-        self._search_form.add_control(self._progress)
 
     # --- Show tab --------------------------------------------------------
 
@@ -697,7 +710,11 @@ class AnalyzePanelWidget(QWidget):
         """Release subscriptions and presentation; do not wait for borrowed work."""
         self._form_scope.close()
         self._search_form.dispose()
-        self._predictor_export.dispose()
+        if self._export_box_home is None:
+            self._predictor_export.dispose()
+        else:
+            self._predictor_export.hide()
+            self._predictor_export.setParent(self._export_box_home)
         self._bus_subs.unsubscribe_all()
         self._filter.dispose()
         if self._progress_dispose is not None:

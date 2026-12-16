@@ -1,6 +1,6 @@
 # Analysis project
 
-**讀者：** framework-dev、agent。從既有 Result entry 找到可分析的 fluxonium 元件，了解 Dispersive 如何組裝目標，以及兩個分析 GUI 共用的讀譜選擇。
+**讀者：** framework-dev、agent。從既有 Result entry 找到可分析的 fluxonium 元件，組裝選填的寫回目標，並查找兩個分析 GUI 共用的讀譜選擇。
 
 ## Quick start
 
@@ -15,7 +15,7 @@ def analysis_candidates(entry: ResultEntry) -> tuple[str, ...]:
     return fluxonium_components(snapshot(entry.parameters()))
 ```
 
-從 Dispersive 的 [Entry](../dispersive/README.md#quick-start) 或 [CLI](#cli-options) 選擇目標。Fluxdep 從 [J4 指定 predictor 路徑](../fluxdep/README.md#entry-and-export)，不開 entry。
+Fluxdep 從 [J4 指定 predictor 路徑](../fluxdep/README.md#entry-and-export)，並可填 Entry 和 Qubit 來寫回。Dispersive 用 [Entry](../dispersive/README.md#quick-start) 或 [CLI](#cli-options) 選擇目標。
 
 ## Learn
 
@@ -23,7 +23,9 @@ def analysis_candidates(entry: ResultEntry) -> tuple[str, ...]:
 
 腳本拿到 global 參數文件後，只需知道哪些元件可分析。[`gui.app.analysis_project.core.fluxonium_components`](#fluxonium_components) 是框架唯一判斷 fluxonium kind 的地方，不讀 alias，也不持有 GUI 狀態。
 
-GUI 還要處理路徑、選單和預設值。它先以 [`AnalysisEntry`](#analysisentry) 開啟既有 entry，再用 [`AnalysisTarget`](#analysistarget) 保存明確選定的元件。`project_root/result` 是 Result root，`project_root/Database` 是 Database root。[`EntryDialog`](#entrydialog) 與 [CLI](#cli-options) 都遵守這個慣例。Dispersive behavior 先呼叫注入的 lab registrar，再視 [`AnalysisSelection`](#analysisselection) 開啟目標。Framework 不 import lab。
+Fluxdep 的 `EntryQubitFields` 從 `export_fields.py` 把 Entry 和 Qubit 欄位放在 Export 表單，不依賴任一分析 app。它用 `open_analysis_entry(Path(...))` 唯讀開啟指定目錄，再列出 fluxonium。有效的 `qubit` alias 只做預選，其他情形由使用者選擇。兩欄皆空不寫回，只填一欄則停用 Export。`ExportTarget(entry, component)` 在選取時驗證元件名稱和 kind，匯出以新讀取的 global 再驗證一次。
+
+Dispersive 先以 [`AnalysisEntry`](#analysisentry) 開啟既有 entry，再用 [`AnalysisTarget`](#analysistarget) 保存明確選定的元件。`project_root/result` 是 Result root，`project_root/Database` 是 Database root。[`EntryDialog`](#entrydialog) 與 [CLI](#cli-options) 都遵守這個慣例。Dispersive behavior 先呼叫注入的 lab registrar，再視 [`AnalysisSelection`](#analysisselection) 開啟目標。Framework 不 import lab。
 
 `resources.entry.ResultEntry` 擁有 global 參數的 `parameters()`、predictor／dispersive 目錄及 analysis ledger。分析不呼叫 Database Save。App 不建立新 entry，不從 chip／qubit 推導舊兩級 project 路徑，不掃描 result scope，也沒有 `params.json` CLI 或 Notebook `params.json` fallback。
 

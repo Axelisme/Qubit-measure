@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from zcu_tools.cfg_model import TemplateDef
+from zcu_tools.gui.app.fluxdep.core import ComponentExportPlan, ExportPlanner
 from zcu_tools.gui.app.measure.lab import CatalogReloadPolicy
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.services.workflow_attachment import Attachment
@@ -16,11 +17,20 @@ from zcu_tools.mcp.measure.recipe_api import RecipeDeclaration
 from zcu_tools.resources.entry.registry import ComponentRegistry
 
 if TYPE_CHECKING:
+    from zcu_tools.analysis.fluxdep.flux_frame import DerivedFluxFrame
     from zcu_tools.gui.app.fluxdep.state import SpecType
+    from zcu_tools.resources.entry.schema import ComponentSchema
 
 
 def empty_components(registry: ComponentRegistry) -> None:
     """Leave the component registry unchanged."""
+
+
+def empty_period_writeback(
+    component: ComponentSchema, derived: DerivedFluxFrame
+) -> ComponentExportPlan:
+    """Propose no period changes for an energy-only synthetic lab."""
+    return ComponentExportPlan({}, ())
 
 
 def empty_experiments(registry: Registry) -> None:
@@ -59,6 +69,7 @@ class SyntheticLab[C]:
         default_factory=synthetic_reload_policy
     )
     logging_namespaces: tuple[str, ...] = ()
+    fluxdep_export_planner: ExportPlanner = empty_period_writeback
     fluxdep_experiment_types: Mapping[str, SpecType] = field(
         default_factory=lambda: {
             "synthetic/one": "OneTone",

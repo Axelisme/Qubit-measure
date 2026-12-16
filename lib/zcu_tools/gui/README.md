@@ -156,7 +156,7 @@ Measure 另外用 `add_control_cli_options` 加入控制旗標。
 `app.analysis_project` 擁有 `AnalysisSelection`，以
 `project_root`、`entry`、`component` 保存尚未開啟的選擇。
 其 `launcher.analysis_selection_from_args` 只轉換 CLI，不讀檔或註冊 components。
-Dispersive behavior 先註冊 lab components，再呼叫 `AnalysisTarget.open(selection)`。Fluxdep 的組合根傳入預設搜尋資料庫目錄；behavior 不開 entry。
+Dispersive behavior 先註冊 lab components，再呼叫 `AnalysisTarget.open(selection)`。Fluxdep 的組合根傳入預設搜尋資料庫目錄；behavior 註冊元件但不開 entry。Fluxdep 在 Export 區選填 Entry 和 Qubit。
 未選 entry 時不開 target，只有 component 沒有 entry 時報錯。註冊與開啟失敗原樣傳遞。
 Shared `gui.launcher` 在 module import 時不載入 Qt、matplotlib 或 app modules。
 Runtime 等到 QApplication 建立後才初始化 explicit plot host、shutdown callback 與 mathtext。

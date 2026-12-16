@@ -1,9 +1,9 @@
 """Composition root for the fluxdep-gui.
 
 Wires State + Controller + MainWindow behind the shared GUI process runtime.
-Unlike measure-gui there is no registry/role-catalog (no experiment adapters)
-and no automatic session restore. Load reads raw spectra; Open and Save use
-spectrums v3. Export writes a predictor v2 to the selected path.
+There are no experiment adapters or automatic session restore. Load reads raw
+spectra; Open and Save use spectrums v3. Export writes a predictor at the
+selected path, with optional writeback to an existing entry.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from zcu_tools.gui.runtime import (
     GuiRuntimeSpec,
 )
 from zcu_tools.gui.session.ports import BackgroundError
+from zcu_tools.resources.entry.registry import component_registry
 
 if TYPE_CHECKING:
     from zcu_tools.gui.remote.rpc_endpoint import ControlOptions
@@ -35,12 +36,14 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
         lab: FluxDepGuiLab,
         simulation_root: Path,
     ) -> None:
-        """Bind lab spectrum classifications and the default database directory.
+        """Register lab components and bind the app's run and export policies.
 
         simulation_root is the bundled search database directory, not an entry
-        path. Construction does not open analysis data or register components.
+        path. Registration failures propagate; no entry is opened.
         """
+        lab.register_components(component_registry)
         self._experiment_types = lab.fluxdep_experiment_types
+        self._export_planner = lab.fluxdep_export_planner
         self._simulation_root = simulation_root
 
     def assemble(self, control: ControlOptions | None) -> GuiAssembly:
@@ -52,7 +55,6 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
         if control is not None:
             raise ValueError(f"{self.spec.app_name} does not support remote control")
         from zcu_tools.gui.app.fluxdep.controller import Controller
-        from zcu_tools.gui.app.fluxdep.event_bus import EventBus
         from zcu_tools.gui.app.fluxdep.search import FluxDepSearchRuntime
         from zcu_tools.gui.app.fluxdep.state import FluxDepState
         from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
@@ -78,11 +80,11 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
 
         ctrl = Controller(
             FluxDepState(),
-            EventBus(),
             simulation_root=self._simulation_root,
             interactive_owner=owner,
             interactive_background=submit_interactive,
             search_runtime=FluxDepSearchRuntime(search_runner, search_progress),
+            export_planner=self._export_planner,
         )
         window = MainWindow(
             ctrl,

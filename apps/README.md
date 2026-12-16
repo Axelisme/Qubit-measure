@@ -21,10 +21,10 @@ uv run --directory . --no-sync -- python -m apps.dispersive --help
 各根用 `functools.partial` 把 lab 描述與程序選項綁到 app 的 behavior，再把所得的零參數 factory 交給 [`zcu_tools.gui.runtime.launch_gui_runtime(spec, options, *, behavior_factory, logging_namespaces)`](../lib/zcu_tools/gui/README.md#process-runtime-runtimepy)。`logging_namespaces` 直接取自 lab。Runtime 先設定 logging，再呼叫 factory，讓註冊和建構的錯誤能寫進 session log。
 
 - Measure 根選擇預設、自訂或 clean startup，並傳入 project root。[`MeasureGuiBehavior`](../lib/zcu_tools/gui/app/measure/app.py) 使用 lab registrar 註冊元件，以 lab 範本建立 experiment registry，再接收 reload policy 與 workflow attachments。
-- [Fluxdep behavior](../lib/zcu_tools/gui/app/fluxdep/app.py) 收 lab 與 repo 的 `Database/simulation` 路徑，不開 entry。使用者在 Search 頁指定 predictor 的輸出路徑。
+- [Fluxdep behavior](../lib/zcu_tools/gui/app/fluxdep/app.py) 收 lab 與 repo 的 `Database/simulation` 路徑，不在啟動時開 entry。使用者在 Search 頁指定 predictor 路徑，並可選 Entry 與 Qubit 更新 global。
 - Dispersive 根把 CLI 轉成 [`AnalysisSelection(project_root, entry, component)`](../lib/zcu_tools/gui/app/analysis_project/selection.py)。[`DispersiveGuiBehavior`](../lib/zcu_tools/gui/app/dispersive/app.py) 先註冊 lab 元件，再用 [`AnalysisTarget.open(selection)`](../lib/zcu_tools/gui/app/analysis_project/entry.py) 開啟指定的 entry。沒有指定 entry 時不開目標；只給 component 會報錯。
 
-只有組合根知道要把哪份 lab 定義交給哪個 app。共用的 [lab 欄位與各入口 Protocol](../docs/adr/0072-module-boundaries.md#lab-定義與組合根) 由 owner 模組定義。Fluxdep 只向 lab 取得 Load 使用的實驗名稱對照。
+只有組合根知道要把哪份 lab 定義交給哪個 app。共用的 [lab 欄位與各入口 Protocol](../docs/adr/0072-module-boundaries.md#lab-定義與組合根) 由 owner 模組定義。Fluxdep 從 lab 取得 Load 的實驗名稱對照、元件註冊函式與寫回 planner。
 
 ## 其他程序入口
 

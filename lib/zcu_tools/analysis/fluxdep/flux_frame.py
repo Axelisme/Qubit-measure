@@ -4,8 +4,9 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import combinations, product
-from math import isclose, isfinite, remainder
+from math import copysign, isclose, isfinite, remainder
 from statistics import mean
+from types import MappingProxyType
 from typing import Literal
 
 from zcu_tools.analysis._device_units import recorded_device_unit
@@ -74,6 +75,92 @@ class DerivedFluxFrame:
         if len(directions) != 1:
             return None
         return 1 if directions.pop() else -1
+
+
+@dataclass(frozen=True)
+class PeriodWritebackPlan:
+    """The calibrated period writes and any direction warnings, without I/O.
+
+    periods maps swept devices to signed periods in their native units per Phi0,
+    in frame order. Unscanned devices are omitted. warnings explains conflicts
+    and directions that had to default to positive.
+    """
+
+    periods: Mapping[str, float]
+    warnings: tuple[str, ...]
+
+
+def plan_period_writeback(
+    existing: Mapping[str, float], derived: DerivedFluxFrame
+) -> PeriodWritebackPlan:
+    """Translate a derived frame into updates for existing signed native periods.
+
+    Pass the component's finite nonzero prior periods by device, or an empty
+    mapping for a new calibration. Keep existing signs. For a new device use the
+    first shared device in frame order with a known relative sign. Warn about
+    conflicts without changing anchored signs. Without an anchor, prefer positive
+    for new devices unless starting from an empty mapping with a solved frame.
+    This does not read component fields, compare units, or change an offset.
+    """
+    devices = derived.frame.devices
+    if not existing:
+        first = next(iter(devices))
+        # A device agrees with itself in any solution, but not in a guessed frame.
+        if derived.relative_direction(first, first) is not None:
+            return PeriodWritebackPlan(
+                MappingProxyType({name: dev.period for name, dev in devices.items()}),
+                (),
+            )
+        return PeriodWritebackPlan(
+            MappingProxyType({name: abs(dev.period) for name, dev in devices.items()}),
+            (
+                "Using all positive component periods because the entire frame was guessed.",
+            ),
+        )
+
+    shared = tuple(name for name in devices if name in existing)
+    warnings = _direction_conflicts(existing, derived, shared)
+    periods: dict[str, float] = {}
+    for name, dev in devices.items():
+        sign = _writeback_sign(name, existing, derived, shared)
+        if sign is None:
+            warnings.append(
+                f"Using a positive component period for {name!r}: no shared device "
+                "with a resolved relative direction."
+            )
+            sign = 1.0
+        periods[name] = copysign(dev.period, sign)
+    return PeriodWritebackPlan(MappingProxyType(periods), tuple(warnings))
+
+
+def _direction_conflicts(
+    existing: Mapping[str, float], derived: DerivedFluxFrame, shared: tuple[str, ...]
+) -> list[str]:
+    warnings: list[str] = []
+    for first, second in combinations(shared, 2):
+        relative = derived.relative_direction(first, second)
+        stored = copysign(1.0, existing[first]) * copysign(1.0, existing[second])
+        if relative is not None and relative != stored:
+            warnings.append(
+                f"Derived directions for {first!r} and {second!r} conflict with "
+                "the component; keeping its existing directions."
+            )
+    return warnings
+
+
+def _writeback_sign(
+    name: str,
+    existing: Mapping[str, float],
+    derived: DerivedFluxFrame,
+    shared: tuple[str, ...],
+) -> float | None:
+    if name in existing:
+        return existing[name]
+    for anchor in shared:
+        relative = derived.relative_direction(anchor, name)
+        if relative is not None:
+            return copysign(1.0, existing[anchor]) * relative
+    return None
 
 
 def derive_flux_frame(scans: Sequence[FrameScan]) -> DerivedFluxFrame:

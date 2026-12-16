@@ -101,15 +101,17 @@ Open 還原 EJ／EC／EL 和品質摘要，不還原過期標籤或逐點診斷�
 
 ### Entry and export
 
-**Predictor:** 第一次留空。使用者可輸入路徑，或按 **Browse…** 選擇；第一次從程序的工作目錄開始。從 Browse 選到既有檔先確認，直接輸入路徑則覆寫。這個欄位只在本次 GUI 內保留，不存進分析工作檔。要在 Measure 使用時，將 predictor 寫進該 entry 的 `predictors/`。
+**Predictor:** 第一次留空。使用者可輸入路徑，或按 **Browse…** 選擇；第一次從程序的工作目錄開始。從 Browse 選到既有檔先確認，直接輸入路徑則覆寫。要在 Measure 使用時，將 predictor 寫進該 entry 的 `predictors/`。
 
-有路徑、有 fit、且至少一張譜已對齊時即可匯出。搜尋輸入鎖住或 fit 過期不影響 Export；搜尋中或 J3 正在計算時不能匯出。EJ／EC／EL 取現有的 fit，flux frame 取當前 J2 的對齊線、快照與 flux jump，不看 J6 的點或遮罩。譜依載入順序；未對齊的譜也可切段，但不參與推導。
+**Entry:** 和 **Qubit:** 都可留空，只寫 predictor。要更新 global，選擇既有 entry 目錄本身，再選 fluxonium。只有有效的 `qubit` alias 會預選；如果只填一欄，Export 停用並說明原因。Entry 不合法時在欄旁顯示錯誤。Entry 第一次 Browse 也從程序工作目錄開始。三個欄位只在本次 GUI 內保留，Open 另一份工作不會清除，也不會寫進工作檔。
 
-Export 顯示 offset、每台儀器的 signed period 和單位、採用的譜數及推導警告。匯出不開 entry、不寫 component 或 ledger。單位衝突或其他驗證失敗時，既有檔不變。參見 [Predictor v2](../../../../../docs/storage-format-history/predictor-v2.md) 與 [ADR-0082](../../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。
+有 predictor 路徑、有 fit、至少一張譜已對齊，且寫回欄位有效或皆空時即可匯出。搜尋輸入鎖住或 fit 過期不影響 Export；搜尋中或 J3 正在計算時不能匯出。EJ／EC／EL 取現有的 fit，flux frame 取當前 J2 的對齊線、快照與 flux jump，不看 J6 的點或遮罩。譜依載入順序；未對齊的譜也可切段，但不參與推導。
+
+Export 顯示 predictor offset、各儀器的 signed period 和單位、譜數及推導警告。寫回時另顯示元件、每個 period 的新舊值和 planner 警告。匯出重讀 global，拒絕已刪除或改了 kind 的元件。寫回只更新已宣告的 EJ／EC／EL 與 periods，不改 offset、不寫 ledger。所有驗證先於寫入。兩檔分開寫；global 成功後若 predictor I/O 失敗，訊息提醒 global 已更新，修正後可再 Export。參見 [Predictor v2](../../../../../docs/storage-format-history/predictor-v2.md) 與 [ADR-0082](../../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。
 
 ### Architecture and owners
 
-[`app.py`](app.py) 的 `FluxDepGuiBehavior(lab, simulation_root)` 組裝 Controller 與 MainWindow。組合根 [`apps.fluxdep`](../../../../../apps/fluxdep.py) 傳入 repo 的 `Database/simulation` 作為預設搜尋資料庫目錄，不接收 entry 選項。[`lab.FluxDepGuiLab`](lab.py) 只提供 `fluxdep_experiment_types`；它決定 Load 對話框的 Skip 接受名單與 Type 預選。Framework 不 import lab。`scripts/app/run_fluxdep_gui.py` 只委派 `main(argv)`，見 [ADR-0064](../../../../../docs/adr/0064-process-startup.md)。
+[`app.py`](app.py) 的 `FluxDepGuiBehavior(lab, simulation_root)` 組裝 Controller 與 MainWindow。組合根 [`apps.fluxdep`](../../../../../apps/fluxdep.py) 傳入 repo 的 `Database/simulation` 作為預設搜尋資料庫目錄，不接收 entry 選項。[`lab.FluxDepGuiLab`](lab.py) 提供元件註冊、匯出 planner 與 `fluxdep_experiment_types`。名稱對照決定 Load 對話框的 Skip 名單與 Type 預選。Framework 不 import lab。`scripts/app/run_fluxdep_gui.py` 只委派 `main(argv)`，見 [ADR-0064](../../../../../docs/adr/0064-process-startup.md)。
 
 [`MainWindow`](ui/main_window.py) 把使用者操作交給 [`Controller`](controller.py)。[Services](services/) 是同步、Qt-free 且可獨立呼叫的 state 轉接，不發 bus 事件。純運算共用 `analysis.fluxdep` 與 `analysis.spectrum`。Controller 持有此 app 的 State、services 和 event bus，協調 State 更新後再送事件。[`event_bus.py`](event_bus.py) 定義本 app 的 payload，經 `gui.event_bus.BaseEventBus` 訂閱各 `BasePayload` 子型別。不共用 Measure 的 state、版本或背景工作。
 
@@ -143,17 +145,17 @@ Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點�
 | `params` | `(EJ, EC, EL)`，單位 GHz。 |
 | `frame` | 零輸出 offset 及各儀器的 signed period 與單位。 |
 | `spectrums` | 用於推導的各譜身分，依載入順序。 |
-| `component` | 沒有寫回目標時為 `None`。 |
-| `period_changes` | 沒有寫回時為空。 |
-| `warnings` | Frame 推導函式回報的全部警告。 |
+| `component` | 寫回的元件名稱，沒有寫回目標時為 `None`。 |
+| `period_changes` | 儀器對應 `(舊值或 None, 新值)`；沒有寫回時為空。 |
+| `warnings` | Frame 推導與選填 planner 的警告。 |
 
 ### `export_fluxdep_fit`
 
-`gui.app.fluxdep.core.export_fluxdep_fit(predictor_path, params, spectrums)` 寫入 [v2 predictor](#entry-and-export) 並回傳 `FitExportReceipt`。路徑的上層須存在。傳入 GHz 的三個能量參數與依載入順序排列的完整 `Mapping[str, FluxdepSpectrum]`，不必先把未對齊的譜濾掉。函式先驗證，再以原子替換寫入檔案。
+`gui.app.fluxdep.core.export_fluxdep_fit(predictor_path, params, spectrums, *, target=None, planner=None)` 寫入 [v2 predictor](#entry-and-export) 並回傳 `FitExportReceipt`。路徑的上層須存在。傳入 GHz 的三個能量參數與依載入順序排列的完整 `Mapping[str, FluxdepSpectrum]`。傳 `ExportTarget` 時必須同時提供 planner。函式先驗證，再各自提交 global 與 predictor。
 
 ### `Controller.export_params`
 
-`Controller.export_params(predictor_path: str) -> FitExportReceipt` 檢查 fit、對齊與背景計算的狀態，從目前的工作投影完整譜集合，再呼叫共用匯出器。沒有 fit 或對齊譜，或背景工作未完成時以 `FailedPreconditionError` 回報。
+`Controller.export_params(predictor_path: str, target: ExportTarget | None = None) -> FitExportReceipt` 檢查 fit、對齊與背景計算的狀態，從目前的工作投影完整譜集合，再呼叫共用匯出器。沒有 fit 或對齊譜，或背景工作未完成時以 `FailedPreconditionError` 回報。
 
 ### `spectrum_result_from_entry`
 

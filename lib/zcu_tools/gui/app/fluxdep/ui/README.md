@@ -80,7 +80,7 @@ Zoom（Z）拉矩形放大，Pan（P）拖動視野，Reset view（Home）回到
 搜尋與擬合數值由 `analysis.fluxdep` 擁有。
 搜尋診斷圖由 `plotting.fluxdep` 建立原生 Figure，再由共用 `gui.plotting` 呈現。
 重開工作後，Search 在診斷圖的位置顯示已存 fit 摘要。Show 疊加目前的譜與選點，不重播原搜尋診斷。
-Export 區獨立於 Search 表單，使用 `PredictorExportBox` 選擇路徑並顯示收據與警告。Fluxdep 不接 Measure 的硬體或 tab owners。
+Export 區獨立於 Search 表單。`PredictorExportBox` 顯示 predictor 路徑、收據與警告，並使用 `analysis_project.export_fields.EntryQubitFields` 選取寫回目標。Open 替換 Fit 頁的工作，但保留 Export 欄位。視窗高度不足時可捲動搜尋參數，Search、Cancel 和 Export 不跟著捲動。Fluxdep 不接 Measure 的硬體或 tab owners。
 
 UI 回呼與訂閱經 LifetimeScope 登記，替換 editor 前先關閉它的 scope。
 J3 和 J6 預覽共用 app 的互動 runner。替換 editor 先解除 Session 訂閱並停止防抖計時，再移除 widget。已送出的預覽仍由 runner 持有，晚到的結果不碰已拆除的畫面。

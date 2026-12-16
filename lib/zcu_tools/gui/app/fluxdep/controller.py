@@ -25,8 +25,13 @@ from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
 from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
 from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
+from zcu_tools.gui.app.analysis_project.core import ExportTarget
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
-from zcu_tools.gui.app.fluxdep.core import FitExportReceipt, export_fluxdep_fit
+from zcu_tools.gui.app.fluxdep.core import (
+    ExportPlanner,
+    FitExportReceipt,
+    export_fluxdep_fit,
+)
 from zcu_tools.gui.app.fluxdep.event_bus import (
     ActiveSpectrumChangedPayload,
     EventBus,
@@ -99,12 +104,12 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def __init__(
         self,
         state: FluxDepState,
-        bus: EventBus | None = None,
         *,
         simulation_root: Path = Path("Database/simulation"),
         interactive_owner: OwnerScheduler | None = None,
         interactive_background: BackgroundSubmitter | None = None,
         search_runtime: FluxDepSearchRuntime | None = None,
+        export_planner: ExportPlanner | None = None,
     ) -> None:
         """Compose services and shared picker/search owners.
 
@@ -115,9 +120,12 @@ class Controller(BaseController[FluxDepState, EventBus]):
         start but permits synchronous search_database.
         simulation_root is the directory for default simulation databases and
         the initial Search DB chooser, not a source or predictor destination.
+        export_planner supplies lab period fields when Export has a target. With
+        no planner, only predictor exports without a target are available.
         """
-        super().__init__(state, bus if bus is not None else EventBus())
+        super().__init__(state, EventBus())
         self._simulation_root = simulation_root
+        self._export_planner = export_planner
         self._load = LoadService(state)
         self._alignment = AlignmentService(state)
         self._points = PointsService(state)
@@ -611,17 +619,24 @@ class Controller(BaseController[FluxDepState, EventBus]):
             )
         return params
 
-    def export_params(self, predictor_path: str) -> FitExportReceipt:
-        """Write the fit and the current spectrum alignment to a v2 predictor.
+    def export_params(
+        self, predictor_path: str, target: ExportTarget | None = None
+    ) -> FitExportReceipt:
+        """Write the current fit to a predictor and optionally update global.
 
-        predictor_path is a nonblank path whose parent exists. On the owner
-        thread, require an existing fit and at least one aligned spectrum;
-        reject busy Search or Sample. A stale fit is still usable. Validation
-        and I/O failures propagate without modifying an existing predictor.
+        predictor_path is nonblank and its parent must exist. target is the
+        selected entry and qubit, or None for predictor-only export. On the
+        owner thread, require a fit and at least one aligned spectrum; reject
+        busy Search or Sample. A stale fit is still usable. Validation and I/O
+        errors propagate. Global commits first and survives predictor failure.
         """
         params = self.exportable_fit_params()
         if not predictor_path.strip():
             raise InvalidInputError("Enter a predictor path.")
         return export_fluxdep_fit(
-            Path(predictor_path), params, self._sessions.capture_spectrums()
+            Path(predictor_path),
+            params,
+            self._sessions.capture_spectrums(),
+            target=target,
+            planner=self._export_planner,
         )

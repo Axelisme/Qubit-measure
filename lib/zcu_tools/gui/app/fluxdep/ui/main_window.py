@@ -81,6 +81,8 @@ from zcu_tools.gui.widgets.dialog_presenter import (
 )
 from zcu_tools.gui.widgets.load_dialog import LoadLocation
 
+from ._predictor_export import PredictorExportBox
+
 logger = logging.getLogger(__name__)
 _SpectrumStage = Literal["align", "sample"]
 
@@ -180,7 +182,7 @@ class MainWindow(QMainWindow):
         # The stage whose picker the editing area shows; None for a preview.
         self._editor_stage: _SpectrumStage | None = None
         self.setWindowTitle("fluxdep-gui")
-        self.resize(1100, 700)
+        self.resize(1100, 760)
 
         self._build_ui()
         self._subscribe_events()
@@ -190,6 +192,7 @@ class MainWindow(QMainWindow):
     def deleteLater(self) -> None:
         """Retire view callbacks before direct Qt deletion, without domain shutdown."""
         self._event_scope.close()
+        self._export_box.dispose()
         super().deleteLater()
 
     def _build_ui(self) -> None:
@@ -203,13 +206,14 @@ class MainWindow(QMainWindow):
         self._spectra_page = self._build_spectra_page()
         self._pages.addTab(self._spectra_page, "Spectra")
         # The Fit page hosts the AnalyzePanel SINGLETON: built on first use and
-        # kept after, so its stages / form / paths / figures survive page switches.
+        # kept until Open replaces the work. Export selections belong to the window.
         self._fit_page = QWidget()
         self._fit_page.setObjectName("fluxdep.page.fit")
         self._fit_layout = QVBoxLayout(self._fit_page)
         self._fit_layout.setContentsMargins(0, 0, 0, 0)
         self._analyze_panel: AnalyzePanelWidget | None = None
-        self._predictor_path = ""
+        self._export_box = PredictorExportBox(self._ctrl, parent=self)
+        self._export_box.hide()
         self._pages.addTab(self._fit_page, "Fit")
         self._pages.currentChanged.connect(self._on_page_changed)
         root.addWidget(self._pages, stretch=1)
@@ -343,8 +347,8 @@ class MainWindow(QMainWindow):
         self._twotone_views.clear()
         self._show_spectra_page()
         if self._analyze_panel is not None:
-            self._predictor_path = self._analyze_panel.predictor_path
             self._analyze_panel.dispose()
+            self._export_box.clear_result()
             self._fit_layout.removeWidget(self._analyze_panel)
             self._analyze_panel.deleteLater()
             self._analyze_panel = None
@@ -638,7 +642,7 @@ class MainWindow(QMainWindow):
                 self._analyze_panel = AnalyzePanelWidget(
                     self._ctrl,
                     preview_runner=self._interactive_runner,
-                    predictor_path=self._predictor_path,
+                    export_box=self._export_box,
                 )
                 self._fit_layout.addWidget(self._analyze_panel)
             self._analyze_panel.show_tab(self._analyze_panel.current_tab)
@@ -806,6 +810,7 @@ class MainWindow(QMainWindow):
         self._clear_editor()
         if self._analyze_panel is not None:
             self._analyze_panel.dispose()
+        self._export_box.dispose()
         self._ctrl.interactive.dispose()
         if event is None:
             self.close()

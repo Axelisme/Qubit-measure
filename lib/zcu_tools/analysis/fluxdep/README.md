@@ -341,7 +341,11 @@ Pass `SearchExecution(cancel_requested=...)` to supply a worker-safe predicate. 
 
 ## Script export
 
-[`gui.app.fluxdep.core.export_fluxdep_fit`](../../gui/app/fluxdep/core.py) writes the predictor to the requested path. It projects aligned scans to [`FrameScan`](flux_frame.py) and passes them to `derive_flux_frame`. That function derives the offset and signed periods without file I/O, honors flux jumps, checks used units, and reports direction and snapshot warnings. The receipt includes the frame, the spectra used and all warnings. The exporter does not check GUI freshness or choose a fit. See [ADR-0072](../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner) for the app boundary.
+[`gui.app.fluxdep.core.export_fluxdep_fit`](../../gui/app/fluxdep/core.py) writes the predictor to the requested path. It projects aligned scans to [`FrameScan`](flux_frame.py) and passes them to `derive_flux_frame`. That function derives the offset and signed periods without file I/O, honors flux jumps, checks used units, and reports direction and snapshot warnings. Pass an `ExportTarget` and lab planner to also update the selected global component. The receipt includes the frame, the spectra used, component period changes and all warnings. The exporter does not check GUI freshness or choose a fit. See [ADR-0072](../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner) for the app boundary.
+
+## Component period writeback
+
+[`plan_period_writeback(existing, derived)`](flux_frame.py) takes stored signed periods by device and a `DerivedFluxFrame`. It keeps existing directions and uses the first shared device with a resolved relative direction to sign each new period. It returns periods to write and warnings, without reading files, comparing units or changing the offset. The lab planner maps the calculated periods to its component schema paths. See [ADR-0082](../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開) for the defaults and conflict policy.
 
 ## Frontend boundaries
 

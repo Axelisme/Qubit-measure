@@ -12,8 +12,11 @@ from qtpy.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QWidget,
 )
+from ruamel.yaml.error import YAMLError
 
+from zcu_tools.gui.app.analysis_project.export_fields import EntryQubitFields
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.core import FitExportReceipt
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
@@ -25,6 +28,7 @@ from zcu_tools.gui.widgets.dialog_presenter import (
 )
 from zcu_tools.gui.widgets.file_dialog import nearest_existing
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
+from zcu_tools.resources.document_store import ConflictError, LockTimeoutError
 
 from .error_messages import friendly_io_message
 
@@ -40,17 +44,28 @@ def _export_summary(receipt: FitExportReceipt) -> str:
                 f"{name}: {device.period:+.6g} {device.unit}/Φ₀"
                 for name, device in receipt.frame.devices.items()
             ),
+            *_component_summary(receipt),
             *receipt.warnings,
         )
     )
 
 
-class PredictorExportBox(QGroupBox):
-    """Keep the predictor path and present export readiness and its latest result."""
+def _component_summary(receipt: FitExportReceipt) -> list[str]:
+    if receipt.component is None:
+        return []
+    lines = [f"Updated component {receipt.component!r}."]
+    for name, (old, new) in receipt.period_changes.items():
+        change = f"{new:+.6g} (new)" if old is None else f"{old:+.6g} → {new:+.6g}"
+        lines.append(f"{name}: {change}")
+    return lines
 
-    def __init__(self, ctrl: Controller, *, predictor_path: str) -> None:
-        """Bind to the owner-thread controller and show the window's current path."""
-        super().__init__("Export")
+
+class PredictorExportBox(QGroupBox):
+    """Keep predictor and writeback selections, and present export feedback."""
+
+    def __init__(self, ctrl: Controller, parent: QWidget | None = None) -> None:
+        """Bind blank Export controls to the owner-thread controller."""
+        super().__init__("Export", parent)
         self._ctrl = ctrl
         self._scope = LifetimeScope(self)
         self._refs = DialogRefStore()
@@ -59,7 +74,6 @@ class PredictorExportBox(QGroupBox):
 
         self._path = QLineEdit()
         self._path.setObjectName("fluxdep.fit.predictor_path")
-        self._path.setText(predictor_path)
         browse = QPushButton("Browse…")
         browse.setObjectName("fluxdep.fit.predictor_browse")
         path_row = QHBoxLayout()
@@ -76,24 +90,22 @@ class PredictorExportBox(QGroupBox):
 
         layout = QFormLayout(self)
         layout.addRow("Predictor:", path_row)
+        self._entry_fields = EntryQubitFields(
+            layout, on_changed=self._scope.callback(self.clear_result)
+        )
         layout.addRow(self._export)
         layout.addRow(self._message)
-        self._scope.connect(self._path.textChanged, self._on_path_changed)
+        self._scope.connect(self._path.textChanged, self.clear_result)
         self._scope.connect(browse.clicked, self._browse)
         self._scope.connect(self._export.clicked, self._on_export)
         self.refresh()
 
-    @property
-    def predictor_path(self) -> str:
-        """Return the displayed path, which can be empty."""
-        return self._path.text()
-
     def refresh(self) -> None:
-        """Update Export readiness from the current path and publications."""
-        reason = ""
-        if not self._path.text().strip():
+        """Update Export readiness from the current selections and publications."""
+        reason = self._entry_fields.blocking_reason
+        if not reason and not self._path.text().strip():
             reason = "Enter a predictor path to export."
-        else:
+        if not reason:
             try:
                 self._ctrl.exportable_fit_params()
             except FailedPreconditionError as exc:
@@ -104,8 +116,10 @@ class PredictorExportBox(QGroupBox):
     def dispose(self) -> None:
         """Retire pending chooser callbacks and control signals before teardown."""
         self._scope.close()
+        self._entry_fields.dispose()
 
-    def _on_path_changed(self) -> None:
+    def clear_result(self) -> None:
+        """Clear the previous receipt without changing any selection."""
         self._result = ""
         self.refresh()
 
@@ -155,10 +169,17 @@ class PredictorExportBox(QGroupBox):
     def _on_export(self) -> None:
         path = self._path.text().strip()
         try:
-            receipt = self._ctrl.export_params(path)
+            receipt = self._ctrl.export_params(path, self._entry_fields.export_target())
         except OSError as exc:
             self._result = friendly_io_message("Export", path, exc)
-        except (ValueError, FailedPreconditionError, InvalidInputError) as exc:
+        except (
+            ValueError,
+            FailedPreconditionError,
+            InvalidInputError,
+            ConflictError,
+            LockTimeoutError,
+            YAMLError,
+        ) as exc:
             self._result = f"Export failed: {exc}"
         else:
             self._result = _export_summary(receipt)

@@ -5,6 +5,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from shutil import copyfile
 from typing import Literal
 
 import numpy as np
@@ -35,6 +36,9 @@ from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
 from zcu_tools.gui.session.adapters.qt_progress_transport import QtProgressTransport
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.session.services.progress import ProgressService
+from zcu_tools.resources.entry import ResultEntry, component_registry
+from zcu_tools.resources.entry.aliases import EntryAliases
+from zcu_tools.resources.entry.schema import ComponentSchema
 from zcu_tools.resources.fluxdep_session_file import (
     FluxdepAlignment,
     FluxdepFit,
@@ -892,26 +896,55 @@ def test_reopened_fit_with_search_inputs_locked(
         driver.screenshot(images / "04-exported.png")
 
 
-def test_predictor_path_stays_in_this_window_when_reopening_work(
-    qapp: QApplication, notebook_work: Path, tmp_path: Path
+@pytest.fixture
+def export_entry(tmp_path: Path) -> Generator[ResultEntry]:
+    kind = "qubit/fluxonium"
+    component_registry.register(kind, ComponentSchema)
+    try:
+        entry = ResultEntry.create(
+            "entry", result_root=tmp_path, database_root=tmp_path
+        )
+        params = entry.parameters()
+        params.add_component("Q1", kind=kind)
+        params.add_component("Q2", kind=kind)
+        entry.aliases().save(EntryAliases(aliases={"qubit": "Q1"}))
+        yield entry
+    finally:
+        component_registry.unregister(kind)
+
+
+def test_export_selections_stay_in_this_window_when_opening_other_work(
+    qapp: QApplication, notebook_work: Path, tmp_path: Path, export_entry: ResultEntry
 ) -> None:
     predictor = str(tmp_path / "predictor.json")
-    field = "fluxdep.fit.predictor_path"
+    predictor_field = "fluxdep.fit.predictor_path"
+    entry_field = "analysis.export.entry_path"
+    qubit_field = "analysis.export.qubit"
+    other_work = copyfile(notebook_work, tmp_path / "other.h5")
     with _window(qapp, work_path=notebook_work) as driver:
         driver.select_tab("Fit")
         driver.click(object_name="fluxdep.fit.stage.search")
-        driver.enter_text(value=predictor, object_name=field)
+        driver.enter_text(value=predictor, object_name=predictor_field)
+        driver.enter_text(value=str(export_entry.result_path), object_name=entry_field)
+        driver.choose_option(object_name=qubit_field, value="Q2")
         driver.click("Open…")
-        _pick_path(driver.dialog("Open Fluxdep session"), notebook_work, "&Open")
+        _pick_path(driver.dialog("Open Fluxdep session"), other_work, "&Open")
+        assert driver.status().text == f"Opened {other_work}"
         driver.select_tab("Fit")
         driver.click(object_name="fluxdep.fit.stage.search")
-        assert driver.text_input(object_name=field).text == predictor
+        assert driver.text_input(object_name=predictor_field).text == predictor
+        assert driver.text_input(object_name=entry_field).text == str(
+            export_entry.result_path
+        )
+        assert driver.observe(object_name=qubit_field).text == "Q2"
         driver.screenshot(tmp_path / "01-reopened-work.png")
 
     with _window(qapp, work_path=notebook_work) as driver:
         driver.select_tab("Fit")
         driver.click(object_name="fluxdep.fit.stage.search")
-        assert driver.text_input(object_name=field).text == ""
+        assert driver.text_input(object_name=predictor_field).text == ""
+        assert driver.text_input(object_name=entry_field).text == ""
+        assert driver.observe(object_name=qubit_field).text == ""
         driver.screenshot(tmp_path / "02-new-window.png")
 
 

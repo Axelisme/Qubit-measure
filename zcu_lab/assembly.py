@@ -53,8 +53,8 @@ class LabDefinitions[C]:
     recipes contains ordered MCP recipe declarations; empty means no recipes.
     catalog_reload_policy declares monitored package paths and reload boundaries.
     logging_namespaces lists extra logger namespace prefixes; empty adds none.
-    fluxdep_export_planner produces component writeback proposals from an aligned
-    SpectrumResult and raises ValueError for unsupported component definitions.
+    fluxdep_export_planner maps a derived flux frame to component period writes
+    and raises ValueError for unsupported component definitions.
     fluxdep_experiment_types maps accepted native run names to Spectrum Type.
     dispersive_experiments lists native run names accepted by one-tone Skip.
 
