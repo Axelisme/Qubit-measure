@@ -21,9 +21,9 @@
 - [`PulseSpec`、`PulseReadoutSpec`、`MuxReadoutSpec`](module.py) 定義持久欄位。Pulse 的 generator 欄位是 `ch`，Pulse readout 是 `gen_ch`；Frequency 用 MHz，[`Gain`](gain.py) 以 DAC full-scale fraction 表示，固定值限制為 [-1, 1]，不在這一層驗證 QICK sweep 的範圍。[ADR-0074〈Readout 擁有 generator 與 ADC 配置〉](../../../docs/adr/0074-flat-readout-module.md#readout-擁有-generator-與-adc-配置)說明 Pulse、Readout、Reset 引用分界。
 - Mux model 的 tone 次序定義資料軸；選填的 label 只供顯示，可重複。Mux 不接受 `set_param`，要修改就重建 Cfg／program。tone 數量、通道、時間欄位及限制見 [`MuxReadoutTone` 與 `MuxReadoutSpec`](module.py)；跨 owner 規則見 [ADR-0074〈Mux readout 保存有序 tones〉](../../../docs/adr/0074-flat-readout-module.md#mux-readout-保存有序-tones)。
 - [`ReadoutClassifier`](classifier.py) 用 `mode` 區分 circle、linear 和 centroid3；預設無 classifier 代表未校準。中心採原始 ADC 積分除以積分長度，不扣 IQ offset。各 model 的 docstring 列角度單位、中心、radius／threshold 與 confusion matrix 的限制。複數中心使用 [core 的複數 tag](../core/README.md)，其他 Spec leaf 不收 Python complex。播放和分類的分工見 [ADR-0074〈Classifier 隨 readout 保存〉](../../../docs/adr/0074-flat-readout-module.md#classifier-隨-readout-保存)。
-- [`CZGateSpec`／`CZGateCfg`](module.py) 收具名 qubit、inline Pulse 及選填的 virtual Z correction，waveform 可以引用。不接受子 Pulse key。兩線的同步限制見同檔 `CZGatePlaybackFields`；序列負責套 correction。Library 分組見 [ADR-0072〈Library 分組與 module slot〉](../../../docs/adr/0072-module-boundaries.md#library-分組與-module-slot)。
+- [`CZGateSpec`](module.py) 收具名 qubit、inline PulseSpec 及選填的 virtual Z correction。子 Pulse 不接受 library key，waveform 可引用 waveform key 或 Arb 資產。展開後 `CZGateCfg` 的兩線同步限制見同檔 `CZGatePlaybackFields`；序列負責套 correction。Library 分組見 [ADR-0072〈Library 分組與 module slot〉](../../../docs/adr/0072-module-boundaries.md#library-分組與-module-slot)。
 - [`HeraldResetSpec`、`MuxHeraldResetSpec`](module.py) 接受 inline 或具名 readout 與 prepare。Mux 的 `keep` 在 YAML 使用加引號的十進位字串，展開後是完整 tones 的原始索引。`ResetWithHeraldCfg` 才接受 herald。
-- [`ModuleMetadata`](module_metadata.py) 存 module 描述及其他有限 JSON，不參與執行；waveform 沒有此欄位。空 mapping 不序列化；無效 library 條目的處理見 [Module library](../resources/context/README.md#module-library)。
+- [`ModuleMetadata`](module_metadata.py) 存 module 描述及其他有限 JSON，沿 Spec、Cfg 和 [program native cfg](../program/v2/modules/base.py) 保留，不參與執行。Waveform 沒有此欄位。空 mapping 不序列化；無效 library 條目的處理見 [Module library](../resources/context/README.md#module-library)。
 
 ## 初值與提示
 
@@ -31,4 +31,4 @@
 
 [`FieldMeta`、`get_field_meta`](field_meta.py) 傳遞顯示及 seed metadata，不更動 cfg 值。單位只供顯示，不換算數值或決定存檔軸；`calibration` 為 `uncalibrated` 或 `None`，未知時不推論。前端用 [Form adapter 的 Display 投影](../gui/form_adapter/README.md#依賴方向)，存檔軸另有 [unit／scale 契約](../../../zcu_lab/v2/experiment-authoring.md#存檔軸用關鍵字固定座標不塞進-result)。
 
-[`DeviceName`、`validate_device_name`](device_name.py) 共用名稱驗證。名稱不能是空白或含 ASCII 點號，點號保留作為資料路徑的分隔。不 trim 有效名稱，也不查儀器；可選名稱用 `DeviceName | None`。
+[`DeviceName`、`validate_device_name`](device_name.py) 共用名稱驗證。名稱不能是空白或含 ASCII 點號，點號保留作為資料路徑的分隔。不 trim 有效名稱，也不查儀器；可選名稱用 `DeviceName | None`。裝置註冊與改名共用驗證，見 [Device](../device/README.md) 與 [Session〈Disconnected device rename〉](../gui/session/README.md#disconnected-device-rename)。

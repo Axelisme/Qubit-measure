@@ -50,13 +50,13 @@ Tool description 與 schema 說明參數、回覆與錯誤，第一句寫用途�
 
 先用 `rpc_describe(method="view.open_dialog")` 查詢 GUI 支援的名稱。
 例如 `rpc_call(method="view.open_dialog", params={"name":"predictor"})` 開啟或聚焦 Predictor，看到 `{name}` 表示 GUI 已顯示該視窗。
-`dialog_screenshot(name="predictor")` 將 GUI 的圖轉成一張 MCP PNG；文字只有 `name` 與 PNG 的 `bytes`，不含 base64。
+`dialog_screenshot(name="predictor")` 將 GUI 的圖轉成一張 MCP PNG；文字只有 `name` 與 PNG 的 `bytes`，不存檔也不附 base64 文字。
 兩個操作都要求 holder。視窗須已開、可見且未最小化；取圖不開窗、不還原或改焦點。名稱錯誤、未掛載 Qt 或不可擷取時，依 [Measure RPC〈Named dialogs〉](../../gui/app/measure/remote/README.md#named-dialogs) 回報，不重送。
 
 ## Point 檔案讀寫
 
 作用中的是整組 `parameters.yaml`、`library.yaml` 與 `aliases.yaml`。以磁碟為權威，選 point 時整組切換，不逐檔 fallback；Global、Point 與 watcher 的分工見 [ADR-0081〈同一種資料不因 global 或 point 分兩套〉](../../../../docs/adr/0081-point-data-disk-sync.md#同一種資料不因-global-或-point-分兩套)與 [ADR-0075〈Agent 編輯規則〉](../../../../docs/adr/0075-agent-interface-layers.md#agent-編輯規則)。
-選 point 時可在 Inspect 編輯 Global 文件，但作用中 `files` 不列它們。用 `rpc_call` 呼叫 `point.use`，傳 `{"label": null}` 切回 Global，再取得 files 與 revision。新建 point 的三種 mode、參數和回覆見 [Measure RPC〈Point selection〉](../../gui/app/measure/remote/README.md#point-selection)。既有資料先按[升級指南](../../../../docs/parameter-upgrades.md#先改檔名再升級內容)離線改名，runtime 不讀舊名。
+選 point 時可在 Inspect 編輯 Global 文件，但作用中 `files` 不列它們。用 `rpc_call` 呼叫 `point.use`，傳 `{"label": null}` 切回 Global，再取得 files 與 revision。`point.new` 預設 inherit，繼承 Global 三檔；empty 只建最小 parameters，不建 library 或 aliases。Clone 的參數與已建未安裝的恢復方式見 [Measure RPC〈Point selection〉](../../gui/app/measure/remote/README.md#point-selection)。既有資料先按[升級指南](../../../../docs/parameter-upgrades.md#先改檔名再升級內容)離線改名，runtime 不讀舊名。
 
 Agent 一律直接讀寫這三份檔案，改完呼叫 `context.reload`。
 `entry.info` 與 `context.reload` 是 RPC methods，經 `rpc_call` 呼叫，不另設固定工具。
@@ -112,7 +112,7 @@ Recipe 內部仍走 owner API，無須改成直接編輯檔案。
 
 ## Setup 工具
 
-`recipe_guide(adapter)` 以明填的 adapter 名查詢 GUI `adapter.guide`，回傳 adapter 與 `guide: {markdown, resource_dir}`。Recipe 可以操作多個 adapter，工具不推測 recipe 到 adapter 的 mapping。Markdown 保留全文；resource_dir 是 GUI host 的絕對目錄字串，未宣告 guide 時是 null。Guide 中的圖片使用相對路徑，agent 需要時自行從該目錄讀取。工具不讀圖、不附圖；跨機 agent 可能無法存取這個路徑。全域 status 不讀或投影 installed predictor。
+`recipe_guide(adapter)` 以明填的 adapter 名查詢 GUI `adapter.guide`，回傳 adapter 與 `guide: {markdown, resource_dir}`。Recipe 可以操作多個 adapter，工具不推測 recipe 到 adapter 的 mapping。Markdown 保留全文；resource_dir 是 GUI host 的絕對目錄字串，未宣告 guide 時是 null。Guide 中的圖片使用相對路徑，agent 需要時自行從該目錄讀取。工具不讀圖、不附圖；跨機 agent 可能無法存取這個路徑。
 
 `device_setup(name, cfg)` 接受 partial Info patch。工具先讀 before snapshot，合併 before.info 與 caller patch，再送一次完整 `device.setup(name, cfg)` RPC。Before Info 有 value_unit 欄位且 patch 含 value 時，caller 必須明填 value_unit，不能借 before 的 unit。這項規則同樣適用於 FakeDevice。只改 output／rampstep 不需要 unit。欄位必填、extra、mode/unit 與 limits 由 RPC 的同一 Info model validator 拒絕，connected admission 由 GUI DeviceService 擁有。儀器名稱、flux 規則與單位由 caller 和裝置 owner 決定。
 
@@ -154,7 +154,7 @@ Predict 另填 `device_values={"coil":-0.4,"bias":0.6}`，每台值使用 flux �
 
 Calibrate 回 `{offset_correction, frequency_mhz, clamped}`，不寫元件、dialog、來源檔案或硬體。offset_correction 用 Φ0，caller 將它加到目前 offset。兩種模型都選最小絕對 correction 的根。frequency_mhz 是實際達到的 MHz。不可達目標回全域最近頻率並標 clamped=true，同距時選最小絕對 correction。可達目標標 clamped=false。無效輸入仍拒絕，數值求解失敗不以 fallback 掩蓋。
 
-filename 與 inline params 必須恰一個非 null。省略與 null 都視為未給。皆未給或皆給非 null 回 `invalid_params/invalid_predictor_source`。檔名／內容、讀取失敗與缺 entry 的回覆見上方〈Predictor sources〉。直接能量參數格式、物理值或儀器值無效回 `invalid_predictor_params`。Inline 缺 flux 回 `missing_predictor_flux`，flux 格式無效回 `invalid_predictor_flux`。Filename 另傳 flux 回 `invalid_predictor_source`。計算缺能量欄位回 `missing_predictor_params`，message 與 data.missing 列出缺項。工具沿 GUI 的 live catalog 描述與錯誤傳遞，不另建參數或寫回邏輯。沒有 target、load/set/clear 或 installed model。
+filename 與 inline params 必須恰一個非 null。省略與 null 都視為未給。皆未給或皆給非 null 回 `invalid_params/invalid_predictor_source`。檔名／內容、讀取失敗與缺 entry 的回覆見上方〈Predictor sources〉。直接能量參數格式、物理值或儀器值無效回 `invalid_predictor_params`。Inline 缺 flux 回 `missing_predictor_flux`，flux 格式無效回 `invalid_predictor_flux`。Filename 另傳 flux 回 `invalid_predictor_source`。計算缺能量欄位回 `missing_predictor_params`，message 與 data.missing 列出缺項。工具沿 GUI 的 live catalog 描述與錯誤傳遞，不另建參數或寫回邏輯。沒有 target、load/set/clear 或 installed model。全域 status 不投影 Predictor dialog 狀態。
 
 Raw RPC 不做 MCP 的結果聚合或 PNG 解碼。裝置 setup 的接續流程見 [Setup 工具](#setup-工具)。原生 Save 方法及 run ID、status、error 的解讀見 [Measure RPC〈Completion and provenance〉](../../gui/app/measure/remote/README.md#completion-and-provenance)。
 

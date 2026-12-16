@@ -39,7 +39,7 @@ with TemporaryDirectory() as directory:
 | `groups/<name>` | `GroupSource` 保存 opaque HDF5 子樹，複製 attributes、links 和內部 references。 |
 | 根屬性 | `ContainerAttrs` 保存格式版本、producer、kind 與其他有限 JSON scalar。額外屬性不得覆蓋保留名稱；null 使用 HDF5 null dataspace。 |
 
-三個命名空間可為空，可互用名稱。名稱必須是非空路徑段，不含 `/` 或 NUL、不能是 `.` 或 `..`。同一變數不重用軸名。容器不保留 `cfg`、`metadata`、`analysis` 或 `source` 等名稱；這些內容見 [experiment〈實驗介面與資料〉](../experiment/README.md#實驗介面與資料)。
+三個命名空間可為空，可互用名稱。名稱必須是非空路徑段，不含 `/` 或 NUL、不能是 `.` 或 `..`。同一變數不重用軸名。`cfg`、`metadata`、`analysis` 和 `source` 是生產者慣例，不是保留名稱。實驗 cfg 與 Run metadata 見 [experiment〈實驗介面與資料〉](../experiment/README.md#實驗介面與資料)。
 
 ## 選擇讀寫入口
 
@@ -70,19 +70,19 @@ with TemporaryDirectory() as directory:
 
 ## Labber
 
-只有光譜檔名時用 [`read_spectrum_source`](spectrum_source.py)。依檔頭回 `Container` 或 `LabberData`；native 讀取失敗不回退 Labber。選變數、決定裝置軸與換單位見 [analysis.fluxdep〈Spectrum projection〉](../analysis/fluxdep/README.md#spectrum-projection)。
+只有光譜檔名時用 [`read_spectrum_source`](spectrum_source.py)。依檔頭回 `Container` 或 `LabberData`；native 讀取失敗不回退 Labber。選變數、決定裝置軸與換單位見 [analysis.fluxdep〈Spectrum projection〉](../analysis/fluxdep/README.md#spectrum-projection)。若手上是 Fluxonium 搜尋資料庫，不用光譜 reader，改查 [Database search](../analysis/fluxdep/README.md#database-search) 的資料庫入口。
 
 ### `write_labber` 與 `encode_labber_comment`
 
-[`write_labber`](labber_writer.py) 只匯出 vars；`LabberMetadata` 由 caller 傳入。每個變數至少有一個 step axis。預設 `grouped_layout="common"` 要求共用網格。選 `"independent"` 時，一維和二維變數各保留原 identity；三維沿第一個 NumPy 軸拆成二維，identity 用 `<variable>_<i>`（從 0 起），log 名用 `<stem> - <variable> <第一軸名稱>=<該片軸值>`。第一軸為空、派生名撞輸入 identity 或超過三維時，建檔前拒絕；輸出是 finalized grouped v1。
+[`write_labber`](labber_writer.py) 只匯出 vars；`LabberMetadata` 由 caller 傳入。每個變數至少有一個 step axis。預設 `grouped_layout="common"` 要求共用網格。選 `"independent"` 時，一維和二維變數各保留原 identity；三維沿第一個 NumPy 軸拆成二維，identity 用 `<variable>_<i>`（從 0 起），log 名用 `<stem> - <variable> <第一軸名稱>=<該片軸值>`。三維變數的第一軸為空、派生名撞輸入 identity 或變數超過三維時，建檔前拋 `ValueError`；輸出是 finalized grouped v1。
 
-要保存 cfg，由 caller 用 [`encode_labber_comment`](comment.py) 建立 root comment。它保留 cfg、可選 comment、可選 snapshot 和本地格式化時間 timestamp。Codec 不解讀 snapshot keys；生成時間不是 Run 起訖。歷史來源如何加進或遷出 envelope 見 [Labber 目標身分與 caller 命名](../../../docs/storage-format-history/2026-10-27-labber-identity.md#改後形狀)。
+要保存 cfg，由 caller 用 [`encode_labber_comment`](comment.py) 建立 root comment。它保留 cfg、可選 comment、可選 snapshot 和本地格式化時間 timestamp。Codec 不解讀 snapshot keys；生成時間不是 Run 起訖。缺 snapshot 的檔案怎麼辨識及讀取，見 [Labber 目標身分與 caller 命名〈如何辨識〉](../../../docs/storage-format-history/2026-10-27-labber-identity.md#如何辨識)。
 
 ### `read_labber` 與低層 reader
 
 [`read_labber`](labber_container.py) 回 `Container` 與 `LabberMetadata`，軸按 NumPy 順序，`groups/labber` 保留原子樹與 timestamps。它和 [`load_grouped_labber_data`](grouped.py) 都按 identity 回各片二維資料，不重組三維。
 
-要讀各 log 的 metadata、per-trace timestamps 和 Labber 內軸優先的順序，見 [`load_labber_data`、`load_labber_logs`](labber_reader.py) 及 grouped reader。它們不猜實驗語意或換單位。歷史 Instrument config／comment 的解碼在 [storage migration](../../../migrations/storage_migration/README.md)。
+要讀各 log 的 metadata、per-trace timestamps 和 Labber 內軸優先的順序，見 [`load_labber_data`、`load_labber_logs`](labber_reader.py) 及 grouped reader。它們不猜實驗語意或換單位。歷史 Instrument config 由 [storage migration](../../../migrations/storage_migration/README.md) 讀取；未知 comment keys、缺 cfg 與無 envelope 的處理見 [遷移的 Labber comment decoder](../../../migrations/storage_migration/labber_comment.py)。
 
 ## 檔名與保存責任
 
