@@ -316,6 +316,9 @@ builds itself. The simulator's [cache root](../README.md#numba-machine-code-cach
 can be set with an absolute `ZCU_TOOLS_CACHE_DIR`. A cold build populates the
 cache for later Engines and is not charged in the routing cost. The Engine
 owns the OpenCL context and releases it on `close()` after active work ends.
+FTF startup can build both tableaux for the retained dimension in the
+background. It only fills the program cache and leaves device self-test and
+route selection to the first eligible acquisition.
 
 ## Frozen numeric inputs and references
 
@@ -1312,7 +1315,7 @@ evidence. These observations do not authorize deletion or guard changes.
 | `common_frame` | No measured target | M, O1 and O2 target guards/preconditions refuse; no dominance conclusion. |
 | `multitone_gate` | No measured target | M and O2 did not run this family in these historical measurements; no dominance conclusion. |
 | `multitone_rwa` | No qualified target in these historical tables | [O1](../../../../tools/data/family_pareto/summaries/overlapping_constant_tones.md) records 2.59000e-3 before the constant-pair changes; M and O2 refuse there. The fixed-input price calibration above qualifies the current O1 acquire with its `t4` companion. It does not replace the historical all-mode Pareto table or remeasure M and O2. |
-| `floquet` | 歷史 O1 候選被拒；兩列當時的 guard 下都不佔優 | [Stark 掃頻](../../../../tools/data/family_pareto/README.md#未找到優勢場景)的短、長兩列（`252f720aa`）均合格，但比 `dop853` 慢，只留 index。1 µs 平頂試測（`873eec32a`）在腳本中繞過 k=0 放行檢查，四組均合格且佔優。改用實際 density 的放行條件見 [kernel 表](#kernel-summary)。 |
+| `floquet` | 歷史 O1 候選被拒；一個新預設場景佔優 | [1 µs Stark 平頂](../../../../tools/data/family_pareto/README.md#family-優勢場景) `feature_floquet_integer_stark_plateau` 有 32 點。整列 `first_evolve`（`bdd9b77ec`）比唯一合格對手 `dop853` 快 5.041× CPU、5.040× wall。A/A 最大差為 2.019%／2.010%。較短的兩列[掃頻候選](../../../../tools/data/family_pareto/README.md#floquet-的其他候選)比 `dop853` 慢，只留 index。放行條件見 [kernel 表](#kernel-summary)。 |
 
 `gate_cache` was removed because `shaped_sambe` and `period_table` both met
 the error limit and ran faster on the [long shaped sequence](../../../../docs/simulator-attempts/2026-12-07-gate-cache-long-sequences.md).

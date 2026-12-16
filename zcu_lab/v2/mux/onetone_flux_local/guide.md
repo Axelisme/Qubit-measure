@@ -18,7 +18,7 @@ In `mux_onetone_flux_local`, omitted Form inputs keep their values. Null `partic
 
 ## Read the figures
 
-Live shows DC bias versus readout RF (MHz), colored by mean IQ magnitude, with the latest and previous complete spectra for comparison. There are no per-point shot SEM bars. An interrupted bias point has no complete spectrum; **Stop** stops the whole scan and leaves earlier complete bias points. Picking needs at least five complete bias points and two distinct frequencies.
+Live shows DC bias versus readout RF (MHz), colored by mean IQ magnitude, with the latest and previous complete spectra for comparison. There are no per-point shot SEM bars. An interrupted bias point has no complete spectrum; **Stop** stops the whole scan and leaves earlier complete bias points. Picking needs at least two complete bias points and two distinct frequencies.
 
 In Analysis choose **Tone** by its original index (initially the first acquired one). The picker shows GHz and starts in magnitude mode. Move the half- and integer-flux lines onto supported landmarks; **Done** produces a result and **Cancel** does not.
 

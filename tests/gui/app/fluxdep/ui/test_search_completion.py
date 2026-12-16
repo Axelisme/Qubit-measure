@@ -28,6 +28,8 @@ from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
 from zcu_tools.gui.session.adapters.qt_progress_transport import QtProgressTransport
 from zcu_tools.gui.session.services.progress import ProgressService
 
+from tests.gui.app.fluxdep._points import synthetic_pick_state
+from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import perfect_fit_result
 from tests.gui.app.fluxdep._search_runtime import ControlledBackground
 from tests.gui.app.fluxdep._window import named
@@ -45,10 +47,17 @@ def search_input(qapp, search_database_hdf5, spectrum_hdf5, failure):
             runner if failure == "submit" else background, ProgressService(transport)
         ),
     )
-    name = ctrl.load_spectrum(spectrum_hdf5[0], spec_type="TwoTone")
+    name = ctrl.load_spectrum(spectrum_hdf5[0], "TwoTone", "bias")
     ctrl.set_alignment(name, flux_half=0.0, flux_int=1.0)
-    ctrl.set_points(name, np.array([0.0, 0.1]), np.array([5.0, 5.1]))
-    ctrl.set_selection(np.ones(2, dtype=np.bool_))  # a published Filter unlocks Search
+    ctrl.set_points(
+        name,
+        np.array([0.0, 0.1]),
+        np.array([5.0, 5.1]),
+        synthetic_pick_state(ctrl.state, name),
+    )
+    ctrl.set_selection(
+        full_regions(ctrl.state), 0.0
+    )  # a published Filter unlocks Search
     bounds = ParamBounds(EJ=(2.0, 15.0), EC=(0.2, 2.0), EL=(0.1, 2.0))
     ctrl.set_fit_params(
         search_database_hdf5,

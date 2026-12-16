@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QSlider
+from zcu_tools.gui.app.fluxdep.state import spectrum_version_key
 from zcu_tools.gui.app.fluxdep.ui.interactive.onetone import OneToneWidget
 from zcu_tools.gui.app.fluxdep.ui.interactive.result_preview import ResultPreviewWidget
-from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
+from tests.gui._qt_waits import qt_until
+from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import (
-    column_tops,
     picker_button,
-    unlabelled_inputs,
 )
 
 
@@ -45,18 +48,98 @@ def test_controls_action_and_undo_share_committed_points(widget):
     np.testing.assert_array_equal(view.get_result()[0], low_points[0])
 
 
-def test_finish_request_rejected_after_terminal_input(widget, onetone_controller):
+def _has_visible_peaks(driver: ComponentDriver) -> bool:
+    try:
+        driver.colour_bounds("#E69F00", object_name="fluxdep.picker.spectrum")
+    except LookupError:
+        return False
+    return True
+
+
+def test_threshold_control_can_exceed_the_old_limit(widget, tmp_path: Path) -> None:
+    view, _ = widget
+    view.resize(1000, 700)
+    view.show()
+    driver = ComponentDriver(view)
+    slider = "fluxdep.picker.threshold"
+    status = "fluxdep.picker.status"
+
+    driver.press_key(Qt.Key.Key_Home, object_name=slider)
+    assert driver.observe(object_name=status).text.startswith("Threshold: 0,")
+    qt_until(lambda: _has_visible_peaks(driver), label="OneTone points painted")
+    driver.screenshot(tmp_path / "01-threshold-low.png")
+    driver.press_key(Qt.Key.Key_End, object_name=slider)
+    visible_threshold, _, peak_count = driver.observe(
+        object_name=status
+    ).text.partition(", points: ")
+    assert float(visible_threshold.removeprefix("Threshold: ")) > 5
+    assert peak_count == "0"
+    qt_until(
+        lambda: not _has_visible_peaks(driver), label="OneTone points removed from plot"
+    )
+    driver.screenshot(tmp_path / "02-threshold-high.png")
+
+
+def test_threshold_drag_previews_until_release_and_undo_restores_start(
+    widget, tmp_path: Path
+) -> None:
+    view, _ = widget
+    view.resize(1000, 700)
+    view.show()
+    driver = ComponentDriver(view)
+    slider = "fluxdep.picker.threshold"
+    status = "fluxdep.picker.status"
+    driver.press_key(Qt.Key.Key_Home, object_name=slider)
+    initial_status = driver.observe(object_name=status).text
+    qt_until(lambda: _has_visible_peaks(driver), label="committed peaks painted")
+    driver.screenshot(tmp_path / "01-threshold-before-drag.png")
+
+    bounds = driver.observe(object_name=slider).bounds
+    assert bounds is not None
+    x, y, width, height = bounds
+    start = (x + 7, y + height // 2)
+    end = (x + width // 2, start[1])
+    with driver.hold_at(*start) as move:
+        move((x + width // 4, start[1]))
+        move(end)
+        preview_status = driver.observe(object_name=status).text
+        assert preview_status.endswith("points: 0")
+        qt_until(lambda: not _has_visible_peaks(driver), label="preview removes peaks")
+        driver.screenshot(tmp_path / "02-threshold-held-preview.png")
+
+    assert driver.observe(object_name=status).text == preview_status
+    driver.screenshot(tmp_path / "03-threshold-released.png")
+    driver.click("Undo")
+    assert driver.observe(object_name=status).text == initial_status
+    qt_until(lambda: _has_visible_peaks(driver), label="Undo restores peaks")
+    driver.screenshot(tmp_path / "04-threshold-undone.png")
+
+
+def test_threshold_drag_is_discarded_if_input_closes(widget, onetone_controller):
     view, context = widget
-    fired: list[bool] = []
-    view.finished.connect(lambda: fired.append(True))
-    finish = picker_button(view, "finish")
-    finish.click()
-    assert fired == [True]
-    committed = context.session.snapshot()
-    onetone_controller.interactive.finish_onetone_pick()
-    assert context.session.snapshot() == committed
-    finish.click()
-    assert fired == [True]
+    view.resize(1000, 700)
+    view.show()
+    driver = ComponentDriver(view)
+    slider = "fluxdep.picker.threshold"
+    status = "fluxdep.picker.status"
+    driver.press_key(Qt.Key.Key_Home, object_name=slider)
+    initial_status = driver.observe(object_name=status).text
+    before = context.session.snapshot()
+    state = onetone_controller.state
+    key = spectrum_version_key("one")
+    version = state.version.get(key)
+    bounds = driver.observe(object_name=slider).bounds
+    assert bounds is not None
+    x, y, width, height = bounds
+
+    with driver.hold_at(x + 7, y + height // 2) as move:
+        move((x + width // 2, y + height // 2))
+        assert driver.observe(object_name=status).text.endswith("points: 0")
+        context.session.close_input()
+
+    assert context.session.snapshot() == before
+    assert state.version.get(key) == version
+    assert driver.observe(object_name=status).text == initial_status
 
 
 def test_detach_remount_retains_domain_and_undo(widget, onetone_controller, qapp):
@@ -78,38 +161,6 @@ def test_detach_remount_retains_domain_and_undo(widget, onetone_controller, qapp
         replacement.teardown()
         replacement.deleteLater()
         qapp.processEvents()
-
-
-def test_main_window_finish_publishes_and_advances_to_preview(qapp, onetone_controller):
-    window = MainWindow(onetone_controller)
-    try:
-        view = window.findChildren(OneToneWidget)[0]
-        context = onetone_controller.interactive.current_onetone_pick()
-        assert context is not None
-        context.plugin.set_threshold.execute(context.session, 0.1)
-        expected = view.get_result()
-        picker_button(view, "finish").click()
-        entry = onetone_controller.state.spectrums["one"]
-        assert entry.points_completed
-        np.testing.assert_array_equal(entry.points["dev_values"], np.sort(expected[0]))
-        assert window.findChildren(ResultPreviewWidget)
-        assert onetone_controller.interactive.current_onetone_pick() is None
-    finally:
-        window.close()
-        window.deleteLater()
-        qapp.processEvents()
-
-
-def test_control_column_runs_settings_edits_status_then_finish(widget):
-    view, _context = widget
-    view.resize(1000, 700)
-    view.show()
-    tops = column_tops(view, ["threshold", "undo", "status", "finish"])
-    assert tops == sorted(tops) and len(set(tops)) == len(tops)
-    finish = picker_button(view, "finish")
-    assert finish.mapTo(view, finish.rect().bottomLeft()).y() > 0.9 * view.height()
-    assert view.canvas.x() < finish.mapTo(view, finish.rect().topLeft()).x()
-    assert unlabelled_inputs(view) == []
 
 
 def test_background_matches_the_preview_and_draws_the_dip_dark(

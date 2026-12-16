@@ -1,8 +1,8 @@
-"""Brush and distance actions for a captured joint point cloud."""
+"""Brush and distance actions on the current cross-spectrum grids."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import numpy as np
 from numpy.typing import NDArray
@@ -24,72 +24,69 @@ from zcu_tools.gui.interactive import Action, PluginDefinition
 
 
 class CrossSelectionPlugin(PluginDefinition[CrossSelectionState, CrossSelectionResult]):
-    """Commit brush and distance changes from the local joint-cloud filter.
+    """Commit brush and distance changes from the local region editor.
 
-    inputs owns read-only calibrated-flux/GHz numerical data. set_min_distance,
-    stroke, perform_on_all and clear establish single Undo; set_tool preserves it.
-    The app owner applies the selection without terminal finish.
+    set_min_distance, stroke, erase_all and restore_all establish single Undo;
+    set_tool preserves it. The input query supplies fresh grids and points.
+    The app owner publishes changed regions and distance without closing input.
     ValueError from numeric transitions becomes InvalidInputError without commit.
     Session owns off-owner/input-closed gates. Each action's payload is typed.
     """
 
-    inputs: CrossSelectionInputs
     set_min_distance: Action[CrossSelectionState, float]
     set_tool: Action[CrossSelectionState, BrushTool]
     stroke: Action[CrossSelectionState, BrushStroke]
-    perform_on_all: Action[CrossSelectionState, None]
-    clear: Action[CrossSelectionState, None]
+    erase_all: Action[CrossSelectionState, None]
+    restore_all: Action[CrossSelectionState, None]
 
     def __init__(
         self,
-        inputs: CrossSelectionInputs,
+        read_inputs: Callable[[], CrossSelectionInputs],
         *,
-        selected: NDArray[np.bool_] | None = None,
+        regions: Mapping[str, NDArray[np.bool_]] | None = None,
         min_distance: float = 0.0,
         brush_width: float = 0.05,
     ) -> None:
-        """Start with the supplied full-cloud mask in inputs' cloud order.
+        """Seed with raw-grid regions and query current inputs for each action.
 
-        selected=None starts all-selected. min_distance and brush_width are
-        finite normalized values in [0, 0.1]; brush_width is a radius.
-        Invalid seeds raise ValueError. Owner Apply synchronously analyzes
-        the snapshot without calling finish.
+        Missing masks start all selected. min_distance and brush_width are
+        finite nonnegative normalized values; brush_width is the radius.
+        Invalid seeds raise ValueError. read_inputs runs on the Session owner
+        and returns a detached numerical snapshot without plot backgrounds.
         """
         seed = make_cross_selection_state(
-            inputs, selected=selected, min_distance=min_distance, width=brush_width
+            read_inputs(), regions=regions, min_distance=min_distance, width=brush_width
         )
 
         distance: Action[CrossSelectionState, float] = Action(
             lambda state, value: _transition(
-                lambda: set_cross_selection_distance(inputs, state, value)
+                lambda: set_cross_selection_distance(read_inputs(), state, value)
             )
         )
         tool: Action[CrossSelectionState, BrushTool] = Action(
             lambda state, value: _transition(
-                lambda: set_cross_selection_tool(inputs, state, value)
+                lambda: set_cross_selection_tool(read_inputs(), state, value)
             ),
             record_undo=False,
         )
         stroke: Action[CrossSelectionState, BrushStroke] = Action(
             lambda state, value: _transition(
-                lambda: stroke_cross_selection_state(inputs, state, value)
+                lambda: stroke_cross_selection_state(read_inputs(), state, value)
             )
         )
-        perform: Action[CrossSelectionState, None] = Action(
+        erase: Action[CrossSelectionState, None] = Action(
             lambda state, _: _transition(
-                lambda: fill_cross_selection_state(
-                    inputs, state, select=state.mode == "select"
-                )
+                lambda: fill_cross_selection_state(read_inputs(), state, select=False)
             )
         )
-        clear: Action[CrossSelectionState, None] = Action(
+        restore: Action[CrossSelectionState, None] = Action(
             lambda state, _: _transition(
-                lambda: fill_cross_selection_state(inputs, state, select=False)
+                lambda: fill_cross_selection_state(read_inputs(), state, select=True)
             )
         )
 
         def can_finish(state: CrossSelectionState) -> None:
-            analyze_cross_selection(inputs, state)
+            analyze_cross_selection(read_inputs(), state)
 
         PluginDefinition.__init__(
             self,
@@ -97,14 +94,13 @@ class CrossSelectionPlugin(PluginDefinition[CrossSelectionState, CrossSelectionR
             seed=seed,
             commands=(),
             can_finish=can_finish,
-            build_result=lambda state: analyze_cross_selection(inputs, state),
+            build_result=lambda state: analyze_cross_selection(read_inputs(), state),
         )
-        object.__setattr__(self, "inputs", inputs)
         object.__setattr__(self, "set_min_distance", distance)
         object.__setattr__(self, "set_tool", tool)
         object.__setattr__(self, "stroke", stroke)
-        object.__setattr__(self, "perform_on_all", perform)
-        object.__setattr__(self, "clear", clear)
+        object.__setattr__(self, "erase_all", erase)
+        object.__setattr__(self, "restore_all", restore)
 
 
 def _transition(compute: Callable[[], CrossSelectionState]) -> CrossSelectionState:

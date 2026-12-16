@@ -225,6 +225,14 @@ def test_common_frame_builds_two_same_port_plateaus_at_the_shot_origin() -> None
             32,
             192.804,
         ),
+        (
+            "feature_floquet_integer_stark_plateau",
+            0.005063,
+            2.075e-7,
+            (-0.0053, 0.0047),
+            32,
+            1000.0,
+        ),
     ],
 )
 def test_floquet_integer_stark_builds_one_same_port_frame_scan(

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import replace
 
 from matplotlib.backend_bases import MouseButton, MouseEvent
 from qtpy import QtCore, QtGui, QtWidgets
@@ -13,12 +14,14 @@ from zcu_tools.analysis.fluxdep import (
     find_best_mirror_position,
     fold_initial_lines,
 )
+from zcu_tools.analysis.fluxdep.line_state import FluxLineRole, move_line
 from zcu_tools.gui.app.fluxdep.interactive import LinePickContext
 from zcu_tools.gui.app.fluxdep.ui.interactive.base import (
     InteractiveMplWidget,
     picker_object_name,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
+from zcu_tools.gui.widgets.flux_pick_fields import FluxPickFields
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 from zcu_tools.plotting.fluxdep.pick import configure_flux_pick_axes
 
@@ -29,11 +32,8 @@ logger = logging.getLogger(__name__)
 class LinePickerWidget(InteractiveMplWidget):
     """Present one owner's live context, without owning committed line state.
 
-    Controls use context.plugin actions and context.session undo. The finished
-    signal requests owner Finish; get_result is only a committed-state read.
-    Invalid moves restore the snapshot and display their error, not a commit.
-    The control column holds Conjugate Line, then Swap / Auto Align / Undo,
-    then the alignment status, with Finish pinned at the bottom.
+    Controls use the plugin's actions and the session's Undo; commits publish.
+    Invalid moves restore the snapshot and display their error without committing.
     """
 
     def __init__(
@@ -51,7 +51,7 @@ class LinePickerWidget(InteractiveMplWidget):
         the owner may mount another view of the same session.
         """
         context.session.ensure_input_open()
-        super().__init__()
+        super().__init__(controls_width=260)
         self._context = context
         self._detached = False
         inputs = context.plugin.inputs
@@ -67,6 +67,18 @@ class LinePickerWidget(InteractiveMplWidget):
             onetone=onetone,
         )
         configure_flux_pick_axes(self.figure)
+        self._sources = QtWidgets.QComboBox()
+        self._selected_source: str | None = None
+        self.add_labelled("Alignment source:", "alignment_source", self._sources)
+        self.show_alignment_sources({}, None)
+        self._flux_jump = QtWidgets.QCheckBox("Flux jump before this spectrum")
+        self._flux_jump.setObjectName(picker_object_name("flux_jump"))
+        self._flux_jump.setEnabled(False)
+        self.controls_layout.addWidget(self._flux_jump)
+        self._line_values = FluxPickFields(
+            self._scope, "fluxdep.picker", self._move_value, self._refresh_controls
+        )
+        self.controls_layout.addWidget(self._line_values)
         self._conjugate = QtWidgets.QCheckBox("Conjugate Line")
         self._conjugate.setObjectName(picker_object_name("conjugate"))
         self._conjugate.toggled.connect(
@@ -77,41 +89,93 @@ class LinePickerWidget(InteractiveMplWidget):
             )
         )
         self.controls_layout.addWidget(self._conjugate)
-        self._swap = self._add_button(
-            "Swap Lines",
-            "swap",
-            lambda: context.plugin.actions.swap.execute(context.session, None),
+        self._magnitude = QtWidgets.QCheckBox("Magnitude only")
+        self._magnitude.setObjectName(picker_object_name("magnitude_only"))
+        self._scope.connect(
+            self._magnitude.toggled,
+            lambda enabled: self._set_magnitude(enabled=enabled),
         )
+        self.controls_layout.addWidget(self._magnitude)
+        self._magnitude.setVisible(not onetone)
+        self._swap = self._add_button("Swap Lines", "swap", self._swap_lines)
         self._align = self._add_button(
             "Auto Align",
             "auto_align",
             lambda: context.plugin.start_alignment(context.session),
         )
-        self._undo = self._add_button("Undo", "undo", context.session.undo)
+        self._undo = self._add_button("Undo", "undo", self._undo_lines)
         self._info = QtWidgets.QLabel()
         make_label_selectable(self._info)
         self._info.setObjectName(picker_object_name("status"))
         self._info.setWordWrap(True)
         self.controls_layout.addWidget(self._info)
-        self._finish = self.add_finish_button()
-        # Replace the base's unguarded signal forwarding with an input-gated request.
-        self._finish.clicked.disconnect()
-        self._finish.clicked.connect(self._request_finish)
-        self._unsubscribe = context.session.subscribe(self._show_committed)
-        self._unsubscribe_alignment = context.plugin.subscribe_alignment(
-            lambda _busy, _error: self._refresh_controls()
+        self._scope.add_cleanup(
+            context.session.subscribe(self._scope.callback(self._show_committed))
+        )
+        self._scope.add_cleanup(
+            context.plugin.subscribe_alignment(
+                self._scope.callback(lambda _busy, _error: self._refresh_controls())
+            )
         )
         self.canvas.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
         self.canvas.installEventFilter(self)
         self.installEventFilter(self)
         self._show_committed()
 
+    def bind_alignment_source(self, select: Callable[[str | None], None]) -> None:
+        """Bind the view once to the owner's source-selection command.
+
+        The command receives the chosen spectrum identity or None. If it fails,
+        the displayed source stays at its published value and status shows why.
+        """
+
+        def choose(index: int) -> None:
+            source = self._sources.itemData(index)
+            self._sources.setCurrentIndex(self._sources.findData(self._selected_source))
+            self._execute(lambda: select(source))
+
+        self._scope.connect(self._sources.activated, choose)
+
+    def show_alignment_sources(
+        self, candidates: Mapping[str, str], selected: str | None
+    ) -> None:
+        """Show eligible names and captions in caller order, plus None.
+
+        selected is the published source, or None for independent alignment.
+        Refreshing the list never dispatches a selection command.
+        """
+        self._selected_source = selected
+        with QtCore.QSignalBlocker(self._sources):
+            self._sources.clear()
+            self._sources.addItem("None", userData=None)
+            for name, caption in candidates.items():
+                self._sources.addItem(caption, userData=name)
+                self._sources.setItemData(
+                    self._sources.count() - 1, name, QtCore.Qt.ItemDataRole.ToolTipRole
+                )
+            self._sources.setCurrentIndex(self._sources.findData(selected))
+
+    def bind_flux_jump(self, change: Callable[[bool], None]) -> None:
+        """Send user clicks to the owner's jump-marker command, outside line Undo."""
+        self._scope.connect(self._flux_jump.clicked, change)
+
+    def show_flux_jump(self, *, checked: bool, has_predecessor: bool) -> None:
+        """Show the saved marker without sending a command.
+
+        If there is no predecessor in load order, show the value but disable editing.
+        """
+        self._flux_jump.setChecked(checked)
+        self._flux_jump.setEnabled(has_predecessor)
+        self._flux_jump.setToolTip(
+            "" if has_predecessor else "The first spectrum has no preceding spectrum."
+        )
+
     def _add_button(
         self, label: str, action: str, operation: Callable[[], object]
     ) -> QtWidgets.QPushButton:
         button = QtWidgets.QPushButton(label)
         button.setObjectName(picker_object_name(action))
-        button.clicked.connect(lambda: self._execute(operation))
+        self._scope.connect(button.clicked, lambda: self._execute(operation))
         self.controls_layout.addWidget(button)
         return button
 
@@ -122,11 +186,13 @@ class LinePickerWidget(InteractiveMplWidget):
             self._context.session.ensure_input_open()
         except FailedPreconditionError:
             for control in (
+                self._sources,
+                self._line_values,
                 self._conjugate,
                 self._swap,
                 self._align,
                 self._undo,
-                self._finish,
+                self._magnitude,
             ):
                 control.setEnabled(False)
             return False
@@ -147,10 +213,19 @@ class LinePickerWidget(InteractiveMplWidget):
             self._show_committed()
             self._info.setText(str(exc))
 
-    def _request_finish(self) -> None:
-        if self._input_open():
-            self.cancel_preview()
-            self.finished.emit()
+    def _set_magnitude(self, *, enabled: bool) -> None:
+        self._execute(
+            lambda: self._context.session.commit(
+                lambda state: replace(state, magnitude_only=enabled), record_undo=False
+            )
+        )
+
+    def _undo_lines(self) -> None:
+        session = self._context.session
+        magnitude = session.snapshot().magnitude_only
+        if session.undo().magnitude_only != magnitude:
+            # Undo edits, not the current display preference.
+            self._set_magnitude(enabled=magnitude)
 
     def _refresh_controls(self) -> None:
         if not self._input_open():
@@ -159,7 +234,14 @@ class LinePickerWidget(InteractiveMplWidget):
         self._align.setEnabled(not self._context.plugin.alignment_busy)
         error = self._context.plugin.info()["alignment_error"]
         self._info.setText(
-            str(error) if error is not None else self._picker.info_text()
+            self._line_values.rejection_message
+            or (error if error is not None else self._picker.info_text())
+        )
+
+    def _move_value(self, role: FluxLineRole, position: float) -> None:
+        context = self._context
+        context.plugin.execute_command(
+            context.session, "move_line", {"role": role, "position": position}
         )
 
     def _show_committed(self) -> None:
@@ -167,9 +249,12 @@ class LinePickerWidget(InteractiveMplWidget):
             return
         state = self._context.session.snapshot()
         self._picker.show_state(state)
+        self._line_values.show_committed(state.flux_half, state.flux_int)
         self._conjugate.blockSignals(True)
         self._conjugate.setChecked(state.conjugate)
         self._conjugate.blockSignals(False)
+        with QtCore.QSignalBlocker(self._magnitude):
+            self._magnitude.setChecked(state.magnitude_only)
         self._refresh_controls()
         self.redraw()
 
@@ -192,11 +277,12 @@ class LinePickerWidget(InteractiveMplWidget):
             self.cancel_preview()
             self._info.setText(str(exc))
         else:
-            self._info.setText(self._picker.info_text())
+            self._line_values.show_preview(*self._picker.positions())
+            self._refresh_controls()
             self.redraw()
 
     def on_release(self, event: MouseEvent) -> None:
-        """Commit a valid selected-line placement through the shared move action."""
+        """Push the released line away from its neighbor and commit the pair."""
         if not self._input_open():
             return
         role = self._picker.selected_role
@@ -210,11 +296,26 @@ class LinePickerWidget(InteractiveMplWidget):
             return
         if role is not None:
             position = float(event.xdata)
-            self._execute(
-                lambda: self._context.plugin.actions.move.execute(
-                    self._context.session, (role, position)
-                )
+            self._execute(lambda: self._place_line(role, position))
+
+    def _place_line(self, role: FluxLineRole, position: float) -> None:
+        context = self._context
+        try:
+            candidate = move_line(
+                context.session.snapshot(),
+                role,
+                position,
+                min_distance=context.plugin.inputs.min_distance,
             )
+        except ValueError as exc:
+            raise InvalidInputError(str(exc)) from exc
+        context.plugin.actions.set_lines.execute(
+            context.session, (candidate.flux_half, candidate.flux_int)
+        )
+
+    def _swap_lines(self) -> None:
+        context = self._context
+        context.plugin.execute_command(context.session, "swap_lines", {})
 
     def get_result(self) -> tuple[float, float]:
         """Read committed half/integer device positions, not pointer preview."""
@@ -230,17 +331,19 @@ class LinePickerWidget(InteractiveMplWidget):
         if self._detached:
             return
         self.cancel_preview()
+        self._scope.close()
         self._detached = True
-        self._unsubscribe()
-        self._unsubscribe_alignment()
         self.canvas.removeEventFilter(self)
         self.removeEventFilter(self)
         for control in (
+            self._sources,
+            self._flux_jump,
+            self._line_values,
             self._conjugate,
             self._swap,
             self._align,
             self._undo,
-            self._finish,
+            self._magnitude,
         ):
             control.setEnabled(False)
 

@@ -18,6 +18,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Ellipse
 from numpy.typing import ArrayLike, NDArray
 
+from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.stroke import BrushMode, BrushPoint
 from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickState,
@@ -233,6 +234,9 @@ class TwoTonePickPlot:
         self._source2 = self._axes.scatter(
             [], [], s=12, color=TWOTONE_SOURCE2_COLOR, label="Source 2", zorder=4
         )
+        self._saved = self._axes.scatter(
+            [], [], s=18, facecolor="white", edgecolor="black", visible=False, zorder=4
+        )
         self._cursor = Ellipse((0, 0), 0, 0, visible=False, zorder=7)
         self._cursor.set_in_layout(False)
         self._axes.add_patch(self._cursor)
@@ -328,6 +332,7 @@ class TwoTonePickPlot:
                 else background_range(background)
             )
         self._show_background(state.mask, display, background, limits)
+        self._saved.set_visible(False)
         point_count = 0
         for artist, source, show in (
             (self._source1, points[0], display.show_source1),
@@ -344,6 +349,25 @@ class TwoTonePickPlot:
             if any(point is not None for point in points)
             else "",
         )
+
+    def show_saved_page(
+        self,
+        state: TwoTonePickState,
+        display: TwoTonePickDisplay,
+        background: NDArray[np.float32] | None,
+        points: NativePoints,
+    ) -> None:
+        """Draw v3's published native coordinates without inferring point sources.
+
+        The points have already been picked, so the grid mask affects the
+        background but is not used to re-filter these points.
+        """
+        self.show_page(state, display, background)
+        self._saved.set_offsets(
+            np.column_stack((points["dev_values"], points["freqs"]))
+        )
+        self._saved.set_visible(display.show_points)
+        self._set_title(state, f"Saved points {points['dev_values'].size}")
 
     def _show_background(
         self,

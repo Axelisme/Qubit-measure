@@ -27,26 +27,29 @@ from PyQt6.QtWidgets import (
     QTabWidget,
     QToolBar,
 )
-from zcu_tools.analysis.fluxdep.models import TransitionDict
+from zcu_tools.analysis.fluxdep.models import NativePoints, TransitionDict
 from zcu_tools.analysis.fluxdep.search import ParamBounds
+from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.search import FluxDepSearchRuntime
-from zcu_tools.gui.app.fluxdep.state import FitState, FluxDepState
+from zcu_tools.gui.app.fluxdep.state import FitState, FluxDepState, SpectrumEntry
 from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
 from zcu_tools.gui.app.fluxdep.ui.transitions_form import TransitionsForm
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
 from zcu_tools.gui.session.adapters.qt_progress_transport import QtProgressTransport
 from zcu_tools.gui.session.services.progress import ProgressService
+from zcu_tools.gui.widgets.spinbox import FiniteFloatSpinBox
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.fluxdep._points import synthetic_pick_state
+from tests.gui.app.fluxdep._regions import full_regions
 from tests.gui.app.fluxdep._search_result import (
     perfect_fit_result,
     synthetic_search_input,
 )
 from tests.gui.app.fluxdep._window import (
-    filter_button,
     fit_stage_button,
     named,
     show_canvas,
@@ -97,7 +100,7 @@ def test_published_fit_inputs_reach_search_and_show(
             transitions = form.get_transitions()
             assert transitions.get("transitions") == [(0, 1)]
             assert not transitions.get("mirror"), (
-                "Search and Show must not retain default mirror transitions"
+                "Search and Show must not add unpublished mirror transitions"
             )
     finally:
         if widget is not None:
@@ -181,7 +184,9 @@ def _search_group(widget: AnalyzePanelWidget) -> QGroupBox:
 
 def _bound_values(widget: AnalyzePanelWidget) -> list[float]:
     """EJ/EC/EL lower and upper bounds as the Search form shows them."""
-    return [box.value() for box in _search_group(widget).findChildren(QDoubleSpinBox)]
+    return [
+        box.value() for box in _search_group(widget).findChildren(FiniteFloatSpinBox)
+    ]
 
 
 def _preset_names(widget: AnalyzePanelWidget) -> list[str]:
@@ -211,7 +216,7 @@ def test_upstream_change_marks_search_and_show_stale_until_a_new_result(
 ):
     ctrl = cross_controller
     # A published Filter unlocks Search, whose form holds Export.
-    ctrl.set_selection(np.ones(4, dtype=np.bool_))
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
     ctrl.set_fit_params(
         search_database_hdf5,
         ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2)),
@@ -232,11 +237,10 @@ def test_upstream_change_marks_search_and_show_stale_until_a_new_result(
         assert "Outdated" not in _show_title(widget)
         assert _export_button(widget).isEnabled()
 
-        ctrl.set_selection(np.array([True, False, True, True]))
+        ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}), 0.0)
         assert ctrl.state.fit_stale_reasons == ["filter changed"]
         assert _freshness(widget).text() == "Outdated: filter changed"
         assert "Outdated: filter changed" in _show_title(widget)
-        assert not _export_button(widget).isEnabled()
         # Show keeps the recorded search cloud, not the newer Filter selection.
         scatter = next(
             artist
@@ -280,9 +284,9 @@ def _set_joint_fit_inputs(ctrl: Controller, search_db: str) -> ParamBounds:
 def _publish_filter(ctrl: Controller) -> None:
     """Publish an all-kept Filter over the cross controller's four points.
 
-    An upstream change drops the masks, which locks Search and Show with it.
+    Search and Show can now use the published regions.
     """
-    ctrl.set_selection(np.ones(4, dtype=np.bool_))
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
 
 
 def _record_perfect_fit(ctrl: Controller, bounds: ParamBounds) -> None:
@@ -547,7 +551,7 @@ def test_bounds_preset_names_the_preset_the_bounds_match(panel, search_database_
 
     _choose_preset(w, "integer")
     assert preset.currentText() == "integer"
-    ej_lo = _search_group(w).findChildren(QDoubleSpinBox)[0]
+    ej_lo = _search_group(w).findChildren(FiniteFloatSpinBox)[0]
     ej_lo.setValue(ej_lo.value() + 0.5)
     assert preset.currentText() == "custom", "an edited bound is no longer the preset"
     ej_lo.setValue(filled["integer"][0])
@@ -556,10 +560,6 @@ def test_bounds_preset_names_the_preset_the_bounds_match(panel, search_database_
 
 def _unlock_search(ctrl: Controller) -> None:
     """Add one sampled spectrum and publish its Filter, which unlocks Search."""
-    from zcu_tools.analysis.fluxdep.models import PointsData
-    from zcu_tools.analysis.spectrum import SpectrumData
-    from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
-
     fx = np.linspace(0.0, 0.5, 6)
     raw = SpectrumData(
         dev_values=fx,
@@ -567,18 +567,20 @@ def _unlock_search(ctrl: Controller) -> None:
         freqs=np.linspace(4.0, 6.0, 5),
         signals=np.ones((6, 5), complex),
     )
-    pts = PointsData(dev_values=fx, fluxs=fx, freqs=np.full(6, 5.0))
+    pts = NativePoints(dev_values=fx, freqs=np.full(6, 5.0))
     ctrl.state.put_spectrum(
         SpectrumEntry(
             name="sampled",
             spec_type="TwoTone",
             raw=raw,
             points=pts,
+            flux_half=0.5,
+            flux_int=1.0,
             aligned=True,
             points_completed=True,
         )
     )
-    ctrl.set_selection(np.ones(6, dtype=np.bool_))
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
 
 
 def test_search_blocked_on_empty_database_path(panel):
@@ -619,22 +621,9 @@ def test_show_tab_has_display_tools(panel):
     assert len(display.findChildren(TransitionsForm)) == 1
 
 
-def test_auto_limits_match_visualizer(panel, qapp):
-    import numpy as np
-    from zcu_tools.analysis.fluxdep.models import PointsData
-    from zcu_tools.analysis.spectrum import SpectrumData
-    from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
-
+def test_auto_limits_match_visualizer(panel):
     w, ctrl = panel
-    fx = np.linspace(0.0, 0.5, 6)
-    fr = np.linspace(4.0, 6.0, 5)
-    raw = SpectrumData(
-        dev_values=fx, fluxs=fx, freqs=fr, signals=np.ones((6, 5), complex)
-    )
-    pts = PointsData(dev_values=fx, fluxs=fx, freqs=np.full(6, 5.0))
-    ctrl.state.put_spectrum(
-        SpectrumEntry(name="a", spec_type="TwoTone", raw=raw, points=pts, aligned=True)
-    )
+    _unlock_search(ctrl)
     # Show is locked before a search result; its Auto limits come from the
     # Controller query, which spans the spectrum's freq range [4, 6].
     assert not named(w, QPushButton, "fluxdep.show.auto_limits").isEnabled()
@@ -682,7 +671,9 @@ def test_search_waits_for_a_needed_frequency_and_keeps_the_result(
     qapp, cross_controller, search_database_hdf5, needing, field
 ):
     ctrl = cross_controller
-    ctrl.set_selection(np.ones(4, dtype=np.bool_))  # a published Filter unlocks Search
+    ctrl.set_selection(
+        full_regions(ctrl.state), 0.0
+    )  # a published Filter unlocks Search
     _record_perfect_fit(ctrl, _set_joint_fit_inputs(ctrl, search_database_hdf5))
     recorded = ctrl.state.fit.params
     widget = AnalyzePanelWidget(ctrl)
@@ -711,10 +702,24 @@ def test_search_waits_for_a_needed_frequency_and_keeps_the_result(
         widget.deleteLater()
 
 
-def test_freq_fields_are_blank_by_default(panel):
-    w, _ = panel
+def test_search_is_enabled_with_default_transitions_and_blank_frequencies(
+    panel, tmp_path
+):
+    widget, ctrl = panel
+    _unlock_search(ctrl)
+    database = _ranked_database(tmp_path)
+    widget.resize(1200, 800)
+    widget.show()
+    driver = ComponentDriver(widget)
+    driver.click(object_name="fluxdep.fit.stage.search")
+    driver.screenshot(tmp_path / "search-defaults.png")
+
+    driver.enter_text(object_name="fluxdep.fit.search_db", value=database, commit=False)
+    driver.screenshot(tmp_path / "search-defaults-with-database.png")
+    assert driver.observe(object_name="fluxdep.fit.search_db").text == database
     for field in ("r_f", "sample_f"):
-        assert named(w, QLineEdit, f"fluxdep.fit.{field}").text() == ""
+        assert driver.observe(object_name=f"fluxdep.fit.{field}").text == ""
+    assert driver.observe(object_name="fluxdep.fit.search").enabled
 
 
 @pytest.mark.parametrize("usable", [False, True])
@@ -724,28 +729,32 @@ def test_filter_skips_completed_empty_spectra(qapp, spectrum_hdf5, usable):
 
     filepath, *_ = spectrum_hdf5
     ctrl = Controller(FluxDepState())
-    name = ctrl.load_spectrum(filepath, "OneTone")
+    name = ctrl.load_spectrum(filepath, "OneTone", "bias")
     ctrl.set_alignment(name, 0.0, 1.0)
-    ctrl.set_points(name, np.empty(0), np.empty(0))
+    ctrl.set_points(
+        name, np.empty(0), np.empty(0), synthetic_pick_state(ctrl.state, name)
+    )
     if usable:
         from dataclasses import replace
 
         ctrl.state.put_spectrum(replace(ctrl.state.spectrums[name], name="signal"))
         other = "signal"
         ctrl.set_alignment(other, 0.0, 1.0)
-        ctrl.set_points(other, np.array([0.0, 1.0]), np.array([5.0, 5.1]))
+        ctrl.set_points(
+            other,
+            np.array([0.0, 1.0]),
+            np.array([5.0, 5.1]),
+            synthetic_pick_state(ctrl.state, other),
+        )
     w = AnalyzePanelWidget(ctrl)
     try:
         w.activate()
-        edit = filter_button(w, "edit")
-        assert edit.isEnabled() == usable
-        edit.click()
         selectors = w.findChildren(SelectorWidget)
         assert len(selectors) == (1 if usable else 0)
         if usable:
             result = selectors[0].get_result()
             np.testing.assert_array_equal(result.freqs, [5.0, 5.1])
-            assert result.selected.all() and result.selected.size == 2
+            assert result.point_mask.all() and result.point_mask.size == 2
     finally:
         w.quiesce()
         w.dispose()
@@ -753,11 +762,7 @@ def test_filter_skips_completed_empty_spectra(qapp, spectrum_hdf5, usable):
         qapp.processEvents()
 
 
-def test_edit_attaches_selector_when_points_exist(qapp):
-    import numpy as np
-    from zcu_tools.analysis.fluxdep.models import PointsData
-    from zcu_tools.analysis.spectrum import SpectrumData
-    from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
+def test_opening_filter_attaches_selector_when_points_exist(qapp):
     from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 
     st = FluxDepState()
@@ -768,13 +773,15 @@ def test_edit_attaches_selector_when_points_exist(qapp):
         freqs=np.linspace(4, 6, 5),
         signals=np.ones((4, 5), complex),
     )
-    pts = PointsData(dev_values=fx, fluxs=fx, freqs=np.full(4, 5.0))
+    pts = NativePoints(dev_values=fx, freqs=np.full(4, 5.0))
     st.put_spectrum(
         SpectrumEntry(
             name="s1",
             spec_type="TwoTone",
             raw=raw,
             points=pts,
+            flux_half=0.5,
+            flux_int=1.0,
             aligned=True,
             points_completed=True,
         )
@@ -783,12 +790,9 @@ def test_edit_attaches_selector_when_points_exist(qapp):
     w = AnalyzePanelWidget(ctrl)
     try:
         w.activate()
-        assert w.findChild(SelectorWidget) is None
-        assert ctrl.interactive.current_cross_selection() is None
-        filter_button(w, "edit").click()
         selector = w.findChild(SelectorWidget)
         assert selector is not None
-        assert selector.get_result().selected.all()
+        assert selector.get_result().point_mask.all()
     finally:
         w.quiesce()
         w.dispose()
@@ -803,10 +807,11 @@ def _ranked_database(tmp_path) -> str:
 
     path = tmp_path / "ranked.h5"
     grid = np.linspace(0.0, 0.5, 9)
-    energies = np.zeros((2, 9, 3))
+    energies = np.zeros((2, 9, 4))
     for i in range(2):
         energies[i, :, 1] = (i + 1) * (1 + grid)
         energies[i, :, 2] = (i + 1) * (2 + grid)
+        energies[i, :, 3] = (i + 1) * (3 + grid)
     with h5py.File(path, "w") as database:
         database.create_dataset("fluxs", data=grid)
         database.create_dataset("params", data=[[3.0, 0.8, 0.5], [4.0, 1.1, 0.6]])
@@ -817,8 +822,6 @@ def _ranked_database(tmp_path) -> str:
 def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
     qapp, tmp_path
 ):
-    from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
-
     runner = BackgroundRunner()
     ctrl = Controller(
         FluxDepState(),
@@ -841,7 +844,6 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
             },
             points={
                 "dev_values": points.copy(),
-                "fluxs": points,
                 "freqs": np.array([1.0, 1.2, 1.4]),
             },
             flux_half=0.5,
@@ -851,7 +853,9 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
             points_completed=True,
         )
     )
-    ctrl.set_selection(np.ones(3, dtype=np.bool_))  # a published Filter unlocks Search
+    ctrl.set_selection(
+        full_regions(ctrl.state), 0.0
+    )  # a published Filter unlocks Search
     ctrl.set_fit_params(
         _ranked_database(tmp_path),
         ParamBounds(EJ=(0.1, 10.0), EC=(0.1, 10.0), EL=(0.1, 10.0)),

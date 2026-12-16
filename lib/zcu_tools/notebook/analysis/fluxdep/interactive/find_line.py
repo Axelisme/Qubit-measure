@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import ipywidgets as widgets
 import matplotlib.pyplot as plt
 import numpy as np
@@ -7,6 +9,7 @@ from IPython.display import clear_output, display
 from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep import TwoLinePicker
+from zcu_tools.analysis.fluxdep.line_state import require_distinct_lines
 
 
 def _canvas_widget(canvas) -> widgets.Widget:
@@ -187,18 +190,21 @@ class InteractiveLines:
         self._refresh_status()
 
     def swap_lines(self, _) -> None:
-        if self.is_finished:
-            return
-        self.picker.swap()
-        self._refresh_status()
-        self._refresh_position()
+        self._change_lines(self.picker.swap)
 
     def auto_align_lines(self, _) -> None:
+        self._change_lines(self.picker.auto_align)
+
+    def _change_lines(self, action: Callable[[], None]) -> None:
         if self.is_finished:
             return
-        self.picker.auto_align()
-        self._refresh_status()
-        self._refresh_position()
+        try:
+            action()
+        except ValueError as exc:
+            self.status_text.value = str(exc)
+        else:
+            self._refresh_status()
+            self._refresh_position()
 
     def onclick(self, event) -> None:
         if self.is_finished or not self.picker.is_main_axes(event.inaxes):
@@ -218,16 +224,26 @@ class InteractiveLines:
         self.picker.on_release(event.xdata, event.ydata)
 
     def on_finish(self, _) -> None:
-        self.finish_interactive()
-        clear_output(wait=False)
+        try:
+            self.finish_interactive()
+        except ValueError as exc:
+            self.status_text.value = str(exc)
+        else:
+            clear_output(wait=False)
 
     def finish_interactive(self) -> None:
+        """Close the picker after validation; invalid lines raise and leave it open."""
+        require_distinct_lines(*self.picker.positions())
         self.is_finished = True
         self.picker.clear_selection()
         self._refresh_status()
         plt.close(self.fig)
 
     def get_positions(self, *, finish: bool = True) -> tuple[float, float]:
+        """Return (half, integer) in device units; finish validates before closing.
+
+        Use finish=False to read the editable preview, including coincident lines.
+        """
         if not self.is_finished and finish:
             self.finish_interactive()
         return self.picker.positions()

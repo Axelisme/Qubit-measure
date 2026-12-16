@@ -4,14 +4,23 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
 from ..secular import SecularModel
 from ._dop853 import DP54_MIN_BUDGET, tolerances
+from ._dop853 import TOLERANCES_TYPE as TOLERANCES_TYPE
+from ._dop853_chain import CHAIN_ROWS_TYPE as CHAIN_ROWS_TYPE
+from ._dop853_chain import LOCAL_CHAIN_ROWS_TYPE as LOCAL_CHAIN_ROWS_TYPE
 from ._dop853_chain import ChainRows, run_chain
 from ._dop853_data import (
+    DRIVE_CONTEXT_TYPE,
+    MODELS_TYPE,
+    SEGMENTS_TYPE,
+    TAIL_DRIVE_CONTEXT_TYPE,
+    TAIL_SEGMENTS_TYPE,
     Context,
     Models,
     Segments,
@@ -19,6 +28,7 @@ from ._dop853_data import (
     fill_hamiltonian,
     pack_models,
 )
+from ._dop853_intervals import INTERVAL_TYPE as INTERVAL_TYPE
 from ._dop853_intervals import playback_time
 from ._workload_facts import packed_segments
 
@@ -94,6 +104,37 @@ class _InteractionContext(NamedTuple):
     derivative: NDArray[np.complex128]
 
 
+_COMPLEX_MATRIX = types.complex128[:, ::1]
+_ENDPOINT_DATA_TYPE = types.NamedTuple((MODELS_TYPE, SEGMENTS_TYPE), EndpointData)
+_TAIL_DATA_TYPE = types.NamedTuple((MODELS_TYPE, TAIL_SEGMENTS_TYPE), EndpointData)
+_LAB_CONTEXT_TYPE = types.NamedTuple(
+    (DRIVE_CONTEXT_TYPE,) + (_COMPLEX_MATRIX,) * 3, _LabContext
+)
+_TAIL_LAB_CONTEXT_TYPE = types.NamedTuple(
+    (TAIL_DRIVE_CONTEXT_TYPE,) + (_COMPLEX_MATRIX,) * 3, _LabContext
+)
+_INTERACTION_CONTEXT_TYPE = types.NamedTuple(
+    (
+        DRIVE_CONTEXT_TYPE,
+        _COMPLEX_MATRIX,
+        types.complex128[::1],
+        _COMPLEX_MATRIX,
+        _COMPLEX_MATRIX,
+    ),
+    _InteractionContext,
+)
+_TAIL_INTERACTION_CONTEXT_TYPE = types.NamedTuple(
+    (
+        TAIL_DRIVE_CONTEXT_TYPE,
+        _COMPLEX_MATRIX,
+        types.complex128[::1],
+        _COMPLEX_MATRIX,
+        _COMPLEX_MATRIX,
+    ),
+    _InteractionContext,
+)
+
+
 @dataclass(frozen=True)
 class DOP853Prepared:
     models: Models
@@ -103,7 +144,7 @@ class DOP853Prepared:
         return sum(array.nbytes for array in self.models)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(complex128[:, ::1], MODELS_TYPE, int64)", nogil=True)
 def _full_dissipator(rho, models, model):
     loss = models.loss[model] @ rho
     result = -0.5 * (loss + loss.conj().T)
@@ -112,7 +153,11 @@ def _full_dissipator(rho, models, model):
     return result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(float64, complex128[::1], _LAB_CONTEXT_TYPE)",
+    "(float64, complex128[::1], _TAIL_LAB_CONTEXT_TYPE)",
+    nogil=True,
+)
 def _rhs(time, state, context):
     drive, h, product, derivative = context
     models, model = drive.models, drive.model
@@ -146,13 +191,23 @@ def _rhs(time, state, context):
     return flat
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_ENDPOINT_DATA_TYPE, int64, int64, INTERVAL_TYPE)",
+    "(_TAIL_DATA_TYPE, int64, int64, INTERVAL_TYPE)",
+    nogil=True,
+)
 def _context(data, row, model, interval):
     models, segments = data
     return Context(models, segments, row, model, interval)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_ENDPOINT_DATA_TYPE, int64, int64, INTERVAL_TYPE, none)",
+    "(_ENDPOINT_DATA_TYPE, int64, int64, INTERVAL_TYPE, _LAB_CONTEXT_TYPE)",
+    "(_TAIL_DATA_TYPE, int64, int64, INTERVAL_TYPE, none)",
+    "(_TAIL_DATA_TYPE, int64, int64, INTERVAL_TYPE, _TAIL_LAB_CONTEXT_TYPE)",
+    nogil=True,
+)
 def _lab_context(data, row, model, interval, previous):
     if previous is not None:
         return _LabContext(
@@ -168,14 +223,22 @@ def _lab_context(data, row, model, interval, previous):
     )
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_ENDPOINT_DATA_TYPE, CHAIN_ROWS_TYPE, complex128[:, :, ::1], TOLERANCES_TYPE)",
+    "(_TAIL_DATA_TYPE, LOCAL_CHAIN_ROWS_TYPE, complex128[:, :, ::1], TOLERANCES_TYPE)",
+    nogil=True,
+)
 def _run(data, chain_rows, states, controls):
     # Cache the linked solver behind a callback-free signature. Passing compiled
     # callables from Python gives Numba process-specific specialization keys.
     run_chain(_rhs, _lab_context, data, chain_rows, states, controls)
 
 
-@njit(nogil=True, cache=True, inline="always")
+@warmup_njit(
+    "(complex128[::1], complex128[::1], complex128[::1], MODELS_TYPE, int64)",
+    nogil=True,
+    inline="always",
+)
 def _add_interaction_transfer(derivative, state, phases, models, model):
     size = len(phases)
     for term in range(
@@ -195,7 +258,11 @@ def _add_interaction_transfer(derivative, state, phases, models, model):
         )
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(float64, complex128[::1], _INTERACTION_CONTEXT_TYPE)",
+    "(float64, complex128[::1], _TAIL_INTERACTION_CONTEXT_TYPE)",
+    nogil=True,
+)
 def _interaction_rhs(time, state, context):
     drive, h, phases, product, derivative = context
     models, segments, row, model, interval = drive
@@ -249,7 +316,13 @@ def _interaction_rhs(time, state, context):
     return flat
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_ENDPOINT_DATA_TYPE, int64, int64, INTERVAL_TYPE, none)",
+    "(_ENDPOINT_DATA_TYPE, int64, int64, INTERVAL_TYPE, _INTERACTION_CONTEXT_TYPE)",
+    "(_TAIL_DATA_TYPE, int64, int64, INTERVAL_TYPE, none)",
+    "(_TAIL_DATA_TYPE, int64, int64, INTERVAL_TYPE, _TAIL_INTERACTION_CONTEXT_TYPE)",
+    nogil=True,
+)
 def _interaction_context(data, row, model, interval, previous):
     if previous is not None:
         return _InteractionContext(
@@ -270,7 +343,12 @@ def _interaction_context(data, row, model, interval, previous):
     )
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_ENDPOINT_DATA_TYPE, CHAIN_ROWS_TYPE, complex128[:, :, ::1], TOLERANCES_TYPE)",
+    "(_ENDPOINT_DATA_TYPE, LOCAL_CHAIN_ROWS_TYPE, complex128[:, :, ::1], TOLERANCES_TYPE)",
+    "(_TAIL_DATA_TYPE, LOCAL_CHAIN_ROWS_TYPE, complex128[:, :, ::1], TOLERANCES_TYPE)",
+    nogil=True,
+)
 def _run_interaction(data, chain_rows, states, controls):
     # Only independent rows enter: each starts at sigma(0)=rho(0), with its own
     # controller and seed. The callback-free entry point has a stable disk key.
