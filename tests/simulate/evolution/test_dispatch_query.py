@@ -166,6 +166,49 @@ def test_plateau_order_accounts_for_period_key_reuse(frequencies, winner):
     assert {row.family for row in query.rows} == {winner}
 
 
+@pytest.mark.parametrize(
+    "suffix_shares_prefix_key", [False, True], ids=["sparse", "shared"]
+)
+def test_plateau_quote_counts_executions_within_each_prefix_and_suffix_schedule(
+    suffix_shares_prefix_key: bool,
+):
+    count, duration = 40, 20.0
+    frequencies = np.full(count, 0.6)
+    if not suffix_shares_prefix_key:
+        frequencies[1:] = np.linspace(0.61, 0.71, count - 1)
+    src, suffix = _priced_plateaus(frequencies, duration=duration)
+    (pulse,) = suffix.tracks
+    prefix = replace(
+        pulse, frequency_ghz=np.full(count, 0.6), phase_rad=np.zeros(count)
+    )
+    suffix = replace(
+        suffix,
+        tracks=(prefix, replace(pulse, start_ns=np.full(count, duration))),
+        end_ns=np.full(count, 2 * duration),
+    )
+    kernels = {name: RecordingKernel(name) for name in _PLATEAU_FAMILIES}
+    with (
+        closing(src),
+        closing(Engine(1, backend="cpu", kernels=tuple(kernels.values()))) as engine,
+    ):
+        routing.evolve(engine, src, (suffix,))
+
+    played = {
+        name: [
+            float(start)
+            for table, rows, _ in kernel.calls
+            for start in table.start_ns[rows]
+        ]
+        for name, kernel in kernels.items()
+    }
+    assert played["single_tone_rwa"].count(0.0) == 1
+    assert sum(starts.count(0.0) for starts in played.values()) == 1
+    assert played["floquet_period"] == (
+        [duration] * count if suffix_shares_prefix_key else []
+    )
+    assert sum(starts.count(duration) for starts in played.values()) == count
+
+
 def test_weak_long_plateaus_retain_dyson_when_period_keys_are_distinct():
     src, timeline = _priced_plateaus(
         np.linspace(0.59, 0.61, 200), size=32, duration=950.0, gain=1e-6
@@ -174,6 +217,29 @@ def test_weak_long_plateaus_retain_dyson_when_period_keys_are_distinct():
     with closing(src), closing(Engine(1, backend="cpu", kernels=kernels)) as engine:
         query = routing.inspect_dispatch(engine, src, (timeline,))
     assert {row.family for row in query.rows} == {"dyson"}
+
+
+def test_dyson_quote_does_not_share_uncertified_inputs_after_different_waits():
+    count, duration = 200, 950.0
+    src, start_zero = _priced_plateaus(
+        np.linspace(0.59, 0.61, count), size=32, duration=duration, gain=1e-6
+    )
+    (pulse,) = start_zero.tracks
+    waits = np.arange(1.0, count + 1)
+    delayed = replace(
+        start_zero,
+        tracks=(replace(pulse, start_ns=waits),),
+        end_ns=waits + duration,
+    )
+    kernels = tuple(RecordingKernel(name) for name in (*_PLATEAU_FAMILIES, "t4"))
+    with closing(src), closing(Engine(1, backend="cpu", kernels=kernels)) as engine:
+        common = routing.inspect_dispatch(engine, src, (start_zero,))
+        unshared = routing.inspect_dispatch(engine, src, (delayed,))
+    assert {row.family for row in common.rows} == {"dyson"}
+    driven = [row for row in unshared.rows if row.start_ns > 0]
+    assert len(driven) == count
+    assert {row.status for row in driven} == {"selected"}
+    assert "dyson" not in {row.family for row in driven}
 
 
 def test_priced_plateaus_check_guards_before_using_terminal_t6():
@@ -199,10 +265,19 @@ def test_plateau_pricing_preserves_family_and_segment_pins():
     kernels = tuple(RecordingKernel(name) for name in _PLATEAU_FAMILIES)
     with closing(src), closing(Engine(1, backend="cpu", kernels=kernels)) as engine:
         fixed = routing.inspect_dispatch(engine, src, (timeline,), families=("dyson",))
+        whitelisted = routing.inspect_dispatch(
+            engine, src, (timeline,), families=("floquet_period", "dyson")
+        )
         pinned = routing.evolve(
             engine, src, (timeline,), routes={RowKey(0, 0, 0): Use("dyson")}
         )
     assert {row.family for row in fixed.rows} == {"dyson"}
+    assert {row.family for row in whitelisted.rows} == {"dyson"}
+    assert all(
+        [(c.family, c.guard) for c in row.candidates]
+        == [("dyson", "accepted"), ("floquet_period", "untested_after_short_circuit")]
+        for row in whitelisted.rows
+    )
     assert pinned.paths.segments_by_kernel == {"dyson": 1, "floquet_period": count - 1}
 
 
@@ -230,12 +305,31 @@ class _PeriodTableOffer(RecordingKernel):
         return PeriodTableKernel().prepare_keys(table, rows, context)
 
 
+def _priced_shaped(frequencies, gains):
+    count, duration = len(gains), 16.0
+    times = np.linspace(0, duration, 33)
+    envelope = EnvelopeSpec(
+        "sampled", np.exp(-0.5 * ((times - 8) / 3.5) ** 2).astype(complex), times
+    )
+    pulse = replace(
+        track(count, envelope, duration=duration),
+        frequency_ghz=frequencies,
+        amplitude=gains,
+        phase_rad=np.linspace(0, 2 * np.pi, count, endpoint=False),
+    )
+    model = replace(synthetic_model(20), energies_ghz=np.linspace(0, 32, 20))
+    initial = (np.eye(20) / 20).astype(np.complex128)
+    timeline = replace(batch(count, duration=duration), tracks=(pulse,))
+    return ModelSource(initial, lambda _: model), timeline
+
+
 @pytest.mark.parametrize(
     ("sweep", "admit_period", "families", "expected"),
     [
         pytest.param("gain", True, None, ("period_table",), id="shared-band"),
         pytest.param("carrier", True, None, ("shaped_sambe",), id="separate-bands"),
         pytest.param("phase", True, None, ("shaped_sambe",), id="shared-sambe"),
+        pytest.param("sparse", True, None, ("shaped_sambe",), id="one-distinct-key"),
         pytest.param(
             "gain", False, None, ("period_table", "shaped_sambe"), id="period-refusal"
         ),
@@ -250,35 +344,25 @@ def test_gaussian_cost_order_uses_physical_preparation_reuse(
     families: tuple[str, ...] | None,
     expected: tuple[str, ...],
 ) -> None:
-    count, duration = 96, 16.0
-    times = np.linspace(0, duration, 33)
-    gaussian = EnvelopeSpec(
-        "sampled", np.exp(-0.5 * ((times - 8) / 3.5) ** 2).astype(complex), times
+    count = 96
+    gains = (
+        np.full(count, 0.00046)
+        if sweep in ("phase", "sparse")
+        else np.linspace(0.00041, 0.00048, count)
     )
-    pulse = replace(
-        track(count, gaussian, duration=duration),
-        frequency_ghz=(
-            np.linspace(7.15, 7.25, count)
-            if sweep == "carrier"
-            else np.full(count, 7.2)
-        ),
-        amplitude=(
-            np.full(count, 0.00046)
-            if sweep == "phase"
-            else np.linspace(0.00041, 0.00048, count)
-        ),
-        phase_rad=np.linspace(0, 2 * np.pi, count, endpoint=False),
+    if sweep == "sparse":
+        gains[-1] = 0.00048
+    frequencies = (
+        np.linspace(7.15, 7.25, count) if sweep == "carrier" else np.full(count, 7.2)
     )
-    timeline = replace(batch(count, duration=duration), tracks=(pulse,))
-    model = replace(synthetic_model(20), energies_ghz=np.linspace(0, 32, 20))
+    src, timeline = _priced_shaped(frequencies, gains)
     kernels = (
         _PeriodTableOffer("period_table", accepts=admit_period),
         RecordingKernel("shaped_sambe"),
         RecordingKernel("dop853"),
     )
-    initial = (np.eye(20) / 20).astype(np.complex128)
     with (
-        closing(ModelSource(initial, lambda _: model)) as src,
+        closing(src),
         closing(Engine(1, kernels=kernels, backend="cpu")) as engine,
     ):
         inspection = routing.inspect_dispatch(
@@ -297,3 +381,24 @@ def test_gaussian_cost_order_uses_physical_preparation_reuse(
             == expected
         )
         assert {c.family: c.guard for c in row.candidates}[expected[-1]] == "accepted"
+
+
+def test_shaped_spectral_quote_excludes_explicit_non_sambe_users():
+    count = 96
+    gains = np.tile(np.linspace(0.00041, 0.00048, count), 2)
+    src, timeline = _priced_shaped(np.full(len(gains), 7.2), gains)
+    kernels = (
+        _PeriodTableOffer("period_table"),
+        RecordingKernel("shaped_sambe"),
+        RecordingKernel("dop853"),
+    )
+    with closing(src), closing(Engine(1, kernels=kernels, backend="cpu")) as engine:
+        result = routing.evolve(
+            engine,
+            src,
+            (timeline,),
+            routes={
+                RowKey(0, point, 0): Use("dop853") for point in range(count, 2 * count)
+            },
+        )
+    assert result.paths.segments_by_kernel == {"period_table": count, "dop853": count}

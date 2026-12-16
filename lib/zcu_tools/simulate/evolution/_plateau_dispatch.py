@@ -6,11 +6,15 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._dispatch_guard import unshared_driven_input
-from ._gain_plan import build_plan, period_builder
-from ._prepare_keys import group_keys
+from ._gain_plan import SAMBE_BUILD_WORK, build_plan, period_builder
+from ._prepare_keys import bindable_input, group_keys
+from ._quote_scope import quote_rows
 from .kernel import KernelContext, SegmentTable
 from .kernels.dyson import DysonKernel
 from .kernels.floquet_period import FloquetPeriodKernel
+from .workplan import FactKey
+
+type _Order = tuple[NDArray[np.int64], NDArray[np.str_]]
 
 if TYPE_CHECKING:
     from ._dispatch import Classifier
@@ -20,18 +24,15 @@ def classify_plateaus(router: "Classifier", rows: NDArray[np.int64]) -> None:
     """Try the estimated order for calibrated rows and legacy order elsewhere.
 
     rows are in-scope plateau rows after explicit segment instructions. The
-    price uses the full default plateau inventory rather than a worker subset.
+    price uses the Schedule's independent executions, not a worker subset.
     """
     if not len(rows):
         return
     table = router.table
     rwa = ("single_tone_rwa",) if "single_tone_rwa" in router.kernels else ()
     optimized = ("dyson", *rwa, "floquet_period")
-    if len(router.candidate_order(optimized, ())) > 1:
-        inventory = np.flatnonzero(router.domains["plateau"])
-        if router.geometry.routes:
-            inventory = inventory[~np.isin(inventory, tuple(router.geometry.routes))]
-        priced, order = _preference(table, inventory, router.context)
+    if router.context.families is None:
+        priced, order = _quoted_order(router)
         in_scope = router.scope[priced]
         priced, order = priced[in_scope], order[in_scope]
         for candidates in np.unique(order, axis=0):
@@ -46,6 +47,27 @@ def classify_plateaus(router: "Classifier", rows: NDArray[np.int64]) -> None:
     router.accept("plateau", rows[~distinct], ("dyson", *rwa, "floquet_period", "t6"))
 
 
+def _quoted_order(router: "Classifier") -> _Order:
+    """Keep the caller's calibrated order for deferred guards."""
+    context = router.context
+
+    def build() -> _Order:
+        inventory = np.flatnonzero(
+            router.domains["plateau"] & quote_rows(router.geometry, context)
+        )
+        if router.geometry.routes:
+            inventory = inventory[~np.isin(inventory, tuple(router.geometry.routes))]
+        return _preference(router.table, inventory, context)
+
+    return context.work_plan.fact(
+        FactKey(
+            ("plateau-order", context.complete_row_offset, len(router.table.timeline)),
+            tuple,
+        ),
+        build,
+    )
+
+
 def _period_build_work(table: SegmentTable, row: int, context: KernelContext) -> float:
     model = table.model(context.source, row)
     port = int(table.tone_port[row, 0])
@@ -57,7 +79,7 @@ def _period_build_work(table: SegmentTable, row: int, context: KernelContext) ->
     )
     # Charge the selected builder, not a pilot. Continuations still have to
     # build and certify their own grid, so quote the independent work ceiling.
-    return 0.3 * 234 if builder.kind == "sambe" else builder.work_limit
+    return 0.3 * SAMBE_BUILD_WORK if builder.kind == "sambe" else builder.work_limit
 
 
 def _preference(
@@ -129,27 +151,18 @@ def _preference(
     rwa = 0.00085 * relative_size**6 / counts[inverse]
     rwa += (0.00065 + 0.00018 * np.minimum(5, action / 0.1)) * relative_size**3
 
-    # Count common-input contractions by model and port. A row after a drive
-    # without a prefix certificate must also pay to contract its own paths.
-    unshared = unshared_driven_input(table)[rows]
-    input_groups = np.zeros(len(rows), dtype=np.int64)
-    if table.prefix_group is not None:
-        input_groups = np.array(
-            [
-                0 if (group := table.prefix_group[row]) is None else group + 1
-                for row in rows
-            ]
-        )
-    input_groups[unshared] = -1 - rows[unshared]
-    if context.initial_densities is not None:
-        input_groups = -1 - rows
-    _, inverse, counts = np.unique(
-        np.rec.fromarrays([models.inverse, table.tone_port[rows, 0], input_groups]),
-        return_inverse=True,
-        return_counts=True,
-    )
+    # Match Schedule's model/port/input grouping without computing any state.
+    contractions = np.ones(len(rows), dtype=np.int64)
+    if context.initial_densities is None:
+        grouped: dict[tuple[int, int, int | None], list[int]] = {}
+        for index, (row, model) in enumerate(zip(rows, models.inverse, strict=True)):
+            shared = bindable_input(table, int(row), table.prefix_inputs)
+            if shared is not None:
+                grouped.setdefault((int(model), *shared), []).append(index)
+        for members in grouped.values():
+            contractions[members] = len(members)
     dyson = 0.1 * relative_size**4 / models.counts[models.inverse]
-    dyson += 0.3 * relative_size**4 / counts[inverse] + 0.0005 * relative_size**2
+    dyson += 0.3 * relative_size**4 / contractions + 0.0005 * relative_size**2
     estimates = np.column_stack((dyson, rwa, period))
     return rows, np.array(("dyson", "single_tone_rwa", "floquet_period"))[
         np.argsort(estimates, axis=1, stable=True)

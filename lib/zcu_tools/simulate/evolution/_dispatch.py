@@ -49,6 +49,7 @@ from ._parallel import Executor
 from ._planning import Geometry
 from ._plateau_dispatch import classify_plateaus
 from ._prepare_keys import group_keys
+from ._quote_scope import quote_rows
 from ._routing_policy import Use
 from ._shaped_dispatch import (
     populate_single_gate_plan,
@@ -582,7 +583,7 @@ class Classifier:
         )
 
     def classify_shaped(self, rows: NDArray[np.int64]) -> None:
-        """Share acquire-wide costs with workers, independent of spectral outcomes."""
+        """Offer the gate, then share this Schedule's quote with workers."""
         covariant = self.kernels.get("single_tone_gate")
         if covariant is not None:
             all_rows = rows if self.shaped is None else self.shaped.rows
@@ -591,13 +592,27 @@ class Classifier:
             if np.any(preferred):
                 self.try_kernel(covariant, selected[preferred])
         if self.shaped is None:
-            inventory = np.flatnonzero(
-                self.domains["shaped"] & self.geometry.pending & (self.names == "")
+            sambe_rows = np.flatnonzero(
+                self.domains["shaped"]
+                & quote_rows(self.geometry, self.context)
+                & ((self.names == "") | (self.names == "shaped_sambe"))
             )
-            inventory = inventory[~np.isin(inventory, tuple(self.geometry.routes))]
+            non_sambe_pins = [
+                row
+                for row, use in self.geometry.routes.items()
+                if use.family != "shaped_sambe"
+            ]
+            sambe_rows = sambe_rows[~np.isin(sambe_rows, non_sambe_pins)]
             self.shaped = ShapedPlan(
                 rows,
-                preference(self.table, rows, self.kernels, self.context, inventory),
+                preference(
+                    self.table,
+                    rows,
+                    self.kernels,
+                    self.context,
+                    rows[(self.names[rows] == "") & ~self.deferred[rows]],
+                    sambe_rows,
+                ),
             )
         plan = self.shaped
         pending = (
