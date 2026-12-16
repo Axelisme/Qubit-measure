@@ -2,7 +2,7 @@
 
 # `migrations.storage_migration` 離線遷移
 
-操作前先讀 [Storage migration CLI 指南](../../docs/storage-migration.md)的授權、dry-run 與重跑步驟。本文是對照規格，不是步驟。套件公開 [`migrate_storage`](converter.py)、[`load_run_evidence`](evidence.py) 與[輸入及報告型別](__init__.py)。[CLI 組合根](../migrate_storage.py)提供明示 mapping、entry kind 註冊、分配 Run ID 前的 cfg 驗證及發布後的 Native Load 驗證。套件使用 experiment 的 metadata 型別，但不匯入具體 lab 定義，也不是一般 Load 的 fallback。
+操作前先讀 [Storage migration CLI 指南](../../docs/storage-migration.md)的授權、dry-run 與重跑步驟。本文是對照規格，不是步驟。套件公開 [`migrate_storage`](converter.py)、[`load_run_evidence`](evidence.py) 與[輸入及報告型別](__init__.py)。[CLI 組合根](../migrate_storage.py)提供明示 mapping、entry kind 註冊、分配 Run ID 前的 cfg 驗證及發布後的 Native Load 驗證。套件使用 experiment 的 metadata 型別，但不匯入具體 lab 定義。
 
 - [ADR-0072〈分層〉](../../docs/adr/0072-module-boundaries.md#分層)區分離線工具與 runtime。
 - [ADR-0090〈失敗路徑與遷移邊界〉](../../docs/adr/0090-working-document-validation.md#失敗路徑與遷移邊界)說明整批轉換後才驗現行 schema 的規則。
@@ -31,7 +31,7 @@ Data-only 不建立缺少的 point。附屬檔先列為有來源位置的 pendin
 
 ## Global 與 point mapping
 
-[`MigrationMapping.parameter_transform`](models.py) 接收 seed 或 values 疊成的完整 raw 文件。純轉換先於 `ParameterDocument` 驗證；保留未填和明填 null 的差別。Seed 驗證失敗就停止；一組值失敗則保留該組原文並列 pending，不提交部分欄位。Callback 的 notes 不進 YAML，報告按實際目的位置去重。Shipped mapping 共用 lab 的純轉換，驗證並發布 v3，不發布中間版。`flux_dev` 的明示來源、offset 優先序與 point 覆寫見 [Flux 升級指南〈Storage 匯入的來源與覆寫〉](../../docs/flux-migration.md#storage-匯入的來源與覆寫)。缺裝置名稱的 period 依指南保存在佔位名稱；報告指出改名位置，不因此列 pending。框架只呈現 callback 的診斷，不解讀 lab 欄位。
+建立 seed 時先以 mapping 的 `components` 取代基底文件的元件區。匯入一組值時，基底改用當前 global 或 point 草稿，轉入的值取代同路徑的整個欄位。兩者都先把完整文件交給 [`MigrationMapping.parameter_transform`](models.py) 純轉換，再以 `ParameterDocument` 驗證；保留未填和明填 null 的差別。Seed 驗證失敗就停止；一組值失敗則保留該組原文並列 pending，不提交部分欄位。Callback 的 notes 不進 YAML，報告按實際目的位置去重。Shipped mapping 共用 lab 的純轉換，驗證並發布 v3，不發布中間版。`flux_dev` 的明示來源、offset 優先序與 point 覆寫見 [Flux 升級指南〈Storage 匯入的來源與覆寫〉](../../docs/flux-migration.md#storage-匯入的來源與覆寫)。缺裝置名稱的 period 依指南保存在佔位名稱；報告指出改名位置，不因此列 pending。框架只呈現 callback 的診斷，不解讀 lab 欄位。
 
 ### Meta 欄位對照
 
@@ -52,7 +52,7 @@ Data-only 不建立缺少的 point。附屬檔先列為有來源位置的 pendin
 - 未映射的 key 以原名原值留在該 global／point 的 `general.ext`。`legacy_meta_info`、`legacy_module_cfg` 這兩個保留名稱放進 `general.ext.legacy_meta_info` 的同名 key。撞到成功寫入或由 global 繼承的正式 ext 目的時，不覆寫；不同值移入 `legacy_meta_info`，同值才去重。比的是成功 projection，不是碰巧相等的其他值。
 - 落選的 `qub_ch` 或舊別名同樣要有正式目的且同值才去重。已知別名為 `readout_f` 對 `R1.freq`、`flx_bias` 對 `Q1.ext.flux_bias`。不同值或沒有對應正式目的的舊 key 留原文。Pi scalar 以明示 library candidate 比對，不按 active slot，也不借 global library 認領 point 值。去重報告指向正式檔案與欄位。
 - 全域磁通組 `cur_A`、`flx_half/period/int`、`flux_bias` 的單位依序取同檔 `flux_unit`、根 meta_info、根 params、操作者假設。根 meta_info 與 params 的同層明示單位衝突時，整組 pending。JPA 只取同檔 `jpa_flux_unit`、根 meta_info 或獨立的 A／V 假設，不借 qubit 假設。報告指名來源或標記「假設單位」。
-- Point 的明示單位優先；改單位時同筆 edit 清除同組未被覆寫的繼承值及其 metadata。Nullable 欄位置 null、ext 移除 key，其他組不動。`local_flux_unit` 只照抄，不證明數值單位或觸發清除。無證據或 owner 不接受時列 pending，原 key/value 由來源 JSON 保存在 `legacy_meta_info`，不用解析失敗後的值取代原文。
+- Point 的明示單位優先；改單位時同筆 edit 清除同組未被覆寫的繼承值及其 metadata。Nullable 欄位置 null、ext 移除 key，其他組不動。`local_flux_unit` 只照抄，不證明數值單位或觸發清除。磁通組缺單位證據，或 lab 轉換與 `ParameterDocument` 驗證任一步失敗時，整組列 pending。`local_flux_unit` 若不符合目的元件的欄位驗證，也列 pending。兩者都將來源 JSON 的原 key/value 保存在 `legacy_meta_info`，不用解析失敗後的值取代原文。
 
 ### 欄位保全報告
 
@@ -77,26 +77,26 @@ Data-only 不建立缺少的 point。附屬檔先列為有來源位置的 pendin
 - 根層舊 fit 與 `fluxdep_fit` 並存時，採後者，同值去重、不同值保留。兩處都有 transitions 時也採 `fluxdep_fit.plot_transitions`，根 `allows` 只保留不同或無對應的 leaf。僅有 transitions 時仍產生 dispersive 檔，不補 g 或 bare_rf。
 - Predictor 共用[Predictor v2〈明確升級〉](../../docs/storage-format-history/predictor-v2.md#明確升級)的完整仿射證據規則。只有 EJ 或 EL 的支援子集仍可轉，陌生參數保留；只有 EC 加陌生 key 或只有陌生 key 就原樣保全、不列 pending。明示未知 model、缺或非法 half／period／bias、零 period，均不發布 predictor，保留原文並列 pending。Predictor 單位只取 params 根或 fit，兩處都沒寫才可用假設；不借 meta_info。缺值或明示 null 採 `native`，非空單位原樣保存，衝突或非法則 pending，不換算。
 - 分析檔不補 `source.run_id`。`source.created_at` 經 [`proven_created_at`](analysis_files.py) 驗證，只接受有效的 `YYYY-MM-DDTHH:MM[:SS[.ffffff]]` 加 `Z` 或 `±HH:MM`，小數秒一至六位。無法驗證就寫 null 並列有來源位置的 pending。兩個 nullable 欄位仍須存在。
-- Dispersive 與 Predictor 用 [resources owner](../../lib/zcu_tools/resources/README.md)驗證並重讀。T1 用本套件的 [`t1_curve_file.py`](t1_curve_file.py)，runtime 不讀寫。`params.params` 的 keys 決定 T1 active 參數；`fixed/free/bounds/stderr/init` 只可引用 active 名稱。`Temp` 用 K，`Q_cap`、`Q_ind`、`x_qp` 無單位。完整欄位見 codec。
+- Dispersive 與 Predictor 用 [resources owner](../../lib/zcu_tools/resources/README.md)驗證並重讀。T1 檔案的完整欄位見 [`T1CurveFile`](t1_curve_file.py)，runtime 不讀寫。`params.params` 的 keys 決定 T1 active 參數；`fixed/free/bounds/stderr/init` 只可引用 active 名稱。`Temp` 用 K，`Q_cap`、`Q_ind`、`x_qp` 無單位。
 
 ## Module library mapping
 
 | 舊來源 | 規則 |
 | --- | --- |
-| 根或 point 的 module／waveform | 用明示 family 和 canonical key 轉為 `cfg_model` Spec；typed 引用 remap 由 owner 執行。Slots 選 mapping 次序中首個成功的 Spec。 |
+| 根或 point 的 module／waveform | 按 mapping 明示的 family 與目的 library key 轉成 [cfg_model 的持久 Spec](../../lib/zcu_tools/cfg_model/README.md)。Cfg owner 按 mapping 改寫 Spec 的具名子引用。Slots 選 mapping 次序中首個成功的 Spec。 |
 | 完整的舊 pulse shape 缺 type | 補 `pulse`，不按名稱猜；歷史 phase、pre_delay、post_delay 預設 0.0。 |
 | 舊 `base` | 轉為 `readout/pulse`。`pulse_cfg.ch` 改 `gen_ch`，平鋪 `ro_ch/ro_length/trig_offset`。`ro_freq` 缺席或等於 `pulse_cfg.freq` 才共用 freq；否則整項保全並列兩頻為 pending。 |
 | 舊 `bath` | 轉為 `reset/bath`，各自轉三個具名子 pulse。 |
 | Module `desc` | 搬到 `metadata.desc`；已有該 key 則保全原文並列 pending。 |
 | 成功 Spec 的未知欄位樹 | `general.ext.legacy_module_cfg[原 section][原 name]`；成功 leaf 不雙存。未知 family、無 mapping 或未知 section 保全整份原文，不列 pending。 |
 
-缺必要欄位或 child mapping、已知 expression 無法求值時保留該 context 原文並列 pending。Arb asset key 不變；不搬 asset，不保證 Spec 都能 materialize。
+缺必要欄位或 child mapping、已知 expression 無法求值時保留該 context 原文並列 pending。Arb asset key 不變；不搬 asset，不保證 Spec 都能展開為執行用的 Cfg。
 
 根庫屬 global。新 point 複製 global 參數，但用自己的空 library，不複製 global library 或 aliases。未完成遷移時清除 point 自庫不能解析的繼承 slots；有效引用保留，成功的 child module 再依 mapping 覆寫。空庫不捏造引用，仍比較基準內容及 inventory。Dry-run 不取得目的 handle；`new_file=None` 的規劃列不等於 pending。
 
 ## Samples mapping
 
-整樹匯入以唯一 qubit 選定 sample table，再呼叫 [Sample CSV 的只讀規劃介面](../README.md#sample-csv--jsonl)。找不到唯一元件就列 pending。舊座標欄與單位須獨立宣告，不借 global flux 假設。有效列寫入暫存 JSONL，再以 manifest 記錄 hash、準備與發布狀態，不向正式目的 append。沒有有效列不建 JSONL；任何待轉列都使完整 CSV 另行原樣發布。`preserved_sample_fields` 逐格記來源檔、資料列、欄名與原值，以及目的 synthetic run ID、literal keys 和 JSONL 路徑。
+整樹匯入以唯一 qubit 選定 sample table，再呼叫 [Sample CSV 的只讀規劃介面](../README.md#sample-csv--jsonl)。找不到唯一元件就列 pending。樣本的座標證據不借用匯入參數的 global flux 假設。有效列寫入暫存 JSONL，再以 manifest 記錄 hash、準備與發布狀態，不向正式目的 append。沒有有效列不建 JSONL；任何待轉列都使完整 CSV 另行原樣發布。`preserved_sample_fields` 逐格記來源檔、資料列、欄名與原值，以及目的 synthetic run ID、literal keys 和 JSONL 路徑。
 
 Manifest 保存兩組假設單位及 CSV 欄位、單位這四項宣告。重跑在任何寫入前核對；宣告或已發布的 JSONL hash 不同就拒絕，不覆寫、不再追加。Dry-run 不建 entry、temp、樣本表或備份。
 
@@ -131,7 +131,7 @@ Manifest 保存兩組假設單位及 CSV 欄位、單位這四項宣告。重跑
 
 - `LegacyRunEvidence` 提供歷史事實；`MigrationMapping.data_schemas` 提供獨立的 disk schema。兩者不取代。具標記的 Labber 依變數身分配對，未標記按 schema 順序對 root、`Log_2` 等。軸從內到外宣告，反序的實讀軸長須符合訊號 shape。見 [`load_legacy_labber_payload`](../legacy_labber.py)。`declare_migration_experiment` 預設用 Native 全部變數宣告舊 schema；兩版不同時明列 `schemas`。例如 [MIST gain](../migration_experiments.py) 固定 `mist/gain / PowerDepCfg` 的歷史單 log。新 Labber 匯出選集不是舊輸入證據。Native 的必填與可選變數由 [Experiment 資料介面](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)定義。
 - Callback 依 `(source tag, cfg_type)` 驗 cfg 並投影資料，再分配 Run ID；保留原 Labber 與未更動陣列。缺身分、schema 不符、typed cfg 無效或投影拒絕只列 pending，不退回 tag-only。兩個共用 tag 歷史身分例外：`singleshot/t1/t1_with_tone_sweep / T1WithToneSweepCfg` 與 `twotone/ge/zigzag_scan / ZigZagScanCfg` 無法確定當次掃描軸，只報 `preserved`，不分配 Native ID 或寫 ledger。現行 profile 不續跑舊分配。
-- 缺 ID 時由 entry 分配，報「遷移賦值」，不當成量測時間。非法非空 ID 或時間不當成缺失。持久化分配即固定來源、hash、ID、輸出時間及完整 evidence；重跑不再分配。Legacy evidence 1.x 的參數、來源及 clone shape 見 [`LegacyParameterSnapshot` 等歷史型別](models.py)，完整原文留 manifest，不投影到 Native。
+- 缺 ID 時用 entry 的 [`new_run_id`](../../lib/zcu_tools/resources/entry/save_layout.py) 分配，報「遷移賦值」，不當成量測時間。非法非空 ID 或時間不當成缺失。持久化分配即固定來源、hash、ID、輸出時間及完整 evidence；重跑不再分配。Legacy evidence 1.x 的參數、來源及 clone shape 見 [`LegacyParameterSnapshot` 等歷史型別](models.py)，完整原文留 manifest，不投影到 Native。
 - 發布前先以 experiment 的型別建立 metadata，再編成 JSON。遷移不造 ledger 事件。已準備或已發布的檔案按同一套 hash 與 ownership 規則復原。
 - `SaveLayout` 用 experiment（`/` 轉 `_`）與完整 run ID 組目的，Load 不從目錄名補身分。所有 Labber 原檔都走同一保全路徑。可轉者先發布並驗證 Native，再複製原檔、核 hash 並刪除該來源。未能轉換者先發布 byte-identical copy，留待整樹清理；只固定 bytes 與目的 ownership，尚未分配 Native 時仍可補 evidence。已記 `source_removed` 的來源只驗目的 hash，舊路徑重用不改 run 或刪新檔。
 

@@ -24,9 +24,9 @@
 
 ## Legacy result／Database → native storage
 
-從 [Storage migration CLI 指南](../docs/storage-migration.md)選來源、目的與授權，先用 dry-run 核對，再決定是否正式匯入。工具先備份，轉換支援的檔案，保全未知檔案與欄位。缺必要證據的支援項目列為 pending；原樣保全不等於轉換成功。兩部分完成並重驗後才清理舊來源。
+從 [Storage migration CLI 指南](../docs/storage-migration.md)選來源、目的與授權，先用 dry-run 核對，再決定是否正式匯入。正式匯入先備份再發布新 entry，兩部分完成並重驗後才清理舊來源。[來源與目的對照](storage_migration/README.md#來源檔案與目的)說明哪些檔案只原樣保全、哪些缺證據會列 pending。
 
-[Storage migration 規格](storage_migration/README.md)有來源路由、欄位對照、備份、發布及重跑條件。組合根是 [`migrations.migrate_storage`](migrate_storage.py)。[`storage_mapping.py`](storage_mapping.py) 固定 profile 與 mapping revision，component 整批先轉成 v3，驗證後才發布。
+[Storage migration 規格](storage_migration/README.md)有來源路由、欄位對照、備份、發布及重跑條件。組合根是 [`migrations.migrate_storage`](migrate_storage.py)。[`storage_mapping.py`](storage_mapping.py) 固定 profile 與 mapping revision。
 
 [`migration_experiments.py`](migration_experiments.py) 固定歷史 Labber 宣告，不以現行 Labber 匯出選集推導。Mux Ramsey／Echo 依原 Tone 順序將實際 detune 寫入 `docs/run_values`，原 carrier log 仍保全，typed Load 的 carrier 取歷史 cfg。沒有實際 detune 的單 qubit Ramsey／Echo 寫 null，不代入名目值。MIST gain 的歷史單 log 與只可原樣保全的身分見 [Native 歷史證據](storage_migration/README.md#native-歷史證據)。[ADR-0063〈設定快照與 Acquired 事實〉](../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)說明哪些歷史值不能補造。
 

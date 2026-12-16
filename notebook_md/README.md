@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 練習雙路 mux readout | [FTF 練習](demo/ftf.md)／[答案](demo/answer/ftf.md)，見[開啟步驟](#開啟-ftf-notebook) | 離線掃接收解調相位，畫 single-shot I/Q 與點雲中心。 |
 | 試單 qubit 的模擬取數 | [FTF 單 qubit 示範](demo/single_qubit.md) | 示範 charge drive、decimated acquisition 和 round 之間更改模擬 DC bias，不連硬體或寫入 entry。 |
-| 查單 qubit 實機校準順序 | [單 qubit 量測工作腳本](single_qubit.md) | 保留參數與實驗順序，可[轉一份副本](#開啟單-qubit-工作-notebook)查閱。部分 cell 尚未更新，勿整本直接執行。 |
+| 查單 qubit 實機校準順序 | [單 qubit 量測工作腳本](single_qubit.md) | 保留參數與實驗順序，可[轉一份副本](#開啟單-qubit-工作-notebook)查閱，不要執行整本。 |
 | 用既有 MIST 資料算 branch populations | [Branch populations](analysis/mist/branch.md) | 讀一個 point 與擬合結果，匯出分析。不產生 acquisition 或接受校正值。 |
 | 看 MIST 的 dispersive、CKP 或 AC Stark 結果 | [MIST data analysis](analysis/mist/data_analysis.md)／[Overlay](analysis/mist/overlay.md) | 畫圖或疊繪量測與模擬資料，可寫 PNG 或 NPZ。 |
 | 設計、檢查及保存 FAST-DRAG 波形 | [FAST-DRAG design](analysis/fast_drag_design.md) | 畫設計圖，寫公式資產和可重開的設計檔。 |
