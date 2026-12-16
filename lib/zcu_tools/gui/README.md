@@ -10,7 +10,7 @@
 
 ## Source catalogs (`catalog_loader.py`)
 
-[`SourceCatalogLoader`](catalog_loader.py) 在有界 namespace 準備、載入與保存來源 inventory。呼叫端提供零參數的 typed builder；loader 不認識實驗 Registry。Fixed-source integrity 失敗要重啟。Import 不是任意 Python 副作用的交易。[ADR-0067〈Source catalog reload〉](../../../docs/adr/0067-gui-application.md#source-catalog-reload)定義 app 的驗證、發布及 draft recovery 分工。
+以 [`SourceCatalogLoader`](catalog_loader.py) 和零參數的 typed builder 準備、載入及保存有界 namespace 的 inventory。Fixed-source integrity 失敗要重啟；import 不能回滾任意 Python 副作用。[ADR-0067〈Source catalog reload〉](../../../docs/adr/0067-gui-application.md#source-catalog-reload)定義 app 的驗證、發布及 draft recovery 分工。
 
 ## Owner-loop execution (`session/adapters/`)
 
@@ -36,7 +36,7 @@
 
 ## Expected Errors (`expected_error.py`)
 
-用 [`ExpectedError`](expected_error.py) 表示 caller 可修正的錯誤，只選 `INVALID_INPUT` 或 `FAILED_PRECONDITION`。Producer 宣告類別，可加穩定的 `reason_code`。普通 runtime、provider、persistence、async terminal 或 invariant failures 不自動歸類。[ADR-0068〈事件與錯誤〉](../../../docs/adr/0068-remote-transport.md#事件與錯誤)定義分類責任。通用投影保留 message 與 reason，沒有 structured data；需特定 wire 結構時由 handler 明示 `RemoteError`，不靠字串猜分類。
+[`ExpectedError`](expected_error.py) 使用 `INVALID_INPUT` 或 `FAILED_PRECONDITION`，可帶穩定的 `reason_code`。通用投影保留 message 與 reason，沒有 structured data。[ADR-0068〈事件與錯誤〉](../../../docs/adr/0068-remote-transport.md#事件與錯誤)定義何時選這兩類，及何時由 handler 明示 `RemoteError`。
 
 ## Form generator (`form_adapter/`)
 
@@ -48,7 +48,7 @@
 
 ## Process runtime (`runtime.py`)
 
-在 [組合根](../../../apps/README.md)把固定 `GuiRuntimeBehavior.spec`、`GuiLaunchOptions`、零參數 behavior factory 和 logging namespaces 交給 [`launch_gui_runtime`](runtime.py)。Runtime 先裝 logging，讓 factory 失敗也入 log。Behavior 的 `assemble(control)` 接 app-local window、controller 和 adapter。Runtime 管 QApplication、適配器啟停和退出碼。未宣告控制 port 的 spec 若收到 port、token 或對外連線選項，拒絕啟動。程序與 app 分工見 [ADR-0064](../../../docs/adr/0064-process-startup.md)及 [ADR-0072〈Lab 定義與組合根〉](../../../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。
+從 [CLI 組合根](../../../apps/README.md#從-cli-組裝-app)接入 [`launch_gui_runtime`](runtime.py)；docstring 列固定 spec、選項、factory 和 logging 的呼叫契約。Behavior 的 `assemble(control)` 接 app-local window、controller 和 adapter。Runtime 管 QApplication、適配器啟停和退出碼。未宣告控制 port 的 spec 若收到 port、token 或對外連線選項，拒絕啟動。程序與 app 分工見 [ADR-0064](../../../docs/adr/0064-process-startup.md)及 [ADR-0072〈Lab 定義與組合根〉](../../../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。
 
 [`gui.launcher`](launcher.py) 將 CLI 參數與 startup 選擇交給 runtime，不在 import 時載入 Qt、Matplotlib 或 app。Runtime 取得 QApplication 後，套用[共用圖樣式](../plotting/README.md#預設外觀)，再 prewarm mathtext，不切換 backend、不登記 pyplot Figure。退出 callback 由本次啟動的 `LifetimeScope` 持有，`behavior.close` 返回或拋錯後解除，不移除其他訂閱。Plotting 的 shutdown guard 保持到程序結束；共用 QApplication 的 runtime 測試由 fixture 經公開 `is_shutting_down()`／`set_shutting_down()` 還原旗標。
 
@@ -62,21 +62,21 @@ Teardown 後看 session log 中的 `GUI exit watchdog armed`。若 5 秒後程�
 
 ## Shared session dialogs (`session/ui/`)
 
-[Session UI〈Dialog owners〉](session/ui/README.md#dialog-owners)列 dialogs 使用的 ports、提交動作與唯讀邊界。Inspect 不用整頁 Apply，見 [〈Inspect〉](session/ui/README.md#inspect)的提交與 revision 處理。
+[Session UI〈Dialog owners〉](session/ui/README.md#dialog-owners)列 dialogs 使用的 ports、提交動作與唯讀邊界。[〈Inspect〉](session/ui/README.md#inspect)說明三頁的提交時機與 revision 處理。
 
 ## Dialog presentation and lifetime
 
 Qt `show()` 搭 NonModal 才是非 modal；`open()` 是 window-modal，不能用來替代。用 [`dialog_lifecycle`](widgets/dialog_lifecycle.py) 或需要穩定名稱時由宿主 registry 保留 Python reference，到 `finished`／`destroyed` 再清理。可 hide 後重開的 dialog 仍由原 owner 管。Measure 具名窗見 [Measure Qt views](app/measure/ui/README.md#measure-qt-views)。[`RunLoadDialog`](app/measure/ui/run_load_dialog.py) 的 docstring 另定單次載入的巢狀 loop、結束與晚回 chooser。
 
-Widget 需提示或確認時收 [`DialogPresenter`](widgets/dialog_presenter.py)。有 `DialogRefStore` 時，提示、警告與錯誤框非阻塞而且保留 reference，預設仍是 window-modal。長流程或可與 operation 並行的 dialog 用非阻塞呈現。Close path 或已有 operation 的確認用 `confirm_async`／`destructive_confirm`。同步 `QMessageBox` 或 `QInputDialog` 只供沒有 operation 的直接短互動；Qt 的巢狀 loop 仍處理 queued notifier，但不把 worker 結果 marshal 進同步 dialog。測試可注入 presenter，不需修改 `QMessageBox`。
+Widget 需提示或確認時收 [`DialogPresenter`](widgets/dialog_presenter.py)。有 `DialogRefStore` 時，提示、警告與錯誤框非阻塞而且保留 reference，預設仍是 window-modal。長流程或可與 operation 並行的 dialog 用非阻塞呈現。Close path 或已有 operation 的確認用 `confirm_async`／`destructive_confirm`。同步 `QMessageBox` 或 `QInputDialog` 只供沒有 operation 的直接短互動；Qt 的巢狀 loop 仍交付 owner 已排隊的回呼。不要讓同步 dialog 等 worker 才能關閉或顯示結果；等待背景結果的視窗用非阻塞入口，由 owner 回呼更新。測試可注入 presenter，不需修改 `QMessageBox`。
 
 ## 共用 Qt Form editor
 
-[FormEditor](widgets/form/README.md)說明如何呈現 caller-owned 草稿、提交本地文字及收回訂閱。宿主決定何時 Apply 和保存。
+[FormEditor](widgets/form/README.md)說明控件何時交出本地文字、怎麼顯示拒絕，及如何收回訂閱。
 
 ## Callback lifetime (`lifetime.py`)
 
-用 [`LifetimeScope`](lifetime.py) 登記 callback、Qt connection、timer、event filter 或 Matplotlib cid。`callback` 在退休後是 no-op；`connect` 保留 Qt 的尾端參數配合，QObject method 用弱 receiver。`install_event_filter` 用可解除的 Qt proxy，Python 屬性已由 GC 清除時不轉送。 `close()` 先停用回呼，再反序釋放。第一個清理失敗向外傳；重試只清剩下的資源。[ADR-0067〈GUI callback lifetime〉](../../../docs/adr/0067-gui-application.md#gui-callback-lifetime)規定換 view 和關閉的順序，[程式碼品質〈GUI 回呼與拆除〉](../../../docs/code-quality.md#gui-回呼與拆除)說明登記方法。
+用 [`LifetimeScope`](lifetime.py) 登記 callback、Qt connection、timer、event filter 或 Matplotlib cid。`callback` 在退休後是 no-op；`connect` 保留 Qt 的尾端參數配合，QObject method 用弱 receiver。`install_event_filter` 用可解除的 Qt proxy，Python 屬性已由 GC 清除時不轉送。 撤回及失敗重試的細節見 `close()` docstring。[ADR-0067〈GUI callback lifetime〉](../../../docs/adr/0067-gui-application.md#gui-callback-lifetime)規定換 view 和關閉的順序，[程式碼品質〈GUI 回呼與拆除〉](../../../docs/code-quality.md#gui-回呼與拆除)說明登記方法。
 
 ## EventBus Lifecycle
 
