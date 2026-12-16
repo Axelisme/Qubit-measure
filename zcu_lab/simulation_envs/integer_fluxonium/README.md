@@ -43,6 +43,6 @@ Q1 的 wiring 指向第一條 charge drive；第二條要在需要它的表單�
 | [STIRAP detuning](../../v2/twotone/stirap/detuning/guide.md) | 掃 Pump × Stokes 相對載波頻偏。 |
 | [Raman](../../v2/twotone/raman_gf/guide.md) | 掃取樣 envelope 的雙光子頻率、area 或兩者。 |
 
-Apply 參考讀出後再開實驗或按 Defaults，讓下一次 Run 固定該校準。STIRAP／Raman 的 classified 與 corrected 結果及 MCP 入口見 [Recipes](../../recipes/README.md#讀出調參)。投影觸發與未配對腔驅動的限制見 [Single-fluxonium〈Complete timelines〉](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines)。
+更換讀出校準後再開實驗或按 Defaults，讓下一次 Run 固定新來源。STIRAP／Raman 的 classified 與 corrected 結果及 MCP 入口見 [Recipes](../../recipes/README.md#讀出調參)。投影觸發與未配對腔驅動的限制見 [Single-fluxonium〈Complete timelines〉](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines)。
 
 [Field guide 的 basis 檢查](field-guide.md#shared-default-and-historical-reference-basis) 只驗證其記錄的控制與預算，不保證整張掃描網格、較強驅動或硬體 fidelity。[Envelope 變更說明](field-guide.md#envelope-amplitude-revision) 列出不可用目前刻度重現的歷史設定；不要直接把舊轉移率當成驗收結果。

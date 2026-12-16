@@ -30,7 +30,7 @@
 
 ## 單點 twotone 輸入
 
-開 `twotone/freq` 時 Q1 頻率和線寬尚未校準。在 GUI 手填 sweep，或把相同輸入交給 core。下列是 [`FreqCfg`](../../v2/twotone/freq/core.py) 的完整輸入，不是 GUI Form 的欄位路徑。頻率用 MHz，長度與延遲用 µs；trigger offset 對應 preset 的 receiver delay。參數只供走查，不是實測初值。
+開 `twotone/freq` 時 Q1 頻率和線寬尚未校準。在 GUI 手填 sweep，或把相同輸入交給 core。下列是 [`FreqCfg`](../../v2/twotone/freq/core.py) 的完整輸入，不是 GUI Form 的欄位路徑。頻率用 MHz，長度與延遲用 µs；這個例子把 [preset](default.yaml) 的 `readout.adc.time_of_flight_ns`（400 ns）換成 `trig_offset: 0.4` µs，不再加其他等待。參數只供走查，不是實測初值。
 
 ```json
 {
