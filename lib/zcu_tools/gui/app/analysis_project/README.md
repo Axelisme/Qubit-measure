@@ -16,7 +16,7 @@ GUI 先用 [`AnalysisEntry`](#analysisentry) 開既有 entry，再用 [`Analysis
 
 [共用 Source 區](../../widgets/README.md#spectrum-load)負責檔案及資料夾瀏覽。這裡的 [`NativeSpectrumDialog`](#nativespectrumdialog) 加上 native 變數、儀器軸與兩種格式共用的 Device 欄。Native 資訊列列實驗名、point、開始時間；Labber 列軸與單位且可選頻率軸。預覽和載入使用同一組軸角色。裝置名稱與單位是否適用由 app 決定：[Fluxdep Load](../fluxdep/README.md#領域邊界不碰-experimentv2) 與 [Dispersive one-tone Load](../dispersive/README.md#以-predictor-投影-one-tone)分別記各自限制。
 
-[`datafile.read_spectrum_source`](../../../datafile/README.md) 依檔頭打開來源，native 讀取失敗不改用 Labber；[`analysis.fluxdep.native`](../../../analysis/fluxdep/README.md#j1-read-and-project-the-spectrum) 將資料投影為 device-major 光譜。`spectrum_display_name` 只截取 POSIX 或 Windows 路徑的「上層目錄/檔名」，不更改識別或讀檔。
+[`datafile.read_spectrum_source`](../../../datafile/README.md) 依檔頭打開來源，native 讀取失敗不改用 Labber；[`analysis.fluxdep.native`](../../../analysis/fluxdep/README.md#j1-read-and-project-the-spectrum) 將資料投影為 device-major 光譜。`spectrum_display_name` 只截取 POSIX 或 Windows 路徑的「上層目錄/檔名」；純名稱照原文顯示。不更改識別或讀檔。
 
 ## 中性模組的依賴
 
@@ -38,7 +38,7 @@ GUI 先用 [`AnalysisEntry`](#analysisentry) 開既有 entry，再用 [`Analysis
 
 ### `AnalysisTarget`
 
-[`AnalysisTarget.open`](entry.py) 將非空 selection 開成 entry 與已驗證的元件，帶 `ResultEntry` resource 和絕對 result root。開檔或選擇的失敗照傳。
+[`AnalysisTarget.open`](entry.py) 要求 `selection.entry` 非空，開啟既有 entry 並選已驗證的元件，帶 `ResultEntry` resource 和絕對 result root。開檔或選擇的失敗照傳。
 
 ### `require_target`
 
@@ -46,7 +46,7 @@ GUI 先用 [`AnalysisEntry`](#analysisentry) 開既有 entry，再用 [`Analysis
 
 ### `EntryDialog`
 
-[`EntryDialog`](entry_dialog.py) 選 Project root、Entry、Component。能解析的 `qubit` alias 只作預選；解析失敗顯示原因，使用者明選前停用 OK。不補 alias 或採用失敗候選。`selected_target()` 未選齊時回 None。
+[`EntryDialog`](entry_dialog.py) 輸入 Project root 或按 **Browse…** 選資料夾，再從下拉選 Entry 和 Component。能解析的 `qubit` alias 只作預選；解析失敗顯示原因，使用者明選前停用 OK。不補 alias 或採用失敗候選。`selected_target()` 未選齊時回 None。
 
 ### CLI options
 

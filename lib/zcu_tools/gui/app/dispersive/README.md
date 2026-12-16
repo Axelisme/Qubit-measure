@@ -19,17 +19,17 @@ GUI 不開控制 socket。腳本直接用 `zcu_tools.analysis.dispersive` 與 `z
 
 ## Bare resonator frequency 的初值
 
-[`ProjectService`](services/project.py) 依序取 `dispersive/<component>.json` 的 `params.bare_rf`、`params.plot_transitions.r_f`、global `resonator` alias 對應元件的 `freq`（MHz 轉 GHz），最後用 5 GHz。壞的檔案 seed 記警告後繼續找，不擋 predictor。讀 seed 不驗證 g，也不覆蓋已調好的 bare_rf。Preprocess 後 Tune 的 r_f 初值取 `median_rf`，不回寫 seed。
+[`ProjectService`](services/project.py) 依序取 `dispersive/<component>.json` 的 `params.bare_rf`、`params.plot_transitions.r_f`、global `resonator` alias 對應元件的 `freq`（MHz 轉 GHz），最後用 5 GHz。壞的檔案 seed 記警告後繼續找，不擋 predictor。讀 seed 不驗證 g，也不覆蓋已調好的 bare_rf。需要 g 的呼叫走 [`DispersiveParamsView.require_g()`](../../../resources/dispersive_file.py)。Preprocess 後 Tune 的 r_f 初值取 `median_rf`，不回寫 seed。
 
 ## 以 predictor 投影 one-tone
 
 用 [共用 Source 區](../../widgets/README.md#spectrum-load) 選單檔或逐檔預覽。Skip 開啟時只停在 lab 宣告的 one-tone 掃 flux 譜，含 `onetone/flux_dep` 和 `OneTone/flux`。載入後顯示 `Loaded: <上層目錄/檔名>`，tooltip 是完整 realpath。
 
-Native 選 variable、device axis 和 Device；Labber 選 Device 並可交換頻率與 flux 的軸角色。Device 必須在 predictor 名單內，預設第一台。 [`LoadService`](services/load.py) 用掃描軸代替該儀器的 snapshot 值，只取其他儀器的觀察。缺單一儀器的值貢獻為零；在場但無效或單位不符會指名拒絕。Native 也核對掃描軸單位；Labber 不核對該軸單位。若整份 snapshot 缺席（例如 Labber），predictor 必須恰有一台儀器。缺證據時預覽停用 OK，直接呼叫 service 也拒絕，不更動 state。
+Native 選 variable、device axis 和 Device；Labber 選 Device 並可交換頻率與 flux 的軸角色。Device 必須在 predictor 名單內，預設第一台。 [`LoadService`](services/load.py) 用掃描軸代替該儀器的 snapshot 值，只取其他儀器的觀察。缺單一儀器的值貢獻為零；在場但無效或單位不符會指名拒絕。Native 也核對掃描軸單位；Labber 不核對該軸單位。若整份 snapshot 缺席（例如 Labber），predictor 必須恰有一台儀器。缺必要證據時預覽顯示原因並停用 OK；直接呼叫 service 也拒絕，不更動 state。
 
 ## 調參與接受結果
 
-Preprocess 顯示背景及 bare_rf 線。g slider 為 0–200 MHz，r_f slider 以 300 ticks 跨資料頻率範圍。拖 sample-flux 線只移線，放開才重算該點；調 slider 後等 150 ms 重算 sample dots。Auto tune 以 sample lines 定義目標，只回填兩個 slider。按 **Use these g / r_f** 才執行完整預測並記錄接受的 ground／excited 結果，供匯出。
+Preprocess 顯示背景及 bare_rf 線。g slider 為 0–200 MHz，r_f slider 以 300 ticks 跨資料頻率範圍。拖 sample-flux 線只移線，放開才重算該點；調 slider 後等 150 ms 重算 sample dots。Auto tune 以 sample lines 定義目標，只回填兩個 slider。按 **Use these g / r_f** 才畫完整 ground／excited 預測線，記錄這次接受的 g 和 bare_rf 供匯出。數值計算由 [`analysis.dispersive`](../../../analysis/dispersive/predict.py) 及 [`simulate.fluxonium`](../../../simulate/fluxonium/prediction.py) 負責；前者定義固定的 prediction resolution。
 
 ## 匯出及切換目標
 
@@ -37,7 +37,7 @@ Preprocess 顯示背景及 bare_rf 線。g slider 為 0–200 MHz，r_f slider �
 
 ## GUI 組裝與背景工作
 
-[`DispersiveGuiBehavior`](app.py) 先呼叫注入的 component registrar，再開分析目標。 [`PipelinePanelWidget`](ui/pipeline_panel.py) 協調 Preprocess、Tune 與 Figure。Worker 只計算，owner loop 的終局更新 state 並畫圖。計算期間停用換 entry 和 predictor；關窗用 [quiesce_background_work](#quiesce_background_work) 嘗試 drain，逾時不攔關窗。依賴和 owner 分工見 [ADR-0072〈分析 app 的 entry/component owner〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)、[ADR-0067〈Session、狀態與協作〉](../../../../../docs/adr/0067-gui-application.md#session狀態與協作)與 [ADR-0088〈OwnerScheduler port〉](../../../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)。
+[`DispersiveGuiBehavior`](app.py) 先呼叫注入的 component registrar，再開分析目標。 [`Controller`](controller.py) 提供命令及領域事件；[`PipelinePanelWidget`](ui/pipeline_panel.py) 協調 Preprocess、Tune 與 Figure。Worker 只計算，owner loop 的終局更新 state 並畫圖。計算期間停用換 entry 和 predictor；關窗時 [`MainWindow`](ui/main_window.py) 呼叫 [quiesce_background_work](#quiesce_background_work) 嘗試 drain，逾時不攔關窗。依賴和 owner 分工見 [ADR-0072〈分析 app 的 entry/component owner〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)、[ADR-0067〈Session、狀態與協作〉](../../../../../docs/adr/0067-gui-application.md#session狀態與協作)與 [ADR-0088〈OwnerScheduler port〉](../../../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)。
 
 ## Reference
 
@@ -47,7 +47,7 @@ Preprocess 顯示背景及 bare_rf 線。g slider 為 0–200 MHz，r_f slider �
 
 ### `LoadService`
 
-[`LoadService.load_onetone`](services/load.py) 成功後以原檔的絕對 realpath 識別已載入譜。原始格式、選軸和 metadata 拒絕條件見[投影規則](#以-predictor-投影-one-tone)。
+[`LoadService.load_onetone`](services/load.py) 成功後以原檔的絕對 realpath 識別已載入譜；`OnetoneLoadedPayload.name` 也用此值。原始格式、選軸和 metadata 拒絕條件見[投影規則](#以-predictor-投影-one-tone)。
 
 ### `export_params`
 
