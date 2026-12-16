@@ -23,4 +23,4 @@ basis:
 
 ## 依據
 
-當時的 CLI 和連結狀態可查 basis commit。現行責任及操作見[預設傳輸範圍](../../lib/zcu_tools/utils/data_sync/README.md#預設傳輸範圍的決策)。
+當時的 CLI 可查 basis commit。現行責任及操作見[預設傳輸範圍](../../lib/zcu_tools/utils/data_sync/README.md#預設傳輸範圍的決策)。
