@@ -15,7 +15,7 @@ basis:
 
 ## 結論
 
-使用者 2026-12-01 裁定由 `setup` 把預設傳輸 prefix 寫進 checkout 的 `.data-sync/prefix`，Git 忽略新設定並移除舊 `.result-transfer/` 忽略規則。整根改用 `--all`，沒有預設也不自動選整根。當時設定獨立於資料連結的建立；這部分被[同日共用設定流程](2026-12-01-labdata-checkout-prefix.md)接替，傳輸仍讀設定而不推導連結。
+使用者 2026-12-01 裁定由 `setup` 把預設傳輸 prefix 寫進 checkout 的 `.data-sync/prefix`，Git 忽略新設定並移除舊 `.result-transfer/` 忽略規則；後者原來是逐 entry 傳輸 `result` 的 checkout 設定目錄。整根改用 `--all`，沒有預設也不自動選整根。當時設定獨立於資料連結的建立；這部分被[同日共用設定流程](2026-12-01-labdata-checkout-prefix.md)接替，傳輸仍讀設定而不推導連結。
 
 ## 為什麼不沿用整根或連結
 
@@ -23,4 +23,4 @@ basis:
 
 ## 依據
 
-當時的 CLI 可查 basis commit。現行責任及操作見[預設傳輸範圍](../../lib/zcu_tools/utils/data_sync/README.md#預設傳輸範圍的決策)。
+當時的 CLI 可查 basis commit。現行責任見[同步模組的預設傳輸範圍](../../lib/zcu_tools/utils/data_sync/README.md#預設傳輸範圍的決策)，省略範圍或覆寫預設的用法見[資料同步指南〈Choose a scope〉](../data-sync.md#choose-a-scope)。

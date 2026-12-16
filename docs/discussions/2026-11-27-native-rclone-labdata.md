@@ -18,7 +18,7 @@ basis:
 
 使用者 2026-11-27 要傳輸行為和 rclone 一致。當時 `bisync` 做雙向，`copy push|pull` 做單向複製，`sync push|pull` 做單向鏡像，預設整根，也可指定相對子目錄。設定兩端根和 checkout 資料連結分開，傳輸不限 `result/` 和 `Database/`。
 
-2026-12-01 [改掉整根預設](2026-12-01-labdata-default-prefix.md)；2026-12-14 [由同步模組接管雙向變更偵測](../adr/0087-data-sync-change-detection.md#偵測自己做rclone-只傳內容)。後者只取代雙向部分，`copy` 和 `sync` 仍交 rclone。現行用法見[資料同步指南](../data-sync.md)。
+2026-12-01 [改用設定的預設 prefix](2026-12-01-labdata-default-prefix.md)，同日再[與 checkout 連結共用設定流程](2026-12-01-labdata-checkout-prefix.md)；2026-12-14 [由同步模組接管雙向變更偵測](../adr/0087-data-sync-change-detection.md#偵測自己做rclone-只傳內容)。後者只取代雙向部分，`copy` 和 `sync` 仍交 rclone。現行用法見[資料同步指南](../data-sync.md)。
 
 ## 為什麼當時放棄 Python planner
 

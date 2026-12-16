@@ -20,4 +20,4 @@ basis:
 
 原 `setup` 重跑時不像傳輸命令會讀已保存的根，還要重選雲端目錄、回終端確認。Web GUI 的 Explorer 回上層時可能顯示快取而不重新列舉，終端仍顯示下層。離線原型把目前目錄和本機根放同一頁，可返回上層直接保存；使用者確認效果，但不願增加前端維護和 UI／UX 設計成本。
 
-因此不做客製選根頁。改根時仍在官方 Explorer Refresh，回終端核對；直接輸入已知遠端路徑的旗標等重複需求出現再議。原型只用示範資料，未入庫；目錄快取可查 [rclone Web GUI 1.1.11](https://github.com/rclone/rclone-web/blob/1.1.11/src/lib/query.ts)。
+因此不做客製選根頁。改根時仍在官方 Explorer Refresh，回終端核對，見[資料同步指南〈First setup〉](../data-sync.md#first-setup)；直接輸入已知遠端路徑的旗標等重複需求出現再議。原型只用示範資料，未入庫；目錄快取可查 [rclone Web GUI 1.1.11](https://github.com/rclone/rclone-web/blob/1.1.11/src/lib/query.ts)。

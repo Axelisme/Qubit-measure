@@ -15,7 +15,7 @@ basis:
 
 ## 結論
 
-使用者 2026-12-01 裁定，`setup` 選 prefix 和 `link <prefix>` 共用同一流程：先檢查、建立或確認兩個資料連結，再保存 `.data-sync/prefix`。遇到衝突路徑不覆寫、不改設定。預設傳輸與 `status` 都只讀設定，整根仍須 `--all`。現行[連結 checkout 的操作](../data-sync.md#link-a-checkout-or-open-another-source)說明如何處理衝突。
+使用者 2026-12-01 裁定，`setup` 選 prefix 和 `link <prefix>` 共用同一流程：先檢查、建立或確認兩個資料連結，再保存 `.data-sync/prefix`。預檢遇到衝突路徑不覆寫、不改設定。建立途中失敗則不保存新 prefix，但前面已建好的目錄或連結不回滾。預設傳輸與 `status` 都只讀設定，整根仍須 `--all`。現行[連結 checkout 的操作](../data-sync.md#link-a-checkout-or-open-another-source)說明如何處理衝突。
 
 ## 為什麼只選一次
 
