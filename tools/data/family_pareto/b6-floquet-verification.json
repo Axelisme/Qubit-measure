@@ -1,0 +1,151 @@
+{
+  "machine": "Colab CPU High-RAM",
+  "comparison": {
+    "before": {
+      "commit": "08fd431a034476c470e80ea1fd79d277ac57d239",
+      "tree": "ddd6c14c56a997d5be0dbca9712cdd47e969562f"
+    },
+    "candidate": {
+      "commit": "5463f863fa1c6c1a665b5e6e155164b460d19a72",
+      "tree": "998c0b91e0e9ccc3c294848f88020127353927f2"
+    },
+    "before_single_tone_playback_optimization": "cf530b7df306de435737fb6134c31d217036c47e"
+  },
+  "dual_tone_plateau": {
+    "scene": "feature_floquet_integer_stark_plateau",
+    "physical_sha256": "ae15d80d3dafaa158554d1fe21c821b432ab64e907d2be79bc488efb3e7beb80",
+    "oracle_sha256": "af7e092f5879af18691fb2214c2c4bbce0933bea4ceeaf7940a6a16ab5d7811f",
+    "levels": 20,
+    "points": 32,
+    "plateau_ns": 1000,
+    "max_final_density_element_error_limit": 0.002,
+    "fixed": {
+      "run": "b6dualplateau-121cc6174e04",
+      "vm": "cj-c6ed4bf38138466fb6f7",
+      "mode": "first_evolve",
+      "floquet_medians": {
+        "samples_per_phase": 5,
+        "A1": {"cpu_s": 33.927714, "wall_s": 33.960905},
+        "A2": {"cpu_s": 34.016514, "wall_s": 34.053685},
+        "A": {"cpu_s": 34.131872, "wall_s": 34.161238},
+        "B": {"cpu_s": 33.551328, "wall_s": 33.569185},
+        "aa_relative_noise": {"cpu": 0.00261731, "wall": 0.00273196},
+        "max_final_density_element_error": {"before": 1.24444498e-6, "candidate": 1.24444502e-6}
+      },
+      "dop853": {
+        "samples_per_version": 2,
+        "before_median": {"cpu_s": 199.953260, "wall_s": 200.420973},
+        "candidate_median": {"cpu_s": 201.059357, "wall_s": 201.926491},
+        "max_final_density_element_error_both_versions": 4.00545361e-5
+      },
+      "common_frame": {
+        "attempts_per_version": 2,
+        "accuracy_guard_rejections_per_attempt": 32,
+        "timed_out": false,
+        "completed_samples": 0
+      },
+      "candidate_floquet_savings_vs_dop853": {"cpu": 0.83312725, "wall": 0.83375542},
+      "sole_qualified_rival": "dop853"
+    },
+    "default_routing_only": {
+      "run": "b6dualplateauresume-f669f5bbe344",
+      "vm": "cj-09e014a046b840d09a84",
+      "fixed_units_carried_forward_unchanged": 12,
+      "samples_per_version": 5,
+      "floquet_rows_per_sample": {"before": 32, "candidate": 32},
+      "guard_rejections_per_sample": 0
+    }
+  },
+  "j1": {
+    "scene": "feature_integer_constant_pair",
+    "physical_sha256": "109f95a78212c5462e1171c24baf8bed92cfd1a291f8a6792a76dc6adb34d87b",
+    "oracle_sha256": "314760fe6621cc36a644a18a1302f3efa247c61aef6b9fc1204d6f769b120575",
+    "run": "b6dualj1-725691753f02",
+    "vm": "cj-b029270c2de240f09a0b",
+    "family": "floquet",
+    "evolve_wall_cap_s": 300,
+    "observed_in_each_version": {
+      "guard_rejections": 2,
+      "periodic_k0_rows_entered": 1,
+      "periodic_k0_returns_observed": 0,
+      "evolve_status": "timeout",
+      "max_final_density_element_error": null
+    }
+  },
+  "single_tone_full_run": {
+    "scene": "FTF twotone/freq",
+    "run": "b6playbackformal301-71687254fdde",
+    "vm": "cj-5eccab38158f4bb991ce",
+    "inputs_sha256": "c26b236c158cbe9f5ef5305e5c38c504b56ece49bb86dc8a4de869ba993a455f",
+    "points": 301,
+    "acquires_per_phase": 1,
+    "timed_run_index_in_process": 2,
+    "timed_numba_compiles_or_disk_loads": false,
+    "default_rows_per_phase": {"floquet_period": 561, "single_tone_rwa": 2449, "t4": 3010},
+    "timings": {
+      "A1": {"wall_s": 2.878224, "core_s": 2.584194},
+      "A2": {"wall_s": 2.823793, "core_s": 2.522961},
+      "A": {"wall_s": 2.777193, "core_s": 2.491076},
+      "before_single_tone_playback_optimization": {"wall_s": 7.087141, "core_s": 6.797890},
+      "B": {"wall_s": 4.451337, "core_s": 4.140014}
+    },
+    "aa_max_over_min": {"wall": 1.019276, "core": 1.024270},
+    "candidate_over_before": {"wall": 1.602819, "core": 1.661938},
+    "below_2x_cost_gate": true,
+    "meets_1_2x_target": false
+  },
+  "dual_tone_full_run_coverage": {
+    "status": "not_confirmed_in_replayable_scenes",
+    "warm_full_run_seconds_before_after": null,
+    "warm_full_run_same_version_aa": null,
+    "cost_gate": "not_evaluated",
+    "exploratory_controller_run": {
+      "scene": "FTF twotone/ac_stark",
+      "run": "b6acstarkscoutmin-bd9c04a022d2",
+      "vm": "cj-bce2538f2c80432f89c8",
+      "batch_sha256": "772e3b163913b9be373aff96078411c9ff47f166d13149526123442e4e9310dd",
+      "inputs_sha256": "8850bcfd9031818e31b526c60b8e5c6d961b3f33e565dbfb8b4816e15e7f351e",
+      "axes": {"stark_gain_points": 3, "probe_frequency_points": 3},
+      "family_pinned": false,
+      "points_per_version": 9,
+      "completed_acquires_per_version": 3,
+      "executed_rows_per_version": {"floquet": 0, "floquet_period": 90, "t4": 90},
+      "routing_journal_sha256": {
+        "before": "45083cf68af0e827c15263cfd63b380e975758ebb661d9b6bf064ee7349b5f59",
+        "candidate": "5e0f6235968b934255d2f63846bbc1102fd3be861c81f845c3bcdd8873ce4a46"
+      }
+    },
+    "historical_routing_review": {
+      "census_commit": "191467b67caeb1aa08caf9f3d05bf4ad2ce4eddb",
+      "census_sha256": "51d753f6540f7482285614214783437e9aa1acee8b835f7ff9fae2f0a6cce41d",
+      "census_run_status_counts": {"complete": 58, "timeout": 17, "failed": 4, "missing_inputs": 12},
+      "census_routing_journals": 76,
+      "additional_routing_journals": 22,
+      "additional_journal_acquire_events": 458,
+      "journals_with_floquet_execution": 0
+    }
+  },
+  "single_tone_fixed_scenes": {
+    "comparison": "before_single_tone_playback_optimization vs candidate",
+    "run": "b6playbackformalscenes-e926dfb0a7a4",
+    "vm": "cj-dcf9b63d622e45ec8bac",
+    "family": "floquet_period",
+    "b2-ftf-q2-constant": {
+      "levels": 24,
+      "coherence_groups": 261,
+      "max_final_density_element_error_both_versions": 4.66852374e-8
+    },
+    "feature_single_plateau_long": {
+      "levels": 21,
+      "coherence_groups": 0,
+      "rows": 52,
+      "first_evolve_samples_per_phase": 5,
+      "max_final_density_element_error_both_versions": 8.70870883e-7,
+      "first_evolve_A_median_s": {"cpu": 0.082013871, "wall": 0.082172623},
+      "first_evolve_B_median_s": {"cpu": 0.082135042, "wall": 0.082286741},
+      "aa_max_over_min": {"cpu": 1.024786, "wall": 1.025447},
+      "candidate_over_before": {"cpu": 1.001477, "wall": 1.001389},
+      "advantage_basis": "Unchanged scalar playback and rivals; no cross-VM timing comparison."
+    }
+  }
+}

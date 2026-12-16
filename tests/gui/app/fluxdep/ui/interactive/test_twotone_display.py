@@ -93,7 +93,9 @@ def test_display_controls(shown_picker: ComponentDriver, tmp_path: Path) -> None
 
     def ready() -> None:
         qt_until(
-            lambda: picker.observe(object_name=_PREFIX + "finish").enabled,
+            lambda: picker.observe(object_name=_PREFIX + "status").text.startswith(
+                "Points:"
+            ),
             label="J3 projection",
         )
 
@@ -572,7 +574,12 @@ def _status(picker: ComponentDriver) -> str:
 
 
 def _ready(picker: ComponentDriver) -> None:
-    qt_until(lambda: picker.observe("Finish").enabled, label="J3 projection")
+    qt_until(
+        lambda: picker.observe(object_name=_PREFIX + "status").text.startswith(
+            "Points:"
+        ),
+        label="J3 projection",
+    )
 
 
 def _tab_to(picker: ComponentDriver, reached: Callable[[], bool], label: str) -> None:

@@ -76,6 +76,20 @@ class Session(Generic[S]):
         self._require_live()
         return not self._closed and bool(self._previous)
 
+    def clear_undo(self) -> None:
+        """Forget the previous snapshot without changing the committed state.
+
+        Use after an external change invalidates the previous snapshot. Notify
+        subscribers as for commit if history was present. Require open input
+        on the owner loop and reject writes during notification.
+        """
+        self.ensure_input_open()
+        if self._notifying:
+            raise RuntimeError("interactive history change during notification")
+        if self._previous:
+            self._previous.clear()
+            self._notify()
+
     def undo(self) -> S:
         """Restore the state before the last successful commit and notify once.
 

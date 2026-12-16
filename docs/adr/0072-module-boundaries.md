@@ -27,7 +27,7 @@ status: accepted
 | `plotting` | 具名 Figure、owner 更新機制、共用診斷圖 | 分析計算；lab 的 live 工具與格式 |
 | `simulate` | 數值模擬、通用數值輸入與參考解 codec | 讀取量測資料容器、裝置佈局或使用者環境參數；模型數值由 caller 提供 |
 | `simulators` | 白噪音與具體物理模型的 environment、共用組裝、讀出規劃與 warmup | 通用演化、ADC、bath、元件 Hamiltonian 等，這些留在 `simulate` |
-| `resources` | 實驗領域資料容器與 YAML、JSON、CSV I/O；waveform 資產命名、formula 語意與 NPZ 實體 I/O | 量測資料檔；program 執行機制；重複實作 waveform codec |
+| `resources` | 實驗領域資料容器與 YAML、JSON、CSV I/O；分析工作檔；waveform 資產命名、formula 語意與 NPZ 實體 I/O | 量測資料檔；program 執行機制；重複實作 waveform codec |
 | `core` | 共用無狀態型別與格式，例如 `core.waveform_format` 的樣本驗證、雜湊、NPZ 及 opaque JSON recipe codec | 檔案 I/O、formula 語意、GUI、資源 scope 或硬體 |
 | `cfg_model` | 配置 schema 與注入依賴契約；仍在原位置，見[共享核心](#共享核心-core-與-cfg_model) | 執行行為與 I/O |
 | `utils` | 無法歸入其他類別的工具 | 已有 owner 的能力 |
@@ -202,7 +202,7 @@ GUI 為 writeback 檢查有限值或整理摘要不算分析。發布前 `summar
 
 **例子。** `scripts/sync_data.py` 是獨立使用者入口，只把 checkout 交給 `utils.data_sync`。Rclone 傳輸不解讀量測資料格式或實驗容器，依[模組定位](#模組定位)由 lib 實作。C21 禁止 lib 反向依賴 scripts。
 
-Fluxdep spectrum collection 的 v1→v2 轉換是一次性離線遷移。操作員明確執行 `python -m migrations.upgrade_spectrums`。轉換和入口都在 `migrations/`，`scripts/` 不保留舊入口的 shim。Runtime reader 只讀目前版本（v2），不 import 遷移模組。
+舊 Fluxdep spectrum collection 先備份，再用離線工具轉成 v3。操作員明確執行 `python -m migrations.upgrade_spectrums`。轉換和入口都在 `migrations/`，`scripts/` 不保留舊入口的 shim。共用工作檔 reader 只讀 v3，不 import 遷移模組。
 
 **邊界。** `zcu_tools` 不 import `zcu_lab`；框架也不 import `simulators`，由 `framework-no-simulators` 檢查。`tools/` 對 lab 也只直接 import assembly，固定 Pareto 場景不 import lab。`migrations/` 可直接 import 舊資料所屬的實驗與元件。Tests 不依賴 `zcu_lab`、`scripts`、實驗流程或預設值。框架測試用最小合成 workflow／adapter，框架 UI 用 ComponentDriver。Review 檢查 import，必要時 grep，不暫移 lab 跑 pytest、不加 `ZCU_LAB` 環境變數或 import hook。
 
@@ -256,13 +256,13 @@ Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`s
 
 ### Lab 定義與組合根
 
-**規則。** Lab 擁有宣告與模組佈局。唯一入口 `zcu_lab.assembly.lab_definitions()` 回傳 frozen `LabDefinitions`，只取得宣告，不註冊 components、不開 entry、不啟動 GUI 或 MCP。Lab 從已安裝的 `zcu_lab` 與 `zcu_tools` 定位 package roots，並提供 reload 邊界和額外 logging namespaces。九個欄位見 [Lab 組裝與註冊](../../zcu_lab/README.md#lab-組裝與註冊)。Framework 的四個入口各自擁有只含所需欄位的 Protocol：
+**規則。** Lab 擁有宣告與模組佈局。唯一入口 `zcu_lab.assembly.lab_definitions()` 回傳 frozen `LabDefinitions`，只取得宣告，不註冊 components、不開 entry、不啟動 GUI 或 MCP。Lab 從已安裝的 `zcu_lab` 與 `zcu_tools` 定位 package roots，並提供 reload 邊界和額外 logging namespaces。欄位見 [Lab 組裝與註冊](../../zcu_lab/README.md#lab-組裝與註冊)。Framework 的四個入口各自擁有只含所需欄位的 Protocol：
 
 | 入口 | Protocol owner（省略 `zcu_tools` 前綴） | 欄位 |
 | --- | --- | --- |
 | Measure GUI | `gui.app.measure.lab.MeasureGuiLab` | `register_components`、`register_experiments`、`templates`、`workflow_attachments`、`catalog_reload_policy` |
-| Fluxdep GUI | `gui.app.fluxdep.lab.FluxDepGuiLab` | `register_components`、`fluxdep_export_planner`、`component_flux_context_provider` |
-| Dispersive GUI | `gui.app.dispersive.lab.DispersiveGuiLab` | `register_components` |
+| Fluxdep GUI | `gui.app.fluxdep.lab.FluxDepGuiLab` | `register_components`、`fluxdep_export_planner`、`component_flux_context_provider`、`fluxdep_experiment_types` |
+| Dispersive GUI | `gui.app.dispersive.lab.DispersiveGuiLab` | `register_components`、`dispersive_experiments` |
 | Measure MCP | `mcp.measure.lab.MeasureMcpLab` | `register_components`、`recipes` |
 
 Lab 的 `register_experiments` 可接收選填 `record_source`，在 Registry 接受 Adapter 後交付該 key 和直接宣告常量或 factory 的模組。值與來源取自同一模組，不經 re-export、不讀 Run，也不另維護來源表。
@@ -351,14 +351,15 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 **規則。** Fluxdep 與 dispersive 共用讀檔、光譜投影及 fluxonium 目標判斷。腳本使用同一套 helper，不必啟動 GUI。
 
 - `datafile.read_spectrum_source` 讀取 native source。`analysis.fluxdep.native` 將已讀取的 Container 或 Labber 資料投影成光譜。
+- `resources.fluxdep_session_file` 讀寫 [spectrums v3](../storage-format-history/fluxdep-spectrums-v3.md)。Notebook 和 GUI 共用分析工作檔，數值分析及結果型別留在 `analysis`，離線轉換留在 `migrations`。
 - `resources.entry` 擁有 `AliasTable` 及其有序 alias mapping 的契約，見 [ADR-0063〈Global 與 point alias 表〉](0063-persistence-ownership.md#global-與-point-alias-表)。Alias 表不組裝分析目標，也不判斷元件 kind。
 - `gui.app.analysis_project.core` 的 `fluxonium_components` 是框架唯一判斷 fluxonium kind 的地方。兩個 app 都只接受 fluxonium 類目標。
 - `gui.app.fluxdep.core` 擁有 `export_fluxdep_fit`、匯出 planner 與收據型別、`require_export_unit`，以及 `component_flux_context` 和 `ComponentFluxProvider`。Predictor 與 dispersive 的檔案格式仍由 `resources` 擁有。
 - `gui.app.analysis_project` 的其餘模組組裝 `AnalysisEntry` 與 `AnalysisTarget`，處理 CLI、`EntryDialog`、`NativeSpectrumDialog` 及變數和軸的預選。`gui.app.fluxdep` 的其餘模組檢查 fit state，並從 GUI state 組裝結果圖與 helper 的輸入。
 
-**例子。** GUI 依 `project_root` 的路徑慣例開 entry，再選 component。未明選 component 時，GUI 以 global `qubit` alias 作預設，缺失或無效則由 dialog 要求明選。匯出時，GUI 檢查 fit 是否存在、是否過期及有無對齊譜，再把 `target.resource`、`target.component` 及對齊後的光譜交給 `export_fluxdep_fit`。腳本可直接傳入 `ResultEntry`、元件名稱與對齊後的光譜，不必建立 `AnalysisTarget` 或 `AlignmentPublication`。
+**例子。** GUI 依 `project_root` 的路徑慣例開 entry，再選 component。未明選 component 時，GUI 以 global `qubit` alias 作預設，缺失或無效則由 dialog 要求明選。手動匯出時，GUI 檢查 fit、分析目標和對齊譜是否齊備，再把 `target.resource`、`target.component` 及對齊後的光譜交給 `export_fluxdep_fit`。搜尋後改過輸入不阻止匯出已有的 fit，背景搜尋交付仍驗證輸入版本。腳本可直接傳入 `ResultEntry`、元件名稱與對齊後的光譜，不必建立 `AnalysisTarget` 或 `AlignmentPublication`。
 
-**邊界。** 這是兩個分析 app 的長期分工。兩個 `core` 各以一條 import-linter contract 落實[模組定位](#模組定位)的限制，並禁止 import 同一個 app 的其他模組。`gui.app.fluxdep.core` 可依賴 `gui.app.analysis_project.core`。共用 GUI、session、remote、measure 與 workflows 不依賴分析 owner，由 `shared-no-analysis-project` 檢查。Framework 不 import lab。舊 chip／qubit 目錄由 `migrations` 處理，app 不做相容讀取、不呼叫 Database Save，也不以 Notebook 的 `params.json` 作 fallback。`NativeSpectrumDialog` 只接收 caller 提供的裝置選項，不讀 component 或 predictor，也不處理 fluxdep 的 Type、Inherit 或 overlay。`nearest_existing` 仍歸 `gui.widgets.file_dialog`。
+**邊界。** 這是兩個分析 app 的長期分工。兩個 `core` 各以一條 import-linter contract 落實[模組定位](#模組定位)的限制，並禁止 import 同一個 app 的其他模組。`gui.app.fluxdep.core` 可依賴 `gui.app.analysis_project.core`。共用 GUI、session、remote、measure 與 workflows 不依賴分析 owner，由 `shared-no-analysis-project` 檢查。Framework 不 import lab。舊 chip／qubit 目錄由 `migrations` 處理，app 不做相容讀取、不呼叫 Database Save，也不以 Notebook 的 `params.json` 作 fallback。`NativeSpectrumDialog` 只接收 caller 提供的裝置選項，不讀 component 或 predictor，也不處理 fluxdep 的 Type、對齊來源或對齊參考線。`nearest_existing` 仍歸 `gui.widgets.file_dialog`。
 
 **否決的選項。**
 
@@ -372,15 +373,20 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 使用者 2026-12-12 裁定，取代 2026-10-27 由 `gui.app.analysis_project` 讀取 native source 的分工。使用者提出理由：「一致性與架構紀律很重要」。原始討論未入庫。
 
+使用者 2026-12-15 確認 spectrums v3 的 owner 與手動匯出不拒絕過期 fit。原始討論未入庫。
+
 ### Device snapshot 標量的解讀 owner
 
-**規則。** `device.snapshot_scalar_values` 是 acquisition snapshot 到 `DeviceScalar(value, unit)` 的唯一解讀入口。`analysis.flux` 擁有換算時的單位比對，apps 不解讀 driver settings 或 cfg。
+**規則。** `device` 擁有 acquisition snapshot 到 `DeviceScalar(value, unit)` 的解讀。`device.snapshot_scalar_values` 讀指名的儀器，`device.snapshot_numeric_values` 讀全部帶有限數值的儀器。Fluxdep Load 用後者保存每台有有限數值的儀器，不限於被掃儀器。`analysis.flux` 擁有換算時的單位比對，apps 不解讀 driver settings 或 cfg。
 
-**例子。** 儀器名稱缺席就不回該鍵；名稱在但 value 缺漏、為 bool 或非有限，報錯並指名。缺 unit 視為 native。詳細契約見 [Device README](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)及 docstring。
+**例子。** 指名讀取時，名稱缺席不回傳該鍵，名稱在但沒有有限數值則報錯。讀全部時，缺值、非數值、bool 或非有限數值都略過。兩種讀法都把缺單位視為 `native`，讀取的數值項帶無效單位就報錯並指名。詳細契約見 [Device README](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)。
 
-**邊界。** 被掃儀器的值來自掃描軸，不重用 snapshot 值。只比對實際參與換算的其他儀器，單位須完全相同，native 只等於 native，不換算。整份 snapshot 未記錄不等於已記錄但個別儀器缺席；個別缺席依 [[0082]] 貢獻 0。
+**邊界。** 這是 device 與呼叫模組之間的長期分工。Fluxdep Load 不比對 component 單位。換算時，被掃儀器的值來自掃描軸，不重加 snapshot 值。其他儀器只在參與換算時比對單位；單位須完全相同，`native` 只等於 `native`，不換算。整份 snapshot 未記錄不等於已記錄但個別儀器缺席；個別缺席依 [[0082]] 貢獻 0。
 
-**依據。** Advisor 於 2026-10-27 依同日使用者授權「C也是，可以直接派」代裁，未見使用者覆核這項分工的紀錄。原裁決未附入庫討論，見 Git `257e8cc3a`。
+**否決的選項。**
+- 替 `snapshot_scalar_values` 加上「全部儀器」模式。同一函式收到同一份含非數值項的 snapshot，會因模式不同而在報錯與略過之間切換。
+
+**依據。** 指名解讀的分工由 advisor 於 2026-10-27 代裁，使用者未覆核，見 Git `257e8cc3a`。讀取全部數值儀器由使用者 2026-12-14 在 fluxdep 載入改版中裁定，使用者 2026-12-15 確認實作規格。原始討論未入庫。
 
 ### 模組之間的合作
 
@@ -422,7 +428,6 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 | `program → resources` | `program` 改依賴 `cfg_model` 的 Protocol | C10 `ignore_imports`：`program.v2.modules*` → `resources.context` |
 | `notebook/analysis` | 通用分析移到 `analysis`；實驗專屬 helpers 已由 `zcu_lab` 附件擁有 | 尚未搬移 |
 | `utils` 的 `shot_classification`、`tomography` | 移到 `analysis` | 尚未搬移 |
-| `analysis/fluxdep/io.py` 直接用 h5py | 檔案讀寫移到 `datafile` | 尚未搬移 |
 
 ## 後果
 

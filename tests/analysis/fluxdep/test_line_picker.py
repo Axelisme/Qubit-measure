@@ -56,37 +56,33 @@ def test_flux_pick_inputs_own_read_only_data_with_axis_separation() -> None:
     assert inputs.min_distance == pytest.approx(0.1)
 
 
-def test_analyze_flux_pick_returns_terminal_positions_and_period_without_mutation() -> (
-    None
-):
+def test_analyze_flux_pick_accepts_close_lines_without_mutation() -> None:
     signals, devs, freqs = _spectrum()
     inputs = FluxPickInputs(signals, devs, freqs)
     state = FluxPickState(
-        flux_half=1.5, flux_int=-1.0, conjugate=True, magnitude_only=True
+        flux_half=1.5, flux_int=1.4375, conjugate=True, magnitude_only=True
     )
 
     analysis = analyze_flux_pick(inputs, state)
 
     assert analysis.flux_half == 1.5
-    assert analysis.flux_int == -1.0
-    assert analysis.flux_period == 5.0
+    assert analysis.flux_int == 1.4375
+    assert analysis.flux_period == 0.125
     assert state == FluxPickState(
-        flux_half=1.5, flux_int=-1.0, conjugate=True, magnitude_only=True
+        flux_half=1.5, flux_int=1.4375, conjugate=True, magnitude_only=True
     )
     np.testing.assert_array_equal(inputs.signals, signals)
     np.testing.assert_array_equal(inputs.dev_values, devs)
     np.testing.assert_array_equal(inputs.freqs, freqs)
 
 
-def test_analyze_flux_pick_rejects_close_lines_without_mutation() -> None:
+def test_analyze_flux_pick_rejects_coincident_lines() -> None:
     signals, devs, freqs = _spectrum()
     inputs = FluxPickInputs(signals, devs, freqs)
-    state = FluxPickState(flux_half=0.0, flux_int=0.05)
+    state = FluxPickState(flux_half=0.0, flux_int=0.0)
 
-    with pytest.raises(ValueError, match="flux lines must remain separated"):
+    with pytest.raises(ValueError, match="separated"):
         analyze_flux_pick(inputs, state)
-
-    assert state == FluxPickState(flux_half=0.0, flux_int=0.05)
     np.testing.assert_array_equal(inputs.signals, signals)
     np.testing.assert_array_equal(inputs.dev_values, devs)
     np.testing.assert_array_equal(inputs.freqs, freqs)

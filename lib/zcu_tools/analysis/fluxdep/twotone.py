@@ -11,7 +11,6 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .stroke import (
-    BRUSH_WIDTH_MAX,
     BRUSH_WIDTH_MIN,
     BrushMode,
     BrushPoint,
@@ -36,8 +35,8 @@ class TwoTonePickState:
     """Complete detached selection and tools for one captured TwoTone spectrum.
 
     mask has shape (N_device,N_frequency), dtype bool; True keeps a point.
-    params controls full-spectrum detection. width is a normalized radius in
-    [0,0.1], mode is select/erase.
+    params controls full-spectrum detection. width is a finite nonnegative
+    normalized radius; mode is select/erase.
     """
 
     mask: NDArray[np.bool_]
@@ -159,10 +158,10 @@ def stroke_twotone_state(
 ) -> TwoTonePickState:
     """Paint the selection once and update the tools used for the stroke.
 
-    Validate the complete sampling budget before painting. Return detached
-    state; ValueError leaves state/inputs unchanged for every invalid gesture.
+    Include cells within the finite nonnegative radius of the polyline. Return
+    detached state; ValueError leaves state/inputs unchanged for invalid gestures.
     """
-    _number(params.width, "width", BRUSH_WIDTH_MIN, BRUSH_WIDTH_MAX)
+    _validate_width(params.width)
     if params.mode not in ("select", "erase"):
         raise ValueError("mode must be select or erase")
     candidate = set_twotone_tool(inputs, state, BrushTool(params.width, params.mode))
@@ -278,12 +277,16 @@ def project_twotone_detection(
     )
 
 
-def _number(value: object, name: str, lower: float, upper: float) -> None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{name} must be a finite number in [{lower}, {upper}]")
-    # Compare bounds before conversion so arbitrarily large ints fail without overflow.
-    if not lower <= value <= upper:
-        raise ValueError(f"{name} must be a finite number in [{lower}, {upper}]")
+def _validate_width(width: object) -> None:
+    message = "width must be a finite non-negative number"
+    if isinstance(width, bool) or not isinstance(width, (int, float)):
+        raise ValueError(message)
+    try:
+        finite = math.isfinite(width)
+    except OverflowError as exc:
+        raise ValueError(message) from exc
+    if not finite or width < BRUSH_WIDTH_MIN:
+        raise ValueError(message)
 
 
 def _validate_vertices(vertices: tuple[BrushPoint, ...]) -> None:
@@ -311,6 +314,6 @@ def _validate_state(inputs: TwoToneInputs, state: TwoTonePickState) -> None:
         or state.mask.shape != inputs.spectrum.signals.shape
     ):
         raise ValueError("mask must be boolean and match signals shape")
-    _number(state.width, "width", BRUSH_WIDTH_MIN, BRUSH_WIDTH_MAX)
+    _validate_width(state.width)
     if state.mode not in ("select", "erase"):
         raise ValueError("mode must be select or erase")

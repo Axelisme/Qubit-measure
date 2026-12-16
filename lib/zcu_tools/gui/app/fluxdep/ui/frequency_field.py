@@ -52,19 +52,25 @@ class FrequencyField(QWidget):
         """Call callback after every text change, including set_value."""
         self._edit.textChanged.connect(lambda _text: callback())
 
-    def value(self) -> float | None:
-        """The entered frequency, or None when blank or not a number."""
+    def value(self, *, strict: bool = False) -> float | None:
+        """Return the GHz value, or None if blank. Strict mode rejects invalid text.
+
+        While typing, nonblank text such as an incomplete exponent normally
+        returns None. With strict=True it raises ValueError instead.
+        """
         text = self._edit.text().strip()
         if not text:
             return None
         try:
             return float(text)
         except ValueError:
+            if strict:
+                raise
             return None
 
     def set_value(self, value: float | None) -> None:
         """Show value in the field; None leaves it blank."""
-        self._edit.setText("" if value is None else f"{value:g}")
+        self._edit.setText("" if value is None else str(value).removesuffix(".0"))
 
     def mark_needed(self, *, needed: bool) -> bool:
         """Show the hint when needed and the field is blank; return whether it shows."""

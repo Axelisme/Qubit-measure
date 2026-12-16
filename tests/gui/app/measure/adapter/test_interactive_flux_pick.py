@@ -75,6 +75,25 @@ def test_current_request_without_parameters_builds_and_finishes_picker(
         session.dispose()
 
 
+def test_two_traces_open_and_finish_measure_picker(flux_plots: Plots) -> None:
+    inputs = FluxPickInputs(
+        np.array([[1j, 2j], [3j, 4j]]),
+        np.array([1.0, 3.0]),
+        np.array([4.0, 5.0]),
+    )
+    plugin = make_flux_pick_plugin(
+        inputs, force_magnitude=True, plots=flux_plots, result_builder=render_flux_pick
+    )
+    session = plugin.open(ManualOwnerScheduler())
+    try:
+        result = plugin.finish(session)
+        assert result.flx_half == 2.0
+        assert result.flx_int == 3.0
+        assert result.flx_period == 2.0
+    finally:
+        session.dispose()
+
+
 @pytest.mark.parametrize("entrypoint", ["factory", "twotone"])
 @pytest.mark.parametrize("half", [None, 0.5])
 def test_current_request_uses_fixed_parameter_calibration(
@@ -119,7 +138,7 @@ def test_plugin_typed_actions_and_commands_share_committed_state():
     assert start.magnitude_only is True
     assert start.conjugate is False
 
-    plugin.actions.move.execute(session, ("half", start.flux_half + 0.6))
+    plugin.actions.set_lines.execute(session, (start.flux_half + 0.6, start.flux_int))
     after_gui = session.snapshot()
     assert after_gui.flux_half == pytest.approx(start.flux_half + 0.6)
     assert after_gui.flux_int == start.flux_int

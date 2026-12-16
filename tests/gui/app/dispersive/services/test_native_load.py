@@ -41,7 +41,7 @@ def test_native_projection_uses_recorded_frame_and_ignores_scanned_snapshot(
     )
     state = native_state
     LoadService(state).load_onetone(
-        str(path), selection=NativeSpectrumSelection("signal", "bias", "bias")
+        str(path), "bias", selection=NativeSpectrumSelection("signal", "bias")
     )
     assert state.onetone is not None
     assert (state.onetone.device, state.onetone.unit) == ("bias", "A")
@@ -67,7 +67,7 @@ def test_invalid_other_device_is_named_before_publication(
     path = native_spectrum_file(tmp_path / "invalid.h5", {"coil": scalar})
     with pytest.raises(ValueError, match="coil"):
         LoadService(native_state).load_onetone(
-            str(path), selection=NativeSpectrumSelection("signal", "bias", "bias")
+            str(path), "bias", selection=NativeSpectrumSelection("signal", "bias")
         )
     assert native_state.onetone is None
 
@@ -75,7 +75,7 @@ def test_invalid_other_device_is_named_before_publication(
 def test_snapshot_absent_devices_contribute_zero(tmp_path, native_state):
     path = native_spectrum_file(tmp_path / "empty.h5", {})
     LoadService(native_state).load_onetone(
-        str(path), selection=NativeSpectrumSelection("signal", "bias", "bias")
+        str(path), "bias", selection=NativeSpectrumSelection("signal", "bias")
     )
     assert native_state.onetone is not None
     np.testing.assert_allclose(native_state.onetone.raw["fluxs"], [1.75, 2.25])
@@ -86,7 +86,7 @@ def test_unknown_source_device_is_named(tmp_path, native_state, snapshot):
     path = native_spectrum_file(tmp_path / "unknown.h5", snapshot)
     with pytest.raises(ValueError, match="unknown"):
         LoadService(native_state).load_onetone(
-            str(path), selection=NativeSpectrumSelection("signal", "bias", "unknown")
+            str(path), "unknown", selection=NativeSpectrumSelection("signal", "bias")
         )
     assert native_state.onetone is None
 
@@ -105,12 +105,12 @@ def test_metadata_absence_is_distinct_from_invalid_metadata(
     message = "snapshot.*bias.*coil" if metadata is None else "/docs/metadata"
     with pytest.raises(ValueError, match=message):
         LoadService(native_state).load_onetone(
-            str(path), selection=NativeSpectrumSelection("signal", "bias", "bias")
+            str(path), "bias", selection=NativeSpectrumSelection("signal", "bias")
         )
     assert native_state.onetone is None
 
 
-def test_historical_native_single_device_keeps_unnamed_source(tmp_path):
+def test_historical_native_single_device_keeps_selected_device(tmp_path):
     path = native_spectrum_file(tmp_path / "history.h5", None)
     state = DispersiveState()
     state.set_fit_inputs(
@@ -119,10 +119,10 @@ def test_historical_native_single_device_keeps_unnamed_source(tmp_path):
         )
     )
     LoadService(state).load_onetone(
-        str(path), selection=NativeSpectrumSelection("signal", "bias", "bias")
+        str(path), "bias", selection=NativeSpectrumSelection("signal", "bias")
     )
     assert state.onetone is not None
-    assert state.onetone.device == "unnamed_device"
+    assert state.onetone.device == "bias"
     np.testing.assert_allclose(state.onetone.raw["fluxs"], [0.75, 0.25])
 
 
@@ -136,7 +136,7 @@ def test_native_axis_unit_is_checked_for_the_unique_unrecorded_device(tmp_path):
     )
     with pytest.raises(ValueError, match="bias.*unit.*A.*V"):
         LoadService(state).load_onetone(
-            str(path), selection=NativeSpectrumSelection("signal", "bias")
+            str(path), "bias", selection=NativeSpectrumSelection("signal", "bias")
         )
     assert state.onetone is None
 
@@ -144,11 +144,11 @@ def test_native_axis_unit_is_checked_for_the_unique_unrecorded_device(tmp_path):
 def test_native_requires_explicit_variable_axis_and_instrument(tmp_path, native_state):
     path = native_spectrum_file(tmp_path / "explicit.h5", {})
     service = LoadService(native_state)
-    with pytest.raises(ValueError, match="variable.*device_axis.*device"):
-        service.load_onetone(str(path))
+    with pytest.raises(ValueError, match="variable.*device_axis"):
+        service.load_onetone(str(path), "bias")
     with pytest.raises(ValueError, match="missing.*signal.*bias.*frequency"):
         service.load_onetone(
-            str(path), selection=NativeSpectrumSelection("missing", "bias", "bias")
+            str(path), "bias", selection=NativeSpectrumSelection("missing", "bias")
         )
     assert native_state.onetone is None
 
@@ -176,7 +176,8 @@ def test_explicit_variable_and_reversed_axes_reach_the_shared_projection(
     )
     LoadService(native_state).load_onetone(
         str(path),
-        selection=NativeSpectrumSelection("second", "bias", "bias"),
+        "bias",
+        selection=NativeSpectrumSelection("second", "bias"),
         transpose_axes=True,
     )
     assert native_state.onetone is not None

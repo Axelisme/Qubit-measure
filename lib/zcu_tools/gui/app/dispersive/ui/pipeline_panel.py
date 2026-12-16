@@ -46,6 +46,7 @@ from qtpy.QtWidgets import (
 )
 
 from zcu_tools.analysis.dispersive.models import PreprocessResult
+from zcu_tools.gui.app.analysis_project import spectrum_display_name
 from zcu_tools.gui.app.analysis_project.entry_dialog import EntryDialog
 from zcu_tools.gui.app.dispersive.controller import Controller
 from zcu_tools.gui.app.dispersive.services.viz import (
@@ -58,8 +59,10 @@ from zcu_tools.gui.app.dispersive.services.viz import (
     update_bare_line,
     update_sample_dots,
 )
+from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.ports import BackgroundError
+from zcu_tools.gui.widgets.load_dialog import LoadLocation
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
 from .error_messages import friendly_fit_message, friendly_io_message
@@ -114,12 +117,21 @@ class _AutoTuneResult:
 class PipelinePanelWidget(QWidget):
     """The dispersive single-flow analysis panel."""
 
-    def __init__(self, ctrl: Controller, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        ctrl: Controller,
+        parent: QWidget | None = None,
+        *,
+        experiments: frozenset[str] = frozenset(),
+    ) -> None:
+        """Build the predictor/fit views and retain run names for one-tone Skip."""
         from qtpy.QtCore import QTimer
 
         super().__init__(parent)
         self._ctrl = ctrl
+        self._experiments = experiments
         self._runner = BackgroundRunner(self)
+        self._load_location: LoadLocation | None = None
         self._tune_artists = None
         # Points at whichever step's busy bar is currently active (preprocess /
         # predict). Both run a black-box compute, so the bars are indeterminate.
@@ -381,6 +393,7 @@ class PipelinePanelWidget(QWidget):
             self._ctrl.setup_project(target)
             self._inputs_label.setText(f"{target.entry} / {target.component}")
             self._onetone_label.setText("(no one-tone loaded)")
+            self._onetone_label.setToolTip("")
             self._export_label.clear()
             self._diag_figure.clear()
             self._diag_canvas.draw_idle()
@@ -431,21 +444,19 @@ class PipelinePanelWidget(QWidget):
     def _on_load_onetone(self) -> None:
         from qtpy.QtCore import Qt
 
-        from zcu_tools.gui.app.analysis_project.native_dialog import NativeDeviceChoices
+        from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 
         from .load_dialog import LoadOnetoneDialog
-        from .paths import raw_onetone_dir
 
-        start = raw_onetone_dir(self._ctrl.get_project_root())
         inputs = self._ctrl.state.fit_inputs
         if inputs is None:
             return
+        names = tuple(inputs.flux.period)
         dialog = LoadOnetoneDialog(
+            DeviceChoices(names, default=names[0] if names else "", closed=True),
             self,
-            start_dir=start,
-            choices=NativeDeviceChoices(
-                inputs.flux.unit, next(iter(inputs.flux.period), None)
-            ),
+            experiments=self._experiments,
+            location=self._load_location,
         )
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
@@ -456,24 +467,31 @@ class PipelinePanelWidget(QWidget):
             try:
                 name = self._ctrl.load_onetone(
                     req.filepath,
+                    req.device,
                     transpose_axes=req.transpose_axes,
                     selection=req.selection,
                 )
-            # tolerated: Isolate arbitrary loader/provider failures from Qt.
+            # tolerated: Isolate arbitrary spectrum load failures from Qt.
             except Exception as exc:  # noqa: BLE001
                 self._warn(
                     "Load one-tone failed",
                     friendly_io_message("Load", req.filepath, exc),
                 )
                 return
-            self._onetone_label.setText(f"Loaded: {name}")
+            self._onetone_label.setText(f"Loaded: {spectrum_display_name(name)}")
+            self._onetone_label.setToolTip(name)
             self._sync_enabled()
 
-        dialog.accepted.connect(_on_accepted)
+        scope = LifetimeScope(dialog)
+
+        def _on_finished() -> None:
+            self._load_location = dialog.load_location()
+            self._onetone_dialog = None
+            scope.close()
+
+        scope.connect(dialog.accepted, _on_accepted)
+        scope.connect(dialog.finished, _on_finished)
         self._onetone_dialog = dialog  # hold a reference so it is not GC'd while open
-        dialog.finished.connect(
-            lambda _result=0: setattr(self, "_onetone_dialog", None)
-        )
         dialog.open()
 
     # --- section 3: preprocess ------------------------------------------

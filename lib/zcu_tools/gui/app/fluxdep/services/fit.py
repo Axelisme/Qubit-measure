@@ -46,6 +46,7 @@ from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputEr
 from zcu_tools.progress_bar import BaseProgressBar, use_pbar_factory
 
 from ..database import read_fluxdep_database_info
+from .store import SelectionService
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,7 @@ class SearchInput:
     optional r_f/sample_f GHz values injected. bounds holds EJ/EC/EL GHz limits.
     render_frame owns the same capture's copied source backgrounds/calibration
     for the Show overlay, retained with the recorded result until cleared.
+    session_revision identifies the work present when the original was captured.
     The arrays and transition lists belong to this snapshot, never live State.
     """
 
@@ -72,6 +74,7 @@ class SearchInput:
     # Owner-captured dependency graph/counters, including zero-point sources.
     stages: tuple[PipelineStage, ...]
     render_frame: SearchRenderFrame
+    session_revision: int = 0
 
 
 class FitService:
@@ -79,6 +82,7 @@ class FitService:
 
     def __init__(self, state: FluxDepState) -> None:
         self._state = state
+        self._selection = SelectionService(state)
         self._export_planner: core.ExportPlanner | None = None
         self._flux_context_provider: core.ComponentFluxProvider | None = None
 
@@ -137,26 +141,15 @@ class FitService:
     def selected_pointcloud(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """The *selected* subset of the joint (flux, freq) cloud — the search input.
 
-        Concatenates every spectrum's selected points (insertion order), then
-        applies the per-spectrum Filter masks projected in the same order.
-        With no mask set, every point is included. Republished points are
-        all-selected without changing any other spectrum's exclusions.
+        Use the current region masks and joint downsample projection in spectrum
+        order. Points use the current per-spectrum alignment. Raise
+        FailedPreconditionError (spectrum_not_aligned) if points lack alignment.
         """
-        flux_parts: list[NDArray[np.float64]] = []
-        freq_parts: list[NDArray[np.float64]] = []
-        for entry in self._state.spectrums.values():
-            flux_parts.append(np.asarray(entry.points["fluxs"], dtype=np.float64))
-            freq_parts.append(np.asarray(entry.points["freqs"], dtype=np.float64))
-        if flux_parts:
-            fluxs = np.concatenate(flux_parts)
-            freqs = np.concatenate(freq_parts)
-        else:
-            fluxs = np.empty(0, dtype=np.float64)
-            freqs = np.empty(0, dtype=np.float64)
-
-        mask = self._state.selection_mask()
-        if mask is None:
+        kept = self._selection.kept_points()
+        fluxs, freqs = self._selection.derive_pointcloud()
+        if not kept:
             return fluxs, freqs
+        mask = np.concatenate(tuple(kept.values()))
         return fluxs[mask], freqs[mask]
 
     # --- search ----------------------------------------------------------
@@ -167,7 +160,8 @@ class FitService:
         Rejects foreign threads, missing database path and empty selected cloud.
         Kernel validation of bounds, transitions and database contents happens
         during compute_search.
-        FailedPreconditionError reasons are no_search_db or no_selected_points.
+        FailedPreconditionError reasons are no_search_db, spectrum_not_aligned
+        or no_selected_points.
         Foreign threads raise RuntimeError.
         """
         self._state.assert_owner_thread()
@@ -193,6 +187,7 @@ class FitService:
             bounds=ParamBounds(EJ=fit.EJb, EC=fit.ECb, EL=fit.ELb),
             stages=self._state.pipeline_snapshot(),
             render_frame=self._state.capture_render_frame(),
+            session_revision=self._state.session_revision,
         )
 
     def compute_search(
@@ -262,9 +257,9 @@ class FitService:
     def export_params_receipt(self) -> core.FitExportReceipt:
         """Export the current fit for the first aligned spectrum, even with zero points.
 
-        Must run on the State owner thread. Reject a missing or stale fit,
-        missing alignment or target, or an unconfigured export planner with
-        FailedPreconditionError before writing. export_fluxdep_fit owns the
+        Must run on the State owner thread. Input edits after the fit do not
+        prevent manual export. Reject a missing fit, alignment or target, or
+        an unconfigured export planner before writing. export_fluxdep_fit owns the
         predictor, global parameter and ledger writes and returns their receipt.
         """
         self._state.assert_owner_thread()
@@ -273,13 +268,6 @@ class FitService:
             raise FailedPreconditionError(
                 "no fit result to export (run search first)",
                 reason_code="no_fit_result",
-            )
-
-        reasons = self._state.fit_stale_reasons
-        if reasons:
-            raise FailedPreconditionError(
-                f"fit is stale: {'; '.join(reasons)}",
-                reason_code="fit_stale",
             )
 
         aligned = next((e for e in self._state.spectrums.values() if e.aligned), None)

@@ -17,6 +17,12 @@ Follow the experiment's **Guide** to complete the required calibrations and chec
 
 Hover over the top-level experiment tab to see whether the data came from the current Run or was loaded from a file, and from which file. When recorded, the tooltip also shows the original Entry and Point and the full Run ID. This information does not change when you switch entries or points. You do not need to click **Analyze** first.
 
+## Place flux lines
+
+In the Measure flux picker, click near a line to select it, move the pointer to preview the new position, then click again to place the line. You can also enter a position in **Half:** or **Integer:** in the device's native units and press Enter. **Conjugate Line** moves both lines by the same amount. **Swap Lines** exchanges their roles. **Auto Align** searches for nearby positions with lower mirror loss.
+
+With Enter, the lines can be arbitrarily close but cannot coincide. The picker leaves invalid text in a red field and shows the reason in the status and tooltip. Enter only moves the lines. Click **Done** to produce the analysis result, or **Cancel** to leave without one.
+
 ## Review and apply calibrations
 
 If analysis proposes calibrations, check the plots, current values, proposed values, and destinations in that page's **Writeback preview**. The preview resolves proposals using the source of the Run or loaded result. The write goes to the entry or point active when you click the button. Check the preview again after switching destinations.
