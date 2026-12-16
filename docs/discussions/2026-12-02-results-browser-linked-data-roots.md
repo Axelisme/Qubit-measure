@@ -3,8 +3,8 @@ date: 2026-12-02
 status: active
 superseded_by: null
 related:
-  - ../adr/0067-gui-application.md#results-browser-唯讀檢視
-  - ../data-sync.md#連結-checkout-與開啟其他來源
+  - ../adr/0092-experiment-figure-presentation.md#results-browser-唯讀檢視
+  - ../data-sync.md#link-a-checkout-or-open-another-source
   - 2026-11-18-results-browser-open-speed.md
 basis:
   repo_commit: 8842e8f84907ebc9182304a289b7fc52a947f011
@@ -15,31 +15,14 @@ basis:
 
 ## 結論
 
-使用者於 2026-12-02 答「好，採用」。Results index 綁定 `Database` 和 `result` 各自的實體目錄。原先列出 A 的索引遇到 `Database` 改指 B，不把檔案讀取或 Open 轉到 B。操作契約由 [ADR-0067](../adr/0067-gui-application.md#results-browser-唯讀檢視) 定義。
+使用者 2026-12-02 裁定 Results index 固定當時 `Database` 和 `result` 的實體目錄，設定根可為目錄連結。若 `Database` 從 A 改指 B，舊索引拒絕後續的縮圖讀取或 Open，既不重開 A 的成員也不轉到 B，提示[重啟 Measure GUI](../data-sync.md#link-a-checkout-or-open-another-source)，不自動換源。2026-12-15 [移除 ledger fallback](../adr/0092-experiment-figure-presentation.md#results-browser-唯讀檢視)後，索引不再綁 `result`；固定 Database 與改指拒絕的規則保留。
 
-## 問題
+## 為什麼允許根連結，卻不接受改指
 
-同步工具在 Windows 建立 NTFS junction，在 Linux 和 macOS 建立目錄符號連結。舊掃描把 checkout 的 `Database` 連結當成路徑逸出，Results Browser 因此沒有列出已保存的 run。使用者問：「這是好維護的設計嗎？有沒有可能的隱患呢？」
+同步工具在 Windows 用 NTFS junction，在 Linux 和 macOS 用目錄 symlink。舊掃描把 checkout 的 Database 根連結視為逸出，所以看不到已保存的 run。只做 Windows 特例會讓等效的目錄連結有不同契約；遞迴接受根以下的連結又會擴大原可讀範圍。當時從 Native metadata 取到 run ID 就以它找 ledger 取得事件。沒有 run ID 才按成功保存事件的確切成員路徑找，不猜目錄後綴；核對到事件也不增加讀檔權限。`result` 缺失或無法讀取時，Database runs 仍可列，無法補的身分留空。
 
-允許連結後，還要處理連結在掃描後改指的情況。不同來源可以有同一個 entry、run 目錄和檔名。這些名稱相同，不表示兩份檔案有共同來源。
+採掃描入口一次解析設定根，把實體目錄交背景批次及索引，縮圖和 Open 用索引確認的成員。不同來源可以有同名 entry、run 目錄或檔名，不能據此當作同一份結果。若開檔時只用索引的原實體路徑，雖然不會讀到 B，使用者選 B 後仍能在舊畫面操作 A；重綁或重掃則會讓已呈現清單換來源。因此比對後拒絕。GUI 重開仍沿用[本次背景索引](2026-11-18-results-browser-open-speed.md#結論)，RPC 仍[每次另掃](../adr/0092-experiment-figure-presentation.md#results-browser-唯讀檢視)。通過重驗的 Open 交既有 Load admission。
 
-## 考慮過的選項與比較
+## 驗證與邊界
 
-在掃描入口解析兩個設定根，把實體位置交給背景批次和最終索引。縮圖檢查和 Open 從該索引取得成員。這使不同平台共用路徑契約，並保留 [開窗與背景索引](2026-11-18-results-browser-open-speed.md) 的先例：GUI 隱藏再開沿用 app 索引，RPC 各自新掃描。
-
-也可以開檔時只用原實體路徑。這不會讀到 B，卻會讓 A 的操作在 checkout 已選 B 後繼續成功。比對設定根後拒絕讀取，能讓操作者知道要重啟，而不是從舊畫面猜目前來源。Open 仍由既有 Load admission 驗證內容。
-
-## 被否決的選項與理由
-
-- 只為 Windows junction 加特例，會讓兩種目錄連結走不同契約，卻解的是同一個來源解析問題。
-- 遞迴接受根以下的連結，會改變原本索引可讀取的範圍。Ledger 仍只提供歷史身分，不能提供額外讀檔權限。
-- 改指時重綁或自動重掃，會改變已呈現清單的來源。這次只拒絕後續存取並提示重啟，不提供即時換源。
-
-## 留下的問題
-
-固定的是實體目錄路徑，不是每個檔案的內容。檢查與開檔之間仍可能發生變更。Linux 的 ComponentDriver 情境驗證目錄 symlink；NTFS junction 的原生執行需另行核對。Save、直接 Load、資料格式及同步工具不因本裁決調整。
-
-## 依據
-
-- 2026-12-02 的使用者裁決與維護性問題記在原始工作檔，未入庫；裁決和取捨保留於本篇及 ADR。
-- [Results index 公開接縫](../../tests/gui/app/measure/services/test_results_index.py) 與 [Results Browser 元件情境](../../tests/gui/app/measure/ui/test_results_browser_actions.py) 驗證舊索引拒絕改指、正常 Open 移交與縮圖重用前的檢查。
+固定的是實體目錄，不凍結檔案；檢查與開檔間仍可能變更。不改 Save、直接 Load、格式或同步工具。Linux 的 ComponentDriver 情境驗目錄 symlink；NTFS junction 仍在支援範圍，當時沒有 Windows 環境，使用者選擇先提交、日後自行實測。[索引改指與讀取案例](../../tests/gui/app/measure/services/test_results_index.py)與[視窗改指及縮圖重驗情境](../../tests/gui/app/measure/ui/test_results_browser_actions.py)驗改指拒絕、Open 移交及縮圖重用檢查。討論未入庫。

@@ -3,7 +3,7 @@ date: 2026-11-23
 status: superseded
 superseded_by: 2026-11-23-singular-matrix-as-absent.md
 related:
-  - ../adr/0069-experiment-core-and-frontends.md
+  - ../adr/0092-experiment-figure-presentation.md#三種分析生命週期
   - ../adr/0074-flat-readout-module.md
   - 2026-11-22-fastflux-distortion-fit-failure.md
   - 2026-11-22-figures-only-analyze.md
@@ -16,35 +16,20 @@ basis:
 
 ## 結論
 
-Designer 在 2026-11-23 代裁：MIST 的 frequency、gain、preparation frequency，另加 reset check、single-shot T1 與 T1 with tone，共六個 circle 一維 Analyze，若保存的讀出矩陣奇異，或把有限分類比例解成非有限值，只畫同次 Run 的 G/E/Other 分類比例。圖標為 `classified fractions`，附 `Readout correction unavailable`，log 留數值原因。這些是已分類的 shot 比例，不是原始 IQ、純態人口或新的校準樣本。
+2026-11-23，designer 依夜間可代作方向裁決、事後待使用者覆核的授權決定：保存的讀出矩陣若奇異，或反解把有效點變成非有限值，六個一維 circle 入口只畫同次 Run 的 G/E/Other 分類比例。這不是使用者的裁定；同日[使用者改為與無矩陣相同的路徑](2026-11-23-singular-matrix-as-absent.md)，不再限定只出圖。
 
-沿用既有 figures-only 發布。直接呼叫回 `None`，完成只代表發布了圖。GUI 與 MCP 保留本次 Run 的採集設定行。按操作查詢的數值摘要是 `{}`，沒有 fit 或 reset 統計，也不留下前一次的寫回提議。這項代裁待使用者追認，不是使用者親自採用的 fallback 原則。
+## 當時為什麼只出圖
 
-## 問題
+Load 不重播 Live，Analyze 在求解失敗時又會在畫圖前中止。例如重開 T1 with tone，保存的矩陣可能連兩種準備都分不開，操作員因此看不到兩種準備隨曝光時間的分類趨勢。保存格式允許有限但不滿秩的矩陣，有些矩陣也會把有限輸入解成非有限。改成較清楚的 Analyze 失敗訊息，雖比直接丟 NumPy 例外易讀，仍沒有新圖可替換同源的舊分析。
 
-例如重開一個 T1 with tone Run，保存的矩陣可能連兩種準備狀態都分不開。先前 Analyze 會在畫圖前因求解失敗而中止。Load 不重播 Live，操作員因此連曝光期間兩種準備的分類趨勢也看不到。保存格式允許有限但不滿秩的矩陣；另有能求解、卻將有限輸入解成非有限值的矩陣。兩者都沒有可用的校正系列。
+代裁範圍是 MIST frequency、gain、preparation frequency，reset check、Single-shot T1 與 T1 with tone。各入口需自行保留座標與分支。圖標 `classified fractions` 並說明 `Readout correction unavailable`，log 記數值原因。圖是已分類的 shot 比例，不是原始 IQ、純態布居或新校準樣本。沿用 [figures-only 發布](2026-11-22-figures-only-analyze.md)：呼叫回 `None`，GUI／MCP 保留同次採集行，[按操作查詢的數值摘要為 `{}`](../../lib/zcu_tools/gui/app/measure/remote/README.md#analysis-presentation)，沒有 fit、reset 統計或沿用的 Writeback。完成只表示發布圖。
 
-缺 error bar 是不同的問題。只要校正點有限，就保留不截斷的點；沒有有限 shot SEM 才省掉該棒，不按矩陣條件數另設門檻。原本缺測的分類點不算求解溢位，沒有保存矩陣也仍走原本路徑。
+點有限就保留未截斷的點；只有 SEM 不有限就省掉該棒，不按條件數設門檻。原本缺測不是溢位，原本沒有矩陣仍走既有路徑。偽逆、live library 或把分類比例當校正值，都會換掉估計量或來源。當時沒找到需要程式解碼的新狀態，未加 RPC 結果型別。
 
-## 選項與取捨
+## 為什麼不把 centroid3 一起改
 
-- 照原樣失敗最省改動，但只留下 NumPy 例外。改成帶原因的 Analyze 失敗會讓訊息可讀，仍不會從這個 Run 發布新圖，也不會替換同源先前的分析。
-- 六個 circle 入口發布分類圖需要各自保留座標與分支。好處是操作員仍能看已發生的分類計數，前端不必增加新的成功狀態。T1 with tone 可看到兩種準備的曝光時間曲線，但沒有衰減擬合或常數。
-- 若也讓一維 Raman／STIRAP delay 只發布分類圖，兩個具名 recipe 就不能照現在的型別讀取結果。只替兩者換錯誤文字也不會產生可看的圖，還要把 Raman 的一、二維錯誤分支拆開。
-
-## 未採用
-
-沒有拿分類比例代校正數值擬合，也沒有用偽逆或 live library 補解。這些做法會換掉估計量或校準來源。也沒有新增能在 RPC 上解碼的校正結果型別。當時沒有 caller 需要機器判讀這個結果，已有具名圖加空摘要的通道。
-
-Raman frequency／gain、STIRAP delay 與二維分析留在既有契約。兩個 recipe 在 Analyze 失敗後仍按原路徑嘗試保存 counts；不把失敗改成可供 recipe 消費的空摘要。
-
-## 留下的問題
-
-當時未找到需要變更 centroid3 recipe 契約的 caller。若日後需要一維 centroid3 的同類診斷，須先決定具名 recipe 要如何區分無校正結果與成功的數值摘要。
+一維 Raman（frequency、gain）、STIRAP delay 若改成空數值摘要，既有兩個具名 recipe 無法按原型別消費。只翻譯錯誤也不出圖，還要把 Raman 一維、二維錯誤分開。當時保留這些入口與二維分析的原契約；兩個 recipe 失敗後仍嘗試保存 counts，不把失敗改成成功。當時沒找到需要改 centroid3 recipe 契約的呼叫者，留待有診斷需求再定具名結果；後來[另定無校正分類圖和摘要](2026-11-23-classified-raman-stirap-analysis.md)。
 
 ## 依據
 
-- 2026-11-23 使用者對誤差棒說「反演出來的量如果可以從變異矩陣推導那也畫。」並答「1B 23可以」。討論中也說「我認同判斷標準是『事實』還是『判斷』」。這些話支撐固定矩陣、保留可算的點與棒，以及圖如實呈現觀察；不等於使用者選了這項失敗分支。
-- 使用者曾說「分析是客觀的，可以有擬合品質之類的，完全不知道寫回的概念，這是有意的認知隔離。」這次沿用 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#三種分析生命週期) 的 core 與 adapter 分工，也沿用 [ADR-0074](../adr/0074-flat-readout-module.md) 的 saved cfg 校準來源與 centroid3 preparation-label 量義。
-- [Live-only figures-only Analyze](2026-11-22-figures-only-analyze.md) 已用同次 Run 的具名圖和採集行，不造空的分析型別。[Fast-flux 頻譜擬合失敗](2026-11-22-fastflux-distortion-fit-failure.md) 保留整次失敗，因一列失敗會影響主結果的參考；本題的分類比例可直接從各點 counts 計算，不依賴那個失敗的解。
-- 2026-11-23 使用者授權「我要去睡了，之後由你代裁並推進，包含方向裁決」，並說「不應該有需要等我判斷的事項，一律都由你代裁後我回來追認」。Designer 據此代裁。當時的調查與 NumPy 驗算未入庫；驗算分開核對真奇異、近奇異但有有限解，以及有限分類比例的反解溢位。
+使用者對有限點、可估棒及[圖上報事實、不報寫回建議](2026-11-23-inverted-error-bars-and-figure-facts.md)的裁定提供原則，不等於選了這條 fallback。當時也沿用使用者對分析與寫回的隔離：「分析是客觀的，可以有擬合品質之類的，完全不知道寫回的概念，這是有意的認知隔離。」[ADR-0092 的三種分析生命週期](../adr/0092-experiment-figure-presentation.md#三種分析生命週期)說明既有發布分工；[ADR-0074 的 saved cfg 校準來源](../adr/0074-flat-readout-module.md#classifier-隨-readout-保存)也照舊。與 [Fast-flux 頻譜擬合失敗](2026-11-22-fastflux-distortion-fit-failure.md)不同，分類比例只用各點 counts，不倚賴失敗的反解或跨列參考。當時調查及分辨奇異、近奇異有限解和溢位的驗算未入庫。

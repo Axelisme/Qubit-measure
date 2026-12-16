@@ -40,6 +40,6 @@ R0 讀者懂物理、不看實作，只看表單、guide、Live、Analyze 圖與
 
 11-22 稍後，[連線與 spectrum 討論](2026-11-22-data-point-lines.md)取消一維 spectrum 的 shot SEM 例外，二維圖仍不套用；[共用摘要討論](2026-11-22-shared-presentation-facts.md#結論)定下哪些採集資料列入摘要。各家族先用已有資料，不把未做的共用能力當成已交付。
 
-11-23，[圖上事實與寫回建議](2026-11-23-inverted-error-bars-and-figure-facts.md#圖上事實與寫回建議)撤回在原生圖上顯示既有選取判定的規則。
+11-23，[圖上事實與寫回建議](2026-11-23-inverted-error-bars-and-figure-facts.md#圖報數值writeback-報建議)撤回在原生圖上顯示既有選取判定的規則。
 
 12-06，[來源提示](2026-12-06-measure-tab-source-tooltip.md)讓 GUI Run 身分另顯示在頂層實驗 tab 的 tooltip，不改採集摘要或 MCP。

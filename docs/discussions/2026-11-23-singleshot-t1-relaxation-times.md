@@ -3,7 +3,7 @@ date: 2026-11-23
 status: superseded
 superseded_by: 2026-11-23-singleshot-t1-amplitude-naming.md
 related:
-  - ../adr/0069-experiment-core-and-frontends.md#呈現規範
+  - ../adr/0092-experiment-figure-presentation.md#呈現規範
   - ../adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1
   - ../adr/0073-measure-form-derivation.md#form-的形狀與初值
   - 2026-11-23-inverted-error-bars-and-figure-facts.md
@@ -17,32 +17,22 @@ basis:
 
 ## 結論
 
-2026-11-23，designer 依夜間授權代裁，待使用者覆核。普通 single-shot T1 與固定 probe tone 版在 Analyze 圖由短到長列出兩個模型衰減時間，保留實驗名與 reduced χ²。不指定其中一個為 qubit T₁。固定 tone 版仍提議把較短時間存入 `$qubit.ext.t1_with_tone`。固定 tone、tone gain 和 tone frequency 表單以其五倍作為 exposure Stop 初值。普通版不寫回，`$qubit.t1` 不變。
+2026-11-23，使用者授權夜間可代作方向裁決、回來再追認。Designer 據此代裁：普通和固定 probe tone 的 Single-shot T1 在 Analyze 圖從短到長列兩個模型衰減時間，保留實驗名與 reduced χ²，不指定 qubit T₁。普通版不提案；固定 tone 仍提議寫入較短值。固定 tone、tone gain、tone frequency 的 exposure Stop 初值仍是已存值的五倍。
 
-## 問題
+同日，[使用者改以振幅命名、兩版都用主模提案](2026-11-23-singleshot-t1-amplitude-naming.md)。五倍初值保留。
 
-兩個實驗用同一組轉移率擬合 g、e 兩種準備的 G/E/Other 分類比例。Other 是分類器的結果，不是已識別的能階。`calc_lambdas` 將模型特徵值的負實部由小到大排列。兩個非定常衰減率取倒數後，`t1 = 1/lambdas[2]` 較短，`t1_b = 1/lambdas[1]` 較長。這個欄位順序在 `d0c2d75e7` 已定；`d90838e2f` 沿用數值，卻把 `t1` 標成 `Slow T₁`，把 `t1_b` 標成 `Fast T₁`。`12702c57c` 又把同樣的快慢寫進兩份 guide，並說 tone 版寫回慢模，但 adapter 一直提議 `t1`。
+## 為什麼先取消快慢標籤
 
-## 選項與取捨
+模型用 g、e 兩種準備的 G/E/Other 分類比例共擬合轉移率。Other 是分類結果，並非已識別能階。`d0c2d75e7` 的 `calc_lambdas` 把特徵值的負實部由小到大排，`t1 = 1/lambdas[2]` 較短，`t1_b = 1/lambdas[1]` 較長。`d90838e2f` 卻標短的 Slow T₁、長的 Fast T₁。`12702c57c` 把錯標寫進兩份 guide，又說 tone 版寫回慢模；adapter 一直提議較短的 `t1`。只對調快慢仍容易被誤讀成兩種準備的 lifetime，或其中之一是 qubit T₁。升序列模型時間也能容納同值：複共軛根的實部相同，兩個數是同一個振盪包絡的 e-folding 時間。
 
-維持原標籤會讓人讀反。只對調快慢則仍容易把兩個數當成獨立的 g、e 準備 lifetime，或誤認其中之一就是 qubit T₁。以模型時間升序呈現，也能容納同值。複共軛根有相同的實部，兩個數是同一振盪包絡的 e-folding 時間。
+## Stop 的取捨
 
-改存較長的時間可延長掃描，但不一定有可見的慢尾。調查時的單輪離線 Analyze 用 21 個 0–100 µs 的 delay、每個 delay 和準備 1,000 個合成 counts，得到 11.16261 和 23.16890 µs。當時的 HEAD 是 `c15a15706`，執行 tree 是 `b15f6735`。用該例推算，五倍初值會從 55.81 µs 變成 115.84 µs；不是 Run 結果。在較短的 Stop，慢模包絡還剩起始振幅約 9%。這不表示總布居還差 9%，因為該次 probe 沒有量慢模的絕對振幅。若慢模在所看的曲線上很弱，直接改用較長時間會多掃一段，也會讓同一 key 的新舊值出自不同規則。
+改寫入較長時間，可能拉長掃描而沒有可見慢尾。同一個 key 的新舊值也會來自不同判準。取消提案只停止更新，已存值仍優先。當時保留 `$qubit.ext.t1_with_tone` 的較短值與既有 fallback，請操作員看兩種準備的末端再調 Stop。普通 `$qubit.t1` 不變；校正無解仍用[當時只發布分類圖的代裁](2026-11-23-singular-readout-analysis.md)，同日[改為沿用無矩陣的分析及寫回](2026-11-23-singular-matrix-as-absent.md)。
 
-若要用振幅選主模，先指定準備態和可觀察量。例如可比較有無 π pulse 的 `P(e)` 差值，但在這個差值上振幅較大的模不一定決定曲線尾端。[ADR-0071](../adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1) 的 notebook manifold 使用 Gibbs 布居交換 g/e 的準備和 `1−p₀(t)`；`chain/t1`（`zcu_lab/v2/chain/t1/guide.md`，basis commit 當時的檔案，現已刪除）用 K-cycle 資料、detailed balance 模型和熱布居加權的 population-change amplitude。兩個先例都先定義要看的量，沒有提供本實驗可直接沿用的振幅判準。
+當時的單輪離線 Analyze 用 21 個 0–100 µs 延遲，每個延遲和準備各 1,000 個合成 counts；HEAD `c15a15706`、執行 tree `b15f6735`，得到 11.16261 與 23.16890 µs。五倍 Stop 由 55.81 變 115.84 µs 是外推，不是 Run 實測。較短 Stop 的慢模包絡尚有起始振幅的約 9%，但沒有測慢模的絕對振幅，不能說總布居還差 9%。
 
-另報 g/e pair equilibration time `1/(ge + eg)` 有明確定義，但排除了經 Other 的路徑。例如 g↔e 雙向率各 0.05 µs⁻¹、g/e→Other 各 0.01 µs⁻¹、Other→g/e 各 0.03 µs⁻¹，pair time 是 10 µs，三類模型的兩個衰減時間約為 9.09、14.29 µs。這是手算例。Tone 條件下的 pair 值也不能當成無 tone 時的 qubit T₁。
+另報 g/e 的 `1/(ge + eg)` 也不能決定 Stop，因為排除了經 Other 的路徑，tone 下的 pair 值不能當無 tone 的 qubit T₁。以振幅選模則要先定準備與可觀察量；例如有無 π pulse 的 `P(e)` 差值中，振幅大的模不一定決定尾端。[ADR-0071 的 manifold 先例](../adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1)和舊 `chain/t1`（基準版本的 `zcu_lab/v2/chain/t1/guide.md`，已刪除）都先定觀測量。後者看熱布居加權的 population change，並不是本題的單一準備曲線，沒有可直接沿用的振幅判準。當時不另列 pair 時間或按振幅選出的第三個數，因為兩者都不能保證選到覆蓋尾端的 Stop。
 
-## 未採用
+## 依據與限制
 
-沒有增加 pair 或振幅選出的第三個數，兩者都不能回答 Stop 應覆蓋多長的尾端。沒有改存較長值，也沒有取消成功擬合的寫回。取消提案只會停止更新初值，已存值仍會優先。較短值保留為經驗初值，由操作員看兩種準備的尾端點並調整 Stop。既有 fallback 和校正無解時只顯示分類比例、不擬合也不提案的規則照舊。
-
-## 留下的問題
-
-若將來要讓 Stop 達到指定 plateau，再訂要看的準備態、可觀察量和容許偏差。也要定義擬合無法辨識尾端時怎麼處理，以及初值能否沿用到不同 tone 條件。這次沒有為初值加上 plateau 保證。
-
-## 依據
-
-- [ADR-0069〈呈現規範〉](../adr/0069-experiment-core-and-frontends.md#呈現規範) 與[一維反演量的誤差棒與圖上事實](2026-11-23-inverted-error-bars-and-figure-facts.md)將圖上的擬合事實與 Writeback 建議分開。這次沿用分工，由 core 報兩個時間與品質值，由 tone adapter 提議初值。
-- [作者指南的 T1 初值契約](../../zcu_lab/v2/measure-authoring.md#t1-與等待)與 [ADR-0073](../adr/0073-measure-form-derivation.md#form-的形狀與初值)仍適用。這次未改表單的初值來源或觸發時機。
-- 原始調查與歷史 probe 未入庫。落地以前後同一 post-R11 基底上的合成資料重跑，沒有以歷史數值作為驗收基準。現行讀法見[普通 T1 guide](../../zcu_lab/v2/singleshot/t1/guide.md)與[tone guide](../../zcu_lab/v2/singleshot/t1_tone/guide.md)。
+若要保證達到指定 plateau，還須定準備態、觀測量與容許偏差，以及擬合辨識不了尾端時怎麼辦、初值能否跨 tone 條件沿用。原始調查與歷史 probe 未入庫，落地在同一份已套用 [R11 誤差棒規則](../../zcu_lab/v2/figure-style.md#r11一維資料的逐點誤差棒)的基底前後重跑合成資料，核對時間順序、單位、reduced χ² 與固定 tone 的提案，未把上面的歷史數值當驗收基準。初值來源與觸發未改，見[作者指南的 T1 初值](../../zcu_lab/v2/measure-authoring.md#t1-與等待)及 [ADR-0073 的表單初值](../adr/0073-measure-form-derivation.md#form-的形狀與初值)。[ADR-0092 的圖與 Writeback 分工](../adr/0092-experiment-figure-presentation.md#呈現規範)說明為何 core 報時間及品質、adapter 才提案。
