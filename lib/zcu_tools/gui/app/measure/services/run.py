@@ -75,7 +75,8 @@ class _RunOperation:
 
     Identity and start time are fixed before worker submission. The worker
     captures provenance before acquisition and completes metadata afterward.
-    Terminal publishes it only with usable data; failed empty Runs persist nothing.
+    Terminal publishes a returned record before appending any acquisition event.
+    A worker exception publishes no new record.
     """
 
     tab_id: str
@@ -342,7 +343,8 @@ class RunService:
         writes or cache fallback; no devices produces {}. The fixed snapshot
         stays with this Run's metadata for Save, not later sweep settings.
         plots is this Run's owned host. Call on State's owner thread after
-        admission.
+        admission. The old Run, analysis and writeback panes are cleared before
+        submission. A worker failure publishes no replacement result.
         origin attributes acquired to the initiating gui/mcp frontend. The
         result publishes to State before any acquired append, without Save or
         creating a run folder. Run settles finished only when its applicable
@@ -366,9 +368,8 @@ class RunService:
         logger.info("start_run: tab_id=%r", tab_id)
         self.release_view_plots(tab_id)
 
-        # PRE-OPEN: Starting a run invalidates the previous run/analyze/writeback
-        # result. State performs one owner-thread swap and returns every detached
-        # draft; cleanup happens only after the new empty panes are committed.
+        # Clear the old panes after the gate check, before worker submission.
+        # State swaps in empty panes before cleaning up their detached drafts.
         self._prepare_tab_for_run(tab_id)
 
         # Request facts belong to the frontend, not the core's stop subtree.

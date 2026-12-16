@@ -14,8 +14,8 @@ from zcu_tools.program.v2.modules import MuxReadout
 from zcu_tools.program.v2.modules.readout import circle_classifier
 
 POINT_ALIAS_DESCRIPTION = (
-    "The GUI uses the point aliases $qubit1 and $qubit2. "
-    "Notebook's built-in qubit1 and qubit2 bindings are separate and do not set GUI aliases."
+    "The GUI uses $qubit1 and $qubit2 to choose the readout positions. "
+    "In a notebook, supply the tone indices explicitly; no roles are inferred."
 )
 
 

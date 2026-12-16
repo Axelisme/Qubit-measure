@@ -153,8 +153,8 @@ class FormEditor[F: FormModel](QWidget):
     The editor borrows state and the host-captured env. A text field commits
     its text after 500 ms without typing, on Enter or on ordinary focus loss,
     not on each keystroke. Text that already shows state's input writes nothing, and
-    read-only rows commit nothing. Checkboxes, dropdowns, Enabled boxes and the
-    Expression action write at once. Committed parsed input writes the state,
+    read-only rows commit nothing. Checkboxes, Enabled boxes and the Expression
+    action write at once. Dropdowns select at once. Parsed input writes the state
     or goes to the host's write callable (see __init__); committed unparseable
     text and host-rejected input remain local and block editor validity.
     Uncommitted text changes neither state nor validity, and an external state
@@ -180,7 +180,7 @@ class FormEditor[F: FormModel](QWidget):
     Public child object names use model-field paths and indexes joined by dots:
     form.input.<path> is a QLineEdit for text, numeric, complex, expression or
     whole-container input; a QCheckBox for bool; or a non-editable QComboBox
-    for a field whose core description lists options.
+    for a field presented with a selector.
     form.mode.<path> is the checkable QAction "Expression" of a field whose
     description permits expression input: the core offers it on text fields
     (int, float, complex and str values typed into a QLineEdit). It is
@@ -205,18 +205,16 @@ class FormEditor[F: FormModel](QWidget):
     Fields the description marks hidden (Display(hidden=True), or a one-value
     structural tag outside a union) have no controls. Their input is kept,
     and their errors appear in form.error.summary.
-    Every field whose description lists options (Literal, Enum, choices,
-    tagged unions, and the module and waveform selections a Form generator
-    declares) shows one dropdown, form.input.<path>, and nothing else
-    decides its items: each option's label in declaration order, with the
-    option's value as item data. The core's selected index reflects an explicit
+    A dropdown requires options and description.selector. A fixed or read-only
+    scalar without option commands does not need a dropdown. When shown, the
+    dropdown uses the options' labels and values in declaration order. The core's selected index reflects an explicit
     selection override, or raw input when there is no override. An unmatched
     selection is kept: a last item shows it, a nonempty string as itself and
     other JSON as its JSON text, plus " (missing)", with the selection as data.
     This item is selected, state is unchanged and the field's errors still show.
-    An unfilled field selects nothing. Choosing an option writes its value
-    at the field as one batch; the core's converter, when declared, decides
-    the new child input. Rows follow the actual branch independently of the
+    An unfilled field selects nothing. Choosing an option sends its value and
+    field path to select, or to the host's select callable. The core's converter,
+    when declared, decides the new child input. Rows follow the actual branch independently of the
     selection and show below the dropdown (tags its value fixes have no rows).
     Such a row has no
     Enabled box, since a nullable field lists None as an option. The

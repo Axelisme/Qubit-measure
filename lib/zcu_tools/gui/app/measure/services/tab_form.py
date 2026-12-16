@@ -1,4 +1,4 @@
-"""Measure policy for one headless FormState and its fixed source lifetime."""
+"""Measure policy for a tab's FormState and its explicitly captured sources."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ _logger = getLogger(__name__)
 
 @dataclass(frozen=True)
 class TabFormSources:
-    """One owner-captured source used from Open or Reset until the next Reset.
+    """One source capture installed by Open, Refresh or Reset.
 
     env borrows fixed parameter/library snapshots and detached cached device infos.
     source_basis describes their provenance; empty means no revision provenance
@@ -110,10 +110,11 @@ class _FormContent:
 class TabFormResource:
     """Own a tab's inputs and captured sources independently of any frontend.
 
-    Open and explicit Reset capture once. Input/describe/preview/result/accept do
-    not refresh sources. Only current valid input may be accepted. Frontends
-    send commands here; editor_state lends the current FormState for reading
-    and subscribing only. Owner-sequence use is required. Mutation guards and
+    Open captures once. Refresh replaces the capture but preserves authored
+    input; Reset replaces both the capture and the input. Reads, edits and
+    acceptance do not refresh sources. Only current valid input may be accepted.
+    Frontends send commands here; editor_state lends the current FormState for
+    reading and subscribing only. Owner-sequence use is required. Mutation guards and
     notification reentrancy apply before editing; revocation permanently
     invalidates retained handles.
     """
@@ -129,9 +130,9 @@ class TabFormResource:
     ) -> None:
         """Prepare default input using one capture before exposing the resource.
 
-        make_form builds a definition from the newly captured context on Open
-        and Reset. The caller binds its template catalog before returning it.
-        Only the history-tab caller may return FormFactoryFailure instead of a
+        make_form builds a definition from the newly captured context on Open,
+        Refresh and Reset. The caller binds its template catalog before returning
+        it. Only the history-tab caller may return FormFactoryFailure instead of a
         Form. Open then keeps an unavailable resource; Reset re-raises that
         failure and publishes its new reason while no Form exists. Other reads
         or edits requiring Form input raise NOT_VALID. No empty Form is created.
@@ -217,7 +218,7 @@ class TabFormResource:
 
     @property
     def env(self) -> FormEnv:
-        """Borrow the fixed environment read-only; only Reset replaces it."""
+        """Borrow the current environment read-only; Refresh and Reset replace it."""
         self._require_open()
         return self._sources.env
 
@@ -227,10 +228,9 @@ class TabFormResource:
 
         This is the same object the resource edits, not a copy or mirror, so an
         editor built over it shows every committed write, and its subscription
-        fires on each one. A command that replaces the input, such as Reset,
-        installs a new FormState: watch this resource through subscribe and
-        re-read the property afterwards. All form writes and Reset go through
-        the resource's commands. Calling
+        fires on each one. Refresh and Reset install a new FormState: watch
+        this resource through subscribe and re-read the property afterwards.
+        All mutations go through the resource's commands. Calling
         state.write or state.run_command on the lent state bypasses busy,
         lifetime and notification guards and subscriber publication, breaking
         this contract.
@@ -500,7 +500,7 @@ class TabFormResource:
         return self._form.module_input_kind(self.input, path)
 
     def read_module(self, path: FormWritePath) -> ModuleValues:
-        """Read one core module field using the fixed Open/Reset capture.
+        """Read one core module field using the current capture.
 
         path contains str core field names and int original model-list indexes,
         not inline leaf paths. Unknown/inactive paths raise FormPathError;
@@ -622,7 +622,7 @@ class TabFormResource:
         self._require_command(editing=True)
 
     def subscribe(self, callback: Callable[[], None]) -> Callable[[], None]:
-        """Watch committed writes/Reset; return idempotent unsubscribe.
+        """Watch Form publications, including Refresh and Reset; return idempotent unsubscribe.
 
         No initial callback is delivered. Observations are allowed during delivery;
         mutation, acceptance and lifetime changes are not. Subscriber exceptions
@@ -713,7 +713,7 @@ class TabFormResources:
 
         tab_id is a nonempty new app identity. make_form builds a catalog-bound
         definition or an explicit history-only FormFactoryFailure; capture reads
-        published sources on Open/Reset only. initial
+        published sources at Open and on explicit Refresh or Reset. initial
         is native Form input JSON or opaque TabInput, never a cfg/result. Owner
         thread only; caller retains input, pool owns the resource. Duplicate/empty
         identities raise ValueError; preparation failures leave no association.

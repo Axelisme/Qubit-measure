@@ -48,9 +48,10 @@ def summarize_analysis(result: object) -> AnalysisSummary:
     are never called. Unsupported nested values or non-string keys raise
     TypeError naming their path. Each list, tuple or non-scalar numpy array
     may contain at most MAX_SUMMARY_ELEMENTS (64) flattened elements; larger
-    values raise ValueError with the path, count, limit and authoring rule.
-    Analysis return values must not grow with scan size. Scalar arrays are
-    unaffected. The input is not modified.
+    values raise ValueError with the path, count and limit. Scalar arrays are
+    unaffected. This per-container check does not enforce the ADR-0072
+    authoring rule that the overall summary grows at most as O(log N), where
+    N is the number of scan points or shots. The input is not modified.
     """
     invalid: list[SummaryIssue] = []
     projected: JsonObject = {
