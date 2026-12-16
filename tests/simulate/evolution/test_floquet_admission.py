@@ -18,7 +18,7 @@ from zcu_tools.simulate.evolution import (
     read_capture_metadata,
 )
 
-from .contract.accuracy_cases import drive_track, timeline
+from .contract.accuracy_cases import coherent_source, drive_track, timeline
 from .contract.floquet_cases import floquet_case, prefix_deferred_case
 from .contract.interaction_reference import interaction_reference
 from .contract.reference import converged_reference, density_error
@@ -143,6 +143,7 @@ def _stark_plateau(
     *,
     duration: float = 1000.0,
     fast_bath: bool = True,
+    grouped_bath: bool = False,
 ):
     case = floquet_case("sideband")
     with closing(case.source):
@@ -172,6 +173,16 @@ def _stark_plateau(
         ),
         rates_per_ns=rates,
         dephasing_per_ns=np.zeros_like(rates),
+        coherence_groups=(
+            (
+                (
+                    (0, 1, complex(np.sqrt(rates[0, 1]))),
+                    (1, 2, 1j * np.sqrt(rates[1, 2])),
+                ),
+            )
+            if grouped_bath
+            else ()
+        ),
     )
     batch = timeline(count, duration)
     envelope = EnvelopeSpec("constant")
@@ -298,8 +309,8 @@ def test_shared_kick_charges_only_rows_that_can_pay_their_share() -> None:
     assert result.paths.guard_failed_by_family == {}
 
 
-def _pulsed_stark_plateau():
-    source, batch = _stark_plateau(2, 35.0, _cold_input())
+def _pulsed_stark_plateau(*, grouped_bath: bool = False):
+    source, batch = _stark_plateau(2, 35.0, _cold_input(), grouped_bath=grouped_bath)
     pulse = replace(
         drive_track(
             batch, EnvelopeSpec("constant"), frequency=0.13, gain=0.4, port="probe"
@@ -311,15 +322,20 @@ def _pulsed_stark_plateau():
 
 
 @pytest.mark.parametrize(
-    ("families", "workers"),
-    [(None, 1), (("floquet", "dop853"), 2)],
-    ids=["default-batch", "allowlist-workers"],
+    ("families", "workers", "grouped_bath"),
+    [
+        (None, 1, False),
+        (("floquet", "dop853"), 2, False),
+        (("floquet", "dop853"), 2, True),
+    ],
+    ids=["default-batch", "allowlist-workers", "grouped-bath"],
 )
 def test_stark_plateau_reselects_only_the_timeline_heated_by_its_pulse(
     families: tuple[str, ...] | None,
     workers: int,
+    grouped_bath: bool,
 ) -> None:
-    source, batch = _pulsed_stark_plateau()
+    source, batch = _pulsed_stark_plateau(grouped_bath=grouped_bath)
     routes = {
         segment_routing.RowKey(0, point, 0): segment_routing.Use("dop853")
         for point in range(2)
@@ -411,12 +427,21 @@ def test_hot_plateau_with_no_other_candidate_plays_as_requested(mode: str) -> No
         assert live["candidates"] == [{"family": "floquet", "guard": "rejected"}]
 
 
-@pytest.mark.parametrize("point_count", [1, 2], ids=["local-key", "shared-key"])
-def test_inspect_pulsed_stark_plateau_waits_for_live_density(point_count: int) -> None:
-    source, batch = _pulsed_stark_plateau()
+@pytest.mark.parametrize(
+    ("point_count", "grouped_bath"),
+    [(1, False), (2, False), (2, True)],
+    ids=["local-key", "shared-key", "grouped-bath"],
+)
+def test_inspect_pulsed_stark_plateau_waits_for_live_density(
+    point_count: int, grouped_bath: bool
+) -> None:
+    source, batch = _pulsed_stark_plateau(grouped_bath=grouped_bath)
     batch = batch.select_points(range(point_count))
+    families = ("floquet", "dop853") if grouped_bath else None
     with closing(source), closing(Engine(1, backend="cpu")) as engine:
-        inspection = segment_routing.inspect_dispatch(engine, source, (batch,))
+        inspection = segment_routing.inspect_dispatch(
+            engine, source, (batch,), families=families
+        )
     plateaus = [row for row in inspection.rows if row.key.segment_index == 1]
     assert len(plateaus) == point_count
     for row in plateaus:
@@ -426,6 +451,48 @@ def test_inspect_pulsed_stark_plateau_waits_for_live_density(point_count: int) -
             candidate for candidate in row.candidates if candidate.family == "floquet"
         ]
         assert floquet.guard == "deferred"
+
+
+def test_floquet_sidebands_preserve_common_jump_coherence() -> None:
+    case = floquet_case("sideband")
+    with closing(case.source):
+        base = case.source.model((0,))
+    # Two isolated spectator sectors see the same drives. A common relaxation
+    # jump transfers their mutual coherence from the excited to the ground
+    # manifold, with a relative phase that independent jumps would erase.
+    sectors = np.eye(2)
+    rates = np.kron(sectors, base.rates_per_ns)
+    amplitude = np.sqrt(rates[0, 1])
+    model = replace(
+        base,
+        energies_ghz=np.concatenate((base.energies_ghz, base.energies_ghz + 0.27)),
+        eigenvectors=np.eye(4, dtype=complex),
+        drives=tuple(
+            replace(
+                drive,
+                in_phase_ghz=np.kron(sectors, drive.in_phase_ghz),
+                quadrature_ghz=np.kron(sectors, drive.quadrature_ghz),
+            )
+            for drive in base.drives
+        ),
+        rates_per_ns=rates,
+        dephasing_per_ns=np.zeros_like(rates),
+        coherence_groups=(((0, 1, complex(amplitude)), (2, 3, 1j * amplitude)),),
+    )
+    with (
+        closing(Engine(1, backend="cpu")) as engine,
+        closing(coherent_source(model)) as source,
+        closing(coherent_source(replace(model, coherence_groups=()))) as split,
+    ):
+        result = segment_routing.evolve(
+            engine, source, (case.batch,), families=("floquet",)
+        )
+        reference = converged_reference(source, case.batch)
+        split_reference = converged_reference(split, case.batch)
+    assert result.paths.segments_by_kernel == {"floquet": 1}
+    assert not result.paths.guard_failed_by_family
+    assert density_error(reference.density, split_reference.density) > 2e-3
+    assert density_error(result.densities, reference.density) <= 1e-3
 
 
 def test_refused_prefix_frame_keeps_deferred_sideband_candidates() -> None:

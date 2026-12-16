@@ -139,6 +139,8 @@ def fourier_averages(
     without mutation; FFT temporaries and returned arrays are owned locally.
     """
     count, size, _ = rotations.shape
+    # ADR-0078: take all three secular terms from the common bath owner so
+    # k=0, retained sidebands and the live-state guard sample the same bath.
     bath_ode = secular_bath_ode(model, include_transfer=True)
     gamma = bath_ode.coherence_decay
     # Q already contains all the diagonal population loss.

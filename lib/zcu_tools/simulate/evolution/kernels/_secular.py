@@ -232,7 +232,14 @@ class SecularBathMap:
         return LabBathGenerator(self.population_generator, loss, self._transfer_layout)
 
     def lab_step(self, model: SecularModel, half_ns: float) -> "LabBathStep":
-        """Build a read-only phase-free half step for the possibly shifted model."""
+        """Build a phase-free map for half_ns ns in this bath's energy basis.
+
+        Use a model from the same physical bath, with any segment dephasing
+        shift applied. Both (M,M) arrays and all packed block arrays are
+        read-only. Coupled blocks replace elementwise decay on their entries;
+        they are empty only when there is no transfer. This step does not
+        budget away transfer or include Hamiltonian phase.
+        """
         return _lab_step(
             self.population_generator,
             coherence_decay(model),
@@ -695,6 +702,9 @@ class CoherenceBlocks(NamedTuple):
 class LabBathStep(NamedTuple):
     """Immutable population, pair decay and coupled maps for a lab-basis step.
 
+    populations is the (M,M) column map for populations. decay is the (M,M)
+    array of factors for coherences; ignore its diagonal. blocks supplies
+    replacement maps for the coupled entries, not an additive correction.
     transfer_rate bounds the trace-norm error of omitting transfer per ns of
     bath evolution, for any density. Use the entire driven segment's duration.
     """
@@ -733,7 +743,14 @@ class LabBathGenerator:
         return self._transfer_layout is not None
 
     def scalar_maps(self, ns: float) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Return the population and element-wise coherence maps at length ns."""
+        """Return new (M,M) real population and coherence maps for ns of bath time.
+
+        The first maps a column of populations. The second multiplies
+        off-diagonal entries; ignore its diagonal. Neither map includes
+        Hamiltonian phase. This drops coherence transfer even when present.
+        Use it only without transfer or after the caller has justified omission;
+        otherwise use step().
+        """
         return _population_step(self.population_generator, ns), np.exp(-ns * self.loss)
 
     def step(self, ns: float) -> LabBathStep:

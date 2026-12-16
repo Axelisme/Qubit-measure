@@ -9,6 +9,7 @@ from numpy.typing import NDArray
 from zcu_tools.simulate import baths, evolution, routing
 
 from ._engine import batch, track
+from .contract.interaction_reference import interaction_reference
 from .contract.reference import converged_reference, density_error
 
 _QUBIT_GHZ = 0.08
@@ -372,6 +373,67 @@ def test_floquet_period_transfers_spectator_coherence(
     assert density_error(no_groups.densities, split_reference.density) <= 2e-3
     assert density_error(split_reference.density, reference.density) > 1e-2
     assert density_error(result.densities, reference.density) <= 2e-3
+
+
+def _circular_spectator_period(
+    carrier: float, periods: int, drive_ghz: float
+) -> tuple[evolution.SecularModel, evolution.TimelineBatch]:
+    # Matched spectator jumps transfer qubit coherence between thermal sectors.
+    # Remove qubit relaxation so a long row still has a phase-sensitive output.
+    rate = 0.002
+    model = _model(0.0, rate, rate)
+    rates = model.rates_per_ns.copy()
+    rates[0, 2] = rates[1, 3] = 0
+    energy = carrier + 0.0011
+    x = (drive_ghz * np.kron([[0, 1], [1, 0]], np.eye(2))).astype(complex)
+    y = (drive_ghz * np.kron([[0, 1j], [-1j, 0]], np.eye(2))).astype(complex)
+    model = replace(
+        model,
+        energies_ghz=np.array([0, 0.028, energy, energy + 0.028]),
+        drives=(evolution.SecularDrive("drive", x, y),),
+        rates_per_ns=rates,
+        dephasing_per_ns=np.zeros_like(rates),
+        coherence_groups=(
+            ((1, 0, complex(np.sqrt(rate))), (3, 2, 1j * np.sqrt(rate))),
+            ((0, 1, complex(np.sqrt(rate))), (2, 3, -1j * np.sqrt(rate))),
+        ),
+    )
+    duration = periods / carrier
+    pulse = replace(
+        track(1, evolution.EnvelopeSpec("constant"), duration=duration),
+        frequency_ghz=np.array([carrier]),
+        phase_rad=np.array([0.71]),
+    )
+    return model, replace(batch(1, duration=duration), tracks=(pulse,))
+
+
+@pytest.mark.parametrize(
+    ("periods", "drive_ghz"),
+    [(4, 1e-5), (257, 0.003)],
+    ids=["weak-drive-periods", "long-ordered-channel"],
+)
+def test_floquet_period_plays_complete_grouped_periods(
+    periods: int, drive_ghz: float
+) -> None:
+    # A nonzero phase and circular drive distinguish chronological composition
+    # from reversing the substeps. The complex common-jump phase makes a
+    # wrong conjugation or an omitted coherence transfer observable.
+    model, timeline = _circular_spectator_period(0.25, periods, drive_ghz)
+    split = replace(model, coherence_groups=())
+    with (
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as grouped,
+        closing(evolution.ModelSource(_initial(0), lambda _: split)) as independent,
+    ):
+        result = routing.evolve(
+            engine, grouped, (timeline,), families=("floquet_period",)
+        )
+        reference = interaction_reference(grouped, timeline, max_step_ns=2.0)
+        split_reference = interaction_reference(independent, timeline, max_step_ns=2.0)
+    assert result.paths.segments_by_kernel == {"floquet_period": 1}
+    assert not result.paths.guard_failed_by_family
+    assert density_error(reference.density, split_reference.density) > 1e-2
+    assert density_error(result.densities, reference.density) <= 1e-3
 
 
 def test_dual_tone_floquet_transfers_spectator_coherence() -> None:

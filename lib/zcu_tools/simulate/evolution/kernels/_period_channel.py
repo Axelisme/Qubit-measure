@@ -166,6 +166,9 @@ def _real_grouped_bath(half: LabBathStep, coordinates):
     return matrix
 
 
+# Pack the bath's sparse real rows as CSR arrays so their left products stay
+# in the same nopython loop as the ordered dense unitary products, with no
+# SciPy object or Python dispatch between substeps.
 @njit(nogil=True, cache=True)
 def _sparse_rows(matrix):
     rows, cols = np.nonzero(matrix)
