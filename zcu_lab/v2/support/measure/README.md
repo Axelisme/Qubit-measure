@@ -21,7 +21,7 @@
 
 [`mux_readout_initial`](mux_forms.py) 是 `$mux.module.readout` 的共用選源。一般表單有 slot 就引用完整 module，不讀未採用的 fallback；無 slot 才以 `readout/mux:blank` 和 group wiring、resonator 校準建立可編輯的初值，timing 留必填空白。Readout spectroscopy 選 `wait_for_ringup=True`，有 slot 時複製而不修改來源，兩條分支都依 group 建 tones。飛行時間、κ、ADC window 和 post-delay 的算法及缺值條件見該函式 docstring；初值不是裝置驗證，capability 仍在 Run 檢查。
 
-`READOUT_ELEMENTS` 固定 readout 的槽數而非欄位值。Tone 的 ADC 來自 `$mux.wiring.ro_ch[i]`，位置不是 ADC 編號。`captured_mux_participants` 將 capture 的 `$participants` 依完整 qubit 或 resonator 清單轉為原位索引。外群名稱留作 invalid draft，讓操作者可以改正；非空清單的未綁元素不當成「全選」。`mux_tone_initials` 只在建立初值時清空非參與 tone 的指定 drive、pulse 或 sweep 欄位，平常編輯選取不清除草稿。完整 readout 身分與局部 `flux_dev` 不因未參與而省略。參與欄位與 recovery 的預設詳見 [`mux_forms.py`](mux_forms.py)。Recipe 省略值和明填 null 的差別見 [Mux recipe 輸入](../../../recipes/mux-guide.md#choose-inputs)，不要把 recipe 的 KEEP 當成表單預設。
+`READOUT_ELEMENTS` 固定 readout 的槽數而非欄位值。由 group 產生 tone 初值時，ADC 取 `$mux.wiring.ro_ch[i]`；直接引用 slot 時保留已存的 ADC。位置不是 ADC 編號，顯示 label 也不是元件身分。`captured_mux_participants` 將 capture 的 `$participants` 依完整 qubit 或 resonator 清單轉為原位索引。外群名稱留作 invalid draft，讓操作者可以改正；非空清單的未綁元素不當成「全選」。`mux_tone_initials` 只在建立初值時清空非參與 tone 的指定 drive、pulse 或 sweep 欄位，平常編輯選取不清除草稿。完整 readout 身分與局部 `flux_dev` 不因未參與而省略。參與欄位與 recovery 的預設詳見 [`mux_forms.py`](mux_forms.py)。Recipe 省略值和明填 null 的差別見 [Mux recipe 輸入](../../../recipes/mux-guide.md#choose-inputs)，不要把 recipe 的 KEEP 當成表單預設。
 
 [`mux_readout_seed_metadata`](mux_forms.py) 依選到的 Slot 或 Template 記初值來源。Readout 與 flux 表單共用 [`seed_metadata`](seed_metadata.py)；只把固定常數 fallback 標為未校準，不把 capture 的推導值標為 measured，也不替 ref-only slot 補資料。捕捉時點及保留使用者輸入的規則見 [ADR-0073](../../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)。
 

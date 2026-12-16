@@ -18,7 +18,7 @@
 
 ## 套件邊界
 
-實驗目錄的 `core.py` 擁有 cfg、Result、量測與分析政策。`gui.py` 用 Adapter 值接 Form、固定來源與寫回；core-only caller 不載入 GUI 附件。共用計算放在 `support/` 或數值 owner，不能反向 import leaf。通用取數放在 [`zcu_tools.experiment.v2.runtime`](../../lib/zcu_tools/experiment/v2/runtime/README.md)；取數程式的宣告與量化查 [Program v2](../../lib/zcu_tools/program/v2/README.md)。
+實驗目錄的 `core.py` 擁有 cfg、Result、量測與分析政策。`gui.py` 用 Adapter 值接 Form、固定來源與寫回；core-only caller 不載入 GUI 附件。通用取數放在 [`zcu_tools.experiment.v2.runtime`](../../lib/zcu_tools/experiment/v2/runtime/README.md)；取數程式的宣告與量化查 [Program v2](../../lib/zcu_tools/program/v2/README.md)。
 
 方向由 [ADR-0069〈核心與前端〉](../../docs/adr/0069-experiment-core-and-frontends.md#核心與前端)及 [ADR-0072〈實驗計算與 GUI 接線〉](../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線)管轄，`.importlinter` C15 擋 core 直接或間接依賴 GUI framework。重載與固定 support 的範圍見[作者的重載規則](measure-authoring.md#實驗重載)。測試框架接縫不 import `zcu_lab`，實驗定義改動走[離線 probe](../README.md#實驗定義的離線驗收)。
 
@@ -60,7 +60,7 @@ T1 用第一輪第一個等待點的第一個 cycle（16 發）當參考。讀�
 
 ## Mux readout 與表單初值
 
-完整 tone 清單是固定的綁定座標，`participants` 以原始索引選擇本次讀出，不重排已保存的完整 cfg。Label 只供顯示，不是元件身分或 ADC 編號。欄位編輯與 lowering 的分工見 [ADR-0079〈固定具名元素與參與清單〉](../../docs/adr/0079-form-field-transitions.md#固定具名元素與參與清單)，readout 路由與資料軸見 [ADR-0074](../../docs/adr/0074-flat-readout-module.md)。
+完整 tone 清單、`participants` 的選取與 lowering 規則見 [ADR-0079〈固定具名元素與參與清單〉](../../docs/adr/0079-form-field-transitions.md#固定具名元素與參與清單)，readout 路由與資料軸見 [ADR-0074](../../docs/adr/0074-flat-readout-module.md)。
 
 [Measure support 的 Mux 表單](support/measure/README.md#mux-表單初值)說明固定 capture、`$participants`、group tone 初值與 one-tone spectroscopy 的 ringup 例外。Mux two-tone spectroscopy 的[表單](mux/twotone_spectrum/form.py)另用固定 relax delay，不讀 T1。接線、功率與 timing 要由操作員核對，初值不是硬體安全保證。
 
@@ -70,7 +70,7 @@ T1 用第一輪第一個等待點的第一個 cycle（16 發）當參考。讀�
 
 `qubit1`、`qubit2` 是位置，不是元件名。[Mux 綁定驗證](support/measure/README.md#mux-綁定驗證)說明完整 group 如何驗證、如何在 ref／inline lowering 後核對 tone 數。操作員仍須按 [Two-qubit guide](two_qubit/guide.md#bind-qubit-positions-and-readout-tones) 核對接線及 tone 順序。FTF 控制鏈能執行不表示實機校準或 fidelity 已驗收。
 
-下表是普通入口，保存兩個位置的 9 格終端聯合計數。支援的入口可用 [Mux herald reset](two_qubit/guide.md#herald-reset-and-dedicated-heralded-entries) 篩初態，仍只保存終端分類。要保留多個 herald 類別，見 [Heralded 實驗家族](heralded/README.md) 和 [ADR-0093 的分流條件](../../docs/adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)。
+下表是普通入口，保存兩個位置的 9 格終端聯合計數。要篩單一初態或保存多類 herald 計數，從 [Heralded 實驗家族](heralded/README.md) 選對入口。
 
 | 實驗 | Registry key／guide |
 | --- | --- |
@@ -88,7 +88,7 @@ T1 用第一輪第一個等待點的第一個 cycle（16 發）當參考。讀�
 ### Two-qubit 持久名稱
 
 - **校準來源。** `aliases.yaml` 把 point 的位置綁到實際元件。CZ gate 的 library key 與 slot 由 [Measure 支援的 CZ gate](support/measure/README.md#cz-gate)產生。手動保存與重測 Local Z 見 [Two-qubit guide](two_qubit/guide.md#save-the-coupler-gate-and-remeasure-local-z)。
-- **Native 軸和變數。** 以 [Joint readout 的 `AXES_SPEC`](two_qubit/joint_readout/core.py) 查 `sums` 和終端分類軸。CZ optimize 的 [普通 Result spec](two_qubit/cz_optimize/_result.py) 與 [Heralded Result spec](heralded/cz_optimize/_result.py) 分別宣告 tag、分類軸、起點資料與 `/docs/run_values` 的必填 `duration`（秒）。Native Load 依宣告讀取，不用 registry key 推測格式。舊節點格式不相容。
+- **Native 軸和變數。** 以 [Joint readout 的 `AXES_SPEC`](two_qubit/joint_readout/core.py) 查 `sums` 和終端分類軸。CZ optimize 的 [普通 Result spec](two_qubit/cz_optimize/_result.py) 與 [Heralded Result spec](heralded/cz_optimize/_result.py) 分別宣告 tag、分類軸、起點資料與 `/docs/run_values` 的必填 `duration`（秒）。舊 CZ optimize 節點格式不相容；其他搬移前檔案可查 [Heralded 的載入對照](heralded/README.md#開新-tab-與載入搬移前的結果)。
 
 ## Mux flux maps
 

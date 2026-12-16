@@ -2,7 +2,7 @@
 
 # zcu_lab
 
-`zcu_lab` 宣告實驗室的元件、實驗和量測流程。`zcu_tools` 提供宿主，不反向 import lab。第一次擴充時，先做[擴充教學](tutorial/README.md)，再用 [Lab policy](POLICY.md) 核對改動。
+`zcu_lab` 宣告實驗室的元件、實驗和量測流程；與宿主的依賴方向見 [ADR-0072〈分層〉](../docs/adr/0072-module-boundaries.md#分層)。第一次擴充時，先做[擴充教學](tutorial/README.md)，再用 [Lab policy](POLICY.md) 核對改動。
 
 | 要改什麼 | 從哪裡開始 |
 | --- | --- |
@@ -42,7 +42,7 @@ Writeback 只用 [`document_unit`](../lib/zcu_tools/resources/entry/views.py) �
 [`zcu_lab.templates.TEMPLATES`](templates.py) 只設定新建時的初值，不修改已保存的 module。按要建的 module 選範本：
 
 - `readout` 將 ADC window 置於 1.0 µs pulse 內，前後各留 0.015 µs。ADC window 為 0.97 µs，trigger offset 以 resonator 飛行時間加前緣留量。`readout_dpm` 共用 trigger 規則，pulse 比 `best_ro_length` 長 0.03 µs。差值的用途見[讀出範本的窗口取捨](../docs/discussions/2026-11-21-readout-template-window-margin.md#為什麼共用一處)。
-- `flux_reset` 建立 `reset/pulse`，存進 qubit 的 reset 分組後可由 `$qubit.module.reset` 引用。它用 `$qubit.wiring.lo_flux_ch`、`$qubit.ext.flux_reset_gain` 和 `$qubit.ext.flux_reset_length`；缺來源的欄位保持 Invalid。`post_delay` 沿用 0 µs，也就是回程後不等待，不表示已穩定；用[實際尾巴量測](v2/fastflux/distortion/phase/guide.md)決定等待時間。
+- `flux_reset` 建立 `reset/pulse`，存進 qubit 的 reset 分組後可由 `$qubit.module.reset` 引用。它用 `$qubit.wiring.lo_flux_ch`、`$qubit.ext.flux_reset_gain` 和 `$qubit.ext.flux_reset_length`；缺來源的欄位保持 Invalid。`post_delay` 沿用 0 µs，也就是回程後不等待，不表示已穩定；等待時間依實測的 flux 尾巴決定。[Local-phase 掃描](v2/fastflux/distortion/phase/guide.md#next-step)說明怎麼觀察尾巴回到基線，不提供通用等待值。
 - `cz_gate` 建立 `gate/cz`。先綁 `qubit1`、`qubit2`，範本用這兩個位置對應的元件名及 `wiring.ch`。補齊兩支 pulse 的 `freq`、`gain`、`nqz`、`waveform.length`，共用頻率與時長。`correction` 為 null 表示 local Z 未校準。保存 gate 與 slot 的操作見 [Two-qubit guide](v2/two_qubit/guide.md#save-the-coupler-gate-and-remeasure-local-z)。
 
 ## 實驗定義的離線驗收
