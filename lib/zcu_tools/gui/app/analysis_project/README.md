@@ -8,7 +8,7 @@
 
 ## Fluxonium 元件與分析目標
 
-GUI 先用 [`AnalysisEntry`](#analysisentry) 開既有 entry，再用 [`AnalysisTarget`](#analysistarget) 保存已驗證的元件。路徑固定為 `project_root/result` 和 `project_root/Database`，不從 chip／qubit 名稱推導。API 不建 entry 或掃描 result scope。呼叫端先註冊 lab components 才開目標。
+GUI 先用 [`AnalysisEntry`](#analysisentry) 開既有 entry，再用 [`AnalysisTarget`](#analysistarget) 保存已驗證的元件。路徑固定為 `project_root/result` 和 `project_root/Database`，不從 chip／qubit 名稱推導。Open 只讀指定 entry，不建立新 entry；需要列候選時才用 `list_names` 查該 Result root。呼叫端先註冊 lab components 才開目標。
 
 [ADR-0072〈分析 app 的 entry/component owner〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)界定共用選擇、檔案格式和數值 owner。需要依 component 取裝置校準時，用 [Fluxdep 的 `component_flux_context`](../fluxdep/README.md#component_flux_context)，不在這裡推導。
 
@@ -20,7 +20,7 @@ GUI 先用 [`AnalysisEntry`](#analysisentry) 開既有 entry，再用 [`Analysis
 
 ## 中性模組的依賴
 
-`analysis-project-core-no-gui` 阻止 `zcu_tools.gui.app.analysis_project.core` 匯入 Qt、GUI 機制及本 app 的其他模組；`shared-no-analysis-project` 阻止共用 GUI、Measure 與 workflows 反向依賴本 package。分工見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
+`analysis-project-core-no-gui` 阻止 `zcu_tools.gui.app.analysis_project.core` 匯入 Qt、GUI 機制及本 app 的其他模組；`shared-no-analysis-project` 阻止共用 GUI、Measure 與 workflows 反向依賴本 package。匯入規則見 [ADR-0072〈可執行投影〉](../../../../../docs/adr/0072-module-boundaries.md#可執行投影)。
 
 ## Reference
 
@@ -46,7 +46,7 @@ GUI 先用 [`AnalysisEntry`](#analysisentry) 開既有 entry，再用 [`Analysis
 
 ### `EntryDialog`
 
-[`EntryDialog`](entry_dialog.py) 輸入 Project root 或按 **Browse…** 選資料夾，再從下拉選 Entry 和 Component。能解析的 `qubit` alias 只作預選；解析失敗顯示原因，使用者明選前停用 OK。不補 alias 或採用失敗候選。`selected_target()` 未選齊時回 None。
+[`EntryDialog`](entry_dialog.py) 輸入 Project root 或按 **Browse…** 選資料夾，選 Entry 後按 **Open entry**，再選 Component。改 root 或 Entry 會清掉舊目標。能解析的 `qubit` alias 只作預選；解析失敗顯示原因，使用者明選前停用 OK。不補 alias 或採用失敗候選。`selected_target()` 未選齊時回 None。
 
 ### CLI options
 

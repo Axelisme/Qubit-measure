@@ -15,11 +15,11 @@ GUI 不開控制 socket。腳本直接用 `zcu_tools.analysis.dispersive` 與 `z
 
 ## Entry and predictor
 
-從 entry 的 predictors 目錄選 JSON。投影只用選定檔案的 flux frame，不能用現行 component 校準替代。[ADR-0082〈Component 保存 offset 與 signed periods〉](../../../../../docs/adr/0082-component-flux-frame.md#component-保存-offset-與-signed-periods)說明座標與單位。需要升級的舊檔先依 [Component 參數升級](../../../../../docs/parameter-upgrades.md)處理。缺 flux、無效能量或新 predictor 不含已載入譜的 Device 時，保留原 predictor、inputs 和譜。
+從 entry 的 predictors 目錄選與該批譜一起保存的 JSON。GUI 可以核對 Device 等輸入，不能由同名裝置判定是同一批資料；有跨批次 flux jump 時不要以現行 component 或後來覆寫的 predictor 代替。[ADR-0082〈Component 保存 offset 與 signed periods〉](../../../../../docs/adr/0082-component-flux-frame.md#component-保存-offset-與-signed-periods)說明座標與單位。舊 predictor JSON 或 component 文件先按 [參數升級指南](../../../../../docs/parameter-upgrades.md#版本與目前限制) 處理。缺 flux、無效能量或新 predictor 不含已載入譜的 Device 時，保留原 predictor、inputs 和譜。
 
 ## Bare resonator frequency 的初值
 
-[`ProjectService`](services/project.py) 依序取 `dispersive/<component>.json` 的 `params.bare_rf`、`params.plot_transitions.r_f`、global `resonator` alias 對應元件的 `freq`（MHz 轉 GHz），最後用 5 GHz。壞的檔案 seed 記警告後繼續找，不擋 predictor。讀 seed 不驗證 g，也不覆蓋已調好的 bare_rf。需要 g 的呼叫走 [`DispersiveParamsView.require_g()`](../../../resources/dispersive_file.py)。Preprocess 後 Tune 的 r_f 初值取 `median_rf`，不回寫 seed。
+[`ProjectService`](services/project.py) 依序取 `dispersive/<component>.json` 的 `params.bare_rf`、`params.plot_transitions.r_f`、global `resonator` alias 對應元件的 `freq`（MHz 轉 GHz），最後用 5 GHz。壞的 dispersive artifact seed 記警告後繼續找；`resonator` alias 缺席或未綁、沒有 `freq` 才可退到預設。壞 alias 或非數值 `freq` 會拒絕載入，不套用預設。讀 seed 不驗證 g，也不覆蓋已調好的 bare_rf。需要 g 的呼叫走 [`DispersiveParamsView.require_g()`](../../../resources/dispersive_file.py)。Preprocess 後 Tune 的 r_f 初值取 `median_rf`，不回寫 seed。
 
 ## 以 predictor 投影 one-tone
 
@@ -29,7 +29,7 @@ Native 選 variable、device axis 和 Device；Labber 選 Device 並可交換頻
 
 ## 調參與接受結果
 
-Preprocess 顯示背景及 bare_rf 線。g slider 為 0–200 MHz，r_f slider 以 300 ticks 跨資料頻率範圍。拖 sample-flux 線只移線，放開才重算該點；調 slider 後等 150 ms 重算 sample dots。Auto tune 以 sample lines 定義目標，只回填兩個 slider。按 **Use these g / r_f** 才畫完整 ground／excited 預測線，記錄這次接受的 g 和 bare_rf 供匯出。數值計算由 [`analysis.dispersive`](../../../analysis/dispersive/predict.py) 及 [`simulate.fluxonium`](../../../simulate/fluxonium/prediction.py) 負責；前者定義固定的 prediction resolution。
+Preprocess 顯示背景及 bare_rf 線。g slider 為 0–200 MHz，r_f slider 以 300 ticks 跨資料頻率範圍。拖 sample-flux 線只移線，放開才重算該點；調 slider 後等 150 ms 重算 sample dots。Auto tune 以 sample lines 定義目標，只回填兩個 slider。按 **Use these g / r_f** 才畫完整 ground／excited 預測線，記錄這次接受的 g 和 bare_rf 供匯出。數值計算由 [`analysis.dispersive`](../../../analysis/dispersive/README.md) 及 [`simulate.fluxonium`](../../../simulate/fluxonium/prediction.py) 負責；固定解析度見 [`PREDICTION_RESOLUTION`](../../../analysis/dispersive/predict.py)。
 
 ## 匯出及切換目標
 
@@ -37,7 +37,7 @@ Preprocess 顯示背景及 bare_rf 線。g slider 為 0–200 MHz，r_f slider �
 
 ## GUI 組裝與背景工作
 
-[`DispersiveGuiBehavior`](app.py) 先呼叫注入的 component registrar，再開分析目標。 [`Controller`](controller.py) 提供命令及領域事件；[`PipelinePanelWidget`](ui/pipeline_panel.py) 協調 Preprocess、Tune 與 Figure。Worker 只計算，owner loop 的終局更新 state 並畫圖。計算期間停用換 entry 和 predictor；關窗時 [`MainWindow`](ui/main_window.py) 呼叫 [quiesce_background_work](#quiesce_background_work) 嘗試 drain，逾時不攔關窗。依賴和 owner 分工見 [ADR-0072〈分析 app 的 entry/component owner〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)、[ADR-0067〈Session、狀態與協作〉](../../../../../docs/adr/0067-gui-application.md#session狀態與協作)與 [ADR-0088〈OwnerScheduler port〉](../../../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)。
+[`DispersiveGuiBehavior`](app.py) 按 [Analysis project 的目標接縫](../analysis_project/README.md#fluxonium-元件與分析目標)裝配工具。 [`Controller`](controller.py) 提供命令及領域事件；[`PipelinePanelWidget`](ui/pipeline_panel.py) 協調 Preprocess、Tune 與 Figure。Worker 只計算，owner loop 的終局更新 state 並畫圖。計算期間停用換 entry 和 predictor；關窗時 [`MainWindow`](ui/main_window.py) 呼叫 [quiesce_background_work](#quiesce_background_work) 嘗試 drain，逾時不攔關窗。依賴和 owner 分工見 [ADR-0072〈分析 app 的 entry/component owner〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)、[ADR-0067〈Session、狀態與協作〉](../../../../../docs/adr/0067-gui-application.md#session狀態與協作)與 [ADR-0088〈OwnerScheduler port〉](../../../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)。
 
 ## Reference
 
@@ -55,4 +55,4 @@ Preprocess 顯示背景及 bare_rf 線。g slider 為 0–200 MHz，r_f slider �
 
 ### `quiesce_background_work`
 
-[`PipelinePanelWidget.quiesce_background_work`](ui/pipeline_panel.py) 在 Qt owner thread 等 worker 和交付，預設共 5 秒。逾時回 False，不取消或捨棄工作。`timeout_ms=0` 只看狀態，負值拒絕。
+[`PipelinePanelWidget.quiesce_background_work`](ui/pipeline_panel.py) 在 Qt owner thread 等 worker 和交付，預設共 5 秒。逾時回 False，不取消或捨棄工作。主窗仍可關，並不保證未交付工作已結算；Dispersive 不走 Fluxdep 的強制退出流程。`timeout_ms=0` 只看狀態，負值拒絕。

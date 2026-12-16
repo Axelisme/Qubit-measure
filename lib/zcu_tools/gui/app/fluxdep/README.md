@@ -50,7 +50,7 @@ def write_fit(
 
 **Alignment source:** 只列其他已對齊且獨立的譜，不篩儀器、單位或線距，直接沿用來源兩線的數字。來源更新時跟隨譜同步；若來源改為跟隨另一張譜，現有 follower 也改指該譜，不建立鏈。移除來源或選 None 保留當前線位置。獨立改線會停止跟隨；改選不同來源即使位置相同仍發布關係，重選目前來源不發布。
 
-**Flux jump before this spectrum** 記此譜與載入順序前一張之間的跳變。勾選立即生效，不改對齊、選區、fit 或 Undo；首張停用。移除首張後，新首張保留原旗標但不套用。工作檔保留旗標。
+**Flux jump before this spectrum** 記此譜與載入順序前一張之間的跳變。勾選立即生效，不改對齊、選區、fit 或 Undo；首張停用。移除首張後，新首張保留原旗標但不套用。這是工作檔中的相鄰 scan 註記；目前 Search、Show 和 Export params 不拿旗標改數值。
 
 ## TwoTone 採點
 
@@ -76,7 +76,7 @@ Open 回 Spectra 預覽，不自動打開編輯器。重開已有結果的 edito
 
 ## 搜尋、版本與繪圖
 
-Transitions 預設 Direct；資料庫和篩選結果齊備即可搜尋，不必填 `sample_f` 或 `r_f`。Mirror 需要 `sample_f`，Red／Blue sideband 需要 `r_f`。工作檔保存資料庫路徑、界限原精度與 transition 設定；編輯其他欄位不改界限。即使資料庫不在本機也可 Open 查看 fit，按 Search 才查檔。 [`read_fluxdep_database_info`](database.py) 讀 search HDF5 的 ranges、參數表與 energies 維度，不讀 energy values 或建立 search cache，與 [ADR-0080 的通用容器](../../../../../docs/adr/0080-datafile-generic-container.md)分開。
+Transitions 預設 Direct；資料庫和篩選結果齊備即可搜尋，不必填 `sample_f` 或 `r_f`。Mirror 需要 `sample_f`，Red／Blue sideband 需要 `r_f`。工作檔保存資料庫路徑、界限原精度與 transition 設定；編輯其他欄位不改界限。即使資料庫不在本機也可 Open 查看 fit，按 Search 才查檔。 [`read_fluxdep_database_info`](database.py) 讀 search HDF5 的 ranges、參數表與 energies 維度，不讀 energy values 或建立 search cache，依 [ADR-0080〈獨立性〉](../../../../../docs/adr/0080-datafile-generic-container.md#獨立性)與通用容器分開。
 
 [`FluxDepState`](state.py) 分開存對齊、原生採點和 region mask。改對齊不搬原生採點；Align 或 Sample 不改 region mask。Filter／Search 以目前對齊投影 flux。影響當次搜尋依賴的對齊、點或遮罩變更後，該次 fit 顯示過期原因；Show 仍取當次搜尋的點與背景。只改可保存的搜尋設定不清 fit，通過 Search 的輸入檢查才替換搜尋輸入並清舊 fit。 [`FluxDepSearchOwner`](search.py) 保證單一搜尋及終局的版本核對；hide 或 detach 不取消。
 
@@ -84,13 +84,13 @@ Open 只還原 fit 參數及品質摘要，不還原過期標籤或逐點診斷�
 
 ## Entry and export
 
-選定 [分析目標](../analysis_project/README.md#fluxonium-元件與分析目標) 後，有 fit 且至少一張譜已對齊即可 **Export params…**；不要求 fit 未過期，也不要求有效的 Filter 格點、完成遮罩或仍可 Search。搜尋或 J3 採點計算中不可匯出。不使用 Database Save。 [`FitService.export_params_receipt`](#fitserviceexport_params_receipt) 選第一張已對齊的譜（可為零點）交共用匯出器。
+選定 [分析目標](../analysis_project/README.md#fluxonium-元件與分析目標) 後，有 fit 且至少一張譜已對齊即可 **Export params…**；不要求 fit 未過期，也不要求有效的 Filter 格點、完成遮罩或仍可 Search。搜尋或 J3 採點計算中不可匯出。不使用 Database Save。 [`FitService.export_params_receipt`](#fitserviceexport_params_receipt) 選目前集合中第一張已對齊的譜（可為零點）交共用匯出器，不一定是當次 Search 的譜。匯出前核對它的 alignment 是否代表這批資料；GUI 沒有獨立的匯出來源選單。腳本可傳明示的對齊譜。
 
 [ADR-0082〈量測 fluxdep writeback 與 app Export params 分開〉](../../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)定義 component period 與 dataset predictor 的分工。Lab 的 [`plan_fluxdep_export`](../../../../../zcu_lab/fluxdep_export.py) 有 `flux_dev` 時只提議其 period，沿舊方向、首次用正方向。操作員須核對它是被掃儀器，不從 snapshot 推定。沒設時略過該項，不擋能量、ledger 或 predictor；略過 predictor 也不擋單位相符的 period。兩者的收據分開。
 
 ## Architecture and owners
 
-[`FluxDepGuiBehavior`](app.py) 先呼叫注入的 component registrar，再以 `AnalysisSelection` 開 `AnalysisTarget`。 `FluxDepGuiLab` 也提供 planner、flux context provider 與實驗名對照。 [ADR-0064](../../../../../docs/adr/0064-process-startup.md) 與 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)定義組合根和非 Qt 接縫。
+[`FluxDepGuiBehavior`](app.py) 按 [Analysis project 的目標接縫](../analysis_project/README.md#fluxonium-元件與分析目標)裝配工具。 `FluxDepGuiLab` 也提供 planner、flux context provider 與實驗名對照。 [ADR-0064](../../../../../docs/adr/0064-process-startup.md) 與 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)定義組合根和非 Qt 接縫。
 
 [`Controller`](controller.py) 持 State、同步 services 與 app bus；完成 owner-thread 更新才發 [`event_bus.py`](event_bus.py) 宣告的 typed facts，由 `BaseEventBus` 依 payload 型別投遞。Worker 只交付結果，預覽交付不寫 State。 [ADR-0088〈OwnerScheduler port〉](../../../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)說明 owner 序列化。
 
@@ -142,7 +142,7 @@ Open 只還原 fit 參數及品質摘要，不還原過期標籤或逐點診斷�
 
 Predictor 在 `predictors/<component>.json`。第一台是掃描儀器，採 `abs(aligned["period"])` 和掃描軸單位，不用 component period 的方向。其他儀器沿 component 的 signed periods 和單位。採點 checkpoint 的單儀器 offset 已含採集時其餘儀器的貢獻。Predictor 的零輸出 offset 則是 `0.5 - half / fitted_period - Σ(other_value / other_period)`。被掃儀器只用 half，不再扣其 snapshot 值。其他儀器缺席時貢獻為零；使用到的 scalar 無效或單位不符，匯出拒絕。
 
-缺 frame、來源儀器不在 frame、或多儀器且缺整份 snapshot 時，略過 predictor，不驗未用 scalar，也不刪或覆寫舊檔。此時 `savepath=None`；已存在的同名檔不是本次產物。格式見 [資源檔 owner](../../../resources/README.md)；物理邊界見 [ADR-0082](../../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。
+缺 frame、來源儀器不在 frame、或多儀器且缺整份 snapshot 時，略過 predictor，不驗未用 scalar，也不刪或覆寫舊檔。此時 `savepath=None`；已存在的同名檔不是本次產物。格式與欄位見 [Predictor v2〈格式與座標〉](../../../../../docs/storage-format-history/predictor-v2.md#格式與座標)；物理邊界見 [ADR-0082](../../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。
 
 ### `FitService.export_params_receipt`
 
