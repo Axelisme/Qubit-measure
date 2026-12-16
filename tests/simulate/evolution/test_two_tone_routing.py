@@ -3,6 +3,7 @@
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import replace
+from pathlib import Path
 from threading import Event
 
 import numpy as np
@@ -16,6 +17,9 @@ from zcu_tools.simulate.evolution import (
     NoValidKernel,
     TimelineBatch,
     read_capture_metadata,
+    read_frozen_index,
+    read_physical_input,
+    read_scene_records,
 )
 from zcu_tools.simulate.evolution.kernel import GuardResult, KernelContext
 from zcu_tools.simulate.evolution.kernels._floquet_plan import (
@@ -65,6 +69,24 @@ def route(batches, *, workers=1, chunks=1, reject=None):
         Engine(workers, chunks_per_worker=chunks, kernels=kernels), src, batches
     )
     return result, attempts
+
+
+def test_two_point_stark_plateau_does_not_build_unused_floquet_frame() -> None:
+    data = Path(__file__).resolve().parents[3] / "tools/data/family_pareto"
+    entries = read_frozen_index(data / "frozen-real.index.json")
+    (entry,) = (
+        row for row in entries if row.name == "feature_floquet_integer_stark_plateau"
+    )
+    (record,) = read_scene_records(data / "scenes/v1-physical-v3", (entry,))
+    case = read_physical_input(record.physical)
+
+    with closing(case.source), closing(Engine(1, backend="cpu")) as engine:
+        batch = case.batch.select_points([0, 16])
+        result = routing.evolve(engine, case.source, (batch,), telemetry=True)
+
+    assert result.paths.segments_by_kernel == {"dop853": 2}
+    floquet = result.paths.routing.get("floquet")
+    assert (0 if floquet is None else floquet.prepare_builds) == 0
 
 
 @pytest.fixture

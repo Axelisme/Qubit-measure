@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from functools import partial
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
+from ._prepare_keys import group_keys
 from .kernel import KernelContext, RowPlan, SegmentTable
 from .kernels._floquet_plan import FloquetPlan
 from .kernels._floquet_policy import (
@@ -18,9 +20,14 @@ from .kernels._floquet_policy import (
     probe_bin_index,
 )
 from .kernels.floquet import FloquetKernel
+from .workplan import FactKey
 
 if TYPE_CHECKING:
     from ._dispatch_plan import Selection
+
+
+# (Prepare key, frame users, distinct checked probe bins), in key order.
+type FloquetColdUsage = tuple[tuple[bytes, int, int], ...]
 
 
 @dataclass(frozen=True)
@@ -28,7 +35,8 @@ class TwoTonePrices:
     """Acquire-wide CPU-second quotes indexed by row, before either guard.
 
     direct and floquet are the original complete-family costs. floquet_cold_offer
-    adds a preparation margin for the default initial comparison only.
+    uses only potential consumers and adds a preparation margin for the default
+    initial comparison only.
     state_setup is one frame's kick and action preparation; state_row is the
     added cost of one state-bound evaluation. Unquoted rows are zero and must
     not be used.
@@ -112,10 +120,61 @@ def floquet_plan(
     return FloquetPlan.merge(plans) if plans else None
 
 
+def _probe_bins(
+    table: SegmentTable, rows: NDArray[np.int64], probe: NDArray[np.int64]
+) -> NDArray[np.void]:
+    bins = np.empty(len(rows), dtype=[("port", "i8"), ("bin", "f8")])
+    bins["port"] = table.tone_port[rows, probe]
+    bins["bin"] = probe_bin_index(table.tone_frequency_ghz[rows, probe])
+    return bins
+
+
+def floquet_cold_usage(
+    table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
+) -> FloquetColdUsage:
+    """Count actual potential frame users and only their checked probe bins.
+
+    The first caller supplies one row per independent execution that can offer
+    Floquet, including pins. Publish before slicing any prefix; later scopes
+    borrow the same WorkPlan fact. Unchecked pins need a frame, not a certificate.
+    """
+    plan = context.work_plan
+    complete = plan.complete_table
+
+    def build() -> FloquetColdUsage:
+        if not len(rows):
+            return ()
+        groups = group_keys(FloquetKernel(), table, rows, context)
+        usage = []
+        unchecked = tuple(plan.unchecked_rows)
+        for index, members in groups.selections():
+            checked = members[
+                ~np.isin(members + context.complete_row_offset, unchecked)
+            ]
+            probe = 1 - np.argmax(np.abs(table.tone_amplitude[checked, :2]), axis=1)
+            bins = len(np.unique(_probe_bins(table, checked, probe)))
+            usage.append((groups.keys[index].tobytes(), len(members), bins))
+        return tuple(sorted(usage))
+
+    key = ("floquet-cold-usage", id(complete if complete is not None else table))
+    return plan.fact(FactKey(key, tuple), build)
+
+
+def _offer_usage(
+    inventory: FloquetColdUsage, key: bytes, users: int, bins: int
+) -> tuple[int, int]:
+    index = bisect_left(inventory, key, key=lambda entry: entry[0])
+    if index < len(inventory) and inventory[index][0] == key:
+        _, users, bins = inventory[index]
+    return users, bins
+
+
 def quote_two_tone(
     table: SegmentTable,
     rows: NDArray[np.int64],
     context: KernelContext,
+    *,
+    cold_usage: FloquetColdUsage = (),
 ) -> TwoTonePrices:
     """Return initial quotes and conditional surcharges for the complete table.
 
@@ -123,9 +182,11 @@ def quote_two_tone(
     and gain-weighted drive norms to estimate DOP853 steps. Floquet charges a
     modal apply, phase-sample frame work and complete 2 MHz probe-bin certificates,
     amortized over *all* rows sharing its canonical frame key. Certificate work
-    ramps with drive action. The default cold offer includes a margin on the
-    amortized preparation only. A separate state-bound quote records model
-    setup and per-row evaluation without affecting the initial comparison. Local
+    ramps with drive action. When supplied, cold_usage prices the default offer
+    from the complete execution inventory rather than the reported quote's rows.
+    This offer includes a margin on the amortized preparation only. A separate
+    state-bound quote records model setup and per-row evaluation without affecting
+    the initial comparison. Local
     ODE work scales with budget**(-1/8). No guard, trial integration, cache
     inspection or timing occurs here.
 
@@ -145,8 +206,8 @@ def quote_two_tone(
     Their multipliers ramp to 3.1/4.1 with both drive actions and balance; this
     charges construction, not a prediction that a strong probe must be rejected.
     Every candidate still needs its own guard;
-    rejection tries the other family. Input rows must include the acquire-wide
-    candidate set, never a worker subset.
+    rejection tries the other family. Input rows include the original quote's
+    table-local candidate set, never a worker subset.
     """
     source, budget = context.source, context.budget
     width = len(table.timeline)
@@ -160,8 +221,8 @@ def quote_two_tone(
     if not len(rows):
         return quotes
     keys = FloquetKernel().prepare_keys(table, rows, context)
-    _, inverse = np.unique(keys, return_inverse=True)
-    for group in range(int(inverse.max()) + 1):
+    unique_keys, inverse = np.unique(keys, return_inverse=True)
+    for group, key in enumerate(unique_keys):
         positions = np.flatnonzero(inverse == group)
         selected = rows[positions]
         row = selected[0]
@@ -194,11 +255,7 @@ def quote_two_tone(
             * scale**0.324
             * tolerance_work
         )
-        probe = 1 - stark
-        bins = np.empty(len(selected), dtype=[("port", "i8"), ("bin", "f8")])
-        bins["port"] = table.tone_port[selected, probe]
-        bins["bin"] = probe_bin_index(frequency[np.arange(len(selected)), probe])
-        bin_count = len(np.unique(bins))
+        bin_count = len(np.unique(_probe_bins(table, selected, 1 - stark)))
         # Smooth expected certificate charge, without predicting guard acceptance.
         certificate_fraction = np.minimum(1, duration * strength / 0.15)
         safe_frequency = np.maximum(stark_frequency, 1e-12)
@@ -225,10 +282,16 @@ def quote_two_tone(
             0.274 * bin_count * scale**6 * certificate_fraction * (1 + 3.1 * dual_work)
         )
         cold_share = (frame + certificates) / len(selected)
-        floquet = 0.008 * scale**6 + cold_share
-        # A narrow modeled saving is not enough to risk unused preparation.
+        modal = 0.008 * scale**6
+        floquet = modal + cold_share
+        # ADR-0078: use the same-key execution inventory only for the first offer.
         # Keep the margin out of reported costs and the conditional kick quote.
-        quotes.floquet_cold_offer[selected] = floquet + 0.1 * cold_share
+        users, checked_bins = _offer_usage(
+            cold_usage, key.tobytes(), len(selected), bin_count
+        )
+        if (users, checked_bins) != (len(selected), bin_count):
+            cold_share = (frame + certificates * (checked_bins / bin_count)) / users
+        quotes.floquet_cold_offer[selected] = modal + cold_share + 0.1 * cold_share
         # Dense Liouville products and SVDs dominate the kick setup. The
         # modal path also applies Hilbert-size matrix SVDs.
         quotes.state_setup[selected] = 5.2 * scale**6 + 0.8 * scale**4

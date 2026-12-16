@@ -1,5 +1,6 @@
 """Certify identical histories and resolve their evolve-local known inputs."""
 
+from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import replace
 
@@ -9,7 +10,7 @@ from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 
 from ._capture import CaptureRun
 from ._deferred_dispatch import TimelineSelector
-from ._dispatch import classify
+from ._dispatch import classify, populate_prefix_floquet_usage
 from ._parallel import Executor
 from ._planning import Geometry
 from ._routing_policy import Use
@@ -207,36 +208,54 @@ class PrefixResolver:
         self.cancel = cancel
 
     def resolve(self, pool: Executor, chunks: int) -> Geometry:
-        """Resolve nested groups in time order with evolve-local input ownership."""
+        """Resolve groups in time order using a complete cold-offer inventory.
+
+        The same representative slices that run here and the suffixes that run
+        later define the independent executions. An adopter does not add a use.
+        """
         geometry, kernels, cancel = self.geometry, self.kernels, self.cancel
         table = geometry.table
-        representatives: dict[int, int] = {}
+        adopters: dict[int, list[int]] = defaultdict(list)
         for row, group in enumerate(table.prefix_group or ()):
             if group is not None:
-                representatives.setdefault(group, row)
-        if not representatives:
+                adopters[group].append(row)
+        if not adopters:
             return geometry
         context = _cpu_context(geometry, self.context)
         source = context.source
+        # Each timeline starts at its initial row. A certified input advances
+        # every adopter to its probe before the next chronological group.
+        cursor = np.searchsorted(table.timeline, np.arange(len(geometry.points)))
+        runs: list[tuple[int, int, int, int | None]] = []
+        previous: dict[int, int] = {}
+        prefix_rows = np.zeros(len(table.timeline), dtype=bool)
+        for group, members in sorted(
+            adopters.items(), key=lambda item: table.start_ns[item[1][0]]
+        ):
+            row = members[0]
+            timeline = int(table.timeline[row])
+            first = int(cursor[timeline])
+            runs.append((group, first, row, previous.get(timeline)))
+            prefix_rows[first:row] = True
+            for adopter in members:
+                target = int(table.timeline[adopter])
+                cursor[target] = adopter
+                previous[target] = group
+        if cancel.is_set():
+            raise Cancelled()
+        suffix_rows = np.arange(len(table.timeline)) >= cursor[table.timeline]
+        populate_prefix_floquet_usage(
+            geometry, prefix_rows, suffix_rows, kernels, context
+        )
+
         inputs = {}
         paths = {}
-        for group, row in sorted(
-            representatives.items(), key=lambda item: table.start_ns[item[1]]
-        ):
+        for group, first, row, prior_group in runs:
             if cancel.is_set():
                 raise Cancelled()
-            first = int(
-                np.searchsorted(table.timeline, table.timeline[row], side="left")
+            initial = (
+                source.initial_density if prior_group is None else inputs[prior_group]
             )
-            initial = source.initial_density
-            for earlier in range(first, row):
-                previous = (
-                    table.prefix_group[earlier]
-                    if table.prefix_group is not None
-                    else None
-                )
-                if previous in inputs:
-                    first, initial = earlier, inputs[previous]
             table = replace(table, prefix_inputs=inputs)
             geometry = replace(geometry, table=table, prefix_paths=paths)
             prefix = _representative(geometry, first, row)

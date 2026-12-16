@@ -58,7 +58,12 @@ from ._shaped_dispatch import (
 )
 from ._shared_multitone_dispatch import route_sampled, split_gate_outsiders
 from ._slow_dispatch import direct_preferred as slow_direct_preferred
-from ._two_tone_dispatch import floquet_plan, quote_two_tone, with_state_pricing
+from ._two_tone_dispatch import (
+    floquet_cold_usage,
+    floquet_plan,
+    quote_two_tone,
+    with_state_pricing,
+)
 from .exceptions import NoValidKernel
 from .kernel import (
     AssessedGuard,
@@ -130,6 +135,45 @@ def _domains(geometry: Geometry) -> dict[str, NDArray[np.bool_]]:
         "two": ordinary & (table.tones == 2) & constant,
         "multiple": ordinary & (((table.tones == 2) & ~constant) | (table.tones >= 3)),
     }
+
+
+def _use_cold_floquet_offer(
+    kernels: Mapping[str, Kernel], context: KernelContext
+) -> bool:
+    return context.families is None and isinstance(kernels.get("dop853"), DOP853Kernel)
+
+
+def populate_prefix_floquet_usage(
+    geometry: Geometry,
+    prefix_rows: NDArray[np.bool_],
+    suffix_rows: NDArray[np.bool_],
+    kernels: Mapping[str, Kernel],
+    context: KernelContext,
+) -> None:
+    """Publish possible Floquet users across all actual prefix and suffix executions.
+
+    The masks use complete row IDs and do not count adopters as executions.
+    With no Floquet user in a prefix, the main dispatch prices its own scope.
+    Do not run guards to predict the automatic routes in other dispatch scopes.
+    """
+    if not _use_cold_floquet_offer(kernels, context) or not np.any(
+        prefix_rows & (geometry.table.tones == 2)
+    ):
+        return
+    rows = np.flatnonzero((prefix_rows | suffix_rows) & _domains(geometry)["two"])
+    rows = rows[
+        np.fromiter(
+            (
+                (use := geometry.routes.get(int(row))) is None
+                or use.family == "floquet"
+                for row in rows
+            ),
+            dtype=bool,
+            count=len(rows),
+        )
+    ]
+    if np.any(prefix_rows[rows]):
+        floquet_cold_usage(geometry.table, rows, context)
 
 
 def require(
@@ -871,9 +915,18 @@ class Classifier:
         ]
         if not len(selected):
             return
-        if self.two_tone_prices is None:
-            self.two_tone_prices = quote_two_tone(self.table, rows, self.context)
         expanded = expanded_direct(self.table, selected, self.context, self.kernels)
+        use_cold_offer = _use_cold_floquet_offer(self.kernels, self.context)
+        if self.two_tone_prices is None:
+            cold_usage = ()
+            if use_cold_offer:
+                pins = rows[self.names[rows] == "floquet"]
+                cold_usage = floquet_cold_usage(
+                    self.table, np.union1d(selected[~expanded], pins), self.context
+                )
+            self.two_tone_prices = quote_two_tone(
+                self.table, rows, self.context, cold_usage=cold_usage
+            )
         prefix = ("multitone_rwa",) if "multitone_rwa" in self.kernels else ()
         self.accept(
             "two",
@@ -882,12 +935,13 @@ class Classifier:
             cost_skipped=("common_frame",),
         )
         selected = selected[~expanded]
-        floquet = self.two_tone_prices.floquet
-        if self.context.families is None and isinstance(
-            self.kernels.get("dop853"), DOP853Kernel
-        ):
-            floquet = self.two_tone_prices.floquet_cold_offer
-        direct = self.two_tone_prices.direct[selected] < floquet[selected]
+        # ADR-0078: only the default initial comparison uses the cold offer.
+        floquet_offer = (
+            self.two_tone_prices.floquet_cold_offer
+            if use_cold_offer
+            else self.two_tone_prices.floquet
+        )
+        direct = self.two_tone_prices.direct[selected] < floquet_offer[selected]
         # Production DOP853 accepts every valid row and is terminal here.
         # Keep the Floquet tail for injected same-name kernels that may reject.
         self.accept(
