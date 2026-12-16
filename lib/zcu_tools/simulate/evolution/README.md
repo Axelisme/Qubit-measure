@@ -944,8 +944,22 @@ separate builds. Dyson can share modal work and paths when rows share a model,
 port and starting density. Outside the calibrated range, dispatch keeps the
 previous order. In both cases it runs the same guards and keeps `t6` last.
 A sole allowed family and explicit segment instructions do not need a price comparison.
-For single-tone shaped rows, dispatch offers `single_tone_gate` when preferred,
-then `shaped_sambe`, then `period_table` and `dop853` in cost order.
+
+For single-tone shaped rows, dispatch still offers `single_tone_gate` when
+preferred. The default then compares `period_table` with `shaped_sambe` for
+short, smooth real pulses in the calibrated range. The table charges one
+build per exact band key, divided across its eligible uses in this dispatch;
+Sambe also credits shared spectral construction. Both pay for playback and a
+fractional tail. On a 20-level, 16 ns Gaussian sweep at 7.24 GHz, 96 distinct
+peak gains shared one band table. Warm preparation took about 0.52 CPU-s for
+the table versus 1.38 CPU-s for Sambe; playback took about 0.31 versus 0.23
+CPU-s on the same VM.
+
+Dispatch offers the table first only when its amortized price beats Sambe and
+the table already precedes direct integration in the fallback order. A table
+refusal leaves Sambe next, then direct integration. Outside that comparison,
+or with an explicit family allowlist, Sambe still precedes the cost-ordered
+`period_table` and `dop853` fallback. The price does not change the guards.
 
 `routing.evolve(engine, source, batches, families=("t4", "dop853"))`
 restricts every segment in the acquire,

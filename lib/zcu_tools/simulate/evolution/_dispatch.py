@@ -583,29 +583,39 @@ class Classifier:
 
     def classify_shaped(self, rows: NDArray[np.int64]) -> None:
         """Share acquire-wide costs with workers, independent of spectral outcomes."""
-        if self.shaped is None:
-            self.shaped = ShapedPlan(
-                rows,
-                preference(self.table, rows, self.kernels, self.context),
-            )
-        plan = self.shaped
         covariant = self.kernels.get("single_tone_gate")
         if covariant is not None:
-            selected = plan.rows[self.scope[plan.rows]]
+            all_rows = rows if self.shaped is None else self.shaped.rows
+            selected = all_rows[self.scope[all_rows]]
             preferred = single_gate_preferred(self.table, selected, self.context)
             if np.any(preferred):
                 self.try_kernel(covariant, selected[preferred])
+        if self.shaped is None:
+            inventory = np.flatnonzero(
+                self.domains["shaped"] & self.geometry.pending & (self.names == "")
+            )
+            inventory = inventory[~np.isin(inventory, tuple(self.geometry.routes))]
+            self.shaped = ShapedPlan(
+                rows,
+                preference(self.table, rows, self.kernels, self.context, inventory),
+            )
+        plan = self.shaped
         pending = (
             self.scope[plan.rows]
             & (self.names[plan.rows] == "")
             & ~self.deferred[plan.rows]
         )
+        if (period := self.kernels.get("period_table")) is not None:
+            self.try_kernel(
+                period, plan.rows[pending & (plan.order[:, 0] == period.name)]
+            )
+            pending &= (self.names[plan.rows] == "") & ~self.deferred[plan.rows]
         selected, order = plan.rows[pending], plan.order[pending]
         rounds = tuple(
             (
                 selected[np.all(order == costs, axis=1)],
                 self.candidate_order(
-                    tuple(str(name) for name in costs),
+                    tuple(str(name) for name in costs[1:] if name != "shaped_sambe"),
                     ("single_tone_gate", "shaped_sambe"),
                 ),
             )
