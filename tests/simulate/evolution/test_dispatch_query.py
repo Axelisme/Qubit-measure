@@ -7,8 +7,9 @@ import numpy as np
 import pytest
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine, EnvelopeSpec, ModelSource
+from zcu_tools.simulate.routing import RowKey, Use
 
-from ._engine import batch, source, track
+from ._engine import RecordingKernel, batch, source, track
 from .contract.synthetic_models import synthetic_model
 
 
@@ -125,6 +126,81 @@ def test_floquet_query_runs_shared_guard_but_defers_local_frame(count):
         else:
             assert row.status == "selected" and row.family == "floquet"
             assert candidate.guard == "accepted"
+
+
+_PLATEAU_FAMILIES = ("dyson", "single_tone_rwa", "floquet_period", "t6")
+
+
+def _priced_plateaus(frequencies, *, size=21, duration=20.0, gain=0.01):
+    model = synthetic_model(size)
+    count = len(frequencies)
+    pulse = replace(
+        track(count, EnvelopeSpec("constant"), duration=duration),
+        frequency_ghz=frequencies,
+        amplitude=np.full(count, gain),
+        phase_rad=np.linspace(0, 6, count),
+    )
+    timeline = replace(batch(count, duration=duration), tracks=(pulse,))
+    return ModelSource(
+        np.eye(size, dtype=np.complex128) / size, lambda level: model
+    ), timeline
+
+
+@pytest.mark.parametrize(
+    ("frequencies", "winner"),
+    [
+        (np.full(40, 0.6), "floquet_period"),
+        (np.linspace(0.55, 0.65, 40), "single_tone_rwa"),
+    ],
+    ids=("shared-carrier-phase-sweep", "distinct-carrier-sweep"),
+)
+def test_plateau_order_accounts_for_period_key_reuse(frequencies, winner):
+    src, timeline = _priced_plateaus(frequencies)
+    # Use recording guards so only dispatch, not kernel admission, sets the order.
+    kernels = tuple(RecordingKernel(name) for name in _PLATEAU_FAMILIES)
+    with closing(src), closing(Engine(1, backend="cpu", kernels=kernels)) as engine:
+        query = routing.inspect_dispatch(engine, src, (timeline,))
+    assert {row.family for row in query.rows} == {winner}
+
+
+def test_weak_long_plateaus_retain_dyson_when_period_keys_are_distinct():
+    src, timeline = _priced_plateaus(
+        np.linspace(0.59, 0.61, 200), size=32, duration=950.0, gain=1e-6
+    )
+    kernels = tuple(RecordingKernel(name) for name in _PLATEAU_FAMILIES)
+    with closing(src), closing(Engine(1, backend="cpu", kernels=kernels)) as engine:
+        query = routing.inspect_dispatch(engine, src, (timeline,))
+    assert {row.family for row in query.rows} == {"dyson"}
+
+
+def test_priced_plateaus_check_guards_before_using_terminal_t6():
+    src, timeline = _priced_plateaus(np.full(40, 0.6))
+    kernels = tuple(
+        RecordingKernel(name, accepts=name == "t6") for name in _PLATEAU_FAMILIES
+    )
+    with closing(src), closing(Engine(1, backend="cpu", kernels=kernels)) as engine:
+        query = routing.inspect_dispatch(engine, src, (timeline,))
+    for row in query.rows:
+        assert row.family == "t6"
+        assert row.candidates[0].family == "floquet_period"
+        assert {
+            candidate.family
+            for candidate in row.candidates
+            if candidate.guard == "rejected"
+        } == {"floquet_period", "dyson", "single_tone_rwa"}
+
+
+def test_plateau_pricing_preserves_family_and_segment_pins():
+    count = 40
+    src, timeline = _priced_plateaus(np.full(count, 0.6))
+    kernels = tuple(RecordingKernel(name) for name in _PLATEAU_FAMILIES)
+    with closing(src), closing(Engine(1, backend="cpu", kernels=kernels)) as engine:
+        fixed = routing.inspect_dispatch(engine, src, (timeline,), families=("dyson",))
+        pinned = routing.evolve(
+            engine, src, (timeline,), routes={RowKey(0, 0, 0): Use("dyson")}
+        )
+    assert {row.family for row in fixed.rows} == {"dyson"}
+    assert pinned.paths.segments_by_kernel == {"dyson": 1, "floquet_period": count - 1}
 
 
 def test_query_marks_candidates_after_an_accepted_guard_as_untested():

@@ -936,9 +936,14 @@ order. It prepares and applies the selected family before moving to the next
 segment. A DOP853 row chosen here runs independently; previously scheduled
 chains do not change.
 
-For plateau rows, default dispatch tries `single_tone_rwa` before
-`floquet_period` without comparing their costs. On the L and I workloads,
-kick-enabled `single_tone_rwa` is more than 10% slower than `floquet_period`.
+For single-tone plateaus in the calibrated range, dispatch orders `dyson`,
+`single_tone_rwa` and `floquet_period` by estimated preparation plus playback.
+Phase changes do not invalidate an exact period key, so the dispatcher can share
+one build across a phase sweep or a gate train. Distinct period keys pay for
+separate builds. Dyson can share modal work and paths when rows share a model,
+port and starting density. Outside the calibrated range, dispatch keeps the
+previous order. In both cases it runs the same guards and keeps `t6` last.
+A sole allowed family and explicit segment instructions do not need a price comparison.
 For single-tone shaped rows, dispatch offers `single_tone_gate` when preferred,
 then `shaped_sambe`, then `period_table` and `dop853` in cost order.
 
@@ -986,6 +991,7 @@ thresholds and algorithm details live with their owners:
 | Multitone gate amortization | [multitone dispatch](_multitone_dispatch.py) compares cold per-key gate prices with eligible direct/RWA alternatives, using complete-acquire canonical-key counts |
 | Sampled multitone RWA pricing | [sampled RWA dispatch](_sampled_rwa_dispatch.py) prices fixed probes and playback; it retains the prior CPU and GPU wave comparison outside the overlap |
 | Overlapping sampled gate and RWA offers | [shared multitone dispatch](_shared_multitone_dispatch.py) compares complete amplitude groups in CPU seconds and rechecks build amortization after RWA probes |
+| Single-tone plateau pricing | [Plateau dispatch](_plateau_dispatch.py) compares period builder and playback work, RWA generator work, and shared Dyson contractions. |
 | Dissipative DC channel pricing | [slow dispatch](_slow_dispatch.py) compares M⁶ channel construction amortized over complete-acquire exact prepare keys with DOP853 |
 | Slow/plateau carrier boundary | [slow-envelope comparison](kernels/slow_envelope.py) owns the strict absolute-carrier comparison shared by dispatch and its guard |
 | Common-frame pricing and numerical construction | [common-frame dispatch](_common_frame_dispatch.py), [kernel](kernels/common_frame_kernel.py) |

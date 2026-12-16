@@ -29,9 +29,6 @@ from ._dispatch_guard import (
 from ._dispatch_guard import (
     guard_key as _guard_key,
 )
-from ._dispatch_guard import (
-    unshared_driven_input as _unshared_driven_input,
-)
 from ._dispatch_plan import (
     AccuracyFallback,
     Dispatch,
@@ -50,6 +47,7 @@ from ._multitone_dispatch import (
 )
 from ._parallel import Executor
 from ._planning import Geometry
+from ._plateau_dispatch import classify_plateaus
 from ._prepare_keys import group_keys
 from ._routing_policy import Use
 from ._shaped_dispatch import (
@@ -693,7 +691,7 @@ class Classifier:
         common = self.domains["two"] | self.domains["multiple"]
         common[multiple[sampled]] = False
         self.try_common_frame(rows[common[rows]])
-        self.classify_plateau(rows[self.domains["plateau"][rows]])
+        classify_plateaus(self, rows[self.domains["plateau"][rows]])
         shaped = np.flatnonzero(self.domains["shaped"] & self.scope)
         if len(shaped):
             self.classify_shaped(shaped)
@@ -716,19 +714,6 @@ class Classifier:
         preferred = np.array([int(row) in direct for row in rows], dtype=bool)
         self.accept("slow", rows[preferred], ("dop853", "slow_envelope"))
         self.accept("slow", rows[~preferred], ("slow_envelope", "dop853"))
-
-    def classify_plateau(self, rows: NDArray[np.int64]) -> None:
-        """Prefer shared Dyson paths, or constant RWA/periods for distinct inputs."""
-        distinct = _unshared_driven_input(self.table) & (
-            self.table.duration_ns <= 10000.0
-        )
-        rwa = ("single_tone_rwa",) if "single_tone_rwa" in self.kernels else ()
-        self.accept(
-            "plateau", rows[distinct[rows]], (*rwa, "floquet_period", "dyson", "t6")
-        )
-        self.accept(
-            "plateau", rows[~distinct[rows]], ("dyson", *rwa, "floquet_period", "t6")
-        )
 
     def try_common_frame(self, rows: NDArray[np.int64]) -> NDArray[np.int64]:
         """Try the cold-priced variant without removing any original fallback."""
