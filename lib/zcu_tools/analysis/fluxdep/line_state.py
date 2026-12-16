@@ -36,8 +36,8 @@ class FluxPickState:
 class FluxPickInputs:
     """Owned, read-only spectrum and axes for one picker.
 
-    signals has shape (device, frequency); dev_values uses native device units.
-    freqs contains GHz coordinates, independent of the acquisition frequency unit.
+    signals has shape (device, frequency). The axes each need at least two
+    values. dev_values uses native device units; freqs uses GHz.
     """
 
     signals: NDArray[np.complex128]
@@ -48,8 +48,8 @@ class FluxPickInputs:
         signals = np.array(self.signals, dtype=np.complex128, copy=True)
         dev_values = np.array(self.dev_values, dtype=np.float64, copy=True)
         freqs = np.array(self.freqs, dtype=np.float64, copy=True)
-        if dev_values.ndim != 1 or dev_values.size < 5:
-            raise ValueError("dev_values must be a 1D axis with at least five values")
+        if dev_values.ndim != 1 or dev_values.size < 2:
+            raise ValueError("dev_values must be a 1D axis with at least two values")
         if freqs.ndim != 1 or freqs.size < 2:
             raise ValueError("freqs must be a 1D axis with at least two values")
         if (
@@ -72,7 +72,7 @@ class FluxPickInputs:
 
     @property
     def min_distance(self) -> float:
-        """Minimum line separation in device-axis units (1% of axis span)."""
+        """Pointer drag separation in device-axis units (1% of axis span)."""
         return 0.01 * abs(float(self.dev_values[-1] - self.dev_values[0]))
 
 
@@ -85,19 +85,28 @@ class FluxPickAnalysis:
     flux_period: float
 
 
-def analyze_flux_pick(inputs: FluxPickInputs, state: FluxPickState) -> FluxPickAnalysis:
-    """Validate a terminal selection without mutating inputs or state.
-
-    Lines must meet the input axis's minimum separation. Invalid selections
-    raise ValueError; successful selections have twice their distance as period.
-    """
-    distance = abs(state.flux_int - state.flux_half)
-    if distance < inputs.min_distance:
+def require_distinct_lines(flux_half: float, flux_int: float) -> None:
+    """Raise ValueError unless both device-axis positions are finite and distinct."""
+    if not isfinite(flux_half):
+        raise ValueError("flux_half must be finite")
+    if not isfinite(flux_int):
+        raise ValueError("flux_int must be finite")
+    if flux_half == flux_int:
         raise ValueError("flux lines must remain separated")
+
+
+def analyze_flux_pick(inputs: FluxPickInputs, state: FluxPickState) -> FluxPickAnalysis:
+    """Return the terminal device-axis positions and twice their distance as period.
+
+    Raise ValueError for nonfinite or coincident lines. The captured inputs do
+    not constrain the separation. Neither argument is mutated.
+    """
+    del inputs
+    require_distinct_lines(state.flux_half, state.flux_int)
     return FluxPickAnalysis(
         flux_half=state.flux_half,
         flux_int=state.flux_int,
-        flux_period=2 * distance,
+        flux_period=2 * abs(state.flux_int - state.flux_half),
     )
 
 
@@ -106,15 +115,25 @@ def fold_initial_lines(
     flux_half: float | None,
     flux_int: float | None,
 ) -> tuple[float, float]:
-    """Initial ``(flux_half, flux_int)`` folded near the spectrum center."""
+    """Fold supplied lines near the center of a 1D device axis of at least two values.
+
+    Missing half uses the midpoint of the endpoints. Missing integer uses the
+    fifth value from the end, or an endpoint when that trace is absent or
+    coincides with half. Raise ValueError for an axis of the wrong rank or size.
+    """
     if dev_values.ndim != 1:
         raise ValueError("dev_values must be a 1D axis")
-    if dev_values.size < 5:
-        raise ValueError("dev_values must contain at least five values")
+    if dev_values.size < 2:
+        raise ValueError("dev_values must contain at least two values")
 
     flux_center = (dev_values[0] + dev_values[-1]) / 2
     half = flux_center if flux_half is None else flux_half
-    intg = dev_values[-5] if flux_int is None else flux_int
+    if flux_int is None:
+        intg = dev_values[-5] if dev_values.size >= 5 else dev_values[-1]
+        if intg == half:
+            intg = dev_values[-1] if dev_values[-1] != half else dev_values[0]
+    else:
+        intg = flux_int
     if flux_half is not None and flux_int is not None:
         fix_period = 2 * abs(intg - half)
         if fix_period != 0.0:
@@ -218,10 +237,11 @@ def move_line(
 ) -> FluxPickState:
     """Return a candidate at ``position`` without changing ``state``.
 
-    Clamp against the other line to keep the specified minimum separation.
+    Push placements near, but not exactly on, the other line to the specified
+    separation. A zero minimum leaves the requested position unclamped.
     Conjugate moves translate both lines by the same effective displacement.
     Invalid roles, non-finite coordinates and invalid distances raise ValueError.
-    Frontends use this calculation for both preview and committed actions.
+    Callers validate the resulting pair before committing it.
     """
     if role not in ("half", "integer"):
         raise ValueError(f"unknown flux-line role: {role!r}")

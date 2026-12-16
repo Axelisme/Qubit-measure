@@ -47,6 +47,7 @@ class DispersiveGuiBehavior(GuiRuntimeBehavior):
         Dispersive reads predictor frames, not component flux policy.
         """
         lab.register_components(component_registry)
+        self._experiments = lab.dispersive_experiments
         self._project = AnalysisTarget.open(selection) if selection.entry else None
         self._project_root = str(Path(selection.project_root).resolve())
 
@@ -68,7 +69,7 @@ class DispersiveGuiBehavior(GuiRuntimeBehavior):
             EventBus(),
             project_root=self._project_root,
         )
-        window = MainWindow(ctrl)
+        window = MainWindow(ctrl, experiments=self._experiments)
         return GuiAssembly(controller=ctrl, window=window)
 
 

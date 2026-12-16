@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from sys import float_info
 from typing import Any
 
 import ipywidgets as widgets
@@ -37,10 +38,14 @@ class InteractiveOneTone:
         self.init_plots(threshold)
 
         # Build controls after the plot artists exist.
-        self.threshold_slider = widgets.FloatSlider(
-            value=threshold, min=0.0, max=5.0, step=0.01, description="Threshold:"
+        self.threshold_editor = widgets.BoundedFloatText(
+            value=threshold,
+            min=0.0,
+            max=float_info.max,
+            step=0.01,
+            description="Threshold:",
         )
-        self.threshold_slider.observe(self.on_threshold_change, names="value")
+        self.threshold_editor.observe(self.on_threshold_change, names="value")
 
         self.finish_button = widgets.Button(
             description="Finish", button_style="success"
@@ -54,7 +59,7 @@ class InteractiveOneTone:
                     self.fig.canvas,
                     widgets.VBox(
                         [
-                            self.threshold_slider,
+                            self.threshold_editor,
                             self.finish_button,
                         ]
                     ),
@@ -135,7 +140,7 @@ class InteractiveOneTone:
         self.fig.canvas.draw_idle()
 
     def on_threshold_change(self, change: Any) -> None:
-        """Handle threshold-slider changes."""
+        """Handle threshold edits."""
         if self.is_finished:
             return
 

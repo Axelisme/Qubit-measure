@@ -187,19 +187,27 @@ def test_erase_and_restore_all_ignore_the_brush_mode_and_undo_separately(
     assert not session.can_undo()
 
 
+def test_brush_tool_accepts_a_wide_radius_and_uses_it_to_erase(
+    twotone_inputs: TwoToneInputs,
+) -> None:
+    plugin = TwoTonePickPlugin(twotone_inputs)
+    session = plugin.open(ManualOwnerScheduler())
+    tool = plugin.set_tool.execute(session, BrushTool(width=1e308))
+    erased = plugin.stroke.execute(
+        session, BrushStroke((BrushPoint(0.0, 4.8),), tool.width, "erase")
+    )
+    assert not erased.mask.any()
+    assert session.undo().mask.all()
+
+
 @pytest.mark.parametrize(
     "payload",
     [
         pytest.param(BrushTool(), id="empty-tool-update"),
         pytest.param(BrushTool(width=-1.0), id="negative-width"),
-        pytest.param(BrushTool(width=0.2), id="width-above-range"),
         pytest.param(
-            BrushStroke((BrushPoint(-1.0, 4.8), BrushPoint(1.0, 4.8)), 1e-9, "erase"),
-            id="stroke-exceeds-sample-budget",
-        ),
-        pytest.param(
-            BrushStroke((BrushPoint(-1.0, 4.8), BrushPoint(1.0, 4.8)), 0.0, "erase"),
-            id="moving-zero-width-stroke",
+            BrushStroke((BrushPoint(float("nan"), 4.8),), 0.0, "erase"),
+            id="invalid-vertex",
         ),
     ],
 )

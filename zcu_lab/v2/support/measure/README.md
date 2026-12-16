@@ -193,7 +193,7 @@ Helper 不重新讀取 slot 或來源 pulse，也不執行 Apply。
 
 `ctx_helpers.flux_pick_initial_points` 供 scalar onetone／twotone picker 使用。它以實際 cfg.flux_dev、Run capture 的新 flux 區塊與 Run snapshot 算初線，不讀舊 component scalar，也不取目前 live 值。缺 selected 校準才留 picker 預設，無效 contributor 直接報名失敗。
 
-Measure flux picker 的 plugin、frontend 與結果 carrier 位於 `zcu_tools.gui.app.measure`。Adapter 從固定 Run capture 讀初始參數，交 FluxPickInputs 與普通數值。Lib 不讀具體 Result 或 ctx_helpers。兩個 adapter 保留各自的 magnitude-only 政策，共用原有 kernel／plugin。
+Measure flux picker 的 plugin、frontend 與結果 carrier 位於 `zcu_tools.gui.app.measure`。Adapter 從固定 Run capture 讀初始參數，交 FluxPickInputs 與普通數值。Lib 不讀具體 Result 或 ctx_helpers。兩個 adapter 保留各自的 magnitude-only 政策，共用原有 kernel／plugin。操作見 [Measure flux picker](../../operator-workflow.md#place-flux-lines)。
 
 各 mux flux 實驗的 `gui.py` 擁有自己的 `MuxFluxPickParams`、plugin 與 writeback 接線，以原始 `tone` index 選 participant，不把 acquisition row 重編號。
 `flux_half`／`flux_int` 是可選的有限 native DC 初線值，每個 None 各自沿用該 tone 的 Run capture，缺校準才用 shared picker 初值。

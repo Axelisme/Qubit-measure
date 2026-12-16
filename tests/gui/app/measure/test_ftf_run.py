@@ -105,9 +105,7 @@ def ftf_window(qapp, tmp_path):
     ):
         raise AssertionError("registered FTF run needs actual Window/RPC owners")
     sock = None
-    env = ftf(
-        tmp_path / "ftf.yaml", soccfg=profile_soccfg("ftf"), workers=1, warmup=False
-    )
+    env = ftf(tmp_path / "ftf.yaml", soccfg=profile_soccfg("ftf"), workers=1)
     try:
         ctrl.session_services.soc_connection.install_soc(env.soc, env.soccfg)
         sock = open_client(remote.start())

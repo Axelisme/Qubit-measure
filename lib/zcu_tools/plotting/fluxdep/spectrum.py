@@ -8,15 +8,16 @@ from zcu_tools.analysis.fluxdep.line_picker import (
     HALF_FLUX_COLOR,
     INTEGER_FLUX_COLOR,
 )
-from zcu_tools.analysis.fluxdep.models import PointsData, SpectrumData
+from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.processing import onetone_background
+from zcu_tools.analysis.spectrum import SpectrumData
 
 from .palette import KEPT_COLOR
 
 
 def make_spectrum_figure(
     raw: SpectrumData,
-    points: PointsData,
+    points: NativePoints,
     *,
     alignment: tuple[float, float] | None,
     onetone: bool,

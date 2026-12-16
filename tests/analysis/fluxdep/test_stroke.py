@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep import (
@@ -133,18 +131,69 @@ def test_invalid_stroke_rejected_before_mutation(stroke: list[BrushPoint]) -> No
     assert not mask.any()
 
 
-def test_zero_width_stationary_stroke_and_moving_stroke_rejection() -> None:
-    xs = np.array([0.0, 0.5, 1.0])
+@pytest.mark.parametrize("width", [0.0, 1e-8])
+def test_thin_long_stroke_covers_the_full_segment_in_grid_and_cloud(
+    width: float,
+) -> None:
+    xs = np.array([0.0, 0.375, 0.75, 1.0])
+    ys = np.array([0.0, 0.5, 1.0])
+    stroke = [BrushPoint(-2, 0.5), BrushPoint(0.75, 0.5)]
+    expected = np.zeros((xs.size, ys.size), dtype=bool)
+    expected[:3, 1] = True
+    mask = np.ones_like(expected)
+    apply_mask_stroke(xs, ys, mask, stroke, width, select=False)
+    np.testing.assert_array_equal(mask, ~expected)
+
+    result = points_in_normalized_stroke(
+        np.repeat(xs, ys.size),
+        np.tile(ys, xs.size),
+        stroke=stroke,
+        width=width,
+        x_bound=(0, 1),
+        y_bound=(0, 1),
+    )
+    np.testing.assert_array_equal(result, expected.ravel())
+
+
+def test_clear_membership_agrees_with_dense_circular_sampling() -> None:
+    # A coarse observation grid has no points on the capsule boundary.
+    xs = np.linspace(0, 10, 11)
+    ys = np.linspace(4, 5, 11)
+    stroke = [BrushPoint(2, 4.2), BrushPoint(8, 4.6), BrushPoint(8, 4.8)]
+    width = 0.087
+    expected = np.zeros((xs.size, ys.size), dtype=bool)
+    for start, end in zip(stroke, stroke[1:], strict=False):
+        for x, y in zip(
+            np.linspace(start.x, end.x, 101),
+            np.linspace(start.y, end.y, 101),
+            strict=True,
+        ):
+            toggle_near_mask(xs, ys, expected, float(x), float(y), width, select=True)
+    assert expected.any() and not expected.all()
+    mask = np.zeros_like(expected)
+    apply_mask_stroke(xs, ys, mask, stroke, width, select=True)
+    np.testing.assert_array_equal(mask, expected)
+    result = points_in_normalized_stroke(
+        np.repeat(xs, ys.size),
+        np.tile(ys, xs.size),
+        stroke=stroke,
+        width=width,
+        x_bound=(0, 10),
+        y_bound=(4, 5),
+    )
+    np.testing.assert_array_equal(result, expected.ravel())
+
+
+def test_large_finite_radius_does_not_require_a_finite_square() -> None:
+    axis = np.array([0.0, 0.5, 1.0])
+    stroke = [BrushPoint(0.5, 0.5)]
     mask = np.zeros((3, 3), dtype=bool)
-    apply_mask_stroke(xs, xs, mask, [BrushPoint(0.5, 0.5)] * 2, 0, select=True)
-    expected = np.zeros((3, 3), dtype=bool)
-    expected[1, 1] = True
-    np.testing.assert_array_equal(mask, expected)
-    with pytest.raises(ValueError, match="width"):
-        apply_mask_stroke(
-            xs, xs, mask, [BrushPoint(0, 0), BrushPoint(1, 1)], 0, select=False
-        )
-    np.testing.assert_array_equal(mask, expected)
+    apply_mask_stroke(axis, axis, mask, stroke, 1e308, select=True)
+    assert mask.all()
+    result = points_in_normalized_stroke(
+        axis, axis, stroke=stroke, width=1e308, x_bound=(0, 1), y_bound=(0, 1)
+    )
+    assert result.all()
 
 
 def test_invalid_axes_and_mask_shapes_rejected_before_mutation() -> None:
@@ -184,85 +233,17 @@ def test_point_shapes_nonfinite_values_and_bounds_fail_fast() -> None:
             )
 
 
-@pytest.mark.parametrize(
-    ("stroke", "width"),
-    [
-        ([BrushPoint(0, 0), BrushPoint(0.5, 0.5), BrushPoint(1e308, 1e308)], 0.1),
-        ([BrushPoint(0, 0), BrushPoint(1, 1)], 1e-8),
-        ([BrushPoint(0.5, 0.5)], 1e308),
-    ],
-)
-def test_numeric_or_sampling_limit_fails_before_any_mask_mutation(
-    stroke: list[BrushPoint],
-    width: float,
-) -> None:
+def test_nonfinite_normalized_geometry_fails_before_any_mask_mutation() -> None:
     xs = np.linspace(0, 1, 5)
+    stroke = [BrushPoint(0, 0), BrushPoint(0.5, 0.5), BrushPoint(1.5e308, 1.5e308)]
     mask = np.zeros((5, 5), dtype=bool)
-    with pytest.raises(ValueError, match="width|stroke|sample|finite"):
-        apply_mask_stroke(xs, xs, mask, stroke, width, select=True)
+    with pytest.raises(ValueError, match="finite"):
+        apply_mask_stroke(xs, xs, mask, stroke, 0.1, select=True)
     assert not mask.any()
-    with pytest.raises(ValueError, match="width|stroke|sample|finite"):
+    with pytest.raises(ValueError, match="finite"):
         points_in_normalized_stroke(
-            xs,
-            xs,
-            stroke=stroke,
-            width=width,
-            x_bound=(0, 1),
-            y_bound=(0, 1),
+            xs, xs, stroke=stroke, width=0.1, x_bound=(0, 1), y_bound=(0, 1)
         )
-
-
-@pytest.mark.parametrize("overflow_policy", ["raise", "warn"])
-@pytest.mark.parametrize("select", [True, False])
-@pytest.mark.parametrize("end", [BrushPoint(1e155, 0), BrushPoint(1.2e154, 1.2e154)])
-def test_circle_arithmetic_overflow_rejected_before_mask_mutation(
-    end: BrushPoint,
-    select: bool,
-    overflow_policy: Literal["raise", "warn"],
-) -> None:
-    xs = np.array([0.0, 1.0])
-    mask = np.array([[True, False], [False, True]])
-    before = mask.copy()
-    with np.errstate(over=overflow_policy), pytest.raises(ValueError, match="finite"):
-        apply_mask_stroke(xs, xs, mask, [BrushPoint(0, 0), end], 1e154, select=select)
-    np.testing.assert_array_equal(mask, before)
-
-
-@pytest.mark.parametrize("overflow_policy", ["raise", "warn"])
-@pytest.mark.parametrize("end", [BrushPoint(1e155, 0), BrushPoint(1.2e154, 1.2e154)])
-def test_point_circle_arithmetic_overflow_is_request_error(
-    end: BrushPoint,
-    overflow_policy: Literal["raise", "warn"],
-) -> None:
-    xs = np.array([0.0, 1.0])
-    ys = xs.copy()
-    before_xs, before_ys = xs.copy(), ys.copy()
-    with np.errstate(over=overflow_policy), pytest.raises(ValueError, match="finite"):
-        points_in_normalized_stroke(
-            xs,
-            ys,
-            stroke=[BrushPoint(0, 0), end],
-            width=1e154,
-            x_bound=(0, 1),
-            y_bound=(0, 1),
-        )
-    np.testing.assert_array_equal(xs, before_xs)
-    np.testing.assert_array_equal(ys, before_ys)
-
-
-def test_finite_paired_distances_do_not_use_cartesian_grid_envelope() -> None:
-    xs = np.array([1.2e154, 0.0])
-    ys = np.array([0.0, 1.2e154])
-    with np.errstate(over="raise"):
-        result = points_in_normalized_stroke(
-            xs,
-            ys,
-            stroke=[BrushPoint(0, 0)],
-            width=1,
-            x_bound=(0, 1),
-            y_bound=(0, 1),
-        )
-    np.testing.assert_array_equal(result, [False, False])
 
 
 def test_empty_point_cloud_returns_empty_membership_for_valid_request() -> None:

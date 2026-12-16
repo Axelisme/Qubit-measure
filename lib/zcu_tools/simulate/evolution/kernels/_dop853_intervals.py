@@ -9,8 +9,10 @@ rounding a row-local difference back across an event.
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import njit, types
 from numpy.typing import NDArray
+
+from ...compilation import warmup_njit
 
 
 class Interval(NamedTuple):
@@ -31,7 +33,12 @@ class Interval(NamedTuple):
     envelope: NDArray[np.float64]
 
 
-@njit(nogil=True, cache=True)
+INTERVAL_TYPE = types.NamedTuple(
+    (types.float64,) * 5 + (types.float64[:, ::1],), Interval
+)
+
+
+@warmup_njit("(float64, float64)", nogil=True)
 def _difference(time, origin):
     """Return an error-free high/low representation of time minus origin."""
     high = time - origin
@@ -40,7 +47,7 @@ def _difference(time, origin):
     return high, low
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(float64, UniTuple(float64, 2))", nogil=True)
 def _source_time(origin, parts):
     """Add an origin to a compensated offset, rounding only the final sum."""
     high, low = parts
@@ -50,7 +57,11 @@ def _source_time(origin, parts):
     return total + (error + low)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(List(UniTuple(float64, 2)), float64[::1], float64, float64)",
+    "(List(UniTuple(float64, 2)), Array(float64, 1, 'C', readonly=True), float64, float64)",
+    nogil=True,
+)
 def _append_knots(knots, times, origin, duration):
     # Include neighboring source samples before comparing compensated offsets:
     # origin + duration can itself round onto either side of a boundary.
@@ -62,6 +73,7 @@ def _append_knots(knots, times, origin, duration):
             knots.append(parts)
 
 
+# The cached chain entry points compile this helper with their packed segments.
 @njit(nogil=True, cache=True)
 def row_intervals(segments, row):
     """Partition one row at all active envelope and packed flux sample knots.
@@ -113,7 +125,7 @@ def row_intervals(segments, row):
     return intervals
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(float64, float64, float64, float64)", nogil=True)
 def playback_time(time: float, start: float, end: float, duration: float) -> float:
     """Map interval-local ns to a source clock, retaining both exact endpoints.
 

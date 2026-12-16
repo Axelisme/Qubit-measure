@@ -11,13 +11,14 @@ from typing import NamedTuple
 from weakref import WeakKeyDictionary
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
 from scipy.linalg import expm
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
 from ...baths import population_generator
+from ...compilation import warmup_njit
 from ..secular import FluxLevel, ModelSource, SecularModel
 
 # ADR-0078: keep 100 default-budget idle spans within half the 2e-3
@@ -714,6 +715,19 @@ class LabBathStep(NamedTuple):
         return duration_ns * self.transfer_rate > _TRANSFER_BUDGET_FRACTION * budget
 
 
+_COHERENCE_INDICES = types.Array(types.int64, 1, "C", readonly=True)
+_COHERENCE_VALUES = types.Array(types.complex128, 1, "C", readonly=True)
+COHERENCE_BLOCKS_TYPE = types.NamedTuple(
+    (_COHERENCE_INDICES,) * 3 + (_COHERENCE_VALUES,), CoherenceBlocks
+)
+_BATH_MATRIX = types.Array(types.float64, 2, "C", readonly=True)
+LAB_BATH_STEP_TYPE = types.NamedTuple(
+    (_BATH_MATRIX, _BATH_MATRIX, COHERENCE_BLOCKS_TYPE, types.float64), LabBathStep
+)
+_READONLY_UNITARY = types.Array(types.complex128, 2, "C", readonly=True)
+_LAB_FRAMES = types.UniTuple(types.complex128[::1], 2)
+
+
 def _empty_coherence_blocks() -> CoherenceBlocks:
     indices = np.empty(0, dtype=np.int64)
     blocks = CoherenceBlocks(
@@ -752,7 +766,7 @@ def _lab_coherence_blocks(
     return blocks, rate
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(COHERENCE_BLOCKS_TYPE, int64)", nogil=True)
 def power_coherence_blocks(blocks, count):
     """Return the disjoint-block map composed count times for a frozen block."""
     values = np.empty_like(blocks.values)
@@ -766,7 +780,11 @@ def power_coherence_blocks(blocks, count):
     return values
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[:, ::1], _BATH_MATRIX, COHERENCE_BLOCKS_TYPE, _COHERENCE_VALUES)",
+    "(complex128[:, ::1], _BATH_MATRIX, COHERENCE_BLOCKS_TYPE, Optional(_COHERENCE_VALUES))",
+    nogil=True,
+)
 def apply_lab_coherences(rho, decay, blocks, values):
     """Apply decay in place, replacing coupled entries with the supplied block powers."""
     initial = np.empty(len(blocks.rows), dtype=np.complex128)
@@ -845,7 +863,20 @@ class GateBathBatch(NamedTuple):
         return cls(populations, decay, blocks, bounds, transfer_rates)
 
 
-@njit(nogil=True, cache=True)
+_BATH_BATCH_MATRICES = types.Array(types.float64, 3, "C", readonly=True)
+GATE_BATH_BATCH_TYPE = types.NamedTuple(
+    (
+        _BATH_BATCH_MATRICES,
+        _BATH_BATCH_MATRICES,
+        COHERENCE_BLOCKS_TYPE,
+        types.Array(types.int64, 2, "C", readonly=True),
+        types.Array(types.float64, 1, "C", readonly=True),
+    ),
+    GateBathBatch,
+)
+
+
+@warmup_njit("(GATE_BATH_BATCH_TYPE, int64)", nogil=True)
 def gate_bath_at(baths: GateBathBatch, key: int) -> LabBathStep:
     """Return the LabBathStep at key in the packed GateBathBatch."""
     first, last = baths.bounds[key], baths.bounds[key + 1]
@@ -863,14 +894,24 @@ def gate_bath_at(baths: GateBathBatch, key: int) -> LabBathStep:
     )
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[:, ::1], COHERENCE_BLOCKS_TYPE, complex128[::1])",
+    nogil=True,
+)
 def _phase_coupled_entries(rho, blocks, into_lab):
     for i in range(len(blocks.rows)):
         row, col = blocks.rows[i], blocks.cols[i]
         rho[row, col] *= into_lab[row] * into_lab[col].conjugate()
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[:, ::1], complex128[:, ::1], LAB_BATH_STEP_TYPE, Omitted(None))",
+    "(complex128[:, :], complex128[:, ::1], LAB_BATH_STEP_TYPE, Omitted(None))",
+    "(complex128[:, ::1], _READONLY_UNITARY, LAB_BATH_STEP_TYPE, Omitted(None))",
+    "(complex128[:, ::1], complex128[:, ::1], LAB_BATH_STEP_TYPE, _LAB_FRAMES)",
+    "(complex128[:, ::1], _READONLY_UNITARY, LAB_BATH_STEP_TYPE, _LAB_FRAMES)",
+    nogil=True,
+)
 def split_lab_bath_step(rho, unitary, half_step: LabBathStep, frames=None):
     """Return half bath, unitary conjugation, half bath on a newly owned density.
 

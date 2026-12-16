@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import faulthandler
 import logging
+import os
 import sys
 import threading
 from abc import ABC, abstractmethod
@@ -133,11 +134,18 @@ class ControlAdapter(Protocol):
 
 @dataclass
 class GuiAssembly:
-    """Objects the runtime needs after app-specific assembly."""
+    """Objects the runtime needs after app-specific assembly.
+
+    exit_without_finalizers is an optional nonblocking owner-thread query. Return
+    True only after an explicit forced shutdown with live work that must not be
+    joined during finalization. The standalone runtime then flushes logging and
+    exits the process instead of returning to the launcher.
+    """
 
     controller: object
     window: GuiWindow
     control_adapter: ControlAdapter | None = None
+    exit_without_finalizers: Callable[[], bool] | None = None
 
 
 class GuiRuntimeBehavior(ABC):
@@ -247,6 +255,9 @@ def run_gui_runtime(
     using the resolved GUI log path. Quit callbacks are disconnected after
     behavior.close, including failure paths. Plotting stays in shutdown mode
     after quit to protect canvas destructors during process finalization.
+    If the assembly requests exit_without_finalizers after the event loop and
+    close complete, flush logging and exit the process with the event-loop code.
+    Otherwise return that code, without changing the caller's exit policy.
     """
     from zcu_tools.gui.lifetime import LifetimeScope
 
@@ -270,7 +281,8 @@ def run_gui_runtime(
             scope.connect(app.aboutToQuit, assembly.control_adapter.stop)
 
         behavior.after_show(assembly)
-        return int(app.exec())
+        exit_code = int(app.exec())
+        force_exit = assembly.exit_without_finalizers
     finally:
         # Runs after admission/drain on success and on every startup failure.
         # A close failure retains the original exception as its context.
@@ -287,6 +299,11 @@ def run_gui_runtime(
         )
         if exit_diagnostics is not None:
             exit_diagnostics.arm()
+
+    if force_exit is not None and force_exit():
+        logging.shutdown()
+        os._exit(exit_code)
+    return exit_code
 
 
 def _validate_control_assembly(
