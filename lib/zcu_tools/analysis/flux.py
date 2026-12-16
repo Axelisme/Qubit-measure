@@ -11,6 +11,8 @@ from numpy.typing import NDArray
 
 from zcu_tools.cfg_model import validate_device_name
 
+from ._device_units import recorded_device_unit
+
 
 @dataclass(frozen=True)
 class DevicePeriod:
@@ -241,6 +243,25 @@ def require_matching_device_unit(
             f"Device {device_name!r} unit {actual!r} does not match "
             f"expected unit {expected!r}"
         )
+
+
+def require_compatible_device_units(
+    device_name: str, first: str | None, second: str | None
+) -> None:
+    """Require compatible units for a named device, without converting values.
+
+    device_name is a valid instrument name. None, blank strings, "native" and
+    "a.u." in either field mean unrecorded. Two recorded strings must be
+    identical, without trimming or case folding. Return None if compatible.
+    Invalid names or non-string labels other than None raise ValueError, as
+    do incompatible labels, with the device and both units in the message.
+    """
+    recorded_first = recorded_device_unit(first)
+    recorded_second = recorded_device_unit(second)
+    if recorded_first is None or recorded_second is None:
+        validate_device_name(device_name)
+    else:
+        require_matching_device_unit(device_name, recorded_first, recorded_second)
 
 
 def _require_joint_frame_devices(

@@ -192,6 +192,11 @@ Record 到這些型別的轉換由 resources 負責，Notebook 副軸使用同�
 再傳入單位字串；本函式不讀 snapshot 或依賴 device。
 Dispersive 投影比對參與換算的儀器單位。Fluxdep 載入不比對 component 的儀器單位；寫入 component 時才檢查。
 
+`require_compatible_device_units("coil", "A", "native")` 用於接受未記錄單位的分析。
+`None`、空白、`native` 與 `a.u.` 都相容。兩個有記錄的單位必須完全相同；
+例如 `"A"` 和 `"V"` 不相容，會拋出指名儀器與兩個單位的 `ValueError`。
+函式不換算單位，也不改變聯立求解使用的精確比對規則。
+
 ## 子模組
 
 [Program V2 取數](../program/v2/README.md#取數與-readout-observation) 的 `shot_sums` 等 reducer 產出 sums 與 moments，不估計不確定度。

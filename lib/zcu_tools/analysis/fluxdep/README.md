@@ -304,6 +304,32 @@ The same numerical rules serve scripts, Notebook, and Qt. Qt adapters translate 
 
 [`models.SpectrumResult`](models.py) pairs a raw `SpectrumData` and a `PointsData` with the scan's affine map: reduced flux equals `offset + device_value / period`. The period is signed and nonzero; J2 returns a positive span for the dataset alignment. `device` and `unit` give the instrument identity and axis unit. Optional `device_snapshot` entries hold fixed acquisition scalars and units, not additional terms to add to that map. `models.spectrum_device_value_at_flux(spectrum, flux=0.5)` uses this map to find the half-flux device value in the stored axis unit. It rejects a zero period or nonfinite coordinates, period or result.
 
+## 從多張譜推導 flux frame
+
+[`derive_flux_frame`](flux_frame.py) 接受依載入順序排列的已對齊譜，不讀取檔案或 fit。
+呼叫端用每張譜的 half、period、掃描儀器、原生單位與 acquisition snapshot 建立 `FrameScan`。
+先按所有已載入譜的 flux jump 標記切段，再把段號交給已對齊的譜。
+
+```python
+from zcu_tools.analysis.fluxdep.flux_frame import FrameScan, derive_flux_frame
+
+derived = derive_flux_frame([
+    FrameScan("A", "coil", "mA", 1.0, 10.0, {"local": {"value": 0.2, "unit": "V"}}, 0),
+    FrameScan("B", "local", "V", 0.1, 1.0, {"coil": {"value": 0.0, "unit": "mA"}}, 0),
+])
+```
+
+`DerivedFluxFrame.frame` 給出最後一張進入方程的譜所定的 offset（0 到 0.5 Φ0）與帶號 period。
+上例得到 0.4 Φ0、coil −10 mA/Φ0、local +1 V/Φ0。
+`derived.relative_direction("coil", "local")` 回傳 −1；同方向回傳 1。
+只要所有自洽解都給出相同的相對方向，即使兩台各自的方向不唯一，仍能定出這一對的方向。
+成對方向不唯一或整組靠猜時，回傳 `None`。
+
+`derived.warnings` 記錄猜測的方向或 snapshot 缺漏。多儀器時，`snapshot=None` 的譜只提供
+period 與軸單位。若每張都沒有 snapshot，取最後一張的 half 並猜相對方向為正。
+有 snapshot 但缺某台參與的固定儀器時，取 0 並指名譜與儀器。被掃儀器只取掃描軸的 half 與單位。
+未記錄單位與任何單位相容；有記錄的單位不符時報錯，不換算。
+
 ## Checkpoints
 
 [`resources.fluxdep_session_file`](../../resources/fluxdep_session_file.py) reads and writes [spectrums v3](../../../../docs/storage-format-history/fluxdep-spectrums-v3.md). Build a `FluxdepSession` from arrays with or without analysis results. Open does not synthesize missing steps or open source files. Save refuses an existing path unless you pass `replace=True`. This analysis file is separate from the canonical [Experiment Data File](../../datafile/README.md).
