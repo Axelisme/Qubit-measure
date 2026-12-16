@@ -20,6 +20,6 @@ basis:
 
 ## 為什麼收回 Live 的例外
 
-當時有圖把 `Averaging round 3 / 10`、累積 shot 或第幾個 train 放進標題。使用者起初同意延續[前一日呈現規範](2026-11-22-presentation-rules.md)的 Live 例外，後指出 GUI 已有 progress bar，圖上再報一次不會解釋曲線。只刪輪次和 shot、留下階段序號也不行，因為序號仍報執行到哪。使用者因此改選全部拿掉。
+當時有圖把 `Averaging round 3 / 10`、累積 shot 或第幾個 train 放進標題。同日稍早，使用者曾同意延續[前一日呈現規範](2026-11-22-presentation-rules.md)的 Live 例外，後指出 GUI 已有 progress bar，圖上再報一次不會解釋曲線。只刪輪次和 shot、留下階段序號也不行，因為序號仍報執行到哪。使用者因此改選全部拿掉。
 
-描述資料的標註可以留。Lookback 的 `Full ADC window per shot` 說明每筆的時間範圍；JPA 色階說明各點來自哪類搜尋，不是報目前跑到哪階段；目前最佳分數也用於判讀結果，不算進度。原問答未入庫。
+圖仍要說明所畫的資料。Lookback 的 `Full ADC window per shot` 說明每筆的時間範圍；JPA 色階說明各點來自哪類搜尋，不是報目前跑到哪階段；目前最佳分數也用於判讀結果，不算進度。原問答未入庫。

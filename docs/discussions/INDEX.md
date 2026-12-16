@@ -231,9 +231,9 @@
 - 2026-11-22 [GUI 與 MCP 共用 Analyze 摘要，analysis 算 shot SEM](2026-11-22-shared-presentation-facts.md)：呈現分工。摘要重用 cfg 和已回傳的施加值，不為顯示新增採集事實或擴大 RunMetadata。
 - 2026-11-23 [平均 IQ 的投影按同類實驗保持一致](2026-11-23-mean-iq-plot-projection.md)：投影。當時以一維條紋和二維頻譜為例，說明何時用主軸、何時逐 bias 扣背景再取幅值。
 - 2026-11-23 [Live 圖不重複顯示 GUI 進度](2026-11-23-live-no-progress.md)：圖形呈現。全面移除進度計數，仍可標記資料來源類別和判讀所需資訊。
-- 2026-11-22 [Two-qubit 在開表與轉 cfg 時各驗一次 mux](2026-11-22-two-qubit-mux-binding-checks.md)：驗證時點。開表驗有序綁定，轉成 cfg 後用同次 capture 驗編輯過的 readout tone 數。
+- 2026-11-22 [Two-qubit 在開表與轉 cfg 時各驗一次 mux](2026-11-22-two-qubit-mux-binding-checks.md)：驗證時點。開表驗有序綁定，轉成 cfg 後用同次 capture 驗實際 readout 的完整 tone 數。
 - 2026-11-23 [等距掃描初值每軸至少 31 點，置中的用奇數](2026-11-23-scan-defaults-min-31-odd.md)：初值範圍。逐軸下限和置中奇數都不限制操作員輸入，不套到離散 protocol。
-- 2026-11-23 [表單先引用 library，試調再複製](2026-11-23-form-ref-not-copy.md)：來源。為填 Run 會覆寫的佔位值而複製沒有用，試調才 Convert to inline。
+- 2026-11-23 [表單先引用 library，試調再複製](2026-11-23-form-ref-not-copy.md)：來源。為填 Run 會覆寫的佔位值而複製沒有用，試調先 Convert to inline。
 - 2026-12-03 [Measure 表單分開顯示草稿錯誤與操作拒絕](2026-12-03-measure-form-feedback.md)：錯誤呈現。無效草稿擋 Run；選項清楚跳回、草稿不變的拒絕只在狀態列交代。
 - 2026-12-04 [Lab 從實驗 cfg 移除首發等待](2026-12-04-lab-first-shot-wait.md)：責任分界。沿用 builder 預設或在取數明填零，不從 `relax_delay` 推導；現行規則見 [ADR-0083〈首發等待屬於 Program〉](../adr/0083-program-macros-and-timelines.md#首發等待屬於-program)。
 - 2026-12-05 [Module 的描述與量測摘要隨設定保存](2026-12-05-module-metadata.md)：資料歸屬。描述和 fidelity 隨 module 進 Library 與 Run cfg，執行不讀；舊 `desc` 由離線工具搬移。

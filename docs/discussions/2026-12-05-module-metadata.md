@@ -23,13 +23,13 @@ basis:
 
 ## 為什麼跟 module，不跟 component
 
-當時 RB target 和 singleshot GE 的 fidelity 沒有跟用過的 module 保存；在 component 記數字，slot 改綁後看不出資料已指錯 module，自動偵測再清掉也較複雜。使用者選讓寫入端命名的 mapping，不因每種新摘要都改 schema 或遷移，不在執行欄位旁加專用 `fidelity`。選擇可序列化資料而非只收純量或一層 list，才能帶可序列化的擬合摘要。[cfg_model README](../../lib/zcu_tools/cfg_model/README.md)有允許的 key、值及空 mapping 的意義。它不是 Library 的 provenance，不存 Run ID 或時間。
+當時 RB target fidelity 沒有寫回，Singleshot GE 的 fidelity 依作者指南只留在分析結果；在 component 記數字，slot 改綁後看不出資料已指錯 module，自動偵測再清掉也較複雜。使用者選讓寫入端命名的 mapping，不因每種新摘要都改 schema 或遷移，不在執行欄位旁加專用 `fidelity`。選擇可序列化資料而非只收純量或一層 list，才能帶可序列化的擬合摘要。[cfg_model README](../../lib/zcu_tools/cfg_model/README.md)有允許的 key、值及空 mapping 的意義。它不是 Library 的 provenance，不存 Run ID 或時間。
 
 ## 看與改是不同入口
 
-舊生成器略過頂層 `desc`，提交其他欄位還可能清掉它。留在頂層或變成一般表單欄位會讓給人看的資料分兩處。使用者選併入 metadata，由條目編輯器保留完整 Spec；Measure 的實驗表單暫不顯示，也不在 slot 選項旁顯示 fidelity。當時 Measure 的 Convert to inline 不帶原 module 的量測紀錄。
+當時 ADR-0065〈共用機制與領域 owner〉讓生成器略過頂層 `desc`，提交其他欄位還可能清掉它。留在頂層或變成一般表單欄位會讓給人看的資料分兩處。使用者選併入 metadata，由條目編輯器保留完整 Spec；Measure 的實驗表單暫不顯示，也不在 slot 選項旁顯示 fidelity。當時 Measure 的 Convert to inline 不帶原 module 的量測紀錄。
 
-使用者不要在表單裡一直放一張編輯表，先要按鈕加彈窗並看原型，最後選 Key／Value 表格加表單下方的常駐摘要。樹狀彈窗未採用，YAML 文字框也不如表格能指出出錯列。摘要一行一項、`desc` 放第一，唯讀也能看。Library 的 OK 提交，Cancel 不寫；寫回 Edit 的 OK 只動草稿，Apply 才寫 Library。現行 Library 分工見 [ADR-0089〈Library 與 Inspect〉](../adr/0089-inspect-document-commit.md#library-與-inspect)。
+表單內嵌編輯表會擠占版面，使用者先選按鈕加彈窗，要求先看原型，最後選 Key／Value 表格加表單下方的常駐摘要。樹狀彈窗未採用，YAML 文字框也不如表格能指出出錯列。摘要一行一個 `key = value`，`desc` 放第一，唯讀也能看。Library 條目編輯的 OK 提交，Cancel 不寫；寫回項目裡的 metadata 彈窗只動草稿，Apply 才寫 Library。現行 Library 分工見 [ADR-0089〈Library 與 Inspect〉](../adr/0089-inspect-document-commit.md#library-與-inspect)。
 
 Agent 不應因 GUI 不畫欄位就不能改同一份 Spec。當時沒有採用只能改檔後 reload 的方案，先選 `context.ml_edit` 或 `context.ml_create_from_role`，用 `["metadata"]` 換整份 mapping，或用 `["metadata", "<key>"]` 改一個 key，與同批其他 edits 一起驗證，錯了給路徑、不寫 Library。
 
@@ -37,18 +37,18 @@ Agent 不應因 GUI 不畫欄位就不能改同一份 Spec。當時沒有採用�
 
 使用者保留[整個 module 提案](../../lib/zcu_tools/gui/app/measure/writeback/README.md#complete-module-proposals)，不新增只改 metadata 的跨層提案。提案從 Run 捕捉的 Spec 出發，只改 producer 所負責的 key；對照受測 module 時忽略 metadata，等值 inline 副本也能對應。修改其他設定不清空摘要，不讓實驗猜別的實驗何時寫了失效資訊。若 Library 的 metadata 在 Run 後已變，Apply 仍寫提案的版本，差異列在 Changes from library，由人判斷。這和 CZ gate 寫回改其他欄仍保留 local-Z 修正的取捨相同。
 
-首批選 Single-qubit RB 與單 qubit／mux GE，不依賴還未落地的 CZ gate module，也未接 CZ RB。各族的鍵和寫回條件見 [RB guide](../../zcu_lab/v2/twotone/rb/guide.md)、[Singleshot GE guide](../../zcu_lab/v2/singleshot/ge/guide.md)和 [Mux GE guide](../../zcu_lab/v2/mux/singleshot_ge/guide.md)。GE 的 `ge_s` 仍只在分析結果，fidelity 改隨 readout 保存，兩者都不新增 point 參數。
+首批選 Single-qubit RB 與單 qubit／mux GE，不把工作疊在還未落地的 CZ gate module 上。兩邊可並行，後落地的一方再核對整合。各族的鍵和寫回條件見 [RB guide](../../zcu_lab/v2/twotone/rb/guide.md)、[Singleshot GE guide](../../zcu_lab/v2/singleshot/ge/guide.md)和 [Mux GE guide](../../zcu_lab/v2/mux/singleshot_ge/guide.md)。使用者因此推翻 GE fidelity 只留在分析結果的規則，改隨 readout 保存；`ge_s` 仍只留分析結果。兩者都不寫成 point 參數。
 
 ## 為什麼不升 Library 或實驗 cfg 版號
 
-使用者要獨立的單次遷移，不加 Library 升級鏈、不延伸長期 CLI、框架不辨識舊欄位。工具預設只預覽，套用前備份，已存在 `metadata.desc` 就報衝突不覆寫。此次只交工具，既有使用者資料未執行；用法見[版本歷程的離線遷移](../storage-format-history/module-descriptions.md#library)。和[平鋪 readout](../adr/0074-flat-readout-module.md#表單與持久資料)要手動重建不同，這次只搬描述；兩者都不加相容讀取。
+使用者要獨立的單次遷移，不加 Library 升級鏈、不延伸長期 CLI、框架不辨識舊欄位。工具預設只預覽，套用前備份，已存在 `metadata.desc` 就報衝突不覆寫。此次只交工具，既有資料由使用者另指派 agent 遷移；用法見[版本歷程的離線遷移](../storage-format-history/module-descriptions.md#library)。和[平鋪 readout](../adr/0074-flat-readout-module.md#表單與持久資料)要手動重建不同，這次只搬描述；兩者都不加相容讀取。
 
 Library header 和容器沒改，並行的 CZ gate 因新 `gates` 分組才由 2.0 升 2.1。Native Load 可分別忽略舊 `desc` 或新 metadata，使用者確認不升實驗 cfg 版號，避免相容 Run 失去 cfg。這不是[實驗自身持久欄位改名或移除](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)的 major 規則。
 
 ## 留下的問題
 
-使用者當時把 `context.ml_edit` 的一般欄位用 Form wrapper 而非 Spec 定址判為瑕疵，要求登記另議。Measure 的 metadata 呈現和 CZ RB（含 heralded）的 fidelity 寫回也留待後續。
+使用者當時把 `context.ml_edit` 的一般欄位用 Form wrapper 而非 Spec 定址判為瑕疵，要求登記另議。Measure 的 metadata 呈現尚未定；兩個 CZ RB 入口（普通與 heralded）都等 CZ gate module 落地再處理 fidelity 寫回。當時還要在 ADR 補一條共用顯示欄位的版號例外，現行落在 [ADR-0090〈Module metadata〉](../adr/0090-working-document-validation.md#module-metadata)。
 
 ## 後記
 
-同日稍後，使用者裁定改 parameters、library 和 aliases 一律直接編輯檔案後 `context.reload`。早先的兩個 module RPC 和 wrapper 定址問題隨移除而退役；metadata 直接改 `library.yaml` 的 mapping。GUI 與 agent 仍用各自的入口改同一份 Spec。見[Agent 編輯討論](2026-12-05-agent-edit-contract.md)與 [ADR-0075〈Agent 編輯規則〉](../adr/0075-agent-interface-layers.md#agent-編輯規則)。原問答和 UI 原型未入庫。
+同日稍後，使用者裁定改 parameters、library 和 aliases 一律直接編輯檔案後 `context.reload`。早先的兩個 module RPC 和 wrapper 定址問題隨移除而退役；metadata 直接改 `library.yaml` 的 mapping。GUI 與 agent 仍用各自的入口改同一份 Spec。見[Agent 編輯討論](2026-12-05-agent-edit-contract.md)與 [ADR-0075〈Agent 編輯規則〉](../adr/0075-agent-interface-layers.md#agent-編輯規則)。原工作檔、問答與 UI 原型未入庫。
