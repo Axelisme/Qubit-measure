@@ -17,7 +17,7 @@ Fit page hosts the AnalyzePanel singleton (Filter -> Search -> Show).
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
@@ -60,6 +60,7 @@ from zcu_tools.gui.app.fluxdep.interactive import (
     OneTonePickContext,
     TwoTonePickContext,
 )
+from zcu_tools.gui.app.fluxdep.lab import SpectrumLoadLab
 from zcu_tools.gui.app.fluxdep.state import SpecType
 from zcu_tools.gui.app.fluxdep.ui.interactive.base import PlotViewport
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import (
@@ -131,7 +132,7 @@ class MainWindow(QMainWindow):
         self,
         ctrl: Controller,
         *,
-        experiment_types: Mapping[str, SpecType] | None = None,
+        load_lab: SpectrumLoadLab | None = None,
         interactive_runner: BackgroundRunner | None = None,
         search_runner: BackgroundRunner | None = None,
         dialog_presenter: DialogPresenter | None = None,
@@ -139,8 +140,8 @@ class MainWindow(QMainWindow):
     ) -> None:
         """Mount views and retain app-owned interactive/search Qt runners.
 
-        experiment_types maps lab run names to Type and supplies the Skip list;
-        None gives a standalone window no matching native run names.
+        load_lab supplies native run names for Type and Skip, and reads a
+        recorded Device. Without it, native runs have no lab-provided defaults.
         Runners become child QObjects. If interactive_runner is omitted, the
         window creates one for Filter previews. The caller keeps any external
         controller executors alive until their accepted work settles. After
@@ -153,9 +154,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self._close_timeout_ms = close_timeout_ms
         self._ctrl = ctrl
-        self._experiment_types = (
-            experiment_types if experiment_types is not None else {}
-        )
+        self._load_lab = load_lab or SpectrumLoadLab({}, lambda _source: None)
         self._dialogs = dialog_presenter or QtDialogPresenter()
         self._load_location: LoadLocation | None = None
         self._last_load_type: SpecType = "TwoTone"
@@ -656,7 +655,7 @@ class MainWindow(QMainWindow):
     def _on_load_clicked(self) -> None:
         from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 
-        from .load_dialog import LoadSpectrumDialog
+        from .load_dialog import LoadSpectrumDialog, SpectrumTypeChoices
 
         spectrums = self._ctrl.state.spectrums
         devices = [entry.device for entry in spectrums.values()]
@@ -671,9 +670,11 @@ class MainWindow(QMainWindow):
                 closed=False,
             ),
             parent=self,
-            experiment_types=self._experiment_types,
+            types=SpectrumTypeChoices(
+                self._load_lab.experiment_types, self._last_load_type
+            ),
+            recorded_device=self._load_lab.recorded_device,
             location=self._load_location,
-            last_type=self._last_load_type,
         )
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 

@@ -5,7 +5,7 @@
 ## 視窗與分析頁
 
 `MainWindow` 接收 Controller，呈現 Spectra 與 Fit 頁。Spectra 頁把 **Spectrum** 下拉選單、**Remove** 和 Align／Sample 階段放在同一列，互動 editor 使用下方的整個寬度。未選光譜時，只隱藏階段按鈕。
-載入、開啟、保存與匯出 dialog 收集輸入，再把命令交給 Controller。**Open…** 成功後回到 Spectra 的已發布結果預覽，不自動開啟編輯器。**Add spectrum…** 成功後打開 Align，即使新譜已有對齊來源也先顯示兩條線。
+載入、開啟、保存與匯出 dialog 收集輸入，再把命令交給 Controller。**Open…** 成功後回到 Spectra 的已發布結果預覽，不自動開啟編輯器。**Add spectrum…** 成功後打開 Align，即使新譜已有對齊來源也先顯示兩條線。`SpectrumLoadLab` 把 lab 的實驗名對照和 Device 讀法交給視窗。`LoadSpectrumDialog` 的 `SpectrumTypeChoices` 包含該對照和視窗上次接受的 Type，供每次換檔預選。
 `AnalyzePanelWidget` 在第一次進入 Fit 頁時建立，之後切頁只隱藏，保留分析階段狀態。
 進入 Filter 時，`FilterStage` 開啟[跨譜選區 editor](#filter-選區工具)。有點的譜都對齊後才能打開。開啟時為缺少遮罩的譜發布全選。每張有點的譜完成 Filter 後才解鎖搜尋輸入與 Search 按鈕。即使搜尋輸入鎖住，有 fit 且至少一張譜已對齊時仍可進入 Search 頁[匯出參數](../README.md#entry-and-export)。
 

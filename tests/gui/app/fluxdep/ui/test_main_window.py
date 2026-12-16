@@ -17,6 +17,7 @@ from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import InteractiveChangedPayload
+from zcu_tools.gui.app.fluxdep.lab import SpectrumLoadLab
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
@@ -57,7 +58,9 @@ def ctrl(interactive_queue: InteractiveQueue):
 
 @pytest.fixture
 def window(qapp, ctrl):
-    win = MainWindow(ctrl, experiment_types=synthetic_lab().fluxdep_experiment_types)
+    lab = synthetic_lab()
+    load_lab = SpectrumLoadLab(lab.fluxdep_experiment_types, lab.recorded_flux_device)
+    win = MainWindow(ctrl, load_lab=load_lab)
     yield win
     close_discarding_changes(win)
     win.deleteLater()

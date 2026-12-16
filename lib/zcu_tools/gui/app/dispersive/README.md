@@ -31,7 +31,7 @@ Predictor 第一次空白，Browse 從程序工作目錄開始。可以選任何
 
 在 **Load one-tone…** 用 **File…** 選單檔，或用 **Folder…** 和 ◀ ▶ [逐檔預覽](../analysis_project/README.md#選擇原始光譜)。**Skip other experiments** 預設只停在 `onetone/flux_dep` 或 `OneTone/flux`。Load 初次從程序工作目錄開始，之後沿用上次位置。載入後顯示 `Loaded: <上層目錄/檔名>`；滑鼠停在標籤上可看完整路徑。
 
-Native 明示 variable 和 device axis，預選規則見 [`NativeSpectrumDialog`](../analysis_project/README.md#nativespectrumdialog)。Native 與 Labber 都要在 **Device** 指名 predictor 中的儀器，預設第一台。名稱不在清單時，OK 停用並說明原因。**Axis** 只對 Labber 啟用，可交換 flux 與 frequency 角色。GUI 保存的頻率用 GHz。
+Native 明示 variable 和 device axis，預選規則見 [`NativeSpectrumDialog`](../analysis_project/README.md#nativespectrumdialog)。**Device** 下拉選單依 predictor 順序列出與檔案數值 snapshot 共有的儀器；沒有交集或 snapshot 時列出 predictor 的全部儀器。每次開檔時，lab 讀到的掃描儀器若在下拉選單中就預選它，否則用第一項。可手打 predictor 裡的任何名稱；predictor 沒有該名時，OK 停用並說明原因。**Axis** 只對 Labber 啟用，可交換 flux 與 frequency 角色。GUI 保存的頻率用 GHz。
 
 Load 預覽、載入與換 predictor 都用 [`project_onetone_flux`](#project_onetone_flux)。被掃儀器只取掃描軸，不重加 snapshot 值。其他儀器只有在 predictor 和 snapshot 裡都有記錄時才取值。有效值的單位用 `analysis.flux.require_compatible_device_units` 和 predictor 比對，掃描軸也用同一規則。`native`、`a.u.` 與空白未記錄單位，和任意單位相容；兩個已記錄的不同單位會報錯，不換算。Labber 軸投影為 `native`。
 
@@ -45,13 +45,13 @@ Preprocess 後，r_f 從 `median_rf` 起調。g slider 是 0–200 MHz，r_f sli
 
 ### 匯出
 
-Output 和 Entry 第一次空白，Browse 從程序工作目錄開始。兩欄都接受 `~`，Browse 也以展開後的位置為起點。從 Output 的 Browse 選到既有檔或連結時先確認；直接填路徑不另外詢問。Predictor、Output 和 Entry 只在本次 GUI 保留。
+Output 和 Entry 起初空白，Browse 從程序工作目錄開始。Output 欄空白時，Browse 用載入譜的檔名預填，例如 `onetone_dispersive.json`。來源是 `data.h5` 時取它所在的目錄名。Output 已有值則沿用欄裡的位置與檔名。兩欄都接受 `~`，Browse 也以展開後的位置為起點。從 Output 的 Browse 選到既有檔或連結時先確認；直接填路徑不另外詢問。Predictor、Output 和 Entry 只在本次 GUI 保留。
 
 只填 Output 時只寫檔。要更新 global，用[共用 Entry／Qubit 欄位](../analysis_project/README.md#fluxonium-元件與分析目標)選既有 entry 和 fluxonium；有效的 global `qubit` alias 可預選。只填 Entry 或只填 Qubit、Output 空白、尚未接受結果時，Export 停用並說明原因。選擇寫回目標不改目前的譜或 fit。
 
 ### GUI 組裝與背景工作
 
-[`DispersiveGuiBehavior(lab)`](app.py) 註冊 lab 元件，不開 entry。它組裝 State、Controller 和 MainWindow，並將 `dispersive_experiments` 傳給 Load 的 Skip。Framework 不 import lab。組裝邊界見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
+[`DispersiveGuiBehavior(lab)`](app.py) 註冊 lab 元件，不開 entry。它組裝 State、Controller 和 MainWindow，並將 `dispersive_experiments` 和 `recorded_flux_device` 分別傳給 Load 的 Skip 和 Device 預選。Framework 不 import lab。組裝邊界見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
 
 [`PipelinePanelWidget`](ui/pipeline_panel.py) 負責控制項與圖。Preprocess、predict 與 Auto tune 在 `BackgroundRunner` 的 worker 計算，只在 owner thread 更新 State 和圖，見 [ADR-0067](../../../../../docs/adr/0067-gui-application.md)。計算中停用 predictor 與 Export。關窗前，`quiesce_background_work(timeout_ms=5000)` 等待 worker 和交付，逾時仍關窗，不跳出確認對話框。若退出時工作仍未完成，runtime 先寫完 log，再以 Qt 事件迴圈的退出碼結束程序，不等 worker 或析構視窗。工作已完成時照常析構視窗。
 

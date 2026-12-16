@@ -28,9 +28,11 @@ live on local ``FigureCanvasQTAgg`` widgets in the tabs.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from os.path import expanduser
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -48,6 +50,9 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+if TYPE_CHECKING:
+    from zcu_tools.datafile import Container
 
 from zcu_tools.analysis.dispersive.models import PreprocessResult
 from zcu_tools.gui.app.analysis_project import spectrum_display_name
@@ -129,13 +134,19 @@ class PipelinePanelWidget(QWidget):
         parent: QWidget | None = None,
         *,
         experiments: frozenset[str] = frozenset(),
+        recorded_device: Callable[[Container], str | None] = lambda _source: None,
     ) -> None:
-        """Build the predictor/fit views and retain run names for one-tone Skip."""
+        """Build the predictor/fit views with native Skip names and Device reader.
+
+        recorded_device reads the scanned instrument from a native run, or
+        returns None to use the predictor's first eligible instrument.
+        """
         from qtpy.QtCore import QTimer
 
         super().__init__(parent)
         self._ctrl = ctrl
         self._experiments = experiments
+        self._recorded_device = recorded_device
         self._scope = LifetimeScope(self)
         self._refs = DialogRefStore()
         self._runner = BackgroundRunner(self)
@@ -469,6 +480,7 @@ class PipelinePanelWidget(QWidget):
             inputs.flux.to_frame(),
             self,
             experiments=self._experiments,
+            recorded_device=self._recorded_device,
             location=self._load_location,
         )
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)

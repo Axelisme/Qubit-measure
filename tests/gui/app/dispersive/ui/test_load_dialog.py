@@ -27,7 +27,11 @@ _EXPERIMENTS = synthetic_lab().dispersive_experiments
 
 
 def test_dialog_starts_with_no_file_and_disabled_ok(qapp):
-    dialog = LoadOnetoneDialog(_FRAME, experiments=_EXPERIMENTS)
+    dialog = LoadOnetoneDialog(
+        _FRAME,
+        experiments=_EXPERIMENTS,
+        recorded_device=synthetic_lab().recorded_flux_device,
+    )
     dialog.show()
     try:
         assert dialog.result_request() is None
@@ -42,7 +46,11 @@ def test_pasted_path_loads_on_focus_loss_and_clearing_removes_selection(
 ):
     path, *_ = onetone_hdf5
     qapp.clipboard().setText(path)
-    dialog = LoadOnetoneDialog(_FRAME, experiments=_EXPERIMENTS)
+    dialog = LoadOnetoneDialog(
+        _FRAME,
+        experiments=_EXPERIMENTS,
+        recorded_device=synthetic_lab().recorded_flux_device,
+    )
     try:
         dialog.resize(1100, 700)
         dialog.show()
@@ -74,7 +82,11 @@ def test_file_chooser_and_predictor_device_use_visible_controls(
     path = Path("spectrum.hdf5")
     copyfile(onetone_hdf5[0], path)
     evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
-    dialog = LoadOnetoneDialog(_FRAME, experiments=_EXPERIMENTS)
+    dialog = LoadOnetoneDialog(
+        _FRAME,
+        experiments=_EXPERIMENTS,
+        recorded_device=synthetic_lab().recorded_flux_device,
+    )
     dialog.show()
     driver = ComponentDriver(dialog)
     try:
@@ -111,7 +123,11 @@ def test_transpose_toggle_flips_request(
     qapp, onetone_hdf5, tmp_path, final_transposed: bool
 ):
     path, *_ = onetone_hdf5
-    dialog = LoadOnetoneDialog(_FRAME, experiments=_EXPERIMENTS)
+    dialog = LoadOnetoneDialog(
+        _FRAME,
+        experiments=_EXPERIMENTS,
+        recorded_device=synthetic_lab().recorded_flux_device,
+    )
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -177,7 +193,11 @@ def test_preview_names_assumed_zero_devices_without_blocking_load(
         )
     )
     with_snapshot = native_spectrum_file(
-        tmp_path / "recorded.h5", {"coil": {"value": 0.002, "value_unit": "A"}}
+        tmp_path / "recorded.h5",
+        {
+            "bias": {"value": 0.001, "value_unit": "A"},
+            "coil": {"value": 0.002, "value_unit": "A"},
+        },
     )
     evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
     dialog = LoadOnetoneDialog(
@@ -185,6 +205,7 @@ def test_preview_names_assumed_zero_devices_without_blocking_load(
             0.0, {"bias": DevicePeriod(1.0, "A"), "coil": DevicePeriod(2.0, "A")}
         ),
         experiments=_EXPERIMENTS,
+        recorded_device=synthetic_lab().recorded_flux_device,
     )
     dialog.show()
     driver = ComponentDriver(dialog)
@@ -222,7 +243,11 @@ def test_labber_preview_reports_the_projection_error(qapp, tmp_path):
         ("Power", "dBm", np.array([-10.0, 0.0])),
     ]
     LabberData(("Signal", "a.u.", np.ones((2, 3, 2))), axes).save(str(path))
-    dialog = LoadOnetoneDialog(_FRAME, experiments=_EXPERIMENTS)
+    dialog = LoadOnetoneDialog(
+        _FRAME,
+        experiments=_EXPERIMENTS,
+        recorded_device=synthetic_lab().recorded_flux_device,
+    )
     dialog.show()
     driver = ComponentDriver(dialog)
     try:
@@ -247,7 +272,11 @@ def test_one_dimensional_labber_preview_cannot_be_submitted(qapp, tmp_path):
         str(path)
     )
     evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
-    dialog = LoadOnetoneDialog(_FRAME, experiments=_EXPERIMENTS)
+    dialog = LoadOnetoneDialog(
+        _FRAME,
+        experiments=_EXPERIMENTS,
+        recorded_device=synthetic_lab().recorded_flux_device,
+    )
     dialog.show()
     driver = ComponentDriver(dialog)
     try:

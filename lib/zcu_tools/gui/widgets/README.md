@@ -14,7 +14,7 @@ file-dialog starting directory. It has no project identity or app dependency.
 
 ## Spectrum Load
 
-`load_dialog.LoadDataDialog` 提供 Source 區、資訊列、預覽和 Spectrum 區。子類加入欄位及送出條件；共用的 **Device** 欄由 [NativeSpectrumDialog](../app/analysis_project/README.md#nativespectrumdialog) 提供。**File…** 選單檔，**Folder…** 或檔案欄貼上的資料夾路徑開啟逐檔預覽。資料夾只列 `.h5` 與 `.hdf5`，逐層按名稱排序後深度優先走訪，不進入符號連結目錄。計數包括跳過的檔案。
+`load_dialog.LoadDataDialog` 提供 Source 區、資訊列、預覽和 Spectrum 區。子類加入欄位及送出條件；共用的 **Device** 欄由 [NativeSpectrumDialog](../app/analysis_project/README.md#nativespectrumdialog) 提供；換檔時由該對話框更新裝置選項和預選，不保留上一檔手打的名稱。**File…** 選單檔，**Folder…** 或檔案欄貼上的資料夾路徑開啟逐檔預覽。資料夾只列 `.h5` 與 `.hdf5`，逐層按名稱排序後深度優先走訪，不進入符號連結目錄。計數包括跳過的檔案。
 
 **Skip other experiments** 預設開啟。對話框用 Experiment 的 `read_run_metadata` 比對呼叫端提供的實驗名稱，不讀取略過檔案的陣列。只有停下來預覽時才讀譜。搜尋不到符合的下一檔或上一檔時，保留位置並顯示提示。
 

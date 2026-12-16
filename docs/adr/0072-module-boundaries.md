@@ -261,8 +261,8 @@ Lab 定義改動（含畫面）以 `experiment.probe` 分別驗 `run_stage`、`s
 | 入口 | Protocol owner（省略 `zcu_tools` 前綴） | 欄位 |
 | --- | --- | --- |
 | Measure GUI | `gui.app.measure.lab.MeasureGuiLab` | `register_components`、`register_experiments`、`templates`、`workflow_attachments`、`catalog_reload_policy` |
-| Fluxdep GUI | `gui.app.fluxdep.lab.FluxDepGuiLab` | `register_components`、`fluxdep_export_planner`、`fluxdep_experiment_types` |
-| Dispersive GUI | `gui.app.dispersive.lab.DispersiveGuiLab` | `register_components`、`dispersive_experiments` |
+| Fluxdep GUI | `gui.app.fluxdep.lab.FluxDepGuiLab` | `register_components`、`fluxdep_export_planner`、`fluxdep_experiment_types`、`recorded_flux_device` |
+| Dispersive GUI | `gui.app.dispersive.lab.DispersiveGuiLab` | `register_components`、`dispersive_experiments`、`recorded_flux_device` |
 | Measure MCP | `mcp.measure.lab.MeasureMcpLab` | `register_components`、`recipes` |
 
 Lab 的 `register_experiments` 可接收選填 `record_source`，在 Registry 接受 Adapter 後交付該 key 和直接宣告常量或 factory 的模組。值與來源取自同一模組，不經 re-export、不讀 Run，也不另維護來源表。
@@ -273,7 +273,7 @@ Lab 的 `register_experiments` 可接收選填 `record_source`，在 Registry �
 
 **邊界。** 來源 callback 只供開發工具查核。成功登錄後，來源問題和偏離命名慣例都只警告；來源不完整或無效時跳過整表比對。Lab 載入、factory 或登錄本身失敗仍是錯誤。Registry 和 Framework Protocol 不攜帶來源，啟動與 reload 仍只傳 Registry。框架的 pytest 使用合成 registrar，不載入 Lab。
 
-Lab 與合成 lab 以結構符合 Protocol；`CatalogReloadPolicy` 由 measure owner 定義，供兩者使用。C16 禁止 framework import 具體 lab dataclass；C13 禁止 MCP 為分享 lab 型別新增 GUI import。也不把九欄搬進共用 framework lab package，否則不需要的入口會間接取得 measure catalog、workflow 或 fluxdep policy。`lab-assembly-only` 允許間接載入，不允許 `apps`、`mcp_servers` 或 `tools` 直接 import 其他 lab 子模組。新增 lab 直接子模組時補 `forbidden_modules`。組合根不重做 lab 組裝，仍決定本次程序的 project root 與 log 路徑。Measure 組合根也選擇 startup 腳本與 control port，見 [[0064]]。
+Lab 與合成 lab 以結構符合 Protocol；`CatalogReloadPolicy` 由 measure owner 定義，供兩者使用。C16 禁止 framework import 具體 lab dataclass；C13 禁止 MCP 為分享 lab 型別新增 GUI import。也不把欄位搬進共用 framework lab package，否則不需要的入口會間接取得 measure catalog、workflow 或 fluxdep policy。`lab-assembly-only` 允許間接載入，不允許 `apps`、`mcp_servers` 或 `tools` 直接 import 其他 lab 子模組。新增 lab 直接子模組時補 `forbidden_modules`。組合根不重做 lab 組裝，仍決定本次程序的 project root 與 log 路徑。Measure 組合根也選擇 startup 腳本與 control port，見 [[0064]]。
 
 **依據。** 2026-10-28，使用者：「認同這個建議」。原裁決未附入庫討論，見 Git `cbac6041d`；直接 import 邊界的後續討論見 [Lab 依賴邊界](../discussions/2026-11-14-lab-dependency-boundary.md)。2026-11-25，designer 提出[由成功登錄交付直接來源](../discussions/2026-11-24-registry-key-paths.md#後記來源隨成功登錄交付)。2026-11-26，覆核的方案保留此來源契約，但不把查核結果當成登錄門檻。使用者說：「S2報錯就超過了，警告可以，這是慣例而不是規則，是為了方便維護而不是提供阻礙。」見[實驗選單 key 路徑警告](../discussions/2026-11-26-registry-key-path-warning.md)。
 
@@ -350,7 +350,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 **規則。** Fluxdep 與 dispersive 用路徑讀寫，不在啟動或頂列開 entry。Entry 和 Qubit 是 Export 區的選填寫回目標。兩欄留空只寫指定輸出檔；要寫回則兩欄都要有值。GUI 與 Notebook 共用匯出函式。
 
-- `datafile.read_spectrum_source` 讀 native 或 Labber source；`analysis.fluxdep.native` 將已讀取的資料投影成光譜。兩個 app 共用 `gui.app.analysis_project.native_dialog.NativeSpectrumDialog`，由 caller 提供裝置選項，不從 component 推導。
+- `datafile.read_spectrum_source` 讀 native 或 Labber source；`analysis.fluxdep.native` 將已讀取的資料投影成光譜。兩個 app 共用 `gui.app.analysis_project.native_dialog.NativeSpectrumDialog`，由 caller 提供裝置選項和 lab 的 `recorded_flux_device`。對話框搭配檔案 snapshot 調整選項，不從 component 推導。掃描儀器名稱屬於實驗 cfg，只有 lab 知道欄位與佈局。
 - `gui.app.analysis_project.core.open_analysis_entry` 唯讀開啟指定的既有 entry。`ExportTarget` 驗證寫回元件，重用 `fluxonium_components` 的 kind 判斷。`gui.app.analysis_project.export_fields.EntryQubitFields` 提供兩個 GUI 共用的 Entry 和 Qubit 欄位。Alias 語法仍歸 `resources.entry.AliasTable`，見 [[0063]]。
 - `gui.app.fluxdep.core.export_fluxdep_fit` 透過 `analysis.fluxdep.flux_frame` 從各譜的對齊線推導 predictor 的 flux frame。`gui.app.dispersive.core.export_dispersive_fit` 寫接受的 g 與 bare_rf，保留既有輸出的 `plot_transitions`。提供 target 時，各函式先驗證，再提交 global，最後原子替換輸出檔。沒有跨檔 rollback。
 - `resources` 擁有 predictor、dispersive 與 [spectrums v3](../storage-format-history/fluxdep-spectrums-v3.md) 的格式。數值分析與結果型別留在 `analysis`，離線轉換留在 `migrations`。
@@ -370,7 +370,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 ### Device snapshot 標量的解讀 owner
 
-**規則。** `device` 擁有 acquisition snapshot 到 `DeviceScalar(value, unit)` 的解讀。`device.snapshot_scalar_values` 讀指名的儀器，`device.snapshot_numeric_values` 讀全部帶有限數值的儀器。Fluxdep Load 用後者保存每台有有限數值的儀器，不限於被掃儀器。`analysis.flux` 擁有換算時的單位比對，apps 不解讀 driver settings 或 cfg。
+**規則。** `device` 擁有 acquisition snapshot 到 `DeviceScalar(value, unit)` 的解讀。`device.snapshot_scalar_values` 讀指名的儀器，`device.snapshot_numeric_values` 讀全部帶有限數值的儀器。Fluxdep Load 用後者保存每台有有限數值的儀器，不限於被掃儀器。兩個 app 的共用 Load 對話框也用它建立裝置選項，預選只看名字。`analysis.flux` 擁有換算時的單位比對，apps 不解讀 driver settings 或 cfg。
 
 **例子。** 指名讀取時，名稱缺席不回傳該鍵，名稱在但沒有有限數值則報錯。讀全部時，缺值、非數值、bool 或非有限數值都略過。兩種讀法都把缺單位視為 `native`，讀取的數值項帶無效單位就報錯並指名。詳細契約見 [Device README](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)。
 

@@ -65,13 +65,13 @@ Fluxdep 不 import `experiment.v2`。共用的[原始譜對話框](../analysis_p
 
 Native 與 Labber 的預覽和載入都用 [`drop_nan_traces`](../../../analysis/fluxdep/README.md#j1-read-and-project-the-spectrum) 保留量測完整的 trace。無法載入時，對話框顯示原因並停用 **OK**。Labber 換軸後用新選定的儀器軸重新判斷。
 
-Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空白會去除。選單依載入順序列出集合中的儀器名稱，不重複。初值是最後一張譜的儀器名，集合為空時是 `unnamed_device`。Load 不對照 component 的儀器名稱或單位。
+Native 與 Labber 都可在 **Device** 欄輸入任意非空名稱，前後空白會去除。選單依載入順序列出集合中的儀器名稱，再加檔案 snapshot 裡有有限數值的儀器，不重複。每次換檔預選 lab 從該檔讀到的掃描儀器名；沒記錄就用最後一張已載入譜的儀器名，集合為空時用 `unnamed_device`。Load 不對照 component 的儀器名稱或單位。
 
 `LoadService` 用 `experiment.native_persistence.device_snapshot_from_container` 從同一個 `Container` 讀 snapshot，不需完整的 `RunMetadata`。`device.snapshot_numeric_values` 保存所有有限的數值型儀器，略過布林、文字和其他非數值項。數值項的單位欄無效時，錯誤會指名儀器。未記錄的 snapshot 保留 `None`，已記錄但沒有數值的 snapshot 保留空 mapping。
 
 ### 分析工作檔
 
-用 **Save…** 保存 v3。第一次 Save 不填檔名。之後以最近一次成功 Open 或 Save 的檔案為預設。要覆寫須確認，寫入失敗會保留原檔。
+用 **Save…** 保存 v3。第一次 Save 用第一張譜的來源檔名加 `_fluxdep.hdf5`，不含來源副檔名。來源是 `data.h5` 時改用它所在的目錄名；沒有譜時留空。之後以最近一次成功 Open 或 Save 的檔案為預設。要覆寫須確認，寫入失敗會保留原檔。
 
 用 **Open…** 開啟 GUI 或 Notebook 保存的 [spectrums v3](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md)。驗證通過後才取代整份分析。不再讀原始譜檔；來源路徑只用於識別。尚未對齊的譜仍可存已發布的原生點。J2 跟隨譜保留檔內的線、帶號 period 與來源關係，直到來源再次提交對齊才同步。已採點但零點，和從未採點，開回來仍是不同狀態。
 
@@ -101,7 +101,7 @@ Open 還原 EJ／EC／EL 和品質摘要，不還原過期標籤或逐點診斷�
 
 ### Entry and export
 
-**Predictor:** 第一次留空。使用者可輸入路徑，或按 **Browse…** 選擇；第一次從程序的工作目錄開始。Predictor 和 Entry 都接受 `~`，Browse 也以展開後的位置為起點。從 Predictor 的 Browse 選到既有檔或連結時先確認；直接填路徑不另外詢問。Dispersive 可直接選取寫出的路徑。要在 Measure 使用時，將 predictor 寫進該 entry 的 `predictors/`。
+**Predictor:** 欄位起初留空。按 **Browse…** 時，空白欄位從程序工作目錄開始，並用第一張譜的來源檔名預填，例如 `coil_predictor.json`。來源是 `data.h5` 時取它所在的目錄名。已有路徑則沿用欄裡的位置與檔名。Predictor 和 Entry 都接受 `~`，Browse 也以展開後的位置為起點。從 Predictor 的 Browse 選到既有檔或連結時先確認；直接填路徑不另外詢問。Dispersive 可直接選取寫出的路徑。要在 Measure 使用時，將 predictor 寫進該 entry 的 `predictors/`。
 
 **Entry:** 和 **Qubit:** 都可留空，只寫 predictor。要更新 global，選擇既有 entry 目錄本身，再選 fluxonium。只有有效的 `qubit` alias 會預選；如果只填一欄，Export 停用並說明原因。Entry 不合法時在欄旁顯示錯誤。Entry 第一次 Browse 也從程序工作目錄開始。三個欄位只在本次 GUI 內保留，Open 另一份工作不會清除，也不會寫進工作檔。
 
@@ -111,7 +111,7 @@ Export 顯示 predictor offset、各儀器的 signed period 和單位、譜數�
 
 ### Architecture and owners
 
-[`app.py`](app.py) 的 `FluxDepGuiBehavior(lab, simulation_root)` 組裝 Controller 與 MainWindow。組合根 [`apps.fluxdep`](../../../../../apps/fluxdep.py) 傳入 repo 的 `Database/simulation` 作為預設搜尋資料庫目錄，不接收 entry 選項。[`lab.FluxDepGuiLab`](lab.py) 提供元件註冊、匯出 planner 與 `fluxdep_experiment_types`。名稱對照決定 Load 對話框的 Skip 名單與 Type 預選。Framework 不 import lab。`scripts/app/run_fluxdep_gui.py` 只委派 `main(argv)`，見 [ADR-0064](../../../../../docs/adr/0064-process-startup.md)。
+[`app.py`](app.py) 的 `FluxDepGuiBehavior(lab, simulation_root)` 組裝 Controller 與 MainWindow。組合根 [`apps.fluxdep`](../../../../../apps/fluxdep.py) 傳入 repo 的 `Database/simulation` 作為預設搜尋資料庫目錄，不接收 entry 選項。[`lab.FluxDepGuiLab`](lab.py) 提供元件註冊、匯出 planner、`fluxdep_experiment_types` 和 `recorded_flux_device`。名稱對照決定 Load 的 Skip 名單與 Type 預選；讀法提供 Device 預選。Framework 不 import lab。`scripts/app/run_fluxdep_gui.py` 只委派 `main(argv)`，見 [ADR-0064](../../../../../docs/adr/0064-process-startup.md)。
 
 [`MainWindow`](ui/main_window.py) 把使用者操作交給 [`Controller`](controller.py)。[Services](services/) 是同步、Qt-free 且可獨立呼叫的 state 轉接，不發 bus 事件。純運算共用 `analysis.fluxdep` 與 `analysis.spectrum`。Controller 持有此 app 的 State、services 和 event bus，協調 State 更新後再送事件。[`event_bus.py`](event_bus.py) 定義本 app 的 payload，經 `gui.event_bus.BaseEventBus` 訂閱各 `BasePayload` 子型別。不共用 Measure 的 state、版本或背景工作。
 

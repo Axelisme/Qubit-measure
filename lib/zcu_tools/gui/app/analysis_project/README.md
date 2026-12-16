@@ -23,7 +23,7 @@ def analysis_candidates(entry: ResultEntry) -> tuple[str, ...]:
 
 腳本拿到 global 參數文件後，只需知道哪些元件可分析。[`gui.app.analysis_project.core.fluxonium_components`](#fluxonium_components) 是框架唯一判斷 fluxonium kind 的地方，不讀 alias，也不持有 GUI 狀態。
 
-兩個 app 用 `SavePathField` 顯示 Predictor（fluxdep）或 Output（dispersive）。它和 `EntryQubitFields` 的 Entry 都接受 `~`，Browse 也以展開後的位置為起點。從輸出檔的 Browse 選到既有檔或連結時先確認；直接填路徑不另外詢問。寫檔前，兩個 core 都用 `validate_export_destination` 驗證上層目錄存在、路徑不是目錄，也不是所選 entry 的 global 檔。
+兩個 app 用 `SavePathField` 顯示 Predictor（fluxdep）或 Output（dispersive）。輸出欄起初留空，只有按 **Browse…** 且欄位仍空時，才向 caller 的 `default_name` 取得檔名。已有值則沿用欄內路徑。`gui.app.analysis_project.default_output_name(source, suffix)` 取來源檔的 stem；`data.h5` 改取上層目錄名。沒有來源便不填。它和 `EntryQubitFields` 的 Entry 都接受 `~`，Browse 也以展開後的位置為起點。從輸出檔的 Browse 選到既有檔或連結時先確認；直接填路徑不另外詢問。寫檔前，兩個 core 都用 `validate_export_destination` 驗證上層目錄存在、路徑不是目錄，也不是所選 entry 的 global 檔。
 
 兩個 app 共用的 `EntryQubitFields` 從 `export_fields.py` 把 Entry 和 Qubit 欄位放在 Export 表單，不依賴任一分析 app。它用 `open_analysis_entry(Path(...))` 唯讀開啟指定目錄，再列出 fluxonium。有效的 `qubit` alias 只做預選，其他情形由使用者選擇。兩欄皆空不寫回，只填一欄則停用 Export。`ExportTarget(entry, component)` 在選取時驗證元件名稱和 kind，匯出以新讀取的 global 再驗證一次。
 
@@ -35,7 +35,7 @@ def analysis_candidates(entry: ResultEntry) -> tuple[str, ...]:
 
 選了檔案不等於選了可供分析的二維譜。[`datafile.read_spectrum_source`](../../../datafile/README.md) 依檔頭回傳 `Container` 或 `LabberData`。宣告為 native 的檔案若讀取失敗，不改用 Labber。Native 的陣列與 metadata 來自同一個 `Container`。[`analysis.fluxdep.native`](../../../analysis/fluxdep/README.md) 負責把資料投影成 device-major 光譜，不推測 cfg 或容器布局。
 
-[`NativeSpectrumSelection`](#nativespectrumselection) 明示 native 變數與儀器軸。[`NativeSpectrumDialog`](#nativespectrumdialog) 預覽兩種格式，不讀 component 或 predictor。Caller 用 [`DeviceChoices`](#devicechoices) 提供可打字的 **Device** 下拉框初值和選項。Fluxdep [用已載入的譜](../fluxdep/README.md#領域邊界不碰-experimentv2) 提供建議名稱，另加 Type、**Alignment source:** 和對齊參考線。Dispersive [只接受 predictor 的儀器名](../dispersive/README.md#以-predictor-投影-one-tone)。
+[`NativeSpectrumSelection`](#nativespectrumselection) 明示 native 變數與儀器軸。[`NativeSpectrumDialog`](#nativespectrumdialog) 預覽兩種格式，不讀 component 或 predictor。Caller 用 [`DeviceChoices`](#devicechoices) 提供候選名稱和 fallback，並注入 lab 的 `recorded_device` 讀法。對話框從已載入的 native `Container` 取同一份 snapshot 的數值儀器。每次換檔重新預選 **Device**，不比對單位。Fluxdep [用已載入的譜](../fluxdep/README.md#領域邊界不碰-experimentv2) 提供建議名稱，另加 Type、**Alignment source:** 和對齊參考線。Dispersive [只接受 predictor 的儀器名](../dispersive/README.md#以-predictor-投影-one-tone)。
 
 Fluxdep 與 dispersive 使用共用的 `gui.app.analysis_project.spectrum_display_name(name)`。POSIX 或 Windows 來源路徑只顯示「上層目錄/檔名」。Fluxdep v3 從檔案還原來源身分；沒有路徑分隔符的名稱直接顯示。此函式不讀檔，也不改變呼叫者保存的身分。
 
@@ -65,8 +65,8 @@ Fluxdep 與 dispersive 使用共用的 `gui.app.analysis_project.spectrum_displa
 
 ### `DeviceChoices`
 
-`DeviceChoices(names: tuple[str, ...], default: str, closed: bool)` 定義於 `gui.app.analysis_project.native_dialog`。`names` 依選單顯示順序排列，`default` 是初始文字。`closed=True` 時只接受清單上的名稱；否則接受任何去除前後空白後的非空名稱。
+`DeviceChoices(names: tuple[str, ...], default: str, closed: bool)` 定義於 `gui.app.analysis_project.native_dialog`。`names` 依 caller 順序排列，`default` 在檔案沒有記錄掃描儀器時預選。`closed=False` 的下拉選單合併 `names` 和檔案中有有限數值的儀器，可手打任意非空名稱。`closed=True` 只列兩者的交集，按 `names` 的順序；沒有交集則全部列出。預選名稱不在下拉選單時改選第一項。手打仍可接受 `names` 中的任何名稱。
 
 ### `NativeSpectrumDialog`
 
-`NativeSpectrumDialog(choices: DeviceChoices, experiments: frozenset[str], parent: QWidget | None = None, *, location: LoadLocation | None = None)` 定義於 `gui.app.analysis_project.native_dialog`。`experiments` 是 Skip 接受的精確實驗名。`location` 來自上次關窗後的 `load_location()`，不從 entry 推導。只有二維複數變數唯一時，才預選變數。所選變數有兩軸且只有一個頻率軸時，才預選另一軸為儀器軸。`device_name()` 回傳去除前後空白後的名稱，不合法則回 `None`。沒有可載入的二維譜、必要選擇未填或名稱不合法時，停用 OK。Axis 只用於 Labber 二維譜。子類可在選定儀器軸後調整預覽，也可用 `ValueError` 拒絕該譜並顯示原因。
+`NativeSpectrumDialog(choices: DeviceChoices, experiments: frozenset[str], parent: QWidget | None = None, *, recorded_device: Callable[[Container], str | None], location: LoadLocation | None = None)` 定義於 `gui.app.analysis_project.native_dialog`。`experiments` 是 Skip 接受的精確實驗名。`recorded_device` 讀取 native 檔的掃描儀器名，沒記錄時回 `None`；Labber 不呼叫它。`location` 來自上次關窗後的 `load_location()`，不從 entry 推導。只有二維複數變數唯一時，才預選變數。所選變數有兩軸且只有一個頻率軸時，才預選另一軸為儀器軸。`device_name()` 回傳去除前後空白後的名稱，不合法則回 `None`。沒有可載入的二維譜、必要選擇未填或名稱不合法時，停用 OK。Axis 只用於 Labber 二維譜。子類可在選定儀器軸後調整預覽，也可用 `ValueError` 拒絕該譜並顯示原因。

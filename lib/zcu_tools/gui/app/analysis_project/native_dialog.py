@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
-from qtpy.QtCore import Qt
+from qtpy.QtCore import QSignalBlocker, Qt
 from qtpy.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from zcu_tools.analysis.fluxdep import project_native_spectrum
 from zcu_tools.analysis.fluxdep.native import project_labber_spectrum
 from zcu_tools.datafile import Container, LabberData, read_spectrum_source
+from zcu_tools.device import snapshot_numeric_values
+from zcu_tools.experiment.native_persistence import device_snapshot_from_container
 from zcu_tools.gui.widgets.load_dialog import LoadDataDialog, LoadLocation
 
 from .native import NativeSpectrumSelection
@@ -22,9 +25,11 @@ from .native import NativeSpectrumSelection
 class DeviceChoices:
     """Device combo entries; the combo also accepts typed names.
 
-    names is the sequence of dropdown entries in display order.
-    default is the preselected text, or blank if there is no default.
-    closed requires a name from names; otherwise any nonblank name is allowed.
+    names lists the caller's devices in display order. The dropdown combines
+    these entries with the file's numeric snapshot devices. closed restricts the
+    dropdown to shared names if any, and accepts only names from the caller;
+    otherwise the dropdown is a union and any nonblank name is allowed.
+    default is the caller's fallback text, or blank if there is no default.
     """
 
     names: tuple[str, ...]
@@ -60,16 +65,20 @@ class NativeSpectrumDialog(LoadDataDialog):
         experiments: frozenset[str],
         parent: QWidget | None = None,
         *,
+        recorded_device: Callable[[Container], str | None],
         location: LoadLocation | None = None,
     ) -> None:
         """Use caller-supplied devices and Skip experiment names.
 
         location restores the chooser directory or folder position without
-        opening a preview; parent is the Qt owner, if any.
+        opening a preview; parent is the Qt owner, if any. recorded_device
+        reads the scanned instrument from a native Container, or returns None
+        if the file contains no usable name. It is not called for Labber.
         """
         self._native_container: Container | None = None
         self._labber_source: LabberData | None = None
         self._device_choices = choices
+        self._recorded_device = recorded_device
         self._source_error = ""
         super().__init__(experiments, parent, location=location)
 
@@ -122,18 +131,44 @@ class NativeSpectrumDialog(LoadDataDialog):
         for control in (self._variable, self._device_axis):
             control.clear()
             control.setEnabled(False)
-        if filepath:
-            try:
-                source = read_spectrum_source(filepath)
-            except (OSError, ValueError, KeyError, TypeError) as error:
-                self._source_error = str(error)
-            else:
-                if isinstance(source, LabberData):
-                    self._labber_source = source
-                    self._preview_labber(source, transpose=self._transpose)
-                else:
-                    self._populate_native(source)
+        source: Container | LabberData | None = None
+        try:
+            source = read_spectrum_source(filepath) if filepath else None
+            self._populate_device_choices(
+                source if isinstance(source, Container) else None
+            )
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            self._source_error = str(error)
+            self._populate_device_choices(None)
+        else:
+            if isinstance(source, LabberData):
+                self._labber_source = source
+                self._preview_labber(source, transpose=self._transpose)
+            elif source is not None:
+                self._populate_native(source)
         self._update_load_eligibility()
+
+    def _populate_device_choices(self, source: Container | None) -> None:
+        snapshot = (
+            device_snapshot_from_container(source) if source is not None else None
+        )
+        recorded = snapshot_numeric_values(snapshot or {})
+        choices = self._device_choices
+        preferred = self._recorded_device(source) if source is not None else None
+        default = preferred or choices.default
+        if choices.closed:
+            names = (
+                tuple(name for name in choices.names if name in recorded)
+                or choices.names
+            )
+            if default not in names:
+                default = next(iter(names), "")
+        else:
+            names = tuple(dict.fromkeys((*choices.names, *recorded)))
+        with QSignalBlocker(self._device):
+            self._device.clear()
+            self._device.addItems(list(names))
+            self._device.setEditText(default)
 
     def _preview_labber(self, source: LabberData, *, transpose: bool) -> None:
         self._info.setText(
