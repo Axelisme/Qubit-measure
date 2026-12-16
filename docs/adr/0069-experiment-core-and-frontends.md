@@ -16,9 +16,9 @@ status: accepted
 
 ### GUI simulation workers
 
-使用者正常使用的 GUI 模擬 startup 明確選擇 `max(1, (os.cpu_count() or 1) - 1)` 個 worker，保留一核且至少使用一個。這項規則適用於 single_fluxonium、integer_fluxonium、six_fluxonium 與 FTF。共用策略由 `gui.app.measure.startup_context.simulation_workers(cpu_count)` 擁有，startup 注入 CPU 數；工廠不查詢 CPU 數。FTF GUI startup 傳 `warmup=True`，在背景做 CPU 準備與 GPU 預編譯，見[〈顯式 cfg 與裝置環境〉](#顯式-cfg-與裝置環境)。例如八核主機的 GUI 使用七個 worker，CPU 數未知時使用一個。
+使用者正常使用的 GUI 模擬 startup 明確選擇 `max(1, (os.cpu_count() or 1) - 1)` 個 worker，保留一核且至少使用一個。這項規則適用於 single_fluxonium、integer_fluxonium、six_fluxonium 與 FTF。共用策略由 `gui.app.measure.startup_context.simulation_workers(cpu_count)` 擁有，startup 注入 CPU 數；工廠不查詢 CPU 數。四個 GUI startup 都在建立環境後呼叫 `env.start_warmup()`，見[〈顯式 cfg 與裝置環境〉](#顯式-cfg-與裝置環境)。例如八核主機的 GUI 使用七個 worker，CPU 數未知時使用一個。
 
-工廠與 Engine 的預設保持 `workers=1`。測試、benchmark、研究與直接呼叫不套用 GUI 策略，可明確選擇一核或兩核。FTF Notebook 仍保留兩核並啟用 warmup。Engine 只在多條 timeline 間平行，單條 timeline 或單 worker 串行。演化期間 native BLAS 限為一個執行緒。本規則不承諾加速倍數，實際 acquisition 的加速量另行量測。
+工廠與 Engine 的預設保持 `workers=1`。測試、benchmark、研究與直接呼叫不套用 GUI 策略，可明確選擇一核或兩核。FTF Notebook 保留兩核，並呼叫 `env.start_warmup()`。Engine 只在多條 timeline 間平行，單條 timeline 或單 worker 串行。演化期間 native BLAS 限為一個執行緒。本規則不承諾加速倍數，實際 acquisition 的加速量另行量測。
 
 six_fluxonium 的六個 source 各有自己的 Engine，但來源準備仍逐一執行，不同時啟動六個 pool。Engine 僅在多 timeline 的 evolve 期間持有 worker pool。
 
@@ -338,9 +338,20 @@ CfgEnv 與 RunContext 分工不同。前者可跨次組裝重用；後者只有�
 
 GUI 不載入 environment，由選定的 startup 腳本經一般 facets 安裝 SoC 並逐一 register drivers。一般 soc_changed 不建立 device，不保留動態切換入口。安裝的 SoC 與 register 成功的 driver 歸 GUI，見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](0064-process-startup.md#啟動腳本交付的資源歸-gui)；模擬環境的清理見 [ADR-0072〈獨立模擬的組裝與清理〉](0072-module-boundaries.md#獨立模擬的組裝與清理)。`on_close` 時序見 [[0064]]。部分清理失敗保留資源與原錯誤，不假裝 ready。
 
-FTF Notebook 範例在組裝時明確傳 `warmup=True`，worker 數保留兩顆 host CPUs，至少使用一個。FTF GUI startup 明確傳共用策略選出的 CPU 數減一個 worker，至少一個，並傳 `warmup=True`。Factory 不等 CPU 數值準備與 GPU 預編譯就返回，兩者在背景執行。`zcu_tools.simulators.ftf.environment.warmup` 擁有代表性數值工作與 process-wide single-flight；`SimulationEnvironment` 暴露進度、future 與 ready 等待。直接呼叫 `ftf()` 預設 `workers=1, warmup=False`。背景工作不接觸正式 devices、RNG stream 或 resident Engine。Program binding 只知道通用 ready callback。Acquire 在 admission 後、消耗 sequence 前等準備完成。失敗由 environment 回報並退回 on-demand 編譯。外部計時 owner 先等 ready 再開始計時；GUI 狀態顯示由前端接線，不由數值層更新。依賴沿用 C8、C9、C10、C12，沒有新增反向依賴。
+**規則。** FTF、single_fluxonium、integer_fluxonium 與 six_fluxonium 的 GUI startup 在建好環境後呼叫 `env.start_warmup()`。FTF Notebook 範例也這樣做。工廠不啟動背景編譯，直接呼叫仍預設 `workers=1`。每個 Python 進程只開一個編譯子進程；`simulate.compilation` 擁有宣告的 CPU 編譯目標，`simulators` 擁有啟動與等待。若最先呼叫的 FTF 環境允許 `dop853`，子進程也建置該保留態數的 OpenCL 程式。這些工作只填磁碟快取，不碰正式裝置、RNG 或 Engine。
 
-2026-11-18，使用者說：「这个 ADR 0069不预编译的裁决，我怎么没印象呢？我好像没有。…我预期 GUI 启动时会预编译啊。」對兩案「A：GUI 傳 `warmup=True`，CPU 準備與 GPU 預編譯都在背景做；B：只預編譯 GPU」答「A」。原先「GUI 不預編譯」由 2026-10-20 的 `4302e30d8` 改入，沒有使用者裁決紀錄。使用者希望「使用者体感到的执行模拟速度才不会不一致」。代價是新機器或 Numba／OpenCL 快取失效後，factory 一返回就 acquire，第一次就得等全部準備。Intel Arc、d=24、7 workers 的冷快取量測中，立即 acquire 花 76.9 s，不預編譯花 22.3 s，等準備完成再 acquire 花 3.3 s。量測條件見[討論紀錄](../discussions/2026-11-18-ftf-gpu-dop853-backend.md#留下的問題)。
+**例子。** Run 來得太早時，Program 在取得 acquire 許可後、取用 RNG 序號前等子進程。Stop 中止這次 acquire，子進程繼續工作。編譯失敗記入 log，Run 仍可按需編譯。Notebook 若要排除等待時間，先呼叫 `env.wait_warmup()` 再計時。
+
+**邊界。** 這是四個模擬器的長期規則。Program binding 只知道接收當次 Stop 查詢的 readiness callback，不依賴 `simulators`。GUI 或 Notebook 進程結束會終止子進程。`env.close()` 只清理該環境，不等待或終止共用子進程。公開契約見[背景編譯](../../lib/zcu_tools/simulators/README.md#background-compilation)。
+
+**否決的選項。**
+
+- 工廠傳旗標：不會從呼叫端看出在哪一步開始編譯，也得讓每個工廠重複接受相同旗標。
+- 讓呼叫端傳保留態數：環境已持有設定，重傳可能編錯維度。
+- 沿用背景執行緒：編譯時可能拖慢 GUI，程序關閉還得等編完。
+- 只為 FTF 修補清單：其他三個環境仍要讓第一次 Run 承擔編譯成本。
+
+**依據。** 使用者 2026-12-15 裁定，把介面綁在環境上，讓四個模擬器共用，並以子進程隔離編譯對 GUI 反應與關閉的影響。原始討論未入庫。此裁定取代 2026-11-18 只在 FTF GUI 與 Notebook 背景編譯的規則；當時的背景執行緒量測見[FTF GPU 討論紀錄](../discussions/2026-11-18-ftf-gpu-dop853-backend.md#留下的問題)。
 
 `zcu_tools.simulators.ftf` 擁有具體 FTF 模型。其 `config` 驗證模型 YAML，`environment` 負責接線、裝置與逐 round snapshot，`physics` 提供 joint model。`simulate` 只收數值並提供通用的 evolution、population conversion 與 ADC。分工見 [[0072]]〈模組定位〉。初值只在 startup 套用，每 round 讀當下 device 值；讀取失敗不降級。實機與模擬沿用同一 Run 保存流程。Run provenance 記錄軟體、主機與已有的 SoC 設定，不讀模擬 binding，也不保存模擬身分或模型真值。舊 TLS 執行機制不留相容層。依賴由 .importlinter C8、C9、C10、C12 約束；完整物理限制與 readout 起點凍結近似見 [模擬環境契約](draft/simulation-environments.md)。
 

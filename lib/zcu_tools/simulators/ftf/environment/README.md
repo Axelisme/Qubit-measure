@@ -2,7 +2,7 @@
 
 **讀者：** framework-dev、agent。FTF 環境的組裝接縫、數值接線與 acquisition 契約。
 
-`ftf(configuration, *, soccfg, acquisition=None, workers=1, warmup=False, time_scale=None, history=None, families=None)`
+`ftf(configuration, *, soccfg, acquisition=None, workers=1, time_scale=None, history=None, families=None)`
 builds the same `SimulationEnvironment` for GUI startup and Notebook callers. It creates fixed-unit V/A `FakeDevice` sources in one
 `DeviceManager`, uses each source name as its explicit FakeDevice address,
 applies initial values at environment construction and binds the caller's required
@@ -78,8 +78,8 @@ handles publication and retains completed rounds on Stop.
 
 [ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md#ftf-stop-用合作式檢查點設計上-5-秒內)
 sets five seconds as the design target between checks under normal parameters,
-not a deadline or a gate. Waiting for startup warmup does not check Stop and
-can take longer with empty caches. Cold raw sampling can also exceed the target
+not a deadline or a gate. Waiting for background compilation checks Stop
+before the acquire takes its RNG sequence. Cold raw sampling can exceed the target
 between the first event check and the first point-group check. A single-point
 sample does not establish Stop latency for larger sweeps or more nodes.
 
@@ -260,7 +260,7 @@ LRU remains separate from Engine and does not retain noisy outputs.
 The keyword `workers` selects the engine's sole parallel width; direct callers
 use one worker by default, including tests, benchmarks and research.
 GUI startup reserves one host CPU, with at least one worker. The Notebook
-reserves two CPUs. Both pass `warmup=True` to start CPU and GPU preparation.
+reserves two CPUs. Both call `env.start_warmup()` after building the environment.
 The shared GUI worker policy is
 `gui.app.measure.startup_context.simulation_workers(cpu_count)`, defined by
 [ADR-0069](../../../../../docs/adr/0069-experiment-core-and-frontends.md#顯式-cfg-與裝置環境).
@@ -294,61 +294,19 @@ complete preparations. No projected operators or rates cross flux points.
 
 ## Startup preparation
 
-Callers select startup work with `ftf(..., warmup=...)`:
+The factory does not start background compilation. GUI startup and the
+Notebook example call `env.start_warmup()` after constructing the environment.
+See [the shared contract](../../README.md#background-compilation) for process
+lifetime, cancellation and failure. Call `env.wait_warmup()` before a
+caller-owned timer if the timer should exclude the wait.
 
-- `False` (default) starts no background work.
-- `True` prepares common CPU paths, then the OpenCL DOP853 program for the model's
-  `retained_levels`. It skips the GPU item if pyopencl is absent or `families`
-  excludes `dop853`. If detection finds no usable GPU, the item completes
-  without a solve. Otherwise `routing.evolve` runs a synthetic solve using a
-  disposable Engine. Routing selects CPU for unsupported dimensions. If the
-  solve uses OpenCL, preparation leaves the program in the disk cache.
-- An explicit `EnvironmentWarmup` runs only the caller's items.
-
-GUI and Notebook policy belongs to
-[environment setup](../../../../../zcu_lab/simulation_envs/README.md#workers-與-startup-preparation).
-Environments requesting identical items share a future. Within one process,
-each CPU item runs once and each dimension gets at most one GPU warmup.
-The GPU item uses a disposable Engine and fills the existing device-check and
-program disk caches. Preparation never samples
-or changes the live devices, binding seed, acquire sequence or resident Engine.
-Startup overlaps compilation with other work; it does not reduce its total cost.
-
-`env.warmup` is an `EnvironmentWarmup`, or None when disabled. Its immutable
-`status` reports `state` (pending/running/ready/failed), `completed` item names,
-`current`, `total` and an optional `error`. Poll it for progress.
-`env.warmup.start()` returns the same non-cancellable future on every call;
-callbacks receive the terminal status and must marshal GUI updates to the owner
-thread. `env.wait_ready(timeout=None)` waits for completion and returns the terminal
-status, or None when disabled. A timeout raises `TimeoutError` without cancelling
-work. A CPU preparation error stops the manifest before the GPU item. An error
-after successful GPU detection stops the GPU item. Both errors appear in the
-failed status. Acquire still uses on-demand compilation or CPU fallback when
-needed. An eligible acquire reports detection and build failures through routing
-diagnostics.
-The worker exits after completion. The environment needs no cleanup: garbage
-collection or process exit releases the Engine, and process exit waits for
-running preparation. Optional `env.close()` waits for preparation, releases
-the Engine and closes the source drivers at once. See [environment ownership](../../README.md#environment-ownership).
-
-Acquire automatically waits after binding admission and before consuming its RNG
-sequence or constructing its request. Call `env.wait_ready()` **before starting a
-caller-owned timer** to exclude startup work from that timer. A timer wrapped
-around an immediately invoked blocking acquire necessarily includes its wait.
-No frontend timer or status display is installed by this backend API.
-
-The coverage manifest in `warmup.py` covers shaped carrier families (>9 carriers),
-shaped direct integration, covariant single-tone (including restored-mask
-coefficients) and simultaneous gate playback,
-Dyson gain batches, constant-tone block RWA, sampled and dual-constant multitone
-RWA, dense Floquet periods, idle `t4` with a populated coherence transfer block,
-ADC integrated/decimated/mux responses and compact statistics validation for
-writable and readonly borrowed arrays.
-Multitone inputs exercise immutable model data and owned mutable Fourier/mask
-working arrays, so admission coverage follows array signatures as well as routes.
-It does not promise every possible signature or kernel. New routes require
-updating the representative inputs and checking
-real acquire compile events with an empty scratch `NUMBA_CACHE_DIR`.
+If FTF makes the first call in this Python process and its `families` allows
+`dop853`, the compiler also builds DOP853 and DP5(4) OpenCL programs for
+`retained_levels`. It skips GPU builds if no usable device or supported
+dimension is available. The worker only fills the program cache; live
+routing still validates the device and picks CPU or GPU. If another dimension
+uses OpenCL later, it builds on demand. The worker touches no live devices,
+RNG state or Engine. A failed build is logged and leaves acquisition available.
 
 ## Acquisition and numeric composition
 

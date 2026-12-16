@@ -3,8 +3,10 @@
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
+
+from zcu_tools.simulate.compilation import warmup_njit
 
 from .model import RealArray
 
@@ -56,7 +58,12 @@ class PathRates(NamedTuple):
         return cls(totals, scales, np.ascontiguousarray(rates.cumsum(axis=0)[:-1].T))
 
 
-@njit(nogil=True, cache=True)
+PATH_RATES_TYPE = types.NamedTuple(
+    (types.float64[::1], types.float64[::1], types.float64[:, ::1]), PathRates
+)
+
+
+@warmup_njit("(int64[::1], float64, float64, PATH_RATES_TYPE, npy_rng)", nogil=True)
 def draw_waves(initial, start, end, rates, rng):
     """Draw each wave's positive-rate waits before its continuing destinations."""
     terminal = np.nextafter(end, np.inf)

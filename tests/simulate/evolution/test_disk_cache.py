@@ -1,14 +1,17 @@
-"""Exercise machine-code cache loading and source evolution through public evolution."""
+"""Exercise machine-code cache reuse and invalidation through public evolution."""
 
 import json
 import os
 import shutil
 import subprocess
 import sys
+from ast import FunctionDef, parse
 from pathlib import Path
 
 import numpy as np
 import pytest
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 _CHILD = """
 import json
@@ -33,23 +36,64 @@ print("RESULT=" + json.dumps({
 }))
 """
 
+_MULTITONE_GATE = """
+import json
+from contextlib import closing
+
+from numba.core import event
+from zcu_tools.simulate import routing
+from zcu_tools.simulate.evolution import Engine
+
+from tests.simulate.evolution.contract.accuracy_cases import multitone_phase_case
+
+
+class Compilations(event.Listener):
+    def __init__(self):
+        self.names = []
+
+    def on_start(self, compile_event):
+        self.names.append(compile_event.data["dispatcher"].py_func.__qualname__)
+
+    def on_end(self, compile_event):
+        pass
+
+
+case = multitone_phase_case("drag", repeats=1)
+with (
+    closing(case.source),
+    closing(Engine(1, backend="cpu")) as engine,
+    event.install_listener("numba:compile", Compilations()) as compilations,
+):
+    result = routing.evolve(engine, case.source, (case.batch,), families=case.families)
+assert result.paths.segments_by_kernel == {"multitone_gate": 1}
+print("RESULT=" + json.dumps({
+    "compiled": compilations.names,
+    "density": result.densities.tobytes().hex(),
+}))
+"""
+
 
 @pytest.fixture
 def copied_package(tmp_path: Path) -> Path:
-    source = Path(__file__).resolve().parents[3] / "lib" / "zcu_tools"
+    source = _REPO_ROOT / "lib" / "zcu_tools"
     target = tmp_path / "lib" / "zcu_tools"
     shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"))
     return target
 
 
 def launch(
-    package: Path, cache: Path, *, numba_parent: Path | None = None
+    package: Path,
+    cache: Path,
+    *,
+    numba_parent: Path | None = None,
+    script: str = _CHILD,
+    timeout_s: int = 25,
 ) -> subprocess.CompletedProcess[str]:
     environment = dict(os.environ)
     environment.pop("NUMBA_CACHE_DIR", None)
     environment.pop("PYTHONPYCACHEPREFIX", None)
     environment.update(
-        PYTHONPATH=str(package.parent),
+        PYTHONPATH=os.pathsep.join((str(package.parent), str(_REPO_ROOT))),
         PYTHONDONTWRITEBYTECODE="1",
         ZCU_TOOLS_CACHE_DIR=str(cache),
         NUMBA_DEBUG_CACHE="1",
@@ -60,14 +104,14 @@ def launch(
     )
     if numba_parent is not None:
         environment["NUMBA_CACHE_DIR"] = str(numba_parent)
-    # Both interpreters finish a tiny 2x2 public calculation; timeout only guards hangs.
+    # Each child runs a small public calculation; timeout only guards hangs.
     return subprocess.run(
-        [sys.executable, "-c", _CHILD],
+        [sys.executable, "-c", script],
         cwd=package.parent,
         env=environment,
         capture_output=True,
         text=True,
-        timeout=25,
+        timeout=timeout_s,
         check=False,
     )
 
@@ -103,6 +147,20 @@ def test_new_process_loads_machine_code_from_the_namespaced_cache(
     assert "[cache] data saved" not in hit.stdout
 
 
+@pytest.mark.requires_subprocess
+def test_fresh_process_builds_dual_tone_gate_without_recompiling(
+    copied_package: Path, tmp_path: Path
+) -> None:
+    cache = tmp_path / "cache"
+    # Cold DOP853 compilation can take longer than the small Hamiltonian probe.
+    cold = result(launch(copied_package, cache, script=_MULTITONE_GATE, timeout_s=60))
+    warm = result(launch(copied_package, cache, script=_MULTITONE_GATE, timeout_s=60))
+
+    assert cold["compiled"], cold
+    assert not warm["compiled"], f"Recompiled in the second process: {warm['compiled']}"
+    assert warm["density"] == cold["density"]
+
+
 def test_callee_source_change_uses_new_machine_code_in_a_new_process(
     copied_package: Path, tmp_path: Path
 ) -> None:
@@ -117,16 +175,23 @@ def test_callee_source_change_uses_new_machine_code_in_a_new_process(
     )
     caller = kernels / "_rwa_fourier.py"
     source = caller.read_text()
-    source = source.replace(
-        "from ._dop853_data import Models",
-        "from ._disk_cache_fixture import disk_cache_scale\n"
-        "from ._dop853_data import Models",
+    hamiltonian = next(
+        (
+            node
+            for node in parse(source).body
+            if isinstance(node, FunctionDef) and node.name == "interaction_hamiltonian"
+        ),
+        None,
     )
-    start = source.index("def interaction_hamiltonian(")
-    source = source[:start] + source[start:].replace(
-        "    return h\n", "    return h * disk_cache_scale()\n", 1
+    assert hamiltonian is not None, "Cannot locate the Hamiltonian fixture target"
+    lines = source.splitlines(keepends=True)
+    return_index = hamiltonian.body[-1].lineno - 1
+    assert lines[return_index] == "    return h\n", "Cannot locate the fixture return"
+    lines[return_index] = "    return h * disk_cache_scale()\n"
+    # The caller compiles lazily, so the callee can be imported at module end.
+    caller.write_text(
+        "".join(lines) + "\nfrom ._disk_cache_fixture import disk_cache_scale\n"
     )
-    caller.write_text(source)
 
     root = tmp_path / "cache"
     first = result(launch(copied_package, root))
