@@ -34,6 +34,6 @@ Recipe 和 GUI Run 各擁有自己的樹。MCP 把當前 GUI Run 的尾段接到
 
 ## 通用契約只有 ask 與正常結束
 
-**規則。** 腳本對 agent 的通用協作契約只需要 `ask` 與正常結束。寫回題、輸入題及互動流程的便利操作留給 helper；helper 不好用就修 helper，不限制整條流程依序提問的次數、順序或題型。這是 Host 的協作契約。現行 [`RecipeSession` 的公開介面](../../lib/zcu_tools/mcp/measure/recipe_api.py)沒有給作者用的一般輸入題入口。寫回題的作者入口見 [Recipe〈作者可呼叫的操作〉](../../zcu_lab/recipes/README.md#作者可呼叫的操作)；缺參的終局見 [Measure MCP〈取消與缺參〉](../../lib/zcu_tools/mcp/measure/README.md#取消與缺參)。`ScriptHost` 同時只保留一個待答問題。等待一般工作不是提問，停止與取消則是 host 控制。需要新的協作原語，例如讓 agent 主動通知腳本，才由使用者重新裁定。
+**規則。** 腳本對 agent 的通用協作契約只需要 `ask` 與正常結束。寫回題、輸入題及互動流程的便利操作留給 helper；helper 不好用就修 helper，不限制整條流程依序提問的次數、順序或題型。這是 Host 的協作契約。寫回題的作者入口見 [Recipe〈作者可呼叫的操作〉](../../zcu_lab/recipes/README.md#作者可呼叫的操作)；缺參的終局見 [Measure MCP〈取消與缺參〉](../../lib/zcu_tools/mcp/measure/README.md#取消與缺參)。`ScriptHost` 同時只保留一個待答問題。等待一般工作不是提問，停止與取消則是 host 控制。需要新的協作原語，例如讓 agent 主動通知腳本，才由使用者重新裁定。
 
 **依據。** 使用者 2026-11-19 就 recipe 裁定保留單一 `ask`，決定修 helper 而非改原語，見 [寫回 helper 分開出題的案例](../discussions/2026-11-19-recipe-ask-helpers.md)。Recipe 與 workflow 共用同一協作介面，不把寫回語義放入 ScriptHost。

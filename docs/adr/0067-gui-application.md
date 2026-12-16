@@ -30,7 +30,7 @@ Workflow 與 experiment 由同一 Measure 程序承載，借用同一份 session
 
 Ask 頁和 MCP 投影同一個問題及回答。等待、驗證與續跑見 [ADR-0095〈Async 協作與控制命令〉](0095-workflow-recipe-cooperation.md#async-協作與控制命令)，取消見[〈顯式 Scope 與取消出口〉](0095-workflow-recipe-cooperation.md#顯式-scope-與取消出口)。Tab 關閉許可、圖和問答的呈現契約見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
 
-**依據。** 使用者 2026-10-21 裁定共用程序、一次只跑一個 experiment 或 workflow，並允許多開 workflow tabs，見[當時的承載選項](../discussions/2026-10-21-workflow-positioning-and-hosting.md)。兩組 tabs 的切換見 [Measure〈Composition root〉](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)（使用者 2026-10-22 裁定）。Ask 獨立成頁，不取代 Tunables。見 Git `2227541f5`。2026-11-01 將 Ask 等待定為 `waiting`，取代舊 Pause／Resume 設計。
+**依據。** 使用者 2026-10-21 裁定共用程序、一次只跑一個 experiment 或 workflow，並允許多開 workflow tabs，見[當時的承載選項](../discussions/2026-10-21-workflow-positioning-and-hosting.md)。使用者 2026-10-22 裁定兩組 tabs 用一個按鈕切換，Ask 獨立成頁，不取代 Tunables，見 Git `2227541f5`。2026-11-01 將 Ask 等待定為 `waiting`，取代舊 Pause／Resume 設計。
 
 ## 動態資源與儀器 adapters
 
