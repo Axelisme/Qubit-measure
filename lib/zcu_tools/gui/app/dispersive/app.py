@@ -3,7 +3,7 @@
 Wires State + Controller + MainWindow behind the shared GUI process runtime. Like
 fluxdep-gui there is no registry/role-catalog and no session-restore caretaker:
 the tool starts with no predictor or one-tone data. Export writes to a chosen
-path and can update declared global fields in a separately chosen entry.
+path and can update the selected component's global ext.g and ext.bare_rf in GHz.
 """
 
 from __future__ import annotations

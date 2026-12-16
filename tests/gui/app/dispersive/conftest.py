@@ -71,12 +71,18 @@ def analysis_entry(tmp_path):
             database_root=tmp_path / "Database",
         )
         entry.parameters().add_component(
-            "q1", kind="qubit/fluxonium/test_plain", EJ=4.0, EC=1.0, EL=0.5
+            "Q2", kind="qubit/fluxonium/test_plain", EJ=4.0, EC=1.0, EL=0.5
         )
         entry.parameters().add_component(
-            "q2", kind="qubit/fluxonium/test_coupled", EJ=6.0, EC=1.5, EL=0.7
+            "Q1",
+            kind="qubit/fluxonium/test_coupled",
+            EJ=6.0,
+            EC=1.5,
+            EL=0.7,
+            ext={"best_ro_freq": 5351.0},
+            g=0.04,
         )
-        entry.aliases().save(EntryAliases(aliases={"qubit": "q1"}))
+        entry.aliases().save(EntryAliases(aliases={"qubit": "Q2"}))
         yield entry
     finally:
         for kind in models:

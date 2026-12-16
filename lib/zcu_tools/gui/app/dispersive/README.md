@@ -65,6 +65,8 @@ Output 和 Entry 第一次空白，Browse 從程序工作目錄開始。兩欄�
 
 [`gui.app.dispersive.core.export_dispersive_fit(output_path, g, bare_rf, *, target=None)`](core.py) 寫 `zcu.dispersive` v1。g 與 bare_rf 用 GHz，`created_at` 用 UTC，未知 `run_id` 寫 `null`。既有 Output 須是可讀的 dispersive 檔，其 `plot_transitions` 保留，其他欄位覆寫。
 
-函式先驗證輸出與 global 變更。Output 上層目錄必須存在，Output 不得是目錄或所選 entry 的 global 檔。有 target 時先提交已宣告的 g／bare_rf，再用 `resources.dispersive_file` 原子寫 Output。不新增欄位，不寫 ledger，沒有跨檔 rollback。若寫 Output 失敗，錯誤會說明 global 是否已更新。
+函式先驗證輸出與 global 變更。Output 上層目錄必須存在，Output 不得是目錄或所選 entry 的 global 檔。有 target 時，先把 GHz 值寫入該元件的 `ext.g` 與 `ext.bare_rf`，再用 `resources.dispersive_file` 原子寫 Output。重複匯出會覆蓋這兩個值，不影響其他欄位或 `ext` 內容。元件未宣告 `ext` 時報錯，兩個檔案都不寫。
+
+同在 `ext` 的 `best_ro_freq`、`reset_f` 等讀出頻率用 MHz。GUI 不會為 `ext` 欄位加單位標籤。匯出不寫 ledger，兩個檔案沒有共同 rollback。若 global 更新後寫 Output 失敗，錯誤會列出已更新的欄位。
 
 核心由 `.importlinter` 的 `dispersive-core-no-gui` 檢查。它可 import `gui.app.analysis_project.core` 的 `ExportTarget`，不依賴 Qt、GUI state、session、controller 或 UI。

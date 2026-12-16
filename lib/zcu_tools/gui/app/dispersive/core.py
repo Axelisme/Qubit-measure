@@ -92,10 +92,11 @@ def export_dispersive_fit(
     existing readable dispersive file and replace the rest. An invalid path,
     document, target or global field value fails before either file is written.
 
-    With a target, commit only its declared g and bare_rf fields to global
-    first, then atomically replace the output. No ledger is written. If output
-    I/O fails after a global update, the OSError identifies the updated
-    component and output path; there is no cross-file rollback.
+    A target must declare ext. Commit the GHz values to ext.g and ext.bare_rf
+    in global, leaving other keys and fields alone, then atomically replace
+    the output. No ledger is written. If output I/O fails after a global update,
+    the OSError identifies the updated component and keys and the output path;
+    there is no cross-file rollback.
     """
     global_view = None if target is None else target.entry.parameters()
     validate_export_destination(
@@ -122,21 +123,22 @@ def export_dispersive_fit(
             run_id=None, created_at=datetime.now(timezone.utc).isoformat()
         ),
     )
-    updated = []
     if target is not None and global_view is not None:
         with global_view.edit() as draft:
             model = target.require_current(snapshot(draft))
-            for field, value in (("g", g), ("bare_rf", bare_rf)):
-                if field in type(model).model_fields:
-                    draft.set(f"{target.component}.{field}", value)
-                    updated.append(field)
+            if "ext" not in type(model).model_fields:
+                raise ValueError(
+                    f"Component {target.component!r} is missing an ext field."
+                )
+            draft.set(f"{target.component}.ext.g", g)
+            draft.set(f"{target.component}.ext.bare_rf", bare_rf)
     try:
         save_dispersive_file(output_path, document)
     except OSError as exc:
-        if target is None or not updated:
+        if target is None:
             raise
         raise OSError(
             f"Component {target.component!r} global parameters were updated "
-            f"({', '.join(updated)}), but output {output_path} was not written: "
+            f"(ext.g, ext.bare_rf), but output {output_path} was not written: "
             f"{exc}. Fix the error and Export again."
         ) from exc

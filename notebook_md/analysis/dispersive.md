@@ -27,9 +27,9 @@ jupyter:
 **Readers:** operator, lab-author. Fit resonator responses from a v2 predictor and one-tone spectrum, then write a dispersive result to a path you choose.
 
 Set the paths, scanned instrument name, and initial `bare_rf` in GHz below.
-Leave `entry_path` and `component` both unset for file-only export. To update
-existing global fields as well, set both to an entry directory and the exact
-fluxonium component name, not an alias.
+Leave `entry_path` and `component` both unset for file-only export. For global
+writeback, set them to an entry directory and the exact fluxonium component
+name, not an alias.
 
 ```python
 from pathlib import Path
@@ -246,8 +246,13 @@ fig.write_image(figure_dir / "dispersive_pdr_dep.png", format="png", width=800, 
 
 # Export dispersive result
 
-Export preserves `plot_transitions` already in `output_path`. With an entry target,
-only global `g` and `bare_rf` fields declared by the component schema are updated.
+The Notebook uses the same exporter as the GUI. Export preserves `plot_transitions`
+already in `output_path`. With an entry target, it sets the component's global
+`ext.g` and `ext.bare_rf` in GHz. Exporting again replaces those two values and
+keeps the rest of `ext` unchanged. If the component has no `ext` field, neither
+file is written. Other `ext` keys, such as `best_ro_freq` and `reset_f`, use MHz.
+The GUI does not label units on `ext` fields.
+
 The export does not write a ledger event. Global and output writes have no
 cross-file rollback.
 

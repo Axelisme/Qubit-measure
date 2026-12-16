@@ -8,7 +8,7 @@ from zcu_tools.gui.app.dispersive.controller import Controller
 from zcu_tools.gui.app.dispersive.event_bus import EventBus
 from zcu_tools.gui.app.dispersive.state import DispersiveState
 from zcu_tools.resources.dispersive_file import load_dispersive_file
-from zcu_tools.resources.entry import snapshot, source_path
+from zcu_tools.resources.entry import source_path
 
 
 def test_exports_accepted_fit_without_entry(tmp_path):
@@ -27,7 +27,7 @@ def test_exports_accepted_fit_without_entry(tmp_path):
         assert part in message
 
 
-def test_export_preserves_annotations_and_updates_declared_fields(
+def test_export_with_target_preserves_annotations_and_reports_update(
     tmp_path, analysis_entry
 ):
     ctrl = Controller(DispersiveState())
@@ -38,8 +38,7 @@ def test_export_preserves_annotations_and_updates_declared_fields(
         '"bare_rf":5.3,"plot_transitions":{"r_f":5.2,"custom":[1,null]}}}',
         encoding="utf-8",
     )
-    target = ExportTarget(analysis_entry, "q2")
-    before = snapshot(target.entry.parameters())
+    target = ExportTarget(analysis_entry, "Q1")
 
     message = ctrl.export_params(str(output), target)
 
@@ -50,14 +49,10 @@ def test_export_preserves_annotations_and_updates_declared_fields(
         "r_f": 5.2,
         "custom": [1, None],
     }
-    after = snapshot(target.entry.parameters())
-    assert after.components["q2"].model_dump() == {
-        **before.components["q2"].model_dump(),
-        "g": 0.068,
-    }
-    assert after.components["q1"] == before.components["q1"]
-    for part in ("q2", "Updated g", "Not declared: bare_rf"):
-        assert part in message
+    assert message == (
+        f"Wrote {output} (g=0.068 GHz, bare_rf=5.35 GHz). "
+        "Component 'Q1' global: Updated ext.g, ext.bare_rf."
+    )
 
 
 def test_invalid_output_and_global_destination_leave_both_files_unchanged(
@@ -65,7 +60,7 @@ def test_invalid_output_and_global_destination_leave_both_files_unchanged(
 ):
     ctrl = Controller(DispersiveState())
     ctrl.set_manual_fit(0.068, 5.35)
-    target = ExportTarget(analysis_entry, "q2")
+    target = ExportTarget(analysis_entry, "Q1")
     global_path = source_path(target.entry.parameters())
     before = global_path.read_bytes()
     output = tmp_path / "unrelated.json"

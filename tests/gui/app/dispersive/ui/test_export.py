@@ -53,19 +53,22 @@ def test_export_fields_gate_and_remember_optional_writeback(
             )
 
         driver.enter_text(value=str(analysis_entry.result_path), object_name=ENTRY)
-        assert driver.observe(object_name=QUBIT).text == "q1"
+        assert driver.observe(object_name=QUBIT).text == "Q2"
         driver.choose_option(value="", object_name=QUBIT)
         assert not driver.observe("Export").enabled
         assert "Select a qubit" in driver.observe(object_name=MESSAGE).text
         driver.screenshot(evidence / "03-entry-only.png")
-        driver.choose_option(value="q2", object_name=QUBIT)
+        driver.choose_option(value="Q1", object_name=QUBIT)
         driver.click("Export")
-        assert "Updated g" in driver.observe(object_name=MESSAGE).text
+        assert (
+            "Component 'Q1' global: Updated ext.g, ext.bare_rf."
+            in driver.observe(object_name=MESSAGE).text
+        )
         assert driver.text_input(object_name=OUTPUT).text == str(output)
         assert driver.text_input(object_name=ENTRY).text == str(
             analysis_entry.result_path
         )
-        assert driver.observe(object_name=QUBIT).text == "q2"
+        assert driver.observe(object_name=QUBIT).text == "Q1"
         driver.screenshot(evidence / "04-exported.png")
 
         driver.enter_text(value="", object_name=ENTRY)

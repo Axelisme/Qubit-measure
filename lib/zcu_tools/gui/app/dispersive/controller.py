@@ -5,9 +5,9 @@ Qt MainWindow. Services read and write State without Qt; the Controller calls
 a service and then emits the corresponding event so the view can react.
 
 The pipeline loads a predictor and one-tone spectrum, preprocesses the spectrum,
-records accepted tuning, and exports it to a chosen path with optional global
-writeback. ``predict_dispersive`` is a read for the
-tuning figure (no State write, no event).
+records accepted tuning, and exports it to a chosen path. A global target
+also receives ext.g and ext.bare_rf in GHz. ``predict_dispersive`` serves the
+tuning figure without writing State or emitting an event.
 """
 
 from __future__ import annotations
@@ -36,7 +36,6 @@ from zcu_tools.gui.app.dispersive.state import (
     DispersiveState,
 )
 from zcu_tools.gui.controller_base import BaseController
-from zcu_tools.resources.entry import snapshot
 
 
 class Controller(BaseController[DispersiveState, EventBus]):
@@ -187,8 +186,9 @@ class Controller(BaseController[DispersiveState, EventBus]):
     ) -> str:
         """Write accepted GHz values to the output path and optional global target.
 
-        Return an English summary of the output and declared fields. A blank
-        path, missing accepted result or export failure raises without a summary.
+        Return an English summary of the output and, if targeted, the updates
+        to ext.g and ext.bare_rf. A blank path, missing accepted result or
+        export failure raises without a summary.
         """
         fit = self._state.disp_fit
         if fit.g is None or fit.bare_rf is None:
@@ -200,17 +200,10 @@ class Controller(BaseController[DispersiveState, EventBus]):
         path = Path(expanduser(output_path.strip()))
         export_dispersive_fit(path, fit.g, fit.bare_rf, target=target)
         message = f"Wrote {path} (g={fit.g:g} GHz, bare_rf={fit.bare_rf:g} GHz)."
-        if target is None:
-            return message
-        model = snapshot(target.entry.parameters()).components[target.component]
-        fields = type(model).model_fields
-        updated = [field for field in ("g", "bare_rf") if field in fields]
-        undeclared = [field for field in ("g", "bare_rf") if field not in fields]
-        message += f" Component {target.component!r} global:"
-        if updated:
-            message += f" Updated {', '.join(updated)}."
-        if undeclared:
-            message += f" Not declared: {', '.join(undeclared)}."
+        if target is not None:
+            message += (
+                f" Component {target.component!r} global: Updated ext.g, ext.bare_rf."
+            )
         return message
 
     # --- predictor lifecycle (cache bound to params + flux axis) ---------
