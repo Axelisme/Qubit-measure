@@ -10,11 +10,12 @@ from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 
 from ._capture import CaptureRun
 from ._deferred_dispatch import TimelineSelector
-from ._dispatch import classify, populate_prefix_floquet_usage
+from ._dispatch import classify
 from ._parallel import Executor
 from ._planning import Geometry
 from ._routing_policy import Use
 from ._schedule import Schedule
+from ._two_tone_dispatch import populate_prefix_floquet_usage
 from ._validation import owned
 from .kernel import Kernel, KernelContext, PrefixOpenCLQuote, SegmentTable
 from .secular import FluxWaveform

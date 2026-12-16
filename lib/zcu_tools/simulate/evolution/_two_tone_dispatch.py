@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING
@@ -11,14 +11,17 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
+from ._dispatch_guard import domains
+from ._planning import Geometry
 from ._prepare_keys import group_keys
-from .kernel import KernelContext, RowPlan, SegmentTable
+from .kernel import Kernel, KernelContext, RowPlan, SegmentTable
 from .kernels._floquet_plan import FloquetPlan
 from .kernels._floquet_policy import (
     MAX_PHASE_SAMPLES,
     phase_sample_count,
     probe_bin_index,
 )
+from .kernels.dop853 import DOP853Kernel
 from .kernels.floquet import FloquetKernel
 from .workplan import FactKey
 
@@ -118,6 +121,46 @@ def floquet_plan(
                 )
             )
     return FloquetPlan.merge(plans) if plans else None
+
+
+def use_cold_floquet_offer(
+    kernels: Mapping[str, Kernel], context: KernelContext
+) -> bool:
+    """Use cold comparison only in unrestricted dispatch with production direct."""
+    return context.families is None and isinstance(kernels.get("dop853"), DOP853Kernel)
+
+
+def populate_prefix_floquet_usage(
+    geometry: Geometry,
+    prefix_rows: NDArray[np.bool_],
+    suffix_rows: NDArray[np.bool_],
+    kernels: Mapping[str, Kernel],
+    context: KernelContext,
+) -> None:
+    """Publish possible Floquet users across all actual prefix and suffix executions.
+
+    The masks use complete row IDs and do not count adopters as executions.
+    With no Floquet user in a prefix, the main dispatch prices its own scope.
+    Do not run guards to predict the automatic routes in other dispatch scopes.
+    """
+    if not use_cold_floquet_offer(kernels, context) or not np.any(
+        prefix_rows & (geometry.table.tones == 2)
+    ):
+        return
+    rows = np.flatnonzero((prefix_rows | suffix_rows) & domains(geometry)["two"])
+    rows = rows[
+        np.fromiter(
+            (
+                (use := geometry.routes.get(int(row))) is None
+                or use.family == "floquet"
+                for row in rows
+            ),
+            dtype=bool,
+            count=len(rows),
+        )
+    ]
+    if np.any(prefix_rows[rows]):
+        floquet_cold_usage(geometry.table, rows, context)
 
 
 def _probe_bins(
