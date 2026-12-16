@@ -81,8 +81,6 @@ ADR 的收錄、格式、草稿標記及引用方式見[文件規範](../documen
 - [GUI 連線失敗與 factory 清理](draft/gui-device-disconnect.md)：查連線失敗時 registry 和 GUI factory 的清理責任；不涵蓋一般斷線。
 - [Timeline 迴圈的 Continue／Break](draft/control-flow-completeness.md)：跳過本輪剩餘步驟與離開迴圈的設計。
 
-原模擬環境草稿有[後繼文件導覽](draft/simulation-environments.md)，串起環境組裝、編譯交接、讀出、演化與驗證的現行規則，並保留早期 FTF 原型的連結。
-
 ## 退役
 
 以下按編號或主題查歷史設計，不是現行契約。查現行做法先用上方的主題索引。部分條目有接替連結；更完整的接替脈絡見各歷史文件。
