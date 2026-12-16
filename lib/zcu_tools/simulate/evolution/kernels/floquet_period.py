@@ -1,3 +1,5 @@
+# tolerated(file-size): Period building, guarded continuation, and playback
+# share prepared trajectories and their warmup array layouts.
 """Constant-tone Hilbert propagators with compact secular Strang stepping."""
 
 from dataclasses import dataclass

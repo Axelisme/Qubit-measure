@@ -1,3 +1,5 @@
+# tolerated(file-size): Bath maps, omission bounds, and warmup types share
+# the transfer layout and the same lab-basis half-step fields.
 """Secular bath algebra shared by static, split, modal and ODE propagators.
 
 Population transfer, pair decay and common-bath coherence transfer use the
