@@ -288,6 +288,32 @@ def test_round_trips_unsubmitted_search_settings_and_an_existing_fit_independent
     np.testing.assert_array_equal(resumed.search_points.freqs_ghz, [4.05, 5.5])
 
 
+def test_rejects_transition_levels_that_cannot_be_saved_as_int64(tmp_path: Path):
+    path = tmp_path / "spectrums.hdf5"
+    settings = FluxdepSearchSettings(
+        database="unused.h5",
+        bounds=ParamBounds(EJ=(4.5, 10.0), EC=(0.55, 2.0), EL=(0.5, 1.5)),
+        transitions={"transitions": [(0, 1)]},
+    )
+    session = FluxdepSession(spectrums={"scan": _scan()}, search_settings=settings)
+    save_fluxdep_session(str(path), session)
+    original = path.read_bytes()
+    too_large = 2**63
+    invalid = replace(settings, transitions={"transitions": [(0, too_large)]})
+    with pytest.raises(ValueError, match="level index exceeds int64"):
+        save_fluxdep_session(
+            str(path), replace(session, search_settings=invalid), replace=True
+        )
+    assert path.read_bytes() == original
+
+    dataset = "search_settings/transitions/transitions"
+    with h5py.File(path, "r+") as file:
+        del file[dataset]
+        file.create_dataset(dataset, data=np.array([[0, too_large]], dtype=np.uint64))
+    with pytest.raises(ValueError, match="level index exceeds int64"):
+        load_fluxdep_session(str(path))
+
+
 @pytest.mark.parametrize("header", [None, 2, 3.0, 4])
 def test_rejects_non_v3_header_even_with_an_empty_spectrums_group(
     tmp_path: Path, header: int | float | None
@@ -341,6 +367,32 @@ def test_rejects_v3_without_a_spectrum_collection(tmp_path: Path):
         load_fluxdep_session(path)
 
 
+@pytest.mark.parametrize(
+    "alignment",
+    [
+        FluxdepAlignment(half=True, integer=0.0, period=2.0),
+        FluxdepAlignment(half=1.0, integer=False, period=2.0),
+    ],
+    ids=["half", "integer"],
+)
+def test_boolean_alignment_cannot_overwrite_a_session(
+    tmp_path: Path, alignment: FluxdepAlignment
+):
+    path = tmp_path / "spectrums.hdf5"
+    save_fluxdep_session(str(path), FluxdepSession(spectrums={"old": _scan()}))
+    original = path.read_bytes()
+
+    scan = replace(_scan(), alignment=alignment)
+    with pytest.raises(ValueError, match="alignment/(half|integer).*finite number"):
+        save_fluxdep_session(
+            str(path), FluxdepSession(spectrums={"new": scan}), replace=True
+        )
+
+    assert path.read_bytes() == original
+    assert list(load_fluxdep_session(str(path)).spectrums) == ["old"]
+    assert list(tmp_path.iterdir()) == [path]
+
+
 def test_failed_explicit_overwrite_leaves_original_file_intact(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -356,6 +408,7 @@ def test_failed_explicit_overwrite_leaves_original_file_intact(
             raise OSError("synthetic write failure after writing the axes")
         return create_dataset(group, name, *args, **kwargs)
 
+    # Save exposes no writer injection; intercept only HDF5's mid-write failure.
     monkeypatch.setattr(h5py.Group, "create_dataset", failing_dataset)
     with pytest.raises(OSError, match="synthetic write failure"):
         save_fluxdep_session(

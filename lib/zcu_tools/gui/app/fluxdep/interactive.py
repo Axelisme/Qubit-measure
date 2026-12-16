@@ -20,6 +20,7 @@ from zcu_tools.analysis.fluxdep.line_state import (
     analyze_flux_pick,
     fold_initial_lines,
 )
+from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.onetone import (
     OneToneInputs,
     OneTonePickState,
@@ -46,6 +47,8 @@ from zcu_tools.gui.app.fluxdep.state import (
     SELECTION_VERSION_KEY,
     SPECTRUM_SET_VERSION_KEY,
     FluxDepState,
+    SpectrumEntry,
+    SpecType,
     spectrum_version_key,
 )
 from zcu_tools.gui.app.fluxdep.twotone import TwoTonePickPlugin
@@ -175,6 +178,15 @@ class _TwoToneJob:
 
 def _same_point_inputs(first: TwoTonePickState, second: TwoTonePickState) -> bool:
     return first.params == second.params and np.array_equal(first.mask, second.mask)
+
+
+def _published_twotone_inputs(
+    entry: SpectrumEntry, pick: TwoTonePickContext
+) -> TwoTonePickState | None:
+    if not entry.points_completed:
+        return None
+    # File points without picker settings correspond to the unedited session.
+    return entry.twotone_state if entry.twotone_state is not None else pick.plugin.seed
 
 
 @dataclass(frozen=True, slots=True)
@@ -575,14 +587,26 @@ class FluxDepInteractiveOwner:
             if active is not None and active.context is context:
                 self._updated(active)
 
-    def begin_sample_pick(self, name: str) -> OneTonePickContext | TwoTonePickContext:
-        """Open/reuse sampling for the named spectrum, using its published type.
+    def _sample_entry(self, name: str, kind: SpecType) -> SpectrumEntry:
+        self._require_owner()
+        if self._disposed:
+            raise FailedPreconditionError("interactive owner is disposed")
+        if name not in self._state.spectrums:
+            raise InvalidInputError(f"unknown spectrum {name!r}")
+        entry = self._state.spectrums[name]
+        if entry.spec_type != kind:
+            picker = "one-tone" if kind == "OneTone" else "two-tone"
+            raise FailedPreconditionError(
+                f"{picker} picking requires a {kind} spectrum"
+            )
+        return entry
 
-        Unknown names raise InvalidInputError. A disposed owner raises
-        FailedPreconditionError. Neither picker requires alignment. Without a
-        published result, OneTone publishes inline and TwoTone starts a job.
-        Return its actual OneTone/TwoTone context, retaining the same lifetime,
-        replacement and owner-thread rules as the explicit picker entry points.
+    def begin_sample_pick(self, name: str) -> OneTonePickContext | TwoTonePickContext:
+        """Open or reuse the named spectrum's OneTone or TwoTone context.
+
+        On first open without points, OneTone publishes inline and TwoTone starts
+        a job. Neither needs alignment. Unknown names raise InvalidInputError,
+        disposed owners FailedPreconditionError, and off-owner use RuntimeError.
         """
         self._require_owner()
         entry = self._state.get_spectrum(name)
@@ -591,24 +615,13 @@ class FluxDepInteractiveOwner:
         return self.begin_twotone_pick(name)
 
     def begin_onetone_pick(self, name: str) -> OneTonePickContext:
-        """Open OneTone picking from published peaks or detect at the default threshold.
+        """Open OneTone from saved settings or the default threshold.
 
-        The first open without a points result publishes peaks and the threshold
-        state. Opening with a published result does not write to State. Reopening
-        keeps the same session and Undo. Unknown name raises InvalidInputError.
-        Wrong type or a disposed owner raises FailedPreconditionError; off-owner
-        access raises RuntimeError.
+        Publish only on first open without points. Reopening retains Undo.
+        Unknown names raise InvalidInputError, wrong type or a disposed owner
+        FailedPreconditionError, and off-owner use RuntimeError.
         """
-        self._require_owner()
-        if self._disposed:
-            raise FailedPreconditionError("interactive owner is disposed")
-        if name not in self._state.spectrums:
-            raise InvalidInputError(f"unknown spectrum {name!r}")
-        entry = self._state.spectrums[name]
-        if entry.spec_type != "OneTone":
-            raise FailedPreconditionError(
-                "one-tone picking requires a OneTone spectrum"
-            )
+        entry = self._sample_entry(name, "OneTone")
         current = self.current_onetone_pick(name)
         if current is not None:
             self._displayed[name] = "onetone"
@@ -620,7 +633,6 @@ class FluxDepInteractiveOwner:
         active = self._install_context(context)
         if (
             not entry.points_completed
-            and entry.onetone_state is None
             and self.current_onetone_pick(name) is context
             and self._publish_onetone(context)
         ):
@@ -654,23 +666,13 @@ class FluxDepInteractiveOwner:
         )
 
     def begin_twotone_pick(self, name: str) -> TwoTonePickContext:
-        """Reuse a named TwoTone context or open native point picking.
+        """Open TwoTone; launch publication only on first open without points.
 
-        Unknown name raises InvalidInputError. Wrong type or a disposed owner
-        raises FailedPreconditionError. On first open without a result, launch
-        background publication. Reopening retains the same session and Undo.
-        Off-owner use raises RuntimeError; invalid raw data raises ValueError.
+        Reopening retains the context and Undo. Unknown names raise
+        InvalidInputError, wrong type or a disposed owner FailedPreconditionError,
+        off-owner use RuntimeError, and invalid raw data ValueError.
         """
-        self._require_owner()
-        if self._disposed:
-            raise FailedPreconditionError("interactive owner is disposed")
-        if name not in self._state.spectrums:
-            raise InvalidInputError(f"unknown spectrum {name!r}")
-        entry = self._state.spectrums[name]
-        if entry.spec_type != "TwoTone":
-            raise FailedPreconditionError(
-                "two-tone picking requires a TwoTone spectrum"
-            )
+        entry = self._sample_entry(name, "TwoTone")
         checkpoint = self._capture_begin_checkpoint()
         current = self.current_twotone_pick(name)
         self._check_begin_checkpoint(checkpoint)
@@ -687,11 +689,7 @@ class FluxDepInteractiveOwner:
             plugin.bind_background(self._background)
         context = TwoTonePickContext(name, plugin, plugin.open(self._owner))
         self._install_context(context)
-        if (
-            not entry.points_completed
-            and entry.twotone_state is None
-            and self.current_twotone_pick(name) is context
-        ):
+        if not entry.points_completed and self.current_twotone_pick(name) is context:
             self._publish_twotone(context)
         return context
 
@@ -708,6 +706,23 @@ class FluxDepInteractiveOwner:
             if active is not None and isinstance(active.context, TwoTonePickContext)
             else None
         )
+
+    def restored_twotone_points(self, pick: TwoTonePickContext) -> NativePoints | None:
+        """Read file points that are still published for the current picker inputs.
+
+        Return None for a retired context, edited inputs or points that have
+        been replaced by a new publication. Read only on the owner loop.
+        """
+        name = pick.spectrum_name
+        if self.current_twotone_pick(name) is not pick:
+            return None
+        entry = self._state.get_spectrum(name)
+        published = _published_twotone_inputs(entry, pick)
+        if published is not None and _same_point_inputs(
+            pick.session.snapshot(), published
+        ):
+            return entry.restored_points
+        return None
 
     def page_status(
         self, name: str | None, *, page: publication_status.PageName = "sample"
@@ -736,10 +751,7 @@ class FluxDepInteractiveOwner:
         active = self._contexts[(name, "twotone")]
         snapshot = context.session.snapshot()
         entry = self._state.get_spectrum(name)
-        published = entry.twotone_state
-        if published is None and entry.points_completed:
-            # A restored checkpoint has points but does not store picker state.
-            published = context.plugin.seed
+        published = _published_twotone_inputs(entry, context)
         matches_published = published is not None and _same_point_inputs(
             snapshot, published
         )

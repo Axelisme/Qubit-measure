@@ -533,7 +533,7 @@ def test_stage_shows_write_failure_until_next_publication(
                 else:
                     driver.click("Erase all")
 
-        # Reject only the State write, after the real picker has committed.
+        # MainWindow borrows Controller's owner; it has no injectable publication port.
         with monkeypatch.context() as rejected:
             rejected.setattr(ctrl.state, write, unavailable)
             commit(retry=False)

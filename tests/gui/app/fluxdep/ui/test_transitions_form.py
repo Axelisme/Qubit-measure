@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from qtpy.QtWidgets import QFormLayout, QLineEdit
 from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.gui.app.fluxdep.ui.transitions_form import (
     TransitionsForm,
@@ -48,6 +49,28 @@ def test_form_get_transitions_drops_empty(qapp):
     t = form.get_transitions()
     assert t == {"transitions": [(0, 1)]}
     form.deleteLater()
+
+
+def test_dynamic_row_disconnects_before_deletion(qapp, monkeypatch):
+    form = TransitionsForm()
+    form.set_transitions(TransitionDict({"transitions2": [(0, 1)]}))
+    remove_row = QFormLayout.removeRow
+    removed_connections: list[int] = []
+
+    def observe_removal(layout, row):
+        if isinstance(row, QLineEdit):
+            removed_connections.append(row.receivers(row.textChanged))
+        remove_row(layout, row)
+
+    # The form emits only edit events; Qt's removal seam exposes disconnect order.
+    monkeypatch.setattr(QFormLayout, "removeRow", observe_removal)
+    try:
+        form.set_transitions(TransitionDict())
+        assert removed_connections == [0]
+        assert form.get_transitions() == {}
+    finally:
+        form.close()
+        form.deleteLater()
 
 
 def test_form_set_then_get_roundtrip(qapp):

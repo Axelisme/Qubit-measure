@@ -181,6 +181,7 @@ def test_swapped_labber_preview_validates_the_selected_trace_axis(
     assert not driver.observe("OK").enabled
     assert driver.observe("Axis: X=Flux, Y=Frequency").enabled
 
+    driver.choose_option(object_name=_LOAD_SOURCE, value=_SOURCE_DISPLAY)
     driver.click("Axis: X=Flux, Y=Frequency")
     driver.screenshot(evidence / "swapped-trimmed.png")
     assert driver.observe("OK").enabled
@@ -189,6 +190,9 @@ def test_swapped_labber_preview_validates_the_selected_trace_axis(
     assert axes.xlim == pytest.approx((4e9, 5e9))
     assert axes.ylim == pytest.approx((0.0, 1.0))
     assert axes.image_limits == ((1.0, 4.0),)
+    # At 0.5, the half line intersects the Device axis, not the GHz axis.
+    # The integer line at 1.5 is outside the fixed Device extent.
+    assert axes.visible_curves == 1
 
     driver.click("Axis: X=Frequency, Y=Flux")
     driver.screenshot(evidence / "swapped-back-to-rejected.png")

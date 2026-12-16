@@ -5,13 +5,15 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pytest
-from qtpy.QtCore import Qt
+from qtpy.QtCore import QMimeData, Qt
 from qtpy.QtWidgets import QApplication
-from zcu_tools.analysis.flux import ComponentFluxContext
+from zcu_tools.analysis.flux import ComponentFluxContext, DevicePeriod, FluxFrame
 from zcu_tools.analysis.fluxdep.models import NativePoints, TransitionDict
+from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
 from zcu_tools.analysis.fluxdep.search import (
     ParamBounds,
     SearchQuality,
@@ -39,6 +41,7 @@ from zcu_tools.gui.session.services.progress import ProgressService
 from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.resources.fluxdep_session_file import (
     FluxdepAlignment,
+    FluxdepFit,
     FluxdepSearchSettings,
     FluxdepSession,
     FluxdepSpectrum,
@@ -50,6 +53,7 @@ from zcu_tools.resources.fluxdep_session_file import (
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._components import skip_calibration
+from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._search_result import perfect_fit_result
 from tests.gui.app.fluxdep._window import close_discarding_changes
 
@@ -61,7 +65,12 @@ _UNDO = "fluxdep.picker.undo"
 
 @contextmanager
 def _window(
-    qapp: QApplication, *, target: AnalysisTarget | None = None
+    qapp: QApplication,
+    *,
+    target: AnalysisTarget | None = None,
+    interactive_jobs: InteractiveQueue | None = None,
+    work_path: Path | None = None,
+    export_frame: FluxFrame | None = None,
 ) -> Generator[ComponentDriver]:
     runner = BackgroundRunner()
     search_runner = BackgroundRunner()
@@ -76,7 +85,9 @@ def _window(
     ctrl = Controller(
         FluxDepState(target),
         interactive_owner=QtOwnerScheduler(),
-        interactive_background=submit,
+        interactive_background=(
+            submit if interactive_jobs is None else interactive_jobs.submit
+        ),
         search_runtime=FluxDepSearchRuntime(
             search_runner, ProgressService(QtProgressTransport())
         ),
@@ -84,8 +95,10 @@ def _window(
     if target is not None:
         ctrl.configure_export(skip_calibration)
         ctrl.configure_flux_context(
-            lambda _model: ComponentFluxContext(None, "coil", {"coil": "mA"})
+            lambda _model: ComponentFluxContext(export_frame, "coil", {"coil": "mA"})
         )
+    if work_path is not None:
+        ctrl.open_session(str(work_path))
     view = MainWindow(ctrl, interactive_runner=runner, search_runner=search_runner)
     view.show()
     try:
@@ -171,8 +184,35 @@ def limited_work(tmp_path: Path) -> Path:
 
 
 def _pick_path(dialog: ComponentDriver, path: Path, action: str) -> None:
-    dialog.enter_text(value=str(path), object_name=_FILE_FIELD, commit=False)
-    assert dialog.text_input(object_name=_FILE_FIELD).text == str(path)
+    clipboard = QApplication.clipboard()
+    assert clipboard is not None
+    previous = clipboard.mimeData()
+    saved = QMimeData()
+    if previous is not None:
+        for mime_type in previous.formats():
+            saved.setData(mime_type, previous.data(mime_type))
+
+    def paste(text: str) -> None:
+        clipboard.setText(text)
+        ctrl = Qt.KeyboardModifier.ControlModifier
+        dialog.press_key(Qt.Key.Key_A, object_name=_FILE_FIELD, modifiers=ctrl)
+        dialog.press_key(Qt.Key.Key_V, object_name=_FILE_FIELD, modifiers=ctrl)
+        assert dialog.text_input(object_name=_FILE_FIELD).text == text
+
+    try:
+        # Enter the directory before pasting the basename. An absolute filename
+        # under a hidden basetemp can leave Open disabled from another directory.
+        directory = str(path.parent)
+        if dialog.observe(object_name="lookInCombo").text != directory:
+            paste(directory)
+            dialog.press_key(Qt.Key.Key_Return, object_name=_FILE_FIELD)
+            assert dialog.observe(object_name="lookInCombo").text == directory
+        paste(path.name)
+    finally:
+        if saved.formats():
+            clipboard.setMimeData(saved)
+        else:
+            clipboard.clear()
     assert dialog.observe(action).enabled
     dialog.click(action)
 
@@ -455,9 +495,11 @@ def _install_synthetic_search(monkeypatch: pytest.MonkeyPatch) -> None:
             ),
         )
 
+    # The executor receives only an opaque thunk, not the Search inputs used by this result.
     monkeypatch.setattr(
         "zcu_tools.gui.app.fluxdep.services.fit.search_database", search
     )
+    # Show has no model port; a deterministic curve keeps the test focused on restored inputs.
     monkeypatch.setattr(
         "zcu_tools.gui.app.fluxdep.services.viz.fit_model_energies",
         lambda _params, fluxs, _transitions: np.tile(
@@ -560,7 +602,9 @@ def _install_synthetic_picker(monkeypatch: pytest.MonkeyPatch) -> None:
             points=(points.dev_values, points.freqs),
         )
 
+    # The publication executor cannot inject detector output for the committed grid.
     monkeypatch.setattr("zcu_tools.analysis.fluxdep.twotone.detect_twotone", detect)
+    # MainWindow owns the editor and cannot inject a detector for its independent preview.
     monkeypatch.setattr(
         "zcu_tools.gui.app.fluxdep.ui.interactive._twotone_preview.detect_twotone",
         detect,
@@ -628,6 +672,196 @@ def test_search_save_reopen_show_and_resume_after_filter_edit(
         )
         assert len(second.plots().axes) > 1
         second.screenshot(images / "09-searched-again.png")
+
+
+@pytest.mark.parametrize("with_settings", [False, True])
+def test_undo_before_republication_keeps_the_saved_points_on_screen_and_in_filter(
+    qapp: QApplication,
+    notebook_work: Path,
+    tmp_path: Path,
+    evidence: Path,
+    with_settings: bool,
+) -> None:
+    images = evidence / f"undo-saved-points-{with_settings}"
+    work = load_fluxdep_session(str(notebook_work))
+    scan = next(iter(work.spectrums.values()))
+    if not with_settings:
+        scan = replace(scan, twotone=None)
+    path = tmp_path / "saved-points.h5"
+    save_fluxdep_session(str(path), FluxdepSession(spectrums={"saved": scan}))
+    jobs = InteractiveQueue()
+    with _window(qapp, interactive_jobs=jobs, work_path=path) as driver:
+        driver.click(object_name="fluxdep.stage.sample")
+        # The visible page submits its saved-point background after debounce.
+        qt_until(lambda: bool(jobs.jobs), label="initial J3 background submitted")
+        jobs.jobs.pop(0).complete()
+        assert driver.plot_marker_count(object_name="fluxdep.picker.spectrum") == 2
+        driver.screenshot(images / "01-saved-display.png")
+
+        driver.click("Erase all")
+        assert jobs.jobs
+        erase_job = jobs.jobs.pop(0)
+        assert not driver.observe("Save…").enabled
+        driver.screenshot(images / "02-erased-while-working.png")
+        driver.click(object_name=_UNDO)
+        assert driver.observe("Save…").enabled
+        erase_job.complete()
+        driver.screenshot(images / "03-undo-after-late-erase.png")
+        assert driver.observe(object_name=_STATUS).text.startswith("Saved points: 2")
+        assert driver.plot_marker_count(object_name="fluxdep.picker.spectrum") == 2
+
+        driver.select_tab("Fit")
+        qt_until(
+            lambda: "Selected 1/2" in driver.observe(object_name=_STATUS).text,
+            label="Filter reads the saved points after Undo",
+        )
+        driver.screenshot(images / "04-filter-reads-same-points.png")
+
+
+def test_failed_republication_remount_does_not_use_file_points_for_the_edit(
+    qapp: QApplication,
+    notebook_work: Path,
+    evidence: Path,
+) -> None:
+    images = evidence / "failed-republication"
+    jobs = InteractiveQueue()
+    with _window(qapp, interactive_jobs=jobs, work_path=notebook_work) as driver:
+        sample = "fluxdep.stage.sample"
+        driver.click(object_name=sample)
+        qt_until(lambda: bool(jobs.jobs), label="initial J3 background submitted")
+        jobs.jobs.pop(0).complete()
+        assert driver.plot_marker_count(object_name="fluxdep.picker.spectrum") == 2
+
+        driver.click("Erase all")
+        jobs.jobs.pop(0).on_error(RuntimeError("detection failed"))
+        assert "unpublished" in driver.observe(object_name=sample).text
+        assert "2 pts" in driver.observe(object_name=_SPECTRUM).text
+        driver.click(object_name="fluxdep.stage.align")
+        driver.click(object_name=sample)
+        driver.screenshot(images / "01-remounted-edited-sample.png")
+        assert not driver.observe(object_name=_STATUS).text.startswith("Saved points")
+        assert driver.plot_marker_count(object_name="fluxdep.picker.spectrum") == 0
+
+
+def test_undo_after_republication_runs_detection_instead_of_restoring_file_points(
+    qapp: QApplication,
+    notebook_work: Path,
+    evidence: Path,
+) -> None:
+    images = evidence / "undo-published-points"
+    jobs = InteractiveQueue()
+    with _window(qapp, interactive_jobs=jobs, work_path=notebook_work) as driver:
+        driver.click(object_name="fluxdep.stage.sample")
+        qt_until(lambda: bool(jobs.jobs), label="initial J3 background submitted")
+        jobs.jobs.pop(0).complete()
+        assert driver.plot_marker_count(object_name="fluxdep.picker.spectrum") == 2
+        driver.screenshot(images / "01-saved-display.png")
+
+        driver.click("Erase all")
+        jobs.jobs.pop(0).complete()
+        assert "0 pts" in driver.observe(object_name=_SPECTRUM).text
+        assert driver.observe("Save…").enabled
+        driver.screenshot(images / "02-published-erase.png")
+
+        # Older display preview jobs can be queued ahead of the new publication.
+        next_job = len(jobs.jobs)
+        driver.click(object_name=_UNDO)
+        assert not driver.observe("Save…").enabled
+        assert not driver.observe(object_name=_STATUS).text.startswith("Saved points")
+        driver.screenshot(images / "03-undo-recomputing.png")
+        jobs.jobs.pop(next_job).complete()
+        assert driver.observe("Save…").enabled
+        assert not driver.observe(object_name=_STATUS).text.startswith("Saved points")
+        driver.screenshot(images / "04-undo-published.png")
+
+
+@pytest.mark.parametrize("spec_type", ["OneTone", "TwoTone"])
+def test_first_sample_publishes_from_saved_picker_without_points(
+    qapp: QApplication,
+    notebook_work: Path,
+    tmp_path: Path,
+    evidence: Path,
+    spec_type: Literal["OneTone", "TwoTone"],
+) -> None:
+    images = evidence / f"settings-without-points-{spec_type}"
+    work = load_fluxdep_session(str(notebook_work))
+    scan = next(iter(work.spectrums.values()))
+    if spec_type == "OneTone":
+        scan = replace(
+            scan,
+            spec_type="OneTone",
+            twotone=None,
+            onetone=OneTonePickState(threshold=0.02, peak_indices=(1, 3)),
+        )
+    path = tmp_path / "settings-without-points.h5"
+    save_fluxdep_session(
+        str(path),
+        FluxdepSession(
+            spectrums={"saved": replace(scan, points=None, region_mask=None)}
+        ),
+    )
+    with _window(qapp, work_path=path) as driver:
+        driver.screenshot(images / "01-unsampled.png")
+        sample = "fluxdep.stage.sample"
+        assert "✓" not in driver.observe(object_name=sample).text
+        driver.click(object_name=sample)
+        initial = driver.observe(object_name=sample).text
+        driver.screenshot(images / "02-first-sample.png")
+        assert "✓" in initial or "computing" in initial.lower()
+        qt_until(
+            lambda: "✓" in driver.observe(object_name=sample).text,
+            label="first Sample publication",
+        )
+        driver.screenshot(images / "03-sampled.png")
+        driver.click("Save…")
+        copy = tmp_path / "sampled.h5"
+        _pick_path(driver.dialog("Save Fluxdep session"), copy, "&Save")
+    sampled = load_fluxdep_session(str(copy)).spectrums["saved"]
+    assert sampled.points is not None
+    if spec_type == "OneTone":
+        assert scan.onetone is not None and sampled.onetone is not None
+        assert sampled.onetone == scan.onetone
+        np.testing.assert_array_equal(sampled.points["dev_values"], [0.5, 1.5])
+    else:
+        assert scan.twotone is not None and sampled.twotone is not None
+        assert sampled.twotone.params == scan.twotone.params
+        np.testing.assert_array_equal(sampled.twotone.mask, scan.twotone.mask)
+
+
+def test_saved_fit_can_export_without_any_points(
+    qapp: QApplication,
+    notebook_work: Path,
+    tmp_path: Path,
+    evidence: Path,
+    fluxonium_entry: ResultEntry,
+) -> None:
+    images = evidence / "export-without-points"
+    target = AnalysisTarget.open(
+        AnalysisSelection(fluxonium_entry.result_path.parent.parent, "synthetic", "Q1")
+    )
+    work = load_fluxdep_session(str(notebook_work))
+    scan = replace(next(iter(work.spectrums.values())), points=None, region_mask=None)
+    path = tmp_path / "fit-without-points.h5"
+    save_fluxdep_session(
+        str(path),
+        FluxdepSession(
+            spectrums={"saved": scan}, fit=FluxdepFit(params=(5.0, 1.0, 0.5))
+        ),
+    )
+    frame = FluxFrame(0.0, {"coil": DevicePeriod(2.0)})
+    with _window(qapp, target=target, work_path=path, export_frame=frame) as driver:
+        assert "0 pts" in driver.observe(object_name=_SPECTRUM).text
+        driver.select_tab("Fit")
+        driver.screenshot(images / "01-fit-stages.png")
+        assert driver.observe(object_name="fluxdep.fit.stage.search").enabled
+        driver.click(object_name="fluxdep.fit.stage.search")
+        driver.screenshot(images / "02-export-ready.png")
+        assert not driver.observe(object_name="fluxdep.fit.search").enabled
+        assert not driver.observe(object_name="fluxdep.fit.search_db").enabled
+        driver.click(object_name="fluxdep.fit.export_params")
+        assert "Predictor written" in driver.observe(object_name=_RESUME_STATUS).text
+        assert list(fluxonium_entry.predictors_path.glob("*.json"))
+        driver.screenshot(images / "03-exported.png")
 
 
 def test_open_without_a_usable_grid_still_shows_and_saves_native_points(

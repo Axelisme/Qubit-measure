@@ -119,6 +119,7 @@ def test_spectrum_and_filter_publications_need_save(
 def test_open_fit_draws_current_points_and_resave_keeps_historical_search_summary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Show has no model injection port; the curve is not the behavior under test.
     monkeypatch.setattr(
         "zcu_tools.gui.app.fluxdep.services.viz.fit_model_energies",
         lambda _params, fluxs, _transitions: np.tile(np.arange(4.0), (fluxs.size, 1)),

@@ -35,7 +35,7 @@ GUI 還要處理路徑、選單和預設值。它先以 [`AnalysisEntry`](#analy
 
 [`NativeSpectrumSelection`](#nativespectrumselection) 明示 native 變數與儀器軸。[`NativeSpectrumDialog`](#nativespectrumdialog) 預覽兩種格式，不讀 component 或 predictor。Caller 用 [`DeviceChoices`](#devicechoices) 提供可打字的 **Device** 下拉框初值和選項。Fluxdep [用已載入的譜](../fluxdep/README.md#領域邊界不碰-experimentv2) 提供建議名稱，另加 Type、**Alignment source:** 和對齊參考線。Dispersive [只接受 predictor 的儀器名](../dispersive/README.md#以-predictor-投影-one-tone)。
 
-Fluxdep 與 dispersive 使用共用的 `gui.app.analysis_project.spectrum_display_name(name)`。來源身分是絕對路徑時，只顯示「上層目錄/檔名」。已還原譜的 group 名不含斜線，直接顯示原名。此函式不讀檔，也不改變呼叫者保存的身分。
+Fluxdep 與 dispersive 使用共用的 `gui.app.analysis_project.spectrum_display_name(name)`。POSIX 或 Windows 來源路徑只顯示「上層目錄/檔名」。Fluxdep v3 從檔案還原來源身分；沒有路徑分隔符的名稱直接顯示。此函式不讀檔，也不改變呼叫者保存的身分。
 
 ### 中性模組的依賴
 

@@ -2,5 +2,5 @@
 
 
 def spectrum_display_name(name: str) -> str:
-    """Shorten a source path to parent/file; return a checkpoint group unchanged."""
-    return "/".join(name.split("/")[-2:])
+    """Shorten a source path to parent/file without changing a bare source name."""
+    return "/".join(name.replace("\\", "/").split("/")[-2:])

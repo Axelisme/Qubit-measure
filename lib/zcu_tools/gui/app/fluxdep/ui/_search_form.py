@@ -132,6 +132,15 @@ class SearchSettingsForm(QGroupBox):
         for field in (self._r_f, self._sample_f):
             field.on_change(self._scope.callback(self._on_transition_edit))
 
+        self._input_items = form.count()
+
+    def set_inputs_enabled(self, *, enabled: bool) -> None:
+        """Enable or disable form inputs without disabling appended actions."""
+        for index in range(self._input_items):
+            item = self._form.itemAt(index)
+            if item is not None and (widget := item.widget()) is not None:
+                widget.setEnabled(enabled)
+
     def add_control(self, widget: QWidget) -> None:
         """Append an action or indicator in a full-width row."""
         self._form.addRow(widget)

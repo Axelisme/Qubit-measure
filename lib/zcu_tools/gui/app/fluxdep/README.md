@@ -116,7 +116,7 @@ Open 還原 EJ／EC／EL 和品質摘要，不還原過期標籤或逐點診斷�
 
 ### Entry and export
 
-匯出以[明確選定的分析目標](../analysis_project/README.md#fluxonium-元件與分析目標)為準，不呼叫 Database Save。GUI 的 [`FitService.export_params_receipt`](#fitserviceexport_params_receipt) 把 state 轉成 [`export_fluxdep_fit`](#export_fluxdep_fit) 共用的輸入。腳本已有 `ResultEntry`、元件名稱和對齊譜時，不必建 `AnalysisTarget` 或 GUI 的 `AlignmentPublication`。
+匯出以[明確選定的分析目標](../analysis_project/README.md#fluxonium-元件與分析目標)為準，不呼叫 Database Save。已有 fit 時可進入 Search 頁匯出；沒有點仍可匯出，但不能啟動新搜尋。GUI 的 [`FitService.export_params_receipt`](#fitserviceexport_params_receipt) 把 state 轉成 [`export_fluxdep_fit`](#export_fluxdep_fit) 共用的輸入。腳本已有 `ResultEntry`、元件名稱和對齊譜時，不必建 `AnalysisTarget` 或 GUI 的 `AlignmentPublication`。
 
 本 app 分開寫 component 的校準及這批資料的 predictor。資料可能有 flux jump，這批資料的對齊不等於目前的 component offset。Standalone app 的 P1 只處理選定儀器的 period。量測 fluxdep writeback 才另提預設勾選的 offset，並扣除其他儀器在 Run snapshot 的貢獻，見 [ADR-0082](../../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。GUI 狀態以 [`FitExportReceipt`](#fitexportreceipt) 的 `flux_writeback` 呈現 P1，另一欄 `predictor_writeback` 只描述 predictor。
 
@@ -178,7 +178,7 @@ Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點�
 | --- | --- |
 | `savepath` | 寫入的 predictor 路徑字串；略過時為 `None`。 |
 | `params` | `(EJ, EC, EL)`，單位 GHz。 |
-| `alignment_from` | 對齊來源譜的身分，即來源 realpath 或還原的 group 名。 |
+| `alignment_from` | 對齊來源譜的身分：載入時使用來源 realpath，Open 時保留 v3 的 `source`。 |
 | `component` | global 元件名稱。 |
 | `analysis_id` | 新增的 ledger entry ID。 |
 | `flux_writeback`、`predictor_writeback` | 兩份各自為 `FluxWritebackReceipt` 的結果，前者為 component 校準，後者為資料集 predictor。 |

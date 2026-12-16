@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Generator, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from threading import Event
 
@@ -18,15 +18,15 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
     CrossSelectionState,
 )
 from zcu_tools.analysis.fluxdep.models import TransitionDict
-from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
+from zcu_tools.analysis.fluxdep.search import ParamBounds, SearchCancelled
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.search import FluxDepSearchRuntime
-from zcu_tools.gui.app.fluxdep.services.fit import FitService, PbarFactory, SearchInput
 from zcu_tools.gui.app.fluxdep.ui.interactive import selector
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
 from zcu_tools.gui.session.adapters.qt_progress_transport import QtProgressTransport
+from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.session.services.progress import ProgressService
 
 from tests.gui._qt_waits import qt_until
@@ -277,26 +277,38 @@ def test_close_cancels_search_and_force_discards_its_late_success(
     qapp: QApplication,
     cross_controller: Controller,
     search_database_hdf5: str,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     started, release, cancellation_observed = Event(), Event(), Event()
 
-    def gated_search(
-        _service: FitService,
-        inputs: SearchInput,
-        *,
-        pbar_factory: PbarFactory | None = None,
-        cancel_requested: Callable[[], bool] | None = None,
-    ) -> DatabaseSearchResult:
-        started.set()
-        release.wait()
-        if cancel_requested is not None and cancel_requested():
-            cancellation_observed.set()
-        return perfect_fit_result(inputs.fluxs, inputs.freqs, inputs.bounds)
+    class LateSuccessRunner(BackgroundRunner):
+        def submit(
+            self,
+            work: Callable[[], object],
+            *,
+            on_done: Callable[[object], None],
+            on_error: Callable[[BackgroundError], None],
+            run_in_pool: bool = True,
+            enter: AbstractContextManager[object] | None = None,
+        ) -> None:
+            def late_delivery() -> object:
+                started.set()
+                release.wait()
+                try:
+                    return work()
+                except SearchCancelled:
+                    cancellation_observed.set()
+                    # Simulate a completion that raced with cancellation at delivery.
+                    return completed_result
 
-    # Replace the numeric kernel: deliberately deliver a success after cancellation.
-    monkeypatch.setattr(FitService, "compute_search", gated_search)
-    search_runner = BackgroundRunner()
+            super().submit(
+                late_delivery,
+                on_done=on_done,
+                on_error=on_error,
+                run_in_pool=run_in_pool,
+                enter=enter,
+            )
+
+    search_runner = LateSuccessRunner()
     ctrl = Controller(
         cross_controller.state,
         interactive_owner=QtOwnerScheduler(),
@@ -312,6 +324,8 @@ def test_close_cancels_search_and_force_discards_its_late_success(
         None,
         None,
     )
+    inputs = ctrl.capture_search()
+    completed_result = perfect_fit_result(inputs.fluxs, inputs.freqs, inputs.bounds)
     with _shown_window(qapp, ctrl, 0, search_runner=search_runner) as (window, _):
         driver = ComponentDriver(window)
         try:

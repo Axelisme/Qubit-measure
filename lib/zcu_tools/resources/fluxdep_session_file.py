@@ -37,6 +37,7 @@ class FluxdepAlignment:
     """Published half and integer lines in native units and signed span per Φ0.
 
     The lines must be finite and distinct and period must be finite and nonzero.
+    Booleans are not numeric alignment values.
     source is the full identity of the independent aligned scan followed by this
     scan, or None for independent alignment.
     """
@@ -60,15 +61,16 @@ class FluxdepSpectrum:
     onetone or twotone optionally captures the corresponding published picker
     settings. region_mask is the independent Filter mask in the raw signal
     shape, where True retains a cell; None means Filter has not published it.
-    Arrays are not copied at construction.
+    Axes accept integer or floating dtypes, and signals accept complex dtypes.
+    Arrays are not copied at construction; session I/O preserves these dtypes.
     """
 
     spec_type: Literal["OneTone", "TwoTone"]
     device: str
     unit: str
-    dev_values: NDArray[np.float64]
-    freqs_ghz: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    dev_values: NDArray[np.integer | np.floating]
+    freqs_ghz: NDArray[np.integer | np.floating]
+    signals: NDArray[np.complexfloating]
     alignment: FluxdepAlignment | None = None
     points: NativePoints | None = None
     flux_jump: bool = False
@@ -97,21 +99,43 @@ class FluxdepSession:
     fit: FluxdepFit | None = None
 
 
+def _alignment_values(
+    half: object, integer: object, period: object, location: str
+) -> tuple[float, float, float]:
+    half_value = hdf.number(half, f"{location}/half")
+    integer_value = hdf.number(integer, f"{location}/integer")
+    period_value = hdf.number(period, f"{location}/period")
+    require_distinct_lines(half_value, integer_value)
+    if period_value == 0:
+        raise ValueError(f"{location}/period must not be zero")
+    return half_value, integer_value, period_value
+
+
 def _write_alignment(group: h5py.Group, alignment: FluxdepAlignment, unit: str) -> None:
+    # Validate the decoded values, but preserve the caller's numeric attr dtypes.
+    _alignment_values(
+        alignment.half, alignment.integer, alignment.period, f"{group.name}"
+    )
     group.attrs["unit"] = unit
     group.attrs["half"] = alignment.half
     group.attrs["integer"] = alignment.integer
     group.attrs["period"] = alignment.period
     if alignment.source is not None:
-        group.attrs["source"] = alignment.source
+        group.attrs["source"] = hdf.text(alignment.source, f"{group.name}/source")
 
 
 def _read_alignment(group: h5py.Group, unit: str) -> FluxdepAlignment:
     hdf.require_unit(group, unit)
+    half, integer, period = _alignment_values(
+        group.attrs["half"],
+        group.attrs["integer"],
+        group.attrs["period"],
+        f"{group.name}",
+    )
     return FluxdepAlignment(
-        half=hdf.number(group.attrs["half"], f"{group.name}/half"),
-        integer=hdf.number(group.attrs["integer"], f"{group.name}/integer"),
-        period=hdf.number(group.attrs["period"], f"{group.name}/period"),
+        half=half,
+        integer=integer,
+        period=period,
         source=hdf.text(group.attrs["source"], f"{group.name}/source")
         if "source" in group.attrs
         else None,
@@ -145,12 +169,6 @@ def _read_snapshot(group: h5py.Group) -> dict[str, DeviceSnapshotValue]:
 
 
 def _validate_publications(scan: FluxdepSpectrum) -> None:
-    if (alignment := scan.alignment) is not None:
-        require_distinct_lines(alignment.half, alignment.integer)
-        if hdf.number(alignment.period, "alignment/period") == 0:
-            raise ValueError("alignment/period must not be zero")
-        if alignment.source is not None:
-            hdf.text(alignment.source, "alignment/source")
     if scan.points is not None:
         dev_values = hdf.require_finite_vector(
             scan.points["dev_values"], "points/dev_values"

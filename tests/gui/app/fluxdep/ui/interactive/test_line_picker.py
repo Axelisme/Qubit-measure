@@ -196,6 +196,14 @@ def test_teardown_detaches_view_without_closing_owner_session(widget, context):
     assert context.session.snapshot().flux_half == 1.0
 
 
+@pytest.mark.parametrize("action", ["swap", "undo", "auto_align"])
+def test_teardown_releases_button_connections(widget, action):
+    button = picker_button(widget, action)
+    assert button.receivers(button.clicked) > 0
+    widget.teardown()
+    assert button.receivers(button.clicked) == 0
+
+
 def test_alignment_values_use_fixed_decimals(widget, context):
     context.plugin.actions.set_lines.execute(context.session, (0.5, 2.0))
     lines = picker_control(widget, "status", QLabel).text().splitlines()

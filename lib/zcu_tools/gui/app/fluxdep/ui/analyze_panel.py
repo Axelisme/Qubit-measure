@@ -213,6 +213,7 @@ class AnalyzePanelWidget(QWidget):
         self._form_scope = LifetimeScope(self)
         self._shown_token: int | None = None
         self._tab: AnalyzeTab = "filter"
+        self._search_locked = True
         self._shown_fit: _ShowKey | None = None
         # Display choices taken by Apply; the controls may hold pending edits.
         self._applied_display = FitDisplay()
@@ -287,10 +288,10 @@ class AnalyzePanelWidget(QWidget):
         root.addWidget(self._pages, stretch=1)
 
     def _refresh_stages(self) -> None:
-        """Gate Search on complete Filter masks and Show on a Search result.
+        """Gate search inputs on complete Filter masks and Show on a fit.
 
-        A locked stage stays visible if already current. Its inputs stay disabled
-        until it unlocks. Search Cancel and Show navigation stay usable.
+        An aligned spectrum and an existing fit allow visiting Search to export
+        without points. Search Cancel and Show navigation remain independent.
         """
         state = self._ctrl.state
         sampled = [e for e in state.spectrums.values() if e.point_count > 0]
@@ -298,7 +299,7 @@ class AnalyzePanelWidget(QWidget):
         has_result = state.fit.has_result
         grid_issue = state.filter_grid_issue
         filter_locked = state.has_unaligned_points or grid_issue is not None
-        search_locked = filter_locked or not filtered
+        self._search_locked = filter_locked or not filtered
         filter_reason = self._ctrl.interactive.page_status(
             None, page="filter"
         ).unpublished_reason
@@ -308,10 +309,18 @@ class AnalyzePanelWidget(QWidget):
             computing=False,
             unpublished=filter_reason is not None,
         )
-        search_status = stage_status(
-            done=has_result, locked=search_locked, computing=False, unpublished=False
+        export_without_points = (
+            has_result
+            and not sampled
+            and any(e.aligned for e in state.spectrums.values())
         )
-        show_locked = not has_result or (search_locked and not state.fit.restored)
+        search_status = stage_status(
+            done=has_result,
+            locked=self._search_locked and not export_without_points,
+            computing=False,
+            unpublished=False,
+        )
+        show_locked = not has_result or (self._search_locked and not state.fit.restored)
         show_status = "locked" if show_locked else "open"
         self._stages.setEnabled(not self._ctrl.interactive.computing())
         self._stages.set_status(
@@ -320,7 +329,8 @@ class AnalyzePanelWidget(QWidget):
         self._stages.set_status("search", search_status)
         self._stages.set_status("show", show_status)
         self._stages.set_current(self._tab)
-        self._search_form.setEnabled(search_status != "locked")
+        self._search_form.set_inputs_enabled(enabled=not self._search_locked)
+        self._refresh_search_button()
         self._display_box.setEnabled(show_status != "locked")
 
     # --- Search tab ------------------------------------------------------
@@ -556,7 +566,8 @@ class AnalyzePanelWidget(QWidget):
         """Allow starting a search once points and required frequencies are ready."""
         pending = self._ctrl.search.active_token is not None
         self._search_btn.setEnabled(
-            not pending
+            not self._search_locked
+            and not pending
             and self._search_form.frequencies_ready
             and not self._ctrl.interactive.computing()
         )

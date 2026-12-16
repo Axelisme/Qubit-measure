@@ -10,6 +10,7 @@ from qtpy.QtWidgets import (
 )
 
 from zcu_tools.analysis.fluxdep.models import TransitionDict
+from zcu_tools.gui.lifetime import LifetimeScope
 
 # The editable categories as TransitionDict wire keys. r_f/sample_f are scalars
 # handled elsewhere, so they are not in this list.
@@ -76,33 +77,36 @@ class TransitionsForm(QWidget):
         super().__init__(parent)
         self._layout = QFormLayout(self)
         self._name_prefix = name_prefix
-        self._fields: dict[str, QLineEdit] = {}
+        self._rows: dict[str, tuple[QLineEdit, LifetimeScope]] = {}
         for category in CATEGORIES:
             self._add_field(category)
 
     def _add_field(self, category: str) -> None:
         edit = QLineEdit()
         edit.setObjectName(f"{self._name_prefix}.{category}")
-        edit.textChanged.connect(lambda _text: self.changed.emit())
-        self._fields[category] = edit
+        scope = LifetimeScope(edit)
+        scope.connect(edit.textChanged, lambda: self.changed.emit())
+        self._rows[category] = edit, scope
         self._layout.addRow(_CATEGORY_LABELS.get(category, category), edit)
 
     def set_transitions(self, transitions: TransitionDict) -> None:
         """Fill the fields, adding rows for extra categories such as transitions2."""
-        for category in tuple(self._fields):
+        for category, (edit, scope) in tuple(self._rows.items()):
             if category not in CATEGORIES and category not in transitions:
-                self._layout.removeRow(self._fields.pop(category))
+                scope.close()
+                self._layout.removeRow(edit)
+                del self._rows[category]
         for category, pairs in transitions.items():
-            if isinstance(pairs, list) and category not in self._fields:
+            if isinstance(pairs, list) and category not in self._rows:
                 self._add_field(category)
-        for cat, edit in self._fields.items():
+        for cat, (edit, _) in self._rows.items():
             pairs = transitions.get(cat, [])
             edit.setText(format_pairs(list(pairs)))
 
     def get_transitions(self) -> TransitionDict:
         """Parse nonempty categories; malformed pairs raise ``ValueError``."""
         result: TransitionDict = {}
-        for cat, edit in self._fields.items():
+        for cat, (edit, _) in self._rows.items():
             pairs = parse_pairs(edit.text())
             if pairs:
                 result[cat] = pairs

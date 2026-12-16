@@ -39,12 +39,13 @@ class FluxdepSearchSettings:
         """Raise ValueError for invalid v3 settings, without accessing the database.
 
         Require a nonempty path, finite ordered bounds, known transition groups
-        and nonnegative integer levels. Used frequencies must be supplied and
+        and nonnegative int64 levels. Used frequencies must be supplied and
         any supplied frequencies must be finite. Does not check DB-level limits.
         """
         hdf.text(self.database, "database")
         _check_bounds(self.bounds)
-        _check_transitions(self.transitions)
+        transition_requires_levels(self.transitions)
+        validate_transition_frequencies(self.transitions)
         for name, value in self.transitions.items():
             if name in ("r_f", "sample_f"):
                 hdf.number(value, name)
@@ -52,8 +53,8 @@ class FluxdepSearchSettings:
                 if not isinstance(value, list):
                     raise ValueError(f"{name}: expected a list of level pairs")
                 for i, j in value:
-                    if max(_level(i, name), _level(j, name)) > np.iinfo(np.int64).max:
-                        raise ValueError(f"{name}: level index exceeds int64")
+                    _level(i, name)
+                    _level(j, name)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -128,24 +129,19 @@ def _write_bounds(group: h5py.Group, bounds: ParamBounds) -> None:
 
 def _read_bounds(group: h5py.Group) -> ParamBounds:
     hdf.require_unit(group, "GHz")
-    bounds = ParamBounds(
+    return ParamBounds(
         EJ=(hdf.read_number(group, "EJ_min"), hdf.read_number(group, "EJ_max")),
         EC=(hdf.read_number(group, "EC_min"), hdf.read_number(group, "EC_max")),
         EL=(hdf.read_number(group, "EL_min"), hdf.read_number(group, "EL_max")),
     )
-    _check_bounds(bounds)
-    return bounds
-
-
-def _check_transitions(transitions: TransitionDict) -> None:
-    transition_requires_levels(transitions)
-    validate_transition_frequencies(transitions)
 
 
 def _level(value: object, field: str) -> int:
     index = hdf.integer(value, field)
     if index < 0:
         raise ValueError(f"{field}: negative index or count")
+    if index > np.iinfo(np.int64).max:
+        raise ValueError(f"{field}: level index exceeds int64")
     return index
 
 
@@ -180,15 +176,14 @@ def read_settings(group: h5py.Group) -> FluxdepSearchSettings:
             raise ValueError(
                 f"{stored.name}/{category}: expected a transition category with two columns"
             )
-        transitions[category] = [
-            (_level(i, category), _level(j, category)) for i, j in pairs
-        ]
-    _check_transitions(transitions)
-    return FluxdepSearchSettings(
+        transitions[category] = [(int(i), int(j)) for i, j in pairs]
+    settings = FluxdepSearchSettings(
         database=hdf.text(group.attrs["database"], f"{group.name}/database"),
         bounds=_read_bounds(hdf.group(group, "bounds")),
         transitions=transitions,
     )
+    settings.validate()
+    return settings
 
 
 def _write_quality(group: h5py.Group, quality: SearchQuality) -> None:

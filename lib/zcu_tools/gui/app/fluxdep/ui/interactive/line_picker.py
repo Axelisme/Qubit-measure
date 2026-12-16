@@ -175,7 +175,7 @@ class LinePickerWidget(InteractiveMplWidget):
     ) -> QtWidgets.QPushButton:
         button = QtWidgets.QPushButton(label)
         button.setObjectName(picker_object_name(action))
-        button.clicked.connect(lambda: self._execute(operation))
+        self._scope.connect(button.clicked, lambda: self._execute(operation))
         self.controls_layout.addWidget(button)
         return button
 

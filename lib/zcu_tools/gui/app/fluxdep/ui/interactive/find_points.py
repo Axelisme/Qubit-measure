@@ -103,23 +103,27 @@ class FindPointsWidget(QtWidgets.QWidget):
         context: TwoTonePickContext,
         *,
         submit_preview: TwoTonePreviewSubmitter | None = None,
-        saved_points: NativePoints | None = None,
+        read_saved_points: Callable[[], NativePoints | None] | None = None,
     ) -> None:
         """Attach open context and start an 80ms-debounced derived preview.
 
         None borrows the context plugin's app executor; submit_preview can
         override it with a callable that delivers on the owner loop. The view
         never drains an executor. Controls use shared Actions and Undo; rejected
-        detector edits do not change Undo. saved_points projects published
-        device/GHz points without running merged detection until the user
-        commits a parameter or mask edit. Closed input raises FailedPreconditionError.
+        detector edits do not change Undo. read_saved_points may supply the
+        published device/GHz points applicable to the current Session inputs;
+        a missing query or a None result leaves Display to merged detection.
+        Closed input raises FailedPreconditionError.
         """
         context.session.ensure_input_open()
         super().__init__()
         self._scope = LifetimeScope(self)
         self._input_stopped = False
         self._context = context
-        self._saved_points = saved_points
+        self._read_saved_points = read_saved_points
+        self._saved_points = (
+            read_saved_points() if read_saved_points is not None else None
+        )
         self._generation = 0
         self._preview = TwoTonePreviewCache()
         self._pending: TwoTonePreviewRequest | None = None
@@ -683,13 +687,14 @@ class FindPointsWidget(QtWidgets.QWidget):
         point_inputs_changed = params_changed or not np.array_equal(
             state.mask, self._observed.mask
         )
-        replacing_saved = point_inputs_changed and self._saved_points is not None
+        previous_saved = self._saved_points
+        if self._read_saved_points is not None:
+            self._saved_points = self._read_saved_points()
         if point_inputs_changed:
-            self._saved_points = None
             self._discard_stroke()
         self._observed = state
         self._reproject_toolbar()
-        if params_changed or replacing_saved:
+        if params_changed or previous_saved is not self._saved_points:
             self.update_points()
         else:
             self._render()

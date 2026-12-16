@@ -567,12 +567,15 @@ class MainWindow(QMainWindow):
                 lambda checked: self._ctrl.set_flux_jump(name, flux_jump=checked)
             )
             self._show_flux_jump(widget, name)
-        else:
+        elif isinstance(context, OneTonePickContext):
             entry = self._ctrl.state.get_spectrum(context.spectrum_name)
-            widget = (
-                OneToneWidget(context, saved_points=entry.restored_points)
-                if isinstance(context, OneTonePickContext)
-                else FindPointsWidget(context, saved_points=entry.restored_points)
+            widget = OneToneWidget(context, saved_points=entry.restored_points)
+        else:
+            widget = FindPointsWidget(
+                context,
+                read_saved_points=lambda: (
+                    self._ctrl.interactive.restored_twotone_points(context)
+                ),
             )
         self._mount(widget)
         active = self._ctrl.interactive.inspect(context.spectrum_name)

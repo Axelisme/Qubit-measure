@@ -205,6 +205,32 @@ def test_no_snapshot_requires_single_predictor_device(
         qapp.processEvents()
 
 
+def test_labber_preview_reports_the_projection_error(qapp, tmp_path):
+    path = tmp_path / "three-axes.hdf5"
+    axes = [
+        ("Device", "mA", np.array([0.0, 1.0])),
+        ("Frequency", "Hz", np.array([4e9, 5e9, 6e9])),
+        ("Power", "dBm", np.array([-10.0, 0.0])),
+    ]
+    LabberData(("Signal", "a.u.", np.ones((2, 3, 2))), axes).save(str(path))
+    dialog = LoadOnetoneDialog(_DEVICES, experiments=_EXPERIMENTS)
+    dialog.show()
+    driver = ComponentDriver(dialog)
+    try:
+        driver.screenshot(tmp_path / "before-projection.png")
+        driver.enter_text(object_name="load.file", value=str(path))
+        driver.screenshot(tmp_path / "rejected-projection.png")
+        assert not driver.observe("OK").enabled
+        error = driver.observe(object_name="native_input_error")
+        assert error.visible
+        assert "Labber z shape (2, 3, 2)" in error.text
+        assert "expected shape (3, 2)" in error.text
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+        qapp.processEvents()
+
+
 def test_one_dimensional_labber_preview_cannot_be_submitted(qapp, tmp_path):
     path = tmp_path / "one-axis.hdf5"
     frequency = np.array([5e9, 6e9])
@@ -220,7 +246,9 @@ def test_one_dimensional_labber_preview_cannot_be_submitted(qapp, tmp_path):
         driver.enter_text(object_name="load.file", value=str(path), commit=False)
         driver.press_key(Qt.Key.Key_Tab, object_name="load.file")
         driver.screenshot(evidence / "one-dimensional.png")
-        assert "Not a 2D spectrum" in driver.plots().axes[0].annotations
+        error = driver.observe(object_name="native_input_error")
+        assert error.visible
+        assert "Labber spectrum requires two axes" in error.text
         assert "Frequency (Hz)" in driver.observe(object_name="load.info").text
         assert not driver.observe("OK").enabled
         assert dialog.result_request() is None

@@ -188,6 +188,30 @@ def test_click_follow_and_click_place_use_latest_committed_state(qapp):
     widget.deleteLater()
 
 
+def test_placement_does_not_repaint_after_a_commit_subscriber_retires_view(qapp):
+    widget, _plugin, session, _env, _done, _cancel, canvas = _frontend(qapp)
+    x = session.snapshot().flux_half
+    loss_axes = widget.figure.axes[1]
+    retired_limits: list[tuple[float, float]] = []
+
+    def retire_view() -> None:
+        widget.teardown()
+        retired_limits.append(loss_axes.get_ylim())
+
+    unsubscribe = session.subscribe(retire_view)
+    try:
+        _pointer(canvas, "button_press_event", x)
+        _pointer(canvas, "button_press_event", x + 0.7, y=4.2)
+        assert session.snapshot().flux_half == pytest.approx(x + 0.7, abs=0.03)
+        assert [loss_axes.get_ylim()] == retired_limits
+    finally:
+        unsubscribe()
+        session.dispose()
+        widget.teardown()
+        widget.close()
+        widget.deleteLater()
+
+
 def test_measure_preview_coalesces_loss_and_second_click_uses_final_coordinate(
     qapp, monkeypatch: pytest.MonkeyPatch
 ):

@@ -190,7 +190,7 @@ Record 到這些型別的轉換由 resources 負責，Notebook 副軸使用同�
 缺單位以 None 表示，視為 native；native 只等於 native，mA 與 A 不換算。
 不符時 ValueError 指名儀器與兩個單位。Caller 先選出真正用於換算的值，
 再傳入單位字串；本函式不讀 snapshot 或依賴 device。
-Fluxdep native 載入與 dispersive 投影共用此規則。
+Dispersive 投影比對參與換算的儀器單位。Fluxdep 載入不比對 component 的儀器單位；寫入 component 時才檢查。
 
 ## 子模組
 

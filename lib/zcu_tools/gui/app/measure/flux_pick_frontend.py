@@ -244,8 +244,11 @@ class FluxPickFrontend[R: FluxPickResult](InteractiveFrontend):
                 self._session, (candidate.flux_half, candidate.flux_int)
             )
         except (InvalidInputError, ValueError) as exc:
-            self.cancel_preview()
-            self._info.setText(str(exc))
+            if not self._scope.closed:
+                self.cancel_preview()
+                self._info.setText(str(exc))
+            return
+        if self._scope.closed:
             return
         position = committed.flux_half if role == "half" else committed.flux_int
         self._picker.show_loss(role, position, event.ydata)

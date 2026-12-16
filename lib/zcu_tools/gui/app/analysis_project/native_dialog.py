@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -31,12 +32,17 @@ class DeviceChoices:
     closed: bool
 
 
-@dataclass(frozen=True)
-class _SourceOptions:
+class LoadOnetoneRequest(NamedTuple):
+    """Exact source path and device, with format-specific options.
+
+    device is the trimmed instrument name. transpose_axes applies only to
+    Labber. selection names the native variable and axis, or is None for Labber.
+    """
+
     filepath: str
     device: str
     transpose_axes: bool
-    selection: NativeSpectrumSelection | None
+    selection: NativeSpectrumSelection | None = None
 
 
 class NativeSpectrumDialog(LoadDataDialog):
@@ -136,8 +142,10 @@ class NativeSpectrumDialog(LoadDataDialog):
         )
         try:
             projected = project_labber_spectrum(source, transpose=transpose)
-        except ValueError:
-            self._preview_notice = "Not a 2D spectrum"
+        except ValueError as error:
+            self._raw = None
+            self._source_error = str(error)
+            self._preview_notice = "No preview"
             return
         self._set_preview(
             source,
@@ -297,7 +305,7 @@ class NativeSpectrumDialog(LoadDataDialog):
             return None
         return NativeSpectrumSelection(variable, axis)
 
-    def _source_options(self) -> _SourceOptions | None:
+    def _source_options(self) -> LoadOnetoneRequest | None:
         """Return the submit-ready path and format options, or None if not ready."""
         device = self.device_name()
         if device is None or not self._ok_button.isEnabled():
@@ -305,7 +313,7 @@ class NativeSpectrumDialog(LoadDataDialog):
         selection = self.native_selection()
         if self.is_native_source and selection is None:
             return None
-        return _SourceOptions(
+        return LoadOnetoneRequest(
             self._filepath,
             device,
             not self.is_native_source and self._transpose,

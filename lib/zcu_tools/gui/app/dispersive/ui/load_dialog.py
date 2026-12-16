@@ -2,31 +2,18 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
-
 from qtpy.QtWidgets import QWidget
 
 from zcu_tools.datafile import Container, LabberData
-from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.analysis_project.native_dialog import (
     DeviceChoices,
     NativeSpectrumDialog,
 )
+from zcu_tools.gui.app.analysis_project.native_dialog import (
+    LoadOnetoneRequest as LoadOnetoneRequest,
+)
 from zcu_tools.gui.app.dispersive.services.load import onetone_source_snapshot
 from zcu_tools.gui.widgets.load_dialog import LoadLocation
-
-
-class LoadOnetoneRequest(NamedTuple):
-    """Exact source path and predictor device, with format-specific options.
-
-    device is the trimmed instrument name. transpose_axes applies only to
-    Labber. selection names the native variable and axis, or is None for Labber.
-    """
-
-    filepath: str
-    device: str
-    transpose_axes: bool
-    selection: NativeSpectrumSelection | None = None
 
 
 class LoadOnetoneDialog(NativeSpectrumDialog):
@@ -59,9 +46,4 @@ class LoadOnetoneDialog(NativeSpectrumDialog):
 
     def result_request(self) -> LoadOnetoneRequest | None:
         """Return explicit source choices, or None without path/required fields."""
-        source = self._source_options()
-        if source is None:
-            return None
-        return LoadOnetoneRequest(
-            source.filepath, source.device, source.transpose_axes, source.selection
-        )
+        return self._source_options()
