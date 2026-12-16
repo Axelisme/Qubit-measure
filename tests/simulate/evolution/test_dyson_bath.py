@@ -83,3 +83,32 @@ def test_dyson_hard_weak_drive_limit_keeps_grouped_narrowing() -> None:
             result = routing.evolve(engine, source, (timeline,), routes=routes)
     assert result.paths.segments_by_kernel == {"dyson": 1}
     assert result.paths.guard_unchecked_by_family == {"dyson": 1}
+
+
+def test_dyson_reports_a_defective_grouped_coherence_block() -> None:
+    # A one-way jump sends rho[0,2] to rho[1,3]. Equal Bohr frequencies and
+    # equal losses put that block at a Jordan root, not two independent modes.
+    rate = 1 / 64
+    model = _spectator_model(grouped=False, detuning=0.0)
+    rates = np.zeros((4, 4))
+    rates[1, 0] = rates[3, 2] = rate
+    labels = np.array([0.0, 0.0, 0.0, 1.0])
+    model = replace(
+        model,
+        energies_ghz=np.array([0.0, 1 / 32, 1 / 8, 5 / 32]),
+        rates_per_ns=rates,
+        dephasing_per_ns=rate * (labels[:, None] - labels[None, :]) ** 2,
+        coherence_groups=(((1, 0, 0.125 + 0j), (3, 2, 0.125 + 0j)),),
+    )
+    initial = np.asarray(np.kron(np.full((2, 2), 0.5), np.diag([1, 0])), dtype=complex)
+    with (
+        closing(evolution.ModelSource(initial, lambda _: model)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+        pytest.raises(RuntimeError, match="Dyson coherence modes"),
+    ):
+        routing.evolve(
+            engine,
+            source,
+            (_weak_pulse(6.0, 0.1),),
+            routes={routing.RowKey(0, 0, 0): routing.Use("dyson", check_guard=False)},
+        )
