@@ -8,10 +8,10 @@ from threading import Lock
 from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
-from numba import njit
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
+from zcu_tools.simulate.compilation import warmup_njit
 
 from ._integrated_paths import (
     DrivenCoupling,
@@ -398,7 +398,11 @@ def _resolve_flat_rounding(
         shots[point, rep, columns] = original[group.jumped]
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(float64[:, :, ::1], float64[:, ::1], none)",
+    "(float64[:, :, ::1], float64[:, ::1], int64[:, ::1])",
+    nogil=True,
+)
 def _classify_chain_states(cdf, uniforms, previous):
     """Gather the CDF row inside the shot loop; ignore the final boundary."""
     states = np.empty(uniforms.shape, np.int64)

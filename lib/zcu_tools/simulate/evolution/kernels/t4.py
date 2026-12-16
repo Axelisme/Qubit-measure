@@ -3,10 +3,10 @@
 from dataclasses import dataclass
 
 import numpy as np
-from numba import njit
 from numpy.typing import NDArray
 from scipy.linalg import expm
 
+from ...compilation import warmup_njit
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import FluxLevel
 from ._secular import (
@@ -32,7 +32,11 @@ class _Static:
         )
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(Array(float64, 3, 'C', readonly=True), Array(complex128, 3, 'C', readonly=True), "
+    "int64[::1], complex128[:, :, ::1])",
+    nogil=True,
+)
 def _apply(population, coherence, indices, states):
     for row in range(len(states)):
         key = indices[row]

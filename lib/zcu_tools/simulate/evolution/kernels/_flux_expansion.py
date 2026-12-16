@@ -3,8 +3,10 @@
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
+
+from ...compilation import warmup_njit
 
 TERM_KINDS = ("cos_2pi", "sin_2pi", "cos_pi", "sin_pi")
 
@@ -23,7 +25,34 @@ class PackedExpansion(NamedTuple):
     kinds: NDArray[np.int64]
 
 
-@njit(nogil=True, cache=True)
+_EXPANSION_STATIC = types.Array(types.complex128, 2, "C", readonly=True)
+_EXPANSION_INDEX = types.Array(types.int64, 1, "C", readonly=True)
+PACKED_EXPANSION_TYPE = types.NamedTuple(
+    (
+        _EXPANSION_STATIC,
+        types.Array(types.complex128, 3, "C", readonly=True),
+        _EXPANSION_INDEX,
+        _EXPANSION_INDEX,
+    ),
+    PackedExpansion,
+)
+_ADIABATIC_EXPANSION_TYPE = types.NamedTuple(
+    (
+        _EXPANSION_STATIC,
+        types.complex128[:, :, ::1],
+        types.int64[::1],
+        types.int64[::1],
+    ),
+    PackedExpansion,
+)
+FLUX_TIMES_TYPE = types.Array(types.float64, 1, "C", readonly=True)
+FLUX_VALUES_TYPE = types.Array(types.float64, 2, "C", readonly=True)
+
+
+@warmup_njit(
+    "(_ADIABATIC_EXPANSION_TYPE, FLUX_TIMES_TYPE, FLUX_VALUES_TYPE, float64)",
+    nogil=True,
+)
 def flux_hamiltonian(
     expansion: PackedExpansion,
     times: NDArray[np.float64],
@@ -43,7 +72,11 @@ def flux_hamiltonian(
     return h
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(PACKED_EXPANSION_TYPE, FLUX_TIMES_TYPE, FLUX_VALUES_TYPE, float64, complex128[:, ::1])",
+    "(_ADIABATIC_EXPANSION_TYPE, FLUX_TIMES_TYPE, FLUX_VALUES_TYPE, float64, complex128[:, ::1])",
+    nogil=True,
+)
 def fill_flux_hamiltonian(
     expansion: PackedExpansion,
     times: NDArray[np.float64],

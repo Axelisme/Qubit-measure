@@ -5,10 +5,11 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
 from scipy.linalg import expm
 
+from ...compilation import warmup_njit
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularModel
 from ..workplan import WorkPlan
@@ -250,7 +251,18 @@ class _Prepared:
         return sum(e.nbytes for e in self.entries)
 
 
-@njit(nogil=True, cache=True)
+_RO_FLOAT_MATRIX = types.Array(types.float64, 2, "C", readonly=True)
+_RO_INT_VECTOR = types.Array(types.int64, 1, "C", readonly=True)
+_OPERATORS = types.Tuple(
+    (types.Array(types.complex128, 2, "C", readonly=True), _RO_FLOAT_MATRIX)
+)
+
+
+@warmup_njit(
+    "(complex128[:, ::1], _RO_FLOAT_MATRIX, float64[:, ::1], "
+    "int64[::1], int64[::1], int64[::1])",
+    nogil=True,
+)
 def _generator(h, population, decay, a, b, kind):
     # Real matrix in a Hermitian basis, applied complex-linearly. This preserves
     # non-Hermitian residuals too; it is NOT a projection onto physical states.
@@ -327,7 +339,11 @@ def _build(
     return _Block(h, decay, generator, a, b, kind, components, labels, charges, kick)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_OPERATORS, UniTuple(_RO_INT_VECTOR, 3), UniTuple(_RO_INT_VECTOR, 2), "
+    "complex128[:, ::1], float64, float64)",
+    nogil=True,
+)
 def _initial_coordinates(operators, coordinates, topology, rho, theta, duration):
     h, decay = operators
     a, b, kind = coordinates
@@ -362,7 +378,11 @@ def _initial_coordinates(operators, coordinates, topology, rho, theta, duration)
     return rotated, result, state, active
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[:, ::1], complex128[::1], "
+    "_RO_INT_VECTOR, _RO_INT_VECTOR, _RO_INT_VECTOR)",
+    nogil=True,
+)
 def _finish_coordinates(result, out, a, b, kind):
     # Preparation emits each real/imaginary coordinate pair adjacently.
     # Both coordinates can be complex: this is not Hermitian projection.
@@ -375,7 +395,10 @@ def _finish_coordinates(result, out, a, b, kind):
             result[j, i] = out[k] - 1j * out[k + 1]
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[:, ::1], _RO_INT_VECTOR, float64, float64, float64)",
+    nogil=True,
+)
 def _finish_frame(result, charges, theta, frequency, duration):
     end = np.exp(1j * charges * (theta + 2 * np.pi * frequency * duration))
     for i in range(len(charges)):

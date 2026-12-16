@@ -26,13 +26,15 @@ including reps. After `acquire`, `get_raw()` returns the last completed software
 round in ADC declaration order. Each array contains unnormalized integer I/Q
 sums with the axes `(*loop_dims, reads, 2)`, including individual reps.
 
-`with binding.acquire() as sequence:` admits one call and yields its zero-based
-integer sequence. Reentry or concurrent entry raises before consuming a sequence.
+`with binding.acquire(cancel=cancel) as sequence:` admits one call and yields its
+zero-based integer sequence. Pass the current Stop query or omit it. Reentry or concurrent entry raises before consuming a sequence.
 `SimulationBinding` optionally accepts `SimulationCallbacks(wait_ready=callback)`.
-Admission calls readiness, then `on_begin`, before consuming the sequence or
-constructing a request. Either failure releases admission and propagates without
-calling `on_end`; the environment callback owns any optional startup-compilation fallback. External timers must wait at the environment's
-ready interface before starting if startup time should be excluded.
+Admission calls readiness with this acquire's optional Stop query, then calls
+`on_begin`, before consuming the sequence or constructing a request. Either
+failure releases admission and propagates without calling `on_end`. If the
+wait observes Stop, the framework acquire raises `StoppedPartialAcquireError`
+without consuming a sequence. The environment owns background compilation and
+its fallback. To exclude startup time, call `env.wait_warmup()` before timing.
 
 <a id="round-pacing"></a>
 

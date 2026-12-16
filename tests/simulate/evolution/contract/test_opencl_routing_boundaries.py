@@ -17,7 +17,10 @@ from zcu_tools.simulate.evolution import (
     EnvelopeSpec,
     TimelineBatch,
     merge_path_diagnostics,
+    warmup_opencl,
 )
+
+from tests.simulators import _warmup_opencl as driver
 
 from .accuracy_cases import (
     accuracy_case,
@@ -331,6 +334,46 @@ def _dense_batch(count: int) -> TimelineBatch:
             drive_track(dense, envelope, frequency=0.17, gain=-0.007),
         ),
     )
+
+
+def test_auto_retries_transient_warmup_build_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from zcu_tools.simulate.evolution.kernels import _dop853_opencl
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path))
+    monkeypatch.setitem(sys.modules, "pyopencl", driver)
+    # This driver double builds but does not execute kernels. Keep discovery,
+    # probe build, cache lookup and prepare intact; replace only the numerics.
+    monkeypatch.setattr(_dop853_opencl, "endpoint_error", lambda *a, **kw: 0.0)
+    monkeypatch.setattr(
+        _dop853_opencl.OpenCLDOP853,
+        "advance",
+        lambda self, data, rows, states, *a, **kw: states,
+    )
+    reject = tmp_path / "fail-dop853"
+    reject.touch()
+    failures = warmup_opencl(32)
+    assert len(failures) == 1 and "temporary compiler rejection" in failures[0]
+    reject.unlink()
+
+    batch = _dense_batch(1)
+    source = coherent_source(synthetic_model(32))
+    with closing(source), closing(Engine(1, backend="auto")) as engine:
+        result = routing.evolve(
+            engine,
+            source,
+            (batch,),
+            budget=0.999e-3,
+            telemetry=True,
+            families=("dop853",),
+        )
+    report = result.paths.routing["dop853"]
+    assert report.opencl_detection_error is None
+    assert report.opencl_rows == 1
+    builds = (tmp_path / "opencl-builds").read_text().splitlines()
+    assert sum("-DD=32 " in line and line.endswith("-DDP54=0") for line in builds) == 2
 
 
 def test_auto_reprices_the_dp54_cpu_alternative(stub_opencl: str) -> None:

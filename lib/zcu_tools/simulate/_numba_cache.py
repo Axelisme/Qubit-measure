@@ -14,6 +14,10 @@ from numba import config
 
 logger = logging.getLogger(__name__)
 
+# The configured value replaces this input in os.environ. A fresh compiler
+# interpreter needs the input, or it would append the namespace a second time.
+initial_cache_parent = os.environ.get("NUMBA_CACHE_DIR")
+
 
 def user_cache_root() -> Path:
     """Resolve the shared cache root without creating it.
@@ -72,10 +76,9 @@ def configure_numba_cache() -> None:
         digest.update(sha256(path.read_bytes()).digest())
 
     namespace = digest.hexdigest()
-    override = os.environ.get("NUMBA_CACHE_DIR")
     directory = (
-        Path(override) / f"zcu-simulate-{namespace}"
-        if override is not None
+        Path(initial_cache_parent) / f"zcu-simulate-{namespace}"
+        if initial_cache_parent is not None
         else user_cache_root() / "numba" / namespace
     )
     os.environ["NUMBA_CACHE_DIR"] = str(directory)
