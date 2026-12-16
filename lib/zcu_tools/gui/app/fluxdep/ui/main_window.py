@@ -1,8 +1,7 @@
 """MainWindow — the fluxdep-gui shell.
 
   ┌───────────────────────────────────────────────────────────────┐
-  │ Entry: entry / component             Project… Add spectrum…   │
-  │                                               Open… Save…     │
+  │                                     Add spectrum… Open… Save… │
   ├───────────────────────────────────────────────────────────────┤
   │ [Spectra] [Fit]                                               │
   │ Spectrum [ a ▾ ] [Remove]   [1 Align ✓] → [2 Sample]           │
@@ -22,8 +21,6 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
-    from zcu_tools.gui.app.analysis_project.entry_dialog import EntryDialog
-
     from .analyze_panel import AnalyzePanelWidget
 
 from qtpy.QtCore import QDeadlineTimer, QModelIndex, QSignalBlocker, Qt, QTimer
@@ -51,7 +48,6 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     ActiveSpectrumChangedPayload,
     FluxJumpChangedPayload,
     InteractiveChangedPayload,
-    ProjectChangedPayload,
     SelectionChangedPayload,
     SessionOpenedPayload,
     SpectrumAddedPayload,
@@ -84,7 +80,8 @@ from zcu_tools.gui.widgets.dialog_presenter import (
     QtDialogPresenter,
 )
 from zcu_tools.gui.widgets.load_dialog import LoadLocation
-from zcu_tools.gui.widgets.selectable_text import make_label_selectable
+
+from ._predictor_export import PredictorExportBox
 
 logger = logging.getLogger(__name__)
 _SpectrumStage = Literal["align", "sample"]
@@ -160,13 +157,13 @@ class MainWindow(QMainWindow):
             experiment_types if experiment_types is not None else {}
         )
         self._dialogs = dialog_presenter or QtDialogPresenter()
-        self._project_dialog: EntryDialog | None = None
         self._load_location: LoadLocation | None = None
         self._last_load_type: SpecType = "TwoTone"
         self._close_requested = False
         self._force_close_selected = False
         # Set once an accepted close starts disposing views and owners.
         self._shutting_down = False
+        self._disposed = False
         self._interactive_runner = interactive_runner or BackgroundRunner()
         self._search_runner = search_runner
         if search_runner is not None:
@@ -186,11 +183,10 @@ class MainWindow(QMainWindow):
         # The stage whose picker the editing area shows; None for a preview.
         self._editor_stage: _SpectrumStage | None = None
         self.setWindowTitle("fluxdep-gui")
-        self.resize(1100, 700)
+        self.resize(1100, 760)
 
         self._build_ui()
         self._subscribe_events()
-        self._refresh_project()
         self._refresh_spectrum_choices()
         self._rebuild_editor(open_picker=self._ctrl.session_path is None)
 
@@ -210,31 +206,24 @@ class MainWindow(QMainWindow):
         self._spectra_page = self._build_spectra_page()
         self._pages.addTab(self._spectra_page, "Spectra")
         # The Fit page hosts the AnalyzePanel SINGLETON: built on first use and
-        # kept after, so its stages / form / paths / figures survive page switches.
+        # kept until Open replaces the work. Export selections belong to the window.
         self._fit_page = QWidget()
         self._fit_page.setObjectName("fluxdep.page.fit")
         self._fit_layout = QVBoxLayout(self._fit_page)
         self._fit_layout.setContentsMargins(0, 0, 0, 0)
         self._analyze_panel: AnalyzePanelWidget | None = None
+        self._export_box = PredictorExportBox(self._ctrl, parent=self)
+        self._event_scope.add_cleanup(self._export_box.dispose)
+        self._export_box.hide()
         self._pages.addTab(self._fit_page, "Fit")
         self._pages.currentChanged.connect(self._on_page_changed)
         root.addWidget(self._pages, stretch=1)
         self.setCentralWidget(central)
 
     def _build_top_bar(self) -> QHBoxLayout:
-        """Entry on the left, collection commands on the right."""
+        """Put collection commands on the right."""
         bar = QHBoxLayout()
-        self._project_label = QLabel()
-        make_label_selectable(self._project_label)
-        self._project_label.setObjectName("fluxdep.session.project")
-        bar.addWidget(self._project_label)
         bar.addStretch(1)
-
-        bar.addWidget(
-            self._command_button(
-                "fluxdep.project", "Project…", self._on_project_clicked
-            )
-        )
         self._add_spectrum = self._command_button(
             "fluxdep.spectrum.add", "Add spectrum…", self._on_load_clicked
         )
@@ -329,7 +318,6 @@ class MainWindow(QMainWindow):
         subs.subscribe(
             bus, InteractiveChangedPayload, callback(self._on_interactive_changed)
         )
-        subs.subscribe(bus, ProjectChangedPayload, callback(self._on_project_changed))
         # Filter publication changes the excluded counts in spectrum options.
         subs.subscribe(
             bus, SelectionChangedPayload, callback(self._on_selection_changed)
@@ -351,9 +339,6 @@ class MainWindow(QMainWindow):
             self._twotone_views.pop(payload.context_id, None)
         self._refresh_stage_bar()
 
-    def _on_project_changed(self, _payload: ProjectChangedPayload) -> None:
-        self._refresh_project()
-
     def _on_selection_changed(self, _payload: SelectionChangedPayload) -> None:
         self._refresh_spectrum_choices()
 
@@ -364,6 +349,7 @@ class MainWindow(QMainWindow):
         self._show_spectra_page()
         if self._analyze_panel is not None:
             self._analyze_panel.dispose()
+            self._export_box.clear_result()
             self._fit_layout.removeWidget(self._analyze_panel)
             self._analyze_panel.deleteLater()
             self._analyze_panel = None
@@ -421,13 +407,6 @@ class MainWindow(QMainWindow):
         )
 
     # --- top bar and spectrum choices ---------------------------------------
-
-    def _refresh_project(self) -> None:
-        project = self._ctrl.state.project
-        if project is None:
-            self._project_label.setText("Entry: not open (use Project…)")
-        else:
-            self._project_label.setText(f"Entry: {project.entry} / {project.component}")
 
     def _refresh_spectrum_choices(self) -> None:
         """Show the Controller's latest captions with the active spectrum selected."""
@@ -662,7 +641,9 @@ class MainWindow(QMainWindow):
                 from .analyze_panel import AnalyzePanelWidget
 
                 self._analyze_panel = AnalyzePanelWidget(
-                    self._ctrl, preview_runner=self._interactive_runner
+                    self._ctrl,
+                    preview_runner=self._interactive_runner,
+                    export_box=self._export_box,
                 )
                 self._fit_layout.addWidget(self._analyze_panel)
             self._analyze_panel.show_tab(self._analyze_panel.current_tab)
@@ -747,32 +728,6 @@ class MainWindow(QMainWindow):
         if successor is not None:
             self._ctrl.set_active_spectrum(successor)
 
-    def _on_project_clicked(self) -> None:
-        """Open an entry and select its fluxonium component."""
-        from zcu_tools.gui.app.analysis_project.entry_dialog import EntryDialog
-
-        dialog = EntryDialog(
-            self._ctrl.state.project,
-            parent=self,
-            project_root=self._ctrl.get_project_root(),
-        )
-        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-
-        def _on_accepted() -> None:
-            target = dialog.selected_target()
-            if target is not None:
-                self._ctrl.setup_project(
-                    str(target.result_root.parent), target.entry, target.component
-                )
-
-        dialog.accepted.connect(_on_accepted)
-        # Hold a reference so open()'s immediate return doesn't let the dialog be GC'd.
-        self._project_dialog = dialog
-        dialog.finished.connect(
-            lambda _result=0: setattr(self, "_project_dialog", None)
-        )
-        dialog.open()
-
     # --- dialogs ---------------------------------------------------------
 
     def _show_error(self, title: str, message: str) -> None:
@@ -850,13 +805,20 @@ class MainWindow(QMainWindow):
         callback = self._teardown if force else self._perform_close
         QTimer.singleShot(0, self._event_scope.callback(callback))
 
-    def _teardown(self, event: QCloseEvent | None = None) -> None:
+    def dispose(self) -> None:
+        """Retire the window and interactive owner without waiting for workers."""
+        if self._disposed:
+            return
         self._shutting_down = True
         self._event_scope.close()
         self._clear_editor()
         if self._analyze_panel is not None:
             self._analyze_panel.dispose()
         self._ctrl.interactive.dispose()
+        self._disposed = True
+
+    def _teardown(self, event: QCloseEvent | None = None) -> None:
+        self.dispose()
         if event is None:
             self.close()
         else:

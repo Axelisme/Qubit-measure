@@ -174,6 +174,7 @@ def test_search_inputs_lock_until_every_sampled_spectrum_has_a_published_mask(
     assert not driver.observe(object_name="fluxdep.fit.search_db").enabled
     assert not driver.observe(object_name="fluxdep.fit.bounds_preset").enabled
     assert not driver.observe(object_name="fluxdep.fit.search").enabled
+    driver.enter_text(value="predictor.json", object_name="fluxdep.fit.predictor_path")
     assert driver.observe(object_name="fluxdep.fit.export_params").enabled
 
 

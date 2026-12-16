@@ -9,8 +9,8 @@ from shutil import copyfile
 import numpy as np
 import pytest
 from qtpy.QtCore import Qt
+from zcu_tools.analysis.flux import DevicePeriod, FluxFrame
 from zcu_tools.datafile import LabberData
-from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 from zcu_tools.gui.app.dispersive.ui.load_dialog import (
     LoadOnetoneDialog,
     LoadOnetoneRequest,
@@ -20,14 +20,14 @@ from tests._lab import synthetic_lab
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.analysis_project._native import native_spectrum_file
 
-_DEVICES = DeviceChoices(("bias",), "bias", closed=True)
+_FRAME = FluxFrame(0.0, {"bias": DevicePeriod(1.0, "A")})
 
 
 _EXPERIMENTS = synthetic_lab().dispersive_experiments
 
 
 def test_dialog_starts_with_no_file_and_disabled_ok(qapp):
-    dialog = LoadOnetoneDialog(_DEVICES, experiments=_EXPERIMENTS)
+    dialog = LoadOnetoneDialog(_FRAME, experiments=_EXPERIMENTS)
     dialog.show()
     try:
         assert dialog.result_request() is None
@@ -42,7 +42,7 @@ def test_pasted_path_loads_on_focus_loss_and_clearing_removes_selection(
 ):
     path, *_ = onetone_hdf5
     qapp.clipboard().setText(path)
-    dialog = LoadOnetoneDialog(_DEVICES, experiments=_EXPERIMENTS)
+    dialog = LoadOnetoneDialog(_FRAME, experiments=_EXPERIMENTS)
     try:
         dialog.resize(1100, 700)
         dialog.show()
@@ -74,7 +74,7 @@ def test_file_chooser_and_predictor_device_use_visible_controls(
     path = Path("spectrum.hdf5")
     copyfile(onetone_hdf5[0], path)
     evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
-    dialog = LoadOnetoneDialog(_DEVICES, experiments=_EXPERIMENTS)
+    dialog = LoadOnetoneDialog(_FRAME, experiments=_EXPERIMENTS)
     dialog.show()
     driver = ComponentDriver(dialog)
     try:
@@ -111,7 +111,7 @@ def test_transpose_toggle_flips_request(
     qapp, onetone_hdf5, tmp_path, final_transposed: bool
 ):
     path, *_ = onetone_hdf5
-    dialog = LoadOnetoneDialog(_DEVICES, experiments=_EXPERIMENTS)
+    dialog = LoadOnetoneDialog(_FRAME, experiments=_EXPERIMENTS)
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -164,7 +164,7 @@ def test_transpose_toggle_flips_request(
 
 
 @pytest.mark.parametrize("source_format", ["labber", "native"])
-def test_no_snapshot_requires_single_predictor_device(
+def test_preview_names_assumed_zero_devices_without_blocking_load(
     qapp, tmp_path, onetone_hdf5, source_format
 ):
     without_snapshot = (
@@ -176,10 +176,15 @@ def test_no_snapshot_requires_single_predictor_device(
             )
         )
     )
-    with_snapshot = native_spectrum_file(tmp_path / "recorded.h5", {})
+    with_snapshot = native_spectrum_file(
+        tmp_path / "recorded.h5", {"coil": {"value": 0.002, "value_unit": "A"}}
+    )
     evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
     dialog = LoadOnetoneDialog(
-        DeviceChoices(("bias", "coil"), "bias", closed=True), experiments=_EXPERIMENTS
+        FluxFrame(
+            0.0, {"bias": DevicePeriod(1.0, "A"), "coil": DevicePeriod(2.0, "A")}
+        ),
+        experiments=_EXPERIMENTS,
     )
     dialog.show()
     driver = ComponentDriver(dialog)
@@ -188,17 +193,21 @@ def test_no_snapshot_requires_single_predictor_device(
         driver.enter_text(object_name="load.file", value=str(with_snapshot))
         driver.screenshot(evidence / f"recorded-before-{source_format}.png")
         assert driver.observe("OK").enabled
+        assert not any(
+            "assuming zero" in widget.text for widget in driver.visible().widgets
+        )
 
         driver.enter_text(object_name="load.file", value=without_snapshot)
         driver.screenshot(evidence / f"missing-snapshot-{source_format}.png")
         assert driver.observe(object_name="load.info").text.startswith(
             "Labber" if source_format == "labber" else "no-snapshot-test"
         )
-        assert not driver.observe("OK").enabled
-        error = driver.observe(object_name="native_input_error")
-        assert error.visible
-        assert "No device snapshot" in error.text
-        assert "exactly one device" in error.text
+        assert driver.observe("OK").enabled
+        assert driver.observe("No recorded value for coil; assuming zero.").visible
+
+        driver.choose_option(value="coil", object_name="native_device")
+        assert driver.observe("OK").enabled
+        assert driver.observe("No recorded value for bias; assuming zero.").visible
     finally:
         dialog.close()
         dialog.deleteLater()
@@ -213,7 +222,7 @@ def test_labber_preview_reports_the_projection_error(qapp, tmp_path):
         ("Power", "dBm", np.array([-10.0, 0.0])),
     ]
     LabberData(("Signal", "a.u.", np.ones((2, 3, 2))), axes).save(str(path))
-    dialog = LoadOnetoneDialog(_DEVICES, experiments=_EXPERIMENTS)
+    dialog = LoadOnetoneDialog(_FRAME, experiments=_EXPERIMENTS)
     dialog.show()
     driver = ComponentDriver(dialog)
     try:
@@ -238,7 +247,7 @@ def test_one_dimensional_labber_preview_cannot_be_submitted(qapp, tmp_path):
         str(path)
     )
     evidence = Path(os.environ.get("DISPERSIVE_LOAD_EVIDENCE", str(tmp_path)))
-    dialog = LoadOnetoneDialog(_DEVICES, experiments=_EXPERIMENTS)
+    dialog = LoadOnetoneDialog(_FRAME, experiments=_EXPERIMENTS)
     dialog.show()
     driver = ComponentDriver(dialog)
     try:

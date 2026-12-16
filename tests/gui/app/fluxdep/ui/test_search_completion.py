@@ -130,12 +130,10 @@ def test_search_button_commits_before_rendering(search_panel, failure):
     panel, ctrl, result, facts, calls, warnings, _runner, background = search_panel
     _click_search(panel, background, result, failure)
     assert named(panel, QPushButton, "fluxdep.fit.search").isEnabled()
-    export = named(panel, QPushButton, "fluxdep.fit.export_params")
     if failure in ("search", "submit"):
         assert calls == []
         assert ctrl.state.fit.params is None
         assert not any(p.has_result for p in facts)
-        assert not export.isEnabled()
         # A failed search is reported on the Search status line, not in a modal.
         assert warnings == []
         activity = ctrl.search.current
@@ -146,7 +144,6 @@ def test_search_button_commits_before_rendering(search_panel, failure):
     else:
         assert ctrl.state.fit.params == result.params
         assert [p.has_result for p in facts if p.has_result] == [True]
-        assert export.isEnabled()
         assert any("EJ=5.000" in label.text() for label in panel.findChildren(QLabel))
         assert calls == ["present"]
         if failure:
@@ -182,7 +179,6 @@ def test_replacing_and_releasing_diagnostics_keeps_retained_figures(search_panel
         _click_search(panel, background, result, "search")
         assert panel.figures["diagnostic"] is second
         assert ctrl.state.fit.params is None
-        assert not named(panel, QPushButton, "fluxdep.fit.export_params").isEnabled()
         panel.release_figures()
         saved = BytesIO()
         second.savefig(saved, format="png")

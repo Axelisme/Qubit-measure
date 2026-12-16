@@ -238,11 +238,7 @@ ResultEntry 管理的 store 在使用、refresh、edit 時都拒絕遮蔽 view �
 
 `ledger.content(id)`、`ledger.contents()` 和 `ledger.read_contents_snapshot()` 回傳獨立的 `LedgerEventContent`，不讀附件。`value(path)` 只驗指定 annotation、field validators 和必要祖先，支援零起算序列索引。缺值沿同一份內容的穩定 default。`project()`、`ledger.events()`、`ledger.read_events_snapshot()` 和 `ledger.get(event_id).event` 全驗 payload 與跨欄位約束。實際使用的壞欄位指名 ledger 路徑、行或欄位。
 
-Measure 的 Results 瀏覽器從 native `data.h5` 的 metadata 讀取 run 身分與開始時間，不讀 ledger。
-
-### ResultEntry.record_analysis
-
-`entry.record_analysis(analysis_kind, run_ids=..., summary=..., record=...)` 追加 [ledger](#records-ledger) 的跨 run 分析，回事件 UUID。保留分析種類、輸入 run 順序及 JSON 摘要，origin 為 notebook。不查 run 資料，不要求 point。選填 record 格式由 caller 定義、ledger 保存與引用。不把值寫回；要更新值或 metadata 請正常 edit，不會自動連回事件。
+Measure 的 Results 瀏覽器從 native `data.h5` 的 metadata 讀取 run 身分與開始時間，不讀 ledger。Fluxdep 與 dispersive 的 GUI 和 Notebook 匯出不追加 ledger 事件。既有的 `analyzed` 事件及其 JSON 附檔仍可照原格式讀取。
 
 ### BoundDocumentWritebackTarget
 
@@ -270,7 +266,7 @@ Accepted 不要求前序事件或 run。Executor 先追加 accepted，再依資�
 
 [Result](#result-entry-的身分) 放小型資源與歷史。`entry.predictors_path`、`entry.fast_drag_designs_path` 回各自同名唯讀目錄，不建目錄、不列檔、不驗內容。Predictor JSON 由 `zcu_tools.resources.predictor_file` 讀寫，FAST-DRAG 由[設計檔 codec](../fast_drag_design_file.py) 讀寫，檔名由 caller 選。`entry_predictor_paths(entry_root)` 供明確升級列出排序的 `predictors/*.json`，不讀內容、不建目錄，拒 symlink 逃出 entry。它和 `entry_component_paths` 一樣以 `parameters.yaml` 辨識 entry。
 
-`entry.dispersive_path` 是 Result 下 `dispersive/`。它不建目錄、不讀元件或 ledger，拒 symlink 逃逸，不 seed 到 point。Caller 選 component 名或自訂名組 JSON 檔名，再交 [resources codec](../README.md#entry-分析格式檔)。
+`entry.dispersive_path` 是 Result 下 `dispersive/`。它不建目錄、不讀元件或 ledger，拒 symlink 逃逸，不 seed 到 point。Caller 可用這個目錄放 [dispersive JSON](../README.md#entry-分析格式檔)。Dispersive app 與 Notebook 依使用者指定的輸出路徑寫檔，不從 entry 推導；只在同時指定 entry 與元件時才另外更新 global，不寫 ledger。
 
 ### capture_storage
 

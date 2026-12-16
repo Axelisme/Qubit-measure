@@ -20,27 +20,6 @@ from zcu_tools.datafile import (
 )
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
-from zcu_tools.resources.entry import ResultEntry, component_registry
-from zcu_tools.resources.entry.aliases import EntryAliases
-
-from tests.gui.app.fluxdep._components import SyntheticFluxonium
-
-
-@pytest.fixture
-def fluxonium_entry(tmp_path: Path) -> Iterator[ResultEntry]:
-    component_registry.register("qubit/fluxonium", SyntheticFluxonium)
-    try:
-        resource = ResultEntry.create(
-            "synthetic",
-            result_root=tmp_path / "result",
-            database_root=tmp_path / "Database",
-        )
-        resource.parameters().add_component("Q1", kind="qubit/fluxonium")
-        resource.parameters().add_component("Q2", kind="qubit/fluxonium")
-        resource.aliases().save(EntryAliases(aliases={"qubit": "Q2"}))
-        yield resource
-    finally:
-        component_registry.unregister("qubit/fluxonium")
 
 
 @pytest.fixture(autouse=True, name="_drain_qt_events")

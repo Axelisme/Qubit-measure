@@ -86,7 +86,6 @@ source_modules =
     mcp_servers
     tools
 forbidden_modules =
-    zcu_lab.component_flux
     zcu_lab.components
     zcu_lab.definitions
     zcu_lab.fluxdep_export
@@ -308,6 +307,24 @@ forbidden_modules =
     PySide2
     PySide6
 
+[importlinter:contract:dispersive-core-no-gui]
+name = Dispersive core does not depend on Qt or GUI policy
+type = forbidden
+source_modules =
+    zcu_tools.gui.app.dispersive.core
+forbidden_modules =
+    zcu_tools.gui.app.dispersive.*
+    zcu_tools.gui.session
+    zcu_tools.gui.widgets
+    zcu_tools.gui.remote
+    zcu_tools.gui.plotting
+    zcu_tools.gui.expected_error
+    qtpy
+    PyQt5
+    PyQt6
+    PySide2
+    PySide6
+
 [importlinter:contract:measure-core-no-gui]
 name = Measure core does not depend on Qt or GUI policy
 type = forbidden
@@ -326,9 +343,9 @@ forbidden_modules =
     PySide2
     PySide6
 
-# ADR-0072: chip/qubit project policy belongs only to the analysis apps.
+# ADR-0072: analysis source and export-target selection belong to the analysis apps.
 [importlinter:contract:shared-no-analysis-project]
-name = Shared GUI mechanisms do not depend on analysis project policy
+name = Shared GUI mechanisms do not depend on analysis source or export-target selection
 type = forbidden
 source_modules =
     zcu_tools.gui.launcher

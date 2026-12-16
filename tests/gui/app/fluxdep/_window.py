@@ -58,13 +58,6 @@ def command(window: QWidget, name: str) -> QPushButton:
     return found
 
 
-def project_label(window: QWidget) -> QLabel:
-    """The top-bar label that names the current project."""
-    found = window.findChild(QLabel, "fluxdep.session.project")
-    assert found is not None, "missing project label"
-    return found
-
-
 def pages(window: QWidget) -> QTabWidget:
     """The main-area tabs that hold the Spectra and Fit pages."""
     found = window.findChild(QTabWidget, "fluxdep.pages")

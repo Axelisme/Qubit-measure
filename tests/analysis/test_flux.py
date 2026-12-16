@@ -133,6 +133,19 @@ def test_device_units_match_exactly_without_conversion(
         assert repr(expected if expected is not None else "native") in message
 
 
+@pytest.mark.parametrize("unknown", [None, "", " \t ", "native", "a.u."])
+def test_unrecorded_device_unit_is_compatible_with_a_recorded_unit(
+    unknown: str | None,
+) -> None:
+    flux.require_compatible_device_units("coil", "A", unknown)
+    flux.require_compatible_device_units("coil", unknown, "A")
+
+
+def test_incompatible_recorded_units_name_instrument_and_both_units() -> None:
+    with pytest.raises(ValueError, match="coil.*'A'.*'V'"):
+        flux.require_compatible_device_units("coil", "A", "V")
+
+
 def test_joint_solve_reaches_unwrapped_targets_with_crosstalk() -> None:
     frames = {
         "F1": flux.FluxFrame(

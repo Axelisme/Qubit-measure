@@ -1,58 +1,30 @@
-"""Lab period calibration policy injected into the standalone fluxdep app."""
+"""Lab period fields written by the standalone fluxdep app."""
 
-from math import copysign
-
-from zcu_tools.analysis.fluxdep.models import (
-    SpectrumResult,
-    spectrum_device_value_at_flux,
+from zcu_tools.analysis.fluxdep.flux_frame import (
+    DerivedFluxFrame,
+    plan_period_writeback,
 )
-from zcu_tools.cfg_model import validate_device_name
-from zcu_tools.gui.app.fluxdep.core import (
-    ComponentExportPlan,
-    FluxWritebackReceipt,
-)
+from zcu_tools.gui.app.fluxdep.core import ComponentExportPlan
 from zcu_tools.resources.entry.schema import ComponentSchema
 
 from zcu_lab.components.fluxonium import QubitSchema
-from zcu_lab.components.qubit import QubitFluxCalibration
 
 
-# ADR-0082: standalone export updates the selected device span, not component offset.
+# ADR-0082: lab maps the planned periods to its schema, never the dataset offset.
 def plan_fluxdep_export(
-    component: ComponentSchema, spectrum: SpectrumResult
+    component: ComponentSchema, derived: DerivedFluxFrame
 ) -> ComponentExportPlan:
-    """Update the default flux device's signed period, never its component offset.
+    """Plan only flux.period fields for a detached lab fluxonium component.
 
-    component is a detached lab fluxonium projection. spectrum supplies the
-    fitted affine calibration. Preserve the stored period direction,
-    initially positive, and update its magnitude. Other device periods and the
-    current offset are unchanged: dataset alignment can predate a flux jump.
-    The exporter separately writes declared EJ/EC/EL fields.
-
-    Missing flux_dev returns a skipped receipt with the next operator action.
-    Wrong component types, invalid names, nonfinite points or zero fitted span
-    raise ValueError before export. No snapshot, device catalog or I/O is used.
+    derived supplies the dataset frame and the evidence for relative directions.
+    The numerical rule compares it with stored signed periods, not with flux_dev,
+    offset, or units. Return period paths and warnings without modifying either
+    input or touching files. A different schema raises ValueError.
     """
     if not isinstance(component, QubitSchema):
-        raise ValueError("fluxdep export requires a lab fluxonium component")
-    source = component.flux_dev
-    if source is None:
-        return ComponentExportPlan(
-            {},
-            FluxWritebackReceipt(
-                "skipped",
-                None,
-                "flux_dev is not configured. Set the swept device name before exporting its period.",
-            ),
-        )
-    validate_device_name(source)
-    fitted = QubitFluxCalibration(
-        half=spectrum_device_value_at_flux(spectrum, flux=0.5),
-        integer=spectrum_device_value_at_flux(spectrum, flux=0.0),
-        period=spectrum["period"],
-    )
-    period = copysign(abs(fitted.period), component.flux.period.get(source, 1.0))
+        raise ValueError("Fluxdep export requires a lab fluxonium component.")
+    plan = plan_period_writeback(component.flux.period, derived)
     return ComponentExportPlan(
-        {f"flux.period.{source}": period},
-        FluxWritebackReceipt("written", source, None),
+        {f"flux.period.{device}": period for device, period in plan.periods.items()},
+        plan.warnings,
     )

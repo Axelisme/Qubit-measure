@@ -1,6 +1,6 @@
 # Analysis project
 
-**讀者：** framework-dev、agent。從既有 Result entry 找到可分析的 fluxonium 元件，並理解兩個分析 GUI 如何組裝目標與讀譜選擇。
+**讀者：** framework-dev、agent。從既有 Result entry 找到可分析的 fluxonium 元件，組裝選填的寫回目標，並查找兩個分析 GUI 共用的讀譜選擇。
 
 ## Quick start
 
@@ -15,17 +15,19 @@ def analysis_candidates(entry: ResultEntry) -> tuple[str, ...]:
     return fluxonium_components(snapshot(entry.parameters()))
 ```
 
-若從 GUI 選目標，使用 [Fluxdep 的 Project…](../fluxdep/README.md#quick-start) 或 [Dispersive 的 Entry](../dispersive/README.md#quick-start)。兩個 launcher 使用[同一組 CLI 選項](#cli-options)。
+[Fluxdep](../fluxdep/README.md#entry-and-export) 與 [dispersive](../dispersive/README.md#匯出) 都以路徑寫檔，只在 Export 區填 Entry 和 Qubit 才更新 global。
 
 ## Learn
 
 ### Fluxonium 元件與分析目標
 
-腳本拿到 global 參數文件後，只需知道哪些元件可分析。[`gui.app.analysis_project.core.fluxonium_components`](#fluxonium_components) 是框架唯一判斷 fluxonium kind 的地方，不讀 alias，也不持有 GUI 狀態。腳本若還需要儀器與校準資訊，呼叫 [`gui.app.fluxdep.core.component_flux_context`](../fluxdep/README.md#component_flux_context)。
+腳本拿到 global 參數文件後，只需知道哪些元件可分析。[`gui.app.analysis_project.core.fluxonium_components`](#fluxonium_components) 是框架唯一判斷 fluxonium kind 的地方，不讀 alias，也不持有 GUI 狀態。
 
-GUI 還要處理路徑、選單和預設值。它先以 [`AnalysisEntry`](#analysisentry) 開啟既有 entry，再用 [`AnalysisTarget`](#analysistarget) 保存明確選定的元件。`project_root/result` 是 Result root，`project_root/Database` 是 Database root。[`EntryDialog`](#entrydialog) 與 [CLI](#cli-options) 都遵守這個慣例。兩個 behavior 先呼叫注入的 lab registrar，再視 [`AnalysisSelection`](#analysisselection) 開啟目標。Framework 不 import lab。
+兩個 app 用 `SavePathField` 顯示 Predictor（fluxdep）或 Output（dispersive）。它和 `EntryQubitFields` 的 Entry 都接受 `~`，Browse 也以展開後的位置為起點。從輸出檔的 Browse 選到既有檔或連結時先確認；直接填路徑不另外詢問。寫檔前，兩個 core 都用 `validate_export_destination` 驗證上層目錄存在、路徑不是目錄，也不是所選 entry 的 global 檔。
 
-`resources.entry.ResultEntry` 擁有 global 參數的 `parameters()`、predictor／dispersive 目錄及 analysis ledger。分析不呼叫 Database Save。[`gui.app.fluxdep.core.export_fluxdep_fit`](../fluxdep/README.md#export_fluxdep_fit) 決定 predictor 檔名，並在 [`FitExportReceipt`](../fluxdep/README.md#fitexportreceipt) 回報寫入路徑。App 不建立新 entry，不從 chip／qubit 推導舊兩級 project 路徑，不掃描 result scope，也沒有 `params.json` CLI 或 Notebook `params.json` fallback。
+兩個 app 共用的 `EntryQubitFields` 從 `export_fields.py` 把 Entry 和 Qubit 欄位放在 Export 表單，不依賴任一分析 app。它用 `open_analysis_entry(Path(...))` 唯讀開啟指定目錄，再列出 fluxonium。有效的 `qubit` alias 只做預選，其他情形由使用者選擇。兩欄皆空不寫回，只填一欄則停用 Export。`ExportTarget(entry, component)` 在選取時驗證元件名稱和 kind，匯出以新讀取的 global 再驗證一次。
+
+`resources.entry.ResultEntry` 擁有 global 參數的 `parameters()`。分析匯出不從 entry 推導 predictor 或 dispersive 檔路徑。兩個 app 與 Notebook 的匯出都不寫 ledger，也不呼叫 Database Save。App 不建立新 entry，不從 chip／qubit 推導舊兩級 project 路徑，不掃描 result scope，也沒有 `params.json` CLI 或 Notebook `params.json` fallback。
 
 ### 選擇原始光譜
 
@@ -39,7 +41,7 @@ Fluxdep 與 dispersive 使用共用的 `gui.app.analysis_project.spectrum_displa
 
 ### 中性模組的依賴
 
-[ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner) 把 GUI 組裝與腳本共用的判斷分開。`zcu_tools.gui.app.analysis_project.core` 是單一模組，由 `.importlinter` 的 `analysis-project-core-no-gui` 檢查。它不 import Qt binding、GUI state、session、widgets、remote、GUI plotting、GUI 錯誤型別 `gui.expected_error`，或同 app 的其他模組，包括 controller 和 UI。`zcu_tools.gui.app.fluxdep.core` 可 import 它，見 [Fluxdep 的中性邊界](../fluxdep/README.md#中性模組的依賴)。
+[ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner) 把 GUI 組裝與腳本共用的判斷分開。`zcu_tools.gui.app.analysis_project.core` 是單一模組，由 `.importlinter` 的 `analysis-project-core-no-gui` 檢查。它不 import Qt binding、GUI state、session、widgets、remote、GUI plotting、GUI 錯誤型別 `gui.expected_error`，或同 app 的其他模組，包括 controller 和 UI。`gui.app.fluxdep.core` 和 `gui.app.dispersive.core` 可 import 它。不經 GUI 的呼叫端只需提供路徑和可選的 `ExportTarget`。
 
 反方向有另一條限制。`shared-no-analysis-project` 禁止共用 GUI、session、remote、measure 與 workflows 依賴 `gui.app.analysis_project`。
 
@@ -49,44 +51,13 @@ Fluxdep 與 dispersive 使用共用的 `gui.app.analysis_project.spectrum_displa
 
 `fluxonium_components(document: ParameterDocument) -> tuple[str, ...]` 依文件順序回傳 kind 為 `qubit/fluxonium` 或以 `qubit/fluxonium/` 開頭的元件名稱。不修改文件，不讀 alias。不需要 GUI 的呼叫端使用此[中性判斷](#fluxonium-元件與分析目標)。
 
-### `AnalysisSelection`
+### `open_analysis_entry`
 
-`AnalysisSelection(project_root: str | Path, entry: str = "", component: str | None = None)` 定義於 `gui.app.analysis_project.selection`。它保存[尚未開啟的目標](#fluxonium-元件與分析目標)，不讀檔也不註冊元件。空 entry 讓 GUI 維持未開啟。如果指定 component 卻未指定 entry，建構時拋出 `ValueError`。
+`open_analysis_entry(path: Path) -> ResultEntry` 唯讀開啟指定的 existing entry 目錄。目錄須含 `parameters.yaml`；不掃描 Result root，也不建立 entry 或 Database。
 
-### `AnalysisEntry`
+### `ExportTarget`
 
-`gui.app.analysis_project.entry.AnalysisEntry` 表示[已開啟但尚未選定元件的 entry](#fluxonium-元件與分析目標)。
-
-- `open(project_root: str | Path, entry: str) -> AnalysisEntry` 開啟既有 entry，不解析 alias。沒有合法元件時拋出 `InvalidInputError`。
-- `list_names(project_root: str | Path) -> tuple[str, ...]` 列出既有 entry，與 `open` 共用 Result root 慣例。
-- `components` 是依 global 文件順序排列的合法元件名稱，不含預選決定。
-- `select(self, component: str | None = None) -> AnalysisTarget` 驗證指定元件。只有省略名稱時，才讀 global alias 檔，並用已驗證的 `resources.entry.alias_table.AliasTable` 解析 `qubit`。缺失、未綁或無效的 alias 會報錯，不改選第一個元件。Alias 語法錯誤拋出 `InvalidInputError(alias_invalid)`，保留原訊息及 cause。不存在或 kind 不符的元件也拋出 `InvalidInputError`。
-
-### `AnalysisTarget`
-
-`gui.app.analysis_project.entry.AnalysisTarget` 保存[分析目標](#fluxonium-元件與分析目標)的絕對 `result_root`、entry 名稱、已驗證的 component 名稱及 `ResultEntry` 型別的 `resource`。
-
-`open(selection: AnalysisSelection) -> AnalysisTarget` 要求非空 entry，依序呼叫 [`AnalysisEntry.open`、`select`](#analysisentry)。指定的 entry 不存在時傳出 `FileNotFoundError`；元件不存在或 kind 不符時拋出 `InvalidInputError`；alias 錯誤原樣傳出。
-
-### `require_target`
-
-`gui.app.analysis_project.entry.require_target(target: AnalysisTarget | None) -> AnalysisTarget` 回傳[已開啟的目標](#fluxonium-元件與分析目標)。未開啟時以 `FailedPreconditionError` 的 `no_entry` 拒絕分析寫入。
-
-### `EntryDialog`
-
-`gui.app.analysis_project.entry_dialog.EntryDialog` 以 Project root、Entry、Component 三個選單組裝[分析目標](#fluxonium-元件與分析目標)。建構式為 `EntryDialog(target: AnalysisTarget | None, parent: QWidget | None = None, *, project_root: str | Path)`。開啟 entry 後列出全部合法元件。有效的 `qubit` alias 只作預選。Alias 缺失或錯誤時，顯示原因並留空，使用者明選前停用 OK。不自選第一個、不補 alias、不安裝失敗的候選。沒有合法元件時顯示錯誤。`selected_target(self) -> AnalysisTarget | None` 回傳目前明確的選擇，未開啟或未選元件時回傳 `None`。
-
-### CLI options
-
-`--project-root` 指定 project root，`--entry` 指定既有 entry，`--component` 指定元件。省略 entry 時，launcher 啟動未開 entry 的 GUI。若指定 entry 而省略 component，則由[同一套目標組裝](#fluxonium-元件與分析目標)解析 global `qubit` alias。要在 alias 無效時從選單手選，可先省略 entry，再開 GUI 的選擇對話框。
-
-### `add_analysis_entry_cli_options`
-
-`gui.app.analysis_project.launcher.add_analysis_entry_cli_options(parser: argparse.ArgumentParser) -> None` 向 parser 註冊[共用選項](#cli-options)。
-
-### `analysis_selection_from_args`
-
-`gui.app.analysis_project.launcher.analysis_selection_from_args(args: argparse.Namespace, *, project_root: str) -> AnalysisSelection` 把 flags 轉為[尚未開啟的目標](#fluxonium-元件與分析目標)，不讀檔。省略 `--project-root` 時採用傳入的 `project_root`。沒有 entry 卻指定 component 時拋出 `ValueError`。
+`ExportTarget(entry: ResultEntry, component: str)` 接收已開啟的 entry 與 global 中明確指定的 fluxonium 名稱。它不解析 alias。元件不存在或 kind 不符時拋出 `ValueError`。匯出時以 `require_current(document)` 對新讀取的 global 再驗證一次。
 
 ### `NativeSpectrumSelection`
 

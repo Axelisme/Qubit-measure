@@ -29,11 +29,12 @@ from zcu_tools.gui.app.fluxdep.state import (
     transitions_need_sample_f,
 )
 from zcu_tools.gui.lifetime import LifetimeScope
+from zcu_tools.gui.widgets.file_dialog import nearest_existing
 from zcu_tools.gui.widgets.spinbox import FiniteFloatSpinBox
 from zcu_tools.resources.fluxdep_session_file import FluxdepSearchSettings
 
 from .frequency_field import FrequencyField
-from .paths import database_dir, default_database_file
+from .paths import default_database_file
 from .transitions_form import TransitionsForm
 
 # (EJb, ECb, ELb) bound presets — the notebook's named fitting ranges (GHz),
@@ -79,8 +80,8 @@ class SearchSettingsForm(QGroupBox):
     """Edit and remember J4 settings without submitting a search.
 
     Valid edits update the controller's persisted form. readiness_changed
-    reports changes to the required frequency hints. The caller owns Search
-    and its actions and calls dispose before replacing the form.
+    reports changes to the required frequency hints. The caller owns the
+    Search actions and calls dispose before replacing the form.
     """
 
     readiness_changed = pyqtSignal()
@@ -98,6 +99,7 @@ class SearchSettingsForm(QGroupBox):
         self._db_edit.setObjectName("fluxdep.fit.search_db")
         self._scope.connect(self._db_edit.textChanged, self._publish_search_settings)
         browse = QPushButton("Browse…")
+        browse.setObjectName("fluxdep.fit.search_db_browse")
         self._scope.connect(browse.clicked, self._on_browse_db)
         db_row = QHBoxLayout()
         db_row.setContentsMargins(0, 0, 0, 0)
@@ -135,15 +137,11 @@ class SearchSettingsForm(QGroupBox):
         self._input_items = form.count()
 
     def set_inputs_enabled(self, *, enabled: bool) -> None:
-        """Enable or disable form inputs without disabling appended actions."""
+        """Enable or disable the form's input widgets."""
         for index in range(self._input_items):
             item = self._form.itemAt(index)
             if item is not None and (widget := item.widget()) is not None:
                 widget.setEnabled(enabled)
-
-    def add_control(self, widget: QWidget) -> None:
-        """Append an action or indicator in a full-width row."""
-        self._form.addRow(widget)
 
     @property
     def database(self) -> str:
@@ -183,10 +181,7 @@ class SearchSettingsForm(QGroupBox):
         self._loading_form = True
         try:
             self._db_edit.setText(
-                fit.search_db
-                or default_database_file(
-                    self._ctrl.state.project, self._ctrl.get_project_root()
-                )
+                fit.search_db or default_database_file(self._ctrl.simulation_root)
             )
             for box, value in zip(
                 self._bound_boxes(), (*fit.EJb, *fit.ECb, *fit.ELb), strict=True
@@ -306,14 +301,11 @@ class SearchSettingsForm(QGroupBox):
         self.readiness_changed.emit()
 
     def _on_browse_db(self) -> None:
-        # Start in the current path's folder if set, else the project / bundled
-        # simulation database directory.
+        # Start in the current path's folder, or near the bundled databases.
         current = self.database
         start = os.path.dirname(current) if current else ""
         if not start or not os.path.isdir(start):
-            start = database_dir(
-                self._ctrl.state.project, self._ctrl.get_project_root()
-            )
+            start = nearest_existing(str(self._ctrl.simulation_root))
         chooser = QFileDialog(
             self, "Select search DB", start, "HDF5 (*.h5 *.hdf5);;All files (*)"
         )

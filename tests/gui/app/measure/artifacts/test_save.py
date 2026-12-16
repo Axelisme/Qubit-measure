@@ -7,6 +7,7 @@ from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -48,6 +49,8 @@ from zcu_tools.gui.session.context_types import (
     CommandOrigin,
 )
 from zcu_tools.resources.entry import (
+    AnalyzedPayload,
+    LedgerEvent,
     ResultEntry,
     SavedPayload,
     SaveLayout,
@@ -181,7 +184,15 @@ def test_save_appends_saved_event_after_transplanted_foreign_history(
     foreign = ResultEntry.create(
         "foreign", result_root=tmp_path / "source", database_root=tmp_path / "db"
     )
-    foreign.record_analysis("prior-fit", run_ids=[], summary={})
+    foreign.ledger.append(
+        LedgerEvent(
+            id=str(uuid4()),
+            kind="analyzed",
+            at="2026-10-06T02:00:00Z",
+            origin="notebook",
+            payload=AnalyzedPayload(analysis_kind="prior-fit", run_ids=(), summary={}),
+        )
+    )
     history = foreign.ledger.events()
     session.entry.ledger.source_path.write_bytes(
         foreign.ledger.source_path.read_bytes()

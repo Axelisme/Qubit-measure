@@ -4,7 +4,7 @@
 
 ## Quick start: fit a fluxonium spectrum in a script
 
-Run the blocks in order in one script. Initialize the collection once, then repeat J1–J3 for each scan you want to combine. Move the save call after that loop so it writes all accumulated scans together. Supply the paths, device identity, line positions, peak threshold, transition choices, and GHz search bounds for your data. You can stop after saving the spectra and picks. The last step writes to an existing `ResultEntry`; run it only after reviewing the fit and selecting the target component.
+Run the blocks in order in one script. Initialize the collection once, then repeat J1–J3 for each scan you want to combine. Move the save call after that loop so it writes all accumulated scans together. Supply the paths, device identity, line positions, peak threshold, transition choices, and GHz search bounds for your data. You can stop after saving the spectra and picks. After reviewing the fit, export it to a predictor path. An existing `ResultEntry` and component are only needed if you also want to update global parameters.
 
 ```python
 from zcu_tools.analysis.fluxdep.models import SpectrumResult
@@ -127,7 +127,7 @@ spectrum_type = "TwoTone"
 
 #### Write the checkpoint
 
-Add each scan under its full source path. `device` is the instrument name, not the file name. Keep the loaded arrays in the v3 session. Separately, build the [`SpectrumResult`](#per-spectrum-calibration) used by J4–J6 and export.
+Add each scan under its full source path. `device` is the instrument name, not the file name. Keep the loaded arrays in the v3 session. Separately, build the [`SpectrumResult`](#per-spectrum-calibration) used by J4–J6.
 
 ```python
 from zcu_tools.analysis.fluxdep.models import NativePoints
@@ -254,33 +254,14 @@ If the region or distance changes the fit inputs, run J4 and J5 again with `fit_
 
 ### Export the accepted fit
 
-[Open the project entry and select a fluxonium component](#script-export). In this example `project_root` is a `Path` and `entry_name` and `component` are strings. Register the lab's component types once per process. [`fluxonium_components`](../../gui/app/analysis_project/core.py) takes a `ParameterDocument` and returns the eligible names as `tuple[str, ...]`. Pass the scan that supplies the alignment, the accepted GHz parameter tuple, and the lab's [planner and flux context provider](../../../../zcu_lab/README.md#lab-組裝與註冊) to [`export_fluxdep_fit`](../../gui/app/fluxdep/core.py). It returns a `FitExportReceipt`.
+Pass the accepted GHz parameters, all spectra in load order, and the output path to [`export_fluxdep_fit`](../../gui/app/fluxdep/core.py). Use the `FluxdepSpectrum` values kept in the v3 session, including unaligned spectra: their flux-jump marks can separate aligned scans. The [Notebook](../../../../notebook_md/analysis/fluxdep_fit.md) calls the same exporter. Neither file-only export nor optional global writeback appends to the ledger.
 
-```python
-from zcu_lab.assembly import lab_definitions
-from zcu_tools.gui.app.analysis_project.core import fluxonium_components
-from zcu_tools.gui.app.fluxdep.core import export_fluxdep_fit, require_export_unit
-from zcu_tools.resources.entry import ResultEntry, snapshot
-from zcu_tools.resources.entry.registry import component_registry
+```python fragment
+from pathlib import Path
 
-lab = lab_definitions()
-lab.register_components(component_registry)
-entry = ResultEntry.open(
-    entry_name, result_root=project_root / "result", database_root=project_root / "Database"
-)
-if component not in fluxonium_components(snapshot(entry.parameters())):
-    raise ValueError(f"Choose a fluxonium component: {component!r}")
+from zcu_tools.gui.app.fluxdep.core import export_fluxdep_fit
 
-require_export_unit(
-    entry, component, aligned,
-    planner=lab.fluxdep_export_planner,
-    flux_context_provider=lab.component_flux_context_provider,
-)
-receipt = export_fluxdep_fit(
-    entry, component, result.params, name, aligned,
-    planner=lab.fluxdep_export_planner,
-    flux_context_provider=lab.component_flux_context_provider,
-)
+receipt = export_fluxdep_fit(Path("Q1.json"), result.params, session.spectrums)
 ```
 
 ## Spectrum projection
@@ -303,6 +284,32 @@ The same numerical rules serve scripts, Notebook, and Qt. Qt adapters translate 
 ## Per-spectrum calibration
 
 [`models.SpectrumResult`](models.py) pairs a raw `SpectrumData` and a `PointsData` with the scan's affine map: reduced flux equals `offset + device_value / period`. The period is signed and nonzero; J2 returns a positive span for the dataset alignment. `device` and `unit` give the instrument identity and axis unit. Optional `device_snapshot` entries hold fixed acquisition scalars and units, not additional terms to add to that map. `models.spectrum_device_value_at_flux(spectrum, flux=0.5)` uses this map to find the half-flux device value in the stored axis unit. It rejects a zero period or nonfinite coordinates, period or result.
+
+## 從多張譜推導 flux frame
+
+[`derive_flux_frame`](flux_frame.py) 接受依載入順序排列的已對齊譜，不讀取檔案或 fit。
+呼叫端用每張譜的 half、period、掃描儀器、原生單位與 acquisition snapshot 建立 `FrameScan`。
+先按所有已載入譜的 flux jump 標記切段，再把段號交給已對齊的譜。
+
+```python
+from zcu_tools.analysis.fluxdep.flux_frame import FrameScan, derive_flux_frame
+
+derived = derive_flux_frame([
+    FrameScan("A", "coil", "mA", 1.0, 10.0, {"local": {"value": 0.2, "unit": "V"}}, 0),
+    FrameScan("B", "local", "V", 0.1, 1.0, {"coil": {"value": 0.0, "unit": "mA"}}, 0),
+])
+```
+
+`DerivedFluxFrame.frame` 給出最後一張進入方程的譜所定的 offset（0 到 0.5 Φ0）與帶號 period。
+上例得到 0.4 Φ0、coil −10 mA/Φ0、local +1 V/Φ0。
+`derived.relative_direction("coil", "local")` 回傳 −1；同方向回傳 1。
+只要所有自洽解都給出相同的相對方向，即使兩台各自的方向不唯一，仍能定出這一對的方向。
+成對方向不唯一或整組靠猜時，回傳 `None`。
+
+`derived.warnings` 記錄猜測的方向或 snapshot 缺漏。多儀器時，`snapshot=None` 的譜只提供
+period 與軸單位。若每張都沒有 snapshot，取最後一張的 half 並猜相對方向為正。
+有 snapshot 但缺某台參與的固定儀器時，取 0 並指名譜與儀器。被掃儀器只取掃描軸的 half 與單位。
+未記錄單位與任何單位相容；有記錄的單位不符時報錯，不換算。
 
 ## Checkpoints
 
@@ -334,7 +341,11 @@ Pass `SearchExecution(cancel_requested=...)` to supply a worker-safe predicate. 
 
 ## Script export
 
-[ADR-0072〈分析 app 的 entry/component owner〉](../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner) assigns the headless app rules to two `core` modules. `gui.app.analysis_project.core.fluxonium_components` identifies the fluxonium kind family. `gui.app.fluxdep.core.require_export_unit` checks the planner's written device unit without converting units or writing files. `gui.app.fluxdep.core.export_fluxdep_fit` writes the predictor when possible, the declared global fields, then the ledger event. Its receipt reports separate predictor and calibration outcomes. Check the [export docstrings](../../gui/app/fluxdep/core.py) for skip conditions, validation, and partial writes on failure. The exporter does not check GUI freshness or accept a fit for you.
+[`gui.app.fluxdep.core.export_fluxdep_fit`](../../gui/app/fluxdep/core.py) writes the predictor to the requested path. It projects aligned scans to [`FrameScan`](flux_frame.py) and passes them to `derive_flux_frame`. That function derives the offset and signed periods without file I/O, honors flux jumps, checks used units, and reports direction and snapshot warnings. Pass an `ExportTarget` and lab planner to also update the selected global component. The receipt includes the frame, the spectra used, component period changes and all warnings. The exporter does not check GUI freshness or choose a fit. See [ADR-0072](../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner) for the app boundary.
+
+## Component period writeback
+
+[`plan_period_writeback(existing, derived)`](flux_frame.py) takes stored signed periods by device and a `DerivedFluxFrame`. It keeps existing directions and uses the first shared device with a resolved relative direction to sign each new period. If there are prior periods but no such anchor, it writes positive and warns. With no prior periods, it keeps the signs selected for the predictor, even when some directions are ambiguous. The data may rule out all-positive signs. Export still presents the derivation warnings. Only an entirely guessed frame (no consistent solution or no snapshots for multiple devices) defaults to all positive periods and adds a writeback warning. The function neither reads files nor compares units or changes the offset. The lab planner maps the calculated periods to its component schema paths. See [ADR-0082](../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開) for the defaults and conflict policy.
 
 ## Frontend boundaries
 
