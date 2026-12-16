@@ -2,7 +2,7 @@
 
 # gui/form
 
-`FormModel` 宣告輸入形狀，`FormInput` 持有原稿和明確的選項覆寫，`FormState` 管 current 和 base。宿主持有 state 並決定何時換來源、提交或保存。[ADR-0079〈中立 Core 與單一安裝流程〉](../../../../docs/adr/0079-form-field-transitions.md#中立-core-與單一安裝流程)界定分工。各宿主的提交門檻分別見 [ADR-0065（Measure）](../../../../docs/adr/0065-cfg-editing.md)、[ADR-0062（Workflow）](../../../../docs/adr/0062-experiment-workflow.md#表單-input-與-engine-普通值)、[ADR-0089（Inspect）](../../../../docs/adr/0089-inspect-document-commit.md)和 [ADR-0008（寫回）](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
+`FormModel` 宣告輸入形狀，`FormInput` 持有原稿和明確的選項覆寫，`FormState` 管 current 和 base。宿主持有 state 並決定何時換來源、提交或保存。[ADR-0079〈中立 Core 與單一安裝流程〉](../../../../docs/adr/0079-form-field-transitions.md#中立-core-與單一安裝流程)界定分工。各宿主的提交門檻分別見 [ADR-0065（Measure）](../../../../docs/adr/0065-cfg-editing.md)、[ADR-0062（Workflow）](../../../../docs/adr/0062-experiment-workflow.md#表單-input-與-engine-普通值)、[ADR-0089（Inspect）](../../../../docs/adr/0089-inspect-document-commit.md)和 [ADR-0008〈寫回草稿與 Apply〉](../../../../docs/adr/0008-cfg-editor-session.md#結論)。
 
 ## 從宣告到草稿
 
@@ -22,13 +22,15 @@
 
 ## 寫值、選項與指令
 
-[ADR-0079〈值寫入與選項切換〉](../../../../docs/adr/0079-form-field-transitions.md#值寫入與選項切換)說明 `write` 為什麼覆寫整個 raw 子樹，不能當成 select。要在宿主 guard 中準備候選，用 [`FormState.prepare_write`、`prepare_selection` 與 `install_input`](model.py)。候選只可在同一 owner turn、同一 current input 和 env 安裝，不跨 await 或 Reset 保存。安裝再跑 root 的 `check_input_change`，不重做來源檢查。Write 不求值舊原稿。Defaults、write、result 和 preview 都用 `check_sources`；Core 把 hook 的相對錯誤路徑接在 consuming model 路徑下。結構或來源拒絕不改草稿；普通無效值可留給 result／preview 報錯。結構錯誤的 `path` 是批次目標，`field_path` 是值內消費錯誤結構的欄位；訊息可列 annotation 允許的 discriminator 值。
+[ADR-0079〈值寫入與選項切換〉](../../../../docs/adr/0079-form-field-transitions.md#值寫入與選項切換)說明 `write` 為什麼覆寫整個 raw 子樹，不能當成 select。要在宿主 guard 中準備候選，用 [`FormState.prepare_write`、`prepare_selection` 與 `install_input`](model.py)。候選只可在同一 owner turn、同一 current input 和 env 安裝，不跨 await 或 Reset 保存。Core 不核對候選建立時的 env；由宿主把準備、安裝、同步通知和發布放在同一 guard。通知期間可以讀，不可重入修改；參見 [Measure 的 tab form guard](../app/measure/services/tab_form.py)。安裝再跑 root 的 `check_input_change`，不重做來源檢查。Write 不求值舊原稿。Defaults、write、result 和 preview 都用 `check_sources`；Core 把 hook 的相對錯誤路徑接在 consuming model 路徑下。結構或來源拒絕不改草稿；普通無效值可留給 result／preview 報錯。結構錯誤的 `path` 是批次目標，`field_path` 是值內消費錯誤結構的欄位；訊息可列 annotation 允許的 discriminator 值。
 
 ### InputConverter
 
 用 [`InputConverter`](model.py) 宣告同一欄位的選項轉換。較深的宣告優先；同一 model 的 hook 覆蓋自身 metadata。Converter 回完整新 input 和結構，Core 不補 defaults。沒有 converter 時，model select 只改選項覆寫，`selected` 可以和實際 `branch` 不同；scalar select 則寫選定值。一般有 env 的驗證只對明確覆寫查當前選單，不把選單當 raw branch 的完整值域。
 
 要提供明確動作，使用 [`OptionCommand`](options.py) 或 [`InputCommand`](model.py)。Option command 只由當前匹配的選項提供；field command 掛在欄位或 active model。`run_command` 只改掛載欄位及後代；求值的路徑相對於該欄位，不補參與欄位的缺值。Callable 讀深度唯讀的 [`FormCommandSnapshot`](commands.py)，回 `FormCommandResult(selection, structure, input)`，以整個掛載子樹為單位。未知、不適用或執行失敗的命令不安裝候選。
+
+### InputSuggestions
 
 [`InputSuggestions`](model.py) 提供不限制合法值的下拉建議。切換文字／下拉只改呈現、不改原稿或 dirty 狀態。使用資料命令 preparer 的宿主先在 guard 中呼叫 `run_presentation_command`，回 False 再準備資料命令。
 
@@ -38,6 +40,6 @@ Form 的 JSON complex 表示與解析使用 [`core.complex_codec`](../../core/co
 
 [`FormInput.to_json`／`from_json`](model.py) 使用 `{data, selections}`，沒有明確覆寫時 `selections` 是空 list。還原用 [`FormState.restore_input`](model.py)，不是把存檔欄位當作一批普通 write。相容性判準見 [ADR-0079〈保存與還原〉](../../../../docs/adr/0079-form-field-transitions.md#保存與還原)。還原依存檔清單的長度與位置逐項補新欄位；不相容的 selection 回初值並列 dropped，無 discriminator 的 union 原樣保留，不猜 branch。還原不呼叫 converter、查選項或驗證來源；缺 library key 或無效 leaf 留到一般驗證。成功一次安裝，base 不變。宿主從 dropped paths 報告不相容欄位。
 
-`is_dirty` 用 `FormInput.same_as` 比對 model、原稿和選項覆寫，與已求值的 `changes(env)` 不同。整數與浮點數按數值比對，bool 不當成數字。安裝後依序同步通知 subscriber；單一 subscriber 故障記 log，不回滾或擋住其餘通知。宿主 guard 應涵蓋這一輪通知與發布，允許讀取，不允許重入修改。
+`is_dirty` 用 `FormInput.same_as` 比對 model、原稿和選項覆寫，與已求值的 `changes(env)` 不同。整數與浮點數按數值比對，bool 不當成數字。`install_input`／`restore_input` 安裝後依序同步通知 subscriber，單一 subscriber 故障記 log，不回滾或擋住其餘通知。`reset()` 直接跑 callbacks，例外會傳出，不能沿用安裝的隔離保證。
 
 需要從 cfg 或持久 Spec 生成宣告，讀 [Form adapter](../form_adapter/README.md)。需要 Qt 編輯草稿，讀 [FormEditor](../widgets/form/README.md)。
