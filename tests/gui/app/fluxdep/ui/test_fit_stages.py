@@ -7,6 +7,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from PIL import Image
+from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QComboBox,
     QLineEdit,
@@ -123,7 +124,8 @@ def test_opening_filter_enables_search_and_reopening_keeps_display_and_undo(
     driver.click(object_name="fluxdep.fit.stage.filter")
     assert driver.observe("Show changes").checked is False
     assert driver.observe(object_name=erased).checked is True
-    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 0/4"))
+    # Returning to unchanged data keeps the completed preview, not a new debounce.
+    assert driver.observe(object_name=status).text.startswith("Selected 0/4")
     assert driver.plots().axes[0].xlim == zoom
     reopened = driver.screenshot(tmp_path / "05-filter-reopened.png")
     assert _red_tint_area(reopened) > _red_tint_area(without_tint) + 10_000
@@ -137,6 +139,64 @@ def test_opening_filter_enables_search_and_reopening_keeps_display_and_undo(
     )
     restored = driver.screenshot(tmp_path / "06-filter-restored.png")
     assert _red_tint_area(restored) < _red_tint_area(reopened) - 10_000
+
+
+def test_filter_refreshes_after_align_and_sample_edits_without_losing_zoom(
+    qapp, onetone_controller, tmp_path
+):
+    view = MainWindow(onetone_controller)
+    view.show()
+    driver = ComponentDriver(view)
+    canvas = "fluxdep.picker.spectrum"
+    status = "fluxdep.picker.status"
+    try:
+        driver.click(object_name="fluxdep.stage.sample")
+        driver.select_tab("Fit")
+        qt_until(
+            lambda: driver.observe(object_name=status).text.startswith("Selected 2/2")
+        )
+        first_axes = driver.plots().axes[0]
+        driver.wheel_at(
+            driver.plot_point(
+                sum(first_axes.xlim) / 2, sum(first_axes.ylim) / 2, object_name=canvas
+            ),
+            steps=1,
+        )
+        zoom = driver.plots().axes[0].xlim
+        driver.screenshot(tmp_path / "01-filter-zoomed.png")
+
+        driver.select_tab("Spectra")
+        driver.click(object_name="fluxdep.stage.align")
+        driver.enter_text(value="0.25", object_name="fluxdep.picker.half")
+        driver.screenshot(tmp_path / "02-alignment-edited.png")
+        driver.select_tab("Fit")
+        qt_until(
+            lambda: driver.observe(object_name=status).text.startswith("Selected 2/2")
+        )
+        assert driver.plots().axes[0].xlim == zoom
+        driver.screenshot(tmp_path / "03-filter-realigned.png")
+        driver.click("Reset view (Home)")
+        assert driver.plots().axes[0].xlim != first_axes.xlim
+
+        driver.select_tab("Spectra")
+        driver.click(object_name="fluxdep.stage.sample")
+        driver.press_key(Qt.Key.Key_End, object_name="fluxdep.picker.threshold")
+        driver.screenshot(tmp_path / "04-sample-no-points.png")
+        driver.select_tab("Fit")
+        assert driver.observe("Select points on a spectrum first.").visible
+        driver.screenshot(tmp_path / "05-filter-no-points.png")
+
+        driver.select_tab("Spectra")
+        driver.click("Undo")
+        driver.select_tab("Fit")
+        qt_until(
+            lambda: driver.observe(object_name=status).text.startswith("Selected 2/2")
+        )
+        driver.screenshot(tmp_path / "06-filter-restored.png")
+    finally:
+        close_discarding_changes(view)
+        view.deleteLater()
+        qapp.processEvents()
 
 
 def test_search_inputs_lock_until_every_sampled_spectrum_has_a_published_mask(

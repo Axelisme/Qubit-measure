@@ -516,8 +516,8 @@ class AnalyzePanelWidget(QWidget):
 
         Locks gate the stage bar's clicks; this entry still shows a locked
         stage with its inputs disabled when returning to Fit. Opening Filter
-        publishes missing masks and keeps any existing input and Undo. Search/show detach the
-        Filter view and never cancel its context. Search forms/progress refresh
+        publishes missing masks and keeps its view, input and Undo. Search/Show
+        pause Filter previews without retiring the view. Search forms/progress refresh
         from the app owner. Invalid tab raises ValueError; foreign-thread
         access raises RuntimeError.
         This does not raise or activate the top-level window.
@@ -537,23 +537,11 @@ class AnalyzePanelWidget(QWidget):
             self._refresh_show()
 
     def activate(self) -> None:
-        """Refresh the singleton; on Filter, rebuild the stage's view.
-
-        Explicit refresh; MainWindow routes Fit page entries through show_tab.
-        Reattach Filter with its previous display settings and publish missing masks.
-        """
-        self._refresh_search()
-        if self._tab == "filter":
-            self._filter.detach()
-            self._filter.attach()
-        self._refresh_stages()
+        """Resume the current stage and read the latest app state on the Qt owner."""
+        self.show_tab(self._tab)
 
     def detach(self) -> None:
-        """Retire Filter's view without cancelling the app context.
-
-        Call when leaving the Fit page. Other stages/forms remain intact.
-        The owner retains Filter input until app disposal.
-        """
+        """Pause Filter previews when leaving Fit; retain all stages and input."""
         self._filter.detach()
 
     # --- Search actions --------------------------------------------------

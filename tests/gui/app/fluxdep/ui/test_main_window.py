@@ -455,7 +455,9 @@ def test_onetone_threshold_and_undo_survive_return_from_align(
     threshold = "fluxdep.picker.threshold"
     status = "fluxdep.picker.status"
     try:
+        align = editor(view)
         driver.click(object_name=_SAMPLE)
+        sample = editor(view)
         before = driver.observe(object_name=status).text
         assert before == "Threshold: 1, points: 2"
         driver.screenshot(tmp_path / "01-sample-open.png")
@@ -464,8 +466,10 @@ def test_onetone_threshold_and_undo_survive_return_from_align(
         driver.screenshot(tmp_path / "02-threshold.png")
 
         driver.click(object_name=_ALIGN)
+        assert editor(view) is align
         driver.screenshot(tmp_path / "03-onetone-align.png")
         driver.click(object_name=_SAMPLE)
+        assert editor(view) is sample
         assert driver.observe(object_name=status).text == "Threshold: 100, points: 0"
         assert driver.observe("Undo").enabled
         driver.click("Undo")

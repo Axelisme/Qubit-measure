@@ -37,7 +37,7 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 | J1 資料可用性 | 在 Spectra 載入並預覽 OneTone 或 TwoTone HDF5。 |
 | J2 對齊 | 在 Spectra → Align 拖線，或在 **Half:**、**Integer:** 輸入儀器原生值後按 Enter。拖曳中兩格跟著預覽，放開才提交。Enter 允許線靠得很近，但兩線不能重合；不合法的輸入保留在紅框內。也可在 **Alignment source:** 選一張獨立的已對齊譜。沒有對齊結果時，第一次打開就發布初始對齊。拖曳放開、Enter、Swap Lines、Auto Align 或 Undo 改線時，立即發布並將來源切回 **None**。勾選 **Flux jump before this spectrum** 立即標記這張譜和載入順序的前一張之間有 flux jump，不改對齊、來源、選區或 fit，也不占 Undo。首張譜沒有前一張，因此停用勾選框；移除首張後，新的首張保留原勾選值，但該值沒有作用。標記會寫入分析工作檔。 |
 | J3 採樣 | 在 Spectra → Sample，OneTone 第一次打開就發布預設門檻的峰。拖曳 Threshold 時只預覽，放開時提交；鍵盤改值或 Undo 則立即提交；TwoTone 第一次開啟和每次改點的提交都在背景偵測，算完就發布。不必先對齊。 |
-| J6 剔除 | 在 Fit → Filter 打開跨譜 Selector。對有點且還沒有遮罩的譜先發布全選。拖曳 Min distance 時只預覽，放開時提交。鍵盤改值、放開筆刷、整譜選取或擦除、Undo 都立即提交。每張有點的譜完成 Filter 後才解鎖搜尋輸入與 Search 按鈕。 |
+| J6 剔除 | 在 Fit → Filter 打開跨譜 Selector。對有點且還沒有遮罩的譜先發布全選。Min distance 用百分比顯示。拖曳 0–10% 的滑桿時只預覽，放開才提交。可在數字框輸入更大的值，按 Enter 或離開欄位即提交。放開筆刷、整譜選取或擦除、Undo 都立即提交。每張有點的譜完成 Filter 後才解鎖搜尋輸入與 Search 按鈕。 |
 | J4 躍遷假設與搜尋 | 在 Fit → Search 指定資料庫、參數範圍及 transitions，以採樣及篩選的點搜尋 EJ／EC／EL。 |
 | J5 驗收 | 在 Fit → Show 看結果疊圖，配合 Search 頁的診斷圖判讀。工具驗證通過不等於物理校準正確。 |
 
@@ -48,6 +48,8 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 新載入的譜以來源檔案的絕對 realpath 為身分。不同 run 的 `data.h5` 可以並存，同一路徑重複載入會報錯，經過符號連結也一樣。要重新載入，先按 **Remove**。**Spectrum** 與 J2、Load 的 **Alignment source:** 都顯示「上層目錄/檔名」，滑鼠停在選項上可看完整身分。J3 結果預覽與 J5 過期原因也用顯示名。程式指定譜及錯誤訊息用身分，不用顯示名。
 
 **Alignment source:** 只列已對齊、沒有來源的其他譜。不篩儀器、單位或線距；直接使用來源的數字，不換算。來源改線時，跟隨的譜一起更新。來源改選另一張譜時，跟隨的譜改指同一張，關係不形成鏈。選 **None** 或移除來源時，跟隨的譜保留當下的線。
+
+Spectra／Fit、Align／Sample 與 Filter／Search／Show 切換時沿用已開啟的頁面。隱藏的頁面不接收快捷鍵，也不送出新預覽。點或對齊在 Filter 隱藏時改變，回來才更新一次；沒變就沿用上一張圖。換譜時重建 Align 和 Sample，還原各自在記憶體的視野與設定。
 
 ### TwoTone 採點
 
@@ -121,7 +123,7 @@ Export 顯示 predictor offset、各儀器的 signed period 和單位、譜數�
 
 `publication_status.py` 定義階段的發布狀態，並替 owner 記錄同步寫入失敗的原因。畫面從 `FluxDepInteractiveOwner.page_status` 讀狀態。
 
-Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點雲。若外部寫入與 Session 分歧，下次 J6 提交以 Session 為準。移除光譜會丟掉該譜的 context 和顯示設定。若 Filter session 有該譜的遮罩，一併丟掉遮罩並清掉 Filter 的 Undo，避免還原同名譜的舊遮罩。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。替換 J3 或 J6 editor 只解除預覽回呼，不等待背景工作。
+Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點雲。若外部寫入與 Session 分歧，下次 J6 提交以 Session 為準。移除光譜會丟掉該譜的 context 和顯示設定。若 Filter session 有該譜的遮罩，一併丟掉遮罩並清掉 Filter 的 Undo，避免還原同名譜的舊遮罩。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。Open 或關窗會釋放保留的 editor。移除譜會釋放該譜的 editor 與持有它底圖的 Filter editor。替換 J3 或 J6 editor 只解除預覽回呼，不等待背景工作。
 
 ### 關窗
 

@@ -119,6 +119,8 @@ class FindPointsWidget(QtWidgets.QWidget):
         super().__init__()
         self._scope = LifetimeScope(self)
         self._input_stopped = False
+        self._page_active = True
+        self._refresh_on_resume = False
         self._context = context
         self._read_saved_points = read_saved_points
         self._saved_points = (
@@ -172,6 +174,7 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._keys = SpectrumKeys(self._scope, self, self._canvas)
         self._connect_canvas()
         dock = QtWidgets.QDockWidget("Detection", window)
+        self._detection = dock
         dock.setObjectName(picker_object_name("detection"))
         dock.setFeatures(
             dock.DockWidgetFeature.DockWidgetMovable
@@ -359,6 +362,10 @@ class FindPointsWidget(QtWidgets.QWidget):
         """
         if not self._input_open():
             return
+        if not self._page_active:
+            self._refresh_on_resume = True
+            return
+        self._refresh_on_resume = False
         params = self._observed.params
         current = self._preview.current(params)
         stages = self._missing_stages(current)
@@ -534,8 +541,12 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._hover_pixel = (event.x, self._figure.bbox.height - event.y)
 
     def _leave_canvas(self, _event: Event) -> None:
-        self._hover_pixel = None
-        self._render_cursor()
+        if self._hover_pixel is not None:
+            self._hover_pixel = None
+            if self._page_active:
+                self._render_cursor()
+            else:
+                self._refresh_on_resume = True
 
     def _check_mouse_capture(
         self, _watched: QtCore.QObject | None, event: QtCore.QEvent | None
@@ -544,11 +555,19 @@ class FindPointsWidget(QtWidgets.QWidget):
             QtCore.QEvent.Type.UngrabMouse,
             QtCore.QEvent.Type.Hide,
         ):
-            self._hover_pixel = None
-            self._hide_points = False
-            self._discard_stroke()
-            self._render()
+            self._clear_pointer_preview()
         return False
+
+    def _clear_pointer_preview(self) -> None:
+        if self._hover_pixel is None and not (self._hide_points or self._vertices):
+            return
+        self._hover_pixel = None
+        self._hide_points = False
+        self._discard_stroke()
+        if self._page_active:
+            self._render()
+        else:
+            self._refresh_on_resume = True
 
     def _paint_tentative(self, segment: tuple[BrushPoint, ...]) -> None:
         mask = self._tentative_mask
@@ -618,6 +637,30 @@ class FindPointsWidget(QtWidgets.QWidget):
             self._tabs.setCurrentIndex(settings.tab)
         self._tab_changed(settings.tab)
 
+    def set_page_active(self, *, active: bool) -> None:
+        """Suspend hidden-page input and debounce, or resume the kept editor.
+
+        Return a floating Detection dock to the editor when leaving the page.
+        Already submitted previews can finish into the cache while hidden.
+        """
+        if active == self._page_active or self._scope.closed:
+            return
+        self._page_active = active
+        if active:
+            if self._detection.isHidden():
+                self._detection.show()
+            if self._refresh_on_resume:
+                self._reproject_toolbar()
+                self.update_points()
+        else:
+            if self._timer.isActive():
+                self._cancel_preview()
+                self._refresh_on_resume = True
+            self._clear_pointer_preview()
+            self._spectrum_view.cancel_drag()
+            if self._detection.isFloating():
+                _close_detection(self._detection)
+
     def stop_input(self) -> None:
         """Keep the plot mounted but stop edits and pending preview submissions."""
         self._input_stopped = True
@@ -657,7 +700,7 @@ class FindPointsWidget(QtWidgets.QWidget):
         self.setEnabled(False)
 
     def _execute(self, operation: Callable[[], object]) -> None:
-        if not self._input_open():
+        if not self._page_active or not self._input_open():
             return
         try:
             operation()
@@ -693,6 +736,9 @@ class FindPointsWidget(QtWidgets.QWidget):
         if point_inputs_changed:
             self._discard_stroke()
         self._observed = state
+        if not self._page_active:
+            self._refresh_on_resume = True
+            return
         self._reproject_toolbar()
         if params_changed or previous_saved is not self._saved_points:
             self.update_points()
@@ -715,7 +761,7 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._context.plugin.run_background(compute, deliver, on_error)
 
     def _start_preview(self) -> None:
-        if not self._input_open():
+        if not self._page_active or not self._input_open():
             return
         generation, request = self._generation, self._pending
         if request is None:
@@ -725,9 +771,12 @@ class FindPointsWidget(QtWidgets.QWidget):
             if generation == self._generation and self._input_open():
                 self._pending = None
                 self._preview.accept(request.params, result)
-                self._ready = True
-                self._project_page(self._preview.current(self._observed.params))
-                self._show_status()
+                if self._page_active:
+                    self._ready = True
+                    self._project_page(self._preview.current(self._observed.params))
+                    self._show_status()
+                else:
+                    self._refresh_on_resume = True
 
         def error(exc: BackgroundError) -> None:
             if generation == self._generation and self._input_open():
