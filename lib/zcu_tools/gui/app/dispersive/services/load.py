@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
+from zcu_tools.analysis.flux import select_fixed_flux_values
 from zcu_tools.analysis.fluxdep import project_native_spectrum
 from zcu_tools.analysis.fluxdep.native import project_labber_spectrum
 from zcu_tools.analysis.spectrum import SpectrumData, format_rawdata
@@ -61,21 +62,17 @@ class LoadService:
 
         model = loaded.params.build_predictor()
         onetone = self._state.onetone
-        if onetone is not None and onetone.device not in loaded.flux.period:
-            raise ValueError(
-                f"Loaded one-tone device {onetone.device!r} is not in predictor "
-                f"{str(path)!r}; available devices: {list(loaded.flux.period)}"
-            )
         if onetone is not None:
             raw = onetone.raw.copy()
-            raw["fluxs"], zero_devices = project_onetone_flux(
+            projection = project_onetone_flux(
                 loaded.flux.to_frame(),
                 onetone.device,
                 onetone.unit,
                 raw["dev_values"],
                 onetone.device_snapshot,
             )
-            onetone = replace(onetone, raw=raw, zero_devices=zero_devices)
+            raw["fluxs"] = projection.fluxs
+            onetone = replace(onetone, raw=raw, zero_devices=projection.zero_devices)
         self._state.set_fit_inputs(
             FluxoniumInputs(model.params, loaded.flux),
             predictor=str(path),
@@ -110,11 +107,8 @@ class LoadService:
             )
         frame = inputs.flux.to_frame()
         device = device.strip()
-        if device not in frame.devices:
-            raise ValueError(
-                f"Source device {device!r} is not in predictor flux frame; "
-                f"available devices: {list(frame.devices)}"
-            )
+        # Reject an unknown scan device before opening the spectrum.
+        select_fixed_flux_values(frame, device)
         name = os.path.realpath(filepath)
         source = read_spectrum_source(name)
         if isinstance(source, Container):
@@ -134,12 +128,10 @@ class LoadService:
             projected.dev_values, projected.freqs_mhz * 1e6, projected.signals
         )
         dev_values = dev_values.astype(np.float64)
-        fluxs, zero_devices = project_onetone_flux(
-            frame, device, unit, dev_values, snapshot
-        )
+        projection = project_onetone_flux(frame, device, unit, dev_values, snapshot)
         raw = SpectrumData(
             dev_values=dev_values,
-            fluxs=fluxs,
+            fluxs=projection.fluxs,
             freqs=freqs.astype(np.float64),
             signals=signals2d.astype(np.complex128),
         )
@@ -150,7 +142,7 @@ class LoadService:
                 device=device,
                 unit=unit,
                 device_snapshot=snapshot,
-                zero_devices=zero_devices,
+                zero_devices=projection.zero_devices,
             )
         )
         return name

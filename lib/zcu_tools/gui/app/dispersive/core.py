@@ -1,6 +1,7 @@
 """Qt-free projection and export for dispersive analysis (ADR-0072)."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from numpy.typing import NDArray
 from zcu_tools.analysis.flux import (
     FluxFrame,
     flux_from_device_values,
-    require_compatible_device_units,
+    select_fixed_flux_values,
 )
 from zcu_tools.datafile import Container, LabberData
 from zcu_tools.device import snapshot_scalar_values
@@ -43,40 +44,43 @@ def onetone_source_snapshot(
     return None
 
 
+@dataclass(frozen=True)
+class OnetoneFluxProjection:
+    """One-tone flux axis in Phi0 and names of devices assumed to be at zero."""
+
+    fluxs: NDArray[np.float64]
+    zero_devices: tuple[str, ...]
+
+
 def project_onetone_flux(
     frame: FluxFrame,
     device: str,
     unit: str,
     dev_values: NDArray[np.float64],
     snapshot: Mapping[str, Mapping[str, object]] | None,
-) -> tuple[NDArray[np.float64], tuple[str, ...]]:
-    """Return the one-tone flux axis in Phi0 and device names assumed zero.
+) -> OnetoneFluxProjection:
+    """Project a one-dimensional dev_values axis in the scanned device's unit.
 
-    The scanned device uses only the axis. Other predictor devices use recorded
-    scalars when present and contribute zero otherwise. Ignore devices outside
-    the predictor. Raise ValueError for an unknown scanned device, an invalid
-    used value, or incompatible units. No unit conversion is performed.
+    Return fluxs as a one-dimensional Phi0 axis in the same sample order, and
+    zero_devices as the names of other predictor devices without a recorded
+    value. Those devices contribute zero. The scan uses only dev_values, not
+    its own snapshot setting. Raise ValueError for an unknown scanned device,
+    an invalid used value, or incompatible units. No conversion is performed.
     """
-    if device not in frame.devices:
-        raise ValueError(
-            f"Source device {device!r} is not in predictor flux frame; "
-            f"available devices: {list(frame.devices)}"
-        )
-    require_compatible_device_units(device, unit, frame.devices[device].unit)
-    others = tuple(name for name in frame.devices if name != device)
-    scalars = snapshot_scalar_values(snapshot or {}, others)
-    values: dict[str, float] = {}
-    for name, scalar in scalars.items():
-        require_compatible_device_units(name, scalar.unit, frame.devices[name].unit)
-        values[name] = scalar.value
+
+    def read_value(name: str) -> tuple[float, str] | None:
+        scalar = snapshot_scalar_values(snapshot or {}, (name,)).get(name)
+        return None if scalar is None else (scalar.value, scalar.unit)
+
+    fixed = select_fixed_flux_values(frame, device, unit, read_value=read_value)
     fluxs = np.array(
         [
-            flux_from_device_values(frame, {**values, device: float(value)})
+            flux_from_device_values(frame, {**fixed.fixed_values, device: float(value)})
             for value in dev_values
         ],
         dtype=np.float64,
     )
-    return fluxs, tuple(name for name in others if name not in scalars)
+    return OnetoneFluxProjection(fluxs, fixed.zero_devices)
 
 
 def export_dispersive_fit(

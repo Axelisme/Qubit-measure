@@ -59,10 +59,10 @@ class LoadOnetoneDialog(NativeSpectrumDialog):
         unit: str,
         dev_values: NDArray[np.float64],
     ) -> str:
-        _, zero_devices = project_onetone_flux(
+        projection = project_onetone_flux(
             self._frame, device, unit, dev_values, onetone_source_snapshot(source)
         )
-        return zero_devices_notice(zero_devices)
+        return zero_devices_notice(projection.zero_devices)
 
     def result_request(self) -> LoadOnetoneRequest | None:
         """Return explicit source choices, or None without path/required fields."""

@@ -115,11 +115,12 @@ spectrum = (
 sp_dev_values, sp_freqs, sp_signals = format_rawdata(
     spectrum.dev_values, spectrum.freqs_mhz * 1e6, spectrum.signals,
 )
-sp_fluxs, zero_devices = project_onetone_flux(
+projection = project_onetone_flux(
     frame, device, spectrum.unit, sp_dev_values, onetone_source_snapshot(source),
 )
-if zero_devices:
-    print(f"No recorded value; assuming zero for: {', '.join(zero_devices)}")
+sp_fluxs = projection.fluxs
+if projection.zero_devices:
+    print(f"No recorded value; assuming zero for: {', '.join(projection.zero_devices)}")
 ```
 
 ```python

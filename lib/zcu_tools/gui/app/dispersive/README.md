@@ -59,7 +59,7 @@ Output 和 Entry 第一次空白，Browse 從程序工作目錄開始。兩欄�
 
 ### `project_onetone_flux`
 
-[`gui.app.dispersive.core.project_onetone_flux(frame, device, unit, dev_values, snapshot)`](core.py) 回傳 `(fluxs, zero_devices)`，分別是 Φ0 軸與當 0 的儀器名稱 tuple。使用 predictor 的 `flux.to_frame()`、譜的掃描軸和單位，以及 `onetone_source_snapshot(source)` 讀出的 acquisition snapshot。Notebook 可用這兩個無 Qt 的函式，不必自行解讀 snapshot 值。
+[`gui.app.dispersive.core.project_onetone_flux(frame, device, unit, dev_values, snapshot)`](core.py) 接收一維掃描軸，回傳 `OnetoneFluxProjection`。其中 `fluxs` 是一維 Φ0 軸，`zero_devices` 是當 0 的儀器名稱 tuple。使用 predictor 的 `flux.to_frame()`、譜的掃描軸和單位，以及 `onetone_source_snapshot(source)` 讀出的 acquisition snapshot。Notebook 可用這兩個無 Qt 的函式，不必自行解讀 snapshot 值。
 
 ### `export_dispersive_fit`
 

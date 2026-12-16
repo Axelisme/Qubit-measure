@@ -67,7 +67,9 @@ def test_load_onetone_derives_flux_from_recorded_predictor(onetone_hdf5):
     assert st.onetone.device == "bias"
 
 
-def test_labber_unknown_device_does_not_replace_loaded_one_tone(onetone_hdf5):
+def test_labber_unknown_device_is_rejected_before_opening_source(
+    onetone_hdf5, tmp_path
+):
     path, *_ = onetone_hdf5
     state = DispersiveState()
     state.set_fit_inputs(_inputs())
@@ -77,7 +79,7 @@ def test_labber_unknown_device_does_not_replace_loaded_one_tone(onetone_hdf5):
     assert original is not None
     versions = state.version.snapshot()
     with pytest.raises(ValueError, match="unknown.*bias"):
-        service.load_onetone(path, "unknown")
+        service.load_onetone(str(tmp_path / "unreadable.hdf5"), "unknown")
     assert state.onetone is original
     assert state.version.snapshot() == versions
 

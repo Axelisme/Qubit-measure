@@ -63,7 +63,7 @@ import numpy as np
 
 %autoreload 2
 import zcu_tools.notebook.analysis.fluxdep as zf
-from zcu_tools.analysis.flux import device_value_at_flux, require_compatible_device_units
+from zcu_tools.analysis.flux import device_value_at_flux, select_fixed_flux_values
 from zcu_tools.analysis.fluxdep.models import (
     DeviceSnapshotValue,
     NativePoints,
@@ -148,24 +148,19 @@ if not isinstance(predictor_file.params, FluxoniumParams):
     raise ValueError("Select a fluxonium predictor")
 frame = predictor_file.flux.to_frame()
 scan = session.spectrums[source_key]
-if scan.device not in frame.devices:
-    raise ValueError(f"Scan device {scan.device!r} is not in the predictor.")
-require_compatible_device_units(scan.device, scan.unit, frame.devices[scan.device].unit)
 recorded = scan.device_snapshot or {}
-fixed_values = {}
-zero_devices = []
-for name, calibration in frame.devices.items():
-    if name == scan.device:
-        continue
-    if name not in recorded:
-        zero_devices.append(name)
-        continue
-    require_compatible_device_units(name, recorded[name]["unit"], calibration.unit)
-    fixed_values[name] = recorded[name]["value"]
-if zero_devices:
-    print(f"No recorded value; assuming zero for: {', '.join(zero_devices)}")
-flux_half = device_value_at_flux(frame, fixed_values, device_name=scan.device, flux=0.5)
-flux_int = device_value_at_flux(frame, fixed_values, device_name=scan.device, flux=1.0)
+
+
+def read_fixed_value(name):
+    scalar = recorded.get(name)
+    return None if scalar is None else (scalar["value"], scalar["unit"])
+
+
+fixed = select_fixed_flux_values(frame, scan.device, scan.unit, read_value=read_fixed_value)
+if fixed.zero_devices:
+    print(f"No recorded value; assuming zero for: {', '.join(fixed.zero_devices)}")
+flux_half = device_value_at_flux(frame, fixed.fixed_values, device_name=scan.device, flux=0.5)
+flux_int = device_value_at_flux(frame, fixed.fixed_values, device_name=scan.device, flux=1.0)
 ```
 
 Prepare a separate grid for the pickers. The session keeps the loaded arrays in
