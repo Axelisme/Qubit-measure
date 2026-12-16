@@ -11,7 +11,12 @@ from numpy.typing import NDArray
 
 from .kernel import KernelContext, RowPlan, SegmentTable
 from .kernels._dop853 import DP54_MIN_BUDGET
-from .kernels._dop853_opencl import ROWS_PER_BATCH, OpenCLBackend, OpenCLDOP853
+from .kernels._dop853_opencl import (
+    ROWS_PER_BATCH,
+    OpenCLBackend,
+    OpenCLDOP853,
+    OpenCLUnavailable,
+)
 from .kernels.dop853 import DOP853Plan, cpu_dp54_rows
 from .kernels.flux_dop853 import FluxDOP853Plan
 
@@ -31,8 +36,8 @@ _DP54_GPU_WORK_SCALE = 0.68
 def warmup_opencl(dimension: int) -> tuple[str, ...]:
     """Build both OpenCL endpoint variants for the given retained state count.
 
-    Return build failure reasons, or an empty tuple if both builds succeed,
-    OpenCL cannot be used on this host, or the dimension exceeds the GPU limit.
+    Return initialization or build failure reasons. Skip hosts without
+    pyopencl or an FP64 GPU and dimensions outside the GPU limit.
     This only fills the disk cache; it does not run the device's numerical
     self-test or bypass runtime routing and validation.
     """
@@ -40,13 +45,14 @@ def warmup_opencl(dimension: int) -> tuple[str, ...]:
         return ()
     try:
         runner = OpenCLDOP853()
-    except RuntimeError:
-        # No OpenCL dependency, FP64 GPU or usable context on this host.
+    except OpenCLUnavailable:
         return ()
+    except (OSError, RuntimeError, ValueError) as error:
+        return (f"DOP853 OpenCL initialization failed: {error}",)
     with closing(runner):
         failures = (
-            runner.compile_variant(dimension, dp54=False),
-            runner.compile_variant(dimension, dp54=True),
+            runner.compile_variant(dimension, dp54=False, record_rejection=False),
+            runner.compile_variant(dimension, dp54=True, record_rejection=False),
         )
     return tuple(reason for reason in failures if reason is not None)
 

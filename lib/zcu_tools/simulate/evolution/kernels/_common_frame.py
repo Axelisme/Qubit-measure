@@ -12,7 +12,7 @@ from numpy.typing import NDArray
 
 from ...compilation import warmup_njit
 from .._envelope import sample_value
-from ._secular import CoherenceBlocks, LabBathStep, split_lab_bath_step
+from ._secular import LAB_BATH_STEP_TYPE, split_lab_bath_step
 
 
 class Channels(NamedTuple):
@@ -190,7 +190,6 @@ def remainder_channels(channels, labels, groups, powers):
 _RO_FLOAT_VECTOR = types.Array(types.float64, 1, "C", readonly=True)
 _RO_INT_VECTOR = types.Array(types.int64, 1, "C", readonly=True)
 _RO_COMPLEX_STACK = types.Array(types.complex128, 3, "C", readonly=True)
-_RO_FLOAT_MATRIX = types.Array(types.float64, 2, "C", readonly=True)
 _CHANNELS = types.NamedTuple(
     (
         _RO_FLOAT_VECTOR,
@@ -223,14 +222,7 @@ _PACKED_ENTRIES = types.Tuple(
     (types.int64[::1], types.int64[::1], types.complex128[::1])
 )
 _DYNAMICS = types.Tuple((_CHANNELS, _ENVELOPE_ARGS, _PACKED_ENTRIES))
-_COHERENCE_BLOCKS = types.NamedTuple(
-    (_RO_INT_VECTOR,) * 3 + (types.Array(types.complex128, 1, "C", readonly=True),),
-    CoherenceBlocks,
-)
-_LAB_BATH_STEP = types.NamedTuple(
-    (_RO_FLOAT_MATRIX, _RO_FLOAT_MATRIX, _COHERENCE_BLOCKS, types.float64),
-    LabBathStep,
-)
+_LAB_BATH_STEP = LAB_BATH_STEP_TYPE
 
 
 @warmup_njit(

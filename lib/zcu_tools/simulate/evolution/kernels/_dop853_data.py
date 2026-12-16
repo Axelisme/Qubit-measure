@@ -3,7 +3,7 @@
 from typing import NamedTuple
 
 import numpy as np
-from numba import types
+from numba import njit, types
 from numpy.typing import NDArray
 
 from ...compilation import warmup_njit
@@ -263,7 +263,7 @@ def pack_segments(table: SegmentTable, *, include_flux: bool = False) -> Segment
     )
 
 
-@warmup_njit("(float64, DRIVE_CONTEXT_TYPE)", nogil=True)
+@njit(nogil=True, cache=True)
 def hamiltonian(time, context):
     """Return H0 plus drives in row eigenbasis at interval-local time in ns."""
     size = context.models.energies.shape[1]

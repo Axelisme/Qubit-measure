@@ -4,18 +4,16 @@ import numpy as np
 from numba import types
 
 from ...compilation import warmup_njit
-from ._secular import CoherenceBlocks, LabBathStep, split_lab_bath_step
+from ._secular import (
+    COHERENCE_BLOCKS_TYPE,
+    LAB_BATH_STEP_TYPE,
+    LabBathStep,
+    split_lab_bath_step,
+)
 
 _RO_INT_VECTOR = types.Array(types.int64, 1, "C", readonly=True)
-_RO_FLOAT_MATRIX = types.Array(types.float64, 2, "C", readonly=True)
-COHERENCE_BLOCKS_TYPE = types.NamedTuple(
-    (_RO_INT_VECTOR,) * 3 + (types.Array(types.complex128, 1, "C", readonly=True),),
-    CoherenceBlocks,
-)
-_LAB_BATH_STEP = types.NamedTuple(
-    (_RO_FLOAT_MATRIX, _RO_FLOAT_MATRIX, COHERENCE_BLOCKS_TYPE, types.float64),
-    LabBathStep,
-)
+_COHERENCE_BLOCKS = COHERENCE_BLOCKS_TYPE
+_LAB_BATH_STEP = LAB_BATH_STEP_TYPE
 
 
 @warmup_njit(
@@ -43,7 +41,7 @@ def _root(parents, index):
     return index
 
 
-@warmup_njit("(complex128[:, :, ::1], COHERENCE_BLOCKS_TYPE)", nogil=True)
+@warmup_njit("(complex128[:, :, ::1], _COHERENCE_BLOCKS)", nogil=True)
 def _sectors(unitaries, blocks):
     size = unitaries.shape[1]
     hilbert = np.arange(size)
@@ -69,7 +67,7 @@ def _sectors(unitaries, blocks):
     return sectors, joined
 
 
-@warmup_njit("(complex128[:, :, ::1], COHERENCE_BLOCKS_TYPE)", nogil=True)
+@warmup_njit("(complex128[:, :, ::1], _COHERENCE_BLOCKS)", nogil=True)
 def _coherence_probes(unitaries, blocks):
     sectors, joined = _sectors(unitaries, blocks)
     size = len(sectors)

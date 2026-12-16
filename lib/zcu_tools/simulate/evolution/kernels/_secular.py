@@ -717,12 +717,12 @@ class LabBathStep(NamedTuple):
 
 _COHERENCE_INDICES = types.Array(types.int64, 1, "C", readonly=True)
 _COHERENCE_VALUES = types.Array(types.complex128, 1, "C", readonly=True)
-_COHERENCE_BLOCKS_TYPE = types.NamedTuple(
+COHERENCE_BLOCKS_TYPE = types.NamedTuple(
     (_COHERENCE_INDICES,) * 3 + (_COHERENCE_VALUES,), CoherenceBlocks
 )
 _BATH_MATRIX = types.Array(types.float64, 2, "C", readonly=True)
-_LAB_BATH_STEP_TYPE = types.NamedTuple(
-    (_BATH_MATRIX, _BATH_MATRIX, _COHERENCE_BLOCKS_TYPE, types.float64), LabBathStep
+LAB_BATH_STEP_TYPE = types.NamedTuple(
+    (_BATH_MATRIX, _BATH_MATRIX, COHERENCE_BLOCKS_TYPE, types.float64), LabBathStep
 )
 _READONLY_UNITARY = types.Array(types.complex128, 2, "C", readonly=True)
 _LAB_FRAMES = types.UniTuple(types.complex128[::1], 2)
@@ -766,7 +766,7 @@ def _lab_coherence_blocks(
     return blocks, rate
 
 
-@warmup_njit("(_COHERENCE_BLOCKS_TYPE, int64)", nogil=True)
+@warmup_njit("(COHERENCE_BLOCKS_TYPE, int64)", nogil=True)
 def power_coherence_blocks(blocks, count):
     """Return the disjoint-block map composed count times for a frozen block."""
     values = np.empty_like(blocks.values)
@@ -781,8 +781,8 @@ def power_coherence_blocks(blocks, count):
 
 
 @warmup_njit(
-    "(complex128[:, ::1], _BATH_MATRIX, _COHERENCE_BLOCKS_TYPE, _COHERENCE_VALUES)",
-    "(complex128[:, ::1], _BATH_MATRIX, _COHERENCE_BLOCKS_TYPE, Optional(_COHERENCE_VALUES))",
+    "(complex128[:, ::1], _BATH_MATRIX, COHERENCE_BLOCKS_TYPE, _COHERENCE_VALUES)",
+    "(complex128[:, ::1], _BATH_MATRIX, COHERENCE_BLOCKS_TYPE, Optional(_COHERENCE_VALUES))",
     nogil=True,
 )
 def apply_lab_coherences(rho, decay, blocks, values):
@@ -864,11 +864,11 @@ class GateBathBatch(NamedTuple):
 
 
 _BATH_BATCH_MATRICES = types.Array(types.float64, 3, "C", readonly=True)
-_GATE_BATH_BATCH_TYPE = types.NamedTuple(
+GATE_BATH_BATCH_TYPE = types.NamedTuple(
     (
         _BATH_BATCH_MATRICES,
         _BATH_BATCH_MATRICES,
-        _COHERENCE_BLOCKS_TYPE,
+        COHERENCE_BLOCKS_TYPE,
         types.Array(types.int64, 2, "C", readonly=True),
         types.Array(types.float64, 1, "C", readonly=True),
     ),
@@ -876,7 +876,7 @@ _GATE_BATH_BATCH_TYPE = types.NamedTuple(
 )
 
 
-@warmup_njit("(_GATE_BATH_BATCH_TYPE, int64)", nogil=True)
+@warmup_njit("(GATE_BATH_BATCH_TYPE, int64)", nogil=True)
 def gate_bath_at(baths: GateBathBatch, key: int) -> LabBathStep:
     """Return the LabBathStep at key in the packed GateBathBatch."""
     first, last = baths.bounds[key], baths.bounds[key + 1]
@@ -895,7 +895,7 @@ def gate_bath_at(baths: GateBathBatch, key: int) -> LabBathStep:
 
 
 @warmup_njit(
-    "(complex128[:, ::1], _COHERENCE_BLOCKS_TYPE, complex128[::1])",
+    "(complex128[:, ::1], COHERENCE_BLOCKS_TYPE, complex128[::1])",
     nogil=True,
 )
 def _phase_coupled_entries(rho, blocks, into_lab):
@@ -905,11 +905,11 @@ def _phase_coupled_entries(rho, blocks, into_lab):
 
 
 @warmup_njit(
-    "(complex128[:, ::1], complex128[:, ::1], _LAB_BATH_STEP_TYPE, Omitted(None))",
-    "(complex128[:, :], complex128[:, ::1], _LAB_BATH_STEP_TYPE, Omitted(None))",
-    "(complex128[:, ::1], _READONLY_UNITARY, _LAB_BATH_STEP_TYPE, Omitted(None))",
-    "(complex128[:, ::1], complex128[:, ::1], _LAB_BATH_STEP_TYPE, _LAB_FRAMES)",
-    "(complex128[:, ::1], _READONLY_UNITARY, _LAB_BATH_STEP_TYPE, _LAB_FRAMES)",
+    "(complex128[:, ::1], complex128[:, ::1], LAB_BATH_STEP_TYPE, Omitted(None))",
+    "(complex128[:, :], complex128[:, ::1], LAB_BATH_STEP_TYPE, Omitted(None))",
+    "(complex128[:, ::1], _READONLY_UNITARY, LAB_BATH_STEP_TYPE, Omitted(None))",
+    "(complex128[:, ::1], complex128[:, ::1], LAB_BATH_STEP_TYPE, _LAB_FRAMES)",
+    "(complex128[:, ::1], _READONLY_UNITARY, LAB_BATH_STEP_TYPE, _LAB_FRAMES)",
     nogil=True,
 )
 def split_lab_bath_step(rho, unitary, half_step: LabBathStep, frames=None):

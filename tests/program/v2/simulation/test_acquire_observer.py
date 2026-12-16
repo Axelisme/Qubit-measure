@@ -76,6 +76,28 @@ def program_seam():
         env.devices.close_all_devices()
 
 
+@pytest.mark.parametrize("entry", ["acquire", "acquire_decimated"])
+def test_program_passes_only_the_callers_stop_query_to_readiness(program_seam, entry):
+    program, template, _ = program_seam
+    observed = []
+    binding = SimulationBinding(
+        template.binding.capture_snapshot,
+        template.binding.execute,
+        backend_version="synthetic",
+        callbacks=SimulationCallbacks(wait_ready=observed.append),
+    )
+    soc = SimulationSoc(template, binding, routes=template.routes)
+    acquire = getattr(program, entry)
+    stop = Event()
+
+    acquire(soc, progress=False)
+    acquire(soc, progress=False, cancel_flag=None)
+    acquire(soc, progress=False, cancel_flag=stop)
+
+    assert observed[:2] == [None, None]
+    assert observed[2] is stop
+
+
 @pytest.mark.parametrize("mode", ["integrated", "decimated"])
 def test_program_observes_only_builder_time_after_cleanup(
     program_seam, monkeypatch, mode

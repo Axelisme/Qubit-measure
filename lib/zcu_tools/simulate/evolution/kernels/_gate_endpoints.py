@@ -10,7 +10,7 @@ from ...compilation import warmup_njit
 from .._envelope import sample_value
 from ..kernel import SegmentTable
 from ..secular import SecularModel
-from ._dop853 import Tolerances, integrate
+from ._dop853 import TOLERANCES_TYPE, Tolerances, integrate
 
 GATE_SUBSEGMENTS = 4
 
@@ -46,7 +46,7 @@ _MULTITONE_CONTEXT = types.NamedTuple(
     ),
     _MultitoneContext,
 )
-_TOLERANCES = types.NamedTuple((types.float64,) * 4 + (types.int64,), Tolerances)
+_TOLERANCES = TOLERANCES_TYPE
 
 
 @warmup_njit("(float64, complex128[::1], _MULTITONE_CONTEXT)", nogil=True)

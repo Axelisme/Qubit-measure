@@ -240,6 +240,7 @@ class SimulationBinding:
         if not self._admission.acquire(blocking=False):
             raise RuntimeError("simulation acquisition is already active (reentry)")
         try:
+            # ADR-0069: pass through the caller's optional Stop query.
             if self._wait_ready is not None:
                 self._wait_ready(cancel)
             if self._on_begin is not None:

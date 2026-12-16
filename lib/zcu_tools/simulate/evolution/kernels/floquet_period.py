@@ -16,7 +16,7 @@ from ..workplan import ResourceHandle, WorkPlan
 from . import _period_sambe
 from ._cf4_grid import coarse_count, finer_count, spectral_width
 from ._cf4_spectral import CF4Nodes, build_nodes, spectral_prefixes
-from ._dop853 import Tolerances, integrate_dense
+from ._dop853 import TOLERANCES_TYPE, Tolerances, integrate_dense
 from ._period_channel import advance, advance_segments
 from ._secular import secular_operators
 from ._workload_facts import split_rate
@@ -145,7 +145,7 @@ def _subdivisions(estimate: float) -> int:
 _MATRIX = types.complex128[:, ::1]
 _HAMILTONIAN_FIELDS = (_MATRIX,) * 3 + (types.float64,)
 _DENSE_CONTEXT = types.Tuple(_HAMILTONIAN_FIELDS)
-_DENSE_CONTROLS = types.NamedTuple((types.float64,) * 4 + (types.int64,), Tolerances)
+_DENSE_CONTROLS = TOLERANCES_TYPE
 _RO_TIMES = types.Array(types.float64, 1, "C", readonly=True)
 _RO_MATRIX = types.Array(types.complex128, 2, "C", readonly=True)
 _RO_DECAY = types.Array(types.float64, 2, "C", readonly=True)

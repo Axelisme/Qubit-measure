@@ -13,7 +13,8 @@ from ..kernel import SegmentTable
 from ..workplan import WorkPlan
 from ._dop853_data import pack_segments
 from ._secular import (
-    CoherenceBlocks,
+    COHERENCE_BLOCKS_TYPE,
+    LAB_BATH_STEP_TYPE,
     LabBathStep,
     apply_lab_coherences,
     power_coherence_blocks,
@@ -184,17 +185,9 @@ class PeriodPrepared:
         return _allocation_bytes(arrays)
 
 
-_RO_INDICES = types.Array(types.int64, 1, "C", readonly=True)
 _RO_BLOCK_VALUES = types.Array(types.complex128, 1, "C", readonly=True)
-_RO_BATH_MATRIX = types.Array(types.float64, 2, "C", readonly=True)
-_COHERENCE_BLOCKS = types.NamedTuple(
-    (_RO_INDICES, _RO_INDICES, _RO_INDICES, _RO_BLOCK_VALUES),
-    CoherenceBlocks,
-)
-_LAB_BATH_STEP = types.NamedTuple(
-    (_RO_BATH_MATRIX, _RO_BATH_MATRIX, _COHERENCE_BLOCKS, types.float64),
-    LabBathStep,
-)
+_COHERENCE_BLOCKS = COHERENCE_BLOCKS_TYPE
+_LAB_BATH_STEP = LAB_BATH_STEP_TYPE
 _PERIOD_PLAYBACK = types.NamedTuple(
     (
         types.int64[::1],

@@ -433,10 +433,14 @@ class SimulationAcquireMixin(AveragerProgramV2):
 
         if self._simulation_active:
             raise RuntimeError("simulation acquisition is already active (reentry)")
+        # A default flag for the rounds is not a caller-provided Stop query.
+        has_stop_query = kwargs.get("cancel_flag") is not None
         cancel = self._simulation_cancel(kwargs)
         with ExitStack() as stack:
             try:
-                sequence = stack.enter_context(soc.binding.acquire(cancel=cancel))
+                sequence = stack.enter_context(
+                    soc.binding.acquire(cancel=cancel if has_stop_query else None)
+                )
             except Cancelled as error:
                 if cancel is None:
                     raise

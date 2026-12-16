@@ -16,8 +16,8 @@ from .._probe_memo import ProbeCertificate
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularModel
 from ..workplan import FactKey, WorkPlan
-from ._dop853 import Tolerances, integrate, tolerances
-from ._dop853_data import Models, Segments, pack_models
+from ._dop853 import TOLERANCES_TYPE, Tolerances, integrate, tolerances
+from ._dop853_data import MODELS_TYPE, SEGMENTS_TYPE, Models, Segments, pack_models
 from ._multitone_spot import (
     SPOT_POLICY,
     SampledGroup,
@@ -26,7 +26,6 @@ from ._multitone_spot import (
     sampled_groups,
 )
 from ._rwa_fourier import (
-    RWA_MODELS_TYPE,
     RWACoefficients,
     endpoint_kick,
     interaction_hamiltonian,
@@ -233,34 +232,10 @@ def _constant_endpoint_maps(
     return np.stack((expm(1j * kicks[0]), expm(-1j * kicks[1])), dtype=np.complex128)
 
 
-_RO_INT_VECTOR = types.Array(types.int64, 1, "C", readonly=True)
-_RO_INT_MATRIX = types.Array(types.int64, 2, "C", readonly=True)
-_RO_FLOAT_VECTOR = types.Array(types.float64, 1, "C", readonly=True)
-_RO_FLOAT_MATRIX = types.Array(types.float64, 2, "C", readonly=True)
 _RO_FLOAT_STACK = types.Array(types.float64, 3, "C", readonly=True)
 _RO_COMPLEX_STACK = types.Array(types.complex128, 3, "C", readonly=True)
 _RO_COMPLEX_BATCH = types.Array(types.complex128, 4, "C", readonly=True)
 
-_SEGMENTS = types.NamedTuple(
-    (
-        _RO_INT_VECTOR,  # timeline
-        _RO_FLOAT_VECTOR,  # start
-        _RO_FLOAT_VECTOR,  # duration
-        _RO_INT_VECTOR,  # tones
-        _RO_INT_MATRIX,  # port
-        _RO_FLOAT_MATRIX,  # frequency
-        _RO_FLOAT_MATRIX,  # gain
-        _RO_FLOAT_MATRIX,  # theta
-        _RO_INT_MATRIX,  # envelope
-        _RO_FLOAT_MATRIX,  # offset
-        _RO_INT_VECTOR,  # sample_offsets
-        _RO_FLOAT_VECTOR,  # sample_time
-        types.Array(types.complex128, 1, "C", readonly=True),  # samples
-        _RO_INT_VECTOR,  # flux_offsets
-        _RO_FLOAT_VECTOR,  # flux_time
-    ),
-    Segments,
-)
 _DENSITY_SUPPORT = types.NamedTuple(
     (
         types.int64[:, ::1],
@@ -272,8 +247,8 @@ _DENSITY_SUPPORT = types.NamedTuple(
     _DensitySupport,
 )
 _RWA_DATA = (
-    RWA_MODELS_TYPE,
-    _SEGMENTS,
+    MODELS_TYPE,
+    SEGMENTS_TYPE,
     _RO_COMPLEX_BATCH,
     _RO_COMPLEX_BATCH,
     _RO_FLOAT_STACK,
@@ -282,7 +257,7 @@ _RHS_CONTEXT = types.NamedTuple(
     (*_RWA_DATA, types.int64, types.int64, _DENSITY_SUPPORT), _Context
 )
 _RUN_DATA = types.Tuple((*_RWA_DATA, _RO_COMPLEX_BATCH))
-_TOLERANCES = types.NamedTuple((types.float64,) * 4 + (types.int64,), Tolerances)
+_TOLERANCES = TOLERANCES_TYPE
 
 
 @warmup_njit("(_RO_COMPLEX_STACK, _RO_COMPLEX_STACK)", nogil=True)

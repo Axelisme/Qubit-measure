@@ -13,8 +13,9 @@ from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, Segment
 from ..workplan import FactKey
 from . import _multitone_gate_phase as phase
 from ._gate_endpoints import GATE_SUBSEGMENTS
-from ._rwa_gate import GATE_BATH_BATCH_TYPE, canonical_keys
+from ._rwa_gate import canonical_keys
 from ._secular import (
+    GATE_BATH_BATCH_TYPE,
     GateBathBatch,
     LabBathStep,
     cached_secular_bath,

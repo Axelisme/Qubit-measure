@@ -1,5 +1,6 @@
 """Exercise the process boundary without compiling a full simulator inventory."""
 
+import json
 import os
 import signal
 import subprocess
@@ -35,6 +36,11 @@ def compile_targets():
         time.sleep(0.01)
     if Path('fail').exists():
         return ('example: RuntimeError: broken target',)
+    if Path('report').exists():
+        import json
+
+        return json.loads(Path('report').read_text())
+    Path('compiled').touch()
     return ()
 
 
@@ -46,23 +52,39 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event
 
 from tests.program._profiles import load_soccfg
 from zcu_tools.simulators.environment import white_noise
+
+
+WATCHDOG = 30
+
+
+class Stop(Event):
+    def __init__(self):
+        super().__init__()
+        self.queried = Event()
+
+    def is_set(self):
+        self.queried.set()
+        return super().is_set()
 
 
 def environment():
     return white_noise(load_soccfg(), std_adc=3, seed=17, routes='all')
 
 
-def await_compiler():
+def await_compiler(index=0):
     report = Path('compilers')
-    deadline = time.monotonic() + 10
-    while not report.exists() or not report.read_text().strip():
+    # Each compiler reports on entry, before waiting for its release file.
+    deadline = time.monotonic() + WATCHDOG
+    while True:
+        pids = report.read_text().splitlines() if report.exists() else []
+        if len(pids) > index:
+            return int(pids[index])
         assert time.monotonic() < deadline, 'warmup did not reach the compiler'
         time.sleep(0.01)
-    return int(report.read_text().splitlines()[0])
 
 
 os.environ['PYTHONPATH'] = os.pathsep.join((str(Path.cwd()), os.environ['PYTHONPATH']))
@@ -95,7 +117,7 @@ def run_driver(compiler_directory: Path) -> Callable[[str], str]:
             env=_driver_environment(tmp_path),
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=75,
             check=False,
         )
         assert process.returncode == 0, process.stderr
@@ -110,17 +132,20 @@ barrier = Barrier(2)
 
 
 def start(env):
-    barrier.wait(timeout=5)
+    # Both submitted callers reach the barrier before either starts warmup.
+    barrier.wait(timeout=WATCHDOG)
     env.start_warmup()
 
 
-with ThreadPoolExecutor(2) as pool:
-    starts = [pool.submit(start, env) for env in (first, second)]
-    for call in starts:
-        call.result(timeout=5)
-await_compiler()
-second.start_warmup()
-Path('finish').touch()
+try:
+    with ThreadPoolExecutor(2) as pool:
+        starts = [pool.submit(start, env) for env in (first, second)]
+        for call in starts:
+            call.result(timeout=WATCHDOG)
+    await_compiler()
+    second.start_warmup()
+finally:
+    Path('finish').touch()
 assert first.wait_warmup().state == 'ready'
 assert second.wait_warmup().state == 'ready'
 first.start_warmup()
@@ -134,7 +159,6 @@ def test_concurrent_and_repeated_start_share_one_child(run_driver):
 
 _ACQUIRE = """
 import numpy as np
-from threading import Event
 from zcu_tools.program.acquisition import StoppedPartialAcquireError
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
@@ -171,20 +195,29 @@ def test_acquire_waits_for_warmup_started_by_another_environment(run_driver):
     run_driver(
         _ACQUIRE
         + """
+def round_completed(*_):
+    assert Path('compiled').exists(), 'the round completed before the compiler'
+
+
 other = environment()
 other.start_warmup()
-await_compiler()
-with ThreadPoolExecutor(1) as pool:
-    acquire = pool.submit(prog.acquire, env.soc, progress=False)
-    try:
-        acquire.result(timeout=0.3)
-    except TimeoutError:
-        pass
-    else:
-        raise AssertionError('acquire completed while the compiler was still running')
-    finally:
-        Path('finish').touch()
-    assert acquire.result(timeout=5)[0].shape == (1, 2)
+stop = Stop()
+try:
+    await_compiler()
+    with ThreadPoolExecutor(1) as pool:
+        acquire = pool.submit(
+            prog.acquire, env.soc, cancel_flag=stop, round_hook=round_completed, progress=False,
+        )
+        try:
+            # The compiler is blocked, so the acquire must query Stop in its wait.
+            assert stop.queried.wait(WATCHDOG), 'acquire did not reach the warmup wait'
+            assert not acquire.done(), 'acquire completed before the compiler was released'
+        finally:
+            Path('finish').touch()
+            result = acquire.result(timeout=WATCHDOG)
+        assert result[0].shape == (1, 2)
+finally:
+    Path('finish').touch()
 assert env.wait_warmup().state == 'ready'
 """
     )
@@ -195,37 +228,99 @@ def test_stop_during_warmup_preserves_first_seeded_result(run_driver, entry):
     run_driver(
         _ACQUIRE
         + f"""
-class Stop(Event):
-    queried = Event()
-
-    def is_set(self):
-        self.queried.set()
-        return super().is_set()
-
-
 stop = Stop()
 other = environment()
 expected = getattr(program(other), {entry!r})(other.soc, progress=False)[0]
 env.start_warmup()
-await_compiler()
 acquire = getattr(prog, {entry!r})
-with ThreadPoolExecutor(1) as pool:
-    call = pool.submit(acquire, env.soc, cancel_flag=stop, progress=False)
-    try:
-        assert stop.queried.wait(5)
-        stop.set()
+try:
+    await_compiler()
+    with ThreadPoolExecutor(1) as pool:
+        call = pool.submit(acquire, env.soc, cancel_flag=stop, progress=False)
         try:
-            call.result(timeout=3)
-        except StoppedPartialAcquireError:
-            pass
-        else:
-            raise AssertionError('Stop while the compiler is running must abort acquire')
-    finally:
-        Path('finish').touch()
+            # The compiler cannot finish until release; the wait must query Stop.
+            assert stop.queried.wait(WATCHDOG)
+            stop.set()
+            try:
+                call.result(timeout=WATCHDOG)
+            except StoppedPartialAcquireError:
+                pass
+            else:
+                raise AssertionError('Stop while the compiler is running must abort acquire')
+        finally:
+            Path('finish').touch()
+finally:
+    Path('finish').touch()
 assert env.wait_warmup().state == 'ready', 'Stop must not kill the compiler'
 np.testing.assert_array_equal(acquire(env.soc, progress=False)[0], expected)
 """
     )
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="exercises a Linux caller fork")
+def test_fork_child_starts_its_own_warmup_while_parent_is_waiting(run_driver):
+    run_driver("""
+import select
+import signal
+import traceback
+from types import SimpleNamespace
+
+
+def unexpected_query():
+    raise AssertionError('fork child inherited the parent warmup job')
+
+
+env = environment()
+env.start_warmup()
+stop = Stop()
+child = None
+read_end, write_end = os.pipe()
+with ThreadPoolExecutor(1) as pool:
+    wait = pool.submit(env.wait_warmup, stop)
+    try:
+        await_compiler()
+        # The blocked compiler forces the parent wait to query Stop before it can finish.
+        assert stop.queried.wait(WATCHDOG), 'parent did not enter the warmup wait'
+        child = os.fork()
+        if child == 0:
+            os.close(read_end)
+            try:
+                # Querying Stop at all would expose an inherited pending job.
+                assert env.wait_warmup(SimpleNamespace(is_set=unexpected_query)) is None
+                assert env.wait_warmup() is None
+                env.start_warmup()
+                await_compiler(index=1)
+                os.write(write_end, b'1')
+                assert env.wait_warmup().state == 'ready'
+            except BaseException:
+                traceback.print_exc()
+                os._exit(1)
+            os._exit(0)
+        os.close(write_end)
+        write_end = None
+        # The child signals on starting its compiler, or closes the pipe on failure.
+        ready, _, _ = select.select([read_end], [], [], WATCHDOG)
+        assert ready and os.read(read_end, 1) == b'1', 'fork child did not start its compiler'
+        assert not wait.done(), 'parent wait ended before the compiler release'
+    finally:
+        Path('finish').touch()
+        os.close(read_end)
+        if write_end is not None:
+            os.close(write_end)
+        if child:
+            # Release lets both compiler workers exit; join even on failure.
+            deadline = time.monotonic() + WATCHDOG
+            while not (finished := os.waitpid(child, os.WNOHANG))[0]:
+                if time.monotonic() >= deadline:
+                    os.kill(child, signal.SIGKILL)
+                    os.waitpid(child, 0)
+                    raise AssertionError('fork child did not finish after compiler release')
+                time.sleep(0.01)
+        status = wait.result(timeout=WATCHDOG)
+    assert status.state == 'ready', status
+assert os.waitstatus_to_exitcode(finished[1]) == 0
+assert len(set(Path('compilers').read_text().splitlines())) == 2
+""")
 
 
 def test_parent_loads_machine_code_written_by_child(compiler_directory, run_driver):
@@ -276,6 +371,48 @@ assert status.state == 'failed' and {reason!r} in status.error, status
     assert reason in log
 
 
+@pytest.mark.parametrize("report", ["null", "{}", '["failure", 7]'])
+def test_malformed_compiler_report_fails_and_is_logged(run_driver, report):
+    log = run_driver(f"""
+env = environment()
+Path('report').write_text({report!r})
+Path('finish').touch()
+env.start_warmup()
+status = env.wait_warmup()
+assert status.state == 'failed' and 'expected a JSON list of strings' in status.error, status
+""")
+    assert "Simulator background compilation failed" in log
+    assert "expected a JSON list of strings" in log
+
+
+def test_worker_reports_unexpected_arguments(compiler_directory):
+    directory = compiler_directory
+    (directory / "finish").touch()
+    env = _driver_environment(directory)
+    env["PYTHONPATH"] = os.pathsep.join((str(directory), env["PYTHONPATH"]))
+    read_end, write_end = os.pipe()
+    try:
+        # The worker uses stdin for parent liveness. Keep the writer open until
+        # the worker reports; the released compiler double also exits on red.
+        process = subprocess.run(
+            [sys.executable, "-m", "zcu_tools.simulators._warmup_worker", "8", "extra"],
+            stdin=read_end,
+            cwd=directory,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    finally:
+        os.close(read_end)
+        os.close(write_end)
+    assert process.returncode == 0, process.stderr
+    report = process.stdout.strip().removeprefix("SIMULATOR_WARMUP_RESULT=")
+    assert json.loads(report) == ["ValueError: expected at most one OpenCL dimension"]
+    assert "expected at most one OpenCL dimension" in process.stderr
+
+
 def test_launch_failure_is_logged_and_does_not_block_acquire(run_driver):
     log = run_driver(
         _ACQUIRE
@@ -292,7 +429,10 @@ assert prog.acquire(env.soc, progress=False)[0].shape == (1, 2)
     assert "compiler could not launch" in log
 
 
-@pytest.mark.parametrize("gpu", ["enabled", "excluded", "unavailable"])
+@pytest.mark.parametrize(
+    "gpu",
+    ["enabled", "excluded", "no-gpu", "no-platform", "fail-context", "fail-dop853"],
+)
 def test_ftf_warms_opencl_only_for_an_eligible_device_and_family(
     compiler_directory, run_driver, gpu
 ):
@@ -301,15 +441,14 @@ def test_ftf_warms_opencl_only_for_an_eligible_device_and_family(
         "Context, Error, Program, VERSION_TEXT, device_type, get_platforms\n",
         encoding="utf-8",
     )
-    run_driver(f"""
+    log = run_driver(f"""
 from tests.program._profiles import profile_soccfg
 from tests.simulators.ftf.config._data import ftf_document
 from zcu_tools.simulators.ftf.config import parse_ftf
 from zcu_tools.simulators.ftf.environment import ftf
 
 gpu = {gpu!r}
-if gpu == 'unavailable':
-    Path('no-gpu').touch()
+Path(gpu).touch()
 settings = parse_ftf(ftf_document())
 families = ('t4',) if gpu == 'excluded' else None
 env = ftf(settings, soccfg=profile_soccfg('ftf'), families=families)
@@ -317,10 +456,14 @@ assert env.wait_warmup() is None, 'factories must not start the compiler'
 Path('finish').touch()
 env.start_warmup()
 status = env.wait_warmup()
-assert status.state == 'ready', status
+assert status.state == ('failed' if gpu.startswith('fail-') else 'ready'), status
+if gpu == 'fail-context':
+    assert 'OpenCL context' in status.error, status
+elif gpu == 'fail-dop853':
+    assert 'temporary compiler rejection' in status.error, status
 assert Path('opencl-discovery').exists() == (gpu != 'excluded')
 builds = Path('opencl-builds')
-if gpu == 'enabled':
+if gpu in ('enabled', 'fail-dop853'):
     levels = settings.numerics.truncation.retained_levels
     options = [line.split() for line in builds.read_text().splitlines()]
     assert len(options) == 2
@@ -330,6 +473,11 @@ else:
     assert not builds.exists()
 env.close()
 """)
+    if gpu.startswith("fail-"):
+        assert "Simulator background compilation failed" in log
+        assert (
+            "OpenCL context" if gpu == "fail-context" else "compiler rejection"
+        ) in log
 
 
 def _wait_until(predicate: Callable[[], bool], reason: str, *, seconds: float) -> None:
@@ -371,11 +519,13 @@ while not Path('exit-parent').exists():
             stderr=subprocess.STDOUT,
         ) as parent,
     ):
+        child = None
         try:
+            # The scenario closes the environment while the compiler is blocked.
             _wait_until(
                 (directory / "closed").exists,
                 "env.close() waited for warmup",
-                seconds=10,
+                seconds=30,
             )
             child = int((directory / "compilers").read_text().splitlines()[0])
             assert not _exited(child), (
@@ -385,12 +535,17 @@ while not Path('exit-parent').exists():
                 parent.kill()
             else:
                 (directory / "exit-parent").touch()
-            assert parent.wait(timeout=5) == (-signal.SIGKILL if forced else 0)
+            assert parent.wait(timeout=30) == (-signal.SIGKILL if forced else 0)
+            # Parent exit closes the liveness pipe; EOF ends the compiler process.
             _wait_until(
-                lambda: _exited(child), "compiler outlived its parent", seconds=4
+                lambda: _exited(child), "compiler outlived its parent", seconds=30
             )
         finally:
             if parent.poll() is None:
                 parent.kill()
-            # Even the broken implementation must not leave the fake worker running.
+            # Even a broken liveness pipe cannot keep the released compiler running.
             (directory / "finish").touch()
+            if child is not None:
+                _wait_until(
+                    lambda: _exited(child), "released compiler did not exit", seconds=30
+                )

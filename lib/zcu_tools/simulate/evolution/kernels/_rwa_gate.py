@@ -13,7 +13,7 @@ from .._envelope import sample_value
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..workplan import FactKey
 from ._dop853 import Tolerances, integrate, tolerances
-from ._gate_split import COHERENCE_BLOCKS_TYPE, split_difference
+from ._gate_split import split_difference
 from ._multitone_gate_phase import FULL_DRIVE_GATE_POLICY
 from ._rwa_domain import single_gate_row_supported
 from ._rwa_fourier import (
@@ -34,6 +34,7 @@ from ._rwa_numeric import (
     rwa_coefficients,
 )
 from ._secular import (
+    GATE_BATH_BATCH_TYPE,
     GateBathBatch,
     LabBathStep,
     cached_secular_bath,
@@ -697,17 +698,6 @@ def _build_unitaries(
     return _multi_unitaries(multi_context, float(table.duration_ns[row]), segments)
 
 
-_RO_FLOAT_STACK = types.Array(types.float64, 3, "C", readonly=True)
-GATE_BATH_BATCH_TYPE = types.NamedTuple(
-    (
-        _RO_FLOAT_STACK,
-        _RO_FLOAT_STACK,
-        COHERENCE_BLOCKS_TYPE,
-        types.Array(types.int64, 2, "C", readonly=True),
-        types.Array(types.float64, 1, "C", readonly=True),
-    ),
-    GateBathBatch,
-)
 _GATE_PLAYBACK_DATA = types.Tuple(
     (
         types.Array(types.complex128, 4, "C", readonly=True),

@@ -38,6 +38,8 @@ def _main() -> None:
     Thread(target=_exit_with_parent, name="warmup-parent-watch", daemon=True).start()
     with redirect_stdout(sys.stderr):
         try:
+            if len(sys.argv) > 2:
+                raise ValueError("expected at most one OpenCL dimension")
             dimension = int(sys.argv[1]) if len(sys.argv) == 2 else None
             failures = _compile(dimension)
         except Exception as exc:

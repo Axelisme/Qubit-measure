@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import subprocess
 import sys
 from concurrent.futures import Future
@@ -34,6 +35,17 @@ _lock = Lock()
 _result: Future[WarmupStatus] | None = None
 
 
+def _reset_in_fork_child() -> None:
+    # The supervisor and any lock holder are still in the original process.
+    global _lock, _result
+    _lock = Lock()
+    _result = None
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_in_fork_child)
+
+
 def _failed(error: str) -> WarmupStatus:
     logger.error("Simulator background compilation failed: %s", error)
     return WarmupStatus("failed", error)
@@ -56,7 +68,14 @@ def _collect(process: subprocess.Popen[str]) -> WarmupStatus:
         return _failed(f"compiler process exited with status {code}")
     if report is None:
         return _failed("compiler process exited without a compilation report")
-    failures = json.loads(report)
+    try:
+        failures = json.loads(report)
+    except json.JSONDecodeError as error:
+        return _failed(f"invalid compiler report: {error}")
+    if not isinstance(failures, list) or not all(
+        isinstance(item, str) for item in failures
+    ):
+        return _failed("invalid compiler report: expected a JSON list of strings")
     return _failed("\n".join(failures)) if failures else WarmupStatus("ready")
 
 
@@ -107,6 +126,7 @@ def wait(cancel: CancellationQuery | None) -> WarmupStatus | None:
         return None
     if cancel is None or result.done():
         return result.result()
+    # ADR-0078: Stop interrupts the caller's wait, never the compiler job.
     while True:
         if cancel.is_set():
             raise Cancelled()

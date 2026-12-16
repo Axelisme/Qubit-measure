@@ -13,7 +13,7 @@ from numba import njit, types
 from numpy.typing import NDArray
 
 from ...compilation import warmup_njit
-from ._dop853_data import Models
+from ._dop853_data import MODELS_TYPE, Models
 
 # Calibrated on 128--512 ns Gaussian simultaneous gates in the 16-level
 # joint model: 50 MHz edges + 4 ns ceiling gave <= 1.76e-3 population change
@@ -68,26 +68,7 @@ _OMISSION_DATA = types.Tuple(
 )
 _OMISSION_PULSE = types.Tuple((types.float64[::1], types.float64))
 _SIGNED_TONE = types.UniTuple(types.int64, 2)
-RWA_MODELS_TYPE = types.NamedTuple(
-    (
-        _RO_FLOAT_MATRIX,  # energies
-        types.Array(types.float64, 3, "C", readonly=True),  # rates
-        types.Array(types.float64, 3, "C", readonly=True),  # decay
-        types.Array(types.complex128, 4, "C", readonly=True),  # x
-        types.Array(types.complex128, 4, "C", readonly=True),  # y
-        _RO_COMPLEX_STACK,  # basis
-        _RO_INT_VECTOR,  # ports
-        _RO_INT_VECTOR,  # jump_offsets
-        _RO_COMPLEX_STACK,  # jumps
-        _RO_COMPLEX_STACK,  # jumps_adjoint
-        _RO_COMPLEX_STACK,  # loss
-        _RO_INT_VECTOR,  # transfer_offsets
-        _RO_INT_VECTOR,  # transfer_target
-        _RO_INT_VECTOR,  # transfer_source
-        types.Array(types.complex128, 1, "C", readonly=True),  # transfer_coefficient
-    ),
-    Models,
-)
+_MODELS = MODELS_TYPE
 
 
 @warmup_njit(
@@ -542,8 +523,8 @@ def omission_analysis(
 
 
 @warmup_njit(
-    "(RWA_MODELS_TYPE, int64[:, ::1], float64[:, ::1], int64[::1], none)",
-    "(RWA_MODELS_TYPE, int64[:, ::1], float64[:, ::1], int64[::1], bool[:, :, :, ::1])",
+    "(_MODELS, int64[:, ::1], float64[:, ::1], int64[::1], none)",
+    "(_MODELS, int64[:, ::1], float64[:, ::1], int64[::1], bool[:, :, :, ::1])",
     nogil=True,
 )
 def coefficients(
