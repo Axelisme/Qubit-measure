@@ -2,12 +2,12 @@
 
 # 元件
 
-Component 保存校準、wiring 與 module 引用，不是 Program 可執行的 cfg。呼叫 [`zcu_lab.components.register_all`](__init__.py) 將 Lab 的 model、角色與文件版本放進接收端的 `ComponentRegistry`；import 不註冊。新增欄位與註冊的走法見 [Component 教學](../tutorial/01-components.md)。框架和 Lab 的分工見 [ADR-0072〈Lab 定義與組合根〉](../../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。
+Component 保存校準、wiring 與 module 引用，不是 Program 可執行的 cfg。Core 要宣告可執行的 pulse 或讀出，從[實驗教學的 core 定義](../tutorial/03-experiment.md#2-在-corepy-定義資料與量測)查型別。呼叫 [`zcu_lab.components.register_all`](__init__.py) 將 Lab 的 model、角色與文件版本放進接收端的 `ComponentRegistry`；import 不註冊。新增欄位與註冊的走法見 [Component 教學](../tutorial/01-components.md)。框架和 Lab 的分工見 [ADR-0072〈Lab 定義與組合根〉](../../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。
 
 | Kind | Model 與用途 |
 | --- | --- |
 | `resonator` | [`ResonatorSchema`](resonator.py)：頻率、線寬、飛行時間和單音接線。 |
-| `group/mux` | [`MuxGroupSchema`](mux.py)：有序 resonators、可選的對應 qubits、group wiring 與共用 readout slot。 |
+| `group/mux` | [`MuxGroupSchema`](mux.py)：有序 resonators、可選的對應 qubits 與 group wiring。 |
 | `device/current_source` | [`BuiltinComponent`](base.py)：DC 來源的元件記錄，不是 driver。 |
 | `amplifier/jpa` | [`JpaSchema`](jpa.py)：pump 與 bias 校準和裝置名。 |
 | `qubit/fluxonium` | [`QubitSchema`](fluxonium.py)：共用 qubit 校準及 EJ、EC、EL。 |
@@ -28,11 +28,11 @@ Wiring 由各 kind 宣告，不從 [`BuiltinComponent`](base.py) 繼承；未宣
 | Kind | 填哪裡 |
 | --- | --- |
 | `resonator` | `ch`、`ro_ch`：單音 generator 與 ADC。 |
-| 兩種 qubit | `ch`、`lo_flux_ch`：drive generator 與序列內 local fast-flux channel，不是 DC 裝置名。 |
+| 兩種 qubit | `ch`、`lo_flux_ch`：drive generator 與local fast-flux channel，不是 DC 裝置名。 |
 | `group/mux` | `gen_ch`、`ro_ch` 列表：group 自己的 mux generator 與逐 tone ADC；不從 scalar pulse wiring 推導。 |
 | `amplifier/jpa`、`device/current_source` | 無 wiring。 |
 
-Group 必須有 `wiring`，未知時可填 `wiring: {}`。提供 ADC 列表時，`ro_ch[i]` 對應 `resonators[i]` 且等長。欄位允許的空值見 [`MuxWiringSchema`](mux.py)，缺通道時表單如何留空，見 [Mux readout 與表單初值](../v2/README.md#mux-readout-與表單初值)。Group、adapter 與 Program 的責任見 [ADR-0072〈Mux group 是實驗室的 component 定義〉](../../docs/adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)。
+Group 必須有 `wiring`，未知時可填 `wiring: {}`。提供 ADC 列表時，`ro_ch[i]` 對應 `resonators[i]` 且等長。欄位允許的空值見 [`MuxWiringSchema`](mux.py)。若表單要從 wiring 取 ADC 而該欄未知，對應 tone 的 ADC 就留空必填；其餘初值見 [Mux readout 與表單初值](../v2/README.md#mux-readout-與表單初值)。Group、adapter 與 Program 的責任見 [ADR-0072〈Mux group 是實驗室的 component 定義〉](../../docs/adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)。
 
 ## 角色與引用
 
@@ -46,4 +46,4 @@ Group 必須有 `wiring`，未知時可填 `wiring: {}`。提供 ADC 列表時�
 | Mux group `flux_dev` | Global coil 裝置，例如 `coil_bias`，不依賴是否宣告 qubits。 |
 | JPA `flux_dev`、`rf_source` | Bias DC 和 pump RF 裝置，可填 null。 |
 
-填裝置名不等於已連線。Form 在 Open／Defaults 用 `flux_dev` 填可覆寫的裝置初值；缺值留空。字串存名稱，不存 `$role.field`；在使用處才解析目標。共用靜態單位見 [Lab〈元件欄位單位〉](../README.md#component-欄位單位)，裝置名到 flux 計算的界線見 [ADR-0082](../../docs/adr/0082-component-flux-frame.md)。
+填裝置名不等於已連線。Form 在 Open／Reset 用 `flux_dev` 填可覆寫的裝置初值，缺值留空；Run 用選定的已連線 driver，不從 component 取得 driver。字串存名稱，不存 `$role.field`；在使用處才解析目標。共用靜態單位見 [Lab〈元件欄位單位〉](../README.md#component-欄位單位)，裝置名到 flux 計算的界線見 [ADR-0082](../../docs/adr/0082-component-flux-frame.md)。
