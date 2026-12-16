@@ -6,7 +6,7 @@ from hashlib import sha256
 from typing import NamedTuple
 
 import numpy as np
-from numba import types
+from numba import njit, types
 from numpy.typing import NDArray
 from scipy.linalg import expm
 
@@ -151,8 +151,8 @@ def multitone_rwa_diagnostic(
 
 class _DensitySupport(NamedTuple):
     # Row-major density coordinates, inverse lookup and Hamiltonian CSR graph.
-    # Every population is present. Cross-component rectangles are present iff
-    # either input rectangle contains an exactly nonzero entry.
+    # Every population is present. Cross-component rectangles are retained
+    # if seeded by the input state or touched by a bath transfer.
     coordinates: NDArray[np.int64]
     lookup: NDArray[np.int64]
     offsets: NDArray[np.int64]
@@ -278,26 +278,38 @@ def _retained_graph(positive, negative):
     return adjacency, connected
 
 
-@warmup_njit("(_RO_COMPLEX_STACK, _RO_COMPLEX_STACK, complex128[:, ::1])", nogil=True)
-def _density_support(positive, negative, rho):
-    """Close exact input support under the retained graph, never under the bath.
+@njit(inline="always")
+def _activate_rectangle(active, connected, i, j):
+    if not active[i, j]:
+        for a in range(len(active)):
+            if connected[a, i]:
+                for b in range(len(active)):
+                    if connected[b, j]:
+                        active[a, b] = active[b, a] = True
 
-    The secular bath transfers only populations, all of which are retained.
-    Hamiltonian components can create every within-component coherence. A
-    nonzero cross-component rectangle evolves homogeneously and must be kept
-    in full, including its reverse for the Hermitian commutator calculation.
-    No amplitude threshold removes small coefficients or input coherences.
-    """
+
+@warmup_njit(
+    "(_RO_COMPLEX_STACK, _RO_COMPLEX_STACK, complex128[:, ::1], MODELS_TYPE, int64)",
+    nogil=True,
+)
+def _density_support(positive, negative, rho, models, model):
+    """Keep complete rectangles for all input support and bath endpoints."""
     size = len(rho)
     adjacency, connected = _retained_graph(positive, negative)
     active = connected.copy()
     for i in range(size):
         for j in range(size):
             if rho[i, j] != 0:
-                for a in range(size):
-                    for b in range(size):
-                        if connected[a, i] and connected[b, j]:
-                            active[a, b] = active[b, a] = True
+                _activate_rectangle(active, connected, i, j)
+    # Keep both ends of every transfer, including any coherent Hamiltonian
+    # evolution after transfer and chains of transfers through empty rectangles.
+    for term in range(
+        models.transfer_offsets[model], models.transfer_offsets[model + 1]
+    ):
+        ti, tj = divmod(models.transfer_target[term], size)
+        si, sj = divmod(models.transfer_source[term], size)
+        _activate_rectangle(active, connected, ti, tj)
+        _activate_rectangle(active, connected, si, sj)
     coordinates = np.empty((int(np.sum(active)), 2), dtype=np.int64)
     edges = np.empty((int(np.sum(adjacency)), 2), dtype=np.int64)
     lookup = np.full((size, size), -1, dtype=np.int64)
@@ -363,6 +375,20 @@ def _rhs(time, state, context):
             derivative[support.lookup[i, i]] += (
                 models.rates[model, i, j] * state[support.lookup[j, j]]
             )
+    energies = models.energies[model]
+    for term in range(
+        models.transfer_offsets[model], models.transfer_offsets[model + 1]
+    ):
+        ti, tj = divmod(models.transfer_target[term], size)
+        si, sj = divmod(models.transfer_source[term], size)
+        # H0 interaction picture: rotate the receiving pair and undo the
+        # donating pair's rotation before applying the physical coefficient.
+        relative_ghz = (energies[ti] - energies[tj]) - (energies[si] - energies[sj])
+        derivative[support.lookup[ti, tj]] += (
+            models.transfer_coefficient[term]
+            * np.exp(2j * np.pi * time * relative_ghz)
+            * state[support.lookup[si, sj]]
+        )
     return derivative
 
 
@@ -387,7 +413,9 @@ def _run(data, row_models, states, controls):
         if constant:
             initial_kick = endpoint_maps[model, 0]
             states[index] = initial_kick @ states[index] @ initial_kick.conj().T
-        support = _density_support(positive[model], negative[model], states[index])
+        support = _density_support(
+            positive[model], negative[model], states[index], models, model
+        )
         context = _Context(
             models, segments, positive, negative, diagonal, row, model, support
         )
@@ -478,7 +506,8 @@ class MultitoneRWAKernel:
     Dispatch may prefer full-drive DOP853 even after numerical admission when
     restoring fast edges makes cold prepare/guard/apply more expensive. That
     choice does not change these omission bounds or the retained-dimension cap.
-    No density reduction, dissipator change, clipping or normalization occurs.
+    Exact support compression retains the full secular bath. No clipping or
+    normalization occurs.
     """
 
     name = "multitone_rwa"
@@ -713,7 +742,11 @@ class MultitoneRWAKernel:
         tolerances(context.budget)
         if len(keys) != len(rows):
             raise ValueError("RWA keys and representative rows must align")
-        models = pack_models([table.model(context.source, row) for row in rows])
+        # ADR-0078: the RWA and its independent full-drive probe use the same
+        # owner-supplied secular operators at each shifted model row.
+        models = pack_models(
+            [table.model(context.source, row) for row in rows], include_transfer=True
+        )
         positive = np.zeros(
             (
                 len(rows),
@@ -788,10 +821,10 @@ class MultitoneRWAKernel:
         """Advance independent rows in place and return an all-False exceedance mask.
 
         Every row starts in its joint eigenbasis. Exact Fourier union components
-        retain all populations and within-component coherences. Cross-component
-        rectangles are skipped only when both input rectangles are exactly zero;
-        arbitrary nonzero residuals retain the complete rectangle. The full bath
-        transfers populations across components. The compressed integrator keeps
+        retain all populations and within-component coherences. Any rectangle
+        with an input coherence or a bath source/target is retained in full.
+        Transfer uses the source and target's relative Bohr phase in the
+        interaction picture. The compressed integrator keeps
         the dense M² error-norm denominator, so removing zeros does not change
         adaptive controls. It integrates all retained tones and envelope-squared
         omitted-edge shifts through interaction_hamiltonian

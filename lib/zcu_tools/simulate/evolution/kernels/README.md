@@ -49,11 +49,18 @@ compiled `interaction_hamiltonian` 的 source location 也改到 `_rwa_fourier.p
 `single_tone_rwa` 與常數雙 tone 的 `multitone_rwa` 都使用 resolved retention mask 的補集準備 kick。
 `multitone_rwa` 在每個 row 端點先加總所有 tone 的 kick，再作用於 density。
 末端 kick 與演化使用相同的 row duration；sampled row 不套用 kick。
+`single_tone_rwa` 從 `_secular.secular_bath_ode` 取得本段的布居生成器、衰減與同浴轉移。
+保留驅動圖的每個連通分量可選自己的 charge 原點。若選完原點後每條浴轉移的來源與目的 charge 差相等，`_single_tone_bath.py` 對相連的密度區塊取常數矩陣指數。
+若無法消除相對相位，則用共用 DOP853 積分同一個保留 Hamiltonian 與帶相位的轉移項，不做浴分裂。
+無轉移時保留現行逐元素與小區塊播放。有轉移時不按 Hamiltonian support 或小輸入相干裁剪浴。
+`multitone_rwa` 在 H0 interaction picture 使用同一 owner 的 ODE 浴。
+RHS 以轉移目的與來源的 Bohr 頻差計算相對相位，保留有任一浴端點的完整驅動矩形。
 Phase graph 與 covariant gate builder 分別留在 `_rwa_graph.py` 與 `_rwa_gate.py`。
 [`_multitone_spot.py`](_multitone_spot.py) 將通過 omission proxies 的 sampled 雙 tone 列按形狀分群。
 同群的 model、列長、port、carrier、起始相位、取樣網格與切片偏移都相同。
 每個 tone 的 I/Q 包絡樣本只可差一個正振幅倍率。每群抽查各 tone 振幅最大的列，重複列只比一次。
 Guard 以固定 coherent 初態呼叫 `dop853.advance_endpoints` 的 DOP853 路徑，把完整 density 和 RWA 比對。
+兩條方程都使用同一個已套 shift 的物理浴。Memo 鍵包含共同浴群組的端點與複數線振幅，壽命不變。
 各抽查列差值須 ≤ 0.1 × budget。未通過的群先試其餘候選；沒有候選通過時，依[精度拒絕規則](../README.md#accuracy-failures-and-lifecycle)決定是否照跑。
 這取代 2026-11-14 的 sampled RWA 過渡期拒收，不改 distinct-port constant pairs。
 頻掃、短脈衝與相位序列案例見 [kernel 表](../README.md#kernel-summary)。

@@ -555,6 +555,140 @@ def test_period_table_admits_weak_drive_with_near_matched_grouped_coherences() -
     assert not result.paths.guard_failed_by_family
 
 
+@pytest.mark.parametrize("envelope_kind", ["constant", "sampled"])
+def test_multitone_rwa_retains_bath_only_target_coherence(envelope_kind: str) -> None:
+    duration = 3.0
+    # Both circular drives act only on |gg><eg|. The receiving coherence
+    # |ge><ee| starts at zero and has no path in the Hamiltonian graph.
+    positive = np.zeros((4, 4), dtype=complex)
+    positive[0, 2] = 0.004
+    x, y = positive + positive.conj().T, 1j * (positive - positive.conj().T)
+    model = replace(
+        _model(0.13, 0.06, 0.10),
+        drives=(
+            evolution.SecularDrive("drive", x, y),
+            evolution.SecularDrive("second", x, y),
+        ),
+        coherence_groups=(
+            ((1, 0, complex(np.sqrt(0.06))), (3, 2, 1j * np.sqrt(0.06))),
+            ((0, 1, complex(np.sqrt(0.10))), (2, 3, -1j * np.sqrt(0.10))),
+        ),
+    )
+    envelope = (
+        evolution.EnvelopeSpec("constant")
+        if envelope_kind == "constant"
+        else evolution.EnvelopeSpec(
+            "sampled",
+            np.array([1.0, 0.91, 0.84]),
+            np.array([0, duration / 2, duration]),
+        )
+    )
+    pulse = track(2, envelope, duration=duration)
+    shift = evolution.SegmentShift(
+        0.0, duration, np.array([0, 0, 0.002, -0.003]), np.zeros((4, 4))
+    )
+    timeline = replace(
+        batch(2, duration=duration),
+        tracks=(
+            replace(
+                pulse,
+                frequency_ghz=np.full(2, _QUBIT_GHZ),
+                phase_rad=np.array([0.41, 1.19]),
+            ),
+            replace(
+                pulse,
+                port="second",
+                frequency_ghz=np.full(2, 0.097),
+                phase_rad=np.array([-0.77, 0.31]),
+            ),
+        ),
+        segment_shifts=((shift,), (shift,)),
+    )
+    # The shift spans the whole row. Fold it into the independent oracle's
+    # bare energies because its timeline reader does not implement shifts.
+    shifted = replace(model, energies_ghz=model.energies_ghz + shift.energy_shift_ghz)
+    if envelope_kind == "constant":
+        assert evolution.multitone_rwa_diagnostic(
+            shifted, ("drive", "second"), (_QUBIT_GHZ, 0.097), (1.0, 1.0), duration
+        ).accepted
+    with (
+        closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(evolution.ModelSource(_initial(0), lambda _: shifted)) as oracle,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        reference = converged_reference(oracle, replace(timeline, segment_shifts=()))
+        result = routing.evolve(
+            engine, source, (timeline,), families=("multitone_rwa",), telemetry=True
+        )
+    assert result.paths.segments_by_kernel == {"multitone_rwa": 2}
+    assert not result.paths.guard_failed_by_family
+    if envelope_kind == "sampled":
+        assert result.paths.routing["multitone_rwa"].admission_rows == 2
+    assert np.min(np.abs(reference.density[:, 3, 1])) > 0.03
+    assert density_error(result.densities, reference.density) <= 2e-3
+
+
+@pytest.mark.parametrize(
+    "geometry", ["split-bath", "covariant", "gauge-covariant", "two-orders"]
+)
+def test_single_tone_rwa_keeps_grouped_coherence_in_the_rotating_frame(
+    geometry: str,
+) -> None:
+    duration, amplitude = 4.1, 0.25
+    positive = np.zeros((5, 5), dtype=complex)
+    positive[0, 3] = 0.006
+    if geometry == "two-orders":
+        # Source 0--3 carries one photon, while target 1--2--4 carries two.
+        # A shift of the component charge cannot equate these differences.
+        positive[1, 2] = positive[2, 4] = 0.004
+    elif geometry != "gauge-covariant":
+        positive[1, 4] = 0.004
+    # The gauge-covariant case has a bath target spanning two isolated labels.
+    # It can still be made constant by choosing their relative phase origin.
+    rates = np.zeros((5, 5))
+    rates[1, 0] = rates[4, 3] = 0.12
+    line = float(np.sqrt(0.12))
+    group = ((1, 0, complex(line)), (4, 3, 1j * line))
+    model = evolution.SecularModel(
+        (0,),
+        "rwa-rotating-bath",
+        np.array([0, 0.025, 0.067, _QUBIT_GHZ, 0.109]),
+        np.eye(5, dtype=complex),
+        (
+            evolution.SecularDrive(
+                "drive", positive + positive.T, 1j * (positive - positive.T)
+            ),
+        ),
+        rates,
+        np.zeros_like(rates),
+        coherence_groups=() if geometry == "split-bath" else (group,),
+    )
+    vector = np.array([1, 0, 0, 1j, 0], dtype=complex) / np.sqrt(2)
+    initial = np.outer(vector, vector.conj())
+    pulse = replace(
+        track(2, evolution.EnvelopeSpec("constant"), duration=duration),
+        frequency_ghz=np.full(2, _QUBIT_GHZ),
+        phase_rad=np.array([0.41, 1.19]),
+        amplitude=np.full(2, amplitude),
+    )
+    timeline = replace(batch(2, duration=duration), tracks=(pulse,))
+    family = "single_tone_rwa"
+    assert evolution.single_tone_rwa_diagnostic(
+        model, pulse.port, _QUBIT_GHZ, amplitude, duration
+    ).accepted
+    with (
+        closing(evolution.ModelSource(initial, lambda _: model)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        reference = converged_reference(source, timeline)
+        result = routing.evolve(engine, source, (timeline,), families=(family,))
+    assert result.paths.segments_by_kernel == {family: 2}
+    assert not result.paths.guard_failed_by_family
+    if geometry != "split-bath":
+        assert np.min(np.abs(reference.density[:, 1, 4])) > 0.1
+    assert density_error(result.densities, reference.density) <= 2e-3
+
+
 def _gate_case(family: str) -> tuple[evolution.SecularModel, evolution.TimelineBatch]:
     # Only the ground-spectator transition has a drive edge. Its coherence
     # and the target coherence therefore carry different dressed charges.

@@ -14,7 +14,7 @@ from ._rwa_numeric import admit_multitone_rows
 from ._workload_facts import TableIdentity, envelope_bounds
 
 # Revisioned with the family; the probe is an empirical check, not a channel bound.
-SPOT_POLICY = ("sampled-spot-v1", 0.1)
+SPOT_POLICY = ("sampled-spot-common-bath-v2", 0.1)
 
 
 def sampled_candidates(table: SegmentTable, context: KernelContext) -> tuple[int, ...]:
@@ -154,7 +154,8 @@ def probe_key(
     The multitone prepare digest supplies policy/retention, budget, level,
     start/duration, ordered ports/carriers, signed gains, effective phases and
     envelope fingerprints/offsets. Add the shift and the actual shifted model
-    terms that affect both integrations. Neither input density nor point ID
+    terms, including common-bath jump groups, that affect both integrations.
+    Neither input density nor point ID
     participates; the probe state is determined solely by the model dimension.
     """
     model = table.model(context.source, row)
@@ -165,6 +166,9 @@ def probe_key(
     digest.update(len(model.energies_ghz).to_bytes(8, "little"))
     for array in (model.energies_ghz, model.rates_per_ns, model.dephasing_per_ns):
         digest.update(array.tobytes())
+    # The built-in int/complex line tuples carry exact endpoints and phases;
+    # the caller's model identity alone need not distinguish changed groups.
+    digest.update(repr(model.coherence_groups).encode("ascii"))
     # The sampled domain excludes explicit collapse operators. The solvers
     # stay in the model eigenbasis and only read the active drive matrices.
     for port in table.tone_port[row, : table.tones[row]]:
