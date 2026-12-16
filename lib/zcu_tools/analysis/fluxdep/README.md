@@ -4,7 +4,7 @@
 
 ## Quick start: fit a fluxonium spectrum in a script
 
-Run the blocks in order in one script. Initialize the collection once, then repeat J1–J3 for each scan you want to combine. Move the save call after that loop so it writes all accumulated scans together. Supply the paths, device identity, line positions, peak threshold, transition choices, and GHz search bounds for your data. You can stop after saving the spectra and picks. The last step writes to an existing `ResultEntry`; run it only after reviewing the fit and selecting the target component.
+Run the blocks in order in one script. Initialize the collection once, then repeat J1–J3 for each scan you want to combine. Move the save call after that loop so it writes all accumulated scans together. Supply the paths, device identity, line positions, peak threshold, transition choices, and GHz search bounds for your data. You can stop after saving the spectra and picks. After reviewing the fit, export it to a predictor path. An existing `ResultEntry` and component are only needed if you also want to update global parameters.
 
 ```python
 from zcu_tools.analysis.fluxdep.models import SpectrumResult
@@ -254,7 +254,7 @@ If the region or distance changes the fit inputs, run J4 and J5 again with `fit_
 
 ### Export the accepted fit
 
-Pass the accepted GHz parameters, all spectra in load order, and the output path to [`export_fluxdep_fit`](../../gui/app/fluxdep/core.py). Use the `FluxdepSpectrum` values kept in the v3 session, including unaligned spectra: their flux-jump marks can separate aligned scans. No entry is required.
+Pass the accepted GHz parameters, all spectra in load order, and the output path to [`export_fluxdep_fit`](../../gui/app/fluxdep/core.py). Use the `FluxdepSpectrum` values kept in the v3 session, including unaligned spectra: their flux-jump marks can separate aligned scans. The [Notebook](../../../../notebook_md/analysis/fluxdep_fit.md) calls the same exporter. Neither file-only export nor optional global writeback appends to the ledger.
 
 ```python fragment
 from pathlib import Path

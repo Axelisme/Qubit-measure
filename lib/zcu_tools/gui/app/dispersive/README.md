@@ -15,7 +15,7 @@ python -m apps.dispersive
 3. 按 **Run preprocessing**。調整 g 與 r_f，再按 **Use these g / r_f** [接受結果](#調參與接受結果)。
 4. 在 **Output:** 指定結果檔路徑並按 **Export**。要更新 global，再填 **Entry:** 和 **Qubit:** [重新匯出](#匯出)。
 
-GUI 不開控制 socket。腳本用 `zcu_tools.analysis.dispersive` 分析，以 `zcu_tools.resources.predictor_file` 讀 predictor，並呼叫[同一個匯出函式](#export_dispersive_fit)。分工見 [ADR-0075](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。
+GUI 不開控制 socket。[Dispersive Notebook](../../../../../notebook_md/analysis/dispersive.md) 在開頭選 predictor 和結果檔路徑，手填 bare_rf，使用[同一個匯出函式](#export_dispersive_fit)。兩個選填欄位 `entry_path` 與 `component` 都有值才更新 global。腳本可直接用 `zcu_tools.analysis.dispersive` 分析，以 `zcu_tools.resources.predictor_file` 讀 predictor。分工見 [ADR-0075](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。
 
 ## Learn
 

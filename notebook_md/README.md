@@ -9,7 +9,8 @@
 - [FTF 單 qubit 示範](demo/single_qubit.md) 使用模擬環境示範 gen2 charge drive、R1 readout、decimated acquisition 與 round 之間以 A 為單位調整 DC bias。GUI 可由同一份 [FTF YAML](../zcu_lab/simulation_envs/FTF/README.md) 建立環境。
 - [`analysis/mist/branch.md`](analysis/mist/branch.md) 示範從既有 entry 與 typed fits 讀取一個 point，計算與匯出 branch populations。它不產生 acquisition 或接受校正值。
 - [`analysis/fast_drag_design.md`](analysis/fast_drag_design.md) 從避開頻率設計 FAST-DRAG 波形，畫出與 GUI 共用的三張圖，註冊公式資產並存讀設計檔。
-- [`analysis/dispersive.md`](analysis/dispersive.md) 分析 dispersive shift；[`analysis/effect_temp.md`](analysis/effect_temp.md) 計算有效溫度。
+- [Fluxdep 擬合](analysis/fluxdep_fit.md) 從對齊的譜匯出 predictor。[Dispersive 擬合](analysis/dispersive.md) 讀 predictor 與 one-tone 譜並匯出結果。兩本都在開頭填讀寫路徑；只有 `entry_path` 與 `component` 都有值才更新 global，不寫 ledger。
+- [`analysis/effect_temp.md`](analysis/effect_temp.md) 計算有效溫度。
 - [`analysis/mist/data_analysis.md`](analysis/mist/data_analysis.md) 分析 MIST 的 dispersive、CKP 與 AC Stark 結果；[`analysis/mist/overlay.md`](analysis/mist/overlay.md) 疊繪量測與模擬資料。
 - [`analysis/`](analysis/) 另有 flux-dependence、T1/T2 等主題；Fluxonium 擬合工具的契約見 [fluxdep README](../lib/zcu_tools/notebook/analysis/fluxdep/README.md)。
 - [`circuit_design/`](circuit_design/) 收錄電路設計 Notebook。相關程式見 [circuit design README](../lib/zcu_tools/notebook/circuit_design/README.md)。

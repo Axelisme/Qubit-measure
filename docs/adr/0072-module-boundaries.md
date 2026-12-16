@@ -357,7 +357,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 
 **例子。** 使用者將 Fluxdep predictor 匯出到任意路徑，再用 Dispersive 的 Predictor 欄選取它。Dispersive 可直接匯出接受的結果。要寫回，再選既有 entry 目錄與 fluxonium；只更新 global 已宣告的 g 與 bare_rf。有效的 global `qubit` alias 會預選 Qubit，否則由使用者明選。Fluxdep 搜尋後修改輸入不阻止匯出已有的 fit，背景搜尋交付仍驗證輸入版本。
 
-**邊界。** 這是兩個分析 app 的長期分工。三個分析 core 各有一條 [import-linter contract](../../.importlinter)：`analysis-project-core-no-gui`、`fluxdep-core-no-gui`、`dispersive-core-no-gui`。它們不 import Qt 或同 app 的 state、controller 和 UI；兩個匯出 core 可依賴 `gui.app.analysis_project.core`。`shared-no-analysis-project` 禁止共用 GUI、session、remote、measure 與 workflows 依賴分析 owner。分析 app 不建立 entry、不呼叫 Database Save、不寫 ledger，也不以舊 `params.json` 為 fallback。Measure 的 entry binding 與 predictor 選單維持原契約。Framework 不 import lab。
+**邊界。** 這是兩個分析 app 的長期分工。三個分析 core 各有一條 [import-linter contract](../../.importlinter)：`analysis-project-core-no-gui`、`fluxdep-core-no-gui`、`dispersive-core-no-gui`。它們不 import Qt 或同 app 的 state、controller 和 UI；兩個匯出 core 可依賴 `gui.app.analysis_project.core`。`shared-no-analysis-project` 禁止共用 GUI、session、remote、measure 與 workflows 依賴分析 owner。分析 app 不建立 entry、不呼叫 Database Save，也不以舊 `params.json` 為 fallback。GUI 與 Notebook 共用的兩個匯出函式都不追加 ledger 事件；`resources.entry.RecordsLedger` 仍可讀既有的 `analyzed` 事件。Measure 的 entry binding 與 predictor 選單維持原契約。Framework 不 import lab。
 
 **否決的選項。**
 
@@ -366,7 +366,7 @@ Adapter 的 writeback 只從 Run／Load capture 解析 `$mux.resonators` 和成�
 - 腳本經 GUI state 匯出。路徑、fit 與選填的寫回目標已足以表達匯出。
 - 將 fluxonium kind 分別放進兩個 app 或從 lab 注入。兩個 app 與腳本共用同一個元件判斷。
 
-**依據。** 使用者 2026-10-20 裁定建立共用的 `gui.app.analysis_project`，2026-10-23 裁定元件範圍。使用者 2026-12-12 裁定由 `datafile` 讀取 native source。使用者 2026-12-15 確認 spectrums v3 的 owner 與手動匯出不拒絕過期 fit。使用者 2026-12-14 與 2026-12-16 裁定。原始討論未入庫。
+**依據。** 使用者 2026-10-20 裁定建立共用的 `gui.app.analysis_project`，2026-10-23 裁定元件範圍。使用者 2026-12-12 裁定由 `datafile` 讀取 native source。使用者 2026-12-15 確認 spectrums v3 的 owner 與手動匯出不拒絕過期 fit，並裁定兩個分析 app 的 Export 都不記 ledger。使用者 2026-12-14 與 2026-12-16 裁定。原始討論未入庫。
 
 ### Device snapshot 標量的解讀 owner
 

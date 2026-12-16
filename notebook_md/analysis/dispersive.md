@@ -24,25 +24,39 @@ jupyter:
     version: 3.13.11
 ---
 
-**Readers:** operator, lab-author. Fit resonator responses from an entry-local predictor and export a dispersive artifact.
+**Readers:** operator, lab-author. Fit resonator responses from a v2 predictor and one-tone spectrum, then write a dispersive result to a path you choose.
 
-Set the entry name, component name and bare_rf in GHz below. The component must
-have kind `qubit/fluxonium` in the entry global parameters. Predictor input comes from
-`predictors/<component>.json`. This notebook does not choose a component from aliases
-or seed bare_rf from saved artifacts. It does not read params.json.
-The [dispersive GUI](../../lib/zcu_tools/gui/app/dispersive/README.md) owns the interactive workflow;
-its MCP interface remains read-only.
+Set the paths, scanned instrument name, and initial `bare_rf` in GHz below.
+Leave `entry_path` and `component` both unset for file-only export. To update
+existing global fields as well, set both to an entry directory and the exact
+fluxonium component name, not an alias.
 
-This manual data-loading example has no acquisition snapshot. Select a v2 predictor
-with exactly one device. Its recorded flux frame supplies the historical offset,
-signed period and unit; the current component calibration does not change this alignment.
-The GUI supports native files with explicit variable/axis/device selection and snapshots.
+```python
+from pathlib import Path
+
+predictor_path = None  # Required; e.g. "predictor.json".
+output_path = None  # Required; e.g. "dispersive.json". The parent must exist.
+onetone_path = Path("path/to/onetone.hdf5")
+figure_dir = Path("dispersive-figures")
+entry_path = None
+component = None
+
+device = "coil"  # Instrument name in the predictor.
+bare_rf = 5.0  # Initial bare resonator frequency in GHz.
+variable = "signals"  # Native variable name.
+axis = "flux_dev"  # Native device axis name.
+transpose_labber = False  # Set for Labber files with swapped axes.
+
+if predictor_path is None or output_path is None:
+    raise ValueError("Set both predictor_path and output_path before running the notebook.")
+if (entry_path is None) != (component is None):
+    raise ValueError("Set both entry_path and component, or leave both unset.")
+predictor_path = Path(predictor_path).expanduser()
+output_path = Path(output_path).expanduser()
+```
 
 ```python
 %load_ext autoreload
-from pathlib import Path
-from datetime import datetime, timezone
-
 import numpy as np
 from joblib import Parallel, delayed
 import matplotlib.pyplot as plt
@@ -51,15 +65,17 @@ from scipy.ndimage import gaussian_filter1d
 
 %autoreload 2
 import zcu_tools.notebook.analysis.dispersive as zd
-from zcu_lab.components import register_all
-from zcu_tools.resources.entry import ResultEntry, component_registry, snapshot
-from zcu_tools.resources.predictor_file import load_predictor_file
-from zcu_tools.resources.analysis_source import AnalysisSource
-from zcu_tools.resources.dispersive_file import (
-    DispersiveFile, DispersiveParams, load_dispersive_file, save_dispersive_file,
+from zcu_tools.analysis.fluxdep.native import project_labber_spectrum, project_native_spectrum
+from zcu_tools.analysis.spectrum import format_rawdata
+from zcu_tools.datafile import Container, read_spectrum_source
+from zcu_tools.gui.app.dispersive.core import (
+    export_dispersive_fit,
+    onetone_source_snapshot,
+    project_onetone_flux,
 )
+from zcu_tools.resources.dispersive_file import load_dispersive_file
+from zcu_tools.resources.predictor_file import load_predictor_file
 from zcu_tools.simulate.fluxonium.predict import FluxoniumParams
-from zcu_tools.analysis.flux import device_value_at_flux, flux_from_device_values
 from zcu_tools.simulate.fluxonium import calculate_dispersive_vs_flux
 from zcu_tools.notebook.analysis.plot import plot_dispersive_shift
 from zcu_tools.analysis.fitting.resonance import (
@@ -71,72 +87,39 @@ from zcu_tools.analysis.fitting.resonance import (
 ```
 
 ```python
-project_root = Path("../..").resolve()
-entry_name = "fluxonium-analysis"
-component = "Q1"  # Set the exact component name from this entry, not an alias.
-bare_rf = 5.0  # Set the bare resonator frequency in GHz for this analysis.
-register_all(component_registry)
-entry = ResultEntry.open(
-    entry_name,
-    result_root=project_root / "result",
-    database_root=project_root / "Database",
-)
-component_model = snapshot(entry.parameters()).components[component]
-if component_model.kind != "qubit/fluxonium":
-    raise ValueError(f"Expected qubit/fluxonium, got {component_model.kind!r}")
-result_dir = entry.result_path
-dispersive_path = entry.dispersive_path / f"{component}.json"
-
-image_dir = result_dir / "image" / "dispersive"
-web_dir = result_dir / "web" / "dispersive"
-image_dir.mkdir(parents=True, exist_ok=True)
-web_dir.mkdir(parents=True, exist_ok=True)
-```
-
-```python
-predictor_file = load_predictor_file(entry.predictors_path / f"{component}.json")
+predictor_file = load_predictor_file(predictor_path)
 if not isinstance(predictor_file.params, FluxoniumParams):
     raise ValueError("Select a fluxonium predictor")
-predictor = predictor_file.params.build_predictor()
-prior = (
-    load_dispersive_file(dispersive_path).params
-    if dispersive_path.exists() else DispersiveParams()
-)
-
-params = predictor.params
+params = predictor_file.params.build_predictor().params
 frame = predictor_file.flux.to_frame()
-if len(frame.devices) != 1:
-    raise ValueError(f"No snapshot: select a predictor with exactly one device, got {list(frame.devices)}")
-device = next(iter(frame.devices))
-flux_half = device_value_at_flux(frame, {}, device_name=device, flux=0.5)
-flux_int = device_value_at_flux(frame, {}, device_name=device, flux=1.0)
-flux_period = frame.devices[device].period
 
-print("params = ", params, " GHz")
-print("flux_half = ", flux_half)
-print("flux_int = ", flux_int)
-print("flux_period = ", flux_period)
-
-g = prior.g if prior.g is not None else 0.05  # GHz
-print(f"bare rf = {bare_rf}", "GHz")
-print(f"g = {g}", "GHz")
+prior_g = load_dispersive_file(output_path).params.g if output_path.exists() else None
+g = prior_g if prior_g is not None else 0.05  # GHz
+print(f"EJ, EC, EL = {params} GHz")
+print(f"bare_rf = {bare_rf} GHz, g = {g} GHz")
 ```
 
-# Plot with Onetone
+# Plot with one-tone data
+
+Use the predictor frame and the acquisition settings recorded with the spectrum.
+Other predictor devices without a recorded value contribute zero. Labber files have
+no snapshot. The scanned instrument must be present in the predictor.
 
 ```python
-from zcu_lab.v2.onetone.flux_dep.core import FluxDepExp
-
-onetone_path = r"../../Database/Q12_2D[5]/Q1/R1_flux_1.hdf5"
-
-onetone_run = FluxDepExp().load(Path(onetone_path))
-spectrum = onetone_run.result
-sp_dev_values = spectrum.values
-sp_freqs = spectrum.freqs * 1e-3  # MHz to GHz
-sp_signals = spectrum.signals
-sp_fluxs = np.array([
-    flux_from_device_values(frame, {device: float(value)}) for value in sp_dev_values
-])
+source = read_spectrum_source(str(onetone_path.expanduser()))
+spectrum = (
+    project_native_spectrum(source, variable=variable, device_axis=axis)
+    if isinstance(source, Container)
+    else project_labber_spectrum(source, transpose=transpose_labber)
+)
+sp_dev_values, sp_freqs, sp_signals = format_rawdata(
+    spectrum.dev_values, spectrum.freqs_mhz * 1e6, spectrum.signals,
+)
+sp_fluxs, zero_devices = project_onetone_flux(
+    frame, device, spectrum.unit, sp_dev_values, onetone_source_snapshot(source),
+)
+if zero_devices:
+    print(f"No recorded value; assuming zero for: {', '.join(zero_devices)}")
 ```
 
 ```python
@@ -230,11 +213,6 @@ best_g, bare_rf
 ```
 
 ```python
-best_g = 0.06834219285137985
-bare_rf = 5.349831026722171
-```
-
-```python
 t_fluxs = np.linspace(sp_fluxs.min(), sp_fluxs.max(), 501)
 ```
 
@@ -250,9 +228,10 @@ fig.show()
 ```
 
 ```python
-figname = "dispersive"
-fig.write_html(f"{web_dir}/{figname}.html", include_plotlyjs="cdn")
-fig.write_image(f"{image_dir}/{figname}.png", format="png", width=800, height=400)
+figure_dir = figure_dir.expanduser()
+figure_dir.mkdir(parents=True, exist_ok=True)
+fig.write_html(figure_dir / "dispersive.html", include_plotlyjs="cdn")
+fig.write_image(figure_dir / "dispersive.png", format="png", width=800, height=400)
 ```
 
 ```python
@@ -261,36 +240,29 @@ fig.show()
 ```
 
 ```python
-figname = "dispersive_pdr_dep"
-fig.write_html(f"{web_dir}/{figname}.html", include_plotlyjs="cdn")
-fig.write_image(f"{image_dir}/{figname}.png", format="png", width=800, height=400)
+fig.write_html(figure_dir / "dispersive_pdr_dep.html", include_plotlyjs="cdn")
+fig.write_image(figure_dir / "dispersive_pdr_dep.png", format="png", width=800, height=400)
 ```
 
 # Export dispersive result
 
-Artifact and global parameter writes are separate commits. An I/O or schema failure preserves
-any successful earlier write. Only declared g/bare_rf fields are updated.
+Export preserves `plot_transitions` already in `output_path`. With an entry target,
+only global `g` and `bare_rf` fields declared by the component schema are updated.
+The export does not write a ledger event. Global and output writes have no
+cross-file rollback.
 
 ```python
-entry.dispersive_path.mkdir(parents=True, exist_ok=True)
-current = (
-    load_dispersive_file(dispersive_path).params
-    if dispersive_path.exists() else DispersiveParams()
-)
-save_dispersive_file(
-    dispersive_path,
-    DispersiveFile(
-        format="zcu.dispersive", version=1,
-        params=current.model_copy(update={"g": float(best_g), "bare_rf": float(bare_rf)}),
-        source=AnalysisSource(
-            run_id=None, created_at=datetime.now(timezone.utc).isoformat(),
-        ),
-    ),
-)
-entry.parameters().refresh()
-component_model = snapshot(entry.parameters()).components[component]
-with entry.parameters().edit() as draft:
-    for field, value in (("g", best_g), ("bare_rf", bare_rf)):
-        if field in type(component_model).model_fields:
-            draft.set(f"{component}.{field}", float(value))
+target = None
+if entry_path is not None and component is not None:
+    from zcu_lab.components import register_all
+    from zcu_tools.gui.app.analysis_project.core import ExportTarget, open_analysis_entry
+    from zcu_tools.resources.entry import component_registry
+
+    register_all(component_registry)  # Run component registration once per kernel.
+    target = ExportTarget(open_analysis_entry(Path(entry_path).expanduser()), component)
+```
+
+```python
+export_dispersive_fit(output_path, float(best_g), float(bare_rf), target=target)
+print(f"Wrote {output_path}: g = {best_g} GHz, bare_rf = {bare_rf} GHz")
 ```

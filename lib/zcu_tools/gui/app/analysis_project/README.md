@@ -27,7 +27,7 @@ def analysis_candidates(entry: ResultEntry) -> tuple[str, ...]:
 
 兩個 app 共用的 `EntryQubitFields` 從 `export_fields.py` 把 Entry 和 Qubit 欄位放在 Export 表單，不依賴任一分析 app。它用 `open_analysis_entry(Path(...))` 唯讀開啟指定目錄，再列出 fluxonium。有效的 `qubit` alias 只做預選，其他情形由使用者選擇。兩欄皆空不寫回，只填一欄則停用 Export。`ExportTarget(entry, component)` 在選取時驗證元件名稱和 kind，匯出以新讀取的 global 再驗證一次。
 
-`resources.entry.ResultEntry` 擁有 global 參數的 `parameters()`、predictor／dispersive 目錄及 analysis ledger。兩個 app 匯出不寫 ledger，不呼叫 Database Save。App 不建立新 entry，不從 chip／qubit 推導舊兩級 project 路徑，不掃描 result scope，也沒有 `params.json` CLI 或 Notebook `params.json` fallback。
+`resources.entry.ResultEntry` 擁有 global 參數的 `parameters()`。分析匯出不從 entry 推導 predictor 或 dispersive 檔路徑。兩個 app 與 Notebook 的匯出都不寫 ledger，也不呼叫 Database Save。App 不建立新 entry，不從 chip／qubit 推導舊兩級 project 路徑，不掃描 result scope，也沒有 `params.json` CLI 或 Notebook `params.json` fallback。
 
 ### 選擇原始光譜
 

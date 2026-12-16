@@ -33,7 +33,7 @@ period 必須有限且非零，unit 必須是非空白字串。空的 period/uni
 可包含 flux jump，不代表 component 的目前校準。Source 保留作者給定的 run ID 與含時區時間，
 未知值寫 null，讀寫不補目前時間或查 ledger。
 
-Fluxdep app 把現有 fit 的 EJ／EC／EL 和從 J2 所有已對齊的譜推出的 flux frame 寫到指定路徑。
+Fluxdep GUI 與 Notebook 共用匯出函式，把現有 fit 的 EJ／EC／EL 和從所有已對齊的譜推出的 flux frame 寫到指定路徑。
 儀器依掃描首次出現順序排列。Flux jump 切出各段，檔案的 offset 取最後一段可用的對齊。
 其他儀器的固定值取自 acquisition snapshot，不重加被掃儀器的 snapshot 值。
 已記錄的掃描軸和參與推導的 snapshot 單位須相容，`native`、`a.u.` 或空白視為未記錄。

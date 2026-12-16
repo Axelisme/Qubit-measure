@@ -5,12 +5,10 @@ from __future__ import annotations
 import errno
 import os
 import shutil
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
-from uuid import uuid4
 
 from pydantic import TypeAdapter, ValidationError
 from ruamel.yaml import YAML
@@ -34,7 +32,6 @@ from .aliases import AliasFile
 from .documents import DocumentSet
 from .errors import DestinationExistsError, MissingPointError
 from .ledger import RecordsLedger
-from .ledger_models import AnalyzedPayload, JsonObject, LedgerEvent
 from .parameter_view import ParameterFile, ParameterView
 from .registry import component_registry
 from .schema import (
@@ -298,44 +295,6 @@ class ResultEntry:
         Accessing this property writes no files.
         """
         return RecordsLedger(self._result_path / "records")
-
-    def record_analysis(
-        self,
-        analysis_kind: str,
-        *,
-        run_ids: Sequence[str],
-        summary: JsonObject,
-        record: JsonObject | None = None,
-    ) -> str:
-        """Append cross-run analysis evidence and return its new UUID string.
-
-        analysis_kind is the caller's method name. run_ids contains input run
-        identifiers in caller order, may be empty, and is not resolved against
-        run data. summary and optional record are strict JSON objects with
-        finite numbers; their contents have no framework-defined schema.
-
-        The analyzed event uses current UTC time and notebook
-        origin. A non-None record (including {}) is attached as records/<id>.json.
-        The returned ID can be read with ledger.get(id). No values are written;
-        callers use ordinary point or global edits and choose any metadata.
-
-        Payload validation and RecordsLedger I/O/validation errors propagate
-        unchanged. The ledger owns locking and publication; failure may leave
-        an orphan attachment or partial tail, with no rollback or recovery.
-        """
-        event = LedgerEvent(
-            id=str(uuid4()),
-            kind="analyzed",
-            at=datetime.now(timezone.utc).isoformat(),
-            origin="notebook",
-            payload=AnalyzedPayload(
-                analysis_kind=analysis_kind,
-                run_ids=tuple(run_ids),
-                summary=summary,
-            ),
-        )
-        self.ledger.append(event, record=record)
-        return event.id
 
     def records(self, component: str) -> JsonlRecordTable:
         """Bind this component's append-only record history without touching disk.

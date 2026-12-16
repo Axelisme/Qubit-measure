@@ -24,29 +24,46 @@ jupyter:
     version: 3.9.25
 ---
 
-**Readers:** operator, lab-author. Select spectral lines, fit fluxonium parameters and export an entry-local predictor.
+**Readers:** operator, lab-author. Select spectral lines, fit fluxonium parameters and export a predictor to a path you choose.
 
 Start with a native or Labber spectrum file. Save raw spectra or add alignments
 and picks first. Saving and opening a spectrums v3 file do not need an entry,
 predictor, Filter run, or Search run. The [format reference](../../docs/storage-format-history/fluxdep-spectrums-v3.md)
 describes what the notebook and GUI exchange.
 
-For the optional predictor workflow, select a component of kind
-`qubit/fluxonium` from entry global parameters by its exact name, not an alias.
-Predictor output, global fields, and the analysis ledger are written in separate
-steps. The notebook does not save Database output or read the old two-level `params.json`.
+Set the paths in the first cell. Leave `entry_path` and `component` both unset
+for file-only export. To update global parameters as well, set both to an existing
+entry directory and the exact fluxonium component name, not an alias. Figure and
+session paths are independent of the entry.
+
+```python
+from pathlib import Path
+
+predictor_path = None  # Required; e.g. "predictor.json". The parent must exist.
+source_path = Path("path/to/data.h5")
+database_path = Path("path/to/fluxonium-search.h5")
+session_path = Path("spectrums.hdf5")
+figure_dir = Path("fluxdep-figures")
+selected_points_path = Path("selected_points.npz")
+entry_path = None
+component = None
+
+if predictor_path is None:
+    raise ValueError("Set predictor_path before running the notebook.")
+if (entry_path is None) != (component is None):
+    raise ValueError("Set both entry_path and component, or leave both unset.")
+predictor_path = Path(predictor_path).expanduser()
+```
 
 ```python
 %load_ext autoreload
-import json
-import os
 from dataclasses import replace
-from pathlib import Path
 
 import numpy as np
 
 %autoreload 2
 import zcu_tools.notebook.analysis.fluxdep as zf
+from zcu_tools.analysis.flux import device_value_at_flux, require_compatible_device_units
 from zcu_tools.analysis.fluxdep.models import (
     DeviceSnapshotValue,
     NativePoints,
@@ -61,8 +78,8 @@ from zcu_tools.analysis.spectrum import drop_nan_traces, format_rawdata
 from zcu_tools.datafile import Container, read_spectrum_source
 from zcu_tools.device import snapshot_numeric_values
 from zcu_tools.experiment.native_persistence import device_snapshot_from_container
+from zcu_tools.gui.app.fluxdep.core import export_fluxdep_fit
 from zcu_tools.notebook.utils import savefig
-from zcu_tools.resources.entry import ResultEntry, component_registry, snapshot
 from zcu_tools.resources.fluxdep_session_file import (
     FluxdepAlignment,
     FluxdepSession,
@@ -70,82 +87,33 @@ from zcu_tools.resources.fluxdep_session_file import (
     load_fluxdep_session,
     save_fluxdep_session,
 )
-from zcu_tools.resources.predictor_file import (
-    PredictorFile,
-    PredictorSource,
-    load_predictor_file,
-    save_predictor_file,
-)
+from zcu_tools.resources.predictor_file import load_predictor_file
 from zcu_tools.simulate import flux2value, value2flux
 from zcu_tools.simulate.fluxonium import calculate_energy_vs_flux
 from zcu_tools.simulate.fluxonium.predict import FluxoniumParams
-
-from zcu_lab.components import register_all
 ```
 
 ```python
 # Run once for a new session. To reopen an existing v3 file, use the Open cell instead.
 session = FluxdepSession(spectrums={})
-flux_half = flux_int = flux_period = None
-```
-
-## Optional entry and predictor setup
-
-Skip both cells for standalone spectrum work. Run the first cell before using the
-entry-specific figure paths or predictor export. Run the second only to seed the
-alignment from an existing predictor.
-
-```python
-project_root = Path("../..").resolve()
-entry_name = "fluxonium-analysis"
-component = "Q1"  # Set the exact component name from this entry, not an alias.
-register_all(component_registry)
-entry = ResultEntry.open(
-    entry_name,
-    result_root=project_root / "result",
-    database_root=project_root / "Database",
-)
-component_model = snapshot(entry.parameters()).components[component]
-if component_model.kind != "qubit/fluxonium":
-    raise ValueError(f"Expected qubit/fluxonium, got {component_model.kind!r}")
-
-result_dir = entry.result_path
-fluxdep_dir = result_dir / "fluxdep"
-fluxdep_dir.mkdir(exist_ok=True)
-image_dir = f"{result_dir}/image/fluxdep_fit"
-web_dir = f"{result_dir}/web/fluxdep_fit"
-os.makedirs(image_dir, exist_ok=True)
-os.makedirs(web_dir, exist_ok=True)
-```
-
-```python
-loadpath = entry.predictors_path / f"{component}.json"
-predictor_file = load_predictor_file(loadpath)
-if not isinstance(predictor_file.params, FluxoniumParams):
-    raise ValueError("Select a fluxonium predictor")
-predictor = predictor_file.params.build_predictor()
-
-# Interactive alignment uses effective device coordinates, including stored bias.
-flux_half = predictor.flux_half - predictor.flux_bias
-flux_period = predictor.flux_period
-flux_int = flux_half + 0.5 * flux_period
 ```
 
 ## Load a spectrum
 
-Set a source path and instrument name for each scan. For a native `data.h5`,
-choose the complex variable and device-axis names in that file. For Labber, set
-`transpose_labber=True` only if the file stores device and frequency axes in the
-opposite order. Repeat this cell for other source paths to accumulate scans.
+Set `source_path` above and the instrument name below for each scan. For a native
+`data.h5`, choose the complex variable and device-axis names in that file. For
+Labber, set `transpose_labber=True` only if the file stores the axes in the opposite
+order. Set `flux_jump=True` on the first scan after a jump. Repeat the load and
+picker cells for other sources to accumulate scans, in acquisition order.
 
 ```python
-source_path = Path("path/to/data.h5").expanduser().resolve()
-source_key = str(source_path)
+source_key = str(source_path.expanduser().resolve())
 spec_type = "OneTone"  # or "TwoTone"
 device = "coil"
 variable = "signals"   # native variable name
 axis = "flux_dev"      # native device axis name
 transpose_labber = False
+flux_jump = False
 
 source = read_spectrum_source(source_key)
 device_snapshot = None
@@ -162,12 +130,43 @@ else:
 session.spectrums[source_key] = FluxdepSpectrum(
     spec_type=spec_type, device=device, unit=projected.unit,
     dev_values=projected.dev_values, freqs_ghz=projected.freqs_mhz / 1e3,
-    signals=projected.signals, device_snapshot=device_snapshot,
+    signals=projected.signals, device_snapshot=device_snapshot, flux_jump=flux_jump,
 )
+flux_half = flux_int = None
 list(session.spectrums)
 ```
 
 ## Optional alignment and picks
+
+Run the next cell only to seed the lines for the current scan from an existing v2
+predictor. It reads the same `predictor_path` that Export will replace. Unrecorded
+settings of other predictor devices contribute zero.
+
+```python
+predictor_file = load_predictor_file(predictor_path)
+if not isinstance(predictor_file.params, FluxoniumParams):
+    raise ValueError("Select a fluxonium predictor")
+frame = predictor_file.flux.to_frame()
+scan = session.spectrums[source_key]
+if scan.device not in frame.devices:
+    raise ValueError(f"Scan device {scan.device!r} is not in the predictor.")
+require_compatible_device_units(scan.device, scan.unit, frame.devices[scan.device].unit)
+recorded = scan.device_snapshot or {}
+fixed_values = {}
+zero_devices = []
+for name, calibration in frame.devices.items():
+    if name == scan.device:
+        continue
+    if name not in recorded:
+        zero_devices.append(name)
+        continue
+    require_compatible_device_units(name, recorded[name]["unit"], calibration.unit)
+    fixed_values[name] = recorded[name]["value"]
+if zero_devices:
+    print(f"No recorded value; assuming zero for: {', '.join(zero_devices)}")
+flux_half = device_value_at_flux(frame, fixed_values, device_name=scan.device, flux=0.5)
+flux_int = device_value_at_flux(frame, fixed_values, device_name=scan.device, flux=1.0)
+```
 
 Prepare a separate grid for the pickers. The session keeps the loaded arrays in
 their original order, including incomplete signal traces. Skip these cells if
@@ -215,20 +214,16 @@ session.spectrums[source_key] = replace(
 
 ## Save or open a session
 
-Set the destination below. Save refuses an existing file. Pass `replace=True`
-only when you intend to replace it. Open replaces `session` after the whole
-file validates and does not open any of the original spectrum files.
+Use `session_path` from the settings cell. Save refuses an existing file. Pass
+`replace=True` only when you intend to replace it. Open replaces `session` after
+the whole file validates and does not open any of the original spectrum files.
 
 ```python
-session_path = Path("spectrums.hdf5")
+save_fluxdep_session(str(session_path.expanduser()), session)
 ```
 
 ```python
-save_fluxdep_session(str(session_path), session)
-```
-
-```python
-session = load_fluxdep_session(str(session_path))
+session = load_fluxdep_session(str(session_path.expanduser()))
 list(session.spectrums)
 ```
 
@@ -332,11 +327,12 @@ transitions.update(
 
 ```python
 %matplotlib inline
-database_path = r"../../Database/simulation/fluxonium_1.h5"
 best_params, fig = zf.search_in_database(
-    s_fluxs, s_freqs, database_path, transitions, EJb, ECb, ELb
+    s_fluxs, s_freqs, str(database_path.expanduser()), transitions, EJb, ECb, ELb
 )
-savefig(fig, f"{image_dir}/search_result.png")
+figure_dir = figure_dir.expanduser()
+figure_dir.mkdir(parents=True, exist_ok=True)
+savefig(fig, str(figure_dir / "search_result.png"))
 ```
 
 ```python
@@ -428,51 +424,43 @@ fig.show()
 ```
 
 ```python
-fig.write_html(f"{web_dir}/spect_fit.html", include_plotlyjs="cdn")
-fig.write_image(f"{image_dir}/spect_fit.png", format="png")
+fig.write_html(figure_dir / "spect_fit.html", include_plotlyjs="cdn")
+fig.write_image(figure_dir / "spect_fit.png", format="png")
 ```
 
-# Save predictor and global parameters
+# Export the fit
+
+The predictor frame uses all aligned scans, including scans without picked points.
+Flux-jump marks on unaligned scans also split the export into segments. Optional
+writeback updates global energies and periods, not the component offset. The
+export does not write a ledger event. Global and predictor writes have no
+cross-file rollback.
 
 ```python
-savepath = entry.predictors_path / f"{component}.json"
-savepath.parent.mkdir(parents=True, exist_ok=True)
-save_predictor_file(
-    savepath,
-    PredictorFile(
-        model="fluxonium",
-        params=FluxoniumParams(
-            EJ=sp_params[0], EC=sp_params[1], EL=sp_params[2],
-            flux_half=flux_half, flux_period=flux_period, flux_bias=0.0,
-        ),
-        flux_unit=None,
-        source=PredictorSource(run_id=None, created_at=None),
-    ),
-)
-entry.parameters().refresh()
-component_model = snapshot(entry.parameters()).components[component]
-values = dict(
-    EJ=sp_params[0], EC=sp_params[1], EL=sp_params[2],
-    flux_half=flux_half, flux_int=flux_int, flux_period=flux_period,
-)
-with entry.parameters().edit() as draft:
-    for field, value in values.items():
-        if field in type(component_model).model_fields:
-            draft.set(f"{component}.{field}", float(value))
-analysis_id = entry.record_analysis(
-    "fluxdep", run_ids=[],
-    summary={"component": component, "predictor": str(savepath)},
-    record={"plot_transitions": json.loads(json.dumps(plot_transitions))},
-)
-analysis_id
+target = planner = None
+if entry_path is not None and component is not None:
+    from zcu_lab.components import register_all
+    from zcu_lab.fluxdep_export import plan_fluxdep_export
+    from zcu_tools.gui.app.analysis_project.core import ExportTarget, open_analysis_entry
+    from zcu_tools.resources.entry import component_registry
+
+    register_all(component_registry)  # Run component registration once per kernel.
+    target = ExportTarget(open_analysis_entry(Path(entry_path).expanduser()), component)
+    planner = plan_fluxdep_export
 ```
 
 ```python
-savepath = fluxdep_dir / "selected_points.npz"
-
-np.savez(savepath, fluxs=s_fluxs, freqs=s_freqs, selected=s_selected)
+receipt = export_fluxdep_fit(
+    predictor_path, sp_params, session.spectrums, target=target, planner=planner,
+)
+print(f"Wrote {receipt.savepath} from {len(receipt.spectrums)} aligned scans")
+print("Flux frame:", receipt.frame)
+for name, (old, new) in receipt.period_changes.items():
+    print(f"{receipt.component}.{name} period: {old} -> {new}")
+for warning in receipt.warnings:
+    print(f"Warning: {warning}")
 ```
 
 ```python
-
+np.savez(selected_points_path.expanduser(), fluxs=s_fluxs, freqs=s_freqs, selected=s_selected)
 ```
