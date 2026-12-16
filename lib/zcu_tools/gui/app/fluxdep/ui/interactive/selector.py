@@ -35,7 +35,10 @@ from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.widgets.input_feedback import RejectionLineEdit
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
-from zcu_tools.plotting.fluxdep.cross_selection import CrossSelectionPlot
+from zcu_tools.plotting.fluxdep.cross_selection import (
+    CrossSelectionPlot,
+    min_distance_percent_text,
+)
 
 from ._spectrum_keys import SpectrumKeys
 from ._spectrum_toolbar import SpectrumToolActions, SpectrumToolbar
@@ -357,9 +360,7 @@ class SelectorWidget(InteractiveMplWidget):
         self._show_distance_percent(distance)
 
     def _show_distance_percent(self, distance: float) -> None:
-        # Shift the shortest round-tripping decimal, without a second float rounding.
-        percent = Decimal(str(distance)).scaleb(2).normalize()
-        self._distance_percent.setText(format(percent, "f"))
+        self._distance_percent.setText(min_distance_percent_text(distance))
         self._distance_percent.set_rejection(None)
 
     def _finish_distance_drag(self) -> None:

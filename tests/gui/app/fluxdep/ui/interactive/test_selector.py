@@ -146,6 +146,24 @@ def test_distance_text_accepts_unbounded_percent_and_rejects_invalid_edits(
     assert not driver.observe(undo).enabled
 
 
+def test_filter_title_matches_the_committed_distance_field(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    evidence = Path(os.environ.get("FLUXDEP_REVIEW_EVIDENCE", str(tmp_path)))
+    field = "fluxdep.picker.min_distance_percent"
+    for percent in ("25", "7"):
+        driver.enter_text(value=percent, object_name=field)
+        assert driver.text_input(object_name=field).text == percent
+        qt_until(
+            lambda caption=f"; Min distance {percent} %;": (
+                caption in driver.plots().axes[0].title
+            ),
+            label=f"Filter preview with Min distance {percent} %",
+        )
+        driver.screenshot(evidence / f"filter-title-{percent}-percent.png")
+
+
 def test_brush_width_can_exceed_the_old_limit(
     shown_selector: ComponentDriver, tmp_path: Path
 ) -> None:
