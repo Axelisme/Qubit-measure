@@ -37,13 +37,19 @@ def _spectator_model(*, grouped: bool, detuning: float) -> evolution.SecularMode
     )
 
 
+def _weak_pulse(duration: float, frequency: float) -> evolution.TimelineBatch:
+    pulse = replace(
+        track(1, evolution.EnvelopeSpec("constant"), duration=duration),
+        frequency_ghz=np.array([frequency]),
+    )
+    return replace(batch(1, duration=duration), tracks=(pulse,))
+
+
 @pytest.mark.parametrize("grouped", [True, False], ids=["grouped", "independent"])
 def test_dyson_weak_pulse_matches_the_lindblad_bath(grouped: bool) -> None:
     model = _spectator_model(grouped=grouped, detuning=0.006)
     initial = np.asarray(np.kron(np.full((2, 2), 0.5), np.diag([1, 0])), dtype=complex)
-    duration = 6.0
-    pulse = track(1, evolution.EnvelopeSpec("constant"), duration=duration)
-    timeline = replace(batch(1, duration=duration), tracks=(pulse,))
+    timeline = _weak_pulse(6.0, 0.1)
     with (
         closing(evolution.ModelSource(initial, lambda _: model)) as source,
         closing(evolution.Engine(1, backend="cpu")) as engine,
@@ -53,3 +59,27 @@ def test_dyson_weak_pulse_matches_the_lindblad_bath(grouped: bool) -> None:
     assert result.paths.segments_by_kernel == {"dyson": 1}
     assert not result.paths.guard_failed_by_family
     np.testing.assert_allclose(result.densities, reference.density, rtol=0, atol=2e-3)
+
+
+def test_dyson_hard_weak_drive_limit_keeps_grouped_narrowing() -> None:
+    # A shared bath preserves one qubit coherence mode under spectator flips.
+    # At resonance the 1 us pulse resolves that narrow mode: a 250 kHz drive
+    # is not weak on the 1 MHz duration scale, despite large line-wise losses.
+    model = _spectator_model(grouped=True, detuning=0.0)
+    initial = np.diag([0.3, 0.2, 0.3, 0.2]).astype(complex)
+    timeline = _weak_pulse(1000.0, 0.08)
+    routes = {routing.RowKey(0, 0, 0): routing.Use("dyson", check_guard=False)}
+    with (
+        closing(evolution.ModelSource(initial, lambda _: model)) as grouped,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        with pytest.raises(evolution.NoValidKernel, match=r"requires .*r <= 0.1"):
+            routing.inspect_dispatch(engine, grouped, (timeline,), families=("dyson",))
+        with pytest.raises(evolution.NoValidKernel, match=r"requires .*r <= 0.1"):
+            routing.evolve(engine, grouped, (timeline,), routes=routes)
+
+        independent = replace(model, coherence_groups=())
+        with closing(evolution.ModelSource(initial, lambda _: independent)) as source:
+            result = routing.evolve(engine, source, (timeline,), routes=routes)
+    assert result.paths.segments_by_kernel == {"dyson": 1}
+    assert result.paths.guard_unchecked_by_family == {"dyson": 1}
