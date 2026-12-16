@@ -6,9 +6,9 @@
 
 在 Qt owner thread 建立 [`FigureContainer`](container.py) 與 [`QtPlotHost`](explicit.py)，將 host 交給操作的 `Plots`。如何建具名圖、何時 `show()`、`finish()` 或 `release()`，見 [Plots 的操作與呈現](../../plotting/README.md#操作與呈現)和[完成與保留](../../plotting/README.md#完成與保留)。
 
-容器可保留多張 Figure。再次呈現已掛載的圖會選中原 canvas，不再建立一張。搬到別的容器時，容器介面會重用相容的 Qt canvas；型別不相容時，host 在 Qt thread 釋放舊 canvas。App 保留接受 Figure 與視窗 geometry 的決定權。Clear 移除動態 canvas 和登記，不清原生圖。Host 的 release 也會取消待重畫的工作，圖改接 Agg，仍可編輯或 `savefig()`。
+容器可保留多張 Figure。再次呈現已掛載的圖會選中原 canvas，不再建立一張。搬到別的容器時，容器介面會重用相容的 Qt canvas；型別不相容時，host 在 Qt thread 釋放舊 canvas。[`host.py`](host.py) 經容器介面維護以 Figure 為弱鍵的登記，不讀 layout。App 決定是否接受圖、如何保存及視窗 geometry。Clear 移除動態 canvas 和登記，不清原生圖。Host 的 release 也會取消待重畫的工作，圖改接 Agg，仍可編輯或 `savefig()`。
 
-要輸出 PNG，呼叫 [`figure_export.render_figure_png`](figure_export.py)。Caller 先獨占 rendering slot。預設使用固定 geometry，也可傳英寸座標的 `bbox_inches`。成功或失敗都恢復原 Figure 尺寸，不轉移 canvas 或登記 pyplot Figure。
+要從原生 Figure 輸出 PNG 而非擷取 widget 像素，呼叫 [`figure_export.render_figure_png`](figure_export.py)。Caller 先獨占 rendering slot。預設使用固定 geometry，也可傳英寸座標的 `bbox_inches`。成功或失敗都恢復原 Figure 尺寸，不轉移 canvas 或登記 pyplot Figure。
 
 ## Thread 與 rendering 邊界
 

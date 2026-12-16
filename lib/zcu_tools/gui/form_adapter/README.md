@@ -6,6 +6,8 @@
 
 ## 選擇入口
 
+從 `zcu_tools.gui.form_adapter` 的公開根匯入 `Form`。
+
 | 要做的事 | 入口 |
 | --- | --- |
 | 從 cfg 與起始樹生成整份表單 | [`Form(Cfg, tree)`](form.py)。`default_input(env)` 建新原稿；`to_cfg` 將成功的 Form 結果還原成 cfg。Native 錯誤保留原始路徑和理由，只有原欄位名與元素索引不變時才標在對應欄；轉換後的 sweep 路徑不當作 editor 欄位。 |
@@ -16,11 +18,11 @@
 
 需要執行程式算初值時，傳 `Form(Cfg, tree, initial_values=factory)`。Fresh input 時 factory 接收固定 env 和這次新建、未求值的 raw defaults；可修改後傳回，也可傳回另一份完整 JSON。Form 複製結果並整份採用，不回填漏掉的宣告初值。這條入口不改形狀、requiredness 或 `Hidden` 規則，也不在編輯、preview 或 Run 重算。`Form` docstring 列 `field_order` 和初值錯誤。輸入型別原有的 `converters(env)` 和生成的 module converters 使用同一個固定 env；原 hook 在同路徑優先。生成器不自動繼承其他 hooks 或 validators。Whole mapping 不支援作者樹的 `Expr(...)` 或整份 literal seed；可由 core default 或普通草稿寫入供值，mapping 中的 `expr` key 是資料。
 
-[`cfg_model.DeviceName`](../../cfg_model/device_name.py) 驗名稱語法，不查硬體。生成器取 `FormEnv.devices` 的名稱當建議，不以清單限制合法名稱；nullable 可留 None。手寫表單匯入本 package 的 `DeviceName` 可得到同一個 provider。建議與文字模式的切換屬 [Form 的 `InputSuggestions`](../form/README.md#inputconverter)。
+[`cfg_model.DeviceName`](../../cfg_model/device_name.py) 驗名稱語法，不查硬體。生成器取 `FormEnv.devices` 的名稱當建議，不以清單限制合法名稱；nullable 可留 None，清單外的既有名稱仍顯示。手寫表單匯入本 package 的 `DeviceName` 可得到同一個 provider。建議與文字模式的切換屬 [Form 的 `InputSuggestions`](../form/README.md#inputconverter)。
 
 ## 選項與持久 Spec
 
-Module 選項可含 None、符合 family 的 captured keys 與可編輯的 Inline kinds。Nullable 的明確 None 預設使初始選項停用；僅僅允許 None 不會替 required 欄位填值。Raw input 用 `{"kind": "ref", "name": key}` 或 `{"kind": "inline", "module": content}`。Ref 不展開到子欄位。`ModuleRef` 用 capture 驗 key；持久 Spec 內的 `KeyRef` 保留 child key，不要求它存在於表單的 capture。兩者的名稱都只接受 literal。Standalone waveform 也用同一投影和 seed 流程，materialize 時從固定 capture 取 library 與 arb asset path，不必包成 Pulse。
+Module 選項可含 None、符合 family 的 captured keys 與可編輯的 Inline kinds。Nullable 的明確 None 預設使初始選項停用；僅僅允許 None 不會替 required 欄位填值。Raw input 用 `{"kind": "ref", "name": key}` 或 `{"kind": "inline", "module": content}`。Ref 不展開到子欄位。`ModuleRef` 用 capture 驗 key；持久 Spec 內的 `KeyRef` 保留 child key，不要求它存在於表單的 capture。兩者的名稱都只接受 literal；巢狀 `KeyRef` 不加 choices 限制。Standalone waveform 也用同一投影和 seed 流程，materialize 時從固定 capture 取 library 與 arb asset path，不必包成 Pulse。
 
 [ADR-0079〈共用 inline 政策〉](../../../../docs/adr/0079-form-field-transitions.md#共用-inline-政策)定義 module 和生成 union 的 raw 繼承。同型依生成後可編輯的型別判定，移除 `QickParam` 後逐層比對，不依 raw 值有效性或本次生成的 class identity。缺值和無效原稿都照搬，不求值、不修補。從 ref 切換讀固定 Spec，inline 切換不重讀來源。Gauss 換 FlatTop 可保留 `length`，但 `raise_waveform` 用目標初值，不把原波形塞進去。普通切換與 `to_inline` 不等同。後者是明確複製固定 Spec 的指令，保留 child key；在已 inline 的 owner 入口是 no-op。來源失敗不安裝草稿。Copy 或 `input_from_spec` 不帶 module metadata；保留 ref 時仍 materialize 含 metadata 的來源。條目編輯器在表單外保存 metadata，見 [Session〈結構〉](../session/README.md#結構)。
 
@@ -42,7 +44,7 @@ Module 選項可含 None、符合 family 的 captured keys 與可編輯的 Inlin
 
 ## 固定元素宣告
 
-[ADR-0079〈固定具名元素與參與清單〉](../../../../docs/adr/0079-form-field-transitions.md#固定具名元素與參與清單)定義原始索引和身份的分界。將 [`FixedElements`](fixed_elements.py) 傳入生成器的 `fixed_elements` 或手寫 `FixedElementsForm` 的同名宣告。具名模式固定有序名稱；重複名稱、增刪、重排或改名不能當普通 mutation 裝入。Participants 由一般驗證檢查非空、唯一且原始索引有效；不重填其他 tone。還原以存檔形狀為基準，不與新 capture 比名稱。Reset 才重新捕捉。`identify` 用原始 index 找身份，不查 participants。
+[ADR-0079〈固定具名元素與參與清單〉](../../../../docs/adr/0079-form-field-transitions.md#固定具名元素與參與清單)定義原始索引和身份的分界。將 [`FixedElements`](fixed_elements.py) 傳入生成器的 `fixed_elements` 或手寫 `FixedElementsForm` 的同名宣告。具名模式固定有序名稱；重複名稱、增刪、重排或改名不能當普通 mutation 裝入。Participants 由一般驗證檢查非空、唯一且原始索引有效；不重填其他 tone。還原以存檔形狀為基準，不與新 capture 比名稱。Reset 才重新捕捉。`identify` 用原始 index 找身份，不查 participants。Logical observation 帶同一份 input 的 `ElementIdentity`，供 Run capture 保留該次名稱。
 
 只傳 `list_path` 時使用固定槽位模式。它只固定目前 active inline list 的長度，允許改 label、換等長資料和 ref／inline 切換，不提供 ElementIdentity。可用 `("modules", "readout", "module", "tones")` 這類 canonical path 進入 wrapper。需要 picker label 時另宣告 `element_label`；真正唯讀仍由 [Form Core](../form/README.md#描述一層欄位)檢查。
 
@@ -66,7 +68,7 @@ Log→List 帶實際清單，List→Log 填最大值和清單長度，不自動�
 
 ## Logical 操作
 
-Logical path 只略過生成的 `ModuleSelector` metadata 所指的 wrapper，不略過真的名叫 `module` 的欄位，也不重編 list index。從本 package 匯入 `KeyRef`、`ModuleRef`、`ModuleInline`、`ModuleInput`。所有入口都由 `zcu_tools.gui.form_adapter` 匯出，接收固定 env；`Form` 的同名方法另檢查 input 所屬的 model。Agent 使用哪三個工具見 [ADR-0075〈Agent 草稿工具〉](../../../../docs/adr/0075-agent-interface-layers.md#agent-草稿工具)。
+Logical path 只略過 `ModuleSelector` 宣告的 wrapper；這份 metadata 記錄 inline/ref families 與 module/waveform namespace，不持有 env。Logical path 不略過真的名叫 `module` 的欄位，也不重編 list index。從本 package 匯入 `KeyRef`、`ModuleRef`、`ModuleInline`、`ModuleInput`。所有入口都由 `zcu_tools.gui.form_adapter` 匯出，接收固定 env；`Form` 的同名方法另檢查 input 所屬的 model。Agent 使用哪三個工具見 [ADR-0075〈Agent 草稿工具〉](../../../../docs/adr/0075-agent-interface-layers.md#agent-草稿工具)。
 
 | 操作 | 找什麼 |
 | --- | --- |
@@ -82,7 +84,7 @@ Caller 在同一 guarded turn 準備與安裝；adapter 不取得控制權或自
 
 [`Form.with_seed_metadata`](form.py) 傳回新 Form，以 canonical typed paths 宣告 FieldMeta。整份替換；同路徑優先於採用範本的 `Template.seed_metadata`。來源公式用 description，校準狀態用 uncalibrated 或 None。Template 只提供自己宣告的 metadata，不沿 Slot 翻找別的範本。
 
-Fresh `default_input` 保存原始 seed、求值狀態和本次採用範本的 metadata。保留草稿的 Refresh 重新 build／bind，但轉交原 `seed_sources`、`seed_metadata`、`template_seed_metadata`，不跑 `initial_values` 或重算初值；Reset 才建立新初值。 [`Form.diagnostics`](form.py) 將既有 canonical errors 與目前及 seed 欄位合成 `FieldDiagnostic`，可用於 detached candidate，不重新驗證或抓來源。校準狀態只讀作者 metadata，未知為 None。
+Fresh `default_input` 保存 Expression、Slot 或 Template 的原始 seed、求值狀態和本次採用範本的 metadata。保留草稿的 Refresh 由新 factory 選擇 Hidden 與 Expr 的宣告，但轉交原 `seed_sources`、`seed_metadata`、`template_seed_metadata`，不跑 `initial_values` 或重算初值；Reset 才建立新初值。 [`Form.diagnostics`](form.py) 將既有 canonical errors 與目前及 seed 欄位合成 `FieldDiagnostic`，可用於 detached candidate，不重新驗證或抓來源。校準狀態只讀作者 metadata，未知為 None。
 
 ## 依賴方向
 

@@ -18,7 +18,7 @@ Dialog 只接需要的 [session ports](../README.md#結構)，不匯入 app。�
 
 ## Inspect
 
-[ADR-0089](../../../../../docs/adr/0089-inspect-document-commit.md)定義誰負責提交、Destination 與 Run 期間的本機編輯。三頁只把通過驗證的編輯交給 context owner，不直接寫文件。編輯中的原文不是文件。切換 entry／point 或關窗丟掉未提交的輸入，不問 Save；同一來源換選 Modules 條目時才依模組編輯的提交入口處理。唯讀仍可瀏覽、捲動與折疊。
+[ADR-0089](../../../../../docs/adr/0089-inspect-document-commit.md)定義誰負責提交、Destination 與 Run 期間的本機編輯。三頁只把通過驗證的編輯交給 context owner，不直接寫文件。編輯中的原文不是文件，三頁不顯示 Saved／Unsaved，也沒有 Revert 或 Undo。切換 entry／point 或關窗丟掉未提交的輸入，不問 Save；同一來源換選 Modules 條目時才依模組編輯的提交入口處理。唯讀仍可瀏覽、捲動與折疊。
 
 - **Parameters。** 雙擊 Value 或按 F2 後原位編輯；Enter 或普通失焦提交，Esc 取消。若祖先未設定，從最淺的未設定祖先組巢狀值。不用生成的 Form；樹的欄位與 metadata 顯示見 [`ComponentTreeWidget`](component_tree.py)。本機 Add 用 modal 保護輸入，remote 端不能在這時取得控制權。Finished 後晚到的 submit 不寫。
 - **Modules。** Text idle 不提交。Enter、普通失焦、下拉或勾選完成時，用固定 capture 一次 replace 名稱及有效 Spec；成功保留表單及焦點，失敗保留輸入。Delete 按鈕先固定 capture 再確認。[Metadata 區塊](../../widgets/README.md#module-metadata-block)有自己的彈窗。 [`NewEntryDialog`](new_entry_dialog.py) 依所選 Template 固定 Destination capture，以同名 scalar alias 作明示 bindings；缺列、未綁、解析錯或清單停用 Create。換範本重建狀態與畫面，只保留手填 Name。Create 寫該 capture 的目的地；失敗留在 dialog。Spec 與寫入接縫見 [Session〈Inspect 的編輯與範本〉](../README.md#inspect-的編輯與範本)。
@@ -36,7 +36,7 @@ Dialog 自持 QtAgg。同步 Qt 截圖先交付待畫 frame；資料、游標、
 
 ## 裝置活動標記
 
-可見時每 200 ms 在 GUI thread 讀活動快照。操作中與最後完成後約一秒顯示藍點；連續短操作不讓它閃爍。它不讀硬體、不決定操作放行，也不控制 setup 的 Stop。這是 agent 的呈現選擇，使用者 2026-11-18 過目並視為建議，不是裁定；覆核見 Git `1f4b16aa0`。[ADR-0076〈GUI 觀察與標記〉](../../../../../docs/adr/0076-device-activity-and-readback.md#gui-觀察與標記)定義活動來源。
+可見時每 200 ms 在 GUI thread 讀活動快照。操作中與最後完成後約一秒顯示藍點；連續短操作不讓它閃爍。更新標記不重建選取。它不讀硬體、不決定操作放行，也不控制 setup 的 Stop。這是 agent 的呈現選擇，使用者 2026-11-18 過目並視為建議，不是裁定；覆核見 Git `1f4b16aa0`。[ADR-0076〈GUI 觀察與標記〉](../../../../../docs/adr/0076-device-activity-and-readback.md#gui-觀察與標記)定義活動來源。
 
 另有一個 live value timer，只在 dialog 可見且有選取時，每秒請 port poll 選定裝置。Hide、close 或無選取就停。要查哪些背景讀取結果可以安裝，見 [DeviceService 的讀值契約](../README.md#device-的註冊讀值與關閉)。
 
@@ -46,4 +46,4 @@ Dialog 自持 QtAgg。同步 Qt 截圖先交付待畫 frame；資料、游標、
 
 選檔後按 Load 才預填，Refresh files 只更新清單。載入 frame 時讀裝置快取，缺值留白，預選檔內第一台作軸。重開不覆寫手填值；live 讀值由 host 給，Dialog 不訂閱裝置。能量用 GHz、offset 用 Φ0、裝置用檔內單位。Fluxonium 有頻率及矩陣曲線，SQUID transmon 只顯示頻率。預填完成立即刷新並保存一次；手填先清舊結果、同步狀態和保存，再等 150 ms 重算。校準先呈現新 offset，再更新成功狀態，不修改元件。
 
-宿主可啟用本機 cache，standalone 用 `enable_parameter_cache(cache_dir=...)` 設隔離目錄並還原。只在可寫且原稿可解析時保存；壞 cache 用空 trial 並報錯。只有 Save as 寫明示的 PredictorFile。唯讀禁本機編輯、模型另存及圖表工具列的 Customize、Subplots、Save；仍可檢視、縮放、平移或切圖，不改 live mode、不在關窗寫 cache。圖表編輯和儲存 chooser 保留 Qt modal，圖檔錯誤交宿主的 `DialogPresenter`。控制權規則見 [ADR-0070〈Measure Predictor〉](../../../../../docs/adr/0070-control-identity.md#measure-predictor)。
+宿主可啟用本機 cache，standalone 用 `enable_parameter_cache(cache_dir=...)` 設隔離目錄並還原。只在可寫且原稿可解析時保存；壞 cache 用空 trial 並報錯。只有 Save as 寫明示的 PredictorFile。唯讀禁本機編輯、模型另存及圖表工具列的 Customize、Subplots、Save；仍可檢視、縮放、平移或切圖，不改 live mode、不在關窗寫 cache。圖表編輯是 Qt modal；儲存 chooser 用非原生 Qt modal，讓宿主能辨識 modal 狀態。圖檔錯誤交宿主的 `DialogPresenter`。控制權規則見 [ADR-0070〈Measure Predictor〉](../../../../../docs/adr/0070-control-identity.md#measure-predictor)。

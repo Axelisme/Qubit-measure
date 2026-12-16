@@ -14,9 +14,9 @@
 
 ## Owner-loop execution (`session/adapters/`)
 
-按 [ADR-0088〈OwnerScheduler port〉](../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)交付背景終局。Qt 以 [`QtOwnerScheduler`](session/adapters/qt_owner_scheduler.py) 的 queued signal 投遞，headless 用須由 owner pump 的 [`ManualOwnerScheduler`](session/adapters/manual_owner_scheduler.py)。兩種 executor 都將 `Exception` 或 `KeyboardInterrupt` 交回 owner，不將例外自動當取消。
+按 [ADR-0088〈OwnerScheduler port〉](../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)交付背景終局。Qt 背景執行器以自己的 queued signals 投遞。一般 Qt owner scheduling 用 [`QtOwnerScheduler`](session/adapters/qt_owner_scheduler.py)；headless 用須由 owner pump 的 [`ManualOwnerScheduler`](session/adapters/manual_owner_scheduler.py)。兩種 executor 都將 `Exception` 或 `KeyboardInterrupt` 交回 owner，不將例外自動當取消。
 
-[Headless `quiesce()`](session/adapters/thread_pool_background.py) 停止新工作並等待 worker 與 owner delivery；若只剩 queued delivery 尚需本 owner 處理，回 False，先 pump 再重試。[Qt `quiesce()`](session/adapters/qt_background.py) 可重複 drain；terminal shutdown 先 `stop_accepting()` 再取消和 drain。停止接收後，兩者的 `submit` 立即拋 `BackgroundAdmissionClosedError`，不排 worker 或 callback。Session services 借 `submit` port，不維護第二份 admission 狀態。
+[Headless `quiesce()`](session/adapters/thread_pool_background.py) 停止新工作並等待 worker 與 owner delivery；若在 owner 執行緒呼叫且只剩 queued delivery，回 False，先 pump 再重試。[Qt `quiesce()`](session/adapters/qt_background.py) 可重複 drain；terminal shutdown 先 `stop_accepting()` 再取消和 drain。停止接收後，兩者的 `submit` 立即拋 `BackgroundAdmissionClosedError`，不排 worker 或 callback。Session services 借 `submit` port，不維護第二份 admission 狀態。
 
 ## Remote response delivery (`remote/`)
 
@@ -50,7 +50,7 @@
 
 在 [組合根](../../../apps/README.md)把固定 `GuiRuntimeBehavior.spec`、`GuiLaunchOptions`、零參數 behavior factory 和 logging namespaces 交給 [`launch_gui_runtime`](runtime.py)。Runtime 先裝 logging，讓 factory 失敗也入 log。Behavior 的 `assemble(control)` 接 app-local window、controller 和 adapter。Runtime 管 QApplication、適配器啟停和退出碼。未宣告控制 port 的 spec 若收到 port、token 或對外連線選項，拒絕啟動。程序與 app 分工見 [ADR-0064](../../../docs/adr/0064-process-startup.md)及 [ADR-0072〈Lab 定義與組合根〉](../../../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。
 
-[`gui.launcher`](launcher.py) 只組 CLI 參數，不在 import 時載入 Qt、Matplotlib 或 app。Runtime 取得 QApplication 後，套用[共用圖樣式](../plotting/README.md#預設外觀)，再 prewarm mathtext，不切換 backend、不登記 pyplot Figure。退出 callback 由本次啟動的 `LifetimeScope` 持有，`behavior.close` 返回或拋錯後解除，不移除其他訂閱。Plotting 的 shutdown guard 保持到程序結束；共用 QApplication 的測試要還原進入前的值。
+[`gui.launcher`](launcher.py) 將 CLI 參數與 startup 選擇交給 runtime，不在 import 時載入 Qt、Matplotlib 或 app。Runtime 取得 QApplication 後，套用[共用圖樣式](../plotting/README.md#預設外觀)，再 prewarm mathtext，不切換 backend、不登記 pyplot Figure。退出 callback 由本次啟動的 `LifetimeScope` 持有，`behavior.close` 返回或拋錯後解除，不移除其他訂閱。Plotting 的 shutdown guard 保持到程序結束；共用 QApplication 的 runtime 測試由 fixture 經公開 `is_shutting_down()`／`set_shutting_down()` 還原旗標。
 
 Runtime 安裝一個 application event filter，讓 `QMessageBox` 的主文字、補充與詳細資料可選取，不需換類別。顯示資料的 `QLabel` 用 [`make_label_selectable`](widgets/selectable_text.py)，欄位名、提示和裝飾不開放選取。
 
@@ -68,7 +68,7 @@ Teardown 後看 session log 中的 `GUI exit watchdog armed`。若 5 秒後程�
 
 Qt `show()` 搭 NonModal 才是非 modal；`open()` 是 window-modal，不能用來替代。用 [`dialog_lifecycle`](widgets/dialog_lifecycle.py) 或需要穩定名稱時由宿主 registry 保留 Python reference，到 `finished`／`destroyed` 再清理。可 hide 後重開的 dialog 仍由原 owner 管。Measure 具名窗與例外呈現見 [Measure Qt views](app/measure/ui/README.md#measure-qt-views)。
 
-Widget 需提示或確認時收 [`DialogPresenter`](widgets/dialog_presenter.py)。有 `DialogRefStore` 時，提示、警告與錯誤框非阻塞而且保留 reference，預設仍是 window-modal。Close path 或已有 operation 時用 `confirm_async`／`destructive_confirm`，讓 owner loop 繼續投遞。同步 `QMessageBox` 或 `QInputDialog` 只供沒有 operation 的直接短互動，不把 worker 結果 marshal 進同步 dialog。測試可注入 presenter，不需修改 `QMessageBox`。
+Widget 需提示或確認時收 [`DialogPresenter`](widgets/dialog_presenter.py)。有 `DialogRefStore` 時，提示、警告與錯誤框非阻塞而且保留 reference，預設仍是 window-modal。長流程或可與 operation 並行的 dialog 用非阻塞呈現。Close path 或已有 operation 的確認用 `confirm_async`／`destructive_confirm`。同步 `QMessageBox` 或 `QInputDialog` 只供沒有 operation 的直接短互動；Qt 的巢狀 loop 仍處理 queued notifier，但不把 worker 結果 marshal 進同步 dialog。測試可注入 presenter，不需修改 `QMessageBox`。
 
 ## 共用 Qt Form editor
 
@@ -80,12 +80,12 @@ Widget 需提示或確認時收 [`DialogPresenter`](widgets/dialog_presenter.py)
 
 ## EventBus Lifecycle
 
-[`BaseEventBus`](event_bus.py) 不依賴 Qt，同一具體 payload type 的 subscriber 依序執行。個別 subscriber 失敗記 log，不停止後續 callback。`subscribe()` 回可重複清理的 handle；要取同程序遞增的 `EventMeta(seq, origin)` 時用 `subscribe_with_meta()`。每個 bus 的 origin 可巢狀，預設 user，不跨 worker thread；operation 在建立時捕捉 origin，交付終局暫時恢復並加入 operation ID。[ADR-0067〈Adapter capability 與事件〉](../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)與 [ADR-0068〈事件與錯誤〉](../../../docs/adr/0068-remote-transport.md#事件與錯誤)區分程序內 facts、畫面投影和 socket 診斷，不要從 `SessionEvent` 推論有 wire 訂閱。
+[`BaseEventBus`](event_bus.py) 不依賴 Qt，同一具體 payload type 的 subscriber 依序執行。個別 subscriber 失敗記 log，不停止後續 callback。`subscribe()` 回可重複清理的 handle；要取同程序遞增的 `EventMeta(seq, origin)` 時用 `subscribe_with_meta()`。每個 bus 的 origin 可巢狀，預設 user，不跨 worker thread；持久狀態還原用 system。Operation 在建立時捕捉 origin，交付終局暫時恢復並加入 operation ID。[ADR-0067〈Adapter capability 與事件〉](../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)與 [ADR-0068〈事件與錯誤〉](../../../docs/adr/0068-remote-transport.md#事件與錯誤)區分程序內 facts、畫面投影和 socket 診斷，不要從 `SessionEvent` 推論有 wire 訂閱。
 
 ## Logging
 
-`launch_gui_runtime` 收錄 `zcu_tools.gui`、spec 的 `logging_extra_namespaces` 和組合根傳入的 lab namespaces，最低 DEBUG。Launcher 的 GUI log 群組寫 `<repo>/logs/gui/<app>/`；路徑覆寫、層級與保留見 [`setup_session_logging`](../utils/README.md#session-logging)。高頻建立／提交用 DEBUG，operation 終局和保存等使用 INFO，失敗用 WARNING 或 ERROR。Measure exception hook 記主執行緒未處理例外及 traceback，再呈現並委派原 hook；`KeyboardInterrupt` 不記或呈現。
+`launch_gui_runtime` 收錄 `zcu_tools.gui`、spec 的 `logging_extra_namespaces` 和組合根傳入的 lab namespaces，最低 DEBUG。Launcher 的 GUI log 群組寫 `<repo>/logs/gui/<app>/`；路徑覆寫、層級與保留見 [`setup_session_logging`](../utils/README.md#session-logging)。高頻建立／提交用 DEBUG，operation 終局、裝置連線結果、保存、還原與 Apply 使用 INFO，失敗用 WARNING 或 ERROR。[Measure 的 exception hook](app/measure/utils/error_handler.py) 以 ERROR 記主執行緒未處理例外及 traceback，以保留 reference 的非阻塞訊息框呈現，並委派原 hook；`KeyboardInterrupt` 不記或呈現。
 
 ## Qt Typing Invariants
 
-Qt overrides 用 binding stub 的 parameter names 和 nullable 型別。`closeEvent` 用 `a0: QCloseEvent | None`，`eventFilter` 用 `a0: QObject | None, a1: QEvent | None`；空參數先交 `super()`。使用 `horizontalHeader()` 前先確認非 None。
+Qt overrides 用 binding stub 的 parameter names 和 nullable 型別。`closeEvent` 用 `a0: QCloseEvent | None`，`eventFilter` 用 `a0: QObject | None, a1: QEvent | None`；空參數先交 `super()`。呼叫 header 的 resize API 前，對 `horizontalHeader()` 回傳值做 `assert header is not None`。

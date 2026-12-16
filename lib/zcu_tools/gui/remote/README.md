@@ -10,7 +10,7 @@
 
 ## 參數驗證
 
-[`ParamSpec`](param_spec.py) 的 docstring 定義 enum、array schema、數值範圍、null 和 absent 的處理。範圍與 array item schema 不替 handler 驗值。領域 owner 用同一常數宣告範圍並驗值，有相依限制則寫入 `description`。`omit_when_missing` 不等於 `nullable`。
+[`ParamSpec`](param_spec.py) 的 docstring 定義 enum、array schema、數值範圍、null 和 absent 的處理。範圍與 array item schema 不替 handler 驗值。領域 plugin 提供權威選項。領域 owner 用同一常數宣告範圍並驗值，有相依限制則寫入 `description`。`omit_when_missing` 不等於 `nullable`。
 
 [`validate_params`](param_spec.py) 成功時忽略未宣告的參數。宣告欄位有錯時，只將第一個錯誤放入單行 `invalid_params` 訊息。診斷的 `error.data.params` 按宣告順序列 `{name, type, required}`，`type` 用 JSON Schema 表示，任意 JSON 為 `"json"`。`error.data.unknown` 按請求順序列未宣告的 `{name}`，有相近的宣告名才附 `suggestion`，沒有未知參數則回空 list。預期錯誤的共用分類見 [GUI 的 Expected Errors](../README.md#expected-errors-expected_errorpy)。
 
