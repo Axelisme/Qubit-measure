@@ -2,14 +2,14 @@
 
 # 模擬環境
 
-FTF 在同一模型放入兩顆 fluxonium 與可調 coupler；這裡交付工作副本的樣板與 GUI startup。模擬用途與支援邊界見 [ADR-0086](../../../docs/adr/0086-simulator-charter.md)，讀出投影與訊號見 [ADR-0094](../../../docs/adr/0094-simulation-readout.md)。
+用這個目錄的樣板與 GUI startup 建立可從 New Tab 操作的 FTF demo。模擬用途與支援邊界見 [ADR-0086](../../../docs/adr/0086-simulator-charter.md)，讀出投影與訊號見 [ADR-0094](../../../docs/adr/0094-simulation-readout.md)。
 
 | 檔案 | 用途 |
 | --- | --- |
-| [default.yaml](default.yaml) | 標準 preset，包含 pulse 和 mux 路徑；部分電路參數取自 Device A，其餘為示意設定。 |
+| [default.yaml](default.yaml) | 標準 preset，包含 pulse 和 mux 路徑；電路來源與示意值的界線見 [FTF 欄位指南](field-guide.md)。 |
 | [entry-template.yaml](entry-template.yaml) | Demo 元件、校準初值與接線。 |
 | [entry-library.yaml](entry-library.yaml) | Demo 讀出、qubit pulse 與 CZ library，供新 entry 使用。 |
-| [共用板子 profile](../profiles/qick_216_v2.yaml) | QICK 編譯時脈與通道；不是實機 inventory。 |
+| [共用板子 profile](../profiles/qick_216_v2.yaml) | Startup 使用的 compile profile；何時選板子設定見[模擬環境入口](../README.md#選擇板子設定)。 |
 
 ## 建立 entry 與啟動
 
@@ -29,7 +29,7 @@ FTF 在同一模型放入兩顆 fluxonium 與可調 coupler；這裡交付工作
 
    Windows 的參數見 [GUI 啟動腳本](../../../scripts/README.md#量測-gui-啟動腳本)；MCP 請依 [Startup scripts](../../../lib/zcu_tools/mcp/measure/README.md#startup-scripts) 在 launch 時指定同一腳本。指令選擇和資源交接依 [ADR-0064](../../../docs/adr/0064-process-startup.md)。
 
-3. 確認目前選了 `ftf-demo/initial`，再從 New Tab 開實驗。Startup 安裝離線 SoC 與 DC 裝置；可依[來源查核步驟](../README.md#查核目前的模擬來源)比對 session log。首次啟動以範本建立 global 元件與 library，再保存 initial 的 aliases。既有 entry 只重開、不覆寫；缺 initial 或只剩 `result/`、`Database/` 其中一邊會報錯，不修補或回滾。舊元件文件須[明確升級](../../../docs/parameter-upgrades.md)。
+3. 確認目前選了 `ftf-demo/initial`，再從 New Tab 開實驗。Startup 安裝離線 SoC 與 DC 裝置；可依[來源查核步驟](../README.md#查核目前的模擬來源)比對 session log。首次啟動以範本建立 global 元件與 library，再保存 initial 的 aliases。既有 entry 只重開、不覆寫；缺 initial 或只剩 `result/`、`Database/` 其中一邊會報錯，不修補或回滾。兩個路徑各放什麼，見 [Entry〈Result entry 的身分〉](../../../lib/zcu_tools/resources/entry/README.md#result-entry-的身分)。舊元件文件須[明確升級](../../../docs/parameter-upgrades.md)。
 
 選 `qubit` 切換 scalar 目標，`resonator` 隨之解析；`mux` 綁定 MG12，順序仍是 Q1/R1、Q2/R2。Pulse 與 mux 的實際通道到 [FTF 欄位指南〈Generator／ADC 與 entry 接線對照〉](field-guide.md#generatoradc-與-entry-接線對照) 查，不從另一種路徑複製。Demo 頻率與線寬是模型推導的表單初值，不是量測校準；掃描範圍按[校準初值政策](../../v2/measure-authoring.md#校準初值政策)審閱。切換 qubit 後重新 Open／Defaults，讓 scalar flux 表單從新目標的 `$qubit.flux_dev` 取初值，不另綁裝置 alias。要重綁舊 point 的 CZ module，見 [Two-qubit guide](../../v2/two_qubit/guide.md#rebind-an-old-point)。
 
@@ -52,6 +52,6 @@ FTF 在同一模型放入兩顆 fluxonium 與可調 coupler；這裡交付工作
 
 ## 演化與除錯
 
-遇 [ADC 殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads) 時增加 `post_delay`；模擬會由真空開始下一次讀出，不將殘場納入 IQ。遇[光子數上限警告](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit) 時按警告降低讀出 gain；例如[原單音 R2 案例](https://github.com/Axelisme/Qubit-measure/blob/941f3113112be6d8c12719ca2917a4802dd1a575/zcu_lab/simulation_envs/FTF/README.md)的同頻率與電路設定下，gain 降至 0.040 以下。這不是其他條件的上限。
+遇 [ADC 殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads) 時增加 `post_delay`；模擬會由真空開始下一次讀出，不將殘場納入 IQ。遇[光子數上限警告](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit) 時按警告降低讀出 gain；例如[原單音 R2 案例的讀出條件與量測紀錄](https://github.com/Axelisme/Qubit-measure/blob/941f3113112be6d8c12719ca2917a4802dd1a575/zcu_lab/simulation_envs/FTF/README.md)的同頻率與電路設定下，gain 降至 0.040 以下。這不是其他條件的上限。
 
 要查演化維度，見 [FTF〈Dimension selection〉](../../../lib/zcu_tools/simulators/ftf/environment/README.md#dimension-selection)；要分開背景編譯等待和取數時間，見 [Workers 與 startup preparation](../README.md#workers-與-startup-preparation)。除錯時可在工作副本設定 `numerics.debug_capture: true` 並重建、再取數。用 [`capture_directory()`](../../../lib/zcu_tools/simulate/evolution/README.md#capture-persistence) 找 manifest，依 [FTF〈Debug capture〉](../../../lib/zcu_tools/simulators/ftf/environment/README.md#debug-capture) 用 manifest 的 round 身分核對生效設定與 telemetry。Debug 檔不交給一般量測流程。

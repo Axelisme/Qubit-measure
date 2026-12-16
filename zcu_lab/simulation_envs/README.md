@@ -10,13 +10,13 @@
 | [Six fluxonium](six_fluxonium/README.md) | 六顆無耦合 fluxonium；用局部與共用 DC 線及 mux 讀出。 |
 | [White noise](white_noise/README.md) | 不需要電路或物理響應，只需要離線 IQ 輸入。 |
 
-GUI 用各環境的可信 startup 安裝資源；Notebook 或 probe 可直接建環境。只要建立 entry，請選 [FTF kickstart](../kickstart/FTF/README.md) 或 [six-fluxonium kickstart](../kickstart/six_fluxonium/README.md)，不要執行模擬 startup。檔案與工作副本的分工見 [ADR-0097〈Python 是環境入口，preset 的 YAML 是參數〉](../../docs/adr/0097-simulation-environment.md#python-是環境入口preset-的-yaml-是參數)，腳本選擇與失敗處置見 [ADR-0064〈Measure 啟動腳本〉](../../docs/adr/0064-process-startup.md#measure-啟動腳本)。數值機制的支援與准入見 [ADR-0086](../../docs/adr/0086-simulator-charter.md)。
+GUI 用各環境的可信 startup 安裝資源；[Notebook](../../notebook_md/demo/single_qubit.md) 或 [離線 experiment probe](../../lib/zcu_tools/experiment/README.md#offline-experiment-probe) 可直接建環境。只要建立 entry，請選 [FTF kickstart](../kickstart/FTF/README.md) 或 [six-fluxonium kickstart](../kickstart/six_fluxonium/README.md)，不要執行模擬 startup。檔案與工作副本的分工見 [ADR-0097〈Python 是環境入口，preset 的 YAML 是參數〉](../../docs/adr/0097-simulation-environment.md#python-是環境入口preset-的-yaml-是參數)，腳本選擇與失敗處置見 [ADR-0064〈Measure 啟動腳本〉](../../docs/adr/0064-process-startup.md#measure-啟動腳本)。數值機制的支援與准入見 [ADR-0086](../../docs/adr/0086-simulator-charter.md)。
 
 ## 選擇板子設定
 
-物理模型的 startup 讀共用的 [QICK 216 v2 profile](profiles/qick_216_v2.yaml)。它供編譯使用，不是板上驗證過的接線清單；能力佔位值見 YAML 註解。另有 [ordinary](profiles/ordinary.yaml) 與 [mux](profiles/mux.yaml) 最小範例，白噪音使用[自己的 profile](white_noise/profile.yaml)。比對模型接線時，以 profile 的 **QICK readout index** 為準，不使用 RF converter label。
+物理模型的 startup 讀共用的 [QICK 216 v2 profile](profiles/qick_216_v2.yaml)。它供編譯使用，不是板上驗證過的接線清單；能力佔位值見 YAML 註解。另有 [ordinary](profiles/ordinary.yaml) 與 [mux](profiles/mux.yaml) 最小範例，白噪音使用[自己的 profile](white_noise/profile.yaml)。比對模型接線時，以 profile 的 `readouts` 列表位置為 QICK readout index，不用該列的 `adc` converter 標記。
 
-獨立呼叫端用 `zcu_tools.program.load_soccfg` 載入 profile，再經 `soccfg=` 交給工廠；單獨載入 profile 不建立 SoC 或連線。欄位、時脈推導與錯誤見 [Program〈YAML compile profiles〉](../../lib/zcu_tools/program/README.md#yaml-compile-profiles)，數值與通道路由填在各環境的模型 YAML。更改任一設定後，重建環境。
+獨立呼叫端用 `zcu_tools.program.load_soccfg` 載入 profile，再經 `soccfg=` 交給工廠。只編譯時的能力、時脈推導與錯誤見 [Program〈YAML compile profiles〉](../../lib/zcu_tools/program/README.md#yaml-compile-profiles)，數值與通道路由填在各環境的模型 YAML。更改任一設定後，重建環境。
 
 曾在舊 envelope 刻度校過的 pulse，重用前請依 [Simulation〈Output amplitude scale〉](../../lib/zcu_tools/program/v2/simulation/README.md#output-amplitude-scale) 核對 product 模式與 gain 上限；不要改模型的 DDS 校準補償。Integer 的 [envelope 變更紀錄](integer_fluxonium/field-guide.md#envelope-amplitude-revision) 說明哪些 STIRAP／Raman 數字不可直接沿用。
 
