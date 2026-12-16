@@ -349,9 +349,13 @@ class WorkflowTab[C]:
         self, _status: RunStatus | None, error: BackgroundError | None
     ) -> None:
         self.error = None if error is None else str(error)
-        if self.plots is not None:
-            self.plots.finish()
-        self._changed()
+        try:
+            if self.plots is not None:
+                self.plots.finish()
+            self._changed()
+        finally:
+            # The workflow handle and hardware lease have already settled.
+            self._services.device.refresh_connected_device_info()
 
     def records(self, run_id: str, since: int) -> tuple[CommittedRecord, ...]:
         """Read native committed summaries after target and acceptance validation."""
