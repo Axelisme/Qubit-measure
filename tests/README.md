@@ -190,6 +190,14 @@ uv run --directory "$PWD" --no-sync -- python -m tests.simulate.evolution.contra
 
 **依據。** 使用者 2026-12-05 裁定。見[快照為何比較兩次輸出及 CZ gate 重播](../docs/discussions/2026-12-05-entry-snapshot.md)。
 
+### Analyze GUI 接線的核對
+
+**規則。** 改到實驗 adapter 提供給 GUI 的 Analyze 或 PostAnalyze 選項、摘要行或寫回提案時，在 task scratch 用合成的 Run 與分析結果直接呼叫 [adapter 的公開方法](../zcu_lab/v2/measure-authoring.md#readout-分析與-writeback)。合成資料要走到這次改的分支。核對選項的預設、摘要文字，以及每筆提案的目標、數值、誤差、`selected` 與 `note`，不執行 Apply。
+
+Probe 直接呼叫 core 的分析，快照只比 Form、preview 與 cfg，兩者都看不到這段。例如讀出鏈 T1 只定出上限時，把 95% 上限當成 T1 提議寫回，兩種驗收仍會通過。
+
+**依據。** 使用者 2026-12-16 裁定，適用全 repo 的實驗定義。
+
 ## UI 驗證
 
 框架 UI 改動走下列元件情境；實驗定義包含 live plot 或分析畫面時走離線 probe，不要求 ComponentDriver 走查。同時改兩側就各做一次。存檔 PNG 的版面看[圖形指南 R7](../zcu_lab/v2/figure-style.md#r7在固定存檔幾何檢查版面)；前端嵌入和指標座標依 [ADR-0092〈圖以固定存檔幾何排版〉](../docs/adr/0092-experiment-figure-presentation.md#圖以固定存檔幾何排版)分開驗。
@@ -207,7 +215,7 @@ uv run --directory "$PWD" --no-sync -- python -m tests.simulate.evolution.contra
 2. Run、存檔映射、分析分別選 `run_stage`、`save_stage`、`analysis_stage`。改到哪一階就驗哪一階，不必串完整流程。記錄 cfg、Result、options、環境接線、seed、精確命令、exit status、階段輸出；失敗保留原 traceback，不把殘留檔案當成功證據。
 3. 核對 run record 的 shape／dtype。存檔通常要 `roundtrip_equal is True`，另判讀 `cfg_issue`。已知不存的 run-only 欄位先記原 record 的差異，再用副本驗其餘欄位；[probe 的 `compare_roundtrip`](../lib/zcu_tools/experiment/probe/_comparison.py)定義怎麼比。分析要判讀實際輸出，fit 後段拋錯則[查看同一 `Plots` 的殘留圖](../zcu_lab/README.md#準備-python-檔)。
 4. 保存該階段的每張 PNG，逐張開啟並記錄路徑、預期和實際判讀。核對曲線或熱圖、軸標、單位、圖例和改動涉及的外觀。預期有圖卻沒有就記驗收缺口；檔案存在或數值通過都不等於看圖。[R7](../zcu_lab/v2/figure-style.md#r7在固定存檔幾何檢查版面)界定 Agg PNG 能驗的範圍。
-5. 若也改到 Form、adapter 或預設值，做[快照比較](#實驗定義的快照比較)，交付時附逐條判讀。只改寫回初選或理由，按[作者指南](../zcu_lab/v2/measure-authoring.md#readout-分析與-writeback)在 scratch 核對公開 proposal 的 `selected` 及 `note`。新增實驗另依[新實驗檢查清單](../zcu_lab/v2/experiment-authoring.md#寫新-experiment-時的檢查清單)開 GUI 給提出需求的人看過再交付。
+5. 若也改到 Form、adapter 或預設值，做[快照比較](#實驗定義的快照比較)，交付時附逐條判讀。改到 Analyze 選項、摘要行或寫回提案，做[接線核對](#analyze-gui-接線的核對)。新增實驗另依[新實驗檢查清單](../zcu_lab/v2/experiment-authoring.md#寫新-experiment-時的檢查清單)開 GUI 給提出需求的人看過再交付。
 
 Probe 驗 core 與存檔，不經 adapter 或 GUI lifecycle。`analysis_stage` 直接呼叫 `Experiment.analyze`，不驗 GUI [capability](../zcu_lab/v2/gui-contracts.md#capability-宣告與實作)或 [lifecycle hooks](../zcu_lab/v2/gui-contracts.md#共用-lifecycle-hooks)如何建立 Analyze options、發布摘要，也不建 writeback draft。離線通過不代表實機校準、物理模型，或 [R0 讀者包](../zcu_lab/v2/figure-style.md#組讀者包)已驗收；需要同次 Run 的證據不能用不同 Run 的圖及摘要拼接。框架 stage 測試用最小合成實驗，不逐家族驗 fitting 回復真值。
 

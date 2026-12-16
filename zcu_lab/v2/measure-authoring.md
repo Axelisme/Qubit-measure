@@ -555,8 +555,9 @@ Core 回傳分析品質，圖依 [R3b](figure-style.md#r3b結果旁寫-fit-品�
 有既有判準時，由 adapter 決定 proposal 的初選與理由。Draft 複製這兩個欄位，
 [writeback preview](../../lib/zcu_tools/gui/app/measure/writeback/README.md#initial-selection-and-notes) 顯示結果，不重判品質。
 
-若只改 adapter 的寫回政策，在 scratch 呼叫對應階段的公開 hook，核對 proposal 的 `selected` 與 `note`，不執行 Apply。
+改到 Analyze 選項、摘要行或寫回提案時，依[接線核對](../../tests/README.md#analyze-gui-接線的核對)在 scratch 呼叫對應的公開方法：
 
+- 選項與摘要行：用來源 `RunRecord` 呼叫 `adapter.get_analyze_params` 與 `adapter.get_analysis_summary_lines`。PostAnalyze 的選項用 `adapter.get_post_analyze_params`。
 - Analyze：用來源 `RunRecord`、Analyze 結果與固定 context 組成 `WritebackRequest`，呼叫 `adapter.get_writeback_items`。GUI 的 [`AnalyzeService`](../../lib/zcu_tools/gui/app/measure/services/analyze.py) 使用這個接縫。
 - PostAnalyze：用同一組輸入加上 PostAnalyze 結果組成 `PostWritebackRequest`，呼叫 `adapter.get_post_writeback_items`。GUI 的 [`PostAnalyzeService`](../../lib/zcu_tools/gui/app/measure/services/post_analyze.py) 使用這個接縫。
 
