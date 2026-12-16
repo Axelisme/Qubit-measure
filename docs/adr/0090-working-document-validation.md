@@ -6,9 +6,9 @@ status: accepted
 
 ## 資料表示與完整性
 
-**規則。** 參數的 YAML、view 與快照共用[工作單位](../../lib/zcu_tools/resources/README.md#scope-差別)。Lab component model 定義型別、預設與 extra 策略；組合根在啟動時顯式註冊 `ComponentRegistry`，不在 import 或 reload 時註冊。框架只消費宣告。Entry 讓值與 opaque metadata 在同一文件提交，不解釋 metadata；[Module Library](../../lib/zcu_tools/resources/context/README.md#module-library)只保存 Spec，不追查模組來源或 ledger。移動文件不會因作者來源失聯而清除資料。檔頭、forward minor 及 raw YAML 保留見 [entry〈保存與版本〉](../../lib/zcu_tools/resources/entry/README.md#保存與版本)，metadata 欄位見同頁[視圖與 metadata](../../lib/zcu_tools/resources/entry/README.md#視圖與-metadata)。同一次動作的單檔提交及 revision 見 [ADR-0081](0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。
+**規則。** 參數的 YAML、view 與 `DocumentStore` 的快照[不換算單位](../../lib/zcu_tools/resources/README.md#scope-差別)。實際單位見 [Lab 元件欄位](../../zcu_lab/README.md#component-欄位單位)。Lab component model 定義型別、預設與 extra 策略；組合根在啟動時顯式註冊 `ComponentRegistry`，不在 import 或 reload 時註冊。框架只消費宣告。Entry 讓值與 opaque metadata 在同一文件提交，不解釋 metadata；[Module Library](../../lib/zcu_tools/resources/context/README.md#module-library)只保存 Spec，不追查模組來源或 ledger。移動文件不會因作者來源失聯而清除資料。檔頭、forward minor 及 raw YAML 保留見 [entry〈保存與版本〉](../../lib/zcu_tools/resources/entry/README.md#保存與版本)，metadata 欄位見同頁[視圖與 metadata](../../lib/zcu_tools/resources/entry/README.md#視圖與-metadata)。同一次動作的單檔提交及 revision 見 [ADR-0081](0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)。
 
-**依據。** 使用者 2026-10-13 同意參數的 metadata 可由 caller 更新；2026-10-23 裁定單檔提交，見[2026-10-23 的單檔提交裁定，早於 Library 來源規則變更](../discussions/2026-10-23-store-read-efficiency.md#結論)；2026-10-28 裁定[模組來源不是讀取條件](../storage-format-history/2026-10-28-remove-module-provenance.md)，取代 2026-10-15 來源找不到時清除 Library 條目的舊做法。Metadata 不該讓本來可以用的參數因無關來源而失效。
+**依據。** 使用者 2026-10-13 同意參數的 metadata 可由 caller 更新；2026-10-23 裁定單檔提交，見[2026-10-23 的單檔提交裁定，早於 Library 來源規則變更](../discussions/2026-10-23-store-read-efficiency.md#結論)；2026-10-28 裁定[移除模組來源讀取條件的格式歷程](../storage-format-history/2026-10-28-remove-module-provenance.md#原因與依據)，取代 2026-10-15 來源找不到時清除 Library 條目的舊做法。Metadata 不該讓本來可以用的參數因無關來源而失效。
 
 ## Module metadata
 
@@ -20,7 +20,7 @@ status: accepted
 
 ## 資料容器的讀取契約
 
-**規則。** 讀者只開所需的檔案，選讀只驗自己要用的欄位和必要祖先，不因無關欄位錯誤而拒讀，也不要求舊欄位有相容別名或轉換。[開啟完整工作 Library](../../lib/zcu_tools/resources/context/README.md#module-library)則逐 root 驗證並隔離壞項；從量測檔選讀 Library 是按需驗證。實際用到壞值時要指出來源和欄位；可選功能可以不做，但要說明原因，不把壞值當空內容。只取舊 point 的特定有效值，或選讀舊分析成果，也依這個規則；若要種入一份完整 point，則走[文件與 seed 契約](../../lib/zcu_tools/resources/entry/README.md#文件與-seed)。Leaf 投影只保證該欄及祖先，跨欄位不變式要讀完整 component。完整投影、嚴格重載、寫入、seed 及 clone 仍各按 owner 的完整契約驗證。這不放寬 header、適用的 schema 版本或路徑安全。欄位 validator 和 default 的範圍見 [entry〈元件與定義〉](../../lib/zcu_tools/resources/entry/README.md#元件與定義)。Native 變數及 JSON 文件的選讀見 [ADR-0080〈選讀單一變數〉](0080-datafile-generic-container.md#選讀單一變數)；[Ledger 追加驗證](../../lib/zcu_tools/resources/entry/README.md#records-ledger)另有舊行與新事件的檢查邊界。
+**規則。** 讀者只開所需的檔案，選讀只驗自己要用的欄位和必要祖先，不因無關欄位錯誤而拒讀，也不要求舊欄位有相容別名或轉換。[開啟完整工作 Library](../../lib/zcu_tools/resources/context/README.md#module-library)則逐 root 驗證並隔離壞項；從量測檔選讀 Library 是按需驗證。實際用到壞值時要指出來源和欄位；可選功能可以不做，但要說明原因，不把壞值當空內容。這不放寬 header、適用的 schema 版本或路徑安全。只取 point 的特定有效值，或選讀舊分析成果，也依這個規則；若要種入一份完整 point，則走[文件與 seed 契約](../../lib/zcu_tools/resources/entry/README.md#文件與-seed)。Leaf 投影只保證該欄及祖先，跨欄位不變式要讀完整 component。完整投影、嚴格重載、寫入、seed 及 clone 仍各按 owner 的完整契約驗證。欄位 validator 和 default 的範圍見 [entry〈元件與定義〉](../../lib/zcu_tools/resources/entry/README.md#元件與定義)。Native 變數及 JSON 文件的選讀見 [ADR-0080〈選讀單一變數〉](0080-datafile-generic-container.md#選讀單一變數)；[Ledger 追加驗證](../../lib/zcu_tools/resources/entry/README.md#records-ledger)另有舊行與新事件的檢查邊界。
 
 **依據。** 使用者 2026-10-26 要求量測與擬合分開，分析時才知道要組哪些記錄，不應先用完整 schema 排除尚可用的資料。使用者 2026-10-28、29 將同一原則明定為只檢查實際使用的資料。見 Git `c30bf2bbd`、`d0fe4fde9`。
 
