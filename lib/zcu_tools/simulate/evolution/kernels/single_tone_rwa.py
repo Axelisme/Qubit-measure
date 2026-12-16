@@ -41,6 +41,12 @@ from ._rwa_numeric import (
     rwa_coefficients,
     rwa_kick_coefficients,
 )
+from ._secular import secular_bath_ode
+from ._single_tone_bath import (
+    CarrierClock,
+    GroupedSingleToneBath,
+    prepare_grouped_single_tone,
+)
 from ._workload_facts import rwa_topology, secular_bath
 
 _MAX_BLOCK_DIMENSION = 64
@@ -49,7 +55,7 @@ _MAX_BLOCK_DIMENSION = 64
 # ten times less to leave margin under the 2e-3 final-density allowance.
 _CROSS_COMPONENT_CUTOFF = 1e-5
 _POLICY = (
-    "constant-rwa-endpoint-kick-kappa2-v4",
+    "constant-rwa-endpoint-kick-kappa2-common-bath-v5",
     _CROSS_COMPONENT_CUTOFF,
     RWA_GRAPH_POLICY,
     SINGLE_CONSTANT_RWA_POLICY,
@@ -224,6 +230,10 @@ class _Block:
     kick: NDArray[np.complex128]
 
     @property
+    def size(self) -> int:
+        return len(self.charges)
+
+    @property
     def nbytes(self) -> int:
         return sum(
             a.nbytes
@@ -243,8 +253,22 @@ class _Block:
 
 
 @dataclass(frozen=True)
+class _GroupedBlock:
+    bath: GroupedSingleToneBath
+    kick: NDArray[np.complex128]
+
+    @property
+    def size(self) -> int:
+        return len(self.bath.charges)
+
+    @property
+    def nbytes(self) -> int:
+        return self.bath.nbytes + self.kick.nbytes
+
+
+@dataclass(frozen=True)
 class _Prepared:
-    entries: tuple[_Block, ...]
+    entries: tuple[_Block | _GroupedBlock, ...]
 
     @property
     def nbytes(self) -> int:
@@ -300,7 +324,7 @@ def _build(
     row: int,
     context: KernelContext,
     retention: RWARetention | None,
-) -> _Block:
+) -> _Block | _GroupedBlock:
     if retention is None:
         raise ValueError("constant RWA requires a single fixed-flux constant carrier")
     model = table.model(context.source, row)
@@ -323,6 +347,20 @@ def _build(
         0.0, energies, coefficients, np.array([complex(table.tone_amplitude[row, 0])])
     )
     topology = rwa_topology(graph, context.work_plan)
+    kick = rwa_kick_coefficients(
+        model, port, frequency, float(table.tone_amplitude[row, 0]), retention
+    )
+    kick.setflags(write=False)
+    if model.coherence_groups:
+        # ADR-0078: get the shifted model's complete bath, including transfer.
+        grouped = secular_bath_ode(model, include_transfer=True)
+        if len(grouped.transfer_coefficient):
+            return _GroupedBlock(
+                prepare_grouped_single_tone(
+                    h, graph.charges[:, 0], topology.labels, grouped, frequency
+                ),
+                kick,
+            )
     # Resident payloads own and charge their arrays even when facts are shared.
     components = tuple(component.copy() for component in topology.components)
     a, b, kind = (v.copy() for v in (topology.a, topology.b, topology.kind))
@@ -331,10 +369,7 @@ def _build(
     generator = _generator(h, bath.population, decay, a, b, kind)
     charges = graph.charges[:, 0].copy()
     labels = topology.labels.copy()
-    kick = rwa_kick_coefficients(
-        model, port, frequency, float(table.tone_amplitude[row, 0]), retention
-    )
-    for array in (h, decay, generator, a, b, kind, labels, charges, kick, *components):
+    for array in (h, decay, generator, a, b, kind, labels, charges, *components):
         array.setflags(write=False)
     return _Block(h, decay, generator, a, b, kind, components, labels, charges, kick)
 
@@ -407,15 +442,10 @@ def _finish_frame(result, charges, theta, frequency, duration):
     return result
 
 
-def _play(
-    entry: _Block,
-    rho: NDArray[np.complex128],
-    frequency: float,
-    theta: float,
-    duration: float,
+def _play_elementwise(
+    entry: _Block, rho: NDArray[np.complex128], clock: CarrierClock
 ) -> NDArray[np.complex128]:
-    initial = expm(1j * endpoint_kick(entry.kick, theta))
-    rho = initial @ rho @ initial.conj().T
+    frequency, theta, duration = clock
     rho, result, state, active = _initial_coordinates(
         (entry.h, entry.decay),
         (entry.a, entry.b, entry.kind),
@@ -450,7 +480,23 @@ def _play(
                 .conj()
                 .T
             )
-    result = _finish_frame(result, entry.charges, theta, frequency, duration)
+    return _finish_frame(result, entry.charges, theta, frequency, duration)
+
+
+def _play(
+    entry: _Block | _GroupedBlock,
+    rho: NDArray[np.complex128],
+    clock: CarrierClock,
+    budget: float,
+) -> NDArray[np.complex128]:
+    frequency, theta, duration = clock
+    initial = expm(1j * endpoint_kick(entry.kick, theta))
+    kicked = initial @ rho @ initial.conj().T
+    result = (
+        entry.bath.play(kicked, clock, budget)
+        if isinstance(entry, _GroupedBlock)
+        else _play_elementwise(entry, kicked, clock)
+    )
     terminal = expm(
         -1j * endpoint_kick(entry.kick, theta + 2 * np.pi * frequency * duration)
     )
@@ -466,9 +512,9 @@ class SingleToneRWAKernel:
     This does not establish a maximum usable threshold or arbitrary-input
     accuracy. The retained graph must also pass the explicit
     min(budget,1e-3) pruning bound. Preparation never sees density. Each key
-    stores a constant rotating-frame Hamiltonian and full secular bath, with
-    all populations and within-component coherences in one real generator
-    of dimension at most 64 (larger graphs retain the original fallback).
+    stores a constant rotating-frame Hamiltonian and secular bath. The guard's
+    dimension of at most 64 counts populations and within-component coherences
+    of the retained drive graph, not additional common-bath support.
     A 168-point synthetic sweep of chains and two disjoint eight-level blocks
     covered real-generator dimensions through 128, detunings 51/70/110 MHz,
     gains 0.5/1, durations 30/200 ns and phases 0/0.7. Maximum population
@@ -481,10 +527,12 @@ class SingleToneRWAKernel:
     The shared omission estimate, Fourier terms and virtual diagonal all use
     that same final set; incompatible phase cycles still require pruning.
     First-order endpoint kicks restore omitted-edge micromotion before and
-    after each row. Other component pairs use small complex generators;
-    cross-component input entries below 1e-5 are dropped at apply.
-    No clipping, normalization, dense full-space channel or Strang splitting
-    is used.
+    after each row. Without transfer, other component pairs use small complex
+    generators and cross-component entries below 1e-5 are dropped. With transfer,
+    preserve the full support. Use constant exponential sectors if component
+    charge offsets can cancel every transfer phase. Otherwise integrate the
+    rotating generator with the explicit relative transfer phases.
+    No clipping, normalization or Strang splitting is used.
     This is a calibrated RWA approximation, not an error certificate.
     """
 
@@ -565,7 +613,7 @@ class SingleToneRWAKernel:
             identity = (
                 _POLICY,
                 retention.edges if retention is not None else None,
-                model.identity,
+                model.content_identity,
                 model.level,
                 context.budget,
                 int(table.tone_port[row, 0]),
@@ -617,7 +665,7 @@ class SingleToneRWAKernel:
         source_initial: NDArray[np.complex128],
         context: KernelContext,
     ) -> None:
-        """No input binding; apply owns the cross-component small-entry cutoff."""
+        """No input binding; apply owns the element-wise path's entry cutoff."""
         del prepared, key_index, table, rows, source_initial, context
 
     def apply(
@@ -634,8 +682,9 @@ class SingleToneRWAKernel:
         states is (rows,M,M) in the model eigenbasis. Reject invalid payloads,
         row plans, indices and shapes with ValueError. Numerical failures
         propagate, without retry or rerouting. Endpoint kicks surround rotating-
-        frame playback. Complex residuals are not symmetrized; cross-component
-        input entries below 1e-5 after the initial kick are discarded.
+        frame playback. Complex residuals are not symmetrized. When there is
+        no common-bath transfer, cross-component input entries below 1e-5 after
+        the initial kick are discarded.
         """
         if context.plan is not None or not isinstance(prepared, _Prepared):
             raise ValueError("constant RWA requires its own payload and no row plan")
@@ -650,13 +699,12 @@ class SingleToneRWAKernel:
             if not 0 <= key < len(prepared.entries):
                 raise ValueError("constant RWA prepared index out of range")
             entry = prepared.entries[key]
-            if states.shape[1:] != entry.h.shape:
+            if states.shape[1:] != (entry.size, entry.size):
                 raise ValueError("constant RWA state dimension mismatch")
-            states[index] = _play(
-                entry,
-                states[index],
+            clock = CarrierClock(
                 float(table.tone_frequency_ghz[row, 0]),
                 float(table.tone_theta_rad[row, 0]),
                 float(table.duration_ns[row]),
             )
+            states[index] = _play(entry, states[index], clock, context.budget)
         return np.zeros(len(rows), dtype=np.bool_)
