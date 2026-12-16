@@ -11,9 +11,8 @@ python -m apps.dispersive
 ```
 
 1. 在 **Predictor:** 輸入路徑並按 Enter，或用 **Browse…** [選 predictor](#predictor)。不必開 entry。
-2. 用 **Load one-tone…** [選光譜](#以-predictor-投影-one-tone)。
-3. 按 **Run preprocessing**。調整 g 與 r_f，再按 **Use these g / r_f** [接受結果](#調參與接受結果)。
-4. 在 **Output:** 指定結果檔路徑並按 **Export**。要更新 global，再填 **Entry:** 和 **Qubit:** [重新匯出](#匯出)。
+2. 用 **Load one-tone…** [選光譜](#以-predictor-投影-one-tone)。載入後自動 preprocessing，完成時顯示 **Preprocess** 圖。
+3. 輸入 g 與 r_f（MHz）或拖滑桿，再按 **Use these g / r_f** [接受結果](#調參與接受結果)。在 **Output:** 指定結果檔路徑並按 **Export**。要更新 global，再填 **Entry:** 和 **Qubit:** [重新匯出](#匯出)。
 
 GUI 不開控制 socket。[Dispersive Notebook](../../../../../notebook_md/analysis/dispersive.md) 在開頭選 predictor 和結果檔路徑，手填 bare_rf，使用[同一個匯出函式](#export_dispersive_fit)。兩個選填欄位 `entry_path` 與 `component` 都有值才更新 global。腳本可直接用 `zcu_tools.analysis.dispersive` 分析，以 `zcu_tools.resources.predictor_file` 讀 predictor。分工見 [ADR-0075](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。
 
@@ -25,7 +24,7 @@ Predictor 第一次空白，Browse 從程序工作目錄開始。可以選任何
 
 投影用檔內 flux frame，不讀目前的 component 校準。Flux 以 Φ0 表示，計算式是 `offset + Σ(value[d] / period[d])`，period 可為負。Fluxdep 的[匯出器](../fluxdep/README.md#export_fluxdep_fit)可產生此檔。
 
-新 predictor 必須包含已載入譜的 Device，且單位須與該譜相容。切換失敗保留 predictor、inputs 與已載入譜。切換成功後，如果 EJ／EC／EL、offset、各儀器的 period 或單位有變，用原譜的掃描值和 acquisition snapshot 重算 flux 座標，並清除舊的 Preprocess 與接受結果。重新執行 Preprocess 後才能接受並匯出新結果。所有參數都相同時只更新路徑，保留 flux 座標與結果；檔內儀器的排列順序不影響判定。
+新 predictor 必須包含已載入譜的 Device，且單位須與該譜相容。切換失敗保留 predictor、inputs 與已載入譜。切換成功後，如果 EJ／EC／EL、offset、各儀器的 period 或單位有變，用原譜的掃描值和 acquisition snapshot 重算 flux 座標。GUI 清除舊圖和接受結果，並自動對重投影的譜執行 preprocessing。所有參數都相同時只更新路徑，保留 flux 座標與結果；檔內儀器的排列順序不影響判定。
 
 ### 以 predictor 投影 one-tone
 
@@ -39,9 +38,11 @@ Labber 和舊 native 即使沒有 snapshot，也能搭配多儀器 predictor。�
 
 ### 調參與接受結果
 
-Preprocess 後，r_f 從 `median_rf` 起調。g slider 是 0–200 MHz，r_f slider 以 300 ticks 跨 preprocess 的頻率範圍。拖動 sample-flux 線時只移線，放手後重算該點。調 slider 後等 150 ms 再重算 sample dots。Auto tune 用 sample lines 定義目標函式，只回填 slider。
+Preprocess 後，r_f 從 `median_rf` 起調。g 滑桿是 0–200 MHz，r_f 滑桿以 300 格跨資料的頻率範圍。移動滑桿就用該格的值。在欄位輸入後按 Enter 或離開欄位，滑桿只顯示最近的一格。輸入超出滑桿範圍時，滑桿停在端點，計算仍用輸入的值。g 必須大於或等於 0，r_f 必須大於 0，兩者都須是有限數值。無效輸入加紅框，tooltip 說明原因，計算沿用上次有效的值。
 
-按 **Use these g / r_f** 才執行完整預測、顯示 ground／excited 色散線並接受結果。拖 slider 或 Auto tune 不代表接受。`simulate.fluxonium.prediction.PredictionResolution` 使用 `qub_dim=15`、`qub_cutoff=30`、`res_dim=4`。
+拖動 sample-flux 線時只移線，放手後重算該點。調整 g 或 r_f 後等 150 ms 再重算 sample dots，避免拖曳時每格都重算。Auto tune 用 sample lines 定義目標函式，搜尋範圍與滑桿相同。欄位值超出搜尋範圍時從端點開始搜尋，完成後把未取整的結果回填欄位。
+
+按 **Use these g / r_f** 才以目前的完整數值執行預測、顯示 ground／excited 色散線並接受結果。Export 使用當時接受的值。圖標題與匯出訊息只顯示摘要，不改變檔案中的精度。編輯欄位、拖滑桿或 Auto tune 都不代表接受。`simulate.fluxonium.prediction.PredictionResolution` 使用 `qub_dim=15`、`qub_cutoff=30`、`res_dim=4`。
 
 ### 匯出
 
@@ -53,7 +54,7 @@ Output 和 Entry 第一次空白，Browse 從程序工作目錄開始。兩欄�
 
 [`DispersiveGuiBehavior(lab)`](app.py) 註冊 lab 元件，不開 entry。它組裝 State、Controller 和 MainWindow，並將 `dispersive_experiments` 傳給 Load 的 Skip。Framework 不 import lab。組裝邊界見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
 
-[`PipelinePanelWidget`](ui/pipeline_panel.py) 負責控制項與圖。Preprocess、predict 與 Auto tune 在 `BackgroundRunner` 的 worker 計算，只在 owner thread 更新 State 和圖，見 [ADR-0067](../../../../../docs/adr/0067-gui-application.md)。計算中停用 predictor 與 Export。關窗前，`quiesce_background_work(timeout_ms=5000)` 等待 worker 和交付，逾時仍關窗，不跳出確認對話框。若退出時工作仍未完成，runtime 先寫完 log，再以 Qt 事件迴圈的退出碼結束程序，不等 worker 或析構視窗。工作已完成時照常析構視窗。
+[`PipelinePanelWidget`](ui/pipeline_panel.py) 負責控制項與圖。Preprocess、predict 與 Auto tune 在 `BackgroundRunner` 的 worker 計算，只在 owner thread 更新 State 和圖，見 [ADR-0067](../../../../../docs/adr/0067-gui-application.md)。計算中顯示忙碌列，停用 Predictor、Load、調參與 Export，避免背景工作讀到不同的輸入。Preprocess 失敗時，畫面顯示原因，g／r_f 保持停用。重新 Load 即可重試。關窗前，`quiesce_background_work(timeout_ms=5000)` 等待 worker 和交付，逾時仍關窗，不跳出確認對話框。若退出時工作仍未完成，runtime 先寫完 log，再以 Qt 事件迴圈的退出碼結束程序，不等 worker 或析構視窗。工作已完成時照常析構視窗。
 
 ## Reference
 
