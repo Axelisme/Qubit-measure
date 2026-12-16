@@ -33,8 +33,8 @@ RHS 將相干轉移疊加於逐元素項。H0 旋轉座標使用轉入與轉出�
 獨立參考解從輸入群組重建共同跳躍，不讀 owner。
 `_workload_facts.py` 的 `SecularBath` 仍只提供 population generator 與逐元素相干衰減，供未遷移的 secular family 使用。
 `evolution/state.py` 擁有 density 基底轉換。
-`slow_envelope` 的耗散 DC channel 重用 `_dyson_model.py` 的 row-major generator
-與 commutator，不改 secular bath 定義。非零載波仍使用 midpoint-held Strang steps。
+`slow_envelope` 的耗散 DC 向 `secular_bath_ode` 取浴，與常數 Hamiltonian 一起組成 row-major Lindblad generator，再取矩陣指數。
+非零載波的 midpoint unitary 前後各套用 owner 的 lab 浴半步。無群組時保留布居矩陣與逐元素衰減路徑；無浴時只套用 unitary。
 `_flux_expansion.py` 擁有連續 flux 的插值與 Hamiltonian 累加。
 `_workload_facts.py` 的 `model_keys` 供 Dyson 與 flux DOP853 共用 flux-level／shift-content 分組。
 [`_dyson_paths.py`](_dyson_paths.py) 擁有 Dyson shared path 的建構與預算剪枝。

@@ -206,16 +206,18 @@ readout start in the DC energy basis, not an internal-step trajectory.
 The engine prepares and executes the selected work. It never carries quantum
 states into a new shot. Numeric tolerances do not certify basis convergence or
 the physical validity of a model.
-Single constant-tone plateaus below 30 MHz offer `slow_envelope` and `dop853`.
+`slow_envelope` specializes in single constant-tone plateaus with carrier
+magnitude below 30 MHz. `dop853` remains the direct-integration alternative.
 Dissipative DC compares the channel's M⁶ construction cost, amortized over exact
-prepare-key uses in the acquire, with direct integration. Nonzero
-carriers hold phase at each midpoint and apply full-Hamiltonian matrix
-exponentials between secular bath half-steps. The default is 20 segments per
-carrier period. Dissipative DC uses the exact constant Lindblad channel instead
-of splitting the bath. Its channel stores O(M⁴) complex values for M levels.
-Bath-free DC uses one full-duration unitary.
-Set `numerics.slow_envelope_segments_per_period` in single-fluxonium or the
-six-fluxonium environment to refine this grid. Population error against dense
+prepare-key uses in the acquire, with direct integration. The DC channel is the
+exponential of the full constant Lindblad generator and stores O(M⁴) complex
+values for M levels. Bath-free DC uses one full-duration unitary.
+Nonzero carriers hold phase at each midpoint and apply full-Hamiltonian matrix
+exponentials between secular bath half-steps. Both dissipative paths include
+common-bath transfer from the shared owner.
+`numerics.slow_envelope_segments_per_period` sets the base grid in the
+single-fluxonium and six-fluxonium environments. The default is 20 base
+subdivisions per carrier period; the kernel uses four times that resolution. Population error against dense
 ODE is accepted within 1e-2; the 21-level Q1 calibration measured about 1e-4 or
 less. This is not a bound for arbitrary gains, durations or coherences.
 Carriers at or above 30 MHz keep the existing dispatch.
