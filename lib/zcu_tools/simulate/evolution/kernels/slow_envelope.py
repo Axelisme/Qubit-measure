@@ -16,8 +16,20 @@ from ._secular import (
     split_lab_bath_step,
 )
 
-# Use a finer fixed grid to resolve the phase of successive low-carrier pulses.
-_MIDPOINT_REFINEMENT = 4
+# This mesh scale uses the density calibration target, not a caller budget
+# or a certificate for the full time-ordered dissipative propagator.
+_MESH_ERROR_SCALE = 2e-3
+
+
+def _midpoint_steps(
+    duration: float, frequency: float, subdivisions: int, drive_rate: float
+) -> int:
+    carrier_steps = duration * abs(frequency) * subdivisions
+    # Midpoint quadrature of the sinusoidal drive generator contributes at
+    # most h³ ||G''|| / 24 per hold. Resolve this term as well as the carrier.
+    curvature = drive_rate * (2 * np.pi * frequency) ** 2
+    curvature_steps = duration * np.cbrt(curvature / (24 * _MESH_ERROR_SCALE))
+    return max(1, int(np.ceil(max(carrier_steps, curvature_steps))))
 
 
 @dataclass(frozen=True)
@@ -115,9 +127,10 @@ def low_carrier(frequency_ghz: NDArray[np.float64]) -> NDArray[np.bool_]:
 class SlowEnvelopeKernel:
     """Single constant-tone full-Hamiltonian propagation, without RWA.
 
-    Use at most 1/(4 * base_subdivisions * abs(f)) ns per nonzero-carrier
-    midpoint hold; base_subdivisions is the source's configured count (default
-    20). Each unitary is surrounded by the owner's secular bath half-steps.
+    The nonzero-carrier grid starts at the source's configured subdivisions
+    per period (default 20). Refine it for the drive's local midpoint quadrature
+    error and, for a grouped bath, the owner's segment transfer-split estimate.
+    Each unitary is surrounded by the owner's secular bath half-steps.
     Dissipative DC instead exponentiates the complete constant Lindblad generator
     on row-major densities, without bath splitting; bath-free DC uses one unitary.
     The DC density channel stores O(M**4) complex values for M levels.
@@ -212,21 +225,42 @@ class SlowEnvelopeKernel:
                 h = h0 + np.cos(phase) * x + np.sin(phase) * y
                 channels.append(_dc_channel(model, h, duration))
                 continue
-            subdivisions = _MIDPOINT_REFINEMENT * int(key["segments"])
-            steps = max(1, int(np.ceil(duration * abs(frequency) * subdivisions)))
+            bath = cached_secular_bath(context.source, level) if has_bath else None
+            omega = 2 * np.pi * frequency
+            steps = 1
+            if frequency != 0:
+                # The commutator's induced norm is at most twice the
+                # Hamiltonian norm, with 2π converting GHz to radians/ns.
+                drive_rate = float(
+                    4 * np.pi * (np.linalg.norm(x, 2) + np.linalg.norm(y, 2))
+                )
+                steps = _midpoint_steps(
+                    duration, frequency, int(key["segments"]), drive_rate
+                )
+                if bath is not None and model.coherence_groups:
+                    # ADR-0078: the free Bohr/transfer commutator survives as
+                    # the carrier approaches DC. Keep the owner's T*h² term.
+                    defect = bath.split_rates(model).transfer_defect(
+                        drive_rate, abs(omega) * drive_rate
+                    )
+                    steps = max(
+                        steps,
+                        int(
+                            np.ceil(
+                                duration
+                                * np.sqrt(duration * defect / _MESH_ERROR_SCALE)
+                            )
+                        ),
+                    )
             dt = duration / steps
             unitaries = []
             for step in range(steps):
-                theta = phase + 2 * np.pi * frequency * dt * (step + 0.5)
+                theta = phase + omega * dt * (step + 0.5)
                 h = h0 + np.cos(theta) * x + np.sin(theta) * y
                 unitaries.append(expm(-2j * np.pi * dt * h))
             u = np.asarray(unitaries, dtype=np.complex128)
             u.setflags(write=False)
-            half_step = (
-                cached_secular_bath(context.source, level).lab_step(model, dt / 2)
-                if has_bath
-                else None
-            )
+            half_step = bath.lab_step(model, dt / 2) if bath is not None else None
             channels.append(_Channel(u, half_step))
         return _Prepared(tuple(channels))
 
