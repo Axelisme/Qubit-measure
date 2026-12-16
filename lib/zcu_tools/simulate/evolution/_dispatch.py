@@ -855,7 +855,17 @@ class Classifier:
         if self.two_tone_prices is None:
             cold_usage = ()
             if use_cold_offer:
-                pins = rows[self.names[rows] == "floquet"]
+                # A Floquet pin deferred to its worker has no family name yet.
+                pins = np.fromiter(
+                    (
+                        row
+                        for row, use in self.geometry.routes.items()
+                        if use.family == "floquet"
+                        and self.domains["two"][row]
+                        and (self.names[row] == "floquet" or self.deferred[row])
+                    ),
+                    dtype=np.int64,
+                )
                 cold_usage = floquet_cold_usage(
                     self.table, np.union1d(selected[~expanded], pins), self.context
                 )
