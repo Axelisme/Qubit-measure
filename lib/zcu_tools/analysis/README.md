@@ -30,7 +30,7 @@
 | IQ 均值共變異或實數函數的誤差 | `iq_mean_covariance` 給均值的 2×2 共變異，即樣本共變異除以 N；`propagated_iq_shot_sem` 用逐點梯度累加獨立 shot 組對變異的貢獻。 |
 | g/e/f 等分類比例 | `class_probability_covariance`；對角線開根號就是比例的抽樣 SEM。比例為 0 或 1 時 SEM 為 0，不代表信賴區間。 |
 | 矩陣校正後的比例 | `corrected_population_sem` 傳遞抽樣誤差，視校正矩陣為已知；算不出有限結果時回傳 NaN 並警告，不另設近奇異門檻。 |
-| 獨立 X、Y 平均值的向量長度 | `contrast_shot_sem`；長度恰零時用較大的投影 SEM。 |
+| X、Y 平均值的向量長度 | `contrast_shot_sem`；呼叫端須確認兩組 shot 平均值獨立，函式不估交叉共變異。長度恰零時用較大的投影 SEM。 |
 
 少於兩發或缺測時該點誤差未定，無效計數會報錯。IQ 矩估計用實收 shot 數給共同的捨入容差，只將容差內的負中心量歸零；通過原始矩檢查不代表每個投影都可估。中心量超界或估計溢位會拋 `IQCovarianceError`，與不合法輸入分開。誤差不可估不代表原觀測值無效。容差的由來見[加總 IQ 矩的捨入討論](../../../docs/discussions/2026-11-23-shared-iq-rounding.md)。
 
@@ -40,7 +40,7 @@
 
 ## Readout QND 指標
 
-[`readout_metrics.readout_metrics`](readout_metrics.py) 接收單一 gain 的 `(8, 6, 6)` sums，兩個特徵軸分別是 R1、R2 的 `(1, I, Q, I², IQ, Q²)`；branch index 是 `prepare_pi*4 + r1_on*2 + middle_pi`。結果比較 R1 開與關的保持率、QND 與翻轉率，也回報 SNR、Gaussian 分離保真度、熱布居及 covariance 保持率檢查。
+[`readout_metrics.readout_metrics`](readout_metrics.py) 接收單一 gain 的 `(8, 6, 6)` sums，兩個特徵軸分別是 R1、R2，各用 [Program 的六欄順序](../program/README.md#summed-acquisition)；branch index 是 `prepare_pi*4 + r1_on*2 + middle_pi`。結果比較 R1 開與關的保持率、QND 與翻轉率，也回報 SNR、Gaussian 分離保真度、熱布居及 covariance 保持率檢查。
 
 各值無單位、不裁切；缺 shots 或分母退化時，受影響的欄位為 NaN。需核對 [`ReadoutMetrics` 的模型和欄位條件](readout_metrics.py)，不能把推估值當成已修正 leakage 的機率。此工具不分類也不選 gain。
 
@@ -50,7 +50,7 @@
 
 [`readout_chain_round_sums`](readout_chain_stats.py) 按等待點加總一輪的統計量。T1 統計區塊是兩發讀出，不是參考批的 16 發 cycle。相鄰配對可以跨 cycle，不跨等待點或輪；區塊與配對的計數各自相加。用 [`readout_chain_correlation`](readout_chain_t1.py) 看無因次相關，可指定同一投影軸比較另一組 sums；相關不是激發態布居。
 
-[`fit_readout_chain_t1`](readout_chain_t1.py) 的等待軸用 µs、須等距且至少三個正等待點。兩態的 J 超過檢測線才試三態；`three_state_failed` 代表觸發升階但回報的是兩態，不代表沒有 f 態。先檢查 `converged` 再看區間。三態依熱布居由大至小命名 g/e/f，並按模態的布居相關振幅區分 T1/T1b；`ef_not_separable` 或 `t1_order_uncertain` 代表標籤或模態排序沒有穩定解析。只有點估計或單側界時，不視為取得雙側誤差。固定權重、零等待重試及 profile 的條件見 fitter 的 docstring 和 [`IntervalEstimate`](_readout_chain_t1_profiles.py)。
+[`fit_readout_chain_t1`](readout_chain_t1.py) 的等待軸用 µs、須等距且至少三個正等待點。J 衡量擬合模型與觀測矩的加權差異。兩態的 J 超過檢測線才試三態；`three_state_failed` 代表觸發升階但回報的是兩態，不代表沒有 f 態。先檢查 `converged` 再看區間。三態依熱布居由大至小命名 g/e/f，並按模態的布居相關振幅區分 T1/T1b；`ef_not_separable` 或 `t1_order_uncertain` 代表標籤或模態排序沒有穩定解析。只有點估計或單側界時，不視為取得雙側誤差。fitter 的 docstring 說明固定權重及零等待重試；[`IntervalEstimate`](_readout_chain_t1_profiles.py) 區分雙側 68% 區間、95% 單側界和只有點估計。
 
 ### 五發讀出調參
 

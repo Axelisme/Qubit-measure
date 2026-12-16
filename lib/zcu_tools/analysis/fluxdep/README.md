@@ -16,7 +16,7 @@ spectrums: dict[str, SpectrumResult] = {}
 
 ### J1: Read and project the spectrum
 
-把 `path` 設為量測檔路徑。Native 檔請按檔內實際名稱填 `variable` 與 `device_axis`。[`read_spectrum_source`](../../datafile/README.md#labber) 依格式開檔；[投影](#spectrum-projection)之後再排列軸與移除缺測 trace。這裡每個 trace 是同一裝置值的一次掃頻。
+把 `path` 設為量測檔路徑。Native 檔請按檔內實際名稱填 `variable` 與 `device_axis`。[Datafile 的 `read_spectrum_source` 格式判別](../../datafile/README.md#labber) 依檔頭開 Native 或 Labber 檔；[投影](#spectrum-projection)之後再排列軸與移除缺測 trace。這裡每個 trace 是同一裝置值的一次掃頻。
 
 ```python
 from zcu_tools.analysis.fluxdep.native import project_labber_spectrum, project_native_spectrum
@@ -171,7 +171,7 @@ fig.savefig("fit.png")
 
 ### J6: Filter points and refit
 
-對有點的譜建立 native grid。填 `reviewed_regions`，每個布林 mask 以 device × GHz 軸排列，True 保留，省略的譜全選。 `min_distance` 是在共同正規化座標上的非負有限距離。
+對有點的譜建立 native grid。填 `reviewed_regions`，每個布林 mask 以 device × GHz 軸排列，True 保留，省略的譜全選。`min_distance` 是非負有限的距離；計算前分別用共同的 `flux_bound`、`freq_bound` 把兩軸換算成 0 到 1。改 bounds 會改變同一個 `min_distance` 排除哪些點。
 
 ```python
 from zcu_tools.analysis.fluxdep.cross_selection import (
