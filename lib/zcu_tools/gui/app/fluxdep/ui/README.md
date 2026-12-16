@@ -72,7 +72,7 @@ Filter 和 TwoTone 共用 `SpectrumToolbar`、快捷鍵、視野導覽和工具�
 
 Zoom（Z）拉矩形放大，Pan（P）拖動視野，Reset view（Home）回到完整範圍。滾輪縮放，中鍵平移，Ctrl＋中鍵框選放大。Keys（F1）列出按鍵和手勢。Erase all 擦掉所有有點的譜的格點，Restore all 全部選回，兩者不受筆刷模式影響。放開筆刷、按整批按鈕或 Undo（Ctrl+Z）立即提交；遮罩與距離都沒變就不重發。
 
-側欄只有 Min distance 和 Show changes。拖曳 Min distance 時只預覽，放開才提交；鍵盤與滾輪改值立即提交。Show changes 對照上次編輯前後的點。底部的 Erased area 預設關閉，打開會在背景上疊出擦掉的格點。兩個顯示開關和視野都不發布，離開 Filter 再回來照舊。
+側欄只有 Min distance 和 Show changes。Min distance 的滑桿範圍是 0–10%。拖曳時數字框跟著預覽，放開才提交；在滑桿上用鍵盤或滾輪改值立即提交。數字框接受有限非負的百分比，按 Enter 或離開欄位即提交。大於 10% 時只有滑桿停在右端，數字框、Undo 和工作檔不受滑桿刻度限制。無效輸入保留在紅框內，滑鼠停在框上可看原因；不改已提交的值。Show changes 對照上次編輯前後的點。底部的 Erased area 預設關閉，打開會在背景上疊出擦掉的格點。兩個顯示開關和視野都不發布，離開 Filter 再回來照舊。
 
 ## 命令、結果與拆除
 

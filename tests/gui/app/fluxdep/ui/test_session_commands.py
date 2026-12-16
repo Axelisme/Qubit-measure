@@ -423,6 +423,37 @@ def test_open_saves_unsearched_form_only_after_save_succeeds(
         second.screenshot(images / "04-search-reports-missing-database.png")
 
 
+@pytest.mark.parametrize(
+    ("percent", "fraction"), [("25", 0.25), ("250.12345", 2.5012345)]
+)
+def test_save_open_reprojects_exact_filter_distance(
+    qapp: QApplication,
+    notebook_work: Path,
+    tmp_path: Path,
+    percent: str,
+    fraction: float,
+) -> None:
+    field = "fluxdep.picker.min_distance_percent"
+    saved = tmp_path / "filter-distance.h5"
+
+    with _window(qapp, work_path=notebook_work) as driver:
+        driver.select_tab("Fit")
+        assert driver.text_input(object_name=field).text == "1.5"
+        driver.enter_text(value=percent, object_name=field)
+        driver.screenshot(tmp_path / "01-before-save.png")
+        driver.click("Save…")
+        _pick_path(driver.dialog("Save Fluxdep session"), saved, "&Save")
+
+    assert load_fluxdep_session(str(saved)).min_distance == fraction
+
+    with _window(qapp) as reopened:
+        reopened.click("Open…")
+        _pick_path(reopened.dialog("Open Fluxdep session"), saved, "&Open")
+        reopened.select_tab("Fit")
+        assert reopened.text_input(object_name=field).text == percent
+        reopened.screenshot(tmp_path / "02-reopened.png")
+
+
 def test_close_cancel_preserves_filter_edit_and_discard_keeps_saved_work(
     qapp: QApplication, notebook_work: Path, evidence: Path
 ) -> None:

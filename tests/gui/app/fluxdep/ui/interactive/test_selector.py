@@ -87,6 +87,8 @@ def shown_selector(qapp, cross_controller):
     widget = SelectorWidget(context)
     widget.resize(1000, 700)
     widget.show()
+    widget.activateWindow()
+    qapp.processEvents()
     yield ComponentDriver(widget)
     widget.teardown()
     widget.close()
@@ -94,24 +96,64 @@ def shown_selector(qapp, cross_controller):
     qapp.processEvents()
 
 
-def test_distance_and_width_controls_can_exceed_the_old_limit(
+def test_distance_text_accepts_unbounded_percent_and_rejects_invalid_edits(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    field = "fluxdep.picker.min_distance_percent"
+    slider = "fluxdep.picker.min_distance"
+    undo = "Undo (Ctrl+Z)"
+    assert driver.text_input(object_name=field).text == "0"
+    normal_tooltip = driver.observe(object_name=field).tooltip
+
+    for bad_input in ("no", "nan", "-1"):
+        driver.enter_text(value=bad_input, object_name=field)
+        assert driver.text_input(object_name=field).text == bad_input
+        assert "finite nonnegative" in driver.observe(object_name=field).tooltip
+        assert not driver.observe(undo).enabled
+    driver.screenshot(tmp_path / "01-distance-rejected.png")
+
+    driver.enter_text(value="25", object_name=field, commit=False)
+    assert not driver.observe(undo).enabled
+    driver.press_key(Qt.Key.Key_Return, object_name=field)
+    assert driver.observe(undo).enabled
+    assert driver.text_input(object_name=field).text == "25"
+    assert driver.observe(object_name=field).tooltip == normal_tooltip
+    driver.screenshot(tmp_path / "02-distance-25-percent.png")
+
+    # End does nothing when the handle is already at its right endpoint.
+    driver.press_key(Qt.Key.Key_End, object_name=slider)
+    assert driver.text_input(object_name=field).text == "25"
+
+    for _ in range(24):
+        if driver.text_input(object_name=field).focused:
+            break
+        driver.press_key(Qt.Key.Key_Tab)
+    assert driver.text_input(object_name=field).focused
+    driver.enter_text(value="4.12567", object_name=field, commit=False)
+    driver.press_key(Qt.Key.Key_Tab)
+    assert not driver.text_input(object_name=field).focused
+    assert driver.text_input(object_name=field).text == "4.12567"
+    assert driver.observe(object_name=field).tooltip == normal_tooltip
+    driver.screenshot(tmp_path / "03-distance-committed-on-blur.png")
+
+    driver.click(undo)
+    assert driver.text_input(object_name=field).text == "25"
+    driver.press_key(Qt.Key.Key_End, object_name=slider)
+    assert driver.text_input(object_name=field).text == "25"
+    driver.screenshot(tmp_path / "04-distance-undo-restores-endpoint.png")
+    assert not driver.observe(undo).enabled
+
+
+def test_brush_width_can_exceed_the_old_limit(
     shown_selector: ComponentDriver, tmp_path: Path
 ) -> None:
     driver = shown_selector
     status = "fluxdep.picker.status"
-    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
-    driver.press_key(QtCore.Qt.Key.Key_End, object_name="fluxdep.picker.min_distance")
-    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected "))
-    assert driver.observe(object_name=status).text.startswith(
-        ("Selected 1/4", "Selected 2/4")
-    )
-    driver.screenshot(tmp_path / "01-j6-large-distance.png")
-
-    driver.press_key(QtCore.Qt.Key.Key_Home, object_name="fluxdep.picker.min_distance")
-    driver.press_key(QtCore.Qt.Key.Key_End, object_name="fluxdep.picker.brush_width")
+    driver.press_key(Qt.Key.Key_End, object_name="fluxdep.picker.brush_width")
     driver.click_at(*driver.plot_point(0.5, 4.5, object_name="fluxdep.picker.spectrum"))
     qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 0/4"))
-    driver.screenshot(tmp_path / "02-j6-wide-brush.png")
+    driver.screenshot(tmp_path / "01-j6-wide-brush.png")
 
 
 def test_distance_drag_previews_until_release_and_undo_restores_start(
@@ -119,9 +161,11 @@ def test_distance_drag_previews_until_release_and_undo_restores_start(
 ) -> None:
     driver = shown_selector
     slider = "fluxdep.picker.min_distance"
+    field = "fluxdep.picker.min_distance_percent"
     status = "fluxdep.picker.status"
     undo = "Undo (Ctrl+Z)"
     qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
+    assert driver.text_input(object_name=field).text == "0"
     driver.screenshot(tmp_path / "01-distance-before-drag.png")
 
     bounds = driver.observe(object_name=slider).bounds
@@ -131,23 +175,30 @@ def test_distance_drag_previews_until_release_and_undo_restores_start(
     end = (x + width - 8, start[1])
     with driver.hold_at(*start) as move:
         move((x + width // 2, start[1]))
+        assert 0 < float(driver.text_input(object_name=field).text) < 10
         move(end)
+        assert driver.text_input(object_name=field).text == "10"
         assert not driver.observe(undo).enabled
         qt_until(
-            lambda: driver.observe(object_name=status).text.startswith("Selected 1/4")
+            lambda: driver.observe(object_name=status).text.startswith("Selected 4/4")
         )
         driver.screenshot(tmp_path / "02-distance-held-preview.png")
 
+    assert driver.text_input(object_name=field).text == "10"
     assert driver.observe(undo).enabled
-    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 1/4"))
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
     driver.screenshot(tmp_path / "03-distance-released.png")
     driver.click(undo)
+    assert driver.text_input(object_name=field).text == "0"
     qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
     driver.screenshot(tmp_path / "04-distance-undone.png")
 
-    with driver.hold_at(*start) as move:
-        move(end)
+    driver.enter_text(value="25", object_name=field)
+    with driver.hold_at(*end) as move:
         move(start)
+        move(end)
+    assert driver.text_input(object_name=field).text == "25"
+    driver.click(undo)
     assert not driver.observe(undo).enabled
 
 
