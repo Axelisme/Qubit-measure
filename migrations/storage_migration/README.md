@@ -107,12 +107,12 @@ Manifest 保存兩組假設單位及 CSV 欄位、單位這四項宣告。重跑
 | 舊譜群組名 | `source` 原名，不補路徑 |
 | `mA_c`、`period` 或中繼格式的 half、period datasets | `alignment` 保存 half 與 period，integer 為 `half - period / 2` |
 | 未記錄的裝置／單位 | `device=unnamed_device`、掃描軸單位 `native` |
-| `spectrum/mAs`、`points/mAs` | 同 section 的 `dev_values` |
-| `spectrum/fpts`、`points/fpts` | 同 section 的 `freqs_ghz`，不換算 |
-| `spectrum/data` | `spectrum/signals`，device-major |
+| `spectrum/mAs`、`points/mAs`；中繼格式的 `dev_values` | 同 section 的 `dev_values` |
+| `spectrum/fpts`、`points/fpts`；中繼格式的 `freqs` | 同 section 的 `freqs_ghz`，不換算 |
+| `spectrum/data`；中繼格式的 `spectrum/signals` | `spectrum/signals`，device-major |
 | `type` attr | `spec_type` 為 OneTone 或 TwoTone，缺省為 TwoTone |
 
-[`processed_spectrums.py`](processed_spectrums.py) 對照非平方 shape 或歷史 processing 規則定軸。Frequency-major 轉置；平方且無版本證據則保留並列 pending。複數保留 dtype，實數虛部置零。依 [v3 契約](../../docs/storage-format-history/fluxdep-spectrums-v3.md)重算 flux，不補舊檔沒做的選點、選區或搜尋。報告用 `source` 與分析模型欄位定位，不靠 HDF5 群組編號。
+[`processed_spectrums.py`](processed_spectrums.py) 要求正 period，依非平方 shape 或歷史 processing 規則定軸。Frequency-major 轉置；平方且無版本證據則保留並列 pending。複數保留 dtype，實數虛部置零。依 [v3 契約](../../docs/storage-format-history/fluxdep-spectrums-v3.md)重算 flux，不補舊檔沒做的選點、選區或搜尋。報告用 `source` 與分析模型欄位定位，不靠 HDF5 群組編號。
 
 未轉 datasets、attrs（含已轉 dataset 的 attrs）、空群組與中繼格式存過但未採用的 `fluxs` 或 integer 留在 companion。保留階層、值、dtype，只有 attrs 時以同路徑 group 保存，不重複 data；runtime 不讀。沒有剩餘原文便不建 companion。正式檔與 companion 一起預檢目的，各自準備、驗 hash 與發布。重跑用 v3 reader 驗準備好的正式檔，拒絕發布舊 v2 準備檔，不自動修復。
 
@@ -120,7 +120,8 @@ Manifest 保存兩組假設單位及 CSV 欄位、單位這四項宣告。重跑
 
 | 歷史證據 | Native owner 表示 |
 | --- | --- |
-| Tag、`cfg_type`、`schema_version`、完整歷史 cfg | `CfgSnapshot(values, cfg_type, schema_version)`；不以現行預設補值。Tag 和 cfg type 同時決定歷史宣告。 |
+| Tag、`cfg_type` | 兩者一同選歷史宣告，目的 `RunMetadata` 可依 mapping 改 tag，不改歷史證據。 |
+| 完整歷史 cfg、`cfg_type`、`schema_version` | `CfgSnapshot(values, cfg_type, schema_version)`；不以現行預設補值。 |
 | Labber log、輸出變數、軸和訊號 | `LegacyVariableSchema` 宣告變數、名稱、單位與 dtype，不釘長度。 |
 | 開始／結束時間、完成狀態 | `RunMetadata`；缺開始時間時固定 `started_at=None`、`finished_at=None`、`completion=unknown`，原值保留於 evidence。明示開始時間有效時保留可證實的時間與完成狀態，缺狀態仍為 unknown。 |
 | Entry identity、point、roles | `RunSnapshot`；無 point 證據時為 None，歷史名稱及 description 留 evidence。 |

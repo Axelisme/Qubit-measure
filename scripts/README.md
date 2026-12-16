@@ -2,7 +2,7 @@
 
 # Scripts
 
-先依[工作站環境](../README.md#其他執行環境)安裝需要的 extra。從 repo 根目錄用 `uv run --directory . --no-sync -- python scripts/<name>.py` 執行工作站腳本；有 CLI 的腳本以 `--help` 查參數。
+先依[工作站環境](../README.md#其他執行環境)安裝需要的 extra。從 repo 根目錄用 `uv run --directory . --no-sync -- python scripts/<name>.py` 執行工作站腳本。參數見各入口的 `--help` 或程式說明。
 
 ## GUI 與板端 server
 
@@ -21,13 +21,15 @@ Windows 的 `.bat` 切換到 repo 根目錄，使用 `gui` extra 啟動對應 ap
 scripts\app\run_measure_gui.bat --script zcu_lab\kickstart\FTF\startup.py
 ```
 
-板端使用 PYNQ Python 3.8，不使用工作站的 GUI 環境。部署時使 repo 根（含 [bitfiles](../bitfiles/README.md)）、`lib/` 中的 [`zcu_tools.qick_remote`](../lib/zcu_tools/qick_remote/README.md) 與板端 QICK 可匯入。在板端 repo 根目錄執行 `python scripts/start_server.py`；先加 `--help` 可查 SoC 版本、port 與網卡選項。若改用 Notebook，將工作目錄設為 `scripts/` 才能解析相對匯入路徑。板端部署與實機啟動**待核實**。
+板端使用 PYNQ Python 3.8，不使用工作站的 GUI 環境。在板端 repo 根目錄執行 `python scripts/start_server.py`；先加 `--help` 可查 SoC 版本、port 與網卡選項。腳本按自身位置加入 repo 根，讓 server 啟動時可匯入 [bitfiles](../bitfiles/README.md)。部署時也要讓 `lib/` 中的 [`zcu_tools.qick_remote`](../lib/zcu_tools/qick_remote/README.md) 與板端 QICK 可匯入。
+
+若改用 Notebook，工作目錄設為 `scripts/`。它有一格安裝 `typing_extensions`，並依相對路徑加入 repo 根和 `lib/`。板端部署與實機啟動**待核實**。
 
 ## 量測 GUI 啟動腳本
 
-`--script` 接受提供 `startup(ctx)` 的可信 Python 檔案。腳本可開 entry／point、設 alias、建立 tab 或接硬體，執行前先審閱並取得授權。[ADR-0064〈Measure 啟動腳本〉](../docs/adr/0064-process-startup.md#measure-啟動腳本)說明預設腳本、`--clean`、背景執行和失敗後保留哪些效果。寫腳本看 [startup 教學](../zcu_lab/tutorial/02-startup-and-entry.md)。
+`--script` 接受提供 `startup(ctx)` 的可信 Python 檔案。腳本可開 entry／point、設 alias、建立 tab 或接硬體，執行前先審閱並取得授權。[ADR-0064〈Measure 啟動腳本〉](../docs/adr/0064-process-startup.md#measure-啟動腳本)說明腳本選擇、背景執行和失敗後保留哪些效果。[Measure〈Composition root〉](../lib/zcu_tools/gui/app/measure/README.md#composition-root)說明 clean 啟動的畫面和程式如何呈現腳本失敗。寫腳本看 [startup 教學](../zcu_lab/tutorial/02-startup-and-entry.md)。
 
-[FTF 建立 entry 與啟動](../zcu_lab/simulation_envs/FTF/README.md#建立-entry-與啟動)有完整命令。它用離線資源在資料專案建立 `ftf-demo/initial` 或重開既有 entry，不必先用 entry CLI。用既存的絕對路徑選資料根；`result/` 與 `Database/` 由 entry owner 按需建立，不會改變程式或腳本路徑。
+[FTF 建立 entry 與啟動](../zcu_lab/simulation_envs/FTF/README.md#建立-entry-與啟動)有完整命令。它用離線資源在資料專案建立 `ftf-demo/initial` 或重開既有 entry，不必先用 entry CLI。用既存的絕對路徑選資料根；[Measure launcher](../apps/measure.py) 在開窗前拒絕不合規的路徑。`result/` 與 `Database/` 由 entry owner 按需建立，這不改變程式或腳本的路徑。
 
 ## 資料作業
 

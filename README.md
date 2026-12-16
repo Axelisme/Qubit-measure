@@ -13,14 +13,14 @@ uv sync --directory . --locked --no-dev --extra gui
 uv run --directory . --no-sync -- python -m apps.measure
 ```
 
-開窗後，依[操作員共用流程](zcu_lab/v2/operator-workflow.md)選實驗、填表單並保存結果。連板前先看[板端 server 入口](scripts/README.md#gui-與板端-server)。有自訂啟動腳本或想先用離線 FTF 環境，見[量測 GUI 啟動腳本](scripts/README.md#量測-gui-啟動腳本)。
+開窗後，依[操作員共用流程](zcu_lab/v2/operator-workflow.md)選實驗、填表單並保存結果。連板前先核對[板端環境](scripts/README.md#gui-與板端-server)與[資產版本](bitfiles/README.md)。有自訂啟動腳本或想先用離線 FTF 環境，見[量測 GUI 啟動腳本](scripts/README.md#量測-gui-啟動腳本)。
 
 ## 其他執行環境
 
 | 要做什麼 | 環境或安裝方式 |
 | --- | --- |
 | 量測 GUI 或 Measure MCP | 工作站 Python 3.13，`gui` extra |
-| 不用 GUI 的量測或分析 Notebook | `uv sync --directory . --locked --no-dev --extra client`；QICK 版本見 [套件設定](pyproject.toml) |
+| 不用 GUI 的 FTF 量測練習 | `uv sync --directory . --locked --no-dev --extra client`；QICK 版本見 [套件設定](pyproject.toml) |
 | 使用 Quantum Metal／Ansys 做電路設計 | `uv sync --directory . --locked --no-dev --python 3.12 --extra design` |
 | 讓 Windows 或 Linux 工作站上的 GUI 模擬使用 OpenCL GPU | 驅動須提供 `cl_khr_fp64`。執行 `uv sync --directory . --locked --no-dev --extra gui --extra gpu` 安裝 Python 依賴，不會安裝驅動。GPU 不可用時以 CPU 執行。見 [GPU backend](lib/zcu_tools/simulate/evolution/README.md#gpu-backend)。 |
 | 啟動板端 server | 獨立的 PYNQ Python 3.8，與工作站環境分開。見 [板端 server 入口](scripts/README.md#gui-與板端-server)。 |

@@ -20,7 +20,7 @@
 
 工具不連硬體，不從檔名或欄名猜身分與單位。先用工具的預覽；直接追加 CSV 的 CLI 沒有 dry-run，請用下方的純規劃介面。
 
-[ADR-0072〈分層〉](../docs/adr/0072-module-boundaries.md#分層)說明為何一次性轉換與舊格式對照留在本目錄、正常 runtime 不留舊資料 fallback。退役本目錄時可一併移除 `tests/migrations/` 與 `docs/storage-migration.md`。[ADR-0090〈失敗路徑與遷移邊界〉](../docs/adr/0090-working-document-validation.md#失敗路徑與遷移邊界)區分一次性匯入與長期文件升級。
+[ADR-0072〈分層〉](../docs/adr/0072-module-boundaries.md#分層)說明為何一次性轉換與舊格式對照留在本目錄、正常 runtime 不留舊資料 fallback。遷移完成後如要退役本目錄，一併清除 `tests/migrations/`、`docs/storage-migration.md` 及相關操作連結，不必改 runtime loader。[ADR-0090〈失敗路徑與遷移邊界〉](../docs/adr/0090-working-document-validation.md#失敗路徑與遷移邊界)區分一次性匯入與長期文件升級。
 
 ## Legacy result／Database → native storage
 
@@ -48,7 +48,7 @@ uv run --directory . --no-sync -- python -m migrations.migrate_module_desc /path
 
 ## Sample CSV → JSONL
 
-先用 [`migrations.sample_csv.plan_sample_csv`](sample_csv.py) 讀取並規劃，不開 entry、不寫檔。和只正規化欄位的 DataFrame 函式不同，此入口讀原始 CSV，保留原字串與來源列位置。它不是 GUI Load 的 fallback。舊格式須明填欄名與 A／mA／V／mV，v2 CSV 自帶 `dev_value`／`dev_unit`。座標驗證及縮放重用樣本表 owner；不合成 `devices`。
+先用 [`migrations.sample_csv.plan_sample_csv`](sample_csv.py) 讀取並規劃，不開 entry、不寫檔。[`migrate_record_table_v2`](../lib/zcu_tools/resources/record_table/schema.py) 只轉換 DataFrame；本工具另負責讀原始 CSV，保留原字串與來源列位置。它不是 GUI Load 的 fallback。舊格式須明填欄名與 A／mA／V／mV，v2 CSV 自帶 `dev_value`／`dev_unit`。座標驗證及縮放重用樣本表 owner；不合成 `devices`。
 
 | CSV 來源 | JSONL 或報告 |
 | --- | --- |
