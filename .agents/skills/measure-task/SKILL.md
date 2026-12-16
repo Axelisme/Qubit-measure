@@ -19,17 +19,17 @@ description: 量測或分析任務的推進與裁定。接到新任務、恢復�
 
 ## 2. 建驗收階梯
 
-把目標拆成使用者能接受的可觀察狀態，逐階寫所需證據。近期寫清楚，遠期保留條件分支。例如：寬掃找到 resonator 並以窄掃確認；以證據確定 qubit 頻率與分支；π 脈衝通過 AllXY；在工作點量到 T1／T2 且 fit 可信。
+把目標拆成使用者能接受的可觀察狀態，逐階寫所需證據。近期寫清楚，遠期保留條件分支。例如：找到 resonator 並以窄掃確認；以證據確定 qubit 頻率與分支；π 脈衝通過 AllXY；在工作點量到 T1／T2 且 fit 可信。
 
 依循知識庫路線或文獻流程時，把每一步列進階梯。跳步時在 round 記理由與替代證據。
 
-把會影響下一步的未知與待驗假說留在地圖的「霧」；把最先需要回答且能推進驗收的問題放在 frontier，連到下一個 round。
+依 [Map〈INDEX 模板〉](references/map.md#index-模板) 把影響下一步的未知留在「霧」，用 frontier 指出能推進驗收的下一輪。
 
 ## 3. 開 round ticket
 
-每輪依 [Round〈Round 模板〉](references/round.md#round-模板) 建 ticket。先寫問題，再比較重新分析、補量測、改道或求助的資訊價值與成本。寫下選擇理由、預期觀察及結果不符時如何辨別；估計附依據，未知要列出，投入以剩餘預算評估。挑選操作時，按 [Measure MCP〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/README.md#日常與細部操作) 選 recipe 或分析入口；既有資料足以回答時，不為取得分析入口重做量測。操作仍受有效 policy 與硬體授權約束。
+每輪依 [Round〈Round 模板〉](references/round.md#round-模板) 建 ticket。先定義問題，再比較候選的資訊價值與成本。按剩餘預算選擇，用模板記理由、預期觀察及其他結果如何影響選擇。成本估計附依據，未知要列出。按 [Measure MCP〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/README.md#日常與細部操作) 選入口。例行量測先選符合目標的 recipe；既有資料足以回答時先分析，不為取得分析入口重做量測。操作仍受有效 policy 與硬體授權約束。
 
-模擬任務開始選動作前，先讀 [ADR-0097〈每輪輸入〉](../../../docs/adr/0097-simulation-environment.md#每輪輸入)，按該節區分量測證據與只限明確 debug 授權的真值及推導量。
+模擬任務開始選動作前，先讀 [ADR-0097〈每輪輸入〉](../../../docs/adr/0097-simulation-environment.md#每輪輸入)，依該節區分量測證據與只限使用者明確 debug 授權的模型真值（包括 preset YAML 的模型參數及推導量）。
 
 ## 4. 執行並留下證據
 
@@ -55,7 +55,7 @@ description: 量測或分析任務的推進與裁定。接到新任務、恢復�
 
 交付對照驗收階梯的結果、證據位置、適用條件與剩餘不確定性。未達標時交付進度、阻礙、已排除路線及下一個必要輸入。依 [Map〈Artifact 與保留〉](references/map.md#artifact-與保留) 交代 live operation，並依 [Tab 生命週期〈使用者的 tab 與清理〉](../run-measure-gui/references/tab-strategy.md#使用者的-tab-與清理) 完成清理。
 
-依 [Knowledge〈沉澱與 kind〉](references/knowledge.md#沉澱與-kind) 判斷有沒有可重用的新經驗。完成條件：有修訂則依該頁核對與提交；沒有則在結案 round 記明。
+出現新辨別方法、反例、適用限制或專家修正時，依 [Knowledge〈沉澱與 kind〉](references/knowledge.md#沉澱與-kind) 核對是否應沉澱，以及怎麼選 `route`、`judge` 或 `analysis`。完成條件：有修訂則依該頁核對與提交；沒有則在結案 round 記明。
 
 ## 恢復任務
 

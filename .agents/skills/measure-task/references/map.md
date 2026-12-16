@@ -87,7 +87,7 @@
 
 交接用圖像另存到允許的持久位置，在 round 記來源與實際路徑。MCP 圖像可能隨 server 關閉消失。長期教學圖依 [Knowledge〈沉澱與 kind〉](knowledge.md#沉澱與-kind) 精選。
 
-結案時逐一交代 live operation，未知的保留待確認。紀錄跨 session 保留；資料保留期限與歸檔依使用者的專案規則。
+結案時逐一交代 live operation，未知的保留待確認。紀錄跨 session 保留；追溯資料的保留期限與歸檔依使用者的專案規則。
 
 ## 舊 task-records 欄位對照
 

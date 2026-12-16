@@ -11,11 +11,11 @@ description: GUI 操作。透過 measure-gui MCP 連線或啟動 GUI、執行量
 
 ## 1. 核對 GUI 現況
 
-開始或恢復操作時，讀 `measure-gui` MCP server instructions，再依 [Measure MCP〈連線與觀察〉](../../../lib/zcu_tools/mcp/measure/README.md#連線與觀察) attach 既有 GUI。用 `connect.status` 核對 project、context、裝置、控制身份與執行中操作，校正任務文件的上次觀察。
+開始或恢復操作時，先讀 `measure-gui` MCP 初始化回覆的 `instructions`，再依 [Measure MCP〈連線與觀察〉](../../../lib/zcu_tools/mcp/measure/README.md#連線與觀察) attach 既有 GUI。用 `connect.status` 核對 project、context、裝置、控制身份與執行中操作，校正任務文件的上次觀察。
 
 `status().running` 列出所有進行中的 GUI 操作，並寫明誰啟動（`by`）、在做什麼（`doing`）、跑了幾秒（`elapsed_s`）。
 
-只有當次授權涵蓋啟動 GUI 才 launch。Attach 本身不連硬體，startup script 可能會；依 [Measure MCP〈Startup scripts〉](../../../lib/zcu_tools/mcp/measure/README.md#startup-scripts) 審閱腳本、選資料根或切換腳本／資料根。離線 FTF 依 [FTF 環境 README](../../../zcu_lab/simulation_envs/FTF/README.md) 準備 YAML 與啟動腳本。Token 保密；認證或 wire 不相容時，先修復連線再送動作。
+只有當次授權涵蓋啟動 GUI 才 launch。Attach 本身不連硬體，startup script 可能會；依 [Measure MCP〈Startup scripts〉](../../../lib/zcu_tools/mcp/measure/README.md#startup-scripts) 審閱腳本及選資料根。需換 `project_root` 時先關舊 GUI，再依該節啟動新 GUI。離線 FTF 依 [FTF 環境〈建立 entry 與啟動〉](../../../zcu_lab/simulation_envs/FTF/README.md#建立-entry-與啟動) 準備 YAML 與啟動腳本。Token 保密；認證或 wire 不相容時，先修復連線再送動作。
 
 查核目前 SoC 的模擬來源時，依 [模擬環境〈查核目前的模擬來源〉](../../../zcu_lab/simulation_envs/README.md#查核目前的模擬來源) 讀這次 GUI 的 session log。
 
@@ -23,11 +23,11 @@ description: GUI 操作。透過 measure-gui MCP 連線或啟動 GUI、執行量
 
 ## 2. 選擇 MCP 入口與 tab
 
-工具選擇與共用 execution 生命週期依 server instructions。Client 延後載入 tools 時，先搜尋 recipe 或共用分析／控制工具。參數與回覆查工具描述及 [Measure MCP〈固定工具與 RPC〉](../../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc)。依其 [〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/README.md#日常與細部操作) 選 recipe、用既有資料分析，或進入 setup、cfg、保存、寫回與排查的 RPC。要分析已有資料時，按 [Measure task〈開 round ticket〉](../measure-task/SKILL.md#3-開-round-ticket) 決定是否需補量測。
+工具選擇與共用 execution 生命週期依 server instructions。Client 延後載入 tools 時，先搜尋 recipe 或共用分析／控制工具。參數與回覆查工具描述及 [Measure MCP〈固定工具與 RPC〉](../../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc)。依其 [〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/README.md#日常與細部操作) 選符合目標的 recipe 或細部 RPC。執行 recipe 前，按 server instructions 讀 schema 與 `recipe_guide(adapter)`；分析既有資料與接手互動分析，分別查 [〈分析、互動與寫回〉](../../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回) 的 `tab_analyze` 和 `tab_interact`。按 [Measure task〈開 round ticket〉](../measure-task/SKILL.md#3-開-round-ticket) 決定是否需補量測。
 
 需要調整等待或接續同一 execution 時，讀 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。裝置 setup 的等待與非同步入口另見 [〈Device setup 的等待〉](../../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
 
-新建或重用分頁、再次執行同 adapter recipe，依 [Tab 生命週期〈新建或重用〉](references/tab-strategy.md#新建或重用)。要把標有 `cloned_from` 的數值用於量測或校準，先按 [〈沿用值驗證〉](references/tab-strategy.md#沿用值驗證) 核對。
+新建或重用分頁、再次執行同 adapter recipe，依 [Tab 生命週期〈新建或重用〉](references/tab-strategy.md#新建或重用)。來源記錄含 `cloned_from` 且準備用於量測或校準時，讀 [Tab 生命週期〈沿用值驗證〉](references/tab-strategy.md#沿用值驗證) 查適用性與證據要求。
 
 Guard 依操作需要讀完整觀察：tab 用 `tab.snapshot`，SoC 用 `soc.info(include_cfg=true)`，裝置用 `device.snapshot`。Cfg 寫入與 Run 前再依 [Measure MCP〈Tab cfg 協定〉](../../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定) 讀根草稿的 input、values 與 errors 作 guard；摘要不能代替這些觀察。
 
@@ -37,7 +37,7 @@ Guard 依操作需要讀完整觀察：tab 用 `tab.snapshot`，SoC 用 `soc.inf
 
 步驟已確定且無需中途判讀時批次操作；下一步依賴新證據時停在判斷點。共用同一 live resource 時先安排執行順序。
 
-保存或 writeback 前核對目標；回覆後依 [Measure MCP〈分析、互動與寫回〉](../../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回) 核對逐項寫回及保存收據，要比較同 pane 的新舊分析時，依 [Tab 生命週期〈保存不完整〉](references/tab-strategy.md#保存不完整) 先保留舊證據。保存不完整時按 [Tab 生命週期〈保存不完整〉](references/tab-strategy.md#保存不完整) 補救。
+保存或 writeback 前核對目標；回覆後依 [Measure MCP〈分析、互動與寫回〉](../../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回) 核對逐項寫回及保存收據。要比較同 pane 的新舊分析，或保存不完整時，讀 [Tab 生命週期〈證據保存與補救〉](references/tab-strategy.md#證據保存與補救)，查舊證據留存及缺項的處理步驟。
 
 保留 execution ID；全域 status 不是完整歷史。需要完整的原生證據或要區分等 execution 和等 GUI operation 時，按 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆) 查詢。把可追溯的操作、結果、實際產物位置及失敗／未知項目交給 [Round〈Round 模板〉](../measure-task/references/round.md#round-模板)。
 
@@ -56,7 +56,7 @@ Run 回 `failed` 但訊息說資料已保留時，先 Save，不重新量測。
 
 ## 5. 處理使用者中斷與接手
 
-使用者中斷或接手、更正設定後，按 [Map〈恢復與交接〉](../measure-task/references/map.md#恢復與交接) 回報停止位置、未結操作與接續條件。中斷時只保存必要狀態，等待新指示才繼續。
+使用者中斷時只保存必要狀態，等待新指示才繼續。使用者接手或更正設定後，以現況與新指示判斷下一步。兩種情況都依 [Map〈恢復與交接〉](../measure-task/references/map.md#恢復與交接) 處理；該節涵蓋如何核對現況和保留使用者修改。
 
 欠缺硬體資訊、操作風險或授權須由使用者決定時，交代觀察、已試操作、選項及待答問題。使用者離線時依有效 policy 處理；未獲授權的操作暫停。
 

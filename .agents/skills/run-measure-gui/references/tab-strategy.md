@@ -8,11 +8,11 @@
 
 重用前查 tab 現況，確認上一操作已結束，並依下一節核對上一個 Run 的 raw 及本次判斷需要的分析、圖片與寫回證據，記下實際路徑。Recipe 的 Reset 契約見 [Measure MCP〈Tab cfg 協定〉](../../../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)；要維持的 cfg overrides 或分析選項重新傳入。需要比較舊結果時，先依下一節保存證據再 reset。
 
-## 保存不完整
+## 證據保存與補救
 
 終態不等於已保存。依 [Measure MCP〈分析、互動與寫回〉](../../../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回) 解讀逐項收據、路徑與錯誤。有缺的 raw 或必要分析證據先補存；核對完成前維持 tab 現況。無法補齊就保留 tab，記缺口並求助。
 
-重新分析會替換同 pane 的結果。需要比較時，先依上方 MCP 的分析契約保留舊圖；重分析同一 Run 時也保留對照需要的分析設定。保存逾時先按 [Run measure GUI〈處理逾時、斷線與 stale〉](../SKILL.md#4-處理逾時斷線與-stale) 查狀態。
+重分析同一 Run 會替換同 pane 的圖，之後保存也可能覆寫同名 canonical 圖檔。需要比較時，先依上方 MCP 的分析契約保留舊圖，並保留對照所需的分析設定。保存逾時先按 [Run measure GUI〈處理逾時、斷線與 stale〉](../SKILL.md#4-處理逾時斷線與-stale) 查狀態。
 
 ## 使用者的 tab 與清理
 
