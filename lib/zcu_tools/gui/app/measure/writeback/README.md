@@ -2,7 +2,7 @@
 
 # `gui.app.measure.writeback`
 
-Adapter 交 [`items.py`](items.py) 的 parameter、module、record 或 arb 資產提案。[`WritebackService`](service.py) 建立 draft，注入 context 的寫入能力；`WritebackDraft` 持有來源、Form、目前內容及 applied state。[`WritebackControlFacet`](control.py) 負責 tab／pane 放行和 detached receipt，Qt 與 RPC 走這個入口。命令與保存的權責見 [ADR-0008〈Writeback proposal 與提交〉](../../../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
+Adapter 交 [`items.py`](items.py) 的 parameter、module、record 或 arb 資產提案。[`WritebackService`](service.py) 建立 draft，注入 context 的寫入能力；`WritebackDraft` 持有來源、Form、目前內容及 applied state。[`contracts.py`](contracts.py) 定義 edit、preview 及提交型別。[`WritebackControlFacet`](control.py) 負責 tab／pane 放行和 detached receipt，Qt 與 RPC 走這個入口。命令與保存的權責見 [ADR-0008〈Writeback proposal 與提交〉](../../../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 
 ## Complete module proposals
 
@@ -12,9 +12,9 @@ Adapter 交 [`items.py`](items.py) 的 parameter、module、record 或 arb 資�
 
 ## Dialog lifetime
 
-Ledger 經 `detach()` 結束 scope 和尚開的 editor；dialog 完成前移除自己的 callback 和 Form 訂閱。Module Edit 編輯獨立的表單輸入與 metadata，[與 Inspect 共用的 Metadata editor](../../../session/README.md#結構)只改這份副本。Cancel、Esc、關窗或 owner 退役捨棄副本，不改 shared draft 或 Apply-as。
+Ledger 經 `detach()` 結束 `LifetimeScope` 和尚開的 editor。`ExpTabWidget` 為兩個分析 pane 都登記清理。Dialog 完成前移除 callback 與 Form 訂閱，不等 Qt 子元件刪除。Module Edit 編輯獨立的表單輸入與 metadata，[與 Inspect 共用的 Metadata editor](../../../session/README.md#結構)按 OK 後只改副本的預覽。Cancel、Esc、關窗或 owner 退役捨棄副本，不改 shared draft 或 Apply-as。
 
-Save 驗證後透過 control 把副本與 Apply-as 裝回 draft，不寫 library。拒絕時留窗顯示錯誤，無效本機輸入不能 Save。允許開啟無效 shared draft 來修，Writes to library 和 Changes from library 仍顯示 unavailable，直到有效副本 Save 回 shared draft。Ledger 在 dialog 完成後更新。要寫入按 Apply Selected。
+Save 驗證後透過 control 先將 Form 和 metadata 裝回 draft，再提交變更的 Apply-as 名稱，不寫 library。拒絕時留窗就地顯示錯誤供修正，無效本機輸入不能 Save。允許開啟無效 shared draft 來修，Writes to library 和 Changes from library 仍顯示 unavailable，直到有效副本 Save 回 shared draft。Ledger 在 dialog 完成後更新。要寫入按 Apply Selected。
 
 ## Initial selection and notes
 
@@ -24,11 +24,11 @@ Adapter 可省略候選，或保留而設 `selected=False`。預設選取，`not
 
 `RecordWriteback` 帶 adapter 組裝的 JSON object；框架不補座標、不查裝置或 alias，也不因缺裝置資訊而省略提案。Producer 格式見 [lab Record policy](../../../../../../zcu_lab/v2/measure-authoring.md#record-policy)，信封、元件 binding 和路徑見 [Entry〈樣本歷史〉](../../../../resources/entry/README.md#樣本歷史)。Wire 名稱見 [Captured writeback](../remote/README.md#captured-writeback)。
 
-Ledger 的目標欄為 `<元件名> · record`，未 Apply 有 `*`，Current 為 `entry record`。Proposed 列純量 `key=value`；巢狀欄位只列名稱和項目數。過長從中間省略，tooltip 和 Copy 提供完整 JSON。Record 不開 Edit。
+Ledger 的目標欄為 `<元件名> · record`，未 Apply 有 `*`，Current 為 `entry record`。Proposed 以單行逗號分隔的 `key=value` 顯示純量，巢狀欄位只列名稱與項目數，不辨識裝置或單位。過長從中間省略，tooltip 與 Copy 提供完整 JSON。Record 不開 Edit。
 
 ## Arb 資產列
 
-`ArbAssetWriteback` 提議將已驗證 I/Q 樣本保存至 entry 資產庫，`target_name` 是資產 key。Ledger 可選取但不能改樣本或目標。Current 分 `absent`、`identical` 和 `different`；同 key 不同樣本會提示 Apply 將失敗。Proposed 與 Copy 用樣本數、微秒長度與峰值，不帶陣列。Wire 欄位見 [Captured writeback](../remote/README.md#captured-writeback)。
+`ArbAssetWriteback` 提議將已驗證 I/Q 樣本保存至 entry 資產庫，`target_name` 是資產 key。Ledger 目標欄顯示 `<key> · arb asset`，可選取但不能改樣本或目標。Current 分 `absent`、`identical` 和 `different`；同 key 不同樣本會提示 Apply 將失敗。Proposed 與 Copy 用同一份樣本數、微秒長度、峰值摘要，不帶陣列；鍵名和 warning 見 [Captured writeback](../remote/README.md#captured-writeback)。
 
 Module Form 建立時固定 arb 選項，包含既有資產、同 draft 資產提案及該 module 已填的 key。取消勾選資產列不拔掉選項。Module 中的引用照字串保存，解析波形時才驗引用；寫資產的 key 語法在追加 accepted 事件前即驗。
 
@@ -40,11 +40,11 @@ Module Form 建立時固定 arb 選項，包含既有資產、同 draft 資產�
 
 Primary 和 Post 同時選取時按此順序提交。兩者是分開的 accepted 記錄與各自的 edits，不是合成一筆交易。[Entry〈apply_writeback〉](../../../../resources/entry/README.md#apply_writeback) 是驗證、先追加 accepted、再依資產／參數／library／record 責任分組提交的 executor 契約。首個失敗停止後續提交，不回滾已寫入的部分；GUI 只標記確實提交成功的列。Ledger append 失敗時不執行該次目的地寫入。Apply 同步執行，不自動重試。
 
-`gate/cz` 提案必須包含兩支 inline PulseSpec；若改給 library key，拒絕並指出欄位。Library 保存完整 Spec，不保存 provenance 或逐葉 stderr。
+`gate/cz` 提案必須包含兩支 inline PulseSpec；若改給 library key，拒絕並指出欄位。Library 保存完整 Spec，不保存 provenance 或逐葉 stderr。[ModuleLibrary](../../../../resources/context/README.md) 說明單檔驗證和未變 bytes 的快取；快取舊文件不替代新 draft 的驗證。
 
 ## Captured device evidence
 
-[`WritebackService.create_draft`](service.py) 接受固定裝置設定或 detached Run 證據的 reader。建立 draft 不呼叫 reader；讀 `draft.device_snapshot` 才取得隔離設定。格式錯誤保留 owner 的欄位錯誤，不換成 None 或空 mapping。Post 延續 Primary 的 reader，建立不需裝置的 Analyze／Post 不預驗這份證據。
+[`WritebackService.create_draft`](service.py) 接受固定裝置設定或 detached Run 證據的 reader。建立 draft 不呼叫 reader；讀 `draft.device_snapshot` 才取得隔離設定。歷史格式由 experiment owner 在該次讀取驗證；欄位錯誤保留其路徑，不換成 None 或空 mapping。Post 延續 Primary 的 reader，建立不需裝置的 Analyze／Post 不預驗這份證據。
 
 ## Captured acceptance
 

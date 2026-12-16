@@ -2,15 +2,15 @@
 
 # Measure artifacts
 
-[`ArtifactHandover`](handover.py) 接收 adapter 提供的產物，而非由 Save 解讀實驗結果。[ADR-0063〈Run 輸出位置與 writer 權責〉](../../../../../../docs/adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)定義各 writer 的權責；[ADR-0092〈七項政策〉](../../../../../../docs/adr/0092-experiment-figure-presentation.md#七項政策)說明多圖保存與目前選圖的分界。
+Adapter 實作 [`ArtifactHandover`](handover.py) 所定義的內容交接；`SaveService` 接收產物，不解讀實驗結果。[ADR-0063〈Run 輸出位置與 writer 權責〉](../../../../../../docs/adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)定義各 writer 的權責；[ADR-0092〈七項政策〉](../../../../../../docs/adr/0092-experiment-figure-presentation.md#七項政策)說明多圖保存與目前選圖的分界。
 
 ## 輸出規劃
 
 [`SaveService.plan_layout`](save.py) 依 Result／Database roots、歷史 metadata 和 adapter 的 stem 固定一組 `OutputPlan`。它保留 [`bind_run_outputs`](../../../../resources/entry/README.md#bind_run_outputs) 的 binding 和據此建成的 layout；Save 用 layout 寫檔、用 binding 準備 ledger，不在寫到一半時重綁。自訂命名從 [`Adapter.save_stem`](../adapter/value.py) 進入，預設見 [`default_save_stem`](../../../../resources/entry/README.md#default_save_stem)。
 
-預覽只用 layout，不讀 `run.storage`、不新增目錄或更改保存狀態。缺原 storage 或 live entry／point 不阻止預覽。歷史命名欄位不全時保留產物宣告但不顯示預覽；其餘規劃錯誤怎麼影響 pane，見 [Run、Load 與 pane 提交](../services/README.md#runload-與-pane-提交)。
+預覽只用 layout，不讀 `run.storage`、不新增目錄或更改保存狀態。缺原 storage 或 live entry／point 不阻止預覽。缺 native metadata 必填欄位或遇歷史命名欄位錯誤時，保留產物宣告但不顯示預覽。其他規劃錯誤怎麼影響 pane，見 [Run、Load 與 pane 提交](../services/README.md#runload-與-pane-提交)。
 
-Save 在命令送出時重新規劃。它在任何輸出前驗證完整 native metadata 並保留全部 key；寫 native 資料另核對 experiment tag，analysis-only 不核對。規劃失敗拋原例外，不回 `SaveReport`。真正寫各產物才展開和檢查個別路徑，部分失敗不回滾已寫檔案。
+Save 在命令送出時重新規劃。它在任何輸出前驗證完整 native metadata 並保留全部 key；寫 native 資料另核對 experiment tag，analysis-only 不核對。規劃失敗拋原例外，不回 `SaveReport`。Save 逐個輸出展開和檢查路徑，不先驗整批。部分失敗不回滾已寫檔案。
 
 ## Save 的放行
 

@@ -6,7 +6,7 @@ Measure 接收 lab 注入的實驗定義，管理實驗與 workflow tabs。開�
 
 ## Qt-free core
 
-[`gui.app.measure.core`](core.py) 定義 `FluxPickResult` 等可在 GUI 外使用的結果型別，不依賴 Qt 或 GUI state。`measure-core-no-gui` 檢查 [ADR-0072〈模組定位〉](../../../../../docs/adr/0072-module-boundaries.md#模組定位)所定的依賴方向。
+[`gui.app.measure.core`](core.py) 定義 `FluxPickResult`，讓選線 adapter 和不開 GUI 的 recipe 用同一型別交接結果，不依賴 Qt 或 GUI state。`measure-core-no-gui` 檢查 [ADR-0072〈模組定位〉](../../../../../docs/adr/0072-module-boundaries.md#模組定位)所定的依賴方向。
 
 ## Immutable definition values
 
@@ -27,13 +27,13 @@ Measure 接收 lab 注入的實驗定義，管理實驗與 workflow tabs。開�
 
 Primary 可用 `summary_lines(source)` 從保留的 `RunRecord` 產生有序文字，無內容回 `()`。這是 GUI 與 MCP 共用的採集摘要，不併入 native summary。[Analysis presentation](remote/README.md#analysis-presentation) 說明 wire 欄位，[R10](../../../../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要)說明該寫哪些資訊。
 
-分析結果是摘要，大小至多隨掃描點或 shots 成 O(log N) 成長。大陣列留給作圖，不放進結果。Primary、Interactive 與 Post 發布前都用 [`summarize_analysis`](summary.py) 驗證；違規保留舊 pane。其 docstring 說明接受的型別、每個陣列或序列的 64 元素上限，以及非有限值和錯誤欄位如何表示。完成的 figures-only 結果仍算有結果；wire 如何區分空摘要與尚無結果，見 [Analysis presentation](remote/README.md#analysis-presentation)。
+分析結果是摘要，大小至多隨掃描點或 shots 成 O(log N) 成長。回擬合結果、純量、小型固定大小的值，或每個 tone／qubit 一筆結果。隨點數或 shots 變大的陣列留給作圖。Primary、Interactive 與 Post 發布前都用 [`summarize_analysis`](summary.py) 驗證；違規保留舊 pane。其 docstring 說明接受的型別、每個陣列或序列的 64 元素上限，以及非有限值和錯誤欄位如何表示。完成的 figures-only 結果仍算有結果；wire 如何區分空摘要與尚無結果，見 [Analysis presentation](remote/README.md#analysis-presentation)。
 
 ## Owners
 
 | 入口 | 查什麼 |
 | --- | --- |
-| [`adapter/value.py`](adapter/value.py) | Adapter 定義、能力推導、從已讀 Container 還原與產物交接。 |
+| [`adapter/value.py`](adapter/value.py) | Adapter 定義、能力推導、從已讀 Container 還原與產物交接。[Adapter 公開入口](adapter/__init__.py)重新匯出 writeback 型別。 |
 | [Measure services](services/README.md) | Tab、Run、Load、分析、結果索引及操作放行。 |
 | [Measure artifacts](artifacts/README.md) | 輸出預覽、Save 放行、逐檔狀態。 |
 | [Measure writeback](writeback/README.md) | 提案、draft、Apply 和提交收據。 |
@@ -44,7 +44,7 @@ Primary 可用 `summary_lines(source)` 從保留的 `RunRecord` 產生有序文�
 
 [`pane_commit`](services/pane_commit.py) 先規劃輸出，再交 State 交換、遞增版本，最後關閉退役 draft、釋放 plots。Run 或 Load 換來源時清空兩個分析 pane，Primary 換結果時清空 Post，Post 不動 Primary。移除 tab 也走退役清理。單項清理失敗只記 log，不回滾提交或跳過其餘資源。未發布的 plots 走 `discard_unpublished_plots`，不畫最後一幀。採集、`completion` 與終局見 [Run 證據](services/README.md#run-證據)；背景瀏覽與 RPC 查詢的差異見 [Results index](services/README.md#results-index)。
 
-Artifact 與 Writeback 由 app 組裝，不彼此依賴；import contracts 見 [ADR-0067〈Adapter capability 與事件〉](../../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)。
+Artifact 與 Writeback 由 app 組裝，不彼此依賴，但可共用 State、events 和 context；import contracts 見 [ADR-0067〈Adapter capability 與事件〉](../../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)。
 
 ## Composition root
 
@@ -52,23 +52,23 @@ Artifact 與 Writeback 由 app 組裝，不彼此依賴；import contracts 見 [
 
 Behavior 組裝 State、Controller、MainWindow、caretaker 與 RemoteControlAdapter。`Controller` 提供操作 facets；生命週期、重載及 library template 入口留在 Controller。`startup_context.simulation_workers` 依呼叫端提供的 CPU 數保留一核心，未知也至少給一個 worker；它不建立環境或改 factory defaults。`apps.measure` 把零參數 behavior factory 交給 [GUI runtime](../../README.md#process-runtime-runtimepy)，logging 就緒後才註冊 catalog。作用中文件 watcher 依 holder 決定只報 pending 或自動重載，切換 holder 時重查 pending；Controller 關閉先卸下 watcher 及 listener。適用檔案與自動重載條件見 [ADR-0081〈外部改檔由 watcher 重載〉](../../../../../docs/adr/0081-point-data-disk-sync.md#外部改檔由-watcher-重載)。
 
-腳本選擇和可信邊界見 [ADR-0064〈Measure 啟動腳本〉](../../../../../docs/adr/0064-process-startup.md#measure-啟動腳本)。視窗顯示後 `after_show` 才排腳本 worker；沒有腳本時開 Entry。`--clean` 也略過已存 Qt 外觀。腳本用 [`StartupContext`](startup_context.py) 的 facets 跨到 owner；各 facet 的 docstring 說明哪些命令只能從 worker 等待。`StartupService` 的 `startup` lease 排除另一 startup、experiment Run 和 workflow，不排除腳本自己的 SoC／device 命令。未處理的例外報腳本路徑與行號，保留已完成工作；腳本啟動的 device 失敗保留 handle 和 log，不另彈單項錯誤。
+腳本選擇和可信邊界見 [ADR-0064〈Measure 啟動腳本〉](../../../../../docs/adr/0064-process-startup.md#measure-啟動腳本)。視窗顯示後 `after_show` 才排腳本 worker；沒有腳本時開 Entry。`--clean` 也略過已存 Qt 外觀。腳本用 [`StartupContext`](startup_context.py) 的 facets 跨到 owner；各 facet 的 docstring 說明哪些命令只能從 worker 等待。`StartupService` 的 `startup` lease 排除另一 startup、experiment Run 和 workflow，不排除腳本自己的 SoC／device 命令。進度與終局更新狀態列及 Run 控制。未處理的例外報腳本路徑與行號，保留已完成工作。腳本啟動的 device 失敗保留 handle 和 log，不另彈單項錯誤；手動操作仍通知。
 
 框架只用 `measure_layout_v1.json` 保存視窗尺寸和左欄寬度。[預設 startup 腳本](default_startup.py)以 `measure-session.json` 依序嘗試 SoC、devices、entry／point、tabs。Entry 開啟失敗或已存的具名 point 無法選取便略過 tabs，不回退至 Global，也不在日後選來源時補開。Point 為 `None` 時，成功開 entry 即可用 Global。裝置失敗時能保留的就記成未連線列。腳本用 `TabInput` 傳回 `FormInput.to_json()` 的原稿；來源和結果不在其中。還原的丟棄路徑記 log；格式壞掉或 adapter 未知時不發布 tab。Aliases 由工作文件管理；腳本的 `apply_aliases` 入口見 [`StartupContext`](startup_context.py)。
 
-`Controller.close()` 停止接線並 drain，`finish_close()` 另做 callback 與硬體釋放，順序見 [ADR-0064〈保存與關閉〉](../../../../../docs/adr/0064-process-startup.md#保存與關閉)。`MeasureGuiBehavior.dispose()` 成功後停 remote adapter 並處置 Qt tree，包括隱藏對話框與 deferred delete；主 loop 已返回時也交付刪除。部分組裝保留已建視窗供同一清理路徑使用，drain 逾時保留 adapter 與視窗以供重試。成功 dispose 可重複呼叫，隱藏視窗不等於已 dispose。
+`Controller.close()` 停止接線並 drain，`finish_close()` 另做 callback 與硬體釋放，順序見 [ADR-0064〈保存與關閉〉](../../../../../docs/adr/0064-process-startup.md#保存與關閉)。`MeasureGuiBehavior.dispose()` 等 `finish_close()` 成功後才停 remote adapter，再處置 Qt tree。`MainWindow.dispose()` 結束隱藏對話框、拆離 tabs 後交付 deferred delete；主 loop 已返回也照辦。部分組裝保留已建視窗供同一清理路徑使用，drain 逾時保留 adapter 與視窗以供重試。成功 dispose 可重複呼叫，隱藏視窗不等於已 dispose。
 
 ## Figure presentation
 
-[`MeasurePlotHost`](services/run_analyze_control.py) 在 canvas 掛載後交付原本的具名圖，不改 FigureCollection。頁次、目前圖、Data 閱讀和清理見 [Measure Qt views〈圖面與 Data〉](ui/README.md#圖面與-data)。若要保存或擷取指定分析圖，見 [Measure RPC〈Completion and provenance〉](remote/README.md#completion-and-provenance)；固定 PNG 幾何和 Run Save 範圍見 [R7](../../../../../zcu_lab/v2/figure-style.md#r7在固定存檔幾何檢查版面)。
+[`MeasurePlotHost`](services/run_analyze_control.py) 在 canvas 掛載後交付原本的具名圖，不改 FigureCollection。頁次、目前圖、Data 閱讀和清理見 [Measure Qt views〈圖面與 Data〉](ui/README.md#圖面與-data)。若要保存整組分析產物，或擷取某張具名圖，見 [Measure RPC〈Completion and provenance〉](remote/README.md#completion-and-provenance)；固定 PNG 幾何和 Run Save 範圍見 [R7](../../../../../zcu_lab/v2/figure-style.md#r7在固定存檔幾何檢查版面)。
 
 ## Workflow hosting
 
-`Controller.workflow_control()` 提供不需 Qt pane 的 `WorkflowControlFacet`；`Controller.session_services` 借出同一 session bundle。呼叫端透過 [`WorkflowAttachment`](services/workflow_attachment.py) 宣告腳本的 Plan、Tunables 和 Summary，傳給 `configure`。每次 `open(name)` 建立獨立草稿，即使名稱相同。`tab_id` 指草稿 owner，`run_id` 指已接受的 native run。Busy 或等 Ask 時拒絕關 tab；關最後一個閒置 tab 也不 drain 或斷開 session。[ADR-0067〈Workflow 嵌入 Measure〉](../../../../../docs/adr/0067-gui-application.md#workflow-嵌入-measure)與 [ADR-0062〈一個 run 的 operation〉](../../../../../docs/adr/0062-experiment-workflow.md#一個-run-的-operation)說明共享 runner、gate 與分開的 lease。
+`Controller.workflow_control()` 提供不需 Qt pane 的 `WorkflowControlFacet`；`Controller.session_services` 借出同一 session bundle。呼叫端用 [`WorkflowAttachment(script=...)`](services/workflow_attachment.py) 包裝已宣告的腳本，再交 `configure`；Plan、Tunables 與選填 Summary 型別來自該腳本。每次 `open(name)` 建立獨立草稿，即使名稱相同。`tab_id` 指草稿 owner，`run_id` 指已接受的 native run。Busy 或等 Ask 時拒絕關 tab；關最後一個閒置 tab 也不 drain 或斷開 session。[ADR-0067〈Workflow 嵌入 Measure〉](../../../../../docs/adr/0067-gui-application.md#workflow-嵌入-measure)與 [ADR-0062〈一個 run 的 operation〉](../../../../../docs/adr/0062-experiment-workflow.md#一個-run-的-operation)說明共享 runner、gate 與分開的 lease。
 
-[`WorkflowTab`](services/workflow_tab.py) 固定表單來源。Start 未帶 batch 時用共用草稿；明傳 batch 時在 fresh captured defaults 上套用。Running 或 waiting 可 Apply Tunables，送完整 model 及新 revision，下一次 `tun.current` 讀得到，不改已固定的 operation cfg。Stopping 不再接受編輯或提交。表單用快取的裝置資訊，不查 driver；`WorkflowDevices.get_device_cfg` 才按作者要求 live-read。Workflow 終局目前不排單次 experiment Run 的背景裝置讀回。
+[`WorkflowTab`](services/workflow_tab.py) 固定表單來源。Start 未帶 batch 時用共用草稿；明傳 batch 時在 fresh captured defaults 上套用。Running 或 waiting 可 Apply Tunables，送完整 model 及新 revision，下一次 `tun.current` 讀得到，不改已固定的 operation cfg。Stopping 不再接受編輯或提交。表單用快取的裝置資訊，不查 driver；作者的 [`Scope.get_device_cfg`](../../../experiment/workflows/README.md) 才走 [`SessionDevices.get_device_cfg`](services/workflow_devices.py) 即時讀取。Workflow 終局目前不排單次 experiment Run 的背景裝置讀回。
 
-一個 worker 從 Start 跑到終局，Ask 不交還 lease。Stop 使等待中的作者收到 `ScriptCancelled`，不是空答案。真實的 control I/O 失敗保留原錯，清理後交付。問題比對和合作取消見 [ADR-0095〈Async 協作與控制命令〉](../../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)，狀態和 request ID 格式見 [Workflow namespace](remote/README.md#workflow-namespace)，本機 Stop 與問答畫面見 [Qt Workflow tabs](ui/README.md#workflow-tabs)。
+一個 worker 從 Start 跑到終局，Ask 不交還 lease。Stop 使等待中的作者收到 `ScriptCancelled`，不是空答案。真實的 control I/O 失敗保留原錯，清理後交付。Python 答案 model 或欄位有誤時拋 `TypeError` 或 `ValidationError`，不終止 run。問題比對和合作取消見 [ADR-0095〈Async 協作與控制命令〉](../../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)，狀態和 request ID 格式見 [Workflow namespace](remote/README.md#workflow-namespace)，本機 Stop 與問答畫面見 [Qt Workflow tabs](ui/README.md#workflow-tabs)。
 
 宿主為每次 `Scope.call` 建同 host 的 Plots，回傳或拋錯前收尾。`WorkflowPlots.figures()` 把 operation 的圖投影為 `operation/<name>`，workflow 本身不得註冊此類名稱。新嘗試替換整組 operation 圖，終局保留最後一組；重新 Start 或關 tab 才釋放兩組呈現資源，不銷毀已保留的 Figure。
 

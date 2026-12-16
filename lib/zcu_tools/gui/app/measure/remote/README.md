@@ -10,7 +10,7 @@
 | --- | --- |
 | [`method_entries`](method_entries/) | 方法名、handler ref、參數、逾時、readonly、operation policy 及 agent exposure。`rpc.catalog` 由同一份宣告投影。 |
 | [`method_specs.py`](method_specs.py) | 不載入 Qt 的 method schema 與期限。 |
-| [`dispatch.py`](dispatch.py) | `METHOD_REGISTRY` 將宣告綁上實際 handler。 |
+| [`dispatch.py`](dispatch.py) | `METHOD_REGISTRY` 公開匯入入口，將宣告綁上實際 handler。 |
 | [`handlers`](handlers/) | 回覆欄位及 owner 錯誤的 wire 轉譯。 |
 | [`service.py`](service.py) | `RemoteControlAdapter` 注入 Measure 的 control identity、writeback key aliases 與診斷。 |
 | [`form_observation.py`](form_observation.py)、[`form_description.py`](form_description.py)、[`form_errors.py`](form_errors.py) | Form 全表／單層觀察、路徑陣列解碼，以及 `CfgPreconditionError` 的轉譯。 |
@@ -27,11 +27,11 @@ NDJSON frame、共用 queue、response delivery 與編碼失敗見 [Shared GUI�
 
 ## Authority and dispatch
 
-握手及需要的 `auth` 後，用 `control.connect` 設定 socket 的 `label`（預設 `agent`）和 `mode`（預設 `owner`）。未設定前可讀 readonly methods、`rpc.catalog` 和 `control.status`，寫入回 `not_holder`、acquire／release 回 `readonly_connection`。同設定重複 connect 無作用，要換身分須重連；label 不是 credential。
+握手及需要的 `auth` 後，用 `control.connect` 設定 socket 的 `label`（預設 `agent`）和 `mode`（預設 `owner`）。未設定前可讀 readonly methods、`rpc.catalog` 和 `control.status`，寫入回 `not_holder`、acquire／release 回 `readonly_connection`。同設定重複 connect 無作用；換 label 或 mode 會回 `invalid_params`，須重連。Label 不是 credential。
 
-Control 方法回 `{holder, locked, online, me}`。`holder` 是 `gui` 或 `rpc:<label>`。Local 永遠 online；Remote 有同 label 的已初始化連線便 online，包括 readonly 連線。`me` 須為與 holder 相符的 owner socket。Control refusal 附 `holder`、`locked`、`online`。明示 acquire 遇鎖定回 `control_locked`、另有 online holder 回 `control_held`。試圖從有 modal 的 unlocked Local 取得權限，無論自動或明示 acquire，都回 `local_busy`（「Local 使用中」）。選擇與規則見 [ADR-0070〈連線與轉移〉](../../../../../../docs/adr/0070-control-identity.md#連線與轉移)。同 label owner acquire 可重複；holder release 回 unlocked Local。
+新程序從未鎖定的 Local 開始。Control 方法回 `{holder, locked, online, me}`。`holder` 是 `gui` 或 `rpc:<label>`。Local 永遠 online；Remote 有同 label 的已初始化連線便 online，包括 readonly 連線。`me` 須為與 holder 相符的 owner socket。Control refusal 附 `holder`、`locked`、`online`。明示 acquire 遇鎖定回 `control_locked`、另有 online holder 回 `control_held`。試圖從有 modal 的 unlocked Local 取得權限，無論自動或明示 acquire，都回 `local_busy`（「Local 使用中」）。選擇與規則見 [ADR-0070〈連線與轉移〉](../../../../../../docs/adr/0070-control-identity.md#連線與轉移)。同 label owner acquire 可重複；holder release 回 unlocked Local，其他 owner release 回 `not_holder`。
 
-未標 readonly 的方法在執行時核對 holder，`tab.interact` 的讀也適用；`operation.await` 可唯讀等，之後的 holder 可請求取消。一般 handler 用 `OwnerScheduler.post()` 加有界等待，不能改成無限期 `call()`。`off_main_thread` 只供 readonly 的有界等待，例如 `operation.await`；不在 IO worker 讀取 Controller、State、版本表或 Qt。逾時或回覆失敗不表示 mutation 沒執行，dispatch 不暗中 refresh、重試或 rollback，見 [ADR-0068〈Method 與一致性〉](../../../../../../docs/adr/0068-remote-transport.md#method-與一致性)。
+未標 readonly 的方法在執行時核對 holder，`tab.interact` 的讀也適用；`operation.await` 可唯讀等，之後的 holder 可請求取消。一般 handler 用 `OwnerScheduler.post()` 加有界等待，不能改成無限期 `call()`。`off_main_thread` 預設 `False`，只給 readonly 的有界等待。`operation.await` 用它在 IO worker 等待，不讀取 Controller、State、版本表或 Qt。逾時或回覆失敗不表示 mutation 沒執行，dispatch 不暗中 refresh、重試或 rollback，見 [ADR-0068〈Method 與一致性〉](../../../../../../docs/adr/0068-remote-transport.md#method-與一致性)。
 
 [Tab admission](../README.md#tab-admission) 先於來源 operation ID 比對。`unknown_tab` 投影 `INVALID_PARAMS`、空 reason；其餘保留 domain reason/message。Run 的 aliases 檢查仍在 admission 前；執行 `accept()` 時若遇 `CfgPreconditionError` 走 [`form_errors.py`](form_errors.py)。Diagnostic 由 `RemoteControlAdapter` 獨立推送，不依 EventBus 訂閱；agent 的非同步終局讀 operation reply，與診斷分開。
 
@@ -41,11 +41,11 @@ Control 方法回 `{holder, locked, online, me}`。`holder` 是 `gui` 或 `rpc:<
 
 ## Point availability
 
-`point.list` 逐 point 回 `label`、`description`、`available`、`error`。只讀 parameters 文件的結構、schema 版本和 `general.description`，不驗全部元件、不讀 library 或 aliases。個別壞檔回 unavailable 和含路徑的錯誤，不擋其他列；目錄探索失敗才讓方法失敗。Availability 不是 Load／Save 或 `point.use` 的額外 gate。細節見 [`h_point_list`](handlers/point.py)。
+`point.list` 逐 point 回 `label`、`description`、`available`、`error`。只讀 parameters 文件的結構、schema 版本和 `general.description`，不驗全部元件、不讀 library 或 aliases。個別壞檔回 unavailable 和含路徑的錯誤，不擋其他列；目錄探索失敗才讓方法失敗。Availability 不是 Load／Save 或 `point.use` 的額外 gate。回覆欄位見 [`h_point_list`](handlers/point.py)；不可用列的停用、提示和 clone 選項由 [`EntryDialog`](../../../session/ui/entry_dialog.py)處理。
 
 ## Context snapshot
 
-`context.snapshot` 以固定 capture 投影 `target`、`point`、`library` 與 `aliases`。Target 是 `{entry_name, point}`，Global 的 point 為 null。Library 是持久 Spec，不附 provenance 或解析資產。文件種類可用 `global`、`point`、`module_cfg`。
+`context.snapshot` 以固定 capture 投影 `target`、`point`、`library` 與 `aliases`。Target 是 `{entry_name, point}`，Global 的 point 為 null。Library 是持久 Spec，不附 provenance 或解析資產。來源綁定只接受 `global`、`point`、`module_cfg` 這三種文件種類。
 
 無 `path` 或 `summaries` 時，owner 驗完整投影。`path` 從上述四個根欄位之一開始，字串是 literal key，非負整數是清單索引，回覆帶回所請求的 path。它優先於 summaries，與未選 sibling 的壞值無關；選整個 subtree 仍驗該範圍。無效路徑報第一個不能讀的 segment。
 
@@ -85,7 +85,7 @@ Control 方法回 `{holder, locked, online, me}`。`holder` 是 `gui` 或 `rpc:<
 
 `draft.describe` 必填 `path`，回同一次觀察的 `target` 與單層 `children`，包括 `input_present`、`input`、`value`、`value_status`、局部 `errors`、`selector`、`source`、`readonly`。Model-list 的既有元素用原始 index 定址，`input_present` 為 true。唯讀狀態包含祖先引用及欄位宣告。讀取不切焦點、不重抓來源，observer 或 busy 時仍可讀。
 
-`draft.edit` 必填 ordered `ops`；每筆帶 `path` 及 `value`、`select` 或 `command` 之一。字串內的點不拆段。生成的 module selector 用 `select`／`command`，含 selector 的容器不可用 `value` 整筆替換；普通 union 照常。結構或來源拒絕回 `ops[i]`、請求路徑，不安裝前綴；可表示的一般無效值仍可留在草稿。回 `{changed, errors}`。變更實驗 tab 時才切 Run pane；修改 writeback 則標該項未套用。命令驗 holder、busy、存活與通知重入，no-op 也驗，不更換 base；成功變更只發布一次。無效路徑回 `invalid_params/form_path`，`data.form_path` 保留原請求。框架 logical path 與 canonical path 的差異見 [Form adapter〈Logical 操作〉](../../../form_adapter/README.md#logical-操作)。
+`draft.edit` 必填 ordered `ops`；每筆帶 `path` 及 `value`、`select` 或 `command` 之一。字串內的點不拆段。生成的 module selector 用 `select`／`command`，含 selector 的容器不可用 `value` 整筆替換；普通 union 照常。結構或來源拒絕回 `ops[i]`、請求路徑，不安裝前綴；可表示的一般無效值仍可留在草稿。回 `{changed, errors}`。變更實驗 tab 時才切 Run pane；修改 writeback 則標該項未套用。編輯需 holder 並受各 target 的 busy、lifetime 限制。實驗 tab 另驗通知重入，no-op 也先驗；成功改稿不更換 base，只發布一次。無效路徑回 `invalid_params/form_path`，`data.form_path` 保留原請求。框架 logical path 與 canonical path 的差異見 [Form adapter〈Logical 操作〉](../../../form_adapter/README.md#logical-操作)。
 
 ## Recipe 欄位
 
@@ -118,7 +118,7 @@ Workflow operation wire 只投影 operation 身分、時間、outcome、reason�
 內部的 `operation.active` 回 `{operations: [{op, tab, kind, by, doing, elapsed_s}]}`。
 `op` 是 GUI 程序內的整數，傳給 `operation.await`、`operation.cancel` 的 `operation_id`。沒有 tab 時回 null；`kind` 是 `run`、`analyze`、`workflow`、`startup`、`device` 或 `soc`；`by` 是 `user`、`agent` 或 `system`。`doing` 是顯示文字，`elapsed_s` 從 handle 開啟算起。Agent 讀 [MCP `status().running`](../../../../mcp/measure/README.md#runtime-與回覆)。取消錯誤見 [Measure services〈取消〉](../services/README.md#取消)。
 
-`operation.await` 的 `reason="timeout"` 只表示等待結束，`reason="completed"` 帶終態及失敗診斷。Cancelled 可以在同一回覆帶 Stop 回饋，不另等 event。再等仍保留的 terminal handle 可查終局；並行等待不保證各自收到回饋。Handle 與 lease 分工見 [ADR-0066〈問題與決策〉](../../../../../../docs/adr/0066-operation-lifecycle.md#問題與決策)。
+`operation.await` 的 `reason="timeout"` 只表示等待結束，`reason="completed"` 帶終態及失敗診斷。Cancelled 可以在同一回覆帶 Stop 回饋，不另等 event。再等仍保留的 terminal handle 可查終局；並行等待各自可能逾時，不保證各自收到回饋。Handle 與 lease 分工見 [ADR-0066〈問題與決策〉](../../../../../../docs/adr/0066-operation-lifecycle.md#問題與決策)。
 
 ## Run scope control
 
@@ -136,21 +136,21 @@ Primary 另可回有序 `presentation.summary_lines`，無文字省略欄位。�
 
 ## Completion and provenance
 
-要查當次 Analyze，先比較開始回覆的 native `operation_id` 與 `tab.snapshot` 的目標 `tabs[i]` 上的 `analysis_state.source_operation_id` 或 `post_analysis_state.source_operation_id`，再帶 ID 讀結果。`params` 是發布結果所用的選項，不是目前草稿。Post start 回 `result_read_timeout_seconds`（目前使用 `RunAnalyzeControl` 固定的 60 秒）與可直接用的 `recovery` RPC envelope。逾時後再查 snapshot 和結果，不重跑；即使在兩次查詢間換 pane，讀舊 ID 仍回 `result_superseded`。前提不滿足時先回 domain 拒絕，如缺結果先回 `no_run_result`。MCP handle 不是 native ID。
+要查當次 Analyze，先比較開始回覆的 native `operation_id` 與 `tab.snapshot` 的目標 `tabs[i]` 上的 `analysis_state.source_operation_id` 或 `post_analysis_state.source_operation_id`，再帶 ID 讀結果。`params` 是發布結果所用的選項，不是目前草稿。Post start 回 `result_read_timeout_seconds`（固定 60 秒）與可直接用的 `recovery` RPC envelope。Post 結果 handler 自己的上限也是 60 秒。逾時後再查 snapshot 和結果，不重跑；即使在兩次查詢間換 pane，讀舊 ID 仍回 `result_superseded`。MCP handle 不是 native ID。
 
 `tab.snapshot`、`tab.analyze` 的 start reply 及 source-bound analysis 的 `operation_state` 回 `raw_data: {run_id, saved}`（在 snapshot 位於 `tabs[i]` 內）。ID 在保存之前已存在；`saved` 只看 tracker 中所有 measurement_data 是否已存，不查磁碟，只存分析不算。唯讀 snapshot 的頂層 run_id 在至少一項持久輸出成功後才確認。
 
-Run 不自動存資料。`tab.save_data`／`tab.save_artifacts` 同步回完整 `SaveReport`，即使全部失敗也可能有原 Run ID。應查各輸出的 status／error，不從 ID 推斷成功。沒有 Save handle，不用再 await；選填的 Run／Analyze ID 是來源綁定。保存前提與輸出位置見 [Measure artifacts](../artifacts/README.md)。
+Run 不自動存資料。`tab.save_data`／`tab.save_artifacts` 同步將完整保存報告投影成 [`SaveSnapshotWire`](save_types.py)；即使全部輸出失敗仍帶原 Run ID。應查各輸出的 status／error，不從 ID 推斷成功。沒有 Save handle，不用再 await；選填的 Run／Analyze ID 是來源綁定。保存前提與輸出位置見 [Measure artifacts](../artifacts/README.md)。
 
 分析 artifact 用 `{section:"analysis", name:"results"}` 或 `{section:"post_analysis", name:"results"}`。`members["figure:<name>"]` 的首項是 native Database PNG，之後才是 point／global copy，失敗嘗試也保留位置。用 `presentation.figure_names` 取 name。要讀已提交分析的原生圖，用 `tab.get_figure` 加 `name`、`operation_id` 和 `subtab_id`；回 `png_b64` 與 decoded `bytes`，不改選圖或正式 Save。不存在的圖或被替換的結果回 `precondition_failed`，後者的 reason 是 `result_superseded`。具名請求不收 `out_path`，未具名的 view read 可用。
 
 ## Captured writeback
 
-`tab.writeback_preview` 回當下候選、不帶 revision；`destination_context` 只有 `{entry_name, point}`，global 的 point 為 null，未開 entry 時兩欄及 current 都為 null。Record 用 kind `record`、ID `record-<n>`、written key `records`，`proposed_value` 原樣帶作者 JSON。Arb 用 kind `arb_asset`、ID `arb-<n>`，preview 給樣本數、時長、峰值和比較；收據回當次 owner 確認的 `status`、`sample_count`、`duration_us`。Parameter 預覽的 `create_kind` 只是註記，不在 preview 建元件。
+`tab.writeback_preview` 回當下候選、不帶 revision；`subtab_id` 須對應 adapter 已宣告的分析能力。`destination_context` 只有 `{entry_name, point}`，global 的 point 為 null，未開 entry 時兩欄及 current 都為 null。Record 用 kind `record`、ID `record-<n>`、written key `records`，`proposed_value` 原樣帶作者 JSON。落檔與 ledger 位置見 [Writeback〈Record 列〉](../writeback/README.md#record-列)連到的 Entry 契約。Arb 用 kind `arb_asset`、ID `arb-<n>`，preview 的 `proposed_value` 與 GUI Copy 共用 `{sample_count, duration_us, peak_abs}`，並另回與現有資產的比較；同名異樣本時 `warning` 說明 Apply 將失敗。收據回當次 owner 確認的 `status`、`sample_count`、`duration_us`。Parameter 預覽的 `create_kind` 只是註記，不在 preview 建元件。
 
 `tab.writeback_accept(tab_id, stages)` 收 `{subtab_id, ids, edits?}` 清單；編輯須對應同 pane 已選 ID。單項格式與 `tab.writeback_write` 相同，為 `{id, target?, value?, edits?}`。Module 的 `edits` 用有序的 logical Spec ops，parameter 用 `value`。兩個入口的 module 驗證錯回 `form_errors`，`data.errors` 用可交給 `edits` 的路徑。只改不交用 `draft.edit`。接受的預檢、Primary 先於 Post、目的地分組及成功前綴見 [Writeback〈Captured acceptance〉](../writeback/README.md#captured-acceptance)及 [〈Apply〉](../writeback/README.md#apply)。接受回覆 `{status, written, error}` 的 written 以 pane 及穩定 item ID 記確認寫入，不以候選順序推定。
 
-用 `tab.writeback_begin(tab_id)` 保留一次性 `submission_id`，先帶到 `tab.writeback_write`／`tab.writeback_accept` 才能以它重查。`tab.writeback_receipt(submission_id)` 回 `{submission_id, tab_id, status, completed, error}`，completed 逐列為 `{subtab_id, item:{id, kind, target, value, destination}}`。Destination 固定 `{entry_name, point}`，已提交的 entry_name 必為字串。值取當次實際寫入，不重讀當今目的地。10 秒 handler 逾時時先查同一收據，不重送；pending／completed／failed 的意義見 [Submission receipts](../writeback/README.md#submission-receipts)。捕捉候選與 Apply 不必相同的理由見 [ADR-0075〈Captured writeback acceptance〉](../../../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
+用 `tab.writeback_begin(tab_id)` 保留一次性 `submission_id`，先帶到 `tab.writeback_write`／`tab.writeback_accept` 才能以它重查。`tab.writeback_receipt(submission_id)` 回 `{submission_id, tab_id, status, completed, error}`，completed 逐列為 `{subtab_id, item:{id, kind, target, value, destination}}`。Destination 固定 `{entry_name, point}`，已提交的 entry_name 必為字串。值取當次實際寫入，不重讀當今目的地。10 秒 handler 逾時時先查同一收據，再決定後續；不能從逾時推斷可重送。pending／completed／failed 的意義見 [Submission receipts](../writeback/README.md#submission-receipts)。捕捉候選與 Apply 不必相同的理由見 [ADR-0075〈Captured writeback acceptance〉](../../../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
 
 ## Saved results
 
@@ -162,7 +162,7 @@ Run 不自動存資料。`tab.save_data`／`tab.save_artifacts` 同步回完整 
 
 ## Predictor sources
 
-先用 `predictor.list_files` 讀目前 entry 下 `predictors/` 的排序 `.json` 檔名。不必選 point，沒開 entry 或目錄不存在回 `{files: []}`。`predictor.info`、`predictor.predict`、`predictor.calibrate` 的 entry 檔與 inline params 二擇一，見 [Predictor handlers](handlers/predictor.py) 的輸入與各 reply。它們不寫來源；frequency 用 MHz，offset correction 用 Φ0。無效檔名／內容回 `invalid_params/invalid_predictor_file`，讀取失敗回 `precondition_failed/predictor_file_unavailable`，缺 entry 回 `precondition_failed/no_entry`。數值參數與衝突的原因查 [method entries](method_entries/predictor.py)。
+先用 `predictor.list_files` 讀目前 entry 下 `predictors/` 的排序 `.json` 檔名。不必選 point，沒開 entry 或目錄不存在回 `{files: []}`。`predictor.info`、`predictor.predict`、`predictor.calibrate` 的 entry 檔與 inline params 二擇一，見 [Predictor handlers](handlers/predictor.py) 的輸入與各 reply。它們不寫來源；frequency 用 MHz，offset correction 用 Φ0。用檔名查詢時，無效檔名／內容回 `invalid_params/invalid_predictor_file`，讀取失敗回 `precondition_failed/predictor_file_unavailable`，缺 entry 回 `precondition_failed/no_entry`。數值參數與衝突的原因查 [method entries](method_entries/predictor.py)。
 
 ## Named dialogs
 
