@@ -35,7 +35,7 @@ Frontend 預解碼一次，用非 reps 的掃描格點作獨立陣列 lanes。�
 
 Shot 內可以讀 prologue 常數，或先寫入再讀取。若 register 或 memory 在 shot 內先讀後寫、會跨點或 reps 傳值，就拒絕；即使寫回等值或更新未被觀察也一樣。禁止讀 outer reps counter；sweep index、shot-local counter 及符合 native table 定義的 register 可用。只有所有入徑都先定義的 shot-local 值才在合流後算已知。
 
-`CONTROL_JUMP` 依實際 TEST／JUMP 將各 lane 送往自己的 `CONTROL_LABEL`。跳過的 lane 不更新 register、memory、輸出、ADC config FIFO 或 reference。作者 label 必須唯一，控制 marker 限最外層 body，且條件、目標和位置要對應緊接的直接跳轉或 s15 序列。目標必須是後面有 marker 的 label。未知 marker 與未標的 body jump 即使不可達也拒絕；外部旗標 `F`／`NF`、量測依賴條件、body wait／resync、硬體時鐘讀取和非法跨 shot 狀態均不進 backend。終止 self-jump 後不能留指令，其他支援位置可有 NOP。錯誤會附指令、快照位置與可用的 loop、case 或 source 脈絡。原生與 Module 的支援按指令效果，不按類別名稱判定；reset wrapper 只發射脈衝，不重設量子態。`ARITH`／`DIV` 的位寬、結果 register 與拒絕條件見 [`Machine`](_compiled_state.py)，是解譯模型，不是 DSP 或除法器的逐位保證。
+`CONTROL_JUMP` 依實際 TEST／JUMP 將各 lane 送往自己的 `CONTROL_LABEL`。跳過的 lane 不更新 register、memory、輸出、ADC config FIFO 或 reference。作者 label 必須唯一，控制 marker 限最外層 body，且條件、目標和位置要對應緊接的直接跳轉或 s15 序列。目標必須是後面有 marker 的 label。未知 marker 與未標的 body jump 即使不可達也拒絕；外部旗標 `F`／`NF`、量測依賴條件、body wait／resync、硬體時鐘讀取和非法跨 shot 狀態均不進 backend。終止 self-jump 後不能留指令，其他支援位置可有 NOP。錯誤會附指令、快照位置與可用的 loop、case 或 source 脈絡。原生與 Module 的支援按指令效果，不按類別名稱判定；reset wrapper 只發射脈衝，不重設量子態。`ARITH` 的 A、D 取 signed 27 位，B 取 signed 18 位，C 取 signed 32 位；pre-adder 結果超出 signed 27 位就拒絕，`s3` 取得結果的低 32 位。`DIV` 以 unsigned 32 位計算，`s4` 是商，`s5` 是餘數，除數為零就拒絕。這是解譯模型，不是 DSP 或除法器的逐位保證。
 
 ### ADC 路由與頻率
 
