@@ -10,10 +10,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import numpy as np
-from numba import njit
 from numpy.typing import NDArray
 from scipy.integrate import solve_ivp
 
+from ...compilation import warmup_njit
 from ._floquet_policy import PROBE_BIN_HALF_WIDTH_GHZ, probe_bin_center
 
 Complex = NDArray[np.complex128]
@@ -403,7 +403,12 @@ def plan(
     )
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(float64, complex128[::1], Array(int64, 1, 'C', readonly=True), "
+    "Array(int64, 1, 'C', readonly=True), Array(complex128, 1, 'C', readonly=True), "
+    "Array(complex128, 1, 'C', readonly=True))",
+    nogil=True,
+)
 def _rhs(time, state, rows, columns, values, exponents):
     result = np.zeros_like(state)
     for index in range(len(values)):

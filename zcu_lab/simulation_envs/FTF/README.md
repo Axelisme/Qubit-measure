@@ -52,7 +52,7 @@ MG12 依序綁定 Q1／R1 與 Q2／R2。`coupler.module.cz` 選用 `coupler.gate
 
 Script 接著建立離線 FTF 環境，安裝 SoC，並登記 `f1_bias`、`coupler_bias`、`f2_bias` 和 `coil`。標準 preset 的 DC 初值將 Q1／Q2 帶到 half-flux 工作點。GUI 可直接從 New Tab 開實驗，不必手動開 entry 或選 point。
 Script 透過共用 GUI 策略選擇 `workers=max(1, (os.cpu_count() or 1) - 1)`，保留一核。
-`warmup=True` 在背景準備常用 CPU 路徑與可用的 OpenCL 程式，不執行 acquisition。
+`env.start_warmup()` 在背景編譯 CPU 目標與可用的 OpenCL 程式，不執行 acquisition。
 
 MCP 的等效入口是
 `connect(launch="new", script="/absolute/path/startup.py", project_root="/absolute/new-ftf-project")`。
@@ -166,13 +166,11 @@ F1／F2 可選 `q_cap`、`xqp`、`aphi`；coupler 只有 `q_cap`、`aphi`，`q_i
 少於 8 條 timeline、上限不超過 12 態、需要 projective herald 或含早期 cavity drive 時，整次 acquire 直接用上限。
 見 [pilot 規則](../../../lib/zcu_tools/simulators/ftf/environment/README.md#dimension-selection)與 [acquire 摘要欄位](../../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)。
 
-GUI startup 選擇 `workers=max(1, (os.cpu_count() or 1) - 1)`，保留一核，至少使用一個 worker。八核主機使用七個 GUI workers。GUI 傳 `warmup=True`，在背景準備常用 CPU 路徑，並依 `retained_levels` 預編譯可用的 OpenCL 程式。準備成功後，第一次 acquisition 不必再等這些編譯。
+GUI startup 選擇 `workers=max(1, (os.cpu_count() or 1) - 1)`，保留一核，至少使用一個 worker。八核主機使用七個 GUI workers。Notebook 保留兩核，八核主機使用六個 workers。兩者都在建立環境後呼叫 `env.start_warmup()`。公開 `ftf()` 仍預設 `workers=1`，不啟動背景編譯。
 
-Notebook 傳 `workers=max(1, (os.cpu_count() or 1) - 2), warmup=True`，保留兩核，並在背景預編譯常用 CPU 路徑與可用的 GPU 程式。八核主機使用六個 Notebook workers。公開 `ftf()` 仍預設 `workers=1, warmup=False`；測試、benchmark、研究與直接呼叫不套用 GUI 策略。
+每個 Python 進程只開一個背景編譯子進程。若第一個呼叫來自允許 `dop853` 的 FTF 環境，會依它的 `retained_levels` 編譯 OpenCL 程式。沒有可用 GPU 時略過。子進程只填磁碟快取，不碰正式裝置或 RNG。
 
-同一個 process 內的環境共用相同維度的 GPU 預編譯，不重複編譯。獨立 warmup 引擎只填磁碟快取，不抽樣或改變正式 device bias。沒有可用 GPU 時維持按需執行的 CPU 路徑。
-
-若有準備工作，`env.warmup.status` 提供進度與錯誤，`env.wait_ready()` 等待結束。若要排除預編譯，先等工作結束再開始計時。Acquire 會自動等待，準備失敗仍按需運算。GUI 關閉時等背景工作結束再釋放裝置，不強制中止 compiler。完整介面見 [FTF 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#startup-preparation)。
+Acquire 會自動等子進程結束，等待中可以按 Stop。失敗記入 log，Run 仍按需編譯。若要排除等待，先呼叫 `env.wait_warmup()` 再計時。GUI 關閉會終止子進程，不等它編完。完整介面見 [FTF 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#startup-preparation)。
 
 整個 evolve 期間 native BLAS 限為 1 個執行緒。重疊的 evolve 共用 process 層級的 reference count，第一個進入時設限，最後一個離開時還原。其他程式碼不要在 evolve 期間自行更改 threadpoolctl 限制。沒有演化工作、只有一條 timeline 或只有 1 個 worker 時，不開 joblib pool。模型與 caller-owned 完整 preparation 只保留在記憶體，Engine 的數值 preparation 限一次 evolve。不需要離線建庫或 GPU，也不保存 exact density records。
 

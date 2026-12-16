@@ -5,10 +5,10 @@ from dataclasses import dataclass, field, replace
 from math import copysign
 
 import numpy as np
-from numba import njit
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
+from zcu_tools.simulate.compilation import warmup_njit
 
 from ._carrier_fold import (
     CarrierGroup,
@@ -193,7 +193,12 @@ def _active_level_ports(
     return level_index, ports
 
 
-@njit(cache=True)
+@warmup_njit(
+    "(boolean[::1], Array(float64, 1, 'C', readonly=True), float64[::1], "
+    "int64[::1], float64[:], float64[::1])",
+    "(boolean[::1], Array(float64, 1, 'C', readonly=True), float64[::1], "
+    "int64[::1], float64[::1], float64[::1])",
+)
 def _support_rows(active, support_start, support_end, row_offsets, start, end):
     """Index half-open support in sorted per-point rows, retaining whole rows.
 

@@ -54,6 +54,7 @@ from zcu_tools.simulate.fluxonium import (
     FluxoniumNoise,
     SingleFluxoniumModel,
 )
+from zcu_tools.simulators import _warmup_process
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
@@ -960,6 +961,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
                 time_scale=settings.numerics.time_scale, clock=sim_clock
             ),
             callbacks=SimulationCallbacks(
+                wait_ready=_warmup_process.wait,
                 on_begin=lambda: source.begin_acquire(seed=binding.root_seed),
                 on_end=on_end,
                 on_materialize=source.telemetry.write_materialize

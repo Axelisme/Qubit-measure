@@ -51,7 +51,8 @@ or program cfg.
 keeps the direct-call default of 1. Values below 1 raise `ValueError` through
 Engine. The six sources prepare one after another, not in parallel; worker pools
 exist only during multi-timeline evolution. No sixfold worker pool runs at once.
-GUI startup reserves one host CPU, with at least one worker, and does no warmup.
+GUI startup reserves one host CPU, uses at least one worker, and starts
+[background compilation](../../README.md#background-compilation).
 Tests, benchmarks and research keep the serial factory default. The startup
 policy is defined in [ADR-0069](../../../../../docs/adr/0069-experiment-core-and-frontends.md#顯式-cfg-與裝置環境).
 

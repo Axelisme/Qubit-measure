@@ -6,17 +6,18 @@ from hashlib import sha256
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
 from scipy.linalg import expm
 
+from ...compilation import warmup_njit
 from .._envelope import sample_value
 from .._probe_memo import ProbeCertificate
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularModel
 from ..workplan import FactKey, WorkPlan
-from ._dop853 import Tolerances, integrate, tolerances
-from ._dop853_data import Models, Segments, pack_models
+from ._dop853 import TOLERANCES_TYPE, Tolerances, integrate, tolerances
+from ._dop853_data import MODELS_TYPE, SEGMENTS_TYPE, Models, Segments, pack_models
 from ._multitone_spot import (
     SPOT_POLICY,
     SampledGroup,
@@ -231,7 +232,35 @@ def _constant_endpoint_maps(
     return np.stack((expm(1j * kicks[0]), expm(-1j * kicks[1])), dtype=np.complex128)
 
 
-@njit(nogil=True, cache=True)
+_RO_FLOAT_STACK = types.Array(types.float64, 3, "C", readonly=True)
+_RO_COMPLEX_STACK = types.Array(types.complex128, 3, "C", readonly=True)
+_RO_COMPLEX_BATCH = types.Array(types.complex128, 4, "C", readonly=True)
+
+_DENSITY_SUPPORT = types.NamedTuple(
+    (
+        types.int64[:, ::1],
+        types.int64[:, ::1],
+        types.int64[::1],
+        types.int64[::1],
+        types.int64[:, ::1],
+    ),
+    _DensitySupport,
+)
+_RWA_DATA = (
+    MODELS_TYPE,
+    SEGMENTS_TYPE,
+    _RO_COMPLEX_BATCH,
+    _RO_COMPLEX_BATCH,
+    _RO_FLOAT_STACK,
+)
+_RHS_CONTEXT = types.NamedTuple(
+    (*_RWA_DATA, types.int64, types.int64, _DENSITY_SUPPORT), _Context
+)
+_RUN_DATA = types.Tuple((*_RWA_DATA, _RO_COMPLEX_BATCH))
+_TOLERANCES = TOLERANCES_TYPE
+
+
+@warmup_njit("(_RO_COMPLEX_STACK, _RO_COMPLEX_STACK)", nogil=True)
 def _retained_graph(positive, negative):
     """Return exact Fourier adjacency (with diagonals) and its components."""
     size = positive.shape[1]
@@ -249,7 +278,7 @@ def _retained_graph(positive, negative):
     return adjacency, connected
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(_RO_COMPLEX_STACK, _RO_COMPLEX_STACK, complex128[:, ::1])", nogil=True)
 def _density_support(positive, negative, rho):
     """Close exact input support under the retained graph, never under the bath.
 
@@ -289,7 +318,7 @@ def _density_support(positive, negative, rho):
     return _DensitySupport(coordinates, lookup, offsets, neighbors, edges)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(float64, complex128[::1], _RHS_CONTEXT)", nogil=True)
 def _rhs(time, state, context):
     models, segments, positive, negative, diagonal, row, model, support = context
     size = models.energies.shape[1]
@@ -337,7 +366,12 @@ def _rhs(time, state, context):
     return derivative
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_RUN_DATA, UniTuple(int64[::1], 2), complex128[:, :, ::1], _TOLERANCES)",
+    "(_RUN_DATA, Tuple((Array(int64, 1, 'A'), int64[::1])), "
+    "complex128[:, :, ::1], _TOLERANCES)",
+    nogil=True,
+)
 def _run(data, row_models, states, controls):
     models, segments, positive, negative, diagonal, endpoint_maps = data
     rows, indices = row_models
