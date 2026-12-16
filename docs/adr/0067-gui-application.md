@@ -30,7 +30,7 @@ Workflow 與 experiment 由同一 Measure 程序承載，借用同一份 session
 
 Ask 如何把同一問題交給 GUI 與 MCP，以及如何驗證答案與續跑，見 [ADR-0095〈Async 協作與控制命令〉](0095-workflow-recipe-cooperation.md#async-協作與控制命令)，取消見[〈顯式 Scope 與取消出口〉](0095-workflow-recipe-cooperation.md#顯式-scope-與取消出口)。Tab 關閉許可、圖和問答的呈現契約見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
 
-**依據。** 使用者 2026-10-21 裁定共用程序及前述互斥方式，並允許多開 workflow tabs，見[當時的承載選項](../discussions/2026-10-21-workflow-positioning-and-hosting.md)。使用者 2026-10-22 裁定Workflow 採獨立的 tab 群及 Ask 頁，保留 Tunables；切換與呈現見 [Measure UI〈Workflow tabs〉](../../lib/zcu_tools/gui/app/measure/ui/README.md#workflow-tabs)，原裁定見 Git `2227541f5`。
+**依據。** 使用者 2026-10-21 裁定共用程序及前述互斥方式，並允許多開 workflow tabs，見[當時的承載選項](../discussions/2026-10-21-workflow-positioning-and-hosting.md)。使用者 2026-10-22 裁定兩組 tabs 用一個按鈕切換，Ask 獨立成頁，不取代 Tunables，見 Git `2227541f5`。分頁的呈現見 [Measure UI〈Workflow tabs〉](../../lib/zcu_tools/gui/app/measure/ui/README.md#workflow-tabs)。
 
 ## 動態資源與儀器 adapters
 

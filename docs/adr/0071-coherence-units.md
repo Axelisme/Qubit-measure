@@ -20,7 +20,7 @@ status: accepted
 
 ## Pair lifetime 與 manifold model T1
 
-**規則。** Pair lifetime 是指定兩態的 `1/(Γ↓ + Γ↑)`，描述其人口回到平衡，不含經其他能階的 cascade。`simulate.fluxonium.coherence` 的 manifold forward 回全部衰減模，不替 Notebook 選 fit 用的模。`notebook.analysis.t1_curve` 決定 fit 採用的模，次模只供診斷，不提供 pair forward 選項。見 [coherence 的回傳值與排序](../../lib/zcu_tools/simulate/fluxonium/coherence/README.md#回傳的模)及 [Notebook 的選模、非單指數診斷與低溫反例](../../lib/zcu_tools/notebook/analysis/t1_curve/README.md#manifold-forward-與非單指數診斷)。
+**規則。** Pair lifetime 是指定兩態的 `1/(Γ↓ + Γ↑)`，描述其人口回到平衡，不含經其他能階的 cascade。`simulate.fluxonium.coherence` 的 manifold forward 回全部衰減模，不替 Notebook 選 fit 用的模。`notebook.analysis.t1_curve` 以主模衰減率的倒數作 model T1，次模只供診斷，不提供 pair forward 選項。見 [coherence 的回傳值與排序](../../lib/zcu_tools/simulate/fluxonium/coherence/README.md#回傳的模)及 [Notebook 的選模、非單指數診斷與低溫反例](../../lib/zcu_tools/notebook/analysis/t1_curve/README.md#manifold-forward-與非單指數診斷)。
 
 兩種 forward 共用上節的單位與損耗定義，不保證模型 T1 相等。兩態 manifold 可退化成 pair；多態時熱激發和 cascade 可改變衰減，低溫也不能當作等價的保證。Pointwise Q 仍用 pair 反解；若 `Γ12/Γ10` 不小，只供粗估與初值。額外 relaxation 通道由 Notebook 加在選出的模上，不送回 manifold rate matrix。
 
