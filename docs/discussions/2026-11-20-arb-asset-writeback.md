@@ -22,17 +22,17 @@ basis:
 
 ## 為什麼另做發布提案
 
-當時寫回只能寫 library 引用，不能發布它指向的 NPZ。GUI 的 arb 編輯只能編公式，MCP 沒有發布原始樣本的入口。若 Analyze 直接寫樣本，就算不接受引用也會留下檔案。使用者說 recipe 寫檔也可以，但這個案例要讓 GUI 和 MCP 都能預覽並接受同一類提案，故不走只有 MCP 的 recipe 路徑；這不是一般性的 recipe 寫檔禁令。
+當時寫回只能寫 library 引用，不能發布它指向的 NPZ。GUI 的 arb 編輯只能編公式，MCP 沒有發布原始樣本的入口。讓 Analyze 直接寫 NPZ、writeback 只改引用，不必擴充 Apply；但就算不接受引用，也會留下檔案。使用者說 recipe 寫檔也可以，但這個案例要讓 GUI 和 MCP 都能預覽並接受同一類提案，故不走只有 MCP 的 recipe 路徑；這不是一般性的 recipe 寫檔禁令。
 
-當時方案新增 `ArbAssetWriteback`，executor 依資產、parameters、library、records 的順序提交。同 key、同 time／I／Q 視為已存在；同 key 樣本不同則整個資產組不寫，後續組也不提交，因別的 module 可能正在引用舊資產。Library 後續寫入失敗不移除已發布資產，同樣本可重提。現行的[資產提交契約](../../lib/zcu_tools/resources/waveform_assets.md#資產引用與提交)分開說明同名與引用檢查。
+當時方案新增 `ArbAssetWriteback`，executor 依資產、parameters、library、records 的順序提交。不同於 [range_find 可覆寫既有參數](2026-11-16-range-find-writeback-upsert.md)，這個動作不能覆寫既有資產。同 key、同 time／I／Q 視為已存在；同 key 樣本不同則整個資產組不寫，後續組也不提交，因別的 module 可能正在引用舊資產。Library 後續寫入失敗不移除已發布資產，同樣本可重提。現行的[資產提交契約](../../lib/zcu_tools/resources/waveform_assets.md#資產引用與提交)分開說明同名與引用檢查。
 
 ## 代裁與追認
 
-Agent 依授權 2026-11-20 代裁、使用者同日追認兩項細節：
+使用者 2026-11-20 授權 agent 繼續代裁設計及推進此任務，不必逐項先問。Agent 同日代裁、使用者追認兩項細節：
 
-- Apply 在送出 accepted 前，檢查已選 module 沿作用中 library 能解析到的 arb key，要求 key 已存在，或同份 draft 有已選發布提案。找不到 library child 不在這一步加錯；後提交的 draft 也不能替先提交的 draft 補 key。後來只取代這項預檢。
+- Apply 在送出 accepted 前，檢查已選 module 沿作用中 library 能解析到的 arb key，要求 key 已有於作用中 entry，或同份 draft 有已選發布提案。找不到資產就在追加 accepted 前報出提案與 key。找不到 library child 不在這一步加錯；後提交的 draft 也不能替先提交的 draft 補 key。後來只取代這項預檢。
 - CZ 優化以 `cz_opt_` 加樣本 hash 前 12 個十六進位字元為 key。同樣本可重用；短 hash 撞名也得比完整樣本，不覆寫。
 
 ## 當時未驗與依據
 
-使用者要把最後的量測流程整理成決策樹供審閱，也提醒實機 single-shot 品質可能遠低於模擬；低 SNR 的量測選法待實機或低 SNR 模擬驗證。設計比較與原始工作檔未入庫。
+使用者 2026-11-19 希望最後把量測流程決策樹整理進知識庫供審閱，也提醒實機 single-shot 品質可能遠低於模擬；低 SNR 的量測選法待實機或低 SNR 模擬驗證。設計比較與原始工作檔未入庫。

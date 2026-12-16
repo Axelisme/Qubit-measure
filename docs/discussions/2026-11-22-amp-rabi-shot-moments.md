@@ -19,7 +19,7 @@ basis:
 
 ## 結論
 
-傳統 Amp Rabi 保留原 complex IQ 平均，以同一批保留且已校正的 shots 算六矩。Native 同一份 spec 保留必要變數、可選存 `iq_moments`；Labber 明選原 `data`，維持單 log。Experiment 先驗所有要保存的 native 變數，再選 Labber 子集。
+傳統 Amp Rabi 保留原 complex IQ 平均，以同一批保留且已校正的 shots 算六矩。Native 同一份 grouped spec 必須有 `data`，`iq_moments` 可選；Labber 明選 `data`，維持單 log。Experiment 先驗所有要保存的 native 變數，再選 Labber 子集。
 
 使用者 2026-11-22 要的是每點平均的標準誤，不是 reducer 或格式。Designer 同日代裁可選變數與匯出選集、校正 IQ 歸約和公開 `validate_variable`，使用者翌日追認，見[後記](#後記2026-11-23)。現行 [native 與 Labber 邊界](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)、[校正後 IQ 矩](../adr/0093-acquisition-reduction-and-masks.md#選用校正後的-iq-矩)及[完成輪歸約](../adr/0093-acquisition-reduction-and-masks.md#round-在取數端歸約)分別說明三處責任。
 
@@ -29,17 +29,17 @@ basis:
 
 ## 為什麼平均和矩要用同一批校正 shots
 
-預設未校正的 `IQ(...)` 和舊 `signals` 零點不同。固定投影下平移不改中心化 SEM，卻會改平均。配未校正矩雖可算 SEM，caller 仍要懂兩種零點；另取 raw shots 或以模擬器 compact mean 配 raw SEM，估的則是另一批平均的誤差。採 QICK 校正後一併加總，live、SNR 早停和最終結果可共用一個 slot，不另設數值精度門檻。這個 opt-in 不擴到多 tone、多 read、遮罩和 edge counting。
+預設未校正的 `IQ(...)` 和舊 `signals` 零點不同。固定投影下平移不改中心化 SEM，卻會改平均；設計時用原平均 `5+7j`、兩分量各扣 `2` 說明兩種零點。配未校正矩雖可算 SEM，caller 仍要懂兩種零點；另取 raw shots 或以模擬器 compact mean 配 raw SEM，估的則是另一批平均的誤差。採 QICK 校正後一併加總，live、SNR 早停和最終結果可共用一個 slot，不另設數值精度門檻。這個 opt-in 不擴到多 tone、多 read、遮罩和 edge counting。
 
 ## 考慮過的選項與比較
 
 ### 為什麼匯出前全驗
 
-單檔與 artifacts 都從同一 RunRecord 產出。Reader 可以不讀用不到的資料；writer 若先取 Labber 子集才驗，錯軸 native 變數會因沒被選中而漏過。Experiment 不重做格式檢查，也不匯入 datafile 私有驗證器。因此 datafile 公開兩個 writer 已共用的單一 Variable 結構驗證，無 I/O，也不代表驗了整個 Container。若改在 Variable 建構時驗，會改其他 caller 的失敗時點，且陣列之後仍可變動。
+單檔與 artifacts 都從同一 RunRecord 產出。Reader 不必驗用不到的資料；writer 若先取 Labber 子集才驗，錯軸 native 變數會因沒被選中而漏過。Experiment 重做格式檢查會讓同一結構有兩個 owner，直接匯入又會把 datafile 的私有模組變成跨 package 約定。因此 datafile 公開兩個 writer 已共用的單一 Variable 結構驗證，無 I/O，也不代表驗了整個 Container。若改在 Variable 建構時驗，會改其他 caller 的失敗時點，且陣列之後仍可變動。
 
 ## 驗證與誤差棒範圍
 
-離線 probe 用 Amp Rabi spec 與 offset 23 的合成逐發資料，首個完成輪保留 300／1200，執行 backend 一次、raw 物化一次。Mean、矩、SEM 和早停與同批資料相符；另驗有矩和 mean-only 的 native roundtrip、普通 reader 的單 log，以及錯軸使兩種資料輸出失敗但其他 artifacts 可保存。沒有操作真硬體，原始工件未入庫。
+離線 probe 用 Amp Rabi spec 與 offset 23 的合成逐發資料，首個完成輪保留 300／1200，執行 backend 一次、raw 物化一次。Mean、矩、SEM 和早停與同批資料相符；另驗有矩和 mean-only 的 native roundtrip。用公開 Labber 匯出與普通 reader 核對單一 `data` log、Gain 和平均 IQ。從公開保存入口送合成壞軸，兩種資料輸出都拒絕，其他 artifacts 仍可保存。沒有操作真硬體；原始調查、合成資料和 probe 圖未入庫。
 
 SEM 不含 IQ 投影方向或 fit 參數的不確定度，不拿來當 fit 權重。每點保留 shots 少於兩發，或只有平均沒有統計量，就不畫該點的棒。
 
