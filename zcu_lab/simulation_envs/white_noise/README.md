@@ -1,9 +1,8 @@
-# White-noise environment
+**讀者：** lab-author、framework-dev。建立只產生白噪音 IQ 的離線環境。
 
-**Readers:** lab-author, framework-dev. Build an explicit Gaussian-noise environment without physical models or hardware.
+# 白噪音環境
 
-`profile.yaml` supplies two ordinary generators and one ADC. Load it with
-`program.load_soccfg`, then supply every white-noise argument:
+在 repo root 載入 [profile.yaml](profile.yaml) 作編譯設定，並明填雜訊與接線。這個範例只建立 `env`，不連硬體，也不模擬脈衝的物理響應。
 
 ```python
 from pathlib import Path
@@ -16,9 +15,4 @@ soccfg = load_soccfg(profile_path)
 env = white_noise(soccfg, std_adc=1.0, seed=27, routes="all")
 ```
 
-`std_adc` is the nonnegative per-sample I/Q standard deviation. An integer seed
-reproduces a call sequence; `None` chooses a random root once. `routes="all"`
-connects every generator to every ADC. Supply a tuple of `(generator, ADC)` pairs
-to model only explicit connections instead. No pulse response is modeled.
-The environment needs no cleanup; it has no backend resources. The board profile
-sets compile capabilities; loading it does not connect to hardware.
+[`white_noise` 工廠](../../../lib/zcu_tools/simulators/environment.py) 說明 sample 單位、seed 和 `routes` 的填法。接下來要編譯 timeline 並取得 IQ，見 [Program simulation〈Build and own an environment〉](../../../lib/zcu_tools/program/v2/simulation/README.md#build-and-own-an-environment)。工廠、呼叫端和 GUI 的責任見 [ADR-0097〈獨立模擬的組裝與清理〉](../../../docs/adr/0097-simulation-environment.md#獨立模擬的組裝與清理)。
