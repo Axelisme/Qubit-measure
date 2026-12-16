@@ -27,8 +27,8 @@ basis:
 
 正負 gain 平方後可能落在同一座標。使用者同日追加：新 Gain 掃描必須非負，在按 Run 後、取數前拒絕負端點。掃到負值才拒絕，前幾點可能已取數；在 cfg 拒絕，則會使含 signed gain 的已存 cfg 無法還原。為四種輸入模式增加專用表單投影也不合 [ADR-0073 的表單檢查邊界](../adr/0073-measure-form-derivation.md#表單只做現成機制做得到的簡單檢查)，因此保留一般 `SweepCfg`。
 
-分析舊資料時，碰到重合座標就報錯；挑一列、平均或挪座標都會改變資料原意。舊 cfg 還原與讀出校正不改。查[現行座標、取數前檢查與 Notebook 如何略過換算](../../zcu_lab/v2/README.md#t1-tone-sweep-analyze)。
+分析舊資料時，碰到重合座標就報錯；挑一列、平均或挪座標都會改變資料原意。這次不改原本相容舊資料的 cfg 還原與讀出校正。不同 Native tag 是否可讀，見[掃描身分切分](2026-12-02-native-sweep-identity-and-selective-read.md)。查[現行座標、取數前檢查與 Notebook 如何略過換算](../../zcu_lab/v2/README.md#t1-tone-sweep-analyze)。
 
 ## 依據
 
-使用者的兩次裁定都在 2026-12-02，原始問答未入庫。[AC-Stark 校準](../../zcu_lab/v2/singleshot/ac_stark/guide.md#next-step)說明係數的用途。
+使用者的兩次裁定都在 2026-12-02，原始問答未入庫。[AC-Stark 校準](../../zcu_lab/v2/singleshot/ac_stark/guide.md#next-step)說明係數單位與公式。[Gain 的讀圖說明](../../zcu_lab/v2/singleshot/t1_tone_sweep/guide.gain.md#read-the-figures)列本實驗的係數來源及何時以原始 gain 作圖。

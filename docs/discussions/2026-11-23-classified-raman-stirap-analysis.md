@@ -26,9 +26,9 @@ Run 要有指定 ADC 的 centroid3 才能分類。Analyze 收到的 counts 已�
 
 ## 為什麼分開兩個峰
 
-只出圖會讓 recipe 重新找一次峰；原欄位再加 `basis` 則會讓既有讀者誤把分類比例當校正結果。當時選的是無校正才報分類峰，讓 recipe 可找下次細掃的位置。圖、摘要與 recipe 共用首個有限最大點，沒有有限峰就不報。成功校正時不另外報分類峰，這次不需要比較兩個峰。[Recipe〈讀出調參〉](../../zcu_lab/recipes/README.md#讀出調參)列現行欄位、比例和座標。
+只出圖會讓 recipe 重新找一次峰；原欄位再加 `basis` 則會讓既有讀者誤把分類比例當校正結果。當時選的是無校正才報分類峰，讓 recipe 可找下次細掃的位置。圖、摘要與 recipe 共用首個有限最大點，沒有有限峰就不報。[STIRAP 的現行選峰](../../zcu_lab/v2/twotone/stirap/_population_peak.py)按掃描陣列的取數順序處理並列值，最快的取數軸在最後。成功校正時不另外報分類峰，這次不需要比較兩個峰。[Recipe〈讀出調參〉末段](../../zcu_lab/recipes/README.md#讀出調參)列四個 recipe 現行的峰欄位、比例和座標。
 
-沒校正就讓三個矩陣診斷留 null。原矩陣還在 saved cfg，異常原因在 log；當時沒有程式讀者要自行區分缺席與失敗，不保留未用矩陣另加狀態，也不拆成兩個物件。若日後需要，再依 [ADR-0092 的報告原則](../adr/0092-experiment-figure-presentation.md#報告只寫本次做了什麼)加具名狀態。
+沒校正就讓[分析的三個矩陣診斷](../../lib/zcu_tools/analysis/README.md#子模組)留 null。原矩陣還在 saved cfg，異常原因在 log；當時沒有程式讀者要自行區分缺席與失敗，不保留未用矩陣另加狀態，也不拆成兩個物件。若日後需要，再依 [ADR-0092 的報告原則](../adr/0092-experiment-figure-presentation.md#報告只寫本次做了什麼)加具名狀態。
 
 ## 依據
 

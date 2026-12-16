@@ -21,7 +21,7 @@ basis:
 
 四種 Result 已保存必需的 IQ 和座標，原先 Load 卻無法重看當次的圖。維持 live-only 最少改動，但如果沒另存 PNG，就看不到例如功率掃描的共振響應。改存末格 PNG 也補不了舊檔，還要另闢圖和摘要的發布路徑；重做 Run 與 Analyze renderer 超出所需。
 
-當時照 `jpa/check` 的 figures-only 發布，不造空的數值結果型別。首圖沿用末格同類的投影和座標，缺測留空。只從原 cfg 取摘要，不用目前表單，也不重播 Run 進度。JPA flux 仍用裝置原生 a.u.，不把操作欄位的 A／V 套到舊結果。
+當時照 `jpa/check` 的 figures-only 發布，不造空的數值結果型別。首圖沿用末格同類的投影和座標，缺測留空。採集摘要用[共用的來源規則](2026-11-22-shared-presentation-facts.md)，不取目前表單，也不重播 Run 進度。JPA flux 仍用裝置原生 a.u.，不把操作欄位的 A／V 套到舊結果。
 
 ## 依據與限制
 

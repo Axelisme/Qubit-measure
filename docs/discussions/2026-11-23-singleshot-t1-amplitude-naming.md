@@ -16,11 +16,11 @@ basis:
 
 ## 結論
 
-2026-11-23，使用者裁定用振幅分主副模，普通與固定 tone 的 Single-shot T1 都以主模提案寫回。當時採用 e 準備、觀察 e 布居的擬合曲線；絕對振幅較大的模的時間記為 `t1`，另一個記為 `t1_b`。固定 tone 保留寫回值的五倍作為 Stop 初值，舊值不重算。
+2026-11-23，使用者裁定用振幅分主副模，普通與固定 tone 的 Single-shot T1 都以主模提案寫回。當時採用 e 準備、觀察 e 布居的擬合曲線；絕對振幅較大的模的時間記為 `t1`，另一個記為 `t1_b`。固定 tone 的 Stop 初值契約不變，舊值不重算。
 
 ## 取捨
 
-[夜間代裁](2026-11-23-singleshot-t1-relaxation-times.md)只按衰減時間排序，固定 tone 寫回較短值，普通版不提案。時間長短不能說明哪個模在 e 布居的振幅較大。使用者也允許按所有準備與布居曲線的總振幅選模；當時選 e 準備的 e 布居，因為這就是要解讀的 T1 曲線，不需加總其他觀察量。相同振幅取較長時間並記 log。
+[夜間代裁按衰減時間排序，固定 tone 提較短值](2026-11-23-singleshot-t1-relaxation-times.md)，但時間長短不能說明哪個模在 e 布居的振幅較大。使用者接受按 e 準備的 e 布居選模，也允許用所有準備與布居曲線的總振幅。Designer 選前者，因這就是要解讀的 T1 曲線，不需加總其他觀察量。當時方案同振幅取較長的時間並記 log；近似相等如何判定見[`excited_population_decay_times` 的振幅比較](../../lib/zcu_tools/analysis/fitting/multi_decay.py)。
 
 兩版 Analyze 的圖以 µs 標 T1、T1b，並保留 reduced χ²。Core 報模型時間，adapter 提案；普通版新增 `$qubit.t1`，固定 tone 沿用 `$qubit.ext.t1_with_tone`，兩者都用主模。這是模型衰減時間，不以 [ADR-0071 的 pair lifetime](../adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1)取代。
 

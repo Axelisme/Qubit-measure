@@ -25,13 +25,13 @@ basis:
 
 普通與 heralded Conditional phase、Local Z 已有可傳到相位的 X/Y 計數變異，當時卻沒畫棒；Raman 的兩個一維掃描與 STIRAP delay 本來就沒截斷，當時核對其棒。讀出校正只存矩陣，不存估矩陣的校正 counts；視矩陣為已知，就能用當次 counts 算棒而不改存檔。
 
-Designer 不以寫回的矩陣條件數門檻遮數值。高條件數未必算不出點或棒，較長的棒本身就有資訊。只在標準誤不有限時略棒並記 log；wrapped phase 的棒在 ±180° 軸邊截斷，不繞到對側。連點也算不出來是[另一項失敗處置](2026-11-23-singular-readout-analysis.md)，當時的一維代裁後來被取代。[ADR-0092 的逐點 SEM 契約](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)收錄現行邊界。
+Designer 不以寫回的矩陣條件數門檻遮數值。高條件數未必算不出點或棒，較長的棒本身就有資訊。只在標準誤不有限時略棒並記 log；wrapped phase 的棒在 ±180° 軸邊截斷，不繞到對側。連校正點也算不出來則[另有只發布分類圖的舊代裁](2026-11-23-singular-readout-analysis.md)，後由[視同無矩陣的分析與寫回](2026-11-23-singular-matrix-as-absent.md)取代。[ADR-0092 的逐點 SEM 契約](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)收錄現行邊界。
 
 ## 圖報數值，Writeback 報建議
 
 [舊呈現規範](2026-11-22-presentation-rules.md)容許圖轉述既有判定。T2 Echo 的文件示例把 R²、殘差與相對誤差連同門檻放在圖上，當時沒有實作這張圖；Mux Ramsey 的驗收也曾因圖沒說明某 tone 為何未預選而退回。照舊就要讓繪圖取得寫回判定。
 
-使用者撤回這個要求。圖可列擬合值、SE、R²、正規化殘差 RMS、參數相對誤差或沒算出值的事實。[Fast-flux 擬合失敗](2026-11-22-fastflux-distortion-fit-failure.md)是後者的例子；若 `not identifiable` 只是某個已知指標沒過門檻，改個說法仍是判定。既有 Writeback review note 已能講為何沒預選，不必為此新增與繪圖之間的接線。品質值仍由分析回傳，繪圖不重算。見 [ADR-0092〈呈現規範〉](../adr/0092-experiment-figure-presentation.md#呈現規範)。
+使用者撤回這個要求。圖可列擬合值、SE、R²、正規化殘差 RMS、參數相對誤差或沒算出值的事實。[Fast-flux 擬合失敗](2026-11-22-fastflux-distortion-fit-failure.md)是沒得到估計的例子，該案整次 Analyze 不發布新圖。若 `not identifiable` 只是某個已知指標沒過門檻，改個說法仍是判定。既有 Writeback review note 已能講為何沒預選，不必為此新增與繪圖之間的接線。品質值仍由分析回傳，繪圖不重算。見 [ADR-0092〈呈現規範〉](../adr/0092-experiment-figure-presentation.md#呈現規範)。
 
 ## 當時未涵蓋
 

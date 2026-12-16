@@ -19,9 +19,9 @@ basis:
 
 ## 為什麼 Live 也要畫
 
-[前次重排](2026-11-23-phase-figures-physics-order.md#留下的問題)後，Analyze 的 X/Y 與相位有棒，向量長度只畫中心，Live 連這項診斷都沒有。只改 Analyze，操作員採集中仍看不到 contrast 的抽樣誤差。Conditional phase 的 Live contrast 取最新有完整 X/Y 對的 train，不必等整個頻點的相位擬合。
+[前次重排把 contrast 的棒留到續作](2026-11-23-phase-figures-physics-order.md#留下的問題)。當時 Analyze 的 X/Y 與相位有棒，向量長度只畫中心，Live 沒有 contrast 診斷。只改 Analyze，操作員採集中仍看不到 contrast 的抽樣誤差。Conditional phase 的 Live contrast 取最新有完整 X/Y 對的 train，不必等整個頻點的相位擬合。
 
-兩個投影獨立取數，analysis 用同批計數沿非零向量的徑向傳遞各投影平均的變異。恰零沒有徑向方向，沿用 [MIST 取最大方向的理由](2026-11-23-mist-trace-propagated-sem.md)；X/Y 獨立，所以這裡取兩者較大的 SEM。各實驗仍負責自己的圖和取數範圍。此次誤差估計只供呈現，不改 fit 權重或排程。
+兩個投影獨立取數，analysis 用同批計數沿非零向量的徑向傳遞各投影平均的變異。恰零沒有徑向方向，沿用 [MIST 在恰零時取最大方向的做法](2026-11-23-mist-trace-propagated-sem.md#為什麼傳遞共變異)；X/Y 獨立，所以這裡取兩者較大的 SEM。各實驗仍負責自己的圖和取數範圍。此次誤差估計只供呈現，不改 fit 權重或排程。
 
 ## 依據與限制
 

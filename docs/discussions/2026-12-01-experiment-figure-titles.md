@@ -5,7 +5,7 @@ superseded_by: null
 related:
   - 2026-12-01-range-find-static-analysis.md
   - ../../zcu_lab/v2/figure-style.md
-  - ../../zcu_lab/v2/onetone/range_find/guide.md
+  - ../../zcu_lab/v2/onetone/range_find/guide.md#read-the-figures
 basis:
   repo: [2880e7b72]
   external: none

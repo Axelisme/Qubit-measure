@@ -17,7 +17,7 @@ basis:
 
 ## 結論
 
-2026-11-23，designer 代裁讓共變異矩陣和線性 SEM 共用一個依實收 shot 數的原始六矩捨入界，使用者同日追認。共用的是原始矩允收門檻，不是任意方向都要同時可估。MIST 和 readout power 仍保留各自的零距離規則、取數與保存。
+2026-11-23，designer 代裁讓共變異矩陣和線性 SEM 共用一個依實收 shot 數的原始六矩捨入界，使用者同日追認。共用的是原始矩允收門檻，不是任意方向都要同時可估。MIST 和 readout power 的取數、保存與零距離規則當時不改。現行兩者不等價：[MIST 取最大方向](../../zcu_lab/v2/mist/power_dep/single_trace/guide.md#read-the-figures)，[Power 的 R1 距離為零時不估 SEM](../../lib/zcu_tools/analysis/readout_metrics.py)。
 
 ## 為什麼只共用原始矩的門檻
 
@@ -35,4 +35,4 @@ basis:
 
 候選 `bcf894607` 的合成離線 Live／Analyze 核對上述常數序列回零。Power 的棒是 `[1, 0, 3]`；中點換成超界資料後，中心和左右棒不變。MIST 核對壞非參考點、壞預設參考與固定參考。用同一候選的公開入口讀 `[70, 70, 70, 70, 70.0000000000065, 70]`，矩陣修復回零，直接沿 `(1, −1)` 投影不可估；這用來說明差異，不作回歸斷言。原始調查及離線驗收收據未入庫。
 
-現行數值契約見 [analysis〈逐點 shot SEM〉](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)與[估計器](../../lib/zcu_tools/analysis/shot_uncertainty.py)；六矩的取數歸屬見 [ADR-0093〈Shot sums 與 heralding〉](../adr/0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)。
+現行數值契約見 [analysis〈逐點 shot SEM〉](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)與[估計器的六欄順序和容差](../../lib/zcu_tools/analysis/shot_uncertainty.py)；六矩的取數歸屬見 [ADR-0093〈Shot sums 與 heralding〉](../adr/0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)。

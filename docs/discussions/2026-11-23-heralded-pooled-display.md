@@ -3,10 +3,10 @@ date: 2026-11-23
 status: active
 superseded_by: null
 related:
-  - 2026-11-20-heralded-experiment-pruning.md
+  - 2026-11-20-heralded-experiment-pruning.md#後記
   - 2026-11-23-phase-figures-physics-order.md
-  - ../../zcu_lab/v2/two_qubit/rb/guide_heralded.md
-  - ../../zcu_lab/v2/two_qubit/conditional_phase/guide_heralded.md
+  - ../../zcu_lab/v2/heralded/rb/guide.md#read-the-figures
+  - ../../zcu_lab/v2/heralded/conditional_phase/guide.md#read-the-figures
 basis:
   repo_commit: 2b8f628c31a181dfd9fe187859408c9f4d236c7e
   external_sources: none
@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-23，使用者決定合併 Heralded RB 和 Conditional phase 的 gg、ee 顯示，Live 和主圖都改，分組曲線放到診斷。存檔、聯合擬合與寫回不變。Conditional spectroscopy 的四個分支各自就是分析對象，不合併。次日 RB 和 Conditional phase 擴為四類，見後記。
+2026-11-23，使用者決定合併 Heralded RB 和 Conditional phase 的 gg、ee 顯示，Live 和主圖都改，分組曲線放到診斷。存檔、聯合擬合與寫回不變。Conditional spectroscopy 的四個分支[各自就是分析對象](2026-11-20-heralded-experiment-pruning.md#後記)，不合併。次日 RB 和 Conditional phase 的主估計與主圖才把已存的 ge、eg 一併納入，見後記。
 
 ## 怎麼讓線和點表示同一個量
 
@@ -27,4 +27,4 @@ basis:
 
 ## 依據與後記
 
-改版起點為 `2b8f628c3`；原始裁決未入庫。2026-11-24，兩個入口搬入[獨立 heralded 家族](2026-11-24-heralded-family.md)，主估計用 gg、ge、eg、ee，不再只有兩類。當點的計數仍用於合併量測及原擬合的各類預測，不另擬合合併點；分組診斷保留。現行讀法見 [RB 的主圖和診斷](../../zcu_lab/v2/heralded/rb/guide.md#read-the-figures)及 [Conditional phase 的對齊和合併](../../zcu_lab/v2/heralded/conditional_phase/guide.md#read-the-figures)。
+改版起點為 `2b8f628c3`；原始裁決未入庫。2026-11-24，兩個入口搬入[獨立 heralded 家族，主估計從 gg、ee 擴成四類](2026-11-24-heralded-family.md#各入口怎樣用多類資料)。現行讀法見 [RB 的主圖和診斷](../../zcu_lab/v2/heralded/rb/guide.md#read-the-figures)及 [Conditional phase 的對齊和合併](../../zcu_lab/v2/heralded/conditional_phase/guide.md#read-the-figures)。

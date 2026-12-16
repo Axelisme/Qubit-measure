@@ -24,7 +24,7 @@ New Tab 把 key 按斜線分組。時域實驗早已在 `twotone/time_domain/` �
 
 當時採完整的時域路徑。兩個名稱都可接受時，保留操作員已用的名稱，搬目錄去對齊，例如 `twotone/flux_dep`。目錄已說得更清楚時才改 key；使用者也確認把 `twotone/reset/check` 改成 `twotone/reset/rabi_check`。
 
-AC Stark spectroscopy 與 Ramsey 原在同目錄，但各有自己的 core 和前端接線，不像 ZigZag 兩入口共用 core。Designer 依 [ADR-0072 的實驗與接線分工](../adr/0072-module-boundaries.md#實驗計算與-gui-接線)與 [ADR-0073 的表單分工](../adr/0073-measure-form-derivation.md)代裁保留 spectroscopy，只把 Ramsey 搬到同名平級葉，不改兩者的 key、cfg schema 或 Native tag。留在同目錄又保留平級 key，Ramsey 就需要命名例外；各加一段變體或另開分組會改公開入口，整個目錄改名則使 spectroscopy 失配。11-24 的使用者答覆未指定拆法；使用者於 11-26 追認這項代裁。
+AC Stark spectroscopy 與 Ramsey 原在同目錄，但各有自己的 core 和前端接線，不像 ZigZag 兩入口共用 core。Designer 依 [ADR-0072 的實驗與接線分工](../adr/0072-module-boundaries.md#實驗計算與-gui-接線)與 [ADR-0073〈一個實驗的檔案分工〉](../adr/0073-measure-form-derivation.md#一個實驗的檔案分工)代裁保留 spectroscopy，只把 Ramsey 搬到同名平級葉，不改兩者的 key、cfg schema 或 Native tag。留在同目錄又保留平級 key，Ramsey 就需要命名例外；各加一段變體或另開分組會改公開入口，整個目錄改名則使 spectroscopy 失配。11-24 的使用者答覆未指定拆法；使用者於 11-26 追認這項代裁。
 
 ## 怎麼檢查
 
@@ -36,7 +36,7 @@ Designer 選擇沿用 [Measure MCP 文字預算的真實組裝檢查](../../tool
 
 ## 後記：改為命名慣例
 
-2026-11-26，[使用者覆核後的方案](2026-11-26-registry-key-path-warning.md)保留同一次成功登錄的來源，不再把路徑不符當錯誤；來源有問題也只警告並跳過整表比對。不回改已採用的 key、家族或 Native tag。[ADR-0072 的組裝與直接來源](../adr/0072-module-boundaries.md#lab-定義與組合根)和[工具的整表核對](../../tools/README.md#registry-key-paths)記現行契約。
+2026-11-26，[使用者覆核時保留同次登錄來源，改由比較 gate 警告](2026-11-26-registry-key-path-warning.md)。不回改已採用的 key、家族或 Native tag。[ADR-0072 的組裝與直接來源](../adr/0072-module-boundaries.md#lab-定義與組合根)和[工具的整表核對](../../tools/README.md#registry-key-paths)記現行契約。
 
 ## 依據
 

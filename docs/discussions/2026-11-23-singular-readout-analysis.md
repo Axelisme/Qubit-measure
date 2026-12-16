@@ -22,7 +22,7 @@ basis:
 
 Load 不重播 Live，Analyze 在求解失敗時又會在畫圖前中止。例如重開 T1 with tone，保存的矩陣可能連兩種準備都分不開，操作員因此看不到兩種準備隨曝光時間的分類趨勢。保存格式允許有限但不滿秩的矩陣，有些矩陣也會把有限輸入解成非有限。改成較清楚的 Analyze 失敗訊息，雖比直接丟 NumPy 例外易讀，仍沒有新圖可替換同源的舊分析。
 
-代裁範圍是 MIST frequency、gain、preparation frequency，reset check、Single-shot T1 與 T1 with tone。各入口需自行保留座標與分支。圖標 `classified fractions` 並說明 `Readout correction unavailable`，log 記數值原因。圖是已分類的 shot 比例，不是原始 IQ、純態布居或新校準樣本。沿用 [figures-only 發布](2026-11-22-figures-only-analyze.md)：呼叫回 `None`，GUI／MCP 保留同次採集行，按操作查詢的數值摘要為 `{}`，沒有 fit、reset 統計或沿用的 Writeback。完成只表示發布圖。
+代裁範圍是 MIST frequency、gain、preparation frequency，reset check、Single-shot T1 與 T1 with tone。各入口需自行保留座標與分支。圖標 `classified fractions` 並說明 `Readout correction unavailable`，log 記數值原因。圖是已分類的 shot 比例，不是原始 IQ、純態布居或新校準樣本。沿用 [figures-only 發布](2026-11-22-figures-only-analyze.md)：呼叫回 `None`，GUI／MCP 保留同次採集行，[按操作查詢的數值摘要為 `{}`](../../lib/zcu_tools/gui/app/measure/remote/README.md#analysis-presentation)，沒有 fit、reset 統計或沿用的 Writeback。完成只表示發布圖。
 
 點有限就保留未截斷的點；只有 SEM 不有限就省掉該棒，不按條件數設門檻。原本缺測不是溢位，原本沒有矩陣仍走既有路徑。偽逆、live library 或把分類比例當校正值，都會換掉估計量或來源。當時沒找到需要程式解碼的新狀態，未加 RPC 結果型別。
 

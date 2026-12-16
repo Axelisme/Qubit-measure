@@ -28,4 +28,4 @@ basis:
 
 ## 依據
 
-以 `7153e5510` 的 Overnight 趨勢圖為起點，原始討論未入庫。現行畫法見 [workflow 逐輪趨勢圖](../../zcu_lab/workflows/README.md#逐輪趨勢圖只畫點與誤差棒)。誤差棒遵循 [R11](../../zcu_lab/v2/figure-style.md#r11一維資料的逐點誤差棒)；[R8](../../zcu_lab/v2/figure-style.md#r8圖型對應資料) 的連線取捨是單輪的一維掃描，不是逐輪估計。
+以 `7153e5510` 的 Overnight 趨勢圖為起點，原始討論未入庫。現行畫法見 [workflow 逐輪趨勢圖](../../zcu_lab/workflows/README.md#逐輪趨勢圖只畫點與誤差棒)；沒數值時的圖上診斷見 [Overnight](../../zcu_lab/workflows/overnight/trend.py)及 [Overnight Mux](../../zcu_lab/workflows/overnight_mux/trend.py) 的繪圖入口。誤差棒遵循 [R11](../../zcu_lab/v2/figure-style.md#r11一維資料的逐點誤差棒)；[R8](../../zcu_lab/v2/figure-style.md#r8圖型對應資料) 的連線取捨是單輪的一維掃描，不是逐輪估計。

@@ -26,4 +26,4 @@ Tooltip 可在分析前查來源，切換工作點後也能辨識舊資料。當
 
 ## 依據
 
-當時的問答和離線驗收未入庫。查[現行的來源與分析摘要分工](../adr/0092-experiment-figure-presentation.md#呈現規範)、[tooltip 顯示哪些來源欄位](../../lib/zcu_tools/gui/app/measure/ui/README.md#experiment-tab-tooltip)及[未改動的採集摘要](2026-11-22-shared-presentation-facts.md)。
+當時的問答和離線驗收未入庫。查[現行的來源與分析摘要分工](../adr/0092-experiment-figure-presentation.md#呈現規範)、[tooltip 的來源欄位與缺值規則](../../lib/zcu_tools/gui/app/measure/ui/README.md#experiment-tab-tooltip)及[MCP Analyze 的來源 Run ID](../../lib/zcu_tools/gui/app/measure/remote/README.md#analysis-presentation)。[未改動的採集摘要](2026-11-22-shared-presentation-facts.md)另有討論。

@@ -5,8 +5,8 @@ superseded_by:
 related:
   - ../adr/0072-module-boundaries.md
   - ../adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件
-  - ../../zcu_lab/v2/measure-authoring.md
-  - ../../tools/README.md
+  - ../../zcu_lab/v2/measure-authoring.md#目錄佈局
+  - ../../tools/README.md#registry-key-paths
 basis:
   repo_commit: 56c041e074613073081697900799a54764680c13
   external_sources: none
@@ -28,4 +28,4 @@ basis:
 
 本次延續[原先的選單命名與變體](2026-11-24-registry-key-paths.md)，以及 [ADR-0093〈保留獨立 heralded 實驗的條件〉](../adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)的家族位置。[ADR-0072〈Lab 定義與組合根〉](../adr/0072-module-boundaries.md#lab-定義與組合根)保留直接來源與真 catalog caller，不用 Run、guide 或 Native tag 猜目錄。當時沒有 runtime 呼叫者要用登錄來源；若有，再裁定缺來源是否是 runtime 錯誤。
 
-使用者說：「S2報錯就超過了，警告可以，這是慣例而不是規則，是為了方便維護而不是提供阻礙。」討論以 `56c041e074613073081697900799a54764680c13` 為基準，原始工作檔未入庫。
+使用者對把不符慣例當成錯誤的方案說：「警告可以，這是慣例而不是規則，是為了方便維護而不是提供阻礙。」討論以 `56c041e074613073081697900799a54764680c13` 為基準，原始工作檔未入庫。

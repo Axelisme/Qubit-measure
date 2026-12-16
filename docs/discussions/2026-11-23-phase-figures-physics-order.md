@@ -6,7 +6,7 @@ related:
   - ../../zcu_lab/v2/figure-style.md#r4尺度跟著資料走
   - ../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要
   - ../../zcu_lab/v2/two_qubit/conditional_phase/guide.md
-  - ../../zcu_lab/v2/two_qubit/conditional_phase/guide_heralded.md
+  - ../../zcu_lab/v2/heralded/conditional_phase/guide.md#read-the-figures
   - ../../zcu_lab/v2/two_qubit/local_z/guide.md
 basis:
   repo_commit: 84905b20391af1c65cee6db4b3a8242cc6248886
@@ -23,9 +23,9 @@ basis:
 
 使用者看不懂 heralded Conditional phase 的 Analyze 與 Live，也看不懂 Local Z，選重排時要求先解釋實驗原理。舊 Analyze 把 π 交點放在 ±180° 的接縫，另圖分列的兩條斜率還得自行相減。Herald 熱圖固定 0–1，Live 只畫 X/Y。只修視窗、改畫斜率差和縮色階，可以看交點，但向量、累積相位與斜率仍分在不同圖，看不出條件相位如何從投影算來。
 
-Conditional phase 先準備 spectator 為 g 或 e，將 target 旋到赤道，施加 `n` 個 CZ，再用獨立 shots 量 X 與 Y。對各投影取 `σ = P(e) − P(g)`，用 `atan2(σY, σX)` 讀方位角。截距吸收固定的相位偏移；斜率是每個 CZ 的相位，兩種 spectator 的斜率相減才是條件相位。CZ 次數差值的最大公因數要是 1，例如只量 1、3、5 會混疊相差 180° 的斜率。
+Conditional phase 先準備 spectator 為 g 或 e，將 target 旋到赤道，施加 `n` 個 CZ，再用獨立 shots 量 X 與 Y。對各投影取 `σ = P(e) − P(g)`，用 `atan2(σY, σX)` 讀方位角。截距吸收固定的相位偏移；斜率是每個 CZ 的相位，兩種 spectator 的斜率相減才是條件相位。要能分辨斜率，CZ 次數差值的最大公因數要是 1；[頻率與 CZ 次數設定](../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#prepare-the-inputs)用只量 1、3、5 的例子說明半圈混疊。
 
-因此前兩格選同一實測頻率：先標各 `n` 的向量，再畫兩種準備各自的相位直線。第三格畫 `θe − θg` 隨頻率的變化，把 180° 放在 0–360° 視窗中央，標 π 交點與依既有規則能否提案。當時 heralded 版保留 gg、ee 以減少熱布居混合；ee 對調 spectator 標籤、反轉 `σ` 後共擬斜率，但各組有自己的 contrast 與截距。前兩格那時用 gg 的觀測和截距，第三格用聯合斜率差。[後來的合併顯示](2026-11-23-heralded-pooled-display.md)接替了前兩格的取法。
+因此前兩格選同一實測頻率：先標各 `n` 的向量，再畫兩種準備各自的相位直線。第三格畫 `θe − θg` 隨頻率的變化，把 180° 放在 0–360° 視窗中央，當時要標 π 交點及依既有規則能否提案。[現行指南的交點與提案條件](../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#select-a-frequency)另有說明；[現行的圖與 Writeback 分工](2026-11-23-inverted-error-bars-and-figure-facts.md#圖報數值writeback-報建議)不讓圖轉述預選門檻。當時 heralded 版保留 gg、ee 以減少熱布居混合；ee 對調 spectator 標籤、反轉 `σ` 後共擬斜率，但各組有自己的 contrast 與截距。前兩格那時用 gg 的觀測和截距，第三格用聯合斜率差。[後來的合併顯示](2026-11-23-heralded-pooled-display.md)接替了前兩格的取法。
 
 Local Z 讓另一顆 qubit 保持名目 g，兩顆輪流當 target。沿用 Conditional phase 的 Bloch 向量與累積相位畫法，左格用單位圓比較向量隨 `n` 旋轉，右格疊兩條累積相位線，列斜率、fit SE 和斜率取負得到的 correction。操作員不用再從分開的標題找兩個 correction。
 
