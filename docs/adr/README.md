@@ -74,8 +74,6 @@ ADR 的收錄、格式、草稿標記及引用方式見[文件規範](../documen
 
 ## 草稿
 
-這些頁面是尚未實作的方向，是否已裁定見各篇的依據。
-
 - [模擬器另發安裝套件](draft/simulator-standalone-package.md)：查拆包前提及待定的發佈範圍；[不開 GUI 的現行用法](0097-simulation-environment.md#獨立模擬的組裝與清理)不屬於拆包提案。
 - [演化算法的剩餘共用浴遷移](draft/evolution-routing-and-bath.md)：查留用 family 接上共同浴的條件與順序。
 - [GUI 訂閱端的事件收合](draft/remote-event-coalescing.md)：同 tick 的畫面更新如何去重。
