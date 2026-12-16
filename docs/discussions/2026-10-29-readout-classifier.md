@@ -3,10 +3,6 @@ date: 2026-10-29
 status: active
 superseded_by: null
 related:
-  - lib/zcu_tools/cfg_model/module.py
-  - lib/zcu_tools/program/acquisition.py
-  - zcu_lab/v2/singleshot/ge/gui.py
-  - zcu_lab/v2/mux/singleshot_ge/gui.py
   - docs/adr/0074-flat-readout-module.md
   - docs/discussions/2026-10-29-heralding-post-selection.md
 basis:
@@ -32,7 +28,7 @@ basis:
 
 **當時的欄位與寫回。** `PulseReadout` 和每個 `MuxReadoutTone` 都加可選 `classifier`，初值 None，放表單 Advanced。Circle 填 g/e 中心和半徑，linear 填角度與門檻，兩者都可帶 confusion matrix。座標是積分 ADC 值除以讀出長度，不扣 offset。當時持久化白名單拒絕 Python `complex`。使用者在 tag dict、字串、兩個 float 中選擇沿用 point 的 YAML 複數格式 `{__complex__: [re, im]}`。
 
-GE 單 qubit 和 mux 都保留兩段寫回，不改成只在 Post 寫。Primary 寫只有 g/e 中心的 classifier，Post 再寫完整 classifier；當時預期 Post 重寫全部欄位就足以不分套用順序。當時 fidelity 與 sigma 沒有讀取者，所以不存。這次未產生 linear 的寫回，但能手填使用。Mux 多 tone 合成一項 module writeback，草稿不能逐 tone 選取。
+GE 單 qubit 和 mux 都保留兩段寫回，不改成只在 Post 寫。Primary 寫只有 g/e 中心的 classifier，Post 再寫完整 classifier；當時預期 Post 重寫全部欄位就足以不分套用順序；本文沒有記先套 Post、再套 Primary 時如何保住完整欄位。當時 fidelity 與 sigma 沒有讀取者，所以不存。這次未產生 linear 的寫回，但能手填使用。Mux 多 tone 合成一項 module writeback，草稿不能逐 tone 選取。
 
 **設定變了是否失效。** 可在寫回設定時清掉 classifier，也可保存校準時的設定、取用時比對。Advisor 建議比對，使用者認為需求不確定，裁定兩種都先不做，待有需求再議。
 

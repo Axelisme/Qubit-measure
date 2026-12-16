@@ -3,7 +3,7 @@ date: 2026-11-20
 status: active
 superseded_by: null
 related:
-  - 2026-11-24-registry-key-paths.md#後記改為命名慣例
+  - 2026-11-24-registry-key-paths.md#結論
 basis:
   repo:
     light/n1-two-qubit-display: 6536e2d32
@@ -29,4 +29,4 @@ basis:
 
 ## 下一批尚未處理什麼
 
-後續要逐 family 定名稱和舊檔處置，解決 key 與 tag 不同、或多個 key 共用 tag 的情況。盤點時有 33 個 key 與 tag 不同，重複 tag 出現在 singleshot tone 掃描和 twotone zigzag 掃描。當時 [Registry 的 adapter 配對](../../lib/zcu_tools/gui/app/measure/registry.py)先找相同 key，再以 tag 找；同 tag 多個候選會報歧義，改 tag 也可能讓舊 Run 找不到 adapter。不能當成只改顯示文字。[後來的命名慣例](2026-11-24-registry-key-paths.md#後記改為命名慣例)定 key 和目錄的關係，不是這批 18 個入口的對照表。
+後續要逐 family 定名稱和舊檔處置，解決 key 與 tag 不同、或多個 key 共用 tag 的情況。盤點時有 33 個 key 與 tag 不同，重複 tag 出現在 singleshot tone 掃描和 twotone zigzag 掃描。當時 [Registry 的 adapter 配對](../../lib/zcu_tools/gui/app/measure/registry.py)先找相同 key，再以 tag 找；同 tag 多個候選會報歧義，改 tag 也可能讓舊 Run 找不到 adapter。不能當成只改顯示文字。[後來的目錄與 key 對應](2026-11-24-registry-key-paths.md#結論)不是這批 18 個入口的對照表；再後來，[偏離命名慣例只告警](2026-11-24-registry-key-paths.md#後記改為命名慣例)。
