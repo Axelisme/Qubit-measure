@@ -66,7 +66,7 @@ Teardown 後看 session log 中的 `GUI exit watchdog armed`。若 5 秒後程�
 
 ## Dialog presentation and lifetime
 
-Qt `show()` 搭 NonModal 才是非 modal；`open()` 是 window-modal，不能用來替代。用 [`dialog_lifecycle`](widgets/dialog_lifecycle.py) 或需要穩定名稱時由宿主 registry 保留 Python reference，到 `finished`／`destroyed` 再清理。可 hide 後重開的 dialog 仍由原 owner 管。Measure 具名窗與例外呈現見 [Measure Qt views](app/measure/ui/README.md#measure-qt-views)。
+Qt `show()` 搭 NonModal 才是非 modal；`open()` 是 window-modal，不能用來替代。用 [`dialog_lifecycle`](widgets/dialog_lifecycle.py) 或需要穩定名稱時由宿主 registry 保留 Python reference，到 `finished`／`destroyed` 再清理。可 hide 後重開的 dialog 仍由原 owner 管。Measure 具名窗見 [Measure Qt views](app/measure/ui/README.md#measure-qt-views)。[`RunLoadDialog`](app/measure/ui/run_load_dialog.py) 的 docstring 另定單次載入的巢狀 loop、結束與晚回 chooser。
 
 Widget 需提示或確認時收 [`DialogPresenter`](widgets/dialog_presenter.py)。有 `DialogRefStore` 時，提示、警告與錯誤框非阻塞而且保留 reference，預設仍是 window-modal。長流程或可與 operation 並行的 dialog 用非阻塞呈現。Close path 或已有 operation 的確認用 `confirm_async`／`destructive_confirm`。同步 `QMessageBox` 或 `QInputDialog` 只供沒有 operation 的直接短互動；Qt 的巢狀 loop 仍處理 queued notifier，但不把 worker 結果 marshal 進同步 dialog。測試可注入 presenter，不需修改 `QMessageBox`。
 
