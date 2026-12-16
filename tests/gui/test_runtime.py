@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 import sys
 from pathlib import Path
 from threading import Event, Thread
@@ -188,53 +189,21 @@ def test_launch_logs_debug_from_gui_spec_and_lab_before_running(
     assert spec.logging_extra_namespaces == ("runtime_capability",)
 
 
+@pytest.mark.requires_subprocess
 @pytest.mark.parametrize("exit_path", ["normal", "startup", "close", "app-deletes"])
 def test_runtime_owns_window_teardown_while_application_is_alive(
-    qapp, exit_path: str
+    exit_path: str,
 ) -> None:
-    from PyQt6 import sip
-    from qtpy.QtCore import QTimer
-    from qtpy.QtWidgets import QApplication, QWidget
-
-    window = QWidget()
-    events: list[str] = []
-    window.destroyed.connect(lambda: events.append("destroyed"))
-
-    class WindowBehavior(_Behavior):
-        def assemble(self, control: ControlOptions | None) -> GuiAssembly:
-            return GuiAssembly(controller=object(), window=window)
-
-        def before_show(self, assembly: GuiAssembly) -> None:
-            if exit_path == "startup":
-                raise RuntimeError("startup failed")
-
-        def after_show(self, assembly: GuiAssembly) -> None:
-            QTimer.singleShot(0, qapp.quit)
-
-        def close(self, assembly: GuiAssembly | None) -> None:
-            events.append("closed")
-            if exit_path == "close":
-                raise RuntimeError("close failed")
-            if exit_path == "app-deletes":
-                sip.delete(window)
-
-    try:
-        behavior = WindowBehavior([])
-        if exit_path in {"startup", "close"}:
-            with pytest.raises(RuntimeError, match=f"^{exit_path} failed$"):
-                run_gui_runtime(behavior, None)
-        else:
-            assert run_gui_runtime(behavior, None) == 0
-        assert QApplication.instance() is qapp and not sip.isdeleted(qapp)
-        if exit_path == "close":
-            assert not sip.isdeleted(window)
-            assert events == ["closed"]
-        else:
-            assert sip.isdeleted(window)
-            assert events == ["closed", "destroyed"]
-    finally:
-        if not sip.isdeleted(window):
-            sip.delete(window)
+    # Quitting a real app can leave the worker's later Qt event loops stopped.
+    result = subprocess.run(
+        [sys.executable, "-m", "tests.gui._runtime_process", exit_path],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,  # Watchdog: the child's app must return or raise after teardown.
+    )
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
 
 def test_teardown_summary_identifies_live_non_daemon_thread(
