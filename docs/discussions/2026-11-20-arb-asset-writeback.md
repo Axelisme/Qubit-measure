@@ -4,7 +4,6 @@ status: active
 superseded_by: null
 related:
   - ../adr/0008-cfg-editor-session.md
-  - ../adr/0063-persistence-ownership.md
   - 2026-11-20-in-memory-arb-waveforms.md
   - ../../lib/zcu_tools/resources/waveform_assets.md
 basis:
@@ -31,7 +30,7 @@ basis:
 使用者 2026-11-20 授權 agent 繼續代裁設計及推進此任務，不必逐項先問。Agent 同日代裁兩項細節，使用者 2026-11-20 追認：
 
 - Apply 在送出 accepted 前，檢查已選 module 沿作用中 library 能解析到的 arb key，要求 key 已有於作用中 entry，或同份 draft 有已選發布提案。找不到資產就在追加 accepted 前報出提案與 key。找不到 library child 不在這一步加錯；後提交的 draft 也不能替先提交的 draft 補 key。後來只取代這項預檢。
-- CZ 優化以 `cz_opt_` 加樣本 hash 前 12 個十六進位字元為 key。同樣本可重用；短 hash 撞名也得比完整樣本，不覆寫。
+- CZ 優化以 `cz_opt_` 加樣本 hash 前 12 個十六進位字元為 key；[全零 Q 的裁定](2026-11-20-in-memory-arb-waveforms.md#全零-q)說明樣本雜湊如何看待省略 Q。同樣本可重用；短 hash 撞名也得比完整樣本，不覆寫。
 
 ## 當時未驗與依據
 

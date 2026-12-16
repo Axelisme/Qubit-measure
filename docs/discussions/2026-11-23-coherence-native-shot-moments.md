@@ -28,7 +28,7 @@ basis:
 
 ## 為什麼單獨固定三個歷史輸入
 
-轉換器原本從 Native 規格推舊 Labber 的 log。加可選矩後，沒有該 log 的合法舊檔反而列 pending。選定歷史規格留在[離線 registry](../../migrations/migration_experiments.py)，不是由現行 Labber 匯出選集反推。三筆是單 Echo `twotone/ge/t2echo` 的一個 `data`，及 `mux/time_domain/t2echo`、`mux/time_domain/t2ramsey` 各三個依序的 `signals`、`actual_detunes`、`source_frequencies`。沿用原 cfg 型別、軸、單位、dtype、嚴格驗證，不加 tag alias。轉出的 Native 讀回時 `iq_moments` 為 `None`，其他歷史宣告及 runtime Load 不變。
+轉換器原本從 Native 規格推舊 Labber 的 log。加可選矩後，沒有該 log 的合法舊檔反而列 pending。選定歷史規格留在[離線 registry](../../migrations/migration_experiments.py)，不是由現行 Labber 匯出選集反推。[遷移 README](../../migrations/README.md#legacy-resultdatabase--native-storage)另列現行的固定輸入和 revision。三筆是單 Echo `twotone/ge/t2echo` 的一個 `data`，及 `mux/time_domain/t2echo`、`mux/time_domain/t2ramsey` 各三個依序的 `signals`、`actual_detunes`、`source_frequencies`。沿用原 cfg 型別、軸、單位、dtype、嚴格驗證，不加 tag alias。轉出的 Native 讀回時 `iq_moments` 為 `None`，其他歷史宣告及 runtime Load 不變。
 
 若同樣只固定三筆卻升版，同版 manifest 無法續跑或重驗；等價不能證明才另裁。若通用改採現行匯出選集，升版仍會改其他歷史輸入，不升則使同版 manifest 換規則。保持原推導也無法恢復合法舊檔。
 

@@ -28,7 +28,7 @@ basis:
 
 使用者起初提議讓 adapter 決定內容和寫法，再用 Writeback 說明期望的分工：顯示由框架負責，保留擴充空間，兩個功能各是一個對外解耦、對內可擴充的子模組。使用者也修正分型的位置：「Artifact目前，一個Artifact是一個寫入單位，但內部支援多個不同的項目。」因此一次 T1 Run 是一個 Artifact，資料、圖和分析才是可擴充的項目。
 
-Notebook 的 `save_run` 和 workflow 也要存取 Artifact，不能把共用存讀放進 GUI。使用者選擇把項目種類、格式和讀回放在 `experiment`，GUI 子模組留在 `gui/app/measure` 管顯示、追蹤與 adapter 介面。Writeback 也由 GUI 子模組收攏子類型、服務和顯示，executor 留在 `resources.entry`。
+Notebook 的 `save_run` 和 workflow 也要存取 Artifact，不能把共用存讀放進 GUI。使用者選擇把項目種類、格式和讀回放在 `experiment`，GUI 子模組留在 `gui/app/measure` 管顯示、追蹤與 adapter 介面。現行項目型別見 [experiment README〈實驗介面與資料〉](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。Writeback 也由 GUI 子模組收攏子類型、服務和顯示，executor 留在 `resources.entry`。
 
 兩個子模組都由框架定義基底和固定子類型，adapter 選子類型並填內容。Artifact 的格式也由框架按項目種類選。若框架只提供路徑、由 adapter 自己寫，只有寫入的 adapter 讀得懂，Notebook 無法統一讀回；Labber 產生、失敗隔離、原子替換和版號管理都會在約 52 個 adapter 重做。
 

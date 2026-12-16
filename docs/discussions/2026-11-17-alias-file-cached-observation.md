@@ -18,7 +18,7 @@ basis:
 
 Designer 依 2026-11-17 授權代裁：`AliasFile` 綁一份 `aliases.yaml`、持有最近一次磁碟觀察，查詢不重讀；session 另開候選，當時由 session 驗語法，表與綁檔物件一起安裝。使用者當日追認，見[後記](#後記)。
 
-2026-12-12 的裁定取代語法歸屬，不取代候選准入。[ADR-0081〈Global 與 point alias 表〉](../adr/0081-point-data-disk-sync.md#global-與-point-alias-表)說明為什麼改由 entry 驗語法；[entry 的檔案契約](../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)和 [`AliasFile` 的 docstring](../../lib/zcu_tools/resources/entry/aliases.py)說明現行方法。
+2026-12-12 的裁定取代語法歸屬，不取代候選准入。[ADR-0081〈Global 與 point alias 表〉](../adr/0081-point-data-disk-sync.md#global-與-point-alias-表)說明為什麼改由 entry 驗語法；[entry 的檔案契約](../../lib/zcu_tools/resources/entry/README.md#global-與-point-alias-表)和 [`AliasFile.save` 的 docstring](../../lib/zcu_tools/resources/entry/aliases.py)說明現行替換與 revision 檢查。寫入鎖是 `bc69e4a04` 的另一項變更，不是這次語法移交才加的。
 
 ## 為什麼讀取不動 revision
 

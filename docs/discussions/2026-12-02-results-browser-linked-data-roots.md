@@ -15,7 +15,7 @@ basis:
 
 ## 結論
 
-使用者 2026-12-02 裁定 Results index 固定當時 `Database` 和 `result` 的實體目錄，設定根可為目錄連結。若 `Database` 從 A 改指 B，舊索引拒絕後續的縮圖讀取或 Open，既不重開 A 的成員也不轉到 B，提示重啟而不自動換源。2026-12-15 [移除 ledger fallback](../adr/0092-experiment-figure-presentation.md#results-browser-唯讀檢視)後，索引不再綁 `result`；固定 Database 與改指拒絕的規則保留。
+使用者 2026-12-02 裁定 Results index 固定當時 `Database` 和 `result` 的實體目錄，設定根可為目錄連結。若 `Database` 從 A 改指 B，舊索引拒絕後續的縮圖讀取或 Open，既不重開 A 的成員也不轉到 B，提示[重啟 Measure GUI](../data-sync.md#link-a-checkout-or-open-another-source)，不自動換源。2026-12-15 [移除 ledger fallback](../adr/0092-experiment-figure-presentation.md#results-browser-唯讀檢視)後，索引不再綁 `result`；固定 Database 與改指拒絕的規則保留。
 
 ## 為什麼允許根連結，卻不接受改指
 
@@ -25,4 +25,4 @@ basis:
 
 ## 驗證與邊界
 
-固定的是實體目錄，不凍結檔案；檢查與開檔間仍可能變更。不改 Save、直接 Load、格式或同步工具。Linux 的 ComponentDriver 情境驗目錄 symlink；NTFS junction 仍在支援範圍，當時沒有 Windows 環境，使用者選擇先提交、日後自行實測。[索引改指與讀取案例](../../tests/gui/app/measure/services/test_results_index.py)與[視窗情境](../../tests/gui/app/measure/ui/test_results_browser_actions.py)驗改指拒絕、Open 移交及縮圖重用檢查。討論未入庫。
+固定的是實體目錄，不凍結檔案；檢查與開檔間仍可能變更。不改 Save、直接 Load、格式或同步工具。Linux 的 ComponentDriver 情境驗目錄 symlink；NTFS junction 仍在支援範圍，當時沒有 Windows 環境，使用者選擇先提交、日後自行實測。[索引改指與讀取案例](../../tests/gui/app/measure/services/test_results_index.py)與[視窗改指及縮圖重驗情境](../../tests/gui/app/measure/ui/test_results_browser_actions.py)驗改指拒絕、Open 移交及縮圖重用檢查。討論未入庫。
