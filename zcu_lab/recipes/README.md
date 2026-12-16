@@ -35,7 +35,7 @@ Center／span 成對明填或成對省略。少一項回缺參，不從舊 endpo
 
 Figures-only 成功時 summary 是 `{}`，例如 [MIST recipe](mist_drive_frequency.py) 用 `result=dict` 接收空 dict，不是取消。子層分析取消且無結果時，`AnalysisResult.result` 才是 `None`，並帶原因；不詢問或接受寫回，也不跑相依 Post。先檢查結果再取欄位。
 
-同程序 fitting 可捕捉 `zcu_tools.analysis.failure.AnalysisFailed`；MCP recipe 經 GUI RPC 的分析失敗是 `GuiRpcError(reason="operation_failed")`，帶原診斷，不按 fitting 型別分派。分析、record 或 postprocessing 例外不改成空報告。參見 [`RecipeRuntime`](../../lib/zcu_tools/mcp/measure/recipe_runtime.py) 與 [MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
+GUI 操作失敗經 RPC 傳到 MCP recipe 時是 `GuiRpcError(reason="operation_failed")`，帶原診斷，不傳遞 GUI 的例外型別。在 recipe 程序內直接呼叫 fitting，仍可捕捉原例外，例如 `zcu_tools.analysis.failure.AnalysisFailed`。分析、record 或 postprocessing 例外不改成空報告。參見 [`RecipeRuntime`](../../lib/zcu_tools/mcp/measure/recipe_runtime.py) 與 [MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
 
 問答保留當次候選及分析證據。接受時使用 owner 當下的草稿，不把舊候選當成實際寫入的值或目的地。歷史 Run／Load 來源如何求值、何時用當前作用中的 entry／point 提交，見 [ADR-0008〈Writeback proposal 與提交〉](../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)；retarget 與收據見 [Measure RPC〈Captured writeback〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)。
 

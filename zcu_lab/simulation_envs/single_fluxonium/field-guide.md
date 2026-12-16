@@ -110,4 +110,4 @@ independent streams; raw shots use a stream separate from direct means.
 `time_scale` multiplies physical round time: reps times the sum of each point's
 timeline duration and relax delay. The default is 1.0; 0.1 is ten times faster,
 and zero disables waiting. Stop interrupts pacing at 10 ms checkpoints.
-The current assembly starts no background numerical preparation.
+Calling the [environment factory](../../../lib/zcu_tools/simulators/single_fluxonium/environment/runtime.py) directly does not start background compilation. The GUI startup explicitly starts warmup; see [how to wait for it and handle failure](../../../lib/zcu_tools/simulators/README.md#background-compilation).

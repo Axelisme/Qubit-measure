@@ -5,12 +5,12 @@
 ## mux_onetone
 
 `mux_onetone` opens `mux/onetone` for a common-offset resonator scan.
-It does not require qubit drives. The seven qubit recipes below have different
-participant and sweep contracts.
+It does not require qubit drives. For qubit-drive inputs and reports, see [Choose inputs](#choose-inputs) and [Read conditions and results](#read-conditions-and-results).
 
 | Input | Meaning | If omitted |
 | --- | --- | --- |
-| `target`, `reuse_tab_id` | Mux alias override and idle matching tab to Reset | Use global aliases and open a tab |
+| `target` | MuxGroup for this Open or Reset | Use the current `$mux` alias |
+| `reuse_tab_id` | Idle matching tab to Reset | Open a new tab |
 | `participants` | Unique original readout indices in execution order | Keep Active tones |
 | `df` | `{start, stop}` common offset in MHz, added to each base frequency | Keep the Form range |
 | `n` | Shared offset point count, at least two | Keep Expts |
@@ -27,7 +27,7 @@ The Form chooses captured sources at Open or Reset. The recipe sets participants
 df/n and counts, then applies overrides in order and calls `check_ready()`.
 Omission retains a Form input. Explicit null clears it, including range bounds.
 Analysis inputs also retain settings when omitted; null goes to the analysis owner.
-For `target` and `reuse_tab_id`, null keeps the global alias and opens a new tab.
+Null has the same effect as omission for each of `target` and `reuse_tab_id`.
 
 Analyze reports each original index, bound name, display label, frequency,
 kappa, fit_quality, and any per-tone failure. `resonators_diagnostic` explains
@@ -39,9 +39,6 @@ applied items, not merely an accepted answer.
 
 Read the [adapter guide](../v2/mux/onetone/guide.md) for source defaults,
 fit diagnostics, timing checks and proposal destinations.
-
-These recipes measure selected qubits with simultaneous mux readout, save
-raw data and fits, and ask before applying calibration updates.
 
 ## Mux flux maps
 
@@ -63,12 +60,10 @@ Range editors derive the core SweepCfg step and expts. Counts must be positive;
 a one-point scan requires equal bounds. Picking needs at least two completed
 DC points and two distinct frequency values.
 
-`target` overrides this Reset's mux alias. `reuse_tab_id` resets an idle
-matching tab. Omitting either control, or passing null, uses global aliases and
-opens a new tab. `participants` is an optional ordered list of unique original
+`target` overrides `$mux` for this Open or Reset without editing aliases. Omit it or pass null to use the current alias. Set `reuse_tab_id` independently to reset an idle matching tab; omit it or pass null to open a new tab. `participants` is an optional ordered list of unique original
 tone indices. Omission retains the Form selection; null clears it.
 The Form chooses sources. Range/count edits follow, then `overrides` applies last.
-Dotted paths always address original full-list positions. Omitted inputs keep
+Use [`draft_describe`](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟) to find edit paths and original full-list positions. Omitted inputs keep
 Form values; null clears them. All readout identities must validate before Run.
 Drive/sweep values validate only for selected tones, and inactive drafts stay
 in the form. A range list with the wrong length returns `needs_parameters` with
@@ -171,7 +166,7 @@ once. Missing devices contribute zero and keep their periods. The offset note
 lists every other present calibrated device's value and contribution, including
 zero values. Other periods stay unchanged. Each analysis also proposes an
 ordinary raw-fit record with devices and the original `{offset, period}` Run
-frame. Destinations use Run capture, never current aliases.
+frame. The historical Run or Load capture resolves values and aliases; [Apply writes to the currently active document set](../../lib/zcu_tools/gui/app/measure/writeback/README.md#apply).
 
 The half/integer recipe inputs and report fields are native picker positions,
 not component schema fields. Component v3 stores `flux: {offset, period}` and
@@ -182,8 +177,7 @@ only; it never writes component offset.
 
 The report retains completed Q rows in participant order, original index, Q,
 native flux_half/flux_integer/flux_period and per-Q writeback_applied.
-Fitting exceptions propagate to the author, who decides whether to catch them.
-An uncaught exception fails the recipe; the framework does not classify its cause.
+A GUI fitting failure reaches the recipe as an [RPC operation error](README.md#analyze問答與取消), not the fitter's exception type.
 Descendant analysis cancellation without a result still returns
 `AnalysisResult.result=None`. That branch stops later analyses, reports the
 cancellation reason in analysis_failure and keeps earlier rows.
@@ -193,7 +187,7 @@ Primary analysis replaces the previous pane, so Save contains raw maps and the
 owner's current completed artifacts, not a promise of one saved pane per Q.
 The report retains earlier Q outcomes.
 
-Native data preserves tone-major three-dimensional IQ and DC/MHz coordinates.
+A stopped map retains completed DC points; an interrupted DC point has no complete spectrum. Picking still needs at least two complete DC points and two distinct frequencies. Native data preserves tone-major three-dimensional IQ and DC/MHz coordinates.
 Labber exports this independent grid as one two-dimensional log per tone,
 slicing along the first axis and storing all logs in the same file. The reader
 returns each two-dimensional slice without reconstructing the three-dimensional
@@ -248,11 +242,11 @@ Choose the recipe for the measurement:
 
 ## Choose inputs
 
-These recipes accept the following controls and Form edits:
+The qubit-drive recipes below accept the following controls and Form edits. Use the separate sections for [Mux OneTone](#mux_onetone) or [flux maps](#mux-flux-maps).
 
 | Input | What to supply | If omitted |
 | --- | --- | --- |
-| `target` | MuxGroup component name, such as `MG3`, for this Reset's `$mux` binding | Use global aliases |
+| `target` | MuxGroup component name, such as `MG3`, for this Open or Reset; does not edit saved aliases | Use the current `$mux` alias |
 | `reuse_tab_id` | An idle matching tab to Reset | Open a new tab |
 | `participants` | Nonempty, unique original tone indices in measurement order. Selects active drives and their corresponding mux readout tones. | Keep Reset defaults |
 | `overrides` | Ordered edits with a `path` array and one of `value`, `select`, or `command` | No extra edits |
@@ -342,7 +336,7 @@ before setting its length. Already-inline fields accept the copy command without
 The recipe applies overrides with `tab.apply_overrides` before `check_ready`. If an entry fails,
 the error names its zero-based index and path. Earlier edits remain; later entries do not run.
 
-`draft_describe` lists logical fields, options, and commands. Describe the tone list
+[`draft_describe`](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟) lists logical fields, options, and commands. Describe the tone list
 and read `target.elements` for names and original indexes. Pulse-scan ranges use `start` and `stop`, with common count
 `expts`. Delay-scan ranges retain their own common `start`, `stop` and `n`.
 Set individual leaves when changing part of a range. Container replacement does
@@ -352,7 +346,7 @@ axis are shared, not per-qubit controls.
 
 ## Read conditions and results
 
-Each recipe returns `status`, an authored `report` and `runs`.
+For the qubit-drive recipes below, the reply contains `status`, an authored `report` and `runs`. See the separate [OneTone](#mux_onetone) and [flux map](#mux-flux-maps) report descriptions for those recipes.
 The report's `tones` list follows native analysis order. Each row carries its
 original `index`, captured `name`, fit estimates or a `failure` reason.
 For Q3/Q1, the first row has `index: 2`, not index 0. Use that original index
@@ -556,9 +550,8 @@ actual detune and source frequency on the tone-only grid in both native and
 Labber files.
 
 Use the adapter summary and figures to review each tone. Check each candidate's
-proposed value and destination against that Run or Load's captured bindings.
-Current aliases cannot replace missing historical bindings. Failed or partially
-acquired rows do not produce candidates.
+proposed value and resolved path against that Run or Load's captured bindings.
+Current aliases cannot replace missing historical bindings. Before Apply, check the currently active entry or point; the proposal does not pin [the write destination](../../lib/zcu_tools/gui/app/measure/writeback/README.md#apply).
 
 Call `answer_and_wait` with the current `request_id`. To apply candidates, set
 `answer.accepted` to true and include their IDs and any overrides in

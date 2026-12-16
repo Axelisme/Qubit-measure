@@ -10,7 +10,7 @@ Workflow 在一個 async 函式內保留 history 與區域變數。`env` 是本�
 
 Workflow 自己寫同步 `acquire(cfg, *, context)`，在裡面組 program 並呼叫 runner。
 以下範例只接受 `sampling="linear"`，依序播放 reset、π pulse、delay 與 readout，回傳 core 的 `T1Result`。
-它使用預設 retry 0，不呼叫 core 的 run 或另一個實驗的取數 helper。
+它不呼叫 core 的 run 或另一個實驗的取數 helper。未指定的 retry 沿用 [`RunOptions` 的預設與重試範圍](../../lib/zcu_tools/experiment/v2/runtime/README.md#stop-與-retry)。
 需要 retry 時，依 [workflow README](../workflows/README.md#撰寫-async-workflow) 在同步函式加入 retry 參數，
 從 workflow settings 以 `functools.partial` 綁定。不要在 `T1Cfg` 加 retry 欄位。
 

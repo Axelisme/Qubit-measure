@@ -42,11 +42,12 @@ Import model 不會執行註冊。GUI 組合根會呼叫 `register_all`，修改
 
 ## 3. 建立元件並讓表單讀取
 
-在自己的 entry-template 中新增元件，並在 aliases 內新增 `coupler: C1`。以下是可單獨載入的最小範本，數值只示範儲存格式，不是硬體操作建議。
+在自己的 entry-template 中新增元件，並在 aliases 內新增 `coupler: C1`。以下是可單獨載入的最小範本。`schema_version` 須符合 [Lab 的 `PARAMETER_SCHEMA_POLICY`](../components/parameter_upgrades.py)。數值只示範儲存格式，不是硬體操作建議。
 
 ```yaml
 format: zcu.entry-template
 format_version: "1.0"
+schema_version: 3
 components:
   C1:
     kind: coupler

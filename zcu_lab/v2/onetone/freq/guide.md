@@ -54,7 +54,7 @@ For a refined scan use `center_fit ± 1.5·FWHM_fit` with several samples per li
 
 Writeback proposes resonator frequency, linewidth, circle phase, and a readout differing only in RF frequency (accept the module and slot rows together to select it). With the default hanger settings, delay also needs a known generator/ADC route and a distinguishable nonuniform branch that agrees with the seed, if supplied. Aliases on uniform or gapped grids, unresolved branches in the bounded search, and seed conflicts suppress the delay proposal without discarding a resolved resonance. Other fit settings retain the seed-or-nonuniform-grid rule for a known route.
 
-The default hanger fit rejects a linewidth if the scan clips either half-width flank or samples the feature too sparsely. Widen a clipped scan and add points around a narrow notch, then reanalyze. A native Load without compatible parameter capture can still fit IQ, but does not supply a source for writeback.
+The default hanger fit rejects a linewidth if the scan clips either half-width flank or samples the feature too sparsely. Widen a clipped scan and add points around a narrow notch, then reanalyze. The [One pole adapter](gui.py) can propose scalar updates without a capture object, and a module if the saved cfg supplies the readout pulse. Native Load with no snapshot supplies an empty capture instead. If a module proposal requires a slot lookup and `$resonator` is missing, Analyze reports that binding error rather than publishing a partial draft. Without a saved cfg there is no module or slot proposal; scalar candidates can still be generated, but they need a resolvable destination for [Preview or Apply](../../../../lib/zcu_tools/gui/app/measure/writeback/README.md#apply).
 
 ## Recipe inputs
 

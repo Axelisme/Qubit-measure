@@ -298,13 +298,13 @@ CKP 的 prepared state 是 initial_states，GE 是 prepared_states，GE raw IQ s
 
 舊兩欄 population 與新 analyze 不相容，不提供轉換 adapter。
 `cfg_schema_version` 只標記 cfg 契約，不當作 Result 資料版本。
-現行 AC Stark／MIST 為 4.0，T1／T1WithTone／T1WithToneSweep 為 5.0。
+`cfg_schema_version` 以各 core 的 persistence spec 為準；Tone sweep 分 [Gain 與 Freq](singleshot/t1_tone_sweep/__init__.py)，不沿用單次 T1 的 cfg 版本。
 Homogeneous Result 保存單一 native data.h5，Labber 另匯出單一 .hdf5；離散狀態是 axis，不拆 sidecar variables。
 Runtime 不載入 legacy artifact，也不重排舊 `(2, Nsweep)` population HDF5 或 multi-sidecar z 方向。
 MIST Freq／Power／PreFreq／FreqPower 回純 Result，分類校準屬 typed cfg。
 其 analyze 接對應 options，允許 cfg=None，只發布 fit。Power 支援 photon 軸與 log scale，FreqPower 只提供已實作的軸選項。
 單 sweep 與二維 Ground／Excited／Other 面板發布為 measurement，Population 表示 counts 正規化的三態比例。
-Singleshot T1／T1WithTone／T1WithToneSweep 用 typed sampling，analyze 允許 cfg=None。
+Singleshot T1、固定 Tone 與 Gain／Freq Tone sweep 用 typed sampling，analyze 允許 cfg=None。
 普通 T1 與固定 tone 用同一型別回傳 `t1`、`t1_b` 和同次 joint fit 的 `fit_quality`。Tone sweep 只發布 fit，保留 host rounds 與完整 outer-row 篩選。
 T1／Tone measurement 含 ground／excited traces，Tone sweep measurement 含六張 population 熱圖與兩張 current traces。
 格式細節見 [datafile README](../../lib/zcu_tools/datafile/README.md)。
@@ -338,7 +338,7 @@ Timeline 範圍只切換預設名字，reference 與控制流契約見 [ADR-0083
 同一 module 物件可跨 builder／program 重用，各 program 依物件身分保存宣告並在 compile 配置自己的資源。
 錄製或編譯後保持 module 與 cfg 不變，不同掃描設定建不同物件。
 同 program 多次 emit 同物件只宣告一次，每次時間與 tag 獨立，重複 readout 用不同 tag，如 herald／terminal。
-不同物件重複占用 ADC／register 時，編譯指出兩個物件；Pulse 家族既有 generator／template 共用規則仍適用。
+重複宣告 ADC 預設沿用 QICK 的後宣告覆蓋；要拒絕後續宣告，明確呼叫 [`protect_readout_routes`](../../lib/zcu_tools/program/v2/resources.py)。Register 衝突與 generator 宣告見 [Program 的資源規則](../../lib/zcu_tools/program/v2/README.md#建構與資源)。
 Pulse／Mux Readout 的 generator 與 ADC 宣告、讀取時序與 IQ 取數見 [Program 的 Readout configuration](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration)。
 
 ### Sweep 參數與 cfg 的歸屬

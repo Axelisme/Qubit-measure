@@ -24,4 +24,4 @@ Check fringe contrast before trusting a phase jump.
 
 ## Next step
 
-If usable contrast remains but phase has not returned to baseline, extend **π/2 pair wait** without coarsening the steps. The plot does not estimate a transfer function or write back compensation.
+If usable contrast remains but phase has not returned to baseline, extend **π/2 pair wait** without coarsening the steps. The plot does not estimate a transfer function or write back compensation. The repository defines no hardware acceptance threshold on the residual phase and no rule that converts it to `flux_reset.post_delay`.
