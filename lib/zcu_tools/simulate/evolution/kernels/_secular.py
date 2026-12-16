@@ -1,3 +1,5 @@
+# tolerated(file-size): Bath maps, omission bounds, and warmup types share
+# the transfer layout and the same lab-basis half-step fields.
 """Secular bath algebra shared by static, split, modal and ODE propagators.
 
 Population transfer, pair decay and common-bath coherence transfer use the
@@ -140,9 +142,7 @@ class SecularBathMap:
 
     def population_step(self, duration_ns: float) -> NDArray[np.float64]:
         """Return a new column-convention population map exp(Q * duration_ns)."""
-        return np.asarray(
-            expm(duration_ns * self.population_generator), dtype=np.float64
-        )
+        return _population_step(self.population_generator, duration_ns)
 
     def split_rates(self, model: SecularModel) -> "SecularSplitRates":
         """Return guard rates for the bath and this model's (possibly shifted) energies.
@@ -228,20 +228,27 @@ class SecularBathMap:
             step.populations, step.decay, _empty_coherence_blocks(), step.transfer_rate
         )
 
-    def lab_step(self, model: SecularModel, half_ns: float) -> "LabBathStep":
-        """Build a read-only phase-free half step for this bath's (possibly shifted) model.
-
-        half_ns is the bath evolution time in ns. Decay includes the model's
-        shift. Coupled blocks replace scalar decay when enabled; no Hamiltonian
-        phase enters either map.
-        """
+    def lab_generator(self, model: SecularModel) -> "LabBathGenerator":
+        """Resolve this physical bath with the possibly shifted model's decay."""
         loss = coherence_decay(model)
-        population = self.population_step(half_ns)
-        decay = np.exp(-half_ns * loss)
-        blocks, rate = _lab_coherence_blocks(self._transfer_layout, loss, half_ns)
-        for array in (population, decay, *blocks):
-            array.setflags(write=False)
-        return LabBathStep(population, decay, blocks, rate)
+        loss.setflags(write=False)
+        return LabBathGenerator(self.population_generator, loss, self._transfer_layout)
+
+    def lab_step(self, model: SecularModel, half_ns: float) -> "LabBathStep":
+        """Build a phase-free map for half_ns ns in this bath's energy basis.
+
+        Use a model from the same physical bath, with any segment dephasing
+        shift applied. Both (M,M) arrays and all packed block arrays are
+        read-only. Coupled blocks replace elementwise decay on their entries;
+        they are empty only when there is no transfer. This step does not
+        budget away transfer or include Hamiltonian phase.
+        """
+        return _lab_step(
+            self.population_generator,
+            coherence_decay(model),
+            self._transfer_layout,
+            half_ns,
+        )
 
     def coherence_step(
         self,
@@ -698,6 +705,9 @@ class CoherenceBlocks(NamedTuple):
 class LabBathStep(NamedTuple):
     """Immutable population, pair decay and coupled maps for a lab-basis step.
 
+    populations is the (M,M) column map for populations. decay is the (M,M)
+    array of factors for coherences; ignore its diagonal. blocks supplies
+    replacement maps for the coupled entries, not an additive correction.
     transfer_rate bounds the trace-norm error of omitting transfer per ns of
     bath evolution, for any density. Use the entire driven segment's duration.
     """
@@ -726,6 +736,58 @@ LAB_BATH_STEP_TYPE = types.NamedTuple(
 )
 _READONLY_UNITARY = types.Array(types.complex128, 2, "C", readonly=True)
 _LAB_FRAMES = types.UniTuple(types.complex128[::1], 2)
+
+
+def _population_step(generator: NDArray[np.float64], ns: float) -> NDArray[np.float64]:
+    return np.asarray(expm(ns * generator), dtype=np.float64)
+
+
+@dataclass(frozen=True)
+class LabBathGenerator:
+    """Phase-free bath for variable step lengths, with segment shifts resolved.
+
+    Q and the transfer layout are borrowed from SecularBathMap. Loss includes
+    any dephasing shift; no Hamiltonian or initial density enters the maps.
+    """
+
+    population_generator: NDArray[np.float64]
+    loss: NDArray[np.float64]
+    _transfer_layout: _TransferLayout | None
+
+    @property
+    def has_transfer(self) -> bool:
+        return self._transfer_layout is not None
+
+    def scalar_maps(self, ns: float) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return new (M,M) real population and coherence maps for ns of bath time.
+
+        The first maps a column of populations. The second multiplies
+        off-diagonal entries; ignore its diagonal. Neither map includes
+        Hamiltonian phase. This drops coherence transfer even when present.
+        Use it only without transfer or after the caller has justified omission;
+        otherwise use step().
+        """
+        return _population_step(self.population_generator, ns), np.exp(-ns * self.loss)
+
+    def step(self, ns: float) -> LabBathStep:
+        """Build a read-only map; coupled blocks replace decay on their entries."""
+        return _lab_step(
+            self.population_generator, self.loss, self._transfer_layout, ns
+        )
+
+
+def _lab_step(
+    generator: NDArray[np.float64],
+    loss: NDArray[np.float64],
+    layout: _TransferLayout | None,
+    ns: float,
+) -> LabBathStep:
+    population = _population_step(generator, ns)
+    decay = np.exp(-ns * loss)
+    blocks, rate = _lab_coherence_blocks(layout, loss, ns)
+    for array in (population, decay, *blocks):
+        array.setflags(write=False)
+    return LabBathStep(population, decay, blocks, rate)
 
 
 def _empty_coherence_blocks() -> CoherenceBlocks:
