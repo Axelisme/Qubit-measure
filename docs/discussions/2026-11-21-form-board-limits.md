@@ -17,15 +17,15 @@ basis:
 
 ## 結論
 
-使用者 2026-11-21 先選 Run 開頭檢查，後改判不加檢查。Guide 寫給懂物理、沒看過實作的讀者，只寫實驗和它的行為。四種既有 Run 錯誤的症狀、判讀與改法放知識庫。這次只修 `reset_check` 與 CPMG 原本不能執行的預設，不依板子容量改 Length Rabi 的初值。[ADR-0075〈判讀依據放知識庫〉](../adr/0075-agent-interface-layers.md#判讀依據放知識庫)記文件分工；[ADR-0073〈板子限制先不加程式檢查〉](../adr/0073-measure-form-derivation.md#板子限制先不加程式檢查)記檢查取捨。
+使用者 2026-11-21 先選 Run 開頭檢查，後改判不加檢查。Guide 寫給懂物理、沒看過實作的讀者，只寫實驗和它的行為。四種既有 Run 錯誤的症狀、判讀、改法與 FTF 案例放知識庫。這次只修 `reset_check` 與 CPMG 原本不能執行的預設，不依板子容量改 Length Rabi 的初值。[ADR-0075〈判讀依據放知識庫〉](../adr/0075-agent-interface-layers.md#判讀依據放知識庫)記文件分工；[ADR-0073〈板子限制先不加程式檢查〉](../adr/0073-measure-form-derivation.md#板子限制先不加程式檢查)記檢查取捨。
 
 ## 為什麼不提早檢查板子
 
-第一張離線牆鐘表中，本題處理的七個實驗都以預設值失敗。`singleshot/len_rabi` 跑過 23 點，第 24 點才撞 generator 的 8192 samples 上限；錯誤沒有換算表單的 µs 或指出要改哪一欄。當時 Open／Reset 捕捉的是 point、alias、library，板子設定到 Run 才和 cfg 一起交給 program。另一個失敗的 chain length 是 pulse 與 ADC 視窗時序，見[另題的時序取捨](2026-11-21-readout-timing-defaults.md)，不是板子容量。
+第一張離線牆鐘表中，本題處理的七個實驗都以預設值失敗。`singleshot/len_rabi` 跑過 23 點，第 24 點才撞 generator 的 8192 samples 上限；錯誤沒有換算表單的 µs 或指出要改哪一欄。當時 Open／Reset 捕捉的是 point、alias、library，板子設定到 Run 才和 cfg 一起交給 program。同一張表的 chain length 也以預設值失敗，原因是 pulse 與 ADC 視窗時序，見[另題的時序取捨](2026-11-21-readout-timing-defaults.md)，不是板子容量。
 
-- 在 adapter Run 開頭拒絕可以更早指出欄位，但要加 `program` 能力查詢、修改各實驗。另加 Run 前 preflight 還會擴大 admission。使用者認為需求不足以負擔維護成本，接受 cfg 只做自然的簡單檢查、Run 黑箱可能中途報錯。
+- 初案在 `adapter.run` 開頭拒絕，可以更早指出欄位，但要加 `program` 能力查詢、修改各實驗。當時額外實驗驗證放在這個入口；框架不提供 Run 前 hook。另加 preflight 還會擴大 admission。使用者認為需求不足以負擔維護成本，接受 cfg 只做自然的簡單檢查、Run 黑箱可能中途報錯。
 - 使用者改選先補 guide，再把判讀移到知識庫，最後連不帶數字的板子限制也不放 guide。知識庫按症狀寫一條 judge，給候選原因和辨別方法。Guide 仍寫操作員會看到的 gain 初值。
-- Length Rabi 保留 x180 形狀和四倍長的上限：按板子縮短會讓初值不一致；一律換 flat top 或 constant 會改變擬合與回寫的 π pulse 長度含義。使用者也確認 `singleshot/t1_tone` 無 T1 時的 150 µs 終點若超過單一 pulse 編碼容量，仍屬板子限制，不改初值。[ADR-0086〈支援格與模擬器邊界〉](../adr/0086-simulator-charter.md#支援格與模擬器邊界)處理的是實機契約內的程式模擬不準時如何退讓；此處根據實機 bitfile 的 profile，實機也會拒絕。
+- Length Rabi 保留 x180 形狀和四倍長的上限：按板子縮短會讓初值不一致；一律換 flat top 或 constant 會改變擬合與回寫的 π pulse 長度含義。使用者也確認 `singleshot/t1_tone` 無 T1 時的 150 µs 終點在該板子已超過單一 pulse 的編碼容量，但這是板子限制，不改初值。[ADR-0086〈支援格與模擬器邊界〉](../adr/0086-simulator-charter.md#支援格與模擬器邊界)處理的是實機契約內的程式模擬不準時如何退讓；此處根據實機 bitfile 的 profile，實機也會拒絕。
 
 ## 哪些預設值該改
 
@@ -37,4 +37,4 @@ CPMG 的 Minimum time 原為 1 µs，預設 16 次 refocusing 時每段約 31 ns
 
 設計者代裁，任一脈衝使用取樣點定義的 arbitrary waveform 時也留空必填，即使兩個 pulse 都已校準。保留原公式，不讓表單為此去讀樣本資產；Run 仍檢查實際長度。使用者 2026-11-21 隨同一批代裁追認。
 
-原牆鐘表與問答未入庫。[實驗 Run 牆鐘](../../tools/README.md#實驗-run-牆鐘)有重跑入口；數字用 [qick_216_v2 profile](../../zcu_lab/simulation_envs/profiles/qick_216_v2.yaml)核對。
+原牆鐘表未入庫。[實驗 Run 牆鐘](../../tools/README.md#實驗-run-牆鐘)有重跑入口；數字用 [qick_216_v2 profile](../../zcu_lab/simulation_envs/profiles/qick_216_v2.yaml)核對。

@@ -227,7 +227,7 @@
 - 2026-11-21 [Gain 的表單只驗純量，掃描超界留給 Run](2026-11-21-form-gain-range.md)：驗證範圍。沿用純量 `Gain`，撤回一般 sweep 的端點投影，Mux 保留依 participants 的驗證。
 - 2026-11-21 [Readout 初值採用固定長度差與線寬推導的等待](2026-11-21-readout-timing-defaults.md)：時序初值。兩個舊掃描保留 readout 與 ADC 視窗長度差，mux 等待用五個光子衰減時間作起點。
 - 2026-11-22 [實驗圖放判讀重點，採集資訊進摘要](2026-11-22-presentation-rules.md)：呈現規範。以讀者判讀需求決定圖、摘要和 guide 各寫什麼，初版的一維頻譜例外後來取消。
-- 2026-11-22 [一維量測點有擬合就不連線，有 shot 統計就畫 SEM](2026-11-22-data-point-lines.md)：連線與誤差棒。一維頻譜也畫可估的 SEM，wrapped phase 只斷跨切口、恰半圈和缺值的線段。
+- 2026-11-22 [一維量測點有擬合就不連線，能估 shot SEM 就畫棒](2026-11-22-data-point-lines.md)：連線與誤差棒。一維頻譜也畫可估的 SEM，wrapped phase 只斷跨切口、恰半圈和缺值的線段。
 - 2026-11-22 [GUI 與 MCP 共用 Analyze 摘要，analysis 算 shot SEM](2026-11-22-shared-presentation-facts.md)：呈現分工。摘要重用 cfg 和已回傳的施加值，不為顯示新增採集事實或擴大 RunMetadata。
 - 2026-11-23 [平均 IQ 的投影按同類實驗保持一致](2026-11-23-mean-iq-plot-projection.md)：投影。當時以一維條紋和二維頻譜為例，說明何時用主軸、何時逐 bias 扣背景再取幅值。
 - 2026-11-23 [Live 圖不重複顯示 GUI 進度](2026-11-23-live-no-progress.md)：圖形呈現。全面移除進度計數，仍可標記資料來源類別和判讀所需資訊。

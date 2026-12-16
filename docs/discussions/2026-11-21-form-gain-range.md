@@ -15,23 +15,23 @@ basis:
 
 ## 結論
 
-使用者 2026-11-21 裁定只重用既有 `Gain` 檢查純量。當時 `PulseCfg.gain` 和 `PulseReadoutCfg.gain` 用閉區間 [-1, 1]，表單標出超界欄位。一般掃描維持 `SweepCfg`、不檢查表單端點，超界點在 acquisition 前由 Run 拒絕。Mux 保留依參與者的既有檢查。撤回的掃描投影不留相容分支。[ADR-0073〈表單只做現成機制做得到的簡單檢查〉](../adr/0073-measure-form-derivation.md#表單只做現成機制做得到的簡單檢查)記現行分界。
+使用者 2026-11-21 裁定只重用既有 `Gain` 檢查純量。當時 `PulseCfg.gain` 和 `PulseReadoutCfg.gain` 用閉區間 [-1, 1]，表單標出超界欄位。一般掃描維持 `SweepCfg`、不檢查表單端點，超界點在 acquisition 前由 Run 拒絕。Mux 保留依參與者的既有檢查。掃描投影和五種特例在落地前撤回，不留相容分支或舊檢查。[ADR-0073〈表單只做現成機制做得到的簡單檢查〉](../adr/0073-measure-form-derivation.md#表單只做現成機制做得到的簡單檢查)記現行分界。
 
 ## 從預設值問題到手動輸入檢查
 
-起因是 `reset_check` 的四倍 gain Stop 可能超過 1，但[修公式](2026-11-21-form-board-limits.md)和拒絕手填值是兩題。使用者原以為 Pydantic annotation 就能限範圍。純量可以直接重用，但 `SweepCfg` 不知道欄位是 gain；Range、Center 和 Step 的有效端點可能都要算。當時有 34 個欄位要接到掃描限制，且要顧四種輸入模式。逐實驗驗證雖不需共用投影，卻會分散相同界限，core validator 也不會自然在對應表單列標錯。
+起因是 `reset_check` 的四倍 gain Stop 可能超過 1，但[修公式](2026-11-21-form-board-limits.md)和拒絕手填值是兩題。使用者原以為 Pydantic annotation 就能限範圍。純量可以直接重用，但 `SweepCfg` 不知道欄位是 gain；Range、Center 和 Step 的有效端點可能都要算。當時有 34 個欄位要接到掃描限制，且要顧四種輸入模式。逐實驗驗證雖不需共用投影，卻會分散相同界限，core validator 也不會自然在對應表單列標錯，因此不採用。
 
-使用者的判準是：不改量測行為的檢查，能靠自然、簡單的機制就做，太複雜的留在 Run。2026-11-11 已質疑獨為 gain 加 sweep 型別，要多種 sweep 有同類需求才值得共用。早期代裁漏查這個先例。維護者只有使用者一人，使用者最後以維護成本為由，選只在兩個純量欄位加既有 annotation。Run 的 `MyProgramV2.add_pulse` 檢查保留，仍保護非表單呼叫。
+使用者的判準是：不改量測行為的檢查，能靠自然、簡單的機制就做，太複雜的留在 Run。2026-11-11 已質疑獨為 gain 加 sweep 型別，要多種 sweep 有同類需求才值得共用。早期代裁漏查這個先例，原對話未入庫。當時沒有第二種 sweep 提出同類需求。維護者只有使用者一人，使用者最後以維護成本為由，選只在兩個純量欄位加既有 annotation。Run 的 `MyProgramV2.add_pulse` 檢查保留，仍保護 QICK 呼叫和非表單呼叫者。
 
 ## 為什麼撤回掃描投影
 
-設計者一度代裁增加 bounds metadata、`GainSweepCfg` 和 form adapter 的端點投影。實作需要五種特例，沒有一項是使用者逐項裁定：
+設計者一度代裁增加 bounds metadata、`GainSweepCfg` 和 form adapter 的端點投影，集中界限並在掃描表單標錯。五種特例都不改正常量測行為，也沒有由使用者逐項裁定或覆核：
 
-1. Center／Step 不一定有 Start／Stop 列，要另定哪一列標錯。
-2. 合法的 Stop 1 可因浮點投影變成 1.0000000000000002，要加容差和夾值。
+1. Center／Step 沒有可標示的 Start／Stop 列，要依有效端點及可改的值，在 Center、Span 或 Step 中選一列。
+2. 合法的 Stop 1 會因浮點投影 −0.7 + 0.1 × 17 得到 1.0000000000000002，嚴格比較會誤拒，要加相對容差和端點夾值。
 3. 夾值可能讓 Step 不符合原生一致性，要重算交付的步長。
 4. 預覽也必須吃夾值後的投影，以免畫面與交付值不同。
-5. 夾值可能讓多點掃描兩端重合，要另拒重複掃同一點。
+5. 夾值可能讓多點掃描兩端重合，四種模式都要從整欄拒絕重複掃同一點。
 
 ## Run 與 Mux 的邊界
 

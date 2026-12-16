@@ -20,12 +20,12 @@ basis:
 
 ## 一個理由只顯示一次
 
-使用者 11-16 曾指出畫面有兩個問題卻出現四處提示。當時決定能定位的原因放欄位下，其他留摘要（Git `8ea32f872`）。12-03 比較三種做法：只補 Run tooltip 能修一個漏報，仍讓 FormEditor、Run 和 wire 各自組裝；把拒絕一律記成欄位錯誤會誤擋已還原的有效輸入；拒絕後彈窗或留欄旁記錄又增加確認或清除機制。使用者接受狀態列，並要求以結果的機制最簡單為準，不比改動行數。
+使用者 11-16 曾指出畫面有兩個問題卻出現四處提示。當時決定能定位的原因放欄位下，其他留摘要（Git `8ea32f872`）。只補 Run tooltip 的 lowering 理由能修正「提示去找紅字、欄位卻沒紅字」，仍讓 FormEditor、Run 和 wire 各自組裝。把操作拒絕一律記成欄位錯誤，會誤擋已還原的有效輸入；彈窗或留欄旁記錄又增加確認或清除機制。使用者接受狀態列，要求比哪種機制最少地方要合併理由、決定阻擋和清除錯誤，不比改動行數。
 
-當時 TabFormResource 先求值已接受的 Form，通過才轉 native cfg。Qt 用診斷顯示錯誤，能求值的欄仍可 preview；有預覽不表示能 Run。若欄位還留著無效文字，它是要修的輸入。只有兩個理由確實指向同一欄時，本地解析理由才覆蓋。例如 Start 正顯示無效的 `-` 時，native `sweep.start` 仍可能是起點與 rounds 衝突，應留在摘要。同路徑不代表同欄，切換模式後 native `expts` 也未必對應 `n`。不讓 Qt 猜，由生成器證明路徑對應，widget 判斷欄位是否可見。未轉換的 JSON 清單可在整個 Participants 欄下指 `participants.0`；折疊或換元素時把原因移到摘要，不再複印。
+當時 TabFormResource 先求值已接受的 Form，通過才轉 native cfg。Qt 用診斷顯示錯誤，能求值的欄仍可 preview；有預覽不表示能 Run。若欄位還留著無效文字，它是要修的輸入。只有兩個理由確實指向同一欄時，本地解析理由才覆蓋。例如 Start 正顯示無效的 `-`，若 native `sweep.start` 另有驗收範例的起點與 rounds 衝突，後者不是同一欄的解析錯，應留在摘要。同路徑不代表同欄，切換模式後 native `expts` 也未必對應 `n`。不讓 Qt 猜，由生成器證明路徑對應，widget 判斷欄位是否可見。未轉換的 JSON 清單可在整個 Participants 欄下指 `participants.0`；折疊或換元素時把原因移到摘要，不再複印。
 
 ## 不改哪些邊界
 
-- Run 提交仍由 owner 檢查當下的 cfg、連線、控制權和互斥；執行期錯誤不回填表單。[Measure 的 tab admission](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission)有放行與 Run 區計數規則。
-- Measure editor 在折疊取消 idle commit 時只沿用文字 parser 檢查語法，不提交。其他宿主不採用這套診斷／提交政策；MCP 只讀已接受草稿，wire 不帶 Qt 文字或折疊狀態。現行 [FormEditor](../../lib/zcu_tools/gui/widgets/form/README.md)與 [MCP Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)分別寫畫面與路徑。
+- Run 提交仍由 owner 檢查當下的 cfg、連線、控制權和互斥。只有執行期才成立的條件留給原 owner，執行期錯誤不回填表單。[Measure 的 tab admission](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission)有放行與 Run 區計數規則。
+- Measure editor 在折疊取消 idle commit 時只沿用文字 parser 檢查語法，不提交。Owner command 回來時，舊 scope 若已關閉就不再碰畫面，見 [ADR-0067〈GUI callback lifetime〉](../adr/0067-gui-application.md#gui-callback-lifetime)。其他宿主不採用這套診斷／提交政策；MCP 只讀已接受草稿，wire 不帶 Qt 文字或折疊狀態。現行 [FormEditor](../../lib/zcu_tools/gui/widgets/form/README.md)與 [MCP Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)分別寫畫面與路徑。
 - 同批修了 Writeback 單位顯示：Current 寫 0.125 µs，Proposed 的輸入框旁已有單位，輸入 0.125 即可。只改呈現，不改輸入格式、數值或 Apply。
