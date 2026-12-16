@@ -6,10 +6,12 @@ from struct import pack
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import njit, types
 from numpy.typing import NDArray
 
-from ._jump_paths import JumpPaths, PathRates, PathStep, draw_waves
+from zcu_tools.simulate.compilation import warmup_njit
+
+from ._jump_paths import PATH_RATES_TYPE, JumpPaths, PathRates, PathStep, draw_waves
 from ._mode_basis import cavity_mode_basis
 from ._time import adc_to_device_time_ns
 from ._trajectories import PathFields
@@ -62,7 +64,27 @@ class _ProjectedPrefix(NamedTuple):
     rows: NDArray[np.complex128]
 
 
-@njit(nogil=True, cache=True)
+complex128 = types.complex128
+float64 = types.float64
+int64 = types.int64
+_STEP_ARRAYS = (int64[::1], float64[::1], int64[::1])
+_PATH_STEP = types.NamedTuple(_STEP_ARRAYS, PathStep)
+_PATH_WAVE = types.NamedTuple((int64[::1], float64[::1], complex128[:, ::1]), _Wave)
+_PATH_STATE = (_PATH_WAVE, _PATH_STEP)
+_CAVITY_GENERATORS = complex128[:, :, ::1]
+_SCATTERING = complex128[::1]
+_GRID_SUMS = types.NamedTuple(
+    (float64[::1], complex128[::1], complex128[:, ::1], complex128[:, ::1])
+    + (complex128[:, :, :, ::1], complex128[:, :, :, ::1], types.boolean),
+    _GridSums,
+)
+_GRID_OBSERVATION = (_CAVITY_GENERATORS, _SCATTERING, _GRID_SUMS, *_PATH_STATE)
+_FLAT_PULSE = types.Tuple((float64, float64, complex128, float64))
+_COUPLING = types.Tuple((complex128[:, ::1], types.boolean[::1]))
+_FLAT_DRIVE = (_CAVITY_GENERATORS, complex128[::1], _FLAT_PULSE, _COUPLING)
+
+
+@warmup_njit("(complex128[:, ::1], float64)", nogil=True)
 def _exp2(matrix, duration):
     """Exact scalar or two-dimensional exponential, including defective modes."""
     if matrix.shape[0] == 1:
@@ -72,6 +94,7 @@ def _exp2(matrix, duration):
     return cosine * np.eye(2, dtype=np.complex128) + sine * reduced
 
 
+# The exp2 helpers only run inlined inside the warmed callers.
 @njit(inline="always", cache=True)
 def _exp2_terms(matrix):
     mean = (matrix[0, 0] + matrix[1, 1]) / 2
@@ -104,7 +127,7 @@ def _exp2_into(terms, duration, identity, matrix):
             matrix[i, j] = cosine * identity[i, j] + sine * reduced[i, j]
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(complex128[:, ::1], float64)", nogil=True)
 def _integral2(matrix, duration):
     """Scaling/squaring phi1 without a spectral division or inverse guard."""
     size = np.max(np.abs(matrix)) * duration * 2
@@ -125,7 +148,12 @@ def _integral2(matrix, duration):
     return integral
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(*_FLAT_DRIVE, float64[::1], none)",
+    "(*_FLAT_DRIVE, float64[::1], int64[:, ::1])",
+    "(*_FLAT_DRIVE, float64[::1], Optional(int64[:, ::1]))",
+    nogil=True,
+)
 def _flat_baselines(a, v, pulse, driven_solution, times, state_pairs):
     start, stop, incident, omega = pulse
     coupling, safe = driven_solution
@@ -152,7 +180,10 @@ def _flat_baselines(a, v, pulse, driven_solution, times, state_pairs):
     return fields
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_CAVITY_GENERATORS, complex128, float64, complex128[:, ::1], float64[::1])",
+    nogil=True,
+)
 def _driven_grid_baselines(a, incident, omega, coupling, ages):
     """Evaluate the original forced-field arithmetic at exact pulse ages."""
     fields = np.empty((len(ages), len(a), 2), dtype=np.complex128)
@@ -175,7 +206,10 @@ def _driven_grid_baselines(a, incident, omega, coupling, ages):
     return fields + 0j
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[:, ::1], _SCATTERING, float64[::1], complex128[::1])",
+    nogil=True,
+)
 def _build_projected_prefix(a, scattering, times, oscillator):
     rows = np.zeros((len(times) + 1, len(scattering)), dtype=np.complex128)
     for i, time in enumerate(times):
@@ -184,7 +218,12 @@ def _build_projected_prefix(a, scattering, times, oscillator):
     return rows
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(*_GRID_OBSERVATION, none)",
+    "(*_GRID_OBSERVATION, "
+    "types.NamedTuple((int64[::1], complex128[:, :, ::1]), _ProjectedPrefix))",
+    nogil=True,
+)
 def _segment_sums(a, scattering, grid, wave, step, projected=None):
     shots, right, _ = step
     times, oscillator, prefix, _, powers, sums, uniform = grid
@@ -221,7 +260,7 @@ def _segment_sums(a, scattering, grid, wave, step, projected=None):
     return output
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(*_GRID_OBSERVATION, complex128[:, ::1])", nogil=True)
 def _segment_traces(a, scattering, grid, wave, step, output):
     shots, right, _ = step
     times, oscillator, _, samples, _, _, _ = grid
@@ -239,7 +278,11 @@ def _segment_traces(a, scattering, grid, wave, step, output):
                 output[shot, sample] -= oscillator[sample] * (scattering @ field)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_CAVITY_GENERATORS, Tuple(_STEP_ARRAYS), complex128[:, :, ::1], _PATH_WAVE, boolean)",
+    "(_CAVITY_GENERATORS, _PATH_STEP, complex128[:, :, ::1], _PATH_WAVE, boolean)",
+    nogil=True,
+)
 def _jump_memory(a, step, baselines, wave, paired):
     """Update cavity memory in place for the jumps in ``step``.
 
@@ -613,7 +656,16 @@ class _FlatModes(NamedTuple):
     scattering: NDArray[np.complex128]
 
 
-@njit(nogil=True, cache=True)
+_FLAT_GRID = types.NamedTuple(
+    (float64[::1], complex128[:, ::1], complex128[:, :, ::1]), _FlatGrid
+)
+_FLAT_MODES = types.NamedTuple(
+    (complex128[:, ::1], complex128[:, :, ::1], complex128[:, ::1]), _FlatModes
+)
+_DRAW_INPUTS = (int64[::1], types.UniTuple(float64, 2), PATH_RATES_TYPE, types.npy_rng)
+
+
+@warmup_njit("(_FLAT_MODES, float64[::1], complex128[::1])", nogil=True)
 def _memory_prefix(modes, times, oscillator):
     states, count = modes.decay.shape
     rows = np.zeros((states, len(times) + 1, count), np.complex128)
@@ -629,7 +681,7 @@ def _memory_prefix(modes, times, oscillator):
     return rows
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(_FLAT_MODES, _FLAT_GRID, *_PATH_STATE, complex128[::1])", nogil=True)
 def _jumped_sums(modes, grid, wave, step, output):
     """Accumulate a wave's vacuum and two-mode memory prefix differences."""
     for i, shot in enumerate(step.shots):
@@ -647,7 +699,7 @@ def _jumped_sums(modes, grid, wave, step, output):
             )
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(*_FLAT_DRIVE, *_PATH_STATE)", nogil=True)
 def _advance_flat_memory(a, v, pulse, coupling, wave, step):
     paired = len(a) > 2
     pairs = None
@@ -661,7 +713,11 @@ def _advance_flat_memory(a, v, pulse, coupling, wave, step):
         wave.left[shot] = step.right[i]
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(Tuple(_FLAT_DRIVE), Tuple((_FLAT_MODES, UniTuple(_FLAT_GRID, 1))), *_DRAW_INPUTS)",
+    "(Tuple(_FLAT_DRIVE), Tuple((_FLAT_MODES, UniTuple(_FLAT_GRID, 2))), *_DRAW_INPUTS)",
+    nogil=True,
+)
 def _draw_flat_integrals(drive, prefixes, initial, window, rates, rng):
     """Draw the original waves and integrate only the shots that jump."""
     a, v, pulse, coupling = drive
@@ -711,7 +767,11 @@ def _draw_flat_integrals(drive, prefixes, initial, window, rates, rng):
     return steps, jumped, output
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(float64[:, :, ::1], none, float64[::1])",
+    "(float64[:, :, ::1], float64[:, :, ::1], float64[::1])",
+    nogil=True,
+)
 def _needs_rounding(clean, noise, margins):
     eps = np.finfo(np.float64).eps
     for shot in range(clean.shape[0]):

@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType, ModuleType
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import zcu_tools
 from zcu_tools.cfg_model import TemplateDef
@@ -20,6 +20,9 @@ from zcu_tools.resources.entry.registry import ComponentRegistry
 
 import zcu_lab
 from zcu_lab.workflows.common.calibration_modules import Calibrated
+
+if TYPE_CHECKING:
+    from zcu_tools.gui.app.fluxdep.state import SpecType
 
 
 class ExperimentRegistrar(Protocol):
@@ -54,6 +57,8 @@ class LabDefinitions[C]:
     SpectrumResult and raises ValueError for unsupported component definitions.
     component_flux_context_provider projects component flux frames/default devices
     and raises ValueError for unsupported kinds. Neither callback reads hardware.
+    fluxdep_experiment_types maps accepted native run names to Spectrum Type.
+    dispersive_experiments lists native run names accepted by one-tone Skip.
 
     Construction only retains declarations. Entry behaviors perform registration;
     no caller should mutate template contents after publishing this description.
@@ -68,6 +73,8 @@ class LabDefinitions[C]:
     logging_namespaces: tuple[str, ...]
     fluxdep_export_planner: ExportPlanner
     component_flux_context_provider: ComponentFluxProvider
+    fluxdep_experiment_types: Mapping[str, SpecType]
+    dispersive_experiments: frozenset[str]
 
 
 def lab_definitions() -> LabDefinitions[Calibrated]:
@@ -84,6 +91,14 @@ def lab_definitions() -> LabDefinitions[Calibrated]:
     from zcu_lab.templates import TEMPLATES
     from zcu_lab.workflows.registry import build_registry
 
+    onetone_flux_experiments = frozenset({"onetone/flux_dep", "OneTone/flux"})
+    # ADR-0072: the lab defines its run names; the apps only match them.
+    fluxdep_experiment_types: dict[str, SpecType] = {
+        **dict.fromkeys(onetone_flux_experiments, "OneTone"),
+        "twotone/flux_dep": "TwoTone",
+        "twotone/flux_dep/freq": "TwoTone",
+        "TwoTone/flux": "TwoTone",
+    }
     return LabDefinitions(
         register_components=register_components,
         register_experiments=register_experiments,
@@ -106,4 +121,6 @@ def lab_definitions() -> LabDefinitions[Calibrated]:
         logging_namespaces=("zcu_lab",),
         fluxdep_export_planner=plan_fluxdep_export,
         component_flux_context_provider=component_flux_context,
+        fluxdep_experiment_types=MappingProxyType(fluxdep_experiment_types),
+        dispersive_experiments=onetone_flux_experiments,
     )

@@ -3,9 +3,10 @@
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from ..secular import SecularModel
 from ._sambe import eigensystem
 
@@ -29,7 +30,35 @@ class Spectrum(NamedTuple):
         return self.values.nbytes + self.vectors.nbytes + self.central.nbytes
 
 
-@njit(nogil=True, cache=True)
+# Probes use the freshly diagonalized spectrum. Playback uses the same arrays
+# after build() makes them read-only. The LAPACK eigenvectors remain F-contiguous.
+_BUILD_SPECTRUM = types.NamedTuple(
+    (
+        types.float64[::1],
+        types.complex128[::1, :],
+        types.complex128[:, ::1],
+        types.int64,
+        types.float64,
+    ),
+    Spectrum,
+)
+_PLAYBACK_SPECTRUM = types.NamedTuple(
+    (
+        types.Array(types.float64, 1, "C", readonly=True),
+        types.Array(types.complex128, 2, "F", readonly=True),
+        types.Array(types.complex128, 2, "C", readonly=True),
+        types.int64,
+        types.float64,
+    ),
+    Spectrum,
+)
+
+
+@warmup_njit(
+    "(_BUILD_SPECTRUM, float64)",
+    "(_PLAYBACK_SPECTRUM, float64)",
+    nogil=True,
+)
 def endpoint(spectrum: Spectrum, time: float) -> NDArray[np.complex128]:
     """Reconstruct physical U(time) from a central harmonic input, time in ns."""
     values, vectors, central, modes, frequency = spectrum
@@ -45,7 +74,7 @@ def endpoint(spectrum: Spectrum, time: float) -> NDArray[np.complex128]:
     return (summed * np.exp(-2j * np.pi * values * time)) @ central
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(_BUILD_SPECTRUM,)", nogil=True)
 def _probes(spectrum):
     size = spectrum.central.shape[1]
     result = np.empty((9, size, size), dtype=np.complex128)

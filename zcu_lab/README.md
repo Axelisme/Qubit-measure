@@ -35,6 +35,8 @@
 | `logging_namespaces` | GUI launcher 使用的額外 logger namespace tuple。 |
 | `fluxdep_export_planner` | [`zcu_lab.fluxdep_export.plan_fluxdep_export`](fluxdep_export.py) 提出元件寫回。 |
 | `component_flux_context_provider` | [`zcu_lab.component_flux.component_flux_context`](component_flux.py) 投影元件 flux frame 與預設裝置。 |
+| `fluxdep_experiment_types` | `zcu_lab.assembly` 的掃 flux 實驗名到 OneTone／TwoTone 對照。Fluxdep 用鍵篩選 Skip，用值預選 Type。 |
+| `dispersive_experiments` | `zcu_lab.assembly` 的 one-tone 掃 flux 實驗名。Dispersive 用它篩選 Skip。 |
 
 Measure 先註冊 components，接著以 `lab.templates` 建 `Registry` 並呼叫 `lab.register_experiments(registry)`。Reload 只重建 adapter catalog，保留範本和既有元件註冊，不再 bootstrap components。發布後不要修改範本內容，frozen dataclass 不會遞迴凍結範本。
 
@@ -44,7 +46,7 @@ Measure 先註冊 components，接著以 `lab.templates` 建 `Registry` 並呼�
 
 ### Fluxdep 的寫回與元件 flux
 
-撰寫 lab fluxdep callback 時，從 [`zcu_tools.gui.app.fluxdep.core`](../lib/zcu_tools/gui/app/fluxdep/core.py) import `ExportPlanner` 和 `ComponentFluxProvider`。兩個型別不需要 Qt 或 GUI state。`ExportPlanner` 接收 `(component: ComponentSchema, spectrum: SpectrumResult)`，回傳 `ComponentExportPlan`。第二個參數是已對齊的 [`zcu_tools.analysis.fluxdep.models.SpectrumResult`](../lib/zcu_tools/analysis/fluxdep/models.py)，不是 GUI 的 `AlignmentPublication`。呼叫者不用提供 `inherited_from`。
+撰寫 lab fluxdep callback 時，從 [`zcu_tools.gui.app.fluxdep.core`](../lib/zcu_tools/gui/app/fluxdep/core.py) import `ExportPlanner` 和 `ComponentFluxProvider`。兩個型別不需要 Qt 或 GUI state。`ExportPlanner` 接收 `(component: ComponentSchema, spectrum: SpectrumResult)`，回傳 `ComponentExportPlan`。第二個參數是已對齊的 [`zcu_tools.analysis.fluxdep.models.SpectrumResult`](../lib/zcu_tools/analysis/fluxdep/models.py)，不是 GUI 的 `AlignmentPublication`。
 
 `plan_fluxdep_export` 取 `abs(spectrum["period"])` 當作 `flux.period.<flux_dev>` 的寫回幅度，沿用該裝置已存的 period 方向，沒有已存方向才用正值。它不改 offset 或其他裝置的 period，也不寫檔。`ComponentFluxProvider` 接收 `ComponentSchema`，回傳 [`ComponentFluxContext`](../lib/zcu_tools/analysis/flux.py)。`zcu_lab.component_flux.component_flux_context` 投影 qubit 的 flux frame 與預設裝置，不查 driver。
 

@@ -21,7 +21,7 @@ from zcu_tools.analysis.fluxdep.line_state import (
     fold_initial_lines,
     mirror_loss_at,
     move_line,
-    swap_lines,
+    require_distinct_lines,
 )
 from zcu_tools.analysis.fluxdep.line_state import (
     find_best_mirror_position as find_best_mirror_position,
@@ -286,11 +286,14 @@ class TwoLinePicker:
         role = self.selected_role
         if role is None or xdata is None:
             return
-        self._state = move_line(
+        candidate = move_line(
             self._state, role, float(xdata), min_distance=self._min_flux_dist
         )
-
-        self._apply_line_positions()
+        try:
+            self._set_lines(candidate.flux_half, candidate.flux_int)
+        except ValueError:
+            # Keep the last valid preview if the pointer lands exactly on the other line.
+            return
         self._schedule_loss_refresh()
 
     def on_release(self, xdata: float | None, ydata: float | None) -> None:
@@ -350,9 +353,9 @@ class TwoLinePicker:
             self._main_im.autoscale()
 
     def swap(self) -> None:
+        """Exchange line positions and clear selection; reject coincident lines."""
+        self._set_lines(self.flux_int, self.flux_half)
         self.clear_selection()
-        self._state = swap_lines(self._state)
-        self._apply_line_positions()
 
     def compute_aligned_positions(self) -> tuple[float, float]:
         """Mirror-loss-minimising positions without mutating artists."""
@@ -361,13 +364,20 @@ class TwoLinePicker:
         return candidate.flux_half, candidate.flux_int
 
     def apply_positions(self, flux_half: float, flux_int: float) -> None:
+        """Set finite, distinct device-axis positions and refresh line and loss artists.
+
+        Raise ValueError without changing the picker if the positions are invalid.
+        """
+        self._set_lines(float(flux_half), float(flux_int))
         self.clear_selection()
-        self._state = replace(
-            self._state, flux_half=float(flux_half), flux_int=float(flux_int)
-        )
-        self._apply_line_positions()
         center_y = 0.5 * (self._freqs[0] + self._freqs[-1])
         self._update_loss_view(self.flux_half, center_y)
 
+    def _set_lines(self, half: float, integer: float) -> None:
+        require_distinct_lines(half, integer)
+        self._state = replace(self._state, flux_half=half, flux_int=integer)
+        self._apply_line_positions()
+
     def auto_align(self) -> None:
+        """Apply mirror-aligned positions; raise ValueError if lines would coincide."""
         self.apply_positions(*self.compute_aligned_positions())

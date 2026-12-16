@@ -8,7 +8,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
-from tests.gui.app.fluxdep._window import editor, stage_button
+from tests.gui.app.fluxdep._window import close_discarding_changes, editor, stage_button
 
 
 def _background(widget) -> tuple[np.ndarray, tuple[float, float]]:
@@ -26,10 +26,10 @@ def test_onetone_line_picker_draws_the_sample_picker_background(
     ctrl = onetone_controller
     win = MainWindow(ctrl)
     try:
-        sample = editor(win)  # the window opens the aligned spectrum for sampling
+        stage_button(win, "sample").click()
+        sample = editor(win)
         assert isinstance(sample, OneToneWidget)
         expected, expected_clim = _background(sample)
-        ctrl.interactive.cancel("one")
         stage_button(win, "align").click()
         lines = editor(win)
         assert isinstance(lines, LinePickerWidget)
@@ -37,7 +37,7 @@ def test_onetone_line_picker_draws_the_sample_picker_background(
         np.testing.assert_allclose(background, expected)
         assert clim == pytest.approx(expected_clim)
     finally:
-        win.close()
+        close_discarding_changes(win)
         win.deleteLater()
         qapp.processEvents()
 
@@ -101,9 +101,9 @@ def test_twotone_line_picker_keeps_the_phase_projection_of_its_preview(
         assert not np.allclose(expected, magnitude, rtol=0, atol=1)
     finally:
         preview.deleteLater()
+    ctrl.interactive.begin_line_pick("two")
     win = MainWindow(ctrl)
     try:
-        ctrl.interactive.cancel("two")  # the window opened the sample picker
         stage_button(win, "align").click()
         lines = editor(win)
         assert isinstance(lines, LinePickerWidget)
@@ -112,6 +112,6 @@ def test_twotone_line_picker_keeps_the_phase_projection_of_its_preview(
         )
         np.testing.assert_allclose(background, expected, rtol=0, atol=1)
     finally:
-        win.close()
+        close_discarding_changes(win)
         win.deleteLater()
         qapp.processEvents()

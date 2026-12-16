@@ -136,8 +136,8 @@ Existing v1 entries require the explicit [upgrade command](../../../docs/paramet
 Startup never upgrades saved entries.
 
 The script installs a mock SoC and seven DC FakeDevices with fixed unit A. It reads files
-beside the script rather than relative to the shell cwd. Startup does not acquire,
-run numeric warmup or access hardware. The script uses the shared GUI policy,
+beside the script rather than relative to the shell cwd. It calls `env.start_warmup()`
+without running an acquisition or accessing hardware. The script uses the shared GUI policy,
 `max(1, (os.cpu_count() or 1) - 1)` workers. Eight CPUs select seven workers.
 Each cavity has its own Engine, but sources prepare one after another, so the
 worker width is not multiplied by six. Direct factory calls keep `workers=1`. Existing entries keep their edited

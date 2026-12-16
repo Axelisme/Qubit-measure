@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import hypot
 from typing import Any
 
 import numpy as np
@@ -148,7 +149,7 @@ def downsample_points(
 
         too_close = False
         for j in selected:
-            if (xs[i] - xs[j]) ** 2 + (ys[i] - ys[j]) ** 2 < threshold**2:
+            if hypot(xs[i] - xs[j], ys[i] - ys[j]) < threshold:
                 too_close = True
                 break
 

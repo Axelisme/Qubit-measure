@@ -1,9 +1,4 @@
-"""Tests for the friendly load/restore/export error messages.
-
-_friendly_io_message maps the low-level exceptions these IO actions raise (h5py /
-OSError / a bare AssertionError from a wrong file format) to a human message with
-a fix hint, keeping the raw error on a "Details:" line. Pure function — no Qt.
-"""
+"""Exercise the recovery advice at the app's error-message boundary."""
 
 from __future__ import annotations
 
@@ -34,15 +29,11 @@ def test_not_an_hdf5(tmp_path):
     assert "not a valid HDF5 file" in msg
 
 
-def test_restore_raw_file_hint_says_use_add(tmp_path):
-    f = tmp_path / "raw.hdf5"
-    f.write_text("x")
-    # load_spectrums raises a bare AssertionError on a non-processed file
-    msg = _friendly_io_message("Restore", str(f), AssertionError())
-    assert "not a processed spectrums.hdf5" in msg
-    assert "use Add instead of Restore" in msg
-    # a bare AssertionError still leaves a Details line with the type name
-    assert "AssertionError" in msg
+def test_opening_a_wrong_hdf5_format_points_to_add():
+    msg = _friendly_io_message("Open", "raw.h5", ValueError("expected v3"))
+    assert "Fluxdep v3 session" in msg
+    assert "Add spectrum…" in msg
+    assert "expected v3" in msg
 
 
 def test_export_unwritable():
@@ -53,13 +44,6 @@ def test_export_unwritable():
     msg = _friendly_io_message("Export", "/proc/x.hdf5", exc)
     assert "Could not write" in msg
     assert "not writable" in msg
-
-
-def test_export_empty_collection():
-    msg = _friendly_io_message(
-        "Export", "/tmp/x.hdf5", ValueError("no spectra to export")
-    )
-    assert "Nothing to export" in msg
 
 
 def test_no_frequency_axis():

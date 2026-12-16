@@ -20,12 +20,15 @@ from zcu_tools.gui.event_bus import BaseEventBus, BasePayload
 class FluxDepEvent(str, Enum):
     """Internal event identifiers for the fluxdep analysis pipeline."""
 
+    SESSION_OPENED = "session_opened"
     SPECTRUM_ADDED = "spectrum_added"  # a spectrum was loaded into the collection
     SPECTRUM_REMOVED = "spectrum_removed"  # a spectrum was removed
     SPECTRUM_CHANGED = "spectrum_changed"  # a spectrum's alignment/points changed
+    FLUX_JUMP_CHANGED = "flux_jump_changed"
     ACTIVE_SPECTRUM_CHANGED = "active_spectrum_changed"  # the active spectrum switched
     SELECTION_CHANGED = "selection_changed"  # cross-spectrum selection mask changed
     PROJECT_CHANGED = "project_changed"  # the project info (chip/qub/paths) changed
+    SEARCH_SETTINGS_CHANGED = "search_settings_changed"  # valid form inputs changed
     SEARCH_CHANGED = "search_changed"  # app-owned search activity changed
     FIT_CHANGED = "fit_changed"  # the database-search fit inputs or result changed
     INTERACTIVE_CHANGED = "interactive_changed"  # a live interactive context changed
@@ -36,6 +39,13 @@ class Payload(BasePayload):
     """Base for all fluxdep EventBus payloads. Subclasses set ``EVENT``."""
 
     EVENT: ClassVar[FluxDepEvent]
+
+
+@dataclass(frozen=True)
+class SessionOpenedPayload(Payload):
+    """One complete replacement of the analysis work, not a series of spectrum adds."""
+
+    EVENT: ClassVar[FluxDepEvent] = FluxDepEvent.SESSION_OPENED
 
 
 @dataclass(frozen=True)
@@ -54,6 +64,15 @@ class SpectrumRemovedPayload(Payload):
 class SpectrumChangedPayload(Payload):
     EVENT: ClassVar[FluxDepEvent] = FluxDepEvent.SPECTRUM_CHANGED
     name: str
+
+
+@dataclass(frozen=True)
+class FluxJumpChangedPayload(Payload):
+    """The loaded spectrum identified by name now has this flux_jump value."""
+
+    EVENT: ClassVar[FluxDepEvent] = FluxDepEvent.FLUX_JUMP_CHANGED
+    name: str
+    flux_jump: bool
 
 
 @dataclass(frozen=True)
@@ -76,6 +95,13 @@ class ProjectChangedPayload(Payload):
 class FitChangedPayload(Payload):
     EVENT: ClassVar[FluxDepEvent] = FluxDepEvent.FIT_CHANGED
     has_result: bool = False
+
+
+@dataclass(frozen=True)
+class SearchSettingsChangedPayload(Payload):
+    """The persisted Search form changed without changing the active search inputs."""
+
+    EVENT: ClassVar[FluxDepEvent] = FluxDepEvent.SEARCH_SETTINGS_CHANGED
 
 
 @dataclass(frozen=True)

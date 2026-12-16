@@ -20,16 +20,25 @@ class FiniteFloatSpinBox(QAbstractSpinBox):
     accepted float. Leaving incomplete text restores the last accepted value.
     clear() empties the display without changing that accepted value, so callers
     can present unknown fields through their separate nullable control.
-    Arrows change the value by 1 per step. Overflow saturates at the largest
-    finite magnitude; rounding below a float's spacing may leave it unchanged.
+    Arrows change the value by the configured step. Overflow saturates at the
+    largest finite magnitude; rounding below a float's spacing may leave it unchanged.
     valueChanged emits the new finite float only when its numeric value changes.
     """
 
     valueChanged = pyqtSignal(float)
 
-    def __init__(self, parent: QWidget | None = None) -> None:
-        """Create a zero-valued editor with optional Qt parent ownership."""
+    def __init__(
+        self, parent: QWidget | None = None, *, single_step: float = 1.0
+    ) -> None:
+        """Create a zero-valued editor with optional Qt parent ownership.
+
+        single_step is the finite positive change per arrow step; otherwise
+        raise ValueError.
+        """
+        if not isfinite(single_step) or single_step <= 0.0:
+            raise ValueError("Step must be finite and positive")
         super().__init__(parent)
+        self._single_step = single_step
         self._value = 0.0
         editor = self.lineEdit()
         if editor is None:
@@ -86,9 +95,9 @@ class FiniteFloatSpinBox(QAbstractSpinBox):
         return repr(self._value)
 
     def stepBy(self, steps: int) -> None:
-        """Add steps in units of 1; overflow saturates at ±sys.float_info.max."""
+        """Apply the configured increment per step, saturating at finite limits."""
         try:
-            candidate = self._value + steps
+            candidate = self._value + steps * self._single_step
         except OverflowError:
             candidate = float_info.max if steps > 0 else -float_info.max
         if not isfinite(candidate):

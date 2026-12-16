@@ -3,13 +3,14 @@
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from .._envelope import sample_value
 from ..kernel import SegmentTable
 from ..secular import SecularModel
-from ._dop853 import Tolerances, integrate
+from ._dop853 import TOLERANCES_TYPE, Tolerances, integrate
 
 GATE_SUBSEGMENTS = 4
 
@@ -29,7 +30,26 @@ class _MultitoneContext(NamedTuple):
     phase_factors: NDArray[np.complex128]
 
 
-@njit(nogil=True, cache=True)
+_MULTITONE_CONTEXT = types.NamedTuple(
+    (
+        types.complex128[:, ::1],
+        types.complex128[:, :, ::1],
+        types.complex128[:, :, ::1],
+        types.float64[::1],
+        types.float64[::1],
+        types.float64[::1],
+        types.float64[:, ::1],
+        types.complex128[:, ::1],
+        types.int64[::1],
+        types.float64,
+        types.complex128[:, ::1],
+    ),
+    _MultitoneContext,
+)
+_TOLERANCES = TOLERANCES_TYPE
+
+
+@warmup_njit("(float64, complex128[::1], _MULTITONE_CONTEXT)", nogil=True)
 def _multitone_rhs(time, flat, context):
     time += context.origin
     size = len(context.h0)
@@ -54,6 +74,17 @@ def _multitone_rhs(time, flat, context):
             h += z.real * context.x[tone] + z.imag * context.y[tone]
         result[phase] = (-2j * np.pi) * (h @ states[phase])
     return result.ravel()
+
+
+@warmup_njit("(_MULTITONE_CONTEXT, complex128[::1], float64, _TOLERANCES)", nogil=True)
+def _integrate_multitone_interval(
+    context: _MultitoneContext,
+    state: NDArray[np.complex128],
+    duration_ns: float,
+    controls: Tolerances,
+) -> NDArray[np.complex128]:
+    # Bind the RHS inside compiled code so the disk cache key has no dispatcher argument.
+    return integrate(_multitone_rhs, context, state, duration_ns, controls, 0.01)
 
 
 def build_multitone_endpoints(
@@ -119,13 +150,11 @@ def build_multitone_endpoints(
         boundaries = np.r_[start, knots[(knots > start) & (knots < end)], end]
         unitary = identity.copy().ravel()
         for left, right in zip(boundaries[:-1], boundaries[1:], strict=True):
-            unitary = integrate(
-                _multitone_rhs,
+            unitary = _integrate_multitone_interval(
                 context._replace(origin=float(left)),
                 unitary,
                 float(right - left),
                 controls,
-                0.01,
             )
         left_u, _, right_u = np.linalg.svd(unitary.reshape(identity.shape))
         endpoints[segment] = left_u @ right_u

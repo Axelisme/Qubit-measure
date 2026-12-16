@@ -18,11 +18,11 @@ status: accepted
 | 儀器 driver、I/O、連線資源及登記 | `device` | 實驗決定何時操作與儀器角色；GUI 操作用公開命令，活動標記只讀投影，見 [ADR-0076〈GUI 觀察與標記〉](0076-device-activity-and-readback.md#gui-觀察與標記)。歷史快照的解讀與換算分工見 [ADR-0082〈量測 fluxdep writeback 與 app Export params 分開〉](0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。 |
 | QICK 板子設定、程式編譯、取數及 arb envelope | `program` | 運用呼叫端提供的板子 profile；不保存參數或資產，也不硬編時脈或通道設定。 |
 | QICK 遠端連線能力 | `qick_remote` | 不制定 GUI 的 RPC 契約。 |
-| 可重用的分析、擬合與模型自己的公開 renderer | `analysis` | 不負責讀量測檔或替實驗決定如何作圖；分析中間檔見 [Fluxdep〈採點 checkpoint〉](../../lib/zcu_tools/gui/app/fluxdep/README.md#採點-checkpoint)。 |
+| 可重用的分析、擬合與模型自己的公開 renderer | `analysis` | 不負責讀量測檔或替實驗決定如何作圖；分析工作檔由 `resources` 讀寫。 |
 | 具名 Figure、圖的 owner 更新機制與共用診斷圖 | `plotting` | 不重算分析或定義 lab 的 live 圖樣式。 |
-| 數值模擬、共用 acquisition 邊界、凍結數值的 codec | `simulate` | 不讀量測檔或自行載入使用者的裝置佈局與環境設定；模型由呼叫端提供。 |
-| 具體環境、裝置組裝、環境讀出規劃與暖機 | `simulators` | 使用 `simulate`，不搬走通用演化、ADC、bath 或元件 Hamiltonian。 |
-| 參數、library、entry 和 waveform 資產的儲存與 I/O | `resources` | 管 YAML／JSON／CSV 和資產 formula，不解讀量測檔，也不組 QICK 執行流程。 |
+| 數值模擬、共用 acquisition 邊界、凍結數值的 codec、背景編譯的目標 | `simulate` | 不讀量測檔或自行載入使用者的裝置佈局與環境設定；模型由呼叫端提供。 |
+| 具體環境、裝置組裝、環境讀出規劃、背景編譯的啟動與等待 | `simulators` | 使用 `simulate`，不搬走通用演化、ADC、bath 或元件 Hamiltonian。 |
+| 參數、library、entry、分析工作檔和 waveform 資產的儲存與 I/O | `resources` | 管 YAML／JSON／CSV 和資產 formula，不解讀量測檔，也不組 QICK 執行流程。 |
 | 共用且無狀態的表示、格式與轉換 | `core` | 樣本驗證、雜湊及編解碼在這裡；檔案 I/O、formula 與硬體不在這裡。 |
 | 配置 schema 與多個有狀態模組共用的依賴契約 | `cfg_model` | 定義值和 Protocol，不執行 I/O。 |
 | 與實驗無關的進度列 | `progress_bar` | 不管理工作終局。GUI 進度的配置與清理由 [ADR-0066〈Runner 與工作 owner〉](0066-operation-lifecycle.md#runner-與工作-owner)分工。 |
@@ -128,9 +128,9 @@ Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 
 
 ## 分析 app 的 entry/component owner
 
-`datafile.read_spectrum_source` 讀 native 檔，`analysis.fluxdep.native` 把讀出的資料投影成光譜，`plotting.fluxdep` 畫圖。`resources.entry` 擁有 AliasTable，不判斷分析目標。`gui.app.analysis_project.core` 持有兩個分析 app 共用的 `fluxonium_components` 判斷；`gui.app.fluxdep.core` 管 fluxdep 匯出與所需的 flux context。前者不依賴後者，腳本和 GUI 共用這些 core 入口；GUI 須自行組裝目標和檢查 fit state，不能把 State 傳進匯出 helper。Predictor 和 dispersive 資源檔格式仍由 `resources` 擁有。舊 chip／qubit 目錄及舊 Fluxdep 光譜集合的離線轉換歸 `migrations/`。
+`datafile.read_spectrum_source` 讀 native 檔，`analysis.fluxdep.native` 把讀出的資料投影成光譜，`plotting.fluxdep` 畫圖。`resources.entry` 擁有 AliasTable，不判斷分析目標。`gui.app.analysis_project.core` 持有兩個分析 app 共用的 `fluxonium_components` 判斷；`gui.app.fluxdep.core` 管 fluxdep 匯出與所需的 flux context。前者不依賴後者，腳本和 GUI 共用這些 core 入口；GUI 須自行組裝目標和檢查 fit state，不能把 State 傳進匯出 helper。Predictor、dispersive 資源檔與 [Fluxdep 分析工作檔](../../lib/zcu_tools/resources/README.md#分析工作檔)的格式由 `resources` 擁有；Notebook 和 GUI 共用同一份工作檔，數值型別留在 `analysis`。舊 chip／qubit 目錄及舊 Fluxdep 光譜集合的離線轉換歸 `migrations/`。
 
-**依據。** 使用者 2026-10-20 裁定先設共用分析 app owner，10-23 選目標範圍。使用者 2026-12-12 裁定把 native 讀取與光譜投影交給各能力 owner，取代 10-27 將讀檔交分析 app 的代裁；app 專用的無頭規則仍留 app core，讓腳本不依賴其 UI。模組接縫見 [analysis project](../../lib/zcu_tools/gui/app/analysis_project/README.md) 與 [Fluxdep app](../../lib/zcu_tools/gui/app/fluxdep/README.md)。
+**依據。** 使用者 2026-10-20 裁定先設共用分析 app owner，10-23 選目標範圍。使用者 2026-12-12 裁定把 native 讀取與光譜投影交給各能力 owner，取代 10-27 將讀檔交分析 app 的代裁；app 專用的無頭規則仍留 app core，讓腳本不依賴其 UI。使用者 2026-12-15 確認分析工作檔的 owner，並確認手動匯出不因 fit 過期而拒絕，行為見 [Fluxdep〈Entry and export〉](../../lib/zcu_tools/gui/app/fluxdep/README.md#entry-and-export)。模組接縫見 [analysis project](../../lib/zcu_tools/gui/app/analysis_project/README.md) 與 [Fluxdep app](../../lib/zcu_tools/gui/app/fluxdep/README.md)。
 
 ## 開發工具的數值交接
 

@@ -75,7 +75,7 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 ## Family 優勢場景
 
-優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。預設選取以 `PARETO_DEFAULT_NAMES` 為準。這批 10 族中，3 族沿用原始列，6 族有新增預設列。加入狀態上界前，`floquet` 在這批量測中[沒有優勢列](#未找到優勢場景)。
+優勢比較沿用原始場景或追加新列，不改原始基線的 pin 與量表。預設選取以 `PARETO_DEFAULT_NAMES` 為準。這 10 族中，3 族沿用原始列，7 族有新增預設列。
 
 各列的補量只計 `first_evolve` 的 `routing.evolve`，每個樣本重建 Engine 與空 history。CPU／wall 比較各組的實測中位耗時，不跨 VM 比較。各補量中的 A/A 是同版、同 VM 各 5 次的最大配對差。末態差是全列末態 density 對獨立參考解的最大絕對差。
 
@@ -123,6 +123,8 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 - `dyson` 的預設庫列為 `feature_dyson_ftf_low_power_spectrum`，對應 `twotone/power_dep` 的 F1 低功率光譜。FTF 32 態，兩檔耦合 3.5／7.0 kHz，各掃 101 個頻點，失諧 ±0.75 MHz。202 點都用 1 µs 恆幅探針，共用 DC Gibbs 初態與一份 Dyson 路徑表。
   量測 commit 為 `fad9ed625`。整列 `first_evolve` 的 CPU／wall 中位為 3.8763／3.8861 s，比最快合格對手 `floquet_period` 快 2.229×／2.227×。A/A 最大差為 3.082%／3.283%，末態差為 5.4813e-6。預設 202 點全走 `dyson`，只作對照。
+- `floquet` 的預設庫列為 `feature_floquet_integer_stark_plateau`，對應 AC Stark 光譜。Integer 20 態，兩音同走 charge port，同起迄恆幅 1 µs，不含 ramp。Stokes 耦合 5.063 MHz，比 2↔3 裸線低 100 MHz，將 0→3 線下移 0.3 MHz。probe 耦合 0.2075 kHz，32 點掃移位後的 0→3 線 ±5 MHz，共用一個 Stark frame。
+  量測 commit 為 `bdd9b77ec`。整列 `first_evolve` 的 CPU／wall 中位為 22.289／22.300 s，比唯一合格對手 `dop853` 快 5.041×／5.040×。A/A 最大差為 2.019%／2.010%，末態差為 1.24e-6。預設 32 點全走 `floquet`，只作對照。固定 `common_frame` 未過精度 guard，照跑一次的末態差為 3.21e-4，仍比 `floquet` 慢 6.683×／6.681×。
 
 ### Dyson 的其他候選
 
@@ -136,9 +138,9 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 
 兩列 FTF 的固定 `single_tone_rwa` 未過 guard，`floquet_period` 與 `t6` 仍合格且更快。
 
-### 未找到優勢場景
+### Floquet 的其他候選
 
-`floquet` 的兩個 Integer 20 態 Stark 掃頻候選都合格，但都慢於 `dop853`，所以只留在 index，不進預設集合。兩音同走 charge port。Stokes 比 2↔3 裸線低 100 MHz，探針掃 0↔3 附近。每列共用一個 Stark frame，所有點都走 modal Dyson。
+`floquet` 另有兩個較短的 Integer 20 態 Stark 掃頻候選。兩列都合格，但都慢於 `dop853`，所以只留在 index，不進預設集合。兩音同走 charge port。Stokes 比 2↔3 裸線低 100 MHz，探針掃 0↔3 附近。每列共用一個 Stark frame，所有點都走 modal Dyson。
 量測使用加入狀態上界前的 guard，當時的 k=0 omission 上界限制平頂長度。兩列都取各自限時的 98%，向下捨到 1 ps。
 
 兩列的量測 commit 為 `252f720aa`。表中耗時是各列完整 `first_evolve` 的 CPU／wall 中位秒數。耗時與末態差均依 `floquet`、`common_frame`、`dop853` 的順序列出。
@@ -163,7 +165,7 @@ Single 與 integer 分別使用 40 native／21 retained 和 80 native／20 retai
 | 20 態高 | 16.4224／0.20818 | 18.96×／18.96× | 16.99×／16.99× | 0.63%／0.60% | 3.71e-5 | 26.558 | 7.16e5× |
 | 10 態中 | 9.4779／0.36770 | 128.80×／128.80× | 111.55×／111.54× | 2.99%／2.98% | 4.19e-6 | 7.737 | 1.85e6× |
 
-四組都通過 k=0 convergence 檢查，但每個點都因 omission 超過 3.33e-4 而無法通過加入狀態上界前的 guard。這四組實差不能取代保證上界，也不是加入狀態上界後的量測。試測場景與原始工作檔未入庫。
+四組都通過 k=0 convergence 檢查，但每個點都因 omission 超過 3.33e-4 而無法通過加入狀態上界前的 guard。這四組實差不能取代保證上界，也不是加入狀態上界後的量測。「20 態低」的座標取整後成為[預設庫列](#family-優勢場景)，其他三組與原始工作檔未入庫。
 
 #### 早期候選
 

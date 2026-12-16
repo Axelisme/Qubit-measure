@@ -24,8 +24,8 @@ def startup(ctx: StartupContext) -> None:
     and seed point aliases once; existing entries reopen unchanged. Physical
     values come only from adjacent six_fluxonium.yaml. If it is missing,
     raise FileNotFoundError with a template copy command before creating an entry.
-    No hardware, acquire or numeric warmup runs during startup. The mock SoC
-    evolves each qubit independently on demand, with one fewer worker than host
+    Start shared compilation in the background, without acquiring or using hardware.
+    The mock SoC evolves each qubit independently, with one fewer worker than host
     CPUs, at least one. Q1_bias..Q6_bias each affect only their own qubit. The shared
     coil_bias affects all six. Both contributions use per-qubit offsets and
     periods in A. No fast-flux line is installed. Single-tone scans use pulse
@@ -68,6 +68,7 @@ def startup(ctx: StartupContext) -> None:
     environment = six_fluxonium(
         settings_path, workers=simulation_workers(os.cpu_count()), soccfg=soccfg
     )
+    environment.start_warmup()
     install_simulation_soc(
         ctx.calls.call,
         lambda: ctx.soc.install(

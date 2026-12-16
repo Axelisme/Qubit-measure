@@ -83,17 +83,25 @@ evolution time, excluding program compilation and ADC sampling. The
 family errors and timings. The acquisition comparisons above remain historical
 observations, not the current benchmark procedure.
 
+### Colab 首次 Run 編譯驗收
+
+在 `3dfdfff2fa373195125e6c958c3eeefd5e064a6e` 的 Colab CPU 樣本中，
+四個環境的 23 列首次 Run 均完成，Run 進程沒有 Numba 編譯事件。
+同一台主機的共用 [背景編譯](../simulators/README.md#background-compilation)從空快取到
+`ready` 用 317.72 s，重用磁碟快取用 8.66 s。這不是 GUI 啟動計時。
+[歷史驗收紀錄](../../../docs/reference/simulator-warmup-validation.md)列出輸入、每列結果和簽名覆蓋限制。
+
 ## Numba machine-code cache
 
 Importing `value2flux` or `flux2value` from `zcu_tools.simulate` requires only
 NumPy. This basic import does not load Numba or SciPy, scan simulator sources,
 access cache storage, or set Numba policy.
 
-The first import of `zcu_tools.simulate.evolution` or `zcu_tools.simulate.adc`
-selects one process-wide Numba cache directory before either tool creates
-its dispatchers or first compiles JIT code. Both entries import the same private
-bootstrap module. Python serializes its initialization and retains only a
-successful import, so multiple tools share one namespace without nesting it.
+The first import of `zcu_tools.simulate.evolution`, `zcu_tools.simulate.adc`,
+or `zcu_tools.simulate.compilation` selects one process-wide Numba cache
+directory before these tools create dispatchers. They import the same private
+bootstrap module. Python serializes initialization and retains only a
+successful import, so these tools share one namespace without nesting it.
 A failed bootstrap propagates its error and is retried on the next tool import.
 Without `NUMBA_CACHE_DIR`, it uses `<user-cache-root>/numba/<digest>/`.
 The simulator resolves this root with `_numba_cache.user_cache_root()` without
@@ -127,11 +135,56 @@ or changes to external native libraries. It does not make those packages'
 cross-module caches safe. Old namespaces remain on disk until the cache owner
 removes them; importing a Numba tool does not prune them.
 
+The background compiler starts with the original `NUMBA_CACHE_DIR` input (or
+its absence), not the configured directory. Its cache bootstrap therefore
+chooses the same namespace without adding a second digest directory.
+
 Cached dispatchers, including the ADC raw-path dispatchers, can load machine
 code on a later launch with matching sources, versions and signatures. This
 does not persist physical results, density matrices or noisy IQ. ModelSource
 models and caller-retained preparations remain process-local and retain their
 existing lifetimes.
+
+### Declare background compilation targets
+
+Use `@warmup_njit` from `zcu_tools.simulate.compilation` to tell the simulator
+warmup which argument types to compile. Importing a decorated function
+validates its signature strings and creates a cached Numba dispatcher. It
+does not compile code. The warmup worker calls `compile_warmup_targets()` to
+compile the declared signatures without calling the functions.
+
+```python
+from zcu_tools.simulate.compilation import warmup_njit
+
+@warmup_njit(
+    "float64(float64[::1], float64)",
+    "float64(Array(float64, 1, 'C', readonly=True), float64)",
+    nogil=True,
+)
+def scaled_sum(values, gain):
+    return values.sum() * gain
+```
+
+Use `[::1]` for a contiguous one-dimensional array, not `[:]`. Declare
+writable and read-only arrays separately. Also list a separate signature when
+a caller passes `None` instead of an array. Signature expressions can use
+`numba.types` names and names defined in the function's module, such as a
+Numba `NamedTuple` type built for a local Python NamedTuple. Numba infers the
+return type as it does for lazy `@njit`; the argument types identify the
+cached code.
+
+Use plain `@njit` when the first call can pay the compilation cost. It does
+not opt in to warmup or its warnings. Native `@njit("signature")` compiles at
+import time, so it does not defer work to warmup.
+
+If Numba compiles an undeclared argument signature for a `warmup_njit`
+function, the `zcu_tools.simulate.compilation` logger emits a WARNING with the
+fully qualified function name and argument types. The call still runs. The
+logger reports each function and signature once per process. It reports
+compilation events, not an inventory: memory and disk cache hits do not
+warn, and an inline function may have no event of its own when Numba only
+compiles it as part of a caller. To check a first Run for all compilation,
+count Numba compile events rather than relying on an absence of warnings.
 
 ## Evolution and explicit populations
 
@@ -175,8 +228,9 @@ These include geometry batches, WorkPlan population, evolution chunks, FTF
 projective outcome advances and sampling of raw shots required by the current
 round. A check that observes Stop raises `simulate.boundary.Cancelled` without a
 partial result. The program discards the interrupted round and retains earlier
-completed rounds. These checks do not guarantee a fixed Stop latency. Startup
-warmup has no acquire cancel query. See [ADR-0097](../../../docs/adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內).
+completed rounds. These checks do not guarantee a fixed Stop latency. The
+acquire also checks Stop while waiting for background compilation, before
+allocating its RNG sequence. Stop abandons only the wait. See [ADR-0097](../../../docs/adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內).
 
 `ControlSequence`, `Envelope` and `NumericModel` remain inputs to independent
 continuous-flux and model tools. They do not define an acquisition backend.
