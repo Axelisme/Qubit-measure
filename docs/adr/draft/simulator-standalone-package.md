@@ -14,6 +14,6 @@ status: draft
 
 - 獨立 package 的名稱、發佈方式與版本規則。
 - [模型及環境工廠 `zcu_tools.simulators`](../../../lib/zcu_tools/simulators/README.md#framework-boundary)要隨模擬器拆出、留在原處，還是獨立發佈。
-- `simulate` 與量測框架共用的部分是否全數拆出。這包括 [`zcu_tools.simulate.fluxonium` 的預測工具](../../../lib/zcu_tools/simulate/fluxonium/README.md)。
+- `simulate` 與量測框架共用的部分是否全數拆出。這包括 [Fluxonium 的預測引擎](../../../lib/zcu_tools/simulate/fluxonium/README.md#predictionpy--fluxoniumprediction-engine)及[參數與 predictor 介面](../../../lib/zcu_tools/simulate/fluxonium/README.md#predictpy--fluxoniumparams-與-fluxoniumpredictor)。
 
 開始拆分前，由使用者裁定上述三項。

@@ -16,6 +16,6 @@ Session 提供 Inspect，宿主注入來源與寫入能力，不從 app 名稱�
 
 `gui.session.library_entry.LibraryEntryForm` 用固定 capture 準備持久 Spec，回傳一筆包含名稱和 Spec 的結構變更。Inspect 將變更和原目的地交給 `gui.session.services.context.ContextService` 提交。ContextService 不接表單輸入，也不用宿主提供轉換 callback。改名不連帶改寫引用；檔案保存成功後才發布新的已安裝內容。檔案版本衝突及重讀依 [ADR-0081](0081-point-data-disk-sync.md#外部改檔由-watcher-重載) 的磁碟權威規則。
 
-**規則。** Measure 的本機持有控制權時，Run 期間仍可編輯 Inspect，只鎖 Entry 與 SoC。Run 已固定本次設定，操作員可以為下次 Run 準備。遠端持有控制權時，本機 Inspect 唯讀。持有者與本機寫入的分工見 [ADR-0070〈RPC 與 GUI 寫入〉](0070-control-identity.md#rpc-與-gui-寫入)。
+**規則。** 本機持有 Measure 控制權時，Run 期間仍可編輯 Inspect。共用對話框中，Run 只鎖 Entry 與 SoC。Run 已固定本次設定，操作員可以為下次 Run 準備。遠端持有控制權時，本機 Inspect 唯讀。持有者與本機寫入的分工見 [ADR-0070〈RPC 與 GUI 寫入〉](0070-control-identity.md#rpc-與-gui-寫入)。
 
 **依據。** 使用者 2026-12-15 裁定 Run 中保留本機 Inspect 編輯權。

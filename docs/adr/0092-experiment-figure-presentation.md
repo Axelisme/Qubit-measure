@@ -77,9 +77,9 @@ Workflow 的每次 operation 呼叫有自己的 Plots，與 workflow 圖共用 h
 | G1 一般圖與 liveplot | GUI 在 Plots 收尾時呈現尚未顯示的一般圖，live 圖執行中就呈現。呈現不表示操作已成功。作者不寫前端分支；圖的更新接縫見[繪圖與限制](#繪圖與限制)。 |
 | G2 圖形生命週期 | 停止 producer、最後刷新與 release 分開。Release 不銷毀使用者保留的原生 Figure，操作員還能重畫或存檔。見 [Plots 的完成與保留](../../lib/zcu_tools/plotting/README.md#完成與保留)。 |
 | G3 名稱與接管 | 一個操作內一名一圖，不從另一個仍存活的 owner 偷移 canvas。另一 host 可呈現已 release 的 Figure，這不等於把它登記為另一操作的產物。另一操作需要新產物時，從資料重畫。[Plots 的具名 Figure](../../lib/zcu_tools/plotting/README.md#具名-figure)說明重複登記與接管。 |
-| G4 多圖保存 | 保存處理選定的整組分析圖，不依目前選圖；截圖才看選圖。保存逐檔檢查輸出路徑，不預檢整批，也不提供跨檔交易。畫面只顯示所選產物最近一次保存的結果，失敗不保留上次成功的連結。結果對應產物身分，不表示圖形內容的版本。命名與重存見 [ADR-0063〈Run 輸出位置與 writer 權責〉](0063-persistence-ownership.md#run-輸出位置與-writer-權責)。 |
+| G4 多圖保存 | 保存處理選定的整組分析圖，不依目前選圖；截圖才看選圖。保存逐檔檢查輸出路徑，不預檢整批，也不提供跨檔交易。GUI 用最新的保存報告取代所選產物的舊報告；報告內失敗的輸出不保留上次成功的連結。結果對應產物身分，不表示圖形內容的版本。命名與重存見 [ADR-0063〈Run 輸出位置與 writer 權責〉](0063-persistence-ownership.md#run-輸出位置與-writer-權責)。 |
 | G5 晚到結果 | Notebook 允許先啟動、後完成的成功結果取代目前分析，操作順序由使用者負責；來源、實際 options、數值與圖仍成組。GUI 仍由 [AnalyzeService](../../lib/zcu_tools/gui/app/measure/services/analyze.py) 的互動 operation 與 session 驗證成果是否屬於目前工作。 |
 | G6 Notebook 互動前端 | Notebook 工具擁有自己的呈現和 session。見 [Notebook 的 FluxDepAnalyzer 入口](../../lib/zcu_tools/notebook/README.md#工作家族)，包括何時發布 Done 及何時保留舊成果。 |
 | G7 GUI adapters | GUI 保存 plugin 定義的 typed 成功輸出、來源與圖。Plugin 決定要交付哪些重現資訊；框架不反查隱含依賴，不拿終態 options 改寫表單輸入，也不以反射支援兩種分析協議，不另建互動能力 registry 或共用 callback framework。作者介面見 [分析輸出與 Form cfg](../../zcu_lab/v2/gui-contracts.md#分析輸出與-form-cfg)。 |
 
-**依據。** G4 的路徑檢查與保存結果以現行程式為準；使用者 2026-12-15 裁定，未找到既有使用者裁定時，以現行程式校正文檔。G5 的 Notebook 發布順序是 agent 的建議，使用者 2026-11-18 過目，未裁定採用。
+**依據。** G4 的路徑檢查與保存結果以現行程式為準；使用者 2026-12-15 裁定，未找到既有使用者裁定時，以現行程式校正文檔。G4 原來的成功紀錄與 G5 的 Notebook 發布順序由 agent 選擇。使用者 2026-11-18 過目，明確只作建議，不是裁定。

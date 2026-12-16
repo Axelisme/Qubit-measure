@@ -58,6 +58,6 @@ Native 與 Labber 分開宣告所需變數及匯出選集。實驗層驗所有�
 
 ### Workflow 舊 trace 的接納
 
-**規則。** 重新匯出時，[`export.load_trace`](../../lib/zcu_tools/experiment/workflows/export.py) 預設只接納 `complete`。Workflow 作者可明確接納 `stopped`；`partial` 與 `unknown` 一律不接納。這是檔案的完成狀態，不是開始時間；開始時間仍可未知。
+**規則。** 重新匯出時，[`export.load_trace`](../../lib/zcu_tools/experiment/workflows/export.py) 預設只接納 `complete`。Workflow 作者可明確接納 `stopped`；`partial` 與 `unknown` 一律不接納。這些值記量測的完成狀態。開始時間是另一欄，仍可未知。
 
 **依據。** 使用者 2026-12-15 裁定，未找到既有使用者裁定時，以現行程式校正文檔。

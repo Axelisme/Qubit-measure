@@ -13,7 +13,7 @@
 
 ## 共用表單初值
 
-OneTone 表單共用 [`zcu_lab.v2.onetone._form_shared.initial_readout_timing`](_form_shared.py) 填 `readout` Template。該函式的 docstring 列 trigger、pulse 長度的算法與無效 κ 的報錯。ADC window 沿用[Readout 範本的窗口初值](../../README.md#新建-module-的範本)，trigger 用本段的 helper 而非範本的預設值。這個 helper 不設定 post-delay。
+OneTone 的 `make_form` 共用 [`zcu_lab.v2.onetone._form_shared.initial_readout_timing`](_form_shared.py) 填 `readout` Template。該函式的 docstring 列 trigger、pulse 長度的算法與無效 κ 的報錯。ADC window 沿用[Readout 範本的窗口初值](../../README.md#新建-module-的範本)，trigger 用本段的 helper 而非範本的預設值。這個 helper 不設定 post-delay。
 
 [ADR-0072〈Mux group 是實驗室的 component 定義〉](../../../docs/adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)也記單 resonator 的飛行時間欄位，以及為何 one-tone 不屬於優先用 readout slot 的實驗。[ADR-0073〈捕捉來源與使用時驗證〉](../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)說明何時重取來源、何時保留操作員的輸入。
 
