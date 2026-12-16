@@ -413,10 +413,12 @@ class WorkflowController[F: FormModel, C]:
     def stop(self, run_id: str) -> RunStatus | None:
         """Stop the original worker cooperatively without cancelling its author.
 
-        Stale targets raise RunMismatch. Before native acceptance, record intent
-        and return None. Ask resumes with None on its existing worker. The token,
-        progress and the exclusion lease remain until terminal owner delivery, including
-        after native control I/O failure. No hardware rollback occurs.
+        run_id must identify the current run; a mismatch raises RunMismatch.
+        Before native acceptance, record intent and return None. Otherwise return
+        the native RunStatus. A waiting Ask raises ScriptCancelled in the author
+        on the existing worker; it does not receive an answer. The token, progress
+        and exclusion lease stay owned until terminal delivery. Native control
+        errors propagate without releasing those resources. No hardware rollback occurs.
         """
         with self._lock:
             self.require_run_id(run_id)

@@ -21,7 +21,8 @@ class ContainerAttrs:
     format_version is a major.minor string in major 3. producer identifies the
     writer. kind is an optional opaque producer-defined label. extra preserves
     unknown finite JSON scalar attributes; reserved header keys are forbidden.
-    Legacy readers normalize the version to 3.0 before returning these attrs.
+    Native load retains the header version. read_labber constructs a new
+    container with version 3.0; it does not read a native header.
     """
 
     format_version: str

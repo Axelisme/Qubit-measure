@@ -4,9 +4,9 @@ Parameters edits components through a filterable, initially collapsed tree.
 Modules browses dotted library keys as a filterable hierarchy and edits one
 selected entry with the shared FormEditor; it also
 creates entries from templates and opens the host's ARB waveform dialog.
-Aliases edits the ordered global alias table.
-Every collaborator is a required constructor argument, so measure and
-workflows open the same dialog with the same buttons.
+Aliases edits the ordered alias table for the selected Destination. On each
+page, Destination chooses Global or the focused point without changing the
+session focus. Hosts inject the context and editing capabilities.
 Driver filter targets are inspect.parameters.filter and inspect.library.filter;
 the hierarchical library tree remains inspect.library.
 """
