@@ -4,13 +4,13 @@ status: accepted
 
 # 0095 — Workflow 與 recipe 的協作與取消
 
-Workflow 與 recipe 共用作者協作介面，不共用業務 owner。Agent 的入口與介入點見 [ADR-0075〈四層〉](0075-agent-interface-layers.md#四層)，Engine、journal 與 iteration 保存見 [ADR-0062](0062-experiment-workflow.md#iteration-目錄與保存責任)。Workflow 根 Stop 的寫入順序見 [Workflow〈Operation 與控制〉](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)。
+Workflow 與 recipe 共用作者協作介面，不共用業務 owner。Agent 的入口與介入點見 [ADR-0075〈四層〉](0075-agent-interface-layers.md#四層)，Engine、journal 與 iteration 保存見 [ADR-0062](0062-experiment-workflow.md#iteration-目錄與保存責任)。Workflow 根 Stop 的寫入順序見 [ADR-0062〈一個 run 的 operation〉](0062-experiment-workflow.md#一個-run-的-operation)。
 
 ## Async 協作與控制命令
 
 **規則。** 作者用原生 `async def`／`await`。`experiment.script_host.ScriptHost` 在 caller 的 worker 執行同一條作者 coroutine，不在 RPC 或 Qt owner thread 執行；作者的 `finally` 與 executor drain 完成才交終局。框架提供等一般工作的 `call` 與等答覆的 `ask`。`run_core` 組合能力、轉接 core；作者決定流程與要記錄的 completion。Host 不接管 GUI scheduler、operation owner 或 lease。見 [`ScriptHost` 的根 Scope 與同步記錄 hook](../../lib/zcu_tools/experiment/script_host.py)、[ScriptHost 的 call、控制 callback 與收尾契約](../../lib/zcu_tools/experiment/README.md#shared-async-script-host)與 [lab 的 await 靜態限制，含並行等待](../../tools/README.md#lab-script-await-guardrail)。
 
-`ask` 留在原 coroutine 等對應 request 的有效答覆；錯答不消耗問題，無人答不套預設。Workflow 可在實驗之間或單個實驗的步驟之間提問，GUI 與 MCP 讀同一個 pending question；recipe 的一般 Ask 由 MCP 交付。根 Stop 可中斷等待。MCP 回答、確認、等待與續等的分工另見 [ADR-0075〈Recipe 等到下一個交接〉](0075-agent-interface-layers.md#recipe-等到下一個交接)。外部可主動請求停止，或調整 workflow tunables；回答與互動分析的 `done` 則回應作者已提出的交接。Tunables 在作者下次讀 `tun.current` 時生效，不改進行中的 operation 的科學參數。
+`ask` 留在原 coroutine 等對應 request 的有效答覆；錯答不消耗問題，無人答不套預設。Workflow 作者可在自己編排的步驟間用 [`await env.ask(...)`](../../lib/zcu_tools/experiment/workflows/README.md#ask-與顯示) 提問，即使這些步驟同屬一個實驗。GUI 與 MCP 讀同一個 pending question；recipe 的 Ask 由 MCP 交付。根 Stop 可中斷等待。MCP 回答、確認、等待與續等的分工另見 [ADR-0075〈Recipe 等到下一個交接〉](0075-agent-interface-layers.md#recipe-等到下一個交接)。外部可主動請求停止，或調整 workflow tunables；回答與互動分析的 `done` 則回應作者已提出的交接。Tunables 在作者下次讀 `tun.current` 時生效，不改進行中的 operation 的科學參數。
 
 分析的錯誤要交給作者，而不是由 frontend 判別意味。GUI 把 `core.analyze` 的例外交成 failed outcome，MCP 將原錯誤文字包在 `GuiRpcError` 交給 recipe，不重建原例外型別。由作者決定能否保存、跳過或重試。框架不加 `failure_kind` 或替失敗填預設訊息。只有把例外轉成 failed outcome 時取 `repr(error)`；已有理由字串則保留原字串。這不規定 event、UI 狀態或 log 的文字。`AnalysisFailed` 定義在 `analysis.failure`，fitting 可拋出它。Experiment 不重新匯出它，fitting 也不反向依賴 Experiment。見 [Measure RPC 在 Run scope 節末的 Analyze 終局](../../lib/zcu_tools/gui/app/measure/remote/README.md#run-scope-control)、[OperationOutcome 的錯誤轉換](../../lib/zcu_tools/gui/session/operation_handles.py)、[recipe 收到的錯誤](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)與 [fitter 在同程序拋出的例外](../../lib/zcu_tools/analysis/fitting/README.md#fitting-helpers)。
 
@@ -34,6 +34,6 @@ Recipe 和 GUI Run 各擁有自己的樹。MCP 把當前 GUI Run 的尾段接到
 
 ## 通用契約只有 ask 與正常結束
 
-**規則。** 腳本對 agent 的通用協作契約只需要 `ask` 與正常結束。寫回題、輸入題及互動流程的便利操作留給 helper；helper 不好用就修 helper，不限制整條流程依序提問的次數、順序或題型。這是 Host 的協作契約，不表示 Recipe 已公開任意題型的作者入口。[Recipe 作者可呼叫的操作](../../zcu_lab/recipes/README.md#作者可呼叫的操作)列現行 helper；以 `needs_parameters` 結束不是提問。`ScriptHost` 同時只保留一個待答問題。等待一般工作不是提問，停止與取消則是 host 控制。需要新的協作原語，例如讓 agent 主動通知腳本，才由使用者重新裁定。
+**規則。** 腳本對 agent 的通用協作契約只需要 `ask` 與正常結束。寫回題、輸入題及互動流程的便利操作留給 helper；helper 不好用就修 helper，不限制整條流程依序提問的次數、順序或題型。這是 Host 的協作契約。現行 Recipe API 沒有給作者用的一般輸入題 helper。[Recipe 作者操作](../../zcu_lab/recipes/README.md#作者可呼叫的操作)列寫回的 `ask_writeback()` 和缺參時的 `needs_parameters`；後者會結束，不是提問。`ScriptHost` 同時只保留一個待答問題。等待一般工作不是提問，停止與取消則是 host 控制。需要新的協作原語，例如讓 agent 主動通知腳本，才由使用者重新裁定。
 
 **依據。** 使用者 2026-11-19 就 recipe 裁定保留單一 `ask`，決定修 helper 而非改原語，見 [寫回 helper 分開出題的案例](../discussions/2026-11-19-recipe-ask-helpers.md)。Recipe 與 workflow 共用同一協作介面，不把寫回語義放入 ScriptHost。
