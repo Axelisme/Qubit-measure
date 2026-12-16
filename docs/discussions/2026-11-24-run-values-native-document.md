@@ -4,7 +4,6 @@ status: active
 superseded_by: null
 related:
   - ../adr/0063-persistence-ownership.md
-  - ../adr/0069-experiment-core-and-frontends.md
   - ../adr/0080-datafile-generic-container.md
   - 2026-11-24-cz-optimize-native-labber-format.md
 basis:
@@ -38,4 +37,4 @@ Mux Echo／Ramsey 的實際 detune 隨 Tone、不隨 delay；舊做法把它和�
 
 ## 依據與邊界
 
-使用者 2026-11-24 追認 liaison 依授權代答的 v1 和離線 writer 取捨。歷史 carrier 與原 cfg 不同時，Mux Ramsey 頻率建議基準可能和舊畫面不同。當時不改 workflow aggregate 或選集，若要存大量陣列，再評估表示方式，不沿用 v1 短向量的假設。作者接縫見 [experiment 文件](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)，離線輸入與寫入邊界見[遷移說明](../../migrations/README.md#legacy-resultdatabase--native-storage)。原調查與裁定工作檔未入庫。
+使用者 2026-11-24 追認 liaison 依授權代答的 v1 和離線 writer 取捨。歷史 carrier 與原 cfg 不同時，Mux Ramsey 頻率建議基準可能和舊畫面不同。當時不改 workflow aggregate 或選集，若要存大量陣列，再評估表示方式，不沿用 v1 短向量的假設。作者接縫見 [experiment 文件](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)，盤上 JSON 讀寫見 [`encode_run_values`／`decode_run_values`](../../lib/zcu_tools/experiment/run_values.py)，離線輸入與寫入邊界見[遷移說明](../../migrations/README.md#legacy-resultdatabase--native-storage)。原調查與裁定工作檔未入庫。

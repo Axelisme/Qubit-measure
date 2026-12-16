@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-2026-11-24，CZ 最佳化改以具名 Native 變數保存候選參數，每欄有自己的單位，旋轉角用 rad；Labber 選同一組參數和 `peak`，不匯出計數、起點包絡或無軸欄位。Native 是可重開的正本。評估 0 播原 pulse cfg，另存顯示包絡、表示和起點時長（s），畫圖不必重新讀資產。[Run 固定值的後續裁定](2026-11-24-run-values-native-document.md)另決定這類時長的保存位置。
+Designer 於 2026-11-23 依授權決定具名保存參數，後續另修正評估 0 的播放和資產驗證。落地方案以具名 Native 變數保存候選參數，每欄有自己的單位，旋轉角用 rad；Labber 選同一組參數和 `peak`，不匯出計數、起點包絡或無軸欄位。Native 是可重開的正本。評估 0 播原 pulse cfg，另存顯示包絡、表示和起點時長（s），畫圖不必重新讀資產。[Run 固定值的後續裁定](2026-11-24-run-values-native-document.md)另決定這類時長的保存位置。
 
 ## 為什麼不留參數矩陣
 
@@ -26,4 +26,4 @@ basis:
 
 若讓 Load 一律不讀資產，就要改 RB 和 chevron 共用的 cfg 驗證，因此不採。資產搬移或被同名檔替換時，若 cfg 無法還原，仍保留 Result 和 metadata、回 `cfg_issue`。Analyze 可產圖，但不畫來自 cfg 的避頻帶，也不提寫回。現行通則見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
-使用者 2026-11-24 指出相容分支會增加維護負擔，要在照讀與拒絕間選容易維護的方式。CZ 當時只有模擬測試資料，因此沿用 [two-qubit 格式切換](2026-11-22-two-qubit-native-axis-cutover.md)，不加舊欄位 reader，保留原檔以原版開啟，不外推到有實機資料的家族。[CZ axes spec](../../zcu_lab/v2/two_qubit/cz_optimize/_result.py)是欄位宣告；原調查與裁決工作檔未入庫。
+使用者 2026-11-24 指出相容分支會增加維護負擔，要在照讀與拒絕間選容易維護的方式。CZ 當時只有模擬測試資料，因此沿用 [two-qubit 格式切換](2026-11-22-two-qubit-native-axis-cutover.md)，不加舊欄位 reader，保留原檔以原版開啟，不外推到有實機資料的家族。當時的欄位見 basis commit 的 `cz_optimize/_result.py`；[現行欄位宣告](../../zcu_lab/v2/two_qubit/cz_optimize/_result.py)已採[後來的 Fourier 表示](2026-11-25-cz-optimize-fourier-basis.md)。原調查與裁決工作檔未入庫。
