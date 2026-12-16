@@ -31,7 +31,7 @@ CPU、OpenCL 的 `dop853`、`t6` 與 `flux_dop853` 從同一個 owner 取得 ODE
 RHS 將相干轉移疊加於逐元素項。H0 旋轉座標使用轉入與轉出元素的相對相位。
 `flux_dop853` 在每列固定的量化浴本徵基底積分，直接套用轉移係數，不加旋轉相位。
 獨立參考解從輸入群組重建共同跳躍，不讀 owner。
-`_workload_facts.py` 的 `SecularBath` 仍只提供 population generator 與逐元素相干衰減，供未遷移的 secular family 使用。
+`_workload_facts.py` 的 `SecularBath` 只快取 owner 的 population generator 與逐元素相干衰減，供 `single_tone_rwa` 的無轉移快路使用。
 `evolution/state.py` 擁有 density 基底轉換。
 `slow_envelope` 的耗散 DC 向 `secular_bath_ode` 取浴，與常數 Hamiltonian 一起組成 row-major Lindblad generator，再取矩陣指數。
 非零載波的 midpoint unitary 前後各套用 owner 的 lab 浴半步。無群組時保留布居矩陣與逐元素衰減路徑；無浴時只套用 unitary。
@@ -39,6 +39,7 @@ RHS 將相干轉移疊加於逐元素項。H0 旋轉座標使用轉入與轉出�
 `_workload_facts.py` 的 `model_keys` 供 Dyson 與 flux DOP853 共用 flux-level／shift-content 分組。
 [`_dyson_paths.py`](_dyson_paths.py) 擁有 Dyson shared path 的建構與預算剪枝。
 `DysonKernel.bind_input` 直接用 `prune_dyson_paths` 剪枝；普通 batch 的路徑建構與剪枝仍在 `dyson.py`。
+`_dyson_model.factor_free_modes` 從 `secular_bath_ode` 取本段的浴，分解布居與相連相干區塊的自由生成器。孤立相干仍以標量播放。`_dyson_bound.py` 使用同一浴的耗散數值；既有弱驅動門檻不變。無可用模態分解時回報數值失敗，不改用逐元素近似。
 `_rwa_numeric.py` 擁有多個 RWA family 共用的 admission、retention、policy、model/WorkPlan coefficient adapter 與 facts。
 `_rwa_fourier.py` 擁有 `RWACoefficients`、compiled `interaction_hamiltonian`、Fourier 係數與 omitted-edge endpoint kick 數值。
 Package root 直接從 Fourier owner 匯出 record 與 assembler，`rwa_coefficients` 仍從 numeric 匯出。

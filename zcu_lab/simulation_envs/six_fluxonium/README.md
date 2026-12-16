@@ -49,13 +49,15 @@ The [cache budget measurements](field-guide.md#cache-budget-measurements)
 and [768 MiB recheck](field-guide.md#768-mib-prepare-recheck) describe the earlier
 design. They do not measure this removal.
 
-Single-tone plateaus with carrier magnitude below 30 MHz use `slow_envelope`
-instead of T6. It applies full-Hamiltonian midpoint exponentials with Strang
-bath half-steps. Top-level `numerics.slow_envelope_segments_per_period` sets the
-positive integer subdivisions per period, default 20, for all six qubits.
-Dense-reference population tolerance is 1e-2; the 21-level Q1 calibration
-measured about 1e-4 or less. Stronger drives, longer pulses and coherences need
-separate convergence checks. Carriers at or above 30 MHz keep the existing route.
+At fixed flux, `slow_envelope` specializes in single constant tones with a
+carrier magnitude below 30 MHz. Nonzero carriers use full-Hamiltonian midpoint
+exponentials with bath half-steps. At dissipative DC, it uses an exact constant
+Lindblad generator and dispatch compares its cost with the direct `dop853`
+solver, which is also the low-carrier fallback. The top-level
+`numerics.slow_envelope_segments_per_period` sets the base grid for all six qubits.
+The default is 20 base subdivisions per period; the kernel uses four midpoint
+steps per base interval at nonzero carrier. The [field guide](field-guide.md#low-frequency-drive-evolution)
+records the older population calibration and its limits.
 
 ## Physical model and single-fluxonium consistency
 

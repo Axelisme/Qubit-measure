@@ -73,11 +73,11 @@ status: accepted
 
 ## 機制共用 owner
 
-**規則。** 最終所有 family 只經共用 bath owner 取得耗散。加入同形狀的機制時，Engine 側改共用 owner，環境側改數值模型建構。Secular owner 表示布居互轉率與同頻相干轉移；逐元素衰減是特例。
+**規則。** 留用的 secular family 和需要耗散的 guard 從共用 bath owner 取得耗散。加入同形狀的機制時，Engine 側改共用 owner，環境側改數值模型建構。Secular owner 表示布居互轉率與同浴近頻相干轉移；逐元素衰減是無轉移時的特例。
 
 **例子。** FTF 固定 flux 的 `t4`、`dop853`（CPU 與 OpenCL）、`t6`，以及連續 flux 的 `adiabatic_map`、`flux_dop853`，都從共用 owner 取得 secular 相干轉移。獨立參考解直接由模型重建共同跳躍。見 [ADR-0078〈算法內聚，共用數值有單一 owner〉](0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)。
 
-**邊界。** 各 family 共用 bath owner 仍是演化層的長期架構目標。未遷移的 secular family 仍用逐元素近似，不建模相干轉移；留用者依[遷移契約](draft/evolution-routing-and-bath.md#共用-bath-owner)分批接入。非 Markov 機制與非 secular 的完整 `L` 不屬這項保證。
+**邊界。** 留用的 secular family 已完成共用 bath owner 接線。這不改各族支援域、guard 門檻或數值失敗契約，也不代表其他模擬器遷移項目已完成。非 Markov 機制與非 secular 的完整 `L` 不屬這項保證。
 
 **否決的選項。**
 - 一次遷完：會先改到可能刪除的 family。

@@ -231,7 +231,7 @@ status: accepted
 
 **例子。** `multitone_rwa` 在 Integer 的雙 port 各播一段 512 ns 弱恆幅 tone。它在 `first_evolve` 合格，CPU 與 wall 都勝過同列合格對手；預設選路也走 `multitone_rwa`。這列新增到預設庫尾，見[各族證據](../../tools/data/family_pareto/README.md#family-優勢場景)。
 
-**邊界。** 這是全 repo 的長期演化 family 去留規則。guard 放行掃描從數值格點出發，找出 guard 接受的範圍；場景調查從算法優勢與實際可能遇到的實驗出發，驗證該 family 是否佔優。`t4`、`slow_envelope`、`adiabatic_map`、`flux_dop853` 各有獨占適用域；`dop853` 是保底，`t6` 是 plateau 最後一道候選。這六族不必各找優勢場景。單 kernel 的誤差與逐段 `budget` 都不是合格證據；其他用途的精度取捨仍依[實驗精度規則](#歷史控制與精度驗收)。已有合格優勢列就沿用；新優勢列追加到庫尾，不改既有列或基線。已入 index 但不佔優的候選留在 index，不進預設集合。要刪除被支配的 family，仍須先量到支配者在同型態長序列上合格，gate 數須遠多於 24。量表機制見 [Engine family Pareto table](../../tools/README.md#engine-family-pareto-table)。
+**邊界。** 這是全 repo 的長期演化 family 去留規則。guard 放行掃描從數值格點出發，找出 guard 接受的範圍；場景調查從算法優勢與實際可能遇到的實驗出發，驗證該 family 是否佔優。`t4`、`adiabatic_map`、`flux_dop853` 各有獨占適用域；`dop853` 是保底，`t6` 是 plateau 最後一道候選。這五族不必各找優勢場景。`slow_envelope` 專做載波絕對值小於 30 MHz 的恆幅單音；`dop853` 仍可走直接解，耗散 DC 也與它比價。低載波專用不等於獨占；若該域有其他合格家族，仍須實測優勢。單 kernel 的誤差與逐段 `budget` 都不是合格證據；其他用途的精度取捨仍依[實驗精度規則](#歷史控制與精度驗收)。已有合格優勢列就沿用；新優勢列追加到庫尾，不改既有列或基線。已入 index 但不佔優的候選留在 index，不進預設集合。要刪除被支配的 family，仍須先量到支配者在同型態長序列上合格，gate 數須遠多於 24。量表機制見 [Engine family Pareto table](../../tools/README.md#engine-family-pareto-table)。
 
 **否決的選項。**
 - 合格後仍把更小的誤差視為優勢：會為容許範圍內的差距保留較慢的 family。
@@ -464,7 +464,9 @@ FTF 無驅動時，若浴無法分辨 Q1 在 g 或 e，Q2 熱翻轉可把 Q1 相
 
 `single_tone_gate` 保留同浴轉移時，從細格每步相位前進少於半圈的最小倍增格開始，在固定相干探針上比較 n 段和 2n 段。這是取樣估計，不保證整段精度。準備和既有計價共用第一個符合預算的段數；找不到就不選該族。`common_frame` guard 從 owner 取 dressing 所需的率與轉移的分裂誤差項，以基步判定可否選用。通過後，播放用實際密度矩陣比較一步與兩個半步來調整試步；這個差值也不保證整段精度。`multitone_gate` 保留四段分裂，不新增精度 guard，也不因精度退回其他族。沒有同浴群組時，三族不走同浴轉移路徑。
 
-未遷移的 secular family 仍採逐元素近似。其餘 family 與需要耗散的 guard 見[共用 bath owner](draft/evolution-routing-and-bath.md#共用-bath-owner)。
+`slow_envelope` 的耗散 DC 從 `secular_bath_ode` 取數值，與常數 Hamiltonian 合成精確生成器。非零載波在 midpoint unitary 兩側套用 owner 的 lab 浴半步。`single_tone_rwa` 和 `multitone_rwa` 從同一 owner 取浴，在各自的演化座標保留轉移相位，不按驅動裁剪結果篩掉浴端點。採樣雙音的 guard 仍以同一物理浴和完整驅動對照。`dyson` 的 `factor_free_modes` 將布居與相連的相干區塊分解成模態，弱驅動準備、播放和耗散 guard 使用同一個已套 shift 的浴。無可用模態分解屬數值失敗，不退回只用逐元素衰減。
+
+留用的 secular family 已接上共用 bath owner。早期逐元素近似只描述遷移前的路徑；無轉移時的逐元素快路仍是同一個 owner 的特例。分批順序見[歷史遷移契約](retired/evolution-routing-and-bath.md#共用-bath-owner)。
 
 **否決的選項。**
 - Projective 只快取二階矩、各列重算端點場：相同 key 的端點場是重複求解。

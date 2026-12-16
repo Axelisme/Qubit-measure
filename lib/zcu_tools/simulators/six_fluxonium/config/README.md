@@ -58,7 +58,7 @@ There are no fast-flux fields. Unknown sections, missing or additional qubits
 and colliding source names fail validation.
 
 Top-level `numerics.slow_envelope_segments_per_period` and all nested single-model
-numeric inputs are required. The example keeps 20 subdivisions and a 4 MiB
+numeric inputs are required. The example keeps 20 base subdivisions per carrier period and a 4 MiB
 routing allowance. Required nullable seed, bath occupation and receiver-background
 shape inputs follow the single-model contract.
 `settings.qubits.ordered()` returns Q1..Q6 independently of YAML mapping order.

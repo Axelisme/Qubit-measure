@@ -70,15 +70,17 @@ offset or intracavity physics. See the [ADC formula](../../../lib/zcu_tools/simu
 
 ## Low-frequency drive evolution
 
-Single-tone plateaus below 30 MHz use full-Hamiltonian midpoint matrix
-exponentials with Strang bath half-steps, not the T6 Fourier channel builder.
-Set top-level `numerics.slow_envelope_segments_per_period` to a positive integer,
-default 20. It applies to all six sources and overrides the nested single-qubit
-value. Increase it to check grid convergence. The accepted dense-reference
-population error is 1e-2; Q1's 21-level, 50 ns, gain-0.2 calibration measured
-about 1e-4 or less, and synthetic regression tests require 1e-3. These numbers
-do not certify other gains, durations, coherences or basis truncations.
-At 30 MHz and above, dispatch keeps the existing RWA/Floquet/Dyson/T6 order.
+Below 30 MHz in carrier magnitude, `slow_envelope` handles constant single tones
+at fixed flux. Nonzero carriers use midpoint matrix exponentials and Strang bath
+half-steps. Dissipative DC uses an exact constant Lindblad generator and competes
+with `dop853` on cost. `dop853` is also the direct fallback for nonzero low carriers.
+Use the top-level `numerics.slow_envelope_segments_per_period` to check grid
+convergence. The default is 20 base subdivisions per period; each base interval
+uses four midpoint steps. The setting applies to all six sources and overrides
+the nested single-qubit value. An older 21-level, 50 ns, gain-0.2 Q1 calibration
+measured a population error of about 1e-4 or less against a dense reference. That
+calibration used a 1e-2 tolerance, and the synthetic regression uses 1e-3. These
+numbers do not certify other gains, durations, coherences or basis truncations.
 
 ## Cache residency budgets
 
