@@ -27,4 +27,4 @@ Designer 選了 reset bath length 和 readout power R1 的 Live／Analyze contra
 
 ## 依據與限制
 
-當時的盤點未入庫。這批遵循 [ADR-0092 的同批 shot SEM 規則](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)和[把可推導的一維反演量納入誤差棒的裁定](2026-11-23-inverted-error-bars-and-figure-facts.md)。使用者指出 Live 的棒有助早停；列入本批的 Live 圖也只用已保存的統計量。第二至四層另案，逐點 chain covariance 或拆分輪內、輪間散布也要另訂保存統計量。
+當時的盤點未入庫。這批遵循 [ADR-0092 的同批 shot SEM 規則](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)和[把可推導的一維反演量納入誤差棒的裁定](2026-11-23-inverted-error-bars-and-figure-facts.md)。使用者指出 Live 的棒有助早停；本批 Live 圖用當次已取得、原本就會隨 Result 保存的統計量，不從存檔讀取。[MIST 另案改了取數與保存](2026-11-23-mist-trace-propagated-sem.md)。第二至四層另案，逐點 chain covariance 或拆分輪內、輪間散布也要另訂保存統計量。

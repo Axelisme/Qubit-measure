@@ -35,4 +35,4 @@ basis:
 
 ## 依據與限制
 
-若要保證達到指定 plateau，還須定準備態、觀測量與容許偏差，以及擬合辨識不了尾端時怎麼辦、初值能否跨 tone 條件沿用。原始調查與歷史 probe 未入庫，落地在同一份已套用 R11 誤差棒規則的基底前後重跑合成資料，核對時間順序、單位、reduced χ² 與固定 tone 的提案，未把上面的歷史數值當驗收基準。初值來源與觸發未改，見[作者指南的 T1 初值](../../zcu_lab/v2/measure-authoring.md#t1-與等待)及 [ADR-0073 的表單初值](../adr/0073-measure-form-derivation.md#form-的形狀與初值)。[ADR-0092 的圖與 Writeback 分工](../adr/0092-experiment-figure-presentation.md#呈現規範)說明為何 core 報時間及品質、adapter 才提案。
+若要保證達到指定 plateau，還須定準備態、觀測量與容許偏差，以及擬合辨識不了尾端時怎麼辦、初值能否跨 tone 條件沿用。原始調查與歷史 probe 未入庫，落地在同一份已套用 [R11 誤差棒規則](../../zcu_lab/v2/figure-style.md#r11一維資料的逐點誤差棒)的基底前後重跑合成資料，核對時間順序、單位、reduced χ² 與固定 tone 的提案，未把上面的歷史數值當驗收基準。初值來源與觸發未改，見[作者指南的 T1 初值](../../zcu_lab/v2/measure-authoring.md#t1-與等待)及 [ADR-0073 的表單初值](../adr/0073-measure-form-derivation.md#form-的形狀與初值)。[ADR-0092 的圖與 Writeback 分工](../adr/0092-experiment-figure-presentation.md#呈現規範)說明為何 core 報時間及品質、adapter 才提案。

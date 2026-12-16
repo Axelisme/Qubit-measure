@@ -17,7 +17,7 @@ basis:
 
 ## 結論
 
-2026-11-22，使用者選擇更新 guide 規則並按 family 一次清理 111 份。Guide 給懂物理、沒讀過實作的操作員，只保留完成量測與判讀所需的內容。約 40 行只供參考，不是門檻，也不能據此刪關鍵操作說明。大綱見 [Gd1–Gd3](../../zcu_lab/v2/figure-style.md#operator-guide)。
+2026-11-22，使用者選擇更新 guide 規則並按 family 一次清理 111 份。Guide 給懂物理、沒讀過實作的操作員，只保留完成量測與判讀所需的內容。約 40 行只供參考，不是門檻，也不能據此刪關鍵操作說明。現行寫法見 [Gd1–Gd3](../../zcu_lab/v2/figure-style.md#operator-guide)。
 
 ## 為什麼要清理現有 guide
 
@@ -29,7 +29,7 @@ basis:
 
 只有操作員能從原處取得等價資訊才刪。表單、圖和摘要一起支援判讀，不用 guide 重抄介面。保留實驗獨有的前置校準、必要設定與理由，例如 T2 取樣窗口、shot SEM 的量義和 readout 等待起點。代表 guide 用表單、guide、Live、Analyze 一起做 [R0 讀者檢查](../../zcu_lab/v2/figure-style.md#r0不讀程式碼也能判讀)。
 
-- 共用的 Open、Defaults、Refresh、Apply、Save 搬到[操作員共用流程](../../zcu_lab/v2/operator-workflow.md)；當時一般寫回門檻由結果或預覽說明，若交代不全，guide 仍留必要說明。11-23 的 [Gd2 寫回例外](../../zcu_lab/v2/figure-style.md#gd2先核對操作員能在哪裡看到同一資訊)改由 Writeback owner 補齊，不在 guide、結果或圖上重列門檻判定。
+- 共用的 Open、Defaults、Refresh、Apply、Save 搬到[操作員共用流程](../../zcu_lab/v2/operator-workflow.md)；當時一般寫回門檻由結果或預覽說明，若交代不全，guide 仍留必要說明。11-23 的 [Gd2 寫回例外](../../zcu_lab/v2/figure-style.md#gd2先核對操作員能在哪裡看到同一資訊)改由 Writeback owner 補齊，不在 guide 重列門檻，也不把判定移進結果或圖。[當時圖與 Writeback 的分工裁定](2026-11-23-inverted-error-bars-and-figure-facts.md#圖報數值writeback-報建議)說明理由。
 - 存檔和舊檔行為回存取介面或格式文件；recipe 留空行為回公開 schema，並核對何時失敗。
 - 模擬器限制進 [FTF README](../../zcu_lab/simulation_envs/FTF/README.md)，驗收缺口留相應工作紀錄。板子限制、排錯與可重用判讀依 [ADR-0075〈判讀依據放知識庫〉](../adr/0075-agent-interface-layers.md#判讀依據放知識庫)處理；只供維護者的理由留負責行為的程式註解。
 

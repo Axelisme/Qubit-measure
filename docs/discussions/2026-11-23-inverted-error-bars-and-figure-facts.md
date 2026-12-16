@@ -4,7 +4,8 @@ status: active
 superseded_by: null
 related:
   - ../adr/0092-experiment-figure-presentation.md#呈現規範
-  - ../../zcu_lab/v2/figure-style.md
+  - ../../zcu_lab/v2/figure-style.md#r11一維資料的逐點誤差棒
+  - ../../zcu_lab/v2/figure-style.md#r3b結果旁寫-fit-品質
   - 2026-11-22-presentation-rules.md
   - 2026-11-22-shared-presentation-facts.md
   - 2026-11-22-fastflux-distortion-fit-failure.md
@@ -29,7 +30,7 @@ Designer 不以寫回的矩陣條件數門檻遮數值。高條件數未必算�
 
 ## 圖報數值，Writeback 報建議
 
-[舊呈現規範](2026-11-22-presentation-rules.md)容許圖轉述既有判定。T2 Echo 的文件示例把 R²、殘差與相對誤差連同門檻放在圖上，當時沒有實作這張圖；Mux Ramsey 的驗收也曾因圖沒說明某 tone 為何未預選而退回。照舊就要讓繪圖取得寫回判定。
+[舊呈現規範的判定選項](2026-11-22-presentation-rules.md#考慮過的選項與比較)容許圖轉述既有判定。T2 Echo 的文件示例把 R²、殘差與相對誤差連同門檻放在圖上，當時沒有實作這張圖；Mux Ramsey 的驗收也曾因圖沒說明某 tone 為何未預選而退回。照舊就要讓繪圖取得寫回判定。
 
 使用者撤回這個要求。圖可列擬合值、SE、R²、正規化殘差 RMS、參數相對誤差或沒算出值的事實。[Fast-flux 擬合失敗](2026-11-22-fastflux-distortion-fit-failure.md)是沒得到估計的例子，該案整次 Analyze 不發布新圖。若 `not identifiable` 只是某個已知指標沒過門檻，改個說法仍是判定。既有 Writeback review note 已能講為何沒預選，不必為此新增與繪圖之間的接線。品質值仍由分析回傳，繪圖不重算。見 [ADR-0092〈呈現規範〉](../adr/0092-experiment-figure-presentation.md#呈現規範)。
 

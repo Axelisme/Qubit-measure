@@ -30,4 +30,4 @@ basis:
 
 共用驗收要求用合成 adapter 檢查預設及縮窄頁寬。MIST 是舊卡讀不清的案例；另用 Lookback 的既有 HDF5 和原 Analyze 選項重畫兩張圖，不重採集，從 Data 核對 I/Q、0.3944 µs、刻度與圖例。共用框架通過不代表個別實驗的圖可讀。調查工作檔未入庫，兩個先例版本見本文開頭。
 
-[Measure 的現行呈現說明](../../lib/zcu_tools/gui/app/measure/README.md#figure-presentation)記固定幾何的圖磚與保存契約；[Qt 介面文件](../../lib/zcu_tools/gui/app/measure/ui/README.md)說明 Data 的鍵盤讀圖、關閉與焦點還原。[ADR-0092 的 FigureArea 分工](../adr/0092-experiment-figure-presentation.md#experiment-figure-area)及[原生 Figure 與保存的分工](../adr/0092-experiment-figure-presentation.md#圖形產物與呈現)未因入口設計搬移。
+下列文件說明現行操作，不含當時的驗收輸入。[Measure 的呈現說明](../../lib/zcu_tools/gui/app/measure/README.md#figure-presentation)記固定幾何的圖磚與保存契約；[Qt 的 Data 閱讀面操作文件](../../lib/zcu_tools/gui/app/measure/ui/README.md)說明 Data 的鍵盤讀圖、關閉與焦點還原。[ADR-0092 的 FigureArea 分工](../adr/0092-experiment-figure-presentation.md#experiment-figure-area)及[原生 Figure 與保存的分工](../adr/0092-experiment-figure-presentation.md#圖形產物與呈現)未因入口設計搬移。

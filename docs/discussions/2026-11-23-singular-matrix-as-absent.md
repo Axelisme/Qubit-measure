@@ -22,7 +22,7 @@ basis:
 
 [夜間代裁只讓六個一維入口出分類圖](2026-11-23-singular-readout-analysis.md)，其他入口仍可能在出圖前失敗。可是同一份計數若從未保存校正矩陣，部分入口原本就能照常 fit 和提出寫回。使用者否決只畫圖，也否決只改六個入口，因為這兩種做法仍讓相同的校正缺席得出不同結果。
 
-由 reader 判斷保存的矩陣是否奇異，與缺矩陣用同一回值，見[保存矩陣的讀取契約](../../zcu_lab/v2/support/singleshot/util.py)。有限矩陣若把原有效點解成非有限值，由數值 owner 判定，整次不校正。各記一筆 warning。原本缺測、只缺 SEM 都不觸發回退，也不改有限校正或放寬無效 cfg。某實驗若沒有可用的無矩陣路徑，要先定義圖和摘要，不能回空成功。[Raman／STIRAP 的後續裁定](2026-11-23-classified-raman-stirap-analysis.md)補了這條路徑。
+由 reader 判斷保存的矩陣是否奇異，與缺矩陣用同一回值，見[保存矩陣的讀取契約](../../zcu_lab/v2/support/singleshot/util.py)。有限矩陣若把原有效點解成非有限值，由[數值 owner 判定](../../lib/zcu_tools/analysis/README.md#子模組)，整次不校正。各記一筆 warning。原本缺測、只缺 SEM 都不觸發回退，也不改有限校正或放寬無效 cfg。某實驗若沒有可用的無矩陣路徑，要先定義圖和摘要，不能回空成功。[Raman／STIRAP 的後續裁定](2026-11-23-classified-raman-stirap-analysis.md)補了這條路徑。
 
 ## 依據
 

@@ -25,7 +25,7 @@ basis:
 
 Conditional phase 先準備 spectator 為 g 或 e，將 target 旋到赤道，施加 `n` 個 CZ，再用獨立 shots 量 X 與 Y。對各投影取 `σ = P(e) − P(g)`，用 `atan2(σY, σX)` 讀方位角。截距吸收固定的相位偏移；斜率是每個 CZ 的相位，兩種 spectator 的斜率相減才是條件相位。要能分辨斜率，CZ 次數差值的最大公因數要是 1；[頻率與 CZ 次數設定](../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#prepare-the-inputs)用只量 1、3、5 的例子說明半圈混疊。
 
-因此前兩格選同一實測頻率：先標各 `n` 的向量，再畫兩種準備各自的相位直線。第三格畫 `θe − θg` 隨頻率的變化，把 180° 放在 0–360° 視窗中央，當時要標 π 交點及依既有規則能否提案。[現行指南的交點與提案條件](../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#select-a-frequency)另有說明；[現行的圖與 Writeback 分工](2026-11-23-inverted-error-bars-and-figure-facts.md#圖報數值writeback-報建議)不讓圖轉述預選門檻。當時 heralded 版保留 gg、ee 以減少熱布居混合；ee 對調 spectator 標籤、反轉 `σ` 後共擬斜率，但各組有自己的 contrast 與截距。前兩格那時用 gg 的觀測和截距，第三格用聯合斜率差。[後來的合併顯示](2026-11-23-heralded-pooled-display.md)接替了前兩格的取法。
+因此前兩格選同一實測頻率：先標各 `n` 的向量，再畫兩種準備各自的相位直線。第三格畫 `θe − θg` 隨頻率的變化，把 180° 放在 0–360° 視窗中央，當時要標 π 交點及依既有規則能否提案。現行[普通版的交點與提案條件](../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#select-a-frequency)和 [heralded 版的缺類檢查](../../zcu_lab/v2/heralded/conditional_phase/guide.md#read-the-figures)另有說明；[現行的圖與 Writeback 分工](2026-11-23-inverted-error-bars-and-figure-facts.md#圖報數值writeback-報建議)不讓圖轉述預選門檻。當時 heralded 版保留 gg、ee 以減少熱布居混合；ee 對調 spectator 標籤、反轉 `σ` 後共擬斜率，但各組有自己的 contrast 與截距。前兩格那時用 gg 的觀測和截距，第三格用聯合斜率差。[後來的合併顯示](2026-11-23-heralded-pooled-display.md)接替了前兩格的取法。
 
 Local Z 讓另一顆 qubit 保持名目 g，兩顆輪流當 target。沿用 Conditional phase 的 Bloch 向量與累積相位畫法，左格用單位圓比較向量隨 `n` 旋轉，右格疊兩條累積相位線，列斜率、fit SE 和斜率取負得到的 correction。操作員不用再從分開的標題找兩個 correction。
 
@@ -37,4 +37,4 @@ Designer 在驗收時釐清 Live 出點的節奏，不把改排程列入驗收�
 
 ## 依據
 
-改版依據是 `84905b203`；原始物理解說未入庫。現行圖與序列見[普通 Conditional phase](../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#read-the-figures)、[heralded Conditional phase](../../zcu_lab/v2/heralded/conditional_phase/guide.md#read-the-figures)和 [Local Z](../../zcu_lab/v2/two_qubit/local_z/guide.md#read-the-figures)。
+改版依據是 `84905b203`；原始物理解說未入庫。現行讀圖見[普通 Conditional phase](../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#read-the-figures)、[heralded Conditional phase](../../zcu_lab/v2/heralded/conditional_phase/guide.md#read-the-figures)和 [Local Z](../../zcu_lab/v2/two_qubit/local_z/guide.md#read-the-figures)。
