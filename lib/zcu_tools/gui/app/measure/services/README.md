@@ -15,7 +15,7 @@
 | [`pane_commit`](pane_commit.py) | [Pane 安裝、遞增版本和退役清理](../README.md#owners)。 |
 | [`WorkflowControlFacet`](workflow_control.py) | [Workflow 註冊、草稿與 native run](../README.md#workflow-hosting)。 |
 | [`StartupService`](startup.py)、[`ExperimentReloadService`](experiment_reload.py) | 啟動腳本與 RAM workspace 重建。 |
-| [`ResultsIndex`](results_index.py)、[`ResultsIndexOwner`](results_index_owner.py) | 索引保存成果及逐 entry 背景交付。 |
+| [`ResultsIndex`](results_index.py)、[`ResultsIndexOwner`](results_index_owner.py) | [掃描、背景索引與已存成果比較](#results-index)。 |
 
 ## Results index
 
@@ -35,7 +35,7 @@
 
 Load 以檔內 metadata 和 `parameter_snapshot` 還原分析來源。無快照用不含 general、target 或 storage 的空參數，讓分析可用自己的預設；壞快照回含檔名的 `LoadDataError`，保留舊 pane。Load 不先驗完整 RunMetadata；讀 `run_id`、`experiment` 或 `device_snapshot` 不受不相關欄位缺漏影響。Analyze／Interactive 固定 detached metadata 並交 reader 給 draft；Post 沿用 Primary 的 reader，驗證時機見 [Captured device evidence](../writeback/README.md#captured-device-evidence)。晚開 Analyze、Post 或 Writeback 仍取已提交結果的來源；沒有參數來源也不回退到 live session。
 
-Run 通過 admission、啟動前的 gate 檢查後先清理舊 pane；這和失敗時不發布新 record 是兩件事。Run、Load、Analyze 和 Post 用同一 [輸出 planner](../artifacts/README.md#輸出規劃)。歷史命名欄位的 `MetadataFieldError` 只略過預覽；其他 planner 例外經 `OutputPlanningError` 交回 producer。Load 拋回原例外並保留舊 pane；Run 發布沒有輸出預排的新結果，終局見下節。Analyze／Post 記 log 並重試不含規劃的提交，成功才標 `finished`。這不涵蓋展開個別產物路徑時的錯誤。Run、Load、分析和 Tab 都用 [`pane_commit`](pane_commit.py) 清理退役資源，而不是讓 WritebackService 管 pane。
+Run 通過 admission、啟動前的 gate 檢查後先清理舊 pane；這和失敗時不發布新 record 是兩件事。Run、Load、Analyze 和 Post 用同一 [輸出 planner](../artifacts/README.md#輸出規劃)。歷史命名欄位的 `MetadataFieldError` 只略過預覽；其他 planner 例外經 `OutputPlanningError` 交回 producer。Load 拋回原例外並保留舊 pane；Run 發布沒有輸出預排的新結果，終局見下節。Analyze／Post 記 log 並重試不含規劃的提交，成功才標 `finished`。這不涵蓋展開個別產物路徑時的錯誤。
 
 `TabService.get_snapshot` 從已提交的 Run／Load 組 [tab tooltip](../ui/README.md#experiment-tab-tooltip) 所需的檔案路徑、Run ID 與歷史 Entry／Point，不讀 live 選擇或 Save 收據。歷史選擇不可讀時只略過該段，不增加 Load 拒絕條件。
 
@@ -45,15 +45,15 @@ Run 通過 admission、啟動前的 gate 檢查後先清理舊 pane；這和失�
 
 Run 用自己的 `stop_requested` 記下 GUI Stop 和被接受的 scope cancel，不讀 `StopSignal` 的完成或錯誤事實。Core 回傳後才讀旗標並固定存檔的 `completion`，當時已收到請求才記為 `stopped`。這不判定資料是否完整，也不表示 runtime 的 `stop_condition` 命中。晚到且被接受的 Stop 只更新旗標，不回改 completion。新 Run 或非採集結果替換重設旗標；wire 查法見 [Run scope control](../remote/README.md#run-scope-control)。
 
-發布後才寫 `acquired`。圖表收尾錯誤清空預覽，路徑規劃錯誤留下未預排輸出的結果；兩者都不阻止結果發布後嘗試追加。沒有保存位置的 storage 或缺 native metadata 必填鍵便略過。追加以 `finished_at` 為事件時間，缺時間或追加報錯記 log，不補寫。
+發布後才寫 `acquired`。圖表收尾錯誤清空預覽，路徑規劃錯誤留下未預排輸出的結果；兩者都不阻止結果發布後嘗試追加。沒有保存位置的 storage 或缺 native metadata 必填鍵便略過。通過上述檢查才走追加；`finished_at` 缺值會使這次收尾失敗，不是略過條件。追加失敗記 log，不補寫。
 
-收尾出錯但資料發布時，Run 終局為 `failed`，GUI、RPC 等待及 recipe 都收到同一句首因與資料已保留、須 Save 的提示；各錯誤仍分別記 log。Core 拋錯或無法發布時沒有新結果、不寫此次 `acquired`，原錯不附資料已保留的提示。跨 owner 契約見 [ADR-0066〈取消與互動〉](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)。
+收尾出錯但資料發布時，Run 終局為 `failed`，GUI、RPC 等待及 recipe 都收到同一句首因與資料已保留、須 Save 的提示；各錯誤仍分別記 log。Core 拋錯或無法發布時沒有新結果、不寫此次 `acquired`，原錯不附資料已保留的提示。為何發布資料後仍可判失敗，見 [ADR-0066〈取消與互動〉](../../../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)。
 
 `RunService` 在終局交付後請 `DeviceService` 背景讀回符合條件的已連線儀器。成功更新觀察 cache，失敗保留舊值，不改採集快照、終局或 lease。讀回邊界見 [ADR-0076〈活動資訊與數值讀回〉](../../../../../../docs/adr/0076-device-activity-and-readback.md#活動資訊與數值讀回)。
 
 ## 取消
 
-[`OperationControlFacet`](operation_control.py) 直接呼叫 live handle 的取消 hook，不逐個問 service。無 hook 拋 `FailedPreconditionError`，reason 為 `not_cancellable`；未知或淘汰的 handle 拋 `KeyError`，RPC 投影為 `unknown_op`。Run 與 device setup 合作停止；沒有取消點的 connect 不會中斷。
+[`OperationControlFacet`](operation_control.py) 直接呼叫 live handle 的取消 hook，不逐個問 service。無 hook 拋 `FailedPreconditionError`，reason 為 `not_cancellable`；已保留的成功或取消終局回原狀態，失敗終局拒絕並附 `operation_failed`。未知或淘汰的 handle 拋 `KeyError`，RPC 投影為 `unknown_op`。Run 與 device setup 合作停止；沒有取消點的 connect 不會中斷。
 
 互動 Analyze 取消時先在 owner thread 呼叫已登記的 unmount，恢復已提交的呈現，再處置 session 和 plots。沒有 callback 就直接處置。卸載失敗只記 log，仍清理並交付 `cancelled`。互動 app 與 frontend 的分界見 [ADR-0067〈Adapter capability 與事件〉](../../../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)。
 

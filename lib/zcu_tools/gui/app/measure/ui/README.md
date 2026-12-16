@@ -23,17 +23,17 @@
 
 FormEditor 將 `TabFormResource.result()` 的診斷與未提交的文字錯誤合併。能對應同一欄位時，以眼前未提交文字為準；未對應的 native 理由仍留在 summary。每個理由只在欄位或 summary 出現，summary 顯示首個沒有可見欄位的錯誤，包括收折、未選欄位及 whole-form error。`run.cfg_error` 隨 `errors_changed` 顯示 `Config invalid: N fields`（單數為 `1 field`）；修完後清空，回到正常 admission。還原原值的拒絕只在狀態列說明拒絕原因及設定未變，不新增 Run blocker，也不要求確認。Refresh 和切 tab 不蓋掉無關狀態文字。依 [ADR-0079](../../../../../../docs/adr/0079-form-field-transitions.md) 處理欄位轉換與拒絕。
 
-Run、Analyze、Post 與 Writeback 透過 `Controller.admit` 投影 [Tab admission](../README.md#tab-admission) 的共用拒絕。Run 的欄位錯誤指回 editor。[`ExpTabWidget`](exp_tab_widget.py) 在 domain 放行後仍依序查 editor-local 錯誤、startup 和其他 tab Run；holder 是另一門檻。Post Writeback 另須有 Post 結果，不能取代 Primary 前提。送出時仍由 owner 驗和捕捉 cfg。Defaults 確認後才丟棄輸入，如何重建 unavailable history Form 見 [Sources and workflow](../README.md#sources-and-workflow)。
+Run、Analyze、Post 與 Writeback 透過 `Controller.admit` 投影 [Tab admission](../README.md#tab-admission) 的共用拒絕。Run 的欄位錯誤指回 editor。[`ExpTabWidget`](exp_tab_widget.py) 在 domain 放行後仍依序查 editor-local 錯誤、startup 和其他 tab Run；holder 是另一門檻。Post Writeback 另須有 Post 結果。要查 Defaults 的來源與歷史 Form 重建，見 [Sources and workflow](../README.md#sources-and-workflow)。
 
-[`AnalyzeFormWidget`](analyze_form.py) 保留無效的 optional scalar 文字，只有空白代表 None。解析失敗指出欄位；model 建構失敗在欄位下方顯示原驗證錯誤。兩者都只送 `validity_changed(False)`，不發布 params。有效編輯發布具型別 params 及 `validity_changed(True)`。已填表單的 validity 與 readiness、authority 一起放行 Analyze／Post；未填表單仍依原 readiness，不宣告參數有效。Hydration 不發這兩種訊號；`read_params()` 不可解析時拋 `ValueError`，不能用上一份有效 params 代替。
+[`AnalyzeFormWidget`](analyze_form.py) 保留無效的 optional scalar 文字，只有空白代表 None。解析失敗指出欄位；model 建構失敗在欄位下方顯示原驗證錯誤。兩者都只送 `validity_changed(False)`，不發布 params。有效編輯發布具型別 params 及 `validity_changed(True)`。`has_params()` 指 widget 已建 dataclass 表單，與欄位是否填好或輸入有效無關。已建表單時合併 validity、readiness 和 authority 決定能否 Analyze／Post；沒有 params model 的空 widget 只沿用 readiness 與 authority。Hydration 不發這兩種訊號；`read_params()` 不可解析時拋 `ValueError`，不能用上一份有效 params 代替。
 
-[`RunLoadDialog`](run_load_dialog.py) 用 `SaveControlPort.list_saved_runs` 列作用中 entry 的 `runs/*/data.h5`。開始／結束與 completion 取歷史 metadata，不取 ledger。Metadata 不可讀仍可選檔，該列顯示錯誤，tooltip 留完整路徑。選取不保證通過 Load。輸出列的顯示和重新保存見 [ArtifactSaveCenter](../artifacts/README.md#保存狀態)。
+[`RunLoadDialog`](run_load_dialog.py) 用 `SaveControlPort.list_saved_runs` 列作用中 entry 的 `runs/*/data.h5`。開始／結束與 completion 取歷史 metadata，不取 ledger。Metadata 不可讀仍可選檔，該列顯示錯誤，tooltip 留完整路徑。選取不保證通過 Load；相容性和資料錯誤由 [Load owner](../services/README.md#runload-與-pane-提交)判斷。
 
 ## 圖面與 Data
 
 Run、Analysis、Post 和 Workflow 的具名圖用兩欄圖磚，每頁最多四張。超過四張時顯示上一頁／下一頁及 `i / N`。換頁選該頁第一張，點圖磚改選；重送同一 collection 保留頁次及目前圖，Workflow 的 Follow latest 另見下節。[`named_figure_presentation`](named_figure_presentation.py)同步圖名與目前圖磚，不另設可見的圖名選單。Screenshot、實驗 `get_current_figure_for_pane` 和 Workflow `get_current_figure()` 只讀所選原生圖。圖磚將完整 12×9 in Figure 等比置中，不因磚形重排。指標位置轉回 renderer 座標。`tab_interact` 純讀回圖不改軸位置，Qt 尚未重畫時點擊仍對得上。
 
-進 Data 時先讀目前各 pane 的圖，再切頁並排版；讀圖失敗只清該預覽。Stage 用 [`render_preview_figure_png`](../figure_export.py) 的 640×480 縮圖和同一分頁規則，不裁圖。寬畫面兩欄，有三張 stage 卡時 Run 在左、兩個分析在右；窄畫面單欄，一張卡則全寬。長圖名換行。
+進 Data 時先讀目前各 pane 的圖，再切頁並排版；讀圖失敗只清該預覽。Stage 用 [`render_figure_preview_png`](../figure_export.py) 的 640×480 縮圖和同一分頁規則，不裁圖。寬畫面兩欄，有三張 stage 卡時 Run 在左、兩個分析在右；窄畫面單欄，一張卡則全寬。長圖名換行。
 
 `View figure`（也可聚焦後按 Space）在同一 Data 頁依原圖幾何渲染，不移動畫布、不存檔。完整 raster 等比置中，長標題換行，不撐寬閱讀面。`Back to previews` 或 Esc 回到原卡、頁次和焦點。圖重新整理、離開 Data 或關 tab 時丟棄 raster；draw 重入只交付最新請求的結果。單張 draw 失敗在該處報錯，不封鎖 Save。Run 無結果或收尾繪圖失敗時清除其預覽和閱讀，不切 pane；要確認資料有沒有保留，看 [Run 證據](../services/README.md#run-證據)，不要看縮圖。存檔驗收幾何見 [R7](../../../../../../zcu_lab/v2/figure-style.md#r7在固定存檔幾何檢查版面)。
 
@@ -41,23 +41,23 @@ Run、Analysis、Post 和 Workflow 的具名圖用兩欄圖磚，每頁最多四
 
 ## Workflow tabs
 
-`WorkflowTabs` 訂閱 headless facet，遠端開 tab 也會掛載 pane；同名分頁的顯示編號遞增。Status badge 回到作用中的 workflow。[`WorkflowPane`](workflow_pane.py) 用 FormEditor 顯示 Plan 與 Tunables，Refresh、Start 和 Apply 轉交給 facet。Run 或 workflow 佔用 gate 時，其他競爭的 Run／Start 不開放。Discard 還原最新 accepted input（Start 前用 captured base）並清 editor 內無效文字，只在可編輯且有變更時可按。Stopping 時鎖編輯、Apply 與 Discard。
+`WorkflowTabs` 訂閱 [workflow tab owner](../README.md#workflow-hosting)，不另管 tab registry；同名分頁的顯示編號遞增。Status badge 回到作用中的 workflow。[`WorkflowPane`](workflow_pane.py) 用 FormEditor 顯示 Plan 與 Tunables，Refresh、Start 和 Apply 轉交給 facet。Discard 還原最新 accepted input（Start 前用 captured base）並清 editor 內無效文字，只在可編輯且有變更時可按。Stopping 時鎖編輯、Apply 與 Discard。
 
 新的 Ask 切到問題頁，badge 顯示等待回答，從別的 tab 點 badge 可回到 pending Ask。該頁用作者問題與 owner 交的 schema 顯示 JSON 答案欄，送出時帶畫面上那一題的 request ID，不重新查目前 ID。`last_exchange` 的 submitted、answered 和 cancelled 分別顯示「回答已提交」、「已回答」、「提問已取消」；已取消不能再答。`active_path` 顯示到第一分岔的路徑，`live_paths` 逐行顯示完整葉路徑；只有一條且與 `active_path` 相同時不重複列。這些事實與 [Workflow RPC](../remote/README.md#workflow-namespace) 共用。
 
-Busy Stop 在 Remote holder 下仍可按。尚無 native Run ID 時先回 `Workflow has not started`，不收回控制或取消 pending Start。有 Run ID 才取回 locked Local，再交給同一 facet。回答和 Tunables 仍須 holder。關 tab 被拒則保留畫面；接受後才解除訂閱、editor 和 timer，再刪子元件。關閉是否允許見 [Workflow hosting](../README.md#workflow-hosting)。
+Busy Stop 在 Remote holder 下仍可按。因 [Start 的 operation ID 不等於 native Run ID](../remote/README.md#workflow-namespace)，尚無 native Run ID 時先回 `Workflow has not started`，不收回控制或取消 pending Start。有 Run ID 才取回 locked Local，再交給同一 facet。回答和 Tunables 仍須 holder。關 tab 被拒則保留畫面；接受後才解除訂閱、editor 和 timer，再刪子元件。關閉是否允許見 [Workflow hosting](../README.md#workflow-hosting)。
 
 [`WorkflowFigures`](workflow_figures.py) 透過 `QtPlotHost` 將 workflow 與目前 operation 圖放入同一分頁。Follow latest 預設勾選，新圖或 live refresh 會跳到該頁和圖磚；點選圖磚則取消勾選並固定選取。終局 flush 不改焦點。圖名與清理的 owner 見 [Workflow hosting](../README.md#workflow-hosting)。
 
 ## Results browser
 
-瀏覽器是獨立視窗，先顯示，再用 [Results index](../services/README.md#results-index) 的逐 entry 交付更新搜尋、篩選及狀態列。隱藏再開保留索引和已交付內容。正常 shutdown 先取消並 drain 掃描，再卸下畫面訂閱。不可索引項目在篩選器旁的 Cannot index tooltip 顯示 entry、路徑和原因，不擋健康結果。Metadata 不可讀時歷史身分和時間仍未知，仍可看圖和 analysis。索引固定的資料根、唯讀與關閉邊界見 [ADR-0092〈Results browser 唯讀檢視〉](../../../../../../docs/adr/0092-experiment-figure-presentation.md#results-browser-唯讀檢視)。
+瀏覽器是獨立視窗，先顯示，再用 [Results index](../services/README.md#results-index) 的逐 entry 交付更新搜尋、篩選及狀態列。隱藏再開保留索引和已交付內容。正常 shutdown 先取消並 drain 掃描，再卸下畫面訂閱。不可索引項目在篩選器旁的 Cannot index tooltip 顯示 entry、路徑和原因，不擋健康結果。Identity 呈現索引的歷史欄位。為何先開窗、不從 ledger 補值，以及何時才查 catalog，見 [ADR-0092〈Results browser 唯讀檢視〉](../../../../../../docs/adr/0092-experiment-figure-presentation.md#results-browser-唯讀檢視)。
 
 導覽樹在每個 entry 下可依 experiment → point → run 或 point → experiment → run 分組，兩種順序共用焦點歷史，名稱相同也不跨 entry 合併。群組顯示每 run 一張代表圖；進 run 後可垂直捲動所有 saved PNG，沒有圖的 run 仍可選。點群組圖進該 run 並選圖；在 run 內點圖會改選並開 lightbox。覆蓋層攔住底下的點擊；圖等比置中。Caption 顯示 short Run ID 和檔名；Esc 或點圖外關閉，隱藏瀏覽器也關閉。[`ResultsGallery`](results_gallery.py) 先重驗索引路徑，再比對檔案身分、大小與時間。失敗顯示檔名和錯誤，不能點圖。
 
 圖的快顯選單可複製路徑／影像或釘選 run；樹上的 run 可釘選或開到分析 tab。Comparison 以 run 為欄，分兩區列出已存 summary 葉與 PNG，缺圖用 `—`。點圖格後先重驗該 run 和確切 PNG。成功開同一 lightbox，不需切換 Gallery；失敗回報錯誤，不刷新原 grid。Details 樹縮短深層／長值的預覽，Copy JSON 保留完整選段；日期篩選用 UTC。
 
-Load into analysis tab 才查 catalog。它將索引核對的原生路徑交給標準 Load，成功切到歷史 tab 並帶到前景，失敗留在瀏覽器右側。無法取得分析來源時，歷史 tab 也提示原因。Analysis panel 的缺來源訊息不混入採集摘要。不觸發新量測或 Analyze。Database 根不再指向原來源時，Open 不送 Load，提示重啟 Measure。
+Load into analysis tab 才查 catalog。它將索引核對的原生路徑交給標準 Load，成功切到歷史 tab 並帶到前景，失敗留在瀏覽器右側。若 owner 交 `analysis_source_issue`，瀏覽器和歷史 tab 都顯示該診斷，不混入採集摘要。檔內缺快照只會得到空參數環境，並不等於這項診斷。不觸發新量測或 Analyze。Database 根不再指向原來源時，Open 不送 Load，提示重啟 Measure。
 
 ## 關閉量測視窗
 
@@ -65,7 +65,7 @@ Load into analysis tab 才查 catalog。它將索引核對的原生路徑交給�
 
 ## Experiment tab tooltip
 
-Top-level 實驗 tab 的 tooltip 顯示目前 Run 或 Load 檔名，能讀到時附原 Entry、Point 和完整 Run ID；只有已記為 Global 才顯示 Global，不拿目前選擇補。Run／Load 新結果與清除資料時一併更新，不需先 Analyze。Label 和 `Run in progress` 仍表示 Run 活動。依據見 [ADR-0092〈呈現規範〉](../../../../../../docs/adr/0092-experiment-figure-presentation.md#呈現規範)。
+Top-level 實驗 tab 的 tooltip 顯示目前 Run 或 Load 檔名，能讀到時附 [已提交結果的歷史身分](../services/README.md#runload-與-pane-提交)；只有已記為 Global 才顯示 Global。新結果或清除資料時更新，不用先 Analyze。Label 和 `Run in progress` 仍表示 Run 活動。依據見 [ADR-0092〈呈現規範〉](../../../../../../docs/adr/0092-experiment-figure-presentation.md#呈現規範)。
 
 ## FAST-DRAG designer
 

@@ -2,22 +2,22 @@
 
 # Measure artifacts
 
-Adapter 實作 [`ArtifactHandover`](handover.py) 所定義的內容交接；`SaveService` 接收產物，不解讀實驗結果。[ADR-0063〈Run 輸出位置與 writer 權責〉](../../../../../../docs/adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)定義各 writer 的權責；[ADR-0092〈七項政策〉](../../../../../../docs/adr/0092-experiment-figure-presentation.md#七項政策)說明多圖保存與目前選圖的分界。
+Adapter 實作 [`ArtifactHandover`](handover.py) 所定義的內容交接；`SaveService` 接收產物，不解讀實驗結果。[ADR-0063〈Run 輸出位置與 writer 權責〉](../../../../../../docs/adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)定義各 writer 的權責；[ADR-0092〈七項政策〉的 G4](../../../../../../docs/adr/0092-experiment-figure-presentation.md#七項政策)說明保存選定產物整組圖，與擷取目前圖的分界。
 
 ## 輸出規劃
 
 [`SaveService.plan_layout`](save.py) 依 Result／Database roots、歷史 metadata 和 adapter 的 stem 固定一組 `OutputPlan`。它保留 [`bind_run_outputs`](../../../../resources/entry/README.md#bind_run_outputs) 的 binding 和據此建成的 layout；Save 用 layout 寫檔、用 binding 準備 ledger，不在寫到一半時重綁。自訂命名從 [`Adapter.save_stem`](../adapter/value.py) 進入，預設見 [`default_save_stem`](../../../../resources/entry/README.md#default_save_stem)。
 
-預覽只用 layout，不讀 `run.storage`、不新增目錄或更改保存狀態。缺原 storage 或 live entry／point 不阻止預覽。缺 native metadata 必填欄位或遇歷史命名欄位錯誤時，保留產物宣告但不顯示預覽。其他規劃錯誤怎麼影響 pane，見 [Run、Load 與 pane 提交](../services/README.md#runload-與-pane-提交)。
+預覽只用 layout，不新增目錄或更改保存狀態。先用 [`has_native_metadata`](../../../../experiment/metadata.py) 檢查必要 key 是否存在，不驗每個值。接著 planner 只驗命名相關欄位。必要 key 缺漏或歷史命名欄位壞掉時，保留產物宣告但不顯示預覽。其他規劃錯誤怎麼影響 pane，見 [Run、Load 與 pane 提交](../services/README.md#runload-與-pane-提交)。
 
-Save 在命令送出時重新規劃。它在任何輸出前驗證完整 native metadata 並保留全部 key；寫 native 資料另核對 experiment tag，analysis-only 不核對。規劃失敗拋原例外，不回 `SaveReport`。Save 逐個輸出展開和檢查路徑，不先驗整批。部分失敗不回滾已寫檔案。
+Save 在命令送出時重新規劃。它在任何輸出前驗證完整 native metadata 並保留全部 key；寫 native 資料另核對 experiment tag，analysis-only 不核對。規劃失敗拋原例外，不回 `SaveReport`。Save 逐個輸出展開和檢查路徑，不先驗整批。若輸出已寫、最後追加 ledger 失敗，例外會往外傳，不發布新報告或回滾已寫檔案。
 
 ## Save 的放行
 
-`SaveService` 找不到 Run result 時回 `no_run_result`、`No run result available to save.`；缺 native schema 必填 key 時回 `storage_unavailable`，不因缺 Run 當時的 storage 而拒絕。與 tab guard 和 operation 的分界見 [ADR-0066〈問題與決策〉](../../../../../../docs/adr/0066-operation-lifecycle.md#問題與決策)。
+`SaveService` 找不到 Run result 時回 `no_run_result`、`No run result available to save.`；缺 native schema 必填 key 時回 `storage_unavailable`，不因缺 Run 當時的 storage 而拒絕。忙碌、reload 及 shutdown 的前提見 [`SaveService`](save.py) 的命令契約；與 tab gate 和 lease 的分界見 [ADR-0066〈問題與決策〉](../../../../../../docs/adr/0066-operation-lifecycle.md#問題與決策)。
 
 ## 保存狀態
 
 [`ArtifactTracker.apply_report`](tracker.py) 以最新報告取代所選產物的輸出狀態。報告給實際路徑和逐檔成敗，失敗項不保留上次成功的連結，不等於刪除舊檔；未選的產物不受影響。預覽的 reserved outputs 不表示已保存。
 
-[`ArtifactSaveCenter`](save_center.py) 只顯示 tracker 的狀態和轉交保存意圖。全部已 SAVED 時停用 Save All 及各列 Save；有未保存產物時仍須符合 idle、可寫與 active context 條件。保存與寫回的依賴分界見 [Measure〈Owners〉](../README.md#owners)。
+[`ArtifactSaveCenter`](save_center.py) 只顯示 tracker 的狀態和轉交保存意圖。全部已 SAVED 時停用 Save All 和各列 Save。顯示未保存產物時，按鈕仍要求 idle、可寫與 active context；後者是 Qt 的額外門檻，並非 `SaveService` 的來源條件。保存與寫回的依賴分界見 [Measure〈Owners〉](../README.md#owners)。
