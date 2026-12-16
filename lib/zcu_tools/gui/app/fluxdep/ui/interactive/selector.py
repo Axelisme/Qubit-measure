@@ -83,6 +83,8 @@ class SelectorWidget(InteractiveMplWidget):
         self._navigation_tool: NavigationTool | None = None
         self._context = context
         self._detached = False
+        self._preview_paused = False
+        self._preview_pending = False
         self._generation = 0
         self._view: CrossSelectionView | None = None
         self._observed = context.session.snapshot()
@@ -194,6 +196,23 @@ class SelectorWidget(InteractiveMplWidget):
         return analyze_cross_selection(
             self._context.read_inputs(), self._context.session.snapshot()
         )
+
+    def set_preview_paused(self, *, paused: bool) -> None:
+        """Pause new previews while hidden; resume pending work without recomputing.
+
+        An already submitted job may finish. The caller must hide the editor
+        while it is paused so it does not receive input.
+        """
+        if paused == self._preview_paused or not self._input_open():
+            return
+        self._preview_paused = paused
+        if paused:
+            self._timer.stop()
+            if self._vertices:
+                self._discard_stroke()
+            self._spectrum_view.cancel_drag()
+        elif self._preview_pending:
+            self._timer.start()
 
     def refresh_sources(self) -> None:
         """Request a new view after the app changes points, alignment or spectra.
@@ -398,7 +417,9 @@ class SelectorWidget(InteractiveMplWidget):
         self._generation += 1
         self._view = None
         self._status.setText("Updating selection…")
-        self._timer.start()
+        self._preview_pending = True
+        if not self._preview_paused:
+            self._timer.start()
 
     def _submit_owned(
         self,
@@ -411,8 +432,9 @@ class SelectorWidget(InteractiveMplWidget):
         self._runner.submit(compute, on_done=on_done, on_error=on_error)
 
     def _start_preview(self) -> None:
-        if not self._input_open():
+        if self._preview_paused or not self._input_open():
             return
+        self._preview_pending = False
         generation = self._generation
         state = self._context.session.snapshot()
         previous = deepcopy(self._previous)
@@ -475,7 +497,8 @@ class SelectorWidget(InteractiveMplWidget):
             return
         axes = self.figure.axes[0]
         xlim, ylim = axes.get_xlim(), axes.get_ylim()
-        preserve_limits = self._bounds == bounds
+        # A source edit changes the full range, not the operator's zoom.
+        preserve_limits = not self._spectrum_view.at_full_view()
         self.figure.clear()
         self._build_plot(inputs)
         if preserve_limits:

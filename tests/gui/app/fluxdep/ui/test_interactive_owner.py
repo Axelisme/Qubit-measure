@@ -489,10 +489,10 @@ def detection_host(
         qapp.processEvents()
 
 
-@pytest.mark.parametrize("leave", ["spectrum", "stage", "window"])
+@pytest.mark.parametrize("leave", ["spectrum", "stage", "fit", "window"])
 def test_leaving_twotone_editor_closes_floating_detection(
     detection_host: tuple[ComponentDriver, str, InteractiveQueue],
-    leave: Literal["spectrum", "stage", "window"],
+    leave: Literal["spectrum", "stage", "fit", "window"],
     tmp_path: Path,
 ) -> None:
     driver, other, queue = detection_host
@@ -519,6 +519,9 @@ def test_leaving_twotone_editor_closes_floating_detection(
             driver.click(object_name="fluxdep.stage.align")
             driver.screenshot(tmp_path / "04-align.png")
             assert driver.observe(object_name="fluxdep.stage.align").checked
+        case "fit":
+            driver.select_tab("Fit")
+            driver.screenshot(tmp_path / "04-fit.png")
         case "window":
             driver.close_window()
             driver.dialog("Unsaved changes").click("Don't save")

@@ -49,6 +49,8 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 
 **Alignment source:** 只列已對齊、沒有來源的其他譜。不篩儀器、單位或線距；直接使用來源的數字，不換算。來源改線時，跟隨的譜一起更新。來源改選另一張譜時，跟隨的譜改指同一張，關係不形成鏈。選 **None** 或移除來源時，跟隨的譜保留當下的線。
 
+Spectra／Fit、Align／Sample 與 Filter／Search／Show 切換時沿用已開啟的頁面。隱藏的頁面不接收快捷鍵，也不送出新預覽。點或對齊在 Filter 隱藏時改變，回來才更新一次；沒變就沿用上一張圖。換譜時重建 Align 和 Sample，還原各自在記憶體的視野與設定。
+
 ### TwoTone 採點
 
 第一次打開沒有採點結果的譜時，J3 在背景偵測。預設選取整張譜，筆刷模式是 Erase。拖曳立即預覽擦除效果，放開才提交。改偵測參數、改選區或 Undo 後，J3 用提交的參數和選區在背景計算，完成後發布合併點。新提交取代進行中的計算。只調筆刷寬度或模式時，J3 保存工具設定，不重算、不讓 fit 過期。
@@ -121,7 +123,7 @@ Export 顯示 predictor offset、各儀器的 signed period 和單位、譜數�
 
 `publication_status.py` 定義階段的發布狀態，並替 owner 記錄同步寫入失敗的原因。畫面從 `FluxDepInteractiveOwner.page_status` 讀狀態。
 
-Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點雲。若外部寫入與 Session 分歧，下次 J6 提交以 Session 為準。移除光譜會丟掉該譜的 context 和顯示設定。若 Filter session 有該譜的遮罩，一併丟掉遮罩並清掉 Filter 的 Undo，避免還原同名譜的舊遮罩。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。替換 J3 或 J6 editor 只解除預覽回呼，不等待背景工作。
+Filter 繪圖與筆刷讀取當下的點、對齊和原始格點，不快取點雲。若外部寫入與 Session 分歧，下次 J6 提交以 Session 為準。移除光譜會丟掉該譜的 context 和顯示設定。若 Filter session 有該譜的遮罩，一併丟掉遮罩並清掉 Filter 的 Undo，避免還原同名譜的舊遮罩。MainWindow 首次進入 Fit 頁才建立 [AnalyzePanelWidget](ui/analyze_panel.py)。Open 或關窗會釋放保留的 editor。移除譜會釋放該譜的 editor 與持有它底圖的 Filter editor。替換 J3 或 J6 editor 只解除預覽回呼，不等待背景工作。
 
 ### 關窗
 

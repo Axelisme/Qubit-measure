@@ -6,11 +6,11 @@
 
 `MainWindow` 接收 Controller，呈現 Spectra 與 Fit 頁。Spectra 頁把 **Spectrum** 下拉選單、**Remove** 和 Align／Sample 階段放在同一列，互動 editor 使用下方的整個寬度。未選光譜時，只隱藏階段按鈕。
 載入、開啟、保存與匯出 dialog 收集輸入，再把命令交給 Controller。**Open…** 成功後回到 Spectra 的已發布結果預覽，不自動開啟編輯器。**Add spectrum…** 成功後打開 Align，即使新譜已有對齊來源也先顯示兩條線。
-`AnalyzePanelWidget` 在第一次進入 Fit 頁時建立，之後切頁只隱藏，保留分析階段狀態。
+`AnalyzePanelWidget` 在第一次進入 Fit 頁時建立。`FilterStage` 保留建好的 Selector；離開時停止預覽排程。光譜、點或對齊變更時，Filter 若隱藏就記下待更新，回來時用當下的資料更新一次。未變更就保留畫面，不重算。架構仍由 Controller 擁有 Session，widget 只擁有畫面。
 進入 Filter 時，`FilterStage` 開啟[跨譜選區 editor](#filter-選區工具)。有點的譜都對齊後才能打開。開啟時為缺少遮罩的譜發布全選。每張有點的譜完成 Filter 後才解鎖搜尋輸入與 Search 按鈕。即使搜尋輸入鎖住，有 fit 且至少一張譜已對齊時仍可進入 Search 頁[匯出參數](../README.md#entry-and-export)。
 
 `interactive/` 擁有定線、OneTone、TwoTone 與預覽的 Qt widgets 和 canvas。
-Align 的控制欄最上方是 **Alignment source:**。改選來源時套用該譜的線，只有線改變才記一步 Undo。重選目前的來源不發布。選 **None** 會停止跟隨，線不動。放開拖曳、在 **Half:** 或 **Integer:** 改值後按 Enter、Swap Lines、Auto Align 完成或 Undo 會提交；線變了才停止跟隨。Conjugate Line 和 Magnitude only 不會停掉跟隨。OneTone 的 Threshold 滑桿在拖曳中只預覽，放開時才提交；鍵盤改值或 Undo 則立即提交。Widget 連接 `FluxDepInteractiveOwner` 的 Session。重開已有結果的頁面不發布。切譜或切頁保留 Align、OneTone、TwoTone 與 Filter 的 Session、Undo 和視野。Magnitude only、Show changes 與 Erased area 也保留在記憶體，不寫進採點存檔。
+Align 的控制欄最上方是 **Alignment source:**。改選來源時套用該譜的線，只有線改變才記一步 Undo。重選目前的來源不發布。選 **None** 會停止跟隨，線不動。放開拖曳、在 **Half:** 或 **Integer:** 改值後按 Enter、Swap Lines、Auto Align 完成或 Undo 會提交；線變了才停止跟隨。Conjugate Line 和 Magnitude only 不會停掉跟隨。OneTone 的 Threshold 滑桿在拖曳中只預覽，放開時才提交；鍵盤改值或 Undo 則立即提交。Widget 連接 `FluxDepInteractiveOwner` 的 Session。重開已有結果的頁面不發布。同一張譜的 Align 和 Sample 切頁不重建。切譜才釋放上一張譜的 editor，之後重開時保留 Session、Undo 和視野。Magnitude only、Show changes 與 Erased area 也保留在記憶體，不寫進採點存檔。
 Owner 與完整 pipeline 見 [fluxdep README](../README.md#architecture-and-owners)。
 
 ## TwoTone 採點工具
@@ -52,7 +52,7 @@ Mag、|z|、S 各自保留灰階範圍，改門檻或突出度不重設灰階。
 
 左鍵拖曳由工具列的 Erase、Select、Zoom（Z）、Pan（P）四種模式之一接收。Zoom 拉矩形放大，Pan 拖動視野；這兩種模式不畫筆刷圓。不切工具也能用滾輪縮放、中鍵平移或 Ctrl＋中鍵框選放大。Reset view（Home）回到整張譜。重算、切頁和 Undo 都保留當前視野。導覽不寫進 Undo。
 
-Keys（F1）在譜圖右上角列按鍵與滑鼠手勢。輸入格內的單鍵供輸入，不切換工具。移入譜圖時，若沒有輸入格在編輯，焦點移到譜圖；點譜圖也能取回焦點。`FindPointsWidget` 內的 Qt 主視窗把譜圖放在中央，工具列可拖動，Detection dock 可移到其他邊或浮成獨立視窗。離開 editor、換譜或換階段時，浮動視窗一併關閉。
+Keys（F1）在譜圖右上角列按鍵與滑鼠手勢。輸入格內的單鍵供輸入，不切換工具。移入譜圖時，若沒有輸入格在編輯，焦點移到譜圖；點譜圖也能取回焦點。`FindPointsWidget` 內的 Qt 主視窗把譜圖放在中央，工具列可拖動，Detection dock 可移到其他邊或浮成獨立視窗。切到 Align 或 Fit 時，浮動視窗收回 Sample；再回 Sample 時 Detection 才顯示。換譜或關窗會釋放浮動視窗。
 
 J3 具名控制項的 objectName 都以 `fluxdep.picker.` 開頭：
 
@@ -82,8 +82,7 @@ Zoom（Z）拉矩形放大，Pan（P）拖動視野，Reset view（Home）回到
 重開工作後，Search 在診斷圖的位置顯示已存 fit 摘要。Show 疊加目前的譜與選點，不重播原搜尋診斷。
 Export 區獨立於 Search 表單。`PredictorExportBox` 顯示 predictor 路徑、收據與警告，並使用 `analysis_project.export_fields.EntryQubitFields` 選取寫回目標。Open 替換 Fit 頁的工作，但保留 Export 欄位。視窗高度不足時可捲動搜尋參數，Search、Cancel 和 Export 不跟著捲動。Fluxdep 不接 Measure 的硬體或 tab owners。
 
-UI 回呼與訂閱經 LifetimeScope 登記，替換 editor 前先關閉它的 scope。
-J3 和 J6 預覽共用 app 的互動 runner。替換 editor 先解除 Session 訂閱並停止防抖計時，再移除 widget。已送出的預覽仍由 runner 持有，晚到的結果不碰已拆除的畫面。
+隱藏頁面不接收按鍵。J3 和 J6 預覽共用 app 的互動 runner。切頁只暫停送出預覽；runner 持有已送出的工作。替換 editor 時先關閉它的 LifetimeScope，解除 Session 訂閱並停止防抖計時，再移除 widget。晚到的結果不碰已拆除的畫面。
 
 [`SessionCommands`](session_commands.py) 管理 Open、Save 和未存確認。若有未存變更，只有存檔成功或選 Don't save 才繼續 Open 或關窗。取消、關閉對話框或存檔失敗都不執行原操作。`MainWindow` 確認關窗後才停用編輯、停止預覽排程、關閉 runner 的工作入口並要求搜尋取消。等待逾時會留窗，讓使用者再等或強制關閉。強制關閉先解除回呼和訂閱再釋放畫面，晚到結果不改 State。關窗規則見 [ADR-0066](../../../../../../docs/adr/0066-operation-lifecycle.md#fluxdep-關窗)。
 跨 app 的 owner 分界見 [ADR-0067](../../../../../../docs/adr/0067-gui-application.md)。
