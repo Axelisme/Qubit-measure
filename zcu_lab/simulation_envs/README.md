@@ -142,7 +142,7 @@ env = ftf(configuration, soccfg=soccfg, time_scale=0)
 ```
 
 環境不需要關閉。不再引用後由 GC 或程序結束釋放引擎；要在同一程序重建大模型前提早釋放，可呼叫 `env.close()`，一次釋放引擎並關閉裝置。
-若要排除 startup preparation 的計時，先呼叫 `env.wait_ready()` 再啟動 timer。
+工廠不啟動背景編譯。若另呼叫了 `env.start_warmup()` 並想排除等待，先呼叫 `env.wait_warmup()` 再啟動 timer。
 也可在工作副本設定 `numerics.time_scale: 0`。預設 `time_scale=None` 時 builder 使用 YAML 值。
 
 要一併停用 telemetry，先以 `from zcu_tools.simulators.ftf.config import load_ftf` 匯入 loader，
@@ -160,11 +160,10 @@ single_fluxonium、integer_fluxonium、six_fluxonium 與 FTF 的 GUI startup 呼
 `zcu_tools.gui.app.measure.startup_context.simulation_workers(os.cpu_count())`。
 策略選擇 `max(1, (cpu_count or 1) - 1)`，保留一核，至少使用 1 個 worker。
 核心數未知時使用 1 個 worker，八核主機使用 7 個 GUI workers。
-FTF GUI startup 傳 `warmup=True`，在背景準備常用 CPU 路徑，並預編譯可用的 OpenCL 程式。
+四個 GUI startup 都在建立環境後呼叫 `env.start_warmup()`。FTF 另外預編譯可用的 OpenCL 程式。
 工廠與 Engine 的預設仍為 `workers=1`，測試、benchmark、研究與直接呼叫不套用 GUI 策略。
 Engine 只在多條 timeline 間平行，單條 timeline 或單 worker 串行；演化期間 native BLAS 使用 1 個執行緒。
 
-FTF Notebook 保留兩核，傳 `warmup=True` 同時啟用 CPU 與可用的 GPU 預編譯。等待 ready 後再計時的操作，見
-[FTF 演化與除錯](FTF/README.md#演化與除錯)。
-Framework 的 `EnvironmentWarmup` 介面與 coverage 邊界見
-[FTF startup preparation](../../lib/zcu_tools/simulators/ftf/environment/README.md#startup-preparation)。
+FTF Notebook 保留兩核，也呼叫 `env.start_warmup()`。若要排除等待時間，先呼叫
+`env.wait_warmup()` 再計時。公開契約見
+[背景編譯](../../lib/zcu_tools/simulators/README.md#background-compilation)。

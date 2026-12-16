@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
-from numba import njit
 from numpy.typing import NDArray
+
+from ...compilation import warmup_njit
 
 if TYPE_CHECKING:
     from ._rwa_graph import PhaseGraph
@@ -150,7 +151,7 @@ class RWATopology:
     kind: NDArray[np.int64]
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(float64[:, ::1],)", nogil=True)
 def _component_labels(adjacency):
     # Numba nopython avoids scipy sparse conversion for these small dense graphs.
     # Minimum-vertex traversal matches scipy's undirected component ordering.
@@ -176,7 +177,7 @@ def _component_labels(adjacency):
     return labels
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(int64[::1],)", nogil=True)
 def _hermitian_coordinates(labels):
     # Populations precede adjacent real/imaginary pairs in dressed index order.
     size = len(labels)

@@ -49,14 +49,15 @@ def _materialize_in_fresh_process(cache: Path) -> str:
         "MKL_NUM_THREADS": "1",
         "NUMBA_NUM_THREADS": "1",
     }
-    # Each child only materializes one small batch; timeout guards a hang.
+    # Each child exits after one finite raw batch. Allow cold JIT to share CPU
+    # with parallel tests; the timeout guards hangs, not compilation speed.
     process = subprocess.run(
         [sys.executable, "-c", _MATERIALIZE],
         cwd=cache,
         env=environment,
         capture_output=True,
         text=True,
-        timeout=25,
+        timeout=60,
         check=False,
     )
     assert process.returncode == 0, process.stdout + process.stderr

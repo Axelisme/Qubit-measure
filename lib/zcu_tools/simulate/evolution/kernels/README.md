@@ -37,6 +37,8 @@ RHS 將相干轉移疊加於逐元素項。H0 旋轉座標使用轉入與轉出�
 與 commutator，不改 secular bath 定義。非零載波仍使用 midpoint-held Strang steps。
 `_flux_expansion.py` 擁有連續 flux 的插值與 Hamiltonian 累加。
 `_workload_facts.py` 的 `model_keys` 供 Dyson 與 flux DOP853 共用 flux-level／shift-content 分組。
+[`_dyson_paths.py`](_dyson_paths.py) 擁有 Dyson shared path 的建構與預算剪枝。
+`DysonKernel.bind_input` 直接用 `prune_dyson_paths` 剪枝；普通 batch 的路徑建構與剪枝仍在 `dyson.py`。
 `_rwa_numeric.py` 擁有多個 RWA family 共用的 admission、retention、policy、model/WorkPlan coefficient adapter 與 facts。
 `_rwa_fourier.py` 擁有 `RWACoefficients`、compiled `interaction_hamiltonian`、Fourier 係數與 omitted-edge endpoint kick 數值。
 Package root 直接從 Fourier owner 匯出 record 與 assembler，`rwa_coefficients` 仍從 numeric 匯出。

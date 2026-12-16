@@ -5,15 +5,17 @@ from hashlib import sha256
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..workplan import FactKey
 from . import _multitone_gate_phase as phase
 from ._gate_endpoints import GATE_SUBSEGMENTS
 from ._rwa_gate import canonical_keys
 from ._secular import (
+    GATE_BATH_BATCH_TYPE,
     GateBathBatch,
     LabBathStep,
     cached_secular_bath,
@@ -40,7 +42,16 @@ class _GateKey(NamedTuple):
     bath: LabBathStep
 
 
-@njit(nogil=True, cache=True)
+_PLAY_ARGS = (
+    types.Array(types.complex128, 6, "C", readonly=True),
+    GATE_BATH_BATCH_TYPE,
+    types.int64[::1],
+    types.float64[:, ::1],
+    types.complex128[:, :, ::1],
+)
+
+
+@warmup_njit("_PLAY_ARGS", nogil=True)
 def _play(coefficients, baths, key_index, phases, states):
     size = states.shape[-1]
     count_a, count_b = coefficients.shape[2:4]

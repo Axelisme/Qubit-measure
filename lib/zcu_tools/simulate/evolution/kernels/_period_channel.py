@@ -1,13 +1,34 @@
 """Complete secular period channels with sequential and binary-power stepping."""
 
 import numpy as np
-from numba import njit
+from numba import njit, types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from ._secular import LabBathStep
 
+_RO_POPULATION = types.Array(types.complex128, 2, "C", readonly=True)
+_RO_COHERENCE = types.Array(types.float64, 2, "C", readonly=True)
 
-@njit(nogil=True, cache=True)
+# Python playback passes an ordinary count; dense tails and the segment loop
+# pass a literal one. Numba types each iterated segment unitary as layout A.
+_ADVANCE_SIGNATURES = (
+    "(complex128[:, ::1], complex128[:, ::1], _RO_POPULATION, _RO_COHERENCE, int64)",
+    "(complex128[:, ::1], complex128[:, ::1], _RO_POPULATION, _RO_COHERENCE, literal(1))",
+    "(complex128[:, ::1], complex128[:, ::1], complex128[:, ::1], float64[:, ::1], int64)",
+    "(complex128[:, ::1], complex128[:, ::1], complex128[:, ::1], float64[:, ::1], literal(1))",
+    "(complex128[:, ::1], Array(complex128, 2, 'A'), complex128[:, ::1], "
+    "float64[:, ::1], literal(1))",
+)
+
+
+@warmup_njit(
+    "(complex128[:, ::1], _RO_POPULATION, _RO_COHERENCE, "
+    "complex128[:, ::1], complex128[::1], complex128[::1])",
+    "(complex128[:, ::1], complex128[:, ::1], float64[:, ::1], "
+    "complex128[:, ::1], complex128[::1], complex128[::1])",
+    nogil=True,
+)
 def _dissipate_into(rho, population, coherence, result, diagonal, updated):
     for i in range(len(rho)):
         diagonal[i] = rho[i, i]
@@ -18,7 +39,7 @@ def _dissipate_into(rho, population, coherence, result, diagonal, updated):
         result[i, i] = updated[i]
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(*_ADVANCE_SIGNATURES, nogil=True)
 def _advance_loop(rho, unitary, population, coherence, count):
     # Preserve each GEMM and half-bath rounding while reusing worker-local buffers.
     adjoint = unitary.conj().T.copy()
@@ -36,7 +57,7 @@ def _advance_loop(rho, unitary, population, coherence, count):
     return state
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(int64,)", nogil=True)
 def _hermitian_coordinates(size):
     # Diagonal entries, then real/imaginary off-diagonal basis pairs.
     a = np.empty(size * size, dtype=np.int64)
@@ -71,7 +92,13 @@ def _real_unitary_channel(unitary, coordinates):
     return matrix
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[:, ::1], _RO_POPULATION, _RO_COHERENCE, UniTuple(int64[::1], 3))",
+    "(complex128[:, ::1], complex128[:, ::1], float64[:, ::1], UniTuple(int64[::1], 3))",
+    "(Array(complex128, 2, 'A'), complex128[:, ::1], float64[:, ::1], "
+    "UniTuple(int64[::1], 3))",
+    nogil=True,
+)
 def _real_channel(unitary, population, coherence, coordinates):
     # Apply both secular half maps without commuting dissipation through U.
     a, b, _ = coordinates
@@ -124,7 +151,7 @@ def _apply_real_power(rho, matrix, count, coordinates):
     return result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(*_ADVANCE_SIGNATURES, nogil=True)
 def _advance_power(rho, unitary, population, coherence, count):
     coordinates = _hermitian_coordinates(len(rho))
     matrix = _real_channel(unitary, population, coherence, coordinates)
@@ -222,7 +249,7 @@ def advance_grouped_power(
     return _apply_real_power(rho, scratch, count, coordinates)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(*_ADVANCE_SIGNATURES, nogil=True)
 def advance(
     rho: NDArray[np.complex128],
     unitary: NDArray[np.complex128],
@@ -245,7 +272,11 @@ def advance(
     return _advance_loop(rho, unitary, population, coherence, count)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(complex128[:, ::1], complex128[:, :, ::1], complex128[:, ::1], "
+    "float64[:, ::1], int64)",
+    nogil=True,
+)
 def advance_segments(
     rho: NDArray[np.complex128],
     unitaries: NDArray[np.complex128],

@@ -5,16 +5,17 @@ from functools import partial
 from typing import Literal, NamedTuple
 
 import numpy as np
-from numba import njit
+from numba import types
 from numpy.typing import NDArray
 
+from ...compilation import warmup_njit
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularModel
 from ..workplan import ResourceHandle
 from . import _period_sambe
 from ._cf4_grid import coarse_count, finer_count, spectral_width
 from ._cf4_spectral import CF4Nodes, build_nodes, spectral_prefixes
-from ._dop853 import Tolerances, integrate_dense
+from ._dop853 import TOLERANCES_TYPE, Tolerances, integrate_dense
 from ._floquet_period_bath import (
     MAX_SPLIT_ESTIMATE,
     MAX_SUBDIVISIONS,
@@ -149,7 +150,22 @@ def _check_budget(budget: float) -> None:
         raise ValueError("Floquet period budget must be finite and positive")
 
 
-@njit(nogil=True, cache=True)
+_MATRIX = types.complex128[:, ::1]
+_HAMILTONIAN_FIELDS = (_MATRIX,) * 3 + (types.float64,)
+_DENSE_CONTEXT = types.Tuple(_HAMILTONIAN_FIELDS)
+_DENSE_CONTROLS = TOLERANCES_TYPE
+_RO_TIMES = types.Array(types.float64, 1, "C", readonly=True)
+_RO_MATRIX = types.Array(types.complex128, 2, "C", readonly=True)
+_RO_DECAY = types.Array(types.float64, 2, "C", readonly=True)
+_RO_PREFIXES = types.Array(types.complex128, 3, "C", readonly=True)
+_RO_DENSE = types.Array(types.complex128, 4, "C", readonly=True)
+_DENSE_FIELDS = (_RO_TIMES, _RO_DENSE, _RO_MATRIX, _RO_MATRIX, _RO_DECAY)
+_DENSE_PERIOD = types.NamedTuple(_DENSE_FIELDS, _DensePeriod)
+_RO_SCALAR_HALF = types.NamedTuple((_RO_MATRIX, _RO_DECAY), ScalarHalfStep)
+_SCALAR_HALF = types.NamedTuple((_MATRIX, types.float64[:, ::1]), ScalarHalfStep)
+
+
+@warmup_njit("(float64, complex128[::1], _DENSE_CONTEXT)", nogil=True)
 def _rhs(time, flat, context):
     h0, x, y, frequency = context
     size = len(h0)
@@ -158,14 +174,14 @@ def _rhs(time, flat, context):
     return (-2j * np.pi * (h @ flat.reshape(size, size))).ravel()
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(_DENSE_CONTEXT, complex128[::1], float64, _DENSE_CONTROLS)", nogil=True)
 def _integrate_dense(context, state, duration, controls):
     # A callback-free entry point caches the linked shared integrator across
     # processes; the RHS dispatcher itself has a process-specific cache key.
     return integrate_dense(_rhs, context, state, duration, controls)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(complex128[:, ::1],)", nogil=True)
 def _unitary(matrix: NDArray[np.complex128]) -> NDArray[np.complex128]:
     """Retract a near-unitary Hilbert endpoint with one Newton polar step."""
     # DOP853's <= 1e-8 controls and CF4's Hermitian exponentials keep the
@@ -306,7 +322,13 @@ def _guarded_prefixes(
     return times, candidate
 
 
-@njit(nogil=True, cache=True)
+# Gain groups use up to four anchors; carrier groups always use four.
+@warmup_njit(
+    "(UniTuple(_RO_PREFIXES, 2), UniTuple(float64, 2))",
+    "(UniTuple(_RO_PREFIXES, 3), UniTuple(float64, 3))",
+    "(UniTuple(_RO_PREFIXES, 4), UniTuple(float64, 4))",
+    nogil=True,
+)
 def _interpolate_prefixes(prefixes, weights):
     # Fuse the weighted sum without a table-sized temporary for each anchor.
     # Anchor order matches the scalar Lagrange sum; no fast-math reassociation.
@@ -512,7 +534,7 @@ def _prepare_entry(
     return entry
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(complex128[:, ::1], float64)", nogil=True)
 def _hermitian_exponential(h, step):
     # Scaling and squaring with the [7/7] Pade approximant. Its double-
     # precision backward-error radius is 0.9504178996162932. Centering the
@@ -535,7 +557,11 @@ def _hermitian_exponential(h, step):
     return np.exp(-2j * np.pi * step * center) * result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_MATRIX, _MATRIX, _MATRIX, float64, float64, float64)",
+    "(_RO_MATRIX, _RO_MATRIX, _RO_MATRIX, float64, float64, float64)",
+    nogil=True,
+)
 def _magnus_step(h0, x, y, frequency, time, step):
     # Fourth-order commutator-free Magnus, two Gauss nodes and two exponentials.
     a = (3 - 2 * np.sqrt(3)) / 12
@@ -549,7 +575,7 @@ def _magnus_step(h0, x, y, frequency, time, step):
     )
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(_MATRIX, _MATRIX, _MATRIX, float64, int64)", nogil=True)
 def _magnus_prefixes(h0, x, y, frequency, count):
     period = 1 / abs(frequency)
     times = np.linspace(0.0, period, count + 1)
@@ -562,7 +588,7 @@ def _magnus_prefixes(h0, x, y, frequency, count):
     return times, prefixes
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(_MATRIX, _MATRIX, _MATRIX, float64, float64)", nogil=True)
 def _magnus_build(h0, x, y, frequency, tolerance):
     period = 1 / abs(frequency)
     # Keep both grids away from a full spectral turn, where sampled carrier
@@ -573,7 +599,10 @@ def _magnus_build(h0, x, y, frequency, tolerance):
     return _magnus_refine(_Hamiltonian(h0, x, y, frequency), tolerance, count, coarse)
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(types.NamedTuple(_HAMILTONIAN_FIELDS, _Hamiltonian), float64, int64, complex128[:, :, ::1])",
+    nogil=True,
+)
 def _magnus_refine(context, tolerance, count, coarse):
     h0, x, y, frequency = context
     # A rejected continuation has already built the independent coarse grid.
@@ -594,7 +623,7 @@ def _magnus_refine(context, tolerance, count, coarse):
     raise RuntimeError("Floquet Magnus preparation failed to converge")
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(_RO_TIMES, _RO_DENSE, float64)", nogil=True)
 def _dense(times, coefficients, time):
     step = min(np.searchsorted(times, time, side="right") - 1, len(times) - 2)
     step = max(0, step)
@@ -609,7 +638,7 @@ def _dense(times, coefficients, time):
     return coefficients[step, 0] + result
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit("(_RO_TIMES, _RO_DENSE, _RO_MATRIX, float64)", nogil=True)
 def _dense_fundamental(times, coefficients, unitary, time):
     period = times[-1]
     local = time % period
@@ -621,7 +650,11 @@ def _dense_fundamental(times, coefficients, unitary, time):
     return value
 
 
-@njit(nogil=True, cache=True)
+@warmup_njit(
+    "(_DENSE_PERIOD, float64, float64, _MATRIX, _RO_SCALAR_HALF)",
+    "(_DENSE_PERIOD, float64, float64, _MATRIX, _SCALAR_HALF)",
+    nogil=True,
+)
 def _dense_row(entry, origin, duration, rho, tail_bath):
     # Keep endpoint playback, polar correction and all density steps in one
     # nogil call. Tiny dispatcher calls otherwise contend on the worker GIL.

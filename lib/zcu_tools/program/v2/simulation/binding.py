@@ -80,8 +80,8 @@ class AcquireOutcome:
 class SimulationCallbacks:
     """Optional acquire lifecycle observers, owned by the environment.
 
-    wait_ready: no-argument startup wait after admission, before request creation;
-        errors release admission and propagate. on_end: completed-acquire observer
+    wait_ready: startup wait with this acquire's optional read-only Stop query,
+        after admission and before request creation. Errors release admission and propagate. on_end: completed-acquire observer
         receiving an AcquireOutcome, including failed rounds and pacing.
         Its ordinary Exceptions warn once without masking execution errors;
         BaseExceptions propagate with the acquire error retained as context.
@@ -94,7 +94,7 @@ class SimulationCallbacks:
     Callbacks default to None and must not reenter acquisition.
     """
 
-    wait_ready: Callable[[], object] | None = None
+    wait_ready: Callable[[CancellationQuery | None], object] | None = None
     on_end: Callable[[AcquireOutcome], None] | None = None
     on_begin: Callable[[], None] | None = None
     on_materialize: Callable[[str, float], None] | None = None
@@ -154,8 +154,9 @@ class SimulationBinding:
         backend_version is an author-defined private implementation version
         string. seed is a nonnegative built-in int, or None for fresh entropy.
         callbacks.wait_ready optionally waits for environment startup after admission and
-        before consuming sequence or constructing requests. Its result is ignored;
-        errors release admission and propagate. It must not reenter acquisition.
+        before consuming sequence or constructing requests. It receives the acquire's
+        optional Stop query. Its result is ignored; errors release admission and
+        propagate. It must not reenter acquisition.
 
         timing=None uses SimulationTiming's defaults. timing.time_scale is a
         finite nonnegative physical-time multiplier. Each round
@@ -223,10 +224,11 @@ class SimulationBinding:
         self._admission = Lock()
 
     @contextmanager
-    def acquire(self) -> Generator[int]:
+    def acquire(self, cancel: CancellationQuery | None = None) -> Generator[int]:
         """Admit one synchronous acquire and yield its zero-based int sequence.
 
         Place request construction, execution and cleanup inside this scope.
+        Pass the current read-only Stop query as cancel, or None if unavailable.
         Readiness/on_begin failure releases admission without consuming sequence
         or notifying on_end. Admission resets rounds and stage times; a later
         failure still consumes sequence. last_request is unchanged until install.
@@ -238,8 +240,9 @@ class SimulationBinding:
         if not self._admission.acquire(blocking=False):
             raise RuntimeError("simulation acquisition is already active (reentry)")
         try:
+            # ADR-0069: pass through the caller's optional Stop query.
             if self._wait_ready is not None:
-                self._wait_ready()
+                self._wait_ready(cancel)
             if self._on_begin is not None:
                 self._on_begin()
             sequence = self._sequence
