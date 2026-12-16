@@ -36,7 +36,7 @@ formatted = format_rawdata(native.dev_values, native.freqs_mhz * 1e6, native.sig
 dev_values, freqs_ghz, signals = drop_nan_traces(*formatted)
 ```
 
-保留的 IQ 必須有限，且至少有兩條 trace。任何一個頻點為 NaN 時整條 trace 不參加選點；刪掉中間一列後，兩側存活的列會當成相鄰。原始資料仍可隨工作檔保存。
+任何一個頻點為 NaN 時整條 trace 不參加選點；刪掉中間一列後，兩側存活的列會當成相鄰。[`drop_nan_traces`](../spectrum.py) 在形狀不符、剩下少於兩條 trace 或保留值含無窮時拋出 `ValueError`。原始資料仍可隨工作檔保存。
 
 ### J2: Align the half- and integer-flux lines
 
@@ -65,7 +65,7 @@ spectrum_type = "OneTone"
 
 #### TwoTone 自動採點
 
-輸入須是有限複數 IQ、device-major，頻率用等距 GHz。[偵測器](twotone_detect.py) 的來源 1 在單條 trace 的 |z| 找峰；來源 2 用相鄰 trace 同調累加的分數 S 找弱線。兩者共用[逐 trace 白化訊號](#twotone-先白化再共用訊號)。固定頻率的 spur 也可能通過，因為[跨 trace 的相關視為訊號](#twotone-把跨-trace-的相關視為訊號)，須看譜和選區。
+輸入須是有限複數 IQ、device-major，頻率用等距 GHz。[偵測器](twotone_detect.py) 的來源 1 在單條 trace 的 |z| 找峰；來源 2 用不同斜率的局部窗沿相鄰 trace 累加複數訊號，取最佳分數 S 找弱線。兩者共用[逐 trace 白化訊號](#twotone-先白化再共用訊號)。固定頻率的 spur 也可能通過，因為[跨 trace 的相關視為訊號](#twotone-把跨-trace-的相關視為訊號)，須看譜和選區。
 
 各來源獨立以檢定數計算峰高門檻。NFA 預設 1，是純雜訊下的名目誤報預算，並不保證有幾個假點；調大會放寬門檻，有檢定格時不能超過檢定數。視窗及斜率的參數單位見 [`TwoToneDetectorParams`](twotone_detect.py)。訊號視窗太窄、沒有可搜尋內區或來源 2 缺可估雜訊時，沒有點不代表沒有譜線。要區分原始候選與去重後的點，讀 [`TwoToneDetection`](twotone_detect.py) 的 candidate 和 points 欄位。
 
@@ -301,6 +301,6 @@ receipt = export_fluxdep_fit(
 
 ### TwoTone 先白化再共用訊號
 
-**規則。** 為共用雜訊尺度，先逐 trace 做零相位 AR(2)，再做 SG 平滑、減截斷滑動中位數、逐 trace IQ 白化。不遮罩線、不跨 trace 平滑估計值、不扣背景點 E。來源 2 先以 Gaussian 沿頻率平滑，再除以整張譜的實測雜訊幅度，最後限幅，不逐 trace 正規化。這讓來源 1 門檻不影響來源 2，改來源 2 平滑也不改來源 1。若實測雜訊尺度失效，先分別核對弱線命中與假點，再裁定是否改流程。
+**規則。** 為共用雜訊尺度，先逐 trace 做零相位 AR(2)，再做 SG 平滑、減截斷滑動中位數、逐 trace IQ 白化。不遮罩線、不跨 trace 平滑估計值、不扣背景點 E。來源 2 先以 Gaussian 沿頻率平滑，再除以整張譜的實測雜訊幅度，最後限幅，不逐 trace 正規化。這讓來源 1 門檻不影響來源 2，改來源 2 平滑也不改來源 1。若實測顯示白化或雜訊尺度失效，先分別核對弱線命中與假點，再裁定是否改流程。
 
 **依據。** 使用者 2026-12-13 裁定。[逐 trace 白化與分段快取〈否決的選項與理由〉](../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#否決的選項與理由)記載比較：低階白化殘留相關、跨 trace 平滑在高雜訊列製造假點、不限幅加重譜上明暗帶。

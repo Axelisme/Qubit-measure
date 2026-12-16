@@ -27,4 +27,4 @@ Photon-only fit 或平均容易把離開甜點位置的 flux noise 算入 photon
 
 ### `base.py` — notebook plotting / common analysis helpers
 
-[`base.py`](base.py) 可算 f01、flux-noise sensitivity 與 dispersive chi，並輸出 thermal-limit 表和圖。要區分圖上的 `2*T1` ceiling 和 fit 輸入：`calculate_t2_channel_curves` 可用保存的 `T1CurveFit` 產生 model T1，再加上 dephasing rates 作圖；選 measured T1 時直接用量測時間。圖上的 ceiling 不會回頭改本次 fit 的 relaxation 扣除。函式回傳圖，Notebook 明確決定顯示和存檔。
+[`base.py`](base.py) 可算 f01、flux-noise sensitivity 與 dispersive chi，並輸出 thermal-limit 表和圖。要區分圖上的 `2*T1` ceiling 和 fit 輸入：`calculate_t2_channel_curves` 用保存的 `T1CurveFit` 參數算模型上限；沒有 `T1CurveFit` 時，在圖的 flux 格點內插實測 T1。兩種圖上的 ceiling 都不會回頭改本次 fit 的 relaxation 扣除。函式回傳圖，Notebook 明確決定顯示和存檔。

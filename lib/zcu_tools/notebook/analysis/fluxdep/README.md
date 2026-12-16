@@ -6,7 +6,7 @@
 
 ## 互動式工具
 
-先選可用的 ipympl widget backend。輸入譜以裝置值為列、GHz 頻率為欄。完成後呼叫對應 getter 取資料。
+先在 Notebook 執行 `%matplotlib widget` 選用 ipympl。輸入譜以裝置值為列、GHz 頻率為欄。完成後呼叫對應 getter 取資料。
 
 | 入口 | 何時用 | 回傳值 |
 | --- | --- | --- |
