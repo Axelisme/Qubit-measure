@@ -55,7 +55,8 @@ class SavePathField:
     ) -> None:
         """Bind selection to a widget-owned form, without writing any file."""
         parent = form.parentWidget()
-        assert parent is not None
+        if parent is None:
+            raise ValueError("SavePathField requires a widget-owned form")
         self._parent = parent
         self._scope = LifetimeScope(form)
         self._refs = DialogRefStore()

@@ -33,6 +33,15 @@ def test_writeback_updates_existing_magnitude_and_converts_new_relative_sign(
     assert existing == {"coil": 8.0, "unscanned": -2.0}
 
 
+@pytest.mark.parametrize("name", ["coil", "unscanned"])
+@pytest.mark.parametrize("invalid", [0.0, float("nan"), float("inf")])
+def test_writeback_rejects_invalid_prior_periods(
+    coil_and_local: tuple[FrameScan, FrameScan], name: str, invalid: float
+) -> None:
+    with pytest.raises(ValueError, match=rf"{name}.*period"):
+        plan_period_writeback({name: invalid}, derive_flux_frame(coil_and_local))
+
+
 @pytest.mark.parametrize("shared", [False, True])
 def test_writeback_guesses_positive_without_a_resolved_shared_device(
     coil_and_local: tuple[FrameScan, FrameScan], *, shared: bool

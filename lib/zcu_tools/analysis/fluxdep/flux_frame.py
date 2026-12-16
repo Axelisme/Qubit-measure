@@ -100,8 +100,16 @@ def plan_period_writeback(
     first shared device in frame order with a known relative sign. Warn about
     conflicts without changing anchored signs. Without an anchor, prefer positive
     for new devices unless starting from an empty mapping with a solved frame.
-    This does not read component fields, compare units, or change an offset.
+    Raise ValueError naming any device with an invalid prior period. This does
+    not read component fields, compare units, or change an offset.
     """
+    for name, period in existing.items():
+        try:
+            DevicePeriod(period)
+        except ValueError as exc:
+            raise ValueError(f"Device {name!r}: {exc}") from exc
+
+    # ADR-0082: Keep calibrated directions; relative signs only orient new devices.
     devices = derived.frame.devices
     if not existing:
         first = next(iter(devices))
