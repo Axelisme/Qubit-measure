@@ -1,15 +1,11 @@
-# waveform_format — samples and NPZ codec
+**讀者：** framework-dev。從 samples 編碼 NPZ，或辨識 decode 的錯誤。
 
-**讀者：** framework-dev。波形 samples、NPZ codec 與格式錯誤契約。
+# `zcu_tools.core.waveform_format`
 
-[ADR-0072](../../../../docs/adr/0072-module-boundaries.md) 規定 core 的無狀態 codec 邊界。
-[ADR-0063](../../../../docs/adr/0063-persistence-ownership.md) 區分 samples／NPZ codec、resources 的 formula 語意與實體 I/O，以及 program／sim 的播放責任。
+[公開介面](__init__.py)只收值或 bytes，不接檔案路徑。
 
-此模組只接收值或 bytes。`WaveformSamples`、`WaveformFile`、`validate_samples`、`hash_samples`、`decode_npz` 與 `encode_npz` 是公開接縫。
+- `validate_samples` 驗證 time、I 和 Q，回傳本次建立的 `WaveformSamples`；精確的單位、長度和幅度限制見其 docstring。`peak_abs` 和 `hash_samples` 使用 reference samples。
+- `decode_npz` 與 `encode_npz` 讀寫 `WaveformFile`。查 docstring 的 NPZ keys、無 Q 的表示，以及 `recipe_json` 的驗證。Codec 不執行 pickle 或公式。
+- 失敗拋 `WaveformFormatError`，使用 `reason` 與 typed `data` 指出原因。檔案 owner `resources` 在接縫轉譯成 `ArbWaveformError`。
 
-- Reference time 使用 µs，從零嚴格遞增。I/Q 是有限的一維 float64，數量 2–1,000,001，magnitude 不超過 1。無 Q 或全零 Q 用 None 表示，NPZ 仍寫 qdata。
-- `WaveformSamples.peak_abs` 回 reference samples 的最大 |I + iQ|，缺 Q 視為零。
-- NPZ 必須含 time/idata/qdata，可含 scalar recipe_json，不接受其他 keys。Codec 使用 allow_pickle=False。
-- Recipe 只驗 JSON 語法，保留原文。Formula 語意由 resources 驗證，program/sim 只播放 samples。
-- `WaveformFormatError` 以 reason 與 typed data 描述格式錯誤。Resources 在 repository 接縫轉譯成既有 ArbWaveformError，保留原因。
-- 每次驗證或 decode 產生本次讀取的 arrays。不凍結 bytes，不管理路徑或 asset version。
+[波形資產規格](../../resources/waveform_assets.md)說明公式、路徑和 I/O。[ADR-0072〈共享核心 core 與 cfg_model〉](../../../../docs/adr/0072-module-boundaries.md#共享核心-core-與-cfg_model)與 [ADR-0063〈設定快照與 acquired 事實〉](../../../../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)說明編解碼、資產和播放的分工。

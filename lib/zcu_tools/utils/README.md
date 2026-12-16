@@ -1,73 +1,32 @@
-# zcu_tools.utils
+**讀者：** framework-dev。查找共用 logging、cache、檔案替換與數值 helper。
 
-**讀者：** framework-dev。共用 helper、cache 與原子檔案替換機制。
+# `zcu_tools.utils`
 
-`utils` 放可被 experiment / GUI 共用、且不反向依賴上層 domain 的 helper。
-資料檔格式、讀寫與 streaming 見 `zcu_tools.datafile`。
-
-[`utils.data_sync`](data_sync/README.md) 管理固定版 rclone、傳輸根設定與 checkout 資料連結。單向傳輸執行 rclone `copy` 或 `sync`。雙向同步由套件比對本機與 Google Drive，rclone 只傳檔案內容。
-`scripts/sync_data.py` 注入 checkout；套件不從安裝位置推導資料根，也不匯入 scripts。
-
-Package 初始化不載入 QICK。`format_obj` 在 caller 呼叫時才載入 QickParam，保留其
-既有字串轉換；通用數值 helper 與 `deepupdate` 不要求 QICK。
-
-套件定位見 [ADR-0072〈模組定位〉](../../../docs/adr/0072-module-boundaries.md#模組定位)。
+[ADR-0072〈模組定位〉](../../../docs/adr/0072-module-boundaries.md#模組定位)說明何時放入 utils。資料檔讀寫用 [datafile](../datafile/README.md)；同步資料目錄與 checkout 連結用 [data_sync](data_sync/README.md)。
 
 ## Session logging
 
-`utils.logging_setup.setup_session_logging` 設定程序的 stderr 與 session log。
-檔案只用一個 root handler。`debug_namespaces` 列出的 logger 及其子 logger 寫 DEBUG
-以上，其餘傳到 root 的 logger 只寫 WARNING 以上。命名空間重疊不會寫出重複紀錄。
-傳空 tuple 時，檔案只收 WARNING 以上。Python warnings 經 `py.warnings` 進入 logging。
-stderr 一律寫 WARNING 以上，即使不產生檔案。此 helper 不寫 stdout。
+[`logging_setup.setup_session_logging`](logging_setup.py) 把 stderr 留給 WARNING 以上；不寫 stdout。Session log 用單一 root file handler：選定的 `debug_namespaces` 及其後代收 DEBUG 以上，其餘到 root 的訊息只收 WARNING 以上。Python warnings 經 `py.warnings` 進入 logging。空的 namespaces 只收 WARNING 以上，重疊 namespaces 不重複寫。
 
-`session_log_path` 依呼叫端指定的 `group` 與 `app_name` 在
-`<log_root>/logs/<group>/<app_name>/` 產生帶時間戳的路徑。
-開啟預設檔案前，`purge_old_logs` 嘗試刪除最新 `retain` 份以外的既有 log，預設保留 10 份。
-刪除時遇到 `OSError` 就略過該檔，因此舊檔可能超過此數量。
-若指定 `log_file`，helper 直接使用該路徑並跳過舊檔清理。兩種路徑都以 `w` 模式開啟，清空既有內容。
-同一程序再次設定 logging 時，只替換 helper 自己安裝的 handlers。
+同檔的 `session_log_path` 以 caller 的 group、app name 和時間戳組成 log path。預設會清理舊 log；顯式給 `log_file` 則跳過清理。開檔會清空同名檔，再次設定只替換此 helper 安裝的 handlers。預設保留份數和刪除失敗的處理見 `setup_session_logging`、`purge_old_logs` 的 docstring。
 
 ## User cache root
 
-`cache.user_cache_root()` 提供 GUI persistence 與 session discovery 共用的根目錄。
-`ZCU_TOOLS_CACHE_DIR` 可指定非空的絕對路徑，空字串或相對路徑會 raise ValueError。
-未設定時使用 `platformdirs.user_cache_dir("zcu_tools", "zcu_tools")`。
-平台查詢失敗時改用 `<tempdir>/.zcu_tools`。函式不建立目錄，也不快取環境變數。
+[`cache.user_cache_root`](cache.py) 定義 GUI persistence／discovery 共用的根目錄。可用非空絕對路徑 `ZCU_TOOLS_CACHE_DIR` 覆寫。不覆寫時查平台目錄；查詢失敗回 `<tempdir>/.zcu_tools`。它不建立目錄，也不快取環境變數。
 
 ## Atomic replacement
 
-`atomic_replace(source, destination)` 只重試 Windows sharing／lock violation，
-以 monotonic clock 限制重試約 0.5 秒。其他錯誤與持續鎖定的最後例外原樣傳播。
-各保存 owner 負責關檔、清理暫存檔、提交與錯誤轉譯。此 helper 的保證限於單次原子替換，跨檔一致性與掉電恢復由上層處理。
+[`atomic.atomic_replace`](atomic.py) 只重試 Windows 的 sharing／lock violation。重試期限和錯誤傳遞見 docstring。呼叫端仍須負責關檔、清理暫存、錯誤轉譯和跨檔一致性。
 
-## fitting helpers
+## 其他入口
 
-Fitting 契約見 `zcu_tools.analysis.fitting` 的 [README](../analysis/fitting/README.md)。
+| 需求 | 接縫 |
+| --- | --- |
+| 限制 callback 佔用時間 | [`func_tools.min_interval`](func_tools.py) 接受 duty-cycle 比例，不是秒數。 |
+| 內插或外插殘差 | [`math.IDWInterpolation`](math.py)；資料點數決定常數、線性或鄰點加權回歸。 |
+| 平滑訊號 | [`process`](process.py) 的 `smooth_signal1d`、`smooth_signal_nd` 共用 `SmoothingOptions`；axis 或 axes 由 caller 指定。 |
+| 調整 debug 範圍或記錄當前例外 | [`debug`](debug.py) 提供 namespace 控制和 `log_current_exception`，後者把可取得的 Pyro remote traceback 併入當筆 log。 |
+| 分類 shot | [`shot_classification`](shot_classification.py) 定義 Circle 的邊界與 `nearest_centroid3` 的輸入、等距規則和 labels。校準資料的形狀見 [cfg_model〈Module 模型〉](../cfg_model/README.md#module-模型)。 |
+| 擬合 | 使用 [analysis.fitting](../analysis/fitting/README.md)。 |
 
-## throttle / interpolation helpers
-
-`utils.func_tools.min_interval` 的參數是 duty-cycle ratio，不是秒數間隔；callback
-是否執行取決於上一輪執行耗時與兩次呼叫間隔的比例。`utils.math.IDWInterpolation`
-是 autofluxdep predictor residual correction 的純 Python helper，空資料回傳 0，
-一點資料回傳常數，兩點資料線性內插/外插，多點資料使用 nearest-k weighted
-linear regression。
-
-## debug helpers
-
-`utils.debug.enable_debug`、`disable_debug` 與 `debug_scope` 設定、清除或暫時啟用指定 module namespace 的 debug logging。
-`utils.debug.log_current_exception` 透過 caller-owned logger 記錄目前 active
-exception；若 exception 來自 Pyro 且包含 `_pyroTraceback`，會把 remote traceback
-文字併入同一筆 log record，由 logging handler 決定輸出位置。
-
-## process helpers
-
-`smooth_signal1d` 與 `smooth_signal_nd` 共用 `SmoothingOptions`，集中 method、sigma 與
-wavelet threshold 設定。作用的 axis／axes 由各 caller 獨立指定，省略 options 使用原預設。
-
-`utils.process` 保留 ndarray dtype 形狀的 helper 會優先使用 numpy ufunc
-（例如 `np.subtract`）來表達泛型 array 運算。這比在 `NDArray[T]` 上直接使用
-Python 運算子更容易讓 numpy stub 維持 dtype 關係，也避免用 `cast()` 補洞。
-
-Program 與離線分析共用 `shot_classification`。Circle 的等距與 radius 邊界不納入 g/e，第三類是 other。Gaussian region 積分使用相同的圓與半平面交集。
-`nearest_centroid3(signals, g_center, e_center, f_center)` 保留 IQ array 形狀，回傳 int64 的 0/1/2 labels。Euclidean 距離等距時依 g/e/f 取第一個，沒有拒判區。它拒絕非有限 IQ／中心與重複中心，不做 normalization 或 offset subtraction。Reference 分析與 acquire 共用此規則。
+匯入 utils 不載入 QICK；[`format_obj`](__init__.py) 在呼叫時才載入 `QickParam`。

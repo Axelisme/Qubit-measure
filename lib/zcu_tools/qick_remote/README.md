@@ -1,9 +1,9 @@
-# QICK remote connection
+**讀者：** framework-dev。區分工作站的 SoC proxy、板端服務和 GUI 連線管理。
 
-**讀者：** framework-dev。QICK Pyro client、板端 server 與連線分工。
+# `zcu_tools.qick_remote`
 
-`zcu_tools.qick_remote` supplies the Pyro connection to a QICK SoC. Workstation callers use `make_soc_proxy` to connect and `release_soc_proxy` to close that proxy's socket; the GUI connection service owns the connection lifecycle, reports failures, and releases the boards it connected when they are replaced or uninstalled, so GUI shutdown closes the board connection with a log line instead of leaving it to interpreter teardown. This is separate from GUI remote-control transport and MCP.
+工作站使用 [`make_soc_proxy`](pyro.py) 取得 SoC proxy 與 `QickConfig`。不再使用時呼叫同檔的 `release_soc_proxy` 後丟棄 proxy；若繼續呼叫舊 proxy，Pyro 會重連。GUI 何時配對、換板及釋放見 [Session〈SoC 配對與釋放〉](../gui/session/README.md#soc-配對與釋放)。
 
-The board entry points, [`scripts/start_server.py`](../../../scripts/start_server.py) and [`scripts/start_server.ipynb`](../../../scripts/start_server.ipynb), start the Pyro nameserver and SoC server. The server resolves its bitfile through the repo-root [`bitfiles`](../../../bitfiles/README.md) package. `get_bitfile` is imported inside `start_server`, so importing the workstation client does not require the board-only asset package. The board entry points must make the repo root and `lib` importable; the Python script supplies the repo root from its own path, while the notebook uses paths relative to `scripts/`.
+板端使用 Python 3.8。從[腳本入口](../../../scripts/README.md#gui-與板端-server)選擇啟動方式；repo root 和 `lib/` 都必須可匯入。[`start_server`](pyro.py) 在板端啟動時才從 [`bitfiles`](../../../bitfiles/README.md) 取所選版本的檔案，工作站匯入 client 不載入板端資產 package。
 
-Board files retain Python 3.8 syntax. The server and bitfile path have not been exercised on a board; a successful static path check does not establish hardware or deployed-environment compatibility.
+這裡的 Pyro 連線只連 QICK，不處理 GUI 的 RPC 或 MCP。見 [ADR-0072〈模組定位〉](../../../docs/adr/0072-module-boundaries.md#模組定位)。

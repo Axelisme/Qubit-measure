@@ -1,23 +1,9 @@
-# progress_bar 模組重點筆記
+**讀者：** framework-dev。建立進度列、更新數值，或提供自己的 backend。
 
-**讀者：** framework-dev。Progress bar 的 factory、更新與關閉契約。
+# `zcu_tools.progress_bar`
 
-`progress_bar` 提供量測程式使用的最小 progress-bar seam。一般程式只 import
-`make_pbar`，實際 bar 由目前 ContextVar factory 決定；沒有 factory 時使用 tqdm backend。
+從 `zcu_tools.progress_bar` 匯入 [`make_pbar`](interface.py)。呼叫時使用當前 context 的 factory；沒有指定就使用 [tqdm adapter](backend/tqdm.py)。前端用同檔的 `use_pbar_factory` 在一個區塊內安裝自己的 factory。
 
-## API contract
+[`BaseProgressBar`](base.py) 的 `update(value=1)` 加上增量，`set_progress(value)` 設定絕對進度。如果已有絕對計數，直接用後者，不必先讀 `n` 再相減。`reset` 歸零，`refresh` 發布當前狀態，`close` 釋放或隱藏進度列。可讀取 `total`、`n` 與 `desc`；tqdm adapter 在停用顯示時仍保留計數。
 
-- `BaseProgressBar.update(delta=1)` 是 tqdm-style 增量更新。
-- `BaseProgressBar.set_progress(n)` 是 absolute progress 更新；round hook、device ramp
-  這類已經持有目前絕對進度的 caller 使用它，避免 `n - pbar.n` read-modify-write。
-- `reset()` 將進度歸零；`refresh()` 強制發佈目前狀態；`close()` 釋放或隱藏 bar。
-- `total`、`n`、`desc` 是所有 backend 都要提供的 read surface，停用顯示時仍反映目前設定。
-
-## Backend / factory
-
-- `backend/tqdm.py` 是 notebook / CLI fallback，由 adapter 保存計數，避免停用顯示的
-  tqdm 跳過計數更新。`set_progress(n)` 以 `update(n - current_n)` 轉成增量更新。
-- GUI session 會用 `use_pbar_factory(...)` 安裝 Qt-aware worker bar；該 bar 仍實作同一個
-  `BaseProgressBar` contract，發送 raw progress event，由 GUI owner 更新 Qt widget。
-- fluxdep GUI 的 search worker 使用同一個 session progress factory，透過 Qt signal
-  把 progress marshal 回主線程。
+本套件不判定工作終局。見 [ADR-0072〈模組定位〉](../../../docs/adr/0072-module-boundaries.md#模組定位)及 [ADR-0066〈Runner 與工作 owner〉](../../../docs/adr/0066-operation-lifecycle.md#runner-與工作-owner)的 GUI 進度清理責任。
