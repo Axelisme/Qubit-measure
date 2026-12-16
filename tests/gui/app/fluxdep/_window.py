@@ -27,10 +27,21 @@ from qtpy.QtWidgets import (
 )
 from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
 
+from tests.gui._user_input import ComponentDriver
+
 SPECTRUM_CHOICE = "fluxdep.spectrum.select"
 
 Page = Literal["spectra", "fit"]
 W = TypeVar("W", bound=QWidget)
+
+
+def close_discarding_changes(window: QWidget) -> None:
+    """Close a Fluxdep test window without saving; its workers must have drained."""
+    driver = ComponentDriver(window)
+    window.close()
+    if any(dialog.title == "Unsaved changes" for dialog in driver.dialogs()):
+        driver.dialog("Unsaved changes").click("Don't save")
+    assert not window.isVisible()
 
 
 def named(root: QWidget, kind: type[W], name: str) -> W:
@@ -139,7 +150,7 @@ def stage_button(root: QWidget, stage: SpectrumStage) -> QPushButton:
 
 
 def stage_status(root: QWidget, stage: SpectrumStage) -> str:
-    """The status a Spectra stage button shows: open, done, draft or locked."""
+    """Return the status projected by a Spectra stage button."""
     status = stage_button(root, stage).property("stage_status")
     assert isinstance(status, str), f"stage {stage!r} shows no status"
     return status
@@ -165,7 +176,7 @@ def fit_stage_button(root: QWidget, stage: FitStage) -> QPushButton:
 
 
 def fit_stage_status(root: QWidget, stage: FitStage) -> str:
-    """The status a Fit stage button shows: open, done, draft or locked."""
+    """Return the status projected by a Fit stage button."""
     status = fit_stage_button(root, stage).property("stage_status")
     assert isinstance(status, str), f"Fit stage {stage!r} shows no status"
     return status
@@ -182,13 +193,6 @@ def show_canvas(root: QWidget) -> FigureCanvasQTAgg:
     """The Show stage's figure canvas, fluxdep.show.canvas."""
     found = root.findChild(FigureCanvasQTAgg, "fluxdep.show.canvas")
     assert found is not None, "missing Show canvas"
-    return found
-
-
-def filter_button(root: QWidget, action: Literal["edit", "discard"]) -> QPushButton:
-    """The Filter stage's Edit or Discard button, fluxdep.filter.<action>."""
-    found = root.findChild(QPushButton, f"fluxdep.filter.{action}")
-    assert found is not None, f"missing Filter {action!r}"
     return found
 
 

@@ -14,15 +14,17 @@ from zcu_tools.device import DeviceManager, FakeDevice
 from zcu_tools.program.v2.simulation import (
     IntegratedRound,
     SimulationBinding,
+    SimulationCallbacks,
     SimulationSoc,
 )
 from zcu_tools.simulate.boundary import (
+    CancellationQuery,
     RoundRequest,
     RoundSignals,
 )
 from zcu_tools.simulate.white_noise import WhiteNoise
 
-from .warmup import EnvironmentWarmup, WarmupStatus
+from ._warmup_process import WarmupStatus, start, wait
 
 
 @dataclass(frozen=True)
@@ -33,10 +35,9 @@ class SimulationEnvironment:
     description is public, not model truth.
     Builder failures must close their resources before raising; host installation
     failures close these devices, preserving both startup and cleanup exceptions.
-    warmup optionally exposes process-shared numeric preparation; None disables
-    startup work. It owns no live resources. Poll warmup.status for progress or
-    call wait_ready before starting acquisition timing. Explicitly addressed
-    startup FakeDevices define the modeled addresses for create_device. Their
+    Background compilation is opt-in via start_warmup() and shared across all
+    environments in this process. Explicitly addressed startup FakeDevices
+    define the modeled addresses for create_device. Their
     identities live only in FakeDevice's process-wide class container; this
     environment retains only address metadata, not a second instance registry.
     soc is the bound offline SoC, and soccfg is its matching board configuration.
@@ -44,7 +45,8 @@ class SimulationEnvironment:
     references this environment, its soc or binding, Python's cyclic garbage
     collection reclaims the backend; process exit also does. close() is optional
     and closes everything at once. The optional _release_backend callback frees
-    backend resources, not drivers.
+    backend resources, not drivers. The optional _opencl_warmup_dimension is
+    the retained state count to build OpenCL for, or None for CPU-only warmup.
     A backend that acquires resources visible outside the process registers its
     own finalizer instead of relying on close().
     """
@@ -53,8 +55,8 @@ class SimulationEnvironment:
     soccfg: QickConfig
     devices: DeviceManager
     description: str
-    warmup: EnvironmentWarmup | None = None
     _release_backend: Callable[[], None] | None = field(default=None, repr=False)
+    _opencl_warmup_dimension: int | None = field(default=None, repr=False)
     _fake_addresses: frozenset[str] = field(init=False, repr=False)
 
     def create_device(self, type_name: str, address: str) -> FakeDevice:
@@ -74,24 +76,35 @@ class SimulationEnvironment:
             )
         return FakeDevice(address=address)
 
-    def wait_ready(self, timeout: float | None = None) -> WarmupStatus | None:
-        """Wait before starting caller-owned acquisition timing.
+    def start_warmup(self) -> None:
+        """Start compilation in a background process and return without waiting.
 
-        Return None when startup preparation is disabled, otherwise its terminal
-        status. Failure is reported in the status and allows on-demand compiling.
-        timeout is seconds or None; TimeoutError does not cancel preparation.
-        warmup is the optional shared preparation controller; polling its status
-        never blocks. The environment does not own a second worker or future.
+        Only the first call in this Python process has an effect, even across
+        environments and threads. It also requests this environment's OpenCL
+        builds, if configured; later dimensions still build on demand. Launch
+        failures are logged and reported by wait_warmup rather than raised here.
         """
-        return None if self.warmup is None else self.warmup.wait_ready(timeout)
+        start(self._opencl_warmup_dimension)
+
+    def wait_warmup(
+        self, cancel: CancellationQuery | None = None
+    ) -> WarmupStatus | None:
+        """Return the shared compiler's final status, or None if never started.
+
+        With a read-only Stop query, raise simulate.boundary.Cancelled when
+        Stop is seen during the wait. The compiler keeps running. Compilation
+        failure is returned as a status, not raised. Acquire waits automatically;
+        call this yourself before starting a timer that should exclude warmup.
+        """
+        return wait(cancel)
 
     def close(self) -> None:
         """Close everything now: release the backend, then close every driver.
 
         Optional: without it, garbage collection or process exit reclaims the
         environment. Use it to free memory and OpenCL handles at a chosen point,
-        for example before rebuilding a large model in the same process. It waits
-        for startup preparation and does not cancel acquisition. Call it only
+        for example before rebuilding a large model in the same process. It does
+        not wait for or stop background compilation or cancel acquisition. Call it only
         after acquisition has finished; the environment accepts no acquisition
         afterwards. Drivers in devices are closed even if backend release fails.
         A device close failure propagates as DeviceManager.close_all_devices
@@ -100,7 +113,6 @@ class SimulationEnvironment:
         after moving GUI-registered drivers out of devices (ADR-0064).
         """
         try:
-            self.wait_ready()
             if self._release_backend is not None:
                 self._release_backend()
         finally:
@@ -153,7 +165,11 @@ def white_noise(
         return IntegratedRound(statistics, raw)
 
     binding = SimulationBinding(
-        source.snapshot, execute, backend_version="white_noise-v2", seed=seed
+        source.snapshot,
+        execute,
+        backend_version="white_noise-v2",
+        seed=seed,
+        callbacks=SimulationCallbacks(wait_ready=wait),
     )
     wiring = (
         tuple(

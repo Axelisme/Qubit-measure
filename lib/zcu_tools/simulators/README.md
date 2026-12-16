@@ -40,8 +40,9 @@ There are no compatibility imports at the former `experiment`, `resources` or `s
 ## Framework boundary
 
 `simulate` retains evolution, ADC sampling, baths, dephasing, numeric drift,
-source-line response and component Hamiltonians. `simulators` owns the environment
-bundle, white-noise factory, warmup and shared readout planning.
+source-line response, component Hamiltonians and the `warmup_njit` decorator
+and targets. `simulators` owns the environment bundle, white-noise factory,
+background compiler launch and wait, and shared readout planning (ADR-0072).
 `resources.simulation_schema` and `resources.yaml` retain neutral records and YAML decoding.
 `framework-no-simulators` forbids framework imports of `simulators`.
 `simulator-environments-no-host` forbids `simulators` from importing Experiment or GUI.
@@ -64,14 +65,14 @@ instance registry. Anonymous devices have no reconnect identity.
 Reuse the bundle for later acquisitions, including across Notebook cells.
 Callers need no cleanup. The backend holds only process-local memory and OpenCL
 handles. Once nothing references the environment, its `soc` or binding, Python's
-cyclic garbage collection reclaims the backend. Process exit also reclaims it and
-waits for any running startup preparation. Simulated `FakeDevice.close()` is a
+cyclic garbage collection reclaims the backend. Process exit also reclaims it.
+Simulated `FakeDevice.close()` is a
 no-op, so the device manager needs no cleanup either. A caller that registers a
 real driver in `devices` closes that driver itself.
 
-`environment.close()` is optional and closes everything at once. It waits for
-startup preparation, releases the backend, then closes every driver in
-`devices`, even if backend release fails. Call it, for example, before
+`environment.close()` is optional and closes everything at once. It releases
+the backend, then closes every driver in `devices`, even if backend release
+fails. It neither waits for nor ends background compilation. Call it, for example, before
 rebuilding a large model in the same Notebook process. It does not cancel
 acquisition. Do not start another acquisition on the closed environment. To
 close only the drivers, call `environment.devices.close_all_devices()`.
@@ -95,6 +96,29 @@ See the [white-noise example](../../../zcu_lab/simulation_envs/white_noise/READM
 `zcu_tools.simulators.environment.load_environment(path)` runs a trusted Python file
 and calls its zero-argument `build_environment()` once. It requires a returned
 `SimulationEnvironment`. It neither discovers files nor sandboxes the builder.
+
+## Background compilation
+
+All four physical GUI startups call `env.start_warmup()` after building the
+environment (see [ADR-0097](../../../docs/adr/0097-simulation-environment.md#背景編譯)). Factories do not start it. The first call across all
+environments in a Python process starts one separate interpreter and returns
+without waiting. It compiles the [declared targets](../simulate/README.md#declare-background-compilation-targets)
+into the cache shared with the original process. If the first caller is FTF
+with `dop853` allowed, it also requests OpenCL programs for its retained state
+count. Other dimensions still build on demand.
+
+`env.wait_warmup()` returns `None` if this process never started compilation.
+Otherwise it waits for a terminal `WarmupStatus`: `state="ready"` and no error,
+or `state="failed"` with the reason also logged. Acquire waits after admission
+and before assigning the RNG sequence. Stop abandons the wait without stopping
+the compiler or advancing the sequence. A failed compiler does not stop Run;
+missing code compiles on demand. Call `env.wait_warmup()` yourself only if a
+caller-owned timer should exclude the wait.
+
+On Linux and Windows the worker watches a private pipe from its parent. The
+OS closes the writer when the parent exits, even on forced termination, and
+the worker exits on EOF. Neither GUI nor Notebook shutdown waits for compilation.
+Linux normal and forced exit are tested. Windows has not been exercised here.
 
 ## Shared readout planning
 

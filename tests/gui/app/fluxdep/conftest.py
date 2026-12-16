@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import h5py
@@ -10,7 +10,14 @@ import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
-from zcu_tools.datafile import LabberData
+from zcu_tools.datafile import (
+    Axis,
+    Container,
+    ContainerAttrs,
+    LabberData,
+    Variable,
+    save,
+)
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
 from zcu_tools.resources.entry import ResultEntry, component_registry
@@ -50,6 +57,38 @@ def search_database_hdf5(tmp_path: Path) -> str:
         database.create_dataset("params", data=[[5.0, 1.0, 0.5]])
         database.create_dataset("energies", data=np.zeros((1, 3, 3)))
     return str(path)
+
+
+@pytest.fixture
+def write_spectrum(tmp_path: Path) -> Callable[[str, np.ndarray, str], Path]:
+    """Write device-major test traces as native, Labber, or swapped Labber."""
+
+    def write(name: str, signals: np.ndarray, layout: str) -> Path:
+        n_device, n_freq = signals.shape
+        device = Axis("bias", "mA", np.arange(n_device, dtype=float))
+        frequency = Axis("frequency", "Hz", 4e9 + np.arange(n_freq) * 1e9)
+        path = tmp_path / f"{name}.hdf5"
+        if layout == "native":
+            save(
+                path,
+                Container(
+                    vars={"signal": Variable(signals, (device, frequency), "a.u.")},
+                    docs={},
+                    groups={},
+                    attrs=ContainerAttrs("3.0", "test", None, {}),
+                ),
+            )
+        elif layout == "labber":
+            LabberData(("signal", "a.u.", signals.T), [device, frequency]).save(
+                str(path)
+            )
+        elif layout == "swapped-labber":
+            LabberData(("signal", "a.u.", signals), [frequency, device]).save(str(path))
+        else:
+            raise ValueError(f"Unknown test spectrum layout: {layout}")
+        return path
+
+    return write
 
 
 @pytest.fixture
@@ -173,7 +212,6 @@ def _aligned_twotone_controller(spectrum: FluxPickInputs) -> Iterator[Controller
             points={
                 "dev_values": np.empty(0),
                 "freqs": np.empty(0),
-                "fluxs": np.empty(0),
             },
         )
     )
@@ -208,7 +246,6 @@ def onetone_controller():
             points={
                 "dev_values": np.empty(0),
                 "freqs": np.empty(0),
-                "fluxs": np.empty(0),
             },
         )
     )
@@ -230,15 +267,17 @@ def selection_name_controller():
             spec_type="OneTone",
             raw={
                 "dev_values": axis.copy(),
-                "fluxs": axis.copy(),
+                "fluxs": axis / 2.0,
                 "freqs": np.linspace(4.0, 5.0, 5),
                 "signals": np.ones((5, 5), dtype=np.complex128),
             },
             points={
                 "dev_values": np.array([0.5]),
-                "fluxs": np.array([0.25]),
                 "freqs": np.array([4.5]),
             },
+            flux_half=1.0,
+            flux_int=2.0,
+            flux_period=2.0,
             aligned=True,
             points_completed=True,
         )
@@ -271,7 +310,7 @@ def cross_controller():
                     "freqs": np.array([4.0, 4.3, 5.0]),
                     "signals": np.ones((5, 3), dtype=np.complex128),
                 },
-                points={"dev_values": fluxs.copy(), "fluxs": fluxs, "freqs": freqs},
+                points={"dev_values": fluxs.copy(), "freqs": freqs},
                 flux_half=0.5,
                 flux_int=1.0,
                 flux_period=1.0,

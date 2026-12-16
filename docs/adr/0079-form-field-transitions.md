@@ -55,7 +55,11 @@ Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整�
 
 Core 提供型別化索引及清單的描述，不擁有領域身分。生成器依作者宣告固定清單長度；有名稱欄位時也固定名稱和次序。不宣告名稱及參與清單時只固定槽位數，不推斷身分。Open／Reset 建立新邊界，槽位模式的合法 ref／inline 切換也能建立新長度。還原保留存檔位置與名稱，不與新 capture 做身分比對。一般編輯可留下無效參與清單以供修正，不因此變成有效 cfg。
 
-使用者 2026-10-18 裁定採參與清單、路徑用原始索引，免去名稱路徑的轉換。10-20 同意從 mux group 建立固定清單並逐欄編輯；有序 list、名稱唯一性與固定槽位模式是 designer 的代裁，使用者未覆核。10-23 裁定 participants 由名稱改存索引，Open／Reset 將未參與 tone 的 drive、Echo π pulse 或逐 tone sweep 初值填 `None`，一般編輯參與者不重算。Lab 擁有完整清單、參與者和初值，不把 group 語意或執行順序交給 Core。Mux 所有 tones 都參與讀出，所以 readout 身分與通道必須完整。詳見[生成器的固定元素宣告](../../lib/zcu_tools/gui/form_adapter/README.md#固定元素宣告)及 [Mux 作者接線與索引規則](../../zcu_lab/v2/support/measure/README.md)。
+使用者 2026-10-18 裁定採參與清單、路徑用原始索引，免去名稱路徑的轉換。10-20 同意從 mux group 建立固定清單並逐欄編輯；有序 list、名稱唯一性與固定槽位模式是 designer 的代裁，使用者未覆核。10-23 裁定 participants 由名稱改存索引，Open／Reset 將未參與 tone 的 drive、Echo π pulse 或逐 tone sweep 初值填 `None`，一般編輯參與者不重算。Lab 擁有完整清單、參與者和初值，不把 group 語意或執行順序交給 Core。詳見[生成器的固定元素宣告](../../lib/zcu_tools/gui/form_adapter/README.md#固定元素宣告)及 [Mux 作者接線與索引規則](../../zcu_lab/v2/support/measure/README.md)。
+
+**規則。** Mux 設定的固定 tone 清單必須完整，保留原始索引。Run 依 `participants` 的順序只選對應的 tone 讀出，完整設定不代表每個 tone 都會被量測。
+
+**依據。** 使用者 2026-12-15 裁定，未找到既有使用者裁定時，以現行程式校正文檔。
 
 ### Remote 與 recipe
 

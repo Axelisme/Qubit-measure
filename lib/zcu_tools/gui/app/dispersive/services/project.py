@@ -73,7 +73,9 @@ class ProjectService:
 
         Reject absolute paths, directory traversal, non-JSON names and other
         models with ValueError. Missing/invalid/incomplete files propagate their
-        errors without replacing state. Seed priority is dispersive bare_rf,
+        errors without replacing state. If the loaded one-tone device is not
+        in the new predictor, ValueError lists the device and available names
+        without replacing state. Seed priority is dispersive bare_rf,
         plot_transitions.r_f, resonator alias freq (MHz to GHz), then 5 GHz.
         An unreadable optional dispersive seed is logged and falls through to
         the alias/default. An existing tuning value is retained.
@@ -93,6 +95,12 @@ class ProjectService:
         if not isinstance(loaded.params, FluxoniumParams):
             raise ValueError("dispersive requires a fluxonium predictor")
         model = loaded.params.build_predictor()
+        onetone = self._state.onetone
+        if onetone is not None and onetone.device not in loaded.flux.period:
+            raise ValueError(
+                f"Loaded one-tone device {onetone.device!r} is not in predictor "
+                f"{predictor!r}; available devices: {list(loaded.flux.period)}"
+            )
         inputs = FluxoniumInputs(
             params=model.params,
             flux=loaded.flux,

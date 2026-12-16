@@ -18,7 +18,7 @@ Program 從[編譯快照建立 request](0083-program-macros-and-timelines.md#com
 
 `zcu_tools.program.v2.simulation.round_time.request_round_time_s` 只由模擬 binding 使用。它加總各掃描點的編譯時長，每點計入一次 relax delay，再乘以 reps；用有理數時基換成秒。整輪加總不受單一 request 的整數和 ns 捨入範圍限制，避免長取數因總時長而失敗。一般估時仍由 Program 的 `shot_time_s` 負責，不依賴模擬時基。這個時長供 binding 的[輪間補等](../../lib/zcu_tools/program/v2/simulation/README.md#round-pacing)與[完成輪次的時鐘補時](../../lib/zcu_tools/program/v2/simulation/README.md#completed-round-credit)使用。
 
-**依據。** Advisor 2026-10-31 代裁計算契約；使用者 2026-11-23 覆核將 owner 移入模擬子包的代裁，保留原公式。拿掉 mixin 後，一般 Program 不留模擬邏輯。見[模擬邏輯只在 mixin 內的使用者覆核](../discussions/2026-11-23-program-simulation-mixin.md#結論)。
+**依據。** Advisor 2026-10-31 代裁計算契約；使用者 2026-11-23 覆核將 owner 移入模擬子包的代裁，保留原公式。mixin 與一般 Program 的分界見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。
 
 ### 原生 QICK shot 時長下界
 

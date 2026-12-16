@@ -97,7 +97,7 @@ def test_done_publishes_source_options_numeric_result_and_named_figure(
         assert control.positions() == pytest.approx((-0.2, 0.3))
         assert control.record is None
         assert analyzer.analysis is None
-        control.set_positions(-0.1, 0.4)
+        control.set_positions(0.0, 0.00390625)
         control.conjugate_checkbox.value = True
 
         record = control.done()
@@ -106,9 +106,9 @@ def test_done_publishes_source_options_numeric_result_and_named_figure(
         assert analyzer.analysis is record
         assert record.source is source
         assert record.options == FluxPickState(
-            flux_half=-0.1, flux_int=0.4, conjugate=True, magnitude_only=True
+            flux_half=0.0, flux_int=0.00390625, conjugate=True, magnitude_only=True
         )
-        assert record.result == FluxPickAnalysis(-0.1, 0.4, 1.0)
+        assert record.result == FluxPickAnalysis(0.0, 0.00390625, 0.0078125)
         assert control.record is record
         assert control.plots is analyzer.analysis_plots
         assert list(record.figures) == ["pick"]

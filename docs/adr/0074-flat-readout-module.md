@@ -8,13 +8,13 @@ status: accepted
 
 **規則。** `readout/pulse` 直接擁有 generator、ADC 和 waveform 的配置，不把 Pulse 或 DirectReadout 當子模組。兩端共用一個高階頻率，不提供純 ADC 模組、Direct 範本或獨立的 ADC 頻率；Readout 可以引用 waveform，不引用 Pulse；Reset 的 Pulse 引用不變。
 
-**依據。** 使用者 2026-10-15 裁定。讓 generator 與 ADC 在同一個 module 設定，免除重複的頻率與通道配置，Pulse 與 Mux readout 也用同一種所有權。模型欄位、單位和引用見 [cfg_model 的 Readout 模型](../../lib/zcu_tools/cfg_model/README.md)，巢狀 ramp 引用見 [`FlatTopWaveformSpec`](../../lib/zcu_tools/cfg_model/waveform.py)；可設定的參數名與拒絕條件見 [native readout module](../../lib/zcu_tools/program/v2/modules/readout.py)。
+**依據。** 使用者 2026-10-15 裁定。讓 generator 與 ADC 在同一個 module 設定，免除重複的頻率與通道配置，Pulse 與 Mux readout 也用同一種所有權。模型欄位、單位和引用見 [cfg_model 的 Readout 模型](../../lib/zcu_tools/cfg_model/README.md)，巢狀 ramp 引用見 [`FlatTopWaveformSpec`](../../lib/zcu_tools/cfg_model/waveform.py)；可更新欄位、單位與拒絕條件見 [Program modules README〈Constructor overrides〉](../../lib/zcu_tools/program/v2/modules/README.md#constructor-overrides)。
 
 ## Mux readout 保存有序 tones
 
-**規則。** `readout/mux` 共用 generator 和取數時間窗。Tone 順序決定資料軸；顯示 label 與 ADC 編號都不重排資料。來源與表單初值見 [Lab〈Mux readout 與表單初值〉](../../zcu_lab/v2/README.md#mux-readout-與表單初值)。Form 可逐欄編輯固定槽位，但不猜硬體與校準值；core 仍接收普通的 tone list，不擴充 `InputPolicy`。
+**規則。** `readout/mux` 共用 generator 和取數時間窗。Tone 順序決定資料軸；顯示 label 與 ADC 編號都不重排資料。來源與表單初值見 [Lab〈Mux readout 與表單初值〉](../../zcu_lab/v2/README.md#mux-readout-與表單初值)。Form 的槽位編輯與參與選擇見 [ADR-0079〈固定具名元素與參與清單〉](0079-form-field-transitions.md#固定具名元素與參與清單)。Form 不猜硬體或校準值；core 仍接收普通的 tone list，不擴充 `InputPolicy`。
 
-**依據。** 使用者 2026-10-20 同意由 group 建可逐欄編輯的固定清單，2026-10-21 的紀錄確認用固定 model-list，歷程見 Git `2277294b9`。Mux 設定與不提供 module 原生 sweep 是 agent 選擇，使用者 2026-11-18 過目但未裁定。配置限制見 [cfg_model README 的 mux readout 欄目](../../lib/zcu_tools/cfg_model/README.md)；Form adapter 的[固定元素宣告](../../lib/zcu_tools/gui/form_adapter/README.md#固定元素宣告)與[原生 model lists](../../lib/zcu_tools/gui/form_adapter/README.md#native-model-lists)說明固定範圍和編輯入口。元件順序的 lab 契約見 [ADR-0072〈Mux group 是實驗室的 Component 定義〉](0072-module-boundaries.md#mux-group-是實驗室的-component-定義)。
+**依據。** 2026-10-21 的紀錄確認用固定 model-list，見 Git `2277294b9`；使用者同意固定清單的依據見 ADR-0079。Mux 設定與不提供 module 原生 sweep 是 agent 選擇，使用者 2026-11-18 過目但未裁定。配置限制見 [cfg_model README 的 mux readout 欄目](../../lib/zcu_tools/cfg_model/README.md)；Form adapter 的[固定元素宣告](../../lib/zcu_tools/gui/form_adapter/README.md#固定元素宣告)與[原生 model lists](../../lib/zcu_tools/gui/form_adapter/README.md#native-model-lists)說明固定範圍和編輯入口。元件順序的 lab 契約見 [ADR-0072〈Mux group 是實驗室的 Component 定義〉](0072-module-boundaries.md#mux-group-是實驗室的-component-定義)。
 
 ## Classifier 隨 readout 保存
 

@@ -40,6 +40,21 @@ def test_selector_initial_filter_mask_matches_selected_points() -> None:
     selector.finish_interactive()
 
 
+def test_selector_opens_a_spectrum_without_points() -> None:
+    spectrum = _spectrum_result()
+    empty = np.empty(0, dtype=np.float64)
+    spectrum["points"] = {"fluxs": empty, "dev_values": empty, "freqs": empty}
+
+    selector = InteractiveSelector({"sample": spectrum})
+    try:
+        assert selector.ax.get_xlim() == (0.0, 1.0)
+        assert selector.ax.get_ylim() == (4.0, 5.0)
+        assert selector.ax.get_title() == "Selected 0/0 points"
+        assert all(values.size == 0 for values in selector.get_positions(finish=False))
+    finally:
+        selector.finish_interactive()
+
+
 def test_selector_rejects_misaligned_selected_mask() -> None:
 
     with pytest.raises(ValueError, match="selected"):

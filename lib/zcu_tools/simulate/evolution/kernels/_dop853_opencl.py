@@ -41,6 +41,12 @@ ROWS_PER_BATCH = 32
 # The production probe differed by 2.01e-6 on Intel Arc; 1e-5 leaves room for
 # compiler rounding without admitting large deviations from the CPU endpoint.
 _PROBE_TOLERANCE = 1e-5
+# clGetPlatformIDs reports this cl_khr_icd status when there are no platforms.
+_CL_PLATFORM_NOT_FOUND_KHR = -1001
+
+
+class OpenCLUnavailable(RuntimeError):
+    """This host lacks pyopencl or an OpenCL GPU supporting cl_khr_fp64."""
 
 
 class _Playback(NamedTuple):
@@ -213,8 +219,9 @@ class OpenCLDOP853:
     """Own the FP64-capable GPU, context and programs borrowed by one Engine.
 
     Construction loads the optional pyopencl dependency, finds a GPU with
-    cl_khr_fp64 and creates a context; unavailable dependencies or devices
-    raise RuntimeError. Programs build on demand. The Engine drains workers
+    cl_khr_fp64 and creates a context. Missing pyopencl or FP64 hardware
+    raises OpenCLUnavailable; driver failures raise RuntimeError.
+    Programs build on demand. The Engine drains workers
     before closing this owner and releasing its retained OpenCL handles.
     """
 
@@ -225,9 +232,10 @@ class OpenCLDOP853:
         try:
             import pyopencl as cl
         except ImportError as error:
-            raise RuntimeError(
-                "OpenCL requires pyopencl (install the gpu extra)"
-            ) from error
+            reason = "OpenCL requires pyopencl (install the gpu extra)"
+            if isinstance(error, ModuleNotFoundError) and error.name == "pyopencl":
+                raise OpenCLUnavailable(reason) from error
+            raise RuntimeError(reason) from error
         try:
             device = next(
                 (
@@ -239,11 +247,12 @@ class OpenCLDOP853:
                 None,
             )
         except cl.Error as error:
-            raise RuntimeError(
-                f"cannot discover an OpenCL GPU with cl_khr_fp64 (code {error.code}): {error}"
-            ) from error
+            reason = f"cannot discover an OpenCL GPU with cl_khr_fp64 (code {error.code}): {error}"
+            if error.code == _CL_PLATFORM_NOT_FOUND_KHR:
+                raise OpenCLUnavailable(reason) from error
+            raise RuntimeError(reason) from error
         if device is None:
-            raise RuntimeError("OpenCL requires a GPU supporting cl_khr_fp64")
+            raise OpenCLUnavailable("OpenCL requires a GPU supporting cl_khr_fp64")
         try:
             self._context = cl.Context([device])
         except cl.Error as error:
@@ -300,8 +309,14 @@ class OpenCLDOP853:
             return record.removeprefix("failed\n")
         return None
 
-    def compile_variant(self, dimension: int, *, dp54: bool) -> str | None:
-        """Build the chosen variant for auto and persist any rejection reason."""
+    def compile_variant(
+        self, dimension: int, *, dp54: bool, record_rejection: bool = True
+    ) -> str | None:
+        """Build one variant and return a failure reason, or None on success.
+
+        Runtime auto routing persists rejections. Warmup only fills the program
+        cache and leaves a failed variant available for an on-demand attempt.
+        """
         try:
             self._program(dimension, dp54=dp54)
         except (self._cl.Error, OSError, RuntimeError, ValueError) as error:
@@ -310,6 +325,8 @@ class OpenCLDOP853:
                 f"DOP853 OpenCL build failed at dimension {dimension} "
                 f"({method}) on {self._device.name}: {error}"
             )
+            if not record_rejection:
+                return reason
             try:
                 _write_detection(
                     self._build_failure_path(dimension, dp54=dp54), f"failed\n{reason}"

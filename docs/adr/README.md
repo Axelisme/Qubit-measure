@@ -2,13 +2,7 @@
 
 # 架構決策索引
 
-決策寫法、依據與收錄判準見[文件規範〈使用者決策的引用〉](../documentation.md#使用者決策的引用)；維護連結與搬移見[〈文件之間的關聯〉](../documentation.md#文件之間的關聯)。想查當時比較過的方案，從[討論紀錄索引](../discussions/INDEX.md)進入。
-
-## 格式規定
-
-有編號的正文標題用 `NNNN — 標題`，無編號的草稿與退役提案保留原標題。狀態只記在 YAML frontmatter；日期以原文為準，不用入庫日期代替裁定日。
-
-程式碼註解與記憶檔以 `ADR-NNNN` 引用。引用另一篇 ADR 的特定規則時連到該節。節名保持穩定；必須更名時，同批更新入鏈。ADR 規定 package 依賴方向時，必須有 `.importlinter` contract 檢查；[ADR 正文如何引用 `.importlinter` contract](../documentation.md#每種事實只寫在一處)見文件規範。
+ADR 的收錄、格式、草稿標記及引用方式見[文件規範](../documentation.md)。想查當時比較過的方案，從[討論紀錄索引](../discussions/INDEX.md)進入。
 
 ## 模組分層與組合根
 
@@ -79,8 +73,6 @@
 - [本 repo 的工作環境限制](../../CLAUDE.md#3-使用正確環境)：查 Python 環境與 worktree 的適用範圍。
 
 ## 草稿
-
-這些頁面是尚未實作的方向，是否已裁定見各篇的依據。
 
 - [模擬器另發安裝套件](draft/simulator-standalone-package.md)：查拆包前提及待定的發佈範圍；[不開 GUI 的現行用法](0097-simulation-environment.md#獨立模擬的組裝與清理)不屬於拆包提案。
 - [演化算法的剩餘共用浴遷移](draft/evolution-routing-and-bath.md)：查留用 family 接上共同浴的條件與順序。

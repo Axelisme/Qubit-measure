@@ -218,25 +218,25 @@
 
 ## Cfg 與表單
 
-- 2026-10-13 [Measure 表單重設計：從 builder 重抄到 core cfg 推導](2026-10-13-measure-form-redesign.md)：表單形狀從 core cfg 推導，說明與初值各有 owner，決策見 [ADR-0073](../adr/0073-measure-form-derivation.md)。
-- 2026-10-13 [表單選項的分層：生成器給選項，widget 照清單畫](2026-10-13-form-options-layering.md)：生成器給選項而 widget 只呈現，現行分工見 [ADR-0079](../adr/0079-form-field-transitions.md#模組分工與可執行依賴規則) 與 [ADR-0073](../adr/0073-measure-form-derivation.md)。
-- 2026-10-17 [Measure Form 的校準初值與 sweep 模式切換](2026-10-17-measure-form-initial-values-and-sweep-mode.md)：校準初值在開 Form 時算成數字，缺值、無效值與故障分流，決策見 [ADR-0073](../adr/0073-measure-form-derivation.md)。
-- 2026-10-29 [Singleshot 分類參數放進 readout cfg](2026-10-29-readout-classifier.md)：Classifier 隨 readout cfg 保存，作者明確傳入 acquisition，決策見 [ADR-0074](../adr/0074-flat-readout-module.md)。
-- 2026-11-20 [v2 實驗命名與顯示：先對齊 two_qubit 的圖](2026-11-20-experiment-naming-and-display.md)：命名取捨。全 v2 共用分類，先定使用者看得到的名字；第一批只對齊 two_qubit 的圖與 guide 首標，不改 key、tag 或 cfg。
-- 2026-11-21 [表單預設超過板子限制，錯誤解析放知識庫](2026-11-21-form-board-limits.md)：文件邊界。指南描述實驗行為，知識庫說明板子限制與錯誤；修正 `reset_check` 的 gain 和 CPMG 的 Minimum time 預設值，決策見 [ADR-0073](../adr/0073-measure-form-derivation.md)、[ADR-0075](../adr/0075-agent-interface-layers.md#判讀依據放知識庫)。
-- 2026-11-21 [Gain 固定範圍：表單只驗純量，掃描留給 Run](2026-11-21-form-gain-range.md)：刪除或收窄。表單以既有 annotation 限制純量 gain；一般掃描保留 `SweepCfg`，超界點在 acquisition 前被拒。
-- 2026-11-21 [readout 時序預設：固定長度差與光子衰減等待](2026-11-21-readout-timing-defaults.md)：初值與預設值。範本前後各留 0.015 µs，chain／Rπ length 改用可編輯長度差（schema 6.0／4.0），mux post_delay 種子取 5/(2π·κ)；範本差值讀注入的 catalog。
-- 2026-11-22 [實驗呈現規範：圖、摘要與讀者檢查](2026-11-22-presentation-rules.md)：呈現規範。圖只放理論重點，採集設定進摘要，對數值大小敏感的一維資料畫 error bar，規範集中在 `figure-style.md`。
-- 2026-11-22 [量測點何時連線與 spectrum 的 error bar](2026-11-22-data-point-lines.md)：呈現規則。無擬合曲線的一維圖連線、有擬合只畫點；有 shot 資料就畫 SEM，spectrum 不再例外；wrapped phase 只斷跨切口、恰半圈與缺值的線段。
-- 2026-11-22 [Analyze 摘要與逐點誤差棒的責任分工](2026-11-22-shared-presentation-facts.md)：呈現責任。GUI 與 MCP 共用 adapter 摘要行，analysis 計算 shot SEM，實驗 core 寫標題與圖例。
-- 2026-11-23 [平均 IQ 圖的投影慣例](2026-11-23-mean-iq-plot-projection.md)：呈現規則。同類實驗沿用同一 IQ 轉換，一維預設用主軸投影，二維 flux／頻率圖逐 bias 扣背景再取幅值。
-- 2026-11-23 [Live 圖不顯示進度計數](2026-11-23-live-no-progress.md)：圖形呈現。進度只由 GUI progress bar 顯示；Live 保留描述資料與判讀的標註。
-- 2026-11-22 [Two-qubit mux 綁定與編輯後的檢查](2026-11-22-two-qubit-mux-binding-checks.md)：驗證位置。Open／Reset 驗有序元件連結，提交時按同次 capture 驗實際 readout tone 數。
-- 2026-11-23 [掃描初值至少 31 點、用奇數](2026-11-23-scan-defaults-min-31-odd.md)：預設值。等距掃描初值每軸 ≥31 點，以中心為準者用奇數；只改初值不擋輸入，離散 protocol 序列除外。
-- 2026-11-23 [表單預設引用 library](2026-11-23-form-ref-not-copy.md)：表單預設。只在表單改了 Run 不會覆寫的欄位時複製，試調先 Convert to inline。
-- 2026-12-03 [Measure 表單診斷與操作拒絕分開](2026-12-03-measure-form-feedback.md)：錯誤呈現。目前無效的輸入擋 Run；選項已還原時只在狀態列說明原因。
-- 2026-12-04 [Lab 實驗不再提供首發等待欄位](2026-12-04-lab-first-shot-wait.md)：刪除或收窄。首發等待沿用 builder 預設或在取數時明填零，不從 `relax_delay` 推導。決策見 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#首發等待屬於-program)。
-- 2026-12-05 [Module metadata 隨設定保存](2026-12-05-module-metadata.md)：資料格式。描述與 fidelity 隨 module 進 Library 和 Run cfg，實驗執行不讀這些值。
+- 2026-10-13 [Measure 表單改從 core cfg 推導](2026-10-13-measure-form-redesign.md)：表單形狀。不再維護第二份形狀宣告，欄位說明在 core、實驗初值在 `form.py`。
+- 2026-10-13 [表單選項由生成器提供，前端照清單操作](2026-10-13-form-options-layering.md)：選項分工。生成器提供領域選項，widget 不猜 union；現行分工見 [ADR-0079〈模組分工與可執行依賴規則〉](../adr/0079-form-field-transitions.md#模組分工與可執行依賴規則)。
+- 2026-10-17 [Measure Form 的校準初值與 sweep 模式切換](2026-10-17-measure-form-initial-values-and-sweep-mode.md)：初值與輸入。缺校準填公允值、無效值留空、來源故障照報，掃描模式由共用 Form 保存。
+- 2026-10-29 [Singleshot 分類校準隨 readout 保存](2026-10-29-readout-classifier.md)：校準歸屬。分類校準由 readout 持有，作者明確交給 acquisition，舊 point 校準不遷移。
+- 2026-11-20 [v2 命名先定顯示名稱，第一批只改 two_qubit 圖與首標](2026-11-20-experiment-naming-and-display.md)：命名與相容性。全 v2 共用分類、分 family 改，首批不動持久資料。
+- 2026-11-21 [板子錯誤進知識庫，表單預設值另修](2026-11-21-form-board-limits.md)：文件與驗證。不新增板卡上限的提前檢查，另外修正 `reset_check` 與 CPMG 的初值。
+- 2026-11-21 [Gain 的表單只驗純量，掃描超界留給 Run](2026-11-21-form-gain-range.md)：驗證範圍。沿用純量 `Gain`，撤回一般 sweep 的端點投影，Mux 保留依 participants 的驗證。
+- 2026-11-21 [Readout 初值採用固定長度差與線寬推導的等待](2026-11-21-readout-timing-defaults.md)：時序初值。兩個舊掃描保留 readout 與 ADC 視窗長度差，mux 等待用五個光子衰減時間作起點。
+- 2026-11-22 [實驗圖放判讀重點，採集資訊進摘要](2026-11-22-presentation-rules.md)：呈現規範。以讀者判讀需求決定圖、摘要和 guide 各寫什麼，初版的一維頻譜例外後來取消。
+- 2026-11-22 [一維量測點有擬合就不連線，能估 shot SEM 就畫棒](2026-11-22-data-point-lines.md)：連線與誤差棒。一維頻譜也畫可估的 SEM，wrapped phase 只斷跨切口、恰半圈和缺值的線段。
+- 2026-11-22 [GUI 與 MCP 共用 Analyze 摘要，analysis 算 shot SEM](2026-11-22-shared-presentation-facts.md)：呈現分工。摘要重用 cfg 和已回傳的施加值，不為顯示新增採集事實或擴大 RunMetadata。
+- 2026-11-23 [平均 IQ 的投影按同類實驗保持一致](2026-11-23-mean-iq-plot-projection.md)：投影。當時以一維條紋和二維頻譜為例，說明何時用主軸、何時逐 bias 扣背景再取幅值。
+- 2026-11-23 [Live 圖不重複顯示 GUI 進度](2026-11-23-live-no-progress.md)：圖形呈現。全面移除進度計數，仍可標記資料來源類別和判讀所需資訊。
+- 2026-11-22 [Two-qubit 在開表與轉 cfg 時各驗一次 mux](2026-11-22-two-qubit-mux-binding-checks.md)：驗證時點。開表驗有序綁定，轉成 cfg 後用同次 capture 驗實際 readout 的完整 tone 數。
+- 2026-11-23 [等距掃描初值每軸至少 31 點，置中的用奇數](2026-11-23-scan-defaults-min-31-odd.md)：初值範圍。逐軸下限和置中奇數都不限制操作員輸入，不套到離散 protocol。
+- 2026-11-23 [表單先引用 library，試調再複製](2026-11-23-form-ref-not-copy.md)：來源。為填 Run 會覆寫的佔位值而複製沒有用，試調先 Convert to inline。
+- 2026-12-03 [Measure 表單分開顯示草稿錯誤與操作拒絕](2026-12-03-measure-form-feedback.md)：錯誤呈現。無效草稿擋 Run；選項清楚跳回、草稿不變的拒絕只在狀態列交代。
+- 2026-12-04 [Lab 從實驗 cfg 移除首發等待](2026-12-04-lab-first-shot-wait.md)：責任分界。一般沿用 builder 預設；確定不需首發等待才在取數填零，不從 `relax_delay` 推導。現行規則見 [ADR-0083〈首發等待屬於 Program〉](../adr/0083-program-macros-and-timelines.md#首發等待屬於-program)。
+- 2026-12-05 [Module 的描述與量測摘要隨設定保存](2026-12-05-module-metadata.md)：資料歸屬。描述和已寫回的量測摘要隨 module 進 Library 與 Run cfg，執行不讀；舊 `desc` 由離線工具搬移。
 
 ## 模組邊界
 
@@ -252,16 +252,16 @@
 
 ## 測試與驗證
 
-- 2026-12-06 [品質工具的 base 以 merge-base 判定](2026-12-06-gate-base-merge-base.md)：比較基準。明填的 base 解析成與 HEAD 的 merge-base，移動中的 base 分支不再把新改動算給候選；派工時手算的改動清單也用同一個 base。
-- 2026-12-05 [實驗定義的快照比較](2026-12-05-entry-snapshot.md)：驗收方式。改 Form、adapter 或預設值時比較 base 與 candidate 的 entry 快照，不寫 pytest 預期值、不存標準答案；共用 fixture 補合成 JPA 讓 JPA 入口開表。
-- 2026-12-03 [pytest 中的 Matplotlib callback 例外](2026-12-03-pytest-matplotlib-callbacks.md)：測試例外政策。新 registry 省略處理器時重拋原例外，明定處理器、Qt 捕獲與產品行為不變。
-- 2026-11-27 [測試進程的 QApplication 所有權與 Qt 進程守衛](2026-11-27-qt-app-owner.md)：測試護欄。pytest-qt 按需提供進程共用的 app，守衛在破壞 app 生命週期或 wrapper 失效機制的測試 teardown 回報違規。
-- 2026-11-17 [GUI teardown 的可見視窗 guard 與 owner 清理](2026-11-17-gui-teardown-visible-window-guard.md)：測試護欄。GUI 測試 teardown 後仍可見的 top-level 視窗讓該測試失敗；guard 立即取樣，不先交付 DeferredDelete；fixture 只退休自己擁有的視窗；產品退休的 form row 明確隱藏。
-- 2026-11-16 [Tools 標準化：補工具缺口，不搬目錄、不加硬閘](2026-11-16-tools-standardization.md)：工具標準化。品質工具補 `-h`／argv 與 docstring，加只報告的 docstring 現況列與 README 正向規則；不搬目錄、不加硬閘。
-- 2026-11-16 [實驗 probe 的 snapshot 保存與比較](2026-11-16-probe-snapshots.md)：工具範圍。保存與比較留在 tools，階段不寫 snapshot，環境清理由獨立 context manager 收尾。
-- 2026-11-15 [Doc relations 略過 fenced code 示例連結](2026-11-15-doc-relations-fenced-links.md)：檢查器誤報，修正 checker 對示例的判讀，保留正文連結與 ADR 檢查。
-- 2026-10-16 [Agent 自行做 UI e2e：元件驅動情境](2026-10-16-agent-ui-e2e.md)：Agent 經使用者可操作的元件驗證可見行為，使用者走查判品味。
-- 2026-11-22 [Families 部分交付與代表 R0 缺口](2026-11-22-families-partial-delivery.md)：驗收範圍。已驗 leaf 與 mux reducer 進版；Coherence 四葉、MIST、JPA、Fast-flux、Chain 等代表 R0 未驗時如實保留缺口，不寫成通過。
+- 2026-12-06 [品質工具的 base 以 merge-base 判定](2026-12-06-gate-base-merge-base.md)：比較基準。工具與派工的檔案清單都以 merge-base 排除 base 分支在分岔後的改動。
+- 2026-12-05 [實驗定義的快照比較](2026-12-05-entry-snapshot.md)：表單回歸。使用者選擇比較 base 與 candidate 的表單快照，不把實驗預設值寫死在 pytest 或存成標準答案。
+- 2026-12-03 [pytest 中的 Matplotlib callback 例外](2026-12-03-pytest-matplotlib-callbacks.md)：測試例外。pytest 中新建的 Matplotlib registry 未明填處理器時重拋原例外，不再因先跑過 Qt 測試而把失敗當成通過。
+- 2026-11-27 [測試進程的 QApplication 所有權與 Qt 進程守衛](2026-11-27-qt-app-owner.md)：測試進程。pytest-qt 按需提供進程共用的 app；守衛將 app 或 wrapper 失效機制遭破壞的錯誤算給肇事測試。
+- 2026-11-17 [GUI teardown 的可見視窗 guard 與 owner 清理](2026-11-17-gui-teardown-visible-window-guard.md)：視窗清理。Teardown 後直接取樣，殘留可見視窗讓該測試失敗；fixture 不代關其他 owner 的視窗。
+- 2026-11-16 [Tools 標準化：補工具缺口，不搬目錄、不加硬閘](2026-11-16-tools-standardization.md)：工具標準化。Designer 代裁先補 `-h`、argv 與 docstring，只報告 docstring 缺口，不搬目錄或加硬閘。
+- 2026-11-16 [實驗 probe 的 snapshot 保存與比較](2026-11-16-probe-snapshots.md)：工具範圍。Tools 只保存並比較 probe 快照；探查由呼叫端執行，環境由 simulation owner 清理。
+- 2026-11-15 [Doc relations 略過 fenced code 示例連結](2026-11-15-doc-relations-fenced-links.md)：檢查器誤報。略過 fenced code 的示例連結，保留正文連結與 ADR 引用檢查。
+- 2026-10-16 [Agent 自行做 UI e2e：元件驅動情境](2026-10-16-agent-ui-e2e.md)：UI 行為。Agent 透過元件驗證使用者看見的結果，使用者走查只判斷外觀與手感。
+- 2026-11-22 [Families 部分交付與代表 R0 缺口](2026-11-22-families-partial-delivery.md)：部分交付。已驗實驗與 mux reducer 進版，Coherence 三葉與 MIST 單功率軌跡維持進版基線；未驗家族代表仍須過 R0，讓操作員不讀程式碼就能判讀實驗。
 
 ## 存檔與資料格式
 

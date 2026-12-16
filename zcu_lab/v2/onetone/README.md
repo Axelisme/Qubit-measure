@@ -2,7 +2,7 @@
 
 **讀者：** lab-author。查找 one-tone 的共用表單初值、各實驗入口和 `freq` 的 Python 分析契約。
 
-`zcu_lab.v2.onetone` 有四個實驗。用下列 registry key 找 [`zcu_lab.definitions`](../../definitions.py) 的註冊位置。各 guide 有量測序列、欄位和判讀方式。
+用下列 `zcu_lab.v2.onetone` registry key 找 [`zcu_lab.definitions`](../../definitions.py) 的註冊位置。各 guide 有量測序列、欄位和判讀方式。
 
 - [`onetone/freq` 的窄掃與擬合](freq/guide.md)
 - [`onetone/range_find` 的廣掃與搜尋](range_find/guide.md)
@@ -13,7 +13,7 @@
 
 ## 共用表單初值
 
-四個實驗的 `make_form` 都用 [`zcu_lab.v2.onetone._form_shared.initial_readout_timing`](_form_shared.py) 填 `readout` Template。該函式的 docstring 列 trigger、pulse 長度的算法與無效 κ 的報錯。ADC window 沿用[Readout 範本的窗口初值](../../README.md#新建-module-的範本)，trigger 用本段的 helper 而非範本的預設值。這個 helper 不設定 post-delay。
+OneTone 的 `make_form` 共用 [`zcu_lab.v2.onetone._form_shared.initial_readout_timing`](_form_shared.py) 填 `readout` Template。該函式的 docstring 列 trigger、pulse 長度的算法與無效 κ 的報錯。ADC window 沿用[Readout 範本的窗口初值](../../README.md#新建-module-的範本)，trigger 用本段的 helper 而非範本的預設值。這個 helper 不設定 post-delay。
 
 [ADR-0072〈Mux group 是實驗室的 component 定義〉](../../../docs/adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)也記單 resonator 的飛行時間欄位，以及為何 one-tone 不屬於優先用 readout slot 的實驗。[ADR-0073〈捕捉來源與使用時驗證〉](../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)說明何時重取來源、何時保留操作員的輸入。
 

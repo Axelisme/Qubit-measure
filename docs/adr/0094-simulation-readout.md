@@ -18,11 +18,11 @@ FTF 每次讀出都從真空起算；估到的前次殘場只供警告，不進 
 
 **規則。** `program.v2.simulation` 擁有 `RawShots` 契約和可選的 `CancellableRawShots` 能力。環境用 `IntegratedRound` 交付統計與延遲取數來源。`simulate.boundary.RoundStatistics` 只載資料；ADC 與 `simulate.white_noise` 結構上符合 raw 契約，不反向 import Program。不為 raw 開反向依賴例外，見 [ADR-0072 的匯入規則](0072-module-boundaries.md#可執行投影)。Program 只在逐發處理、getter 或 QICK transport 需要逐發資料時叫來源，不重跑 backend。直接平均保留自己的 conditional moments 與 RNG stream，不為平均生成逐發資料。
 
-只有當輪必需的 raw 可借用唯讀取消查詢，來源不得保存。已發佈輪次的 getter 不借用該查詢，只有兩參數 `materialize` 的來源也不承諾能從內部取消。取消及失敗時哪一輪可見、何時入帳與前移，見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)；這不改實機路徑。
+[ADR-0083 的 round 交付規則](0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)定義何時借用唯讀取消查詢，以及失敗時哪一輪可見。來源不得保存借來的查詢；只有兩參數 `materialize` 的來源不承諾能從內部取消。這不改實機路徑。
 
 ADC 擁有確定性的 raw plan、prepared batch 身分和場數值，FTF 與 standalone single 的 acquire session 決定借用與退役的時機。這些 session 只為當前 prepared batch 重用 plan；換 batch 或結束就退役。舊 raw source 可用保留的輸入重算，不能回填退役的 memo。抽樣路徑、noise、結果及 Stop 查詢都不進 memo，也不改同 seed 結果。Six 與 decimated 不受此 plan 裁定影響。FTF 有無投影均用同一個 ADC 數值 owner；環境只組裝及管理壽命。[ADC 的 raw plan](../../lib/zcu_tools/simulate/adc/README.md#integrated-raw-shots)說明換批、取樣及同批等價場數值的共用，[ADC 腔場 span 快取](../../lib/zcu_tools/simulate/adc/README.md#cavity-span)另說明場 moments、鍵及容量。[FTF 腔場重用](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)另說明場的 moments 與端點場如何共用同一次 composition 的容量；[ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)說明跨點共用的通則，不把這個 memo 擴到其他 batch。
 
-**依據。** 使用者 2026-10-20 裁定介面屬於 Program；2026-11-22 覆核[當輪必需 raw 的取消與發佈](../discussions/2026-11-21-required-raw-stop-publication.md)，並核准 [FTF 與 standalone single 的 acquire-local plan](../discussions/2026-11-22-adc-raw-plan-acquire-owner.md)。Plan 留在 acquire 可省下同一批的重算，不必讓 raw source 延長 memo 的壽命。FTF 的 flat span 重用依據是使用者 2026-11-21 核准的[合併求解](../discussions/2026-11-21-projective-span-reuse.md)，兩種 composition 共用同一容量的設定由 designer 代裁，使用者未覆核。2026-12-15 的確定性跨點共用裁定不更動 raw plan 的 batch 壽命。
+**依據。** 使用者 2026-10-20 裁定介面屬於 Program；2026-11-22 核准 [FTF 與 standalone single 的 acquire-local plan](../discussions/2026-11-22-adc-raw-plan-acquire-owner.md)。Plan 留在 acquire 可省下同一批的重算，不必讓 raw source 延長 memo 的壽命。FTF 的 flat span 重用依據是使用者 2026-11-21 核准的[合併求解](../discussions/2026-11-21-projective-span-reuse.md)，兩種 composition 共用同一容量的設定由 designer 代裁，使用者未覆核。2026-12-15 的確定性跨點共用裁定不更動 raw plan 的 batch 壽命。
 
 ## ADC plan
 

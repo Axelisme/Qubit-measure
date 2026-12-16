@@ -1,4 +1,4 @@
-"""J3 viewport limits and navigation, independent of detector and Undo state."""
+"""Spectrum viewport limits and navigation, independent of selection and Undo."""
 
 from dataclasses import dataclass
 from typing import Literal
