@@ -170,10 +170,6 @@ def _freshness(widget: AnalyzePanelWidget) -> QLabel:
     return named(widget, QLabel, "fluxdep.fit.freshness")
 
 
-def _export_button(widget: AnalyzePanelWidget) -> QPushButton:
-    return named(widget, QPushButton, "fluxdep.fit.export_params")
-
-
 def _search_group(widget: AnalyzePanelWidget) -> QGroupBox:
     return next(
         group
@@ -215,7 +211,7 @@ def test_upstream_change_marks_search_and_show_stale_until_a_new_result(
     qapp, cross_controller, search_database_hdf5
 ):
     ctrl = cross_controller
-    # A published Filter unlocks Search, whose form holds Export.
+    # A published Filter unlocks Search.
     ctrl.set_selection(full_regions(ctrl.state), 0.0)
     ctrl.set_fit_params(
         search_database_hdf5,
@@ -235,7 +231,6 @@ def test_upstream_change_marks_search_and_show_stale_until_a_new_result(
         widget.show_tab("show")
         assert _freshness(widget).text() == ""
         assert "Outdated" not in _show_title(widget)
-        assert _export_button(widget).isEnabled()
 
         ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}), 0.0)
         assert ctrl.state.fit_stale_reasons == ["filter changed"]
@@ -260,7 +255,6 @@ def test_upstream_change_marks_search_and_show_stale_until_a_new_result(
         assert ctrl.state.fit_stale_reasons == []
         assert _freshness(widget).text() == ""
         assert "Outdated" not in _show_title(widget)
-        assert _export_button(widget).isEnabled()
     finally:
         widget.quiesce()
         widget.dispose()

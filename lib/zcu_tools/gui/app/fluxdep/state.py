@@ -39,7 +39,6 @@ from zcu_tools.analysis.fluxdep.search import (
 from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
 from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.analysis_project import spectrum_display_name
-from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.owner import OwnerThreadGuard
 
@@ -63,7 +62,6 @@ SpecType = Literal["OneTone", "TwoTone"]
 # versions. Collection/global keys live for this State's lifetime.
 SPECTRUM_SET_VERSION_KEY = "spectrums:__set__"
 SELECTION_VERSION_KEY = "selection"
-PROJECT_VERSION_KEY = "project"
 FIT_VERSION_KEY = "fit"
 
 
@@ -252,7 +250,7 @@ class SpectrumEntry:
 
 
 def spectrum_result_from_entry(entry: SpectrumEntry) -> SpectrumResult:
-    """Project a loaded GUI spectrum for numerical analysis and parameter export.
+    """Project a loaded GUI spectrum for numerical analysis and plots.
 
     Map point flux from the entry's signed span and half position and share
     the other arrays. Keep a recorded device snapshot, including an empty one.
@@ -384,9 +382,8 @@ class FitState:
 class FluxDepState:
     """Passive GUI state container for the fluxdep analysis pipeline."""
 
-    def __init__(self, project: AnalysisTarget | None = None) -> None:
+    def __init__(self) -> None:
         self._owner_guard = OwnerThreadGuard()
-        self.project: AnalysisTarget | None = project
         self.spectrums: dict[str, SpectrumEntry] = {}
         self.active_spectrum: str | None = None
         self.selection: SelectionState = SelectionState()
@@ -695,11 +692,6 @@ class FluxDepState:
             self.selection, min_distance=min_distance, published=True
         )
         self.version.bump(SELECTION_VERSION_KEY)
-
-    def set_project(self, project: AnalysisTarget | None) -> None:
-        self._assert_owner()
-        self.project = project
-        self.version.bump(PROJECT_VERSION_KEY)
 
     def set_search_settings(self, settings: FluxdepSearchSettings) -> bool:
         """Publish valid form settings on owner, without touching the active fit.

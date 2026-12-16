@@ -12,7 +12,7 @@
 | 用既有 MIST 資料算 branch populations | [Branch populations](analysis/mist/branch.md) | 讀一個 point 與擬合結果，匯出分析。不產生 acquisition 或接受校正值。 |
 | 看 MIST 的 dispersive、CKP 或 AC Stark 結果 | [MIST data analysis](analysis/mist/data_analysis.md)／[Overlay](analysis/mist/overlay.md) | 畫圖或疊繪量測與模擬資料，可寫 PNG 或 NPZ。 |
 | 設計、檢查及保存 FAST-DRAG 波形 | [FAST-DRAG design](analysis/fast_drag_design.md) | 畫設計圖，寫公式資產和可重開的設計檔。 |
-| 從光譜擬合 Fluxonium 或 dispersive shift | [Fluxdep fit](analysis/fluxdep_fit.md)／[Dispersive](analysis/dispersive.md) | 可匯出 entry 內的 predictor 或 dispersive 結果。Python 介面見 [Fluxdep 分析工具](../lib/zcu_tools/notebook/analysis/fluxdep/README.md)。 |
+| 從光譜擬合 Fluxonium 或 dispersive shift | [Fluxdep fit](analysis/fluxdep_fit.md)／[Dispersive](analysis/dispersive.md) | 兩本都在開頭填讀寫路徑。要另外更新 global，再一起指定 `entry_path` 和 `component`。Python 介面見 [Fluxdep 分析工具](../lib/zcu_tools/notebook/analysis/fluxdep/README.md)。 |
 | 從量測結果估計溫度或比較壽命 | [有效溫度](analysis/effect_temp.md)／[T1](analysis/T1_curve.md)／[T2](analysis/T2_curve.md) | 可保存分析圖；其他主題見 [analysis 目錄](analysis/)。 |
 | 設計電路 | [Circuit design 目錄](circuit_design/) | 先選 [Python 3.12 的設計環境](../README.md#其他執行環境)；可呼叫的介面見 [電路設計支援程式](../lib/zcu_tools/notebook/circuit_design/README.md)。 |
 

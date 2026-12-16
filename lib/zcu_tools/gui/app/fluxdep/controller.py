@@ -13,6 +13,8 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from os.path import expanduser
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
@@ -24,13 +26,12 @@ from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
 from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
 from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
-from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
+from zcu_tools.gui.app.analysis_project.core import ExportTarget
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
-from zcu_tools.gui.app.analysis_project.selection import AnalysisSelection
 from zcu_tools.gui.app.fluxdep.core import (
-    ComponentFluxProvider,
     ExportPlanner,
     FitExportReceipt,
+    export_fluxdep_fit,
 )
 from zcu_tools.gui.app.fluxdep.event_bus import (
     ActiveSpectrumChangedPayload,
@@ -38,7 +39,6 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     FitChangedPayload,
     FluxJumpChangedPayload,
     Payload,
-    ProjectChangedPayload,
     SearchSettingsChangedPayload,
     SelectionChangedPayload,
     SessionOpenedPayload,
@@ -67,7 +67,7 @@ from zcu_tools.gui.app.fluxdep.services.viz import (
 )
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpecType
 from zcu_tools.gui.controller_base import BaseController
-from zcu_tools.gui.expected_error import FailedPreconditionError
+from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.interactive.plugin import BackgroundSubmitter
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.gui.session.ports import OwnerScheduler
@@ -105,12 +105,12 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def __init__(
         self,
         state: FluxDepState,
-        bus: EventBus | None = None,
-        project_root: str | None = None,
         *,
+        simulation_root: Path = Path("Database/simulation"),
         interactive_owner: OwnerScheduler | None = None,
         interactive_background: BackgroundSubmitter | None = None,
         search_runtime: FluxDepSearchRuntime | None = None,
+        export_planner: ExportPlanner | None = None,
     ) -> None:
         """Compose services and shared picker/search owners.
 
@@ -119,9 +119,14 @@ class Controller(BaseController[FluxDepState, EventBus]):
         picker work there; omitted rejects asynchronous alignment. Search uses
         its own search_runtime background/progress pair; None rejects operation
         start but permits synchronous search_database.
-        project_root is optional export/path context, not an input-data location.
+        simulation_root is the directory for default simulation databases and
+        the initial Search DB chooser, not a source or predictor destination.
+        export_planner supplies lab period fields when Export has a target. With
+        no planner, only predictor exports without a target are available.
         """
-        super().__init__(state, bus if bus is not None else EventBus(), project_root)
+        super().__init__(state, EventBus())
+        self._simulation_root = simulation_root
+        self._export_planner = export_planner
         self._load = LoadService(state)
         self._alignment = AlignmentService(state)
         self._points = PointsService(state)
@@ -169,19 +174,10 @@ class Controller(BaseController[FluxDepState, EventBus]):
         """Return the app-owned database search lifecycle."""
         return self._search
 
-    # --- project ---------------------------------------------------------
-
-    def setup_project(
-        self, project_root: str, entry: str, component: str | None = None
-    ) -> None:
-        """Open an existing entry and select a fluxonium global component.
-
-        Omitted component resolves the global qubit alias. Invalid targets fail
-        before publication. Database is bound for API completeness, never saved.
-        """
-        project = AnalysisTarget.open(AnalysisSelection(project_root, entry, component))
-        self._state.set_project(project)
-        self._emit(ProjectChangedPayload())
+    @property
+    def simulation_root(self) -> Path:
+        """Directory containing the default search databases."""
+        return self._simulation_root
 
     # --- spectrum collection --------------------------------------------
 
@@ -214,11 +210,6 @@ class Controller(BaseController[FluxDepState, EventBus]):
         self._emit_session_change(SpectrumAddedPayload(name=name))
         return name
 
-    def configure_flux_context(self, provider: ComponentFluxProvider) -> None:
-        """Inject the lab's flux projection for predictor exports on the owner."""
-        self._state.assert_owner_thread()
-        self._fit.configure_flux_context(provider)
-
     @property
     def session_path(self) -> str | None:
         """Return the last successful Open/Save path, or None before either."""
@@ -233,7 +224,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def open_session(self, filepath: str) -> None:
         """Open a v3 work at filepath, replacing the previous analysis on the owner.
 
-        This does not open source files, a database, or a Project. An unreadable
+        This does not open source spectra or a database. An unreadable
         or invalid session file raises OSError or ValueError and leaves the
         current work intact.
         """
@@ -448,7 +439,7 @@ class Controller(BaseController[FluxDepState, EventBus]):
         """Replace search inputs and clear any result; emit FitChanged once.
 
         Owner-thread command. search_db is the search database file, not
-        the project's raw-data directory. bounds holds EJ/EC/EL lower/upper limits
+        any spectrum input or output directory. bounds holds EJ/EC/EL lower/upper limits
         in GHz. transitions holds native integer level-pair categories and
         optional r_f/sample_f values in GHz; separate frequencies are injected
         by the search kernel according to transitions_with_freqs. None clears
@@ -598,36 +589,55 @@ class Controller(BaseController[FluxDepState, EventBus]):
         self.record_search_result(result, inputs)
         return result
 
-    def configure_export(self, planner: ExportPlanner) -> None:
-        """Bind the lab's export policy on the Controller's owner thread.
+    def exportable_fit_params(self) -> tuple[float, float, float]:
+        """Return the current GHz fit if export is ready, even if the fit is stale.
 
-        Composition calls this after construction and before creating the window.
-        Replaces any previous policy. The callback supplies
-        calibration writes and a receipt from detached global/native positions.
-        Its failures propagate before export output. Raises RuntimeError
-        off-owner. Until configured, export rejects with export_planner_missing.
+        Owner-thread only. Raise FailedPreconditionError during Search or Sample
+        computation, or if there is no fit or no aligned spectrum. Selection
+        masks and point counts do not affect readiness.
         """
         self._state.assert_owner_thread()
-        self._fit.configure_export(planner)
+        activity = self.search.current
+        if activity is not None and activity.status == "pending":
+            raise FailedPreconditionError(
+                "Wait for Search to finish before exporting.",
+                reason_code="search_running",
+            )
+        if self.interactive.computing():
+            raise FailedPreconditionError(
+                "Wait for Sample to finish before exporting.",
+                reason_code="picker_computing",
+            )
+        params = self.state.fit.params
+        if params is None:
+            raise FailedPreconditionError(
+                "Run Search before exporting.", reason_code="no_fit_result"
+            )
+        if not any(entry.aligned for entry in self.state.spectrums.values()):
+            raise FailedPreconditionError(
+                "Align at least one spectrum before exporting.",
+                reason_code="no_aligned_spectrum",
+            )
+        return params
 
-    def export_params(self) -> str | None:
-        """Export to the selected entry/component and return the predictor path.
+    def export_params(
+        self, predictor_path: str, target: ExportTarget | None = None
+    ) -> FitExportReceipt:
+        """Write the current fit to a predictor and optionally update global.
 
-        None means predictor skipped, not global/ledger skipped.
-        Same owner-thread, validation and partial-failure contract as
-        export_params_receipt.
+        predictor_path is nonblank and its parent must exist. target is the
+        selected entry and qubit, or None for predictor-only export. On the
+        owner thread, require a fit and at least one aligned spectrum; reject
+        busy Search or Sample. A stale fit is still usable. Validation and I/O
+        errors propagate. Global commits first and survives predictor failure.
         """
-        return self._fit.export_params()
-
-    def export_params_receipt(self) -> FitExportReceipt:
-        """Write predictor, declared global fields and analysis ledger on owner.
-
-        Requires an opened entry/component, a fit and an aligned source. Later
-        input edits do not block export. Uses the first aligned spectrum, even
-        with zero sampled points. Receipt holds
-        optional predictor path, independent predictor/component outcomes, GHz
-        params, calibration source, component and analysis ID.
-        Files are committed sequentially; I/O/schema failure preserves successful
-        prefix without retry or rollback. State observations remain unchanged.
-        """
-        return self._fit.export_params_receipt()
+        params = self.exportable_fit_params()
+        if not predictor_path.strip():
+            raise InvalidInputError("Enter a predictor path.")
+        return export_fluxdep_fit(
+            Path(expanduser(predictor_path.strip())),
+            params,
+            self._sessions.capture_spectrums(),
+            target=target,
+            planner=self._export_planner,
+        )

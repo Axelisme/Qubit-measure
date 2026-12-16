@@ -46,11 +46,11 @@ Session 透過同一個 SoC owner 安裝、替換及卸載 board。放行與資�
 
 ## 獨立 predictor
 
-`simulate` 的 predictor 只處理理論模型參數與 query，不讀容器或檔案。`resources.predictor_file` 擁有檔案格式，session predictor service 以 entry 或明填參數接入。Frontend 不把 lab component 或 alias 當作 predictor 輸入，也不把 dialog 的手動草稿安裝為 Run、Analyze 或 Post 的模型。Fluxdep 需要交接時寫 predictor 格式，不建立 component 轉譯層。試算與控件責任見 [Session〈獨立 predictor〉](../../lib/zcu_tools/gui/session/README.md#獨立-predictor)。
+`simulate` 的 predictor 只處理理論模型參數與 query，不讀容器或檔案。`resources.predictor_file` 擁有檔案格式，session predictor service 以 entry 或明填參數接入。Frontend 不把 lab component 或 alias 當作 predictor 輸入，也不把 dialog 的手動草稿安裝為 Run、Analyze 或 Post 的模型。Fluxdep 交接用[依路徑匯出的 predictor](0072-module-boundaries.md#分析-app-的輸出與寫回)，不建立 component 轉譯層。試算與控件責任見 [Session〈獨立 predictor〉](../../lib/zcu_tools/gui/session/README.md#獨立-predictor)。
 
 使用者 2026-10-19 將控件拆分限定在 `PredictorDialog`。參數編輯與曲線互動分開，因為各有自己的控件及局部狀態；不為拆分引入 Protocol、factory 或 mixin。`PredictorControlPort`、`ModelParams` 與物理 owner 不變，公開行為、文字和版面也不改。原始討論未入庫，見 Git `28fe32144`。
 
-**依據。** 使用者 2026-10-20 裁定理論模型與使用者元件解耦，以 entry 層的檔案交接。Qt-free `PredictorTrial` 的試算分工由 designer 依 2026-10-29 授權代裁，使用者 2026-11-21 追認。實作見 Git `73e00b1f3`。
+**依據。** 使用者 2026-10-20 裁定理論模型與使用者元件解耦，以檔案交接。Qt-free `PredictorTrial` 的試算分工由 designer 依 2026-10-29 授權代裁，使用者 2026-11-21 追認。實作見 Git `73e00b1f3`。
 
 ## Adapter capability 與事件
 

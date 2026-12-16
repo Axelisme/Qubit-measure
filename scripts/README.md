@@ -13,7 +13,7 @@
 | Dispersive-shift 分析 | [`app/run_dispersive_gui.py`](app/run_dispersive_gui.py)、[`.bat`](app/run_dispersive_gui.bat) | 本機分析，匯出目標見 [Dispersive](../lib/zcu_tools/gui/app/dispersive/README.md)。 |
 | ZCU 板端 server | [`start_server.py`](start_server.py)、[`start_server.ipynb`](start_server.ipynb) | 開 QICK Pyro nameserver 與 proxy server，並載入板端 SoC。 |
 
-工作站 GUI 腳本委派給 [apps 組合根](../apps/README.md)。Fluxdep 和 Dispersive 可[從 CLI 指定啟動時的分析目標](../apps/README.md#查詢啟動選項)；開啟目標後的操作見表中的 app README。
+工作站 GUI 腳本把參數交給 [apps 啟動入口](../apps/README.md#查詢啟動選項)。分析檔案的讀取、匯出和選填寫回見上表各 app。
 
 Windows 的 `.bat` 切換到 repo 根目錄，使用 `gui` extra 啟動對應 app，並轉交參數。以下可在 repo 根目錄的 cmd 使用；也可把 `--script` 和路徑加在捷徑「目標」欄末尾。相對腳本路徑以 repo 根目錄為準。
 

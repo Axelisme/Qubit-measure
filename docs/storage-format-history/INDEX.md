@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-16 | `cf8907fae` | [Predictor v2](predictor-v2.md) 的 flux frame 改由所有已對齊的譜推導，格式不變。 | JSON `format: zcu.predictor`、`version: 2`；`flux: {offset, period, unit}` | 舊 v2 檔照常讀取，不需轉換。 |
 | 2026-12-15 | `2e74266c4` | [Fluxdep spectrums v3](fluxdep-spectrums-v3.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=3`；`spectrums/` 下的 `source` attr | 共用 reader 只讀 v3；舊檔用 [`migrations.upgrade_spectrums`](fluxdep-spectrums-v3.md#離線升級) 預覽及備份後轉換。 |
 | 2026-12-14 | `e30a92ff9` | [舊匯入 run 目錄加上實驗名](2026-12-14-legacy-run-names.md) | `producer=zcu_tools offline historical import`；`groups/legacy` attrs `experiment`、`run_id` | 用 `migrations.rename_legacy_runs` 逐 entry 預覽與改名；保留完整 run_id 尾碼、檔案與匯入報告。 |
 | 2026-12-13 | `d6e60b274` | [四個讀出鏈實驗改存正規化 IQ 的總和](2026-12-13-readout-normalization.md)。欄位與格式不變。 | `sums`；`readout_chain_t1`、`readout_tune_freq`、`readout_tune_power`、`readout_tune_length` | 同版舊檔的和仍是原始擷取單位；讀取不辨識、不換算。 |

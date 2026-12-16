@@ -172,8 +172,7 @@ The half/integer recipe inputs and report fields are native picker positions,
 not component schema fields. Component v3 stores `flux: {offset, period}` and
 uses `flux_dev` only as the default control device. Missing offset or selected
 period leaves required sweep bounds blank. A missing default device leaves the
-device field required. Independent app Export params writes energies and period
-only; it never writes component offset.
+device field required. The independent [Fluxdep app's optional writeback](../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出) does not change the component offset.
 
 The report retains completed Q rows in participant order, original index, Q,
 native flux_half/flux_integer/flux_period and per-Q writeback_applied.

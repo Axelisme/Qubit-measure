@@ -148,10 +148,10 @@ class NativeSpectrumDialog(LoadDataDialog):
             self._preview_notice = "No preview"
             return
         self._set_preview(
-            source,
             projected.dev_values,
             projected.freqs_mhz * 1e6,
             projected.signals,
+            unit=projected.unit,
         )
         self._axis_button.setEnabled(True)
         self._device.setEnabled(True)
@@ -225,17 +225,21 @@ class NativeSpectrumDialog(LoadDataDialog):
                 self._source_error = str(error)
             else:
                 self._set_preview(
-                    source, spectrum.dev_values, spectrum.freqs_mhz, spectrum.signals
+                    spectrum.dev_values,
+                    spectrum.freqs_mhz,
+                    spectrum.signals,
+                    unit=spectrum.unit,
                 )
         self._update_load_eligibility()
         self._render_preview()
 
     def _set_preview(
         self,
-        source: Container | LabberData,
         dev_values: NDArray[np.float64],
         freqs: NDArray[np.float64],
         signals: NDArray[np.complex128],
+        *,
+        unit: str,
     ) -> None:
         try:
             dev_values, freqs, signals = self._prepare_preview(
@@ -246,7 +250,8 @@ class NativeSpectrumDialog(LoadDataDialog):
             self._source_error = str(error)
             return
         self._raw = signals, dev_values, freqs
-        self._source_error = self._source_load_error(source)
+        self._preview_unit = unit
+        self._source_error = ""
 
     def _prepare_preview(
         self,
@@ -261,8 +266,15 @@ class NativeSpectrumDialog(LoadDataDialog):
         """
         return dev_values, freqs, signals
 
-    def _source_load_error(self, _source: Container | LabberData) -> str:
-        """Return a subclass-specific load restriction after successful projection."""
+    def _source_load_notice(
+        self,
+        _source: Container | LabberData,
+        _device: str,
+        _unit: str,
+        _dev_values: NDArray[np.float64],
+        /,
+    ) -> str:
+        """Return a nonblocking notice, or raise ValueError to disable OK."""
         return ""
 
     def _update_load_eligibility(self) -> None:
@@ -278,8 +290,22 @@ class NativeSpectrumDialog(LoadDataDialog):
                 )
             else:
                 message = "The predictor has no devices."
-        self._native_error.setText(message)
-        self._native_error.setVisible(bool(message))
+        notice = ""
+        source = self._native_container or self._labber_source
+        if (
+            not message
+            and self._raw is not None
+            and device is not None
+            and source is not None
+        ):
+            try:
+                notice = self._source_load_notice(
+                    source, device, self._preview_unit, self._raw[1]
+                )
+            except ValueError as error:
+                message = str(error)
+        self._native_error.setText(message or notice)
+        self._native_error.setVisible(bool(message or notice))
         self._ok_button.setEnabled(self._raw is not None and not message)
 
     def device_name(self) -> str | None:

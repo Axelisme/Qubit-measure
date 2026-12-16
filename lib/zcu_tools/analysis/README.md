@@ -73,7 +73,9 @@
 | 用目標 flux 扣除各裝置貢獻求 offset | `offset_for_flux` |
 | 同時求多台裝置的原生值 | `solve_device_values`，須明填 frame 中其他裝置的固定值。 |
 
-`require_matching_device_unit` 比較實際用於換算的資料與校準單位。缺單位視為 `native`，不轉換 A／mA。Dispersive 的投影會先比對；Fluxdep 的掃描載入不對 component 做比對，匯出才做。[Resources 的 record 換算](../resources/record_table/README.md#作者-flux-換算)負責從保存資料取得這些輸入。
+[`require_matching_device_unit`](flux.py) 要求字串完全相同，`None` 只當 `native`；聯立求解用這條規則。[`require_compatible_device_units`](flux.py) 按 [ADR-0072 的分析單位相容規則](../../../docs/adr/0072-module-boundaries.md#裝置快照與分析投影)處理未記錄的標籤。空值 `None` 也表示未記錄。兩個入口都不換算。
+
+[`select_fixed_flux_values`](flux.py) 驗證所掃裝置與軸單位，接著只取 frame 所需的其它固定值，回傳值與按 0 計入的儀器名。Fluxdep 的[多譜推導](fluxdep/README.md#推導-predictor-flux-frame)以相容規則比對參與推導的軸與 snapshot，不核對 component 寫回單位。[Resources 的 record 換算](../resources/record_table/README.md#作者-flux-換算)負責從保存資料取得這些輸入。
 
 ## FAST-DRAG 設計
 

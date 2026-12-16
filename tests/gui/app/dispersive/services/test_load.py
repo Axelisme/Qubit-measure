@@ -14,7 +14,6 @@ def _inputs() -> FluxoniumInputs:
     return FluxoniumInputs(
         params=(4.0, 1.0, 0.5),
         flux=PredictorFlux(0.25, {"bias": 2.0}, {"bias": "native"}),
-        bare_rf_seed=5.3,
     )
 
 
@@ -68,7 +67,9 @@ def test_load_onetone_derives_flux_from_recorded_predictor(onetone_hdf5):
     assert st.onetone.device == "bias"
 
 
-def test_labber_unknown_device_does_not_replace_loaded_one_tone(onetone_hdf5):
+def test_labber_unknown_device_is_rejected_before_opening_source(
+    onetone_hdf5, tmp_path
+):
     path, *_ = onetone_hdf5
     state = DispersiveState()
     state.set_fit_inputs(_inputs())
@@ -78,12 +79,12 @@ def test_labber_unknown_device_does_not_replace_loaded_one_tone(onetone_hdf5):
     assert original is not None
     versions = state.version.snapshot()
     with pytest.raises(ValueError, match="unknown.*bias"):
-        service.load_onetone(path, "unknown")
+        service.load_onetone(str(tmp_path / "unreadable.hdf5"), "unknown")
     assert state.onetone is original
     assert state.version.snapshot() == versions
 
 
-def test_external_without_snapshot_rejects_multiple_predictor_devices(onetone_hdf5):
+def test_labber_with_multiple_predictor_devices_reports_assumed_zero(onetone_hdf5):
     path, *_ = onetone_hdf5
     st = DispersiveState()
     st.set_fit_inputs(
@@ -92,9 +93,10 @@ def test_external_without_snapshot_rejects_multiple_predictor_devices(onetone_hd
             flux=PredictorFlux(
                 0.25, {"bias": 2.0, "coil": -4.0}, {"bias": "V", "coil": "A"}
             ),
-            bare_rf_seed=5.3,
         )
     )
-    with pytest.raises(ValueError, match="snapshot.*bias.*coil"):
-        LoadService(st).load_onetone(path, "bias")
-    assert st.onetone is None
+    LoadService(st).load_onetone(path, "bias")
+
+    assert st.onetone is not None
+    np.testing.assert_allclose(st.onetone.raw["fluxs"][[0, -1]], [-2.25, 2.75])
+    assert st.onetone.zero_devices == ("coil",)

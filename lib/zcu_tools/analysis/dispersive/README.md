@@ -12,4 +12,4 @@
 
 前處理的逐列電延遲精修使用自己的圓擬合，但與 [fitting 的電延遲分支](../fitting/README.md#電延遲與共振背景)共用 alias 對齊。[`predict_dispersive_at`](predict.py) 以固定解析度呼叫 [fluxonium prediction engine](../../simulate/fluxonium/README.md#predictionpy--fluxoniumprediction-engine)。
 
-[ADR-0072〈分析 app 的 entry/component owner〉](../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner) 區分數值計算與工作檔、元件寫入；[Dispersive GUI](../../gui/app/dispersive/README.md#quick-start) 說明怎麼查看與接受候選。
+[ADR-0072〈分析 app 的輸出與寫回〉](../../../../docs/adr/0072-module-boundaries.md#分析-app-的輸出與寫回) 區分數值計算與工作檔、元件寫入；[Dispersive GUI](../../gui/app/dispersive/README.md#quick-start) 說明怎麼查看與接受候選。

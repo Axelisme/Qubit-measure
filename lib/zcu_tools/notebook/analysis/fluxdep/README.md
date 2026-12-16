@@ -2,7 +2,7 @@
 
 # Notebook fluxdep
 
-從[磁通頻譜擬合 Notebook](../../../../../notebook_md/analysis/fluxdep_fit.md)開始。資料前處理、選點和搜尋的數值契約在 [analysis.fluxdep](../../../analysis/fluxdep/README.md)。Notebook 負責工作步驟、widget 與人工確認，不建立 Measure session。[ADR-0072〈分析 app 的 entry/component owner〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)說明數值、前端與持久寫入的分工。
+從[磁通頻譜擬合 Notebook](../../../../../notebook_md/analysis/fluxdep_fit.md)開始。資料前處理、選點和搜尋的數值契約在 [analysis.fluxdep](../../../analysis/fluxdep/README.md)。Notebook 負責工作步驟、widget 與人工確認，不建立 Measure session。[ADR-0072〈分析 app 的輸出與寫回〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的輸出與寫回)說明數值、前端與持久寫入的分工。
 
 ## 互動式工具
 

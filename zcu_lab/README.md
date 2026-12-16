@@ -22,12 +22,7 @@
 
 ### Fluxdep 的寫回與元件 flux
 
-Standalone Fluxdep 由 `fluxdep_export_planner` 和 `component_flux_context_provider` 注入 lab 政策。接縫型別 [`ExportPlanner` 與 `ComponentFluxProvider`](../lib/zcu_tools/gui/app/fluxdep/core.py) 不依賴 Qt 或 GUI state。前者收已對齊的 `SpectrumResult`，不是 `AlignmentPublication`；後者只收 `ComponentSchema`。
-
-- [`plan_fluxdep_export`](fluxdep_export.py) 為 Fluxonium 的預設裝置提議 period 更新。查 docstring 了解方向、缺 `flux_dev` 的跳過結果及拒絕條件。
-- [`component_flux_context`](component_flux.py) 從 qubit 定義取 flux frame 與預設裝置，不查 driver。未校準的 offset、單位標記與不支援的 kind 見該函式。
-
-Standalone 匯出不等於 Measure 的 point 校準，見 [ADR-0082〈量測 fluxdep writeback 與 app Export params 分開〉](../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。分析 app 的目標選擇見 [ADR-0072〈分析 app 的 entry/component owner〉](../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。[ADR-0067〈獨立 predictor〉](../docs/adr/0067-gui-application.md#獨立-predictor)說明何時用 Predictor 檔或明填參數，不從 lab component 推出 Predictor 輸入。
+Lab 的 `fluxdep_export_planner` 注入 Fluxdep 的選填寫回接縫，不參與 predictor 推導。[`plan_fluxdep_export`](fluxdep_export.py) 把 detached fluxonium 元件的 periods 與推導的 `DerivedFluxFrame` 交給 [analysis 方向規則](../lib/zcu_tools/analysis/fluxdep/README.md#規劃-component-period)，把結果映成 `flux.period.<device>`。它不寫檔、不讀 `flux_dev`，也不提出 offset 更新。框架只在選了寫回目標時呼叫它。Standalone 匯出與 Measure 的 point 校準之別見 [ADR-0082〈量測 writeback 與獨立分析匯出〉](../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)。
 
 <a id="component-欄位單位"></a>
 
@@ -35,7 +30,7 @@ Standalone 匯出不等於 Measure 的 point 校準，見 [ADR-0082〈量測 flu
 
 [`zcu_lab.components.base`](components/base.py) 的欄位型別把單位寫在 `json_schema_extra`：`Frequency` 用 MHz、`Duration` 用 us、`Energy` 用 GHz、`PumpPower` 用 dBm。`Flux` 不標固定單位，沒有標記不等於無因次。[JPA 的 `flux_unit`](components/jpa.py) 另指定其 bias 單位。Qubit 的 `flux.offset` 與 signed `flux.period` 依 [ADR-0082 的 component flux frame](../docs/adr/0082-component-flux-frame.md) 解讀。舊參數文件請走[參數升級](../docs/parameter-upgrades.md)，不要在 component model 雙讀。
 
-Writeback 只用 [`document_unit`](../lib/zcu_tools/resources/entry/views.py) 的回傳值標記靜態單位，不換算。`ext` 與 flux 欄位不顯示單位；`RunContext` 不消費這些標記。元件驗證與登錄分工見 [ADR-0090](../docs/adr/0090-working-document-validation.md)。
+Writeback 只用 [`document_unit`](../lib/zcu_tools/resources/entry/views.py) 的回傳值標記靜態單位，不換算。`ext` 與 flux 欄位不顯示單位；`RunContext` 不消費這些標記。Dispersive 寫入的 `ext.g` 及 `ext.bare_rf` 用 GHz；`ext.best_ro_freq`、`ext.reset_f` 等讀出頻率用 MHz。元件驗證與登錄分工見 [ADR-0090](../docs/adr/0090-working-document-validation.md)。
 
 ### 新建 module 的範本
 
