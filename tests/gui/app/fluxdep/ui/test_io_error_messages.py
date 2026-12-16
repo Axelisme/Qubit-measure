@@ -59,7 +59,7 @@ def test_unknown_error_falls_back_gracefully():
     assert "boom" in msg  # raw error still shown
 
 
-# --- fit (search / export params) messages ---------------------------------
+# --- search messages ---------------------------------
 
 
 def test_fit_no_database():
@@ -82,22 +82,7 @@ def test_fit_no_candidate():
     assert "Widen" in msg
 
 
-def test_fit_export_no_result():
-    msg = friendly_fit_message(
-        "Export", ValueError("no fit result to export (run search first)")
-    )
-    assert "run a search first" in msg
-
-
-def test_fit_export_no_aligned():
-    msg = friendly_fit_message(
-        "Export", ValueError("no aligned spectrum (align one before exporting)")
-    )
-    assert "Align at least one spectrum" in msg
-
-
 def test_fit_accepts_both_string_and_exception():
-    # search crosses a worker signal as a string; export catches the exception
     from_str = friendly_fit_message("Search", "no selected points to fit")
     from_exc = friendly_fit_message("Search", ValueError("no selected points to fit"))
     assert "select points" in from_str.lower()

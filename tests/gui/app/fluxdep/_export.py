@@ -3,15 +3,14 @@
 import numpy as np
 from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.analysis.fluxdep.search import ParamBounds
-from zcu_tools.gui.app.analysis_project.entry import AnalysisTarget
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
 
 from tests.gui.app.fluxdep._regions import full_regions
 
 
-def aligned_export_state(target: AnalysisTarget) -> FluxDepState:
+def aligned_export_state() -> FluxDepState:
     """Return a fresh fit with native anchors and an unlocked Search stage."""
-    state = FluxDepState(target)
+    state = FluxDepState()
     state.put_spectrum(
         SpectrumEntry(
             name="aligned",

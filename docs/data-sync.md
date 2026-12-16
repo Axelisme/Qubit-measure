@@ -131,13 +131,13 @@ To move old checkout data, back it up and close the GUI and other tools that use
 
 Measure's [Results Browser](adr/0067-gui-application.md#results-browser-唯讀檢視) follows the checkout's `Database` link without `--project-root`. It does not use the `result` link. If the `Database` link changes or becomes a regular file after indexing, the old index refuses to read files or open analysis tabs. Restart Measure GUI when it says "Restart Measure GUI". Closing and reopening Results Browser does not rebuild its index. If it reports an invalid `Database` link, make sure the target is a readable directory before you restart.
 
-Use `sources` to list cloud prefixes that directly contain `result/` or `Database/`. After download, open the physical prefix directory on the reviewing computer as `--project-root`. Do not pass LabData itself or the `Database/` directory:
+Use `sources` to list cloud prefixes that directly contain `result/` or `Database/`. After download, give Measure the physical prefix directory on the reviewing computer as `--project-root`. Do not pass LabData itself or the `Database/` directory:
 
 ```bash
 uv run --directory . --no-sync -- python -m apps.measure \
   --project-root "$HOME/QubitData/alice/pc1/sim"
 ```
 
-`apps.fluxdep` and `apps.dispersive` take the same option. When Measure MCP opens a new GUI, set `project_root`. Attaching to an existing GUI does not change its root. Save writes to the local copy. The next upload or bisync that covers this prefix can send those changes back to the cloud.
+Fluxdep and Dispersive read and write at the paths you choose. To update global parameters, select the downloaded entry directory and a qubit in the Export area. Fluxdep's default search database is under the checkout's `Database/simulation`. When Measure MCP opens a new GUI, set `project_root`. Attaching to an existing GUI does not change its root. Save writes to the local copy. The next upload or bisync that covers this prefix can send those changes back to the cloud.
 
 See the [data sync module README](../lib/zcu_tools/utils/data_sync/README.md) for the pinned rclone release, cache, and setup service.
