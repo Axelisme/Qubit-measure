@@ -54,6 +54,8 @@ class DispersiveExportBox(QGroupBox):
         self._entry_fields = EntryQubitFields(
             form, on_changed=self._scope.callback(self.reset_message)
         )
+        self._scope.add_cleanup(self._path.dispose)
+        self._scope.add_cleanup(self._entry_fields.dispose)
         form.addRow(self._export)
         form.addRow(self._message)
         self._scope.connect(self._export.clicked, self._on_export)
@@ -67,8 +69,6 @@ class DispersiveExportBox(QGroupBox):
     def dispose(self) -> None:
         """Retire chooser and form callbacks before window teardown."""
         self._scope.close()
-        self._path.dispose()
-        self._entry_fields.dispose()
 
     def _refresh(self) -> None:
         reason = self._entry_fields.blocking_reason

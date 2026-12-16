@@ -175,7 +175,6 @@ class PipelinePanelWidget(QWidget):
     def dispose(self) -> None:
         """Retire the predictor and export controls before the window closes."""
         self._scope.close()
-        self._export_box.dispose()
 
     # --- construction ----------------------------------------------------
 
@@ -301,6 +300,7 @@ class PipelinePanelWidget(QWidget):
         controls.addWidget(self._tune_progress)
         outer.addWidget(self._tune_controls, stretch=1)
         self._export_box = DispersiveExportBox(self._ctrl)
+        self._scope.add_cleanup(self._export_box.dispose)
         outer.addWidget(self._export_box, stretch=1)
         return box
 

@@ -22,6 +22,7 @@ from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.resources.entry.registry import component_registry
 
 if TYPE_CHECKING:
+    from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
     from zcu_tools.gui.remote.rpc_endpoint import ControlOptions
 
 
@@ -45,6 +46,7 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
         self._experiment_types = lab.fluxdep_experiment_types
         self._export_planner = lab.fluxdep_export_planner
         self._simulation_root = simulation_root
+        self._window: MainWindow | None = None
 
     def assemble(self, control: ControlOptions | None) -> GuiAssembly:
         """Build the local controller and window on the Qt thread.
@@ -92,12 +94,20 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
             interactive_runner=runner,
             search_runner=search_runner,
         )
+        self._window = window
         search_transport.setParent(window)
         return GuiAssembly(
             controller=ctrl,
             window=window,
             exit_without_finalizers=window.force_exit_pending,
         )
+
+    def close(self, assembly: GuiAssembly | None) -> None:
+        """Retire window callbacks, including on startup failure, without draining."""
+        del assembly
+        if self._window is not None:
+            self._window.dispose()
+            self._window = None
 
 
 __all__ = ["FluxDepGuiBehavior"]

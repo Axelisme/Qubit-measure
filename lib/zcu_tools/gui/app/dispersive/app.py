@@ -19,6 +19,7 @@ from zcu_tools.gui.runtime import (
 from zcu_tools.resources.entry.registry import component_registry
 
 if TYPE_CHECKING:
+    from zcu_tools.gui.app.dispersive.ui.main_window import MainWindow
     from zcu_tools.gui.remote.rpc_endpoint import ControlOptions
 
 
@@ -35,6 +36,7 @@ class DispersiveGuiBehavior(GuiRuntimeBehavior):
         """
         lab.register_components(component_registry)
         self._experiments = lab.dispersive_experiments
+        self._window: MainWindow | None = None
 
     def assemble(self, control: ControlOptions | None) -> GuiAssembly:
         """Build the local controller and window on the Qt thread.
@@ -50,11 +52,19 @@ class DispersiveGuiBehavior(GuiRuntimeBehavior):
 
         ctrl = Controller(DispersiveState())
         window = MainWindow(ctrl, experiments=self._experiments)
+        self._window = window
         return GuiAssembly(
             controller=ctrl,
             window=window,
             exit_without_finalizers=window.force_exit_pending,
         )
+
+    def close(self, assembly: GuiAssembly | None) -> None:
+        """Retire window callbacks, including on startup failure, without draining."""
+        del assembly
+        if self._window is not None:
+            self._window.dispose()
+            self._window = None
 
 
 __all__ = ["DispersiveGuiBehavior"]

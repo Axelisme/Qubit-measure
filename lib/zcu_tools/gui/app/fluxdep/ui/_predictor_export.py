@@ -86,6 +86,8 @@ class PredictorExportBox(QGroupBox):
         self._entry_fields = EntryQubitFields(
             layout, on_changed=self._scope.callback(self.clear_result)
         )
+        self._scope.add_cleanup(self._path.dispose)
+        self._scope.add_cleanup(self._entry_fields.dispose)
         layout.addRow(self._export)
         layout.addRow(self._message)
         self._scope.connect(self._export.clicked, self._on_export)
@@ -107,8 +109,6 @@ class PredictorExportBox(QGroupBox):
     def dispose(self) -> None:
         """Retire pending chooser callbacks and control signals before teardown."""
         self._scope.close()
-        self._path.dispose()
-        self._entry_fields.dispose()
 
     def clear_result(self) -> None:
         """Clear the previous receipt without changing any selection."""

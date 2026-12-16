@@ -163,6 +163,7 @@ class MainWindow(QMainWindow):
         self._force_close_selected = False
         # Set once an accepted close starts disposing views and owners.
         self._shutting_down = False
+        self._disposed = False
         self._interactive_runner = interactive_runner or BackgroundRunner()
         self._search_runner = search_runner
         if search_runner is not None:
@@ -192,7 +193,6 @@ class MainWindow(QMainWindow):
     def deleteLater(self) -> None:
         """Retire view callbacks before direct Qt deletion, without domain shutdown."""
         self._event_scope.close()
-        self._export_box.dispose()
         super().deleteLater()
 
     def _build_ui(self) -> None:
@@ -213,6 +213,7 @@ class MainWindow(QMainWindow):
         self._fit_layout.setContentsMargins(0, 0, 0, 0)
         self._analyze_panel: AnalyzePanelWidget | None = None
         self._export_box = PredictorExportBox(self._ctrl, parent=self)
+        self._event_scope.add_cleanup(self._export_box.dispose)
         self._export_box.hide()
         self._pages.addTab(self._fit_page, "Fit")
         self._pages.currentChanged.connect(self._on_page_changed)
@@ -804,14 +805,20 @@ class MainWindow(QMainWindow):
         callback = self._teardown if force else self._perform_close
         QTimer.singleShot(0, self._event_scope.callback(callback))
 
-    def _teardown(self, event: QCloseEvent | None = None) -> None:
+    def dispose(self) -> None:
+        """Retire the window and interactive owner without waiting for workers."""
+        if self._disposed:
+            return
         self._shutting_down = True
         self._event_scope.close()
         self._clear_editor()
         if self._analyze_panel is not None:
             self._analyze_panel.dispose()
-        self._export_box.dispose()
         self._ctrl.interactive.dispose()
+        self._disposed = True
+
+    def _teardown(self, event: QCloseEvent | None = None) -> None:
+        self.dispose()
         if event is None:
             self.close()
         else:

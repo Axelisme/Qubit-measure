@@ -40,9 +40,13 @@ class MainWindow(QMainWindow):
             timeout_ms=0
         )
 
+    def dispose(self) -> None:
+        """Retire the panel's owner scope without waiting for background work."""
+        self._panel.dispose()
+
     def closeEvent(self, a0: QCloseEvent | None) -> None:
         """Attempt the panel's default background drain before continuing Qt close."""
         # Preserve the existing close policy: a drain timeout does not veto close.
         self._close_timed_out = not self._panel.quiesce_background_work()
-        self._panel.dispose()
+        self.dispose()
         super().closeEvent(a0)
