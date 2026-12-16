@@ -641,21 +641,25 @@ def test_multitone_rwa_playback_keeps_distinct_shifts_in_one_batch() -> None:
             evolution.SecularDrive("second", x, y),
         ),
     )
-    pulse = track(1, evolution.EnvelopeSpec("constant"), duration=duration)
-    timeline = replace(
-        batch(1, duration=duration),
-        tracks=(
-            replace(pulse, frequency_ghz=np.array([_QUBIT_GHZ])),
-            replace(pulse, port="second", frequency_ghz=np.array([0.097])),
-        ),
-    )
+
+    def pair(points: int) -> evolution.TimelineBatch:
+        pulse = track(points, evolution.EnvelopeSpec("constant"), duration=duration)
+        return replace(
+            batch(points, duration=duration),
+            tracks=(
+                replace(pulse, frequency_ghz=np.full(points, _QUBIT_GHZ)),
+                replace(pulse, port="second", frequency_ghz=np.full(points, 0.097)),
+            ),
+        )
+
     shifts = tuple(
         evolution.SegmentShift(
             0, duration, np.array([0, 0, 0, detuning]), np.zeros((4, 4))
         )
         for detuning in (0.002, 0.025)
     )
-    shots = tuple(replace(timeline, segment_shifts=((shift,),)) for shift in shifts)
+    shots = replace(pair(2), segment_shifts=tuple((shift,) for shift in shifts))
+    timeline = pair(1)
     expected = []
     for shift in shifts:
         shifted = replace(
@@ -669,7 +673,7 @@ def test_multitone_rwa_playback_keeps_distinct_shifts_in_one_batch() -> None:
         closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
         closing(evolution.Engine(1, backend="cpu")) as engine,
     ):
-        result = routing.evolve(engine, source, shots, families=("multitone_rwa",))
+        result = routing.evolve(engine, source, (shots,), families=("multitone_rwa",))
     assert result.paths.segments_by_kernel == {"multitone_rwa": 2}
     assert not result.paths.guard_failed_by_family
     assert abs(expected[0][3, 1] - expected[1][3, 1]) > 0.01
