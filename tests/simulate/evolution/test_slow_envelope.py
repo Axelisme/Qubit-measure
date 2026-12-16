@@ -85,13 +85,22 @@ def test_slow_tone_evolves_spectator_coherence(
         np.array([0.0, 0.0, 0.0, 0.004]),
         0.009 * (is_excited[:, None] != is_excited[None, :]),
     )
-    single = replace(single, tracks=(pulse,), segment_shifts=((shift,),))
+    single = replace(single, tracks=(pulse,))
+    shifted = replace(single, segment_shifts=((shift,),))
+    # The shift spans the whole shot. Give the independent static oracle the
+    # equivalent Hamiltonian and dephasing, without passing a routing shift.
+    reference_model = replace(
+        model,
+        energies_ghz=model.energies_ghz + shift.energy_shift_ghz,
+        dephasing_per_ns=model.dephasing_per_ns + shift.dephasing_per_ns,
+    )
     with (
         closing(ModelSource(initial, lambda _: model)) as src,
+        closing(ModelSource(initial, lambda _: reference_model)) as oracle_source,
         closing(Engine(1, backend="cpu")) as engine,
     ):
-        result = routing.evolve(engine, src, (single,), families=("slow_envelope",))
-        expected = converged_reference(src, single).density
+        result = routing.evolve(engine, src, (shifted,), families=("slow_envelope",))
+        expected = converged_reference(oracle_source, single).density
     assert result.paths.segments_by_kernel == {"slow_envelope": 1}
     if grouped:
         assert abs(expected[0, 3, 1]) > 0.05
