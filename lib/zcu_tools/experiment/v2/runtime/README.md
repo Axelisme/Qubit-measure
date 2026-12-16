@@ -31,7 +31,7 @@
 | Decimated trace 寫 slot | `run_acquire_decimated`。預設轉單 ADC 的 I/Q，保留 repetition、read、sample 軸；多 ADC 要顯式 converter。 |
 | 一輪 raw shots，不寫 slot | `run_acquire_shots`。`rounds` 省略或整數 1，不收 converter 或 stop_condition。成功回 `ShotResult`，合作取消回 `None`，成功但沒有 raw buffer 報 `RuntimeError`。 |
 
-[`ShotResult`](../../../program/acquisition.py) 的 raw shots 以 ADC channel 為 key，每個值是 `(points, reps, reads, 2)` 的 int64 IQ；mask 形狀 `(points, reps)`，`True` 表示保留。Raw-shot 入口不套 mask，caller 自決取捨。[Program〈Registered shot masks〉](../../../program/README.md#registered-shot-masks)定義讀取隱藏、threshold 與 decimated 限制；Integrated converter 收到的是套用遮罩後的 IQ 平均，不接 mask；只有 summed reducer 與 `ShotResult` 直接取得 mask。Raw shots 多輪由 caller 迴圈，不把 `rounds` 設大於 1。
+[`ShotResult`](../../../program/acquisition.py) 的 docstring 定義 raw shots 與 keep mask 的形狀。Raw-shot 入口不套 mask，caller 自決取捨。[Program〈Registered shot masks〉](../../../program/README.md#registered-shot-masks)定義讀取隱藏、threshold 與 decimated 限制；Integrated converter 收到的是套用遮罩後的 IQ 平均，不接 mask；只有 summed reducer 與 `ShotResult` 直接取得 mask。Raw shots 多輪由 caller 迴圈，不把 `rounds` 設大於 1。
 
 ## Stop 與 Retry
 

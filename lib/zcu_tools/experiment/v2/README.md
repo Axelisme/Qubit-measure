@@ -2,7 +2,7 @@
 
 # `zcu_tools.experiment.v2`
 
-要編排 host 迴圈、live buffer、取數與重試，查 [Runtime README](runtime/README.md)。Core 如何宣告 Result，以及 caller 如何保存，見[實驗層](../README.md#實驗介面與資料)。本 package 不決定實驗初值、擬合或前端附件，分工見 [ADR-0069](../../../../docs/adr/0069-experiment-core-and-frontends.md#核心與前端)；前端何時載入定義見 [ADR-0072〈Lab 定義與組合根〉](../../../../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。Program 的建構與編譯政策見 [ADR-0083](../../../../docs/adr/0083-program-macros-and-timelines.md)。
+要編排 host 迴圈、live buffer、取數與重試，查 [Runtime README](runtime/README.md)。Core 如何宣告 Result，以及 caller 如何保存，見[實驗層](../README.md#實驗介面與資料)。本 package 不決定實驗初值、擬合或前端附件，分工見 [ADR-0069](../../../../docs/adr/0069-experiment-core-and-frontends.md#核心與前端)；前端如何取得實驗定義見 [ADR-0072〈Lab 定義與組合根〉](../../../../docs/adr/0072-module-boundaries.md#lab-定義與組合根)。Program 的建構與編譯政策見 [ADR-0083](../../../../docs/adr/0083-program-macros-and-timelines.md)。
 
 ## v2 工具與實驗輔助
 
@@ -10,7 +10,7 @@
 
 | 用途 | 查哪個入口 |
 | --- | --- |
-| Time 座標 | [`round_zcu_time`](utils/round_zcu.py) 說明最近 cycle；規則 grid 用 QICK 的 start/span 與 signed step。用同一個 floor 近似會讓起點可能偏一個 cycle，負向 sweep 也可能越過終點。 |
+| Time 座標 | [`round_zcu_time`](utils/round_zcu.py) 說明最近 cycle；規則 grid 用 QICK 的 start/span 與 signed step，不要自行對每點取 floor：起點可能偏一個 cycle，負向 sweep 也可能越過終點。 |
 | 要調整時間窗而非觀察既定座標 | [`plan_time_sweep`](utils/time_sweep.py) 說明如何向上量化步長、縮點且不越過終點。把回傳的 `SweepCfg` 同時給 compiler 和預覽，原始要求由 caller 保留；不足兩點就報錯。 |
 | Frequency | [`round_zcu_freq`](utils/round_zcu.py) 區分 DDS 與顯式提供 `mixer_freq` 的絕對 RF，並說明 `ro_ch` 的共同 grid。 |
 | Gain | [`round_zcu_gain`、`sweep2array` 與 `round_sweep_dict`](utils/round_zcu.py) 說明如何重現截斷後的整數 word。Host grid 逐點由 `start_word + i * step_word` 取值，存檔與逐點 pulse 使用同一座標。硬體 sweep 則穩定化端點；兩者都不用浮點插值重算 word。不把超界需求鉗到滿刻度。 |
