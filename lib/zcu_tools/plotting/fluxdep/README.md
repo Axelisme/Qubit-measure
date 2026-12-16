@@ -34,11 +34,11 @@ Renderer 從現成資料畫 Figure，不提交分析狀態。獨立 builder 回�
 
 ## Search diagnostics
 
-從 `zcu_tools.plotting.fluxdep` 匯入 [`make_search_diagnostic_figure`](search_diagnostic.py)，傳入已完成的 [`DatabaseSearchResult`](../../analysis/fluxdep/README.md#database-search)，比較觀測與預測頻率，以及有 scale 的各組參數距離。剪枝下界只用於 y 軸範圍，不畫成點。Builder 不接受 fit 或保存圖。
+從 `zcu_tools.plotting.fluxdep` 匯入 [`make_search_diagnostic_figure`](search_diagnostic.py)，傳入已完成的 [`DatabaseSearchResult`](../../analysis/fluxdep/README.md#database-search)，比較觀測與預測頻率，以及有 scale 的各組參數距離。剪枝下界只用於 y 軸範圍，不畫成點。距離與 scale 的欄位定義見 [`DatabaseSearchResult` docstring](../../analysis/fluxdep/search.py)。Builder 不接受 fit 或保存圖。
 
 ## Fit overlay
 
-[`fit.render_fit_figure`](fit.py) 清空所給 Figure，再畫對齊後的背景、模型線和採樣點。指定 `device_axis` 才畫上方裝置軸。`attribution` 讓歸因點和模型線使用同一 transition 的顏色；隱藏部分 transitions 不改顏色對應或搜尋結果。同檔的 `FitDisplay` 和 helper 規定顯示範圍與各圖層；用法見 [J5〈Inspect the fit〉](../../analysis/fluxdep/README.md#j5-inspect-the-fit)。
+要在呼叫端的 Figure 重畫 fit，選 [`fit.render_fit_figure`](fit.py)。Docstring 說明清圖後的圖層、裝置軸與歸因輸入。同檔的 `FitDisplay` 設定顯示範圍與 transitions；不改搜尋結果。完整呼叫見 [J5〈Inspect the fit〉](../../analysis/fluxdep/README.md#j5-inspect-the-fit)。
 
 ## Picker and spectrum renderers
 
@@ -54,7 +54,7 @@ Renderer 從現成資料畫 Figure，不提交分析狀態。獨立 builder 回�
 
 ### TwoTone 顯示選項
 
-[`TwoTonePickDisplay`](twotone.py) 可選原幅值 `"mag"`、預設的處理後 `"z"`，或來源 2 的 `"S"`。同檔的 `twotone_background` 列各模式的必填結果；`default_background_range` 和 `background_range` 說明如何從門檻和突出度或百分位設定灰階。可以指定 `value_range`，分開隱藏兩來源的點，或限制底圖到選區；都不提交選點或偵測狀態。筆刷與頁面更新的參數見 `TwoTonePickPlot`。
+[`TwoTonePickDisplay`](twotone.py) 用於選背景、灰階和點的可見性，不提交選點或偵測狀態。模式的必要輸入見 `twotone_background`；預設範圍見 `default_background_range` 和 `background_range`。筆刷與頁面更新見 `TwoTonePickPlot`。
 
 ## Point and transition colors
 

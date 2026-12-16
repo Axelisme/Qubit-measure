@@ -9,7 +9,7 @@
 | 要處理的資料 | 入口 |
 | --- | --- |
 | Pydantic 配置及巢狀更新 | [`ConfigBase`](base.py)。 |
-| 持久 `ModuleSpec`、`WaveformSpec` | [`module_spec_from_raw`、`waveform_spec_from_raw`](materialization.py) 驗證內容，保留 child keys，不查 library 或 assets。Arb key 的使用時檢查見 [ADR-0008〈Writeback proposal 與提交〉](../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。 |
+| 持久 `ModuleSpec`、`WaveformSpec` | [`module_spec_from_raw`、`waveform_spec_from_raw`](materialization.py) 驗證內容，保留 child keys，不查 library 或 assets。Arb key 的檢查時機見 [ADR-0008〈Arb 引用只在解析波形時檢查〉](../../../docs/adr/0008-cfg-editor-session.md#arb-引用只在解析波形時檢查)。 |
 | 將未知欄位分離供修復 | [`partition_module_spec`、`partition_waveform_spec`](partition.py) 用現行 schema 分出未知欄位，保留 list 原位置；必填欄位不合法或 family 不識別仍報錯。這不是遷移舊名稱、單位或型別的入口。 |
 | 展開成 `ModuleCfg`、`WaveformCfg` | [`ModuleCfgFactory`、`WaveformCfgFactory`](materialization.py) 透過 [`CfgValidationContext`](dependencies.py) 注入 resolver 與 asset provider。一次展開共用引用鏈，重新驗證已是 Cfg 的子項；錯誤保留根、鏈與預期 family。 |
 | 查支援的持久 family | [`spec_types`](spec_types.py) 提供具體型別展開及 family 判定。 |

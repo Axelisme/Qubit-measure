@@ -30,7 +30,7 @@ plots.release()
 
 ## 具名 Figure
 
-[`FigureCollection`](figures.py) 以名稱管理原生 Figure，不接呈現 host。`subplots` 建立 Agg 圖，不登記 pyplot manager 或換全域 backend。`adopt` 接管既有圖；命名、跨 owner 衝突與 `seal` 的限制見 docstring。登記或 seal 不表示操作成功，見 [ADR-0092〈圖形產物與呈現〉](../../../docs/adr/0092-experiment-figure-presentation.md#圖形產物與呈現)。
+[`FigureCollection`](figures.py) 以名稱管理原生 Figure，不接呈現 host。查 `subplots` 建圖、`adopt` 接管及命名／`seal` 限制，用各方法的 docstring。登記或 seal 不表示操作成功，見 [ADR-0092〈圖形產物與呈現〉](../../../docs/adr/0092-experiment-figure-presentation.md#圖形產物與呈現)。
 
 ## 預設外觀
 
@@ -38,15 +38,13 @@ plots.release()
 
 ## 操作與呈現
 
-[`Plots`、`PlotHost`](plots.py) 將繪圖 operation 的具名圖交給 host 呈現。Host 同步執行 callback，負責 present、refresh 和 release。`NonPresentingHost` 直接執行 callback，不開視窗或安排繪製。Qt 的排程見 [GUI plotting](../gui/plotting/README.md)。Notebook 的 host、widget backend 與換 manager 後的 show 轉送見 [Notebook〈共用責任與目前邊界〉](../notebook/README.md#共用責任與目前邊界)。
+[`Plots`、`PlotHost`](plots.py) 將繪圖 operation 的具名圖交給 host 呈現。不開視窗時選 `NonPresentingHost`。Qt 的排程見 [GUI plotting](../gui/plotting/README.md)。Notebook 的 host、widget backend 與換 manager 後的 show 轉送見 [Notebook〈共用責任與目前邊界〉](../notebook/README.md#共用責任與目前邊界)。
 
 `Plots.subplots` 不呈現；需要立即顯示用 Figure 的 `show()`，不用 `plt.show()`。同圖重複 show 不重建 view。沒有 show 的圖可交給 `finish(present=True)`。用 `Plots.save` 保存時不沿用 GUI 尺寸；預設幾何和尺寸／layout 的還原行為見[存檔 docstring](plots.py)。
 
 ## 原生 matplotlib 更新
 
-顯示後的改動經 [`@plots.on_plot_thread`](plots.py)。函式收一個 payload；呼叫時複製 payload，再到 host owner 執行。回傳這次改動的 artists 或 Figure 的 iterable。框架驗證歸屬，對已呈現的根圖去重刷新。空 iterable 不刷新；外來圖和 None 不合法。驗證與執行失敗的例外見 docstring，本體失敗不回滾已改的 artist。
-
-Show 前的更新不開窗；稍後 show 會看到最新狀態。只修改回傳 artists 所屬的圖。Lab 需要線圖、熱圖和 scatter 的格式時，用 [`zcu_lab.v2` 即時圖工具](../../../zcu_lab/v2/README.md#即時圖工具)，分工見 [ADR-0072〈即時圖工具與機制〉](../../../docs/adr/0072-module-boundaries.md#即時圖工具與機制)。
+用 [`@plots.on_plot_thread`](plots.py) 更新已顯示的圖。函式接一個可複製的 payload，回傳這次改動的 artists；上方例子也可在 show 前使用。哪些圖會刷新、payload 何時複製及錯誤是否回滾，見 decorator 的 docstring。Lab 需要線圖、熱圖和 scatter 的格式時，用 [`zcu_lab.v2` 即時圖工具](../../../zcu_lab/v2/README.md#即時圖工具)，分工見 [ADR-0072〈即時圖工具與機制〉](../../../docs/adr/0072-module-boundaries.md#即時圖工具與機制)。
 
 ## 完成與保留
 

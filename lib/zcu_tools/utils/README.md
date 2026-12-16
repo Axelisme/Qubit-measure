@@ -2,7 +2,7 @@
 
 # `zcu_tools.utils`
 
-[ADR-0072〈模組定位〉](../../../docs/adr/0072-module-boundaries.md#模組定位)說明何時放入 utils。資料檔讀寫用 [datafile](../datafile/README.md)；同步資料目錄與 checkout 連結用 [data_sync](data_sync/README.md)。
+`utils` 放共用 helper，不反向依賴上層領域模組。接縫與放置條件見 [ADR-0072〈能力模組的兩類〉](../../../docs/adr/0072-module-boundaries.md#能力模組的兩類)和[〈模組定位〉](../../../docs/adr/0072-module-boundaries.md#模組定位)。資料檔讀寫用 [datafile](../datafile/README.md)；同步資料目錄與 checkout 連結用 [data_sync](data_sync/README.md)。
 
 ## Session logging
 
@@ -16,7 +16,7 @@
 
 ## Atomic replacement
 
-[`atomic.atomic_replace`](atomic.py) 只重試 Windows 的 sharing／lock violation。重試期限和錯誤傳遞見 docstring。呼叫端仍須負責關檔、清理暫存、錯誤轉譯和跨檔一致性。
+[`atomic.atomic_replace`](atomic.py) 只重試 Windows 的 sharing／lock violation。重試期限和錯誤傳遞見 docstring。這個 helper 只做單次替換。呼叫端負責關檔、清理暫存、提交、錯誤轉譯及跨檔一致性，不把成功替換當成斷電恢復保證。
 
 ## 其他入口
 
@@ -26,7 +26,9 @@
 | 內插或外插殘差 | [`math.IDWInterpolation`](math.py)；資料點數決定常數、線性或鄰點加權回歸。 |
 | 平滑訊號 | [`process`](process.py) 的 `smooth_signal1d`、`smooth_signal_nd` 共用 `SmoothingOptions`；axis 或 axes 由 caller 指定。 |
 | 調整 debug 範圍或記錄當前例外 | [`debug`](debug.py) 提供 namespace 控制和 `log_current_exception`，後者把可取得的 Pyro remote traceback 併入當筆 log。 |
-| 分類 shot | [`shot_classification`](shot_classification.py) 定義 Circle 的邊界與 `nearest_centroid3` 的輸入、等距規則和 labels。校準資料的形狀見 [cfg_model〈Module 模型〉](../cfg_model/README.md#module-模型)。 |
+| 分類 shot | [`shot_classification`](shot_classification.py) 定義 Circle 的邊界與 `nearest_centroid3` 的輸入、等距規則和 labels；取數和離線參考分析用同一規則。校準資料的形狀見 [cfg_model〈Module 模型〉](../cfg_model/README.md#module-模型)。 |
 | 擬合 | 使用 [analysis.fitting](../analysis/fitting/README.md)。 |
+
+在 `utils.process` 中，要保留泛型 array dtype 時，優先用 NumPy ufunc（例如 `np.subtract`），讓型別檢查能保留 dtype 關係。
 
 匯入 utils 不載入 QICK；[`format_obj`](__init__.py) 在呼叫時才載入 `QickParam`。

@@ -36,7 +36,7 @@ with TemporaryDirectory() as directory:
 | --- | --- |
 | `vars/<name>` | `Variable` 保存數值陣列和按 NumPy 維度排列的具名軸；HDF5 用 dimension scales 關聯座標。 |
 | `docs/<name>` | 有限 JSON object，保存為 UTF-8 scalar dataset。 |
-| `groups/<name>` | `GroupSource` 保存 opaque HDF5 子樹，複製 attributes、links 和內部 references。 |
+| `groups/<name>` | `GroupSource` 指向 opaque HDF5 子樹。原檔讀回的子樹保留在 detached image；另供的子樹用 HDF5 copy（`expand_refs=True`）。見 [`_write_contents` 與 `copy_group`](container.py)，不把兩條路徑的 link 行為視為相同。 |
 | 根屬性 | `ContainerAttrs` 保存格式版本、producer、kind 與其他有限 JSON scalar。額外屬性不得覆蓋保留名稱；null 使用 HDF5 null dataspace。 |
 
 三個命名空間可為空，可互用名稱。名稱必須是非空路徑段，不含 `/` 或 NUL、不能是 `.` 或 `..`。同一變數不重用軸名。`cfg`、`metadata`、`analysis` 和 `source` 是生產者慣例，不是保留名稱。實驗 cfg 與 Run metadata 見 [experiment〈實驗介面與資料〉](../experiment/README.md#實驗介面與資料)。
@@ -58,7 +58,7 @@ with TemporaryDirectory() as directory:
 | 一個變數 | `read_variable` 只驗檔頭、vars group 和指定變數，不讀其他變數或 docs/groups。 |
 | 結構 | `inspect` 回檔頭、schema 與 doc/group 名稱，不讀文件內容或陣列值。 |
 
-局部讀取與 `load` 接受相同版本，局部成功不證明整檔有效。例外的類別與路徑資訊見各函式 docstring。
+選讀會驗哪些節點，見各函式 docstring；為何不作整檔驗證，見 [ADR-0080〈選讀單一變數〉](../../../docs/adr/0080-datafile-generic-container.md#選讀單一變數)。
 
 ### `validate_variable` 與 `json_text`
 
@@ -66,7 +66,7 @@ with TemporaryDirectory() as directory:
 
 ## Versions
 
-新檔設 `"3.0"`。讀取與重寫 3.x 保留版本和未識別的命名內容及額外屬性。不同格式名或 major 拒絕；版本及相容原則見 [ADR-0080〈版本與相容規則〉](../../../docs/adr/0080-datafile-generic-container.md#版本與相容規則)。遇舊格式先查[存檔格式變更歷程](../../../docs/storage-format-history/INDEX.md)。
+新檔設 `"3.0"`。讀寫前要確認接受的格式、可否讀較新 minor，以及哪些未知內容會保留，見 [ADR-0080〈版本與相容規則〉](../../../docs/adr/0080-datafile-generic-container.md#版本與相容規則)。遇舊格式先查[存檔格式變更歷程](../../../docs/storage-format-history/INDEX.md)。
 
 ## Labber
 
