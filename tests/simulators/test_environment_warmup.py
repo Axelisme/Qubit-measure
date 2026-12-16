@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -497,14 +498,20 @@ def _exited(pid: int) -> bool:
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="process liveness uses Linux /proc")
-@pytest.mark.parametrize("forced", [False, True])
-def test_child_exits_when_parent_exits(compiler_directory, forced):
-    scenario = """
+@pytest.mark.parametrize("ending", ["normal", "forced", "fork"])
+def test_child_exits_when_parent_exits(compiler_directory, ending):
+    scenario = f"""
 env = environment()
 env.start_warmup()
 await_compiler()
 env.close()
 Path('closed').touch()
+if {ending!r} == 'fork' and os.fork() == 0:
+    Path('fork-child').write_text(str(os.getpid()))
+    Path('fork-ready').touch()
+    while not Path('exit-fork-child').exists():
+        time.sleep(0.01)
+    os._exit(0)
 while not Path('exit-parent').exists():
     time.sleep(0.01)
 """
@@ -517,9 +524,10 @@ while not Path('exit-parent').exists():
             env=_driver_environment(directory),
             stdout=output,
             stderr=subprocess.STDOUT,
+            start_new_session=True,
         ) as parent,
     ):
-        child = None
+        compiler = descendant = None
         try:
             # The scenario closes the environment while the compiler is blocked.
             _wait_until(
@@ -527,25 +535,46 @@ while not Path('exit-parent').exists():
                 "env.close() waited for warmup",
                 seconds=30,
             )
-            child = int((directory / "compilers").read_text().splitlines()[0])
-            assert not _exited(child), (
+            compiler = int((directory / "compilers").read_text().splitlines()[0])
+            assert not _exited(compiler), (
                 "closing just the environment killed the compiler"
             )
-            if forced:
+            if ending == "fork":
+                _wait_until(
+                    (directory / "fork-ready").exists,
+                    "fork child did not reach its hold point",
+                    seconds=30,
+                )
+                descendant = int((directory / "fork-child").read_text())
+                assert not _exited(compiler), (
+                    "fork killed the compiler before owner exit"
+                )
+            if ending == "forced":
                 parent.kill()
             else:
                 (directory / "exit-parent").touch()
-            assert parent.wait(timeout=30) == (-signal.SIGKILL if forced else 0)
-            # Parent exit closes the liveness pipe; EOF ends the compiler process.
-            _wait_until(
-                lambda: _exited(child), "compiler outlived its parent", seconds=30
+            assert parent.wait(timeout=30) == (
+                -signal.SIGKILL if ending == "forced" else 0
             )
-        finally:
-            if parent.poll() is None:
-                parent.kill()
-            # Even a broken liveness pipe cannot keep the released compiler running.
-            (directory / "finish").touch()
-            if child is not None:
-                _wait_until(
-                    lambda: _exited(child), "released compiler did not exit", seconds=30
+            # Owner exit alone must release the blocked compiler, even after a fork.
+            _wait_until(
+                lambda: _exited(compiler), "compiler outlived its parent", seconds=20
+            )
+            if descendant is not None:
+                assert not _exited(descendant), (
+                    "fork child did not outlive the compiler"
                 )
+        finally:
+            (directory / "finish").touch()
+            (directory / "exit-fork-child").touch()
+            # The private group also covers descendants whose handshake failed.
+            with suppress(ProcessLookupError):
+                os.killpg(parent.pid, signal.SIGKILL)
+            parent.wait(timeout=30)
+            for pid in (compiler, descendant):
+                if pid is not None:
+                    _wait_until(
+                        lambda pid=pid: _exited(pid),
+                        f"process {pid} did not exit",
+                        seconds=30,
+                    )

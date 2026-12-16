@@ -9,7 +9,7 @@ from concurrent.futures import Future
 from contextlib import suppress
 from dataclasses import dataclass
 from threading import Lock, Thread
-from typing import Literal
+from typing import IO, Literal
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
 from zcu_tools.simulate.compilation import compiler_environment
@@ -34,16 +34,38 @@ class WarmupStatus:
 _lock = Lock()
 _result: Future[WarmupStatus] | None = None
 
+# ADR-0069: fork must see a live writer or none, never an untracked pipe or
+# stale descriptor. Keep this lock separate from start/wait and the compiler wait.
+_watch_lock = Lock()
+_watch_writer: IO[str] | None = None
+
+
+def _close_watch_writer() -> None:
+    # The caller holds _watch_lock. Close the owning stream, not its fd number.
+    global _watch_writer
+    writer, _watch_writer = _watch_writer, None
+    if writer is not None:
+        writer.close()
+
 
 def _reset_in_fork_child() -> None:
-    # The supervisor and any lock holder are still in the original process.
+    # The supervisor and any _lock holder are still in the original process.
     global _lock, _result
     _lock = Lock()
     _result = None
+    try:
+        # Drop only this child's copy so the original owner can signal EOF.
+        _close_watch_writer()
+    finally:
+        _watch_lock.release()
 
 
 if hasattr(os, "register_at_fork"):
-    os.register_at_fork(after_in_child=_reset_in_fork_child)
+    os.register_at_fork(
+        before=_watch_lock.acquire,
+        after_in_parent=_watch_lock.release,
+        after_in_child=_reset_in_fork_child,
+    )
 
 
 def _failed(error: str) -> WarmupStatus:
@@ -55,15 +77,13 @@ def _collect(process: subprocess.Popen[str]) -> WarmupStatus:
     # Drain concurrently with compilation: even many failures cannot fill
     # the output pipe and prevent the worker from exiting.
     assert process.stdout is not None
-    assert process.stdin is not None
     report = None
-    with process.stdin, process.stdout:
-        for line in process.stdout:
-            if line.startswith(RESULT_PREFIX):
-                report = line.removeprefix(RESULT_PREFIX)
-            else:
-                logger.debug("Simulator compiler: %s", line.rstrip())
-        code = process.wait()
+    for line in process.stdout:
+        if line.startswith(RESULT_PREFIX):
+            report = line.removeprefix(RESULT_PREFIX)
+        else:
+            logger.debug("Simulator compiler: %s", line.rstrip())
+    code = process.wait()
     if code != 0:
         return _failed(f"compiler process exited with status {code}")
     if report is None:
@@ -83,16 +103,26 @@ def _run(result: Future[WarmupStatus], opencl_dimension: int | None) -> None:
     command = [sys.executable, "-u", "-m", "zcu_tools.simulators._warmup_worker"]
     if opencl_dimension is not None:
         command.append(str(opencl_dimension))
+    global _watch_writer
     try:
-        with subprocess.Popen(
-            command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            encoding="utf-8",
-            errors="replace",
-            env=compiler_environment(),
-        ) as process:
-            status = _collect(process)
+        env = compiler_environment()
+        # Popen's native exec path does not run Python's os.fork hooks.
+        with _watch_lock:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+            )
+            _watch_writer = process.stdin
+        with process:
+            try:
+                status = _collect(process)
+            finally:
+                with _watch_lock:
+                    _close_watch_writer()
     except Exception as exc:
         # Failure anywhere in the background job must unblock every waiter.
         logger.exception("Simulator background compilation could not finish")
