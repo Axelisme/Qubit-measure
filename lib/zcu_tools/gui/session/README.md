@@ -24,13 +24,13 @@
 
 ### Alias 的工作焦點
 
-[ADR-0081〈Global 與 point alias 表〉](../../../../docs/adr/0081-point-data-disk-sync.md#global-與-point-alias-表)定義 alias 的用途及壞表隔離。[Entry alias 表](../../resources/entry/README.md#global-與-point-alias-表)定義有序 mapping 的語法。GUI 草稿先拒重複名稱，再由 [`build_alias_table`](aliases.py) 驗語法。只有 `AliasSyntaxError` 轉為 `InvalidInputError(alias_invalid)`，不改寫 I/O 或查值錯誤。`AliasSnapshot` 保存同次讀取的表（或錯誤）與 hash；普通裸參數或 library 查詢不消費 alias 錯誤。壞表不是空表；修復後舊 capture 仍保留原錯。
+[ADR-0081〈Global 與 point alias 表〉](../../../../docs/adr/0081-point-data-disk-sync.md#global-與-point-alias-表)定義 alias 的用途及壞表隔離。[Entry alias 表](../../resources/entry/README.md#global-與-point-alias-表)定義有序 mapping 的語法。[`build_alias_table`](aliases.py) 驗有序表的語法。只有 `AliasSyntaxError` 轉為 `InvalidInputError(alias_invalid)`，不改寫 I/O 或查值錯誤。`AliasSnapshot` 固定同次讀取的表（或錯誤）與 hash，修復後舊 capture 仍保留原錯。
 
 ### 檔案重讀與 revision
 
 [ADR-0081〈外部改檔由 watcher 重載〉](../../../../docs/adr/0081-point-data-disk-sync.md#外部改檔由-watcher-重載)定義候選驗證、安裝與 Inspect 衝突處理。區分四項資料：[`FileRevision`](context_types.py) 記文件種類、絕對路徑及原始 bytes 的 SHA-256，缺 library 或 aliases 時雜湊欄為 `None`；`ContextSourceBinding` 識別已安裝的來源組；資源版本追蹤作用中狀態；MD／ML facts 分別通知參數與 module library 已發布的內容。重讀單檔不換 binding ID。此版本表的責任見 [ADR-0088〈資源版本表〉](../../../../docs/adr/0088-gui-state-owner-and-versions.md#資源版本表)。
 
-`get_file_revisions()` 只讀已安裝的 parameters、library、aliases 的絕對路徑與 revision；EMPTY 回空，壞 aliases 仍有已觀察的 hash。`get_installed_file_revisions()` 先列作用中組，POINT 才再列 global。 [`FileWatcher`](adapters/file_watcher.py) 以 100 ms 去抖，`flush()` 同步排空，`close()` 退訂。 [`FileSync`](services/file_sync.py) 分開比 installed base 與磁碟上的 revision。非法候選只發 error，未獲 admission 只發 pending；都不換舊資源。安裝後才發 `FILE_CHANGED`。非作用中 global 的重讀不推進作用中版本。
+`get_file_revisions()` 只讀已安裝的 parameters、library、aliases 的絕對路徑與 revision；EMPTY 回空，壞 aliases 仍有已觀察的 hash。`get_installed_file_revisions()` 先列作用中組，POINT 才再列 global。 [`FileWatcher`](adapters/file_watcher.py) 以 100 ms 去抖，`flush()` 同步排空，`close()` 退訂。 [`FileSync`](services/file_sync.py) 分開比 installed base 與磁碟上的 revision。`FILE_CHANGED` 的狀態有 `error`、`pending` 和 `reloaded`。前兩種只通知觀察，不換舊資源；`reloaded` 才表示已安裝。非作用中 global 的重讀不推進作用中版本。
 
 ### 固定 capture
 
@@ -40,9 +40,9 @@
 
 ### Run capture
 
-[ADR-0063〈設定快照與 acquired 事實〉](../../../../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)區分本次 Run 的證據與活的 session。 [`capture_parameters`／`restore_parameters`](parameter_capture.py) 將 point、library 和 alias 轉交 `ParameterSnapshot`；Load 的還原不授予持久寫入能力。舊快照的 `names` 不參與解析。缺快照可用 `DocumentSetCapture.empty()`，沒有 target、storage 或 general。GUI Run 或 workflow 的 `RunSnapshot.roles` 都由本次 capture 的 `alias_names()` 投影，不用 live alias 重展。
+[ADR-0063〈設定快照與 acquired 事實〉](../../../../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)區分本次 Run 的證據與活的 session。 [`capture_parameters`／`restore_parameters`](parameter_capture.py) 將 point、library 和 alias 轉交 `ParameterSnapshot`；Load 的還原不授予持久寫入能力。舊快照的 `names` 不參與解析。缺快照可用 `DocumentSetCapture.empty()`，沒有 target、storage 或 general。GUI Run 或 workflow 的 `RunSnapshot.roles` 都由本次 capture 的 `alias_names()` 投影，不用 live alias 重展。這是保存當次來源，不只為實驗公式查值；若固定的 alias 表壞掉，有 storage 的 Measure Run 在 [capture_run_inputs](../app/measure/services/guard.py) 準備 `roles` 時便拒絕，即使 cfg 不讀 alias。
 
-`DeviceState.info` 是已發布快取，不是 Run 的硬體觀察。Run 前讀取和 Run 後更新快取的分界見 [ADR-0076〈活動資訊與數值讀回〉](../../../../docs/adr/0076-device-activity-and-readback.md#活動資訊與數值讀回)；Measure 的採集順序見 [Run 證據](../app/measure/services/README.md#run-證據)，workflow 的讀回見 [ADR-0062〈裝置讀回〉](../../../../docs/adr/0062-experiment-workflow.md#裝置讀回)。
+`DeviceState.info` 是已發布快取，不是 Run 的硬體觀察。Run 前讀取和 Run 後更新快取的分界見 [ADR-0076〈活動資訊與數值讀回〉](../../../../docs/adr/0076-device-activity-and-readback.md#活動資訊與數值讀回)；Measure 的採集順序見 [Run 證據](../app/measure/services/README.md#run-證據)，workflow 終局有不同的接線，見 [ADR-0062〈裝置讀回〉](../../../../docs/adr/0062-experiment-workflow.md#裝置讀回)。
 
 ### 寫入與發布
 
@@ -54,7 +54,7 @@ ContextService 驗明示的同 entry target；EMPTY 拒絕持久寫入。`set_pa
 
 ### Inspect 的編輯與範本
 
-[ADR-0089〈Library 與 Inspect〉](../../../../docs/adr/0089-inspect-document-commit.md#library-與-inspect)定義即時提交而非整頁 Apply；[Session UI〈Inspect〉](ui/README.md#inspect)列三頁何時嘗試提交、如何處理關窗與 revision 衝突。
+三頁的提交、關窗和 revision 衝突見 [Session UI〈Inspect〉](ui/README.md#inspect)。
 
 [`open_library_entry`／`new_library_entry`](library_entry.py) 固定 FormEnv、宿主給的 arb keys 及開啟或範本預填的 key，不接受任意 arb key 文字。子項 library key 保留，Expression 在 result 時求值。既有條目不能換 concrete family；另建條目。`put`／`replace` 生成 `LibraryChange`，`ContextService.apply_library_change` 寫原 target。範本的輸入型別與求值見 [Form adapter 的範本與 Slot](../form_adapter/README.md#範本與-slot)。
 
@@ -148,7 +148,7 @@ Session preferences 只供本程序預填。啟動腳本、資源移交與 Measu
 
 #### Operation markers
 
-[`DeviceDialog` 的活動標記](ui/README.md#裝置活動標記)與 live value poll 是不同的觀察。
+[`DeviceDialog`〈裝置活動標記〉](ui/README.md#裝置活動標記)說明藍點與讀值更新。
 
 ### Entry、SoC 與 device dialog
 
