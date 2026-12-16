@@ -2,7 +2,7 @@
 
 # gui/form_adapter — 從輸入型別生成 Form
 
-`zcu_tools.gui.form_adapter` 將輸入型別與作者的起始樹轉成 [`FormModel`](../form/README.md)。Host 提供固定來源，Adapter 將驗證後的表單值轉回原輸入型別。Field 的形狀來自 annotation，不由欄位名稱推斷。Measure 的 Run、Save 與 Load 如何取用這份輸入，見 [ADR-0073〈Adapter 是黑箱〉](../../../../docs/adr/0073-measure-form-derivation.md#adapter-是黑箱)與 [ADR-0065〈Measure tab 的 input 與使用〉](../../../../docs/adr/0065-cfg-editing.md#measure-tab-的-input-與使用)。
+`zcu_tools.gui.form_adapter` 將輸入型別與作者的起始樹轉成 [`FormModel`](../form/README.md)。Host 提供固定來源，Adapter 將驗證後的表單值轉回原輸入型別。Field 的形狀來自 annotation，不由欄位名稱推斷。Measure 的資料流見 [ADR-0073〈Adapter 是黑箱〉](../../../../docs/adr/0073-measure-form-derivation.md#adapter-是黑箱)；[ADR-0065〈Measure tab 的 input 與使用〉](../../../../docs/adr/0065-cfg-editing.md#measure-tab-的-input-與使用)定義 Run／Load 草稿，[Measure〈Save 的放行〉](../app/measure/artifacts/README.md#save-的放行)說明存哪份 Run 結果。
 
 ## 選擇入口
 
@@ -24,11 +24,11 @@
 
 Module 選項可含 None、符合 family 的 captured keys 與可編輯的 Inline kinds。Nullable 的明確 None 預設使初始選項停用；僅僅允許 None 不會替 required 欄位填值。Raw input 用 `{"kind": "ref", "name": key}` 或 `{"kind": "inline", "module": content}`。Ref 不展開到子欄位。`ModuleRef` 用 capture 驗 key；持久 Spec 內的 `KeyRef` 保留 child key，不要求它存在於表單的 capture。兩者的名稱都只接受 literal；巢狀 `KeyRef` 不加 choices 限制。Standalone waveform 也用同一投影和 seed 流程，materialize 時從固定 capture 取 library 與 arb asset path，不必包成 Pulse。
 
-[ADR-0079〈共用 inline 政策〉](../../../../docs/adr/0079-form-field-transitions.md#共用-inline-政策)定義 module 和生成 union 的 raw 繼承。同型依生成後可編輯的型別判定，移除 `QickParam` 後逐層比對，不依 raw 值有效性或本次生成的 class identity。缺值和無效原稿都照搬，不求值、不修補。從 ref 切換讀固定 Spec，inline 切換不重讀來源。Gauss 換 FlatTop 可保留 `length`，但 `raise_waveform` 用目標初值，不把原波形塞進去。普通切換與 `to_inline` 不等同。後者是明確複製固定 Spec 的指令，保留 child key；在已 inline 的 owner 入口是 no-op。來源失敗不安裝草稿。Copy 或 `input_from_spec` 不帶 module metadata；保留 ref 時仍 materialize 含 metadata 的來源。條目編輯器在表單外保存 metadata，見 [Session〈結構〉](../session/README.md#結構)。
+[ADR-0079〈共用 inline 政策〉](../../../../docs/adr/0079-form-field-transitions.md#共用-inline-政策)定義 module 和生成 union 的 raw 繼承。同型依生成後可編輯的型別判定，移除 `QickParam` 後逐層比對，不依 raw 值有效性或本次生成的 class identity。多一個 None 就不同型；即使內層相同，`list[Axis]` 也不繼承到 `list[Axis] | None`。缺值和無效原稿都照搬，不求值、不修補。從 ref 切換讀固定 Spec，inline 切換不重讀來源。Gauss 換 FlatTop 可保留 `length`，但 `raise_waveform` 用目標初值，不把原波形塞進去。普通切換與 `to_inline` 不等同。後者是明確複製固定 Spec 的指令，保留 child key；在已 inline 的 owner 入口是 no-op。來源失敗不安裝草稿。Copy 或 `input_from_spec` 不帶 module metadata；保留 ref 時仍 materialize 含 metadata 的來源。條目編輯器在表單外保存 metadata，見 [Session〈結構〉](../session/README.md#結構)。
 
 生成的普通 tagged-model union 沿用同名同型繼承，重新選同一 branch 保留原稿，不保存離開分支的草稿。原生 branch 遞迴投影 module、sweep 和巢狀 model，轉回 cfg 時只還原當前分支。手寫 FormModel branch 保留自身宣告。從 None 切入時建目標初值，沒初值的必填欄仍空著；明確預設 None 的 nullable union 初始顯示 None。若宣告者要覆寫切換方式，用 [Core 的 `InputConverter`](../form/README.md#inputconverter)。Module 節點標唯讀會鎖整棵子樹；只標子欄位不會移除 key 選項。可用 `Display(readonly=True)` 或 `FieldMeta(readonly=True)`，不是單值 Literal。
 
-[ADR-0074〈表單與持久資料〉](../../../../docs/adr/0074-flat-readout-module.md#表單與持久資料)定義平鋪 Readout；類型、單位與子 Spec 見 [`cfg_model`](../../cfg_model/README.md#cfg_model--共享配置核心) 及 [CZ gate 的結論](../../../../docs/discussions/2026-12-05-cz-gate-module.md#結論)。Classifier 在 Advanced，切換模式沿一般繼承規則，不清空錯誤的 `confusion_matrix`；Mux 不由 Form 推導校準。
+[ADR-0074〈表單與持久資料〉](../../../../docs/adr/0074-flat-readout-module.md#表單與持久資料)定義平鋪 Readout；類型、單位與子 Spec 見 [Readout 宣告](../../cfg_model/module.py)和 [Classifier 宣告](../../cfg_model/classifier.py)；巢狀 gate 的例子另見 [CZ gate〈結論〉](../../../../docs/discussions/2026-12-05-cz-gate-module.md#結論)。Classifier 在 Advanced，切換模式沿一般繼承規則，不清空錯誤的 `confusion_matrix`；Mux 不由 Form 推導校準。
 
 ## 範本與 Slot
 
@@ -68,7 +68,7 @@ Log→List 帶實際清單，List→Log 填最大值和清單長度，不自動�
 
 ## Logical 操作
 
-Logical path 只略過 `ModuleSelector` 宣告的 wrapper；這份 metadata 記錄 inline/ref families 與 module/waveform namespace，不持有 env。Logical path 不略過真的名叫 `module` 的欄位，也不重編 list index。從本 package 匯入 `KeyRef`、`ModuleRef`、`ModuleInline`、`ModuleInput`。所有入口都由 `zcu_tools.gui.form_adapter` 匯出，接收固定 env；`Form` 的同名方法另檢查 input 所屬的 model。Agent 使用哪三個工具見 [ADR-0075〈Agent 草稿工具〉](../../../../docs/adr/0075-agent-interface-layers.md#agent-草稿工具)。
+Logical path 只略過 `ModuleSelector` 宣告的 wrapper；這份 metadata 記錄 inline/ref families 與 module/waveform namespace，不持有 env。Logical path 不略過真的名叫 `module` 的欄位，也不重編 list index。從本 package 匯入 `KeyRef`、`ModuleRef`、`ModuleInline`、`ModuleInput`。所有入口都由 `zcu_tools.gui.form_adapter` 匯出，接收固定 env；`Form` 的同名方法另檢查 input 所屬的 model。Agent 工具名稱見 [ADR-0075〈Agent 草稿工具〉](../../../../docs/adr/0075-agent-interface-layers.md#agent-草稿工具)；[路徑與編輯操作的例子](../../../../docs/discussions/2026-12-15-agent-draft-tools.md#路徑與編輯操作)並列 canonical、logical 和持久 Spec 路徑。
 
 | 操作 | 找什麼 |
 | --- | --- |

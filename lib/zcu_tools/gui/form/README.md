@@ -38,7 +38,7 @@
 
 Form 的 JSON complex 表示與解析使用 [`core.complex_codec`](../../core/complex_codec.py)。
 
-[`FormInput.to_json`／`from_json`](model.py) 使用 `{data, selections}`，沒有明確覆寫時 `selections` 是空 list。還原用 [`FormState.restore_input`](model.py)，不是把存檔欄位當作一批普通 write。相容性判準見 [ADR-0079〈保存與還原〉](../../../../docs/adr/0079-form-field-transitions.md#保存與還原)。還原依存檔清單的長度與位置逐項補新欄位；不相容的 selection 回初值並列 dropped，無 discriminator 的 union 原樣保留，不猜 branch。還原不呼叫 converter、查選項或驗證來源；缺 library key 或無效 leaf 留到一般驗證。成功一次安裝，base 不變。宿主從 dropped paths 報告不相容欄位。
+[`FormInput.to_json`／`from_json`](model.py) 使用 `{data, selections}`，沒有明確覆寫時 `selections` 是空 list；有覆寫時每筆以 path 陣列和 JSON value 保存，例如 `{"path":["axes",0,"mode"],"value":"list"}`。還原用 [`FormState.restore_input`](model.py)，不是把存檔欄位當作一批普通 write。相容性判準見 [ADR-0079〈保存與還原〉](../../../../docs/adr/0079-form-field-transitions.md#保存與還原)。還原依存檔清單的長度與位置逐項補新欄位；不相容的 selection 回初值並列 dropped，無 discriminator 的 union 原樣保留，不猜 branch。還原不呼叫 converter、查選項或驗證來源；缺 library key 或無效 leaf 留到一般驗證。成功一次安裝，base 不變。宿主從 dropped paths 報告不相容欄位。
 
 `is_dirty` 用 `FormInput.same_as` 比對 model、原稿和選項覆寫，與已求值的 `changes(env)` 不同。整數與浮點數按數值比對，bool 不當成數字。`install_input`／`restore_input` 安裝後依序同步通知 subscriber，單一 subscriber 故障記 log，不回滾或擋住其餘通知。`reset()` 直接跑 callbacks，例外會傳出，不能沿用安裝的隔離保證。
 

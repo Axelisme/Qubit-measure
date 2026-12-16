@@ -2,7 +2,7 @@
 
 # gui/widgets/form — Form draft view
 
-在 Qt owner thread 建立 [`FormEditor`](editor.py)，傳入宿主持有的 `FormState` 和固定 `FormEnv`。Editor 不持有另一份可寫草稿，不提交或存檔。[ADR-0079〈中立 Core 與單一安裝流程〉](../../../../../docs/adr/0079-form-field-transitions.md#中立-core-與單一安裝流程)說明 Form 的共用責任；[ADR-0008〈結論〉](../../../../../docs/adr/0008-cfg-editor-session.md#結論)和 [ADR-0089](../../../../../docs/adr/0089-inspect-document-commit.md)界定寫回及 Inspect 宿主的提交行為。
+在 Qt owner thread 建立 [`FormEditor`](editor.py)，傳入宿主持有的 `FormState` 和固定 `FormEnv`。Editor 不持有另一份可寫草稿，不提交或存檔。[ADR-0079〈中立 Core 與單一安裝流程〉](../../../../../docs/adr/0079-form-field-transitions.md#中立-core-與單一安裝流程)說明 Form 的共用責任；提交歸宿主，分別見 [ADR-0008〈Writeback proposal 與提交〉](../../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)的 Save／Apply 和 [ADR-0089〈Library 與 Inspect〉](../../../../../docs/adr/0089-inspect-document-commit.md#library-與-inspect)的隱式提交。
 
 ## 畫出草稿
 
@@ -20,6 +20,6 @@ Editor 依 `description.selector` 決定下拉是否可見；選項存在不代�
 
 ## 錯誤與拆除
 
-[ADR-0079〈表單錯誤的呈現〉](../../../../../docs/adr/0079-form-field-transitions.md#表單錯誤的呈現)說明已接受原稿與未接受本地輸入的分工。宿主可用 [`FormHostFeedback`](editor.py) 取代 preview 的錯誤，不取代 preview 值。以欄位本地錯誤為先；已還原的拒絕只通知接用 feedback 的宿主。能對到可見欄位的錯誤在該列顯示，其餘錯誤的第一條及完整路徑放在底部摘要。不可見 list 元素的錯誤標在 list 標題，tooltip 列元素名與欄位。折疊與切換 picker 不消除錯誤。`errors_changed` 在錯誤集合改變時發出，清空時傳 None；`validity_changed` 只在有效狀態切換時發出。
+[ADR-0079〈表單錯誤的呈現〉](../../../../../docs/adr/0079-form-field-transitions.md#表單錯誤的呈現)說明已接受原稿與未接受本地輸入的分工。宿主可用 [`FormHostFeedback`](editor.py) 取代 preview 的錯誤，不取代 preview 值。以欄位本地錯誤為先；接用 feedback 時，已還原的拒絕只通知宿主，不阻擋草稿有效性；未接用時，拒絕保留在欄位錯誤。能對到可見欄位的錯誤在該列顯示，其餘錯誤的第一條及完整路徑放在底部摘要。例如藏在 picker 的 `axes.1.step` 報錯：list 標題標有錯，tooltip 只標出元素名和 `step`；若它是第一筆未能顯示的錯誤，理由和完整路徑才出現在底部摘要。折疊與切換 picker 不消除錯誤。`errors_changed` 在錯誤集合改變時發出，清空時傳 None；`validity_changed` 只在有效狀態切換時發出。
 
 `set_editing_enabled(enabled=False)` 停寫入與 commands，仍可選取、複製、捲動和切換 fold／picker。`refresh(env)` 用新 capture 重讀已建欄位。換 row 只關舊控件的 scope 和 timer。`detach()` 或 close 才關 editor 的 [LifetimeScope](../../README.md#callback-lifetime-lifetimepy)，退訂 FormState；不提交待輸入文字或關閉 caller 的 state。非 Form 欄位可用 [`value_widgets.py`](value_widgets.py) 的 scalar helpers。
