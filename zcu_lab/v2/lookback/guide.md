@@ -25,9 +25,11 @@ Adjust **Arrival threshold / peak** above the pre-pulse noise. Raising it moves 
 
 ## Next step
 
-Adopt **Estimated readout arrival** only with a clear baseline and edge on an unclipped trace. Writeback proposes the flight time for the source resonator, not a readout module edit. The ordinary readout template then uses `trigger offset = flight time + 0.015 µs` and `RO length = pulse length − 0.030 µs`.
+Adopt **Estimated readout arrival** only with a clear baseline and edge on an unclipped trace. Writeback proposes the flight time for the source resonator, not a readout module edit. The [ordinary readout template](../../templates.py) uses the flight time to seed a window inside the pulse. Its margins are starting values, not a hardware acceptance limit.
 
 To repeat Lookback, place Trig offset about 0.100 µs before a reliable estimate. For a fallback, move Trig offset earlier by 0.100 µs and extend RO length by the same amount to keep the window end fixed. Extend the end separately if it cuts off the pulse.
+
+To check a target readout after quantization, use its board profile and [compiled events](../../../lib/zcu_tools/program/v2/ir/README.md#compiled-timing-analysis) to find the generator start and ADC trigger. Convert both to the same time axis. Add the compiled pulse duration and the quantized ADC integration length to their respective starts; the two durations use different clocks. Shift the pulse interval by the measured flight time and check that the ADC window starts no earlier and ends no later than the arriving pulse. On hardware, use a wider Lookback trace on the same readout route to see both edges and compare the target window against them. The template margin and a compiled timing check do not establish hardware acceptance; this guide specifies no hardware tolerance.
 
 In the `lookback` recipe, `readout_ref: null` fails at the required selector before other Run edits.
 Any supplied `frequency_mhz`, `readout_length_us` or `trigger_offset_us`, including `null`, edits the selected Readout as Inline without changing its library source. Omit these inputs or `rounds` to keep their values. Explicit `null` clears the corresponding required value; readiness stops before acquisition if overrides leave it blank.

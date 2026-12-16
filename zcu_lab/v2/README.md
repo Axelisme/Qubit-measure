@@ -34,7 +34,7 @@ Gain 和 Freq 掃描各有自己的 Exp、Cfg、Native tag 及 GUI／MCP registr
 
 ## 即時圖工具
 
-[`zcu_lab.v2.support.live`](support/live.py) 提供 `live_line`、`live_errorbar`、`live_scatter` 和 `live_heatmap`。工具只修改傳入 axes 上的 artists，`set` 回傳變動的 artists，不切執行緒、不 refresh、不持有 `Plots` 生命週期。顯示後，把 `set` 放在 `@plots.on_plot_thread` 裝飾的函式內；呼叫順序見[實驗繪圖步驟](experiment-authoring.md#圖的建立顯示與更新)，owner 檢查見 [ADR-0072〈即時圖工具與機制〉](../../docs/adr/0072-module-boundaries.md#即時圖工具與機制) 和 [Plotting 的更新契約](../../lib/zcu_tools/plotting/README.md#原生-matplotlib-更新)。
+[`zcu_lab.v2.support.live`](support/live.py) 提供 `live_line`、`live_errorbar`、`live_scatter` 和 `live_heatmap`。工具只修改傳入 axes 上的 artists，`set` 回傳變動的 artists，不切執行緒、不 refresh、不持有 `Plots` 生命週期。顯示後用 [`@plots.on_plot_thread` 更新 artist](../../lib/zcu_tools/plotting/README.md#原生-matplotlib-更新)；實驗內的呼叫順序見[實驗繪圖步驟](experiment-authoring.md#圖的建立顯示與更新)，分工見 [ADR-0072〈即時圖工具與機制〉](../../docs/adr/0072-module-boundaries.md#即時圖工具與機制)。
 
 誤差棒缺值時可傳 NaN，點仍保留。`live_heatmap` 各欄必須共用 `ys`；若逐欄使用不同 delay grid，參考 [CPMG 的 `_count_map`](twotone/time_domain/cpmg/core.py)。作者自行設定軸、標記和歷史線。圖形呈現邊界由 [ADR-0092](../../docs/adr/0092-experiment-figure-presentation.md#繪圖與限制) 管轄。
 

@@ -64,7 +64,7 @@ for zero depth and slope, which give unity. Null is invalid.
 | `slope_db_per_ghz` | Amplitude slope, dB/GHz | Finite signed value; default 0 |
 | `pivot_ghz` | Absolute frequency where the slope factor is unity, GHz | Required finite signed value |
 
-The complex ripple changes amplitude and phase. The full background need not be
+For `extra_ripples`, `roughness`, and `band_edges`, see the [ADC field definitions and units](../../../lib/zcu_tools/simulate/adc/README.md#readout-model); example values are in [the six-fluxonium preset](default.yaml). The complex ripple changes amplitude and phase. The full background need not be
 unity at the pivot. It stays fixed across rounds and does not change noise,
 offset or intracavity physics. See the [ADC formula](../../../lib/zcu_tools/simulate/adc/README.md).
 

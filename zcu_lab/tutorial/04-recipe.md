@@ -138,8 +138,7 @@ with tab.save_on_exit():
     )
 ```
 
-Analyze 的例外交給作者，包含 fitting 的 `AnalysisFailed`，框架不辨識原因。
-作者決定是否捕捉；需要處理這個型別時，從 `zcu_tools.analysis.failure` import。
+GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(reason="operation_failed")`，不是原本的例外型別。同一個 recipe 程序內直接呼叫 fitting，仍可捕捉原例外，例如 `zcu_tools.analysis.failure.AnalysisFailed`。詳見 [Recipe 作者的錯誤處理](../recipes/README.md#analyze問答與取消)。
 未捕捉的例外會使 recipe failed，不會轉成 AnalysisResult 的失敗值。
 範例的 result=None 分支只處理子層分析取消且無結果的情況，
 此時 status="failed"，reason 說明取消原因，Report 用 analysis_failure 保存它。
@@ -154,10 +153,10 @@ Analyze 的例外交給作者，包含 fitting 的 `AnalysisFailed`，框架不�
 問答期間 draft 編輯或替換不觸發 stale 拒絕，寫入採 owner 當下 draft 的值與目的地，不還原舊 proposal。
 
 Run scope cancel 請求停止當前取得。Run 正常返回時交付已取得的資料，可能只有部分結果，之後步驟仍繼續。
-取消 recipe 根則讓下一個 call／ask await raise 普通 `ScriptCancelled`。
+取消 recipe 根則讓下一個 operation await 或 `await tab.ask_writeback()` 拋出 `ScriptCancelled`。
 進行中的 Run 先合作 drain，保留 `run_id`、`stop_requested` 與完成事實，再 raise。
 `stop_requested` 記錄停止請求，資料完整性以實際結果為準。
-Analyze／ask_writeback／session.ask 回非 Optional 物件，不用 None 表示根取消。
+`tab.analyze` 與 `tab.ask_writeback` 回非 Optional 物件，不用 None 表示根取消。
 子層分析取消且無結果時，AnalysisResult.result 為 null；fitting 例外與根取消都不走這個值路徑。
 作者讓根取消繼續傳播。離開 `save_on_exit()` 時由同一 worker 同步保存固定的 Run。
 範例先等 `await tab.run()` 返回，再進入區塊。若根取消發生在 Run await，已取得的資料留在 tab，交由 agent 決定是否另存。
