@@ -139,9 +139,16 @@ header and stacks go to stderr. Normal exit adds the header without stacks.
 `GuiAssembly.exit_without_finalizers` is optional. After the event loop and
 `behavior.close` finish, the runtime calls this nonblocking query if provided.
 Only an app that lets the user explicitly abandon live work should return true.
-The runtime then shuts down logging and exits using the event-loop exit code,
-without running Python finalizers or waiting for Qt worker destruction. With no
-query or a false result, the runtime returns the code to the caller as usual.
+The runtime then flushes logging and exits using the event-loop exit code. It
+skips window destruction and Python finalization because workers may still
+be using Qt objects.
+
+On other exits, the runtime destroys any remaining window after `behavior.close`
+and the runtime scope both close successfully. It does so while `QApplication`
+is alive. A Python reference cycle can otherwise keep the window's Qt object
+alive past application teardown. If close fails, the runtime leaves the window
+with the app for retry and propagates the error. A startup error still reaches
+the caller even when the window is destroyed.
 
 只有 measure 的 runtime spec 宣告控制 port。Fluxdep 與 dispersive 不開啟
 控制 socket；若程式呼叫者仍要求 port、token 或對外連線，runtime 會拋出
