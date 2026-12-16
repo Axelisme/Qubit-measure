@@ -604,11 +604,19 @@ def test_multitone_rwa_retains_bath_only_target_coherence(envelope_kind: str) ->
         ),
         segment_shifts=((shift,), (shift,)),
     )
+    # The shift spans the whole row. Fold it into the independent oracle's
+    # bare energies because its timeline reader does not implement shifts.
+    shifted = replace(model, energies_ghz=model.energies_ghz + shift.energy_shift_ghz)
+    if envelope_kind == "constant":
+        assert evolution.multitone_rwa_diagnostic(
+            shifted, ("drive", "second"), (_QUBIT_GHZ, 0.097), (1.0, 1.0), duration
+        ).accepted
     with (
         closing(evolution.ModelSource(_initial(0), lambda _: model)) as source,
+        closing(evolution.ModelSource(_initial(0), lambda _: shifted)) as oracle,
         closing(evolution.Engine(1, backend="cpu")) as engine,
     ):
-        reference = converged_reference(source, timeline)
+        reference = converged_reference(oracle, replace(timeline, segment_shifts=()))
         result = routing.evolve(
             engine, source, (timeline,), families=("multitone_rwa",), telemetry=True
         )
