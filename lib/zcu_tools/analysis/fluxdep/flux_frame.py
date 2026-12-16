@@ -197,7 +197,7 @@ def derive_flux_frame(scans: Sequence[FrameScan]) -> DerivedFluxFrame:
         last = scans[-1]
         warning = (
             f"No snapshots available; using the half position from spectrum {last.name!r} "
-            "and guessing positive relative directions."
+            f"and guessing positive relative directions for {', '.join(map(repr, periods))}."
         )
         return _guessed_frame(
             periods, {last.device: last.half}, (*snapshot_warnings, warning)
@@ -207,7 +207,8 @@ def derive_flux_frame(scans: Sequence[FrameScan]) -> DerivedFluxFrame:
     if not candidates:
         warning = "No consistent flux offset within each segment. Check the flux jump markers."
         if len(periods) > 1:
-            warning += " Guessing positive relative directions."
+            names = ", ".join(map(repr, periods))
+            warning += f" Guessing positive relative directions for {names}."
         return _guessed_frame(periods, equations[-1][1], (*snapshot_warnings, warning))
     offset, signs = max(
         candidates, key=lambda candidate: _sign_preference(candidate[1])

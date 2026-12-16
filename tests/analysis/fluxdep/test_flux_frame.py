@@ -183,7 +183,10 @@ def test_example_no_snapshots_guesses_all_relative_signs_from_the_last_scan(
     assert derived.frame.devices["local"].period == pytest.approx(+1.0)
     assert derived.relative_direction("coil", "local") is None
     assert any(
-        "snapshot" in warning.lower() and "guess" in warning.lower()
+        "snapshot" in warning.lower()
+        and "guess" in warning.lower()
+        and "'coil'" in warning
+        and "'local'" in warning
         for warning in derived.warnings
     )
 
@@ -283,7 +286,10 @@ def test_flux_jump_changes_the_offset_without_inventing_direction_evidence(
     else:
         assert derived.frame.devices["coil"].period == pytest.approx(+10.0)
         assert derived.relative_direction("local", "coil") is None
-        assert any("guess" in warning.lower() for warning in derived.warnings)
+        assert any(
+            "guess" in warning.lower() and "'coil'" in warning and "'local'" in warning
+            for warning in derived.warnings
+        )
 
 
 def test_one_device_warns_about_an_unmarked_flux_jump() -> None:
