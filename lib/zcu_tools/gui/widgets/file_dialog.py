@@ -6,10 +6,11 @@ import os
 
 
 def nearest_existing(path: str) -> str:
-    """The deepest existing ancestor of ``path`` (``path`` itself if it exists).
+    """Return the nearest existing directory at or above the given path.
 
-    Lets a dialog open near a not-yet-created target instead of at the cwd/root.
-    Returns "" if nothing in the chain exists (then Qt opens the cwd).
+    Resolve a relative path against the working directory. Return an existing
+    directory itself, or search upward for a file or missing target. Return an
+    empty string for an empty path or if there is no existing directory.
     """
     path = os.path.abspath(path) if path else ""
     while path and not os.path.isdir(path):

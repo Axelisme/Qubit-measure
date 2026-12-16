@@ -1,394 +1,83 @@
-# program/v2/modules — semantic program modules
+**讀者：** lab-author、framework-dev、agent。選擇 Program module、覆寫設定，並查 pulse、readout、reset 與 lookup 的發射契約。
 
-**讀者：** lab-author、framework-dev、agent。語意 program modules 的宣告、發射與 owner 邊界速查。
-
-High-level cheat-sheet for `program/v2/modules/`. Read before touching this
-package. Implementation detail belongs in code and tests; this file records module
-roles and design boundaries.
-
-## Purpose
-
-`Module` objects are declarations consumed by `TimelineProgramV2`.
-Authors call `declare(module)` in `_initialize` and
-`emit(module, timeline=..., tag=...)` in `_body`.
-TimelineBuilder records the same operations and declares each emitted object once.
-Each module supplies resource declaration and native lowering.
+# Program V2 modules
 
 ## 原生寫法
 
-Pulse、Delay、SoftDelay、DelayAuto、PulseReadout、Reset 系列、LoadValue、ComputedPulse 與 MuxReadout 提供原生 lowering。
-每次 `emit` 建立一個 `timeline.ModuleEmission`，保存該次原生指令與 tag。
-Module 不是 QICK Macro，不能直接交給 `append_macro`。
-同一宣告物件可重複發射，也可宣告進不同的原生 program 或 builder。
-各 program 以 module 物件身分持有 pulse 名稱、runtime readout、table offset 與 loader 的宣告結果。
-重新 compile 只重建該 program 的資源，不覆寫其他 program 的宣告。
-`Pulse.pulse_name(prog)` 回傳指定 program 的 pulse 名稱，供原生 QICK 呼叫使用。
-Tag 屬於每次 emit，不存於 module constructor。
+手寫 Program 在 `_initialize` 宣告 module，在 `_body` 發射。Builder 的寫法見 [Program 原生寫法與具名 timeline](../README.md#原生寫法與具名-timeline)。每次 `emit` 建一個 `ModuleEmission`，tag 屬於這次發射；不是在 module 上設定一個給以後重用的 tag。Module 不能傳給 `append_macro`。宣告與 lowering 的 owner 見 [ADR-0083〈Program 基底與 module owner〉](../../../../../docs/adr/0083-program-macros-and-timelines.md#program-基底與-module-owner)。
 
-Pulse、PulseReadout 與 MuxReadout 以 generator waveform 的實際結尾加一次 post-delay，再向上取整到 tProc cycle。
-Readout 的 ADC 視窗只更新各 ADC channel 的尾端，不延長作者 timeline。
-後一個 trigger 帶 timeline 時，同 ADC 視窗重疊或無法證明不重疊會在編譯期報錯。純原生 trigger 保留 QICK 行為。
-原生 scalar／sweep trigger 以實際量化起點留下 ADC 尾端證據，供重疊檢查與 shell WAIT 使用。
-前一個原生 trigger 使用 `t=None` 時，後一同 ADC 的 timeline trigger 因起點無法定位而報錯。
-Lowering 直接使用實際事件結尾，不移動 reference。
-省略 timeline 時選 default。其他名字先在 `_body` 用 `fork("default", into="drive")` 宣告。
-同一 emission 內部事件共用起點，TwoPulseReset 與 CZGate 的跨 channel 重疊不會被串成序列。
-同 channel 的提前發射則在編譯期報錯，即使改用另一條 timeline 也一樣。
-整數 register 起點也保留事件的分數尾段，直到加上 post-delay 才取整。
-TwoPulseReset 與 CZGate 各從共同起點加上子 pulse 的 pre-delay 發射，取兩線各自 pulse end 加 post-delay 的最大值作為結尾。CZGate 不套用 virtual Z correction，序列自行管理 frame。BathReset 的 pi/2 從向上取整後的 cavity end 加 post-delay 開始。
-BathReset 最後合併 qubit 與 pi/2 的實際結尾，包含各自 post-delay，不漏掉較長的 qubit。
-Scalar 與可精確表示的整數仿射 sweep 保留靜態時間。
-線性 sweep 沿用 QICK 原生 start round 與逐圈 step 截斷，不配置逐點時間 table。
-查表時間逐點沿用消費端的取整，具名 timeline 的 duration 用 ceil，原生 QICK 轉換保留 nearest。
-查表 length 保留 generator cycle 格點，native auto follower 與 timeline finish 分別沿用 nearest 與 ceil。
-時間 getter 對量化後恰為常數或仿射的表回傳等值 `QickParam`，不回傳 `TableParam`。
-非仿射或 runtime-only 時間 raise RuntimeError。
-Runtime 跨 generator 格點的長度以 k=8 定點換算，再將 post 加入 aggregate 後 ceil。
-已是 tProc cycle 的 branch 合流以整數乘加、max 與選擇運算重建，不配置 selected-end table。
-作者明確宣告的 waveform／length／value tables 仍可使用 DMEM。IR branch／register-loop dispatch 也可配置 jump-address table，內容是程式位址，不是時間。
-Table index 使用 QICK 原生 sweep 初始化、回邊與 reset，並連同所依賴的 loop counter 接受時間 producer 的全流寫入稽核。
-Delay 與 SoftDelay 都只加 timeline 結尾。`delay_by_timeline()` 或 body 收尾才推進 reference。
+| Module | 如何排程 |
+| --- | --- |
+| [`Pulse`](pulse.py) | 保留實際波形的分數尾段，加上 `post_delay` 後才取整。`pulse_name(prog)` 可供原生 QICK 操作用，名字屬於指定 Program。 |
+| [`Delay`／`SoftDelay`](delay.py) | 只延長所選 timeline。要消耗這段時間、推進 reference，另寫 `delay_by_timeline()`。 |
+| [`DelayAuto`](delay.py) | 未選 timeline 時包裝 QICK `delay_auto`／`delay_reg_auto`，保留 gens／ros 選取。任何顯式或 scope 選出的 timeline 都拒絕，包括 Repeat 的預設 timeline；需要時在合法位置直接呼叫原生操作。`delay_reg_auto` 的剩餘結尾與 producer bounds 見 [`TimelineProgramV2.delay_reg_auto`](../timeline.py)。 |
+| [`TwoPulseReset`](reset.py)／[`CZGate`](gate.py) | 兩線共用 origin，各自加 `pre_delay` 發射，再合併各自含 post 的實際結尾。CZGate 不套 virtual Z，作者自行管理 frame。 |
+| [`BathReset`](reset.py) | Cavity 與 qubit 重疊執行。π/2 從 `ceil(cavity 的實際播放結尾 + cavity post_delay)` 開始，最後合併 qubit 與 π/2 各自含 post 的結尾。 |
+| [`PulseReadout`／`MuxReadout`](readout.py) | [Readout configuration](#readout-configuration) 說明 generator 與 ADC 何時動作。 |
 
-DelayAuto 是唯一例外，未指定 timeline 時呼叫原生 delay_auto 或 delay_reg_auto。
-它保留 gens／ros 選取，移動 reference 並扣減全部 timeline 結尾。
-指定任何 timeline 名稱都在 emit 入口報錯，包含顯式 default。
-Register cycles 必須非負。尚未被 native 部分完整消耗的 timeline，須以已知 producer bounds 扣除實際推進量。
-Repeat 內也可直接呼叫原生 delay_reg_auto；branch case 與 Reset emission 仍禁止推進 reference。
-DelayAuto module 不接受 timeline 範圍，包括 Repeat 的預設 timeline。需要時直接呼叫原生操作。
-
-PulseReadout 的 runtime gain／generator frequency／ADC frequency words 沿用既有 consumer。
-時間 guard 不限制這些非時間 words。
-
-原生 `branch`、`repeat`、`fork` 與 `join` 由 program 與 builder 擁有。
-Branch case 只改 timeline 結尾，不推進 reference。Repeat 可巢狀，也可放在 case 內。
-平行序列先 fork 各 child timeline，依作者順序 emit，再 join 取得逐點最大結尾。
-`join` 只合併既有 timeline ends，不發射 children，也不重排序列。
-TwoPulseReset／BathReset／CZGate 的 children 不得推進 reference。
-Producer provenance、同 generator physical-end、case 與 repeat backedge guards 照常執行，不加 padding 或 reference rewind。
-
-同一個宣告物件可在 body 重複使用。例如以下 `TimelineProgramV2` hooks 只累加等待結尾：
-
-```python
-from zcu_tools.program.v2.modules import Delay
-
-
-def _initialize(self, cfg):
-    self.gap = Delay("gap", 0.1)  # us
-    self.declare(self.gap)
-
-
-def _body(self, cfg):
-    self.emit(self.gap, tag="gap_1")
-    self.emit(self.gap, tag="gap_2")
-    self.delay_by_timeline()  # Advance reference by the two rounded gaps.
-```
-
-兩次 emit 各有一個 emission 與 tag，不修改 module 的發射狀態。
-Fork／join／Repeat 與原生 pulse 混用的範例見 [program README](../README.md#原生寫法與具名-timeline)。
-設計理由與階段邊界見 [ADR-0083](../../../../../docs/adr/0083-program-macros-and-timelines.md)。
+並行 reset 或 gate 的 child 不得推 reference。Physical channel 重疊、case 與 Repeat 的守衛依 [Program 控制流與守衛](../README.md#控制流與守衛)。Module 不重排 children，也不補 padding。記錄一次發射的來源時，內部 lowering 沿用該 owner；診斷標記見 [IR 快照](../ir/README.md#pre-optimization-compile-snapshot)。
 
 ## Compiled timing 驗收
 
-原生排程的驗收入口是 `ir.analyze_timing(ir.CompiledTimingInput(...))`。
-傳入同一次編譯的 `prog_list`、`labels`、`timing_layout` 與 `compile_datamem()`。
-Layout 提供 linked body boundaries 與 sweep axes，dmem 提供 table lookup 和 runtime dispatch 的實際輸入。
-不從 jump 形狀推測 boundaries，也不以 legacy 輸出作正確性預期。
+用 [IR compiled timing analysis](../ir/README.md#compiled-timing-analysis) 取得實體 port、事件 cycle、body end 和含外殼的 shot end。分析不推實際播放與 ADC 積分結尾；驗收者從時脈、波形、ADC window 和 post-delay 獨立算預期。比如起點 4 cycles、39 個 384 MHz generator clocks、post 0.0005 µs，在 430.08 MHz tProc 上是 `ceil(4 + 43.68 + 0.21504) = 48`，不能先把兩段各取整得到 49。比較每點的時序，不用 address、指令數或最長候選當正確性預期。見 [ADR-0083〈IR analysis 與驗收責任〉](../../../../../docs/adr/0083-program-macros-and-timelines.md#ir-analysis-與驗收責任)。
 
-逐點核對 event 的實體 tProc port、cycle、`body_end_cycle` 與含 relax delay 的 `end_cycle`。
-Wave events 包含 readout config 與 flat-top segments，不是一個 Module 對應一個 event。
-分析結果保存 linked instruction address，不能把不同編譯的 address 當作穩定事件識別碼。
+## 設定型別
 
-Timing analysis 只計算排程與 reference，不計算 waveform duration 或 ADC integration end。
-驗收者須由輸入 waveform clocks、ADC window、post-delay 與時脈比例獨立算出結尾。
-例如 384 MHz generator 的 39 clocks 是 430.08 MHz tProc 的 43.68 cycles。
-起點 4 cycles 加 post-delay 0.0005 us 後，完整結尾是 `ceil(4 + 43.68 + 0.21504) = 48`。
-先把 waveform 與 post 各自取整會得到 49，不能作為預期。
-不同點的 end 必須逐點比較，不能用最長 entry 的 padding 隱藏 runtime 選擇或非仿射 ceil。
+用 runtime 類別的 `Cfg` alias 標註設定，如 `Pulse.Cfg`、`Readout.Cfg` 和 `Reset.Cfg`，不另建 schema。`AbsModuleCfg`／`AbsWaveformCfg` 的具體設定提供 `build` 與 `set_param`。`Readout(name, cfg)` 和 `Reset(name, cfg)` 由 cfg 選實際 module 類別；reset cfg 是 `None` 時，不建立也不發射。Persistent Spec 的解析交給 [cfg_model](../../../cfg_model/README.md) 和明示 context，Program 接 native cfg。
 
-## Configuration names
-
-In zcu_lab cores, import the runtime module and annotate settings with its
-`Cfg` alias, for example `Pulse.Cfg`, `Readout.Cfg`, `Reset.Cfg`,
-`PulseReadout.Cfg` or `MuxReadout.Cfg`. Concrete reset and waveform classes
-also expose their paired settings as `Cfg`. These are type aliases, so Pydantic
-fields and static annotations use the existing schemas without a second model.
-The standalone `*Cfg` names remain available to framework code and tests.
-Use `CZGate("cz", cfg)` with native `CZGate.Cfg` from `ModuleCfgFactory.from_core`
-or construct the cfg directly. Construction requires finite scalar frequency,
-gain, phase and delays on both pulses. The carrier, positive envelope length
-and pre-delay must match; post-delays may differ. A missing file-backed arb
-skips its length check so a saved cfg remains available for analysis.
-Playback still requires the asset. Use `cfg.set_param` before
-constructing the module to sweep both frequencies or lengths (`freq`, `length`),
-or one amplitude (`gain1`, `gain2`).
-
-`Readout(name, cfg)` and `Reset(name, cfg)` are factory classes. Their `__new__`
-returns the concrete module from `cfg.build(name)`, not an instance of the
-factory class. Callers check whether the reset cfg is `None` before constructing
-a reset module. An absent cfg means no reset module is constructed or emitted.
+[`CZGate.Cfg`](gate.py) 的兩個 pulse 需要相同的載波、有效正 envelope 長度與 pre-delay，post-delay 可不同。若檔案 Arb 資產不在本機，cfg 可供分析，播放仍需資產。用 `set_param("freq", ...)` 或 `set_param("length", ...)` 改兩線；`gain1`、`gain2` 分別改振幅。支援 scalar 設定與哪些 sweep 請看類別契約。
 
 ## Constructor overrides
 
-Constructors accept `**overrides: Unpack[...]` using the exported `total=False`
-TypedDicts `PulseOverrides`, `PulseReadoutOverrides`, `PulseResetOverrides`,
-`TwoPulseResetOverrides` and `BathResetOverrides`. `ResetOverrides` lists the
-factory's combined keys. Pyright checks keyword names and values. At runtime,
-unknown or wrong-variant keys raise `TypeError`, even when their value is `None`.
-Constructors copy cfg before applying overrides through its existing `set_param` routing. Numeric values and QICK sweep parameters use the same units
-and waveform restrictions as `set_param`. `None` keeps the cfg value, including
-zero-valued settings. The caller's cfg is unchanged. Registry hashing, read-axis
-owners and lowering all use the effective cfg retained by the module.
+Constructor 的 keyword-only 覆寫會複製 cfg 再走 `set_param`。`None` 沿用原值，`0` 是明確覆寫。表中 keys 由各 variant 的 exported `TypedDict` 定義；未知或用錯 variant 的 key 不因值是 `None` 而有效。Registry、取數軸解析和 lowering 用同一份有效 cfg。直接呼叫 `cfg.set_param` 則修改該 cfg，應由 caller 持有。
 
 | Constructor | Override keywords |
 | --- | --- |
-| `Pulse` / `PulseReset` | `freq`, `gain`, `phase`, `length` |
-| `PulseReadout` / `Readout` with pulse cfg | `freq`, `gain`, `phase`, `length`, `ro_length` |
-| `TwoPulseReset` | `gain1`, `gain2`, `freq1`, `freq2`, `length` (both pulses) |
-| `BathReset` | `qub_gain`, `qub_freq`, `qub_length`, `res_gain`, `res_freq`, `res_length`, `pi2_phase` |
+| `Pulse`／`PulseReset` | `freq`、`gain`、`phase`、`length` |
+| `PulseReadout`／Pulse cfg 的 `Readout` | `freq`、`gain`、`phase`、`length`、`ro_length` |
+| `TwoPulseReset` | `gain1`、`gain2`、`freq1`、`freq2`、`length`（兩個 pulses） |
+| `BathReset` | `qub_gain`、`qub_freq`、`qub_length`、`res_gain`、`res_freq`、`res_length`、`pi2_phase` |
 
-`Reset` forwards the keywords for its selected variant. Frequencies are MHz,
-lengths are us, phases are degrees and gains are normalized. `MuxReadout` does
-not accept override keywords; `Readout` with mux cfg rejects non-None overrides.
-Unsupported waveform length sweeps raise `ValueError` at construction.
-A `TableParam` in `ro_length` raises `NotImplementedError` when constructing
-`PulseReadout`, before build. Linear ADC-window sweeps retain QICK's existing
-compile restrictions. `MuxReadout` does not support table sweeps.
+頻率為 MHz、長度為 µs、phase 為度、gain 為 DAC full-scale fraction。實體 gain 的純量／掃描驗證見 [V2 型別與 cfg 契約](../README.md#型別與-cfg-契約)。`MuxReadout` 不收 overrides；`Readout` factory 對 mux cfg 不接受非 `None` 的有效覆寫。`Reset` 轉交選中的 variant。Herald 專用的 `terminal` 見 [Herald resets](#herald-resets)。
 
-Scalar gain overrides must be in [-1, 1], including gains on nested reset
-pulses. Applying an out-of-range scalar raises `ValidationError` when the
-constructor writes the effective cfg. A host sweep passes one scalar gain per
-point, so the rejected point does not enter acquisition. For an FPGA sweep,
-`MyProgramV2.add_pulse` rejects an out-of-range `QickParam` during compilation
-with `ValueError`. The two paths need not report the same diagnostic.
+用 [查表掃描](../README.md#查表掃描) 把各點的物理值交給支援 sweep 的參數。Const 和 flat-top 支援長度表，後者只改平台；Arb、gauss、drag 和 cosine 不接受 length sweep。`ro_length` 不接受 `TableParam`，建構 `PulseReadout` 就拋 `NotImplementedError`；線性 ADC-window sweep 仍受 QICK 編譯限制。已有長度表時可用 `add_loop(loop, len(lengths))` 加 `TableParam(loop, lengths)`，不必另外呼叫 `add_table_sweep`。Mux 不支援查表。
 
-`cfg.set_param(name, value)` mutates that cfg and applies the same scalar gain
-validation on assignment. Use a caller-owned copy when deliberately updating cfg
-before constructing modules.
+## DMEM tables
 
-## Table sweep parameters
+用 [`LoadValue`](dmem.py) 載入 `0..2**31-1` 的整數，consumer 自行決定單位。空表只供確定不執行 lookup 的路徑；不配置 DMEM、不初始化值，仍宣告 destination，除非 `use_existed=True`。下游用作時間時才進行 timing producer 稽核。它核對 index 範圍、輸出範圍和全流 writes，包括合流、回邊及之後的 reset，不能用事後重設掩蓋無效 lookup。一般 scalar consumer 不因此成為時間或 raw word consumer。`uint32` 原字不能借用這個 scalar loader 的值域與 packing 假設；要讓某 register 表示 pulse、readout 或時間屬性，應由 consumer 明定契約，不靠命名。
 
-`builder.add_table_sweep(name, values)` declares a top-level loop and returns a
-`TableParam`, where `add_sweep(name, spec)` returns a linear `QickParam`.
-Pass the returned parameter through the constructor keywords above or supported
-cfg fields. Values use the consuming parameter's units.
-Empty or nonfinite values raise `ValueError`. Duplicate loop names also raise.
-Both loop APIs nest outer-to-inner in declaration order.
-
-Create `TableParam(name, other_values)` for another independent table on the same
-loop. Each table must have one value per loop iteration; build raises `ValueError`
-on a length mismatch. Arithmetic with numbers or unswept `QickParam` scalars
-supports `+ - * /`, including reversed operands, and returns a new table on that
-loop. Arithmetic with another sweep raises `TypeError`, including a table on the
-same loop.
-
-Pulse, PulseReadout and Reset parameters use QICK's scalar conversion at each
-point. Const and flat-top lengths accept tables; only the flat segment changes
-length for flat-top. Other waveform length restrictions still apply.
-Time tables also work in `Delay`, `SoftDelay`, `DelayAuto(t=...)` and the pulse
-pre/post delays and trigger offsets. See [program table sweeps](../README.md#查表掃描)
-for constructor examples and the complete timing API.
-
-The owning loop's closing shell loads the next waveform fields and time-register
-values after every iteration, even when that shot did not play the pulse.
-The final update restores the first point before the next outer loop or repetition.
-Each table point's hardware words equal a program compiled with that scalar value.
-Recompiling linear sweep floats can differ from the linear words by one least
-unit for truncating fields such as gain. Linear/table parity requires first
-checking exact scalar re-encoding on the same profile.
-
-## Dmem Tables
-
-- `LoadValue` represents a scalar integer lookup table. It accepts non-negative
-  values in the signed-positive int32 range and may bit-pack small values when
-  `auto_compress=True`. Use it when later semantic modules interpret the loaded
-  register as an ordinary scalar, such as non-uniform delay cycles.
-- `LoadValue.lower_index` accepts the index for the current occurrence.
-  `TimelineProgramV2.emission_name` allocates occurrence-local names only during
-  lowering, so repeated or nested scans do not share a counter.
-- `LoadValue` supports native `declare`/`emit` without advancing timeline ends.
-  `use_existed=True` leaves the destination declaration to the caller. An empty
-  table still declares its destination unless reused, but allocates no dmem and
-  initializes no value.
-- When a loaded value is consumed as time, the loader certifies its output range
-  and the index range `0..len(values)-1`. The compiler checks all registered index
-  writes, including later writes, Branch paths and loop backedges. A reset after
-  an invalid lookup cannot hide it. Non-time consumers retain their scalar
-  contract without enabling the timing bounds checks.
+`auto_compress=True` 時至少 30 個值才考慮 packing。`bits_per_value` 圓整到 2 的冪，需一 word 至少裝兩值，因此最大值超過 65535 時不壓。Packed word 可用 bit 31，DMEM 保存相同 bit pattern 的 signed int32。讀回用 mask 去掉符號擴展；高位擷取的硬體限制見 [打包的 data-memory lookup](../README.md#打包的-data-memory-lookup)。Occurrence-local index 或名稱的入口見 [`LoadValue.lower_index`](dmem.py) 與 [`TimelineProgramV2.emission_name`](../timeline.py)。
 
 ## Readout configuration
 
-When declaring a native generator or using [readout frequency-word conversion](../README.md#頻率-word-解碼)
-with mixer settings, supply `mixer_freq` (MHz) if the selected generator's
-`has_mixer` is true. Otherwise, you can leave it unset. Leaving it unset does not
-turn off an external LO.
+[ADR-0074〈Readout 擁有 generator 與 ADC 配置〉](../../../../../docs/adr/0074-flat-readout-module.md#readout-擁有-generator-與-adc-配置) 說明為何使用平鋪設定與單一語意頻率。所選 generator 的 `has_mixer` 為 true 時，需填 `mixer_freq`（MHz）；否則可留空。留空不會關閉外部 LO。要解 QICK words，見[頻率 word 解碼](../README.md#頻率-word-解碼)。
 
-Native conversion preserves the optional classifier on pulse readout and each
-mux tone. The shared cfg_model schemas define circle/linear calibration in
-normalized ADC coordinates without IQ-offset subtraction. Modules retain this
-data but do not apply classification during declaration or playback.
-`readout.circle_classifier(cfg, ro_ch=...)` returns a detached circle for one
-ADC channel number, not a tone position. It accepts centers without radius or
-matrix and rejects unknown ADCs, missing classifiers and linear mode with an
-ADC-named ValueError. Its normalized raw ADC coordinates retain IQ offset.
+- `PulseReadout` 在 module 起點送 ADC config，以 `trig_offset` 觸發，在 `pre_delay` 開始 generator 播放。Timeline 結尾包含 generator waveform 和 post-delay，不等 ADC window；該窗口由實體 ADC 記帳，shot 收尾另處理。`adc_name(prog)` 與 [`nominal_duration_us`](readout.py) 分別查當支 Program 的 ADC template 和未量化播放估值。即使名稱相同，module 的 runtime pulse 和 ADC templates 各自有獨立名字，不共用可變設定。
+- `MuxReadout` 宣告固定 mixmux8 tones 和 static PFBv4 outputs，發一個含所選 tones 的 const mask 並觸發 outputs，不在 runtime 切 ADC config。`collect_iq(prog, acquired)` 讀一個平均 read，按 cfg tone 順序；`collect_raw_iq(prog)` 讀最後完成輪的配對 shots，除各 ADC 積分長度、不扣 offset。兩者要求同一 module 在該 Program 的編譯產物，軸及錯誤見 [`MuxReadout`](readout.py)。要保留每一輪，在 hook 收集。物理模擬能否使用還取決於[編譯事件和環境路由](../simulation/README.md#compiled-request-builder)，不是單靠能建 module 就能用。
+- `Pulse` 另可用 runtime `ro_ch` 做 QICK 頻率對齊，不把它寫進 cfg。`PulseRegistry` 的硬體定義含此配對。Envelope 另依 generator、waveform 類型及取樣定義共用；const 不存 envelope，flat-top 共用 ramp 而非平台長度。
 
-`v2.shot_sums(prog, axes)` resolves compiled read labels for `Classify` and `IQ`
-axes. Labels use emit tags or untagged module names. Mux axes select the cfg tone position. Each Classify axis
-snapshots its explicit or cfg classifier. Circle emits g/e/other, linear g/e,
-and centroid3 g/e/f. Circle requires a GE Post radius.
-The reducer sums ordered shot-vector outer products from kept shots across
-completed rounds without normalization.
-`split_sums` converts a final IQ axis into counts and complex means.
-Zero or unmeasured NaN counts give NaN means without divide warnings.
-
-`PulseReadoutCfg` owns flat generator/ADC settings and a native waveform. One
-semantic `freq` configures both channels. `PulseReadout` declares and schedules
-the ADC itself, sends configuration at the module start, triggers at
-`trig_offset`, and plays the generator at `pre_delay`. Timeline completion covers
-only generator playback plus `post_delay`, with clock rounding. ADC windows stay
-on their channels; shot closure waits for all ADCs.
-Program declaration allocates unique names for each module-derived ADC and runtime
-pulse template. Same-named readouts can therefore coexist without sharing mutable
-configuration templates. `readout.adc_name(prog)` returns that program's ADC
-config name after declaration, like `pulse.pulse_name(prog)` for a generator pulse.
-The first template uses its base name; later allocations append a numeric suffix.
-Ordinary Pulse content-hash sharing is unchanged.
-`PulseReadoutCfg.nominal_duration_us()` returns
-`pre_delay + waveform.length + post_delay` without clock rounding or program
-initialization. It excludes ADC timing and does not replace runtime scheduling.
-
-`Pulse` takes optional runtime `ro_ch` for QICK frequency matching. That channel
-is not a cfg field. `PulseRegistry` includes it in hardware-definition identity,
-so unpaired playback and ADC channels 0 and 1 cannot share a definition by
-accident. Mixer declaration receives the channel only when mixing is configured.
-
-Envelope samples have a separate identity on each program: the generator channel,
-waveform style and sampling parameters. A flat-top uses its ramp definition with
-rounding to even generator clocks; the plateau length stays in the pulse template.
-File-backed arb envelopes are identified by their playback path, not the asset label.
-Pulses can share an envelope even when their phase, gain, frequency, mixer,
-ADC matching or explicit pulse IDs differ. Const waveforms store no envelope.
-
-`MuxReadoutCfg` reuses the numeric cfg_model schema. `MuxReadout` declares fixed
-mixmux8 tones and explicit logical outputs on one static PFBv4, then plays one
-all-tone const mask and triggers the outputs together. Timeline programs use
-QICK's native ADC/generator declarations: later declarations overwrite earlier
-ones, and authors own their consistency. Read gen_chs/ro_chs for declaration
-settings. Timeline modules do not protect routes automatically. Authors may
-explicitly call the inherited protect_readout_routes to prevent redeclaration.
-Static Mux does not switch runtime readout configurations.
-`collect_iq` selects one standard averaged read using that program's actual
-channel ordering and returns tone-ordered float64 I/Q. Timeline collection
-requires this exact module's compiled readout emission on the supplied program.
-Compiling the same module in another program does not invalidate earlier programs. The experiment owns
-complex conversion, interpretation and persistence. `collect_raw_iq(prog)` reads
-that initialized program's last-round QICK buffers, normalizes each ADC's sums by
-its rounded integration length, and keeps all loops, reads and paired shots in
-tone order. A shared `read_index` optionally selects one read. It leaves DC
-offsets and preparation meaning to the caller; unlike `collect_iq`, it does not
-average reps or rounds. To retain every round, collect in the completed-round
-hook. The method docstring specifies dtype, axes, units and failures. Mux has no
-physical simulation support.
-
-`centroid3_classifier(cfg, ro_ch=...)` 由 native Pulse 或 Mux cfg 取得 detached g/e/f 校準。
-它依 ADC 編號查詢，不使用 tone 位置或 live library。Missing、錯型與未知 ADC 都 raise ValueError。
-Centroid3 的第三類是 f，不是 circle 的 other。需要 Other 的 consumer 須明確要求 circle。
+宣告和播放不分類。用 [`circle_classifier`／`centroid3_classifier`](readout.py) 從 Pulse 或 Mux cfg 以 **ADC channel** 取 detached calibration，不是以 tone 位置取值。兩者的中心均用積分／長度、未扣 IQ offset 的座標。Circle 可只保存中心，但 `Classify` 歸約需要 radius；centroid3 的第三類是 f，不是 circle 的 other。歸約時分類見 [Summed acquisition](../../README.md#summed-acquisition)；校準保存、原生 projection 的 owner 見 [ADR-0074〈Classifier 隨 readout 保存〉](../../../../../docs/adr/0074-flat-readout-module.md#classifier-隨-readout-保存)與[原生 projection 分工](../../../../../docs/adr/0074-flat-readout-module.md#原生-qick-projection-的-readout-與-caller-分工)。
 
 ## Herald resets
 
-Use `ResetWithHeraldCfg` for a reset field that accepts `reset/herald` and
-`reset/mux_herald` as well as the ordinary resets. `Reset.Cfg` still accepts
-only the ordinary resets. Use `Reset("reset", reset_cfg, terminal=readout)` to
-build either kind of reset. The dispatcher ignores `terminal` for ordinary
-resets. Emit the reset, the experiment sequence, and then that same `readout`
-object. To let the module construct its own shared readout, call the herald
-cfg's `build("reset")` and emit the returned module's `readout` at the end.
+用 `ResetWithHeraldCfg` 接受 `reset/herald`、`reset/mux_herald` 及普通 reset。`Reset.Cfg` 只接普通 reset。`Reset("reset", reset_cfg, terminal=readout)` 建置時，herald 與終端必須重用同一 readout 物件；若讓 cfg 自己 `build("reset")`，在終端發射結果的 `readout`。普通 reset 不使用 `terminal`。
 
-The reset emits its optional prepare pulse or ordinary reset, then a read using
-the terminal readout's own delays. Program build rejects a different terminal
-readout, a swept readout, or missing or incompatible calibration on selected
-tones. Pulse herald selects one state. Mux herald requires all selected tones
-to match; keys such as `'0'` are positions in the full tones list, not ADC
-channel numbers. Herald hides its read on every triggered ADC, including
-unselected mux tones. Acquisition applies the same shot mask to all remaining
-reads. Herald registers one source per emission through the generic
-`Module.register_shot_mask_sources(prog)` hook after body assembly. The program
-calls the hook for every declared module, including modules without sources.
+[`HeraldReset`](herald.py) 先執行可選的 prepare，再用該 readout 的 delays 取數。Pulse 留一類；Mux 比對被選 tone 的條件，key 如 `'0'` 是全 cfg 的 tone 位置，不是 ADC。Build 拒絕不同 terminal、swept readout，或**被選 tone** 缺少相容的 classifier。每次發射註冊一個來源，消耗所有被觸發 ADC 的 herald read，包括未選 tone。如何由來源形成全 ADC 的 mask 見 [Registered shot masks](../../README.md#registered-shot-masks)；單類篩選與保留多類的分界見 [ADR-0093](../../../../../docs/adr/0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)。
 
 ## Readout table sweeps
 
-- For arbitrary semantic frequencies, pass the result of
-  `builder.add_table_sweep("freq", freqs)` to `PulseReadout(..., freq=freq)`.
-  QICK converts each value into paired generator/readout words. Native loop
-  closing loads the next point from rotated dmem tables after every shot,
-  including shots that do not play the readout. The final update restores the
-  first point before the next outer repetition.
+把 `add_table_sweep("freq", freqs)` 的參數傳給 `PulseReadout(..., freq=freq)`；不用另外給 ADC 一張頻率表。QICK 依各自規則生成成對的 generator 和 ADC words。頻率與 words 的分界見 [ADR-0074〈高階頻率與低階 words 分開〉](../../../../../docs/adr/0074-flat-readout-module.md#高階頻率與低階-words-分開)，範例及 loop 更新見 [查表掃描](../README.md#查表掃描)。
 
-## In-memory arbitrary waveforms
+## Arb waveforms
 
-To play samples without writing an asset, pass
-`InMemoryArbWaveformCfg(samples=...)` from `zcu_tools.program.v2` as the pulse's
-waveform. It copies the `WaveformSamples` and plays their full reference
-duration without reading a file. Within one program, pulses on the same
-generator share the memory envelope when their sample hashes match.
+[`ArbWaveformCfg`](waveform.py) 的 `data` 是資產 key，`path` 是 native 播放所需的本機絕對 NPZ 路徑。每次讀取用當下檔案內容。Length 取 `time[-1]`；`make_iqdata` 依硬體算樣本數，在完整 reference 時間軸上均勻插值，不裁切或伸縮 reference。檔案 envelope 依 path 識別，不依資產 label。[`ModuleCfgFactory.from_core`](./__init__.py) 以明示的 `context.assets.path_for` 解析巢狀資產；`to_spec` 保留 key，不帶本機播放 path。檔案的 samples 格式見 [waveform format](../../../core/waveform_format/README.md)。
 
-A cfg containing `arb_memory` cannot be serialized. To save the waveform in a
-persistent Spec or use it as a flat-top ramp, store the samples as an arb asset
-and reference the asset key.
+### In-memory arbitrary waveforms
+
+不用落盤時，從 `zcu_tools.program.v2` 匯入 `InMemoryArbWaveformCfg`，把 `InMemoryArbWaveformCfg(samples=...)` 傳給 pulse。它複製 `WaveformSamples`，播放完整 reference duration。同一 Program 中，同 generator 且樣本 hash 相同可共用 envelope。`arb_memory` 不能序列化。要持久化或當 flat-top ramp，先存 Arb 資產，再引用其 key。
 
 ## Pulse length tables and selected playback
 
-Use `Pulse(name, cfg, length=TableParam(loop, lengths))` for const or flat-top
-length tables. Declare the loop once with `add_loop(loop, len(lengths))`, or
-use `add_table_sweep(loop, lengths)` to declare it and obtain the first table.
-Each table uses us and QICK's scalar waveform conversion at every point.
-Flat-top changes only its plateau; ramps remain fixed.
-Parallel drives can use separate tables on the same loop. Fork their timelines
-and join their pointwise ends before readout, without longest-point padding.
+連續改 const 或 flat-top 長度，用[查表掃描](../README.md#查表掃描)的 `TableParam`；從多個離散候選中選一個波形，用 [`ComputedPulse`](computed_pulse.py)。它按實際起始 WMEM address 選候選，並依同一次選擇加入候選的 post-delay 後才取整，不能補到最長。Flat-top 從 ramp-up 起始播放三段；不接受 int4 的額外 FIR-flush entry。負 post 可讓作者結尾早於這次 emission 的 origin。內部 offset 用 signed32 cycles，register 時間輸入仍須非負。實體 channel 的 overlap 守衛仍有效；已知的正 timeline 增量可補足 playback end 與作者結尾之間的 coverage debt，不改已排的事件或 reference。
 
-Native `ComputedPulse` selects each candidate waveform together with its own
-post-delay. Fractional playback ends and selected posts stay separate until the
-program owner ceils their aggregate. Candidate posts may differ or use native
-sweeps. It does not pad every point to the longest entry.
-Negative posts may put the aggregate before its origin. The physical channel end
-still guards subsequent playback. Internal offsets use signed32 cycles; register
-time consumers still require nonnegative cycles. Program owner compares raw
-selected ends and paired aggregate ends to retain a coverage debt. Known positive
-timeline advances consume that debt, so a compensating delay restores legal
-same-channel placement without changing the scheduled end or reference.
-
-`LoadValue.lower_selected` captures the index at the lookup position and returns
-the declared table relation. Timeline playback checks the actual address
-producer against that relation. Later author selector changes do not change the
-already selected playback or its post. `ComputedPulse` shares address and capture
-storage across emissions. Each emission consumes both through playback and its
-selected-post finisher before the next lookup. Later joins, repeat guards and
-coverage checks use captured end storage and immutable timing proofs, not the
-reused indices. Other `lower_selected` callers retain loader-owned captures unless
-they explicitly borrow `captured_index` for this same short lifetime.
-Every write to playback/capture storage must belong to a consumed table mapping,
-including Branch cases, backedges and resets. A different mapping may reuse the
-storage only after consumption. Each playback must retain the matching relation
-on every incoming Branch path and Repeat iteration, including skipped loops and
-backedges. Empty cases preserve their entry relation; a body-local lookup replaces
-it before that iteration's consumer. Playback of an overwritten relation fails.
-An in-range constant or different-table write still fails with the register and
-instruction position. Ordinary scalar and uint32 word consumers
-keep their existing contracts.
-
-## Design Boundaries
-
-Each `emit(module)` owns one diagnostic source and occurrence tag.
-Nested semantic module lowering retains its owner's source.
-These annotations add no machine instructions.
-The snapshot and optimizer-input distinction is defined in [IR compile snapshot](../ir/README.md#pre-optimization-compile-snapshot).
-
-- Keep scalar values and raw hardware words as distinct module contracts. Expanding
-  `LoadValue` to uint32 would make arithmetic/scalar users ambiguous and weaken
-  compression assumptions.
-- `ProgramResourcesMixin` owns the program's dmem buffer. Modules append tables
-  and store declaration results on that program, keyed by module identity.
-- A module that loads a register does not by itself define how a later pulse,
-  readout, or simulator interprets that register. Add explicit consuming module
-  contracts for those cases instead of relying on name conventions.
-
-Readout 的跨 owner 契約見 [ADR-0074](../../../../../docs/adr/0074-flat-readout-module.md)。
+手寫 `pulse_by_reg` 並帶 timeline 時，由 [`LoadValue.lower_selected`](dmem.py) 提供 `SelectedPlayback` 關係。它捕捉 lookup 當時的 index，之後改作者 selector 不應改已選定的 waveform 或 post。Playback 的每一條入徑都須有配對的 table 關係。空 case 或沒執行的 Repeat 不會建立新關係；body lookup 可在本輪消費前替換關係。Playback／capture 的全流 writes 均須屬於有消費點的 mapping；寫入範圍內常數也不合法。診斷規則見 [`ProducerBounds`](../_timeline_bounds.py)。先配置 playback 與專用 capture，再用 `lower_selected` 發射 lookup 並拿到 `SelectedPlayback`。把同一關係交給 `pulse_by_reg` 和 selected-post finisher。兩者完成後才可覆寫 capture。不同所有權與借用條件見 `lower_selected`；join 和回邊用已保存的結尾和證明，不重讀已重用的 register。

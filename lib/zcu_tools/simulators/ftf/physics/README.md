@@ -1,223 +1,48 @@
-# Fixed-coordinate FTF numerics
+**讀者：** framework-dev、agent。從 FTF 的固定 DC 基底找到 Hamiltonian、損耗、磁通及腔場的數值入口。
 
-**讀者：** framework-dev、agent。固定座標 FTF 數值模型、路由與快取契約。
+# FTF 固定座標模型
 
-[ADR-0071](../../../../../docs/adr/0071-coherence-units.md) defines frequency, time and loss units.
-[ADR-0072](../../../../../docs/adr/0072-module-boundaries.md) separates model physics from shared numeric mechanisms.
-[ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md) governs evolution integration and ADC field-cache ownership.
+此模組把 F1、SQUID coupler、F2 組成一個數值模型，輸出固定投影內的算符和按狀態排列的讀出物理量。從 YAML 接上通道、裝置及每輪快照是 [FTF 環境](../environment/README.md) 的工作。
 
-`JointParameters` supplies F1/C/F2 numeric circuits and signed full-charge
-couplings in GHz. `JointModel` selects fixed local levels at DC, forms their
-product space with all g1c/g2c/g12 terms, then selects the lowest M joint states.
-Dynamic Hamiltonians stay in this fixed basis. Each joint retains up to eight
-exact-input eigensystems and bath-rate results as read-only arrays, within its own
-fixed projection. Native fluxonium operators use a separate eight-entry cache
-keyed by exact EC, EL and oscillator cutoff; projected operators never enter that
-cross-joint cache. Neither memo changes the numerical operation order.
-Native n² is formed before local and joint projection; squared truncated n is
-not a substitute. An acquire can derive an energy prefix from the upper joint
-without diagonalizing the product Hamiltonian again. The prefix preserves the
-upper DC eigenvector phases and projects its drives and initial Gibbs state.
-It rebuilds the bath, including the linewidths used for grouping, with only the
-retained states. At non-DC flux, it diagonalizes in the smaller fixed coordinates.
+[ADR-0071](../../../../../docs/adr/0071-coherence-units.md#共用單位契約) 定義頻率、時間與損耗的共用單位。[ADR-0072](../../../../../docs/adr/0072-module-boundaries.md) 定義 FTF 裝置模型與共用數值機制的分工。Evolution 的接縫由 [ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md) 定義；ADC 的訊號與取樣所有權見 [ADR-0094](../../../../../docs/adr/0094-simulation-readout.md)。模型何時只能算而不能保證物理結論，見 [ADR-0086〈支援格與模擬器邊界〉](../../../../../docs/adr/0086-simulator-charter.md#支援格與模擬器邊界)。
 
-`charge_operator(subsystem)` returns full dimensionless n in the retained basis.
-`flux_operator(subsystem)` returns the analytic derivative of this model's H/h
-with respect to reduced flux f = Phi/Phi0, evaluated at the round's DC point,
-in GHz/Phi0. Both use subsystem 0=F1, 1=coupler, 2=F2. The flux derivative is
-projected through the same fixed local and retained joint bases as H, without
-rediagonalization or a gauge change. In the oscillator coordinates used here,
-fluxonium has H/h = kinetic - EJ*cos(phi + 2*pi*f), so its derivative is
-2*pi*EJ*sin(phi + 2*pi*f), not a bare phase operator. The fixed-theta SQUID
-derivative is pi*EJmax*[sin(pi*f)*cos(theta) + d*cos(pi*f)*sin(theta)].
-Drive composition multiplies these by GHz/gain charge coefficients or Phi0/gain
-flux coefficients. These drive quadratures are a fixed-DC small-signal
-linearization. Separate `FluxTrack` inputs change H(Phi(t)) through the exact
-`flux_expansion` within the same retained DC projection; they do not use this
-derivative approximation.
+## 固定 DC 基底
 
-`native_embedding()` maps the retained joint coordinates into physical native
-F1-oscillator × coupler-charge × F2-oscillator coordinates, including both local
-and coupled eigenvector phases. Authors can compare projectors, coherences and
-subspace leakage across truncations without equating energy-index labels.
-Oscillator cutoffs pad at the high end; the charge grid pads symmetrically.
-Different EC/EL oscillator scales require a separate coordinate transformation.
-This explicit diagnostic allocates a tensor only when called; it does not change
-runtime propagation or certify basis convergence.
+[`JointParameters`](parameters.py) 指定各電路、三組有號耦合和截斷。耦合係數乘完整電荷算符，不除以 `n₀₁`。[`JointModel`](model.py) 先在 DC 點固定各電路的低能子空間，再把它們組成 F1/C/F2 乘積。加入耦合後取最低的 M 個能態。原生 `n²` 在投影前形成，不能用截斷後的 `n` 平方替代。
 
-Fluxonium uses fixed oscillator coordinates. The SQUID uses fixed theta and
-charge n=-ncut..ncut with H/h=4EC(n-ng)²-EJmax*cos(pi*f)*cos(theta)
-+d*EJmax*sin(pi*f)*sin(theta). It does not switch to a flux-dependent shifted
-coordinate frame during a pulse. Static spectra agree with effective-EJ SQUID
-spectra, but that agreement alone is not a nonadiabatic dynamics guarantee.
+Fluxonium 使用固定 oscillator 座標。Coupler 使用固定的 SQUID 相位 `θ` 與 charge grid `n = −ncut…ncut`。模型忽略 loop inductance、對稱分配外磁通，不另建 loop mode。令 `f = Φ/Φ₀`、`d` 為 SQUID asymmetry，則 `H/h = 4EC(n−ng)² − EJmax cos(πf) cos θ + d EJmax sin(πf) sin θ`。靜態模型可平移 `θ`，把兩個 Josephson 項合成一個 cosine。FTF 在整個 shot 用同一座標，讓 Hamiltonian、驅動與損耗都作用於同一組態座標。模型不用不同磁通各自平移過的基底推進含時演化，也不保證任意快速磁通下的感應電壓效應。依據：使用者 2026-10-14 同意固定電路座標與固定低能投影，見 Git `f81847e65` 的〈Coupler 固定座標與固定演化基底〉。
 
-`initial_state` returns the coupled DC Gibbs density for the common temperature.
-At T=0 exactly degenerate ground states get a uniform mixture. `rates` uses joint
-gaps and intrinsic bath matrix elements for every retained directional transition. Cap Q,
-fluxonium ind Q and quasiparticle channels are independent. Optional SQUID
-charge/flux line losses require explicit impedance/mutual data. No fluxonium
-inductive/qp formula is applied to the SQUID. Active exactly degenerate secular
-transitions raise; near-degeneracy validity remains a model assumption.
+[`JointModel.initial_state`](model.py) 在共同溫度下回傳耦合 DC Gibbs density；零溫時在精確簡併的基態間等權混合。[`JointModel.energy_prefix`](model.py) 從上限基底取能量前綴，保留原本的 DC 本徵向量相位，不重解乘積 Hamiltonian；模型用保留態重建損耗資料。要比較不同截斷的子空間，用 [`JointModel.native_embedding`](model.py) 對照相同的 native 座標，不把同號能量索引當同一態。原生算符與投影資料的快取分開；原生鍵見 [local circuit 的 native memo](local.py)，joint 投影內的 memo 見 [`JointModel`](model.py)。
 
-`numeric_model` returns an independent `NumericModel` containing the static DC
-Hamiltonian, supplied drive sources and event metadata, without collapse
-operators. Regular event spacing rounds to the nearest 2 ns, with a minimum of
-one tick. Quantized `FluxDynamics` events in the requested window join those
-ticks and zero. Its optional identity remains caller metadata.
-`fixed_numeric_model` supplies a static Hamiltonian and full baths at an explicit
-constant reduced flux, without event metadata. It is not valid for a driven
-flux source or passive tail. Neither record performs evolution.
+## 控制算符與損耗
 
-`collapse_operators` combines multilevel relaxation with CP flux/residual-photon
-pure dephasing. For relaxation, [`baths.grouped_rates`](../../../simulate/README.md#ftf-circuits-and-noise)
-returns matching, same-source near-frequency groups. Each group becomes one
-jump in fixed coordinates; each nonzero residual directional rate becomes one
-rank-one jump. Candidates with a repeated source or target remain independent.
-The warning names the absolute F1/C/F2 flux in Phi0 and each rejected candidate's
-energy-level transitions. `JointModel.bath_diagnostics(...).rejected_groups`
-reports the candidate count.
-Slopes/pulls use rad/us in the pure-rate
-formulas, then rates convert to 1/ns. No second T1/2 is added. Flux
-absolute-distance and photon Lorentzian Gram kernels define diagonal
-Lindblad operators. This models an exponential echo characteristic rate, not
-complete 1/f noise or Floquet baths.
-Resonator residual occupation enters photon dephasing. Each readout mode also
-supplies a separate Purcell bath. The weak-coupling rate uses the mode's total
-linewidth, detuning, the F1/C/F2 charge coupling between retained joint states,
-and the Bose factor at the joint transition frequency and common temperature.
-The photon limit and Purcell bath reuse the same retained DC coupling matrix per
-cavity. At other flux points the bath rotates that matrix to the instantaneous
-energy basis. The baths do not share coherence groups or include readout-line
-cross-damping. No cavity Fock states enter model construction or evolution.
-`fixed_numeric_model` stores the collapse operators alongside static H
-in a `NumericModel`. That record is not an Engine input. `model_source` wraps
-the `SecularModel` builder in a `ModelSource` for Engine. See the
-[Evolution model contracts](../../../simulate/evolution/README.md#public-entry-points).
+| 數值入口 | 用途 |
+| --- | --- |
+| [`JointModel.charge_operator`、`flux_operator`](model.py) | 在固定投影中取完整 `n` 或 DC 點對 `Φ/Φ₀` 的 Hamiltonian 導數。後者只供小訊號控制，公式見 [`LocalCircuit.derivative`](local.py)。複數校準如何生成 I/Q 算符見[環境的控制換算](../environment/README.md#control-conversion)。 |
+| [`model_source`、`prefix_model_source`](model.py) | 交付 DC 初態、逐磁通 level 的 secular 模型和固定投影內的磁通展開。 |
+| [`JointModel.numeric_model`、`fixed_numeric_model`](model.py) | 取帶時間事件的靜態控制宣告，或指定恆定磁通下的 H 與 collapse operators。兩者不做演化，也不是 `ModelSource` 的替代品。 |
+| [`JointModel.rates`、`collapse_operators`、`bath_diagnostics`](model.py) | 查方向率、固定座標的 Lindblad 表示，或未能合組的同源躍遷。 |
 
-`readout_frequencies_ghz` sums parent virtual transitions over the entire retained
-local product space, beyond the M evolution states. It includes counter-rotating
-terms and provides a response for every retained leakage/coupler state. Native
-states outside that local parent remain truncated by user choice. No zero-pull
-sink or runtime dispersive/convergence policy is inserted.
+SQUID 不套 fluxonium 的電感損耗或準粒子通道。讀出腔各自提供 weak-coupling Purcell 損耗；每腔的耦合矩陣亦供 [FTF 的色散上限檢查](../environment/README.md#physical-applicability)。固定無驅動時的共同溫度 bath 具有 Gibbs stationary state，不保證它是唯一極限。Active 躍遷若精確簡併，方向率會拒絕。這不是物理適用性的 guard；非零的小能隙不因數值通過而保證符合 secular 近似。損耗頻譜和分組見 [simulate 的電路與雜訊入口](../../../simulate/README.md#ftf-circuits-and-noise)，純退相干的 Gram kernels 與 echo characteristic rate 見 [`simulate.dephasing`](../../../simulate/dephasing.py)，不是完整的 1/f 雜訊模型。演化怎麼使用這些資料，查 [Evolution 的算法所有權](../../../simulate/evolution/README.md#algorithm-ownership-and-reuse)。
 
-`secular_model(joint, level, sources, resonators=...)` supplies instantaneous
-energy-basis energies, microwave quadratures, pure rates, total directional
-rates and coherence groups. Levels are integer F1/C/F2 offsets from the round's
-absolute DC flux, with 1e-3 Phi0 spacing. `model_source` wraps this builder in
-evolution's thread-safe cache with DC Gibbs density and an exact `flux_expansion`.
-Both bath representations use the same grouping. The `JointModel` constructor
-accepts `k` (linewidth multiplier, default `49.59`) and `minimum_rate_per_ns`
-(per-source line threshold for grouping only, default `0`). Both parameters
-enter the evolution model identity.
-ADC still receives the total directional rates. A segment Stark shift retains
-the original groups without rechecking the shifted transition frequencies.
-The [secular bath owner table](../../../simulate/evolution/README.md#algorithm-ownership-and-reuse)
-lists the fixed-flux families that apply common-bath coherence transfer.
-On flux ramps, `adiabatic_map` applies transfer without drive and
-`flux_dop853` applies it with drive.
-Unmigrated secular families still use only the directional and pure rates.
+<a id="flux-pulse-evolution-and-limits"></a>
 
-`FluxTrack` carries one source slot across all template points in ns/GHz/rad.
-`schedule` filters source signals before loop mixing, then quantizes each DAC
-interval's midpoint and merges equal levels. `flux_waveform` retains unsnapped
-flux on DAC nodes for linear interpolation. Each line implements the public
-`FluxLine` step response as a base pole of weight `1-sum(A_k)` plus distortion
-poles of signed weights `A_k`. A zero base tau gives instantaneous feedthrough.
-Filtering integrates sampled linear complex envelopes and carriers analytically
-across the point arrays, without per-point quadrature. Empty distortion terms
-retain the original single-pole calculation.
+## 時變磁通與截斷
 
-Both functions use an absolute tail bound of 5e-4 Phi0 per loop. Each pulse's
-maximum absolute envelope, gain and loop coefficient scale the sum of absolute
-pole weights. The slowest pole bounds their decay after delayed pulse end.
-The error budget is divided among source slots, so opposite signed poles or
-sources cannot cancel the bound. The waveform appends a terminal DC sample only
-after that bound is below tolerance. `schedule` rounds midpoint offsets from DC
-to the nearest 1e-3 Phi0 level, ties even, and merges equal adjacent levels.
-Offsets smaller than 5e-4 Phi0 snap to DC. These functions do not propagate a
-density or certify convergence of the fixed-DC projected subspace.
+同一批點的磁通脈衝由 [`FluxTrack`](flux.py) 描述。[`flux_waveform`](flux.py) 回傳 DAC 網格上的連續波形樣本；[`schedule`](flux.py) 回傳區段中點轉成的磁通 levels。兩個函式的 docstrings 定義濾波、取整和回到 DC 的保守尾段界限。脈衝怎麼進這兩個數值入口，見 [FTF 磁通脈衝接線](../environment/README.md#flux-pulses)。
 
-## Flux-pulse evolution and limits
+[`JointModel.flux_expansion`](model.py) 的展開只在固定投影內精確。合法 density、成功積分或單一點的維度檢查都不認證 native cutoff、local levels 或保留態的收斂。截斷與容差由使用者設定；模型不自動擴張基底或加入 sink。不保證收斂是使用者裁定，Git `f81847e65` 的〈Coupler 固定座標與固定演化基底〉沒有另記此裁定的日期。[固定 DC 磁通的歷史對照](../../../../../docs/discussions/2026-10-28-ftf-fixed-dc-flux-benchmark.md)只給界限，不是可用 excursion 或裝置 reset fidelity 的認證；如何用獨立參考解驗證見 [ADR-0096〈歷史控制與精度驗收〉](../../../../../docs/adr/0096-simulation-validation.md#歷史控制與精度驗收)。
 
-The experiment layer binds optional F1/C/F2 flux lines to `FluxTrack` inputs.
-Ideal constant baseband pulses with zero tau and no distortion omit the
-continuous waveform. With no microwave drive, the engine uses closed-form `t4`
-segments and sudden basis changes at flux steps. Filtered, sampled-varying or
-nonzero-carrier flux supplies a continuous waveform. No-drive motion rows use
-`adiabatic_map`; driven continuous flux uses `flux_dop853`. A truly constant
-no-drive park row uses `t4`, even within a sequence that has continuous ramps.
-There is no separate sudden/adiabatic setting.
+<a id="readout-and-floquet-paths"></a>
 
-`adiabatic_map` relaxes ordered populations and includes coherence decay and
-transfer at the quantized row bath. It retains dynamical and geometric phases
-from the waveform and omits nonadiabatic transitions. A ramp or filtered tail
-can contribute to reset, but it is not a hold at the park bath. The caller must
-also allow return-to-DC settling before terminal readout, whose model remains
-fixed at DC.
+## 讀出模型與雙頻演化入口
 
-The exact flux expansion is exact only inside the retained fixed-DC subspace.
-It does not restore states discarded by local or joint projection. Users must
-check native cutoffs, local levels and retained joint levels for their sequence.
-Legal density matrices, successful evolution and small local-level differences
-do not certify retained-level convergence. Adiabatic quadrature convergence
-also does not certify slow motion or a nondegenerate, noncrossing spectrum.
-The [experiment reset example](../environment/README.md#reset-interpretation)
-checks small-model mapping and constant-hold relaxation, not device fidelity or
-large-excursion convergence.
+[`readout_model(joint, resonators)`](model.py) 回傳 DC 的 [ADC `ReadoutModel`](../../../simulate/adc/README.md#readout-model)，由環境接上實際 receiver。條件頻率的虛躍遷和取遍保留的 local product，不限於演化保留的 M 態，也不把漏出態當零色散位移。ADC 用 [`JointModel.readout_rates_per_ns`](model.py) 供給的含 Purcell 方向率算讀出事件內的跳變；矩陣軸順序見該方法。殘餘磁通和重疊控制的讀出假設見 [ADR-0094〈固定訊號契約與重現〉](../../../../../docs/adr/0094-simulation-readout.md#固定訊號契約與重現)。Flat、mux 和 shaped 的場求解入口見 [FTF 讀出與取樣](../environment/README.md#readout-and-sampling)。
 
-The [fixed-DC flux benchmark](../../../../../docs/discussions/2026-10-28-ftf-fixed-dc-flux-benchmark.md)
-is uncertified and provides bounds only. At local5/ramp8, M8 and M16 give p0
-0.809094 and 0.626069 in the same DC K8 projector, with population L1 difference
-0.359636. M16 is the largest successful run, not a converged reference. The first
-M24 point and the M32 reference fail phase/gauge quadrature at 4096 nodes;
-the other five M24 candidates were not run. No amplitude range or device reset
-fidelity is certified.
+FTF 不另設雙頻 solver，也不加 drive-dressed bath。要追弱 probe 的 Floquet 選路，查 [Evolution kernel 表](../../../simulate/evolution/README.md#kernel-summary)。其中週期 `k=0` playback 的 [`advance_periodic`](../../../simulate/evolution/kernels/_floquet_k0.py) 用 adaptive step-doubled RK4 積分一個週期的 channel，對整週期取冪重用，再積分不足一週期的尾段。
 
-## Cavity drive composition
+<a id="cavity-drive-composition"></a>
 
-`CavityDrive.advance` averages one span's photons, Stark shifts and driven
-coherence decay, then returns its main branch's final field. The main branch
-has the largest span-start population; exact ties select the lowest DC energy.
-Every conditional branch begins with the same inherited field at that span's
-absolute start time. ADC owns propagation and second-moment integration. This
-single-branch memory is semiclassical and does not describe quantum cavity-state
-entanglement. See [FTF environment: Cavity drives](../environment/README.md#cavity-drives)
-for the handoff of span shifts and continuation densities to evolution.
-`advance` gets second moments and all-state endpoint fields from ADC in both
-projective and non-projective continuation. Pass a `CavityAverageCache` as
-`cache` to reuse exact flat span results. Without a cache, `advance` does not
-retain results. `advance` delegates cache misses to [ADC's cavity span solver](../../../simulate/adc/README.md#cavity-span).
-ADC owns keys and storage. `CavityDrive` computes Stark shifts
-and dephasing from the moments and selects the endpoint from the current
-populations on each call. See [Readout and Floquet paths](#readout-and-floquet-paths)
-for the DC model shared with terminal readout.
+## 腔場與分段演化的接縫
 
-## Readout and Floquet paths
-
-`readout_model(joint, resonators)` supplies ADC's [ReadoutModel](../../../simulate/adc/README.md#readout-model)
-at DC, with a zero reference frequency and neutral receiver for composition to
-calibrate. Frequencies and rates use retained DC energy-state order. Readout
-sums the same directional bath rates as the secular model, including Purcell,
-without building dephasing or grouping jumps. Active exact bath degeneracies
-raise the directional rate error unchanged. The rates are indexed
-`[target, source]`, in 1/ns. ADC uses them for jumps
-within a readout event, not for transitions between projections. Passing them
-to ADC does not add a quantum bath to Evolution.
-
-For a single readout pulse with `envelope=None`, the batch response uses the
-exact matrix exponential in the carrier frame, even when the carrier differs
-from the model reference. Pulses with envelopes and multi-tone readout use the
-general DOP853 moment ODE on this acquisition path. Flat mux multi-tone pulses
-also use this ODE.
-
-Two constant microwave tones can use evolution's Floquet k=0 path when one is a
-weak probe and the Floquet guards pass. The strong tone defines the effective
-Hamiltonian and dissipator. The probe uses modal second-order Dyson for arbitrary
-input densities, with periodic T6 propagation when its guard fails. Segments
-that fail the Floquet guards use the summed-drive DOP853 path. This approximation
-does not add a physical drive-dressed bath to the FTF model.
-
-This package takes numeric GHz/ns/K values only. `baths` owns directional spectra,
-`dephasing` owns pure-rate formulas, `lines` owns causal scalar delay/lowpass,
-`evolution` owns density propagation and `adc` owns shared-line conditional fields
-and sampling. Resources reads YAML and experiment composes these capabilities.
+[`CavityDrive.advance`](cavity.py) 讓同一段各能態的條件場從共同的輸入場開始。它從 ADC 的二階 moments 算該段平均 Stark 位移與受驅動退相干，再選段首布居最大的能態之段末場；精確平手取最低 DC 能量。這是一條半古典腔場記憶，不描述腔與電路的量子糾纏。場傳播和 flat span memo 的鍵由 [ADC 腔場數值 owner](../../../simulate/adc/README.md#cavity-span) 定義。環境如何把末場交給下一段、何時重置，以及如何回報超界，見 [FTF 腔驅動](../environment/README.md#cavity-drives)。

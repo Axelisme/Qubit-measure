@@ -47,7 +47,7 @@ def render_errors(
     element pickers. summary_label displays the first reason without a row.
     This changes appearance only, not the draft, folds or selection.
     """
-    # ADR-0065: each reason goes inline or into the summary, not both.
+    # ADR-0079: each reason goes inline or into the summary, not both.
     inline: dict[FormWritePath, list[str]] = {}
     descendants: dict[FormWritePath, list[str]] = {}
     summary = ""

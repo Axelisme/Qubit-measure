@@ -202,7 +202,7 @@ def _build_result(data: GroupedLoadData[AllXYCfg]) -> AllXY_Result:
 class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
     Options: ClassVar[type[AllXYAnalyzeOptions]] = AllXYAnalyzeOptions
 
-    # ADR-0069: preserve the original trace; shot moments are optional on load.
+    # ADR-0063: preserve the original trace; shot moments are optional on load.
     AXES_SPEC: ClassVar[GroupedAxesSpec[AllXY_Result, AllXYCfg]] = GroupedAxesSpec(
         variables=(
             VariableSpec(

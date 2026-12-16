@@ -4,7 +4,7 @@ status: superseded
 
 # Domain guard 的 typed Permit proof
 
-> 摘自 [[0001]] 的[〈現況〉](../0001-permit-lease-typed-guard.md#現況)。以下保留歷史原文；現行規則見 [[0066]] 的[〈問題與決策〉](../0066-operation-lifecycle.md#問題與決策)。
+> 以下保留 ADR-0001〈現況〉在 Git `819180c9b` 的摘錄，記錄當時移除 Permit 的變更。[退役 ADR-0001](0001-permit-lease-typed-guard.md#分界與取捨)摘要與 Git 線索指向最初的 proof。[現行放行與執行資料分工](../0066-operation-lifecycle.md#問題與決策)在 ADR-0066；[Run 不收 cfg revision 的現行規則](../0065-cfg-editing.md#measure-tab-的-input-與使用)在 ADR-0065。
 
 ## 現況
 

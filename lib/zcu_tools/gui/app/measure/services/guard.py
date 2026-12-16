@@ -73,15 +73,11 @@ class RunInputs:
     the exact accepted publication with detached resolved values and provenance.
     RunService never re-reads these inputs from State or re-lowers a schema.
     snapshot fixes the current saved entry/point and every resolved alias at
-    admission, or None for adapters without native evidence. experiment_tag is
-    the adapter's persistence declaration tag, or None. Neither is recaptured
-    after admission. storage retains the same saved-point persistence capability
-    used for snapshot, or None for unbound tabs, missing storage or an
-    adapter without native evidence. With storage=None, Run remains usable but
-    terminal does not append acquired and reports that omission in diagnostics;
-    it must not claim a ledger record. With storage, terminal publishes the
-    usable result before append. Append failures fail the operation with an
-    ERROR diagnostic, but retain the published result for Save, without retry.
+    admission, or None if the tab's captured source has no storage. storage
+    is the captured saved-point persistence capability used for snapshot, or
+    None. experiment_tag is the adapter's persistence declaration tag, or None,
+    independent of storage. None of these inputs are recaptured after admission.
+    See RunService.start_run for the result publication and ledger rules.
     These inputs need no release and are not a readiness proof or lease.
     The operation owns its hardware lease.
     parameters is the fixed source used at admission, or None for context-free
@@ -253,7 +249,7 @@ class GuardService:
         After admission, accept cfg once. Execution-time lifetime/reentrancy
         failures from accept retain their CfgPreconditionError.
         Cached device settings do not participate in admission.
-        Accept current displayed values using the tab's Open/Reset capture.
+        Accept current displayed values using the tab's current source capture.
         No source is captured or expression re-resolved against
         current global parameters. The capture supplies alias names for the Run
         snapshot; its storage supplies entry, point and description. No Run,
@@ -315,12 +311,11 @@ class GuardService:
         self.require_admission(tab_id, TabAction.ANALYZE)
 
     def check_writeback(self, tab_id: str) -> None:
-        """Require a selected working point, an existing tab and a Primary result.
+        """Check Writeback admission for the existing tab_id on the owner thread.
 
-        Raise GuardError on rejection; return None without mutation on success.
-        This shared check does not select, apply or tear down a draft. The
-        writeback owner requires a captured destination in the still-open entry
-        before nonempty writes. Selection admits the command but never replaces
-        its captured DocumentSetRef destination with the currently selected point.
+        Require an open entry (Global or a working point), a Primary analysis
+        result and an idle tab. Raise GuardError on rejection; return None
+        without mutation on success. This check neither captures the write
+        destination nor selects, applies or tears down a draft.
         """
         self.require_admission(tab_id, TabAction.WRITEBACK)

@@ -7,7 +7,7 @@ status: retired
 # 0017 — worker 線程畫圖：依「畫圖在哪呼叫」分流 marshal vs 純通知
 
 探索後定性。
-**關聯：** 同屬「worker 不能直接碰主線程 UI」家族（[[0002]] off-main handler）；承 plot substrate 收斂（`zcu_tools.gui.plotting`）。
+**關聯：** 同屬「worker 不能直接碰主線程 UI」家族（另一個主線程阻塞案例及 Git 線索見[退役 ADR-0002](0002-version-table-async-handle-off-main.md#舊版查找)，不是繪圖規則）；承 plot substrate 收斂（`zcu_tools.gui.plotting`）。
 
 ## 背景
 

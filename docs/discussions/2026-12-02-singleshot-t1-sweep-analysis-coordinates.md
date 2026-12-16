@@ -15,32 +15,20 @@ basis:
 
 ## 結論
 
-兩個既有 adapter 各自取得分析輸入。Gain 有適用的 AC-Stark 係數時以平均光子數作圖，無係數時保留 gain。RF 在 GUI 和 Notebook 都以原始 MHz 作圖。兩種分析共用躍遷率擬合。Run、已保存的資料和 Native tag 不變。現行分析座標規則見 [Single-shot T1 sweep](../../zcu_lab/v2/README.md#t1-tone-sweep-analyze)。
+2026-12-02，使用者決定讓 Gain 和 RF 各自分析，GUI 和 Notebook 一起修。Gain 有適用的 AC-Stark 係數才換成平均光子數，否則用原始 gain。RF 直接用記錄的 MHz。兩者仍共用躍遷率擬合。首輪決定不改 Run、已保存的資料或 Native tag。同日追加的新 Gain Run 邊界見後記。
 
-## 問題
+## 為什麼在 core 分開座標政策
 
-擴充掃描種類時，`c8cbec764` 把 `ac_coeff * gains**2` 改成 `ac_coeff * xs**2`，卻沒有限制 `xs` 是 gain。`$qubit.ext.ac_stark_coeff` 的單位是每 gain² 的光子數。把它乘上 RF 頻率平方不會得到光子數。原先的 MHz 軸標也掩蓋了數值已被換算。
+`c8cbec764` 擴充掃描種類時，把 `ac_coeff * gains**2` 改成 `ac_coeff * xs**2`，未限制 `xs` 是 gain。係數的單位是每 gain² 的光子數，不能乘以 MHz 的平方。當時的 MHz 軸標讓錯誤換算更難察覺。
 
-## 比較過的選項
+保留 RF 換算值、只把軸標改成算式，仍不能從橫軸讀出頻率；只讓 RF adapter 不傳係數，又擋不住 Notebook 直接呼叫 core。採用[實驗作者指南的分工](../../zcu_lab/v2/experiment-authoring.md#1-在-core-直接寫出-pulse-序列與分析政策)，由 adapter 取來源、由各實驗 core 決定座標。[原先的掃描身分切分](2026-12-02-native-sweep-identity-and-selective-read.md)保留。RF 頻掃固定 gain，不等於固定腔內光子數；若要以光子數比較，還須另定模型與校準，這次沒做。
 
-- 把座標政策放回各實驗。Gain 的係數只供 gain Analyze 使用。RF 用 MHz 畫擬合得到的速率。採用。
-- 保留 RF 換算值，只改標籤為算式。不採用。這仍無法用圖上的橫軸讀出 RF 頻率。
-- 只讓 RF GUI adapter 不傳係數。不採用。Notebook 直接呼叫 RF core 時仍能用同一係數錯換頻率。
+## 後記：新 Gain Run 與舊檔
 
-## 留下的問題
+正負 gain 平方後可能落在同一座標。使用者同日追加：新 Gain 掃描必須非負，在按 Run 後、取數前[檢查 cfg 的兩個端點](../../zcu_lab/v2/singleshot/t1_tone_sweep/gain.py)，拒絕負值。掃到負值才拒絕，前幾點可能已取數；在 cfg 拒絕，則會使含 signed gain 的已存 cfg 無法還原。為四種輸入模式增加專用表單投影也不合 [ADR-0073 的表單檢查邊界](../adr/0073-measure-form-derivation.md#表單只做現成機制做得到的簡單檢查)，因此保留一般 `SweepCfg`。
 
-RF 頻掃固定的是儀器 gain，腔內光子數會隨頻率變化。若未來需要以光子數比較 RF 結果，須另定適用的模型與校準。這次不做這項推導。
+分析舊資料時，碰到重合座標就報錯；挑一列、平均或挪座標都會改變資料原意。這次不改原本相容舊資料的 cfg 還原與讀出校正。[現行 Native tag 與 cfg](../../zcu_lab/v2/README.md#套件邊界)另有對照；不用舊共用 tag 猜掃描軸，是[切分掃描身分的決定](2026-12-02-native-sweep-identity-and-selective-read.md)。查[現行座標、取數前檢查與 Notebook 如何略過換算](../../zcu_lab/v2/README.md#t1-tone-sweep-analyze)。
 
 ## 依據
 
-2026-12-02，使用者：「根據實驗設計指南，在gui中應該拆成兩個實驗adapter，各自分析」。對 GUI 和 Notebook 一起修答：「可以，一起修。」原始問答未入庫。
-
-沿用[實驗作者指南](../../zcu_lab/v2/experiment-authoring.md#1-在-core-直接寫出-pulse-序列與分析政策)的分工：adapter 解析來源，實驗 core 選分析政策。延續[掃描身分切分](2026-12-02-native-sweep-identity-and-selective-read.md)的兩個入口與 Native 格式。係數的單位和用途見 [AC-Stark 校準](../../zcu_lab/v2/singleshot/ac_stark/guide.md#next-step)。
-
-## 後記：重合座標與新量測範圍
-
-舊的正負 gain 可能在平方後落到同一個光子座標。使用者要求「那就限制這個實驗的gain必須大於等於0」，並對在按 Run 後、取數前擋負端點答「可以」（2026-12-02）。這修訂了上文的「Run 不變」。
-
-保留一般 `SweepCfg`。為四種輸入模式增加專用端點投影不符合 [ADR-0073](../adr/0073-measure-form-derivation.md#表單只做現成機制做得到的簡單檢查)，在 cfg 驗證又會使已保存的 signed gain cfg 無法還原。若掃到負值才拒絕，可能已在較早的點取數。採用整次掃描前檢查，舊資料與讀出校正照原契約讀取。
-
-舊資料的分析若碰到重合座標，回報錯誤比選一列、平均或移動座標更能保留原意。Notebook 在原始 gain 互異時可省略係數分析。現行規則見 [Single-shot T1 sweep](../../zcu_lab/v2/README.md#t1-tone-sweep-analyze)。
+使用者的兩次裁定都在 2026-12-02，原始問答未入庫。[AC-Stark 校準](../../zcu_lab/v2/singleshot/ac_stark/guide.md#next-step)說明係數單位與公式。[Gain 的讀圖說明](../../zcu_lab/v2/singleshot/t1_tone_sweep/guide.gain.md#read-the-figures)列本實驗的係數來源及何時以原始 gain 作圖。

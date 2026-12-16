@@ -51,10 +51,15 @@ def compute_preprocess(
     sp_freqs: NDArray[np.float64],
     signals: NDArray[np.complex128],
 ) -> PreprocessResult:
-    """Run the preprocessing pipeline on a raw one-tone spectrum (pure, off-main-safe).
+    """Return normalized phase differences and delay diagnostics for a one-tone grid.
 
-    ``signals`` is the (n_flux, n_freq) complex grid; ``sp_freqs`` is in GHz. Returns
-    the ``PreprocessResult`` (norm_phases + axes + edelay diagnostics).
+    signals is a complex (n_flux, n_freq) array, with rows at sp_fluxs (Phi/Phi0)
+    and columns at sp_freqs (GHz). After delay correction, phase is measured
+    around the median of the fitted row centers; the fitted radii are not used.
+    This assumes one center is representative of the corrected traces. If their
+    centers vary substantially, phase differences can reflect that mismatch
+    instead of the resonance; there is no circle-fit quality check here.
+    Invalid frequency or signal inputs to the delay fit raise ValueError.
     """
     # The heavy per-flux edelay fit, parallelised in the numba kernel (see
     # _fast_edelay); the median over flux is the spectrum's electronic delay.

@@ -3,7 +3,7 @@ date: 2026-11-23
 status: active
 superseded_by: null
 related:
-  - ../adr/0069-experiment-core-and-frontends.md#能推導的誤差棒都畫
+  - ../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫
   - 2026-11-23-phase-figures-physics-order.md
   - 2026-11-23-mist-trace-propagated-sem.md
 basis:
@@ -15,24 +15,14 @@ basis:
 
 ## 結論
 
-Local Z、Conditional phase 及 heralded Conditional phase 的 Live 和 Analyze 都畫 contrast 的 ±1 shot SEM。Live 另開 contrast 圖，保留原本的相位圖。Conditional phase 的 contrast 圖只看最新有完整 X/Y 對的 train，不用等整個頻點的相位擬合完成。
+2026-11-23，designer 將三個 phase 入口的 contrast 誤差棒排作獨立改動，依使用者已定的[可推導誤差棒規則](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)。Local Z、普通及 heralded Conditional phase 的 Analyze 和 Live 都畫 ±1 shot SEM。Live 另加 contrast 圖，原有相位圖保留。
 
-## 問題
+## 為什麼 Live 也要畫
 
-相位圖重排後，Analyze 的 X/Y 與相位已有棒，向量長度仍只顯示中心值，Live 則沒有這項診斷。兩個投影分開取數，既有計數足以估計各投影平均的抽樣誤差。
+[前次重排把 contrast 的棒留到續作](2026-11-23-phase-figures-physics-order.md#留下的問題)。當時 Analyze 的 X/Y 與相位有棒，向量長度只畫中心，Live 沒有 contrast 診斷。只改 Analyze，操作員採集中仍看不到 contrast 的抽樣誤差。Conditional phase 的 Live contrast 取最新有完整 X/Y 對的 train，不必等整個頻點的相位擬合。
 
-## 選項與比較
+兩個投影獨立取數，analysis 用同批計數沿非零向量的徑向傳遞各投影平均的變異。恰零沒有徑向方向，沿用 [MIST 在恰零時取最大方向的做法](2026-11-23-mist-trace-propagated-sem.md#為什麼傳遞共變異)；X/Y 獨立，所以這裡取兩者較大的 SEM。各實驗仍負責自己的圖和取數範圍。此次誤差估計只供呈現，不改 fit 權重或排程。
 
-依 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#能推導的誤差棒都畫) 傳遞同批 shot 統計量。Contrast 非零時用徑向的一階傳遞，恰零時遵循 [MIST 的規則](2026-11-23-mist-trace-propagated-sem.md)，用變異最大的方向。這裡 X/Y 獨立，因此最大方向的 SEM 就是兩個投影中較大的 SEM。計算由分析層擁有，各實驗保留自己的圖與取數範圍。
+## 依據與限制
 
-## 未採用
-
-不只在 Analyze 補棒，否則操作員無法在採集中判讀 contrast 的抽樣誤差。不調整相位 fit 權重或取數排程，因為這次估計只用來呈現。
-
-## 留下的問題
-
-一階近似在弱 contrast 可能偏小，棒不能當作顯著性判準。棒也不包含分類器或擬合參數的不確定度。
-
-## 依據
-
-[Phase 圖形重排](2026-11-23-phase-figures-physics-order.md#留下的問題) 將 contrast 的 shot SEM 留給後續改動。延後及此次實作範圍的原始裁決未入庫。
+一階近似在弱 contrast 可能偏小，不能當作顯著性判準，也不含分類器或擬合參數的不確定度。原始裁決未入庫。[Local Z 的讀圖說明](../../zcu_lab/v2/two_qubit/local_z/guide.md#read-the-figures)列出棒的量義及何時只畫點。

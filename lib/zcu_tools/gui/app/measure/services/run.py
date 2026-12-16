@@ -75,7 +75,8 @@ class _RunOperation:
 
     Identity and start time are fixed before worker submission. The worker
     captures provenance before acquisition and completes metadata afterward.
-    Terminal publishes it only with usable data; failed empty Runs persist nothing.
+    Terminal publishes a returned record before appending any acquisition event.
+    A worker exception publishes no new record.
     """
 
     tab_id: str
@@ -342,15 +343,17 @@ class RunService:
         writes or cache fallback; no devices produces {}. The fixed snapshot
         stays with this Run's metadata for Save, not later sweep settings.
         plots is this Run's owned host. Call on State's owner thread after
-        admission.
-        origin attributes acquired to the initiating gui/mcp frontend. A usable
-        native result publishes to State before terminal appends acquired,
-        without Save or creating a run folder. Missing storage/native evidence
-        leaves Run usable but records a diagnostic, not a fabricated event.
-        Plot finalization, output planning and acquired ledger errors settle
-        failed with the first cause, keeping the result available for Analyze
-        and Save. Plot finalization errors discard the preview. A planning
-        error leaves outputs unplanned until Save. No acquired event is retried.
+        admission. The old Run, analysis and writeback panes are cleared before
+        submission. A worker failure publishes no replacement result.
+        origin attributes acquired to the initiating gui/mcp frontend. The
+        result publishes to State before any acquired append, without Save or
+        creating a run folder. Run settles finished only when its applicable
+        finalization steps succeed. Missing storage/native evidence skips the
+        append and logs a diagnostic. Plot finalization, output planning and
+        acquired ledger errors settle failed with the first cause, keeping the
+        published result available for Analyze and Save. Plot errors discard the
+        preview; planning errors leave outputs unplanned until Save. A
+        publication failure leaves no new result. No acquired event is retried.
         Busy, exclusion and submission failures raise before a token is returned.
         """
         # Admission checks precede this call; inputs are data, not a proof.
@@ -365,9 +368,8 @@ class RunService:
         logger.info("start_run: tab_id=%r", tab_id)
         self.release_view_plots(tab_id)
 
-        # PRE-OPEN: Starting a run invalidates the previous run/analyze/writeback
-        # result. State performs one owner-thread swap and returns every detached
-        # draft; cleanup happens only after the new empty panes are committed.
+        # Clear the old panes after the gate check, before worker submission.
+        # State swaps in empty panes before cleaning up their detached drafts.
         self._prepare_tab_for_run(tab_id)
 
         # Request facts belong to the frontend, not the core's stop subtree.
@@ -519,9 +521,9 @@ class RunService:
         Call on the owner thread. A stale/non-Run handle returns scope not active.
         Scope syntax and sequence checks use the shared experiment resolver.
         Accepted requests record stop_requested under the metadata snapshot lock.
-        Root and descendant requests follow the same terminal policy: a normal
-        core return publishes the result, but a later failure still settles failed.
-        Core exceptions remain failed without a result.
+        Root and descendant requests follow the same terminal policy; see
+        start_run for completion and publication failures. Core exceptions
+        remain failed without a result.
         The reason forwarded to the core is opaque frontend request text.
         """
         parse_cancel_scope(scope, expected)
@@ -547,10 +549,9 @@ class RunService:
 
         Returns True when a live run token existed and was signalled (the request
         was issued), False when no run was in flight (a graceful no-op). This is
-        NOT a claim that the worker has stopped. A returned record is published
-        even if plot finalization, output planning or ledger append fails. An
-        exception still settles failed. Observe the terminal outcome via the
-        GUI's operation.await RPC or the MCP wait(op) tool.
+        NOT a claim that the worker has stopped, nor does it change the outcome
+        rules in start_run. Observe terminal via the GUI's operation.await RPC or
+        the MCP wait(op) tool.
         """
         logger.info("cancel_run")
         # Async notification: set the operation's stop_event via the handle.

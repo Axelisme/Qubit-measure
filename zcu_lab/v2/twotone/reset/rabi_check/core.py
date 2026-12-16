@@ -155,7 +155,7 @@ def _restore(data: GroupedLoadData[RabiCheckCfg]) -> RabiCheckResult:
 
 
 class RabiCheckExp(Experiment[RabiCheckResult, RabiCheckCfg]):
-    # ADR-0069: retain the old data variable and Labber export.
+    # ADR-0063: retain the old data variable and Labber export.
     AXES_SPEC: ClassVar[GroupedAxesSpec[RabiCheckResult, RabiCheckCfg]] = (
         GroupedAxesSpec(
             variables=(

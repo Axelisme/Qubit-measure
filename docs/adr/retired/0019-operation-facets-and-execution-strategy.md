@@ -7,7 +7,7 @@ status: retired
 # 0019 — Operation = token + opt-in facets + 可插 execution strategy（拆 Handle 出 gate、抽 BackgroundRunner）
 
 facet 拆分仍生效；OffMain 細節已演進為 `BackgroundRunner` + caller-owned ambient thunk，`OperationRunner` policy/spec 見 [[0026]]。
-**關聯：** 重構 [[0002]]（gate = `_OperationExclusion` + `_OperationRegistry` facade、共用 token、analyze handle-only）——本檔把 registry 從 facade 拆成正交 sibling。**取代** [[0003]] §一「生命週期綁死、不拆可選疊加」的決定（其「無不互斥長任務場景」前提已失效）；cancel 三動詞承 [[0003]]。strategy 選擇留 domain service，依 [[0004]]/[[0005]]（orchestrator 組合 leaf）。OffMain 畫圖 marshal 依 [[0017]]；guard 用 Permit 依 [[0001]]；`BackgroundExecutor` scope wiring 依 [[0026]]。
+**關聯：** 重構 [退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找)（gate = `_OperationExclusion` + `_OperationRegistry` facade、共用 token、analyze handle-only）——本檔把 registry 從 facade 拆成正交 sibling。**取代** [[0003]] §一「生命週期綁死、不拆可選疊加」的決定（其「無不互斥長任務場景」前提已失效）；cancel 三動詞承 [[0003]]。strategy 選擇留 domain service，依 [[0004]]/[[0005]]（orchestrator 組合 leaf）。OffMain 畫圖 marshal 依 [[0017]]；guard 用 Permit 依 [退役 ADR-0001 的 proof 舊版索引](0001-permit-lease-typed-guard.md#分界與取捨)；`BackgroundExecutor` scope wiring 依 [[0026]]。
 
 ## 脈絡
 
@@ -15,7 +15,7 @@ facet 拆分仍生效；OffMain 細節已演進為 `BackgroundRunner` + caller-o
 
 1. **四份各自獨立的 off-main 實作**：`RunWorker` / `AnalyzeWorker` / `SaveDataWorker`（三個近乎同形的 QThread + 三個 runner），加上 interactive widget 自己的 `QThreadPool`。每個 worker 把 ambient scope（figure routing / liveplot backend / pbar factory / cancel）**硬編**進 `run()`，cancel 判讀也散在 worker。
 
-2. **gate 把 exclusion 與 handle 綁死,但兩者消費者集合不同**。[[0002]] 的 `OperationGate` 是 `_OperationExclusion`（硬體互斥）+ `_OperationRegistry`（poll/await/cancel handle）的 facade,共用一 token。但 **FIT / INTERACTIVE analyze 要 handle 不要 exclusion** —— code 自招（`OperationKind.ANALYZE` 註解):「takes a lease **only for the async handle**, not for exclusion」。[[0003]] 當時以「無具體不互斥長任務場景」否決拆分;該前提現已失效。
+2. **gate 把 exclusion 與 handle 綁死,但兩者消費者集合不同**。[退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找) 的 `OperationGate` 是 `_OperationExclusion`（硬體互斥）+ `_OperationRegistry`（poll/await/cancel handle）的 facade,共用一 token。但 **FIT / INTERACTIVE analyze 要 handle 不要 exclusion** —— code 自招（`OperationKind.ANALYZE` 註解):「takes a lease **only for the async handle**, not for exclusion」。[[0003]] 當時以「無具體不互斥長任務場景」否決拆分;該前提現已失效。
 
 關鍵洞察:**「async」是相對 caller/agent,不是相對 thread**。INTERACTIVE analysis 跑在主線程、由用戶 paced,但對 agent 仍是個 pending 到用戶按 Done 才 settle 的 job —— 這就是「async in the main thread」。一旦看穿,device / run / analysis / interactive / save 全是同一個概念:**開一個 job,不論跑 main / off-main,支援查看進度、中斷、取消**。
 

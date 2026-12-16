@@ -1,7 +1,4 @@
-"""MCP servers for zcu_tools — one sub-package per stdio MCP server.
+"""Stdio MCP adapters and shared transport for GUI RPC (ADR-0068).
 
-Each server is launchable standalone (registered in ``.mcp.json``). The three GUI bridges
-(``measure`` / ``fluxdep`` / ``dispersive``) and the shared
-transport plumbing (``core``) live here; the bridges build on the import-clean
-transport primitives under ``zcu_tools.gui.remote``.
+See ``.mcp.json`` for the standalone launch configuration.
 """

@@ -1,51 +1,15 @@
-# SQUID transmon simulation
+**讀者：** framework-dev、agent。由 SQUID transmon 參數查躍遷頻率，或從量測頻率反推磁通偏移。
 
-**讀者：** framework-dev。SQUID transmon predictor 的輸入、查詢與失敗契約。
+# SQUID transmon 預測
 
-[ADR-0071](../../../../docs/adr/0071-coherence-units.md) defines energy/h and frequency units.
-[ADR-0072](../../../../docs/adr/0072-module-boundaries.md) places numeric prediction in `simulate`, outside component persistence and device control.
+用 [`TransmonParams.build_predictor()`](predict.py) 或 `TransmonPredictor((EJmax, EC, d))` 建立數值模型。`EJmax`、`EC` 用 GHz，`d` 是 `[0, 1]` 的 junction asymmetry。`None` 表示未知，`missing()` 列出缺項；建立模型需要完整、有效的輸入。儀器座標先經 [`analysis.flux`](../../analysis/flux.py) 換成以 Φ₀ 計的 reduced flux，predictor 不讀寫元件或檔案。單位見 [ADR-0071〈共用單位契約〉](../../../../docs/adr/0071-coherence-units.md#共用單位契約)，分工見 [ADR-0072〈模組定位〉](../../../../docs/adr/0072-module-boundaries.md#模組定位)。
 
-`TransmonParams` holds EJmax and EC in GHz and junction asymmetry d in [0, 1].
-None means unknown. `missing()` lists unknown fields. `build_predictor()` rejects
-incomplete or invalid inputs with `simulate.predictor.PredictorInputError`, a
-ValueError leaf, and builds a fresh model. Numeric parameters contain no device
-coordinates. Callers convert device values through `analysis.flux` before querying.
-The model never reads or changes a component or a file.
+## 能譜與查詢
 
-## Spectrum and queries
+模型以 `scqubits.TunableTransmon` 在 `ng=0`、電荷態 `n=-30…30` 對角化 `H=4EC n²−EJ(φ) cos(phase)`，不用大 EJ 近似。`EJ(φ)=EJmax * sqrt(cos²(πφ) + d² sin²(πφ))`。因此 `d=0` 在半通量點給出自由轉子 `4EC n²`，含 ±n 簡併；`d=1` 的能譜不隨磁通變化。
 
-`TransmonPredictor((EJmax, EC, d))` uses `scqubits.TunableTransmon` at ng=0,
-with charge states n=-30..30. It diagonalizes H=4EC n²−EJ(φ) cos(phase), where
-EJ(φ)=EJmax sqrt(cos²(πφ)+d² sin²(πφ)). It does not use a large-EJ approximation.
-For d=0 at half flux, the spectrum is the free rotor E=4EC n², including the
-±n degeneracies. d=1 gives a flux-independent spectrum.
-
-Scalar `predict_freq(cur_flux)` and batch `predict_frequencies_mhz(fluxs, transitions)`
-take reduced flux in Phi0 and return MHz. The batch returns the input flux grid
-and frequency rows. Rows follow transitions, columns preserve input order and
-duplicates, including unwrapped flux. Increasing or equal nonnegative integer
-levels through level 20 are supported. Matrix curves are not provided.
-All queries leave inputs and parameters unchanged. Invalid queries raise
-PredictorInputError. Nonfinite computed spectra and numerical solver failures
-propagate without translation or fallback.
+[`predict_freq` 與 `predict_frequencies_mhz`](predict.py) 回 MHz，接受 `0 <= from <= to <= 20` 的整數躍遷，不提供矩陣元。批次回 `(fluxs, frequencies)`，列依躍遷順序，欄保留輸入磁通順序、重複值與未折疊的座標。無效輸入拋 `PredictorInputError`；非有限能譜與求解失敗直接傳回，不換求解器。
 
 ## Calibration
 
-`calculate_offset_correction(cur_flux, cur_freq, transition)` takes current
-reduced flux including the caller's offset, measured MHz, and increasing integer
-levels. It returns immutable `CalibrationResult(offset_correction, frequency_mhz, clamped)`.
-Add offset_correction, in Phi0, to the caller's current offset. The query installs
-nothing. Invalid inputs raise PredictorInputError; numerical failures propagate.
-
-Both transmon and fluxonium invert their own spectra. They select the smallest
-absolute correction across all roots and periodic/mirror equivalents relative
-to current flux. Unreachable targets return the closest attainable frequency
-and clamped=true. Equally close frequencies select the smallest absolute correction.
-Reachable targets return clamped=false. A constant spectrum selects zero correction.
-
-The shared solver samples 401 points across one half period to discover branches,
-then refines local extrema and brackets roots using exact spectrum evaluations.
-It includes interior extrema and tangential roots, without assuming a monotone
-half period. Features narrower than the branch-discovery grid can require higher
-numerical resolution. Frequency equality uses an absolute tolerance of 1e-7 MHz;
-root refinement uses 1e-13 flux quanta.
+Transmon 與 fluxonium 共用 [`Predictor.calculate_offset_correction`](../predictor.py) 的結果契約。傳入已含目前 offset 的 reduced flux、量到的 MHz 與 `from < to` 的躍遷；docstring 列如何用最小修正更新 offset、不可達時的 `clamped` 結果，以及掃描格點和頻率容差。常數能譜的修正為零。[`calibrate_spectrum`](../_calibration.py) 用精確能譜細化內部極值、相切根與一般根，修正量細化容差為 `1e-13` Φ₀。窄於分支發現格距的結構可能需要更高解析度。

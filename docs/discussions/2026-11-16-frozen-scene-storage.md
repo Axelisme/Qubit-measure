@@ -14,59 +14,32 @@ basis:
   external_sources: none
 ---
 
-# 凍結場景改為共用快取，Git 只留名稱與 hash 清單
+# 凍結場景改存跨 worktree 快取（共用場景庫另有入庫例外）
 
 ## 結論
 
-凍結場景數值不入庫，每筆 record 一個 gzip，放 repo 共用快取。Git 只留 synthetic 與 real 兩份名稱、physical hash、oracle hash、metadata hash 清單。Producer 重建與釘住身份不符就停，只有明確更新清單才能改所選列。使用者對存放提案答「R」，生效責任與原話由 [ADR-0072](../adr/0072-module-boundaries.md#使用者空間的依賴原則) 擁有。
-
-位置、檔名與重產指令見 [Tools README](../../tools/README.md#freeze-numeric-scenes)。格式讀寫歸 `simulate`，只收顯式路徑；Git 共用位置由 tools 解析。量測 consumer 不建場景，也不解參考解。
+使用者 2026-11-16 選擇每筆凍結場景各存一個 gzip，放在同一個 repo 的 worktree 能共用的快取。包括 730 bytes 的 synthetic 場景在內，數值都不入庫。Git 只留下 synthetic、real 兩份清單，以名稱和 physical、oracle、metadata hash 釘住選用的場景。重建不符就停，只有明確更新清單才改變選用的身份。12-11 的使用者裁定取代「全部數值不入庫」的範圍：Pareto 共用特徵場景庫的數值檔改入庫，其他凍結數值仍留快取，見 [ADR-0096〈凍結數值輸入與參考解交接〉的入庫例外](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)。
 
 ## 問題
 
-先前 19 個場景分成兩個 gzip。Real 有 18 筆、10,374,107 bytes，synthetic 有一筆、730 bytes，合計 10,374,837 bytes。解壓後 physical 共 51,819,897 bytes，分別為 real 51,818,118 與 synthetic 1,779 bytes。Real metadata 為 328,967 bytes，最大單筆 45,185 bytes；synthetic metadata 為 79 bytes。19 筆的 physical hash 與 oracle hash 各自全不相同。
+「檔案大就請不要入庫，用類似快取的方式來減少重複計算，記得考慮跨worktree也能復用的方案」是使用者當時給的限制。兩包 gzip 在同一個改 28 檔的 commit 加入；若直接落地，只刪 tip 仍會留下 Git 歷史中的資料，故存放方式得在落地前決定。
 
-兩個 gzip 由同一個、同時改 28 檔的 commit 帶入。若直接進 main，刪掉 tip 檔案仍不能移除歷史內容。因此存放要在落地前決定，不能只延後到快取清理。
+本文以 `c82f24522` 為 repo 基準。遷移前的容量盤點中，兩個 gzip 合計 10,374,837 bytes：18 筆 real 為 10,374,107 bytes，一筆 synthetic 為 730 bytes。解壓後的 physical 合計 51,819,897 bytes，real 為 51,818,118、synthetic 為 1,779。Metadata 分別為 328,967 與 79 bytes，real 最大單筆 45,185 bytes。19 筆的 physical hash 與 oracle hash 各自全不相同。這是檔案容量盤點，不是重建耗時。
 
-2026-11-16，使用者要求「檔案大就請不要入庫，用類似快取的方式來減少重複計算，記得考慮跨worktree也能復用的方案」。對範圍與釘住方式答「1a 2a」，包括 730 bytes 的 synthetic 也不入庫，重建不符就停，只有明確更新清單才算數。
-
-## 考慮過的選項與比較
-
-| 選項 | 作法 | 代價 |
-| --- | --- | --- |
-| K，繼續入庫 | 保留兩個 gzip | 違反不入庫的限制，歷史繼續增長 |
-| F，去重後入庫 | physical 改用共用包絡表 | 改格式、hash 與 reference key，參考解須重算 |
-| N，內容定址 | physical 與 metadata 分成兩種 blob | 同物理不同名可共用，但現有 19 筆沒有共用收益 |
-| C，整包快取 | 將現有 bundle 移到快取 | 改一筆要重寫整包，不同場景集合不能共用 |
-| B，使用者層級快取 | 跨 clone 共用 | 與 repo 參考解快取分家，刪 repo 也不刪它 |
-| D，量測缺檔時自建 | Consumer 呼叫 producer | 重新引入 program／simulators 依賴與建構成本 |
-| R，每筆單筆 gzip | 沿用既有容器，每筆獨立發布 | 改名或 metadata 會重存該筆 physical |
-
-挑戰提出 R 後，採用它取代 N。現有 physical 各不相同，拆兩種 blob 沒有已觀察到的收益。R 可沿用容器，當時估計增加約 50–80 行與測試，比 N 少約一半。改名與 metadata 變更當時罕見，接受重存單筆的成本。
-
-| 先例 | 立場 |
+| 做法 | 當時沒有採用的原因 |
 | --- | --- |
-| Repo 共用 reference 與 ratchet 快取 | 遵循 Git common-dir 定位、顯式覆寫、原子發布與 miss 失敗 |
-| Numba 編譯快取與 pytest 隔離 | 區別。編譯產物要隔離，場景需要跨 worktree 共用 |
-| 量測不 import program、simulators 或 tests | 遵循，缺檔提示 producer 指令，不自建 |
-| 原 gzip 入庫與大小上限 | 由使用者的新限制取代，只保留容器 owner、metadata 不透明與 solver 顯式對應 |
-| [單場景重測](2026-11-14-family-pareto-remeasurement.md)的 native thread 觀察 | 遵循浮點末位會變的事實。區別同命令建構與量測，現在由 producer 重建核對 |
-| Tracked 工具可建立 git 外快取 | 遵循，builder 入庫，快取不依賴會隨任務刪除的工作目錄 |
+| 保留兩個入庫 gzip，或去重後入庫 | 都違反數值不入庫的限制，去重只會延緩成長；共用包絡表還會改格式、hash、reference key，須重算參考解。 |
+| Physical 與 metadata 拆 blob，以內容定址 | 同物理不同名可以省空間，但當時沒有可共享的 physical，須多維護一種格式卻無收益。 |
+| 兩個 bundle 原封移入快取 | 改一筆就得重寫整包，不同場景集合仍不能共用個別資料。 |
+| 改用跨 clone 的使用者快取 | 超出當時的跨 worktree 需求，和 repo 的參考解快取分開，刪 repo 不會刪它。 |
+| 量測遇缺檔自行建構 | 把 program／simulators 依賴與建構成本帶回 consumer，無法保證量測前只讀資料。 |
 
-## 被否決的選項與理由
+每筆各存一檔可沿用原容器，只改動一筆時也不必重寫全包。當時估計增加約 50–80 行及測試，約為拆 blob 的一半。改名或 metadata 變動時會重存該筆 physical，當時這些變動罕見，因此接受代價。
 
-K 與 F 都違反使用者的不入庫限制。F 只延後檔案增長，還會改 key。N 多一種格式卻沒有現存去重收益。C 要整包重寫。B 超過跨 worktree 的需求，還分散快取位置。D 讓量測重新依賴場景建構，不能保證計時前只讀資料。
+## 遷移、重建與查找
 
-首次遷移因此直接使用既有 payload，保留 physical、oracle、metadata hash、point order 與 reference key，不重建模型或重算 reference。舊 gzip 不進落地歷史，後續 checkout 接乾淨 base。這不等於驗過冷快取重建。
+首次遷移直接搬既有 payload，沒有重建模型或重算參考解；三個 hash、point order 和 reference key 都保留。舊 gzip 沒進落地歷史，後續 checkout 接乾淨 base。[原凍結討論](2026-11-16-frozen-simulator-inputs.md)保留原容器與仍沿用的數值交接。一次舊建構共 19 筆、約 8.9 秒，使用 4 CPU 且四個 native thread 變數均設為 1。這是舊單一 manifest、dirty tree 的總耗時；本文沒有記精確的 checkout。不能用它驗收兩份新清單的冷重建，後者當時仍待運算授權。
 
-## 留下的問題
+當時比照 repo 參考解與 [Ratchet 段內的 Full Pyright 共用快取](../../tools/README.md#ratchet-比較與-exit-code) 用 Git common-dir，允許顯式覆寫快取位置，payload 逐檔原子發布。場景讀端遇缺檔就停，不仿 ratchet miss 時重算。不同於 Numba 編譯產物或測試隔離的需求，場景要跨 worktree 共用。[當時重測碰到的浮點差異](2026-11-14-family-pareto-remeasurement.md#原本為何將凍結和量測放同一命令) 記 native thread 設定改變浮點末位的觀察。若遺失快取且不能逐位重現，producer 要先停；要改釘住身份得明確更新清單，再重算受影響的 reference。當時保留容器 owner、metadata 不透明與 solver 顯式配對，撤回舊數值入庫與大小上限；本文沒有記原上限值。若有大量同物理異名場景才再比較拆 blob，需跨 clone 時才再比較使用者層級快取。
 
-完整冷重建尚未驗，需要另取運算授權。先前一次 19 場景建構約 8.9 秒，使用 4 CPU、四個 native thread 變數皆為 1，但那是舊單一 manifest 與 dirty tree，不能當現行兩份清單的重現證據。
-
-Native thread 會改浮點末位。快取遺失且無法逐位元重現時，只能明確更新清單，再重算受影響的 reference。若將來大量場景同物理不同名，再比較 N；若需要跨 clone 共用，再比較 B。
-
-## 依據
-
-- [場景資料 README](../../tools/data/family_pareto/README.md) 與 [Tools README](../../tools/README.md#freeze-numeric-scenes) 擁有目前的清單、原子發布及操作契約。
-- [ADR-0078](../adr/0078-evolution-module-boundary.md#凍結數值輸入與參考解交接) 擁有 codec 與 reference key。
-- 原始角度調查、提案與挑戰工作檔未入庫。上列容量、當時估算、使用者原話與選項理由已寫入本文。
+[Tools README〈Freeze numeric scenes〉](../../tools/README.md#freeze-numeric-scenes) 列共用位置和重產指令；[場景清單 README](../../tools/data/family_pareto/README.md) 記單檔命名，區分現行入庫場景庫與歷史快取。當時格式讀寫留給只收顯式路徑的 `simulate`，Git 位置由 tools 解析；consumer 缺檔只提示入庫的 producer；量測不 import `program`、`simulators` 或 `tests`，不建場景或求解。現行分工見 [ADR-0072〈使用者空間的依賴原則〉](../adr/0072-module-boundaries.md#使用者空間的依賴原則)與 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)。原調查、提案與挑戰工作檔未入庫。

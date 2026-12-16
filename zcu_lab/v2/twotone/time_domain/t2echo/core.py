@@ -183,7 +183,7 @@ def _build_result(data: GroupedLoadData[T2EchoCfg]) -> T2EchoResult:
 class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
     Options: ClassVar[type[T2EchoAnalyzeOptions]] = T2EchoAnalyzeOptions
 
-    # ADR-0069: optional Native moments do not change the Labber projection.
+    # ADR-0063: optional Native moments do not change the Labber projection.
     AXES_SPEC: ClassVar[GroupedAxesSpec[T2EchoResult, T2EchoCfg]] = GroupedAxesSpec(
         variables=(
             VariableSpec(

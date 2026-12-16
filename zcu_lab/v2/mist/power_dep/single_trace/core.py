@@ -81,7 +81,7 @@ def _reference_iq(signals: NDArray[np.complex128]) -> complex:
 
 def mist_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
     """Return mean IQ distances from the complex mean of the first 5% of scan points (at least one)."""
-    # ADR-0069: distance preserves probe-induced shifts orthogonal to a fixed IQ axis.
+    # ADR-0092: distance preserves probe-induced shifts orthogonal to a fixed IQ axis.
     return np.abs(signals - _reference_iq(signals))
 
 
@@ -243,7 +243,7 @@ def _build_result(data: GroupedLoadData[PowerDepCfg]) -> PowerDepResult:
 class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
     Options: ClassVar[type[PowerDepAnalyzeOptions]] = PowerDepAnalyzeOptions
 
-    # ADR-0069: save optional shot moments in Native; Labber keeps the mean IQ only.
+    # ADR-0063: save optional shot moments in Native; Labber keeps the mean IQ only.
     AXES_SPEC: ClassVar[GroupedAxesSpec[PowerDepResult, PowerDepCfg]] = GroupedAxesSpec(
         variables=(
             VariableSpec(

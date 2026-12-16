@@ -1,162 +1,59 @@
+**讀者：** framework-dev。維護 Measure 的寫回提案、審查視窗、Apply 和提交收據。
+
 # `gui.app.measure.writeback`
 
-**讀者：** framework-dev。寫回提案、review widget 與逐項 Apply 契約。
-
-本模組擁有 parameter、module、record 與 arb 資產的 proposal、draft、service、control 與 Qt review widget。
-`items.py` 定義 adapter 的可變 proposals；`contracts.py` 定義 owner 的 edit、preview 與 submission records。
-`service.py` 的 `WritebackDraft` 擁有每份 draft 的 entries、Forms、固定來源、summaries、applied state 與操作。
-`WritebackService` 只建立 draft、注入既有 context 寫入能力，並協調跨 draft 的 `accept_drafts`。
-Control 保留 tab／pane admission、事件與 detached receipt；UI 和 remote 繼續使用 control。
+Adapter 交 [`items.py`](items.py) 的 parameter、module、record 或 arb 資產提案。[`WritebackService`](service.py) 建立 draft，注入 context 的寫入能力；`WritebackDraft` 持有來源、Form、目前內容及 applied state。[`contracts.py`](contracts.py) 定義 edit、preview 及提交型別。[`WritebackControlFacet`](control.py) 負責 tab／pane 放行和 detached receipt，Qt 與 RPC 走這個入口。命令與保存的權責見 [ADR-0008〈Writeback proposal 與提交〉](../../../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 
 ## Complete module proposals
 
-`calibrated_module_writeback(parameters, tested_module, target=...,
-description=..., field_updates=...)` builds one complete `ModuleWriteback`.
-The caller supplies a read-only Run/Load DocumentSetCapture, the native tested
-module cfg, and exact dotted Spec paths with new values.
-The builder resolves the captured slot, copies `LibrarySnapshot.module_spec()`,
-and materializes `get_module()` through the existing native converter.
-It compares materialized cfgs except for the exact updated paths and module
-metadata. Updating `tones.1.classifier` still checks that tone's frequency and
-ADC. An inline copy can omit metadata and still match. Equivalent materialized
-values can also match across different child keys. The proposal preserves the
-captured library's original child keys.
+[`calibrated_module_writeback`](proposal.py) 從 Run／Load 的只讀 capture 建立完整 `ModuleWriteback`。用當次受測 cfg 核對 capture 所指的 module，排除 metadata 和本次精確更新的欄位；例如更新 `tones.1.classifier` 仍核對該 tone 的頻率和 ADC。等值 inline 副本可匹配，也可匹配以不同 child key 表示的等值 cfg；提案保留 capture 的原 child key。
 
-`metadata.<key>` sets or overwrites one literal key with a finite JSON value,
-creating the mapping if absent and keeping the other captured keys.
-`resources.parameter_fields.set_model_value` handles other updates, including
-existing indexed elements. The cfg_model validates the complete Spec.
-
-The builder follows ADR-0008: it has no classifier policy and does not read
-or write the live library. Apply replaces the complete Spec with the proposal,
-including its metadata. If the library changed after the Run,
-**Changes from library** compares the current and proposed leaves, including
-metadata additions and removals. JSON booleans differ from numbers, and keys
-containing dots use bracket notation, for example `metadata["fit.ci"]`.
-
-Primary and Post remain complete replacements. One batch accepts Primary before
-Post. Separate Apply calls use the last replacement, so applying center-only
-Primary after Post removes radius and matrix. Library stores no provenance.
+`metadata.<key>` 更新單個 literal key，保留同份 capture 的其他 key；值須是有限 JSON。其餘更新透過 model field path，完成後驗整份 Spec。Builder 不讀 live library。Apply 用完整提案替換，所以被替換的舊 metadata 不會自動合併，後 Apply 的完整提案也可移除前一筆寫入的欄位。**Changes from library** 比對目前與提案的葉，含 metadata 新增和移除；布林與數字分開，含點的 key 用如 `metadata["fit.ci"]` 的表示。
 
 ## Dialog lifetime
 
-The ledger owns a LifetimeScope and retires all open scalar/module editors when
-its host calls `detach()`. ExpTabWidget registers that cleanup for Analysis and
-Post-Analysis. Each dialog closes its own scope before completion. Module-form
-subscriptions and editor callbacks are removed before the tab's Qt children are
-deleted. Module editing uses a detached copy of the form input and metadata.
-The [same Metadata editor as Inspect](../../../session/README.md#結構) updates
-that copy, so its OK changes the preview without writing the library.
-Cancel, Esc, window close and owner retirement reject the copy without changing
-the shared draft or Apply-as. Save installs the form and metadata in the shared
-draft through controller admission, then commits a changed Apply-as name.
-Only successful Save closes the dialog; refusals stay inline for correction.
-Invalid local input disables Save. An invalid shared draft can still be opened
-and repaired. While the shared draft is invalid, Writes to library and Changes
-from library show unavailable, even after the local copy becomes valid. Saving
-the valid copy restores the ledger preview. The ledger updates from the shared
-draft when the dialog finishes, not while the copy is being edited. Apply Selected remains the
-library write boundary. No destroyed closure owns form cleanup.
+Ledger 經 `detach()` 結束 `LifetimeScope` 和尚開的 editor。`ExpTabWidget` 為兩個分析 pane 都登記清理。Dialog 完成前移除 callback 與 Form 訂閱，不等 Qt 子元件刪除。Module Edit 編輯獨立的表單輸入與 metadata，[與 Inspect 共用的 Metadata editor](../../../session/README.md#inspect-的編輯與範本)按 OK 後只改副本的預覽。Cancel、Esc、關窗或 owner 退役捨棄副本，不改 shared draft 或 Apply-as。
+
+Save 驗證後透過 control 先將 Form 和 metadata 裝回 draft，再提交變更的 Apply-as 名稱，不寫 library。若 Apply-as 改名被拒，已安裝的 Form 和 metadata 仍留在 shared draft，不回滾。拒絕時留窗就地顯示錯誤供修正，無效本機輸入不能 Save。允許開啟無效 shared draft 來修，Writes to library 和 Changes from library 仍顯示 unavailable，直到有效副本 Save 回 shared draft。Ledger 在 dialog 完成後更新。要寫入按 Apply Selected。
 
 ## Initial selection and notes
 
-Adapter 可省略不合適的候選，或以 proposal 的 `selected=False` 保留候選但不預選。
-`selected` 預設為 True，`note` 預設為 None。Adapter 自行判斷實驗品質，writeback 不比較品質閾值。
-Draft 複製 proposal 的初選與 note。GUI 在目的地下面顯示 note，RPC preview 也回傳同一段文字。
-人工可改勾選並 Apply。Edit、retarget 與 Apply 保留 note，不重新判斷品質；人工勾選不表示品質合格。
+Adapter 可省略候選，或保留而設 `selected=False`。預設選取，`note` 預設 None。Draft 保留兩者，GUI 在目的地下顯示 note，RPC preview 回同一段文字。編輯、改目的地或 Apply 不重新評估品質；人工選取不表示通過品質判準。
 
 ## Record 列
 
-Record 的目標欄顯示 `<元件名> · record`。未 Apply 時保留共用的 `*` 標記，成功後移除。
-Current 欄顯示 `entry record`。Proposed 欄以單行列出純量 `key=value`，欄位之間以逗號分隔。
-巢狀欄位只顯示名稱與項目數，例如 `devices{3}`、`flux_frame{2}`。
-欄寬不足時以中間省略保留預覽兩端，tooltip 顯示排版過的完整 JSON。
-Widget 依一般 JSON 值的形狀呈現，不識別裝置或單位。
-Copy 將完整 JSON 放入剪貼簿。Record 沒有 Edit 動作，也不開啟編輯對話框。
+`RecordWriteback` 帶 adapter 組裝的 JSON object；框架不補座標、不查裝置或 alias，也不因缺裝置資訊而省略提案。Producer 格式見 [lab Record policy](../../../../../../zcu_lab/v2/measure-authoring.md#record-policy)，元件樣本的路徑與信封見 [Entry〈樣本歷史〉](../../../../resources/entry/README.md#樣本歷史)；accepted 是另一種 [Records ledger 事件](../../../../resources/entry/README.md#records-ledger)。Wire 名稱見 [Captured writeback](../remote/README.md#captured-writeback)。
 
-`RecordWriteback(target_name, description, record=...)` 提供 adapter 組裝的 JSON object。
-框架不解析欄位、不補座標，也不因缺裝置資料而省略 proposal。
-Append owner 加入 `component`、`run_id`、`point`、`at` 與 `source` provenance 信封。
-`component` 由 table 的具體 component binding 提供，producer 同名欄位不能覆寫它。
-格式由 adapter 間的 policy 決定，見 [lab authoring 的 Record policy](../../../../../../zcu_lab/v2/measure-authoring.md#record-policy)。
-記錄放在 `records/components/<target>.jsonl`，事件放在 `records/ledger.jsonl`。
-Wire kind、session prefix 與 written key 分別為 `record`、`record-<n>` 與 `records`，不讀舊名稱或路徑。
+GUI 的 Writeback Ledger 目標欄為 `<元件名> · record`，未 Apply 有 `*`，Current 為 `entry record`。Proposed 以單行逗號分隔的 `key=value` 顯示純量，巢狀欄位只列名稱與項目數，不辨識裝置或單位。過長從中間省略，tooltip 與 Copy 提供完整 JSON。Record 不開 Edit。
 
 ## Arb 資產列
 
-`ArbAssetWriteback(target_name, description, samples=...)` 提議把已驗證的 I/Q 樣本發布到 entry 資產庫。
-`target_name` 是資產 key。Draft ID 為 `arb-<n>`，wire kind 為 `arb_asset`。
-GUI 的目標欄顯示 `<key> · arb asset`。可改勾選，不能編輯樣本或改目標。
-Current 比較作用中 entry 的樣本，顯示 `absent`、`identical` 或 `different`。
-同 key 的樣本不同時，Current 的提示與 wire 的 `warning` 說明 Apply 會失敗。
-Proposed 顯示樣本數、微秒長度與峰值。Copy 與 wire 的 `proposed_value` 使用相同的
-`{sample_count, duration_us, peak_abs}` JSON 摘要，不帶樣本陣列。
+`ArbAssetWriteback` 提議將已驗證 I/Q 樣本保存至 entry 資產庫，`target_name` 是資產 key。Ledger 目標欄顯示 `<key> · arb asset`，可選取但不能改樣本或目標。Current 分 `absent`、`identical` 和 `different`；同 key 不同樣本會提示 Apply 將失敗。Proposed 與 Copy 顯示同一份樣本摘要；摘要的鍵和 warning 的 wire 投影見 [Captured writeback](../remote/README.md#captured-writeback)。
 
-Module Form 建立時固定 arb data 選項：當時的資產 key、同份 draft 的資產提案 key，
-以及載入的 module 提案已填在 arb data 欄位的 key。取消勾選資產提案不會移除選項。
-Apply 把 module 引用的 key 當成字串寫入，
-只在解析波形時檢查引用，見 ADR-0008。資產提案使用的 key 若語法無效，
-Apply 仍在 append ledger 前拒絕。Primary 與 Post 各自提交。
+Module Form 建立時固定 arb 選項，包含既有資產、同 draft 資產提案及該 module 已填的 key。取消勾選資產列不拔掉選項。Module 中的引用照字串保存，解析波形時才驗引用；寫資產的 key 語法在追加 accepted 事件前即驗。
 
 ## Apply
 
-`WritebackDraft` 從自己的固定 Run／Load capture 解析選定提案與 module Form，
-再交給 context owner。來源只提供提案求值與 alias／slot 路徑，不決定寫入 point。
-Preview 與 Apply 取當下作用中的文件組，global 寫 entry 層，point 寫目前 point。
-Preview 的位置只含 entry_name 與 point，global 的 point 為 null。
-未開 entry 仍可預覽，位置兩欄與 current 值皆為 null，但 Apply 以 no_context 拒絕。
-缺少歷史來源不阻擋 concrete parameter／record 提案。
-`ParameterWriteback.create_kind` 預設為 None，元件不存在時仍報錯。
-Adapter 可指定 registered kind，Apply 才建立缺少的元件，填入提案欄位，其餘使用 model defaults。
-元件已存在時只寫提案欄位，不改 kind 或其他欄位。建立與覆寫共用同一個 parameter edit，任一項失敗整組不寫。
-Preview 的 current 缺值維持 None，remote parameter 列另回傳 create_kind；勾選與 item ID 規則不變，見 ADR-0008。
-Record 的 point 跟隨提交位置，global 樣本保存 null。
-全部提案通過輸入驗證後，共用 executor 先追加一筆 accepted
-ledger event，再依序提交 arb 資產組、point 參數組、library 組與逐筆 Record，組內保留提案順序。
-資產組先檢查全部 key 才寫檔。樣本相同保留原檔；樣本不同拒絕整組。
-Parameter 與 library 各用一次單檔交易，組內任一項無效整組不寫，Record 各列追加樣本。
-第一個失敗會停止後組，保留 accepted event 與已提交組，並標記已成功的 draft 列。
-Ledger append 失敗時不提交任何列。Apply 不提供跨列 rollback 或自動 retry。
+來源 capture 供提案取值與解 alias／slot，不決定目的地。Preview 和 Apply 都查當下作用中的文件組；Preview 不鎖住 Apply 位置。未開 entry 仍可預覽且 current 為 null。UI／RPC 的寫入入口先走 [WRITEBACK admission](../README.md#tab-admission)，即使送空選取也先驗 entry，未開 entry 回 `no_context`。直接呼叫 draft 的 Apply 不走這份 guard；選取為空時是 no-op，有項目才要求寫入位置，缺位置也回 `no_context`。缺來源文件不自動阻擋 concrete parameter 或 record；Record 仍須可用的 `run_id`，提交到 global 時樣本 point 為 null。
 
-資源層對完整 serialization tree 驗證一次 YAML 表示。
-Library 只保存 Spec，不保存 per-leaf stderr 或 provenance，也不驗來源事件或附件。
-`gate/cz` proposal 必須包含兩支 inline PulseSpec。子 pulse 是 library key 時，寫回拒絕並指出欄位。
-DocumentStore 每次讀取磁碟 bytes，未變內容沿用驗證快取。
-每次 Apply 仍驗證新 draft 的完整模型，並保留 accepted 稽核事件。
-各組提交到固定目的地，錯誤分類與 applied 狀態由已提交項目決定。
-Apply 同步執行。
+`ParameterWriteback.create_kind` 預設 None，元件不存在就失敗。明給 registered kind 可新增元件，未提議欄位用 model defaults；已存在時只改提案欄位，不改 kind。建立與修改同屬 parameter 單檔 edit。
+
+Primary 和 Post 同時選取時按此順序提交。兩者是分開的 accepted 記錄與各自的 edits，不是合成一筆交易。[Entry〈apply_writeback〉](../../../../resources/entry/README.md#apply_writeback)列 accepted 事件、資產／參數／library／record 各組的提交順序，以及失敗保留哪些已寫入的部分。GUI 只標記確認成功的列。Apply 同步執行，不自動重試。
+
+`gate/cz` 提案必須包含兩支 inline PulseSpec；若改給 library key，拒絕並指出欄位。Library 保存完整 Spec，不保存 provenance 或逐葉 stderr。[Context〈Module library〉](../../../../resources/context/README.md#module-library) 說明 inline 要求、單檔驗證和未變 bytes 的快取；快取舊文件不替代新 draft 的驗證。
 
 ## Captured device evidence
 
-`create_draft(device_snapshot=...)` 接受固定裝置設定或讀取 detached Run 證據的 callback。
-建立 draft 不呼叫 callback，`draft.device_snapshot` 才讀取並回傳隔離設定。
-歷史設定格式錯誤時，這次讀取保留 experiment owner 的欄位錯誤，不改成 None 或空 mapping。
-Post draft 延續 Primary 的 reader，沒有裝置需求的 Analyze／Post 不先驗證這份證據。
+[`WritebackService.create_draft`](service.py) 接受固定裝置設定或 detached Run 證據的 reader。建立 draft 不呼叫 reader；讀 `draft.device_snapshot` 才取得隔離設定。歷史格式由 experiment owner 在該次讀取驗證；欄位錯誤保留其路徑，不換成 None 或空 mapping。Post 延續 Primary 的 reader，建立不需裝置的 Analyze／Post 不預驗這份證據。
 
 ## Captured acceptance
 
-`accept_drafts` 在同一次 owner 呼叫核對全部選定的 IDs 與草稿編輯，再依輸入群組順序寫入。
-值與目的地取 owner 當下的 draft，不比對 preview、不還原捕捉時的 proposal。
-Writeback control 固定 Primary 在 Post 前，並在提交前檢查 permission、idle 與 active draft。
-Unknown／duplicate IDs 在第一筆寫入前拒絕。Draft 編輯或替換本身不拒絕接受，見 ADR-0075。
-提交中的失敗回 confirmed IDs、逐項 actual values 成功前綴及診斷，不 retry／rollback。
-Actual values 由 resources/context 的實際寫入 owner 逐項捕捉，整組成功才回傳。GUI 以 committed index 對回供應 items，再關聯 ID、pane 與固定目的地；不用 path 或 applied 數量配對。
-不在整批後 readback，後項覆寫與讀取故障不改先前已確認的 receipt。
-`draft.edit` 修改共用項目草稿，不寫目的地。Module 編輯用有序 ops 與 Spec 路徑，`writeback_write` 與 `accept_drafts` 的 module 覆寫也接受這套格式。
-結構拒絕不安裝該項的 ops 前綴。一般無效值留在草稿，`apply` 拒絕提交。
-Service 先用 draft 的 `validate_selection` 檢查 owner、closed 與 IDs，不解析值或固定目的地。
-套用編輯後，先驗證所有選定草稿的最終內容，包括問答期間的既有編輯。若預檢失敗，目的地尚未寫入，先前的草稿編輯仍保留。
-再用 draft 的 `accept` 依當下目的地處理每個群組。`applied_ids` 與 `values` 是已確認前綴，
-`written` 則包含全部準備好的路徑，不能當成已提交清單。
+[`WritebackService.accept_drafts`](service.py) 在同一次 owner 呼叫先檢查所有 owner、draft 存活和選取 IDs，再安裝 edits 並驗所有選定草稿的最終內容。Unknown 或 duplicate ID 在寫入前拒絕；目的地還未寫時的預檢拒絕不回滾已安裝的 draft 編輯。普通無效值可留在草稿，結構拒絕不裝該項操作前綴。預檢驗的是選定提案，不保證稍後每個目的地都可寫，也不驗 module 的 arb 引用。ID 只在當前 draft 內有意義，例如 Primary 換稿後若重用 `ml-1`，原題的 `ml-1` 指到新稿那一列。問答期間 draft 編輯或替換的裁定見 [ADR-0075〈Captured writeback acceptance〉](../../../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
+
+實際寫入 owner 在單組成功時交逐項 actual values。GUI 依 committed index 對回 item、pane 和固定目的地，不以 path 或 applied 數猜，也不在整批最後 readback。失敗可回已確認前綴及診斷。單一 draft 的 `WritebackDraftApplication.applied_ids`、`values` 已確認，`.written` 卻是準備路徑，不等於已提交。跨 pane 的 `WritebackAcceptance.written` 則保存各 pane 的確認值。RPC 的 `written` 是另一次投影，見 [Captured writeback](../remote/README.md#captured-writeback)。
 
 ## Submission receipts
 
-Control 的 `begin_writeback(tab_id)` 配置一次性 `submission_id`，不驗證 draft、不寫入，也不授權提交。
-`write_writeback_for_pane` 與 `accept_writeback` 可帶該 ID，仍在 owner thread 同步執行。
-同 ID 只准提交一次，未知 ID 或不同 tab 的 ID 會拒絕。
-`get_writeback_receipt` 回 detached 的 pending／completed／failed 狀態與成功前綴。
-每列保留 pane、item ID、kind、實際值、concrete target 與提交時的 entry_name／point。
-Destination 只含 entry_name 與 point，不含 kind。提交成功的 entry_name 必為字串。
-Pending 可表示只 reserve 或仍在執行，不能推論尚未寫入。
-Receipt 留在 GUI 生命週期的記憶體。後續 draft 編輯或目的地變更不改舊 receipt。
-逾時只結束 caller 的等待，不取消同步寫入，也不觸發 retry 或 rollback。
+用已存在的 tab 呼叫 `begin_writeback(tab_id)` 保留一次性 `submission_id`，不驗 draft、不寫入，也不授權。帶 ID 給 `write_writeback_for_pane` 或 `accept_writeback`，仍在 owner thread 同步執行。未知、其他 tab 或已用的 ID 會拒絕。
+
+`get_writeback_receipt` 回 detached 的 pending／completed／failed 與成功前綴。Pending 可能是只 reserve，也可能還在執行。成功列保存 pane、item、實際值及當次位置；不因後續編輯或換位置而變。[`WritebackSubmissions`](submissions.py) 把收據保留到 GUI owner 銷毀，關 tab 不會清除。逾時不取消同步寫入。查詢方式見 [Measure RPC〈Captured writeback〉](../remote/README.md#captured-writeback)。

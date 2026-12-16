@@ -84,7 +84,7 @@ def project_coherence_for_plot(signal: NDArray[np.complex128]) -> NDArray[np.flo
     when fewer than two finite points remain or the axis cannot be solved.
     Unlike the fit input, this display trace has no minimum fit point count.
     """
-    # ADR-0069: show the same mean-IQ direction as the fit on partial traces.
+    # ADR-0092: show the same mean-IQ direction as the fit on partial traces.
     finite_signal: NDArray[np.complex128] = np.where(
         np.isfinite(signal), signal, np.complex128(np.nan)
     )

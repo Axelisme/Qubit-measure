@@ -2,12 +2,12 @@
 status: retired
 ---
 
-> 2026-09-27。跨模組設計由 [ADR-0066](../0066-operation-lifecycle.md) 接替。以下保留歷史正文。
+> 2026-09-27。以下保留歷史正文。現行 Stop 與終局見 [ADR-0066〈取消與互動〉](../0066-operation-lifecycle.md#取消與互動)，限時等待與 Measure 何時留窗見[〈Shutdown 與 device 資源〉](../0066-operation-lifecycle.md#shutdown-與-device-資源)。
 
 # 0003 — 統一 async-task cancel（Registry 持 stop_event）+ Qt-free ShutdownCoordinator 輪詢關閉
 
 119a gui2:5ed92fd2 / 119b gui2:3df4890a，live-verified。
-**關聯：** 擴充 [[0002]]（operation handle / `_OperationRegistry`）；承 [[0002]]（off-main blocking handler / 主線不能阻塞）；分層採 [[0005]]（Hexagonal，Qt 經 driven adapter）；起因於 Phase 118 的 `app.shutdown`（用戶質疑「為何用 kill / 為何用屬性 flag」）。**§一「生命週期綁死」被 [[0019]] 取代**（exclusion/handle 改 opt-in facets；cancel 三動詞與 ShutdownCoordinator 不變，token 的 handle 來源改 Handle leaf）。
+**關聯：** 擴充 [退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找)（operation handle / `_OperationRegistry`）；承 [退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找)（off-main blocking handler / 主線不能阻塞）；分層採 [[0005]]（Hexagonal，Qt 經 driven adapter）；起因於 Phase 118 的 `app.shutdown`（用戶質疑「為何用 kill / 為何用屬性 flag」）。**§一「生命週期綁死」被 [[0019]] 取代**（exclusion/handle 改 opt-in facets；cancel 三動詞與 ShutdownCoordinator 不變，token 的 handle 來源改 Handle leaf）。
 
 ## 背景
 
@@ -16,7 +16,7 @@ GUI 關閉（user 點窗 close / agent `app.shutdown`）時，現況有兩個問
 1. **closeEvent 只處理 device setup，不管 run/connect**——關窗時若有 run 在跑，直接 persist + 關，worker 被強行打斷（盲區）。
 2. **「等 device setup 停」靠屬性 flag + 訂閱廣播事件拼湊**：`closeEvent` 設 `_shutdown_waiting_for_device_setup = True` + cancel + `a0.ignore()`，再由 `_on_bus_device_setup_finished` 讀 flag 續關。這是「用共享狀態在『發起取消』與『取消完成』之間傳遞」——用戶要求「用傳遞來共享，不用共享來傳遞」。
 
-根因：**取消的「完成通知」分裂成兩套**。off-main 路徑（`operation.await` RPC handler 在 IO worker thread）用 `_OperationRegistry` 的 per-token Event 阻塞 await；但**主線（closeEvent）不能阻塞**（[[0002]]：卡死 event loop → 死鎖），只能退回 flag + 廣播事件。而且 **cancel 本身散在各 worker by-name**（`cancel_device_operation(name)` / `cancel_run`），`_OperationRegistry` 有 await/poll 卻**沒有 cancel**——async 三動詞不統一。
+根因：**取消的「完成通知」分裂成兩套**。off-main 路徑（`operation.await` RPC handler 在 IO worker thread）用 `_OperationRegistry` 的 per-token Event 阻塞 await；但**主線（closeEvent）不能阻塞**（[退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找)：卡死 event loop → 死鎖），只能退回 flag + 廣播事件。而且 **cancel 本身散在各 worker by-name**（`cancel_device_operation(name)` / `cancel_run`），`_OperationRegistry` 有 await/poll 卻**沒有 cancel**——async 三動詞不統一。
 
 ## 決策
 
@@ -39,7 +39,7 @@ GUI 關閉（user 點窗 close / agent `app.shutdown`）時，現況有兩個問
 
 ## 考慮過的替代
 
-- **cancel 同步等待**（調用後阻塞到 operation 停）：主線會死鎖（[[0002]]），且 connect 不可中斷會永久阻塞。否決 → cancel 異步通知式。
+- **cancel 同步等待**（調用後阻塞到 operation 停）：主線會死鎖（[退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找)），且 connect 不可中斷會永久阻塞。否決 → cancel 異步通知式。
 - **主線監聽 worker 的 Qt signal**（事件驅動續關）：即時，但要屬性 flag 記「在等誰」，且各 operation 各自的 signal 不統一。否決 → 統一用 `gate.poll(token)` 週期輪詢（換來不即時，但關閉非高頻可接受）。
 - **Registry 持 cancel callable**（封裝各 worker cancel 差異）：callback = IoC，被架構警惕，且 run 的「標記 cancelled」副作用仍要某處裝。否決 → 持純 stop_event + 修 RunWorker 自判（更純、符合「用傳遞不用共享」）。
 - **把 exclusion / handle 拆成可選疊加**（長任務可只要 handle 不要互斥）：用戶接受生命週期綁死，無具體「不互斥長任務」場景，過度設計。否決 → 只統一 cancel 入口，不動綁定。〔**後於 [[0019]] 接受**：analyze（FIT+INTERACTIVE）正是該場景，前提失效。〕

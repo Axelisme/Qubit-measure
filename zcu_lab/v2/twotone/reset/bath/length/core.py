@@ -196,7 +196,7 @@ def _combine_outer_rounds(
 
 
 class LengthExp(Experiment[LengthResult, LengthCfg]):
-    # ADR-0069: retain the original phase-resolved data and Labber log.
+    # ADR-0063: retain the original phase-resolved data and Labber log.
     AXES_SPEC: ClassVar[GroupedAxesSpec[LengthResult, LengthCfg]] = GroupedAxesSpec(
         variables=(
             VariableSpec(

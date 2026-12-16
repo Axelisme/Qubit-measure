@@ -2,7 +2,7 @@
 
 **讀者：** operator、lab-author、framework-dev、agent。辨識需要遷移的 Library，確認舊 Run 的 Load 行為。
 
-2026-12-05，Module 的人類描述改存 `metadata.desc`。實驗與 Program 不讀這個值。表單與 Library 條目編輯器的分工見 [ADR-0065](../adr/0065-cfg-editing.md#共用機制與領域-owner)。
+2026-12-05，Module 的人類描述改存 `metadata.desc`。實驗與 Program 不讀這個值。表單與 Library 條目編輯器的分工見 [ADR-0089〈Library 與 Inspect〉](../adr/0089-inspect-document-commit.md#library-與-inspect)。
 
 ## Library
 

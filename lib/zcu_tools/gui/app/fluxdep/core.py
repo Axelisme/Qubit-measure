@@ -121,7 +121,7 @@ def _apply_period_fields(
     return changes
 
 
-# ADR-0082: commit global and predictor separately after validating both inputs.
+# ADR-0072: commit global and predictor separately after validating both inputs.
 def _write_component(
     target: ExportTarget,
     global_view: ParameterView,

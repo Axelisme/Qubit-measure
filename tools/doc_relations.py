@@ -86,7 +86,10 @@ class Violation:
 
 
 def _is_snapshot(path: str) -> bool:
-    """Discussion snapshots and retired ADRs are frozen and never updated."""
+    """Return whether a file records a past design that code changes do not update.
+
+    The discussion index is current navigation, not a historical record.
+    """
     return path.startswith("docs/adr/retired/") or (
         path.startswith("docs/discussions/") and path != "docs/discussions/INDEX.md"
     )

@@ -151,7 +151,7 @@ def _restore(data: GroupedLoadData[PhaseCfg]) -> PhaseResult:
 
 
 class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
-    # ADR-0069: retain the historical mean variable and single-log Labber export.
+    # ADR-0063: retain the historical mean variable and single-log Labber export.
     AXES_SPEC: ClassVar[GroupedAxesSpec[PhaseResult, PhaseCfg]] = GroupedAxesSpec(
         variables=(
             VariableSpec(

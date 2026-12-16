@@ -29,7 +29,7 @@
 
 ## 實驗 cfg schema major
 
-下列實驗的 cfg 把 `drive`（部分實驗另有 `phase_pair`）合併為 `gate`，依 [ADR-0069〈Cfg 欄位改名與 schema 版本〉](../adr/0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本) 升 major。舊結果檔照常 Load，資料與 metadata 都在；cfg major 不符，不還原到表單。
+下列實驗的 cfg 把 `drive`（部分實驗另有 `phase_pair`）合併為 `gate`，依 [ADR-0063 的 cfg 欄位改名規則](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本) 升 major。舊結果檔照常 Load，資料與 metadata 都在；cfg major 不符，不還原到表單。
 
 | 實驗 | `cfg_schema_version` | commit |
 | --- | --- | --- |

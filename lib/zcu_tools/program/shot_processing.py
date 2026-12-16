@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 type ShotIQ = Mapping[int, NDArray[np.float64]]
 
 
-# ADR-0074: one joint-ADC reducer owns the calculation, not acquisition state.
+# ADR-0093: one joint-ADC reducer owns the calculation, not acquisition state.
 class ShotReducer[State](Protocol):
     """Reduce complete rounds of normalized IQ and publish per-point results.
 

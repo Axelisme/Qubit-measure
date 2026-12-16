@@ -64,7 +64,7 @@ Labber 初始名字已存在時，仍沿用 numeric suffix helper。例如上述
 
 2026-10-27 合併前檢查發現，初版預設只取 id6 會讓不同 run 共用 native stem。Writer 的 replace=True 因而可能覆寫另一份 acquisition，而不只是重存同一 run。預設與 mux callback 因此保留完整 run_id。框架仍不改寫 callback 的結果，自訂 callback 必須避免不同 run 共用 stem。
 
-當時的 Results browser 停止用目錄名尾碼識別 run，改用 native metadata，或在缺 metadata 時以 saved 事件的成功輸出路徑比對 acquired 事件。自 2026-12-15 起，[Results browser](../adr/0067-gui-application.md#results-browser-唯讀檢視) 只從 `data.h5` metadata 讀取身分，無 metadata 的 run 身分未知。存檔格式不變。
+當時的 Results browser 停止用目錄名尾碼識別 run，改用 native metadata，或在缺 metadata 時以 saved 事件的成功輸出路徑比對 acquired 事件。自 2026-12-15 起，[Results browser](../adr/0092-experiment-figure-presentation.md#results-browser-唯讀檢視) 只從 `data.h5` metadata 讀取身分，無 metadata 的 run 身分未知。存檔格式不變。
 
 ## 如何辨識
 
@@ -78,7 +78,7 @@ Native 根屬性仍是 zcu.container 3.0，docs/cfg 與 docs/metadata 的形狀�
 
 這次變更不遷移、不重命名舊輸出。2026-12-14 新增的[離線改名工具](2026-12-14-legacy-run-names.md)只處理目錄名為 run_id 的歷史匯入；其他舊輸出仍不改名。
 
-歷史 Labber 沿既有 reader 讀取，沒有 snapshot 時不補造。讀 comment 的 consumers 忽略不支援的 keys，新增 snapshot 不要求升 wire 或 Container 版本。
+離線遷移不補造歷史 comment 缺少的 snapshot。[遷移的 comment decoder](../../migrations/storage_migration/labber_comment.py)只解讀 `cfg`、`comment` 和 `timestamp`，不映射的 key 留在保全的原始 Labber 檔；Native runtime 不靠此 decoder 讀舊資料。當時新增 snapshot 不需升 wire 或 Container 版本。
 
 離線 storage migration 明確傳原有 experiment 加完整 run_id 的 native stem，因此既有 migration destination 與 resume 驗證不變。新規則只影響這次起由 runtime saver 產生的路徑。
 
