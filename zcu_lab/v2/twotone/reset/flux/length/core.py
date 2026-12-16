@@ -195,7 +195,7 @@ def _restore(data: GroupedLoadData[LengthCfg]) -> LengthResult:
 class LengthExp(Experiment[LengthResult, LengthCfg]):
     Options: ClassVar[type[LengthAnalyzeOptions]] = LengthAnalyzeOptions
 
-    # ADR-0069: preserve historical data axes and export only the mean IQ to Labber.
+    # ADR-0063: preserve historical data axes and export only the mean IQ to Labber.
     AXES_SPEC: ClassVar[GroupedAxesSpec[LengthResult, LengthCfg]] = GroupedAxesSpec(
         variables=(
             VariableSpec(

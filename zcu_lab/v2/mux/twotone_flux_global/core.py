@@ -194,7 +194,7 @@ def _plot_flux_maps_and_make_updater(
     def update(data: NDArray[np.complex128]):
         artists = []
         for row, (_, heatmap, line, slice_label) in enumerate(panels):
-            # ADR-0069: remove each bias spectrum's IQ background before taking magnitude.
+            # ADR-0092: remove each bias spectrum's IQ background before taking magnitude.
             contrast = np.abs(minus_background(data[row], axis=1))
             valid = np.flatnonzero(np.all(np.isfinite(data[row]), axis=1))
             history = np.full((2, frequencies.shape[1]), np.nan)
@@ -224,7 +224,7 @@ class TwotoneFluxGlobalExp(Experiment[MuxFluxResult, TwotoneFluxGlobalCfg]):
         mux_flux_spec(
             TwotoneFluxGlobalCfg,
             tag="mux/twotone_flux_global",
-            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+            # ADR-0063: Removing persisted initial_delay requires a new cfg major.
             cfg_schema_version="6.0",
         )
     )

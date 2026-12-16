@@ -257,7 +257,7 @@ class RBExp(Experiment[RBResult, RBCfg]):
         ),
         result_type=RBResult,
         cfg_type=RBCfg,
-        # ADR-0069: Replacing drive and phase_pair with gate requires a new cfg major.
+        # ADR-0063: Replacing drive and phase_pair with gate requires a new cfg major.
         cfg_schema_version="9.0",
         tag="two_qubit/rb",
         result_builder=restore_result,

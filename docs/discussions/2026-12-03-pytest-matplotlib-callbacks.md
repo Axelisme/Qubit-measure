@@ -17,27 +17,20 @@ basis:
 
 ## 結論
 
-2026-12-03，使用者對 pytest 專用的 callback 預設處理器回覆「好，採用」。外層 pytest 在載入 conftest 前安裝補丁，新 registry 省略例外處理器時使用 Matplotlib 的 `None`，重拋原例外並保留 traceback。明定的處理器原樣保留。巢狀 pytest 結束不還原外層設定，只有外層結束才還原。做法與邊界記在 [tests README](../../tests/README.md#pytest-中的-matplotlib-callback)。
+2026-12-03，使用者選擇只在 pytest 改 Matplotlib 的 callback 預設處理器。新建的 registry 若沒明填處理器，就用 `None` 重拋原例外並保留 traceback。明填的處理器不動，產品與 pytest-qt 的例外捕獲也不改。現行安裝與還原時機見 [pytest 中的 Matplotlib callback](../../tests/README.md#pytest-中的-matplotlib-callback)。
 
-## 問題
+## 為什麼改預設處理器
 
-在 main `791ff8f18` 與 Matplotlib 3.11.0 的 pytest 對照中，讓 Agg canvas 的 `draw_event` callback 故意拋出 `ValueError`。進程沒有 `QApplication` 時，pytest 判定案例失敗。同一進程先取得 `qapp` 後，Matplotlib 把 callback traceback 印到 stderr，pytest 卻判定案例通過。先跑過哪些測試，因而改變了同一個 callback 錯誤的結果。
+用 main `791ff8f18` 與 Matplotlib 3.11.0 在 pytest 對照：讓 Agg canvas 的 `draw_event` callback 拋出 `ValueError`。沒有 `QApplication` 時案例失敗；進程先取得 `qapp` 後，Matplotlib 只把 traceback 印到 stderr，案例卻通過。同一個錯誤會不會被測到，取決於前面跑過哪些測試。
 
-## 考慮過的選項與比較
+選定的補丁委派公開的 `CallbackRegistry` 建構入口，讓 canvas、Axes 等新建 registry 都有一致的預設行為，不巡覽舊 registry，也不讀 Matplotlib 私有狀態。外層 pytest 在載入 conftest 前安裝，巢狀 pytest 結束不還原，直到外層結束才還原。[Qt 進程守衛的裁定](2026-11-27-qt-app-owner.md#結論)另管 app 所有權與 Qt slot、虛擬方法例外，這次不改。
 
-- 在 pytest 期間委派公開的 `CallbackRegistry` 建構入口，只改省略處理器的預設值。這個做法涵蓋 canvas、Axes 和其他新建 registry，不巡覽已建立的 registry，也不依賴 Matplotlib 私有狀態。採用。
-- 沿用 [2026-11-27 的 Qt 所有權與捕獲決策](2026-11-27-qt-app-owner.md)。仍由 `qapp` 按需提供一個進程共用的 app。Qt slot 和虛擬方法的例外仍由 pytest-qt 捕獲；本次處理的是 Matplotlib registry 內原本可能只列印的例外。
+- 只改單一 canvas 的公開例外處理器，對照證實會漏掉另一個 canvas 和 Axes。
+- 掃描 stderr 會把一般診斷和例外混在一起。
+- Worker 啟動就建 app，只會讓 Matplotlib 提早進入列印例外的 Qt 分支。
 
-## 被否決的選項與理由
-
-- 只設定單一 canvas 的公開例外處理器。對照證實另一個 canvas 和 Axes 的 registry 仍用各自的預設處理器。
-- 掃描 stderr 判定測試失敗。一般診斷也會寫 stderr，不能用輸出位置區分例外和正常訊息。
-- 在 worker 啟動時先建 `QApplication`。這會讓 Matplotlib 更早進入只列印 callback 例外的 Qt 分支，不能讓原本被吞掉的例外造成測試失敗。
-
-## 留下的問題
-
-選用重拋預設可能揭露原本被吞掉的測試錯誤。這次沒有改產品例外政策，也沒有處理已刪除 Qt canvas 的 pending idle draw。
+重拋可能揭露原先吞掉的測試錯誤。本次不處理 Qt canvas 已刪除時仍排隊的 idle draw。
 
 ## 依據
 
-原始對照與單一 canvas 探針的工作檔未入庫。上文記下了足以區分選項的結果。Matplotlib 3.11.0 的 [`CallbackRegistry` 文件](https://matplotlib.org/3.11.0/api/cbook_api.html#matplotlib.cbook.CallbackRegistry)說明預設處理器與 `None` 的行為。[pytest 回歸測試](../../tests/test_pytest_matplotlib_callbacks.py)用真實 pytest 核對有、無 app 的失敗結果及原 traceback，也檢查正常 callback、一般 stderr、明定處理器與巢狀還原。
+原始對照和探針未入庫。[Matplotlib 3.11.0 的 CallbackRegistry](https://matplotlib.org/3.11.0/api/cbook_api.html#matplotlib.cbook.CallbackRegistry)說明預設處理器與 `None` 的行為。[回歸測試](../../tests/test_pytest_matplotlib_callbacks.py)從 pytest 結果核對有、無 app 時的原例外、正常 callback 和 stderr、明填處理器與巢狀還原。

@@ -16,7 +16,7 @@ superseded_by: null
 
 單 ADC、單平頂 tone、1 至 2 個不退化的腔 mode 且走 integrated projection chain 時，無跳的發次直接取表。有跳的發次在編譯的 CTMC wave 呼叫內做離散積分。每波先抽等待時間再抽目的態，事件、內容及 receiver noise 的順序不變。若有跳的 IQ 太接近半整數，用原路徑重算有跳發次。其他輸入用通用路徑。
 
-符合 [ADC raw plan 壽命](../adr/0078-evolution-module-boundary.md#adc-raw-plan-的-owner-與壽命)的 active batch 可重用位元相同輸入的 driven solve。腔場基線只在同一 waveform 且 float64 pulse age 完全相等時重用，表最多 4 MiB。解調仍用原絕對時間。不共用含 noise 的結果，也不合併相近的時間。
+符合 [ADC raw plan 壽命](../adr/0094-simulation-readout.md#integrated-raw)的 active batch 可重用位元相同輸入的 driven solve。腔場基線只在同一 waveform 且 float64 pulse age 完全相等時重用，表最多 4 MiB。解調仍用原絕對時間。不共用含 noise 的結果，也不合併相近的時間。
 
 ## 實測
 

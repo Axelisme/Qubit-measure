@@ -144,17 +144,14 @@ def validate_transition_frequencies(transitions: TransitionDict) -> None:
 def energy2linearform(
     energies: NDArray[np.float64], transitions: TransitionDict
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """
-    將能量E轉換為線性形式B,C的躍遷頻率,使得aE的能量對應到|aB+C|的躍遷頻率,其中a可以是任意實數
+    """Return (B, C) so scaling energies by a gives frequencies abs(a*B + C).
 
-    Parameters:
-    energies: numpy 陣列, 形狀 (N, M), 其中 N 是通量數量, M 是能量級別
-    transitions: TransitionDict, 定義允許的躍遷
-
-    Returns:
-    B: numpy 陣列, 形狀 (N, K), 其中 N 是通量數量, K 是過渡數量
-    C: numpy 陣列, 形狀 (N, K), 其中 N 是通量數量, K 是過渡數量
-    names: list, 過渡名稱
+    energies has shape (flux points, levels) in GHz. transitions selects
+    supported categories and zero-based level pairs, with offsets in GHz.
+    Supply enough levels for all indices and multiphoton orders. Missing
+    required offsets raise ValueError; out-of-range indices raise IndexError.
+    B and C have shape (flux points, selected transitions), in GHz, in the
+    same column order as energy2transition. No labels are returned here.
     """
     N, M = energies.shape
     K = sum(len(v) for v in transitions.values() if isinstance(v, list))
@@ -210,16 +207,14 @@ def energy2linearform(
 def energy2transition(
     energies: NDArray[np.float64], transitions: TransitionDict
 ) -> tuple[NDArray[np.float64], list[str]]:
-    """
-    將能量E轉換為躍遷頻率。
+    """Return transition frequencies in GHz and one label per frequency column.
 
-    Parameters:
-    energies: numpy 陣列, 形狀 (N, M), 其中 N 是通量數量, M 是能量級別
-    transitions: TransitionDict, 定義允許的躍遷
+    energies and transitions follow energy2linearform's shape, category and
+    level requirements; its validation errors propagate. Frequencies are
+    abs(B + C) in the same order as the coefficient columns.
 
-    Returns:
-    fs: numpy 陣列, 形狀 (N, K), 其中 N 是通量數量, K 是過渡數量
-    names: list, 過渡名稱
+    When adding a category, keep these labels and the coefficients in sync
+    with search_models.count_max_evals and its search-side projection.
     """
     _, M = energies.shape
 
@@ -232,16 +227,16 @@ def energy2transition(
         names.append(f"{i} -> {j} blue side")
     for i, j in transitions.get("red side", []):  # E = abs(E_ji - r_f)
         names.append(f"{i} -> {j} red side")
-    for i, j in transitions.get("mirror", []):  # E = 2 * sample_f - E_ji
+    for i, j in transitions.get("mirror", []):  # E = sample_f - E_ji
         names.append(f"{i} -> {j} mirror")
-    for i, j in transitions.get("mirror blue", []):  # E = 2 * sample_f - E_ji - r_f
+    for i, j in transitions.get("mirror blue", []):  # E = sample_f - E_ji - r_f
         names.append(f"{i} -> {j} mirror blue")
-    for i, j in transitions.get("mirror red", []):  # E = 2 * sample_f - r_f + E_ji
+    for i, j in transitions.get("mirror red", []):  # E = sample_f - r_f + E_ji
         names.append(f"{i} -> {j} mirror red")
     for n in range(2, M):
         for i, j in transitions.get(f"transitions{n}", []):  # E = E_ji / n
             names.append(f"{n} {i} -> {j}")
-        for i, j in transitions.get(f"mirror{n}", []):  # E = 2 * sample_f - E_ji / n
+        for i, j in transitions.get(f"mirror{n}", []):  # E = sample_f - E_ji / n
             names.append(f"{n} {i} -> {j} mirror")
 
     return fs, names

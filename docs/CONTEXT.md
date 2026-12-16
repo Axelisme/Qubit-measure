@@ -87,7 +87,7 @@ _Avoid_: cached observation, setup result, sweep values
 _Avoid_: live program cfg, environment snapshot
 
 **Simulation Environment Snapshot（模擬環境快照）**:
-一個 round 執行時固定的環境值與設定識別。它與該次 acquire 的量測要求及 round 抽樣身份共同構成模擬輸入，見[模擬環境 ADR](adr/draft/simulation-environments.md#每-round-捕捉輸入不承接前次量子態)。
+一個 round 執行時固定的環境值與設定識別。它與該次 acquire 的量測要求及 round 抽樣身份共同構成模擬輸入，見[ADR-0097〈每輪輸入〉](adr/0097-simulation-environment.md#每輪輸入)。
 _Avoid_: Run-level Device Snapshot, live device reference
 
 **Experiment Result**:
@@ -127,7 +127,7 @@ _Avoid_: multi-file workaround, sidecar artifact
 _Avoid_: result file, run handle
 
 **Writeback**:
-把分析成果以 Parameter、Module 或 Record proposal 提交到持久工作點的流程，與保存量測資料檔不同。GUI 寫回到命令當下選定的 point，歷史參數環境只供提案求值，見 [ADR-0008](adr/0008-cfg-editor-session.md) 與 [ADR-0067](adr/0067-gui-application.md)。
+將分析提案提交到作用中的持久文件，不是保存量測資料檔。GUI Apply 的目的地可為 Global 或選定的 point；歷史參數環境只供提案求值，見 [ADR-0008〈Writeback proposal 與提交〉](adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 _Avoid_: save, auto-apply, calibration sync
 
 ## 分析與 waveform
@@ -163,7 +163,7 @@ Agent 可使用的入口依抽象程度分成實驗環境、GUI／Notebook、rec
 _Avoid_: operation layer, control level
 
 **Recipe**:
-把一種常用單次實驗包裝成少量參數的自動 GUI 操作，其餘參數自動推導。Agent 把它當成一個整體，控制輸入、接受輸出，中途只在 recipe 宣告的判斷交接處協作。
+編排既有 GUI 操作的自動流程，可跨多個 tab 或實驗。Agent 提供作者宣告的輸入、接收輸出，只在宣告的判斷交接處介入，見 [ADR-0075〈四層〉](adr/0075-agent-interface-layers.md#四層)。
 _Avoid_: workflow, macro, script
 
 **判斷交接（Decision Handoff）**:
@@ -171,7 +171,7 @@ _Avoid_: workflow, macro, script
 _Avoid_: error, prompt, interrupt
 
 **Workflow**:
-一次設定後執行跨多次 Experiment Run 的流程，例如 overnight 或 T1 over flux。中途只在 workflow 宣告的判斷交接處與 agent 協作。
+由 Measure 承載、用自己的 runtime 執行而不經實驗 tab 的實驗流程。一次 Workflow Run 共用同一份 lease，判斷交接時不釋放，見 [ADR-0062〈一個 Run 的 Operation〉](adr/0062-experiment-workflow.md#一個-run-的-operation)。
 _Avoid_: recipe, batch script, DAG plan
 
 **跨實驗分析**:
@@ -181,7 +181,7 @@ _Avoid_: single-run analysis, tab analysis
 ## 操作憑證
 
 **Permit**:
-呼叫受保護 GUI 操作前，對該次請求已檢查的前置條件憑證。它不表示操作期間的硬體資源仍然可用，也不需釋放。
+Measure 舊設計中，證明當次 GUI 請求已通過前置條件檢查的憑證，不分配或佔用硬體。現行直接檢查，不再發 Permit，見 [ADR-0066〈問題與決策〉](adr/0066-operation-lifecycle.md#問題與決策)的放行與 lease 分工。
 _Avoid_: lease, operation handle
 
 **Exclusion Lease**:

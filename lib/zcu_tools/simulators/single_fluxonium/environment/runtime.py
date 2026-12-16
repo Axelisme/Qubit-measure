@@ -872,8 +872,8 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     soccfg is the required caller-owned QICK compile profile built from independent
     board YAML. It must include the configured drive/readout channels; this builder
     does not infer board capabilities or channel counts from physical wiring.
-    Startup applies initial once in fixed A/V units. Returned SimulationEnvironment
-    owns the manager; caller closes its devices, or transfers each to the GUI.
+    Startup applies initial once in fixed A/V units. See SimulationEnvironment
+    for explicit close and transfer of the SoC and individual drivers to the GUI.
     Source models/plans remain lazy. Every configured microwave generator and
     the readout generator, plus the optional fast-flux generator, bind to the one ADC
     for transport admission. The planner still requires readout-generator ADC

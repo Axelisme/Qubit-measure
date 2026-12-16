@@ -11,7 +11,22 @@ READOUT_CHAIN_STATISTICS: Final = 49
 
 @dataclass(frozen=True)
 class ReadoutChainSums:
-    """The 49 readout-chain sums of each wait point and their two term counts."""
+    """Sum layout for each wait point, using one-based statistic numbers.
+
+    Write a, b for the first and second complex IQ reads of a block and
+    m = (a + b) / 2 for their mean. For adjacent blocks let m' be the next mean.
+    Each complex sum occupies two columns (real, imaginary). Within each
+    four-column product entry P(x, y), the order is Re(x*conj(y)),
+    Im(x*conj(y)), Re(x*y), Im(x*y), each summed over the indicated terms.
+
+    - 1–2: m**3; 3–4: m**4.
+    - 5–8: P(m, m'); 9–12: P(m, m'**2); 13–16: P(m**2, m');
+      17–20: P(m**2, m'**2). These use adjacent blocks within a round.
+    - 21–24: P(a, b); 25–28: P(a, b**2); 29–32: P(a**2, b);
+      33–36: P(a**2, b**2). These use reads within each block.
+    - 37–38: a; 39–40: a**2; 41–42: b; 43–44: b**2; 45: abs(a - b)**2.
+    - 46–49: P(m, m'**3), again over adjacent blocks within a round.
+    """
 
     sums: NDArray[np.float64]
     """Shape (points, 49). Column k - 1 holds statistic k; NaN means unmeasured."""

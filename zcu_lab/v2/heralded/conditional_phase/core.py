@@ -351,7 +351,7 @@ class ConditionalPhaseHeraldedExp(
         ),
         result_type=ConditionalPhaseHeraldedResult,
         cfg_type=ConditionalPhaseHeraldedCfg,
-        # ADR-0069: Replacing drive with gate requires a new cfg major.
+        # ADR-0063: Replacing drive with gate requires a new cfg major.
         cfg_schema_version="6.0",
         tag="two_qubit/conditional_phase_heralded",
         result_builder=restore_result,

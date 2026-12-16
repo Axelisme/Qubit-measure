@@ -638,7 +638,7 @@ def apply_writeback(
         origin=evidence.origin,
         payload=payload,
     )
-    # ADR-0063: acceptance precedes writes; no group rolls back another.
+    # ADR-0008: acceptance precedes writes; no group rolls back another.
     target.ledger.append(event)
     parameters: list[ParameterUpdate] = []
     parameter_indices: list[int] = []

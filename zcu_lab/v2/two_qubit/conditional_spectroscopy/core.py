@@ -286,7 +286,7 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
             ),
             result_type=SpectroscopyResult,
             cfg_type=SpectroscopyCfg,
-            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+            # ADR-0063: Removing persisted initial_delay requires a new cfg major.
             cfg_schema_version="9.0",
             tag="two_qubit/conditional_spectroscopy",
             result_builder=restore_result,

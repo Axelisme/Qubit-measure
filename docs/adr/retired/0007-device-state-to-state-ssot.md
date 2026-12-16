@@ -12,7 +12,7 @@ status: retired
 
 `DeviceService` 私藏了一份 live device 狀態 `self._snapshots: dict[str, DeviceSnapshot]`，在主線
 terminal slot 直接寫它。這違反既有核心不變式（**所有 State 寫入只在 Qt 主線；worker 唯一允許的副作用是
-emit Qt signal**，見 ADR-0002）：那份本該屬於 `State`、被 version table 治理的狀態，被
+emit Qt signal**，見 [退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找)）：那份本該屬於 `State`、被 version table 治理的狀態，被
 service 繞過 State 持有了。
 
 連鎖症狀：
@@ -24,7 +24,7 @@ service 繞過 State 持有了。
 - persistence 協調邏輯散在 Controller 的 `_on_device_connected`/`_on_device_disconnected`/`forget_device`
   handler，與「Controller 是薄 façade」的契約矛盾。
 
-> 註：ADR-0002 曾述「device 在 gui 外的 `GlobalDeviceManager`，本就不經 State」。本 ADR **修正**該前提：
+> 註：[退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找) 曾述「device 在 gui 外的 `GlobalDeviceManager`，本就不經 State」。本 ADR **修正**該前提：
 > device **狀態** 進 State（bump 移入 State mutator）；`GlobalDeviceManager` 只持 **live driver 物件**。
 
 ## 決策

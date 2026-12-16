@@ -3,7 +3,7 @@ date: 2026-10-15
 status: superseded
 superseded_by: docs/discussions/2026-10-16-ftf-simulation-speedup.md
 related:
-  - docs/adr/draft/simulation-environments.md
+  - docs/adr/0078-evolution-module-boundary.md
   - docs/discussions/2026-10-13-simulation-environment-ftf-preset.md
 basis:
   - "repo@57f3370d3e24301b7554bf90ef8180f20c9c6b23，文件整理時HEAD；研究來源與既有未提交文件不在此commit內"
@@ -11,88 +11,32 @@ basis:
   - "既有GPU CZ研究：Linux Intel Arc、OpenCL、driver 26.35.39758、FP64；本輪未新增外部資料調查"
 ---
 
-# 離線GPU建庫、分段演化與插值重用
+# 離線建庫與插值重用（已取代）
 
 ## 結論
 
-這次討論把重點從「每次模擬都要快速建表」轉為「離線建立可重用檔案，模擬時載入並插值」。使用者認為一輪使用中的simulation YAML通常不變，因此建庫成本可以跨多次掃描攤提。
+2026-10-15，使用者選擇離線預建傳播子檔案，模擬時載入及插值。一輪使用中的 simulation YAML 通常不改，可跨掃描攤建庫成本。當時有 CPU 建表與插值原型，正式載入未驗證；GPU 平行建庫仍是提案。10-16，使用者指出 FTF 一定有耗散，除非找到支援耗散的算法，否則可以刪離線 U 表。使用者後來同意移除離線 U 表及 exact density record；[FTF 模擬加速的 runtime 路線](2026-10-16-ftf-simulation-speedup.md)用按需建立、含耗散的常數 flux 傳播子處理平頂段：當時採 flux 值量化與 secular 解析演化，gate 段改用 runtime 分段快取。刪除排在原模擬環境工作收票之後，模擬環境 ADR 也要同步更新；表的依賴與失效規則由它決定，不由這篇原型紀錄另訂。當時的重算式重播方向後續也變更，見[ADR-0097〈Debug 接線〉](../adr/0097-simulation-environment.md#debug-接線)。
 
-使用者先確認：「但我覺得目前的路線可行：預先計算成檔案，模擬時載入並插值。」之後補充：「認同，通常模擬yaml參數在一輪使用中不怎麼會變。」最後要求整理「離線GPU平行建庫，模擬時插值演化，分段模擬以及快取等」。
+## 當時如何分段與重用
 
-當時CPU prototype已提供數值與速度證據，GPU平行建庫則是下一條路線，不是已完成能力。決策由[模擬環境ADR](../adr/draft/simulation-environments.md#分段引擎與重算式重播)擁有。本文保存比較、使用者修正與留下的問題，不授權恢復已暫停的研究或正式實作。
+在[前案的 two-qubit gate 與每點成本目標](2026-10-13-simulation-environment-ftf-preset.md)下，這次比較如何重用演化，包含取得 gate 參數的前置量測。每點積分會重複工作，預先算完所有 amplitude、frequency、phase 與波形又太貴。試驗先後涵蓋標準 pulse、振幅插值、相位接續、雙路振幅和短平台頻率重用。原型對選定範圍建表後在記憶體求值，雖已輸出 NPZ，未驗證正式載入及快取管理。
 
-## 問題
+分段時仍按連續 envelope 與 carrier 細步積分，每段存一個演化矩陣，不把包絡變成階梯。不能在邊界任意重設相位或態；分段耗散的誤差與插值誤差分開。固定 YAML 也不保證逐 round 的實際 flux 相同。磁碟插值表能求新設定，exact 快取只重用完全相同條件，兩者都不重用獨立 shot 的隨機結果。
 
-目標是支援two-qubit gate與取得gate參數的前置量測，同時保留可負擔的物理因素，讓完整模擬平均每點接近一秒。直接積分每個掃描點會反覆計算相同模型；但完全預算所有amplitude、frequency、phase與波形組合又會造成高維建庫成本。
+相比每次重建、首用建整表或逐點 lazy 累積，使用者選擇離線建表，分開揭露建庫、首次載入與 warm 求值。Tensor 插值需要指定完整格點，但不必先建所有表。可按 pulse family 或區塊建小表，也可保存部分格點再續做；逐點 lazy、adaptive refinement 和區塊接縫當時未驗，不能沿用完整表的精度。嘗試直接以兩個完整單路 U 合成雙路解，已有比較的 population 差約 `9.51e-4`，不支持替代。
 
-當時研究逐步驗證了標準pulse、amplitude插值、phase接續、雙路amplitude及短平台片段的frequency重用。使用者追問後，Agent澄清：研究當時是一次建立選定範圍的表，再在記憶體中求值，雖然已輸出NPZ，尚未驗證正式載入與快取管理。
+## CPU 原型的精度和成本
 
-另一個澄清是「分段」的意思。建庫時仍按原本的連續envelope與carrier細步積分，每段保存一個演化矩陣，不把波形改成水平階梯。片段邊界不允許任意重設phase或量子態。耗散另以分段方式施加，其誤差與插值誤差分開。
+數字來自截至 10-15 的本機研究。`57f3370d3` 是整理本文的 tracked 基準，不包含研究檔；本文沒有記各輪量測 commit，最新完整 spectroscopy 也未補專屬 manifest。
 
-## 考慮過的選項與比較
+- 雙振幅插值用相同時間積分步長。四階 25 個直接格點、係數 3.91 MiB；六階 49 點、7.66 MiB。階數是插值階數；density 與 bath 成本不變，不能推定整段 warm 也快兩倍，當時沒有公平的分階計時。四階跑 512 個 LO-reset 雙路 pulse，population 最大絕對差 `2.65e-7`，trace 偏離 `7.49e-7`。Agent 初判略超保守的 population 研究門檻，使用者要求比較相對誤差與成本。相對於 0 至 1 的滿刻度，差值是 0.265 ppm，實際 population 的相對差仍需相應分母，尤其是近零 leakage；原始逐項參考值未保存。不能把絕對誤差當 gate infidelity，四階仍是候選，沒有正式採用或排除，研究門檻不能當產品規格，應看 frequency、π amplitude、RB／gate 參數偏差及成本。
+- 弱 spectroscopy 的 Q1 振幅 0.002 GHz、平台 1,000 ns、兩個 20 ns sin² 邊緣、frequency 範圍 ±3 MHz，係數約 5.625 MiB。三組新 frequency／phase 對直接解的最大 U 元素差約 `6.25e-9`，population 差約 `3.03e-10`。CPU 建庫約 63 秒，warm 約 9 ms／點，含一個 thermal 初態演化、耗散和十個 population effects，不含載入、GUI、I/Q、抽樣或 packing。載入當時沒量。
+- 把同一次 build 與 warm 分項攤回 25／81 點，估每點 2.53／0.787 秒；加初始化和 JIT，為 2.75／0.857 秒；再加三組直接驗證，是 7.32／2.27 秒。這三對是加總，不是獨立 cold-start 實測，也不是完整 acquire 驗收。
 
-### 離線檔案與執行期工作
+## 為什麼 GPU 先放在離線格點
 
-討論比較了每次執行重建、首次需要時建整張表、逐點lazy累積，以及離線預建檔案。使用者選擇的方向利用了固定YAML的使用模式，將建庫、首用載入及warm求值分開。
+較早的 FP64 GPU CZ 試驗在 Linux Intel Arc OpenCL 上，81 個設定整批約 11.106 秒、攤每設定 0.13711 秒，同場 CPU 2 workers 為 0.23517 秒／設定，GPU 約快 1.72 倍。這是批次演化，不是建庫或單點延遲；準備、分析和 I/Q 仍有 CPU 成本，當時沒有可報的 utilization 或 occupancy 百分比。另一個長平頂比較，GPU 全程逐步積分輸給 CPU 週期重用。這支持先減重複工作再選硬體，不排除還沒實作的 GPU 分段重用，也不能把 1.72 倍套到離線建庫。當時提議 GPU 批次建立彼此獨立的格點；最近幾輪實際建表與插值都在 CPU，GPU 常駐表、跨設定或初態的批次演化與傳輸成本未驗。
 
-目前tensor插值需要指定格點才能形成一張完整表，但這不要求建立所有表。按pulse family或參數區塊建立小表、將未完成格點先存檔再續建，都可作為部分建庫方式。逐點lazy、adaptive refinement與區塊接縫尚未驗證，不能沿用完整表的精度宣稱。
+## 被接替前還沒解的問題
 
-磁碟表、記憶體快取與exact-setting快取服務不同用途。插值表可求新設定，exact快取只重用完全相同條件；兩者都不能重用上一個獨立shot的隨機輸出。固定YAML也不等於所有物理輸入固定，round間device flux仍須依實際模型核對。具體依賴與失效規則見ADR，不由本快照另訂。
-
-### 精度與四／六階成本
-
-雙amplitude研究中，四階用25個直接格點，六階用49個。係數分別約3.91及7.66MiB。兩者使用相同時間積分步長，階數指插值，不是solver階數。格點與係數約減半，不代表完整warm演化也快兩倍，因為density與bath成本不變；當時沒有公平的分階計時。
-
-四階在512個LO-reset雙路pulses後，population最大絕對差約2.65e−7，trace偏離約7.49e−7。Agent原先依保守研究門檻判為未通過長sequence。使用者指出：「看起來還是夠小啊？相對誤差多少？那四階與六階的模擬成本呢？」
-
-這個修正指出了驗收重點。2.65e−7相對0～1滿刻度只有.265ppm；相對實際population仍需對應分母，尤其近零leakage不能只看相對誤差。當時未保存逐項reference population，不能報實際最大相對誤差。研究門檻不是產品要求，最後應比較取得的frequency、π amplitude、RB／gate參數偏差與成本。四階仍是實用候選，並未正式採用或排除。完整數值記在雙 amplitude 報告中，該報告是本機工作檔，沒有入庫。
-
-### 最新CPU表的成本
-
-完整弱spectroscopy案例以Q1 .002GHz振幅、1000ns平台、兩個20ns sin²邊緣及±3MHz frequency範圍建表。係數約5.625MiB。三組新frequency／phase對完整直接解的最大U元素差約6.25e−9，population差約3.03e−10。
-
-該次CPU建庫約63秒，warm平均約9ms／點。Warm包含一個thermal初態的完整演化、耗散及十個population effects，不含檔案載入、GUI、I/Q、sampling與packing。它不是完整acquire的一秒驗收。
-
-先前將建庫攤入每次掃描時，25點約2.53秒／點、81點約.787秒／點；加初始化及JIT後分別約2.75與.857秒。再加本輪三組直接驗證則約7.32與2.27秒。這些是單次build與warm分項加總，不是獨立cold-start重測。使用者確認離線檔案路線後，建庫及驗證成本仍揭露，但不要求每次使用重付。載入成本當時尚未量測。
-
-### GPU適合放在哪裡
-
-較早的FP64 GPU CZ研究，81設定整批約11.106秒，每設定攤提.13711秒，同場CPU 2 workers為.23517秒，GPU約快1.72倍。這是批次演化，不是GPU建庫或單點latency。準備、分析與末端I/Q仍有CPU工作；沒有GPU utilization或occupancy百分比可報。
-
-另一輪長平頂比較中，GPU全程逐步積分輸給CPU的週期重用。這支持先減少重複工作，再選硬體，而不是把所有積分照搬GPU。它也沒有否定尚未實作的GPU分段重用。
-
-討論因而把GPU的下一個用途放在離線獨立格點批次建庫。當時最近幾輪建表與插值全在CPU；GPU常駐表、跨設定／初態批次演化及transfer成本尚待驗證。不能把既有1.72倍直接套到新建庫流程。
-
-## 被否決的選項與理由
-
-- 把每次模擬重建全部格點當成必要成本。固定設定與檔案重用讓它不必每次發生，但離線成本仍須揭露。
-- 把完整tensor的指定節點需求解讀成不能部分建庫。可以先按family／區塊建立完整小表；零散插值則需要不同方法。
-- 把分段當成envelope階梯化。這不是目前prototype的算法，會混淆積分精度與片段重用。
-- 只因四階略超保守population門檻就排除它。實際用途應看observable、最終參數與成本，不能用研究門檻代替需求。
-- 用兩個完整單路U直接組合取代雙路解。現有對照的population差約9.51e−4，不支持該替代。
-- 用CPU warm的9ms或舊GPU batch數字宣稱整個模擬環境達標。兩者覆蓋的工作量都有限，載入與正式acquire尚未驗收。
-
-## 留下的問題
-
-表格式、model identity、版本與完整性、缺表行為、分區策略、4GB快取的host／GPU歸算及eviction仍待設計。NPZ只是研究格式。GPU建庫需要在相同格點及精度下和CPU比較，並記錄傳輸、初次編譯與峰值記憶體。
-
-完整雙路amplitude／frequency／phase覆蓋、更大basis、長continuous-phase序列與既有flux動態目標仍有缺口。固定DC表不能宣稱支援flux pulse或任意waveform。四／六階還要比較校準參數偏差，不能從滿刻度ppm直接推定gate infidelity。
-
-當時active goal已暫停。這次只有文件整理授權，沒有啟動新研究、修改正式程式、建立lanes或landing。
-
-## 依據
-
-- 現行方向與引用原話：[模擬環境ADR](../adr/draft/simulation-environments.md#分段引擎與重算式重播)。
-- 研究產物包括：task spec、離線表細節、本輪交接，以及單路 phase／amplitude、frequency 平台、完整 spectroscopy 原始 JSON、GPU CZ、CPU／GPU batch 比較等報告。它們都是本機工作檔，沒有入庫；本文的數字已寫在正文。
-
-這些研究產物沒有隨 repo commit 保存。交接須另保留來源、JSON、NPZ及既有manifest。最新完整spectroscopy輪次尚未補專屬manifest；上述數字依原始JSON／log，不宣稱已有完整封存。本文的commit與外部版本見frontmatter，沒有新增第三方效能結論。
-
-## 後記（2026-10-16）
-
-使用者在 sim-speed 的討論中指出：「因為一定有耗散，離線U表機制可以刪除了，除非你找到可以支援耗散的算法」。之後同意刪除離線 U 表與 exact density record。
-
-本文的離線建庫路線因此被取代：
-- 固定 DC、constant plateau 改由 flux 值量化加 secular 解析傳播子處理，在 runtime 以 lazy 方式建立並快取，含耗散。
-- gate 類區段改由 runtime 的分段 superoperator 快取處理。
-
-比較與理由見[FTF 模擬加速](2026-10-16-ftf-simulation-speedup.md)。刪除會等 measure-simulation-environment 收票後才進行，模擬環境 ADR 也會同步更新。
+表格式、模型身分與完整性、版本、缺表行為、分區、4 GB 快取在 host／GPU 的歸算及淘汰策略都未定。NPZ 只是研究格式。GPU 建庫應在相同格點及精度和 CPU 比，另記傳輸、初次編譯、峰值記憶體。雙路幅頻相覆蓋、更大基底、長 continuous-phase 序列和動態 flux 尚有缺口，固定 DC 表不能拿來宣稱支援 flux pulse 或任意 waveform。當時研究已暫停，這次只整理文件，沒有授權重啟研究或改正式程式。原始報告、JSON、NPZ 與 manifest 未入庫，本文不代替它們。

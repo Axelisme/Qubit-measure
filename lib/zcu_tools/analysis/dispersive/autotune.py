@@ -76,8 +76,17 @@ def sample_score(  # noqa: PLR0913
     g: float,
     bare_rf: float,
 ) -> float:
-    """The auto-tune objective at one (g, bare_rf): mean over sample fluxes of the
-    larger of the ground/excited norm-phase magnitudes. Higher = better match."""
+    """Score one (g, bare_rf) by how well either predicted line matches the spectrum.
+
+    params is (EJ, EC, EL); these energies, g, bare_rf and sp_freqs are in GHz.
+    sp_fluxs and nonempty sample_fluxs are in Phi/Phi0. Pass increasing 1D
+    spectrum axes and norm_phases[i, j] at (sp_fluxs[i], sp_freqs[j]). Return the
+    mean across sample fluxes of the larger of the two interpolated values.
+    Lookup clamps flux and predicted frequency to the grid edges; it never
+    extrapolates. A single bright band can score well without identifying g.
+    Invalid grid shapes or axes raise ValueError from interpolation; model
+    prediction failures propagate.
+    """
     rf_0, rf_1 = predict_dispersive_at(params, sample_fluxs, g, bare_rf)
     v0 = _interp_norm_phase(sp_fluxs, sp_freqs, norm_phases, sample_fluxs, rf_0)
     v1 = _interp_norm_phase(sp_fluxs, sp_freqs, norm_phases, sample_fluxs, rf_1)

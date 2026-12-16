@@ -1,73 +1,61 @@
-# Dispersive-shift analysis
+**讀者：** framework-dev、operator、agent。以已存 predictor 投影 one-tone 譜、調參並匯出接受的色散擬合。
 
-**讀者：** framework-dev、operator、agent。用已保存的 predictor 分析 one-tone 光譜並匯出色散擬合結果。
+# Dispersive-shift analysis
 
 ## Quick start
 
-在 repo 根目錄啟動本機 GUI：
+在 repo 根執行 `python -m apps.dispersive`。依序操作：
 
-```bash
-python -m apps.dispersive
-```
+1. 在 **Predictor:** 輸入與該批譜相配的 JSON 路徑並按 Enter，或用 **Browse…** [選檔](#predictor)。
+2. 用 **Load one-tone…** [選譜](#以-predictor-投影-one-tone)。載入後自動 preprocessing，完成時顯示 **Preprocess** 圖。
+3. 輸入 g 與 r_f（MHz）或拖滑桿，按 **Use these g / r_f** [接受結果](#調參與接受結果)。在 **Output:** 填結果檔路徑並按 [**Export**](#匯出)。要更新 global，再填 **Entry:** 與 **Qubit:**。
 
-1. 在 **Predictor:** 輸入路徑並按 Enter，或用 **Browse…** [選 predictor](#predictor)。不必開 entry。
-2. 用 **Load one-tone…** [選光譜](#以-predictor-投影-one-tone)。載入後自動 preprocessing，完成時顯示 **Preprocess** 圖。
-3. 輸入 g 與 r_f（MHz）或拖滑桿，再按 **Use these g / r_f** [接受結果](#調參與接受結果)。在 **Output:** 指定結果檔路徑並按 **Export**。要更新 global，再填 **Entry:** 和 **Qubit:** [重新匯出](#匯出)。
+[Dispersive Notebook](../../../../../notebook_md/analysis/dispersive.md) 示範同一套無 Qt 的投影與匯出入口。腳本直接用 `zcu_tools.analysis.dispersive` 分析，用 `zcu_tools.resources.predictor_file` 讀 predictor。控制介面範圍見 [ADR-0075〈L3 跨實驗整合分析〉](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。
 
-GUI 不開控制 socket。[Dispersive Notebook](../../../../../notebook_md/analysis/dispersive.md) 在開頭選 predictor 和結果檔路徑，手填 bare_rf，使用[同一個匯出函式](#export_dispersive_fit)。兩個選填欄位 `entry_path` 與 `component` 都有值才更新 global。腳本可直接用 `zcu_tools.analysis.dispersive` 分析，以 `zcu_tools.resources.predictor_file` 讀 predictor。分工見 [ADR-0075](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。
+## Predictor
 
-## Learn
+可選任何位置的 [v2 predictor](../../../../../docs/storage-format-history/predictor-v2.md)，例如 [Fluxdep 剛寫出的檔](../fluxdep/README.md#export)。欄位初始為空，接受 `~`；Browse 從欄位所指位置或程序工作目錄開始。投影只用檔內能量與 frame，不查 component。GUI 核對 Device 等輸入，不能從同名裝置判定是同一批量測；有 flux jump 時尤其不要用後來覆寫的檔代替。舊格式先依 [參數升級指南](../../../../../docs/parameter-upgrades.md#預覽與套用)升級。
 
-### Predictor
+新檔無效、缺 flux，或與已載入譜的 Device 或單位不相容時，保留現有 predictor、輸入及光譜。切換成功後，若能量、offset、各儀器的 period 或單位有變，使用原譜的掃描值與 acquisition snapshot 重算 flux 軸，清掉舊圖和已接受結果，並自動對重投影的譜執行 preprocessing。若參數完全相同，只換路徑；儀器排列順序不影響比較。
 
-Predictor 第一次空白，Browse 從程序工作目錄開始。可以選任何位置的檔案。路徑接受 `~`，Browse 也以展開後的位置為起點。成功載入後保留該路徑。`resources.predictor_file.load_predictor_file` 只讀 v2，`simulate.fluxonium` 驗證 EJ／EC／EL 的完整性與物理約束。舊 predictor 須先以 `scripts/upgrade_parameters.py` 升級。
+## 以 predictor 投影 one-tone
 
-投影用檔內 flux frame，不讀目前的 component 校準。Flux 以 Φ0 表示，計算式是 `offset + Σ(value[d] / period[d])`，period 可為負。Fluxdep 的[匯出器](../fluxdep/README.md#export_fluxdep_fit)可產生此檔。
+用 [共用 Source 區](../../widgets/README.md#spectrum-load) 選單檔或逐檔預覽。Skip 開啟時只停在 lab 宣告的 one-tone 掃 flux 譜，含 `onetone/flux_dep` 和 `OneTone/flux`。載入後顯示 `Loaded: <上層目錄/檔名>`，tooltip 是完整 realpath。
 
-新 predictor 必須包含已載入譜的 Device，且單位須與該譜相容。切換失敗保留 predictor、inputs 與已載入譜。切換成功後，如果 EJ／EC／EL、offset、各儀器的 period 或單位有變，用原譜的掃描值和 acquisition snapshot 重算 flux 座標。GUI 清除舊圖和接受結果，並自動對重投影的譜執行 preprocessing。所有參數都相同時只更新路徑，保留 flux 座標與結果；檔內儀器的排列順序不影響判定。
+Native 選 variable、device axis 和 Device；Labber 選 Device 並可交換頻率與 flux 的軸角色。Native 保留掃描軸的單位標籤；[`project_labber_spectrum`](../../../analysis/fluxdep/native.py) 一律回 `native`，不視為有記錄的單位。Device 必須在 predictor 名單內。[共用閉集合選單](../analysis_project/README.md#devicechoices)以 predictor 的儀器順序為準，沒有可預選的記錄時用首項。GUI 保存的頻率用 GHz。
 
-### 以 predictor 投影 one-tone
+預覽、載入與換 predictor 使用 [`project_onetone_flux`](#project_onetone_flux)。它以掃描軸取代被掃儀器的 snapshot 值，再用 predictor 與 snapshot 共有的其他儀器。其餘儀器當 0；預覽與主窗指名提示，不阻止載入，因此缺整份 snapshot 的 Labber 或舊 native 也可配多儀器 predictor。使用的值無效、單位[不相容](../../../analysis/README.md#多-device-flux-座標)或 native metadata 無效時拒絕，不當成缺席。讀 snapshot 時，[`snapshot_scalar_values`](../../../device/snapshot.py) 先拒絕明寫但空白的 `value_unit`。
 
-在 **Load one-tone…** 用 **File…** 選單檔，或用 **Folder…** 和 ◀ ▶ [逐檔預覽](../analysis_project/README.md#選擇原始光譜)。**Skip other experiments** 預設只停在 `onetone/flux_dep` 或 `OneTone/flux`。Load 初次從程序工作目錄開始，之後沿用上次位置。載入後顯示 `Loaded: <上層目錄/檔名>`；滑鼠停在標籤上可看完整路徑。
+## 調參與接受結果
 
-Native 明示 variable 和 device axis，預選規則見 [`NativeSpectrumDialog`](../analysis_project/README.md#nativespectrumdialog)。**Device** 下拉選單依 predictor 順序列出與檔案數值 snapshot 共有的儀器；沒有交集或 snapshot 時列出 predictor 的全部儀器。每次開檔時，lab 讀到的掃描儀器若在下拉選單中就預選它，否則用第一項。可手打 predictor 裡的任何名稱；predictor 沒有該名時，OK 停用並說明原因。**Axis** 只對 Labber 啟用，可交換 flux 與 frequency 角色。GUI 保存的頻率用 GHz。
+Preprocess 顯示背景及 bare_rf 線。r_f 從資料的 `median_rf` 起調。g 滑桿為 0–200 MHz，r_f 滑桿以 300 格跨資料頻率範圍。滑桿選用該格的值；數字欄按 Enter 或失焦時提交完整輸入，滑桿只顯示最近一格。超出範圍時滑桿停在端點，不截短輸入。g 須為有限非負數，r_f 須為有限正數；無效輸入留紅框和原因，計算沿用上次有效值。
 
-Load 預覽、載入與換 predictor 都用 [`project_onetone_flux`](#project_onetone_flux)。被掃儀器只取掃描軸，不重加 snapshot 值。其他儀器只有在 predictor 和 snapshot 裡都有記錄時才取值。有效值的單位用 `analysis.flux.require_compatible_device_units` 和 predictor 比對，掃描軸也用同一規則。`native`、`a.u.` 與空白未記錄單位，和任意單位相容；兩個已記錄的不同單位會報錯，不換算。Labber 軸投影為 `native`。
+拖 sample-flux 線只移線，放開才重算該點。調 g 或 r_f 後等 150 ms 再重算 sample dots。Auto tune 以 sample lines 定義目標，搜尋範圍與滑桿相同，超出範圍的起點限在端點，回填未取整的結果。
 
-Labber 和舊 native 即使沒有 snapshot，也能搭配多儀器 predictor。依使用者 2026-12-16 裁定，無論整份 snapshot 未記錄，或只缺某台儀器，該儀器都當 0。Load 預覽指名提示，不停用 OK；載入後主視窗保留提示，換 predictor 時更新。有記錄但值無效或不相容時報錯並指名。無效的 native metadata 也報錯，不當成缺席。
+按 **Use these g / r_f** 才以目前完整數值畫 ground／excited 預測線，並記錄這次接受的 g 和 bare_rf 供匯出。改欄位、拖滑桿或 Auto tune 不算接受。圖標題和匯出訊息的摘要不影響存檔精度。數值計算由 [`analysis.dispersive`](../../../analysis/dispersive/README.md) 及 [`simulate.fluxonium`](../../../simulate/fluxonium/prediction.py) 負責；固定解析度見 [`PREDICTION_RESOLUTION`](../../../analysis/dispersive/predict.py)。
 
-### 調參與接受結果
+## 匯出
 
-Preprocess 後，r_f 從 `median_rf` 起調。g 滑桿是 0–200 MHz，r_f 滑桿以 300 格跨資料的頻率範圍。移動滑桿就用該格的值。在欄位輸入後按 Enter 或離開欄位，滑桿只顯示最近的一格。輸入超出滑桿範圍時，滑桿停在端點，計算仍用輸入的值。g 必須大於或等於 0，r_f 必須大於 0，兩者都須是有限數值。無效輸入加紅框，tooltip 說明原因，計算沿用上次有效的值。
+Export 需要 **Output:** 路徑和已接受的結果。用[共用輸出與寫回欄位](../analysis_project/README.md#選填的寫回目標)選 Output 以及選填的 Entry／Qubit。Output 留空時，Browse 依載入譜建議檔名（例如 `onetone_dispersive.json`）。欄位不齊或選擇無效時，按鈕停用並說明原因。改寫回目標不會清除譜或 fit。路徑只在本次 GUI 保留。
 
-拖動 sample-flux 線時只移線，放手後重算該點。調整 g 或 r_f 後等 150 ms 再重算 sample dots，避免拖曳時每格都重算。Auto tune 用 sample lines 定義目標函式，搜尋範圍與滑桿相同。欄位值超出搜尋範圍時從端點開始搜尋，完成後把未取整的結果回填欄位。
+已有 Output 時，保留其中的 `plot_transitions`，覆寫其餘內容。有寫回時，更新所選 global 元件的 `ext.g` 和 `ext.bare_rf`（GHz），保留其它欄位及 `ext` 內容。元件未宣告 `ext` 時兩份檔都不寫。若 global 已提交但 Output 寫檔失敗，訊息會列出已更新的元件與欄位。
 
-按 **Use these g / r_f** 才以目前的完整數值執行預測、顯示 ground／excited 色散線並接受結果。Export 使用當時接受的值。圖標題與匯出訊息只顯示摘要，不改變檔案中的精度。編輯欄位、拖滑桿或 Auto tune 都不代表接受。`simulate.fluxonium.prediction.PredictionResolution` 使用 `qub_dim=15`、`qub_cutoff=30`、`res_dim=4`。
+## GUI 組裝與背景工作
 
-### 匯出
+[`DispersiveGuiBehavior`](app.py) 組裝 Controller 與 MainWindow。Lab 提供元件註冊、Load 的實驗名過濾與[掃描儀器讀法](../../../../../zcu_lab/README.md#lab-組裝與註冊)，見 [GUI 組合根](../../../../../apps/README.md#從-cli-組裝-app)。[`PipelinePanelWidget`](ui/pipeline_panel.py) 協調 Preprocess、Tune 與 Figure。Worker 算出結果，owner loop 更新 state 和畫面，見 [ADR-0088〈OwnerScheduler port〉](../../../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)。計算時顯示忙碌列，停用 Predictor、Load、調參與 Export。Preprocess 失敗時在畫面顯示原因，停用 g／r_f；重新 Load 即可重試。
 
-Output 和 Entry 起初空白，Browse 從程序工作目錄開始。Output 欄空白時，Browse 用載入譜的檔名預填，例如 `onetone_dispersive.json`。來源是 `data.h5` 時取它所在的目錄名。Output 已有值則沿用欄裡的位置與檔名。兩欄都接受 `~`，Browse 也以展開後的位置為起點。從 Output 的 Browse 選到既有檔或連結時先確認；直接填路徑不另外詢問。Predictor、Output 和 Entry 只在本次 GUI 保留。
-
-只填 Output 時只寫檔。要更新 global，用[共用 Entry／Qubit 欄位](../analysis_project/README.md#fluxonium-元件與分析目標)選既有 entry 和 fluxonium；有效的 global `qubit` alias 可預選。只填 Entry 或只填 Qubit、Output 空白、尚未接受結果時，Export 停用並說明原因。選擇寫回目標不改目前的譜或 fit。
-
-### GUI 組裝與背景工作
-
-[`DispersiveGuiBehavior(lab)`](app.py) 註冊 lab 元件，不開 entry。它組裝 State、Controller 和 MainWindow，並將 `dispersive_experiments` 和 `recorded_flux_device` 分別傳給 Load 的 Skip 和 Device 預選。Framework 不 import lab。組裝邊界見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner)。
-
-[`PipelinePanelWidget`](ui/pipeline_panel.py) 負責控制項與圖。Preprocess、predict 與 Auto tune 在 `BackgroundRunner` 的 worker 計算，只在 owner thread 更新 State 和圖，見 [ADR-0067](../../../../../docs/adr/0067-gui-application.md)。計算中顯示忙碌列，停用 Predictor、Load、調參與 Export，避免背景工作讀到不同的輸入。Preprocess 失敗時，畫面顯示原因，g／r_f 保持停用。重新 Load 即可重試。關窗前，`quiesce_background_work(timeout_ms=5000)` 等待 worker 和交付，逾時仍關窗，不跳出確認對話框。若退出時工作仍未完成，runtime 先寫完 log，再以 Qt 事件迴圈的退出碼結束程序，不等 worker 或析構視窗。工作已完成時照常析構視窗。
+[主視窗](ui/main_window.py) 關閉前用 [`quiesce_background_work`](#quiesce_background_work) 等待。逾時仍關窗，不詢問；若仍有背景工作，採用 [runtime 的直接退出路徑](../../README.md#process-runtime-runtimepy)。
 
 ## Reference
 
 ### `project_onetone_flux`
 
-[`gui.app.dispersive.core.project_onetone_flux(frame, device, unit, dev_values, snapshot)`](core.py) 接收一維掃描軸，回傳 `OnetoneFluxProjection`。其中 `fluxs` 是一維 Φ0 軸，`zero_devices` 是當 0 的儀器名稱 tuple。使用 predictor 的 `flux.to_frame()`、譜的掃描軸和單位，以及 `onetone_source_snapshot(source)` 讀出的 acquisition snapshot。Notebook 可用這兩個無 Qt 的函式，不必自行解讀 snapshot 值。
+[`project_onetone_flux`](core.py) 用 [`predictor.flux.to_frame()`](../../../resources/predictor_file.py) 取得的 frame、掃描裝置及軸，配上 [`onetone_source_snapshot`](core.py) 取得的快照，回傳 Φ₀ 軸與假設為 0 的儀器名。參數與拒絕條件見 docstring。GUI 的 [`LoadService.load_onetone`](services/load.py) 成功後以原檔的絕對 realpath 識別譜，`OnetoneLoadedPayload.name` 也用此值。
 
 ### `export_dispersive_fit`
 
-[`gui.app.dispersive.core.export_dispersive_fit(output_path, g, bare_rf, *, target=None)`](core.py) 寫 `zcu.dispersive` v1。g 與 bare_rf 用 GHz，`created_at` 用 UTC，未知 `run_id` 寫 `null`。既有 Output 須是可讀的 dispersive 檔，其 `plot_transitions` 保留，其他欄位覆寫。
+[`export_dispersive_fit`](core.py) 傳入輸出路徑、接受的 g 與 bare_rf（GHz）及選填的 [`ExportTarget`](../analysis_project/README.md#exporttarget)。驗證、寫入順序與 I/O 失敗見 docstring；輸出為 [`zcu.dispersive` v1](../../../resources/README.md#entry-分析格式檔)。Core 的無 Qt 依賴由 [ADR-0072〈可執行投影〉](../../../../../docs/adr/0072-module-boundaries.md#可執行投影)的 `dispersive-core-no-gui` 檢查。
 
-函式先驗證輸出與 global 變更。Output 上層目錄必須存在，Output 不得是目錄或所選 entry 的 global 檔。有 target 時，先把 GHz 值寫入該元件的 `ext.g` 與 `ext.bare_rf`，再用 `resources.dispersive_file` 原子寫 Output。重複匯出會覆蓋這兩個值，不影響其他欄位或 `ext` 內容。元件未宣告 `ext` 時報錯，兩個檔案都不寫。
+### `quiesce_background_work`
 
-同在 `ext` 的 `best_ro_freq`、`reset_f` 等讀出頻率用 MHz。GUI 不會為 `ext` 欄位加單位標籤。匯出不寫 ledger，兩個檔案沒有共同 rollback。若 global 更新後寫 Output 失敗，錯誤會列出已更新的欄位。
-
-核心由 `.importlinter` 的 `dispersive-core-no-gui` 檢查。它可 import `gui.app.analysis_project.core` 的 `ExportTarget`，不依賴 Qt、GUI state、session、controller 或 UI。
+[`PipelinePanelWidget.quiesce_background_work`](ui/pipeline_panel.py) 在 Qt owner thread 等 worker 和交付，預設共 5 秒。逾時回 False，不取消或捨棄工作。主窗仍可關，並不保證在途工作已交付。`timeout_ms=0` 只看狀態，負值拒絕。

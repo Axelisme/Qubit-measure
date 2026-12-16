@@ -14,50 +14,40 @@ basis:
   - "repo@2a8a67b71：recipe driver 以 RecipeStep 與 ask 驅動 generator；workflow Engine 以 RunEffect、DeviceEffect、WaitEffect 三種 effect 驅動 step"
 ---
 
-# 三角色協定：agent、腳本、runtime 與 Wait／Ask／Signal
+# 三角色協定：Wait／Ask／Signal（已取代）
 
 ## 結論
 
-Recipe 與 workflow 的底層是同一份中立 generator 協定，三個原語對應三個角色之間的三種等待與通知：
+2026-10-21，使用者選擇讓 recipe 與 workflow 共用 generator 的底層協定，區分腳本等待 runtime、腳本等待 agent，以及 agent 主動通知腳本。兩個 driver 不合併。隔天先刪除 `Signal`；整套 generator 設計也已被取代。查 workflow 如何接替 Pause／Resume 和等答狀態，見 [ADR-0062〈問題與決策〉](../adr/0062-experiment-workflow.md#問題與決策)；recipe 與 workflow 的共用介面見 [ADR-0095〈Async 協作與控制命令〉](../adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。
 
-| 原語 | 方向 | 語意 |
-| --- | --- | --- |
-| `Wait(op)` | 腳本等 runtime | 等一個 operation 終局，回具名結果（completed／cancelled／failed） |
-| `Ask(question)` | 腳本等 agent | 交出問題，agent 或使用者以同一個 `answer` 工具回 |
-| `Signal(kind, payload)` | agent 主動送腳本 | host 放進該 execution／run 的 inbox，只在 yield 邊界生效 |
+## 為什麼共用協定，不合併 driver
 
-使用者：「我心智模型是三個角色：agent/recipe/runtime，recipe等agent就是Ask，recipe等runtime就是Wait。agent主動送訊息給recipe就是signal之類的」；「Engine底層應該也要用Ask/Wait模式，其他都是糖」。
+當時已有[分開的 recipe 和 workflow 驅動方式](2026-10-16-recipe-workflow-yield-vs-async.md#兩套-generator)。作者要學兩套 yield 介面；當時 ADR-0075 所說的 L3 yield 協作也還沒有介面，前一次把它[留作 workflow 提問的未決事項](2026-10-16-recipe-workflow-yield-vs-async.md#留下的問題)。Agent 對執行中的腳本能做哪些事，也分散在各自的工具裡。
 
-兩個 host 各自把協定包成糖：recipe host 的 op 是 GUI RPC operation，糖是 `tab.run()`、`analyze()`、`save_raw()`、`ask_writeback()`；workflow Engine host 的 op 是 runtime acquisition、device setup、timer，糖是 `env.run()`、`env.setup_device()`、`env.wait_until()`、`env.ask()`。Engine 在協定之上保留一 run 一 operation、Pause／Resume cursor、tunables revision、records 與 journal；`Ask` 使 run 進入 paused 並掛上問題，answer 經 Resume 送回。question／answer model 兩個 host 共用，agent 只學一套。
+使用者說：「我心智模型是三個角色：agent/recipe/runtime，recipe等agent就是Ask，recipe等runtime就是Wait。agent主動送訊息給recipe就是signal之類的」。對 workflow，使用者裁定 Engine 底層也採 Wait／Ask，原有 effect 與作者用的 helper 放在這層之上。只給 Engine 加第四種 `Ask` effect 會留下兩套底層，helper 和底層的區別仍不清楚。
 
-Signal 第一版只有內建 kind（cancel、finish_early、pause、stop、tunables apply），全部由 host 處理：cancel 讓進行中的 `Wait` 回 cancelled，pause／stop 歸 Engine，tunables 由 Engine 在邊界換新。腳本不讀 inbox；作者自定 kind 等真有需求再加，形狀為按 kind 取用 `env.take_signal(kind) -> payload | None`，不以迴圈讀多筆。使用者：「for sig in env.signals()不太直觀，為什麼預期好幾個signal?」。
+將兩個 driver 合併也未採用。兩邊啟動 operation 的方式不同，保存資料和 Pause／Resume 的責任也不同。當時只打算共用協定型別、純驅動迴圈與問答 model；後者讓 agent 用同一個 `answer` 工具。
 
-## 問題
+## 當時選定的介面
 
-Recipe 驅動器與 workflow Engine 各有一套 yield 協定，作者要學兩種；0075 記錄的「L3 也 yield 協作」沒有落實的介面；agent 對執行中腳本的主動訊息（cancel、finish_early、Pause、tunables）分散在各自的工具，沒有統一的角色模型。
+| 原語 | 傳遞方向與回覆 |
+| --- | --- |
+| `Wait(op)` | 腳本等 runtime 的 operation 結束，取得具名的 completed／cancelled／failed 結果。 |
+| `Ask(question)` | 腳本交出問題，agent 或使用者用同一個 `answer` 工具回答。 |
+| `Signal(kind, payload)` | Agent 主動通知腳本；host 把訊息放入該 execution／run 的 inbox，只在 yield 邊界生效。 |
 
-## 考慮過的選項與比較
+兩個 host 用不同的 operation。Recipe host 等 GUI RPC operation，[Recipe 介面草圖](2026-10-21-recipe-interface-redesign.md#參考實作)列 GUI 量測、分析、保存和詢問寫回的 helper。Workflow Engine 等 runtime acquisition、device setup 或 timer。本次方案列 `env.run()`、`env.setup_device()`、`env.wait_until()` 和 `env.ask()`；同日的[承載草圖](2026-10-21-workflow-positioning-and-hosting.md#參考形狀)把裝置設定寫作 `env.set_device()`。[Workflow 承載設計](2026-10-21-workflow-positioning-and-hosting.md#為什麼嵌入不改用-tab-跑步驟)說明一 run 一 operation、tunables revision 與 records；Engine 在協定之上也保留 Pause／Resume cursor 和 journal。`Ask` 讓 run 進入 paused 並掛上問題，Resume 送回答覆。本文沒有記 `answer` 如何找到 execution、run 或問題，也沒有記 `answer` 與 Resume 如何串接或 `Wait` 失敗結果有哪些欄位。
 
-- Engine 只加第四種 effect `Ask`，保留三種 effect 為底層：兩套底層協定並存，糖的定位不清。否決。
-- Engine 底層改用 Wait／Ask，effect 與 env 方法降為糖：採用。協定型別與純驅動迴圈放在 mcp 與 experiment 之下的中立 owner，實作時依 ADR-0072 定位確認。
-- 腳本讀 inbox：迴圈讀多筆、按 kind 取用、第一版不給。採第三項，第二項為日後形狀。
-- 合併兩個 driver 成一個：不合併。兩個 host 的 op 來源、持久化與 Pause／Resume 不同，只共用協定與問答 model。
+### 為什麼不讓腳本讀 Signal
 
-## 與 2026-10-16 討論的關係
+這次用 `Signal` 具體化 [2026-10-16 對 generator 與主動訊息的限制](2026-10-16-recipe-workflow-yield-vs-async.md#結論)，以 `Ask` 補上前次留下的 workflow 提問介面。
 
-該篇裁定保留 generator、主動訊息只支援控制命令與邊界生效的 tunables、不做 async。本文把它的 (a)(b) 結論形式化成 `Signal`，仍不支援 Run 進行中即時改變數值；`Ask` 補上該篇留下的「workflow 的 agent yield」。
+第一版只列五種內建 kind。完整清單與其中哪些曾實際建立，見[翌日討論的查證結果](2026-10-22-workflow-single-generator.md#查證的事實)。原案由 host 統一處理：cancel 讓進行中的 `Wait` 回 cancelled，Engine 處理 pause／stop，並在邊界換上新版 tunables。使用者質疑為什麼腳本需要用迴圈讀取多筆訊息，當時選擇不開放 inbox。若日後出現作者自定 kind 的需求，方案是讓腳本按 kind 取一筆，即 `env.take_signal(kind) -> payload | None`。
 
-## 留下的問題
+## 當時未決
 
-- 中立 owner 的確切位置（候選 `zcu_tools.core` 的一個模組）。
-- Engine 以 `Ask` 進入 paused 後，GUI 與 MCP 如何呈現問題與回答控件，由 workflow 承載的 UI prototype 回答。
-- 作者自定 Signal kind 的首個真實需求。
-
-## 依據
-
-- 現行 recipe driver 與 Engine effect 的行為見 related 的 ADR 與各 module README；本文不複製。
-- 定位與承載的推導見 [Workflow 定位與承載](2026-10-21-workflow-positioning-and-hosting.md)。
+協定型別和純驅動迴圈預定放在 mcp 與 experiment 之下的中立模組，候選是 `zcu_tools.core` 下的一個模組，當時只定實作時要依 [ADR-0072 的通用模組定位](../adr/0072-module-boundaries.md#模組定位)確認。沒有記錄舊案的確切位置。Workflow 進入 paused 後，GUI 和 MCP 如何呈現問題與回答控件，當時都留給 UI prototype。[承載討論的未決清單](2026-10-21-workflow-positioning-and-hosting.md#留下的問題)列 GUI 的控件問題；本文沒有記原型結果。當時也還沒有作者自定 Signal kind 的使用案例。
 
 ## 後記（2026-10-22）
 
-`Signal` 原語於 2026-10-22 移除：五種 kind 只有 cancel 曾被建立，其餘控制都由 host 自己的機制處理。協定剩 `Wait`、`Ask` 與 return；effect 不再是糖，env helpers 直接 yield `Wait`。帶資料的邊界訊息若出現需求，形狀是作者宣告的接收點，見 [Workflow 改為單一 generator](2026-10-22-workflow-single-generator.md)。
+隔天先改成單一 generator。為什麼移除 `Signal`、取消在 driver 上要呼叫哪些方法，見[該次的 Signal 比較](2026-10-22-workflow-single-generator.md#signal)；[Workflow 形狀](2026-10-22-workflow-single-generator.md#workflow-形狀)記效應層被拿掉後的作者介面。同日稍後又改用 coroutine，見[使用者改用原生 async 的理由](2026-10-22-workflow-single-generator.md#後記2026-10-22)。

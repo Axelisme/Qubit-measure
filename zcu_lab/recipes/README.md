@@ -1,251 +1,74 @@
+**讀者：** lab-author、agent。宣告 MCP recipe，查操作順序、可用 API 與量測入口。
+
 # MCP recipes
 
-**讀者：** lab-author、agent。查找 recipe 宣告、操作順序與作者契約。
-
-Recipe 是操作 GUI tab 的 async 函式。Core 擁有 cfg、量測與分析計算，Adapter 接上表單、RunRecord 與分析來源。
-Recipe 選來源、設參數，再決定 Run、Analyze 與 writeback 問答的順序。
+Recipe 選來源、設定 GUI tab，並決定 Run、Analyze 和寫回問答的順序。Core 擁有 cfg、量測與分析計算；adapter 接上表單、RunRecord 與分析來源。協作、await 與取消的架構規則見 [ADR-0095](../../docs/adr/0095-workflow-recipe-cooperation.md)，草稿操作分工見 [ADR-0075〈Agent 草稿工具〉](../../docs/adr/0075-agent-interface-layers.md#agent-草稿工具) 和 [ADR-0079〈固定具名元素與參與清單〉](../../docs/adr/0079-form-field-transitions.md#固定具名元素與參與清單)。
 
 ## 宣告與註冊
 
-[__init__.py](__init__.py) 的 `RECIPES` 明列 45 個 recipe，不掃描目錄。
-每個模組用 `@recipe(name, description)` 裝飾
-`async def (session: RecipeSession, inputs: Inputs) -> Report`。
-每個 recipe 的 `Inputs` 繼承 `RecipeInputs`。實驗欄位逐欄寫單位、預設與 null 政策。
-`RecipeInputs` 不宣告欄位。接受 Open／Reset 控制的 recipe 自己宣告 `target` 與 `reuse_tab_id`。
-單目標用 `target: SingleTarget`，多角色可宣告自己的 target model。重用既有 tab 用 `reuse_tab_id: ReuseTabId`。
-接受最終欄位操作的 recipe 自己宣告 `overrides: Overrides`。這三個共用型別從 `recipe_api` 匯入。
-可省略的實驗欄位宣告為 `T | None | Keep = KEEP`。省略保留 Form 值，明填 null 原樣交 owner。
-KEEP 是 Python 省略標記，不是 JSON 值。Schema 隱藏 Keep 分支與 KEEP default，欄位不列 required。
-Mux 的 participants 使用完整 tones 清單的原始 index，逐 tone 範圍清單保留原始順序，見下方 mux guide。
-框架從這個 model 產生 MCP JSON schema，不另維護手寫 schema。
-Recipe inputs 只作 JSON schema／pydantic 驗證，不渲染 GUI Form。
-Recipe 的 `Report` 可繼承 `RecipeReport`，基底提供 `writeback_applied`、`analysis_failure`、`fit_quality` 與 `diagnostics`。
-`onetone_range_find` 沒有擬合。報告的 `summary` 直接使用分析的 `RangeFindSummary`。
-單目標的 `fit_quality` 轉出 owner 已計算的主擬合診斷。Mux 把這個欄位放在各 tone，頂層不做合併。
-沒有可轉出的診斷就回 null，不新增品質門檻或改變 writeback。Mux Ramsey 也轉出各 tone 的 `sampling_quality`。
-GE 的 `fit_quality` 是 joint 擬合診斷，另用 `ground_fit_quality`、`excited_fit_quality` 回報各 histogram 的擬合。Mux GE 在 Primary 的各 tone 回報這三份診斷。
-各模組的 `DEFINITION` 指向裝飾後的宣告。組合根把 `RECIPES` 注入框架。
-Import 不開 GUI、不註冊 adapter，也不執行量測。新增宣告後須重啟 MCP server。
+以 [`@recipe(name, description)`](../../lib/zcu_tools/mcp/measure/recipe_api.py) 裝飾 `async def run_recipe(session: RecipeSession, inputs: Inputs) -> Report`。Lab 的 `Inputs` 繼承 `RecipeInputs`，逐欄寫單位、預設和 null 的意思。這是本目錄的慣例；[框架接受 Pydantic model](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)，用它產生及驗證 MCP 輸入，不畫 GUI Form。
 
-掃描端點、flux 範圍與裝置單位檢查直接寫在 recipe 主體，不另設選源 helper。
-數字回報使用 lib 的 `report_number`，不改單位或精度。
-`mux_helpers.py` 只共用 tone 範圍輸入與報告欄位，不組裝 Form edits。
-[`two_qubit_helpers.py`](two_qubit_helpers.py) 提供 `TwoQubitTarget`，以 `qubit1`、`qubit2`、`coupler`、`mux` 綁定同一次 Open／Reset。省略或填 null 就保留目前的 alias。此模組也處理選定候選的寫回與收據；recipe 主體決定何時詢問寫回。
-[`two_qubit_rb_helpers.py`](two_qubit_rb_helpers.py) 共用兩個 paired RB recipe 的輸入與 CZ 誤差估計欄位。
-`mux_flux_helpers.py` 共用四個 flux recipe 的輸入、報告與逐 Q 分析 updates。
-Updates helper 只把完整 tones 的原始位置與 Q 名對應到分析參數，不改量測設定或選來源。
-每個 Q 都明送 `flux_half`／`flux_int`，未指定的線送 null，讓 owner 使用該 Q 的 Run capture。
-這是避免沿用上一個 Q 顯式線的 reset 指令，不是把所有省略欄位轉成 null。
-Recipe 的 half／integer 輸入與報告是原生偏壓擬合點，不是 component 欄位。
-Component v3 使用 `{offset, period}` 與 `flux_dev`。量測 writeback 分開提 signed period 與預設勾選的 offset，note 列其他儀器的 Run snapshot 值與扣除貢獻。
-缺席儀器不貢獻，period 保留。獨立 app Export params 只寫 energies 與選定 period，一律保留 component offset。
+要選目標、重用 tab 或最後改欄位時，由 Inputs 明加 `target`、`reuse_tab_id`、`overrides`，型別從 `recipe_api` 匯入。單目標用 `SingleTarget`，多角色可用 [`TwoQubitTarget`](two_qubit_helpers.py) 或宣告自己的 model。可省略的實驗輸入用 `T | None | Keep = KEEP`，省略保留 Form 值、null 交 owner 驗證。KEEP 是 Python 省略標記，不是 JSON 輸入。
+
+`Report` 可繼承 `RecipeReport`。轉出分析 owner 已算的診斷，不新增門檻。GE 的 `fit_quality` 是 joint 擬合，`ground_fit_quality` 與 `excited_fit_quality` 分列兩個直方圖的診斷；[mux GE](mux_singleshot_ge.py) 逐 tone 回報，不合併成頂層值。非有限或不可估計的 scalar 用 `report_number` 轉成 null。沒有 fit 的流程不補 fit，例如 [`onetone_range_find`](onetone_range_find.py) 直接轉出 `RangeFindSummary`。
+
+將模組的 `DEFINITION` 加入 [`RECIPES`](__init__.py)，不掃描目錄。Import 不開 GUI 或執行量測。重啟 MCP server 後查 `tools/list`；GUI Reload 不更新 MCP 註冊。完整骨架及離線驗收見 [Recipe 教學](../tutorial/04-recipe.md)。
 
 ## 作者可呼叫的操作
 
-`session.open_tab(adapter, target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id)`
-開啟或 Reset tab。Range find 的 mapping key 是 `resonator`，mux 是 `mux`。
-Target mapping 的省略／KEEP／null 項目沿用全域 alias，只對這次 capture 生效。
-Reuse 是 idle matching tab ID，省略／KEEP／null 開新 tab。不改全域 aliases 或 GUI focus。
-`tab.read_parameter(path, missing_ok=False)` 讀 tab 固定捕捉的參數。
-`session.device_unit(name)` 讀裝置快取的 flux 單位，不碰硬體或刷新快取。
-`tab.read(path)` 回 `FormField`，使用 dotted string，例如 `"tones.2.drive"`。
-Module 與掃描欄位位於頂層，例如 `"readout"`、`"length"`，不加 modules／sweep 包裝。
-T2Ramsey／T2Echo 使用 `"detune_ratio"`；CPMG 的共用時間窗使用
-`"min_length_us"`、`"max_length_us"`、`"length_points"`，不加 extras 前綴。
-這些是 adapter 的 Form input 路徑，adapter.run 再轉成保存於 RunRecord 的實驗 cfg。
+公開簽名及輸入見 [`RecipeSession`、`RecipeTab`](../../lib/zcu_tools/mcp/measure/recipe_api.py)。主流程直接寫 tab、來源、掃描端點、裝置單位核對與取數順序，不由 helper 代選。依 [Lab POLICY](../POLICY.md#2-在-recipe-寫出操作流程) 檢查。
 
-寫入使用非空 dotted string，例如 `"tones.2.drive.gain"`，索引指完整清單的原始位置。
-`tab.set(path, value)` 原樣替換欄位，不選來源、不自動 convert。
-`tab.select(path, option)` 使用 owner 的精確 option label 或 captured module key。
-單 kind 的 inline label 是 `"Inline"`，多 kind 是 `"Inline: <kind>"`。
-`tab.command(path, name)` 執行該欄位宣告的 command。`to_inline` 複製固定來源，保留原 module／waveform family。已 inline 時成功且不改草稿。
-三者同步完成。Set／select 收到 KEEP 不發 mutation，None 原樣交 owner。
-Nullable selector 用 None 關閉，非 nullable 由 owner 拒絕，不用字串 `"off"`。
+| 操作 | 何時用 |
+| --- | --- |
+| `session.open_tab(adapter, target=..., reuse=...)` | 用 role mapping 覆寫本次 Open／Reset 來源；例如 range find 用 `resonator`，mux 用 `mux`。未指定的 role 沿用 alias，不寫回 alias 表。重用須是同 adapter 的 idle tab。 |
+| `tab.read_parameter`、`session.device_unit` | 讀 tab 固定參數、讀裝置快取單位；不刷新硬體。 |
+| `tab.read`、`tab.set` | 當前 Form 欄位用 dotted path，例如 `tones.2.drive.gain`。索引屬於完整清單，module 和 sweep 欄位不加外層包裝。Set 不切換引用或轉換單位。 |
+| `tab.select`、`tab.command` | Select 用精確 option label 或 captured key。Inline 選項是 `Inline` 或 `Inline: <kind>`，以 owner 實際提供的為準；nullable selector 用 null 關閉。改 scalar 前先 command `to_inline`，複製當前來源與 waveform family；已 inline 不改值，所有 scalar 都省略則不切來源。來源壞了不換 fallback。 |
+| `tab.apply_overrides`、`tab.check_ready` | 先 set 實驗值，再套 overrides，最後驗整份 cfg。覆寫逐筆執行，失敗不回滾；check 不 Run 或刷新來源，缺參時列出路徑與原因。 |
+| `await tab.run()`、`await tab.analyze(..., result=...)` | 先取得 Run，再分析。匯入分析 owner 的具名 summary 供驗證；不要另造鏡像型別。`updates` 略過 KEEP，null 原樣交分析 owner。 |
+| `await tab.ask_writeback()`、`tab.accept_writeback` | 有候選才問；只接受選定項目。用 `receipt.raise_for_error()` 保留失敗，`writeback_applied` 依收據的成功項目，不依答覆的 accepted。 |
+| `with tab.save_on_exit():`、`tab.save()` | 前者在取得 Run 後包住 Analyze 與問答，離開就保存該 Run 及已登記產物；後者立即保存並回收據。 |
 
-明填 scalar 前直接 command to_inline，再 set。已 inline 時 command 不改值。
-巢狀 waveform 也按同一規則，不以固定 const 或 select Inline 作可寫前置。
-全部 scalar 省略時不切來源。來源壞掉不 fallback，讓 owner 回報路徑與原因。
-Center／span 必須成對提供或成對省略，缺一個就回 needs_parameters 指名另一欄。
-兩者省略不 set，不從現有 endpoints 或校準推算。Null 不參與算術，原樣交 owner。
-完整 tone 範圍清單必須與完整 tones 等長，缺少或多出的原始位置都要回報。
+Center／span 成對明填或成對省略。少一項回缺參，不從舊 endpoints 推算；null 不作算術。逐 tone 範圍照完整清單填，見 [Mux guide](mux-guide.md#choose-inputs)。Overrides 的 logical path、具名元素索引與單筆操作見 [Measure MCP〈共用輸入與自訂步驟〉](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)，不是 Set 的 dotted path。Await 的檢查命令見 [Lab-script await guardrail](../../tools/README.md#lab-script-await-guardrail)。
 
-從 `recipe_api` 匯入 `Overrides` 並在 Inputs 宣告 `overrides: Overrides`。省略時是空列表，不接受 null。
-每筆填 logical `path` 陣列，例如 `["tones", 2, "drive", "gain"]`。欄位名照字面使用，整數是完整清單的原始索引。另填恰好一個操作：
+### Analyze、問答與取消
 
-- `value` 替換欄位。巢狀物件、清單、Expr 與具名 native model 原樣交 owner 驗證。
-- `select` 選精確選項標籤或 captured library key。Null 清空 nullable selector。
-- `command` 執行欄位宣告的指令，例如 `to_inline`。
+Figures-only 成功時 summary 是 `{}`，例如 [MIST recipe](mist_drive_frequency.py) 用 `result=dict` 接收空 dict，不是取消。子層分析取消且無結果時，`AnalysisResult.result` 才是 `None`，並帶原因；不詢問或接受寫回，也不跑相依 Post。先檢查結果再取欄位。
 
-主體先設實驗值，再套 overrides，最後驗整份 Form／cfg：
+GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(reason="operation_failed")`，帶原診斷，不傳遞 GUI 的例外型別。在 recipe 程序內直接呼叫 fitting，仍可捕捉原例外，例如 `zcu_tools.analysis.failure.AnalysisFailed`。分析、record 或 postprocessing 例外不改成空報告。參見 [`RecipeRuntime`](../../lib/zcu_tools/mcp/measure/recipe_runtime.py) 與 [MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
 
-```python
-tab.apply_overrides(inputs.overrides)
-tab.check_ready()
-```
+問答保留當次候選及分析證據。接受時使用 owner 當下的草稿，不把舊候選當成實際寫入的值或目的地。歷史 Run／Load 來源如何求值、何時用當前作用中的 entry／point 提交，見 [ADR-0008〈Writeback proposal 與提交〉](../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)；retarget 與收據見 [Measure RPC〈Captured writeback〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)。
 
-`apply_overrides` 按列表順序逐筆執行，重複路徑不去重。失敗時錯誤含序號及路徑，例如 `overrides[1] (["drive", "gain"])`。
-後面的操作不執行，先前成功的操作不回滾。
-`check_ready` 唯讀，不 Run 或刷新 capture。缺參時拋 `RecipeNeedsParameters`，列出全部路徑與原因。
-Run admission 仍會再次驗證。
-Lookback 不提供 reset／init_pulse 輸入，也不存取這兩個隱藏 selector。
-Analysis updates 直接傳 dict，例如 `updates={"dual_exp": inputs.dual_exp, "skip": inputs.skip}`。
-`tab.analyze` 送 owner 前略過 KEEP 項，明填 null 原樣交分析 owner。
-全 KEEP 與不帶 updates 相同，保留 owner 的分析參數。
+子層 Run Stop 若正常交付已有資料，recipe 可續做；根取消讓 `ScriptCancelled` 繼續傳播，不用 `None` 表示。若根取消發生在 Run await，尚未進入 `save_on_exit`，保留的資料在 tab，交由 agent 決定是否另存。若已在區塊內，原 worker 仍同步收尾；收尾失敗記在該 Run 的 `save_errors`。根取消仍回 `cancelled`，公開的 `error` 可列 Save 失敗；已有非取消的分析例外時，以該例外為主、附上 Save 診斷。不重跑取數。完整狀態見 [MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
 
-Lab async 函式的 await 與序列執行限制遵循 [ADR-0075](../../docs/adr/0075-agent-interface-layers.md#async-協作與控制命令)，檢查命令見 [await guardrail](../../tools/README.md#lab-script-await-guardrail)。
-通常的順序如下：
+## 查找操作入口
 
-```python
-await tab.run()
-with tab.save_on_exit():
-    analysis = await tab.analyze("primary", result=FitSummary)
-    if analysis.result is None:
-        # Descendant analysis cancellation, not a fitting exception.
-        return Report(
-            value=None,
-            writeback_applied=False,
-            analysis_failure=analysis.reason,
-        )
-    decision = await tab.ask_writeback()
-    writeback_applied = False
-    if decision.accepted:
-        receipt = tab.accept_writeback(decision.selections)
-        receipt.raise_for_error()
-        writeback_applied = bool(receipt.items)
-    return Report(
-        value=analysis.result.value,
-        writeback_applied=writeback_applied,
-        analysis_failure=None,
-    )
-```
+依 adapter 名用 `recipe_guide` 取得操作指南，參數見 [MCP〈Setup 工具〉](../../lib/zcu_tools/mcp/measure/README.md#setup-工具)。一條 recipe 可以串多個 adapter。下表按需求找工具；完整登錄見 [RECIPES](__init__.py)，逐欄輸入見 MCP schema。
 
-`FitSummary` 應直接 import 分析 owner 的具名 summary，不在 recipe 重宣告鏡像。
-例如 twotone/freq 匯出 `TwotoneSpectrumSummary`。
-框架用 `TypeAdapter(result)` 按作者傳入的 `result` 型別驗證 summary，欄位缺失或型別不合會失敗，不補值。
-Figures-only Analyze 成功時，RPC 回傳的 `summary` 是空物件 `{}`。`AnalysisResult.result` 是驗證後的值，例如 `mist_drive_frequency.py` 傳 `result=dict`，得到空 dict。
-這是成功結果，不走下方的子層取消分支。
-Adapter 發布圖與空摘要的規則見 [Capability 宣告與實作](../v2/gui-contracts.md#capability-宣告與實作)。
-可照著操作的完整骨架見 [Recipe 撰寫](../v2/measure-authoring.md#recipe-撰寫)。
-`report_number` 只把不可估計或非有限的 fit scalar 轉成 null，不改擬合或 writeback 政策。
-
-Analyze 回傳就發布結果，拋錯就把原錯誤交給作者，不依例外型別或原因分類。
-Fitting 的 `AnalysisFailed` 也會向上傳播；作者如需處理，從
-`zcu_tools.analysis.failure` import，並自行決定是否捕捉，未捕捉就使 recipe failed。
-Record 與 postprocessing 的錯誤同樣向上傳播，不以空報告掩蓋。
-逐 tone 的失敗隔離與 summary 內容由分析 owner 決定，recipe 不替 owner 分類。
-
-範例的 `AnalysisResult.result=None` 分支只處理子層分析取消且沒有結果的情況，
-此時 status="failed"，reason 說明取消原因；它不是 fitting 例外的交付方式。
-Report 的 nullable value、writeback_applied 與 nullable analysis_failure 由作者宣告，
-此範例用 analysis_failure 保存取消原因，成功時為 null。
-在解參照 result 或開始下一個分析前先檢查 result。
-取消而無結果時不詢問或接受 writeback，也不跑相依 Post；先前成功的估計仍可由作者保留。
-
-取得 Run 後進入 `with tab.save_on_exit():`，離開區塊時同步保存該 Run 的 raw data 與 GUI 已登記的分析產物。
-提前回傳、失敗或區塊內的取消都會執行收尾。需要立即保存及檢查收據時，可明確呼叫 `tab.save()`。
-每個輸出的成功與失敗由 `runs` 中的 Save 收據回報，完成不代表所有格式都保存成功。
-
-## 問答與取消
-
-需要 agent 決定時，`ask_writeback()` 捕捉當次候選與 adapter 分析證據，將當次 PNG 寫到 MCP 暫存目錄，再等待回答。
-正式分析圖和資料由 `tab.save_on_exit()` 收尾保存。候選為空時，helper 直接回傳略過決定。
-`accept_writeback(decision.selections)` 將選定 ID 與覆寫交給 GUI owner，使用當下 draft 的值與目的地。
-略過時不寫入。Draft 的初始目的地來自 Run capture，後續 retarget 編輯以 draft 為準，不重新套用目前 aliases。
-接受時 owner 一次核對 Primary／Post 選定的 IDs 與草稿編輯，再執行寫入。
-問答期間的 draft 編輯與替換會被接受，不還原舊 proposal，見 ADR-0075 的 2026-10-23 使用者裁定。
-`accept_writeback` 回 `WritebackReceipt`，失敗收據保留已確認項目與錯誤。
-Receipt.items 是成功 ID 對應的原捕捉候選，不是寫入值快照。實際值與目的地取 owner 當下 draft。
-作者呼叫 `receipt.raise_for_error()` 將失敗交給 execution，離開 `save_on_exit()` 區塊時仍會保存。
-報告的 `writeback_applied` 只依完成收據中的已確認項目，不依回答的 accepted。
-
-Run scope cancel 請求停止當前取得。Run 正常返回時交付已取得的資料，可能只有部分結果，recipe 繼續後續分析。
-取消 recipe 根則讓下一個 call／ask await raise `ScriptCancelled`。
-進行中的 Run 先合作 drain，runtime 保留 `run_id`、`stop_requested` 與完成事實，再 raise。
-`stop_requested` 記錄停止請求，資料完整性以實際結果為準。
-這是普通例外，不是 `asyncio.CancelledError`。
-`tab.analyze` 與 `tab.ask_writeback` 都回非 Optional 物件，不用 None 表示根取消。
-子層分析取消且無結果時，AnalysisResult.result 為 null；fitting 例外與根取消都不走這個值路徑。
-作者讓根取消繼續傳播。離開 `save_on_exit()` 區塊時，原 worker 會同步保存固定的 Run。
-本目錄在 `await tab.run()` 返回後才進入區塊。若根取消發生在 Run await，已取得的資料留在 tab，由 agent 決定是否另存。
-Runtime 回覆 `status="cancelled"`、`report=null` 與各次 `runs`。
-收尾 Save 拋出的例外記入該 Run 的 `save_errors`。完整 `status` 可從 `outcome.runs[].save_errors` 查詢，`error.phase` 則描述主錯誤的階段。
-其他錯誤仍保留失敗診斷，不重跑 acquisition。
-
-## 操作文件與驗收
-
-用 `recipe_guide(adapter="twotone/time_domain/t1")` 依 adapter 名查 operator guide。
-Recipe 可以串多個 adapter，宣告不另設單一 adapter mapping。
-十二個 mux 的輸入、原始 tone 位置與報告見 [mux guide](mux-guide.md)。
-Two-qubit 的位置綁定、舊 point 重綁、herald reset、寫回與 RB 波形覆寫見 [two-qubit guide](two-qubit-guide.md)。[Heralded 家族](../v2/heralded/README.md) 列出八個可直接開啟的 tab；下表的 `heralded_rb` 和 `heralded_conditional_phase` 是這個家族的兩個 recipes，名稱不同於 registry key。
-
-新增流程：
-
-| MCP tool | Adapter | 掃描與回報 |
-| --- | --- | --- |
-| `mux_onetone` | `mux/onetone` | `participants` 收完整 readout 的原始整數 index，依清單順序執行，不以名稱查位置。`df:{start,stop}` 是共同 MHz offset，`n` 是共用點數。回覆每 tone 的 index、name、freq、kappa、fit_quality 與 identity 診斷。 |
-| `onetone_range_find` | [`onetone/range_find`](../v2/onetone/range_find/guide.md) | 必填絕對 MHz `freq:{start,stop}`、`n` 和按預期頻率升冪排列的 `resonators` 名單，最多 64 個名稱。用 `[]` 只找谷。`min_snr`、`max_fwhm`（MHz）、`min_separation`（MHz）只影響分析，提供時須為有限正數，省略保留分析值。Run 後直接 Analyze，回報 `summary`。有已命名谷才詢問 `<name>.freq` 寫回，所選列覆寫頻率或建立 resonator。分析拋錯時回 `status="failed"` 與 `failure.reason`；只有子層分析取消才回 `summary=null` 與 `analysis_failure`。兩種情況都仍保存已取得的 Run。 |
-| `stirap_amplitude` | `twotone/stirap/amplitude` | `pump_start/pump_stop/pump_n` 與 `stokes_start/stokes_stop/stokes_n` 指定兩條獨立 gain 軸，兩組 `n → expts`。支援 signed gain 與零值，超出 [-1, 1] 在 Run 編譯時報錯。同一 program 用兩個硬體 sweep 取得二維 g/e/f counts。Pump/Stokes 各選 gauss、cosine、drag 或 arb，`pump_waveform_ref/stokes_waveform_ref` 選 library key 或 inline Form 選項，overrides 設波形參數。載波用 MHz，固定 `stokes_lead_us` 正值表示 Stokes 先。Run、Analyze、Save，不提出 writeback。 |
-| `stirap_delay` | `twotone/stirap/delay` | `start_us/stop_us/n` 掃描 Stokes lead，正值 Stokes 先、負值 Pump 先。兩條各自選 gauss、cosine、drag 或 arb 與各自時長。必填量得的 `pump_freq_mhz/stokes_freq_mhz` 與 signed gains。完整 Run、Analyze、Save，分析保存的分類計數，只套用保存的校正，不提出 writeback。 |
-| `stirap_detuning` | `twotone/stirap/detuning` | Pump 與 Stokes 各自選 gauss、cosine、drag 或 arb。`pump_start_mhz/pump_stop_mhz/pump_n` 掃內層 Pump，`stokes_start_mhz/stokes_stop_mhz/stokes_n` 掃外層 Stokes。兩軸都是加到量得載波的 MHz offset。`pump_waveform_ref/stokes_waveform_ref` 選 library key 或 `Inline: cosine` 等 Form 選項，overrides 設所選波形參數。完整 Run、Analyze、Save，不提出 writeback。 |
-| `raman_gf` | `twotone/raman_gf` | `carrier_mhz` 由操作者提供；drive 接受任何受支援波形，`waveform_asset` 可指定已建立的 arbitrary envelope（sqrt(sin) 形狀需 arb）。`scan_mode` 使用 frequency、gain、frequency_gain；detuning 使用 two-photon MHz，正值使單 carrier 增加一半 detuning，gain 直接使用 DAC full-scale fraction（a.u.）。Analyze 讀保存的分類計數，只套用保存的校正。完整 Run、Analyze、Save，不提出 writeback。 |
-| `t1_cov` | `twotone/time_domain/t1_cov` | 用單 tone pulse readout 讀取 π 與掃描等待前後的 IQ。`use_reset` 選讀取前的脈衝 reset，`points` 設 Expts。回報狀態改變機率擬合的 T1 與誤差，詢問 `$qubit.t1` 寫回並保存二階矩總和。 |
-| `readout_chain_t1` | [`readout_chain_t1`](../v2/readout_chain_t1/guide.md) | 掃描雙發讀出前的等待時間，不打 qubit 脈衝。保存 49 個總和、區塊數與相鄰配對數。回傳與 Analyze 相同的 T1 與熱布居區間；只套用確認過的寫回候選。 |
-| `readout_tune_power` | [`readout_tune_power`](../v2/readout_tune_power/guide.md) | `gain_start`、`gain_stop` 寫到 `gain.start`、`gain.stop`（a.u.），`points` 寫到 `gain.n`。對數等距掃 DAC gain，固定 `readout_freq_mhz`、`readout_length_us`。 |
-| `readout_tune_length` | [`readout_tune_length`](../v2/readout_tune_length/guide.md) | `length_start_us`、`length_stop_us` 寫到 `length.start`、`length.stop`（µs），`points` 寫到 `length.n`。對數等距掃 ADC 窗與讀出脈衝，固定 `readout_gain`、`readout_freq_mhz`。 |
-| `readout_tune_freq` | [`readout_tune_freq`](../v2/readout_tune_freq/guide.md) | 必填 `freq_start_mhz`、`freq_stop_mhz`。固定 `readout_gain`、`readout_length_us`。 |
-| `twotone_flux_dep` | `twotone/flux_dep` | 必填 drive 的 `center_mhz`、`span_mhz`、`freq_points` 及 native flux device、unit、端點、點數。互動 picker 完成後詢問寫回 qubit flux 校準。 |
-| [`two_qubit_cz_amplitude`](two-qubit-guide.md#two_qubit_cz_amplitude) | `two_qubit/cz_amplitude` | `scale_range`、`scale_points` 掃兩路共同 gain 倍率。回報第一個 return scale 與擬合診斷。有候選才問 Primary 寫回；完成 Run 後保存。 |
-| [`two_qubit_local_z`](two-qubit-guide.md#two_qubit_local_z) | `two_qubit/local_z` | 掃 `gate_count`，分別以 `qubit1`、`qubit2` 回報相位擬合。兩條擬合都給出 correction 才詢問寫回校正對。 |
-| [`two_qubit_constructive_phase`](two-qubit-guide.md#two_qubit_constructive_phase) | `two_qubit/constructive_phase` | 掃 Qubit2 相對相位和兩路共同脈衝長度。回報最大擬合速率的相位與干涉擬合診斷。有可辨識相位才詢問 Qubit2 脈衝和 slot 寫回。 |
-| [`two_qubit_conditional_phase`](two-qubit-guide.md#two_qubit_conditional_phase) | `two_qubit/conditional_phase` | 用 `ramsey_role` 選相位量測的 qubit，並設定 `gate_count`、`frequency_range` 與 `frequency_points`。回報唯一的 π 交點，或 null 與原因。有交點才問 Primary 頻率寫回；完成 Run 後保存。 |
-| [`heralded_conditional_phase`](two-qubit-guide.md#heralded_conditional_phase) | `heralded/conditional_phase` | 掃描輸入同上。每發先做 mux herald，用四類共同擬合斜率找唯一的 π 交點；沒有交點不問寫回。完成 Run 後保存。 |
-| [`two_qubit_rb`](two-qubit-guide.md#two_qubit_rb) | `two_qubit/rb` | `depths` 和 `seeds` 設定成對序列。回報 CZ 誤差、信賴區間和兩臂擬合診斷。保存，不詢問寫回。 |
-| [`heralded_rb`](two-qubit-guide.md#heralded_rb) | `heralded/rb` | 每 shot 先做 herald readout。回報四類共同估計與 gg、ee 各兩臂的擬合診斷。保存，不詢問寫回。 |
-
-有 writeback proposal 的流程先 Run、Analyze，再依各 recipe 的條件詢問寫回，只接受回答選定的候選，最後 Save。
+| 要做的事 | MCP recipe／Adapter |
+| --- | --- |
+| 找並命名腔共振 | `onetone_range_find`／[`onetone/range_find`](../v2/onetone/range_find/guide.md) |
+| 量 mux 共振、Rabi、coherence 或 flux map | [Mux guide](mux-guide.md)，含 `mux_onetone` 與逐 participant picker 的 flux 流程 |
+| 掃 STIRAP 三種獨立軸 | `stirap_delay`／[Stokes lead](../v2/twotone/stirap/delay/guide.md)；`stirap_amplitude`／[兩路 gain](../v2/twotone/stirap/amplitude/guide.md)；`stirap_detuning`／[兩路 detuning](../v2/twotone/stirap/detuning/guide.md) |
+| 掃雙光子 Raman | `raman_gf`／[`twotone/raman_gf`](../v2/twotone/raman_gf/guide.md) |
+| 以雙讀估 T1 或熱布居 | [`t1_cov`](t1_cov.py)／`twotone/time_domain/t1_cov`；`readout_chain_t1`／[Chain T1](../v2/readout_chain_t1/guide.md) |
+| 掃一軸讀出條件 | `readout_tune_power`／[Power](../v2/readout_tune_power/guide.md)；`readout_tune_length`／[Length](../v2/readout_tune_length/guide.md)；`readout_tune_freq`／[Frequency](../v2/readout_tune_freq/guide.md) |
+| 量 CPMG coherence | [`cpmg`](cpmg.py)；報告列可加權的 fit rows，沒有 fit 仍保存 Run。 |
+| 量 scalar flux map 並用 picker 擬合 | [`twotone_flux_dep`](twotone_flux_dep.py)／`twotone/flux_dep` |
+| 校準 CZ、local Z 或量 paired RB | [Two-qubit guide](two-qubit-guide.md)，含 heralded conditional phase 與 RB |
 
 ### 讀出調參
 
-每個調參 recipe 只掃一軸。`points` 設掃描欄的 Expts，預設 31 點。功率、長度的端點和點數可省略，保留表單值。`reps × rounds` 設每格的塊數，省略保留表單值。`rounds` 只重複取數並合併累加。
-開跑前按 guide 設定 readout 的 post-delay，讓殘光衰減到可忽略。
-回報的 `analysis` 包含選中的 `gain`、`length` 或 `freq`，以及該格未平滑的 `r2`。
-`analysis.selection` 回報零起算的 `index`、`valid_cells`、`total_cells`，
-和選點位置 `position`（`first`、`last` 或 `interior`）。沒有有效格時選點值、`r2`、`index` 和 `position` 都是 null，不詢問寫回。
+調參回報只帶選點的 gain、length 或 freq、該格未平滑的 `r2` 和 [`selection`](../v2/support/readout_tuning.py)，不帶逐格陣列。無有效格時不選點，選值、`r2`、`index` 與 `position` 都為 null，不問寫回。要查各格，見對應 guide 的分析圖及 [RPC 圖形工具](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)。候選以 Run 捕捉的 pulse readout slot 為目標，包含掃描選值和兩個固定條件；沒有該 slot 就不提案。積分窗變動時保留 Run 模組的脈衝減積分窗差距。只接受選定候選。
 
-要檢查各格 r²，用 `rpc_call` 呼叫 `tab.get_figure`，傳本次 Run 的 `tab_id` 與 `subtab_id="analysis"`。
-量測中只畫有效點。分析圖加上紅色選點線，圖例列所選值及該格的 r²。兩個階段都不畫誤差棒。回報不附逐格數列。平滑只用於選點。
-問答的候選使用本次 Run 的讀出模組，包含選中的掃描值及 Run 的兩個固定值。
-積分窗改變時，脈衝長度隨之改變，維持 Run 模組的脈衝減積分窗差距。
-目標是 Run 時 `$resonator.module.readout` 指向的模組。沒有槽位或目標不是 pulse readout 時，不提候選。
-可在 execution 的 full status 查看候選。略過不改設定；只有接受選定項目後，recipe 才會呼叫 `accept_writeback`。
+STIRAP 與 Raman 的 Run 需選已存 centroid3 校正的讀出；缺校正才做並 Apply [三態參考](../v2/singleshot/qutrit_population/guide.md)。Analyze 用保存的 g/e/f counts 和該 Run 的校正。缺可用矩陣的分析摘要與 [Native restore 的 `cfg_issue`](../../lib/zcu_tools/experiment/README.md#實驗介面與資料) 是不同診斷。[ADR-0074〈Classifier 隨 readout 保存〉](../../docs/adr/0074-flat-readout-module.md#classifier-隨-readout-保存) 說明來源；[ADR-0092](../../docs/adr/0092-experiment-figure-presentation.md) 說明圖與摘要的分界。沒有可用矩陣時只畫分類圖，**不表示沒有摘要**。矩陣的 condition number 與 minimum singular value 在未校正時為 null；[Raman report](raman_gf.py) 不報 f 峰。這幾條 recipe 不提寫回。
 
-CPMG report 回傳 `t2_1_us`、`t2_1_err_us`、`gamma`、`gamma_err` 與 `fit_rows`。可加權列少於三列時四個擬合值為 null，仍保存圖與原始資料；分析失敗時 `fit_rows=0` 並附原因。
-STIRAP 與 Raman 的 Run 都要求 centroid3 classifier。Analyze 讀已分類的 g/e/f counts，沒有可用校正時只畫分類圖。Report 的 condition number 與 minimum singular value 指本次套用的矩陣；未校正時兩者都是 null。四個 recipe 都不詢問寫回。
-[`RamanGFReport`](raman_gf.py) 從 `Centroid3Summary` 取這兩個診斷值，不回報 f 峰。
-Run lookup 與 Analyze 的 cfg／counts 邊界見 [ADR-0074〈Classifier 隨 readout 保存〉](../../docs/adr/0074-flat-readout-module.md#classifier-隨-readout-保存)。
-`cfg_issue` 是 [Native restore 診斷](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)，不是合法 cfg 缺校正的摘要欄位。
-
-STIRAP 的 `f_population_estimate` 是本次掃描內最大的有限校正 f 值，不裁切到 [0, 1]。未校正時，此值和校正峰座標都為 null；改由 `classified_f_peak` 回報 `f_label_fraction`（0–1）及同名掃描座標。有校正時不報分類峰。兩種峰都取首個最大值，與圖上的 marker 共用，並不代表 fidelity 或全域最佳脈衝。
+STIRAP 的 `f_population_estimate` 取最大的有限校正 f，不裁切。有校正時不另報分類峰。無校正時，校正峰與座標為 null；改由 `classified_f_peak` 報 `f_label_fraction` 和掃描座標。並列按[原掃描陣列順序](../v2/twotone/stirap/_population_peak.py)取第一個，圖和摘要共用。若無有限峰或 Analyze 無結果，峰值與座標留 null；掃描峰不是 gate fidelity 或全域最佳值。
 
 | STIRAP recipe | 峰值座標 |
 | --- | --- |
 | `stirap_delay` | `stokes_lead_us` |
-| `stirap_detuning` | `pump_detuning_mhz`、`stokes_detuning_mhz`，相對量得載波的 offset |
-| `stirap_amplitude` | `pump_gain`、`stokes_gain`，a.u. |
+| `stirap_detuning` | `pump_detuning_mhz`、`stokes_detuning_mhz` |
+| `stirap_amplitude` | `pump_gain`、`stokes_gain` |
 
-沒有可用峰或 Analyze 無結果時，峰值與座標都是 null。
-Analyze 拋錯仍保留原錯誤，且成功 Run 後仍 Save g/e/f counts。三態 reference 不另加工具。
-`stirap_delay`、`stirap_amplitude` 與 `stirap_detuning` 使用各自獨立的 adapter 與表單。
-舊合併實驗的 run 不做遷移，也不支援載入。
-
-四個 `mux_{onetone,twotone}_flux_{global,local}` recipe 共用 flat cfg 路徑，
-逐 participant 用原始 tone index 開啟 native picker，再分別詢問選定寫回。
-`df/n`、`sweeps/n` 與 `flux/flux_n`、`flux_sweeps/flux_n` 的形狀及預選線範例見
-[mux flux recipe guide](mux-guide.md#mux-flux-maps)。
-`writeback_applied` 只在寫入收據確認成功項目後為 true。略過不寫入。
-Framework 的執行、問答與取消契約見
-[recipe 與 execution](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。
-新增 adapter 與流程的入口見 [實驗教學](../tutorial/03-experiment.md)
-與 [recipe 教學](../tutorial/04-recipe.md)。
-
-Lab 定義的測試邊界與驗收方式遵循 [ADR-0072](../../docs/adr/0072-module-boundaries.md#分層)。
+Lab 實驗定義與離線驗收的分工見 [ADR-0072〈分層〉](../../docs/adr/0072-module-boundaries.md#分層)。

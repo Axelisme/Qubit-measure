@@ -31,5 +31,5 @@ JSONL 沒有獨立版本標頭。新 writer 每列都帶非空字串 `component`
 ## 相關契約
 
 - [Record table owner](../../lib/zcu_tools/resources/record_table/README.md) 定義 append、每個 run 的最新整行讀取與 CSV 匯出。
-- [ADR-0063](../adr/0063-persistence-ownership.md#保存目的與-owner) 定義 record 與事件 ledger 的保存權責。
+- [ADR-0091](../adr/0091-records-ledger.md#ledger-只作紀錄) 定義 record 與事件 ledger 的保存權責。
 - [離線 CSV 遷移](../../migrations/README.md#sample-csv--jsonl) 定義來源欄位保留與重跑比對。

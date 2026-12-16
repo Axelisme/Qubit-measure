@@ -2,7 +2,7 @@
 
 **讀者：** lab-author、framework-dev、agent。依 YAML 欄位、單位與模型限制設定 FTF 環境並對照 entry 接線。
 
-本指南對照 [default.yaml](default.yaml) 與 [entry-template.yaml](entry-template.yaml)。啟動方式見 [環境 README](README.md)。所有可接受的 YAML 欄位都列在下文；欄位驗證由 [simulators.ftf.config](../../../lib/zcu_tools/simulators/ftf/config/README.md) 負責，實際組裝與演化限制見 [FTF 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md)。
+本指南對照 [default.yaml](default.yaml) 與 [entry-template.yaml](entry-template.yaml)。啟動方式見 [環境 README](README.md)。下文解釋樣板的 YAML 欄位；可接受的完整欄位與驗證規則見 [simulators.ftf.config](../../../lib/zcu_tools/simulators/ftf/config/README.md) ，實際組裝與演化限制見 [FTF 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md)。
 
 樣板的 circuit energies、couplings 與 resonator frequencies 採用《FTF Architecture for Quantum Computing》第 5 章 Table 5.1 的 Device A。DC、微波、接收器與數值設定包含本機手動調整值，不能當作其他晶片的校準結果。樣板可執行，不代表截斷已收斂或模型適用於所有工作點。
 
@@ -305,7 +305,9 @@ Pulse 路徑由 `readout.drive` 提供 incident field，再由 `readout.adc` 轉
 
 Resonator 的頻率、full-charge coupling 與 linewidth 決定物理響應。ADC 的 gain、phase、offset 與 noise 決定接收模型。把 ADC gain 調大不會改變 resonator photon number、物理 linewidth 或另外設定的 ADC noise PSD。
 
-FTF 在 terminal readout 使用該 DC 工作點的模型與 energy-basis populations。Terminal 起點是每個 point 的 readout generator 上最晚 active block 的起點，首個 ADC trigger 不得早於它。Pulse 模式每個 point 必須恰好有一個 active terminal readout pulse。Mux 模式允許 1 至 8 個共用 terminal 起點的 tone，每個 tone 有自己的 ADC。各 ADC 可有自己的 trigger windows，同一 shot index 的全部 ADC 共用一次 joint-state 抽樣，receiver noise 各自獨立。所有 tone 都進入同一條 line，每個 ADC 解調總場，不把 tone 固定對應到 r1 或 r2。
+FTF 在 terminal readout 使用該 DC 工作點的模型與 energy-basis populations。Terminal 起點是每個 point 的 readout generator 上最晚 active block 的起點，不是首個 ADC trigger 的下限。Planner 把觀察窗扣掉接收延遲後與裝置端的 blocks 配對，不移動實際 trigger 或投影時刻。早窗可只讀 offset 與 noise；布局放不下才拒絕。見 [ADR-0094〈ADC plan〉](../../../docs/adr/0094-simulation-readout.md#adc-plan)。
+
+Pulse 模式有 active readout pulse 時，每點恰有一個 terminal pulse，由動態設定的 ADC 在指定頻率解調。Mux 的 tones 共用 terminal 起點與物理線路，不分配給個別 resonator；各 ADC 先依板子的 PFB 頻道選 carriers 再解調。同一 shot index 的 ADC 共用 joint-state 抽樣，各自加 receiver noise。模式限制見 [FTF〈Readout and sampling〉](../../../lib/zcu_tools/simulators/ftf/environment/README.md#readout-and-sampling)。
 
 每次讀出都從真空起算，殘場不計入 IQ 或 qubit 演化。
 若看到 [ADC 殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads)，延長 `post_delay` 讓腔場衰減。
@@ -409,7 +411,7 @@ readout:
 | `ro_ch` | ADC readout index | 無單位，整數 ≥ 0 | 必填 |
 | `gain` | 場到 ADC sample 的轉換 | ADC sample units / sqrt(photons/ns)，有限 signed 數，可為 0 | 必填，不縮放另加的 noise |
 | `time_of_flight_ns` | 總讀取線延遲，同時決定波形抵達時間與 electronic-delay phase | ns，有限數，≥ 0 | 省略為 0；不接受 `null`、負數或非有限值 |
-| `background` | 固定的頻率相依複數 transmission 背景 | 下列五欄的 object | 必填 period 與 pivot，零 depth／slope 為平背景；不接受 `null` |
+| `background` | 固定的頻率相依複數 transmission 背景 | Object；額外的 `extra_ripples`、`roughness`、`band_edges` 各欄位與單位見 [ADC 背景模型](../../../lib/zcu_tools/simulate/adc/README.md#readout-model) | 必填 period 與 pivot，不接受 `null`；零 depth／slope 且無額外項時為平背景 |
 | `background.ripple_depth` | 駐波反射振幅 | 無單位，有限數，0 ≤ depth < 1 | 省略為 0 |
 | `background.ripple_period_mhz` | 駐波頻率週期 | MHz，有限正數 | 必填 |
 | `background.ripple_phase_deg` | 駐波相位 | degree，有限 signed 數 | 省略為 0 |

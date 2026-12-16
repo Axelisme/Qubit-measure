@@ -1,22 +1,10 @@
-"""Single source of truth for a wire method's parameter contract.
+"""Declare wire parameters for dispatcher validation and MCP input schemas.
 
-A ``ParamSpec`` declares one parameter's name, JSON type, requiredness and
-default, and optional string enum. Enum declarations fail fast on empty or
-invalid choices and defaults. The dispatcher validates incoming params against a method's ParamSpec
-tuple *before* calling the handler, so the handler receives already-typed
-values. The same specs generate the MCP ``inputSchema`` (Step 7), so the wire
-type contract and the runtime validation can never drift.
-
-Validation semantics intentionally mirror the legacy ``wire._require_*`` /
-``_optional_*`` helpers exactly:
-
-- ``STRING`` required: must be a non-empty string.
-- ``STRING`` optional: may be absent/None; if present must be a string (empty ok).
-- ``INTEGER``: must be int, ``bool`` rejected (bool is an int subclass).
-- ``NUMBER``: must be int/float, ``bool`` rejected; coerced to float.
-- ``BOOLEAN``: must be bool.
-- ``OBJECT``: must be a dict.
-- ``JSON``: must be present and JSON-serializable (value passed through).
+``validate_params`` admits and decodes values before handler dispatch.
+``build_input_schema`` renders the agent-facing declaration, not the full wire
+validator. See ``ParamSpec`` for omission, explicit null and defaults. Numeric
+bounds and ordinary array item types describe the schema; domain handlers
+validate them at runtime.
 """
 
 from __future__ import annotations

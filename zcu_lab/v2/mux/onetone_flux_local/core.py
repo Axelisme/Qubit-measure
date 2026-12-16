@@ -252,7 +252,7 @@ class OnetoneFluxLocalExp(Experiment[MuxFluxResult, OnetoneFluxLocalCfg]):
         mux_flux_spec(
             OnetoneFluxLocalCfg,
             tag="mux/onetone_flux_local",
-            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+            # ADR-0063: Removing persisted initial_delay requires a new cfg major.
             cfg_schema_version="6.0",
         )
     )

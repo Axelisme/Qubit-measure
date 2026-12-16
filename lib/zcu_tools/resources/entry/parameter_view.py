@@ -224,7 +224,7 @@ class ParameterFile(ParameterView):
         staged = self._pending if self._pending is not None else self._store.stage()
         content = self._content()
         yield staged.value
-        # ADR-0063: keep the default cache and preserve unset fields while staging.
+        # ADR-0090: keep the default cache and preserve unset fields while staging.
         self._pending_content = content.with_draft_values(
             staged.value.model_dump(
                 mode="python", serialize_as_any=True, exclude_unset=True

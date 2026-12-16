@@ -15,46 +15,18 @@ basis:
 
 ## 結論
 
-Single 與 six 接上共用 `RoutingTelemetry`，每次 admitted acquire 寫一行。
-設定使用共用 `TelemetrySettings`，預設開啟。
-Six 先聚合所有 source、routed group 與 projective span，再寫入一次。
-兩者直接讀 binding 的 `AcquireOutcome.compile_wall_s` 與 `complete`。
-正常返回的 partial Stop 是 true，數值拋錯是 false。
+Single 與 six 原本沒有 acquire telemetry。2026-11-16，兩者接上共用 `RoutingTelemetry`，每次通過 admission 的 acquire 寫一行，不按 Engine 呼叫或 source 寫。Single 的 projective readout 可能多次演化；six 可把同一 request 分到多個 source 和 routed group。若逐次寫，同一次 acquire 會有多行，前幾行也看不出後段失敗。
 
-## 問題
+## 在哪裡累計
 
-Single 與 six 原本沒有 acquire telemetry。
-Single 的 projective readout 會多次呼叫 Engine，six 又會把一個 request 分給多個 source。
-若在每次 Engine 返回時寫檔，同一次 acquire 就會產生多行，也無法表達後續失敗。
+兩個環境各自持有計數，不加 collector、Protocol 或 environment 基類。當時 source 在 admission 將累計值歸零，Engine 呼叫用 finally 加入 wall，即使拋錯也保留所花時間。Projective runner 留下已完成的 span 診斷，後段 continuation 失敗仍能交給 source。ADC preparation 與取樣另計讀出；延後才做的 raw materialization 不入該行。Six 聚合所有 source、routed group 與 projective span 才寫一次。
 
-## 考慮過的選項與比較
+這次只讀 Engine 公開的 `PathDiagnostics`。完整 preparation 若重用，呼叫公開的 `for_reuse` 取得該次零 CPU 的診斷，不把原求解成本再算一次。現行[路由診斷的重用欄位](../../lib/zcu_tools/simulate/evolution/README.md#routing-telemetry)可核對零 CPU 的意義；[ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)記接口由誰擁有。
 
-採用 source 內的 acquire 累計值，在 admission 時歸零。
-每次 Engine 呼叫開啟 telemetry，呼叫外的 finally 累加 wall 秒數。
-Projective runner 保留已完成 span 的診斷，讓後續 continuation 失敗時仍能交給 source。
-ADC preparation 與取樣另計 readout 秒數。
-未進入的段維持 `0.0`，延後的 raw materialization 不算入 acquire 行。
+## 怎樣分辨失敗
 
-遵循 [共用 writer 先例](2026-11-16-shared-acquire-telemetry.md)，沿用八欄 summary、bounded JSONL 與 warning-once I/O 隔離。
-遵循 [Acquire outcome 先例](2026-11-16-acquire-outcome-scope.md)，environment 不重判成敗。
-遵循 ADR-0078，只讀 Engine 的公開 `PathDiagnostics`。
-Complete preparation 重用透過公開 `for_reuse` 產生當次零 CPU 診斷，不重複計入上次求解的 CPU。
+兩者直接讀 `AcquireOutcome.compile_wall_s` 和 `complete`。數值拋錯為 false，正常返回的 partial Stop 為 true；environment 不用 round 數重判。[Binding 的決定](2026-11-16-acquire-outcome-scope.md)說明判定範圍。[共用 writer 的取捨](2026-11-16-shared-acquire-telemetry.md)則說明八欄、檔案上限與 I/O 警告為何共用，不在 child summary 重宣告。
 
-## 被否決的選項與理由
+這次兩者都填 float，當時未進入的段填 `0.0`，共通型別仍允許其他呼叫端過渡用 null。[後續報表討論](2026-11-16-acquire-wall-analysis.md)記型別收緊、分析與失敗列的補零規則如何接替。共用 `TelemetrySettings` 預設開啟，開關只控制 JSONL，當時每次 single/six evolve 仍開 Engine 診斷。
 
-不在各個 source 或 Engine 呼叫處寫行，因為 six 的 acquire 才是統計單位。
-不加 collector、Protocol 或 environment 基類，兩個 owner 各自持有計數即可。
-不讓 environment 以 round 數推斷 complete，因為 partial Stop 可能正常返回。
-不把段欄位重新宣告在 child summary，共用型別仍是唯一宣告處。
-
-## 留下的問題
-
-共用三段 annotation 仍允許 null，供其他呼叫端的過渡接線使用。
-Single 與 six 已填 float，型別收緊與 analyzer 彙總由後續改動處理。
-Telemetry 開關控制 JSONL 寫入，這次仍對每次 single/six evolve 開啟 Engine 診斷。
-
-## 依據
-
-現行契約由 [simulators README](../../lib/zcu_tools/simulators/README.md#acquire-telemetry) 與兩個 environment README 擁有。
-模組定位依 [ADR-0072](../adr/0072-module-boundaries.md)，Engine 黑盒與重用依 [ADR-0078](../adr/0078-evolution-module-boundary.md)。
-原始任務規劃未入庫，本篇記錄採用方案、過渡邊界與被否決方案。
+依據是 `21810d020`；原任務規劃未入庫。現行共通設定見 [simulators acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)。個別環境的讀出與計時責任見 [single acquire telemetry](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#acquire-telemetry)及 [six acquire telemetry](../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#acquire-telemetry)。Writer 的模組歸屬見 [ADR-0072〈模擬器是封閉的子模塊，模型由使用方聲明〉](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)。

@@ -214,7 +214,7 @@ class OnetoneFluxGlobalExp(Experiment[MuxFluxResult, OnetoneFluxGlobalCfg]):
         mux_flux_spec(
             OnetoneFluxGlobalCfg,
             tag="mux/onetone_flux_global",
-            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+            # ADR-0063: Removing persisted initial_delay requires a new cfg major.
             cfg_schema_version="6.0",
         )
     )

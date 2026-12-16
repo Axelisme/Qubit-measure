@@ -357,7 +357,7 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
         ),
         result_type=LocalZResult,
         cfg_type=LocalZCfg,
-        # ADR-0069: Replacing drive with gate requires a new cfg major.
+        # ADR-0063: Replacing drive with gate requires a new cfg major.
         cfg_schema_version="8.0",
         tag="two_qubit/local_z",
         result_builder=restore_result,

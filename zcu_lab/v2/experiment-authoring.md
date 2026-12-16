@@ -87,7 +87,7 @@ Result 欄位、儲存軸名與 label／unit 維持原樣。
 新實驗的軸 label 沿用同一個字，如 `Delay`。既有存檔 label／unit 保持不變以便載入舊檔。
 Module 名稱等於提供設定的 cfg 欄位名，例如 `Pulse("qub_pulse", cfg.qub_pulse)`。
 欄位名寫角色，如 `stark_tone`、`probe`，角色對稱時才用 `gain1`／`gain2`。
-持久 cfg 改名或移除欄位時，依 [ADR-0069 的 schema 規則](../../docs/adr/0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本) 提升 `cfg_schema_version` 的 major，並記錄舊檔的讀取方式。
+持久 cfg 改名或移除欄位時，依 [ADR-0063](../../docs/adr/0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉 提升 `cfg_schema_version` 的 major，並記錄舊檔的讀取方式。
 
 Cfg 依序放播放順序的 modules、外到內的掃描量、取樣方式、取數欄位。
 Form 預設按 cfg 宣告順序顯示，adapter 有獨立輸入型別時按該型別排序。
@@ -137,11 +137,11 @@ Scale 定義為 `disk = memory * scale`，MHz→Hz 用 1e6，us→s 用 1e-6，�
 Z 各維度須匹配軸長，固定軸也計入；load 不將固定值寫進 Result。
 `GroupedAxesSpec` 的 `VariableAxisSpec` 全用 keyword，`VariableZSpec` 只有 field_name 可用位置參數。
 `VariableAxisSpec.generated_arange(label=..., unit=...)` 也用 keyword。
-可選 native 變數與 Labber 選集各自宣告，見 [ADR-0069](../../docs/adr/0069-experiment-core-and-frontends.md#native-可選變數與-labber-投影)。
+可選 native 變數與 Labber 選集各自宣告，見 [ADR-0063](../../docs/adr/0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。
 Run 時才定出的固定值，例如實際 detune 或起點時長，用 [`run_values` 宣告](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)，不放進 `vars`。
 單變數映射見 [PowerExp.AXES_SPEC](twotone/power_dep/core.py)，二維硬體掃描見 [FreqGainExp.AXES_SPEC](twotone/ro_optimize/freq_gain/core.py)。
 
-Native HDF5 的變數名（`VariableSpec.variable` 或 `AxesSpec.data_variable`）與存檔軸的 `label` 都是結果格式的一部分，不是圖上的標籤。Cfg 改名與舊檔相容性見 [ADR-0069〈Cfg 欄位改名與 schema 版本〉](../../docs/adr/0069-experiment-core-and-frontends.md#cfg-欄位改名與-schema-版本)。現行例子見 [Two-qubit 持久名稱](README.md#two-qubit-持久名稱)。
+Native HDF5 的變數名（`VariableSpec.variable` 或 `AxesSpec.data_variable`）與存檔軸的 `label` 都是結果格式的一部分，不是圖上的標籤。Cfg 改名與舊檔相容性見 [ADR-0063](../../docs/adr/0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。現行例子見 [Two-qubit 持久名稱](README.md#two-qubit-持久名稱)。
 
 [round_zcu.py](../../lib/zcu_tools/experiment/v2/utils/round_zcu.py) 的 `sweep2array` 展開量化座標。
 
@@ -298,13 +298,13 @@ CKP 的 prepared state 是 initial_states，GE 是 prepared_states，GE raw IQ s
 
 舊兩欄 population 與新 analyze 不相容，不提供轉換 adapter。
 `cfg_schema_version` 只標記 cfg 契約，不當作 Result 資料版本。
-現行 AC Stark／MIST 為 4.0，T1／T1WithTone／T1WithToneSweep 為 5.0。
+`cfg_schema_version` 以各實驗的 persistence spec 為準：[AC Stark](singleshot/ac_stark/core.py)、MIST [Power](singleshot/mist/power/core.py)／[Freq](singleshot/mist/freq/core.py)／[PreFreq](singleshot/mist/pre_freq/core.py)／[FreqPower](singleshot/mist/power_freq/core.py)、[T1](singleshot/t1/core.py)、[固定 Tone T1](singleshot/t1_tone/core.py)、[Gain／Freq Tone sweep 的共用 spec](singleshot/t1_tone_sweep/core.py)。
 Homogeneous Result 保存單一 native data.h5，Labber 另匯出單一 .hdf5；離散狀態是 axis，不拆 sidecar variables。
 Runtime 不載入 legacy artifact，也不重排舊 `(2, Nsweep)` population HDF5 或 multi-sidecar z 方向。
 MIST Freq／Power／PreFreq／FreqPower 回純 Result，分類校準屬 typed cfg。
 其 analyze 接對應 options，允許 cfg=None，只發布 fit。Power 支援 photon 軸與 log scale，FreqPower 只提供已實作的軸選項。
 單 sweep 與二維 Ground／Excited／Other 面板發布為 measurement，Population 表示 counts 正規化的三態比例。
-Singleshot T1／T1WithTone／T1WithToneSweep 用 typed sampling，analyze 允許 cfg=None。
+Singleshot T1、固定 Tone 與 Gain／Freq Tone sweep 用 typed sampling，analyze 允許 cfg=None。
 普通 T1 與固定 tone 用同一型別回傳 `t1`、`t1_b` 和同次 joint fit 的 `fit_quality`。Tone sweep 只發布 fit，保留 host rounds 與完整 outer-row 篩選。
 T1／Tone measurement 含 ground／excited traces，Tone sweep measurement 含六張 population 熱圖與兩張 current traces。
 格式細節見 [datafile README](../../lib/zcu_tools/datafile/README.md)。
@@ -338,7 +338,7 @@ Timeline 範圍只切換預設名字，reference 與控制流契約見 [ADR-0083
 同一 module 物件可跨 builder／program 重用，各 program 依物件身分保存宣告並在 compile 配置自己的資源。
 錄製或編譯後保持 module 與 cfg 不變，不同掃描設定建不同物件。
 同 program 多次 emit 同物件只宣告一次，每次時間與 tag 獨立，重複 readout 用不同 tag，如 herald／terminal。
-不同物件重複占用 ADC／register 時，編譯指出兩個物件；Pulse 家族既有 generator／template 共用規則仍適用。
+重複宣告 ADC 預設沿用 QICK 的後宣告覆蓋；要拒絕後續宣告，明確呼叫 [`protect_readout_routes`](../../lib/zcu_tools/program/v2/resources.py)。Register 衝突與 generator 宣告見 [Program 的資源規則](../../lib/zcu_tools/program/v2/README.md#建構與資源)。
 Pulse／Mux Readout 的 generator 與 ADC 宣告、讀取時序與 IQ 取數見 [Program 的 Readout configuration](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration)。
 
 ### Sweep 參數與 cfg 的歸屬

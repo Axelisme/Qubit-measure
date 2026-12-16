@@ -1,8 +1,8 @@
 """Offline legacy conversion inputs, evidence loading and durable state models.
 
-This owner never imports experiment or concrete lab definitions. Normal runtime
-loaders do not use legacy fallback. The shipped CLI supplies explicit mapping,
-entry definition registration and native experiment validation.
+This package uses ``zcu_tools.experiment.metadata`` types and validation, but
+imports no concrete lab definitions. The CLI supplies mapping and registers lab
+definitions. Normal runtime loaders do not fall back to legacy formats.
 """
 
 from .converter import migrate_storage

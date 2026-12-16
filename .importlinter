@@ -166,7 +166,7 @@ source_modules =
 forbidden_modules =
     migrations
 
-# ADR-0063: only an external composition root bootstraps concrete entry definitions.
+# ADR-0090: only an external composition root bootstraps concrete entry definitions.
 [importlinter:contract:entry-definitions-composition-only]
 name = C14: entry definitions are injected by the composition root, not imported by lib
 type = forbidden

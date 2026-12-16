@@ -1,7 +1,9 @@
 ---
 date: 2026-11-23
-status: active
-superseded_by: null
+status: superseded
+superseded_by:
+  - 2026-12-06-secular-coherence-transfer.md
+  - ../storage-format-history/2026-12-03-simulator-debug-physical-v3.md
 related:
   - ../adr/0072-module-boundaries.md
   - ../adr/0078-evolution-module-boundary.md
@@ -11,28 +13,20 @@ basis:
   repo_commit: 91421a8d176b796718a4b37245b2bb61cb6cd383
 ---
 
-# 凍結數值升到 physical v2
+# 凍結數值升到 physical v2（已取代）
 
 ## 結論
 
-當時將凍結場景和 debug capture 升到 physical v2，仍用 version 1 的場景索引與根內佈局。沒有顯式 jump 時省略欄位，保留不變的物理身份與 reference key。決策見 [ADR-0078](../adr/0078-evolution-module-boundary.md#凍結數值輸入與參考解交接)。
+Designer 2026-11-22 代裁，使用者同日覆核接受：凍結場景與 debug capture 升到 physical v2，場景索引和根內佈局仍用 version 1，無 jump 的物理身份與 reference key 不變。12-02 的格式裁定以 physical v3 接替 v2，為共同浴另存有序躍遷線。[共同浴遷移討論](2026-12-06-secular-coherence-transfer.md#凍結場景與留下的問題)記後續重建；[capture 格式變更](../storage-format-history/2026-12-03-simulator-debug-physical-v3.md)說明如何查 v2 舊檔。
 
-## 問題
+## 為什麼升版和另設目錄
 
-在 v1 加欄位，舊 reader 可能驗過 hash 卻丟掉 L。若所有無 jump 模型都寫空列表，雖然物理不變，canonical record、pins 與參考 key 仍會改。新容器若又沿用舊場景目錄，無 jump 的同名檔會撞到 v1 payload。
+把完整 L 放進 v1 時，舊 reader 可能通過 hash 卻忽略 L。若讓所有無 jump 模型都寫空列表，物理未變卻會改 canonical record、pins 和參考 key。把空值寫入再從 hash 剝掉，則會讓記錄內容和驗證看到的內容不同。
 
-## 考慮過的選項與比較
+v2 當時只在有 jump 時以 `collapse_operators` 保存有序複數矩陣，單位是 `ns⁻½`。缺欄位表示零個 jump；顯式空列表和非法矩陣都拒絕。若沿用舊目錄，無 jump 的同名檔仍會撞到 v1 payload，所以場景另用 `scenes/v1-physical-v2`，capture 另用 `simulator-debug/v2`。未更改的索引不跟著升版；顯式絕對 scene 路徑原樣傳遞。新版拒絕 v1，也不搬、不覆寫舊資料。當時沒有做多版本 inspector，用對應的舊 checkout 查即可。
 
-選定 v2 只對非空集合保存完整且有序的複數矩陣。缺欄位代表零個 jump，顯式空值和非法矩陣則拒絕。新場景根使用 `scenes/v1-physical-v2`，capture 用 `simulator-debug/v2`。顯式絕對 scene 路徑仍原樣傳遞。這延續[既有共用快取的分工](2026-11-16-frozen-scene-storage.md)：Evolution 管內容和編解碼，tools 選位置，tests 提供獨立參考。
+## 重建與參考解的限度
 
-## 被否決的選項與理由
+搬運 gzip 不能證明重建；當時須待另行授權才在新根重建並核舊 pin。參考 producer 只在 miss 時請已選定的 solver 求解。原 secular solver 不支援完整 L，在這種 miss 必須拒絕，不能發布漏掉矩陣的解。
 
-沒有把完整 L 放回 v1，也沒有把空值寫進每筆記錄再從 hash 中剝掉。前者會讓舊讀者漏算；後者會讓完整記錄與其驗證讀到不同內容。沒有提高未改的索引版次。未替新版 inspector 加歷史 reader；用匹配的舊 checkout 已能查舊檔。
-
-## 留下的問題
-
-新版拒絕 v1，不移動或覆寫舊資料。場景 producer 待另行授權後在新根重建並核原 pin；不拿搬運舊 gzip 代替驗證。參考 producer 只在 miss 時請已選定的 solver 求解。既有 secular solver 不支援完整 L，遇到這類 miss 就拒絕，不能發布漏掉 L 的解。
-
-## 依據
-
-2026-11-22 由 designer 代裁，使用者後覆核「其他两个是接受。」原調查未入庫。版本、重建命令與錯誤契約見 [Evolution README](../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references) 和 [tools README](../../tools/README.md#freeze-numeric-scenes)。
+[完整 jump 討論](2026-11-23-evolution-full-collapse-operators.md) 記為什麼固定 H 要保留 L；[共用快取討論](2026-11-16-frozen-scene-storage.md) 記 codec 與位置的分工。獨立參考解由 tests 提供；現行格式見 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)，現行 v3 的重建命令見 [Tools README〈Freeze numeric scenes〉](../../tools/README.md#freeze-numeric-scenes)。原調查未入庫。
