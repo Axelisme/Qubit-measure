@@ -61,6 +61,46 @@ def test_dyson_weak_pulse_matches_the_lindblad_bath(grouped: bool) -> None:
     np.testing.assert_allclose(result.densities, reference.density, rtol=0, atol=2e-3)
 
 
+def test_checked_dyson_near_weak_drive_edge_keeps_the_bath_relay() -> None:
+    # A full circular drive has no 0--2--4 or 1--3--4 Hilbert path. The jump
+    # instead connects the two separate edges: rho[00] -> rho[02] -> rho[13]
+    # -> rho[14]. E4-E1 equals two carrier quanta. At 30 ns the 530 kHz
+    # matrix element puts the checked one-photon ratio just below 0.0315.
+    rate = 0.002
+    rates = np.zeros((5, 5))
+    rates[1, 0] = rates[3, 2] = rate
+    plus = np.zeros((5, 5), dtype=complex)
+    plus[0, 2] = plus[3, 4] = 0.00053
+    model = evolution.SecularModel(
+        (0,),
+        "dyson-bath-relay",
+        np.array([0.0, 0.031, 0.110, 0.145, 0.231]),
+        np.eye(5, dtype=complex),
+        (evolution.SecularDrive("drive", plus + plus.T, 1j * (plus - plus.T)),),
+        rates,
+        np.zeros_like(rates),
+        coherence_groups=(
+            ((1, 0, complex(np.sqrt(rate))), (3, 2, complex(np.sqrt(rate)))),
+        ),
+    )
+    initial = np.diag([1, 0, 0, 0, 0]).astype(complex)
+    timeline = _weak_pulse(30.0, 0.1)
+    with (
+        closing(evolution.ModelSource(initial, lambda _: model)) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        result = routing.evolve(
+            engine, source, (timeline,), families=("dyson",), budget=2e-3
+        )
+        expected = converged_reference(source, timeline).density
+    assert result.paths.segments_by_kernel == {"dyson": 1}
+    assert not result.paths.guard_failed_by_family
+    # The receiver is populated by transfer, not by a coherent Hilbert path.
+    assert abs(expected[0, 1, 4]) > 1e-5
+    np.testing.assert_allclose(result.densities[:, 1, 4], expected[:, 1, 4], rtol=0.1)
+    np.testing.assert_allclose(result.densities, expected, rtol=0, atol=2e-3)
+
+
 def test_dyson_hard_weak_drive_limit_keeps_grouped_narrowing() -> None:
     # A shared bath preserves one qubit coherence mode under spectator flips.
     # At resonance the 1 us pulse resolves that narrow mode: a 250 kHz drive
