@@ -8,7 +8,7 @@
 
 | Dialog | 可用操作與資料來源 |
 | --- | --- |
-| [`EntryDialog`](entry_dialog.py) | New／Open entry，Switch／Create point。Create 的 Label、Mode、Clone from、Description 遵循 [entry seed 規則](../../../resources/entry/README.md#文件與-seed)。Track device 從快取值與單位建議可編輯的 label，不讀硬體、不綁裝置。重開不改 binding；唯讀可選列、查路徑與描述，不提交。 |
+| [`EntryDialog`](entry_dialog.py) | New／Open entry，Switch／Create point。Create 的 Label、Mode、Clone from、Description 遵循 [entry seed 規則](../../../resources/entry/README.md#文件與-seed)；Clone from 只列同 entry 的點。Track device 從快取值與單位建議可編輯的 label，不讀硬體、不綁裝置。重開不改 binding；唯讀可選列、查路徑與描述，不提交。 |
 | [`SocDialog`](soc_dialog.py) | 顯示時以快取預填 IP／Port 和 soccfg；SoC 事件更新連線狀態和 soccfg，不改位址輸入。斷線清掉舊 soccfg。唯讀只看資料，不改位址或 Connect。 |
 | [`DeviceDialog`](device_dialog.py) | 專屬 panel 由登錄 adapter 提供。Eval mode 在 Apply 使用獨立 parameter provider，不加到 DeviceControlPort。唯讀停 Add／Drop／Apply／Reconnect 及 panel 編輯；仍可查詢與選取。唯讀時有宿主提供的 `before_stop` 才能 Stop，先執行該 hook。 |
 | [`InspectDialog`](inspect_dialog.py) | Parameters、Modules、Aliases 就地編輯。另可開 Arb Waveforms。見[提交時機](#inspect)。 |
@@ -18,13 +18,13 @@
 
 ## Inspect
 
-[ADR-0089〈Library 與 Inspect〉](../../../../../docs/adr/0089-inspect-document-commit.md#library-與-inspect)定義提交責任；[〈共用 Inspect 與來源〉](../../../../../docs/adr/0089-inspect-document-commit.md#共用-inspect-與來源)說明本機持權時 Run 期間的編輯與 Destination。三頁只把通過驗證的編輯交給 context owner，不直接寫文件。編輯中的原文不是文件，不提供 Revert 或 Undo。成功的文件事件更新 `Saved at` 提示，不代表手上的原文已提交。關閉或切換 entry／point 直接丟未提交輸入，不詢問。換選 Modules 條目只關舊 editor，不是提交動作。若已先完成普通失焦提交，那筆仍是寫入舊目標的獨立編輯；不把換目標或 teardown 當作提交。唯讀仍可瀏覽、捲動與折疊。
+[ADR-0089〈Library 與 Inspect〉](../../../../../docs/adr/0089-inspect-document-commit.md#library-與-inspect)定義提交責任；[〈共用 Inspect 與來源〉](../../../../../docs/adr/0089-inspect-document-commit.md#共用-inspect-與來源)說明本機持權時 Run 期間的編輯與 Destination。三頁的 Destination 預設選作用中 point，沒有 point 時選 Global。焦點不變時保留所選目的地；選 Global 不切換 Session。三頁只把通過驗證的編輯交給 context owner，不直接寫文件。編輯中的原文不是文件，不提供 Revert 或 Undo。成功的文件事件更新 `Saved at` 提示，不代表手上的原文已提交。關閉或切換 entry／point 直接丟未提交輸入，不詢問。換選 Modules 條目只關舊 editor，不是提交動作。若已先完成普通失焦提交，那筆仍是寫入舊目標的獨立編輯；不把換目標或 teardown 當作提交。唯讀仍可瀏覽、捲動與折疊。
 
 - **Parameters。** 雙擊 Value 或按 F2 後原位編輯；Enter 或普通失焦提交，Esc 取消。若祖先未設定，從最淺的未設定祖先組巢狀值。不用生成的 Form；樹的欄位與 metadata 顯示見 [`ComponentTreeWidget`](component_tree.py)。本機 Add 用 modal 保護輸入，remote 端不能在這時取得控制權。Finished 後晚到的 submit 不寫。
 - **Modules。** Text idle 不提交。Enter、普通失焦、下拉或勾選完成時，用固定 capture 一次 replace 名稱及有效 Spec；成功保留表單及焦點，失敗保留輸入。Delete 按鈕先固定 capture 再確認。[Metadata 區塊](../../widgets/README.md#module-metadata-block)有自己的彈窗。 [`NewEntryDialog`](new_entry_dialog.py) 依所選 Template 固定 Destination capture，以同名 scalar alias 作明示 bindings；缺列、未綁、解析錯或清單停用 Create。換範本重建狀態與畫面，只保留手填 Name。Create 寫該 capture 的目的地；失敗留在 dialog。Spec 與寫入接縫見 [Session〈Inspect 的編輯與範本〉](../README.md#inspect-的編輯與範本)。
 - **Aliases。** Add 的空列先留在 view；合法名稱的空 Value 表示未綁。完成 cell 編輯或 Remove 後提交有效整表。解析欄只讀已安裝表；Value 可填 YAML flow list。重複名稱或其他無效輸入不寫檔，保留草稿。提交 API 見 [`ContextService.apply_aliases`](../README.md#contextserviceapply_aliases)。
 
-文件更新時，乾淨頁面換顯示，dirty draft 留在原 revision。FileBanner 的 Keep 只保留輸入，不提高 baseline；要在新 revision 使用留存文字，先自行複製，再 Reload 並重填。Reload 只有成功驗證並安裝來源後才丟草稿。這不是跨檔 merge，也不放寬 [session 的 revision 檢查](../README.md#檔案重讀與-revision)。
+文件更新時，乾淨頁面換顯示，dirty draft 留在原 revision。FileBanner 的 Keep 只保留輸入，不提高 baseline；要在新 revision 使用留存文字，先自行複製，再 Reload 並重填。Reload 只有成功驗證並安裝來源後才丟草稿。這不是跨檔 merge，也不放寬 [`FileSync` 對提交比磁碟、對 Reload 比 installed base 的檢查](../services/file_sync.py)。
 
 ## Arb waveform editor
 

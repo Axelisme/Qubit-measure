@@ -15,7 +15,7 @@
 | Readiness | 作用中的文件及操作 |
 | --- | --- |
 | `EMPTY` | 沒 entry、binding 或參數。`clear_context()` 回到此狀態，不刪資料。 |
-| `GLOBAL` | Open／New 或 `use_point(None)` 選 entry 層文件，`active_label=None`。可 Run、寫回或 Inspect，不必先選 point。 |
+| `GLOBAL` | Open／New 或 `use_point(None)` 選 entry 層文件，`active_label=None`。這組文件供 Run、寫回或 Inspect，不必先選 point；操作放行另見 [Measure〈Tab admission〉](../app/measure/README.md#tab-admission)。 |
 | `POINT` | `use_point(label)` 或 `new_point` 後選定 point 的整組文件。Global 仍獨立安裝供檢視。 |
 
 [ADR-0081〈同一種資料不因 global 或 point 分兩套〉](../../../../docs/adr/0081-point-data-disk-sync.md#同一種資料不因-global-或-point-分兩套)說明整組切換和不逐名回退。先備妥文件和 asset capability 才更換 binding、版本與 facts。安裝失敗保留原 binding；若 point 已建立，報 `PointBindingError`，不刪新 point。Global／point 環境的 `parameters` 是未綁 alias 的 capture，不是現行裝置觀察或可寫文件 handle。
@@ -30,11 +30,11 @@
 
 [ADR-0081〈外部改檔由 watcher 重載〉](../../../../docs/adr/0081-point-data-disk-sync.md#外部改檔由-watcher-重載)定義候選驗證、安裝與 Inspect 衝突處理。區分四項資料：[`FileRevision`](context_types.py) 記文件種類、絕對路徑及原始 bytes 的 SHA-256，缺 library 或 aliases 時雜湊欄為 `None`；`ContextSourceBinding` 識別已安裝的來源組；資源版本追蹤作用中狀態；MD／ML facts 分別通知參數與 module library 已發布的內容。重讀單檔不換 binding ID。此版本表的責任見 [ADR-0088〈資源版本表〉](../../../../docs/adr/0088-gui-state-owner-and-versions.md#資源版本表)。
 
-`get_file_revisions()` 只讀已安裝的 parameters、library、aliases 的絕對路徑與 revision；EMPTY 回空，壞 aliases 仍有已觀察的 hash。`get_installed_file_revisions()` 先列作用中組，POINT 才再列 global。 [`FileWatcher`](adapters/file_watcher.py) 以 100 ms 去抖，`flush()` 同步排空，`close()` 退訂。 [`FileSync`](services/file_sync.py) 分開比 installed base 與磁碟上的 revision。`FILE_CHANGED` 的狀態有 `error`、`pending` 和 `reloaded`。前兩種只通知觀察，不換舊資源；`reloaded` 才表示已安裝。非作用中 global 的重讀不推進作用中版本。
+`get_file_revisions()` 只讀已安裝的 parameters、library、aliases 的絕對路徑與 revision；EMPTY 回空，壞 aliases 仍有已觀察的 hash。`get_installed_file_revisions()` 先列作用中組，POINT 才再列 global。 [`FileWatcher`](adapters/file_watcher.py) 以 100 ms 去抖，`flush()` 同步排空，`close()` 退訂。 [`FileSync`](services/file_sync.py) 分開比 installed base 與磁碟上的 revision。`FILE_CHANGED` 的狀態有 `error`、`pending` 和 `reloaded`。前兩種只通知觀察，不換舊資源；`reloaded` 表示磁碟已與安裝版本一致，不代表一定跑了新安裝。非作用中 global 的重讀不推進作用中版本。
 
 ### 固定 capture
 
-[`DocumentSetCapture`](parameters.py) 固定文件及其來源錯誤。它可讀裸 `$alias` 的名稱或有序名單；`$alias.path` 只接受單一名稱。不改用同名元件或 live 值。查 `component(path)` 載入並驗整個元件；普通 leaf 查詢只驗該欄。詳細驗證界線見 [Entry 的元件與定義](../../resources/entry/README.md#元件與定義)和 `DocumentSetCapture` docstring。Point、general 或 alias 讀取不因未用的 library 故障失敗。
+[`DocumentSetCapture`](parameters.py) 固定文件、來源錯誤及資產目錄，不凍結[波形樣本 bytes](../../resources/waveform_assets.md#資產與-recipe-約束)。它可讀裸 `$alias` 的名稱或有序名單；`$alias.path` 只接受單一名稱。不改用同名元件或 live 值。查 `component(path)` 載入並驗整個元件；普通 leaf 查詢只驗該欄。詳細驗證界線見 [Entry 的元件與定義](../../resources/entry/README.md#元件與定義)和 `DocumentSetCapture` docstring。Point、general 或 alias 讀取不因未用的 library 故障失敗。
 
 `has_library_key(path)` 從固定 library root 或 slot 查有無 key，不讀資產。缺 key、unset／dangling slot 或未綁 alias 回 False；其他來源錯照傳。`ModuleSlotError` 把 unset／dangling 與 provider failure 分開，Expression 不攔普通 `AttributeError`。Measure 的 [source binding](../app/measure/services/app_services.py) 允許 EMPTY 且覆寫省略或為空時回 `None`，非空覆寫仍走 `read_context()`。何時更新見 [Measure〈Sources and workflow〉](../app/measure/README.md#sources-and-workflow)。
 
@@ -42,7 +42,7 @@
 
 [ADR-0063〈設定快照與 acquired 事實〉](../../../../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)區分本次 Run 的證據與活的 session。 [`capture_parameters`／`restore_parameters`](parameter_capture.py) 將 point、library 和 alias 轉交 `ParameterSnapshot`；Load 的還原不授予持久寫入能力。舊快照的 `names` 不參與解析。缺快照可用 `DocumentSetCapture.empty()`，沒有 target、storage 或 general。GUI Run 或 workflow 的 `RunSnapshot.roles` 都由本次 capture 的 `alias_names()` 投影，不用 live alias 重展。這是保存當次來源，不只為實驗公式查值；若固定的 alias 表壞掉，有 storage 的 Measure Run 在 [capture_run_inputs](../app/measure/services/guard.py) 準備 `roles` 時便拒絕，即使 cfg 不讀 alias。
 
-`DeviceState.info` 是已發布快取，不是 Run 的硬體觀察。Run 前讀取和 Run 後更新快取的分界見 [ADR-0076〈活動資訊與數值讀回〉](../../../../docs/adr/0076-device-activity-and-readback.md#活動資訊與數值讀回)；Measure 的採集順序見 [Run 證據](../app/measure/services/README.md#run-證據)，workflow 終局有不同的接線，見 [ADR-0062〈裝置讀回〉](../../../../docs/adr/0062-experiment-workflow.md#裝置讀回)。
+`DeviceState.info` 是已發布快取，不是 Run 的硬體觀察。Run 前讀取和 Run 後更新快取的分界見 [ADR-0076〈活動資訊與數值讀回〉](../../../../docs/adr/0076-device-activity-and-readback.md#活動資訊與數值讀回)；參數與實際採集證據的保存分工見 [Run 證據](../app/measure/services/README.md#run-證據)，workflow 終局有不同的接線，見 [ADR-0062〈裝置讀回〉](../../../../docs/adr/0062-experiment-workflow.md#裝置讀回)。
 
 ### 寫入與發布
 
@@ -70,7 +70,7 @@ ContextService 驗明示的同 entry target；EMPTY 拒絕持久寫入。`set_pa
 
 [`OperationRunner`](operation_runner.py) 依 `OperationSpec` 先做 admission，再建 handle、登記所需 lease、建 progress、submit。跨 callback 用 `open_lease`，同步 body 用 `inline`；執行 callback 時才進 captured origin。Terminal policy 拋出則記錄並 settle failed。Cleanup 按 progress、handle、exclusion 順序嘗試，任一步失敗仍做後續；二次 settle 記錯並跳過。
 
-[`OperationHandles`](operation_handles.py) 的 `active_operations()` 和 `live_count()` 讀同一 live registry；`event_origin` 可從 live 或保留的 done record 投影 operation ID。`OperationChannel` 在呼叫 cancel hook 前先排 Stop，與 Settled 共用一個 FIFO。Cancel hook 拋錯只記 log；單一 consumer 按到達順序以換行合併理由，只有 cancelled 終局帶 `AwaitResult.feedback`。Channel 不消除 cancel hook 或多個 awaiter 的競爭，也不規定 MCP 回覆形狀；[ADR-0066〈取消與互動〉](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)區分等待與操作終局。
+[`OperationHandles`](operation_handles.py) 的 `active_operations()` 和 `live_count()` 讀同一 live registry；`event_origin` 可從 live 或保留的 done record 投影 operation ID。`OperationChannel` 在呼叫 cancel hook 前先排 Stop，與 Settled 共用一個 FIFO。Cancel hook 拋錯只記 log；單一 consumer 按到達順序以換行合併理由，只有 cancelled 終局帶 `AwaitResult.feedback`。同一 channel 由一個 consumer 等待，不保證多個 awaiter 取得相同 feedback，也不消除 cancel hook 的競爭或規定 MCP 回覆形狀；[ADR-0066〈取消與互動〉](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)區分等待與操作終局。
 
 [`ProgressService`](services/progress.py) 提供 operation 範圍的 progress factory 與訂閱。Worker 以 [`pbar_host.ProgressBar`](pbar_host.py) 更新，owner 由同模組的 `ProgressBarModel` 保管狀態。個別 listener 失敗則退訂，不影響其他 listener 或 cleanup。[`QtProgressTransport`](adapters/qt_progress_transport.py) 將 worker 進度交到 GUI thread，Figure 另由 [Plots](../../plotting/README.md#操作與呈現)持有。
 
