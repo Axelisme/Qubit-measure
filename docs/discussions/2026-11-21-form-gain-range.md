@@ -19,7 +19,7 @@ basis:
 
 ## 從預設值問題到手動輸入檢查
 
-起因是 [`reset_check` 的初值瑕疵](2026-11-21-form-board-limits.md#哪些預設值該改)，但修公式和拒絕手填值是兩題。使用者原以為 Pydantic annotation 就能限範圍。純量可以直接重用，但 `SweepCfg` 不知道欄位是 gain；Range、Center 和 Step 的有效端點可能都要算。當時有 34 個欄位要接到掃描限制，且要顧四種輸入模式。逐實驗驗證雖不需共用投影，卻會分散相同界限，core validator 也不會自然在對應表單列標錯，因此不採用。
+起因是 [`reset_check` 的初值瑕疵](2026-11-21-form-board-limits.md#哪些預設值該改)，但修公式和拒絕手填值是兩題。使用者原以為 Pydantic annotation 就能限範圍。純量可以直接重用，但 `SweepCfg` 不知道欄位是 gain；Range、Center 和 Step 的有效端點可能都要算。當時有 34 個欄位要接到掃描限制，且要顧 [Range／Center 和 Expts／Step 四種輸入模式](../../lib/zcu_tools/gui/form_adapter/README.md#sweep-表示)。逐實驗驗證雖不需共用投影，卻會分散相同界限，core validator 也不會自然在對應表單列標錯，因此不採用。
 
 使用者的判準是：不改量測行為的檢查，能靠自然、簡單的機制就做，太複雜的留在 Run。2026-11-11 已質疑獨為 gain 加 sweep 型別，要多種 sweep 有同類需求才值得共用。早期代裁漏查這個先例，原對話未入庫。當時沒有第二種 sweep 提出同類需求。維護者只有使用者一人，使用者最後以維護成本為由，選只在兩個純量欄位加既有 annotation。Run 的 `MyProgramV2.add_pulse` 檢查保留，仍保護 QICK 呼叫和非表單呼叫者。
 
@@ -35,6 +35,6 @@ basis:
 
 ## Run 與 Mux 的邊界
 
-Host 迴圈為某點建 pulse module、把 gain 覆寫套進該 module 的 cfg 時，以純量檢查並拋 `ValidationError`，較早的合法點可能已完成。FPGA 的 `QickParam` 在編譯時由 `add_pulse` 拒絕。設計者代裁接受兩者診斷不同，免得新增分流。使用者 2026-11-21 確認行為，並更正這不是每點建整份實驗 cfg。統一診斷需另定，不能把先前完成的點算成回滾。CZ 的 `scale × gain` 也留在 Run。
+Host 迴圈為某點建 pulse module、把 gain 覆寫套進該 module 的 cfg 時，以純量檢查並拋 `ValidationError`，較早的合法點可能已完成。FPGA 的 `QickParam` 在編譯時由 `add_pulse` 拒絕，見 [Program 的型別與 cfg 契約](../../lib/zcu_tools/program/v2/README.md#型別與-cfg-契約)。設計者代裁接受兩者診斷不同，免得新增分流。使用者 2026-11-21 確認行為，並更正這不是每點建整份實驗 cfg。統一診斷需另定，不能把先前完成的點算成回滾。CZ 的 `scale × gain` 也留在 Run。
 
-`MuxAmpRabiCfg.validate_scan` 依 `participants` 驗 tone，不用無條件 `Gain` 擋未參與 tone 的草稿。參與 tone 超界仍在 Run 前擋，當時顯示 Config invalid 計數與提示，不在 Start／Stop 列標紅。不新增依跨欄位條件的 inline 錯誤機制。這是設計者代裁、使用者 2026-11-21 隨批追認，和 host 報錯位置不是同一項。
+[`MuxAmpRabiCfg.validate_scan`](../../zcu_lab/v2/mux/amp_rabi/core.py) 依 `participants` 驗掃描 gain，不用無條件 `Gain` 擋未參與 tone 的草稿；這不豁免其他欄位檢查。參與 tone 超界仍在 Run 前擋，當時顯示 Config invalid 計數與提示，不在 Start／Stop 列標紅。不新增依跨欄位條件的 inline 錯誤機制。這是設計者代裁、使用者 2026-11-21 隨批追認，和 host 報錯位置不是同一項。

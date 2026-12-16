@@ -17,7 +17,7 @@ basis:
 
 ## 結論
 
-使用者 2026-12-04 裁定 Lab 不把 `initial_delay` 當實驗參數。Program／QICK 保留能力，一般實驗沿用 builder 的 1.0 µs，確定不需要等待的實驗在取數程式寫 0.0 µs。使用者把從 `relax_delay` 推導首發等待判為實作 bug，也裁定移除。[ADR-0083〈首發等待屬於 Program〉](../adr/0083-program-macros-and-timelines.md#首發等待屬於-program)記現行規則。
+使用者 2026-12-04 裁定 Lab 不把 `initial_delay` 當實驗參數。Program／QICK 保留能力，一般實驗沿用 builder 的 1.0 µs，確定不需要等待的實驗在取數程式寫 0.0 µs。使用者把從 `relax_delay` 推導首發等待判為實作 bug，也裁定移除。[ADR-0083〈首發等待屬於 Program〉](../adr/0083-program-macros-and-timelines.md#首發等待屬於-program)記現行規則；[Program 的原生建構參數](../../lib/zcu_tools/program/v2/README.md#原生寫法與具名-timeline)分別說明首發和每發後的等待。
 
 ## 為什麼只從表單藏起來不夠
 

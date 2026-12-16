@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-使用者 2026-11-23 選擇讓同類圖沿用同一種 IQ 轉換，有獨特理由才例外。當時先改 mux Ramsey、Echo 和 `mux/twotone_flux_global`、`mux/twotone_flux_local`，不改取數、擬合或存檔（Git `437b52881`）。[ADR-0092〈平均 IQ 的投影慣例〉](../adr/0092-experiment-figure-presentation.md#平均-iq-的投影慣例)記現行一維、二維和例外規則。
+使用者 2026-11-23 選擇讓同類圖沿用同一種 IQ 轉換，有獨特理由才例外。當時先改 mux Ramsey、Echo 和 [`mux/twotone_flux_global`](../../zcu_lab/v2/mux/twotone_flux_global/core.py)、[`mux/twotone_flux_local`](../../zcu_lab/v2/mux/twotone_flux_local/core.py) 的圖，不改取數、擬合或存檔（Git `437b52881`）。[ADR-0092〈平均 IQ 的投影慣例〉](../adr/0092-experiment-figure-presentation.md#平均-iq-的投影慣例)記現行一維、二維和例外規則。
 
 ## 為什麼不只改軸標
 
