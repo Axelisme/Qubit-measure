@@ -6,7 +6,7 @@ ZCU-Tools 用於 ZCU216／QICK 的量子量測。工作站執行 GUI、Notebook�
 
 ## 安裝並啟動量測 GUI
 
-在工作站的 checkout 根目錄執行。預設 Python 是 3.13，`gui` extra 已包含 `client`。
+在工作站的 checkout 根目錄執行。預設 Python 是 3.13，只需要指定 `gui` extra。
 
 ```bash
 uv sync --directory . --locked --no-dev --extra gui
@@ -22,8 +22,8 @@ uv run --directory . --no-sync -- python -m apps.measure
 | 量測 GUI 或 Measure MCP | 工作站 Python 3.13，`gui` extra |
 | 不用 GUI 的 FTF 量測練習 | `uv sync --directory . --locked --no-dev --extra client`；QICK 版本見 [套件設定](pyproject.toml) |
 | 使用 Quantum Metal／Ansys 做電路設計 | `uv sync --directory . --locked --no-dev --python 3.12 --extra design` |
-| 讓 Windows 或 Linux 工作站上的 GUI 模擬使用 OpenCL GPU | 驅動須提供 `cl_khr_fp64`。執行 `uv sync --directory . --locked --no-dev --extra gui --extra gpu` 安裝 Python 依賴，不會安裝驅動。GPU 不可用時以 CPU 執行。見 [GPU backend](lib/zcu_tools/simulate/evolution/README.md#gpu-backend)。 |
-| 啟動板端 server | 獨立的 PYNQ Python 3.8，與工作站環境分開。見 [板端 server 入口](scripts/README.md#gui-與板端-server)。 |
+| 讓 Windows 或 Linux 工作站上的 GUI 模擬使用 OpenCL GPU | 執行 `uv sync --directory . --locked --no-dev --extra gui --extra gpu`。驅動要求與 CPU fallback 見 [GPU backend](lib/zcu_tools/simulate/evolution/README.md#gpu-backend)。 |
+| 啟動板端 server | [板端 server 入口](scripts/README.md#gui-與板端-server)說明板端環境和啟動方式。 |
 | 開發框架或 lab | 依 [開發環境規則](CLAUDE.md#3-使用正確環境)安裝含 `quality` 的環境。 |
 
 ## 按工作找文件

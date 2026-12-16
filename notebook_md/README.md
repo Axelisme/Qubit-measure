@@ -2,17 +2,17 @@
 
 # Notebook 用途入口
 
-這裡存放 Jupytext Markdown。用 Notebook 編輯器執行，所需輸入、工作目錄和完成後的圖或檔案見各篇。要雙向同步 Markdown 與 ipynb，先看 [scripts 的覆寫規則](../scripts/README.md#資料作業)。
+這裡存放 Jupytext Markdown。用 Notebook 編輯器開啟，依各篇準備輸入、執行所需步驟並判讀結果。要雙向同步 Markdown 與 ipynb，先看 [scripts 的覆寫規則](../scripts/README.md#資料作業)。
 
 | 要做什麼 | Notebook | 執行結果 |
 | --- | --- | --- |
 | 練習雙路 mux readout | [FTF 練習](demo/ftf.md)／[答案](demo/answer/ftf.md)，見[開啟步驟](#開啟-ftf-notebook) | 離線掃接收解調相位，畫 single-shot I/Q 與點雲中心。 |
 | 試單 qubit 的模擬取數 | [FTF 單 qubit 示範](demo/single_qubit.md) | 示範 charge drive、decimated acquisition 和 round 之間更改模擬 DC bias，不連硬體或寫入 entry。 |
-| 查單 qubit 實機校準順序 | [單 qubit 量測工作腳本](single_qubit.md) | 保留參數與實驗順序；這份範例待更新，勿整本直接執行。 |
+| 查單 qubit 實機校準順序 | [單 qubit 量測工作腳本](single_qubit.md) | 保留參數與實驗順序，可[轉一份副本](#開啟單-qubit-工作-notebook)查閱。部分 cell 尚未更新，勿整本直接執行。 |
 | 用既有 MIST 資料算 branch populations | [Branch populations](analysis/mist/branch.md) | 讀一個 point 與擬合結果，匯出分析。不產生 acquisition 或接受校正值。 |
 | 看 MIST 的 dispersive、CKP 或 AC Stark 結果 | [MIST data analysis](analysis/mist/data_analysis.md)／[Overlay](analysis/mist/overlay.md) | 畫圖或疊繪量測與模擬資料，可寫 PNG 或 NPZ。 |
 | 設計、檢查及保存 FAST-DRAG 波形 | [FAST-DRAG design](analysis/fast_drag_design.md) | 畫設計圖，寫公式資產和可重開的設計檔。 |
-| 從光譜擬合 Fluxonium 或 dispersive shift | [Fluxdep fit](analysis/fluxdep_fit.md)／[Dispersive](analysis/dispersive.md) | 可匯出 entry 內的 predictor 或 dispersive 結果。 |
+| 從光譜擬合 Fluxonium 或 dispersive shift | [Fluxdep fit](analysis/fluxdep_fit.md)／[Dispersive](analysis/dispersive.md) | 可匯出 entry 內的 predictor 或 dispersive 結果。Python 介面見 [Fluxdep 分析工具](../lib/zcu_tools/notebook/analysis/fluxdep/README.md)。 |
 | 從量測結果估計溫度或比較壽命 | [有效溫度](analysis/effect_temp.md)／[T1](analysis/T1_curve.md)／[T2](analysis/T2_curve.md) | 可保存分析圖；其他主題見 [analysis 目錄](analysis/)。 |
 | 設計電路 | [Circuit design 目錄](circuit_design/) | 先選 [Python 3.12 的設計環境](../README.md#其他執行環境)；可呼叫的介面見 [電路設計支援程式](../lib/zcu_tools/notebook/circuit_design/README.md)。 |
 
@@ -35,3 +35,14 @@ test ! -e "$output" && \
 ```
 
 開啟產生的 `.ipynb`，選 repo 的 `.venv` Python kernel。Kernel 的工作目錄須在 repo 內，例如 Notebook 所在目錄。練習版先填兩個 TODO；答案版按 **Run All**。兩版都不需要 Qt 或實體儀器。
+
+## 開啟單 qubit 工作 Notebook
+
+在 repo 根目錄產生工作副本供查閱。若檔案已存在，直接開啟或換輸出檔名，不覆寫。
+
+```bash
+mkdir -p notebook
+output=notebook/single_qubit.ipynb
+test ! -e "$output" && \
+    uv run --directory "$PWD" --no-sync -- jupytext --to ipynb --output "$output" notebook_md/single_qubit.md
+```

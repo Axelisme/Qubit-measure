@@ -10,7 +10,7 @@
 | Native 舊文件檔名 | [`upgrade_parameters.py` 的 filenames 範圍](../docs/parameter-upgrades.md#先改檔名再升級內容) | 備份後改名，檔案 bytes 不變；新舊並存時拒絕。 |
 | Native 舊或未標版 component YAML | [Component flux 升級](../docs/flux-migration.md) | 依證據分類，再升為目前 v3；不補 records。 |
 | 舊 entry predictor JSON | [參數升級](../docs/parameter-upgrades.md#預覽與套用) | 從 entry 目錄預覽及升級 predictors。 |
-| Library 的頂層 module `desc` | [`migrate_module_desc`](#module-描述--metadata) | 備份後搬到 `metadata.desc`；衝突項不改。 |
+| Library 2.x module 的頂層 `desc` | [`migrate_module_desc`](#module-描述--metadata) | 備份後搬到 `metadata.desc`；衝突項不改。 |
 | 歷史匯入只用 run ID 命名的目錄 | [Run 目錄改名](../docs/storage-format-history/2026-12-14-legacy-run-names.md#預覽與套用) | 重命名一個 Database entry 下的舊 run；檔案與匯入報告不變。 |
 | v2 或未標版 Fluxdep spectrum collection HDF5 | [Spectrum collection 升級](../docs/storage-format-history/fluxdep-spectrums-v3.md#離線升級) | 備份原檔並替換成已驗證的 v3。 |
 | 舊樣本 CSV | [Sample CSV](#sample-csv--jsonl) | 追加 JSONL 樣本歷史，原 CSV 不變。 |
@@ -38,13 +38,13 @@
 uv run --directory . --no-sync -- python -m migrations.migrate_module_desc /path/to/library.yaml
 ```
 
-工具列路徑、原值與新位置。它只搬 module 自身與 inline 子 module 的 `desc`，包含 CZ 的兩支 inline pulse。有 `metadata.desc` 就保留整項，即使同值或 null；其他項仍可更新。檔內沒有描述可搬時不改檔、不建備份。
+工具列路徑、原值與新位置。它只搬 module 自身與 inline 子 module 的 `desc`，包含 CZ 的兩支 inline pulse。保留 header、波形、其他 metadata 和未改項目的值。有 `metadata.desc` 就保留整項，即使同值或 null；其他項仍可更新。檔內沒有描述可搬時不改檔、不建備份。
 
 核對後加 `--apply`。每檔先備份原 bytes，再原子替換；備份遵守[資料專案的備份位置規則](../docs/parameter-upgrades.md#備份位置)，standalone 來源套用時需指定 `--backup-root`。還原時保留目前檔案副本，再把工具列出的備份還原至原路徑。各檔獨立，後續檔案失敗不回滾先前檔案。回傳碼見 [`migrate_module_desc.main`](migrate_module_desc.py)。
 
 ## 舊 Zigzag gain → native
 
-[Zigzag gain 另存指南](zigzag-gain.md)列預覽命令、可接受的 tag／資料／cfg 與另存結果，不修改來源、不覆寫目的。辨識順序與不讓後一階段的失敗抹去前一階段證據的理由，見 [2026-12-02 的裁定](../docs/discussions/2026-12-02-zigzag-gain-offline-cutover.md#結論)。
+[Zigzag gain 另存指南](zigzag-gain.md)列預覽命令、可接受的 tag／資料／cfg 與另存結果，不修改來源、不覆寫目的。[`migrations.convert_zigzag_gain`](convert_zigzag_gain.py)用現行 `ZigZagScanGainExp.AXES_SPEC` 定義目的並驗 Native Load，不另加 runtime loader。辨識順序見 [2026-12-02 的裁定](../docs/discussions/2026-12-02-zigzag-gain-offline-cutover.md#結論)。
 
 ## Sample CSV → JSONL
 
@@ -66,4 +66,4 @@ uv run --directory . --no-sync -- python -m migrations old.csv \
   --dev-value-column "calibrated mA" --source-unit mA
 ```
 
-合成 key 為 `legacy-<Path.stem>-<資料列號>`，資料列從 1 起算，不含表頭。重複 stem 在寫入前拒絕。重跑時同 key 同內容就略過並沿用 `at`；有差異整批先拒絕，不追加。這不是一般歷史合併，也不提供交易回滾或並行 writer 保證。`preserved_fields` 除來源值外還列 literal JSON 目的 keys，`extra.with.dot` 是一個 key，不拆層。CLI 在 stdout 印 JSON 報告；衝突在 stderr 列差異並 exit 2，有 pending 時 exit 1，全部轉換或略過時 exit 0。
+合成 key 為 `legacy-<Path.stem>-<資料列號>`，資料列從 1 起算，不含表頭。重複 stem 在寫入前拒絕。重跑時同 key 同內容就略過並沿用 `at`；有差異整批先拒絕，不追加。這不是一般歷史合併，也不提供交易回滾或並行 writer 保證。`preserved_fields` 除來源值外還列 literal JSON 目的 keys，`extra.with.dot` 是一個 key，不拆層。CLI 在 stdout 印 JSON 報告；衝突在 stderr 列差異並 exit 2，有 pending 時 exit 1，全部轉換或略過時 exit 0。其餘 I/O 和設定錯誤由 [CLI](__main__.py) 直接回報。

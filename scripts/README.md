@@ -13,7 +13,7 @@
 | Dispersive-shift 分析 | [`app/run_dispersive_gui.py`](app/run_dispersive_gui.py)、[`.bat`](app/run_dispersive_gui.bat) | 本機分析，匯出目標見 [Dispersive](../lib/zcu_tools/gui/app/dispersive/README.md)。 |
 | ZCU 板端 server | [`start_server.py`](start_server.py)、[`start_server.ipynb`](start_server.ipynb) | 開 QICK Pyro nameserver 與 proxy server，並載入板端 SoC。 |
 
-工作站 GUI 腳本委派給 [apps 組合根](../apps/README.md)。Fluxdep 和 Dispersive 可用 `--project-root`、`--entry` 與可選的 `--component` 指定啟動時的分析目標；見表中的 app README。
+工作站 GUI 腳本委派給 [apps 組合根](../apps/README.md)。Fluxdep 和 Dispersive 可[從 CLI 指定啟動時的分析目標](../apps/README.md#查詢啟動選項)；開啟目標後的操作見表中的 app README。
 
 Windows 的 `.bat` 切換到 repo 根目錄，使用 `gui` extra 啟動對應 app，並轉交參數。以下可在 repo 根目錄的 cmd 使用；也可把 `--script` 和路徑加在捷徑「目標」欄末尾。相對腳本路徑以 repo 根目錄為準。
 
@@ -29,7 +29,7 @@ scripts\app\run_measure_gui.bat --script zcu_lab\kickstart\FTF\startup.py
 
 `--script` 接受提供 `startup(ctx)` 的可信 Python 檔案。腳本可開 entry／point、設 alias、建立 tab 或接硬體，執行前先審閱並取得授權。[ADR-0064〈Measure 啟動腳本〉](../docs/adr/0064-process-startup.md#measure-啟動腳本)說明腳本選擇、背景執行和失敗後保留哪些效果。[Measure〈Composition root〉](../lib/zcu_tools/gui/app/measure/README.md#composition-root)說明 clean 啟動的畫面和程式如何呈現腳本失敗。寫腳本看 [startup 教學](../zcu_lab/tutorial/02-startup-and-entry.md)。
 
-[FTF 建立 entry 與啟動](../zcu_lab/simulation_envs/FTF/README.md#建立-entry-與啟動)有完整命令。它用離線資源在資料專案建立 `ftf-demo/initial` 或重開既有 entry，不必先用 entry CLI。用既存的絕對路徑選資料根；[Measure launcher](../apps/measure.py) 在開窗前拒絕不合規的路徑。`result/` 與 `Database/` 由 entry owner 按需建立，這不改變程式或腳本的路徑。
+[FTF 建立 entry 與啟動](../zcu_lab/simulation_envs/FTF/README.md#建立-entry-與啟動)有完整命令，會建立或重開示範 entry 並裝上離線資源。更換資料根前看 [Measure launcher 的 CLI](../apps/measure.py)：它在開窗前驗路徑，改資料根不會換程式或腳本來源。
 
 ## 資料作業
 

@@ -2,7 +2,7 @@
 
 # `migrations.storage_migration` 離線遷移
 
-操作前先讀 [Storage migration CLI 指南](../../docs/storage-migration.md)的授權、dry-run 與重跑步驟。本文是對照規格，不是步驟。套件公開 [`migrate_storage`](converter.py)、[`load_run_evidence`](evidence.py) 與[輸入及報告型別](__init__.py)。[CLI 組合根](../migrate_storage.py)提供明示 mapping、entry kind 註冊、發布前的 cfg 驗證及發布後的 Native Load 驗證。套件使用 experiment 的 metadata 型別，但不匯入具體 lab 定義，也不是一般 Load 的 fallback。
+操作前先讀 [Storage migration CLI 指南](../../docs/storage-migration.md)的授權、dry-run 與重跑步驟。本文是對照規格，不是步驟。套件公開 [`migrate_storage`](converter.py)、[`load_run_evidence`](evidence.py) 與[輸入及報告型別](__init__.py)。[CLI 組合根](../migrate_storage.py)提供明示 mapping、entry kind 註冊、分配 Run ID 前的 cfg 驗證及發布後的 Native Load 驗證。套件使用 experiment 的 metadata 型別，但不匯入具體 lab 定義，也不是一般 Load 的 fallback。
 
 - [ADR-0072〈分層〉](../../docs/adr/0072-module-boundaries.md#分層)區分離線工具與 runtime。
 - [ADR-0090〈失敗路徑與遷移邊界〉](../../docs/adr/0090-working-document-validation.md#失敗路徑與遷移邊界)說明整批轉換後才驗現行 schema 的規則。
@@ -50,7 +50,7 @@ Data-only 不建立缺少的 point。附屬檔先列為有來源位置的 pendin
 | `pi_gain`、`pi_len`、`pi2_gain`、`pi2_len` | 與本 context 的明示 library candidate leaf 比對；同值去重，不同、缺席或無法求值則留 `Q.ext.<原 key>` |
 
 - 未映射的 key 以原名原值留在該 global／point 的 `general.ext`。`legacy_meta_info`、`legacy_module_cfg` 這兩個保留名稱放進 `general.ext.legacy_meta_info` 的同名 key。撞到成功寫入或由 global 繼承的正式 ext 目的時，不覆寫；不同值移入 `legacy_meta_info`，同值才去重。比的是成功 projection，不是碰巧相等的其他值。
-- 落選的 `qub_ch` 或舊別名同樣要有正式目的且同值才去重。已知別名為 `readout_f` 對 `R1.freq`、`flx_bias` 對 `Q1.ext.flux_bias`。Pi scalar 以明示 library candidate 比對，不按 active slot，也不借 global library 認領 point 值。去重報告指向正式檔案與欄位。
+- 落選的 `qub_ch` 或舊別名同樣要有正式目的且同值才去重。已知別名為 `readout_f` 對 `R1.freq`、`flx_bias` 對 `Q1.ext.flux_bias`。不同值或沒有對應正式目的的舊 key 留原文。Pi scalar 以明示 library candidate 比對，不按 active slot，也不借 global library 認領 point 值。去重報告指向正式檔案與欄位。
 - 全域磁通組 `cur_A`、`flx_half/period/int`、`flux_bias` 的單位依序取同檔 `flux_unit`、根 meta_info、根 params、操作者假設。根 meta_info 與 params 的同層明示單位衝突時，整組 pending。JPA 只取同檔 `jpa_flux_unit`、根 meta_info 或獨立的 A／V 假設，不借 qubit 假設。報告指名來源或標記「假設單位」。
 - Point 的明示單位優先；改單位時同筆 edit 清除同組未被覆寫的繼承值及其 metadata。Nullable 欄位置 null、ext 移除 key，其他組不動。`local_flux_unit` 只照抄，不證明數值單位或觸發清除。無證據或 owner 不接受時列 pending，原 key/value 由來源 JSON 保存在 `legacy_meta_info`，不用解析失敗後的值取代原文。
 
@@ -73,11 +73,11 @@ Data-only 不建立缺少的 point。附屬檔先列為有來源位置的 pendin
 | `t1_curve_fit` | `t1_curve` params，保留 active、null 和缺項差別 |
 | 各 section 的 `timestamp`，只有根 `allows` 時取根 `timestamp` | 分析檔 `source.created_at`，只採可證實的含時區時間 |
 
-- `params.json` 必須能對應到唯一 qubit，否則整份 pending。Converter 先建立正式分析檔，再把未轉原文存入 global ext，之後才建立繼承該 YAML 的 points。Meta_info 優先於 params；不同值保留兩來源並報 pending。成功轉換的欄位與已空的已知分支不雙存；未知空 object／list 仍保留。
+- `params.json` 必須能對應到唯一 qubit，否則整份 pending。Converter 先建立正式分析檔，再把未轉原文存入 global ext，不在新 entry 另存整份 `params.json`。Points 繼承該 YAML 後獨立編輯，不參與原文去重。Meta_info 優先於 params；不同值保留兩來源並報 pending。成功轉換的欄位與已空的已知分支不雙存；未知空 object／list 仍保留。
 - 根層舊 fit 與 `fluxdep_fit` 並存時，採後者，同值去重、不同值保留。兩處都有 transitions 時也採 `fluxdep_fit.plot_transitions`，根 `allows` 只保留不同或無對應的 leaf。僅有 transitions 時仍產生 dispersive 檔，不補 g 或 bare_rf。
 - Predictor 共用[Predictor v2〈明確升級〉](../../docs/storage-format-history/predictor-v2.md#明確升級)的完整仿射證據規則。只有 EJ 或 EL 的支援子集仍可轉，陌生參數保留；只有 EC 加陌生 key 或只有陌生 key 就原樣保全、不列 pending。明示未知 model、缺或非法 half／period／bias、零 period，均不發布 predictor，保留原文並列 pending。Predictor 單位只取 params 根或 fit，兩處都沒寫才可用假設；不借 meta_info。缺值或明示 null 採 `native`，非空單位原樣保存，衝突或非法則 pending，不換算。
 - 分析檔不補 `source.run_id`。`source.created_at` 經 [`proven_created_at`](analysis_files.py) 驗證，只接受有效的 `YYYY-MM-DDTHH:MM[:SS[.ffffff]]` 加 `Z` 或 `±HH:MM`，小數秒一至六位。無法驗證就寫 null 並列有來源位置的 pending。兩個 nullable 欄位仍須存在。
-- Dispersive 與 Predictor 用 [resources owner](../../lib/zcu_tools/resources/README.md)驗證並重讀。T1 用本套件的 [`t1_curve_file.py`](t1_curve_file.py)，runtime 不讀。`params.params` 的 keys 決定 T1 active 參數；`fixed/free/bounds/stderr/init` 只可引用 active 名稱。`Temp` 用 K，`Q_cap`、`Q_ind`、`x_qp` 無單位。完整欄位見 codec。
+- Dispersive 與 Predictor 用 [resources owner](../../lib/zcu_tools/resources/README.md)驗證並重讀。T1 用本套件的 [`t1_curve_file.py`](t1_curve_file.py)，runtime 不讀寫。`params.params` 的 keys 決定 T1 active 參數；`fixed/free/bounds/stderr/init` 只可引用 active 名稱。`Temp` 用 K，`Q_cap`、`Q_ind`、`x_qp` 無單位。完整欄位見 codec。
 
 ## Module library mapping
 
@@ -96,7 +96,7 @@ Data-only 不建立缺少的 point。附屬檔先列為有來源位置的 pendin
 
 ## Samples mapping
 
-整樹匯入以唯一 qubit 選定 sample table，再呼叫 [Sample CSV 的只讀規劃介面](../README.md#sample-csv--jsonl)。找不到唯一元件就列 pending。舊座標欄與單位須獨立宣告，不借 global flux 假設。有效列寫入暫存 JSONL，再以 manifest 記錄 hash、準備與發布狀態，不向正式目的 append。沒有有效列不建 JSONL；任何待轉列都使完整 CSV 另行原樣發布。報告的 `preserved_sample_fields` 除來源及 literal 目的 keys 外，也記 JSONL 路徑。
+整樹匯入以唯一 qubit 選定 sample table，再呼叫 [Sample CSV 的只讀規劃介面](../README.md#sample-csv--jsonl)。找不到唯一元件就列 pending。舊座標欄與單位須獨立宣告，不借 global flux 假設。有效列寫入暫存 JSONL，再以 manifest 記錄 hash、準備與發布狀態，不向正式目的 append。沒有有效列不建 JSONL；任何待轉列都使完整 CSV 另行原樣發布。`preserved_sample_fields` 逐格記來源檔、資料列、欄名與原值，以及目的 synthetic run ID、literal keys 和 JSONL 路徑。
 
 Manifest 保存兩組假設單位及 CSV 欄位、單位這四項宣告。重跑在任何寫入前核對；宣告或已發布的 JSONL hash 不同就拒絕，不覆寫、不再追加。Dry-run 不建 entry、temp、樣本表或備份。
 
@@ -131,20 +131,21 @@ Manifest 保存兩組假設單位及 CSV 欄位、單位這四項宣告。重跑
 
 - `LegacyRunEvidence` 提供歷史事實；`MigrationMapping.data_schemas` 提供獨立的 disk schema。兩者不取代。具標記的 Labber 依變數身分配對，未標記按 schema 順序對 root、`Log_2` 等。軸從內到外宣告，反序的實讀軸長須符合訊號 shape。見 [`load_legacy_labber_payload`](../legacy_labber.py)。`declare_migration_experiment` 預設用 Native 全部變數宣告舊 schema；兩版不同時明列 `schemas`。例如 [MIST gain](../migration_experiments.py) 固定 `mist/gain / PowerDepCfg` 的歷史單 log。新 Labber 匯出選集不是舊輸入證據。Native 的必填與可選變數由 [Experiment 資料介面](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)定義。
 - Callback 依 `(source tag, cfg_type)` 驗 cfg 並投影資料，再分配 Run ID；保留原 Labber 與未更動陣列。缺身分、schema 不符、typed cfg 無效或投影拒絕只列 pending，不退回 tag-only。兩個共用 tag 歷史身分例外：`singleshot/t1/t1_with_tone_sweep / T1WithToneSweepCfg` 與 `twotone/ge/zigzag_scan / ZigZagScanCfg` 無法確定當次掃描軸，只報 `preserved`，不分配 Native ID 或寫 ledger。現行 profile 不續跑舊分配。
-- 缺 ID 時由 entry 分配，報「遷移賦值」，不當成量測時間。非法非空 ID 或時間不當成缺失。持久化分配即固定來源、hash、ID、輸出時間及完整 evidence；重跑不再分配。Legacy evidence 1.x 的參數、來源及 clone 資訊留在 raw evidence，不投影到 Native。
+- 缺 ID 時由 entry 分配，報「遷移賦值」，不當成量測時間。非法非空 ID 或時間不當成缺失。持久化分配即固定來源、hash、ID、輸出時間及完整 evidence；重跑不再分配。Legacy evidence 1.x 的參數、來源及 clone shape 見 [`LegacyParameterSnapshot` 等歷史型別](models.py)，完整原文留 manifest，不投影到 Native。
+- 發布前先以 experiment 的型別建立 metadata，再編成 JSON。遷移不造 ledger 事件。已準備或已發布的檔案按同一套 hash 與 ownership 規則復原。
 - `SaveLayout` 用 experiment（`/` 轉 `_`）與完整 run ID 組目的，Load 不從目錄名補身分。所有 Labber 原檔都走同一保全路徑。可轉者先發布並驗證 Native，再複製原檔、核 hash 並刪除該來源。未能轉換者先發布 byte-identical copy，留待整樹清理；只固定 bytes 與目的 ownership，尚未分配 Native 時仍可補 evidence。已記 `source_removed` 的來源只驗目的 hash，舊路徑重用不改 run 或刪新檔。
 
 ## 備份與初始化
 
 整樹備份根預設在 checkout 旁的 `<checkout-name>-backup/`。新舊可共用 result／Database root，但新 entry 與兩棵舊來源樹不能互相包含。備份不得位於 checkout 內、包住來源或與目的重疊；來源非一般檔案、來源或備份路徑有 symlink 時拒絕。備份先鏡像完整 `result/<chip>/<qubit>/` 和 `Database/<chip>/<qubit>/`，含空目錄。重用前比對完整清單及 bytes。相同者略過、缺項補齊；多項、不同內容或型別都拒絕。只核本次 chip／qubit，不要求其他鏡像固定。
 
-`migration-records/<chip>/<qubit>/` 放 `result.sha256`、`Database.sha256` 兩份 typed JSON 清單、初始化 ownership 和固定日期的報告。初始化先固定來源清單、request identity、宣告、mapping 版本、時間與本次 `migration_id`；後者只命名 operation 暫存，不是 entry 身分。只有初始化紀錄或 manifest 認領的目的才能重用。舊 entry_id ownership 不自動轉換，缺文件 baseline 也不認領。舊備份版面不自動搬移。
+`migration-records/<chip>/<qubit>/` 放 `result.sha256`、`Database.sha256` 兩份 typed JSON 清單、初始化 ownership 和固定日期的報告。初始化先固定來源清單、request identity、宣告、mapping 版本、global 建立時間、報告日期與路徑，以及本次 `migration_id`。Token 屬於本次操作，用於命名暫存，不是 entry 身分。未由初始化紀錄或 manifest 認領的 Result 和 Database 目的均須不存在；這是遷移的安全檢查，不是一般 entry 開啟條件。舊 entry_id ownership 不自動轉換，缺文件 baseline 也不認領。舊備份版面不自動搬移。
 
 初始化在 Result root 的紀錄指名暫存目錄建 entry，準備好清單後才 rename；Database 首次需要發布資料時才建。中斷重跑先比 owner 驗證的 YAML、unknown raw、其他檔案 hash 和目錄清單。只可清除紀錄指名且尚未準備的暫存。步驟、備份／報告選項與位置見 [CLI 指南〈正式執行與備份〉](../../docs/storage-migration.md#正式執行與備份)與[〈來源清理與後續使用〉](../../docs/storage-migration.md#來源清理與後續使用)。
 
 ## Publication、重跑與清理
 
-Parameters 和 data 可分開跑；第二部分用同一宣告換 part 即續接同一 manifest。重跑核對 request、mapping 版本、已固定 run evidence、備份與所有受管目的。相同文件的 owner typed 值與 unknown raw 相同即可，排版不是差異；binary／JSONL 比已驗 SHA256。文件發布先固定 prepared 狀態、預期值及前值，再替換；重跑只接受預期值，或尚在 prepared 的前值。Point 先準備完整暫存 inventory 再 rename，重跑不重生 `created_at`。Manifest 1.0 的 `"setup"`／`"point"` 依文件路徑分類，不依 `ParameterView` 型別。Report 和 manifest 保留同 major 不認識的欄位，不從舊 raw 補回已移除的已知欄位。
+Parameters 和 data 可分開跑；第二部分用同一宣告換 part 即續接同一 manifest，不必另加 `--resume`。核對 request、mapping 版本、已固定 run evidence、備份與所有受管目的後，才能續接或判定已完成。相同文件的 owner typed 值與 unknown raw 相同即可，排版不是差異；binary／JSONL 比已驗 SHA256。文件發布先固定 prepared 狀態、預期值及前值，再替換；重跑只接受預期值，或尚在 prepared 的前值。Point 先準備完整暫存 inventory 再 rename，重跑不重生 `created_at`。Manifest 1.0 的 `"setup"`／`"point"` 依文件路徑分類，不依 `ParameterView` 型別。Report 和 manifest 保留同 major 不認識的欄位，不從舊 raw 補回已移除的已知欄位。
 
 完成後重跑只比既有產物。不重跑 Labber parser 或 typed Native Load；首次 Native 發布才讀回做 typed Load，再驗 hash 並記 `native_validated`。相同項目回傳 `skipped` 快照，不重寫 manifest、目的或原報告。合法人工修改也是差異；`MigrationInputError.differences` 定位來源、目的及預期與實際，CLI exit 2。
 
