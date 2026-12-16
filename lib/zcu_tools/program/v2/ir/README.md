@@ -1,156 +1,34 @@
-# IR architecture guide
+**讀者：** framework-dev。從 QICK ASM 查 IR 編譯、優化前快照和連結後的時序分析。
 
-**讀者：** framework-dev。QICK ASM V2 的 IR 分層、分析與 lowering 契約。
+# Program V2 IR
 
-本模塊負責把 QICK ASM V2 程式表示成可分析、可優化、可再降階回 assembler 輸入的 IR。
-
-## Core layers and owners
-
-1. `IRLinker` ([linker.py](linker.py))
-   - 負責 `list[Instruction]` 與 `prog_list + labels + meta_infos` 的互轉。
-   - `position()` 統一計算 word address、assembler line 與 end cursor，拒絕重複 label。它回傳保留 input reference 的 `PositionedInstruction` views，不建立 snapshot。
-   - `link()` 序列化這些位置，是唯一會寫入 `P_ADDR` 與 `LINE` 的地方。Compile snapshot 直接讀取位置 views，再自行 defensive-copy payload。
-2. `IRLexer` ([factory.py](factory.py))
-   - 負責 `list[Instruction] ↔ list[BasicBlockNode | MetaInst]`。
-   - `MetaInst` 在 chunked stream 中獨立於 `BasicBlockNode` 存在。
-3. `IRParser` ([factory.py](factory.py))
-   - `parse()` 把 `list[BasicBlockNode | MetaInst]` 建構為 `BlockNode` 根節點。
-   - `unparse(root: IRNode)` 是唯一的降階入口，接受 tree pass 替換後的任意合法 IR 根節點，輸出含結構 MetaInst 的 chunked stream。原有 `BlockNode` tree 與 `parse()` 保持 round-trip。`IRDispatch` 葉節點由 pass 生成。
-4. [dispatch.py](dispatch.py)
-   - 提供 loop / branch 共用的 dispatch-table lowering 原語。
-
-[operands.py](operands.py) 擁有 operand 型別與 parse factories。
-[instructions.py](instructions.py) 擁有指令基底、compute／control／time 指令與中央 QICK dispatcher。
-[io_instructions.py](io_instructions.py) 擁有完整的 memory／port 指令及其 QICK dictionary 互轉。
-[instruction_fields.py](instruction_fields.py) 擁有兩組指令共用的有限值契約、QICK 欄位解析與 label reference remap。
-[node.py](node.py) 擁有 IR tree 節點、`clone_renamed` 與唯讀共用 interface
-`collect_subtree_names`。Clone、parser 與 passes 共用此 interface 收集子樹定義的 label names
-及 structure names，名稱配置仍由 [labels.py](labels.py) 擁有。
-[labels.py](labels.py) 擁有 label value objects 與名稱配置。
-硬體角色性常量集中在 [hw_semantics.py](hw_semantics.py)，避免 magic string 散落各處。
-[analysis.py](analysis.py) 提供 cost/size 估算 helper 與 liveness 工具，pass 端優先使用。
+| 要改的邊界 | Owner |
+| --- | --- |
+| QICK `prog_list`、labels、metadata 與 flat IR 互轉 | [`IRLinker`](linker.py) |
+| Flat IR 切區塊、區塊建樹、樹降回區塊 | [`IRLexer`／`IRParser`](factory.py) |
+| 指令、operands 和 QICK 欄位 | [`instructions.py`](instructions.py)、[`io_instructions.py`](io_instructions.py)、[`operands.py`](operands.py)、[`instruction_fields.py`](instruction_fields.py) |
+| IR tree 與 clone scope、label 配置 | [`node.py`](node.py)、[`labels.py`](labels.py) |
+| 時間與指令當量估算、liveness | [`analysis.py`](analysis.py)，pass 優先使用共用 helper |
+| 結構展開與分派表 | [`dispatch.py`](dispatch.py)、[Pipeline](#pipeline) |
 
 ## Pre-optimization compile snapshot
 
-`program.compiled_stream` returns a `CompiledStream` after successful compilation
-on `TimelineProgramV2`. Its `records` tuple preserves
-logical instructions, labels and metadata before the optimizer consumes them.
-Each `CompiledRecord.p_addr` is a pre-optimization program-memory word offset,
-not an optimized address. Metadata and labels can share positions.
+編譯成功後，`prog.compiled_stream` 回傳 [`CompiledStream`](compiled_stream.py)。`records` 依原編譯順序保存優化前的指令、label 和 metadata；`p_addr` 是優化前 PMEM word offset，不是最終跳轉地址。零 word 的 marker 可與其他 records 同址。每次讀 `CompiledRecord.instruction` 都取得 detached deep copy；大量解讀時每筆讀一次再預解碼，不在逐 lane 迴圈反覆複製。舊快照不受重新編譯影響。若需真正重編，先設 `binprog = None` 再 `compile()`，不是只呼叫可能命中快取的 `compile()`。在沒有 compiled binary 時讀快照會拋 `RuntimeError`。
 
-`record.instruction` returns a detached typed IR deep copy on each access.
-Changing that copy cannot change the snapshot, program or optimizer. Consumers
-should read each record once per request build and retain the copies for
-pre-decoding, rather than reading the property per lane or loop iteration.
-Saved snapshots survive recompilation. QICK cached `compile()` calls retain the
-current snapshot. Set public `binprog = None` before `compile()` to rebuild;
-the accessor raises `RuntimeError` while no compiled binary is available.
-This compiler artifact contains no simulation state or frontend dependency.
+| Marker | 編譯器提供的資料 |
+| --- | --- |
+| `SOURCE_START`／`SOURCE_END` | `name` 是 module 的診斷名或 native pulse 來源。巢狀事件用最內層來源。原生 pulse 用 tag 或 `native:pulse:<ordinal>`，原生 pulse 從 1 計，有 tag 的呼叫也占一個序號。Module 用 `source_scope(name)`，內部 pulse 不占原生序號；實際重編重置 scopes 和序號。 |
+| `LOOP_START`、`LOOP_BODY_START`、`LOOP_BODY_END`、`LOOP_END` | `native=True` 代表外殼由 QICK 指令實作，含初始化、sweep 更新、還原和回邊。Body markers 分別在 counter 初始化後和更新／回邊前，`LOOP_END` 在整個外殼後。 |
+| `CONTROL_LABEL` | `label` 是 author label，在對應的 machine label 前同址，兩者可有不同名字。 |
+| `CONTROL_JUMP` | `target` 為 author label，`conditional` 為 bool，`test` 為條件測試名稱或 `None`。Marker 在整段跳轉實作的第一個指令前。Raw ASM 不提供 marker。 |
 
-The snapshot includes zero-word source scopes and native QICK loop annotations.
-`SOURCE_START` / `SOURCE_END` carry a Module diagnostic name or a native pulse
-source in `name`. Scopes nest; the innermost active scope labels each output,
-and its end restores the enclosing source. Native pulse sources use the explicit
-`tag`, or `native:pulse:<ordinal>` with a one-based call ordinal. Tagged native
-calls also advance the ordinal. Module lowering uses `source_scope(name)` and
-its internal pulse calls neither allocate native sources nor advance ordinals.
-Each actual recompile resets these scopes and ordinals.
+Native `LOOP_START` 提供已解析的 counter `counter_reg`、圈數 `n`、`range_hint=None` 和 `sweeps`。`sweeps.registers` 按 canonical register address 索引；`sweeps.waves` 按 WMEM word address 與 field index 索引，field 順序與 [WMEM 分析輸入](#compiled-timing-analysis) 相同。每個欄位有解析後的整數起始 `start` 和每圈增量 `step`；內層 IR loop 的 maps 為空。查表 loop 另提供 `tables[wave_address][field_index] = dmem_offset` 和 `register_tables[register_address] = {"offset": dmem_offset, "values": words}`。`words` 是原順序的 signed int32，長度為 `n`。掃描點 0 用 WMEM／register 初值，點 `i > 0` 才讀旋轉後的 DMEM `dmem_offset + i - 1`。該 loop 的各張表每圈獨立更新，即使這發沒播放波形；最後更新讀回第一點。兩類 native 表的配置、metadata 和收尾更新由 [`MarkedOpenLoop`／`MarkedCloseLoop`](../macro/structure.py) 負責。
 
-`MarkedOpenLoop` / `MarkedCloseLoop` preserve the four `LOOP_*` records. Their
-`info["native"] is True` declares that existing QICK instructions own the shell,
-including waveform/register sweep increments and resets. `LOOP_START` also
-records resolved `counter_reg`, trip count `n`, and `range_hint=None`.
-Its `sweeps` dict has `registers` and `waves` maps. Registers use canonical
-addresses; waves use zero-based WMEM word addresses and field indexes 0..5
-(freq, phase, env, gain, length, conf). Each field contains integer `start` and
-per-loop-iteration `step` words from resolved QICK definitions. Inner IR loops
-emit empty maps. Native table sweeps add these two maps to `LOOP_START.info`:
-
-```python
-{
-    "tables": {wave_address: {field_index: dmem_offset}},
-    "register_tables": {register_address: {"offset": dmem_offset, "values": words}},
-}
-```
-
-`wave_address` is a zero-based WMEM word address. `field_index` uses the same
-0..5 order as `sweeps.waves`. `register_address` is a canonical register address,
-such as `r3`. `words` holds the ordered signed int32 register values, with length `n`.
-All `dmem_offset` values are zero-based word offsets into rotated DMEM tables.
-Point zero uses initial WMEM/register values. Point index `i > 0` reads
-`dmem_offset + i - 1`. The closing shell updates every table owned by that loop
-on every iteration, even when a branch did not play the waveform.
-Its final update restores the first value before the next outer iteration.
-Multiple tables on one loop
-advance independently; waveform and register tables use the same rotation.
-
-`AdditionalMacroMixin._init_declarations` initializes `loop_wave_tables` and
-`loop_register_tables` and resets both on each declaration rebuild during compile.
-`MarkedOpenLoop` discovers `TableRawParam` waveform fields and allocates their
-rotated tables. `MarkedCloseLoop` discovers table-register initializers after body
-preprocessing, allocates their tables and emits both kinds of closing-shell load.
-The loop markers copy these resolved definitions rather than infer them from ASM.
-
-`LOOP_BODY_START` follows native counter initialization; `LOOP_BODY_END` precedes
-native sweep updates/backedge; `LOOP_END` follows the complete closing shell.
-Author jumps and labels in the top-level timeline body add two zero-word
-structural markers:
-
-| Marker | `info` fields | Position |
-| --- | --- | --- |
-| `CONTROL_LABEL` | `label`: author label name (str) | Immediately before its machine label, at the same word address |
-| `CONTROL_JUMP` | `target`: author label name (str); `conditional`: bool; `test`: QICK test name (str) for a conditional jump or `None` otherwise | Immediately before the first instruction of the jump sequence |
-
-Machine labels can differ from the author names. A conditional sequence includes
-a flag-setting TEST. Large-PMEM lowering writes the target address to `s15` before
-the TEST, if present, and jumps through `s15`. Raw assembly emits no control markers.
-
-The compiler snapshots the full logical stream, then gives the optimizer a new
-sequence without the two CONTROL markers, `SOURCE_START` / `SOURCE_END`, and the four
-native loop annotations. These annotations do not enter the binary. The optimizer
-receives all instructions and labels. Unflagged structured
-loops and branches still use the existing IR parser/lowering. Unknown metadata
-still fails there. `TIMING_BOUNDARY` continues through the anchor/link path;
-`body_start` / `body_end` exclude final QICK shot wait/delay operations.
+[`IRCompileMixin`](base.py) 在優化前擷取快照，binary 編成後才發布。它移除診斷來源、作者控制與帶 `native=True` 的 loop annotations，不移除實際機器指令或 labels。非 native 的結構 loop／branch 仍進 IR parser；`TIMING_BOUNDARY` 走 anchor/link 路徑。快照與模擬消費端的責任見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../../../../../docs/adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。
 
 ## Compiled timing analysis
 
-`analyze_timing(CompiledTimingInput(prog_list, labels, layout))` reads linked
-assembly without changing it. `TimingLayout` gives final body_start/body_end
-instruction addresses and outer-to-inner `TimingLoop(name, count)` axes,
-including reps. Axes label shot ordinals; assembly register updates and jumps
-determine execution.
-
-Producers emit `TIMING_BOUNDARY` meta records named `body_start` and
-`body_end`. The pipeline carries these through non-removable label anchors,
-then restores the metadata before final linking. `TimingLayout.from_metadata`
-reads the final addresses. Producers must not infer boundaries from opcodes or
-instruction counts. Boundaries act as optimizer barriers, so adding them can
-change instruction layout without changing the scheduled outputs.
-
-Results report every wave-port write, data-port mask and trigger edge, with its
-physical tProc port, linked instruction address and absolute scheduled cycle.
-Wave-port events include pulse segments and readout configs, not one event per
-module. Port numbers are not logical generator or ADC channel numbers. Events
-remain in execution order, which can differ from scheduled-time order.
-
-Reference starts at cycle zero. TIME inc_ref advances reference independently
-of the s14 output-offset register. A shot starts before body_start executes.
-Its end is reference at the next body_start, or program termination for the last
-shot. The shell final_wait/final_delay belongs to that interval. WAIT time does
-not advance reference. The result also reports reference at body_end and outputs
-before the first shot.
-
-Pass `CompiledTimingInput(..., dmem=prog.compile_datamem())` for programs with
-read-only data-memory loads, including compiler-generated dispatch tables.
-`dmem` accepts the public one-dimensional NumPy int32 array or its transported
-Python integer sequence. Addresses are zero-based word offsets, not byte offsets.
-None or empty data supplies no words. Analysis reads known in-range addresses
-and follows known register jumps without modifying assembly or memory.
-Missing data, malformed words, unknown/out-of-range addresses, writes and read
-side effects raise errors; memory is never implicitly zero-filled.
-
-Pass `wmem=compiled_wmem(prog)` to attach hardware words to wave events:
+用同一次編譯的 `prog_list`、`labels` 和 `timing_layout`。需要讀 DMEM 的程式另外傳 `compile_datamem()`；需要看波形硬體字才傳 `compiled_wmem(prog)`。不傳記憶體不代表補零。
 
 ```python
 from zcu_tools.program.v2.ir import CompiledTimingInput, analyze_timing, compiled_wmem
@@ -161,86 +39,36 @@ analysis = analyze_timing(CompiledTimingInput(
 ))
 ```
 
-The example uses a successfully compiled `TimelineProgramV2` named `prog`.
-`compiled_wmem` returns a detached mapping from zero-based waveform addresses to
-six unsigned words in freq, phase, env, gain, length, conf order, with widths
-32/32/24/32/32/16 bits. Swept fields use their initial compiled values.
-The caller may also supply a mapping with that shape. An empty mapping supplies
-no waveforms; an executed access to a missing address raises `ValueError`.
-`compiled_wmem` raises `ValueError` if no compiled binary is available.
+`prog` 是已編譯的 `TimelineProgramV2`。`TimingLayout` 由 link 後 `body_start`／`body_end` 和含 reps 的外到內 loop axes 組成。Producer 用 `TIMING_BOUNDARY` 標 body，不從 opcode 或指令數猜。Pipeline 用不可移除的 label anchors 保留邊界，最後恢復 metadata。這些屏障可改變指令布局，不改變排程的輸出。Loop axes 為 shots 標座標，實際路徑仍由指令決定。
 
-With initial WMEM, analysis tracks `r_wave <- wmem`, individual wave-register
-writes and plain `WMEM_WR` on an analysis-owned copy. Each wave event's
-`wave_words` contains the six words output by `WPORT_WR`, from WMEM or `r_wave`.
-Analysis does not decode those words into physical units or change the inputs.
-Without `wmem`, WMEM loads leave wave-register values unknown and event
-`wave_words` is `None`. Unknown wave data raises if it affects time or control.
-Omitting WMEM does not provide zero-filled waveforms.
+[`analyze_timing`](compiled_timing.py) 回傳按執行順序排列的 wave-port writes、data-port masks 和 trigger edges，含實體 tProc port、linked address 與絕對排程 cycle。Wave 事件可為 ADC config 或 flat-top 的一段，不等於一個 Module。Reference 從 cycle 0 開始，WAIT 不推進 reference。`body_end` 不含 QICK shot 外殼；shot 結尾取下一個 `body_start` 的 reference，最後一發則取程式終止時的 reference。較晚的 port 事件或 ADC 視窗可以在這個 reference 之後。分析也可看第一發前的輸出。
 
-Known register arithmetic, sweep updates/resets, literal/register event times
-and known loop branches are evaluated from assembly.
-Unsupported instructions, unknown timing/control values and inconsistent layouts
-raise errors instead of returning partial or guessed timing. Native Resync reads
-hardware s_usr_time/s11 and raises an error naming that source. The analysis
-does not model CPU latency, waveform duration, hardware completion or measurement
-data. It does not replace gain/frequency consumer tests.
+DMEM 使用零基 word address。WMEM 是零基 waveform address 到六個 unsigned words 的 mapping，順序 `freq, phase, env, gain, length, conf`，寬度 `32/32/24/32/32/16` bits。分析私下追蹤執行中的寫入；`wave_words` 只回 WPORT 實際輸出的六個字，不轉物理單位。不傳 WMEM 則為 `None`。有效的讀取、已知跳轉／時序、裝置暫存器如 Resync 的 s11 和錯誤條件，見 [`CompiledTimingInput`、`analyze_timing`](compiled_timing.py)。分析唯讀，不推 waveform 或 ADC 的物理結束，不模擬 CPU latency 或量測值，也不能代替 gain／frequency consumer 測試。驗收責任見 [ADR-0083〈IR analysis 與驗收責任〉](../../../../../docs/adr/0083-program-macros-and-timelines.md#ir-analysis-與驗收責任)與 [Module 的 compiled timing 驗收](../modules/README.md#compiled-timing-驗收)。
 
 ## Pipeline
 
-IR 優化是可選層：macro/module 層自身已能生成可運行 ASM，`IRPipeLine` 是純優化器。`disable_all_opt=True` 時 pipeline 原樣回傳輸入。
+`IRCompileMixin.optimize_asm()` 用 [`make_default_pipeline`](pipeline.py)。原生與 module lowering 已能發出可執行的 ASM，`disable_all_opt=True` 略過優化。[IR pass 案例](../../../../../docs/reference/ir-pass-behavior.md) 示範部分 pass 的觸發與保留條件。
 
-[pipeline.py](pipeline.py) 的 `IRPipeLine` 使用三種 pass 介面：
+`IRPipeLine` 依序切 chunk、優化 chunk list、parse、優化樹、unparse、去掉結構 markers，再優化 chunk list 並 flatten。`IRParser.unparse` 是合法 `IRNode` 根節點的降階入口，包括 pass 產生的 `IRDispatch`。普通 `IRLoop`／`IRBranch` 可 parse／unparse round-trip。`AbsChunkPass` 只轉單一 block；`AbsChunkListPass` 可看鄰接和跨 block 引用。`AbsIRTreePass` 採 post-order：回 `None` 試下一個 pass，回新節點則由 pipeline 再走該子樹。要估未展開的 body，在自己的 transform 開頭讀取，不接手遞迴。
 
-- `AbsChunkPass`：ChunkList 層的 per-block 轉換，正確性僅依賴單一 block 內容。
-- `AbsChunkListPass`：ChunkList 層的全局轉換，需要看完整 chunk list（如跳轉引用、block 鄰接關係）。
-- `AbsIRTreePass`：IR tree 層的 post-order 轉換。
-  - `None` → pass 未變動該節點，pipeline 試下一個 pass
-  - `IRNode` → 替換子樹，pipeline re-recurse 進新節點（內含的新結構節點也會被處理）
-  - 遞歸由 pipeline 統一掌控（post-order）：`transform` 被呼叫時子節點已收斂；pass 若需未展開子樹的資訊（如 unroll 估算 body size），在 `transform` 開頭、回傳前自行分析。
+### Output offsets and scheduling windows
 
-### Pipeline 執行流程
+TIME 推進 reference，不替 s14 建立或殺死定義。無 `@T` 的 port write 用 s14；不得移掉跨 TIME 後仍會使用的 s14 write。這是時序語義，不是拿 `@T` 剔除每個 instruction 的 `reg_read`。Timeline 產生 s14 的方式見 [Runtime event time](../../README.md#runtime-event-time)。
 
-```text
-list[Instruction]
-  → IRLexer.lex            → ChunkList
-  → ChunkList 優化          （ChunkPass + ChunkListPass 同組迭代至收斂/上限）
-  → IRParser.parse         → IR tree
-  → IR tree 優化            （_optimize_tree：AbsIRTreePass post-order）
-  → IRParser.unparse       → ChunkList（含結構 MetaInst）
-  → strip 結構 MetaInst     （DISABLE_OPT 資訊已在 BasicBlockNode.disable_opt 屬性）
-  → ChunkList 優化          （ChunkPass + ChunkListPass 同組迭代至收斂/上限）
-  → IRLexer.flatten        → list[Instruction]
-```
+[`UnrollLoopPass`](passes/loop/unroll.py) 用 `IRLoop.n` 區分靜態次數與 register 次數，不從外殼猜圈數。排程窗可從 literal `TIME inc_ref` 或 literal s14 增量估計；register 增量的窗未知，不據此做 time-margin unroll，各複本仍保留增量。要計指令數，計優化後的 stream，不計 QICK 產生的暫時 self-copies。
 
-[passes/](passes/) 按 `control_flow`、`dataflow`、`timeline`、`loop` 分目錄。
+[`TimedMergePass`](passes/timeline/timed_merge.py) 的 docstring 說明 literal reference increment 如何折進 `@T`，以及使用 s14、WAIT 或其他無法透明通過的指令何時 flush。只清除純 self-copy 的條件見 [`DeadWriteEliminationPass`](passes/dataflow/dead_write.py)。[`ZeroDelayDCEPass`](passes/timeline/zero_delay_dce.py) 只移除低階 literal `TIME inc_ref #0`，不以零延遲為由丟 register 時間、`set_ref` 或顯式 `Nop`。
 
-## Output offsets and scheduling windows
+## Pass 不變量
 
-TIME updates the reference clock without reading or writing s14. Untimed port
-writes read s14 as their output offset. A preceding s14 write must survive across
-TIME and remain before the port write.
-
-Loop scheduling windows include literal `s14 = s14 + #N` increments as well as
-literal `TIME inc_ref #N`. Register-driven increments have an unknown window and
-do not trigger time-margin unrolling. Each unrolled copy retains its increment.
-The dataflow pipeline removes unconditional pure register self-copies only when
-UF and other effects are absent. Conditional copies and flag updates remain.
-Instruction counts describe the post-IR stream, not QICK's temporary self-copies.
-
-## Invariants that passes rely on
-
-- Operand 的讀/寫語義不在 operand 層決定：所有 `Operand` 子類只實作 `regs() -> frozenset[str]`（中性語義，「這個值涉及哪些暫存器」）。讀還是寫由持有該 operand 的 instruction 自行決定，在 `reg_read` / `reg_write` 屬性中區分。
-- `MetaInst` 只能存在於 flat / chunked structural layer，不能進入 `BasicBlockNode.insts`。
-- `disable_opt=True` 的兩個來源：（1）dispatch-table stub blocks，pmem word 數與 object identity 不可改變；（2）包含 QICK pseudo-label（`HERE`/`NEXT`/`SKIP`）的 macro 展開，pseudo-label 在 assembler 階段才解析為 `P_ADDR ± offset`，IR pass 若插入、移除或替換 block 會讓 offset 計算錯位。
-- `IRLoop.body` 必須視為完整 iteration 的語義單位，不能假設 counter update 一定位於最後一條指令。
-- `IRBranch.cases` 保持泛化 `IRNode` contract；analysis helper 必須能估算 direct `BasicBlockNode`、`BlockNode` 與 nested structure case，不能 cast 成 `BlockNode`。
-- `IRParser._check_sese()` 會禁止從任一結構 region 外部跳入或透過 label-address instruction 引用該 region 的 internal label，包含 parent region 內部跳入 nested child region 的情況。
-- 所有帶 `if_cond` 的 `JumpInst` 不能與 `-op` 寫在同一行。所有的寫法都必須拆分為先 `TEST (op)` 更新 flag，再 `JUMP (if_cond)` 判斷跳轉。
-- `ADDR_REG` 是 lowering scratch register，不可作為 dispatch selector 或 branch compare register。`IRBranch.compare_reg` 與 `IRDispatch.value_reg` 會拒絕 canonical name 為 `s15` 的 register（含 `s_addr` alias），避免 big-PMEM jump setup 覆寫 selector。
+- `Operand.regs()` 只列涉及哪些 register；讀寫由 instruction 的 `reg_read`／`reg_write` 決定。
+- `MetaInst` 在 flat／chunked 結構層，不放入 `BasicBlockNode.insts`。固定 dispatch stubs 保留物件與 PMEM word 數；含 `HERE`／`NEXT`／`SKIP` 的 block 也不可改位置計算所依賴的內容。
+- `IRLoop.body` 是整次 iteration，不能假設 counter update 在最後。`IRBranch.cases` 是 `IRNode`，可直接是 basic block 或巢狀結構。
+- 結構 region 外不能跳入或取內部 label 的地址，包含 parent 跳進 nested child。條件 `JumpInst` 不和 `-op` 寫在一行；先用 `TEST` 更新 flag，再以 `JUMP` 測試。
+- `s15`（含 `s_addr` alias）是 lowering scratch，不能當 branch compare 或 dispatch selector。
 
 ## Serialization boundary
 
-`from_dict` 是接收 QICK `prog_list` 的外部序列化邊界。缺少必要 key 時拋出 `KeyError`，parse 失敗時拋出 `ValueError`，讓呼叫端在反序列化時取得明確錯誤。
+[`IRLinker.position`](linker.py) 按指令 word 數計算地址和 assembler line，回傳 views，不釘住 payload 的快照。`link` 寫 `P_ADDR` 和 `LINE`，不輸出 `ADDR_INC`。WAIT 占兩個 words，不可用指令筆數當地址。在 QICK 指令 dict 看到 `CMD` 連同 `LABEL`，那是引用或取址；本層的定義走 `meta_infos` 中 `kind="label"` 的獨立資料，不把它當指令。`from_dict` 缺必填 key 拋 `KeyError`，解析失敗拋 `ValueError`。輸出遵循 QICK assembler 的欄名（例如 `DST`），也要帶 `WW`／`WP` 等副作用。
 
-- IR 中的 `Instruction`（`BaseInst` 的子類，如 `RegWriteInst`, `PortWriteInst`, `WmemWriteInst` 等）的 `from_dict` 與 `to_dict` 實作必須嚴格對應 QICK `tprocv2_assembler.py` 裡的欄位。
-- 序列化只使用底層 QICK 支援的欄位，並保留精確欄名，例如 `DST`。`WW`、`WP` 等 side-effects 也必須完整序列化，讓 `prog_list` 符合 QICK 格式。
+[`needs_big_jump(pmem_size)`](hw_semantics.py) 用 `pmem_size > 2048` 選透過 s15 的跳轉；小 PMEM 用直接 label jump。Loop lowering 和 [branch lowering](passes/control_flow/unpack_branch.py) 共用此條件；後者傳 `PipeLineConfig.pmem_capacity`。判斷用板卡容量，不用編成後的實際用量。條件跳轉若經 s15，先把目標位址寫入 s15，再執行更新 flag 的 `TEST` 和讀該 flag 的 `JUMP`。硬體細節查 [tProc V2 ASM reference](../../../../../docs/reference/tprocv2-asm-notes.md)；Program 不把 assembler 接受的 shift operand 當作硬體可執行的 shift count，見[打包的 data-memory lookup](../README.md#打包的-data-memory-lookup)。

@@ -16,88 +16,34 @@ basis:
 
 ## 結論
 
-決策見 [ADR-0063 保存權威](../adr/0063-persistence-ownership.md)、[ADR-0069 核心與讀回](../adr/0069-experiment-core-and-frontends.md) 及 [ADR-0067 GUI 職責](../adr/0067-gui-application.md)。實作排在 measure-form 與 cfgschema-retire 之後。本篇記推導過程、使用者的修正與被否決的路。
+2026-10-14，使用者裁定設定快照以 `data.h5` 的 `/cfg` 為正本，Notebook 和 GUI 都讀這份檔；只有 Log Browser 讀 Labber，ledger 不再重存 cfg。使用者同意框架依項目種類存檔，adapter 只選項目和給內容；讀回以量測資料為先，具體 cfg 讀不出來時仍保留有效資料。
 
-- 設定快照的正本只在 `data.h5` 的 `/cfg`，Labber 照抄給 Log Browser；ledger `acquired` 事件刪除 `cfg_summary`。
-- Notebook 與 GUI 都讀 `data.h5`。
-- Artifact 與 Writeback 各是一個子模組，形狀相同：框架定義固定子類型並擁有其顯示與處理，adapter 選子類型並填內容。
-- Artifact 拆兩層：`experiment` 下的共用核心，與 `gui/app/measure` 下的 GUI 子模組。
-- 格式由框架核心依項目種類決定，adapter 不寫檔。
-- 讀回由框架讀成 `StoredRun`，核心實驗以 `from_stored` 轉成 `RunRecord`，GUI adapter 再解讀 cfg。
-- 讀回採「資料優先、設定可缺」。
+正式規則見 [ADR-0063 的現行快照位置 `docs/cfg`](../adr/0063-persistence-ownership.md#設定快照與-acquired-事實)、[存檔分工](../adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)及[歷史 Load 與 cfg 相容邊界](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。`docs/cfg` 是 `0751411df` 的通用容器契約，不是本次討論的 `/cfg`。Load 不回填表單，見[翌日修正](#後記2026-10-15)。
 
-## 問題
+## 快照只留一份正本
 
-討論從「cfg snapshot 存在哪裡」開始。現況調查發現同一個 `RunRecord.cfg` 有三個寫入處：ledger `acquired.cfg_summary`、`data.h5` 的 `/cfg`、Labber comment。其中 `cfg_summary` 沒有任何讀者；它的名稱是 summary，內容卻是完整的 `model_dump`。GUI 只讀 `data.h5`，Notebook 只讀 Labber。
+調查時 `RunRecord.cfg` 同時寫入 ledger 的 `acquired.cfg_summary`、`data.h5` 和 Labber comment。Ledger 欄位名叫 summary，實際是無人讀取的完整 `model_dump`，所以刪除。Labber 仍複製快照給 Log Browser。當時 GUI 已經只讀 `data.h5`，Notebook 卻只讀 Labber，改讀 `data.h5` 是後續工作。Ledger 與快照的現行分工見 [ADR-0091〈Ledger 只作紀錄〉](../adr/0091-records-ledger.md#ledger-只作紀錄)。
 
-調查也發現框架用兩種方式窺探 adapter 的結果：Load 用 `getattr(result, "cfg", None)`，Run 用 `isinstance(result, RunRecord)`。ADR-0069 寫「RunRecord.cfg 允許 None」，但 native load 遇到 cfg 驗證失敗會拒絕整個檔案，實際不會產生 `None`。
+## 一次寫入，多種項目
 
-## 考慮過的選項與比較
+使用者起初提議讓 adapter 決定內容和寫法，再用 Writeback 說明期望的分工：顯示由框架負責，保留擴充空間，兩個功能各是一個對外解耦、對內可擴充的子模組。使用者也修正分型的位置：「Artifact目前，一個Artifact是一個寫入單位，但內部支援多個不同的項目。」因此一次 T1 Run 是一個 Artifact，資料、圖和分析才是可擴充的項目。
 
-### 快照存哪裡
+Notebook 的 `save_run` 和 workflow 也要存取 Artifact，不能把共用存讀放進 GUI。使用者選擇把項目種類、格式和讀回放在 `experiment`，GUI 子模組留在 `gui/app/measure` 管顯示、追蹤與 adapter 介面。現行項目型別見 [experiment README〈實驗介面與資料〉](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。Writeback 也由 GUI 子模組收攏子類型、服務和顯示，executor 留在 `resources.entry`。
 
-使用者在這一題選 A：正本只放資料檔，ledger 拿掉沒有讀者的 `cfg_summary`。使用者同時定下讀檔分工：「Notebook與GUI應該都讀data.h5，只有log browser讀Labber檔。」這與 Notebook 現行只讀 Labber 不符，成為後續工作。
+兩個子模組都由框架定義基底和固定子類型，adapter 選子類型並填內容。Artifact 的格式也由框架按項目種類選。若框架只提供路徑、由 adapter 自己寫，只有寫入的 adapter 讀得懂，Notebook 無法統一讀回；Labber 產生、失敗隔離、原子替換和版號管理都會在約 52 個 adapter 重做。
 
-### 框架對 Artifact 的認知
+## 讀回先驗資料，再解讀 cfg
 
-使用者提出新方向：「框架應該要有Artifact的認知，內部可能是泛型？或是子類型？然後怎麼存與有什麼內容由adapter決定」。接著拿 Writeback 作比照：「我的想法，這應該與Writeback類似，顯示邏輯需要耦合框架，但同時要保留一定的擴充」。我理解為：框架定義基底與固定子類型（如 `WritebackItem`），子類型的顯示、格式與讀回歸框架，adapter 決定交哪些與內容。
+當時 GUI Load 以 `getattr(result, "cfg", None)` 探查 adapter 結果，Run 則靠 `isinstance(result, RunRecord)`。雖然當時的 ADR-0069 說 cfg 可為 `None`，native Load 遇到 cfg 驗證失敗就拒絕整檔。
 
-使用者再把兩個功能定位為子模組：「擴充空間，那這兩個功能的定位應該是gui框架下的一個子模塊，對外解耦，對內可擴充。」
+提案改由框架讀成 `StoredRun`，核心實驗提供公開的 `from_stored`，作為 GUI 與 Notebook 轉成 `RunRecord` 的唯一入口；GUI adapter 再解讀 cfg。使用者問 Notebook adapter 能不能收路徑或 `StoredRun`；提案讓 Notebook 的 `load` 只收路徑並在內部共用 `from_stored`，不公開兩種等效輸入。使用者在最後的摘要一併同意分工，未就簽名另作裁定。`e8a35f10d` 曾實作 `from_stored`；`43f571af3` 改由 GUI 和 Notebook 共用 `restore_run`。
 
-我最初把子類型放在 Artifact 層。使用者修正：「Artifact目前，一個Artifact是一個寫入單位，但內部支援多個不同的項目。」子類型因此改放在項目層。一個 Artifact 是一次寫入，例如 T1 的 run；可擴充的是項目種類，今天有量測資料、圖與分析。
+使用者問嚴格驗 cfg 是否會讓舊 `data.h5` 失效。當時的一次性離線遷移只轉換通過 typed 驗證的 cfg，其餘留待處理。若仍以 cfg 驗證失敗拒絕整檔，日後 schema 演進就可能使原本有效的舊量測也讀不到。使用者同意變數、軸或單位不符仍報錯；具體 cfg 驗證不過時回 `cfg=None`、附原因及警告，原始 JSON 留在 `StoredRun` 並供 GUI 唯讀檢視。當時保留「不提供版本遷移鏈」；型別不相容升 schema major，必要時才做一次性離線遷移。
 
-### 子模組放在哪一層
+## 當時未決與依據
 
-使用者說的是「gui框架下的一個子模塊」，但 Artifact 的存檔與讀回也被 Notebook 的 `save_run` 與 workflows 使用。我提了兩層的做法：共用核心放 `experiment`，管項目種類、寫法與讀回；GUI 子模組放 `gui/app/measure`，管存檔中心顯示、追蹤與 adapter 交出介面。使用者選「3A」。Writeback 比照：GUI 子模組收攏子類型、服務與顯示，寫入 executor 留在 `resources.entry`。
-
-### 格式由誰決定
-
-使用者最初的說法是「怎麼存與有什麼內容由adapter決定」。我比較了兩種做法：
-
-| | 做法一：框架核心依項目種類決定格式 | 做法二：框架給路徑，adapter 自己寫 |
-| --- | --- | --- |
-| Notebook 讀回 | 統一讀 `data.h5` | 只有寫檔的 adapter 讀得懂 |
-| Labber | 框架產生一次 | 每個 adapter 各自產生 |
-| 失敗隔離、原子替換、版本 | 框架做一次 | 約 52 個 adapter 各做一次 |
-
-使用者：「好，同意做法一」。adapter 只決定交出哪些項目與內容。
-
-### 讀回由誰解讀
-
-我提議框架讀檔、把 `StoredRun` 交給 adapter。使用者回「看起來沒問題」，並問能否用 `NotebookAdapter(exp)` 載入，接受 `StoredRun` 或路徑。我提議：核心實驗提供公開的 `from_stored(stored) -> RunRecord`，作為 Notebook 與 GUI 共用的唯一轉換；Notebook 的 `load` 只收路徑，內部讀 `data.h5` 再呼叫 `from_stored`；GUI adapter 拿到 `RunRecord` 後自己做表單回填。這項沒有逐字裁決，使用者在最後的摘要中一併同意。
-
-### cfg 讀不出來時
-
-我原本建議嚴格：cfg 驗證失敗就拒絕。使用者問了遷移，以及 cfg 無法解析時 `data.h5` 是否就失效。查證後，一次性的 `migrations/` 只轉換能通過 typed 驗證的 cfg，其餘留待處理；風險在於之後的 schema 演進會讓舊檔整個讀不到。我因此改建議「資料優先、設定可缺」：變數、軸、單位不符仍報錯；cfg 驗證失敗回 `cfg=None` 加警告與原因；原始 JSON 留在 `StoredRun`；GUI 不回填、唯讀顯示原始設定；不相容的型別變更升 schema major，必要時才另寫離線遷移。使用者：「我認為可以」。ADR-0063 的「不提供版本遷移鏈」維持。
-
-### 記錄與實作時程
-
-我提議先寫 ADR draft 與本篇，實作等 measure-form 與 cfgschema-retire 落地後再做，並先提實作計畫。使用者：「1同意 2可以」。
-
-## 被否決的選項與理由
-
-- 框架給路徑、adapter 自己寫檔（做法二）：資料只有寫它的 adapter 讀得懂，Notebook 無法統一讀回，每個 adapter 都要產生 Labber，失敗隔離、原子替換與版本管理在約 52 個 adapter 重複。
-- 子類型放在 Artifact 層：使用者修正，Artifact 是寫入單位，子類型在項目層。
-- cfg 驗證失敗就拒絕整個檔案：schema 演進後舊檔的資料跟著失效。
-- Notebook `load` 接受 `Path | StoredRun` 聯集：兩種輸入走同一個 `from_stored`，只收路徑即可。
-- 框架在 Load 與 Run 窺探 `result.cfg`：框架不碰 typed cfg，改由核心實驗轉換、adapter 解讀。
-
-## 留下的問題
-
-- workflow 的 `GroupedAxesSpec` builder 讀 cfg snapshot；cfg 缺少時的容忍程度另議。
-- Writeback 子模組的確切切分。
-- Notebook 單檔 Labber `save()` 的去留。
-- ADR-0069 與現況不符的兩處：「Result 只表達資料，不攜帶 cfg_snapshot。」的敘述，以及「RunRecord.cfg 允許 None」與 native Load 實際行為。兩處在 draft 轉正時一併修訂。
-
-## 依據
-
-- 現況程式：`lib/zcu_tools/experiment/run_saving.py`（`SaveArtifact`、`save_artifacts`）、`lib/zcu_tools/resources/entry/save_layout.py`（`ArtifactKey.member`）、`lib/zcu_tools/experiment/native_persistence.py`（`prepare_run_data`、`load_run_with_metadata`）、`lib/zcu_tools/datafile/native_models.py`（`StoredRun`、`CfgSnapshot`）、`lib/zcu_tools/resources/entry/ledger_models.py`（`AcquiredPayload`）、`lib/zcu_tools/gui/app/measure/services/load.py` 與 `services/run.py`、`lib/zcu_tools/gui/app/measure/adapter/types.py`（`WritebackItem`）、`lib/zcu_tools/notebook/adapter.py` 與 `notebook/saving.py`。
-- 相關 ADR：[0063](../adr/0063-persistence-ownership.md)、[0069](../adr/0069-experiment-core-and-frontends.md)、[0067](../adr/0067-gui-application.md)、[0072](../adr/0072-module-boundaries.md)。
+Workflow 的 `GroupedAxesSpec` builder 讀 cfg 快照；能容忍多少缺失另議。Writeback 子模組的確切切分和 Notebook 單檔 Labber `save()` 的去留也還沒定。使用者同意先寫 ADR 草稿與本篇，待 measure-form 和 cfgschema-retire 落地、提出實作計畫後再做。草稿轉正時也要修訂當時 ADR-0069 對 cfg 缺失和「Result 不攜帶 cfg_snapshot」的敘述。調查和撰寫的 repo 基準見 frontmatter。
 
 ## 後記（2026-10-15）
 
-本篇「讀回由誰解讀」一節寫 GUI adapter 把 cfg 轉成表單回填，這是錯的。2026-10-13 已裁定 Load 不再填回表單，討論時遺漏了這個前提。使用者 2026-10-15 確認維持該裁定：Load 只載入結果，設定由 Inspect 檢視。修正後的決策見 ADR draft 的「補充裁定」段。
-
-## 轉正後記（2026-10-15）
-
-正式決策由 [ADR-0063](../adr/0063-persistence-ownership.md)、[ADR-0069](../adr/0069-experiment-core-and-frontends.md) 與 [ADR-0067](../adr/0067-gui-application.md) 接替，原 draft 已結案。本篇保留當時的推導，不再作為待實作清單。
+原提案把 GUI adapter 解讀 cfg 寫成表單回填，漏了 2026-10-13 已有的裁定。使用者 2026-10-15 確認維持原裁定：Load 只載入結果，設定用 Inspect 檢視。同日由 ADR-0063、ADR-0069 和 ADR-0067 接替草稿。現行條款因後續整理而集中於〈結論〉所連的 ADR-0063 各節。
