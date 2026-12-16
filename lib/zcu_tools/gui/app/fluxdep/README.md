@@ -52,7 +52,7 @@ Fluxdep 用一個可反覆處理的譜集合接續 [Notebook 的能譜分析流�
 | J1 資料可用性 | 在 Spectra 載入並預覽 OneTone 或 TwoTone HDF5。 |
 | J2 對齊 | 在 Spectra → Align 拖線，或在 **Half:**、**Integer:** 輸入儀器原生值後按 Enter。拖曳中兩格跟著預覽，放開才提交。Enter 允許線靠得很近，但兩線不能重合；不合法的輸入保留在紅框內。也可在 **Alignment source:** 選一張獨立的已對齊譜。沒有對齊結果時，第一次打開就發布初始對齊。拖曳放開、Enter、Swap Lines、Auto Align 或 Undo 改線時，立即發布並將來源切回 **None**。勾選 **Flux jump before this spectrum** 立即標記這張譜和載入順序的前一張之間有 flux jump，不改對齊、來源、選區或 fit，也不占 Undo。首張譜沒有前一張，因此停用勾選框；移除首張後，新的首張保留原勾選值，但該值沒有作用。標記會寫入分析工作檔。 |
 | J3 採樣 | 在 Spectra → Sample，OneTone 第一次打開就發布預設門檻的峰。拖曳 Threshold 時只預覽，放開時提交；鍵盤改值或 Undo 則立即提交；TwoTone 第一次開啟和每次改點的提交都在背景偵測，算完就發布。不必先對齊。 |
-| J6 剔除 | 在 Fit → Filter 打開跨譜 Selector。對有點且還沒有遮罩的譜先發布全選。拖曳 Min distance 時只預覽，放開時提交。鍵盤改值、放開筆刷、整譜選取或擦除、Undo 都立即提交。每張有點的譜都有遮罩後才解鎖 Search。 |
+| J6 剔除 | 在 Fit → Filter 打開跨譜 Selector。對有點且還沒有遮罩的譜先發布全選。拖曳 Min distance 時只預覽，放開時提交。鍵盤改值、放開筆刷、整譜選取或擦除、Undo 都立即提交。每張有點的譜完成 Filter 後才解鎖搜尋輸入與 Search 按鈕。 |
 | J4 躍遷假設與搜尋 | 在 Fit → Search 指定資料庫、參數範圍及 transitions，以採樣及篩選的點搜尋 EJ／EC／EL。 |
 | J5 驗收 | 在 Fit → Show 看結果疊圖，配合 Search 頁的診斷圖判讀。工具驗證通過不等於物理校準正確。 |
 
@@ -104,7 +104,7 @@ Save 保存最近有效的 J4 表單設定，不用先 Search，也不清掉已�
 
 `gui.app.fluxdep.database.read_fluxdep_database_info` 讀 search HDF5 的 ranges、參數表與 energies 維度。它不讀 energy values，也不建 search cache。這是 app 專用的 metadata reader，不是通用 datafile 容器，見 [ADR-0080](../../../../../docs/adr/0080-datafile-generic-container.md)。
 
-[`FluxDepState`](state.py) 分開保存對齊與原生採點。重做對齊只更新原始譜的 flux 軸，不改採點。重做採點或對齊都不改 `SpectrumEntry.region_mask`；移除光譜才丟掉它。Filter 與 Search 用當下的對齊換算點的 flux。v3 保存每張譜的原生點，也保存上一次發布的 Search 實際收到的 flux／GHz 點雲。任一張有點的譜未對齊時，Filter 和 Search 都鎖住。
+[`FluxDepState`](state.py) 分開保存對齊與原生採點。重做對齊只更新原始譜的 flux 軸，不改採點。重做採點或對齊都不改 `SpectrumEntry.region_mask`；移除光譜才丟掉它。Filter 與 Search 用當下的對齊換算點的 flux。v3 保存每張譜的原生點，也保存上一次發布的 Search 實際收到的 flux／GHz 點雲。任一張有點的譜未對齊時，Filter 階段、搜尋輸入與 Search 按鈕都鎖住。
 
 同一視窗內，重新發布對齊、採點或篩選會讓現有 fit 顯示過期原因。Show 仍用當次搜尋的點與背景。`Controller.set_search_settings` 更新可保存的表單，不改現有 fit；按 Search 通過參數檢查後，`Controller.set_fit_params` 才替換搜尋輸入並清除上次 fit。`analysis.fluxdep.search.ParamBounds` 為 `EJ`、`EC`、`EL` 各提供一組 GHz 上下限。
 
@@ -116,7 +116,7 @@ Open 還原 EJ／EC／EL 和品質摘要，不還原過期標籤或逐點診斷�
 
 ### Entry and export
 
-匯出以[明確選定的分析目標](../analysis_project/README.md#fluxonium-元件與分析目標)為準，不呼叫 Database Save。已有 fit 時可進入 Search 頁匯出；沒有點仍可匯出，但不能啟動新搜尋。GUI 的 [`FitService.export_params_receipt`](#fitserviceexport_params_receipt) 把 state 轉成 [`export_fluxdep_fit`](#export_fluxdep_fit) 共用的輸入。腳本已有 `ResultEntry`、元件名稱和對齊譜時，不必建 `AnalysisTarget` 或 GUI 的 `AlignmentPublication`。
+匯出以[明確選定的分析目標](../analysis_project/README.md#fluxonium-元件與分析目標)為準，不呼叫 Database Save。匯出使用已有的 fit 與對齊資料，不須重跑搜尋。有 fit 且至少一張譜已對齊，就可進入 Search 頁按 **Export params…**。即使沒有點，或有點的譜未對齊、格點無法用於 Filter、缺少遮罩，仍可匯出；搜尋輸入與 Search 按鈕維持鎖住。搜尋或 J3 採點正在計算時不能匯出。GUI 的 [`FitService.export_params_receipt`](#fitserviceexport_params_receipt) 把 state 轉成 [`export_fluxdep_fit`](#export_fluxdep_fit) 共用的輸入。腳本已有 `ResultEntry`、元件名稱和對齊譜時，不必建 `AnalysisTarget` 或 GUI 的 `AlignmentPublication`。
 
 本 app 分開寫 component 的校準及這批資料的 predictor。資料可能有 flux jump，這批資料的對齊不等於目前的 component offset。Standalone app 的 P1 只處理選定儀器的 period。量測 fluxdep writeback 才另提預設勾選的 offset，並扣除其他儀器在 Run snapshot 的貢獻，見 [ADR-0082](../../../../../docs/adr/0082-component-flux-frame.md#量測-fluxdep-writeback-與-app-export-params-分開)。GUI 狀態以 [`FitExportReceipt`](#fitexportreceipt) 的 `flux_writeback` 呈現 P1，另一欄 `predictor_writeback` 只描述 predictor。
 

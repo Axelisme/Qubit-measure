@@ -828,40 +828,78 @@ def test_first_sample_publishes_from_saved_picker_without_points(
         np.testing.assert_array_equal(sampled.twotone.mask, scan.twotone.mask)
 
 
-def test_saved_fit_can_export_without_any_points(
+@pytest.mark.parametrize(
+    "blocker", ["no-points", "unusable-grid", "unaligned-points", "no-alignment"]
+)
+def test_reopened_fit_with_search_inputs_locked(
     qapp: QApplication,
     notebook_work: Path,
+    limited_work: Path,
     tmp_path: Path,
     evidence: Path,
     fluxonium_entry: ResultEntry,
+    blocker: str,
 ) -> None:
-    images = evidence / "export-without-points"
+    images = evidence / blocker
     target = AnalysisTarget.open(
         AnalysisSelection(fluxonium_entry.result_path.parent.parent, "synthetic", "Q1")
     )
-    work = load_fluxdep_session(str(notebook_work))
-    scan = replace(next(iter(work.spectrums.values())), points=None, region_mask=None)
-    path = tmp_path / "fit-without-points.h5"
+    scan = next(iter(load_fluxdep_session(str(notebook_work)).spectrums.values()))
+    match blocker:
+        case "no-points":
+            spectrums = {"aligned.h5": replace(scan, points=None, region_mask=None)}
+        case "unusable-grid":
+            single_row = next(
+                iter(load_fluxdep_session(str(limited_work)).spectrums.values())
+            )
+            spectrums = {
+                "single-row.h5": replace(
+                    single_row,
+                    alignment=scan.alignment,
+                    region_mask=np.ones(single_row.signals.shape, dtype=bool),
+                )
+            }
+        case "unaligned-points":
+            spectrums = {
+                "aligned.h5": scan,
+                "unaligned.h5": replace(scan, alignment=None),
+            }
+        case "no-alignment":
+            spectrums = {"unaligned.h5": replace(scan, alignment=None)}
+        case _:
+            raise ValueError(f"Unknown search blocker: {blocker}")
+    path = tmp_path / f"{blocker}.h5"
     save_fluxdep_session(
         str(path),
-        FluxdepSession(
-            spectrums={"saved": scan}, fit=FluxdepFit(params=(5.0, 1.0, 0.5))
-        ),
+        FluxdepSession(spectrums=spectrums, fit=FluxdepFit(params=(5.0, 1.0, 0.5))),
     )
     frame = FluxFrame(0.0, {"coil": DevicePeriod(2.0)})
-    with _window(qapp, target=target, work_path=path, export_frame=frame) as driver:
-        assert "0 pts" in driver.observe(object_name=_SPECTRUM).text
+    with _window(qapp, target=target, export_frame=frame) as driver:
+        driver.click("Open…")
+        _pick_path(driver.dialog("Open Fluxdep session"), path, "&Open")
+        assert driver.status().text == f"Opened {path}"
+        driver.screenshot(images / "01-opened.png")
+
         driver.select_tab("Fit")
-        driver.screenshot(images / "01-fit-stages.png")
-        assert driver.observe(object_name="fluxdep.fit.stage.search").enabled
-        driver.click(object_name="fluxdep.fit.stage.search")
-        driver.screenshot(images / "02-export-ready.png")
+        driver.screenshot(images / "02-fit-stages.png")
+        search_stage = "fluxdep.fit.stage.search"
+        if blocker != "no-points":
+            assert not driver.observe(object_name="fluxdep.fit.stage.filter").enabled
+        if blocker == "no-alignment":
+            assert not driver.observe(object_name=search_stage).enabled
+            return
+
+        assert driver.observe(object_name=search_stage).enabled
+        driver.click(object_name=search_stage)
+        driver.screenshot(images / "03-export-ready.png")
         assert not driver.observe(object_name="fluxdep.fit.search").enabled
         assert not driver.observe(object_name="fluxdep.fit.search_db").enabled
+        assert not driver.observe(object_name="fluxdep.fit.bounds_preset").enabled
+        assert driver.observe(object_name="fluxdep.fit.export_params").enabled
         driver.click(object_name="fluxdep.fit.export_params")
         assert "Predictor written" in driver.observe(object_name=_RESUME_STATUS).text
-        assert list(fluxonium_entry.predictors_path.glob("*.json"))
-        driver.screenshot(images / "03-exported.png")
+        assert (fluxonium_entry.predictors_path / "Q1.json").is_file()
+        driver.screenshot(images / "04-exported.png")
 
 
 def test_open_without_a_usable_grid_still_shows_and_saves_native_points(

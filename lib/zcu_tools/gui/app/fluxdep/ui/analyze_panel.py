@@ -290,8 +290,9 @@ class AnalyzePanelWidget(QWidget):
     def _refresh_stages(self) -> None:
         """Gate search inputs on complete Filter masks and Show on a fit.
 
-        An aligned spectrum and an existing fit allow visiting Search to export
-        without points. Search Cancel and Show navigation remain independent.
+        Export uses an existing fit and an aligned spectrum, so incomplete
+        search inputs need not prevent visiting Search to export. Search Cancel
+        and Show navigation remain independent.
         """
         state = self._ctrl.state
         sampled = [e for e in state.spectrums.values() if e.point_count > 0]
@@ -309,14 +310,12 @@ class AnalyzePanelWidget(QWidget):
             computing=False,
             unpublished=filter_reason is not None,
         )
-        export_without_points = (
-            has_result
-            and not sampled
-            and any(e.aligned for e in state.spectrums.values())
+        can_visit_search_to_export = has_result and any(
+            e.aligned for e in state.spectrums.values()
         )
         search_status = stage_status(
             done=has_result,
-            locked=self._search_locked and not export_without_points,
+            locked=self._search_locked and not can_visit_search_to_export,
             computing=False,
             unpublished=False,
         )

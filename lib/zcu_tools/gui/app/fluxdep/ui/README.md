@@ -7,7 +7,7 @@
 `MainWindow` 接收 Controller，呈現 Spectra 與 Fit 頁。Spectra 頁把 **Spectrum** 下拉選單、**Remove** 和 Align／Sample 階段放在同一列，互動 editor 使用下方的整個寬度。未選光譜時，只隱藏階段按鈕。
 載入、開啟、保存與匯出 dialog 收集輸入，再把命令交給 Controller。**Open…** 成功後回到 Spectra 的已發布結果預覽，不自動開啟編輯器。**Add spectrum…** 成功後打開 Align，即使新譜已有對齊來源也先顯示兩條線。
 `AnalyzePanelWidget` 在第一次進入 Fit 頁時建立，之後切頁只隱藏，保留分析階段狀態。
-進入 Filter 時，`FilterStage` 開啟[跨譜選區 editor](#filter-選區工具)。有點的譜都對齊後才能打開。開啟時為缺少遮罩的譜發布全選，全部有遮罩就解鎖 Search。
+進入 Filter 時，`FilterStage` 開啟[跨譜選區 editor](#filter-選區工具)。有點的譜都對齊後才能打開。開啟時為缺少遮罩的譜發布全選。每張有點的譜完成 Filter 後才解鎖搜尋輸入與 Search 按鈕。即使搜尋輸入鎖住，有 fit 且至少一張譜已對齊時仍可進入 Search 頁[匯出參數](../README.md#entry-and-export)。
 
 `interactive/` 擁有定線、OneTone、TwoTone 與預覽的 Qt widgets 和 canvas。
 Align 的控制欄最上方是 **Alignment source:**。改選來源時套用該譜的線，只有線改變才記一步 Undo。重選目前的來源不發布。選 **None** 會停止跟隨，線不動。放開拖曳、在 **Half:** 或 **Integer:** 改值後按 Enter、Swap Lines、Auto Align 完成或 Undo 會提交；線變了才停止跟隨。Conjugate Line 和 Magnitude only 不會停掉跟隨。OneTone 的 Threshold 滑桿在拖曳中只預覽，放開時才提交；鍵盤改值或 Undo 則立即提交。Widget 連接 `FluxDepInteractiveOwner` 的 Session。重開已有結果的頁面不發布。切譜或切頁保留 Align、OneTone、TwoTone 與 Filter 的 Session、Undo 和視野。Magnitude only、Show changes 與 Erased area 也保留在記憶體，不寫進採點存檔。

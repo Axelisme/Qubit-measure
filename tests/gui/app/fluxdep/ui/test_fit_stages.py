@@ -139,10 +139,11 @@ def test_opening_filter_enables_search_and_reopening_keeps_display_and_undo(
     assert _red_tint_area(restored) < _red_tint_area(reopened) - 10_000
 
 
-def test_search_locks_until_every_sampled_spectrum_has_a_published_mask(
+def test_search_inputs_lock_until_every_sampled_spectrum_has_a_published_mask(
     panel, search_database_hdf5
 ):
     widget, ctrl = panel
+    driver = ComponentDriver(widget)
     assert _statuses(widget) == ("open", "locked", "locked")
     assert not fit_stage_button(widget, "search").isEnabled()
     ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}), 0.0)
@@ -155,21 +156,25 @@ def test_search_locks_until_every_sampled_spectrum_has_a_published_mask(
     click_fit_stage(widget, "show")
     assert widget.current_tab == "show"
     # The first points for a never-filtered spectrum make Filter incomplete.
-    # Search and Show lock, though the old result is still recorded.
+    # The previous fit stays exportable while new searches and Show are locked.
     ctrl.set_points(
         "empty",
         np.array([0.2]),
         np.array([4.3]),
         synthetic_pick_state(ctrl.state, "empty"),
     )
-    assert ctrl.state.fit.has_result
-    assert _statuses(widget) == ("open", "locked", "locked")
-    assert not fit_stage_button(widget, "search").isEnabled()
+    assert _statuses(widget) == ("open", "done", "locked")
     assert not fit_stage_button(widget, "show").isEnabled()
     # Show stays shown: Display is off, the local view toolbar stays on.
     assert widget.current_tab == "show"
     assert _show_inputs_enabled(widget) == (False, False)
     assert named(widget, QToolBar, "fluxdep.show.toolbar").isEnabled()
+
+    driver.click(object_name="fluxdep.fit.stage.search")
+    assert not driver.observe(object_name="fluxdep.fit.search_db").enabled
+    assert not driver.observe(object_name="fluxdep.fit.bounds_preset").enabled
+    assert not driver.observe(object_name="fluxdep.fit.search").enabled
+    assert driver.observe(object_name="fluxdep.fit.export_params").enabled
 
 
 def test_unaligned_points_lock_filter_search_and_show(
