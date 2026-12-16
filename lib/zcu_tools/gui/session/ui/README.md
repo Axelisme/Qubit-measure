@@ -1,60 +1,49 @@
-# Shared session UI
+**讀者：** framework-dev、agent。查共用 Qt dialog 的操作、資料來源與宿主接縫。
 
-**讀者：** framework-dev、agent。查找共用 dialog 的 owner，以及 UI 命令交給 session 的接縫。
+# Shared session UI
 
 ## Dialog owners
 
-| 元件 | 操作與責任 |
+Dialog 只接需要的 [session ports](../README.md#結構)，不匯入 app。宿主提供 `set_read_only` 的狀態；共用 view 不自行判斷 holder 或 Run。唯讀同步與宿主放行見 [ADR-0070〈RPC 與 GUI 寫入〉](../../../../../docs/adr/0070-control-identity.md#rpc-與-gui-寫入)。
+
+| Dialog | 可用操作與資料來源 |
 | --- | --- |
-| `EntryDialog`、`SocDialog` | Entry 透過 EntryControlPort 開啟 entry、切換 Global／point，並以 inherit（預設）／empty／clone 建立 point。SoC 透過 SocControlPort 連線與瀏覽 soccfg。 |
-| `InspectDialog`、`AliasPanel`、`ComponentTreeWidget` | 顯示與編輯 context、library 與 alias，將提交交給 context owner。 |
-| `DeviceDialog` | 透過 DeviceControlPort 操作裝置，使用已登錄 adapter 的專屬 panel。 |
-| `ArbWaveformDialog` | 透過 arb waveform port 讀寫 entry-scoped waveform 資產。 |
-| `PredictorDialog` | 呈現獨立的 PredictorTrial，協調查詢、校準結果、cache 與另存 I/O。 |
-| `ProgressStack` | 將 owner 提供的 progress 投影為 Qt 控件。 |
+| [`EntryDialog`](entry_dialog.py) | New／Open entry，Switch／Create point。Create 的 Label、Mode、Clone from、Description 遵循 [entry seed 規則](../../../resources/entry/README.md#文件與-seed)。Track device 從快取值與單位建議可編輯的 label，不讀硬體、不綁裝置。重開不改 binding；唯讀可選列、查路徑與描述，不提交。 |
+| [`SocDialog`](soc_dialog.py) | 顯示時以快取預填 IP／Port 和 soccfg，由 SoC 事件更新；斷線清掉舊 soccfg。唯讀只看資料，不改位址或 Connect。 |
+| [`DeviceDialog`](device_dialog.py) | 專屬 panel 由登錄 adapter 提供。Eval mode 在 Apply 使用獨立 parameter provider，不加到 DeviceControlPort。唯讀停 Add／Drop／Apply／Reconnect／Stop 及 panel 編輯；查詢與選取保留。 |
+| [`InspectDialog`](inspect_dialog.py) | Parameters、Modules、Aliases 就地編輯。另可開 Arb Waveforms。見[提交時機](#inspect)。 |
+| [`ArbWaveformDialog`](arb_waveform_dialog.py) | 用 `ArbWaveformPort` 預覽與保存 entry 的資產。唯讀保留草稿，可切資產、Refresh 和預覽，不編輯或 Save。 |
+| [`PredictorDialog`](predictor_dialog.py) | 編輯獨立試算，不改量測元件。見 [Predictor 與生命週期](#predictor-與生命週期)。 |
+| [`ProgressStack`](progress_stack.py) | 將 progress owner 給的狀態投影成 widgets，不控制 operation。 |
 
-ArbWaveformDialog 的公式編輯器在 Normalize 旁提供 Samples/µs。預覽與儲存使用這個密度。
-資產的 recipe 未指定密度時顯示 1000；儲存時若填 1000，recipe 不寫出密度欄位。
-密度不是有限正數，或算出的樣本數超過上限時，編輯器用同一個警示標籤顯示原因並停用 Save。
-密度與樣本上限的契約見 [資產與 recipe 約束](../../../resources/waveform_assets.md#資產與-recipe-約束)。
+## Inspect
 
-Arb 使用原生 QtAgg。資料、游標、resize 與 DPR 的重畫由同一個 dialog 排程。繪圖期間若內容或尺寸改變，繪圖返回後補畫。
-同步 Qt 截圖會先交付待畫的 frame，再由 QtAgg 畫出像素。QtAgg 仍調整 Figure 尺寸與轉換滑鼠座標。
-Dialog 用 [LifetimeScope](../../README.md#callback-lifetime-lifetimepy) 管理重畫、公式 debounce、編輯動作與預覽回呼。
-關閉先取消未開始的工作。Dialog 在原生繪圖或 paint 期間持有 Qt parent chain，等操作返回後才發出 Qt `finished`。
-同一 instance 重新顯示時建立新 scope，未算完的 draft 重新排程，不沿用舊回呼。
+[ADR-0089](../../../../../docs/adr/0089-inspect-document-commit.md)定義誰負責提交、Destination 與 Run 期間的本機編輯。三頁只把通過驗證的編輯交給 context owner，不直接寫文件。編輯中的原文不是文件。切換 entry／point 或關窗丟掉未提交的輸入，不問 Save；同一來源換選 Modules 條目時才依模組編輯的提交入口處理。唯讀仍可瀏覽、捲動與折疊。
 
-公式編輯器把渲染密度放在畫面上，不只在背後保留原值。例如打開 FAST-DRAG 資產時 Samples/µs 顯示 10000，改公式後照 10000 重算與預覽。這條只約束 ArbWaveformDialog 的公式編輯器；密度的格式與上限由 resources 擁有。使用者 2026-12-02 採用這個建議：「好，这两个都采用建议」。比較過的選項見[討論紀錄](../../../../../docs/discussions/2026-12-02-fast-drag-formula-render-density.md)。
+- **Parameters。** 雙擊 Value 或按 F2 後原位編輯；Enter 或普通失焦提交，Esc 取消。若祖先未設定，從最淺的未設定祖先組巢狀值。不用生成的 Form；樹的欄位與 metadata 顯示見 [`ComponentTreeWidget`](component_tree.py)。本機 Add 用 modal 保護輸入，remote 端不能在這時取得控制權。Finished 後晚到的 submit 不寫。
+- **Modules。** Text idle 不提交。Enter、普通失焦、下拉或勾選完成時，用固定 capture 一次 replace 名稱及有效 Spec；成功保留表單及焦點，失敗保留輸入。Delete 按鈕先固定 capture 再確認。[Metadata 區塊](../../widgets/README.md#module-metadata-block)有自己的彈窗。 [`NewEntryDialog`](new_entry_dialog.py) 依所選 Template 固定 Destination capture，以同名 scalar alias 作明示 bindings；缺列、未綁、解析錯或清單停用 Create。換範本重建狀態與畫面，只保留手填 Name。Create 寫該 capture 的目的地；失敗留在 dialog。Spec 與寫入接縫見 [Session〈Inspect 的編輯與範本〉](../README.md#inspect-的編輯與範本)。
+- **Aliases。** Add 的空列先留在 view；合法名稱的空 Value 表示未綁。完成 cell 編輯或 Remove 後提交有效整表。解析欄只讀已安裝表；Value 可填 YAML flow list。重複名稱或其他無效輸入不寫檔，保留草稿。提交 API 見 [`ContextService.apply_aliases`](../README.md#contextserviceapply_aliases)。
 
-本目錄只依賴所需的窄 control ports，不反向 import app。
-ContextControlPort 與 PredictorControlPort 直接由 owner service 實作，UI 不因移除純轉發層而取得額外能力。
-App 決定 dialog 的呈現與生命週期，session services 擁有狀態提交與資源操作。
-Widget 不直接寫入文件或管理 driver 連線。
-Inspect 的 Parameters、Modules、Aliases 各有 Destination，列 Global 與目前 point 名；GLOBAL 時只有 Global。
-Global 讀 owner 已安裝的 global cache，選了 point 也不讀磁碟候選或改 active selection。
-明確 entry 寫入成功後，owner 發布 EntryDocumentsChangedPayload，三頁經 LifetimeScope 訂閱。
-乾淨頁面更新顯示，dirty draft 保留原值與原 revision。
-Modules New 固定 capture 與 Create 的 scope，不能從 point 取 alias 卻寫 entry。
-各 port 與組合 facet 的完整責任見 [session README](../README.md)。
+文件更新時，乾淨頁面換顯示，dirty draft 留在原 revision。FileBanner 的 Keep 只保留輸入，不提高 baseline；Reload 只有成功驗證並安裝來源後才丟草稿。這不是跨檔 merge，也不放寬 [session 的 revision 檢查](../README.md#檔案重讀與-revision)。
+
+## Arb waveform editor
+
+**規則。** 公式編輯器在 Normalize 旁顯示目前渲染用的 Samples/µs。預覽和保存用畫面上的密度。開啟密度為 10000 的 FAST-DRAG 資產，改公式後仍按顯示的 10000 重算，除非明確改密度。舊 recipe 沒填時顯示 1000；保存 1000 時省略該欄。非法密度或超過樣本上限時，顯示原因並停用 Save。格式與上限由 [Waveform 資產與 recipe 約束](../../../resources/waveform_assets.md#資產與-recipe-約束)定義。
+
+**依據。** 使用者 2026-12-02 裁定。見 [FAST-DRAG 公式渲染密度的比較](../../../../../docs/discussions/2026-12-02-fast-drag-formula-render-density.md)。
+
+Dialog 自持 QtAgg。同步 Qt 截圖先交付待畫 frame；資料、游標、尺寸或 DPR 在畫圖中變動，返回後補畫。關閉時停未開始的工作，等原生 draw／paint 返回才讓 Qt `finished` 拆 parent chain。用同一 instance 重顯示時建新 scope，重新排程未算完的草稿。一般生命週期見 [GUI 的 LifetimeScope](../../README.md#callback-lifetime-lifetimepy)。
 
 ## 裝置活動標記
 
-GUI 在主 thread 定時讀取活動快照，初始約每 200 ms。Device dialog 擁有「運作中」標記的呈現與時序。初始做法在操作中或最後結束後約 1 秒保持標記，合併後更新。連續快速操作保持穩定標記，停手後熄滅。後續 UI/UX 打磨由 GUI 負責，不改變 device 的狀態來源。
+可見時每 200 ms 在 GUI thread 讀活動快照。操作中與最後完成後約一秒顯示藍點；連續短操作不讓它閃爍。它不讀硬體、不決定操作放行，也不控制 setup 的 Stop。這是 agent 的呈現選擇，使用者 2026-11-18 過目並視為建議，不是裁定；覆核見 Git `1f4b16aa0`。[ADR-0076〈GUI 觀察與標記〉](../../../../../docs/adr/0076-device-activity-and-readback.md#gui-觀察與標記)定義活動來源。
 
-使用者 2026-11-18 過目此條：「我大概看了一遍，基本上是没问题」，並說明這類規則「并不算是裁决，而算是建议」；它是 agent 的選擇，引用時視為僅供參考的先例。 原始討論未入庫，覆核見 Git `1f4b16aa0`。
-
-標記只呈現活動，不參與操作授權。共用活動來源與 admission 邊界見 [ADR-0076](../../../../../docs/adr/0076-device-activity-and-readback.md#gui-觀察與標記)。
+另有一個 live value timer，只在 dialog 可見且有選取時，每秒請 port poll 選定裝置。Hide、close 或無選取就停。要查哪些背景讀取結果可以安裝，見 [DeviceService 的讀值契約](../README.md#device-的註冊讀值與關閉)。
 
 ## Predictor 與生命週期
 
-Qt-free 的 `PredictorTrial` 擁有 model、能量草稿、flux frame、offset、各儀器值與所選軸，集中請求組裝、欄位驗證與校準規則。它提供 snapshot／restore 與 PredictorFile 匯出，不持有 widget。
-`PredictorParameterEditor` 與 `PredictorFluxEditor` 必須接收同一份 trial，負責控件呈現與草稿提交。`PredictorCurveTabs` 持有曲線與跨圖互動。
-Dialog 保留版面、tracked table、live mode、timer、status、檔案對話框、marker 與生命週期。它只在載入 frame 時讀 device cache，沒有 device 訂閱；live 值由宿主供應。
-Dialog 將保存、還原與匯出交給 trial，再協調 caretaker、控件呈現與檔案 I/O。Programmatic 預填只通知一次；user edit 保留清結果、同步狀態、保存與 debounce 順序。校準先呈現 offset，再發布成功 status。
-Snapshot 與 codec 位於 `gui/session/predictor_cache.py`，predictor.json v2 格式不變，非法草稿不覆寫上次 cache。
-Trial 不安裝到量測 session，也不寫回 component。明確的 Save as 才寫指定 predictor 檔案。
-宿主以 `set_read_only` 停用 Predictor 的本機編輯、模型另存與圖表工具列的 Customize、Subplots 和 Save，不切換 live mode。唯讀時關窗不寫 cache。表格與曲線仍可查看，縮放、平移與切圖照常。圖表編輯器使用 Qt modal，模型與圖片的儲存 chooser 使用 Qt 非 native modal。圖片匯出失敗由宿主提供的 `DialogPresenter` 呈現。控制權交接由宿主決定，見 ADR-0070。
+參數與 flux 控件共用一份 [`PredictorTrial`](../predictor_trial.py)，曲線控件持 canvas、markers 和跨圖視野，不持物理模型。Dialog 協調 Load、校準、live mode 和另存；查詢與 trial 的責任見 [Session〈獨立 predictor〉](../README.md#獨立-predictor)及 [ADR-0067〈獨立 predictor〉](../../../../../docs/adr/0067-gui-application.md#獨立-predictor)。
 
-UI 回呼、訂閱與 timer 經 [LifetimeScope](../../README.md#callback-lifetime-lifetimepy) 登記。
-Owner 在拆除時關閉 scope，先停用回呼再釋放資源。
-共用與 app-local 邊界、predictor 分工見 [ADR-0067](../../../../../docs/adr/0067-gui-application.md)。
+選檔後按 Load 才預填，Refresh files 只更新清單。載入 frame 時讀裝置快取，缺值留白，預選檔內第一台作軸。重開不覆寫手填值；live 讀值由 host 給，Dialog 不訂閱裝置。能量用 GHz、offset 用 Φ0、裝置用檔內單位。Fluxonium 有頻率及矩陣曲線，SQUID transmon 只顯示頻率。預填完成立即刷新並保存一次；手填先清舊結果、同步狀態和保存，再等 150 ms 重算。校準先呈現新 offset，再更新成功狀態，不修改元件。
+
+宿主可啟用本機 cache，standalone 用 `enable_parameter_cache(cache_dir=...)` 設隔離目錄並還原。只在可寫且原稿可解析時保存；壞 cache 用空 trial 並報錯。只有 Save as 寫明示的 PredictorFile。唯讀禁本機編輯、模型另存及圖表工具列的 Customize、Subplots、Save；仍可檢視、縮放、平移或切圖，不改 live mode、不在關窗寫 cache。圖表編輯和儲存 chooser 保留 Qt modal，圖檔錯誤交宿主的 `DialogPresenter`。控制權規則見 [ADR-0070〈Measure Predictor〉](../../../../../docs/adr/0070-control-identity.md#measure-predictor)。

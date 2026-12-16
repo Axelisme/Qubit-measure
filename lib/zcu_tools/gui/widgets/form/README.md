@@ -6,17 +6,17 @@
 
 ## 畫出草稿
 
-Editor 讀 [Form 的單層 description](../../form/README.md#描述一層欄位) 和完整 preview，不自行解析 union、選項或有效值。Group 放在第一個可見成員的位置，其他欄位照宣告順序。群組預設折疊，Sweep 及其軸預設展開；只有一個非 nullable 且可展開的軸時合用標題，保留原 path、selector 和 commands。單位只畫在 scalar 輸入列，與同層其他輸入對齊。
+Editor 讀 [Form 的單層 description](../../form/README.md#描述一層欄位) 和完整 preview，不自行解析 union、選項或有效值。Group 放在第一個可見成員的位置，其他欄位照宣告順序。群組預設折疊，Sweep 及其軸預設展開；只有一個非 nullable 且可展開的軸時合用「Sweep · 軸名」標題，保留原 path、selector 和 commands。單位只畫在 scalar 輸入列，與同層其他輸入對齊。
 
-首次有錯的子樹展開，之後以使用者已選的 folds 為準。首次展開才查下一層，沒有可畫子欄時不留空白 section。折起保留控件和原文。重建只替換實際變動的 branch；選項覆寫若未改 `description.branch`，不重建 children。Model-list picker 只換可見元素，不改 participants；切回仍可修正原先未提交的文字及錯誤。固定 identity 由宣告者拒絕改動，不由 picker 判定。
+Model 列第一次建立時，若子樹有錯便展開，之後以使用者已選 folds 為準。首次展開才查下一層，沒有可畫子欄時不留空白 section。折起保留控件和原文。Branch 或 nullable 啟停改變只重建該子樹；選項覆寫若未改 `description.branch`，保留 children。`InputSuggestions` 的 Edit as text／Choose from list 只換該 row，不改原稿。Model-list picker 只換可見元素，不改 participants；切回仍可修正原先未提交的文字及錯誤。固定 identity 由宣告者拒絕改動，不由 picker 判定。
 
 ## 提交輸入
 
 文字停止輸入 500 ms、按 Enter 或一般失焦時提交。宿主可用 `set_idle_commit(enabled=False)` 取消 idle 提交，不影響 Enter、一般失焦或非文字控件。收合引起的失焦不提交；收合、切掉 branch、唯讀或 detach 取消待提交 timer。Dropdown、checkbox、Enabled 和 Expression 動作立即提交。`has_pending_text()` 查與 state 不同的本地文字，包含折疊或遭拒的控件；`discard_local_text()` 只清本地文字，不重設 FormState。
 
-若提供 [`FormHostCommands`](editor.py)，Editor 將 parsed batch、帶路徑的選項或帶路徑的 command 分別交宿主的 `write`、`select`、`run_command`，否則直接用 State 的同名操作。Dropdown 只走 select。具名拒絕保留文字，其他控件回到已發布值，不重跑 converter。宿主 callback 已 detach 時不再重繪或通知。預期可呈現的錯誤類別及公開 object names 見 [`FormEditor` docstring](editor.py)。
+若提供 [`FormHostCommands`](editor.py)，Editor 將 parsed batch、帶路徑的選項或帶路徑的 command 分別交宿主的 `write`、`select`、`run_command`，否則直接用 State 的同名操作。Dropdown 只走 select。具名拒絕保留文字，其他控件回到已發布值，不重跑 converter。宿主 callback 已 detach 時不再重繪或通知。預期可呈現的錯誤類別見 [`FormEditor` docstring](editor.py)。每列為 `form.row.<canonical path>`；其他公開 object names 也見該 docstring。
 
-Editor 依 `description.selector` 決定下拉是否可見；選項存在不代表有下拉。欄位命令由右鍵選單交給相同的 guarded command，Sweep 的表示和數值換算見 [Form adapter〈Sweep 表示〉](../../form_adapter/README.md#sweep-表示)。Editor 只在 command 需要的欄位有 local parse error 時攔下，不自行求值。Expression 的右鍵切換、補全資料來源與 Tab／Esc 行為，見 [`FormEditor` docstring](editor.py)。Direct 原稿若與 preview 值不同，顯示 `Effective: `，不改原稿。
+Editor 依 `description.selector` 決定下拉是否可見；選項存在不代表有下拉。欄位命令從標題列（含 sweep 折疊標題）或相應 control 的右鍵選單交給相同的 guarded command，Sweep 的表示和數值換算見 [Form adapter〈Sweep 表示〉](../../form_adapter/README.md#sweep-表示)。Editor 只在 command 需要的欄位有 local parse error 時攔下，不自行求值。Expression 的右鍵切換、補全資料來源與 Tab／Esc 行為，見 [`FormEditor` docstring](editor.py)。Expression 結果以 `= ` 開頭，字串加 JSON 引號。Direct 數值若與 preview 值不同，顯示 `Effective: `，不改原稿。
 
 ## 錯誤與拆除
 

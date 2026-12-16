@@ -10,11 +10,11 @@
 
 [`FormEnv`](model.py) 由宿主提供固定的參數、library 和裝置快照。Core 不刷新來源；沒參數來源仍可編普通值和純數學式。需要解讀 alias、運算子或下標時，見 [Session 的 Expression 查值](../session/README.md#值來源與-expression)。作者或使用者輸入的 `{"expr": text}` 只在支援它的 scalar 欄位求值，字串前綴 `$` 本身不會啟用求值。[ADR-0079〈原始草稿、求值與失敗〉](../../../../docs/adr/0079-form-field-transitions.md#原始草稿求值與失敗)定義原稿與求值分界；[`InputPolicy`](model.py) 說明如何停用能力。文字與 model 混合且無標記的 union（例如 `str | Model`）在輸入形狀檢查報錯；生成的 ref／inline 是 [Form adapter 的 tagged 欄位](../form_adapter/README.md#選項與持久-spec)。
 
-宣告的 expression 初值若能求得合法值，在支援 Expression 的欄位保留原文；choices 欄位只採納合法的 direct 結果，不因此開放 authored Expression。初值求值或該欄驗證失敗時留空，靜態 Pydantic 預設若有仍供一般驗證使用。來源本身不可用則照常報錯。`FormState.result` 給驗證過的 model 或欄位錯誤；`preview` 在整份草稿無效時仍給可獨立得到的 leaf 值和完整錯誤，不把 coercion、defaults 或已求值的 expression 寫回 input。
+宣告的 expression 初值若能求得合法值，在支援 Expression 的欄位保留原文；choices 欄位只採納合法的 direct 結果，不因此開放 authored Expression。初值求值或該欄驗證失敗時留空，靜態 Pydantic 預設若有仍供一般驗證使用。來源本身不可用則照常報錯。`FormState.result` 給驗證過的 model 或欄位錯誤；`preview` 在整份草稿無效時仍給可獨立得到的 leaf 值和完整錯誤，不把 coercion、defaults 或已求值的 expression 寫回 input。普通 nullable 欄位以 None 表示未填；不因其他欄位的值隱藏驗證錯誤。
 
 ## 描述一層欄位
 
-用 [`FormState.describe(path, env)`](model.py) 查指定欄位和下一層，根路徑是 `()`。路徑的整數是原始 model-list index，不是 picker 中的顯示順序。無效路徑報 `FormPathError`；這個 API 不求值、不寫 input、不補 defaults。[`FormFieldDescription`](description.py) 說明 `can_expand`、`branch`、`selected` 與 `selection_fixed` 的不同意義：例如 wrapper 攤平不改完整路徑，能展開也不保證有子欄。
+用 [`FormState.describe(path, env)`](model.py) 查指定欄位和下一層，根路徑是 `()`。路徑的整數是原始 model-list index，不是 picker 中的顯示順序。無效路徑報 `FormPathError`；這個 API 不求值、不寫 input、不補 defaults。[`FormFieldDescription`](description.py) 說明 `can_expand`、`branch`、`selected` 與 `selection_fixed` 的不同意義：例如 wrapper 攤平不改完整路徑，能展開也不保證有子欄。`fixed` 和 `selection_fixed` 都由宣告決定，不用當次 env 的選項數推定。每個 intrinsic tag 是一個選項；同一 model 的多個 tag 共用 branch fields，保留 JSON 型別與宣告順序。
 
 宣告 [`Display`](model.py) 提供標籤、群組和其他呈現提示。合併時用 `overlay`，不要用公開屬性的預設值重建 metadata；只有外層明示的屬性才蓋掉內層。唯讀由 Core 強制，不由前端決定，同值可寫，替換 parent 或批次寫入也不能變更唯讀後代。[ADR-0079〈宣告唯讀與子樹〉](../../../../docs/adr/0079-form-field-transitions.md#宣告唯讀與子樹)說明作用範圍。
 
@@ -22,7 +22,7 @@
 
 ## 寫值、選項與指令
 
-[ADR-0079〈值寫入與選項切換〉](../../../../docs/adr/0079-form-field-transitions.md#值寫入與選項切換)說明 `write` 為什麼覆寫整個 raw 子樹，不能當成 select。要在宿主 guard 中準備候選，用 [`FormState.prepare_write`、`prepare_selection` 與 `install_input`](model.py)。候選只可在同一 owner turn、同一 current input 和 env 安裝，不跨 await 或 Reset 保存。安裝再跑 root 的 `check_input_change`，不重做來源檢查。結構或來源拒絕不改草稿；一般值無效仍可留在草稿給 result／preview 報錯。結構錯誤的 `path` 是批次目標，`field_path` 是該值內消費錯誤結構的欄位。
+[ADR-0079〈值寫入與選項切換〉](../../../../docs/adr/0079-form-field-transitions.md#值寫入與選項切換)說明 `write` 為什麼覆寫整個 raw 子樹，不能當成 select。要在宿主 guard 中準備候選，用 [`FormState.prepare_write`、`prepare_selection` 與 `install_input`](model.py)。候選只可在同一 owner turn、同一 current input 和 env 安裝，不跨 await 或 Reset 保存。安裝再跑 root 的 `check_input_change`，不重做來源檢查。Write 不求值舊原稿。Defaults、write、result 和 preview 都用 `check_sources`；Core 把 hook 的相對錯誤路徑接在 consuming model 路徑下。結構或來源拒絕不改草稿；普通無效值可留給 result／preview 報錯。結構錯誤的 `path` 是批次目標，`field_path` 是值內消費錯誤結構的欄位。
 
 ### InputConverter
 
@@ -34,7 +34,7 @@
 
 ## FormState.restore_input
 
-[`FormInput.to_json`／`from_json`](model.py) 使用 `{data, selections}`，沒有明確覆寫時 `selections` 是空 list。還原用 [`FormState.restore_input`](model.py)，不是把存檔欄位當作一批普通 write。相容性判準見 [ADR-0079〈保存與還原〉](../../../../docs/adr/0079-form-field-transitions.md#保存與還原)。還原不呼叫 converter、查選項或驗證來源；缺 library key 或無效 leaf 留到一般驗證。成功一次安裝，base 不變。宿主從回傳的 dropped paths 報告不相容欄位。
+[`FormInput.to_json`／`from_json`](model.py) 使用 `{data, selections}`，沒有明確覆寫時 `selections` 是空 list。還原用 [`FormState.restore_input`](model.py)，不是把存檔欄位當作一批普通 write。相容性判準見 [ADR-0079〈保存與還原〉](../../../../docs/adr/0079-form-field-transitions.md#保存與還原)。還原依存檔清單的長度與位置逐項補新欄位；不相容的 selection 回初值並列 dropped，不替無 discriminator 的 union 猜 branch。還原不呼叫 converter、查選項或驗證來源；缺 library key 或無效 leaf 留到一般驗證。成功一次安裝，base 不變。宿主從 dropped paths 報告不相容欄位。
 
 `is_dirty` 用 `FormInput.same_as` 比對 model、原稿和選項覆寫，與已求值的 `changes(env)` 不同。安裝後依序同步通知 subscriber；單一 subscriber 故障記 log，不回滾或擋住其餘通知。宿主 guard 應涵蓋這一輪通知與發布，允許讀取，不允許重入修改。
 

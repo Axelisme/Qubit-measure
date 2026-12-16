@@ -1,65 +1,27 @@
+**讀者：** framework-dev。選用跨 app 的 Qt 控件，查輸入、提交和呈現由誰負責。
+
 # Shared GUI widgets
 
-**讀者：** framework-dev。跨 app 共用的 Qt 呈現元件與宿主邊界。
+Widget 接受宿主給的值與 callback，不持有 domain state。編輯 Form 草稿用 [FormEditor](form/README.md)。[`file_dialog.nearest_existing`](file_dialog.py) 為 chooser 找最深的既有祖先，不解讀 project。
 
-`gui.widgets` owns app-independent Qt presentation helpers. Hosts keep domain
-state and commands. The shared Form editor has its own [README](form/README.md).
-
-`file_dialog.nearest_existing` chooses the deepest existing ancestor for a
-file-dialog starting directory. It has no project identity or app dependency.
-
-`input_feedback.RejectionLineEdit` 為被拒的輸入加紅框，並將原因顯示在 tooltip。元件不改文字、不驗證或提交數值；宿主決定何時保留輸入、清除提示或回填已提交值。
-
-`flux_pick_fields.FluxPickFields` 供 Fluxdep 與 Measure 同步半整數、整數線的數值格。元件區分拖線預覽、已提交位置和未送出的欄位文字。按 Enter 時只交出改過的數值；[共用 plugin](../interactive/README.md)負責驗證與改線。
+[`RejectionLineEdit`](input_feedback.py) 用紅框和 tooltip 顯示拒絕，不改原文或判定輸入。宿主選擇保留原文、清提示或回填。[`FluxPickFields`](flux_pick_fields.py) 分開拖線預覽、已提交位置和未提交文字；按 Enter 只送改過的數值。線位檢查見 [共用互動 plugin](../interactive/README.md)。
 
 ## Spectrum Load
 
-`load_dialog.LoadDataDialog` 提供 Source 區、資訊列、預覽和 Spectrum 區。子類加入欄位及送出條件；共用的 **Device** 欄由 [NativeSpectrumDialog](../app/analysis_project/README.md#nativespectrumdialog) 提供。**File…** 選單檔，**Folder…** 或檔案欄貼上的資料夾路徑開啟逐檔預覽。資料夾只列 `.h5` 與 `.hdf5`，逐層按名稱排序後深度優先走訪，不進入符號連結目錄。計數包括跳過的檔案。
+[`LoadDataDialog`](load_dialog.py) 提供 Source、資訊列、預覽和 Spectrum 區。子類提供額外欄位和可送出條件，譜的儀器欄由 [NativeSpectrumDialog](../app/analysis_project/README.md#nativespectrumdialog) 提供。
 
-**Skip other experiments** 預設開啟。對話框用 Experiment 的 `read_run_metadata` 比對呼叫端提供的實驗名稱，不讀取略過檔案的陣列。只有停下來預覽時才讀譜。搜尋不到符合的下一檔或上一檔時，保留位置並顯示提示。
+**File…** 選單檔。**Folder…** 或檔案欄貼入資料夾路徑可逐檔瀏覽 `.h5`、`.hdf5`：按名稱排序後深度優先，不進符號連結目錄，位置計數含略過檔。預設開啟 **Skip other experiments**，僅用 metadata 比對呼叫端提供的名稱，不讀跳過檔的陣列。找不到下一檔或上一檔時保留位置並提示。
 
-App 在關窗後保存 `LoadLocation`。再開啟時回到原資料夾位置，但不預覽。`LoadLocation` 也決定檔案與資料夾選擇器的起始目錄。首次使用程序的工作目錄。
+關窗後宿主可保存 `load_location()`。下次傳回該 `LoadLocation`，恢復資料夾位置和 chooser 起始目錄，不預覽。首次從程序的工作目錄開始。
 
 ## Module metadata block
 
-`module_metadata.ModuleMetadataBlock` shows one module's metadata under a
-module-entry form and edits it in a Key/Value popup. Inspect and the writeback
-Edit dialog host it. The host passes the validated metadata to `show_entry` and
-supplies the commit callback; the block never writes the library itself. The
-host calls `close()` at teardown. ADR-0089 governs the entry-editor boundary;
-ADR-0090 defines module metadata.
+[`ModuleMetadataBlock`](module_metadata.py) 收已驗證的 mapping 和宿主 commit callback。宿主拆除時呼叫 `close()`。資料格式與表單外編輯邊界見 [ADR-0090〈Module metadata〉](../../../../docs/adr/0090-working-document-validation.md#module-metadata)及 [ADR-0089〈Library 與 Inspect〉](../../../../docs/adr/0089-inspect-document-commit.md#library-與-inspect)。
 
-**Rule.** The block lists one `key = value` line per key, with values in YAML
-flow style and `desc` first. Read-only hosts keep the summary readable and
-disable `Edit…`. `Edit…` opens a two-column table: Add and Remove change rows,
-and each Value cell is parsed as YAML flow. OK validates the whole mapping and
-hands it to the host's commit callback once; an invalid row keeps the popup open
-with that row's error. Cancel, Escape or closing the popup changes nothing.
+**規則。** 摘要每項一行 `key = value`，值用 YAML flow，`desc` 排第一。唯讀仍能看摘要，但停用 **Edit…**。Edit 的 Key／Value 表格可增刪列。OK 驗整張 mapping，成功只呼叫一次宿主；無效列留在彈窗並顯示原因。Cancel、Esc 或關窗不提交。Inspect 寫條目，寫回 Edit 只改候選，實際寫入由 [Apply](../app/measure/writeback/README.md#apply) 負責。
 
-**Example.** In Inspect, OK replaces the library entry once. In a writeback Edit
-dialog, OK changes only the proposal draft; Apply writes the library.
-
-**Boundary.** Waveform entries have no metadata block. The Measure form does not
-show metadata; see ADR-0089.
-
-**Basis.** 2026-12-05, the user chose a button with a popup over an in-form
-table: 「那就按钮加弹窗吧。记得正式实作前给我看一下 prototype。」 After comparing
-three prototypes, the user combined the table popup with the always-visible
-summary: 「我会选择 A 的弹窗加上 B 的区块。」 See the
-[module metadata discussion](../../../../docs/discussions/2026-12-05-module-metadata.md).
+**依據。** 使用者 2026-12-05 裁定採用保持可見的摘要及按鈕開啟的編輯彈窗，見 [Metadata 的原型比較](../../../../docs/discussions/2026-12-05-module-metadata.md)。
 
 ## Colours
 
-`error_colour`, `success_colour`, `warning_colour` and `accent_colour` choose
-readable text foregrounds from the owner's current Window palette lightness.
-`secondary_colour` mixes palette Text toward Window for muted descriptions and
-paths. Callers use the widget that owns the visible background, rather than a
-child label with a transparent stylesheet background.
-
-`set_foreground(widget, colour)` applies a colour through the palette to
-WindowText, Text and the widget's foreground role. Labels and text edits use the
-same mechanism for every status branch; stylesheets retain only non-colour
-formatting. Table and list items use `setForeground` with the colour functions.
-Owners refresh these colours when displaying new state. Writeback also refreshes
-its foregrounds when its palette changes, and its ledger background follows
-Base. Window and Base use the same light or dark theme. Fixed-background chips keep their paired background and foreground.
+以擁有可見背景的 widget 呼叫 `error_colour`、`success_colour`、`warning_colour` 或 `accent_colour`，不以透明子 label 的 stylesheet 取代 palette。`secondary_colour` 混合 Text 與 Window。用 `set_foreground` 設 label 或文字控件的 palette，stylesheets 只留非色彩格式；表格和清單項用 `setForeground`。固定背景的 chip 保留成對的背景與前景。
