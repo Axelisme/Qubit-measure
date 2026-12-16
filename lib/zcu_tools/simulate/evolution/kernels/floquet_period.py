@@ -26,7 +26,7 @@ from ._floquet_period_bath import (
     scalar_half,
     split_bound,
 )
-from ._period_channel import advance, advance_segments
+from ._period_channel import advance, advance_grouped_power, advance_segments
 from ._secular import LabBathGenerator, LabBathStep, cached_secular_bath
 
 MIN_FREQUENCY_GHZ = 0.03
@@ -702,7 +702,12 @@ def _subdivided_row(
             result, unitaries[:whole], half.population, half.coherence, 1
         )
     else:
-        result = advance_grouped(rho, unitaries, half, count)
+        # Capped at the measured small-channel regime: construction and
+        # squaring must amortize over many repeated, subdivided periods.
+        if len(rho) <= 12 and subdivisions >= 16 and count >= 256:
+            result = advance_grouped_power(rho, unitaries, half, count)
+        else:
+            result = advance_grouped(rho, unitaries, half, count)
         result = advance_grouped(result, unitaries[:whole], half, 1)
     residual = tail - whole * step
     if residual > 0:
@@ -789,10 +794,13 @@ class FloquetPeriodKernel:
     Without transfer, unsubdivided 16-level rows with at least 4096 complete
     periods apply the same D/2,U,D/2 channel by real-matrix binary powering.
     Two real coordinate vectors preserve complex residuals without symmetrizing.
-    This changes rounding, not splitting or integration tolerances. The other
-    scalar paths keep sequential half-bath/GEMM order. Grouped paths repeat
-    the ordered Hilbert steps with coupled bath blocks, without binary powering.
-    Power matrices are transient (about 1.1 MiB per worker), never cached.
+    The other scalar paths keep sequential half-bath/GEMM order. With transfer,
+    rows of at most 12 levels, at least 16 subdivisions and at least 256 complete
+    periods also use binary powering, after composing one ordered period with
+    the owner's coupled half maps. Remainders still play the original steps.
+    Powering changes rounding, not splitting or integration tolerances. Its
+    matrices are transient (about 1.1 MiB per worker on the 16-level scalar
+    path), never cached.
 
     Higher carriers use DOP853 with min(1e-8,budget*1e-4), max_step=T/4.
     This cap is calibrated through 10 us, not an arbitrary-duration error bound.

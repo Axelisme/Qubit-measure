@@ -4,6 +4,8 @@ import numpy as np
 from numba import njit
 from numpy.typing import NDArray
 
+from ._secular import LabBathStep
+
 
 @njit(nogil=True, cache=True)
 def _dissipate_into(rho, population, coherence, result, diagonal, updated):
@@ -54,12 +56,10 @@ def _hermitian_coordinates(size):
 
 
 @njit(nogil=True, cache=True)
-def _real_channel(unitary, population, coherence, coordinates):
-    # U(.)U† in a Hermitian basis is real. Apply both secular half maps to
-    # its input/output coordinates, without commuting dissipation through U.
+def _real_unitary_channel(unitary, coordinates):
+    # U(.)U† in a Hermitian basis is real.
     a, b, kind = coordinates
-    size = len(unitary)
-    matrix = np.empty((size * size, size * size), dtype=np.float64)
+    matrix = np.empty((len(a), len(a)), dtype=np.float64)
     for r in range(len(a)):
         for c in range(len(a)):
             z = unitary[a[r], a[c]] * unitary[b[r], b[c]].conjugate()
@@ -68,6 +68,15 @@ def _real_channel(unitary, population, coherence, coordinates):
             elif kind[c] == 2:
                 z = 1j * (z - unitary[a[r], b[c]] * unitary[b[r], a[c]].conjugate())
             matrix[r, c] = z.imag if kind[r] == 2 else z.real
+    return matrix
+
+
+@njit(nogil=True, cache=True)
+def _real_channel(unitary, population, coherence, coordinates):
+    # Apply both secular half maps without commuting dissipation through U.
+    a, b, _ = coordinates
+    size = len(unitary)
+    matrix = _real_unitary_channel(unitary, coordinates)
     p = population.real.copy()
     matrix[:size, :] = p @ matrix[:size, :].copy()
     matrix[:, :size] = matrix[:, :size].copy() @ p
@@ -81,10 +90,8 @@ def _real_channel(unitary, population, coherence, coordinates):
 
 
 @njit(nogil=True, cache=True)
-def _advance_power(rho, unitary, population, coherence, count):
-    coordinates = _hermitian_coordinates(len(rho))
+def _apply_real_power(rho, matrix, count, coordinates):
     a, b, kind = coordinates
-    matrix = _real_channel(unitary, population, coherence, coordinates)
     state = np.empty(len(a), dtype=np.float64)
     residual = np.empty(len(a), dtype=np.float64)
     for i in range(len(a)):
@@ -115,6 +122,101 @@ def _advance_power(rho, unitary, population, coherence, count):
             result[a[i], b[i]] = z + 1j * w
             result[b[i], a[i]] = z - 1j * w
     return result
+
+
+@njit(nogil=True, cache=True)
+def _advance_power(rho, unitary, population, coherence, count):
+    coordinates = _hermitian_coordinates(len(rho))
+    matrix = _real_channel(unitary, population, coherence, coordinates)
+    return _apply_real_power(rho, matrix, count, coordinates)
+
+
+@njit(nogil=True, cache=True)
+def _real_grouped_bath(half: LabBathStep, coordinates):
+    size = len(half.populations)
+    a, b, _ = coordinates
+    matrix = np.zeros((len(a), len(a)), dtype=np.float64)
+    matrix[:size, :size] = half.populations
+    pair = np.zeros((size, size), dtype=np.int64)
+    for index in range(size, len(a), 2):
+        i, j = a[index], b[index]
+        pair[i, j] = pair[j, i] = index
+        matrix[index, index] = matrix[index + 1, index + 1] = half.decay[i, j]
+    blocks = half.blocks
+    offset = 0
+    for block in range(len(blocks.offsets) - 1):
+        start, end = blocks.offsets[block], blocks.offsets[block + 1]
+        width = end - start
+        for i in range(start, end):
+            # The lower output is the conjugate of the upper output on the
+            # Hermitian basis. A lower input reverses its imaginary coordinate.
+            if blocks.rows[i] > blocks.cols[i]:
+                continue
+            row = pair[blocks.rows[i], blocks.cols[i]]
+            matrix[row, row] = matrix[row + 1, row + 1] = 0.0
+            for j in range(start, end):
+                col = pair[blocks.rows[j], blocks.cols[j]]
+                value = blocks.values[offset + (i - start) * width + j - start]
+                sign = 1.0 if blocks.rows[j] < blocks.cols[j] else -1.0
+                matrix[row, col] += value.real
+                matrix[row, col + 1] -= sign * value.imag
+                matrix[row + 1, col] += value.imag
+                matrix[row + 1, col + 1] += sign * value.real
+        offset += width * width
+    return matrix
+
+
+@njit(nogil=True, cache=True)
+def _sparse_rows(matrix):
+    rows, cols = np.nonzero(matrix)
+    offsets = np.zeros(len(matrix) + 1, dtype=np.int64)
+    values = np.empty(len(cols), dtype=np.float64)
+    for i in range(len(rows)):
+        offsets[rows[i] + 1] += 1
+        values[i] = matrix[rows[i], cols[i]]
+    return np.cumsum(offsets), cols, values
+
+
+@njit(nogil=True, cache=True)
+def _left_product(sparse, matrix, out):
+    offsets, cols, values = sparse
+    out.fill(0)
+    for row in range(len(out)):
+        for index in range(offsets[row], offsets[row + 1]):
+            col = cols[index]
+            factor = values[index]
+            for j in range(out.shape[1]):
+                out[row, j] += factor * matrix[col, j]
+
+
+@njit(nogil=True, cache=True)
+def advance_grouped_power(
+    rho: NDArray[np.complex128],
+    unitaries: NDArray[np.complex128],
+    half: LabBathStep,
+    count: int,
+) -> NDArray[np.complex128]:
+    """Compose an ordered grouped-bath period, then apply its binary power.
+
+    Supply a nonempty sequence of Hilbert substeps in time order, the common
+    lab-basis bath half-step, and a positive count of complete periods. The
+    half-step maps and unitaries are valid and compatible with the square rho.
+    Neither the input nor the maps are modified. Two real coordinate vectors
+    preserve arbitrary complex rho rather than projecting it onto Hermitian
+    densities. Array and numeric errors propagate unchanged.
+    """
+    coordinates = _hermitian_coordinates(len(rho))
+    bath = _real_grouped_bath(half, coordinates)
+    half_step = _sparse_rows(bath)
+    full_step = _sparse_rows(bath @ bath)
+    # Cycle = B R_last B² ... B² R_first B, in the original substep order.
+    prefix = _real_unitary_channel(unitaries[0], coordinates) @ bath
+    scratch = np.empty_like(prefix)
+    for unitary in unitaries[1:]:
+        _left_product(full_step, prefix, scratch)
+        np.dot(_real_unitary_channel(unitary, coordinates), scratch, out=prefix)
+    _left_product(half_step, prefix, scratch)
+    return _apply_real_power(rho, scratch, count, coordinates)
 
 
 @njit(nogil=True, cache=True)
