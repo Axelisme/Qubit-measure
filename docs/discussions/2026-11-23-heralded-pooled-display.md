@@ -16,32 +16,15 @@ basis:
 
 ## 結論
 
-Heralded RB 的主圖與 Live 每個 arm 顯示一個量：在 gg 或 ee herald 的 shots 中，有多少回到原態。Heralded conditional phase 按實際 spectator 態，先把 ee 的投影對齊 gg，再合併投影計數。兩個實驗把分組曲線移到診斷，存檔、聯合擬合與寫回不變。
+2026-11-23，使用者決定合併 Heralded RB 和 Conditional phase 的 gg、ee 顯示，Live 和主圖都改，分組曲線放到診斷。存檔、聯合擬合與寫回不變。Conditional spectroscopy 的四個分支各自就是分析對象，不合併。次日 RB 和 Conditional phase 擴為四類，見後記。
 
-## 問題
+## 怎麼讓線和點表示同一個量
 
-原圖用 herald 分組呈現量測點，聯合擬合卻在問共用參數。RB 問兩種 herald 態的回歸如何衰減，conditional phase 問兩種分組各自對齊後的共用相位斜率。操作者不必先比較每條分組線才看到這兩個量。使用者說：「有些實驗我通常不在意gg還是ee，我在意的是相同還是相異」，對兩個入口答「兩個入口都合」。
+使用者說：「有些實驗我通常不在意gg還是ee，我在意的是相同還是相異」。兩張主圖各有要交代的共用量：RB 看回歸如何衰減，Conditional phase 看對齊後的共用相位斜率。使用者選了合併顯示，designer 另外裁定點和線如何用同一組權重：
 
-## 選項與比較
+- **RB。** 各 arm 在同一深度合併回到原態的次數，除以 gg 和 ee herald 的總發數。擬合線以同深度的有效計數加權組合原聯合擬合的兩個預測；沒有 herald shots 就不估權重，有效深度間插值。比例固定時仍是同一衰減常數的單指數。若各 arm 只用一組固定權重，比例隨深度變時，點與線的差就不是同一觀測量的殘差。
+- **Conditional phase。** 依實際 spectator 態，先把 ee 的投影與 gg 對齊再合併計數。[推導順序](2026-11-23-phase-figures-physics-order.md)的前兩格改用合併投影。累積相位的線用同一批計數加權聯合擬合的預測向量，再取角度；測點以該線選擇 360° 分支，不增加擬合。只用 gg 的 offset 線會把組間 offset 差誤讀為殘差，只留點又讀不出兩條斜率如何相減。第三格仍用聯合斜率差找 π 交點。
 
-- RB 在每個實測深度合併回歸 shots，除以同深度兩組 herald shots 之和。合併擬合線用同樣的逐深度權重組合原聯合擬合的兩個預測。沒有 herald shots 的深度不取權重；有權重的深度之間插值。比例不隨深度改變時，合併線仍是同一個衰減常數的單指數。
-- Conditional phase 延續[依物理推導排圖](2026-11-23-phase-figures-physics-order.md)的三格。前兩格使用合併投影。累積相位格用和測點相同的計數合併聯合擬合的預測投影，再取角度。測點的 360° 分支以該線為參考，沒有增加擬合。第三格仍用聯合斜率差決定 π 交點。
+## 依據與後記
 
-## 未採用
-
-- 只改 Live：使用者選擇兩處都改，因為 Analyze 也有相同的判讀問題。
-- RB 每個 arm 用一組固定權重：比例隨深度變動時，線與測點權重不同，圖上的差就不是同一個量的殘差。
-- Conditional phase 主圖保留 gg offset 線：兩組 offset 不同時，單組參考線和合併點的偏離不代表擬合誤差。
-- Conditional phase 主圖只留合併點：沒有參考線，讀者無法在累積相位格把兩支斜率連到第三格的斜率差。
-
-## 留下的問題
-
-Heralded conditional spectroscopy 的四個分支是各自的分析對象，維持分組，不套用此次合併畫法。
-
-## 依據
-
-本 repo `2b8f628c3` 的兩個 heralded 入口、[v2 README](../../zcu_lab/v2/README.md)〈gg／ee 共用參數〉與 2026-11-23 的使用者裁決。當時的裁決原檔未入庫；本文保留顯示取捨及不變的分析行為。
-
-## 後記
-
-2026-11-24，RB 與 conditional phase 搬入 heralded 家族。主估計用 gg、ge、eg、ee，兩類的舊描述不再適用。保留分組診斷；主圖用當點實收計數合併量測，擬合線用相應的權重組合各類預測，不另擬合合併點。見[獨立 heralded 家族的討論](2026-11-24-heralded-family.md)及 [RB](../../zcu_lab/v2/heralded/rb/guide.md)、[conditional phase](../../zcu_lab/v2/heralded/conditional_phase/guide.md) 的現行 guides。
+改版起點為 `2b8f628c3`；原始裁決未入庫。2026-11-24，兩個入口搬入[獨立 heralded 家族](2026-11-24-heralded-family.md)，主估計用 gg、ge、eg、ee，不再只有兩類。當點的計數仍用於合併量測及原擬合的各類預測，不另擬合合併點；分組診斷保留。現行讀法見 [RB 的主圖和診斷](../../zcu_lab/v2/heralded/rb/guide.md#read-the-figures)及 [Conditional phase 的對齊和合併](../../zcu_lab/v2/heralded/conditional_phase/guide.md#read-the-figures)。

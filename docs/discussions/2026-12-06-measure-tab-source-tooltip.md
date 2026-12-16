@@ -5,7 +5,7 @@ superseded_by: null
 related:
   - 2026-11-22-presentation-rules.md
   - 2026-11-22-shared-presentation-facts.md
-  - ../adr/0069-experiment-core-and-frontends.md
+  - ../adr/0092-experiment-figure-presentation.md#呈現規範
 basis:
   repo:
     before_task: 2b401521ef0653905bce4bd5bb4c92d07a37523b
@@ -16,27 +16,14 @@ basis:
 
 ## 結論
 
-使用者選擇把資料來源放在頂層實驗 tab 的 tooltip。操作員不用先 Analyze，就能分辨本次 Run 與載入檔，看到已記錄的原始 Entry／Point 和完整 Run ID。規則見 [ADR-0069〈呈現規範〉](../adr/0069-experiment-core-and-frontends.md#呈現規範)。
+2026-12-06，使用者決定把 Run／載入來源、原始 Entry／Point 和完整 Run ID 移到頂層實驗 tab 的 tooltip。沒有記錄的原始欄位不補。Analyze 保留實驗摘要，MCP 的來源 Run ID 契約不變。
 
-## 問題
+## 為什麼移出 Analyze
 
-Analyze 完成後，面板在 adapter 摘要上方顯示 `Source` 與 `Run ID`。`Source` 的值是 adapter 名稱，無法辨認資料是本次 Run 還是由檔案載入。辨認結果前要多做一次 Analyze，兩行文字也占用看摘要的空間。
+舊面板在 adapter 摘要上方有 `Source` 和 `Run ID` 兩行。操作員必須先做 Analyze 才看得到，而且 `Source` 填的是 adapter 名稱，不能區分本次 Run 和載入檔。保留兩行可沿用[原呈現規範](2026-11-22-presentation-rules.md)，卻延續這些問題，也占用摘要空間。Tooltip 不必把完整 Run ID 塞進 tab 標題。
 
-## 考慮過的選項與比較
-
-- 保留 Analyze 的兩行。這延續[原呈現規範](2026-11-22-presentation-rules.md)，但無法在 Analyze 前查資料，也無法從 adapter 名稱分辨來路。
-- 把來源移到 tab tooltip。保留完整 Run ID，不擠進 tab 標題。補上 Run／Load 分類及原始選擇，讓操作員在不同工作點檢視舊資料時，不會把目前綁定當成原始條件。
-
-2026-12-06，使用者：「我自己的想法是，讓這些資訊，比如RunID顯示在這個tab的tooltip中，而不是analysis面板裡，內容可以討論一下要顯示什麼」。建議加入原始 Entry／Point 後，使用者回覆「同意」。
-
-## 被否決的選項與理由
-
-保留 Analyze 的固定兩行，仍須等分析結束才看得到身分。也不用目前工作點或檔案所在的資料夾填補缺值，因為它們不能證明原始選擇。
-
-## 留下的問題
-
-無。這次只調整 GUI 呈現位置。[原採集摘要](2026-11-22-shared-presentation-facts.md)與 MCP 的來源 Run ID 契約不變。
+Tooltip 可在分析前查來源，切換工作點後也能辨識舊資料。當時不採用目前的 Entry／Point 或載入檔所在的資料夾補缺值，因為兩者都不能證明原始選擇。
 
 ## 依據
 
-使用者原始問答與舊畫面的離線驗收紀錄未入庫。實作與重跑入口見 [Measure Qt views](../../lib/zcu_tools/gui/app/measure/ui/README.md#experiment-tab-tooltip)及 [Analyze 元件情境](../../tests/gui/app/measure/ui/test_analysis_presentation.py)。
+當時的問答和離線驗收未入庫。查[現行的來源與分析摘要分工](../adr/0092-experiment-figure-presentation.md#呈現規範)、[tooltip 顯示哪些來源欄位](../../lib/zcu_tools/gui/app/measure/ui/README.md#experiment-tab-tooltip)及[未改動的採集摘要](2026-11-22-shared-presentation-facts.md)。

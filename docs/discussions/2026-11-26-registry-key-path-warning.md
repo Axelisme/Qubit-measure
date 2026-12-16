@@ -4,7 +4,7 @@ status: active
 superseded_by:
 related:
   - ../adr/0072-module-boundaries.md
-  - ../adr/0074-flat-readout-module.md
+  - ../adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件
   - ../../zcu_lab/v2/measure-authoring.md
   - ../../tools/README.md
 basis:
@@ -16,28 +16,16 @@ basis:
 
 ## 結論
 
-Registry key 採[目錄命名慣例](../../zcu_lab/v2/measure-authoring.md#目錄佈局)。使用者說：「S2報錯就超過了，警告可以，這是慣例而不是規則，是為了方便維護而不是提供阻礙。」
+2026-11-26，使用者確認 registry key 跟著定義目錄是維護慣例，不是登錄條件。Lab 已成功登錄，命名或登錄來源有問題只警告；Lab 載入、factory 或 Registry 拒絕登錄仍屬失敗。既有 key、目錄、GUI／MCP 入口與 Native tag 不回改。
 
-Lab 登錄成功後，路徑差異只警告。來源缺漏、重複、額外或無效也只警告，但工具會跳過整表比對，因為不完整的來源無法決定一個目錄是否需要變體段。這和真正的重複 registry key 不同，後者會使 Registry 拒絕登錄。既有 key、目錄、GUI／MCP 入口和 Native tag 不變。
+## 為什麼保留診斷但不擋 gate
 
-## 問題
+舊 checker 已從同次成功登錄取得直接宣告模組，卻把來源異常和路徑差異都當作失敗。只放寬路徑不符，仍會讓只供查核的來源回呼擋住已能登錄的 Lab。把所有失敗降為警告，則會放過真正的載入或登錄錯誤，例如重複 registry key。改成手動 lint，或只改成 exit 0 而 gate 不顯示診斷，平常又會看不到問題。
 
-原本的 checker 用同一次成功登錄取得直接宣告模組，把來源異常和目錄差異都回傳為非零。比較 gate 因此拒絕一個已能成功登錄的 catalog。只把 checker 改成 exit 0 又會讓 gate 丟掉診斷，日常開發看不到差異。
+當時選擇讓比較 gate 保留 checker 的警告並繼續檢查，不增加旗標。來源缺漏、重複、多出或無效時，跳過整表比對：來源不全就不能判定同目錄有哪些入口、是否需要變體段。查[工具何時警告、略過核對或失敗](../../tools/README.md#registry-key-paths)。現況模式當時只報絕對診斷筆數。
 
-## 考慮過的選項與比較
+## 依據與界線
 
-保留原有[選單命名方案](2026-11-24-registry-key-paths.md)的完整目錄與共享目錄變體。延續 [ADR-0074](../adr/0074-flat-readout-module.md#保留獨立-heralded-實驗的條件) 已採用的 heralded 家族及選單，不回復舊 key。沿用 [ADR-0072](../adr/0072-module-boundaries.md#lab-定義與組合根) 的直接來源與真 catalog caller；不拿 Run、guide 或 Native tag 推測宣告目錄。
+本次延續[原先的選單命名與變體](2026-11-24-registry-key-paths.md)，以及 [ADR-0093〈保留獨立 heralded 實驗的條件〉](../adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)的家族位置。[ADR-0072〈Lab 定義與組合根〉](../adr/0072-module-boundaries.md#lab-定義與組合根)保留直接來源與真 catalog caller，不用 Run、guide 或 Native tag 猜目錄。當時沒有 runtime 呼叫者要用登錄來源；若有，再裁定缺來源是否是 runtime 錯誤。
 
-比較 gate 照常呼叫 checker，把成功登錄後的診斷標成 `WARN`，再繼續其他檢查。這保留診斷的可見性，不需要新旗標或手動步驟。Lab 載入、factory 或 Registry 登錄拋錯時仍顯示 `FAIL`。現況模式只報絕對診斷筆數。輸出契約見[工具文件](../../tools/README.md#registry-key-paths)。
-
-## 被否決的選項與理由
-
-只放寬路徑不符，會讓僅供查核的來源回呼擋住已能成功登錄的 Lab。把 checker 的所有非零結果都當警告，則會放過真正的載入或登錄錯誤。把工具改成手動 lint，平常不執行就看不到診斷。
-
-## 留下的問題
-
-若日後有 runtime 呼叫者需要登錄來源，應另行裁定缺來源是否屬於 runtime 錯誤。本次沒有這樣的呼叫者。
-
-## 依據
-
-2026-11-26 的討論以本 repo `56c041e074613073081697900799a54764680c13` 為基準。原始工作檔未入庫。
+使用者說：「S2報錯就超過了，警告可以，這是慣例而不是規則，是為了方便維護而不是提供阻礙。」討論以 `56c041e074613073081697900799a54764680c13` 為基準，原始工作檔未入庫。

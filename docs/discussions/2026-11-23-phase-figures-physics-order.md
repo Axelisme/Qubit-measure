@@ -17,41 +17,24 @@ basis:
 
 ## 結論
 
-Conditional phase 的 plain 與 heralded 主圖依次畫三件事：
+2026-11-23，使用者選擇把普通及 heralded Conditional phase 的主圖排成 Bloch 向量、累積相位、條件相位三格。Local Z 一併改，用兩格並列兩顆 qubit 的向量與累積相位。診斷另放；取數、擬合、交點判斷、寫回和存檔不改。
 
-1. 在一個實測頻率下，比較 spectator 準備為 g 或 e 時，target 在 X–Y 平面的 Bloch 向量。每個向量標示 CZ 次數 `n`。
-2. 在同一頻率下，畫兩種準備的累積相位對 `n`。擬合直線的斜率是每個 CZ 的相位。
-3. 畫兩條斜率之差 `θe − θg` 對頻率。以 0–360° 視窗把 180° 放在中央，標記 π 交點及現有寫回規則是否能產生提案。
+## 從觀測量推到 π 交點
 
-Local Z 的主圖左格畫兩個 target 的 Bloch 向量隨 `n` 旋轉，單位圓供比較。右格把兩條累積相位曲線放在同一軸，標示斜率 ± fit SE 和 correction。Correction 是斜率的負值。
+使用者看不懂 heralded Conditional phase 的 Analyze 與 Live，也看不懂 Local Z，選重排時要求先解釋實驗原理。舊 Analyze 把 π 交點放在 ±180° 的接縫，另圖分列的兩條斜率還得自行相減。Herald 熱圖固定 0–1，Live 只畫 X/Y。只修視窗、改畫斜率差和縮色階，可以看交點，但向量、累積相位與斜率仍分在不同圖，看不出條件相位如何從投影算來。
 
-X/Y、contrast、reduced χ²、herald 分布和殘差各留在對應實驗的診斷圖。Herald 分布的色階採實測資料範圍。Conditional phase Live 只顯示已完整的頻點，可能批次出現。Local Z Live 隨完成的 `n` 更新累積相位。這次不改取數、擬合、交點判斷、寫回或存檔。
+Conditional phase 先準備 spectator 為 g 或 e，將 target 旋到赤道，施加 `n` 個 CZ，再用獨立 shots 量 X 與 Y。對各投影取 `σ = P(e) − P(g)`，用 `atan2(σY, σX)` 讀方位角。截距吸收固定的相位偏移；斜率是每個 CZ 的相位，兩種 spectator 的斜率相減才是條件相位。CZ 次數差值的最大公因數要是 1，例如只量 1、3、5 會混疊相差 180° 的斜率。
 
-## 問題
+因此前兩格選同一實測頻率：先標各 `n` 的向量，再畫兩種準備各自的相位直線。第三格畫 `θe − θg` 隨頻率的變化，把 180° 放在 0–360° 視窗中央，標 π 交點與依既有規則能否提案。當時 heralded 版保留 gg、ee 以減少熱布居混合；ee 對調 spectator 標籤、反轉 `σ` 後共擬斜率，但各組有自己的 contrast 與截距。前兩格那時用 gg 的觀測和截距，第三格用聯合斜率差。[後來的合併顯示](2026-11-23-heralded-pooled-display.md)接替了前兩格的取法。
 
-使用者在 2026-11-23 表示看不懂 heralded conditional phase 的 Analyze 與 Live，也看不懂 Local Z 的圖。原 Analyze 把相位包在 ±180°，π 交點正落在接縫。另一張圖分開畫 g、e 的斜率，讀者得自己相減。Herald 熱圖固定用 0–1，Live 只畫原始 quadrature。Local Z 的 correction 則藏在各格標題。
+Local Z 讓另一顆 qubit 保持名目 g，兩顆輪流當 target。左格用單位圓比較向量隨 `n` 旋轉，右格疊兩條累積相位線，列斜率、fit SE 和斜率取負得到的 correction。操作員不用再從分開的標題找兩個 correction。
 
-Conditional phase 準備 spectator 為 g 或 e，以 Xπ/2 把 target 旋到赤道。施加 `n` 個 CZ 後，用獨立 shots 量 X 或 Y 投影。兩個投影各取 `σ = P(e) − P(g)`，方位角是 `atan2(σY, σX)`。固定相位偏移進入截距，g、e 兩條斜率的差才是每個 CZ 的條件相位。CZ 次數差值的最大公因數須為 1。只量 `n = 1, 3, 5` 會讓相差 180° 的斜率混疊。
-
-Heralded 版在前置讀出後保留 gg 和 ee，減少熱布居混合。ee 組的觀測先對調 spectator 標籤並反轉 `σ`，再和 gg 組共同擬合斜率。兩組可以有各自的 contrast 與截距。前兩格以 gg 觀測與截距呈現向量和相位，第三格使用 joint 斜率之差。獨立 gg-only 結果放診斷圖。
-
-Local Z 讓另一顆 qubit 維持在名目 g，兩顆輪流當 target。兩條累積相位的斜率因此分別對應兩顆的單 qubit 相位。
-
-## 選項與比較
-
-- A。保留原圖分工，只改相位視窗、直接畫兩條斜率之差，並把熱圖縮到資料範圍。交點會好找，但向量、累相與斜率仍在不同圖。
-- B。把向量、累相與相位斜率按推導順序排在主圖，診斷另放。Local Z 沿用同樣的 Bloch 與累相元件，使兩顆的 correction 能在同一圖例讀到。
-
-B 遵循[把理論關注量放在圖上](../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要)和[色階隨資料走](../../zcu_lab/v2/figure-style.md#r4尺度跟著資料走)。Ding 博論是既有圖面範本；這裡取其呈現物理觀測量的做法，不複製其他實驗的座標或圖格。
-
-## 未採用
-
-使用者選 B，並說：「B吧，但你先介紹這個實驗的細節與原理好了，我有點忘了，還有local z的圖也是看不懂」。同日對 Local Z 併入答「採用建議」。A 未採用，因為它不能讓讀者從量測向量跟到相位差。
+X/Y、contrast、reduced χ²、herald 分布、殘差及 heralded 的 gg-only 結果各留在相應的診斷圖，herald 熱圖色階採資料範圍。這沿用 [R10 的物理重點](../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要)和 [R4 的尺度](../../zcu_lab/v2/figure-style.md#r4尺度跟著資料走)。當時以 Ding 博論的物理觀測量呈現為參考，不照搬別的實驗的座標或圖格。
 
 ## 留下的問題
 
-Conditional phase 仍以 CZ 次數為外圈，每個 train 掃整段頻率。最後一個 train 完成時，多個頻點可能一起具備全部投影。現行 Live 不支援依這條曲線在掃描中途提早停或擴窗。要做到這點須另改排程。Contrast 仍為 `hypot(X, Y)`，它的 shot SEM 另作一次改動。
+Designer 在驗收時釐清 Live 出點的節奏，不把改排程列入驗收。Conditional phase 以 CZ 次數為外圈，各 train 掃完整頻軸。Live 只畫資料齊全的頻率點，可能到最後一個 train 才同批出現；要靠曲線中途早停或擴窗，得另改排程。Local Z Live 隨完成的 `n` 更新累積相位。向量長度 `hypot(X, Y)` 的 [shot SEM](2026-11-23-phase-contrast-sem.md) 另案補上。
 
 ## 依據
 
-改版程式與 guide 的依據為本 repo `84905b203`。原先給使用者的物理解說沒有入庫；本篇保留影響圖面裁決的序列、相位與 herald 分組理由。
+改版依據是 `84905b203`；原始物理解說未入庫。現行圖與序列見[普通 Conditional phase](../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#read-the-figures)、[heralded Conditional phase](../../zcu_lab/v2/heralded/conditional_phase/guide.md#read-the-figures)和 [Local Z](../../zcu_lab/v2/two_qubit/local_z/guide.md#read-the-figures)。

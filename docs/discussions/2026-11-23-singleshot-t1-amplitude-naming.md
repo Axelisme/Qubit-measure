@@ -3,7 +3,7 @@ date: 2026-11-23
 status: active
 superseded_by: null
 related:
-  - ../adr/0069-experiment-core-and-frontends.md#呈現規範
+  - ../adr/0092-experiment-figure-presentation.md#呈現規範
   - ../adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1
   - ../adr/0073-measure-form-derivation.md#form-的形狀與初值
   - 2026-11-23-singleshot-t1-relaxation-times.md
@@ -16,26 +16,14 @@ basis:
 
 ## 結論
 
-2026-11-23，使用者要求按振幅區分主副模。本次選「準備 e、量 e 布居」曲線。絕對振幅較大的模，其衰減時間是 `t1`，另一個是 `t1_b`。振幅相等時取較長時間為 `t1` 並記 log。兩版 Analyze 圖改寫成 `T1 = …, T1b = … µs`，保留 reduced χ²。
+2026-11-23，使用者裁定用振幅分主副模，普通與固定 tone 的 Single-shot T1 都以主模提案寫回。當時採用 e 準備、觀察 e 布居的擬合曲線；絕對振幅較大的模的時間記為 `t1`，另一個記為 `t1_b`。固定 tone 保留寫回值的五倍作為 Stop 初值，舊值不重算。
 
-固定 tone 版仍提案寫入 `$qubit.ext.t1_with_tone`，值改為主模 `t1`。Tone Stop 初值仍是保存值的五倍，舊值不遷移。普通版新增 `$qubit.t1` 的寫回提案，也取主模。
+## 取捨
 
-## 問題
+[夜間代裁](2026-11-23-singleshot-t1-relaxation-times.md)只按衰減時間排序，固定 tone 寫回較短值，普通版不提案。時間長短不能說明哪個模在 e 布居的振幅較大。使用者也允許按所有準備與布居曲線的總振幅選模；當時選 e 準備的 e 布居，因為這就是要解讀的 T1 曲線，不需加總其他觀察量。相同振幅取較長時間並記 log。
 
-夜間代裁把兩個模型衰減時間由短到長列出，不將其中一個稱為 T1。固定 tone 版仍寫回較短值，普通版不提寫回。時間長短不表示該模在觀測的 e 布居曲線上有多大振幅。
+兩版 Analyze 的圖以 µs 標 T1、T1b，並保留 reduced χ²。Core 報模型時間，adapter 提案；普通版新增 `$qubit.t1`，固定 tone 沿用 `$qubit.ext.t1_with_tone`，兩者都用主模。這是模型衰減時間，不以 [ADR-0071 的 pair lifetime](../adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1)取代。
 
-## 選項與取捨
+## 依據與限制
 
-- 沿用短到長，不用選觀測量，但不符合使用者要以主模寫回 T1 的要求。
-- 以 e 準備的 e 布居選主模。用明確的初態與可觀察量解讀兩個模型係數，採此做法。
-- 以所有準備與布居曲線的總振幅選模是使用者允許的替代。這次不採用，因 e 準備的 e 布居就是要解讀的 T1 曲線，不需加總其他曲線。
-
-## 留下的問題
-
-Stop 的五倍是掃描初值，不保證曲線達到指定 plateau。舊保存值不重算；下次接受寫回時才更新。
-
-## 依據
-
-- 2026-11-23，使用者：「但我就是要寫回t1啊，你應該把振幅較大者視為t1，較小者視為副t1，我記得我都寫t1b之類的」；「3b要，a可以，也可以用總振幅而不只是e」。原始問答未入庫。
-- 推翻[按短到長命名的夜間代裁](2026-11-23-singleshot-t1-relaxation-times.md)，保留其 Stop 倍數。沿用 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#呈現規範) 的數值分析與寫回分工，由 core 計算，adapter 提案。這是模型衰減模，不用 [ADR-0071](../adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1) 的 pair lifetime 取代。
-- 操作與欄位見[普通 T1](../../zcu_lab/v2/singleshot/t1/guide.md)與[固定 tone T1](../../zcu_lab/v2/singleshot/t1_tone/guide.md)。
+使用者的問答未入庫。五倍是曝光 Stop 的初值，不保證布居到指定 plateau；下次接受寫回才更新。查[主副模和同值處理](../../zcu_lab/v2/singleshot/t1/guide.md#read-the-figures)、[固定 tone 的寫回與曝光初值](../../zcu_lab/v2/singleshot/t1_tone/guide.md#next-step)及 [ADR-0092 的品質值與 Writeback 分工](../adr/0092-experiment-figure-presentation.md#呈現規範)。

@@ -185,36 +185,36 @@
 
 ## Measure UI
 
-- 2026-12-06 [實驗 tab 的資料來源提示](2026-12-06-measure-tab-source-tooltip.md)：呈現位置。頂層實驗 tab tooltip 顯示 Run／載入來源、可用的原始 Entry／Point 與完整 Run ID；Analyze 留實驗摘要。
-- 2026-12-03 [Workflow 趨勢圖用點與誤差棒](2026-12-03-workflow-trend-errorbars.md)：圖形呈現。逐輪估計值畫點加誤差棒，設定值畫空心點，都不連線。
-- 2026-12-02 [Single-shot T1 的 gain 與 RF 分別決定分析座標](2026-12-02-singleshot-t1-sweep-analysis-coordinates.md)：分析座標。只有 gain 能用 AC-Stark 係數換算光子數，RF 在 GUI 和 Notebook 都使用原始 MHz。
-- 2026-12-01 [實驗圖標題只寫實驗名稱](2026-12-01-experiment-figure-titles.md)：圖形呈現。標題可補重要分析結果或區分圖的用途，不重複軸上的量與單位。
-- 2026-12-01 [Range find 改用靜態分析](2026-12-01-range-find-static-analysis.md)：刪除互動。固定門檻區分候選與落選，只為已命名谷提議寫回，不再等待 picker 確認。
-- 2026-11-30 [Guide 示意圖以宣告指名](2026-11-30-guide-schematic-declaration.md)：宣告或發現。`guide=Guide(markdown, schematic=None)` 指名 guide 與 Guide 頁右側的圖；GUI 顯示的檔案一律由宣告指名，缺檔只警告。
-- 2026-11-26 [實驗選單 key 路徑警告](2026-11-26-registry-key-path-warning.md)：公開命名。目錄對齊是慣例；成功登錄後的來源與命名診斷只警告。
-- 2026-11-24 [實驗選單 key 跟隨定義目錄](2026-11-24-registry-key-paths.md)：公開命名。分組目錄出現在選單，多入口加一段變體名，gate 核對完整登錄。
-- 2026-11-23 [Heralded RB 與 conditional phase 合併顯示 gg、ee](2026-11-23-heralded-pooled-display.md)：圖形呈現。逐點合併主圖與 Live，保留分組診斷；後記說明合併範圍由 gg、ee 擴為四類。
-- 2026-11-23 [CZ phase 的 contrast 標準誤](2026-11-23-phase-contrast-sem.md)：圖形呈現。Live 與 Analyze 傳遞獨立 X/Y 投影的 shot SEM，恰零時取最大方向。
-- 2026-11-23 [Conditional phase 與 Local Z 的圖照推導順序](2026-11-23-phase-figures-physics-order.md)：圖形呈現。主圖從 Bloch 向量、累積相位到條件相位；診斷量另放；Live 只畫已完整頻率。
-- 2026-11-23 [Singleshot T1 以振幅分 T1／T1b](2026-11-23-singleshot-t1-amplitude-naming.md)：讀圖語意。e→e 曲線振幅大的模是 T1、小的是 T1b；兩版都提議寫回主模。
-- 2026-11-23 [Single-shot T1 的兩個衰減時間與 tone Stop 初值](2026-11-23-singleshot-t1-relaxation-times.md)：讀圖語意。Superseded，由[振幅命名](2026-11-23-singleshot-t1-amplitude-naming.md)取代；Stop 初值仍取五倍。
-- 2026-11-23 [一維反演量的誤差棒與圖上事實](2026-11-23-inverted-error-bars-and-figure-facts.md)：圖形呈現。可傳遞 shot 共變異的一維反演量也畫棒；圖呈現品質值，寫回建議留在 Writeback。
-- 2026-11-23 [已存統計量的第一層誤差棒](2026-11-23-errorbars-tier1-saved-stats.md)：範圍分層。只畫已存矩可推的棒（reset、chain joint residual、readout power），不改取數與存檔；合併矩不扣 round 間漂移。
-- 2026-11-23 [MIST 距離的一階誤差棒](2026-11-23-mist-trace-propagated-sem.md)：圖形呈現。同批六矩傳遞平均 IQ 距離的 shot SEM，Live 與 Analyze 同式。
-- 2026-11-23 [IQ 六矩共用原始矩捨入界](2026-11-23-shared-iq-rounding.md)：數值判準。矩陣與線性投影共用原始矩門檻；不可估的點留中心、只略依賴它的棒。
-- 2026-11-23 [讀出矩陣奇異就當作沒有矩陣](2026-11-23-singular-matrix-as-absent.md)：Analyze 失敗語意。奇異或溢位的保存矩陣等同缺席，未校正照常 fit、摘要與 Writeback，原因記 log。
-- 2026-11-23 [無校正的 Raman／STIRAP 分類圖與摘要](2026-11-23-classified-raman-stirap-analysis.md)：Analyze 失敗語意。缺校正時畫保存的分類比例、診斷留 null，STIRAP 另報分類 f 峰。
-- 2026-11-23 [一維讀出校正無解時保留分類比例](2026-11-23-singular-readout-analysis.md)：Analyze 失敗語意。Superseded，由[無矩陣等價](2026-11-23-singular-matrix-as-absent.md)取代。
-- 2026-11-23 [圖磚沿用存檔幾何](2026-11-23-figure-fixed-geometry.md)：圖形呈現。各面以 12×9 in 排版後等比嵌入。R7 只在固定幾何的 PNG 驗版面，Data 保留縮圖選圖與 `View figure`。
-- 2026-11-22 [在 Measure Data 頁讀原圖](2026-11-22-data-figure-reading.md)：圖形呈現。記錄當時用縮圖選圖、在同頁捲動閱讀的做法。現行圖磚與閱讀面見 [Figure presentation](../../lib/zcu_tools/gui/app/measure/README.md#figure-presentation)。
-- 2026-11-22 [Live-only 實驗的 figures-only Analyze](2026-11-22-figures-only-analyze.md)：Analyze 能力。四個 leaf 只從明確來源重畫具名圖，不增加數值結果或寫回。
-- 2026-11-22 [非均勻熱圖在建構時選色盤](2026-11-22-nonuniform-heatmap-cmap.md)：繪圖介面。作者在建構期傳入具名 cmap，預設與其他熱圖行為不變。
-- 2026-11-22 [GE 寫回保護先於診斷圖交付](2026-11-22-ge-gate-split-from-diagnostic.md)：交付切分。窄磚上診斷圖標籤仍相碰，寫回初選的中心檢查先獨立落地，直方圖與擬合 SNR 整批延到續作。
-- 2026-11-22 [GE 診斷圖保留四格](2026-11-22-ge-diagnostic-layout.md)：圖面取捨。assignment 移到兩列之間；當時採多數準備取色，後記說明改為銳化混色。
-- 2026-11-22 [GE Post 的準備顏色與分類邊界](2026-11-22-ge-post-preparation-majority.md)：讀圖語意。當時採準備共格取色；後記說明回到分格，分類邊界仍與上色分工。
-- 2026-11-23 [GE Post 以分類結果上色](2026-11-23-ge-post-classified-color.md)：讀圖語意。Post 保留準備分格，顏色改表示各發的分類；Analyze 保留準備色。
-- 2026-11-23 [Mux GE Fit 用準備色，圖例標出 probe 來源](2026-11-22-mux-fit-preparation-color.md)：讀圖語意。Fit 與 Diagnostic 同用準備色；從 Fit 圖例追溯 Live 的取數列。
-- 2026-11-22 [實驗 guide 只寫操作者需要的內容](2026-11-22-guide-content.md)：文件範圍。改寫規則並清理 111 份 guide，通用操作移到共用頁，排錯與可重用判讀留在知識庫。
+- 2026-12-06 [實驗 tab 的資料來源提示](2026-12-06-measure-tab-source-tooltip.md)：呈現位置。把 Run／載入來源和已記錄的原始 Entry／Point、完整 Run ID 放在頂層 tab 的 tooltip，Analyze 保留實驗摘要。
+- 2026-12-03 [Workflow 趨勢圖用點與誤差棒](2026-12-03-workflow-trend-errorbars.md)：圖形呈現。逐輪估計畫實心點和誤差棒，採用的設定畫空心點；兩者都不連線。
+- 2026-12-02 [Single-shot T1 的 gain 與 RF 分別決定分析座標](2026-12-02-singleshot-t1-sweep-analysis-coordinates.md)：分析座標。Gain 才能用 AC-Stark 係數換成光子數，RF 在 GUI 與 Notebook 都用原始 MHz；同日補定新 Gain Run 不收負端點。
+- 2026-12-01 [實驗圖標題只寫實驗名稱](2026-12-01-experiment-figure-titles.md)：圖形呈現。標題寫實驗名稱，可加重要結果或圖的用途；不重複軸上已有的量與單位。
+- 2026-12-01 [Range find 改用靜態分析](2026-12-01-range-find-static-analysis.md)：刪除互動。用固定門檻找谷，按品質選候選再依頻率配名；只有已命名谷提議寫回。
+- 2026-11-30 [Guide 示意圖以宣告指名](2026-11-30-guide-schematic-declaration.md)：宣告或發現。Adapter 以同一個 Guide 值指名正文與選填示意圖，不猜檔名；讀圖失敗警告但仍開 tab。
+- 2026-11-26 [實驗選單 key 路徑警告](2026-11-26-registry-key-path-warning.md)：公開命名。目錄對齊是慣例，成功登錄後的命名或來源問題只警告，載入與登錄本身的錯誤仍失敗。
+- 2026-11-24 [實驗選單 key 跟隨定義目錄](2026-11-24-registry-key-paths.md)：公開命名。當時讓選單 key 跟完整定義目錄對齊，同目錄多入口才加變體；後記保留 11-26 改作慣例的裁定。
+- 2026-11-23 [Heralded RB 與 conditional phase 合併顯示 gg、ee](2026-11-23-heralded-pooled-display.md)：圖形呈現。RB 與 Conditional phase 的 Live 和主圖合併 gg、ee，分組留診斷；次日主估計擴為四類。
+- 2026-11-23 [CZ phase 的 contrast 標準誤](2026-11-23-phase-contrast-sem.md)：圖形呈現。三個 phase 入口都顯示 contrast 的 shot SEM；獨立 X/Y 恰為零時，取較大的投影 SEM。
+- 2026-11-23 [Conditional phase 與 Local Z 的圖照推導順序](2026-11-23-phase-figures-physics-order.md)：圖形呈現。主圖照 Bloch 向量、累積相位、斜率差的推導排；診斷另放，Live 不改取數排程。
+- 2026-11-23 [Singleshot T1 以振幅分 T1／T1b](2026-11-23-singleshot-t1-amplitude-naming.md)：讀圖語意。以 e 準備、量 e 布居的絕對振幅區分主副模，兩版都提議寫回主模。
+- 2026-11-23 [Single-shot T1 的兩個衰減時間與 tone Stop 初值](2026-11-23-singleshot-t1-relaxation-times.md)：讀圖語意。已由[振幅命名](2026-11-23-singleshot-t1-amplitude-naming.md)取代短到長的代裁；tone Stop 的五倍初值保留。
+- 2026-11-23 [一維反演量的誤差棒與圖上事實](2026-11-23-inverted-error-bars-and-figure-facts.md)：圖形呈現。可傳遞 shot 共變異的一維反演量也畫棒；圖報品質與計算結果，寫回建議留在 Writeback。
+- 2026-11-23 [已存統計量的第一層誤差棒](2026-11-23-errorbars-tier1-saved-stats.md)：範圍分層。先補已存統計量足以估的 reset、chain joint residual 與 readout power 誤差棒，不改取數或格式。
+- 2026-11-23 [MIST 距離的一階誤差棒](2026-11-23-mist-trace-propagated-sem.md)：圖形呈現。用同批 IQ 六矩傳遞平均位移大小的 shot SEM，Live 和 Analyze 同式；只存平均 IQ 的舊檔不補棒。
+- 2026-11-23 [IQ 六矩共用原始矩捨入界](2026-11-23-shared-iq-rounding.md)：數值判準。矩陣與線性投影共用六矩的捨入界，但不保證同時可估；不可估時留有限中心，只略相依的棒。
+- 2026-11-23 [讀出矩陣奇異就當作沒有矩陣](2026-11-23-singular-matrix-as-absent.md)：Analyze 失敗語意。保存矩陣奇異或反解溢位時視同沒有矩陣，保留實驗原有的未校正 fit、摘要和寫回。
+- 2026-11-23 [無校正的 Raman／STIRAP 分類圖與摘要](2026-11-23-classified-raman-stirap-analysis.md)：Analyze 失敗語意。用合法保存來源的分類比例出圖，不把未用矩陣當診斷；STIRAP 無校正時另報分類 f 峰。
+- 2026-11-23 [一維讀出校正無解時保留分類比例](2026-11-23-singular-readout-analysis.md)：Analyze 失敗語意。只出分類圖的夜間代裁，已由[視同無矩陣](2026-11-23-singular-matrix-as-absent.md)取代。
+- 2026-11-23 [圖磚沿用存檔幾何](2026-11-23-figure-fixed-geometry.md)：圖形呈現。沿用 12×9 in 存檔排版，GUI 整圖等比嵌入；R7 在 PNG 驗版面，Data 保留 `View figure`。
+- 2026-11-22 [在 Measure Data 頁讀原圖](2026-11-22-data-figure-reading.md)：圖形呈現。保留縮圖選圖和同頁 `View figure`；原先捲動閱讀後由[固定幾何](2026-11-23-figure-fixed-geometry.md)取代。
+- 2026-11-22 [Live-only 實驗的 figures-only Analyze](2026-11-22-figures-only-analyze.md)：Analyze 能力。四個原本只有 Live 的入口可從明確來源重畫具名圖，不新增數值分析或寫回。
+- 2026-11-22 [非均勻熱圖在建構時選色盤](2026-11-22-nonuniform-heatmap-cmap.md)：繪圖介面。非均勻熱圖在載入佔位資料前選色盤；均勻模式同義，預設不變。
+- 2026-11-22 [GE 寫回保護先於診斷圖交付](2026-11-22-ge-gate-split-from-diagnostic.md)：交付切分。離線窄磚仍碰字，先獨立驗收與交付寫回保護，直方圖和同次 SNR 等診斷改版留續作。
+- 2026-11-22 [GE 診斷圖保留四格](2026-11-22-ge-diagnostic-layout.md)：圖面取捨。四格保留，assignment 移到兩列之間；翌日改 γ=6 混色，圖上留品質值而非門檻判定。
+- 2026-11-22 [GE Post 的準備顏色與分類邊界](2026-11-22-ge-post-preparation-majority.md)：讀圖語意。共格按準備多數取色的代裁已取代；Post 回到準備分格，分類邊界仍獨立呈現。
+- 2026-11-23 [GE Post 以分類結果上色](2026-11-23-ge-post-classified-color.md)：讀圖語意。GE Post 保留準備分格，格內顏色改為分類結果；Analyze Fit、Diagnostic 保留準備色。
+- 2026-11-23 [Mux GE Fit 用準備色，圖例標出 probe 來源](2026-11-22-mux-fit-preparation-color.md)：讀圖語意。Mux Fit 和 Diagnostic 用準備色，Fit 圖例註明對應的 probe 列以便追溯 Live。
+- 2026-11-22 [實驗 guide 只寫操作者需要的內容](2026-11-22-guide-content.md)：文件範圍。一次清理 111 份 guide，通用操作移到共用頁，排錯與可重用判讀留知識庫。
 
 ## Cfg 與表單
 

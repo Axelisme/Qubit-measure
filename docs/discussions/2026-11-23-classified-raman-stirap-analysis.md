@@ -3,7 +3,7 @@ date: 2026-11-23
 status: active
 superseded_by: null
 related:
-  - ../adr/0069-experiment-core-and-frontends.md#報告只寫本次做了什麼
+  - ../adr/0092-experiment-figure-presentation.md#報告只寫本次做了什麼
   - ../adr/0074-flat-readout-module.md#classifier-隨-readout-保存
   - 2026-11-23-singular-matrix-as-absent.md
   - 2026-11-20-recipe-report-polish.md
@@ -16,26 +16,20 @@ basis:
 
 ## 結論
 
-Raman GF 的 frequency、gain 和 frequency × gain，以及 STIRAP delay、amplitude、detuning，沒有可用讀出校正時照樣分析已存 g/e/f 計數。有合法完整的 saved cfg 才走這條路。合法缺 classifier、矩陣奇異、矩陣把有效點解成非有限值，都給相同的分類圖與具名摘要。只有後兩種情況警告；沒有新增 Writeback。
+2026-11-23，使用者裁定 Raman GF 的 frequency、gain 和 frequency × gain，以及 STIRAP 的 delay、amplitude、detuning，沒有可用校正時從原存 g/e/f counts 出分類圖與具名摘要，不新增 Writeback。摘要只報當次有使用的矩陣診斷；STIRAP 另用具名欄位報未校正的分類 f 峰，不改校正峰的量義。
 
-摘要只報已套用的校正。沒校正時三個矩陣診斷為 null。STIRAP 的 `f_population_estimate` 和對應座標仍只指校正峰；未校正時改報 `classified_f_peak`，包含 0–1 的 f label 比例與掃描座標。圖和摘要取同一個最大有限點，平手取首點。沒有有限峰就不報峰。
+## 為什麼接受無校正 Analyze
 
-## 問題
+Run 要有指定 ADC 的 centroid3 才能分類。Analyze 收到的 counts 已分類，原本沿用 Run 的查找方式，缺 classifier 或矩陣奇異會在畫圖前中止。要落實[無矩陣等價](2026-11-23-singular-matrix-as-absent.md)，在 saved cfg 合法完整的前提下，合法缺 classifier、矩陣奇異或原有效點反解溢位都走同一條未校正路徑。後兩者各記一筆 warning，合法缺席不記異常。
 
-Run 需要 classifier 才能分 g/e/f，但 Analyze 讀到的計數已經分好。四個入口沿用 Run 的查找方式，合法 cfg 缺 classifier 或矩陣奇異時都在出圖前中止，無法實現[無矩陣等價](2026-11-23-singular-matrix-as-absent.md)。
+只在 reader 判斷會漏掉反解溢位，逐點遮掉又不等同整次未校正。因此由 reader 判定奇異、數值 owner 查實際解。不從 counts 猜 Raman mode、不重分類、不用偽逆。錯型、錯 ADC、無效 cfg 或原資料不合法仍拒絕；Run 的分類要求不變。成功且有限的校正仍照原先的[不截斷估計與可估 SEM](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)。
 
-## 選項與取捨
+## 為什麼分開兩個峰
 
-- 峰值另具名，recipe 可以在無校正時找到下一次細掃的位置，又不會把分類比例讀成校正結果。共用原欄位再加 `basis` 會改變原欄位量義；只出圖不報峰會讓 recipe 再找一次。照舊拒絕會讓已有計數也不能分析。成功校正時不另報分類峰，本題不需要比較兩個峰。
-- 未用的矩陣不出現在診斷。保留原矩陣並加狀態，或把 saved calibration 與 correction outcome 拆成兩個物件，能區分失敗原因，但沒有程式讀者需要。原矩陣仍在 saved cfg，異常原因在 log。
-- Reader 判斷奇異，數值 owner 判斷反解結果；只在 reader 檢查會漏掉溢位，逐點遮罩則不等於無矩陣。不猜 Raman mode、不重分類、不以偽逆補校正。
+只出圖會讓 recipe 重新找一次峰；原欄位再加 `basis` 則會讓既有讀者誤把分類比例當校正結果。當時選的是無校正才報分類峰，讓 recipe 可找下次細掃的位置。圖、摘要與 recipe 共用首個有限最大點，沒有有限峰就不報。成功校正時不另外報分類峰，這次不需要比較兩個峰。[Recipe〈讀出調參〉](../../zcu_lab/recipes/README.md#讀出調參)列現行欄位、比例和座標。
 
-## 留下的問題
-
-Run 仍要求指定 ADC 的 centroid3。Analyze 不放寬錯型、錯 ADC、無效 cfg 或原資料有效性。若日後程式要自動區分未校準與校正失敗，再按[報告原則](../adr/0069-experiment-core-and-frontends.md#報告只寫本次做了什麼)加具名狀態。
+沒校正就讓三個矩陣診斷留 null。原矩陣還在 saved cfg，異常原因在 log；當時沒有程式讀者要自行區分缺席與失敗，不保留未用矩陣另加狀態，也不拆成兩個物件。若日後需要，再依 [ADR-0092 的報告原則](../adr/0092-experiment-figure-presentation.md#報告只寫本次做了什麼)加具名狀態。
 
 ## 依據
 
-- 2026-11-23，使用者：「M1、邊界對，D」。M1 指只報已套用校正；D 指另報分類峰。原始問答未入庫。
-- 遵循[無矩陣等價](2026-11-23-singular-matrix-as-absent.md)與 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#呈現規範) 的有限不截斷校正、可估 SEM 與圖上事實。縮窄 [ADR-0074](../adr/0074-flat-readout-module.md#classifier-隨-readout-保存) 的缺 classifier 拒絕範圍；Run 不變，這四個 Analyze 只讀 counts。
-- 保留[Recipe 報告與執行進度](2026-11-20-recipe-report-polish.md)定下的 corrected f 峰量義，recipe 仍轉出分析 owner 的結果。
+原始問答未入庫。沿用[原 recipe 報告對校正 f 峰的定義](2026-11-20-recipe-report-polish.md)，由 recipe 轉出分析 owner 的結果。[ADR-0074 的分類器來源](../adr/0074-flat-readout-module.md#classifier-隨-readout-保存)仍約束 Run；這次不要求 Analyze 為已分類的資料再找分類器。

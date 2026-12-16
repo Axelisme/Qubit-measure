@@ -3,8 +3,8 @@ date: 2026-11-22
 status: superseded
 superseded_by: 2026-11-23-figure-fixed-geometry.md
 related:
-  - ../adr/0067-gui-application.md#experiment-figure-area
-  - ../adr/0069-experiment-core-and-frontends.md#圖形產物與呈現
+  - ../adr/0092-experiment-figure-presentation.md#experiment-figure-area
+  - ../adr/0092-experiment-figure-presentation.md#圖形產物與呈現
   - ../../lib/zcu_tools/gui/app/measure/README.md#figure-presentation
   - ../../lib/zcu_tools/gui/app/measure/ui/README.md
 basis:
@@ -18,30 +18,16 @@ basis:
 
 ## 結論
 
-保留 Data 的縮圖、階段分組與分頁。操作員用滑鼠或鍵盤啟動 `View figure`，在同頁讀選中的原生 Figure。讀完回原頁次和按鈕。Designer 代裁採用這個入口，待使用者覆核。操作規則見 [Measure Qt views](../../lib/zcu_tools/gui/app/measure/ui/README.md)。
+2026-11-22，designer 代裁讓操作員用滑鼠或鍵盤從 Data 縮圖開 `View figure`，在同頁看選中的原生 Figure，收起回原頁次與焦點。使用者同日覆核保留這個入口。隔天[改用固定存檔幾何](2026-11-23-figure-fixed-geometry.md)，取代當時的捲動閱讀與 R7 驗法，縮圖分組、分頁與選圖不變。
 
-## 問題
+## 為什麼保留縮圖，另開閱讀面
 
-使用者提醒，Save 頁可能較窄，不能假設視窗是 4:3 或一味縮小字。當時在實際 313×234 的 Qt 卡上，兩張 MIST 圖的文字都讀不清。操作員要在按 Save 前看懂刻度、單位、圖例與色棒，不是先存檔再核對。原始調查工作檔未入庫。
+使用者提醒 Save 頁可能較窄，不能一律按 4:3 或一味縮字。當時 313×234 的 Qt 卡上，兩張 MIST 圖的字都讀不清。加 DPI 再縮回原尺寸不會放大字；放大所有卡片會失去多圖概覽。切回 Run／Analysis 或先存 PNG 都不算在 Data 保存前核對，況且 Run Save 不產生 PNG。
 
-## 考慮過的選項與比較
+舊 gallery 可保留概覽。同頁選圖的先例讀的是已存 PNG，這次只借手勢，改由 Qt owner thread 以同一張選中的 Figure 重繪 raster，放不下在閱讀面捲動。沒有搬 canvas 或 Save writer。若用原 pane 的 canvas 取代 gallery，多圖仍有窄兩欄的問題，還會牽涉原 pane 的選取和互動狀態。
 
-既有 A gallery 保留多圖概覽。同頁選圖的先例讀的是已存 PNG；這次借用選圖手勢，不沿用其檔案或按視窗無下限縮圖的做法。按需在 Qt owner thread 重繪一張新 raster，空間不足就在閱讀面內捲動。Figure 和 canvas 留在原 owner，Save writer 與工件契約也不移動。
+## 當時的驗收要求
 
-## 被否決的選項與理由
+共用驗收要求用合成 adapter 檢查預設及縮窄頁寬。另以原選項和既有 Lookback 結果，不重新取數，從 Data 讀兩張真實 Analyze 圖的 I/Q、0.3944 µs、刻度與圖例。共用框架通過不代表個別實驗的圖可讀。調查工作檔未入庫，兩個先例版本見本文開頭。
 
-- 只提高縮圖 DPI 再縮回卡片，不會放大畫面上的字。把所有卡片放大，則會失去多圖概覽。
-- 切回 Run／Analysis 或先看已存 PNG，不能在 Data 完成保存前核對。Run Save 也不產生 PNG。
-- 借用原生 canvas 取代右側 gallery，單圖可用，多圖仍有窄兩欄的問題。也會把 Data 讀圖接到原 pane 的選取和互動狀態。
-
-## 留下的問題
-
-共用驗收用合成 adapter 走預設與窄兩種頁寬。另用既有 Lookback 結果和原分析選項，讀兩張真實 Analyze 圖的 I/Q 和 0.3944 µs，不重採集。共用框架通過不代表各實驗的個別圖已通過可讀性驗收。
-
-## 依據
-
-使用者於 2026-11-22 提出窄 Save 頁的排版要求。既有 gallery 與同頁選圖先例的 Git 版本列在 frontmatter。Figure owner 和回呼生命週期見 [ADR-0067](../adr/0067-gui-application.md#gui-callback-lifetime)；原生 Figure 與保存的分工見 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#圖形產物與呈現)。
-
-## 後記，2026-11-23
-
-[圖磚沿用存檔幾何](2026-11-23-figure-fixed-geometry.md)取代本文的捲動閱讀與當時的 R7 驗收方式。縮圖選圖、分頁和同頁 `View figure` 入口保留。
+現行[圖磚、Data 閱讀面及保存](../../lib/zcu_tools/gui/app/measure/README.md#figure-presentation)已改。[ADR-0092 的 FigureArea 分工](../adr/0092-experiment-figure-presentation.md#experiment-figure-area)及[原生 Figure 與保存的分工](../adr/0092-experiment-figure-presentation.md#圖形產物與呈現)未因入口設計搬移。
