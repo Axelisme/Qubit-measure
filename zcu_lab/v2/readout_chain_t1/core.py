@@ -8,7 +8,7 @@ from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.container import Container
 from matplotlib.figure import Figure
-from matplotlib.transforms import ScaledTranslation
+from matplotlib.transforms import BboxBase, ScaledTranslation
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain_stats import (
@@ -267,10 +267,13 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             num="fit", figsize=(12, 9), layout="constrained"
         )
         placeholder.remove()
-        grid = fig.add_gridspec(2, 2)
-        correlation = fig.add_subplot(grid[0, :])
-        left = fig.add_subplot(grid[1, 0])
-        right = fig.add_subplot(grid[1, 1], sharey=left)
+        rows = fig.add_gridspec(2, 1)
+        upper = fig.add_subfigure(rows[0])
+        lower = fig.add_subfigure(rows[1])
+        correlation = upper.subplots()
+        columns = lower.add_gridspec(1, 2)
+        left = lower.add_subplot(columns[0])
+        right = lower.add_subplot(columns[1], sharey=left)
 
         # Each row of the transition matrix conditions on the state before the wait.
         states = "ge" if report.thermal_populations.f is None else "gef"
@@ -284,16 +287,20 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
                     fmt="o",
                     ms=4.5,
                     color=color,
-                    label=f"P({state})",
+                    label=f"P({state})" if start == 0 else None,
                 )
                 ax.plot(
                     plot.line_waits_us,
                     plot.transition_curve[:, start, end],
                     color=color,
+                    zorder=3,
                 )
             ax.set(title=f"Starting in {states[start]}", xlabel="Wait τ (µs)")
+            # relim includes the dots and curves, but not the error-bar collections.
+            ax.relim()
+        left.margins(y=0.1)
         left.set_ylabel("Population after the wait")
-        left.legend(loc="center right")
+        lower.legend(loc="outside upper center", ncols=len(states))
         _plot_correlation(fig, correlation, plot, report)
         fig.show()
         return report
@@ -322,19 +329,15 @@ def _plot_correlation(
         )
         handles = [errorbars]
     handles.extend(
-        ax.plot(plot.line_waits_us, plot.line, color="C1", label="Model fit")
+        ax.plot(plot.line_waits_us, plot.line, color="C1", label="Model fit", zorder=3)
     )
+    decay = None
     if plot.single_decay is not None:
         mode, curve = plot.single_decay
-        handles.extend(
-            ax.plot(
-                plot.line_waits_us,
-                curve,
-                "--",
-                color="C1",
-                label=f"{mode} decay alone",
-            )
+        (decay,) = ax.plot(
+            plot.line_waits_us, curve, "--", color="C1", label=f"{mode} decay alone"
         )
+        handles.append(decay)
     note = ax.annotate(
         result_box(report),
         xy=(1, 1),
@@ -351,7 +354,8 @@ def _plot_correlation(
             "edgecolor": "0.8",
         },
     )
-    # Measure the box once, then use a DPI-independent offset below it.
+    # Measure both overlays in the same draw; only the legend's anchor moves.
+    legend = ax.legend(handles=handles, loc="upper right", borderaxespad=0)
     fig.draw_without_rendering()
     patch = note.get_bbox_patch()
     assert patch is not None
@@ -361,13 +365,78 @@ def _plot_correlation(
         (box.y0 - ax.bbox.y1) / fig.dpi - 5 / 72,
         fig.dpi_scale_trans,
     )
-    ax.legend(
-        handles=handles,
-        loc="upper right",
-        bbox_to_anchor=(1, 1),
-        bbox_transform=ax.transAxes + offset,
-        borderaxespad=0,
+    legend.set_bbox_to_anchor((1, 1), transform=ax.transAxes + offset)
+    lo, hi = ax.get_ylim()
+    boxes = (box, legend.get_window_extent())
+    ceiling = _correlation_ceiling(ax, plot, boxes, show_decay=decay is not None)
+    if plot.single_decay is not None and decay is not None:
+        separation = np.max(np.abs(plot.single_decay[1] - plot.line))
+        if separation < 0.01 * (ceiling - lo):
+            decay.remove()
+            handles.pop()
+            legend = ax.legend(
+                handles=handles,
+                loc="upper right",
+                bbox_to_anchor=(1, 1),
+                bbox_transform=ax.transAxes + offset,
+                borderaxespad=0,
+            )
+            boxes = (box, legend.get_window_extent())
+            ceiling = _correlation_ceiling(ax, plot, boxes, show_decay=False)
+    if ceiling > hi:
+        ax.set_ylim(top=ceiling)
+
+
+def _correlation_ceiling(
+    ax: Axes,
+    plot: ReadoutChainT1PlotData,
+    overlays: tuple[BboxBase, ...],
+    *,
+    show_decay: bool,
+) -> float:
+    """Find the lowest axis ceiling at or above autoscale that clears both overlays."""
+    lo, ceiling = ax.get_ylim()
+    errors = (
+        np.where(np.isfinite(plot.errors), plot.errors, 0.0)
+        if plot.errors is not None
+        else 0.0
     )
+    dot_bottom = plot.dots - errors
+    dot_top = plot.dots + errors
+    curves = [plot.line]
+    if show_decay and plot.single_decay is not None:
+        curves.append(plot.single_decay[1])
+
+    # For a fixed lower limit, an overlay spans the same fractions of the y-axis
+    # at any ceiling. Convert each data extent to the interval of ceilings for
+    # which it would hit the overlay. Include room for markers and strokes.
+    blocked: list[tuple[float, float]] = []
+    for overlay in overlays:
+        bounds = overlay.padded(5 * ax.figure.dpi / 72)
+        (x0, _), (x1, _) = ax.transData.inverted().transform(bounds.get_points())
+        bottom = (bounds.y0 - ax.bbox.y0) / ax.bbox.height
+        top = (bounds.y1 - ax.bbox.y0) / ax.bbox.height
+        in_box = (plot.waits_us >= x0) & (plot.waits_us <= x1)
+        extents = list(zip(dot_bottom[in_box], dot_top[in_box], strict=True))
+        grid = plot.line_waits_us
+        start, stop = max(x0, grid[0]), min(x1, grid[-1])
+        if start <= stop:
+            sample = (grid > start) & (grid < stop)
+            for curve in curves:
+                section = np.concatenate(
+                    (curve[sample], np.interp([start, stop], grid, curve))
+                )
+                extents.append((section.min(), section.max()))
+        blocked.extend(
+            (float(lo + (low - lo) / top), float(lo + (high - lo) / bottom))
+            for low, high in extents
+            if np.isfinite(low) and np.isfinite(high)
+        )
+
+    for first, last in sorted(blocked):
+        if first <= ceiling < last:
+            ceiling = last
+    return ceiling
 
 
 def _unpack_sums(data: NDArray[np.float64]) -> ReadoutChainSums:

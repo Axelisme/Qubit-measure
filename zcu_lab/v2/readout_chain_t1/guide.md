@@ -81,7 +81,9 @@ because few reads start there and the dots scatter too much to read.
 The error bars of the lower panels are one standard error of that wait's own
 sampling noise, with the readout held at its fitted value. They leave out the
 readout uncertainty that all waits share; the errors in the box include it. The
-dots are estimates, so they can fall slightly below 0 or above 1.
+dots are estimates, so they can fall slightly below 0 or above 1. The axis
+follows the dots and the lines, so a long error bar can be cut off at the edge
+of the panel.
 
 ### The model and the fit
 
@@ -121,7 +123,8 @@ summed over the states. Over the wait this correlation decays as a sum of
 exponentials, one for each decay mode. The mode with the larger amplitude is
 T1. A three-state fit has a second mode, T1b. The box shows T1b on its own
 line, with its share of the amplitude, when that share is at least 5%. The
-upper panel then adds a dashed line for the longer of the two decays alone.
+upper panel then adds a dashed line for the longer of the two decays alone,
+unless it would lie on top of the fitted line.
 When f holds much population, T1 can be the decay that involves f. When the
 share is close to 50%, the names T1 and T1b can swap from run to run.
 
