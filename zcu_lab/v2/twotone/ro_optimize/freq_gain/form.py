@@ -2,10 +2,11 @@
 
 from dataclasses import replace
 
-from zcu_tools.cfg_model import Hidden, Range, Slot, Template
+from zcu_tools.cfg_model import Hidden, Slot, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
+from zcu_lab.v2.support.measure.readout_ranges import freq_sweep_range, gain_sweep_range
 from zcu_lab.v2.twotone.ro_optimize.freq_gain.core import FreqGainCfg
 
 
@@ -32,8 +33,8 @@ def make_form(ctx: FormContext) -> Form[FreqGainCfg]:
                 Template("pi_pulse", bindings={"qubit": "$qubit"}),
             ),
             "readout": readout,
-            "freq": Range.around("$resonator.freq", "0.5 * $resonator.kappa", expts=31),
-            "gain": Range(0.0, 0.2, expts=31),
+            "freq": freq_sweep_range(ctx, kappa_halfwidth=0.5, expts=31),
+            "gain": gain_sweep_range(ctx, fallback=(0.0, 1.0), expts=31),
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
             "reps": 1000,
             "rounds": 10,

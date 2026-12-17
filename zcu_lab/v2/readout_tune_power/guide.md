@@ -37,6 +37,9 @@ changes.
 
 ## Read the figures
 
+Run and Analyze both show the title `Readout power tuning`. The upper legend
+is inside the upper-left corner. The lower legend is inside the lower-left corner.
+
 The score counts per read, so a longer readout gets no penalty for its time.
 
 The upper panel shows r², the squared correlation between the first two reads
@@ -63,7 +66,9 @@ weights 1, 4, 6, 4 and 1, mirrors the weights at the sweep ends, and
 renormalizes them over valid neighbors. The highest smoothed cell wins, and a
 tie goes to the earlier cell. The smoothing only chooses the cell, and the
 plot keeps the measured r². A red dashed line marks the pick. Its legend gives
-the gain and that cell's measured r².
+the signed gain and that cell's measured r². The logarithmic gain axis places
+points farther right as |gain| increases. Tick labels show the signed gain;
+for example, −0.2 is to the right of −0.1.
 
 ## Next step
 

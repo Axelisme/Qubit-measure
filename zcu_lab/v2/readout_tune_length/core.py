@@ -297,8 +297,7 @@ def _draw_length(
     for ax in (top, bottom):
         ax.grid(visible=True, which="both", alpha=0.2)
 
-    stage = "Live" if live else "Analyze"
-    top.set_title(f"Readout tuning · Length sweep · {stage}", pad=28)
+    top.set_title("Readout length tuning")
     top.set_ylabel("Consecutive-read r²")
     top.tick_params(labelbottom=False)
     bottom.set(xlabel="Readout length (µs)", ylabel="λ or R")
@@ -319,6 +318,6 @@ def _draw_length(
         bottom.set_xlim(lengths[0] / 2, lengths[0] * 2)
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
-    top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
-    bottom.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
+    top.legend(loc="upper left", ncols=2)
+    bottom.legend(loc="lower left", ncols=2)
     return analysis

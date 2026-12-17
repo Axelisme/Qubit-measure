@@ -134,7 +134,7 @@ GE Post 分格畫 g／e 準備的 IQ。兩格都按分類結果混色：g 藍、
 
 ### R7：在固定存檔幾何檢查版面
 
-逐張在 12×9 in、150 dpi 的 PNG（1800×1350 px）檢查版面。字級至少 10 pt，tick 標籤不能重疊，legend 不能蓋資料。一張圖最多 6 個 panel。Analysis 與 Post-analysis 開啟匯出的 PNG 檢查。Run Save 只保存資料；驗收 Run 圖時，以相同幾何輸出供檢查的 PNG。
+逐張在 12×9 in、150 dpi 的 PNG（1800×1350 px）檢查版面。字級至少 10 pt，tick 標籤不能重疊。一張圖最多 6 個 panel。Analysis 與 Post-analysis 開啟匯出的 PNG 檢查。Run Save 只保存資料；驗收 Run 圖時，以相同幾何輸出供檢查的 PNG。
 
 Run、Analysis、Post-analysis、Workflow 和 Data 都以 12×9 in 排版 Figure，再把整張圖等比放入圖磚。不依圖磚形狀重排。圖與字一起縮放，多餘空間留白。GUI 只驗整張圖等比嵌入、留白及無裁切，不在各磚形重驗字級或版面。
 
@@ -142,7 +142,11 @@ Data 縮圖用來選圖。`View figure` 在 Data 頁把同一張圖等比放入�
 
 [Analyze-only 離線 probe](../../tests/README.md#實驗定義) 的 Agg PNG 可核對 legend 等個別改動。只有按 12×9 in、150 dpi 輸出的 PNG 可用於 R7 版面驗收；PNG 不代表 GUI 嵌入已通過。
 
-- 壞例：存檔 PNG 的 colorbar 擠到標題，或 legend 遮住量測資料。
+**圖例規則。** 作者寫圖時選資料通常不到的框內角落放圖例。沒有這種角落才放框外。蓋到少數資料點可以接受。位置在寫圖時固定，不在執行期判斷，不用 `loc="best"`。
+
+**依據。** 使用者 2026-12-07 裁定：「不用特別執行期判斷，編譯期決定就好，比如twotone或t1的右上往往很空，那放空白就好」。
+
+- 壞例：存檔 PNG 的 colorbar 擠到標題，或有空的框內角落卻用 `loc="best"` 讓圖例隨資料移動。
 - 好例：Ding 圖 5-7（頁 150）的四分支分成 2×2 panel。採用這種分組後，在固定幾何的 PNG 核對字級、tick、legend 與資料位置。
 
 <a id="r8圖型對應資料liveplot-標明進度"></a>

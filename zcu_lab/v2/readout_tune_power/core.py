@@ -6,7 +6,7 @@ from typing import Annotated, ClassVar
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
-from matplotlib.ticker import LogLocator
+from matplotlib.ticker import FuncFormatter, LogLocator
 from numpy.typing import NDArray
 from pydantic import Field, field_validator
 from zcu_tools.analysis.readout_tuning import (
@@ -246,13 +246,18 @@ def _draw_power(
         ax.clear()
     bottom.set_xscale("log")
     bottom.xaxis.set_minor_locator(LogLocator(subs=(2, 5)))
-    bottom.xaxis.set_major_formatter("{x:g}")
-    bottom.xaxis.set_minor_formatter("{x:g}")
+    # Place points by magnitude without changing the gain values used for picks.
+    gain_magnitudes = np.abs(gains)
+    gain_sign = -1 if np.any(gains < 0) else 1
+    gain_formatter = FuncFormatter(
+        lambda magnitude, _: FuncFormatter.fix_minus(f"{gain_sign * magnitude:g}")
+    )
+    bottom.xaxis.set_major_formatter(gain_formatter)
+    bottom.xaxis.set_minor_formatter(gain_formatter)
     for ax in (top, bottom):
         ax.grid(visible=True, which="both", alpha=0.2)
 
-    stage = "Live" if live else "Analyze"
-    top.set_title(f"Readout tuning · Power sweep · {stage}", pad=28)
+    top.set_title("Readout power tuning")
     top.set_ylabel("Consecutive-read r²")
     top.tick_params(labelbottom=False)
     bottom.set(xlabel="Readout gain (a.u.)", ylabel="λ or R")
@@ -260,19 +265,29 @@ def _draw_power(
     analysis = analyze_readout_tuning(sums)
     scores = analysis.scores
     if not live and (pick := analysis.selected_index) is not None:
-        label = f"Pick: gain {gains[pick]:.5g} a.u., r² {scores.r2[pick]:.4g}"
-        top.axvline(gains[pick], color="C3", linestyle="--", label=label)
+        gain_label = FuncFormatter.fix_minus(f"{gains[pick]:.5g}")
+        label = f"Pick: gain {gain_label} a.u., r² {scores.r2[pick]:.4g}"
+        top.axvline(gain_magnitudes[pick], color="C3", linestyle="--", label=label)
     measured_r2 = np.where(scores.valid, scores.r2, np.nan)
-    top.plot(gains, measured_r2, "o", color="C0", markersize=4, label="Measured")
-    bottom.plot(gains, scores.lambda_, "s", color="C2", markersize=4, label="λ (QND)")
+    top.plot(
+        gain_magnitudes, measured_r2, "o", color="C0", markersize=4, label="Measured"
+    )
     bottom.plot(
-        gains, scores.reliability, "^", color="C4", markersize=4, label="R (SNR)"
+        gain_magnitudes, scores.lambda_, "s", color="C2", markersize=4, label="λ (QND)"
+    )
+    bottom.plot(
+        gain_magnitudes,
+        scores.reliability,
+        "^",
+        color="C4",
+        markersize=4,
+        label="R (SNR)",
     )
     # Keep a lone coordinate inside the shared log axes, even at a decade tick.
-    if gains.size == 1 and gains[0] > 0:
-        bottom.set_xlim(gains[0] / 2, gains[0] * 2)
+    if gain_magnitudes.size == 1 and gain_magnitudes[0] > 0:
+        bottom.set_xlim(gain_magnitudes[0] / 2, gain_magnitudes[0] * 2)
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
-    top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
-    bottom.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
+    top.legend(loc="upper left", ncols=2)
+    bottom.legend(loc="lower left", ncols=2)
     return analysis
