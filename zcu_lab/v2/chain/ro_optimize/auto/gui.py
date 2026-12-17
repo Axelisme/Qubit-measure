@@ -1,11 +1,14 @@
 """Connect the five-read search, analysis, and module proposal to Measure."""
 
+from pathlib import Path
+
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
     AnalyzeRequest,
+    Guide,
     WritebackItem,
     WritebackRequest,
 )
@@ -63,7 +66,10 @@ DEFINITION = Adapter(
     spec=ReadoutTuneAutoExp.AXES_SPEC,
     make_form=make_form,
     run=_run,
-    guide=None,
+    guide=Guide(
+        markdown=Path(__file__).with_name("guide.md"),
+        schematic=Path(__file__).with_name("schematic.png"),
+    ),
     analysis=Analysis(
         fn=_analyze,
         summary_lines=ReadoutTuneAutoExp().summary_lines,

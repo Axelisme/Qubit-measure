@@ -53,13 +53,16 @@ GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(
 | 掃雙光子 Raman | `raman_gf`／[`twotone/raman_gf`](../v2/twotone/raman_gf/guide.md) |
 | 以雙讀估 T1 或熱布居 | [`t1_cov`](t1_cov.py)／`twotone/time_domain/t1_cov`；`readout_chain_t1`／[Chain T1](../v2/readout_chain_t1/guide.md) |
 | 掃一軸讀出條件 | `readout_tune_power`／[Power](../v2/chain/ro_optimize/power/guide.md)；`readout_tune_length`／[Length](../v2/chain/ro_optimize/length/guide.md)；`readout_tune_freq`／[Frequency](../v2/chain/ro_optimize/freq/guide.md) |
+| 同時搜尋讀出頻率、gain 與窗長 | [`readout_tune_auto`](readout_tune_auto.py)／[Readout auto tuning](../v2/chain/ro_optimize/auto/guide.md) |
 | 量 CPMG coherence | [`cpmg`](cpmg.py)；報告列可加權的 fit rows，沒有 fit 仍保存 Run。 |
 | 量 scalar flux map 並用 picker 擬合 | [`twotone_flux_dep`](twotone_flux_dep.py)／`twotone/flux_dep` |
 | 校準 CZ、local Z 或量 paired RB | [Two-qubit guide](two-qubit-guide.md)，含 heralded conditional phase 與 RB |
 
 ### 讀出調參
 
-調參回報只帶選點的 gain、length 或 freq、該格未平滑的 `r2` 和 [`selection`](../v2/support/readout_tuning.py)，不帶逐格陣列。無有效格時不選點，選值、`r2`、`index` 與 `position` 都為 null，不問寫回。要查各格，見對應 guide 的分析圖及 [RPC 圖形工具](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)。候選以 Run 捕捉的 pulse readout slot 為目標，包含掃描選值和兩個固定條件；沒有該 slot 就不提案。積分窗變動時保留 Run 模組的脈衝減積分窗差距。只接受選定候選。
+單軸調參回報只帶選點的 gain、length 或 freq、該格未平滑的 `r2` 和 [`selection`](../v2/support/readout_tuning.py)，不帶逐格陣列。無有效格時不選點，選值、`r2`、`index` 與 `position` 都為 null，不問寫回。要查各格，見對應 guide 的分析圖及 [RPC 圖形工具](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)。候選以 Run 捕捉的 pulse readout slot 為目標，包含掃描選值和兩個固定條件；沒有該 slot 就不提案。積分窗變動時保留 Run 模組的脈衝減積分窗差距。只接受選定候選。
+
+`readout_tune_auto` 回報終點、獨立補量的 r² 與標準誤、輪數、搜尋點數及短標籤。不回傳逐點陣列。有終點且補量有效才問寫回；判讀與重跑條件見 [Readout auto tuning](../v2/chain/ro_optimize/auto/guide.md#next-step)。
 
 STIRAP 與 Raman 的 Run 需選已存 centroid3 校正的讀出；缺校正才做並 Apply [三態參考](../v2/singleshot/qutrit_population/guide.md)。Analyze 用保存的 g/e/f counts 和該 Run 的校正。缺可用矩陣的分析摘要與 [Native restore 的 `cfg_issue`](../../lib/zcu_tools/experiment/README.md#實驗介面與資料) 是不同診斷。[ADR-0074〈Classifier 隨 readout 保存〉](../../docs/adr/0074-flat-readout-module.md#classifier-隨-readout-保存) 說明來源；[ADR-0092](../../docs/adr/0092-experiment-figure-presentation.md) 說明圖與摘要的分界。沒有可用矩陣時只畫分類圖，**不表示沒有摘要**。矩陣的 condition number 與 minimum singular value 在未校正時為 null；[Raman report](raman_gf.py) 不報 f 峰。這幾條 recipe 不提寫回。
 

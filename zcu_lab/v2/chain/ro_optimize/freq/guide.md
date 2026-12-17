@@ -67,6 +67,8 @@ frequency in MHz. Its legend gives the frequency and that cell's measured r².
 
 ## Next step
 
+To tune frequency, gain and length together, open [Readout auto tuning](../auto/guide.md).
+
 Look at the peak and its neighbors before accepting. If the pick sits at an
 endpoint, widen the range and sweep again.
 

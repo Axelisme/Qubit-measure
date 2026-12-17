@@ -78,6 +78,8 @@ for example, −0.2 is to the right of −0.1.
 
 ## Next step
 
+To tune frequency, gain and length together, open [Readout auto tuning](../auto/guide.md).
+
 Look at the peak and its neighbors before accepting. If the pick sits at an
 endpoint, widen the range and sweep again. If the points look flat, repeat the
 sweep before trusting the pick.
