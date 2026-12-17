@@ -340,6 +340,170 @@ def test_joint_solve_rejects_nonfinite_computed_values(
         )
 
 
+@pytest.mark.parametrize(
+    ("half", "expected"), [(-0.1, (-1.0, 0.4)), (0.5, (1.0, 0.0)), (0.0, (1.0, 0.5))]
+)
+def test_first_device_reduces_offset_and_uses_positive_at_endpoints(
+    half: float, expected: tuple[float, float]
+) -> None:
+    result = flux.calibrate_device(
+        {},
+        {"local": float("nan")},
+        device_name="local",
+        half=half,
+        period=-1,
+        offset=None,
+    )
+    assert (result.period, result.offset) == pytest.approx(expected)
+    assert result.compared_offsets is None
+
+
+@pytest.mark.parametrize(
+    ("scan", "offset", "expected", "compared"),
+    [
+        ((-0.1, 2.0), 0.2, (-1.0, 0.2), (0.4, 0.2)),
+        ((0.0, 0.0), 0.2, (1.0, 0.5), (0.5, 0.5)),
+        ((0.1, 0.0), 0.5 - 1e-16, (1.0, 0.4), (0.4, 0.6)),
+        ((-0.1, 2.0), 1.2, (-1.0, 1.2), (1.4, 1.2)),
+        ((-0.1, 2.0), None, (1.0, 0.4), (0.4, 0.2)),
+        ((-0.1, None), None, (1.0, 0.6), (0.6, 0.4)),
+    ],
+)
+def test_new_device_compares_offset_branches_or_defaults_positive_without_offset(
+    scan: tuple[float, float | None],
+    offset: float | None,
+    expected: tuple[float, float],
+    compared: tuple[float, float],
+) -> None:
+    half, coil = scan
+    result = flux.calibrate_device(
+        {"coil": flux.DevicePeriod(10, "mA")},
+        {} if coil is None else {"coil": coil},
+        device_name="local",
+        half=half,
+        period=1,
+        offset=offset,
+    )
+    assert (result.period, result.offset) == pytest.approx(expected)
+    assert result.compared_offsets == pytest.approx(compared)
+
+
+def test_recalibrating_local_after_a_flux_jump_preserves_direction() -> None:
+    result = flux.calibrate_device(
+        {"coil": flux.DevicePeriod(10, "mA"), "local": flux.DevicePeriod(-1, "V")},
+        {"coil": 0},
+        device_name="local",
+        half=0.3,
+        period=1,
+        offset=0.2,
+    )
+    assert result.period == -1
+    assert result.offset == pytest.approx(-0.2)
+    assert result.compared_offsets is None
+
+
+def test_recalibrating_coil_across_zero_offset_keeps_half_on_same_side() -> None:
+    result = flux.calibrate_device(
+        {"coil": flux.DevicePeriod(10, "mA")},
+        {},
+        device_name="coil",
+        half=5.1,
+        period=10,
+        offset=0.01,
+    )
+    assert result.period == 10
+    assert result.offset == pytest.approx(-0.01)
+    assert result.compared_offsets is None
+    frame = flux.FluxFrame(result.offset, {"coil": flux.DevicePeriod(result.period)})
+    assert flux.device_value_at_flux(
+        frame, {}, device_name="coil", flux=0.5
+    ) == pytest.approx(5.1)
+
+
+def test_known_direction_without_offset_wraps_offset_modulo_one() -> None:
+    result = flux.calibrate_device(
+        {"local": flux.DevicePeriod(-2), "coil": flux.DevicePeriod(10)},
+        {"coil": 2},
+        device_name="local",
+        half=-0.4,
+        period=1,
+        offset=None,
+    )
+    assert result.period == -1
+    assert result.offset == pytest.approx(0.9)
+    assert result.compared_offsets is None
+
+
+@pytest.mark.parametrize("name", ["local.bias", " "])
+def test_calibration_rejects_invalid_device_name(name: str) -> None:
+    with pytest.raises(ValueError, match=repr(name).replace(".", r"\.")):
+        flux.calibrate_device({}, {}, device_name=name, half=0, period=1, offset=None)
+
+
+@pytest.mark.parametrize(
+    ("half", "period", "offset"),
+    [
+        (float("nan"), 1, None),
+        (0, 0, None),
+        (0, float("inf"), None),
+        (0, 1, float("inf")),
+    ],
+)
+def test_invalid_scan_inputs_name_scanned_device(
+    half: float, period: float, offset: float | None
+) -> None:
+    with pytest.raises(ValueError, match="local"):
+        flux.calibrate_device(
+            {}, {}, device_name="local", half=half, period=period, offset=offset
+        )
+
+
+def test_invalid_fixed_value_names_its_device() -> None:
+    with pytest.raises(ValueError, match="coil"):
+        flux.calibrate_device(
+            {"coil": flux.DevicePeriod(10)},
+            {"coil": float("inf")},
+            device_name="local",
+            half=0,
+            period=1,
+            offset=None,
+        )
+
+
+def test_sequential_device_calibrations_recover_the_relative_flux_direction() -> None:
+    truth = flux.FluxFrame(
+        0.65, {"local": flux.DevicePeriod(1, "V"), "coil": flux.DevicePeriod(-10, "mA")}
+    )
+    local_half = flux.device_value_at_flux(truth, {}, device_name="local", flux=0.5)
+    local = flux.calibrate_device(
+        {},
+        {},
+        device_name="local",
+        half=local_half,
+        period=1,
+        offset=None,
+    )
+    fixed = {"local": 0.1}
+    coil_half = flux.device_value_at_flux(truth, fixed, device_name="coil", flux=0.5)
+    periods = {"local": flux.DevicePeriod(local.period, "V")}
+    coil = flux.calibrate_device(
+        periods,
+        fixed,
+        device_name="coil",
+        half=coil_half,
+        period=10,
+        offset=local.offset,
+    )
+    recovered = flux.FluxFrame(
+        coil.offset, {**periods, "coil": flux.DevicePeriod(coil.period, "mA")}
+    )
+    orientation = 1 if local.period > 0 else -1
+    for values in ({}, {"local": 0.17}, {"coil": -3.0}, {"local": -0.31, "coil": 1.7}):
+        expected = orientation * flux.flux_from_device_values(truth, values)
+        difference = flux.flux_from_device_values(recovered, values) - expected
+        assert difference == pytest.approx(round(difference))
+
+
 def test_constant_frame_and_unknown_projection() -> None:
     frame = flux.FluxFrame(1.5, {})
     assert flux.flux_from_device_values(frame, {}) == 1.5

@@ -157,9 +157,7 @@ uv run --directory /absolute/checkout --no-sync -- python scripts/upgrade_parame
 舊資料沒有其他線當時的 bias，轉換不是重建量測事實。
 Coil 的舊 half／int 已捨棄，正式量測前以 fluxdep 重新校準。
 
-量測 writeback 可獨立接受 signed period 與預設勾選的 offset。
-Offset 扣除其他有 period 且有 Run snapshot 值的儀器貢獻，note 也列出值為 0 者。
-被掃儀器以擬合 half 覆蓋 snapshot 舊值一次。缺席儀器不貢獻、不列 note。
+升級保留原本的 offset 分支。重新量測時，[Measure 寫回](../zcu_lab/v2/support/measure/README.md#fluxdep-writeback)另提 signed period 與預設勾選的 offset，保留已存的方向，並選離已存 offset 最近的整數分支。無需為了寫回先把舊 offset 約化；若覆寫 period 方向，也把 offset 改成 period note 裡對應的值。
 獨立 Fluxdep app 的 Export 要選 predictor 輸出路徑。若也要更新 global，依 [Fluxdep〈Export〉](../lib/zcu_tools/gui/app/fluxdep/README.md#export)選 Entry 與 Qubit。它不改 component offset；更新範圍與方向見 [ADR-0082〈量測 writeback 與獨立分析匯出〉](adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)。
 Fluxdep Export 顯示 predictor 的 offset、各儀器的 signed period、使用的譜數與警告。寫回時另列出元件及各 period 的新舊值。
 

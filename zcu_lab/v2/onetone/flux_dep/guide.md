@@ -25,7 +25,7 @@ In the picker, track the notch. Drag the red line to half flux and blue to integ
 
 ## Next step
 
-With a compatible capture and Run device snapshot, writeback offers the swept device's signed period, qubit offset, and a raw calibration record. The period keeps its old sign, initially positive. Offset is preselected and uses `0.5 − half_fit/period_s − Σ V_o/period_o`, where the sum uses only other calibrated devices at Run start. Missing values count as zero. The preview lists their contributions; review period and offset separately.
+With a compatible capture and Run device snapshot, writeback offers the swept device's signed period, qubit offset, and a raw calibration record. Writeback keeps an existing direction and uses the nearest offset branch to the stored offset. For a new direction, see the [flux writeback rules](../../../recipes/mux-guide.md#picker-handoff-and-selected-writeback). Offset is preselected. Its note lists contributions from other calibrated devices at Run start. If you change the proposed sign, also use the other offset shown in the period note.
 
 Recompute the integer bias from the accepted calibration at the other devices' current values. Verify it with a narrow one-tone sweep before two-tone spectroscopy.
 
