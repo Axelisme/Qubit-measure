@@ -23,6 +23,8 @@ from zcu_tools.analysis.readout_search import (
     round_stop_reason,
 )
 
+from zcu_lab.v2.support.readout_tuning import ReadoutAxis, format_bound_note
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
@@ -40,7 +42,7 @@ _NO_ENDPOINT = {
     "chain_r2": "No endpoint: r² = 0 in every coarse window",
     "ge_snr": "No endpoint: SNR invalid in every coarse window",
 }
-_AXIS_NAMES = ("Frequency", "Gain", "Length")
+_AXIS_NAMES: tuple[ReadoutAxis, ...] = ("Frequency", "Gain", "Length")
 _SLICE_VALUE_FORMATS = ("{:.3f} MHz", "{:.3g} a.u.", "{:.3g} µs")
 _CMAP = colormaps["viridis"]
 _INVALID_COLOR = "0.6"
@@ -290,9 +292,9 @@ def _bound_notes(space: ReadoutSearchSpace, endpoint: Point) -> list[str]:
         # Transforming or loading a boundary point can shift its last few bits.
         tolerance = 1e-9 * abs(hi - lo)
         if abs(value - hi) <= tolerance:
-            notes.append(f"{name} at upper bound")
+            notes.append(format_bound_note(name, "upper"))
         elif abs(value - lo) <= tolerance:
-            notes.append(f"{name} at lower bound")
+            notes.append(format_bound_note(name, "lower"))
     return notes
 
 

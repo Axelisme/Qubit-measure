@@ -31,9 +31,9 @@ def make_form(ctx: FormContext) -> Form[FreqCfg]:
                 Template("pi_pulse", bindings={"qubit": "$qubit"}),
             ),
             "readout": readout,
-            "freq": freq_sweep_range(ctx, kappa_halfwidth=1.0, expts=301),
+            "freq": freq_sweep_range(ctx),
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
             "reps": 1000,
-            "rounds": 10,
+            "rounds": 30,
         },
     )

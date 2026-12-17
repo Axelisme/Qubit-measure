@@ -13,8 +13,9 @@
 | 配對兩顆 qubit、校準 CZ | [Two-qubit bring-up](two_qubit/guide.md) 的位置綁定和校準路線；從[實驗清單](#two-qubit-實驗清單)選入口。 |
 | 保留多類 herald 的結果 | [Heralded 家族](heralded/README.md) 列入口、分析目標與舊 Native 檔的載入方式。 |
 | 量不依賴 classifier 的 T1 | [T1 covariance](twotone/time_domain/t1_cov/guide.md) 用雙發讀出的矩；[Readout chain T1](readout_chain_t1/guide.md) 不需要 qubit drive。 |
-| 用讀出重複性調增益、長度或頻率 | New Tab → `chain` → `ro_optimize`。[Power](chain/ro_optimize/power/guide.md)、[Length](chain/ro_optimize/length/guide.md)、[Frequency](chain/ro_optimize/freq/guide.md) 各有選點和寫回流程。 |
+| 用讀出重複性調增益、長度或頻率 | New Tab → `chain` → `ro_optimize`。[Power](chain/ro_optimize/power/guide.md)、[Length](chain/ro_optimize/length/guide.md)、[Frequency](chain/ro_optimize/freq/guide.md) 只把掃描軸獨立成欄位；其他設定跟著所選 Readout 模組。各 guide 說明選點和寫回流程。 |
 | 一次搜尋讀出頻率、增益與窗長 | [`chain/ro_optimize/auto`](chain/ro_optimize/auto/guide.md) 用連讀重複性；[`twotone/ro_optimize/auto`](twotone/ro_optimize/auto/guide.md) 用 g/e IQ 分離 SNR。Agent 可用 [`readout_tune_auto`](../recipes/README.md#讀出調參) 跑讀出鏈。 |
+| 檢查固定長度下的頻率 × gain 全圖 | [`chain/ro_optimize/freq_gain`](chain/ro_optimize/freq_gain/guide.md) 用連讀重複性掃兩軸。完成單軸與 auto 後，用於檢查邊界或可疑的峰、初看新樣品，或有時間看全圖時。Agent 可用 [`readout_tune_freq_gain`](../recipes/README.md#讀出調參)。 |
 | 改完怎麼驗收 | [Lab 離線驗收](../README.md#實驗定義的離線驗收) 的 Run、Analysis、Save 與表單快照。 |
 
 ## 套件邊界

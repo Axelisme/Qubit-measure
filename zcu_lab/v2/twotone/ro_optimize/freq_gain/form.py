@@ -27,7 +27,7 @@ def make_form(ctx: FormContext) -> Form[FreqGainCfg]:
     readout = replace(
         readout, set={**readout.set, "freq": Hidden(0.0), "gain": Hidden(0.0)}
     )
-    gain = gain_sweep_range(ctx, fallback=(0.0, 1.0), expts=31)
+    gain = gain_sweep_range(ctx, fallback=(0.0, 1.0))
     return Form(
         FreqGainCfg,
         tree={
@@ -38,10 +38,10 @@ def make_form(ctx: FormContext) -> Form[FreqGainCfg]:
                 Template("pi_pulse", bindings={"qubit": "$qubit"}),
             ),
             "readout": readout,
-            "freq": freq_sweep_range(ctx, kappa_halfwidth=0.5, expts=31),
+            "freq": freq_sweep_range(ctx),
             "gain": gain,
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
             "reps": 1000,
-            "rounds": 10,
+            "rounds": 30,
         },
     ).with_seed_metadata(readout_fallback_seed_metadata(gain=gain))

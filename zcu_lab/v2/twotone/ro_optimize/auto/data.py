@@ -48,14 +48,17 @@ class AutoOptCfg(ConfigBase):
     readout: Annotated[
         PulseReadout.Cfg,
         FieldMeta(
-            label="Readout pulse and ADC window",
+            label="Readout",
             description="Select the resonator pulse and ADC timing for reading each qubit preparation.",
         ),
     ]
     freq: Annotated[
         RangeCfg,
         FieldMeta(
-            label="Readout frequency", unit="MHz", description="Search bounds in MHz."
+            label="Readout frequency",
+            unit="MHz",
+            decimals=3,
+            description="Search bounds in MHz.",
         ),
     ]
     gain: Annotated[
@@ -63,6 +66,7 @@ class AutoOptCfg(ConfigBase):
         FieldMeta(
             label="Readout gain",
             unit="a.u.",
+            decimals=5,
             description="Search bounds in a.u.; both ends must have the same nonzero sign.",
         ),
     ]
@@ -79,6 +83,7 @@ class AutoOptCfg(ConfigBase):
         FieldMeta(
             label="Initial frequency",
             unit="MHz",
+            decimals=3,
             description="Starting readout frequency in MHz. Leave all three initial settings blank to start from the coarse look.",
         ),
     ] = None
@@ -87,6 +92,7 @@ class AutoOptCfg(ConfigBase):
         FieldMeta(
             label="Initial gain",
             unit="a.u.",
+            decimals=5,
             description="Starting signed readout gain in a.u. Leave all three initial settings blank to start from the coarse look.",
         ),
     ] = None

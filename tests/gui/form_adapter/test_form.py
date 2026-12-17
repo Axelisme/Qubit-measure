@@ -14,7 +14,7 @@ from zcu_tools.gui import form_adapter
 from zcu_tools.gui.form import FormEnv, FormErrors, FormInput, FormModel, FormState
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.parameters import DocumentSetCapture
-from zcu_tools.program.v2.sweep import SweepCfg
+from zcu_tools.program.v2.sweep import RangeCfg, SweepCfg
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
@@ -519,6 +519,36 @@ def test_sweep_decimals_decorate_only_float_endpoints(authored: bool) -> None:
     fields = {field.path[-1]: field for field in description.children}
     assert fields["start"].decimals == fields["stop"].decimals == 4
     assert fields["n"].decimals is None and fields["n"].title == "Expts"
+
+
+class PreciseRangeCfg(ConfigBase):
+    required: Annotated[RangeCfg, FieldMeta(label="Flux", unit="A", decimals=4)]
+    optional: Annotated[RangeCfg | None, FieldMeta(decimals=3)] = None
+
+
+def test_range_decimals_describe_endpoints_without_rounding_cfg() -> None:
+    env = FormEnv()
+    form = form_adapter.Form(
+        PreciseRangeCfg, {"optional": {"start": 0.12345, "stop": 0.98765}}
+    )
+    state = FormState(form.default_input(env))
+    for name, decimals in (("required", 4), ("optional", 3)):
+        description = state.describe((name,), env)
+        assert description.target is not None
+        assert description.target.decimals is None
+        assert [(field.path[-1], field.decimals) for field in description.children] == [
+            ("start", decimals),
+            ("stop", decimals),
+        ]
+
+    required = state.describe(("required",), env).target
+    assert required is not None and (required.title, required.unit) == ("Flux", "A")
+    state.write({("required", "start"): -0.123456, ("required", "stop"): 0.123456}, env)
+    cfg = form.to_cfg(require_result(state, env), env)
+    assert cfg == PreciseRangeCfg(
+        required=RangeCfg(start=-0.123456, stop=0.123456),
+        optional=RangeCfg(start=0.12345, stop=0.98765),
+    )
 
 
 class ScanPulseCfg(ConfigBase):

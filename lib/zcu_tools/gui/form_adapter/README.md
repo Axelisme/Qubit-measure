@@ -88,6 +88,6 @@ Fresh `default_input` 保存 Expression、Slot 或 Template 的原始 seed、[`S
 
 ## 依賴方向
 
-[`FieldMeta`](../../cfg_model/README.md#cfg_model--共享配置核心) 由生成器投影成 [`Display`](../form/README.md#描述一層欄位)，顯示單位不等於儲存軸單位。Sweep 的單位與精度傳給座標和 `step`，不傳給 `n`；外層保留軸標示。生成器依 [Core 的 `Display.overlay` 規則](../form/README.md#描述一層欄位)疊加 hidden／sweep 顯示政策。Nullable sweep 的分支 validator 驗投影後的實際座標；None 不跑分支驗證。
+[`FieldMeta`](../../cfg_model/README.md#cfg_model--共享配置核心) 由生成器投影成 [`Display`](../form/README.md#描述一層欄位)，顯示單位不等於儲存軸單位。`SweepCfg` 的單位與精度傳給座標和 `step`，不傳給 `n`；外層保留軸標示。`RangeCfg`（含 nullable）的精度只傳給 `start` 和 `stop`，不改變原始數值或其他顯示屬性。生成器依 [Core 的 `Display.overlay` 規則](../form/README.md#描述一層欄位)疊加 hidden／sweep 顯示政策。Nullable sweep 的分支 validator 驗投影後的實際座標；None 不跑分支驗證。
 
 `form-adapter-no-host` 禁止生成器匯入 host，C16 禁止 framework 匯入 lab。核心、生成器和前端的分工見 [ADR-0079〈模組分工與可執行依賴規則〉](../../../../docs/adr/0079-form-field-transitions.md#模組分工與可執行依賴規則)。
