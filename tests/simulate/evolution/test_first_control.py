@@ -1,6 +1,7 @@
 """Control onset queries use absolute support and the requested DC flux."""
 
 import numpy as np
+import pytest
 from numpy.testing import assert_array_equal
 from zcu_tools.simulate.evolution import (
     DriveTrack,
@@ -30,6 +31,15 @@ def test_first_microwave_control_in_each_points_readout_interval():
         first_control_ns(batch, 10.0, 18.0, dc_flux=np.array([0.3])),
         [10, 12, 18, 18, 18],
     )
+
+
+@pytest.mark.parametrize("bounds", [(np.array([1.0]), 2.0), (1.0, np.array([2.0]))])
+def test_first_control_rejects_single_element_vector_for_two_points(bounds):
+    flux = FluxSchedule(np.arange(3), np.zeros(2), np.zeros((2, 1), dtype=np.int64))
+    batch = TimelineBatch(np.arange(2), (), flux, np.full(2, 3.0))
+
+    with pytest.raises(ValueError, match=r"scalar or shape \(2,\)"):
+        first_control_ns(batch, *bounds, dc_flux=np.array([0.0]))
 
 
 def test_flux_control_uses_held_levels_and_interpolated_departure_from_dc():
