@@ -97,7 +97,7 @@ Remove `numerics.routing_cache_bytes` from the top-level `six_fluxonium.yaml`
 before restarting. The loader rejects that field, as well as the older
 `prepare_cache_bytes`, `result_memo_bytes` and `adc_cache_bytes` fields. Each
 source keeps its routing facts with the corresponding complete preparation.
-See the [six-cavity reuse rules](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#cache-budgets).
+See the [six-cavity preparation lifetime](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#preparation-lifetime).
 
 The historical measurements below describe the earlier prepare/result/ADC
 budgets. They do not measure the cost of the current preparation cache.
