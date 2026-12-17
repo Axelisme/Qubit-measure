@@ -227,7 +227,7 @@ class WorkflowControlFacet:
         return self._run_tab(run_id).run.status()
 
     def cancel(
-        self, run_id: str, scope: str = "script", *, expected: int | None = None
+        self, run_id: str, scope: str = "workflow", *, expected: int | None = None
     ) -> CancelResult:
         """Match one scope in the explicit native run, acknowledging without drain."""
         result = self._run_tab(run_id).run.cancel(run_id, scope, expected=expected)

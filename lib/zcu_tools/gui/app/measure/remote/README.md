@@ -105,7 +105,7 @@ Recipe 作者怎麼用 `read`、`set`、`select`、`command`、override 和 `che
 
 Start 和 Tunables Apply 接 [草稿讀寫](#草稿讀寫) 的 logical ops。Start 的空陣列是對 fresh defaults 套零步，省略或 null 才用 shared draft；Apply 的空陣列提交目前 tunables。Busy 時 Plan 不可編輯，單改 tunables 草稿不發布。Start／Apply 的 invalid Form 回 `form_errors` 與 path/message；拒絕操作指向 `ops[i]`。不預期的 producer 錯誤回 `controller_error`。圖名與 status 不需渲染，`workflow.figure` 才回 `png_b64`；終局後可讀最後圖組和已提交 records。
 
-`pending_question` 是 `{request_id, question_type, question, answer_schema}` 或 null。`pending_request_id`、`active_path` 和陣列 `live_paths` 是 native status 的投影。`workflow.cancel(run_id, scope, expected)` 追加 `cancelled`、`reason`、`active_path`、`candidates`；Stop 指根。Answer 要附 `run_id`、`request_id` 和答案，成功回原 `operation_id`。先比 ID；已過期或無 pending 回 `precondition_failed/question_mismatch`，附目前 pending ID 或 null；欄位錯回 `invalid_params/answer_validation`，兩種拒絕都不消耗問題。
+`pending_question` 是 `{request_id, question_type, question, answer_schema}` 或 null。`pending_request_id`、`active_path` 和陣列 `live_paths` 是 native status 的投影。`workflow.cancel(run_id, scope="workflow", expected=None)` 追加 `cancelled`、`reason`、`active_path`、`candidates`；省略 scope 取消整條 workflow，Stop 也指根。Answer 要附 `run_id`、`request_id` 和答案，成功回原 `operation_id`。先比 ID；已過期或無 pending 回 `precondition_failed/question_mismatch`，附目前 pending ID 或 null；欄位錯回 `invalid_params/answer_validation`，兩種拒絕都不消耗問題。
 
 `last_exchange` 保留最後問題、已接受答案或 null、以及 `waiting`／`submitted`／`answered`／`cancelled`；已答不等於已完成 run。問題／回答和停止邊界見 [ADR-0095〈Async 協作與控制命令〉](../../../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。Records 另回保存目錄、UTC commit time、read-order revision、具路徑的 model name、作者 record 及實際 operation 嘗試。
 
