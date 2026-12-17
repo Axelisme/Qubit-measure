@@ -116,7 +116,6 @@ def test_projective_transitions_match_full_interval_evolution(control):
             DeviceManager(),
             soccfg=soccfg,
             readout=readout,
-            families=("dop853", "flux_dop853"),
         )
     ) as source:
         acquire = request(templates=(plan_input,))
@@ -149,9 +148,7 @@ def test_projective_transitions_match_full_interval_evolution(control):
                 batch = replace(
                     plan.batch, start_ns=starts, initial_densities=projected
                 )
-                full = routing.evolve(
-                    engine, facts.source, (batch,), families=("dop853", "flux_dop853")
-                )
+                full = routing.evolve(engine, facts.source, (batch,))
                 reference.append(full.densities.diagonal(axis1=-2, axis2=-1).real)
         np.testing.assert_allclose(
             chain.transitions[0], np.stack(reference, axis=1), atol=1e-7, rtol=0

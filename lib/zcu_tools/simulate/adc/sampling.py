@@ -128,8 +128,9 @@ def sample_traces(
     in all batch models' identical state order. batches maps nonnegative
     ADC indices in declaration order to physical pulse/grid contents. Each
     content_index is flat C-order (prod(point_dims),); all ADCs must use the
-    same directional rates. Each ADC has equal positive sample counts across
-    reads and contents; different ADCs may have different grids/read counts.
+    same directional rates, including those of any ProjectionChain. Each ADC
+    has equal positive sample counts across reads and contents; different ADCs
+    may have different grids/read counts.
     reps is a nonnegative integer. identity is the complete validated local
     SamplingIdentity; its seed and full stream seed PCG64 without appending any
     suffix. FTF supplies stream (acquire_sequence,round_index,0). rtol/atol are
@@ -137,16 +138,18 @@ def sample_traces(
 
     Return RoundSignals in mapping order with owned float64 IQ arrays shaped
     (prod(point_dims)*reps,reads,samples,2), points then shots in C order.
-    ProjectionReadout shares one outcome per point/shot. ProjectionChain draws
-    each projection state conditional on the previous projection state, not the
-    CTMC endpoint. Each event draws its own CTMC path,
+    ProjectionReadout shares one outcome per point/shot. ProjectionChain
+    continues each shot from the preceding path's state at the end of its
+    read window or first control, whichever comes first. Each event draws a path,
     shared across its carriers, ADCs and windows from the earliest pulse to the
     latest sample, including gaps and ringdown. Receivers add independent per-sample noise and offset
     once after coherent superposition. There is no rounding or normalization.
     Each event starts in vacuum. This call does not diagnose residual fields
     between events or add them to the traces.
-    Calls reproduce within the same numeric/RNG version without retaining
-    paths/noisy results, mutating inputs or touching global RNG.
+    Continuation preserves the first event's seeded initial states, paths and
+    noiseless IQ. Later path draws can change realized noise but not its
+    covariance. Calls reproduce within the same numeric/RNG version without
+    retaining paths/noisy results, mutating inputs or touching global RNG.
 
     Invalid shapes, rates, populations, sample counts, reps, identity or solver
     tolerances raise ValueError. Baseline/field failures raise RuntimeError;

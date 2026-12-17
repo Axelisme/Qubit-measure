@@ -776,8 +776,9 @@ def _project_chain_point(
                 density = np.diag(leftover).astype(np.complex128)
                 for state, output in outputs.items():
                     density += pending[state] * output
+            else:
+                marginal = pending @ departure
             departures.append(departure)
-            marginal = pending @ departure
     return _PointChain(
         initial,
         tuple(free),

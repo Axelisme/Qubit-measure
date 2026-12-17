@@ -40,7 +40,8 @@ class PreparedRawShots:
     batches: constructor mapping from unique nonnegative ADC indices to ReadoutBatch;
         retained as an immutable tuple of (channel,batch) pairs. Each
         batch.content_index is flat C-order (prod(point_dims),), and the state
-        labels and directional rates must agree across receivers. Sample
+        labels and directional rates must agree across receivers, and chain
+        rates must match every receiver's model. Sample
         counts may differ by read, but must agree across contents of one ADC.
         Numeric records own immutable data; opaque envelopes remain
         caller-owned and must stay deterministic.
@@ -199,7 +200,11 @@ class ADCRawShots:
         ProjectionChain carries each shot's path state to the next event via
         the remaining free time and departure table. Within each event, initial
         states and CTMC paths are shared across carriers, ADCs and grids,
-        including multi-jump tails and gaps. No raw is shifted to fit round sums.
+        including multi-jump tails and gaps. Continuation preserves the first
+        event's initial states, paths and noiseless IQ for the same seed.
+        Noise is drawn after all paths; later paths can change the realized
+        noise but not its covariance or same-version seeded reproducibility.
+        No raw is shifted to fit round sums.
         """
         return self._materialize(reps, avg_level, cancel=None)
 

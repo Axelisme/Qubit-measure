@@ -90,4 +90,5 @@ def test_next_read_starts_from_the_same_shots_terminal_path_state(mode):
             receiver=replace(model.receiver, noise_covariance=np.eye(2) * 25),
         ),
     )
+    # With noise enabled, repeatability is a guarantee within one numeric version.
     assert_array_equal(sample(chain, noisy), sample(chain, noisy))
