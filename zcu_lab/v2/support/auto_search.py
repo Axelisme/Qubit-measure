@@ -57,6 +57,34 @@ def search_space(
     )
 
 
+def initial_point(
+    space: ReadoutSearchSpace,
+    freq: float | None,
+    gain: float | None,
+    length: float | None,
+) -> Point | None:
+    """Return the start in MHz, signed gain and µs, or None when all are blank.
+
+    Raise ValueError if only some values are set or any lies outside its range.
+    Call from cfg validation before Run.
+    """
+    if freq is None and gain is None and length is None:
+        return None
+    if freq is None or gain is None or length is None:
+        raise ValueError("Fill in all three initial values or leave all three blank.")
+    point = (freq, gain, length)
+    for name, value, bounds in zip(
+        _AXIS_NAMES, point, (space.freq, space.gain, space.length), strict=True
+    ):
+        lower, upper = sorted(bounds)
+        if not lower <= value <= upper:
+            raise ValueError(
+                f"Initial {name.lower()} {value:g} is outside the "
+                f"{name.lower()} range {lower:g}–{upper:g}"
+            )
+    return point
+
+
 @dataclass(frozen=True)
 class AutoSearchView:
     """One moment of a readout search, for plotting and reporting.
