@@ -6,7 +6,7 @@
 
 Optional **Reset** → preparation I/π → R1 off/on → wait → middle I/π → R2. The three binary choices give eight branches at every gain. I uses the same π pulse at zero gain; R1 off uses zero gain but still triggers the ADC. The R1-to-R2 interval is matched across branches. R1 on and R2 both use the swept gain.
 
-- Calibrate **Qubit π pulse** for both rotations. Set the **Readout gain** range. In count-based sweep modes, **Expts** sets the number of gain points. Check frequency and timing in **Readout pulse and ADC window**; keep both ADC windows covered and disjoint.
+- Calibrate **Qubit π pulse** for both rotations. The **Readout gain** range starts at 0.5 to 1.41 times the captured readout gain. It keeps the sign and clips both endpoints to [−1, 1]. If the gain is zero or there is no readout module, it starts at 0.0–1.0. In count-based sweep modes, **Expts** sets the number of gain points. Check frequency and timing in **Readout pulse and ADC window**; keep both ADC windows covered and disjoint.
 - **Wait after R1** is extra time after the generator pulse and its post-delay, not after ADC closure. It starts at 0.01 × T1; **Qubit relaxation wait** after R2 starts at 5 × T1. Without T1, the waits start at 0.3 µs and 150 µs; enter them if T1 is invalid.
 - Start readout `post_delay` at `5/(2πκ)` µs for linewidth κ in MHz. Compare herald → nominal Xπ at that wait and at a longer one when calibrating it.
 

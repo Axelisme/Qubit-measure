@@ -6,7 +6,7 @@
 
 Optional **Reset** → omit or apply the calibrated **Qubit π pulse** → readout.
 
-- Calibrate the **Qubit π pulse** and hold readout frequency and gain fixed. Set **ADC window** to cover the SNR rise and leveling off. At every point the RF pulse duration is the largest rounded window plus 0.11 µs. Check that the RF pulse reaches the receiver in time to cover the ADC window.
+- Calibrate the **Qubit π pulse** and hold readout frequency and gain fixed. The **ADC window** range starts at one quarter to four times the captured readout module’s ADC window, or 0.5–5.0 µs without a readout module. Adjust it to cover the SNR rise and leveling off. At every point the RF pulse duration is the largest rounded window plus 0.11 µs. Check that the RF pulse reaches the receiver in time to cover the ADC window.
 - For **Readout pulse and ADC window**, check the timing at the receiver. For readout `post_delay`, start at `5/(2πκ)` µs for linewidth κ in MHz. Compare herald → nominal Xπ at that wait and at a longer one when calibrating this delay.
 - **Qubit relaxation wait** starts at 5 × T1 (150 µs if absent). Enter a wait if T1 is invalid.
 - **IQ skew penalty weight** of 0 ranks by SNR alone. A positive weight lowers the score for unequal spreads or uncancelled skew along the separation axis.
