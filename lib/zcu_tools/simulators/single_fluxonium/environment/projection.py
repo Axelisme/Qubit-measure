@@ -194,6 +194,8 @@ class ProjectionRunner:
         return ProjectionEvolution(
             ProjectionChain(
                 initial.reshape((*point_dims, states)),
+                self.source.model((0,)).rates_per_ns,
+                tuple(np.zeros(point_dims) for _ in transitions),
                 tuple(
                     values.reshape((*point_dims, states, states))
                     for values in transitions

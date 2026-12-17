@@ -123,13 +123,12 @@ class EventPlanMemo:
     def chain_cdf(self, event_index: int, rows: Callable[[], RealArray]) -> RealArray:
         """Reuse deterministic conditional CDF rows only while the batch is live."""
         with self._lock:
-            if self._chain_cdfs is not None and event_index in self._chain_cdfs:
-                return self._chain_cdfs[event_index]
-        cdf = rows().cumsum(axis=-1)
-        with self._lock:
-            if self._chain_cdfs is not None:
-                return self._chain_cdfs.setdefault(event_index, cdf)
-        return cdf
+            cdfs = self._chain_cdfs
+            if cdfs is not None:
+                if (cdf := cdfs.get(event_index)) is None:
+                    cdf = cdfs[event_index] = rows().cumsum(axis=-1)
+                return cdf
+        return rows().cumsum(axis=-1)
 
 
 def physical_shots(

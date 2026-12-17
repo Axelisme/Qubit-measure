@@ -12,7 +12,7 @@
 
 `ftf` 的 `workers` 是環境內 Evolution 的平行寬度，直接呼叫預設為 1。GUI、Notebook 怎麼留 CPU 給主機，見 [lab 的 workers 設定](../../../../../zcu_lab/simulation_envs/README.md#workers-與-startup-preparation)；平行和 BLAS 限制見 [Evolution 的執行契約](../../../simulate/evolution/README.md#accuracy-failures-and-lifecycle)。
 
-`families` 限制 FTF 交給 Evolution 的所有 spans，含投影續算；未知名稱在建構時拒絕。`history` 可借用同一個 `RoutingHistory` 跨模型重建，FTF 關閉時不清除借來的 history。取數結束後才清它；清除不重設抽樣或時鐘。FTF 不提供每段指定算法的工廠參數。候選、guard 及沒有可用算法時如何處理，見 [ADR-0078 的 Evolution 邊界](../../../../../docs/adr/0078-evolution-module-boundary.md)和 [Evolution〈Decision graph〉](../../../simulate/evolution/README.md#decision-graph)。哪些機制值得加入、哪些條件只保證能算，見 [ADR-0086](../../../../../docs/adr/0086-simulator-charter.md#支援格與模擬器邊界)。
+`families` 限制 FTF 交給 Evolution 的 spans，含第一個控制起的投影續算。無控制的讀出間隔不走選路。未知名稱在建構時拒絕。`history` 可借用同一個 `RoutingHistory` 跨模型重建，FTF 關閉時不清除借來的 history。取數結束後才清它；清除不重設抽樣或時鐘。FTF 不提供每段指定算法的工廠參數。候選、guard 及沒有可用算法時如何處理，見 [ADR-0078 的 Evolution 邊界](../../../../../docs/adr/0078-evolution-module-boundary.md)和 [Evolution〈Decision graph〉](../../../simulate/evolution/README.md#decision-graph)。哪些機制值得加入、哪些條件只保證能算，見 [ADR-0086](../../../../../docs/adr/0086-simulator-charter.md#支援格與模擬器邊界)。
 
 <a id="startup-preparation"></a>
 
@@ -96,11 +96,11 @@ FTF 用 PFB 篩選前的物理 tones 呼叫 [ADC 殘場診斷](../../../simulate
 
 <a id="projective-chain-construction"></a>
 
-[`evolve_projection_chain`](cavity.py) 對每點取首次投影時的正規化 density diagonal。之後需要續算的 DC 能態從 rank-1 density 和真空腔場開始，以下一事件起點的正規化布居為一列轉移。FTF 不用 IQ 分類去定義這些態，ADC 的讀出跳變也不回饋轉移列。容差、負值處理與採樣見 [ADC 的布居與投影契約](../../../simulate/adc/README.md#projection-readout-and-sampling)；終端單讀在取樣前遇到非法布居會記 `FTFNumericUse.rejected_rows` 並傳回 `PopulationValidationError`。
+[`evolve_projection_chain`](cavity.py) 將首次讀出起點的 DC 布居交給 ADC。兩次讀出之間，FTF 向 Evolution 查[第一個控制時刻](../../../simulate/evolution/README.md#public-entry-points)。在這之前，FTF 用 ADC 的跳躍率閉式解推進布居，不送選路。若磁通在讀出起點尚未回 DC，續算從該起點開始，自由時間為零。
 
-`projection_weight_floor` 按 [ADR-0094 的逐點 identity 規則](../../../../../docs/adr/0094-simulation-readout.md#projective-chain) 判定。設為 0 時，FTF 連零權重列也不因 floor 略過。固定初態與未剪轉移列時，各層 `ftf.projection_identity_weight` 的和是路徑 total variation 的上界，不含 solver 或硬體 I/Q 誤差。見[投影 floor 的 TV 界](../../../../../docs/discussions/2026-11-17-projection-markov-chain-readout.md)及 [FTF 同模型 floor 對照](../../../../../docs/discussions/2026-11-22-ftf-projection-weight-floor.md#markov-接替後驗的是什麼)。
+有控制時，FTF 用控制開始時的布居套 `projection_weight_floor`。保留的 DC 能態各從 rank-1 density 續算到下一讀。略過的列使用單位矩陣，設零門檻則保留全部態。無控制的間隔不套門檻。FTF 將自由時間與控制後轉移列交給 [ADC 投影鏈](../../../simulate/adc/README.md#projection-chain-sampling)，由 ADC 計算整段的表並在逐發路徑接續跳躍。FTF 不用 IQ 分類來定態。終端單讀若遇非法布居，記 `FTFNumericUse.rejected_rows` 並拋 `PopulationValidationError`。
 
-FTF 向 Evolution 查最終 spans，再逐段交接 density 和腔場。第一段與每次投影從真空開始；其他段承接前一段 [CavityDrive 選出的末場](../physics/README.md#cavity-drive-composition)。FTF 以絕對時間把場和 ringdown 交給下一段，並把段平均的 Stark 位移與受驅動退相干打包成 `SegmentShift`，不把瞬時場或腔 Fock 態加到演化空間。無投影又無前段腔驅動的 template 走整批演化，不走這個逐段接續。
+每次投影將腔場重設為真空。到第一個控制前，FTF 對每個 DC 態推進自己的腔場。這假設自由時間內腔場一直看見該態，不依逐發跳躍重算。控制開始後，FTF 按 Evolution 的 spans 交接 density 與[選出的末場](../physics/README.md#cavity-drive-composition)，每個 span 只通過一次。段平均 Stark 位移與退相干交給 `SegmentShift`，演化空間不加腔 Fock 態。無投影、無前段腔驅動的 template 走整批演化。
 
 一次 composition 配一個 512 MiB 的 `CavityAverageCache`，供平坦脈衝的 moments 與所有態的末場共用。不另為投影 nodes 設 memo；退離 composition 就清除。鍵、准入和 shaped span 的求解由 [ADC cavity span](../../../simulate/adc/README.md#cavity-span) 定義。512 MiB 及兩路共用由 designer 代裁，使用者未覆核，見[以命中率與 RSS 取捨容量的對照](../../../../../docs/discussions/2026-11-21-projective-span-reuse.md#結果)。其中的歷史前綴數字不能當現行 Markov nodes 的容量量測。
 
@@ -132,7 +132,7 @@ Stark 位移若反轉相鄰能態，FTF 繼續原色散計算並保留態的順�
 
 FTF 的[共用準備快取](../../README.md#preparation-cache)可跨 acquire 保留首輪 split 或 full batch。另有 256 筆的維度 LRU；準備淘汰或選路改變時，若維度仍命中，就重跑 full batch、略過 pilot。快照、物理／數值 revision 或 Engine 更換，準備失敗、準備途中取消或關閉時，清空兩份快取。已開 session 的後續輪換 DC 仍保留該 session 維度；新 acquire 則按當前內容決定。
 
-同點的中間投影單元只有在真空起算、恆定磁通、單 span、單 flat tone、相對脈衝支撐與時長完全匹配時，才可能重用已算的 source row。宣告為啟用且有非空支撐的 microwave track 重疊時，即使 gain 為零也不重用。各單元各自套 floor，終端單元另算以保留完整 density。條件見 [`flat_cell_keys`](_cell_reuse.py)。
+
 
 [`FTFSource.envelope_encoder`](runtime.py) 只為不可變脈衝 envelope 保留內容指紋，不取代對借用陣列的重讀。位元組計量、SHA256 鍵與停用 residency 的行為見 [`EnvelopeEncoder`](preparation.py)。用於[旋轉波近似（RWA）探針](../../../simulate/evolution/README.md#workplan-and-cache-ownership)的 memo 在該次 preparation 結束、失敗或取消時退役，不成為跨 acquire 的快取。直接呼叫 source 需自行序列化，透過 binding 呼叫由 binding 負責。
 
@@ -146,7 +146,7 @@ FTF 在建各投影轉移層及推進一個 span 的各 node 前查 Stop。收�
 
 ### Debug capture
 
-由 `numerics.debug_capture` 開啟，不需要同時開 telemetry。[Simulators〈Debug capture〉](../../README.md#debug-capture) 定義 manifest 的格式、有效設定與失敗時的記錄。FTF 在 `metadata.ftf.projective_spans` 用 Engine `capture_id` 對回 C-order `point`、絕對 `span_ns`、`round_index` 和來源 `event_index`。`nodes` 將十進位字串的 Engine row ID 對到 DC 能態索引。首次投影前，event 與態都是 `null`。Row ID 可能在不同 span 或輪次重現，先查 capture ID；重用 preparation 不新增 evolve 的記錄。
+由 `numerics.debug_capture` 開啟，不需要同時開 telemetry。[Simulators〈Debug capture〉](../../README.md#debug-capture) 定義 manifest 的格式、有效設定與失敗時的記錄。FTF 在 `metadata.ftf.projective_spans` 用 Engine `capture_id` 對回 C-order `point`、絕對 `span_ns`、`round_index` 和來源 `event_index`。`nodes` 將十進位字串的 Engine row ID 對到 DC 能態索引。首次投影前，event 與態都是 `null`。自由時間沒有 Engine capture。Row ID 可能在不同 span 或輪次重現，先查 capture ID；重用 preparation 不新增 evolve 的記錄。
 
 <a id="routing-telemetry"></a>
 
@@ -156,7 +156,7 @@ FTF 在建各投影轉移層及推進一個 span 的各 node 前查 Stop。收�
 
 `extras` 記整次的維度決定，不逐輪改寫。`ftf.selected_dimension` 可在選擇未完成時為 `null`。`ftf.dimension_reused` 表示沿用之前同內容選出的維度，不代表這次沒有演化。`ftf.pilot_point` 是整個 C-order acquire 的索引；`ftf.pilot_drop` 看被捨去的最大 entry；`ftf.pilot_error` 看補零的驗算和上限解。未驗算時 error 是 `null`，價格不足和誤差過大可用 `ftf.pilot_verify_price_skipped` 區分。價格欄位對應[維度選擇](#dimension-selection)的候選、實測上限耗時、工作波數、估計驗算成本與可省時間；`ftf.pilot_wall_s` 含在 pilot 上花的時間，與 `evolve_wall_s` 有交集，不另加到總 wall。其餘欄位鍵見 [runtime 的維度 telemetry](runtime.py)。
 
-用 C-order 點與邏輯事件轉移索引最新成功 preparation 的陣列，最後一項對應通往 terminal 的轉移。`ftf.projection_continued_states` 計實際續算的來源態，不含重用。`ftf.projection_identity_weight` 加總以 identity 代替的來源權重。兩者不計首次投影前的演化或半古典腔場 branches。終端單讀或沒有成功求解時兩陣列為空；重用沿用原診斷值。
+用 C-order 點與邏輯事件轉移索引最新成功 preparation 的陣列，最後一項對應通往 terminal 的轉移。`ftf.projection_continued_states` 計實際續算的來源態。`ftf.projection_identity_weight` 加總控制開始時以 identity 代替的來源權重。無控制的間隔兩者都是零。兩者不計首次投影前的演化或半古典腔場 branches。終端單讀或沒有成功求解時兩陣列為空；重用沿用原診斷值。
 
 <a id="projective-migration-evidence"></a>
 

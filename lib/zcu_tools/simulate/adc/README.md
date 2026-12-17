@@ -84,9 +84,11 @@ Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedS
 
 ### Projection chain sampling
 
-`ProjectionChain` 收首次 `(*point_dims,S)` 布居和後續各事件 `(*point_dims,S,S)` 的 `[previous_projection_state,next_projection_state]` 轉移表。無後續事件傳空 tuple。不展開所有 outcome histories，不套新 projection floor，也不拿 IQ 分類當態。以供應的轉移表（含 identity rows）逐事件抽投影態；事件內 CTMC 終態不影響下一列的選擇。[FTF 投影構造](../../simulators/ftf/environment/README.md#projective-chain-construction)說明環境怎麼產生轉移列。
+`ProjectionChain(initial, rates_per_ns, free_ns, departures)` 收首次 `(*point_dims,S)` 布居與共用的 `[target,source]` 方向率。每對相鄰讀出給一個 `(*point_dims,)` 自由時間，以及 `(*point_dims,S,S)` 的 `[source,target]` 控制後轉移表。沒有控制時，自由時間是整段，控制後轉移表是單位矩陣。只有一讀時，兩個 tuple 都傳空。ADC 用 [`jump_transfer`](_jump_transfer.py) 算自由時間的閉式轉移，再乘控制後轉移表，得到 `chain.transitions`。逐發準備要求各 ADC 模型的方向率與鏈相同。
 
-逐發 raw 和 trace 都保留同一 shot index 的跨事件／ADC 配對。事件內有入射場且有觀測的 ADC 共用該組 CTMC path，receiver noise 獨立；不觀測就不為該組抽事件內跳躍。跳躍保存腔場記憶，路徑經過 gaps 及最後一個 emitted sample。變更表示法應保留 joint IQ 分佈而非只有各 read 邊際。同一物理模型且無投影 floor 近似時，同一鏈的枚舉與逐發 chain 抽樣等分佈。此結論不涵蓋使用不同 floor 或跨事件保留腔場的 history model，也不承諾改表示法後同 seed 逐發一致。重現以相同 inputs、`SamplingIdentity` 和數值／RNG 版本為限；不碰全域 RNG。
+逐發 raw 和 trace 用同一發在讀窗終點或第一個控制開始時的態，以較早者為準。ADC 用閉式轉移補完剩餘自由時間，再抽下一讀的起始態。控制若在讀窗內開始，該次 IQ 仍用不含控制的路徑。不觀測就不抽事件內跳躍，改用整段轉移表。第一讀的亂數消耗不變，最後一讀不計算續接。
+
+同事件有入射場且有觀測的 ADC 共用 CTMC 路徑，各 receiver 獨立加噪。讀窗內的跳躍保留腔場記憶。`ProjectionReadout` 的各事件仍從各自的條件布居抽樣。相同輸入、`SamplingIdentity` 和數值／RNG 版本可重現結果，不用全域 RNG。
 
 ### Integrated chain statistics
 
@@ -102,9 +104,9 @@ Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedS
 
 `materialize_cancellable(..., cancel=...)` 只在此次借查詢：入口、各事件、各共享 ADC content 的點組後及交付前檢查；遇 Stop 拋 `simulate.boundary.Cancelled`，不回部分結果。未觀察到 Stop 時與無查詢的呼叫同 RNG、同結果。哪些 acquire 需要 raw、哪些 getter 才延遲物化，見 [Program raw materialization](../../program/v2/simulation/README.md#raw-materialization)。
 
-要重用 deterministic raw plan，用 `RawPlanOwner.bind(prepared, identity)`。Owner 以 prepared **物件身分**只保留當批 memo。換批（即使 A→B→A）先退役舊 generation；明示 `retire()` 清除當批，下一次 bind 才建新的。Chain 的 CDF 在同一 active generation 每事件並行最多算一次。已交付來源保留原輸入，退役後可重算但不回填任一 memo。直接 bind 與 trace 不用 owner。[ADR-0094〈Integrated raw〉](../../../../docs/adr/0094-simulation-readout.md#integrated-raw)說明環境退役責任。
+要重用 deterministic raw plan，用 `RawPlanOwner.bind(prepared, identity)`。Owner 以 prepared **物件身分**只保留當批 memo。換批（即使 A→B→A）先退役舊 generation；明示 `retire()` 清除當批，下一次 bind 才建新的。每個事件的條件轉移 CDF 在同一 active generation 只算一次。已交付來源保留原輸入，退役後可重算但不回填任一 memo。直接 bind 與 trace 不用 owner。[ADR-0094〈Integrated raw〉](../../../../docs/adr/0094-simulation-readout.md#integrated-raw)說明環境退役責任。
 
-同批、同模型、detuning bits 相同可共用 driven solve。一個 waveform 的 incident／detuning bits 相同時，two-mode vacuum table 可共用關閉前完全相等的 float64 pulse age，限 4 MiB；不合併鄰近時刻，ringdown 或不匹配照原求解，解調仍用原絕對時間。Cache 不存 RNG、跳躍、雜訊、IQ 或 Stop query；重用不改 seeded 輸出。
+同批、同模型、detuning bits 相同可共用 driven solve。一個 waveform 的 incident／detuning bits 相同時，two-mode vacuum table 可共用關閉前完全相等的 float64 pulse age，限 4 MiB；不合併鄰近時刻，ringdown 或不匹配照原求解，解調仍用原絕對時間。Cache 不存 RNG、抽到的態、跳躍、雜訊、IQ 或 Stop query。重用不改 seeded 輸出。
 
 | Raw 路徑 | 適用條件與 fallback |
 | --- | --- |
