@@ -688,12 +688,13 @@ class SingleFluxoniumSource:
         layouts or untriggered cavity drives. Changed settings raise ValueError;
         a closed source raises RuntimeError.
 
-        Triggered nonterminal blocks project into DC rank-1 outcomes and continue
-        through routing.evolve. States below numerics.projection_prune_floor use
-        identity transition rows. Only ADC normalization repairs probabilities.
-        The preparation retains terminal populations, receiver inputs, path and
-        routing facts, plus the Markov chain and author-only projection_diagnostics
-        for projected reads. Evolution cuts at projection starts, without enumerating histories.
+        Triggered nonterminal blocks project into DC rank-1 outcomes. Readout
+        intervals use exact jump transfer until the first control; then routing.evolve
+        continues states at or above numerics.projection_prune_floor. Below that
+        floor the controlled part uses identity rows. Only ADC normalization
+        repairs probabilities. Preparation retains terminal populations, receiver
+        inputs, path and routing facts, plus the Markov chain and author-only
+        projection_diagnostics for projected reads. It does not enumerate histories.
 
         Cache keys cover complete templates, layout, mode, reps, calibration,
         settings, snapshot and numeric versions. Residual field warnings are issued
@@ -735,7 +736,10 @@ class SingleFluxoniumSource:
                 )
                 try:
                     projected = runner.prepare(
-                        plans, request.point_dims, families=self._families
+                        plans,
+                        request.point_dims,
+                        dc_flux=np.array([facts.model.dc_flux]),
+                        families=self._families,
                     )
                 finally:
                     self.evolve_wall_s = sum_stage_seconds(
