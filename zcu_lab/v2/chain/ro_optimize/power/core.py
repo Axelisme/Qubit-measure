@@ -25,6 +25,7 @@ from zcu_tools.program.v2 import Pulse, PulseReadout, SweepCfg, TimelineBuilder
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
     TuningSelection,
+    require_tuning_gain_sweep,
     require_tuning_waveform,
     tuning_pick,
     tuning_reducer,
@@ -102,16 +103,7 @@ class ReadoutTunePowerCfg(ConfigBase):
 
     _validate_readout = field_validator("readout")(require_tuning_waveform)
 
-    @field_validator("gain")
-    @classmethod
-    def _validate_gain_sweep(cls, sweep: SweepCfg) -> SweepCfg:
-        if not (0 < abs(sweep.start) <= 1 and 0 < abs(sweep.stop) <= 1):
-            raise ValueError(
-                "Gain sweep endpoints must be nonzero with magnitude at most 1."
-            )
-        if (sweep.start < 0) != (sweep.stop < 0):
-            raise ValueError("Gain sweep endpoints must have the same sign.")
-        return sweep
+    _validate_gain_sweep = field_validator("gain")(require_tuning_gain_sweep)
 
 
 class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg]):
