@@ -103,7 +103,7 @@ T1 用第一輪第一個等待點的第一個 cycle（16 發）當參考。讀�
 
 ## Mux qubit numeric cores
 
-Mux drive scan 將各參與 tone 的座標依點配對，不取 Cartesian product。座標與 IQ 陣列按 `tone_indices` 對應原始 tone 位置；partial IQ 的 NaN 不當成已取數。查各 core 的 cfg、`run` 與 `AXES_SPEC`。例如 [`prepare_frequency_scan`](mux/twotone_spectrum/core.py) 和 [`prepare_amplitude_scan`](mux/amp_rabi/core.py) 準備每 tone 的量化格點，不執行取數；[Mux GE guide](mux/singleshot_ge/guide.md#read-the-figures) 分開說明 Live 的 probe row 與 Analyze 的準備態配色。[GE 共用模型診斷](../../lib/zcu_tools/experiment/README.md#ge-模型診斷)說明診斷圖，名稱由各 core 決定。Lab 的無 GUI 數值 helpers 不經 `support/measure/` 取得資料。
+Mux drive scan 用 [`RangeCfg`](../../lib/zcu_tools/program/v2/sweep.py) 表示各 tone 的端點，點數由實驗共用。各參與 tone 的座標依點配對，不取 Cartesian product。座標與 IQ 陣列按 `tone_indices` 對應原始 tone 位置；partial IQ 的 NaN 不當成已取數。查各 core 的 cfg、`run` 與 `AXES_SPEC`。例如 [`prepare_frequency_scan`](mux/twotone_spectrum/core.py) 和 [`prepare_amplitude_scan`](mux/amp_rabi/core.py) 準備每 tone 的量化格點，不執行取數；[Mux GE guide](mux/singleshot_ge/guide.md#read-the-figures) 分開說明 Live 的 probe row 與 Analyze 的準備態配色。[GE 共用模型診斷](../../lib/zcu_tools/experiment/README.md#ge-模型診斷)說明診斷圖，名稱由各 core 決定。Lab 的無 GUI 數值 helpers 不經 `support/measure/` 取得資料。
 
 ## 序列與量化入口
 

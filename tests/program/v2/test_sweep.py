@@ -1,6 +1,25 @@
 import pytest
 from pydantic import ValidationError
+from zcu_tools.program.v2 import RangeCfg
 from zcu_tools.program.v2.sweep import SweepCfg
+
+
+@pytest.mark.parametrize(
+    ("start", "stop"), [(-0.423, -0.15), (-0.15, -0.423), (0.0, 0.0)]
+)
+def test_range_preserves_finite_endpoints(start: float, stop: float) -> None:
+    cfg = RangeCfg(start=start, stop=stop)
+    assert (cfg.start, cfg.stop) == (start, stop)
+
+
+@pytest.mark.parametrize("field", ["start", "stop"])
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_range_rejects_nonfinite_endpoints(field: str, value: float) -> None:
+    endpoints = {"start": 0.0, "stop": 0.0}
+    endpoints[field] = value
+    with pytest.raises(ValidationError, match="finite") as error:
+        RangeCfg(**endpoints)
+    assert error.value.errors()[0]["loc"] == (field,)
 
 
 @pytest.mark.parametrize("value", [float("inf"), float("-inf")])

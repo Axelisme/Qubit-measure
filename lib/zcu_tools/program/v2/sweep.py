@@ -8,6 +8,24 @@ from pydantic import Field, model_validator
 from zcu_tools.cfg_model import ConfigBase
 
 
+class RangeCfg(ConfigBase):
+    """A continuous range with no point count, in the unit of the field that holds it.
+
+    start and stop are finite; either order is allowed and they may be equal. Raises ValueError for
+    nan or inf. Rules on sign, order, distinct ends or the point count belong to the experiment that
+    holds the field.
+    """
+
+    start: Annotated[
+        float,
+        Field(allow_inf_nan=False, description="First scan value in experiment units."),
+    ]
+    stop: Annotated[
+        float,
+        Field(allow_inf_nan=False, description="Last scan value in experiment units."),
+    ]
+
+
 class SweepCfg(ConfigBase):
     start: Annotated[float, Field(allow_inf_nan=False)]
     stop: Annotated[float, Field(allow_inf_nan=False)]
