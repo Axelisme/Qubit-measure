@@ -274,7 +274,7 @@ def test_projection_chain_matches_per_history_reference(levels: int, points: int
     with closing(source), closing(AnswerEngine(prefix, transitions)) as engine:
         expected, counts, losses, _ = history_oracle(prefix, transitions)
         actual = ProjectionRunner(engine, source, basis, 0.0, None).prepare(
-            (plan,), (points,), dc_flux=np.zeros(1)
+            (plan,), (points,)
         )
         chain = expect_chain(actual.readout)
         np.testing.assert_array_equal(chain.initial, prefix)
@@ -300,7 +300,7 @@ def test_floor_adopts_solver_rows_per_point_and_bounds_path_error():
         exact_paths, _, _, _ = history_oracle(prefix, transitions)
         expected, counts, losses, masks = history_oracle(prefix, transitions, floor)
         actual = ProjectionRunner(engine, source, basis, floor, None).prepare(
-            (plan,), (3,), dc_flux=np.zeros(1)
+            (plan,), (3,)
         )
         chain = expect_chain(actual.readout)
         np.testing.assert_array_equal(chain.initial, prefix)
@@ -333,7 +333,7 @@ def test_solver_identity_rows_still_count_as_continued_states():
     source, basis, plan = projection_inputs(2, 1, events=2)
     with closing(source), closing(AnswerEngine(prefix, transitions)) as engine:
         actual = ProjectionRunner(engine, source, basis, 0.4, None).prepare(
-            (plan,), (1,), dc_flux=np.zeros(1)
+            (plan,), (1,)
         )
         chain = expect_chain(actual.readout)
         np.testing.assert_array_equal(chain.transitions[0], [np.eye(2)])
@@ -361,7 +361,7 @@ def test_floor_at_control_start_only_solves_adopted_controlled_points():
         closing(AnswerEngine(prefix, transitions)) as engine,
     ):
         actual = ProjectionRunner(engine, source, basis, 0.24, None).prepare(
-            (plan,), (3,), dc_flux=np.zeros(1)
+            (plan,), (3,)
         )
 
     # Point 0 gains a source above floor before its drive. Point 1 prunes g;
