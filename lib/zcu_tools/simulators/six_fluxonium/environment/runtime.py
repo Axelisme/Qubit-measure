@@ -149,7 +149,8 @@ class SixFluxoniumSource:
     physical parameters. The public sources tuple is ordered Q1..Q6, independent
     of YAML mapping order. Each source exposes the effective settings last sent
     to that circuit's physics preparation, including its routed receiver/flux.
-    Each preparation_cache follows `Simulators <../../README.md#preparation-cache>`_.
+    Each preparation_cache is a
+    zcu_tools.simulators.preparation_cache.PreparationCache.
     A circuit's input change or failed preparation (including cancellation) clears
     only that circuit's cache; close clears all six.
     Each preparation receives the sum of local and coil

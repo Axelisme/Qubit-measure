@@ -21,10 +21,11 @@ class PreparationCache(Generic[T]):
     dataclasses, mappings, tuples, frozensets and scalar data, not models or sampling
     identities. Shared objects across entries are charged again.
 
-    max_bytes is a nonnegative byte budget (4 GiB by default). Adjust it between
-    calls; the next get or put applies it. Zero disables residency. A positive
-    budget retains at least the most recently inserted entry, even if it alone
-    exceeds the budget. Active caller references are outside the budget.
+    max_bytes is a nonnegative integer byte budget (4 GiB by default). Invalid
+    values raise ValueError at construction. Adjust it between calls; the next
+    get or put applies it. Zero disables residency. A positive budget retains
+    the most recently used entry, even if it alone exceeds the budget. Insertion
+    counts as use. Active caller references are outside the budget.
     builds and hits count misses and hits cumulatively, even across clear().
     resident_bytes includes retained records, keys, metadata and LRU storage,
     and is zero when empty.

@@ -37,9 +37,11 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 **規則。** FTF、單比特（含 integer）與六比特的每個腔都使用 [`PreparationCache`](preparation_cache.py)。每筆保存無噪音準備和它的選路紀錄。重用前重新比價，選路改變就重算該筆。選路紀錄和準備一起保存與淘汰，避免準備還在卻已無法驗證重用。每輪仍抽新樣本。
 
-預設容量是 4 GiB。六比特的六腔合計使用這個預算，各腔獨立分配六分之一。超過容量時先淘汰最久沒用的一筆。正容量一定保留最新一筆，即使這一筆單獨超出預算，讓同一支大型程式的下一輪仍可重用。設為 0 不保留準備。
+預設容量是 4 GiB。六比特的六腔合計使用這個預算，各腔獨立分配六分之一。超過容量時先淘汰最久沒用的一筆。容量為正時保留最近用過的一筆，即使該筆單獨超出預算。剛放入也算用過，命中會更新使用順序。設為 0 不保留準備；建構時給非整數或負值拋 `ValueError`。
 
 各 source 的 `preparation_cache` 可讀取 `builds`（查無準備的次數）、`hits`（找到準備的次數，含重新比價未通過的命中）、`resident_bytes`（目前占用位元組），並可在呼叫之間調整 `max_bytes`。快取容量不限制程序總記憶體。
+
+選路紀錄怎麼產生和重驗，見 [Evolution〈Evolve-local preparations and caller reuse〉](../simulate/evolution/README.md#evolve-local-preparations-and-caller-reuse)；呼叫端與 Engine 的所有權分界見 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
 
 **依據。** 使用者 2026-12-17 裁定三個環境共用同一套快取，預設容量都是 4 GiB，六比特以六腔合計。這項裁定長期有效。
 

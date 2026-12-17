@@ -195,6 +195,8 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 以原 `ModelSource`、保存的紀錄、相同的 `budget`、有效 `families` 和 `routes` 呼叫 [`routing.reuse`](../routing.py)。它以目前 history 的用量逐段比價，不建 geometry，也不演化。全部通過才回 `True`；路由改變或 history 清除時回 `False`，呼叫端要重算。第一份不通過就停止，已通過的用量會記入；相同內容不重複計數。沒有點的演化不帶紀錄，拿空紀錄要求重用會拋 `ValueError`。
 
+模擬環境如何保存和淘汰結果與紀錄，見 [Simulators〈Preparation cache〉](../../simulators/README.md#preparation-cache)。
+
 ## Algorithm ownership and reuse
 
 [Kernel 算法 owner](kernels/README.md#算法-owner)列共用浴的相干轉移、各 family 的對接方式和共用數值模組；[ADR-0078〈算法內聚，共用數值有單一 owner〉](../../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)定義跨模組責任；[剩餘浴遷移草稿](../../../../docs/adr/draft/evolution-routing-and-bath.md#共用-bath-owner)是後續範圍，不是已完成的路徑。

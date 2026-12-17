@@ -171,6 +171,26 @@ def test_alternating_programs_reuse_both_preparations(alternating_requests):
     assert source.preparation_cache.resident_bytes == 0
 
 
+def test_invalid_point_dtype_does_not_discard_preparation(alternating_requests):
+    config, devices, (request, _) = alternating_requests
+    engine = EngineDouble()
+    with closing(
+        runtime.SingleFluxoniumSource(
+            config,
+            devices,
+            runtime=runtime.SingleFluxoniumRuntimeOptions(engine=engine),
+        )
+    ) as source:
+        validated = source.preflight(request, source.snapshot())
+        built = source.prepare_readouts(validated)
+        calls = len(engine.calls)
+        invalid_points = np.zeros(1, dtype="float64")
+        with pytest.raises(ValueError, match="one int64 index per request point"):
+            source.prepare_readouts(validated, points=invalid_points)
+        assert source.prepare_readouts(validated) is built
+        assert len(engine.calls) == calls
+
+
 def test_reused_preparation_reemits_accuracy_warning(alternating_requests):
     class ExceedingIdle(T4):
         def apply(self, prepared, key_index, table, rows, states, context):

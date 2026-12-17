@@ -289,7 +289,7 @@ def test_repeated_content_keeps_routes_stable_with_or_without_preparation_cache(
         source.close()
 
 
-def test_mixed_cavity_drive_preparation_is_reused_across_acquires():
+def test_mixed_cavity_drive_preparation_is_reused_across_acquires(monkeypatch):
     import numpy as np
 
     base = template()
@@ -309,13 +309,25 @@ def test_mixed_cavity_drive_preparation_is_reused_across_acquires():
         point_dims=(4,),
         loop_dims=(3, 4),
     )
+    evolve = routing.evolve
+    calls = 0
+
+    def observe_evolve(engine, model, batches, **kwargs):
+        nonlocal calls
+        calls += 1
+        return evolve(engine, model, batches, **kwargs)
+
+    # Acquire output cannot distinguish repricing that accepts from a hit that
+    # falls back to evolution. Observe the public evolution handoff.
+    monkeypatch.setattr(routing, "evolve", observe_evolve)
     with closing(
         FTFSource(settings(), DeviceManager(), soccfg=profile_soccfg("ftf"))
     ) as source:
         draw(source, acquire)
+        first_calls = calls
+        assert first_calls > 0
         draw(source, replace(acquire, sequence=8))
-        assert source.preparation_cache.builds == 1
-        assert source.preparation_cache.hits == 1
+        assert calls == first_calls
 
 
 def test_changed_segment_policy_refreshes_retained_ftf_preparation(monkeypatch):

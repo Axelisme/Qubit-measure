@@ -35,6 +35,7 @@ from .evolution._inspection import report
 from .evolution._parallel import execution_pool, native_limit
 from .evolution._planning import Geometry, plan, validate_route_rows
 from .evolution._prefix import PrefixResolver
+from .evolution._routing_facts import build_routing_facts, reuse_routing_facts
 from .evolution._routing_policy import RoutingPolicy, Use
 from .evolution._schedule import Schedule
 from .evolution._validation import project_readout_densities
@@ -223,7 +224,7 @@ def evolve(
                 probe_memo=options.get("probe_memo"),
                 checked_floquet_pins=_checked_floquet_pins(geometry.routes),
             )
-            facts = RoutingFacts.build(geometry.table, context, source, policy)
+            facts = build_routing_facts(geometry.table, context, source, policy)
             kernels = execution.kernels
             context = with_opencl(context, execution.opencl)
             with execution_pool(workers) as pool:
@@ -371,10 +372,11 @@ def reuse(
     recorded. A different source, budget or policy, cleared history or changed
     route returns False at the first mismatch. Prior successful checks still
     count, and recording identical content again does not count it twice.
-    Serialize checks and evolves sharing a source.
+    Serialize checks and evolves sharing a source or RoutingHistory.
 
-    Empty facts or unknown families raise ValueError. A set cancel query raises
-    Cancelled before the next record; None disables cancellation.
+    Empty facts, unknown families or a route specifying a family outside the
+    allowlist raise ValueError. Unknown keyword options raise TypeError. A set
+    cancel query raises Cancelled before the next record; None disables it.
     """
     if unexpected := options.keys() - _RouteOptions.__annotations__.keys():
         raise TypeError(f"unknown reuse keyword arguments: {sorted(unexpected)}")
@@ -384,6 +386,6 @@ def reuse(
     for record in facts:
         if cancel is not None and cancel.is_set():
             raise Cancelled()
-        if not record.reuse(source, budget, policy):
+        if not reuse_routing_facts(record, source, budget, policy):
             return False
     return True

@@ -788,14 +788,15 @@ class FTFSource:
     identities whose live values are read by snapshot, even after session
     disconnects or registry renames. engine optionally supplies a configured numerical
     executor; this source takes ownership, including close(). Without it, use
-    Engine(1). readout optionally supplies
-    detached author capabilities; None adapts settings.
+    Engine(1). readout optionally supplies detached author capabilities; None
+    adapts settings.
 
     open_acquire drops the previous session's preparation references. execute
     opens a session only when its request object changes, preserving preparation
     across equal-snapshot full-batch rounds. The engine survives acquires.
-    preparation_cache follows `Simulators <../../README.md#preparation-cache>`_.
-    It holds read-only probabilities, conditionals, content mappings, path
+    preparation_cache is a zcu_tools.simulators.preparation_cache.PreparationCache
+    with a default 4 GiB budget. It holds read-only probabilities, conditionals,
+    content mappings, path
     diagnostics, deterministic integrated samplers and their routing facts.
     Exact current C1 content, layout, mode, reps and readout values select entries.
     A retained entry is reused only if routing.reuse validates every saved span;
@@ -803,8 +804,14 @@ class FTFSource:
     Pilot preparations retain N. An independent bounded LRU keeps the selected N
     after a preparation is evicted, so a repeat skips the pilot on a miss.
     Physical/numeric generation and engine replacement clear both caches before
-    lookup. Failed preparation, including cancellation, clears both caches.
-    A hit updates this acquire's numeric use and reemits report-only accuracy warnings.
+    lookup. Adjust max_bytes between calls; zero disables preparation residency
+    but not remembered dimensions. Cumulative builds counts cache misses; hits
+    counts lookups that find an entry, even if repricing requires a fresh evolve.
+    resident_bytes counts bytes retained by the cache, not by active sessions or
+    callers. The cache retains no noisy results or request sampling identities.
+    Successful reuse updates this acquire's numeric use and reemits report-only
+    accuracy warnings. Failed preparation, including cancellation, clears both
+    caches.
     At most one complete snapshot's physical model survives across acquires;
     full settings and numeric revisions also participate in its exact key.
     Conditional ADC solvers live only during preparation; the complete preparation

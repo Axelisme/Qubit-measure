@@ -1,6 +1,7 @@
 """Source routing diagnostics, six-history ownership and builder controls."""
 
 import gc
+import warnings
 from contextlib import ExitStack, closing
 from dataclasses import replace
 
@@ -10,23 +11,31 @@ from zcu_tools.cfg_model import MuxReadoutTone
 from zcu_tools.device import FakeDevice
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.readout import MuxReadoutCfg
+from zcu_tools.program.v2.simulation import AcquireOutcome
 from zcu_tools.simulate import routing
-from zcu_tools.simulate.boundary import RoundRequest
+from zcu_tools.simulate.boundary import (
+    AcquireRequest,
+    ReadoutSlot,
+    ReadoutWindow,
+    RoundRequest,
+    TimelineTemplate,
+)
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
     Engine,
     read_capture_metadata,
 )
 from zcu_tools.simulate.routing import RoutingHistory
-from zcu_tools.simulators.preparation_cache import PREPARATION_CACHE_BYTES
 from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment import runtime
 from zcu_tools.simulators.six_fluxonium.environment.routing import route_request
 
+from tests.core._simulation import TIME_BASE, tick_array, tick_tuple
 from tests.program._profiles import profile_soccfg
 from tests.simulators._engine import controlled_engine
 from tests.simulators._sources import own_environment, record_engines
 from tests.simulators._sources import six_engines as six_engines
+from tests.simulators.single_fluxonium.environment._inputs import slot
 from tests.simulators.six_fluxonium.config._data import six_document
 
 pytestmark = [pytest.mark.sim, pytest.mark.usefixtures("six_engines")]
@@ -88,7 +97,6 @@ def test_alternating_programs_reuse_both_preparations_in_each_cavity():
         ] == calls
         caches = [single.preparation_cache for single in owner.sources]
         assert len(set(caches)) == 6
-        assert all(cache.max_bytes == PREPARATION_CACHE_BYTES // 6 for cache in caches)
         assert [cache.builds for cache in caches] == [2, 2, 0, 0, 0, 0]
         assert [cache.hits for cache in caches] == [2, 2, 0, 0, 0, 0]
         occupancy_q2 = caches[1].resident_bytes
@@ -106,6 +114,132 @@ def test_alternating_programs_reuse_both_preparations_in_each_cavity():
         owner.execute(RoundRequest(requests[0], owner.snapshot(), 0))
         assert [cache.builds for cache in caches[:2]] == [5, 2]
     assert all(cache.resident_bytes == 0 for cache in caches)
+
+
+def partitioned_request() -> AcquireRequest:
+    """Keep ADC 0 on Q1 while ADC 1 changes from Q2 to Q3."""
+    frequencies = ([6800.0, 6800.0], [6925.0, 7050.0])
+    period = TIME_BASE.period_ticks(1000)
+    template = TimelineTemplate(
+        np.arange(2, dtype=np.int64),
+        (
+            replace(slot(0, 0, 64, frequency_mhz=6800), gain=np.array([1e-8, 0.1])),
+            replace(slot(0, 0, 64, gain=0.1), frequency_mhz=np.array(frequencies[1])),
+        ),
+        tuple(
+            ReadoutSlot(
+                channel,
+                26,
+                period,
+                tick_array([[0.008], [0.008]]),
+                np.array(freq)[:, None],
+                np.zeros((2, 1)),
+                np.zeros((2, 1), dtype=np.int64),
+            )
+            for channel, freq in enumerate(frequencies)
+        ),
+        tick_array([0.064, 0.064]),
+    )
+    return AcquireRequest(
+        "integrated",
+        (1, 2),
+        0,
+        tuple(ReadoutWindow(ch, 0, 26, period, tick_tuple((0.008,))) for ch in (0, 1)),
+        123,
+        0,
+        f"PCG64/SeedSequence-v2/numpy-{np.__version__}",
+        point_dims=(2,),
+        point_names=("sweep",),
+        templates=(template,),
+        time_base=TIME_BASE,
+    )
+
+
+def test_cached_cavity_partitions_still_warn_for_the_over_limit_partition(monkeypatch):
+    # Readout-limit calibration is an environment constant, not a YAML option.
+    fractions = {f"Q{i}": (1e-6,) if i == 1 else () for i in range(1, 7)}
+    monkeypatch.setattr(runtime, "SIX_READOUT_LIMIT_FRACTIONS", fractions)
+    document = six_document()
+    document["qubits"]["Q1"]["readout"]["resonator"]["charge_coefficient_ghz"] = 0.03
+    config = parse_six_fluxonium(document)
+    request = partitioned_request()
+    with ExitStack() as stack:
+        env = own_environment(
+            stack, runtime.six_fluxonium(config, soccfg=profile_soccfg("six_fluxonium"))
+        )
+        owner = stack.enter_context(
+            closing(runtime.SixFluxoniumSource(config, env.devices))
+        )
+        q1 = owner.sources[0]
+        engine = controlled_engine(q1.engine)
+        for acquire_sequence in (0, 1):
+            owner.begin_acquire()
+            current = replace(request, sequence=acquire_sequence)
+            snapshot = owner.snapshot()
+            rounds = tuple(RoundRequest(current, snapshot, index) for index in (0, 1))
+            for round_request in rounds:
+                owner.execute(round_request)
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always", UserWarning)
+                owner.finish_acquire(
+                    AcquireOutcome(rounds, 0, 0, True, str(acquire_sequence))
+                )
+            limits = [str(w.message) for w in caught if "n_max=" in str(w.message)]
+            assert len(limits) == 1, f"acquire {acquire_sequence}: {limits}"
+            assert "Q1" in limits[0]
+            assert len(engine.calls) == 2
+
+
+def test_failed_cavity_preparation_keeps_other_cavity_entries_reusable():
+    config = routing_settings()
+    request = partitioned_request()
+    (template,) = request.templates
+    q1_tone, switched_tone = template.events
+    changed = replace(
+        request,
+        sequence=1,
+        templates=(
+            replace(
+                template,
+                events=(
+                    q1_tone,
+                    replace(switched_tone, gain=switched_tone.gain * 2),
+                ),
+            ),
+        ),
+    )
+    with ExitStack() as stack:
+        env = own_environment(
+            stack, runtime.six_fluxonium(config, soccfg=profile_soccfg("six_fluxonium"))
+        )
+        owner = stack.enter_context(
+            closing(runtime.SixFluxoniumSource(config, env.devices))
+        )
+        snapshot = owner.snapshot()
+        children = owner.sources[:3]
+        engines = [controlled_engine(child.engine) for child in children]
+        caches = [child.preparation_cache for child in children]
+        owner.execute(RoundRequest(request, snapshot, 0))
+        resident = [cache.resident_bytes for cache in caches]
+        assert all(resident)
+
+        engines[1].error = RuntimeError("Q2 evolution failed")
+        with pytest.raises(RuntimeError, match="Q2 evolution failed"):
+            owner.execute(RoundRequest(changed, snapshot, 0))
+        assert [cache.resident_bytes for cache in caches] == [
+            resident[0],
+            0,
+            resident[2],
+        ]
+
+        engines[1].error = None
+        before = [len(engine.calls) for engine in engines]
+        owner.execute(RoundRequest(replace(request, sequence=2), snapshot, 0))
+        assert [len(engine.calls) for engine in engines] == [
+            before[0],
+            before[1] + 1,
+            before[2],
+        ]
 
 
 def test_source_passes_cavity_spans_and_honors_engine_reuse_answer():

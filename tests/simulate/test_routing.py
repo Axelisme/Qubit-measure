@@ -58,6 +58,23 @@ def test_returned_facts_are_reusable_after_engine_close_with_same_inputs():
     assert not routing.reuse(src, result.routing_facts, families=("t4",))
 
 
+def test_long_shaped_gain_sweep_returns_reusable_routing_facts():
+    size = 1001
+    src = source()
+    envelope = EnvelopeSpec(
+        "sampled",
+        np.array([0.0, 1.0, 0.0], dtype=np.complex128),
+        np.array([0.0, 1.5, 3.0]),
+    )
+    pulse = replace(track(size, envelope), amplitude=np.linspace(0.01, 0.1, size))
+    timeline = replace(batch(size), tracks=(pulse,))
+    with closing(Engine(1, backend="cpu")) as engine:
+        result = routing.evolve(engine, src, (timeline,))
+
+    np.testing.assert_array_equal(result.points, timeline.points)
+    assert routing.reuse(src, result.routing_facts)
+
+
 def test_empty_evolve_has_no_facts_and_cannot_be_reused():
     src = source()
     with closing(Engine(1, backend="cpu")) as engine:

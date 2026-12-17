@@ -1,9 +1,14 @@
 """Public residency and accounting contract for noiseless preparations."""
 
+from contextlib import closing
+from dataclasses import replace
+
 import pytest
+from zcu_tools.simulate import routing
+from zcu_tools.simulate.evolution import Engine, EvolutionResult
 from zcu_tools.simulators.preparation_cache import PreparationCache
 
-pytestmark = pytest.mark.sim
+from tests.simulate.evolution._engine import batch, source
 
 
 def test_keeps_latest_oversized_preparation_until_next_insert():
@@ -29,6 +34,19 @@ def test_resident_bytes_include_frozenset_elements():
     cache.put(b"facts", frozenset({payload}))
 
     assert cache.resident_bytes >= len(payload)
+
+
+@pytest.mark.sim
+def test_resident_bytes_increase_when_preparation_owns_routing_facts():
+    with closing(source()) as model, closing(Engine(1, backend="cpu")) as engine:
+        preparation = routing.evolve(engine, model, (batch(1),), families=("t4",))
+    cache: PreparationCache[EvolutionResult] = PreparationCache()
+    cache.put(b"result", replace(preparation, routing_facts=()))
+    without_facts = cache.resident_bytes
+
+    cache.put(b"result", preparation)
+
+    assert cache.resident_bytes > without_facts
 
 
 def test_put_evicts_the_least_recently_used_entry():
