@@ -16,6 +16,7 @@ from .workflow_pane import WorkflowPane
 
 if TYPE_CHECKING:
     from zcu_tools.gui.app.measure.controller import Controller
+    from zcu_tools.gui.widgets.dialog_presenter import DialogPresenter
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,7 @@ class WorkflowTabs(QTabWidget):
     badge is the parent-owned status-bar navigation button for the active run.
     controller supplies the shared facet/session. activate reveals Workflow tabs;
     lock_changed refreshes the experiment/dialog controls from the shared gate.
+    dialog_presenter handles pane confirmation prompts.
     dispose only after producers stop. Closing a tab asks the facet first, then
     detaches its pane before Qt deletion; a refused close retains every widget.
     """
@@ -36,8 +38,11 @@ class WorkflowTabs(QTabWidget):
         activate: Callable[[], None],
         lock_changed: Callable[[], None],
         parent: QWidget,
+        *,
+        dialog_presenter: DialogPresenter,
     ) -> None:
         super().__init__(parent)
+        self._dialog_presenter = dialog_presenter
         self.setObjectName("workflow.tabs")
         self.setTabsClosable(True)
         self._ctrl = controller
@@ -104,6 +109,7 @@ class WorkflowTabs(QTabWidget):
                     self._ctrl,
                     snapshot.tab_id,
                     self,
+                    dialog_presenter=self._dialog_presenter,
                 )
                 pane.set_writable(writable=self._writable)
                 self._panes[snapshot.tab_id] = pane

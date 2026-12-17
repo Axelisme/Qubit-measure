@@ -66,6 +66,7 @@ from .experiment_ledger import (
     primary_action_button,
 )
 from .guide_view import GuideView
+from .tab_defaults import DEFAULTS_MESSAGE, DEFAULTS_TITLE
 
 logger = logging.getLogger(__name__)
 
@@ -803,8 +804,8 @@ class ExpTabWidget(QWidget):
     def _on_reset_cfg_clicked(self) -> None:
         confirmed = self._dialog_presenter.confirm(
             self,
-            "Reset config",
-            "Reset config to defaults? This discards the current configuration.",
+            DEFAULTS_TITLE,
+            DEFAULTS_MESSAGE,
             default=False,
         )
         if not confirmed:

@@ -68,6 +68,8 @@ Behavior 組裝 State、Controller、MainWindow、caretaker 與 RemoteControlAda
 
 [`WorkflowTab`](services/workflow_tab.py) 固定表單來源。Start 如何選共用草稿或 fresh defaults，見 [Workflow namespace 的 batch 契約](remote/README.md#workflow-namespace)。Running 或 waiting 可 Apply Tunables，送完整 model 及新 revision，下一次 `tun.current` 讀得到，不改已固定的 operation cfg。Stopping 不再接受編輯或提交。Start 準備表單時用快取的裝置資訊，不查 driver。作者的 [`Scope.get_device_cfg`](../../../experiment/workflows/README.md#operation-與控制) 才走 [`SessionDevices.get_device_cfg`](services/workflow_devices.py) 即時讀取。`WorkflowTab` 在終局交付後請 `DeviceService` 背景讀回，沿用[單次 Run 的讀回接縫](services/README.md#run-證據)；已開的表單仍保留原 capture。
 
+`WorkflowControlFacet.prepare_forms(tab_id)` 與 `reset_forms(tab_id)` 先檢查分頁閒置，再依 [固定來源規則](../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key) 同步讀儀器、捕捉來源。沒有作用中 context 時仍讀儀器並捕捉裝置來源。Refresh 保留 Plan 與 Tunables 的原稿；Defaults 依新來源重建兩份草稿。任一步失敗都保留兩份草稿與舊來源。Defaults 不改已執行 run 的 Tunables，仍可用 `run_id` 查詢。這兩個入口不暴露為 RPC。**依據。** 使用者 2026-12-15、2026-12-17 裁定。
+
 一個 worker 從 Start 跑到終局，Ask 不交還 lease。Stop 使等待中的作者收到 `ScriptCancelled`，不是空答案。真實的 control I/O 失敗保留原錯，清理後交付。Python 答案 model 或欄位有誤時拋 `TypeError` 或 `ValidationError`，不終止 run。問題比對和合作取消見 [ADR-0095〈Async 協作與控制命令〉](../../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)，狀態欄位和 request ID 的比對方式見 [Workflow namespace](remote/README.md#workflow-namespace)，本機 Stop 與問答畫面見 [Qt Workflow tabs](ui/README.md#workflow-tabs)。
 
 宿主為每次 `Scope.call` 建同 host 的 Plots，回傳或拋錯前收尾。`WorkflowPlots.figures()` 把 operation 的圖投影為 `operation/<name>`，workflow 本身不得註冊此類名稱。新嘗試替換整組 operation 圖，終局保留最後一組；重新 Start 或關 tab 才釋放兩組呈現資源，不銷毀已保留的 Figure。

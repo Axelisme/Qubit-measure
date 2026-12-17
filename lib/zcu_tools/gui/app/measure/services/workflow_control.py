@@ -253,8 +253,22 @@ class WorkflowControlFacet:
         return self._tabs[tab_id].form_env(form)
 
     def prepare_forms(self, tab_id: str) -> None:
-        """Recapture idle form sources; failures preserve drafts and old capture."""
+        """Read devices and refresh sources for an open, idle tab without dropping input.
+
+        Unknown tab IDs raise KeyError. A busy tab, device refusal or read error,
+        or source capture error leaves both drafts and their sources unchanged.
+        The absence of an active context alone does not reject Refresh.
+        """
         self._tabs[tab_id].prepare_forms()
+
+    def reset_forms(self, tab_id: str) -> None:
+        """Read devices and reset both drafts for an open, idle tab to fresh defaults.
+
+        Unknown tab IDs raise KeyError. The same refusals as prepare_forms apply.
+        If either form's defaults fail to build, neither draft nor its sources
+        change. A successful reset replaces both drafts without changing past runs.
+        """
+        self._tabs[tab_id].reset_forms()
 
     def edit_draft(
         self, tab_id: str, form: FormKind, ops: Sequence[DraftOp]
