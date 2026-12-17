@@ -43,7 +43,7 @@ Run、Analysis、Post 和 Workflow 的具名圖用兩欄圖磚，每頁最多四
 
 `WorkflowTabs` 訂閱 [workflow tab owner](../README.md#workflow-hosting)，不另管 tab registry；同名分頁的顯示編號遞增。Status badge 回到作用中的 workflow。[`WorkflowPane`](workflow_pane.py) 用 FormEditor 顯示 Plan 與 Tunables，Start 和 Apply 轉交給 facet。Discard 還原最新 accepted input（Start 前用 captured base）並清 editor 內無效文字，只在可編輯且有變更時可按。Stopping 時鎖編輯、Apply 與 Discard。
 
-按鈕由左至右為 Refresh、Defaults、Start。Defaults 和 Refresh 在相同條件下顯示並可按，分頁執行中兩者都不顯示。Defaults 與實驗分頁共用確認文字；取消不讀儀器、不重設。確認後，重設成功才清掉兩份表單的未提交文字。Refresh 或 Defaults 失敗時，未提交文字保留，原因顯示在分頁的訊息列。來源與草稿的契約見 [Workflow hosting](../README.md#workflow-hosting)。
+按鈕由左至右為 Refresh、Defaults、Start。Defaults 和 Refresh 在相同條件下顯示並可按，分頁執行中兩者都不顯示。Defaults 與實驗分頁共用確認文字；取消不讀儀器、不重設。確認後，重設成功才清掉兩份表單的未提交文字。Refresh 或 Defaults 失敗時，未提交文字保留，原因顯示在分頁的訊息列。Workflow 失敗時，訊息列顯示作者例外或背景錯誤的原因，到下次 Start 才清掉；取消與完成不顯示錯誤。來源與草稿的契約見 [Workflow hosting](../README.md#workflow-hosting)。
 
 新的 Ask 切到問題頁，badge 顯示等待回答，從別的 tab 點 badge 可回到 pending Ask。該頁用作者問題與 owner 交的 schema 顯示 JSON 答案欄，送出時帶畫面上那一題的 request ID，不重新查目前 ID。`last_exchange` 的 submitted、answered 和 cancelled 分別顯示「回答已提交」、「已回答」、「提問已取消」；已取消不能再答。`active_path` 顯示到第一分岔的路徑，`live_paths` 逐行顯示完整葉路徑；只有一條且與 `active_path` 相同時不重複列。這些事實與 [Workflow RPC](../remote/README.md#workflow-namespace) 共用。
 
