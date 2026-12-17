@@ -22,6 +22,7 @@ import zcu_lab
 from zcu_lab.workflows.common.calibration_modules import Calibrated
 
 if TYPE_CHECKING:
+    from zcu_tools.datafile import Container
     from zcu_tools.gui.app.fluxdep.state import SpecType
 
 
@@ -57,6 +58,8 @@ class LabDefinitions[C]:
     and raises ValueError for unsupported component definitions.
     fluxdep_experiment_types maps accepted native run names to Spectrum Type.
     dispersive_experiments lists native run names accepted by one-tone Skip.
+    recorded_flux_device reads the scanned instrument from a native run's cfg,
+    or returns None when the file does not record a name.
 
     Construction only retains declarations. Entry behaviors perform registration;
     no caller should mutate template contents after publishing this description.
@@ -72,6 +75,18 @@ class LabDefinitions[C]:
     fluxdep_export_planner: ExportPlanner
     fluxdep_experiment_types: Mapping[str, SpecType]
     dispersive_experiments: frozenset[str]
+    recorded_flux_device: Callable[[Container], str | None]
+
+
+def _recorded_flux_device(container: Container) -> str | None:
+    # ADR-0072: only the lab knows the field and its layout in the run cfg.
+    values = container.docs.get("cfg", {}).get("values")
+    if not isinstance(values, dict):
+        return None
+    device = values.get("flux_dev")
+    if not isinstance(device, str):
+        return None
+    return device.strip() or None
 
 
 def lab_definitions() -> LabDefinitions[Calibrated]:
@@ -118,4 +133,5 @@ def lab_definitions() -> LabDefinitions[Calibrated]:
         fluxdep_export_planner=plan_fluxdep_export,
         fluxdep_experiment_types=MappingProxyType(fluxdep_experiment_types),
         dispersive_experiments=onetone_flux_experiments,
+        recorded_flux_device=_recorded_flux_device,
     )

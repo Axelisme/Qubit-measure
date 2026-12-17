@@ -1,5 +1,6 @@
 """J4 predictor export through visible controls, with Search inputs locked."""
 
+import os
 from collections.abc import Iterator
 from contextlib import ExitStack
 from dataclasses import replace
@@ -244,6 +245,18 @@ def _choose_existing_predictor(
             assert driver.observe(object_name=PATH).text == ""
 
 
+def _assert_predictor_suggestion(
+    driver: ComponentDriver, expected: str, screenshot: Path
+) -> None:
+    driver.click(object_name=BROWSE)
+    chooser = driver.dialog("Save predictor")
+    try:
+        chooser.screenshot(screenshot)
+        assert chooser.text_input(object_name="fileNameEdit").text == expected
+    finally:
+        chooser.click("Cancel")
+
+
 def test_predictor_export_when_search_inputs_are_locked(
     qapp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -266,11 +279,20 @@ def test_predictor_export_when_search_inputs_are_locked(
         assert "predictor path" in driver.observe(object_name=MESSAGE).text.lower()
         driver.screenshot(tmp_path / "01-empty.png")
 
+        evidence = Path(os.environ.get("FLUXDEP_DEFAULTS_EVIDENCE", str(tmp_path)))
+        _assert_predictor_suggestion(
+            driver, "aligned_predictor.json", evidence / "06-first-predictor.png"
+        )
+        assert driver.text_input(object_name=PATH).text == ""
+
         path = tmp_path / "existing.json"
         path.write_text("old predictor")
         _choose_existing_predictor(driver, path, tmp_path)
         assert driver.observe(object_name=PATH).text == str(path)
         assert path.read_text() == "old predictor"
+        _assert_predictor_suggestion(
+            driver, path.name, evidence / "07-existing-predictor.png"
+        )
         driver.screenshot(tmp_path / "03-ready.png")
         assert driver.observe(object_name=EXPORT).enabled
         driver.click(object_name=EXPORT)

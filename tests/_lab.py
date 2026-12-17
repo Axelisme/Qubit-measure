@@ -18,6 +18,7 @@ from zcu_tools.resources.entry.registry import ComponentRegistry
 
 if TYPE_CHECKING:
     from zcu_tools.analysis.fluxdep.flux_frame import DerivedFluxFrame
+    from zcu_tools.datafile import Container
     from zcu_tools.gui.app.fluxdep.state import SpecType
     from zcu_tools.resources.entry.schema import ComponentSchema
 
@@ -79,6 +80,7 @@ class SyntheticLab[C]:
             "synthetic/two-freq": "TwoTone",
         }
     )
+    recorded_flux_device: Callable[[Container], str | None] = lambda _source: None
     dispersive_experiments: frozenset[str] = frozenset(
         {"synthetic/one", "synthetic/one-old"}
     )

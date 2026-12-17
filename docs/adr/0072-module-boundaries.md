@@ -134,13 +134,13 @@ Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 
 
 **邊界。** 寫回與輸出分開提交：先驗證兩份資料，再提交 global，最後原子替換輸出檔。不做跨檔 rollback；輸出 I/O 失敗不撤銷已提交的 global。匯出不呼叫 Database Save、不追加 ledger，也不以舊的 `params.json` 補值。分析 app 不接 Measure 的硬體或 tab owner。這不改變 [Measure 的 entry 與 predictor 選擇](0067-gui-application.md#獨立-predictor)。Fluxdep 分開處理 predictor frame 與 component period，見 [ADR-0082](0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)；Dispersive 寫回用元件的 `ext`，避免過早加固定欄位。直接放在第一層，與其他 `ext` 值一致，不另加 dispersive 子表。只留輸出檔或移除 Entry／Qubit 欄都無法完成選填的 global 寫回。
 
-`datafile.read_spectrum_source` 讀檔，`analysis.fluxdep.native` 把 native 或 Labber 資料投影成光譜，`plotting.fluxdep` 畫圖。App 的共用 [NativeSpectrumDialog](../../lib/zcu_tools/gui/app/analysis_project/README.md#nativespectrumdialog)只呈現 caller 提供的裝置選項。`resources` 擁有 alias 語法及 [分析工作檔與結果格式](../../lib/zcu_tools/resources/README.md#分析工作檔)，不判斷元件 kind；舊格式的離線轉換歸 `migrations/`。
+`datafile.read_spectrum_source` 讀檔，`analysis.fluxdep.native` 把 native 或 Labber 資料投影成光譜，`plotting.fluxdep` 畫圖。App 的共用 [NativeSpectrumDialog](../../lib/zcu_tools/gui/app/analysis_project/README.md#nativespectrumdialog)以 caller 提供的候選與 snapshot 中的儀器名建立選單，不從 component 推導。掃描儀器的預選讀法由 lab 注入，因為只有 lab 知道實驗 cfg 的欄位和布局。`resources` 擁有 alias 語法及 [分析工作檔與結果格式](../../lib/zcu_tools/resources/README.md#分析工作檔)，不判斷元件 kind；舊格式的離線轉換歸 `migrations/`。
 
 **依據。** 使用者 2026-10-20 設立共用分析 app owner，2026-10-23 選元件範圍，2026-12-12 將 native 讀取交給 `datafile`，2026-12-15 確認分析工作檔的 owner、手動匯出不因 fit 過期而拒絕，並裁定 Export 不記 ledger。使用者 2026-12-14 與 2026-12-16 裁定依路徑匯出，2026-12-16 裁定 Dispersive 寫回只用 `ext`。原始討論未入庫。
 
 ### 裝置快照與分析投影
 
-`device` 解讀 snapshot 標量。Fluxdep 載入保留同次快照裡所有有限數值，不用 component 過濾；Dispersive 只向快照取換算所需的裝置。指名讀取與讀取全部是兩個入口，因為指名的非數值項要報錯，讀取全部時非數值項要略過。見 [Device 的 snapshot 讀取契約](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)。
+`device` 解讀 snapshot 標量。Fluxdep 載入保留同次快照裡所有有限數值，不用 component 過濾；Dispersive 只向快照取換算所需的裝置。指名讀取與讀取全部是兩個入口，因為指名的非數值項要報錯，讀取全部時非數值項要略過。載入對話框只向 `device` 取有限數值項的名稱，不在預選時讀單位。App 不解讀 driver settings 或實驗 cfg。見 [Device 的 snapshot 讀取契約](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)。
 
 被掃儀器取掃描軸，不重加該儀器的快照值。Fluxdep 匯出、Dispersive 載入和切換 predictor 都只比對參與換算的單位。比對時，`native`、`a.u.` 與空白的單位標籤（如掃描軸標籤）視為未記錄，可與任何單位相容。兩個已記錄的單位不同就拒絕。這不放寬多儀器聯立求解的精確比對，也不做單位換算。見 [analysis 的單位契約](../../lib/zcu_tools/analysis/README.md#多-device-flux-座標)。Dispersive 把 predictor 中無觀察值的其他儀器當 0，不論整份或個別值缺失，並指名提示。掃描軸的儀器缺定義仍拒絕。若無快照就拒絕，多儀器 predictor 便無法配 Labber 譜；也不在 Load 時補填採集當時的值。Fluxdep 推導 frame 區分整份與單值缺失，見 [Fluxdep 的 frame 推導](../../lib/zcu_tools/analysis/fluxdep/README.md#推導-predictor-flux-frame)。
 

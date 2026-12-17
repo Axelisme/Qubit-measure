@@ -19,11 +19,13 @@
 | J4 Search | 用[預先產生的資料庫](../../../notebook/analysis/fluxdep/README.md#資料庫產生scriptsgenerate_fluxonium_samplepy)、bounds 和 transitions 搜 EJ／EC／EL，不執行 Notebook 的 SciPy `fit_spectrum`。 |
 | J5 Show | 在 Show 看模型疊圖，配合 Search 的診斷圖。工具驗證通過不表示物理校準正確。 |
 
-從原始檔加入譜時，以來源絕對 realpath 識別；同一路徑（含 symlink）重複載入會拒絕，先 Remove 才能重載。Open 工作檔則保留檔內 `source`。UI 顯示名只取「上層目錄/檔名」，完整路徑在 tooltip。切頁、切譜和顯示設定不發布資料，也不讓 fit 過期。
+從原始檔加入譜時，以來源絕對 realpath 識別；同一路徑（含 symlink）重複載入會拒絕，先在 **Edit…** 裡 Remove 才能重載。Open 工作檔則保留檔內 `source`。UI 顯示名只取「上層目錄/檔名」，完整路徑在 tooltip。切頁、切譜和顯示設定不發布資料，也不讓 fit 過期。
 
 **Alignment source:** 只列其他已對齊且獨立的譜，不篩儀器、單位或線距，直接沿用來源兩線的數字。來源更新時跟隨譜同步；若來源改為跟隨另一張譜，現有 follower 也改指該譜，不建立鏈。移除來源或選 None 保留當前線位置。獨立改線會停止跟隨；改選不同來源即使位置相同仍發布關係，重選目前來源不發布。
 
-**Flux jump before this spectrum** 記此譜與載入順序前一張之間的跳變。勾選立即生效，不改對齊、選區、fit 或 Undo；首張停用。移除首張後，新首張保留原旗標但不套用。Export 依旗標分段推導 frame；Search 與 Show 不用旗標改數值。
+[**Edit…**](ui/README.md#視窗與分析頁) 集中調整譜的順序、Device、Type、flux jump 與移除。五種操作都立即生效，算未存變更。重排、改 Device 或改 flux jump 不讓 fit 過期；改 Type 或移除譜會讓 fit 過期。改 Type 清掉點及採點狀態，保留已發布的對齊、跟隨關係與 Filter 選區。
+
+**Flux jump before this spectrum** 記此譜與目前順序前一張之間的跳變。勾選不改對齊、選區或 Undo；首張停用。重排或移除譜後，新首張保留原旗標但不套用。Export 依旗標分段推導 frame；Search 與 Show 不用旗標改數值。
 
 ## TwoTone 採點
 
@@ -33,13 +35,13 @@
 
 **Add spectrum…** 用 [共用譜預覽與原始軸選擇](../analysis_project/README.md#選擇原始光譜)。Fluxdep 的 [`LoadSpectrumDialog`](ui/load_dialog.py) 加 Type 與 Alignment source。Native 依 lab 實驗名稱對照預選 Type，其他沿用上次按 OK 的 Type；同一對照也供 Skip 接受新舊 one-tone、two-tone 的掃 flux 名。Preview 與載入都用 [`drop_nan_traces`](../../../analysis/fluxdep/README.md#j1-read-and-project-the-spectrum) 留完整 traces；Labber 的軸切換會依新角色重算。無法載入時顯示原因並停用 OK。
 
-Device 可輸入任何去空白後的非空名稱。選單按載入順序列去重後的儀器名稱，初值取最後一譜，空集合用 `unnamed_device`。載入不比對 component 的名稱或單位。Alignment source 有選擇就預覽該譜兩條線，載入後立即跟隨；None 則先載入未對齊的譜。載入成功總是打開 Align 檢查兩條線，已對齊者不重發，也不因此採點。
+Device 的[共用開集合選單](../analysis_project/README.md#devicechoices)以目前譜順序提供已使用的儀器名，預選的備用值取最後一譜，空集合用 `unnamed_device`。Alignment source 有選擇就預覽該譜兩條線，載入後立即跟隨；None 則先載入未對齊的譜。載入成功總是打開 Align 檢查兩條線，已對齊者不重發，也不因此採點。
 
 Native 由 [`LoadService`](services/load.py) 從同一個 `Container` 讀譜與裝置 snapshot，不需完整 `RunMetadata`，不 import `experiment.v2`。保留[同次快照中的有限數值](../../../../../docs/adr/0072-module-boundaries.md#裝置快照與分析投影)。缺 snapshot 留 `None`；有 snapshot 但無數值項時留空 mapping。Labber 的掃描單位記 `native`。
 
 ## 分析工作檔
 
-**Save…** 保存已發布的分析。首次不預填檔名；之後預選最近成功 Open 或 Save 的檔。覆寫先確認，寫入失敗保原檔及分析狀態。J4 表單可先存最近有效設定，不需 Search；變更設定不取消已有 fit。
+**Save…** 保存已發布的分析。首次用目前第一張譜的來源建議檔名（例如 `coil_fluxdep.hdf5`），依[共用命名規則](../analysis_project/README.md#選填的寫回目標)處理 `data.h5` 或空集合。之後預選最近成功 Open 或 Save 的檔。覆寫先確認，寫入失敗保原檔及分析狀態。J4 表單可先存最近有效設定，不需 Search；變更設定不取消已有 fit。
 
 **Open…** 驗證 [Spectrums v3 工作檔](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#管轄與識別)後才替換整份分析。舊格式先[離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#離線升級)；點的狀態與對齊來源見[每張譜的欄位](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#每張譜)。跟隨譜等來源再次提交才同步。
 
@@ -57,9 +59,9 @@ Open 只還原 fit 參數及品質摘要，不還原過期標籤或逐點診斷�
 
 ## Export
 
-**Predictor:** 指定輸出檔。要更新 global，再用[共用 Entry／Qubit 欄位](../analysis_project/README.md#選填的寫回目標)選元件。這些欄位不寫進工作檔，也不因 Open 而清除。Dispersive 可直接開啟輸出的路徑；要在 Measure 的 [Predictor 選單](../../session/README.md#獨立-predictor)選取，將檔案寫到該 entry 的 `predictors/`。
+**Predictor:** 指定輸出檔。欄位空白時用 [Browse…](../analysis_project/README.md#選填的寫回目標)，依目前第一張譜建議檔名（例如 `coil_predictor.json`）。要更新 global，再用[共用 Entry／Qubit 欄位](../analysis_project/README.md#選填的寫回目標)選元件。這些欄位不寫進工作檔，也不因 Open 而清除。Dispersive 可直接開啟輸出的路徑；要在 Measure 的 [Predictor 選單](../../session/README.md#獨立-predictor)選取，將檔案寫到該 entry 的 `predictors/`。
 
-有輸出路徑、目前的 fit 與至少一張已對齊的譜才可匯出。搜尋輸入鎖住或 fit 過期不擋匯出，不要求有效的 Filter 格點或發布遮罩。搜尋中或 [J3 等待發布](ui/README.md#j3-分開計算當前預覽與發布結果)時不可匯出。能量取 fit；frame 取目前 J2 的對齊、採集快照及 flux jump，不取 J6 的點或遮罩。未對齊的譜仍可標記分段。
+有輸出路徑、目前的 fit 與至少一張已對齊的譜才可匯出。搜尋輸入鎖住或 fit 過期不擋匯出，不要求有效的 Filter 格點或發布遮罩。搜尋中或 [J3 等待發布](ui/README.md#j3-分開計算當前預覽與發布結果)時不可匯出。能量取 fit；frame 取目前 J2 的對齊、採集快照及 flux jump，不取 J6 的點或遮罩。按目前的譜順序分段；未對齊的譜仍可標記分段。
 
 成功訊息列 offset、各儀器的 signed period 與單位、對齊譜數及推導警告。有寫回時，另列元件、period 舊值與新值及 planner 警告。如果 global 已提交但 predictor 寫檔失敗，訊息會說明已更新的元件；排除錯誤後可再匯出。寫回不以資料集的 offset 更新元件，見 [ADR-0082〈量測 writeback 與獨立分析匯出〉](../../../../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)。
 
@@ -69,7 +71,7 @@ Open 只還原 fit 參數及品質摘要，不還原過期標籤或逐點診斷�
 
 [`Controller`](controller.py) 持 State、同步 services 與 app bus；完成 owner-thread 更新才發 [`event_bus.py`](event_bus.py) 宣告的 typed facts，由 `BaseEventBus` 依 payload 型別投遞。Worker 只交付結果，預覽交付不寫 State。 [ADR-0088〈OwnerScheduler port〉](../../../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)說明 owner 序列化。
 
-[`FluxDepInteractiveOwner`](interactive.py) 持各譜的 Align、OneTone、TwoTone context，Filter 則跨譜共用。Align／Sample 缺發布結果時，首次開頁才發布初值；Filter 重開也可補新譜的遮罩。Align、Filter 或 TwoTone 不因值相同而重發；外部改線同步跟隨的 Align session 並清 Undo。採點提交一起保存原生點及 picker state。Filter 讀當下的點、對齊與格點，不快取點雲；外部變更若與 Session 分歧，下次提交用 Session。移除光譜也移除 context、顯示及遮罩；跨譜 Filter 的 Undo 若包含該譜就清掉，避免新譜同名時復活舊遮罩。畫面由 `page_status` 讀取發布進度和失敗理由。Qt 掛接與拆除見 [Fluxdep UI](ui/README.md#命令結果與拆除)。
+[`FluxDepInteractiveOwner`](interactive.py) 持各譜的 Align、OneTone、TwoTone context，Filter 則跨譜共用。Align／Sample 缺發布結果時，首次開頁才發布初值；Filter 重開也可補新譜的遮罩。Align、Filter 或 TwoTone 不因值相同而重發；外部改線同步跟隨的 Align session 並清 Undo。採點提交一起保存原生點及 picker state。改 Type 捨棄該譜的 Align 和 Sample session、Undo 與 TwoTone 偵測快取，不讓舊 Type 的 Auto Align 結果改線。Filter 讀當下的點、對齊與格點，不快取點雲；外部變更若與 Session 分歧，下次提交用 Session。移除光譜也移除 context、顯示及遮罩；跨譜 Filter 的 Undo 若包含該譜就清掉，避免新譜同名時復活舊遮罩。畫面由 `page_status` 讀取發布進度和失敗理由。Qt 掛接與拆除見 [Fluxdep UI](ui/README.md#命令結果與拆除)。
 
 ## 關窗
 
@@ -83,7 +85,7 @@ Open 只還原 fit 參數及品質摘要，不還原過期標籤或逐點診斷�
 
 ### `export_fluxdep_fit`
 
-[`export_fluxdep_fit`](core.py) 寫 [v2 predictor](../../../../../docs/storage-format-history/predictor-v2.md)，回 [`FitExportReceipt`](#fitexportreceipt)。傳入輸出路徑、GHz 的 `(EJ, EC, EL)` 與依載入順序排列的完整 `Mapping[str, FluxdepSpectrum]`。要寫回同時傳 `ExportTarget` 和 [`ExportPlanner`](#exportplanner)。驗證、提交順序與失敗契約見 docstring。此函式不檢查 fit 新舊，也不替 caller 接受結果。
+[`export_fluxdep_fit`](core.py) 寫 [v2 predictor](../../../../../docs/storage-format-history/predictor-v2.md)，回 [`FitExportReceipt`](#fitexportreceipt)。傳入輸出路徑、GHz 的 `(EJ, EC, EL)` 與按預期分段順序排列的完整 `Mapping[str, FluxdepSpectrum]`。要寫回同時傳 `ExportTarget` 和 [`ExportPlanner`](#exportplanner)。驗證、提交順序與失敗契約見 docstring。此函式不檢查 fit 新舊，也不替 caller 接受結果。
 
 ### `FitExportReceipt`
 

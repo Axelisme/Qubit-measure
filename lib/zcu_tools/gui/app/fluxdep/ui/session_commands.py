@@ -10,6 +10,7 @@ from typing import Literal
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QDialog, QFileDialog, QMainWindow, QMessageBox
 
+from zcu_tools.gui.app.analysis_project import default_output_name
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.lifetime import LifetimeScope
@@ -149,6 +150,10 @@ class SessionCommands:
         if previous := self._ctrl.session_path:
             dialog.setDirectory(str(Path(previous).parent))
             dialog.selectFile(Path(previous).name)
+        elif saving:
+            source = next(iter(self._ctrl.state.spectrums), "")
+            if name := default_output_name(source, "_fluxdep.hdf5"):
+                dialog.selectFile(name)
 
         def finished(result: int) -> None:
             if result == QDialog.DialogCode.Accepted:

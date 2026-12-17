@@ -13,7 +13,10 @@ import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QToolTip
 from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
-from zcu_tools.gui.app.fluxdep.ui.load_dialog import LoadSpectrumDialog
+from zcu_tools.gui.app.fluxdep.ui.load_dialog import (
+    LoadSpectrumDialog,
+    SpectrumTypeChoices,
+)
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests._lab import synthetic_lab
@@ -25,13 +28,16 @@ _SOURCE_IDENTITY = "/datasets/entry/previous-run/data.h5"
 _SOURCE_DISPLAY = "previous-run/data.h5"
 _LOAD_SOURCE = "load.alignment_source"
 _DEVICES = DeviceChoices((), "unnamed_device", closed=False)
-_EXPERIMENT_TYPES = synthetic_lab().fluxdep_experiment_types
+_TYPE_CHOICES = SpectrumTypeChoices(synthetic_lab().fluxdep_experiment_types)
 
 
 @pytest.fixture
 def dialog(qapp):
     d = LoadSpectrumDialog(
-        {_SOURCE_IDENTITY: (0.5, 1.5)}, _DEVICES, experiment_types=_EXPERIMENT_TYPES
+        {_SOURCE_IDENTITY: (0.5, 1.5)},
+        _DEVICES,
+        types=_TYPE_CHOICES,
+        recorded_device=synthetic_lab().recorded_flux_device,
     )
     yield d
     # Retire focus/signals while the Python dialog is still owned by this fixture.
@@ -52,7 +58,8 @@ def preview_dialog(qapp, spectrum_hdf5, monkeypatch):
         d = LoadSpectrumDialog(
             {_SOURCE_IDENTITY: (0.5, 1.5)},
             _DEVICES,
-            experiment_types=_EXPERIMENT_TYPES,
+            types=_TYPE_CHOICES,
+            recorded_device=synthetic_lab().recorded_flux_device,
         )
         try:
             yield d, filename
