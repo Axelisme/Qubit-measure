@@ -3,6 +3,13 @@ with readout frequency and gain at a fixed readout length.
 
 # Readout frequency and gain tuning
 
+Use the three single-axis sweeps to set initial [gain](../power/guide.md),
+[length](../length/guide.md) and [frequency](../freq/guide.md).
+Then run [Readout auto tuning](../auto/guide.md) to tune all three together.
+Run this two-axis sweep if auto stops at a search bound, if you suspect it
+picked the wrong peak, if this is your first look at a new sample, or if you
+have time to map the region.
+
 ## Sequence and key settings
 
 Each block plays the X pulse and then reads the qubit five times. All five
@@ -38,11 +45,16 @@ still sit higher when gain is negative. Gray cells have no valid score.
 
 - **Left, consecutive-read r².** Use this map to compare repeatability across
   the grid. Its color scale runs from zero to the highest measured r².
+  The score is the squared correlation between the first two reads of a block.
+  To estimate it, the experiment [fits the covariances](../power/guide.md#read-the-figures)
+  of all ten pairs from the five reads.
 - **Top right, λ (QND).** Read this map to see how much of the qubit state
   difference survives a read. Its scale is fixed at 0 to 1.
-- **Bottom right, R (SNR).** Read this map to see how much of the single-read
-  variance comes from the qubit state. Its scale is also fixed at 0 to 1.
-  When R exceeds 1, the color stops at 1 and the color bar shows a triangle.
+- **Bottom right, R (SNR).** The fit gives the ratio $R = r/\lambda$ without
+  clipping it. Noise or departures from the two-state model can push that
+  estimate above 1. The color scale stops at 1, and the color bar shows a
+  triangle if any cell exceeds 1. When you see the triangle, compare the
+  saturated cells by r² rather than treating their R as a physical fraction.
 
 In the two-state model the correlation between the first two reads is
 $r = \lambda \cdot R$. Above a photon-number threshold, measurement-induced
