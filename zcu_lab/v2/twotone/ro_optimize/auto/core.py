@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, Any, ClassVar, cast
 
@@ -40,11 +39,12 @@ from zcu_tools.program.v2 import (
 )
 
 from zcu_lab.v2.support import live_line
+from zcu_lab.v2.support.readout_tuning import resized_pulse_length
 
 
 @dataclass(frozen=True)
 class AutoOptResult:
-    """Candidate rows (MHz frequency, gain in a.u. within [-1, 1], RF length in us) and SNR."""
+    """Candidate rows (frequency in MHz, gain in a.u., ADC window in µs) and SNR."""
 
     params: NDArray[np.float64]
     signals: NDArray[np.float64]
@@ -152,9 +152,9 @@ class AutoOptCfg(ConfigBase):
     length: Annotated[
         SweepCfg,
         FieldMeta(
-            label="Readout pulse duration",
+            label="Readout length",
             unit="µs",
-            description="Enter the RF pulse duration bounds in µs; the ADC window stays fixed.",
+            description="Enter the ADC window bounds in µs; the RF pulse length changes with the window.",
         ),
     ]
     skew_penalty: Annotated[
@@ -272,9 +272,8 @@ def _build_auto_opt_result(data: GroupedLoadData[AutoOptCfg]) -> AutoOptResult:
 _RO_AUTO_ITERATION_AXIS = (
     VariableAxisSpec.generated_arange(label="Iteration", unit="a.u.", dtype=np.int64),
 )
-# Keep schema 1.0: Direct readout failed at Run's first frequency write, so no
-# valid Direct artifacts exist. Existing Pulse artifacts remain readable. A major
-# bump would reject those valid files at the native reader's version check.
+# Keep schema 3.0 even though the length now denotes the ADC window rather than
+# RF pulse length. Older files remain valid as-is; a major bump would drop their cfg.
 RO_AUTO_GROUPED_AXES_SPEC = GroupedAxesSpec(
     variables=(
         VariableSpec(
@@ -354,7 +353,7 @@ def _live_search_plot(
         ("Candidate index (count)", grid[0, 0]),
         ("Readout frequency (MHz)", grid[0, 1]),
         ("Readout gain (a.u.)", grid[1, 0]),
-        ("Readout pulse duration (µs)", grid[1, 1]),
+        ("Readout length (µs)", grid[1, 1]),
     ):
         ax = figure.add_subplot(cell)
         ax.set(xlabel=xlabel, ylabel="g/e IQ separation SNR")
@@ -401,28 +400,28 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
         context: RunContext,
         acquire_kwargs: dict[str, Any] | None = None,
     ) -> AutoOptResult:
-        """Search readout frequency, gain and RF pulse duration for high SNR.
+        """Search readout frequency, gain and ADC window length for high SNR.
 
         At each candidate, apply optional reset, omit or apply qub_pulse, then
-        read out; configure qub_pulse for the intended excitation. The ADC
-        integration window stays configured while RF waveform length varies.
+        read out; configure qub_pulse for the intended excitation. Set the ADC
+        window to the candidate length and resize the RF pulse to keep the
+        original pulse-minus-window margin.
         Feed moment-based SNR, optionally reduced by skew_penalty for distorted
         IQ distributions, back to the optimizer. Sweep min/max values define
         continuous bounds, not a Cartesian grid; num_points is the budget.
-        Return params shaped (Npoint, 3) in MHz, gain in a.u. within [-1, 1] and us, plus
+        Return params shaped (Npoint, 3) in MHz, gain in a.u. within [-1, 1] and µs, plus
         SNR shaped (Npoint,). Unvisited rows remain NaN. SNR is not assignment
         fidelity. acquire_kwargs is forwarded to summed acquisition.
         """
         # 1. Prepare the bounded search and preserve one parameter row per candidate.
-        run_cfg = deepcopy(cfg)
         soc, soccfg = context.soc, context.soccfg
-        num_points = run_cfg.num_points
+        num_points = cfg.num_points
         optimizer = ReadoutOptimizer(
-            run_cfg.freq,
-            run_cfg.gain,
-            run_cfg.length,
+            cfg.freq,
+            cfg.gain,
+            cfg.length,
             num_points,
-            run_cfg.seed,
+            cfg.seed,
         )
         params = np.full((num_points, 3), np.nan, dtype=np.float64)
         point_indices = np.arange(num_points, dtype=np.float64)
@@ -453,33 +452,40 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
                     break
 
                 params[idx, :] = cur_params
-                run_cfg.readout.set_param("freq", cur_params[0])
-                run_cfg.readout.set_param("gain", cur_params[1])
-                run_cfg.readout.set_param("length", cur_params[2])
+                freq, gain, window = cur_params
 
                 # Compare pulse-off/on preparations at this candidate's readout settings.
                 builder = TimelineBuilder(
-                    soccfg, reps=run_cfg.reps, relax_delay=run_cfg.relax_delay
+                    soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
                 )
                 builder.add_loop("ge", 2)
-                if run_cfg.reset is not None:
-                    builder.emit(Reset("reset", run_cfg.reset))
+                if cfg.reset is not None:
+                    builder.emit(Reset("reset", cfg.reset))
                 with (
                     builder.branch(by="ge", align_timeline=False) as cases,
                     cases.case(1),
                 ):
-                    builder.emit(Pulse("qub_pulse", run_cfg.qub_pulse))
-                builder.emit(Readout("readout", run_cfg.readout))
+                    builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
+                builder.emit(
+                    Readout(
+                        "readout",
+                        cfg.readout,
+                        freq=freq,
+                        gain=gain,
+                        ro_length=window,
+                        length=resized_pulse_length(cfg.readout, window),
+                    )
+                )
                 program = builder.build()
                 step.run_acquire_summed(
                     program,
                     soc,
                     reducer=shot_sums(program, [IQ("readout", order=3)]),
-                    rounds=run_cfg.rounds,
+                    rounds=cfg.rounds,
                     options=RunOptions(
                         converter=lambda sums: snr_as_signal(
                             sums,
-                            skew_penalty=run_cfg.skew_penalty,
+                            skew_penalty=cfg.skew_penalty,
                         )
                     ),
                     **(acquire_kwargs or {}),
@@ -499,12 +505,12 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
     ) -> AutoOptAnalysis:
         """Return the measured candidate with the largest non-NaN SNR.
 
-        Report best_freq in MHz, best_gain in a.u. within [-1, 1] and RF best_length in
-        us, and publish fit. This is the best sampled point, not a fitted
+        Report best_freq in MHz, best_gain in a.u. and best_length as the ADC
+        window in µs, and publish fit. This is the best sampled point, not a fitted
         global optimum. An all-NaN score array raises ValueError.
         source.cfg may be None.
         """
-        # 1. Select the measured frequency, gain and duration with the highest search score.
+        # 1. Select the measured frequency, gain and window with the highest search score.
         del options
         result = source.result
 
@@ -543,8 +549,8 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
             (
                 2,
                 ax_len,
-                "Readout pulse duration (µs)",
-                f"Selected duration = {best_params[2]:.4g} µs",
+                "Readout length (µs)",
+                f"Selected length = {best_params[2]:.4g} µs",
             ),
         ):
             ax.plot(params[:, idx], snrs, "o", color="C0")
