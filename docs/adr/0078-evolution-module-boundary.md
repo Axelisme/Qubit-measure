@@ -52,7 +52,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **規則。** 各 kernel 持有自己的算法，共用數值放在單一 owner，不借另一個 kernel class 的方法。環境提供 `SecularModel` 的能量基底、方向率、純退相干與共同浴群組，不直接呼叫 bath owner。缺必要的模型資料就拒絕，不從完整跳躍矩陣反推 secular 結構。`simulate.evolution.kernels._secular` 的 `SecularBathMap` 為已遷移的 kernel 與 guard 提供共用布居與相干數值；同浴近頻躍遷的分組不改布居率，但保留逐線分跳會丟失的相干轉移。獨立參考解從數值模型重建共同跳躍，不呼叫 runtime bath owner；ADC 讀出仍用總率。
 
-共用浴不要求共用傳播算法。雙音 Floquet 的 guard 和各播放路徑取同一套浴數值。[Kernel 的算法 owner](../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)說明各族怎麼取浴，包括單音的半步與分裂檢查、雙音的 frame 交接。
+共用浴不要求共用傳播算法。`slow_envelope`、`single_tone_rwa`、`dyson`、`multitone_rwa` 與雙音 `floquet` 的播放及使用耗散的 guard 取同一 owner 的浴數值。各 family 負責將浴帶到自己的傳播座標，不因驅動的裁剪範圍刪掉浴需要的相干。各族的取法見 [Kernel 的算法 owner](../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)。
 
 `ModelSource` 也可提供完整 collapse operators。支援這項輸入的求解器在求解座標對每個矩陣整體計算 dissipator，不能拆成方向率。完整矩陣支援的 flux、drive 與執行裝置條件見 [Kernel 的算法 owner](../../lib/zcu_tools/simulate/evolution/kernels/README.md#算法-owner)。其他候選的 guard 不放寬，也不因 FTF 或 Fock 的模型組合增加第二套 API。其他共用數值模組見 [Algorithm ownership and reuse](../../lib/zcu_tools/simulate/evolution/README.md#algorithm-ownership-and-reuse)。共用數值不改變跨 package 的依賴方向，見 [ADR-0072 的跨 package 匯入檢查](0072-module-boundaries.md#可執行投影)。公開入口仍由介面與 caller review 維持。
 

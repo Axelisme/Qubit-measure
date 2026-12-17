@@ -53,6 +53,18 @@ B2 的共同跳躍 4→1 和 6→3 可將 4–6 相干轉到 1–3。B3 用 smoo
 
 `f93ee5bfc` 的上述兩個重測場景不含同浴群組，後續同浴步長修正不影響比較。`period_table` 勝過預設走的 `shaped_sambe`；52 段恆幅列的 `floquet_period` 勝過預設走的 `single_tone_rwa`。`shaped_sambe`、`single_tone_rwa`、`multitone_rwa` 和 `dyson` 的優勢列中，預設走各自的族，只作對照。B4 的三個 Integer 比較在 `76189de14` → `d64835254` 的同一 Colab CPU High-RAM VM 做，預設仍走各自的族；`b834e6db1` 的單音拆分與步長修正不改這三列。`floquet_period` 的[最終單體重驗](b6-floquet-verification.json)用 `cf530b7df` → `5463f863`，末態差仍為 8.709e-7，耗時變化小於同版 A/A。保留初次重測已證明的優勢，不與另一台 VM 的對手重算比值。
 
+### B7 候選配對
+
+候選 `2224e367` 與歷史 `f6d9dfea5` 逐列在同一台 CPU High-RAM Colab VM 重播凍結輸入及獨立參考解。表中的秒數是候選上 `first_evolve` 各五筆的 CPU／wall 中位數。A/A 是歷史版最大配對差。三列的預設選路都實走目標 family，只作對照。
+
+| 凍結場景 | 候選實走與最大末態差 | 合格對手與 A/A |
+| --- | --- | --- |
+| `feature_single_slow_constant` | `slow_envelope` 兩段各 100 ns；歷史 `2.966499e-3` 降至 `1.296034e-6`。CPU／wall `0.043601／0.043720 s`。 | `dop853` 同樣合格（`1.274088e-6`），耗時 `9.521／9.540 s`。候選兩個時計均少 99.54%；A/A `14.18%／14.27%`。 |
+| `feature_single_plateau_biased` | `single_tone_rwa` 四段各 100 ns；誤差維持 `3.644396e-5`，耗時 `0.010835／0.010838 s`。 | `floquet_period` `0.146894／0.146963 s`、`t6` `1.07937／1.07986 s`。候選兩個時計各少至少 92.62%；A/A `2.32%／2.31%`。`dyson` 的精度 guard 拒絕。 |
+| `feature_multitone_rwa_integer_long_pair` | `multitone_rwa` 一段 512 ns；誤差維持 `1.320384e-6`，耗時 `0.013782／0.013785 s`。 | 比合格的 `common_frame` 和 `dop853` 少至少 77.39%；A/A `4.62%／4.62%`。`floquet` 兩版首次 evolve 均在 300 秒逾時，無完整精度或耗時，不能判優勢已覆蓋所有對手。 |
+
+預設場景另以 `7336dcd0` → `2224e367` 配對。24 個凍結場景的實走路由、分段、時長及前綴執行均不變，候選 24 列的最大末態差均 ≤ `2e-3`（最高 `9.478144e-4`）。22 列誤差相同；15 MHz 低載波列的改善見上表，Dyson 的 `feature_dyson_ftf_low_power_spectrum` 保持 202 段，誤差由 `5.481278e-6` 變為 `7.968040e-6`。此處只有 Dyson 的預設精度，沒有同 VM 完整優勢測量。這些是場景證據，不是完整 Run 的時間或批次驗收。
+
 ## 同浴相干轉移的數值證據
 
 ### 單音 B2c 的機制診斷
