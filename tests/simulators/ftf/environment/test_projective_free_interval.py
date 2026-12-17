@@ -28,8 +28,8 @@ def test_uncontrolled_herald_interval_has_no_evolution_diagnostics():
             engine=EngineDouble(),
         )
     ) as source:
-        with closing(source.open_acquire(request(templates=(template,)))) as acquire:
-            acquire.sample_round(snapshot(), 0)
+        acquire = source.open_acquire(request(templates=(template,)))
+        acquire.sample_round(snapshot(), 0)
         (numeric,) = source.evaluations
         assert numeric.projection_continued_states == ((0,), (0,))
         assert numeric.projection_identity_weight == ((0.0,), (0.0,))
