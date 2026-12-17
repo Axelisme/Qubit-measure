@@ -17,17 +17,20 @@ from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.program.v2 import Reset, SweepCfg, TimelineBuilder, TimelineProgramV2
+from zcu_tools.program.v2 import (
+    RangeCfg,
+    Reset,
+    SweepCfg,
+    TimelineBuilder,
+    TimelineProgramV2,
+)
 from zcu_tools.program.v2.modules import MuxReadout
 
 from zcu_lab.v2.support import live_heatmap, live_line
 from zcu_lab.v2.support.device import check_flux_unit, set_flux
 from zcu_lab.v2.support.mux import averaged_mux_signal
 from zcu_lab.v2.support.mux_flux import MuxFluxResult, mux_flux_spec
-from zcu_lab.v2.support.mux_sweep_cfg import (
-    ToneRangeCfg,
-    validate_participants,
-)
+from zcu_lab.v2.support.mux_sweep_cfg import validate_participants
 
 
 class OnetoneFluxLocalToneCfg(ConfigBase):
@@ -47,14 +50,14 @@ class OnetoneFluxLocalToneCfg(ConfigBase):
         ),
     ] = Field(min_length=1)
     flux: Annotated[
-        ToneRangeCfg | None,
+        RangeCfg | None,
         FieldMeta(
             label="DC bias",
             description="Enter the bias sweep endpoints in the selected Flux unit.",
         ),
     ] = None
 
-    def require_flux(self) -> ToneRangeCfg:
+    def require_flux(self) -> RangeCfg:
         """Return this selected line's DC bounds; raise ValueError if absent."""
         if self.flux is None:
             raise ValueError(f"{self.name}: active tone requires DC sweep")
