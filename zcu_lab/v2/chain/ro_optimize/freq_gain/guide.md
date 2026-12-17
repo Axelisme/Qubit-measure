@@ -50,14 +50,14 @@ still sit higher when gain is negative. Gray cells have no valid score.
   of all ten pairs from the five reads.
 - **Top right, λ (QND).** Read this map to see how much of the qubit state
   difference survives a read. Its scale is fixed at 0 to 1.
-- **Bottom right, R (SNR).** The fit gives the ratio $R = r/\lambda$ without
+- **Bottom right, R (SNR).** The fit gives the ratio R = r/λ without
   clipping it. Noise or departures from the two-state model can push that
   estimate above 1. The color scale stops at 1, and the color bar shows a
   triangle if any cell exceeds 1. When you see the triangle, compare the
   saturated cells by r² rather than treating their R as a physical fraction.
 
 In the two-state model the correlation between the first two reads is
-$r = \lambda \cdot R$. Above a photon-number threshold, measurement-induced
+r = λ·R. Above a photon-number threshold, measurement-induced
 transitions increase sharply and λ drops. Farther from resonance, it takes
 more gain to reach the same photon number, so the drop traces a V. At photon
 numbers where transitions are especially strong, narrow dark bands follow
