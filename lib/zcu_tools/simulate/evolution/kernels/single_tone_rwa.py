@@ -41,7 +41,6 @@ from ._rwa_numeric import (
     rwa_coefficients,
     rwa_kick_coefficients,
 )
-from ._secular import secular_bath_ode
 from ._single_tone_bath import (
     CarrierClock,
     GroupedSingleToneBath,
@@ -351,7 +350,7 @@ def _build(
     kick.setflags(write=False)
     if model.coherence_groups:
         # ADR-0078: get the shifted model's complete bath, including transfer.
-        grouped = secular_bath_ode(model, include_transfer=True)
+        grouped = context.work_plan.full_secular_baths().for_model(model)
         if len(grouped.transfer_coefficient):
             return _GroupedBlock(
                 context.work_plan.single_tone_sectors().prepare(

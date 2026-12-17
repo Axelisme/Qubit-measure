@@ -106,7 +106,7 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 | 共用產品 | 識別、驗證與壽命 |
 | --- | --- |
 | RWA graph 與 gate admission | Graph 按模型、level、ordered ports、policy 和最終 Fourier mask（含恢復邊）；同 mask 不共用 carrier-local Stark diagonals。Gate 按全物理、B 和數值 policy，略去起點與 covariant phase 但逐列查 flux 支持。Fact hit 不替代 row-local guard。 |
-| 單音 grouped RWA 常數分區 | 同一次 evolve 內，`WorkPlan` 按完整模型身分（含 shift）、精確保留圖及 gain 共用 CSR 非對角項和分區。只留一組，陣列上限 1 MiB。每列依自己的載波、Stark 項及 charge 原點建對角，並持有自己的生成器。 |
+| 單音 grouped RWA 的浴與常數分區 | 同一次 evolve 內，`WorkPlan` 按完整模型身分（含 shift）及 flux level 借用唯讀 `SecularBathODE`，包含同浴相干轉移。常數分區另按精確保留圖及 gain 共用 CSR 非對角項和分區。浴與分區各只留一組，陣列各限 1 MiB。每列依自己的載波、Stark 項及 charge 原點建對角，並持有自己的生成器。 |
 | Floquet frame 和候選方程 | 每 source、B 和完整 prepare key 共用 frame，含無效或全拒的 frame。完整表先確立 sideband demand 及只用到的虛擬 probe ports，物理 ports 全留。保留 rotation samples／Nyquist bounds 而不是 FFT。按需求共用 compact harmonic inventory 和 kick；逐列證書不當 fact。 |
 | CF4 gain／constant-carrier anchors | [`GainGroupPlan`、`GainBuildPlan`](../workplan.py)固定 builder、work limit 與 gain anchors；[`CF4CarrierGroupPlan`](../workplan.py)固定窄頻 constant CF4 的四個 carrier anchors。非 anchor 共用粗 grid eigensystems／overlaps，不跳過原本九個 probe。Roundoff 邊緣用原 Padé coarse grid，未通過的預測也從該 grid refine。[CF4 grid](_cf4_grid.py)有 guard。 |
 | Shaped carrier／ramp 頻譜 | [`CarrierFamilyPlan`、`RampFamilyPlan`](../workplan.py)以物理頻譜輸入分組。Carrier 插值要求超過九個非零同號載頻且最大／最小絕對值比 ≤ 1.1。Ramp 可有不同時長、斜率與 prepare key，cutoffs、amplitude nodes 與收斂仍屬 kernel。`CarrierWorkspace` 是跨 prefix 和 worker 借用的可變 tile workspace，有自己的鎖，只到 WorkPlan close。 |

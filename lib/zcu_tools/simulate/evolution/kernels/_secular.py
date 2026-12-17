@@ -634,6 +634,51 @@ def secular_bath_ode(model: SecularModel, *, include_transfer: bool) -> SecularB
     )
 
 
+# Like constant-sector layout scratch, retain at most one product up to 1 MiB.
+_MAX_RETAINED_ODE_BYTES = 1024**2
+
+
+class SecularBathODEReuse:
+    """Exact, bounded publication of full ODE baths within one WorkPlan."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._last: tuple[tuple[str, FluxLevel], SecularBathODE] | None = None
+
+    def for_model(self, model: SecularModel) -> SecularBathODE:
+        """Return a read-only bath at this model's exact content and level.
+
+        The transfer policy is always full, including common-bath cross terms.
+        One immutable publication is retained; an oversized bath is returned
+        without replacing it. Concurrent misses may build independently.
+        """
+        identity = (model.content_identity, model.level)
+        with self._lock:
+            if self._last is not None and self._last[0] == identity:
+                return self._last[1]
+
+        bath = secular_bath_ode(model, include_transfer=True)
+        target = bath.transfer_target.copy()
+        source = bath.transfer_source.copy()
+        coefficient = bath.transfer_coefficient.copy()
+        # Q/loss are already owned; detach the COO-derived arrays so retained
+        # bytes cannot include a larger sparse allocation backing a view.
+        arrays = (
+            bath.population_generator,
+            bath.coherence_decay,
+            target,
+            source,
+            coefficient,
+        )
+        for array in arrays:
+            array.setflags(write=False)
+        publication = SecularBathODE(*arrays)
+        if sum(array.nbytes for array in arrays) <= _MAX_RETAINED_ODE_BYTES:
+            with self._lock:
+                self._last = identity, publication
+        return publication
+
+
 def common_frame_dressing_rate(model: SecularModel) -> float:
     """Return the common-frame SW dressing scale in ns⁻¹ before grouped transfer.
 
