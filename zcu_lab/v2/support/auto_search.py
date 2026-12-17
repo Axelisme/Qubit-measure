@@ -11,7 +11,7 @@ from matplotlib import colormaps
 from matplotlib.colors import LogNorm, to_rgba
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Polygon
-from matplotlib.ticker import FuncFormatter, NullFormatter
+from matplotlib.ticker import FuncFormatter, NullFormatter, NullLocator
 from zcu_tools.analysis.readout_search import Point, ReadoutSearchSpace, RoundOutcome
 
 if TYPE_CHECKING:
@@ -415,7 +415,9 @@ def _projection_ticks(
     """Set ticks and return limits padded in linear frequency or logarithmic magnitude.
 
     The coarse look shows the form bounds with 3% padding. Local rounds zoom
-    around the whole design and path, padding by 15% and clipping to the form.
+    around the whole design and path, padding by 15% up to the form bounds.
+    At a form bound, leave another 3% of the visible span beyond the bound
+    so the frame does not clip the markers there. Ticks stay inside the form.
     """
     start, stop = (space.freq, space.gain, space.length)[dimension]
     logarithmic = dimension != 0
@@ -433,15 +435,19 @@ def _projection_ticks(
         pad = 0.15 * float(np.ptp(values))
         lo = max(form_lo, float(values.min()) - pad)
         hi = min(form_hi, float(values.max()) + pad)
-        limits = lo, hi
+        outer_padding = 0.03 * (hi - lo)
+        limits = (
+            lo - outer_padding if lo == form_lo else lo,
+            hi + outer_padding if hi == form_hi else hi,
+        )
 
     if logarithmic:
         lower, upper = np.exp(limits)
-        if extent is not None:
-            lower, upper = max(lower, abs(start)), min(upper, abs(stop))
-        ticks = np.unique(np.clip(np.exp(np.linspace(lo, hi, 5)), lower, upper))
+        ticks = np.unique(
+            np.clip(np.exp(np.linspace(lo, hi, 5)), abs(start), abs(stop))
+        )
         axis.set_ticks(ticks, _decimal_labels(-ticks if start < 0 else ticks))
-        axis.set_minor_formatter(NullFormatter())
+        axis.set_minor_locator(NullLocator())
         return float(lower), float(upper)
 
     ticks = np.unique(np.linspace(lo, hi, 5))
