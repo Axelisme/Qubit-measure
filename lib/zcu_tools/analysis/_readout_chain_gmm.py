@@ -4,8 +4,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
+from numba import njit
 from numpy.typing import NDArray
-from scipy.linalg import qr
+from scipy.linalg import get_lapack_funcs, solve_triangular
+
+(_TRIANGULAR_RCOND,) = get_lapack_funcs(("trcon",), dtype=np.float64)
 
 # Statistic 45 estimates noise; none of the other moments depend on its power.
 FIT_MOMENTS = np.arange(49) != 44
@@ -90,17 +93,102 @@ class GaussNewtonFit:
     converged: bool
 
 
-def _face_direction(matrix: Real, residual: Real, normals: Real) -> Real:
-    """Minimize the linear residual along the null space of the active normals."""
-    if not len(normals):
-        return np.asarray(
-            np.linalg.lstsq(matrix, -residual, rcond=None)[0], dtype=np.float64
+@njit(cache=True)
+def _rotate_face(
+    factor: Real, basis_t: Real, rhs: Real, k: int, c: float, s: float
+) -> None:
+    """Rotate adjacent basis vectors and remove the resulting triangular bulge."""
+    for j in range(len(basis_t)):
+        a, b = basis_t[k, j], basis_t[k + 1, j]
+        basis_t[k, j], basis_t[k + 1, j] = c * a + s * b, -s * a + c * b
+    for i in range(k + 2):
+        a, b = factor[i, k], factor[i, k + 1]
+        factor[i, k], factor[i, k + 1] = c * a + s * b, -s * a + c * b
+    a, b = factor[k, k], factor[k + 1, k]
+    length = np.hypot(a, b)
+    if not length:
+        return
+    c, s = a / length, b / length
+    factor[k, k], factor[k + 1, k] = length, 0.0
+    for j in range(k + 1, len(factor)):
+        a, b = factor[k, j], factor[k + 1, j]
+        factor[k, j], factor[k + 1, j] = c * a + s * b, -s * a + c * b
+    a, b = rhs[k], rhs[k + 1]
+    rhs[k], rhs[k + 1] = c * a + s * b, -s * a + c * b
+
+
+@njit(cache=True)
+def _isolate_normal(factor: Real, basis_t: Real, rhs: Real, normal: Real) -> None:
+    """Move the free part of a new normal to the last free coordinate."""
+    for k in range(len(normal) - 1):
+        a, b = normal[k], normal[k + 1]
+        if a:
+            length = np.hypot(a, b)
+            _rotate_face(factor, basis_t, rhs, k, b / length, -a / length)
+            normal[k + 1] = length
+
+
+@njit(cache=True)
+def _restore_tangent(
+    factor: Real, basis_t: Real, rhs: Real, start: int, tangent: Real
+) -> None:
+    """Move a direction tangent to the remaining normals into the free basis."""
+    for i in range(len(tangent) - 2, -1, -1):
+        a, b = tangent[i], tangent[i + 1]
+        length = np.hypot(a, b)
+        _rotate_face(factor, basis_t, rhs, start + i, a / length, b / length)
+        tangent[i] = length
+
+
+@dataclass
+class _FaceFactor:
+    """Triangular least squares in an orthonormal basis, free coordinates first.
+
+    Active coordinates run from the newest to the oldest constraint. The active
+    normals in those coordinates form an upper triangular matrix in that order.
+    """
+
+    factor: Real
+    basis_t: Real
+    rhs: Real
+    free: int
+    rows: int
+
+    def direction(self, step: Real) -> Real:
+        basis = self.basis_t[: self.free]
+        if not self.free:
+            return np.zeros_like(step)
+        triangle = self.factor[: self.free, : self.free]
+        target = self.rhs[: self.free] - self.factor[: self.free] @ (
+            self.basis_t @ step
         )
-    basis = np.asarray(qr(normals.T, mode="full")[0])[:, len(normals) :]
-    if not basis.shape[1]:
-        return np.zeros(matrix.shape[1])
-    coordinates = np.linalg.lstsq(matrix @ basis, -residual, rcond=None)[0]
-    return np.asarray(basis @ coordinates, dtype=np.float64)
+        rcond = np.finfo(np.float64).eps * max(self.rows, self.free)
+        inverse_condition, _ = _TRIANGULAR_RCOND(triangle)
+        # A rank-sensitive face needs a pseudoinverse in the orthonormal
+        # coordinates to preserve the original minimum-length direction.
+        if inverse_condition <= 16 * self.free * rcond:
+            coordinates = np.linalg.lstsq(triangle, target, rcond=rcond)[0]
+        else:
+            coordinates = solve_triangular(triangle, target, check_finite=False)
+        return np.asarray(basis.T @ coordinates, dtype=np.float64)
+
+    def restrict(self, normal: Real) -> None:
+        projected = self.basis_t[: self.free] @ normal
+        _isolate_normal(self.factor, self.basis_t, self.rhs, projected)
+        self.free -= 1
+
+    def release(self, newer_normals: Real) -> None:
+        count = len(newer_normals)
+        # Older normals already annihilate all of these coordinates. Find the
+        # one direction that the newer normals also annihilate.
+        projected = newer_normals @ self.basis_t[self.free : self.free + count + 1].T
+        tangent = np.ones(count + 1)
+        if count:
+            tangent[:-1] = solve_triangular(
+                projected[:, :-1], -projected[:, -1], check_finite=False
+            )
+        _restore_tangent(self.factor, self.basis_t, self.rhs, self.free, tangent)
+        self.free += 1
 
 
 def _first_crossing(
@@ -118,30 +206,55 @@ def _first_crossing(
 
 
 def _constrained_step(
-    matrix: Real, residual: Real, normals: Real, limits: Real
+    matrix: Real, residual: Real, normals: Real, limits: Real, *, damped: bool
 ) -> Real:
     """Solve the linear least squares on feasible faces, starting at zero."""
-    step = np.zeros(matrix.shape[1])
+    rows, variables = matrix.shape
+    if damped:
+        q, reduced = np.linalg.qr(matrix, mode="reduced")
+        rhs = -(q.T @ residual)
+    else:
+        reduced, rhs = matrix, -residual
+    # An underdetermined linearization still has a square triangular factor;
+    # its padded zero rows do not enter the numerical-rank cutoff.
+    factor = np.zeros((variables, variables))
+    factor[: len(reduced)] = reduced
+    face = _FaceFactor(
+        factor,
+        np.eye(variables),
+        np.pad(rhs, (0, variables - len(rhs))),
+        variables,
+        rows,
+    )
+    step = np.zeros(variables)
     active: list[int] = []
     dual_tolerance = 1e-10 * max(
         1.0, float(np.linalg.norm(matrix.T @ residual, np.inf))
     )
     for _ in range(3 * (matrix.shape[1] + len(limits)) + 20):
-        current = residual + matrix @ step
-        direction = _face_direction(matrix, current, normals[active])
+        direction = face.direction(step)
         fraction, blocker = _first_crossing(normals, limits, active, step, direction)
         step += min(fraction, 1.0) * direction
         if fraction < 1.0:
+            face.restrict(normals[blocker])
             active.append(blocker)
             continue
         if not active:
             return step
         # A negative multiplier means leaving that face decreases the objective.
         gradient = matrix.T @ (residual + matrix @ step)
-        multipliers = np.linalg.lstsq(normals[active].T, -gradient, rcond=None)[0]
+        active_normals = normals[active[::-1]]
+        constrained = face.basis_t[face.free :]
+        multipliers = solve_triangular(
+            (active_normals @ constrained.T).T,
+            -(constrained @ gradient),
+            lower=True,
+            check_finite=False,
+        )[::-1]
         release = int(np.argmin(multipliers))
         if multipliers[release] >= -dual_tolerance:
             return step
+        face.release(normals[active[:release:-1]])
         active.pop(release)
     raise ArithmeticError("Constrained least-squares active set did not settle")
 
@@ -173,7 +286,9 @@ class _LinearFit:
         if damping:
             matrix = np.vstack((matrix, np.sqrt(damping) * np.eye(self.scale.size)))
             residual = np.r_[residual, np.zeros(self.scale.size)]
-        return _constrained_step(matrix, residual, self.normals, self.limits)
+        return _constrained_step(
+            matrix, residual, self.normals, self.limits, damped=bool(damping)
+        )
 
     def improvement(self, step: Real) -> float:
         change = self.factor @ step

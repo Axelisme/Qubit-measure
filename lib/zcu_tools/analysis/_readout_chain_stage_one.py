@@ -273,7 +273,6 @@ class _FreeTransitions:
             self.exposure,
             dt,
             dp,
-            local_waits=True,
         ).jacobian
 
 

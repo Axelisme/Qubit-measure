@@ -75,29 +75,6 @@ class ReadoutSchedule:
 
 
 @dataclass(frozen=True)
-class ReadoutChainDirections:
-    """Derivatives of the physical inputs in one common parameter order."""
-
-    centers: _Complex
-    """Shape (parameters, states). Complex center derivatives."""
-
-    generator: _Real
-    """Shape (parameters, states, states). Derivatives of the window generator."""
-
-    flip: _Real
-    """Shape (parameters, states, states). Derivatives of the post-window flip."""
-
-    noise_power: _Real
-    """Shape (parameters,). Derivatives of E|noise|²."""
-
-    between_pairs: _Real
-    """Shape (parameters, points, states, states). Between-pair derivatives."""
-
-    initial: _Real
-    """Shape (parameters, states). Derivatives of the initial population."""
-
-
-@dataclass(frozen=True)
 class ReadoutDifferentials:
     """Readout-only directions for the internal sweep evaluator."""
 
@@ -127,23 +104,9 @@ def finite_sums(readout: ReadoutParameters, schedule: ReadoutSchedule) -> _Real:
     Raise ValueError for invalid readout, schedules or counts that do not
     describe equal-length rounds at each point and a common number of rounds.
     """
-    return _evaluate_sweep(readout, schedule, None).sums
-
-
-def finite_sums_jacobian(
-    readout: ReadoutParameters,
-    schedule: ReadoutSchedule,
-    directions: ReadoutChainDirections,
-) -> FiniteSumsJacobian:
-    """Return finite_sums and its Jacobian with respect to the given directions.
-
-    Each leading row of directions gives the derivative of every physical
-    input with respect to one real parameter; use zero for fixed inputs.
-    Counts are discrete and never differentiated. Use finite derivatives with
-    the declared shapes, or the function raises ValueError. The readout and
-    schedule have the same requirements as finite_sums.
-    """
-    return _evaluate_sweep(readout, schedule, directions)
+    exposure = _require_schedule(schedule, _require_readout(readout))
+    blocks = readout_operators(readout, None)
+    return sweep_from_blocks(blocks, schedule, exposure, None, None).sums
 
 
 def finite_covariance(
@@ -199,50 +162,20 @@ def projected_pair_moments(
     )
 
 
-def _evaluate_sweep(
-    readout: ReadoutParameters,
-    schedule: ReadoutSchedule,
-    directions: ReadoutChainDirections | None,
-) -> FiniteSumsJacobian:
-    states = _require_readout(readout)
-    rounds, lengths = _require_schedule(schedule, states)
-    if directions is not None:
-        _require_directions(directions, states, len(lengths))
-    readout_directions = (
-        ReadoutDifferentials(
-            directions.centers,
-            directions.generator,
-            directions.flip,
-            directions.noise_power,
-        )
-        if directions is not None
-        else None
-    )
-    blocks = _block_operators(readout, _mean_plan(), readout_directions)
-    return sweep_from_blocks(
-        blocks,
-        schedule,
-        (rounds, lengths),
-        directions.between_pairs if directions is not None else None,
-        directions.initial if directions is not None else None,
-    )
-
-
 def sweep_from_blocks(
     blocks: BlockOperators,
     schedule: ReadoutSchedule,
     exposure: tuple[int, NDArray[np.int64]],
     d_wait: _Real | None,
     d_initial: _Real | None,
-    *,
-    local_waits: bool = False,
 ) -> FiniteSumsJacobian:
     """Evaluate a validated schedule from reusable readout operators.
 
-    With local_waits, pass d_wait as (local directions, 1, states, states).
-    The derivative columns then consist of the readout directions, one group
-    of local directions per point, and the remaining round-start directions.
-    Otherwise readout and wait derivatives both span the same columns.
+    For derivatives, pass d_wait as (local directions, 1, states, states).
+    Columns are readout directions, one group of local directions per point,
+    and the remaining round-start directions. Pass d_initial in the same
+    column order, with zeros for the directions that leave the start fixed.
+    For sums alone, pass None for both derivative inputs.
     """
     rounds, lengths = exposure
     wait = schedule.between_pairs
@@ -255,14 +188,11 @@ def sweep_from_blocks(
     else:
         read_grad = wait @ _pack_blocks(blocks.grad)[:, None]
         wait_grad = d_wait @ bank
-        if local_waits:
-            local_shape = (len(wait_grad), *value.shape)
-            grad = np.concatenate((read_grad, np.broadcast_to(wait_grad, local_shape)))
-        else:
-            grad = read_grad + wait_grad
+        local_shape = (len(wait_grad), *value.shape)
+        grad = np.concatenate((read_grad, np.broadcast_to(wait_grad, local_shape)))
     rewards, reward_grad = _sweep_rewards(value, grad, _sweep_reward_plan())
     transition_grad = grad[..., :states]
-    if local_waits:
+    if d_wait is not None:
         # Only the moment derivatives after splicing can couple different points.
         # Form local block products before inserting their otherwise zero columns.
         n_read = len(blocks.grad)
@@ -453,22 +383,6 @@ def round_lengths(
             "Counts must describe whole blocks per round and the same rounds at every point"
         )
     return count, blocks // count
-
-
-def _require_directions(
-    directions: ReadoutChainDirections, states: int, points: int
-) -> None:
-    count = directions.noise_power.size
-    for array, shape in (
-        (directions.centers, (count, states)),
-        (directions.generator, (count, states, states)),
-        (directions.flip, (count, states, states)),
-        (directions.noise_power, (count,)),
-        (directions.between_pairs, (count, points, states, states)),
-        (directions.initial, (count, states)),
-    ):
-        if array.shape != shape or not np.isfinite(array).all():
-            raise ValueError("Directions must be finite and share one parameter axis")
 
 
 @dataclass(frozen=True)

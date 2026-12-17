@@ -169,7 +169,7 @@ def test_finite_sums_match_all_prototype_statistics(case: str) -> None:
 
 
 @pytest.mark.parametrize("states", [2, 3])
-def test_finite_sums_jacobian_matches_centered_differences(states: int) -> None:
+def test_sweep_local_jacobian_matches_centered_differences(states: int) -> None:
     rng = np.random.default_rng(424 + states)
     uniform = np.full(states, 1 / states)
     rates = 0.11 * rng.random((states, states))
@@ -187,49 +187,64 @@ def test_finite_sums_jacobian_matches_centered_differences(states: int) -> None:
         between_pairs, initial, 2 * lengths, 2 * (lengths - 1)
     )
 
-    # Perturb each kind of input separately, including the middle point's
-    # transition so that the last point observes propagation of its derivative.
-    parameters = 6
-    d_centers = np.zeros((parameters, states), dtype=complex)
-    d_generator = np.zeros((parameters, states, states))
+    # Readout columns come first, then one wait column per point, then
+    # the round start. Compare every column at every point, including the
+    # propagation of the middle point's wait to the last, single-block point.
+    d_centers = np.zeros((4, states), dtype=np.complex128)
+    d_generator = np.zeros((4, states, states))
     d_flip = np.zeros_like(d_generator)
-    d_noise = np.zeros(parameters)
-    d_between_pairs = np.zeros((parameters, *between_pairs.shape))
-    d_initial = np.zeros((parameters, states))
     d_centers[0] = rng.normal(size=states) + 1j * rng.normal(size=states)
     d_generator[1, 0, :2] = [-1, 1]
     d_flip[2, 1, :2] = [1, -1]
-    d_noise[3] = 1
-    d_between_pairs[4, 1, 1, :2] = [1, -1]
-    d_initial[5, :2] = [-1, 1]
-    directions = model.ReadoutChainDirections(
-        d_centers, d_generator, d_flip, d_noise, d_between_pairs, d_initial
+    readout_grad = model.ReadoutDifferentials(
+        d_centers, d_generator, d_flip, np.array([0, 0, 0, 1.0])
     )
-    actual = model.finite_sums_jacobian(readout, schedule, directions)
-    baseline = model.finite_sums(readout, schedule)
+    wait_grad = np.zeros((1, 1, states, states))
+    wait_grad[0, 0, 1, :2] = [1, -1]
+    initial_grad = np.zeros((8, states))
+    initial_grad[-1, :2] = [-1, 1]
+    actual = model.sweep_from_blocks(
+        model.readout_operators(readout, readout_grad),
+        schedule,
+        (2, lengths),
+        wait_grad,
+        initial_grad,
+    )
+    assert_allclose(
+        actual.sums, model.finite_sums(readout, schedule), rtol=1e-13, atol=0
+    )
 
-    assert_allclose(actual.sums, baseline, rtol=1e-13, atol=0)
-    for column in range(parameters):
-        # Extrapolate central differences to cancel the quadratic step error
-        # without subtracting nearly identical sums at a much smaller step.
-        wide = _centered_difference(readout, schedule, directions, column, 2e-4)
-        narrow = _centered_difference(readout, schedule, directions, column, 1e-4)
-        expected = (4 * narrow - wide) / 3
+    def perturb(column: int, step: float) -> NDArray[np.float64]:
+        physical = readout
+        waits = between_pairs.copy()
+        if column < 4:
+            physical = model.ReadoutParameters(
+                readout.centers + step * readout_grad.centers[column],
+                readout.generator + step * readout_grad.generator[column],
+                readout.flip + step * readout_grad.flip[column],
+                readout.noise_power + float(step * readout_grad.noise_power[column]),
+            )
+        elif column < 7:
+            waits[column - 4, 1, :2] += [step, -step]
+        return model.finite_sums(
+            physical,
+            model.ReadoutSchedule(
+                waits,
+                initial + step * initial_grad[column],
+                2 * lengths,
+                2 * (lengths - 1),
+            ),
+        )
+
+    def centered(column: int, step: float) -> NDArray[np.float64]:
+        return (perturb(column, step) - perturb(column, -step)) / (2 * step)
+
+    for column in range(len(initial_grad)):
+        # Extrapolate to cancel the quadratic error without using a tiny step.
+        expected = (4 * centered(column, 1e-4) - centered(column, 2e-4)) / 3
         observed = actual.jacobian[:, :, column]
         assert np.linalg.norm(observed - expected) <= 1e-6 * np.linalg.norm(expected)
         assert_allclose(observed, expected, rtol=1e-6, atol=2e-8)
-
-
-def _centered_difference(
-    readout: model.ReadoutParameters,
-    schedule: model.ReadoutSchedule,
-    directions: model.ReadoutChainDirections,
-    column: int,
-    step: float,
-) -> NDArray[np.float64]:
-    plus = _perturbed_sums(readout, schedule, directions, column, step)
-    minus = _perturbed_sums(readout, schedule, directions, column, -step)
-    return (plus - minus) / (2 * step)
 
 
 @pytest.mark.parametrize(
@@ -329,26 +344,3 @@ def test_finite_covariance_preserves_in_phase_noise_with_large_offset() -> None:
     # The two states have the same I center. The only I variance in the sum
     # of first reads is independent Gaussian noise, 1/2 per block.
     assert_allclose(covariance[36, 36], blocks / 2, rtol=1e-10, atol=0)
-
-
-def _perturbed_sums(
-    readout: model.ReadoutParameters,
-    schedule: model.ReadoutSchedule,
-    directions: model.ReadoutChainDirections,
-    column: int,
-    step: float,
-) -> NDArray[np.float64]:
-    return model.finite_sums(
-        model.ReadoutParameters(
-            readout.centers + step * directions.centers[column],
-            readout.generator + step * directions.generator[column],
-            readout.flip + step * directions.flip[column],
-            readout.noise_power + float(step * directions.noise_power[column]),
-        ),
-        model.ReadoutSchedule(
-            schedule.between_pairs + step * directions.between_pairs[column],
-            schedule.initial + step * directions.initial[column],
-            schedule.block_counts,
-            schedule.pair_counts,
-        ),
-    )
