@@ -275,7 +275,7 @@ def test_secular_guard_diagnostics_refuse_full_loss() -> None:
             query()
 
 
-def test_cancelled_full_loss_does_not_register_reuse() -> None:
+def test_cancelled_full_loss_can_be_retried() -> None:
     stop = Event()
     timeline = replace(
         batch(1),
@@ -294,10 +294,7 @@ def test_cancelled_full_loss_does_not_register_reuse() -> None:
             closing(Engine(1, backend="cpu")) as engine,
         ):
             with pytest.raises(Cancelled):
-                routing.evolve(
-                    engine, source, (timeline,), cancel=stop, reuse_key=b"cancelled"
-                )
-            assert not routing.reuse(engine, source, b"cancelled")
+                routing.evolve(engine, source, (timeline,), cancel=stop)
             stop.clear()
             assert routing.evolve(
                 engine, source, (timeline,)
@@ -325,11 +322,11 @@ def test_frozen_full_loss_evolves_identically_and_distinguishes_keys(
             restored_model = replay.source.model((0,))
             assert restored_model.identity == original_model.identity
             assert restored_model.content_identity == original_model.content_identity
-            digest = reference_key(source, timeline).encode()
-            actual = routing.evolve(engine, source, (timeline,), reuse_key=digest)
-            assert routing.reuse(engine, source, digest)
-            assert not routing.reuse(engine, changed, digest)
-            assert reference_key(changed, timeline) != digest.decode()
-            assert reference_key(replay.source, replay.batch) == digest.decode()
+            digest = reference_key(source, timeline)
+            actual = routing.evolve(engine, source, (timeline,))
+            assert routing.reuse(source, actual.routing_facts)
+            assert not routing.reuse(changed, actual.routing_facts)
+            assert reference_key(changed, timeline) != digest
+            assert reference_key(replay.source, replay.batch) == digest
             rebuilt = routing.evolve(engine, replay.source, (replay.batch,))
             np.testing.assert_array_equal(rebuilt.densities, actual.densities)

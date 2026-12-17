@@ -319,9 +319,9 @@ def test_expanded_pair_history_follows_fold_recipe_not_encounter_order() -> None
             )
         ) as engine,
     ):
-        cold = routing.evolve(engine, src, (first,), reuse_key=b"cold")
+        cold = routing.evolve(engine, src, (first,))
         assert cold.paths.segments_by_kernel == {"dop853": 1}
-        assert routing.reuse(engine, src, b"cold")
+        assert routing.reuse(src, cold.routing_facts)
         assert list(history.usage.values()) == [1]
         (first_key,) = history.usage
 
@@ -330,7 +330,7 @@ def test_expanded_pair_history_follows_fold_recipe_not_encounter_order() -> None
         (other_key,) = history.usage.keys() - {first_key}
         assert history.usage == {first_key: 2, other_key: 1}
         assert warming.paths.segments_by_kernel == {"dop853": 1, "multitone_rwa": 1}
-        assert not routing.reuse(engine, src, b"cold")
+        assert not routing.reuse(src, cold.routing_facts)
 
         warm = routing.evolve(engine, src, (first, other))
         assert history.usage == {first_key: 3, other_key: 2}
@@ -372,10 +372,9 @@ def test_channel_sets_keep_distinct_preparations_across_batches(channel_sets):
             src,
             batches,
             telemetry=True,
-            reuse_key=b"test",
             families=("slow_envelope",),
         )
-        assert routing.reuse(engine, src, b"test", families=("slow_envelope",))
+        assert routing.reuse(src, result.routing_facts, families=("slow_envelope",))
 
     assert result.paths.routing["slow_envelope"].prepare_key_builds == 2
     np.testing.assert_array_equal(result.densities[:2], result.densities[2:])

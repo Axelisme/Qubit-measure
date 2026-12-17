@@ -25,6 +25,7 @@ from ._capture import (
 from ._dop853_dispatch import warmup_opencl
 from ._inspection import DispatchCandidate, DispatchInspection, DispatchRow, RowKey
 from ._probe_memo import SampledRWAProbeMemo
+from ._routing_facts import RoutingFacts as RoutingFacts
 from .capture_writer import capture_directory, write_capture
 from .controls import ControlPulse, ControlSequence, Envelope, PhaseEvent, quantize_ns
 from .engine import (

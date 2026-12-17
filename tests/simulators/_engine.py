@@ -42,7 +42,6 @@ class RoutingEngine(Engine):
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
-        reuse_key: bytes | None = None,
         capture: CaptureBuffer | None = None,
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:
@@ -55,7 +54,6 @@ class RoutingEngine(Engine):
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,
-            reuse_key=reuse_key,
             capture=capture,
             probe_memo=probe_memo,
         )
@@ -66,7 +64,7 @@ class EngineDouble(RoutingEngine):
 
     The unchanged-input fixture represents a prescribed identity result, not a
     numerical reference. Tests needing distinct point populations supply result.
-    reuse_allowed is an explicit collaborator answer controlled by the test.
+    reuse_allowed controls the test answer at the routing reuse boundary.
     error lets environment tests observe propagation of an Engine failure.
     requested_families records the latest call's allowlist without routing it.
     """
@@ -96,7 +94,6 @@ class EngineDouble(RoutingEngine):
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
-        reuse_key: bytes | None = None,
         capture: CaptureBuffer | None = None,
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:
@@ -130,7 +127,6 @@ class EngineDouble(RoutingEngine):
     def route_reuse(
         self,
         source: ModelSource,
-        key: bytes,
         *,
         families: Collection[str] | None = None,
         cancel: CancellationQuery | None = None,

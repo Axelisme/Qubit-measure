@@ -531,6 +531,9 @@ def test_compiled_acquire_warns_once_for_the_cavity_limit(
     )
     try:
         limits = _acquire_photon_limit_messages(env, freq_mhz=7000, gain=gain)
+        calls = len(engine.calls)
+        assert _acquire_photon_limit_messages(env, freq_mhz=7000, gain=gain) == limits
+        assert len(engine.calls) == calls
     finally:
         env.close()
     assert len(limits) == int(expected)

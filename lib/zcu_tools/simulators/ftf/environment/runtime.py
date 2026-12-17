@@ -60,6 +60,7 @@ from zcu_tools.simulate.evolution import (
     EvolutionResult,
     ModelSource,
     PathDiagnostics,
+    RoutingFacts,
     SampledRWAProbeMemo,
     batch_populations,
 )
@@ -88,7 +89,6 @@ from zcu_tools.simulators.ftf.environment.numeric import EVOLUTION_BUDGET
 from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.environment.preparation import (
     EnvelopeEncoder,
-    PreparationCache,
     preparation_key,
 )
 from zcu_tools.simulators.ftf.environment.readout import (
@@ -101,15 +101,13 @@ from zcu_tools.simulators.ftf.environment.template import (
     FTFTemplatePlan,
     plan_template,
 )
+from zcu_tools.simulators.preparation_cache import PreparationCache
 from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
 from zcu_tools.simulators.telemetry import RoutingTelemetry
 
 # Fixed-size digests and state counts outlive the larger byte-bounded preparations.
 _MAX_DIMENSION_RECORDS = 256
-# A preparation is reused only while its routing facts are resident, so scans that
-# take turns between hundreds of programs need more than the Engine default.
-_ROUTING_CACHE_BYTES = 64 * 1024**2
 
 
 # Fock toy ratios at the first 0.05-linewidth pull error, in joint-level order.
@@ -152,7 +150,7 @@ class _Prepared:
     paths: PathDiagnostics
     sampler: PreparedStatistics | None
     raw: PreparedRawShots
-    reuse_keys: tuple[bytes, ...]
+    routing_facts: tuple[RoutingFacts, ...]
     projection_continued_states: tuple[tuple[int, ...], ...]
     projection_identity_weight: tuple[tuple[float, ...], ...]
     projective_spans: tuple[ProjectiveNodeSpan, ...]
@@ -567,21 +565,16 @@ class FTFAcquire:
                     else facts.evolution_source(dimension)
                 )
                 # Reprice the original solve shape before reusing its populations.
-                if all(
-                    routing.reuse(
-                        owner.engine,
-                        model,
-                        reuse_key,
-                        families=owner.families,
-                        budget=EVOLUTION_BUDGET,
-                    )
-                    for reuse_key in previous.reuse_keys
+                if routing.reuse(
+                    model,
+                    previous.routing_facts,
+                    families=owner.families,
+                    budget=EVOLUTION_BUDGET,
                 ):
                     self._remember_dimension(key, dimension)
                     return self._reuse(previous, index, len(model.initial_density))
         with closing(SampledRWAProbeMemo()) as probe_memo:
             options = CavityEvolutionOptions(
-                key,
                 owner.telemetry is not None,
                 families=owner.families,
                 cancel=cancel,
@@ -651,11 +644,11 @@ class FTFAcquire:
         options: CavityEvolutionOptions,
         model: ModelSource,
         reference: EvolutionResult | None,
-    ) -> tuple[EvolutionResult, tuple[bytes, ...], ProjectionChainEvolution | None]:
+    ) -> tuple[EvolutionResult, ProjectionChainEvolution | None]:
         owner = self._source
         settings = owner.effective_settings
         if model is not facts.source or reference is not None:
-            evolved, keys = evolve_terminal(
+            evolved = evolve_terminal(
                 owner.engine,
                 model,
                 plans,
@@ -663,16 +656,13 @@ class FTFAcquire:
                 upper=len(facts.source.initial_density),
                 reference=reference,
             )
-            return evolved, keys, None
+            return evolved, None
         if any(any(plan.projective_reads) for plan in plans):
             projection = evolve_projection_chain(
                 owner.engine, plans, facts, settings, options=options
             )
-            return projection.result, projection.reuse_keys, projection
-        evolved, keys = evolve_plans(
-            owner.engine, plans, facts, settings, options=options
-        )
-        return evolved, keys, None
+            return projection.result, projection
+        return evolve_plans(owner.engine, plans, facts, settings, options=options), None
 
     def _prepare(
         self,
@@ -707,9 +697,7 @@ class FTFAcquire:
             photon_monitor = FTFPhotonMonitor(facts, fractions)
             options = replace(options, photon_monitor=photon_monitor)
         model, reference = self._round_model(plans, facts, options)
-        evolved, reuse_keys, projection = self._evolve(
-            plans, facts, options, model, reference
-        )
+        evolved, projection = self._evolve(plans, facts, options, model, reference)
         if owner.telemetry is not None:
             self.routing.append(evolved.paths)
         # Retain solve diagnostics even when ADC preparation rejects a row.
@@ -780,7 +768,7 @@ class FTFAcquire:
             evolved.paths.for_reuse(telemetry=False),
             sampler,
             raw,
-            reuse_keys,
+            evolved.routing_facts,
             continued,
             identity_weight,
             report.projective_spans,
@@ -800,29 +788,30 @@ class FTFSource:
     identities whose live values are read by snapshot, even after session
     disconnects or registry renames. engine optionally supplies a configured numerical
     executor; this source takes ownership, including close(). Without it, use
-    workers=1 and a 64 MiB routing-facts allowance. readout optionally supplies
-    detached author capabilities; None adapts settings.
+    Engine(1). readout optionally supplies detached author capabilities; None
+    adapts settings.
 
     open_acquire drops the previous session's preparation references. execute
     opens a session only when its request object changes, preserving preparation
-    across equal-snapshot full-batch rounds. The engine and routing facts survive
-    acquires.
-    By default, preparation_cache owns at most 4 GiB of read-only probabilities,
-    conditionals, content mappings, path diagnostics and deterministic integrated
-    samplers.
+    across equal-snapshot full-batch rounds. The engine survives acquires.
+    preparation_cache is a zcu_tools.simulators.preparation_cache.PreparationCache
+    with a default 4 GiB budget. It holds read-only probabilities, conditionals,
+    content mappings, path
+    diagnostics, deterministic integrated samplers and their routing facts.
     Exact current C1 content, layout, mode, reps and readout values select entries.
-    History-sensitive hits ask Engine to reprice cached immutable routing facts.
-    Only a changed selection or evicted facts evolves and refreshes populations;
-    stable hits retain populations, channels, samplers and the preparation entry.
+    A retained entry is reused only if routing.reuse validates every saved span;
+    otherwise the source evolves again to refresh its populations and facts.
     Pilot preparations retain N. An independent bounded LRU keeps the selected N
     after a preparation is evicted, so a repeat skips the pilot on a miss.
     Physical/numeric generation and engine replacement clear both caches before
-    lookup. Its public max_bytes may be adjusted between calls; zero disables
-    preparation residency but not remembered dimensions.
-    Cumulative builds/hits and resident_bytes report reuse, never noisy results
-    or request sampling identities. A hit updates this acquire's numeric use and
-    reemits any report-only accuracy warning. Failed preparation clears both
-    caches. Active sessions/caller references are outside budgets.
+    lookup. Adjust max_bytes between calls; zero disables preparation residency
+    but not remembered dimensions. Cumulative builds counts cache misses; hits
+    counts lookups that find an entry, even if repricing requires a fresh evolve.
+    resident_bytes counts bytes retained by the cache, not by active sessions or
+    callers. The cache retains no noisy results or request sampling identities.
+    Successful reuse updates this acquire's numeric use and reemits report-only
+    accuracy warnings. Failed preparation, including cancellation, clears both
+    caches.
     At most one complete snapshot's physical model survives across acquires;
     full settings and numeric revisions also participate in its exact key.
     Conditional ADC solvers live only during preparation; the complete preparation
@@ -884,11 +873,7 @@ class FTFSource:
         self.telemetry = telemetry
         self._history = history
         self._families = routing.resolve_families(families)
-        self.engine = (
-            Engine(1, routing_cache_bytes=_ROUTING_CACHE_BYTES)
-            if engine is None
-            else engine
-        )
+        self.engine = Engine(1) if engine is None else engine
         self.evaluations: tuple[FTFNumericUse, ...] = ()
         self._session: FTFAcquire | None = None
         self._facts: FTFModelFacts | None = None
@@ -1232,9 +1217,8 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
     The host receives no model truth.
     acquisition selects the optional clock and drift truth log. One engine
     persists across acquires, using workers (default 1) as its sole parallel width.
-    Worker threads live only during multi-timeline evolve; dropping the environment
-    releases its in-memory routing facts, at most 64 MiB. FTFSource.close
-    explicitly clears it.
+    Worker threads live only during multi-timeline evolve. Closing the environment
+    releases its preparations and their routing facts.
     See SimulationEnvironment for ownership, explicit close and opt-in warmup.
     When families permits dop853, the first warmup call can also build OpenCL
     programs for retained_levels on a usable GPU with a supported dimension.
@@ -1292,7 +1276,7 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
             settings,
             devices,
             soccfg=soccfg,
-            engine=Engine(workers, routing_cache_bytes=_ROUTING_CACHE_BYTES),
+            engine=Engine(workers),
             families=families,
             history=history,
             acquisition=replace(options, clock=sim_clock),

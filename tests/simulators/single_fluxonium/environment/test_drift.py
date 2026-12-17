@@ -158,7 +158,9 @@ def test_direct_source_samples_once_per_acquisition_and_changes_physical_rates(
         )
         try:
             request = request_for(env.soc.binding, 0)
-            source.open_acquire(request)
+            session = source.open_acquire(request)
+            session.sample_round(source.snapshot(), 0)
+            assert source.preparation_cache.resident_bytes > 0
             first = (
                 source.model_facts(source.snapshot())
                 .source.model((0,))
@@ -167,11 +169,14 @@ def test_direct_source_samples_once_per_acquisition_and_changes_physical_rates(
             first_settings = source.effective_settings
             now[0] += 100
             assert source.effective_settings == first_settings
-            source.open_acquire(replace(request, sequence=1))
+            session = source.open_acquire(replace(request, sequence=1))
             second = (
                 source.model_facts(source.snapshot()).source.model((0,)).rates_per_ns
             )
             assert not np.array_equal(first, second)
+            assert source.preparation_cache.resident_bytes == 0
+            session.sample_round(source.snapshot(), 0)
+            assert source.preparation_cache.builds == 2
             rows = [
                 json.loads(line)
                 for line in (tmp_path / "direct.jsonl").read_text().splitlines()

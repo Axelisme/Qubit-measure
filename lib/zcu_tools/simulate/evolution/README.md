@@ -18,7 +18,7 @@
 
 | 輸入 | 契約入口 |
 | --- | --- |
-| 執行資源 | [`Engine`](engine.py) 的 `workers`、`chunks_per_worker`、`routing_cache_bytes` 與 `backend`。不使用後呼叫 `close()`。 |
+| 執行資源 | [`Engine`](engine.py) 的 `workers`、`chunks_per_worker` 與 `backend`。不使用後呼叫 `close()`。 |
 | 量化 flux 與初態 | [`ModelSource`、`SecularModel`、`FluxSchedule`、`FluxWaveform`](secular.py) 有 DC 初態、逐 level 的 H/h（GHz）、能量基底的驅動矩陣與浴。`NumericModel` 是另一種[固定座標紀錄](model.py)，不是 evolve 輸入。 |
 | 驅動 | [`DriveTrack`、`EnvelopeSpec`](engine.py) 有 port、帶符號 GHz carrier（含零）、增益與 rad 相位。相位以整發的時間零點為準，不隨 pulse 或續算重設。`SecularDrive` 的 I/Q 矩陣各乘以複數 drive 的實部／虛部。取樣包絡用 pulse-local ns 線性插值，末樣本維持到脈衝結束。 |
 | 分段與位移 | [`segment_spans`、`TimelineBatch`](engine.py) 查完整分段，含使用者的 `segment_boundaries`。`segment_shifts` 必須對上查到的整個 span；缺的 shift 視為零。Shift 不加分段、不轉基底、不改物理 flux level；影響模型、準備及 gate 用量的識別。 |
@@ -48,7 +48,7 @@ Drive 使用 `gain·envelope(t_local)·exp(i·(phase_rad+2π·frequency_ghz·t_n
 
 讀出點轉回 DC 基底後，以 Hermitian `1e-10`、trace `1e-8`、最小本徵值 `−1e-8` 為合法容差。合法值原樣回傳。無效的有限矩陣取 Hermitian 部分、剪負本徵值並歸一。若不能歸一或最大複數元素改動超過 `budget`，拋出帶點 ID 的 `RuntimeError`。這是[輸出合法性](../../../../docs/adr/0078-evolution-module-boundary.md#evolution-輸出合法-density)，不是對參考解的誤差。內部段界與前綴不投影。`paths.max_trace_error` 在投影前計算，空工作為零。[Direct 積分](kernels/README.md#direct-積分)說明作用中取樣 knots 的停步、重啟與原座標相位。
 
-一個 Engine 的呼叫序列化。Joblib pool 只在多 worker、多 timeline 時按呼叫開關；CPU kernel 不開自己的 pool。預設 preparation 每 worker 六個 chunk。Timeline 也是每 worker 六個，只有完整分類符合 [`timeline_layout` 的合批條件](_parallel.py)才改一個；該函式列平均列數、最少 timelines、便宜 gate／idle 的比例，以及 shaped/static 的例外。明示 `chunks_per_worker` 改 CPU 準備和 timeline 切塊，不改 GPU wave。Evolve 期間 native BLAS 限一緒；重疊的 Engine 共享限制，最後一個結束才恢復。不要在執行中從外部改 threadpoolctl。`close()` 可重複呼叫，等待 active work，清掉路由事實並釋放裝置。
+一個 Engine 的呼叫序列化。Joblib pool 只在多 worker、多 timeline 時按呼叫開關；CPU kernel 不開自己的 pool。預設 preparation 每 worker 六個 chunk。Timeline 也是每 worker 六個，只有完整分類符合 [`timeline_layout` 的合批條件](_parallel.py)才改一個；該函式列平均列數、最少 timelines、便宜 gate／idle 的比例，以及 shaped/static 的例外。明示 `chunks_per_worker` 改 CPU 準備和 timeline 切塊，不改 GPU wave。Evolve 期間 native BLAS 限一緒；重疊的 Engine 共享限制，最後一個結束才恢復。不要在執行中從外部改 threadpoolctl。`close()` 可重複呼叫，等待 active work 並釋放裝置。
 
 取消檢查在入口、geometry 批次間及合併後、WorkPlan 填入期間、準備與執行 chunk 邊界及回傳前。檢查不搶占單次計算，不能由此推出[整次取數的 Stop 目標](../../../../docs/adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)。
 
@@ -191,9 +191,11 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 ### Evolve-local preparations and caller reuse
 
-自己保存完整結果時，原呼叫用 `reuse_key=content_digest` 登記；digest 由 caller 涵蓋所有影響結果的輸入，含 Engine 以外的資料。以同一 Engine、source、digest、`budget`、有效 `families` 和 `routes` 呼叫 [`routing.reuse`](../routing.py)。它從目前歷史用量重新比價，不建 geometry、不重跑數值。`True` 記用量並允許借用結果；`False` 不記用量，重新 evolve。輸入異動、路由改變、history 清除、LRU 逐出或停用都不能借用舊結果。
+有點的 `routing.evolve` 隨結果回傳一份不可變的 `RoutingFacts`。紀錄不含密度，也不延長 `ModelSource` 的壽命。保留結果時一起保存 `EvolutionResult.routing_facts`；合成多次結果時依演化順序接起來。換 Engine 或物理輸入改變時，由呼叫端丟掉保存的結果和紀錄。
 
-Engine 的 `routing_cache_bytes` 是 immutable 路由事實的 LRU 上限，預設 4 MiB，零停用。不保留 source 的強引用。超出上限的單筆不排擠舊項。它不存密度或數值準備，也不是整個 process 的 RAM 上限。
+以原 `ModelSource`、保存的紀錄、相同的 `budget`、有效 `families` 和 `routes` 呼叫 [`routing.reuse`](../routing.py)。它以目前 history 的用量逐段比價，不建 geometry，也不演化。全部通過才回 `True`；路由改變或 history 清除時回 `False`，呼叫端要重算。第一份不通過就停止，已通過的用量會記入；相同內容不重複計數。沒有點的演化不帶紀錄，拿空紀錄要求重用會拋 `ValueError`。
+
+模擬環境如何保存和淘汰結果與紀錄，見 [Simulators〈Preparation cache〉](../../simulators/README.md#preparation-cache)。
 
 ## Algorithm ownership and reuse
 

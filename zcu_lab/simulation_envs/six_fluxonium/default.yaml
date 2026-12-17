@@ -4,11 +4,9 @@ version: 1
 mux_gen_ch: 7
 pulse_gen_ch: 0
 pulse_ro_ch: 0
-# Environment-wide routing-facts allowance, divided across six sources.
 numerics:
   # Midpoint full-Hamiltonian steps per carrier period below 30 MHz, all qubits.
   slow_envelope_segments_per_period: 20
-  routing_cache_bytes: 4194304    # 4 MiB total
 dc_source:
   name: coil_bias
   unit: A

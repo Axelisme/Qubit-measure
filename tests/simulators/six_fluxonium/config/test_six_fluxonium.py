@@ -30,15 +30,23 @@ def test_parse_and_load_preserve_complete_independent_material(tmp_path: Path):
     assert loaded.model_dump()["qubits"]["Q1"]["chip"]["qubit"]["ej_ghz"] == 4
 
 
-@pytest.mark.parametrize(
-    "field", ["routing_cache_bytes", "slow_envelope_segments_per_period"]
-)
-def test_loader_requires_environment_numeric_inputs(tmp_path: Path, field: str) -> None:
-    document = api.parse_six_fluxonium(six_document()).model_dump(mode="json")
-    del document["numerics"][field]
+def test_loader_rejects_legacy_routing_budget(tmp_path: Path) -> None:
+    document = six_document()
+    document["numerics"]["routing_cache_bytes"] = 4 * 1024**2
+    path = tmp_path / "legacy-numeric-input.yaml"
+    path.write_text(yaml.safe_dump(document), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"numerics\.routing_cache_bytes"):
+        api.load_six_fluxonium(path)
+
+
+def test_loader_requires_slow_envelope_segments_per_period(tmp_path: Path) -> None:
+    document = six_document()
+    del document["numerics"]["slow_envelope_segments_per_period"]
     path = tmp_path / "missing-numeric-input.yaml"
     path.write_text(yaml.safe_dump(document), encoding="utf-8")
-    with pytest.raises(ValueError, match=rf"numerics\.{field}"):
+    with pytest.raises(
+        ValueError, match=r"numerics\.slow_envelope_segments_per_period"
+    ):
         api.load_six_fluxonium(path)
 
 
@@ -55,19 +63,6 @@ def test_per_qubit_drift_accepts_positive_losses_and_rejects_disabled_targets():
     assert parsed.qubits.Q2.drift.xqp.tau_s == 10.0
     document["qubits"]["Q2"]["chip"]["qubit"]["xqp"] = 0.0
     with pytest.raises(ValueError, match=r"qubits.Q2.*drift.xqp.*positive"):
-        api.parse_six_fluxonium(document)
-
-
-@pytest.mark.parametrize(
-    "field",
-    [
-        "routing_cache_bytes",
-    ],
-)
-@pytest.mark.parametrize("value", [-1, True, 1.5, "1024"])
-def test_cache_budgets_reject_noninteger_or_negative_bytes(field, value):
-    document: dict[str, object] = {**six_document(), "numerics": {field: value}}
-    with pytest.raises(ValueError, match=rf"numerics\.{field}"):
         api.parse_six_fluxonium(document)
 
 
