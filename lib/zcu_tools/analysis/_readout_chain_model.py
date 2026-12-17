@@ -183,44 +183,34 @@ def sweep_from_blocks(
     value = wait @ bank
     states = schedule.initial.size
     initial_grad = np.empty((0, states)) if d_initial is None else d_initial
+    points = len(wait)
     if d_wait is None:
         grad = np.empty((0, *value.shape))
+        global_columns = np.empty((points, 0), dtype=np.intp)
     else:
         read_grad = wait @ _pack_blocks(blocks.grad)[:, None]
         wait_grad = d_wait @ bank
         local_shape = (len(wait_grad), *value.shape)
         grad = np.concatenate((read_grad, np.broadcast_to(wait_grad, local_shape)))
+        n_read, n_wait = len(read_grad), len(wait_grad)
+        read_columns = np.broadcast_to(
+            np.arange(n_read, dtype=np.intp), (points, n_read)
+        )
+        wait_columns = n_read + np.arange(points * n_wait, dtype=np.intp).reshape(
+            points, n_wait
+        )
+        global_columns = np.concatenate((read_columns, wait_columns), axis=1)
     rewards, reward_grad = _sweep_rewards(value, grad, _sweep_reward_plan())
     transition_grad = grad[..., :states]
-    if d_wait is not None:
-        # Only the moment derivatives after splicing can couple different points.
-        # Form local block products before inserting their otherwise zero columns.
-        n_read = len(blocks.grad)
-        reward_grad = _expand_local_columns(reward_grad, n_read, len(initial_grad))
-        transition_grad = _expand_local_columns(
-            transition_grad, n_read, len(initial_grad)
-        )
     sums, derivative = splice_segments(
         (value[..., :states], np.ascontiguousarray(transition_grad.swapaxes(0, 1))),
         lengths,
         (schedule.initial, initial_grad),
         (rewards, reward_grad),
         pair_moments(),
+        global_columns,
     )
     return FiniteSumsJacobian(rounds * sums, rounds * derivative.transpose(1, 2, 0))
-
-
-def _expand_local_columns(grad: _Real, read_columns: int, variables: int) -> _Real:
-    """Scatter each point's own derivatives into the combined fit coordinates."""
-    local_columns = len(grad) - read_columns
-    points = grad.shape[1]
-    expanded = np.zeros((variables, *grad.shape[1:]))
-    expanded[:read_columns] = grad[:read_columns]
-    local = read_columns + np.arange(points * local_columns).reshape(
-        points, local_columns
-    )
-    expanded[local.T, np.arange(points)[None, :]] = grad[read_columns:]
-    return expanded
 
 
 def _pack_blocks(blocks: _Real) -> _Real:
