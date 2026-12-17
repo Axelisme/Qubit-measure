@@ -1,5 +1,6 @@
 """Selector controls/canvas and injected preview delivery through public seams."""
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
