@@ -11,6 +11,7 @@
 | 2026-12-18 | `d10f9d4dc4` | [脈衝振幅 Rabi 讀出鏈](2026-12-18-readout-chain-amp-rabi.md) | Tag `chain/amp_rabi`；`cfg_schema_version: 2.0`；變數 `sums`、`block_counts`、`pair_counts` | 同名的退役 1.0 檔缺少新版必填變數，Load 拒絕，不轉檔。 |
 | 2026-12-18 | `c47d1a8a01` | [脈衝長度 Rabi 讀出鏈](2026-12-18-readout-chain-len-rabi.md) | Tag `chain/len_rabi`；`cfg_schema_version: 2.0`；變數 `sums`、`block_counts`、`pair_counts` | 同名的退役 1.0 檔缺少新版必填變數，Load 拒絕，不轉檔。 |
 | 2026-12-18 | `6f1b9c9f62` | [脈衝 Ramsey 讀出鏈](2026-12-18-readout-chain-t2ramsey.md) | Tag `chain/t2ramsey`；`cfg_schema_version: 2.0`；變數 `sums`、`block_counts`、`pair_counts` | 同名的退役 1.0 檔缺少新版必填變數，Load 拒絕，不轉檔。 |
+| 2026-12-18 | `710c133a4f` | [脈衝 echo 讀出鏈](2026-12-18-readout-chain-t2echo.md) | Tag `chain/t2echo`；`cfg_schema_version: 2.0`；變數 `sums`、`block_counts`、`pair_counts` | 同名的退役 1.0 檔缺少新版必填變數，Load 拒絕，不轉檔。 |
 | 2026-12-18 | `16d9b5c738` | [X180 T1 讀出鏈](2026-12-18-readout-chain-x180-t1.md) | Tag `chain/x180_t1`；`cfg_schema_version: 2.0`；變數 `sums`、`block_counts`、`pair_counts` | 新 tag，沒有同名退役格式要轉換。 |
 | 2026-12-17 | `1b5bffccc4` | [T1 讀出鏈新增取樣方式](2026-12-17-readout-chain-t1-sampling.md)。資料變數與實際 Delay 軸不變。 | Tag `chain/t1`；`cfg_schema_version: 4.1`；`sampling` | 同 tag 的 4.0 檔照讀，缺項還原為 `linear`，不改原檔。 |
 | 2026-12-17 | `e5d2444fae` | [T1 讀出鏈的 tag 改為 `chain/t1`](2026-12-17-readout-chain-t1-tag.md)。統計量和 cfg 4.0 不變。 | Tag `chain/t1`；前一版 tag `readout_chain_t1`；退役同名檔的 `cfg_schema_version: 1.0` | 不接受前一版 tag，不轉檔。退役同名檔缺少新版必填變數，Load 拒絕。 |
