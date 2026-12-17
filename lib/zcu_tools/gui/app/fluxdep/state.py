@@ -668,31 +668,6 @@ class FluxDepState:
         self.version.bump(spectrum_version_key(name))
         self.version.bump(f"__pipeline:points:{name}")
 
-    def set_page_state(
-        self, name: str, page_state: OneTonePickState | TwoTonePickState
-    ) -> None:
-        """Update the TwoTone brush tools without changing published points or versions.
-
-        With no saved picker state on a restored result, page_state also
-        supplies the default params and grid mask for opening the picker.
-        Raise KeyError for an unknown name and ValueError for a non-TwoTone
-        request or a spectrum without a published result.
-        """
-        self._assert_owner()
-        entry = self.spectrums[name]
-        if (
-            entry.spec_type != "TwoTone"
-            or not entry.points_completed
-            or not isinstance(page_state, TwoTonePickState)
-        ):
-            raise ValueError("brush settings require a published TwoTone result")
-        published = entry.twotone_state
-        if published is not None:
-            page_state = replace(
-                published, width=page_state.width, mode=page_state.mode
-            )
-        self.spectrums[name] = replace(entry, twotone_state=page_state)
-
     def set_selection(
         self, regions: Mapping[str, NDArray[np.bool_]], min_distance: float
     ) -> None:

@@ -18,7 +18,7 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
     set_cross_selection_tool,
     stroke_cross_selection_state,
 )
-from zcu_tools.analysis.fluxdep.stroke import BrushStroke, BrushTool
+from zcu_tools.analysis.fluxdep.stroke import BrushTool, NormalizedBrushStroke
 from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.interactive import Action, PluginDefinition
 
@@ -35,7 +35,7 @@ class CrossSelectionPlugin(PluginDefinition[CrossSelectionState, CrossSelectionR
 
     set_min_distance: Action[CrossSelectionState, float]
     set_tool: Action[CrossSelectionState, BrushTool]
-    stroke: Action[CrossSelectionState, BrushStroke]
+    stroke: Action[CrossSelectionState, NormalizedBrushStroke]
     erase_all: Action[CrossSelectionState, None]
     restore_all: Action[CrossSelectionState, None]
 
@@ -69,7 +69,7 @@ class CrossSelectionPlugin(PluginDefinition[CrossSelectionState, CrossSelectionR
             ),
             record_undo=False,
         )
-        stroke: Action[CrossSelectionState, BrushStroke] = Action(
+        stroke: Action[CrossSelectionState, NormalizedBrushStroke] = Action(
             lambda state, value: _transition(
                 lambda: stroke_cross_selection_state(read_inputs(), state, value)
             )

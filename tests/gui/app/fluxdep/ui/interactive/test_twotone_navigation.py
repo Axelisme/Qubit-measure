@@ -50,18 +50,17 @@ def _point(picker: ComponentDriver, x: float, y: float) -> tuple[int, int]:
     return picker.plot_point(x, y, object_name=_SPECTRUM)
 
 
-def test_brush_width_control_can_exceed_the_old_limit(
+def test_brush_shortcuts_clamp_to_pixel_limits(
     picker: ComponentDriver, tmp_path: Path
 ) -> None:
-    radius_name = "fluxdep.picker.brush_radius"
-    default_radius = picker.observe(object_name=radius_name).text
-    picker.screenshot(tmp_path / "01-j3-default-width.png")
-    picker.press_key(Qt.Key.Key_End, object_name="fluxdep.picker.brush_width")
-    wide_radius = picker.observe(object_name=radius_name).text
-    assert float(wide_radius.removesuffix(" MHz")) > 2 * float(
-        default_radius.removesuffix(" MHz")
-    )
-    picker.screenshot(tmp_path / "02-j3-wide-brush.png")
+    radius = "fluxdep.picker.brush_radius"
+    pointer = _point(picker, 8.0, 4.085)
+    picker.wheel_at(pointer, steps=100, modifiers=_CTRL)
+    assert picker.observe(object_name=radius).text == "80 px"
+    picker.screenshot(tmp_path / "01-wide-brush.png")
+    picker.wheel_at(pointer, steps=-100, modifiers=_CTRL)
+    assert picker.observe(object_name=radius).text == "2 px"
+    picker.screenshot(tmp_path / "02-narrow-brush.png")
 
 
 def test_wheel_zooms_at_the_pointer_without_stealing_ctrl_wheel(

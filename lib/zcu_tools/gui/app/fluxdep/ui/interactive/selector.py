@@ -26,8 +26,8 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
 from zcu_tools.analysis.fluxdep.stroke import (
     BrushMode,
     BrushPoint,
-    BrushStroke,
     BrushTool,
+    NormalizedBrushStroke,
 )
 from zcu_tools.gui.app.fluxdep.interactive import CrossSelectionContext
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
@@ -262,7 +262,7 @@ class SelectorWidget(InteractiveMplWidget):
         point = self._point(event)
         if point is not None and point != self._vertices[-1]:
             self._vertices.append(point)
-        stroke = BrushStroke(
+        stroke = NormalizedBrushStroke(
             tuple(self._vertices), self._gesture_width, self._gesture_mode
         )
         self._vertices.clear()

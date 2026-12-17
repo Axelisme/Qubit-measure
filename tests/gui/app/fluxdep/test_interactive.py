@@ -8,7 +8,6 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from zcu_tools.analysis.fluxdep.stroke import BrushTool
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import (
     InteractiveChangedPayload,
@@ -616,7 +615,7 @@ def test_twotone_failure_leaves_downstream_unchanged_until_next_result(
     assert ctrl.state.fit_stale_reasons
 
 
-def test_twotone_tools_publish_without_recalculation_or_fit_invalidation(
+def test_twotone_brush_settings_do_not_publish_or_invalidate_fit(
     publishing_twotone,
 ):
     ctrl, queue = publishing_twotone
@@ -625,24 +624,25 @@ def test_twotone_tools_publish_without_recalculation_or_fit_invalidation(
     queue.jobs.pop().complete()
     ctrl.state.set_fit_result((5.0, 1.0, 0.5))
     before = ctrl.state.pipeline_snapshot()
-    pick.plugin.set_tool.execute(pick.session, BrushTool(width=0.22, mode="select"))
+    published = ctrl.state.get_spectrum("two")
+    pick.brush.radius_px = 22
+    pick.brush.mode = "select"
     assert not queue.jobs
-    state = ctrl.state.get_spectrum("two").twotone_state
-    assert state is not None
-    assert (state.width, state.mode) == (0.22, "select")
+    assert ctrl.state.get_spectrum("two") is published
     assert ctrl.state.pipeline_snapshot() == before
     assert not ctrl.state.fit_stale_reasons
 
     pick.plugin.erase_all.execute(pick.session, None)
-    pick.plugin.set_tool.execute(pick.session, BrushTool(width=0.12))
+    pick.brush.radius_px = 12
     assert len(queue.jobs) == 1
     queue.jobs.pop().complete()
     state = ctrl.state.get_spectrum("two").twotone_state
-    assert state is not None and state.width == 0.12 and not state.mask.any()
+    assert state is not None and not state.mask.any()
     owner.begin_line_pick("two")
     assert owner.begin_twotone_pick("two") is pick
     assert not queue.jobs
     pick.session.undo()
+    assert (pick.brush.radius_px, pick.brush.mode) == (12, "select")
     queue.jobs.pop().complete()
     assert ctrl.state.get_spectrum("two").point_count > 0
 
@@ -735,7 +735,6 @@ def test_twotone_point_publication_exception_is_visible_and_session_stays_open(
             publish_alignment=ctrl.set_alignment,
             link_alignment=ctrl.link_alignment,
             publish_points=fail_points,
-            publish_page_state=ctrl.state.set_page_state,
             cross_selection_inputs=ctrl.cross_selection_inputs,
             publish_selection=ctrl.set_selection,
         ),

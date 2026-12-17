@@ -11,7 +11,11 @@ from matplotlib.backend_bases import MouseButton, MouseEvent
 from qtpy import QtCore, QtWidgets
 from qtpy.QtCore import Qt
 from zcu_tools.analysis.fluxdep.cross_selection import CrossSelectionView
-from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
+from zcu_tools.analysis.fluxdep.stroke import (
+    BrushPoint,
+    BrushTool,
+    NormalizedBrushStroke,
+)
 from zcu_tools.gui.app.fluxdep.state import SELECTION_VERSION_KEY
 from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 from zcu_tools.gui.expected_error import FailedPreconditionError
@@ -465,7 +469,9 @@ def test_tool_only_commit_updates_controls_without_resubmitting_downsample(selec
 def test_preview_presents_current_stroke_and_undo_inverse_geometry(selector):
     widget, context, jobs = selector
     vertices = (BrushPoint(0.4, 4.3),)
-    context.plugin.stroke.execute(context.session, BrushStroke(vertices, 0.02, "erase"))
+    context.plugin.stroke.execute(
+        context.session, NormalizedBrushStroke(vertices, 0.02, "erase")
+    )
     forward = _preview_job(jobs)
     forward.on_done(forward.compute())
     view = widget.preview_view()
@@ -484,11 +490,11 @@ def test_preview_presents_current_stroke_and_undo_inverse_geometry(selector):
 def test_undo_after_opposite_strokes_uses_reverted_gesture(selector):
     widget, context, jobs = selector
     context.plugin.stroke.execute(
-        context.session, BrushStroke((BrushPoint(0.4, 4.3),), 0.02, "erase")
+        context.session, NormalizedBrushStroke((BrushPoint(0.4, 4.3),), 0.02, "erase")
     )
     reverted = (BrushPoint(0.41, 4.3),)
     context.plugin.stroke.execute(
-        context.session, BrushStroke(reverted, 0.04, "select")
+        context.session, NormalizedBrushStroke(reverted, 0.04, "select")
     )
     assert widget.get_result().point_mask.all()
     context.session.undo()

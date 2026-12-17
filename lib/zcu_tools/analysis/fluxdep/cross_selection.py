@@ -23,9 +23,9 @@ from .stroke import (
     BRUSH_WIDTH_MIN,
     BrushMode,
     BrushPoint,
-    BrushStroke,
     BrushTool,
-    apply_grid_stroke,
+    NormalizedBrushStroke,
+    apply_normalized_grid_stroke,
 )
 
 MIN_DISTANCE_MIN = 0.0
@@ -163,7 +163,9 @@ def set_cross_selection_tool(
 
 
 def stroke_cross_selection_state(
-    inputs: CrossSelectionInputs, state: CrossSelectionState, stroke: BrushStroke
+    inputs: CrossSelectionInputs,
+    state: CrossSelectionState,
+    stroke: NormalizedBrushStroke,
 ) -> CrossSelectionState:
     """Brush each grid's calibrated cell centers within the joint normalized radius.
 
@@ -182,7 +184,7 @@ def stroke_cross_selection_state(
             region = np.ones(
                 (spectrum.dev_values.size, spectrum.freqs.size), dtype=np.bool_
             )
-        apply_grid_stroke(
+        apply_normalized_grid_stroke(
             spectrum.grid_fluxs(),
             spectrum.freqs,
             region,

@@ -13,7 +13,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from qtpy.QtCore import Qt, QTimer
 from qtpy.QtWidgets import QCheckBox, QLabel, QLineEdit, QTabWidget
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
-from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
+from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     PeakSourceParams,
     TwoToneDetectorParams,
@@ -428,8 +428,6 @@ def test_show_options_do_not_change_state_or_create_history(presented) -> None:
     actual = context.session.snapshot()
     np.testing.assert_array_equal(actual.mask, before.mask)
     assert actual.params == before.params
-    assert actual.width == before.width
-    assert actual.mode == before.mode
 
 
 def test_gray_limits_survive_each_sources_threshold_and_prominence(presented) -> None:
@@ -524,6 +522,18 @@ def shown_brush(presented) -> tuple[ComponentDriver, PreviewQueue]:
     return driver, queue
 
 
+@pytest.fixture
+def full_draws(presented) -> Iterator[list[bool]]:
+    widget, _, _ = presented
+    canvas = picker_control(widget, "spectrum", FigureCanvasQTAgg)
+    draws: list[bool] = []
+    connection = canvas.mpl_connect("draw_event", lambda _: draws.append(True))
+    try:
+        yield draws
+    finally:
+        canvas.mpl_disconnect(connection)
+
+
 def _settle(queue: PreviewQueue, count: int) -> None:
     request = queue.dispatch_through(count)
     request.on_done(request.compute())
@@ -597,7 +607,9 @@ def test_source2_threshold_and_nfa_wait_for_the_new_slope_result(
 
 
 def test_brush_refilters_current_points_without_a_preview_request(
-    shown_brush: tuple[ComponentDriver, PreviewQueue], tmp_path: Path
+    shown_brush: tuple[ComponentDriver, PreviewQueue],
+    tmp_path: Path,
+    full_draws: list[bool],
 ) -> None:
     picker, queue = shown_brush
     start, middle, end = (
@@ -606,7 +618,10 @@ def test_brush_refilters_current_points_without_a_preview_request(
     )
     before = _markers(picker)
     status = picker.observe(object_name=_PICKER + "status").text
+    picker.click("Erased area")
+    picker.click("Origin")
     picker.screenshot(tmp_path / "01-before.png")
+    full_draws.clear()
     with picker.hold_at(*start) as move:
         pressed = _markers(picker)
         picker.screenshot(tmp_path / "02-pressed.png")
@@ -617,6 +632,7 @@ def test_brush_refilters_current_points_without_a_preview_request(
         brushed = _markers(picker)
         picker.screenshot(tmp_path / "04-brushed.png")
         assert before > pressed > halfway > brushed
+        assert full_draws == []
         assert picker.observe(object_name=_PICKER + "status").text == status
         assert not picker.observe("Undo (Ctrl+Z)").enabled
         assert picker.observe(object_name="fluxdep.picker.status").text.startswith(
@@ -624,6 +640,7 @@ def test_brush_refilters_current_points_without_a_preview_request(
         )
 
     picker.screenshot(tmp_path / "05-committed.png")
+    assert full_draws
     assert picker.observe(object_name="fluxdep.picker.status").text.startswith(
         "Points:"
     )
@@ -644,24 +661,33 @@ def test_brush_refilters_current_points_without_a_preview_request(
 
 
 def test_stationary_brush_cursor_follows_tool_and_width(
-    shown_brush: tuple[ComponentDriver, PreviewQueue], tmp_path: Path
+    shown_brush: tuple[ComponentDriver, PreviewQueue],
+    tmp_path: Path,
+    full_draws: list[bool],
 ) -> None:
     picker, _ = shown_brush
     point = picker.plot_point(0.0, 5.2, object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "00-before-hover.png")
+    full_draws.clear()
     picker.plot_pointer_at(point, object_name=_SPECTRUM)
     picker.screenshot(tmp_path / "01-erase.png")
+    assert full_draws == []
 
     picker.press_key(Qt.Key.Key_S, object_name=_SPECTRUM)
     picker.screenshot(tmp_path / "02-select.png")
     assert picker.observe("Select (S)").checked
     ring = picker.colour_bounds("#1565c0", object_name=_SPECTRUM)
     original_radius = _radius(picker)
+    assert original_radius == 14
+    assert ring[2] == pytest.approx(28, abs=3)
+    assert ring[3] == pytest.approx(28, abs=3)
 
     picker.wheel_at(point, steps=2, modifiers=Qt.KeyboardModifier.ControlModifier)
     picker.screenshot(tmp_path / "03-ctrl-wheel.png")
     larger = picker.colour_bounds("#1565c0", object_name=_SPECTRUM)
     assert larger[2] > ring[2]
-    assert _radius(picker) > original_radius
+    assert _radius(picker) == original_radius + 4
+    assert full_draws == []
     assert larger[0] + larger[2] / 2 == pytest.approx(ring[0] + ring[2] / 2, abs=1)
     assert larger[1] + larger[3] / 2 == pytest.approx(ring[1] + ring[3] / 2, abs=1)
 
@@ -672,10 +698,16 @@ def test_stationary_brush_cursor_follows_tool_and_width(
     picker.screenshot(tmp_path / "05-right-bracket.png")
     assert picker.colour_bounds("#1565c0", object_name=_SPECTRUM) == larger
 
+    picker.press_key(Qt.Key.Key_Home, object_name=_PICKER + "brush_width")
     (slider_x, slider_y, width, height) = _width_bounds(picker)
-    picker.click_at(slider_x + width - 8, slider_y + height // 2)
-    picker.screenshot(tmp_path / "06-slider.png")
-    assert picker.colour_bounds("#1565c0", object_name=_SPECTRUM)[2] > larger[2]
+    slider_y += height // 2
+    with picker.hold_at(slider_x + 7, slider_y) as move:
+        move((slider_x + width // 2, slider_y))
+        picker.screenshot(tmp_path / "06-slider-drag.png")
+        assert picker.colour_bounds("#1565c0", object_name=_SPECTRUM)[2] > larger[2]
+        assert full_draws == []
+    picker.screenshot(tmp_path / "06a-slider-released.png")
+    assert full_draws == []
 
     _expect_no_ring(picker, tmp_path, Qt.Key.Key_Z, "07-zoom.png")
     _expect_no_ring(picker, tmp_path, Qt.Key.Key_P, "08-pan.png")
@@ -685,6 +717,49 @@ def test_stationary_brush_cursor_follows_tool_and_width(
 
     picker.press_key(Qt.Key.Key_F1, object_name=_SPECTRUM)
     picker.screenshot(tmp_path / "10-keys.png")
+
+
+def test_brush_keeps_pixel_radius_after_zoom_and_resize(
+    shown_brush: tuple[ComponentDriver, PreviewQueue],
+    tmp_path: Path,
+    full_draws: list[bool],
+) -> None:
+    picker, _ = shown_brush
+    point = picker.plot_point(0.0, 5.2, object_name=_SPECTRUM)
+    picker.plot_pointer_at(point, object_name=_SPECTRUM)
+    picker.press_key(Qt.Key.Key_S, object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "01-before-zoom.png")
+    ring = picker.colour_bounds("#1565c0", object_name=_SPECTRUM)[2:]
+    mhz = _radius_mhz(picker)
+    full_draws.clear()
+
+    picker.wheel_at(point, steps=2)
+    picker.screenshot(tmp_path / "02-zoomed.png")
+    assert full_draws
+    assert _radius_mhz(picker) < mhz
+    assert picker.colour_bounds("#1565c0", object_name=_SPECTRUM)[2:] == pytest.approx(
+        ring, abs=2
+    )
+
+    full_draws.clear()
+    picker.resize_window(1200, 760)
+    picker.screenshot(tmp_path / "03-resized.png")
+    assert full_draws
+    point = picker.plot_point(0.0, 5.2, object_name=_SPECTRUM)
+    picker.plot_pointer_at(point, object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "04-resized-hover.png")
+    assert picker.colour_bounds("#1565c0", object_name=_SPECTRUM)[2:] == pytest.approx(
+        ring, abs=2
+    )
+
+    bounds = picker.observe(object_name=_SPECTRUM).bounds
+    assert bounds is not None
+    x, y, _, _ = bounds
+    with pytest.raises(LookupError, match="did not land on plot data"):
+        picker.plot_pointer_at((x + 2, y + 2), object_name=_SPECTRUM)
+    picker.screenshot(tmp_path / "05-outside-axes.png")
+    with pytest.raises(LookupError, match="No pixels"):
+        picker.colour_bounds("#1565c0", object_name=_SPECTRUM)
 
 
 def test_signal_cancels_active_stroke_and_rejects_brushing(
@@ -726,10 +801,15 @@ def test_signal_cancels_active_stroke_and_rejects_brushing(
     assert _markers(picker) == before
 
 
-def _radius(picker: ComponentDriver) -> float:
-    return float(
-        picker.observe(object_name=_PICKER + "brush_radius").text.removesuffix(" MHz")
+def _radius(picker: ComponentDriver) -> int:
+    return int(
+        picker.observe(object_name=_PICKER + "brush_radius").text.removesuffix(" px")
     )
+
+
+def _radius_mhz(picker: ComponentDriver) -> float:
+    status = picker.observe(object_name=_PICKER + "brush_status").text
+    return float(status.removesuffix(" MHz"))
 
 
 def _width_bounds(picker: ComponentDriver) -> tuple[int, int, int, int]:
@@ -753,7 +833,6 @@ def test_drag_collects_preview_then_one_release_matches_stroke_action(
     widget, _queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
-    context.plugin.set_tool.execute(context.session, BrushTool(0.03, "erase"))
     canvas = picker_control(widget, "spectrum", FigureCanvasQTAgg)
     canvas.draw()
     before = context.session.snapshot()
@@ -776,7 +855,12 @@ def test_drag_collects_preview_then_one_release_matches_stroke_action(
     for event in events:
         assert event.xdata is not None and event.ydata is not None
         vertices.append(BrushPoint(event.xdata, event.ydata))
-    peer.stroke.execute(peer_session, BrushStroke(tuple(vertices), 0.03, "erase"))
+    (axes,) = canvas.figure.axes
+    to_values = axes.transData.inverted()
+    start = to_values.transform((events[0].x, events[0].y))
+    edge = to_values.transform((events[0].x + 14, events[0].y + 14))
+    radius = (float(abs(edge[0] - start[0])), float(abs(edge[1] - start[1])))
+    peer.stroke.execute(peer_session, BrushStroke(tuple(vertices), radius, "erase"))
     np.testing.assert_array_equal(
         context.session.snapshot().mask, peer_session.snapshot().mask
     )
@@ -788,42 +872,21 @@ def test_outside_release_finishes_once_and_tool_is_captured_on_press(presented) 
     widget, _queue, ctrl = presented
     context = ctrl.interactive.current_twotone_pick()
     assert context is not None
-    context.plugin.set_tool.execute(context.session, BrushTool(0.02, "erase"))
     canvas = picker_control(widget, "spectrum", FigureCanvasQTAgg)
     canvas.draw()
     # Center on a device row so the captured radius reaches actual mask cells.
     press_x = float(context.plugin.inputs.spectrum.dev_values[12])
     press = mouse(canvas, "button_press_event", press_x, 4.8)
     canvas.callbacks.process(press.name, press)
-    context.plugin.set_tool.execute(
-        context.session, BrushTool(width=0.004, mode="select")
-    )
+    context.brush.radius_px = 2
+    context.brush.mode = "select"
     release = MouseEvent(
         "button_release_event", canvas, -10, -10, button=MouseButton.LEFT
     )
     canvas.callbacks.process(release.name, release)
-    state = context.session.snapshot()
-    assert state.width == 0.02
-    assert state.mode == "erase"
-    assert not state.mask.all()
-    context.session.undo()
-    assert context.session.snapshot().width == 0.004
-    assert context.session.snapshot().mode == "select"
-
-
-def test_tool_change_does_not_invalidate_inflight_detection(presented) -> None:
-    widget, queue, ctrl = presented
-    request = queue.dispatch_through(1)
-    context = ctrl.interactive.current_twotone_pick()
-    assert context is not None
-    context.plugin.set_tool.execute(
-        context.session, BrushTool(width=0.04, mode="select")
-    )
-    request.on_done(request.compute())
-    view = widget.preview_view()
-    assert view is not None
-    assert view.state.width == 0.04
-    assert view.state.mode == "select"
+    assert not context.session.snapshot().mask.all()
+    assert context.session.undo().mask.all()
+    assert (context.brush.radius_px, context.brush.mode) == (2, "select")
 
 
 def test_latest_preview_settlement_ignores_stale_success_and_error(presented) -> None:

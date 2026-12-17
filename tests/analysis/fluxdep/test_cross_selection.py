@@ -19,7 +19,11 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
     stroke_cross_selection_state,
 )
 from zcu_tools.analysis.fluxdep.models import NativePoints
-from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
+from zcu_tools.analysis.fluxdep.stroke import (
+    BrushPoint,
+    BrushTool,
+    NormalizedBrushStroke,
+)
 
 
 def test_stroke_uses_current_alignment_but_keeps_the_region_on_native_cells():
@@ -37,7 +41,9 @@ def test_stroke_uses_current_alignment_but_keeps_the_region_on_native_cells():
     )
 
     seed = make_cross_selection_state(first)
-    gesture = BrushStroke((BrushPoint(1.9, 5.0), BrushPoint(2.1, 5.0)), 0.001, "erase")
+    gesture = NormalizedBrushStroke(
+        (BrushPoint(1.9, 5.0), BrushPoint(2.1, 5.0)), 0.001, "erase"
+    )
     erased = stroke_cross_selection_state(moved, seed, gesture)
 
     # The middle cell is at (2 Φ0, 5 GHz) only after realignment.
@@ -236,7 +242,7 @@ def test_brush_scales_by_joint_bounds_not_each_spectrum_grid():
     state = stroke_cross_selection_state(
         captured,
         make_cross_selection_state(captured),
-        BrushStroke((BrushPoint(12.0, 25.0),), 0.05, "erase"),
+        NormalizedBrushStroke((BrushPoint(12.0, 25.0),), 0.05, "erase"),
     )
     (kept,) = analyze_cross_selection(captured, state).selected
     np.testing.assert_array_equal(kept, [False, False, True, False, True])
@@ -244,7 +250,7 @@ def test_brush_scales_by_joint_bounds_not_each_spectrum_grid():
 
 def test_show_changes_and_undo_preserve_coincident_point_identity(inputs):
     seed = make_cross_selection_state(inputs)
-    gesture = BrushStroke((BrushPoint(0.5, 4.5),), 0.0, "erase")
+    gesture = NormalizedBrushStroke((BrushPoint(0.5, 4.5),), 0.0, "erase")
     erased = stroke_cross_selection_state(inputs, seed, gesture)
     view = project_cross_selection(inputs, erased)
     np.testing.assert_array_equal(
@@ -280,13 +286,13 @@ def test_invalid_mode_seed_fill_and_before_image_fail_atomically(inputs, mode, s
         )
     with pytest.raises(ValueError, match="mode"):
         stroke_cross_selection_state(
-            inputs, seed, BrushStroke((BrushPoint(0.5, 4.5),), 0.05, mode)
+            inputs, seed, NormalizedBrushStroke((BrushPoint(0.5, 4.5),), 0.05, mode)
         )
     assert analyze_cross_selection(inputs, seed).point_mask.all()
 
 
 def test_tool_update_keeps_before_image_and_projection_detaches(inputs):
-    gesture = BrushStroke((BrushPoint(0.5, 4.5),), 0.2, "erase")
+    gesture = NormalizedBrushStroke((BrushPoint(0.5, 4.5),), 0.2, "erase")
     state = stroke_cross_selection_state(
         inputs, make_cross_selection_state(inputs), gesture
     )
@@ -337,8 +343,8 @@ def test_invalid_tool_is_atomic(inputs, tool):
 @pytest.mark.parametrize(
     "gesture",
     [
-        BrushStroke((), 0.05, "erase"),
-        BrushStroke((BrushPoint(np.nan, 4.0),), 0.05, "erase"),
+        NormalizedBrushStroke((), 0.05, "erase"),
+        NormalizedBrushStroke((BrushPoint(np.nan, 4.0),), 0.05, "erase"),
     ],
 )
 def test_invalid_gesture_is_atomic(inputs, gesture):

@@ -23,7 +23,7 @@ class SpectrumToolActions:
     execute gates button actions and displays their errors. set_mode and
     choose_navigation choose the left-drag tool. reset_view restores whole
     bounds; undo restores the last edit; erase_all and restore_all ignore mode.
-    change_width commits a normalized radius; width_text formats that radius
+    change_width sets a radius in the toolbar's units; width_text formats it
     for display. preview_width redraws a width-dependent pointer if needed.
     """
 
@@ -49,10 +49,13 @@ class SpectrumToolbar(QtWidgets.QToolBar):
         actions: SpectrumToolActions,
         *,
         extra_gestures: tuple[tuple[str, str], ...] = (),
+        pixel_radius: bool = False,
     ) -> None:
         """Build a toolbar for a QMainWindow, borrowing the editor's scope and keys.
 
         extra_gestures are page-specific (trigger, description) rows for Keys.
+        With pixel_radius=True, callbacks and projections use whole logical
+        pixels (2–80). Otherwise they use the Filter's normalized radius.
         Call project to set the starting brush and after an edit or Undo.
         """
         super().__init__("Tools")
@@ -62,6 +65,8 @@ class SpectrumToolbar(QtWidgets.QToolBar):
         scope.add_cleanup(self.hide)
         self._scope = scope
         self._actions = actions
+        self._radius_scale = 1 if pixel_radius else 1000
+        self._radius_range = (2, 80) if pixel_radius else (0, 2000)
         self._erase = self._button(
             "Erase (E)", "erase", lambda: actions.set_mode("erase")
         )
@@ -95,8 +100,8 @@ class SpectrumToolbar(QtWidgets.QToolBar):
         self._width.setObjectName(picker_object_name("brush_width"))
         self._width.setAccessibleName("Brush width")
         self._width.setToolTip("Brush radius. Ctrl+wheel or [ and ] over the spectrum.")
-        # A normalized radius of 2 covers the whole grid from any grid cell.
-        self._width.setRange(0, 2000)
+        # The legacy normalized maximum covers the grid from any cell.
+        self._width.setRange(*self._radius_range)
         self._width.setFixedWidth(110)
         self._width_value = QtWidgets.QLabel()
         self._width_value.setObjectName(picker_object_name("brush_radius"))
@@ -107,7 +112,7 @@ class SpectrumToolbar(QtWidgets.QToolBar):
             self._scope,
             self._width,
             preview=self._preview_width,
-            commit=lambda value: self._actions.change_width(value / 1000),
+            commit=lambda value: self._actions.change_width(value / self._radius_scale),
         )
 
     def _add_edit_actions(
@@ -150,8 +155,8 @@ class SpectrumToolbar(QtWidgets.QToolBar):
         When navigating, leave the currently selected navigation button checked.
         """
         with QtCore.QSignalBlocker(self._width):
-            visible = min(width, self._width.maximum() / 1000)
-            self._width.setValue(round(visible * 1000))
+            visible = min(width, self._width.maximum() / self._radius_scale)
+            self._width.setValue(round(visible * self._radius_scale))
         if not navigating:
             (self._select if mode == "select" else self._erase).setChecked(True)
         self._width_value.setText(self._actions.width_text(width))
@@ -174,15 +179,15 @@ class SpectrumToolbar(QtWidgets.QToolBar):
             self._width.setValue(self._width.value() + steps * _WIDTH_STEP)
 
     def visible_width(self, committed_width: float) -> float:
-        """Return the tentative normalized radius during a drag, else the committed radius."""
+        """Return the radius in toolbar units, including tentative slider moves."""
         return (
-            self._width.sliderPosition() / 1000
+            self._width.sliderPosition() / self._radius_scale
             if self._width.isSliderDown()
             else committed_width
         )
 
     def _preview_width(self, value: int) -> None:
-        self._width_value.setText(self._actions.width_text(value / 1000))
+        self._width_value.setText(self._actions.width_text(value / self._radius_scale))
         if self._actions.preview_width is not None:
             self._actions.preview_width()
 

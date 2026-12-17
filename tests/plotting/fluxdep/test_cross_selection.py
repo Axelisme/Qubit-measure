@@ -12,7 +12,7 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
     project_cross_selection,
     stroke_cross_selection_state,
 )
-from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke
+from zcu_tools.analysis.fluxdep.stroke import BrushPoint, NormalizedBrushStroke
 from zcu_tools.plotting.fluxdep.cross_selection import (
     CrossSelectionPlot,
     make_cross_selection_figure,
@@ -45,7 +45,7 @@ def test_read_only_filter_title_shows_exact_min_distance_percent(
 def test_native_builder_and_renderer_leave_state_and_caller_canvas_untouched(inputs):
     seed = make_cross_selection_state(inputs)
     state = stroke_cross_selection_state(
-        inputs, seed, BrushStroke((BrushPoint(0.5, 4.5),), 0.02, "erase")
+        inputs, seed, NormalizedBrushStroke((BrushPoint(0.5, 4.5),), 0.02, "erase")
     )
     region = state.regions["a"].copy()
     assert state.last_change is not None

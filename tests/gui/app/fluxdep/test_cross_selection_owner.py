@@ -6,7 +6,11 @@ import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep.cross_selection import analyze_cross_selection
 from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
-from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
+from zcu_tools.analysis.fluxdep.stroke import (
+    BrushPoint,
+    BrushTool,
+    NormalizedBrushStroke,
+)
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.interactive import (
     CrossSelectionContext,
@@ -91,7 +95,7 @@ def test_republished_points_use_the_published_region_and_search_cloud(cross_cont
     ctrl = cross_controller
     context = ctrl.interactive.begin_cross_selection()
     context.plugin.stroke.execute(
-        context.session, BrushStroke((BrushPoint(0.0, 4.0),), 0.0, "erase")
+        context.session, NormalizedBrushStroke((BrushPoint(0.0, 4.0),), 0.0, "erase")
     )
 
     ctrl.set_points(
@@ -262,7 +266,7 @@ def test_reopening_or_changing_distance_filters_from_published_regions(
     ctrl = column_cloud_controller
     draft = ctrl.interactive.begin_cross_selection()
     draft.plugin.stroke.execute(
-        draft.session, BrushStroke((BrushPoint(0.0, 4.0),), 0.0, "erase")
+        draft.session, NormalizedBrushStroke((BrushPoint(0.0, 4.0),), 0.0, "erase")
     )
     ctrl.state.set_fit_result((5.0, 1.0, 0.5))
     version = ctrl.state.version.get(SELECTION_VERSION_KEY)

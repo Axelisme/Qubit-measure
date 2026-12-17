@@ -493,6 +493,55 @@ def detection_host(
         qapp.processEvents()
 
 
+def test_sample_brush_settings_survive_switching_spectra(
+    detection_host: tuple[ComponentDriver, str, InteractiveQueue], tmp_path: Path
+) -> None:
+    driver, other, queue = detection_host
+    stage = "fluxdep.stage.sample"
+    canvas = "fluxdep.picker.spectrum"
+    radius = "fluxdep.picker.brush_radius"
+    first = driver.observe(object_name=SPECTRUM_CHOICE).text
+    driver.resize_window(1250, 820)
+    driver.click(object_name=stage)
+    qt_until(lambda: bool(queue.jobs), label="initial preview submitted")
+    queue.jobs.pop().complete()
+    driver.screenshot(tmp_path / "01-first-default.png")
+    assert driver.observe(object_name=radius).text == "14 px"
+
+    driver.press_key(Qt.Key.Key_S, object_name=canvas)
+    driver.press_key(Qt.Key.Key_BracketRight, object_name=canvas)
+    driver.screenshot(tmp_path / "02-first-tools.png")
+    assert driver.observe("Select (S)").checked
+    assert driver.observe(object_name=radius).text == "16 px"
+    assert not driver.observe("Undo (Ctrl+Z)").enabled
+    assert not queue.jobs
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == first
+
+    driver.select_combo(other, object_name=SPECTRUM_CHOICE)
+    driver.click(object_name=stage)
+    qt_until(
+        lambda: len(queue.jobs) == 2, label="second publication and preview submitted"
+    )
+    for job in queue.jobs[:]:
+        job.complete()
+    queue.jobs.clear()
+    driver.screenshot(tmp_path / "03-second-default.png")
+    assert driver.observe("Erase (E)").checked
+    assert driver.observe(object_name=radius).text == "14 px"
+    driver.press_key(Qt.Key.Key_BracketLeft, object_name=canvas)
+    driver.screenshot(tmp_path / "04-second-tools.png")
+    assert driver.observe(object_name=radius).text == "12 px"
+    assert not queue.jobs
+
+    driver.select_combo(first, object_name=SPECTRUM_CHOICE)
+    driver.click(object_name=stage)
+    qt_until(lambda: bool(queue.jobs), label="return preview submitted")
+    queue.jobs.pop().complete()
+    driver.screenshot(tmp_path / "05-first-restored.png")
+    assert driver.observe("Select (S)").checked
+    assert driver.observe(object_name=radius).text == "16 px"
+
+
 @pytest.mark.parametrize("leave", ["spectrum", "stage", "fit", "window"])
 def test_leaving_twotone_editor_closes_floating_detection(
     detection_host: tuple[ComponentDriver, str, InteractiveQueue],
