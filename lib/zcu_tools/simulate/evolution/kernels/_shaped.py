@@ -53,7 +53,10 @@ def drive_bounds(
     *,
     transfer_step_ns: NDArray[np.float64],
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
-    """Return drive norms, legacy secular rates and transfer split terms per row.
+    """Return drive strengths, legacy secular rates and transfer terms per row.
+
+    Strength is the spectral norm of X - 1j*Y in GHz per unit gain. Translating
+    the time origin rotates the complex drive by a unit phase, preserving it.
 
     transfer_step_ns supplies a positive fixed step in ns for each row, in row
     order. Multiply the transfer term by duration and step squared. Rows

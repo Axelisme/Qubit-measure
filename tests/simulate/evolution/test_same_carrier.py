@@ -26,7 +26,7 @@ from zcu_tools.simulate.evolution.kernels.floquet import FloquetKernel
 from zcu_tools.simulate.evolution.kernels.multitone_rwa import MultitoneRWAKernel
 from zcu_tools.simulate.routing import RoutingHistory
 
-from ._engine import RecordingKernel, batch, run, source, track
+from ._engine import RecordingKernel, batch, folded_origin_batch, run, source, track
 from .contract.floquet_cases import floquet_case
 
 pytestmark = pytest.mark.sim
@@ -88,6 +88,167 @@ def _sampled_pair() -> tuple[DriveTrack, DriveTrack]:
     scaled = EnvelopeSpec("sampled", (0.3 - 0.8j) * samples, times)
     pulse = replace(track(1, envelope), port="a")
     return pulse, replace(pulse, port="b", envelopes=(scaled,))
+
+
+def _origin_outputs(
+    families: tuple[str, ...] | None,
+    *,
+    phase_only: bool = False,
+) -> list[NDArray[np.complex128]]:
+    drive = np.array([[0, 0.0575], [0.0575, 0]], dtype=complex)
+    zero = np.zeros_like(drive)
+    model = SecularModel(
+        (0,),
+        "folded-origin-qubit",
+        np.array([0.0, 1.125]),
+        np.eye(2, dtype=complex),
+        tuple(SecularDrive(port, drive, zero) for port in ("a", "b")),
+        np.zeros((2, 2)),
+        np.zeros((2, 2)),
+    )
+    states = np.array([[1, 0], [0, 1], [1, 1], [1, 1j]], dtype=complex)
+    states[2:] /= np.sqrt(2)
+    initial = states[:, :, None] * states[:, None, :].conj()
+    # Two sampled knots exclude the gate, leaving the shaped period routes.
+    envelope = EnvelopeSpec("sampled", np.array([0.2, 1.0]), np.array([0.0, 64.0]))
+    outputs = []
+    with (
+        closing(ModelSource(initial[0], lambda _: model)) as src,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        for shift in (0.0, 137.0) if phase_only else (0.0, 137.0, 136.0):
+            timeline = folded_origin_batch(
+                initial,
+                envelope,
+                64.0,
+                shift=shift,
+                phase_only=phase_only,
+            )
+            result = routing.evolve(
+                engine, src, (timeline,), families=families, budget=0.02
+            )
+            if families is not None:
+                assert result.paths.segments_by_kernel == {"shaped_sambe": len(initial)}
+                assert not result.paths.guard_failed_by_family
+            outputs.append(result.densities)
+    return outputs
+
+
+def _origin_deltas(
+    reference: NDArray[np.complex128],
+    translated: NDArray[np.complex128],
+) -> tuple[float, float]:
+    def choi(outputs: NDArray[np.complex128]) -> NDArray[np.complex128]:
+        # The computational subspace is the whole qubit. Recover the image of
+        # |0><1| from the X+ and Y+ probes to build the normalized Choi matrix.
+        zero, one, plus, plus_i = outputs
+        mixed = (zero + one) / 2
+        coherence = (plus - mixed) + 1j * (plus_i - mixed)
+        return (
+            np.block([[zero, coherence], [coherence.conj().T, one]]).astype(
+                np.complex128
+            )
+            / 2
+        )
+
+    before, after = choi(reference), choi(translated)
+    # No bath: compare the two unitary channels by normalized Choi overlap.
+    infidelity = 1 - np.vdot(before, after).real / (
+        np.linalg.norm(before) * np.linalg.norm(after)
+    )
+    delta = reference - translated
+    population = np.max(np.abs(delta.diagonal(axis1=1, axis2=2)))
+    y_plus = np.max(np.abs(delta[:, 0, 1].imag))
+    return float(infidelity), float(max(population, y_plus))
+
+
+@pytest.mark.parametrize(
+    "families", [None, ("t4", "shaped_sambe")], ids=["default", "sambe"]
+)
+def test_folded_shaped_channel_is_invariant_to_time_origin(
+    families: tuple[str, ...] | None,
+):
+    baseline, fractional_cycles, integer_cycles = _origin_outputs(families)
+    for translated in (fractional_cycles, integer_cycles):
+        infidelity, probability = _origin_deltas(baseline, translated)
+        assert infidelity <= 1e-8
+        assert probability <= 1e-6
+
+
+def test_folded_shaped_channel_changes_when_only_phase_changes():
+    baseline, phase_shifted = _origin_outputs(("t4", "shaped_sambe"), phase_only=True)
+    infidelity, probability = _origin_deltas(baseline, phase_shifted)
+    assert infidelity > 1e-8 or probability > 1e-6
+
+
+def test_folded_gate_with_bath_transfer_is_invariant_to_time_origin():
+    def port(name: str, edges: tuple[tuple[int, int, float], ...]) -> SecularDrive:
+        positive = np.zeros((5, 5), dtype=np.complex128)
+        for lower, upper, coupling in edges:
+            positive[lower, upper] = coupling
+        return SecularDrive(name, positive + positive.T, 1j * (positive - positive.T))
+
+    rate = 0.002
+    rates = np.zeros((5, 5))
+    rates[1, 0] = rates[4, 3] = rate
+    jump = complex(np.sqrt(rate))
+    # The driven ladder gives the coupled coherences different dressed charges,
+    # so a split estimate in the lab basis can depend on the carrier phase.
+    model = SecularModel(
+        (0,),
+        "folded-transfer-gate",
+        np.array([0.0, 0.03, 0.33, 0.6, 0.63]),
+        np.eye(5, dtype=np.complex128),
+        (
+            port("a", ((0, 3, 0.04), (1, 2, 0.03), (2, 4, 0.03))),
+            port("b", ((0, 3, 0.024), (1, 2, 0.024))),
+        ),
+        rates,
+        np.zeros_like(rates),
+        coherence_groups=(((1, 0, jump), (4, 3, jump)),),
+    )
+    states = np.array([[1, 1, 0, 0, 0], [0, 0, 0, 1, 1j]], dtype=np.complex128)
+    initial = (states[:, :, None] * states[:, None, :].conj()) / 2
+    frequency, duration = 0.6, 10.0
+    envelope = EnvelopeSpec(
+        "sampled", np.array([1.0, 0.98, 0.96]), np.array([0.0, 5.0, 10.0])
+    )
+    outputs = []
+    with (
+        closing(ModelSource(initial[0], lambda _: model)) as src,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        for shift in (0.0, 1.1):
+            first = replace(
+                track(2, envelope, start=5.0 - shift, duration=duration),
+                port="a",
+                frequency_ghz=np.full(2, frequency),
+                phase_rad=np.full(2, 0.4 + 2 * np.pi * frequency * shift),
+            )
+            other = replace(
+                first,
+                port="b",
+                phase_rad=first.phase_rad - 1.3,
+                amplitude=np.full(2, 0.7),
+            )
+            timeline = replace(
+                batch(2),
+                tracks=(first, other),
+                start_ns=first.start_ns,
+                end_ns=first.start_ns + duration,
+                initial_densities=initial,
+            )
+            result = routing.evolve(
+                engine,
+                src,
+                (timeline,),
+                budget=1e-3,
+                families=("t4", "single_tone_gate"),
+            )
+            assert result.paths.segments_by_kernel == {"single_tone_gate": 2}
+            assert not result.paths.guard_failed_by_family
+            outputs.append(result.densities)
+    np.testing.assert_allclose(outputs[0], outputs[1], rtol=0, atol=1e-6)
 
 
 def test_complex_scaled_samples_on_the_same_clock_admit_a_shaped_family():

@@ -9,6 +9,7 @@ from numba import njit, types
 from numpy.typing import NDArray
 
 from ...compilation import warmup_njit
+from .._carrier_fold import FoldedDrive
 from .._envelope import sample_value
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..workplan import FactKey
@@ -70,7 +71,7 @@ SINGLE_GATE_POLICY = (
 COMPLEX_SINGLE_GATE_POLICY = (
     SINGLE_GATE_POLICY,
     COMPLEX_ENVELOPE_RWA_POLICY,
-    "carrier-diagonal-spread-v1",
+    "carrier-diagonal-spread-v2",
 )
 
 
@@ -234,7 +235,7 @@ def _admitted(
             continue
         key = FactKey(
             (
-                "covariant-gate-admission-v2",
+                "covariant-gate-admission-v3",
                 GATE_POLICY,
                 RWA_POLICY,
                 single_tone,
@@ -285,13 +286,15 @@ def _admit_physics(
             # A carrier diagonal cannot satisfy q[i]-q[i]=1, even if the
             # RWA retention window restores it. Bound its omission without
             # assuming cancellation or relying on the incoming carrier phase.
-            spread_ghz = np.hypot(
-                np.ptp(drive.in_phase_ghz.diagonal().real),
-                np.ptp(drive.quadrature_ghz.diagonal().real),
+            diagonal = (
+                drive.in_phase_ghz.diagonal().real
+                - 1j * drive.quadrature_ghz.diagonal().real
             )
-            # For real or complex z, Re(z)X + Im(z)Y has diagonal spectral
-            # spread <= |z| * spread_ghz. Scalar identity terms cancel in a
-            # commutator.
+            spread_ghz = np.max(np.abs(diagonal[:, None] - diagonal[None, :]))
+            # A time-origin shift rotates the complex diagonal without changing
+            # its diameter. For every phase of z, the diagonal spread of
+            # Re(z)X + Im(z)Y is at most |z| * spread_ghz: each pair contributes
+            # only the real projection of its complex difference times z.
             # Duhamel bounds the trace distance from this term alone by
             # π * GHz * ns (dimensionless), not the total gate/RWA error.
             accepted[index] = (
@@ -340,6 +343,8 @@ def _measured_split(
     bath = cached_secular_bath(context.source, model.level)
     duration = float(table.duration_ns[row])
     segments = _initial_split_segments(table, row, context, graph)
+    drive = model.drives[table.tone_port[row, 0]]
+    charges = graph.charges[:, 0]
     if segments > _MAX_TRANSFER_SEGMENTS:
         return _GateSplit(0)
     if segments != _MIN_SUBSEGMENTS:
@@ -356,10 +361,14 @@ def _measured_split(
                 2 * np.pi * table.tone_frequency_ghz[row, 0] * duration,
                 fine_count + 1,
             )[:, None]
-            * graph.charges[:, 0]
+            * charges
         )
+        if isinstance(drive, FoldedDrive):
+            # The folded operator includes the first line's phase. Subtract its
+            # charge phase to sample relative to that line, not the row clock.
+            angles -= drive.phase_rad * charges
         if (
-            split_difference(fine, angles, graph.charges[:, 0], coarse_bath, fine_bath)
+            split_difference(fine, angles, charges, coarse_bath, fine_bath)
             <= context.budget
         ):
             # Keep only the accepted coarse product, not the twice-larger trial.
