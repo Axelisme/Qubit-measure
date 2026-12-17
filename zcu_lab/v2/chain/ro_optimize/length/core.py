@@ -100,13 +100,17 @@ class ReadoutTuneLengthCfg(ConfigBase):
         int,
         Field(gt=0),
         FieldMeta(
-            label="Reps", description="Number of five-read blocks per length per round."
+            label="Reps",
+            unit="count",
+            description="Number of five-read blocks per length per round.",
         ),
     ]
     rounds: Annotated[
         int,
         Field(gt=0),
-        FieldMeta(label="Rounds", description="Number of full length sweeps."),
+        FieldMeta(
+            label="Rounds", unit="count", description="Number of full length sweeps."
+        ),
     ]
 
     _validate_waveform = field_validator("readout")(require_tuning_waveform)

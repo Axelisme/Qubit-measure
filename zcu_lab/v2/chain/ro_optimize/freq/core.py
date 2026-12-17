@@ -85,13 +85,16 @@ class ReadoutTuneFreqCfg(ConfigBase):
         Field(gt=0),
         FieldMeta(
             label="Reps",
+            unit="count",
             description="Number of five-read blocks per frequency per round.",
         ),
     ]
     rounds: Annotated[
         int,
         Field(gt=0),
-        FieldMeta(label="Rounds", description="Number of full frequency sweeps."),
+        FieldMeta(
+            label="Rounds", unit="count", description="Number of full frequency sweeps."
+        ),
     ]
 
     _validate_waveform = field_validator("readout")(require_tuning_waveform)
