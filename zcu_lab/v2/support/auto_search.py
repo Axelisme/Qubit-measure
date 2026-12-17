@@ -248,18 +248,39 @@ def draw_auto_search(axes: AutoSearchAxes, view: AutoSearchView) -> list[Artist]
         ),
         None,
     )
-    norm = _score_norm(view)
-    for ax, x, y, hidden in (
-        (axes.freq_gain, 0, 1, 2),
-        (axes.freq_length, 0, 2, 1),
-        (axes.gain_length, 1, 2, 0),
-    ):
-        _draw_projection(ax, view, (x, y, hidden), frame, model, norm)
-    _draw_iterations(axes.iterations, view, frame.iteration, norm)
-    _draw_colorbar(axes.colorbar, norm)
-    return _legend_handles(
-        view, frame, has_model=model is not None and norm is not None
+    panels = (
+        (axes.freq_gain, (0, 1, 2)),
+        (axes.freq_length, (0, 2, 1)),
+        (axes.gain_length, (1, 2, 0)),
     )
+    slices = []
+    for ax, (x, y, hidden) in panels:
+        ax.set(xscale="log" if x == 1 else "linear", yscale="log")
+        ax.set_xlim(_projection_ticks(ax.xaxis, view.space, x, frame.extent))
+        ax.set_ylim(_projection_ticks(ax.yaxis, view.space, y, frame.extent))
+        ax.grid(False)
+        slices.append(
+            _model_slice(ax, view, model, frame.slice_at, (x, y, hidden))
+            if model is not None and frame.slice_at is not None
+            else None
+        )
+
+    norm, has_under = _score_norm(
+        view.scores[view.iterations == frame.iteration], slices
+    )
+    for (ax, dimensions), surface in zip(panels, slices, strict=True):
+        _draw_projection(ax, view, dimensions, frame, surface, norm)
+    history = _history_model_scores(view)
+    _draw_iterations(axes.iterations, view, frame.iteration, norm, history)
+    history_scores = np.concatenate(
+        (
+            view.scores[np.isfinite(view.scores)],
+            [score for _, score in history],
+            [] if view.confirmed is None else [view.confirmed[0]],
+        )
+    )
+    _draw_colorbar(axes.colorbar, norm, history_scores, has_under=has_under)
+    return _legend_handles(view, frame, has_model=norm is not None and any(slices))
 
 
 @dataclass(frozen=True)
@@ -313,13 +334,28 @@ def _batch_center(points: NDArray[np.float64]) -> Point:
     )
 
 
-def _score_norm(view: AutoSearchView) -> LogNorm | None:
-    """Resolve the top factor of e of the observed score range, including confirmation."""
-    valid_scores = view.scores[np.isfinite(view.scores)]
-    top = float(valid_scores.max(initial=0.0))
-    if view.confirmed is not None:
-        top = max(top, view.confirmed[0])
-    return LogNorm(top / e, top, clip=True) if top > 0 else None
+@dataclass(frozen=True)
+class _ModelSlice:
+    """Mesh edges and linear scores of the model area visible in one projection."""
+
+    x_edges: NDArray[np.float64]
+    y_edges: NDArray[np.float64]
+    scores: NDArray[np.float64]
+
+
+def _score_norm(
+    batch_scores: NDArray[np.float64], slices: Sequence[_ModelSlice | None]
+) -> tuple[LogNorm | None, bool]:
+    """Return the projections' shared scale and whether it clips any of their scores."""
+    shown = np.concatenate(
+        (batch_scores, *(s.scores.ravel() for s in slices if s is not None))
+    )
+    valid = shown[np.isfinite(shown) & (shown > 0)]
+    if not valid.size:
+        return None, False
+    bottom, top = float(valid.min()), float(valid.max())
+    lower = top / e if bottom == top else max(bottom, top / e)
+    return LogNorm(lower, top, clip=True), bottom < lower
 
 
 def _draw_projection(
@@ -327,7 +363,7 @@ def _draw_projection(
     view: AutoSearchView,
     dimensions: tuple[int, int, int],
     frame: _ProjectionFrame,
-    model: SearchRound | None,
+    surface: _ModelSlice | None,
     norm: LogNorm | None,
 ) -> None:
     x, y, hidden = dimensions
@@ -343,8 +379,18 @@ def _draw_projection(
             )
         )
     if frame.slice_at is not None:
-        if model is not None and norm is not None:
-            _draw_model(ax, view, model, frame.slice_at, dimensions, norm)
+        if surface is not None and norm is not None:
+            ax.pcolormesh(
+                surface.x_edges,
+                surface.y_edges,
+                surface.scores,
+                cmap=_CMAP,
+                norm=norm,
+                alpha=0.6,
+                shading="flat",
+                rasterized=True,
+                zorder=1,
+            )
         slice_value = _SLICE_VALUE_FORMATS[hidden].format(frame.slice_at[hidden])
         ax.set_title(f"{_AXIS_NAMES[hidden]} = {slice_value}", fontsize=10)
     if len(frame.path) > 1:
@@ -357,10 +403,6 @@ def _draw_projection(
     if view.finished and view.endpoint is not None:
         xx, yy = _plot_columns(np.array([view.endpoint]), x, y)
         ax.add_line(_star_marker(xx, yy, _endpoint_label(view), size=16))
-    ax.set(xscale="log" if x == 1 else "linear", yscale="log")
-    ax.set_xlim(_projection_ticks(ax.xaxis, view.space, x, frame.extent))
-    ax.set_ylim(_projection_ticks(ax.yaxis, view.space, y, frame.extent))
-    ax.grid(False)
 
 
 def _plot_columns(
@@ -470,25 +512,32 @@ def _decimal_labels(values: NDArray[np.float64]) -> list[str]:
     return [np.format_float_positional(value, trim="-") for value in values]
 
 
-def _draw_model(
+def _model_slice(
     ax: Axes,
     view: AutoSearchView,
     model: SearchRound,
     slice_at: Point,
     dimensions: tuple[int, int, int],
-    norm: LogNorm,
-) -> None:
+) -> _ModelSlice | None:
+    """Sample the accepted model only where its box intersects the viewport."""
     x, y, hidden = dimensions
     # The complete measured design contains each box edge, even at invalid scores.
     box = view.points[view.iterations == model.iteration]
     low, high = box.min(axis=0), box.max(axis=0)
     edges, centers = [], []
-    for dimension in (x, y):
+    for dimension, (left, right) in zip(
+        (x, y), (ax.get_xlim(), ax.get_ylim()), strict=True
+    ):
+        lo, hi = low[dimension], high[dimension]
+        if dimension == 1:
+            lo, hi = sorted((abs(lo), abs(hi)))
+        lo, hi = max(lo, left), min(hi, right)
+        if hi <= lo:
+            return None
         if dimension == 0:
-            edge = np.linspace(low[dimension], high[dimension], 201)
+            edge = np.linspace(lo, hi, 201)
             center = (edge[:-1] + edge[1:]) / 2
         else:
-            lo, hi = sorted((abs(low[dimension]), abs(high[dimension])))
             edge = np.geomspace(lo, hi, 201)
             center = np.sqrt(edge[:-1] * edge[1:])
         edges.append(edge)
@@ -500,28 +549,12 @@ def _draw_model(
         points[:, 1] *= -1
     points[:, hidden] = np.clip(slice_at[hidden], low[hidden], high[hidden])
     score = np.exp(model.predict(view.space, points)).reshape(a.shape)
-    ax.pcolormesh(
-        *edges,
-        score,
-        cmap=_CMAP,
-        norm=norm,
-        alpha=0.6,
-        shading="flat",
-        rasterized=True,
-        zorder=1,
-    )
+    return _ModelSlice(edges[0], edges[1], score)
 
 
-def _draw_iterations(
-    ax: Axes, view: AutoSearchView, projection_iteration: int, norm: LogNorm | None
-) -> None:
-    valid = np.isfinite(view.scores)
-    # Deterministic jitter spreads coincident scores without moving them between columns.
-    x = view.iterations + np.random.default_rng(0).uniform(-0.2, 0.2, len(view.scores))
-    last = max(projection_iteration, int(view.iterations.max(initial=0)))
-    ticks = list(range(last + 1))
-    labels = [str(k) for k in ticks]
-    model_scores = [
+def _history_model_scores(view: AutoSearchView) -> list[tuple[int, float]]:
+    """Evaluate the history line at each fitted round's start point."""
+    return [
         (
             rnd.iteration,
             float(np.exp(rnd.predict(view.space, np.array([rnd.start]))[0])),
@@ -529,17 +562,32 @@ def _draw_iterations(
         for rnd in view.rounds
         if rnd.outcome != RoundOutcome.TOO_FEW
     ]
+
+
+def _draw_iterations(
+    ax: Axes,
+    view: AutoSearchView,
+    projection_iteration: int,
+    norm: LogNorm | None,
+    model_scores: list[tuple[int, float]],
+) -> None:
+    valid = np.isfinite(view.scores)
+    # Deterministic jitter spreads coincident scores without moving them between columns.
+    x = view.iterations + np.random.default_rng(0).uniform(-0.2, 0.2, len(view.scores))
+    last = max(projection_iteration, int(view.iterations.max(initial=0)))
+    ticks = list(range(last + 1))
+    labels = [str(k) for k in ticks]
     if model_scores:
         ax.plot(*zip(*model_scores, strict=True), color="0.35", lw=1, zorder=3)
-    if norm is not None:
+    if valid.any() or model_scores or view.confirmed is not None:
         ax.set_yscale("log")
         ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
         ax.yaxis.set_minor_formatter(NullFormatter())
         ax.scatter(
             x[valid],
             view.scores[valid],
-            c=view.scores[valid],
-            cmap=_CMAP,
+            c=view.scores[valid] if norm is not None else [_CMAP(0)],
+            cmap=_CMAP if norm is not None else None,
             norm=norm,
             s=18,
             edgecolors="none",
@@ -597,7 +645,13 @@ def _iteration_title(view: AutoSearchView, valid: NDArray[np.bool_]) -> str:
     return f"Best so far {name} = {view.scores[best]:.3f}\n{coordinates}"
 
 
-def _draw_colorbar(ax: Axes, norm: LogNorm | None) -> None:
+def _draw_colorbar(
+    ax: Axes,
+    norm: LogNorm | None,
+    history_scores: NDArray[np.float64],
+    *,
+    has_under: bool,
+) -> None:
     # Paint on the dedicated axes without installing Colorbar's axes locators
     # and callbacks anew on every redraw.
     ax.yaxis.set_label_position("right")
@@ -609,22 +663,27 @@ def _draw_colorbar(ax: Axes, norm: LogNorm | None) -> None:
         ax.set_yticks([])
         return
     assert norm.vmin is not None and norm.vmax is not None
-    edges = np.geomspace(norm.vmin, norm.vmax, _CMAP.N + 1)
-    scores = np.sqrt(edges[:-1] * edges[1:]).reshape(-1, 1)
+    edges = np.unique(np.geomspace(norm.vmin, norm.vmax, _CMAP.N + 1))
+    scores = np.exp((np.log(edges[:-1]) + np.log(edges[1:])) / 2).reshape(-1, 1)
     ax.pcolormesh([0, 1], edges, scores, cmap=_CMAP, norm=norm, shading="flat")
     ax.set(yscale="log", ylim=(norm.vmin, norm.vmax), xlim=(0, 1), frame_on=True)
-    ticks = np.geomspace(norm.vmin, norm.vmax, 5)
+    ticks = np.unique(np.geomspace(norm.vmin, norm.vmax, 5))
     ax.set_yticks(ticks, _decimal_labels(ticks))
-    ax.yaxis.set_minor_formatter(NullFormatter())
-    ax.add_patch(
-        Polygon(
-            [(0, 0), (0.5, -0.05), (1, 0)],
-            transform=ax.transAxes,
-            facecolor=_CMAP(0),
-            edgecolor="black",
-            clip_on=False,
-        )
-    )
+    ax.yaxis.set_minor_locator(NullLocator())
+    for extends, base, tip in (
+        (has_under or np.any(history_scores < norm.vmin), 0.0, -0.05),
+        (np.any(history_scores > norm.vmax), 1.0, 1.05),
+    ):
+        if extends:
+            ax.add_patch(
+                Polygon(
+                    [(0, base), (0.5, tip), (1, base)],
+                    transform=ax.transAxes,
+                    facecolor=_CMAP(base),
+                    edgecolor="black",
+                    clip_on=False,
+                )
+            )
 
 
 def _endpoint_label(view: AutoSearchView) -> str:
