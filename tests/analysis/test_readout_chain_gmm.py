@@ -1,7 +1,12 @@
 import numpy as np
 import pytest
 from zcu_tools.analysis._readout_chain_gmm import Real, gauss_newton, whitening
+from zcu_tools.analysis._readout_chain_model import SegmentJacobian
 from zcu_tools.analysis.readout_chain_stats import READOUT_CHAIN_STATISTICS
+
+
+def _identity_jacobian(_: Real) -> SegmentJacobian:
+    return SegmentJacobian(np.eye(2)[None], np.empty((1, 0, 2)), 2, 0)
 
 
 def test_whitening_rejects_covariance_with_a_materially_negative_eigenvalue() -> None:
@@ -24,7 +29,7 @@ def test_gauss_newton_rejects_infeasible_start(start: list[float], reason: str) 
     with pytest.raises(ValueError, match=reason):
         gauss_newton(
             lambda x: x - 0.25,
-            lambda _: np.eye(2),
+            _identity_jacobian,
             np.array(start),
             (np.zeros(2), np.ones(2)),
             (slice(0, 2),),
@@ -38,7 +43,7 @@ def test_gauss_newton_repairs_roundoff_at_sum_face() -> None:
 
     result = gauss_newton(
         residual,
-        lambda _: np.eye(2),
+        _identity_jacobian,
         np.array([0.75, np.nextafter(1.0, 2.0) - 0.75]),
         (np.zeros(2), np.ones(2)),
         (slice(0, 2),),
