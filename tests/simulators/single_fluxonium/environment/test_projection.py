@@ -146,7 +146,7 @@ def test_zero_floor_continues_zero_probability_states_and_reuses_preparation(
     np.testing.assert_array_equal(
         diagnostics.uncontinued_probability, [[0] * projections]
     )
-    assert diagnostics.evolution_calls == len(prepared.reuse_keys) > 0
+    assert diagnostics.evolution_calls == 1 + 2 * projections
     assert source.prepare(original.acquire, snapshot) is prepared
     result = source.execute(replace(original, snapshot=snapshot))
     if not isinstance(result, IntegratedRound):
@@ -215,7 +215,7 @@ def test_two_projections_keep_given_conditional_markov_transitions(
     assert source.prepare(request, source.snapshot()) is prepared
 
 
-def test_independent_preparation_without_routing_residency_matches_chain(
+def test_rejected_reuse_rebuilds_the_same_projection_chain(
     projection_environment: tuple[SimulationEnvironment, SingleFluxoniumSource],
 ):
     env, reference = projection_environment
@@ -223,16 +223,17 @@ def test_independent_preparation_without_routing_residency_matches_chain(
     program.acquire(env.soc, progress=False)
     request = env.soc.binding.rounds[0].acquire
     expected = reference.prepare(request, reference.snapshot())
+    engine = EngineDouble()
+    engine.reuse_allowed = False
     source = SingleFluxoniumSource(
         reference.settings,
         env.devices,
-        runtime=SingleFluxoniumRuntimeOptions(
-            engine=EngineDouble(workers=1, routing_cache_bytes=0)
-        ),
+        runtime=SingleFluxoniumRuntimeOptions(engine=engine),
     )
     try:
+        initial = source.prepare(request, source.snapshot())
         actual = source.prepare(request, source.snapshot())
-        assert actual is not expected
+        assert actual is not initial
         actual_chain = expect_chain(actual.raw.readout)
         expected_chain = expect_chain(expected.raw.readout)
         np.testing.assert_allclose(

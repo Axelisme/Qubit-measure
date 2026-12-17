@@ -164,7 +164,6 @@ def test_continuation_omission_is_equivalent_and_memo_isolates_start_and_density
                 source,
                 (continued,),
                 cancel=Event(),
-                reuse_key=b"memory",
                 telemetry=True,
             )
             np.testing.assert_allclose(
@@ -173,7 +172,7 @@ def test_continuation_omission_is_equivalent_and_memo_isolates_start_and_density
                 * np.exp(2j * np.pi * 0.08 * (12 - np.array(starts))),
                 atol=1e-12,
             )
-            assert routing.reuse(engine, source, b"memory")
+            assert routing.reuse(source, result.routing_facts)
             again = routing.evolve(engine, source, (continued,), cancel=Event())
             np.testing.assert_array_equal(again.densities, result.densities)
 

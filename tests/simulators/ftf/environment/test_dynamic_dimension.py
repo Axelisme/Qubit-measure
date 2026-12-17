@@ -68,7 +68,6 @@ class PilotEngine(EngineDouble):
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
-        reuse_key: bytes | None = None,
         capture: CaptureBuffer | None = None,
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:

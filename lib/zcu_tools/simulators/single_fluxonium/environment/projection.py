@@ -2,7 +2,6 @@
 
 from collections.abc import Collection
 from dataclasses import dataclass, replace
-from hashlib import sha256
 from math import prod
 from time import monotonic
 
@@ -18,6 +17,7 @@ from zcu_tools.simulate.evolution import (
     Engine,
     ModelSource,
     PathDiagnostics,
+    RoutingFacts,
     batch_populations,
     merge_path_diagnostics,
 )
@@ -52,14 +52,14 @@ class ProjectionEvolution:
 
     readout: first-event probabilities and subsequent [source,target] rows.
     paths: merged engine diagnostics from all prefixes and continuations.
-    reuse_keys: exact span digests, including initial densities and time bounds;
-        validate every key with routing.reuse and the same allowlist before reuse.
+    routing_facts: ordered routing records for the prefixes and continuations;
+        pass them to routing.reuse with the same allowlist before reuse.
     diagnostics: per-point transition approximation and actual work counts.
     """
 
     readout: ProjectionChain
     paths: PathDiagnostics
-    reuse_keys: tuple[bytes, ...]
+    routing_facts: tuple[RoutingFacts, ...]
     diagnostics: ProjectionDiagnostics
 
 
@@ -94,14 +94,13 @@ class ProjectionRunner:
         self.capture = capture
         self.paths: list[PathDiagnostics] = []
         self.evolve_wall_s: float | None = None
-        self.keys: list[bytes] = []
+        self._routing_facts: list[RoutingFacts] = []
 
     def _advance(
         self,
         plan: SingleFluxoniumPlan,
         event: int,
         densities: NDArray[np.complex128] | None,
-        key: bytes,
         families: Collection[str] | None,
     ) -> NDArray[np.complex128]:
         end = plan.read_events[event].end_ns
@@ -118,12 +117,6 @@ class ProjectionRunner:
             start_ns=start,
             initial_densities=densities,
         )
-        digest = sha256(key)
-        for array in (batch.points, end, start, densities):
-            if array is not None:
-                digest.update(repr((array.dtype.str, array.shape)).encode())
-                digest.update(array.tobytes())
-        reuse_key = digest.digest()
         started = monotonic()
         try:
             result = routing.evolve(
@@ -132,13 +125,12 @@ class ProjectionRunner:
                 (batch,),
                 families=families,
                 cancel=self.cancel,
-                reuse_key=reuse_key,
                 telemetry=True,
                 capture=self.capture,
             )
         finally:
             self.evolve_wall_s = (self.evolve_wall_s or 0.0) + (monotonic() - started)
-        self.keys.append(reuse_key)
+        self._routing_facts.extend(result.routing_facts)
         self.paths.append(result.paths)
         indices = {int(point): index for index, point in enumerate(result.points)}
         order = [indices[int(point)] for point in plan.batch.points]
@@ -151,14 +143,13 @@ class ProjectionRunner:
         self,
         plans: tuple[SingleFluxoniumPlan, ...],
         point_dims: tuple[int, ...],
-        key: bytes,
         *,
         families: Collection[str] | None = None,
     ) -> ProjectionEvolution:
         """Evolve plans into one immutable chain in C-order point_dims layout.
 
         Plans cover every request point once and share a chronological event
-        count. key hashes all caller inputs. families limits every span to the
+        count. families limits every span to the
         same allowlist; None allows all families. Prefix evolution gives the first
         event's populations. Subsequent transitions evolve each required rank-1
         source state once per plan, for all its points. Adoption is point-local:
@@ -174,9 +165,7 @@ class ProjectionRunner:
         uncontinued: list[tuple[float, ...]] = [()] * size
         for plan in plans:
             points = plan.batch.points
-            initial[points] = self._populations(
-                self._advance(plan, 0, None, key, families)
-            )
+            initial[points] = self._populations(self._advance(plan, 0, None, families))
             marginal = initial[points]
             counts = np.empty((len(points), events - 1), dtype=np.int64)
             losses = np.empty((len(points), events - 1))
@@ -194,7 +183,7 @@ class ProjectionRunner:
                     )
                     projected[:, state, state] = 1
                     solved = self._populations(
-                        self._advance(plan, event, projected, key, families)
+                        self._advance(plan, event, projected, families)
                     )
                     rows[adopted[:, state], state] = solved[adopted[:, state]]
                 transition[points] = rows
@@ -211,8 +200,11 @@ class ProjectionRunner:
                 ),
             ),
             merge_path_diagnostics(self.paths),
-            tuple(self.keys),
+            tuple(self._routing_facts),
             ProjectionDiagnostics(
-                tuple(range(size)), tuple(continued), tuple(uncontinued), len(self.keys)
+                tuple(range(size)),
+                tuple(continued),
+                tuple(uncontinued),
+                len(self.paths),
             ),
         )

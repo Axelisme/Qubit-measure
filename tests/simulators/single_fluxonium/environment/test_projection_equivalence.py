@@ -63,7 +63,6 @@ class AnswerEngine(EngineDouble):
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
-        reuse_key: bytes | None = None,
         capture: CaptureBuffer | None = None,
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:
@@ -95,7 +94,6 @@ class AnswerEngine(EngineDouble):
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,
-            reuse_key=reuse_key,
             capture=capture,
             probe_memo=probe_memo,
         )
@@ -254,7 +252,7 @@ def test_projection_chain_matches_per_history_reference(levels: int, points: int
     with closing(source), closing(AnswerEngine(prefix, transitions)) as engine:
         expected, counts, losses, _ = history_oracle(prefix, transitions)
         actual = ProjectionRunner(engine, source, basis, 0.0, None).prepare(
-            (plan,), (points,), b"oracle"
+            (plan,), (points,)
         )
         chain = expect_chain(actual.readout)
         np.testing.assert_array_equal(chain.initial, prefix)
@@ -280,7 +278,7 @@ def test_floor_adopts_solver_rows_per_point_and_bounds_path_error():
         exact_paths, _, _, _ = history_oracle(prefix, transitions)
         expected, counts, losses, masks = history_oracle(prefix, transitions, floor)
         actual = ProjectionRunner(engine, source, basis, floor, None).prepare(
-            (plan,), (3,), b"point-local-floor"
+            (plan,), (3,)
         )
         chain = expect_chain(actual.readout)
         np.testing.assert_array_equal(chain.initial, prefix)
@@ -313,7 +311,7 @@ def test_solver_identity_rows_still_count_as_continued_states():
     source, basis, plan = projection_inputs(2, 1, events=2)
     with closing(source), closing(AnswerEngine(prefix, transitions)) as engine:
         actual = ProjectionRunner(engine, source, basis, 0.4, None).prepare(
-            (plan,), (1,), b"solver-identity"
+            (plan,), (1,)
         )
         chain = expect_chain(actual.readout)
         np.testing.assert_array_equal(chain.transitions[0], [np.eye(2)])

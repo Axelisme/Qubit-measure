@@ -27,6 +27,7 @@ from zcu_tools.simulate.evolution import (
     ModelSource,
     NoValidKernel,
     PathDiagnostics,
+    RoutingFacts,
     SampledRWAProbeMemo,
     StarkOrderInversion,
     TimelineBatch,
@@ -100,7 +101,6 @@ class ProjectiveCapture:
 class CavityEvolutionOptions:
     """Controls shared by every span in one cavity composition.
 
-    key: Complete caller preparation digest, including downstream ADC inputs.
     telemetry: Whether evolution collects per-family CPU and routing reports.
     families: Allowlist applied to every evolution span. None allows all families.
     cancel: Read-only query checked before each projective node advances and
@@ -111,7 +111,6 @@ class CavityEvolutionOptions:
         Both scopes default to no observation and must not suppress errors.
     """
 
-    key: bytes
     telemetry: bool
     families: Collection[str] | None = None
     capture: CaptureBuffer | None = None
@@ -131,12 +130,9 @@ class CavityEvolutionOptions:
         engine: Engine,
         source: ModelSource,
         batches: Sequence[TimelineBatch],
-        *,
-        reuse_key: bytes | None = None,
     ) -> EvolutionResult:
         """Evolve one span with this preparation's shared policy and controls.
 
-        reuse_key registers routing facts for a retained result; None skips it.
         The caller owns timing and capture provenance around the call.
         """
         return routing.evolve(
@@ -149,23 +145,7 @@ class CavityEvolutionOptions:
             telemetry=self.telemetry,
             capture=self.capture,
             probe_memo=self.probe_memo,
-            reuse_key=reuse_key,
         )
-
-
-def _span_key(key: bytes, step: int, batches: tuple[TimelineBatch, ...]) -> bytes:
-    digest = sha256(b"ftf-cavity-span\0" + key + step.to_bytes(8, "little"))
-    for batch in batches:
-        # The caller's reuse identity also includes these continuation inputs.
-        if batch.start_ns is not None and batch.initial_densities is not None:
-            digest.update(batch.start_ns.tobytes())
-            digest.update(batch.initial_densities.tobytes())
-        digest.update(batch.points.tobytes())
-        for shifts in batch.segment_shifts:
-            for shift in shifts:
-                digest.update(shift.energy_shift_ghz.tobytes())
-                digest.update(shift.dephasing_per_ns.tobytes())
-    return digest.digest()
 
 
 @dataclass
@@ -193,7 +173,7 @@ class ProjectiveSpan:
 
 @dataclass(frozen=True)
 class _ProjectiveSpanResult:
-    key: bytes
+    routing_facts: tuple[RoutingFacts, ...]
     paths: PathDiagnostics
     diagnostic: ProjectiveSpan
 
@@ -205,7 +185,6 @@ class ProjectionEvolution:
     result: final density mixtures and merged evolution diagnostics.
     readout: normalized weights and conditional populations for every ordered
         logical event, including an unobserved terminal event.
-    reuse_keys: all engine continuation digests, including projected densities.
     outcomes: retained history count per point, including zeros when floor=0.
     pruned_weight: cumulative removed probability per point before redistribution.
     spans: author diagnostics for every completed span, with Engine row IDs.
@@ -213,7 +192,6 @@ class ProjectionEvolution:
 
     result: EvolutionResult
     readout: ProjectionReadout
-    reuse_keys: tuple[bytes, ...]
     outcomes: tuple[int, ...]
     pruned_weight: tuple[float, ...]
     spans: tuple[ProjectiveSpan, ...]
@@ -362,16 +340,6 @@ def _evolve_outcomes(
                     )
                 )
         histories = tuple((row_id, outcome.history) for row_id, outcome in rows.items())
-        history_bytes = np.asarray(
-            [history for _, history in histories], dtype=np.int64
-        ).tobytes()
-        point_key = sha256(
-            b"ftf-projective-span\0"
-            + options.key
-            + point.to_bytes(8, "little")
-            + history_bytes
-        ).digest()
-        key = _span_key(point_key, step, tuple(batches))
         recording = (
             nullcontext()
             if options.projective_capture is None
@@ -384,9 +352,7 @@ def _evolve_outcomes(
         )
         with recording, options.evolving(), engine.defer_stark_order_warnings():
             try:
-                result = options.evolve_span(
-                    engine, facts.source, batches, reuse_key=key
-                )
+                result = options.evolve_span(engine, facts.source, batches)
             except Cancelled:
                 raise
             except NoValidKernel as error:
@@ -411,7 +377,7 @@ def _evolve_outcomes(
             rows[row_id].timeline.density = density[None]
         results.append(
             _ProjectiveSpanResult(
-                key,
+                result.routing_facts,
                 result.paths,
                 ProjectiveSpan(
                     point,
@@ -513,9 +479,13 @@ def evolve_projective_plans(
         {row_id: identity[0] for row_id, identity in projection.identities.items()},
     )
     return ProjectionEvolution(
-        EvolutionResult(points, densities, paths),
+        EvolutionResult(
+            points,
+            densities,
+            paths,
+            tuple(record for span in spans for record in span.routing_facts),
+        ),
         ProjectionReadout(weights, tuple(populations)),
-        tuple(span.key for span in spans),
         tuple(map(len, rows)),
         tuple(pruned),
         tuple(span.diagnostic for span in spans),
@@ -545,8 +515,8 @@ class ProjectionChainEvolution:
     """FTF projective result in result.points order.
 
     result includes the full density at terminal read start before projection.
-    readout includes the terminal event even if no ADC observes it. reuse_keys
-    cover each Engine solve. continued_states counts source states actually
+    readout includes the terminal event even if no ADC observes it.
+    continued_states counts source states actually
     solved per point and transition, excluding reused rows. identity_weight
     records the total marginal below the floor per point and transition.
     spans gives provenance for each actual Engine solve.
@@ -554,7 +524,6 @@ class ProjectionChainEvolution:
 
     result: EvolutionResult
     readout: ProjectionChain
-    reuse_keys: tuple[bytes, ...]
     continued_states: tuple[tuple[int, ...], ...]
     identity_weight: tuple[tuple[float, ...], ...]
     spans: tuple[ProjectiveNodeSpan, ...]
@@ -591,7 +560,7 @@ class _ChainSolves:
     engine: Engine
     facts: FTFModelFacts
     options: CavityEvolutionOptions
-    keys: list[bytes] = field(default_factory=list)
+    routing_facts: list[RoutingFacts] = field(default_factory=list)
     paths: list[PathDiagnostics] = field(default_factory=list)
     spans: list[ProjectiveNodeSpan] = field(default_factory=list)
     identities: dict[int, tuple[int, int | None, int | None]] = field(
@@ -663,7 +632,6 @@ class _ChainSolves:
                     timeline.advance(step, points=np.array([row_id], dtype=np.int64))
                 )
         start, end = span
-        key = _span_key(options.key, step, tuple(batches))
         recording = (
             nullcontext()
             if options.projective_capture is None
@@ -681,9 +649,7 @@ class _ChainSolves:
         location = f"FTF projective point {point} span [{start:g}, {end:g}] ns event {layer.event}"
         with recording, options.evolving(), engine.defer_stark_order_warnings():
             try:
-                result = options.evolve_span(
-                    engine, self.facts.source, batches, reuse_key=key
-                )
+                result = options.evolve_span(engine, self.facts.source, batches)
             except Cancelled:
                 raise
             except NoValidKernel as error:
@@ -702,7 +668,7 @@ class _ChainSolves:
                 raise
         for row_id, density in zip(result.points, result.densities, strict=True):
             layer.nodes[row_id][1].density = density[None]
-        self.keys.append(key)
+        self.routing_facts.extend(result.routing_facts)
         self.paths.append(result.paths)
         self.spans.append(
             ProjectiveNodeSpan(
@@ -849,7 +815,12 @@ def evolve_projection_chain(
         {row_id: identity[0] for row_id, identity in solves.identities.items()},
     )
     return ProjectionChainEvolution(
-        EvolutionResult(points, np.stack([row.density for row in rows]), paths),
+        EvolutionResult(
+            points,
+            np.stack([row.density for row in rows]),
+            paths,
+            tuple(solves.routing_facts),
+        ),
         ProjectionChain(
             np.stack([row.initial for row in rows]),
             tuple(
@@ -857,7 +828,6 @@ def evolve_projection_chain(
                 for layer in zip(*(row.transitions for row in rows), strict=True)
             ),
         ),
-        tuple(solves.keys),
         tuple(row.continued for row in rows),
         tuple(row.skipped for row in rows),
         tuple(solves.spans),
@@ -871,12 +841,12 @@ def evolve_plans(
     settings: FTFSettings,
     *,
     options: CavityEvolutionOptions,
-) -> tuple[EvolutionResult, tuple[bytes, ...]]:
+) -> EvolutionResult:
     """Advance cavity-driven templates through evolution-owned final spans.
 
     plans share facts.source and contain absolute common-origin numeric controls.
     settings supplies the resonator parameters used by facts. options supplies
-    the preparation digest, telemetry switch and read-only cancel query. Each span
+    the routing policy, telemetry switch and read-only cancel query. Each span
     receives the preceding DC density unchanged and all cavity branches start
     from the previous main branch's final field. The main branch is the maximum
     span-start population, ties choosing the lowest DC energy. This is a
@@ -885,9 +855,9 @@ def evolve_plans(
     With no cavity drives, retains the original single evolve call without
     continuation inputs. Undriven templates in mixed acquires also evolve once.
     Returns the final point-aligned EvolutionResult with merged author diagnostics
-    and every span reuse digest. Call routing.reuse with the same allowlist
-    for all digests before reusing
-    a retained result. Density validation and propagation failures pass through
+    and routing facts in evolution order. Pass the facts to routing.reuse with
+    the same allowlist before reusing a retained result. Propagation and density
+    validation failures pass through
     unchanged; no normalization, clipping or solver correction is performed.
     No engine model source, drive phase, envelope origin or flux is rebuilt.
     options.cancel is forwarded to every evolution span's chunk checkpoints; None
@@ -902,8 +872,7 @@ def evolve_plans(
                 engine,
                 facts.source,
                 tuple(plan.batch for plan in plans),
-                reuse_key=options.key,
-            ), (options.key,)
+            )
     # ADR-0078: this composition alone owns the ADC memo's lifetime.
     cache = CavityAverageCache(max_bytes=_CAVITY_SPAN_CACHE_BYTES)
     try:
@@ -939,20 +908,17 @@ def _evolve_cavities(
     timelines: list[_CavityTimeline],
     *,
     options: CavityEvolutionOptions,
-) -> tuple[EvolutionResult, tuple[bytes, ...]]:
+) -> EvolutionResult:
     plain = tuple(plan.batch for plan in plans if not any(plan.cavity_drives))
     paths = []
-    reuse_keys = []
+    routing_facts = []
     output_points = []
     output_densities = []
     if plain:
-        plain_key = sha256(b"ftf-no-cavity\0" + options.key).digest()
         with options.evolving():
-            result = options.evolve_span(
-                engine, facts.source, plain, reuse_key=plain_key
-            )
+            result = options.evolve_span(engine, facts.source, plain)
         paths.append(result.paths)
-        reuse_keys.append(plain_key)
+        routing_facts.extend(result.routing_facts)
         output_points.append(result.points)
         output_densities.append(result.densities)
     points = np.concatenate([plan.batch.points for plan in plans])
@@ -965,13 +931,10 @@ def _evolve_cavities(
                 timeline.advance(step, photon_monitor=options.photon_monitor)
                 for timeline in timelines
             )
-        reuse_key = _span_key(options.key, step, batches)
         with options.evolving(), engine.defer_stark_order_warnings():
-            result = options.evolve_span(
-                engine, facts.source, batches, reuse_key=reuse_key
-            )
+            result = options.evolve_span(engine, facts.source, batches)
         paths.append(result.paths)
-        reuse_keys.append(reuse_key)
+        routing_facts.extend(result.routing_facts)
         offset = 0
         for timeline in timelines:
             count = len(timeline.batch.points)
@@ -982,11 +945,9 @@ def _evolve_cavities(
     played_points = np.concatenate(output_points)
     order = np.argsort(played_points)
     positions = order[np.searchsorted(played_points[order], points)]
-    return (
-        EvolutionResult(
-            points,
-            np.concatenate(output_densities)[positions],
-            merge_path_diagnostics(paths),
-        ),
-        tuple(reuse_keys),
+    return EvolutionResult(
+        points,
+        np.concatenate(output_densities)[positions],
+        merge_path_diagnostics(paths),
+        tuple(routing_facts),
     )

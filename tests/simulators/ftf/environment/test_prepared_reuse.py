@@ -193,7 +193,7 @@ def test_history_sensitive_hit_reuses_policy_facts_without_prepare_or_put(
 ):
     import numpy as np
     from zcu_tools.simulate.boundary import PulseEnvelope
-    from zcu_tools.simulators.ftf.environment.preparation import PreparationCache
+    from zcu_tools.simulators.preparation_cache import PreparationCache
 
     class CountingPreparations[T](PreparationCache[T]):
         def __init__(self):
@@ -289,48 +289,61 @@ def test_repeated_content_keeps_routes_stable_with_or_without_preparation_cache(
         source.close()
 
 
-@pytest.mark.parametrize("mixed", [False, True], ids=["flat", "mixed"])
-def test_changed_segment_policy_refreshes_retained_ftf_preparation(mixed, monkeypatch):
+def test_mixed_cavity_drive_preparation_is_reused_across_acquires(monkeypatch):
     import numpy as np
 
+    base = template()
+    earlier = replace(
+        base.events[-1],
+        start_ticks=tick_array(np.zeros(2)),
+        duration_ticks=tick_array(np.full(2, 0.002)),
+        envelopes=(None,),
+    )
+    acquire = replace(
+        request(
+            templates=(
+                replace(base, events=(earlier, *base.events)),
+                replace(base, points=base.points + 2),
+            )
+        ),
+        point_dims=(4,),
+        loop_dims=(3, 4),
+    )
+    evolve = routing.evolve
+    calls = 0
+
+    def observe_evolve(engine, model, batches, **kwargs):
+        nonlocal calls
+        calls += 1
+        return evolve(engine, model, batches, **kwargs)
+
+    # Acquire output cannot distinguish repricing that accepts from a hit that
+    # falls back to evolution. Observe the public evolution handoff.
+    monkeypatch.setattr(routing, "evolve", observe_evolve)
+    with closing(
+        FTFSource(settings(), DeviceManager(), soccfg=profile_soccfg("ftf"))
+    ) as source:
+        draw(source, acquire)
+        first_calls = calls
+        assert first_calls > 0
+        draw(source, replace(acquire, sequence=8))
+        assert calls == first_calls
+
+
+def test_changed_segment_policy_refreshes_retained_ftf_preparation(monkeypatch):
     acquire = request()
     point = 0
-    if mixed:
-        base = template()
-        earlier = replace(
-            base.events[-1],
-            start_ticks=tick_array(np.zeros(2)),
-            duration_ticks=tick_array(np.full(2, 0.002)),
-            envelopes=(None,),
-        )
-        point = 2
-        acquire = replace(
-            request(
-                templates=(
-                    replace(base, events=(earlier, *base.events)),
-                    replace(base, points=base.points + point),
-                )
-            ),
-            point_dims=(4,),
-            loop_dims=(3, 4),
-        )
-
     evolve, reuse = routing.evolve, routing.reuse
     policy = {routing.RowKey(0, point, 0): routing.Use("t4")}
-    pinned_keys = set[bytes]()
     evolved_families = []
 
     def evolve_with_routes(engine, model, batches, **kwargs):
-        if point not in batches[0].points or batches[0].start_ns is not None:
-            return evolve(engine, model, batches, **kwargs)
         result = evolve(engine, model, batches, **kwargs, routes=policy)
-        pinned_keys.add(kwargs["reuse_key"])
         evolved_families.append(result.paths.segments_by_kernel)
         return result
 
-    def reuse_with_routes(engine, model, key, **kwargs):
-        routes = policy if key in pinned_keys else None
-        return reuse(engine, model, key, **kwargs, routes=routes)
+    def reuse_with_routes(model, facts, **kwargs):
+        return reuse(model, facts, **kwargs, routes=policy)
 
     # FTF has no route override in its acquire API. Supply caller policy at
     # the public routing handoff and keep real evolution and reuse decisions.
@@ -462,24 +475,12 @@ def test_changed_preparation_inputs_miss(change, monkeypatch):
         cleanup.close()
 
 
-def test_lru_budget_close_and_failed_preparation_release_residents():
+def test_close_and_failed_preparation_release_residents():
     source = FTFSource(settings(), DeviceManager(), soccfg=profile_soccfg("ftf"))
     try:
         draw(source)
-        assert hasattr(source, "preparation_cache"), "preparations need a byte budget"
         cache = source.preparation_cache
-        size = cache.resident_bytes
-        assert size > 0
-        cache.max_bytes = size * 2 + 1024
-        other = replace(request(), reps=4, loop_dims=(4, 2))
-        draw(source, other)
-        draw(source)  # Refresh first key.
-        third = replace(request(), reps=5, loop_dims=(5, 2))
-        draw(source, third)
-        assert cache.resident_bytes <= cache.max_bytes
-        builds = cache.builds
-        draw(source, other)
-        assert cache.builds == builds + 1, "least recently used key must be evicted"
+        assert cache.resident_bytes > 0
         ordinary = request()
         (first,) = ordinary.templates
         (window,) = first.readouts
@@ -491,6 +492,7 @@ def test_lru_budget_close_and_failed_preparation_release_residents():
             draw(source, invalid)
         assert cache.resident_bytes == 0
         draw(source)
+        assert cache.resident_bytes > 0
         source.close()
         assert cache.resident_bytes == 0
         with pytest.raises(RuntimeError, match="closed"):

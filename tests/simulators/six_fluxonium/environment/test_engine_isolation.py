@@ -1,4 +1,4 @@
-"""Routing-facts allowances and independent source physics through Engine."""
+"""Independent six-cavity Engines retain their own circuit physics."""
 
 from contextlib import contextmanager
 from dataclasses import replace
@@ -16,15 +16,8 @@ from tests.simulators.six_fluxonium.config._data import six_document
 
 
 @contextmanager
-def backend(**limits: int):
-    document = six_document()
-    document["numerics"].update(limits)
-    try:
-        settings = parse_six_fluxonium(document)
-    except ValueError as error:
-        pytest.fail(
-            f"six-source numerics must accept environment cache budgets: {error}"
-        )
+def backend():
+    settings = parse_six_fluxonium(six_document())
     devices = DeviceManager()
     owner = SixFluxoniumSource(settings, devices)
     try:
@@ -34,23 +27,9 @@ def backend(**limits: int):
         devices.close_all_devices()
 
 
-@pytest.mark.parametrize(("total", "retained"), [(6000, False), (600_000, True)])
-def test_routing_budget_is_divided_and_never_authorizes_another_source(total, retained):
-    key = b"complete-caller-content" * 100
-    with backend(routing_cache_bytes=total) as owner:
-        for single in owner.sources:
-            src = source()
-            routing.evolve(
-                single.engine, src, (batch(1),), cancel=Event(), reuse_key=key
-            )
-            assert routing.reuse(single.engine, src, key) is retained
-            assert routing.reuse(single.engine, source(), key) is False
-
-
+@pytest.mark.sim
 def test_independent_sources_and_model_keys_keep_distinct_physics_after_warmup():
-    with backend(
-        routing_cache_bytes=600_000,
-    ) as owner:
+    with backend() as owner:
         expected = []
         sources = []
         for index in range(6):
