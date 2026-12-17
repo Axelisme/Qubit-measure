@@ -1,3 +1,5 @@
+from zcu_tools.analysis.fluxdep.search import spectrum_points as spectrum_points
+
 # Fitting algorithms
 from .fitting import fit_spectrum, search_in_database
 from .interactive import (

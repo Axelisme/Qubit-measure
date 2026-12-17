@@ -108,7 +108,7 @@ class TwoTonePickContext:
 class CrossSelectionContext:
     """Live global Filter. read_inputs queries current grids, points and backgrounds.
 
-    plugin owns Actions. session holds regions, distance, tool and single-level Undo.
+    plugin owns Actions. session holds regions, tool and single-level Undo.
     """
 
     plugin: CrossSelectionPlugin
@@ -200,7 +200,7 @@ class FluxDepInteractivePorts:
     publish_page_state writes brush changes without updating points or versions.
     PointsService owns native coordinate sorting. cross_selection_inputs queries the current grids,
     points and bounds, without plot backgrounds. publish_selection receives
-    raw-grid masks by name and the normalized distance; Controller owns its
+    raw-grid masks by name; Controller owns its
     single version bump and event. Publication errors propagate without rollback.
     """
 
@@ -218,7 +218,7 @@ class FluxDepInteractivePorts:
     ]
     publish_page_state: Callable[[str, OneTonePickState | TwoTonePickState], None]
     cross_selection_inputs: Callable[[], CrossSelectionInputs]
-    publish_selection: Callable[[Mapping[str, NDArray[np.bool_]], float], list[str]]
+    publish_selection: Callable[[Mapping[str, NDArray[np.bool_]]], list[str]]
 
 
 class FluxDepInteractiveOwner:
@@ -845,7 +845,7 @@ class FluxDepInteractiveOwner:
 
         Only spectra with points need masks. If all such spectra already have a
         mask, opening does not write to State. Reuse the same session and Undo,
-        or seed from published masks and distance.
+        or seed from published masks.
         A disposed owner, an empty cloud or unaligned points raise
         FailedPreconditionError. Invalid grids raise ValueError; off-owner calls
         raise RuntimeError.
@@ -868,7 +868,6 @@ class FluxDepInteractiveOwner:
                     for name, entry in self._state.spectrums.items()
                     if entry.region_mask is not None
                 },
-                min_distance=self._state.selection.min_distance,
             )
             self._check_begin_checkpoint(checkpoint)
             current = CrossSelectionContext(
@@ -891,9 +890,7 @@ class FluxDepInteractiveOwner:
                 and self._publication_failures.attempt(
                     "filter",
                     None,
-                    lambda: self._publish_selection(
-                        missing, self._state.selection.min_distance
-                    ),
+                    lambda: self._publish_selection(missing),
                 )
             ):
                 self._updated(active)
@@ -928,11 +925,11 @@ class FluxDepInteractiveOwner:
                 region = np.ones(published.shape, dtype=np.bool_)
             if published is None or not np.array_equal(published, region):
                 regions[name] = region
-        if regions or state.min_distance != self._state.selection.min_distance:
+        if regions:
             self._publication_failures.attempt(
                 "filter",
                 None,
-                lambda: self._publish_selection(regions, state.min_distance),
+                lambda: self._publish_selection(regions),
             )
 
     def _retire_spectrum_context(self, name: str, kind: InteractiveKind) -> None:

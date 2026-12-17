@@ -101,7 +101,7 @@ def test_set_selection_bumps_and_stores():
     _with_points(st, "a", [0.0, 1.0, 2.0], [5.0, 5.1, 5.2])
     sel = SelectionService(st)
     region = np.zeros_like(st.get_spectrum("a").raw["signals"], dtype=np.bool_)
-    sel.set_selection({"a": region}, 0.0)
+    sel.set_selection({"a": region})
     assert st.version.get(SELECTION_VERSION_KEY) == 1
     np.testing.assert_array_equal(st.get_spectrum("a").region_mask, region)
 
@@ -110,4 +110,4 @@ def test_set_selection_grid_shape_mismatch_raises():
     st = FluxDepState()
     _with_points(st, "a", [0.0, 1.0], [5.0, 5.1])
     with pytest.raises(ValueError, match="region mask"):
-        SelectionService(st).set_selection({"a": np.array([True, False, True])}, 0.0)
+        SelectionService(st).set_selection({"a": np.array([True, False, True])})

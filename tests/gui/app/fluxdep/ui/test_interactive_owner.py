@@ -239,7 +239,7 @@ def flux_jump_view(composition, spectrum_hdf5, twotone_hdf5, search_database_hdf
         np.array([5.0]),
         synthetic_pick_state(ctrl.state, second),
     )
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
     ctrl.set_fit_params(
         search_database_hdf5,
         ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2)),

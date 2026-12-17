@@ -171,7 +171,7 @@ fig.savefig("fit.png")
 
 ### J6: Filter points and refit
 
-對有點的譜建立 native grid。填 `reviewed_regions`，每個布林 mask 以 device × GHz 軸排列，True 保留，省略的譜全選。`min_distance` 是非負有限的距離；計算前分別用共同的 `flux_bound`、`freq_bound` 把兩軸換算成 0 到 1。改 bounds 會改變同一個 `min_distance` 排除哪些點。[`select_points`](cross_selection.py) 依譜名決定篩點次序，重排集合不改變保留哪些點，回傳的遮罩仍依輸入順序。
+對有點的譜建立 native grid。填 `reviewed_regions`，每個布林 mask 以 device × GHz 軸排列，True 保留，省略的譜全選。[`select_points`](cross_selection.py) 以每個點最近的原生格點查遮罩，保留遮罩內的所有點，回傳的遮罩依輸入譜和點的順序排列。
 
 ```python
 from zcu_tools.analysis.fluxdep.cross_selection import (
@@ -204,13 +204,13 @@ inputs = CrossSelectionInputs(
     (float(joint_fluxs.min()), float(joint_fluxs.max())),
     (float(joint_freqs.min()), float(joint_freqs.max())),
 )
-selection = make_cross_selection_state(inputs, regions=reviewed_regions, min_distance=min_distance)
+selection = make_cross_selection_state(inputs, regions=reviewed_regions)
 filtered = analyze_cross_selection(inputs, selection)
 fit_fluxs = filtered.fluxs[filtered.point_mask]
 fit_freqs = filtered.freqs[filtered.point_mask]
 ```
 
-選區或距離有變時，用 `fit_fluxs`、`fit_freqs` 重跑 J4–J5，圖與 attribution 都用新一輪結果。空選區合法，但無資料可供擬合。
+選區改變時，用 `fit_fluxs`、`fit_freqs` 重跑 J4–J5，圖與 attribution 都用新一輪結果。空選區合法，但無資料可供擬合。
 
 ### Export the accepted fit
 
@@ -279,6 +279,14 @@ assert derived.relative_direction("coil", "local") == -1
 `quality` 含整體及逐躍遷的殘差摘要；`outlier_mask` 只標記嚴格大於三倍平均殘差的點。等距歸給第一個編譯躍遷，沒有觀測歸屬的躍遷仍列出。沒有可行候選會報錯。用 `SearchExecution(cancel_requested=...)` 供應 worker-safe 停止條件，命中 checkpoint 就拋 `SearchCancelled`，不回傳部分結果。HDF5、Numba 呼叫期間沒有固定停止延遲；若用 `KeyboardInterrupt` 中斷精確掃描，則可能收到帶警告的 best-so-far，不能當完整搜尋。
 
 [資料庫 metadata](../../gui/app/fluxdep/database.py) 不需讀能量陣列。數值搜尋直接使用 HDF5 的既有邊界債務見 [ADR-0080〈獨立性〉](../../../../docs/adr/0080-datafile-generic-container.md#獨立性)。
+
+## Refine a starting estimate
+
+[`spectrum_points`](search.py) 把各張譜的選點分開保留。傳入 `SpectrumResult` mapping 和串接後的選點遮罩，或省略遮罩以使用全部拾點。頻率窗取自原始掃描，點權重用相鄰 trace 的絕對 flux 間距中位數。這樣，同樣長度的曲線不會只因掃得密就多得分。
+
+[`refine_params`](search.py) 從指定的 `(EJ, EC, EL)` 出發，在 bounds 內微調。每個點歸給 50 MHz 內最近、走向相容的線。每條線的加權得分先扣掉在掃描頻率窗內碰巧命中的基準和不確定度。只有淨分大於零的線算解釋了點，沒有歸屬的點不倒扣。
+
+每輪以 Cauchy loss 微調前重新歸點，只用被解釋的點。少於 10 點時停止，回傳當時的參數和淨分總和（Φ/Φ0）。取消或 `KeyboardInterrupt` 不回傳部分結果。[Notebook 微調入口](../../notebook/analysis/fluxdep/README.md#能譜搜尋與微調)只取參數。
 
 ## Transition and model inputs
 

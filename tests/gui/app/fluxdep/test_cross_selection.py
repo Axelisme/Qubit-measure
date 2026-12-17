@@ -61,11 +61,8 @@ def test_tool_preserves_undo_and_reads_do_not_consume_it(plugin):
     assert not session.can_undo()
 
 
-def test_distance_and_global_selection_are_nonterminal(plugin):
+def test_global_selection_actions_are_nonterminal(plugin):
     session = plugin.open(ManualOwnerScheduler())
-    plugin.set_min_distance.execute(session, 0.1)
-    assert session.snapshot().min_distance == 0.1
-    assert session.undo().min_distance == 0.0
     plugin.set_tool.execute(session, BrushTool(mode="select"))
     plugin.erase_all.execute(session, None)
     assert not plugin.build_result(session.snapshot()).point_mask.any()
@@ -77,29 +74,24 @@ def test_distance_and_global_selection_are_nonterminal(plugin):
 @pytest.mark.parametrize(
     "payload",
     [
-        pytest.param(-0.1, id="negative-distance"),
-        pytest.param(float("nan"), id="nonfinite-distance"),
         pytest.param(BrushTool(), id="empty-tool-update"),
         pytest.param(BrushTool(width=float("inf")), id="nonfinite-width"),
         pytest.param(BrushStroke((), 0.0, "erase"), id="empty-stroke"),
     ],
 )
 def test_invalid_action_preserves_state_and_history(
-    plugin, payload: float | BrushTool | BrushStroke
+    plugin, payload: BrushTool | BrushStroke
 ):
     session = plugin.open(ManualOwnerScheduler())
     plugin.erase_all.execute(session, None)
     before = session.snapshot()
     if isinstance(payload, BrushTool):
         apply_edit = partial(plugin.set_tool.execute, session, payload)
-    elif isinstance(payload, BrushStroke):
-        apply_edit = partial(plugin.stroke.execute, session, payload)
     else:
-        apply_edit = partial(plugin.set_min_distance.execute, session, payload)
+        apply_edit = partial(plugin.stroke.execute, session, payload)
     with pytest.raises(InvalidInputError):
         apply_edit()
     np.testing.assert_array_equal(session.snapshot().regions["a"], before.regions["a"])
-    assert session.snapshot().min_distance == before.min_distance
     assert plugin.build_result(session.undo()).point_mask.all()
 
 
@@ -108,5 +100,3 @@ def test_closed_input_rejects_actions(plugin):
     session.close_input()
     with pytest.raises(FailedPreconditionError):
         plugin.erase_all.execute(session, None)
-    with pytest.raises(FailedPreconditionError):
-        plugin.set_min_distance.execute(session, 0.1)

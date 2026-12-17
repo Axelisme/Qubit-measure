@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep.cross_selection import (
     CrossSelectionBackground,
-    CrossSelectionChange,
     CrossSelectionInputs,
     CrossSelectionSpectrum,
     analyze_cross_selection,
@@ -14,7 +13,6 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
     make_cross_selection_state,
     project_cross_selection,
     select_points,
-    set_cross_selection_distance,
     set_cross_selection_tool,
     stroke_cross_selection_state,
 )
@@ -42,7 +40,7 @@ def test_stroke_uses_current_alignment_but_keeps_the_region_on_native_cells():
 
     # The middle cell is at (2 Φ0, 5 GHz) only after realignment.
     # Its off-grid point is hidden, independent of the alignment used for lookup.
-    (kept,) = select_points(first, erased.regions, 0.0)
+    (kept,) = select_points(first, erased.regions)
     np.testing.assert_array_equal(kept, [False, True, True])
 
 
@@ -149,34 +147,10 @@ def test_capture_rejects_nonpositive_nonfinite_or_non_enclosing_bounds(inputs, b
         replace(inputs, flux_bound=bound)
 
 
-def test_joint_downsampling_preserves_order_and_coincident_point_identity(inputs):
-    state = set_cross_selection_distance(
-        inputs, make_cross_selection_state(inputs), 0.1
-    )
-    result = analyze_cross_selection(inputs, state)
-    a, b = result.selected
-    # Of the two close points (0, 4) and (0.01, 4.01), only one may remain even
-    # though they belong to different spectra. The identical fluxes at 0.5
-    # remain together under the existing same-flux rule.
-    assert bool(a[0]) != bool(b[0])
-    np.testing.assert_array_equal(a[1:], [True, True])
-    assert b[1]
-    np.testing.assert_array_equal(result.fluxs, [0.0, 0.5, 1.0, 0.01, 0.5])
-
-
-def test_joint_downsampling_keeps_the_same_points_after_reordering(inputs):
-    reordered = replace(inputs, spectrums=inputs.spectrums[::-1])
-    a, b = select_points(inputs, {}, 0.1)
-    moved_b, moved_a = select_points(reordered, {}, 0.1)
-
-    np.testing.assert_array_equal(moved_a, a)
-    np.testing.assert_array_equal(moved_b, b)
-
-
 def test_seed_detaches_the_grid_mask_and_leaves_missing_spectra_selected(inputs):
     mask = np.ones((3, 3), dtype=np.bool_)
     mask[1, 1] = False
-    seed = make_cross_selection_state(inputs, regions={"a": mask}, min_distance=0.0)
+    seed = make_cross_selection_state(inputs, regions={"a": mask})
     mask[:] = False
 
     assert seed.mode == "erase"
@@ -198,24 +172,7 @@ def test_seed_and_projection_reject_invalid_grid_masks(inputs, mask):
     with pytest.raises(ValueError, match="region mask"):
         make_cross_selection_state(inputs, regions={"a": mask})
     with pytest.raises(ValueError, match="region mask"):
-        select_points(inputs, {"a": mask}, 0.0)
-
-
-def test_downsampling_normalizes_different_nonunit_joint_spans():
-    spectrum = CrossSelectionSpectrum(
-        "a",
-        np.array([10.0, 14.0]),
-        np.array([20.0, 30.0]),
-        0.0,
-        1.0,
-        {
-            "dev_values": np.array([10.0, 10.16, 12.0, 14.0]),
-            "freqs": np.array([20.0, 20.3, 25.0, 30.0]),
-        },
-    )
-    captured = CrossSelectionInputs((spectrum,), (), (10.0, 14.0), (20.0, 30.0))
-    (kept,) = select_points(captured, {}, 0.1)
-    np.testing.assert_array_equal(kept, [True, False, True, True])
+        select_points(inputs, {"a": mask})
 
 
 def test_brush_scales_by_joint_bounds_not_each_spectrum_grid():
@@ -268,16 +225,12 @@ def test_fill_can_restore_the_full_grids(inputs):
 
 
 @pytest.mark.parametrize("mode,select", [("unknown", 1)])
-def test_invalid_mode_seed_fill_and_before_image_fail_atomically(inputs, mode, select):
+def test_invalid_mode_and_fill_fail_atomically(inputs, mode, select):
     seed = make_cross_selection_state(inputs)
     with pytest.raises(ValueError, match="mode"):
         make_cross_selection_state(inputs, mode=mode)
     with pytest.raises(ValueError, match="select"):
         fill_cross_selection_state(inputs, seed, select=select)
-    with pytest.raises(ValueError, match="min_distance"):
-        analyze_cross_selection(
-            inputs, replace(seed, last_change=CrossSelectionChange({}, True))
-        )
     with pytest.raises(ValueError, match="mode"):
         stroke_cross_selection_state(
             inputs, seed, BrushStroke((BrushPoint(0.5, 4.5),), 0.05, mode)
@@ -299,29 +252,6 @@ def test_tool_update_keeps_before_image_and_projection_detaches(inputs):
     np.testing.assert_array_equal(
         analyze_cross_selection(inputs, updated).selected[0], [True, False, True]
     )
-
-
-@pytest.mark.parametrize("distance,distinct_fluxs", [(0.25, 3), (1e308, 1)])
-def test_distance_above_old_limit_is_used_for_selection_and_projection(
-    inputs, distance, distinct_fluxs
-):
-    seed = make_cross_selection_state(inputs, min_distance=distance)
-    view = project_cross_selection(inputs, seed)
-    assert view.result.min_distance == distance
-    assert np.unique(view.result.fluxs[view.result.point_mask]).size == distinct_fluxs
-    reset = set_cross_selection_distance(inputs, seed, 0.0)
-    restored = project_cross_selection(inputs, reset)
-    assert restored.result.point_mask.all()
-    assert restored.added_points.shape[0] == np.count_nonzero(~view.result.point_mask)
-
-
-@pytest.mark.parametrize("value", [-0.01, np.inf, np.nan, True, 10**400])
-def test_invalid_distance_is_atomic(inputs, value):
-    state = make_cross_selection_state(inputs)
-    with pytest.raises(ValueError, match="min_distance"):
-        set_cross_selection_distance(inputs, state, value)
-    assert analyze_cross_selection(inputs, state).point_mask.all()
-    assert state.last_change is None
 
 
 @pytest.mark.parametrize(

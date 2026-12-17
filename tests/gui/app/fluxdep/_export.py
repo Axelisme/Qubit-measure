@@ -32,7 +32,7 @@ def aligned_export_state() -> FluxDepState:
             points_completed=True,
         )
     )
-    state.set_selection(full_regions(state), 0.0)
+    state.set_selection(full_regions(state))
     state.set_fit_params(
         "",
         ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2)),

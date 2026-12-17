@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-17 | `ae74321d6` | [Fluxdep spectrums v3](fluxdep-spectrums-v3.md#寫入與升級) 不再保存 Filter 的距離門檻，篩點只依各譜遮罩。 | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=3`；舊 `selection/` attr `min_distance` | 舊 v3 直接開啟。忽略原距離，不轉換遮罩；再次存檔省略舊 attr。 |
 | 2026-12-17 | `6b8d4c79b` | [自動讀出搜尋的長度改為 ADC 窗](2026-12-17-readout-auto-length.md)。格式不變。 | Tag `twotone/ge/ro_optimize/auto`；`cfg_schema_version: 3.0`；變數 `readout_length` | 舊檔照讀，將舊 RF 長度當成 ADC 窗長，不辨識、不換算。 |
 | 2026-12-16 | `cf8907fae` | [Predictor v2](predictor-v2.md) 的 flux frame 改由所有已對齊的譜推導，格式不變。 | JSON `format: zcu.predictor`、`version: 2`；`flux: {offset, period, unit}` | 舊 v2 檔照常讀取，不需轉換。 |
 | 2026-12-15 | `2e74266c4` | [Fluxdep spectrums v3](fluxdep-spectrums-v3.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=3`；`spectrums/` 下的 `source` attr | 共用 reader 只讀 v3；舊檔用 [`migrations.upgrade_spectrums`](fluxdep-spectrums-v3.md#離線升級) 預覽及備份後轉換。 |

@@ -58,7 +58,7 @@ def test_type_change_discards_picker_work_but_preserves_published_alignment(
     ctrl = cross_controller
     ctrl.link_alignment("b", "a")
     regions = full_regions(ctrl.state, erased={"a": [(0, 0)]})
-    ctrl.set_selection(regions, 0.0)
+    ctrl.set_selection(regions)
     ctrl.state.set_fit_result((5.0, 1.0, 0.5))
     lines = ctrl.interactive.begin_line_pick("a")
     sample = ctrl.interactive.begin_twotone_pick("a")
