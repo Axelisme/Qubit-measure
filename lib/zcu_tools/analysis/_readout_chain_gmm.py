@@ -342,11 +342,19 @@ def gauss_newton(
     """Fit a fixed-weight criterion, damping according to actual/predicted improvement.
 
     Pass finite starting coordinates, box bounds, and disjoint nonempty slices
-    with zero lower bounds whose coordinate sums must not exceed one. The start must
-    satisfy the constraints up to roundoff. Stop below the constrained undamped
-    criterion decrement, or retain the last point if no trial improves it or
-    500 residual evaluations are used. Numerical failures propagate.
+    with zero lower bounds whose coordinate sums must not exceed one. Raise
+    ValueError if the start is outside the box or exceeds a group sum limit
+    by more than one floating-point spacing at one per term. Repair smaller
+    sum excesses. Stop below the constrained undamped criterion decrement,
+    or retain the last point if no trial improves it or 500 residual evaluations
+    are used. Numerical failures propagate.
     """
+    if np.any((x < bounds[0]) | (x > bounds[1])):
+        raise ValueError("Gauss–Newton start is outside the bounds")
+    for group in sum_groups:
+        row = x[group]
+        if row.sum() > 1 + row.size * np.spacing(1.0):
+            raise ValueError("Gauss–Newton start group sum exceeds one")
     x = _feasible_point(x, bounds, sum_groups)
     r = residual(x)
     j = _criterion(r)

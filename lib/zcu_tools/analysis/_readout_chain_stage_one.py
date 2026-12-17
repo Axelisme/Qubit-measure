@@ -459,7 +459,7 @@ def _solve_transitions(
         slice(i, i + width)
         for i in range(model.readout_size, model.transitions_end + width, width)
     )
-    start = _cold_start(means, states)
+    start = np.clip(_cold_start(means, states), *bounds)
 
     def readout_at(x: Real, schedule: ReadoutSchedule) -> ReadoutParameters:
         expected = model.scheduled_sums(x, schedule)
