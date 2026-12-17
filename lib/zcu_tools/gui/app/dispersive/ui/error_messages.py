@@ -58,7 +58,10 @@ _FIT_RULES: list[FriendlyRule] = [
         "Load a fluxonium predictor first.",
     ),
     (lambda low: "no one-tone" in low, "Load a one-tone spectrum first."),
-    (lambda low: "no preprocessing" in low, "Run preprocessing before fitting g."),
+    (
+        lambda low: "no preprocessing" in low,
+        "Load a one-tone spectrum and wait for preprocessing before fitting g.",
+    ),
     (
         lambda low: "no dispersive fit result" in low,
         "Accept g / r_f before exporting.",

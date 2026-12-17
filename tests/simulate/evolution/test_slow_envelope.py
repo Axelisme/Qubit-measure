@@ -107,6 +107,50 @@ def test_slow_tone_evolves_spectator_coherence(
     np.testing.assert_allclose(result.densities, expected, rtol=0, atol=tolerance)
 
 
+def test_slow_tone_start_phase_changes_coherent_density_against_dense_oracle() -> None:
+    x = np.array([[0.0, 0.004], [0.004, 0.0]], dtype=np.complex128)
+    y = np.array([[0.0, -0.002j], [0.002j, 0.0]], dtype=np.complex128)
+    rates = np.array([[0.0, 0.001], [0.0, 0.0]])
+    dephasing = 0.0005 * (np.ones((2, 2)) - np.eye(2))
+    model = SecularModel(
+        (0,),
+        "slow-tone-phase-control",
+        np.array([0.0, 0.003]),
+        np.eye(2, dtype=np.complex128),
+        (SecularDrive("drive", x, y),),
+        rates,
+        dephasing,
+    )
+    amplitudes = np.array([1.0, 1.0j]) / np.sqrt(2)
+    initial = np.outer(amplitudes, amplitudes.conj())
+    phases = (0.0, np.pi / 2)
+    densities: list[np.ndarray] = []
+
+    with (
+        closing(ModelSource(initial, lambda _: model)) as src,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        for phase in phases:
+            single = timeline(1, 50.0)
+            pulse = replace(
+                drive_track(
+                    single,
+                    EnvelopeSpec("constant"),
+                    frequency=0.003,
+                    gain=1.0,
+                ),
+                phase_rad=np.array([phase]),
+            )
+            single = replace(single, tracks=(pulse,))
+            result = routing.evolve(engine, src, (single,), families=("slow_envelope",))
+            expected = converged_reference(src, single).density
+            assert result.paths.segments_by_kernel == {"slow_envelope": 1}
+            np.testing.assert_allclose(result.densities, expected, rtol=0, atol=2e-3)
+            densities.append(result.densities[0])
+
+    assert np.max(np.abs(densities[0] - densities[1])) > 1e-2
+
+
 def test_near_dc_slow_tone_resolves_bath_transfer_with_bohr_mismatch() -> None:
     duration = 100.0
     # One common spectator jump transfers rho[0,2] to rho[1,3]. The two

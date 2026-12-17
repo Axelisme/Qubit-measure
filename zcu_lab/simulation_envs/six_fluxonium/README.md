@@ -1,246 +1,51 @@
-# Six-fluxonium demo
+**讀者：** operator、lab-author、agent。啟動六顆 fluxonium 的離線環境並準備 mux 量測。
 
-**Readers:** operator, lab-author, agent. Start six independent fluxonium models and prepare mux measurements without hardware.
+# Six-fluxonium 模擬環境
 
-For existing entries, move resonator and mux-group `ext.time_of_fly` to top-level `time_of_fly`. The loader does not migrate it.
+模型有六顆獨立 fluxonium。局部 `Qn_bias` 只改對應 qubit，`coil_bias` 作用於全部；各 qubit 的兩路 reduced flux 相加，係數見[欄位指南的 DC 設定](field-guide.md#dc-and-control-units)。沒有耦合、串擾或快磁通，不能驗證耦合閘或共線腔體的集體效應。要只建 entry，請用 [six-fluxonium kickstart](../../kickstart/six_fluxonium/README.md)；它使用不同接線。
 
-This environment has six uncoupled fluxonium qubits, seven DC current sources
-and six readout cavities. Each qubit has its own microwave line and local
-`Qn_bias` source. Changing a local current changes only that qubit's flux.
-Changing `coil_bias` changes all six. Each qubit has separate local and coil
-current offsets and periods.
-There are no fast-flux lines. One mux generator drives all six readout tones.
-A separate pulse generator and ADC handle single-tone scans. The environment
-has no coupler, qubit-qubit interaction or crosstalk matrix.
+<a id="trusted-startup"></a>
 
-Startup loads [`../profiles/qick_216_v2.yaml`](../profiles/qick_216_v2.yaml)
-through `PROFILE_PATH`, builds it with `program.load_soccfg` and passes it as
-required `soccfg=`. This shared board YAML follows the port types in
-`bitfiles/qick_216_v2.hwh`, not its channel count or numbering.
-Q1 through Q6 use drive generators 1 through 6. Pulse readout uses gen0/ADC0;
-mux readout uses gen7/ADC2..7 in Q1 through Q6 order.
-All seven non-mux generators are v6. Drives need no int4 configuration or extra
-`mixer_freq`; `MG123456` retains its existing 7250 MHz mux mixer setting.
-Board clocks and channel types stay separate from the physical settings.
+## 啟動與 entry
 
-`default.yaml` is the tracked physical-settings template. Each user edits
-`six_fluxonium.yaml`, an untracked working copy beside the startup script.
-`entry-template.yaml` holds working components, wiring and aliases. Neither
-the physical settings nor the entry template supplies calibrated pulses or a
-module library. The [settings guide](field-guide.md) records units and model limits.
+1. 初次在 repo root 複製 [default.yaml](default.yaml)。已有工作副本就先核對[更新步驟](#migrate-existing-working-copies-and-entries)，不要覆寫。
 
-The template background multiplies 68/44/308/52.6 MHz waves with respective
-depths 0.088/0.066/0.044/0.043, 2% complex RMS roughness, a -4 dB/GHz slope
-and a 3.7 GHz low-frequency edge. Existing working
-copies do not update automatically. Copy the template's `background.extra_ripples`,
-`roughness` and `band_edges` into each receiver in your working YAML, update the
-legacy ripple/slope values too, then restart the environment. `roughness.seed`
-fixes the line shape independently of the measurement-noise `numerics.seed`.
-See the [ADC background contract](../../../lib/zcu_tools/simulate/adc/README.md)
-for field definitions and reproducibility limits.
+   ```bash
+   cp zcu_lab/simulation_envs/six_fluxonium/default.yaml zcu_lab/simulation_envs/six_fluxonium/six_fluxonium.yaml
+   ```
 
-Top-level `numerics.routing_cache_bytes` assigns 4 MiB of routing facts across
-six sources, divided equally and rounded down. Engine preparations live within
-one evolve. Single sources retain loss-independent structure and complete
-preparations under their own lifetime rules. This allowance is not an RSS cap.
-Remove `prepare_cache_bytes`, `result_memo_bytes` and `adc_cache_bytes` from
-existing working YAML copies before restart. The loader rejects retired fields.
-The [cache budget measurements](field-guide.md#cache-budget-measurements)
-and [768 MiB recheck](field-guide.md#768-mib-prepare-recheck) describe the earlier
-design. They do not measure this removal.
+2. 選可信的 [startup.py](startup.py)。建議加 `--project-root`，把離線結果存到另一個既存目錄。腳本讀相鄰工作副本，缺檔不讀 preset；修改後重啟。
 
-Single-tone plateaus with carrier magnitude below 30 MHz use `slow_envelope`
-instead of T6. It applies full-Hamiltonian midpoint exponentials with Strang
-bath half-steps. Top-level `numerics.slow_envelope_segments_per_period` sets the
-positive integer subdivisions per period, default 20, for all six qubits.
-Dense-reference population tolerance is 1e-2; the 21-level Q1 calibration
-measured about 1e-4 or less. Stronger drives, longer pulses and coherences need
-separate convergence checks. Carriers at or above 30 MHz keep the existing route.
+   ```bash
+   uv run --directory . --no-sync -- python -m apps.measure \
+     --project-root /absolute/path/to/existing-project \
+     --script zcu_lab/simulation_envs/six_fluxonium/startup.py
+   ```
 
-## Physical model and single-fluxonium consistency
+   Windows options 見 [GUI 啟動腳本](../../../scripts/README.md#量測-gui-啟動腳本)；新程序的 MCP 入口見 [Startup scripts](../../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)。離線驗收若不需 MCP，可加 `--no-control`，並以 `QT_QPA_PLATFORM=offscreen` 及獨立的絕對 `ZCU_TOOLS_CACHE_DIR` 避開桌面或其他 session 的 layout；這些設定不授權操作硬體。
 
-`SixFluxoniumSource` delegates each cavity to `SingleFluxoniumSource`.
-Both environments use `SingleFluxoniumModel`. It includes Purcell rates
-between retained levels with detailed balance, while preserving the previous
-0↔1 pair total. The model also supplies capacitive, inductive and quasiparticle
-loss, flux 1/f and photon dephasing, secular evolution, and ADC readout.
-Q1 has the same physical parameters as single_fluxonium. With matched settings,
-its downward Purcell rate at reduced flux 0.5 is the same in both environments.
+3. 確認 GUI 選到 `six-fluxonium-demo/initial`，並依[來源查核](../README.md#查核目前的模擬來源)核對模擬 SoC。首次會用 [entry template](entry-template.yaml) 建元件與 aliases，不建立 library。既有 entry 保留修改；若不完整就報錯，不切到別的環境。要用新版範本開新 entry，請選新的專案根目錄；原 entry 的校準、模組和 `Database/` 成果不移到新專案。
 
-The differences are in the multi-qubit setup, not a separate physics model.
-Q2 through Q6 have their own EJ, EC, EL, resonator frequencies and zero-current
-flux. Each qubit receives coil and local DC contributions. There is no fast-flux
-`flux_line`; cavity routing and derived RNG streams account for multiple qubits.
-These differences do not change the shared physics used to validate coherence
-strategies that do not use fast flux.
+範本中的 flux frame 和讀出欄位是模擬初值，不是量測校準。啟動與環境所有權見 [ADR-0064](../../../docs/adr/0064-process-startup.md) 和 [ADR-0097](../../../docs/adr/0097-simulation-environment.md)；元件的 offset 與 signed period 見 [ADR-0082](../../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)；提交時可各自選取這兩個候選，見 [ADR-0008 的 Selected Apply](../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 
-Before comparing runs, align physical constants in the two YAML working copies.
-Both templates use g = 30 MHz, κ = 1.1 MHz and `thermal_occupation: 0`.
-Those values do not define the validation range; edit the working copies for
-the comparison rather than changing the tracked templates.
+<a id="migrate-existing-working-copies-and-entries"></a>
 
-## Trusted startup
+## 更新既有工作副本與 entry
 
-On first use, copy the tracked template from the checkout root:
+先備份工作副本及 entry。Startup 不改這些檔案，也沒有舊板子 fallback。
 
-```bash
-cp zcu_lab/simulation_envs/six_fluxonium/default.yaml zcu_lab/simulation_envs/six_fluxonium/six_fluxonium.yaml
-```
+1. 對照 [preset 的路由](default.yaml)，更新工作副本頂層 `mux_gen_ch`、`pulse_gen_ch`、`pulse_ro_ch`，以及各 qubit 的 `readout.drive.gen_ch` 和 `readout.adc.ro_ch`。保留原物理參數、seed 與校準。V6 drive 不額外填 mixer。
+2. 對照 [entry wiring](entry-template.yaml) 更新 R1–R6 的 pulse wiring 和 MG123456 的 mux wiring，保留 tone 順序與 mux mixer 設定。將 resonator 與 group 的 `ext.time_of_fly` 搬到頂層 `time_of_fly`，loader 不自動搬移。舊版元件 YAML 另走[升級命令](../../../docs/parameter-upgrades.md)。
+3. 核對保存的 readout、pulse module 和表單的舊 channel IDs；不把 pulse 路徑抄到 mux。重啟讀取 YAML，再重開或按 Defaults 更新表單初值。
 
-Startup reads `six_fluxonium.yaml` beside the script, not `default.yaml`.
-If the working copy is missing, startup raises `FileNotFoundError` before
-creating an entry. The error names the absolute path and gives the copy command.
-It does not fall back to the template. Edit the working copy for local settings;
-restart the GUI to load those changes.
+用 [cache 欄位指南](field-guide.md#cache-residency-budgets) 核對已退役的工作副本欄位；用 [receiver background 指南](field-guide.md#receiver-background) 選擇要採用的背景項目。這些變更不更新已保存的量測。
 
-Launch the measure GUI with this trusted script:
+## 開始量測
 
-```bash
-uv run --directory . --no-sync -- python -m apps.measure \
-  --script zcu_lab/simulation_envs/six_fluxonium/startup.py
-```
+1. 先用 [OneTone Range Find](../../v2/onetone/range_find/guide.md) 找腔共振。填絕對頻率範圍、讀出波形長度與 trigger offset；避開兩顆腔的精確頻率中點，因為無法判定最近的腔。可從[走查設定](field-guide.md#acceptance-timings)找離線起點，不把示例時間或 reps 當成要求。
+2. 用量得的中心準備 [Mux OneTone](../../v2/mux/onetone/guide.md)。`mux` alias 指向 MG123456，`qubit` 只改 scalar 目標。缺 readout slot 時檢查 group wiring 與表單 timing；通道或校準初值缺失時先補齊。設定來源見 [Mux readout 與表單初值](../../v2/README.md#mux-readout-與表單初值)。
+3. 先量 qubit 躍遷，再填 `mux/twotone_spectrum` 或校準 `mux/t1` 的激發。選 Participants 不會免除完整 tone 的表單驗證；查 [Mux recipe guide](../../recipes/mux-guide.md#choose-inputs) 的原始索引與參與清單。依實際對比與散布選平均數，不用非零曲線跨度證明已校準。
 
-On Windows, pass the same `--script` argument to [`run_measure_gui.bat`](../../../scripts/README.md#gui-與板端-server).
+出現[光子數上限警告](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit) 時降低警告 tone 的 gain。[原 mux 案例的頻率、讀出條件與量測紀錄](https://github.com/Axelisme/Qubit-measure/blob/941f3113112be6d8c12719ca2917a4802dd1a575/zcu_lab/simulation_envs/six_fluxonium/README.md) 的同頻率和模型設定下，Q3 與 Q6 分別降到 0.051 與 0.0449 或更低；這不是其他設定的上限。中途讀出與終端 tone 的要求見 [Six-fluxonium〈Routing and acquisition〉](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#routing-and-acquisition)；有[殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads) 時延長 `post_delay`。
 
-For an agent's offline acceptance run, set `QT_QPA_PLATFORM=offscreen` before
-launch. Use
-`--no-control` to disable the remote socket when no MCP session is needed.
-Pass `--project-root <existing-directory>` and set `ZCU_TOOLS_CACHE_DIR` to a
-separate absolute cache path to avoid reopening another session's entry or
-layout. These options do not authorize hardware access.
-MCP can select the same script when it launches a new GUI:
-
-```python
-connect(launch="new", script="<checkout>/zcu_lab/simulation_envs/six_fluxonium/startup.py")
-```
-
-The script creates or reopens `six-fluxonium-demo/initial`. On first use it seeds
-Q1 through Q6, R1 through R6, local current-source components `Q1_bias` through
-`Q6_bias`, shared `coil_bias` and the `MG123456` mux group. Each Qi references
-Ri and its own `Qi_bias`. The group references `coil_bias`. Aliases bind `mux`
-to `MG123456`, `qubit` to `Q1` and `resonator` to `$qubit.resonator`.
-Scalar flux forms read `$qubit.flux_dev` on Open/Defaults without a device alias.
-The template uses `schema_version: 3`. Each qubit owns `flux.offset` in Phi0
-and `flux.period.Qn_bias` / `flux.period.coil_bias` in A/Phi0.
-Component offset is `-local_offset/local_period - coil_offset/coil_period`,
-using the physical current offsets from the environment YAML. For Q1 it is 0.5.
-These physical YAML input fields remain current offsets in A, not component
-flux offsets. Missing device values contribute zero without deleting periods.
-These simulated-truth values are not measurement results. Resonators seed total
-linewidth 1.1 MHz and pulse-route flight time 0.4 us from their physical settings.
-Measurement fluxdep writeback proposes the scanned device's signed period and
-the scanned qubit's offset, such as `Q1.flux.period.coil_bias` and
-`Q1.flux.offset`. You can accept each item independently.
-It appends a raw-fit record with the Run's original frame.
-Existing v1 entries require the explicit [upgrade command](../../../docs/parameter-upgrades.md).
-Startup never upgrades saved entries.
-
-The script installs a mock SoC and seven DC FakeDevices with fixed unit A. It reads files
-beside the script rather than relative to the shell cwd. It calls `env.start_warmup()`
-without running an acquisition or accessing hardware. The script uses the shared GUI policy,
-`max(1, (os.cpu_count() or 1) - 1)` workers. Eight CPUs select seven workers.
-Each cavity has its own Engine, but sources prepare one after another, so the
-worker width is not multiplied by six. Direct factory calls keep `workers=1`. Existing entries keep their edited
-components and aliases. To apply a changed template, use a new project root or
-remove the demo directory under `result/` after saving any work you need.
-Save outputs under `Database/` are independent; preserve or archive them before
-reusing the demo name. Missing files, invalid settings and incomplete entries raise errors.
-The script does not fall back to another environment.
-
-The script hands the SoC to the GUI with `release=environment.close` and moves
-each registered driver out of the environment; it registers no `on_close`. At
-shutdown the GUI uninstalls the SoC, which releases the backend, then closes
-the registered drivers.
-
-## Migrate existing working copies and entries
-
-Startup does not rewrite `six_fluxonium.yaml` or existing `six-fluxonium-demo`
-entries. Back up your working copy and saved entry before changing them.
-
-In your working YAML, set `mux_gen_ch: 7`, `pulse_gen_ch: 0` and
-`pulse_ro_ch: 0`. Set every qubit's `readout.drive.gen_ch` to 7 and set
-`readout.adc.ro_ch` to 2 through 7 for Q1 through Q6. Keep drive generators
-1 through 6. Preserve physical parameters, backgrounds, seeds and local edits.
-
-For an existing entry, set each R1 through R6 `wiring.ch` and `wiring.ro_ch`
-to 0. Set `MG123456.wiring.gen_ch` to 7 and `wiring.ro_ch` to
-`[2, 3, 4, 5, 6, 7]` in resonator order. Keep Q1 through Q6 drive wiring at
-1 through 6 and preserve the group's mux mixer setting.
-Review saved readout modules, pulse modules and form inputs for explicit old
-channel IDs. Update pulse routes to gen0/ADC0 and mux routes to gen7/ADC2..7;
-do not add a drive mixer setting. Restart to load the working YAML, then reopen
-or choose Defaults before Run. A new project root can seed a fresh entry from
-`entry-template.yaml`, but it does not migrate saved calibrations or modules.
-The loader has no old-board fallback.
-
-## First measurements
-
-Open `onetone/range_find` and scan 6900 to 7600 MHz with 300 points to locate
-six resonator dips.
-The scalar resonator alias supplies pulse generator 0 and ADC 0. All six
-resonators share that pulse route. The mux group instead uses generator 7 and
-ADCs 2 through 7. Do not copy the pulse route into a mux readout module.
-Both routes assign each frequency to the nearest bare cavity; an exact tie
-between cavities raises an error. Choose a grid that avoids those midpoints.
-Use the measured centers to prepare `mux/onetone`, then review its readout
-module and writeback proposals. The mux group has no readout module slot until
-you create or accept one. Missing-slot forms use group wiring for the generator
-and ADCs when known; this does not supply a complete calibrated readout.
-Documents may keep `wiring: {}`. When group `ro_ch` is unknown, each tone ADC
-stays blank and required in the form before Run.
-
-Qubit `freq` starts at null. Measure each transition before supplying frequencies
-for `mux/twotone_spectrum` or calibrated excitation for `mux/t1`. Changing alias
-`qubit` changes the scalar target, not the mux group's ordered six-qubit mapping.
-Changing the scalar form's selected local-source current affects that qubit only. The mux group's
-`coil_bias` affects every qubit. Each circuit's reduced flux equals
-`(I_coil - coil_offset)/coil_period + (I_local - offset)/period`, with all
-currents, offsets and periods in A. The [settings guide](field-guide.md#dc-and-control-units)
-lists both sets of physical coefficients. The lines have no crosstalk.
-Reopen or choose Defaults after changing its source values or aliases.
-Do not treat the physical YAML's parameters as a measured calibration.
-
-The template intentionally leaves calibration-dependent inputs incomplete.
-For `range_find`, supply the absolute frequency sweep, readout waveform length
-and trigger offset. The initial trigger expression has no measured
-`resonator.time_of_fly` to read. Blank mux readout seeds its mixer from
-`$mux.mixer_freq`, 7250 MHz in this template. Missing or null mixer stays required
-and blank, independently of tone frequencies and kappa.
-The group's `time_of_fly: 0.4` us corresponds to the receivers' 400 ns delay.
-For `mux/onetone`, trigger starts at `$mux.time_of_fly + 5/(2π·min κ)`;
-the ADC window starts at 1.0 us and pulse length at trigger plus that window.
-Missing group TOF or any kappa leaves trigger and pulse length required and blank.
-Other mux forms still need pulse length and ADC window. Review all six tones
-and timing before Run. A readout slot keeps its mixer and existing timing rules.
-
-This environment has no library default for readout. The Colab offscreen GUI
-example ran at `8a4e14b4a` with `python measure.py six_fluxonium <output>`.
-It ran `mux/onetone` for one point, 100 reps and one round with `default.yaml`.
-The mixer was 7250 MHz, the offset was zero, and the tones were 7000–7500 MHz
-in 100 MHz steps at gain 0.1 per tone. The ADC window was 1 µs after a trigger
-offset of 0.4 µs plus five lifetimes of the narrowest cavity. The
-[dispersive photon-limit warning](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)
-identified level 0 of Q3 (157 photons, limit 40.9) and Q6 (133 photons, limit
-26.9). No other cavity warned. At the same frequencies and settings,
-set the corresponding gains to 0.051 and 0.0449 or lower, respectively.
-
-A qubit experiment also needs valid inputs for every tone, including tones
-excluded from Participants. Inspect form diagnostics before Run.
-
-The [walkthrough settings and timings](field-guide.md#acceptance-timings) give
-one acquired offscreen example. Its 64-rep qubit pilot was too noisy to establish
-a response; the accepted qubit Runs used 16384 reps. Start with a short scan,
-then choose averaging from the observed contrast and scatter. A finite curve
-or nonzero span alone is not a calibration result.
-
-Both the pulse and mux routes support mid-sequence projective readout. Each
-mid-sequence readout block requires a matching ADC trigger. The request still
-requires a terminal readout tone. The environment rejects untriggered cavity
-drives before evolution. Each read starts from vacuum. If the
-[ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
-`post_delay` to let the field decay. Residual fields do not affect simulated IQ
-or qubit evolution. Check the remaining constraints in the
-[environment's routing and acquisition contract](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#routing-and-acquisition).
-The six cavities do not form a joint radiatively coupled readout model. This
-environment cannot validate coupled-qubit gates or shared-line collective
-cavity effects.
+數值準入見 [ADR-0086](../../../docs/adr/0086-simulator-charter.md)；[低頻演化檢查](field-guide.md#low-frequency-drive-evolution)說明哪些 drive 仍需另做收斂驗證。與 single-fluxonium 比較時，先把兩邊工作副本的物理設定對齊；共用的腔體、Purcell 與 bath 假設見 [Single-fluxonium 欄位指南](../single_fluxonium/field-guide.md#readout-and-limitations)。

@@ -27,7 +27,7 @@ gui.py 保留來源與 route prior 解析，以及 writeback。
 PostAnalysis 的 writeback 與 primary 各自持有 opaque draft，adapter 不接觸 Writeback 實作。
 `RecordWriteback` 只 append adapter 提供的 JSON object，framework 不補座標。
 格式由 adapter 間的 policy 決定，見 [Record policy](measure-authoring.md#record-policy)。
-這八個 adapter 自行複製 Run 的完整 device snapshot，mux 的 global coil 與各 local 線都保留。
+Adapter 寫 record 時從 Run 複製完整 device snapshot；mux 的 global coil 與各 local 線都保留。
 缺 metadata 或 snapshot 時，adapter 記 `no device snapshot` warning 並省略 record，其他 proposals 不受影響。
 RPC kind 與 ID prefix 使用 `record`，written key 使用 `records`，不接受舊名稱。
 
@@ -65,7 +65,7 @@ T1、T2Echo、T2Ramsey、AmpRabi、LenRabi 與 GE 的 summary 包含 core-owned 
 - Reload experiments 會重建 concrete adapters 及 family helpers，但保留 framework `Adapter` 與 `support/measure/`。
   修改這些共用基礎層需重啟 app；concrete module import 不得有硬體或背景工作副作用。
 
-儀器名稱欄位使用 `from zcu_tools.cfg_model import DeviceName`，例如 `flux_dev: DeviceName` 或 `dc_device: DeviceName | None`。`FieldMeta` 仍提供 label 與 description。Form adapter 自動列出 Open／Reset 時捕捉的儀器名稱，不使用 choices 驗證 membership，清單外字串仍可提交。預設顯示下拉，欄位右鍵的 Edit as text／Choose from list 執行欄位的 `toggle_text` command，agent 用 `draft_edit(target={"kind":"tab","tab_id":"t3"}, ops=[{"path":["flux_dev"],"command":"toggle_text"}])`。切換保留目前值，模式不寫 cfg 或保存。Reset 及重建 FormState 的 Refresh sources 回預設下拉。手寫 workflow FormModel 改從 `zcu_tools.gui.form_adapter` import `DeviceName`，由 alias 附加同一 provider。Component 名稱與 library key 不使用此標記。
+儀器名稱欄位使用 `from zcu_tools.cfg_model import DeviceName`，例如 `flux_dev: DeviceName` 或 `dc_device: DeviceName | None`。`FieldMeta` 仍提供 label 與 description。Form adapter 自動列出 Open／Reset 時捕捉的儀器名稱，不使用 choices 驗證 membership，清單外字串仍可提交。預設顯示下拉，欄位右鍵的 Edit as text／Choose from list 執行欄位的 `toggle_text` command，agent 用 `draft_edit(target={"kind":"tab","tab_id":"t3"}, ops=[{"path":["flux_dev"],"command":"toggle_text"}])`。切換保留目前值，模式不寫 cfg 或保存。Reset 及重建 FormState 的 Refresh sources 回預設下拉。手寫 workflow FormModel 改從 `zcu_tools.gui.form_adapter` import `DeviceName`，由 alias 附加同一 provider。Component 名稱與 library key 不使用此標記。Provider 的欄位與建議值規則見 [Form adapter〈選擇入口〉](../../lib/zcu_tools/gui/form_adapter/README.md#選擇入口)。
 
 ## 共用 lifecycle hooks
 
@@ -87,8 +87,7 @@ T1、T2Echo、T2Ramsey、AmpRabi、LenRabi 與 GE 的 summary 包含 core-owned 
 RunRecord 明確配對實驗 cfg 與 Result，framework 不從 opaque handle 猜 cfg 或資料。
 Primary options 在成功 Run／Load 後建立表單時生成一次，post 在 primary 成功後生成一次。
 Schema 查詢、JSON 重建與分析點擊不重跑生成函式。使用者編輯後的物件交給 fn。
-無 options 時表單為空但分析仍可用。既有三個歷史預設生成器已接入；
-16 個分析執行時讀歷史的 wrapper 尚保留，後續清理才會移到 options 生成階段。
+無 options 時表單為空但分析仍可用。
 要核對已發布的 Primary 結果使用哪些 options，見 [Completion and provenance](../../lib/zcu_tools/gui/app/measure/remote/README.md#completion-and-provenance) 的
 `result_params`、`source_operation_id` 與帶 `operation_id` 的 `tab.get_analyze_result`。
 Primary 發布時呼叫 `summary_lines(source)`。回傳有序的純文字 tuple；缺少來源值就省略該行。
@@ -101,8 +100,7 @@ Converter 依原生欄位名轉換，非有限數值轉為 null。Live RPC 的 `
 保存文件只含 pane、parameters、summary，不保存 invalid；重開存檔只看得到 null。
 
 [`LoadService`](../../lib/zcu_tools/gui/app/measure/services/load.py) 保留目前表單與其固定來源，
-不從 loaded record.cfg 回填。分析與 WB 的來源另依檔案 history 固定；同 entry 有 point 時讀取
-該歷史 point 的現存持久值，跨 entry 或無 point 時為 None，不回退目前 aliases。
+不從 loaded record.cfg 回填。分析與寫回求值用檔內 `ParameterSnapshot`；缺快照用空內容，不讀取歷史 point 的現存值或目前 aliases。見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 保存路徑、格式與檔案寫入由 framework 的
 [`ArtifactHandover`](../../lib/zcu_tools/gui/app/measure/artifacts/handover.py) caller 與
 [experiment artifacts owner](../../lib/zcu_tools/experiment/README.md#實驗介面與資料) 負責。
@@ -119,13 +117,13 @@ Mux OneTone 的 Readout 初值取 `$mux.module.readout`，沒有來源可手填�
 Module proposal 從完整 run readout 建立，只換成功 active 的 freq；失敗和 inactive 保留原值，全失敗不提 module。Target 固定 `$mux.readout.readout_rf`。
 有 Run／Load capture 時，模組列後新增 `$mux.module.readout` ParameterWriteback，值為同份 capture 解析的 module root。
 Apply 模組列與 slot 列後，slot 指向該 library root，下次開表單沿既有 slot 來源讀取。
-Capture 為 None 時保留 module 與原有 scalar 提案。
+Capture 為 None 時只保留 module 提案，不提 slot 或逐 resonator scalar。
 Adapter 從 Run／Load capture 公開 lookup 取得 `$mux.resonators`，長度須等於完整 N，不是 active K。成功 tone i 以 resonators[i] 提 freq、kappa、ext.theta0 和可 persist 的 route-qualified ext.edelay，每個參數獨立一列。Resonators 長度不符時，保留 readout module 與 capture 可解析的 readout slot 提案，省略逐 resonator scalar，summary 顯示原因。Alias／來源故障仍傳播，不以長度不符掩蓋。
-Prior 同樣只查 capture 的 resonator.ext.edelay，按原始 tone 的 generator／ADC route 比對。`edelay` 單位為 µs，留空時每個 active tone 各自使用有限的 route-matched prior 作 branch seed；沒有匹配時，該 tone 使用內部固定 100 µs 上限作 global 搜尋。明填有限數字時，所有 active tones 共用此 branch seed，0 與負數也有效。Seed 是擬合起點，不是固定 delay。非有限或非數字的 `edelay` 輸入會拒絕整次 FIT。Delay 只有 seeded 或非等距 grid 才可 persist，沿單 tone 政策。無 capture 仍可純計算，非空 Apply 沿既有拒絕。Load 使用同 entry 檔案 history 的 point／roles capture，不讀當前 aliases。Duplicate resonators 不去重，由既有 Apply 的重複 destination 驗證處理。
+Prior 同樣只查 capture 的 resonator.ext.edelay，按原始 tone 的 generator／ADC route 比對。`edelay` 單位為 µs，留空時每個 active tone 各自使用有限的 route-matched prior 作 branch seed；沒有匹配時，該 tone 使用內部固定 100 µs 上限作 global 搜尋。明填有限數字時，所有 active tones 共用此 branch seed，0 與負數也有效。Seed 是擬合起點，不是固定 delay。非有限或非數字的 `edelay` 輸入會拒絕整次 FIT。Delay 只有 seeded 或非等距 grid 才可 persist，沿單 tone 政策。無 capture 仍可純計算，非空 Apply 沿既有拒絕。Load 用檔內的參數快照，不讀當前 aliases。Duplicate resonators 不去重，由既有 Apply 的重複 destination 驗證處理。
 
 ## OneTone、TwoTone 與 Lookback
 
-OneTone Freq 提供 route-qualified delay calibration 與 readout writeback。
+OneTone Freq 提供 route-qualified delay calibration 與 readout writeback；GUI 的 `edelay` 是 seed，不是固定值。兩者的入口見 [One-tone〈Electrical delay〉](onetone/README.md#freq-的-hanger-初值與-delay)。
 有效 pulse-readout module 提案後，有 capture 時新增 `$resonator.module.readout` ParameterWriteback，值為同份 capture 將 `$resonator.readout.readout_rf` 解析的具體 root。
 Apply 模組列與 slot 列後，resonator 的 readout slot 指向該 library root，不需要 `$qubit` alias。
 單 qubit 表單透過 `resonator: $qubit.resonator` alias 讀取 `$resonator.module.readout`，缺 slot 時使用 readout 範本，不讀 qubit 上的舊 slot。
@@ -157,11 +155,11 @@ DualToneFreq 與 BathFreqGain 不提 module。逐列 Apply 與 ledger 失敗政�
 
 ## Singleshot 與 Readout optimize
 
-Singleshot Amp／Len Rabi、Check、ResetCheck、AC Stark 的 run 回傳 RunRecord，FIT 使用 explicit source／typed options／Plots，不在 GUI 數值結果保存 Figure。Rabi 保留完整 numeric fit 供共同 calibration writeback 判斷；ResetCheck 只投影 populations summary，不推導 reset fidelity。Check 的 GE centers 與 AC Stark 的 chi／kappa 仍由分析當次 md 讀取，再交 core options。
+Singleshot Amp／Len Rabi、Check、ResetCheck、AC Stark 的 run 回傳 RunRecord，FIT 使用 explicit source／typed options／Plots，不在 GUI 數值結果保存 Figure。Rabi 保留完整 numeric fit 供共同 calibration writeback 判斷；ResetCheck 只投影 populations summary，不推導 reset fidelity。[Check 的 `CheckExp.analyze`](singleshot/check/core.py) 從保存的 readout classifier 取 GE centers；[AC Stark 的 Analyze 接線](singleshot/ac_stark/gui.py) 從固定參數來源取 chi／kappa／cutoff，再交 core options。
 Singleshot T1／Tone／Tone sweep adapters 將同次 cfg／Result 配成 RunRecord。Analyze 使用保存的 readout 校準，向本次 Plots 發布 fit 圖。普通 T1 與固定 tone 版回傳同一型別，含 `t1`、`t1_b` 和同次 joint fit 的 `fit_quality`。兩版各自以主模 `t1` 提案寫回 `$qubit.t1` 與 `$qubit.ext.t1_with_tone`。Tone sweep 不回傳數值摘要或 writeback；光子數換算參數讀取分析的固定來源。
 Singleshot MIST Freq／Power／PreFreq／FreqPower adapters 將 cfg 與 Result 配成 RunRecord。FIT 使用 explicit source 與 typed options，只提交空數值結果，fit 圖另交 Plots。只有 Power 使用 ac_stark_coeff／log_scale，FreqPower 不轉交無作用的參數。
 
-上述 MIST adapters、固定 tone T1、Tone sweep、ResetCheck 和 AC Stark 從 Analyze 來源的 `RunRecord.cfg.readout` 呼叫 [`readout_confusion_matrix`](support/singleshot/util.py)，不讀目前 md 的讀出校準。直接呼叫 core 並提供 `options.confusion_matrix` 時，caller 也須從同一來源經該 reader 取得矩陣或 `None`，不可傳未經 reader 的矩陣或使用即時 md。普通 T1 在 core 讀取同一來源。
+上述 MIST adapters、固定 tone T1、Tone sweep、ResetCheck 和 AC Stark 從 Analyze 來源的 `RunRecord.cfg.readout` 呼叫 [`readout_confusion_matrix`](support/singleshot/util.py)，不讀目前 point 的讀出校準。直接呼叫 core 並提供 `options.confusion_matrix` 時，caller 也須從同一來源經該 reader 取得矩陣或 `None`，不可傳未經 reader 的矩陣或使用目前 point 的值。普通 T1 在 core 讀取同一來源。
 Readout AutoOpt 將 num_points 保留在 typed cfg，run 配對 cfg／Result，FIT 只發布三個最佳 scalar 與具名 fit；readout_dpm 由 source.cfg 產生，缺 cfg 時只保留 scalar writeback。Native restore 與保存內容準備沿用核心的 grouped persistence spec。
 Readout optimize Freq／FreqGain／Length／Power adapters 將 cfg／Result 配成 RunRecord，FIT 將表單 smoothing／duration／penalty 轉為 core options，只提交 best scalar 與獨立具名 fit。Writeback 保留 `$qubit.ext.best_ro_*` scalar；readout_dpm 以 source.cfg 的 pulse readout 配合固定 capture 補足缺少的最佳值，cfg=None 時略過 module，不以目前表單補來源。
 五個 readout optimize adapter 的 module target 是 `$resonator.readout.readout_dpm`。有效 module 提案後，有 capture 時新增 `$resonator.module.readout` ParameterWriteback，指向同份 capture 解析的最佳化 root。Apply module 與 slot 後，後續使用該 resonator 的表單沿 slot 取得最佳化讀出。無 capture 時只提出 module；沒有 module 提案時不提出 slot。
@@ -213,7 +211,7 @@ RPC 的空摘要見 [Analysis presentation](../../lib/zcu_tools/gui/app/measure/
 1. 單一實驗的初值政策留在其 `form.py`；其他設定、文字與流程 policy 留在 authoritative adapter file。
 2. helper 確實出現第二個 caller，且有清楚 mechanics seam 或符合上述共用初值政策邊界時，才移入 `support/measure/`。
 3. 不以 forwarding wrapper 隱藏單行邏輯；不讓 `support` 解讀 registry key 或實驗順序。
-4. 新增 adapter 時同步加入 `../definitions.py` 與 operator guide；測試邊界與驗收方式遵循 [ADR-0072](../../docs/adr/0072-module-boundaries.md#分層)。
+4. 新增 adapter 時同步加入 `../definitions.py` 與 operator guide；測試邊界與驗收方式遵循 [ADR-0072](../../docs/adr/0072-module-boundaries.md#分層)。改到 Analyze 或 PostAnalyze 接線時，另做 [Analyze GUI 接線的核對](../../tests/README.md#analyze-gui-接線的核對)。
 
 單一實驗的 range centre/span/fallback 直接寫在其 `form.py`。已定案且多個 Form 共用的初值來源、有效性與首次值，可由上述具名 domain helper 擁有。
 writeback target/description/role 仍直接寫在 authoritative adapter；共用 writeback helper 只提供不含這些具體值的 parameterized mechanics。

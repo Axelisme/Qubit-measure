@@ -169,7 +169,7 @@ Wrapped phase 的折線只連掃描順序中相鄰的有效點。圖上角度相
 GUI 依 adapter 的 [capability](gui-contracts.md#capability-宣告與實作) 決定是否建立 Analyze 控制項。
 
 - 壞例：同次 Ramsey 的 liveplot y 軸寫 `Real Signal`，Analyze 先開殘差圖，再另以 `Signal (a.u.)` 畫原訊號。
-- 好例（本地示例）：liveplot 與第一張 Analyze 圖都以自由演化時間 (µs) 為 x 軸、IQ 實部 (a.u.) 為 y 軸，量測點樣式相同。Analyze 疊上擬合與 T2*，另用診斷圖判斷殘差是否有系統偏差。
+- 好例（本地示例）：liveplot 與第一張 Analyze 圖都以自由演化時間 (µs) 為 x 軸、平均 IQ 沿主軸的投影 (a.u.) 為 y 軸，不是固定 I；量測點樣式相同。Analyze 疊上擬合與 T2*，另用診斷圖判斷殘差是否有系統偏差。
 
 ### R10：圖放理論重點，採集設定放摘要
 
@@ -182,7 +182,7 @@ Run 身分與採集摘要是呈現資料，不寫進原生結果的 JSON `summar
 
 ### R11：一維資料的逐點誤差棒
 
-一維系列有逐點 shot SEM 時就畫誤差棒，包括用來判讀峰位的 spectrum。對逐發平均，shot SEM = 每發樣本標準差 ÷ √(保留 shot 數)。被 mask 的 shot 不算。棒表示該點平均值的抽樣誤差，不是單發散布、輪間散布或 fit 參數誤差。RB 的跨 seed 標準差也不是 shot SEM。估計器在 [`zcu_tools.analysis`](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)。
+一維系列有逐點 shot SEM 時就畫誤差棒，包括用來判讀峰位的 spectrum。棒表示該點平均值的抽樣誤差，不是單發散布、輪間散布、fit 參數誤差或 RB 的跨 seed 標準差。SEM 只計保留的 shots；估計式見 [Analysis〈逐點 shot SEM〉](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)。
 
 一維反演量若能從原始量的 shot 共變異矩陣以一階誤差傳遞求出有限的逐點標準誤，也畫棒。以反演的 Jacobian `J` 和原始估計量的共變異矩陣 `Σ` 計算 `√diag(J Σ Jᵀ)`。有校正矩陣時視為已知，棒只含本次 shot 的抽樣誤差。讀出校正的一維布居用同一個不截斷的線性估計畫圖和擬合，可低於 0 或高於 1。Wrapped phase 的棒跨 ±180° 時，依圖軸截斷顯示。
 
@@ -200,7 +200,7 @@ Run 身分與採集摘要是呈現資料，不寫進原生結果的 JSON `summar
 
 現有 Result 已有物理上有效的 population 時才畫它，例如既有分類結果的態機率。分類比例在 0–1 之間；一維讀出校正布居依 [R11](#r11一維資料的逐點誤差棒) 保留不截斷的估計。軸名或色階標籤要寫明是哪個態。顯示範圍照 R4 選，不因機率值域是 0–1 就固定尺度。只有平均訊號時，寫明 IQ 投影方式與單位 `a.u.`，並在 guide 說明為何它不是 population。博論只作版式與標註參考。不為了改圖加跑校準或改變取數。
 
-平均 IQ 的一維圖與二維 flux／頻率圖如何選擇投影，見 [ADR-0069〈平均 IQ 的投影慣例〉](../../docs/adr/0069-experiment-core-and-frontends.md#平均-iq-的投影慣例)。
+平均 IQ 的一維圖與二維 flux／頻率圖如何選擇投影，見 [ADR-0092〈平均 IQ 的投影慣例〉](../../docs/adr/0092-experiment-figure-presentation.md#平均-iq-的投影慣例)。
 
 - 壞例：用最小值與最大值把平均 IQ 縮到 0–1，照抄博論的態名並標為該態的 population。
 - 好例：Ding 圖 5-8(b)（頁 151）示範怎麼在色階標出態名與量，圖中量的是 `|101⟩` 的 population。本地 CZ chevron 只有雙 Xπ 後的終端分類結果時，色階標「雙 Xπ 後的 P(g,g)」，不沿用論文的態名。只有 IQ 實部的平均值時，軸標「平均 IQ 實部 (a.u.)」，guide 說明平均投影不是各態的分類機率。

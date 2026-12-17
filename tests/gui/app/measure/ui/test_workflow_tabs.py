@@ -217,7 +217,8 @@ def _controls(driver: ComponentDriver) -> set[str]:
     return {
         widget.text
         for widget in driver.visible().widgets
-        if widget.kind == "QPushButton" and widget.text in {"Refresh", "Start", "Stop"}
+        if widget.kind == "QPushButton"
+        and widget.text in {"Refresh", "Defaults", "Start", "Stop"}
     }
 
 
@@ -370,6 +371,8 @@ def test_running_close_lock_and_badge_navigation(workflow_window, tmp_path):
     assert driver.tabs("synthetic (1)").captions == ("synthetic (1)", "synthetic (2)")
     driver.select_tab("synthetic (2)")
     _shot(driver, tmp_path, "04-other-locked")
+    assert not driver.observe("Refresh").enabled
+    assert not driver.observe("Defaults").enabled
     assert not driver.observe("Start").enabled
     toggle_tab_family(driver)
     _shot(driver, tmp_path, "05-experiment-locked")
@@ -396,7 +399,7 @@ def test_running_close_lock_and_badge_navigation(workflow_window, tmp_path):
 @pytest.mark.parametrize(
     ("state", "expected"),
     [
-        ("idle", {"Refresh", "Start"}),
+        ("idle", {"Refresh", "Defaults", "Start"}),
         ("running", {"Stop"}),
         ("waiting", {"Stop"}),
     ],

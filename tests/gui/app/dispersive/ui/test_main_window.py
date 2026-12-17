@@ -17,6 +17,7 @@ from zcu_tools.resources.predictor_file import (
 )
 
 from tests._lab import synthetic_lab
+from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui._user_input.menus import deliver_file_choice
 from tests.gui.app.analysis_project._native import native_spectrum_file
@@ -116,11 +117,14 @@ def test_predictor_and_folder_resume_are_driven_through_visible_controls(
         assert "synthetic/one-old" in dialog.observe(object_name="load.info").text
         _choose_onetone_device(dialog, evidence)
         dialog.click("OK")
+        qt_until(
+            lambda: driver.observe("Load one-tone…").enabled,
+            label="spectrum load and preprocessing settled",
+        )
         driver.screenshot(evidence / "07-source-loaded.png")
         loaded = driver.observe("Loaded: b-one/data.h5")
         assert loaded.visible
         assert loaded.tooltip == str((tmp_path / "runs/b-one/data.h5").resolve())
-        assert driver.observe("Run preprocessing").enabled
 
         driver.click("Load one-tone…")
         dialog = driver.dialog("Load one-tone spectrum")

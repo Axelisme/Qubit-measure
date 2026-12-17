@@ -13,68 +13,29 @@ basis:
 
 ## 結論
 
-measure-gui 相關的 MCP 依抽象程度分成四層：L0 實驗環境與硬體、L1 GUI／Notebook、L2 recipe、L3 workflow 與跨實驗分析。設計方向是把自動化往下推，agent 只在流程宣告的判斷交接處介入，層與層之間以工作點、ledger、資料檔等共享狀態交接。決策本身寫在 [ADR-0075 Agent 介面分層](../adr/0075-agent-interface-layers.md)，詞彙寫在 [CONTEXT](../CONTEXT.md) 的「Agent 介面」一節。本篇記錄推導過程與對照。
-
-## 問題
-
-評估 QCA 時（見 [QCA 評估](2026-10-12-qca-frontend-evaluation.md)），兩者的差異最後歸結到「agent 在流程中扮演什麼角色」。現有的 measure、workflows、fluxdep、dispersive MCP 各自提供工具，但各入口的定位、agent 的介入點與層間交接沒有寫在同一處。
+2026-10-12，使用者選擇把可重複的量測步驟交給 recipe 和 workflow，讓 agent 在腳本宣告需要判斷時才接手。仍保留較低層的 GUI／Notebook 入口，讓 agent 在上層做不到時能自行分步操作，但降層要說明缺少哪項能力。這次討論決定的是誰選介入點，不是後來的 async 呼叫方式；查現行分層與降層要求，見 [ADR-0075〈四層〉](../adr/0075-agent-interface-layers.md#四層)與[〈選層〉](../adr/0075-agent-interface-layers.md#選層)；當時誰選交接點的依據見[〈Agent 介入點〉](../adr/0075-agent-interface-layers.md#agent-介入點)。無人回答時如何停等，見[〈Async 協作與控制命令〉](../adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。[CONTEXT〈Agent 介面〉](../CONTEXT.md#agent-介面)的少量參數、單次實驗都是 recipe 的早期定位，後續取捨見 [Recipe 介面重設計](2026-10-21-recipe-interface-redesign.md)。
 
 ## 考慮過的選項與比較
 
-### Agent 編排每一步
+[QCA 兩種接法的評估](2026-10-12-qca-frontend-evaluation.md)使討論回到每步由 agent 規劃或由程式編排的問題。當時已有 measure、workflows、fluxdep 和 dispersive MCP，但各入口的定位、介入點與層間交接沒有集中說明。
 
-QCA 的模型：agent 決定每一步的參數、每一步之後的判斷與下一步，參數由 LLM 在實驗之間搬運，workflow 的每個 node 由一個 subagent 執行。
+當時把 QCA 理解為由 agent 決定每一步的參數、判斷和下一步，並讓 agent 看到每一步的完整資料。[QCA 實際交給模型的欄位](2026-10-12-qca-frontend-evaluation.md#qca-當時怎麼跑實驗)另有記錄；只存檔的陣列不在回覆中。當時認為這種編排降低新增實驗的成本。代價是 token、執行時間和結果隨模型變動，搬參數或換算單位也容易出錯，當時因此不把它視作可無人值守的量測方案。採用的做法由程式碼決定步驟；當時的比較認為同一份設定會得到同一串操作，不由模型臨場編排，但每個 recipe 和 workflow 都要寫好推導規則，規則沒涵蓋的異常也可能較晚被察覺。
 
-- 新增實驗的成本低，一個回傳 dict 的函式就是一個實驗。
-- Agent 看得到每一步的完整資料。
-- Token 用量、執行時間與結果都取決於模型；流程不能無人值守；參數搬運與單位換算容易出錯。
-
-### 自動化往下推
-
-本 repo 的模型：recipe 自動推導參數，workflow 一次設定後自己執行，agent 只在需要判斷時被叫出來。
-
-- 步驟由程式碼決定，同一份設定得到同一串操作。
-- 每個 recipe 與 workflow 都要寫程式碼，推導規則必須正確。
-- Agent 較晚察覺推導規則沒有涵蓋的異常。
-
-採用此選項。逐層對照如下：
-
-| 本 repo 的層 | 本 repo 的實作 | QCA 的對應 |
+| 當時分層 | 本 repo 的分工 | QCA 的對照 |
 | --- | --- | --- |
-| L0 實驗環境與硬體 | 只能經由 L1 owner | 沒有邊界，script 直接操作硬體，agent 另有 shell |
-| L1 GUI／Notebook | `rpc_*`、`device_setup`、`tab_analyze`、`tab_interact` | 與 L0 合併在 script 裡 |
-| L2 Recipe | 自動推導，在宣告處 yield | 沒有，參數全由 LLM 傳入 |
-| L3 Workflow | 一次設定，跨多組實驗 | LLM 逐 node 執行與判斷 |
-| L3 跨實驗分析 | fluxdep、dispersive | 沒有，只能臨時寫分析腳本 |
-| 層間共享狀態 | 工作點、library、ledger、`data.h5` | 只有 workflow context 與 LLM 記憶 |
+| L0 實驗環境與硬體 | 使用者和 agent 都不能直接控制，操作經 L1 owner。 | Script 直接操作硬體，agent 另可用 shell。 |
+| L1 GUI／Notebook | 儀器控制、建立實驗、完整 cfg 和實驗參數；`rpc_*`、`device_setup`、`tab_analyze` 和 `tab_interact` 都在這層。 | 與 L0 一起寫在 script。 |
+| L2 recipe | 少量輸入，其餘由 recipe 推導；recipe 選何時交接。 | 沒有對應層，LLM 傳全部參數。 |
+| L3 workflow／跨實驗分析 | Workflow 一次設定後跑多組實驗；fluxdep、dispersive 整合跨實驗資料。 | 每個 workflow 節點由一個 subagent 執行，跨實驗分析要臨時寫腳本。 |
 
-## 被否決的選項與理由
-
-- **Agent 編排每一步**：結果依賴模型，無法無人值守，參數搬運不可靠。
-- **只提供 recipe 與 workflow，不保留 L1**：少見情況會無路可走。改為保留 L1，並要求 agent 降層時說明上層缺什麼。
-- **把自動推導規則抽到與前端無關的共用位置**：會把 recipe、workflow 與 GUI adapter 綁在同一份定義上。使用者裁定推導規則留在各 owner。
-- **無人回應 yield 時套用預設決定或跳過**：使用者裁定先停在 yield 等待，有需求再設計。
+當時列出的共享狀態是工作點、library、ledger 和 `data.h5`，不靠模型轉述。Ledger 在這裡指事件紀錄；沒有另定由它驅動流程。查共享狀態的分工，見 [ADR-0075〈層與層之間以共享狀態交接〉](../adr/0075-agent-interface-layers.md#層與層之間以共享狀態交接)；後來的 ledger 與量測正本分界另見 [ADR-0091〈Ledger 只作紀錄〉](../adr/0091-records-ledger.md#ledger-只作紀錄)。QCA 則只有 workflow context 和 LLM 記憶。
 
 ## 討論中使用者的判斷與修正
 
-1. 使用者先說明分層定位：L0 對使用者與 agent 都不可直接控制；L1 包含儀器控制、實驗建立、完整 cfg 與實驗參數；L2 recipe 參數少、其餘自動推導、只在需要時 yield；L3 workflow 一次設定完成跨多組實驗，同層還有跨實驗整合分析。
-2. 同意 `tab_analyze` 與 `tab_interact` 放在 L1，並說明 L1 的實驗是 agent 可中途介入的多步流程，L2 的實驗是只控制輸入與接受輸出的整體。
-3. 隨後修正：L2 不是完全無法中途介入，而是在明確需要 agent 時用 yield 協作。區別因此從「能否介入」改為「誰決定介入點」：L1 由 agent 決定，L2 由 recipe 決定。這也解決了 recipe 互動分析位於中途的矛盾。
-4. L3 workflow 同樣以 yield 協作。另有 task 正在重構 workflow 並實作此協作。
-5. 自動推導由 workflow／recipe 內部，或 GUI adapter 的初始參數生成負責。
-6. 無人回應 yield 時就停住；L0 的強制機制有需要再設計。
-7. ADR 中不提 QCA，QCA 只作為討論的對照。
+使用者最初把 L1 說成可以途中介入的多步流程，把 L2 說成只控制輸入和接受輸出的整體。使用者接著指出，recipe 的互動分析也需要中途交接。最後的區別是 L1 由 agent 決定何時介入，L2 由 recipe 在宣告處用 yield 交接。L3 workflow 當時也選 yield。
+
+[推導規則留在各個 owner](../adr/0075-agent-interface-layers.md#自動推導的-owner)，包括 workflow、recipe 或生成初值的 GUI adapter。不抽成一份前端無關的規則，因為那會迫使三者共用定義。無人答覆時，先停在 yield 等待，不預設答案也不跳過。當時 L0 的限制只是 MEASUREMENT 角色的操作要求，不是程式驗證，需要時才另做強制機制。QCA 只供比較，使用者要求不把它寫進 ADR。
 
 ## 留下的問題
 
-- Workflow yield 的介面以進行中的重構為準。記錄當日查閱本機 workflow 任務規格，沒有找到 agent 判斷交接的設計；現有的 `yield from env.<effect>` 是 engine 的 effect 機制，不是交給 agent 的判斷交接。實作 task 的 spec 可能需要補上。
-- 含 yield 的 workflow 在無人值守時可能整段停住，overnight 流程需靠宣告的接受度減少 yield。
-- L0 邊界只靠 MEASUREMENT 角色規則維持。
-
-## 依據
-
-- [ADR-0075 Agent 介面分層](../adr/0075-agent-interface-layers.md)
-- [ADR-0068](../adr/0068-remote-transport.md) 的 recipe 優先與 RPC 排查指引
-- [zcu_lab workflows README](../../zcu_lab/workflows/README.md) 的接受度與 reason 提交
-- [measure MCP README](../../lib/zcu_tools/mcp/measure/README.md) 的 recipe 互動交接
-- [run-measure-gui skill](../../.agents/skills/run-measure-gui/SKILL.md)
+當時已有重構在做 workflow 的 yield 協作，但查閱當時的規格沒有找到向 agent 交接判斷的設計，可能要補進實作規格；引擎的 `yield from env.<effect>` 只等 runtime 的效果，不是向 agent 提問。四天後為何維持 generator、把有型別的 helper 帶到 recipe，見 [10-16 協作方案比較](2026-10-16-recipe-workflow-yield-vs-async.md)；後來為何改 async，見 [10-22 裁定](2026-10-22-workflow-single-generator.md#後記2026-10-22)。無人值守的流程可能整段停在 yield，當時的方向是用 workflow 宣告的接受度少問幾次，未另訂預設答覆。基準 `9c956097f` 的 `zcu_lab/workflows/README.md` 記載（現行版不含這個範例） `T1_fluxdep` 一點一點校準並量 T1；校準失敗或 fit 未過接受門檻時提交具名 `reason`，只有接受的 lifetime 進 history。當時還沒有等 agent 回答的接縫。

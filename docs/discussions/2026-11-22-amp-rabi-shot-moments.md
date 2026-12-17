@@ -19,33 +19,30 @@ basis:
 
 ## 結論
 
-傳統 Amp Rabi 保留原來的平均 complex IQ，再保存同批保留 shots 的六個校正矩。Native 新檔可帶 moments，舊檔和 mean-only workflow 結果走同一 spec；Labber 明選原 `data`，仍是一個 log。Program 提供明示的校正 IQ reducer，datafile 公開單一 Variable 的無 I/O 結構驗證。這些實作選擇是 2026-11-22 designer 代裁，使用者未覆核。使用者確認的是誤差棒代表「平均标准差，也就是这个点的预期误差」。
+傳統 Amp Rabi 保留原 complex IQ 平均，以同一批保留且已校正的 shots 算六矩。Native 同一份 grouped spec 必須有 `data`，`iq_moments` 可選；Labber 明選 `data`，維持單 log。Experiment 先驗所有要保存的 native 變數，再選 Labber 子集。
 
-## 問題
+使用者 2026-11-22 要的是每點平均的標準誤，不是 reducer 或格式。Designer 同日代裁可選變數與匯出選集、校正 IQ 歸約和公開 `validate_variable`，使用者翌日追認，見[後記](#後記2026-11-23)。現行 [native 與 Labber 邊界](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)、[取數在哪裡校正 IQ](../adr/0093-acquisition-reduction-and-masks.md#選用校正後的-iq-矩)及[完成輪歸約](../adr/0093-acquisition-reduction-and-masks.md#round-在取數端歸約)分別說明三處責任。六矩的分量見 [Program README〈Summed acquisition〉](../../lib/zcu_tools/program/README.md#summed-acquisition)，使用者為何選 SEM 見[共用呈現規則的討論](2026-11-22-shared-presentation-facts.md)。
 
-平均 IQ 檔缺保留數和二階矩，重開後無法畫 shot SEM。把新矩直接加入 Labber 會使普通單 log reader 拒絕；把新矩列為必填又會拒絕舊 native 檔和現行的 mean-only 校準產物。即使能存新欄位，`IQ(...)` 預設的未校正平均也不是舊 `signals` 的零點。最後一個缺口出現在 Labber 選集：如果先取子集才驗證，錯軸的 native 變數可因不匯出而躲過檢查。
+## 為什麼不把六矩變成必填
+
+只存平均就無法在重開後估計 shot SEM。把矩列為必填會拒絕舊 native 檔和 mean-only workflow 產物；另加歷史 loader 或讓 caller 挑 spec 又要維護兩份映射和路由。這不同於[只有模擬檔的 two-qubit 軸名換版](2026-11-22-two-qubit-native-axis-cutover.md)。因此矩可整個缺席，存在就要驗；Labber 不匯出所有變數，也不自動切 independent，以免普通單 log reader 讀不了。
+
+## 為什麼平均和矩要用同一批校正 shots
+
+預設未校正的 `IQ(...)` 和舊 `signals` 零點不同。固定投影下平移不改中心化 SEM，卻會改平均；設計時用原平均 `5+7j`、兩分量各扣 `2` 說明兩種零點。配未校正矩雖可算 SEM，caller 仍要懂兩種零點；另取 raw shots 或以模擬器 compact mean 配 raw SEM，估的則是另一批平均的誤差。採 QICK 校正後一併加總，live、SNR 早停和最終結果可共用一個 slot，不另設數值精度門檻。這個 opt-in 不擴到多 tone、多 read、遮罩和 edge counting。
 
 ## 考慮過的選項與比較
 
-- **保存。** 同一份 grouped spec 保留必要的 `data`，在確實有六矩時才寫 `iq_moments`。另選 Labber 的輸出變數，可讓新 native 檔具備診斷資料，無須修改 Labber reader。可選只代表整個變數能缺席，不能使已存在的壞資料變合法。
-- **零點。** 比較未校正 mean、校正 mean 配未校正 moments，以及同一批 shots 全部在 QICK 校正後加總。固定投影下，平移不改變中心化 SEM，但會改變平均的零點。第三種保留現有平均語意，live、SNR 早停與最終結果可用同一個 slot，不必存兩個 frame。選擇不靠另設數值精度門檻。
-- **驗證。** Reader 不必驗沒使用的資料，和 writer 在此處要驗的來源不同。單檔與 artifacts 都從同一 RunRecord 產生輸出，所以由 experiment 在明選 Labber 子集前驗所有已映射 SI variables。Datafile package root 轉出兩個 writer 已共用的驗證器。它只檢查當下的單一 Variable，不宣布整份 Container 可寫。
+### 為什麼匯出前全驗
 
-Native 與 Labber 各有用途，遵循 [ADR-0063](../adr/0063-persistence-ownership.md)；單一實驗 mapping 與舊檔限制見 [ADR-0069](../adr/0069-experiment-core-and-frontends.md#native-可選變數與-labber-投影)。這裡區別於 [two-qubit 軸名換版](2026-11-22-two-qubit-native-axis-cutover.md)：Amp Rabi 有仍需讀取與寫出的 mean-only 結果。原 reducer 的預設與完成輪歸約不改，見 [ADR-0074](../adr/0074-flat-readout-module.md#選用校正後的-iq-矩) 與 [ADR-0083](../adr/0083-program-macros-and-timelines.md#round-在取數端歸約)。驗證沿用 [ADR-0080](../adr/0080-datafile-generic-container.md#介面) 的格式 owner。
+單檔與 artifacts 都從同一 RunRecord 產出。Reader 不必驗用不到的資料；writer 若先取 Labber 子集才驗，錯軸 native 變數會因沒被選中而漏過。Experiment 重做格式檢查會讓同一結構有兩個 owner，直接匯入又會把 datafile 的私有模組變成跨 package 約定。因此 datafile 公開兩個 writer 已共用的單一 Variable 結構驗證，無 I/O，也不代表驗了整個 Container。若改在 Variable 建構時驗，會改其他 caller 的失敗時點，且陣列之後仍可變動。
 
-## 被否決的選項與理由
+## 驗證與誤差棒範圍
 
-- 全部 native 變數必填會拒絕舊檔和 mean-only 結果。另做歷史 loader，或讓各 caller 選 spec，則要維護兩份映射和路由。如果只保留平均而不存 native 矩，重開也畫不出誤差棒。
-- 把所有變數匯出 Labber，或遇到多變數就切 independent。兩者都改掉普通 reader 目前能讀的單 log。
-- 保留未校正 mean、額外擷取一批 shots，或把模擬器 compact mean 搭配 raw SEM。第一種改變既有零點；後兩種在估計不同批平均的抽樣誤差。只改 mean、讓 moments 留在原來零點也可計算，但 caller 得處理兩個 frame。
-- 讓 experiment 直接匯入內部 validator 或重做檢查。前者把內部模組變成跨 package 約定，後者把同一結構交給兩個 owner。改成 `Variable` 建構即驗會改其他 caller 的失敗時點，也不能阻止陣列之後被修改。只驗匯出子集則漏掉本次要拒絕的 native 壞變數。
+離線 probe 用 Amp Rabi spec 與 offset 23 的合成逐發資料，首個完成輪保留 300／1200，執行 backend 一次、raw 物化一次。Mean、矩、SEM 和早停與同批資料相符；另驗有矩和 mean-only 的 native roundtrip。用公開 Labber 匯出與普通 reader 核對單一 `data` log、Gain 和平均 IQ。從公開保存入口送合成壞軸，兩種資料輸出都拒絕，其他 artifacts 仍可保存。沒有操作真硬體；原始調查、合成資料和 probe 圖未入庫。
 
-## 留下的問題
+SEM 不含 IQ 投影方向或 fit 參數的不確定度，不拿來當 fit 權重。每點保留 shots 少於兩發，或只有平均沒有統計量，就不畫該點的棒。
 
-校正 opt-in 不擴到多 tone、多 read、遮罩或 edge counting。SEM 不含 IQ 投影方向或 fit 參數的不確定度，不作 fit 權重。保留每點少於兩發或統計缺失的均值時，該點不畫誤差棒。
+## 後記（2026-11-23）
 
-## 依據
-
-設計時以 `5+7j` 的原平均與兩分量各扣 `2` 的案例區分兩個零點。最終離線 probe 使用真 [Amp Rabi spec](../../zcu_lab/v2/twotone/rabi/amp_rabi/core.py) 與含 offset 23 的合成逐發資料。第一個完成輪保留 300／1200，backend 執行一次且 raw 只物化一次。校正 mean、六矩、SEM 與 SNR 早停均和同批資料相符。公開 Labber 匯出與普通 reader 另外核對單一 `data` log、Gain 及平均 IQ；native probe 核對有矩及 mean-only round trip。公開保存接縫的合成壞軸案例也驗證兩種 data outputs 失敗而其他 artifacts 仍可保存。原始調查、合成資料與 probe 圖未入庫，驗證未操作真實硬體。
-
-後記（2026-11-23）：使用者答「都採用建議」，追認 Native 可選變數與 Labber 選集、校正 IQ 矩，以及公開 `validate_variable` 三項代裁。
+使用者追認 Native 可選變數與 Labber 選集、校正 IQ 矩，以及公開 `validate_variable` 三項代裁。

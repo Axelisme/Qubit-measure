@@ -6,7 +6,7 @@ status: retired
 
 # 0025 — 跨線程互動 channel（單一有序事件流取代多-channel combine）
 
-取代 [[0023]]。關聯 [[0019]]（operation handles / facets）、[[0026]]（operation abstraction：runner 消費本 channel 作 await/cancel 核心）、[[0017]]（worker-thread plotting）、[[0002]]。
+取代 [[0023]]。關聯 [[0019]]（operation handles / facets）、[[0026]]（operation abstraction：runner 消費本 channel 作 await/cancel 核心）、[[0017]]（worker-thread plotting）、[退役 ADR-0002 的原版索引](0002-version-table-async-handle-off-main.md#舊版查找)。
 
 ## 脈絡
 

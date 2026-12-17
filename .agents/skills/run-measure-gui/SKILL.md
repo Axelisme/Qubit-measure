@@ -5,72 +5,69 @@ description: GUI 操作。透過 measure-gui MCP 連線或啟動 GUI、執行量
 
 # Run measure GUI
 
-**讀者：** agent。透過 measure-gui MCP 核對 GUI 現況、執行授權內的操作並確認結果。
+**讀者：** agent。核對 GUI 現況，透過 Measure MCP 執行授權內的操作並確認結果。
 
-任務：接收或恢復量測任務、選擇下一輪、裁定結果或沉澱經驗時，先讀 [Measure task](../measure-task/SKILL.md)。任務結構與持久化時機由該 skill 管理；本 skill 只處理 GUI／MCP 操作。
+規劃或恢復任務、裁定結果與沉澱經驗，見 [Measure task](../measure-task/SKILL.md)。
 
 ## 1. 核對 GUI 現況
 
-開始或恢復操作時，先讀 `measure-gui` MCP server instructions，再用 `connect()` 連既有 GUI。核對 `connect.status` 的實際 project、context、裝置、控制身份及執行中操作。`status().running` 列出所有進行中的 GUI 操作，並寫明誰啟動（`by`）、在做什麼（`doing`）、跑了幾秒（`elapsed_s`）。以 GUI 現況校正任務文件中的上次觀察。
+開始或恢復操作時，先讀 `measure-gui` MCP 初始化回覆的 `instructions`，再依 [Measure MCP〈連線與觀察〉](../../../lib/zcu_tools/mcp/measure/README.md#連線與觀察) attach 既有 GUI。用 `connect` 回覆的 `status` 核對 entry、context、裝置及執行中操作，另查頂層 `control` 確認控制身份。用實際狀態校正任務文件的上次觀察。
 
-只有當次授權涵蓋啟動 GUI 時，才用 `launch="if_missing"` 或 `launch="new"`。連線本身不連硬體，但 startup script 可能連硬體，啟動前審閱選用腳本與授權。需要換 script 或 project_root 時先關舊 GUI，再 launch new；attach 不重跑 startup，也拒絕顯式 script／project_root。選擇預設、可信 `startup(ctx)` 或 clean，以及隔離資料目錄前，讀 [Startup scripts](../../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)。離線 FTF 使用 `zcu_lab/simulation_envs/FTF/startup.py`，先依該環境 README 準備 YAML。Token 視為秘密；認證或 wire 不相容時先解決連線，不送動作。
+`status().running` 列出所有進行中的 GUI 操作，並寫明誰啟動（`by`）、在做什麼（`doing`）、跑了幾秒（`elapsed_s`）。
 
-查核目前 SoC 的模擬來源時，依 [模擬來源交接](../../../zcu_lab/simulation_envs/README.md#查核目前的模擬來源) 讀啟動方交付的 session log。
+只有當次授權涵蓋啟動 GUI 才 launch。Attach 本身不連硬體，startup script 可能會；依 [Measure MCP〈Startup scripts〉](../../../lib/zcu_tools/mcp/measure/README.md#startup-scripts) 審閱腳本及選資料根。需換 `project_root` 時先關舊 GUI，再依該節啟動新 GUI。離線 FTF 依 [FTF 環境〈建立 entry 與啟動〉](../../../zcu_lab/simulation_envs/FTF/README.md#建立-entry-與啟動) 準備 YAML 與啟動腳本。Token 保密；認證或 wire 不相容時，先修復連線再送動作。
 
-讀寫目前 point 的參數、library 或 aliases 前，先讀 [Point 檔案讀寫](../../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)，依該契約取得檔案與已安裝版本。
+查核目前 SoC 的模擬來源時，依 [模擬環境〈查核目前的模擬來源〉](../../../zcu_lab/simulation_envs/README.md#查核目前的模擬來源) 讀這次 GUI 的 session log。
 
-硬體：有硬體副作用前，確認相關接線、裝置模式、適用限制及當次授權。沿用仍有效的已確認資訊；關鍵條件缺失時先問使用者，只推進不依賴該缺口的操作。
+有硬體副作用前，核對仍有效的接線、裝置模式、限制與當次授權。缺少會影響操作的條件時先問使用者，只推進不依賴該條件的操作。
 
-完成條件：已確認所連環境、操作對象與 live operation；下一個操作需要的硬體條件與授權已核對，或已暫停等待必要輸入。
+完成條件：所連環境、操作對象與 live operation 已核對；下一步所需的硬體條件與授權已確認，缺項則暫停等待必要輸入。
 
 ## 2. 選擇 MCP 入口與 tab
 
-契約：工具選擇與共用 execution 生命週期以 server instructions 為準，參數與回覆以工具描述及 [Measure MCP 契約](../../../lib/zcu_tools/mcp/measure/README.md) 為準。日常量測先找符合目標的 recipe，讀 schema 與 `recipe_guide(adapter)`。已有資料先用 `tab_analyze`，互動分析用 `tab_interact`，不為分析重做量測。Client 延後載入 tools 時先搜尋 recipe 或共用分析／控制工具。其餘 setup、cfg、保存、寫回與排查先 `rpc_list`、`rpc_describe`，再 `rpc_call`；這些入口不是權限模式。
+工具選擇與共用 execution 生命週期依 server instructions。Client 延後載入 tools 時，先搜尋 recipe 或共用分析／控制工具。參數與回覆查工具描述及 [Measure MCP〈固定工具與 RPC〉](../../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc)。依其 [〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/README.md#日常與細部操作) 選符合目標的 recipe 或細部 RPC。執行 recipe 前，按 server instructions 讀 schema 與 `recipe_guide(adapter)`；分析既有資料與接手互動分析，分別查 [〈分析、互動與寫回〉](../../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回) 的 `tab_analyze` 和 `tab_interact`。按 [Measure task〈開 round ticket〉](../measure-task/SKILL.md#3-開-round-ticket) 決定是否需補量測。
 
-啟動 recipe、`answer_and_wait` 與 recipe 的 `tab_interact` 的 `done` 預設等下個問題、互動或終態至多 300 秒。`timeout=0` 在啟動或送出命令獲確認後立即回進度，可用同一 execution ID 呼叫 `wait` 接續。Stdio server 同步處理，client deadline 需涵蓋命令確認、等待及傳輸回覆。`device_setup` 最多等 300 秒，需要較短等待或非同步裝置 setup 時，依 [Setup 工具](../../../lib/zcu_tools/mcp/measure/README.md#setup-工具) 使用完整 Info cfg 與原生 RPC。
+需要調整等待或接續同一 execution 時，讀 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。裝置 setup 的等待與非同步入口另見 [〈Device setup 的等待〉](../../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
 
-Tab：新建或重用工作頁、再次呼叫同 adapter 的 recipe、保存不完整或清理 tab 時，讀 [Tab 生命週期](references/tab-strategy.md)。
+新建或重用分頁、再次執行同 adapter recipe，依 [Tab 生命週期〈新建或重用〉](references/tab-strategy.md#新建或重用)。建立 point 時沿用 Global 或別的 point 的內容，或自己把值抄過來時，依 [Tab 生命週期〈複製 point 時檢查過時參數〉](references/tab-strategy.md#複製-point-時檢查過時參數) 當場檢查。
 
-Guard：依操作讀相關完整觀察。Tab 用 `tab.snapshot`，SoC 用 `soc.info(include_cfg=true)`，裝置用 `device.snapshot`。Cfg 寫入與 Run 前另讀 `draft_read(target={"kind":"tab","tab_id":…}, path=[])` 的目前 input、values 與 errors。Guard 以這些完整觀察為依據。
+Guard 依操作需要讀完整觀察：tab 用 `tab.snapshot`，SoC 用 `soc.info(include_cfg=true)`，裝置用 `device.snapshot`。Cfg 寫入與 Run 前再依 [Measure MCP〈Tab cfg 協定〉](../../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定) 讀根草稿的 input、values 與 errors 作 guard；摘要不能代替這些觀察。
 
-Point 檔案編輯前確認自己是 holder，再依 [Point 檔案讀寫](../../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫) 讀取、編輯與 reload。檔案系統不檢查 GUI 控制權，不能因為可以寫檔就省略確認。
+讀寫作用中 point 的參數、library 或 aliases 前，依 [Measure MCP〈Point 檔案讀寫〉](../../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫) 取得檔案與已安裝版本。直接編輯前依該節確認 holder，編輯後呼叫 reload，依回覆的 revision 核對安裝；watcher 先安裝時也依該節核對。再把證據交回 round。
 
-沿用值：來源記錄含 `cloned_from`、準備用於量測或校準時，依 [沿用值驗證](references/tab-strategy.md#沿用值驗證) 核對來源與適用性。
-
-完成條件：入口與 schema 已核對，tab 選擇與必要 guard 已完成；沿用值已有驗證證據，或依賴它的操作已暫停。
+完成條件：入口、schema、tab 選擇與必要 guard 已核對，複製來的過時參數已重新校準，或仍暫停使用。
 
 ## 3. 執行並核對保存
 
-按目前工具契約執行讀取與變更。步驟已確定、無需中途判讀時批次操作；下一步取決於新證據時停在判斷點。同一 live resource 的多個執行者須先安排操作順序。
+步驟已確定且無需中途判讀時批次操作；下一步依賴新證據時停在判斷點。共用同一 live resource 時先安排執行順序。
 
-保存或 writeback 前核對目標，回覆後逐項核對實際產物與寫入結果。依 Tab 生命週期處理保存缺口。把 execution、op、run_id、結果與 artifact 位置交回 Measure task 的當前 round，供後續裁定使用。保留已知 execution ID；全域 status 只列活躍項目與最近 10 筆終態 recipe，不是完整歷史。用 `status(execution, detail="full")` 看捕捉的 native 證據；等待完整接續用 `wait(execution)`，不是只等 GUI operation 的 `wait(op)`。Save 要看各 output 的 status／error，run_id 或預留路徑不證明已存檔。重分析會替換同 pane 的圖，需要比較時先保存舊圖。
+保存或 writeback 前核對目標；只批准部分寫回時，逐項核對授權並明確傳入所選 items。回覆後依 [Measure MCP〈分析、互動與寫回〉](../../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回) 核對逐項寫回及保存收據。要比較同 pane 的新舊分析，或保存不完整時，讀 [Tab 生命週期〈證據保存與補救〉](references/tab-strategy.md#證據保存與補救)，查舊證據留存及缺項的處理步驟。
 
-直接編輯 point 檔案後，依 [Point 檔案讀寫](../../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫) 確認候選已安裝，將檔案路徑與已安裝 revision 證據交回當前 round。
+保留 execution ID；全域 status 不是完整歷史。需要完整的原生證據或要區分等 execution 和等 GUI operation 時，按 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆) 查詢。把可追溯的操作、結果、實際產物位置及失敗／未知項目交給 [Round〈Round 模板〉](../measure-task/references/round.md#round-模板)。
 
-完成條件：本次操作有可追溯的結果與實際保存位置；直接編輯的 point 候選已確認安裝，或已記錄失敗／未知、保存缺口及待確認事項。
+完成條件：round 能追溯操作結果與已確認的保存位置；直接編輯的 point 有安裝證據或已記為失敗／未知，保存缺口及待查事項亦已列出。
 
 ## 4. 處理逾時、斷線與 stale
 
-遇到逾時、斷線、busy、stale 或缺少完成回覆時，先讀 status、相關 snapshot 與確認保存的檔案。Client timeout 不取消操作，不自動重跑 recipe 或 mutation。Run 回 `failed` 但訊息說資料已保留時，先 Save，不重新量測。分辨操作已完成、仍在執行、失敗或狀態未知，再決定後續動作。Operation handle 屬於目前 GUI 連線 generation；execution ID 只屬於目前 MCP server session。GUI 重連後從 status 重新發現 handle，不沿用舊 op。新 MCP session 的舊 execution ID 只作上次觀察的線索。
+逾時、斷線、busy、stale 或缺完成回覆時，先查 status、相關 snapshot 與確認保存的檔案。區分已完成、仍執行、失敗與未知，再決定下一步。只有確認未執行或已失敗，且重試仍在授權內，才考慮重送；未知時保留暫停，記已核對的範圍與缺口並求助。
 
-Post `result_read` 失敗時，先讀 `tab.snapshot`，比對 `post_analysis_state.source_operation_id` 與回覆的 `recovery.params.operation_id`。不同則回報 superseded，不拿新結果代替舊結果。相同才用 `rpc_call(method=recovery.rpc, params=recovery.params)` 讀回。該 route 也會拒絕比對後發生的 replacement race，不重跑分析修復讀取。
+Run 回 `failed` 但訊息說資料已保留時，先 Save，不重新量測。
 
-寫回回覆為 unknown 時，先查回覆中 `recovery` 的 `tab.writeback_receipt`，核對 submission_id、已確認項目與固定目的地。逾時不等於寫入失敗，不據此重送。取消只代表已請求停止，用 wait/status 確認 cleanup 終局。結束 MCP session 只會斷線，不關閉 GUI，也不保證硬體停止。
+- Client timeout：工作不因等待逾時取消；按 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆) 查當次狀態，不自動重跑 recipe 或 mutation。
+- GUI 重連：依 [Measure MCP〈連線與觀察〉](../../../lib/zcu_tools/mcp/measure/README.md#連線與觀察) 從 status 重新找 handle，不沿用舊 op。舊 execution ID 在新 MCP session 只作觀察線索，不能接續。
+- Post `result_read` 失敗：依 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆) 以 snapshot 核對結果來源後讀回。來源已被取代時回報 superseded，不重跑或拿新結果代替。
+- 寫回狀態 unknown：依 [Measure MCP〈分析、互動與寫回〉](../../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回) 用回覆的 recovery 查收據，核對 submission、已確認項目及固定目的地，再決定後續處理。
+- Reload 驗證失敗、revision mismatch 或 watcher 已安裝候選：依 [Measure MCP〈Point 檔案讀寫〉](../../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫) 判斷；非 holder 不重送。
+- Cancel 只請求停止，用 wait/status 確認 cleanup 終局。結束 MCP session 前先確認 [Measure MCP〈傳輸與關閉〉](../../../lib/zcu_tools/mcp/measure/README.md#傳輸與關閉) 的斷線界線，不能把斷線當停止。
 
-Reload 驗證失敗、revision mismatch 或 watcher 先安裝候選時，依 [Point 檔案讀寫](../../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫) 判斷下一步；非 holder 不重送。
-
-只有確認尚未執行或已失敗，且重試仍在授權內時，才決定是否重送。執行狀態未知時，記錄已核對的範圍與不確定性並求助，保持相關操作暫停。
-
-完成條件：每個未結操作都有目前狀態與後續處理；未知狀態已交回任務紀錄，並指出需補哪個確認。
+完成條件：每項未結操作都有目前狀態與後續處理，狀態未知的已回報到任務紀錄並列出還缺哪項確認。
 
 ## 5. 處理使用者中斷與接手
 
-中斷：使用者中斷量測時，僅保存必要狀態並等待使用者說明，後續自主執行與分析維持暫停。取得新的接續指示後，再依 Measure task 恢復流程核對現況。
+使用者中斷時只保存必要狀態，等待新指示才繼續。使用者接手或更正設定後，以現況與新指示判斷下一步。兩種情況都依 [Map〈恢復與交接〉](../measure-task/references/map.md#恢復與交接) 處理；該節涵蓋如何核對現況和保留使用者修改。
 
-接手：使用者接手 GUI 或提供修正後，重新核對設定、執行中操作與原假設的適用性。以現況與新指示選擇下一動作，保留使用者的修改。
+欠缺硬體資訊、操作風險或授權須由使用者決定時，交代觀察、已試操作、選項及待答問題。使用者離線時依有效 policy 處理；未獲授權的操作暫停。
 
-求助：缺失硬體資訊、操作風險或授權需要使用者決定時，說明觀察、已試操作、選項與待答問題。使用者離線時按有效 policy 處理，未獲授權的操作保持暫停。
+通知與背景執行只用 runtime 提供的能力；跨夜前確認程序可繼續與通知可送達。
 
-通知與背景執行只使用 runtime 已提供的能力。安排跨夜工作前確認程序存續與通知能力。
-
-完成條件：停止位置、未結操作與接續條件已交回任務紀錄；暫停中的操作等待所需指示，接手後的下一動作以目前 GUI 狀態為依據。
+完成條件：任務紀錄已有停止位置、未結操作及接續條件，暫停的操作仍在等指示，接手後的下一步有 GUI 現況依據。

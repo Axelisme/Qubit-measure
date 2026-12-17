@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from decimal import Decimal
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -28,6 +29,16 @@ from .palette import (
     REMOVED_COLOR,
     REMOVED_MARKER,
 )
+
+
+def min_distance_percent_text(distance: float) -> str:
+    """Format a finite nonnegative distance fraction as a percent without its unit.
+
+    Shift the float's shortest round-tripping decimal, avoiding a second float
+    rounding when scaling the fraction by 100.
+    """
+    percent = Decimal(str(distance)).scaleb(2).normalize()
+    return format(percent, "f")
 
 
 class CrossSelectionPlot:
@@ -115,7 +126,8 @@ class CrossSelectionPlot:
     ) -> None:
         """Render exact view, kept/dropped points and optional latest changes.
 
-        Title shows kept/total, normalized distance/radius and radius in flux/GHz;
+        Title shows kept/total, distance as a percent, and radius in normalized
+        units and in flux/GHz;
         the figure layout is refitted so both title lines stay inside it.
         Changes use hollow added points, removed crosses and counts, and the
         band the stroke's brush swept along its whole path.
@@ -135,7 +147,8 @@ class CrossSelectionPlot:
         )
         info = (
             f"Selected {np.count_nonzero(kept)}/{kept.size}; "
-            f"min_distance {state.min_distance:g}; width (radius) {state.width:g}\n"
+            f"Min distance {min_distance_percent_text(state.min_distance)} %; "
+            f"width (radius) {state.width:g}\n"
             f"Radius = {state.width * self._x_span:g} flux / "
             f"{state.width * self._y_span:g} GHz"
         )

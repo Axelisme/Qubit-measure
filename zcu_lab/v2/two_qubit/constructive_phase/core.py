@@ -414,7 +414,7 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
         ),
         result_type=ConstructivePhaseResult,
         cfg_type=ConstructivePhaseCfg,
-        # ADR-0069: Replacing drive with gate requires a new cfg major.
+        # ADR-0063: Replacing drive with gate requires a new cfg major.
         cfg_schema_version="7.0",
         tag="two_qubit/constructive_phase",
         result_builder=restore_result,

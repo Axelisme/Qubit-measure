@@ -1,24 +1,9 @@
+**讀者：** framework-dev。接上互動分析 Session，區分已提交狀態、指標預覽與終局。
+
 # Shared interactive analysis
 
-**讀者：** framework-dev。共用互動分析的 state、Undo 與命令契約。
+本套件不依賴 Qt。[`Session`](session.py) 在 owner loop 保存 detached state，提供訂閱和單步 Undo；[`plugin`](plugin.py) 定義 typed actions 與命令。Undo 取回上次記入歷史的提交前快照並消耗該步，不產生 Redo。`record_undo=False` 的提交不更換此快照。外部變更使快照過時時，owner 可呼叫 `clear_undo()`，不換現行狀態。關閉輸入後拒絕 mutation，dispose 後連讀取也拒絕。
 
-This Qt-free module owns detached state, owner-loop publication, subscriptions,
-single-level undo, typed actions and command declarations for GUI applications.
-Application services own sessions and terminal operation settlement.
-Frontends own pointer preview and presentation, not a second committed state.
-Domain plugins supply state, actions and terminal validation.
+Domain plugin 定義 state 和 action。`PluginDefinition.finish()` 驗已提交快照，成功才關輸入，再從該快照建領域結果。組結果失敗不重開輸入。這不是 operation 結算：發布結果與釋放 operation 資源歸 app service，frontend 只持指標預覽與畫面。接線範例見 [Measure `AnalyzeService.finish_plugin`](../app/measure/services/analyze.py)：輸入已關後發生建構錯誤時，該 service 拆 Session、回收圖與 lease，再發布失敗。[ADR-0067〈Adapter capability 與事件〉](../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)說明互動責任；[ADR-0072〈模組定位〉](../../../../docs/adr/0072-module-boundaries.md#模組定位)界定依賴方向。
 
-Session undo consumes the snapshot before the last successful commit.
-It does not create redo. When an external change makes that snapshot invalid,
-the owner can call `Session.clear_undo()` without replacing the current state.
-Closed input rejects mutations; disposal rejects reads.
-Measure uses the shared contracts without changing its wire commands.
-
-`SharedFluxPickPlugin` supplies two actions for Measure and fluxdep.
-`set_lines` installs `(half, integer)` in device units and rejects nonfinite or
-coincident positions. `conjugate` toggles translation of the pair on a line move.
-Frontends apply the minimum spacing only during pointer drags; the `move_line`
-command does not push lines apart. Swap and single-flight Auto Align use
-`set_lines`. Auto Align installs positions against the latest snapshot, retains
-its current flags, and ignores closed input. Terminal validation uses the same
-line rule; the injected app binding constructs the result.
+[`SharedFluxPickPlugin`](flux_pick.py) 的 `set_lines` 收 `(half, integer)`，以裝置原生單位提交兩條有限且不重合的線。`conjugate` 收布林值，決定後續移動是否一起平移兩線。指標拖曳才用最小間距，`move_line` 不自動推開兩線。Swap 和同時只允許一筆的 Auto Align 都經 `set_lines`；Auto Align 完成時套到最新快照並保留其當前 flags，輸入已關閉則略過。終局沿用同一線位檢查，結果由注入的 app binding 建立。要接數值格，見 [`FluxPickFields`](../widgets/flux_pick_fields.py)。

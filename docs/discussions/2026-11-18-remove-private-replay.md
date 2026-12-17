@@ -16,34 +16,18 @@ basis:
 
 ## 結論
 
-2026-11-18，使用者選「A」，移除 FTF 與 single-fluxonium 的 private replay，不留讀取或轉換舊 archive 的入口。除錯改讀 debug capture manifest。它記下 Engine 輸入、每列實際 routes，以及 acquire 成敗、seed／sequence、每輪 DC、model identity 和有效設定。使用方式見 [模擬器的 debug capture](../../lib/zcu_tools/simulators/README.md#debug-capture)。
+2026-11-18，使用者裁定移除 FTF 與 single-fluxonium 的 private replay，沒有保留讀取或轉換舊 archive 的入口。除錯改讀當次的 debug capture manifest，不再要求逐位重算。
 
 ## 問題
 
-開發動態維度時，逐位重算要求存下選到的維度，還一度迫使求解採用一致的形狀，把 pilot 門檻從 8 條 timeline 提到 16 條。數值改動還得更新 replay 版本和 metadata。這條路徑約有 560 行程式、740 行專用測試。GUI 與 `zcu_lab/` 都不呼叫它。
+當時兩個環境有各自的 `replay_round`。Archive 保存已量化的控制、模型與有效設定、版本，以及各輪的裝置快照與可交還數值模組的 opaque 收據，不存 IQ 或 density。`d45e87637` 的 FTF replay 測試把重算後的 state counts 和通道總和逐位比對，也另驗整合取數重算出的 raw shots。
 
-使用者指出成本放錯了地方：「关于 replay 啊之类的其他成本，拜托你以优化的效率为优先，而不是这些其他的细枝末节的仪式、一些储存格式。你如果迁就它的话，优化很难做啊。」
+開發動態維度時，replay 須保存每次選到的維度。它還一度要求求解使用一致的形狀，使啟動 pilot 的門檻從 8 條 timeline 提到 16 條。[動態維度的前置成本取捨](2026-11-18-ftf-dynamic-dimension.md)記使用者後來否決 16 條且不保留 pilot 解的方案。數值改動也得更新 replay 版本與 metadata。檢查 `d45e87637` 時，這個入口約有 560 行程式和 740 行專用測試，GUI 與 `zcu_lab/` 都未呼叫。
 
-使用者接受把過程資訊存下來：「我自己认为，好，你有一个可以打开的 debug 模式，然后会把过程中的一些结果把它 dump 到一个资料夹或者一个档案里啊，这可以。但要求完全 replay 从自完整的算法就有点超过咯。呃，你需要的资讯应该本身就在 dump 的结果里了。如果你会需要 replace 多余的资讯、多余的算法，那就是你 dump 的资料不够多嘛。」
+使用者認為資訊應直接寫在可開關的 debug dump 裡。若還得重跑額外算法才查得到，就該補 dump，不該讓優化配合舊存檔。只刪 FTF 可讓 FTF 求解不必遷就 replay，但 single-fluxonium 仍需要共用 archive 與版本核對。凍結 replay、讓用了新優化的 round 回報不支援，雖不必立刻改存檔，仍得逐一判斷數值改動會不會破壞舊 archive。[退役 ADR-0077](../adr/retired/0077-numerical-plans-and-replay.md)移除的是 Engine 的 numerical planner 與 checked plan replay，不是這套環境取數的 archive；相同的是都不為重算保留舊入口。
 
-## 考慮過的選項與比較
+## 改用哪份資料
 
-| 選項 | 代價 |
-| --- | --- |
-| A：刪除兩個環境的 private replay，以 debug capture 補足判斷資訊 | 可以檢查當時的輸入和路由，不再保證用舊 archive 重算。也不必為重算改動求解。 |
-| B：只刪 FTF 的 private replay | FTF 不再為 replay 改動求解，但 single-fluxonium 仍需要共用 archive 與版本核對。 |
-| C：凍結 private replay，新優化碰到的 round 回報不支援 | 不必立刻改存檔，卻仍要判斷哪些數值改動讓舊 archive 無法重算。 |
+候選 `c6f6582f7` 的 manifest 記錄 Engine 輸入與各列實際 route；此次只補除錯所需的 acquire 與 round 資訊，包括成敗、seed／sequence、每輪 DC、model identity 和有效設定。該版測試核對 FTF 的 direct finish 仍為 acquire 外的 round 發布實錄，且 telemetry 指回該檔。[所選維度與 pilot 診斷](../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)及 [sampled RWA 抽查](../../lib/zcu_tools/simulate/evolution/README.md#engine-capture)由做出各項判斷的改動各自記錄。
 
-ADR-0077 曾移除 numerical planner 與 checked plan replay。這次遵循同類做法：不用保留專供重算的格式來替代實際的診斷資訊。
-
-## 被否決的選項與理由
-
-使用者對三個選項答「A」。B 留下共用模組和 single-fluxonium 的版本核對。C 仍讓數值改動牽動 replay 的可用性。兩者都保留了這次要移除的成本。
-
-## 留下的問題
-
-動態維度所選的維度與 pilot 數據、sampled `multitone_rwa` 的抽查結果，由做出各項判斷的改動自行記錄。本次只補除錯所需的 acquire 與 round 資訊。
-
-## 依據
-
-檢視 main `d45e87637` 上仍在使用的 replay 入口，以及移除後的候選 `c6f6582f7`。原始工作檔未入庫。模組定位見 [ADR-0072](../adr/0072-module-boundaries.md#模組定位)；整數時間契約見 [ADR-0084](../adr/0084-simulation-integer-time-base.md)。同類先例見 [退役的 ADR-0077](../adr/retired/0077-numerical-plans-and-replay.md)。
+現行入口見 [模擬器 debug capture 的啟用和讀取方式](../../lib/zcu_tools/simulators/README.md#debug-capture)。除錯資料的模組歸屬見 [ADR-0072〈模組定位〉](../adr/0072-module-boundaries.md#模組定位)。另見 [ADR-0097〈Debug 接線〉](../adr/0097-simulation-environment.md#debug-接線)的現行優化原則，及 [ADR-0084〈取捨與範圍〉](../adr/0084-simulation-integer-time-base.md#取捨與範圍)的舊 request 格式相容性取捨。原始工作檔未入庫。

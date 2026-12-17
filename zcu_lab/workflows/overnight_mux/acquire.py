@@ -21,7 +21,7 @@ from zcu_lab.v2.support.mux import averaged_mux_signal
 from zcu_lab.v2.support.mux_coherence import MuxCoherenceResult
 
 
-# ADR-0069: All mux acquisition paths here use the builder's first-shot default.
+# ADR-0083: All mux acquisition paths here use the builder's first-shot default.
 def run_mux_t1(cfg: MuxT1Cfg, *, context: RunContext, retry: int) -> MuxT1Result:
     """Acquire simultaneous pi pulses, shared wait and mux readout.
 

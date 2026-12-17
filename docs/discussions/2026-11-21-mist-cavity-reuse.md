@@ -12,23 +12,23 @@ basis:
 
 ## 結論
 
-`mist/flux_dep` 在正常參數下的 FTF Run，從 281.5 s 降到 163.3 s。做法是讓 ADC 既有的腔場 memo owner 也收錄 flat span 求解出的各 state 端點場，不再只收二階矩。FTF 照舊選態、建 Stark／dephasing shift，並把場傳給下一段，不組 ADC 的 key。這放寬了 ADR-0078「末態場不進 memo」的一部分；主分支選擇與 shaped／callable 路徑仍不進 memo，projective 路徑沿用既有的二階矩 memo，不收錄端點場。
+2026-11-21，designer 在不 push、不操作真實硬體的授權下決定讓 ADC 既有 memo 同時收錄 flat span 的二階矩與各 state 端點場，使用者同日追認。FTF 照舊選態、建 Stark／dephasing shift、把場傳給下一段，不組 ADC 的 key。主分支選擇和 shaped／callable 求解未加入 memo。
 
-這是 designer 依使用者授權（「我授权你的范围除了 push 还有真实硬体之外都可以做」）做的代裁，使用者尚未覆核。
+當時只放寬 MIST。後續[projective 共用的裁決與 MIST 容量對照](2026-11-21-projective-span-reuse.md)才讓 projective 共用合併解，並調整 FTF 的 composition 容量。這裡的 64 MiB 是當時兩種 ADC 產品的合計，不是後續 FTF 容量。
 
 ## 問題
 
-在正常參數下（seed 123、101 bias × 101 gain、1000 reps × 10 rounds），`mist/flux_dep` 跑完要 281.5 s，其中讀出 246.1 s，目標是 3 分鐘內。定位結果：
+在原表的完整 `mist/flux_dep` Run（比對版本與條件列在〈結果〉），光讀出經過 246.1 s。此估算仍用整個 Run 的 3 分鐘目標；[同日改用的核心耗時口徑](2026-11-21-simulator-core-time.md)不能用這張表回判。定位結果：
 
 - 既有的 `CavityAverageCache` 在 40,804 次查詢中零命中。key 含 pulse 振幅，而 probe 開始前的兩段 span 在不同 gain 下振幅不同，但這些 pulse 在 span 結束前都還沒作用。
 - 不比對這種 solver 讀不到的振幅時，二階矩、端點場與 `SegmentShift` 各有 20,200 次可重用。
-- 只重用二階矩，毛省上限是讀出的 37.88%，但要達標需要 41.25%。所以端點場也必須能重用。
+- 當時估計只重用二階矩最多能省下讀出耗時的 37.88%。若其他部分不變，整趟 Run 要進 180 秒，須省讀出的 41.25%。所以端點場也必須能重用。
 
 ADC 公開的入口只有平均值，FTF 沒辦法在不複製 ADC 規則的情況下判斷兩段 span 是否等價。
 
 ## 考慮過的選項與比較
 
-- **A：ADC 給一個 opaque 的等價 key，FTF 在自己的 composition 內重用整段 span 的產物**（平均值、端點場、shift）。ADC 的 memo 契約不用改，但同一份 ADC 數值會由 ADC 和 FTF 兩個 owner 各存一份，而且兩份的總記憶體沒有界線。
+- **A：ADC 給一個 opaque 的等價 key，FTF 在自己的 composition 內重用整段 span 的產物**（平均值、端點場、shift）。ADC 的 memo 契約不用改，但ADC 和 FTF 會各存一份同樣的 ADC 數值，違反單一 owner 規則，兩份合計也沒有記憶體上限，因此未採用。
 - **A′：ADC 擁有 flat span 結果的重用**（採用）。ADC 的單一 owner 在一次求解中記下二階矩和所有 state 的端點場：
   - key 由 ADC 定義，只忽略 span 結束前都未作用的 pulse 振幅，只在初始時間等於 span 起點時收錄；
   - 兩種產品合計 64 MiB，滿額不收錄、不逐出；
@@ -38,25 +38,19 @@ ADC 公開的入口只有平均值，FTF 沒辦法在不複製 ADC 規則的情�
 - **B：只讓既有的二階矩 memo 命中。** 改動最小，但毛上限 37.88% 低於門檻。
 - **C：FTF 自己組 ADC 的 key。** FTF 要懂 ADC 的時間邊界、carrier 與切段規則，兩處日後可能不一致。
 
-挑戰時，A 被指出三點：和「單一 owner」的界線沒說清楚；「全段 flat、span 結束前沒有作用中的 drive」只是一個 guard，不是完整的等價證明；新增產品的總記憶體沒有界線。A′ 是挑戰中提出的變體，它讓每個模組只快取自己的數值。
-
-## 被否決的選項與理由
-
-- A：同一份 ADC 產品會由兩個 owner 保留，違反 ADR-0078〈算法內聚，共用數值有單一 owner〉。
-- B：毛上限低於門檻，第 6 步達不到。
-- C：ADC 的規則會被複製到 FTF。
+審查另指出「全段 flat、span 結束前沒有作用中的 drive」只是 guard，不能當完整等價證明。精確鍵判斷結果能否重用；由 ADC 單獨保留 ADC 結果才避免兩層各存一份。
 
 ## 先例與立場
 
-- ADR-0078〈算法內聚，共用數值有單一 owner〉，使用者 2026-10-21「前兩個採用建議」：
+- 使用者 2026-10-21 的 [ADR-0078〈算法內聚，共用數值有單一 owner〉的現行條文](../adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner) 裁決：
   - 遵循的部分：ADC 擁有、lossless key、64 MiB 上限、一次 composition 的壽命、FTF 不組 key、主分支選擇與 shaped 路徑不進 memo。
   - 放寬的部分：「末態場不進 memo」只放寬到 ADC 自己算出的各 state 端點場。
-  - 理由：該裁決寫明的理由全部保留，ADR 也沒有寫排除端點場的獨立理由；而只重用二階矩達不到門檻。
-- ADR-0078〈先保證正確，再優化瓶頸〉：遵循。驗收要求重用前後同 seed 的輸出一致。
+  - 理由：單一 owner、精確鍵、有界容量與一次 composition 的限制不變；舊 ADR 沒有單獨說明為什麼排除端點場，只重用二階矩又達不到門檻。
+- 當時依 ADR-0078〈先保證正確，再優化瓶頸〉，驗收要求重用前後的同 seed 輸出一致。現行 ADR 已更新驗收與兩路容量，不是當時條文的快照。[ADC 的 flat span 數值契約](../../lib/zcu_tools/simulate/adc/README.md)仍可查精確鍵、拒收和滿額行為。
 
 ## 結果
 
-落地候選的正式排他重測（clean commit、CPU 0–7 排他、9 份 fixture 的 hash 與原表相同）：
+原表與落地候選各按當時正常參數量一個完整 `mist/flux_dep` Run（seed 123、101 bias × 101 gain、1000 reps × 10 rounds）。候選 `767c478b` 為 clean commit、CPU 0–7 排他，9 份 fixture hash 與原表相同。工作基準為 `0fb47e36f`；本文沒有記原表的執行 commit。
 
 | 秒 | 原表 | 落地候選 |
 | --- | ---: | ---: |

@@ -45,7 +45,6 @@ from ._secular import secular_bath_ode
 from ._single_tone_bath import (
     CarrierClock,
     GroupedSingleToneBath,
-    prepare_grouped_single_tone,
 )
 from ._workload_facts import rwa_topology, secular_bath
 
@@ -332,6 +331,7 @@ def _build(
         int(table.tone_port[row, 0]),
         float(table.tone_frequency_ghz[row, 0]),
     )
+    gain = float(table.tone_amplitude[row, 0])
     graph = phase_graph(model, (port,), (frequency,), context.work_plan, retention)
     original = rwa_coefficients(
         model, (port,), (frequency,), retention, work_plan=context.work_plan
@@ -344,20 +344,29 @@ def _build(
     energies = model.energies_ghz + graph.charges[:, 0] * frequency
     energies = energies - energies[0]
     h = np.diag(energies).astype(np.complex128) + interaction_hamiltonian(
-        0.0, energies, coefficients, np.array([complex(table.tone_amplitude[row, 0])])
+        0.0, energies, coefficients, np.array([complex(gain)])
     )
     topology = rwa_topology(graph, context.work_plan)
-    kick = rwa_kick_coefficients(
-        model, port, frequency, float(table.tone_amplitude[row, 0]), retention
-    )
+    kick = rwa_kick_coefficients(model, port, frequency, gain, retention)
     kick.setflags(write=False)
     if model.coherence_groups:
         # ADR-0078: get the shifted model's complete bath, including transfer.
         grouped = secular_bath_ode(model, include_transfer=True)
         if len(grouped.transfer_coefficient):
             return _GroupedBlock(
-                prepare_grouped_single_tone(
-                    h, graph.charges[:, 0], topology.labels, grouped, frequency
+                context.work_plan.single_tone_sectors().prepare(
+                    h,
+                    graph.charges[:, 0],
+                    topology.labels,
+                    grouped,
+                    frequency,
+                    # At t=0 the retained off-diagonal depends only on the
+                    # exact graph and gain; the full content key includes bath lines.
+                    structure_identity=(
+                        graph.identity,
+                        model.content_identity,
+                        gain.hex(),
+                    ),
                 ),
                 kick,
             )

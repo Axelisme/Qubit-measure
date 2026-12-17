@@ -112,8 +112,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             30.0,
             "Start post analysis on the tab's PRIMARY analyze result via tab_analyze. "
-            "Returns operation_id, result_read_timeout_seconds (5 seconds plus "
-            "5 per measured tone, capped at 60), source-bound recovery, "
+            "Returns operation_id, result_read_timeout_seconds (fixed at 60 seconds), "
+            "source-bound recovery, "
             "interactive=false, complete params and "
             "invalidated_on_success (post.writeback when previously present). "
             "Invalidation applies only on successful completion. "

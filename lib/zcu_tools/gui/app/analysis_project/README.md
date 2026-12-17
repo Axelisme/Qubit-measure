@@ -1,72 +1,49 @@
-# Analysis project
+**讀者：** framework-dev、agent。為分析 app 組裝選填的 global 寫回目標，或讀取使用者選取的原始譜。
 
-**讀者：** framework-dev、agent。從既有 Result entry 找到可分析的 fluxonium 元件，組裝選填的寫回目標，並查找兩個分析 GUI 共用的讀譜選擇。
+# Analysis project
 
 ## Quick start
 
-從已開啟的 `ResultEntry` 取得[合法元件](#fluxonium-元件與分析目標)。腳本直接從 `zcu_tools.gui.app.analysis_project.core` 匯入 [`fluxonium_components`](#fluxonium_components)：
+腳本用 [`open_analysis_entry`](#open_analysis_entry) 及 [`ExportTarget`](#exporttarget) 從既有 entry 選寫回元件。已持有 `ResultEntry` 時，可傳 `snapshot(entry.parameters())` 給 [`fluxonium_components`](#fluxonium_components) 列候選。先[註冊 lab components](../../../../../zcu_lab/README.md#lab-組裝與註冊)。只輸出檔案時不必開 entry。
 
-```python
-from zcu_tools.gui.app.analysis_project.core import fluxonium_components
-from zcu_tools.resources.entry import ResultEntry, snapshot
+## 選填的寫回目標
 
+[`EntryQubitFields`](export_fields.py) 供兩個 GUI 共用。Entry 路徑指向既有目錄本身；不掃描 Result root，也不建立 entry 或 Database。成功開啟後，Qubit 按 global 文件順序列 fluxonium。有效的 `qubit` alias 只作預選；沒有可用 alias 就由使用者明選。不合法的路徑或沒有候選時，在欄旁說明。兩欄都空白只寫輸出檔；只填一欄會擋下 Export。
 
-def analysis_candidates(entry: ResultEntry) -> tuple[str, ...]:
-    return fluxonium_components(snapshot(entry.parameters()))
-```
+[`SavePathField`](export_fields.py) 是兩個 GUI 的輸出欄，起初留空。有值時 Browse 使用欄位展開後的路徑；空白時從程序工作目錄開始，並用 caller 的 `default_name` 預填檔名。共用的 [`default_output_name`](__init__.py) 在來源檔的 stem 後加 suffix；`data.h5` 改取父目錄名，沒有來源就留空。輸出與 Entry 欄都接受 `~`。用輸出的 Browse 選既有檔或連結會要求確認；直接填路徑不另詢問。兩個 core 共用 [`validate_export_destination`](core.py)：父目錄須存在，輸出不能是目錄，也不能直接或透過連結指向所選 entry 的 global 檔。
 
-[Fluxdep](../fluxdep/README.md#entry-and-export) 與 [dispersive](../dispersive/README.md#匯出) 都以路徑寫檔，只在 Export 區填 Entry 和 Qubit 才更新 global。
+## 選擇原始光譜
 
-## Learn
+[共用 Source 區](../../widgets/README.md#spectrum-load)負責檔案及資料夾瀏覽。這裡的 [`NativeSpectrumDialog`](#nativespectrumdialog) 加上 native 變數、儀器軸與兩種格式共用的 Device 欄。Native 資訊列列實驗名、point、開始時間；Labber 列軸與單位且可選頻率軸。預覽和載入使用同一組軸角色。各 app 在記憶體各自保存對話框的瀏覽位置，關閉程序不寫入偏好。裝置名稱與單位是否適用由 app 決定：[Fluxdep Load](../fluxdep/README.md#領域邊界不碰-experimentv2) 與 [Dispersive one-tone Load](../dispersive/README.md#以-predictor-投影-one-tone)分別記各自限制。
 
-### Fluxonium 元件與分析目標
+格式選擇與讀取失敗的回報見 [`datafile.read_spectrum_source`〈Labber〉](../../../datafile/README.md#labber)；分析端用 [J1 的光譜投影](../../../analysis/fluxdep/README.md#j1-read-and-project-the-spectrum)。[`project_native_spectrum`](../../../analysis/fluxdep/native.py) 說明明選軸的驗證，不從 cfg 或實驗定義推測。`spectrum_display_name` 只截取 POSIX 或 Windows 路徑的「上層目錄/檔名」；純名稱照原文顯示。不更改識別或讀檔。
 
-腳本拿到 global 參數文件後，只需知道哪些元件可分析。[`gui.app.analysis_project.core.fluxonium_components`](#fluxonium_components) 是框架唯一判斷 fluxonium kind 的地方，不讀 alias，也不持有 GUI 狀態。
+## 中性模組的依賴
 
-兩個 app 用 `SavePathField` 顯示 Predictor（fluxdep）或 Output（dispersive）。它和 `EntryQubitFields` 的 Entry 都接受 `~`，Browse 也以展開後的位置為起點。從輸出檔的 Browse 選到既有檔或連結時先確認；直接填路徑不另外詢問。寫檔前，兩個 core 都用 `validate_export_destination` 驗證上層目錄存在、路徑不是目錄，也不是所選 entry 的 global 檔。
-
-兩個 app 共用的 `EntryQubitFields` 從 `export_fields.py` 把 Entry 和 Qubit 欄位放在 Export 表單，不依賴任一分析 app。它用 `open_analysis_entry(Path(...))` 唯讀開啟指定目錄，再列出 fluxonium。有效的 `qubit` alias 只做預選，其他情形由使用者選擇。兩欄皆空不寫回，只填一欄則停用 Export。`ExportTarget(entry, component)` 在選取時驗證元件名稱和 kind，匯出以新讀取的 global 再驗證一次。
-
-`resources.entry.ResultEntry` 擁有 global 參數的 `parameters()`。分析匯出不從 entry 推導 predictor 或 dispersive 檔路徑。兩個 app 與 Notebook 的匯出都不寫 ledger，也不呼叫 Database Save。App 不建立新 entry，不從 chip／qubit 推導舊兩級 project 路徑，不掃描 result scope，也沒有 `params.json` CLI 或 Notebook `params.json` fallback。
-
-### 選擇原始光譜
-
-用 [Source 區](../../widgets/README.md#spectrum-load) 的 **File…** 選單檔，或用 **Folder…** 及 ◀ ▶ 預覽資料夾。Native 的資訊列顯示實驗名、point 和開始時間；Labber 顯示軸名與單位。Labber 的 **Axis** 選定檔案中哪一軸是頻率。預覽、對齊參考線和載入都使用同一組軸角色。兩個 app 分開記住關窗時的位置，只保存在記憶體。重新開啟時不讀取上次停留的譜，按 ▶ 繼續。
-
-選了檔案不等於選了可供分析的二維譜。[`datafile.read_spectrum_source`](../../../datafile/README.md) 依檔頭回傳 `Container` 或 `LabberData`。宣告為 native 的檔案若讀取失敗，不改用 Labber。Native 的陣列與 metadata 來自同一個 `Container`。[`analysis.fluxdep.native`](../../../analysis/fluxdep/README.md) 負責把資料投影成 device-major 光譜，不推測 cfg 或容器布局。
-
-[`NativeSpectrumSelection`](#nativespectrumselection) 明示 native 變數與儀器軸。[`NativeSpectrumDialog`](#nativespectrumdialog) 預覽兩種格式，不讀 component 或 predictor。Caller 用 [`DeviceChoices`](#devicechoices) 提供可打字的 **Device** 下拉框初值和選項。Fluxdep [用已載入的譜](../fluxdep/README.md#領域邊界不碰-experimentv2) 提供建議名稱，另加 Type、**Alignment source:** 和對齊參考線。Dispersive [只接受 predictor 的儀器名](../dispersive/README.md#以-predictor-投影-one-tone)。
-
-Fluxdep 與 dispersive 使用共用的 `gui.app.analysis_project.spectrum_display_name(name)`。POSIX 或 Windows 來源路徑只顯示「上層目錄/檔名」。Fluxdep v3 從檔案還原來源身分；沒有路徑分隔符的名稱直接顯示。此函式不讀檔，也不改變呼叫者保存的身分。
-
-### 中性模組的依賴
-
-[ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的-entrycomponent-owner) 把 GUI 組裝與腳本共用的判斷分開。`zcu_tools.gui.app.analysis_project.core` 是單一模組，由 `.importlinter` 的 `analysis-project-core-no-gui` 檢查。它不 import Qt binding、GUI state、session、widgets、remote、GUI plotting、GUI 錯誤型別 `gui.expected_error`，或同 app 的其他模組，包括 controller 和 UI。`gui.app.fluxdep.core` 和 `gui.app.dispersive.core` 可 import 它。不經 GUI 的呼叫端只需提供路徑和可選的 `ExportTarget`。
-
-反方向有另一條限制。`shared-no-analysis-project` 禁止共用 GUI、session、remote、measure 與 workflows 依賴 `gui.app.analysis_project`。
+[ADR-0072〈分析 app 的輸出與寫回〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的輸出與寫回)界定共用目標及 app 匯出器的分工；[可執行投影](../../../../../docs/adr/0072-module-boundaries.md#可執行投影)列 `analysis-project-core-no-gui` 和 `shared-no-analysis-project` 擋住的匯入。
 
 ## Reference
 
 ### `fluxonium_components`
 
-`fluxonium_components(document: ParameterDocument) -> tuple[str, ...]` 依文件順序回傳 kind 為 `qubit/fluxonium` 或以 `qubit/fluxonium/` 開頭的元件名稱。不修改文件，不讀 alias。不需要 GUI 的呼叫端使用此[中性判斷](#fluxonium-元件與分析目標)。
+[`core.fluxonium_components`](core.py) 從參數文件按原序取 `qubit/fluxonium` 或其斜線分隔的子 kind。不讀 alias、不改文件。
 
 ### `open_analysis_entry`
 
-`open_analysis_entry(path: Path) -> ResultEntry` 唯讀開啟指定的 existing entry 目錄。目錄須含 `parameters.yaml`；不掃描 Result root，也不建立 entry 或 Database。
+[`open_analysis_entry(path)`](core.py) 開啟指定的既有 `ResultEntry`；目錄須含有效的 `parameters.yaml`。不寫檔。用 [`ResultEntry.parameters()`](../../../resources/entry/result_entry.py) 取 global 參數。路徑與讀取失敗見 docstring。
 
 ### `ExportTarget`
 
-`ExportTarget(entry: ResultEntry, component: str)` 接收已開啟的 entry 與 global 中明確指定的 fluxonium 名稱。它不解析 alias。元件不存在或 kind 不符時拋出 `ValueError`。匯出時以 `require_current(document)` 對新讀取的 global 再驗證一次。
+[`ExportTarget(entry, component)`](core.py) 接收既有 `ResultEntry` 與明填的 global 元件名稱，不解析 alias。匯出時再從當前 global 驗證元件仍在且 kind 未變；失敗後重新選取元件。
 
 ### `NativeSpectrumSelection`
 
-`NativeSpectrumSelection(variable: str, device_axis: str)` 定義於 `gui.app.analysis_project.native`，保存[原始譜選擇](#選擇原始光譜)的變數與軸。Native 與 Labber 的儀器名都由 Load 請求另外傳遞。
+[`NativeSpectrumSelection`](native.py) 明示 native variable 與 device axis。儀器名稱另傳，不從 axis 名推測。
 
 ### `DeviceChoices`
 
-`DeviceChoices(names: tuple[str, ...], default: str, closed: bool)` 定義於 `gui.app.analysis_project.native_dialog`。`names` 依選單顯示順序排列，`default` 是初始文字。`closed=True` 時只接受清單上的名稱；否則接受任何去除前後空白後的非空名稱。
+[`DeviceChoices`](native_dialog.py) 提供有序的 `names` 與備用的 `default`。開集合先列 `names`，再補 snapshot 中帶有限數值的儀器，去除重複，也接受手打的非空名稱。閉集合按 `names` 順序列兩者的交集；沒有交集便列全部 `names`。即使選單縮小，閉集合仍接受手打的任何 `names` 成員。
 
 ### `NativeSpectrumDialog`
 
-`NativeSpectrumDialog(choices: DeviceChoices, experiments: frozenset[str], parent: QWidget | None = None, *, location: LoadLocation | None = None)` 定義於 `gui.app.analysis_project.native_dialog`。`experiments` 是 Skip 接受的精確實驗名。`location` 來自上次關窗後的 `load_location()`，不從 entry 推導。只有二維複數變數唯一時，才預選變數。所選變數有兩軸且只有一個頻率軸時，才預選另一軸為儀器軸。`device_name()` 回傳去除前後空白後的名稱，不合法則回 `None`。沒有可載入的二維譜、必要選擇未填或名稱不合法時，停用 OK。Axis 只用於 Labber 二維譜。子類可在選定儀器軸後調整預覽，也可用 `ValueError` 拒絕該譜並顯示原因。
+[`NativeSpectrumDialog`](native_dialog.py) 接收 caller 提供的 [`DeviceChoices`](#devicechoices) 及 `recorded_device`，不讀 component 或 predictor。每次換檔都重建 Device 選單並重新預選，不保留上一檔手打的名稱。Native 從同一個 `Container` 讀 snapshot，用 [`device.snapshot_numeric_names`](../../../device/README.md#實驗控制與-acquisition-snapshot) 取候選，不驗證單位。優先選 lab callback 讀到的掃描儀器，否則用 `default`；閉集合的預選若不在選單中則改用首項。Labber 不呼叫該 callback。唯一的二維複數變數可預選；所選變數的兩軸中恰有一個頻率軸，才預選另一軸為儀器軸。Axis 切換只用於 Labber 二維譜。缺可載入的二維譜、必填選擇或合法名稱時停用 OK；子類可拒絕譜並提供原因。

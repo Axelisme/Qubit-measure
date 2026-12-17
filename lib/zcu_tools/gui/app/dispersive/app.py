@@ -30,12 +30,13 @@ class DispersiveGuiBehavior(GuiRuntimeBehavior):
     )
 
     def __init__(self, lab: DispersiveGuiLab) -> None:
-        """Register lab component kinds and retain native experiment names.
+        """Register lab component kinds and bind the native run selection policy.
 
         Registration errors propagate before window assembly. No entry is opened.
         """
         lab.register_components(component_registry)
         self._experiments = lab.dispersive_experiments
+        self._recorded_device = lab.recorded_flux_device
         self._window: MainWindow | None = None
 
     def assemble(self, control: ControlOptions | None) -> GuiAssembly:
@@ -51,7 +52,9 @@ class DispersiveGuiBehavior(GuiRuntimeBehavior):
         from zcu_tools.gui.app.dispersive.ui.main_window import MainWindow
 
         ctrl = Controller(DispersiveState())
-        window = MainWindow(ctrl, experiments=self._experiments)
+        window = MainWindow(
+            ctrl, experiments=self._experiments, recorded_device=self._recorded_device
+        )
         self._window = window
         return GuiAssembly(
             controller=ctrl,

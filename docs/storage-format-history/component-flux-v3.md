@@ -19,10 +19,7 @@ components:
 ```
 
 這是相關欄位節錄，不是完整可載入文件。
-公式為 `φ = offset + Σ V_d／period_d`。Offset 是所有儀器輸出 0 時的 flux，以 Φ0 表示，不做 mod 1。
-Periods 使用各儀器原生單位／Φ0，保留方向。未校準形狀為 `{offset: null, period: {}}`。
-有 period 但當下缺值的儀器不貢獻，period 保留；明寫無效值仍報錯。
-Qubit、mux、JPA 使用 `flux_dev` 作主要／預設控制儀器，不參與公式，也不必有校準。
+未校準形狀為 `{offset: null, period: {}}`。Offset、signed period、缺值的換算及 `flux_dev` 的用途見 [ADR-0082〈Component 保存 offset 與 signed periods〉](../adr/0082-component-flux-frame.md#component-保存-offset-與-signed-periods)。
 
 ## 保留 v2 的歷史語義
 
@@ -53,15 +50,12 @@ Native 單檔依自己的線、明示指定 coil、唯一 coil 選主要儀器�
 
 缺名 local／coil 分別用 `unnamed_device`／`unnamed_coil`。
 長期 upgrade CLI 與 `migrate_storage` 都逐實際目的位置提醒改名，不把缺名列為手動處理失敗。
-Native 自己的線可用佔位指名主要儀器。Storage 每批與最終的 `flux_dev` 只保留明示來源，否則留空。
-Storage 按完整 overlay 的 v1 結構角色算 offset，依自己的線、唯一 coil、否則 null，不靠名稱推測，不新增 finalizer。
-明示來源包含有效繼承來源，原資料明示的 `unnamed_*` 也照常保留。
-Point 完整有效且明示來源的校準覆寫繼承 offset 與該儀器 period，其他 periods 保留。
+Native 自己的線可用佔位指名主要儀器。分批遷移舊資料時，明示來源、offset 重算及 point 繼承的覆寫見 [Flux 升級指南〈Storage 匯入的來源與覆寫〉](../flux-migration.md#storage-匯入的來源與覆寫)。
 
 ## 操作與未改範圍
 
 先跑 [升級指南](../flux-migration.md) 的 dry-run，核對 dropped coil 值、缺名位置與重校提醒。
 合法 v3 重跑跳過，runtime 不自動升級。名稱語法驗證不代表 device 已連線。
 Component 升級不改歷史 records、不補 frame／component。
-Predictor v1、standalone flat row schema 與 app reference anchors 不變。
-[Record frame](flux-frame.md) 另說明 v3 frame、缺席儀器與 fallback。
+這次 Component 改版沒有改動當時的 Predictor v1、standalone flat row schema 或 app reference anchors。Predictor 後續另有 [v2 格式及獨立升級](predictor-v2.md)。
+[Record flux frame 歷程](flux-frame.md)另記各版列形狀及當時的取值來源。

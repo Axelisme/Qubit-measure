@@ -8,82 +8,39 @@ related:
 basis: main 1ae244996 與 integration 7b45c6a19（含 TimelineBatch.select_points）。原始量測工作檔未入庫，必要數字寫在正文。
 ---
 
-# FTF 動態維度：`retained_levels` 改為上限，每次 acquire 用 pilot 選維度
+# FTF 動態維度：以 `retained_levels` 為上限，用 pilot 選維度
 
 ## 結論
 
-`retained_levels` 從固定維度改成上限。FTF runtime 在符合條件的 acquire 自己選維度 N，`Engine` 不做約化。
+2026-11-18，使用者選擇預設啟用動態維度，將 `retained_levels` 從固定維度改成上限。當時方案由 FTF runtime 先在一條 timeline 做 pilot，划算才驗一次較小基底；Engine 不約化。這接替[由使用者手動改固定維度](2026-11-18-ftf-subspace-reduction.md)的做法，並未聲稱通過逐點 guard。
 
-- **適用條件：** 至少 8 條 timeline，只有終點讀出，沒有早期 cavity drive。其他 acquire 用設定的維度，結果不變。
-- **選 k：** 以上限基底解一條驅動最強的 timeline（pilot），從它的完整 density 讀出 `drop(k)`，也就是截到前 k 態會丟掉的最大元素。取最小的 k 使 `drop(k)` ≤0.5×budget。
-- **驗算：** 先估剩餘 timelines 的預估節省是否大於驗算本身的成本。划算才以 k 驗算一次，完整 density 差 ≤budget 就用 k；不划算或驗算不過，就用上限。不逐個試其他 k。
-- **輸出：** pilot timeline 的輸出是它的上限解，其餘 timeline 整批以 N 求解。N 維模型取上限模型能量排序的前 N 態，結果補零回上限基底再讀出。
-- **重用：** 有 pilot 的 acquire 也進跨 acquire 的 preparation 快取，並記下 N。重跑同一個 acquire 不重做 pilot。
-- **切列：** pilot 與剩餘批次的切列由 `simulate.evolution.TimelineBatch.select_points` 提供，FTF 只選點索引。
-- **預設啟用：** budget 用 FTF 預設 1e-3，不分精度檔。
+## 為什麼只做一次 pilot
 
-## 問題
+原 GUI 預設 24 態，單 qubit／單 tone 掃描可用較少，CZ 等雙 qubit 序列卻需要它，使用者得手動來回改。由小到大逐個試會在太小時反覆演化，二分搜尋最壞也約需 log₂ 次；先樂觀地以小維度跑完整批，驗算失敗則全部白算，還會改 Engine 排程邊界。只看 `drop(k)` 也不夠：它只是補零後完整 density 差的下界。截斷會改變保留態的動力學，例如上層態帶來的 AC Stark 相移。[前次單 tone 比較](2026-11-18-ftf-subspace-reduction.md#單-tone-ftf-掃描)的相鄰維度估計已有超標實例。
 
-GUI 預設的 `retained_levels` 24，對單 qubit／單 tone 掃描偏大；CZ 這類雙 qubit 序列又需要它。先前的子空間約化討論結論是：`Engine` 內沒有便宜又嚴格的逐點 guard，維度由使用者宣告。結果使用者在不同實驗之間要來回改 `retained_levels`。
+當時限於至少 8 條 timeline、只有終點讀出、沒有早期 cavity drive 的 acquire，其他 acquire 照設定維度，結果不變。用上限基底解驅動最強的一條。從結果取 `drop(k)`，即前 k 態以外最大的 density 元素絕對值，找最小的 k 使它不超過半個 budget。只有預估其餘列省下的成本大於一次驗算，才在 k 態重算 pilot。完整 density 最大差在 budget 內才用 k；跳過或不過就用上限、不再試別的 k。估價是因正式量測看到某次 k 接近上限，單次驗算花上限解的 84%，待算只剩一輪；本文沒有記該筆的輸入與 commit。
 
-## 考慮過的選項與比較
+原本為了[配合逐位 replay 的求解形狀](2026-11-18-remove-private-replay.md#問題)才考慮提高到 16 條。使用者否決提高門檻並丟掉 pilot 輸出，要求降低前置成本。原案讓 pilot 保留上限解，其餘列以所選 N 整批解，取能量最低前 N 態，補零回上限基底後讀出。當時帶 pilot 的 acquire 也以跨 acquire 的 preparation 保存 N，相同 acquire 不重做 pilot。即使沒有 herald，早期 cavity drive 也會讓 pilot 跨多段 evolve，當時未量成本或收益；若再支援 projective，還要定 history 權重、缺失 branch 和逐 branch density 誤差。
 
-**啟用範圍**
-- 兩個精度檔都預設啟用，`retained_levels` 當上限（採用）。
-- 只在 fast 檔啟用。
-- 獨立開關，預設關閉。
-- 維持手動改 `retained_levels`。
+實作選擇由 `TimelineBatch.select_points` 切列，FTF 只選索引。自己重建 ragged flux schedule 和 waveform offsets 會漏接批次後續新增的 point-aligned 欄位。F1 與四個正式案例中，兩種切法的各欄、完整 density 與逐列 family 逐位相同，因此沿用切列前的正式耗時。
 
-**精度檔位：** 曾考慮用「程式裡有沒有 flux 脈衝」這類辨認來切換寬窄預算。使用者否決，理由是 CZ 也可能從 charge line 打，模擬器也不該知道是什麼架構。精度需求改由使用者宣告，沒宣告就用預設 budget。
+## 預算與落地門檻
 
-**怎麼選 k**
-- 由小到大逐個試：k 太小、驗不過時，成本隨試的次數增加。
-- 二分搜尋：最壞仍要約 log₂ 次演化。
-- 只看 `drop(k)`、不驗算：`drop(k)` 只是下界，漏掉截斷對留下來的態的動力學影響，例如上層態造成的 AC Stark 相移。第一輪的相鄰 N 互比估計器只看指標，15 點中有 9 點超標。
-- 從一次上限 pilot 的讀值直接算 k，再驗算一次（採用）。
+當時比較兩個精度檔都開、只讓 fast 開、獨立開關預設關閉、或維持手改。使用者先選兩個精度檔都預設啟用，另否決用「有沒有 flux pulse」辨認寬窄預算，因為 CZ 也可走 charge line，模擬器不該知道用的是 FTF、單 F 還是其他硬體架構。精度由使用者宣告，未宣告用 FTF 預設 `1e-3`，未做精度檔切換。
 
-**適用範圍**
-- 只做終點讀出（採用）。
-- 擴到無 herald 的早期 cavity drive：pilot 要包含多段 evolve，成本與收益沒量過。
-- 兩類都支援：要另定 history 權重、缺失 branch 與逐 branch density 的誤差契約。
-
-**pilot 的前置成本**
-- 門檻提高到 16 條、pilot 結果不沿用：使用者否決。
-- 門檻維持 8 條，pilot 的上限解直接當它的輸出（採用）。
-- 把驗算併進整批，先以 k 樂觀地跑完再比：驗算不過時整批白算；要改 `Engine` 的排程邊界。
-- 驗算前先估價（採用）。這是正式量測發現「k 接近上限時，驗算花了上限解的 84%，剩下只有一輪」之後加上的。
-
-**切列由誰負責**
-- FTF 自己重建 `TimelineBatch` 的 ragged flux schedule 與 waveform offsets：呼叫端在組被呼叫者的內部版面。批次日後新增 point-aligned 欄位時會漏接。
-- 由批次的 owner 提供中性切列（採用）。新方法在 F1 與四個正式案例上切出的每個欄位、完整 density 與逐列 family，都和原本的切法逐位相同，所以正式計時沿用原樹的數字。
+使用者接受較快場景稍微變慢，換慢場景的大幅加速；特別同意 pilot 判定不降維時只記錄，演化 wall 超過基準 1.2 倍才回報。算法去留與驗收門檻交 designer 判斷。Designer 將 F1 的加速門檻從 1.3 倍改為 1.1 倍，因為 F1 單次約 150 ms，wall 受固定成本主導，CPU 時間約為原本的 1／2.8，而慢的雙 qubit 同時驅動已量到較大收益。
 
 ## 數字
 
-- **精度：** F1 gain 24 點對 N32 oracle 的完整 density 最大差 2.69e-4，在 2e-3 內。四種掃描都選 N = 12。
-- **速度：** 對含 CPU DP5(4) 的 main，7 workers，CPU，K=3 ABBA，演化階段 wall：
-  - F1 gain 24 點：快 1.2025 倍。CPU 時間約少 2.8 倍，單次約 150 ms。
-  - 雙 qubit 同時驅動 24 點：快 2.49 倍（較早一次的正式量測）。
-  - 判定不降維：慢 1.157 倍。
-  - 估價不回本、跳過驗算、留上限：慢 1.117 倍。同一個 fixture 在加估價之前會實際驗算，驗算不過，當輪慢 1.46 倍。
-- **開銷：** F1 在兩臂可辨識的 Joblib wall 約 14 ms，其中約 12–13 ms 是最後一個 job 完成後的 completion polling。先前從 CPU 與 wall 推估的「兩臂共有約 50 ms 固定開銷」沒有被診斷證實。
+Repo 依據為含 CPU DP5(4) 的 main `1ae244996` 與整合 `7b45c6a19`。正式量測以 main `1ae244996` 的 CPU DP5(4) 路徑為基準，用 7 workers、三組 ABBA 比演化階段 wall；原工作檔未入庫，本文沒有記各輪候選 SHA，雙 qubit 數字是較早一次正式量測。
 
-## 使用者的判斷與修正
+| 場景 | 演化階段結果 |
+| --- | --- |
+| F1 gain 24 點 | 快 1.2025 倍。對 N=32 oracle 的完整 density 最大差 `2.69e-4`，低於該對照的 `2e-3`；四種掃描均選 N=12。 |
+| 雙 qubit 同時驅動 24 點 | 快 2.49 倍。 |
+| 判定不降維 | 慢為基準的 1.157 倍。 |
+| 估價不回本，跳過驗算並保留上限 | 慢為基準的 1.117 倍。同 fixture 在加入估價前做了驗算但不過，該輪為基準的 1.46 倍。 |
 
-- 啟用範圍：對「兩個精度檔都預設啟用，`retained_levels` 當上限」答「A」（2026-11-18）。
-- 精度檔位：「这不合理，CZ gate 可能也是从 charge line 打，而且模拟器理应不知道现在的架构是 FTF 还是只有单个 F 还是什么的。」（2026-11-18）
-- pilot 門檻：「嗯，A，但你也要想办法降低前置计算的成本，真的」（2026-11-18）
-- 前置不採用時的代價：「以比较快的场景稍微变慢一点为代价，让慢场景快很多是可以接受的」（2026-11-18）。使用者同意把這條套到「pilot 判定不降維」：只記錄，演化階段 wall 超過基準的 1.2 倍才回報。
-- 驗收倍率：使用者把算法納入與門檻交給 designer 決定：「你们要帮我决定啊，因为你们最清楚各项参数的细节。你应该知道这个算法在什么情况下有优势，什么情况下有劣势，值不值得的，要不要纳入，要不要采取变种，是你们帮我决定的。」（2026-11-18）。designer 把 F1 門檻從 1.3 倍改為 1.1 倍，理由是 F1 每次約 150 ms，wall 被固定成本主導，而 CPU 時間少約 2.8 倍；慢的掃描（雙 qubit 同時驅動）快 2.49 倍。
+F1 兩臂可辨識的 Joblib wall 約 14 ms，其中約 12–13 ms 是最後一個 job 完成後的 completion polling。診斷沒證實早先由 CPU 與 wall 推估的共同 50 ms 固定成本。Polling 影響所有多 worker evolve，這次未處理。驗算不過的分支只用合成 density 驗，未有真實場景觸發的證據。非 pilot 點和後續 DC 仍靠 pilot 代表，未發現超標但沒有逐點保證。
 
-## 留下的問題
-
-- 驗算不過的分支，只有合成 density 的證據，沒有真實場景觸發。
-- 非 pilot 點與後續 DC 的截斷誤差，以 pilot 點代表，屬於估計的限制，沒有發現超標。
-- 約 12–13 ms 的 completion polling 沒有處理。它影響所有多 worker 的 evolve。
-- 有早期 cavity drive 或 projective read 的 acquire 不做 pilot。
-
-## 依據
-
-- 本 repo：main `1ae244996`、integration `7b45c6a19`。
-- 規則與欄位：`lib/zcu_tools/simulators/ftf/environment/README.md` 的〈dimension selection〉、〈routing telemetry〉、〈preparation reuse〉；`docs/adr/draft/simulation-environments.md`〈分段引擎與 debug capture〉。
-- 原始量測工作檔未入庫。
+查現行[維度選擇](../../lib/zcu_tools/simulators/ftf/environment/README.md#dimension-selection)、[telemetry 欄位](../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)與[重用邊界](../../lib/zcu_tools/simulators/ftf/environment/README.md#preparation-reuse)。當時的分工記於舊 `docs/adr/draft/simulation-environments.md`〈分段引擎與 debug capture〉。現行診斷分工見 [ADR-0097〈Debug 接線〉](../adr/0097-simulation-environment.md#debug-接線)。

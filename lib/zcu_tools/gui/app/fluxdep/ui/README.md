@@ -1,105 +1,79 @@
-# Fluxdep UI
+**讀者：** framework-dev、agent。查 Fluxdep 的 Qt 接縫、譜工具與編輯何時發布。
 
-**讀者：** framework-dev、agent。查找 fluxdep 的 Qt 呈現 owner，以及 widget 與分析命令的接縫。
+# Fluxdep UI
 
 ## 視窗與分析頁
 
-`MainWindow` 接收 Controller，呈現 Spectra 與 Fit 頁。Spectra 頁把 **Spectrum** 下拉選單、**Remove** 和 Align／Sample 階段放在同一列，互動 editor 使用下方的整個寬度。未選光譜時，只隱藏階段按鈕。
-載入、開啟、保存與匯出 dialog 收集輸入，再把命令交給 Controller。**Open…** 成功後回到 Spectra 的已發布結果預覽，不自動開啟編輯器。**Add spectrum…** 成功後打開 Align，即使新譜已有對齊來源也先顯示兩條線。
-`AnalyzePanelWidget` 在第一次進入 Fit 頁時建立，之後切頁只隱藏，保留分析階段狀態。
-進入 Filter 時，`FilterStage` 開啟[跨譜選區 editor](#filter-選區工具)。有點的譜都對齊後才能打開。開啟時為缺少遮罩的譜發布全選。每張有點的譜完成 Filter 後才解鎖搜尋輸入與 Search 按鈕。即使搜尋輸入鎖住，有 fit 且至少一張譜已對齊時仍可進入 Search 頁[匯出參數](../README.md#entry-and-export)。
+[`MainWindow`](main_window.py) 持 Spectra 和 Fit。Spectra 頂列的 **Spectrum**（`fluxdep.spectrum.select`）用來切譜，選項列出順序、名稱、Type、階段、點數和 Filter 排除數，flux jump 前顯示分隔線。旁邊的 **Edit…** 開啟編輯視窗，未選譜時隱藏 Align／Sample。
 
-`interactive/` 擁有定線、OneTone、TwoTone 與預覽的 Qt widgets 和 canvas。
-Align 的控制欄最上方是 **Alignment source:**。改選來源時套用該譜的線，只有線改變才記一步 Undo。重選目前的來源不發布。選 **None** 會停止跟隨，線不動。放開拖曳、在 **Half:** 或 **Integer:** 改值後按 Enter、Swap Lines、Auto Align 完成或 Undo 會提交；線變了才停止跟隨。Conjugate Line 和 Magnitude only 不會停掉跟隨。OneTone 的 Threshold 滑桿在拖曳中只預覽，放開時才提交；鍵盤改值或 Undo 則立即提交。Widget 連接 `FluxDepInteractiveOwner` 的 Session。重開已有結果的頁面不發布。切譜或切頁保留 Align、OneTone、TwoTone 與 Filter 的 Session、Undo 和視野。Magnitude only、Show changes 與 Erased area 也保留在記憶體，不寫進採點存檔。
-Owner 與完整 pipeline 見 [fluxdep README](../README.md#architecture-and-owners)。
+[`EditSpectraDialog`](edit_spectra.py) 開著時不能操作主畫面。左側選譜只切右側預覽，不改主畫面的選擇。拖曳或用 ↑／↓ 重排，右側可改 Type、Device 和 flux jump。Device 先列集合已用的名稱，再加這張譜的 snapshot 名稱，不重複。也可手打，按 Enter 或失焦時提交，空白還原原名。Type 和 Device 只在欄位有焦點時接受滾輪。Flux jump 與 Align 共用旗標。
+
+改有點的譜的 Type 或按 **Remove** 都先確認。改主畫面所選譜的 Type 時，主畫面回到結果預覽，不自動採點。Remove 不刪原檔；移除主畫面所選的譜時，先選下一張，沒有就選上一張。**Close** 只關視窗，不另套用。編輯對 fit 的影響見[譜集合](../README.md#譜集合與分析步驟)。
+
+Fit 第一次打開才建立 [`AnalyzePanelWidget`](analyze_panel.py)。切 Spectra／Fit、Align／Sample 或 Filter／Search／Show 時沿用已建立的頁面。隱藏的 Filter 只記點、對齊或光譜有變，返回時讀當下資料更新一次；沒有變更就沿用畫面。Show 只在可見時重畫，返回時若結果、來源與已套用的顯示設定不變，就沿用上一張圖。Filter 何時能開、Search 何時能跑與何時仍可匯出，見 [Fluxdep 分析步驟](../README.md#譜集合與分析步驟)和[匯出條件](../README.md#export)。
+
+[`PredictorExportBox`](_predictor_export.py) 在 Search 表單外呈現輸出路徑、收據與警告，用共用的 [`EntryQubitFields`](../../analysis_project/export_fields.py) 選取寫回目標，可留空。Open 替換工作時重用這些欄位。[`SpectrumLoadLab`](../lab.py) 將 lab 的實驗名對照與儀器讀法傳給載入視窗。`LoadSpectrumDialog` 用 `SpectrumTypeChoices` 接收實驗名對照及上次接受的 Type，供換檔時預選。視窗高度不足時只捲動搜尋參數，Search、Cancel 與 Export 留在可見區。
+
+**Align。** 拖曳期間預覽兩條線與 Half／Integer 數字，放開才提交。改數值按 Enter、Swap Lines、Auto Align 完成或 Undo 也提交；不合法的值留紅框和原因。最小線距只限制拖曳。按 Enter 只提交改過的數值，兩線可接近但不能重合。Alignment source 在控制欄頂部。改選 Alignment source 只有線位改變才記一步 Undo。Conjugate Line 和 Magnitude only 不改跟隨關係。來源規則見 [Fluxdep 的譜集合](../README.md#譜集合與分析步驟)，線位契約見 [SharedFluxPickPlugin](../../../interactive/README.md)。
+
+**OneTone。** 首次 Sample 無結果時發布預設門檻的峰。Threshold 拖曳只預覽，放開提交；鍵盤改值或 Undo 立即提交。換譜才釋放上一張的 Align／Sample editor，回來時用保留的 Session、視野、工具設定和 Undo 重建；Magnitude only、Show changes 與 Erased area 是記憶體呈現設定，不保存到工作檔。 [開啟工作檔](../README.md#分析工作檔)後另有不同的還原邊界。
 
 ## TwoTone 採點工具
 
-J3 第一次開啟時在 Display 頁用 |z| 畫合併點。要判斷點是從哪裡來的，切到 Source 1 或 Source 2，只看該來源自己的點。只想檢查背景時，切到不畫點的 Signal。按 1–4 或點 Detection 分頁切換；Signal 和 Display 共用背景，可按 V 或點按鈕在 Mag、|z|、S 之間循環。
+第一次開 J3 時，Display 用 |z| 畫合併點。按 1–4 或按 Detection 分頁；Signal 和 Display 共用背景選擇，按 V 或點背景按鈕可循環 Mag、|z|、S。各頁按需計算。改點的提交另排完整發布；在 [J3 的等待限制](#j3-分開計算當前預覽與發布結果)解除前可切 Detection 分頁，不能切到 Fit。
 
-| 頁面 | 會用到的結果 |
+| 頁面 | 預覽 |
 | --- | --- |
-| Signal / Mag | 顯示原始 IQ 幅值，不跑偵測。 |
-| Signal / \|z\| | 顯示白化後的幅值，只需共用訊號處理。 |
-| Signal / S | 顯示同調分數，需要共用訊號和來源 2 的掃描，不找峰。 |
-| Source 1 | 在 \|z\| 上畫來源 1 合併前的候選點，不算來源 2 或合併。 |
-| Source 2 | 在 S 上畫來源 2 合併前的候選點，不算來源 1 或合併。 |
-| Display | 在所選背景畫合併後的點；來源開關只決定哪些點要畫。 |
+| Signal / Mag | 原始 IQ 幅值，不跑偵測。 |
+| Signal / \|z\| | 白化幅值，只有共用訊號處理。 |
+| Signal / S | 共用訊號和來源 2 的掃描，不找峰。 |
+| Source 1／2 | 分別在 \|z\|／S 上畫該來源合併前的候選，不跑另一個來源或合併。 |
+| Display | 以所選背景畫合併點；來源開關只影響可見的點。 |
 
 ### 調參時何時更新
 
-`set_settings` 先驗證輸入，再立即提交。數值格拒絕輸入時加紅框並保留輸入，tooltip 與狀態列會顯示原因，不增加 Undo 步驟。同一格提交成功或重設該組參數時，紅框消失。改參數、Undo、切頁或切背景後，預覽只向背景 worker 要當前頁缺的結果。請求經 80 ms 防抖。已交付的預覽按整組已提交參數判斷是否可直接顯示。即使須發新請求，[分析層仍按段重用相容結果](../../../../analysis/fluxdep/README.md#twotone-自動採點)。例如在 Signal / |z| 改 SG 時，只更新 |z|；切到 Source 2 才補算 S 和候選點。舊請求即使較晚算完，也不會覆蓋新畫面。
+`set_settings` 驗過就提交；數值拒絕保留原文和紅框，tooltip 與狀態列顯示原因，不添 Undo。同一格提交成功或 Reset 該組才清紅框。Kernels 的分段重用見 [TwoTone 自動採點](../../../../analysis/fluxdep/README.md#twotone-自動採點)。預覽請求有 80 ms 防抖；比對整組已提交參數才採用預覽結果，不讓晚到的舊請求覆蓋新畫面。
 
-Signal 頁的 SG 與中位數視窗用 MHz，旁邊顯示縮窗後的 bin 數。若無法明示視窗，便顯示偵測器實際使用的寬度。Source 2 的斜率上限用 MHz/trace；Gaussian smoothing σ 用 MHz，決定沿頻率累加弱線的寬度。清空 σ 欄位會回到 2 個 bin，並顯示換算後的 MHz。
-
-兩個來源的 NFA 欄填 `x`，代表 `NFA = 10⁻ˣ`。改 NFA 或門檻會按最新的檢定數換算另一欄，並把突出度設為門檻減去該來源的雜訊水準。之後可另外調突出度。等該來源的新結果時，NFA 和門檻欄都停用；若檢定數為零，門檻留白並維持停用。門檻上限對應浮點數可表示的最小正 NFA。超出範圍時，提示用該欄的 x 或 σ 單位表示。
+SG 和中位數視窗用 MHz，旁邊列偵測器實際採用的視窗寬度（bin 數）。Source 2 斜率上限用 MHz/trace，Gaussian σ 用 MHz；清空 σ 以兩個 bins 換算回 MHz。NFA 欄填 `x` 表示 `10⁻ˣ`。調 NFA 或門檻會用最新檢定數換算另一欄，並將突出度設為門檻減雜訊水準；之後仍可獨立調突出度。等來源檢定數時 NFA 與門檻都停用，畫面可顯示 Calculating。若已有來源結果但檢定數為零，只留空且停用門檻；門檻上限對應最小可表示的正 NFA。錯誤以該欄的 x 或 σ 單位顯示。
 
 ### 分開調背景和點
 
-四頁的直方圖顯示各自背景的數值。橫軸預設從最小值到第 99.5 百分位；來源頁至少顯示到門檻的兩倍。灰階線若超出範圍，橫軸會擴到該線。拖下方標 ▲ 的黑線可立即改灰階；Display 也可用數字格編輯。來源頁另有上方標 ▼ 的門檻線，放開才提交。兩線重疊時，從上半部拖門檻，從下半部拖灰階上限。點狀細線是雜訊水準，不能拖。
+灰階限值決定底圖如何映射黑白，改門檻與突出度不重設它。直方圖的顯示範圍是另一件事：預設橫軸從最小值到 99.5 百分位，來源頁至少到門檻兩倍；灰階線超出便擴到該線。下方 ▲ 黑線立即改灰階，來源頁上方 ▼ 門檻線放開提交。兩線重疊時，上半部拖門檻、下半部拖灰階上限。點狀雜訊線不可拖。Display 也可輸入灰階值。
 
-Mag、|z|、S 各自保留灰階範圍，改門檻或突出度不重設灰階。Reset source 1 和 Reset source 2 還原各自的參數與對應的[預設灰階範圍](../../../../plotting/fluxdep/README.md#twotone-顯示選項)，來源 2 也還原平滑寬度。Reset signal processing 和 Reset merge 只還原各自的參數。有參數變動的 Reset 記一步 Undo，灰階不進 Undo。等待重算時若 Undo、另改偵測參數或手動調了同一背景的灰階，待套用的灰階重設會取消。
+Mag、|z|、S 各自存灰階。Reset source 1／2 還原該來源的參數和[預設灰階](../../../../plotting/fluxdep/README.md#twotone-顯示選項)，Reset signal processing／merge 只還原參數。參數變動記一步 Undo，灰階不記。等重算時，另改偵測參數、Undo 或手調同背景的灰階，會取消尚未套用的灰階重設。
 
 ### 修點、檢查與發布
 
-拖曳中的選區只篩選畫面上的點，不重跑偵測或補回合併淘汰的點。開啟時整張譜都選取，筆刷預設為 Erase（E，紅色實心圓）；Select（S）用藍色空心環。拖曳會讓筆畫內的點立即消失或出現，放開才提交一步 Undo。兩個來源共用選區。切到 Signal 或改用導覽工具會放棄未提交的筆畫。Signal 不畫點，也停用 Erase、Select 和 Width。
+預設整張譜都選，筆刷為 Erase。拖曳在兩來源共享的遮罩預覽擦掉或選回筆畫內的點，不重跑偵測、不補回合併淘汰的點；放開才提交一步 Undo。切到 Signal 或導覽工具丟棄未提交筆畫；Signal 不畫點，停用 Erase、Select、Width。Erase all／Restore all 不受目前筆刷模式影響。按住右鍵暫藏點，放開恢復。
 
-用滑桿、Ctrl＋滾輪、`[` 或 `]` 改筆刷寬度，Width 旁顯示半徑對應的 MHz。拖曳滑桿只預覽，放開提交。鍵盤與滾輪立即提交。Erase all 清空選區，Restore all 選取整張譜，不受筆刷模式影響。Undo（Ctrl+Z）還原最近一次選區或參數提交。按住譜圖右鍵可暫時隱藏點，放開後恢復；GUI 譜圖不加標題和圖例，Notebook 保留。從 v3 打開的 Display 先畫檔案保存的點，不猜來源、不重跑合併。改參數或選區才執行新的採點。新結果發布前，Undo 回到已發布的參數和選區時，Display 恢復檔內的點。
-
-底部顯示當前頁的可見點和隱藏點數，以及擦除格數。來源統計包含門檻、突出度與雜訊水準。Erased area 疊出擦除格；關閉 Origin 則將選區外的底圖留白。兩者都不改選區。等當前分頁的預覽時，頁底顯示 Calculating，譜圖不畫過期的點，但可沿用上一次的背景。如果要同時看兩個來源的合併點，切到 Display 並打開兩個來源開關。
+底部列可見點數、隱藏點數與擦除格數。來源統計列門檻、突出度與雜訊水準。Erased area 疊出擦除格；關 Origin 留白選區外背景；兩者不改選區。若預覽未完成，顯示 Calculating，背景可沿用但不畫舊點。Open 後的 Display 先畫已存點，不猜來源；若尚未發布新結果且 Undo 回到已發布參數與選區，Display 恢復檔內點。
 
 ### 導覽與控制項
 
-左鍵拖曳由工具列的 Erase、Select、Zoom（Z）、Pan（P）四種模式之一接收。Zoom 拉矩形放大，Pan 拖動視野；這兩種模式不畫筆刷圓。不切工具也能用滾輪縮放、中鍵平移或 Ctrl＋中鍵框選放大。Reset view（Home）回到整張譜。重算、切頁和 Undo 都保留當前視野。導覽不寫進 Undo。
-
-Keys（F1）在譜圖右上角列按鍵與滑鼠手勢。輸入格內的單鍵供輸入，不切換工具。移入譜圖時，若沒有輸入格在編輯，焦點移到譜圖；點譜圖也能取回焦點。`FindPointsWidget` 內的 Qt 主視窗把譜圖放在中央，工具列可拖動，Detection dock 可移到其他邊或浮成獨立視窗。離開 editor、換譜或換階段時，浮動視窗一併關閉。
-
-J3 具名控制項的 objectName 都以 `fluxdep.picker.` 開頭：
-
-| 區域 | 後綴 |
+| 工具 | 輸入 |
 | --- | --- |
-| 譜圖與按鍵表 | `spectrum`、`key_hints` |
-| 工具列 | `tools`、`erase`、`select`、`zoom`、`pan`、`reset_view`、`brush_width`、`brush_radius`、`undo`、`erase_all`、`restore_all`、`keys` |
-| Detection 與分頁 | `detection`、`detection_tabs` |
-| 背景切換 | `signal_background_mag`、`signal_background_z`、`signal_background_s`、`display_background_mag`、`display_background_z`、`display_background_s` |
-| 直方圖 | `signal_histogram`、`source1_histogram`、`source2_histogram`、`display_histogram` |
-| Display | `show_source1`、`show_source2`、`gray_lower`、`gray_upper` |
-| 底部 | `status`、`show_erased`、`show_origin` |
+| Erase／Select | E／S；左鍵圈選。Width 可用滑桿、Ctrl＋滾輪、`[`、`]`，旁邊列半徑對應 MHz。拖滑桿放開提交，鍵盤或滾輪立即。 |
+| Zoom／Pan | Z／P；左鍵框選或平移，不畫筆刷圓。亦可直接滾輪縮放、中鍵平移、Ctrl＋中鍵框選。 |
+| Reset view、Undo、Keys | Home、Ctrl+Z、F1。Keys 在右上角。導覽不進 Undo，重算、切頁和 Undo 保留視野。 |
+
+輸入格內的單鍵不切工具。移入譜圖且沒有編輯中的輸入格時接手焦點，點譜圖也可取回焦點。工具列可拖動，Detection dock 可浮動或換邊；切到 Align 或 Fit 時，浮動視窗收回 Sample，回 Sample 才顯示 Detection。換譜或關窗會釋放浮動視窗。具名控制項查 [`FindPointsWidget`](interactive/find_points.py) 、[`SpectrumToolbar`](interactive/_spectrum_toolbar.py)、[`_spectrum_keys.py`](interactive/_spectrum_keys.py) 和 [`_twotone_display.py`](interactive/_twotone_display.py) 的 `fluxdep.picker.` 前綴。
 
 ## Filter 選區工具
 
-Filter 和 TwoTone 共用 `SpectrumToolbar`、快捷鍵、視野導覽和工具列的 objectName。Filter 在校準後的 flux／GHz 座標上對各原始格點擦除或選取，預設 Erase（E）；按 Select（S）可把格點選回。Width 顯示正規化的筆刷半徑。拖曳滑桿只預覽，放開才更新工具。滑桿上用鍵盤或滾輪會立即更新；譜圖上可用 Ctrl＋滾輪或 `[`、`]`。模式和寬度不發布遮罩、不新增 Undo，也不讓 fit 過期。
+[`FilterStage`](filter_stage.py) 在校準後的 flux／GHz 座標上編輯原始格點，共用 [TwoTone 的工具列和導航](#導覽與控制項)。Width 在這裡顯示正規化半徑。預設 Erase；模式與寬度不發布遮罩、不添 Undo，也不使 fit 過期。筆刷放開、Erase all／Restore all 或 Undo 立即提交；遮罩與距離沒變不重發。整批按鈕適用全部有點的譜。
 
-Zoom（Z）拉矩形放大，Pan（P）拖動視野，Reset view（Home）回到完整範圍。滾輪縮放，中鍵平移，Ctrl＋中鍵框選放大。Keys（F1）列出按鍵和手勢。Erase all 擦掉所有有點的譜的格點，Restore all 全部選回，兩者不受筆刷模式影響。放開筆刷、按整批按鈕或 Undo（Ctrl+Z）立即提交；遮罩與距離都沒變就不重發。
-
-側欄只有 Min distance 和 Show changes。拖曳 Min distance 時只預覽，放開才提交；鍵盤與滾輪改值立即提交。Show changes 對照上次編輯前後的點。底部的 Erased area 預設關閉，打開會在背景上疊出擦掉的格點。兩個顯示開關和視野都不發布，離開 Filter 再回來照舊。
+Min distance 滑桿為 0–10%。拖曳時數字框跟著預覽，放開才提交；只按放未移動時保留原精確值。滑桿的鍵盤或滾輪操作立即提交。數字框接受有限非負百分比，按 Enter 或失焦提交。超過 10% 時只有滑桿停在右端，數字框、Undo 和工作檔不受刻度限制。無效輸入留紅框和原因，不改已提交的值。Show changes 對照上次編輯前後的點，Erased area 可另疊擦除格。這些呈現選項和視野回頁時保留，不發布結果。
 
 ## 命令、結果與拆除
 
-背景計算透過 owner-loop delivery 交回結果，不從 worker 直接寫 State。
-搜尋與擬合數值由 `analysis.fluxdep` 擁有。
-搜尋診斷圖由 `plotting.fluxdep` 建立原生 Figure，再由共用 `gui.plotting` 呈現。
-重開工作後，Search 在診斷圖的位置顯示已存 fit 摘要。Show 疊加目前的譜與選點，不重播原搜尋診斷。
-Export 區獨立於 Search 表單。`PredictorExportBox` 顯示 predictor 路徑、收據與警告，並使用 `analysis_project.export_fields.EntryQubitFields` 選取寫回目標。Open 替換 Fit 頁的工作，但保留 Export 欄位。視窗高度不足時可捲動搜尋參數，Search、Cancel 和 Export 不跟著捲動。Fluxdep 不接 Measure 的硬體或 tab owners。
+命令由 Controller 協調；採點和 Filter 也可直接對 owner 的 Session 執行動作。Worker 不寫 State。替換 J3／J6 editor 時，先關本 view 的 [LifetimeScope](../../../README.md#callback-lifetime-lifetimepy)，解除 Session 訂閱及防抖再移除 widget。隱藏頁不接收快捷鍵，也暫停預覽排程。J3 和 J6 的預覽共用 app 的互動 runner；已送的工作仍歸 runner，晚到不畫已拆除的畫面。Open 或關窗會釋放保留的 editor；移除譜會釋放該譜的 editor 及持有其底圖的 Filter editor。[ADR-0067〈GUI callback lifetime〉](../../../../../../docs/adr/0067-gui-application.md#gui-callback-lifetime)定義生命週期邊界。
 
-UI 回呼與訂閱經 LifetimeScope 登記，替換 editor 前先關閉它的 scope。
-J3 和 J6 預覽共用 app 的互動 runner。替換 editor 先解除 Session 訂閱並停止防抖計時，再移除 widget。已送出的預覽仍由 runner 持有，晚到的結果不碰已拆除的畫面。
+[`SessionCommands`](session_commands.py) 收 Open／Save 路徑並處理未存確認；[工作檔契約](../README.md#分析工作檔)說明何時取代分析， [〈關窗〉](../README.md#關窗)列出等待期限及強制退出。[ADR-0066〈Fluxdep 關窗〉](../../../../../../docs/adr/0066-operation-lifecycle.md#fluxdep-關窗)說明為何不使用 Measure 的 shutdown 方式。
 
-[`SessionCommands`](session_commands.py) 管理 Open、Save 和未存確認。若有未存變更，只有存檔成功或選 Don't save 才繼續 Open 或關窗。取消、關閉對話框或存檔失敗都不執行原操作。`MainWindow` 確認關窗後才停用編輯、停止預覽排程、關閉 runner 的工作入口並要求搜尋取消。等待逾時會留窗，讓使用者再等或強制關閉。強制關閉先解除回呼和訂閱再釋放畫面，晚到結果不改 State。關窗規則見 [ADR-0066](../../../../../../docs/adr/0066-operation-lifecycle.md#fluxdep-關窗)。
-跨 app 的 owner 分界見 [ADR-0067](../../../../../../docs/adr/0067-gui-application.md)。
+## J3 分開計算當前預覽與發布結果
 
-## 決策
+**規則。** 當前頁只補預覽所缺的段；來源頁不等合併。等該來源新的檢定數時停用 NFA 與門檻，避免用舊檢定數換算。首次需要採點、提交改點的參數／選區或 Undo 時，另送完整偵測；Undo 若回到已發布的參數和選區，沿用已發布的結果。完整偵測走背景，避免阻塞編輯。只改筆刷寬度或模式不重算。較新的提交取代尚未交付的偵測，只有最新工作完成才在 owner loop 發布；不用進 Display 或按 Finish。
 
-### J3 分開計算當前預覽與發布結果
+待發布時 Sample 顯示 computing，不能切到 Fit、換譜、切階段、開 **Edit…**、開始 Search、Open、Save 或 Export。沒有譜時也不能開 **Edit…**。Detection 內仍可切預覽分頁。成功／失敗後解除。最新工作失敗時 Sample 顯示 unpublished，原因在按鈕 tooltip；上一次的採點、遮罩和 fit 不變。解鎖後 Search 與 Export 仍按各自的 [搜尋條件](../README.md#搜尋版本與繪圖) 和 [匯出條件](../README.md#export) 使用已發布資料，不要求先重試到成功。
 
-**規則。** 當前分頁的預覽只補它缺的段。每個來源頁只畫該來源合併前的候選點，不用等合併。該來源的新檢定數回來前停用 NFA 和門檻欄，避免拿舊檢定數換算。
-
-每次會改點的提交另送一個完整偵測工作。它使用提交的參數及選區，經 app runner 執行。owner loop 收到最新結果才發布，不在主執行緒重算。等待期間 Sample 顯示 computing，Fit 分頁、階段按鈕、譜選單、Search、Open…、Save… 和 Export 停用。最新工作失敗時 Sample 顯示 unpublished，tooltip 列出原因。原有採點、選區遮罩和 fit 保持原樣。
-
-**例子。** 在 Source 2 改斜率上限後，當前頁只等新 S 和候選點。完整偵測一結束就發布，無須進 Display。離開 J3 再回來只重新顯示預覽，不重新發布。
-
-**邊界。** Fluxdep GUI 的長期規則。來源頁可以先顯示預覽，下游仍只讀完整偵測發布的結果。只改筆刷寬度或模式不重算點。
-
-**否決的選項。** 同步計算會在編輯時卡住畫面。計算中允許切到 Fit、再分別鎖住用到新點的操作，使用者進頁後才看得出哪些操作不能用。
-
-**依據。** 分段重算與來源頁畫法由使用者 2026-12-13 裁定。見[逐 trace 白化與分段快取](../../../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#哪些結果該隨頁面計算)。背景發布與等待期間的操作限制由使用者 2026-12-14 裁定，取代同日較早「Finish 保持同步」的裁定。計算中不能切到 Fit 由使用者 2026-12-16 裁定。原始討論未入庫。
+**依據。** 使用者 2026-12-13 裁定按頁補算與來源頁畫法，2026-12-14 裁定提交觸發背景發布與既有等待限制，並覆核換算欄位的停用。見[逐 trace 白化與分段快取：從同步 Finish 改為背景發布](../../../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#哪些結果該隨頁面計算)。使用者 2026-12-16 裁定待發布時不切分析頁（含 Fit），避免進 Fit 後才發現需新點的操作無法使用。

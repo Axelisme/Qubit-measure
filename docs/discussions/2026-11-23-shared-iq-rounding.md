@@ -3,8 +3,8 @@ date: 2026-11-23
 status: active
 superseded_by: null
 related:
-  - ../adr/0074-flat-readout-module.md#shot-sums-與-heralding
-  - ../adr/0069-experiment-core-and-frontends.md#能推導的誤差棒都畫
+  - ../adr/0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding
+  - ../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫
   - 2026-11-23-mist-trace-propagated-sem.md
   - 2026-11-23-errorbars-tier1-saved-stats.md
   - ../../lib/zcu_tools/analysis/README.md#逐點-shot-sem
@@ -17,31 +17,22 @@ basis:
 
 ## 結論
 
-Designer 代裁，使用者 2026-11-23 追認。採 A1。矩陣與線性 SEM 從同一格式的六矩判斷中心量是否能以捨入解釋。兩入口共用相對界 `8·clip(Nu, 4u, √u)`，`N` 是實收 shot 數，`u=eps64/2`。界內的負中心量可歸零，但不把小的正估計清零。矩陣仍修復至正半定；線性入口保留直接投影、逐點權重及 overflow retry。
+2026-11-23，designer 代裁讓共變異矩陣和線性 SEM 共用一個依實收 shot 數的原始六矩捨入界，使用者同日追認。共用的是原始矩允收門檻，不是任意方向都要同時可估。MIST 和 readout power 的取數、保存與零距離規則當時不改。現行兩者不等價：[MIST 取最大方向](../../zcu_lab/v2/mist/power_dep/single_trace/guide.md#read-the-figures)，[Power 的 R1 距離為零時不估 SEM](../../lib/zcu_tools/analysis/readout_metrics.py)。
 
-不可估時，MIST 和 Power 保留有限中心，記下點與數值原因，只略依賴失敗共變異的棒。MIST 不換參考。兩個實驗各自的零距離規則、取數與保存不變。
+## 為什麼只共用原始矩的門檻
 
-## 問題
+原始平方和與均值平方項接近時，相減會顯露累加誤差。MIST 的合成例是 70 發 `I=.3, Q=0`，Power 原本用 12,200 發 `I=1/3, Q=0` 驗略棒。兩例真樣本散布都為零，舊固定容差卻不能解釋負殘差。只放寬 MIST 能保留 Power 的略棒結果，卻讓同類六矩有兩個標準。
 
-原始平方和與均值平方項很接近時，相減會顯露先前累加的捨入誤差。固定容差會把合法常數序列的負殘差當作超界。MIST 的合成反例是 70 發 `I=.3, Q=0`；Power 當時用 12,200 發 `I=1/3, Q=0` 的合成資料驗略棒。兩例的真樣本散布都是零，不需要維護兩套原始矩判準。
+採用按原始矩尺度乘 `8·clip(Nu, 4u, √u)` 的界，`N` 是實收發數，`u=eps64/2`。界內負中心量可歸零，小的正估計保留。這是有上限的串行累加工程界，不能補回已丟失的散布，也不是任意 N 的誤差保證。
 
-## 選項與比較
+矩陣仍修復至正半定；線性入口保留直接投影和逐點權重，也保留 overflow retry。改投影同一個修復後的 float64 矩陣，可能在開根前溢位或先下溢丟掉仍可表示的 SEM，改尺度表示與驗證極值不在此次範圍。若取數端改存可合併的中心矩，可以避開消去，卻要另定 producer、存檔和 reader 的契約，也無法補回舊資料的低位。
 
-- A1。共用按實收 N 的原始矩界，再各自做矩陣估計和投影。費用是接受一段更寬的捨入區間；不能從已捨入的六矩恢復丟失的散布。
-- B。只放寬 MIST。可保留 Power 當時的略棒結果，但同一份六矩會依入口使用兩套原始矩允收界。
-- A2。線性入口統一投影修復後的矩陣。兩入口的數值來源更接近，但直接乘公開的 float64 矩陣可能在開根前溢位，或先下溢丟掉仍可表示的 SEM。
-- C。由取數端保存可合併的中心矩，避免最後相減的主要消去路徑。要改 producer、保存與 reader，也無法補回舊資料的低位。
+## 不可估時保留什麼
 
-## 未採用
-
-不選 B 的雙門檻。A2 的尺度表示與極值驗證超出本次修正；C 要另立資料契約。A1 只共用原始矩門檻，不要求每個方向都可估。
-
-## 留下的問題
-
-這是有上限的串行累加工程界，不是任意 N 的誤差保證。投影與矩陣修復在正半定邊界可有不同結果，不把某個分歧鎖成介面契約。
+兩個實驗保留有限中心、記錄點與數值原因，只省依賴壞共變異的棒。MIST 不換參考；若壞點在參考集，依賴它的其他棒也可能省略。這不等於所有正半定邊界的投影都可估。
 
 ## 依據
 
-候選 `bcf894607` 的合成離線 Live／Analyze 驗證上述兩個常數序列回零。Power 三點棒為 `[1, 0, 3]`；換成超界中點後，中心和兩支鄰棒不變。MIST 分別驗壞非參考點、壞預設參考與固定參考，略棒範圍依實際相依關係。用相同候選的公開入口讀 `[70, 70, 70, 70, 70.0000000000065, 70]`，矩陣修復回零，直接沿 `(1, −1)` 的投影不可估。這一例說明差異，不是回歸斷言。
+候選 `bcf894607` 的合成離線 Live／Analyze 核對上述常數序列回零。Power 的棒是 `[1, 0, 3]`；中點換成超界資料後，中心和左右棒不變。MIST 核對壞非參考點、壞預設參考與固定參考。用同一候選的公開入口讀 `[70, 70, 70, 70, 70.0000000000065, 70]`，矩陣修復回零，直接沿 `(1, −1)` 投影不可估；這用來說明差異，不作回歸斷言。原始調查及離線驗收收據未入庫。
 
-[Analysis README](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)和 [估計器](../../lib/zcu_tools/analysis/shot_uncertainty.py)記數值契約；原始調查及離線驗收收據未入庫。
+現行數值契約見 [analysis〈逐點 shot SEM〉](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)與[估計器的六欄順序和容差](../../lib/zcu_tools/analysis/shot_uncertainty.py)；六矩的取數歸屬見 [ADR-0093〈Shot sums 與 heralding〉](../adr/0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)。

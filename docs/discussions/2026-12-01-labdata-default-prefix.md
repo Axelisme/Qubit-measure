@@ -15,30 +15,12 @@ basis:
 
 ## 結論
 
-使用者確認「我觉得可以用点 data sync， 然后 prefix 这样存」，並要求 Git 忽略該設定、移除舊工具的 `.result-transfer/` 忽略規則。採用 [Data sync 的預設範圍決策](../../lib/zcu_tools/utils/data_sync/README.md#預設傳輸範圍的決策)。兩端整根改用 `--all` 明確選擇。
+使用者 2026-12-01 裁定由 `setup` 把預設傳輸 prefix 寫進 checkout 的 `.data-sync/prefix`，Git 忽略新設定並移除舊 `.result-transfer/` 忽略規則；後者原來是逐 entry 傳輸 `result` 的 checkout 設定目錄。整根改用 `--all`，沒有預設也不自動選整根。當時設定獨立於資料連結的建立；這部分被[同日共用設定流程](2026-12-01-labdata-checkout-prefix.md)接替，傳輸仍讀設定而不推導連結。
 
-## 問題
+## 為什麼不沿用整根或連結
 
-當時省略 prefix 會操作兩端整根，使用者平常只想傳輸這個 checkout 的資料。對 `sync` 來說，範圍也決定 rclone 可以刪除哪些目的端檔案。原有的 `status` 可從 checkout 的資料連結推導 prefix，卻沒有另存預設傳輸範圍。
-
-## 選項與取捨
-
-`setup` 可以把操作者輸入的 prefix 存在 checkout。這需要先設定一次，但修改或弄壞資料連結都不會改變傳輸範圍。另存一行 prefix，也不用轉換已保存的兩端根設定。
-
-遵循[原生命令的先例](2026-11-27-native-rclone-labdata.md)，仍由 rclone 處理選定範圍內的傳輸、刪除及歷史。只改腳本選擇範圍的方式。也保留 [setup 沿用兩端根的先例](2026-11-30-labdata-setup-reuse.md)，因此只改 prefix 時不用開啟瀏覽器。
-
-## 淘汰的做法
-
-不以資料連結推導預設。使用者擔心連結漂移或失效會改變傳輸行為。也不在沒有預設時退回整根，因為「未設定」不應擴大傳輸或刪除範圍。
-
-## 留下的問題
-
-原本省略 prefix 來操作整根的命令需加上 `--all`。既有 checkout 不從連結自動取得預設，操作者必須用 `setup` 選擇。
+使用者平時只要傳 checkout 的資料，而 `sync` 的範圍也決定目的端哪些檔可能被刪。舊 `status` 雖能從資料連結推 prefix，連結漂移或失效卻不應改傳輸範圍。另存一行值不必轉換兩端根；既有 checkout 要用 `setup` 選一次，不從現有連結自動填入。只改 prefix 時仍可[沿用兩端根、不開瀏覽器](2026-11-30-labdata-setup-reuse.md)。當時 rclone 繼續管選定範圍的傳輸、刪除和歷史，腳本只改範圍選擇。
 
 ## 依據
 
-- 本 repo 的原生 LabData CLI、checkout 連結狀態及上述兩篇先例。
-
-## 後記
-
-同日裁決讓 `setup` 和 `link` 共用 prefix 設定流程，`status` 不再檢查連結。見 [checkout 的資料連結與傳輸共用 prefix](2026-12-01-labdata-checkout-prefix.md)。
+當時的 CLI 可查 basis commit。現行責任見[同步模組的預設傳輸範圍](../../lib/zcu_tools/utils/data_sync/README.md#預設傳輸範圍的決策)，省略範圍或覆寫預設的用法見[資料同步指南〈Choose a scope〉](../data-sync.md#choose-a-scope)。

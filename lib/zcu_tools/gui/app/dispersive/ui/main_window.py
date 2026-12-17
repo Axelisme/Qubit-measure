@@ -7,12 +7,18 @@ collection). The panel owns the pipeline; the window just frames it.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
 from qtpy.QtGui import QCloseEvent
 from qtpy.QtWidgets import QMainWindow, QWidget
 
 from zcu_tools.gui.app.dispersive.controller import Controller
 
 from .pipeline_panel import PipelinePanelWidget
+
+if TYPE_CHECKING:
+    from zcu_tools.datafile import Container
 
 
 class MainWindow(QMainWindow):
@@ -24,14 +30,21 @@ class MainWindow(QMainWindow):
         parent: QWidget | None = None,
         *,
         experiments: frozenset[str] = frozenset(),
+        recorded_device: Callable[[Container], str | None] = lambda _source: None,
     ) -> None:
-        """Mount the pipeline with the lab's native run names for one-tone Skip."""
+        """Mount the pipeline with native run names and an optional Device reader.
+
+        experiments governs one-tone Skip. recorded_device reads the native
+        run's scanned instrument; omit it to use the predictor fallback.
+        """
         super().__init__(parent)
         self._ctrl = ctrl
         self._close_timed_out = False
         self.setWindowTitle("dispersive-fit-gui")
         self.resize(1100, 900)
-        self._panel = PipelinePanelWidget(ctrl, experiments=experiments)
+        self._panel = PipelinePanelWidget(
+            ctrl, experiments=experiments, recorded_device=recorded_device
+        )
         self.setCentralWidget(self._panel)
 
     def force_exit_pending(self) -> bool:

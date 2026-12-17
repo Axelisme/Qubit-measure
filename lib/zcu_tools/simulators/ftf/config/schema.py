@@ -489,8 +489,8 @@ class FTFSettings(Values):
     collisions raise ValueError naming both bindings and the channel index.
     numerics supplies truncations/solver/seed. design optionally maps entry qubit
     names to complete independent predictor guesses; omitted/empty creates none.
-    Channel counts derive from maximum configured indices plus one. Unknown
-    fields and v1 aliases are rejected.
+    Board capabilities, including channel counts, come from the caller's QICK
+    profile, not the wiring indices. Unknown fields and v1 aliases are rejected.
     drift optionally enables independent acquisition-frozen log-loss OU processes
     for f1/coupler/f2; None disables all drift without changing sampling streams.
     No model truth enters ordinary GUI/MCP metadata.

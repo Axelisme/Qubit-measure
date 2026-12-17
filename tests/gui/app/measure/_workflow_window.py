@@ -21,6 +21,7 @@ from zcu_tools.gui.session.context_types import (
     PointCreateRequest,
 )
 from zcu_tools.gui.session.types import SessionEnv
+from zcu_tools.gui.widgets.dialog_presenter import DialogPresenter
 from zcu_tools.simulators.environment import white_noise
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
@@ -84,12 +85,16 @@ def workflow_window(
 
 
 def host_window(
-    qapp: QApplication, ctrl: Controller
+    qapp: QApplication,
+    ctrl: Controller,
+    *,
+    dialog_presenter: DialogPresenter | None = None,
 ) -> Iterator[tuple[Controller, MainWindow]]:
     """Mount synthetic workflows on ctrl with an offline board and owned teardown.
 
     qapp must be the live GUI-thread application. ctrl must be a fresh controller;
     this creates its entry/point, then closes it before deleting the view.
+    Pass a presenter to exercise real prompts; None records dialogs without Qt.
     Setup and teardown failures propagate.
     """
     ctrl.workflow_control().configure(
@@ -109,7 +114,9 @@ def host_window(
     board = white_noise(load_soccfg(), std_adc=1.0, seed=None, routes=((0, 0),))
     ctrl.session_services.soc_connection.install_soc(board.soc, board.soccfg)
     window = MainWindow(
-        ctrl, templates=lambda: {}, dialog_presenter=RecordingDialogPresenter()
+        ctrl,
+        templates=lambda: {},
+        dialog_presenter=dialog_presenter or RecordingDialogPresenter(),
     )
     ctrl.add_view(window)
     window.refresh_context_panel()

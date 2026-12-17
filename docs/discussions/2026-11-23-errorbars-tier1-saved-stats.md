@@ -3,7 +3,7 @@ date: 2026-11-23
 status: active
 superseded_by: null
 related:
-  - ../adr/0069-experiment-core-and-frontends.md#呈現規範
+  - ../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫
   - ../../zcu_lab/v2/figure-style.md#r11一維資料的逐點誤差棒
   - 2026-11-23-inverted-error-bars-and-figure-facts.md
 basis:
@@ -15,27 +15,16 @@ basis:
 
 ## 結論
 
-第一層只補用已存統計量就能算出的誤差棒。Reset bath length 的 Live 和 Analyze contrast、readout power 的 Live 和 Analyze R1 contrast 都加棒。Reset flux gain／length 只在 Analyze 的 ratio、residual 與選定點加棒。五個 chain 實驗只改 Analyze joint residual 圖。上方量測點的棒是 pooled SEM，不是各點獨立估計的 SEM；下方的 ±1 參考帶表示同一個 pooled SEM。
+2026-11-23，使用者選擇第一批只用已存統計量加誤差棒。Designer 依此範圍選圖，不改取數、存檔、擬合或 Writeback；舊檔仍按原方式讀取，有限點缺可估的 SEM 只省略該棒。
 
-不改取數、存檔、擬合或 Writeback。舊檔沿用原讀取方式。統計量不足以算出某個有限點的 SEM 時，只省略該棒。
+## 為什麼分批
 
-## 問題
+盤點依資料成本分四層：讀已有統計量、加存 reducer sums、改用 summed 取數、保留 fit covariance。第一層的統計量已隨 Result 保存，重載後也可算，不必改取數或格式。一次做四層會把這些改動綁在一起。以 Gaussian 或 Wishart 近似補 SNR、Fsep、QND 等協方差指標的棒，也先不做，因為還要決定是否接受分布假設。
 
-盤點找出 15 組原本沒畫棒的圖，依取得必要統計量的成本分成四層：使用已存統計量、加存 reducer sums、改用 summed 取數、保留 fit covariance。第一層的資料已隨 Result 保存，重載後可用同一方式畫棒。
+Designer 選了 reset bath length 和 readout power R1 的 Live／Analyze contrast；reset flux gain／length 只改 Analyze 的 ratio、residual 與選定點；當時 `chain` 的 `amp_rabi`、`len_rabi`、`t1`、`t2echo`、`t2ramsey` 只改 Analyze 的 joint residual。CycleSums 保存的是每批 pooled covariance，所以上圖量測點畫同樣長度的 pooled SEM，不是各點獨立估計。下圖 residual 已用 SEM 作單位，±1 帶是同一尺度。
 
-## 選項與比較
+審查指出，跨輪累加的矩沒保留各輪均值。棒包含投影雜訊，輪間均值變動也會併入散布，不能用它分開估計或扣除漂移。Designer 只更正說法，不改算法。
 
-- 先做第一層。使用者選擇先用既有資料加棒，不把存檔或取數變更綁進同一批。Designer 按這個範圍決定三個家族的圖。
-- 一次做四層。能涵蓋更多圖，但還要修改取數與存檔，所以沒有採用。
-- 使用 Gaussian 或 Wishart 近似替 SNR、Fsep、QND 等協方差類指標畫棒。這需要先決定能否接受分布假設，所以沒有採用。
+## 依據與限制
 
-審查發現，跨輪累加的矩沒有保留各輪均值，不能把輪內抽樣的散布和輪間均值的變動分開。Designer 更正措辭。這些棒包含投影雜訊，但不另外估計或扣除輪間漂移。輪間平均值的變化會併入散布，所以不能據此估計漂移。這項更正不改算法。
-
-## 留下的問題
-
-第二至四層另案處理。若要估計逐點 chain covariance 或區分輪內和輪間散布，需先決定要保存的統計量。
-
-## 依據
-
-- 2026-11-23，使用者：「1 截斷保留 CPMG 對 metadata 調查開 誤差棒先做第一層」。Designer 代裁涵蓋的圖、用既有 CycleSums 畫 pooled SEM，以及合併矩的措辭。當時的盤點原始檔未入庫。
-- 遵循 [ADR-0069〈呈現規範〉](../adr/0069-experiment-core-and-frontends.md#呈現規範)的 shot SEM 規則，以及[一維反演量的誤差棒](2026-11-23-inverted-error-bars-and-figure-facts.md)採用的一階傳遞。使用者同日指出誤差棒可用於判斷早停；這一批先改已有必要統計量且列入本次範圍的 Live 圖。
+當時的盤點未入庫。這批遵循 [ADR-0092 的同批 shot SEM 規則](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)和[把可推導的一維反演量納入誤差棒的裁定](2026-11-23-inverted-error-bars-and-figure-facts.md)。使用者指出 Live 的棒有助早停；本批 Live 圖用當次已取得、原本就會隨 Result 保存的統計量，不從存檔讀取。[MIST 另案改了取數與保存](2026-11-23-mist-trace-propagated-sem.md)。第二至四層另案，逐點 chain covariance 或拆分輪內、輪間散布也要另訂保存統計量。

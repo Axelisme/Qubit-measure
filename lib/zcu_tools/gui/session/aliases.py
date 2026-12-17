@@ -37,7 +37,7 @@ def build_alias_table(
     failures raise InvalidInputError(alias_invalid) with the original message
     and AliasSyntaxError cause.
     """
-    # ADR-0063: resources owns syntax; the GUI boundary classifies its failures.
+    # ADR-0081: resources owns syntax; the GUI boundary classifies its failures.
     with alias_input_errors():
         return alias_table.AliasTable(aliases)
 

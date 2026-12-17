@@ -1,7 +1,9 @@
 """Common-bath playback for the retained single-tone rotating Hamiltonian."""
 
+from collections.abc import Hashable
 from dataclasses import dataclass
 from fractions import Fraction
+from threading import Lock
 from typing import NamedTuple
 
 import numpy as np
@@ -17,6 +19,8 @@ from ._secular import SecularBathODE
 
 # Large bath-linked sectors use a sparse exponential action, not a dense channel.
 _MAX_DENSE_SECTOR = 64
+# One small sparse template per evolve. Larger templates remain build-local.
+_MAX_RETAINED_SECTOR_BYTES = 1024**2
 
 
 class CarrierClock(NamedTuple):
@@ -222,25 +226,79 @@ def _freeze(matrix: sparse.csr_matrix) -> sparse.csr_matrix:
     return matrix
 
 
-def _constant_bath(generator: sparse.csr_matrix) -> _ConstantBath:
-    generator.eliminate_zeros()
-    count, labels = connected_components(generator.astype(bool), directed=False)
+@dataclass(frozen=True)
+class _SectorLayout:
+    indices: NDArray[np.int64]
+    offdiagonal: sparse.csr_matrix
+
+    def bind(self, diagonal: NDArray[np.complex128]) -> _Sector:
+        indices = self.indices.copy()
+        indices.setflags(write=False)
+        values = diagonal[indices]
+        if len(indices) > _MAX_DENSE_SECTOR:
+            block = self.offdiagonal.copy()
+            block.setdiag(values)
+            block.eliminate_zeros()
+            return _Sector(indices, _freeze(block))
+        dense = self.offdiagonal.toarray()
+        np.fill_diagonal(dense, values)
+        dense.setflags(write=False)
+        return _Sector(indices, dense)
+
+
+@dataclass(frozen=True)
+class _ConstantStructure:
+    bath_diagonal: NDArray[np.complex128]
+    sectors: tuple[_SectorLayout, ...]
+
+    @property
+    def nbytes(self) -> int:
+        return self.bath_diagonal.nbytes + sum(
+            sector.indices.nbytes
+            + sector.offdiagonal.data.nbytes
+            + sector.offdiagonal.indices.nbytes
+            + sector.offdiagonal.indptr.nbytes
+            for sector in self.sectors
+        )
+
+    def bind(self, energies: NDArray[np.complex128]) -> _ConstantBath:
+        # Same C-order H⊗I − I⊗Hᵀ diagonal as _static_generator, without
+        # assembling its Kronecker products. The owner contributes Q or decay.
+        diagonal = (
+            -2j * np.pi * (energies[:, None] - energies[None, :])
+        ).ravel() + self.bath_diagonal
+        diagonal.setflags(write=False)
+        return _ConstantBath(
+            diagonal, tuple(sector.bind(diagonal) for sector in self.sectors)
+        )
+
+
+def _constant_structure(
+    h: NDArray[np.complex128], bath: SecularBathODE, transfer: _Transfer
+) -> _ConstantStructure:
+    offdiagonal_h = h.copy()
+    np.fill_diagonal(offdiagonal_h, 0)
+    generator = _static_generator(offdiagonal_h, bath)
+    generator += sparse.csr_matrix(
+        (transfer.coefficient, (transfer.target, transfer.source)),
+        shape=generator.shape,
+    )
     diagonal = np.asarray(generator.diagonal(), dtype=np.complex128)
     diagonal.setflags(write=False)
+    generator.setdiag(0)
+    generator.eliminate_zeros()
+    # Partition the summed generator, not the union of its input edges. This
+    # preserves cancellation, one-way edges and all isolated C-order indices.
+    count, labels = connected_components(generator.astype(bool), directed=False)
     sectors = []
     for label in range(count):
         indices = np.flatnonzero(labels == label)
-        if len(indices) == 1:
-            continue
-        indices.setflags(write=False)
-        block = generator[indices, :][:, indices]
-        if len(indices) > _MAX_DENSE_SECTOR:
-            sectors.append(_Sector(indices, _freeze(block)))
-        else:
-            dense = block.toarray()
-            dense.setflags(write=False)
-            sectors.append(_Sector(indices, dense))
-    return _ConstantBath(diagonal, tuple(sectors))
+        if len(indices) > 1:
+            indices.setflags(write=False)
+            sectors.append(
+                _SectorLayout(indices, _freeze(generator[indices, :][:, indices]))
+            )
+    return _ConstantStructure(diagonal, tuple(sectors))
 
 
 @njit(inline="always")
@@ -269,50 +327,78 @@ def _advance_dynamic(initial, context: _DynamicContext, controls: Tolerances):
     )
 
 
-def prepare_grouped_single_tone(
-    h: NDArray[np.complex128],
-    charges: NDArray[np.int64],
-    labels: NDArray[np.int64],
-    bath: SecularBathODE,
-    frequency_ghz: float,
-) -> GroupedSingleToneBath:
-    """Build grouped playback for the retained constant rotating Hamiltonian.
+class ConstantSectorReuse:
+    """During one evolve, keep one small immutable off-diagonal sector layout.
 
-    h is the GHz Hamiltonian with the original integer charges, one per state.
-    labels assigns each state to its retained drive component. bath contains
-    complete row-local secular terms from the owner, with nonempty transfer.
-    frequency_ghz is that row's signed nonzero carrier. Inputs are not mutated;
-    the returned product owns its arrays. Construction failures propagate.
+    Workers share exact hits; unrelated misses can build concurrently. No
+    layout is retained by resident playback payloads.
     """
-    # Rotating the receiving coherence into the frame and the donating
-    # coherence out of it gives exp(i [q_source - q_target] theta).
-    ti, tj = np.divmod(bath.transfer_target, len(h))
-    si, sj = np.divmod(bath.transfer_source, len(h))
-    order = (charges[si] - charges[sj]) - (charges[ti] - charges[tj])
-    transfer = _Transfer(
-        bath.transfer_target, bath.transfer_source, bath.transfer_coefficient, order
-    )
-    offsets = _component_offsets(labels, transfer)
-    if offsets is not None:
-        state_offsets = offsets[labels]
-        rotated_h = h.copy()
-        rotated_h[np.diag_indices(len(h))] += frequency_ghz * state_offsets
-        generator = _static_generator(rotated_h, bath)
-        generator += sparse.csr_matrix(
-            (transfer.coefficient, (transfer.target, transfer.source)),
-            shape=generator.shape,
-        )
-        effective_charges = charges + state_offsets
-        effective_charges.setflags(write=False)
-        return GroupedSingleToneBath(effective_charges, _constant_bath(generator))
 
-    generator = _static_generator(h, bath)
-    packed = _SparseGenerator(
-        generator.indptr.astype(np.int64),
-        generator.indices.astype(np.int64),
-        np.array(generator.data, dtype=np.complex128),
-    )
-    effective_charges = charges.astype(np.float64)
-    for array in (*packed, *transfer, effective_charges):
-        array.setflags(write=False)
-    return GroupedSingleToneBath(effective_charges, _DynamicBath(packed, transfer))
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._last: tuple[Hashable, _ConstantStructure] | None = None
+
+    def _structure(
+        self,
+        identity: Hashable,
+        h: NDArray[np.complex128],
+        bath: SecularBathODE,
+        transfer: _Transfer,
+    ) -> _ConstantStructure:
+        with self._lock:
+            if self._last is not None and self._last[0] == identity:
+                return self._last[1]
+        structure = _constant_structure(h, bath, transfer)
+        if structure.nbytes <= _MAX_RETAINED_SECTOR_BYTES:
+            with self._lock:
+                self._last = identity, structure
+        return structure
+
+    def prepare(
+        self,
+        h: NDArray[np.complex128],
+        charges: NDArray[np.int64],
+        labels: NDArray[np.int64],
+        bath: SecularBathODE,
+        frequency_ghz: float,
+        *,
+        structure_identity: Hashable,
+    ) -> GroupedSingleToneBath:
+        """Build grouped playback for the retained constant rotating Hamiltonian.
+
+        h is the GHz Hamiltonian with the original integer charges, one per state.
+        labels assigns each state to its retained drive component. bath contains
+        complete row-local secular terms from the owner, with nonempty transfer.
+        frequency_ghz is that row's signed nonzero carrier. structure_identity
+        identifies the exact Hamiltonian off-diagonal, charges, labels and full
+        shifted bath. Reuse applies only to constant sectors. The returned
+        product owns its arrays; numeric inputs are not mutated. Construction
+        failures propagate.
+        """
+        # Rotating the receiving coherence into the frame and the donating
+        # coherence out of it gives exp(i [q_source - q_target] theta).
+        ti, tj = np.divmod(bath.transfer_target, len(h))
+        si, sj = np.divmod(bath.transfer_source, len(h))
+        order = (charges[si] - charges[sj]) - (charges[ti] - charges[tj])
+        transfer = _Transfer(
+            bath.transfer_target, bath.transfer_source, bath.transfer_coefficient, order
+        )
+        offsets = _component_offsets(labels, transfer)
+        if offsets is not None:
+            state_offsets = offsets[labels]
+            energies = h.diagonal() + frequency_ghz * state_offsets
+            structure = self._structure(structure_identity, h, bath, transfer)
+            effective_charges = charges + state_offsets
+            effective_charges.setflags(write=False)
+            return GroupedSingleToneBath(effective_charges, structure.bind(energies))
+
+        generator = _static_generator(h, bath)
+        packed = _SparseGenerator(
+            generator.indptr.astype(np.int64),
+            generator.indices.astype(np.int64),
+            np.array(generator.data, dtype=np.complex128),
+        )
+        effective_charges = charges.astype(np.float64)
+        for array in (*packed, *transfer, effective_charges):
+            array.setflags(write=False)
+        return GroupedSingleToneBath(effective_charges, _DynamicBath(packed, transfer))

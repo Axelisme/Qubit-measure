@@ -10,6 +10,7 @@ from qtpy.QtWidgets import (
 )
 from ruamel.yaml.error import YAMLError
 
+from zcu_tools.gui.app.analysis_project import default_output_name
 from zcu_tools.gui.app.analysis_project.export_fields import (
     EntryQubitFields,
     SavePathField,
@@ -80,6 +81,9 @@ class PredictorExportBox(QGroupBox):
                 browse_name="fluxdep.fit.predictor_browse",
                 chooser_title="Save predictor",
                 replace_title="Replace predictor?",
+            ),
+            default_name=lambda: default_output_name(
+                next(iter(ctrl.state.spectrums), ""), "_predictor.json"
             ),
             on_changed=self._scope.callback(self.clear_result),
         )

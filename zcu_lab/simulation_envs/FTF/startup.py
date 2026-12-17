@@ -75,8 +75,8 @@ def startup(ctx: StartupContext) -> None:
         try:
             ctx.setup.open_entry("ftf-demo")
         except FileNotFoundError as missing:
-            # Result and Database halves are created together; one alone is a
-            # partial entry that startup must neither reuse nor overwrite.
+            # The Result entry could not be reopened. Database is neither
+            # checked nor created by entry creation or opening.
             raise RuntimeError(
                 f"ftf-demo is only partially present ({exists.filename} exists, "
                 f"{missing.filename} is missing). Remove both ftf-demo directories "

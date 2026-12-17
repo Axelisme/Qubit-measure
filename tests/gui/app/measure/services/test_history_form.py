@@ -1,30 +1,31 @@
 """History Load survives a missing form without admitting a fake empty cfg."""
 
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
 import pytest
 from qtpy.QtWidgets import QApplication
-from zcu_tools.cfg_model import PulseCfg, PulseSpec, Template
+from zcu_tools.cfg_model import PulseCfg, Template
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.services.form_contracts import CfgPreconditionError
 from zcu_tools.gui.app.measure.services.load import LoadDataError
+from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.form_adapter import Form, FormContext
-from zcu_tools.gui.session.context_types import (
-    CommandOrigin,
-    EntryRequest,
-    PointCreateRequest,
-)
+from zcu_tools.gui.session.ports import OperationConflictError
 
+from tests.device._snapshot_fakes import SnapshotDevice
 from tests.experiment._saving_support import SavingCfg, SavingResult
-from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._history_form_support import (
     SourceDependentAdapter,
     history_controller,
+    install_history_context,
+    publish_history_pulse,
 )
+from tests.gui.app.measure._live_form import other_hardware_operation
 from tests.gui.app.measure._load_support import write_native_file
 
 
@@ -71,22 +72,8 @@ def test_unavailable_reset_updates_nonfactory_error_and_reraises_without_a_form(
         tab_id = ctrl.tab_control.get_active_tab_id()
         assert tab_id is not None
         resource = ctrl.cfg_resources.lookup(tab_id)
-        ctrl.entry_control.new_entry(EntryRequest("current"))
-        ctrl.entry_control.new_point(PointCreateRequest("p", "", CommandOrigin("gui")))
-        ctrl.context_control.add_component(
-            "Q1", "history/source", {}, point=ctrl.context_control.current_point_label()
-        )
-        ctrl.context_control.apply_aliases(
-            {"history": "Q1"},
-            point=ctrl.context_control.current_point_label(),
-        )
-        target = capture_focus(ctrl.context_control).target
-        assert target is not None
-        ctrl.context_control.set_module(
-            target,
-            "Q1.pulses.template",
-            PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q1.waveforms.flat"),
-        )
+        install_history_context(ctrl)
+        publish_history_pulse(ctrl, "template")
         with pytest.raises(
             ValueError, match="Adapter 'history', pulse: Unknown template 'missing'"
         ) as failure:
@@ -95,6 +82,55 @@ def test_unavailable_reset_updates_nonfactory_error_and_reraises_without_a_form(
         assert resource.unavailable_reason == str(failure.value)
         with pytest.raises(CfgPreconditionError, match="Unknown template 'missing'"):
             resource.accept()
+
+
+@pytest.mark.parametrize("situation", ["success", "read-failure", "occupied"])
+def test_history_reset_reads_before_installing_the_first_form(
+    qapp: QApplication, tmp_path: Path, situation: str
+) -> None:
+    path = tmp_path / "history.h5"
+    write_native_file(path, tag="test/saving")
+    with history_controller(tmp_path) as ctrl:
+        install_history_context(ctrl)
+        ctrl.tab_control.open_tab_from_file("history", str(path))
+        tab = ctrl.tab_control.get_active_tab_id()
+        assert tab is not None
+        publish_history_pulse(ctrl, "history")
+        bias = SnapshotDevice()
+        ctrl.session_services.device.register_device("bias", bias)
+        bias.events.clear()
+        bias.value = 0.75
+        cfg = ctrl.cfg_resources.lookup(tab)
+        reason = cfg.unavailable_reason
+        assert reason == "factory: history_source is missing"
+        sources = cfg.env
+        snapshot = ctrl.tab_control.get_tab_snapshot(tab)
+
+        if situation == "success":
+            cfg.reset()
+            assert bias.events == ["read"]
+            assert cfg.env.devices["bias"].model_dump()["value"] == 0.75
+            assert cfg.unavailable_reason is None
+            assert cfg.input.data["gain"] == 0.25
+            return
+
+        if situation == "occupied":
+            hold = ctrl.session_services.runner.inline(other_hardware_operation("run"))
+            error = OperationConflictError
+            code = "device_busy"
+        else:
+            bias.read_failure = OSError("synthetic timeout")
+            hold = nullcontext()
+            error = FailedPreconditionError
+            code = "device_read_failed"
+        with hold, pytest.raises(error) as refusal:
+            cfg.reset()
+
+        assert refusal.value.reason_code == code
+        assert bias.events == ([] if situation == "occupied" else ["read"])
+        assert cfg.unavailable_reason == reason
+        assert cfg.env is sources
+        assert ctrl.tab_control.get_tab_snapshot(tab) == snapshot
 
 
 @pytest.mark.parametrize("failure", ["format", "tag"])

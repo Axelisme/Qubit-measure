@@ -203,8 +203,10 @@ class TimelineBuilder:
         the loop. Nested/other/middle delay_by_timeline retains the accumulator.
         name identifies the counter. n is a nonnegative integer or existing
         count register. Optional range_hint guarantees a closed nonnegative count
-        range without hardware checks; fixed counts forbid hints. Zero discards
-        the body. Unhinted register counts skip generator backedge proofs only.
+        range without hardware checks; fixed counts forbid hints. A zero count
+        or zero-maximum hint emits no body instructions. Modules recorded with
+        emit are still declared at initialization and declaration errors still
+        propagate. Unhinted register counts skip generator backedge proofs only.
         ADC backedges still require proof that the next ADC window starts at or
         after the previous window ends; overlap or an unprovable gap raises
         ValueError at build. Both backedge checks are skipped for a fixed count

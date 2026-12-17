@@ -323,7 +323,7 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
             ),
             result_type=CZAmplitudeResult,
             cfg_type=CZAmplitudeCfg,
-            # ADR-0069: Replacing drive with gate requires a new cfg major.
+            # ADR-0063: Replacing drive with gate requires a new cfg major.
             cfg_schema_version="8.0",
             tag="two_qubit/cz_amplitude",
             result_builder=restore_result,
