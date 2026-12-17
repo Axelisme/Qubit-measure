@@ -7,7 +7,11 @@ from zcu_tools.analysis.readout_search import (
     ReadoutSearchResult,
     ReadoutSearchSpace,
     RoundOutcome,
+    RoundStopReason,
     SearchRound,
+    nominal_box_half_widths,
+    round_stop_reason,
+    should_restart_from_coarse,
 )
 
 SPACE = ReadoutSearchSpace((6998.0, 7002.0), (-0.05, -0.141), (0.5, 2.0), 2.0)
@@ -169,6 +173,18 @@ def test_narrow_gain_range_with_out_of_range_initial_reaches_an_endpoint(sign: i
     np.testing.assert_allclose(gains[:, 1], peak[1])
 
 
+def test_nominal_box_half_widths_match_the_first_full_round_in_search_units():
+    search = make_search()
+    search.tell(np.zeros(len(ask(search))))
+    points = ask(search)
+    coordinates = np.column_stack(
+        (points[:, 0], np.log(np.abs(points[:, 1])), np.log(points[:, 2]))
+    )
+    np.testing.assert_allclose(
+        np.ptp(coordinates, axis=0) / 2, nominal_box_half_widths(SPACE)
+    )
+
+
 def test_quadratic_peak_in_range_finishes_at_a_local_model_maximum():
     peak = (7000.18, -0.103, 1.1)
     state = finish(make_search(), peak)
@@ -178,6 +194,9 @@ def test_quadratic_peak_in_range_finishes_at_a_local_model_maximum():
     assert len(state.rounds) >= 3
     final = state.rounds[-1]
     assert final.outcome == RoundOutcome.STOP
+    assert round_stop_reason(state.coarse, final, final.iteration) == (
+        RoundStopReason.CONVERGED
+    )
     error = np.abs(
         np.array(
             [
@@ -295,6 +314,9 @@ def test_iteration_cap_returns_the_last_model_maximum():
     assert state.finished and state.iteration_capped
     assert len(state.rounds) == 3
     assert state.endpoint == state.rounds[-1].model_max
+    assert round_stop_reason(state.coarse, state.rounds[-1], 3) == (
+        RoundStopReason.MAX_ITERATIONS
+    )
 
 
 @pytest.mark.parametrize("rank_deficient", [False, True])
@@ -315,6 +337,8 @@ def test_first_failed_fit_restarts_from_best_window_then_stops_at_last_accepted_
     assert not state.finished and state.position == coarse.best_window
     assert state.coarse == coarse
     assert state.rounds[0].outcome == RoundOutcome.TOO_FEW
+    assert should_restart_from_coarse(coarse, state.rounds[0])
+    assert round_stop_reason(coarse, state.rounds[0], 8) is None
 
     search.tell(scores_at(ask(search), peak))
     accepted = search.result.rounds[1]
@@ -326,6 +350,26 @@ def test_first_failed_fit_restarts_from_best_window_then_stops_at_last_accepted_
     assert state.rounds[-1].outcome == RoundOutcome.TOO_FEW
     assert state.finished and not state.iteration_capped
     assert state.endpoint == accepted.model_max
+    assert not should_restart_from_coarse(coarse, state.rounds[-1])
+    assert round_stop_reason(coarse, state.rounds[-1], state.rounds[-1].iteration) == (
+        RoundStopReason.TOO_FEW_POINTS
+    )
+
+
+def test_first_failed_fit_can_restart_at_the_coarse_window_and_hit_the_cap():
+    search = make_search(max_iterations=1)
+    search.tell(scores_at(ask(search), (7000.0, -0.115, 1.0)))
+    coarse = search.result.coarse
+    assert coarse is not None and not coarse.switched
+    assert round_stop_reason(coarse, None, 1) is None
+
+    search.tell(np.full(len(ask(search)), np.nan))
+    state = search.result
+    assert state.finished and state.iteration_capped
+    assert state.endpoint == coarse.best_window
+    assert round_stop_reason(coarse, state.rounds[-1], 1) == (
+        RoundStopReason.MAX_ITERATIONS
+    )
 
 
 def test_unfit_round_after_trial_keeps_the_last_accepted_point():

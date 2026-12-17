@@ -10,12 +10,7 @@ import numpy as np
 from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from pydantic import Field, field_validator, model_validator
-from zcu_tools.analysis.readout_search import (
-    CoarseLook,
-    Point,
-    ReadoutSearch,
-    SearchRound,
-)
+from zcu_tools.analysis.readout_search import ReadoutSearch
 from zcu_tools.analysis.readout_tuning import score_readout_tuning
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
@@ -43,10 +38,12 @@ from zcu_lab.v2.support.auto_search import (
     AutoSearchAnalysis,
     AutoSearchAxes,
     AutoSearchView,
+    SearchConfirmation,
     auto_search_notes,
-    auto_search_summary,
+    auto_search_summary_lines,
     draw_auto_search,
     initial_point,
+    recorded_search_view,
     search_space,
 )
 from zcu_lab.v2.support.readout_tuning import (
@@ -157,13 +154,16 @@ class ReadoutTuneAutoCfg(ConfigBase):
     reps: Annotated[
         int,
         Field(gt=0),
-        FieldMeta(label="Reps", description="Five-read blocks per search point."),
+        FieldMeta(
+            label="Reps", unit="count", description="Five-read blocks per search point."
+        ),
     ]
     max_iterations: Annotated[
         int,
         Field(gt=0),
         FieldMeta(
             label="Max iterations",
+            unit="count",
             description="Maximum number of search rounds after the coarse look.",
         ),
     ]
@@ -172,6 +172,7 @@ class ReadoutTuneAutoCfg(ConfigBase):
         Field(gt=0),
         FieldMeta(
             label="Confirm reps",
+            unit="count",
             description="Five-read blocks to measure again at the endpoint.",
         ),
     ]
@@ -194,23 +195,38 @@ def _restore(data: GroupedLoadData[ReadoutTuneAutoCfg]) -> ReadoutTuneAutoResult
             for name in ("point_freq", "point_gain", "point_length")
         )
     )
-    confirm_point = data.variables.get(DataVariable("confirm_point"))
+    confirm_coordinates = [
+        data.variable(f"confirm_{name}").z.item()
+        for name, *_ in _COORDINATES
+        if DataVariable(f"confirm_{name}") in data.variables
+    ]
     confirm_sums = data.variables.get(DataVariable("confirm_sums"))
     return ReadoutTuneAutoResult(
         points=points,
         iterations=data.variable("iterations").z,
         sums=data.variable("sums").z,
-        confirm_point=None if confirm_point is None else confirm_point.z,
+        confirm_point=np.array(confirm_coordinates) if confirm_coordinates else None,
         confirm_sums=None if confirm_sums is None else confirm_sums.z,
         coarse=data.variable("coarse").z,
         rounds=data.variable("rounds").z,
     )
 
 
+def _validate_result(result: ReadoutTuneAutoResult) -> None:
+    if (result.confirm_point is None) != (result.confirm_sums is None):
+        raise ValueError("Confirmation requires both coordinates and five-read sums")
+    if result.confirm_point is not None and result.confirm_point.shape != (3,):
+        raise ValueError("Confirmation requires all three endpoint coordinates")
+
+
 _POINT = VariableAxisSpec.generated_arange(label="Search point", unit="")
 _STAT = VariableAxisSpec.generated_arange(label="Statistic", unit="")
 _COLUMN = VariableAxisSpec.generated_arange(label="Column", unit="")
-_COORDINATE = VariableAxisSpec.generated_arange(label="Coordinate", unit="")
+_COORDINATES = (
+    ("freq", "frequency", "Hz", 1e6),
+    ("gain", "gain", "a.u.", 1.0),
+    ("length", "length", "s", 1e-6),
+)
 
 
 class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
@@ -266,15 +282,20 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
                     (_STAT, _POINT),
                     VariableZSpec("sums", label="Five-read sums", unit=""),
                 ),
-                VariableSpec(
-                    "confirm_point",
-                    (_COORDINATE,),
-                    VariableZSpec(
-                        "confirm_point",
-                        label="Endpoint coordinates (MHz, a.u., µs)",
-                        unit="",
-                    ),
-                    required=False,
+                *(
+                    VariableSpec(
+                        f"confirm_{name}",
+                        (),
+                        VariableZSpec(
+                            "confirm_point",
+                            label=f"Endpoint {label}",
+                            unit=unit,
+                            scale=scale,
+                            index=i,
+                        ),
+                        required=False,
+                    )
+                    for i, (name, label, unit, scale) in enumerate(_COORDINATES)
                 ),
                 VariableSpec(
                     "confirm_sums",
@@ -301,6 +322,7 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
             cfg_schema_version="3.0",
             tag="readout_tune_auto",
             result_builder=_restore,
+            result_validator=_validate_result,
             labber_variables=("point_freq", "point_gain", "point_length", "iterations"),
         )
     )
@@ -474,10 +496,15 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
     def summary_lines(
         self, source: RunRecord[ReadoutTuneAutoCfg, ReadoutTuneAutoResult]
     ) -> tuple[str, ...]:
-        """Return one operator line from the saved Run, or none if its cfg is unavailable."""
-        if source.cfg is None:
+        """Return the search summary and acquisition settings, or none without saved cfg."""
+        cfg = source.cfg
+        if cfg is None:
             return ()
-        return (auto_search_summary(_result_view(source.cfg, source.result)),)
+        return auto_search_summary_lines(
+            _result_view(cfg, source.result),
+            reps=cfg.reps,
+            confirm_reps=cfg.confirm_reps,
+        )
 
 
 def _five_read_program(
@@ -530,34 +557,14 @@ def _result_view(
     cfg: ReadoutTuneAutoCfg, result: ReadoutTuneAutoResult
 ) -> AutoSearchView:
     """Rebuild the same terminal view for Run, Analyze and the GUI summary."""
-    coarse = (
-        None if np.isnan(result.coarse).all() else CoarseLook.from_row(result.coarse)
-    )
-    endpoint: Point | None = None
-    confirmed = None
-    finished = coarse is not None and coarse.switched and coarse.best_window is None
-    if result.confirm_point is not None and result.confirm_sums is not None:
-        freq, gain, length = result.confirm_point.tolist()
-        endpoint = (freq, gain, length)
-        # A stopped confirmation has no completed sums. Finite but invalid r² is not a stop.
-        finished = not np.isnan(result.confirm_sums).all()
-        if finished:
-            score = float(_scores(result.confirm_sums))
-            if np.isfinite(score):
-                confirmed = (score, score * _sigma(cfg.confirm_reps))
-    return AutoSearchView(
+    return recorded_search_view(
+        result,
         kind="chain_r2",
         space=search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa),
-        points=result.points,
-        iterations=result.iterations,
         scores=_scores(result.sums),
-        coarse=coarse,
-        rounds=tuple(SearchRound.from_row(row) for row in result.rounds),
-        endpoint=endpoint,
-        confirmed=confirmed,
-        batch=None,
-        measuring=None,
-        finished=finished,
+        confirmation=SearchConfirmation(
+            result.confirm_sums, _scores, _sigma(cfg.confirm_reps)
+        ),
         max_iterations=cfg.max_iterations,
     )
 

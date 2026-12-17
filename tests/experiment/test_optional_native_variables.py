@@ -64,7 +64,7 @@ def test_grouped_declaration_requires_at_least_one_required_variable() -> None:
     [
         (
             "missing",
-            r"missing variables.*data.*see docs/storage-format-history/INDEX\.md",
+            r"missing variables.*data",
         ),
         ("unit", r"/vars/diagnostics.*unit"),
         ("axes", r"/vars/diagnostics.*axes"),

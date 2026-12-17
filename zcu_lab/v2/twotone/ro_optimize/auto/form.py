@@ -11,8 +11,12 @@ from zcu_lab.v2.support.measure.readout_ranges import (
     auto_gain_range,
     auto_initial_values,
     auto_length_range,
+    readout_fallback_seed_metadata,
 )
-from zcu_lab.v2.twotone.ro_optimize.auto.core import DEFAULT_REPS, AutoOptCfg
+
+from .data import AutoOptCfg
+
+_REPS = 500
 
 
 def make_form(ctx: FormContext) -> Form[AutoOptCfg]:
@@ -25,6 +29,8 @@ def make_form(ctx: FormContext) -> Form[AutoOptCfg]:
     readout = replace(
         readout, set={**readout.set, "freq": Hidden(0.0), "gain": Hidden(0.0)}
     )
+    gain = auto_gain_range(ctx)
+    length = auto_length_range(ctx)
     return Form(
         AutoOptCfg,
         tree={
@@ -36,11 +42,12 @@ def make_form(ctx: FormContext) -> Form[AutoOptCfg]:
             ),
             "readout": readout,
             "freq": auto_freq_range(ctx),
-            "gain": auto_gain_range(ctx),
-            "length": auto_length_range(ctx),
+            "gain": gain,
+            "length": length,
             **auto_initial_values(ctx),
             "kappa": Expr("$resonator.kappa"),
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
-            "confirm_reps": 9 * DEFAULT_REPS,
+            "reps": _REPS,
+            "confirm_reps": 9 * _REPS,
         },
-    )
+    ).with_seed_metadata(readout_fallback_seed_metadata(gain=gain, length=length))

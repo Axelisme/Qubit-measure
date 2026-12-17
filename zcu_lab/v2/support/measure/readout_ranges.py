@@ -11,6 +11,8 @@ from zcu_lab.templates import READOUT_ADC_WINDOW_US
 from .seed_metadata import seed_metadata
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from zcu_tools.gui.form import FormWritePath
     from zcu_tools.gui.form_adapter import FormContext
 
@@ -50,30 +52,31 @@ def freq_sweep_range(ctx: FormContext, *, kappa_halfwidth: float, expts: int) ->
 
 
 def auto_freq_range(ctx: FormContext) -> dict[str, Expr | float]:
-    """Seed continuous frequency endpoints in MHz at the captured center ± κ.
+    """Return Form seeds `start` and `stop` in MHz at center ± κ.
 
-    Center on the readout module's frequency, or `$resonator.freq` when the
-    slot is missing. Unresolved expressions, including missing κ, leave the
-    endpoints blank in the form.
+    Read the center from the readout slot in ctx's Open or Reset capture,
+    or use `$resonator.freq` when the slot is missing. Unresolved expressions,
+    including missing κ, leave the endpoints blank in the form.
     """
     start, stop = _freq_bounds(ctx, 1.0)
     return {"start": start, "stop": stop}
 
 
 def auto_gain_range(ctx: FormContext) -> dict[str, Expr | float]:
-    """Seed continuous gain endpoints at 0.5g and 1.41g, clipped to [-1, 1].
+    """Return Form seeds `start` and `stop` at 0.5g and 1.41g, clipped to [-1, 1].
 
-    Preserve the sign and order of the captured pulse-readout gain g. Use
-    0.01–1.0 for a missing slot or zero gain. A slot pointing to a different
-    module type raises TypeError.
+    Read g from the pulse readout in ctx's Open or Reset capture, preserving
+    its sign and endpoint order. Use 0.01–1.0 for a missing slot or zero gain.
+    A slot pointing to a different module type raises TypeError.
     """
     start, stop = _gain_bounds(ctx, (0.01, 1.0))
     return {"start": start, "stop": stop}
 
 
 def auto_length_range(ctx: FormContext) -> dict[str, Expr | float]:
-    """Seed continuous window endpoints in µs at ¼ and 4 times the captured ADC window.
+    """Return Form seeds `start` and `stop` in µs at ¼ and 4 times the ADC window.
 
+    Read the window from the pulse readout in ctx's Open or Reset capture.
     Use 0.5–5.0 µs for a missing slot or zero gain. A slot pointing to a
     different module type raises TypeError.
     """
@@ -135,16 +138,18 @@ def fixed_readout_window(ctx: FormContext) -> Expr | float:
 
 def readout_fallback_seed_metadata(
     *,
-    gain: Range | None = None,
-    length: Range | None = None,
+    gain: Range | Mapping[str, Expr | float] | None = None,
+    length: Range | Mapping[str, Expr | float] | None = None,
     readout_gain: Expr | float | None = None,
     readout_length: Expr | float | None = None,
 ) -> dict[FormWritePath, FieldMeta]:
     """Describe literal fallbacks returned by the readout default helpers.
 
-    Pass the nodes placed at the corresponding root Form paths. Only literal
-    endpoints and fixed values are marked uncalibrated; omitted arguments and
-    expressions produce no metadata. Attach the result with with_seed_metadata.
+    Pass the nodes placed at the corresponding root Form paths: a Range for
+    a sweep, or a mapping with `start` and `stop` from the continuous auto range
+    helpers. Only literal endpoints and fixed values are marked uncalibrated;
+    omitted arguments and expressions produce no metadata. Attach the result
+    with with_seed_metadata.
     """
     metadata: dict[FormWritePath, FieldMeta] = {}
     for name, sweep, unit, condition in (
@@ -153,7 +158,13 @@ def readout_fallback_seed_metadata(
     ):
         if sweep is None:
             continue
-        for endpoint, value in (("start", sweep.start), ("stop", sweep.stop)):
+        if isinstance(sweep, Range):
+            start, stop = sweep.start, sweep.stop
+        else:
+            start, stop = sweep["start"], sweep["stop"]
+            if name == "length":
+                condition = "readout gain is zero or the module is missing"
+        for endpoint, value in (("start", start), ("stop", stop)):
             if value is not None and not isinstance(value, Expr):
                 metadata[(name, endpoint)] = seed_metadata(
                     f"{value:g} {unit} when {condition}; operator confirmation required.",

@@ -44,7 +44,7 @@ SNR is the distance between the nominal g/e IQ centroids divided by their pooled
 
 | Label | What to do |
 | --- | --- |
-| `<axis> at upper bound` or `<axis> at lower bound` | The last box's model still rises toward that bound. If safe, extend that side and rerun. For negative gain, bound labels follow gain magnitude. |
+| `<axis> at upper bound` or `<axis> at lower bound` | The search stopped at that bound. If safe, extend that side and rerun. For negative gain, bound labels follow gain magnitude. |
 | `Max iterations reached` | If the path is still moving, increase Max iterations and rerun. |
 | `Too few points at iteration k` | Check the gray points in that round. Check the pulses and readout, then rerun in a range with valid scores. |
 | `Stopped by user at iteration k` | Review the partial data, then rerun when ready to complete the search. Iteration 0 means the run stopped during the coarse look. |

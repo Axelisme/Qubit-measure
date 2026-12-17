@@ -11,11 +11,11 @@ import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.layout_engine import PlaceHolderLayoutEngine
 from numpy.typing import NDArray
-from zcu_tools.analysis.readout_search import CoarseLook, ReadoutSearch, SearchRound
+from zcu_tools.analysis.readout_search import ReadoutSearch
 from zcu_tools.experiment import Experiment, GroupedAxesSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.snr import snr_as_signal
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -31,23 +31,16 @@ from zcu_lab.v2.support.auto_search import (
     AutoSearchAnalysis,
     AutoSearchAxes,
     AutoSearchView,
+    SearchConfirmation,
     auto_search_notes,
     draw_auto_search,
     initial_point,
+    recorded_search_view,
     search_space,
 )
 from zcu_lab.v2.support.readout_tuning import resized_pulse_length
 
-from .data import (
-    DEFAULT_REPS,
-    RO_AUTO_GROUPED_AXES_SPEC,
-)
-from .data import (
-    AutoOptCfg as AutoOptCfg,
-)
-from .data import (
-    AutoOptResult as AutoOptResult,
-)
+from . import data
 
 
 def _snr(sums: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -56,49 +49,44 @@ def _snr(sums: NDArray[np.float64]) -> NDArray[np.float64]:
 
 
 def _ln_sigma(reps: int) -> float:
-    return 0.086 * sqrt(DEFAULT_REPS / reps)
+    """Scale the per-point ln(SNR) noise bound from 500 shots per state."""
+    return 0.086 * sqrt(500 / reps)
 
 
 def _history_view(
-    cfg: AutoOptCfg,
-    result: AutoOptResult,
+    cfg: data.AutoOptCfg,
+    result: data.AutoOptResult,
     *,
     batch: NDArray[np.float64] | None = None,
     measuring: NDArray[np.float64] | None = None,
 ) -> AutoSearchView:
-    coarse = (
-        None if np.isnan(result.coarse).all() else CoarseLook.from_row(result.coarse)
-    )
-    endpoint = None
-    confirmed = None
-    finished = coarse is not None and coarse.switched and coarse.best_window is None
-    if result.confirm_point is not None and result.confirm_ge_sums is not None:
-        f, g, t = result.confirm_point
-        endpoint = (float(f), float(g), float(t))
-        finished = not np.isnan(result.confirm_ge_sums).all()
-        if finished:
-            score = float(_snr(result.confirm_ge_sums))
-            if np.isfinite(score):
-                confirmed = (score, score * _ln_sigma(cfg.confirm_reps))
-    return AutoSearchView(
+    view = recorded_search_view(
+        result,
         kind="ge_snr",
         space=search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa),
-        points=result.points,
-        iterations=result.iterations,
         scores=_snr(result.ge_sums),
-        coarse=coarse,
-        rounds=tuple(SearchRound.from_row(row) for row in result.rounds),
-        endpoint=endpoint,
-        confirmed=confirmed,
+        confirmation=SearchConfirmation(
+            result.confirm_ge_sums, _snr, _ln_sigma(cfg.confirm_reps)
+        ),
+        max_iterations=cfg.max_iterations,
+    )
+    return replace(
+        view,
         batch=batch,
         measuring=measuring,
-        finished=finished and measuring is None,
-        max_iterations=cfg.max_iterations,
+        finished=view.finished and measuring is None,
     )
 
 
-def search_view(source: RunRecord[AutoOptCfg, AutoOptResult]) -> AutoSearchView:
-    """Rebuild the final or stopped view from stored data; require the saved cfg."""
+def search_view(
+    source: RunRecord[data.AutoOptCfg, data.AutoOptResult],
+) -> AutoSearchView:
+    """Return the final or stopped view from one RunRecord without taking data.
+
+    Read the search bounds and reps from the saved cfg, and recover the linear
+    SNR, endpoint, confirmation and model history from the result. Raise
+    ValueError if the cfg is unavailable or a stored decision row is malformed.
+    """
     if source.cfg is None:
         raise ValueError("Readout search analysis requires the saved configuration")
     return _history_view(source.cfg, source.result)
@@ -144,7 +132,7 @@ def _figure(plots: Plots, name: str) -> Callable[[AutoSearchView], None]:
 
 
 def _measure_length(
-    cfg: AutoOptCfg,
+    cfg: data.AutoOptCfg,
     context: RunContext,
     points: NDArray[np.float64],
     *,
@@ -180,42 +168,52 @@ def _measure_length(
     )
     program = builder.build()
     buffer = SignalBuffer(buffer_shape, dtype=np.float64)
+    stopped = False
+
+    def mark_stopped() -> None:
+        nonlocal stopped
+        stopped = True
+
     with Schedule(buffer, scope=context.scope) as sched:
         sched.run_acquire_summed(
             program,
             context.soc,
             reducer=shot_sums(program, [IQ("readout", order=3)]),
             rounds=1,
+            options=RunOptions(on_stop=mark_stopped),
             **acquire_kwargs,
         )
-        if sched.outcome.is_partial:
-            return None
-    return buffer.array
+    return None if stopped else buffer.array
 
 
-class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
+class AutoOptExp(Experiment[data.AutoOptResult, data.AutoOptCfg]):
     """Optimize frequency, signed gain and ADC window for g/e SNR."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[AutoOptResult, AutoOptCfg]] = (
-        RO_AUTO_GROUPED_AXES_SPEC
+    AXES_SPEC: ClassVar[GroupedAxesSpec[data.AutoOptResult, data.AutoOptCfg]] = (
+        data.RO_AUTO_GROUPED_AXES_SPEC
     )
 
     def run(
         self,
-        cfg: AutoOptCfg,
+        cfg: data.AutoOptCfg,
         *,
         context: RunContext,
         acquire_kwargs: dict[str, Any] | None = None,
-    ) -> AutoOptResult:
+    ) -> data.AutoOptResult:
         """Run each length as a hardware grid and measure the endpoint independently.
 
-        Pass the three initial form fields to the coarse look as the initial point.
-        If all three are blank, the coarse look chooses the starting point.
+        Pass cfg for the pulse settings, bounds and shot counts, and context
+        for the board, plots and cooperative stop scope. If cfg's initial
+        coordinates are blank, the coarse look chooses the starting point.
         Prepare g/e with optional reset and the configured π pulse. Resize the
         RF pulse with the ADC window, preserving their original length difference.
-        Forward acquire_kwargs to summed acquisition. Propagate build or acquire
-        failures. On Stop, keep complete lengths and completed search decisions.
+        Forward native acquire_kwargs to summed acquisition. Do not pass the
+        reserved keys program, soc, reducer, rounds, options, progress,
+        round_hook, or cancel_flag. Build and acquire failures propagate. On
+        Stop, discard the interrupted length and keep finished programs and
+        search decisions, even when only the acquisition child was stopped.
         """
+        # 1. Set up the search and empty record for this run.
         space = search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa)
         search = ReadoutSearch(
             space,
@@ -224,7 +222,7 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
             max_iterations=cfg.max_iterations,
         )
         options = acquire_kwargs if acquire_kwargs is not None else {}
-        result = AutoOptResult(
+        result = data.AutoOptResult(
             np.empty((0, 3)),
             np.empty(0, dtype=np.int64),
             np.empty((0, 2, 10)),
@@ -233,9 +231,14 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
             np.full(6, np.nan),
             np.empty((0, 24)),
         )
+        # 2. Measure g/e grids and advance only after a full batch.
         update = _figure(context.plots, "measurement")
         while not search.result.finished and not context.scope.stop.is_set():
-            result = _run_batch(cfg, context, search, result, update, options)
+            result, stopped = _run_batch(cfg, context, search, result, update, options)
+            if stopped:
+                break
+
+        # 3. Measure the endpoint independently and publish the resulting view.
         if (endpoint := search.result.endpoint) is not None:
             point = np.array(endpoint)
             result = _with_confirmation(cfg, context, result, point, update, options)
@@ -245,15 +248,24 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
 
     def analyze(
         self,
-        source: RunRecord[AutoOptCfg, AutoOptResult],
+        source: RunRecord[data.AutoOptCfg, data.AutoOptResult],
         options: None,
         *,
         plots: Plots,
     ) -> AutoSearchAnalysis:
-        """Plot the recorded search without replaying it; require its stored cfg."""
+        """Draw the saved search on plots and return its operator-facing summary.
+
+        Pass None for options. The source must include its Run cfg, otherwise
+        raise ValueError. Return the endpoint (MHz, signed gain, µs), confirmed
+        linear SNR and standard error if valid, counts and short labels. This
+        does not take measurements or rerun the search.
+        """
+        # 1. Restore the saved view and draw its four panels.
         del options
         view = search_view(source)
         _figure(plots, "fit")(view)
+
+        # 2. Report the endpoint, independent confirmation and search counts.
         score, se = view.confirmed if view.confirmed is not None else (None, None)
         return AutoSearchAnalysis(
             view.endpoint,
@@ -266,13 +278,14 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
 
 
 def _run_batch(
-    cfg: AutoOptCfg,
+    cfg: data.AutoOptCfg,
     context: RunContext,
     search: ReadoutSearch,
-    result: AutoOptResult,
+    result: data.AutoOptResult,
     update: Callable[[AutoSearchView], None],
     options: dict[str, Any],
-) -> AutoOptResult:
+) -> tuple[data.AutoOptResult, bool]:
+    """Return the recorded batch data and whether acquisition was stopped."""
     batch = search.next_points()
     if batch is None:
         raise RuntimeError("Cannot measure a batch after the search finishes")
@@ -281,7 +294,7 @@ def _run_batch(
     start = len(result.points)
     for grid in batch.reshape(3, 3, -1, 3):
         if context.scope.stop.is_set():
-            return result
+            return result, True
         measuring = grid.reshape(-1, 3)
         update(_history_view(cfg, result, batch=batch, measuring=measuring))
         context.plots["measurement"].show()
@@ -289,8 +302,8 @@ def _run_batch(
             cfg, context, grid, reps=cfg.reps, acquire_kwargs=options
         )
         if sums is None:
-            return result
-        result = AutoOptResult(
+            return result, True
+        result = data.AutoOptResult(
             points=np.concatenate((result.points, measuring)),
             iterations=np.concatenate(
                 (result.iterations, np.full(len(measuring), iteration, dtype=np.int64))
@@ -305,25 +318,28 @@ def _run_batch(
     snapshot = search.result
     if snapshot.coarse is None:
         raise RuntimeError("A completed batch must have a coarse decision")
-    return AutoOptResult(
-        result.points,
-        result.iterations,
-        result.ge_sums,
-        None,
-        None,
-        snapshot.coarse.as_row(),
-        np.array([row.as_row() for row in snapshot.rounds]).reshape(-1, 24),
+    return (
+        data.AutoOptResult(
+            result.points,
+            result.iterations,
+            result.ge_sums,
+            None,
+            None,
+            snapshot.coarse.as_row(),
+            np.array([row.as_row() for row in snapshot.rounds]).reshape(-1, 24),
+        ),
+        False,
     )
 
 
 def _with_confirmation(
-    cfg: AutoOptCfg,
+    cfg: data.AutoOptCfg,
     context: RunContext,
-    result: AutoOptResult,
+    result: data.AutoOptResult,
     point: NDArray[np.float64],
     update: Callable[[AutoSearchView], None],
     options: dict[str, Any],
-) -> AutoOptResult:
+) -> data.AutoOptResult:
     pending = replace(
         result, confirm_point=point, confirm_ge_sums=np.full((2, 10), np.nan)
     )

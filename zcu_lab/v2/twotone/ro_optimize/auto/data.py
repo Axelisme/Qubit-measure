@@ -21,11 +21,15 @@ from zcu_tools.program.v2 import Pulse, PulseReadout, RangeCfg, Reset
 
 from zcu_lab.v2.support.auto_search import initial_point, search_space
 
-DEFAULT_REPS = 500
-
 
 class AutoOptCfg(ConfigBase):
-    """Configure a bounded search and an independent endpoint measurement."""
+    """Configure a bounded g/e SNR search and an independent endpoint measurement.
+
+    Supply reps and confirm_reps as positive shot counts per state. Set all
+    three initial coordinates (MHz, signed gain and µs), each inside its
+    range, or leave them all blank for the coarse look to pick the start.
+    Invalid bounds or a partial or out-of-range start raise ValueError.
+    """
 
     reset: Annotated[
         Reset.Cfg | None,
@@ -109,7 +113,7 @@ class AutoOptCfg(ConfigBase):
             unit="count",
             description="Shots per state at each search point.",
         ),
-    ] = Field(default=DEFAULT_REPS, gt=0)
+    ] = Field(gt=0)
     max_iterations: Annotated[
         int,
         FieldMeta(
@@ -150,7 +154,9 @@ class AutoOptResult:
 
     points: (n, 3), with frequency in MHz, signed gain and ADC window in µs.
     iterations: (n,), 0 for coarse points, then one-based local iterations.
-    ge_sums: (n, 2, 10) of cubic IQ sums in g/e order.
+    ge_sums: (n, 2, 10) in g/e order. The last axis sums
+        (1, I, Q, I², IQ, Q², I³, I²Q, IQ², Q³) as defined by
+        zcu_tools.program.v2.read_axes.IQ with order=3.
     confirm_point: (3,) in point units, or None if no endpoint was chosen.
     confirm_ge_sums: (2, 10), all NaN if stopped at the endpoint, or None if no endpoint.
     coarse: (6,) from CoarseLook.as_row, all NaN if the coarse look was interrupted.
@@ -192,7 +198,11 @@ def _coordinate_variables() -> tuple[VariableSpec, ...]:
 
 
 def _build_result(data: GroupedLoadData[AutoOptCfg]) -> AutoOptResult:
-    point = data.variables.get(DataVariable("confirm_point"))
+    coordinates = [
+        data.variable(f"confirm_{name}").z.item()
+        for name, *_ in _COORDINATES
+        if DataVariable(f"confirm_{name}") in data.variables
+    ]
     sums = data.variables.get(DataVariable("confirm_ge_sums"))
     return AutoOptResult(
         points=np.column_stack(
@@ -200,7 +210,7 @@ def _build_result(data: GroupedLoadData[AutoOptCfg]) -> AutoOptResult:
         ),
         iterations=data.variable("iterations").z,
         ge_sums=data.variable("ge_sums").z,
-        confirm_point=None if point is None else point.z,
+        confirm_point=np.array(coordinates) if coordinates else None,
         confirm_ge_sums=None if sums is None else sums.z,
         coarse=data.variable("coarse").z,
         rounds=data.variable("rounds").z,
@@ -219,6 +229,8 @@ def _validate_result(result: AutoOptResult) -> None:
         )
     if (result.confirm_point is None) != (result.confirm_ge_sums is None):
         raise ValueError("Confirmation requires both coordinates and IQ sums")
+    if result.confirm_point is not None and result.confirm_point.shape != (3,):
+        raise ValueError("Confirmation requires all three endpoint coordinates")
 
 
 RO_AUTO_GROUPED_AXES_SPEC = GroupedAxesSpec(
@@ -234,15 +246,20 @@ RO_AUTO_GROUPED_AXES_SPEC = GroupedAxesSpec(
             axes=(_SUM_AXIS, _GE_AXIS, _POINT_AXIS),
             z=VariableZSpec("ge_sums", label="Cubic IQ sums", unit=""),
         ),
-        VariableSpec(
-            variable="confirm_point",
-            required=False,
-            axes=(
-                VariableAxisSpec(
-                    label="Coordinate (MHz, a.u., µs)", unit="", values=(0, 1, 2)
+        *(
+            VariableSpec(
+                variable=f"confirm_{name}",
+                required=False,
+                axes=(),
+                z=VariableZSpec(
+                    "confirm_point",
+                    label=f"Endpoint {label.lower()}",
+                    unit=unit,
+                    scale=scale,
+                    index=i,
                 ),
-            ),
-            z=VariableZSpec("confirm_point", label="Endpoint coordinates", unit=""),
+            )
+            for i, (name, label, unit, scale) in enumerate(_COORDINATES)
         ),
         VariableSpec(
             variable="confirm_ge_sums",

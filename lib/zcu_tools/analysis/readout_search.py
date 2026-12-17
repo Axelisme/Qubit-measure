@@ -17,7 +17,10 @@ from numpy.typing import NDArray
 Point = tuple[float, float, float]
 """A physical point: frequency in MHz, signed gain in a.u., length in µs."""
 
-_HALF_WIDTH = np.array([0.14, 0.14, log(2.0)])
+_FREQ_HALF_WIDTH = 0.14
+_LN_GAIN_HALF_WIDTH = 0.14
+_LN_LENGTH_HALF_WIDTH = log(2.0)
+_HALF_WIDTH = np.array([_FREQ_HALF_WIDTH, _LN_GAIN_HALF_WIDTH, _LN_LENGTH_HALF_WIDTH])
 _NAN_POINT: Point = (np.nan, np.nan, np.nan)
 _EDGE_TOL = 1e-9
 _COARSE_SWITCH_SIGMAS = (
@@ -140,6 +143,16 @@ class ReadoutSearchSpace:
             raise ValueError("Length bounds must be finite, positive, and increasing")
         if not (isfinite(self.kappa) and self.kappa > 0):
             raise ValueError("Kappa must be finite and positive")
+
+
+def nominal_box_half_widths(space: ReadoutSearchSpace) -> tuple[float, float, float]:
+    """Return the full-size box half-widths in MHz, ln |gain| and ln length.
+
+    Use 0.14 times the space's linewidth for frequency, 0.14 for ln |gain|,
+    and ln 2 for ln length. These are nominal widths before any round
+    scaling or clipping to the search bounds.
+    """
+    return _FREQ_HALF_WIDTH * space.kappa, _LN_GAIN_HALF_WIDTH, _LN_LENGTH_HALF_WIDTH
 
 
 @dataclass(frozen=True)
@@ -292,6 +305,55 @@ class SearchRound:
         center = _to_search(space, np.array(self.center))
         z = (_to_search(space, points) - center) / _box_width(self.scale, hi - lo)
         return _basis(z) @ np.array(self.coefficients)
+
+
+class RoundStopReason(StrEnum):
+    """A local round ended the search by converging, failing a fit or hitting the cap."""
+
+    CONVERGED = "converged"
+    TOO_FEW_POINTS = "too_few_points"
+    MAX_ITERATIONS = "max_iterations"
+
+
+def should_restart_from_coarse(coarse: CoarseLook | None, round_: SearchRound) -> bool:
+    """Return whether a failed first fit should restart from the coarse winner.
+
+    The round must be iteration 1 with outcome TOO_FEW. The completed coarse
+    look must have kept the initial point and found a valid alternative
+    window. The same restart position becomes the endpoint if the round
+    budget is already exhausted.
+    """
+    return (
+        round_.iteration == 1
+        and round_.outcome == RoundOutcome.TOO_FEW
+        and coarse is not None
+        and not coarse.switched
+        and coarse.best_window is not None
+    )
+
+
+def round_stop_reason(
+    coarse: CoarseLook | None, last_round: SearchRound | None, max_iterations: int
+) -> RoundStopReason | None:
+    """Explain a local search ending from its coarse decision and latest completed round.
+
+    Pass the original positive iteration cap, and None before a round is
+    recorded. Convergence and failed fits take precedence over the cap,
+    except that a failed first fit eligible to restart uses the cap if no
+    rounds remain. None means no local round has ended the search; it also
+    covers coarse-only and user-stopped searches without a terminal round.
+    """
+    if last_round is None:
+        return None
+    if last_round.outcome == RoundOutcome.STOP:
+        return RoundStopReason.CONVERGED
+    if last_round.outcome == RoundOutcome.TOO_FEW and not should_restart_from_coarse(
+        coarse, last_round
+    ):
+        return RoundStopReason.TOO_FEW_POINTS
+    if last_round.iteration == max_iterations:
+        return RoundStopReason.MAX_ITERATIONS
+    return None
 
 
 @dataclass(frozen=True)
@@ -527,11 +589,7 @@ class ReadoutSearch:
         self._record_round(
             RoundOutcome.TOO_FEW, center, np.full(10, np.nan), None, np.nan, np.nan
         )
-        if (
-            len(self._rounds) == 1
-            and not self._coarse.switched
-            and self._best_window is not None
-        ):
+        if should_restart_from_coarse(self._coarse, self._rounds[-1]):
             self._position = self._best_window
             self._check_cap()
             return

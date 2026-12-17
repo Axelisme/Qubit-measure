@@ -18,15 +18,12 @@ from zcu_tools.gui.app.measure.adapter import (
 )
 from zcu_tools.plotting.plots import Plots
 
-from zcu_lab.v2.support.auto_search import AutoSearchAnalysis, auto_search_summary
+from zcu_lab.v2.support.auto_search import AutoSearchAnalysis, auto_search_summary_lines
 from zcu_lab.v2.support.measure.writeback_helpers import readout_dpm_writeback_items
-from zcu_lab.v2.twotone.ro_optimize.auto.core import (
-    AutoOptCfg,
-    AutoOptExp,
-    AutoOptResult,
-    search_view,
-)
-from zcu_lab.v2.twotone.ro_optimize.auto.form import make_form
+
+from .core import AutoOptExp, search_view
+from .data import AutoOptCfg, AutoOptResult
+from .form import make_form
 
 RoOptAutoRunResult: TypeAlias = RunRecord[AutoOptCfg, AutoOptResult]
 
@@ -79,7 +76,12 @@ def _RoOptAuto_get_writeback_items(
 
 
 def _summary_lines(source: RoOptAutoRunResult) -> tuple[str, ...]:
-    return () if source.cfg is None else (auto_search_summary(search_view(source)),)
+    cfg = source.cfg
+    if cfg is None:
+        return ()
+    return auto_search_summary_lines(
+        search_view(source), reps=cfg.reps, confirm_reps=cfg.confirm_reps
+    )
 
 
 def _run(

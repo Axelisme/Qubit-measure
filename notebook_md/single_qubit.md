@@ -3087,7 +3087,8 @@ ml.register_module(
 Set safe bounds for the carrier, signed gain, and ADC window. Fill all three initial settings, or omit all three to let the coarse look pick the start. The final confirmation is separate from the search points.
 
 ```python
-from zcu_lab.v2.twotone.ro_optimize.auto.core import AutoOptCfg, AutoOptExp
+from zcu_lab.v2.twotone.ro_optimize.auto.core import AutoOptExp
+from zcu_lab.v2.twotone.ro_optimize.auto.data import AutoOptCfg
 from zcu_tools.program.v2 import RangeCfg
 
 readout = calibrated_readout()

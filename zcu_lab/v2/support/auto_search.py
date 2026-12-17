@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import ceil, e, log, log10
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Protocol
 
 import numpy as np
 from matplotlib import colormaps
@@ -12,16 +12,24 @@ from matplotlib.colors import LogNorm, to_rgba
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Polygon
 from matplotlib.ticker import FuncFormatter, NullFormatter, NullLocator
-from zcu_tools.analysis.readout_search import Point, ReadoutSearchSpace, RoundOutcome
+from zcu_tools.analysis.readout_search import (
+    CoarseLook,
+    Point,
+    ReadoutSearchSpace,
+    RoundOutcome,
+    RoundStopReason,
+    SearchRound,
+    nominal_box_half_widths,
+    round_stop_reason,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from matplotlib.artist import Artist
     from matplotlib.axes import Axes
     from matplotlib.axis import Axis
     from numpy.typing import NDArray
-    from zcu_tools.analysis.readout_search import CoarseLook, SearchRound
     from zcu_tools.program.v2 import RangeCfg
 
 ScoreKind = Literal["chain_r2", "ge_snr"]
@@ -94,6 +102,9 @@ class AutoSearchView:
     (n,), with 0 for the coarse look and positive numbers for local rounds.
     scores has shape (n,), with positive linear scores or nan for invalid
     measurements. These three arrays exclude the separate confirmation.
+    Include every design point, even with an invalid score, for each round
+    whose model can be drawn. A partial active round's unmeasured points
+    belong in batch only.
     coarse is absent until the coarse look completes. rounds contains the
     completed local rounds in order. endpoint is the search's endpoint in MHz,
     signed gain and µs, once the search concludes with one. confirmed holds its
@@ -123,6 +134,90 @@ class AutoSearchView:
     measuring: NDArray[np.float64] | None
     finished: bool
     max_iterations: int
+
+
+class RecordedSearch(Protocol):
+    """The common history fields of the two auto results.
+
+    points are (n, 3) in MHz, signed gain and µs; iterations are (n,) with
+    0 for coarse points. coarse is a CoarseLook row (6,), all NaN until
+    complete. rounds are SearchRound rows (k, 24) in completed-round order.
+    confirm_point is the endpoint (3,) in point units or None.
+    """
+
+    @property
+    def points(self) -> NDArray[np.float64]: ...
+    @property
+    def iterations(self) -> NDArray[np.int64]: ...
+    @property
+    def coarse(self) -> NDArray[np.float64]: ...
+    @property
+    def rounds(self) -> NDArray[np.float64]: ...
+    @property
+    def confirm_point(self) -> NDArray[np.float64] | None: ...
+
+
+@dataclass(frozen=True)
+class SearchConfirmation:
+    """Endpoint sums, the experiment's scorer, and ln-score standard error.
+
+    sums is None without an endpoint, all NaN until acquisition completes,
+    or the acquired sums. score_sums returns the scalar positive linear score
+    or NaN for an invalid score. ln_sigma is the standard error of the log
+    score at the configured confirmation count.
+    """
+
+    sums: NDArray[np.float64] | None
+    score_sums: Callable[[NDArray[np.float64]], NDArray[np.float64]]
+    ln_sigma: float
+
+
+def recorded_search_view(
+    record: RecordedSearch,
+    *,
+    kind: ScoreKind,
+    space: ReadoutSearchSpace,
+    scores: NDArray[np.float64],
+    confirmation: SearchConfirmation,
+    max_iterations: int,
+) -> AutoSearchView:
+    """Decode a saved search or a live prefix without replaying it.
+
+    Supply its original bounds, score kind and iteration cap, plus the (n,)
+    linear scores in record order (NaN for invalid points). The confirmation
+    sums and endpoint must both be present or both absent. Malformed
+    decision rows raise ValueError on decoding. Return a view with batch and
+    measuring unset; a live caller can add its active program separately.
+    """
+    coarse = (
+        None if np.isnan(record.coarse).all() else CoarseLook.from_row(record.coarse)
+    )
+    endpoint = None
+    confirmed = None
+    finished = coarse is not None and coarse.switched and coarse.best_window is None
+    if record.confirm_point is not None and confirmation.sums is not None:
+        freq, gain, length = record.confirm_point
+        endpoint = (float(freq), float(gain), float(length))
+        finished = not np.isnan(confirmation.sums).all()
+        if finished:
+            score = float(confirmation.score_sums(confirmation.sums))
+            if np.isfinite(score):
+                confirmed = (score, score * confirmation.ln_sigma)
+    return AutoSearchView(
+        kind=kind,
+        space=space,
+        points=record.points,
+        iterations=record.iterations,
+        scores=scores,
+        coarse=coarse,
+        rounds=tuple(SearchRound.from_row(row) for row in record.rounds),
+        endpoint=endpoint,
+        confirmed=confirmed,
+        batch=None,
+        measuring=None,
+        finished=finished,
+        max_iterations=max_iterations,
+    )
 
 
 @dataclass(frozen=True)
@@ -192,10 +287,11 @@ def _bound_notes(space: ReadoutSearchSpace, endpoint: Point) -> list[str]:
     for name, value, (lo, hi) in zip(
         _AXIS_NAMES, endpoint, (space.freq, space.gain, space.length), strict=True
     ):
-        # The search snaps its physical coordinates exactly to sampled bounds.
-        if value == hi:
+        # Transforming or loading a boundary point can shift its last few bits.
+        tolerance = 1e-9 * abs(hi - lo)
+        if abs(value - hi) <= tolerance:
             notes.append(f"{name} at upper bound")
-        elif value == lo:
+        elif abs(value - lo) <= tolerance:
             notes.append(f"{name} at lower bound")
     return notes
 
@@ -204,21 +300,12 @@ def _termination_note(view: AutoSearchView) -> str | None:
     if view.endpoint is None or not view.rounds:
         return None
     last = view.rounds[-1]
-    if last.outcome == RoundOutcome.TOO_FEW and not _restarted_after_first_round(view):
+    reason = round_stop_reason(view.coarse, last, view.max_iterations)
+    if reason == RoundStopReason.TOO_FEW_POINTS:
         return f"Too few points at iteration {last.iteration}"
-    if last.iteration == view.max_iterations and last.outcome != RoundOutcome.STOP:
+    if reason == RoundStopReason.MAX_ITERATIONS:
         return "Max iterations reached"
     return None
-
-
-def _restarted_after_first_round(view: AutoSearchView) -> bool:
-    """Identify the too-few first round eligible to restart at the coarse winner."""
-    return (
-        len(view.rounds) == 1
-        and view.coarse is not None
-        and not view.coarse.switched
-        and view.coarse.best_window is not None
-    )
 
 
 def auto_search_summary(view: AutoSearchView) -> str:
@@ -244,11 +331,26 @@ def auto_search_summary(view: AutoSearchView) -> str:
     return " · ".join((*parts, *auto_search_notes(view)))
 
 
+def auto_search_summary_lines(
+    view: AutoSearchView, *, reps: int, confirm_reps: int
+) -> tuple[str, str]:
+    """Return the search summary and a settings line with counts from the saved cfg.
+
+    reps and confirm_reps are blocks per point for r², or shots per state for SNR.
+    These are configured counts, not the number of completed acquisitions.
+    """
+    return (
+        auto_search_summary(view),
+        f"Reps: {reps} · Confirm reps: {confirm_reps}",
+    )
+
+
 def draw_auto_search(axes: AutoSearchAxes, view: AutoSearchView) -> list[Artist]:
     """Redraw one moment on the five dedicated axes, preserving their axis labels.
 
-    Draw the active program and measured points of the selected batch, the
-    last accepted model, the path through box centers, the finished endpoint,
+    Pass the complete measured design for each model in view.points. Draw
+    the active program and measured points of the selected batch, the last
+    accepted model, the path through box centers, the finished endpoint,
     score history and shared colorbar. The gray row in score history marks
     invalid measurements and does not represent a score. Without any valid
     scores, the score axis and colorbar have no score ticks, and the colorbar
@@ -470,10 +572,10 @@ def _slice_opacity(
     if slice_at is None:
         return np.ones_like(values)
     # Fade by one full-size search box half-width in the omitted coordinate.
+    half_width = nominal_box_half_widths(space)[dimension]
     if dimension == 0:
-        distance = (values - slice_at[0]) / (0.14 * space.kappa)
+        distance = (values - slice_at[0]) / half_width
     else:
-        half_width = 0.14 if dimension == 1 else log(2)
         distance = (np.log(abs(values)) - log(abs(slice_at[dimension]))) / half_width
     return np.maximum(0.08, np.exp(-0.5 * distance**2))
 

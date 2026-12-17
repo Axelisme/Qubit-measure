@@ -10,7 +10,8 @@
 | --- | --- |
 | `point_freq`、`point_gain`、`point_length`、`iterations` | 各搜尋點的頻率（Hz）、signed gain（a.u.）、ADC 窗（秒）與輪次（0 是粗看）。 |
 | `ge_sums` | `(點數, 2, 10)`，各點 g、e 的三階 IQ 和。 |
-| `confirm_point`、`confirm_ge_sums` | 終點頻率（MHz）、gain 與 ADC 窗（µs），以及獨立補量的 `(2, 10)` IQ 和。無終點就省略兩個變數；補量時停止則保留座標、和填 NaN。 |
+| `confirm_freq`、`confirm_gain`、`confirm_length` | 終點的頻率（Hz）、帶正負號的 gain（a.u.）與 ADC 窗長（s），各存成 scalar。 |
+| `confirm_ge_sums` | 獨立補量的 `(2, 10)` IQ 和。無終點就省略這四個變數；補量時停止則保留座標，和填 NaN。座標或和缺少一部分時拒絕讀入。 |
 | `coarse`、`rounds` | 粗看決定及已完成的輪次紀錄。停止時保留已量完整的長度，未完成的輪次沒有模型紀錄。 |
 
 Analyze 從 Native IQ 和計算 SNR，從保存的紀錄畫圖，不重跑搜尋。Labber 只匯出搜尋點的三個座標與輪次，沒有 SNR；要重算分數、看補量或還原搜尋圖，請保留 Native `data.h5`。
