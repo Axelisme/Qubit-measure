@@ -6,7 +6,13 @@ from typing import Annotated, ClassVar
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.figure import Figure
-from matplotlib.ticker import FuncFormatter, LogLocator, MaxNLocator, NullLocator
+from matplotlib.ticker import (
+    FuncFormatter,
+    LogLocator,
+    MaxNLocator,
+    NullLocator,
+    StrMethodFormatter,
+)
 from numpy.typing import NDArray
 from pydantic import Field, field_validator
 from zcu_tools.analysis.readout_tuning import (
@@ -363,6 +369,11 @@ def _draw_map(
         )
         ax.yaxis.set_minor_locator(NullLocator())
         ax.ticklabel_format(axis="x", style="plain", useOffset=False)
+        if ax is not main:
+            # Absolute MHz labels need space in each narrower panel.
+            ax.xaxis.set_major_locator(MaxNLocator(nbins=3))
+        if 0.01 <= np.ptp(result.freqs) <= 1.2:
+            ax.xaxis.set_major_formatter(StrMethodFormatter("{x:.3f}"))
         ax.grid(False)
         ax.set(xlabel="Readout frequency (MHz)", ylabel="Readout gain (a.u.)")
         fig.colorbar(mesh, ax=ax, label=label, extend=extend)
