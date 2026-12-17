@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="570" viewBox="0 0 960 570">
+  <title>Readout auto tuning</title>
+  <desc>One block plays X, then reads IQ five times with the same settings. Successive local measurement boxes move within the form bounds.</desc>
+  <rect width="960" height="570" fill="#ffffff"/>
+  <defs>
+    <g id="read">
+      <rect width="94" height="52" rx="6" fill="#115e59"/>
+      <text x="47" y="36" fill="#ffffff" font-size="28" font-weight="700" text-anchor="middle">IQ</text>
+    </g>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 0L7 3.5L0 7Z" fill="#45546a"/>
+    </marker>
+  </defs>
+  <g font-family="DejaVu Sans, sans-serif" fill="#172033">
+    <text x="42" y="52" font-size="36" font-weight="700">One five-read block</text>
+    <text x="42" y="114" font-size="26">Qubit drive</text>
+    <text x="42" y="179" font-size="26">Readout</text>
+    <path d="M220 104H916M220 169H916" stroke="#8a98ac" stroke-width="3"/>
+    <rect x="232" y="78" width="104" height="52" rx="6" fill="#1e40af"/>
+    <text x="284" y="114" fill="#ffffff" font-size="28" font-weight="700" text-anchor="middle">X</text>
+    <use href="#read" x="352" y="143"/>
+    <use href="#read" x="464" y="143"/>
+    <use href="#read" x="576" y="143"/>
+    <use href="#read" x="688" y="143"/>
+    <use href="#read" x="800" y="143"/>
+    <path d="M352 205v14m0-7H894m0-7v14" fill="none" stroke="#9a3412" stroke-width="3"/>
+    <text x="623" y="251" font-size="24" text-anchor="middle" fill="#7c2d12">Same frequency, gain and length for all five reads</text>
+    <path d="M232 275H910" stroke="#45546a" stroke-width="2.5" marker-end="url(#arrow)"/>
+    <text x="232" y="265" font-size="24" fill="#45546a">Time</text>
+
+    <path d="M42 299H918" stroke="#c7d0dd" stroke-width="2"/>
+    <text x="42" y="342" font-size="32" font-weight="700">The measurement box moves each round</text>
+    <rect x="220" y="363" width="696" height="149" rx="5" fill="#f2f6fa" stroke="#63758a" stroke-width="2"/>
+    <text x="42" y="429" font-size="26">Form bounds</text>
+    <path d="M212 420H218" stroke="#63758a" stroke-width="2"/>
+    <g fill="#ffffff" stroke="#115e59" stroke-width="3">
+      <rect x="253" y="420" width="172" height="77" rx="4"/>
+      <rect x="481" y="405" width="172" height="77" rx="4"/>
+      <rect x="709" y="389" width="172" height="77" rx="4"/>
+    </g>
+    <g fill="none" stroke="#45546a" stroke-width="2.5" marker-end="url(#arrow)">
+      <path d="M431 459L474 445"/>
+      <path d="M659 443L702 429"/>
+    </g>
+    <g font-size="24" text-anchor="middle">
+      <text x="339" y="467">First box</text>
+      <text x="567" y="452">Next box</text>
+      <text x="795" y="436">Later box</text>
+    </g>
+    <text x="568" y="548" font-size="26" text-anchor="middle">Readout frequency · Readout gain · Readout length</text>
+  </g>
+</svg>

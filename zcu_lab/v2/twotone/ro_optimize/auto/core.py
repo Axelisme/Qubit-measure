@@ -1,571 +1,356 @@
+"""Search for readout settings with high g/e IQ separation."""
+
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Annotated, Any, ClassVar, cast
+from dataclasses import replace
+from math import sqrt
+from typing import Any, ClassVar
 
 import numpy as np
 from matplotlib.artist import Artist
-from matplotlib.ticker import MaxNLocator
+from matplotlib.layout_engine import PlaceHolderLayoutEngine
 from numpy.typing import NDArray
-from pydantic import Field
-from skopt import Optimizer
-from skopt.space import Real
-from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import (
-    Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
-)
+from zcu_tools.analysis.readout_search import ReadoutSearch
+from zcu_tools.experiment import Experiment, GroupedAxesSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
-from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
+from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.snr import snr_as_signal
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     IQ,
     Pulse,
-    PulseReadout,
     Readout,
     Reset,
-    SweepCfg,
     TimelineBuilder,
-    TimelineProgramV2,
     shot_sums,
 )
 
-from zcu_lab.v2.support import live_line
+from zcu_lab.v2.support.auto_search import (
+    AutoSearchAnalysis,
+    AutoSearchAxes,
+    AutoSearchView,
+    SearchConfirmation,
+    auto_search_notes,
+    draw_auto_search,
+    initial_point,
+    recorded_search_view,
+    search_space,
+)
 from zcu_lab.v2.support.readout_tuning import resized_pulse_length
 
-
-@dataclass(frozen=True)
-class AutoOptResult:
-    """Candidate rows (frequency in MHz, gain in a.u., ADC window in µs) and SNR."""
-
-    params: NDArray[np.float64]
-    signals: NDArray[np.float64]
+from . import data
 
 
-@dataclass(frozen=True)
-class AutoOptAnalysis:
-    best_freq: float
-    best_gain: float
-    best_length: float
+def _snr(sums: NDArray[np.float64]) -> NDArray[np.float64]:
+    value = snr_as_signal(sums, ge_axis=-2)
+    return np.where(np.isfinite(value) & (value > 0), value, np.nan)
 
 
-class ReadoutOptimizer:
-    def __init__(
-        self,
-        freq_sweep: SweepCfg,
-        gain_sweep: SweepCfg,
-        length_sweep: SweepCfg,
-        num_points: int,
-        seed: int | None,
-    ) -> None:
-        self.num_points = num_points
-
-        freqs = sweep2array(freq_sweep, allow_array=True)
-        gains = sweep2array(gain_sweep, allow_array=True)
-        lengths = sweep2array(length_sweep, allow_array=True)
-
-        self.optimizer = Optimizer(
-            dimensions=[
-                Real(name="freq", low=freqs.min(), high=freqs.max()),
-                Real(name="gain", low=gains.min(), high=gains.max()),
-                Real(name="length", low=lengths.min(), high=lengths.max()),
-            ],
-            n_initial_points=num_points // 2,
-            initial_point_generator="lhs",
-            base_estimator="ET",
-            acq_func="EI",
-            # n_jobs=1, not -1: the ExtraTrees model is small, so spreading each
-            # ask() across all cores is *slower* (~4x: parallelization overhead
-            # dwarfs the work) AND saturates every core, starving the GUI render
-            # thread → the window goes laggy during an auto-optimize run. Single
-            # core is faster per iter and leaves CPU for the UI.
-            n_jobs=1,
-            acq_optimizer="auto",
-            # None draws from NumPy's global RNG, so the search differs per run.
-            random_state=seed,
-        )
-        self.last_param = None
-
-    def next_params(
-        self, i: int, last_snr: float | None
-    ) -> tuple[float, float, float] | None:
-        if i >= self.num_points:
-            return None
-
-        if last_snr is not None:
-            self.optimizer.tell(self.last_param, -last_snr)
-
-        param = self.optimizer.ask()
-        # tolerated(cast): skopt's untyped list must keep its identity, not become a tuple.
-        param = cast(tuple[float, float, float] | None, param)
-
-        self.last_param = param
-        return param
+def _ln_sigma(reps: int) -> float:
+    """Scale the per-point ln(SNR) noise bound from 500 shots per state."""
+    return 0.086 * sqrt(500 / reps)
 
 
-class AutoOptCfg(ConfigBase):
-    reset: Annotated[
-        Reset.Cfg | None,
-        FieldMeta(
-            label="Reset",
-            description="Choose the qubit reset before preparation, or leave blank to skip reset.",
+def _history_view(
+    cfg: data.AutoOptCfg,
+    result: data.AutoOptResult,
+    *,
+    batch: NDArray[np.float64] | None = None,
+    measuring: NDArray[np.float64] | None = None,
+) -> AutoSearchView:
+    view = recorded_search_view(
+        result,
+        kind="ge_snr",
+        space=search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa),
+        scores=_snr(result.ge_sums),
+        confirmation=SearchConfirmation(
+            result.confirm_ge_sums, _snr, _ln_sigma(cfg.confirm_reps)
         ),
-    ] = None
-    qub_pulse: Annotated[
-        Pulse.Cfg,
-        FieldMeta(
-            label="Qubit π pulse",
-            description="Select the calibrated π pulse used to prepare the excited branch.",
-        ),
-    ]
-    readout: Annotated[
-        PulseReadout.Cfg,
-        FieldMeta(
-            label="Readout pulse and ADC window",
-            description="Select the resonator pulse and ADC timing for reading each qubit preparation.",
-        ),
-    ]
-    freq: Annotated[
-        SweepCfg,
-        FieldMeta(
-            label="Readout frequency",
-            unit="MHz",
-            description="Enter the readout frequency bounds in MHz for the continuous search.",
-        ),
-    ]
-    gain: Annotated[
-        SweepCfg,
-        FieldMeta(
-            label="Readout gain",
-            unit="a.u.",
-            description="Enter readout gain bounds in a.u. for the continuous search.",
-        ),
-    ]
-    length: Annotated[
-        SweepCfg,
-        FieldMeta(
-            label="Readout length",
-            unit="µs",
-            description="Enter the ADC window bounds in µs; the RF pulse length changes with the window.",
-        ),
-    ]
-    skew_penalty: Annotated[
-        float,
-        FieldMeta(
-            label="IQ skew penalty weight",
-            unit="a.u.",
-            decimals=3,
-            description="Set the penalty weight for asymmetric IQ distributions; zero disables the penalty.",
-        ),
-    ] = Field(default=0.0, ge=0.0)
-    num_points: Annotated[
-        int,
-        FieldMeta(
-            label="Search candidate count",
-            unit="count",
-            description="Enter the number of readout settings to try.",
-        ),
-    ] = Field(gt=0)
-    seed: Annotated[
-        int | None,
-        FieldMeta(
-            label="Search random seed",
-            unit="count",
-            description=(
-                "Fixes the optimizer's initial and later candidate points for a "
-                "given acquisition; empty draws a new search each run."
-            ),
-        ),
-    ] = None
-
-    reps: Annotated[
-        int,
-        FieldMeta(
-            label="Reps",
-            unit="count",
-            description="Enter the number of shots per qubit preparation and setting in each round.",
-        ),
-    ]
-    rounds: Annotated[
-        int,
-        FieldMeta(
-            label="Rounds",
-            unit="count",
-            description="Number of software acquisition rounds.",
-        ),
-    ] = 1
-    relax_delay: Annotated[
-        float,
-        FieldMeta(
-            label="Qubit relaxation wait",
-            unit="µs",
-            decimals=3,
-            description="Enter the qubit relaxation time in µs to wait after each preparation and readout.",
-        ),
-    ]
-
-
-RO_AUTO_READOUT_FREQ_VARIABLE = "readout_freq"
-RO_AUTO_READOUT_GAIN_VARIABLE = "readout_gain"
-RO_AUTO_READOUT_LENGTH_VARIABLE = "readout_length"
-RO_AUTO_SNR_VARIABLE = "snr"
-RO_AUTO_GROUPED_VARIABLES = (
-    RO_AUTO_READOUT_FREQ_VARIABLE,
-    RO_AUTO_READOUT_GAIN_VARIABLE,
-    RO_AUTO_READOUT_LENGTH_VARIABLE,
-    RO_AUTO_SNR_VARIABLE,
-)
-
-
-def _validate_auto_opt_arrays(
-    params: NDArray[np.float64], signals: NDArray[np.float64]
-) -> None:
-    """Reject saved arrays that do not match this experiment's result layout."""
-    if params.ndim != 2 or params.shape[1] != 3:
-        raise ValueError(
-            f"RO auto-optimize params must have shape (N, 3), got {params.shape}"
-        )
-    if signals.ndim != 1:
-        raise ValueError(
-            f"RO auto-optimize signals must be 1-D, got shape {signals.shape}"
-        )
-    if signals.shape[0] != params.shape[0]:
-        raise ValueError(
-            "RO auto-optimize signals length must match params rows "
-            f"(got signals={signals.shape}, params={params.shape})"
-        )
-
-
-def _validate_auto_opt_result(result: AutoOptResult) -> None:
-    """Reject saved arrays that do not match this experiment's result layout."""
-    _validate_auto_opt_arrays(
-        np.asarray(result.params, dtype=np.float64),
-        np.asarray(result.signals, dtype=np.float64),
+        max_iterations=cfg.max_iterations,
+    )
+    return replace(
+        view,
+        batch=batch,
+        measuring=measuring,
+        finished=view.finished and measuring is None,
     )
 
 
-def _build_auto_opt_result(data: GroupedLoadData[AutoOptCfg]) -> AutoOptResult:
-    """Restore the experiment result from its saved variables and axis coordinates."""
-    params = np.column_stack(
-        [
-            data.variable(RO_AUTO_READOUT_FREQ_VARIABLE).z,
-            data.variable(RO_AUTO_READOUT_GAIN_VARIABLE).z,
-            data.variable(RO_AUTO_READOUT_LENGTH_VARIABLE).z,
-        ]
-    ).astype(np.float64)
-    signals = data.variable(RO_AUTO_SNR_VARIABLE).z.astype(np.float64)
-    _validate_auto_opt_arrays(params, signals)
-    return AutoOptResult(
-        params=params,
-        signals=signals,
-    )
+def search_view(
+    source: RunRecord[data.AutoOptCfg, data.AutoOptResult],
+) -> AutoSearchView:
+    """Return the final or stopped view from one RunRecord without taking data.
 
-
-_RO_AUTO_ITERATION_AXIS = (
-    VariableAxisSpec.generated_arange(label="Iteration", unit="a.u.", dtype=np.int64),
-)
-# Keep schema 3.0 even though the length now denotes the ADC window rather than
-# RF pulse length. Older files remain valid as-is; a major bump would drop their cfg.
-RO_AUTO_GROUPED_AXES_SPEC = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            variable=RO_AUTO_READOUT_FREQ_VARIABLE,
-            axes=_RO_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="params",
-                label="Readout Frequency",
-                unit="Hz",
-                scale=1e6,
-                dtype=np.float64,
-                index=0,
-                index_axis=1,
-            ),
-        ),
-        VariableSpec(
-            variable=RO_AUTO_READOUT_GAIN_VARIABLE,
-            axes=_RO_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="params",
-                label="Readout Gain",
-                unit="a.u.",
-                dtype=np.float64,
-                index=1,
-                index_axis=1,
-            ),
-        ),
-        VariableSpec(
-            variable=RO_AUTO_READOUT_LENGTH_VARIABLE,
-            axes=_RO_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="params",
-                label="Readout Length",
-                unit="s",
-                scale=1e-6,
-                dtype=np.float64,
-                index=2,
-                index_axis=1,
-            ),
-        ),
-        VariableSpec(
-            variable=RO_AUTO_SNR_VARIABLE,
-            axes=_RO_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="signals",
-                label="SNR",
-                unit="a.u.",
-                dtype=np.float64,
-            ),
-        ),
-    ),
-    result_type=AutoOptResult,
-    cfg_type=AutoOptCfg,
-    cfg_schema_version="3.0",
-    tag="twotone/ge/ro_optimize/auto",
-    result_builder=_build_auto_opt_result,
-    result_validator=_validate_auto_opt_result,
-)
-
-
-def _live_search_plot(
-    plots: Plots,
-    point_indices: NDArray[np.float64],
-) -> Callable[[tuple[NDArray[np.float64], NDArray[np.float64]]], None]:
-    """Show the search's four SNR panels and return a snapshot-based update.
-
-    Pass run plots and zero-based candidate coordinates. The callback receives
-    the scores and sampled parameter rows (MHz, gain, µs). It updates all
-    four lines in one refresh without modifying the input arrays.
+    Read the search bounds and reps from the saved cfg, and recover the linear
+    SNR, endpoint, confirmation and model history from the result. Raise
+    ValueError if the cfg is unavailable or a stored decision row is malformed.
     """
-    figure, initial_ax = plots.subplots(num="measurement", figsize=(9, 7))
-    initial_ax.remove()
-    figure.suptitle("Readout search · Resonator · IQ separation")
-    grid = figure.add_gridspec(2, 2)
-    lines = []
-    for xlabel, cell in (
-        ("Candidate index (count)", grid[0, 0]),
-        ("Readout frequency (MHz)", grid[0, 1]),
-        ("Readout gain (a.u.)", grid[1, 0]),
-        ("Readout length (µs)", grid[1, 1]),
-    ):
-        ax = figure.add_subplot(cell)
-        ax.set(xlabel=xlabel, ylabel="g/e IQ separation SNR")
-        ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
-        line = live_line(ax)
-        ax.lines[0].set(linestyle="none" if lines else "-", marker="o")
-        lines.append(line)
+    if source.cfg is None:
+        raise ValueError("Readout search analysis requires the saved configuration")
+    return _history_view(source.cfg, source.result)
 
-    figure.show()
+
+def _figure(plots: Plots, name: str) -> Callable[[AutoSearchView], None]:
+    # Keep the dedicated colorbar and footer in place in both live and saved figures.
+    layout = PlaceHolderLayoutEngine(adjust_compatible=True, colorbar_gridspec=False)
+    fig, _ = plots.subplots(2, 2, num=name, figsize=(12, 9), dpi=150, layout=layout)
+    top_left, top_right, bottom_left, bottom_right = fig.axes
+    axes = AutoSearchAxes(
+        top_left,
+        bottom_left,
+        bottom_right,
+        top_right,
+        fig.add_axes((0.9, 0.19, 0.015, 0.68)),
+    )
+    fig.subplots_adjust(
+        left=0.075, right=0.85, bottom=0.14, top=0.87, wspace=0.28, hspace=0.36
+    )
+    score = "g/e IQ separation SNR"
+    top_left.set(xlabel="Readout frequency (MHz)", ylabel="Readout gain (a.u.)")
+    bottom_left.set(xlabel="Readout frequency (MHz)", ylabel="Readout length (µs)")
+    bottom_right.set(xlabel="Readout gain (a.u.)", ylabel="Readout length (µs)")
+    top_right.set(xlabel="Iteration (0 = coarse look)", ylabel=score)
+    axes.colorbar.set_ylabel(score)
+    fig.suptitle("Readout search · Resonator · IQ separation", y=0.98)
+    note = fig.text(0.5, 0.935, "", ha="center", fontsize=10)
 
     @plots.on_plot_thread
-    def update(
-        payload: tuple[NDArray[np.float64], NDArray[np.float64]],
-    ) -> list[Artist]:
-        """Refresh SNR panels from the score/parameter snapshot and return artists."""
-        data, sampled_params = payload
-        snrs = np.abs(data)
-        artists: list[Artist] = []
-        for line, xs in zip(
-            lines,
-            (
-                point_indices,
-                sampled_params[:, 0],
-                sampled_params[:, 1],
-                sampled_params[:, 2],
-            ),
-            strict=True,
-        ):
-            artists.extend(line.set(xs, snrs))
-        return artists
+    def update(view: AutoSearchView) -> tuple[Artist, ...]:
+        for previous in list(fig.legends):
+            previous.remove()
+        note.set_text(" · ".join(auto_search_notes(view)))
+        handles = draw_auto_search(axes, view)
+        if handles:
+            fig.legend(
+                handles=handles, loc="lower center", ncol=2, fontsize=10, frameon=False
+            )
+        return (fig,)
 
     return update
 
 
-class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
-    AXES_SPEC: ClassVar[GroupedAxesSpec[AutoOptResult, AutoOptCfg]] = (
-        RO_AUTO_GROUPED_AXES_SPEC
+def _measure_length(
+    cfg: data.AutoOptCfg,
+    context: RunContext,
+    points: NDArray[np.float64],
+    *,
+    reps: int,
+    acquire_kwargs: dict[str, Any],
+) -> NDArray[np.float64] | None:
+    """Measure a frequency × gain grid at one ADC-window length, or one confirmation."""
+    builder = TimelineBuilder(context.soccfg, reps=reps, relax_delay=cfg.relax_delay)
+    nfreq, ngain = points.shape[:2]
+    if (nfreq, ngain) == (1, 1):
+        freq, gain = float(points[0, 0, 0]), float(points[0, 0, 1])
+        buffer_shape = (2, 10)
+    else:
+        # The coarse frequency midpoint may be off-center, or coincide with a bound.
+        freq = builder.add_table_sweep("freq", points[:, 0, 0].tolist())
+        gain = builder.add_table_sweep("gain", points[0, :, 1].tolist())
+        buffer_shape = (nfreq, ngain, 2, 10)
+    window = float(points[0, 0, 2])
+    builder.add_loop("ge", 2)
+    if cfg.reset is not None:
+        builder.emit(Reset("reset", cfg.reset))
+    with builder.branch(by="ge", align_timeline=False) as cases, cases.case(1):
+        builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
+    builder.emit(
+        Readout(
+            "readout",
+            cfg.readout,
+            freq=freq,
+            gain=gain,
+            ro_length=window,
+            length=resized_pulse_length(cfg.readout, window),
+        )
+    )
+    program = builder.build()
+    buffer = SignalBuffer(buffer_shape, dtype=np.float64)
+    stopped = False
+
+    def mark_stopped() -> None:
+        nonlocal stopped
+        stopped = True
+
+    with Schedule(buffer, scope=context.scope) as sched:
+        sched.run_acquire_summed(
+            program,
+            context.soc,
+            reducer=shot_sums(program, [IQ("readout", order=3)]),
+            rounds=1,
+            options=RunOptions(on_stop=mark_stopped),
+            **acquire_kwargs,
+        )
+    return None if stopped else buffer.array
+
+
+class AutoOptExp(Experiment[data.AutoOptResult, data.AutoOptCfg]):
+    """Optimize frequency, signed gain and ADC window for g/e SNR."""
+
+    AXES_SPEC: ClassVar[GroupedAxesSpec[data.AutoOptResult, data.AutoOptCfg]] = (
+        data.RO_AUTO_GROUPED_AXES_SPEC
     )
 
     def run(
         self,
-        cfg: AutoOptCfg,
+        cfg: data.AutoOptCfg,
         *,
         context: RunContext,
         acquire_kwargs: dict[str, Any] | None = None,
-    ) -> AutoOptResult:
-        """Search readout frequency, gain and ADC window length for high SNR.
+    ) -> data.AutoOptResult:
+        """Run each length as a hardware grid and measure the endpoint independently.
 
-        At each candidate, apply optional reset, omit or apply qub_pulse, then
-        read out; configure qub_pulse for the intended excitation. Set the ADC
-        window to the candidate length and resize the RF pulse to keep the
-        original pulse-minus-window margin.
-        Feed moment-based SNR, optionally reduced by skew_penalty for distorted
-        IQ distributions, back to the optimizer. Sweep min/max values define
-        continuous bounds, not a Cartesian grid; num_points is the budget.
-        Return params shaped (Npoint, 3) in MHz, gain in a.u. within [-1, 1] and µs, plus
-        SNR shaped (Npoint,). Unvisited rows remain NaN. SNR is not assignment
-        fidelity. acquire_kwargs is forwarded to summed acquisition. If the
-        shortest window cannot compile (for example, a flat-top pulse cannot
-        fit its ramps), propagate the compiler error before acquiring any data.
+        Pass cfg for the pulse settings, bounds and shot counts, and context
+        for the board, plots and cooperative stop scope. If cfg's initial
+        coordinates are blank, the coarse look chooses the starting point.
+        Prepare g/e with optional reset and the configured π pulse. Resize the
+        RF pulse with the ADC window, preserving their original length difference.
+        Forward native acquire_kwargs to summed acquisition. Do not pass the
+        reserved keys program, soc, reducer, rounds, options, progress,
+        round_hook, or cancel_flag. Build and acquire failures propagate. On
+        Stop, discard the interrupted length and keep finished programs and
+        search decisions, even when only the acquisition child was stopped.
         """
-        # 1. Prepare the bounded search and preserve one parameter row per candidate.
-        soc, soccfg = context.soc, context.soccfg
-        num_points = cfg.num_points
-        optimizer = ReadoutOptimizer(
-            cfg.freq,
-            cfg.gain,
-            cfg.length,
-            num_points,
-            cfg.seed,
+        # 1. Set up the search and empty record for this run.
+        space = search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa)
+        search = ReadoutSearch(
+            space,
+            initial=initial_point(space, cfg.init_freq, cfg.init_gain, cfg.init_length),
+            sigma=_ln_sigma(cfg.reps),
+            max_iterations=cfg.max_iterations,
         )
-
-        def build_program(freq: float, gain: float, window: float) -> TimelineProgramV2:
-            # Compare pulse-off/on preparations at these readout settings.
-            builder = TimelineBuilder(
-                soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
-            )
-            builder.add_loop("ge", 2)
-            if cfg.reset is not None:
-                builder.emit(Reset("reset", cfg.reset))
-            with builder.branch(by="ge", align_timeline=False) as cases, cases.case(1):
-                builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
-            builder.emit(
-                Readout(
-                    "readout",
-                    cfg.readout,
-                    freq=freq,
-                    gain=gain,
-                    ro_length=window,
-                    length=resized_pulse_length(cfg.readout, window),
-                )
-            )
-            return builder.build()
-
-        # Compile the shortest window before asking the optimizer for any candidates.
-        build_program(
-            cfg.freq.start, cfg.gain.start, min(cfg.length.start, cfg.length.stop)
+        options = acquire_kwargs if acquire_kwargs is not None else {}
+        result = data.AutoOptResult(
+            np.empty((0, 3)),
+            np.empty(0, dtype=np.int64),
+            np.empty((0, 2, 10)),
+            None,
+            None,
+            np.full(6, np.nan),
+            np.empty((0, 24)),
         )
-        params = np.full((num_points, 3), np.nan, dtype=np.float64)
-        point_indices = np.arange(num_points, dtype=np.float64)
+        # 2. Measure g/e grids and advance only after a full batch.
+        update = _figure(context.plots, "measurement")
+        while not search.result.finished and not context.scope.stop.is_set():
+            result, stopped = _run_batch(cfg, context, search, result, update, options)
+            if stopped:
+                break
 
-        # 2. Show sampled scores along each readout coordinate.
-        update = _live_search_plot(context.plots, point_indices)
-
-        def plot_fn(data: NDArray[np.float64]) -> None:
-            """Refresh the measurement artists from the current acquired data."""
-            update((data, params))
-
-        signals_buffer = SignalBuffer(
-            (num_points,),
-            dtype=np.float64,
-            on_update=plot_fn,
-        )
-
-        # 3. Feed back the previous score before asking for the next candidate.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for idx, (_, step) in enumerate(sched.scan("Iteration", range(num_points))):
-                last_snr = None
-                if idx > 0:
-                    last_snr = np.abs(signals_buffer.array[idx - 1])
-                cur_params = optimizer.next_params(idx, last_snr)
-
-                if cur_params is None:
-                    sched.set_stop()
-                    break
-
-                params[idx, :] = cur_params
-                program = build_program(*cur_params)
-                step.run_acquire_summed(
-                    program,
-                    soc,
-                    reducer=shot_sums(program, [IQ("readout", order=3)]),
-                    rounds=cfg.rounds,
-                    options=RunOptions(
-                        converter=lambda sums: snr_as_signal(
-                            sums,
-                            skew_penalty=cfg.skew_penalty,
-                        )
-                    ),
-                    **(acquire_kwargs or {}),
-                )
-
-        # 4. Keep the sampled path and scores, including unvisited NaN rows.
-        signals = signals_buffer.array
-
-        return AutoOptResult(params, signals)
+        # 3. Measure the endpoint independently and publish the resulting view.
+        if (endpoint := search.result.endpoint) is not None:
+            point = np.array(endpoint)
+            result = _with_confirmation(cfg, context, result, point, update, options)
+        update(_history_view(cfg, result))
+        context.plots["measurement"].show()
+        return result
 
     def analyze(
         self,
-        source: RunRecord[AutoOptCfg, AutoOptResult],
+        source: RunRecord[data.AutoOptCfg, data.AutoOptResult],
         options: None,
         *,
         plots: Plots,
-    ) -> AutoOptAnalysis:
-        """Return the measured candidate with the largest non-NaN SNR.
+    ) -> AutoSearchAnalysis:
+        """Draw the saved search on plots and return its operator-facing summary.
 
-        Report best_freq in MHz, best_gain in a.u. and best_length as the ADC
-        window in µs, and publish fit. This is the best sampled point, not a fitted
-        global optimum. An all-NaN score array raises ValueError.
-        source.cfg may be None.
+        Pass None for options. The source must include its Run cfg, otherwise
+        raise ValueError. Return the endpoint (MHz, signed gain, µs), confirmed
+        linear SNR and standard error if valid, counts and short labels. This
+        does not take measurements or rerun the search.
         """
-        # 1. Select the measured frequency, gain and window with the highest search score.
+        # 1. Restore the saved view and draw its four panels.
         del options
-        result = source.result
+        view = search_view(source)
+        _figure(plots, "fit")(view)
 
-        params, signals = result.params, result.signals
-        snrs = np.abs(signals)
-
-        max_id = np.nanargmax(snrs)
-        max_snr = float(snrs[max_id])
-        best_params = params[max_id, :]
-
-        # 2. Compare search history and the sampled readout settings.
-        fig, _ = plots.subplots(2, 2, num="fit", figsize=(9, 7))
-        fig.suptitle("Readout search · Resonator · IQ separation")
-        ax_iter, ax_freq, ax_gain, ax_len = fig.axes
-        ax_iter.plot(np.arange(len(snrs)), snrs, "o-", color="C0")
-        ax_iter.scatter(max_id, max_snr, color="C3", marker="*", zorder=3)
-        ax_iter.set(
-            xlabel="Candidate index (count)",
-            ylabel="g/e IQ separation SNR",
-            title=f"Best measured SNR = {max_snr:.3g}",
+        # 2. Report the endpoint, independent confirmation and search counts.
+        score, se = view.confirmed if view.confirmed is not None else (None, None)
+        return AutoSearchAnalysis(
+            view.endpoint,
+            score,
+            se,
+            len(view.rounds),
+            len(view.points),
+            auto_search_notes(view),
         )
 
-        for idx, ax, xlabel, title in (
-            (
-                0,
-                ax_freq,
-                "Readout frequency (MHz)",
-                f"Selected frequency = {best_params[0]:.6g} MHz",
-            ),
-            (
-                1,
-                ax_gain,
-                "Readout gain (a.u.)",
-                f"Selected gain = {best_params[1]:.4g} a.u.",
-            ),
-            (
-                2,
-                ax_len,
-                "Readout length (µs)",
-                f"Selected length = {best_params[2]:.4g} µs",
-            ),
-        ):
-            ax.plot(params[:, idx], snrs, "o", color="C0")
-            ax.scatter(best_params[idx], max_snr, color="C3", marker="*", zorder=3)
-            ax.set(xlabel=xlabel, ylabel="g/e IQ separation SNR", title=title)
-        for ax in fig.axes:
-            ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
-        fig.tight_layout()
 
-        return AutoOptAnalysis(
-            float(best_params[0]), float(best_params[1]), float(best_params[2])
+def _run_batch(
+    cfg: data.AutoOptCfg,
+    context: RunContext,
+    search: ReadoutSearch,
+    result: data.AutoOptResult,
+    update: Callable[[AutoSearchView], None],
+    options: dict[str, Any],
+) -> tuple[data.AutoOptResult, bool]:
+    """Return the recorded batch data and whether acquisition was stopped."""
+    batch = search.next_points()
+    if batch is None:
+        raise RuntimeError("Cannot measure a batch after the search finishes")
+    before = search.result
+    iteration = 0 if before.coarse is None else len(before.rounds) + 1
+    start = len(result.points)
+    for grid in batch.reshape(3, 3, -1, 3):
+        if context.scope.stop.is_set():
+            return result, True
+        measuring = grid.reshape(-1, 3)
+        update(_history_view(cfg, result, batch=batch, measuring=measuring))
+        context.plots["measurement"].show()
+        sums = _measure_length(
+            cfg, context, grid, reps=cfg.reps, acquire_kwargs=options
         )
+        if sums is None:
+            return result, True
+        result = data.AutoOptResult(
+            points=np.concatenate((result.points, measuring)),
+            iterations=np.concatenate(
+                (result.iterations, np.full(len(measuring), iteration, dtype=np.int64))
+            ),
+            ge_sums=np.concatenate((result.ge_sums, sums.reshape(-1, 2, 10))),
+            confirm_point=None,
+            confirm_ge_sums=None,
+            coarse=result.coarse,
+            rounds=result.rounds,
+        )
+    search.tell(np.log(_snr(result.ge_sums[start:])))
+    snapshot = search.result
+    if snapshot.coarse is None:
+        raise RuntimeError("A completed batch must have a coarse decision")
+    return (
+        data.AutoOptResult(
+            result.points,
+            result.iterations,
+            result.ge_sums,
+            None,
+            None,
+            snapshot.coarse.as_row(),
+            np.array([row.as_row() for row in snapshot.rounds]).reshape(-1, 24),
+        ),
+        False,
+    )
+
+
+def _with_confirmation(
+    cfg: data.AutoOptCfg,
+    context: RunContext,
+    result: data.AutoOptResult,
+    point: NDArray[np.float64],
+    update: Callable[[AutoSearchView], None],
+    options: dict[str, Any],
+) -> data.AutoOptResult:
+    pending = replace(
+        result, confirm_point=point, confirm_ge_sums=np.full((2, 10), np.nan)
+    )
+    if context.scope.stop.is_set():
+        return pending
+    update(_history_view(cfg, pending, measuring=point.reshape(1, 3)))
+    sums = _measure_length(
+        cfg,
+        context,
+        point.reshape(1, 1, 3),
+        reps=cfg.confirm_reps,
+        acquire_kwargs=options,
+    )
+    return pending if sums is None else replace(pending, confirm_ge_sums=sums)

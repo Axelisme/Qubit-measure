@@ -4,7 +4,6 @@ import math
 from collections.abc import Sequence
 from typing import Annotated, Protocol
 
-from pydantic import Field
 from qick.asm_v2 import QickParam
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.program.v2 import PulseCfg
@@ -30,21 +29,6 @@ class MuxAcquisition(Protocol):
 
     @property
     def readout(self) -> MuxReadoutCfg: ...
-
-
-class ToneRangeCfg(ConfigBase):
-    """Finite sweep endpoints; units are determined by the experiment.
-
-    start and stop use MHz, gain in a.u. within [-1, 1] or us according to the leaf.
-    The experiment supplies the shared point count, not individual tones.
-    """
-
-    start: float = Field(
-        allow_inf_nan=False, description="First scan value in experiment units."
-    )
-    stop: float = Field(
-        allow_inf_nan=False, description="Last scan value in experiment units."
-    )
 
 
 class MuxDriveToneCfg(ConfigBase):
@@ -121,7 +105,7 @@ def validate_mux_scan(
 
     cfg, tones and participants obey validate_mux_tones. expts is a positive
     integer shared by all tones. Each leaf declares its physical range field
-    using ToneRangeCfg, which owns finite endpoints. Raise without mutation.
+    using RangeCfg, which owns finite endpoints. Raise without mutation.
     """
     validate_mux_tones(cfg, tones, participants)
     if type(expts) is not int or expts <= 0:

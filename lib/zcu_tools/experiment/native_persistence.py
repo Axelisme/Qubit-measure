@@ -436,7 +436,10 @@ def restore_run(
         str(variable.data_variable) for variable in variables if variable.required
     } - stored.vars.keys()
     if missing:
-        raise ValueError(f"/vars: missing variables {sorted(missing)}")
+        raise ValueError(
+            f"/vars: missing variables {sorted(missing)}; "
+            "see docs/storage-format-history/INDEX.md"
+        )
     loaded = {
         variable.data_variable: variable.loaded_from_variable(
             stored.vars[str(variable.data_variable)],
