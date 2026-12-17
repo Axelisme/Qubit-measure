@@ -51,15 +51,15 @@ def test_next_read_starts_from_the_same_shots_terminal_path_state(mode):
     ]
     reps = 128
 
-    def sample(projected):
+    def sample(projected, content=batch):
         if mode == "raw":
             return (
-                adc.PreparedRawShots(projected, {3: batch}, reps=reps)
+                adc.PreparedRawShots(projected, {3: content}, reps=reps)
                 .bind(identity)
                 .materialize(reps, 0)[3][:, 0]
             )
         return (
-            adc.sample_traces(projected, {3: batch}, reps=reps, identity=identity)
+            adc.sample_traces(projected, {3: content}, reps=reps, identity=identity)
             .channels[0]
             .iq
         )
@@ -82,3 +82,12 @@ def test_next_read_starts_from_the_same_shots_terminal_path_state(mode):
     )
     assert_array_equal(starts_in_f, stayed_ground)
     assert_array_equal(starts_in_h, ~stayed_ground)
+
+    noisy = replace(
+        batch,
+        model=replace(
+            model,
+            receiver=replace(model.receiver, noise_covariance=np.eye(2) * 25),
+        ),
+    )
+    assert_array_equal(sample(chain, noisy), sample(chain, noisy))

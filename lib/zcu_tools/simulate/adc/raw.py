@@ -196,11 +196,10 @@ class ADCRawShots:
         nonfinite receiver output or int64 overflow raise ValueError; baseline
         solver failures raise RuntimeError. Receiver noise is independent per
         ADC/read/shot. ProjectionReadout shares one outcome across the shot;
-        ProjectionChain draws successive states conditional on the preceding
-        projection state, not on the readout CTMC's final state. Within each event,
-        initial states and full CTMC paths are shared across carriers, ADCs and
-        grids, including multi-jump tails and gaps. Different events draw
-        independent paths. No raw is shifted to fit round sums.
+        ProjectionChain carries each shot's path state to the next event via
+        the remaining free time and departure table. Within each event, initial
+        states and CTMC paths are shared across carriers, ADCs and grids,
+        including multi-jump tails and gaps. No raw is shifted to fit round sums.
         """
         return self._materialize(reps, avg_level, cancel=None)
 
