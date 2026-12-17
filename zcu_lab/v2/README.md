@@ -13,7 +13,8 @@
 | 配對兩顆 qubit、校準 CZ | [Two-qubit bring-up](two_qubit/guide.md) 的位置綁定和校準路線；從[實驗清單](#two-qubit-實驗清單)選入口。 |
 | 保留多類 herald 的結果 | [Heralded 家族](heralded/README.md) 列入口、分析目標與舊 Native 檔的載入方式。 |
 | 量不依賴 classifier 的 T1 | [T1 covariance](twotone/time_domain/t1_cov/guide.md) 用雙發讀出的矩；[Readout chain T1](readout_chain_t1/guide.md) 不需要 qubit drive。 |
-| 用讀出重複性調增益、長度或頻率 | [Power](readout_tune_power/guide.md)、[Length](readout_tune_length/guide.md)、[Frequency](readout_tune_freq/guide.md) 各有選點和寫回流程。 |
+| 用讀出重複性調增益、長度或頻率 | New Tab → `chain` → `ro_optimize`。[Power](chain/ro_optimize/power/guide.md)、[Length](chain/ro_optimize/length/guide.md)、[Frequency](chain/ro_optimize/freq/guide.md) 各有選點和寫回流程。 |
+| 一次搜尋讀出頻率、增益與窗長 | [`chain/ro_optimize/auto`](chain/ro_optimize/auto/guide.md) 用連讀重複性；[`twotone/ro_optimize/auto`](twotone/ro_optimize/auto/guide.md) 用 g/e IQ 分離 SNR。Agent 可用 [`readout_tune_auto`](../recipes/README.md#讀出調參) 跑讀出鏈。 |
 | 改完怎麼驗收 | [Lab 離線驗收](../README.md#實驗定義的離線驗收) 的 Run、Analysis、Save 與表單快照。 |
 
 ## 套件邊界
@@ -38,17 +39,27 @@ Gain 和 Freq 掃描各有自己的 Exp、Cfg、Native tag 及 GUI／MCP registr
 
 誤差棒缺值時可傳 NaN，點仍保留。`live_heatmap` 各欄必須共用 `ys`；若逐欄使用不同 delay grid，參考 [CPMG 的 `_count_map`](twotone/time_domain/cpmg/core.py)。作者自行設定軸、標記和歷史線。圖形呈現邊界由 [ADR-0092](../../docs/adr/0092-experiment-figure-presentation.md#繪圖與限制) 管轄。
 
+## 讀出搜尋的呈現
+
+[`zcu_lab.v2.support.auto_search`](support/auto_search.py) 用同一個搜尋時刻畫分數切面、路徑和每輪分數，並從該狀態產生摘要及短標籤。`draw_auto_search` 重畫 caller 提供的 axes，建圖、軸名與圖例位置仍由各實驗負責。`initial_point` 檢查三個起點欄位是否全填且在範圍內；全空時由粗看選起點。表單的範圍與起點預設值見 [Measure domain support](support/measure/README.md#其他表單初值)。
+
+一般讀出的 [`twotone/ro_optimize/auto`](twotone/ro_optimize/auto/core.py) 用 g/e IQ 和計算 SNR，每個 ADC 窗用一支程式掃頻率與 gain，最後另量一次終點。分析用 Native 搜尋紀錄，格式見[存檔變更歷程](../../docs/storage-format-history/2026-12-17-ro-optimize-auto-search.md)。
+
 ## 讀出鏈的 IQ 正規化
 
 T1 用第一輪第一個等待點的第一個 cycle（16 發）當參考。讀出調校用第一輪第一格的前四個五發區塊，不足四個就用該格全部。這裡的 cycle 或區塊是 [`ReadoutNormalizer`](../../lib/zcu_tools/analysis/readout_normalization.py) 的 repetition，不是 T1 統計用的兩發區塊。每發 IQ 在累加前用同一中心、尺度正規化，公式及零尺度的失敗條件見[分析工具的契約](../../lib/zcu_tools/analysis/README.md#49-維讀出鏈統計)。
+
+Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋各輪與終點補量沿用同一中心和尺度。
 
 檔案不保存參考中心或尺度。T1 的 `readout.centers_iq` 與 `readout.noise_sigma` 是本次量測的相對值，不可跨次比較，見[存檔格式紀錄](../../docs/storage-format-history/2026-12-13-readout-normalization.md)。
 
 ### T1 讀出鏈的圖例與結果框
 
-**規則。** `readout_chain_t1` 的分析圖將結果框放在圖內右上，圖例緊接下方，兩者都靠右，避免窄圖例壓在寬結果框上。圖例固定先列 `Measured`，再列 `Model fit`；有單一衰減虛線才接 `T1 decay alone` 或 `T1b decay alone`。不能因為有誤差棒就換順序。量測圖沒有結果框，圖例放右上。
+**規則。** 分析視窗為 12 × 9 in。上排整列畫讀出對相關，右上是結果框，壽命與熱布居以值 ± 一個標準誤顯示。圖例緊接結果框下方，依序列 `Measured`、`Model fit`，以及有畫出的 `T1 decay alone` 或 `T1b decay alone`。結果框或圖例會蓋到資料時，才提高 y 軸上緣，直到兩者都和資料留出空隙。單一衰減虛線與 `Model fit` 的最大差不到拉高前 y 軸高度的 1% 時，省略虛線及其圖例。量測圖沒有結果框，圖例放右上。
 
-**依據。** 使用者 2026-12-12 裁定。實作見 [Readout chain T1 core](readout_chain_t1/core.py)。
+下排左格從 g 開始，右格從 e 開始。各格畫等待後的布居，g 藍、e 紅、f 綠。點與擬合線同色；為了讓密集取樣時仍看得出線，點、誤差棒與圖例標記的不透明度設為 0.35，擬合線維持不透明。兩格共用 y 軸，以兩格點和線的範圍為準，上下各留 10% 空間；誤差棒超出格邊就裁掉。兩格共用一列布居圖例，放在上排 x 軸標籤與下排之間。三格的擬合線都畫在點和誤差棒上方。不畫從 f 開始的布居，因為這類起點少，估計的散布太大。
+
+**依據。** 使用者 2026-12-12 裁定結果框與圖例的位置和順序，2026-12-17 裁定三格版面與 ± 標準誤，並在看過分析圖後裁定上排避讓、下排縮放、擬合線置頂、省略近重合虛線與共用布居圖例，並裁定調淡下排的點、誤差棒與圖例標記。實作見 [Readout chain T1 core](readout_chain_t1/core.py)。
 
 ## T1 tone sweep Analyze
 
@@ -103,7 +114,7 @@ T1 用第一輪第一個等待點的第一個 cycle（16 發）當參考。讀�
 
 ## Mux qubit numeric cores
 
-Mux drive scan 將各參與 tone 的座標依點配對，不取 Cartesian product。座標與 IQ 陣列按 `tone_indices` 對應原始 tone 位置；partial IQ 的 NaN 不當成已取數。查各 core 的 cfg、`run` 與 `AXES_SPEC`。例如 [`prepare_frequency_scan`](mux/twotone_spectrum/core.py) 和 [`prepare_amplitude_scan`](mux/amp_rabi/core.py) 準備每 tone 的量化格點，不執行取數；[Mux GE guide](mux/singleshot_ge/guide.md#read-the-figures) 分開說明 Live 的 probe row 與 Analyze 的準備態配色。[GE 共用模型診斷](../../lib/zcu_tools/experiment/README.md#ge-模型診斷)說明診斷圖，名稱由各 core 決定。Lab 的無 GUI 數值 helpers 不經 `support/measure/` 取得資料。
+Mux drive scan 用 [`RangeCfg`](../../lib/zcu_tools/program/v2/sweep.py) 表示各 tone 的端點，點數由實驗共用。各參與 tone 的座標依點配對，不取 Cartesian product。座標與 IQ 陣列按 `tone_indices` 對應原始 tone 位置；partial IQ 的 NaN 不當成已取數。查各 core 的 cfg、`run` 與 `AXES_SPEC`。例如 [`prepare_frequency_scan`](mux/twotone_spectrum/core.py) 和 [`prepare_amplitude_scan`](mux/amp_rabi/core.py) 準備每 tone 的量化格點，不執行取數；[Mux GE guide](mux/singleshot_ge/guide.md#read-the-figures) 分開說明 Live 的 probe row 與 Analyze 的準備態配色。[GE 共用模型診斷](../../lib/zcu_tools/experiment/README.md#ge-模型診斷)說明診斷圖，名稱由各 core 決定。Lab 的無 GUI 數值 helpers 不經 `support/measure/` 取得資料。
 
 ## 序列與量化入口
 

@@ -50,11 +50,31 @@
 
 [`readout_chain_round_sums`](readout_chain_stats.py) 按等待點加總一輪的統計量。T1 統計區塊是兩發讀出，不是參考批的 16 發 cycle。相鄰配對可以跨 cycle，不跨等待點或輪；區塊與配對的計數各自相加。用 [`readout_chain_correlation`](readout_chain_t1.py) 看無因次相關，可指定同一投影軸比較另一組 sums；相關不是激發態布居。
 
-[`fit_readout_chain_t1`](readout_chain_t1.py) 的等待軸用 µs、須等距且至少三個正等待點。J 衡量擬合模型與觀測矩的加權差異。兩態的 J 超過檢測線才試三態；`three_state_failed` 代表觸發升階但回報的是兩態，不代表沒有 f 態。先檢查 `converged` 再看區間。三態依熱布居由大至小命名 g/e/f，並按模態的布居相關振幅區分 T1/T1b；`ef_not_separable` 或 `t1_order_uncertain` 代表標籤或模態排序沒有穩定解析。只有點估計或單側界時，不視為取得雙側誤差。fitter 的 docstring 說明固定權重及零等待重試；[`IntervalEstimate`](_readout_chain_t1_profiles.py) 區分雙側 68% 區間、95% 單側界和只有點估計。
+[`fit_readout_chain_t1`](readout_chain_t1.py) 的等待時間以 µs 傳入。等待須有限且非負，至少兩點為正。不要求遞增或等距，可有重複點。第一段從統計量估計共用讀出參數與各等待點的轉移機率。第二段以轉移機率擬合鬆弛曲線。兩態第一段的第二次求解若殘差超過檢測線，就重做三態第一段，不考慮兩態有沒有收斂。`f_detection` 保留兩態的殘差與檢測線。`status` 指出回報兩態或三態，`converged` 表示該模型的四次求解是否全數收斂。任一段數值失敗會指出模型及階段；三態失敗不退回兩態。
+
+壽命與熱布居各回報估計值 ± 一個標準誤。三態依熱布居由大到小命名 g、e、f；布居相關振幅較大的模態叫 T1，另一個叫 T1b。`t1b_share` 是 T1b 在兩個模態的絕對振幅總和中所佔的比例。三態圖在份量至少 5% 時畫較慢模態的虛線。`f_visibility` 是 f 的 IQ 中心到 g–e 線段的最短距離，單位為單軸雜訊的標準差。`j_per_dof` 是第二段每自由度的殘差，用來判斷鬆弛曲線與轉移機率是否相符。
+
+第一段按取數順序傳遞每輪的起始布居，所有等待點的權重都用該段的有限長度與起始布居計算。第二段先用各點自身的標準誤擬合，再在曲線上重算權重，納入不同轉移機率之間的共變異與共用讀出參數的不確定度。未收斂時仍回報估計值與標準誤；掃描無法分辨的方向會得到很大的有限標準誤。
+
+`plot` 的相關點重畫到熱起點，誤差棒用有限段共變異數。轉移機率的點在與最終曲線一致的讀出參數下重新線性估計，不裁切到 0–1。曲線的等待軸從實測最短到最長；點保留取數順序。
+
+### 讀出鏈只用兩段擬合
+
+**規則。** T1 與之後的脈衝讀出鏈先不假設衰減曲線，估出讀出參數與每個等待點的轉移機率，並在這一步決定用兩態或三態；之後才用物理曲線擬合這些機率。不保留直接從統計和擬合的做法，也不提供切換或退回。一開始就套曲線時，曲線沒有涵蓋的因素會被其他參數吸收，甚至被當成 f 態。先做不依賴曲線的擬合較穩健，曲線不合時也能從 `j_per_dof` 和逐點的機率看出來。
+
+代價是三態需要更多平均才有同樣的精度。用同一批模擬資料比較 `a2412263c` 的直接擬合與 `284e5bb28` 的兩段擬合，每個場景 20 份：依回報的 T1 標準誤換算，三態（V = 0.85 與 1.2）的平均次數中位要 1.5 倍，兩態幾乎相同。衰減改成 exp[0.5(e^(−t/10 µs) − 1) − t/50 µs] 時，直接擬合 20 份全部誤報 f 態，兩段擬合全部維持兩態，`j_per_dof` 中位 4.7。
+
+**依據。** 使用者 2026-12-16 裁定只用兩段擬合，2026-12-17 補充理由與代價。
 
 ### 五發讀出調參
 
 [`readout_tuning`](readout_tuning.py) 累加五發一塊的二階矩。`score_readout_tuning` 估計相鄰相關平方 r²、每發保持率 λ、單發可靠度 R；現有 sums 不足以估計這些分數的抽樣誤差。`analyze_readout_tuning` 沿掃描軸平滑 log r²，無效格不參與平滑或選點。呼叫端決定是否採用建議點。
+
+## 讀出參數搜尋
+
+[`zcu_tools.analysis.readout_search`](readout_search.py) 依批次的 ln 分數搜尋讀出頻率、gain 與長度。
+模組提出下一批座標並記錄選點；取數與終點補量由呼叫端負責。
+初始點、框、判斷門檻與模擬核對範圍見 [`readout_search` 參考](readout_search.md)。
 
 ## Singleshot 初態與 joint fit
 
@@ -70,7 +90,8 @@
 | --- | --- |
 | 用已讀裝置值求 flux | `flux_from_device_values` |
 | 固定其他裝置，求一台在目標 flux 的讀值 | `device_value_at_flux`，half 傳 0.5，integer 傳 0；不使用所選裝置目前的值。 |
-| 用目標 flux 扣除各裝置貢獻求 offset | `offset_for_flux` |
+| 用目標 flux 扣除各裝置貢獻求未約化 offset | `offset_for_flux` |
+| 從單次掃描的 half 與 period 大小校準一台裝置 | `calibrate_device`，依已存的 period 與 offset 定方向及整數分支。只回傳該裝置的 signed period、新 offset 與可供比較的候選 offset，不修改輸入。 |
 | 同時求多台裝置的原生值 | `solve_device_values`，須明填 frame 中其他裝置的固定值。 |
 
 [`require_matching_device_unit`](flux.py) 要求字串完全相同，`None` 只當 `native`；聯立求解用這條規則。[`require_compatible_device_units`](flux.py) 按 [ADR-0072 的分析單位相容規則](../../../docs/adr/0072-module-boundaries.md#裝置快照與分析投影)處理未記錄的標籤。空值 `None` 也表示未記錄。兩個入口都不換算。

@@ -7,6 +7,10 @@ from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.resources.entry.registry import ComponentRegistry
 
 from zcu_lab.components import register_all as register_components
+from zcu_lab.v2.chain.ro_optimize.auto import gui as readout_tune_auto_gui
+from zcu_lab.v2.chain.ro_optimize.freq import gui as readout_tune_freq_gui
+from zcu_lab.v2.chain.ro_optimize.length import gui as readout_tune_length_gui
+from zcu_lab.v2.chain.ro_optimize.power import gui as readout_tune_power_gui
 from zcu_lab.v2.fastflux.distortion.acc_phase import gui as acc_phase_gui
 from zcu_lab.v2.fastflux.distortion.freq import gui as distortion_freq_gui
 from zcu_lab.v2.fastflux.distortion.phase import gui as distortion_phase_gui
@@ -50,9 +54,6 @@ from zcu_lab.v2.onetone.freq import gui as onetone_freq_gui
 from zcu_lab.v2.onetone.power_dep import gui as onetone_power_dep_gui
 from zcu_lab.v2.onetone.range_find import gui as range_find_gui
 from zcu_lab.v2.readout_chain_t1 import gui as readout_chain_t1_gui
-from zcu_lab.v2.readout_tune_freq import gui as readout_tune_freq_gui
-from zcu_lab.v2.readout_tune_length import gui as readout_tune_length_gui
-from zcu_lab.v2.readout_tune_power import gui as readout_tune_power_gui
 from zcu_lab.v2.singleshot.ac_stark import gui as singleshot_ac_stark_gui
 from zcu_lab.v2.singleshot.amp_rabi import gui as singleshot_amp_rabi_gui
 from zcu_lab.v2.singleshot.check import gui as singleshot_check_gui
@@ -142,17 +143,21 @@ def register_all(
     adapters: dict[str, tuple[object, ModuleType]] = {
         "lookback": (lookback_gui.DEFINITION, lookback_gui),
         "readout_chain_t1": (readout_chain_t1_gui.DEFINITION, readout_chain_t1_gui),
-        "readout_tune_power": (
+        "chain/ro_optimize/power": (
             readout_tune_power_gui.DEFINITION,
             readout_tune_power_gui,
         ),
-        "readout_tune_length": (
+        "chain/ro_optimize/length": (
             readout_tune_length_gui.DEFINITION,
             readout_tune_length_gui,
         ),
-        "readout_tune_freq": (
+        "chain/ro_optimize/freq": (
             readout_tune_freq_gui.DEFINITION,
             readout_tune_freq_gui,
+        ),
+        "chain/ro_optimize/auto": (
+            readout_tune_auto_gui.DEFINITION,
+            readout_tune_auto_gui,
         ),
         "onetone/freq": (onetone_freq_gui.DEFINITION, onetone_freq_gui),
         "onetone/power_dep": (onetone_power_dep_gui.DEFINITION, onetone_power_dep_gui),

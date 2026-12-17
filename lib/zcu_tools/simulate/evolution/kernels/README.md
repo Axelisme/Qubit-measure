@@ -54,9 +54,18 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 
 ### 成形單音
 
-- [`SingleToneGateKernel`](single_tone_gate.py)要求固定 flux、`B ≥ 1e-3`、`|f| ≥ 50 MHz`、至少三個 real 或 complex sampled samples。以包絡峰值歸一的斜率及曲率 ≤ `0.025/ns`、`0.003/ns²`。Retention 要 transfer ≤ `0.0058`、phase ≤ `0.0045 rad`、實維 ≤ 256，剪枝 ≤ `min(B,1e-3)`。實或複數包絡都查 `π·d·abs(gain)·peak·hypot(spread(X),spread(Y)) ≤ B`，spread 是對角 GHz 值的跨度，只約束被省略的載波對角項。[共用 gate owner](_rwa_gate.py)在無轉移時取 `n ≥ 4` 且 `d³ΓV²/n² ≤ 0.01`。有轉移則從 `4,8,…,128` 選起始 n，使 `2n` 細格步的最大 Bohr 頻差和 retained-drive 旋轉都少於半圈；倍增 n，比固定 coherence probes 的 `n` 與 `2n` 末態，最大元素差須 ≤ `B`。計價、guard 和播放共用段數。找不到段數則拒收，非有限差值擲出例外。探針估計不是任意態的上界。播放在端點帶 dressed-charge phase。[共用浴半步](#算法-owner)在 unitary 前後套用。拒收依[選路圖](#選路圖)試其餘成形單音候選，不試 ordinary multitone RWA。
+`shaped_sambe` 與 `period_table` 共用 [drive bound](_workload_facts.py)：強度是 `X − iY` 的譜範數，單位是 GHz／gain。換時間原點只讓複驅動算符乘上單位相位，譜範數不變。
+
+- [`SingleToneGateKernel`](single_tone_gate.py)要求固定 flux、`B ≥ 1e-3`、`|f| ≥ 50 MHz`、至少三個 real 或 complex sampled samples。以包絡峰值歸一的斜率及曲率 ≤ `0.025/ns`、`0.003/ns²`。Retention 要 transfer ≤ `0.0058`、phase ≤ `0.0045 rad`、實維 ≤ 256，剪枝 ≤ `min(B,1e-3)`。實或複數包絡都查 `π·d·abs(gain)·peak·spread ≤ B`，其中 `spread` 是 `diag(X) − i·diag(Y)` 的最大兩兩距離。換時間原點只旋轉複對角，距離不變。這個界只約束被省略的載波對角項。[共用 gate owner](_rwa_gate.py)在無轉移時取 `n ≥ 4` 且 `d³ΓV²/n² ≤ 0.01`。有轉移則從 `4,8,…,128` 選起始 n，使 `2n` 細格步的最大 Bohr 頻差和 retained-drive 旋轉都少於半圈；倍增 n，比固定 coherence probes 的 `n` 與 `2n` 末態，最大元素差須 ≤ `B`。載波相位取樣為 `0` 和 `π/3`；折疊列以第一條非零縮放量的線相位為零點，讓估計不隨時間原點改變。計價、guard 和播放共用段數。找不到段數則拒收，非有限差值擲出例外。探針估計不是任意態的上界。播放在端點帶 dressed-charge phase。[共用浴半步](#算法-owner)在 unitary 前後套用。拒收依[選路圖](#選路圖)試其餘成形單音候選，不試 ordinary multitone RWA。
 - [`ShapedSambeKernel`](shaped_sambe.py)要求非零 peak、`|f| ≥ 0.03 GHz`、`m ≤ 32`，包絡斜率 ≤ `2·peak·|f|·m`、peak drive bound ≤ `0.5·|f|·m`。取能讓實／複數運動指標 ≤ `0.01/0.0025` 且 secular split ≤ `0.01` 的最少子週期。用相鄰 cutoffs 2/3 或 3/4、4 或 8 個幅度 nodes，使累計 spectral 加插值估計 ≤ `B/2`。有轉移且要合併整週期凍結區塊，再以完整區塊長度重查 split。未放行依[選路圖](#選路圖)試剩餘候選。矩陣的 [`test_guard_edge_density` / `KNOWN_EDGE_ERRORS["shaped_sambe"]`](../../../../../tests/simulate/evolution/contract/test_accuracy_matrix.py)記 strict xfail，不把 guard 當精度證明。
 - [`PeriodTableKernel`](period_table.py)用 8 個幅度 Chebyshev nodes、16 個 phase samples；motion ≤ `0.05`、amplitude-band bandwidth ≤ `0.5`、split ≤ `0.01`，不隨 B 變。拒收依[選路圖](#選路圖)試剩餘候選。DC 可直接積分，預設 routing 讓 DOP853 先於它。與 `shaped_sambe` 共用[含轉移的浴估計與尾段規則](#算法-owner)。
+
+折疊後的同載頻線仍有兩處會受時間原點影響：
+
+- [`period_table`](period_table.py) 建表時每個載波週期取 16 個固定相位。[播放](_period_table.py)把混疊到同一頻槽的 `+8` 諧波當作 `−8` 重建。共同相位折進 port 後，混疊誤差隨這個相位變動。放行判定不再隨原點變動。
+- [`shaped_sambe`](shaped_sambe.py) 只在同一折疊 port 有超過九個相近載頻時才嘗試共用插值頻譜，另外須符合[載頻分組條件](../_carrier_plan.py)。換原點時，各載頻的共同相位平移量不同，原本相同的折疊配方可能分開。拆開的組若不再符合條件，就逐載頻建構頻譜，不做載頻插值。選諧波截斷時比較的頻譜也跟著換，可能選到不同的截斷值。[載頻插值](_carrier_reuse.py)對每個區塊的探針使用 `1e−7` 容差。
+
+單線不折疊，相位留在列上，不受這兩處影響。
 
 ### 多音
 

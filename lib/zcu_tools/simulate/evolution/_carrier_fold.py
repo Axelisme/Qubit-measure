@@ -38,8 +38,15 @@ class CarrierGroup:
     folded_identity: bytes = b""
 
 
+@dataclass(frozen=True)
 class FoldedDrive(SecularDrive):
-    """A model-local virtual port, not an independently playable physical port."""
+    """A model-local virtual port, not an independently playable physical port.
+
+    phase_rad is the phase of the first nonzero line scale in the fold recipe,
+    or zero if every scale is zero. Gate split probes use it as their phase origin.
+    """
+
+    phase_rad: float
 
 
 type _DriveTerms = tuple[tuple[int, complex], ...]
@@ -127,7 +134,8 @@ def _combine_drive(model: SecularModel, name: str, terms: _DriveTerms) -> Secula
         drive = model.drives[port]
         x += scale.real * drive.in_phase_ghz + scale.imag * drive.quadrature_ghz
         y += -scale.imag * drive.in_phase_ghz + scale.real * drive.quadrature_ghz
-    return FoldedDrive(name, x, y)
+    reference = next((scale for _, scale in terms if scale != 0), 0j)
+    return FoldedDrive(name, x, y, float(np.angle(reference)))
 
 
 def repeated_carrier_rows(columns: ToneColumns) -> NDArray[np.int64]:

@@ -38,48 +38,21 @@ neither individual reads nor the reference mean and scale. It needs no external
 IQ calibration.
 
 The defaults are Reps 1000 and Rounds 10. Start the wait at 0 and set Stop to
-about 1.5 times the expected T1. Analyze needs at least three positive, evenly
-spaced waits. If the plot shows little decay, extend the range and run again
-before trusting the fit.
+about 1.5 times the expected T1. Analyze needs at least two positive waits; the
+waits need not be evenly spaced. If the plot shows little decay, extend the
+range and run again before trusting the fit.
 
 ## Read the figures
 
-Each blue dot is `r(τ)`, the read-pair correlation. It is the correlation
-between the average of the read pair before a wait and the average of the read
-pair after it, along one IQ axis. The axis is the strongest direction of the
-covariance between the two reads of a pair, pooled over all waits and weighted
-by block counts. `r(τ)` is a correlation, not an excited-state population.
-During Run the dots have no error bars, because their sampling error needs the
-fitted model.
+Run shows one panel, the read-pair correlation `r(τ)`. Analyze shows the same
+panel on top and two population panels below it.
 
-Analyze uses the saved moment sums of normalized IQ rather than fitting the
-plotted dots, including after Load. The model is a Markov chain over g, e and,
-if needed, f.
-
-- During a wait the qubit relaxes toward its thermal populations. The rates
-  satisfy detailed balance with those populations. Every pair of states can
-  exchange population, including g and f.
-- A read gives the IQ centers of the states that the qubit visits during the
-  readout window, averaged over the time spent in each, plus noise. The noise
-  is independent from read to read, the same for every state and symmetric
-  under IQ rotation.
-- A read can change the state during the window or right after it. These
-  readout transitions do not follow detailed balance.
-- The model follows the actual order of the sequence. Each round starts from
-  the thermal populations, and each wait point starts from the state that the
-  previous point left.
-
-The fit first uses two states. If it does not converge and the sweep includes
-a zero wait, Analyze fits only the positive waits. If that fit converges,
-Analyze uses its parameters to start one full-sweep retry. Analyze uses the
-retry only if both full-sweep steps converge. When the selected full-sweep `J`
-exceeds the detection line, the fit adds f. The detection line is a chi-square
-approximation with a nominal false-positive rate of 10⁻³. This rate is not
-guaranteed with few rounds or when the chain mixes poorly at positive waits.
-In the two-state fit, the zero-wait weight accounts for the finite length of
-each round. The other fit weights use the long-run model. The fit does not
-assume an order of the populations. It names the states g, e and f by
-decreasing thermal population after the fit.
+**Upper panel.** Each blue dot is `r(τ)`, the correlation between the average
+of the read pair before a wait and the average of the read pair after it, along
+one IQ axis. The axis is the strongest direction of the covariance between the
+two reads of a pair, pooled over all waits and weighted by block counts. `r(τ)`
+is a correlation, not an excited-state population. During Run the dots have no
+error bars, because their sampling error needs the fitted model.
 
 `r(τ)` itself is not a sum of pure exponentials when the reads change the
 qubit state, because each wait starts from the state that the previous reads
@@ -94,7 +67,57 @@ the measured decay. The error bars come from the fitted model's moment
 covariance and the saved counts, by the delta method, scaled by the same ratio
 as the dots. They treat the fitted model and the IQ axis as fixed. If that
 covariance cannot be computed, Analyze keeps the fit and draws the dots
-without bars.
+without bars. A single dot can also sit off the line because the qubit happened
+to spend more or less time in e at that wait. The lower panels do not show
+this, because they start from a known state.
+
+**Lower panels.** `Starting in g` and `Starting in e` show where the qubit is
+after the wait if it was in g or in e just before it. Blue is g, red is e, and
+green is f when the fit has three states. Each dot comes from that wait alone,
+without assuming any decay curve. The lines are the fitted relaxation. They
+start at 0 or 1 and level off at the thermal populations. The curve is fitted
+to these probabilities, so compare the dots with the lines to see whether one
+set of constant rates describes the decay. There is no panel for a start in f,
+because few reads start there and the dots scatter too much to read.
+
+The error bars of the lower panels are one standard error of that wait's own
+sampling noise, with the readout held at its fitted value. They leave out the
+readout uncertainty that all waits share; the errors in the box include it. The
+dots are estimates, so they can fall slightly below 0 or above 1. The axis
+follows the dots and the lines, so a long error bar can be cut off at the edge
+of the panel.
+
+### The model and the fit
+
+Analyze uses the saved moment sums of normalized IQ, including after Load. The
+model is a Markov chain over g, e and, if needed, f.
+
+- During a wait the qubit relaxes toward its thermal populations. The rates
+  satisfy detailed balance with those populations. Every pair of states can
+  exchange population, including g and f.
+- A read gives the IQ centers of the states that the qubit visits during the
+  readout window, averaged over the time spent in each, plus noise. The noise
+  is independent from read to read, the same for every state and symmetric
+  under IQ rotation.
+- A read can change the state during the window or right after it. These
+  readout transitions do not follow detailed balance.
+- The model follows the actual order of the sequence. Each wait point starts
+  from the state that the previous point left.
+
+The fit has two stages. Stage one finds the readout and, separately for every
+wait, the probability of each transition across that wait. It does not use the
+wait times. Stage two fits the relaxation curve to these probabilities,
+weighted by their errors and the correlations between them. It gives the
+lifetimes and the thermal populations.
+
+Stage one starts with two states. When its residual exceeds the detection line,
+Analyze repeats it with three states. The detection line is a chi-square
+approximation with a nominal false-positive rate of 10⁻³. This rate is not
+guaranteed with few rounds. The fit does not assume an order of the
+populations. It names the states g, e and f by decreasing thermal population
+after the fit.
+
+### The result box
 
 T1 is defined for a thermal qubit that has just been read as a pair. Take the
 excess chance that the qubit is in the same state after a wait as before it,
@@ -102,102 +125,74 @@ summed over the states. Over the wait this correlation decays as a sum of
 exponentials, one for each decay mode. The mode with the larger amplitude is
 T1. A three-state fit has a second mode, T1b. The box shows T1b on its own
 line, with its share of the amplitude, when that share is at least 5%. The
-plot then adds a dashed line for the longer of the two decays alone. This rule
-needs no π pulse. When f holds much population, T1 can be the decay that
-involves f.
+upper panel then adds a dashed line for the longer of the two decays alone,
+unless it would lie on top of the fitted line.
+When f holds much population, T1 can be the decay that involves f. When the
+share is close to 50%, the names T1 and T1b can swap from run to run.
 
 The thermal populations are the populations that the qubit relaxes to during
 a wait, shown in percent of the total. They are fit parameters, not the
 populations after a read.
 
-Each result in the box carries a 68% interval, written as value (+b/−a). To
-find it, Analyze holds that one result at a trial value, refits every other
-parameter with the same weights, and records how much `J` rises. The interval
-holds the trial values for which `J` rises by less than 1. This is the
-Δχ² = 1 rule, so the two sides can differ in length. If a three-state interval
-search finds a lower `J` by more than 0.001, Analyze starts a new fit there
-with the same weights and recalculates the intervals.
+Every result is written as value ± one standard error. The error comes from the
+stage-two fit and includes the uncertainty of the readout. It is meaningful
+when the model describes the data and the result changes little across the
+error. An error as large as the value means that the sweep does not determine
+that result.
 
-- When the interval reaches zero before `J` has risen by 1, the box shows a
-  one-sided 95% upper limit instead: the value at which `J` has risen by 2.71.
-- When the interval does not close on the high side, the box shows a one-sided
-  95% lower limit. The search stops at ten times the longest wait for times
-  and at 1 for populations.
-- When neither side closes, or the search fails numerically, the box writes
-  "not determined".
+`Status` gives the model: `Two-state fit (f not detected)` or
+`Three-state fit (f detected)`. `; not converged` means that a fit stopped
+before it converged; treat the results as provisional. If a fit fails
+numerically, Analyze fails and gives the reason.
 
-The 68% holds when the model describes the data and `J` rises like a parabola
-across the interval. When the f center sits close to the line through the g
-and e centers, the data barely separate the f readout transitions from the f
-population and the f center. The interval then follows the actual rise of `J`,
-including the limit that rates cannot go below zero, but its coverage can
-differ from 68%.
+`J/dof` compares the stage-two curve with the transition probabilities. It is
+the average squared distance between them in standard errors. A value near 1
+means that they agree within noise. At 4 they are about two standard errors
+apart on average: the curve does not describe the decay, and T1 and its error
+do not either. Look at the lower panels for the waits where they differ.
 
-`J` is the weighted residual over 48 of the sums at every wait. The sum of
-squared differences within read pairs (statistic 45) sets the noise width.
-`J/dof` near 1 means the model matches the data within noise. The status reads
-as follows.
-
-- `Two-state fit (f not detected)`: the two-state `J` stays below the
-  detection line.
-- `Three-state fit (f detected)`: the two-state `J` exceeds the line, and the
-  box shows the three-state result.
-- `Two-state fit (f detected; three-state fit failed)`: the two-state `J`
-  exceeds the line, but the three-state fit failed numerically or ran out of
-  time. The box shows the two-state result.
-- `; J above the detection line (model may be insufficient)`: the final model
-  still exceeds the line. The data hold something that the model does not
-  describe, and the results may be biased.
-- `; not converged`: the first fit step or the final refinement stopped
-  before it converged. If Analyze refitted from a lower `J`, this uses the
-  last reported refinement. Treat the results as provisional.
-- `; two-state fit not converged before escalation`: the two-state fit
-  whose `J` triggered the three-state fit did not converge, so the decision
-  to fit three states rests on an unconverged `J`. Without `; not converged`,
-  the three-state fit shown did converge.
-
-The line `e/f populations not separable; labels uncertain` appears when the
-lower limit of p_e − p_f reaches or crosses zero, or the search for that limit
-fails. Swapping e and f leaves every IQ moment unchanged, so the fit tells
-them apart only by population. When the populations are not separable, the
-names e and f may be swapped.
+`f visibility V` appears for three states. It is the distance from the f center
+to the segment between the g and e centers, divided by the single-shot noise
+width per IQ axis. With a small V a read of f looks like a mixture of g and e,
+so the e and f populations and T1b rest on little information.
 
 ## Next step
 
 The experiment does not report temperature. For a two-state result, take the
-g to e transition frequency `f_ge` in Hz from a separate measurement. Put the
-two ends of the p_e interval into T = h f_ge / [k_B ln(p_g/p_e)] with
-p_g = 1 − p_e; the results are the two ends of the temperature interval. For a
+g to e transition frequency `f_ge` in Hz from a separate measurement. Put p_e
+plus and minus its error into T = h f_ge / [k_B ln(p_g/p_e)] with
+p_g = 1 − p_e; the results are the two ends of the temperature range. For a
 three-state result this does not hold, because p_g/p_e also depends on p_f.
 
 Review the candidates before applying them. They are `$qubit.t1` in µs,
 `$qubit.ext.thermal_e_population` as a fraction, and for a three-state result
-`$qubit.ext.thermal_f_population` as a fraction. A candidate carries the value
-and, as its standard error, half the width of the 68% interval. When a
-quantity has only a one-sided upper limit, its candidate carries the point
-estimate with no standard error and starts unchecked; its description gives
-the upper limit. A result with only a lower limit, or not determined, has
-no candidate. When the e/f warning holds, the population candidates repeat it
-in their description. A captured bias also gives a T1 sample record. When T1
-has only an upper limit, the record keeps the point estimate in `t1_us` and
-the limit in `t1_upper95_us`; filter on `t1_upper95_us` to drop such points. The
-`readout_chain_t1` MCP recipe runs the same experiment and returns the same
-results and statuses. The reported IQ centers are relative to the run's
-reference mean. The centers and the per-axis noise width use the run's reference
-RMS distance as their unit. Do not compare these values across runs. The shared
-GUI steps are in [`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md).
+`$qubit.ext.thermal_f_population` as a fraction. Each carries the value and its
+standard error, and its description repeats the status. A captured bias also
+gives a T1 sample record. T1 and its sample record start unchecked when the
+error of T1 is larger than T1. The `readout_chain_t1` MCP recipe runs the same
+experiment and returns the same results and statuses. The reported IQ centers
+are relative to the run's reference mean. The centers and the per-axis noise
+width use the run's reference RMS distance as their unit. Do not compare these
+values across runs. The shared GUI steps are in
+[`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md).
 
 ## Known limits
 
-- The fit is not guaranteed to resolve f when the f visibility is below 0.84.
-  The visibility is the distance from the f center to the segment between the
-  g and e centers, divided by the single-shot noise width per IQ axis.
-- When the f center sits close to the line through the g and e centers, the
-  68% intervals can cover the truth more or less often than 68%.
+- The fit is not guaranteed to resolve f when V is below 0.84. An f state that
+  stays undetected, for example one whose center lies on the line between g and
+  e, makes T1 read short and its error too small, without any sign in the box.
+- With f detected, p_f tends to read high and p_e low. The data fix their sum
+  better than the split between them, and the errors of the split are too
+  small.
+- If the first positive wait is much longer than T1, the decay is over before
+  it is sampled. The fit can then report a T1 that comes from noise, with a
+  small error. Check that the lower panels show points on the decaying part.
+- Names follow the populations. If e holds more population than g, the fit
+  calls it g.
 - The fit searches readout transitions during the window up to 5 per window
   length, flips after the window up to 0.45 between each pair of states, noise
-  widths from 0.1 to 3 times that of the last wait point, IQ centers within 10
-  standard deviations of the mean IQ of the last wait point, and relaxation
+  widths from 0.1 to 3 times that of the longest wait, IQ centers within 10
+  standard deviations of the mean IQ of the longest wait, and relaxation
   rates Γ_st + Γ_ts up to 10 /µs for each pair of states. A true value outside
   these ranges cannot be fitted.
 - Decays during the first part of each read, before the g and e cavity

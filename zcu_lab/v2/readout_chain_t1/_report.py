@@ -1,31 +1,25 @@
 """Compact Analyze and recipe report for a readout-chain T1 fit."""
 
-from decimal import Decimal
+from decimal import Decimal, localcontext
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 from zcu_tools.analysis.readout_chain_t1 import (
     T1B_DISPLAY_SHARE,
-    IntervalBound,
     ReadoutChainT1Fit,
     ReadoutChainT1Status,
 )
 
-EF_WARNING = "e/f populations not separable; labels uncertain"
 
-
-class IntervalReport(BaseModel):
-    """Finite point estimate and available criterion-difference endpoints."""
+class FittedValueReport(BaseModel):
+    """Finite point estimate and standard error in the same units."""
 
     model_config = ConfigDict(allow_inf_nan=False, use_attribute_docstrings=True)
 
     estimate: float
-    """Point estimate in the parent field's units, even without an interval."""
-    bound: IntervalBound
-    """Interval kind: two-sided 68%, upper or lower 95%, or not determined."""
-    low: float | None
-    """Lower endpoint in the estimate's units; null for upper_95 or not_determined."""
-    high: float | None
-    """Upper endpoint in the estimate's units; null for lower_95 or not_determined."""
+    """Point estimate in the enclosing field's units."""
+    stderr: float
+    """Nonnegative standard error, in the estimate's units."""
 
 
 class ThermalPopulations(BaseModel):
@@ -33,11 +27,11 @@ class ThermalPopulations(BaseModel):
 
     model_config = ConfigDict(use_attribute_docstrings=True)
 
-    g: IntervalReport
+    g: FittedValueReport
     """Largest thermal population fraction."""
-    e: IntervalReport
+    e: FittedValueReport
     """Second largest thermal population fraction."""
-    f: IntervalReport | None
+    f: FittedValueReport | None
     """Smallest thermal population fraction; null for a two-state model."""
 
 
@@ -71,88 +65,77 @@ class ReadoutReport(BaseModel):
     """Dimensionless transitions during and after the readout window."""
 
 
+class FDetectionReport(BaseModel):
+    """Two-state diagnostic used to decide whether to fit three states."""
+
+    model_config = ConfigDict(allow_inf_nan=False, use_attribute_docstrings=True)
+
+    j: float
+    """Nonnegative, dimensionless weighted residual of the two-state stage one."""
+    line: float
+    """Dimensionless detection line; j above it triggers a three-state fit."""
+
+
 class ReadoutChainT1Analysis(BaseModel):
     """Readout-chain T1 analysis shared by Analyze and the recipe, without plot data."""
 
     model_config = ConfigDict(allow_inf_nan=False, use_attribute_docstrings=True)
 
-    t1_us: IntervalReport
-    """Decay time in µs of the largest-amplitude population-correlation mode."""
-    t1b_us: IntervalReport | None
-    """Decay time in µs of the other mode; null for a two-state model."""
+    t1_us: FittedValueReport
+    """Positive decay time in µs of the largest-amplitude population-correlation mode."""
+    t1b_us: FittedValueReport | None
+    """Positive decay time in µs of the other mode; null for a two-state model."""
     t1b_share: float | None
-    """T1b's fraction of the total absolute mode amplitude; null for two states."""
-    t1_order_uncertain: bool
-    """Whether the modes exchange amplitude order at an endpoint; false for two states."""
+    """T1b's fraction of total absolute mode amplitude, from 0 to 0.5; null for two states."""
     thermal_populations: ThermalPopulations
     """Equilibrium fractions of the reported states during waits."""
-    ef_not_separable: bool
-    """Whether the e/f labels could not be separated; false for two states."""
     wait_rates_per_us: dict[str, float]
-    """Thermal transition rates in µs⁻¹ by ordered pair; only ge and eg for two states."""
+    """Nonnegative thermal transition rates in µs⁻¹ by ordered pair; only ge and eg for two states."""
     readout: ReadoutReport
     """Fitted centers, noise, and transitions during and after the readout window."""
     status: ReadoutChainT1Status
-    """f detection and model selection outcome."""
+    """Reported model: two_state if f was not detected, otherwise three_state."""
     converged: bool
-    """True when the first GMM step and the last reported refinement converged.
-
-    If interval search triggered a refit, the last successful refit replaces
-    the original second step for this flag.
+    """True if all four solves of the reported model converged."""
+    j_per_dof: float
+    """Nonnegative, dimensionless residual of the relaxation curve per degree of freedom."""
+    f_visibility: float | None
+    """Distance of the f center from the g–e segment in per-axis noise standard deviations.
+    Nonnegative for three states; null for two states.
     """
-    two_state_converged: bool | None
-    """For three_state, whether the two-state fit that triggered it converged; otherwise null."""
-    j: float
-    """Dimensionless GMM criterion of the final model."""
-    dof: int
-    """Degrees of freedom of the final model's criterion, a count."""
-    j_line: float
-    """Dimensionless detection line for the final model."""
+    f_detection: FDetectionReport
+    """Diagnostic from the two-state stage one, even in a three-state report."""
     elapsed_s: float
-    """Wall-clock seconds for fitting and interval computation."""
+    """Nonnegative wall-clock time for analysis, in seconds."""
 
     @property
     def status_text(self) -> str:
-        """Describe model selection, then flag excess J and nonconvergence in order."""
+        """Describe the reported model and append a suffix if it did not converge."""
         text = {
             ReadoutChainT1Status.TWO_STATE: "Two-state fit (f not detected)",
             ReadoutChainT1Status.THREE_STATE: "Three-state fit (f detected)",
-            ReadoutChainT1Status.THREE_STATE_FAILED: (
-                "Two-state fit (f detected; three-state fit failed)"
-            ),
         }[self.status]
-        if self.j > self.j_line:
-            text += "; J above the detection line (model may be insufficient)"
-        if not self.converged:
-            text += "; not converged"
-        if (
-            self.status == ReadoutChainT1Status.THREE_STATE
-            and self.two_state_converged is False
-        ):
-            text += "; two-state fit not converged before escalation"
-        return text
+        return text if self.converged else f"{text}; not converged"
 
 
 def report_readout_chain_t1(fit: ReadoutChainT1Fit) -> ReadoutChainT1Analysis:
-    """Convert a fit to the wire report; raise ValueError for non-finite values."""
+    """Convert a fit to the wire report; raise ValueError for non-finite report values."""
     p = fit.thermal_populations
     return ReadoutChainT1Analysis(
-        t1_us=IntervalReport.model_validate(fit.t1_us, from_attributes=True),
+        t1_us=FittedValueReport.model_validate(fit.t1_us, from_attributes=True),
         t1b_us=(
             None
             if fit.t1b_us is None
-            else IntervalReport.model_validate(fit.t1b_us, from_attributes=True)
+            else FittedValueReport.model_validate(fit.t1b_us, from_attributes=True)
         ),
         t1b_share=fit.t1b_share,
-        t1_order_uncertain=fit.t1_order_uncertain,
         thermal_populations=ThermalPopulations(
-            g=IntervalReport.model_validate(p["g"], from_attributes=True),
-            e=IntervalReport.model_validate(p["e"], from_attributes=True),
-            f=IntervalReport.model_validate(p["f"], from_attributes=True)
-            if fit.states == 3
+            g=FittedValueReport.model_validate(p["g"], from_attributes=True),
+            e=FittedValueReport.model_validate(p["e"], from_attributes=True),
+            f=FittedValueReport.model_validate(p["f"], from_attributes=True)
+            if fit.status == ReadoutChainT1Status.THREE_STATE
             else None,
         ),
-        ef_not_separable=fit.ef_not_separable,
         wait_rates_per_us=dict(fit.wait_rates_per_us),
         readout=ReadoutReport(
             centers_iq=dict(fit.readout.centers_iq),
@@ -164,65 +147,55 @@ def report_readout_chain_t1(fit: ReadoutChainT1Fit) -> ReadoutChainT1Analysis:
         ),
         status=fit.status,
         converged=fit.converged,
-        two_state_converged=fit.two_state_converged,
-        j=fit.j,
-        dof=fit.dof,
-        j_line=fit.j_line,
+        j_per_dof=fit.j_per_dof,
+        f_visibility=fit.f_visibility,
+        f_detection=FDetectionReport.model_validate(
+            fit.f_detection, from_attributes=True
+        ),
         elapsed_s=fit.elapsed_s,
     )
 
 
 def result_box(report: ReadoutChainT1Analysis) -> str:
-    """Format the lifetime intervals, thermal populations and fit diagnostics."""
-    lines = [_interval_text("T1", report.t1_us, "µs")]
+    """Format the lifetimes and populations with standard errors, then the diagnostics."""
+    lines = [f"T1 = {_plus_minus(report.t1_us, 'µs')}"]
     if (
         report.t1b_us is not None
         and report.t1b_share is not None
         and report.t1b_share >= T1B_DISPLAY_SHARE
     ):
-        lifetime = _interval_text("T1b", report.t1b_us, "µs")
-        lines.append(f"{lifetime}, {report.t1b_share:.0%} of population correlation")
+        lifetime = _plus_minus(report.t1b_us, "µs")
+        lines.append(
+            f"T1b = {lifetime}, {report.t1b_share:.0%} of population correlation"
+        )
     p = report.thermal_populations
-    populations = [_interval_text("g", p.g, "%"), _interval_text("e", p.e, "%")]
+    populations = [f"g {_plus_minus(p.g, '%')}", f"e {_plus_minus(p.e, '%')}"]
     if p.f is not None:
-        populations.append(_interval_text("f", p.f, "%"))
+        populations.append(f"f {_plus_minus(p.f, '%')}")
     lines.append("Thermal populations: " + ", ".join(populations))
     lines.append(f"Status: {report.status_text}")
-    lines.append(
-        f"J/dof = {_display(_significant(Decimal(str(report.j)) / report.dof, 3))}"
-    )
-    if report.ef_not_separable:
-        lines.append(EF_WARNING)
+    lines.append(f"J/dof = {_display(_significant(Decimal(str(report.j_per_dof)), 3))}")
+    if report.f_visibility is not None:
+        lines.append(f"f visibility V = {report.f_visibility:.2f}")
     return "\n".join(lines)
 
 
-def _interval_text(label: str, interval: IntervalReport, unit: str) -> str:
-    population = unit == "%"
-    scale = 100 if population else 1
-    match interval.bound, interval.low, interval.high:
-        case IntervalBound.TWO_SIDED_68, float(low), float(high):
-            estimate = Decimal(str(interval.estimate)) * scale
-            above = _significant(Decimal(str(high)) * scale - estimate, 2)
-            below = _significant(estimate - Decimal(str(low)) * scale, 2)
-            errors = [error for error in (above, below) if error]
-            value = (
-                estimate.quantize(min(errors)) if errors else _significant(estimate, 3)
-            )
-            prefix = label if population else f"{label} ="
-            return f"{prefix} {_display(value)} (+{_display(above)}/−{_display(below)}) {unit}"
-        case IntervalBound.UPPER_95, None, float(high):
-            value = _display(_significant(Decimal(str(high)) * scale, 3))
-            return f"{label} ≤ {value} {unit} (one-sided 95%)"
-        case IntervalBound.LOWER_95, float(low), None:
-            value = _display(_significant(Decimal(str(low)) * scale, 3))
-            return f"{label} ≥ {value} {unit} (95% lower limit)"
-        case IntervalBound.NOT_DETERMINED, None, None:
-            prefix = label if population else f"{label}:"
-            return f"{prefix} not determined"
-        case _:
-            raise ValueError(
-                f"{label}: interval endpoints do not match {interval.bound}"
-            )
+def _plus_minus(fitted: FittedValueReport, unit: Literal["µs", "%"]) -> str:
+    scale = 100 if unit == "%" else 1
+    estimate = Decimal(str(fitted.estimate)) * scale
+    stderr = _significant(Decimal(str(fitted.stderr)) * scale, 2)
+    if not stderr:
+        value = _significant(estimate, 3)
+    else:
+        place = int(stderr.as_tuple().exponent)
+        if unit == "µs" and estimate:
+            # Keep at least two significant digits even for poorly determined lifetimes.
+            place = min(place, int(_significant(estimate, 2).as_tuple().exponent))
+        with localcontext() as ctx:
+            # A tiny error can require more decimal places than the default precision.
+            ctx.prec = max(ctx.prec, estimate.adjusted() - place + 2)
+            value = estimate.quantize(Decimal(1).scaleb(place))
+    return f"{_display(value)} ± {_display(stderr)} {unit}"
 
 
 def _significant(value: Decimal, digits: int) -> Decimal:

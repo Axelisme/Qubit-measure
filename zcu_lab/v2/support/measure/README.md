@@ -32,7 +32,8 @@
 | 選 library 或 template | [`ctx_helpers.source`](ctx_helpers.py) 從固定 capture 選 ref-only `Slot` 或原本的 `Template`，不改 Template 的 seed。 |
 | T1 時間尺度 | [`t1_initial_time`](ctx_helpers.py) 分開普通 T1 與 tone T1 的選源，區分缺值與已存無效值。自然等待不選 tone T1，倍率由 caller 決定。 |
 | Rabi pulse 與掃描上限 | [`rabi_initial_values`](rabi_initial_values.py) 的 `len_rabi_length_stop` 和 `amp_rabi_initial_pulse` 分別推導上限或選 pulse，保留 arb 資產，不 materialize 或寫回校準。各 Form 自己宣告掃描端點；[`qub_probe_gain_seed_metadata`](seed_metadata.py) 標記 Template 的 gain 初值，路徑由 caller 指定。 |
-| 讀出掃描範圍、固定 gain 與 ADC 窗 | [`readout_ranges`](readout_ranges.py) 從 Open／Reset 捕捉的讀出模組決定初值。gain 掃 0.5–1.41 倍、保留正負號並截在 [−1, 1]，gain 為 0 或缺 slot 時採 caller 的範圍。ADC 窗掃 ¼–4 倍，缺 slot 時採 0.5–5.0 µs。頻率以讀出模組的頻率為中心，缺 slot 時用 `$resonator.freq`，缺 κ 時起訖留空。固定 gain 取模組原值，為 0 或缺 slot 時用 0.1。固定 ADC 窗取模組原值，缺 slot 時取範本。表單以 `readout_fallback_seed_metadata` 只標記實際採用的常數初值為未校準。共用倍數讓不同調參實驗使用一致的初值；依據為使用者 2026-12-07 裁定。 |
+| 讀出掃描範圍、固定 gain 與 ADC 窗 | [`readout_ranges`](readout_ranges.py) 從 Open／Reset 捕捉的讀出模組決定初值。gain 掃 0.5–1.41 倍、保留正負號並截在 [−1, 1]，gain 為 0 或缺 slot 時採 caller 的範圍。ADC 窗掃 ¼–4 倍，缺 slot 時採 0.5–5.0 µs。頻率以讀出模組的頻率為中心，缺 slot 時用 `$resonator.freq`，缺 κ 時起訖留空。固定 gain 取模組原值，為 0 或缺 slot 時用 0.1。固定 ADC 窗取模組原值，缺 slot 時取範本。表單以 `readout_fallback_seed_metadata` 只標記實際採用的常數初值為未校準。共用倍數讓不同調參實驗使用一致的初值；依據為使用者 2026-12-07 裁定。`auto_freq_range`、`auto_gain_range`、`auto_length_range` 共用端點規則但不給點數：頻率半寬為 κ；gain 為 0 或缺 slot 時，gain 改用 0.01–1.0、長度改用 0.5–5.0 µs。 |
+| 讀出搜尋起點 | [`auto_initial_values`](readout_ranges.py) 從捕捉的讀出模組填入頻率、gain、ADC 窗三格。gain 為 0 或缺 slot 時三格留空，由粗看選起點。操作者可單獨改起點，不必編輯讀出模組。 |
 | CZ library gate | [CZ gate](#cz-gate) 依兩個位置檢查 capture，並提供明選的 cosine fallback。 |
 
 ## Flux form defaults
@@ -43,7 +44,7 @@ Analyze 的 picker 改用同次 Run 的來源。[`flux_pick_initial_points`](ctx
 
 ## Fluxdep writeback
 
-[`fluxdep_writeback_items`](writeback_helpers.py) 接收 Analyze 已選的 qubit、實際被掃的裝置和 Run record，按 [ADR-0082 的量測寫回規則](../../../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)準備 point 校準與 ordinary record，不執行 Apply。期望的 snapshot、offset note、預選欄位與拒絕條件皆由該 helper 定義。
+[`fluxdep_writeback_items`](writeback_helpers.py) 接收 Analyze 已選的 qubit、實際被掃的裝置和 Run record，按 [ADR-0082 的量測寫回規則](../../../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)準備 point 校準與 ordinary record，不執行 Apply。它把擬合 half、period 大小與未掃儀器的 Run-start 值交給 [`analysis.flux.calibrate_device`](../../../../lib/zcu_tools/analysis/README.md#多-device-flux-座標) 定方向與 offset 分支。Period note 在提供方向選擇時列出正負兩個 offset。Offset 預設勾選，note 只列 Run-start 值與貢獻。兩筆提案分開；只在 period note 列出兩個 offset 時，才可在提案中同時更改方向和 offset。操作見 [Mux recipe 的 picker handoff](../../../recipes/mux-guide.md#picker-handoff-and-selected-writeback)。依據為使用者 2026-12-17 裁定。
 
 [`captured_qubit_flux`](record_frame.py) 供 record writer 或 workflow Plan 複製固定 capture 的 `{offset, period}`，未校準不等於缺 capture。Ordinary record 保存原始的 fitted half／integer／正 period、被掃裝置及完整 connected-device snapshot，不把新 point 校準寫入 `flux_frame`。[`RecordWriteback`](../../../../lib/zcu_tools/gui/app/measure/writeback/items.py) 說明 run_id 等 provenance 由 append owner 補入，不由 Lab 重建。校準與原始 record 的分工見 [ADR-0082〈Record 與分析〉](../../../../docs/adr/0082-component-flux-frame.md#record-與分析)。
 

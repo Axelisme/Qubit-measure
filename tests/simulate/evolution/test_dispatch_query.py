@@ -7,13 +7,93 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from zcu_tools.simulate import routing
-from zcu_tools.simulate.evolution import Engine, EnvelopeSpec, ModelSource
+from zcu_tools.simulate.evolution import (
+    Engine,
+    EnvelopeSpec,
+    ModelSource,
+    SecularDrive,
+    SecularModel,
+)
 from zcu_tools.simulate.evolution.kernel import KernelContext, SegmentTable
 from zcu_tools.simulate.evolution.kernels.period_table import PeriodTableKernel
 from zcu_tools.simulate.routing import RowKey, Use
 
-from ._engine import RecordingKernel, batch, source, track
+from ._engine import RecordingKernel, batch, folded_origin_batch, source, track
 from .contract.synthetic_models import synthetic_model
+
+
+@pytest.mark.sim
+@pytest.mark.parametrize("family", ["period_table", "single_tone_gate"])
+def test_folded_shaped_guard_is_invariant_to_time_origin(family: str):
+    duration = 64.0
+    if family == "period_table":
+        # Fast ramp near the table's motion limit.
+        envelope = EnvelopeSpec(
+            "sampled", np.array([0.2, 1.0, 0.99]), np.array([0.0, 4.0, 64.0])
+        )
+        x = np.array([[0, 0.029], [0.029, 0]], dtype=complex)
+        operators = (x, x)
+        relative_phase = 0.0
+    else:
+        # Two independent diagonals exercise the carrier omission guard.
+        envelope = EnvelopeSpec(
+            "sampled", np.array([0.2, 0.6, 1.0]), np.array([0.0, 32.0, 64.0])
+        )
+        operators = tuple(
+            np.diag(row)
+            for row in (np.array([0, 3.25e-5, 0]), np.array([0, 0, 3.25e-5]))
+        )
+        relative_phase = np.pi / 2
+    size = len(operators[0])
+    model = SecularModel(
+        (0,),
+        "folded-origin-guard",
+        np.arange(size, dtype=np.float64) * 1.125,
+        np.eye(size, dtype=complex),
+        tuple(
+            SecularDrive(port, op, np.zeros_like(op))
+            for port, op in zip(("a", "b"), operators, strict=True)
+        ),
+        np.zeros((size, size)),
+        np.zeros((size, size)),
+    )
+    initial = np.eye(size, dtype=np.complex128) / size
+    families = ("t4", family, "dop853")
+    decisions = []
+    with (
+        closing(ModelSource(initial, lambda _: model)) as src,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        for shift in (0.0, 137.0):
+            # Reuse one preparation so the candidate can win its cold quote.
+            timeline = folded_origin_batch(
+                np.repeat(initial[None], 32, axis=0),
+                envelope,
+                duration,
+                shift=shift,
+                relative_phase=relative_phase,
+            )
+            rows = routing.inspect_dispatch(
+                engine, src, (timeline,), families=families, budget=0.01
+            ).rows
+            outcomes = {
+                (
+                    next(c.guard for c in row.candidates if c.family == family),
+                    row.family,
+                )
+                for row in rows
+            }
+            (decision,) = outcomes
+            if decision[0] == "deferred":
+                result = routing.evolve(
+                    engine, src, (timeline,), families=families, budget=0.01
+                )
+                (played,) = result.paths.segments_by_kernel
+                decisions.append(("played", played))
+            else:
+                assert decision[0] in {"accepted", "rejected"}
+                decisions.append(decision)
+    assert decisions[0] == decisions[1]
 
 
 def test_query_matches_evolve_and_maps_split_rows_to_batches_and_points():
