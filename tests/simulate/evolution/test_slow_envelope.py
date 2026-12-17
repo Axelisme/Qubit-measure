@@ -107,7 +107,11 @@ def test_slow_tone_evolves_spectator_coherence(
     np.testing.assert_allclose(result.densities, expected, rtol=0, atol=tolerance)
 
 
-def test_slow_tone_start_phase_changes_coherent_density_against_dense_oracle() -> None:
+# The refined grid takes 35 steps, covering a full block and its remainder.
+@pytest.mark.parametrize("segments_per_period", [20, 230])
+def test_slow_tone_start_phase_changes_coherent_density_against_dense_oracle(
+    segments_per_period: int,
+) -> None:
     x = np.array([[0.0, 0.004], [0.004, 0.0]], dtype=np.complex128)
     y = np.array([[0.0, -0.002j], [0.002j, 0.0]], dtype=np.complex128)
     rates = np.array([[0.0, 0.001], [0.0, 0.0]])
@@ -127,7 +131,13 @@ def test_slow_tone_start_phase_changes_coherent_density_against_dense_oracle() -
     densities: list[np.ndarray] = []
 
     with (
-        closing(ModelSource(initial, lambda _: model)) as src,
+        closing(
+            ModelSource(
+                initial,
+                lambda _: model,
+                slow_envelope_segments_per_period=segments_per_period,
+            )
+        ) as src,
         closing(Engine(1, backend="cpu")) as engine,
     ):
         for phase in phases:
