@@ -84,4 +84,4 @@ FTF CZ 的名義與偏移快照在修正前就已不受時間原點影響。相�
 
 這組 FTF CZ 重測沒有獨立參考解。對獨立解的精度數字來自上述合成模型，不能用來判定 FTF CZ 的絕對精度。低頻尾段和其他 family 的相位敏感上界不在這次驗收內。
 
-[Kernel README〈成形單音〉](../../lib/zcu_tools/simulate/evolution/kernels/README.md#成形單音)記錄了折疊同載頻線原有的兩處限制：`period_table` 播放的相位混疊與 `shaped_sambe` 的載頻插值分組。尚未量測這兩處對結果的影響有多大。這次 FTF CZ 只用一個載頻，CZ 列走 `shaped_sambe`，因此未觸及這兩處限制。
+[Kernel README〈成形單音〉](../../lib/zcu_tools/simulate/evolution/kernels/README.md#成形單音)記錄了折疊同載頻線原有的兩處限制：`period_table` 播放的相位混疊與 `shaped_sambe` 的載頻插值分組。同日以 `b70ce9851` 在 Colab 量了二階與三階合成模型，載頻 1.10–1.16 GHz、無浴。Guard 放行時，預設選路在等價原點間的 Δp 最大 1.3e−7。固定 `period_table` 最大 2.6e−6，超過 1e−6 門檻，出現在接近 guard 上限的強驅動。這次沒有量 ΔF，收據未入庫。這次 FTF CZ 只用一個載頻，CZ 列走 `shaped_sambe`，因此未觸及這兩處限制。
