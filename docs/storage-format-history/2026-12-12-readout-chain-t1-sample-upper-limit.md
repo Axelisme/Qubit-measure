@@ -2,7 +2,9 @@
 
 **讀者：** operator、lab-author、framework-dev、agent。辨識只有上限的 T1 讀出鏈樣本，並在分析前篩除。
 
-新寫入的 `readout_chain_t1` 樣本紀錄新增 `t1_upper95_us`。三個欄位都以 µs 為單位。
+本條目記錄歷史格式。現行寫入規則見[標準誤格式](2026-12-17-readout-chain-t1-standard-error.md)，既有紀錄保持原樣。
+
+當時新寫入的 `readout_chain_t1` 樣本紀錄新增 `t1_upper95_us`。三個欄位都以 µs 為單位。
 
 | T1 區間 | `t1_us` | `t1_err_us` | `t1_upper95_us` |
 | --- | --- | --- | --- |

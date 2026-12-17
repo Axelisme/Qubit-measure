@@ -5,8 +5,10 @@ from typing import Annotated, ClassVar
 
 import numpy as np
 from matplotlib.artist import Artist
+from matplotlib.axes import Axes
 from matplotlib.container import Container
-from matplotlib.transforms import ScaledTranslation
+from matplotlib.figure import Figure
+from matplotlib.transforms import BboxBase, ScaledTranslation
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain_stats import (
@@ -15,6 +17,7 @@ from zcu_tools.analysis.readout_chain_stats import (
     readout_chain_round_sums,
 )
 from zcu_tools.analysis.readout_chain_t1 import (
+    ReadoutChainT1PlotData,
     ReadoutChainT1Sweep,
     fit_readout_chain_t1,
     readout_chain_correlation,
@@ -248,7 +251,7 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         *,
         plots: Plots,
     ) -> ReadoutChainT1Analysis:
-        """Fit the saved sums and draw the fitted correlation and interval report.
+        """Fit the saved sums and show the correlation, populations and standard errors.
 
         Options must be None. No configuration or hardware is needed. Invalid
         sweep data, fitting failures and non-finite report values propagate.
@@ -260,33 +263,81 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         report = report_readout_chain_t1(fit)
         plot = fit.plot
 
-        fig, ax = plots.subplots(num="fit", figsize=(12, 9))
-        ax.set(
-            title="Readout-chain T1",
-            xlabel="Wait τ (µs)",
-            ylabel="Read-pair correlation r(τ)",
+        fig, placeholder = plots.subplots(
+            num="fit", figsize=(12, 9), layout="constrained"
         )
-        handles: list[Artist | Container]
-        if plot.errors is None:
-            (dots,) = ax.plot(
-                plot.waits_us, plot.dots, "o", color="C0", label="Measured"
-            )
-            handles = [dots]
-        else:
-            errorbars = ax.errorbar(
-                plot.waits_us,
-                plot.dots,
-                yerr=plot.errors,
-                fmt="o",
-                color="C0",
-                label="Measured",
-            )
-            handles = [errorbars]
-        handles.extend(
-            ax.plot(plot.line_waits_us, plot.line, color="C1", label="Model fit")
+        placeholder.remove()
+        rows = fig.add_gridspec(2, 1)
+        upper = fig.add_subfigure(rows[0])
+        lower = fig.add_subfigure(rows[1])
+        correlation = upper.subplots()
+        columns = lower.add_gridspec(1, 2)
+        left = lower.add_subplot(columns[0])
+        right = lower.add_subplot(columns[1], sharey=left)
+
+        # Each row of the transition matrix conditions on the state before the wait.
+        states = "ge" if report.thermal_populations.f is None else "gef"
+        for start, ax in enumerate((left, right)):
+            for end, state in enumerate(states):
+                color = ("tab:blue", "tab:red", "tab:green")[end]
+                ax.errorbar(
+                    plot.waits_us,
+                    plot.transition_probabilities[:, start, end],
+                    yerr=plot.transition_stderr[:, start, end],
+                    fmt="o",
+                    ms=4.5,
+                    color=color,
+                    alpha=0.35,
+                    label=f"P({state})" if start == 0 else None,
+                )
+                ax.plot(
+                    plot.line_waits_us,
+                    plot.transition_curve[:, start, end],
+                    color=color,
+                    zorder=3,
+                )
+            ax.set(title=f"Starting in {states[start]}", xlabel="Wait τ (µs)")
+            # relim includes the dots and curves, but not the error-bar collections.
+            ax.relim()
+        left.margins(y=0.1)
+        left.set_ylabel("Population after the wait")
+        lower.legend(loc="outside upper center", ncols=len(states))
+        _plot_correlation(fig, correlation, plot, report)
+        fig.show()
+        return report
+
+
+def _plot_correlation(
+    fig: Figure, ax: Axes, plot: ReadoutChainT1PlotData, report: ReadoutChainT1Analysis
+) -> None:
+    ax.set(
+        title="Readout-chain T1",
+        xlabel="Wait τ (µs)",
+        ylabel="Read-pair correlation r(τ)",
+    )
+    handles: list[Artist | Container]
+    if plot.errors is None:
+        (dots,) = ax.plot(plot.waits_us, plot.dots, "o", color="C0", label="Measured")
+        handles = [dots]
+    else:
+        errorbars = ax.errorbar(
+            plot.waits_us,
+            plot.dots,
+            yerr=plot.errors,
+            fmt="o",
+            color="C0",
+            label="Measured",
         )
-        if plot.single_decay is not None:
-            mode, curve = plot.single_decay
+        handles = [errorbars]
+    handles.extend(
+        ax.plot(plot.line_waits_us, plot.line, color="C1", label="Model fit", zorder=3)
+    )
+    show_decay = False
+    if plot.single_decay is not None:
+        mode, curve = plot.single_decay
+        lo, hi = ax.get_ylim()
+        show_decay = bool(np.max(np.abs(curve - plot.line)) >= 0.01 * (hi - lo))
+        if show_decay:
             handles.extend(
                 ax.plot(
                     plot.line_waits_us,
@@ -296,41 +347,95 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
                     label=f"{mode} decay alone",
                 )
             )
-        note = ax.annotate(
-            result_box(report),
-            xy=(1, 1),
-            xycoords="axes fraction",
-            xytext=(-10, -10),
-            textcoords="offset points",
-            ha="right",
-            va="top",
-            multialignment="left",
-            fontsize=10,
-            bbox={
-                "boxstyle": "round,pad=0.4",
-                "facecolor": "white",
-                "edgecolor": "0.8",
-            },
+    note = ax.annotate(
+        result_box(report),
+        xy=(1, 1),
+        xycoords="axes fraction",
+        xytext=(-10, -10),
+        textcoords="offset points",
+        ha="right",
+        va="top",
+        multialignment="left",
+        fontsize=10,
+        bbox={
+            "boxstyle": "round,pad=0.4",
+            "facecolor": "white",
+            "edgecolor": "0.8",
+        },
+    )
+    # Measure both overlays in the same draw; only the legend's anchor moves.
+    legend = ax.legend(handles=handles, loc="upper right", borderaxespad=0)
+    fig.draw_without_rendering()
+    patch = note.get_bbox_patch()
+    assert patch is not None
+    box = patch.get_window_extent()
+    offset = ScaledTranslation(
+        (box.x1 - ax.bbox.x1) / fig.dpi,
+        (box.y0 - ax.bbox.y1) / fig.dpi - 5 / 72,
+        fig.dpi_scale_trans,
+    )
+    legend.set_bbox_to_anchor((1, 1), transform=ax.transAxes + offset)
+    _, hi = ax.get_ylim()
+    boxes = (box, legend.get_window_extent())
+    ceiling = _correlation_ceiling(ax, plot, boxes, show_decay=show_decay)
+    if ceiling > hi:
+        ax.set_ylim(top=ceiling)
+
+
+def _correlation_ceiling(
+    ax: Axes,
+    plot: ReadoutChainT1PlotData,
+    overlays: tuple[BboxBase, ...],
+    *,
+    show_decay: bool,
+) -> float:
+    """Find the lowest ceiling that clears the overlays on a linear y-axis.
+
+    Keep the current lower limit fixed. Pass the measured pixel boxes of the
+    result note and legend, and whether the optional decay line is drawn.
+    """
+    lo, ceiling = ax.get_ylim()
+    errors = (
+        np.where(np.isfinite(plot.errors), plot.errors, 0.0)
+        if plot.errors is not None
+        else 0.0
+    )
+    dot_bottom = plot.dots - errors
+    dot_top = plot.dots + errors
+    curves = [plot.line]
+    if show_decay and plot.single_decay is not None:
+        curves.append(plot.single_decay[1])
+
+    # For a fixed lower limit, an overlay spans the same fractions of the y-axis
+    # at any ceiling. Convert each data extent to the interval of ceilings for
+    # which it would hit the overlay. Include room for markers and strokes.
+    blocked: list[tuple[float, float]] = []
+    for overlay in overlays:
+        bounds = overlay.padded(5 * ax.figure.dpi / 72)
+        (x0, _), (x1, _) = ax.transData.inverted().transform(bounds.get_points())
+        bottom = (bounds.y0 - ax.bbox.y0) / ax.bbox.height
+        top = (bounds.y1 - ax.bbox.y0) / ax.bbox.height
+        in_box = (plot.waits_us >= x0) & (plot.waits_us <= x1)
+        extents = list(zip(dot_bottom[in_box], dot_top[in_box], strict=True))
+        grid = plot.line_waits_us
+        start, stop = max(x0, grid[0]), min(x1, grid[-1])
+        if start <= stop:
+            sample = (grid > start) & (grid < stop)
+            for curve in curves:
+                section = np.concatenate(
+                    (curve[sample], np.interp([start, stop], grid, curve))
+                )
+                extents.append((section.min(), section.max()))
+        blocked.extend(
+            (float(lo + (low - lo) / top), float(lo + (high - lo) / bottom))
+            for low, high in extents
+            if np.isfinite(low) and np.isfinite(high)
         )
-        # Measure the box once, then use a DPI-independent offset below it.
-        fig.draw_without_rendering()
-        patch = note.get_bbox_patch()
-        assert patch is not None
-        box = patch.get_window_extent()
-        offset = ScaledTranslation(
-            (box.x1 - ax.bbox.x1) / fig.dpi,
-            (box.y0 - ax.bbox.y1) / fig.dpi - 5 / 72,
-            fig.dpi_scale_trans,
-        )
-        ax.legend(
-            handles=handles,
-            loc="upper right",
-            bbox_to_anchor=(1, 1),
-            bbox_transform=ax.transAxes + offset,
-            borderaxespad=0,
-        )
-        fig.show()
-        return report
+
+    for first, last in sorted(blocked):
+        if first <= ceiling < last:
+            ceiling = last
+    return ceiling
 
 
 def _unpack_sums(data: NDArray[np.float64]) -> ReadoutChainSums:

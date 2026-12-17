@@ -169,7 +169,7 @@ def test_finite_sums_match_all_prototype_statistics(case: str) -> None:
 
 
 @pytest.mark.parametrize("states", [2, 3])
-def test_finite_sums_jacobian_matches_centered_differences(states: int) -> None:
+def test_sweep_local_jacobian_matches_centered_differences(states: int) -> None:
     rng = np.random.default_rng(424 + states)
     uniform = np.full(states, 1 / states)
     rates = 0.11 * rng.random((states, states))
@@ -187,94 +187,107 @@ def test_finite_sums_jacobian_matches_centered_differences(states: int) -> None:
         between_pairs, initial, 2 * lengths, 2 * (lengths - 1)
     )
 
-    # Perturb each kind of input separately, including the middle point's
-    # transition so that the last point observes propagation of its derivative.
-    parameters = 6
-    d_centers = np.zeros((parameters, states), dtype=complex)
-    d_generator = np.zeros((parameters, states, states))
+    # Readout columns come first, then one wait column per point, then
+    # the round start. Compare every column at every point, including the
+    # propagation of the middle point's wait to the last, single-block point.
+    d_centers = np.zeros((3, states), dtype=np.complex128)
+    d_generator = np.zeros((3, states, states))
     d_flip = np.zeros_like(d_generator)
-    d_noise = np.zeros(parameters)
-    d_between_pairs = np.zeros((parameters, *between_pairs.shape))
-    d_initial = np.zeros((parameters, states))
     d_centers[0] = rng.normal(size=states) + 1j * rng.normal(size=states)
     d_generator[1, 0, :2] = [-1, 1]
     d_flip[2, 1, :2] = [1, -1]
-    d_noise[3] = 1
-    d_between_pairs[4, 1, 1, :2] = [1, -1]
-    d_initial[5, :2] = [-1, 1]
-    directions = model.ReadoutChainDirections(
-        d_centers, d_generator, d_flip, d_noise, d_between_pairs, d_initial
+    readout_grad = model.ReadoutDifferentials(d_centers, d_generator, d_flip)
+    wait_grad = np.zeros((1, 1, states, states))
+    wait_grad[0, 0, 1, :2] = [1, -1]
+    initial_grad = np.zeros((7, states))
+    initial_grad[-1, :2] = [-1, 1]
+    actual = model.sweep_from_blocks(
+        model.readout_operators(readout, readout_grad),
+        schedule,
+        (2, lengths),
+        wait_grad,
+        initial_grad,
     )
-    actual = model.finite_sums_jacobian(readout, schedule, directions)
-    baseline = model.finite_sums(readout, schedule)
+    assert_allclose(
+        actual.sums, model.finite_sums(readout, schedule), rtol=1e-13, atol=0
+    )
 
-    assert_allclose(actual.sums, baseline, rtol=1e-13, atol=0)
-    for column in range(parameters):
-        # Extrapolate central differences to cancel the quadratic step error
-        # without subtracting nearly identical sums at a much smaller step.
-        wide = _centered_difference(readout, schedule, directions, column, 2e-4)
-        narrow = _centered_difference(readout, schedule, directions, column, 1e-4)
-        expected = (4 * narrow - wide) / 3
+    def perturb(column: int, step: float) -> NDArray[np.float64]:
+        physical = readout
+        waits = between_pairs.copy()
+        if column < 3:
+            physical = model.ReadoutParameters(
+                readout.centers + step * readout_grad.centers[column],
+                readout.generator + step * readout_grad.generator[column],
+                readout.flip + step * readout_grad.flip[column],
+                readout.noise_power,
+            )
+        elif column < 6:
+            waits[column - 3, 1, :2] += [step, -step]
+        return model.finite_sums(
+            physical,
+            model.ReadoutSchedule(
+                waits,
+                initial + step * initial_grad[column],
+                2 * lengths,
+                2 * (lengths - 1),
+            ),
+        )
+
+    def centered(column: int, step: float) -> NDArray[np.float64]:
+        return (perturb(column, step) - perturb(column, -step)) / (2 * step)
+
+    for column in range(len(initial_grad)):
+        # Extrapolate to cancel the quadratic error without using a tiny step.
+        expected = (4 * centered(column, 1e-4) - centered(column, 2e-4)) / 3
         observed = actual.jacobian[:, :, column]
         assert np.linalg.norm(observed - expected) <= 1e-6 * np.linalg.norm(expected)
         assert_allclose(observed, expected, rtol=1e-6, atol=2e-8)
 
 
-def _centered_difference(
-    readout: model.ReadoutParameters,
-    schedule: model.ReadoutSchedule,
-    directions: model.ReadoutChainDirections,
-    column: int,
-    step: float,
-) -> NDArray[np.float64]:
-    plus = _perturbed_sums(readout, schedule, directions, column, step)
-    minus = _perturbed_sums(readout, schedule, directions, column, -step)
-    return (plus - minus) / (2 * step)
+@pytest.mark.parametrize(
+    ("states", "blocks", "between_pairs"),
+    [
+        pytest.param(2, 2, np.eye(2), id="two-state-zero-wait-two-blocks"),
+        pytest.param(2, 3, np.eye(2), id="two-state-zero-wait-three-blocks"),
+        pytest.param(2, 5, np.eye(2), id="two-state-zero-wait-five-blocks"),
+        pytest.param(
+            2, 5, np.array([[0.66, 0.34], [0.05, 0.95]]), id="two-state-positive-wait"
+        ),
+        pytest.param(
+            3,
+            4,
+            np.array([[0.66, 0.29, 0.05], [0.08, 0.91, 0.01], [0.15, 0.25, 0.60]]),
+            id="three-state-positive-wait",
+        ),
+    ],
+)
+def test_finite_covariance_matches_enumerated_paths(
+    states: int, blocks: int, between_pairs: NDArray[np.float64]
+) -> None:
+    if states == 2:
+        centers = np.array([0.4 + 0.2j, 1.3 - 0.7j])
+        flip = np.array([[0.86, 0.14], [0.22, 0.78]])
+        initial = np.array([0.3, 0.7])
+    else:
+        centers = np.array([0.4 + 0.2j, 1.3 - 0.7j, -0.2 + 0.9j])
+        flip = np.array([[0.86, 0.12, 0.02], [0.22, 0.71, 0.07], [0.09, 0.18, 0.73]])
+        initial = np.array([0.3, 0.5, 0.2])
+    readout = model.ReadoutParameters(centers, np.zeros((states, states)), flip, 0.0)
 
-
-@pytest.mark.parametrize("blocks", [2, 3, 5])
-def test_finite_covariance_matches_enumerated_paths(blocks: int) -> None:
-    centers = np.array([0.4 + 0.2j, 1.3 - 0.7j])
-    flip = np.array([[0.86, 0.14], [0.22, 0.78]])
-    initial = np.array([0.3, 0.7])
-    readout = model.ReadoutParameters(centers, np.zeros((2, 2)), flip, 0.0)
-
-    # Enumerate the pre-read states. The last flip is immaterial after the
-    # final IQ sample. Score each full path with the acquisition statistic.
-    paths = np.array(list(product(range(2), repeat=2 * blocks)))
-    mass = initial[paths[:, 0]] * np.prod(flip[paths[:, :-1], paths[:, 1:]], axis=1)
+    # Enumerate the states at the IQ samples. The first wait precedes the
+    # first read; subsequent waits follow the flip after each block.
+    paths = np.array(list(product(range(states), repeat=2 * blocks)))
+    first, second = paths[:, ::2], paths[:, 1::2]
+    mass = (initial @ between_pairs)[first[:, 0]]
+    mass *= np.prod(flip[first, second], axis=1)
+    mass *= np.prod((flip @ between_pairs)[second[:, :-1], first[:, 1:]], axis=1)
     scores = _path_statistics(centers, 2 * blocks).reshape(len(paths), -1)
     centered = scores - mass @ scores
     expected = centered.T @ (mass[:, None] * centered)
 
-    actual = model.finite_zero_wait_covariance(readout, initial, blocks)
+    actual = model.finite_covariance(readout, between_pairs, initial, blocks)
     assert_allclose(actual, expected, rtol=1e-12, atol=2e-13)
-
-
-def test_long_run_covariance_counts_both_ways_adjacent_pairs_overlap() -> None:
-    # Identical centers leave independent read values even though the state mixes.
-    center = 0.4 + 0.8j
-    noise = 0.7
-    readout = model.ReadoutParameters(
-        np.full(2, center), np.zeros((2, 2)), np.eye(2), noise
-    )
-    cov = model.long_run_covariances(readout, np.full((1, 2, 2), 0.5))
-    assert cov.shape == (1, 49, 49)
-    assert_allclose(cov[0], cov[0].T, atol=1e-13)
-
-    # Re(z1), Re(u conjugate(u_next)), Re(u^4), where u = (z1 + z2) / 2.
-    # The paired statistic shares one block at lag one in either direction.
-    v = noise / 4
-    assert_allclose(cov[0, 4, 4], 2 * v**2 + 4 * v * abs(center) ** 2, rtol=1e-12)
-    assert_allclose(cov[0, 36, 4], 2 * v * center.real, rtol=1e-12)
-    assert_allclose(cov[0, 36, 36], noise / 2, rtol=1e-12)
-    # Centered complex Gaussian powers are orthogonal; the real part takes
-    # half of the resulting complex variance.
-    fourth_power_variance = 0.5 * sum(
-        comb(4, k) ** 2 * abs(center) ** (8 - 2 * k) * factorial(k) * (noise / 2) ** k
-        for k in range(1, 5)
-    )
-    assert_allclose(cov[0, 2, 2], fourth_power_variance, rtol=1e-12)
 
 
 def test_finite_covariance_includes_static_gaussian_noise_and_round_mixture() -> None:
@@ -282,7 +295,7 @@ def test_finite_covariance_includes_static_gaussian_noise_and_round_mixture() ->
     initial = np.array([0.7, 0.3])
     blocks, noise = 23, 0.5
     readout = model.ReadoutParameters(centers, np.zeros((2, 2)), np.eye(2), noise)
-    actual = model.finite_zero_wait_covariance(readout, initial, blocks)
+    actual = model.finite_covariance(readout, np.eye(2), initial, blocks)
 
     # The latent state stays fixed for the round. For Re(z1) and
     # Re(u_i conj(u_{i+1})), condition first on that state; u is the block mean.
@@ -322,73 +335,10 @@ def test_finite_covariance_preserves_in_phase_noise_with_large_offset() -> None:
         1.0,
     )
     blocks = 8000
-    covariance = model.finite_zero_wait_covariance(
-        readout, np.array([0.5, 0.5]), blocks
+    covariance = model.finite_covariance(
+        readout, np.eye(2), np.array([0.5, 0.5]), blocks
     )
 
     # The two states have the same I center. The only I variance in the sum
     # of first reads is independent Gaussian noise, 1/2 per block.
     assert_allclose(covariance[36, 36], blocks / 2, rtol=1e-10, atol=0)
-
-
-def test_finite_covariance_per_block_approaches_long_run_when_mixed() -> None:
-    readout = model.ReadoutParameters(
-        np.array([0.4 + 0.2j, 1.3 - 0.7j]),
-        np.array([[-0.03, 0.03], [0.11, -0.11]]),
-        np.array([[0.91, 0.09], [0.16, 0.84]]),
-        0.5,
-    )
-    initial = np.array([0.2, 0.8])  # deliberately not stationary
-    stationary = model.long_run_covariances(readout, np.eye(2)[None])[0]
-    shorter, longer = (1024, 16384)
-    early = model.finite_zero_wait_covariance(readout, initial, shorter) / shorter
-    late = model.finite_zero_wait_covariance(readout, initial, longer) / longer
-
-    scale = np.sqrt(np.diag(stationary))
-    normalization = np.outer(scale, scale)
-    early_error = np.max(np.abs(early - stationary) / normalization)
-    late_error = np.max(np.abs(late - stationary) / normalization)
-    assert late_error < early_error / 8
-    assert late_error < 5e-4
-
-
-def test_long_run_covariance_includes_the_slow_chain_tail() -> None:
-    readout = model.ReadoutParameters(
-        np.array([0j, 1 + 0j]), np.zeros((2, 2)), np.eye(2), 0.0
-    )
-    eps = np.array([0.32, 1e-12])
-    p = 0.25
-    up, down = p * eps, (1 - p) * eps
-    transitions = np.array([[1 - up, up], [down, 1 - down]]).transpose(2, 0, 1)
-
-    # Both reads show the latent state exactly. Cov(S_i, S_(i+h)) equals
-    # p(1-p)(1-eps)^h; summing over both directions gives the inflation below.
-    cov = model.long_run_covariances(readout, transitions)
-    assert_allclose(cov[:, 36, 36], p * (1 - p) * (2 / eps - 1), rtol=1e-12)
-
-    transitions[1] = np.eye(2)
-    with pytest.raises(ValueError, match="point 1.*no unique stationary distribution"):
-        model.long_run_covariances(readout, transitions)
-
-
-def _perturbed_sums(
-    readout: model.ReadoutParameters,
-    schedule: model.ReadoutSchedule,
-    directions: model.ReadoutChainDirections,
-    column: int,
-    step: float,
-) -> NDArray[np.float64]:
-    return model.finite_sums(
-        model.ReadoutParameters(
-            readout.centers + step * directions.centers[column],
-            readout.generator + step * directions.generator[column],
-            readout.flip + step * directions.flip[column],
-            readout.noise_power + float(step * directions.noise_power[column]),
-        ),
-        model.ReadoutSchedule(
-            schedule.between_pairs + step * directions.between_pairs[column],
-            schedule.initial + step * directions.initial[column],
-            schedule.block_counts,
-            schedule.pair_counts,
-        ),
-    )
