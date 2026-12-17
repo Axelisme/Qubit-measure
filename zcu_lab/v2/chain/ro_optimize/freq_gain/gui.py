@@ -64,6 +64,9 @@ DEFINITION = Adapter(
     spec=ReadoutTuneFreqGainExp.AXES_SPEC,
     make_form=make_form,
     run=_run,
-    guide=Guide(markdown=Path(__file__).with_name("guide.md")),
+    guide=Guide(
+        markdown=Path(__file__).with_name("guide.md"),
+        schematic=Path(__file__).with_name("schematic.png"),
+    ),
     analysis=Analysis(fn=_analyze, summary_lines=_summary_lines, writeback=_writeback),
 )

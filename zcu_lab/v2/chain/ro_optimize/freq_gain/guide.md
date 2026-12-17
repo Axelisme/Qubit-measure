@@ -1,4 +1,5 @@
-**Readers:** operator, agent. Set up a frequency and gain sweep at a fixed readout length.
+**Readers:** operator, agent. Map how consecutive-read repeatability changes
+with readout frequency and gain at a fixed readout length.
 
 # Readout frequency and gain tuning
 
@@ -25,5 +26,52 @@ one read do not correlate it with the next.
   Use nonzero endpoints of the same sign, each with magnitude at most 1.
   If an endpoint rounds to zero, increase its magnitude.
 - **Reps and Rounds.** The defaults are 1,000 five-read blocks per cell per
-  round and 10 rounds. A round sweeps the full grid once. Stopping discards any
-  unfinished round and keeps the sums from completed rounds.
+  round. A round sweeps the full grid once. The default is 10 rounds instead
+  of 30 for the single-axis sweeps because each round covers both axes. You can
+  stop early. The run keeps only completed rounds.
+
+## Read the figures
+
+All three maps put frequency on the horizontal axis and gain magnitude on a
+logarithmic vertical axis. Tick labels show signed gain, so larger magnitudes
+still sit higher when gain is negative. Gray cells have no valid score.
+
+- **Left, consecutive-read r².** Use this map to compare repeatability across
+  the grid. Its color scale runs from zero to the highest measured r².
+- **Top right, λ (QND).** Read this map to see how much of the qubit state
+  difference survives a read. Its scale is fixed at 0 to 1.
+- **Bottom right, R (SNR).** Read this map to see how much of the single-read
+  variance comes from the qubit state. Its scale is also fixed at 0 to 1.
+  When R exceeds 1, the color stops at 1 and the color bar shows a triangle.
+
+In the two-state model the correlation between the first two reads is
+$r = \lambda \cdot R$. Above a photon-number threshold, measurement-induced
+transitions increase sharply and λ drops. Farther from resonance, it takes
+more gain to reach the same photon number, so the drop traces a V. At photon
+numbers where transitions are especially strong, narrow dark bands follow
+that V. Beyond a band, r² can partly recover.
+
+Run updates the maps after each complete round and shows no pick. Analyze
+smooths over five gain cells at each frequency, so it does not average across
+frequency where the drop can shift between columns. It selects the highest
+smoothed score and marks it with a red star on each map. The `Pick` legend on
+the left reports the coordinates and the measured, unsmoothed r². The saved
+sums do not give sampling errors. If no cells have valid scores, there is no
+pick and no writeback proposal.
+
+## Next step
+
+Check the pick and its neighbors before accepting. If the writeback note
+marks a frequency or gain bound, extend the indicated side where safe and run
+again. For negative gain, the upper gain bound has the larger magnitude.
+
+Writeback changes only frequency and gain in the pulse readout module named
+by the point's readout slot at Run time. Nothing changes until you confirm.
+Without a saved readout module, treat the first sweep as a rough search. If
+there is no captured pulse readout slot, there is no proposal. Save the rough
+frequency and gain in a readout module, assign it to the slot and run again
+with the range seeded from that module.
+
+This experiment has not been run on hardware. It does not tune the readout
+length. For shared Run, Analyze, Save and writeback steps, see
+[`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md).

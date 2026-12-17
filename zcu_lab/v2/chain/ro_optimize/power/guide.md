@@ -76,9 +76,11 @@ for example, −0.2 is to the right of −0.1.
 
 ## Next step
 
-After the single-axis sweeps, use [Readout auto tuning](../auto/guide.md) to tune
-frequency, gain and length together. If the search stops at an edge or you have
-time to inspect a wider region, run Readout frequency and gain tuning.
+Use the three single-axis sweeps to set initial gain, length and frequency.
+Then run [Readout auto tuning](../auto/guide.md) to tune all three together.
+Run [Readout frequency and gain tuning](../freq_gain/guide.md) if auto stops
+at a search bound, if you suspect it picked the wrong peak, if this is your
+first look at a new sample, or if you have time to map the region.
 
 Look at the peak and its neighbors before accepting. The writeback note marks
 a selection at either end of the measured gain range. Extend the indicated end

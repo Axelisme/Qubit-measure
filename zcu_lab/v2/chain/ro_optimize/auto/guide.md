@@ -42,6 +42,12 @@ Consecutive-read r² is the squared correlation between the first two IQ reads a
 
 ## Next step
 
+Use the three single-axis sweeps to set initial gain, length and frequency.
+Then run auto to tune all three together.
+Run [Readout frequency and gain tuning](../freq_gain/guide.md) if auto stops
+at a search bound, if you suspect it picked the wrong peak, if this is your
+first look at a new sample, or if you have time to map the region.
+
 | Label | What to do |
 | --- | --- |
 | `<axis> at upper bound` or `<axis> at lower bound` | The search stopped at that bound. If safe, extend that side and rerun. For negative gain, bound labels follow gain magnitude. |
