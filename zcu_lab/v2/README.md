@@ -12,7 +12,7 @@
 | 掃單 resonator | [One-tone 家族](onetone/README.md) 列出 registry 入口與共用表單。 |
 | 配對兩顆 qubit、校準 CZ | [Two-qubit bring-up](two_qubit/guide.md) 的位置綁定和校準路線；從[實驗清單](#two-qubit-實驗清單)選入口。 |
 | 保留多類 herald 的結果 | [Heralded 家族](heralded/README.md) 列入口、分析目標與舊 Native 檔的載入方式。 |
-| 量不依賴 classifier 的 T1 | [T1 covariance](twotone/time_domain/t1_cov/guide.md) 用雙發讀出的矩；[Readout chain T1](readout_chain_t1/guide.md) 不需要 qubit drive。 |
+| 量不依賴 classifier 的 T1 | [T1 covariance](twotone/time_domain/t1_cov/guide.md) 用雙發讀出的矩；[Readout chain T1](chain/t1/guide.md)（New Tab → chain → t1） 不需要 qubit drive。 |
 | 用讀出重複性調增益、長度或頻率 | New Tab → `chain` → `ro_optimize`。[Power](chain/ro_optimize/power/guide.md)、[Length](chain/ro_optimize/length/guide.md)、[Frequency](chain/ro_optimize/freq/guide.md) 各有選點和寫回流程。 |
 | 一次搜尋讀出頻率、增益與窗長 | [`chain/ro_optimize/auto`](chain/ro_optimize/auto/guide.md) 用連讀重複性；[`twotone/ro_optimize/auto`](twotone/ro_optimize/auto/guide.md) 用 g/e IQ 分離 SNR。Agent 可用 [`readout_tune_auto`](../recipes/README.md#讀出調參) 跑讀出鏈。 |
 | 改完怎麼驗收 | [Lab 離線驗收](../README.md#實驗定義的離線驗收) 的 Run、Analysis、Save 與表單快照。 |
@@ -53,13 +53,19 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 檔案不保存參考中心或尺度。T1 的 `readout.centers_iq` 與 `readout.noise_sigma` 是本次量測的相對值，不可跨次比較，見[存檔格式紀錄](../../docs/storage-format-history/2026-12-13-readout-normalization.md)。
 
+### 讀出鏈的共用取數與位數
+
+[`support.readout_chain`](support/readout_chain.py) 把實驗提供的操作與兩次相同讀出排成八段 cycle。它接收各實驗已量化的掃描座標，負責正規化、逐輪累加及即時相關圖。各實驗仍決定掃描軸和操作。
+
+[`support.readout_chain_figures`](support/readout_chain_figures.py) 把結果框的值取三位有效數字，標準誤寫到同一位，太小會顯示零。標準誤大於值的絕對值時，改由標準誤的三位有效數字決定末位；若非零值會剩不到兩位，只有值多寫到兩位。超出一般十進位顯示範圍時用科學記號。寫回與 MCP 保留原始數值。
+
 ### T1 讀出鏈的圖例與結果框
 
 **規則。** 分析視窗為 12 × 9 in。上排整列畫讀出對相關，右上是結果框，壽命與熱布居以值 ± 一個標準誤顯示。圖例緊接結果框下方，依序列 `Measured`、`Model fit`，以及有畫出的 `T1 decay alone` 或 `T1b decay alone`。結果框或圖例會蓋到資料時，才提高 y 軸上緣，直到兩者都和資料留出空隙。單一衰減虛線與 `Model fit` 的最大差不到拉高前 y 軸高度的 1% 時，省略虛線及其圖例。量測圖沒有結果框，圖例放右上。
 
 下排左格從 g 開始，右格從 e 開始。各格畫等待後的布居，g 藍、e 紅、f 綠。點與擬合線同色；為了讓密集取樣時仍看得出線，點、誤差棒與圖例標記的不透明度設為 0.35，擬合線維持不透明。兩格共用 y 軸，以兩格點和線的範圍為準，上下各留 10% 空間；誤差棒超出格邊就裁掉。兩格共用一列布居圖例，放在上排 x 軸標籤與下排之間。三格的擬合線都畫在點和誤差棒上方。不畫從 f 開始的布居，因為這類起點少，估計的散布太大。
 
-**依據。** 使用者 2026-12-12 裁定結果框與圖例的位置和順序，2026-12-17 裁定三格版面與 ± 標準誤，並在看過分析圖後裁定上排避讓、下排縮放、擬合線置頂、省略近重合虛線與共用布居圖例，並裁定調淡下排的點、誤差棒與圖例標記。實作見 [Readout chain T1 core](readout_chain_t1/core.py)。
+**依據。** 使用者 2026-12-12 裁定結果框與圖例的位置和順序，2026-12-17 裁定三格版面與 ± 標準誤，並在看過分析圖後裁定上排避讓、下排縮放、擬合線置頂、省略近重合虛線與共用布居圖例，並裁定調淡下排的點、誤差棒與圖例標記。實作見 [Readout chain T1 core](chain/t1/core.py)。
 
 ## T1 tone sweep Analyze
 

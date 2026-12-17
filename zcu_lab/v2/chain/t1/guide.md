@@ -5,7 +5,7 @@
 This experiment estimates the relaxation time T1 and the thermal populations
 of g, e and, when present, f. It uses how long the state seen by repeated
 readouts persists over a wait. It needs one single-tone readout. It needs no
-π pulse, no qubit frequency and no IQ classifier.
+π pulse, no qubit frequency and no IQ classifier. Open it from **New Tab → chain → t1**.
 
 ## Sequence and key settings
 
@@ -134,8 +134,9 @@ The thermal populations are the populations that the qubit relaxes to during
 a wait, shown in percent of the total. They are fit parameters, not the
 populations after a read.
 
-Every result is written as value ± one standard error. The error comes from the
-stage-two fit and includes the uncertainty of the readout. It is meaningful
+The result box shows a rounded value ± one standard error. A small error can
+round to zero in the box; writeback and the recipe keep full precision. The
+error comes from the stage-two fit and includes the uncertainty of the readout. It is meaningful
 when the model describes the data and the result changes little across the
 error. An error as large as the value means that the sweep does not determine
 that result.
@@ -174,7 +175,7 @@ experiment and returns the same results and statuses. The reported IQ centers
 are relative to the run's reference mean. The centers and the per-axis noise
 width use the run's reference RMS distance as their unit. Do not compare these
 values across runs. The shared GUI steps are in
-[`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md).
+[`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
 
 ## Known limits
 

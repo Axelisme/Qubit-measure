@@ -1,13 +1,14 @@
 """Compact Analyze and recipe report for a readout-chain T1 fit."""
 
-from decimal import Decimal, localcontext
-from typing import Literal
-
 from pydantic import BaseModel, ConfigDict
-from zcu_tools.analysis.readout_chain_t1 import (
-    T1B_DISPLAY_SHARE,
-    ReadoutChainT1Fit,
-    ReadoutChainT1Status,
+from zcu_tools.analysis.readout_chain import ReadoutChainStatus
+from zcu_tools.analysis.readout_chain_t1 import T1B_DISPLAY_SHARE, ReadoutChainT1Fit
+
+from zcu_lab.v2.support.readout_chain_figures import (
+    chain_diagnostic_lines,
+    chain_status_text,
+    format_chain_scalar,
+    format_chain_value,
 )
 
 
@@ -93,7 +94,7 @@ class ReadoutChainT1Analysis(BaseModel):
     """Nonnegative thermal transition rates in µs⁻¹ by ordered pair; only ge and eg for two states."""
     readout: ReadoutReport
     """Fitted centers, noise, and transitions during and after the readout window."""
-    status: ReadoutChainT1Status
+    status: ReadoutChainStatus
     """Reported model: two_state if f was not detected, otherwise three_state."""
     converged: bool
     """True if all four solves of the reported model converged."""
@@ -111,11 +112,7 @@ class ReadoutChainT1Analysis(BaseModel):
     @property
     def status_text(self) -> str:
         """Describe the reported model and append a suffix if it did not converge."""
-        text = {
-            ReadoutChainT1Status.TWO_STATE: "Two-state fit (f not detected)",
-            ReadoutChainT1Status.THREE_STATE: "Three-state fit (f detected)",
-        }[self.status]
-        return text if self.converged else f"{text}; not converged"
+        return chain_status_text(self.status, converged=self.converged)
 
 
 def report_readout_chain_t1(fit: ReadoutChainT1Fit) -> ReadoutChainT1Analysis:
@@ -133,7 +130,7 @@ def report_readout_chain_t1(fit: ReadoutChainT1Fit) -> ReadoutChainT1Analysis:
             g=FittedValueReport.model_validate(p["g"], from_attributes=True),
             e=FittedValueReport.model_validate(p["e"], from_attributes=True),
             f=FittedValueReport.model_validate(p["f"], from_attributes=True)
-            if fit.status == ReadoutChainT1Status.THREE_STATE
+            if fit.status == ReadoutChainStatus.THREE_STATE
             else None,
         ),
         wait_rates_per_us=dict(fit.wait_rates_per_us),
@@ -158,53 +155,29 @@ def report_readout_chain_t1(fit: ReadoutChainT1Fit) -> ReadoutChainT1Analysis:
 
 def result_box(report: ReadoutChainT1Analysis) -> str:
     """Format the lifetimes and populations with standard errors, then the diagnostics."""
-    lines = [f"T1 = {_plus_minus(report.t1_us, 'µs')}"]
+    lines = [
+        f"T1 = {format_chain_value(report.t1_us.estimate, report.t1_us.stderr, 'µs')}"
+    ]
     if (
         report.t1b_us is not None
         and report.t1b_share is not None
         and report.t1b_share >= T1B_DISPLAY_SHARE
     ):
-        lifetime = _plus_minus(report.t1b_us, "µs")
-        lines.append(
-            f"T1b = {lifetime}, {report.t1b_share:.0%} of population correlation"
+        lifetime = format_chain_value(
+            report.t1b_us.estimate, report.t1b_us.stderr, "µs"
         )
+        share = format_chain_scalar(100 * report.t1b_share)
+        lines.append(f"T1b = {lifetime}, {share}% of population correlation")
     p = report.thermal_populations
-    populations = [f"g {_plus_minus(p.g, '%')}", f"e {_plus_minus(p.e, '%')}"]
-    if p.f is not None:
-        populations.append(f"f {_plus_minus(p.f, '%')}")
+    populations = [
+        f"{label} {format_chain_value(100 * value.estimate, 100 * value.stderr, '%')}"
+        for label, value in (("g", p.g), ("e", p.e), ("f", p.f))
+        if value is not None
+    ]
     lines.append("Thermal populations: " + ", ".join(populations))
-    lines.append(f"Status: {report.status_text}")
-    lines.append(f"J/dof = {_display(_significant(Decimal(str(report.j_per_dof)), 3))}")
-    if report.f_visibility is not None:
-        lines.append(f"f visibility V = {report.f_visibility:.2f}")
+    lines.extend(
+        chain_diagnostic_lines(
+            report.status_text, report.j_per_dof, report.f_visibility
+        )
+    )
     return "\n".join(lines)
-
-
-def _plus_minus(fitted: FittedValueReport, unit: Literal["µs", "%"]) -> str:
-    scale = 100 if unit == "%" else 1
-    estimate = Decimal(str(fitted.estimate)) * scale
-    stderr = _significant(Decimal(str(fitted.stderr)) * scale, 2)
-    if not stderr:
-        value = _significant(estimate, 3)
-    else:
-        place = int(stderr.as_tuple().exponent)
-        if unit == "µs" and estimate:
-            # Keep at least two significant digits even for poorly determined lifetimes.
-            place = min(place, int(_significant(estimate, 2).as_tuple().exponent))
-        with localcontext() as ctx:
-            # A tiny error can require more decimal places than the default precision.
-            ctx.prec = max(ctx.prec, estimate.adjusted() - place + 2)
-            value = estimate.quantize(Decimal(1).scaleb(place))
-    return f"{_display(value)} ± {_display(stderr)} {unit}"
-
-
-def _significant(value: Decimal, digits: int) -> Decimal:
-    if not value:
-        return Decimal(0)
-    rounded = value.quantize(Decimal(1).scaleb(value.adjusted() - digits + 1))
-    # A carry can move the last significant digit to a coarser place.
-    return rounded.quantize(Decimal(1).scaleb(rounded.adjusted() - digits + 1))
-
-
-def _display(value: Decimal) -> str:
-    return format(value, "f" if -4 <= value.adjusted() <= 5 else "e")

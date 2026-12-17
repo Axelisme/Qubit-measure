@@ -48,9 +48,9 @@
 
 [`ReadoutNormalizer`](readout_normalization.py) 接受 `(掃描點, repetitions, 每次 repetition 的讀數, 2)` IQ，固定首輪首點參考批的 IQ 中心與 RMS 尺度，不旋轉 IQ。[Lab 的參考批規則](../../../zcu_lab/v2/README.md#讀出鏈的-iq-正規化) 說明 repetition 的取數意義。統計與擬合不另做正規化。
 
-[`readout_chain_round_sums`](readout_chain_stats.py) 按等待點加總一輪的統計量。T1 統計區塊是兩發讀出，不是參考批的 16 發 cycle。相鄰配對可以跨 cycle，不跨等待點或輪；區塊與配對的計數各自相加。用 [`readout_chain_correlation`](readout_chain_t1.py) 看無因次相關，可指定同一投影軸比較另一組 sums；相關不是激發態布居。
+[`readout_chain_round_sums`](readout_chain_stats.py) 按等待點加總一輪的統計量。T1 統計區塊是兩發讀出，不是參考批的 16 發 cycle。相鄰配對可以跨 cycle，不跨等待點或輪；區塊與配對的計數各自相加。用 [`readout_chain_correlation`](readout_chain.py) 看無因次相關，可指定同一投影軸比較另一組 sums；相關不是激發態布居。
 
-[`fit_readout_chain_t1`](readout_chain_t1.py) 的等待時間以 µs 傳入。等待須有限且非負，至少兩點為正。不要求遞增或等距，可有重複點。第一段從統計量估計共用讀出參數與各等待點的轉移機率。第二段以轉移機率擬合鬆弛曲線。兩態第一段的第二次求解若殘差超過檢測線，就重做三態第一段，不考慮兩態有沒有收斂。`f_detection` 保留兩態的殘差與檢測線。`status` 指出回報兩態或三態，`converged` 表示該模型的四次求解是否全數收斂。任一段數值失敗會指出模型及階段；三態失敗不退回兩態。
+[`fit_readout_chain_t1(waits_us, sums)`](readout_chain_t1.py) 分別接收 µs 等待時間和 `ReadoutChainSums`。共用結果型別 `FittedValue`、`FDetection`、`ReadoutChainReadout`、`ReadoutChainStatus` 在 [`analysis.readout_chain`](readout_chain.py)。等待須有限且非負，至少兩點為正。不要求遞增或等距，可有重複點。第一段從統計量估計共用讀出參數與各等待點的轉移機率。第二段以轉移機率擬合鬆弛曲線。兩態第一段的第二次求解若殘差超過檢測線，就重做三態第一段，不考慮兩態有沒有收斂。`f_detection` 保留兩態的殘差與檢測線。`status` 指出回報兩態或三態，`converged` 表示該模型的四次求解是否全數收斂。任一段數值失敗會指出模型及階段；三態失敗不退回兩態。
 
 壽命與熱布居各回報估計值 ± 一個標準誤。三態依熱布居由大到小命名 g、e、f；布居相關振幅較大的模態叫 T1，另一個叫 T1b。`t1b_share` 是 T1b 在兩個模態的絕對振幅總和中所佔的比例。三態圖在份量至少 5% 時畫較慢模態的虛線。`f_visibility` 是 f 的 IQ 中心到 g–e 線段的最短距離，單位為單軸雜訊的標準差。`j_per_dof` 是第二段每自由度的殘差，用來判斷鬆弛曲線與轉移機率是否相符。
 

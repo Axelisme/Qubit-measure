@@ -1,0 +1,112 @@
+"""Readout-chain result-box precision and transition artists."""
+
+from decimal import Decimal
+
+import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.container import ErrorbarContainer
+from numpy.typing import NDArray
+from zcu_tools.analysis.readout_chain import ReadoutChainStatus
+
+
+def _display(value: Decimal) -> str:
+    return format(value, "f" if -4 <= value.adjusted() <= 5 or not value else "e")
+
+
+def _significant_place(value: Decimal, digits: int) -> int:
+    place = value.adjusted() - digits + 1
+    rounded = value.quantize(Decimal(1).scaleb(place))
+    # A carry can move the last significant digit to a coarser place.
+    return rounded.adjusted() - digits + 1
+
+
+def format_chain_scalar(value: float) -> str:
+    """Display a finite result without an error to three significant digits."""
+    number = Decimal(str(value))
+    if not number:
+        return "0"
+    return _display(number.quantize(Decimal(1).scaleb(_significant_place(number, 3))))
+
+
+def format_chain_value(estimate: float, stderr: float, unit: str = "") -> str:
+    """Display a finite estimate and nonnegative finite standard error as value ± error.
+
+    Pass quantities in the displayed unit, including percent if unit is "%".
+    Round both to the last of the estimate's three significant digits. If the
+    error dominates, take its three-digit place instead. Keep at least two
+    significant digits of a nonzero estimate without adding digits to the
+    error. Small errors can round to zero.
+    Use scientific notation outside adjusted exponents −4 to 5. This is only
+    display text; retain the original values for writeback and recipes.
+    """
+    value, error = Decimal(str(estimate)), Decimal(str(stderr))
+    if error > abs(value):
+        error_place = _significant_place(error, 3)
+        value_place = (
+            min(error_place, _significant_place(value, 2)) if value else error_place
+        )
+    else:
+        value_place = error_place = _significant_place(value, 3) if value else 0
+    rounded = value.quantize(Decimal(1).scaleb(value_place))
+    display_value = _display(rounded if rounded else abs(rounded))
+    display_error = _display(error.quantize(Decimal(1).scaleb(error_place)))
+    suffix = f" {unit}" if unit else ""
+    return f"{display_value} ± {display_error}{suffix}"
+
+
+def chain_status_text(status: ReadoutChainStatus, *, converged: bool) -> str:
+    """Describe the reported state count and append a suffix on nonconvergence."""
+    text = {
+        ReadoutChainStatus.TWO_STATE: "Two-state fit (f not detected)",
+        ReadoutChainStatus.THREE_STATE: "Three-state fit (f detected)",
+    }[status]
+    return text if converged else f"{text}; not converged"
+
+
+def chain_diagnostic_lines(
+    status_text: str, j_per_dof: float, f_visibility: float | None
+) -> list[str]:
+    """Build the result-box diagnostics after the primary results.
+
+    Pass the model status text, dimensionless residual per degree of freedom,
+    and f distance in noise widths (None for two states).
+    """
+    lines = [f"Status: {status_text}", f"J/dof = {format_chain_scalar(j_per_dof)}"]
+    if f_visibility is not None:
+        lines.append(f"f visibility V = {format_chain_scalar(f_visibility)}")
+    return lines
+
+
+def draw_chain_transitions(
+    ax: Axes,
+    coordinates: NDArray[np.float64],
+    probabilities: NDArray[np.float64],
+    stderr: NDArray[np.float64],
+    curve_coordinates: NDArray[np.float64],
+    curve: NDArray[np.float64],
+) -> list[ErrorbarContainer]:
+    """Draw one initial state's probabilities with errors and a fitted curve.
+
+    Probabilities and stderr are (points, states); curve is (grid points,
+    states). Columns are g, e and optionally f. Pass matching 1-D coordinates.
+    Return the errorbar artists in state order, labeled P(g), P(e), P(f) by
+    default. The caller owns axis labels, limits, legend and presentation.
+    """
+    colors = ("tab:blue", "tab:red", "tab:green")
+    handles = []
+    for end in range(probabilities.shape[1]):
+        color = colors[end]
+        handles.append(
+            ax.errorbar(
+                coordinates,
+                probabilities[:, end],
+                yerr=stderr[:, end],
+                fmt="o",
+                ms=4.5,
+                color=color,
+                alpha=0.35,
+                label=f"P({'gef'[end]})",
+            )
+        )
+        ax.plot(curve_coordinates, curve[:, end], color=color, zorder=3)
+    return handles

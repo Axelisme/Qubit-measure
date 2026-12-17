@@ -1,4 +1,4 @@
-"""Detailed-balance waits and their derivatives in the T1 fit coordinates."""
+"""Detailed-balance waits and their derivatives in readout-chain fit coordinates."""
 
 from dataclasses import dataclass
 

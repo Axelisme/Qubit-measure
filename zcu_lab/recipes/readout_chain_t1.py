@@ -13,7 +13,7 @@ from zcu_tools.mcp.measure.recipe_api import (
     recipe,
 )
 
-from zcu_lab.v2.readout_chain_t1.core import ReadoutChainT1Analysis
+from zcu_lab.v2.chain.t1.core import ReadoutChainT1Analysis
 
 
 class ReadoutChainT1Inputs(RecipeInputs):
@@ -68,7 +68,7 @@ async def readout_chain_t1(
     and their counts even if analysis has no result.
     """
     tab = session.open_tab(
-        "readout_chain_t1", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id
+        "chain/t1", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id
     )
     tab.select("readout", inputs.readout_ref)
     tab.set("delay.stop", inputs.max_delay_us)

@@ -6,26 +6,26 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 from zcu_tools.analysis._readout_chain_model import (
     ReadoutParameters,
     ReadoutSchedule,
     finite_sums,
 )
 from zcu_tools.analysis.failure import AnalysisFailed
+from zcu_tools.analysis.readout_chain import ReadoutChainStatus
 from zcu_tools.analysis.readout_chain_stats import ReadoutChainSums
-from zcu_tools.analysis.readout_chain_t1 import (
-    ReadoutChainT1Status,
-    ReadoutChainT1Sweep,
-    fit_readout_chain_t1,
-)
+from zcu_tools.analysis.readout_chain_t1 import fit_readout_chain_t1
 
 _DATA = Path(__file__).with_name("readout_chain_t1_data")
 
 
-def _exact(name: str, file: str = "exact.json") -> ReadoutChainT1Sweep:
+def _exact(
+    name: str, file: str = "exact.json"
+) -> tuple[NDArray[np.float64], ReadoutChainSums]:
     case = json.loads((_DATA / file).read_text(encoding="utf-8"))[name]
     waits = np.array(case["waits"], dtype=np.float64)
-    return ReadoutChainT1Sweep(
+    return (
         waits,
         ReadoutChainSums(
             np.array(case["sums"], dtype=np.float64),
@@ -35,18 +35,19 @@ def _exact(name: str, file: str = "exact.json") -> ReadoutChainT1Sweep:
     )
 
 
-def _sampled(name: str) -> ReadoutChainT1Sweep:
+def _sampled(name: str) -> tuple[NDArray[np.float64], ReadoutChainSums]:
     with np.load(_DATA / f"{name}.npz") as data:
-        return ReadoutChainT1Sweep(
-            data["waits"], ReadoutChainSums(data["sums"], data["blocks"], data["pairs"])
+        return (
+            data["waits"],
+            ReadoutChainSums(data["sums"], data["blocks"], data["pairs"]),
         )
 
 
 def test_exact_two_state_sums_recover_thermal_relaxation_and_plot() -> None:
-    sweep = _exact("ordinary")
-    fit = fit_readout_chain_t1(sweep)
+    waits, sums = _exact("ordinary")
+    fit = fit_readout_chain_t1(waits, sums)
 
-    assert fit.status == ReadoutChainT1Status.TWO_STATE
+    assert fit.status == ReadoutChainStatus.TWO_STATE
     assert fit.converged
     assert fit.f_detection.j < fit.f_detection.line
     assert fit.t1_us.estimate == pytest.approx(1 / 0.06, rel=1e-5)
@@ -55,7 +56,7 @@ def test_exact_two_state_sums_recover_thermal_relaxation_and_plot() -> None:
 
     plot = fit.plot
     curve_at_waits = [
-        np.interp(sweep.waits_us, plot.line_waits_us, line)
+        np.interp(waits, plot.line_waits_us, line)
         for line in (
             plot.transition_curve[:, 0, 1],
             plot.transition_curve[:, 1, 0],
@@ -77,14 +78,14 @@ def test_exact_two_state_sums_recover_thermal_relaxation_and_plot() -> None:
 def test_unsorted_repeated_positive_waits_recover_relaxation_in_acquisition_order() -> (
     None
 ):
-    sweep = _exact("irregular")
-    fit = fit_readout_chain_t1(sweep)
+    waits, sums = _exact("irregular")
+    fit = fit_readout_chain_t1(waits, sums)
 
-    assert fit.status == ReadoutChainT1Status.TWO_STATE
+    assert fit.status == ReadoutChainStatus.TWO_STATE
     assert fit.t1_us.estimate == pytest.approx(1 / 0.06, rel=1e-5)
     assert fit.thermal_populations["e"].estimate == pytest.approx(0.28, abs=1e-6)
     assert fit.plot.line_waits_us[[0, -1]] == pytest.approx([2.0, 72.0])
-    np.testing.assert_array_equal(fit.plot.waits_us, sweep.waits_us)
+    np.testing.assert_array_equal(fit.plot.waits_us, waits)
     # At 72 µs (second measured point) more g population has moved to e
     # than at 2 µs (third); the output rows are not sorted by wait.
     assert (
@@ -97,10 +98,10 @@ def test_unsorted_repeated_positive_waits_recover_relaxation_in_acquisition_orde
 
 
 def test_exact_three_state_sums_recover_thermal_labels_and_plot() -> None:
-    sweep = _exact("ordinary", "exact_three.json")
-    fit = fit_readout_chain_t1(sweep)
+    waits, sums = _exact("ordinary", "exact_three.json")
+    fit = fit_readout_chain_t1(waits, sums)
 
-    assert fit.status == ReadoutChainT1Status.THREE_STATE
+    assert fit.status == ReadoutChainStatus.THREE_STATE
     assert fit.f_detection.j > fit.f_detection.line
     assert fit.converged
     # Source state order is f, g, e, not descending thermal population.
@@ -132,15 +133,15 @@ def test_exact_three_state_sums_recover_thermal_labels_and_plot() -> None:
 def test_irregular_three_state_waits_keep_acquisition_order_and_draw_slower_mode() -> (
     None
 ):
-    sweep = _exact("irregular", "exact_three.json")
-    fit = fit_readout_chain_t1(sweep)
+    waits, sums = _exact("irregular", "exact_three.json")
+    fit = fit_readout_chain_t1(waits, sums)
 
-    assert fit.status == ReadoutChainT1Status.THREE_STATE
+    assert fit.status == ReadoutChainStatus.THREE_STATE
     assert fit.t1_us.estimate == pytest.approx(11.203018813, rel=1e-5)
     assert fit.t1b_us is not None
     assert fit.t1b_us.estimate == pytest.approx(17.687111275, rel=1e-5)
     assert fit.plot.single_decay is not None and fit.plot.single_decay[0] == "T1b"
-    np.testing.assert_array_equal(fit.plot.waits_us, sweep.waits_us)
+    np.testing.assert_array_equal(fit.plot.waits_us, waits)
     assert fit.plot.line_waits_us[[0, -1]] == pytest.approx([2, 60])
     probabilities = fit.plot.transition_probabilities
     assert probabilities[1, 0, 1] > probabilities[2, 0, 1]
@@ -148,13 +149,13 @@ def test_irregular_three_state_waits_keep_acquisition_order_and_draw_slower_mode
 
 
 def test_seeded_estimates_and_standard_errors_match_prototype() -> None:
-    fit = fit_readout_chain_t1(_sampled("sampled"))
+    fit = fit_readout_chain_t1(*_sampled("sampled"))
     expected = json.loads((_DATA / "reference.json").read_text(encoding="utf-8"))
     quantities = {
         "t1_us": fit.t1_us,
         **{f"p_{k}": v for k, v in fit.thermal_populations.items()},
     }
-    assert fit.status == ReadoutChainT1Status.TWO_STATE
+    assert fit.status == ReadoutChainStatus.TWO_STATE
     assert fit.converged
     for name, value in quantities.items():
         estimate, stderr = expected[name]
@@ -168,10 +169,10 @@ def test_seeded_estimates_and_standard_errors_match_prototype() -> None:
 
 
 def test_seeded_three_state_quantities_and_standard_errors_match_prototype() -> None:
-    fit = fit_readout_chain_t1(_sampled("sampled_three"))
+    fit = fit_readout_chain_t1(*_sampled("sampled_three"))
     expected = json.loads((_DATA / "reference_three.json").read_text(encoding="utf-8"))
 
-    assert fit.status == ReadoutChainT1Status.THREE_STATE
+    assert fit.status == ReadoutChainStatus.THREE_STATE
     assert fit.converged
     assert fit.t1b_us is not None
     quantities = {
@@ -191,7 +192,7 @@ def test_seeded_three_state_quantities_and_standard_errors_match_prototype() -> 
 
 
 def test_curve_misfit_returns_quantities_and_large_residual() -> None:
-    fit = fit_readout_chain_t1(_sampled("misfit"))
+    fit = fit_readout_chain_t1(*_sampled("misfit"))
     assert fit.j_per_dof > 3
     assert np.isfinite(fit.j_per_dof)
     assert 0 < fit.t1_us.estimate < 100
@@ -199,12 +200,12 @@ def test_curve_misfit_returns_quantities_and_large_residual() -> None:
 
 
 def test_unresolved_lifetime_has_finite_stderr_larger_than_estimate() -> None:
-    fit = fit_readout_chain_t1(_sampled("weak0"))
+    fit = fit_readout_chain_t1(*_sampled("weak0"))
     assert 0 < fit.t1_us.estimate < fit.t1_us.stderr < np.inf
 
 
 def test_nonconvergence_preserves_estimates_and_standard_errors() -> None:
-    fit = fit_readout_chain_t1(_sampled("nonconverged"))
+    fit = fit_readout_chain_t1(*_sampled("nonconverged"))
     assert not fit.converged
     assert 0 < fit.t1_us.estimate < np.inf
     assert 0 < fit.t1_us.stderr < np.inf
@@ -224,26 +225,24 @@ def test_rank_deficient_three_state_start_fails_without_two_state_fallback() -> 
     # Shift Re(m² conj(m′)) at one wait. It raises the two-state residual
     # above detection without changing the rank-two three-state start equations.
     rows[1, 12] += 0.05 * pairs[1]
-    sweep = ReadoutChainT1Sweep(waits, ReadoutChainSums(rows, blocks, pairs))
+    sums = ReadoutChainSums(rows, blocks, pairs)
 
     with pytest.raises(
         AnalysisFailed, match="Three-state readout-chain T1 stage one:.*Prony"
     ):
-        fit_readout_chain_t1(sweep)
+        fit_readout_chain_t1(waits, sums)
 
 
 @pytest.mark.parametrize("defect", ["different_rounds", "partial_round"])
 def test_counts_must_describe_equal_rounds_of_whole_blocks(defect: str) -> None:
-    sweep = _exact("ordinary")
-    blocks, pairs = sweep.sums.block_counts.copy(), sweep.sums.pair_counts.copy()
+    waits, sums = _exact("ordinary")
+    blocks, pairs = sums.block_counts.copy(), sums.pair_counts.copy()
     pairs[0] += 1
     if defect == "partial_round":
         blocks[0] += 1
     with pytest.raises(ValueError, match="whole blocks per round and the same rounds"):
         fit_readout_chain_t1(
-            replace(
-                sweep, sums=replace(sweep.sums, block_counts=blocks, pair_counts=pairs)
-            )
+            waits, replace(sums, block_counts=blocks, pair_counts=pairs)
         )
 
 
@@ -256,9 +255,6 @@ def test_counts_must_describe_equal_rounds_of_whole_blocks(defect: str) -> None:
     ],
 )
 def test_invalid_waits_report_the_reason(waits: list[float], reason: str) -> None:
-    sweep = ReadoutChainT1Sweep(
-        np.array(waits, dtype=np.float64),
-        ReadoutChainSums(np.zeros((3, 49)), np.full(3, 8), np.full(3, 7)),
-    )
+    sums = ReadoutChainSums(np.zeros((3, 49)), np.full(3, 8), np.full(3, 7))
     with pytest.raises(ValueError, match=reason):
-        fit_readout_chain_t1(sweep)
+        fit_readout_chain_t1(np.asarray(waits, dtype=np.float64), sums)

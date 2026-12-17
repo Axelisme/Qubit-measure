@@ -291,7 +291,7 @@
     },
     {
       "scene_id": "readout_chain_t1",
-      "adapter": "readout_chain_t1",
+      "adapter": "chain/t1",
       "metric": {"kind": "scan", "axes": [{"field": "delays"}]},
       "basis": "Time the full Run for eight read pairs per cycle with the guide's 31 wait points and the live Form's default reps and rounds.",
       "overrides": [
