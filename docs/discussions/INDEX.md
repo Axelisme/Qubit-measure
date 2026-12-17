@@ -31,6 +31,7 @@
 
 ## 模擬量測環境
 
+- 2026-12-17 [成形單音的時間原點不變性](2026-12-17-shaped-single-tone-origin-invariance.md)：數值選路。成形單音改用不隨時鐘起點變的界與取樣零點；FTF CZ 重測確認修正前已受相干轉移上限限制，跨版結果相同。
 - 2026-12-13 [Floquet k=0 的實際狀態誤差上界](2026-12-13-floquet-state-bound.md)：有限諧波推導。試作用保留 density 界住省略浴與 probe 諧波的誤差，另開一條放行而不取代舊路徑。
 - 2026-12-06 [Secular 浴保留旁觀 qubit 的相干轉移](2026-12-06-secular-coherence-transfer.md)：物理模型。共同跳躍取代逐對分跳。首批產品路徑只收無驅動 `t4`；獨立參考解另含有驅動場景。
 - 2026-12-04 [原生 QICK 使用同一條模擬路徑](2026-12-04-native-qick-simulation-boundary.md)：模組邊界。使用者要求模擬能獨立使用，接受安裝 `zcu-tools` 與工廠、mixin 兩個接點。原生 QICK 共用編譯資料流，不另拆套件，也不把模擬來源放進 Run。

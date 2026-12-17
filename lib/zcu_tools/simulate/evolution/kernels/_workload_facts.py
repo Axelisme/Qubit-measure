@@ -81,7 +81,7 @@ def envelope_bounds(table: SegmentTable, work_plan: WorkPlan) -> EnvelopeBounds:
 
 @dataclass(frozen=True)
 class QuadratureNorms:
-    """Separate spectral norms in GHz/gain; consumers choose sum or maximum."""
+    """Separate in-phase and quadrature spectral norms in GHz per unit gain."""
 
     in_phase: float
     quadrature: float
@@ -92,8 +92,8 @@ def quadrature_norms(
 ) -> QuadratureNorms:
     """Resolve both port norms once per full model identity and level.
 
-    RWA uses their sum; shaped admission uses their maximum. Keeping both
-    scalars avoids making those distinct strength policies interchangeable.
+    RWA uses their sum. Shaped admission instead uses the spectral norm of
+    X - 1j*Y, which a common phase rotation leaves unchanged.
     """
     key = FactKey(
         ("model-quadrature-norms", model.identity, model.level, port), QuadratureNorms
@@ -225,7 +225,9 @@ def rwa_topology(graph: PhaseGraph, work_plan: WorkPlan) -> RWATopology:
 class DriveBound:
     """Model/port scalars for shaped guards, independent of density and gain.
 
-    strength is the maximum spectral norm of the two drive quadratures in GHz.
+    strength is the spectral norm of X - 1j*Y in GHz per unit gain. A change
+    of time origin multiplies this complex drive by a unit phase, preserving
+    its spectral norm.
     secular holds the bath owner's legacy rate and transfer split bounds.
     """
 
@@ -238,8 +240,9 @@ class DriveBound:
         """Return the transfer split coefficient, optionally for a fixed positive step."""
         if not self.secular.transfer:
             return 0.0
-        # Both quadrature norms are <= strength, so any carrier phase has
-        # ||[H, .]||₂ <= 4π sqrt(2) gain * strength.
+        # The Hermitian part of the complex drive gives ||[H, .]||₂ <=
+        # 4π gain * strength. Keep the sqrt(2) margin so single-quadrature
+        # ports keep the same transfer split coefficient.
         angular_drive = 4 * np.pi * np.sqrt(2) * peak_gain * self.strength
         carrier_rate = 2 * np.pi * abs(frequency_ghz)
         return self.secular.transfer_defect(
@@ -258,11 +261,18 @@ def drive_bound(
     key = FactKey(("shaped-drive-bound", model.identity, model.level, port), DriveBound)
 
     def build() -> DriveBound:
-        norms = quadrature_norms(model, port, work_plan)
+        drive = model.drives[port]
+        x, y = drive.in_phase_ghz, drive.quadrature_ghz
+        # Use the original matrix for a single quadrature so the SVD rounds
+        # the same way, including when multiplying Y by -1j would change it.
+        if not y.any():
+            operator = x
+        elif not x.any():
+            operator = y
+        else:
+            operator = x - 1j * y
         bath = cached_secular_bath(source, model.level)
-        return DriveBound(
-            max(norms.in_phase, norms.quadrature), bath.split_rates(model)
-        )
+        return DriveBound(float(np.linalg.norm(operator, 2)), bath.split_rates(model))
 
     return work_plan.fact(key, build)
 
