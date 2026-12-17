@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -12,11 +12,19 @@ import numpy as np
 from h5py import File
 from numba import set_num_threads
 from numpy.typing import NDArray
+from scipy.optimize import least_squares
 
-from zcu_tools.analysis.fluxdep.models import TransitionDict, energy2linearform
+from zcu_tools.analysis.fluxdep.models import (
+    TransitionDict,
+    energy2linearform,
+    fit_model_energies,
+)
 from zcu_tools.progress_bar import make_pbar
 
-from .search_models import compile_transitions, transition_labels
+from ._search_score import SpectrumPoints as SpectrumPoints
+from ._search_score import prepare_points, score_lines
+from ._search_score import spectrum_points as spectrum_points
+from .search_models import compile_transitions, count_max_evals, transition_labels
 
 
 class SearchCancelled(RuntimeError):
@@ -44,6 +52,18 @@ class ParamBounds:
     EJ: tuple[float, float]
     EC: tuple[float, float]
     EL: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class FitCandidate:
+    """One model and its excess explained flux length.
+
+    params: (EJ, EC, EL) in GHz, within the supplied bounds.
+    score: Nonnegative sum of above-chance transition gains, in Φ/Φ0.
+    """
+
+    params: tuple[float, float, float]
+    score: float
 
 
 @dataclass(frozen=True)
@@ -178,6 +198,118 @@ class _PreparedSearch:
 def _check_cancellation(cancel_requested: Callable[[], bool] | None) -> None:
     if cancel_requested is not None and cancel_requested():
         raise SearchCancelled("database search cancelled")
+
+
+def _project_refinement_lines(
+    fluxs: NDArray[np.float64],
+    grid: NDArray[np.float64],
+    signed_lines: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Interpolate periodic lines before taking magnitudes, preserving offset cusps."""
+    folded = np.mod(fluxs, 1.0)
+    return np.abs(
+        np.stack([np.interp(folded, grid, line) for line in signed_lines.T], axis=1)
+    )
+
+
+def refine_params(
+    points: Sequence[SpectrumPoints],
+    params: tuple[float, float, float],
+    transitions: TransitionDict,
+    bounds: ParamBounds,
+    *,
+    cancel_requested: Callable[[], bool] | None = None,
+) -> FitCandidate:
+    """Refine a nearby GHz (EJ, EC, EL) guess using only above-chance assignments.
+
+    Supply selected points grouped by spectrum and at least one valid transition.
+    bounds supplies finite, nonnegative GHz intervals; equal endpoints fix a
+    parameter. The finite positive initial guess must be inside those intervals.
+    Reassign points before each robust least-squares pass and stop at the current
+    value when fewer than ten points are explained. Return the final model and
+    score (zero if nothing is explained). Invalid inputs raise ValueError.
+    Call the optional quick cancellation predicate before simulating energies;
+    True raises SearchCancelled. KeyboardInterrupt propagates without a result.
+    """
+    _check_cancellation(cancel_requested)
+    initial = np.array(params, dtype=np.float64)
+    lower, upper = np.array([bounds.EJ, bounds.EC, bounds.EL], dtype=np.float64).T
+    if not (
+        np.isfinite(initial).all()
+        and np.all(initial > 0)
+        and np.isfinite(lower).all()
+        and np.isfinite(upper).all()
+        and np.all((lower >= 0) & (lower <= initial) & (initial <= upper))
+    ):
+        raise ValueError(
+            "initial params must be positive and within finite nonnegative bounds"
+        )
+    if compile_transitions(transitions, count_max_evals(transitions))[0].size == 0:
+        raise ValueError("refinement requires at least one transition")
+    prepared = prepare_points(points)
+    if prepared.fluxs.size == 0:
+        return FitCandidate(params, 0.0)
+
+    grid = np.linspace(0.0, 1.0, 201)
+
+    def curves(p: NDArray[np.float64]) -> NDArray[np.float64]:
+        _check_cancellation(cancel_requested)
+        energies = fit_model_energies(
+            (float(p[0]), float(p[1]), float(p[2])), grid, [transitions]
+        )
+        linear, offsets = energy2linearform(energies, transitions)
+        return linear + offsets
+
+    def assign(p: NDArray[np.float64]) -> tuple[float, NDArray[np.int64]]:
+        signed = curves(p)
+        step = 0.001
+        forward = _project_refinement_lines(prepared.fluxs + step, grid, signed)
+        backward = _project_refinement_lines(prepared.fluxs - step, grid, signed)
+        predicted = _project_refinement_lines(prepared.fluxs, grid, signed)
+        return score_lines(prepared, predicted, (forward - backward) / (2 * step))
+
+    free = lower < upper
+
+    def fit_assigned(
+        start: NDArray[np.float64],
+        assignments: NDArray[np.int64],
+        width: float,
+    ) -> NDArray[np.float64]:
+        explained = assignments >= 0
+        fluxs, freqs = prepared.fluxs[explained], prepared.freqs[explained]
+        lines = assignments[explained]
+        rows = np.arange(lines.size)
+
+        def residuals(p: NDArray[np.float64]) -> NDArray[np.float64]:
+            full = start.copy()
+            full[free] = p
+            predicted = _project_refinement_lines(fluxs, grid, curves(full))
+            return predicted[rows, lines] - freqs
+
+        result = least_squares(
+            residuals,
+            start[free],
+            bounds=(lower[free], upper[free]),
+            loss="cauchy",
+            f_scale=width,
+            x_scale=start[free],
+            diff_step=1e-4,
+        )
+        fitted = start.copy()
+        fitted[free] = result.x
+        return fitted
+
+    estimate = initial
+    score, assigned = assign(estimate)
+    for width in (0.030, 0.010, 0.004):
+        if np.count_nonzero(assigned >= 0) < 10 or not free.any():
+            break
+        estimate = fit_assigned(estimate, assigned, width)
+        score, assigned = assign(estimate)
+    _check_cancellation(cancel_requested)
+    return FitCandidate(
+        (float(estimate[0]), float(estimate[1]), float(estimate[2])), score
+    )
 
 
 def _prepare_search(
