@@ -6,7 +6,7 @@
 
 Optional **Reset** → omit or apply the calibrated **Qubit π pulse** → readout.
 
-- Calibrate the **Qubit π pulse** and hold readout gain and timing fixed. **Readout frequency** starts at the captured resonator frequency ± one linewidth. Enter RF in MHz with a mixer, DDS frequency without one. The sweep replaces the readout frequency.
+- Calibrate the **Qubit π pulse** and hold readout gain and timing fixed. **Readout frequency** starts at the captured readout module’s frequency ± one resonator linewidth (κ). Without a readout module it uses the captured resonator frequency as the center. If κ is missing, enter both endpoints. Enter RF in MHz with a mixer, DDS frequency without one. The sweep replaces the readout frequency.
 - For **Readout pulse and ADC window**, check the timing at the receiver. For readout `post_delay`, start at `5/(2πκ)` µs for linewidth κ in MHz. Compare herald → nominal Xπ at that wait and at a longer one when calibrating this delay.
 - **Qubit relaxation wait** starts at 5 × T1 (150 µs if absent). Enter a wait if T1 is invalid.
 - **IQ skew penalty weight** of 0 ranks by SNR alone. A positive weight lowers the score for unequal spreads or uncancelled skew along the separation axis.

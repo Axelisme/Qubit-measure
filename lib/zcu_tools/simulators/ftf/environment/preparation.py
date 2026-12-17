@@ -191,7 +191,7 @@ class PreparationCache(Generic[T]):
     hits across clear(); resident_bytes counts retained entries and LRU storage.
     """
 
-    def __init__(self, max_bytes: int = 4 * 1024**2) -> None:
+    def __init__(self, max_bytes: int = 4 * 1024**3) -> None:
         if type(max_bytes) is not int or max_bytes < 0:
             raise ValueError("preparation max_bytes must be a nonnegative integer")
         self.max_bytes = max_bytes

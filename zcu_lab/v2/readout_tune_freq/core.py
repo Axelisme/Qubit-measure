@@ -7,7 +7,7 @@ import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from numpy.typing import NDArray
-from pydantic import Field
+from pydantic import Field, field_validator
 from zcu_tools.analysis.readout_tuning import (
     ReadoutTuningAnalysis,
     analyze_readout_tuning,
@@ -24,6 +24,8 @@ from zcu_tools.program.v2 import Pulse, PulseReadout, SweepCfg, TimelineBuilder
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
     TuningSelection,
+    require_nonzero_readout_gain,
+    require_tuning_waveform,
     resized_pulse_length,
     tuning_pick,
     tuning_reducer,
@@ -67,7 +69,7 @@ class ReadoutTuneFreqCfg(ConfigBase):
         PulseReadout.Cfg,
         FieldMeta(
             label="Readout module",
-            description="Supply the readout timing, waveform, and original frequency.",
+            description="Supply readout timing and original frequency. Use const or flat_top.",
         ),
     ]
     freq: Annotated[
@@ -86,7 +88,7 @@ class ReadoutTuneFreqCfg(ConfigBase):
             label="Readout gain",
             unit="a.u.",
             decimals=5,
-            description="Hold the DAC gain fixed at this value.",
+            description="Hold the DAC gain fixed at a nonzero value in [-1, 1].",
         ),
     ]
     readout_length: Annotated[
@@ -111,6 +113,11 @@ class ReadoutTuneFreqCfg(ConfigBase):
         Field(gt=0),
         FieldMeta(label="Rounds", description="Number of full frequency sweeps."),
     ]
+
+    _validate_readout = field_validator("readout")(require_tuning_waveform)
+    _validate_readout_gain = field_validator("readout_gain")(
+        require_nonzero_readout_gain
+    )
 
 
 class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
@@ -233,8 +240,7 @@ def _draw_freq(
     for ax in (top, bottom):
         ax.grid(visible=True, which="both", alpha=0.2)
 
-    stage = "Live" if live else "Analyze"
-    top.set_title(f"Readout tuning · Frequency sweep · {stage}", pad=28)
+    top.set_title("Readout frequency tuning")
     top.set_ylabel("Consecutive-read r²")
     top.tick_params(labelbottom=False)
     bottom.set(xlabel="Readout frequency (MHz)", ylabel="λ or R")
@@ -252,6 +258,6 @@ def _draw_freq(
     )
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
-    top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
-    bottom.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
+    top.legend(loc="upper left", ncols=2)
+    bottom.legend(loc="lower left", ncols=2)
     return analysis
