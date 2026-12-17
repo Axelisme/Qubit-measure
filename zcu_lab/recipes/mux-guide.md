@@ -159,12 +159,15 @@ apply in `answer.selections` and include any overrides. To decline, set
 `writeback_applied` from confirmed owner receipts.
 Both global and local analysis propose `<Q>.flux.period.<scanned device>` and
 a separate, default-selected `<Q>.flux.offset`. Global uses cfg.flux_dev; local
-uses that Q's selected device. Writeback keeps an existing direction. For the
-first calibration, the direction puts the offset in [0, 0.5]. For a new device
-with a stored offset, writeback picks the direction whose offset is closest
-on the nearest integer branch. With stored periods but no offset, a new device
-uses a positive period. If you change the proposed sign, use the other offset
-from the period note.
+uses that Q's selected device. With no stored offset and no other device's
+period, writeback sets the direction to put the offset in [0, 0.5], taking
+positive at either endpoint. The scanned device's stored period does not
+change this rule. With a stored offset, writeback uses the nearest integer
+branch. It keeps a stored direction or picks the closer offset for a new
+device, taking positive if tied. With no stored offset but another device's
+period, writeback takes the offset modulo one and keeps a stored direction
+or takes positive for a new device. If you change the proposed sign, use
+the other offset from the period note.
 Other values come from the Run snapshot; the swept value is replaced by half_fit
 once. Missing devices contribute zero and keep their periods. The offset note
 lists every other present calibrated device's value and contribution, including

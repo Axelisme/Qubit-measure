@@ -13,6 +13,8 @@ from zcu_tools.cfg_model import validate_device_name
 
 from ._device_units import recorded_device_unit
 
+_OFFSET_ABS_TOL = 1e-12
+
 
 @dataclass(frozen=True)
 class DevicePeriod:
@@ -226,12 +228,14 @@ def calibrate_device(
     ignored. half is in scan device units; only the magnitude of period (native
     units/Phi0) is used. offset is the stored zero-output flux in Phi0, or None.
 
-    Keep a stored direction. With no stored offset or periods, choose the
-    direction that puts offset in [0, 0.5], taking positive at either endpoint.
-    Otherwise for a new device, compare the two directions on the nearest
-    integer branches to the stored offset. Ties within floating-point tolerance
-    favor positive. Without a stored offset, use offsets modulo one and favor
-    positive for a new device when another period is already stored.
+    With no stored offset and no other device's period, choose the direction
+    that puts offset in [0, 0.5], taking positive within floating-point
+    tolerance of either endpoint even if the scan device has a stored period.
+    With a stored offset, use the nearest integer branch and keep a stored
+    direction. For a new device, compare both directions and take the closer
+    offset, favoring positive if tied within floating-point tolerance.
+    With another device's period but no stored offset, use offsets modulo one
+    and keep a stored direction or take positive for a new device.
 
     Return just the scanned device's signed period, the new offset, and both
     candidate offsets when offering a direction choice. Neither input changes.
@@ -252,22 +256,24 @@ def calibrate_device(
         frame, {name: value for name, value in values.items() if name != device_name}
     )
     center = 0.5 - fixed_flux
+    positive = center - scan_flux
+    if offset is None and not any(name != device_name for name in periods):
+        phase = remainder(_finite_value(positive, field=f"{label} fitted offset"), 1.0)
+        reduced = abs(phase)
+        at_endpoint = min(reduced, 0.5 - reduced) <= _OFFSET_ABS_TOL
+        signed = -magnitude if phase < 0 and not at_endpoint else magnitude
+        return DeviceCalibration(signed, reduced, None)
+
     if device_name in periods:
         signed = copysign(magnitude, periods[device_name].period)
         raw_offset = center - copysign(1.0, signed) * scan_flux
         calibrated, _ = _nearest_offset(raw_offset, offset, device_name)
         return DeviceCalibration(signed, calibrated, None)
 
-    positive = center - scan_flux
-    if offset is None and not periods:
-        phase = remainder(_finite_value(positive, field=f"{label} fitted offset"), 1.0)
-        signed = -magnitude if -0.5 < phase < 0 else magnitude
-        return DeviceCalibration(signed, abs(phase), None)
-
     plus, plus_distance = _nearest_offset(positive, offset, device_name)
     minus, minus_distance = _nearest_offset(center + scan_flux, offset, device_name)
     if minus_distance < plus_distance and not isclose(
-        plus_distance, minus_distance, rel_tol=0.0, abs_tol=1e-12
+        plus_distance, minus_distance, rel_tol=0.0, abs_tol=_OFFSET_ABS_TOL
     ):
         return DeviceCalibration(-magnitude, minus, (plus, minus))
     return DeviceCalibration(magnitude, plus, (plus, minus))

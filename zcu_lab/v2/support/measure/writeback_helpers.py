@@ -192,14 +192,17 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxPickResult](
     Alias and source failures propagate.
 
     flux.period.<device_name> and the default-selected flux.offset follow
-    calibrate_device: keep a stored direction, reduce the first calibration's
-    offset to [0, 0.5], or choose the new direction nearest the stored offset
-    (positive when no offset is stored but another period is). When comparing
-    directions, the period note gives both offsets. The fitted half is at
-    flux 0.5 modulo one after accounting for other devices' Run-start biases.
-    Its note lists each present other bias, native unit and flux contribution,
-    including zero; without other biases the note is None. The scanned device's
-    Run-start value is replaced by the fitted half, never counted twice.
+    calibrate_device. With neither a stored offset nor another device's period,
+    reduce the offset to [0, 0.5] to set the direction, even if the scanned
+    device has a stored period. Otherwise, keep a stored direction or choose
+    the new direction nearest the stored offset. With another device's period
+    but no stored offset, use offsets modulo one and take positive for a new
+    direction. When offering a direction choice, the period note gives both
+    offsets. The fitted half is at flux 0.5 modulo one after accounting for
+    other devices' Run-start biases. The offset note lists each present other
+    bias, native unit and flux contribution, including zero; without other
+    biases the note is None. The scanned device's Run-start value is replaced
+    by the fitted half, never counted twice.
     The ordinary record stores raw native
     half/integer/positive period, device, the complete connected-device snapshot,
     and the original captured flux_frame, never the new calibration. Neither
@@ -254,12 +257,9 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxPickResult](
         reason = (
             "Direction assumed positive, no stored offset to compare"
             if stored_offset is None
-            else f"Direction chosen from the stored offset {round(stored_offset, 12)}"
+            else f"Direction chosen from the stored offset {stored_offset:.6g}"
         )
-        # Round fractional noise without rounding away a large integer branch.
-        direction_note = (
-            f"{reason}: + gives {round(positive, 12)}, - gives {round(negative, 12)}."
-        )
+        direction_note = f"{reason}: + gives {positive:.6g}, - gives {negative:.6g}."
     return [
         ParameterWriteback(
             target_name=f"{target}.flux.period.{device_name}",

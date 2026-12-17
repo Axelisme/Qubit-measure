@@ -15,7 +15,7 @@ date: 2026-10-27
 
 ## 量測 writeback 與獨立分析匯出
 
-**規則。** 量測 fluxdep 從擬合與同次 Run-start snapshot 提出 period 和 offset。同一張譜不因整個 flux frame 變號而改變，不能單靠譜判定新儀器的相對方向。第一台儀器把 offset 約化到 [0, 0.5] 來定方向，兩端取正。新儀器比較正負方向的 offset，取離已存值最近者，一樣近取正。重校保留原方向。已有 offset 時，取最近的整數分支。若只存了 period，offset 取 mod 1，新儀器取正。
+**規則。** 量測 fluxdep 從擬合與同次 Run-start snapshot 提出 period 和 offset。同一張譜不因整個 flux frame 變號而改變，不能單靠譜判定新儀器的相對方向。沒有已存 offset，也沒有其他儀器的 period 時，把 offset 約化到 [0, 0.5] 來定方向，兩端取正。被掃儀器自己的 period 不影響這條規則。已有 offset 時，保留被掃儀器的原方向；新儀器比較正負方向的 offset，取離已存值最近者，一樣近取正。寫回選最接近已存 offset 的整數分支。若沒有已存 offset，但其他儀器有 period，offset 取 mod 1，已有方向就保留，新儀器取正。
 
 未掃儀器只取同次 snapshot，不用目前 device cache 補。被掃線的位置如何替代 snapshot、缺值何時可繼續，見 [`fluxdep_writeback_items` 的 snapshot 契約](../../zcu_lab/v2/support/measure/writeback_helpers.py)與 [Lab〈Fluxdep writeback〉](../../zcu_lab/v2/support/measure/README.md#fluxdep-writeback)。
 

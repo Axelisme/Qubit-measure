@@ -359,6 +359,21 @@ def test_first_device_reduces_offset_and_uses_positive_at_endpoints(
 
 
 @pytest.mark.parametrize(
+    ("half", "period", "endpoint"), [(0.035, 0.01, 0.0), (0.3, 0.1, 0.5)]
+)
+def test_first_device_uses_positive_direction_near_offset_endpoints(
+    half: float, period: float, endpoint: float
+) -> None:
+    result = flux.calibrate_device(
+        {}, {}, device_name="l", half=half, period=period, offset=None
+    )
+    assert result.period == period
+    assert 0 <= result.offset <= 0.5
+    assert result.offset == pytest.approx(endpoint)
+    assert result.compared_offsets is None
+
+
+@pytest.mark.parametrize(
     ("scan", "offset", "expected", "compared"),
     [
         ((-0.1, 2.0), 0.2, (-1.0, 0.2), (0.4, 0.2)),
@@ -418,6 +433,20 @@ def test_recalibrating_coil_across_zero_offset_keeps_half_on_same_side() -> None
     assert flux.device_value_at_flux(
         frame, {}, device_name="coil", flux=0.5
     ) == pytest.approx(5.1)
+
+
+def test_only_scanned_period_without_offset_still_reduces_offset() -> None:
+    result = flux.calibrate_device(
+        {"local": flux.DevicePeriod(1)},
+        {},
+        device_name="local",
+        half=-0.2,
+        period=1,
+        offset=None,
+    )
+    assert result.period == -1
+    assert result.offset == pytest.approx(0.3)
+    assert result.compared_offsets is None
 
 
 def test_known_direction_without_offset_wraps_offset_modulo_one() -> None:
