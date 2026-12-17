@@ -332,6 +332,59 @@ def test_physical_traces_accept_engine_trace_tolerance_without_normalizing():
     np.testing.assert_array_equal(populations, original)
 
 
+@pytest.mark.parametrize("projection", ["mixture", "chain"])
+def test_round_count_and_receiver_draws_are_independent(projection):
+    populations = np.array([[[0.25, 0.75], [0.4, 0.6]]])
+    pure = np.broadcast_to([1.0, 0.0], populations.shape)
+    first, second = channels(covariance=np.eye(2) * 3)
+    # Zero signal makes the stored sums exactly the receiver/rounding noise,
+    # even when the state populations and actual counts change.
+    conditional = replace(first.conditional, sums=np.zeros_like(first.conditional.sums))
+    first = replace(first, conditional=conditional)
+    second = replace(second, conditional=conditional)
+
+    def draw(values, receivers):
+        if projection == "chain":
+            readout = adc.ProjectionChain(
+                values,
+                np.zeros((2, 2)),
+                (np.zeros(values.shape[:-1]),),
+                (np.broadcast_to(np.eye(2), (*values.shape[:-1], 2, 2)),),
+            )
+        else:
+            readout = adc.ProjectionReadout.unprojected(values)
+        return adc.PreparedStatistics(readout, receivers, reps=17).draw(
+            seed=73, acquire_sequence=2, round_index=3
+        )
+
+    reference = draw(populations, (first,))
+    changed_populations = draw(pure, (first,))
+    changed_noise = draw(populations, (replace(first, receiver=adc.Receiver()),))
+    extra_adc = draw(populations, (second, first))
+    reordered = draw(
+        populations,
+        (
+            replace(
+                first,
+                conditional=replace(
+                    conditional, output_order=np.array([[1, 0], [0, 1]])
+                ),
+            ),
+        ),
+    )
+    assert not np.array_equal(changed_populations.state_counts, reference.state_counts)
+    np.testing.assert_array_equal(changed_noise.state_counts, reference.state_counts)
+    original_noise = reference.channels[0].sums
+    np.testing.assert_array_equal(changed_populations.channels[0].sums, original_noise)
+    np.testing.assert_array_equal(extra_adc.channels[1].sums, original_noise)
+    np.testing.assert_array_equal(
+        reordered.channels[0].sums[:, 0], original_noise[:, 0, ::-1]
+    )
+    np.testing.assert_array_equal(
+        reordered.channels[0].sums[:, 1], original_noise[:, 1]
+    )
+
+
 def test_round_draws_reproduce_without_mutating_inputs_or_global_rng():
     populations = np.array([[[0.25, 0.75], [1.0, 0.0]]])
     original = populations.copy()

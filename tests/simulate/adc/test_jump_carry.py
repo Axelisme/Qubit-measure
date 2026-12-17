@@ -97,3 +97,11 @@ def test_next_read_starts_from_the_same_shots_terminal_path_state(mode):
     with_noise = sample(carry, noisy)
     assert_array_equal(with_noise[:, 0], sample(reset, noisy)[:, 0])
     assert_array_equal(with_noise, sample(carry, noisy))
+
+    # Zero gain silences the field without changing the paths that are drawn.
+    # This exposes the same receiver noise even in the changed second read.
+    noise_only = replace(
+        noisy,
+        model=replace(noisy.model, receiver=replace(noisy.model.receiver, gain=0)),
+    )
+    assert_array_equal(sample(carry, noise_only), sample(reset, noise_only))

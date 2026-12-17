@@ -329,7 +329,10 @@ def test_raw_rounds_reuse_noiseless_setup_only_in_the_active_batch():
 
 
 @pytest.mark.parametrize("cavities", [1, 2], ids=["scalar-mode", "coupled-modes"])
-def test_flat_chain_raw_preserves_seeded_shots_with_or_without_a_second_adc(cavities):
+@pytest.mark.parametrize("secondary_noise", [0.0, 4.0])
+def test_flat_chain_raw_preserves_seeded_shots_with_or_without_a_second_adc(
+    cavities, secondary_noise
+):
     rates = np.array([[0, 0.045, 0.02], [0.03, 0, 0.05], [0.02, 0.06, 0]])
     receiver = adc.Receiver(
         gain=327,
@@ -377,16 +380,17 @@ def test_flat_chain_raw_preserves_seeded_shots_with_or_without_a_second_adc(cavi
     )
     readout = _fixed_chain(initial, content, (transition,))
     reps = 64
-    # A noiseless second observer leaves the shared paths and receiver draws
-    # unchanged. The first ADC must give the same seeded IQ with either layout.
-    quiet = replace(
+    # A new observer of the same paths must not change the original ADC's
+    # noise, even if the new ADC is declared first and also draws noise.
+    extra = replace(
         content,
         model=replace(
-            content.model, receiver=replace(receiver, noise_covariance=np.zeros((2, 2)))
+            content.model,
+            receiver=replace(receiver, noise_covariance=np.eye(2) * secondary_noise),
         ),
     )
     one = adc.PreparedRawShots(readout, {3: content}, reps=reps)
-    two = adc.PreparedRawShots(readout, {3: content, 7: quiet}, reps=reps)
+    two = adc.PreparedRawShots(readout, {7: extra, 3: content}, reps=reps)
     owner = adc.RawPlanOwner()
     for round_index in (0, 1):
         identity = SamplingIdentity(931, (3, round_index, 1))
