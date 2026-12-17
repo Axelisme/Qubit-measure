@@ -1,8 +1,6 @@
 """Offline user scenarios for the Fluxdep v3 commands and reopened editors."""
 
-import os
-from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from collections.abc import Generator
 from dataclasses import replace
 from pathlib import Path
 from shutil import copyfile
@@ -10,40 +8,26 @@ from typing import Literal
 
 import numpy as np
 import pytest
-from qtpy.QtCore import QMimeData, Qt
+from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QApplication
 from zcu_tools.analysis.fluxdep.models import NativePoints, TransitionDict
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
-from zcu_tools.analysis.fluxdep.search import (
-    ParamBounds,
-)
+from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.analysis.fluxdep.twotone_detect import (
-    MergeParams,
     SourcePoints,
     TwoToneDetection,
     TwoToneDetectorParams,
     TwoToneInputs,
     detect_twotone,
 )
-from zcu_tools.gui.app.fluxdep.controller import Controller
-from zcu_tools.gui.app.fluxdep.search import FluxDepSearchRuntime
-from zcu_tools.gui.app.fluxdep.state import FluxDepState
-from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
-from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
-from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
-from zcu_tools.gui.session.adapters.qt_progress_transport import QtProgressTransport
-from zcu_tools.gui.session.ports import BackgroundError
-from zcu_tools.gui.session.services.progress import ProgressService
 from zcu_tools.resources.entry import ResultEntry, component_registry
 from zcu_tools.resources.entry.aliases import EntryAliases
 from zcu_tools.resources.entry.schema import ComponentSchema
 from zcu_tools.resources.fluxdep_session_file import (
-    FluxdepAlignment,
     FluxdepFit,
     FluxdepSearchSettings,
     FluxdepSession,
     FluxdepSpectrum,
-    FluxdepTwoTonePick,
     load_fluxdep_session,
     save_fluxdep_session,
 )
@@ -51,109 +35,20 @@ from zcu_tools.resources.fluxdep_session_file import (
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
-from tests.gui.app.fluxdep._search_result import perfect_fit_result
-from tests.gui.app.fluxdep._window import close_discarding_changes
+from tests.gui.app.fluxdep.ui._session_driver import (
+    install_synthetic_search as _install_synthetic_search,
+)
+from tests.gui.app.fluxdep.ui._session_driver import (
+    pick_session_path as _pick_path,
+)
+from tests.gui.app.fluxdep.ui._session_driver import (
+    session_window as _window,
+)
 
 _FILE_FIELD = "fileNameEdit"
 _SPECTRUM = "fluxdep.spectrum.select"
 _STATUS = "fluxdep.picker.status"
 _UNDO = "fluxdep.picker.undo"
-
-
-@contextmanager
-def _window(
-    qapp: QApplication,
-    *,
-    interactive_jobs: InteractiveQueue | None = None,
-    work_path: Path | None = None,
-) -> Generator[ComponentDriver]:
-    runner = BackgroundRunner()
-    search_runner = BackgroundRunner()
-
-    def submit(
-        work: Callable[[], object],
-        done: Callable[[object], None],
-        failed: Callable[[BackgroundError], None],
-    ) -> None:
-        runner.submit(work, on_done=done, on_error=failed)
-
-    ctrl = Controller(
-        FluxDepState(),
-        interactive_owner=QtOwnerScheduler(),
-        interactive_background=(
-            submit if interactive_jobs is None else interactive_jobs.submit
-        ),
-        search_runtime=FluxDepSearchRuntime(
-            search_runner, ProgressService(QtProgressTransport())
-        ),
-    )
-    if work_path is not None:
-        ctrl.open_session(str(work_path))
-    view = MainWindow(ctrl, interactive_runner=runner, search_runner=search_runner)
-    view.show()
-    try:
-        yield ComponentDriver(view)
-    finally:
-        assert runner.quiesce(timeout_ms=30_000)
-        assert search_runner.quiesce(timeout_ms=30_000)
-        close_discarding_changes(view)
-        view.deleteLater()
-        qapp.processEvents()
-
-
-@pytest.fixture
-def evidence(tmp_path: Path) -> Path:
-    return Path(os.environ.get("FLUXDEP_SESSION_EVIDENCE", str(tmp_path)))
-
-
-@pytest.fixture
-def notebook_work(tmp_path: Path) -> Path:
-    dev = np.linspace(0.0, 3.0, 7)
-    freq = np.linspace(4.0, 4.8, 41)
-    ii, jj = np.meshgrid(dev, freq, indexing="ij")
-    signals = np.exp(-(((jj - 4.2 - ii * 0.1) / 0.045) ** 2)) * (1.0 + 1j)
-    picker = np.ones(signals.shape, dtype=np.bool_)
-    picker[0, :2] = False
-    region = np.ones(signals.shape, dtype=np.bool_)
-    region[4, 30:36] = False
-    scan = FluxdepSpectrum(
-        spec_type="TwoTone",
-        device="coil",
-        unit="mA",
-        dev_values=dev,
-        freqs_ghz=freq,
-        signals=signals,
-        alignment=FluxdepAlignment(half=1.0, integer=0.0, period=2.0),
-        points=NativePoints(
-            dev_values=np.array([1.0, 2.0]), freqs=np.array([4.2, 4.66])
-        ),
-        twotone=FluxdepTwoTonePick(
-            params=TwoToneDetectorParams(merge=MergeParams(min_spacing_mhz=27.0)),
-            mask=picker,
-        ),
-        region_mask=region,
-    )
-    limited = FluxdepSpectrum(
-        spec_type="OneTone",
-        device="coil",
-        unit="mA",
-        dev_values=np.array([1.0]),
-        freqs_ghz=freq,
-        signals=np.full((1, freq.size), np.nan, dtype=np.complex128),
-        alignment=FluxdepAlignment(half=1.0, integer=0.0, period=2.0),
-        points=NativePoints(dev_values=np.array([]), freqs=np.array([])),
-    )
-    path = tmp_path / "Notebook.h5"
-    save_fluxdep_session(
-        str(path),
-        FluxdepSession(
-            spectrums={
-                "/offline/a/R38/data.h5": scan,
-                "/offline/b/R38/data.h5": limited,
-            },
-        ),
-    )
-    return path
 
 
 @pytest.fixture
@@ -170,40 +65,6 @@ def limited_work(tmp_path: Path) -> Path:
     path = tmp_path / "limited.h5"
     save_fluxdep_session(str(path), FluxdepSession(spectrums={"single-row.h5": scan}))
     return path
-
-
-def _pick_path(dialog: ComponentDriver, path: Path, action: str) -> None:
-    clipboard = QApplication.clipboard()
-    assert clipboard is not None
-    previous = clipboard.mimeData()
-    saved = QMimeData()
-    if previous is not None:
-        for mime_type in previous.formats():
-            saved.setData(mime_type, previous.data(mime_type))
-
-    def paste(text: str) -> None:
-        clipboard.setText(text)
-        ctrl = Qt.KeyboardModifier.ControlModifier
-        dialog.press_key(Qt.Key.Key_A, object_name=_FILE_FIELD, modifiers=ctrl)
-        dialog.press_key(Qt.Key.Key_V, object_name=_FILE_FIELD, modifiers=ctrl)
-        assert dialog.text_input(object_name=_FILE_FIELD).text == text
-
-    try:
-        # Enter the directory before pasting the basename. An absolute filename
-        # under a hidden basetemp can leave Open disabled from another directory.
-        directory = str(path.parent)
-        if dialog.observe(object_name="lookInCombo").text != directory:
-            paste(directory)
-            dialog.press_key(Qt.Key.Key_Return, object_name=_FILE_FIELD)
-            assert dialog.observe(object_name="lookInCombo").text == directory
-        paste(path.name)
-    finally:
-        if saved.formats():
-            clipboard.setMimeData(saved)
-        else:
-            clipboard.clear()
-    assert dialog.observe(action).enabled
-    dialog.click(action)
 
 
 def test_save_without_project_and_ask_before_replacing(
@@ -466,24 +327,6 @@ def test_close_cancel_preserves_filter_edit_and_discard_keeps_saved_work(
             label="saved Filter result unaffected by discard",
         )
         reopened.screenshot(images / "03-reopened-without-discarded-edit.png")
-
-
-def _install_synthetic_search(monkeypatch: pytest.MonkeyPatch) -> None:
-    def search(points, _database, _transitions, bounds, **_execution):
-        (group,) = points
-        return perfect_fit_result(group.fluxs, group.freqs, bounds)
-
-    # The executor receives only an opaque thunk, not the Search inputs used by this result.
-    monkeypatch.setattr(
-        "zcu_tools.gui.app.fluxdep.services.fit.search_database", search
-    )
-    # Show has no model port; a deterministic curve keeps the test focused on restored inputs.
-    monkeypatch.setattr(
-        "zcu_tools.gui.app.fluxdep.services.viz.fit_model_energies",
-        lambda _params, fluxs, _transitions: np.tile(
-            [0.0, 4.5, 5.0, 6.0], (fluxs.size, 1)
-        ),
-    )
 
 
 _RESUME_FILTER_STAGE = "fluxdep.fit.stage.filter"

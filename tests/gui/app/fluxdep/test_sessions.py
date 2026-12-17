@@ -11,9 +11,7 @@ from matplotlib.collections import PathCollection
 from matplotlib.figure import Figure
 from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
-from zcu_tools.analysis.fluxdep.search import (
-    ParamBounds,
-)
+from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.analysis.fluxdep.twotone import TwoTonePickResult
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
@@ -201,7 +199,7 @@ def test_open_fit_draws_current_points_and_resave_keeps_historical_search_summar
     ctrl.set_selection(full_regions(ctrl.state, erased={"scan": [(1, 1)]}))
     path = ctrl.save_session(str(tmp_path / "fit.h5"))
     saved = load_fluxdep_session(path)
-    assert saved.fit == FluxdepFit(params=(5.0, 1.0, 0.5))
+    assert saved.fit == FluxdepFit(params=(5.0, 1.0, 0.5), explained=result.explained)
     assert saved.search_points is not None
     np.testing.assert_allclose(saved.search_points.fluxs, [-0.25, 0.25])
     np.testing.assert_allclose(saved.search_points.freqs_ghz, [4.0, 5.0])

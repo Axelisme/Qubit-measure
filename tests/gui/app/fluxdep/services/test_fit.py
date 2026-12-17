@@ -440,7 +440,7 @@ def test_show_keeps_search_capture_frame_after_alignment_and_source_publication(
         assert "Outdated" not in expect_frame(
             new_centers, new_point, [0.0, 0.2], [3.5, 8.0]
         )
-        # Params-only publication retires the old search frame as well as quality.
+        # Params-only publication retires the old search frame and point counts.
         state.set_fit_result((5.0, 1.0, 0.5))
         ctrl.remove_spectrum(entry.name)
         ctrl.render_fit(figure)
