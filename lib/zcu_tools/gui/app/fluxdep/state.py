@@ -18,10 +18,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.analysis.fluxdep.cross_selection import (
-    validate_min_distance,
-    validate_region_mask,
-)
+from zcu_tools.analysis.fluxdep.cross_selection import validate_region_mask
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs, require_distinct_lines
 from zcu_tools.analysis.fluxdep.models import (
     DeviceSnapshotValue,
@@ -33,8 +30,8 @@ from zcu_tools.analysis.fluxdep.models import (
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
 from zcu_tools.analysis.fluxdep.search import (
     DatabaseSearchResult,
+    ExplainedPoints,
     ParamBounds,
-    SearchQuality,
 )
 from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
 from zcu_tools.analysis.spectrum import SpectrumData
@@ -298,18 +295,14 @@ class SearchRenderFrame:
 
 @dataclass
 class SelectionState:
-    """Stable downsample threshold remembered across selector sessions.
+    """Search cloud retained independently of current Filter masks.
 
-    min_distance is a nonnegative distance in normalized joint coordinates.
-    published distinguishes a saved distance (including zero) from a missing
-    Filter step. Masks live on each SpectrumEntry; where there is no mask, the
+    Masks live on each SpectrumEntry; where there is no mask, the
     selector starts all-selected. search_points holds the last published
     search's original normalized-flux/GHz cloud, if stored; it is not the
     current selection and is not recomputed from masks.
     """
 
-    min_distance: float = 0.0
-    published: bool = False
     search_points: FluxdepSearchPoints | None = None
 
 
@@ -341,8 +334,8 @@ class FitState:
     search_db is the database path. EJb, ECb and ELb are ordered GHz bounds;
     transitions contains level pairs by category and optional r_f / sample_f
     supply the separate GHz references. Live form edits do not change these
-    inputs. params holds (EJ, EC, EL) in GHz. best_distance is the winning
-    score in GHz and quality the aggregate residual summary, if provided.
+    inputs. params holds (EJ, EC, EL) in GHz. explained holds point counts
+    from Search or a work file, or None when only the parameters are available.
     restored distinguishes a file's summary from an in-process publication.
     result and its coordinates/frame are available only for an in-process search.
     input_stages is the versioned graph a live publication depends on.
@@ -360,12 +353,11 @@ class FitState:
     params: tuple[float, float, float] | None = None  # (EJ, EC, EL)
 
     # Summary survives file round trips; diagnostics are in-memory only.
-    best_distance: float | None = None
-    quality: SearchQuality | None = None
+    explained: ExplainedPoints | None = None
     restored: bool = False  # Indicates a file's fit summary, not a search capture.
     result: DatabaseSearchResult | None = None
     # Detached original normalized-flux/GHz search coordinates, in attribution order.
-    # Empty for params-only publication; kernel result.fluxs is modulo-one instead.
+    # Empty for params-only publication.
     result_fluxs: NDArray[np.float64] = field(default_factory=lambda: np.empty(0))
     result_freqs: NDArray[np.float64] = field(default_factory=lambda: np.empty(0))
     # Captured search graph/counters, never refreshed at numeric publication.
@@ -375,7 +367,7 @@ class FitState:
 
     @property
     def has_result(self) -> bool:
-        """Whether params exist, independent of freshness or recorded quality."""
+        """Whether params exist, independent of freshness or available counts."""
         return self.params is not None
 
 
@@ -668,43 +660,14 @@ class FluxDepState:
         self.version.bump(spectrum_version_key(name))
         self.version.bump(f"__pipeline:points:{name}")
 
-    def set_page_state(
-        self, name: str, page_state: OneTonePickState | TwoTonePickState
-    ) -> None:
-        """Update the TwoTone brush tools without changing published points or versions.
-
-        With no saved picker state on a restored result, page_state also
-        supplies the default params and grid mask for opening the picker.
-        Raise KeyError for an unknown name and ValueError for a non-TwoTone
-        request or a spectrum without a published result.
-        """
-        self._assert_owner()
-        entry = self.spectrums[name]
-        if (
-            entry.spec_type != "TwoTone"
-            or not entry.points_completed
-            or not isinstance(page_state, TwoTonePickState)
-        ):
-            raise ValueError("brush settings require a published TwoTone result")
-        published = entry.twotone_state
-        if published is not None:
-            page_state = replace(
-                published, width=page_state.width, mode=page_state.mode
-            )
-        self.spectrums[name] = replace(entry, twotone_state=page_state)
-
-    def set_selection(
-        self, regions: Mapping[str, NDArray[np.bool_]], min_distance: float
-    ) -> None:
+    def set_selection(self, regions: Mapping[str, NDArray[np.bool_]]) -> None:
         """Publish detached, raw-grid regions by spectrum name on the owner thread.
 
-        Unmentioned regions are unchanged. The distance is the nonnegative,
-        finite threshold for joint normalized downsampling. Unknown names or
-        invalid grids/distances fail before changing State or versions. Bump
+        Unmentioned regions are unchanged. Unknown names or invalid grids fail
+        before changing State or versions. Bump
         SELECTION_VERSION_KEY once on success.
         """
         self._assert_owner()
-        validate_min_distance(min_distance)
         updates: dict[str, SpectrumEntry] = {}
         for name, region in regions.items():
             entry = self.get_spectrum(name)
@@ -713,9 +676,6 @@ class FluxDepState:
             )
             updates[name] = replace(entry, region_mask=region.copy())
         self.spectrums.update(updates)
-        self.selection = replace(
-            self.selection, min_distance=min_distance, published=True
-        )
         self.version.bump(SELECTION_VERSION_KEY)
 
     def set_search_settings(self, settings: FluxdepSearchSettings) -> bool:
@@ -770,18 +730,17 @@ class FluxDepState:
             )
 
     def set_fit_result(self, params: tuple[float, float, float]) -> None:
-        """Publish params-only EJ/EC/EL GHz on current inputs, without quality.
+        """Publish params-only EJ/EC/EL GHz on current inputs, without point counts.
 
         Owner-thread only. Capture current dependencies for this numeric-only
         result. Advance result availability, never the fit-input counter.
-        Clears previous search attribution/cloud and quality.
+        Clears previous search attribution, cloud, and counts.
         """
         self._assert_owner()
         self.fit = replace(
             self.fit,
             params=params,
-            best_distance=None,
-            quality=None,
+            explained=None,
             restored=False,
             result=None,
             result_fluxs=np.empty(0),
@@ -812,40 +771,33 @@ class FluxDepState:
     def set_search_result(
         self,
         result: DatabaseSearchResult,
-        fluxs: NDArray[np.float64],
-        freqs: NDArray[np.float64],
+        point_count: int,
         stages: tuple[PipelineStage, ...],
         render_frame: SearchRenderFrame,
     ) -> None:
         """Publish full kernel result with its original captured inputs, on owner.
 
-        fluxs/freqs are same-order 1-D normalized-flux/GHz coordinates, before
-        kernel modulo-one wrapping. Copy them so later capture-array edits cannot
-        change plotted attribution. stages is the same capture's immutable graph.
+        point_count is the number of selected points in the capture. Copy the
+        result's unfolded point coordinates for plot and session publication.
+        stages is the same capture's immutable graph.
         render_frame holds the same capture's backgrounds and calibration; copy
         it so later capture edits cannot change the recorded visualization.
         Never re-read live inputs or reset captured counters. Late direct
         publications retain their true stale reasons; the operation owner refuses
-        changed dependencies before this call. Shape mismatches raise ValueError
+        changed dependencies before this call. A mismatched point count raises ValueError
         without publication. Result publication does not advance input versions.
         """
         self._assert_owner()
-        if (
-            fluxs.ndim != 1
-            or freqs.shape != fluxs.shape
-            or result.transition_indices.shape != fluxs.shape
-            or result.outlier_mask.shape != fluxs.shape
-        ):
+        if result.explained.total != point_count:
             raise ValueError("captured coordinates must match kernel attribution shape")
         self.fit = replace(
             self.fit,
             params=result.params,
-            best_distance=result.best_distance,
-            quality=result.quality,
+            explained=result.explained,
             restored=False,
             result=result,
-            result_fluxs=fluxs.copy(),
-            result_freqs=freqs.copy(),
+            result_fluxs=result.fluxs.copy(),
+            result_freqs=result.freqs.copy(),
             input_stages=stages,
             render_frame=deepcopy(render_frame),
         )

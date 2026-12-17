@@ -27,7 +27,7 @@ Public Qt seams (objectName): the stage buttons ``fluxdep.fit.stage.filter`` /
 ``fluxdep.fit.search`` / ``cancel`` / ``export_params``, ``fluxdep.fit.status``,
 ``fluxdep.fit.predictor_path`` / ``predictor_browse`` / ``export_message``,
 ``fluxdep.fit.freshness``; ``fluxdep.show.apply`` / ``auto_limits``,
-``fluxdep.show.status``, the Show canvas ``fluxdep.show.canvas`` and its
+``fluxdep.show.status`` / ``result`` / ``result_scroll``, the Show canvas ``fluxdep.show.canvas`` and its
 navigation ``fluxdep.show.toolbar``.
 """
 
@@ -52,10 +52,12 @@ from qtpy.QtWidgets import (
     QFrame,
     QGroupBox,
     QLabel,
+    QLayout,
     QProgressBar,
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSplitter,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -143,17 +145,22 @@ def _param_caption(params: tuple[float, float, float]) -> str:
     return f"EJ={ej:.3f}  EC={ec:.3f}  EL={el:.3f}"
 
 
-def _saved_fit_caption(fit: FitState) -> str:
-    if not fit.restored or fit.params is None:
+def _result_caption(fit: FitState) -> str:
+    if fit.params is None:
         return ""
-    lines = [f"Saved fit (GHz): {_param_caption(fit.params)}"]
-    if fit.best_distance is not None:
-        lines.append(f"Search score: {fit.best_distance:.3g} GHz")
-    if fit.quality is not None:
-        quality = fit.quality
-        lines.append(f"Mean absolute residual: {quality.mean:.3g} GHz")
+    lines = [f"{_param_caption(fit.params)} GHz"]
+    result = fit.result
+    if result is not None and result.next_best is not None:
+        ej, ec, el = result.next_best.params
+        ratio = result.next_best.score / result.score
         lines.append(
-            f"Outliers: {quality.outliers} above {quality.outlier_threshold:.3g} GHz"
+            f"Next best: ({ej:.3f}, {ec:.3f}, {el:.3f}), {ratio:.0%} of this score"
+        )
+    if fit.explained is not None:
+        explained = fit.explained
+        lines.append(f"Explained {explained.points} of {explained.total} points")
+        lines.extend(
+            f"    {row.transition}    {row.points}" for row in explained.per_transition
         )
     return "\n".join(lines)
 
@@ -183,7 +190,7 @@ def _published_inputs(
 ]:
     """The search inputs the forms display, detached from results and captures.
 
-    Result publication changes params, quality, the recorded cloud and the
+    Result publication changes params, counts, the recorded cloud and the
     captured graph, none of which is an input the user edits here.
     """
     return (
@@ -349,8 +356,6 @@ class AnalyzePanelWidget(QWidget):
     # --- Search tab ------------------------------------------------------
 
     def _build_search_tab(self) -> QWidget:
-        from qtpy.QtWidgets import QSplitter
-
         self._search_form = SearchSettingsForm(self._ctrl)
         self._form_scope.connect(
             self._search_form.readiness_changed, self._refresh_search_button
@@ -416,8 +421,6 @@ class AnalyzePanelWidget(QWidget):
     # --- Show tab --------------------------------------------------------
 
     def _build_show_tab(self) -> QWidget:
-        from qtpy.QtWidgets import QSplitter
-
         tools_box = QGroupBox("Display")
         self._display_box = tools_box
         tools = QFormLayout(tools_box)
@@ -446,7 +449,7 @@ class AnalyzePanelWidget(QWidget):
 
         # Show's drawing problems; the Search status line stays Search's.
         self._show_status = _message_label("Show status", "fluxdep.show.status")
-        self._show_summary = _message_label("Saved fit", "fluxdep.show.saved_fit")
+        self._build_show_result()
 
         self._fit_figure = Figure(figsize=(6, 4))
         self._fit_canvas = FigureCanvasQTAgg(self._fit_figure)
@@ -462,10 +465,17 @@ class AnalyzePanelWidget(QWidget):
         plot_layout.addWidget(self._fit_toolbar)
         plot_layout.addWidget(self._fit_canvas, stretch=1)
 
+        column = QWidget()
+        column.setMaximumWidth(380)
+        column_layout = QVBoxLayout(column)
+        column_layout.setContentsMargins(0, 0, 0, 0)
+        column_layout.addWidget(tools_box)
+        column_layout.addWidget(self._result_box, stretch=1)
+        column_layout.addWidget(self._show_status)
+        column_layout.addStretch()
+
         splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.addWidget(
-            _control_column(tools_box, self._show_summary, self._show_status)
-        )
+        splitter.addWidget(column)
         splitter.addWidget(plot)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
@@ -473,6 +483,24 @@ class AnalyzePanelWidget(QWidget):
         holder = QWidget()
         QVBoxLayout(holder).addWidget(splitter)
         return holder
+
+    def _build_show_result(self) -> None:
+        """Keep long result captions scrollable without resizing Display."""
+        self._result_box = QGroupBox("Result")
+        result_layout = QVBoxLayout(self._result_box)
+        result_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinAndMaxSize)
+        self._result_scroll = QScrollArea()
+        self._result_scroll.setObjectName("fluxdep.show.result_scroll")
+        self._result_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._result_scroll.setWidgetResizable(True)
+        self._result_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self._show_result = _message_label("Result", "fluxdep.show.result")
+        self._show_result.setTextFormat(Qt.TextFormat.PlainText)
+        self._show_result.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self._result_scroll.setWidget(self._show_result)
+        result_layout.addWidget(self._result_scroll)
 
     # --- helpers ---------------------------------------------------------
 
@@ -631,11 +659,11 @@ class AnalyzePanelWidget(QWidget):
         self._refresh_search_button()
         self._refresh_cancel_button()
         self._progress.setVisible(pending)
-        saved = _saved_fit_caption(self._ctrl.state.fit)
+        fit = self._ctrl.state.fit
         placeholder = "Search to see the diagnostic plot."
-        self._diag_placeholder.setText(
-            f"{saved}\n\n{placeholder}" if saved else placeholder
-        )
+        if fit.restored and fit.params is not None:
+            placeholder = f"{_param_caption(fit.params)} GHz\n\n{placeholder}"
+        self._diag_placeholder.setText(placeholder)
         stale_reasons = self._stale_reasons()
         self._freshness.setText(format_stale_reasons(stale_reasons))
         self._predictor_export.refresh()
@@ -769,9 +797,18 @@ class AnalyzePanelWidget(QWidget):
         in the controls until Apply.
         """
         fit = self._ctrl.state.fit
-        saved = _saved_fit_caption(fit)
-        self._show_summary.setText(saved)
-        self._show_summary.setVisible(bool(saved))
+        caption = _result_caption(fit)
+        if caption != self._show_result.text():
+            self._show_result.setText(caption)
+            # Short summaries stay compact; long summaries can fill the remaining column.
+            line_height = self._show_result.fontMetrics().lineSpacing()
+            self._result_scroll.setMaximumHeight(
+                (caption.count("\n") + 2) * line_height
+            )
+            scroll_bar = self._result_scroll.verticalScrollBar()
+            assert scroll_bar is not None
+            scroll_bar.setValue(0)
+        self._result_box.setVisible(bool(caption))
         if fit.params is None or self._tab != "show" or not self.isVisible():
             return
         if self._show_key() != self._shown_fit:

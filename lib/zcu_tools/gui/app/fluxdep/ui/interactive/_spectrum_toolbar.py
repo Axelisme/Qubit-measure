@@ -22,20 +22,20 @@ class SpectrumToolActions:
 
     execute gates button actions and displays their errors. set_mode and
     choose_navigation choose the left-drag tool. reset_view restores whole
-    bounds; undo restores the last edit; erase_all and restore_all ignore mode.
-    change_width commits a normalized radius; width_text formats that radius
-    for display. preview_width redraws a width-dependent pointer if needed.
+    bounds; undo and redo replay edits; erase_all and restore_all ignore mode.
+    change_width sets a radius in logical pixels. preview_width redraws a
+    width-dependent pointer if needed.
     """
 
     execute: Callable[[Callable[[], object]], None]
     set_mode: Callable[[BrushMode], None]
     choose_navigation: Callable[[NavigationTool], None]
     reset_view: Callable[[], None]
-    undo: Callable[[], None]
+    undo: Callable[[], object]
+    redo: Callable[[], object]
     erase_all: Callable[[], object]
     restore_all: Callable[[], object]
-    change_width: Callable[[float], None]
-    width_text: Callable[[float], str]
+    change_width: Callable[[int], None]
     preview_width: Callable[[], None] | None = None
 
 
@@ -53,7 +53,8 @@ class SpectrumToolbar(QtWidgets.QToolBar):
         """Build a toolbar for a QMainWindow, borrowing the editor's scope and keys.
 
         extra_gestures are page-specific (trigger, description) rows for Keys.
-        Call project to set the starting brush and after an edit or Undo.
+        Callbacks and projections use whole logical pixels (2–80).
+        Call project to set the starting brush and after history or state changes.
         """
         super().__init__("Tools")
         self.setObjectName(picker_object_name("tools"))
@@ -95,9 +96,8 @@ class SpectrumToolbar(QtWidgets.QToolBar):
         self._width.setObjectName(picker_object_name("brush_width"))
         self._width.setAccessibleName("Brush width")
         self._width.setToolTip("Brush radius. Ctrl+wheel or [ and ] over the spectrum.")
-        # A normalized radius of 2 covers the whole grid from any grid cell.
-        self._width.setRange(0, 2000)
-        self._width.setFixedWidth(110)
+        self._width.setRange(2, 80)
+        self._width.setFixedWidth(76)
         self._width_value = QtWidgets.QLabel()
         self._width_value.setObjectName(picker_object_name("brush_radius"))
         self._width_label.setBuddy(self._width)
@@ -107,7 +107,7 @@ class SpectrumToolbar(QtWidgets.QToolBar):
             self._scope,
             self._width,
             preview=self._preview_width,
-            commit=lambda value: self._actions.change_width(value / 1000),
+            commit=self._commit_width,
         )
 
     def _add_edit_actions(
@@ -115,6 +115,8 @@ class SpectrumToolbar(QtWidgets.QToolBar):
     ) -> None:
         self.addSeparator()
         self._undo = self._button("Undo (Ctrl+Z)", "undo", self._actions.undo)
+        self._redo = self._button("Redo", "redo", self._actions.redo)
+        self._redo.setToolTip("Redo (Ctrl+Shift+Z)")
         erase = self._button("Erase all", "erase_all", self._actions.erase_all)
         restore = self._button("Restore all", "restore_all", self._actions.restore_all)
         help_button = QtWidgets.QPushButton("Keys (F1)")
@@ -129,6 +131,12 @@ class SpectrumToolbar(QtWidgets.QToolBar):
             self._undo.click,
             editor_wide=True,
         )
+        keys.bind(
+            "Ctrl+Shift+Z",
+            "Redo a selection or parameter edit",
+            self._redo.click,
+            editor_wide=True,
+        )
         keys.bind("F1", "Show or hide this list", help_button.click, editor_wide=True)
         keys.hint("Left drag on spectrum", "Use the selected tool")
         keys.hint("Wheel", "Zoom about the pointer")
@@ -139,23 +147,29 @@ class SpectrumToolbar(QtWidgets.QToolBar):
         keys.bind("[", "", lambda: self.step_width(-1))
         keys.bind("]", "", lambda: self.step_width(1))
         keys.hint("[ / ] or Ctrl+wheel", "Change brush width")
-        for button in (self._undo, erase, restore, help_button):
+        for button in (self._undo, self._redo, erase, restore, help_button):
             self.addWidget(button)
 
     def project(
-        self, mode: BrushMode, width: float, *, navigating: bool, can_undo: bool
+        self,
+        mode: BrushMode,
+        width: int,
+        *,
+        navigating: bool,
+        can_undo: bool,
+        can_redo: bool,
     ) -> None:
-        """Show committed brush radius and Undo availability without emitting edits.
+        """Show committed brush radius and history availability without emitting edits.
 
         When navigating, leave the currently selected navigation button checked.
         """
         with QtCore.QSignalBlocker(self._width):
-            visible = min(width, self._width.maximum() / 1000)
-            self._width.setValue(round(visible * 1000))
+            self._width.setValue(width)
         if not navigating:
             (self._select if mode == "select" else self._erase).setChecked(True)
-        self._width_value.setText(self._actions.width_text(width))
+        self._width_value.setText(f"{width} px")
         self._undo.setEnabled(can_undo)
+        self._redo.setEnabled(can_redo)
 
     def set_brush_enabled(self, *, enabled: bool) -> None:
         """Enable or disable Erase, Select and Width without affecting navigation."""
@@ -173,16 +187,20 @@ class SpectrumToolbar(QtWidgets.QToolBar):
         if self._width.isEnabled():
             self._width.setValue(self._width.value() + steps * _WIDTH_STEP)
 
-    def visible_width(self, committed_width: float) -> float:
-        """Return the tentative normalized radius during a drag, else the committed radius."""
+    def visible_width(self, committed_width: int) -> int:
+        """Return the radius in toolbar units, including tentative slider moves."""
         return (
-            self._width.sliderPosition() / 1000
+            self._width.sliderPosition()
             if self._width.isSliderDown()
             else committed_width
         )
 
+    def _commit_width(self, value: int) -> None:
+        self._width_value.setText(f"{value} px")
+        self._actions.change_width(value)
+
     def _preview_width(self, value: int) -> None:
-        self._width_value.setText(self._actions.width_text(value / 1000))
+        self._width_value.setText(f"{value} px")
         if self._actions.preview_width is not None:
             self._actions.preview_width()
 

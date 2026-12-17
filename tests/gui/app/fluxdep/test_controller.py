@@ -59,7 +59,7 @@ def test_flux_jump_is_a_versionless_fact(cross_controller, search_database_hdf5)
     state = ctrl.state
     ctrl.link_alignment("b", "a")
     regions = full_regions(state, erased={"b": [(0, 0)]})
-    ctrl.set_selection(regions, 0.0)
+    ctrl.set_selection(regions)
     ctrl.set_fit_params(
         search_database_hdf5,
         ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2)),
@@ -144,7 +144,7 @@ def test_selection_pipeline_emits(spectrum_hdf5):
         synthetic_pick_state(ctrl.state, name),
     )
     seen = _record(ctrl, SelectionChangedPayload)
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
     assert ctrl.state.get_spectrum(name).region_mask is not None
     assert len(seen) == 1
 
@@ -179,7 +179,7 @@ def test_realigning_keeps_native_points_and_updates_search_inputs(
 
     ctrl.set_alignment(name, 0.0, 2.0)
     np.testing.assert_allclose(ctrl.derive_pointcloud()[0], [0.5, 1.0])
-    ctrl.set_selection(full_regions(ctrl.state, erased={name: [(3, 0), (4, 0)]}), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state, erased={name: [(3, 0), (4, 0)]}))
     before = ctrl.capture_search()
     assert ctrl.set_alignment(name, 2.0, 4.0) == ["fit"]
 
@@ -191,8 +191,10 @@ def test_realigning_keeps_native_points_and_updates_search_inputs(
     (spectrum,) = j6.read_inputs().spectrums
     np.testing.assert_allclose(spectrum.point_fluxs(), [0.0, 0.5])
     np.testing.assert_allclose(ctrl.selected_pointcloud()[0], [0.5])
-    np.testing.assert_allclose(ctrl.capture_search().fluxs, [0.5])
-    np.testing.assert_allclose(before.fluxs, [1.0])
+    (selected,) = ctrl.capture_search().points
+    (original,) = before.points
+    np.testing.assert_allclose(selected.fluxs, [0.5])
+    np.testing.assert_allclose(original.fluxs, [1.0])
 
 
 # --- database-search fit (v2) ----------------------------------------------
@@ -200,14 +202,14 @@ def test_realigning_keeps_native_points_and_updates_search_inputs(
 
 def _fit_db_file(tmp_path) -> str:
     import h5py
+    from zcu_tools.analysis.fluxdep.models import fit_model_energies
 
-    M, L = 21, 4
-    fluxs = np.linspace(0.0, 0.5, M).astype(np.float64)
-    params = np.array([[3.0, 1.0, 0.5], [5.0, 1.2, 0.4]], dtype=np.float64)
-    energies = np.zeros((len(params), M, L), dtype=np.float64)
-    for n, (EJ, EC, EL) in enumerate(params):
-        for lvl in range(L):
-            energies[n, :, lvl] = lvl * (EC + EL) + EJ * np.cos(2 * np.pi * fluxs) * 0.1
+    fluxs = np.linspace(0.0, 1.0, 201)
+    params = [(5.0, 1.2, 0.4)]
+    energies = [
+        fit_model_energies(p, fluxs, [{"transitions": [(0, 1), (0, 2)]}])
+        for p in params
+    ]
     path = tmp_path / "db.h5"
     with h5py.File(path, "w") as f:
         f.create_dataset("fluxs", data=fluxs)
@@ -217,20 +219,28 @@ def _fit_db_file(tmp_path) -> str:
 
 
 def _seed_aligned_points(ctrl: Controller) -> None:
-    from zcu_tools.analysis.fluxdep.models import NativePoints
+    from zcu_tools.analysis.fluxdep.models import (
+        NativePoints,
+        TransitionDict,
+        energy2transition,
+        fit_model_energies,
+    )
     from zcu_tools.analysis.spectrum import SpectrumData
     from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
 
-    fluxs = np.array([0.0, 0.1, 0.2, 0.3])
+    fluxs = np.linspace(0.12, 0.17, 8)
+    transitions: TransitionDict = {"transitions": [(0, 1), (0, 2)]}
+    energies = fit_model_energies((5.0, 1.2, 0.4), fluxs, [transitions])
+    freqs, _ = energy2transition(energies, transitions)
     raw = SpectrumData(
         dev_values=fluxs.copy(),
         fluxs=fluxs.copy(),
         freqs=np.linspace(4.0, 6.0, 5).astype(np.float64),
-        signals=np.zeros((4, 5), dtype=np.complex128),
+        signals=np.zeros((fluxs.size, 5), dtype=np.complex128),
     )
     points = NativePoints(
         dev_values=fluxs.copy(),
-        freqs=np.array([5.0, 5.1, 5.2, 5.3]),
+        freqs=freqs[:, 0],
     )
     ctrl.state.put_spectrum(
         SpectrumEntry(
@@ -352,7 +362,7 @@ def test_standalone_export_keeps_fit_but_uses_current_alignment(tmp_path: Path) 
     path = tmp_path / "predictor.json"
 
     initial = ctrl.export_params(str(path))
-    ctrl.set_selection(full_regions(ctrl.state, erased={"s1": [(0, 0)]}), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state, erased={"s1": [(0, 0)]}))
     filtered = ctrl.export_params(str(path))
     ctrl.set_alignment("s1", flux_half=0.3, flux_int=1.3)
     edited = ctrl.export_params(str(path))
@@ -409,14 +419,8 @@ def test_spectrum_rows_count_only_published_filter_exclusions(cross_controller):
     # No published mask counts as zero exclusions.
     assert excluded() == [("a", 0), ("empty", 0), ("b", 0)]
     # The points at (0.5, 4.5) in both spectra occupy cell (2, 1).
-    ctrl.set_selection(
-        full_regions(ctrl.state, erased={"a": [(2, 1)], "b": [(2, 1)]}), 0.0
-    )
+    ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)], "b": [(2, 1)]}))
     assert excluded() == [("a", 1), ("empty", 0), ("b", 1)]
     # An opening Filter does not change the published count.
     ctrl.interactive.begin_cross_selection()
     assert excluded() == [("a", 1), ("empty", 0), ("b", 1)]
-    # The joint minimum distance alone drops the two midpoint observations.
-    ctrl.set_selection(full_regions(ctrl.state), min_distance=0.9)
-    assert excluded() == [("a", 1), ("empty", 0), ("b", 1)]
-    np.testing.assert_array_equal(ctrl.selected_pointcloud()[0], [0.0, 1.0])

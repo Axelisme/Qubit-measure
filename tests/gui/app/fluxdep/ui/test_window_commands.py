@@ -36,7 +36,7 @@ def window(
             background, ProgressService(QtProgressTransport())
         ),
     )
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
     ctrl.set_fit_params(
         search_database_hdf5,
         ParamBounds(EJ=(2, 15), EC=(0.2, 2), EL=(0.1, 2)),

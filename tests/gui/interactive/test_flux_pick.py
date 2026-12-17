@@ -39,8 +39,8 @@ def test_actions_commands_and_undo_share_one_state(plugin):
     assert session.snapshot().flux_half == after_gui.flux_half
     assert session.snapshot().flux_int == 3.0
     assert session.undo() == after_gui
-    with pytest.raises(FailedPreconditionError):
-        session.undo()
+    assert session.undo() == plugin.seed
+    assert session.redo() == after_gui
     plugin.execute_command(session, "set_conjugate", {"enabled": True})
     plugin.execute_command(session, "move_line", {"role": "half", "position": 1.0})
     assert session.snapshot().flux_int == 2.5

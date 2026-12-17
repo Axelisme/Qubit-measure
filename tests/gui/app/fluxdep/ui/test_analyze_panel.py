@@ -212,7 +212,7 @@ def test_upstream_change_marks_search_and_show_stale_until_a_new_result(
 ):
     ctrl = cross_controller
     # A published Filter unlocks Search.
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
     ctrl.set_fit_params(
         search_database_hdf5,
         ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2)),
@@ -233,7 +233,7 @@ def test_upstream_change_marks_search_and_show_stale_until_a_new_result(
         assert _freshness(widget).text() == ""
         assert "Outdated" not in _show_title(widget)
 
-        ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}), 0.0)
+        ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}))
         assert ctrl.state.fit_stale_reasons == ["filter changed"]
         assert _freshness(widget).text() == "Outdated: filter changed"
         assert "Outdated: filter changed" in _show_title(widget)
@@ -281,7 +281,7 @@ def _publish_filter(ctrl: Controller) -> None:
 
     Search and Show can now use the published regions.
     """
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
 
 
 def _record_perfect_fit(ctrl: Controller, bounds: ParamBounds) -> None:
@@ -577,7 +577,7 @@ def _unlock_search(ctrl: Controller) -> None:
             points_completed=True,
         )
     )
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
 
 
 def test_search_blocked_on_empty_database_path(panel):
@@ -668,9 +668,7 @@ def test_search_waits_for_a_needed_frequency_and_keeps_the_result(
     qapp, cross_controller, search_database_hdf5, needing, field
 ):
     ctrl = cross_controller
-    ctrl.set_selection(
-        full_regions(ctrl.state), 0.0
-    )  # a published Filter unlocks Search
+    ctrl.set_selection(full_regions(ctrl.state))  # a published Filter unlocks Search
     _record_perfect_fit(ctrl, _set_joint_fit_inputs(ctrl, search_database_hdf5))
     recorded = ctrl.state.fit.params
     widget = AnalyzePanelWidget(ctrl)
@@ -798,20 +796,22 @@ def test_opening_filter_attaches_selector_when_points_exist(qapp):
         qapp.processEvents()
 
 
+_DIAGNOSTIC_PARAMS = (3.6, 0.95, 0.57)
+_DIAGNOSTIC_TRANSITIONS: TransitionDict = {"transitions": [(0, 1)]}
+
+
 def _ranked_database(tmp_path) -> str:
-    """Two-candidate DB whose first entry matches the points below exactly."""
+    """Simulated database whose first entry matches the diagnostic point cloud."""
     import h5py
+    from zcu_tools.analysis.fluxdep.models import fit_model_energies
 
     path = tmp_path / "ranked.h5"
-    grid = np.linspace(0.0, 0.5, 9)
-    energies = np.zeros((2, 9, 4))
-    for i in range(2):
-        energies[i, :, 1] = (i + 1) * (1 + grid)
-        energies[i, :, 2] = (i + 1) * (2 + grid)
-        energies[i, :, 3] = (i + 1) * (3 + grid)
+    grid = np.linspace(0.0, 1.0, 201)
+    params = [_DIAGNOSTIC_PARAMS, (4.0, 1.1, 0.6)]
+    energies = [fit_model_energies(p, grid, [_DIAGNOSTIC_TRANSITIONS]) for p in params]
     with h5py.File(path, "w") as database:
         database.create_dataset("fluxs", data=grid)
-        database.create_dataset("params", data=[[3.0, 0.8, 0.5], [4.0, 1.1, 0.6]])
+        database.create_dataset("params", data=params)
         database.create_dataset("energies", data=energies)
     return str(path)
 
@@ -819,6 +819,8 @@ def _ranked_database(tmp_path) -> str:
 def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
     qapp, tmp_path
 ):
+    from zcu_tools.analysis.fluxdep.models import energy2transition, fit_model_energies
+
     runner = BackgroundRunner()
     ctrl = Controller(
         FluxDepState(),
@@ -827,8 +829,9 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
             runner, ProgressService(QtProgressTransport())
         ),
     )
-    axis = np.array([0.0, 0.2, 0.4, 0.7, 1.0])
-    points = np.array([0.0, 0.2, 0.4])
+    axis = np.linspace(0.15, 0.30, 8)
+    energies = fit_model_energies(_DIAGNOSTIC_PARAMS, axis, [_DIAGNOSTIC_TRANSITIONS])
+    lines, _ = energy2transition(energies, _DIAGNOSTIC_TRANSITIONS)
     ctrl.state.put_spectrum(
         SpectrumEntry(
             name="a",
@@ -836,12 +839,12 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
             raw={
                 "dev_values": axis.copy(),
                 "fluxs": axis,
-                "freqs": np.array([1.0, 1.2, 1.4]),
-                "signals": np.ones((5, 3), dtype=np.complex128),
+                "freqs": np.array([1.0, 4.0, 7.0]),
+                "signals": np.ones((axis.size, 3), dtype=np.complex128),
             },
             points={
-                "dev_values": points.copy(),
-                "freqs": np.array([1.0, 1.2, 1.4]),
+                "dev_values": axis.copy(),
+                "freqs": lines[:, 0],
             },
             flux_half=0.5,
             flux_int=1.0,
@@ -850,13 +853,11 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
             points_completed=True,
         )
     )
-    ctrl.set_selection(
-        full_regions(ctrl.state), 0.0
-    )  # a published Filter unlocks Search
+    ctrl.set_selection(full_regions(ctrl.state))  # a published Filter unlocks Search
     ctrl.set_fit_params(
         _ranked_database(tmp_path),
-        ParamBounds(EJ=(0.1, 10.0), EC=(0.1, 10.0), EL=(0.1, 10.0)),
-        TransitionDict({"transitions": [(0, 1)]}),
+        ParamBounds(EJ=(3.55, 3.65), EC=(0.95, 0.95), EL=(0.57, 0.57)),
+        _DIAGNOSTIC_TRANSITIONS,
         None,
         None,
     )
@@ -872,7 +873,7 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
         qt_until(
             lambda: (
                 driver.observe(object_name="fluxdep.fit.status").text.startswith("EJ=")
-                and {"EJ", "EC", "EL"}.issubset(
+                and {"EJ (GHz)", "EC (GHz)", "EL (GHz)"}.issubset(
                     {axis.xlabel for axis in driver.plots().axes}
                 )
             ),
@@ -890,13 +891,13 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
         renderer = canvas.get_renderer()
         by_label = {axes.get_xlabel(): axes for axes in figure.axes}
         for label, below in (("EJ", "EC"), ("EC", "EL")):
-            box = by_label[label].xaxis.label.get_window_extent(renderer)
-            neighbour = by_label[below].get_tightbbox(renderer)
+            box = by_label[f"{label} (GHz)"].xaxis.label.get_window_extent(renderer)
+            neighbour = by_label[f"{below} (GHz)"].get_tightbbox(renderer)
             assert neighbour is not None
             assert not box.overlaps(neighbour), (
                 f"the {label} axis label is covered by the {below} subplot"
             )
-        last = by_label["EL"].xaxis.label.get_window_extent(renderer)
+        last = by_label["EL (GHz)"].xaxis.label.get_window_extent(renderer)
         assert last.y0 >= figure.bbox.y0, "the EL axis label is clipped"
     finally:
         ctrl.search.begin_close()

@@ -11,10 +11,7 @@ import h5py
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.analysis.fluxdep.cross_selection import (
-    validate_min_distance,
-    validate_region_mask,
-)
+from zcu_tools.analysis.fluxdep.cross_selection import validate_region_mask
 from zcu_tools.analysis.fluxdep.line_state import require_distinct_lines
 from zcu_tools.analysis.fluxdep.models import DeviceSnapshotValue, NativePoints
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
@@ -85,15 +82,13 @@ class FluxdepSession:
     """Fluxdep work keyed by full source identity in insertion order.
 
     Source strings identify spectra; Save and Open never access those paths.
-    min_distance is Filter's finite nonnegative distance in normalized joint
-    coordinates. search_points gives the actual reduced-flux/GHz cloud supplied
+    search_points gives the actual reduced-flux/GHz cloud supplied
     to Search. search_settings holds the currently entered valid Search inputs,
     whether or not Search has run. fit holds the current fit, even if it was
     computed using older inputs. Any unpublished result or absent setting is None.
     """
 
     spectrums: dict[str, FluxdepSpectrum]
-    min_distance: float | None = None
     search_points: FluxdepSearchPoints | None = None
     search_settings: FluxdepSearchSettings | None = None
     fit: FluxdepFit | None = None
@@ -318,15 +313,11 @@ def _label(source: str) -> str:
 
 
 def _write_analysis(group: h5py.Group, session: FluxdepSession) -> None:
-    if session.min_distance is not None or session.search_points is not None:
+    if session.search_points is not None:
         selection = group.create_group("selection")
-        if session.min_distance is not None:
-            validate_min_distance(session.min_distance)
-            selection.attrs["min_distance"] = session.min_distance
-        if session.search_points is not None:
-            search_file.write_cloud(
-                selection.create_group("search_points"), session.search_points
-            )
+        search_file.write_cloud(
+            selection.create_group("search_points"), session.search_points
+        )
     if session.search_settings is not None:
         search_file.write_settings(
             group.create_group("search_settings"), session.search_settings
@@ -338,20 +329,15 @@ def _write_analysis(group: h5py.Group, session: FluxdepSession) -> None:
 def _read_analysis(
     group: h5py.Group, scans: dict[str, FluxdepSpectrum]
 ) -> FluxdepSession:
-    min_distance = None
     search_points = None
     if "selection" in group:
         selection = hdf.group(group, "selection")
-        min_distance = hdf.read_optional_number(selection, "min_distance")
-        if min_distance is not None:
-            validate_min_distance(min_distance)
         if "search_points" in selection:
             search_points = search_file.read_cloud(
                 hdf.group(selection, "search_points")
             )
     return FluxdepSession(
         spectrums=scans,
-        min_distance=min_distance,
         search_points=search_points,
         search_settings=search_file.read_settings(hdf.group(group, "search_settings"))
         if "search_settings" in group
@@ -404,7 +390,8 @@ def save_fluxdep_session(
 def load_fluxdep_session(path: str) -> FluxdepSession:
     """Open path as spectrums v3 and return detached arrays in save order.
 
-    Unsupported or malformed HDF5 content raises ValueError. An inaccessible or
+    Legacy Filter distance attributes are ignored. Unsupported versions or
+    malformed supported content raise ValueError. An inaccessible or
     unreadable file raises OSError. No source data or search database is opened.
     """
     with h5py.File(path, "r") as handle:

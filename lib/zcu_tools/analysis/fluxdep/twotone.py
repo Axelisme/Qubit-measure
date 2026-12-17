@@ -10,14 +10,7 @@ from sys import float_info
 import numpy as np
 from numpy.typing import NDArray
 
-from .stroke import (
-    BRUSH_WIDTH_MIN,
-    BrushMode,
-    BrushPoint,
-    BrushStroke,
-    BrushTool,
-    apply_mask_stroke,
-)
+from .stroke import BrushStroke, apply_grid_stroke
 from .twotone_detect import (
     SourcePoints,
     TwoToneDetection,
@@ -32,17 +25,14 @@ _DEFAULT_PARAMS = TwoToneDetectorParams()
 
 @dataclass(frozen=True)
 class TwoTonePickState:
-    """Complete detached selection and tools for one captured TwoTone spectrum.
+    """Complete detached selection and detector settings for one captured TwoTone spectrum.
 
     mask has shape (N_device,N_frequency), dtype bool; True keeps a point.
-    params controls full-spectrum detection. width is a finite nonnegative
-    normalized radius; mode is select/erase.
+    params controls full-spectrum detection.
     """
 
     mask: NDArray[np.bool_]
     params: TwoToneDetectorParams = _DEFAULT_PARAMS
-    width: float = 0.05
-    mode: BrushMode = "erase"
 
 
 @dataclass(frozen=True)
@@ -108,28 +98,23 @@ def exponent_to_nfa(exponent: float, tests: float) -> float:
 def make_twotone_state(
     inputs: TwoToneInputs,
     params: TwoToneDetectorParams = _DEFAULT_PARAMS,
-    width: float = 0.05,
-    mode: BrushMode = "erase",
 ) -> TwoTonePickState:
-    """Select all input cells with the supplied detector params and brush tools.
+    """Select all input cells with the supplied detector parameters.
 
-    Width is a normalized radius. Invalid tools or detector parameters raise
-    ValueError. No detection runs.
+    Invalid detector parameters raise ValueError. No detection runs.
     """
     validate_twotone_params(inputs, params)
-    state = TwoTonePickState(
-        np.ones(inputs.spectrum.signals.shape, dtype=np.bool_), params, width, mode
+    return TwoTonePickState(
+        np.ones(inputs.spectrum.signals.shape, dtype=np.bool_), params
     )
-    _validate_state(inputs, state)
-    return state
 
 
 def set_twotone_settings(
     inputs: TwoToneInputs, state: TwoTonePickState, params: TwoToneDetectorParams
 ) -> TwoTonePickState:
-    """Replace all detector params without changing the selection or tools.
+    """Replace all detector params without changing the selection.
 
-    Return detached state. ValueError rejects an invalid mask, brush or
+    Return detached state. ValueError rejects an invalid mask or
     detector parameters. No detection runs.
     """
     _validate_state(inputs, state)
@@ -137,51 +122,24 @@ def set_twotone_settings(
     return replace(state, mask=state.mask.copy(), params=params)
 
 
-def set_twotone_tool(
-    inputs: TwoToneInputs, state: TwoTonePickState, params: BrushTool
-) -> TwoTonePickState:
-    """Return a detached state with updated tools; invalid input raises ValueError."""
-    _validate_state(inputs, state)
-    if params.width is None and params.mode is None:
-        raise ValueError("tool must provide width or mode")
-    candidate = replace(
-        deepcopy(state),
-        width=state.width if params.width is None else params.width,
-        mode=state.mode if params.mode is None else params.mode,
-    )
-    _validate_state(inputs, candidate)
-    return candidate
-
-
 def stroke_twotone_state(
     inputs: TwoToneInputs, state: TwoTonePickState, params: BrushStroke
 ) -> TwoTonePickState:
-    """Paint the selection once and update the tools used for the stroke.
+    """Paint a detached selection with the stroke's device/GHz radii.
 
-    Include cells within the finite nonnegative radius of the polyline. Return
-    detached state; ValueError leaves state/inputs unchanged for invalid gestures.
+    Invalid state or gesture raises ValueError without modifying state or inputs.
     """
-    _validate_width(params.width)
-    if params.mode not in ("select", "erase"):
-        raise ValueError("mode must be select or erase")
-    candidate = set_twotone_tool(inputs, state, BrushTool(params.width, params.mode))
-    _validate_vertices(params.vertices)
+    _validate_state(inputs, state)
+    candidate = replace(state, mask=state.mask.copy())
     spectrum = inputs.spectrum
-    apply_mask_stroke(
-        spectrum.dev_values,
-        spectrum.freqs,
-        candidate.mask,
-        params.vertices,
-        params.width,
-        select=params.mode == "select",
-    )
+    apply_grid_stroke(spectrum.dev_values, spectrum.freqs, candidate.mask, params)
     return candidate
 
 
 def fill_twotone_state(
     inputs: TwoToneInputs, state: TwoTonePickState, *, select: bool
 ) -> TwoTonePickState:
-    """Return a detached state with a filled or cleared mask, retaining tools.
+    """Return a detached state with a filled or cleared mask.
 
     select=True fills, False clears. ValueError rejects invalid state or a
     non-bool select value; caller-owned state and arrays are unchanged.
@@ -277,43 +235,9 @@ def project_twotone_detection(
     )
 
 
-def _validate_width(width: object) -> None:
-    message = "width must be a finite non-negative number"
-    if isinstance(width, bool) or not isinstance(width, (int, float)):
-        raise ValueError(message)
-    try:
-        finite = math.isfinite(width)
-    except OverflowError as exc:
-        raise ValueError(message) from exc
-    if not finite or width < BRUSH_WIDTH_MIN:
-        raise ValueError(message)
-
-
-def _validate_vertices(vertices: tuple[BrushPoint, ...]) -> None:
-    if not vertices:
-        raise ValueError("vertices must be nonempty")
-    for point in vertices:
-        _finite_coordinate(point.x, "vertices.x")
-        _finite_coordinate(point.y, "vertices.y")
-
-
-def _finite_coordinate(value: object, name: str) -> None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{name} must be finite numeric coordinates")
-    try:
-        finite = np.isfinite(float(value))
-    except OverflowError as exc:
-        raise ValueError(f"{name} must be finite numeric coordinates") from exc
-    if not finite:
-        raise ValueError(f"{name} must be finite numeric coordinates")
-
-
 def _validate_state(inputs: TwoToneInputs, state: TwoTonePickState) -> None:
     if (
         state.mask.dtype != np.bool_
         or state.mask.shape != inputs.spectrum.signals.shape
     ):
         raise ValueError("mask must be boolean and match signals shape")
-    _validate_width(state.width)
-    if state.mode not in ("select", "erase"):
-        raise ValueError("mode must be select or erase")

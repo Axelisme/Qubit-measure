@@ -171,32 +171,15 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         return gray
 
     def _background_row(self, scope: LifetimeScope, page: str) -> QtWidgets.QWidget:
-        row = QtWidgets.QWidget()
-        layout = QtWidgets.QHBoxLayout(row)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(QtWidgets.QLabel("Background (V)"))
-        group = QtWidgets.QButtonGroup(row)
-        buttons: dict[TwoToneBackground, QtWidgets.QPushButton] = {}
-        for signal, label in _BACKGROUND_LABELS.items():
-            button = QtWidgets.QPushButton(label)
-            button.setObjectName(
-                picker_object_name(f"{page}_background_{signal.lower()}")
-            )
-            button.setCheckable(True)
-            button.setChecked(signal == self._signal)
-            button.setMaximumWidth(48)
-            group.addButton(button)
-            layout.addWidget(button)
-            scope.connect(button.clicked, partial(self._set_background, signal))
-            buttons[signal] = button
-        layout.addStretch()
+        row, buttons = make_background_row(
+            scope, page, self._signal, self._set_background
+        )
         self._background_buttons.append(buttons)
         return row
 
     def cycle_background(self) -> None:
         """Cycle the shared Signal/Display background in button order (Mag, |z|, S)."""
-        signals = tuple(_BACKGROUND_LABELS)
-        self._set_background(signals[(signals.index(self._signal) + 1) % len(signals)])
+        self._set_background(next_background(self._signal))
 
     def _set_background(self, signal: TwoToneBackground) -> None:
         if self._signal == signal:
@@ -290,7 +273,7 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
             )
             histogram.set_distribution(
                 values if values is not None else np.empty(0, dtype=np.float32),
-                label=_label(signal),
+                label=background_label(signal),
                 threshold=criteria.threshold if criteria else math.nan,
                 noise=criteria.noise_level if criteria else math.nan,
             )
@@ -368,7 +351,46 @@ class TwoToneDisplayPanel(QtWidgets.QWidget):
         self._redraw()
 
 
-def _label(signal: TwoToneBackground) -> str:
+def make_background_row(
+    scope: LifetimeScope,
+    page: str,
+    current: TwoToneBackground,
+    change: Callable[[TwoToneBackground], None],
+) -> tuple[QtWidgets.QWidget, dict[TwoToneBackground, QtWidgets.QPushButton]]:
+    """Build the Mag/|z|/S radio buttons under the given picker name prefix.
+
+    Check current initially and notify change with the clicked mode. The
+    returned button mapping lets the caller project mode changes from hotkeys.
+    """
+    row = QtWidgets.QWidget()
+    layout = QtWidgets.QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.addWidget(QtWidgets.QLabel("Background (V)"))
+    group = QtWidgets.QButtonGroup(row)
+    buttons: dict[TwoToneBackground, QtWidgets.QPushButton] = {}
+    for signal, label in _BACKGROUND_LABELS.items():
+        button = QtWidgets.QPushButton(label)
+        button.setObjectName(picker_object_name(f"{page}_background_{signal.lower()}"))
+        button.setCheckable(True)
+        button.setChecked(signal == current)
+        button.setMaximumWidth(48)
+        group.addButton(button)
+        layout.addWidget(button)
+        scope.connect(button.clicked, partial(change, signal))
+        buttons[signal] = button
+    layout.addStretch()
+    return row, buttons
+
+
+def next_background(signal: TwoToneBackground) -> TwoToneBackground:
+    """Return the next background in Mag, |z|, S cycle order."""
+    signals = tuple(_BACKGROUND_LABELS)
+    return signals[(signals.index(signal) + 1) % len(signals)]
+
+
+def background_label(signal: TwoToneBackground) -> str:
+    """Label the histogram in the selected background's units."""
+
     unit = "a.u." if signal == "mag" else "σ"
     return f"{_BACKGROUND_LABELS[signal]} ({unit})"
 

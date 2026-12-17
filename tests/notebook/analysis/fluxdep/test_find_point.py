@@ -64,6 +64,16 @@ def test_picker_starts_with_the_same_sorted_points_as_the_detector(
     np.testing.assert_array_equal(freqs, expected_freqs)
 
 
+def test_picker_rejects_a_zero_width(
+    spectrum: FluxPickInputs, displayed: list[widgets.VBox]
+) -> None:
+    with pytest.raises(ValueError, match="brush_width"):
+        InteractiveFindPoints(
+            spectrum.signals, spectrum.dev_values, spectrum.freqs, brush_width=0
+        )
+    assert displayed == []
+
+
 def _widget_tree(widget: widgets.Widget) -> Iterator[widgets.Widget]:
     yield widget
     if isinstance(widget, widgets.Box):
