@@ -740,6 +740,94 @@
           "basis": "Finite scratch optimizer local-Z spread."
         },
         {
+          "path": ["x90_qubit1"],
+          "value": {
+            "kind": "inline",
+            "module": {
+              "type": "pulse",
+              "waveform": {
+                "kind": "inline",
+                "module": {"style": "cosine", "length": 0.1}
+              },
+              "ch": 2,
+              "freq": 297.74211811095904,
+              "gain": 0.30849510952551445,
+              "nqz": 2,
+              "phase": 0,
+              "pre_delay": 0,
+              "post_delay": 0,
+              "mixer_freq": null
+            }
+          },
+          "basis": "Shorten the fixture pulse to 0.1 µs so it fits generator 2 beside the CZ candidate. Its gain is unchanged, so it is not a calibrated rotation."
+        },
+        {
+          "path": ["x180_qubit1"],
+          "value": {
+            "kind": "inline",
+            "module": {
+              "type": "pulse",
+              "waveform": {
+                "kind": "inline",
+                "module": {"style": "cosine", "length": 0.1}
+              },
+              "ch": 2,
+              "freq": 297.74211811095904,
+              "gain": 0.6169902190510289,
+              "nqz": 2,
+              "phase": 0,
+              "pre_delay": 0,
+              "post_delay": 0,
+              "mixer_freq": null
+            }
+          },
+          "basis": "Shorten the fixture pulse to 0.1 µs so it fits generator 2 beside the CZ candidate. Its gain is unchanged, so it is not a calibrated rotation."
+        },
+        {
+          "path": ["x90_qubit2"],
+          "value": {
+            "kind": "inline",
+            "module": {
+              "type": "pulse",
+              "waveform": {
+                "kind": "inline",
+                "module": {"style": "cosine", "length": 0.1}
+              },
+              "ch": 3,
+              "freq": 221.7199297947328,
+              "gain": 0.4251873148801333,
+              "nqz": 2,
+              "phase": 0,
+              "pre_delay": 0,
+              "post_delay": 0,
+              "mixer_freq": null
+            }
+          },
+          "basis": "Shorten the fixture pulse to 0.1 µs so it fits generator 3 beside the CZ candidate. Its gain is unchanged, so it is not a calibrated rotation."
+        },
+        {
+          "path": ["x180_qubit2"],
+          "value": {
+            "kind": "inline",
+            "module": {
+              "type": "pulse",
+              "waveform": {
+                "kind": "inline",
+                "module": {"style": "cosine", "length": 0.1}
+              },
+              "ch": 3,
+              "freq": 221.7199297947328,
+              "gain": 0.8503746297602666,
+              "nqz": 2,
+              "phase": 0,
+              "pre_delay": 0,
+              "post_delay": 0,
+              "mixer_freq": null
+            }
+          },
+          "basis": "Shorten the fixture pulse to 0.1 µs so it fits generator 3 beside the CZ candidate. Its gain is unchanged, so it is not a calibrated rotation."
+        },
+        {
           "path": ["gate"],
           "value": {
             "kind": "inline",
@@ -753,7 +841,7 @@
                 "type": "pulse",
                 "waveform": {
                   "kind": "inline",
-                  "module": {"style": "arb", "data": "cz_survey"}
+                  "module": {"style": "cosine", "length": 0.3}
                 },
                 "ch": 2,
                 "freq": 5799.976979080261,
@@ -768,7 +856,7 @@
                 "type": "pulse",
                 "waveform": {
                   "kind": "inline",
-                  "module": {"style": "arb", "data": "cz_survey"}
+                  "module": {"style": "cosine", "length": 0.3}
                 },
                 "ch": 3,
                 "freq": 5799.976979080261,
@@ -781,7 +869,7 @@
               }
             }
           },
-          "basis": "Match both of the survey's starting CZ lines and use the shared 129-sample, 0.78 µs sin² arb in the fixture. The synthetic Local Z corrections and pulses are for path timing only, not calibration."
+          "basis": "Use the fixture CZ carrier, gain and phases with a 0.3 µs cosine on both lines. Each candidate stores 2880 samples, so it and the 0.1 µs X pulses fit generator 3's 4096-sample envelope memory. The synthetic Local Z corrections and pulses are for path timing only, not calibration."
         }
       ]
     },
