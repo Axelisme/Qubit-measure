@@ -191,20 +191,16 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxPickResult](
     zero. Simultaneous scans do not prevent independent period calibration.
     Alias and source failures propagate.
 
-    flux.period.<device_name> and the default-selected flux.offset follow
-    calibrate_device. With neither a stored offset nor another device's period,
-    reduce the offset to [0, 0.5] to set the direction, even if the scanned
-    device has a stored period. Otherwise, keep a stored direction or choose
-    the new direction nearest the stored offset. With another device's period
-    but no stored offset, use offsets modulo one and take positive for a new
-    direction. When offering a direction choice, the period note gives both
-    offsets. The fitted half is at flux 0.5 modulo one after accounting for
-    other devices' Run-start biases. The offset note lists each present other
-    bias, native unit and flux contribution, including zero; without other
-    biases the note is None. The scanned device's Run-start value is replaced
-    by the fitted half, never counted twice.
-    The ordinary record stores raw native
-    half/integer/positive period, device, the complete connected-device snapshot,
+    Propose flux.period.<device_name> and the default-selected flux.offset
+    using the direction and branch rules in calibrate_device. Only proposals
+    with compared_offsets have a period note. It lists both direction offsets
+    and the stored offset, or states that there was no stored offset to compare.
+    The offset note lists each present other device's Run-start bias, native
+    unit and flux contribution, including zero; without other biases the note
+    is None. The fitted half replaces the scanned device's Run-start value.
+
+    The ordinary record stores raw native half/integer/positive period,
+    device, the complete connected-device snapshot,
     and the original captured flux_frame, never the new calibration. Neither
     inputs nor live parameters/devices are read or changed at acceptance.
     """

@@ -256,9 +256,14 @@ def calibrate_device(
         frame, {name: value for name, value in values.items() if name != device_name}
     )
     center = 0.5 - fixed_flux
-    positive = center - scan_flux
+    raw_positive_direction_offset = center - scan_flux
     if offset is None and not any(name != device_name for name in periods):
-        phase = remainder(_finite_value(positive, field=f"{label} fitted offset"), 1.0)
+        phase = remainder(
+            _finite_value(
+                raw_positive_direction_offset, field=f"{label} fitted offset"
+            ),
+            1.0,
+        )
         reduced = abs(phase)
         at_endpoint = min(reduced, 0.5 - reduced) <= _OFFSET_ABS_TOL
         signed = -magnitude if phase < 0 and not at_endpoint else magnitude
@@ -267,28 +272,34 @@ def calibrate_device(
     if device_name in periods:
         signed = copysign(magnitude, periods[device_name].period)
         raw_offset = center - copysign(1.0, signed) * scan_flux
-        calibrated, _ = _nearest_offset(raw_offset, offset, device_name)
+        calibrated = _nearest_offset(raw_offset, offset, device_name)
         return DeviceCalibration(signed, calibrated, None)
 
-    plus, plus_distance = _nearest_offset(positive, offset, device_name)
-    minus, minus_distance = _nearest_offset(center + scan_flux, offset, device_name)
-    if minus_distance < plus_distance and not isclose(
-        plus_distance, minus_distance, rel_tol=0.0, abs_tol=_OFFSET_ABS_TOL
-    ):
-        return DeviceCalibration(-magnitude, minus, (plus, minus))
-    return DeviceCalibration(magnitude, plus, (plus, minus))
+    positive_direction_offset = _nearest_offset(
+        raw_positive_direction_offset, offset, device_name
+    )
+    negative_direction_offset = _nearest_offset(center + scan_flux, offset, device_name)
+    compared_offsets = (positive_direction_offset, negative_direction_offset)
+    if offset is not None:
+        positive_distance = abs(positive_direction_offset - offset)
+        negative_distance = abs(negative_direction_offset - offset)
+        if negative_distance < positive_distance and not isclose(
+            positive_distance, negative_distance, rel_tol=0.0, abs_tol=_OFFSET_ABS_TOL
+        ):
+            return DeviceCalibration(
+                -magnitude, negative_direction_offset, compared_offsets
+            )
+    return DeviceCalibration(magnitude, positive_direction_offset, compared_offsets)
 
 
-def _nearest_offset(
-    candidate: float, stored: float | None, device_name: str
-) -> tuple[float, float]:
-    """Return the candidate's nearest branch and distance, or mod 1 and zero."""
+def _nearest_offset(candidate: float, stored: float | None, device_name: str) -> float:
+    """Return the candidate's nearest integer branch, or mod 1 without a stored offset."""
     candidate = _finite_value(candidate, field=f"device {device_name!r} fitted offset")
     if stored is None:
-        return candidate % 1.0, 0.0
-    # Compare on the unit circle without subtracting potentially large offsets.
+        return candidate % 1.0
+    # Find the nearest branch on the unit circle without subtracting large offsets.
     delta = remainder(remainder(candidate, 1.0) - remainder(stored, 1.0), 1.0)
-    return stored + delta, abs(delta)
+    return stored + delta
 
 
 def require_matching_device_unit(

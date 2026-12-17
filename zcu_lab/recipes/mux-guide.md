@@ -166,8 +166,13 @@ change this rule. With a stored offset, writeback uses the nearest integer
 branch. It keeps a stored direction or picks the closer offset for a new
 device, taking positive if tied. With no stored offset but another device's
 period, writeback takes the offset modulo one and keeps a stored direction
-or takes positive for a new device. If you change the proposed sign, use
-the other offset from the period note.
+or takes positive for a new device.
+
+When the period note lists two offsets, changing the proposed sign also means
+entering the other offset listed in the note. Without that note, keep the
+proposed sign. To reverse a stored direction, change the sign of that period
+in the component, run the fluxdep scan again, and calibrate from the new Run.
+
 Other values come from the Run snapshot; the swept value is replaced by half_fit
 once. Missing devices contribute zero and keep their periods. The offset note
 lists every other present calibrated device's value and contribution, including
