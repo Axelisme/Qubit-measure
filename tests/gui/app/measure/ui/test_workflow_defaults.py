@@ -1,5 +1,7 @@
 """Workflow Defaults confirmation and feedback through real offscreen Qt input."""
 
+from uuid import uuid4
+
 import pytest
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
@@ -72,6 +74,41 @@ def test_workflow_defaults_confirmation_and_atomic_feedback(
     assert driver.observe(object_name="form.input.cycles").text == (
         "1" if decision == "confirm" else "7"
     )
+
+
+def test_terminal_failure_replaces_earlier_refresh_error(defaults_window, tmp_path):
+    ctrl, window, bias = defaults_window
+    context = ctrl.context_control
+    storage = context.read_context(
+        point=context.current_point_label()
+    ).capture_storage()
+    # Block native startup before acceptance, so the worker delivers its error.
+    (storage.result_path / "workflows").touch()
+    driver = ComponentDriver(window)
+    toggle_tab_family(driver)
+    control = ctrl.workflow_control()
+    tab_id = control.open("synthetic")
+    driver.screenshot(tmp_path / "01-open.png")
+
+    bias.read_failure = OSError("synthetic refresh failure")
+    driver.click("Refresh")
+    driver.screenshot(tmp_path / "02-refresh-failed.png")
+    assert driver.observe(object_name="workflow.message").text == (
+        "Device 'bias' read failed: synthetic refresh failure"
+    )
+    bias.read_failure = None
+
+    # Start from the shared external seam: clicking Start here would clear
+    # this pane's Refresh failure before the worker delivers its terminal error.
+    control.start(tab_id, uuid4().hex)
+    qt_until(
+        lambda: any(
+            w.text == "Refresh" and w.enabled for w in driver.visible().widgets
+        ),
+        label="external startup failure settled and Refresh re-enabled",
+    )
+    driver.screenshot(tmp_path / "03-workflow-failed.png")
+    assert "Not a directory" in driver.observe(object_name="workflow.message").text
 
 
 def test_successful_form_commands_restore_terminal_failure(defaults_window, tmp_path):

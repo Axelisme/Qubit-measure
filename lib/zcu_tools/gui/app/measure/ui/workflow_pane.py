@@ -132,6 +132,7 @@ class WorkflowPane(QWidget):
     def _add_feedback(self, parent: QWidget, column: QVBoxLayout) -> None:
         self._command_error: str | None = None
         self._command_notice: str | None = None
+        self._terminal_error_run_id: str | None = None
         self._message = QLabel(parent)
         self._message.setObjectName("workflow.message")
         self._message.setWordWrap(True)
@@ -289,10 +290,19 @@ class WorkflowPane(QWidget):
         )
         self._project_controls(snapshot, lifecycle, idle=idle)
         self._refresh_discard()
+        self._project_feedback(snapshot)
+        self._project_question(snapshot)
+
+    def _project_feedback(self, snapshot: WorkflowTabSnapshot) -> None:
+        failed_run_id = snapshot.run_id if snapshot.error is not None else None
+        if failed_run_id is not None and failed_run_id != self._terminal_error_run_id:
+            # New terminal delivery supersedes local feedback; polls do not.
+            self._command_error = None
+            self._command_notice = None
+        self._terminal_error_run_id = failed_run_id
         self._message.setText(
             self._command_error or snapshot.error or self._command_notice or ""
         )
-        self._project_question(snapshot)
 
     def _project_controls(
         self, snapshot: WorkflowTabSnapshot, lifecycle: str, *, idle: bool
