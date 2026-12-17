@@ -80,7 +80,7 @@ Widget 需提示或確認時收 [`DialogPresenter`](widgets/dialog_presenter.py)
 
 ## Callback lifetime (`lifetime.py`)
 
-用 [`LifetimeScope`](lifetime.py) 登記 callback、Qt connection、timer、event filter 或 Matplotlib cid。`callback` 在退休後是 no-op；`connect` 保留 Qt 的尾端參數配合，QObject method 用弱 receiver。`install_event_filter` 用可解除的 Qt proxy，Python 屬性已由 GC 清除時不轉送。 撤回及失敗重試的細節見 `close()` docstring。[ADR-0067〈GUI callback lifetime〉](../../../docs/adr/0067-gui-application.md#gui-callback-lifetime)規定換 view 和關閉的順序，[程式碼品質〈GUI 回呼與拆除〉](../../../docs/code-quality.md#gui-回呼與拆除)說明登記方法。
+用 [`LifetimeScope`](lifetime.py) 登記 callback、Qt connection、timer、event filter 或 Matplotlib cid。`callback` 在退休後是 no-op；`connect` 保留 Qt 的尾端參數配合，QObject method 用弱 receiver。`install_event_filter` 用可解除的 Qt proxy。兩者在 Python 端已由 GC 清除、C++ 物件仍在等 `deleteLater()` 時都不轉送。撤回及失敗重試的細節見 `close()` docstring。[ADR-0067〈GUI callback lifetime〉](../../../docs/adr/0067-gui-application.md#gui-callback-lifetime)規定換 view 和關閉的順序，[程式碼品質〈GUI 回呼與拆除〉](../../../docs/code-quality.md#gui-回呼與拆除)說明登記方法。
 
 ## EventBus Lifecycle
 

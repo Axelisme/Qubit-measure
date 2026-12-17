@@ -461,8 +461,7 @@ Notebook 的 Run 不把 acquisition metadata 寫入 `source.metadata`，該欄�
 
 Fluxdep 接受時透過一般 record writeback 保存原始擬合 half、integer、正的 period 與被掃 device。
 Point proposal 分開提出被掃儀器的 signed period 與預設勾選的 offset，其他 periods 不變。
-Offset 以擬合 half 對應 flux 0.5，扣除其他有 period 且 snapshot 有值的儀器貢獻。
-被掃儀器的值由擬合 half 覆蓋一次。Note 列其他儀器值與扣除貢獻，包含值為 0 者，缺席儀器不列。
+方向與 offset 的整數分支由 `analysis.flux.calibrate_device` 決定，adapter 不重算。寫回使用擬合 half，不另計被掃儀器的 Run-start 值。兩種 note 與預選規則見 [Measure support〈Fluxdep writeback〉](support/measure/README.md#fluxdep-writeback)。
 這不同於[獨立 Fluxdep app 的 predictor 匯出與選填寫回](../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)，後者不改 component offset。
 
 分析 caller 可用 `resources.record_table.flux_from_frame`，逐列依 explicit flux、新 row-frame、caller fallback 換算。

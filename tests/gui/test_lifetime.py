@@ -1,8 +1,11 @@
 """Lifetime callbacks retire before reverse-order, retryable cleanup."""
 
+import gc
+import weakref
+
 import pytest
 from qtpy.QtCore import QCoreApplication, QEvent
-from qtpy.QtWidgets import QPushButton
+from qtpy.QtWidgets import QPushButton, QWidget
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.events import SocChangedPayload
@@ -82,6 +85,34 @@ def test_qt_connection_adapts_unused_signal_arguments_and_retires(qapp):
     button.click()
     assert calls == ["click"]
     button.deleteLater()
+
+
+class _CyclicOwner(QWidget):
+    def __init__(self, calls: list[str]) -> None:
+        super().__init__()
+        self.retained = self  # Only cyclic GC can collect the Python side.
+        self.button = QPushButton(self)
+        self.scope = LifetimeScope(self)
+        self.scope.connect(self.button.clicked, lambda: calls.append("click"))
+
+
+def test_collected_owner_ignores_signals_from_qt_objects_awaiting_deletion(qapp):
+    calls: list[str] = []
+    trigger = QPushButton()
+    owner = _CyclicOwner(calls)
+    # Qt relays this click natively, so it still reaches the button after GC.
+    trigger.clicked.connect(owner.button.click)
+    trigger.click()
+    assert calls == ["click"]
+    owner.deleteLater()  # Qt now owns the C++ objects until DeferredDelete.
+    collected = weakref.ref(owner)
+    del owner
+    gc.collect()
+    assert collected() is None
+    trigger.click()
+    assert calls == ["click"]
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    trigger.deleteLater()
 
 
 def test_failed_close_keeps_callbacks_inactive_and_retries_only_unfinished_cleanup():

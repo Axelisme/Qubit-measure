@@ -205,9 +205,9 @@ def h_workflow_tunables(
 def h_workflow_cancel(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    """Cancel one native scope and retain the existing workflow snapshot."""
+    """Cancel params.scope, the workflow root by default; retain the snapshot."""
     run_id = str(params["run_id"])
-    scope, expected = cancel_scope_arguments(params, default="workflow")
+    scope, expected = cancel_scope_arguments(params)
     with _workflow_errors():
         result = adapter.workflow_control.cancel(run_id, scope, expected=expected)
         return {**_snapshot(_run(adapter.workflow_control, run_id)), **asdict(result)}
@@ -283,8 +283,6 @@ def h_workflow_answer(
     The owner, not this adapter, owns answer typing and lifecycle rules.
     """
     run_id = str(params["run_id"])
-    if "answer" not in params:
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "answer is required")
     answer = TypeAdapter(JsonValue).validate_python(params["answer"])
     with _workflow_errors():
         tab = _run(adapter.workflow_control, run_id)

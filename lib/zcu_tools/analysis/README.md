@@ -76,7 +76,8 @@
 | --- | --- |
 | 用已讀裝置值求 flux | `flux_from_device_values` |
 | 固定其他裝置，求一台在目標 flux 的讀值 | `device_value_at_flux`，half 傳 0.5，integer 傳 0；不使用所選裝置目前的值。 |
-| 用目標 flux 扣除各裝置貢獻求 offset | `offset_for_flux` |
+| 用目標 flux 扣除各裝置貢獻求未約化 offset | `offset_for_flux` |
+| 從單次掃描的 half 與 period 大小校準一台裝置 | `calibrate_device`，依已存的 period 與 offset 定方向及整數分支。只回傳該裝置的 signed period、新 offset 與可供比較的候選 offset，不修改輸入。 |
 | 同時求多台裝置的原生值 | `solve_device_values`，須明填 frame 中其他裝置的固定值。 |
 
 [`require_matching_device_unit`](flux.py) 要求字串完全相同，`None` 只當 `native`；聯立求解用這條規則。[`require_compatible_device_units`](flux.py) 按 [ADR-0072 的分析單位相容規則](../../../docs/adr/0072-module-boundaries.md#裝置快照與分析投影)處理未記錄的標籤。空值 `None` 也表示未記錄。兩個入口都不換算。

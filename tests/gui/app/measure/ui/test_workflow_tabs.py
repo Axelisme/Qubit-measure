@@ -308,6 +308,52 @@ def test_workflow_pane_shows_single_active_leaf_once(workflow_window, tmp_path):
     assert not driver.observe(object_name="workflow.live_paths").visible
 
 
+def test_failed_run_shows_author_error_until_the_next_run(workflow_window, tmp_path):
+    ctrl, window = workflow_window
+    endings = iter(("fail", "finish", "wait"))
+
+    @workflow("endings", "Synthetic author endings")
+    async def script(env: WorkflowEnv[None], plan: Native, tun: Live[Native]) -> None:
+        ending = next(endings)
+        if ending == "fail":
+            raise ValueError("Q1 line not found between 4.1 and 4.3 GHz")
+        if ending == "wait":
+            await env.ask(Choose())
+
+    ctrl.workflow_control().configure(
+        (
+            WorkflowAttachment(
+                script=script,
+                plan_model=Values,
+                knobs_model=Values,
+                plan_to_cfg=lambda form, env, snapshot: Native(value=form.value),
+                knobs_to_cfg=lambda form: Native(value=form.value),
+                seed=lambda plan, form: None,
+            ),
+        )
+    )
+    driver = ComponentDriver(window)
+    toggle_tab_family(driver)
+    driver.select_menu("New Tab ▾", ("endings",))
+
+    def run_to(lifecycle: str, *, stop: bool = False) -> str:
+        qt_until(lambda: "Start" in _controls(driver), label="idle workflow controls")
+        driver.click("Start")
+        if stop:
+            qt_until(lambda: _status(driver, "waiting"), label="author Ask")
+            driver.click("Stop")
+        qt_until(
+            lambda: _status(driver, lifecycle) and "Start" in _controls(driver),
+            label=f"{lifecycle} delivery",
+        )
+        _shot(driver, tmp_path, f"ending-{lifecycle}")
+        return driver.observe(object_name="workflow.message").text
+
+    assert run_to("failed") == "ValueError: Q1 line not found between 4.1 and 4.3 GHz"
+    assert run_to("done") == ""
+    assert run_to("cancelled", stop=True) == ""
+
+
 def test_workflow_pane_keeps_active_chain_and_two_live_leaves(
     workflow_window, tmp_path
 ):
