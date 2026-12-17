@@ -286,7 +286,6 @@ class SingleFluxoniumSource:
         )
         self.engine = Engine(workers=1) if runtime.engine is None else runtime.engine
         self._history = runtime.history
-        # Track batch switches for raw-plan retirement without retaining a preparation.
         self._session: SingleFluxoniumAcquire | None = None
         self._source_device = devices.get_all_devices().get(
             settings.dc_bias.source.name
