@@ -1,0 +1,51 @@
+"""Control onset queries use absolute support and the requested DC flux."""
+
+import numpy as np
+from numpy.testing import assert_array_equal
+from zcu_tools.simulate.evolution import (
+    DriveTrack,
+    EnvelopeSpec,
+    FluxSchedule,
+    FluxWaveform,
+    TimelineBatch,
+    first_control_ns,
+)
+
+
+def test_first_microwave_control_in_each_points_readout_interval():
+    track = DriveTrack(
+        "d",
+        np.array([6.0, 12, 6, 10, 18]),
+        np.array([6.0, 2, 0, 5, 2]),
+        np.ones(5),
+        np.zeros(5),
+        np.zeros(5),
+        (EnvelopeSpec("constant"),),
+        np.zeros(5, dtype=np.int64),
+        np.array([True, True, True, False, True]),
+    )
+    flux = FluxSchedule(np.arange(6), np.zeros(5), np.zeros((5, 1), dtype=np.int64))
+    batch = TimelineBatch(np.arange(5), (track,), flux, np.full(5, 20.0))
+    assert_array_equal(
+        first_control_ns(batch, 10.0, 18.0, dc_flux=np.array([0.3])),
+        [10, 12, 18, 18, 18],
+    )
+
+
+def test_flux_control_uses_held_levels_and_interpolated_departure_from_dc():
+    flux = FluxSchedule(
+        np.array([0, 2, 3, 4, 5]),
+        np.array([0.0, 12, 0, 0, 0]),
+        np.array([[0], [1], [0], [0], [0]]),
+    )
+    waveform = FluxWaveform(
+        np.array([0, 1, 4, 7, 10]),
+        np.array([0.0, 0, 13, 15, 0, 12, 16, 0, 8, 12]),
+        np.array(
+            [[0.3], [0.3], [0.3], [0.31], [0.31], [0.31], [0.3], [0.3], [0.31], [0.3]]
+        ),
+    )
+    batch = TimelineBatch(np.arange(4), (), flux, np.full(4, 20.0), waveform)
+    assert_array_equal(
+        first_control_ns(batch, 10.0, 18.0, dc_flux=np.array([0.3])), [12, 13, 10, 10]
+    )
