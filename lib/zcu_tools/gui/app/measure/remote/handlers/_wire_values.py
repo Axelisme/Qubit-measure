@@ -13,11 +13,12 @@ from zcu_tools.experiment.scope import parse_cancel_scope
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
 
-def cancel_scope_arguments(
-    params: Mapping[str, object], *, default: str
-) -> tuple[str, int | None]:
-    """Decode scope primitives and translate shared resolver syntax errors."""
-    scope, expected = params.get("scope", default), params.get("expected")
+def cancel_scope_arguments(params: Mapping[str, object]) -> tuple[str, int | None]:
+    """Decode scope primitives and translate shared resolver syntax errors.
+
+    params come from dispatch, where the method entry requires or defaults scope.
+    """
+    scope, expected = params["scope"], params.get("expected")
     if not isinstance(scope, str) or (
         expected is not None and not isinstance(expected, int)
     ):
