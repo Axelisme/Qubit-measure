@@ -41,6 +41,11 @@ class ReadoutChainSums:
     """
 
 
+def complex_statistic(rows: NDArray[np.float64], index: int) -> NDArray[np.complex128]:
+    """Combine real and imaginary columns at zero-based indices index and index + 1."""
+    return rows[..., index] + 1j * rows[..., index + 1]
+
+
 def readout_chain_round_sums(reads: NDArray[np.float64]) -> ReadoutChainSums:
     """Return one round's sums from reads of shape (points, cycles, 16, 2).
 
