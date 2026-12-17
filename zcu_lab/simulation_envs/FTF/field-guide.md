@@ -267,6 +267,17 @@ Flux 線不可與另一 flux loop、任一 `drive_lines`、`readout.drive` 或�
 `1 - (1 - sum(A)) * exp(-t/tau_ns) - sum(A * exp(-t/tau_k))`。
 `tau_ns=0` 時，base exponential 在 t≥0 消失。
 濾波不承接前一 shot 的記憶，也不從校準值推定增益適用範圍。
+
+目前 FTF 不支援快磁通線的失真。`tau_ns` 留 0，`distortion_terms` 留空，快磁通只用恆幅方波。
+載入器仍接受其他值，但結果不可信，而且很慢：
+
+- 沒有微波時，連續變化的前緣不計非絕熱躍遷。從半磁通跳 0.08 Phi0、`tau_ns` 為 2 時，一階微擾估計單一前緣漏掉約 17%（F1）到 21%（F2）的躍遷。
+- `3c8917c58` 以 40 ns cosine 升降沿跑 `fastflux/distortion/acc_phase`。表單預設 gain 1.0 因相位積分不收斂而失敗；gain 0.1 在 Colab CPU High-RAM 實測每點約 3.6 秒。
+
+微波播放期間磁通跳變時沒有可用的算法，所以 `fastflux/distortion` 的三個實驗用方波也不能在 FTF 上 Run。
+Single fluxonium 能跑失真，但有[速度與前緣誤差的限制](../single_fluxonium/field-guide.md#fast-flux-edge-limits)。
+使用者 2026-12-17 裁定，原因是加入失真會讓 FTF 的 Run 太慢。
+
 Program 提供 pulse envelope、gain 與時間，DC snapshot 仍由 `dc_bias` 決定。
 
 標準 preset 啟用 F1/gen1 與 F2/gen4。Entry 範本把 Q1／Q2 的 `wiring.lo_flux_ch` 指向這兩個 generator。Coupler 預設只有 DC source，沒有序列內磁通線。

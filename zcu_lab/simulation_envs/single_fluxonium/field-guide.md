@@ -45,6 +45,27 @@ negative. Tails continue within each independent shot until readout.
 The planner samples flux at 2 ns plus delayed events; interpolation is linear.
 Bath segments use the configured `bath_segment_ns` and quantized 1e-3 Phi0 levels.
 
+<a id="fast-flux-edge-limits"></a>
+
+### Fast-flux edge limits
+
+The default line filters every fast-flux pulse, so even a square pulse has continuous edges.
+While no microwave tone plays, the simulator treats these edges as adiabatic and omits g-to-e transitions.
+
+The table compares the e population left by a 100 ns square pulse from half flux with an independent
+Schrödinger integration. Both start in g without dissipation and end 1 µs after the pulse.
+
+| Flux pulse gain | Independent integration | Simulator |
+| --- | --- | --- |
+| 0.3 | 2.8% | 0 |
+| 0.5 | 5.2% | 0 |
+| 1.0 | 13.1% | 0 |
+
+Runs are also slow. On a Colab CPU High-RAM host with one worker and six points, the second Run in a process
+took 5.9 s per point for `fastflux/distortion/acc_phase` and 2.6 s for `fastflux/distortion/freq`, both at gain 0.3.
+Four points of `twotone/reset/flux/gain` with a 20 µs pulse at gain 1.0 did not finish two Runs in 420 s.
+All numbers were measured at `56ea64240`. On 2026-12-18 the user decided to document these limits instead of changing the simulator.
+
 ## Readout and limitations
 
 Bare cavity frequency and charge coupling use GHz.
