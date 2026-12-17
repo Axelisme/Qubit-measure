@@ -96,7 +96,7 @@ def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
             ),
         )
         try:
-            program = read_program(env)
+            program = read_program(env, post_herald_drive=True)
             program.acquire(env.soc, progress=False)
             request = env.soc.binding.rounds[0].acquire
             snapshot = source.snapshot()

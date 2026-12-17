@@ -6,7 +6,7 @@
 
 每輪 [`SixFluxoniumSource.snapshot()`](runtime.py) 記七個原生電流與完整六系統設定身分。[`reduced_flux`](runtime.py) 用 `(I_coil - coil_offset)/coil_period + (I_local - offset)/period` 算各顆的約化磁通；前項共用同一 coil 電流，各顆用自己的 offset 和 period。Six 把結果交成每個 single source 的 `offset_phi0`，並將 `flux_per_unit` 設為零，避免再加一次 local 電流的貢獻。Coil 改動也會更新數值準備。移除或更名 registry 項目不換掉已綁定的 driver，也不恢復 startup 值。Program 的取數接縫與逐輪輸入見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#真實-acquire-與模擬邊界)和 [ADR-0097](../../../../../docs/adr/0097-simulation-environment.md#每輪輸入)。
 
-六腔依序準備，[與單腔相同的 `workers` 選項](../../single_fluxonium/environment/README.md#執行資源)只決定每個 Engine 的寬度，不決定並行腔數。`history` 若有給，由六個來源及後續重建借用；省略則每腔各自持有。`families` 套用到各腔，只允許指定的 evolution 族。借用 history 的壽命及 allowlist 的失敗條件，同 [Single 的 Python 接縫](../../single_fluxonium/environment/README.md#reuse-and-lifetime)。
+六腔依序準備，[與單腔相同的 `workers` 選項](../../single_fluxonium/environment/README.md#執行資源)只決定每個 Engine 的寬度，不決定並行腔數。`history` 若有給，由六個來源及後續重建借用；省略則每腔各自持有。`families` 限制各腔送進演化的區段；沒有控制的讀出間隔只用跳躍率閉式解，不選路。借用 history 的壽命及 allowlist 的失敗條件，同 [Single 的 Python 接縫](../../single_fluxonium/environment/README.md#reuse-and-lifetime)。
 
 ## Routing and acquisition
 
@@ -25,7 +25,7 @@
 
 Integrated 結果保留各腔的邊際類別 counts，各腔各點總數都是 reps。[`combine_integrated`](results.py) 用合併的累計 count 邊界接合各軸。每點至多 `1 + sum(axis_sizes - 1)` 個 bins；`axis_sizes` 取各腔最大類別軸寬，至少是保留能階數。沒有投影時，六個 21 階模型用 121 bins，不展開成 `21**6`。這是邊際統計的表示，不是聯合量子態，也不是聯合 raw shot 樣本。
 
-Raw 由 [`IndependentRawShots`](results.py) 保留各腔獨立的 ADC 輸入與原點映射，之後物化成原 request layout；環境關閉後仍可讀。Raw 與 decimated 都用 ADC 的物理抽樣，不從上述邊際 histogram 重建。Six 不使用 single standalone 的 raw plan memo。
+Raw 由 [`IndependentRawShots`](results.py) 保留各腔獨立的 ADC 輸入與原點映射，之後物化成原 request layout；環境關閉後仍可讀。Raw 與 decimated 都用 ADC 的物理抽樣，逐腔依 [Single 的投影鏈](../../single_fluxonium/environment/README.md#投影近似)接續讀窗內的跳躍，不從上述邊際 histogram 重建。Six 不使用 single standalone 的 raw plan memo。
 
 <a id="cache-budgets"></a>
 

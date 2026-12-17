@@ -30,6 +30,7 @@ from zcu_tools.simulators.six_fluxonium.environment.runtime import SixFluxoniumS
 
 from tests.core._simulation import TIME_BASE, single_point_template, tick_tuple, ticks
 from tests.program._profiles import profile_soccfg
+from tests.simulators._controls import interval_drive
 from tests.simulators._sources import six_engines as six_engines
 from tests.simulators.six_fluxonium.config._data import six_document
 
@@ -107,7 +108,9 @@ def projection_environment() -> Generator[
         env.close()
 
 
-def repeated_mux_program(env: SimulationEnvironment, *, reads=2, reps=4096):
+def repeated_mux_program(
+    env: SimulationEnvironment, *, reads=2, reps=4096, controlled=False
+):
     readout = MuxReadoutCfg(
         gen_ch=0,
         nqz=1,
@@ -123,6 +126,9 @@ def repeated_mux_program(env: SimulationEnvironment, *, reads=2, reps=4096):
     builder = TimelineBuilder(env.soccfg, reps=reps, initial_delay=0, relax_delay=0)
     with builder.repeat("reads", reads):
         builder.emit(module)
+        if controlled:
+            for channel in (1, 2):
+                builder.emit(interval_drive(channel))
         builder.timeline_inc(0.096)
     builder.delay_by_timeline()
     return builder.build()
@@ -132,7 +138,7 @@ def test_two_cavity_heralds_keep_conditional_and_independent_shot_histories(
     projection_environment,
 ):
     env, source = projection_environment
-    program = repeated_mux_program(env)
+    program = repeated_mux_program(env, controlled=True)
     program.acquire(env.soc, progress=False)
     request = env.soc.binding.rounds[0].acquire
     result = source.execute(RoundRequest(request, source.snapshot(), 0))

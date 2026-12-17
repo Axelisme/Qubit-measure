@@ -32,6 +32,7 @@ from zcu_tools.simulators.six_fluxonium.environment.routing import route_request
 
 from tests.core._simulation import TIME_BASE, tick_array, tick_tuple
 from tests.program._profiles import profile_soccfg
+from tests.simulators._controls import interval_drive
 from tests.simulators._engine import controlled_engine
 from tests.simulators._sources import own_environment, record_engines
 from tests.simulators._sources import six_engines as six_engines
@@ -50,7 +51,7 @@ def routing_settings():
     return parse_six_fluxonium(document)
 
 
-def read_program(env, *, gain=0.1):
+def read_program(env, *, gain=0.1, controlled=False):
     readout = MuxReadoutCfg(
         gen_ch=0,
         nqz=1,
@@ -65,6 +66,9 @@ def read_program(env, *, gain=0.1):
     builder = TimelineBuilder(env.soccfg, reps=8, initial_delay=0, relax_delay=0)
     with builder.repeat("reads", 2):
         builder.emit(readout.build("readout"))
+        if controlled:
+            for channel in (1, 2):
+                builder.emit(interval_drive(channel))
         builder.timeline_inc(0.096)
     builder.delay_by_timeline()
     return builder.build()
@@ -251,7 +255,7 @@ def test_source_passes_cavity_spans_and_honors_engine_reuse_answer():
             config, env.devices, history=history, families={"t4"}
         )
         try:
-            program = read_program(env)
+            program = read_program(env, controlled=True)
             program.acquire(env.soc, progress=False)
             request = env.soc.binding.rounds[0].acquire
             source.execute(RoundRequest(request, source.snapshot(), 0))

@@ -28,6 +28,7 @@ from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment import runtime, six_fluxonium
 
 from tests.program._profiles import profile_soccfg
+from tests.simulators._controls import interval_drive
 from tests.simulators._telemetry import TelemetryEngine, WorkClock
 from tests.simulators.six_fluxonium.config._data import six_document
 
@@ -142,6 +143,8 @@ def test_six_sources_write_one_acquire_record(
         ).build("mux")
         with builder.repeat("reads", 2):
             builder.emit(readout)
+            for channel in range(1, 7):
+                builder.emit(interval_drive(channel))
             builder.timeline_inc(0.096)
     else:
         frequencies = [

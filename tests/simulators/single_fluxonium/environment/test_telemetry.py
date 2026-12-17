@@ -145,7 +145,13 @@ def test_acquire_writes_one_layered_record(
     )
     modules: list[Module] = [drive.build("mw"), readout.build("ro")]
     if projective:
-        modules.extend([SoftDelay("wait", 0.016), readout.build("terminal")])
+        modules.extend(
+            [
+                drive.build("interval"),
+                SoftDelay("wait", 0.016),
+                readout.build("terminal"),
+            ]
+        )
     program = compile_modules(
         env.soccfg, modules=modules, reps=2, initial_delay=0, relax_delay=0
     )
