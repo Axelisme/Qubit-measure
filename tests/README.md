@@ -194,7 +194,7 @@ uv run --directory "$PWD" --no-sync -- python -m tests.simulate.evolution.contra
 
 **規則。** 改到實驗 adapter 提供給 GUI 的 Analyze 或 PostAnalyze 選項、摘要行或寫回提案時，在 task scratch 用合成的 Run 與分析結果直接呼叫 [adapter 的公開方法](../zcu_lab/v2/measure-authoring.md#readout-分析與-writeback)。合成資料要走到這次改的分支。核對選項的預設、摘要文字，以及每筆提案的目標、數值、誤差、`selected` 與 `note`，不執行 Apply。
 
-Probe 直接呼叫 core 的分析，快照只比 Form、preview 與 cfg，兩者都看不到這段。例如讀出鏈 T1 只定出上限時，把 95% 上限當成 T1 提議寫回，兩種驗收仍會通過。
+Probe 直接呼叫 core 的分析，快照只比 Form、preview 與 cfg，兩者都看不到這段。例如讀出鏈 T1 的標準誤大於 T1 時，若仍預先勾選 T1 與樣本紀錄，兩種驗收仍會通過。
 
 **依據。** 使用者 2026-12-16 裁定，適用全 repo 的實驗定義。
 
