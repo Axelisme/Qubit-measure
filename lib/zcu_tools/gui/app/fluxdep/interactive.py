@@ -82,7 +82,7 @@ class OneTonePickContext:
 
     spectrum_name identifies the OneTone spectrum. plugin supplies threshold
     actions and native point results. session holds the committed threshold
-    and peak indices, with single-level undo.
+    and peak indices, with Undo and Redo.
     """
 
     spectrum_name: str
@@ -96,7 +96,7 @@ class TwoTonePickContext:
 
     spectrum_name identifies the TwoTone spectrum. plugin owns the native
     device/GHz inputs and actions. session holds committed mask/settings/tools
-    and single-level undo.
+    with Undo and Redo.
     """
 
     spectrum_name: str
@@ -429,7 +429,7 @@ class FluxDepInteractiveOwner:
             record_undo=False,
         )
         if self.current_line_pick(event.name) is context:
-            context.session.clear_undo()
+            context.session.clear_history()
 
     def _updated(self, active: ActiveInteractiveContext) -> None:
         current = (
@@ -484,7 +484,7 @@ class FluxDepInteractiveOwner:
                 change = replace(change, regions=before)
             return replace(state, regions=regions, last_change=change)
 
-        context.session.clear_undo()
+        context.session.clear_history()
         if self.current_cross_selection() is context:
             context.session.commit(drop_name, record_undo=False)
 

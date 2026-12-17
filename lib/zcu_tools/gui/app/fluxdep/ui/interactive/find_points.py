@@ -265,7 +265,8 @@ class FindPointsWidget(QtWidgets.QWidget):
                 set_mode=self._set_mode,
                 choose_navigation=self._choose_navigation,
                 reset_view=self._reset_view,
-                undo=self._undo_edit,
+                undo=lambda: self._restore_edit(context.session.undo),
+                redo=lambda: self._restore_edit(context.session.redo),
                 erase_all=lambda: context.plugin.erase_all.execute(
                     context.session, None
                 ),
@@ -336,9 +337,9 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._spectrum_view.reset()
         self._render_cursor()
 
-    def _undo_edit(self) -> None:
+    def _restore_edit(self, restore: Callable[[], object]) -> None:
         self._discard_stroke()
-        self._context.session.undo()
+        restore()
 
     def _set_mode(self, mode: BrushMode) -> None:
         self._navigation_tool = None
@@ -718,6 +719,7 @@ class FindPointsWidget(QtWidgets.QWidget):
             state.width,
             navigating=self._navigation_tool is not None,
             can_undo=self._context.session.can_undo(),
+            can_redo=self._context.session.can_redo(),
         )
 
     def _show_committed(self) -> None:

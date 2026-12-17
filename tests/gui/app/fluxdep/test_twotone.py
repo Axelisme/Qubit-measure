@@ -99,6 +99,8 @@ def test_stroke_commits_once_and_undo_restores_selection(
     actual = session.snapshot()
     assert actual.mask.any() and not actual.mask.all()
     np.testing.assert_array_equal(session.undo().mask, before.mask)
+    if mode == "select":
+        assert session.undo().mask.all()
     assert not session.can_undo()
 
 
@@ -184,7 +186,7 @@ def test_erase_and_restore_all_ignore_the_brush_mode_and_undo_separately(
     assert session.snapshot().mode == "erase"
 
     assert not session.undo().mask.any()
-    assert not session.can_undo()
+    assert session.undo().mask.all()
 
 
 def test_brush_tool_accepts_a_wide_radius_and_uses_it_to_erase(

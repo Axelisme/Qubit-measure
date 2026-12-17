@@ -15,7 +15,10 @@ from qtpy.QtCore import Qt
 from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
-from zcu_tools.gui.app.fluxdep.event_bus import FluxJumpChangedPayload
+from zcu_tools.gui.app.fluxdep.event_bus import (
+    FluxJumpChangedPayload,
+    SpectrumChangedPayload,
+)
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 
@@ -168,8 +171,60 @@ def test_numeric_line_edit_publishes_and_undo_restores_both_lines(
     driver.click("Undo")
     assert driver.text_input(object_name=half).text == "0.25"
     assert driver.text_input(object_name=integer).text == "0.75"
-    assert not driver.observe("Undo").enabled
+    assert driver.observe("Undo").enabled
     driver.screenshot(evidence / "j2-values-undo.png")
+
+
+def test_align_replays_lines_without_replaying_magnitude(
+    alignment_source_view, tmp_path: Path
+) -> None:
+    driver, _, _ = alignment_source_view
+    evidence = Path(os.environ.get("FLUXDEP_HISTORY_EVIDENCE", str(tmp_path)))
+    half = "fluxdep.picker.half"
+    integer = "fluxdep.picker.integer"
+    assert not driver.observe("Undo").enabled
+    assert not driver.observe("Redo").enabled
+    driver.screenshot(evidence / "align-01-initial.png")
+
+    driver.enter_text(object_name=half, value="0.25")
+    driver.screenshot(evidence / "align-02-half.png")
+    driver.enter_text(object_name=integer, value="0.75")
+    driver.screenshot(evidence / "align-03-integer.png")
+    driver.click("Magnitude only")
+    driver.screenshot(evidence / "align-04-magnitude.png")
+
+    for step, button, expected_half, expected_integer in (
+        (5, "Undo", "0.25", "0"),
+        (6, "Undo", "-0.5", "0"),
+        (7, "Redo", "0.25", "0"),
+        (8, "Redo", "0.25", "0.75"),
+    ):
+        driver.click(button)
+        assert driver.observe("Magnitude only").checked
+        assert driver.text_input(object_name=half).text == expected_half
+        assert driver.text_input(object_name=integer).text == expected_integer
+        assert driver.observe("Undo").enabled == (step != 6)
+        assert driver.observe("Redo").enabled == (step != 8)
+        driver.screenshot(evidence / f"align-{step:02}-{button.lower()}.png")
+
+
+def test_align_history_publishes_each_line_change_once(
+    alignment_source_view, composition
+) -> None:
+    driver, _, _ = alignment_source_view
+    ctrl, _ = composition
+    driver.enter_text(object_name="fluxdep.picker.half", value="0.25")
+    driver.enter_text(object_name="fluxdep.picker.integer", value="0.75")
+    driver.click("Magnitude only")
+
+    published: list[SpectrumChangedPayload] = []
+    subscription = ctrl.bus.subscribe(SpectrumChangedPayload, published.append)
+    try:
+        for expected, button in enumerate(("Undo", "Undo", "Redo", "Redo"), start=1):
+            driver.click(button)
+            assert len(published) == expected
+    finally:
+        subscription.unsubscribe()
 
 
 @pytest.fixture

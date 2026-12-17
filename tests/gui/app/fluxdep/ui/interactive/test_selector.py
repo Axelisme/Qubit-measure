@@ -18,6 +18,7 @@ from zcu_tools.gui.expected_error import FailedPreconditionError
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.fluxdep._window import picker_button
 
 
 @dataclass
@@ -86,7 +87,7 @@ def test_pointer_only_preview_release_once_and_outside_axes(selector):
 def shown_selector(qapp, cross_controller):
     context = cross_controller.interactive.begin_cross_selection()
     widget = SelectorWidget(context)
-    widget.resize(1000, 700)
+    widget.resize(1100, 700)
     widget.show()
     widget.activateWindow()
     qapp.processEvents()
@@ -143,6 +144,8 @@ def test_distance_text_accepts_unbounded_percent_and_rejects_invalid_edits(
     driver.press_key(Qt.Key.Key_End, object_name=slider)
     assert driver.text_input(object_name=field).text == "25"
     driver.screenshot(tmp_path / "04-distance-undo-restores-endpoint.png")
+    driver.click(undo)
+    assert driver.text_input(object_name=field).text == "0"
     assert not driver.observe(undo).enabled
 
 
@@ -290,6 +293,48 @@ def test_toolbar_erase_restore_and_undo_are_independent_of_brush_mode(
 
 _SPECTRUM = "fluxdep.picker.spectrum"
 _PICKER = "fluxdep.picker."
+
+
+def test_filter_history_replays_selected_points(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    evidence = Path(os.environ.get("FLUXDEP_HISTORY_EVIDENCE", str(tmp_path)))
+    status = _PICKER + "status"
+
+    def check(step: int, count: int, *, undo: bool, redo: bool) -> None:
+        expected = f"Selected {count}/4"
+        qt_until(
+            lambda: driver.observe(object_name=status).text.startswith(expected),
+            label=expected,
+        )
+        assert driver.observe(object_name=_PICKER + "undo").enabled == undo
+        assert driver.observe(object_name=_PICKER + "redo").enabled == redo
+        driver.screenshot(evidence / f"filter-{step:02}.png")
+
+    check(1, 4, undo=False, redo=False)
+    driver.click("Erase all")
+    check(2, 0, undo=True, redo=False)
+    driver.click("Restore all")
+    check(3, 4, undo=True, redo=False)
+
+    control = QtCore.Qt.KeyboardModifier.ControlModifier
+    driver.press_key(QtCore.Qt.Key.Key_Z, modifiers=control, object_name=_SPECTRUM)
+    check(4, 0, undo=True, redo=True)
+    driver.click(object_name=_PICKER + "undo")
+    check(5, 4, undo=False, redo=True)
+    driver.press_key(
+        QtCore.Qt.Key.Key_Z,
+        modifiers=control | QtCore.Qt.KeyboardModifier.ShiftModifier,
+        object_name=_SPECTRUM,
+    )
+    check(6, 0, undo=True, redo=True)
+    driver.click(object_name=_PICKER + "redo")
+    check(7, 4, undo=True, redo=False)
+    driver.press_key(QtCore.Qt.Key.Key_F1, object_name=_SPECTRUM)
+    hints = driver.observe(object_name=_PICKER + "key_hints")
+    assert hints.visible and "Ctrl+Z" in hints.text and "Ctrl+Shift+Z" in hints.text
+    driver.screenshot(evidence / "filter-08-keys.png")
 
 
 def test_brush_shortcuts_apply_in_flux_and_ghz(
@@ -472,7 +517,7 @@ def test_preview_presents_current_stroke_and_undo_inverse_geometry(selector):
     assert view is not None
     assert view.stroke_vertices == vertices and view.stroke_width == 0.02
     np.testing.assert_array_equal(view.removed_points, [[0.5, 4.5], [0.5, 4.5]])
-    context.session.undo()
+    picker_button(widget, "undo").click()
     backward = _preview_job(jobs, 2)
     backward.on_done(backward.compute())
     inverse = widget.preview_view()
@@ -491,7 +536,7 @@ def test_undo_after_opposite_strokes_uses_reverted_gesture(selector):
         context.session, BrushStroke(reverted, 0.04, "select")
     )
     assert widget.get_result().point_mask.all()
-    context.session.undo()
+    picker_button(widget, "undo").click()
     backward = _preview_job(jobs)
     backward.on_done(backward.compute())
     inverse = widget.preview_view()

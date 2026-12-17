@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 class OneToneWidget(InteractiveMplWidget):
-    """Present the published threshold and peaks and their single-step Undo."""
+    """Present the published threshold and peaks with Undo and Redo."""
 
     def __init__(
         self, context: OneTonePickContext, *, saved_points: NativePoints | None = None
@@ -65,6 +65,12 @@ class OneToneWidget(InteractiveMplWidget):
         self._undo.setObjectName(picker_object_name("undo"))
         self._undo.clicked.connect(lambda: self._execute(context.session.undo))
         self.controls_layout.addWidget(self._undo)
+        self._redo = QtWidgets.QPushButton("Redo")
+        self._redo.setObjectName(picker_object_name("redo"))
+        self._scope.connect(
+            self._redo.clicked, lambda: self._execute(context.session.redo)
+        )
+        self.controls_layout.addWidget(self._redo)
         self._info = QtWidgets.QLabel()
         make_label_selectable(self._info)
         self._info.setObjectName(picker_object_name("status"))
@@ -81,7 +87,7 @@ class OneToneWidget(InteractiveMplWidget):
             self._context.session.ensure_input_open()
         except FailedPreconditionError:
             self._present_committed()
-            for control in (self._threshold_slider, self._undo):
+            for control in (self._threshold_slider, self._undo, self._redo):
                 control.setEnabled(False)
             return False
         return True
@@ -108,6 +114,7 @@ class OneToneWidget(InteractiveMplWidget):
             self._committed = state
             self._present_committed()
             self._undo.setEnabled(self._context.session.can_undo())
+            self._redo.setEnabled(self._context.session.can_redo())
 
     def _present_committed(self) -> None:
         with QtCore.QSignalBlocker(self._threshold_slider):
@@ -153,5 +160,5 @@ class OneToneWidget(InteractiveMplWidget):
         self._scope.close()
         self._redraw_timer.stop()
         self._unsubscribe()
-        for control in (self._threshold_slider, self._undo):
+        for control in (self._threshold_slider, self._undo, self._redo):
             control.setEnabled(False)
