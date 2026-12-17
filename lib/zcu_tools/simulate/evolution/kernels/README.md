@@ -123,7 +123,7 @@ Anchor 資源在完整 inventory 排位置，再由實際已放行的 key 消費
 - 雙音 `floquet` 在 [`fourier_averages`](_floquet_frame.py)用 `SecularBathODE` 的 row-major 轉移係數建 Stark-frame bath 諧波；無轉移有逐元素快路。k=0、retained sideband 和 state-check 後的 modal playback 用同一 frame 浴數值，不取單音 Floquet 的半步 adapter。[_floquet_k0](_floquet_k0.py)擁有 frame 評估、k=0 admission 及播放；[_floquet_plan](_floquet_plan.py)持有 row plan，[_floquet_state_model](_floquet_state_model.py)建 residual 和 kick。
 - `slow_envelope` 用 owner 的浴數值和常數 Hamiltonian 組耗散 DC 的 row-major generator。非零載波用 owner 的 lab 浴半步；沒有同浴群組時走布居矩陣及逐元素相干衰減。
 - `dyson` 的模態準備、播放和耗散 guard 取同一浴。無同浴群組時保留逐元素衰減路徑。
-- [`_single_tone_bath`](_single_tone_bath.py)對保留驅動圖的各連通分量選 charge 原點。如果每條浴轉移的來源與目的 charge 差相等，就對相連密度區塊取常數矩陣指數；否則用 DOP853 積分同一個保留 Hamiltonian 和帶相對相位的轉移項。不按 Hamiltonian support 或小輸入相干裁剪浴。
+- [`_single_tone_bath`](_single_tone_bath.py)對保留驅動圖的各連通分量選 charge 原點。如果每條浴轉移的來源與目的 charge 差相等，就對相連密度區塊取常數矩陣指數。只有兩個不同的 dense 區塊經密度座標轉置對齊後，生成器有限且逐項精確共軛，且兩個輸入各自非零，才共用一個矩陣指數。分區只記錄非對角比對與對齊索引；每列重新核對實際對角。兩個輸入各自作用，不從其中一個區塊重建另一個。如果 charge 差無法一致，就用 DOP853 積分同一個保留 Hamiltonian 和帶相對相位的轉移項。不按 Hamiltonian support 或小輸入相干裁剪浴。
 - `multitone_rwa` 的常數與 sampled 路徑都用同一 owner 的 ODE 浴。在 H0 interaction picture 以轉移目的與來源的 Bohr 頻差計算相位，保留含任一浴端點的完整驅動矩形。
 
 | 共用的其他算法 | Owner |

@@ -77,9 +77,47 @@ class _Sector:
 
 
 @dataclass(frozen=True)
+class _PairedSectors:
+    left: _Sector
+    right: _Sector
+    right_aligned: NDArray[np.int64]
+
+    @property
+    def nbytes(self) -> int:
+        return self.left.nbytes + self.right.nbytes + self.right_aligned.nbytes
+
+    def apply(
+        self,
+        initial: NDArray[np.complex128],
+        result: NDArray[np.complex128],
+        duration_ns: float,
+    ) -> None:
+        left_state = initial[self.left.indices]
+        right_state = initial[self.right_aligned]
+        left_active = np.any(left_state)
+        right_active = np.any(right_state)
+        if left_active and right_active:
+            generator = self.left.generator
+            assert isinstance(generator, np.ndarray)  # Pairs contain only dense blocks.
+            operator = expm(generator * duration_ns)
+            result[self.left.indices] = operator @ left_state
+            if np.isfinite(operator).all():
+                # The partner has its own input, gathered and scattered in left order.
+                result[self.right_aligned] = (operator @ right_state.conj()).conj()
+                return
+            # Do not substitute a failed operator for the original partner solve.
+        elif left_active:
+            result[self.left.indices] = self.left.advance(left_state, duration_ns)
+        if right_active:
+            result[self.right.indices] = self.right.advance(
+                initial[self.right.indices], duration_ns
+            )
+
+
+@dataclass(frozen=True)
 class _ConstantBath:
     diagonal: NDArray[np.complex128]
-    sectors: tuple[_Sector, ...]
+    sectors: tuple[_Sector | _PairedSectors, ...]
 
     @property
     def nbytes(self) -> int:
@@ -90,6 +128,9 @@ class _ConstantBath:
     ) -> NDArray[np.complex128]:
         result = initial * np.exp(self.diagonal * duration_ns)
         for sector in self.sectors:
+            if isinstance(sector, _PairedSectors):
+                sector.apply(initial, result, duration_ns)
+                continue
             state = initial[sector.indices]
             if np.any(state):
                 result[sector.indices] = sector.advance(state, duration_ns)
@@ -248,19 +289,66 @@ class _SectorLayout:
         return _Sector(indices, dense)
 
 
+class _PairLayout(NamedTuple):
+    left: int
+    right: int
+    right_aligned: NDArray[np.int64]
+
+
+def _paired_layout(
+    sectors: tuple[_SectorLayout, ...], size: int
+) -> tuple[int | _PairLayout, ...]:
+    owners = np.full(size**2, -1, dtype=np.intp)
+    for index, sector in enumerate(sectors):
+        owners[sector.indices] = index
+
+    order: list[int | _PairLayout] = []
+    paired_rights: set[int] = set()
+    for left, sector in enumerate(sectors):
+        if left in paired_rights:
+            continue
+        if len(sector.indices) <= _MAX_DENSE_SECTOR:
+            rows, columns = np.divmod(sector.indices, size)
+            aligned = columns * size + rows
+            right = int(owners[aligned[0]])
+            if right > left:
+                partner = sectors[right]
+                if np.array_equal(np.sort(aligned), partner.indices):
+                    positions = np.searchsorted(partner.indices, aligned)
+                    block = sector.offdiagonal.toarray()
+                    other = partner.offdiagonal.toarray()[np.ix_(positions, positions)]
+                    if np.isfinite(block).all() and np.array_equal(block.conj(), other):
+                        aligned.setflags(write=False)
+                        order.append(_PairLayout(left, right, aligned))
+                        paired_rights.add(right)
+                        continue
+        order.append(left)
+    return tuple(order)
+
+
 @dataclass(frozen=True)
 class _ConstantStructure:
     bath_diagonal: NDArray[np.complex128]
     sectors: tuple[_SectorLayout, ...]
+    pair_order: tuple[int | _PairLayout, ...]
 
     @property
     def nbytes(self) -> int:
-        return self.bath_diagonal.nbytes + sum(
-            sector.indices.nbytes
-            + sector.offdiagonal.data.nbytes
-            + sector.offdiagonal.indices.nbytes
-            + sector.offdiagonal.indptr.nbytes
-            for sector in self.sectors
+        alignment = sum(
+            entry.right_aligned.nbytes
+            for entry in self.pair_order
+            if isinstance(entry, _PairLayout)
+        )
+        return (
+            self.bath_diagonal.nbytes
+            + alignment
+            + sum(
+                sector.indices.nbytes
+                + sector.offdiagonal.data.nbytes
+                + sector.offdiagonal.indices.nbytes
+                + sector.offdiagonal.indptr.nbytes
+                for sector in self.sectors
+            )
         )
 
     def bind(self, energies: NDArray[np.complex128]) -> _ConstantBath:
@@ -270,9 +358,26 @@ class _ConstantStructure:
             -2j * np.pi * (energies[:, None] - energies[None, :])
         ).ravel() + self.bath_diagonal
         diagonal.setflags(write=False)
-        return _ConstantBath(
-            diagonal, tuple(sector.bind(diagonal) for sector in self.sectors)
-        )
+        sectors = tuple(sector.bind(diagonal) for sector in self.sectors)
+        if len(self.pair_order) < len(sectors):
+            # Check the actual row, after the carrier and bath have been combined.
+            # Numerical symmetry of only the immutable off-diagonal is insufficient.
+            matrix = diagonal.reshape(energies.size, energies.size)
+            if np.isfinite(matrix).all() and np.array_equal(matrix, matrix.T.conj()):
+                playback: list[_Sector | _PairedSectors] = []
+                for entry in self.pair_order:
+                    if isinstance(entry, _PairLayout):
+                        aligned = entry.right_aligned.copy()
+                        aligned.setflags(write=False)
+                        playback.append(
+                            _PairedSectors(
+                                sectors[entry.left], sectors[entry.right], aligned
+                            )
+                        )
+                    else:
+                        playback.append(sectors[entry])
+                return _ConstantBath(diagonal, tuple(playback))
+        return _ConstantBath(diagonal, sectors)
 
 
 def _constant_structure(
@@ -300,7 +405,8 @@ def _constant_structure(
             sectors.append(
                 _SectorLayout(indices, _freeze(generator[indices, :][:, indices]))
             )
-    return _ConstantStructure(diagonal, tuple(sectors))
+    layouts = tuple(sectors)
+    return _ConstantStructure(diagonal, layouts, _paired_layout(layouts, len(h)))
 
 
 @njit(inline="always")

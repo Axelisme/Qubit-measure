@@ -152,7 +152,9 @@ def test_single_tone_grouped_rows_keep_their_carrier_gain_and_shift() -> None:
         np.zeros_like(rates),
         coherence_groups=(((1, 0, complex(line)), (3, 2, 1j * line)),),
     )
-    vector = np.array([1, 0, 1j, 0], dtype=complex) / np.sqrt(2)
+    # Populate the distinct conjugate sectors coupling 01 to 21 and 10 to 12.
+    vector = np.array([1, 0.27 + 0.13j, 1j, 0], dtype=complex)
+    vector /= np.linalg.norm(vector)
     initial = np.outer(vector, vector.conj())
     qubit = np.array([0, 0, 1, 1])
     shift = SegmentShift(
