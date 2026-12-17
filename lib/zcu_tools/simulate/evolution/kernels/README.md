@@ -44,7 +44,7 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 - [`T4`](t4.py)只收無 tone。布居用精確 semigroup；相干與 H0 相位、衰減和轉移一併計算。用實際輸入能把省略轉移的上界壓至 `0.01B` 時才只套衰減與相位。
 - [`AdiabaticMapKernel`](adiabatic_map.py)要求無 tone、有 waveform samples。布居按量化的列 bath 弛豫；相干在連續 eigenbasis 帶動力學和幾何相位。每個 knot interval 從 4 倍增到 4096 nodes，複數相位因子變化須 ≤ `B/10`；overlap < 0.25 再細分。達不到則數值失敗，不檢驗非絕熱躍遷、交叉或簡併。連續列間 scheduler 保留實際端點基底，轉其他族時才轉量化基底。
 - [`FluxDOP853Kernel`](flux_dop853.py)要求有 tone、有 waveform samples。積分完整 `H(flux(t))`，每列以固定量化浴基底套用 ODE，沒有 midpoint 凍結。停點及局部容差同 direct solver。
-- [`SlowEnvelopeKernel`](slow_envelope.py)要求單個恆幅 tone，`|f| < 0.03 GHz`，不依 `B` 自動調精度。有浴非零載波在兩個 secular 浴半步之間保留步內載波相位。步數取 `ModelSource.slow_envelope_segments_per_period` 設定的載波下限（預設每週期 20）與群組浴分裂下限的較大值，不按 midpoint 曲率加步。無浴非零載波仍用 midpoint unitary 和曲率加步。耗散 DC 直接取常數 Lindblad channel，不分浴半步；無浴 DC 只做一次 unitary。舊的 `1e-2` 是布居校準預算，不是 full-density 驗收。
+- [`SlowEnvelopeKernel`](slow_envelope.py)要求單個恆幅 tone，`|f| < 0.03 GHz`，不依 `B` 自動調精度。有浴非零載波在兩個 secular 浴半步之間保留步內載波相位。步數取 `ModelSource.slow_envelope_segments_per_period` 設定的載波下限（預設每週期 20）與群組浴分裂下限的較大值，不按 midpoint 曲率加步。準備時計算最多 32 步一批的 midpoint 與相位修正 Hermitian 指數，仍逐步依原順序夾浴半步。無浴非零載波仍用 midpoint unitary 和曲率加步。耗散 DC 直接取常數 Lindblad channel，不分浴半步；無浴 DC 只做一次 unitary。舊的 `1e-2` 是布居校準預算，不是 full-density 驗收。
 
 ### 恆幅單音
 
