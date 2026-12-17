@@ -17,6 +17,7 @@ from .macro.readout import ReadoutEmission
 from .modules.readout import MuxReadout, PulseReadout, classification_processor
 from .readout_labels import emission_label
 from .readout_observation import ReadoutPath, observe_readout_paths
+from .table_param import TableParam
 from .timeline import TimelineProgramV2
 
 _QUADRATIC_IQ_WIDTH = 6
@@ -236,7 +237,11 @@ def _resolve_path(
         raise ValueError(f"{_path_description(path)}: {error}") from error
 
 
-def _parameter_key(value: float | QickParam) -> tuple[float, dict[str, float]]:
+def _parameter_key(
+    value: float | QickParam,
+) -> tuple[float, dict[str, float]] | tuple[str, tuple[float, ...]]:
+    if isinstance(value, TableParam):
+        return value.loop, value.values
     return (value.start, value.spans) if isinstance(value, QickParam) else (value, {})
 
 

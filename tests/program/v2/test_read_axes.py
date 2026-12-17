@@ -239,6 +239,32 @@ def test_branch_adc_setting_mismatch_names_cases_and_field(field, value):
         v2.shot_sums(prog, [v2.IQ("selected")])
 
 
+@pytest.mark.parametrize("different_table", [False, True])
+def test_branch_adc_frequency_table_must_match(different_table: bool) -> None:
+    builder = v2.TimelineBuilder(load_soccfg())
+    freq = builder.add_table_sweep("freq", [100.0, 101.0, 104.0])
+    builder.add_loop("choice", 2)
+    other = v2.TableParam("freq", (100.0, 102.0 if different_table else 101.0, 104.0))
+    cfg = readout().cfg
+    with builder.branch(by="choice", align_timeline=True) as cases:
+        with cases.case(0):
+            builder.emit(PulseReadout("readout", cfg, freq=freq))
+        with cases.case(1):
+            builder.emit(PulseReadout("readout", cfg, freq=other))
+    program = builder.build()
+
+    if different_table:
+        with pytest.raises(ValueError, match=r"choice\[0\].*choice\[1\].*freq"):
+            v2.shot_sums(program, [v2.IQ("readout")])
+    else:
+        reducer = v2.shot_sums(program, [v2.IQ("readout")])
+        iq = np.array([[2.0, 3.0], [5.0, 7.0]] * 3).reshape(6, 1, 1, 2)
+        result = reduce_round(reducer, {0: iq})
+        np.testing.assert_array_equal(
+            result, [[1, 2, 3, 4, 6, 9], [1, 5, 7, 25, 35, 49]] * 3
+        )
+
+
 def test_branch_read_index_mismatch_is_rejected_even_with_equal_counts():
     selected, auxiliary = readout("selected"), readout("auxiliary")
     prog = _branch_program([[selected, auxiliary], [auxiliary, selected]])

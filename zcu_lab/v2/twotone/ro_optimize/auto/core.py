@@ -9,6 +9,7 @@ from typing import Any, ClassVar
 
 import numpy as np
 from matplotlib.artist import Artist
+from matplotlib.layout_engine import PlaceHolderLayoutEngine
 from numpy.typing import NDArray
 from zcu_tools.analysis.readout_search import CoarseLook, ReadoutSearch, SearchRound
 from zcu_tools.experiment import Experiment, GroupedAxesSpec
@@ -32,6 +33,7 @@ from zcu_lab.v2.support.auto_search import (
     AutoSearchView,
     auto_search_notes,
     draw_auto_search,
+    initial_point,
     search_space,
 )
 from zcu_lab.v2.support.readout_tuning import resized_pulse_length
@@ -103,7 +105,9 @@ def search_view(source: RunRecord[AutoOptCfg, AutoOptResult]) -> AutoSearchView:
 
 
 def _figure(plots: Plots, name: str) -> Callable[[AutoSearchView], None]:
-    fig, _ = plots.subplots(2, 2, num=name, figsize=(12, 9), dpi=150)
+    # Keep the dedicated colorbar and footer in place in both live and saved figures.
+    layout = PlaceHolderLayoutEngine(adjust_compatible=True, colorbar_gridspec=False)
+    fig, _ = plots.subplots(2, 2, num=name, figsize=(12, 9), dpi=150, layout=layout)
     top_left, top_right, bottom_left, bottom_right = fig.axes
     axes = AutoSearchAxes(
         top_left,
@@ -181,6 +185,7 @@ def _measure_length(
             program,
             context.soc,
             reducer=shot_sums(program, [IQ("readout", order=3)]),
+            rounds=1,
             **acquire_kwargs,
         )
         if sched.outcome.is_partial:
@@ -209,13 +214,10 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
         Forward acquire_kwargs to summed acquisition. Propagate build or acquire
         failures. On Stop, keep complete lengths and completed search decisions.
         """
+        space = search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa)
         search = ReadoutSearch(
-            search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa),
-            current=(
-                float(cfg.readout.freq),
-                float(cfg.readout.gain),
-                float(cfg.readout.ro_length),
-            ),
+            space,
+            current=initial_point(space, cfg.init_freq, cfg.init_gain, cfg.init_length),
             sigma=_ln_sigma(cfg.reps),
             max_iterations=cfg.max_iterations,
         )
@@ -230,11 +232,8 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
             np.empty((0, 24)),
         )
         update = _figure(context.plots, "measurement")
-        while (
-            not context.scope.stop.is_set()
-            and (batch := search.next_points()) is not None
-        ):
-            result = _run_batch(cfg, context, search, batch, result, update, options)
+        while not search.result.finished and not context.scope.stop.is_set():
+            result = _run_batch(cfg, context, search, result, update, options)
         if (endpoint := search.result.endpoint) is not None:
             point = np.array(endpoint)
             result = _with_confirmation(cfg, context, result, point, update, options)
@@ -250,6 +249,7 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
         plots: Plots,
     ) -> AutoSearchAnalysis:
         """Plot the recorded search without replaying it; require its stored cfg."""
+        del options
         view = search_view(source)
         _figure(plots, "fit")(view)
         score, se = view.confirmed if view.confirmed is not None else (None, None)
@@ -267,12 +267,15 @@ def _run_batch(
     cfg: AutoOptCfg,
     context: RunContext,
     search: ReadoutSearch,
-    batch: NDArray[np.float64],
     result: AutoOptResult,
     update: Callable[[AutoSearchView], None],
     options: dict[str, Any],
 ) -> AutoOptResult:
-    iteration = 0 if search.result.coarse is None else len(search.result.rounds) + 1
+    batch = search.next_points()
+    if batch is None:
+        raise RuntimeError("Cannot measure a batch after the search finishes")
+    before = search.result
+    iteration = 0 if before.coarse is None else len(before.rounds) + 1
     start = len(result.points)
     for grid in batch.reshape(3, 3, -1, 3):
         if context.scope.stop.is_set():

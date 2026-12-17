@@ -9,6 +9,7 @@ from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
 from zcu_lab.v2.support.measure.readout_ranges import (
     auto_freq_range,
     auto_gain_range,
+    auto_initial_values,
     auto_length_range,
 )
 from zcu_lab.v2.twotone.ro_optimize.auto.core import DEFAULT_REPS, AutoOptCfg
@@ -37,6 +38,7 @@ def make_form(ctx: FormContext) -> Form[AutoOptCfg]:
             "freq": auto_freq_range(ctx),
             "gain": auto_gain_range(ctx),
             "length": auto_length_range(ctx),
+            **auto_initial_values(ctx),
             "kappa": Expr("$resonator.kappa"),
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
             "confirm_reps": 9 * DEFAULT_REPS,

@@ -19,7 +19,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.program.v2 import Pulse, PulseReadout, RangeCfg, Reset
 
-from zcu_lab.v2.support.auto_search import search_space
+from zcu_lab.v2.support.auto_search import initial_point, search_space
 
 DEFAULT_REPS = 500
 
@@ -30,21 +30,22 @@ class AutoOptCfg(ConfigBase):
     reset: Annotated[
         Reset.Cfg | None,
         FieldMeta(
-            label="Reset", description="Optional qubit reset before preparation."
+            label="Reset",
+            description="Choose the qubit reset before preparation, or leave blank to skip reset.",
         ),
     ] = None
     qub_pulse: Annotated[
         Pulse.Cfg,
         FieldMeta(
             label="Qubit π pulse",
-            description="Pulse used to prepare the excited state.",
+            description="Select the calibrated π pulse used to prepare the excited branch.",
         ),
     ]
     readout: Annotated[
         PulseReadout.Cfg,
         FieldMeta(
             label="Readout pulse and ADC window",
-            description="Select the pulse shape and ADC timing for reading each qubit preparation.",
+            description="Select the resonator pulse and ADC timing for reading each qubit preparation.",
         ),
     ]
     freq: Annotated[
@@ -133,7 +134,8 @@ class AutoOptCfg(ConfigBase):
     @model_validator(mode="after")
     def validate_search_bounds(self) -> AutoOptCfg:
         """Reject invalid frequency, gain and length ranges before creating any program."""
-        search_space(self.freq, self.gain, self.length, self.kappa)
+        space = search_space(self.freq, self.gain, self.length, self.kappa)
+        initial_point(space, self.init_freq, self.init_gain, self.init_length)
         return self
 
 
@@ -224,7 +226,7 @@ RO_AUTO_GROUPED_AXES_SPEC = GroupedAxesSpec(
         ),
         VariableSpec(
             variable="ge_sums",
-            axes=(_POINT_AXIS, _GE_AXIS, _SUM_AXIS),
+            axes=(_SUM_AXIS, _GE_AXIS, _POINT_AXIS),
             z=VariableZSpec("ge_sums", label="Cubic IQ sums", unit=""),
         ),
         VariableSpec(
@@ -240,7 +242,7 @@ RO_AUTO_GROUPED_AXES_SPEC = GroupedAxesSpec(
         VariableSpec(
             variable="confirm_ge_sums",
             required=False,
-            axes=(_GE_AXIS, _SUM_AXIS),
+            axes=(_SUM_AXIS, _GE_AXIS),
             z=VariableZSpec(
                 "confirm_ge_sums", label="Confirmation cubic IQ sums", unit=""
             ),
@@ -257,10 +259,10 @@ RO_AUTO_GROUPED_AXES_SPEC = GroupedAxesSpec(
         VariableSpec(
             variable="rounds",
             axes=(
-                VariableAxisSpec.generated_arange(label="Completed iteration", unit=""),
                 VariableAxisSpec(
                     label="Search round record column", unit="", values=tuple(range(24))
                 ),
+                VariableAxisSpec.generated_arange(label="Completed iteration", unit=""),
             ),
             z=VariableZSpec("rounds", label="Local search decisions", unit=""),
         ),
