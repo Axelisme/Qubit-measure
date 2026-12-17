@@ -171,7 +171,7 @@ fig.savefig("fit.png")
 
 ### J6: Filter points and refit
 
-對有點的譜建立 native grid。填 `reviewed_regions`，每個布林 mask 以 device × GHz 軸排列，True 保留，省略的譜全選。`min_distance` 是非負有限的距離；計算前分別用共同的 `flux_bound`、`freq_bound` 把兩軸換算成 0 到 1。改 bounds 會改變同一個 `min_distance` 排除哪些點。[`select_points`](cross_selection.py) 依譜名決定篩點次序，重排集合不改變保留哪些點，回傳的遮罩仍依輸入順序。
+對有點的譜建立 native grid。填 `reviewed_regions`，每個布林 mask 以 device × GHz 軸排列，True 保留，省略的譜全選。[`select_points`](cross_selection.py) 以每個點最近的原生格點查遮罩，保留遮罩內的所有點，回傳的遮罩依輸入譜和點的順序排列。
 
 ```python
 from zcu_tools.analysis.fluxdep.cross_selection import (
@@ -204,13 +204,13 @@ inputs = CrossSelectionInputs(
     (float(joint_fluxs.min()), float(joint_fluxs.max())),
     (float(joint_freqs.min()), float(joint_freqs.max())),
 )
-selection = make_cross_selection_state(inputs, regions=reviewed_regions, min_distance=min_distance)
+selection = make_cross_selection_state(inputs, regions=reviewed_regions)
 filtered = analyze_cross_selection(inputs, selection)
 fit_fluxs = filtered.fluxs[filtered.point_mask]
 fit_freqs = filtered.freqs[filtered.point_mask]
 ```
 
-選區或距離有變時，用 `fit_fluxs`、`fit_freqs` 重跑 J4–J5，圖與 attribution 都用新一輪結果。空選區合法，但無資料可供擬合。
+選區改變時，用 `fit_fluxs`、`fit_freqs` 重跑 J4–J5，圖與 attribution 都用新一輪結果。空選區合法，但無資料可供擬合。
 
 ### Export the accepted fit
 

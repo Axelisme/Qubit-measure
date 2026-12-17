@@ -15,7 +15,7 @@
 | J1 Load | 在 Spectra 載入並預覽 OneTone 或 TwoTone。 |
 | J2 Align | 提交 half／integer 線，或跟隨另一張譜。畫面操作見 [Fluxdep UI〈視窗與分析頁〉](ui/README.md#視窗與分析頁)。 |
 | J3 Sample | OneTone 用門檻找峰；TwoTone [分開算預覽與完整發布](ui/README.md#j3-分開計算當前預覽與發布結果)。採點不必先對齊。 |
-| J6 Filter | 有點的譜都已對齊才可進入。開頁為有點但缺遮罩的譜發布全選，以[跨譜選區工具](ui/README.md#filter-選區工具)剔點。有點的譜都發布遮罩才解鎖搜尋。 |
+| J6 Filter | 有點的譜都已對齊才可進入。開頁為有點但缺遮罩的譜發布全選，以[跨譜選區工具](ui/README.md#filter-選區工具)剔點，遮罩內的點全數保留。有點的譜都發布遮罩才解鎖搜尋。 |
 | J4 Search | 用[預先產生的資料庫](../../../notebook/analysis/fluxdep/README.md#資料庫產生scriptsgenerate_fluxonium_samplepy)、bounds 和 transitions 搜 EJ／EC／EL，不執行 Notebook 的 SciPy `fit_spectrum`。 |
 | J5 Show | 在 Show 看模型疊圖，配合 Search 的診斷圖。工具驗證通過不表示物理校準正確。 |
 
@@ -43,7 +43,7 @@ Native 由 [`LoadService`](services/load.py) 從同一個 `Container` 讀譜與�
 
 **Save…** 保存已發布的分析。首次用目前第一張譜的來源建議檔名（例如 `coil_fluxdep.hdf5`），依[共用命名規則](../analysis_project/README.md#選填的寫回目標)處理 `data.h5` 或空集合。之後預選最近成功 Open 或 Save 的檔。覆寫先確認，寫入失敗保原檔及分析狀態。J4 表單可先存最近有效設定，不需 Search；變更設定不取消已有 fit。
 
-**Open…** 驗證 [Spectrums v3 工作檔](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#管轄與識別)後才替換整份分析。舊格式先[離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#離線升級)；點的狀態與對齊來源見[每張譜的欄位](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#每張譜)。跟隨譜等來源再次提交才同步。
+**Open…** 驗證 [Spectrums v3 工作檔](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#管轄與識別)後才替換整份分析。舊 v3 檔可直接開啟；現行 Filter 只套用已存遮罩。v2 或未標版的舊格式先[離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#離線升級)；點的狀態與對齊來源見[每張譜的欄位](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#每張譜)。跟隨譜等來源再次提交才同步。
 
 有未存變更時，Open 或關窗先問 **Save**、**Don't save** 或 **Cancel**。保存失敗、Cancel 或關掉確認窗，不執行原動作。成功 Open／Save 才更新檔案路徑並清除 dirty 狀態。切頁、顯示和筆刷設定不算變更；初次開頁若發布原本缺少的結果則算。
 

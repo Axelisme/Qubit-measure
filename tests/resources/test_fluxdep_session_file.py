@@ -251,7 +251,6 @@ def test_round_trips_unsubmitted_search_settings_and_an_existing_fit_independent
     unsubmitted = load_fluxdep_session(path)
     assert unsubmitted.search_settings == settings
     assert unsubmitted.fit is None and unsubmitted.search_points is None
-    assert unsubmitted.min_distance is None
 
     fit = FluxdepFit(
         params=(4.0, 1.0, 0.75),
@@ -271,7 +270,6 @@ def test_round_trips_unsubmitted_search_settings_and_an_existing_fit_independent
         replace(
             session,
             fit=fit,
-            min_distance=0.0,
             search_points=FluxdepSearchPoints(
                 fluxs=np.array([1.125, -0.25]), freqs_ghz=np.array([4.05, 5.5])
             ),
@@ -282,7 +280,6 @@ def test_round_trips_unsubmitted_search_settings_and_an_existing_fit_independent
     resumed = load_fluxdep_session(path)
     assert resumed.search_settings == settings
     assert resumed.fit == fit  # The edited EJ bounds exclude this previous fit.
-    assert resumed.min_distance == 0.0
     assert resumed.search_points is not None
     np.testing.assert_array_equal(resumed.search_points.fluxs, [1.125, -0.25])
     np.testing.assert_array_equal(resumed.search_points.freqs_ghz, [4.05, 5.5])

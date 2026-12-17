@@ -153,24 +153,20 @@ class SelectionService:
     def kept_points(self) -> dict[str, NDArray[np.bool_]]:
         """Compute published kept-point masks for nonempty spectra in collection order.
 
-        The detached masks use the current regions, alignment and min distance.
+        The detached masks use the current regions and alignment.
         Raise FailedPreconditionError (spectrum_not_aligned) for unaligned points.
         """
         inputs = self.cross_selection_inputs()
-        kept = select_points(
-            inputs, self.published_regions(), self._state.selection.min_distance
-        )
+        kept = select_points(inputs, self.published_regions())
         return {s.name: mask for s, mask in zip(inputs.spectrums, kept, strict=True)}
 
-    def set_selection(
-        self, regions: Mapping[str, NDArray[np.bool_]], min_distance: float
-    ) -> None:
-        """Publish detached raw-grid masks and a finite nonnegative threshold.
+    def set_selection(self, regions: Mapping[str, NDArray[np.bool_]]) -> None:
+        """Publish detached raw-grid masks.
 
-        Only supplied spectrum names change. Unknown names or invalid masks
-        and distance fail before publication. Must run on the State owner.
+        Only supplied spectrum names change. Unknown names and invalid masks
+        fail before publication. Must run on the State owner.
         """
-        self._state.set_selection(regions, min_distance)
+        self._state.set_selection(regions)
 
     def _require_aligned_points(self) -> None:
         self._state.assert_owner_thread()

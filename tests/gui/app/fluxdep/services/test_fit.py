@@ -134,7 +134,7 @@ def test_selected_pointcloud_skips_empty_completed_spectra():
 
 def test_selected_pointcloud_applies_mask():
     st = _state_with_points()
-    st.set_selection(full_regions(st, erased={"s1": [(1, 2), (3, 2)]}), 0.0)
+    st.set_selection(full_regions(st, erased={"s1": [(1, 2), (3, 2)]}))
     fluxs, freqs = FitService(st).selected_pointcloud()
     assert fluxs.shape == (2,)
     np.testing.assert_allclose(freqs, [5.0, 5.1])
@@ -142,7 +142,7 @@ def test_selected_pointcloud_applies_mask():
 
 def test_selected_pointcloud_includes_new_spectrum_without_changing_filter():
     st = _state_with_points()
-    st.set_selection(full_regions(st, erased={"s1": [(1, 2), (3, 2)]}), 0.0)
+    st.set_selection(full_regions(st, erased={"s1": [(1, 2), (3, 2)]}))
     st.put_spectrum(_aligned_entry_with_points("s2", [0.4], [5.2]))
     before = st.version.snapshot()
     fluxs, freqs = FitService(st).selected_pointcloud()
@@ -162,7 +162,7 @@ _WIDE = ((0.1, 50.0), (0.01, 10.0), (0.01, 10.0))
 
 def test_removed_last_spectrum_has_empty_cloud_and_no_selected_points(tiny_database):
     st = _state_with_points()
-    SelectionService(st).set_selection(full_regions(st), 0.0)
+    SelectionService(st).set_selection(full_regions(st))
     svc = FitService(st)
     svc.set_params(tiny_database[0], ParamBounds(*_WIDE), TransitionDict({}), 0.0, 0.0)
     st.remove_spectrum("s1")
@@ -181,7 +181,7 @@ def test_empty_collection_without_stale_selection(
 ):
     st = FluxDepState()
     if publish_empty_selection:
-        SelectionService(st).set_selection({}, 0.0)
+        SelectionService(st).set_selection({})
     svc = FitService(st)
     svc.set_params(tiny_database[0], ParamBounds(*_WIDE), TransitionDict({}), 0.0, 0.0)
     before = st.version.snapshot()
@@ -307,7 +307,7 @@ def test_headless_publication_keeps_captured_unwrapped_coordinates_and_attributi
         if recorded is None:
             pytest.fail("full search publication must retain attribution")
         np.testing.assert_array_equal(recorded.transition_indices, [1, 0, 1, 0])
-        state.set_selection(full_regions(state), 0.0)
+        state.set_selection(full_regions(state))
         source_fluxs[:] = 9
         source_freqs[:] = 10
         assert state.fit_stale_reasons == ["filter changed"]

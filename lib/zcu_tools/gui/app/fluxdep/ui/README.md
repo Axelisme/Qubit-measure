@@ -60,9 +60,9 @@ Mag、|z|、S 各自存灰階。Reset source 1／2 還原該來源的參數和[�
 
 ## Filter 選區工具
 
-[`FilterStage`](filter_stage.py) 在校準後的 flux／GHz 座標上編輯原始格點，共用 [TwoTone 的工具列和導航](#導覽與控制項)。Width 在這裡顯示正規化半徑。預設 Erase；模式與寬度不發布遮罩、不添 Undo，也不使 fit 過期。筆刷放開、Erase all／Restore all 或 Undo 立即提交；遮罩與距離沒變不重發。整批按鈕適用全部有點的譜。
+[`FilterStage`](filter_stage.py) 在校準後的 flux／GHz 座標上編輯原始格點，共用 [TwoTone 的工具列和導航](#導覽與控制項)。Width 在這裡顯示正規化半徑。預設 Erase；模式與寬度不發布遮罩、不添 Undo，也不使 fit 過期。筆刷放開、Erase all／Restore all 或 Undo 立即提交；遮罩沒變不重發。整批按鈕適用全部有點的譜。
 
-Min distance 滑桿為 0–10%。拖曳時數字框跟著預覽，放開才提交；只按放未移動時保留原精確值。滑桿的鍵盤或滾輪操作立即提交。數字框接受有限非負百分比，按 Enter 或失焦提交。超過 10% 時只有滑桿停在右端，數字框、Undo 和工作檔不受刻度限制。無效輸入留紅框和原因，不改已提交的值。Show changes 對照上次編輯前後的點，Erased area 可另疊擦除格。這些呈現選項和視野回頁時保留，不發布結果。
+Show changes 對照上次編輯前後的點，Erased area 可另疊擦除格。這些呈現選項和視野回頁時保留，不發布結果。
 
 ## 命令、結果與拆除
 

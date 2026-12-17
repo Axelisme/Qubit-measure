@@ -209,7 +209,7 @@ def test_search_inputs_lock_until_every_sampled_spectrum_has_a_published_mask(
     driver = ComponentDriver(widget)
     assert _statuses(widget) == ("open", "locked", "locked")
     assert not fit_stage_button(widget, "search").isEnabled()
-    ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}))
     assert _statuses(widget) == ("done", "open", "locked")
     click_fit_stage(widget, "search")
     assert widget.current_tab == "search"
@@ -289,13 +289,13 @@ def test_a_locked_search_is_shown_disabled_until_it_unlocks(panel):
     assert widget.current_tab == "search"
     assert fit_stage_status(widget, "search") == "locked"
     assert _search_inputs_enabled(widget) == (False, False)
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
     assert _search_inputs_enabled(widget) == (True, True)
 
 
 def test_search_stays_shown_but_disabled_when_it_locks_later(panel):
     widget, ctrl = panel
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
     click_fit_stage(widget, "search")
     assert _search_inputs_enabled(widget) == (True, True)
     # Republishing points for a previously filtered spectrum preserves completion.
@@ -324,7 +324,7 @@ def test_show_defers_redraw_until_visible(
     driver.resize_window(1100, 800)
     evidence = Path(os.environ.get("FLUXDEP_REVIEW_EVIDENCE", str(tmp_path)))
     tag = "spectra" if leave_fit else "search"
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
     _record_fit(ctrl, search_database_hdf5)
     driver.select_tab("Fit")
     driver.click(object_name="fluxdep.fit.stage.show")
@@ -372,7 +372,7 @@ def test_show_stays_shown_with_display_disabled_while_locked(
     widget.show_tab("show")
     assert fit_stage_status(widget, "show") == "locked"
     assert _show_inputs_enabled(widget) == (False, False)
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
     _record_fit(ctrl, search_database_hdf5)
     assert _show_inputs_enabled(widget) == (True, True)
     ctrl.set_points(
