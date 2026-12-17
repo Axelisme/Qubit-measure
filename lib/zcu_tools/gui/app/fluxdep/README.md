@@ -57,7 +57,7 @@ Transitions 預設 Direct；資料庫和篩選結果齊備即可搜尋，不必�
 
 Search 用最多四個執行緒，顯示進度並接受 Cancel。沒有點、沒有可行參數或沒有線能解釋這些點時，狀態列說明原因，不產生 fit。成功後，Show 用模型線的顏色畫被解釋的點，用灰色空心圈畫未被解釋的點。
 
-Open 還原 fit 參數與檔內的舊品質摘要，不還原過期標籤或逐點診斷。Show 將已存模型疊到目前的譜與點；這些點用單一顏色。重新 Search 才產生逐點歸屬。 [`services.viz.render_fit_result`](services/viz.py) 接合模型與圖；格式見 [Fluxdep plotting](../../../plotting/fluxdep/README.md)。診斷圖失敗只報警告，fit 仍可查看和匯出。
+Open 還原 fit 參數與檔內的解釋點數，不還原第二名、過期標籤或逐點診斷。Show 將已存模型疊到目前的譜與點；這些點用單一顏色。重開後的摘要見 [Show 結果](ui/README.md#show-結果)；重新 Search 才產生逐點歸屬。 [`services.viz.render_fit_result`](services/viz.py) 接合模型與圖；格式見 [Fluxdep plotting](../../../plotting/fluxdep/README.md)。診斷圖失敗只報警告，fit 仍可查看和匯出。
 
 ## Export
 

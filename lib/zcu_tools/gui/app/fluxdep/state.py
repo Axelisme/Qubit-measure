@@ -30,8 +30,8 @@ from zcu_tools.analysis.fluxdep.models import (
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
 from zcu_tools.analysis.fluxdep.search import (
     DatabaseSearchResult,
+    ExplainedPoints,
     ParamBounds,
-    SearchQuality,
 )
 from zcu_tools.analysis.fluxdep.twotone import TwoTonePickState
 from zcu_tools.analysis.spectrum import SpectrumData
@@ -334,8 +334,8 @@ class FitState:
     search_db is the database path. EJb, ECb and ELb are ordered GHz bounds;
     transitions contains level pairs by category and optional r_f / sample_f
     supply the separate GHz references. Live form edits do not change these
-    inputs. params holds (EJ, EC, EL) in GHz. best_distance and quality are
-    legacy distance and residual summaries, present only on restored fits.
+    inputs. params holds (EJ, EC, EL) in GHz. explained holds point counts
+    from Search or a work file, or None when only the parameters are available.
     restored distinguishes a file's summary from an in-process publication.
     result and its coordinates/frame are available only for an in-process search.
     input_stages is the versioned graph a live publication depends on.
@@ -353,8 +353,7 @@ class FitState:
     params: tuple[float, float, float] | None = None  # (EJ, EC, EL)
 
     # Summary survives file round trips; diagnostics are in-memory only.
-    best_distance: float | None = None
-    quality: SearchQuality | None = None
+    explained: ExplainedPoints | None = None
     restored: bool = False  # Indicates a file's fit summary, not a search capture.
     result: DatabaseSearchResult | None = None
     # Detached original normalized-flux/GHz search coordinates, in attribution order.
@@ -368,7 +367,7 @@ class FitState:
 
     @property
     def has_result(self) -> bool:
-        """Whether params exist, independent of freshness or recorded quality."""
+        """Whether params exist, independent of freshness or available counts."""
         return self.params is not None
 
 
@@ -731,18 +730,17 @@ class FluxDepState:
             )
 
     def set_fit_result(self, params: tuple[float, float, float]) -> None:
-        """Publish params-only EJ/EC/EL GHz on current inputs, without quality.
+        """Publish params-only EJ/EC/EL GHz on current inputs, without point counts.
 
         Owner-thread only. Capture current dependencies for this numeric-only
         result. Advance result availability, never the fit-input counter.
-        Clears previous search attribution/cloud and quality.
+        Clears previous search attribution, cloud, and counts.
         """
         self._assert_owner()
         self.fit = replace(
             self.fit,
             params=params,
-            best_distance=None,
-            quality=None,
+            explained=None,
             restored=False,
             result=None,
             result_fluxs=np.empty(0),
@@ -795,8 +793,7 @@ class FluxDepState:
         self.fit = replace(
             self.fit,
             params=result.params,
-            best_distance=None,
-            quality=None,
+            explained=result.explained,
             restored=False,
             result=result,
             result_fluxs=result.fluxs.copy(),

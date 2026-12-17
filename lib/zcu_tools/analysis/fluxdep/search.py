@@ -67,37 +67,6 @@ class FitCandidate:
 
 
 @dataclass(frozen=True)
-class TransitionResidual:
-    """Absolute GHz residuals for one compiled transition.
-
-    transition: Label ``category i-j``; duplicates remain separate entries.
-    points: Number of input points attributed to this transition, including zero.
-    mean, max: Mean and maximum absolute residual in GHz, or None for zero points.
-    """
-
-    transition: str
-    points: int
-    mean: float | None
-    max: float | None
-
-
-@dataclass(frozen=True)
-class SearchQuality:
-    """Quality of the winning candidate, without per-point arrays.
-
-    mean: Mean absolute residual in GHz over all input points.
-    outliers: Count of points with residual strictly above outlier_threshold.
-    outlier_threshold: Three times mean, in GHz.
-    per_transition: All compiled transitions in column order, even unused ones.
-    """
-
-    mean: float
-    outliers: int
-    outlier_threshold: float
-    per_transition: tuple[TransitionResidual, ...]
-
-
-@dataclass(frozen=True)
 class TransitionPoints:
     """Attribution count for one transition slot.
 

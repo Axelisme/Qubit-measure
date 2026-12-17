@@ -78,6 +78,10 @@ Filter 同時疊多張有點的譜。Display 在直方圖下依 Spectra 的順�
 
 滑過一列時，圖上框出那張譜，將其點畫在最上面，其他譜的點變淡。沒勾選的譜也暫時顯示點與框，但不顯示背景與擦除格。移開恢復。懸停只更新 [`CrossSelectionPlot` 的動態圖層](../../../../plotting/fluxdep/README.md#picker-and-spectrum-renderers)，不重畫背景。
 
+## Show 結果
+
+`Result` 在 `Display` 下方，列出 GHz 參數、第二名及其相對分數、解釋點數與每條 transition 的點數。0 點的線也列出；列數多時在 `Result` 內捲動，不影響上方控制。沒有第二名，或 fit 來自工作檔時，不列第二名。舊工作檔沒有解釋點數，只列參數。
+
 ## 命令、結果與拆除
 
 命令由 Controller 協調；採點和 Filter 也可直接對 owner 的 Session 執行動作。Worker 不寫 State。替換 J3／J6 editor 時，先關本 view 的 [LifetimeScope](../../../README.md#callback-lifetime-lifetimepy)，解除 Session 訂閱及防抖再移除 widget。隱藏頁不接收快捷鍵，也暫停預覽排程。J3 和 J6 的預覽共用 app 的互動 runner；已送的工作仍歸 runner，晚到不畫已拆除的畫面。Open 或關窗會釋放保留的 editor；移除譜會釋放該譜的 editor，Filter 更新剩餘資料與底圖。[ADR-0067〈GUI callback lifetime〉](../../../../../../docs/adr/0067-gui-application.md#gui-callback-lifetime)定義生命週期邊界。

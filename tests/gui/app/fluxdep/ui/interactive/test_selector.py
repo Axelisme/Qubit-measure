@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from matplotlib.backend_bases import MouseButton, MouseEvent
-from qtpy import QtCore
+from qtpy import QtCore, QtGui
 from qtpy.QtCore import Qt
 from zcu_tools.gui.app.fluxdep.ui.interactive._filter_background import (
     FilterBackgroundFrame,
@@ -203,6 +203,41 @@ def test_filter_drag_previews_points_without_a_full_frame(selector, qapp, tmp_pa
         assert not draws
     finally:
         widget.canvas.mpl_disconnect(connection)
+
+
+def test_hovering_the_spectrum_list_redraws_only_the_overlays(selector, qapp, tmp_path):
+    widget, context, jobs = selector
+    widget.resize(1100, 700)
+    widget.show()
+    qapp.processEvents()
+    job = _preview_job(jobs)
+    job.on_done(job.compute())
+    driver = ComponentDriver(widget)
+    hidden = driver.observe(object_name=_PICKER + "spectrum_row.b")
+    edits = []
+    context.session.subscribe(lambda: edits.append(context.session.snapshot()))
+    driver.click(object_name=_PICKER + "spectrum_row.b")
+    # Only a real cursor move makes Qt send Leave to the row.
+    on_canvas = widget.canvas.mapToGlobal(widget.canvas.rect().center())
+    QtGui.QCursor.setPos(on_canvas)
+    qapp.processEvents()
+    assert driver.plot_marker_count(object_name=_SPECTRUM) == 3
+    draws = []
+    connection = widget.canvas.mpl_connect("draw_event", draws.append)
+    try:
+        # The unchecked spectrum's point shows only while the pointer is on its row.
+        assert driver.hover(hidden.text) == "b"
+        qapp.processEvents()
+        assert driver.plot_marker_count(object_name=_SPECTRUM) == 4
+        driver.screenshot(tmp_path / "hover-unchecked.png")
+        QtGui.QCursor.setPos(on_canvas)
+        qapp.processEvents()
+        assert driver.plot_marker_count(object_name=_SPECTRUM) == 3
+        driver.screenshot(tmp_path / "left.png")
+        assert not draws
+    finally:
+        widget.canvas.mpl_disconnect(connection)
+    assert not edits
 
 
 def test_background_delivery_after_leaving_the_mode_does_not_replace_it(selector, qapp):
