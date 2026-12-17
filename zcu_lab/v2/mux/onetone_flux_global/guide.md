@@ -26,6 +26,6 @@ In Analysis choose **Tone** by its original index (initially the first acquired 
 
 If the feature or its landmarks are not resolved in the bias window, extend or redo the scan instead of writing back.
 
-Writeback proposes that qubit's `flux.period.<scanned device>`, `flux.offset` and a record of the picked positions. Period magnitude is `2 × |half − integer|` and preserves the existing sign (positive if unset). Offset is `0.5 − half / swept period − Σ(other device value / other device period)`, using other values captured at Run start; absent device values count as zero. Review and repeat for each acquired tone.
+Writeback proposes that qubit's `flux.period.<scanned device>`, `flux.offset` and a record of the picked positions. Period magnitude is `2 × |half − integer|`. Review the signed period and offset together using the [flux writeback rules](../../../recipes/mux-guide.md#picker-handoff-and-selected-writeback). Review and repeat for each acquired tone.
 
 Use native `data.h5` for Analyze and writeback. Version-4 cfg data can still be plotted when compatible, but its cfg is not restored and picking requires it. Without the Run/Load parameter capture there are no proposals. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).

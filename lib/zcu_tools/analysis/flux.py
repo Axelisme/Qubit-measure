@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from math import isfinite
+from math import copysign, isclose, isfinite, remainder
 from numbers import Real
 from types import MappingProxyType
 
@@ -12,6 +12,8 @@ from numpy.typing import NDArray
 from zcu_tools.cfg_model import validate_device_name
 
 from ._device_units import recorded_device_unit
+
+_OFFSET_ABS_TOL = 1e-12
 
 
 @dataclass(frozen=True)
@@ -192,6 +194,112 @@ def offset_for_flux(
     return _finite_value(flux, field="flux") - flux_from_device_values(
         FluxFrame(0.0, devices), values
     )
+
+
+@dataclass(frozen=True)
+class DeviceCalibration:
+    """A fitted device's period and the component's zero-output offset.
+
+    period is a signed, finite nonzero span in native device units per Phi0.
+    offset is a finite flux in Phi0, not restricted to any one branch.
+    compared_offsets contains the positive and negative direction offsets, in
+    that order, or None if direction was retained or set by first calibration.
+    """
+
+    period: float
+    offset: float
+    compared_offsets: tuple[float, float] | None
+
+
+def calibrate_device(
+    periods: Mapping[str, DevicePeriod],
+    values: Mapping[str, float],
+    *,
+    device_name: str,
+    half: float,
+    period: float,
+    offset: float | None,
+) -> DeviceCalibration:
+    """Calibrate one scanned device from its fitted half-flux position.
+
+    periods holds stored signed native periods, optionally including the scan
+    device. values holds other devices' fixed biases in their declared units.
+    Missing biases count as zero; the scan device's value and extra values are
+    ignored. half is in scan device units; only the magnitude of period (native
+    units/Phi0) is used. offset is the stored zero-output flux in Phi0, or None.
+
+    With no stored offset and no other device's period, choose the direction
+    that puts offset in [0, 0.5], taking positive within floating-point
+    tolerance of either endpoint even if the scan device has a stored period.
+    With a stored offset, use the nearest integer branch and keep a stored
+    direction. For a new device, compare both directions and take the closer
+    offset, favoring positive if tied within floating-point tolerance.
+    With another device's period but no stored offset, use offsets modulo one
+    and keep a stored direction or take positive for a new device.
+
+    Return just the scanned device's signed period, the new offset, and both
+    candidate offsets when offering a direction choice. Neither input changes.
+    Invalid device names, periods, or used numbers (including nonfinite results)
+    raise ValueError naming the relevant device.
+    """
+    validate_device_name(device_name)
+    label = f"device {device_name!r}"
+    magnitude = abs(_finite_value(period, field=f"{label} fitted period"))
+    if magnitude == 0.0:
+        raise ValueError(f"{label} fitted period must be nonzero")
+    scan_flux = _finite_value(half, field=f"{label} half position") / magnitude
+    if offset is not None:
+        offset = _finite_value(offset, field=f"{label} stored offset")
+    # Validate stored names and periods even when a bias is absent.
+    frame = FluxFrame(0.0, periods)
+    fixed_flux = flux_from_device_values(
+        frame, {name: value for name, value in values.items() if name != device_name}
+    )
+    center = 0.5 - fixed_flux
+    raw_positive_direction_offset = center - scan_flux
+    if offset is None and not any(name != device_name for name in periods):
+        phase = remainder(
+            _finite_value(
+                raw_positive_direction_offset, field=f"{label} fitted offset"
+            ),
+            1.0,
+        )
+        reduced = abs(phase)
+        at_endpoint = min(reduced, 0.5 - reduced) <= _OFFSET_ABS_TOL
+        signed = -magnitude if phase < 0 and not at_endpoint else magnitude
+        return DeviceCalibration(signed, reduced, None)
+
+    if device_name in periods:
+        signed = copysign(magnitude, periods[device_name].period)
+        raw_offset = center - copysign(1.0, signed) * scan_flux
+        calibrated = _nearest_offset(raw_offset, offset, device_name)
+        return DeviceCalibration(signed, calibrated, None)
+
+    positive_direction_offset = _nearest_offset(
+        raw_positive_direction_offset, offset, device_name
+    )
+    negative_direction_offset = _nearest_offset(center + scan_flux, offset, device_name)
+    compared_offsets = (positive_direction_offset, negative_direction_offset)
+    if offset is not None:
+        positive_distance = abs(positive_direction_offset - offset)
+        negative_distance = abs(negative_direction_offset - offset)
+        if negative_distance < positive_distance and not isclose(
+            positive_distance, negative_distance, rel_tol=0.0, abs_tol=_OFFSET_ABS_TOL
+        ):
+            return DeviceCalibration(
+                -magnitude, negative_direction_offset, compared_offsets
+            )
+    return DeviceCalibration(magnitude, positive_direction_offset, compared_offsets)
+
+
+def _nearest_offset(candidate: float, stored: float | None, device_name: str) -> float:
+    """Return the candidate's nearest integer branch, or mod 1 without a stored offset."""
+    candidate = _finite_value(candidate, field=f"device {device_name!r} fitted offset")
+    if stored is None:
+        return candidate % 1.0
+    # Find the nearest branch on the unit circle without subtracting large offsets.
+    delta = remainder(remainder(candidate, 1.0) - remainder(stored, 1.0), 1.0)
+    return stored + delta
 
 
 def require_matching_device_unit(
