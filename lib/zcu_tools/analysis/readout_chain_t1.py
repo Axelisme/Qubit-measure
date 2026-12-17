@@ -38,12 +38,10 @@ from ._readout_chain_stage_two import (
     fit_curve,
 )
 from ._readout_chain_wait import (
-    LOG_ODDS_FLOOR,
-    PROBABILITY_FLOOR,
-    RATE_CAP,
     WaitDynamics,
     decode_wait,
     population_mode_order,
+    wait_start,
 )
 from .failure import AnalysisFailed
 from .readout_chain import (
@@ -184,21 +182,10 @@ class _RelaxationCurve:
         return decode_wait(x, self.states)
 
     def physical_curve(self, population: Real, longest_wait: float) -> TransitionCurve:
-        p = np.maximum(population[self.iq_index_for_fit], PROBABILITY_FLOOR)
+        start, bounds = wait_start(population[self.iq_index_for_fit], longest_wait)
         i, j = off_diagonal(self.states)
         fit_index_for_iq = np.argsort(self.iq_index_for_fit)
         a, b = fit_index_for_iq[i], fit_index_for_iq[j]
-        rates = len(i) // 2
-        start = np.r_[
-            np.log(p[1:] / p[0]), np.full(rates, (1 / RATE_CAP) / longest_wait)
-        ]
-        bounds = (
-            np.r_[
-                np.full(self.states - 1, LOG_ODDS_FLOOR),
-                np.full(rates, PROBABILITY_FLOOR),
-            ],
-            np.r_[np.full(self.states - 1, -LOG_ODDS_FLOOR), np.ones(rates)],
-        )
 
         def jacobian(x: Real) -> Real:
             grad = self.dynamics(x).transition_jacobian(self.waits)

@@ -32,6 +32,7 @@ from ._readout_chain_stage_two import (
     refine_curve,
     start_curve,
 )
+from ._readout_chain_wait import decode_wait, wait_start
 from .failure import AnalysisFailed
 from .readout_chain import (
     FDetection,
@@ -136,6 +137,99 @@ def _amp_transitions(axis: Real, x: Real, states: int) -> Real:
     return _exchange(_amp_probability(axis, x), states)
 
 
+@dataclass(frozen=True)
+class X180T1Fit(PulsedChainFit):
+    """Relaxation and flip probability after a driven X180 pulse."""
+
+    t1_us: FittedValue
+    """Lifetime in µs of the dominant excited-population decay, with standard error."""
+    flip_probability: FittedValue
+    """Probability that the pulse interchanges g and e, with standard error."""
+    leakage_to_f: FittedValue | None
+    """Free g → f probability and marginal error at zero wait, if f and zero wait are present."""
+
+
+def fit_readout_chain_x180_t1(
+    delays_us: NDArray[np.float64], sums: ReadoutChainSums
+) -> X180T1Fit:
+    """Fit T1 and X180 flip probability from readout-chain sums in acquisition order.
+
+    Pass at least four finite, nonnegative, strictly increasing delays in µs,
+    each with a row of 49 sums and its block and pair counts. The pulse is an
+    instantaneous, symmetric exchange with no drive of f. Each relaxation
+    mode decays exponentially; T1 names the mode with the largest amplitude
+    in e after a pulse from thermal equilibrium. The optional zero-wait leakage
+    is measured independently of this model, including readout uncertainty.
+    Invalid input raises ValueError; numerical failure raises AnalysisFailed
+    naming the stage and model. Nonconvergence alone returns estimates.
+    """
+    if np.any(delays_us < 0):
+        raise ValueError("Readout-chain X180 T1 delays must be nonnegative")
+    pulse = _PulseCurve(delays_us, _x180_start, _x180_transitions, _x180_roles)
+    solution = _fit_pulse(pulse, sums, "X180 T1")
+    base, result = solution.report, solution.curve
+    states = solution.iq_roles.size
+    return X180T1Fit(
+        base.status,
+        base.converged,
+        base.readout,
+        base.j_per_dof,
+        base.f_visibility,
+        base.f_detection,
+        base.elapsed_s,
+        base.plot,
+        _x180_lifetime(result, states),
+        fitted_value(float(result.x[0]), np.eye(result.x.size)[0], result.covariance),
+        _zero_wait_leakage(solution),
+    )
+
+
+def _zero_wait_leakage(solution: "_PulsedSolution") -> FittedValue | None:
+    if solution.iq_roles.size != 3 or solution.report.plot.axis[0] != 0:
+        return None
+    g, _, f = solution.iq_roles
+    rows, columns = off_diagonal(3)
+    entry = (rows == g) & (columns == f)
+    return FittedValue(
+        float(solution.free_transitions[0, g, f]),
+        float(solution.free_errors[0, entry].item()),
+    )
+
+
+def _x180_start(axis: Real, population: Real, exchange: Real) -> tuple[Real, Box]:
+    start, (lo, hi) = wait_start(population, float(axis[-1]))
+    return np.r_[exchange[0], start], (np.r_[0.0, lo], np.r_[1.0, hi])
+
+
+def _x180_transitions(axis: Real, x: Real, states: int) -> Real:
+    return _exchange(x[:1], states) @ decode_wait(x[1:], states).transitions(axis)
+
+
+def _x180_roles(x: Real, states: int) -> NDArray[np.intp]:
+    p = decode_wait(x[1:], states).p
+    return np.r_[np.argsort(-p[:2], kind="stable"), np.arange(2, states)]
+
+
+def _x180_lifetime(result: CurveFit, states: int) -> FittedValue:
+    x = result.x
+    wait = decode_wait(x[1:], states)
+    rates, vectors, similarity = wait.spectrum()
+    root = np.sqrt(wait.p)
+    excited = int(_x180_roles(x, states)[1])
+    after_pulse = wait.p @ _exchange(x[:1], states)[0]
+    amplitudes = (((after_pulse - wait.p) / root) @ vectors) * (
+        root[excited] * vectors[excited]
+    )
+    mode = int(np.argmax(np.abs(amplitudes[:-1])))
+    rate = rates[mode]
+    vector = vectors[:, mode]
+    # Detailed balance makes the derivative vᵀ S (dQ) S⁻¹ v. Changes of S cancel.
+    gradient = vector @ (wait.dq * similarity) @ vector
+    return fitted_value(
+        float(-1 / rate), np.r_[0.0, gradient / rate**2], result.covariance
+    )
+
+
 def _exchange(probability: Real, states: int) -> Real:
     """Exchange g and e with the supplied probability, leaving f unchanged."""
     change = np.zeros((states, states))
@@ -154,6 +248,8 @@ class _PulseCurve:
     axis: Real
     start: _Start
     transitions: _Transitions
+    roles: Callable[[Real, int], NDArray[np.intp]] | None = None
+    """Optional final fitted-state indices in g/e/f order, after role selection."""
 
     def in_iq_order(
         self, free: TransitionFit, population: Real, order: NDArray[np.intp]
@@ -183,6 +279,20 @@ class _PulseCurve:
         return TransitionCurve(x0, bounds, entries, jacobian)
 
 
+@dataclass(frozen=True)
+class _PulsedSolution:
+    """Fit plus the free estimates needed for diagnostics outside the curve model."""
+
+    report: PulsedChainFit
+    curve: CurveFit
+    iq_roles: NDArray[np.intp]
+    """Stage-one IQ indices in final g/e/f order."""
+    free_transitions: Real
+    """Stage-one transition matrices in IQ order."""
+    free_errors: Real
+    """Stage-one marginal standard errors (point × off_diagonal(states))."""
+
+
 def _fit_pulsed(
     axis: Real,
     sums: ReadoutChainSums,
@@ -190,6 +300,15 @@ def _fit_pulsed(
     start: _Start,
     transitions: _Transitions,
 ) -> tuple[PulsedChainFit, CurveFit]:
+    # Most pulsed entries report only quantities described by the curve model.
+    solution = _fit_pulse(_PulseCurve(axis, start, transitions), sums, name)
+    return solution.report, solution.curve
+
+
+def _fit_pulse(
+    pulse: _PulseCurve, sums: ReadoutChainSums, name: str
+) -> _PulsedSolution:
+    axis = pulse.axis
     if axis.ndim != 1 or axis.size < 4 or not np.isfinite(axis).all():
         raise ValueError(
             f"Readout-chain {name} needs at least four finite sweep coordinates"
@@ -200,7 +319,6 @@ def _fit_pulsed(
         raise ValueError("Expected one row of 49 readout-chain sums per sweep point")
     begun = perf_counter()
     longest = int(np.argmax(np.abs(axis)))
-    pulse = _PulseCurve(axis, start, transitions)
     with threadpool_limits(limits=1, user_api="blas"):
         free = _stage_one(name, sums, 2, longest)
         detection = FDetection(free.j, detection_line(axis.size))
@@ -226,7 +344,7 @@ def _stage_one(
 
 
 def _select_curve(
-    pulse: _PulseCurve, free: TransitionFit, longest: int
+    pulse: _PulseCurve, free: TransitionFit, longest: int, scale: Real
 ) -> tuple[NDArray[np.intp], CurveStart]:
     states = free.schedule.initial.size
     population = gth_stationary(
@@ -241,7 +359,6 @@ def _select_curve(
             for g, e in combinations(ranked, 2)
         ]
     )
-    scale = marginal_curve_errors(free)
     trials = [
         (order, start_curve(free, pulse.in_iq_order(free, population, order), scale))
         for order in orders
@@ -255,8 +372,9 @@ def _fit_curve_and_readout(
     longest: int,
     detection: FDetection,
     begun: float,
-) -> tuple[PulsedChainFit, CurveFit]:
-    order, first = _select_curve(pulse, free, longest)
+) -> _PulsedSolution:
+    scale = marginal_curve_errors(free)
+    order, first = _select_curve(pulse, free, longest, scale)
     result = refine_curve(free, first)
     aligned = align_readout(free, first.curve.entries(result.x))
     states = order.size
@@ -269,16 +387,18 @@ def _fit_curve_and_readout(
         observed.block_counts,
         observed.pair_counts,
     )
-    readout = permute_readout(free.readout_at(aligned.x, schedule), order)
+    roles = np.arange(states) if pulse.roles is None else pulse.roles(result.x, states)
+    iq_roles = order[roles]
+    readout = permute_readout(free.readout_at(aligned.x, schedule), iq_roles)
     line = np.linspace(pulse.axis[0], pulse.axis[-1], 241)
     plot = TransitionPlotData(
         pulse.axis,
-        aligned.probabilities[:, order[0], order],
-        aligned.stderr[:, order[0], order],
+        aligned.probabilities[:, iq_roles[0], iq_roles],
+        aligned.stderr[:, iq_roles[0], iq_roles],
         line,
-        pulse.transitions(line, result.x, states)[:, 0],
+        pulse.transitions(line, result.x, states)[:, roles[0], roles],
     )
-    return PulsedChainFit(
+    report = PulsedChainFit(
         ReadoutChainStatus.TWO_STATE if states == 2 else ReadoutChainStatus.THREE_STATE,
         free.converged and result.converged,
         report_readout(readout, "gef"[:states]),
@@ -287,4 +407,11 @@ def _fit_curve_and_readout(
         detection,
         perf_counter() - begun,
         plot,
-    ), result
+    )
+    return _PulsedSolution(
+        report,
+        result,
+        iq_roles,
+        observed.between_pairs,
+        scale.reshape(pulse.axis.size, -1),
+    )

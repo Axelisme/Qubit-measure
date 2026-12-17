@@ -52,6 +52,7 @@ GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(
 | 掃 STIRAP 三種獨立軸 | `stirap_delay`／[Stokes lead](../v2/twotone/stirap/delay/guide.md)；`stirap_amplitude`／[兩路 gain](../v2/twotone/stirap/amplitude/guide.md)；`stirap_detuning`／[兩路 detuning](../v2/twotone/stirap/detuning/guide.md) |
 | 掃雙光子 Raman | `raman_gf`／[`twotone/raman_gf`](../v2/twotone/raman_gf/guide.md) |
 | 不等熱平衡就校準 π 與 π/2 gain | [`readout_chain_amp_rabi`](readout_chain_amp_rabi.py)／[`chain/amp_rabi`](../v2/chain/amp_rabi/guide.md) |
+| 量冷 qubit 的 T1 和 X180 翻轉機率 | [`readout_chain_x180_t1`](readout_chain_x180_t1.py)／[`chain/x180_t1`](../v2/chain/x180_t1/guide.md) |
 | 以雙讀估 T1 或熱布居 | [`t1_cov`](t1_cov.py)／`twotone/time_domain/t1_cov`；`readout_chain_t1`／[`chain/t1`](../v2/chain/t1/guide.md) |
 | 掃一軸讀出條件 | `readout_tune_power`／[Power](../v2/chain/ro_optimize/power/guide.md)；`readout_tune_length`／[Length](../v2/chain/ro_optimize/length/guide.md)；`readout_tune_freq`／[Frequency](../v2/chain/ro_optimize/freq/guide.md) |
 | 同時搜尋讀出頻率、gain 與窗長 | [`readout_tune_auto`](readout_tune_auto.py)／[Readout auto tuning](../v2/chain/ro_optimize/auto/guide.md) |
