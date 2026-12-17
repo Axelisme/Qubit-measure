@@ -43,7 +43,6 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     SpectrumRemovedPayload,
 )
 from zcu_tools.gui.app.fluxdep.onetone import OneTonePickPlugin
-from zcu_tools.gui.app.fluxdep.services.store import SelectionBackgrounds
 from zcu_tools.gui.app.fluxdep.state import (
     SELECTION_VERSION_KEY,
     SPECTRUM_SET_VERSION_KEY,
@@ -121,14 +120,18 @@ class TwoTonePickContext:
 
 @dataclass(frozen=True, slots=True)
 class CrossSelectionContext:
-    """Live global Filter. read_inputs queries current grids, points and backgrounds.
+    """Live global Filter on the owner thread.
 
-    plugin owns Actions. session holds regions, tool and single-level Undo.
+    plugin owns Actions; session holds regions and edit history. read_inputs
+    gives fresh grids and points. read_spectra supplies aligned entries with
+    points in collection order for background work. brush holds display settings.
     """
 
     plugin: CrossSelectionPlugin
     session: Session[CrossSelectionState]
     read_inputs: Callable[[], CrossSelectionInputs]
+    read_spectra: Callable[[], tuple[SpectrumEntry, ...]]
+    brush: BrushSettings = field(default_factory=BrushSettings)
 
 
 InteractiveContext = (
@@ -276,7 +279,6 @@ class FluxDepInteractiveOwner:
         self._twotone_inputs: dict[str, TwoToneInputs] = {}
         self._selection_context: ActiveInteractiveContext | None = None
         self._view_selection = False
-        self._selection_backgrounds = SelectionBackgrounds()
         self._next_context_id = 1
         self._context_subscriptions: dict[int, tuple[Callable[[], None], ...]] = {}
         self._disposed = False
@@ -473,7 +475,6 @@ class FluxDepInteractiveOwner:
 
     def _discard_spectrum_pickers(self, name: str) -> None:
         self._twotone_inputs.pop(name, None)
-        self._selection_backgrounds.discard(name)
         self._publication_failures.forget_spectrum(name)
         # Align's magnitude mode depends on Type; old Undo and workers cannot carry over.
         for kind in ("line", "onetone", "twotone"):
@@ -488,13 +489,7 @@ class FluxDepInteractiveOwner:
             regions = {
                 key: value for key, value in state.regions.items() if key != name
             }
-            change = state.last_change
-            if change is not None:
-                before = {
-                    key: value for key, value in change.regions.items() if key != name
-                }
-                change = replace(change, regions=before)
-            return replace(state, regions=regions, last_change=change)
+            return CrossSelectionState(regions)
 
         context.session.clear_history()
         if self.current_cross_selection() is context:
@@ -864,7 +859,8 @@ class FluxDepInteractiveOwner:
             current = CrossSelectionContext(
                 plugin=plugin,
                 session=plugin.open(self._owner),
-                read_inputs=self._read_selection_display,
+                read_inputs=self._cross_selection_inputs,
+                read_spectra=self._selection_spectra,
             )
             self._install_context(current)
         self._view_selection = True
@@ -887,14 +883,9 @@ class FluxDepInteractiveOwner:
                 self._updated(active)
         return current
 
-    def _read_selection_display(self) -> CrossSelectionInputs:
-        inputs = self._cross_selection_inputs()
-        return replace(
-            inputs,
-            backgrounds=tuple(
-                self._selection_backgrounds.read(self._state.get_spectrum(s.name), s)
-                for s in inputs.spectrums
-            ),
+    def _selection_spectra(self) -> tuple[SpectrumEntry, ...]:
+        return tuple(
+            entry for entry in self._state.spectrums.values() if entry.point_count
         )
 
     def current_cross_selection(self) -> CrossSelectionContext | None:
@@ -955,7 +946,6 @@ class FluxDepInteractiveOwner:
         self._displayed.clear()
         self._selection_context = None
         self._view_selection = False
-        self._selection_backgrounds.clear()
         self._twotone_inputs.clear()
         self._publication_failures.clear()
 

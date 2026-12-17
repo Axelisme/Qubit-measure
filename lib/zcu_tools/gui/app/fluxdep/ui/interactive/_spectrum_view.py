@@ -149,6 +149,18 @@ class SpectrumView:
             and self._axes.get_ylim() == self._whole_y
         )
 
+    def rebase(self) -> None:
+        """Use the axes' current limits as the new Reset view target."""
+        self.cancel_drag()
+        self._whole_x = self._axes.get_xlim()
+        self._whole_y = self._axes.get_ylim()
+
+    def data_radius(self, pixels: float) -> tuple[float, float]:
+        """Convert a physical screen-pixel radius to the visible axis units."""
+        dx = abs(self._axes.get_xlim()[1] - self._axes.get_xlim()[0])
+        dy = abs(self._axes.get_ylim()[1] - self._axes.get_ylim()[0])
+        return pixels * dx / self._axes.bbox.width, pixels * dy / self._axes.bbox.height
+
     def reset(self) -> None:
         """Cancel any drag and show the original whole-spectrum range."""
         self.cancel_drag()

@@ -809,7 +809,7 @@ def _radius(picker: ComponentDriver) -> int:
 
 def _radius_mhz(picker: ComponentDriver) -> float:
     status = picker.observe(object_name=_PICKER + "brush_status").text
-    return float(status.removesuffix(" MHz"))
+    return float(status.removeprefix("Radius: ").removesuffix(" MHz"))
 
 
 def _width_bounds(picker: ComponentDriver) -> tuple[int, int, int, int]:

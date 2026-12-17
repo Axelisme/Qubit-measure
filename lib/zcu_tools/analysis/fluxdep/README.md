@@ -242,7 +242,7 @@ receipt = export_fluxdep_fit(Path("Q1.json"), result.params, reopened.spectrums)
 | 對齊 half／integer | [`line_state.analyze_flux_pick`](line_state.py) 給兩線距離兩倍的正週期，拒絕非有限或重合線；拖曳的最小距離不限制結果。Notebook 用 [`TwoLinePicker`](line_picker.py) 管手勢和圖。 |
 | OneTone 拾點 | [`onetone`](onetone.py) 沿最大 dispersion 的取樣頻率找點；接受空選區，不代做 flux 校準。`processing.onetone_background` 只改底圖 dip depth，不改 mirror loss。 |
 | TwoTone 選區 | [`twotone`](twotone.py) 初始保留全譜；改 detector settings 不重設遮罩。`BrushStroke` 以兩軸原生半徑編輯遮罩，大小與模式由前端保管。`project_twotone_detection` 可用同一譜和設定下已算好的 detection 重新篩選，不必再偵測。 |
-| 跨譜篩選 | [`cross_selection`](cross_selection.py) 遮罩跟著原始 grid，不因校準或點更新而移動。去密集用共同 flux/GHz 範圍；相同座標不合併點的身分。 |
+| 跨譜篩選 | [`cross_selection`](cross_selection.py) 遮罩跟著原始 grid，不因校準或點更新而移動。筆刷用校準後的 flux/GHz 半徑，筆刷和填滿操作只改傳入名稱的譜。相同座標不合併點的身分。 |
 
 ## Per-spectrum calibration
 

@@ -13,10 +13,6 @@ from qtpy import QtCore
 from qtpy.QtCore import QCoreApplication, QTimer
 from qtpy.QtGui import QCloseEvent
 from qtpy.QtWidgets import QApplication, QDialog
-from zcu_tools.analysis.fluxdep.cross_selection import (
-    CrossSelectionInputs,
-    CrossSelectionState,
-)
 from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.analysis.fluxdep.search import ParamBounds, SearchCancelled
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -245,17 +241,15 @@ def test_filter_preview_counts_as_app_work_and_is_abandoned_on_force(
     qapp: QApplication, cross_controller: Controller, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     started, release = Event(), Event()
-    project = selector.project_cross_selection
+    prepare = selector.compute_filter_backgrounds
 
-    def gated_project(
-        inputs: CrossSelectionInputs, state: CrossSelectionState, *, previous=None
-    ):
+    def gated_background(spectra, kind):
         started.set()
         release.wait()
-        return project(inputs, state, previous=previous)
+        return prepare(spectra, kind)
 
-    # Gate the pure computation to prove the app runner cannot report idle while it runs.
-    monkeypatch.setattr(selector, "project_cross_selection", gated_project)
+    # Observe work entry, which the canvas cannot expose until delivery.
+    monkeypatch.setattr(selector, "compute_filter_backgrounds", gated_background)
     with _shown_window(qapp, cross_controller, 0) as (window, runner):
         driver = ComponentDriver(window)
         try:

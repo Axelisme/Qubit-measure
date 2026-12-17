@@ -270,10 +270,8 @@ class FindPointsWidget(QtWidgets.QWidget):
                     context.session, None
                 ),
                 change_width=self._change_width,
-                width_text=lambda width: f"{width:g} px",
                 preview_width=self._render_cursor,
             ),
-            pixel_radius=True,
             extra_gestures=(
                 ("Right button (hold)", "Hide points while held"),
                 ("Left drag on histogram", "Adjust gray limits or a source threshold"),
@@ -288,7 +286,7 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._status.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred
         )
-        self._status.setStyleSheet("font-size: 12px;")
+        self._status.setStyleSheet("font-size: 11px;")
         bar.setSizeGripEnabled(False)
         bar.addWidget(self._status, 1)
         self._brush_status = QtWidgets.QLabel()
@@ -351,8 +349,8 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._reproject_toolbar()
         self._render_cursor()
 
-    def _change_width(self, width: float) -> None:
-        self._context.brush.radius_px = int(width)
+    def _change_width(self, width: int) -> None:
+        self._context.brush.radius_px = width
         self._reproject_toolbar()
         self._render_cursor()
 
@@ -924,7 +922,7 @@ class FindPointsWidget(QtWidgets.QWidget):
         brush = self._context.brush
         pixels = self._toolbar.visible_width(brush.radius_px)
         radius = self._data_radius(pixels)
-        self._brush_status.setText(f"{radius[1] * 1000:.3g} MHz")
+        self._brush_status.setText(f"Radius: {radius[1] * 1000:.3g} MHz")
         if self._gesture is not None:
             self._plot.show_cursor(
                 self._cursor_point(), self._gesture.radius, self._gesture.mode
@@ -933,15 +931,7 @@ class FindPointsWidget(QtWidgets.QWidget):
             self._plot.show_cursor(self._cursor_point(), radius, brush.mode)
 
     def _data_radius(self, pixels: float) -> tuple[float, float]:
-        (axes,) = self._figure.axes
-        device_lo, device_hi = axes.get_xlim()
-        freq_lo, freq_hi = axes.get_ylim()
-        # Matplotlib uses physical pixels; the toolbar uses Qt's logical pixels.
-        pixels *= self._canvas.device_pixel_ratio
-        return (
-            pixels * abs(device_hi - device_lo) / axes.bbox.width,
-            pixels * abs(freq_hi - freq_lo) / axes.bbox.height,
-        )
+        return self._spectrum_view.data_radius(pixels * self._canvas.device_pixel_ratio)
 
     def _cursor_point(self) -> BrushPoint | None:
         if (
