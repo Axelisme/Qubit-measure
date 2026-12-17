@@ -160,7 +160,7 @@ Singleshot T1／Tone／Tone sweep adapters 將同次 cfg／Result 配成 RunReco
 Singleshot MIST Freq／Power／PreFreq／FreqPower adapters 將 cfg 與 Result 配成 RunRecord。FIT 使用 explicit source 與 typed options，只提交空數值結果，fit 圖另交 Plots。只有 Power 使用 ac_stark_coeff／log_scale，FreqPower 不轉交無作用的參數。
 
 上述 MIST adapters、固定 tone T1、Tone sweep、ResetCheck 和 AC Stark 從 Analyze 來源的 `RunRecord.cfg.readout` 呼叫 [`readout_confusion_matrix`](support/singleshot/util.py)，不讀目前 point 的讀出校準。直接呼叫 core 並提供 `options.confusion_matrix` 時，caller 也須從同一來源經該 reader 取得矩陣或 `None`，不可傳未經 reader 的矩陣或使用目前 point 的值。普通 T1 在 core 讀取同一來源。
-Readout AutoOpt 將 num_points 保留在 typed cfg，run 配對 cfg／Result，FIT 只發布三個最佳 scalar 與具名 fit；readout_dpm 由 source.cfg 產生，缺 cfg 時只保留 scalar writeback。Native restore 與保存內容準備沿用核心的 grouped persistence spec。
+[Readout AutoOpt](twotone/ro_optimize/auto/gui.py) 的 cfg 用連續範圍，不指定點數。Run 將 cfg 與 Result 配成 RunRecord，[grouped persistence spec](twotone/ro_optimize/auto/data.py) 保存搜尋點、搜尋紀錄與獨立補量。Analyze 需要同次保存的 cfg，並用紀錄畫 fit 圖、發布搜尋摘要，不重跑搜尋。只有補量得到有效分數時才提出最佳頻率、gain、長度與 readout_dpm 寫回。
 Readout optimize Freq／FreqGain／Length／Power adapters 將 cfg／Result 配成 RunRecord，FIT 將表單 smoothing／duration／penalty 轉為 core options，只提交 best scalar 與獨立具名 fit。Writeback 保留 `$qubit.ext.best_ro_*` scalar；readout_dpm 以 source.cfg 的 pulse readout 配合固定 capture 補足缺少的最佳值，cfg=None 時略過 module，不以目前表單補來源。
 五個 readout optimize adapter 的 module target 是 `$resonator.readout.readout_dpm`。有效 module 提案後，有 capture 時新增 `$resonator.module.readout` ParameterWriteback，指向同份 capture 解析的最佳化 root。Apply module 與 slot 後，後續使用該 resonator 的表單沿 slot 取得最佳化讀出。無 capture 時只提出 module；沒有 module 提案時不提出 slot。
 

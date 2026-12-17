@@ -8,10 +8,12 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-17 | `5c8829984` | [一般讀出 Auto Optimize：搜尋紀錄與獨立補量](2026-12-17-ro-optimize-auto-search.md) | Tag `twotone/ge/ro_optimize/auto`；`cfg_schema_version: 4.0`；變數 `ge_sums`、`coarse`、`rounds`、`confirm_freq`、`confirm_gain`、`confirm_length`、`confirm_ge_sums` | 現行 Load 拒讀 3.0；用 `f32142c2e` 離線讀取。歷史匯入保留原檔並列 pending。 |
+| 2026-12-17 | `bdcf66f4b` | [Readout auto tuning 的搜尋紀錄](2026-12-17-readout-tune-auto.md) | Tag `readout_tune_auto`；`cfg_schema_version: 3.0`；變數 `point_freq`、`point_gain`、`point_length`、`iterations`、`sums`、`coarse`、`rounds`、`confirm_freq`、`confirm_gain`、`confirm_length`、`confirm_sums` | 新格式；既有讀出鏈單軸調參的檔案不變。 |
 | 2026-12-17 | `f8da751da`（`44cbcbac0`） | [Component flux v3 的 Measure 寫回](component-flux-v3.md#2026-12-17measure-寫回的方向與-offset-分支)改用已存校準選方向與 offset 的整數分支。格式不變。 | YAML `schema_version: 3`、`flux: {offset, period}` | 舊 v3 檔案照讀，不轉換、不改寫。 |
 | 2026-12-17 | `063638b2a` | [T1 讀出鏈樣本紀錄改存標準誤](2026-12-17-readout-chain-t1-standard-error.md)。Run 的 cfg 4.0 不變。 | `t1_err_us`；新列沒有 `t1_upper95_us` | 舊列保留原欄位，不重寫。新列見[篩點方式](2026-12-17-readout-chain-t1-standard-error.md)。 |
 | 2026-12-17 | `ae74321d6`（`c1d297ef8`） | [Fluxdep spectrums v3](fluxdep-spectrums-v3.md#寫入與升級) 依各譜遮罩篩點，不再保存距離門檻。Fit 改存解釋點數，不存距離分數或殘差。 | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=3`；新 `fit/explained/`；舊 `selection/` attr `min_distance`、`fit/` attr `best_distance` 和 `fit/quality/` | 舊 v3 直接開啟。忽略舊欄位，不轉換遮罩或統計；再次存檔省略舊欄位。 |
-| 2026-12-17 | `6b8d4c79b` | [自動讀出搜尋的長度改為 ADC 窗](2026-12-17-readout-auto-length.md)。格式不變。 | Tag `twotone/ge/ro_optimize/auto`；`cfg_schema_version: 3.0`；變數 `readout_length` | 舊檔照讀，將舊 RF 長度當成 ADC 窗長，不辨識、不換算。 |
+| 2026-12-17 | `6b8d4c79b` | [自動讀出搜尋的長度改為 ADC 窗](2026-12-17-readout-auto-length.md)。格式不變。 | Tag `twotone/ge/ro_optimize/auto`；`cfg_schema_version: 3.0`；變數 `readout_length` | 當時照讀、不換算；現行版本[不再讀取 3.0 檔](2026-12-17-ro-optimize-auto-search.md#舊檔怎麼讀)。 |
 | 2026-12-16 | `cf8907fae` | [Predictor v2](predictor-v2.md) 的 flux frame 改由所有已對齊的譜推導，格式不變。 | JSON `format: zcu.predictor`、`version: 2`；`flux: {offset, period, unit}` | 舊 v2 檔照常讀取，不需轉換。 |
 | 2026-12-15 | `2e74266c4` | [Fluxdep spectrums v3](fluxdep-spectrums-v3.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=3`；`spectrums/` 下的 `source` attr | 共用 reader 只讀 v3；舊檔用 [`migrations.upgrade_spectrums`](fluxdep-spectrums-v3.md#離線升級) 預覽及備份後轉換。 |
 | 2026-12-14 | `e30a92ff9` | [舊匯入 run 目錄加上實驗名](2026-12-14-legacy-run-names.md) | `producer=zcu_tools offline historical import`；`groups/legacy` attrs `experiment`、`run_id` | 用 `migrations.rename_legacy_runs` 逐 entry 預覽與改名；保留完整 run_id 尾碼、檔案與匯入報告。 |

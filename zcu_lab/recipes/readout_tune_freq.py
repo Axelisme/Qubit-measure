@@ -13,7 +13,7 @@ from zcu_tools.mcp.measure.recipe_api import (
     recipe,
 )
 
-from zcu_lab.v2.readout_tune_freq.core import ReadoutTuneFreqAnalysis
+from zcu_lab.v2.chain.ro_optimize.freq.core import ReadoutTuneFreqAnalysis
 
 
 class ReadoutTuneFreqInputs(RecipeInputs):
@@ -81,7 +81,9 @@ async def readout_tune_freq(
     Apply confirmed items only. Save after Run even if analysis is cancelled.
     """
     tab = session.open_tab(
-        "readout_tune_freq", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id
+        "chain/ro_optimize/freq",
+        target={"qubit": inputs.target},
+        reuse=inputs.reuse_tab_id,
     )
     tab.select("qub_pulse", inputs.x_ref)
     tab.select("readout", inputs.readout_ref)

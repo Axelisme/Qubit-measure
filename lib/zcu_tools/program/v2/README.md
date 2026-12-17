@@ -67,7 +67,7 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 
 ## 型別與 cfg 契約
 
-[`utils.is_qick_param()`、`QickParamLike`](utils.py) 同時供 runtime guard 與型別收窄，不各自 cast 第三方 stubs。`SweepCfg` 要求有限且與 expts 一致的 start、stop、step，不決定單位或 gain 範圍。Cfg 複製、覆寫和型別分工見 [Module constructor overrides](modules/README.md#constructor-overrides)。
+[`utils.is_qick_param()`、`QickParamLike`](utils.py) 同時供 runtime guard 與型別收窄，不各自 cast 第三方 stubs。`SweepCfg` 要求有限且與 expts 一致的 start、stop、step。`RangeCfg` 只要求有限的 start、stop，不含點數，端點可遞增、遞減或相等。兩者的物理單位由使用端決定。Cfg 複製、覆寫和型別分工見 [Module constructor overrides](modules/README.md#constructor-overrides)。
 
 `MyProgramV2.add_pulse` 在 QICK 轉換前查 `[-1, 1]`。純量或 `QickParam`／`TableParam` 運算後的範圍超界時，拋 `ValueError` 並列 pulse、generator、實際及允許範圍。Host 逐點傳給 constructor 的純量由 `Gain` 驗證，超界點以 `ValidationError` 拒絕、不進取數。兩條路徑的錯誤不必相同。Mux 的 `declare_gen(mux_gains=...)` 不走 `add_pulse`；`MuxReadoutTone.gain` 在建構與賦值時驗證。
 

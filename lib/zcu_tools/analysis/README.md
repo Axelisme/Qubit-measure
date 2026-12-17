@@ -70,6 +70,12 @@
 
 [`readout_tuning`](readout_tuning.py) 累加五發一塊的二階矩。`score_readout_tuning` 估計相鄰相關平方 r²、每發保持率 λ、單發可靠度 R；現有 sums 不足以估計這些分數的抽樣誤差。`analyze_readout_tuning` 沿掃描軸平滑 log r²，無效格不參與平滑或選點。呼叫端決定是否採用建議點。
 
+## 讀出參數搜尋
+
+[`zcu_tools.analysis.readout_search`](readout_search.py) 依批次的 ln 分數搜尋讀出頻率、gain 與長度。
+模組提出下一批座標並記錄選點；取數與終點補量由呼叫端負責。
+初始點、框、判斷門檻與模擬核對範圍見 [`readout_search` 參考](readout_search.md)。
+
 ## Singleshot 初態與 joint fit
 
 [Raw IQ 的 `fit_rabi_joint`](fitting/README.md#單發-iq) 同時估計 Rabi 布居及讀出分布。`initial_state` 選脈衝前主要是 g 或 e，不保證初態是純態，也不把第一個掃描點當初態。

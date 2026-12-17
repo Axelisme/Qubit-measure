@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import TypeAlias
 
@@ -15,46 +16,46 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.plotting.plots import Plots
 
+from zcu_lab.v2.support.auto_search import AutoSearchAnalysis, auto_search_summary_lines
 from zcu_lab.v2.support.measure.writeback_helpers import readout_dpm_writeback_items
-from zcu_lab.v2.twotone.ro_optimize.auto.core import (
-    AutoOptAnalysis,
-    AutoOptCfg,
-    AutoOptExp,
-    AutoOptResult,
-)
-from zcu_lab.v2.twotone.ro_optimize.auto.form import make_form
+
+from .core import AutoOptExp, search_view
+from .data import AutoOptCfg, AutoOptResult
+from .form import make_form
 
 RoOptAutoRunResult: TypeAlias = RunRecord[AutoOptCfg, AutoOptResult]
 
 
 def _RoOptAuto_analyze(
     req: AnalyzeRequest[RoOptAutoRunResult, None], *, plots: Plots
-) -> AutoOptAnalysis:
+) -> AutoSearchAnalysis:
     return AutoOptExp().analyze(req.run_result, None, plots=plots)
 
 
 def _RoOptAuto_get_writeback_items(
-    req: WritebackRequest[RoOptAutoRunResult, AutoOptAnalysis],
+    req: WritebackRequest[RoOptAutoRunResult, AutoSearchAnalysis],
 ) -> Sequence[WritebackItem]:
     result = req.analyze_result
+    if result.endpoint is None or result.confirmed_score is None:
+        return ()
+    freq, gain, length = result.endpoint
     items: list[WritebackItem] = [
         ParameterWriteback(
             target_name="$qubit.ext.best_ro_freq",
             description="Optimal readout frequency (MHz)",
-            proposed_value=result.best_freq,
+            proposed_value=freq,
         ),
         ParameterWriteback(
             target_name="$qubit.ext.best_ro_gain",
             description="Optimal readout gain (a.u.)",
-            proposed_value=result.best_gain,
+            proposed_value=gain,
         ),
         ParameterWriteback(
             target_name="$qubit.ext.best_ro_length",
             description="Optimal readout length (µs)",
-            proposed_value=result.best_length,
+            proposed_value=length,
         ),
     ]
     items.extend(
@@ -62,25 +63,25 @@ def _RoOptAuto_get_writeback_items(
             req.ctx,
             req.run_result.cfg,
             proposed={
-                "best_ro_freq": result.best_freq,
-                "best_ro_gain": result.best_gain,
-                "best_ro_length": result.best_length,
+                "best_ro_freq": freq,
+                "best_ro_gain": gain,
+                "best_ro_length": length,
             },
         )
     )
+    if result.notes:
+        note = " · ".join(result.notes)
+        return [replace(item, note=note) for item in items]
     return items
-
-
-def _RoOptAuto_make_form(ctx: FormContext) -> Form[AutoOptCfg]:
-    """Build this adapter's definition using captured Open/Reset sources."""
-    return make_form(ctx)
 
 
 def _summary_lines(source: RoOptAutoRunResult) -> tuple[str, ...]:
     cfg = source.cfg
     if cfg is None:
         return ()
-    return (f"Reps × Rounds: {cfg.reps} × {cfg.rounds}",)
+    return auto_search_summary_lines(
+        search_view(source), reps=cfg.reps, confirm_reps=cfg.confirm_reps
+    )
 
 
 def _run(
@@ -92,7 +93,7 @@ def _run(
 
 DEFINITION = Adapter(
     spec=AutoOptExp.AXES_SPEC,
-    make_form=_RoOptAuto_make_form,
+    make_form=make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(

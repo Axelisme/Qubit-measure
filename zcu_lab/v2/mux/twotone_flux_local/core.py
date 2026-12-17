@@ -19,6 +19,7 @@ from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
+    RangeCfg,
     Reset,
     ResetCfg,
     TimelineBuilder,
@@ -33,7 +34,6 @@ from zcu_lab.v2.support.mux import averaged_mux_signal
 from zcu_lab.v2.support.mux_flux import MuxFluxResult, mux_flux_spec
 from zcu_lab.v2.support.mux_sweep_cfg import (
     MuxDriveToneCfg,
-    ToneRangeCfg,
     validate_mux_scan,
 )
 
@@ -48,7 +48,7 @@ class TwotoneFluxLocalToneCfg(MuxDriveToneCfg):
     """
 
     freq: Annotated[
-        ToneRangeCfg | None,
+        RangeCfg | None,
         FieldMeta(
             label="Frequency",
             unit="MHz",
@@ -63,20 +63,20 @@ class TwotoneFluxLocalToneCfg(MuxDriveToneCfg):
         ),
     ] = Field(min_length=1)
     flux: Annotated[
-        ToneRangeCfg | None,
+        RangeCfg | None,
         FieldMeta(
             label="DC bias",
             description="Enter the bias sweep endpoints in the selected Flux unit.",
         ),
     ] = None
 
-    def require_freq(self) -> ToneRangeCfg:
+    def require_freq(self) -> RangeCfg:
         """Return selected MHz bounds, or raise ValueError naming the qubit."""
         if self.freq is None:
             raise ValueError(f"{self.name}: active tone requires freq")
         return self.freq
 
-    def require_flux(self) -> ToneRangeCfg:
+    def require_flux(self) -> RangeCfg:
         """Return selected DC bounds, or raise ValueError naming the qubit."""
         if self.flux is None:
             raise ValueError(f"{self.name}: active tone requires DC sweep")

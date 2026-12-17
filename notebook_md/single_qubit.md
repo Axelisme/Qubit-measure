@@ -3084,66 +3084,76 @@ ml.register_module(
 
 ## Auto Optimize
 
-```python .noeval
-%matplotlib widget
-exp_cfg = {
-    "modules": {
-        # "reset": "reset_bath",
-        "qub_pulse": "pi_amp",
-        "readout": "readout_rf",
-    },
-    # "relax_delay": 30.5,  # us
-    "relax_delay": 3 * md.t1,  # us
-    "sweep": {
-        "freq": make_sweep(md.r_f - 0.2 * md.rf_w, md.r_f + 0.2 * md.rf_w, 51),
-        "gain": make_sweep(0.1, 0.25, 51),
-        "length": make_sweep(5.0, 10.0, 51),
-    },
-}
-cfg = make_cfg(exp_cfg, ze.twotone.ro_optimize.auto_optimize.core.AutoOptCfg, env, overrides={'reps': 1000, 'rounds': 10, 'num_points': 1001})
+Set safe bounds for the carrier, signed gain, and ADC window. Fill all three initial settings, or omit all three to let the coarse look pick the start. The final confirmation is separate from the search points.
 
-auto_opt_ro_exp = nb_adapter(ze.twotone.ro_optimize.auto_optimize.core.AutoOptExp())
-_ = auto_opt_ro_exp.run(cfg)
-```
+```python
+from zcu_lab.v2.twotone.ro_optimize.auto.core import AutoOptExp
+from zcu_lab.v2.twotone.ro_optimize.auto.data import AutoOptCfg
+from zcu_tools.program.v2 import RangeCfg
 
-```python .noeval
-%matplotlib inline
-auto_opt_ro_analysis = auto_opt_ro_exp.analyze(None)
-md.best_ro_freq = auto_opt_ro_analysis.result.best_freq
-md.best_ro_gain = auto_opt_ro_analysis.result.best_gain
-md.best_ro_length = auto_opt_ro_analysis.result.best_length
-fig = auto_opt_ro_analysis.figures["fit"]
-md.best_ro_freq, md.best_ro_gain, md.best_ro_length
-```
+readout = calibrated_readout()
+if resonator.kappa is None or qubit.t1 is None:
+    raise ValueError("Supply resonator kappa and qubit T1 before running")
 
-```python .noeval
-filename = f"{qub_name}_ro_opt_auto_{time.strftime('%m%d')}"
-auto_opt_ro_exp.save(
-    Path(
-        os.path.join(database_path, f"{filename}@{em.label}")
-    ),
-    unique=True,
+# Example bounds for positive gain. Adjust the bounds and the start together.
+auto_opt_ro_cfg = AutoOptCfg(
+    qub_pulse=calibrated_pulse(pi_key),
+    readout=readout,
+    freq=RangeCfg(start=readout.freq - resonator.kappa, stop=readout.freq + resonator.kappa),
+    gain=RangeCfg(start=0.1, stop=0.25),
+    length=RangeCfg(start=0.5, stop=5.0),
+    init_freq=float(readout.freq),
+    init_gain=0.15,
+    init_length=1.0,
+    kappa=resonator.kappa,
+    reps=500,
+    max_iterations=8,
+    confirm_reps=4500,
+    relax_delay=5 * qubit.t1,
 )
+auto_opt_ro_exp = nb_adapter(AutoOptExp())
+auto_opt_ro_run = auto_opt_ro_exp.run(auto_opt_ro_cfg)
 ```
 
-```python .noeval
-# md.best_ro_freq = md.r_f
-ml.update_module(
-    "readout_dpm",
-    {
-        "pulse_cfg": {
-            "freq": md.best_ro_freq,
-            "gain": md.best_ro_gain,
-            "waveform": {
-                "length": md.best_ro_length + 0.1,
-                # "length": 0.25 * md.t1_with_tone + 0.1,
-            },
-        },
-        "ro_cfg": {
-            "ro_length": md.best_ro_length,
-            # "ro_length": 0.25 * md.t1_with_tone + 0.1,
-        },
+```python
+auto_opt_ro_fit = auto_opt_ro_exp.analyze(None, source=auto_opt_ro_run)
+auto_opt_ro = auto_opt_ro_fit.result
+fig = auto_opt_ro_fit.figures["fit"]
+auto_opt_ro.endpoint, auto_opt_ro.confirmed_score, auto_opt_ro.confirmed_se, auto_opt_ro.notes
+```
+
+```python
+auto_opt_ro_saved = auto_opt_ro_exp.save_run(
+    save_point, source=auto_opt_ro_run, figures=auto_opt_ro_fit.figures,
+)
+auto_opt_ro_saved.paths
+```
+
+Use the Native run to recover the IQ sums and analyze again. Accept only after reviewing the confirmed setting.
+
+```python
+from zcu_lab.templates import READOUT_LENGTH_MARGIN_US
+
+if auto_opt_ro.endpoint is None or auto_opt_ro.confirmed_score is None:
+    raise ValueError("No confirmed readout setting to accept")
+
+best_freq, best_gain, best_window = auto_opt_ro.endpoint
+readout_dpm_key = f"{res_name}.readout.readout_dpm"
+readout_dpm = readout.with_updates(
+    freq=best_freq,
+    gain=best_gain,
+    ro_length=best_window,
+    waveform=readout.waveform.with_updates(length=best_window + READOUT_LENGTH_MARGIN_US),
+)
+auto_opt_ro_saved.accept(
+    source=auto_opt_ro_run,
+    parameter={
+        f"{qub_name}.ext.best_ro_freq": best_freq,
+        f"{qub_name}.ext.best_ro_gain": best_gain,
+        f"{qub_name}.ext.best_ro_length": best_window,
+        f"{res_name}.module.readout": readout_dpm_key,
     },
+    module={readout_dpm_key: ModuleCfgFactory.to_spec(readout_dpm)},
 )
 ```
 
