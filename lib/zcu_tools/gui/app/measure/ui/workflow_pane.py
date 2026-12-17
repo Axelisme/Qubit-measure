@@ -130,7 +130,8 @@ class WorkflowPane(QWidget):
         self.refresh()
 
     def _add_feedback(self, parent: QWidget, column: QVBoxLayout) -> None:
-        self._owner_error: str | None = None
+        self._command_error: str | None = None
+        self._command_notice: str | None = None
         self._message = QLabel(parent)
         self._message.setObjectName("workflow.message")
         self._message.setWordWrap(True)
@@ -288,12 +289,9 @@ class WorkflowPane(QWidget):
         )
         self._project_controls(snapshot, lifecycle, idle=idle)
         self._refresh_discard()
-        if snapshot.error != self._owner_error:
-            if snapshot.error is not None:
-                self._message.setText(snapshot.error)
-            elif self._message.text() == self._owner_error:
-                self._message.clear()
-            self._owner_error = snapshot.error
+        self._message.setText(
+            self._command_error or snapshot.error or self._command_notice or ""
+        )
         self._project_question(snapshot)
 
     def _project_controls(
@@ -372,22 +370,21 @@ class WorkflowPane(QWidget):
             self._command("Defaults")
 
     def _command(self, command: str) -> None:
+        self._command_notice = None
         try:
-            self._submit(command)
+            self._command_error = self._submit(command)
         except Exception as error:
             logger.exception("Workflow UI command failed: %s", command)
-            self._message.setText(str(error))
+            self._command_error = str(error)
         self.refresh()
 
-    def _submit(self, command: str) -> None:
+    def _submit(self, command: str) -> str | None:
         snapshot = next(s for s in self._control.tabs() if s.tab_id == self._tab_id)
         run_id = snapshot.run_id
         if command == "Refresh":
             self._control.prepare_forms(self._tab_id)
-            self._message.clear()
         elif command == "Defaults":
             self._control.reset_forms(self._tab_id)
-            self._message.clear()
         elif command == "Start":
             result = self._control.start(
                 self._tab_id,
@@ -395,15 +392,14 @@ class WorkflowPane(QWidget):
                 plan_errors=self._editors["plan"].local_parse_errors(),
                 tunables_errors=self._editors["tunables"].local_parse_errors(),
             )
-            self._message.setText(
+            return (
                 "; ".join(result.messages.values())
                 if isinstance(result, FormErrors)
-                else ""
+                else None
             )
         elif command == "Discard":
             self._control.discard_tunables(self._tab_id)
             self._editors["tunables"].discard_local_text()
-            self._message.clear()
         elif run_id is None:
             raise RuntimeError("Workflow has not started")
         elif command == "Stop":
@@ -415,20 +411,22 @@ class WorkflowPane(QWidget):
             if self._question_request_id is None:
                 raise RuntimeError("No rendered question to answer")
             self._control.answer(run_id, answer, request_id=self._question_request_id)
-            self._message.setText("")
         elif command == "Apply":
-            result = self._control.apply_tunables(
-                run_id,
-                actor=Actor("user", "gui"),
-                local_errors=self._editors["tunables"].local_parse_errors(),
-            )
-            self._message.setText(
-                "; ".join(result.messages.values())
-                if isinstance(result, FormErrors)
-                else f"Applied revision {result.revision}"
-            )
+            return self._apply_tunables(run_id)
         else:
             raise ValueError(f"Unknown workflow command: {command}")
+        return None
+
+    def _apply_tunables(self, run_id: str) -> str | None:
+        result = self._control.apply_tunables(
+            run_id,
+            actor=Actor("user", "gui"),
+            local_errors=self._editors["tunables"].local_parse_errors(),
+        )
+        if isinstance(result, FormErrors):
+            return "; ".join(result.messages.values())
+        self._command_notice = f"Applied revision {result.revision}"
+        return None
 
     def _dispose_editors(self) -> None:
         for lifetime in self._editor_scopes.values():

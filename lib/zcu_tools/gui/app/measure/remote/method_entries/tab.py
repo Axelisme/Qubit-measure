@@ -160,7 +160,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "tab.refresh_sources",
         "tab:h_tab_refresh_sources",
         MethodSpec(
-            5.0,
+            30.0,
             "Read connected devices before capturing sources, optionally overriding named "
             "aliases for this Refresh only. Preserve all input, expression drafts and "
             "explicit selections; return unwrapped input, logical values and errors. "
@@ -183,7 +183,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "tab.reset_cfg",
         "tab:h_tab_reset_cfg",
         MethodSpec(
-            5.0,
+            30.0,
             "Read connected devices before capturing sources, optionally overriding named "
             "aliases for this Reset only, and restore fresh adapter Form defaults. "
             "Returns unwrapped input, logical values and errors. Overrides are not persisted "

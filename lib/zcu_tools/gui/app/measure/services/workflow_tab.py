@@ -155,11 +155,11 @@ class WorkflowTab[C]:
         """True until terminal owner delivery, including Ask waits."""
         return self.run.has_pending_segment or self.run.operation_id is not None
 
-    def _ensure_idle(self) -> None:
+    def _ensure_idle(self, action: str) -> None:
         if self.busy:
             status = self.run.status()
             raise InvalidRunState(
-                "start", "running" if status is None else status.lifecycle
+                action, "running" if status is None else status.lifecycle
             )
 
     def _capture(self, *, require_context: bool) -> FormEnv:
@@ -204,8 +204,8 @@ class WorkflowTab[C]:
         else:
             self._tunables.reset(self._tunables.base)
 
-    def _read_form_sources(self) -> FormEnv:
-        self._ensure_idle()
+    def _read_form_sources(self, action: str) -> FormEnv:
+        self._ensure_idle(action)
         self._services.device.read_connected_devices()
         return self._capture(require_context=False)
 
@@ -215,7 +215,7 @@ class WorkflowTab[C]:
         Admission, device read or capture failure leaves both drafts and their
         capture in place. No active context is needed.
         """
-        env = self._read_form_sources()
+        env = self._read_form_sources("refresh sources")
         tunables = FormState(self.form_state("tunables").input)
         self._env = env
         self._tunables = tunables
@@ -229,7 +229,7 @@ class WorkflowTab[C]:
         Admission, device read, capture or default failure keeps both drafts and
         their capture. No active context is needed. Run-ID queries are unchanged.
         """
-        env = self._read_form_sources()
+        env = self._read_form_sources("reset defaults")
         plan = FormState(self._attachment.plan_model.default_input(env))
         tunables = FormState(self._attachment.knobs_model.default_input(env))
         self._env = env
@@ -240,7 +240,7 @@ class WorkflowTab[C]:
 
     def set_plot_host(self, host: PlotHost) -> None:
         """Attach a driving plot adapter before Start; reject while run is owned."""
-        self._ensure_idle()
+        self._ensure_idle("set plot host")
         self._host = host
 
     def _prepare(
@@ -294,7 +294,7 @@ class WorkflowTab[C]:
         rejection. The operation token is not native acceptance.
         """
         validate_workflow_run_id(run_id)
-        self._ensure_idle()
+        self._ensure_idle("start")
         env = self._capture(require_context=True)
         parameters = env.parameters
         if parameters is None:
@@ -402,7 +402,7 @@ class WorkflowTab[C]:
 
     def release(self) -> None:
         """Release retained plot presentation only; never disconnect or drain session."""
-        self._ensure_idle()
+        self._ensure_idle("release plots")
         if self.plots is not None:
             self.plots.release()
             self.plots = None

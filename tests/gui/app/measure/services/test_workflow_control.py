@@ -4,6 +4,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, JsonValue
 from zcu_tools.experiment.metadata import RunSnapshot
 from zcu_tools.experiment.workflows import (
+    InvalidRunState,
     Live,
     RunMismatch,
     WorkflowEnv,
@@ -18,6 +19,7 @@ from zcu_tools.gui.session.context_types import (
     PointCreateRequest,
 )
 from zcu_tools.gui.session.ports import OperationConflictError
+from zcu_tools.plotting.plots import NonPresentingHost
 from zcu_tools.resources.entry import ResultEntry
 
 from tests.device._snapshot_fakes import SnapshotDevice
@@ -307,6 +309,24 @@ def test_reset_forms_keeps_both_drafts_if_second_default_fails(tmp_path):
     assert control.form_env(tab, "tunables") is old
     assert control.form_state(tab, "plan").input.data["value"] == 17
     assert control.form_state(tab, "tunables").input.data["value"] == 19
+
+
+def test_busy_workflow_names_each_refused_tab_action(tmp_path):
+    control, harness = make_control(tmp_path)
+    tab = control.open("synthetic")
+    control.start(tab, RUN_ID)
+    try:
+        for action, command in (
+            ("refresh sources", lambda: control.prepare_forms(tab)),
+            ("reset defaults", lambda: control.reset_forms(tab)),
+            ("set plot host", lambda: control.set_plot_host(tab, NonPresentingHost())),
+        ):
+            with pytest.raises(
+                InvalidRunState, match=f"Cannot {action} while workflow"
+            ):
+                command()
+    finally:
+        harness.complete_segment()
 
 
 @pytest.mark.parametrize("command", ["prepare_forms", "reset_forms"])

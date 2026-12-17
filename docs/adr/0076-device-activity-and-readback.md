@@ -36,10 +36,10 @@ status: accepted
 
 ## 活動資訊與數值讀回
 
-Run 前 capture 固定這次 Run 的裝置證據，讀取失敗不以 GUI cache 補值。Measure 宿主在 experiment Run 或 workflow 交付終局後，另為符合讀取條件的已連線儀器排一次背景讀回，由 State owner 提交觀察快取。讀回失敗保留該儀器的舊值，不改終局。Workflow 的觸發條件與裁定見 [ADR-0062〈裝置讀回〉](0062-experiment-workflow.md#裝置讀回)。活動快照不把寫入目標當成實際值，也不為 setter 或 sweep 的每一步加讀取。讀回不改既有 Run 證據，不成為下次的控制命令。GUI cache 也不是 registry 身分。包含 capture 失敗時的觸發條件見 [Measure services〈Run 證據〉](../../lib/zcu_tools/gui/app/measure/services/README.md#run-證據)，使用者 2026-12-15 裁定背景讀回不得提交給同名的另一個 driver。身分核對、版本與通知見 [Session 的 Device 讀回契約](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉)。
+Run 的 capture 是當次採集的裝置證據，不能用 GUI 的觀察快取補值。活動快照不把寫入目標當成實際值，也不為 setter 或 sweep 的每一步加讀取。觀察快取不是 registry 身分，也不成為下次的控制命令。
 
-**規則。** 終局後的背景讀回只更新裝置觀察快取，不更換已開分頁的來源。明確執行 Refresh 或 Defaults 才會在固定來源前同步讀取。Session 有已連線儀器且硬體被占用時拒絕讀取，以免將操作中途的值固定為來源。表單的讀取時機見 [ADR-0065〈固定來源與 Form library key〉](0065-cfg-editing.md#固定來源與-form-library-key)。
+**規則。** 終局後的背景讀回只更新裝置觀察快取，不更換已開分頁的來源。表單來源由 [ADR-0065〈固定來源與 Form library key〉](0065-cfg-editing.md#固定來源與-form-library-key)決定。背景讀回不得提交給同名的另一個 driver；身分核對、版本與通知見 [Session 的 Device 讀回契約](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉)。
 
 **依據。** 使用者 2026-12-15、2026-12-17 裁定。
 
-Capture 的呼叫時機與保存契約見 [ADR-0062〈裝置讀回〉](0062-experiment-workflow.md#裝置讀回)與 [ADR-0063](0063-persistence-ownership.md#設定快照與-acquired-事實) 的〈Run 輸出位置與 writer 權責〉；背景工作仍交回 [ADR-0088〈OwnerScheduler port〉](0088-gui-state-owner-and-versions.md#ownerscheduler-port)所述的 State owner。
+觸發條件見 [Measure services〈Run 證據〉](../../lib/zcu_tools/gui/app/measure/services/README.md#run-證據)和 [ADR-0062〈裝置讀回〉](0062-experiment-workflow.md#裝置讀回)。裝置證據如何隨結果保存見 [ADR-0063〈設定快照與 acquired 事實〉](0063-persistence-ownership.md#設定快照與-acquired-事實)。

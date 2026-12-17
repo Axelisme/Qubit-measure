@@ -93,7 +93,7 @@ Recipe 作者怎麼用 `read`、`set`、`select`、`command`、override 和 `che
 
 ## Source refresh
 
-`tab.refresh_sources` 保留原稿；`tab.reset_cfg` 重建 defaults。兩者可帶單次 `aliases` 覆寫，回 unwrapped `input` 及 logical `values`／`errors`，不寫全域 aliases。兩者與 [Measure 的 Refresh／Defaults](../README.md#sources-and-workflow)共用同步讀取規則。硬體占用和儀器讀取失敗回 `precondition_failed`，`reason` 分別是 `device_busy` 和 `device_read_failed`。訊息和 GUI 一樣指明占用來源或讀取失敗的儀器及原因，表單與固定來源不變。
+`tab.refresh_sources` 保留原稿；`tab.reset_cfg` 重建 defaults。兩者可帶單次 `aliases` 覆寫，回 unwrapped `input` 及 logical `values`／`errors`，不寫全域 aliases。讀取與來源更新規則見 [ADR-0065〈固定來源與 Form library key〉](../../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)。硬體占用和儀器讀取失敗回 `precondition_failed`，`reason` 分別是 `device_busy` 和 `device_read_failed`，`message` 與 GUI 使用同一段訊息。
 
 ## Startup scripts
 

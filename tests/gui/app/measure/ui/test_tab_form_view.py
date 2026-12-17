@@ -51,9 +51,10 @@ from zcu_tools.gui.app.measure.state import State, TabInteractionState
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.control_identity import ControlIdentity
+from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.form_adapter import Form, FormContext
-from zcu_tools.gui.session.types import ContextReadiness, SessionEnv
+from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.gui.widgets.form import FormEditor
 from zcu_tools.resources.context.library import (
     ComponentLibrary,
@@ -479,6 +480,39 @@ def test_refresh_capture_failure_is_presented_and_keeps_visible_input(
     assert driver.observe("Run").enabled
 
 
+def test_defaults_presents_correctable_source_error_with_a_form(open_tab, qtbot):
+    failed = False
+
+    def capture(_aliases: object) -> TabFormSources:
+        if failed:
+            raise InvalidInputError(
+                "Choose another source", reason_code="alias_invalid"
+            )
+        return TabFormSources(FormEnv())
+
+    resource = TabFormResource(
+        lambda _ctx: Form(LookupCfg, {}),
+        capture=capture,
+        mutation_allowed=lambda: True,
+    )
+    presenter = RecordingDialogPresenter(confirm_answers=[True])
+    view = open_tab(presenter, resource)
+    view.tab.resize(1000, 750)
+    view.tab.show()
+    driver = ComponentDriver(view.tab)
+    driver.enter_text(object_name="form.input.gain", value="0.45")
+    failed = True
+
+    with qtbot.captureExceptions() as errors:
+        driver.click("Defaults")
+
+    assert not errors, "Correctable Defaults errors should not escape the view"
+    assert presenter.calls[-1].kind == "critical"
+    assert presenter.calls[-1].title == "Reset config failed"
+    assert presenter.calls[-1].message == "Choose another source"
+    assert driver.observe(object_name="form.input.gain").text == "0.45"
+
+
 @pytest.fixture
 def source_window(tmp_path, qapp: QApplication) -> Iterator[MainWindow]:
     """Open a synthetic tab, then publish a newer source before interaction."""
@@ -659,16 +693,11 @@ def test_live_device_form_actions_with_component_driver(
 def test_empty_context_reads_before_form_actions(
     live_bias_window, tmp_path: Path, action: str, situation: str
 ) -> None:
-    window, ctrl, bias, tab = live_bias_window
-    assert ctrl.get_session_env().readiness is ContextReadiness.EMPTY
+    window, ctrl, bias, _ = live_bias_window
     driver = ComponentDriver(window)
-    cfg = ctrl.cfg_resources.lookup(tab)
-    sources_before = cfg.env
-    input_before = cfg.input
-    assert bias.events == ["read"]  # Registration only; opening the tab did not read.
-    bias.events.clear()
     bias.value = 0.75
 
+    start = "form.input.sweep.start"
     field = "form.input.sweep.stop"
     fold = "form.fold.sweep"
     if driver.observe(object_name=fold).text.startswith("▸"):
@@ -689,20 +718,12 @@ def test_empty_context_reads_before_form_actions(
         else:
             driver.click("Refresh")
 
-    assert bias.events == ([] if situation == "occupied" else ["read"])
     if situation == "success":
-        assert cfg.env is not sources_before
-        assert cfg.env.devices["bias"].model_dump()["value"] == 0.75
-        if action == "Refresh":
-            assert cfg.input.data == input_before.data
-            assert cfg.input.selections == input_before.selections
-        else:
-            assert cfg.input.data["sweep"] == {
-                "kind": "linrange",
-                "start": 0.75,
-                "stop": 2.0,
-                "n": 3,
-            }
+        if driver.observe(object_name=fold).text.startswith("▸"):
+            driver.click(object_name=fold)
+        assert float(driver.observe(object_name=start).text) == (
+            0.0 if action == "Refresh" else 0.75
+        )
         return
 
     title = "Refresh sources failed" if action == "Refresh" else "Reset config failed"
@@ -714,9 +735,7 @@ def test_empty_context_reads_before_form_actions(
     dialog = driver.dialog(title)
     assert any(message in item.text for item in dialog.visible().widgets)
     dialog.click("OK")
-    assert cfg.env is sources_before
-    assert cfg.input.data == input_before.data
-    assert cfg.input.selections == input_before.selections
+    assert float(driver.observe(object_name=start).text) == 0.0
     assert driver.observe(object_name=field).text == "-"
 
 

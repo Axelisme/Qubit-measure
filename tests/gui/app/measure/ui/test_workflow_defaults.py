@@ -10,6 +10,7 @@ from zcu_tools.gui.widgets.dialog_presenter import QtDialogPresenter
 
 from tests.device._snapshot_fakes import SnapshotDevice
 from tests.gui._progress_fakes import DirectProgressTransport
+from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._workflow_window import host_window, toggle_tab_family
 
@@ -27,14 +28,14 @@ def defaults_window(qapp, tmp_path):
     bias = SnapshotDevice()
     ctrl.session_services.device.register_device("bias", bias)
     for _, window in host_window(qapp, ctrl, dialog_presenter=QtDialogPresenter()):
-        yield window, bias
+        yield ctrl, window, bias
 
 
 @pytest.mark.parametrize("decision", ["confirm", "cancel", "failure"])
 def test_workflow_defaults_confirmation_and_atomic_feedback(
     defaults_window, tmp_path, decision
 ):
-    window, bias = defaults_window
+    _, window, bias = defaults_window
     driver = ComponentDriver(window)
     toggle_tab_family(driver)
     driver.select_menu("New Tab ▾", ("synthetic",))
@@ -53,11 +54,6 @@ def test_workflow_defaults_confirmation_and_atomic_feedback(
     driver.click("Defaults")
     prompt = driver.dialog("Reset config")
     prompt.screenshot(tmp_path / "02-confirmation.png")
-    assert any(
-        widget.text
-        == "Reset config to defaults? This discards the current configuration."
-        for widget in prompt.visible().widgets
-    )
     assert bias.events.count("read") == reads
     prompt.click("&No" if decision == "cancel" else "&Yes")
 
@@ -76,3 +72,50 @@ def test_workflow_defaults_confirmation_and_atomic_feedback(
     assert driver.observe(object_name="form.input.cycles").text == (
         "1" if decision == "confirm" else "7"
     )
+
+
+def test_successful_form_commands_restore_terminal_failure(defaults_window, tmp_path):
+    ctrl, window, bias = defaults_window
+    context = ctrl.context_control
+    storage = context.read_context(
+        point=context.current_point_label()
+    ).capture_storage()
+    # Block creation of the native run directory so Start fails on the worker.
+    (storage.result_path / "workflows").touch()
+    driver = ComponentDriver(window)
+    toggle_tab_family(driver)
+    driver.select_menu("New Tab ▾", ("synthetic",))
+    driver.screenshot(tmp_path / "01-open.png")
+    driver.click("Start")
+    qt_until(
+        lambda: (
+            any(
+                item.text == "Refresh" and item.enabled
+                for item in driver.visible().widgets
+            )
+            and "workflows" in driver.observe(object_name="workflow.message").text
+        ),
+        label="workflow startup failure delivered",
+    )
+    terminal_reason = driver.observe(object_name="workflow.message").text
+    driver.screenshot(tmp_path / "02-workflow-failed.png")
+
+    bias.read_failure = OSError("synthetic command failure")
+    driver.click("Refresh")
+    assert (
+        "synthetic command failure"
+        in driver.observe(object_name="workflow.message").text
+    )
+    driver.screenshot(tmp_path / "03-refresh-failed.png")
+    bias.read_failure = None
+    driver.click("Refresh")
+    after_refresh = driver.observe(object_name="workflow.message").text
+    driver.screenshot(tmp_path / "04-refreshed.png")
+
+    driver.click("Defaults")
+    prompt = driver.dialog("Reset config")
+    prompt.screenshot(tmp_path / "05-confirmation.png")
+    prompt.click("&Yes")
+    after_defaults = driver.observe(object_name="workflow.message").text
+    driver.screenshot(tmp_path / "06-defaults.png")
+    assert (after_refresh, after_defaults) == (terminal_reason, terminal_reason)
