@@ -64,7 +64,9 @@ def test_show_search_result_and_reopen_saved_counts(
         driver.select_tab("Fit")
         driver.click("Restore all")
         qt_until(
-            lambda: "Points: 2/2 kept" in driver.observe(object_name=_FILTER_STATUS).text,
+            lambda: (
+                "Points: 2/2 kept" in driver.observe(object_name=_FILTER_STATUS).text
+            ),
             label="Filter kept both points",
         )
         driver.click(object_name=_SEARCH_STAGE)
