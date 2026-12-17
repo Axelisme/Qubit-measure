@@ -50,29 +50,6 @@ def _inverse_gram(jacobian: Real) -> Real:
     return half @ half.T
 
 
-def _transition_columns(fit: TransitionFit) -> tuple[slice, Real]:
-    matrices = fit.schedule.between_pairs
-    n = matrices.shape[-1]
-    i, j = off_diagonal(n)
-    target = matrices[:, i, j].ravel()
-    return slice(2 * n**2, 2 * n**2 + target.size), target
-
-
-def _jacobian_at(fit: TransitionFit, columns: slice, entries: Real) -> Real:
-    n = fit.schedule.initial.size
-    rows = entries.reshape(-1, n, n - 1)
-    total = rows.sum(axis=-1, keepdims=True)
-    # A stochastic row can exceed one in floating-point arithmetic at full exchange.
-    rows = np.where(total > 1, rows * (1 - 1e-15) / np.maximum(total, 1), rows)
-    point = fit.x.copy()
-    point[columns] = rows.ravel()
-    return fit.jacobian(point)
-
-
-def _partition(jac: Real, own: slice) -> tuple[Real, Real]:
-    return np.column_stack((jac[:, : own.start], jac[:, own.stop :])), jac[:, own]
-
-
 def fit_curve(fit: TransitionFit, curve: TransitionCurve) -> CurveFit:
     """Fit with marginal errors first, then the joint information on that curve.
 
@@ -80,9 +57,10 @@ def fit_curve(fit: TransitionFit, curve: TransitionCurve) -> CurveFit:
     Numerical errors from linear algebra or least squares propagate. A solver
     that stops without convergence still returns the last point and covariance.
     """
-    own, target = _transition_columns(fit)
-    jac = fit.jacobian(fit.x)
-    scale = np.sqrt(np.diag(_inverse_gram(jac))[own])
+    target = fit.entries
+    scale = np.sqrt(
+        np.diag(_inverse_gram(fit.fitted_jacobian()))[fit.transition_columns]
+    )
     lo, hi = curve.bounds
     edge = 1e-9 * (hi - lo)
 
@@ -118,7 +96,7 @@ def fit_curve(fit: TransitionFit, curve: TransitionCurve) -> CurveFit:
         )
 
     first, _, _, converged = solve(curve.start, lambda values: values / scale[:, None])
-    shared, local = _partition(_jacobian_at(fit, own, curve.entries(first)), own)
+    shared, local = fit.curve_jacobian(curve.entries(first))
     # Put the common readout and round start first to eliminate their uncertainty.
     r = np.asarray(np.linalg.qr(np.column_stack((shared, local)), mode="r"))
     information = r[-target.size :, -target.size :]
@@ -147,14 +125,12 @@ def align_readout(fit: TransitionFit, entries: Real) -> LinearizedTransitions:
     that readout fixed, return the per-point transition estimates and errors;
     these estimates are not constrained to the unit interval.
     """
-    own, target = _transition_columns(fit)
-    shared, local = _partition(_jacobian_at(fit, own, entries), own)
-    n = fit.schedule.initial.size
-    readout_size = 2 * n**2
-    rates = slice(2 * n, readout_size)
+    target = fit.entries
+    shared, local = fit.curve_jacobian(entries)
+    shape = fit.schedule.between_pairs.shape
+    n = shape[-1]
     scale = np.maximum(np.linalg.norm(shared, axis=0), np.finfo(float).tiny)
-    lower = np.full(shared.shape[1], -np.inf)
-    lower[rates] = -fit.x[rates] * scale[rates] - 1e-12
+    lower = fit.shared_lower_bounds(scale)
     move = (
         lsq_linear(
             shared / scale,
@@ -164,13 +140,8 @@ def align_readout(fit: TransitionFit, entries: Real) -> LinearizedTransitions:
         ).x
         / scale
     )
-    x = fit.x.copy()
-    x[:readout_size] += move[:readout_size]
-    x[rates] = np.maximum(x[rates], 0)
-    x[own.stop :] += move[readout_size:]
     observed = target - np.linalg.lstsq(local, shared @ move, rcond=None)[0]
     covariance = _inverse_gram(local)
-    shape = fit.schedule.between_pairs.shape
     i, j = off_diagonal(n)
     diagonal = np.arange(n)
     probabilities = np.zeros(shape)
@@ -186,4 +157,4 @@ def align_readout(fit: TransitionFit, entries: Real) -> LinearizedTransitions:
             0,
         )
     )
-    return LinearizedTransitions(x, probabilities, errors)
+    return LinearizedTransitions(fit.move_shared(move), probabilities, errors)

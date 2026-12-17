@@ -6,8 +6,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from zcu_tools.analysis import _readout_chain_stage_one as stage_one
-from zcu_tools.analysis._readout_chain_model import ReadoutSchedule
+from zcu_tools.analysis._readout_chain_model import (
+    ReadoutParameters,
+    ReadoutSchedule,
+    finite_sums,
+)
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.readout_chain_stats import ReadoutChainSums
 from zcu_tools.analysis.readout_chain_t1 import (
@@ -208,48 +211,25 @@ def test_nonconvergence_preserves_estimates_and_standard_errors() -> None:
     assert np.isfinite(fit.thermal_populations["e"].estimate)
 
 
-@pytest.mark.parametrize("unfinished_states", [2, 3])
-def test_selection_ignores_nonconvergence_but_reported_model_does_not(
-    unfinished_states: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from zcu_tools.analysis import readout_chain_t1 as t1
+def test_rank_deficient_three_state_start_fails_without_two_state_fallback() -> None:
+    waits = np.array([0.0, 5.0, 20.0])
+    population = np.array([0.75, 0.25])
+    decay = np.array([1.0, 0.5, 0.125])[:, None, None]
+    transitions = population + decay * (np.eye(2) - population)
+    blocks, pairs = np.full(3, 4096), np.full(3, 2048)
+    readout = ReadoutParameters(
+        np.array([-1.0, 1.0], dtype=np.complex128), np.zeros((2, 2)), np.eye(2), 0.125
+    )
+    rows = finite_sums(readout, ReadoutSchedule(transitions, population, blocks, pairs))
+    # Shift Re(m² conj(m′)) at one wait. It raises the two-state residual
+    # above detection without changing the rank-two three-state start equations.
+    rows[1, 12] += 0.05 * pairs[1]
+    sweep = ReadoutChainT1Sweep(waits, ReadoutChainSums(rows, blocks, pairs))
 
-    solve = t1.fit_transitions
-
-    def report_unfinished(
-        sums: ReadoutChainSums, states: int, reference_point: int
-    ) -> stage_one.TransitionFit:
-        result = solve(sums, states, reference_point)
-        return (
-            replace(result, converged=False) if states == unfinished_states else result
-        )
-
-    # Isolate the convergence flag from the residual; real solver stalls change both.
-    monkeypatch.setattr(t1, "fit_transitions", report_unfinished)
-    fit = fit_readout_chain_t1(_exact("ordinary", "exact_three.json"))
-    assert fit.status == ReadoutChainT1Status.THREE_STATE
-    assert fit.f_detection.j > fit.f_detection.line
-    assert fit.converged is (unfinished_states == 2)
-    assert 0 < fit.t1_us.estimate < np.inf
-    assert 0 < fit.t1_us.stderr < np.inf
-
-
-def test_invalid_probabilities_in_selected_model_fail_without_two_state_fallback(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    validate = stage_one.require_schedule_probabilities
-
-    def check_schedule(schedule: ReadoutSchedule, states: int) -> None:
-        if states == 3:
-            transitions = schedule.between_pairs.copy()
-            transitions[0, 0] = [-np.spacing(1.0), 1.0, np.spacing(1.0)]
-            schedule = replace(schedule, between_pairs=transitions)
-        validate(schedule, states)
-
-    # Valid sums cannot force roundoff at a specific trial across BLAS versions.
-    monkeypatch.setattr(stage_one, "require_schedule_probabilities", check_schedule)
-    with pytest.raises(AnalysisFailed, match="Three-state readout-chain T1 stage one"):
-        fit_readout_chain_t1(_exact("ordinary", "exact_three.json"))
+    with pytest.raises(
+        AnalysisFailed, match="Three-state readout-chain T1 stage one:.*Prony"
+    ):
+        fit_readout_chain_t1(sweep)
 
 
 @pytest.mark.parametrize("defect", ["different_rounds", "partial_round"])

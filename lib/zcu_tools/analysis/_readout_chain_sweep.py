@@ -203,7 +203,11 @@ def _advance_rows(
 def _contract_rewards(
     occupancy: _Jet, reward: _Jet, paired: NDArray[np.bool_], columns: _Index, out: _Jet
 ) -> None:
-    """Contract global occupancy and local rewards into global statistic sums."""
+    """Contract occupancy and local rewards into sums and global derivatives.
+
+    For each feature, paired=False uses single-block occupancy and paired=True
+    uses adjacent-block-pair occupancy, excluding the segment's final block.
+    """
     visits, d_visits = occupancy
     rewards, d_rewards = reward
     sums, derivative = out
@@ -236,8 +240,12 @@ def splice_segments(
 ) -> tuple[_Real, _Real]:
     """Propagate across segments and return sums and global derivatives.
 
+    `lengths` counts two-read blocks in each segment of one round (at least one).
+    `start` is the round-start law (state,) and its derivative (global column, state).
     `chain` derivatives have axes (point, local column, state, state);
     `reward` derivatives have axes (local column, point, feature, state).
+    For each feature, paired=False selects single-block occupancy and
+    paired=True selects adjacent-block-pair occupancy within that segment.
     `global_columns[i, k]` gives the global column for point i's local column k.
     Each row contains distinct indices into the global columns of `start`.
     For sums alone, pass zero derivative columns and a (points, 0) map.

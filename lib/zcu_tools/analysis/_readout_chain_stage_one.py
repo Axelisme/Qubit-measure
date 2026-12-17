@@ -29,7 +29,11 @@ from ._readout_chain_model import (
     round_lengths,
     sweep_from_blocks,
 )
-from .readout_chain_stats import READOUT_CHAIN_STATISTICS, ReadoutChainSums
+from .readout_chain_stats import (
+    READOUT_CHAIN_STATISTICS,
+    ReadoutChainSums,
+    complex_statistic,
+)
 
 _READOUT_FLIP_FLOOR = 1e-12
 
@@ -46,10 +50,6 @@ def _rate_directions(states: int) -> Real:
     directions[np.arange(i.size), i, j] = 1
     directions[np.arange(i.size), i, i] = -1
     return directions
-
-
-def _z(rows: Real, index: int) -> NDArray[np.complex128]:
-    return rows[..., index] + 1j * rows[..., index + 1]
 
 
 @dataclass(frozen=True)
@@ -79,25 +79,30 @@ class _IQBox:
 
 
 def _iq_box(last: Real) -> _IQBox:
-    a, b = complex(_z(last, 36)), complex(_z(last, 40))
+    a, b = complex(complex_statistic(last, 36)), complex(complex_statistic(last, 40))
     variance = float(last[44] / 2 + last[20] - (abs(a) ** 2 + abs(b) ** 2) / 2)
     if not np.isfinite(variance) or variance <= 0:
         raise ValueError("The longest wait must have positive, finite IQ variance")
-    second = complex(_z(last, 38) + _z(last, 42) - a * a - b * b) / 2
+    second = (
+        complex(
+            complex_statistic(last, 38) + complex_statistic(last, 42) - a * a - b * b
+        )
+        / 2
+    )
     sigma = float(np.sqrt(max((variance - abs(second)) / 2, 1e-6 * variance)))
     return _IQBox((a + b) / 2, variance, sigma)
 
 
 def _pair_powers(means: Real) -> NDArray[np.complex128]:
     """Return holomorphic powers of the pair average, from degree 0 to 4."""
-    a, a2, b, b2 = (_z(means, col) for col in (36, 38, 40, 42))
+    a, a2, b, b2 = (complex_statistic(means, col) for col in (36, 38, 40, 42))
     return np.column_stack(
         (
             np.ones(len(means), dtype=np.complex128),
             (a + b) / 2,
-            (a2 + 2 * _z(means, 22) + b2) / 4,
-            _z(means, 0),
-            _z(means, 2),
+            (a2 + 2 * complex_statistic(means, 22) + b2) / 4,
+            complex_statistic(means, 0),
+            complex_statistic(means, 2),
         )
     )
 
@@ -114,12 +119,21 @@ def _cold_centers(means: Real, states: int) -> NDArray[np.complex128]:
             (
                 powers[:, :3],
                 powers[:, 1:4],
-                np.column_stack((first, _z(means, 6), _z(means, 10))),
-                np.column_stack((first, _z(means, 4), _z(means, 8))).conj(),
+                np.column_stack(
+                    (first, complex_statistic(means, 6), complex_statistic(means, 10))
+                ),
+                np.column_stack(
+                    (first, complex_statistic(means, 4), complex_statistic(means, 8))
+                ).conj(),
             )
         )
         rhs = np.concatenate(
-            (powers[:, 3], powers[:, 4], _z(means, 47), _z(means, 45).conj())
+            (
+                powers[:, 3],
+                powers[:, 4],
+                complex_statistic(means, 47),
+                complex_statistic(means, 45).conj(),
+            )
         )
     coef, _, rank, _ = np.linalg.lstsq(lhs, -rhs, rcond=None)
     roots = np.asarray(np.roots(np.r_[1, coef[::-1]]), dtype=np.complex128)
@@ -138,19 +152,19 @@ def _pair_table(means: Real, centers: NDArray[np.complex128], *, across: bool) -
     if across:
         moments[:, 1:, 0] = moments[:, 0, 1:] = _pair_powers(means)[:, 1:states]
     else:
-        moments[:, 1:, 0] = np.column_stack((_z(means, 36), _z(means, 38)))[
-            :, : states - 1
-        ]
-        moments[:, 0, 1:] = np.column_stack((_z(means, 40), _z(means, 42)))[
-            :, : states - 1
-        ]
+        moments[:, 1:, 0] = np.column_stack(
+            (complex_statistic(means, 36), complex_statistic(means, 38))
+        )[:, : states - 1]
+        moments[:, 0, 1:] = np.column_stack(
+            (complex_statistic(means, 40), complex_statistic(means, 42))
+        )[:, : states - 1]
     conjugate = moments.copy()
     conjugate[:, 0, 1:] = moments[:, 0, 1:].conj()
     for i in range(1, states):
         for j in range(1, states):
             index = (4 if across else 20) + 4 * (2 * (i - 1) + j - 1)
-            moments[:, i, j] = _z(means, index + 2)
-            conjugate[:, i, j] = _z(means, index)
+            moments[:, i, j] = complex_statistic(means, index + 2)
+            conjugate[:, i, j] = complex_statistic(means, index)
     direct = (inv @ moments @ inv.T).real
     if across:
         return direct
@@ -210,7 +224,7 @@ class _FreeTransitions:
         df = np.zeros_like(dg)
         dg[end_iq : end_iq + len(rates)] = rates
         df[end_iq + len(rates) :] = rates
-        return ReadoutDifferentials(dc, dg, df, np.zeros(end_readout))
+        return ReadoutDifferentials(dc, dg, df)
 
     def _blocks(self, x: Real, *, differentiate: bool) -> BlockOperators:
         # The cached operators depend only on the readout coordinates, not on
@@ -331,18 +345,70 @@ class TransitionFit:
 
     schedule: ReadoutSchedule
     """Free fitted transitions in acquisition order and the fitted round start."""
-    x: Real
-    """Readout parameters, flattened off-diagonal transitions, then round-start probabilities (first state omitted)."""
+    _x: Real
     counts: Real
     """Positive term counts for each statistic at each point."""
-    jacobian: Callable[[Real], Real]
-    """Fixed-weight moment Jacobian evaluated at coordinates packed like x."""
+    _jacobian: Callable[[Real], Real]
     readout_at: Callable[[Real, ReadoutSchedule], ReadoutParameters]
-    """Decode readout at shared coordinates in x and estimate noise on the supplied schedule."""
+    """Decode the result of move_shared and estimate noise on the supplied schedule."""
     j: float
     """Squared norm of the last weighted moment residual."""
     converged: bool
     """Whether both stage-one solves converged."""
+
+    @property
+    def entries(self) -> Real:
+        """Free off-diagonal probabilities flattened in point, row, column order."""
+        matrices = self.schedule.between_pairs
+        i, j = off_diagonal(matrices.shape[-1])
+        return matrices[:, i, j].ravel()
+
+    @property
+    def transition_columns(self) -> slice:
+        """Select transition entries in the fitted Jacobian's coordinate order."""
+        points, n, _ = self.schedule.between_pairs.shape
+        start = 2 * n**2
+        return slice(start, start + points * n * (n - 1))
+
+    def fitted_jacobian(self) -> Real:
+        """Return the fixed-weight moment Jacobian at the free fit."""
+        return self._jacobian(self._x)
+
+    def curve_jacobian(self, entries: Real) -> tuple[Real, Real]:
+        """At flattened curve entries, return the shared and transition Jacobian blocks."""
+        n = self.schedule.initial.size
+        columns = self.transition_columns
+        rows = entries.reshape(-1, n, n - 1)
+        total = rows.sum(axis=-1, keepdims=True)
+        # Full exchange can round a stochastic row above one.
+        rows = np.where(total > 1, rows * (1 - 1e-15) / np.maximum(total, 1), rows)
+        point = self._x.copy()
+        point[columns] = rows.ravel()
+        jac = self._jacobian(point)
+        return np.column_stack((jac[:, : columns.start], jac[:, columns.stop :])), jac[
+            :, columns
+        ]
+
+    @property
+    def _readout_rates(self) -> slice:
+        return slice(2 * self.schedule.initial.size, self.transition_columns.start)
+
+    def shared_lower_bounds(self, scale: Real) -> Real:
+        """Bound scaled shared updates so readout rates and flips stay nonnegative."""
+        rates = self._readout_rates
+        lower = np.full_like(scale, -np.inf)
+        lower[rates] = -self._x[rates] * scale[rates] - 1e-12
+        return lower
+
+    def move_shared(self, move: Real) -> Real:
+        """Apply an unscaled shared update in Jacobian column order for readout_at."""
+        columns = self.transition_columns
+        rates = self._readout_rates
+        x = self._x.copy()
+        x[: columns.start] += move[: columns.start]
+        x[rates] = np.maximum(x[rates], 0)
+        x[columns.stop :] += move[columns.start :]
+        return x
 
 
 def _validated_counts(

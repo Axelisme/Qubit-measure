@@ -1,7 +1,7 @@
 """Fixed-weight moment criteria and bounded Gauss–Newton for readout-chain fits."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from numba import njit
@@ -153,6 +153,8 @@ class _FaceFactor:
     rhs: Real
     free: int
     rows: int
+    normals: Real
+    _active: list[int] = field(default_factory=list, init=False)
 
     def direction(self, step: Real) -> Real:
         basis = self.basis_t[: self.free]
@@ -172,12 +174,50 @@ class _FaceFactor:
             coordinates = solve_triangular(triangle, target, check_finite=False)
         return np.asarray(basis.T @ coordinates, dtype=np.float64)
 
-    def restrict(self, normal: Real) -> None:
-        projected = self.basis_t[: self.free] @ normal
+    def first_crossing(
+        self, limits: Real, step: Real, direction: Real
+    ) -> tuple[float, int]:
+        motion = self.normals @ direction
+        crossing = motion > 1e-12 * max(1.0, float(np.linalg.norm(direction)))
+        crossing[self._active] = False
+        slack = np.maximum(limits - self.normals @ step, 0)
+        times = np.divide(
+            slack, motion, out=np.full_like(slack, np.inf), where=crossing
+        )
+        if not times.size:
+            return np.inf, -1
+        blocker = int(np.argmin(times))
+        return float(times[blocker]), blocker
+
+    def restrict(self, blocker: int) -> None:
+        projected = self.basis_t[: self.free] @ self.normals[blocker]
         _isolate_normal(self.factor, self.basis_t, self.rhs, projected)
         self.free -= 1
+        self._active.append(blocker)
 
-    def release(self, newer_normals: Real) -> None:
+    def release_if_descent(
+        self, matrix: Real, residual: Real, step: Real, tolerance: float
+    ) -> bool:
+        if not self._active:
+            return False
+        # A negative multiplier means leaving that face decreases the objective.
+        gradient = matrix.T @ (residual + matrix @ step)
+        active_normals = self.normals[self._active[::-1]]
+        constrained = self.basis_t[self.free :]
+        multipliers = solve_triangular(
+            (active_normals @ constrained.T).T,
+            -(constrained @ gradient),
+            lower=True,
+            check_finite=False,
+        )[::-1]
+        release = int(np.argmin(multipliers))
+        if multipliers[release] >= -tolerance:
+            return False
+        self._release(self.normals[self._active[:release:-1]])
+        self._active.pop(release)
+        return True
+
+    def _release(self, newer_normals: Real) -> None:
         count = len(newer_normals)
         # Older normals already annihilate all of these coordinates. Find the
         # one direction that the newer normals also annihilate.
@@ -189,20 +229,6 @@ class _FaceFactor:
             )
         _restore_tangent(self.factor, self.basis_t, self.rhs, self.free, tangent)
         self.free += 1
-
-
-def _first_crossing(
-    normals: Real, limits: Real, active: list[int], step: Real, direction: Real
-) -> tuple[float, int]:
-    motion = normals @ direction
-    crossing = motion > 1e-12 * max(1.0, float(np.linalg.norm(direction)))
-    crossing[active] = False
-    slack = np.maximum(limits - normals @ step, 0)
-    times = np.divide(slack, motion, out=np.full_like(slack, np.inf), where=crossing)
-    if not times.size:
-        return np.inf, -1
-    blocker = int(np.argmin(times))
-    return float(times[blocker]), blocker
 
 
 def _constrained_step(
@@ -225,37 +251,20 @@ def _constrained_step(
         np.pad(rhs, (0, variables - len(rhs))),
         variables,
         rows,
+        normals,
     )
     step = np.zeros(variables)
-    active: list[int] = []
     dual_tolerance = 1e-10 * max(
         1.0, float(np.linalg.norm(matrix.T @ residual, np.inf))
     )
     for _ in range(3 * (matrix.shape[1] + len(limits)) + 20):
         direction = face.direction(step)
-        fraction, blocker = _first_crossing(normals, limits, active, step, direction)
+        fraction, blocker = face.first_crossing(limits, step, direction)
         step += min(fraction, 1.0) * direction
         if fraction < 1.0:
-            face.restrict(normals[blocker])
-            active.append(blocker)
-            continue
-        if not active:
+            face.restrict(blocker)
+        elif not face.release_if_descent(matrix, residual, step, dual_tolerance):
             return step
-        # A negative multiplier means leaving that face decreases the objective.
-        gradient = matrix.T @ (residual + matrix @ step)
-        active_normals = normals[active[::-1]]
-        constrained = face.basis_t[face.free :]
-        multipliers = solve_triangular(
-            (active_normals @ constrained.T).T,
-            -(constrained @ gradient),
-            lower=True,
-            check_finite=False,
-        )[::-1]
-        release = int(np.argmin(multipliers))
-        if multipliers[release] >= -dual_tolerance:
-            return step
-        face.release(normals[active[:release:-1]])
-        active.pop(release)
     raise ArithmeticError("Constrained least-squares active set did not settle")
 
 

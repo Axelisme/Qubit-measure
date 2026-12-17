@@ -332,13 +332,21 @@ def _plot_correlation(
     handles.extend(
         ax.plot(plot.line_waits_us, plot.line, color="C1", label="Model fit", zorder=3)
     )
-    decay = None
+    show_decay = False
     if plot.single_decay is not None:
         mode, curve = plot.single_decay
-        (decay,) = ax.plot(
-            plot.line_waits_us, curve, "--", color="C1", label=f"{mode} decay alone"
-        )
-        handles.append(decay)
+        lo, hi = ax.get_ylim()
+        show_decay = bool(np.max(np.abs(curve - plot.line)) >= 0.01 * (hi - lo))
+        if show_decay:
+            handles.extend(
+                ax.plot(
+                    plot.line_waits_us,
+                    curve,
+                    "--",
+                    color="C1",
+                    label=f"{mode} decay alone",
+                )
+            )
     note = ax.annotate(
         result_box(report),
         xy=(1, 1),
@@ -367,23 +375,9 @@ def _plot_correlation(
         fig.dpi_scale_trans,
     )
     legend.set_bbox_to_anchor((1, 1), transform=ax.transAxes + offset)
-    lo, hi = ax.get_ylim()
+    _, hi = ax.get_ylim()
     boxes = (box, legend.get_window_extent())
-    ceiling = _correlation_ceiling(ax, plot, boxes, show_decay=decay is not None)
-    if plot.single_decay is not None and decay is not None:
-        separation = np.max(np.abs(plot.single_decay[1] - plot.line))
-        if separation < 0.01 * (ceiling - lo):
-            decay.remove()
-            handles.pop()
-            legend = ax.legend(
-                handles=handles,
-                loc="upper right",
-                bbox_to_anchor=(1, 1),
-                bbox_transform=ax.transAxes + offset,
-                borderaxespad=0,
-            )
-            boxes = (box, legend.get_window_extent())
-            ceiling = _correlation_ceiling(ax, plot, boxes, show_decay=False)
+    ceiling = _correlation_ceiling(ax, plot, boxes, show_decay=show_decay)
     if ceiling > hi:
         ax.set_ylim(top=ceiling)
 
@@ -395,7 +389,11 @@ def _correlation_ceiling(
     *,
     show_decay: bool,
 ) -> float:
-    """Find the lowest axis ceiling at or above autoscale that clears both overlays."""
+    """Find the lowest ceiling that clears the overlays on a linear y-axis.
+
+    Keep the current lower limit fixed. Pass the measured pixel boxes of the
+    result note and legend, and whether the optional decay line is drawn.
+    """
     lo, ceiling = ax.get_ylim()
     errors = (
         np.where(np.isfinite(plot.errors), plot.errors, 0.0)

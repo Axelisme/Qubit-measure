@@ -40,7 +40,7 @@ from ._readout_chain_t1_wait import (
     population_mode_order,
 )
 from .failure import AnalysisFailed
-from .readout_chain_stats import ReadoutChainSums
+from .readout_chain_stats import ReadoutChainSums, complex_statistic
 
 T1B_DISPLAY_SHARE = 0.05
 
@@ -215,16 +215,16 @@ class _RelaxationCurve:
 
     waits: Real
     states: int
-    order: NDArray[np.intp]
+    iq_index_for_fit: NDArray[np.intp]
 
     def dynamics(self, x: Real) -> WaitDynamics:
         return decode_wait(x, self.states)
 
     def physical_curve(self, population: Real, longest_wait: float) -> TransitionCurve:
-        p = np.maximum(population[self.order], PROBABILITY_FLOOR)
+        p = np.maximum(population[self.iq_index_for_fit], PROBABILITY_FLOOR)
         i, j = off_diagonal(self.states)
-        inv = np.argsort(self.order)
-        a, b = inv[i], inv[j]
+        fit_index_for_iq = np.argsort(self.iq_index_for_fit)
+        a, b = fit_index_for_iq[i], fit_index_for_iq[j]
         rates = len(i) // 2
         start = np.r_[
             np.log(p[1:] / p[0]), np.full(rates, (1 / RATE_CAP) / longest_wait)
@@ -267,19 +267,19 @@ def _fit_relaxation(
     dynamics = curve.dynamics(result.x)
     aligned = align_readout(free, physical.entries(result.x))
     # Internal population order is just the starting guess; label by the fitted values.
-    rank = np.argsort(-dynamics.p, kind="stable")
+    fit_index_for_gef = np.argsort(-dynamics.p, kind="stable")
     names = "gef"[:states]
-    labels = curve.order[rank]
-    inverse = np.argsort(curve.order)
+    iq_index_for_gef = curve.iq_index_for_fit[fit_index_for_gef]
+    fit_index_for_iq = np.argsort(curve.iq_index_for_fit)
     transitions = dynamics.transitions(waits)
     schedule = ReadoutSchedule(
-        transitions[:, inverse][:, :, inverse],
-        dynamics.p[inverse],
+        transitions[:, fit_index_for_iq][:, :, fit_index_for_iq],
+        dynamics.p[fit_index_for_iq],
         sweep.sums.block_counts,
         sweep.sums.pair_counts,
     )
     readout = free.readout_at(aligned.x, schedule)
-    physical_readout = _permute_readout(readout, curve.order)
+    physical_readout = _permute_readout(readout, curve.iq_index_for_fit)
     rates, vectors, similarity = dynamics.spectrum()
     modes, shares = population_mode_order(
         physical_readout, dynamics.p, vectors, similarity
@@ -299,10 +299,17 @@ def _fit_relaxation(
         readout,
         schedule,
         free.counts,
-        _PlotCurve(dynamics, rank, labels, rates, vectors[inverse], single),
+        _PlotCurve(
+            dynamics,
+            fit_index_for_gef,
+            iq_index_for_gef,
+            rates,
+            vectors[fit_index_for_iq],
+            single,
+        ),
         aligned,
     )
-    ranked_readout = _permute_readout(readout, labels)
+    ranked_readout = _permute_readout(readout, iq_index_for_gef)
     return ReadoutChainT1Fit(
         status=ReadoutChainT1Status.TWO_STATE
         if states == 2
@@ -315,9 +322,11 @@ def _fit_relaxation(
             label: _fitted_value(
                 float(dynamics.p[i]), dynamics.dp[:, i], result.covariance
             )
-            for label, i in zip(names, rank, strict=True)
+            for label, i in zip(names, fit_index_for_gef, strict=True)
         },
-        wait_rates_per_us=_labeled_rates(dynamics.q[np.ix_(rank, rank)], names),
+        wait_rates_per_us=_labeled_rates(
+            dynamics.q[np.ix_(fit_index_for_gef, fit_index_for_gef)], names
+        ),
         readout=_report_readout(ranked_readout, names),
         j_per_dof=result.j / result.dof,
         f_visibility=_visibility(ranked_readout) if states > 2 else None,
@@ -352,9 +361,9 @@ def readout_chain_correlation(
     rows = sums.sums[measured]
     blocks = sums.block_counts[measured]
     pairs = sums.pair_counts[measured]
-    first = _complex_sum(rows, 37) / blocks
-    second = _complex_sum(rows, 41) / blocks
-    within = _complex_sum(rows, 23)
+    first = complex_statistic(rows, 36) / blocks
+    second = complex_statistic(rows, 40) / blocks
+    within = complex_statistic(rows, 22)
 
     if axis_angle is None:
         pooled = (within - blocks * first * second).sum()
@@ -365,11 +374,6 @@ def readout_chain_correlation(
     r = np.full(sums.block_counts.shape, np.nan)
     r[measured] = _project_correlation(means, projection, blocks, pairs > 0)
     return ReadoutChainCorrelation(r, axis_angle)
-
-
-def _complex_sum(rows: NDArray[np.float64], dimension: int) -> NDArray[np.complex128]:
-    """Take consecutive real and imaginary sums starting at a one-based dimension."""
-    return rows[:, dimension - 1] + 1j * rows[:, dimension]
 
 
 def _projection_weights(angle: float) -> NDArray[np.float64]:
@@ -468,10 +472,10 @@ class _PlotCurve:
     """Wait curve, thermal rank, and IQ-label modes used to render correlations."""
 
     dynamics: WaitDynamics
-    rank: NDArray[np.intp]
-    labels: NDArray[np.intp]
+    fit_index_for_gef: NDArray[np.intp]
+    iq_index_for_gef: NDArray[np.intp]
     rates: Real
-    vectors: Real
+    iq_vectors: Real
     single: tuple[str, int] | None
 
     def correlation_amplitudes(
@@ -485,7 +489,7 @@ class _PlotCurve:
         centered = first - center * (p @ transition)
         variance = float((p @ square).sum()) - center**2
         root = np.sqrt(p)
-        vectors = self.vectors[:, :-1]
+        vectors = self.iq_vectors[:, :-1]
         # IQ projection amplitudes differ from the population-correlation
         # amplitudes that name the reported lifetimes.
         return (
@@ -523,24 +527,30 @@ def _fit_plot(
     ratio = np.divide(
         relaxed, model_r, out=np.full_like(relaxed, np.nan), where=model_r != 0
     )
-    covariance = average_covariances(
-        segment_covariances(readout, schedule),
-        counts,
-        schedule.block_counts.astype(np.float64),
-    )
-    errors = _correlation_errors(model, projection, model_r, covariance)
-    transition_curve = curve.dynamics.transitions(line_waits)[:, curve.rank][
-        :, :, curve.rank
+    try:
+        covariance = average_covariances(
+            segment_covariances(readout, schedule),
+            counts,
+            schedule.block_counts.astype(np.float64),
+        )
+        errors = _correlation_errors(model, projection, model_r, covariance) * np.abs(
+            ratio
+        )
+    except (ArithmeticError, ValueError, np.linalg.LinAlgError):
+        errors = None
+    fit_to_gef, iq_to_gef = curve.fit_index_for_gef, curve.iq_index_for_gef
+    transition_curve = curve.dynamics.transitions(line_waits)[:, fit_to_gef][
+        :, :, fit_to_gef
     ]
     return ReadoutChainT1PlotData(
         waits,
         measured.r * ratio,
-        errors * np.abs(ratio),
+        errors,
         line_waits,
         decays.sum(axis=1),
         single,
-        aligned.probabilities[:, curve.labels][:, :, curve.labels],
-        aligned.stderr[:, curve.labels][:, :, curve.labels],
+        aligned.probabilities[:, iq_to_gef][:, :, iq_to_gef],
+        aligned.stderr[:, iq_to_gef][:, :, iq_to_gef],
         transition_curve,
     )
 

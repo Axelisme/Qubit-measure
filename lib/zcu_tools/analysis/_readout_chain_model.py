@@ -81,7 +81,6 @@ class ReadoutDifferentials:
     centers: _Complex
     generator: _Real
     flip: _Real
-    noise_power: _Real
 
 
 @dataclass(frozen=True)
@@ -590,8 +589,8 @@ def _occupation_moments(
         active = np.empty(0, dtype=bool)
         lift_directions = None
     else:
-        # Flips and noise enter after the occupation calculation. Do not
-        # evaluate a Taylor recurrence for their all-zero lift directions.
+        # Flips enter after the occupation calculation. Do not evaluate
+        # a Taylor recurrence for their all-zero lift directions.
         active = np.any(directions.generator, axis=(1, 2)) | np.any(
             directions.centers, axis=1
         )
@@ -599,7 +598,6 @@ def _occupation_moments(
             directions.centers[active],
             directions.generator[active],
             directions.flip[active],
-            directions.noise_power[active],
         )
     result, derivative = _scaled_lift(readout, plan, lift_directions, scale)
     left, right = plan.products
@@ -679,15 +677,13 @@ def _window_moments(
     index = {key: i for i, key in enumerate(plan.powers)}
     moments, d_moments = raw.copy(), d_raw.copy()
     noise = readout.noise_power
-    d_noise = directions.noise_power if directions is not None else np.empty(0)
     for i, (a, b) in enumerate(plan.powers):
         for k in range(1, min(a, b) + 1):
             source = index[a - k, b - k]
             coefficient = comb(a, k) * comb(b, k) * factorial(k)
             weight = coefficient * noise**k
-            d_weight = coefficient * k * noise ** (k - 1) * d_noise[:, None, None]
             moments[i] += weight * raw[source]
-            d_moments[:, i] += weight * d_raw[:, source] + raw[source] * d_weight
+            d_moments[:, i] += weight * d_raw[:, source]
     d_flip = (
         directions.flip
         if directions is not None

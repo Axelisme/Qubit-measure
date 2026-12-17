@@ -190,18 +190,16 @@ def test_sweep_local_jacobian_matches_centered_differences(states: int) -> None:
     # Readout columns come first, then one wait column per point, then
     # the round start. Compare every column at every point, including the
     # propagation of the middle point's wait to the last, single-block point.
-    d_centers = np.zeros((4, states), dtype=np.complex128)
-    d_generator = np.zeros((4, states, states))
+    d_centers = np.zeros((3, states), dtype=np.complex128)
+    d_generator = np.zeros((3, states, states))
     d_flip = np.zeros_like(d_generator)
     d_centers[0] = rng.normal(size=states) + 1j * rng.normal(size=states)
     d_generator[1, 0, :2] = [-1, 1]
     d_flip[2, 1, :2] = [1, -1]
-    readout_grad = model.ReadoutDifferentials(
-        d_centers, d_generator, d_flip, np.array([0, 0, 0, 1.0])
-    )
+    readout_grad = model.ReadoutDifferentials(d_centers, d_generator, d_flip)
     wait_grad = np.zeros((1, 1, states, states))
     wait_grad[0, 0, 1, :2] = [1, -1]
-    initial_grad = np.zeros((8, states))
+    initial_grad = np.zeros((7, states))
     initial_grad[-1, :2] = [-1, 1]
     actual = model.sweep_from_blocks(
         model.readout_operators(readout, readout_grad),
@@ -217,15 +215,15 @@ def test_sweep_local_jacobian_matches_centered_differences(states: int) -> None:
     def perturb(column: int, step: float) -> NDArray[np.float64]:
         physical = readout
         waits = between_pairs.copy()
-        if column < 4:
+        if column < 3:
             physical = model.ReadoutParameters(
                 readout.centers + step * readout_grad.centers[column],
                 readout.generator + step * readout_grad.generator[column],
                 readout.flip + step * readout_grad.flip[column],
-                readout.noise_power + float(step * readout_grad.noise_power[column]),
+                readout.noise_power,
             )
-        elif column < 7:
-            waits[column - 4, 1, :2] += [step, -step]
+        elif column < 6:
+            waits[column - 3, 1, :2] += [step, -step]
         return model.finite_sums(
             physical,
             model.ReadoutSchedule(
