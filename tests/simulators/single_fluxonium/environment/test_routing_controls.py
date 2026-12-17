@@ -284,7 +284,7 @@ def test_segment_route_targets_first_retained_single_continuation_span():
                 )
             )
         )
-        read_program(env).acquire(env.soc, progress=False)
+        read_program(env, post_herald_drive=True).acquire(env.soc, progress=False)
         request = env.soc.binding.rounds[0].acquire
         (template,) = request.templates
         request = replace(
@@ -312,11 +312,12 @@ def test_segment_route_targets_first_retained_single_continuation_span():
             capture=capture,
         )
     (actual,) = read_capture_metadata(capture.records[0])["routes"]
-    herald, terminal = (
-        request.time_base.ns(event.start_ticks[0]) for event in template.events
-    )
-    assert (actual["point"], actual["segment"], actual["start_ns"]) == (1, 0, herald)
-    assert (actual["family"], actual["duration_ns"]) == ("dop853", terminal - herald)
+    (drive,) = (event for event in template.events if event.gen_ch == 1)
+    start = request.time_base.ns(drive.start_ticks[0])
+    duration = request.time_base.ns(drive.duration_ticks[0])
+    assert (actual["point"], actual["segment"], actual["start_ns"]) == (1, 0, start)
+    assert actual["family"] == "dop853"
+    assert actual["duration_ns"] == pytest.approx(duration)
 
 
 def test_builder_close_preserves_borrowed_history():

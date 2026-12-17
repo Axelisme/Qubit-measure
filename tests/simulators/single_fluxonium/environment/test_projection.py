@@ -66,16 +66,17 @@ def repeated_read_program(env, reads=2, reps=4096, *, controlled=False):
         nqz=1,
         freq=7000,
         gain=0.1,
-        waveform=ConstWaveformCfg(length=0.008),
+        waveform=ConstWaveformCfg(length=0.024 if controlled else 0.008),
         ro_length=0.004,
-        trig_offset=0.002,
+        trig_offset=0.016 if controlled else 0.002,
     )
     builder = TimelineBuilder(env.soccfg, reps=reps, initial_delay=0, relax_delay=0)
     drive = interval_drive(1)
     for index in range(reads):
         if controlled and index < reads - 1:
             # Start control at the projection, so the prescribed solver row
-            # covers the whole interval without a nontrivial free prefix.
+            # covers the whole interval without a free prefix. Trigger the ADC
+            # after the control pulse to keep the readout generator unambiguous.
             timeline = f"control{index}"
             builder.fork("default", into=timeline)
             builder.emit(drive, timeline=timeline)

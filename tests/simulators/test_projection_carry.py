@@ -107,7 +107,7 @@ def test_acquire_carries_first_read_jumps_into_next_read(preset):
             env.soccfg,
             modules=(
                 readout.build("first"),
-                SoftDelay("interval", 0.064),
+                SoftDelay("interval", 0.020),
                 readout.build("second"),
             ),
             reps=reps,

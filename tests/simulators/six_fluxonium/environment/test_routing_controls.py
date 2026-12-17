@@ -304,14 +304,17 @@ def test_segment_route_uses_six_child_compact_point_id():
         source = stack.enter_context(
             closing(runtime.SixFluxoniumSource(config, env.devices))
         )
-        read_program(env).acquire(env.soc, progress=False)
+        read_program(env, controlled=True).acquire(env.soc, progress=False)
         request = env.soc.binding.rounds[0].acquire
         (template,) = request.templates
         other = replace(
             template,
             points=np.array([1]),
             events=tuple(
-                replace(e, frequency_mhz=e.frequency_mhz + 250) for e in template.events
+                replace(e, frequency_mhz=e.frequency_mhz + 250)
+                if e.gen_ch == 0
+                else replace(e, gen_ch=e.gen_ch + 2)
+                for e in template.events
             ),
             readouts=tuple(
                 replace(w, frequency_mhz=w.frequency_mhz + 250)

@@ -141,11 +141,11 @@ def test_six_sources_write_one_acquire_record(
                 for ch in range(6)
             ],
         ).build("mux")
-        with builder.repeat("reads", 2):
-            builder.emit(readout)
-            for channel in range(1, 7):
-                builder.emit(interval_drive(channel))
-            builder.timeline_inc(0.096)
+        builder.emit(readout)
+        for channel in range(1, 7):
+            builder.emit(interval_drive(channel))
+        builder.timeline_inc(0.096)
+        builder.emit(readout)
     else:
         frequencies = [
             6800 + 125 * ch + offset for ch in range(6) for offset in (-5, 5)

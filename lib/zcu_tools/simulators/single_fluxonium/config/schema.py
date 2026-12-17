@@ -219,11 +219,11 @@ class Numerics(RoundPacing):
     slow_envelope_segments_per_period: Annotated[int, Field(ge=1, strict=True)]
     seed: Index | None
     projection_prune_floor: Annotated[Nonnegative, Field(lt=1)]
-    """Per-point source-state probability threshold for projection continuation.
+    """Per-point source-state probability threshold at control onset.
 
-    A state below this finite floor at a point stays in that state there,
-    using an identity transition row instead of a solver row. Zero gives the
-    exact chain. Path total variation is at most the sum of that point's
+    A state below this floor uses an identity row for the controlled part.
+    Intervals without control use exact jump transfer for every state. Zero
+    disables pruning. Path total variation is at most the sum of that point's
     diagnostics.uncontinued_probability across transitions.
     """
 
