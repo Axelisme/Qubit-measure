@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from .kernel import SegmentTable
     from .kernels._carrier_reuse import CarrierWorkspace
+    from .kernels._secular import SecularBathODEReuse
     from .kernels._single_tone_bath import ConstantSectorReuse
 
 import numpy as np
@@ -327,6 +328,7 @@ class WorkPlan:
         self._resources: dict[Hashable, _Resource] = {}
         self._carrier_workspace: CarrierWorkspace | None = None
         self._single_tone_sectors: ConstantSectorReuse | None = None
+        self._full_secular_baths: SecularBathODEReuse | None = None
         self._published: set[str] = set()
         self._gain_groups: tuple[GainGroupPlan, ...] = ()
         self._cf4_carrier_groups: tuple[CF4CarrierGroupPlan, ...] = ()
@@ -394,6 +396,16 @@ class WorkPlan:
             if self._single_tone_sectors is None:
                 self._single_tone_sectors = ConstantSectorReuse()
             return self._single_tone_sectors
+
+    def full_secular_baths(self) -> SecularBathODEReuse:
+        """Borrow bounded exact full-bath reuse until this evolve closes."""
+        from .kernels._secular import SecularBathODEReuse
+
+        with self._lock:
+            self._require_open()
+            if self._full_secular_baths is None:
+                self._full_secular_baths = SecularBathODEReuse()
+            return self._full_secular_baths
 
     def fact[T](self, key: FactKey[T], build: Callable[[], T]) -> T:
         """Return this key's single immutable publication until evolve exit.
@@ -470,6 +482,7 @@ class WorkPlan:
             self._resources.clear()
             self._carrier_workspace = None
             self._single_tone_sectors = None
+            self._full_secular_baths = None
             self._complete_table = None
             self._published.clear()
             self._gain_groups = ()

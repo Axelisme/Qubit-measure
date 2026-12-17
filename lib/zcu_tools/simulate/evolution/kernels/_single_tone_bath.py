@@ -399,6 +399,15 @@ class ConstantSectorReuse:
             np.array(generator.data, dtype=np.complex128),
         )
         effective_charges = charges.astype(np.float64)
-        for array in (*packed, *transfer, effective_charges):
+        # Dynamic products own their arrays rather than retaining a plan fact.
+        owned_transfer = _Transfer(
+            transfer.target.copy(),
+            transfer.source.copy(),
+            transfer.coefficient.copy(),
+            transfer.order,
+        )
+        for array in (*packed, *owned_transfer, effective_charges):
             array.setflags(write=False)
-        return GroupedSingleToneBath(effective_charges, _DynamicBath(packed, transfer))
+        return GroupedSingleToneBath(
+            effective_charges, _DynamicBath(packed, owned_transfer)
+        )
