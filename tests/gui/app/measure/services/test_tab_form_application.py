@@ -1,5 +1,6 @@
 """Measure composition uses one fixed form authority through Run and restoration."""
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 import pytest
@@ -12,11 +13,16 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
 )
 from zcu_tools.gui.app.measure.events.run import RunFinishedPayload
+from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.form import FormValue
 from zcu_tools.gui.form_adapter import Form, FormContext
+from zcu_tools.gui.session.ports import OperationConflictError
+from zcu_tools.gui.session.types import ContextReadiness
 
+from tests.device._snapshot_fakes import SnapshotDevice
 from tests.gui._context_reads import capture_focus
 from tests.gui._qt_waits import qt_until
+from tests.gui.app.measure._live_form import LiveBiasAdapter, other_hardware_operation
 from tests.gui.app.measure._record_support import require_record, require_target
 from tests.gui.app.measure.remote._helpers import Fixture
 
@@ -141,6 +147,67 @@ def test_tab_factory_errors_surface_at_use_and_reset_keeps_live_form(
         application.stop()
         for tab_id in tuple(application.ctrl.tab_control.list_tab_ids()):
             application.ctrl.tab_control.close_tab(tab_id)
+
+
+@pytest.mark.parametrize("action", ["refresh", "defaults"])
+@pytest.mark.parametrize("situation", ["success", "read-failure", "occupied"])
+def test_form_actions_read_devices_without_context(
+    tmp_path, qapp: QApplication, action: str, situation: str
+) -> None:
+    app = Fixture(headless=True, project_root=str(tmp_path), empty_project=True)
+    app.registry.register("live-bias", LiveBiasAdapter)
+    ctrl = app.ctrl
+    bias = SnapshotDevice()
+    ctrl.session_services.device.register_device("bias", bias)
+    try:
+        assert ctrl.get_session_env().readiness is ContextReadiness.EMPTY
+        tab = ctrl.tab_control.new_tab("live-bias")
+        cfg = ctrl.cfg_resources.lookup(tab)
+        before = cfg.input
+        sources = cfg.env
+        assert bias.events == ["read"]  # Registration only; Open did not read.
+        bias.events.clear()
+        bias.value = 0.75
+        recapture = cfg.refresh_sources if action == "refresh" else cfg.reset
+
+        if situation == "success":
+            recapture()
+            assert bias.events == ["read"]
+            assert cfg.env is not sources
+            assert cfg.env.devices["bias"].model_dump()["value"] == 0.75
+            if action == "refresh":
+                assert cfg.input.data == before.data
+                assert cfg.input.selections == before.selections
+            else:
+                assert cfg.input.data["sweep"] == {
+                    "kind": "linrange",
+                    "start": 0.75,
+                    "stop": 2.0,
+                    "n": 3,
+                }
+            return
+
+        if situation == "occupied":
+            hold = ctrl.session_services.runner.inline(other_hardware_operation("run"))
+            error = OperationConflictError
+            code = "device_busy"
+        else:
+            bias.read_failure = OSError("synthetic timeout")
+            hold = nullcontext()
+            error = FailedPreconditionError
+            code = "device_read_failed"
+        with hold, pytest.raises(error) as refusal:
+            recapture()
+
+        assert refusal.value.reason_code == code
+        assert bias.events == ([] if situation == "occupied" else ["read"])
+        assert cfg.env is sources
+        assert cfg.input.data == before.data
+        assert cfg.input.selections == before.selections
+    finally:
+        app.stop()
+        for tab in ctrl.tab_control.list_tab_ids():
+            ctrl.tab_control.close_tab(tab)
 
 
 def test_open_edit_run_and_reset_use_public_form_authority(

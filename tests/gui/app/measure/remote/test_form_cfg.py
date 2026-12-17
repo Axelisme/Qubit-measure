@@ -17,7 +17,9 @@ from zcu_tools.gui.app.measure.services.form_contracts import (
 from zcu_tools.gui.form import FormInput, FormModel
 from zcu_tools.gui.form_adapter import Form, FormContext
 
+from tests.device._snapshot_fakes import SnapshotDevice
 from tests.gui._context_reads import capture_focus
+from tests.gui.app.measure._live_form import LiveBiasAdapter, other_hardware_operation
 from tests.gui.app.measure._synthetic import SampleAdapter, SampleCfg
 
 from ._form_rpc import FormRpc, ModuleRpcAdapter, ModuleRpcCfg
@@ -546,6 +548,80 @@ def test_refresh_rpc_recaptures_aliases_preserving_input_and_obeys_admission(
         assert owner.preview().values[("gain",)] == 0.2
     finally:
         restore_registry(before)
+
+
+@pytest.fixture
+def live_form(form_rpc: tuple[Fixture, str, FormRpc]):
+    fixture, _, rpc = form_rpc
+    ctrl = fixture.ctrl
+    bias, unused = SnapshotDevice(), SnapshotDevice()
+    ctrl.session_services.device.register_device("bias", bias)
+    ctrl.session_services.device.register_device("unused", unused)
+    bias.value = 0.75
+    bias.events.clear()
+    unused.events.clear()
+    fixture.registry.register("live-bias", LiveBiasAdapter)
+    tab = ctrl.tab_control.new_tab("live-bias")
+    try:
+        assert bias.events == unused.events == []
+        yield ctrl, tab, rpc, bias, unused
+    finally:
+        ctrl.tab_control.close_tab(tab)
+        ctrl.session_services.device.close_all_devices()
+
+
+def test_form_rpc_refresh_revalidates_and_reset_seeds_using_live_values(
+    live_form,
+) -> None:
+    ctrl, tab, rpc, bias, unused = live_form
+    owner = ctrl.cfg_resources.lookup(tab)
+    assert owner.preview().values[("sweep", "start")] == 0.0
+    owner.write({("gain",): 0.75})
+    assert owner.preview().errors is not None
+    authored = owner.input.data
+
+    refreshed = rpc.call("tab.refresh_sources", {"tab_id": tab})
+    assert refreshed["ok"], refreshed
+    assert refreshed["result"]["input"] == authored
+    assert refreshed["result"]["errors"] == []
+    assert bias.events == unused.events == ["read"]
+
+    bias.value = 0.5
+    reset = rpc.call("tab.reset_cfg", {"tab_id": tab})
+    assert reset["ok"], reset
+    assert reset["result"]["input"]["sweep"]["start"] == 0.5
+    assert reset["result"]["input"]["gain"] == 0.1
+    assert bias.events == unused.events == ["read", "read"]
+
+
+@pytest.mark.parametrize("method", ["tab.refresh_sources", "tab.reset_cfg"])
+@pytest.mark.parametrize("blocked_by", ["read_failure", "run", "workflow", "device"])
+def test_form_rpc_preserves_input_and_sources_when_device_preflight_fails(
+    live_form, method: str, blocked_by: str
+) -> None:
+    ctrl, tab, rpc, bias, unused = live_form
+    target = {"kind": "tab", "tab_id": tab}
+    ctrl.cfg_resources.lookup(tab).write({("gain",): 0.75})
+    before = rpc.call("draft.read", {"target": target})
+    assert before["result"]["errors"]
+
+    if blocked_by == "read_failure":
+        unused.read_failure = OSError("synthetic timeout")
+        reply = rpc.call(method, {"tab_id": tab})
+        reason, message = "device_read_failed", ("unused", "synthetic timeout")
+        reads = ["read"]
+    else:
+        with ctrl.session_services.runner.inline(other_hardware_operation(blocked_by)):
+            reply = rpc.call(method, {"tab_id": tab})
+        reason, message = "device_busy", (blocked_by, "other")
+        reads = []
+
+    assert not reply["ok"], reply
+    assert bias.events == unused.events == reads
+    assert reply["error"]["code"] == "precondition_failed", reply
+    assert reply["error"]["reason"] == reason, reply
+    assert all(part in reply["error"]["message"] for part in message), reply
+    assert rpc.call("draft.read", {"target": target}) == before
 
 
 def test_form_tuple_complex_values_have_lossless_json_projection(form_rpc) -> None:

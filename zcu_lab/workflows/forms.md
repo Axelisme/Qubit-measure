@@ -54,9 +54,8 @@ Saved run conversion 由 coherence_fluxdep.export 與 mist_fluxdep.export 獨立
 
 ## 固定來源與 modules
 
-Owner 的 prepare_forms/Start 用 read_context() 固定完整 alias 表與 sources，不宣告角色或檢查 kind。
-Global qubit alias 必須可讀；EMPTY 可開 workflow tab，但來源依 base 契約拒 prepare_forms/Start。
-Defaults 在同一 capture 解析 $qubit.module.x180.waveform.length，以具體路徑 expression 宣告，開表單時保留有效原文，result 求值；缺值、不可讀或不合法就留 pi_length_us 未填。
+有 context 時，宿主固定完整 alias 表，不代附件宣告角色或檢查 kind。Start 仍要求 context；沒有 context 可以開分頁或執行 Refresh、Defaults。來源更換和儀器讀取見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
+Coherence 的 Plan 初值需要可讀的 qubit alias，在固定 capture 解析 $qubit.module.x180.waveform.length，以具體路徑 expression 宣告。開表單時保留有效原文，result 求值；缺值、不可讀或不合法就留 pi_length_us 未填。
 它是 required Rabi-range estimate，供 host seed 使用，不是 fitted pi，也不放進 native CoherencePlan。
 
 `common.calibration_modules.resolve_calibration_modules` 集中 Coherence/MIST 的 pi drive、獨立 spectroscopy probe 與 pulse-backed readout 規則。
@@ -107,9 +106,7 @@ Live/summary 只建立 enabled lifetime 圖。具名圖沿 retained Plots 與 ow
 ## Draft 與來源生命週期
 
 每個 opened workflow tab 保留自己的 RAM parsed drafts。同名多開不共用 input。
-Headless owner 的 prepare_forms 在 idle 時重新 capture sources，保留 authored input，
-不把它重設為 defaults。Busy 時拒絕。Core FormState 的 restore_input 等共用能力
-仍由 Form owner 提供，不表示宿主自動讀寫草稿檔。
+Refresh（`prepare_forms`）與 Defaults（`reset_forms`）的草稿規則見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。Core FormState 的 restore_input 等共用能力由 Form owner 提供，不表示宿主自動讀寫草稿檔。
 
 舊 workflows app 的 SingleFileCaretaker 與 panel bounded reload 隨獨立 app 移除。
 Measure 不自動保存或還原 workflow drafts，也沒有舊 app 的 --clean 草稿檔行為。

@@ -181,9 +181,9 @@ Raw RPC 不做 MCP 的結果聚合或 PNG 解碼。裝置 setup 的接續流程�
 普通字串是 literal，表達式用 `{"expr": "text"}`，complex 用可逆 `__complex__` tag。部分更新 range 時只寫要改的葉欄位。
 
 整表 diagnostics 取自 GUI 已接受的草稿，不含 Qt 還沒接受的文字。Seed 診斷的欄位與 `uncalibrated` 的 true／null 投影見 [Measure RPC〈Form commands〉](../../gui/app/measure/remote/README.md#form-commands)。補值不改寫初值來源，缺值也不代表未校準。
-Refresh 和 Reset 的覆寫、無包裝 input 及 logical values／errors 見 [Measure RPC〈Source refresh〉](../../gui/app/measure/remote/README.md#source-refresh)。
+Refresh 和 Reset 依 GUI 規則先同步讀取已連線儀器。先結束正在占用硬體的操作；讀取失敗時，先處理訊息指名的儀器再重試。錯誤的 `reason`、覆寫、無包裝 input 及 logical values／errors 見 [Measure RPC〈Source refresh〉](../../gui/app/measure/remote/README.md#source-refresh)。
 
-Open 與明確 Reset 各捕捉來源一次。Recipe 建立或重用 tab 後都先 Reset 再編輯。
+Open 與明確 Reset 各捕捉來源一次；Open 不做同步讀取。Recipe 建立或重用 tab 後都先 Reset 再編輯，Reset 失敗就不進到編輯。
 Reset 的 aliases 是單次來源覆寫，不改全域 aliases 或保存 input。
 Parameter read、cfg、edit 與 Run 沿用 capture，直到下一次明確 Refresh／Reset。
 `tab.parameter_read` 與草稿工具不收 aliases。

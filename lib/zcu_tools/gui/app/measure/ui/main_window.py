@@ -847,6 +847,7 @@ class MainWindow(QMainWindow):
             self._show_workflows,
             self._refresh_workflow_lock,
             self._tab_area,
+            dialog_presenter=self._dialog_presenter,
         )
         self._tab_area.addWidget(tabs)
         self._status_bar.addPermanentWidget(tabs.badge)
