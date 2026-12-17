@@ -187,24 +187,28 @@ def long_run_covariances(readout: ReadoutParameters, between_pairs: _Real) -> _R
     )
 
 
-def finite_zero_wait_covariance(
-    readout: ReadoutParameters, initial: _Real, blocks: int
+def finite_covariance(
+    readout: ReadoutParameters, between_pairs: _Real, initial: _Real, blocks: int
 ) -> _Real:
-    """Return the 49×49 covariance of one zero-wait segment's statistic sums.
+    """Return the 49×49 covariance of one segment's statistic sums.
 
-    Pass a finite, nonnegative initial population of shape (states,), in
-    readout.centers order and already normalized to sum to one. Pass at least
-    two two-read blocks. Count adjacent pairs only within the segment, in the
-    order of readout_chain_round_sums. Add covariances for independent rounds.
-    Raise ValueError for an invalid ReadoutParameters, population, or fewer
-    than two blocks. The chain need not mix or have a unique stationary law.
+    Apply row-stochastic between_pairs (states, states) before each two-read
+    block, including the first. Use the identity for zero wait. The initial
+    probability vector (states,) is the population before the first wait.
+    Both arrays follow readout.centers order. Count adjacent pairs only within
+    the segment, in readout_chain_round_sums order. Add the returned matrices
+    for independent rounds. Raise ValueError for invalid inputs or blocks < 2.
     """
     states = _require_readout(readout)
+    if between_pairs.shape != (states, states):
+        raise ValueError("Expected one between-pair transition matching the states")
+    _require_transition(between_pairs)
     _require_distribution(initial, states)
     if blocks < 2:
         raise ValueError("A finite covariance needs at least two blocks")
     plan = _covariance_plan()
-    operators = _block_operators(readout, plan.operators, None).value
+    # Apply one wait per block, even for products that share that block.
+    operators = between_pairs @ _block_operators(readout, plan.operators, None).value
     count = len(_features().polynomials)
     return _finite_point_covariance(
         operators[:count], operators[count:][plan.joint], initial, blocks
