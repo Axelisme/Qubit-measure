@@ -375,10 +375,26 @@ def fit_transitions(
     means = sums.sums / counts
     box = _iq_box(means[reference_point])
     model = _FreeTransitions(sums, states, exposure)
+    try:
+        return _solve_transitions(model, counts, means, box)
+    except ValueError as exc:
+        # From here on, probability and covariance checks see model output, not input.
+        raise ArithmeticError(str(exc)) from exc
+
+
+def _solve_transitions(
+    model: _FreeTransitions, counts: Real, means: Real, box: _IQBox
+) -> TransitionFit:
+    sums, states = model.sums, model.states
     lo, hi = box.bounds(states)
-    tail = model.transitions_end - model.readout_size + states - 1
+    width = states - 1
+    tail = model.transitions_end - model.readout_size + width
     bounds = np.r_[lo, np.zeros(tail)], np.r_[hi, np.ones(tail)]
-    start = np.clip(_cold_start(means, states), *bounds)
+    sum_groups = tuple(
+        slice(i, i + width)
+        for i in range(model.readout_size, model.transitions_end + width, width)
+    )
+    start = _cold_start(means, states)
 
     def readout_at(x: Real, schedule: ReadoutSchedule) -> ReadoutParameters:
         expected = model.scheduled_sums(x, schedule)
@@ -400,6 +416,7 @@ def fit_transitions(
         lambda x: first.jacobian(model.model_jacobian(x)),
         start,
         bounds,
+        sum_groups,
     )
     criterion = weighted_criterion(coarse.x)
 
@@ -407,7 +424,11 @@ def fit_transitions(
         return criterion.jacobian(model.model_jacobian(x))
 
     refined = gauss_newton(
-        lambda x: criterion.residual(model.model_sums(x)), jacobian, coarse.x, bounds
+        lambda x: criterion.residual(model.model_sums(x)),
+        jacobian,
+        coarse.x,
+        bounds,
+        sum_groups,
     )
     return TransitionFit(
         model.schedule(refined.x),

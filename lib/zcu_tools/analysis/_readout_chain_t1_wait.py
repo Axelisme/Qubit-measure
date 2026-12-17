@@ -84,7 +84,12 @@ def decode_wait(x: Real, states: int) -> WaitDynamics:
 def population_mode_order(
     readout: ReadoutParameters, p: Real, vectors: Real, similarity: Real
 ) -> tuple[NDArray[np.intp], Real]:
-    """Return nonstationary mode indices and fractions in descending population-correlation amplitude."""
+    """Return nonstationary mode indices and shares in descending absolute amplitude.
+
+    Use the final aligned readout, the same one used in the fit report. One
+    ordering keeps each lifetime name, its share, and the plotted mode linked
+    to the same population-correlation amplitude.
+    """
     read = expm(readout.generator) @ readout.flip
     s0 = p @ read @ read
     covariance = np.diag(s0) - np.outer(s0, s0)

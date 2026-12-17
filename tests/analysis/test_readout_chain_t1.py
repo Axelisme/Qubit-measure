@@ -6,6 +6,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from zcu_tools.analysis import _readout_chain_stage_one as stage_one
+from zcu_tools.analysis._readout_chain_model import ReadoutSchedule
+from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.readout_chain_stats import ReadoutChainSums
 from zcu_tools.analysis.readout_chain_t1 import (
     ReadoutChainT1Status,
@@ -16,8 +19,8 @@ from zcu_tools.analysis.readout_chain_t1 import (
 _DATA = Path(__file__).with_name("readout_chain_t1_data")
 
 
-def _exact(name: str) -> ReadoutChainT1Sweep:
-    case = json.loads((_DATA / "exact.json").read_text(encoding="utf-8"))[name]
+def _exact(name: str, file: str = "exact.json") -> ReadoutChainT1Sweep:
+    case = json.loads((_DATA / file).read_text(encoding="utf-8"))[name]
     waits = np.array(case["waits"], dtype=np.float64)
     return ReadoutChainT1Sweep(
         waits,
@@ -90,6 +93,57 @@ def test_unsorted_repeated_positive_waits_recover_relaxation_in_acquisition_orde
     )
 
 
+def test_exact_three_state_sums_recover_thermal_labels_and_plot() -> None:
+    sweep = _exact("ordinary", "exact_three.json")
+    fit = fit_readout_chain_t1(sweep)
+
+    assert fit.status == ReadoutChainT1Status.THREE_STATE
+    assert fit.f_detection.j > fit.f_detection.line
+    assert fit.converged
+    # Source state order is f, g, e, not descending thermal population.
+    assert {k: v.estimate for k, v in fit.thermal_populations.items()} == pytest.approx(
+        {"g": 0.57, "e": 0.26, "f": 0.17}, abs=1e-6
+    )
+    assert fit.readout.centers_iq["g"] == pytest.approx((0.62, -0.45), abs=1e-6)
+    assert fit.readout.centers_iq["e"] == pytest.approx((1.0, 1.3), abs=1e-6)
+    assert fit.readout.centers_iq["f"] == pytest.approx((-0.8, 0.4), abs=1e-6)
+    assert fit.t1_us.estimate == pytest.approx(31.584990537054086, rel=1e-5)
+    assert fit.t1b_us is not None
+    assert fit.t1b_us.estimate == pytest.approx(14.85014890070525, rel=1e-5)
+    assert fit.t1b_share == pytest.approx(0.3888907050, abs=1e-6)
+    # The projection lies inside the segment. Its perpendicular distance is
+    # the parallelogram area divided by the segment length, in noise widths.
+    assert fit.f_visibility == pytest.approx(
+        (1.42 * 1.75 + 0.85 * 0.38) / (0.2 * np.hypot(0.38, 1.75)), rel=1e-6
+    )
+
+    plot = fit.plot
+    assert plot.single_decay is not None and plot.single_decay[0] == "T1"
+    # This fixture measures every twentieth point of the 241-point grid.
+    np.testing.assert_allclose(
+        plot.transition_probabilities, plot.transition_curve[::20], atol=1e-6
+    )
+    np.testing.assert_allclose(plot.dots, plot.line[::20], atol=1e-6)
+
+
+def test_irregular_three_state_waits_keep_acquisition_order_and_draw_slower_mode() -> (
+    None
+):
+    sweep = _exact("irregular", "exact_three.json")
+    fit = fit_readout_chain_t1(sweep)
+
+    assert fit.status == ReadoutChainT1Status.THREE_STATE
+    assert fit.t1_us.estimate == pytest.approx(11.203018813, rel=1e-5)
+    assert fit.t1b_us is not None
+    assert fit.t1b_us.estimate == pytest.approx(17.687111275, rel=1e-5)
+    assert fit.plot.single_decay is not None and fit.plot.single_decay[0] == "T1b"
+    np.testing.assert_array_equal(fit.plot.waits_us, sweep.waits_us)
+    assert fit.plot.line_waits_us[[0, -1]] == pytest.approx([2, 60])
+    probabilities = fit.plot.transition_probabilities
+    assert probabilities[1, 0, 1] > probabilities[2, 0, 1]
+    np.testing.assert_allclose(probabilities[0], probabilities[3], atol=1e-6)
+
+
 def test_seeded_estimates_and_standard_errors_match_prototype() -> None:
     fit = fit_readout_chain_t1(_sampled("sampled"))
     expected = json.loads((_DATA / "reference.json").read_text(encoding="utf-8"))
@@ -108,6 +162,29 @@ def test_seeded_estimates_and_standard_errors_match_prototype() -> None:
         # and p_e by ~3.3e-4 relative. Allow 2e-3 for the squared inverse-rate
         # conversion and the change in the information evaluated on the curve.
         assert value.stderr == pytest.approx(stderr, rel=0.002)
+
+
+def test_seeded_three_state_quantities_and_standard_errors_match_prototype() -> None:
+    fit = fit_readout_chain_t1(_sampled("sampled_three"))
+    expected = json.loads((_DATA / "reference_three.json").read_text(encoding="utf-8"))
+
+    assert fit.status == ReadoutChainT1Status.THREE_STATE
+    assert fit.converged
+    assert fit.t1b_us is not None
+    quantities = {
+        "t1_us": fit.t1_us,
+        "t1b_us": fit.t1b_us,
+        **{f"p_{k}": v for k, v in fit.thermal_populations.items()},
+    }
+    for name, value in quantities.items():
+        estimate, stderr = expected[name]
+        # The 1e-4 decrement bounds each solve's local displacement to 0.01
+        # information units; comparison of two stopped solutions allows 0.02.
+        assert value.estimate == pytest.approx(estimate, abs=0.02 * stderr)
+        # The largest 0.02-sigma lifetime shift here is ~0.4% relative. Allow
+        # twice that for inverse-rate error propagation and margin for the
+        # re-evaluated information matrix.
+        assert value.stderr == pytest.approx(stderr, rel=0.02)
 
 
 def test_curve_misfit_returns_quantities_and_large_residual() -> None:
@@ -129,6 +206,50 @@ def test_nonconvergence_preserves_estimates_and_standard_errors() -> None:
     assert 0 < fit.t1_us.estimate < np.inf
     assert 0 < fit.t1_us.stderr < np.inf
     assert np.isfinite(fit.thermal_populations["e"].estimate)
+
+
+@pytest.mark.parametrize("unfinished_states", [2, 3])
+def test_selection_ignores_nonconvergence_but_reported_model_does_not(
+    unfinished_states: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zcu_tools.analysis import readout_chain_t1 as t1
+
+    solve = t1.fit_transitions
+
+    def report_unfinished(
+        sums: ReadoutChainSums, states: int, reference_point: int
+    ) -> stage_one.TransitionFit:
+        result = solve(sums, states, reference_point)
+        return (
+            replace(result, converged=False) if states == unfinished_states else result
+        )
+
+    # Isolate the convergence flag from the residual; real solver stalls change both.
+    monkeypatch.setattr(t1, "fit_transitions", report_unfinished)
+    fit = fit_readout_chain_t1(_exact("ordinary", "exact_three.json"))
+    assert fit.status == ReadoutChainT1Status.THREE_STATE
+    assert fit.f_detection.j > fit.f_detection.line
+    assert fit.converged is (unfinished_states == 2)
+    assert 0 < fit.t1_us.estimate < np.inf
+    assert 0 < fit.t1_us.stderr < np.inf
+
+
+def test_invalid_probabilities_in_selected_model_fail_without_two_state_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    validate = stage_one.require_schedule_probabilities
+
+    def check_schedule(schedule: ReadoutSchedule, states: int) -> None:
+        if states == 3:
+            transitions = schedule.between_pairs.copy()
+            transitions[0, 0] = [-np.spacing(1.0), 1.0, np.spacing(1.0)]
+            schedule = replace(schedule, between_pairs=transitions)
+        validate(schedule, states)
+
+    # Valid sums cannot force roundoff at a specific trial across BLAS versions.
+    monkeypatch.setattr(stage_one, "require_schedule_probabilities", check_schedule)
+    with pytest.raises(AnalysisFailed, match="Three-state readout-chain T1 stage one"):
+        fit_readout_chain_t1(_exact("ordinary", "exact_three.json"))
 
 
 @pytest.mark.parametrize("defect", ["different_rounds", "partial_round"])

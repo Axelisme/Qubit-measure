@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.linalg import qr
 
 # Statistic 45 estimates noise; none of the other moments depend on its power.
 FIT_MOMENTS = np.arange(49) != 44
@@ -89,65 +90,122 @@ class GaussNewtonFit:
     converged: bool
 
 
-def _damped_step(
-    hessian: Real, gradient: Real, held: NDArray[np.bool_], bounds: Box
+def _face_direction(matrix: Real, residual: Real, normals: Real) -> Real:
+    """Minimize the linear residual along the null space of the active normals."""
+    if not len(normals):
+        return np.asarray(
+            np.linalg.lstsq(matrix, -residual, rcond=None)[0], dtype=np.float64
+        )
+    basis = np.asarray(qr(normals.T, mode="full")[0])[:, len(normals) :]
+    if not basis.shape[1]:
+        return np.zeros(matrix.shape[1])
+    coordinates = np.linalg.lstsq(matrix @ basis, -residual, rcond=None)[0]
+    return np.asarray(basis @ coordinates, dtype=np.float64)
+
+
+def _first_crossing(
+    normals: Real, limits: Real, active: list[int], step: Real, direction: Real
+) -> tuple[float, int]:
+    motion = normals @ direction
+    crossing = motion > 1e-12 * max(1.0, float(np.linalg.norm(direction)))
+    crossing[active] = False
+    slack = np.maximum(limits - normals @ step, 0)
+    times = np.divide(slack, motion, out=np.full_like(slack, np.inf), where=crossing)
+    if not times.size:
+        return np.inf, -1
+    blocker = int(np.argmin(times))
+    return float(times[blocker]), blocker
+
+
+def _constrained_step(
+    matrix: Real, residual: Real, normals: Real, limits: Real
 ) -> Real:
-    """Clamp proposed crossings and re-solve the damped quadratic on each face."""
-    lo, hi = bounds
-    fixed = held.copy()
-    step = np.zeros_like(gradient)
-    while np.any(~fixed):
-        free = ~fixed
-        rhs = -gradient[free] - hessian[np.ix_(free, fixed)] @ step[fixed]
-        step[free] = np.linalg.solve(hessian[np.ix_(free, free)], rhs)
-        clipped = np.clip(step, lo, hi)
-        crossed = free & (clipped != step)
-        if not np.any(crossed):
+    """Solve the linear least squares on feasible faces, starting at zero."""
+    step = np.zeros(matrix.shape[1])
+    active: list[int] = []
+    dual_tolerance = 1e-10 * max(
+        1.0, float(np.linalg.norm(matrix.T @ residual, np.inf))
+    )
+    for _ in range(3 * (matrix.shape[1] + len(limits)) + 20):
+        current = residual + matrix @ step
+        direction = _face_direction(matrix, current, normals[active])
+        fraction, blocker = _first_crossing(normals, limits, active, step, direction)
+        step += min(fraction, 1.0) * direction
+        if fraction < 1.0:
+            active.append(blocker)
+            continue
+        if not active:
             return step
-        fixed |= crossed
-        step = clipped
-    return step
+        # A negative multiplier means leaving that face decreases the objective.
+        gradient = matrix.T @ (residual + matrix @ step)
+        multipliers = np.linalg.lstsq(normals[active].T, -gradient, rcond=None)[0]
+        release = int(np.argmin(multipliers))
+        if multipliers[release] >= -dual_tolerance:
+            return step
+        active.pop(release)
+    raise ArithmeticError("Constrained least-squares active set did not settle")
 
 
-def _decrement_squared(jac: Real, residual: Real, free: NDArray[np.bool_]) -> float:
-    active_jac = jac[:, free]
-    correction = np.linalg.lstsq(active_jac, residual, rcond=None)[0]
-    proposed = active_jac @ correction
-    return float(proposed @ proposed)
+def _feasible_point(x: Real, bounds: Box, sum_groups: tuple[slice, ...]) -> Real:
+    point = np.clip(x, *bounds)
+    for group in sum_groups:
+        row = point[group]
+        total = row.sum()
+        # Repair roundoff at the sum face before decoding the omitted probability.
+        while total > 1:
+            row /= np.nextafter(total, np.inf)
+            total = row.sum()
+    return point
 
 
 @dataclass(frozen=True)
 class _LinearFit:
-    """Quadratic model in Jacobian-column-scaled step coordinates."""
+    """QR-compressed model in Jacobian-column-scaled step coordinates."""
 
-    jac: Real
+    factor: Real
+    residual: Real
     scale: Real
-    gradient: Real
-    held: NDArray[np.bool_]
-    bounds: Box
+    normals: Real
+    limits: Real
 
-    def trial(self, x: Real, bounds: Box, damping: float) -> Real:
-        """Return a damped, feasible trial, snapping crossed bounds exactly."""
-        hessian = self.jac.T @ self.jac + damping * np.eye(x.size)
-        step = _damped_step(hessian, self.gradient, self.held, self.bounds)
-        low, high = self.bounds
-        lo, hi = bounds
-        return np.clip(
-            np.where(
-                step == low, lo, np.where(step == high, hi, x + step / self.scale)
-            ),
-            lo,
-            hi,
-        )
+    def step(self, damping: float) -> Real:
+        matrix, residual = self.factor, self.residual
+        if damping:
+            matrix = np.vstack((matrix, np.sqrt(damping) * np.eye(self.scale.size)))
+            residual = np.r_[residual, np.zeros(self.scale.size)]
+        return _constrained_step(matrix, residual, self.normals, self.limits)
+
+    def improvement(self, step: Real) -> float:
+        change = self.factor @ step
+        return -float(change @ (2 * self.residual + change))
 
 
-def _linearize(x: Real, bounds: Box, jac: Real, residual: Real) -> _LinearFit:
-    lo, hi = bounds
+def _linearize(
+    jac: Real, residual: Real, x: Real, bounds: Box, sum_groups: tuple[slice, ...]
+) -> _LinearFit:
     scale = np.maximum(np.linalg.norm(jac, axis=0), 0.01)
-    jac = jac / scale
-    gradient = jac.T @ residual
-    held = ((x == lo) & (gradient > 0)) | ((x == hi) & (gradient < 0))
-    return _LinearFit(jac, scale, gradient, held, ((lo - x) * scale, (hi - x) * scale))
+    q, factor = np.linalg.qr(jac / scale, mode="reduced")
+    lo, hi = bounds
+    unit = np.eye(x.size)
+    upper = np.isfinite(hi)
+    sums = np.zeros((len(sum_groups), x.size))
+    for i, group in enumerate(sum_groups):
+        sums[i, group] = 1 / scale[group]
+        # With nonnegative coordinates the group limit implies these box faces.
+        upper[group] &= hi[group] < 1
+    norm = np.linalg.norm(sums, axis=1)
+    slack = np.array([max(0.0, 1 - float(x[g].sum())) for g in sum_groups])
+    lower = np.isfinite(lo)
+    normals = np.vstack((-unit[lower], unit[upper], sums / norm[:, None]))
+    limits = np.r_[((x - lo) * scale)[lower], ((hi - x) * scale)[upper], slack / norm]
+    return _LinearFit(factor, q.T @ residual, scale, normals, limits)
+
+
+def _criterion(residual: Real) -> float:
+    j = float(residual @ residual)
+    if not np.isfinite(j):
+        raise ArithmeticError("Nonfinite weighted moment residual")
+    return j
 
 
 def gauss_newton(
@@ -155,32 +213,37 @@ def gauss_newton(
     jacobian: Callable[[Real], Real],
     x: Real,
     bounds: Box,
+    sum_groups: tuple[slice, ...],
 ) -> GaussNewtonFit:
     """Fit a fixed-weight criterion, damping according to actual/predicted improvement.
 
-    Stop below squared Newton decrement 1e-4 (tighter near zero criterion),
-    or report nonconvergence if no improving trial or the 500-call cap is reached.
-    The caller supplies bounded x and handles numerical failures or timeouts.
+    Pass finite starting coordinates, box bounds, and disjoint nonempty slices
+    with zero lower bounds whose coordinate sums must not exceed one. The start must
+    satisfy the constraints up to roundoff. Stop below the constrained undamped
+    criterion decrement, or retain the last point if no trial improves it or
+    500 residual evaluations are used. Numerical failures propagate.
     """
+    x = _feasible_point(x, bounds, sum_groups)
     r = residual(x)
-    j = float(r @ r)
+    j = _criterion(r)
     calls, damping = 1, 1e-3
     while True:
-        model = _linearize(x, bounds, jacobian(x), r)
+        model = _linearize(jacobian(x), r, x, bounds, sum_groups)
         # At nearly exact fits use a relative target as well: an absolute
         # decrement alone can stop before the center/rate estimates settle.
         tolerance = min(1e-4, max(1e-14, 1e-4 * j))
-        if _decrement_squared(model.jac, r, ~model.held) <= tolerance:
+        if model.improvement(model.step(0.0)) <= tolerance:
             return GaussNewtonFit(x, j, True)
         growth = 2.0
         while calls < 500 and damping < 1e16:
-            trial = model.trial(x, bounds, damping)
-            change = model.jac @ ((trial - x) * model.scale)
-            predicted = -float(change @ (2 * r + change))
+            trial = _feasible_point(
+                x + model.step(damping) / model.scale, bounds, sum_groups
+            )
+            predicted = model.improvement((trial - x) * model.scale)
             if predicted > 0:
                 rr = residual(trial)
                 calls += 1
-                candidate = float(rr @ rr)
+                candidate = _criterion(rr)
                 gain = (j - candidate) / predicted
                 if gain > 0:
                     x, r, j = trial, rr, candidate

@@ -187,19 +187,26 @@ def fit_readout_chain_t1(sweep: ReadoutChainT1Sweep) -> ReadoutChainT1Fit:
 def _fit_sweep(sweep: ReadoutChainT1Sweep, started: float) -> ReadoutChainT1Fit:
     longest = int(np.argmax(sweep.waits_us))
     states = 2
-    try:
-        free = fit_transitions(sweep.sums, states, longest)
-    except (ArithmeticError, np.linalg.LinAlgError) as exc:
-        raise AnalysisFailed(f"Two-state readout-chain T1 stage one: {exc}") from exc
+    free = _fit_stage_one(sweep, states, longest)
     detection = FDetection(free.j, detection_line(len(sweep.waits_us)))
     if detection.j > detection.line:
-        raise AnalysisFailed(
-            "Three-state readout-chain T1 stage one is not connected yet"
-        )
+        states = 3
+        free = _fit_stage_one(sweep, states, longest)
     try:
         return _fit_relaxation(sweep, free, longest, states, detection, started)
     except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
-        raise AnalysisFailed(f"Two-state readout-chain T1 stage two: {exc}") from exc
+        model = "Two-state" if states == 2 else "Three-state"
+        raise AnalysisFailed(f"{model} readout-chain T1 stage two: {exc}") from exc
+
+
+def _fit_stage_one(
+    sweep: ReadoutChainT1Sweep, states: int, longest: int
+) -> TransitionFit:
+    try:
+        return fit_transitions(sweep.sums, states, longest)
+    except (ArithmeticError, np.linalg.LinAlgError) as exc:
+        model = "Two-state" if states == 2 else "Three-state"
+        raise AnalysisFailed(f"{model} readout-chain T1 stage one: {exc}") from exc
 
 
 @dataclass(frozen=True)
