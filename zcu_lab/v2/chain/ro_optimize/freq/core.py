@@ -26,7 +26,6 @@ from zcu_lab.v2.support.readout_tuning import (
     TuningSelection,
     require_nonzero_readout_gain,
     require_tuning_waveform,
-    resized_pulse_length,
     tuning_pick,
     tuning_reducer,
 )
@@ -54,7 +53,7 @@ class ReadoutTuneFreqAnalysis:
 
 
 class ReadoutTuneFreqCfg(ConfigBase):
-    """Readout timing, required linear frequency endpoints and fixed gain and length.
+    """Pulse modules and required linear readout frequency endpoints.
 
     Reps counts blocks per cell per round; rounds counts full sweeps.
     """
@@ -68,36 +67,17 @@ class ReadoutTuneFreqCfg(ConfigBase):
     readout: Annotated[
         PulseReadout.Cfg,
         FieldMeta(
-            label="Readout module",
-            description="Supply readout timing and original frequency. Use const or flat_top.",
+            label="Readout",
+            description="Use this module's gain, ADC window and pulse timing. Use const or flat_top.",
         ),
     ]
     freq: Annotated[
         SweepCfg,
         FieldMeta(
-            label="Frequency",
+            label="Readout frequency",
             unit="MHz",
             decimals=3,
             description="Set the linear readout frequency sweep.",
-        ),
-    ]
-    readout_gain: Annotated[
-        float,
-        Field(ge=-1, le=1),
-        FieldMeta(
-            label="Readout gain",
-            unit="a.u.",
-            decimals=5,
-            description="Hold the DAC gain fixed at a nonzero value in [-1, 1].",
-        ),
-    ]
-    readout_length: Annotated[
-        float,
-        Field(gt=0, allow_inf_nan=False),
-        FieldMeta(
-            label="Readout length",
-            unit="µs",
-            description="Set the fixed ADC window; the pulse changes by the same amount.",
         ),
     ]
     reps: Annotated[
@@ -114,10 +94,8 @@ class ReadoutTuneFreqCfg(ConfigBase):
         FieldMeta(label="Rounds", description="Number of full frequency sweeps."),
     ]
 
-    _validate_readout = field_validator("readout")(require_tuning_waveform)
-    _validate_readout_gain = field_validator("readout_gain")(
-        require_nonzero_readout_gain
-    )
+    _validate_waveform = field_validator("readout")(require_tuning_waveform)
+    _validate_gain = field_validator("readout")(require_nonzero_readout_gain)
 
 
 class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
@@ -133,7 +111,7 @@ class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
         cfg_type=ReadoutTuneFreqCfg,
         tag="readout_tune_freq",
         data_variable=DataVariable("sums"),
-        cfg_schema_version="3.0",
+        cfg_schema_version="4.0",
     )
 
     def run(
@@ -153,18 +131,7 @@ class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
             context.soccfg, reps=cfg.reps, relax_delay=0.0, reps_innermost=True
         )
         freq = builder.add_sweep("freq", cfg.freq)
-        readout = PulseReadout(
-            "readout",
-            cfg.readout,
-            gain=cfg.readout_gain,
-            freq=freq,
-            ro_length=cfg.readout_length,
-            length=(
-                resized_pulse_length(cfg.readout, cfg.readout_length)
-                if cfg.readout_length != float(cfg.readout.ro_length)
-                else None
-            ),
-        )
+        readout = PulseReadout("readout", cfg.readout, freq=freq)
         builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
         for _ in range(5):
             builder.emit(readout)

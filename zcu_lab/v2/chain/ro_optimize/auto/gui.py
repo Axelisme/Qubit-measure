@@ -15,8 +15,7 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.auto_search import AutoSearchAnalysis
-from zcu_lab.v2.support.measure.readout_tuning import tuning_readout_target
-from zcu_lab.v2.support.measure.writeback_helpers import module_writeback
+from zcu_lab.v2.support.measure.readout_tuning import tuning_writeback
 from zcu_lab.v2.support.readout_tuning import resized_pulse_length
 
 from .core import ReadoutTuneAutoCfg, ReadoutTuneAutoExp, ReadoutTuneAutoResult
@@ -39,17 +38,12 @@ def _writeback(req: WritebackRequest[_Run, AutoSearchAnalysis]) -> list[Writebac
     """Propose the confirmed, measured readout settings at the captured slot."""
     cfg = req.run_result.cfg
     analysis = req.analyze_result
-    if (
-        cfg is None
-        or analysis.endpoint is None
-        or analysis.confirmed_score is None
-        or (target := tuning_readout_target(req.ctx)) is None
-    ):
+    if cfg is None or analysis.endpoint is None or analysis.confirmed_score is None:
         return []
     freq, gain, length = analysis.endpoint
-    item = module_writeback(
+    return tuning_writeback(
+        req.ctx,
         cfg.readout,
-        target=target,
         description="Readout settings selected by consecutive-read repeatability",
         field_updates=(
             ("freq", freq),
@@ -57,9 +51,8 @@ def _writeback(req: WritebackRequest[_Run, AutoSearchAnalysis]) -> list[Writebac
             ("ro_length", length),
             ("waveform.length", resized_pulse_length(cfg.readout, length)),
         ),
+        note=" · ".join(analysis.notes) or None,
     )
-    item.note = " · ".join(analysis.notes) or None
-    return [item]
 
 
 DEFINITION = Adapter(

@@ -26,7 +26,6 @@ from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
     TuningSelection,
     require_tuning_waveform,
-    resized_pulse_length,
     tuning_pick,
     tuning_reducer,
 )
@@ -54,7 +53,7 @@ class ReadoutTunePowerAnalysis:
 
 
 class ReadoutTunePowerCfg(ConfigBase):
-    """Modules, same-sign log-spaced gain endpoints, and fixed readout settings.
+    """Pulse modules and same-sign log-spaced readout gain endpoints.
 
     Reps counts blocks per cell in each round; rounds counts full sweeps.
     """
@@ -68,38 +67,20 @@ class ReadoutTunePowerCfg(ConfigBase):
     readout: Annotated[
         PulseReadout.Cfg,
         FieldMeta(
-            label="Readout module",
-            description="Supply readout timing and original gain. Use const or flat_top.",
+            label="Readout",
+            description="Use this module's frequency, ADC window and pulse timing. Use const or flat_top.",
         ),
     ]
     gain: Annotated[
         SweepCfg,
         FieldMeta(
-            label="Gain",
+            label="Readout gain",
             unit="a.u.",
             decimals=5,
             description=(
                 "Use nonzero endpoints of the same sign, each with magnitude "
                 "at most 1, for the logarithmic sweep."
             ),
-        ),
-    ]
-    readout_length: Annotated[
-        float,
-        Field(gt=0, allow_inf_nan=False),
-        FieldMeta(
-            label="Readout length",
-            unit="µs",
-            description="Set the ADC window; the readout pulse changes by the same amount.",
-        ),
-    ]
-    readout_freq: Annotated[
-        float,
-        Field(allow_inf_nan=False),
-        FieldMeta(
-            label="Readout frequency",
-            unit="MHz",
-            description="Use this frequency for all five reads at every gain.",
         ),
     ]
     reps: Annotated[
@@ -145,8 +126,7 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
             cfg_type=ReadoutTunePowerCfg,
             tag="readout_tune_power",
             data_variable=DataVariable("sums"),
-            # Negative gain endpoints are not valid under the original cfg validator.
-            cfg_schema_version="3.1",
+            cfg_schema_version="4.0",
         )
     )
 
@@ -169,18 +149,7 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
             context.soccfg, reps=cfg.reps, relax_delay=0.0, reps_innermost=True
         )
         gain = builder.add_table_sweep("gain", requested.tolist())
-        readout = PulseReadout(
-            "readout",
-            cfg.readout,
-            gain=gain,
-            freq=cfg.readout_freq,
-            ro_length=cfg.readout_length,
-            length=(
-                resized_pulse_length(cfg.readout, cfg.readout_length)
-                if cfg.readout_length != float(cfg.readout.ro_length)
-                else None
-            ),
-        )
+        readout = PulseReadout("readout", cfg.readout, gain=gain)
 
         # 2. Mix the state with X and finish each of the five reads before the next.
         builder.emit(Pulse("qub_pulse", cfg.qub_pulse))

@@ -60,7 +60,7 @@ GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(
 
 ### 讀出調參
 
-單軸調參回報只帶選點的 gain、length 或 freq、該格未平滑的 `r2` 和 [`selection`](../v2/support/readout_tuning.py)，不帶逐格陣列。無有效格時不選點，選值、`r2`、`index` 與 `position` 都為 null，不問寫回。要查各格，見對應 guide 的分析圖及 [RPC 圖形工具](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)。候選以 Run 捕捉的 pulse readout slot 為目標，包含掃描選值和兩個固定條件；沒有該 slot 就不提案。積分窗變動時保留 Run 模組的脈衝減積分窗差距。只接受選定候選。
+單軸調參回報只帶選點的 gain、length 或 freq、該格未平滑的 `r2` 和 [`selection`](../v2/support/readout_tuning.py)，不帶逐格陣列。無有效格時不選點，選值、`r2`、`index` 與 `position` 都為 null，不問寫回。要查各格，見對應 guide 的分析圖及 [RPC 圖形工具](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)。非掃描條件取自所選的 Readout 模組。要改這些值，換模組，或用 `overrides` 修改模組欄位。候選以 Run 捕捉的 pulse readout slot 為目標，只替換選中的掃描欄位；沒有該 slot 或舊檔沒有 cfg 就不提案。掃長度時同時換積分窗與脈衝長度，保留兩者差距。只接受選定候選。
 
 `readout_tune_auto` 回報終點、獨立補量的 r² 與標準誤、輪數、搜尋點數及短標籤。不回傳逐點陣列。有終點且補量有效才問寫回；判讀與重跑條件見 [Readout auto tuning](../v2/chain/ro_optimize/auto/guide.md#next-step)。
 

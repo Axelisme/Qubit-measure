@@ -21,18 +21,17 @@ slow drift is spread across the sweep.
 The readout module must use `const` or `flat_top`. If either the readout
 module or the X pulse is missing, the form uses its shared template.
 
-- **Length.** Start and Stop are positive values in µs for the ADC window.
-  The pulse changes by the same amount as the window, so their length
-  difference stays fixed. Trigger offset and post-delay stay fixed, too.
+- **Readout length.** Start and Stop are positive values in µs for the ADC window.
+  The sweep replaces the module's ADC window. The module's original window
+  only sets how much longer the pulse is than the window. Trigger offset and post-delay stay fixed, too.
   With `flat_top`, only the plateau length changes, not the ramps. Set
-  **Length › Start** so the RF pulse is longer than its ramps.
+  **Readout length › Start** so the RF pulse is longer than its ramps.
 - **Expts.** The default is 31 points, spaced at equal ratios between Start
   and Stop. The default range is ¼ to 4 times the saved readout window, or
   0.5 to 5.0 µs if there is no readout module.
-- **Readout gain and Readout frequency.** Both stay fixed. Gain starts from
-  the saved readout gain, including its sign. A zero or missing module gain
-  defaults to 0.1. Use a nonzero gain in [−1, 1]. Frequency starts from the
-  saved readout module, or from the template's resonator frequency.
+- **Readout.** The selected module supplies the fixed gain and frequency.
+  Choose or edit the module to change them. The experiment cannot run if
+  the module's gain is zero. The shared template uses gain 0.1.
 - **Reps and Rounds.** Every cell gets Reps × Rounds blocks, 30,000 by
   default. One round is a full sweep of all lengths. The live plot updates after
   each full sweep. If you stop mid-sweep, the plot and saved result keep only
@@ -73,17 +72,22 @@ in µs. Its legend gives the window and that cell's measured r².
 
 ## Next step
 
-To tune frequency, gain and length together, open [Readout auto tuning](../auto/guide.md).
+After the single-axis sweeps, use [Readout auto tuning](../auto/guide.md) to tune
+frequency, gain and length together. If the search stops at an edge or you have
+time to inspect a wider region, run Readout frequency and gain tuning.
 
 Look at the peak and its neighbors before accepting. If the pick sits at an
 endpoint, widen the range and sweep again.
 
 The writeback candidate is this Run's readout module with the picked window
-and a pulse length that keeps the module's pulse-minus-window margin. Gain and
-frequency keep the values used in the sweep. The candidate goes to the module
+and a pulse length that keeps the module's pulse-minus-window margin. All other
+fields stay unchanged. The candidate goes to the module
 that the point's readout slot named when the Run started. If that slot is
 missing or names something other than a pulse readout, there is no candidate.
 Nothing is written until you review and confirm the candidate.
+
+Older files with a 3.x configuration still load and analyze. The Run settings
+are not restored, so Analyze shows no Reps × Rounds line or writeback proposal.
 
 ## Research results and limits
 

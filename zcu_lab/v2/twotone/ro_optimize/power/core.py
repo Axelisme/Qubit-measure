@@ -73,7 +73,7 @@ class PowerQndAnalysis:
 
 
 class PowerCfg(ConfigBase):
-    """Paired-readout modules, gain sweep and wait in us; counts add over rounds."""
+    """Paired-readout modules, gain sweep and relaxation wait in µs."""
 
     reset: Annotated[
         Reset.Cfg | None,
@@ -104,15 +104,6 @@ class PowerCfg(ConfigBase):
             description="Enter the gain sweep in a.u. for R1 on and R2.",
         ),
     ]
-    wait: Annotated[
-        float,
-        FieldMeta(
-            label="Wait after R1",
-            unit="µs",
-            decimals=3,
-            description="Set the additional wait after the first readout pulse and its post-delay before the middle pulse.",
-        ),
-    ] = Field(default=0.0, ge=0.0)
     reps: Annotated[
         int,
         FieldMeta(
@@ -174,7 +165,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         ),
         result_type=PowerResult,
         cfg_type=PowerCfg,
-        cfg_schema_version="1.0",
+        cfg_schema_version="2.0",
         tag="twotone/ro_optimize/power_qnd",
         result_builder=restore_result,
     )
@@ -189,13 +180,12 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         """Acquire paired-readout sums (Ngain, 8, 6, 6) versus gain.
 
         Each branch resets optionally, prepares I/pi, emits R1 on/zero-gain,
-        waits cfg.wait us, applies middle I/pi, then emits R2. R1 off retains
-        the generator slot and ADC trigger. R2 always uses the swept gain.
-        Wait begins at the R1 waveform end plus its configured post-delay,
-        not the ADC window end. Readout timing must keep ADC windows disjoint.
-        Identity plays the same qubit pulse at zero gain, preserving its native
-        slot. All eight branches share reset, preparation, R1, wait, middle and
-        R2 positions, including the same R1-to-R2 trigger interval.
+        applies middle I/pi after R1's waveform and configured post-delay,
+        then emits R2. R1 off retains the generator slot and ADC trigger.
+        R2 always uses the swept gain. Readout timing must keep ADC windows
+        disjoint. Identity plays the same qubit pulse at zero gain, preserving
+        its native slot. All eight branches share reset, preparation, R1, middle
+        and R2 positions, including the same R1-to-R2 trigger interval.
         Live shows the R1-on, middle-I preparation mean-IQ difference magnitude
         with first-order shot SEM bars where available. cfg is not mutated.
         acquire_kwargs is forwarded to summed acquisition.
@@ -243,7 +233,6 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                             builder.emit(reset)
                         builder.emit(qub_pulse if index & 4 else identity)
                         builder.emit(r1_on if index & 2 else r1_off)
-                        builder.timeline_inc(cfg.wait)
                         builder.emit(qub_pulse if index & 1 else identity)
                         builder.emit(r2)
             prog = builder.build()

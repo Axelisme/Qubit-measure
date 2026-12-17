@@ -51,11 +51,11 @@ def require_tuning_waveform(readout: PulseReadout.Cfg) -> PulseReadout.Cfg:
     return readout
 
 
-def require_nonzero_readout_gain(gain: float) -> float:
-    """Return the fixed gain unchanged; reject zero, which gives no readout signal."""
-    if gain == 0.0:
-        raise ValueError("Readout gain must be nonzero.")
-    return gain
+def require_nonzero_readout_gain(readout: PulseReadout.Cfg) -> PulseReadout.Cfg:
+    """Return the readout cfg unchanged; reject zero gain, which gives no signal."""
+    if readout.gain == 0.0:
+        raise ValueError("The readout module's gain must be nonzero.")
+    return readout
 
 
 def resized_pulse_length(readout: PulseReadout.Cfg, window: float) -> float:

@@ -39,7 +39,8 @@ from zcu_lab.v2.support.readout_tuning import (
 )
 
 _LENGTH_DESCRIPTION = (
-    "Length sets the ADC window. The pulse changes by the same amount, "
+    "The sweep replaces the module's ADC window. Its original value only sets "
+    "how much longer the pulse is than the window. The pulse changes by the same amount, "
     "keeping the trigger offset, post-delay and any flat_top ramps."
 )
 
@@ -66,7 +67,7 @@ class ReadoutTuneLengthAnalysis:
 
 
 class ReadoutTuneLengthCfg(ConfigBase):
-    """Readout timing, positive log-spaced windows and fixed gain and frequency.
+    """Pulse modules and positive log-spaced ADC window endpoints.
 
     Reps counts five-read blocks per cell per round; one round scans every length.
     """
@@ -80,39 +81,19 @@ class ReadoutTuneLengthCfg(ConfigBase):
     readout: Annotated[
         PulseReadout.Cfg,
         FieldMeta(
-            label="Readout module",
-            description="Supply readout timing. Use const or flat_top.",
+            label="Readout",
+            description="Use this module's gain, frequency and pulse timing. The sweep replaces its ADC window; the module window only sets the pulse-minus-window margin. Use const or flat_top.",
         ),
     ]
     length: Annotated[
         SweepCfg,
         FieldMeta(
-            label="Length",
+            label="Readout length",
             unit="µs",
             description=(
                 "Set positive endpoints for the logarithmic sweep. "
                 f"{_LENGTH_DESCRIPTION}"
             ),
-        ),
-    ]
-    readout_gain: Annotated[
-        float,
-        Field(ge=-1, le=1),
-        FieldMeta(
-            label="Readout gain",
-            unit="a.u.",
-            decimals=5,
-            description="Hold the DAC gain fixed at a nonzero value in [-1, 1].",
-        ),
-    ]
-    readout_freq: Annotated[
-        float,
-        Field(allow_inf_nan=False),
-        FieldMeta(
-            label="Readout frequency",
-            unit="MHz",
-            decimals=3,
-            description="Use this frequency for all five reads at every length.",
         ),
     ]
     reps: Annotated[
@@ -128,10 +109,8 @@ class ReadoutTuneLengthCfg(ConfigBase):
         FieldMeta(label="Rounds", description="Number of full length sweeps."),
     ]
 
-    _validate_readout = field_validator("readout")(require_tuning_waveform)
-    _validate_readout_gain = field_validator("readout_gain")(
-        require_nonzero_readout_gain
-    )
+    _validate_waveform = field_validator("readout")(require_tuning_waveform)
+    _validate_gain = field_validator("readout")(require_nonzero_readout_gain)
 
     @field_validator("length")
     @classmethod
@@ -157,7 +136,7 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
             cfg_type=ReadoutTuneLengthCfg,
             tag="readout_tune_length",
             data_variable=DataVariable("sums"),
-            cfg_schema_version="3.0",
+            cfg_schema_version="4.0",
         )
     )
 
@@ -273,8 +252,6 @@ def _readout_at_length(cfg: ReadoutTuneLengthCfg, length: float) -> PulseReadout
         "readout",
         readout,
         ro_length=length,
-        gain=cfg.readout_gain,
-        freq=cfg.readout_freq,
     )
 
 
