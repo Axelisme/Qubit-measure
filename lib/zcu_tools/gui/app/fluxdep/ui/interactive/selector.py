@@ -23,8 +23,8 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
 from zcu_tools.analysis.fluxdep.stroke import (
     BrushMode,
     BrushPoint,
-    BrushStroke,
     BrushTool,
+    NormalizedBrushStroke,
 )
 from zcu_tools.gui.app.fluxdep.interactive import CrossSelectionContext
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
@@ -53,7 +53,7 @@ CrossSelectionPreviewSubmitter = Callable[
 class SelectorWidget(InteractiveMplWidget):
     """View of one context, never a second committed selection/filter mask.
 
-    Controls commit through shared Actions and Session.undo; the owner publishes.
+    Controls edit through shared Actions and Session history; the owner publishes.
     Canvas press captures width/mode; release commits one complete stroke,
     including an outside-axes release. Move is pointer-only preview.
     """
@@ -88,6 +88,7 @@ class SelectorWidget(InteractiveMplWidget):
         self._view: CrossSelectionView | None = None
         self._observed = context.session.snapshot()
         self._previous: CrossSelectionState | None = None
+        self._undoing_edit = False
         self._vertices: list[BrushPoint] = []
         self._gesture_width = 0.0
         self._gesture_mode: BrushMode = self._observed.mode
@@ -112,6 +113,7 @@ class SelectorWidget(InteractiveMplWidget):
                 choose_navigation=self._choose_navigation,
                 reset_view=lambda: self._spectrum_view.reset(),
                 undo=self._undo_edit,
+                redo=self._redo_edit,
                 erase_all=lambda: context.plugin.erase_all.execute(
                     context.session, None
                 ),
@@ -252,7 +254,7 @@ class SelectorWidget(InteractiveMplWidget):
         point = self._point(event)
         if point is not None and point != self._vertices[-1]:
             self._vertices.append(point)
-        stroke = BrushStroke(
+        stroke = NormalizedBrushStroke(
             tuple(self._vertices), self._gesture_width, self._gesture_mode
         )
         self._vertices.clear()
@@ -305,7 +307,15 @@ class SelectorWidget(InteractiveMplWidget):
 
     def _undo_edit(self) -> None:
         self._discard_stroke()
-        self._context.session.undo()
+        self._undoing_edit = True
+        try:
+            self._context.session.undo()
+        finally:
+            self._undoing_edit = False
+
+    def _redo_edit(self) -> None:
+        self._discard_stroke()
+        self._context.session.redo()
 
     def _discard_stroke(self) -> None:
         self._vertices.clear()
@@ -356,6 +366,7 @@ class SelectorWidget(InteractiveMplWidget):
             state.width,
             navigating=self._navigation_tool is not None,
             can_undo=self._context.session.can_undo(),
+            can_redo=self._context.session.can_redo(),
         )
 
     def _show_committed(self) -> None:
@@ -364,9 +375,8 @@ class SelectorWidget(InteractiveMplWidget):
         state = self._context.session.snapshot()
         changed = not _same_analysis(state, self._observed)
         if changed:
-            # Analysis Actions create Undo; Undo consumes it before notifying.
-            forward = self._context.session.can_undo()
-            self._previous = None if forward else self._observed
+            # Show changes uses the reverted gesture for Undo and the saved one for Redo.
+            self._previous = self._observed if self._undoing_edit else None
         self._observed = state
         self._reproject_controls()
         if changed:

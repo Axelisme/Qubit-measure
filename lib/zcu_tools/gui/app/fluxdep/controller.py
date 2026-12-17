@@ -159,7 +159,6 @@ class Controller(BaseController[FluxDepState, EventBus]):
                 publish_alignment=self.set_alignment,
                 link_alignment=self.link_alignment,
                 publish_points=self.set_points,
-                publish_page_state=self.state.set_page_state,
                 cross_selection_inputs=self.cross_selection_inputs,
                 publish_selection=self.set_selection,
             ),

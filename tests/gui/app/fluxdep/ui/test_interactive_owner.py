@@ -15,7 +15,10 @@ from qtpy.QtCore import Qt
 from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
-from zcu_tools.gui.app.fluxdep.event_bus import FluxJumpChangedPayload
+from zcu_tools.gui.app.fluxdep.event_bus import (
+    FluxJumpChangedPayload,
+    SpectrumChangedPayload,
+)
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 
@@ -168,8 +171,60 @@ def test_numeric_line_edit_publishes_and_undo_restores_both_lines(
     driver.click("Undo")
     assert driver.text_input(object_name=half).text == "0.25"
     assert driver.text_input(object_name=integer).text == "0.75"
-    assert not driver.observe("Undo").enabled
+    assert driver.observe("Undo").enabled
     driver.screenshot(evidence / "j2-values-undo.png")
+
+
+def test_align_replays_lines_without_replaying_magnitude(
+    alignment_source_view, tmp_path: Path
+) -> None:
+    driver, _, _ = alignment_source_view
+    evidence = Path(os.environ.get("FLUXDEP_HISTORY_EVIDENCE", str(tmp_path)))
+    half = "fluxdep.picker.half"
+    integer = "fluxdep.picker.integer"
+    assert not driver.observe("Undo").enabled
+    assert not driver.observe("Redo").enabled
+    driver.screenshot(evidence / "align-01-initial.png")
+
+    driver.enter_text(object_name=half, value="0.25")
+    driver.screenshot(evidence / "align-02-half.png")
+    driver.enter_text(object_name=integer, value="0.75")
+    driver.screenshot(evidence / "align-03-integer.png")
+    driver.click("Magnitude only")
+    driver.screenshot(evidence / "align-04-magnitude.png")
+
+    for step, button, expected_half, expected_integer in (
+        (5, "Undo", "0.25", "0"),
+        (6, "Undo", "-0.5", "0"),
+        (7, "Redo", "0.25", "0"),
+        (8, "Redo", "0.25", "0.75"),
+    ):
+        driver.click(button)
+        assert driver.observe("Magnitude only").checked
+        assert driver.text_input(object_name=half).text == expected_half
+        assert driver.text_input(object_name=integer).text == expected_integer
+        assert driver.observe("Undo").enabled == (step != 6)
+        assert driver.observe("Redo").enabled == (step != 8)
+        driver.screenshot(evidence / f"align-{step:02}-{button.lower()}.png")
+
+
+def test_align_history_publishes_each_line_change_once(
+    alignment_source_view, composition
+) -> None:
+    driver, _, _ = alignment_source_view
+    ctrl, _ = composition
+    driver.enter_text(object_name="fluxdep.picker.half", value="0.25")
+    driver.enter_text(object_name="fluxdep.picker.integer", value="0.75")
+    driver.click("Magnitude only")
+
+    published: list[SpectrumChangedPayload] = []
+    subscription = ctrl.bus.subscribe(SpectrumChangedPayload, published.append)
+    try:
+        for expected, button in enumerate(("Undo", "Undo", "Redo", "Redo"), start=1):
+            driver.click(button)
+            assert len(published) == expected
+    finally:
+        subscription.unsubscribe()
 
 
 @pytest.fixture
@@ -491,6 +546,55 @@ def detection_host(
         close_discarding_changes(window)
         window.deleteLater()
         qapp.processEvents()
+
+
+def test_sample_brush_settings_survive_switching_spectra(
+    detection_host: tuple[ComponentDriver, str, InteractiveQueue], tmp_path: Path
+) -> None:
+    driver, other, queue = detection_host
+    stage = "fluxdep.stage.sample"
+    canvas = "fluxdep.picker.spectrum"
+    radius = "fluxdep.picker.brush_radius"
+    first = driver.observe(object_name=SPECTRUM_CHOICE).text
+    driver.resize_window(1250, 820)
+    driver.click(object_name=stage)
+    qt_until(lambda: bool(queue.jobs), label="initial preview submitted")
+    queue.jobs.pop().complete()
+    driver.screenshot(tmp_path / "01-first-default.png")
+    assert driver.observe(object_name=radius).text == "14 px"
+
+    driver.press_key(Qt.Key.Key_S, object_name=canvas)
+    driver.press_key(Qt.Key.Key_BracketRight, object_name=canvas)
+    driver.screenshot(tmp_path / "02-first-tools.png")
+    assert driver.observe("Select (S)").checked
+    assert driver.observe(object_name=radius).text == "16 px"
+    assert not driver.observe("Undo (Ctrl+Z)").enabled
+    assert not queue.jobs
+    assert driver.observe(object_name=SPECTRUM_CHOICE).text == first
+
+    driver.select_combo(other, object_name=SPECTRUM_CHOICE)
+    driver.click(object_name=stage)
+    qt_until(
+        lambda: len(queue.jobs) == 2, label="second publication and preview submitted"
+    )
+    for job in queue.jobs[:]:
+        job.complete()
+    queue.jobs.clear()
+    driver.screenshot(tmp_path / "03-second-default.png")
+    assert driver.observe("Erase (E)").checked
+    assert driver.observe(object_name=radius).text == "14 px"
+    driver.press_key(Qt.Key.Key_BracketLeft, object_name=canvas)
+    driver.screenshot(tmp_path / "04-second-tools.png")
+    assert driver.observe(object_name=radius).text == "12 px"
+    assert not queue.jobs
+
+    driver.select_combo(first, object_name=SPECTRUM_CHOICE)
+    driver.click(object_name=stage)
+    qt_until(lambda: bool(queue.jobs), label="return preview submitted")
+    queue.jobs.pop().complete()
+    driver.screenshot(tmp_path / "05-first-restored.png")
+    assert driver.observe("Select (S)").checked
+    assert driver.observe(object_name=radius).text == "16 px"
 
 
 @pytest.mark.parametrize("leave", ["spectrum", "stage", "fit", "window"])

@@ -1,4 +1,4 @@
-"""Normalized polyline brushes shared by grid-mask and point-cloud callers."""
+"""Polyline brushes in native axis units, with normalized support for Filter."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ class BrushTool:
 
     width is a finite nonnegative normalized radius; mode is select or erase.
     None retains the committed value; transitions require at least one field.
-    Both grid picking and joint-cloud filtering use this payload.
+    Used by joint-cloud filtering.
     """
 
     width: float | None = None
@@ -46,8 +46,21 @@ class BrushStroke:
     """One complete gesture in native device-or-flux/GHz coordinates.
 
     vertices is a nonempty finite tuple in the caller's native axes.
-    width is a finite nonnegative normalized radius; mode is select or erase.
-    Both brush plugins use this payload.
+    radius gives the two finite, positive semiaxes in x/y units. Mode is
+    select (keep) or erase (drop).
+    """
+
+    vertices: tuple[BrushPoint, ...]
+    radius: tuple[float, float]
+    mode: BrushMode
+
+
+@dataclass(frozen=True)
+class NormalizedBrushStroke:
+    """Filter gesture with a radius relative to joint plot bounds.
+
+    Vertices are finite flux/GHz pairs, width is a finite nonnegative fraction
+    of each axis span, and mode is select or erase.
     """
 
     vertices: tuple[BrushPoint, ...]
@@ -55,49 +68,68 @@ class BrushStroke:
     mode: BrushMode
 
 
-def apply_mask_stroke(
-    dev_values: NDArray[np.float64],
-    freqs: NDArray[np.float64],
-    mask: NDArray[np.bool_],
-    stroke: Sequence[BrushPoint],
-    width: float,
-    *,
-    select: bool,
-) -> None:
-    """Edit a bool grid in place using a normalized radius on its native axes.
-
-    dev_values/freqs are finite 1-D axes with distinct endpoints, and mask is
-    device-major. stroke is a nonempty sequence of device/GHz vertices.
-    width is finite, nonnegative and normalized by each axis' endpoint span.
-    select=True adds and False erases. As with apply_grid_stroke, invalid
-    shapes or geometry raise ValueError before modification.
-    """
-    mode: BrushMode = "select" if select else "erase"
-    apply_grid_stroke(dev_values, freqs, mask, BrushStroke(tuple(stroke), width, mode))
-
-
 def apply_grid_stroke(
     xs: NDArray[np.float64],
     ys: NDArray[np.float64],
     mask: NDArray[np.bool_],
     stroke: BrushStroke,
-    *,
-    bounds: tuple[tuple[float, float], tuple[float, float]] | None = None,
 ) -> None:
-    """Edit the x-major bool grid where cell centers lie inside the stroke.
+    """Paint an x-major bool grid using the stroke's native-axis semiaxes.
 
-    Each axis must be a finite 1-D vector with distinct endpoints. The stroke
-    uses the supplied axes' units and has finite nonnegative normalized radius.
-    Optional (x, y) bounds set the scale per axis, not clipping. Otherwise use
-    their endpoint spans. Out-of-bounds vertices are allowed; a single vertex
-    is a disk, and zero radius touches only centers on the stroke. Invalid
-    shapes or unrepresentable geometry raise ValueError before modifying mask.
+    Each axis is a finite 1-D vector with distinct endpoints. Vertices may
+    lie outside the grid. Include cell centers in the swept ellipse, including
+    its boundary. Invalid masks, strokes or unrepresentable geometry raise
+    ValueError without modifying the mask.
     """
-    spans = (_axis_span(xs, "xs"), _axis_span(ys, "ys"))
-    if bounds is not None:
-        spans = (_bound_span(bounds[0], "x_bound"), _bound_span(bounds[1], "y_bound"))
-    if mask.shape != (xs.size, ys.size):
-        raise ValueError("mask shape must match (len(xs), len(ys))")
+    _axis_span(xs, "xs")
+    _axis_span(ys, "ys")
+    if len(stroke.radius) != 2 or not all(
+        not isinstance(value, bool) and isfinite(value) and value > 0
+        for value in stroke.radius
+    ):
+        raise ValueError("radius must have finite positive semiaxes")
+    _paint_grid(
+        xs,
+        ys,
+        mask,
+        NormalizedBrushStroke(stroke.vertices, 1.0, stroke.mode),
+        stroke.radius,
+    )
+
+
+def apply_normalized_grid_stroke(
+    xs: NDArray[np.float64],
+    ys: NDArray[np.float64],
+    mask: NDArray[np.bool_],
+    stroke: NormalizedBrushStroke,
+    *,
+    bounds: tuple[tuple[float, float], tuple[float, float]],
+) -> None:
+    """Paint a Filter grid; joint bounds set scale, not clipping.
+
+    The axes and mask follow apply_grid_stroke's grid contract. A zero width
+    touches only centers on the stroke. Invalid grids, bounds or geometry
+    raise ValueError before mutation.
+    """
+    _axis_span(xs, "xs")
+    _axis_span(ys, "ys")
+    spans = (_bound_span(bounds[0], "x_bound"), _bound_span(bounds[1], "y_bound"))
+    _paint_grid(xs, ys, mask, stroke, spans)
+
+
+def _paint_grid(
+    xs: NDArray[np.float64],
+    ys: NDArray[np.float64],
+    mask: NDArray[np.bool_],
+    stroke: NormalizedBrushStroke,
+    spans: tuple[float, float],
+) -> None:
+    if mask.dtype != np.bool_ or mask.shape != (xs.size, ys.size):
+        raise ValueError(
+            "mask must be boolean and its shape must match (len(xs), len(ys))"
+        )
+    if stroke.mode not in ("select", "erase"):
+        raise ValueError("mode must be select or erase")
     _validate_stroke(stroke.vertices, stroke.width)
     membership = np.zeros(mask.shape, dtype=np.bool_)
     for start, end, direction in _segments(stroke.vertices, spans):

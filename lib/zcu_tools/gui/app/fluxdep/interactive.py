@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 import numpy as np
@@ -26,6 +26,7 @@ from zcu_tools.analysis.fluxdep.onetone import (
     OneTonePickState,
     analyze_onetone_pick,
 )
+from zcu_tools.analysis.fluxdep.stroke import BrushMode
 from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickResult,
     TwoTonePickState,
@@ -82,7 +83,7 @@ class OneTonePickContext:
 
     spectrum_name identifies the OneTone spectrum. plugin supplies threshold
     actions and native point results. session holds the committed threshold
-    and peak indices, with single-level undo.
+    and peak indices, with Undo and Redo.
     """
 
     spectrum_name: str
@@ -90,18 +91,32 @@ class OneTonePickContext:
     session: Session[OneTonePickState]
 
 
+@dataclass(slots=True)
+class BrushSettings:
+    """Remember a page's brush outside its edit history and work file.
+
+    radius_px is the radius in logical screen pixels (2–80); mode is erase
+    or select. The toolbar bounds the radius before writing it.
+    """
+
+    radius_px: int = 14
+    mode: BrushMode = "erase"
+
+
 @dataclass(frozen=True, slots=True)
 class TwoTonePickContext:
     """Live TwoTone selection owned by the app rather than presentation.
 
     spectrum_name identifies the TwoTone spectrum. plugin owns the native
-    device/GHz inputs and actions. session holds committed mask/settings/tools
-    and single-level undo.
+    device/GHz inputs and actions. session holds committed mask and detector
+    settings with Undo and Redo. brush holds presentation settings outside
+    the edit history.
     """
 
     spectrum_name: str
     plugin: TwoTonePickPlugin
     session: Session[TwoTonePickState]
+    brush: BrushSettings = field(default_factory=BrushSettings)
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,7 +212,6 @@ class FluxDepInteractivePorts:
     publish_alignment receives spectrum name and native device half/integer lines.
     link_alignment receives target name and the independent spectrum it will follow.
     publish_points receives name, native device/GHz arrays and the page snapshot.
-    publish_page_state writes brush changes without updating points or versions.
     PointsService owns native coordinate sorting. cross_selection_inputs queries the current grids,
     points and bounds, without plot backgrounds. publish_selection receives
     raw-grid masks by name; Controller owns its
@@ -216,7 +230,6 @@ class FluxDepInteractivePorts:
         ],
         list[str],
     ]
-    publish_page_state: Callable[[str, OneTonePickState | TwoTonePickState], None]
     cross_selection_inputs: Callable[[], CrossSelectionInputs]
     publish_selection: Callable[[Mapping[str, NDArray[np.bool_]]], list[str]]
 
@@ -254,7 +267,6 @@ class FluxDepInteractiveOwner:
         self._link_alignment = ports.link_alignment
         self._selecting_line_source: set[str] = set()
         self._publish_points = ports.publish_points
-        self._publish_page_state = ports.publish_page_state
         self._twotone_jobs: dict[str, _TwoToneJob] = {}
         self._publication_failures = publication_status.SyncPublicationFailures()
         self._cross_selection_inputs = ports.cross_selection_inputs
@@ -429,7 +441,7 @@ class FluxDepInteractiveOwner:
             record_undo=False,
         )
         if self.current_line_pick(event.name) is context:
-            context.session.clear_undo()
+            context.session.clear_history()
 
     def _updated(self, active: ActiveInteractiveContext) -> None:
         current = (
@@ -484,7 +496,7 @@ class FluxDepInteractiveOwner:
                 change = replace(change, regions=before)
             return replace(state, regions=regions, last_change=change)
 
-        context.session.clear_undo()
+        context.session.clear_history()
         if self.current_cross_selection() is context:
             context.session.commit(drop_name, record_undo=False)
 
@@ -760,25 +772,6 @@ class FluxDepInteractiveOwner:
             self._start_twotone(active, context, snapshot)
             return
 
-        # A matching calculation keeps its point inputs. Only the tools can
-        # change here; a restored result may not have tool settings yet.
-        try:
-            if (
-                entry.twotone_state is not None
-                and published is not None
-                and (snapshot.width, snapshot.mode)
-                != (
-                    published.width,
-                    published.mode,
-                )
-            ):
-                self._publish_page_state(
-                    name, replace(published, width=snapshot.width, mode=snapshot.mode)
-                )
-        except Exception as exc:
-            logger.exception("TwoTone brush publication failed for %s", name)
-            self._twotone_failed(active, snapshot, exc)
-            return
         if matches_published and self._twotone_jobs.pop(name, None) is not None:
             self._updated(active)
 
@@ -808,9 +801,7 @@ class FluxDepInteractiveOwner:
             try:
                 if not isinstance(result, TwoTonePickResult):
                     raise TypeError("TwoTone background returned an invalid result")
-                # Any tool-only commits retain these point inputs.
-                latest = context.session.snapshot()
-                self._publish_points(name, result.dev_values, result.freqs, latest)
+                self._publish_points(name, result.dev_values, result.freqs, snapshot)
             except Exception as exc:
                 logger.exception("TwoTone point publication failed for %s", name)
                 failed(exc)

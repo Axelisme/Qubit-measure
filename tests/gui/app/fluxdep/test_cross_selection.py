@@ -8,7 +8,11 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
     CrossSelectionInputs,
     CrossSelectionSpectrum,
 )
-from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
+from zcu_tools.analysis.fluxdep.stroke import (
+    BrushPoint,
+    BrushTool,
+    NormalizedBrushStroke,
+)
 from zcu_tools.gui.app.fluxdep.cross_selection import CrossSelectionPlugin
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
@@ -35,7 +39,9 @@ def test_stroke_commits_once_with_single_undo(plugin):
     session = plugin.open(ManualOwnerScheduler())
     notifications = []
     session.subscribe(lambda: notifications.append(session.snapshot()))
-    plugin.stroke.execute(session, BrushStroke((BrushPoint(0.5, 4.5),), 0.0, "erase"))
+    plugin.stroke.execute(
+        session, NormalizedBrushStroke((BrushPoint(0.5, 4.5),), 0.0, "erase")
+    )
     assert len(notifications) == 1
     state = session.snapshot()
     np.testing.assert_array_equal(
@@ -76,11 +82,11 @@ def test_global_selection_actions_are_nonterminal(plugin):
     [
         pytest.param(BrushTool(), id="empty-tool-update"),
         pytest.param(BrushTool(width=float("inf")), id="nonfinite-width"),
-        pytest.param(BrushStroke((), 0.0, "erase"), id="empty-stroke"),
+        pytest.param(NormalizedBrushStroke((), 0.0, "erase"), id="empty-stroke"),
     ],
 )
 def test_invalid_action_preserves_state_and_history(
-    plugin, payload: BrushTool | BrushStroke
+    plugin, payload: BrushTool | NormalizedBrushStroke
 ):
     session = plugin.open(ManualOwnerScheduler())
     plugin.erase_all.execute(session, None)

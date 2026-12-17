@@ -6,7 +6,11 @@ import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep.cross_selection import analyze_cross_selection
 from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
-from zcu_tools.analysis.fluxdep.stroke import BrushPoint, BrushStroke, BrushTool
+from zcu_tools.analysis.fluxdep.stroke import (
+    BrushPoint,
+    BrushTool,
+    NormalizedBrushStroke,
+)
 from zcu_tools.gui.app.fluxdep.interactive import (
     CrossSelectionContext,
 )
@@ -86,7 +90,7 @@ def test_republished_points_use_the_published_region_and_search_cloud(cross_cont
     ctrl = cross_controller
     context = ctrl.interactive.begin_cross_selection()
     context.plugin.stroke.execute(
-        context.session, BrushStroke((BrushPoint(0.0, 4.0),), 0.0, "erase")
+        context.session, NormalizedBrushStroke((BrushPoint(0.0, 4.0),), 0.0, "erase")
     )
 
     ctrl.set_points(
@@ -167,6 +171,23 @@ def test_removal_forgets_the_region_and_undo_before_same_name_reload(
     assert ctrl.interactive.current_cross_selection() is context
     assert not context.session.can_undo()
     assert ctrl.selected_pointcloud()[0].size == 1
+
+
+def test_removing_a_filtered_spectrum_invalidates_undo_and_redo(cross_controller):
+    ctrl = cross_controller
+    context = ctrl.interactive.begin_cross_selection()
+    context.plugin.erase_all.execute(context.session, None)
+    context.plugin.restore_all.execute(context.session, None)
+    assert ctrl.selected_pointcloud()[0].size == 4
+    context.session.undo()
+    assert ctrl.selected_pointcloud()[0].size == 0
+    assert context.session.can_undo() and context.session.can_redo()
+
+    ctrl.remove_spectrum("b")
+
+    assert ctrl.selected_pointcloud()[0].size == 0
+    assert not context.session.can_undo()
+    assert not context.session.can_redo()
 
 
 def test_filter_seeds_from_published_regions(cross_controller):

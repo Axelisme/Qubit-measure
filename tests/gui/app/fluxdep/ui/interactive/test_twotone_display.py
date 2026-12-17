@@ -137,10 +137,10 @@ def test_display_controls(shown_picker: ComponentDriver, tmp_path: Path) -> None
     ready()
     picker.screenshot(tmp_path / "07-erase-on-spectrum.png")
     status = picker.observe(object_name=_PREFIX + "status").text
-    assert "Hidden: 3 · Erased cells:" in status
-    # One boundary cell can fall either side of the radius after pixel rounding.
-    erased = status.split("Erased cells: ", 1)[1].split()[0]
-    assert int(erased) > 0
+    _, _, counts = status.partition("Hidden: ")
+    hidden, _, erased = counts.partition(" · Erased cells: ")
+    assert int(hidden) > 0
+    assert int(erased.split()[0]) > 0
 
     picker.click(object_name=_PREFIX + "show_erased")
     picker.screenshot(tmp_path / "08-erased-overlay.png")

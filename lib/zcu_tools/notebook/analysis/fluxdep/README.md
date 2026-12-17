@@ -29,7 +29,7 @@ picker = InteractiveFindPoints(signals, dev_values, freqs_ghz)
 point_devs, point_freqs_ghz = picker.get_positions()
 ```
 
-[TwoTone 底圖與點色](../../../plotting/fluxdep/README.md#picker-and-spectrum-renderers)區分兩個來源。兩個 NFA 格填的是指數 x，實際 NFA 為 10⁻ˣ；降低 x 會放寬門檻，沒有檢定格的來源會停用該欄位。筆刷初始 Erase，可切換 Select 刷回；Perform on All 對整張譜套用目前操作。改 NFA 不重設選區。
+[TwoTone 底圖與點色](../../../plotting/fluxdep/README.md#picker-and-spectrum-renderers)區分兩個來源。兩個 NFA 格填的是指數 x，實際 NFA 為 10⁻ˣ；降低 x 會放寬門檻，沒有檢定格的來源會停用該欄位。筆刷初始 Erase，可切換 Select 刷回。Brush Width 是相對於兩軸全譜跨度的半徑，最小值為 0.0001。Perform on All 對整張譜套用目前操作。改 NFA 不重設選區。
 
 ## 能譜搜尋與微調
 

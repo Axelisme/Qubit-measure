@@ -605,7 +605,7 @@ def test_twotone_publication_blocks_navigation_and_exports(
         qapp.processEvents()
 
 
-def test_twotone_width_previews_during_drag_and_publishes_on_release(
+def test_twotone_width_previews_and_keeps_slider_setting_without_publishing(
     qapp, twotone_controller, spectrum_evidence
 ):
     queue = InteractiveQueue()
@@ -619,8 +619,10 @@ def test_twotone_width_previews_during_drag_and_publishes_on_release(
     try:
         driver.click(object_name=_SAMPLE)
         queue.jobs.pop(0).complete()
+        qt_until(lambda: bool(queue.jobs), label="initial TwoTone preview submitted")
+        queue.jobs.pop(0).complete()
         driver.press_key(Qt.Key.Key_Home, object_name=slider)
-        assert driver.observe(object_name=radius).text == "0 MHz"
+        assert driver.observe(object_name=radius).text == "2 px"
 
         bounds = driver.observe(object_name=slider).bounds
         assert bounds is not None
@@ -629,12 +631,14 @@ def test_twotone_width_previews_during_drag_and_publishes_on_release(
         with driver.hold_at(*start) as move:
             move((x + width // 2, start[1]))
             preview_radius = driver.observe(object_name=radius).text
-            assert preview_radius != "0 MHz"
+            assert int(preview_radius.removesuffix(" px")) > 2
             driver.screenshot(evidence / "01-width-preview.png")
 
         assert driver.observe(object_name=radius).text == preview_radius
         assert driver.observe(object_name=_SAMPLE).text == "2 Sample ✓"
-        driver.screenshot(evidence / "02-width-published.png")
+        assert not driver.observe("Undo (Ctrl+Z)").enabled
+        assert not queue.jobs
+        driver.screenshot(evidence / "02-width-retained.png")
     finally:
         close_discarding_changes(win)
         win.deleteLater()

@@ -47,7 +47,7 @@ Native 由 [`LoadService`](services/load.py) 從同一個 `Container` 讀譜與�
 
 有未存變更時，Open 或關窗先問 **Save**、**Don't save** 或 **Cancel**。保存失敗、Cancel 或關掉確認窗，不執行原動作。成功 Open／Save 才更新檔案路徑並清除 dirty 狀態。切頁、顯示和筆刷設定不算變更；初次開頁若發布原本缺少的結果則算。
 
-Open 回 Spectra 預覽，不自動打開編輯器。重開已有結果的 editor 使用已發布的採點和 Filter 選區，不因重開重算或重發已保存的結果；TwoTone 仍可補算當前頁的預覽。Undo、縮放和筆刷回到初值。Align／Sample 省略 IQ 不完整的 trace，完整 trace 不足兩條就停用。原生軸投影後有重複格點會阻擋編輯；已對齊的 Filter 另要求有限且可區分的 flux 座標。這些限制不是工作檔讀壞；舊點仍可出現在預覽，未編輯的已存點及選區不因重存丟失。 [`SessionService`](services/session.py) 負責在 State 和工作檔間轉換；檔案 owner 見 [ADR-0072〈分析 app 的輸出與寫回〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的輸出與寫回)。
+Open 回 Spectra 預覽，不自動打開編輯器。重開已有結果的 editor 使用已發布的採點和 Filter 選區，不因重開重算或重發已保存的結果；TwoTone 仍可補算當前頁的預覽。Undo／Redo 歷史、縮放和筆刷回到初值。Align／Sample 省略 IQ 不完整的 trace，完整 trace 不足兩條就停用。原生軸投影後有重複格點會阻擋編輯；已對齊的 Filter 另要求有限且可區分的 flux 座標。這些限制不是工作檔讀壞；舊點仍可出現在預覽，未編輯的已存點及選區不因重存丟失。 [`SessionService`](services/session.py) 負責在 State 和工作檔間轉換；檔案 owner 見 [ADR-0072〈分析 app 的輸出與寫回〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的輸出與寫回)。
 
 ## 搜尋、版本與繪圖
 
@@ -73,7 +73,7 @@ Open 還原 fit 參數與檔內的舊品質摘要，不還原過期標籤或逐�
 
 [`Controller`](controller.py) 持 State、同步 services 與 app bus；完成 owner-thread 更新才發 [`event_bus.py`](event_bus.py) 宣告的 typed facts，由 `BaseEventBus` 依 payload 型別投遞。Worker 只交付結果，預覽交付不寫 State。 [ADR-0088〈OwnerScheduler port〉](../../../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)說明 owner 序列化。
 
-[`FluxDepInteractiveOwner`](interactive.py) 持各譜的 Align、OneTone、TwoTone context，Filter 則跨譜共用。Align／Sample 缺發布結果時，首次開頁才發布初值；Filter 重開也可補新譜的遮罩。Align、Filter 或 TwoTone 不因值相同而重發；外部改線同步跟隨的 Align session 並清 Undo。採點提交一起保存原生點及 picker state。改 Type 捨棄該譜的 Align 和 Sample session、Undo 與 TwoTone 偵測快取，不讓舊 Type 的 Auto Align 結果改線。Filter 讀當下的點、對齊與格點，不快取點雲；外部變更若與 Session 分歧，下次提交用 Session。移除光譜也移除 context、顯示及遮罩；跨譜 Filter 的 Undo 若包含該譜就清掉，避免新譜同名時復活舊遮罩。畫面由 `page_status` 讀取發布進度和失敗理由。Qt 掛接與拆除見 [Fluxdep UI](ui/README.md#命令結果與拆除)。
+[`FluxDepInteractiveOwner`](interactive.py) 持各譜的 Align、OneTone、TwoTone context，Filter 則跨譜共用。Align／Sample 缺發布結果時，首次開頁才發布初值；Filter 重開也可補新譜的遮罩。Align、Filter 或 TwoTone 不因值相同而重發；外部改線同步跟隨的 Align session 並清除 Undo／Redo 歷史。採點提交一起保存原生點及 picker state。改 Type 捨棄該譜的 Align 和 Sample session（含編輯歷史）及 TwoTone 偵測快取，不讓舊 Type 的 Auto Align 結果改線。Filter 讀當下的點、對齊與格點，不快取點雲；外部變更若與 Session 分歧，下次提交用 Session。移除光譜也移除 context、顯示及遮罩；跨譜 Filter 若有該譜的遮罩，就清掉 Undo／Redo 歷史，避免新譜同名時復活舊遮罩。畫面由 `page_status` 讀取發布進度和失敗理由。Qt 掛接與拆除見 [Fluxdep UI](ui/README.md#命令結果與拆除)。
 
 ## 關窗
 
