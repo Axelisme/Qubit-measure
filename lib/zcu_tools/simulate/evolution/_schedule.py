@@ -20,7 +20,7 @@ from ._dop853_dispatch import opencl_preferred
 from ._gain_plan import admit_shared_builds
 from ._parallel import Executor, timeline_layout
 from ._planning import Geometry
-from ._prepare_keys import group_keys
+from ._prepare_keys import bindable_input, group_keys
 from .engine import PathDiagnostics
 from .kernel import (
     ApplyContext,
@@ -327,22 +327,15 @@ class Schedule:
         self, binding: _Binding, prefixes: Mapping[int, NDArray[np.complex128]]
     ):
         """Yield repeated-key/port/input groups; None denotes the source at start zero."""
-        groups = self.table.prefix_group
         uses = np.bincount(binding.indices)
         selected: dict[tuple[int, int, int | None], list[int]] = {}
         for row, key in zip(binding.rows, binding.indices, strict=True):
             if uses[key] < 2:
                 # Guard-built singletons keep their per-batch payload.
                 continue
-            group = groups[row] if groups is not None else None
-            if self.table.start_ns[row] != 0 and group not in prefixes:
-                continue
-            port = (
-                int(self.table.tone_port[row, 0])
-                if self.table.tone_port.shape[1]
-                else -1
-            )
-            selected.setdefault((int(key), port, group), []).append(int(row))
+            shared = bindable_input(self.table, int(row), prefixes)
+            if shared is not None:
+                selected.setdefault((int(key), *shared), []).append(int(row))
         for (key, _, group), rows in selected.items():
             yield key, np.array(rows, dtype=np.int64), group
 

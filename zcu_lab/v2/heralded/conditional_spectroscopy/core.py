@@ -209,7 +209,7 @@ class HeraldedSpectroscopyExp(
 ):
     """Acquire all herald × terminal counts, then pool by measured herald class."""
 
-    # ADR-0074: classify during acquisition and persist the joint class counts.
+    # ADR-0093: classify during acquisition and persist the joint class counts.
     AXES_SPEC: ClassVar[
         GroupedAxesSpec[HeraldedSpectroscopyResult, HeraldedSpectroscopyCfg]
     ] = GroupedAxesSpec(
@@ -249,7 +249,7 @@ class HeraldedSpectroscopyExp(
         ),
         result_type=HeraldedSpectroscopyResult,
         cfg_type=HeraldedSpectroscopyCfg,
-        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="5.0",
         tag="two_qubit/conditional_spectroscopy_heralded",
         result_builder=restore_result,

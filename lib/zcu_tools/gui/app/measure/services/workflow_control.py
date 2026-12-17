@@ -253,8 +253,28 @@ class WorkflowControlFacet:
         return self._tabs[tab_id].form_env(form)
 
     def prepare_forms(self, tab_id: str) -> None:
-        """Recapture idle form sources; failures preserve drafts and old capture."""
+        """Read devices and refresh sources for an open, idle tab without dropping input.
+
+        Unknown tab IDs raise KeyError; a busy tab raises InvalidRunState.
+        OperationConflictError (device_busy) reports occupied hardware, and
+        FailedPreconditionError (device_read_failed) reports a failed read.
+        Source capture propagates context errors such as ContextSourceUnavailableError,
+        or ValueError for missing or unsupported cached device info. No active
+        context is required. Failures leave both drafts and their sources unchanged.
+        """
         self._tabs[tab_id].prepare_forms()
+
+    def reset_forms(self, tab_id: str) -> None:
+        """Read devices and reset both drafts for an open, idle tab to fresh defaults.
+
+        Like prepare_forms, this raises KeyError for an unknown tab, InvalidRunState
+        for a busy tab, OperationConflictError for occupied hardware, or
+        FailedPreconditionError for a failed read. Source capture errors (such as
+        ContextSourceUnavailableError or ValueError) and default-building errors
+        propagate. Failures leave both drafts and their sources unchanged. A
+        successful reset replaces both drafts without changing past runs.
+        """
+        self._tabs[tab_id].reset_forms()
 
     def edit_draft(
         self, tab_id: str, form: FormKind, ops: Sequence[DraftOp]

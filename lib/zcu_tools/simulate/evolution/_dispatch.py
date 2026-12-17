@@ -29,9 +29,6 @@ from ._dispatch_guard import (
 from ._dispatch_guard import (
     guard_key as _guard_key,
 )
-from ._dispatch_guard import (
-    unshared_driven_input as _unshared_driven_input,
-)
 from ._dispatch_plan import (
     AccuracyFallback,
     Dispatch,
@@ -50,7 +47,9 @@ from ._multitone_dispatch import (
 )
 from ._parallel import Executor
 from ._planning import Geometry
+from ._plateau_dispatch import classify_plateaus
 from ._prepare_keys import group_keys
+from ._quote_scope import quote_rows
 from ._routing_policy import Use
 from ._shaped_dispatch import (
     populate_single_gate_plan,
@@ -584,30 +583,54 @@ class Classifier:
         )
 
     def classify_shaped(self, rows: NDArray[np.int64]) -> None:
-        """Share acquire-wide costs with workers, independent of spectral outcomes."""
-        if self.shaped is None:
-            self.shaped = ShapedPlan(
-                rows,
-                preference(self.table, rows, self.kernels, self.context),
-            )
-        plan = self.shaped
+        """Offer the gate, then share this Schedule's quote with workers."""
         covariant = self.kernels.get("single_tone_gate")
         if covariant is not None:
-            selected = plan.rows[self.scope[plan.rows]]
+            all_rows = rows if self.shaped is None else self.shaped.rows
+            selected = all_rows[self.scope[all_rows]]
             preferred = single_gate_preferred(self.table, selected, self.context)
             if np.any(preferred):
                 self.try_kernel(covariant, selected[preferred])
+        if self.shaped is None:
+            sambe_rows = np.flatnonzero(
+                self.domains["shaped"]
+                & quote_rows(self.geometry, self.context)
+                & ((self.names == "") | (self.names == "shaped_sambe"))
+            )
+            non_sambe_pins = [
+                row
+                for row, use in self.geometry.routes.items()
+                if use.family != "shaped_sambe"
+            ]
+            sambe_rows = sambe_rows[~np.isin(sambe_rows, non_sambe_pins)]
+            self.shaped = ShapedPlan(
+                rows,
+                preference(
+                    self.table,
+                    rows,
+                    self.kernels,
+                    self.context,
+                    rows[(self.names[rows] == "") & ~self.deferred[rows]],
+                    sambe_rows,
+                ),
+            )
+        plan = self.shaped
         pending = (
             self.scope[plan.rows]
             & (self.names[plan.rows] == "")
             & ~self.deferred[plan.rows]
         )
+        if (period := self.kernels.get("period_table")) is not None:
+            self.try_kernel(
+                period, plan.rows[pending & (plan.order[:, 0] == period.name)]
+            )
+            pending &= (self.names[plan.rows] == "") & ~self.deferred[plan.rows]
         selected, order = plan.rows[pending], plan.order[pending]
         rounds = tuple(
             (
                 selected[np.all(order == costs, axis=1)],
                 self.candidate_order(
-                    tuple(str(name) for name in costs),
+                    tuple(str(name) for name in costs[1:] if name != "shaped_sambe"),
                     ("single_tone_gate", "shaped_sambe"),
                 ),
             )
@@ -693,7 +716,7 @@ class Classifier:
         common = self.domains["two"] | self.domains["multiple"]
         common[multiple[sampled]] = False
         self.try_common_frame(rows[common[rows]])
-        self.classify_plateau(rows[self.domains["plateau"][rows]])
+        classify_plateaus(self, rows[self.domains["plateau"][rows]])
         shaped = np.flatnonzero(self.domains["shaped"] & self.scope)
         if len(shaped):
             self.classify_shaped(shaped)
@@ -716,19 +739,6 @@ class Classifier:
         preferred = np.array([int(row) in direct for row in rows], dtype=bool)
         self.accept("slow", rows[preferred], ("dop853", "slow_envelope"))
         self.accept("slow", rows[~preferred], ("slow_envelope", "dop853"))
-
-    def classify_plateau(self, rows: NDArray[np.int64]) -> None:
-        """Prefer shared Dyson paths, or constant RWA/periods for distinct inputs."""
-        distinct = _unshared_driven_input(self.table) & (
-            self.table.duration_ns <= 10000.0
-        )
-        rwa = ("single_tone_rwa",) if "single_tone_rwa" in self.kernels else ()
-        self.accept(
-            "plateau", rows[distinct[rows]], (*rwa, "floquet_period", "dyson", "t6")
-        )
-        self.accept(
-            "plateau", rows[~distinct[rows]], ("dyson", *rwa, "floquet_period", "t6")
-        )
 
     def try_common_frame(self, rows: NDArray[np.int64]) -> NDArray[np.int64]:
         """Try the cold-priced variant without removing any original fallback."""

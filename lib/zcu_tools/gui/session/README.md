@@ -1,246 +1,173 @@
-# `zcu_tools.gui.session`
+**讀者：** framework-dev。組裝量測 session，查工作文件、固定 capture、硬體及 operation 的接縫。
 
-**讀者：** framework-dev。組裝 GUI session，區分工作焦點、固定 capture、operation 與持久資源。
+# `zcu_tools.gui.session`
 
 ## 快速開始
 
-在已有 session 的 host 中，從 [ContextControlPort](#結構) 讀目前 [global 文件組](#contextsession-environment-與-run-snapshot)。先開 entry。這個讀法不啟動硬體、不重讀檔，也不變更選取。
-
-```python
-from zcu_tools.gui.session.context_control import ContextControlPort
-
-
-def read_global(context: ContextControlPort):
-    return context.read_context()
-```
-
-組裝新宿主時，先讀[關鍵設計](#關鍵設計)。[Headless composition](../../../../tests/gui/session/test_headless_composition.py) 用正式 build 接上可手動推進的 owner loop；Qt 宿主改用 [Qt adapters](#結構)。
+宿主開 entry 後，從 [`ContextControlPort`](context_control.py) 呼叫 `read_context()` 取得 global capture。若要作用中的 point，傳目前的 label。兩種查詢都不讀硬體、不重讀檔、不改焦點。要組裝新的宿主，從[關鍵設計](#關鍵設計)選 ports，再按[結構](#結構)找實作。
 
 ## Learn
 
 ### Context、session environment 與 Run snapshot
 
-要明確知道 Run 或 Inspect 正在用哪三份文件，先看 `zcu_tools.gui.session.types.SessionEnv` 的 readiness，不要從 preferences 或硬體狀態推測。`zcu_tools.gui.session.services.context.ContextService` 擁有 `ResultEntry` 的安裝、選取、工作焦點和來源 facts。`zcu_tools.resources.entry.ResultEntry` 管理 [entry 資源與檔案版面](../../resources/entry/README.md)。`zcu_tools.resources.context.library.ModuleLibrary` 管理 library。關閉 context 不刪資料。
+[`ContextService`](services/context.py) 安裝 entry、切焦點並發布 context facts；[`SessionEnv`](types.py) 表示目前能讀到什麼。不要從 preferences 或硬體推斷工作焦點。
 
-| Readiness | 作用中的文件組 | 如何進入 |
-| --- | --- | --- |
-| `EMPTY` | `parameters=None`，無 entry metadata、來源 binding 或 point 清單。 | 尚未開 entry，或呼叫 `clear_context()` 關閉 entry。 |
-| `GLOBAL` | Entry 層 parameters、library、aliases 和 storage；`active_label=None`。 | Open 或 New，不自選 point；或 `use_point()`／`use_point(None)` 重讀並切回 global。 |
-| `POINT` | 選定 point 的整組文件與 storage，沒有逐名稱 fallback。 | `use_point(label)` 或 `new_point`。 |
+| Readiness | 作用中的文件及操作 |
+| --- | --- |
+| `EMPTY` | 沒 entry、binding 或參數。`clear_context()` 回到此狀態，不刪資料。 |
+| `GLOBAL` | Open／New 或 `use_point(None)` 選 entry 層文件，`active_label=None`。這組文件供 Run、寫回或 Inspect，不必先選 point；操作放行另見 [Measure〈Tab admission〉](../app/measure/README.md#tab-admission)。 |
+| `POINT` | `use_point(label)` 或 `new_point` 後選定 point 的整組文件。Global 仍獨立安裝供檢視。 |
 
-作用中組和 entry 組由 [DocumentSet](#documentset) 持有。`ContextService` 在切換前先準備全部資源及 asset capability，然後替換 binding、版本與 fact。準備失敗不動舊 binding。Point 已建但安裝失敗時報 `PointBindingError` 並保留有效 point。GLOBAL／POINT 的 `SessionEnv` 都給尚未綁 alias 表的 [DocumentSetCapture](#documentsetcapture)，`has_context()` 與 `is_active()` 均為 True。它沒有 md/ml 欄位。SoC、device、cached values 和獨立 predictor 各自判斷可用性。
+[ADR-0081〈同一種資料不因 global 或 point 分兩套〉](../../../../docs/adr/0081-point-data-disk-sync.md#同一種資料不因-global-或-point-分兩套)說明整組切換和不逐名回退。先備妥文件和 asset capability 才更換 binding、版本與 facts。安裝失敗保留原 binding；若 point 已建立，報 `PointBindingError`，不刪新 point。Global／point 環境的 `parameters` 是未綁 alias 的 capture，不是現行裝置觀察或可寫文件 handle。
 
-GUI Entry 和 remote entry.new/open 共用 `zcu_tools.gui.session.services.project_settings.ProjectSettingsService`。它以明確 Result/Database roots 開啟或建立資源，再交 `ContextService` 安裝。`EntryInfo` 提供目錄名稱與 Result/Database 絕對路徑，不帶 UUID。Open 只開既有 entry，New 才建立。失敗保留舊 binding；已建 entry 在安裝失敗後保留，用 Open 恢復，不重試 New。成功發布 metadata，不選 point 或操作硬體。Point 只屬於已開 entry，不從 chip、qubit、resonator 名推導。`ContextControlPort.get_fast_drag_designs_path()` 讀已開 entry 的目錄，不建檔、不需 point。
-
-Point 清單只投影 `general.description`。可用性看 `parameters.yaml` 能否讀取，以及 mapping、header 和目前 schema 是否合格，不讀 library 或 aliases。局部元件或 leaf 壞值只在使用或寫入時報錯。清單保留失敗列、路徑與錯誤；Entry dialog 停用該列及 clone 選擇並顯示 tooltip，remote `point.list` 投影 `available`／`error`。它不是 use_point、Load、Save 或其他讀取的額外前置條件。
+[`ProjectSettingsService`](services/project_settings.py) 用明示 Result／Database roots 開或建 entry，再交 ContextService。Open 不建 entry；New 若成功建立但安裝失敗，可用 Open 恢復。Entry 以 Result root 下的目錄名識別；`EntryInfo` 另帶 Result／Database 的絕對路徑。成功不自選 point 或操作硬體。Point discovery 檢查 `parameters.yaml` 的可讀性、文件形狀與 schema header，不讀 library 或 aliases，也不預驗所有欄位。清單保留不可用列及原因，不以清單狀態額外攔 Load 或 Save。檔案版面見 [ResultEntry](../../resources/entry/README.md)。
 
 ### Alias 的工作焦點
 
-元件與 device 使用同一張[有序 alias 表](../../resources/entry/README.md#global-與-point-alias-表)。`ContextService` 開 entry 時裝 global 表，選取或建立 point 時裝該 point 的表，clear 時清空。不從 global 回退、不自填缺檔、空表或空列。GUI 解析 alias 時不預查 kind 或裝置可用性。`zcu_tools.resources.entry.aliases.AliasValue` 是 alias mapping、YAML、事件、remote 和 Run metadata 共用的值型別。
-
-`zcu_tools.resources.entry.alias_table.AliasTable` 擁有[整表語法與查值](../../resources/entry/README.md#aliastable)。GUI 草稿先拒絕重複名稱，再透過 `zcu_tools.gui.session.aliases.build_alias_table` 驗證有序 mapping 的語法。GUI 只將 `AliasSyntaxError` 轉為 `zcu_tools.gui.expected_error.InvalidInputError`，`reason_code="alias_invalid"`。格式、I/O 和查值錯不混入這項轉譯。Measure GUI 和 MCP 沿用相同分類。
-
-Open 或切換時，`zcu_tools.gui.session.aliases.AliasSnapshot.from_read` 以同次觀察的作者資料建立 `AliasTable`，沿用該次 revision，不重讀檔案。讀到無效內容時，snapshot 保存同次觀察的錯誤及 bytes hash，不阻擋 point 選取或裸參數／library 讀寫。格式錯保留原錯；語法錯保留已轉譯錯誤及原 `AliasSyntaxError` cause。只有 alias 讀取或投影才報該錯。無效表不是有效空表。Reload 或 Apply 成功可安裝修復的表，舊 capture 仍保留原錯。
+[ADR-0081〈Global 與 point alias 表〉](../../../../docs/adr/0081-point-data-disk-sync.md#global-與-point-alias-表)定義 alias 的用途及壞表隔離。[Entry alias 表](../../resources/entry/README.md#global-與-point-alias-表)定義有序 mapping 的語法。[`build_alias_table`](aliases.py) 驗有序表的語法。只有 `AliasSyntaxError` 轉為 `InvalidInputError(alias_invalid)`，不改寫 I/O 或查值錯誤。`AliasSnapshot` 固定同次讀取的表（或錯誤）與 hash，修復後舊 capture 仍保留原錯。
 
 ### 檔案重讀與 revision
 
-要修復外部編輯的 aliases，`ContextService` 用 `ResultEntry.aliases` 開候選，不 refresh 已安裝的 `AliasFile`。Open 和 scope 切換也用 opener。`ContextService.reload_file(path, expected_revision)` 要求候選的讀取結果無錯。成功才一起換 handle、已驗證表與 revision。失敗丟棄候選，原 binding、表與 revision 不變。參數和 library 的重讀則用各自 strict refresh。Reload 不寫檔、不修復、不備份，見 ADR-0081。
+[ADR-0081〈外部改檔由 watcher 重載〉](../../../../docs/adr/0081-point-data-disk-sync.md#外部改檔由-watcher-重載)定義候選驗證、安裝與 Inspect 衝突處理。區分四項資料：[`FileRevision`](context_types.py) 記文件種類、絕對路徑及原始 bytes 的 SHA-256，缺 library 或 aliases 時雜湊欄為 `None`；`ContextSourceBinding` 識別已安裝的來源組；資源版本追蹤作用中狀態；MD／ML facts 分別通知參數與 module library 已發布的內容。重讀單檔不換 binding ID。此版本表的責任見 [ADR-0088〈資源版本表〉](../../../../docs/adr/0088-gui-state-owner-and-versions.md#資源版本表)。
 
-`ContextService.get_file_revisions()` 只讀已安裝快取，按 parameters、library、aliases 順序回絕對路徑和原始 bytes 的 SHA-256。EMPTY 回空 tuple，GLOBAL／POINT 都有三筆。缺 library 或 aliases 是 revision=None，讀不建檔；library 首次非空 edit 才建。壞 aliases 仍有觀察到的 hash。`entry.info` 與 MCP `status` 以 `files` 投影這份快取。`get_installed_file_revisions()` 先列作用中組，POINT 再列 global 組。
-
-`zcu_tools.gui.session.adapters.file_watcher.FileWatcher` 用同一 watcher 監看已裝目錄，100 ms 去抖後請 `ContextService` 批次比對 hash。宿主在實際重讀時提供 admission。`flush()` 同步排空去抖；`close()` 解除 timer、目錄監看和 binding 訂閱。`zcu_tools.gui.session.services.file_sync.FileSync` 集中 installed base、disk hash、draft revision 的比對與觀察狀態。Reload 比 installed base，`ContextService.check_file_revision` 比目前 disk。切換 point 清掉舊觀察。安裝後才發 `FILE_CHANGED`，作用中內容另有內容 fact。非法候選只發布 error，未獲 holder admission 只發布 pending，兩者都不換資源或既有 capture。非作用中 global reload 只發 file status，不推進作用中版本。
-
-[read_context](#contextserviceread_context) 與 `ContextService.get_aliases` 只讀已安裝文件，不讀候選或繞過 pending。Alias 保存用已安裝 handle，保留缺檔先被外部建立時的 revision 衝突。Inspect 乾淨頁面讀新快取；dirty draft 保留輸入及原 revision，提交仍須通過衝突檢查。
+`get_file_revisions()` 只讀已安裝的 parameters、library、aliases 的絕對路徑與 revision；EMPTY 回空，壞 aliases 仍有已觀察的 hash。`get_installed_file_revisions()` 先列作用中組，POINT 才再列 global。 [`FileWatcher`](adapters/file_watcher.py) 以 100 ms 去抖，`flush()` 同步排空，`close()` 退訂。 [`FileSync`](services/file_sync.py) 分開比 installed base 與磁碟上的 revision。`FILE_CHANGED` 的狀態有 `error`、`pending` 和 `reloaded`。前兩種只通知觀察，不換舊資源；`reloaded` 表示磁碟已與安裝版本一致，不代表一定跑了新安裝。非作用中 global 的重讀不推進作用中版本。
 
 ### 固定 capture
 
-要讓查值不受後續選取或編輯影響，用 [DocumentSetCapture](#documentsetcapture)。裸 `$alias` 在 capture 查得單名或有序名稱清單；`$alias.path` 和 `resolve_path` 只接受單名。裸具體路徑走獨立 namespace。名稱不參加數值算術或插值。未綁列可留在 capture，實際使用才指名報錯，不能以同名元件補值。讀取不 refresh、不讀 YAML，不跟隨後續全域修改。GUI adapter、Tab、Run、Load 和 template create 使用 alias-aware capture，不宣告角色。Tab 在 Open／Refresh／Reset 固定當下作用中組。App 的 EMPTY 在無 override 時可回 None，保留 context-free 或 deferred 路徑；非空 override 仍報 `no_context`。省略、None 和 `{}` 等價。Notebook 直接使用具體元件名讀取參數。
+[`DocumentSetCapture`](parameters.py) 固定文件、來源錯誤及資產目錄，不凍結[波形樣本 bytes](../../resources/waveform_assets.md#資產與-recipe-約束)。它可讀裸 `$alias` 的名稱或有序名單；`$alias.path` 只接受單一名稱。不改用同名元件或 live 值。查 `component(path)` 載入並驗整個元件；普通 leaf 查詢只驗該欄。詳細驗證界線見 [Entry 的元件與定義](../../resources/entry/README.md#元件與定義)和 `DocumentSetCapture` docstring。Point、general 或 alias 讀取不因未用的 library 故障失敗。
 
-`DocumentSetCapture.component(path)` 完整投影單一元件，執行 model validators 和跨欄位檢查。Mux 和 FTF 以此查接線與群員長度，不先驗其他元件。普通 leaf 讀取只跑欄位檢查，保留 defaults 和 field validators；詳見 [元件驗證邊界](../../resources/entry/README.md#元件與定義)。`snapshot_value(path)` 交所需路徑給參數 owner，不預驗其他欄。`summarized_document(describe)` 驗會輸出的欄位，不消費只描述形狀的 sequence elements；`whole_document()` 才全驗。
-
-`bind_aliases` 保留來源故障。Point、general 與 alias 讀取不因未用的 library source fault 失敗，library lookup 實際使用時才報。
-
-`zcu_tools.gui.session.parameters.ModuleSlotError` 繼承 `AttributeError`，區分 unset／dangling slot 與來源故障。`DocumentSetCapture.library_key` 及沿 slot 的 leaf lookup 保留路徑和原因。`has_library_key(path)` 查固定的 root 或 slot，不 materialize。缺 root、unset／dangling slot 或缺／未綁 alias 回 False；語法、其他 alias 錯與來源故障仍 raise。Form 的 `ctx.has(ref)` 共用此查詢。Expression 把明確的 slot error 轉為 `ExpressionError`，不攔一般 `AttributeError` 或其他 source fault。Tab 保留 invalid cfg 並停用 Run。
+`has_library_key(path)` 從固定 library root 或 slot 查有無 key，不讀資產。缺 key、unset／dangling slot 或未綁 alias 回 False；其他來源錯照傳。`ModuleSlotError` 把 unset／dangling 與 provider failure 分開，Expression 不攔普通 `AttributeError`。Measure 的 [source binding](../app/measure/services/app_services.py) 允許 EMPTY 且覆寫省略或為空時回 `None`，非空覆寫仍走 `read_context()`。何時更新見 [Measure〈Sources and workflow〉](../app/measure/README.md#sources-and-workflow)。
 
 ### Run capture
 
-Run 接受後固定該次 cfg 與輸入。Live `SessionEnv`、SoC 和 driver handles 不是不可變證據。GUI Run 和 workflow 用 `DocumentSetCapture.alias_names()` 將所有已綁列的名稱寫入 `RunSnapshot.roles`。Storage 只給持久化能力，不解析 alias。Device 名稱不必在 components 或裝置 catalog。歷史 Run 不用 live 表重展 alias；欄位有效性仍由讀取 owner 判斷。舊 Run 的 Analyze／Writeback／Save 用原 capture 作來源。
+[ADR-0063〈設定快照與 acquired 事實〉](../../../../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)區分本次 Run 的證據與活的 session。 [`capture_parameters`／`restore_parameters`](parameter_capture.py) 將 point、library 和 alias 轉交 `ParameterSnapshot`；Load 的還原不授予持久寫入能力。舊快照的 `names` 不參與解析。缺快照可用 `DocumentSetCapture.empty()`，沒有 target、storage 或 general。GUI Run 或 workflow 的 `RunSnapshot.roles` 都由本次 capture 的 `alias_names()` 投影，不用 live alias 重展。這是保存當次來源，不只為實驗公式查值；若固定的 alias 表壞掉，有 storage 的 Measure Run 在 [capture_run_inputs](../app/measure/services/guard.py) 準備 `roles` 時便拒絕，即使 cfg 不讀 alias。
 
-`zcu_tools.gui.session.parameter_capture.capture_parameters` 把 point、library 和 alias 交給 `zcu_tools.experiment.metadata.ParameterSnapshot` 保存。Form 用的 [DocumentSetCapture](#documentsetcapture) 不依賴 experiment。`restore_parameters` 只還原檔內的 point、library 與 alias 表，不授予持久寫入能力。舊快照的 `names` 不參與解析。缺快照時可用 `DocumentSetCapture.empty()`，沒有 target、storage 或 general。未使用內容保 opaque，需要的部分才驗證。
-
-`DeviceState.info` 和 `ValueSourceBinder` 的 device sources 是給 dialog、defaults 和 resolve-once 的已發布快取，不是硬體控制或 Run snapshot。Measure 的 Run host 在取得硬體 lease 後、`adapter.run` 前，對每台已連線裝置讀 `get_info` 一次。任何一台失敗就拒絕 Run，不用快取補值；沒有 device 則記 `{}`。`RunMetadata` 將該次觀察組為 JSON 存在 `record.metadata`；後續 sweep 或 Save 不重讀、不改寫。實驗 helpers 操作選定 driver，RunContext 不給 setters。`DeviceService` 的手動 setup 和 best-effort poll 不取代 Run snapshot。Run 終局後，host 另請 `DeviceService` 背景讀一次全部已連線裝置。State owner 更新成功的快取，失敗保原值，不改 snapshot、終局或 lease。
+`DeviceState.info` 是已發布快取，不是 Run 的硬體觀察。Run 前讀取和終局後更新快取的分界見 [ADR-0076〈活動資訊與數值讀回〉](../../../../docs/adr/0076-device-activity-and-readback.md#活動資訊與數值讀回)；參數與實際採集證據的保存分工見 [Run 證據](../app/measure/services/README.md#run-證據)。單次 Run 與 [workflow](../../../../docs/adr/0062-experiment-workflow.md#裝置讀回) 的終局都用 `DeviceService.refresh_connected_device_info`，與 Device 視窗及裝置查詢共用同一份快取。
 
 ### 寫入與發布
 
-在 GLOBAL 可 Run、writeback 或編輯 Inspect，不必先選 point。EMPTY 不准持久寫入。`zcu_tools.gui.session.services.context.ContextService` 驗明示的 entry／point target，拒跨 entry，讓各資源 owner 驗證值或 Spec。`set_parameter` 驗 schema 與 opaque metadata 的 YAML 表示，不讀來源或解讀 key。`set_module`／`set_waveform` 驗 library Spec，不建立來源或查 ledger。兩種 scope 都用同一套單檔交易。作用中 target 寫好才裝固定投影與版本，再發一個 MD／ML fact。焦點和 binding ID 不變。同 entry 的非作用中 target 可獨立寫，不改作用中投影；舊 capture 不受影響。
+ContextService 驗明示的同 entry target；EMPTY 拒絕持久寫入。`set_parameter` 驗 schema 與 metadata 的 YAML 表示，不解讀其他來源；`set_module`／`set_waveform` 驗 Spec，不查 ledger。作用中 target 寫好才裝投影、推進版本並發 MD／ML fact，不換焦點或 binding ID。非作用中 target 可獨立寫，不換作用中投影或舊 capture。[ADR-0081〈磁碟是真相，記憶體是帶 revision 的快取〉](../../../../docs/adr/0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)定義先寫入再發布的邊界。
 
-`ContextService.apply_writeback` 綁明示 target 後委派 [共用 executor](../../resources/entry/README.md#apply_writeback)。執行順序、accepted、成功前綴和錯誤見 [Records ledger](../../resources/entry/README.md#records-ledger)；沒有自動建點、回滾或重試。GUI 每份已提交文件只發布一次，不事後重讀目的地。資產組完成或遇 I/O error 而留下已確認前綴時，將 entry 的 `arb_waveforms` 版本加一次。GUI 還原錯誤時先用 committed index 標記已確認項目，再原樣拋 producer cause，維持 wire 分類。Receipt 以 index 對應供應位置，不用成功數量切供應序前綴。
+`ContextService.apply_writeback` 綁 [`ContextWritebackTarget`](services/context_writeback.py) 後委派 [Entry 的共用 executor](../../resources/entry/README.md#apply_writeback)。每份已提交文件只發布一次，不事後重讀。Asset 完成或留下已確認前綴時，entry 的 `arb_waveforms` 版本加一次。項目失敗拋 `WritebackApplyError`，帶 committed indices 和原 cause；上層依 indices 標確認項目，再拆封 cause 以維持分類。[ADR-0008〈Writeback proposal 與提交〉](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)定義來源、目的地及接受的上層分工。
 
-Preview／Apply 用命令當下作用中文件組。歷史來源不是寫入目的地。Global target 不要求 point；detached target 不改 selection。GUI 和 MCP 透過 context owner 寫入，不私取 point handles。[Measure writeback](../app/measure/writeback/README.md) 擁有 proposal、目的地與 receipt 的 app 契約。
-
-`zcu_tools.gui.session.arb_waveform.ArbWaveformPort.set_formula` 寫 recipe 與渲染後 I/Q 樣本；`zcu_tools.gui.session.services.arb_waveform.ArbWaveformService` 使用已開 entry 的 Database `arb_waveforms`，每次成功寫入才加共用版本。未開 entry 時 list 回空，其餘操作報 `no_project`。FAST-DRAG 傳 `overwrite=False`，key 被占用報 `data_key_exists`，版本不變。
+[`ArbWaveformService`](services/arb_waveform.py) 寫已開 entry 的 Database `arb_waveforms`，成功才推進共用版本。未開 entry 時 list 回空，其餘操作報 `no_project`。 `overwrite=False` 遇到占用的 key 報 `data_key_exists`，版本不變。
 
 ### Inspect 的編輯與範本
 
-`zcu_tools.gui.session.ui.inspect_dialog.InspectDialog` 的 Parameters、Modules、Aliases 都有 Destination。GLOBAL 只有 Global；POINT 可在 Global 和目前 point 間選。編輯 Global 不改作用中 point 或既有 capture。關閉或切換 entry／point 直接丟未提交輸入，不詢問；三頁無 revert 或 undo。唯讀仍可讀、捲動和折疊。
+三頁的提交、關窗和 revision 衝突見 [Session UI〈Inspect〉](ui/README.md#inspect)。
 
-- `zcu_tools.gui.session.ui.component_tree.ComponentTreeWidget` 經 `ContextControlPort` 讀取與寫入，由 `ContextService` 驗證及提交，widget 不寫磁碟。樹列 Field、Value、Unit、Metadata 和未設值 `(unset)`。Metadata 用 flow YAML 和多行 tooltip 顯示原 opaque mapping。General/ext 獨立，不是元件。Value 就地編輯；父欄未設定時從最淺的未設定祖先寫入巢狀 mapping。Global 編輯不改 point 或 alias 表。唯讀停用 Add；local Add modal 不接 control authority，remote adapter 拒絕 Local 接管，finished 後的晚到 submit 不寫。
-- Modules 使用固定 capture 的 FormEditor。Enter、一般 focus loss、改下拉或勾選時一次 replace 保存 Name 與有效 Spec；停用文字 idle commit。無效值或 local parse error 不寫。成功保表單和焦點，失敗 inline 顯示並留輸入。Delete 先固定 capture 再確認。`zcu_tools.gui.session.library_entry` 的 `open_library_entry`／`new_library_entry` 固定 FormEnv、host 供應的 arb keys 和已載入的 arb key。子項 library key 保持 key；expression 欄位在 result 時求值。`put`／`replace` 交 `LibraryChange` 給 `apply_library_change`，寫到原 target。Writeback 共用建構方式。範本沿公開 `template_input` 的 specialized input model 建 State，Expr／Slot 維持 Form 生成器的解析權責。
-- Aliases 用 `zcu_tools.gui.session.ui.alias_panel.AliasPanel`。Add 空列留在畫面；完成 cell 編輯或 Remove 後，整份有效 mapping 立即由 [apply_aliases](#contextserviceapply_aliases) 保存。重複名稱等無效輸入標紅且不寫檔。解析欄唯讀，只投影已安裝表。Value 可輸入 YAML flow list，保存後重開仍保留清單。失敗保留輸入、舊表及舊檔，revision 衝突走 FileBanner 的 Keep／Reload。
-
-`ModuleEntryForm` 保留開啟時 metadata，包括仍為原 family 的 inline 子 module。普通欄位編輯輸出的 Spec 仍帶 metadata。`metadata()` 回根 metadata 副本；`replace_metadata(mapping)` 整份替換，`set_metadata_key(key, value)` 只改一 key。新條目起始空 metadata，無效值不改草稿。`replace(source, name)` 回 `LibraryChange`，讓 `apply_library_change` 一次提交完整 Spec。
-
-Modules 表單下有 Metadata，waveform 沒有。唯讀可複製摘要，不能開 Edit。Key／Value 彈窗用 YAML flow，由 `cfg_model` 驗值。OK 走原 library replace，保既有表單欄位和寫入位置；失敗保輸入。Cancel、Esc 或關窗不提交。[Writeback 的 module Edit](../app/measure/writeback/README.md#dialog-lifetime) 共用區塊和彈窗，只在 Apply Selected 寫 library。
-
-`zcu_tools.gui.session.ui.new_entry_dialog.NewEntryDialog` 在選範本時固定一份 Destination capture，從 `TemplateDef.placeholder_names()` 取所需名稱。`zcu_tools.gui.session.aliases.scalar_alias_bindings` 用同名 resolved aliases 對應 `Template.bindings`；只能單名。缺列、未綁、解析錯或清單會顯示診斷並停用 Create，診斷由 Controller 或 dialog 決定。換範本重新捕捉，重設欄位、折疊和捲動。只保留手填 Name，未填取 `default_name`，同 family 用 `_2`、`_3` 去重。Create 經 `apply_library_change` 提交 put 到原 scope；失敗由 presenter 報錯並留在 dialog。其他 caller 也要明填 bindings，展開缺 binding 報 `ValueError`。Measure RPC 使用固定 capture 的同名 scalar aliases，缺列或未綁先逐名報錯，不從 entry 名猜角色。
+[`open_library_entry`／`new_library_entry`](library_entry.py) 固定 FormEnv、宿主給的 arb keys 及開啟或範本預填的 key，不接受任意 arb key 文字。子項 library key 保留，Expression 在 result 時求值。既有條目不能換 concrete family；另建條目。`put`／`replace` 生成 `LibraryChange`，`ContextService.apply_library_change` 寫原 target。範本的輸入型別與求值見 [Form adapter 的範本與 Slot](../form_adapter/README.md#範本與-slot)。
 
 ### 關鍵設計
 
-`zcu_tools.gui.session.services.build.build_session_services` 是共用量測 session 的組裝點。Host 建立 app-local gate 和 background，再注入 operation infra。`OperationInfrastructure` 明示轉交 gate、background、runner、handles，不擁有政策、不另建 instance，也不從 runner 反查 ports。`build_session_services` 接收 `operations` 和 `progress`，讓 `DeviceService` 共用同組 instances；progress 獨立注入，`SessionServices.runner` 與 `SessionServices.progress` 保留原 instance。Operation caller 從 bundle 取用，不另傳 runner/progress。Bundle 還組裝 services/facets，依 `project_root` 注入 `result`、`Database` roots 和 entry 資產 binder。
+用 [`build_session_services`](services/build.py) 組裝 session。Host 先建立 app 的 gate、background、runner、handles，裝入 `OperationInfrastructure`；另提供 progress。Bundle 保留注入的 runner、progress 原物件，DeviceService 也用同組 ports。依 `project_root` 綁 Result／Database roots 和 entry 資產。Host 不從 runner 反查依賴，也不另建第二套 runner。
 
-`zcu_tools.gui.session.ports` 的 `ExclusionGate`、`BackgroundExecutor`、`ProgressHub` 分別隔離互斥、背景工作和進度。`BackgroundExecutor.submit(work, run_in_pool=..., on_done=..., on_error=...)` 不接 scopes。Concrete Qt 與 thread-pool adapter 都支援 shared-pool 或 dedicated worker，終局回 owner thread。`quiesce()` 只在 concrete adapter，等待 worker 和 delivery ack。`ManualOwnerScheduler` 由建它的 owner thread pump；[headless 測試](../../../../tests/gui/session/test_headless_composition.py) 用正式 build 驗證無 `QApplication` 的 MockSoc success/cancel、owner 投遞、progress 和 exclusion。
-
-Types、events、operation handles、ports、state、pbar_host 和 control facets 不依賴 Qt widget。Qt adapters 與 `ui` 接 Qt。此共用層不反向 import `gui.app.*`；`.importlinter` 的 `session-no-app`（C2）檢查方向。Composition 測試不是所有 leaf 的 import 禁令。
-
-`zcu_tools.gui.session.events.SessionEvent` 的字串值就是 wire event name。Typed payload 帶 entry、point、MD/ML、SoC、device setup、gate、connection 或 operation facts；搬移 payload 不改 wire 字串，見 Measure 的 `test_remote_event_dialog_view.py`。`zcu_tools.gui.session.state.SessionState` 持有 live `SessionEnv`、device 狀態、preferences 與共用 `VersionTable`；Measure State 繼承它。`ExpectedError` 只逐一納入 caller 可修正的 concrete failure。`OperationConflictError`、context validation、predictor readiness 及 value lookup 的 expected leaves 帶 typed category。`ValueLookupError` parent、`ProviderError`、SoC/device async terminal 及 registration failure 仍是 unexpected。
+[ADR-0067〈Session、狀態與協作〉](../../../../docs/adr/0067-gui-application.md#session狀態與協作)及 [ADR-0072〈模組定位〉](../../../../docs/adr/0072-module-boundaries.md#模組定位)界定依賴方向。`.importlinter` 的 `session-no-app`（C2）阻止 session 匯入 app。Qt 投遞和視窗分別由 adapters 與 `ui` 提供。`SessionState` 持 live env、devices、preferences 與 `VersionTable`，依 [ADR-0088〈OwnerScheduler port〉](../../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)提交。[`SessionEvent`](events.py) 的字串是 wire name vocabulary。移動 typed payload 不改既有 wire 名稱，但名稱本身不保證會遠傳；投遞邊界見 [ADR-0068〈事件與錯誤〉](../../../../docs/adr/0068-remote-transport.md#事件與錯誤)。
 
 #### Operation 的 lease 與取消
 
-`zcu_tools.gui.session.hardware_gate.RunBlocksHardwareGate` 按操作 kind 判斷互斥。App 傳入的 run kinds 彼此互斥，也與 `soc` 和 `device` 操作互斥。`device` 按 resource ID 互斥；`soc` 操作彼此互斥。Gate 從 `OperationSpec` 取得 kind 和描述，在 register/release 發 `GateChangedPayload`；`snapshot()` 投影租約已持有的秒數。
+[`RunBlocksHardwareGate`](hardware_gate.py) 的 app run kinds 互斥，且擋 SoC 與 device 操作。SoC 互斥但不擋 device；device 按 resource ID 互斥，請求未帶 ID 時任何 device lease 都會擋下。Gate snapshot 只列有效 leases 和 `active_for_seconds`，不按經過時間放行，也不是 handle 清單。登記或釋放發布 `GateChangedPayload`。跨 owner 規則見 [ADR-0066〈Hardware gate presence〉](../../../../docs/adr/0066-operation-lifecycle.md#hardware-gate-presence)。
 
-`zcu_tools.gui.session.operation_runner.OperationRunner` 不認領域 kind。Owner 經 `OperationSpec` 交政策；runner 依序 ensure admission、create handle、register lease、建 progress、submit、settle。Run、Analyze、workflow、啟動腳本、device 和 SoC connect 走同一機制。`open_lease` 交可跨 callback 保存的 token、settle、origin，`inline` 包同步 lexical body。Lease 不常駐 ambient origin，callback 執行時才進 captured origin。Terminal policy callback 例外記 log 並 settle failed。Cleanup 分別 best effort 丟 progress、settle handle、release exclusion。再次呼叫同一 closure 記錯並 no-op。
+[`OperationRunner`](operation_runner.py) 依 `OperationSpec` 先做 admission，再建 handle、登記所需 lease、建 progress、submit。跨 callback 用 `open_lease`，同步 body 用 `inline`；執行 callback 時才進 captured origin。Terminal policy 拋出則記錄並 settle failed。Cleanup 按 progress、handle、exclusion 順序嘗試，任一步失敗仍做後續；二次 settle 記錯並跳過。
 
-`zcu_tools.gui.session.operation_handles.OperationHandles` 記錄操作的 kind、描述、所屬 tab、發起 origin 和開始時間。`active_operations()` 與 `live_count()` 從同一份 live records 讀取。`event_origin(token)` 從 live 或 retained-done record 投影字串 operation ID。`has_cancel_hook` 和 channel 的 `can_cancel` 查一般取消能力。`OperationChannel` 將 Settled／Stop 依單一 FIFO 投遞。Cancel hook 失敗只記 log，Stop 仍入列，`cancel_all` 繼續其他 operations。
+[`OperationHandles`](operation_handles.py) 的 `active_operations()` 和 `live_count()` 讀同一 live registry；`event_origin` 可從 live 或保留的 done record 投影 operation ID。`OperationChannel` 在呼叫 cancel hook 前先排 Stop，與 Settled 共用一個 FIFO。Cancel hook 拋錯只記 log；單一 consumer 按到達順序以換行合併理由，只有 cancelled 終局帶 `AwaitResult.feedback`。同一 channel 由一個 consumer 等待，不保證多個 awaiter 取得相同 feedback，也不消除 cancel hook 的競爭或規定 MCP 回覆形狀；[ADR-0066〈取消與互動〉](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)區分等待與操作終局。
 
-`zcu_tools.gui.session.services.progress.ProgressService` 提供 per-operation pbar、bound factory 和 owner subscriptions，經 `ProgressTransport` 投遞。壞 listener 逐一記錄並 detach，其他 view 與 cleanup 繼續。`zcu_tools.gui.session.scopes.progress_ambient` 是 Qt-free pbar ContextVar，Figure 用 operation-owned Plots，不用該 scope。`pbar_host.ProgressBar` 給 worker `update(delta)` 與 `set_progress(n)`，主線程 `ProgressBarModel` 保狀態。UI 的 `LightweightProgressBar.setValue` 只更新狀態並排 repaint；`ProgressStack` 只寫改變的 maximum/format/value，可注入 profiling callback 分量測 derive 與 writes。
+[`ProgressService`](services/progress.py) 提供 operation 範圍的 progress factory 與訂閱。Worker 以 [`pbar_host.ProgressBar`](pbar_host.py) 更新，owner 由同模組的 `ProgressBarModel` 保管狀態。個別 listener 失敗則退訂，不影響其他 listener 或 cleanup。[`QtProgressTransport`](adapters/qt_progress_transport.py) 將 worker 進度交到 GUI thread，Figure 另由 [Plots](../../plotting/README.md#操作與呈現)持有。
 
 #### Analysis-only operations
 
-Fluxdep search 重用 `OperationRunner`、`OperationHandles` 和 `ProgressService`。Runner 的 gate／progress 可為 None；`begin` 在建 handle 前拒缺必要 facet。純分析不用硬體 gate。`OperationSpec.on_opened` 在 lease registration、progress notification 和 submit 前取得 token，讓 domain 先提交 admission。帶 exclusion 的 hook 只改 owner state，不通知 listener 或重入 UI；無 exclusion 的分析 owner 可發布活動。Hook、registration、factory 或 submit 失敗時 runner 清理並重拋；Measure 持有自己的硬體政策。
+不取硬體 lease 時，用 `OperationSpec(exclusion=None, ...)`。缺所需 gate 或 progress facet，`begin` 在建 handle 前拒絕。`on_opened` 在登記 lease、發 progress 和 submit 前交 token。帶 exclusion 的 hook 只改 owner state，不回呼 UI；無 exclusion 的分析 owner 可發活動。啟動失敗會清理並重拋；若已交 token，domain 可用該 token 報失敗。
 
 #### Same-operation continuation
 
-Producer delivery 後，domain 可保留未 settle 的 operation，呼叫 `OperationRunner.continue_operation` 交下一個 producer。Runner 重用 token、captured origin 與原 settle closure，不建 handle、lease、cancel hook 或 progress factory。Owner 管 producer exclusivity 和 closure 歸屬；runner 不另建 registry。同步 submit 失敗保留 ownership，讓 owner 重試或終結。Worker 失敗交 terminal policy；policy 例外逃出則 settle failed。最後仍走原 call-once cleanup。
+Producer 交付後可用 `continue_operation` 繼續原 operation。重用 token、origin 和 settle closure，不新增 handle、lease 或 progress。Owner 保證 producer 互斥及 closure 歸屬。同步 submit 失敗仍由原 owner 重試或終結。 [Qt 與 headless 投遞](../README.md#owner-loop-execution-sessionadapters)說明 adapter 如何交回終局。
+
+#### Shutdown
+
+[`ShutdownCoordinator`](services/shutdown.py) 只輪詢開始關閉時的 handles，回 `WAITING`、`SETTLED` 或 `TIMED_OUT`。 [`QtShutdownDriver`](adapters/qt_shutdown_driver.py) 在 settled、逾時或輪詢拋錯時走 close callback。[ADR-0066〈Shutdown 與 device 資源〉](../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)說明宿主還須確認哪些工作，以及何時才可關硬體。
 
 ### 程序偏好與保存
 
-`zcu_tools.gui.session.persistence.SingleFileCaretaker` 是 app-neutral、typed 的單檔保存器，codec 由 app 注入，schema、版本和觸發時機歸 app。它不依賴 Pydantic、Qt、cfg 或 app。預設使用 `zcu_tools.utils.cache.user_cache_root()/gui`，與 discovery 共用 user cache root。`ZCU_TOOLS_CACHE_DIR` 要非空絕對路徑，不符在建立 caretaker 時報 `ValueError`。顯式 `cache_dir` 直接使用，不讀 override。Platformdirs 與 temp fallback 見 [user cache](../../utils/README.md#user-cache-root)。
+[`SingleFileCaretaker`](persistence.py) 接收 app 的 codec，不決定 schema 或保存時機。預設目錄為 `user_cache_root()/gui`，顯式 `cache_dir` 不讀環境覆寫。[User cache root](../../utils/README.md#user-cache-root)列與 discovery 共用的環境設定。JSON、UTF-8、codec 格式或 I/O 讀取失敗時回 fresh defaults 與 `RestoreOutcome.load_error`；不覆寫或備份舊檔，不把 I/O 誤報成解碼錯。其他 provider／restore 故障照傳。
 
-JSON、UTF-8 或 codec 格式錯用 defaults 開啟，透過 `RestoreOutcome.load_error` 通知 host；不改寫或備份原檔，正常保存時機不變。Provider 或其他 restore 故障照傳。Measure framework 只保存 `measure_layout_v1.json` 的視窗尺寸與左面板寬度，不保存、還原或遷移 SoC、device、entry／point、tabs／input。Controller 從 `ProjectSettingsService` 查已記住的左面板寬。Session preferences 只供本程序 Entry／SoC 預填，不代表已開 entry 或硬體。Workspace snapshot 和 FormInput reload 只在 RAM，不是持久 schema，見 ADR-0063、ADR-0064、ADR-0079。
-
-Measure 的預設 `zcu_lab` startup 自存 user cache，依序嘗試 SoC、devices、entry／point 及帶 input 的 tabs。失敗的 device 可保為未連線列；跳過的 tab 不等待來源。腳本不另存或還原 alias。Session 只給 live read/build，不挑保存領域或讀腳本。[Measure app](../app/measure/README.md) 選腳本與背景 runner。
+Session preferences 只供本程序預填。啟動腳本、資源移交與 Measure 持久偏好見 [ADR-0064〈保存與關閉〉](../../../../docs/adr/0064-process-startup.md#保存與關閉)和 [Measure〈Composition root〉](../app/measure/README.md#composition-root)。
 
 ## Reference
 
 ### DocumentSet
 
-`zcu_tools.gui.session.parameters.DocumentSet` 持[已安裝組](#contextsession-environment-與-run-snapshot)的三個 handles 和准入過的 alias 觀察。GLOBAL 的 global set、active set 是同一組；POINT 保留 global 給 Inspect 和 watcher，active set 指向 point。兩種參數 handle 均由 `ResultEntry.parameters` 開成 `ParameterView`。`content()`、`library_content()`、`revisions()` 只讀已安裝狀態，不開檔或 refresh。
+[`DocumentSet`](parameters.py) 持三個已安裝的文件 handles 和 alias 觀察。Global 狀態的 global 和 active 是同一組；point 狀態才另有 active 組。`content()`、`library_content()`、`revisions()` 不開檔或 refresh。
 
 ### DocumentSetCapture
 
-`zcu_tools.gui.session.parameters.DocumentSetCapture` 是[固定投影](#固定-capture)。`DocumentSetCapture.from_set(documents, target=..., storage=...)` 從已安裝組固定參數與 library。Caller 用 `capture_storage(view)` 從原參數來源取得 storage，再顯式交 factory。`bind_aliases(aliases, *, alias_error=None)` 固定當次有序 alias mapping 和來源錯。`capture.aliases` 回 mapping 副本。`alias_names()` 回所有已綁列的解析結果，保留列和清單順序，略過空列及以空列結尾的單名連結。無表回空 mapping。壞連結或來源故障照常拋出。`lookup`／`lookup_point`／`value` 都支援裸 `$alias`。Load 只用快照的 alias 表和參數解析 `$alias`。
+`from_set(documents, target=..., storage=...)` 固定參數與 library；storage 由 caller 顯式傳入。`bind_aliases(aliases, alias_error=...)` 再固定 alias。`alias_names()` 保留已綁列與名單順序，略過未綁列及以未綁結尾的單名連結；壞連結或來源故障照傳。
 
 #### DocumentSetCapture.resolved_aliases
 
-`capture.resolved_aliases()` 是[固定表](#alias-的工作焦點)的瀏覽投影。依原序回 `ResolvedAliasRow(alias, value, resolved, error)`，保留表中的 softlink。只有單列 `RoleResolutionError` 轉成 `resolved=None` 和 `error`；來源與可讀性故障使整次讀取失敗，不從 live 補值。
+`resolved_aliases()` 回有序 `ResolvedAliasRow(alias, value, resolved, error)`，`value` 保留 softlink。單列 `RoleResolutionError` 可投影到該列，整份來源或讀取失敗則拋出，不向 live 補值。
 
 ### DocumentSetRef
 
-`DocumentSetRef(entry_name=..., point=None)` 指 [Result root](#contextsession-environment-與-run-snapshot) 內的一個 scope，以資料夾名認 entry。None 指 global，label 指 point。不含 kind、handle 或 session generation，不以 UUID 認來源。
+[`DocumentSetRef`](parameters.py) 指 Result root 下的 entry 資料夾及可選 point label。`point=None` 指 global；不含 handle、UUID 或 session generation。
 
 ### ContextService.read_context
 
-`read_context(*, aliases=None, point=None)` 回[已安裝的固定 capture](#固定-capture)。預設讀 global，明示目前 focus label 才讀 point。其他 label 拒絕；EMPTY 報 `FailedPreconditionError(no_context)`。固定 parameters、library、storage 和全表。`aliases={"qubit": "Q2"}` 只覆寫當次具名列，保留 dependent authored links，不改已安裝的表、版本或 selection。語法錯走 [GUI 轉譯](#alias-的工作焦點)。
+預設讀 global，僅明示目前 focus label 才讀 point。EMPTY 報 `FailedPreconditionError(no_context)`，不同 point 拒絕。回傳已安裝的 capture，可用 `aliases=` 單次覆寫具名列，不改已安裝的 authored links、版本或焦點。
 
 ### ContextService.read_target
 
-`read_target(target)` 開[固定 target](#documentsetref) 當下磁碟的 parameters／library，不讀 aliases，不用已安裝組。回傳的 capture 不綁 alias 表。壞 alias 檔不擋查詢。它不改 selection、版本或事件。
+按 `DocumentSetRef` 從磁碟開參數／library，不讀 aliases、不用已安裝組。回傳未綁 alias 的 capture，不發布事件。
 
 ### ContextService.apply_aliases
 
-`apply_aliases(aliases, *, point=None)` 接收有序的 `Mapping[str, AliasValue]` 並保存 [alias 表](#alias-的工作焦點)。None 寫 global；只有目前 focus label 才能寫 point，其他 label 在驗證和讀寫前報 `InvalidInputError(point_not_focused)`。未開 entry 先報 `FailedPreconditionError(no_context)`。不暫存或提供預設表；startup 先開 entry，再呼叫 `ctx.context.apply_aliases(aliases)`。
-
-`ContextService` 先驗整表，再由 `AliasFile` 原子保存。錯誤保留舊表、版本和舊檔。成功後先安裝表與確切 revision。作用中表的內容或順序改變，或修復舊錯時，推進 context 版本並發布帶有序 mapping 的 `AliasesChangedPayload`。內容和順序相同且舊觀察有效時仍保存與安裝 revision，不加 context 版本，也不發該事件。非作用中的 global 寫入在更新 global 快取與 revision 後發 `EntryDocumentsChangedPayload`，不改焦點、作用中版本或舊 capture。
+`apply_aliases(aliases, *, point=None)` 寫 global；只有作用中 label 可寫 point。沒有 entry 報 `no_context`，未 focus 的 label 在驗表或讀寫前報 `point_not_focused`。先驗整表再原子保存，失敗保留舊表、版本和檔。作用中表內容或順序變更、或修復舊錯時，在安裝後加 context 版本並發 `AliasesChangedPayload`；內容與順序都沒變且舊表有效，只安裝本次 revision。非作用中 global 則發 `EntryDocumentsChangedPayload`，不改作用中版本。
 
 ### 值來源與 Expression
 
-`zcu_tools.gui.session.value_lookup.ValueLookup` 是 `SessionEnv.values` 的唯讀 facade，供 defaults 和 resolve-once。`zcu_tools.gui.session.services.value_sources.ValueSourceBinder` 訂閱 Context／Device facts，用具 owner 的 replace/unregister 維護 `context.*`、`project.*`、`device.<name>.*`。Named device source 包含 `.name` 和 cached info，如 `value`／`status`。Provider 只看 `DeviceState.info`，不 poll、不推論 active 或 flux。`ValueRegistry` 只有組裝根和 binder 修改；`ContextService.list_value_sources`／`read_value_source` 給 GUI 與 remote 查詢，`ValueRef`／`resolve_value_ref` 做即時型別檢查。`value_lookup.name_from_type(type_)` 定義 int、float、str、bool 的 scalar type name；app 決定帶領域 context 的錯誤文字和 unsupported-target 轉譯。
+[`ValueLookup`](value_lookup.py) 是 `SessionEnv.values` 的唯讀 facade。[ADR-0037〈Resolve-once 輸入〉](../../../../docs/adr/0037-measure-gui-value-lookup-resolve-once.md#resolve-once-輸入)區分即時 lookup 與 capture。 [`ValueSourceBinder`](services/value_sources.py) 依 context／device facts 維護 `context.active_label`、`project.result_dir`、`project.database_path` 和 `device.<name>.*`，只讀已發布快取。Lookup 區分未知 key、不可用、provider 故障及型別錯誤。`ValueRegistry` 拒絕重複 key。
 
-`zcu_tools.gui.session.expression` 用 simpleeval 的函式／算子白名單、AST 和數值大小限制查[固定 capture](#固定-capture)。`evaluate_scalar_expr` 保留 int、float、complex；單獨 `$alias` 只能求單一名稱 str，顯示 alias 的原解析訊息。`evaluate_numeric_expr` 只接受 real 結果。`**` 是冪次，`^` 沿用 XOR。函式為 sin、cos、tan、sqrt、exp、log、log10、abs、min、max，常數 pi、e。Math 不自動轉 cmath。Min/max 至少兩個數值參數，不收單一 iterable；無原生排序也報 `ExpressionError`。
-
-Expression 與固定 capture 共用 entry 的 [AliasReference](../../resources/entry/README.md#aliasreference) 判斷 alias 根。Expression 中 `$` 和名稱須緊鄰；固定 capture 的點路徑仍由參數文件解讀。
-
-下標以整數讀 list（可負，拒 bool 或 float），以字串讀 mapping，兩者可為運算式，如 `$mux.wiring.ro_ch[0]` 或 `$qubit.flux.period[$qubit.flux_dev]`。字串 literal 和 captured path 字串只作 key，不做算術。容器只作中間值。越界、缺 key、容器或 key 型別錯均為 `ExpressionError`；來源故障照傳。保留名稱撞來源時拒絕。沒有 Python attribute access、任意呼叫或 slice。Form 初值失敗按既有規則留空必填，`seed_sources` 保完整原文及 available／missing 狀態。`EvalRef` 是 apply-time marker，不保存。
+[`evaluate_scalar_expr`／`evaluate_numeric_expr`](expression.py) 讀[固定 capture](#固定-capture)。前者可回 int、float、complex，裸 `$alias` 可回單一名稱；後者只收 real。`**` 是冪次，`^` 是 XOR；函式與常數見模組宣告。下標可用整數讀 list（含負數，拒 bool／float），用字串讀 mapping，例如 `$qubit.flux.period[$qubit.flux_dev]`。容器只當中間值，不允許任意呼叫、attribute access 或 slice。Alias 名要緊接 `$`，來源路徑依 [Entry AliasReference](../../resources/entry/README.md#aliasreference)。語法、鍵或越界錯用 `ExpressionError`；來源故障照傳。`EvalRef` 是 apply-time marker，不保存。
 
 ### SoC 配對與釋放
 
-`zcu_tools.gui.session.services.connection.SoCConnectionService` 在 owner thread 以 `SoCConnectionService.install_soc(soc, soccfg, release=None)` 換 board/config，`uninstall_soc()` 發布空 pair。兩者用 `soc` kind 取得 lease，與 Run、workflow 和其他 SoC 操作互斥。不判斷來源身分，發布目前 pair；卸載或換成另一實例後執行舊板的 release 一次。自建連線用 `release_soc_proxy`。重裝同一實例時，省略 release 就沿用原函式；傳入新函式就取代舊函式，不執行舊的。Release 失敗記 log，不阻止替換。SoC connect 是 off-main、無取消點的 `OperationRunner` client，終局發 `ConnectionFinishedPayload`。
+[`SoCConnectionService`](services/connection.py) 在 owner 取 `soc` lease，再用 `install_soc(soc, soccfg, release=None)` 或 `uninstall_soc()` 發布 pair。換不同 SoC 或卸載時，先發布新 pair，再執行舊 release 一次。重裝同一實例且不提供 release 則沿用舊 callback；提供新的則取代，不執行舊的。自建連線使用 `release_soc_proxy`。Release 失敗記 log，不阻擋替換。Connect 在背景執行，不設取消點，終局發 `ConnectionFinishedPayload`。資源交接見 [ADR-0064〈啟動腳本交付的資源歸 GUI〉](../../../../docs/adr/0064-process-startup.md#啟動腳本交付的資源歸-gui)。
 
 ### Device 的註冊、讀值與關閉
 
-`zcu_tools.gui.session.services.device.DeviceService` 由 ports 注入 gate、background、progress。Connect、disconnect、setup 在 off-main 執行；前兩者終局是 `DeviceOperationFinishedPayload`，setup 用 `DeviceSetupFinishedPayload`。`device_models` 定義共用 request 和 read projection；`DeviceSnapshot.info` 是 cached reference，不是深層固定的硬體 snapshot。
+[`DeviceService`](services/device.py) 透過 ports 使用 gate、background 和 progress。 [`DeviceSnapshot.info`](device_models.py) 是 cache 引用，不是深複製或新硬體讀值。Connect／disconnect 發 `DeviceOperationFinishedPayload`，setup 發 `DeviceSetupFinishedPayload`。`register_device(name, driver)` 先讀 info，再接管及發布；Run、同名 mutation 或 live 同名拒絕，不代 caller 關候選。Idle `MEMORY_ONLY` 可替換並保 remember。失敗的首次連線保留 `MEMORY_ONLY`、address 和 error，可改 address 再加。已記住的列不自動連線。
 
-`register_device(name, driver)` 在 owner 接受現成 `BaseDevice`。先讀 info，成功才接管並發布。Live 同名拒絕，idle `MEMORY_ONLY` 可替換並保 remember。Run 或同名 mutation 中拒絕；失敗不接管或關閉候選。通用 `DriverFactoryPort` 供手動連線，注入 registry 可用 `publish_initial_devices()` 發已有 drivers。Live rows 優先於同名 remembered rows，其他 remembered rows 不自動連線。首次連線失敗保留 `MEMORY_ONLY`、address 與 error，operation failed；GUI 與 remote 讀同一原因，可改 address 重試 Add。
+新增儀器的 adapter 與 panel 在 `gui.session.devices` 同模組登錄，未知 type 不造 factory。 `user_connectable=False` 讓 Add 選單不列該 type，service 也拒絕手動新增該 type；已登錄列仍可按原 address Reconnect。FakeDevice 的 address identity 見 [ADR-0076](../../../../docs/adr/0076-device-activity-and-readback.md#fakedevice-的-address-身分)。`get_device_unit` 取 info 的 `value_unit`，不從 type 猜；strict binding 缺 info 報 `DeviceRegistrationError`。
 
-Adapters 的同一 catalog 供 service 和 dialog 使用，base 定義 `DeviceProtocol`、panel、bias_source、user_connectable 等接縫。各已知儀器的 adapter 與專屬 Qt panel 同模組，未知 type 無預設 factory 或專屬 panel。FakeDevice 不列手動 Add，已有 row 用專屬 panel。`user_connectable=False` 只禁手動新增。經 `register_device`、`publish_initial_devices` 或 `register_remembered_devices` 建立的已知 adapter row 可依原 address Reconnect，未連線改名後亦然。顯式 FakeDevice address 取 process-shared instance，不重設設定或模型，session 不載入模擬環境或組裝模擬資源。
+`poll_device_info(name)` 在背景盡力讀取。未連線、連線中、斷線中或未知 mutation 不讀；setup/ramp 可讀。回 owner 時若已不可讀或 driver 已換實例，丟掉結果；不替同一實例的並行讀取排序。接受讀值就清該列 error，即使 info 等值。整份 info 值有變才推進 device 版本並發 `DEVICE_CHANGED`，單次讀失敗保留快取。集合版本 `devices:__set__` 只隨成員增減，移除單一 device 不清同名前綴的其他版本。
 
-`DeviceService.get_device_unit` 從有效 cached Info 取 `value_unit`，YOKO 是 A/V，Fake 用 native。無 Info 時 UI／snapshot 顯示 none；strict binding 拋指名的 `DeviceRegistrationError`，不從 type 推測、不查硬體或改 connected/offline 狀態。Panel 保留 mode、output、value、rampstep，不給 `value_unit` 編輯。完整 cfg 以 Info 驗單位，snapshot 和 recipe 用同一事實。
+`read_connected_devices()` 在 owner 執行緒同步讀每台已連線儀器一次，用讀值更新裝置快取。沒有已連線儀器時直接返回，連硬體占用也不檢查。有 Run、workflow 或裝置操作時，拋 `OperationConflictError`（`device_busy`），指明占用的操作種類與 owner，不讀取操作中途的值。任何一台讀不到就停止，即使表單用不到它。`FailedPreconditionError`（`device_read_failed`）指出儀器及原因，並保留原例外。較早成功的觀察不回滾，變更的值仍會推進版本並通知。儀器不回應時，視窗會卡到 driver 的 I/O 逾時，設定見 [`BaseDevice`](../../device/base.py)。表單何時呼叫此方法見 [ADR-0065〈固定來源與 Form library key〉](../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)。
 
-`DeviceService.poll_device_info(name)` best-effort off-main 讀 driver。Owner 收到讀值時，若名稱已換成另一個 driver，就丟棄結果，不寫快取、不推進版本、不發 `DEVICE_CHANGED`。同一 driver 的讀值有變才推進版本並通知。Memory-only、connecting、disconnecting 略過；setup/ramp 仍可刷新 current value。單次讀失敗保快取，不在 worker 改 State。Cached lookup 不等於這項 live refresh；`DeviceControlPort.try_poll_device_info(name)` 由 guarded UI/host 判斷是否送出。
-
-正常關閉先 drain，再在 owner thread 反序執行 caller callbacks 各一次，最後關硬體。Callback 失敗記 log 後繼續，drain 逾時不先消耗 callbacks 或關閉硬體。`close_all_devices()` 每台各嘗試一次。成功轉 `MEMORY_ONLY`；失敗保 `CONNECTED` 與 error，最後拋 `ExceptionGroup`。Measure 的 `Controller.close()` 只收背景，`finish_close()` 共用關閉順序，`close_hardware()` 先卸載 SoC 和 release，再逐台關閉。錯誤記錄不阻擋 GUI 結束，重呼不自動重試。
+`close_all_devices()` 逐台交 registry `close_device`。成功轉 `MEMORY_ONLY`，失敗保 `CONNECTED` 和 error，嘗試完再拋 `ExceptionGroup`。普通 disconnect 也走同一 registry 路徑。斷開不保證儀器狀態不變，也不保證 RF off、歸零、reset 或重試安全。宿主關閉與 callback 順序由 [ADR-0064〈保存與關閉〉](../../../../docs/adr/0064-process-startup.md#保存與關閉)定義。
 
 #### Disconnected device rename
 
-`DeviceService.rename_device(old_name, new_name)` 在 owner loop 改 idle `MEMORY_ONLY` row，提交後更新 live snapshots 和 value sources。連線或有進行中操作時拒絕，包括新舊名相同。與註冊、寫入 flux frame 共用 `cfg_model.validate_device_name`，拒絕空字串、全空白及含 ASCII 點號的名稱。撞名也拒。拒絕時不改狀態，有效名稱原樣保留。Dialog 只在未連線且可編輯時開 Rename 欄與按鈕。改名不改 alias、已開 tab 或歷史，見 ADR-0076。
+`rename_device` 在 owner 更改 idle `MEMORY_ONLY` row，State 與 registry 都要查撞名，不更動 registry 鍵。一次提交兩個 State 鍵後才發集合變更。條件、名稱格式和不改寫的資料見 [ADR-0076〈未連線 device 改名〉](../../../../docs/adr/0076-device-activity-and-readback.md#未連線-device-改名)。
 
 #### Operation markers
 
-`zcu_tools.gui.session.ui.device_dialog.DeviceDialog` 可見時在 GUI thread 透過 `DeviceControlPort` 讀 driver activity。操作中及最後完成後約一秒顯示藍點，接續的短操作維持穩定。讀取不碰硬體、不重建 selection 或決定 admission。Apply、實驗、remote、workflows 都用同一 driver 觀察。State 的 setup status 仍獨立控制 Stop 和編輯；選定 device 的 value poll 也有自己的生命週期。
+[`DeviceDialog`〈裝置活動標記〉](ui/README.md#裝置活動標記)說明藍點與讀值更新。
 
 ### Entry、SoC 與 device dialog
 
-`zcu_tools.gui.session.ui.entry_dialog.EntryDialog` 由上到下放 Result entry、Working points 和 New working point。拉高只擴點清單。New/Open 與 Switch/Create 均交 [context owner](#contextsession-environment-與-run-snapshot)。Global 列可切回 global。Create 收 Label、Mode、Clone from、Description，遵循 [seed 契約](../../resources/entry/README.md#文件與-seed)。Track device 用 cached value 和 unit 建議可編輯的 Label，不讀硬體或綁裝置。重開只查快取，不切 binding 或連線。
-
-`zcu_tools.gui.session.ui.soc_dialog.SocDialog` 經 `SocControlPort` 提供 IP、Port、Connect、狀態與 soccfg 瀏覽。每次 show 用快取預填並同步，Disconnected 清舊 soccfg，可見時由 SocChanged 更新。
-
-`DeviceDialog` 只收 device control 與獨立 parameter provider。Eval mode 在 Apply 解析，不污染 control facet。專屬 panel 由 adapter 建立、按需保留。Dialog 只在可見且有選取時，以一秒 QTimer 對選定裝置 `try_poll_device_info`，`DEVICE_CHANGED` 回來時維持選取。Hide、close 或無選取就停，不常駐、不輪詢全體。
-
-Host 用 `set_read_only` 鎖 Entry、SoC、Inspect、Device 和 ARB。連線完成或事件刷新不解除鎖。Entry 保 point 選取、description、paths、查詢刷新與 Close，禁止 entry／point 提交。SoC 保 soccfg 和 Close，鎖 IP、Port、Connect。Device 禁 Add／Drop／Apply／Reconnect／Stop 和 panel 編輯，仍可 Refresh、選取、poll、Close。Inspect 的「Arb Waveforms…」仍可開，`ArbWaveformDialog` 只接 `ArbWaveformPort`，Measure 和 workflows 共用。ARB 唯讀保草稿，禁編輯與 Save；資產選取、Refresh、預覽和 Close 可用，解鎖後 Save 仍須有效。
+[Session UI〈Dialog owners〉](ui/README.md#dialog-owners)列出各 dialog 的可用操作、唯讀及查詢邊界。
 
 ### 結構
 
-| 接縫 | Owner 與 caller |
+| 接縫 | 接入點 |
 | --- | --- |
-| Context | `context_control.ContextControlPort` 由 `services.context.ContextService` 直接實作，提供固定讀取、cached entry/point、alias、revision、單檔 reload、同步狀態和 value-source。 |
-| Predictor | `predictor_control.PredictorControlPort` 直接用 `services.predictor.PredictorService`，查顯式參數與 entry predictor 檔，供 dialog／remote。 |
-| Entry、SoC | `entry_control.EntryControlFacet`、`soc_control.SocControlFacet` 分別提供 `EntryControlPort`、`SocControlPort`。Entry facet 透過 devices 提供 cached label 建議；SoC facet 有單一可替換的 connection 完成訂閱。 |
-| Device | `device_control.DeviceControlFacet` 組 DeviceService、ProgressService、BaseEventBus，透過 `DeviceControlPort` 給 DeviceDialog、PredictorDialog 和 remote。它管 lifecycle、query、progress、訂閱與 live poll；cached numeric 讀取不碰硬體，port 不給參數容器。 |
-| Progress | `progress_control.ProgressControlFacet` 以 `ProgressControlPort` 提供 owner-keyed 訂閱和查詢；operation-ID 查詢留 app controller／remote。 |
-| Arb waveform | `arb_waveform` 定義 host-neutral port、keys 和 preview 結果，供 shared ARB dialog、Inspect 和各宿主 remote。 |
-| Context 寫回 | `services.context_writeback.ContextWritebackTarget` 綁固定 entry/point 到 executor，共用 `arb_waveforms` 版本，不增加交易或重試。 |
-| 基本 ports | `ports` 定義 `OwnerScheduler`、`DeviceProtocol`、`DriverFactoryPort`、`DeviceRegistryPort`、`ContextReadPort`、`ProjectContextPort` 與 operation/progress ports。Production registry 是 session 的 `DeviceManager`，測試可注入 in-memory fake。 |
-| Runtime adapters | `adapters.manual_owner_scheduler.ManualOwnerScheduler` 與 `adapters.thread_pool_background.ThreadPoolBackgroundExecutor` 組 headless；`adapters.qt_owner_scheduler.QtOwnerScheduler` 用 queued signal，`adapters.qt_background.BackgroundRunner` 做背景，`adapters.qt_progress_transport.QtProgressTransport` 將 worker progress 投到 GUI thread。 |
-| 關閉 | `services.shutdown.ShutdownCoordinator` 在 Qt 外 cancel-all/poll；`adapters.qt_shutdown_driver.QtShutdownDriver` 用 QTimer 供 Measure closeEvent，tick 或 close callback 失敗記 log 並 guarded close。 |
-
-Measure Controller 依表中六個 control ports 對外，caller 欄位仍標 port 型別。`SessionServices.context_control`、`predictor_control` 與 owner service 是同一物件。`types` 定義 `SocProtocol`、`SocCfgProtocol`、`SocHandle`、`SocCfgHandle`、`ContextReadiness`、`SessionEnv`；device requests 由 `device_models` 定義。
+| Context、Predictor | `SessionServices.context_control` 與 `predictor_control` 直接提供 service 本身；組裝以 `ContextControlPort`／`PredictorControlPort` 型別檢查結構相容，不靠純轉發 wrapper。 |
+| Entry、SoC、Device | `EntryControlFacet`、[`SocControlFacet`](soc_control.py)、`DeviceControlFacet` 各提供窄 port；SoC 有一個可替換的連線終局訂閱。Cached numeric 查詢不碰硬體。 |
+| Progress、Arb | [`ProgressControlFacet`](progress_control.py) 供 owner-keyed 查詢及訂閱；按 operation ID 查詢屬宿主。`ArbWaveformPort` 供資產和 preview。 |
+| 注入的機制 | [`ports`](ports.py) 定義 owner scheduler、互斥、background、driver registry、context 和 progress。Qt／headless 選擇見 [owner-loop execution](../README.md#owner-loop-execution-sessionadapters)。 |
+| Library entry | [`ModuleEntryForm`](library_entry.py) 保留開啟時的 metadata，包含仍為原 family 的 inline 子 module。`metadata()` 回副本；`replace_metadata` 或 `set_metadata_key` 更新原稿；提交仍經完整 Spec 的 `LibraryChange`。摘要及彈窗見 [ModuleMetadataBlock](../widgets/README.md#module-metadata-block)。 |
 
 ### 獨立 predictor
 
-給 [PredictorControlPort](#結構) 一個明確 frame 和各台 `device_values`，才能查頻率或校準。`zcu_tools.resources.predictor_file` 的 `zcu.predictor` v2 保存能量／asymmetry `params`，以及 offset、各台 signed period 和 unit 的 `flux`。檔案描述一批資料的 alignment，不是現行元件校準。`zcu_tools.gui.session.services.predictor.PredictorService` 和 predictor RPC 不以 component、alias、dialog 或 cache 補值，缺哪台就指名。Flux 換算由 `zcu_tools.analysis.flux` 擁有，再交 simulate。GUI→analysis 的依賴沿 ADR-0072 的 C8/C9。
+[ADR-0067〈獨立 predictor〉](../../../../docs/adr/0067-gui-application.md#獨立-predictor)界定物理模型、檔案和 UI 草稿的分工。[`PredictorService`](services/predictor.py) 收明示 frame 及裝置值，不從 component、alias、dialog 或 cache 補。Curve request 給 axis、native 格點與其他固定值，不需掃描軸的當下值；calibrate 回應加到原 offset 的 Φ0 correction、actual MHz 和 clamped，不寫元件。Entry 的 `predictors/*.json` 由 service 列出。它們以 [`PredictorFile`](../../resources/predictor_file.py) 保存一批資料的 alignment，不代表現行元件校準；`load_file` 只收含 `.json` 的單一檔名。未開 entry 時 list 回空、load 拒絕；不要求 point，格式或 I/O 錯照傳。
 
-`PredictFreqRequest`、`CalibrateOffsetRequest` 帶 frame 和完整 `device_values`。`PredictCurveRequest`、`PredictMatrixCurveRequest` 另帶 `axis_device`、橫軸 native values 與各台固定值，不需掃描軸的當下值。`calibrate_offset` 只回應加到目前 offset 的 Φ0 correction、actual MHz 和 clamped。Dialog 先顯示新 offset，再發布成功狀態。
-
-`zcu_tools.simulate.fluxonium.predict.FluxoniumParams` 與 `zcu_tools.simulate.transmon.TransmonParams` 可帶未知欄位，`missing()` 指名。齊全且有效才建中性查詢模型。Service 不持 installed model、不讀 dialog。它經 `ContextControlPort` 取 `ResultEntry.predictors_path`，`list_files` 列 entry 的 `predictors/*.json`，`load_file` 只收含 `.json` 的單一檔名，不收絕對路徑或路徑片段。未開 entry 時 list 回空，load 拒絕；開 entry 不需選 point。格式或 I/O 錯照傳，不用預設參數代替。
-
-Qt-free `PredictorTrial` 保 model、能量草稿、可選 frame、offset、裝置值與橫軸，統一組 requests，提供 predict、table、curve coordinates、欄位錯誤、校準 readiness 和試算。頻率解析回具名結果、不記 log；control 未預期例外照傳，由 dialog 記錄。`PredictorParameterEditor`、`PredictorFluxEditor` 共用同一 trial，分別呈現 model／nullable 參數及 frame/native 值草稿。Flux editor 用檔案建立儀器列、signed periods 和各台單位，手動編 offset、native 值與單選軸；缺值留白，查詢才指名拒絕。參數 editor 的完整預填用同步 callback，保刷新及保存次序和例外傳遞。
-
-`PredictorCurveTabs` 持三張 canvas、toolbars、matrix capability 和跨圖 marker、highlight、xlim，不保物理模型。`CurveCoordinates` 指定 frame、橫軸及固定值，透過公開 request 查詢。`PredictorCurveCanvas` 畫頻率的 native value／flux 雙 x 軸，支援多 transition highlight。可拖 marker 不折回，出窗時平移；host 可關掉拖動，live mode 只接外值。繪圖在 GUI thread 同步，不 marshal。
-
-`PredictorDialog` 管版面、tracked table、live mode、timer、狀態、檔案 UI、marker 和生命週期，不把整個 dialog 傳給 child。不訂閱 device；只有載入 frame 時讀快取，live 值由 host 給。Programmatic 預填一批結束後停參數 timer、立即刷新、同步校準並保存一次。User edit 先清舊結果、同步狀態並保存，再啟動 150 ms debounce。ADR-0067 記錄 widget 分工的依據。
-
-選檔後按 Load 才預填。Native 值取快取，缺值留白，可手動改。初始橫軸是檔中第一台儀器，不讀 component。Refresh files 保選取但不載入；無檔案提示開 entry 或新增檔。重開不覆寫手動值。能量標 GHz，`d` 無因次，裝置用檔內單位，offset 用 Φ0。校準頻率預設空白；能量空白為 None，非法文字指名錯誤。模型選單有 Fluxonium、SQUID transmon，各自顯示能量欄位，共用 flux。Load 按檔內 model 選型。Fluxonium 顯示頻率、`|n|`、`|phi|` 曲線；transmon 沒矩陣能力，只顯示頻率。試算與 Calibrate 不寫元件、來源或版本；只有 Save as 明確寫指定 v2 檔。
-
-Measure registry 啟用 `predictor.json` user cache。`zcu_tools.gui.session.predictor_cache` 擁有既有 `PredictorSnapshot` v2 與 codec。Trial snapshot／restore 保存與替換 model、nullable 能量、可選 frame、已知 native 值與所選軸；匯出的 PredictorFile 只有能量和 frame，不知道來源。Dialog 協調控件、`SingleFileCaretaker` 與另存 I/O。只有可寫且草稿可解析才保存，唯讀關窗或非法草稿不覆蓋舊 cache。Standalone 以 `enable_parameter_cache(cache_dir=...)` 啟用隔離 cache 並立即還原。壞或舊 cache 回空 trial 和錯誤，不遷移、不讀寫 component `DocumentStore`。
-
-上位設計見 ADR-0002、ADR-0063、ADR-0064、ADR-0065、ADR-0066、ADR-0067、ADR-0068、ADR-0072、ADR-0076、ADR-0079、ADR-0081。
+[`PredictorTrial`](predictor_trial.py) 是 Qt-free 草稿，集中請求、欄位錯誤、曲線座標、校準 readiness 與 snapshot。 [`predictor_cache`](predictor_cache.py) 持有本機 `PredictorSnapshot` v2 codec，不遷移或改 component `DocumentStore`。Dialog 如何預填、保草稿及另存，見 [Session UI〈Predictor 與生命週期〉](ui/README.md#predictor-與生命週期)。

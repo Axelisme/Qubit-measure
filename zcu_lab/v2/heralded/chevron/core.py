@@ -211,7 +211,7 @@ def restore_result(data: GroupedLoadData[HeraldedChevronCfg]) -> HeraldedChevron
 class HeraldedChevronExp(Experiment[HeraldedChevronResult, HeraldedChevronCfg]):
     """Scan the CZ drive and measure herald-conditioned terminal return."""
 
-    # ADR-0074: persist counts of the two explicitly tagged classifications.
+    # ADR-0093: persist counts of the two explicitly tagged classifications.
     AXES_SPEC: ClassVar[GroupedAxesSpec[HeraldedChevronResult, HeraldedChevronCfg]] = (
         GroupedAxesSpec(
             variables=(
@@ -265,7 +265,7 @@ class HeraldedChevronExp(Experiment[HeraldedChevronResult, HeraldedChevronCfg]):
             ),
             result_type=HeraldedChevronResult,
             cfg_type=HeraldedChevronCfg,
-            # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+            # ADR-0063: Removing persisted initial_delay requires a new cfg major.
             cfg_schema_version="3.0",
             tag="heralded/chevron",
             result_builder=restore_result,

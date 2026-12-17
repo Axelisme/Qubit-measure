@@ -6,12 +6,14 @@
 
 Click **Entry…** on the toolbar to open the entry that contains the experiment. To measure a point, select it in the same window and click **Switch to selected**. If you do not switch to a point, the GUI uses the entry's Global.
 
-Select the experiment from **New Tab**. When the tab opens, it reads the current parameters, aliases, available modules, and device information and uses them to fill in the initial form values.
+Select the experiment from **New Tab**. When the tab opens, Measure fills the form from the loaded parameters, aliases, and modules and the device values it already has. Opening a tab does not query instruments.
 
 Switching points, changing sources, or writing back calibrations does not refresh an open form. On the **Run** page, choose:
 
-- **Defaults** reads the current sources again and recomputes the initial values. Confirming discards your form edits. Use this to make the newly calibrated values the defaults.
-- **Refresh** reads the sources again, updates the available options, and revalidates the form. It keeps entered values, selections, and expressions as written. It evaluates expressions using the new sources but does not recalculate numbers you entered directly.
+- **Defaults** asks you to confirm. If you agree, Measure reads connected instruments, then recomputes the initial values and discards your edits. Use this to make newly calibrated values the defaults.
+- **Refresh** reads connected instruments, updates the available options, and revalidates the form. It keeps entered values, selections, and expressions as written. It evaluates expressions using the new sources but does not recalculate numbers you entered directly.
+
+If no instruments are connected, neither button checks whether hardware is busy. Otherwise, an active Run, workflow, or device operation blocks the read. The dialog names the operation, and the form stays unchanged. Wait for the operation to finish before retrying. If an instrument fails to respond, the dialog names it and shows the error. Fix its connection or disconnect it in **Device** before retrying.
 
 Follow the experiment's **Guide** to complete the required calibrations and check the fields before clicking **Run**. To fit or inspect results, click **Analyze** on the **Analysis** page if available. If the experiment also has **Post-Analysis**, finish **Analyze** first. Then follow the experiment guide to decide whether to click **Run Post-Analysis**.
 

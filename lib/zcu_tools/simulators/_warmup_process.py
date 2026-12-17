@@ -34,7 +34,7 @@ class WarmupStatus:
 _lock = Lock()
 _result: Future[WarmupStatus] | None = None
 
-# ADR-0069: fork must see a live writer or none, never an untracked pipe or
+# ADR-0097: fork must see a live writer or none, never an untracked pipe or
 # stale descriptor. Keep this lock separate from start/wait and the compiler wait.
 _watch_lock = Lock()
 _watch_writer: IO[str] | None = None
@@ -156,7 +156,7 @@ def wait(cancel: CancellationQuery | None) -> WarmupStatus | None:
         return None
     if cancel is None or result.done():
         return result.result()
-    # ADR-0078: Stop interrupts the caller's wait, never the compiler job.
+    # ADR-0097: Stop interrupts the caller's wait, never the compiler job.
     while True:
         if cancel.is_set():
             raise Cancelled()

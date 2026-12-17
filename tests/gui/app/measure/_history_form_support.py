@@ -4,19 +4,26 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-from zcu_tools.cfg_model import PulseCfg, Template
+from zcu_tools.cfg_model import PulseCfg, PulseSpec, Template
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.form_adapter import Form, FormContext
+from zcu_tools.gui.session.context_types import (
+    CommandOrigin,
+    EntryRequest,
+    PointCreateRequest,
+)
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.resources.entry import component_registry
 from zcu_tools.resources.entry.schema import ComponentSchema
 
 from tests.experiment._saving_support import SavingCfg
+from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._native_save_support import SavingAdapter
+from tests.gui.app.measure._record_support import require_target
 
 
 class HistorySource(ComponentSchema):
@@ -46,6 +53,24 @@ SourceDependentAdapter = Adapter(
     run=SavingAdapter.run,
     guide=None,
 )
+
+
+def install_history_context(ctrl: Controller) -> None:
+    """Select a synthetic point with the alias needed by the history adapter."""
+    ctrl.entry_control.new_entry(EntryRequest("current"))
+    ctrl.entry_control.new_point(PointCreateRequest("p", "", CommandOrigin("gui")))
+    point = ctrl.context_control.current_point_label()
+    ctrl.context_control.add_component("Q1", "history/source", {}, point=point)
+    ctrl.context_control.apply_aliases({"history": "Q1"}, point=point)
+
+
+def publish_history_pulse(ctrl: Controller, name: str) -> None:
+    """Publish a named pulse to the installed history point's Q1 library."""
+    ctrl.context_control.set_module(
+        require_target(capture_focus(ctrl.context_control)),
+        f"Q1.pulses.{name}",
+        PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q1.waveforms.flat"),
+    )
 
 
 @contextmanager

@@ -64,24 +64,32 @@ for zero depth and slope, which give unity. Null is invalid.
 | `slope_db_per_ghz` | Amplitude slope, dB/GHz | Finite signed value; default 0 |
 | `pivot_ghz` | Absolute frequency where the slope factor is unity, GHz | Required finite signed value |
 
-The complex ripple changes amplitude and phase. The full background need not be
+For `extra_ripples`, `roughness`, and `band_edges`, see the [ADC field definitions and units](../../../lib/zcu_tools/simulate/adc/README.md#readout-model); example values are in [the six-fluxonium preset](default.yaml). The complex ripple changes amplitude and phase. The full background need not be
 unity at the pivot. It stays fixed across rounds and does not change noise,
 offset or intracavity physics. See the [ADC formula](../../../lib/zcu_tools/simulate/adc/README.md).
 
 ## Low-frequency drive evolution
 
-Below 30 MHz in carrier magnitude, `slow_envelope` handles constant single tones
-at fixed flux. Nonzero carriers use midpoint matrix exponentials and Strang bath
-half-steps. Dissipative DC uses an exact constant Lindblad generator and competes
-with `dop853` on cost. `dop853` is also the direct fallback for nonzero low carriers.
-Use the top-level `numerics.slow_envelope_segments_per_period` to check grid
-convergence. The default is 20 base subdivisions per period. The kernel can
-use finer steps for drive curvature or common-bath transfer. The setting applies
-to all six sources and overrides the nested single-qubit value. An older
-21-level, 50 ns, gain-0.2 Q1 calibration
-measured a population error of about 1e-4 or less against a dense reference. That
-calibration used a 1e-2 tolerance, and the synthetic regression uses 1e-3. These
-numbers do not certify other gains, durations, coherences or basis truncations.
+For a single-tone plateau below 30 MHz in absolute carrier frequency,
+[`slow_envelope`](../../../lib/zcu_tools/simulate/evolution/kernels/README.md#等待flux-與慢載波)
+keeps the within-step carrier phase between bath half-steps when the carrier is
+nonzero and the bath is active. Without a bath, the nonzero-carrier path uses
+midpoint matrix exponentials and can add steps for waveform curvature. At DC,
+the kernel uses a constant Lindblad channel with a bath or one unitary without it.
+See the [kernel routing guide](../../../lib/zcu_tools/simulate/evolution/kernels/README.md#選路圖)
+for the direct alternative and dissipative DC pricing.
+
+Increase top-level `numerics.slow_envelope_segments_per_period` to check carrier-grid
+convergence. The preset uses 20 for all six sources, overriding nested values.
+For a nonzero carrier with a bath, the step count must satisfy both the carrier
+subdivision minimum and any grouped-bath splitting minimum. It does not add steps
+for midpoint curvature.
+
+The historical Q1 population calibration used a `1e-2` budget. Its 21-level,
+50 ns, gain-0.2 comparison measured a difference of about `1e-4` or less.
+The [synthetic plateau regression](../../../tests/simulate/evolution/kernels/test_slow_envelope.py)
+checks a separate `1e-3` population budget. Neither comparison certifies the
+full density or covers other gains, durations or basis truncations.
 
 ## Cache residency budgets
 

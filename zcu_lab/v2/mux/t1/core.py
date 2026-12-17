@@ -118,7 +118,7 @@ Inspect quality and uncertainty before using a fitted value as calibration.
 
 Native save/load preserve full cfg, original indices, complex IQ and the one
 recorded delay axis; optional IQ moments support the projected shot SEM
-(ADR-0069). Labber still writes only the `data` log. Time is seconds on disk
+(ADR-0063). Labber still writes only the `data` log. Time is seconds on disk
 and microseconds in memory. Always pass
 the captured `RunRecord`; changing a current cfg does not change the saved source.
 Canonical saving requires cfg. External `save_run`/`load_run` use native HDF5;
@@ -575,7 +575,7 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
         ),
         result_type=MuxT1Result,
         cfg_type=MuxT1Cfg,
-        # ADR-0069: Removing persisted initial_delay requires a new cfg major.
+        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="5.0",
         tag="mux/t1",
         result_builder=_restore_t1,

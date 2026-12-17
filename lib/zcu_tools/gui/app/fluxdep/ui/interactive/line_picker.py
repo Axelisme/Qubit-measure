@@ -54,6 +54,8 @@ class LinePickerWidget(InteractiveMplWidget):
         super().__init__(controls_width=260)
         self._context = context
         self._detached = False
+        self._page_active = True
+        self._refresh_on_resume = False
         inputs = context.plugin.inputs
         state = context.session.snapshot()
         self._picker = TwoLinePicker(
@@ -162,7 +164,7 @@ class LinePickerWidget(InteractiveMplWidget):
     def show_flux_jump(self, *, checked: bool, has_predecessor: bool) -> None:
         """Show the saved marker without sending a command.
 
-        If there is no predecessor in load order, show the value but disable editing.
+        If there is no predecessor in the current order, show the value but disable editing.
         """
         self._flux_jump.setChecked(checked)
         self._flux_jump.setEnabled(has_predecessor)
@@ -247,6 +249,10 @@ class LinePickerWidget(InteractiveMplWidget):
     def _show_committed(self) -> None:
         if self._detached:
             return
+        if not self._page_active:
+            self._refresh_on_resume = True
+            return
+        self._refresh_on_resume = False
         state = self._context.session.snapshot()
         self._picker.show_state(state)
         self._line_values.show_committed(state.flux_half, state.flux_int)
@@ -326,6 +332,14 @@ class LinePickerWidget(InteractiveMplWidget):
         """Restore the latest snapshot on focus loss, hide or Escape."""
         self._show_committed()
 
+    def set_page_active(self, *, active: bool) -> None:
+        """Defer loss-plot updates while hidden and show the latest lines on return."""
+        if self._page_active and not active and self._picker.selected_role is not None:
+            self.cancel_preview()
+        self._page_active = active
+        if active and self._refresh_on_resume:
+            self._show_committed()
+
     def teardown(self) -> None:
         """Idempotently detach subscriptions and controls, leaving context open."""
         if self._detached:
@@ -351,7 +365,9 @@ class LinePickerWidget(InteractiveMplWidget):
         """Discard presentation-only gestures on focus loss, hide or Escape."""
         if a1 is not None:
             if a1.type() in (QtCore.QEvent.Type.FocusOut, QtCore.QEvent.Type.Hide):
-                self.cancel_preview()
+                # A page switch must not repaint the retained canvas without a gesture.
+                if self._picker.selected_role is not None:
+                    self.cancel_preview()
             elif (
                 isinstance(a1, QtGui.QKeyEvent) and a1.key() == QtCore.Qt.Key.Key_Escape
             ):

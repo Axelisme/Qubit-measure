@@ -446,17 +446,20 @@ def plan_template(  # noqa: PLR0913  # tolerated: seven independent inputs with 
     """Convert one C1 template to C3 evolution and C6 readout inputs.
 
     settings is the immutable FTF resource, snapshot supplies live fixed-unit DC
-    values, and template has point arrays in ticks/MHz/degrees, interpreted with time_base. Support rounds to
-    nearest 2 ns, ties even, without changing the common carrier origin. The
-    latest active readout-generator block per point ends evolution. Earlier
+    values, and template has point arrays in ticks/MHz/degrees, interpreted with
+    time_base. Ordinary drives and readouts use compiled timing without snapping
+    to the fast-flux grid. The latest active readout-generator block per point
+    ends evolution. Earlier
     readout blocks with their own triggers are projective reads; untriggered
     blocks are cavity drives. Convert each ADC window to device time for
     pairing with block intervals, including ringdown. The last intersecting
     block owns the window. All intersecting blocks contribute their pulses.
     A window entirely before all pulse blocks can use an unobserved event
     for receiver-only output without creating a projection.
-    Bound fast-flux generators pass through per-loop delay and multi-exponential
-    filtering, with 2 ns waveform samples and 1e-3 Phi0 midpoint bath levels.
+    Only fast-flux pulse endpoints snap to the nearest 2 ns (ties to even),
+    without changing the common carrier origin. Bound fast-flux generators pass
+    through per-loop delay and multi-exponential filtering, with 2 ns waveform
+    samples and 1e-3 Phi0 midpoint bath levels.
     Ideal constant platforms omit continuous samples to retain sudden switching.
     Filtered or varying envelopes provide continuous samples for engine routing.
     Flux endpoints and envelope knots join cavity boundaries and projection starts.

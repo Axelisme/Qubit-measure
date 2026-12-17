@@ -1,4 +1,4 @@
-"""Exact dissipative DC channels and midpoint-held nonzero-carrier propagation."""
+"""Exact dissipative DC channels and phase-aware nonzero-carrier propagation."""
 
 from dataclasses import dataclass
 
@@ -30,6 +30,48 @@ def _midpoint_steps(
     curvature = drive_rate * (2 * np.pi * frequency) ** 2
     curvature_steps = duration * np.cbrt(curvature / (24 * _MESH_ERROR_SCALE))
     return max(1, int(np.ceil(max(carrier_steps, curvature_steps))))
+
+
+def _phase_aware_unitary(
+    h0: NDArray[np.complex128],
+    x: NDArray[np.complex128],
+    y: NDArray[np.complex128],
+    phase: float,
+    omega: float,
+    duration: float,
+) -> NDArray[np.complex128]:
+    """Build one bathed step from a midpoint-centered interaction-picture correction.
+
+    h0, x, and y are in GHz; omega is signed radians/ns and duration is ns.
+    """
+    midpoint = h0 + np.cos(phase) * x + np.sin(phase) * y
+    eigenvalues, eigenvectors = np.linalg.eigh(2 * np.pi * midpoint)
+    carrier = np.pi * np.exp(1j * phase) * (x - 1j * y)
+    carrier = eigenvectors.conj().T @ carrier @ eigenvectors
+    delta = eigenvalues[:, None] - eigenvalues[None, :]
+
+    # np.sinc(q) is sin(pi*q)/(pi*q); these arguments encode sin(z)/z.
+    a = (
+        duration
+        * carrier
+        * (
+            np.sinc((delta + omega) * duration / (2 * np.pi))
+            - np.sinc(delta * duration / (2 * np.pi))
+        )
+    )
+    correction = a + a.conj().T
+    correction_values, correction_vectors = np.linalg.eigh(correction)
+    correction_unitary = (
+        correction_vectors * np.exp(-1j * correction_values)
+    ) @ correction_vectors.conj().T
+
+    half_phase = np.exp(-0.5j * eigenvalues * duration)
+    propagator = (
+        eigenvectors
+        @ (half_phase[:, None] * correction_unitary * half_phase[None, :])
+        @ eigenvectors.conj().T
+    )
+    return np.asarray(propagator, dtype=np.complex128)
 
 
 @dataclass(frozen=True)
@@ -127,10 +169,13 @@ def low_carrier(frequency_ghz: NDArray[np.float64]) -> NDArray[np.bool_]:
 class SlowEnvelopeKernel:
     """Single constant-tone full-Hamiltonian propagation, without RWA.
 
-    The nonzero-carrier grid starts at the source's configured subdivisions
-    per period (default 20). Refine it for the drive's local midpoint quadrature
-    error and, for a grouped bath, the owner's segment transfer-split estimate.
-    Each unitary is surrounded by the owner's secular bath half-steps.
+    For nonzero-carrier rows with a bath, the grid uses the source's configured
+    carrier subdivisions per period (default 20), with the grouped bath owner's
+    transfer-split estimate as a lower bound, without midpoint-curvature
+    refinement. Each bathed unitary retains the within-step carrier phase in a
+    centered interaction picture between the owner's secular bath half-steps.
+    Bath-free nonzero-carrier rows use the midpoint unitary and its
+    curvature-refined grid.
     Dissipative DC instead exponentiates the complete constant Lindblad generator
     on row-major densities, without bath splitting; bath-free DC uses one unitary.
     The DC density channel stores O(M**4) complex values for M levels.
@@ -234,9 +279,17 @@ class SlowEnvelopeKernel:
                 drive_rate = float(
                     4 * np.pi * (np.linalg.norm(x, 2) + np.linalg.norm(y, 2))
                 )
-                steps = _midpoint_steps(
-                    duration, frequency, int(key["segments"]), drive_rate
-                )
+                if bath is None:
+                    steps = _midpoint_steps(
+                        duration, frequency, int(key["segments"]), drive_rate
+                    )
+                else:
+                    # The phase-aware unitary integrates the within-step drive
+                    # difference, so its scalar-bath grid keeps only the
+                    # configured carrier subdivisions. Grouped transfer below
+                    # still imposes the bath owner's original split estimate.
+                    carrier_steps = duration * abs(frequency) * int(key["segments"])
+                    steps = max(1, int(np.ceil(carrier_steps)))
                 if bath is not None and model.coherence_groups:
                     # ADR-0078: the free Bohr/transfer commutator survives as
                     # the carrier approaches DC. Keep the owner's T*h² term.
@@ -256,8 +309,12 @@ class SlowEnvelopeKernel:
             unitaries = []
             for step in range(steps):
                 theta = phase + omega * dt * (step + 0.5)
-                h = h0 + np.cos(theta) * x + np.sin(theta) * y
-                unitaries.append(expm(-2j * np.pi * dt * h))
+                if bath is None:
+                    h = h0 + np.cos(theta) * x + np.sin(theta) * y
+                    unitary = expm(-2j * np.pi * dt * h)
+                else:
+                    unitary = _phase_aware_unitary(h0, x, y, theta, omega, dt)
+                unitaries.append(unitary)
             u = np.asarray(unitaries, dtype=np.complex128)
             u.setflags(write=False)
             half_step = bath.lab_step(model, dt / 2) if bath is not None else None

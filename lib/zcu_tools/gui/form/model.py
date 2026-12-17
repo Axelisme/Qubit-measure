@@ -224,8 +224,7 @@ class Display:
     of the editor only: its value and defaults stay in the input, it is still
     validated, and the description still lists it. group names a foldable
     display group within the field's model level, such as "Advanced"; the
-    description supplies the field group name and the editor draws the
-    level's groups after its ungrouped fields. None leaves the field
+    editor places the group at its first visible member. None leaves the field
     ungrouped; an empty name raises ValueError here. Groups never change
     validation, defaults, choices or input.
     selector=False hides the dropdown, retaining its description and active
@@ -904,8 +903,9 @@ class FormState[F: FormModel]:
     def reset(self, base: FormInput[F]) -> None:
         """Replace input/base with detached base and notify once when changed.
 
-        A different form class raises ValueError. Discard/accepted Apply choose
-        when to call this; reset does not evaluate, submit or change revision.
+        base must use the current form class, or ValueError is raised. Reset
+        does not evaluate, submit or change revision. Callback exceptions
+        propagate after installation and stop further notification.
         """
         if base.model is not self._model:
             raise ValueError("Cannot reset to a different form model class")
@@ -927,10 +927,11 @@ class FormState[F: FormModel]:
     def subscribe(self, callback: Callable[[], None]) -> Callable[[], None]:
         """Register a plain post-write/reset callback and return unsubscribe.
 
-        Unsubscribe is idempotent. Callbacks run synchronously and can observe
-        installed input. Individual callback failures log a traceback and do not
-        roll back input or prevent later subscribers or host publication.
-        No Qt signals, lifecycle controller or owner adapter is created.
+        Unsubscribe is idempotent. The callback takes no arguments and runs
+        synchronously after state changes. Writes, restores and presentation
+        commands log callback failures and continue delivery. On reset, the
+        first callback error propagates and stops delivery; the new state is
+        already installed.
         """
         self._callbacks.append(callback)
         active = True

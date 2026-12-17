@@ -100,7 +100,7 @@ class SelectedInput:
 
 
 # The decision set is separate from the shared inventory (ADR-0072).
-# ADR-0078 (Family retention) adds verified advantage scenes to the baseline.
+# ADR-0096 (Family retention) adds verified advantage scenes to the baseline.
 PARETO_DEFAULT_NAMES = frozenset(
     {
         "idle_coherence",

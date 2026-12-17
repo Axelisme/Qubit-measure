@@ -10,6 +10,7 @@ from qtpy.QtWidgets import (
 )
 from ruamel.yaml.error import YAMLError
 
+from zcu_tools.gui.app.analysis_project import default_output_name
 from zcu_tools.gui.app.analysis_project.export_fields import (
     EntryQubitFields,
     SavePathField,
@@ -49,6 +50,7 @@ class DispersiveExportBox(QGroupBox):
                 replace_title="Replace output?",
                 accessible_name="Output",
             ),
+            default_name=self._default_name,
             on_changed=self._scope.callback(self.reset_message),
         )
         self._entry_fields = EntryQubitFields(
@@ -69,6 +71,10 @@ class DispersiveExportBox(QGroupBox):
     def dispose(self) -> None:
         """Retire chooser and form callbacks before window teardown."""
         self._scope.close()
+
+    def _default_name(self) -> str:
+        onetone = self._ctrl.state.onetone
+        return default_output_name(onetone.name, "_dispersive.json") if onetone else ""
 
     def _refresh(self) -> None:
         reason = self._entry_fields.blocking_reason

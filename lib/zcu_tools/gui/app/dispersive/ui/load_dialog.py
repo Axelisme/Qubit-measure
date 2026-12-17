@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 from numpy.typing import NDArray
 from qtpy.QtWidgets import QWidget
@@ -38,18 +40,27 @@ class LoadOnetoneDialog(NativeSpectrumDialog):
         parent: QWidget | None = None,
         *,
         experiments: frozenset[str],
+        recorded_device: Callable[[Container], str | None],
         location: LoadLocation | None = None,
     ) -> None:
-        """Use the frame's first device by default, without reading another file.
+        """Offer predictor devices and prefer the native file's recorded instrument.
 
         experiments contains the exact native run names accepted by Skip.
+        recorded_device reads the scanned instrument, or returns None to use the
+        first available name from frame.
         location restores the chooser directory or folder cursor without
         previewing.
         """
         self._frame = frame
         names = tuple(frame.devices)
         choices = DeviceChoices(names, default=names[0] if names else "", closed=True)
-        super().__init__(choices, experiments, parent, location=location)
+        super().__init__(
+            choices,
+            experiments,
+            parent,
+            recorded_device=recorded_device,
+            location=location,
+        )
         self.setWindowTitle("Load one-tone spectrum")
 
     def _source_load_notice(

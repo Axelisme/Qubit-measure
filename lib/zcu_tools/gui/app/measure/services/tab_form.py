@@ -1,4 +1,4 @@
-"""Measure policy for one headless FormState and its fixed source lifetime."""
+"""Measure policy for a tab's FormState and its explicitly captured sources."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ _logger = getLogger(__name__)
 
 @dataclass(frozen=True)
 class TabFormSources:
-    """One owner-captured source used from Open or Reset until the next Reset.
+    """One source capture installed by Open, Refresh or Reset.
 
     env borrows fixed parameter/library snapshots and detached cached device infos.
     source_basis describes their provenance; empty means no revision provenance
@@ -110,10 +110,12 @@ class _FormContent:
 class TabFormResource:
     """Own a tab's inputs and captured sources independently of any frontend.
 
-    Open and explicit Reset capture once. Input/describe/preview/result/accept do
-    not refresh sources. Only current valid input may be accepted. Frontends
-    send commands here; editor_state lends the current FormState for reading
-    and subscribing only. Owner-sequence use is required. Mutation guards and
+    Open captures once without reading devices. Refresh replaces the capture
+    but preserves authored input; Reset replaces both the capture and the input.
+    Reads, edits and
+    acceptance do not refresh sources. Only current valid input may be accepted.
+    Frontends send commands here; editor_state lends the current FormState for
+    reading and subscribing only. Owner-sequence use is required. Mutation guards and
     notification reentrancy apply before editing; revocation permanently
     invalidates retained handles.
     """
@@ -124,18 +126,24 @@ class TabFormResource:
         *,
         capture: Callable[[Mapping[str, str] | None], TabFormSources],
         mutation_allowed: Callable[[], bool],
+        read_devices: Callable[[], None] = lambda: None,
         notification_active: Callable[[], bool] = lambda: False,
         initial: Mapping[str, JsonValue] | TabInput | None = None,
     ) -> None:
         """Prepare default input using one capture before exposing the resource.
 
-        make_form builds a definition from the newly captured context on Open
-        and Reset. The caller binds its template catalog before returning it.
-        Only the history-tab caller may return FormFactoryFailure instead of a
+        make_form builds a definition from the newly captured context on Open,
+        Refresh and Reset. The caller binds its template catalog before returning
+        it. Only the history-tab caller may return FormFactoryFailure instead of a
         Form. Open then keeps an unavailable resource; Reset re-raises that
         failure and publishes its new reason while no Form exists. Other reads
         or edits requiring Form input raise NOT_VALID. No empty Form is created.
-        capture accepts one-shot named alias overrides, or None for global rows.
+        capture uses published values and accepts one-shot named alias overrides,
+        or None for global rows. read_devices synchronously updates device
+        observations before Refresh or Reset recaptures, even without an active
+        context or when Reset has no Form to replace. Open does not call it.
+        Its precondition errors propagate before the tab changes; omission
+        performs no hardware I/O.
         mutation_allowed is the app busy/control policy; notification_active
         reports notifications in other tab resources. Neither callback may do
         hardware I/O. initial optionally supplies fixed FormInput {data,selections}
@@ -146,6 +154,7 @@ class TabFormResource:
         input; capture/default failures propagate without a resource.
         """
         self._capture = capture
+        self._read_devices = read_devices
         self._make_form = make_form
         self._mutation_allowed = mutation_allowed
         self._notification_active = notification_active
@@ -217,7 +226,7 @@ class TabFormResource:
 
     @property
     def env(self) -> FormEnv:
-        """Borrow the fixed environment read-only; only Reset replaces it."""
+        """Borrow the current environment read-only; Refresh and Reset replace it."""
         self._require_open()
         return self._sources.env
 
@@ -227,10 +236,9 @@ class TabFormResource:
 
         This is the same object the resource edits, not a copy or mirror, so an
         editor built over it shows every committed write, and its subscription
-        fires on each one. A command that replaces the input, such as Reset,
-        installs a new FormState: watch this resource through subscribe and
-        re-read the property afterwards. All form writes and Reset go through
-        the resource's commands. Calling
+        fires on each one. Refresh and Reset install a new FormState: watch
+        this resource through subscribe and re-read the property afterwards.
+        All mutations go through the resource's commands. Calling
         state.write or state.run_command on the lent state bypasses busy,
         lifetime and notification guards and subscriber publication, breaking
         this contract.
@@ -500,7 +508,7 @@ class TabFormResource:
         return self._form.module_input_kind(self.input, path)
 
     def read_module(self, path: FormWritePath) -> ModuleValues:
-        """Read one core module field using the fixed Open/Reset capture.
+        """Read one core module field using the current capture.
 
         path contains str core field names and int original model-list indexes,
         not inline leaf paths. Unknown/inactive paths raise FormPathError;
@@ -559,19 +567,20 @@ class TabFormResource:
             return dropped
 
     def refresh_sources(self, *, aliases: Mapping[str, str] | None = None) -> None:
-        """Recapture sources and revalidate without changing any authored input.
+        """Read devices, recapture sources and revalidate without changing input.
 
         Call on the owner thread. aliases optionally overrides named bindings
         for this capture only; it never changes the global table. Expression
         drafts, explicit selections, resolved direct defaults and their original
         seed sources/metadata stay intact, including invalid input. Hidden and
         expression requiredness follow the newly captured branch without reseeding.
-        Subscribers receive one publication
-        and can preview against the new capture. Capture or form-factory failures
-        preserve the previous input, definition and sources. Busy, revoked and
-        notification-reentrant calls raise CfgPreconditionError.
+        Subscribers receive one publication and can preview against the new capture.
+        Device admission or reads can raise FailedPreconditionError (device_busy
+        or device_read_failed). Device, capture and factory failures preserve the
+        previous input, definition and sources. Busy, revoked and notification-
+        reentrant tab commands raise CfgPreconditionError before device reads.
         """
-        with self._mutation():
+        with self._mutation(read_devices=True):
             sources = self._capture(aliases)
             form = self._make_form(FormContext(sources.env.parameters))
             if isinstance(form, FormFactoryFailure):
@@ -588,17 +597,18 @@ class TabFormResource:
             self._notify()
 
     def reset(self, *, aliases: Mapping[str, str] | None = None) -> None:
-        """Capture sources once and replace input with fresh authored defaults.
+        """Read devices, then replace sources and input with fresh defaults.
 
-        aliases optionally overrides named bindings for this capture only. It is
-        neither retained as an override nor written to the global alias table.
-        Capture/factory/default failures preserve the old shape, input and source.
-        For an unavailable history resource, any preparation failure updates the
-        visible reason and propagates unchanged; success installs the first real Form.
-        A successful Reset replaces shape and defaults together. Busy, revoked
-        and notification-reentrant calls raise CfgPreconditionError.
+        On the owner thread, aliases optionally overrides bindings just for this
+        capture; it is not written to the global table. Device admission or reads
+        can raise FailedPreconditionError (device_busy or device_read_failed).
+        Device, capture, factory and default failures preserve shape, input and
+        sources. Device rejection also preserves an unavailable history resource's
+        reason. For such a resource, capture, factory or default failure updates
+        the visible reason and propagates; success installs the first real Form. Busy, revoked and notification-reentrant tab commands
+        raise CfgPreconditionError before device reads.
         """
-        with self._mutation():
+        with self._mutation(read_devices=True):
             try:
                 sources = self._capture(aliases)
                 form = self._make_form(FormContext(sources.env.parameters))
@@ -622,7 +632,7 @@ class TabFormResource:
         self._require_command(editing=True)
 
     def subscribe(self, callback: Callable[[], None]) -> Callable[[], None]:
-        """Watch committed writes/Reset; return idempotent unsubscribe.
+        """Watch Form publications, including Refresh and Reset; return idempotent unsubscribe.
 
         No initial callback is delivered. Observations are allowed during delivery;
         mutation, acceptance and lifetime changes are not. Subscriber exceptions
@@ -672,11 +682,13 @@ class TabFormResource:
             )
 
     @contextmanager
-    def _mutation(self) -> Generator[None]:
-        # One guard spans installation, editor callbacks and resource publication.
+    def _mutation(self, *, read_devices: bool = False) -> Generator[None]:
+        # Device observations can notify subscribers synchronously too.
         self.require_mutation_allowed()
         self._notifying = True
         try:
+            if read_devices:
+                self._read_devices()
             yield
         finally:
             self._notifying = False
@@ -696,9 +708,20 @@ class TabFormResources:
     its public commands; they do not construct or retire editable state.
     """
 
-    def __init__(self, *, mutation_allowed: Callable[[str], bool]) -> None:
-        """Inject the application tab busy/control policy, evaluated per command."""
+    def __init__(
+        self,
+        *,
+        mutation_allowed: Callable[[str], bool],
+        read_devices: Callable[[], None] = lambda: None,
+    ) -> None:
+        """Inject per-tab edit admission and the pre-recapture device read command.
+
+        mutation_allowed receives the tab ID before each edit command.
+        read_devices updates published device observations on the owner thread
+        and raises on conflict or driver failure. Omit it for no hardware I/O.
+        """
         self._mutation_allowed = mutation_allowed
+        self._read_devices = read_devices
         self._resources: dict[str, TabFormResource] = {}
 
     def create[C: ConfigBase](
@@ -713,7 +736,7 @@ class TabFormResources:
 
         tab_id is a nonempty new app identity. make_form builds a catalog-bound
         definition or an explicit history-only FormFactoryFailure; capture reads
-        published sources on Open/Reset only. initial
+        published sources at Open and on explicit Refresh or Reset. initial
         is native Form input JSON or opaque TabInput, never a cfg/result. Owner
         thread only; caller retains input, pool owns the resource. Duplicate/empty
         identities raise ValueError; preparation failures leave no association.
@@ -730,6 +753,7 @@ class TabFormResources:
             initial=initial,
             mutation_allowed=lambda: self._mutation_allowed(tab_id),
             notification_active=self._notifications_active,
+            read_devices=self._read_devices,
         )
         self._resources[tab_id] = resource
         return resource

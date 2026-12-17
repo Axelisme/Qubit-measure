@@ -1,222 +1,46 @@
-# Six independent fluxonium cavities
+**讀者：** framework-dev、lab-author、agent。組裝六個獨立的腔，判斷編譯後的 tone 與 ADC 會進哪一個腔。
 
-**Readers:** framework-dev, lab-author, agent. Build and acquire six independent cavities through the normal simulation SoC.
+# Six-fluxonium 環境
 
-[ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#真實-acquire-與模擬邊界) keeps
-simulation admission in the Program mixin. Six validates the compiled generator
-events and ADC routes against [its own wiring](#routing-and-acquisition).
-[ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md) governs routing history, preparation lifetimes and raw sampling ownership.
-[ADR-0084](../../../../../docs/adr/0084-simulation-integer-time-base.md) defines integer request timing and physical-time conversion.
+[`zcu_tools.simulators.six_fluxonium.environment.six_fluxonium`](runtime.py) 接受 [Six YAML 或已驗證的 `SixFluxoniumSettings`](../config/README.md)及 caller 提供的 [board `soccfg`](../../README.md#物理模擬環境)。回傳一個 `SimulationEnvironment`；組裝不預先演化、不開硬體。工廠把 [YAML 宣告的 DC 來源](../config/README.md#六個電路與接線)組成有位址的 `FakeDevice`，不建模 local 串擾。每個電路獨立演化，沒有聯合 Hilbert space 或 fast flux。操作員從 [Lab 啟動與取數指引](../../../../../zcu_lab/simulation_envs/six_fluxonium/README.md)選路；清理與重新連線依[共用環境契約](../../README.md#environment-ownership)及 [ADR-0097](../../../../../docs/adr/0097-simulation-environment.md#獨立模擬的組裝與清理)。
 
-`six_fluxonium(configuration, *, soccfg, workers=1, clock=None, truth_log=None, history=None, families=None)` accepts `SixFluxoniumSettings` or a YAML path and
-returns `SimulationEnvironment`. The builder creates seven addressed FakeDevices
-in A, `Q1_bias` through `Q6_bias` and `coil_bias`. Each local line affects only
-its own circuit. The shared coil affects all six, with each circuit's own
-current offsets and periods. There is no local-line crosstalk, joint Hilbert
-space or fast-flux input. Construction does not evolve states, warm numeric
-caches or open hardware. Required `soccfg` comes from caller-owned board YAML
-through `program.load_soccfg`. It supplies the mux and ordinary channel
-capabilities independently of the physical model settings.
+每輪 [`SixFluxoniumSource.snapshot()`](runtime.py) 記七個原生電流與完整六系統設定身分。[`reduced_flux`](runtime.py) 用 `(I_coil - coil_offset)/coil_period + (I_local - offset)/period` 算各顆的約化磁通；前項共用同一 coil 電流，各顆用自己的 offset 和 period。Six 把結果交成每個 single source 的 `offset_phi0`，並將 `flux_per_unit` 設為零，避免再加一次 local 電流的貢獻。Coil 改動也會更新數值準備。移除或更名 registry 項目不換掉已綁定的 driver，也不恢復 startup 值。Program 的取數接縫與逐輪輸入見 [ADR-0072](../../../../../docs/adr/0072-module-boundaries.md#真實-acquire-與模擬邊界)和 [ADR-0097](../../../../../docs/adr/0097-simulation-environment.md#每輪輸入)。
 
-Every round captures all seven native currents without changing the devices.
-The six owner computes `(I_coil - coil_offset)/coil_period +
-(I_local - offset)/period` for each circuit. It passes that fixed reduced flux
-as the corresponding `SingleFluxoniumSource`'s `offset_phi0`, with zero
-`flux_per_unit` and a single-value local-current snapshot. The single backend's
-schema and physics stay unchanged. Its preparation keys include the resulting
-settings and local snapshot, so changing either contribution refreshes physics.
-The outer `EnvironmentSnapshot` retains all seven raw currents and the full
-six-system settings identity. Bound drivers survive registry removal or rename;
-no acquisition restores startup currents.
-
-The environment needs no cleanup; see [environment ownership](../../README.md#environment-ownership).
-Optional `env.close()` after acquisitions finish releases the six backends and closes all seven DC drivers. Delivered raw sources retain their
-noiseless ADC inputs after later acquisitions and backend close.
-
-Pass `history=RoutingHistory()` from `zcu_tools.simulate.routing` to lend one
-history to all six model sources, including rebuilt sources. Closing the backend
-does not clear borrowed history. With `history=None`, each source owns a separate
-history. After acquires drain, `history.clear()` forces fresh solves without
-resetting sampling streams, simulated time or model caches.
-`families={"t4", "dop853"}` restricts every cavity's evolution spans, including
-projective continuations. Each single-cavity source passes the allowlist to
-`routing.evolve` and `routing.reuse`. Unknown names raise at construction.
-Routing never falls back outside the allowlist. If no allowed candidate can
-run, acquire raises; a checked but executable accuracy refusal can still run
-with a warning. Omitting both keywords keeps default routing. The factory does
-not expose per-segment instructions. Neither control belongs in physical YAML
-or program cfg.
-
-`workers` selects each cavity Engine's parallel width across timelines and
-keeps the direct-call default of 1. Values below 1 raise `ValueError` through
-Engine. The six sources prepare one after another, not in parallel; worker pools
-exist only during multi-timeline evolution. No sixfold worker pool runs at once.
-GUI startup reserves one host CPU, uses at least one worker, and starts
-[background compilation](../../README.md#background-compilation).
-Tests, benchmarks and research keep the serial factory default. The startup
-policy is defined in [ADR-0069](../../../../../docs/adr/0069-experiment-core-and-frontends.md#顯式-cfg-與裝置環境).
-
-## Debug capture
-
-`numerics.debug_capture` defaults to false. Enable it to publish one frozen
-Engine-input and route manifest after each admitted acquire, including failure.
-Every evolve in that acquire shares the same buffer. Telemetry can remain off.
-When enabled, telemetry stores the published basename in `capture_file`,
-or null when capture is off or publication fails. Capture writes run before
-summary construction and outside binding's measured wall time.
-See the [shared switch contract](../../README.md#debug-capture) for empty
-captures, retention and the cache directory.
-
-## Acquire telemetry
-
-`numerics.telemetry.enabled` defaults to true. The environment writes one
-bounded `routing-*.jsonl` row after each admitted acquire. Set `directory` to
-choose the output directory; null selects project-root `.sim_telemetry`.
-All six sources, routed groups and projective spans contribute to one row.
-The row contains compile, evolution, ADC/readout and in-acquire raw materialization
-time, including elapsed time through failures. See the shared contract below
-for unentered stages. Successful materialization from a later raw getter appends a
-[supplemental timing record](../../README.md#acquire-telemetry).
-`complete` comes from the binding's `AcquireOutcome`: normal partial Stop is true,
-while exceptions are false. Writer I/O failures warn once and do not change the
-acquire result. Disabling the policy suppresses writes; evolution still collects
-its per-call diagnostics. The shared fields, common default directory, separate
-analysis setup and file budget are described in the
-[telemetry contract](../../README.md#acquire-telemetry).
-
-## Cache budgets
-
-Top-level `numerics.routing_cache_bytes` sets the environment-wide routing-facts
-allowance, required in YAML. The example uses 4 MiB. Each Engine receives one sixth, rounded down, with at
-most five bytes unused. Zero disables routing retention. The value is a
-nonnegative integer without a fixed upper bound. Routing reuse also requires
-the same source instance.
-
-Engine numerical preparations and ADC solvers are local to their current work.
-Single sources retain loss-independent structure and their complete preparation
-under the [single-source lifetime contract](../../single_fluxonium/environment/README.md#reuse-and-lifetime).
-Models, complete preparations, scratch and GUI/native allocations are outside
-the routing cap. It is not a process RSS limit.
+六腔依序準備，[與單腔相同的 `workers` 選項](../../single_fluxonium/environment/README.md#執行資源)只決定每個 Engine 的寬度，不決定並行腔數。`history` 若有給，由六個來源及後續重建借用；省略則每腔各自持有。`families` 套用到各腔，只允許指定的 evolution 族。借用 history 的壽命及 allowlist 的失敗條件，同 [Single 的 Python 接縫](../../single_fluxonium/environment/README.md#reuse-and-lifetime)。
 
 ## Routing and acquisition
 
-The YAML mux generator binds the six configured mux ADCs. Each qubit's
-microwave generator controls only that qubit. The YAML pulse generator binds
-its separate pulse ADC for single-tone sweeps. All other channels stay unbound.
-At every point, each incident tone and ADC trigger selects the nearest bare
-cavity by absolute frequency difference. Distances tied within 1e-9 MHz raise
-`ValueError`; the tolerance covers floating subtraction only.
+1. 一次 request 選 pulse 或 mux 路。Mux generator 綁六個 mux ADC；pulse generator 綁自己的 pulse ADC。微波 generator 的 transport admission 不表示它會產生讀出，每個微波 generator 只控制自己的電路。未配置的通道不綁。
+2. [Six routing](routing.py) 按每點每個 tone 和 ADC trigger 的頻率找最近的**裸腔**，不是用 ADC 編號、tone 宣告順序或 dressed shift。到兩個腔的距離相差在 `1e-9 MHz` 內就拒絕，這只吸收浮點相減的誤差，不是硬體頻帶寬度。單個 ADC 在同一點的所有讀出須觀察同一腔；pulse 掃描可跨越全部六個腔。
+3. 只切 request 實際出現的路由組合。每個腔收到分派給它的控制、tones 及完整 ADC 觀察集合。缺 terminal、未觸發的早期腔驅動或未綁控制在演化前拒絕。Six 先完成所有來源的 [Single preflight](../../single_fluxonium/environment/README.md#同一腔的-adc-組裝)，再各自準備。各腔可有不同的 readout layout；同腔多 ADC 依 [共用 planner 的配窗與事件軸](../../README.md#shared-readout-planning)準備同一物理事件鏈，不共用 receiver noise。
+4. 各腔的結果回填原點與 ADC 次序。Pulse ADC 固定使用 Q1 的 receiver 校準；腔體與 incident-field 校準隨 tone 路由。`prepare_readouts` 的殘場警告使用 acquire 原點號，不用分組中的 row 編號。要調各腔的續算門檻，見 [Single 的 pruning 近似與診斷](../../single_fluxonium/environment/README.md#投影近似)。
 
-Routing follows frequency, not ADC index or tone declaration order. A pulse sweep
-can cross all six cavity partitions. Multiple coherent tones assigned to one
-cavity enter its existing single-cavity ADC model together. ADCs observing the
-same cavity at the same point share state populations and jump histories.
-Independent cavities draw separate streams. QICK retains ADC declaration order,
-normalization, software-round averaging and companion sums from decimated traces.
-
-A request uses either the pulse route or mux routes. All reads of one ADC at one
-point must select the same cavity. Untriggered cavity drives, missing terminal
-tones, unbound controls and ambiguous frequency assignments fail before evolution.
-Triggered nonterminal blocks follow their tones into each cavity's complete
-observation set. Single's public `preflight` owns classification and validates
-every ADC/template layout. Six completes preflight for all routed sources
-before any density evolution or sampling. A source requires equal projective
-counts and per-ADC/event grid counts across its templates. Conflicts name the
-ADC, templates and layouts. Different sources may have different topologies.
-
-Each cavity prepares one complete projection history through single's public
-`prepare_readouts`. An ADC may omit herald or terminal observations without
-losing their logical event identity. ADC starts every read from vacuum.
-The [ADC residual-field diagnostic](../../../simulate/adc/README.md#residual-field-between-reads)
-runs once per cavity preparation and reports original acquire point numbers,
-not cavity group row numbers. Residual fields do not affect simulated IQ or
-qubit evolution.
-ADCs observing the same event share its
-CTMC path. Independent cavities keep separate histories and sampling streams.
-Projection uses rank-1 DC energy states, not groups inferred from IQ separation.
-ADC jumps during herald affect IQ but do not feed back into later evolution.
-This does not add MIST or data-dependent feedback for active reset. The shared
-[readout planner](../../README.md#shared-readout-planning)
-pairs each ADC window with block intervals using that receiver's calibrated
-flight time.
-Each qubit's `numerics.projection_prune_floor` controls continuation at each point.
-It requires a finite `0 <= floor < 1`; the example supplies `1e-9`.
-A source state below the floor at a point uses an identity transition row there,
-approximating it as staying in that state. Zero gives the exact chain.
-No probability is discarded or renormalized. Path total variation from the exact
-chain is at most the sum of that point's `uncontinued_probability` across
-transitions, reported by single's projection diagnostics.
-The pulse ADC uses Q1's receiver gain, offset, phase, time of flight and noise PSD.
-Its physical cavity and incident-field calibration follow the frequency route.
-Q1's seed selects the environment root stream. The largest per-qubit
-`numerics.time_scale` multiplies the round's physical duration, computed from reps
-and every point's timeline plus relaxation. All six default to 1.0 (physical
-time); all must be zero to disable waiting. Stop interrupts pacing at 10 ms checkpoints.
+組裝使用 Q1 的 seed 作環境 root。Round pacing 取六個 `numerics.time_scale` 的最大值；各顆預設為 1，要略過等待則全設為 0。Program 維護 [round 時長與 pacing 的 Stop 檢查](../../../program/v2/simulation/README.md#round-pacing)。整數 tick 契約見 [ADR-0084](../../../../../docs/adr/0084-simulation-integer-time-base.md#時間契約)，raw 與 integrated 的交付邊界見 [ADR-0094](../../../../../docs/adr/0094-simulation-readout.md#integrated-raw)。
 
 ### Readout photon limit
 
-Each routed cavity uses the same
-[critical and steady-state photon formulas](../../single_fluxonium/environment/README.md#readout-photon-limit)
-as single fluxonium, evaluated at its own DC point. At each readout start,
-check only levels with at least 1% population. For each such level `k`,
-compare `n_bar,k` with its own limit `n_max,k = c_k × n_crit,k`. Each cavity
-has its own per-level calibration `c_k`, not a YAML option. A level without a
-calibrated value uses `c_k = 1`. A mux acquire does not add photon counts from
-different cavities or count a cavity again for another ADC.
-
-If any checked level has `n_bar,k > n_max,k`, acquire end emits one
-`UserWarning` per exceeding cavity. It names the cavity (Q1–Q6) and the
-level with the largest `n_bar,k / n_max,k` across the acquire. It reports
-that level's photon count, limit, strictest neighboring level and gain scale
-`sqrt(n_max,k / n_bar,k)`. It also lists the peak population of each level
-that reached 1% at a readout start.
-
-## Independent coherence drift
-
-Each `qubits.Q1..Q6.drift` section accepts the single-fluxonium log-OU settings.
-For example, `qubits.Q2.drift.q_cap: {sigma: 0.15, tau_s: 3600.0}` varies only
-Q2's capacitive quality factor. Sigma is the stationary standard deviation of
-ln(loss); tau_s is correlation time in seconds. Selected YAML losses must be
-positive. Omit a parameter to keep it constant, or omit/null the section to
-disable that qubit's drift. Drift-off preserves the existing sampling streams.
-
-The environment derives separate drift streams from its Q1 root seed and stable
-Q1..Q6 identities, regardless of YAML mapping order or ADC routing. Per-qubit
-seeds do not override that root. Each environment starts at the YAML losses.
-Admission samples every enabled qubit at the same simulated time, before request
-construction. All points, routed receivers and software rounds then use that
-acquisition's frozen losses. The public `SixFluxoniumSource.sources` tuple follows
-Q1..Q6 order and exposes the effective settings sent to each physical source.
-
-One `SimulationClock` serves the environment and all six sources. Only the outer
-binding credits a completed round's unscaled physical duration, once per round.
-The credit is `max(0, physical seconds - elapsed wall seconds)`, including pacing
-in elapsed time. Idle wall time advances naturally. Zero time scale skips waiting
-without losing physical time. Cancelled or failed rounds add no credit.
-Builder `clock=SimulationClock(monotonic=...)` injects wall seconds for offline use.
-
-Enabled qubits append one truth row each per acquisition to
-`~/.local/state/zcu-tools/simulation/six-fluxonium/<session>/truth.jsonl`.
-Builder `truth_log=Path(...)` selects another file. Rows include the shared session,
-`qubit` identity, `sim_now` in seconds, UTC `wall_time`, and effective losses.
-Truth I/O errors propagate at admission. No truth enters Run, GUI, MCP or Labber
-metadata. Drift-off writes nothing. A new environment resets its clock offset and
-drift state. Equal roots and acquisition time sequences reconstruct each qubit's
-trajectory.
+按[共用光子數公式與逐腔校準](../../README.md#dispersive-readout-photon-limit)檢查，警告用 Q1–Q6 指出超限的實體腔。Mux 時不跨腔加總，也不因有另一個 ADC 觀察同一腔而重複計數。
 
 ## Bounded statistics
 
-The backend partitions only routing patterns present in the request. It prepares
-independent cavity histories and ADC responses on those point subsets.
-Integrated mode represents each cavity with a marginal category axis whose
-counts sum to reps. Categories need not represent physical shot paths.
-The ADC owner's `cumulative_count_bins` preserves each sampled marginal count
-on shared sorted cumulative-count boundaries in at most
-`1 + sum(axis_sizes - 1)` bins. Each axis size is the maximum category count
-width for that cavity, with its retained level count as the minimum.
-Without projections, six 21-level circuits still use 121 bins, rather than
-`21**6` joint states. This summary represents marginal moments,
-not a cross-cavity joint quantum state or a physical joint-shot sample.
-Raw retains the complete independent sources through `IndependentRawShots`.
-Raw and decimated draws use the ADC owner's physical samplers, not that histogram.
-Terminal-only raw, integrated and decimated numeric outputs remain unchanged.
+Integrated 結果保留各腔的邊際類別 counts，各腔各點總數都是 reps。[`combine_integrated`](results.py) 用合併的累計 count 邊界接合各軸。每點至多 `1 + sum(axis_sizes - 1)` 個 bins；`axis_sizes` 取各腔最大類別軸寬，至少是保留能階數。沒有投影時，六個 21 階模型用 121 bins，不展開成 `21**6`。這是邊際統計的表示，不是聯合量子態，也不是聯合 raw shot 樣本。
+
+Raw 由 [`IndependentRawShots`](results.py) 保留各腔獨立的 ADC 輸入與原點映射，之後物化成原 request layout；環境關閉後仍可讀。Raw 與 decimated 都用 ADC 的物理抽樣，不從上述邊際 histogram 重建。Six 不使用 single standalone 的 raw plan memo。
+
+## Cache budgets
+
+頂層 `numerics.routing_cache_bytes` 是全環境的 routing facts 預算。每個 Engine 分六分之一，向下取整；設 0 不保留。預算不含 models、完整 preparation、scratch 或程序 RSS。Routing facts 只能用於[原 source instance](../../../simulate/routing.py)的重用。完整準備及每腔重建沿用 [Single 的局部壽命](../../single_fluxonium/environment/README.md#reuse-and-lifetime)與 [ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。操作記憶體的實測範圍另見 [Lab cache budget 指引](../../../../../zcu_lab/simulation_envs/six_fluxonium/field-guide.md#cache-residency-budgets)。
+
+## Independent coherence drift
+
+從[各顆的 `drift` 設定](../config/README.md#共用與逐電路設定)啟用獨立 log-OU。Seed 派自 Q1 的 root 和穩定的 Q1–Q6 身分，不依賴 YAML 順序、其他 qubit 的 seed 或 ADC 路由。關掉 drift 不改原取樣流；要重現各顆的漂移，須用相同 root seed 及相同的取數時刻序列。六個來源共用同一 `SimulationClock`，只有外層 binding 補一次完成輪的時間。有效損耗的更新次序依 [ADR-0097〈每輪輸入〉](../../../../../docs/adr/0097-simulation-environment.md#每輪輸入)。可從 [`SixFluxoniumSource.sources`](runtime.py) 的 Q1–Q6 順序查各來源收到的設定。
+
+啟用者各寫一筆至同一 session 的 `~/.local/state/zcu-tools/simulation/six-fluxonium/<session>/truth.jsonl`；`truth_log` 可指定其他路徑。逐筆用 `qubit` 區別，停用者不寫。[共用 truth writer](../../single_fluxonium/environment/drift.py)定義欄位與失敗條件；I/O 錯誤會在 admission 傳出。
+
+## Debug capture
+
+依[共用開關與 manifest 契約](../../README.md#debug-capture)啟用。只有頂層開關管理一個 buffer，六腔的 Engine 路由一起發布；巢狀 qubit 開關不各自發布。
+
+## Acquire telemetry
+
+一筆 [acquire summary](../../README.md#acquire-telemetry) 彙整全部來源、路由組與投影前綴、續接；不用巢狀設定產生逐腔 JSONL 列。

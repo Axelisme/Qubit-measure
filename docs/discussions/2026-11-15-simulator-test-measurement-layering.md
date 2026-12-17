@@ -7,6 +7,7 @@ related:
   - ../adr/0078-evolution-module-boundary.md
   - 2026-11-16-frozen-simulator-inputs.md
   - 2026-11-16-paired-engine-timing.md
+  - 2026-11-21-experiment-run-wall-time.md
   - ../../tools/README.md
   - ../../tests/README.md
 basis:
@@ -18,45 +19,20 @@ basis:
 
 ## 結論
 
-測試與量測分成 kernel、dispatch、序列、前端與 environment。入庫的 program → acquire benchmark 與成對計時的 acquire adapter 退休，計時改包 `Engine.evolve`。生效的規則、例子與除錯例外由 [ADR-0078](../adr/0078-evolution-module-boundary.md#模擬器的測試與量測分層不做-e2e) 擁有。
+2026-11-15，使用者要求前端和後端分開驗、kernel 和 dispatch 也分開驗。當時採用的分層另有序列和 environment。原入庫的 program → acquire benchmark 和成對計時的 acquire adapter 退休，後端比較改量 `Engine.evolve`。使用者選擇保留用手寫多段 `TimelineBatch` 驗序列的那一層；只有各層都重現不了的問題，才允許跑一次端到端（e2e）定位，不把腳本入庫或當驗收門檻。
 
-使用者選擇保留手寫多段 `TimelineBatch` 的序列層，沒有把後端測試縮成單段 kernel 與 dispatch。除錯時仍可跑一次 e2e 定位，但腳本不入庫，也不作驗收門檻。
+退休的是混合多層的模擬器 benchmark，不是禁止操作者跑完整 Run 診斷或確認速度。整實驗 Run 量表後來[另案入庫作診斷](2026-11-21-experiment-run-wall-time.md)，不當測試或 gate。該案的原牆鐘指標另[改為模擬核心耗時](2026-11-21-simulator-core-time.md)。[ADR-0096〈模擬器的測試與量測分層，不做 e2e〉](../adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)保存現行分層和整實驗量測例外。
 
-## 問題
+## 為什麼要量多段序列
 
-原成對工具準備量 program → acquire，同時經前端、演化與 I/Q。這與使用者 2026-11-15「後端與前端分開測，kernel與dispatch也分開測，不該有e2e的測試需求」衝突。
+舊成對工具準備從 program 量到 acquire，差異同時包含前端編譯、演化和 I/Q 讀出。只記總耗時無法分辨差異來自哪層；工具也跟著測試案例改，難以固定比較輸入。在調查時的 `c82f24522`，舊 `benchmark_simulator.py` 有 307 行、工作負載 556 行。Family 工具七檔共 4,443 行，其中五檔 import tests 的 oracle 或案例表；oracle 兩檔共 591 行。這是當時的程式規模，不是執行時間；本文沒有記逐檔計數。
 
-調查時，舊 `benchmark_simulator.py` 有 307 行，workloads 有 556 行，走端到端路徑。Family 工具七檔共 4,443 行，其中五檔 import tests 的 oracle 或案例表；oracle 兩檔共 591 行。工具輸入會隨測試案例與前端一起改，無法只比較模擬器變更。
+只留 kernel 數值測試和 dispatch 選路，會少掉整條序列的最終 density 誤差，也無法判斷整體有沒有變慢。把誤差全交給 pytest、工具只量耗時，又不能在同一張表比較兩者。使用者選擇在後端加序列層，保留先前對最終精度和整體不能變慢的要求。本文沒有另定「整體不能變慢」的判準或容許波動。手寫多段 batch 要重新宣告固定控制，但不需啟動 program 或讀出；[family 去留討論](2026-11-13-family-dominance-within-tolerance.md)說明為何不能用單段結果取代同型態長序列的證據。原 acquire adapter 只是供參考的設計，不是已成立的分層例外。
 
-## 考慮過的選項與比較
+## 固定輸入，不共用參考 solver
 
-| 選項 | 能回答的問題 | 缺口與成本 |
-| --- | --- | --- |
-| 後端加序列層 | 手寫多段 batch，同表量最終 density 誤差與總耗時 | 要重新宣告固定控制，但不必啟動 program 或讀出 |
-| 只留 kernel 與 dispatch | 單段數值誤差與選路 | 沒有整條序列的最終誤差，也不能判斷整體是否變慢 |
-| 保留 acquire e2e，只記耗時 | 使用者路徑的總耗時 | 仍將多層成本混在一起，無法定位某次後端修改 |
-
-使用者對這三項答「A」，選加序列層。這遵循先前要求最終精度、整體沒有變慢，以及刪除 family 前看同型態長序列證據的裁決，見 [Family 去留](../adr/0078-evolution-module-boundary.md#family-去留合格只比耗時)。單段誤差不能代替這些判斷。
-
-原成對工具的 acquire adapter 是僅供參考的設計，不足以推翻使用者的新邊界。固定場景可以重複最核心的 pulse 序列，沿用 [工具不依賴可變 lab 的原則](../adr/0072-module-boundaries.md#使用者空間的依賴原則)。
-
-除錯例外另比較完全禁止 e2e 與保留一次定位路徑。使用者答「我選B」，允許分層都重現不了的問題跑一次 e2e，但不留下腳本或驗收門檻。
-
-## 被否決的選項與理由
-
-- 原 acquire adapter 讓成對差異混入編譯與讀出，不符合分層。
-- 只有 kernel 與 dispatch 會遺失序列最終誤差的判定位置。
-- 把誤差全交 pytest、工具只量耗時，無法在同一張量表比較誤差與耗時。
-- 把獨立參考 solver 搬進 `simulate`，會失去參考實作與 production 演化的獨立性。改採數值 codec 交接，solver 留在 tests，見[凍結數值討論](2026-11-16-frozen-simulator-inputs.md)。
-
-## 留下的問題
-
-Dispatch 查詢的唯讀 history 與 Floquet guard 規則由 [ADR-0078](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution) 擁有，不在本篇另定一份。Environment 的注入與各層測試 owner 見 [tests README](../../tests/README.md#evolution-精度矩陣)。
-
-凍結數值 I/O 不代表整個 `simulate` 已封閉。模型聲明、邊界型別與 import contracts 的後續工作不由這次分層取代。
+固定場景可以重複最核心的 pulse 序列，不依賴可變的 lab；工具自持輸入的邊界見 [ADR-0072〈使用者空間的依賴原則〉](../adr/0072-module-boundaries.md#使用者空間的依賴原則)。當時沒有把獨立參考 solver 搬進 `simulate`，避免讓參考解和 production 演化失去獨立性。[凍結數值的討論](2026-11-16-frozen-simulator-inputs.md)記下 solver 留在 tests、用數值 codec 交接的取捨，原入庫方案後由[〈原容器與後續遷移〉](2026-11-16-frozen-simulator-inputs.md#原容器與後續遷移)改寫，後續搬遷見同節。凍結 I/O 沒有封閉整個 `simulate`，模型宣告、邊界型別和 import contracts 仍是其他工作。
 
 ## 依據
 
-- [ADR-0072](../adr/0072-module-boundaries.md) 與 [ADR-0078](../adr/0078-evolution-module-boundary.md) 保存生效的責任與使用者原話。
-- [Tools README](../../tools/README.md#simulator-benchmark) 保存量測入口。
-- 原始調查、選項比較與挑戰工作檔未入庫。本文寫入當時的規模、選項與否決理由，不要求讀取那些工作檔。
+[成對計時的討論](2026-11-16-paired-engine-timing.md)記錄如何比較兩個實作；測試文件分列[後端精度矩陣](../../tests/README.md#evolution-精度矩陣)和 [FTF environment 的注入測試](../../tests/README.md#ftf-numeric-and-acquisition-tests)；[成對後端計時工具](../../tools/README.md#paired-engine-benchmark)說明現行入口與計時模式。Dispatch 查詢的唯讀 history 及 Floquet guard 用到的資訊，見 [ADR-0078〈黑盒邊界是 simulate.evolution〉](../adr/0078-evolution-module-boundary.md#黑盒邊界是-simulateevolution)與[〈前置條件、guard 與數值失敗〉](../adr/0078-evolution-module-boundary.md#前置條件guard-與數值失敗)。原始調查與方案比較工作檔未入庫。

@@ -7,7 +7,7 @@ Native science 不依賴 GUI。宿主、泛型 attachment、表單草稿、prese
 
 ## Catalog 與 Coherence forms
 
-`zcu_lab.workflows.registry.build_registry` 依序配對 `coherence_fluxdep`、`mist_fluxdep`、`overnight`、`overnight_mux`。
+[`zcu_lab.workflows.registry.build_registry`](registry.py) 配對 [Workflow catalog](README.md#量測-workflows) 的入口與表單。
 每個 `WorkflowAttachment` 保留 native async script、plan/knobs model、converter 與 scalar seed 的同一版本配對，import 來自 `gui.app.measure.services.workflow_attachment`。
 Caller 把清單交給 measure headless facet。`WorkflowRegistry` 只驗 declaration，不提供 lookup。
 MCP 以 `workflow_open(name)` 明填名稱，再以回傳的 tab_id 呼叫 `workflow_start`。RPC 使用 `workflow.open` 與 `workflow.start`，未知名稱拒絕，不預選 Coherence 或提供舊名 alias。
@@ -27,8 +27,8 @@ Amp 使用同一份 Rabi averages、rounds、acquire_retry、earlystop_snr 與 r
 
 `CoherenceTunablesForm` 含共用 `cal` 與獨立 `singleshot`、`t1`、`t2ramsey`、`t2echo`，不把 plan flags 放進 tunables。
 `SingleshotTunablesForm` 提供 `min_spacing`、`shots`。間距是 plan flux 單位，從上次實際 GE 擷取起算；shots 是每種 probe-off/on preparation 的數量。
-預設間距 0、shots 100000 是暫定模擬值。GE 要求本點 Rabi 已接受，不另加 residual 或對比門檻。它們可在 run 中更新，已開始的 GE operation 保留當次 cfg。
-`T1TunablesForm` 是 t1 子表單，不再含重複 calibration。Echo／Ramsey 子表單各有自己的 guess、averaging 與 timing。
+預設間距 0、shots 100000 是暫定模擬值。GE 的啟動條件見 [Coherence 的 GE 階段](definitions.md#coherence)。兩個欄位可在 run 中更新，已開始的 GE operation 保留當次 cfg。
+`T1TunablesForm` 是 t1 子表單，不再含重複 calibration。Echo／Ramsey 子表單各有自己的 guess、averaging 與 timing。表單傳入設定；主模型的 quality gates 及副模型的用途見 [Coherence 分析規則](definitions.md#coherence)。
 Ramsey detune_ratio 預設 0.05 fringes/step，不論開關都驗有限值。Plan/tunables 仍分開驗證，不新增聯合 admission。
 `defaults(env)` 不接收 previous，只宣告新表單初值。Module 切換使用 `ModuleInputField.converter(env)` 的共用繼承政策。T1 guess 以 captured general.ext.guess_us 的 expression 宣告，開表單時保留有效 expression 原文，result 求值，位於 t1.guess_us；沒有 capture／leaf 時 defaults 明確給 20 µs。
 `guess_us` 沒有 Pydantic 靜態預設，`t1` 也因此沒有靜態預設，只由 `CoherenceTunablesForm.defaults` 提供。
@@ -54,16 +54,15 @@ Saved run conversion 由 coherence_fluxdep.export 與 mist_fluxdep.export 獨立
 
 ## 固定來源與 modules
 
-Owner 的 prepare_forms/Start 用 read_context() 固定完整 alias 表與 sources，不宣告角色或檢查 kind。
-Global qubit alias 必須可讀；EMPTY 可開 workflow tab，但來源依 base 契約拒 prepare_forms/Start。
-Defaults 在同一 capture 解析 $qubit.module.x180.waveform.length，以具體路徑 expression 宣告，開表單時保留有效原文，result 求值；缺值、不可讀或不合法就留 pi_length_us 未填。
+有 context 時，宿主固定完整 alias 表，不代附件宣告角色或檢查 kind。Start 仍要求 context；沒有 context 可以開分頁或執行 Refresh、Defaults。來源更換和儀器讀取見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
+Coherence 的 Plan 初值需要可讀的 qubit alias，在固定 capture 解析 $qubit.module.x180.waveform.length，以具體路徑 expression 宣告。開表單時保留有效原文，result 求值；缺值、不可讀或不合法就留 pi_length_us 未填。
 它是 required Rabi-range estimate，供 host seed 使用，不是 fitted pi，也不放進 native CoherencePlan。
 
 `common.calibration_modules.resolve_calibration_modules` 集中 Coherence/MIST 的 pi drive、獨立 spectroscopy probe 與 pulse-backed readout 規則。
 兩張 plan 表單的 `probe_pulse` 與 `qub_pulse` 並列，使用同一個 drive 家族 ModuleInputField。
 新表單先引用固定 capture 的 `$qubit.pulses.qub_probe`。沒有時，複製 captured `$qubit.module.x180` 成 inline，設 freq 0 MHz、gain 0.1、waveform.length 5 µs，不改 library 或 pi drive。
 缺 x180 時 probe 留空必填，不借 Template 或使用者稍後填入的 `qub_pulse`。既有 draft 不重新種值。
-Frequency stage 保留 probe waveform/長度，頻率由 tracker 掃描設定，線寬自適應 gain 從 probe 的 gain 起跑。Rabi 與下游仍用 `qub_pulse`。
+Frequency stage 保留 probe waveform/長度，頻率由 tracker 掃描設定，線寬自適應 gain 從 probe 的 gain 起跑。表單選 recovery 模式；何時重擬合 physical model 見 [校準規則](definitions.md#獨立校準與-point)。Rabi 與下游仍用 `qub_pulse`。
 每次 attempt 的實際 probe gain 照舊存入 `frequency.probe_gains`。
 三個 plan 表單用 `gui.form_adapter.ModuleInputField` 生成 tagged module 欄位，在 `converters(env)` 與 `options(env)` 綁同一份固定 capture，經公開 `to_spec` 取 key 或持久 Spec，再交 captured core/native factories materialize modules 與 assets。Inline 保留全部 module 家族，ref choices 仍依各欄位的原篩選，nullable reset 保 None。科學檢查仍由 workflows 負責。
 Inline module 子表單與 `input_schema` 不含 metadata。`to_spec` 產出的 inline Spec 使用空 metadata。把 library key 複製成 Inline 時不複製來源的 metadata。Pulse 不保存 `ro_ch`。Flat `PulseReadoutCfg.ro_ch` 是必填 ADC 通道，表單照常提供編輯。
@@ -74,7 +73,7 @@ Coherence、MIST 與 Overnight 的 flux_dev defaults 從固定 capture 的 $qubi
 Refresh 保留既有 direct draft，不隨 alias 或 capture 修改名稱，合法 saved input 不改。Reset 才從新 capture 重建 defaults。
 缺 capture、未綁 qubit 或缺 flux_dev 時，flux_dev 留空並顯示必填錯誤，不補造 device。
 Fake caller 明填 native；YOKO 明填 A 或 V。表單不推測單位、不轉換值、不預驗 device membership。
-Native snapshot 沿當次 capture，後續 alias 修改、Prepare 或 Save 不重解析既有 run。
+Native snapshot 沿當次 capture，後續 alias 修改、Prepare 或 Save 不重解析既有 run。Sample 的 flux frame 與不能重讀的舊 manifest 見 [每點 sample 與重新匯出](README.md#每點-sample-與重新匯出)。
 
 ## 單一 run 與 remote
 
@@ -101,15 +100,13 @@ Tuning view 直接呈現 Host 的唯一 FormState，GUI Apply 與 RPC workflow.t
 Running 或 waiting 都可 Apply。作者下次讀 `tun.current` 時取得新 revision；已捕捉的 operation request 不變。
 
 Records RPC 直接投影 Engine committed records；point 現在含獨立 stage 與 enabled measurements。
-Live/summary 只建立 enabled lifetime 圖。具名圖/PNG 沿 retained Plots 與 owner-thread renderer，status-only 不渲染。
+Live/summary 只建立 enabled lifetime 圖。具名圖沿 retained Plots 與 owner-thread renderer，status-only 不渲染。另存的 [workflow PNG 和保存時點](definitions.md#獨立-run-轉換)由各 workflow 決定。
 宿主不輪詢 committed records 來畫 overnight 趨勢。Workflow 使用 `env.plots` 自行決定圖的資料與更新時機，不自動保存或重開 run 圖。
 
 ## Draft 與來源生命週期
 
 每個 opened workflow tab 保留自己的 RAM parsed drafts。同名多開不共用 input。
-Headless owner 的 prepare_forms 在 idle 時重新 capture sources，保留 authored input，
-不把它重設為 defaults。Busy 時拒絕。Core FormState 的 restore_input 等共用能力
-仍由 Form owner 提供，不表示宿主自動讀寫草稿檔。
+Refresh（`prepare_forms`）與 Defaults（`reset_forms`）的草稿規則見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。Core FormState 的 restore_input 等共用能力由 Form owner 提供，不表示宿主自動讀寫草稿檔。
 
 舊 workflows app 的 SingleFileCaretaker 與 panel bounded reload 隨獨立 app 移除。
 Measure 不自動保存或還原 workflow drafts，也沒有舊 app 的 --clean 草稿檔行為。

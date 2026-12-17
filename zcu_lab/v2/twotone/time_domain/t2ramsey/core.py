@@ -169,7 +169,7 @@ class T2RamseyCfg(ConfigBase):
 class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
     Options: ClassVar[type[T2RamseyAnalyzeOptions]] = T2RamseyAnalyzeOptions
 
-    # ADR-0069: keep the native mean-IQ variable and add optional shot moments.
+    # ADR-0063: keep the native mean-IQ variable and add optional shot moments.
     AXES_SPEC: ClassVar[GroupedAxesSpec[T2RamseyResult, T2RamseyCfg]] = GroupedAxesSpec(
         variables=(
             VariableSpec(

@@ -17,13 +17,15 @@ def encode_labber_comment(
     *,
     snapshot: JsonObject | None = None,
 ) -> str:
-    """Encode cfg values and optional user text with a local creation timestamp.
+    """Encode the root comment with cfg values and a local formatting timestamp.
 
-    snapshot optionally carries the producer's point and roles beside cfg.
-    Validate it as finite JSON without interpreting its keys.
-    Preserve the cfg/comment/timestamp JSON envelope and formatted local time
-    YYYY-MM-DD HH:MM:SS. Invalid JSON values or non-string comment raise
-    ValueError. This timestamp is formatting time, not run start/completion.
+    values supplies the cfg object; snapshot optionally carries the producer's
+    point and roles. Both are validated as JSON-shaped objects without
+    interpreting their keys. comment adds optional user text. None omits either
+    optional field. Invalid object shapes or a non-string comment raise
+    ValueError. Non-finite floats are not rejected; the encoder may emit
+    Infinity or NaN, which strict JSON readers reject. timestamp is the local
+    encoding time (YYYY-MM-DD HH:MM:SS), not the Run start or completion time.
     """
     cfg = _CFG_JSON.validate_python(values, strict=True)
     comment = _TEXT.validate_python(comment, strict=True)

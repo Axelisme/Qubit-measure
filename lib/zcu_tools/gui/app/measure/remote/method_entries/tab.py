@@ -160,13 +160,14 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "tab.refresh_sources",
         "tab:h_tab_refresh_sources",
         MethodSpec(
-            5.0,
-            "Capture current sources once, optionally overriding named aliases "
-            "for this Refresh only. Preserve all input, expression drafts and "
+            30.0,
+            "Read connected devices before capturing sources, optionally overriding named "
+            "aliases for this Refresh only. Preserve all input, expression drafts and "
             "explicit selections; return unwrapped input, logical values and errors. "
             "Overrides do not change global aliases. Busy, revoked and "
-            "notification-reentrant mutations are rejected. Capture/factory "
-            "failure preserves the previous form. Does not reset defaults or results.",
+            "notification-reentrant mutations are rejected. A busy device or failed "
+            "device read preserves the previous form, as does capture/factory failure. "
+            "Does not reset defaults or results.",
             (
                 required_string("tab_id"),
                 ParamSpec(
@@ -182,12 +183,13 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "tab.reset_cfg",
         "tab:h_tab_reset_cfg",
         MethodSpec(
-            5.0,
-            "Capture current sources once, optionally overriding named aliases "
-            "for this Reset only, and restore fresh adapter Form defaults. "
+            30.0,
+            "Read connected devices before capturing sources, optionally overriding named "
+            "aliases for this Reset only, and restore fresh adapter Form defaults. "
             "Returns unwrapped input, logical values and errors. Overrides are not persisted "
-            "or written to global aliases. Busy and notification-reentrant "
-            "resets are rejected. Does not clear results or save artifacts.",
+            "or written to global aliases. Busy and notification-reentrant resets "
+            "are rejected. A busy device or failed device read preserves the previous "
+            "form. Does not clear results or save artifacts.",
             (
                 required_string("tab_id"),
                 ParamSpec(

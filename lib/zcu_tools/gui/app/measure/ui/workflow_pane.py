@@ -5,7 +5,7 @@ Visible run controls (availability still follows writable/lease/accepted gates):
 ============================  ==============
 Run state                     Controls
 ============================  ==============
-Idle or terminal              Refresh, Start
+Idle or terminal              Refresh, Defaults, Start
 Running                       Stop
 Waiting for an Ask answer     Stop
 Pending or stopping           Stop
@@ -47,10 +47,12 @@ from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.widgets.form import FormEditor
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
+from .tab_defaults import DEFAULTS_MESSAGE, DEFAULTS_TITLE
 from .workflow_figures import WorkflowFigures
 
 if TYPE_CHECKING:
     from zcu_tools.gui.app.measure.controller import Controller
+    from zcu_tools.gui.widgets.dialog_presenter import DialogPresenter
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +61,8 @@ class WorkflowPane(QWidget):
     """Show Plan, Tunables and Ask for one facet-owned tab.
 
     The facet owns capture, lowering, tunables binding and run/lease lifetime.
-    controller supplies the shared RUN gate and owner scheduler.
+    controller supplies the shared RUN gate and owner scheduler. tab_id names
+    an open facet tab. dialog_presenter asks before discarding either draft.
     Call refresh on owner-loop polls and dispose after accepted close, before
     destroying Qt children. Rejected closes must leave the pane intact.
     """
@@ -69,8 +72,11 @@ class WorkflowPane(QWidget):
         controller: Controller,
         tab_id: str,
         parent: QWidget,
+        *,
+        dialog_presenter: DialogPresenter,
     ) -> None:
         super().__init__(parent)
+        self._dialog_presenter = dialog_presenter
         self._ctrl = controller
         self._control = controller.workflow_control()
         self._tab_id = tab_id
@@ -96,12 +102,15 @@ class WorkflowPane(QWidget):
         self._add_feedback(left, column)
         actions = QHBoxLayout()
         self._buttons: dict[str, QPushButton] = {}
-        for caption in ("Refresh", "Start", "Stop"):
+        for caption in ("Refresh", "Defaults", "Start", "Stop"):
             button = QPushButton(caption, left)
-            self._scope.connect(
-                button.clicked,
-                lambda _checked=False, command=caption: self._command(command),
-            )
+            if caption == "Defaults":
+                self._scope.connect(button.clicked, self._confirm_defaults)
+            else:
+                self._scope.connect(
+                    button.clicked,
+                    lambda _checked=False, command=caption: self._command(command),
+                )
             self._buttons[caption] = button
             actions.addWidget(button)
         column.addLayout(actions)
@@ -121,7 +130,9 @@ class WorkflowPane(QWidget):
         self.refresh()
 
     def _add_feedback(self, parent: QWidget, column: QVBoxLayout) -> None:
-        self._owner_error: str | None = None
+        self._command_error: str | None = None
+        self._command_notice: str | None = None
+        self._terminal_error_run_id: str | None = None
         self._message = QLabel(parent)
         self._message.setObjectName("workflow.message")
         self._message.setWordWrap(True)
@@ -279,25 +290,29 @@ class WorkflowPane(QWidget):
         )
         self._project_controls(snapshot, lifecycle, idle=idle)
         self._refresh_discard()
-        if snapshot.error is not None:
-            self._message.setText(snapshot.error)
-        elif (
-            self._owner_error is not None and self._message.text() == self._owner_error
-        ):
-            self._message.clear()
-        self._owner_error = snapshot.error
+        self._project_feedback(snapshot)
         self._project_question(snapshot)
+
+    def _project_feedback(self, snapshot: WorkflowTabSnapshot) -> None:
+        failed_run_id = snapshot.run_id if snapshot.error is not None else None
+        if failed_run_id is not None and failed_run_id != self._terminal_error_run_id:
+            # New terminal delivery supersedes local feedback; polls do not.
+            self._command_error = None
+            self._command_notice = None
+        self._terminal_error_run_id = failed_run_id
+        self._message.setText(
+            self._command_error or snapshot.error or self._command_notice or ""
+        )
 
     def _project_controls(
         self, snapshot: WorkflowTabSnapshot, lifecycle: str, *, idle: bool
     ) -> None:
         writable = self._writable
         accepted = snapshot.status is not None and snapshot.run_id is not None
-        for caption in ("Refresh", "Start"):
+        for caption in ("Refresh", "Defaults", "Start"):
             self._buttons[caption].setVisible(not snapshot.busy)
+            self._buttons[caption].setEnabled(idle)
         self._buttons["Stop"].setVisible(snapshot.busy)
-        self._buttons["Refresh"].setEnabled(idle)
-        self._buttons["Start"].setEnabled(idle)
         self._buttons["Stop"].setEnabled(snapshot.busy)
         self._apply.setEnabled(
             writable and accepted and lifecycle in {"running", "waiting"}
@@ -351,19 +366,35 @@ class WorkflowPane(QWidget):
         if self._ask_pending:
             self._subtabs.setCurrentWidget(self._ask_page)
 
+    def _confirm_defaults(self) -> None:
+        decide = self._scope.callback(self._defaults_decided)
+        self._dialog_presenter.confirm_async(
+            self,
+            DEFAULTS_TITLE,
+            DEFAULTS_MESSAGE,
+            on_decision=lambda confirmed: decide(confirmed=confirmed),
+        )
+
+    def _defaults_decided(self, *, confirmed: bool) -> None:
+        if confirmed and self._writable:
+            self._command("Defaults")
+
     def _command(self, command: str) -> None:
+        self._command_notice = None
         try:
-            self._submit(command)
+            self._command_error = self._submit(command)
         except Exception as error:
             logger.exception("Workflow UI command failed: %s", command)
-            self._message.setText(str(error))
+            self._command_error = str(error)
         self.refresh()
 
-    def _submit(self, command: str) -> None:
+    def _submit(self, command: str) -> str | None:
         snapshot = next(s for s in self._control.tabs() if s.tab_id == self._tab_id)
         run_id = snapshot.run_id
         if command == "Refresh":
             self._control.prepare_forms(self._tab_id)
+        elif command == "Defaults":
+            self._control.reset_forms(self._tab_id)
         elif command == "Start":
             result = self._control.start(
                 self._tab_id,
@@ -371,15 +402,14 @@ class WorkflowPane(QWidget):
                 plan_errors=self._editors["plan"].local_parse_errors(),
                 tunables_errors=self._editors["tunables"].local_parse_errors(),
             )
-            self._message.setText(
+            return (
                 "; ".join(result.messages.values())
                 if isinstance(result, FormErrors)
-                else ""
+                else None
             )
         elif command == "Discard":
             self._control.discard_tunables(self._tab_id)
             self._editors["tunables"].discard_local_text()
-            self._message.clear()
         elif run_id is None:
             raise RuntimeError("Workflow has not started")
         elif command == "Stop":
@@ -391,20 +421,22 @@ class WorkflowPane(QWidget):
             if self._question_request_id is None:
                 raise RuntimeError("No rendered question to answer")
             self._control.answer(run_id, answer, request_id=self._question_request_id)
-            self._message.setText("")
         elif command == "Apply":
-            result = self._control.apply_tunables(
-                run_id,
-                actor=Actor("user", "gui"),
-                local_errors=self._editors["tunables"].local_parse_errors(),
-            )
-            self._message.setText(
-                "; ".join(result.messages.values())
-                if isinstance(result, FormErrors)
-                else f"Applied revision {result.revision}"
-            )
+            return self._apply_tunables(run_id)
         else:
             raise ValueError(f"Unknown workflow command: {command}")
+        return None
+
+    def _apply_tunables(self, run_id: str) -> str | None:
+        result = self._control.apply_tunables(
+            run_id,
+            actor=Actor("user", "gui"),
+            local_errors=self._editors["tunables"].local_parse_errors(),
+        )
+        if isinstance(result, FormErrors):
+            return "; ".join(result.messages.values())
+        self._command_notice = f"Applied revision {result.revision}"
+        return None
 
     def _dispose_editors(self) -> None:
         for lifetime in self._editor_scopes.values():

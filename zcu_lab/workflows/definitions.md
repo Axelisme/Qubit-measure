@@ -4,7 +4,7 @@
 
 本 package 擁有具體 workflow 的 cfg 組裝、校準、分析、區域 history 與 point record。
 每個 workflow 是一個 async 函式。Engine 執行 await operations，記錄 tunables revision，並保存作者明確提交的 record。`registry.build_registry` 回傳 workflow 與表單的註冊清單，scripts 組合根將它交給 lib 宿主；import 不啟動量測。
-GUI／MCP 只支援 `coherence_fluxdep`、`mist_fluxdep`、`overnight`。不提供舊 standalone 名稱的 alias。
+GUI／MCP 入口見 [Workflow catalog](README.md#量測-workflows)。不提供舊 standalone 名稱的 alias。
 
 ## Coherence
 
@@ -23,7 +23,7 @@ GUI 在 Fluxes 下拉選 list，再以 JSON 編輯 Values。切換輸入分支�
 GE 只要求本點 Rabi 已接受，不再加 Rabi residual 或對比門檻。熱布居會壓低 Rabi 對比，額外門檻會偏向排除熱激發大的點。
 `singleshot.min_spacing` 用 plan 的 flux 單位，從上一個實際取得 GE 的點計算絕對距離；距離至少等於它才量。
 Schedule failure 不更新間距基準，Completed partial 仍更新。預設間距 0，允許每個合格點及重複 setpoint。
-每種 preparation 預設 100000 shots，是暫定模擬值。
+每種 preparation 的 shot 數與表單初值見 [Coherence forms](forms.md#catalog-與-coherence-forms)。
 GE 使用本點 fitted pi pulse 與接受或保留的合法 readout，relax delay 使用 T1 的 relax_factor × 該點 history-based guess，即使 T1 關閉也沿用此公式。
 每個 Completed GE 保存 `singleshot-ge.h5`，partial 也先保存。Workflow 不呼叫 GE analyze，不做分類、擬合或 workflow 結果圖。Core 的 operation 即時圖保留。
 主模型有擬合結果時，每個 lifetime 都記兩種模型。T1 記含 baseline 的單指數與雙指數，T2 記指數與零中心高斯包絡；有條紋時兩者都帶 cosine。
@@ -39,8 +39,8 @@ Rabi／readout 的 relax delay 是最近 accepted T1 的五倍；尚無 accepted
 Ramsey 的 detune_ratio 是有限 fringes/step 值，無論 plan 開關都驗證，預設 0.05。
 Requested detune 為 ratio/length_step；公開 acquisition result 保留原生量化後的 actual detune。
 Echo 的 detune_ratio 預設 0.1，零選純 decay，非零選 fringe；requested detune 同樣是 ratio/length_step。
-兩者仍以原有 fringe／whole-trace decay 作主模型，拒絕超過兩倍最大 delay 或 mean absolute error 超過 0.1 倍 fit peak-to-peak 的值。
-T1 保留原有 relative error 與 normalized residual RMS 門檻。拒絕 reason 先保留 lifetime_rejection 的原因，再逐項列出失敗 gate 的名稱、實際值、失敗比較與門檻；無法取得的值標為 unavailable。
+兩者仍以原有 fringe／whole-trace decay 作主模型。主模型的時間窗和殘差 gate 見 [Ramsey／Echo 的接受判斷](coherence_fluxdep/stages/t2_support.py)。
+[T1 的接受判斷](coherence_fluxdep/stages/t1.py) 保留 relative error 與 normalized residual RMS 門檻。拒絕 reason 先保留 lifetime_rejection 的原因，再逐項列出失敗 gate 的名稱、實際值、失敗比較與門檻；無法取得的值標為 unavailable。
 Pi2 使用所選 Rabi 模式的 fitted pulse，不取 pi duration 或 gain 除以二。Len 模式使用 phase-aware fitted duration 與相同 gain。Amp 模式使用相同固定長度與獨立 fitted pi/2 gain。
 T1 的 native cfg 由 `coherence_fluxdep.stages.t1` 建立，T2 的 cfg 科學 helper 暫留 `coherence_fluxdep.t2`。純資料 plan/point carrier 不代表 standalone workflow 入口。
 
@@ -78,7 +78,7 @@ Rabi 與下游仍複製 `qub_pulse`，不受 probe 長度或 gain 影響。Frequ
 Helper 收 Scope 與 `StageEnv`；frequency 與 Rabi 另明收各自的回饋控制器（tracker、rabi_drive），不收整個 `CalCarry`。
 三個 stage 各回 frozen 具名結果，保留 status、reason、accepted scalar 與自己的 immutable native 檔名。
 Frequency 接受後，calibrate_point 立即更新 frequency history；Rabi 只在本點 frequency 接受後執行，接受時同樣由 calibrate_point 更新 pi/pi2。
-Readout 用本點 accepted π 與其配對頻率，不要求 π/2。共用 `cal.optimize_readout` 預設 true，兩個 caller 共用 `readout_due(point_index, tun)`，依零基 flux index % ro_every == 0 掃描。
+Readout 用本點 accepted π 與其配對頻率，不要求 π/2。共用 `cal.optimize_readout` 預設 true，依 `readout_due(point_index, tun)` 在零基 flux index % ro_every == 0 時掃描。
 啟用時 index 0 自然先掃。到期但本點 Rabi 未接受就 skipped，不順延到下一點。失敗／拒絕不增加掃描，也不改下一個 due index。
 `cal.optimize_readout=false` 完全略過 readout 優化，包含 index 0。每點的校準、lifetime 與 MIST 都使用原 seed readout，readout_source 指向 host seed。
 執行中關閉時，從下一個校準 stage 邊界恢復 seed readout 的 frequency/gain，保留 frequency 與 Rabi 歷史。重新啟用後仍按原 flux index cadence 決定是否掃描。`ro_every` 無論開關都須至少 1。
@@ -104,7 +104,7 @@ Frequency 預設 `frequency_mode="two_step"`。粗掃使用 probe pulse gain，
 只有細掃結果進入頻率接受門檻、IDW、可信歷史與線寬回饋。
 細掃沒有候選，或最強候選中心離該粗峰的擬合中心超過該粗峰的半 prominence 寬度，會拒絕該粗峰。
 細掃擬合失敗或未通過既有品質 gate 也換下一候選。不增加每次掃描點數或 rounds。
-細掃失敗不退回粗掃，候選都失敗才觸發整點的 recovery 判斷。
+細掃失敗不退回粗掃，候選都失敗才觸發整點的 [physical recovery 判斷](common/frequency_tracking.py)。
 `frequency_mode="single"` 保留原有整窗擬合、gain 與 widening。
 
 `peak_min_prominence` 是投影訊號 ptp 比例，預設 0.2。
@@ -191,7 +191,7 @@ T1 的副模型為雙指數，零 detune Echo 的副模型為零中心高斯；�
 
 ## Run 摘要
 
-四個 workflow 正常結束時 return `common.summary.RunSummary`。框架只在 done 時把它寫到 metadata root 的 `summary.json`，不增加 point commit。
+Workflow 正常結束時 return `common.summary.RunSummary`。框架只在 done 時把它寫到 metadata root 的 `summary.json`，不增加 point commit。
 檔案使用框架 encoded record 信封，摘要在 `value`。讀取可用 `saved_run.read_summary(metadata_root)`；`workflow_records`／RPC 不回傳這份檔案。
 Stop、未處理的 acquisition／analysis／writer 錯誤都會中止 return，因此沒有 `summary.json`。Finally 的部分 point commits 仍保留，不是完整 run 摘要。
 
@@ -199,7 +199,7 @@ Stop、未處理的 acquisition／analysis／writer 錯誤都會中止 return，
 `planned_points` 是 flux 點數或 outer_rounds。`committed_points` 包括所有提交點，`completed_points` 只計 status=completed，`skipped_points` 計 status=skipped。
 Stage 的拒絕或失敗不會扣除 completed_points。
 `flux_range` 記已提交 point 的 flux setpoints 最小、最大值與 plan 單位；空 run 或不設 flux 的 mux 省略此欄。
-`physical_recoveries` 計 frequency.recovery 非 None 的 point，包含被拒絕的 physical refit 嘗試。
+`physical_recoveries` 計 frequency.recovery 非 None 的 point，包含被拒絕的 physical refit 嘗試；何時嘗試由 [`FrequencyTracker`](common/frequency_tracking.py) 決定，不由摘要判斷。
 
 `stages` 按 frequency、Rabi、readout 與啟用的 singleshot／T1／Ramsey／Echo／MIST 彙整 accepted、rejected、skipped、failed。
 Amp Rabi 若執行則獨立列出。未走到的啟用 stage 算 skipped／not reached，關閉的 stage 不列入。
@@ -239,7 +239,7 @@ Conversion 的科學型別與輸入驗證留在此 package，不在框架建立 
 
 `coherence_fluxdep.export.export_run` 支援 Labber 與 samples，`mist_fluxdep.export.export_run` 只支援 Labber。
 函式收到 `database` 就寫 Labber，Coherence 收到 `result` 就追加 samples。兩個目的地都給就都寫，未給任何目的地就 raise ValueError。
-四個 workflow 的 export 模組都提供同 process 的 `main(argv)`，也可用 `python -m zcu_lab.workflows.<name>.export` 執行。
+Workflow export 模組提供同 process 的 `main(argv)`，也可用 `python -m zcu_lab.workflows.<name>.export` 執行。
 Overnight 與 overnight_mux 只接受 `--result`，重新匯出已提交各輪的 samples，不寫 Labber。
 傳入 run 的 metadata 目錄。CLI 給 `--database <Database>` 就寫 Labber，Coherence 給 `--result <entry result>` 就追加 samples。
 不另選格式旗標。沒有任何目的地是 CLI error。
@@ -266,7 +266,7 @@ None 表示沒有 entry，例如 headless 腳本，不自動寫入；手動 `--r
 Coherence 使用 `frequency`、`rabi`、`readout`、`t1`、`t2ramsey`、`t2echo`、`singleshot` 等巢狀欄位。
 Frequency 含 freq_mhz／err_mhz／fwhm_mhz／probe_gain。Rabi 含 mode、π／π2 的 us 與 gain，以及 AmpRabi 診斷。
 Lifetime 含 us／err_us／detune_mhz／models，保留雙指數第二個時間常數。GE 記相對 raw 檔名。
-`flux` 記 commanded device／value／unit。`devices` 原樣保存最後一次已保存 acquisition 的完整 snapshot。
+`flux` 記 commanded device／value／unit。`devices` 原樣保存最後一次已保存 acquisition 的完整 snapshot。固定 flux frame 的來源及缺欄位的舊 manifest 如何處理，見 [每點 sample 與重新匯出](README.md#每點-sample-與重新匯出)。
 順序為 frequency、LenRabi、AmpRabi、readout、GE、T1、Ramsey、Echo，包含 rejected 與 partial raw。沒有 raw 時為 null，不另讀儀器。
 Overnight 類記 T1／Echo 的 status／reason／accepted 值／models、UTC 排程及開始時間、raw 檔名、Echo relax 來源。
 固定 frequency、π／π2 與 readout 保存在 `settings`，不冒充本輪校準。Mux 不設定 flux，`flux` 為 null，座標由讀取端從完整 devices 選擇。

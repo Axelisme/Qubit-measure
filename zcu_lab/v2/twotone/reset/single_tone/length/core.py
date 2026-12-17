@@ -148,7 +148,7 @@ def _restore(data: GroupedLoadData[LengthCfg]) -> LengthResult:
 
 class LengthExp(Experiment[LengthResult, LengthCfg]):
     # Length stores seconds on disk; Result holds us -> scale=1e-6
-    # ADR-0069: retain the historical mean variable and single-log Labber export.
+    # ADR-0063: retain the historical mean variable and single-log Labber export.
     AXES_SPEC: ClassVar[GroupedAxesSpec[LengthResult, LengthCfg]] = GroupedAxesSpec(
         variables=(
             VariableSpec(

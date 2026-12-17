@@ -1,6 +1,6 @@
 """Prepare-key ownership across independent engine timelines."""
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 
 import numpy as np
@@ -38,6 +38,23 @@ class KeyGroups:
         offsets = np.r_[0, np.cumsum(self.counts)]
         for index in range(len(self.keys)):
             yield index, self.rows[order[offsets[index] : offsets[index + 1]]]
+
+
+def bindable_input(
+    table: SegmentTable, row: int, prefixes: Collection[int]
+) -> tuple[int, int | None] | None:
+    """Identify a common port and input before any density transformation.
+
+    Callers must also match the preparation key in the same binding scope.
+    A nonzero start needs a resolved prefix; absence of a prior drive alone
+    does not certify the input. A None group in a pair denotes the source.
+    Continuation inputs are point-local and are excluded by the caller.
+    """
+    group = None if table.prefix_group is None else table.prefix_group[row]
+    if table.start_ns[row] != 0 and group not in prefixes:
+        return None
+    port = int(table.tone_port[row, 0]) if table.tone_port.shape[1] else -1
+    return port, group
 
 
 def group_keys(

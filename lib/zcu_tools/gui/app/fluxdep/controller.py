@@ -44,6 +44,8 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     SessionOpenedPayload,
     SpectrumAddedPayload,
     SpectrumChangedPayload,
+    SpectrumDeviceChangedPayload,
+    SpectrumOrderChangedPayload,
     SpectrumRemovedPayload,
 )
 from zcu_tools.gui.app.fluxdep.interactive import (
@@ -238,6 +240,37 @@ class Controller(BaseController[FluxDepState, EventBus]):
     def remove_spectrum(self, name: str) -> None:
         self._store.remove_spectrum(name)
         self._emit_session_change(SpectrumRemovedPayload(name=name))
+
+    def set_device(self, name: str, device: str) -> None:
+        """Rename the loaded spectrum's device without invalidating the fit.
+
+        Trim surrounding whitespace. Unknown names or a blank device raise
+        InvalidInputError. An unchanged name neither publishes nor marks work dirty.
+        """
+        if self._store.set_device(name, device):
+            self._emit_session_change(SpectrumDeviceChangedPayload(name=name))
+
+    def set_spec_type(self, name: str, spec_type: SpecType) -> None:
+        """Change a loaded spectrum's type, discarding its points and picker work.
+
+        Keep its published alignment, links and Filter region. The change
+        invalidates fit inputs. Invalid type or unknown name raises
+        InvalidInputError; an unchanged type does nothing.
+        """
+        if self.state.set_spec_type(name, spec_type):
+            self._emit_session_change(
+                SpectrumChangedPayload(name=name, type_changed=True)
+            )
+
+    def move_spectrum(self, name: str, index: int) -> None:
+        """Move a loaded spectrum to a zero-based position without invalidating fit.
+
+        Unknown names and out-of-range indices raise InvalidInputError. A move
+        keeps the active name and carries the jump marker with the spectrum.
+        An unchanged position is a no-op.
+        """
+        if self._store.move_spectrum(name, index):
+            self._emit_session_change(SpectrumOrderChangedPayload())
 
     def set_active_spectrum(self, name: str | None) -> None:
         self._store.set_active(name)

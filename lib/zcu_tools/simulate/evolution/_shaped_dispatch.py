@@ -1,15 +1,18 @@
 """Amortized shaped preparation work, separate from numerical validity guards."""
 
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
 
-from ._carrier_plan import plan_ramp_families
+from ._carrier_plan import plan_ramp_families, ramp_families_for_rows
+from ._prepare_keys import group_keys
 from .kernel import Kernel, KernelContext, SegmentTable
 from .kernels._rwa_gate import canonical_keys, gate_segments
 from .kernels._rwa_numeric import retained_edges
+from .kernels._shaped import row_drive_bounds
 from .kernels._workload_facts import envelope_bounds, fixed_flux
 from .kernels.period_table import PeriodTableKernel
 from .kernels.single_tone_gate import SingleToneGateKernel
@@ -33,15 +36,17 @@ def preference(
     rows: NDArray[np.int64],
     kernels: Mapping[str, Kernel],
     context: KernelContext,
+    first_offers: NDArray[np.int64],
+    sambe_rows: NDArray[np.int64],
 ) -> NDArray[np.str_]:
-    """Order period_table and dop853 by estimated amortized work.
+    """Return (len(rows), 3) ordered shaped candidates after the gate offer.
 
-    Scores are relative work units calibrated on 16-level FTF models, not clock
-    measurements at dispatch. Table preparation is charged per port/frequency/
-    amplitude-band key. Guards still decide numerical validity. Canonical keys
-    allow missing required kernels to fail later with the ordinary segment-specific
-    error. Return a (len(rows), 2) array of family names, cheapest first, with
-    period_table first on ties.
+    first_offers can still promote a table; sambe_rows includes possible Sambe
+    consumers in the same Schedule, even when they cannot promote a table.
+    Outside calibrated period/Sambe pricing, keep Sambe first and order
+    period_table and dop853 by their legacy amortized work estimate (period
+    table first on ties). Missing required kernels still fail with the ordinary
+    segment-specific error. Prices never replace a numerical guard.
     """
     period = kernels.get("period_table", PeriodTableKernel())
     frequency = np.abs(table.tone_frequency_ghz[rows, 0])
@@ -63,9 +68,88 @@ def preference(
     period_work[frequency == 0] = np.inf  # Direct DC has no table benefit.
     costs = {"period_table": period_work, "dop853": direct}
     names = np.array(tuple(costs))
-    return names[
+    fallback = names[
         np.argsort(np.column_stack(tuple(costs.values())), axis=1, kind="stable")
     ]
+    order = np.column_stack((np.full(len(rows), "shaped_sambe"), fallback))
+    if context.families is None and {"period_table", "shaped_sambe"} <= kernels.keys():
+        candidates = rows[
+            (fallback[:, 0] == "period_table") & np.isin(rows, first_offers)
+        ]
+        cheaper = _cheaper_period_rows(table, candidates, sambe_rows, period, context)
+        order[np.isin(rows, cheaper), :2] = ("period_table", "shaped_sambe")
+    return order
+
+
+def _cheaper_period_rows(
+    table: SegmentTable,
+    candidates: NDArray[np.int64],
+    sambe_rows: NDArray[np.int64],
+    period: Kernel,
+    context: KernelContext,
+) -> NDArray[np.int64]:
+    """Quote one full band build against the Sambe work it can displace."""
+    frequency = np.abs(table.tone_frequency_ghz[candidates, 0])
+    duration = table.duration_ns[candidates]
+    envelope = table.tone_envelope[candidates, 0]
+    bounds = envelope_bounds(table, context.work_plan)
+    rows = candidates[
+        table.complete_pulses[candidates]
+        & (frequency >= 6)
+        & (frequency <= 8)
+        & (duration >= 12)
+        & (duration <= 20)
+        & bounds.real[envelope]
+        & (bounds.slopes[envelope] <= 0.05 * bounds.peaks[envelope] * frequency)
+    ]
+    if not len(rows):
+        return rows
+    ramps = ramp_families_for_rows(table, rows, context)
+    models = [table.model(context.source, row) for row in rows]
+    supported = np.array(
+        [
+            ramp.subdivisions == 1
+            and ramp.bound > 0
+            and 16 <= len(model.energies_ghz) <= 24
+            and not model.coherence_groups
+            for ramp, model in zip(ramps, models, strict=True)
+        ]
+    )
+    frequency = np.abs(table.tone_frequency_ghz[rows, 0])
+    drives = row_drive_bounds(table, rows, context.source, context.work_plan)
+    peak_drive = np.array(
+        [ramp.bound * drive.strength for ramp, drive in zip(ramps, drives, strict=True)]
+    )
+    supported &= peak_drive <= 0.01 * frequency
+    rows, frequency = rows[supported], frequency[supported]
+    if not len(rows):
+        return rows
+
+    # WorkPlan ramp records identify the underlying spectral build. Assuming
+    # maximal reuse within this Schedule gives a lower bound on avoided work:
+    # if any possible user stays on Sambe, credit no build saving for its key.
+    spectral = np.array([id(ramp) for ramp in ramps])[supported]
+    uses = Counter(
+        id(ramp) for ramp in ramp_families_for_rows(table, sambe_rows, context)
+    )
+    bands = group_keys(period, table, rows, context)
+    cycles = table.duration_ns[rows] * frequency
+    whole = np.floor(cycles + 1e-10)
+    tail_ns = np.maximum(0, cycles - whole) / frequency
+    # Relative CPU prices for short, smooth real pulses near 20 levels. Use
+    # a higher band-build and lower spectral-build charge near crossover.
+    extra_playback = 0.000010 * whole + 0.001 * tail_ns
+    promote = np.zeros(len(bands.keys), dtype=bool)
+    ordered = np.argsort(bands.inverse, kind="stable")
+    offsets = np.r_[0, np.cumsum(bands.counts)]
+    for band in range(len(bands.keys)):
+        indices = ordered[offsets[band] : offsets[band + 1]]
+        displaced = sum(
+            count == uses[key] for key, count in Counter(spectral[indices]).items()
+        )
+        build = 0.65 * (7.24 / frequency[indices[0]])
+        promote[band] = build + np.sum(extra_playback[indices]) < 0.012 * displaced
+    return rows[promote[bands.inverse]]
 
 
 @dataclass(frozen=True)
@@ -192,16 +276,12 @@ def populate_single_gate_plan(
     individually profitable gates plus residual Sambe, and all gates (which can
     avoid the shared spectral build). Unsupported keys never pay a gate build.
 
-    Calibration at 16 levels: four-key compiled Gaussian prepares measured
-    0.241/0.316 CPU-s (integer/half); retain the conservative 0.10 CPU-s per
-    256 ns key before shape/drive multipliers. Each extra restart costs 0.001 s.
-    Four-U playback measured 0.0592/1445 = 41 us/row; allow 30 us plus 80 us for
-    guard/key work. Sambe's three-subdivision, four-coefficient, seven-mode,
-    two-polar half-flux workload measured 4.6533 s/1445 rows. Charge 20 us per
-    subperiod, 0.2 us per phase coefficient/mode and 0.008 s per spectral build.
-    Fractional tails cost 0.9 ms/ns above 1 GHz or 0.1 ms for a spectral tail.
-    Cubic dimension scaling applies to both alternatives. These are conservative
-    relative CPU estimates, not numerical certificates or resident-cache prices.
+    The 16-level, 256 ns calibration uses a gate build coefficient per key,
+    adjusted for motion, drive strength and extra restarts. Gate playback
+    includes guard/key overhead. Sambe charges per subperiod, phase coefficient,
+    spectral build and fractional tail. Both alternatives scale cubically with
+    dimension. The coefficients estimate relative CPU work, not numerical
+    accuracy or resident-cache prices.
     Source usage includes each distinct acquire content's complete row inventory
     once. Identical content repeats have zero numerical playback and contribute
     no extra amortization. Counts survive eviction; no future acquire or cache

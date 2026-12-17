@@ -1,10 +1,14 @@
+**讀者：** framework-dev。核對有限段期望和的輸入、生成方式與比較值。
+
 # 讀出鏈模型參考值
 
-**讀者：** framework-dev。核對有限段期望和的參考資料來源。
+[`finite_sums.json`](finite_sums.json) 保存兩態、三態各一組未縮放與一組弱躍遷。弱躍遷是案例名稱：窗內速率與窗後翻轉率一同縮放，兩態乘 10⁻³，三態乘 10⁻⁴。三態有非零 f 熱布居，任兩個態之間的正、反熱躍遷率都非零。各案使用複數 IQ 中心和圓形 Gaussian 雜訊，直接計算期望值，不抽樣。
 
-`finite_sums.json` 保存四組案例的輸入與原型輸出。每個案例有三個依序量測的點，首點的等待時間為零。兩態、三態各有正常與弱躍遷兩組；弱躍遷將窗內速率和窗後翻轉率都縮小：兩態乘以 10⁻³，三態乘以 10⁻⁴。三態有非零 f 熱布居及雙向熱激發。中心為複數，含圓形 Gaussian 雜訊。每列按量測統計的 49 維順序保存，含每輪第一點重設和點間布居傳遞。
+每組的 `sums` 為 `(3, 49)`：三個依序量測的點，等待時間依序為 0、0.7、9.0 µs。每列沿用 [`readout_chain_round_sums` 的 49 維欄位順序](../../../lib/zcu_tools/analysis/readout_chain_stats.py)。計算包括每輪首點重設及點間布居傳遞。[模型測試](../test_readout_chain_model.py)從 JSON 重建輸入，以相對容差 10⁻¹⁰、絕對容差 0 比對全部 49 維。
 
-下列是產生參考值時所用的完整腳本與參數。原型來源是「讀出鏈後續」研究中的 `27/fs/finite49.py` 和 `19/colab-bundle/stage1/model49.py`，其中窗內動差以完整的 Van Loan 矩陣指數計算。第一個腳本參數是該研究原型的 scratch 根目錄，第二個是輸出 JSON。這段只記錄生成過程；執行測試只需版本庫內的 JSON，不執行原型。
+## 生成方式
+
+下列腳本讀「讀出鏈後續」研究的原型，第一個參數是原型根目錄，第二個是輸出 JSON。`27/fs/finite49.py` 算有限段期望和，並經 `21/fit_free.py` 載入會加入 bundle 匯入路徑的 `21/new_start.py`。Bundle 的 `19/colab-bundle/stage1/model49.py` 用完整 Van Loan 矩陣指數算窗內動差。測試不載入這些未入庫的原型。
 
 ```python fragment
 import json

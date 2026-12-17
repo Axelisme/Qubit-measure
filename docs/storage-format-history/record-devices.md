@@ -28,6 +28,6 @@ Apply 先保存原 bytes 備份，再原子替換。列順序、重複 run_id、
 
 ## Flux 與歷史名稱
 
-現行 `flux_from_frame` 使用 `flux_frame: {offset, period: {<device>: ...}}`，不自動解讀歷史 flat `flux_int/flux_period` 或 v2 per-device frame。只有舊 flat frame 且沒有 explicit flux 的列，需要 caller 確認歷史校準與單位，再以新 `FluxFrame` 明示 fallback。已有 v2 per-device frame 須先在分析副本明確轉換。具名值的升級不合成歷史校準。
+具名值的升級不合成歷史校準。比對舊 flat `flux_int/flux_period` 與後續列形狀，見 [Record flux frame 歷程](flux-frame.md)。逐列取值順序、缺值與 caller fallback 見 [Record table〈作者 flux 換算〉](../../lib/zcu_tools/resources/record_table/README.md#作者-flux-換算)。
 
 Device 改名或改接線不批次改寫歷史 records。歷史保留當時的名稱與 frame；目前 component 的處理與完整操作例子見 [Record 升級與改名改接線](../record-device-upgrades.md)。Component 版本鏈另見 [參數文件升級](../parameter-upgrades.md)。

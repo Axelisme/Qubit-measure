@@ -943,8 +943,10 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         entry warns to call delay_by_timeline before entry.
         n is a nonnegative integer or existing count register distinct from name.
         Optional range_hint guarantees a closed nonnegative integer count range,
-        without runtime checks. Fixed counts forbid hints. Zero or a zero-maximum
-        hint discards the body, including producer checks for unreachable playback.
+        without runtime checks. Fixed counts forbid hints. With a zero count or
+        zero-maximum hint the Python block still runs at compile time, but its
+        recorded macros are discarded without lowering or their producer checks.
+        This does not undo resource declarations or other Python side effects.
         A register count with unequal or absent hint bounds cannot repeat ADC reads.
         Unhinted register counts skip generator backedge bounds proofs only.
         ADC backedges still require proof that the next ADC window starts at or

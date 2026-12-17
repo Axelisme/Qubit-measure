@@ -18,10 +18,11 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class ShapedPlan:
-    """Acquire-wide shaped costs, fixed before any numerical guard.
+    """One Schedule's shaped costs, fixed after the caller's gate offer.
 
-    rows: all ordinary shaped global rows, in ascending order.
-    order: (len(rows), 2) cheapest-first period_table/dop853 names.
+    rows: ordinary shaped rows in this table, in ascending order.
+    order: (len(rows), 3) ordered shaped_sambe/period_table/dop853 names,
+        fixed before trying either spectral or table guards.
     Workers borrow these arrays and never recalculate reuse from their subset.
     """
 

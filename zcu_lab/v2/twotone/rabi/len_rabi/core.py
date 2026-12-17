@@ -162,7 +162,7 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
     Options: ClassVar[type[LenRabiAnalyzeOptions]] = LenRabiAnalyzeOptions
 
     # lengths stored in seconds on disk (mem us) -> scale=1e-6; z complex
-    # ADR-0069: preserve the original trace; shot moments are optional on load.
+    # ADR-0063: preserve the original trace; shot moments are optional on load.
     AXES_SPEC: ClassVar[GroupedAxesSpec[LenRabiResult, LenRabiCfg]] = GroupedAxesSpec(
         variables=(
             VariableSpec(

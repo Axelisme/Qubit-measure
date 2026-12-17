@@ -1,49 +1,19 @@
+**讀者：** framework-dev。將原生 Matplotlib 圖接到 Qt，掌握重畫和釋放畫布的時機。
+
 # GUI plotting
-
-**讀者：** framework-dev。Matplotlib／Qt 圖形呈現、更新與釋放契約。
-
-此目錄提供 explicit Matplotlib／Qt 接入。各 app 決定 figure 的接受與保存政策。
-根 package 延遲載入 Qt 與 Matplotlib 匯出。Runtime 在 QApplication 建立後初始化
-host、shutdown guard 與 mathtext lock／prewarm，不切換 process-wide backend。
 
 ## Figures 與 presentation
 
-Caller 透過 Plots 持有具名原生 Figure，並注入 QtPlotHost。Host 使用 owner scheduler
-執行 artist 更新與 presentation。`fig.show()` 顯式呈現，未 show 的圖在 finish 時呈現。
-Callback 失敗不 refresh，也不 rollback，診斷結果仍保留。
-QtPlotHost 只收合 presentation，不丟棄資料更新。每次 live callback 都同步在 owner
-更新 artists；密集 refresh 可以合成較少的 canvas draws。Producer 停止後的 final
-refresh 立即 flush 最新圖，不等待下一次呈現。RPC PNG 讀同一份原生 Figure，
-不從已呈現的畫面反推資料。
-Qt canvas 與 Figure 的生命週期分開。Release 取消待呈現工作並釋放 presentation，保留原圖及 Agg canvas，
-caller 仍可修改 artists 或 savefig。
+在 Qt owner thread 建立 [`FigureContainer`](container.py) 與 [`QtPlotHost`](explicit.py)，將 host 交給操作的 `Plots`。如何建具名圖、何時 `show()`、`finish()` 或 `release()`，見 [Plots 的操作與呈現](../../plotting/README.md#操作與呈現)和[完成與保留](../../plotting/README.md#完成與保留)。
 
-`plots.subplots(2, 2, num="fit")` 不呈現。`fig.show()` 透過 host 首次 attach，
-重複呼叫不增加 canvas。框架 manager 跟隨 Qt canvas 交換，show 不改用 pyplot。
-Finish 後 show 一律 raise RuntimeError，release 後也相同。
-Release 還原帶框架 manager 的 Agg canvas，manager 不再保留舊 Plots。
-另一 host 可透過 `present(figure)` 接上這張原生圖。
+容器可保留多張 Figure。再次呈現已掛載的圖會選中原 canvas，不再建立一張。`QtPlotHost.present()` 拒絕另一容器仍持有的圖；要換 host，先從原 host `release()` 再呈現。只有底層 attach 可以移接仍掛載的相容 Qt canvas；型別不相容時在 Qt thread 釋放舊 canvas。[`host.py`](host.py) 經容器介面維護以 Figure 為弱鍵的登記，不讀 layout。App 決定是否接受圖、如何保存及視窗 geometry。有 `QtPlotHost` 的圖先由 host `release()`，它會取消待重畫並改接 Agg。直接 Clear 清掉容器的動態 canvas 和登記，必要時換回 Agg，但不取消 host 的重畫計時器。
 
-FigureContainer 包裝 QStackedWidget 與 placeholder，並擁有容器 membership 與
-Qt wrapper 存活狀態的唯讀查詢。host.py 透過容器介面維護 weak-key
-Figure-to-container registry，不讀取容器內部 layout，並透過 GUI-thread QObject
-處理 explicit attach 與 canvas removal。容器可以同時保留多張圖，重新 attach 會選取對應 canvas。
-容器可指定新的 Figure 要用的 Qt canvas 型別。Figure 移到另一容器時，host 重用相容的 canvas；
-若型別不相容，host 在 Qt 執行緒釋放退役的 canvas。Host 不決定 app 幾何。
-容器 clear 清掉動態 canvas 與 registry entry，不清空原生 Figure。
-
-`figure_export.render_figure_png` 提供固定 geometry 的原生 Figure PNG。Measure agent screenshots 使用這個 shared rendering owner，save／preview 政策仍屬於 app。Caller 持有 exclusive rendering slot；成功與失敗都恢復原尺寸，不轉移 canvas ownership，也不註冊 pyplot Figure。Caller 可傳入英寸座標的 `bbox_inches` 覆蓋預設裁框。
+要從原生 Figure 輸出 PNG 而非擷取 widget 像素，呼叫 [`figure_export.render_figure_png`](figure_export.py)。Caller 保證沒有並行的渲染或圖形修改；live Figure 在 owner thread 渲染。預設使用固定 geometry，也可傳英寸座標的 `bbox_inches`。成功或失敗都恢復原 Figure 尺寸，不轉移 canvas 或登記 pyplot Figure。
 
 ## Thread 與 rendering 邊界
 
-Host 必須先在 GUI thread 初始化。Runtime 與 FigureContainer 建構都確保此條件。
-Qt widget 操作與 `@plots.on_plot_thread` 本體都透過 host owner 在 GUI thread 執行。Decorator 從 worker 同步等待 owner，並對已呈現
-的根圖去重 refresh，沿用 host 的 50 ms 繪製合併。Show 前只保留 artist 修改，
-不呼叫 host.refresh，也不呈現。圖顯示後的原生修改一律經此 decorator。
-Decorator 在送入 owner 前複製 caller 的資料，host 不選擇線圖、熱圖或其他格式。
-Lab 的繪圖工具提供格式與 callback，lib 只管理具名圖、更新與呈現。
-Shared mathtext lock／prewarm 保護字型解析，不代表任意 Matplotlib 操作都 thread-safe。
+QtPlotHost 以 50 ms 間隔合併 redraw，不合併 artist 更新。Final refresh 同步畫最新內容。Worker 如何把已顯示圖的修改交給 owner，見 [Plots 的原生 Matplotlib 更新](../../plotting/README.md#原生-matplotlib-更新)。互動 widget 也可在 GUI thread 自持 `FigureCanvasQTAgg`。
 
-各 app 的互動 widget 也可以在主執行緒自持 FigureCanvasQTAgg。
-Qt、Agg 與 Notebook ipympl 能力保留，不依賴專案自訂 pyplot routing backend。
-數據、取消及 operation 的收尾仍由各 app／session owner 負責。
+Package 延遲載入 Qt 與 Matplotlib 匯出。初始化接線見 [GUI runtime](../README.md#process-runtime-runtimepy)。Mathtext lock 與 prewarm 保護字型解析，不保證其他 Matplotlib 操作可在多個 thread 執行。
+
+[ADR-0072〈即時圖工具與機制〉](../../../../docs/adr/0072-module-boundaries.md#即時圖工具與機制)界定 lab 的 artist callbacks 與 framework host。[ADR-0092〈圖形產物與呈現〉](../../../../docs/adr/0092-experiment-figure-presentation.md#圖形產物與呈現)定義圖的所有權及保存邊界。[ADR-0092〈繪圖與限制〉](../../../../docs/adr/0092-experiment-figure-presentation.md#繪圖與限制)說明 draw lock 不替代資料所有權。
