@@ -81,6 +81,22 @@ def auto_length_range(ctx: FormContext) -> dict[str, Expr | float]:
     return {"start": start, "stop": stop}
 
 
+def auto_initial_values(ctx: FormContext) -> dict[str, Expr | None]:
+    """Seed init_freq, init_gain and init_length from the captured pulse readout.
+
+    Return three blank seeds for a missing slot or zero gain. A slot pointing
+    to a different module type raises TypeError. Pass these keys into the Form
+    tree so operators can change or clear the initial point independently.
+    """
+    if not _has_nonzero_gain(ctx):
+        return {"init_freq": None, "init_gain": None, "init_length": None}
+    return {
+        "init_freq": Expr(f"{_READOUT}.freq"),
+        "init_gain": Expr(_GAIN),
+        "init_length": Expr(f"{_READOUT}.ro_length"),
+    }
+
+
 def _gain_bounds(
     ctx: FormContext, fallback: tuple[float, float]
 ) -> tuple[Expr | float, Expr | float]:

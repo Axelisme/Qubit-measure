@@ -40,7 +40,7 @@ Gain 和 Freq 掃描各有自己的 Exp、Cfg、Native tag 及 GUI／MCP registr
 
 ## 讀出搜尋的呈現
 
-[`zcu_lab.v2.support.auto_search`](support/auto_search.py) 用同一個搜尋時刻畫分數切面、路徑和每輪分數，並從該狀態產生摘要及短標籤。`draw_auto_search` 重畫 caller 提供的 axes，建圖、軸名與圖例位置仍由各實驗負責。表單的連續範圍初值見 [Measure domain support](support/measure/README.md#其他表單初值)。
+[`zcu_lab.v2.support.auto_search`](support/auto_search.py) 用同一個搜尋時刻畫分數切面、路徑和每輪分數，並從該狀態產生摘要及短標籤。`draw_auto_search` 重畫 caller 提供的 axes，建圖、軸名與圖例位置仍由各實驗負責。`initial_point` 檢查三個起點欄位是否全填且在範圍內；全空時由粗看選起點。表單的範圍與起點預設值見 [Measure domain support](support/measure/README.md#其他表單初值)。
 
 ## 讀出鏈的 IQ 正規化
 
