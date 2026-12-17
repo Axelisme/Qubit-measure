@@ -18,14 +18,21 @@ from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.program.v2 import Pulse, PulseReadout, SweepCfg, TimelineBuilder
-from zcu_tools.program.v2.modules.waveform import DragWaveformCfg, GaussWaveformCfg
+from zcu_tools.program.v2 import (
+    Pulse,
+    PulseReadout,
+    SweepCfg,
+    TimelineBuilder,
+    TimelineProgramV2,
+)
 
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
     TuningSelection,
+    require_nonzero_readout_gain,
+    require_tuning_waveform,
     resized_pulse_length,
     tuning_pick,
     tuning_reducer,
@@ -33,8 +40,7 @@ from zcu_lab.v2.support.readout_tuning import (
 
 _LENGTH_DESCRIPTION = (
     "Length sets the ADC window. The pulse changes by the same amount, "
-    "keeping the trigger offset and post-delay. Asset-backed arbitrary "
-    "waveforms cannot be resized."
+    "keeping the trigger offset, post-delay and any flat_top ramps."
 )
 
 
@@ -62,7 +68,7 @@ class ReadoutTuneLengthAnalysis:
 class ReadoutTuneLengthCfg(ConfigBase):
     """Readout timing, positive log-spaced windows and fixed gain and frequency.
 
-    Reps counts five-read blocks per cell per round; rounds counts rounds per cell.
+    Reps counts five-read blocks per cell per round; one round scans every length.
     """
 
     qub_pulse: Annotated[
@@ -73,7 +79,10 @@ class ReadoutTuneLengthCfg(ConfigBase):
     ]
     readout: Annotated[
         PulseReadout.Cfg,
-        FieldMeta(label="Readout module", description=_LENGTH_DESCRIPTION),
+        FieldMeta(
+            label="Readout module",
+            description="Supply readout timing. Use const or flat_top.",
+        ),
     ]
     length: Annotated[
         SweepCfg,
@@ -93,7 +102,7 @@ class ReadoutTuneLengthCfg(ConfigBase):
             label="Readout gain",
             unit="a.u.",
             decimals=5,
-            description="Hold the DAC gain fixed at this value.",
+            description="Hold the DAC gain fixed at a nonzero value in [-1, 1].",
         ),
     ]
     readout_freq: Annotated[
@@ -116,8 +125,13 @@ class ReadoutTuneLengthCfg(ConfigBase):
     rounds: Annotated[
         int,
         Field(gt=0),
-        FieldMeta(label="Rounds", description="Number of rounds at each length."),
+        FieldMeta(label="Rounds", description="Number of full length sweeps."),
     ]
+
+    _validate_readout = field_validator("readout")(require_tuning_waveform)
+    _validate_readout_gain = field_validator("readout_gain")(
+        require_nonzero_readout_gain
+    )
 
     @field_validator("length")
     @classmethod
@@ -152,17 +166,17 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
     ) -> ReadoutTuneLengthResult:
         """Play X then five reads per block with no added recovery wait.
 
-        Compile one program per configured logarithmic window, preserving the
-        nominal pulse-minus-window margin, trigger offset and post-delay. Use
-        the configured fixed gain and frequency. Before summing, normalize every
-        read with one reference for the whole measurement: the mean IQ and scalar
-        RMS distance to that mean from up to the first four five-read blocks
-        of the first length in its first round. A zero or nonfinite scale raises
-        ValueError. Round and compile errors, including an attempt to resize an
-        asset-backed waveform, propagate. Cancellation retains completed sums and
-        leaves unmeasured rows NaN.
+        Scan every logarithmic ADC window once per round, reusing its program
+        and keeping gain, frequency, pulse-minus-window margin, trigger offset
+        and post-delay fixed. Normalize every read by the mean IQ and scalar RMS
+        of up to four blocks from the first length in the first round; an invalid
+        scale raises ValueError and compilation and acquisition errors propagate.
+        Live and saved sums include only complete sweeps; before the first
+        complete sweep all rows are NaN.
         """
+        # 1. Show an empty sweep before starting acquisition.
         lengths = np.geomspace(cfg.length.start, cfg.length.stop, cfg.length.expts)
+        pooled_sums = np.full((len(lengths), SUM_COUNT), np.nan, dtype=np.float64)
         fig, _ = context.plots.subplots(
             2, 1, num="measurement", sharex=True, figsize=(12, 9)
         )
@@ -173,29 +187,63 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
             _draw_length(top, bottom, lengths, data, live=True)
             return (fig,)
 
-        buffer = SignalBuffer(
-            (len(lengths), SUM_COUNT), dtype=np.float64, on_update=update
-        )
-        update(buffer.array)
+        update(pooled_sums)
         fig.show()
-        # Keep one reducer so every length uses the first length's IQ reference.
+
+        # 2. Stage each sweep separately so a stopped cell cannot reach the totals.
+        round_sums = SignalBuffer(pooled_sums.shape, dtype=np.float64)
+        programs: dict[float, TimelineProgramV2] = {}
         reducer = tuning_reducer(cfg.readout.ro_ch)
-        with Schedule(buffer, scope=context.scope) as sched:
-            for length, step in sched.scan("length", lengths.tolist()):
-                # Resizing either duration changes the following reads' timing.
-                readout = _readout_at_length(cfg, length)
-                builder = TimelineBuilder(
-                    context.soccfg, reps=cfg.reps, relax_delay=0.0, reps_innermost=True
-                )
-                builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
-                for _ in range(5):
-                    builder.emit(readout)
-                    builder.delay_by_timeline()
-                    builder.delay_auto()
-                step.run_acquire_summed(
-                    builder.build(), context.soc, rounds=cfg.rounds, reducer=reducer
-                )
-        return ReadoutTuneLengthResult(lengths, buffer.array.copy())
+        stopped = False
+
+        def mark_stopped() -> None:
+            # An acquire may stop without stopping its parent Schedule.
+            nonlocal stopped
+            stopped = True
+
+        options = RunOptions(on_stop=mark_stopped)
+        length_values = lengths.tolist()
+        with Schedule(round_sums, scope=context.scope) as sched:
+            for ir, _ in sched.repeat("round", cfg.rounds):
+                completed_cells = 0
+                # Reuse the same row slots every round; only newly acquired rows count.
+                for length, step in sched.scan("length", length_values):
+                    if length not in programs:
+                        # Resizing either duration changes the following reads' timing.
+                        readout = _readout_at_length(cfg, length)
+                        builder = TimelineBuilder(
+                            context.soccfg,
+                            reps=cfg.reps,
+                            relax_delay=0.0,
+                            reps_innermost=True,
+                        )
+                        builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
+                        for _ in range(5):
+                            builder.emit(readout)
+                            builder.delay_by_timeline()
+                            builder.delay_auto()
+                        programs[length] = builder.build()
+                    step.run_acquire_summed(
+                        programs[length],
+                        context.soc,
+                        rounds=1,
+                        reducer=reducer,
+                        options=options,
+                    )
+                    if stopped:
+                        break
+                    completed_cells += 1
+
+                # 3. Publish only after every length has contributed to this round.
+                if completed_cells != len(length_values):
+                    break
+                if ir == 0:
+                    pooled_sums[:] = round_sums.array
+                else:
+                    pooled_sums += round_sums.array
+                update(pooled_sums)
+
+        return ReadoutTuneLengthResult(lengths, pooled_sums)
 
     def analyze(
         self,
@@ -220,14 +268,7 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
 
 def _readout_at_length(cfg: ReadoutTuneLengthCfg, length: float) -> PulseReadout:
     readout = cfg.readout.model_copy(deep=True)
-    waveform = readout.waveform
-    # The standard Gauss/DRAG length knob rescales sigma. Tuning changes only duration.
-    knob = (
-        "only_length"
-        if isinstance(waveform, (GaussWaveformCfg, DragWaveformCfg))
-        else "length"
-    )
-    waveform.set_param(knob, resized_pulse_length(cfg.readout, length))
+    readout.waveform.set_param("length", resized_pulse_length(cfg.readout, length))
     return PulseReadout(
         "readout",
         readout,
@@ -257,8 +298,7 @@ def _draw_length(
     for ax in (top, bottom):
         ax.grid(visible=True, which="both", alpha=0.2)
 
-    stage = "Live" if live else "Analyze"
-    top.set_title(f"Readout tuning · Length sweep · {stage}", pad=28)
+    top.set_title("Readout length tuning")
     top.set_ylabel("Consecutive-read r²")
     top.tick_params(labelbottom=False)
     bottom.set(xlabel="Readout length (µs)", ylabel="λ or R")
@@ -279,6 +319,6 @@ def _draw_length(
         bottom.set_xlim(lengths[0] / 2, lengths[0] * 2)
     low, high = bottom.get_ylim()
     bottom.set_ylim(min(0.0, low), max(1.0, high))
-    top.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
-    bottom.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=2, borderaxespad=0)
+    top.legend(loc="upper left", ncols=2)
+    bottom.legend(loc="lower left", ncols=2)
     return analysis

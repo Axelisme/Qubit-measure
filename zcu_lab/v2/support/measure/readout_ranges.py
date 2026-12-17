@@ -1,0 +1,121 @@
+"""Shared readout sweep defaults from the point captured at Open or Reset."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from zcu_tools.cfg_model import Expr, FieldMeta, PulseReadoutSpec, Range
+
+from zcu_lab.templates import READOUT_ADC_WINDOW_US
+
+from .seed_metadata import seed_metadata
+
+if TYPE_CHECKING:
+    from zcu_tools.gui.form import FormWritePath
+    from zcu_tools.gui.form_adapter import FormContext
+
+_READOUT = "$resonator.module.readout"
+_GAIN = f"{_READOUT}.gain"
+
+
+def gain_sweep_range(
+    ctx: FormContext, *, fallback: tuple[float, float], expts: int
+) -> Range:
+    """Seed `expts` gain points from 0.5g to 1.41g, clipped to [-1, 1].
+
+    Read g from the captured pulse readout, preserving its sign and endpoint
+    order. Use the caller's (start, stop) fallback for an unavailable slot or
+    zero gain. A slot referring to a different module type raises TypeError.
+    """
+    if not _has_nonzero_gain(ctx):
+        return Range(*fallback, expts=expts)
+    return Range(
+        f"max(-1.0, min(1.0, 0.5 * {_GAIN}))",
+        f"max(-1.0, min(1.0, 1.41 * {_GAIN}))",
+        expts=expts,
+    )
+
+
+def length_sweep_range(ctx: FormContext, *, expts: int) -> Range:
+    """Seed `expts` points from 1/4 to 4 times the captured ADC window in µs.
+
+    Use 0.5–5.0 µs if no readout slot is available in `ctx`.
+    """
+    if not ctx.has(_READOUT):
+        return Range(0.5, 5.0, expts=expts)
+    return Range(f"0.25 * {_READOUT}.ro_length", f"4 * {_READOUT}.ro_length", expts)
+
+
+def freq_sweep_range(ctx: FormContext, *, kappa_halfwidth: float, expts: int) -> Range:
+    """Seed `expts` frequency points in MHz, with half-width `kappa_halfwidth` × κ.
+
+    Center on the captured readout frequency, or `$resonator.freq` if the
+    readout slot is unavailable. The form leaves both endpoints blank when
+    it cannot resolve `$resonator.kappa`.
+    """
+    center = f"{_READOUT}.freq" if ctx.has(_READOUT) else "$resonator.freq"
+    return Range.around(center, f"{kappa_halfwidth} * $resonator.kappa", expts)
+
+
+def fixed_readout_gain(ctx: FormContext) -> Expr | float:
+    """Seed the signed pulse readout gain, or 0.1 without a slot or at zero gain.
+
+    A captured slot referring to a different module type raises TypeError.
+    """
+    return Expr(_GAIN) if _has_nonzero_gain(ctx) else 0.1
+
+
+def fixed_readout_window(ctx: FormContext) -> Expr | float:
+    """Seed the ADC window in µs from the captured readout or its template."""
+    return Expr(f"{_READOUT}.ro_length") if ctx.has(_READOUT) else READOUT_ADC_WINDOW_US
+
+
+def readout_fallback_seed_metadata(
+    *,
+    gain: Range | None = None,
+    length: Range | None = None,
+    readout_gain: Expr | float | None = None,
+    readout_length: Expr | float | None = None,
+) -> dict[FormWritePath, FieldMeta]:
+    """Describe literal fallbacks returned by the readout default helpers.
+
+    Pass the nodes placed at the corresponding root Form paths. Only literal
+    endpoints and fixed values are marked uncalibrated; omitted arguments and
+    expressions produce no metadata. Attach the result with with_seed_metadata.
+    """
+    metadata: dict[FormWritePath, FieldMeta] = {}
+    for name, sweep, unit, condition in (
+        ("gain", gain, "a.u.", "readout gain is zero or the module is missing"),
+        ("length", length, "µs", "the readout module is missing"),
+    ):
+        if sweep is None:
+            continue
+        for endpoint, value in (("start", sweep.start), ("stop", sweep.stop)):
+            if value is not None and not isinstance(value, Expr):
+                metadata[(name, endpoint)] = seed_metadata(
+                    f"{value:g} {unit} when {condition}; operator confirmation required.",
+                    fallback=True,
+                )
+    if readout_gain is not None and not isinstance(readout_gain, Expr):
+        metadata[("readout_gain",)] = seed_metadata(
+            f"{readout_gain:g} a.u. when readout gain is zero or the module is missing; "
+            "operator confirmation required.",
+            fallback=True,
+        )
+    if readout_length is not None and not isinstance(readout_length, Expr):
+        metadata[("readout_length",)] = seed_metadata(
+            f"Readout template ADC window {readout_length:g} µs when the module is missing; "
+            "operator confirmation required.",
+            fallback=True,
+        )
+    return metadata
+
+
+def _has_nonzero_gain(ctx: FormContext) -> bool:
+    parameters = ctx.parameters
+    if parameters is None or not ctx.has(_READOUT):
+        return False
+    readout = parameters.library.module_spec(parameters.library_key(_READOUT))
+    if not isinstance(readout, PulseReadoutSpec):
+        raise TypeError("Resonator readout slot must reference a PulseReadoutSpec")
+    return readout.gain != 0
