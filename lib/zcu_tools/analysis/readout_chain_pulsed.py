@@ -1,12 +1,13 @@
 """Fit pulsed transitions from readout-chain statistics without an equilibrium reset."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 from time import perf_counter
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.optimize import least_squares
 from threadpoolctl import threadpool_limits
 
 from ._readout_chain_gmm import Box, Real
@@ -31,6 +32,11 @@ from ._readout_chain_stage_two import (
     marginal_curve_errors,
     refine_curve,
     start_curve,
+)
+from ._readout_chain_wait import (
+    coherence_loss_rate,
+    coherence_wait_start,
+    decode_coherence_wait,
 )
 from .failure import AnalysisFailed
 from .readout_chain import (
@@ -136,6 +142,108 @@ def _amp_transitions(axis: Real, x: Real, states: int) -> Real:
     return _exchange(_amp_probability(axis, x), states)
 
 
+@dataclass(frozen=True)
+class RamseyFit(PulsedChainFit):
+    """Free-evolution coherence and readout from a Ramsey delay sweep."""
+
+    t2_star_us: FittedValue
+    """Total coherence lifetime in µs and its standard error."""
+    fringe_mhz: FittedValue
+    """Positive fringe frequency including the applied ramp, and its standard error."""
+
+
+def fit_readout_chain_ramsey(
+    delays_us: NDArray[np.float64], sums: ReadoutChainSums
+) -> RamseyFit:
+    """Fit T2* and the positive, ramp-inclusive fringe frequency.
+
+    Pass at least four finite, strictly increasing nonnegative delays in µs,
+    each with 49 sums and its block and pair counts in acquisition order.
+    The model uses ideal π/2 pulses that do not excite f and a single
+    exponential coherence envelope. The three-state model includes relaxation
+    during the wait with a fixed equilibrium g:e ratio of 3:1. Invalid inputs raise ValueError.
+    Numerical failure raises AnalysisFailed naming the model and stage;
+    lack of convergence alone still returns estimates.
+    """
+    if np.any(delays_us < 0):
+        raise ValueError("Readout-chain Ramsey delays must be nonnegative")
+    base, result = _fit_pulsed(
+        delays_us,
+        sums,
+        "Ramsey",
+        _ramsey_start,
+        _ramsey_transitions,
+        normalize=_wrap_ramsey_phase,
+    )
+    decay, omega, _ = result.x[-3:]
+    decay_grad = np.zeros_like(result.x)
+    decay_grad[-3] = 1
+    if base.status == ReadoutChainStatus.THREE_STATE:
+        wait = decode_coherence_wait(result.x[:-3])
+        decay += coherence_loss_rate(wait)
+        decay_grad[:-3] = -0.5 * np.trace(wait.dq[:, :2, :2], axis1=1, axis2=2)
+    omega_grad = np.zeros_like(result.x)
+    omega_grad[-2] = 1 / (2 * np.pi)
+    return RamseyFit(
+        base.status,
+        base.converged,
+        base.readout,
+        base.j_per_dof,
+        base.f_visibility,
+        base.f_detection,
+        base.elapsed_s,
+        base.plot,
+        fitted_value(float(1 / decay), -decay_grad / decay**2, result.covariance),
+        fitted_value(float(omega / (2 * np.pi)), omega_grad, result.covariance),
+    )
+
+
+def _wrap_ramsey_phase(x: Real) -> Real:
+    """Canonicalize the fitted phase to (−π, π]; the local derivative is unchanged."""
+    wrapped = x.copy()
+    wrapped[-1] = np.pi - (np.pi - x[-1]) % (2 * np.pi)
+    return wrapped
+
+
+def _ramsey_start(axis: Real, population: Real, exchange: Real) -> tuple[Real, Box]:
+    step = np.min(np.diff(axis))
+    lo = np.array([0, 0, -np.inf])
+    hi = np.array([5 / step, np.pi / step, np.inf])
+    # Evaluate the nonzero periodogram bins at the actual delays; hardware
+    # rounding need not leave an exactly uniform grid.
+    frequencies = (
+        2 * np.pi * np.fft.rfftfreq(8 * axis.size, d=np.mean(np.diff(axis)))[1:]
+    )
+    power = np.exp(-1j * frequencies[:, None] * axis) @ (exchange - exchange.mean())
+    best = np.argmax(np.abs(power))
+    omega = frequencies[best]
+    seed = least_squares(
+        lambda y: (
+            0.5 + 0.5 * np.exp(-y[0] * axis) * np.cos(omega * axis + y[1]) - exchange
+        ),
+        [min(0.1 / axis[-1], hi[0]), np.angle(power[best])],
+        bounds=(lo[[0, 2]], hi[[0, 2]]),
+    )
+    start = np.array([seed.x[0], omega, seed.x[1]])
+    if population.size == 2:
+        return start, (lo, hi)
+    wait, (wait_lo, wait_hi) = coherence_wait_start(population, float(axis[-1]))
+    start[0] = max(0, start[0] - coherence_loss_rate(decode_coherence_wait(wait)))
+    return np.r_[wait, start], (np.r_[wait_lo, lo], np.r_[wait_hi, hi])
+
+
+def _ramsey_transitions(axis: Real, x: Real, states: int) -> Real:
+    decay, omega, phase = x[-3:]
+    carrier = np.cos(omega * axis + phase)
+    if states == 2:
+        return _exchange(0.5 * (1 + np.exp(-decay * axis) * carrier), states)
+    wait = decode_coherence_wait(x[:-3])
+    decay += coherence_loss_rate(wait)
+    mix = _exchange(np.array([0.5]), 3)[0]
+    coherent_change = _exchange(0.5 * np.exp(-decay * axis) * carrier, 3) - np.eye(3)
+    return np.maximum(mix @ wait.transitions(axis) @ mix + coherent_change, 0)
+
+
 def _exchange(probability: Real, states: int) -> Real:
     """Exchange g and e with the supplied probability, leaving f unchanged."""
     change = np.zeros((states, states))
@@ -154,6 +262,7 @@ class _PulseCurve:
     axis: Real
     start: _Start
     transitions: _Transitions
+    normalize: Callable[[Real], Real] | None = None
 
     def in_iq_order(
         self, free: TransitionFit, population: Real, order: NDArray[np.intp]
@@ -189,6 +298,8 @@ def _fit_pulsed(
     name: str,
     start: _Start,
     transitions: _Transitions,
+    *,
+    normalize: Callable[[Real], Real] | None = None,
 ) -> tuple[PulsedChainFit, CurveFit]:
     if axis.ndim != 1 or axis.size < 4 or not np.isfinite(axis).all():
         raise ValueError(
@@ -200,7 +311,7 @@ def _fit_pulsed(
         raise ValueError("Expected one row of 49 readout-chain sums per sweep point")
     begun = perf_counter()
     longest = int(np.argmax(np.abs(axis)))
-    pulse = _PulseCurve(axis, start, transitions)
+    pulse = _PulseCurve(axis, start, transitions, normalize)
     with threadpool_limits(limits=1, user_api="blas"):
         free = _stage_one(name, sums, 2, longest)
         detection = FDetection(free.j, detection_line(axis.size))
@@ -258,6 +369,8 @@ def _fit_curve_and_readout(
 ) -> tuple[PulsedChainFit, CurveFit]:
     order, first = _select_curve(pulse, free, longest)
     result = refine_curve(free, first)
+    if pulse.normalize is not None:
+        result = replace(result, x=pulse.normalize(result.x))
     aligned = align_readout(free, first.curve.entries(result.x))
     states = order.size
     inverse = np.argsort(order)

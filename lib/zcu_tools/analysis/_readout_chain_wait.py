@@ -81,6 +81,39 @@ def decode_wait(x: Real, states: int) -> WaitDynamics:
     return WaitDynamics(p, q, dp, dq)
 
 
+def coherence_wait_start(
+    population: Real, longest_us: float
+) -> tuple[Real, tuple[Real, Real]]:
+    """Seed the three-state coherent wait in g/e/f order with g:e fixed at 3:1.
+
+    Return the f/g log ratio and g↔e, g↔f, e↔f rate fractions, with T1's
+    bounds in those coordinates. population is the longest-point stationary
+    distribution; longest_us is the strictly positive longest delay in µs.
+    """
+    p = np.maximum(population, PROBABILITY_FLOOR)
+    lo = np.r_[LOG_ODDS_FLOOR, np.full(3, PROBABILITY_FLOOR)]
+    hi = np.r_[-LOG_ODDS_FLOOR, np.ones(3)]
+    start = np.r_[
+        np.log(p[2] / (0.75 * (p[0] + p[1]))), np.full(3, 1 / (RATE_CAP * longest_us))
+    ]
+    return np.clip(start, lo, hi), (lo, hi)
+
+
+def decode_coherence_wait(x: Real) -> WaitDynamics:
+    """Decode the four coherent-wait parameters with fixed 3:1 g:e equilibrium.
+
+    Pass the f/g log ratio and g↔e, g↔f, e↔f rate fractions. The returned
+    derivatives use these four free coordinates, omitting the fixed ratio.
+    """
+    full = decode_wait(np.r_[np.log(1 / 3), x], 3)
+    return WaitDynamics(full.p, full.q, full.dp[1:], full.dq[1:])
+
+
+def coherence_loss_rate(wait: WaitDynamics) -> float:
+    """Return half the sum of the g and e escape rates, in inverse µs."""
+    return -0.5 * float(np.trace(wait.q[:2, :2]))
+
+
 def population_mode_order(
     readout: ReadoutParameters, p: Real, vectors: Real, similarity: Real
 ) -> tuple[NDArray[np.intp], Real]:

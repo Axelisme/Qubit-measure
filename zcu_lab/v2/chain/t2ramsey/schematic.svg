@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <rect width="960" height="540" fill="#fff"/>
+  <g font-family="sans-serif" fill="#172b3e" font-size="26">
+    <text x="52" y="58" font-size="33" font-weight="bold">Ramsey · one segment</text>
+    <text x="52" y="228">Qubit drive</text>
+    <text x="52" y="363">Readout</text>
+    <text x="409" y="116" text-anchor="middle" fill="#37586d">Free-evolution delay</text>
+    <text x="793" y="490">Time</text>
+  </g>
+  <g stroke="#adbdca" stroke-width="2">
+    <path d="M210 220H900 M210 355H900"/>
+  </g>
+  <g stroke="#37586d" stroke-width="2.5" fill="none">
+    <path d="M308 147V178 M510 147V178 M308 156H510"/>
+    <path d="M210 482H780m-14-7 14 7-14 7"/>
+  </g>
+  <g fill="#244f78">
+    <rect x="226" y="184" width="82" height="72" rx="5"/>
+    <rect x="510" y="184" width="82" height="72" rx="5"/>
+  </g>
+  <g fill="#27634e">
+    <rect x="613" y="319" width="116" height="72" rx="5"/>
+    <rect x="757" y="319" width="116" height="72" rx="5"/>
+  </g>
+  <g font-family="sans-serif" font-size="26" text-anchor="middle" fill="#fff">
+    <text x="267" y="229">π/2</text>
+    <text x="551" y="229">π/2</text>
+    <text x="671" y="364">Read 1</text>
+    <text x="815" y="364">Read 2</text>
+  </g>
+</svg>
