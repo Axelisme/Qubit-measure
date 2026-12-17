@@ -67,7 +67,9 @@ the measured decay. The error bars come from the fitted model's moment
 covariance and the saved counts, by the delta method, scaled by the same ratio
 as the dots. They treat the fitted model and the IQ axis as fixed. If that
 covariance cannot be computed, Analyze keeps the fit and draws the dots
-without bars.
+without bars. A single dot can also sit off the line because the qubit happened
+to spend more or less time in e at that wait. The lower panels do not show
+this, because they start from a known state.
 
 **Lower panels.** `Starting in g` and `Starting in e` show where the qubit is
 after the wait if it was in g or in e just before it. Blue is g, red is e, and

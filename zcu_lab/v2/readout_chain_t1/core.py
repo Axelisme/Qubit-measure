@@ -287,6 +287,7 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
                     fmt="o",
                     ms=4.5,
                     color=color,
+                    alpha=0.35,
                     label=f"P({state})" if start == 0 else None,
                 )
                 ax.plot(
