@@ -60,7 +60,7 @@
 
 [`zcu_tools.analysis.readout_search`](readout_search.py) 依批次的 ln 分數搜尋讀出頻率、gain 與長度。
 模組提出下一批座標並記錄選點；取數與終點補量由呼叫端負責。
-框、判斷門檻與模擬核對範圍見 [`readout_search` 參考](readout_search.md)。
+初始點、框、判斷門檻與模擬核對範圍見 [`readout_search` 參考](readout_search.md)。
 
 ## Singleshot 初態與 joint fit
 

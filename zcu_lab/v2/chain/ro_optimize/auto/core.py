@@ -310,18 +310,20 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
     ) -> ReadoutTuneAutoResult:
         """Play X followed by five reads per block without added inter-block wait.
 
+        Pass the three initial form fields to the coarse look as the initial point.
+        If all three are blank, the coarse look chooses the starting point.
         Scan frequency × gain on hardware at each ADC window, changing pulse
         length by the same amount; normalize using up to four blocks from the
         first coarse point for the entire Run. Return sums only for complete
         programs and decisions only for complete batches; acquisition, compile
         and invalid normalization-scale errors propagate.
         """
-        # 1. Use the explicit initial values and share one normalization reference.
+        # 1. Set up the search and one shared normalization reference.
         space = search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa)
-        current = initial_point(space, cfg.init_freq, cfg.init_gain, cfg.init_length)
+        initial = initial_point(space, cfg.init_freq, cfg.init_gain, cfg.init_length)
         search = ReadoutSearch(
             space,
-            current=current,
+            initial=initial,
             sigma=_sigma(cfg.reps),
             max_iterations=cfg.max_iterations,
         )

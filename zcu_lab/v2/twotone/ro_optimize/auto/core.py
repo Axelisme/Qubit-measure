@@ -209,6 +209,8 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
     ) -> AutoOptResult:
         """Run each length as a hardware grid and measure the endpoint independently.
 
+        Pass the three initial form fields to the coarse look as the initial point.
+        If all three are blank, the coarse look chooses the starting point.
         Prepare g/e with optional reset and the configured π pulse. Resize the
         RF pulse with the ADC window, preserving their original length difference.
         Forward acquire_kwargs to summed acquisition. Propagate build or acquire
@@ -217,7 +219,7 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
         space = search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa)
         search = ReadoutSearch(
             space,
-            current=initial_point(space, cfg.init_freq, cfg.init_gain, cfg.init_length),
+            initial=initial_point(space, cfg.init_freq, cfg.init_gain, cfg.init_length),
             sigma=_ln_sigma(cfg.reps),
             max_iterations=cfg.max_iterations,
         )

@@ -148,25 +148,25 @@ class CoarseLook:
 
     best_window: Center of the best three-gain window in physical units, or None if no window is valid.
     best_window_mean: Mean ln score of that window, or nan if no window is valid.
-    current_score: Measured ln score at the current setting, or nan if absent or invalid.
+    initial_score: Measured ln score at the initial point, or nan if absent or invalid.
     switched: Whether the coarse look called for a different start. True if there is no
-        current setting or a switch is required but no window is valid. A later restart
+        initial point or a switch is required but no window is valid. A later restart
         after too few points does not change this field.
     """
 
     best_window: Point | None
     best_window_mean: float
-    current_score: float
+    initial_score: float
     switched: bool
 
     def as_row(self) -> NDArray[np.float64]:
-        """Encode six columns: window center (0–2), mean (3), current score (4), switched (5, 0 or 1).
+        """Encode six columns: window center (0–2), mean (3), initial score (4), switched (5, 0 or 1).
 
         A missing window center is three nan values. Point order is frequency, gain, length.
         """
         window = _NAN_POINT if self.best_window is None else self.best_window
         return np.array(
-            [*window, self.best_window_mean, self.current_score, self.switched],
+            [*window, self.best_window_mean, self.initial_score, self.switched],
             dtype=np.float64,
         )
 
@@ -337,15 +337,17 @@ class ReadoutSearch:
         self,
         space: ReadoutSearchSpace,
         *,
-        current: Point | None,
+        initial: Point | None,
         sigma: float,
         max_iterations: int,
     ) -> None:
-        """Start within space, using current (a physical setting) when eligible.
+        """Search within space, using initial as the starting point when eligible.
 
-        Use None if no current setting is available. A zero gain or a setting outside
-        the range is treated as absent. Pass the caller's per-point ln-score noise
-        bound sigma at its repetition count and a positive integer round limit.
+        Pass the initial frequency (MHz), signed gain, and ADC window (µs) from the
+        three form fields, or None if all three are blank so the coarse look can choose
+        the start. Invalid or out-of-range points are treated as absent.
+        Pass sigma, the per-point ln-score noise bound at the caller's repetition
+        count, and max_iterations, a positive integer round limit.
         Raises ValueError unless sigma is finite and positive and max_iterations >= 1.
         """
         if not (isfinite(sigma) and sigma > 0):
@@ -356,7 +358,7 @@ class ReadoutSearch:
         physical_bounds = _physical_bounds(space)
         self._physical_lo, self._physical_hi = physical_bounds
         self._lo, self._hi = _to_search(space, physical_bounds)
-        self._current = self._in_range_current(current)
+        self._initial = self._in_range_initial(initial)
         self._sigma = sigma
         self._max_iterations = max_iterations
         self._pending_points: NDArray[np.float64] | None = None
@@ -370,12 +372,12 @@ class ReadoutSearch:
         self._refines = 0
         self._trial: _Trial | None = None
 
-    def _in_range_current(self, current: Point | None) -> NDArray[np.float64] | None:
-        if current is None or not all(isfinite(value) for value in current):
+    def _in_range_initial(self, initial: Point | None) -> NDArray[np.float64] | None:
+        if initial is None or not all(isfinite(value) for value in initial):
             return None
-        if not (np.sign(current[1]) == np.sign(self._space.gain[0]) and current[2] > 0):
+        if not (np.sign(initial[1]) == np.sign(self._space.gain[0]) and initial[2] > 0):
             return None
-        coordinates = _to_search(self._space, np.array(current, dtype=np.float64))
+        coordinates = _to_search(self._space, np.array(initial, dtype=np.float64))
         if np.any(coordinates < self._lo - _EDGE_TOL) or np.any(
             coordinates > self._hi + _EDGE_TOL
         ):
@@ -386,12 +388,12 @@ class ReadoutSearch:
         u_lo, v_lo, w_lo = self._lo
         u_hi, v_hi, w_hi = self._hi
         gain_step = _HALF_WIDTH[1]
-        if self._current is None:
+        if self._initial is None:
             u_mid, w_mid = (u_lo + u_hi) / 2, (w_lo + w_hi) / 2
             layers = max(3, ceil((v_hi - v_lo) / gain_step) + 1)
             vs = np.linspace(v_lo, v_hi, layers)
         else:
-            u_mid, v_mid, w_mid = self._current
+            u_mid, v_mid, w_mid = self._initial
             first = ceil((v_lo - v_mid) / gain_step - _EDGE_TOL)
             last = floor((v_hi - v_mid) / gain_step + _EDGE_TOL)
             vs = (v_mid + gain_step * np.arange(first, last + 1)).clip(v_lo, v_hi)
@@ -402,7 +404,7 @@ class ReadoutSearch:
     def next_points(self) -> NDArray[np.float64] | None:
         """Return the coarse batch first, then 27 points per round, or None once finished.
 
-        Without a current setting, the coarse batch spans the gain bounds with at least
+        Without an initial point, the coarse batch spans the gain bounds with at least
         three layers equally spaced in ln |gain|, so a starting window can be formed.
         Each batch is a full length × frequency × gain grid, length outermost and gain innermost.
         Shape is (n, 3), with each row in physical units. Calling again before tell returns
@@ -440,21 +442,21 @@ class ReadoutSearch:
         self, grid: NDArray[np.float64], scores: NDArray[np.float64]
     ) -> None:
         best, mean = _best_coarse_window(grid, scores)
-        current_score = np.nan
-        if self._current is not None:
-            current_gain = int(np.argmin(np.abs(grid[1, 1, :, 1] - self._current[1])))
-            measured = scores[1, 1, current_gain]
+        initial_score = np.nan
+        if self._initial is not None:
+            initial_gain = int(np.argmin(np.abs(grid[1, 1, :, 1] - self._initial[1])))
+            measured = scores[1, 1, initial_gain]
             if np.isfinite(measured):
-                current_score = float(measured)
+                initial_score = float(measured)
         switched = (
-            not isfinite(current_score)
-            or mean - current_score >= _COARSE_SWITCH_SIGMAS * self._sigma
+            not isfinite(initial_score)
+            or mean - initial_score >= _COARSE_SWITCH_SIGMAS * self._sigma
         )
         self._coarse = CoarseLook(
-            self._physical_point(best), mean, current_score, switched
+            self._physical_point(best), mean, initial_score, switched
         )
         self._best_window = best
-        self._position = best if switched else self._current
+        self._position = best if switched else self._initial
         self._finished = self._position is None
 
     def _box(

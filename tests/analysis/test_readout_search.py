@@ -11,12 +11,12 @@ from zcu_tools.analysis.readout_search import (
 )
 
 SPACE = ReadoutSearchSpace((6998.0, 7002.0), (-0.05, -0.141), (0.5, 2.0), 2.0)
-CURRENT = (7000.0, -0.1, 1.0)
+INITIAL = (7000.0, -0.1, 1.0)
 SIGMA = 0.055
 
 
 def scores_at(
-    points: NDArray[np.float64], peak: tuple[float, float, float] = CURRENT
+    points: NDArray[np.float64], peak: tuple[float, float, float] = INITIAL
 ) -> NDArray[np.float64]:
     freq, gain, length = points.T
     freq0, gain0, length0 = peak
@@ -29,7 +29,7 @@ def scores_at(
 
 def make_search(*, max_iterations: int = 8) -> ReadoutSearch:
     return ReadoutSearch(
-        SPACE, current=CURRENT, sigma=SIGMA, max_iterations=max_iterations
+        SPACE, initial=INITIAL, sigma=SIGMA, max_iterations=max_iterations
     )
 
 
@@ -40,7 +40,7 @@ def ask(search: ReadoutSearch) -> NDArray[np.float64]:
 
 
 @pytest.mark.parametrize(
-    ("mode", "layers"), [("current", 7), ("none", 9), ("wide", 34)]
+    ("mode", "layers"), [("initial", 7), ("none", 9), ("wide", 34)]
 )
 def test_coarse_grid_has_gain_layers_in_length_frequency_gain_order(
     mode: str, layers: int
@@ -52,7 +52,7 @@ def test_coarse_grid_has_gain_layers_in_length_frequency_gain_order(
     )
     search = ReadoutSearch(
         space,
-        current=CURRENT if mode == "current" else None,
+        initial=INITIAL if mode == "initial" else None,
         sigma=0.055,
         max_iterations=8,
     )
@@ -72,33 +72,33 @@ def test_coarse_grid_has_gain_layers_in_length_frequency_gain_order(
         np.testing.assert_array_equal(lengths[:, 0, 0], grid[0, :, 0, 0])
     np.testing.assert_allclose(grid[[0, 2], 0, 0, 2], space.length)
     np.testing.assert_allclose(grid[0, [0, 2], 0, 0], space.freq)
-    if mode == "current":
-        assert np.count_nonzero(np.all(np.isclose(grid[1, 1], CURRENT), axis=1)) == 1
+    if mode == "initial":
+        assert np.count_nonzero(np.all(np.isclose(grid[1, 1], INITIAL), axis=1)) == 1
     else:
         np.testing.assert_allclose(grid[0, 0, [0, -1], 1], space.gain)
 
 
 def test_coarse_points_at_range_edges_use_the_supplied_physical_bounds():
     space = ReadoutSearchSpace(SPACE.freq, (0.01, 0.1), (0.01, 0.1), SPACE.kappa)
-    search = ReadoutSearch(space, current=None, sigma=0.055, max_iterations=8)
+    search = ReadoutSearch(space, initial=None, sigma=0.055, max_iterations=8)
     points = ask(search)
     np.testing.assert_array_equal(points[0], (6998.0, 0.01, 0.01))
     np.testing.assert_array_equal(points[-1], (7002.0, 0.1, 0.1))
 
 
 @pytest.mark.parametrize("valid_window", [True, False])
-def test_invalid_current_requires_a_valid_coarse_window(valid_window: bool):
+def test_invalid_initial_requires_a_valid_coarse_window(valid_window: bool):
     search = make_search()
     points = ask(search)
     scores = scores_at(points, peak=(7002.0, -0.1, 1.0))
-    scores[np.all(np.isclose(points, CURRENT), axis=1)] = np.nan
+    scores[np.all(np.isclose(points, INITIAL), axis=1)] = np.nan
     if not valid_window:
         scores[:] = -np.inf
     search.tell(scores)
 
     state = search.result
     assert state.coarse is not None and state.coarse.switched
-    assert np.isnan(state.coarse.current_score)
+    assert np.isnan(state.coarse.initial_score)
     if valid_window:
         assert state.coarse.best_window is not None
         np.testing.assert_allclose(state.coarse.best_window, (7002.0, -0.1, 1.0))
@@ -114,7 +114,7 @@ def test_invalid_current_requires_a_valid_coarse_window(valid_window: bool):
 @pytest.mark.parametrize(
     ("window_advantage", "switched"), [(2.68, False), (2.70, True)]
 )
-def test_valid_current_switches_only_when_a_window_clears_the_noise_threshold(
+def test_valid_initial_switches_only_when_a_window_clears_the_noise_threshold(
     window_advantage: float, switched: bool
 ):
     search = make_search()
@@ -122,8 +122,8 @@ def test_valid_current_switches_only_when_a_window_clears_the_noise_threshold(
     freq, gain, length = points.T
     at_best_window = (
         (freq == SPACE.freq[1])
-        & (length == CURRENT[2])
-        & (np.abs(np.log(gain / CURRENT[1])) < 0.15)
+        & (length == INITIAL[2])
+        & (np.abs(np.log(gain / INITIAL[1])) < 0.15)
     )
     scores = np.zeros(len(points))
     scores[at_best_window] = window_advantage * SIGMA
@@ -132,12 +132,12 @@ def test_valid_current_switches_only_when_a_window_clears_the_noise_threshold(
     state = search.result
     coarse = state.coarse
     assert coarse is not None and coarse.best_window is not None
-    assert coarse.current_score == 0.0
+    assert coarse.initial_score == 0.0
     assert coarse.best_window_mean == pytest.approx(window_advantage * SIGMA)
     assert coarse.switched is switched
     assert state.position is not None
     np.testing.assert_allclose(
-        state.position, coarse.best_window if switched else CURRENT
+        state.position, coarse.best_window if switched else INITIAL
     )
 
 
@@ -150,13 +150,13 @@ def finish(
 
 
 @pytest.mark.parametrize("sign", [1, -1])
-def test_narrow_gain_range_with_out_of_range_current_reaches_an_endpoint(sign: int):
+def test_narrow_gain_range_with_out_of_range_initial_reaches_an_endpoint(sign: int):
     space = ReadoutSearchSpace(
         SPACE.freq, (sign * 0.10, sign * 0.11), SPACE.length, SPACE.kappa
     )
     peak = (7000.0, sign * 0.104880884817, 1.0)
     search = ReadoutSearch(
-        space, current=(7000.0, sign * 0.080, 1.0), sigma=SIGMA, max_iterations=8
+        space, initial=(7000.0, sign * 0.080, 1.0), sigma=SIGMA, max_iterations=8
     )
     coarse_points = ask(search)
     state = finish(search, peak)
@@ -223,9 +223,9 @@ def test_rejected_trial_restarts_from_old_point_at_half_the_trial_scale():
 def ramp_scores(points: NDArray[np.float64], slope: float) -> NDArray[np.float64]:
     freq, gain, length = points.T
     return (
-        slope * (freq - CURRENT[0])
-        - np.log(gain / CURRENT[1]) ** 2
-        - np.log(length / CURRENT[2]) ** 2
+        slope * (freq - INITIAL[0])
+        - np.log(gain / INITIAL[1]) ** 2
+        - np.log(length / INITIAL[2]) ** 2
     )
 
 
@@ -376,7 +376,7 @@ def test_round_rows_use_the_persisted_column_order_and_outcome_code(
     maximum = (
         (np.nan, np.nan, np.nan)
         if outcome in (RoundOutcome.REJECTED, RoundOutcome.TOO_FEW)
-        else CURRENT
+        else INITIAL
     )
     rise = np.nan if np.isnan(maximum[0]) else 0.25
     ratio = 0.1 if outcome == RoundOutcome.REJECTED else np.nan
@@ -467,7 +467,7 @@ def test_search_rejects_invalid_noise_or_iteration_budget(
     sigma: float, iterations: int, message: str
 ):
     with pytest.raises(ValueError, match=message):
-        ReadoutSearch(SPACE, current=CURRENT, sigma=sigma, max_iterations=iterations)
+        ReadoutSearch(SPACE, initial=INITIAL, sigma=sigma, max_iterations=iterations)
 
 
 def test_tell_requires_a_pending_batch_and_one_score_per_point():
@@ -502,6 +502,6 @@ def test_row_decoders_and_predict_reject_malformed_shape_or_outcome_code():
     bad_code[1] = 1.5
     with pytest.raises(ValueError, match="outcome code"):
         SearchRound.from_row(bad_code)
-    fitted = finish(make_search(), CURRENT).rounds[0]
+    fitted = finish(make_search(), INITIAL).rounds[0]
     with pytest.raises(ValueError, match=r"shape \(n, 3\)"):
         fitted.predict(SPACE, np.zeros(3))
