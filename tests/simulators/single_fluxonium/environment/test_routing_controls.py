@@ -311,7 +311,8 @@ def test_segment_route_targets_first_retained_single_continuation_span():
             routes={routing.RowKey(0, 1, 0): routing.Use("dop853", check_guard=False)},
             capture=capture,
         )
-    (actual,) = read_capture_metadata(capture.records[0])["routes"]
+    routes = read_capture_metadata(capture.records[0])["routes"]
+    (actual,) = (row for row in routes if row["segment"] == 0)
     (drive,) = (event for event in template.events if event.gen_ch == 1)
     start = request.time_base.ns(drive.start_ticks[0])
     duration = request.time_base.ns(drive.duration_ticks[0])

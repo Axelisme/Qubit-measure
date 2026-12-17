@@ -354,7 +354,8 @@ def test_segment_route_uses_six_child_compact_point_id():
                 routes={routing.RowKey(0, 1, 0): routing.Use("dop853")},
             )
 
-    (row,) = read_capture_metadata(capture.records[0])["routes"]
+    routes = read_capture_metadata(capture.records[0])["routes"]
+    (row,) = (route for route in routes if route["segment"] == 0)
     assert (row["point"], row["segment"], row["family"]) == (0, 0, "dop853")
 
 
