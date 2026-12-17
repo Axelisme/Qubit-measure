@@ -25,6 +25,24 @@ class _EventFilter(QObject):
         return bool(callback(a0, a1)) if callback is not None else False
 
 
+class _Slot:
+    """Forward signal arguments to callback; do nothing once GC has cleared it.
+
+    After deleteLater(), Qt objects can emit while their Python side is already
+    collected. PyQt still calls the slot then, and calling a function whose closure
+    GC has cleared crashes the process. The class keeps __call__ alive.
+    """
+
+    def __init__(self, callback: Callable[..., object], count: int | None) -> None:
+        """count limits the leading signal arguments passed on; None passes all."""
+        self._callback = callback
+        self._count = count
+
+    def __call__(self, *args: object) -> object:
+        callback = getattr(self, "_callback", None)
+        return callback(*args[: self._count]) if callback is not None else None
+
+
 class LifetimeScope:
     """Retire GUI callbacks before releasing borrowed resources, on the owner thread.
 
@@ -96,6 +114,7 @@ class LifetimeScope:
         Qt methods without a Python signature, pass a Python lambda instead.
         Disconnection uses the connection handle, so an externally deleted sender
         is harmless. Queued delivery still passes through callback invalidation.
+        Signals from Qt objects that outlive a collected Python owner are ignored.
         """
         if self.closed:
             raise RuntimeError("Lifetime scope is closed")
@@ -106,11 +125,7 @@ class LifetimeScope:
             for p in parameters
         )
 
-        callback = self.callback(fn)
-
-        def slot(*args: object) -> object:
-            return callback(*(args if variadic else args[:count]))
-
+        slot = _Slot(self.callback(fn), None if variadic else count)
         connection = signal.connect(slot)
 
         def disconnect() -> None:
