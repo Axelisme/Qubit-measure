@@ -112,6 +112,7 @@ def _origin_outputs(
     # Two sampled knots exclude the gate, leaving the shaped period routes.
     envelope = EnvelopeSpec("sampled", np.array([0.2, 1.0]), np.array([0.0, 64.0]))
     outputs = []
+    baseline_route = None
     with (
         closing(ModelSource(initial[0], lambda _: model)) as src,
         closing(Engine(1, backend="cpu")) as engine,
@@ -127,9 +128,14 @@ def _origin_outputs(
             result = routing.evolve(
                 engine, src, (timeline,), families=families, budget=0.02
             )
+            assert not result.paths.guard_failed_by_family
+            played = result.paths.segments_by_kernel
             if families is not None:
-                assert result.paths.segments_by_kernel == {"shaped_sambe": len(initial)}
-                assert not result.paths.guard_failed_by_family
+                assert played == {"shaped_sambe": len(initial)}
+            elif baseline_route is None:
+                baseline_route = played
+            else:
+                assert played == baseline_route
             outputs.append(result.densities)
     return outputs
 

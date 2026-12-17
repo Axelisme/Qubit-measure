@@ -89,13 +89,11 @@ def test_folded_shaped_guard_is_invariant_to_time_origin(family: str):
                     engine, src, (timeline,), families=families, budget=0.01
                 )
                 (played,) = result.paths.segments_by_kernel
-                decisions.append(
-                    ("accepted" if played == family else "rejected", played)
-                )
+                decisions.append(("played", played))
             else:
+                assert decision[0] in {"accepted", "rejected"}
                 decisions.append(decision)
     assert decisions[0] == decisions[1]
-    assert decisions[0][0] in {"accepted", "rejected"}
 
 
 def test_query_matches_evolve_and_maps_split_rows_to_batches_and_points():
