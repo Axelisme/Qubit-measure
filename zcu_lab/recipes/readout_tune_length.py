@@ -28,7 +28,7 @@ class ReadoutTuneLengthInputs(RecipeInputs):
     )
     readout_ref: str | None | Keep = Field(
         KEEP,
-        description="Select the single-tone readout library key. Only const and flat_top are supported. Null is invalid.",
+        description="Select the Readout module by library key. Only const and flat_top are supported. Null is invalid.",
     )
     length_start_us: float | None | Keep = Field(
         KEEP,

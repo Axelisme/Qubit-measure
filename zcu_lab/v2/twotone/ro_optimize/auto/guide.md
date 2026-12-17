@@ -9,7 +9,7 @@ Optional **Reset** → omit or apply the calibrated **Qubit π pulse** → reado
 - Calibrate the **Qubit π pulse** before searching.
 - **Readout frequency** defaults to the readout module frequency ± 0.2 linewidths. If no readout module is assigned, the bounds center on the resonator frequency. If the linewidth is missing, enter both bounds.
 - **Readout gain** defaults to 0.5–1.41 times the current gain, keeping its sign and clipping the bounds to [−1, 1]. For zero gain or no module, it defaults to 0.0–1.0.
-- **Readout length** sets the ADC window. The RF pulse ends earlier or later by the same amount, so the difference between pulse and window lengths stays fixed. The bounds default to one quarter and four times the current window, or 0.5–5.0 µs without a readout module.
+- **Readout length** sets the ADC window. The RF pulse ends earlier or later by the same amount, so the difference between pulse and window lengths stays fixed. The bounds default to one quarter and four times the current window, or 0.5–5.0 µs without a readout module. With `flat_top`, set **Readout length › Start** so the RF pulse is longer than its ramps.
 - **Search candidate count** sets the budget. The search uses continuous bounds, not an Expts grid, and measured scores guide subsequent candidates. Supply **Search random seed** to repeat the sequence given the same scores; blank starts a new sequence.
 - For **Readout pulse and ADC window**, check the timing at the receiver. For readout `post_delay`, start at `5/(2πκ)` µs for linewidth κ in MHz. Compare herald → nominal Xπ at that wait and at a longer one when calibrating this delay.
 - **Qubit relaxation wait** starts at 5 × T1 (150 µs if absent). Enter a wait if T1 is invalid.

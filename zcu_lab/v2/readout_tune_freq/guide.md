@@ -76,6 +76,14 @@ point's readout slot named when the Run started. If that slot is missing or
 names something other than a pulse readout, there is no candidate. Nothing is
 written until you review and confirm the candidate.
 
+## Research results and limits
+
+The first two reads have correlation r = λ·R in a two-state model. The X pulse
+mixes the g and e populations across blocks, and photons left by one read must
+not correlate it with the next. Simulation did not test nearly flat peaks or
+peaks at a sweep boundary. The model and selected settings were not tested on
+hardware.
+
 See the [smoothing rule](../readout_tune_power/guide.md#read-the-figures)
 and the [model assumptions and limits](../readout_tune_power/guide.md#research-results-and-limits)
 in the power guide.

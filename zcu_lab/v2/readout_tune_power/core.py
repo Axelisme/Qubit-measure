@@ -145,7 +145,8 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
             cfg_type=ReadoutTunePowerCfg,
             tag="readout_tune_power",
             data_variable=DataVariable("sums"),
-            cfg_schema_version="3.0",
+            # Negative gain endpoints are not valid under the original cfg validator.
+            cfg_schema_version="3.1",
         )
     )
 

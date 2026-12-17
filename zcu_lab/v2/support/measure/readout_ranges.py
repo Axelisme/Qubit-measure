@@ -4,9 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from zcu_tools.cfg_model import Expr, PulseReadoutSpec, Range
+from zcu_tools.cfg_model import Expr, FieldMeta, PulseReadoutSpec, Range
+
+from zcu_lab.templates import READOUT_ADC_WINDOW_US
+
+from .seed_metadata import seed_metadata
 
 if TYPE_CHECKING:
+    from zcu_tools.gui.form import FormWritePath
     from zcu_tools.gui.form_adapter import FormContext
 
 _READOUT = "$resonator.module.readout"
@@ -58,6 +63,52 @@ def fixed_readout_gain(ctx: FormContext) -> Expr | float:
     A captured slot referring to a different module type raises TypeError.
     """
     return Expr(_GAIN) if _has_nonzero_gain(ctx) else 0.1
+
+
+def fixed_readout_window(ctx: FormContext) -> Expr | float:
+    """Seed the ADC window in µs from the captured readout or its template."""
+    return Expr(f"{_READOUT}.ro_length") if ctx.has(_READOUT) else READOUT_ADC_WINDOW_US
+
+
+def readout_fallback_seed_metadata(
+    *,
+    gain: Range | None = None,
+    length: Range | None = None,
+    readout_gain: Expr | float | None = None,
+    readout_length: Expr | float | None = None,
+) -> dict[FormWritePath, FieldMeta]:
+    """Describe literal fallbacks returned by the readout default helpers.
+
+    Pass the nodes placed at the corresponding root Form paths. Only literal
+    endpoints and fixed values are marked uncalibrated; omitted arguments and
+    expressions produce no metadata. Attach the result with with_seed_metadata.
+    """
+    metadata: dict[FormWritePath, FieldMeta] = {}
+    for name, sweep, unit, condition in (
+        ("gain", gain, "a.u.", "readout gain is zero or the module is missing"),
+        ("length", length, "µs", "the readout module is missing"),
+    ):
+        if sweep is None:
+            continue
+        for endpoint, value in (("start", sweep.start), ("stop", sweep.stop)):
+            if value is not None and not isinstance(value, Expr):
+                metadata[(name, endpoint)] = seed_metadata(
+                    f"{value:g} {unit} when {condition}; operator confirmation required.",
+                    fallback=True,
+                )
+    if readout_gain is not None and not isinstance(readout_gain, Expr):
+        metadata[("readout_gain",)] = seed_metadata(
+            f"{readout_gain:g} a.u. when readout gain is zero or the module is missing; "
+            "operator confirmation required.",
+            fallback=True,
+        )
+    if readout_length is not None and not isinstance(readout_length, Expr):
+        metadata[("readout_length",)] = seed_metadata(
+            f"Readout template ADC window {readout_length:g} µs when the module is missing; "
+            "operator confirmation required.",
+            fallback=True,
+        )
+    return metadata
 
 
 def _has_nonzero_gain(ctx: FormContext) -> bool:

@@ -35,6 +35,7 @@ from zcu_tools.program.v2 import (
     Reset,
     SweepCfg,
     TimelineBuilder,
+    TimelineProgramV2,
     shot_sums,
 )
 
@@ -411,7 +412,9 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
         continuous bounds, not a Cartesian grid; num_points is the budget.
         Return params shaped (Npoint, 3) in MHz, gain in a.u. within [-1, 1] and µs, plus
         SNR shaped (Npoint,). Unvisited rows remain NaN. SNR is not assignment
-        fidelity. acquire_kwargs is forwarded to summed acquisition.
+        fidelity. acquire_kwargs is forwarded to summed acquisition. If the
+        shortest window cannot compile (for example, a flat-top pulse cannot
+        fit its ramps), propagate the compiler error before acquiring any data.
         """
         # 1. Prepare the bounded search and preserve one parameter row per candidate.
         soc, soccfg = context.soc, context.soccfg
@@ -422,6 +425,33 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
             cfg.length,
             num_points,
             cfg.seed,
+        )
+
+        def build_program(freq: float, gain: float, window: float) -> TimelineProgramV2:
+            # Compare pulse-off/on preparations at these readout settings.
+            builder = TimelineBuilder(
+                soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
+            )
+            builder.add_loop("ge", 2)
+            if cfg.reset is not None:
+                builder.emit(Reset("reset", cfg.reset))
+            with builder.branch(by="ge", align_timeline=False) as cases, cases.case(1):
+                builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
+            builder.emit(
+                Readout(
+                    "readout",
+                    cfg.readout,
+                    freq=freq,
+                    gain=gain,
+                    ro_length=window,
+                    length=resized_pulse_length(cfg.readout, window),
+                )
+            )
+            return builder.build()
+
+        # Compile the shortest window before asking the optimizer for any candidates.
+        build_program(
+            cfg.freq.start, cfg.gain.start, min(cfg.length.start, cfg.length.stop)
         )
         params = np.full((num_points, 3), np.nan, dtype=np.float64)
         point_indices = np.arange(num_points, dtype=np.float64)
@@ -452,31 +482,7 @@ class AutoOptExp(Experiment[AutoOptResult, AutoOptCfg]):
                     break
 
                 params[idx, :] = cur_params
-                freq, gain, window = cur_params
-
-                # Compare pulse-off/on preparations at this candidate's readout settings.
-                builder = TimelineBuilder(
-                    soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
-                )
-                builder.add_loop("ge", 2)
-                if cfg.reset is not None:
-                    builder.emit(Reset("reset", cfg.reset))
-                with (
-                    builder.branch(by="ge", align_timeline=False) as cases,
-                    cases.case(1),
-                ):
-                    builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
-                builder.emit(
-                    Readout(
-                        "readout",
-                        cfg.readout,
-                        freq=freq,
-                        gain=gain,
-                        ro_length=window,
-                        length=resized_pulse_length(cfg.readout, window),
-                    )
-                )
-                program = builder.build()
+                program = build_program(*cur_params)
                 step.run_acquire_summed(
                     program,
                     soc,
