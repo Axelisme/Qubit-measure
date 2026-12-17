@@ -179,7 +179,7 @@ def _writeback_sign(
 
 
 def derive_flux_frame(scans: Sequence[FrameScan]) -> DerivedFluxFrame:
-    """Infer a signed flux frame from aligned scans in load order.
+    """Infer a signed flux frame from aligned scans in the supplied order.
 
     Average the absolute periods per swept device. Compare each segment's
     half-flux equations modulo one, using a pairwise tolerance of 0.05 Phi0.

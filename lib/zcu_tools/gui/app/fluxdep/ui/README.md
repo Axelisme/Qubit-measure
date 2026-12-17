@@ -4,13 +4,19 @@
 
 ## 視窗與分析頁
 
-[`MainWindow`](main_window.py) 持 Spectra 和 Fit。Spectra 頂列的 **Spectrum**（`fluxdep.spectrum.select`）及 **Remove** 切換或刪除譜，未選譜時隱藏 Align／Sample。Fit 第一次打開才建立 [`AnalyzePanelWidget`](analyze_panel.py)，離開只隱藏。Filter 何時能開、Search 何時能跑與何時仍可匯出，見 [Fluxdep 分析步驟](../README.md#譜集合與分析步驟)和[匯出條件](../README.md#export)。
+[`MainWindow`](main_window.py) 持 Spectra 和 Fit。Spectra 頂列的 **Spectrum**（`fluxdep.spectrum.select`）用來切譜，選項列出順序、名稱、Type、階段、點數和 Filter 排除數，flux jump 前顯示分隔線。旁邊的 **Edit…** 開啟編輯視窗，未選譜時隱藏 Align／Sample。
 
-[`PredictorExportBox`](_predictor_export.py) 在 Search 表單外呈現輸出路徑、收據與警告，用共用的 [`EntryQubitFields`](../../analysis_project/export_fields.py) 選取寫回目標，可留空。Open 替換工作時重用這些欄位。視窗高度不足時只捲動搜尋參數，Search、Cancel 與 Export 留在可見區。
+[`EditSpectraDialog`](edit_spectra.py) 開著時不能操作主畫面。左側選譜只切右側預覽，不改主畫面的選擇。拖曳或用 ↑／↓ 重排，右側可改 Type、Device 和 flux jump。Device 先列集合已用的名稱，再加這張譜的 snapshot 名稱，不重複。也可手打，按 Enter 或失焦時提交，空白還原原名。Type 和 Device 只在欄位有焦點時接受滾輪。Flux jump 與 Align 共用旗標。
+
+改有點的譜的 Type 或按 **Remove** 都先確認。改主畫面所選譜的 Type 時，主畫面回到結果預覽，不自動採點。Remove 不刪原檔；移除主畫面所選的譜時，先選下一張，沒有就選上一張。**Close** 只關視窗，不另套用。編輯對 fit 的影響見[譜集合](../README.md#譜集合與分析步驟)。
+
+Fit 第一次打開才建立 [`AnalyzePanelWidget`](analyze_panel.py)。切 Spectra／Fit、Align／Sample 或 Filter／Search／Show 時沿用已建立的頁面。隱藏的 Filter 只記點、對齊或光譜有變，返回時讀當下資料更新一次；沒有變更就沿用畫面。Show 只在可見時重畫，返回時若結果、來源與已套用的顯示設定不變，就沿用上一張圖。Filter 何時能開、Search 何時能跑與何時仍可匯出，見 [Fluxdep 分析步驟](../README.md#譜集合與分析步驟)和[匯出條件](../README.md#export)。
+
+[`PredictorExportBox`](_predictor_export.py) 在 Search 表單外呈現輸出路徑、收據與警告，用共用的 [`EntryQubitFields`](../../analysis_project/export_fields.py) 選取寫回目標，可留空。Open 替換工作時重用這些欄位。[`SpectrumLoadLab`](../lab.py) 將 lab 的實驗名對照與儀器讀法傳給載入視窗。`LoadSpectrumDialog` 用 `SpectrumTypeChoices` 接收實驗名對照及上次接受的 Type，供換檔時預選。視窗高度不足時只捲動搜尋參數，Search、Cancel 與 Export 留在可見區。
 
 **Align。** 拖曳期間預覽兩條線與 Half／Integer 數字，放開才提交。改數值按 Enter、Swap Lines、Auto Align 完成或 Undo 也提交；不合法的值留紅框和原因。最小線距只限制拖曳。按 Enter 只提交改過的數值，兩線可接近但不能重合。Alignment source 在控制欄頂部。改選 Alignment source 只有線位改變才記一步 Undo。Conjugate Line 和 Magnitude only 不改跟隨關係。來源規則見 [Fluxdep 的譜集合](../README.md#譜集合與分析步驟)，線位契約見 [SharedFluxPickPlugin](../../../interactive/README.md)。
 
-**OneTone。** 首次 Sample 無結果時發布預設門檻的峰。Threshold 拖曳只預覽，放開提交；鍵盤改值或 Undo 立即提交。換譜與切頁不拆 Session，回來保留視野、已提交的工具設定和 Undo；Magnitude only、Show changes 與 Erased area 是記憶體呈現設定，不保存到工作檔。 [開啟工作檔](../README.md#分析工作檔)後另有不同的還原邊界。
+**OneTone。** 首次 Sample 無結果時發布預設門檻的峰。Threshold 拖曳只預覽，放開提交；鍵盤改值或 Undo 立即提交。換譜才釋放上一張的 Align／Sample editor，回來時用保留的 Session、視野、工具設定和 Undo 重建；Magnitude only、Show changes 與 Erased area 是記憶體呈現設定，不保存到工作檔。 [開啟工作檔](../README.md#分析工作檔)後另有不同的還原邊界。
 
 ## TwoTone 採點工具
 
@@ -50,17 +56,17 @@ Mag、|z|、S 各自存灰階。Reset source 1／2 還原該來源的參數和[�
 | Zoom／Pan | Z／P；左鍵框選或平移，不畫筆刷圓。亦可直接滾輪縮放、中鍵平移、Ctrl＋中鍵框選。 |
 | Reset view、Undo、Keys | Home、Ctrl+Z、F1。Keys 在右上角。導覽不進 Undo，重算、切頁和 Undo 保留視野。 |
 
-輸入格內的單鍵不切工具。移入譜圖且沒有編輯中的輸入格時接手焦點，點譜圖也可取回焦點。工具列可拖動，Detection dock 可浮動或換邊；拆 editor、換譜或換階段時一起關閉。具名控制項查 [`FindPointsWidget`](interactive/find_points.py) 、[`SpectrumToolbar`](interactive/_spectrum_toolbar.py)、[`_spectrum_keys.py`](interactive/_spectrum_keys.py) 和 [`_twotone_display.py`](interactive/_twotone_display.py) 的 `fluxdep.picker.` 前綴。
+輸入格內的單鍵不切工具。移入譜圖且沒有編輯中的輸入格時接手焦點，點譜圖也可取回焦點。工具列可拖動，Detection dock 可浮動或換邊；切到 Align 或 Fit 時，浮動視窗收回 Sample，回 Sample 才顯示 Detection。換譜或關窗會釋放浮動視窗。具名控制項查 [`FindPointsWidget`](interactive/find_points.py) 、[`SpectrumToolbar`](interactive/_spectrum_toolbar.py)、[`_spectrum_keys.py`](interactive/_spectrum_keys.py) 和 [`_twotone_display.py`](interactive/_twotone_display.py) 的 `fluxdep.picker.` 前綴。
 
 ## Filter 選區工具
 
 [`FilterStage`](filter_stage.py) 在校準後的 flux／GHz 座標上編輯原始格點，共用 [TwoTone 的工具列和導航](#導覽與控制項)。Width 在這裡顯示正規化半徑。預設 Erase；模式與寬度不發布遮罩、不添 Undo，也不使 fit 過期。筆刷放開、Erase all／Restore all 或 Undo 立即提交；遮罩與距離沒變不重發。整批按鈕適用全部有點的譜。
 
-Min distance 拖曳只預覽，放開時提交；鍵盤或滾輪立即提交。Show changes 對照上次編輯前後的點，Erased area 可另疊擦除格。這些呈現選項和視野回頁時保留，不發布結果。
+Min distance 滑桿為 0–10%。拖曳時數字框跟著預覽，放開才提交；只按放未移動時保留原精確值。滑桿的鍵盤或滾輪操作立即提交。數字框接受有限非負百分比，按 Enter 或失焦提交。超過 10% 時只有滑桿停在右端，數字框、Undo 和工作檔不受刻度限制。無效輸入留紅框和原因，不改已提交的值。Show changes 對照上次編輯前後的點，Erased area 可另疊擦除格。這些呈現選項和視野回頁時保留，不發布結果。
 
 ## 命令、結果與拆除
 
-命令由 Controller 協調；採點和 Filter 也可直接對 owner 的 Session 執行動作。Worker 不寫 State。替換 J3／J6 editor 時，先關本 view 的 [LifetimeScope](../../../README.md#callback-lifetime-lifetimepy)，解除 Session 訂閱及防抖再移除 widget。J3 和 J6 的預覽共用 app 的互動 runner；已送工作仍歸 runner，晚到不畫已拆除的畫面。[ADR-0067〈GUI callback lifetime〉](../../../../../../docs/adr/0067-gui-application.md#gui-callback-lifetime)定義生命週期邊界。
+命令由 Controller 協調；採點和 Filter 也可直接對 owner 的 Session 執行動作。Worker 不寫 State。替換 J3／J6 editor 時，先關本 view 的 [LifetimeScope](../../../README.md#callback-lifetime-lifetimepy)，解除 Session 訂閱及防抖再移除 widget。隱藏頁不接收快捷鍵，也暫停預覽排程。J3 和 J6 的預覽共用 app 的互動 runner；已送的工作仍歸 runner，晚到不畫已拆除的畫面。Open 或關窗會釋放保留的 editor；移除譜會釋放該譜的 editor 及持有其底圖的 Filter editor。[ADR-0067〈GUI callback lifetime〉](../../../../../../docs/adr/0067-gui-application.md#gui-callback-lifetime)定義生命週期邊界。
 
 [`SessionCommands`](session_commands.py) 收 Open／Save 路徑並處理未存確認；[工作檔契約](../README.md#分析工作檔)說明何時取代分析， [〈關窗〉](../README.md#關窗)列出等待期限及強制退出。[ADR-0066〈Fluxdep 關窗〉](../../../../../../docs/adr/0066-operation-lifecycle.md#fluxdep-關窗)說明為何不使用 Measure 的 shutdown 方式。
 
@@ -68,6 +74,6 @@ Min distance 拖曳只預覽，放開時提交；鍵盤或滾輪立即提交。S
 
 **規則。** 當前頁只補預覽所缺的段；來源頁不等合併。等該來源新的檢定數時停用 NFA 與門檻，避免用舊檢定數換算。首次需要採點、提交改點的參數／選區或 Undo 時，另送完整偵測；Undo 若回到已發布的參數和選區，沿用已發布的結果。完整偵測走背景，避免阻塞編輯。只改筆刷寬度或模式不重算。較新的提交取代尚未交付的偵測，只有最新工作完成才在 owner loop 發布；不用進 Display 或按 Finish。
 
-待發布時 Sample 顯示 computing，不能切到 Fit、換譜、切階段、開始 Search、Open、Save 或 Export。Detection 內仍可切預覽分頁。成功／失敗後解除。最新工作失敗時 Sample 顯示 unpublished，原因在按鈕 tooltip；上一次的採點、遮罩和 fit 不變。解鎖後 Search 與 Export 仍按各自的 [搜尋條件](../README.md#搜尋版本與繪圖) 和 [匯出條件](../README.md#export) 使用已發布資料，不要求先重試到成功。
+待發布時 Sample 顯示 computing，不能切到 Fit、換譜、切階段、開 **Edit…**、開始 Search、Open、Save 或 Export。沒有譜時也不能開 **Edit…**。Detection 內仍可切預覽分頁。成功／失敗後解除。最新工作失敗時 Sample 顯示 unpublished，原因在按鈕 tooltip；上一次的採點、遮罩和 fit 不變。解鎖後 Search 與 Export 仍按各自的 [搜尋條件](../README.md#搜尋版本與繪圖) 和 [匯出條件](../README.md#export) 使用已發布資料，不要求先重試到成功。
 
 **依據。** 使用者 2026-12-13 裁定按頁補算與來源頁畫法，2026-12-14 裁定提交觸發背景發布與既有等待限制，並覆核換算欄位的停用。見[逐 trace 白化與分段快取：從同步 Finish 改為背景發布](../../../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#哪些結果該隨頁面計算)。使用者 2026-12-16 裁定待發布時不切分析頁（含 Fit），避免進 Fit 後才發現需新點的操作無法使用。

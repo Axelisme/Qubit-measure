@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 
 class FilterStage(QWidget):
-    """Keep display settings when detaching the global Filter's Qt editor."""
+    """Keep one global Filter editor and refresh its sources when shown."""
 
     def __init__(
         self,
@@ -43,6 +43,7 @@ class FilterStage(QWidget):
         self._ctrl = ctrl
         self._preview_runner = preview_runner
         self._shown = False
+        self._sources_dirty = True
         self._selector: SelectorWidget | None = None
         self._viewport: PlotViewport | None = None
         self._show_changes = True
@@ -55,24 +56,33 @@ class FilterStage(QWidget):
         self._scope = LifetimeScope(self)
         subs = EventSubscriptions()
         self._scope.add_cleanup(subs.unsubscribe_all)
-        for fact in (
-            SpectrumAddedPayload,
-            SpectrumRemovedPayload,
-            SpectrumChangedPayload,
-        ):
+        for fact in (SpectrumAddedPayload, SpectrumChangedPayload):
             subs.subscribe(ctrl.bus, fact, self._scope.callback(self._refresh_sources))
+        subs.subscribe(
+            ctrl.bus,
+            SpectrumRemovedPayload,
+            self._scope.callback(self._release_sources),
+        )
 
     def attach(self) -> None:
-        """Open Filter if all sampled spectra are aligned and there are points."""
+        """Show Filter and refresh changed sources, publishing any missing masks."""
         self._shown = True
-        if self._unavailable_reason() is None:
-            self._ctrl.interactive.begin_cross_selection()
-        self._refresh()
+        missing_masks = any(
+            entry.point_count and entry.region_mask is None
+            for entry in self._ctrl.state.spectrums.values()
+        )
+        if self._sources_dirty or missing_masks or self._selector is None:
+            if self._unavailable_reason() is None:
+                self._ctrl.interactive.begin_cross_selection()
+            self._refresh()
+        elif not self._selector.isHidden():
+            self._selector.set_preview_paused(paused=False)
 
     def detach(self) -> None:
-        """Save the viewport and display settings, without closing the session."""
+        """Pause preview scheduling while keeping the editor and its session."""
         self._shown = False
-        self._retire_selector()
+        if self._selector is not None:
+            self._selector.set_preview_paused(paused=True)
 
     def quiesce(self) -> None:
         """Drain the attached Selector's preview worker, if any."""
@@ -101,7 +111,9 @@ class FilterStage(QWidget):
         reason = self._unavailable_reason()
         live = self._ctrl.interactive.current_cross_selection()
         if reason is not None or live is None:
-            self._retire_selector()
+            if self._selector is not None:
+                self._selector.set_preview_paused(paused=True)
+                self._selector.hide()
             self._status.setText(reason or "Reopen Filter to initialize the selection.")
             self._status.show()
             return
@@ -129,6 +141,11 @@ class FilterStage(QWidget):
             if self._viewport is not None:
                 self._selector.restore_viewport(self._viewport)
             self._layout.addWidget(self._selector, stretch=1)
+        elif self._sources_dirty:
+            self._selector.refresh_sources()
+        self._sources_dirty = False
+        self._selector.show()
+        self._selector.set_preview_paused(paused=False)
 
     def _submit_preview(
         self,
@@ -155,8 +172,11 @@ class FilterStage(QWidget):
         self._selector = None
 
     def _refresh_sources(self, _fact: object) -> None:
+        self._sources_dirty = True
         if self._shown:
-            selector = self._selector
             self._refresh()
-            if selector is not None and self._selector is selector:
-                selector.refresh_sources()
+
+    def _release_sources(self, fact: SpectrumRemovedPayload) -> None:
+        # The global Selector holds backgrounds and preview arrays for the old set.
+        self._retire_selector()
+        self._refresh_sources(fact)

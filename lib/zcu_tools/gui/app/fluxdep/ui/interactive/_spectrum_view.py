@@ -142,6 +142,13 @@ class SpectrumView:
             self._box.set_visible(False)
             self._canvas.draw_idle()
 
+    def at_full_view(self) -> bool:
+        """Return whether both axes show the full range rather than a user viewport."""
+        return (
+            self._axes.get_xlim() == self._whole_x
+            and self._axes.get_ylim() == self._whole_y
+        )
+
     def reset(self) -> None:
         """Cancel any drag and show the original whole-spectrum range."""
         self.cancel_drag()

@@ -45,6 +45,7 @@ from matplotlib.backends.backend_qt import NavigationToolbar2QT
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from qtpy.QtCore import Qt
+from qtpy.QtGui import QShowEvent
 from qtpy.QtWidgets import (
     QCheckBox,
     QFormLayout,
@@ -266,7 +267,6 @@ class AnalyzePanelWidget(QWidget):
             self._apply_limit_boxes()
         self._refresh_show()
         self._refresh_stages()
-        # MainWindow routes every Fit page entry through show_tab.
 
     # --- construction ----------------------------------------------------
 
@@ -516,8 +516,8 @@ class AnalyzePanelWidget(QWidget):
 
         Locks gate the stage bar's clicks; this entry still shows a locked
         stage with its inputs disabled when returning to Fit. Opening Filter
-        publishes missing masks and keeps any existing input and Undo. Search/show detach the
-        Filter view and never cancel its context. Search forms/progress refresh
+        publishes missing masks and keeps its view, input and Undo. Search/Show
+        pause Filter previews without retiring the view. Search forms/progress refresh
         from the app owner. Invalid tab raises ValueError; foreign-thread
         access raises RuntimeError.
         This does not raise or activate the top-level window.
@@ -537,23 +537,16 @@ class AnalyzePanelWidget(QWidget):
             self._refresh_show()
 
     def activate(self) -> None:
-        """Refresh the singleton; on Filter, rebuild the stage's view.
+        """Resume the current stage and read the latest app state on the Qt owner."""
+        self.show_tab(self._tab)
 
-        Explicit refresh; MainWindow routes Fit page entries through show_tab.
-        Reattach Filter with its previous display settings and publish missing masks.
-        """
-        self._refresh_search()
-        if self._tab == "filter":
-            self._filter.detach()
-            self._filter.attach()
-        self._refresh_stages()
+    def showEvent(self, a0: QShowEvent | None) -> None:
+        """Refresh the retained Show figure when Qt makes Fit visible again."""
+        super().showEvent(a0)
+        self._refresh_show()
 
     def detach(self) -> None:
-        """Retire Filter's view without cancelling the app context.
-
-        Call when leaving the Fit page. Other stages/forms remain intact.
-        The owner retains Filter input until app disposal.
-        """
+        """Pause Filter previews when leaving Fit; retain all stages and input."""
         self._filter.detach()
 
     # --- Search actions --------------------------------------------------
@@ -691,8 +684,7 @@ class AnalyzePanelWidget(QWidget):
         self._apply_auto_limits()
         self._apply_limit_boxes()
         self._refresh_show()
-        # The Show stage is rendered and ready, but stay on Search so the result
-        # (EJ/EC/EL + diagnostic) is visible; the user switches to Show when ready.
+        # Stay on Search with its diagnostic; draw the overlay when Show is visible.
 
     def quiesce(self) -> None:
         """Drain the embedded selector only; search belongs to the app runner.
@@ -771,7 +763,7 @@ class AnalyzePanelWidget(QWidget):
         )
 
     def _refresh_show(self) -> None:
-        """Redraw Show with the applied choices when result, sources or they changed.
+        """Redraw visible Show when the result, sources or applied choices change.
 
         Pending control edits (transition subset, reference lines, limits) stay
         in the controls until Apply.
@@ -780,7 +772,7 @@ class AnalyzePanelWidget(QWidget):
         saved = _saved_fit_caption(fit)
         self._show_summary.setText(saved)
         self._show_summary.setVisible(bool(saved))
-        if fit.params is None or (fit.restored and self._tab != "show"):
+        if fit.params is None or self._tab != "show" or not self.isVisible():
             return
         if self._show_key() != self._shown_fit:
             self._redraw_show()

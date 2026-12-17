@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
 from PIL import Image
+from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QComboBox,
     QLineEdit,
@@ -33,6 +36,7 @@ from tests.gui.app.fluxdep._window import (
     fit_stage_button,
     fit_stage_status,
     named,
+    show_canvas,
 )
 
 
@@ -123,7 +127,8 @@ def test_opening_filter_enables_search_and_reopening_keeps_display_and_undo(
     driver.click(object_name="fluxdep.fit.stage.filter")
     assert driver.observe("Show changes").checked is False
     assert driver.observe(object_name=erased).checked is True
-    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 0/4"))
+    # Returning to unchanged data keeps the completed preview, not a new debounce.
+    assert driver.observe(object_name=status).text.startswith("Selected 0/4")
     assert driver.plots().axes[0].xlim == zoom
     reopened = driver.screenshot(tmp_path / "05-filter-reopened.png")
     assert _red_tint_area(reopened) > _red_tint_area(without_tint) + 10_000
@@ -137,6 +142,64 @@ def test_opening_filter_enables_search_and_reopening_keeps_display_and_undo(
     )
     restored = driver.screenshot(tmp_path / "06-filter-restored.png")
     assert _red_tint_area(restored) < _red_tint_area(reopened) - 10_000
+
+
+def test_filter_refreshes_after_align_and_sample_edits_without_losing_zoom(
+    qapp, onetone_controller, tmp_path
+):
+    view = MainWindow(onetone_controller)
+    view.show()
+    driver = ComponentDriver(view)
+    canvas = "fluxdep.picker.spectrum"
+    status = "fluxdep.picker.status"
+    try:
+        driver.click(object_name="fluxdep.stage.sample")
+        driver.select_tab("Fit")
+        qt_until(
+            lambda: driver.observe(object_name=status).text.startswith("Selected 2/2")
+        )
+        first_axes = driver.plots().axes[0]
+        driver.wheel_at(
+            driver.plot_point(
+                sum(first_axes.xlim) / 2, sum(first_axes.ylim) / 2, object_name=canvas
+            ),
+            steps=1,
+        )
+        zoom = driver.plots().axes[0].xlim
+        driver.screenshot(tmp_path / "01-filter-zoomed.png")
+
+        driver.select_tab("Spectra")
+        driver.click(object_name="fluxdep.stage.align")
+        driver.enter_text(value="0.25", object_name="fluxdep.picker.half")
+        driver.screenshot(tmp_path / "02-alignment-edited.png")
+        driver.select_tab("Fit")
+        qt_until(
+            lambda: driver.observe(object_name=status).text.startswith("Selected 2/2")
+        )
+        assert driver.plots().axes[0].xlim == zoom
+        driver.screenshot(tmp_path / "03-filter-realigned.png")
+        driver.click("Reset view (Home)")
+        assert driver.plots().axes[0].xlim != first_axes.xlim
+
+        driver.select_tab("Spectra")
+        driver.click(object_name="fluxdep.stage.sample")
+        driver.press_key(Qt.Key.Key_End, object_name="fluxdep.picker.threshold")
+        driver.screenshot(tmp_path / "04-sample-no-points.png")
+        driver.select_tab("Fit")
+        assert driver.observe("Select points on a spectrum first.").visible
+        driver.screenshot(tmp_path / "05-filter-no-points.png")
+
+        driver.select_tab("Spectra")
+        driver.click("Undo")
+        driver.select_tab("Fit")
+        qt_until(
+            lambda: driver.observe(object_name=status).text.startswith("Selected 2/2")
+        )
+        driver.screenshot(tmp_path / "06-filter-restored.png")
+    finally:
+        close_discarding_changes(view)
+        view.deleteLater()
+        qapp.processEvents()
 
 
 def test_search_inputs_lock_until_every_sampled_spectrum_has_a_published_mask(
@@ -250,6 +313,56 @@ def test_search_stays_shown_but_disabled_when_it_locks_later(panel):
     )
     assert widget.current_tab == "search"
     assert _search_inputs_enabled(widget) == (False, False)
+
+
+@pytest.mark.parametrize("leave_fit", [True, False], ids=["spectra", "search"])
+def test_show_defers_redraw_until_visible(
+    window, tmp_path, search_database_hdf5, leave_fit
+):
+    view, ctrl = window
+    driver = ComponentDriver(view)
+    driver.resize_window(1100, 800)
+    evidence = Path(os.environ.get("FLUXDEP_REVIEW_EVIDENCE", str(tmp_path)))
+    tag = "spectra" if leave_fit else "search"
+    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    _record_fit(ctrl, search_database_hdf5)
+    driver.select_tab("Fit")
+    driver.click(object_name="fluxdep.fit.stage.show")
+    figure = show_canvas(view).figure
+    (before,) = figure.axes
+    driver.screenshot(evidence / f"show-{tag}-01-before.png")
+
+    def leave() -> None:
+        if leave_fit:
+            driver.select_tab("Spectra")
+        else:
+            driver.click(object_name="fluxdep.fit.stage.search")
+
+    def return_to_show() -> None:
+        if leave_fit:
+            driver.select_tab("Fit")
+        else:
+            driver.click(object_name="fluxdep.fit.stage.show")
+
+    leave()
+    driver.screenshot(evidence / f"show-{tag}-02-away.png")
+    ctrl.set_points(
+        "b", np.array([0.8]), np.array([4.8]), synthetic_pick_state(ctrl.state, "b")
+    )
+    assert figure.axes == [before], (
+        "a source change must not rebuild the hidden overlay"
+    )
+    _record_fit(ctrl, search_database_hdf5)
+    assert figure.axes == [before], "a new fit must not rebuild the hidden overlay"
+
+    return_to_show()
+    (updated,) = figure.axes
+    assert updated is not before
+    driver.screenshot(evidence / f"show-{tag}-03-return.png")
+    leave()
+    return_to_show()
+    assert figure.axes == [updated], "returning without a change keeps the drawing"
+    driver.screenshot(evidence / f"show-{tag}-04-unchanged.png")
 
 
 def test_show_stays_shown_with_display_disabled_while_locked(

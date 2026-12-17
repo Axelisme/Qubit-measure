@@ -171,7 +171,7 @@ fig.savefig("fit.png")
 
 ### J6: Filter points and refit
 
-對有點的譜建立 native grid。填 `reviewed_regions`，每個布林 mask 以 device × GHz 軸排列，True 保留，省略的譜全選。`min_distance` 是非負有限的距離；計算前分別用共同的 `flux_bound`、`freq_bound` 把兩軸換算成 0 到 1。改 bounds 會改變同一個 `min_distance` 排除哪些點。
+對有點的譜建立 native grid。填 `reviewed_regions`，每個布林 mask 以 device × GHz 軸排列，True 保留，省略的譜全選。`min_distance` 是非負有限的距離；計算前分別用共同的 `flux_bound`、`freq_bound` 把兩軸換算成 0 到 1。改 bounds 會改變同一個 `min_distance` 排除哪些點。[`select_points`](cross_selection.py) 依譜名決定篩點次序，重排集合不改變保留哪些點，回傳的遮罩仍依輸入順序。
 
 ```python
 from zcu_tools.analysis.fluxdep.cross_selection import (
@@ -214,7 +214,7 @@ fit_freqs = filtered.freqs[filtered.point_mask]
 
 ### Export the accepted fit
 
-人工接受後，將輸出路徑、GHz 的擬合參數及依載入順序保存的完整 `FluxdepSpectrum` 集合交匯出器。未對齊的譜也保留，因為其 flux jump 標記可能切開兩張已對齊的譜。這裡使用 [J3 重開的工作檔](#write-the-checkpoint)與已接受的搜尋結果：
+人工接受後，將輸出路徑、GHz 的擬合參數及按目前工作檔順序排列的完整 `FluxdepSpectrum` 集合交匯出器。未對齊的譜也保留，因為其 flux jump 標記可能切開兩張已對齊的譜。這裡使用 [J3 重開的工作檔](#write-the-checkpoint)與已接受的搜尋結果：
 
 ```python fragment
 from pathlib import Path
@@ -250,7 +250,7 @@ receipt = export_fluxdep_fit(Path("Q1.json"), result.params, reopened.spectrums)
 
 ## 推導 predictor flux frame
 
-[`derive_flux_frame`](flux_frame.py) 從依載入順序排列的已對齊譜，推導整批共同的 signed periods 與 predictor offset。呼叫端依全部譜的 flux jump 標記分段，再用各張已對齊譜的 half、period、儀器、原生單位與 acquisition snapshot 建立 `FrameScan`。函式不讀 fit 或檔案。
+[`derive_flux_frame`](flux_frame.py) 按傳入順序處理已對齊譜，並推導整批共同的 signed periods 與 predictor offset。呼叫端依全部譜的 flux jump 標記分段，再用各張已對齊譜的 half、period、儀器、原生單位與 acquisition snapshot 建立 `FrameScan`。函式不讀 fit 或檔案。
 
 ```python
 from zcu_tools.analysis.fluxdep.flux_frame import FrameScan, derive_flux_frame

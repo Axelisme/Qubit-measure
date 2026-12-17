@@ -268,16 +268,10 @@ class FluxDepInteractiveOwner:
         self._next_context_id = 1
         self._context_subscriptions: dict[int, tuple[Callable[[], None], ...]] = {}
         self._disposed = False
-        self._subscriptions: tuple[Callable[[], None], ...] = (
-            bus.subscribe(
-                ActiveSpectrumChangedPayload, self._on_active_changed
-            ).unsubscribe,
-            bus.subscribe(
-                SpectrumRemovedPayload, self._on_spectrum_removed
-            ).unsubscribe,
-            bus.subscribe(
-                SpectrumChangedPayload, self._sync_published_lines
-            ).unsubscribe,
+        self._subscriptions = (
+            bus.subscribe(ActiveSpectrumChangedPayload, self._on_active_changed),
+            bus.subscribe(SpectrumRemovedPayload, self._on_spectrum_removed),
+            bus.subscribe(SpectrumChangedPayload, self._sync_spectrum),
         )
 
     def _require_owner(self) -> None:
@@ -412,7 +406,10 @@ class FluxDepInteractiveOwner:
             )
         return False
 
-    def _sync_published_lines(self, event: SpectrumChangedPayload) -> None:
+    def _sync_spectrum(self, event: SpectrumChangedPayload) -> None:
+        if event.type_changed:
+            self._discard_spectrum_pickers(event.name)
+            return
         if event.name in self._selecting_line_source:
             return  # The selecting command records its own Undo after publication.
         context = self.current_line_pick(event.name)
@@ -450,10 +447,7 @@ class FluxDepInteractiveOwner:
     ) -> None:
         self._bus.emit(
             InteractiveChangedPayload(
-                context_id=active.context_id,
-                kind=active.kind,
-                spectrum_name=active.spectrum_name,
-                phase=phase,
+                active.context_id, active.kind, active.spectrum_name, phase
             )
         )
 
@@ -462,12 +456,16 @@ class FluxDepInteractiveOwner:
         self._view_selection = False
 
     def _on_spectrum_removed(self, event: SpectrumRemovedPayload) -> None:
-        self._twotone_inputs.pop(event.name, None)
-        self._selection_backgrounds.discard(event.name)
-        self._publication_failures.forget_spectrum(event.name)
-        for kind in ("line", "onetone", "twotone"):
-            self._retire_spectrum_context(event.name, kind)
+        self._discard_spectrum_pickers(event.name)
         self._forget_selection_region(event.name)
+
+    def _discard_spectrum_pickers(self, name: str) -> None:
+        self._twotone_inputs.pop(name, None)
+        self._selection_backgrounds.discard(name)
+        self._publication_failures.forget_spectrum(name)
+        # Align's magnitude mode depends on Type; old Undo and workers cannot carry over.
+        for kind in ("line", "onetone", "twotone"):
+            self._retire_spectrum_context(name, kind)
 
     def _forget_selection_region(self, name: str) -> None:
         context = self.current_cross_selection()
@@ -995,6 +993,6 @@ class FluxDepInteractiveOwner:
         finally:
             self._twotone_inputs.clear()
             self._publication_failures.clear()
-            for unsubscribe in self._subscriptions:
-                unsubscribe()
+            for subscription in self._subscriptions:
+                subscription.unsubscribe()
             self._subscriptions = ()

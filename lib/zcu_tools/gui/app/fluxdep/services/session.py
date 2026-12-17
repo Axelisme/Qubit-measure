@@ -164,7 +164,7 @@ class SessionService:
         self._state.replace_session(entries, selection, fit, settings)
 
     def capture_spectrums(self) -> dict[str, FluxdepSpectrum]:
-        """Project the current spectra to session inputs in load order without I/O.
+        """Project the current spectra to session inputs in collection order without I/O.
 
         Owner-thread only. Published alignment, flux jump and snapshot accompany
         each source; raw arrays can share storage with current state.

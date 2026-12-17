@@ -4,7 +4,7 @@
   │                                     Add spectrum… Open… Save… │
   ├───────────────────────────────────────────────────────────────┤
   │ [Spectra] [Fit]                                               │
-  │ Spectrum [ a ▾ ] [Remove]   [1 Align ✓] → [2 Sample]           │
+  │ Spectrum [ a ▾ ] [Edit…]    [1 Align ✓] → [2 Sample]           │
   │                                                               │
   │ Editing area: active spectrum's picker or result preview       │
   └───────────────────────────────────────────────────────────────┘
@@ -17,14 +17,14 @@ Fit page hosts the AnalyzePanel singleton (Filter -> Search -> Show).
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from .analyze_panel import AnalyzePanelWidget
 
 from qtpy.QtCore import QDeadlineTimer, QModelIndex, QSignalBlocker, Qt, QTimer
-from qtpy.QtGui import QCloseEvent
+from qtpy.QtGui import QCloseEvent, QStandardItem, QStandardItemModel
 from qtpy.QtWidgets import (
     QApplication,
     QComboBox,
@@ -52,6 +52,7 @@ from zcu_tools.gui.app.fluxdep.event_bus import (
     SessionOpenedPayload,
     SpectrumAddedPayload,
     SpectrumChangedPayload,
+    SpectrumOrderChangedPayload,
     SpectrumRemovedPayload,
 )
 from zcu_tools.gui.app.fluxdep.interactive import (
@@ -60,6 +61,7 @@ from zcu_tools.gui.app.fluxdep.interactive import (
     OneTonePickContext,
     TwoTonePickContext,
 )
+from zcu_tools.gui.app.fluxdep.lab import SpectrumLoadLab
 from zcu_tools.gui.app.fluxdep.state import SpecType
 from zcu_tools.gui.app.fluxdep.ui.interactive.base import PlotViewport
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import (
@@ -74,6 +76,7 @@ from zcu_tools.gui.app.fluxdep.ui.stage_bar import StageBar, stage_status
 from zcu_tools.gui.event_bus import EventSubscriptions
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
+from zcu_tools.gui.widgets.dialog_lifecycle import DialogRefStore
 from zcu_tools.gui.widgets.dialog_presenter import (
     DestructiveConfirmation,
     DialogPresenter,
@@ -82,9 +85,11 @@ from zcu_tools.gui.widgets.dialog_presenter import (
 from zcu_tools.gui.widgets.load_dialog import LoadLocation
 
 from ._predictor_export import PredictorExportBox
+from .edit_spectra import FLUX_JUMP_SEPARATOR, EditSpectraDialog
 
 logger = logging.getLogger(__name__)
 _SpectrumStage = Literal["align", "sample"]
+_PickerWidget = LinePickerWidget | OneToneWidget | FindPointsWidget
 
 
 class _SpectrumCaptionDelegate(QStyledItemDelegate):
@@ -98,11 +103,16 @@ class _SpectrumCaptionDelegate(QStyledItemDelegate):
         if option is None or not index.isValid() or option.rect.isEmpty():
             return
         identity = index.data(Qt.ItemDataRole.UserRole)
+        if identity is None:
+            option.displayAlignment = Qt.AlignmentFlag.AlignCenter
+            return
         if not isinstance(identity, str):
             raise TypeError("spectrum options need a string name")
-        # Elide the display name, not the identity stored for selection/tooltips.
+        # Only shorten the name; keep both the ordinal and the stage details.
+        ordinal, _, caption = str(option.text).partition(" · ")
+        prefix = f"{ordinal} · "
         name = spectrum_display_name(identity)
-        suffix = str(option.text)[len(name) :]
+        suffix = caption[len(name) :]
         width = option.rect.width()
         style = QApplication.style()
         if style is not None:
@@ -112,9 +122,9 @@ class _SpectrumCaptionDelegate(QStyledItemDelegate):
         name = metrics.elidedText(
             name,
             Qt.TextElideMode.ElideMiddle,
-            max(0, width - metrics.horizontalAdvance(suffix)),
+            max(0, width - metrics.horizontalAdvance(prefix + suffix)),
         )
-        option.text = name + suffix
+        option.text = prefix + name + suffix
 
 
 def _spectrum_caption(row: SpectrumRow) -> str:
@@ -131,7 +141,7 @@ class MainWindow(QMainWindow):
         self,
         ctrl: Controller,
         *,
-        experiment_types: Mapping[str, SpecType] | None = None,
+        load_lab: SpectrumLoadLab | None = None,
         interactive_runner: BackgroundRunner | None = None,
         search_runner: BackgroundRunner | None = None,
         dialog_presenter: DialogPresenter | None = None,
@@ -139,8 +149,8 @@ class MainWindow(QMainWindow):
     ) -> None:
         """Mount views and retain app-owned interactive/search Qt runners.
 
-        experiment_types maps lab run names to Type and supplies the Skip list;
-        None gives a standalone window no matching native run names.
+        load_lab supplies native run names for Type and Skip, and reads a
+        recorded Device. Without it, native runs have no lab-provided defaults.
         Runners become child QObjects. If interactive_runner is omitted, the
         window creates one for Filter previews. The caller keeps any external
         controller executors alive until their accepted work settles. After
@@ -153,11 +163,10 @@ class MainWindow(QMainWindow):
         super().__init__()
         self._close_timeout_ms = close_timeout_ms
         self._ctrl = ctrl
-        self._experiment_types = (
-            experiment_types if experiment_types is not None else {}
-        )
+        self._load_lab = load_lab or SpectrumLoadLab({}, lambda _source: None)
         self._dialogs = dialog_presenter or QtDialogPresenter()
         self._load_location: LoadLocation | None = None
+        self._edit_dialogs = DialogRefStore()
         self._last_load_type: SpecType = "TwoTone"
         self._close_requested = False
         self._force_close_selected = False
@@ -177,7 +186,8 @@ class MainWindow(QMainWindow):
             scope=self._event_scope,
             show_io_error=self._show_io_error,
         )
-        self._editor_context_id: int | None = None
+        self._editor_spectrum: str | None = None
+        self._pickers: dict[int, _PickerWidget] = {}
         self._picker_viewports: dict[int, PlotViewport] = {}
         self._twotone_views: dict[int, TwoToneViewSettings] = {}
         # The stage whose picker the editing area shows; None for a preview.
@@ -192,7 +202,7 @@ class MainWindow(QMainWindow):
 
     def deleteLater(self) -> None:
         """Retire view callbacks before direct Qt deletion, without domain shutdown."""
-        self._event_scope.close()
+        self._dispose_view()
         super().deleteLater()
 
     def _build_ui(self) -> None:
@@ -246,7 +256,7 @@ class MainWindow(QMainWindow):
         return button
 
     def _build_spectra_page(self) -> QWidget:
-        """Put Spectrum, Remove and the stages in a row over the full editor."""
+        """Put Spectrum, Edit and the stages in a row over the full editor."""
         row = QHBoxLayout()
         label = QLabel("Spectrum")
         self._spectrum_choice = QComboBox()
@@ -265,10 +275,12 @@ class MainWindow(QMainWindow):
         label.setBuddy(self._spectrum_choice)
         row.addWidget(label)
         row.addWidget(self._spectrum_choice)
-        self._remove_button = self._command_button(
-            "fluxdep.spectrum.remove", "Remove", self._on_remove_clicked
+        self._spectrum_model = QStandardItemModel(self._spectrum_choice)
+        self._spectrum_choice.setModel(self._spectrum_model)
+        self._edit_button = self._command_button(
+            "fluxdep.spectrum.edit", "Edit…", self._on_edit_clicked
         )
-        row.addWidget(self._remove_button)
+        row.addWidget(self._edit_button)
 
         # The stage bar above the editing area marks the active spectrum's
         # stages; a click opens the corresponding picker.
@@ -279,9 +291,8 @@ class MainWindow(QMainWindow):
         )
         row.addWidget(self._stage_bar)
         row.addStretch(1)
-        # Editing area (stacked). The active spectrum's pipeline stage decides
-        # which interactive widget is shown; _current_editor is the live one
-        # (replaced on stage/active change).
+        # Only the active spectrum's Align and Sample widgets live in this stack.
+        # Switching spectra releases their canvases but leaves their sessions open.
         self._editor_stack = QStackedWidget()
         self._editor_stack.setObjectName("fluxdep.editor")
         self._placeholder = QLabel("Select or load a spectrum to begin.")
@@ -309,9 +320,8 @@ class MainWindow(QMainWindow):
         subs.subscribe(bus, SpectrumAddedPayload, callback(self._on_spectrum_added))
         subs.subscribe(bus, SpectrumRemovedPayload, callback(self._on_spectrum_removed))
         subs.subscribe(bus, SpectrumChangedPayload, callback(self._on_spectrum_changed))
-        subs.subscribe(
-            bus, FluxJumpChangedPayload, callback(self._on_flux_jump_changed)
-        )
+        for fact in (FluxJumpChangedPayload, SpectrumOrderChangedPayload):
+            subs.subscribe(bus, fact, callback(self._on_order_or_jump_changed))
         subs.subscribe(
             bus, ActiveSpectrumChangedPayload, callback(self._on_active_changed)
         )
@@ -328,22 +338,25 @@ class MainWindow(QMainWindow):
             if payload.kind != "selection":
                 self._refresh_stage_bar()
             return
-        if payload.phase == "closed" and payload.context_id == self._editor_context_id:
-            self._clear_editor()
-            # The owner is still emitting; refill once this event returns.
-            QTimer.singleShot(
-                0, self._event_scope.callback(self._show_after_closed_context)
-            )
         if payload.phase == "closed":
-            self._picker_viewports.pop(payload.context_id, None)
-            self._twotone_views.pop(payload.context_id, None)
+            context_id = payload.context_id
+            picker = self._pickers.get(context_id)
+            if picker is not None and picker is self._current_editor:
+                self._show_editor(None)
+                # The owner is still emitting; refill once this event returns.
+                QTimer.singleShot(
+                    0, self._event_scope.callback(self._show_after_closed_context)
+                )
+            self._release_picker(context_id)
+            self._picker_viewports.pop(context_id, None)
+            self._twotone_views.pop(context_id, None)
         self._refresh_stage_bar()
 
     def _on_selection_changed(self, _payload: SelectionChangedPayload) -> None:
         self._refresh_spectrum_choices()
 
     def _on_session_opened(self, _payload: SessionOpenedPayload) -> None:
-        self._clear_editor()
+        self._release_spectrum_editors()
         self._picker_viewports.clear()
         self._twotone_views.clear()
         self._show_spectra_page()
@@ -364,14 +377,24 @@ class MainWindow(QMainWindow):
 
     def _on_spectrum_removed(self, _payload: SpectrumRemovedPayload) -> None:
         self._refresh_spectrum_choices()
-        self._rebuild_editor()
+        name = self._ctrl.state.active_spectrum
+        if self._editor_spectrum != name:
+            self._rebuild_editor()
+        else:
+            self._refresh_line_sources()
+            if name is not None and isinstance(self._current_editor, LinePickerWidget):
+                self._show_flux_jump(self._current_editor, name)
+            self._refresh_stage_bar()
 
     def _on_spectrum_changed(self, payload: SpectrumChangedPayload) -> None:
         self._refresh_spectrum_choices()
         self._refresh_line_sources()
         if payload.name == self._ctrl.state.active_spectrum:
-            # Publications update status, not the live editor or its pointer gesture.
-            if isinstance(self._current_editor, ResultPreviewWidget) or (
+            if payload.type_changed:
+                self._release_spectrum_editors()
+                self._rebuild_editor()
+            # Other publications update status without replacing a live editor.
+            elif isinstance(self._current_editor, ResultPreviewWidget) or (
                 self._current_editor is None
                 and self._ctrl.interactive.inspect(payload.name) is None
             ):
@@ -393,11 +416,12 @@ class MainWindow(QMainWindow):
             self._ctrl.state.get_spectrum(name).alignment_source,
         )
 
-    def _on_flux_jump_changed(self, payload: FluxJumpChangedPayload) -> None:
-        if payload.name == self._ctrl.state.active_spectrum and isinstance(
-            self._current_editor, LinePickerWidget
-        ):
-            self._show_flux_jump(self._current_editor, payload.name)
+    def _on_order_or_jump_changed(self, _payload: object) -> None:
+        self._refresh_spectrum_choices()
+        self._refresh_line_sources()
+        name = self._ctrl.state.active_spectrum
+        if name is not None and isinstance(self._current_editor, LinePickerWidget):
+            self._show_flux_jump(self._current_editor, name)
 
     def _show_flux_jump(self, widget: LinePickerWidget, name: str) -> None:
         state = self._ctrl.state
@@ -418,8 +442,14 @@ class MainWindow(QMainWindow):
             choice.setPlaceholderText(
                 "Select a spectrum" if rows else "No spectra loaded"
             )
-            for row in rows:
-                choice.addItem(_spectrum_caption(row), userData=row.name)
+            for index, row in enumerate(rows, 1):
+                if index > 1 and self._ctrl.state.get_spectrum(row.name).flux_jump:
+                    separator = QStandardItem(FLUX_JUMP_SEPARATOR)
+                    separator.setFlags(Qt.ItemFlag.NoItemFlags)
+                    self._spectrum_model.appendRow(separator)
+                choice.addItem(
+                    f"{index}/{len(rows)} · {_spectrum_caption(row)}", userData=row.name
+                )
                 choice.setItemData(
                     choice.count() - 1, row.name, Qt.ItemDataRole.ToolTipRole
                 )
@@ -451,29 +481,24 @@ class MainWindow(QMainWindow):
 
     # --- editing area (stage-driven interactive widget) ------------------
 
-    def _clear_editor(self) -> None:
-        if self._current_editor is not None:
-            if self._editor_context_id is not None:
-                if isinstance(self._current_editor, (LinePickerWidget, OneToneWidget)):
-                    self._picker_viewports[self._editor_context_id] = (
-                        self._current_editor.viewport()
-                    )
-                elif isinstance(self._current_editor, FindPointsWidget):
-                    self._twotone_views[self._editor_context_id] = (
-                        self._current_editor.view_settings()
-                    )
-            if isinstance(
-                self._current_editor,
-                (LinePickerWidget, OneToneWidget, FindPointsWidget),
-            ):
-                self._current_editor.teardown()
-            self._editor_stack.removeWidget(self._current_editor)
-            self._current_editor.deleteLater()
-            self._current_editor = None
-        self._editor_context_id = None
-        self._editor_stage = None
-        self._editor_stack.setMinimumSize(0, 0)
-        self._editor_stack.setCurrentWidget(self._placeholder)
+    def _release_spectrum_editors(self) -> None:
+        """Release the mounted spectrum's editors and remember each open context's view."""
+        self._show_editor(None)
+        for context_id, picker in tuple(self._pickers.items()):
+            if isinstance(picker, FindPointsWidget):
+                self._twotone_views[context_id] = picker.view_settings()
+            else:
+                self._picker_viewports[context_id] = picker.viewport()
+            self._release_picker(context_id)
+        self._editor_spectrum = None
+
+    def _release_picker(self, context_id: int) -> None:
+        picker = self._pickers.get(context_id)
+        if picker is not None:
+            picker.teardown()
+            self._editor_stack.removeWidget(picker)
+            picker.deleteLater()
+            del self._pickers[context_id]
 
     def _show_after_closed_context(self) -> None:
         """Refill an editing area a closed context left empty, opening no input.
@@ -496,8 +521,10 @@ class MainWindow(QMainWindow):
         """
         if self._close_requested:
             return
-        self._clear_editor()
         name = self._ctrl.state.active_spectrum
+        if name != self._editor_spectrum:
+            self._release_spectrum_editors()
+            self._editor_spectrum = name
         if name is not None:
             if (
                 open_picker
@@ -508,18 +535,39 @@ class MainWindow(QMainWindow):
                 if not isinstance(active.context, CrossSelectionContext):
                     self._mount_picker(active.context)
             else:
-                self._mount(ResultPreviewWidget(self._ctrl.state.get_spectrum(name)))
+                self._show_editor(
+                    ResultPreviewWidget(self._ctrl.state.get_spectrum(name))
+                )
         self._refresh_stage_bar()
 
-    def _mount(self, widget: QWidget) -> None:
+    def _show_editor(
+        self, widget: QWidget | None, stage: _SpectrumStage | None = None
+    ) -> None:
+        previous = self._current_editor
+        if previous is widget:
+            return
+        if isinstance(previous, (FindPointsWidget, LinePickerWidget)):
+            previous.set_page_active(active=False)
         self._current_editor = widget
-        self._editor_stack.addWidget(widget)
-        # The tab can still have its placeholder layout when Qt shows the editor.
-        # Honor the editor's minimum so its canvas does not resize to zero pixels.
+        self._editor_stage = stage
+        page = widget if widget is not None else self._placeholder
+        if self._editor_stack.indexOf(page) == -1:
+            self._editor_stack.addWidget(page)
+        # Honor the visible editor's minimum so its canvas can be laid out.
         self._editor_stack.setMinimumSize(
-            widget.minimumSizeHint().expandedTo(widget.minimumSize())
+            page.minimumSizeHint().expandedTo(page.minimumSize())
         )
-        self._editor_stack.setCurrentWidget(widget)
+        self._editor_stack.setCurrentWidget(page)
+        if isinstance(previous, ResultPreviewWidget):
+            self._editor_stack.removeWidget(previous)
+            previous.deleteLater()
+        self._update_editor_visibility()
+
+    def _update_editor_visibility(self) -> None:
+        if isinstance(self._current_editor, (FindPointsWidget, LinePickerWidget)):
+            self._current_editor.set_page_active(
+                active=self._pages.currentWidget() is self._spectra_page,
+            )
 
     def _mount_stage(self, name: str, stage: _SpectrumStage) -> None:
         """Begin (or reuse) name's picker for stage and mount it as the editor."""
@@ -531,7 +579,25 @@ class MainWindow(QMainWindow):
     def _mount_picker(
         self, context: LinePickContext | OneTonePickContext | TwoTonePickContext
     ) -> None:
-        widget: LinePickerWidget | OneToneWidget | FindPointsWidget
+        active = self._ctrl.interactive.inspect(context.spectrum_name)
+        if active is None or active.context is not context:
+            raise RuntimeError("picker context changed while attaching its view")
+        context_id = active.context_id
+        widget = self._pickers.get(context_id)
+        if widget is None:
+            widget = self._build_picker(context)
+            self._restore_picker_view(widget, context_id)
+            self._pickers[context_id] = widget
+        if isinstance(widget, LinePickerWidget):
+            self._show_line_sources(widget, context.spectrum_name)
+            self._show_flux_jump(widget, context.spectrum_name)
+        self._show_editor(
+            widget, "align" if isinstance(widget, LinePickerWidget) else "sample"
+        )
+
+    def _build_picker(
+        self, context: LinePickContext | OneTonePickContext | TwoTonePickContext
+    ) -> _PickerWidget:
         if isinstance(context, LinePickContext):
             name = context.spectrum_name
             entry = self._ctrl.state.spectrums[name]
@@ -541,47 +607,34 @@ class MainWindow(QMainWindow):
                     name, source
                 )
             )
-            self._show_line_sources(widget, name)
             widget.bind_flux_jump(
                 lambda checked: self._ctrl.set_flux_jump(name, flux_jump=checked)
             )
-            self._show_flux_jump(widget, name)
-        elif isinstance(context, OneTonePickContext):
+            return widget
+        if isinstance(context, OneTonePickContext):
             entry = self._ctrl.state.get_spectrum(context.spectrum_name)
-            widget = OneToneWidget(context, saved_points=entry.restored_points)
-        else:
-            widget = FindPointsWidget(
-                context,
-                read_saved_points=lambda: (
-                    self._ctrl.interactive.restored_twotone_points(context)
-                ),
-            )
-        self._mount(widget)
-        active = self._ctrl.interactive.inspect(context.spectrum_name)
-        if active is None or active.context is not context:
-            raise RuntimeError("picker context changed while attaching its view")
-        self._editor_context_id = active.context_id
-        viewport = self._picker_viewports.get(active.context_id)
-        if viewport is not None and isinstance(
-            widget, (LinePickerWidget, OneToneWidget)
-        ):
-            widget.restore_viewport(viewport)
+            return OneToneWidget(context, saved_points=entry.restored_points)
+        return FindPointsWidget(
+            context,
+            read_saved_points=lambda: self._ctrl.interactive.restored_twotone_points(
+                context
+            ),
+        )
+
+    def _restore_picker_view(self, widget: _PickerWidget, context_id: int) -> None:
         if isinstance(widget, FindPointsWidget):
-            settings = self._twotone_views.get(active.context_id)
+            settings = self._twotone_views.pop(context_id, None)
             if settings is not None:
                 widget.restore_view_settings(settings)
-        self._editor_stage = (
-            "align" if isinstance(context, LinePickContext) else "sample"
-        )
+        elif (viewport := self._picker_viewports.pop(context_id, None)) is not None:
+            widget.restore_viewport(viewport)
 
     def _refresh_publication_controls(self) -> None:
         busy = self._ctrl.interactive.computing()
         self._pages.setTabEnabled(self._pages.indexOf(self._fit_page), not busy)
         self._stage_bar.setEnabled(not busy)
         self._spectrum_choice.setEnabled(not busy and self._spectrum_choice.count() > 0)
-        self._remove_button.setEnabled(
-            not busy and self._ctrl.state.active_spectrum is not None
-        )
+        self._edit_button.setEnabled(not busy and self._spectrum_choice.count() > 0)
         for button in (self._add_spectrum, self._open_button, self._save_button):
             button.setEnabled(not busy)
 
@@ -626,16 +679,16 @@ class MainWindow(QMainWindow):
         name = self._ctrl.state.active_spectrum
         if name is None or self._ctrl.interactive.computing():
             return
-        self._clear_editor()
         self._mount_stage(name, stage)
         self._refresh_stage_bar()
 
     # --- pages -----------------------------------------------------------
 
     def _on_page_changed(self, _index: int) -> None:
-        """Route a user tab switch: entering Fit activates, leaving detaches."""
+        """Resume the visible page; hidden editors keep their widgets and state."""
         if self._close_requested:
             return
+        self._update_editor_visibility()
         if self._pages.currentWidget() is self._fit_page:
             if self._analyze_panel is None:
                 from .analyze_panel import AnalyzePanelWidget
@@ -646,7 +699,7 @@ class MainWindow(QMainWindow):
                     export_box=self._export_box,
                 )
                 self._fit_layout.addWidget(self._analyze_panel)
-            self._analyze_panel.show_tab(self._analyze_panel.current_tab)
+            self._analyze_panel.activate()
         elif self._analyze_panel is not None:
             self._analyze_panel.detach()
 
@@ -656,7 +709,7 @@ class MainWindow(QMainWindow):
     def _on_load_clicked(self) -> None:
         from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 
-        from .load_dialog import LoadSpectrumDialog
+        from .load_dialog import LoadSpectrumDialog, SpectrumTypeChoices
 
         spectrums = self._ctrl.state.spectrums
         devices = [entry.device for entry in spectrums.values()]
@@ -671,9 +724,11 @@ class MainWindow(QMainWindow):
                 closed=False,
             ),
             parent=self,
-            experiment_types=self._experiment_types,
+            types=SpectrumTypeChoices(
+                self._load_lab.experiment_types, self._last_load_type
+            ),
+            recorded_device=self._load_lab.recorded_device,
             location=self._load_location,
-            last_type=self._last_load_type,
         )
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
@@ -712,21 +767,13 @@ class MainWindow(QMainWindow):
         self._load_dialog = dialog
         dialog.open()
 
-    def _on_remove_clicked(self) -> None:
-        name = self._ctrl.state.active_spectrum
-        if name is None:
-            return
-        # Pick the spectrum to focus next (the following one, else the previous).
-        names = self._ctrl.list_spectrums()
-        idx = names.index(name) if name in names else -1
-        successor = None
-        if idx >= 0:
-            rest = names[idx + 1 :] + names[:idx][::-1]
-            successor = rest[0] if rest else None
+    def _on_edit_clicked(self) -> None:
+        dialog = EditSpectraDialog(self, self._ctrl, self._dialogs)
+        self._edit_dialogs.open_named("edit_spectra", dialog)
 
-        self._ctrl.remove_spectrum(name)
-        if successor is not None:
-            self._ctrl.set_active_spectrum(successor)
+    def _close_edit_dialog(self) -> None:
+        if (dialog := self._edit_dialogs.get("edit_spectra")) is not None:
+            dialog.reject()
 
     # --- dialogs ---------------------------------------------------------
 
@@ -810,12 +857,20 @@ class MainWindow(QMainWindow):
         if self._disposed:
             return
         self._shutting_down = True
-        self._event_scope.close()
-        self._clear_editor()
-        if self._analyze_panel is not None:
-            self._analyze_panel.dispose()
+        self._dispose_view()
         self._ctrl.interactive.dispose()
         self._disposed = True
+
+    def _dispose_view(self) -> None:
+        """Close scopes of resident views before Qt can delete their widgets."""
+        self._close_edit_dialog()
+        self._event_scope.close()
+        self._release_spectrum_editors()
+        self._picker_viewports.clear()
+        self._twotone_views.clear()
+        if self._analyze_panel is not None:
+            self._analyze_panel.dispose()
+            self._analyze_panel = None
 
     def _teardown(self, event: QCloseEvent | None = None) -> None:
         self.dispose()
@@ -825,8 +880,9 @@ class MainWindow(QMainWindow):
             super().closeEvent(event)
 
     def _freeze_editor_input(self) -> None:
-        if isinstance(self._current_editor, FindPointsWidget):
-            self._current_editor.stop_input()
+        for picker in self._pickers.values():
+            if isinstance(picker, FindPointsWidget):
+                picker.stop_input()
         if self._analyze_panel is not None:
             self._analyze_panel.stop_input()
         central = self.centralWidget()

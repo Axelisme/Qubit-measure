@@ -1,6 +1,7 @@
 """Native builder and shared renderer preserve caller canvas and state."""
 
 import numpy as np
+import pytest
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from zcu_tools.analysis.fluxdep.cross_selection import (
@@ -18,13 +19,30 @@ from zcu_tools.plotting.fluxdep.cross_selection import (
 )
 
 
-def test_native_builder_and_renderer_leave_state_and_caller_canvas_untouched():
+@pytest.fixture
+def inputs() -> CrossSelectionInputs:
     devs = np.array([0.0, 0.5, 1.0])
     freqs = np.array([4.0, 4.5, 5.0])
     spectrum = CrossSelectionSpectrum(
         "a", devs, freqs, 0.0, 1.0, {"dev_values": devs, "freqs": freqs}
     )
-    inputs = CrossSelectionInputs((spectrum,), (), (0.0, 1.0), (4.0, 5.0))
+    return CrossSelectionInputs((spectrum,), (), (0.0, 1.0), (4.0, 5.0))
+
+
+@pytest.mark.parametrize(
+    ("distance", "percent"), [(0.25, "25"), (0.07, "7"), (0.0412567, "4.12567")]
+)
+def test_read_only_filter_title_shows_exact_min_distance_percent(
+    inputs, distance, percent
+):
+    state = make_cross_selection_state(inputs, min_distance=distance)
+    figure = make_cross_selection_figure(inputs, state)
+
+    (axes,) = figure.axes
+    assert f"; Min distance {percent} %;" in axes.get_title()
+
+
+def test_native_builder_and_renderer_leave_state_and_caller_canvas_untouched(inputs):
     seed = make_cross_selection_state(inputs)
     state = stroke_cross_selection_state(
         inputs, seed, BrushStroke((BrushPoint(0.5, 4.5),), 0.02, "erase")

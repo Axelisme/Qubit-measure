@@ -24,6 +24,8 @@ class FluxDepEvent(str, Enum):
     SPECTRUM_ADDED = "spectrum_added"  # a spectrum was loaded into the collection
     SPECTRUM_REMOVED = "spectrum_removed"  # a spectrum was removed
     SPECTRUM_CHANGED = "spectrum_changed"  # a spectrum's alignment/points changed
+    SPECTRUM_DEVICE_CHANGED = "spectrum_device_changed"
+    SPECTRUM_ORDER_CHANGED = "spectrum_order_changed"
     FLUX_JUMP_CHANGED = "flux_jump_changed"
     ACTIVE_SPECTRUM_CHANGED = "active_spectrum_changed"  # the active spectrum switched
     SELECTION_CHANGED = "selection_changed"  # cross-spectrum selection mask changed
@@ -61,8 +63,26 @@ class SpectrumRemovedPayload(Payload):
 
 @dataclass(frozen=True)
 class SpectrumChangedPayload(Payload):
+    """Published data changed for name; type_changed also invalidates its pickers."""
+
     EVENT: ClassVar[FluxDepEvent] = FluxDepEvent.SPECTRUM_CHANGED
     name: str
+    type_changed: bool = False
+
+
+@dataclass(frozen=True)
+class SpectrumDeviceChangedPayload(Payload):
+    """The device label for the spectrum identified by name changed."""
+
+    EVENT: ClassVar[FluxDepEvent] = FluxDepEvent.SPECTRUM_DEVICE_CHANGED
+    name: str
+
+
+@dataclass(frozen=True)
+class SpectrumOrderChangedPayload(Payload):
+    """The collection has a new order with unchanged membership."""
+
+    EVENT: ClassVar[FluxDepEvent] = FluxDepEvent.SPECTRUM_ORDER_CHANGED
 
 
 @dataclass(frozen=True)

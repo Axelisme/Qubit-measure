@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import sys
-from collections.abc import Mapping
 from logging.handlers import MemoryHandler
 from pathlib import Path
 from threading import Event
@@ -14,7 +13,7 @@ from qtpy.QtCore import QTimer
 from qtpy.QtWidgets import QApplication
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
-from zcu_tools.gui.app.fluxdep.state import SpecType
+from zcu_tools.gui.app.fluxdep.lab import SpectrumLoadLab
 from zcu_tools.gui.app.fluxdep.ui import main_window
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 from zcu_tools.gui.runtime import GuiAssembly, run_gui_runtime
@@ -40,13 +39,13 @@ def main(mode: str, log_path: Path) -> int:
     def mount_window(
         ctrl: Controller,
         *,
-        experiment_types: Mapping[str, SpecType],
+        load_lab: SpectrumLoadLab,
         interactive_runner: BackgroundRunner,
         search_runner: BackgroundRunner,
     ) -> MainWindow:
         window = MainWindow(
             ctrl,
-            experiment_types=experiment_types,
+            load_lab=load_lab,
             interactive_runner=interactive_runner,
             search_runner=search_runner,
             close_timeout_ms=0,

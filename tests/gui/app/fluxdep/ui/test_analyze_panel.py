@@ -222,6 +222,7 @@ def test_upstream_change_marks_search_and_show_stale_until_a_new_result(
     )
     bounds = ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2))
     widget = AnalyzePanelWidget(ctrl)
+    widget.show()
     try:
         fluxs, freqs = ctrl.selected_pointcloud()
         ctrl.record_search_result(
@@ -323,6 +324,7 @@ def test_repeated_stale_alignment_keeps_captured_show_background(
     ctrl = cross_controller
     bounds = _set_joint_fit_inputs(ctrl, search_database_hdf5)
     widget = AnalyzePanelWidget(ctrl)
+    widget.show()
     try:
         _record_perfect_fit(ctrl, bounds)
         widget.show_tab("show")
@@ -441,6 +443,7 @@ def test_upstream_refresh_keeps_unapplied_display_edits_pending(
     _publish_filter(ctrl)
     bounds = _set_joint_fit_inputs(ctrl, search_database_hdf5)
     widget = AnalyzePanelWidget(ctrl)
+    widget.show()
     try:
         _record_perfect_fit(ctrl, bounds)
         widget.show_tab("show")
