@@ -26,6 +26,7 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.flux import record_flux_frame
+from zcu_lab.v2.support.measure.ramsey_writeback import ramsey_frequency_review_note
 from zcu_lab.v2.support.measure.record_frame import captured_qubit_flux
 from zcu_lab.v2.twotone.time_domain.t2ramsey.core import (
     T2RamseyAnalyzeOptions,
@@ -71,6 +72,7 @@ class T2RamseyAnalyzeResult:
     # ``detune`` is the fitted fringe frequency (MHz); meaningful only when the
     # fringe fit ran (``fit_fringe`` True). Decay-only fits report 0.0.
     detune: float
+    detune_err: float  # Fringe frequency standard error in MHz.
     fit_fringe: bool
     fit_quality: Mapping[str, FitQuality] | None = None
 
@@ -89,6 +91,7 @@ def _T2Ramsey_analyze(
         t2r_err=analysis.t2r_err,
         fit_quality=analysis.fit_quality,
         detune=analysis.detune,
+        detune_err=analysis.detune_err,
         fit_fringe=params.fit_fringe,
     )
 
@@ -114,7 +117,9 @@ def _T2Ramsey_get_writeback_items(
 
     req supplies the committed fit, source record and captured context.
     Frequency is source pi/2 frequency + realized detune - fitted detune;
-    it is omitted for decay fits, cfg=None or unknown realized detune.
+    it is omitted for decay fits, cfg=None or unknown realized detune. The
+    candidate needs review if its fringe exceeds the ramp or its fringe error
+    exceeds the fringe.
     Non-scalar source frequency raises ValueError. WritebackService resolves
     destinations on req.ctx.parameters and rejects missing captures/unbound
     roles. With a capture, also propose t2r_us/t2r_err_us for the Run's
@@ -143,22 +148,26 @@ def _T2Ramsey_get_writeback_items(
 
     # Frequency correction uses only the source run, never current calibration.
     snapshot = req.run_result.cfg
-    if (
-        result.fit_fringe
-        and snapshot is not None
-        and req.run_result.result.true_activate_detune is not None
-    ):
+    applied_detune = req.run_result.result.true_activate_detune
+    if result.fit_fringe and snapshot is not None and applied_detune is not None:
         source_freq = snapshot.pi2_pulse.freq
         if not isinstance(source_freq, float):
             raise ValueError(
                 "qubit.freq writeback requires a scalar source pi/2 frequency"
             )
-        q_f = source_freq + req.run_result.result.true_activate_detune - result.detune
+        q_f = source_freq + applied_detune - result.detune
+        frequency_note = ramsey_frequency_review_note(
+            applied_detune=applied_detune,
+            fringe_frequency=result.detune,
+            fringe_error=result.detune_err,
+        )
         items.append(
             ParameterWriteback(
                 target_name="$qubit.freq",
                 description="Qubit frequency (MHz)",
                 proposed_value=q_f,
+                selected=frequency_note is None,
+                note=frequency_note,
             )
         )
 

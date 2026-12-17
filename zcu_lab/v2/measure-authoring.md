@@ -561,6 +561,12 @@ Core 回傳分析品質，圖依 [R3b](figure-style.md#r3b結果旁寫-fit-品�
 
 兩個 service 都把 proposals 交給 `WritebackService.create_draft`。`analysis_stage` 只呼叫 core，不經 adapter，也不建立 draft。
 
+Ramsey 的 qubit 頻率候選是同次 Run 的 π/2 載波 + 實際相位斜坡 − 擬合條紋頻率。
+條紋頻率沒有正負號，載波加斜坡後再加或減條紋都符合資料。候選採減號分支，預期使用大於真正失諧的正斜坡。
+[共用檢查 `ramsey_frequency_review_note`](support/measure/ramsey_writeback.py) 在條紋頻率大於實際斜坡時保留候選但不預先勾選，並說明原因。
+一般 Ramsey 也傳入條紋頻率的標準誤，大於條紋頻率時同樣不勾選；兩項都超過時列出兩個原因。
+Mux Ramsey 保留原有的 T2、取樣與頻率相對誤差檢查，將斜坡檢查的原因加到同一則 `note`。這項檢查不改 T2 或樣本紀錄。
+
 [Readout-chain T1](readout_chain_t1/guide.md) 的寫回候選是 `$qubit.t1`（µs）、`$qubit.ext.thermal_e_population` 與三態結果的 `$qubit.ext.thermal_f_population`（分數）。各候選帶估計值與一個標準誤，說明與 `note` 都是 `{標籤} ({單位}) — {Status}`。熱布居預先勾選。T1 的標準誤不大於 T1 才預先勾選。未收斂時仍提出這些候選。
 
 有裝置快照且已綁定 `$qubit` 時，另提出 T1 樣本紀錄。`t1_us` 是估計值，`t1_err_us` 是標準誤，兩者都以 µs 保存。樣本紀錄的預選狀態跟 T1 相同。

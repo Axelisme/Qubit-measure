@@ -32,6 +32,7 @@ from zcu_tools.plotting.plots import Plots
 from zcu_lab.v2.support.flux import record_flux_frame
 from zcu_lab.v2.support.measure.mux_results import captured_qubits
 from zcu_lab.v2.support.measure.mux_save_names import mux_save_stem
+from zcu_lab.v2.support.measure.ramsey_writeback import ramsey_frequency_review_note
 from zcu_lab.v2.support.measure.record_frame import captured_qubit_flux
 from zcu_lab.v2.support.mux import MuxFitFailure
 from zcu_lab.v2.support.mux_coherence import MuxCoherenceResult
@@ -51,8 +52,10 @@ class MuxT2RamseyAnalyzeResult:
     names: tuple[str, ...] | None
 
 
-def _frequency_review_note(outcome: MuxCoherenceFit, t2_note: str | None) -> str | None:
-    """Add sampling and frequency-uncertainty review to the T2 gate.
+def _frequency_review_note(
+    outcome: MuxCoherenceFit, t2_note: str | None, applied_detune: float
+) -> str | None:
+    """Add fringe, sampling and frequency-uncertainty review to the T2 gate.
 
     Require adequate delay sampling and finite nonnegative frequency error / |MHz
     fringe rate| <=0.5. Zero frequency has no relative error and needs review.
@@ -81,6 +84,11 @@ def _frequency_review_note(outcome: MuxCoherenceFit, t2_note: str | None) -> str
         for issue in outcome.quality.invalid
         if issue.path == "relative_parameter_errors.freq"
     )
+    ramp_note = ramsey_frequency_review_note(
+        applied_detune=applied_detune, fringe_frequency=outcome.detune
+    )
+    if ramp_note is not None:
+        reasons.append(ramp_note)
     return "; ".join(reasons) if reasons else None
 
 
@@ -172,7 +180,8 @@ def _get_writeback_items(
     cfg names/count; errors propagate. Partial/nonfinite rows and failed fits
     produce no calibration items. Pulse proposals copy source cfg only, never
     current library values. T2/record require the coherence review gate;
-    frequency additionally requires adequate sampling and relative error <=0.5.
+    frequency additionally requires adequate sampling, relative error <=0.5
+    and a fringe rate no greater than the actual ramp.
     Failed gates retain unselected candidates with notes for manual review.
     This method neither writes nor applies proposals.
     """
@@ -240,7 +249,9 @@ def _get_writeback_items(
             and np.isfinite(outcome.detune)
         ):
             frequency = carrier + applied_detune - outcome.detune
-            frequency_note = _frequency_review_note(outcome, t2_note)
+            frequency_note = _frequency_review_note(
+                outcome, t2_note, float(applied_detune)
+            )
             row_items.append(
                 ParameterWriteback(
                     target_name=f"{qubit}.freq",
