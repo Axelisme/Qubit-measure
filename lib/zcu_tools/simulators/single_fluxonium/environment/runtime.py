@@ -213,37 +213,29 @@ class SingleFluxoniumRuntimeOptions:
 class SingleFluxoniumSource:
     """Synchronous source with one snapshot's facts and one template-plan cache.
 
-    settings: validated immutable single-fluxonium settings, retained as .settings.
-    devices: caller-owned manager with the named startup DC driver, retained as
-        .devices. Snapshot retains that driver's identity across registry removal
-        or renaming; no real device is opened and no value is reset here.
-    Full facts use the latest settings/snapshot/backend/numeric key.
-    Loss-independent structure uses a separate key excluding losses and drift.
-    Plan and preparation keys cover complete borrowed control/readout arrays and
-    waveform samples/times, never array or template identity. Preparation keys
-    also include the acquire layout, mode, reps and receiver calibration.
-    Cache hits return unchanged detached plans and preparations; consumers must
-    not modify them. No sampled result, RNG or sampling identity is cached.
-    Direct callers must serialize all methods. preparation_cache is a
-    zcu_tools.simulators.preparation_cache.PreparationCache holding complete
-    noiseless preparations with their routing facts across acquires. Changes to
-    snapshot, settings, losses or numeric version, failed or cancelled preparation,
-    and close clear it. Loss-independent projection/eigensystems survive loss
-    changes; full models and preparations do not. close releases cached model and
-    plan state and the Engine but never closes caller-owned devices.
-    readout_kind selects one pulse or coherent mux tones per block on the same
-    physical cavity. It does not add receivers, coupling or hardware routes.
-    runtime uses SingleFluxoniumRuntimeOptions; None uses its defaults.
-    Cache caps do not bound process RSS.
-    paths holds this acquire's Engine diagnostics, including completed spans
-    before failure and zero-CPU reports for reused preparations. evolve_wall_s
-    sums Engine calls; readout_wall_s sums ADC preparation and round sampling.
-    Each total is None until its first timed call.
-    begin_acquire resets these counters. telemetry is the optional local writer;
-    only finish_acquire writes, using the binding's AcquireOutcome.
-    capture is the current acquire's CaptureBuffer, or None when debug_capture
-    is disabled. All evolves borrow it; finish_acquire publishes it before
-    constructing telemetry, including when telemetry itself is disabled.
+    settings is validated immutable single-fluxonium material. devices is the
+    caller's manager with the named startup DC driver. Snapshots use that exact
+    driver even after registry removal or rename; no driver is opened or reset.
+    Full facts are keyed by settings, snapshot, backend and numeric version;
+    loss-independent projections and eigensystems survive loss changes.
+    Plan and preparation keys hash complete borrowed control/readout arrays and
+    waveform samples/times, never array or template identity. Treat cached plans
+    and preparations as read-only. No sampled result, RNG or identity is cached.
+    preparation_cache is a zcu_tools.simulators.preparation_cache.PreparationCache
+    holding noiseless preparations with routing facts across acquires. Changes
+    to snapshot, settings, losses or numeric version, failed or cancelled builds,
+    and close invalidate them. Cache budgets do not bound process RSS.
+    readout_kind selects one pulse or coherent mux tones per block on one cavity,
+    without adding receivers, coupling or hardware routes. runtime=None uses the
+    defaults in SingleFluxoniumRuntimeOptions. Serialize all calls; close releases
+    model, plan and Engine resources, not caller devices.
+    paths holds this acquire's Engine diagnostics, including spans completed
+    before failures and zero-CPU reuse reports. evolve_wall_s counts Engine wall
+    seconds; readout_wall_s counts ADC preparation and sampling wall seconds.
+    Both start at None and reset on begin_acquire. Only finish_acquire writes
+    optional telemetry, using the binding's AcquireOutcome. All evolves borrow
+    the acquire's capture buffer (None when debug_capture is off). finish_acquire
+    publishes capture before telemetry, even with telemetry disabled.
     """
 
     def __init__(
@@ -691,32 +683,27 @@ class SingleFluxoniumSource:
     ) -> SingleFluxoniumPreparation:
         """Prepare all validated ADCs with one common projection chain.
 
-        Pass the unchanged result of preflight for the admitted request, current
-        settings and matching DC snapshot. All receivers share physical paths but
-        retain their own calibration, emitted read columns and independent noise.
-        No receiver is synthesized. Preflight raises ValueError for conflicts in
-        logical event/grid layouts or untriggered cavity drives, before evolution.
-        Changed settings raise ValueError; a closed source raises RuntimeError.
+        Pass unchanged preflight for the admitted request, current settings and
+        matching DC snapshot. Receivers share physical paths, not calibration,
+        read columns or noise. Preflight raises ValueError for conflicting event/grid
+        layouts or untriggered cavity drives. Changed settings raise ValueError;
+        a closed source raises RuntimeError.
 
         Triggered nonterminal blocks project into DC rank-1 outcomes and continue
-        through routing.evolve. At each point, source states below
-        numerics.projection_prune_floor use identity transition rows. Evolution
-        alone segments timelines between projection starts. ADC normalization is
-        the sole probability repair. The returned preparation retains the readout
-        (including the Markov chain for projected reads), terminal populations,
-        receiver inputs, path/routing facts and author-only projection_diagnostics
-        for projected reads. No history enumeration is needed.
+        through routing.evolve. States below numerics.projection_prune_floor use
+        identity transition rows. Only ADC normalization repairs probabilities.
+        The preparation retains terminal populations, receiver inputs, path and
+        routing facts, plus the Markov chain and author-only projection_diagnostics
+        for projected reads. Evolution cuts at projection starts, without enumerating histories.
 
-        Complete template bytes, layout, settings, snapshot and numeric versions
-        select a resident preparation. A new preparation diagnoses residual fields
-        once for the physical line; a cache hit does not repeat that warning.
-        points maps each row to its experimental acquire point number: an int64
-        array with one entry per request point, or None for the request's own
-        indices. Invalid dtype or shape raises ValueError. cancel is a read-only
-        query checked during evolution or route validation; None disables it.
-        Observed cancellation raises Cancelled. Failures during preparation clear
-        the cache and propagate without a partial result; invalid arguments do not
-        clear existing entries.
+        Cache keys cover complete templates, layout, mode, reps, calibration,
+        settings, snapshot and numeric versions. Residual field warnings are issued
+        once for each new preparation, not repeated on hits. points is an int64
+        array mapping request rows to acquire indices, or None for request indices.
+        Invalid shape or dtype raises ValueError without clearing the cache. cancel
+        is a read-only query, or None; when observed during route validation or
+        evolution it raises Cancelled. Preparation failures clear the cache and
+        propagate without partial results.
         """
         self._require_open()
         request, snapshot = validated.request, validated.snapshot
