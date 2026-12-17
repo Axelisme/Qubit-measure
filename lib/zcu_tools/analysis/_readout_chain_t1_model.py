@@ -27,7 +27,7 @@ from ._readout_chain_model import (
     ReadoutDifferentials,
     ReadoutParameters,
     ReadoutSchedule,
-    finite_zero_wait_covariance,
+    finite_covariance,
     long_run_covariances,
     pair_moments,
     readout_operators,
@@ -577,7 +577,9 @@ def _fit_states_once(
     schedule = model.schedule(coarse.x)
     if states == 2 and waits[0] == 0:
         length = model.first_segment_length
-        at_zero = finite_zero_wait_covariance(readout, schedule.initial, length)
+        at_zero = finite_covariance(
+            readout, schedule.between_pairs[0], schedule.initial, length
+        )
         after_zero = long_run_covariances(readout, schedule.between_pairs[1:])
         # Converting to per-block units lets the same count scaling apply:
         # total blocks / length is the number of independent rounds.

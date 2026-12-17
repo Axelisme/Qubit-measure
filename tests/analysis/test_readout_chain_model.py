@@ -232,22 +232,48 @@ def _centered_difference(
     return (plus - minus) / (2 * step)
 
 
-@pytest.mark.parametrize("blocks", [2, 3, 5])
-def test_finite_covariance_matches_enumerated_paths(blocks: int) -> None:
-    centers = np.array([0.4 + 0.2j, 1.3 - 0.7j])
-    flip = np.array([[0.86, 0.14], [0.22, 0.78]])
-    initial = np.array([0.3, 0.7])
-    readout = model.ReadoutParameters(centers, np.zeros((2, 2)), flip, 0.0)
+@pytest.mark.parametrize(
+    ("states", "blocks", "between_pairs"),
+    [
+        pytest.param(2, 2, np.eye(2), id="two-state-zero-wait-two-blocks"),
+        pytest.param(2, 3, np.eye(2), id="two-state-zero-wait-three-blocks"),
+        pytest.param(2, 5, np.eye(2), id="two-state-zero-wait-five-blocks"),
+        pytest.param(
+            2, 5, np.array([[0.66, 0.34], [0.05, 0.95]]), id="two-state-positive-wait"
+        ),
+        pytest.param(
+            3,
+            4,
+            np.array([[0.66, 0.29, 0.05], [0.08, 0.91, 0.01], [0.15, 0.25, 0.60]]),
+            id="three-state-positive-wait",
+        ),
+    ],
+)
+def test_finite_covariance_matches_enumerated_paths(
+    states: int, blocks: int, between_pairs: NDArray[np.float64]
+) -> None:
+    if states == 2:
+        centers = np.array([0.4 + 0.2j, 1.3 - 0.7j])
+        flip = np.array([[0.86, 0.14], [0.22, 0.78]])
+        initial = np.array([0.3, 0.7])
+    else:
+        centers = np.array([0.4 + 0.2j, 1.3 - 0.7j, -0.2 + 0.9j])
+        flip = np.array([[0.86, 0.12, 0.02], [0.22, 0.71, 0.07], [0.09, 0.18, 0.73]])
+        initial = np.array([0.3, 0.5, 0.2])
+    readout = model.ReadoutParameters(centers, np.zeros((states, states)), flip, 0.0)
 
-    # Enumerate the pre-read states. The last flip is immaterial after the
-    # final IQ sample. Score each full path with the acquisition statistic.
-    paths = np.array(list(product(range(2), repeat=2 * blocks)))
-    mass = initial[paths[:, 0]] * np.prod(flip[paths[:, :-1], paths[:, 1:]], axis=1)
+    # Enumerate the states at the IQ samples. The first wait precedes the
+    # first read; subsequent waits follow the flip after each block.
+    paths = np.array(list(product(range(states), repeat=2 * blocks)))
+    first, second = paths[:, ::2], paths[:, 1::2]
+    mass = (initial @ between_pairs)[first[:, 0]]
+    mass *= np.prod(flip[first, second], axis=1)
+    mass *= np.prod((flip @ between_pairs)[second[:, :-1], first[:, 1:]], axis=1)
     scores = _path_statistics(centers, 2 * blocks).reshape(len(paths), -1)
     centered = scores - mass @ scores
     expected = centered.T @ (mass[:, None] * centered)
 
-    actual = model.finite_zero_wait_covariance(readout, initial, blocks)
+    actual = model.finite_covariance(readout, between_pairs, initial, blocks)
     assert_allclose(actual, expected, rtol=1e-12, atol=2e-13)
 
 
@@ -282,7 +308,7 @@ def test_finite_covariance_includes_static_gaussian_noise_and_round_mixture() ->
     initial = np.array([0.7, 0.3])
     blocks, noise = 23, 0.5
     readout = model.ReadoutParameters(centers, np.zeros((2, 2)), np.eye(2), noise)
-    actual = model.finite_zero_wait_covariance(readout, initial, blocks)
+    actual = model.finite_covariance(readout, np.eye(2), initial, blocks)
 
     # The latent state stays fixed for the round. For Re(z1) and
     # Re(u_i conj(u_{i+1})), condition first on that state; u is the block mean.
@@ -322,8 +348,8 @@ def test_finite_covariance_preserves_in_phase_noise_with_large_offset() -> None:
         1.0,
     )
     blocks = 8000
-    covariance = model.finite_zero_wait_covariance(
-        readout, np.array([0.5, 0.5]), blocks
+    covariance = model.finite_covariance(
+        readout, np.eye(2), np.array([0.5, 0.5]), blocks
     )
 
     # The two states have the same I center. The only I variance in the sum
@@ -341,8 +367,8 @@ def test_finite_covariance_per_block_approaches_long_run_when_mixed() -> None:
     initial = np.array([0.2, 0.8])  # deliberately not stationary
     stationary = model.long_run_covariances(readout, np.eye(2)[None])[0]
     shorter, longer = (1024, 16384)
-    early = model.finite_zero_wait_covariance(readout, initial, shorter) / shorter
-    late = model.finite_zero_wait_covariance(readout, initial, longer) / longer
+    early = model.finite_covariance(readout, np.eye(2), initial, shorter) / shorter
+    late = model.finite_covariance(readout, np.eye(2), initial, longer) / longer
 
     scale = np.sqrt(np.diag(stationary))
     normalization = np.outer(scale, scale)
