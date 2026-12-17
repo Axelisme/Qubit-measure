@@ -149,6 +149,26 @@ def finish(
     return search.result
 
 
+@pytest.mark.parametrize("sign", [1, -1])
+def test_narrow_gain_range_with_out_of_range_current_reaches_an_endpoint(sign: int):
+    space = ReadoutSearchSpace(
+        SPACE.freq, (sign * 0.10, sign * 0.11), SPACE.length, SPACE.kappa
+    )
+    peak = (7000.0, sign * 0.104880884817, 1.0)
+    search = ReadoutSearch(
+        space, current=(7000.0, sign * 0.080, 1.0), sigma=SIGMA, max_iterations=8
+    )
+    coarse_points = ask(search)
+    state = finish(search, peak)
+
+    assert state.finished and state.endpoint is not None
+    assert state.rounds
+    assert min(space.gain) <= state.endpoint[1] <= max(space.gain)
+    gains = coarse_points[:, 1].reshape(9, 3)
+    np.testing.assert_array_equal(gains[:, [0, -1]], np.tile(space.gain, (9, 1)))
+    np.testing.assert_allclose(gains[:, 1], peak[1])
+
+
 def test_quadratic_peak_in_range_finishes_at_a_local_model_maximum():
     peak = (7000.18, -0.103, 1.1)
     state = finish(make_search(), peak)
