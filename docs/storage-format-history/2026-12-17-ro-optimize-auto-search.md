@@ -17,6 +17,6 @@ Analyze 從 Native IQ 和計算 SNR，從保存的紀錄畫圖，不重跑搜尋
 
 ## 舊檔怎麼讀
 
-現行 Load 拒絕 3.0 舊檔，列出缺少的變數並指向本索引。舊檔的 `readout_freq`、`readout_gain`、`readout_length` 和 `snr` 無法還原新搜尋的 IQ 和、輪次模型與補量。從改版前的 checkout 離線讀取舊檔，不覆寫原檔。判讀舊 `readout_length` 時，先確認是 [ADC 窗變更](2026-12-17-readout-auto-length.md)前的 RF 長度，還是變更後的 ADC 窗長。
+現行 Load 拒絕 3.0 舊檔，列出缺少的變數並指向本索引。舊檔的 `readout_freq`、`readout_gain`、`readout_length` 和 `snr` 無法還原新搜尋的 IQ 和、輪次模型與補量。用 `f32142c2e` 的 checkout 離線讀取舊檔，不覆寫原檔。判讀舊 `readout_length` 時，先確認是 [ADC 窗變更](2026-12-17-readout-auto-length.md)前的 RF 長度，還是變更後的 ADC 窗長。
 
 歷史 Labber 匯入遇到舊 auto 檔只列為 pending，不轉成 Native Run；保留原始 Labber 資料。不要用新格式的欄位補造量測資料。
