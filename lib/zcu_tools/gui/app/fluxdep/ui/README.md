@@ -70,6 +70,14 @@ Mag、|z|、S 各自存灰階。Reset source 1／2 還原該來源的參數和[�
 
 Kept 和 Erased 分別顯示橘點和灰點。按住右鍵暫時藏點。Erased area 疊出遮罩擦掉的格點，在筆刷放開後更新。背景、灰階、點的顯示、視野、筆刷和歷史回頁時保留。呈現操作不發布、不存檔，也不使 fit 過期。
 
+### 譜的清單
+
+Filter 同時疊多張有點的譜。Display 在直方圖下依 Spectra 的順序列出各譜，譜多時只捲動清單。第一列是頻率與校準後的 flux 範圍，第二列是譜型、保留／總點數及來源末六碼。來源是 `data.h5` 時取上一層目錄名，其餘取檔名。滑鼠停在一列可看完整路徑。
+
+點整行切換勾選。沒勾選的譜不畫背景、點或擦除格，也不接受筆刷、Erase all 或 Restore all。保留的點仍然送進 Search。狀態列只計勾選的譜，方便核對目前能編輯的點；各列仍顯示該譜的完整點數。勾選離頁後保留，不進 Undo、不發布、不存檔，也不使 fit 過期。
+
+滑過一列時，圖上框出那張譜，將其點畫在最上面，其他譜的點變淡。沒勾選的譜也暫時顯示點與框，但不顯示背景與擦除格。移開恢復。懸停只更新 [`CrossSelectionPlot` 的動態圖層](../../../../plotting/fluxdep/README.md#picker-and-spectrum-renderers)，不重畫背景。
+
 ## 命令、結果與拆除
 
 命令由 Controller 協調；採點和 Filter 也可直接對 owner 的 Session 執行動作。Worker 不寫 State。替換 J3／J6 editor 時，先關本 view 的 [LifetimeScope](../../../README.md#callback-lifetime-lifetimepy)，解除 Session 訂閱及防抖再移除 widget。隱藏頁不接收快捷鍵，也暫停預覽排程。J3 和 J6 的預覽共用 app 的互動 runner；已送的工作仍歸 runner，晚到不畫已拆除的畫面。Open 或關窗會釋放保留的 editor；移除譜會釋放該譜的 editor，Filter 更新剩餘資料與底圖。[ADR-0067〈GUI callback lifetime〉](../../../../../../docs/adr/0067-gui-application.md#gui-callback-lifetime)定義生命週期邊界。

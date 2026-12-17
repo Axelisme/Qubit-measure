@@ -87,6 +87,42 @@ def shown_selector(qapp, cross_controller):
     qapp.processEvents()
 
 
+def test_brush_and_bulk_edit_only_checked_spectra(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    hidden = "fluxdep.picker.spectrum_row.b"
+    visible = "fluxdep.picker.spectrum_row.a"
+    driver.click(object_name=hidden)
+    driver.click("Erased")
+    assert driver.plot_marker_count(object_name=_PICKER + "spectrum") == 3
+    driver.screenshot(tmp_path / "01-hidden.png")
+
+    # Both spectra have a point here; the unchecked one must survive the brush.
+    pointer = driver.plot_point(0.4, 4.3, object_name=_PICKER + "spectrum")
+    driver.click_at(*pointer)
+    assert "2 of 3 points kept" in driver.observe(object_name=visible).text
+    assert "1 of 1 points kept" in driver.observe(object_name=hidden).text
+    driver.screenshot(tmp_path / "02-brushed.png")
+
+    driver.click("Erase all")
+    assert "0 of 3 points kept" in driver.observe(object_name=visible).text
+    assert "1 of 1 points kept" in driver.observe(object_name=hidden).text
+    driver.screenshot(tmp_path / "03-erased.png")
+    driver.click("Undo (Ctrl+Z)")
+    assert "2 of 3 points kept" in driver.observe(object_name=visible).text
+    driver.screenshot(tmp_path / "04-undo.png")
+
+    # Deliberately erase B, then verify that restoring A does not bring B back.
+    driver.click(object_name=hidden)
+    driver.click("Erase all")
+    driver.click(object_name=hidden)
+    driver.click("Restore all")
+    assert "3 of 3 points kept" in driver.observe(object_name=visible).text
+    assert "0 of 1 points kept" in driver.observe(object_name=hidden).text
+    driver.screenshot(tmp_path / "05-restored.png")
+
+
 def test_toolbar_erase_restore_and_undo_are_independent_of_brush_mode(
     shown_selector: ComponentDriver, tmp_path: Path
 ) -> None:
@@ -155,7 +191,7 @@ def test_filter_drag_previews_points_without_a_full_frame(selector, qapp, tmp_pa
             assert driver.plot_marker_count(object_name=_SPECTRUM) == 4
             assert (
                 driver.observe(object_name=_PICKER + "status").text
-                == "Points: 2/4 kept"
+                == "Points: 2/4 kept (checked spectra)"
             )
             assert not driver.observe(object_name=_PICKER + "undo").enabled
             driver.screenshot(tmp_path / "held.png")
@@ -181,7 +217,10 @@ def test_background_delivery_after_leaving_the_mode_does_not_replace_it(selector
     current.on_done(current.compute())
     old.on_error(ValueError("late |z| failure"))
     assert driver.observe("Mag").checked
-    assert driver.observe(object_name=_PICKER + "status").text == "Points: 4/4 kept"
+    assert (
+        driver.observe(object_name=_PICKER + "status").text
+        == "Points: 4/4 kept (checked spectra)"
+    )
 
 
 def test_filter_history_replays_selected_points(

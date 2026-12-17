@@ -9,6 +9,7 @@ from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.plotting.fluxdep.twotone import TwoToneBackground
 
 from ._filter_background import FilterBackgroundFrame
+from ._filter_spectra import FilterSpectra
 from ._twotone_display import background_label, make_background_row, next_background
 from ._twotone_histogram import GrayBound, TwoToneHistogram
 from .base import picker_object_name
@@ -25,13 +26,14 @@ class FilterDisplay(QtWidgets.QDockWidget):
     def __init__(
         self,
         scope: LifetimeScope,
+        spectra: FilterSpectra,
         *,
         change_background: Callable[[], None],
         redraw_gray: Callable[[], None],
         redraw_points: Callable[[], None],
         redraw_erased_area: Callable[[], None],
     ) -> None:
-        """Connect control actions to the supplied editor callbacks under scope."""
+        """Place spectra below the histogram and scope all editor callbacks."""
         super().__init__("Display")
         self.setObjectName(picker_object_name("display"))
         self.setFeatures(
@@ -66,7 +68,7 @@ class FilterDisplay(QtWidgets.QDockWidget):
         layout.addLayout(points)
         self._histogram = TwoToneHistogram(scope, "filter_histogram", self._set_limit)
         layout.addWidget(self._histogram)
-        layout.addStretch(1)
+        layout.addWidget(spectra, 1)
         self.setWidget(content)
         self.project(None)
         scope.add_cleanup(self.hide)

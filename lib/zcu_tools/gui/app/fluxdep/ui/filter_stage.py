@@ -11,6 +11,7 @@ from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import (
     SpectrumAddedPayload,
     SpectrumChangedPayload,
+    SpectrumOrderChangedPayload,
     SpectrumRemovedPayload,
 )
 from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
@@ -57,6 +58,7 @@ class FilterStage(QWidget):
         for fact in (
             SpectrumAddedPayload,
             SpectrumChangedPayload,
+            SpectrumOrderChangedPayload,
             SpectrumRemovedPayload,
         ):
             subs.subscribe(ctrl.bus, fact, self._scope.callback(self._refresh_sources))

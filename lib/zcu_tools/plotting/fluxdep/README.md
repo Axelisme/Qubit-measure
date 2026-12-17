@@ -47,10 +47,12 @@ Renderer 從現成資料畫 Figure，不提交分析狀態。獨立 builder 回�
 | 已接受的對齊 | [`pick.make_flux_pick_figure`](pick.py) | 沿用 `TwoLinePicker` 的版面；不建立 widget。 |
 | OneTone 峰值 | [`onetone.OneTonePickPlot`、`make_onetone_pick_figure`](onetone.py) | 畫譜與峰，不畫半整數或整數參考線。 |
 | TwoTone 取點 | [`twotone.TwoTonePickPlot`、`make_twotone_pick_figure`](twotone.py) | 在原生 device/GHz 座標畫目前點與選區，可畫部分結果。 |
-| 跨譜篩選 | [`cross_selection.CrossSelectionPlot`](cross_selection.py) | 在校準後的 flux/GHz 座標疊合選取的背景與擦除格。保留點、擦除點及筆刷圓是獨立的動態圖層。 |
+| 跨譜篩選 | [`cross_selection.CrossSelectionPlot`](cross_selection.py) | 在校準後的 flux/GHz 座標疊合選取的背景與擦除格。保留點、擦除點、筆刷圓及高光框是獨立的動態圖層。 |
 | 原始譜 | [`spectrum.make_spectrum_figure`](spectrum.py) | 可加已提交的線和採樣點；OneTone 畫 dip 深度，TwoTone 畫幅值。 |
 
 背景按照樣本中心繪製，保留非均勻或遞減座標和 signal 的對應，不依賴 lab 的即時圖工具。OneTone 的 dip 數值由 [`analysis.fluxdep.processing.onetone_background`](../../analysis/fluxdep/README.md#alignment-and-point-pickers) 提供。Sample 和 Filter 共用[筆刷圓樣式](brush.py)，選區由 [stroke 的數值判斷](../../analysis/fluxdep/stroke.py)決定。
+
+`CrossSelectionPlot.show_spectra` 依譜名控制靜態與動態圖層的可見性；呼叫後重畫完整圖。`CrossSelectionPlot.highlight` 只變更動態圖層，前端可用 `dynamic_artists` 局部更新。顯示設定由 [Filter 的譜清單](../../gui/app/fluxdep/ui/README.md#譜的清單)提供，不修改選區。
 
 ### TwoTone 顯示選項
 

@@ -30,6 +30,7 @@ from zcu_tools.plotting.fluxdep.twotone import TwoToneBackground
 from ._brush_gesture import StrokeGesture
 from ._filter_background import FilterBackgroundFrame, compute_filter_backgrounds
 from ._filter_display import FilterDisplay
+from ._filter_spectra import FilterSpectra
 from ._plot_layers import PlotLayers
 from ._spectrum_keys import SpectrumKeys
 from ._spectrum_toolbar import SpectrumToolActions, SpectrumToolbar
@@ -94,6 +95,7 @@ class SelectorWidget(QtWidgets.QWidget):
         self._build_shell()
         self._connect_canvas()
         self._layers = PlotLayers(self._scope, self.canvas, self._plot.dynamic_artists)
+        self._spectra.project(self._inputs.spectrums, self._sources)
         self._scope.add_cleanup(
             context.session.subscribe(self._scope.callback(self._show_committed))
         )
@@ -107,8 +109,12 @@ class SelectorWidget(QtWidgets.QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(window)
         window.setCentralWidget(self.canvas)
+        self._spectra = FilterSpectra(
+            self._scope, change=self._change_spectra, hover=self._hover_spectrum
+        )
         self._display = FilterDisplay(
             self._scope,
+            self._spectra,
             change_background=self._request_background,
             redraw_gray=self._show_background,
             redraw_points=self._show_points,
@@ -117,7 +123,7 @@ class SelectorWidget(QtWidgets.QWidget):
         window.addDockWidget(
             QtCore.Qt.DockWidgetArea.RightDockWidgetArea, self._display
         )
-        window.resizeDocks([self._display], [300], QtCore.Qt.Orientation.Horizontal)
+        window.resizeDocks([self._display], [325], QtCore.Qt.Orientation.Horizontal)
         keys = SpectrumKeys(self._scope, self, self.canvas)
         keys.bind(
             "V",
@@ -220,6 +226,7 @@ class SelectorWidget(QtWidgets.QWidget):
             return
         self._paused = paused
         if paused:
+            self._plot.highlight(None)
             self._clear_pointer()
             self._view.cancel_drag()
             self._display.redock()
@@ -237,8 +244,10 @@ class SelectorWidget(QtWidgets.QWidget):
         self._view.rebase()
         if viewport is not None:
             self.restore_viewport(viewport)
-        self._show_committed()
         sources = self._context.read_spectra()
+        self._spectra.project(self._inputs.spectrums, sources)
+        self._plot.show_spectra(self._names())
+        self._show_committed()
         if self._background_sources_changed(sources):
             self._sources = sources
             self._generation += 1
@@ -280,7 +289,17 @@ class SelectorWidget(QtWidgets.QWidget):
         super().closeEvent(a0)
 
     def _names(self) -> tuple[str, ...]:
-        return tuple(s.name for s in self._inputs.spectrums)
+        return self._spectra.checked_names()
+
+    def _change_spectra(self) -> None:
+        self._plot.show_spectra(self._names())
+        self._show_points()
+        self.canvas.draw_idle()
+
+    def _hover_spectrum(self, name: str | None) -> None:
+        if not self._paused:
+            self._plot.highlight(name)
+            self._layers.refresh()
 
     def _execute(self, operation: Callable[[], object]) -> None:
         if self._scope.closed or self._paused:
@@ -446,8 +465,8 @@ class SelectorWidget(QtWidgets.QWidget):
             kept=self._display.kept.isChecked() and not self._hide_points,
             erased=self._display.erased.isChecked() and not self._hide_points,
         )
-        kept = result.point_mask
-        self._status.setText(f"Points: {np.count_nonzero(kept)}/{kept.size} kept")
+        kept, total = self._spectra.show_counts(result)
+        self._status.setText(f"Points: {kept}/{total} kept (checked spectra)")
         self._show_cursor()
 
     def _show_committed(self) -> None:
