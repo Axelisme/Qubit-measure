@@ -73,27 +73,32 @@ class AutoOptCfg(ConfigBase):
     init_freq: Annotated[
         float | None,
         FieldMeta(
-            label="Initial frequency (MHz)",
+            label="Initial frequency",
+            unit="MHz",
             description="Starting readout frequency in MHz. Leave all three initial settings blank to start from the coarse look.",
         ),
     ] = None
     init_gain: Annotated[
         float | None,
         FieldMeta(
-            label="Initial gain (a.u.)",
-            description="Starting signed readout gain in a.u.",
+            label="Initial gain",
+            unit="a.u.",
+            description="Starting signed readout gain in a.u. Leave all three initial settings blank to start from the coarse look.",
         ),
     ] = None
     init_length: Annotated[
         float | None,
         FieldMeta(
-            label="Initial length (µs)", description="Starting ADC window length in µs."
+            label="Initial length",
+            unit="µs",
+            description="Starting ADC window length in µs. Leave all three initial settings blank to start from the coarse look.",
         ),
     ] = None
     kappa: Annotated[
         float,
         FieldMeta(
-            label="Resonator kappa (MHz)",
+            label="Resonator kappa",
+            unit="MHz",
             description="Enter the resonator linewidth in MHz; it sets the frequency box width.",
         ),
     ] = Field(gt=0, allow_inf_nan=False)
@@ -116,7 +121,7 @@ class AutoOptCfg(ConfigBase):
     confirm_reps: Annotated[
         int,
         FieldMeta(
-            label="Confirmation reps",
+            label="Confirm reps",
             unit="count",
             description="Shots per state for the independent measurement at the endpoint.",
         ),
