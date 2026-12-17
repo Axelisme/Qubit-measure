@@ -372,13 +372,13 @@ fig.update_layout(height=1000)
 fig.show()
 ```
 
-# Scipy Optimization
+# Refine a starting estimate
+
+Use the [spectrum refinement helper](../../lib/zcu_tools/notebook/analysis/fluxdep/README.md#能譜搜尋與微調) with the selected points grouped by spectrum. Start from the database estimate, or substitute your own nearby `(EJ, EC, EL)` in GHz.
 
 ```python
-# fit the spectrumData
-sp_params = zf.fit_spectrum(s_fluxs, s_freqs, best_params, transitions, (EJb, ECb, ELb))
-
-# print the results
+points = zf.spectrum_points(spectrums, s_selected)
+sp_params = zf.fit_spectrum(points, best_params, transitions, (EJb, ECb, ELb))
 print("Fitted params:", *sp_params)
 ```
 

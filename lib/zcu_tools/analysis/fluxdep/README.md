@@ -280,6 +280,14 @@ assert derived.relative_direction("coil", "local") == -1
 
 [資料庫 metadata](../../gui/app/fluxdep/database.py) 不需讀能量陣列。數值搜尋直接使用 HDF5 的既有邊界債務見 [ADR-0080〈獨立性〉](../../../../docs/adr/0080-datafile-generic-container.md#獨立性)。
 
+## Refine a starting estimate
+
+[`spectrum_points`](search.py) 把各張譜的選點分開保留。傳入 `SpectrumResult` mapping 和串接後的選點遮罩，或省略遮罩以使用全部拾點。頻率窗取自原始掃描，點權重用相鄰 trace 的絕對 flux 間距中位數。這樣，同樣長度的曲線不會只因掃得密就多得分。
+
+[`refine_params`](search.py) 從指定的 `(EJ, EC, EL)` 出發，在 bounds 內微調。每個點歸給 50 MHz 內最近、走向相容的線。每條線的加權得分先扣掉在掃描頻率窗內碰巧命中的基準和不確定度。只有淨分大於零的線算解釋了點，沒有歸屬的點不倒扣。
+
+每輪以 Cauchy loss 微調前重新歸點，只用被解釋的點。少於 10 點時停止，回傳當時的參數和淨分總和（Φ/Φ0）。取消或 `KeyboardInterrupt` 不回傳部分結果。[Notebook 微調入口](../../notebook/analysis/fluxdep/README.md#能譜搜尋與微調)只取參數。
+
 ## Transition and model inputs
 
 [`TransitionDict`、`energy2linearform` 與 `energy2transition`](models.py) 共用躍遷定義。Levels 由 0 起算，pairs 是 (i, j)。能譜陣列按 (flux, level) 排列，能量和頻率均為 GHz。非空 sideband 要有讀出頻率 `r_f`，非空 mirror 要有取樣頻率 `sample_f`；mirror sideband 要兩者。動態多光子 key 的 n 從 2 到可用能階數減一，未知類別或超出 level 範圍由 [`search_models`](search_models.py) 拒絕。躍遷頻率形式為 `|a B + C|`，`a` 是 `(EJ, EC, EL)` 的共同尺度，能階差 `B` 隨它同倍縮放；固定頻率項 `C` 不縮放。因此搜尋可變更尺度而不用重新對角化。要畫疊線，`fit_model_energies` 先求所需能階的能量，再由 renderer 使用同一躍遷定義。
