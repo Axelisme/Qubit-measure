@@ -30,7 +30,6 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import PulseReadout, SweepCfg, TimelineBuilder
 
@@ -39,16 +38,18 @@ from zcu_lab.v2.support.readout_chain import (
     append_readout_chain_cycle,
 )
 from zcu_lab.v2.support.readout_chain_figures import draw_chain_transitions
+from zcu_lab.v2.support.readout_chain_t1 import T1Sampling, add_t1_wait_sweep
 
 from ._report import ReadoutChainT1Analysis as ReadoutChainT1Analysis
 from ._report import report_readout_chain_t1, result_box
 
 
 class ReadoutChainT1Cfg(ConfigBase):
-    """Single-tone readout, linear wait sweep in µs, and acquisition counts.
+    """Single-tone readout, wait sweep in µs, and acquisition counts.
 
     readout configures all sixteen reads in a cycle. delay is the wait before
-    each pair. reps counts cycles per point per round; rounds counts repeated
+    each pair. sampling chooses linear points or points concentrated early in
+    the decay. reps counts cycles per point per round; rounds counts repeated
     acquisitions. Both counts must be positive. There is no inter-cycle wait.
     """
 
@@ -57,6 +58,13 @@ class ReadoutChainT1Cfg(ConfigBase):
         SweepCfg,
         FieldMeta(label="Wait before each read pair", unit="µs"),
     ]
+    sampling: Annotated[
+        T1Sampling,
+        FieldMeta(
+            label="Sampling",
+            description="Use linear spacing or concentrate points early in the decay.",
+        ),
+    ] = "linear"
     reps: Annotated[
         int,
         Field(gt=0),
@@ -159,7 +167,7 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             ),
             result_type=ReadoutChainT1Result,
             cfg_type=ReadoutChainT1Cfg,
-            cfg_schema_version="4.0",
+            cfg_schema_version="4.1",
             tag="chain/t1",
             result_builder=_restore_result,
             labber_layout="independent",
@@ -178,17 +186,20 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         acquisition, invalid sweep and invalid scale errors propagate.
         Cancellation keeps the sums and counts of completed rounds.
         """
-        delays = sweep2array(cfg.delay, "time", {"soccfg": context.soccfg})
+        # 1. Set up the hardware sweep and the cycle of eight read pairs.
         builder = TimelineBuilder(
             context.soccfg, reps=cfg.reps, relax_delay=0.0, reps_innermost=True
         )
-        delay = builder.add_sweep("delay", cfg.delay)
+        sweep = add_t1_wait_sweep(
+            builder, cfg.delay, sampling=cfg.sampling, soccfg=context.soccfg
+        )
         readout = PulseReadout("readout", cfg.readout)
 
         def wait(_phase_deg: float) -> None:
-            builder.delay(delay)
+            sweep.append_wait()
 
         append_readout_chain_cycle(builder, readout, wait)
+        # 2. Acquire and show correlation on the same axis that will be saved.
         _, ax = context.plots.subplots(num="measurement")
         ax.set(
             title="Readout-chain T1",
@@ -197,14 +208,14 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         )
         statistics = acquire_readout_chain(
             builder.build(),
-            delays,
+            sweep.delays_us,
             readout_ch=cfg.readout.ro_ch,
             rounds=cfg.rounds,
             context=context,
             ax=ax,
         )
         return ReadoutChainT1Result(
-            delays,
+            sweep.delays_us,
             statistics.sums,
             statistics.block_counts,
             statistics.pair_counts,
