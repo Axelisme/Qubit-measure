@@ -42,7 +42,7 @@
 
 [ADR-0063〈設定快照與 acquired 事實〉](../../../../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)區分本次 Run 的證據與活的 session。 [`capture_parameters`／`restore_parameters`](parameter_capture.py) 將 point、library 和 alias 轉交 `ParameterSnapshot`；Load 的還原不授予持久寫入能力。舊快照的 `names` 不參與解析。缺快照可用 `DocumentSetCapture.empty()`，沒有 target、storage 或 general。GUI Run 或 workflow 的 `RunSnapshot.roles` 都由本次 capture 的 `alias_names()` 投影，不用 live alias 重展。這是保存當次來源，不只為實驗公式查值；若固定的 alias 表壞掉，有 storage 的 Measure Run 在 [capture_run_inputs](../app/measure/services/guard.py) 準備 `roles` 時便拒絕，即使 cfg 不讀 alias。
 
-`DeviceState.info` 是已發布快取，不是 Run 的硬體觀察。Run 前讀取和 Run 後更新快取的分界見 [ADR-0076〈活動資訊與數值讀回〉](../../../../docs/adr/0076-device-activity-and-readback.md#活動資訊與數值讀回)；參數與實際採集證據的保存分工見 [Run 證據](../app/measure/services/README.md#run-證據)，workflow 終局有不同的接線，見 [ADR-0062〈裝置讀回〉](../../../../docs/adr/0062-experiment-workflow.md#裝置讀回)。
+`DeviceState.info` 是已發布快取，不是 Run 的硬體觀察。Run 前讀取和終局後更新快取的分界見 [ADR-0076〈活動資訊與數值讀回〉](../../../../docs/adr/0076-device-activity-and-readback.md#活動資訊與數值讀回)；參數與實際採集證據的保存分工見 [Run 證據](../app/measure/services/README.md#run-證據)。單次 Run 與 [workflow](../../../../docs/adr/0062-experiment-workflow.md#裝置讀回) 的終局都用 `DeviceService.refresh_connected_device_info`，與 Device 視窗及裝置查詢共用同一份快取。
 
 ### 寫入與發布
 
