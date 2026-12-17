@@ -52,7 +52,7 @@ GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(
 | 掃 STIRAP 三種獨立軸 | `stirap_delay`／[Stokes lead](../v2/twotone/stirap/delay/guide.md)；`stirap_amplitude`／[兩路 gain](../v2/twotone/stirap/amplitude/guide.md)；`stirap_detuning`／[兩路 detuning](../v2/twotone/stirap/detuning/guide.md) |
 | 掃雙光子 Raman | `raman_gf`／[`twotone/raman_gf`](../v2/twotone/raman_gf/guide.md) |
 | 以雙讀估 T1 或熱布居 | [`t1_cov`](t1_cov.py)／`twotone/time_domain/t1_cov`；`readout_chain_t1`／[Chain T1](../v2/readout_chain_t1/guide.md) |
-| 掃一軸讀出條件 | `readout_tune_power`／[Power](../v2/readout_tune_power/guide.md)；`readout_tune_length`／[Length](../v2/readout_tune_length/guide.md)；`readout_tune_freq`／[Frequency](../v2/readout_tune_freq/guide.md) |
+| 掃一軸讀出條件 | `readout_tune_power`／[Power](../v2/chain/ro_optimize/power/guide.md)；`readout_tune_length`／[Length](../v2/chain/ro_optimize/length/guide.md)；`readout_tune_freq`／[Frequency](../v2/chain/ro_optimize/freq/guide.md) |
 | 量 CPMG coherence | [`cpmg`](cpmg.py)；報告列可加權的 fit rows，沒有 fit 仍保存 Run。 |
 | 量 scalar flux map 並用 picker 擬合 | [`twotone_flux_dep`](twotone_flux_dep.py)／`twotone/flux_dep` |
 | 校準 CZ、local Z 或量 paired RB | [Two-qubit guide](two-qubit-guide.md)，含 heralded conditional phase 與 RB |
