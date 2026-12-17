@@ -12,7 +12,7 @@ Bind the `mux` alias to a `group/mux` with matching qubits and resonators in rea
 
 **Tones** chooses what to edit. **Participants** takes a nonempty list of unique zero-based positions in run order, e.g. `[2, 0]`. It selects both drives and emitted readout tones. The `participants` alias seeds those positions; if absent, unbound, or empty, the form starts with all tones. Editing the selection preserves tone values. Fill required pulse and sweep fields for any newly selected tone, using distinct drive generators separate from readout.
 
-Under **Tones → Gain**, choose **Start** and **Stop** within −1 to 1. Stop starts at `min(1.0, 1.2 × x180 gain)`; set it explicitly if the x180 calibration is missing. Sweep through the expected first inversion; **Expts** is shared, but each tone has its own gain range. Set **Skip points** only if you have a reason to exclude the first measured gains; fit needs at least six finite points afterward.
+Under **Tones → Gain**, **Start** and **Stop** default to −0.3 and 1.0 for each initial participant, even without a stored X180 gain. Edit either endpoint within −1 to 1 to sweep through the expected first inversion. **Expts** is shared, but each tone has its own gain range. Set **Skip points** only if you have a reason to exclude the first measured gains; fit needs at least six finite points afterward.
 
 In `mux_amp_rabi`, omitted inputs retain settings. Null `participants`, `sweeps` (clears all bounds) or `n` leaves missing required values at the pre-Run readiness check unless an override fills them. Null `skip` is rejected by Analyze, after acquisition. See the [mux recipe inputs](../../../recipes/mux-guide.md#mux_amp_rabi).
 

@@ -58,9 +58,7 @@ def fit_curve(fit: TransitionFit, curve: TransitionCurve) -> CurveFit:
     that stops without convergence still returns the last point and covariance.
     """
     target = fit.entries
-    scale = np.sqrt(
-        np.diag(_inverse_gram(fit.fitted_jacobian()))[fit.transition_columns]
-    )
+    scale = np.sqrt(np.diag(_inverse_gram(fit.fitted_factor()))[fit.transition_columns])
     lo, hi = curve.bounds
     edge = 1e-9 * (hi - lo)
 
@@ -96,8 +94,9 @@ def fit_curve(fit: TransitionFit, curve: TransitionCurve) -> CurveFit:
         )
 
     first, _, _, converged = solve(curve.start, lambda values: values / scale[:, None])
-    shared, local = fit.curve_jacobian(curve.entries(first))
-    # Put the common readout and round start first to eliminate their uncertainty.
+    shared, local = fit.curve_factor(curve.entries(first))
+    # Pointwise QR preserves the joint information. Profile out the common
+    # readout and round start from this square root, not the original moment rows.
     r = np.asarray(np.linalg.qr(np.column_stack((shared, local)), mode="r"))
     information = r[-target.size :, -target.size :]
     x, jac, j, refined = solve(first, lambda values: information @ values)
@@ -126,7 +125,7 @@ def align_readout(fit: TransitionFit, entries: Real) -> LinearizedTransitions:
     these estimates are not constrained to the unit interval.
     """
     target = fit.entries
-    shared, local = fit.curve_jacobian(entries)
+    shared, local = fit.curve_factor(entries)
     shape = fit.schedule.between_pairs.shape
     n = shape[-1]
     scale = np.maximum(np.linalg.norm(shared, axis=0), np.finfo(float).tiny)
@@ -140,7 +139,10 @@ def align_readout(fit: TransitionFit, entries: Real) -> LinearizedTransitions:
         ).x
         / scale
     )
-    observed = target - np.linalg.lstsq(local, shared @ move, rcond=None)[0]
+    # QR compression changes the row count but not singular values. Use the
+    # cutoff that lstsq would use for the original moment Jacobian.
+    rcond = np.finfo(float).eps * max(fit.moment_rows, target.size)
+    observed = target - np.linalg.lstsq(local, shared @ move, rcond=rcond)[0]
     covariance = _inverse_gram(local)
     i, j = off_diagonal(n)
     diagonal = np.arange(n)

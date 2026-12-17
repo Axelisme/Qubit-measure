@@ -10,11 +10,13 @@ from scipy.linalg import expm
 from scipy.stats import chi2
 
 from ._readout_chain_gmm import (
+    FIT_MOMENTS,
     Box,
     MomentCriterion,
     Real,
     average_covariances,
     gauss_newton,
+    segment_factor,
     whitening,
 )
 from ._readout_chain_model import (
@@ -22,6 +24,7 @@ from ._readout_chain_model import (
     ReadoutDifferentials,
     ReadoutParameters,
     ReadoutSchedule,
+    SegmentJacobian,
     finite_covariance,
     pair_moments,
     readout_operators,
@@ -245,7 +248,7 @@ class _FreeTransitions:
         return saved
 
     @cached_property
-    def _schedule_directions(self) -> tuple[Real, Real]:
+    def schedule_directions(self) -> tuple[Real, Real]:
         n = self.states
         dt = _rate_directions(n)[:, None]
         dp = np.zeros((self.transitions_end + n - 1, n))
@@ -279,15 +282,15 @@ class _FreeTransitions:
             self._blocks(x, differentiate=False), schedule, self.exposure, None, None
         ).sums
 
-    def model_jacobian(self, x: Real) -> Real:
-        dt, dp = self._schedule_directions
+    def model_jacobian(self, x: Real) -> SegmentJacobian:
+        dt, dp = self.schedule_directions
         return sweep_from_blocks(
             self._blocks(x, differentiate=True),
             self.schedule(x),
             self.exposure,
             dt,
             dp,
-        ).jacobian
+        ).segments
 
 
 def _conditional(table: Real) -> Real:
@@ -348,7 +351,7 @@ class TransitionFit:
     _x: Real
     counts: Real
     """Positive term counts for each statistic at each point."""
-    _jacobian: Callable[[Real], Real]
+    _factor: Callable[[Real], Real]
     readout_at: Callable[[Real, ReadoutSchedule], ReadoutParameters]
     """Decode the result of move_shared and estimate noise on the supplied schedule."""
     j: float
@@ -370,12 +373,17 @@ class TransitionFit:
         start = 2 * n**2
         return slice(start, start + points * n * (n - 1))
 
-    def fitted_jacobian(self) -> Real:
-        """Return the fixed-weight moment Jacobian at the free fit."""
-        return self._jacobian(self._x)
+    @property
+    def moment_rows(self) -> int:
+        """Number of weighted moment residuals before pointwise elimination."""
+        return len(self.schedule.between_pairs) * int(np.count_nonzero(FIT_MOMENTS))
 
-    def curve_jacobian(self, entries: Real) -> tuple[Real, Real]:
-        """At flattened curve entries, return the shared and transition Jacobian blocks."""
+    def fitted_factor(self) -> Real:
+        """Return a square root of the fixed-weight information at the free fit."""
+        return self._factor(self._x)
+
+    def curve_factor(self, entries: Real) -> tuple[Real, Real]:
+        """At flattened curve entries, return a square root split into shared and local columns."""
         n = self.schedule.initial.size
         columns = self.transition_columns
         rows = entries.reshape(-1, n, n - 1)
@@ -384,7 +392,7 @@ class TransitionFit:
         rows = np.where(total > 1, rows * (1 - 1e-15) / np.maximum(total, 1), rows)
         point = self._x.copy()
         point[columns] = rows.ravel()
-        jac = self._jacobian(point)
+        jac = self._factor(point)
         return np.column_stack((jac[:, : columns.start], jac[:, columns.stop :])), jac[
             :, columns
         ]
@@ -485,8 +493,11 @@ def _solve_transitions(
     )
     criterion = weighted_criterion(coarse.x)
 
-    def jacobian(x: Real) -> Real:
+    def jacobian(x: Real) -> SegmentJacobian:
         return criterion.jacobian(model.model_jacobian(x))
+
+    def factor(x: Real) -> Real:
+        return segment_factor(jacobian(x), model.schedule_directions[1][:, 1:])
 
     refined = gauss_newton(
         lambda x: criterion.residual(model.model_sums(x)),
@@ -499,7 +510,7 @@ def _solve_transitions(
         model.schedule(refined.x),
         refined.x,
         counts,
-        jacobian,
+        factor,
         readout_at,
         refined.j,
         coarse.converged and refined.converged,

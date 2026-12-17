@@ -1,12 +1,15 @@
 """Fixed-weight moment criteria and bounded Gauss–Newton for readout-chain fits."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 
 import numpy as np
 from numba import njit
 from numpy.typing import NDArray
 from scipy.linalg import get_lapack_funcs, solve_triangular
+from scipy.sparse import csr_array
+
+from ._readout_chain_model import SegmentJacobian
 
 (_TRIANGULAR_RCOND,) = get_lapack_funcs(("trcon",), dtype=np.float64)
 
@@ -34,10 +37,10 @@ class MomentCriterion:
         error = ((model - self.observed) / self.per_stat_counts)[:, FIT_MOMENTS]
         return (self.weights @ error[..., None]).ravel()
 
-    def jacobian(self, model_jacobian: Real) -> Real:
-        """Apply the same weights to the derivatives of the model sums."""
-        jac = (model_jacobian / self.per_stat_counts[..., None])[:, FIT_MOMENTS]
-        return (self.weights @ jac).reshape(-1, jac.shape[-1])
+    def jacobian(self, model_jacobian: SegmentJacobian) -> SegmentJacobian:
+        """Weight moment derivatives without changing population propagation."""
+        jac = (model_jacobian.moments / self.per_stat_counts[..., None])[:, FIT_MOMENTS]
+        return replace(model_jacobian, moments=self.weights @ jac)
 
 
 def average_covariances(per_block: Real, counts: Real, blocks: Real) -> Real:
@@ -93,178 +96,362 @@ class GaussNewtonFit:
     converged: bool
 
 
-@njit(cache=True)
-def _rotate_face(
-    factor: Real, basis_t: Real, rhs: Real, k: int, c: float, s: float
-) -> None:
-    """Rotate adjacent basis vectors and remove the resulting triangular bulge."""
-    for j in range(len(basis_t)):
-        a, b = basis_t[k, j], basis_t[k + 1, j]
-        basis_t[k, j], basis_t[k + 1, j] = c * a + s * b, -s * a + c * b
-    for i in range(k + 2):
-        a, b = factor[i, k], factor[i, k + 1]
-        factor[i, k], factor[i, k + 1] = c * a + s * b, -s * a + c * b
-    a, b = factor[k, k], factor[k + 1, k]
-    length = np.hypot(a, b)
-    if not length:
-        return
-    c, s = a / length, b / length
-    factor[k, k], factor[k + 1, k] = length, 0.0
-    for j in range(k + 1, len(factor)):
-        a, b = factor[k, j], factor[k + 1, j]
-        factor[k, j], factor[k + 1, j] = c * a + s * b, -s * a + c * b
-    a, b = rhs[k], rhs[k + 1]
-    rhs[k], rhs[k + 1] = c * a + s * b, -s * a + c * b
+@dataclass(frozen=True)
+class _SweepStep:
+    """Scaled segment rows in [transition, readout, incoming population] order."""
+
+    moments: Real
+    outgoing: Real
+    residual: Real
+    scale: Real
+
+    width: int
+
+    @property
+    def population_scale(self) -> Real:
+        return self.scale[self.scale.size - self.outgoing.shape[1] :]
+
+    def split(self, step: Real) -> tuple[Real, Real]:
+        points, width = len(self.moments), self.width
+        return step[: points * width].reshape(points, width), step[points * width :]
+
+    def effect(self, step: Real) -> Real:
+        local, shared = self.split(step)
+        start = shared.copy()
+        start[len(start) - len(self.population_scale) :] /= self.population_scale
+        return _effects(self.moments, self.outgoing, local, start)
+
+    def gradient(self, residual: Real) -> Real:
+        gradient = _adjoint(self.moments, self.outgoing, residual, self.width)
+        gradient[len(gradient) - len(self.population_scale) :] /= self.population_scale
+        return gradient
+
+    def improvement(self, step: Real) -> float:
+        change = self.effect(step).ravel()
+        return -float(change @ (2 * self.residual.ravel() + change))
 
 
 @njit(cache=True)
-def _isolate_normal(factor: Real, basis_t: Real, rhs: Real, normal: Real) -> None:
-    """Move the free part of a new normal to the last free coordinate."""
-    for k in range(len(normal) - 1):
-        a, b = normal[k], normal[k + 1]
-        if a:
-            length = np.hypot(a, b)
-            _rotate_face(factor, basis_t, rhs, k, b / length, -a / length)
-            normal[k + 1] = length
+def _effects(moments: Real, outgoing: Real, local: Real, shared: Real) -> Real:
+    width = local.shape[1]
+    coordinates = np.empty(moments.shape[-1])
+    coordinates[width:] = shared
+    change = np.empty(moments.shape[:2])
+    port = len(coordinates) - outgoing.shape[1]
+    for i in range(len(moments)):
+        coordinates[:width] = local[i]
+        change[i] = moments[i] @ coordinates
+        coordinates[port:] = outgoing[i] @ coordinates
+    return change
 
 
 @njit(cache=True)
-def _restore_tangent(
-    factor: Real, basis_t: Real, rhs: Real, start: int, tangent: Real
-) -> None:
-    """Move a direction tangent to the remaining normals into the free basis."""
-    for i in range(len(tangent) - 2, -1, -1):
-        a, b = tangent[i], tangent[i + 1]
-        length = np.hypot(a, b)
-        _rotate_face(factor, basis_t, rhs, start + i, a / length, b / length)
-        tangent[i] = length
+def _adjoint(moments: Real, outgoing: Real, residual: Real, width: int) -> Real:
+    points, _, cols = moments.shape
+    total = np.zeros(points * width + cols - width)
+    shared = total[points * width :]
+    port = cols - outgoing.shape[1]
+    for i in range(points - 1, -1, -1):
+        row = moments[i].T @ residual[i] + outgoing[i].T @ shared[port - width :]
+        total[i * width : (i + 1) * width] = row[:width]
+        shared[: port - width] += row[width:port]
+        shared[port - width :] = row[port:]
+    return total
 
 
-@dataclass
-class _FaceFactor:
-    """Triangular least squares in an orthonormal basis, free coordinates first.
+def _r_factor(matrix: Real) -> Real:
+    return np.asarray(np.linalg.qr(matrix, mode="r"))
 
-    Active coordinates run from the newest to the oldest constraint. The active
-    normals in those coordinates form an upper triangular matrix in that order.
+
+def segment_factor(jac: SegmentJacobian, initial: Real) -> Real:
+    """Return a compact square root with the same Gram as the dense sweep.
+
+    Eliminate the free point columns backwards. Keep their square-root rows
+    for stage two, where the joint singular spectrum is needed for its
+    covariance floor. The trailing rows depend only on the shared parameters.
+    Pass the same round-start jet (columns, population coordinates) as dense().
     """
+    readout, local = jac.readout_size, jac.local_size
+    incoming = jac.population_columns
+    order = np.r_[
+        np.arange(readout, readout + local),
+        np.arange(readout),
+        np.arange(incoming.start, jac.moments.shape[-1]),
+    ]
+    undo_order = np.argsort(order)
+    kept = np.empty((len(jac.moments), local, len(order)))
+    future = np.empty((0, readout + jac.outgoing.shape[1]))
+    for i in range(len(jac.moments) - 1, -1, -1):
+        carried = future[:, readout:] @ jac.outgoing[i]
+        carried[:, :readout] += future[:, :readout]
+        rows = np.vstack((jac.moments[i], carried))[:, order]
+        factor = _r_factor(rows)
+        kept[i] = factor[:local, undo_order]
+        future = factor[local:, local:]
+    root = future[:, readout:] @ initial.T
+    root[:, :readout] += future[:, :readout]
+    expanded = replace(jac, moments=kept).dense(initial)
+    return np.vstack((expanded.reshape(-1, len(initial)), root))
 
-    factor: Real
-    basis_t: Real
-    rhs: Real
-    free: int
-    rows: int
-    normals: Real
-    _active: list[int] = field(default_factory=list, init=False)
 
-    def direction(self, step: Real) -> Real:
-        basis = self.basis_t[: self.free]
-        if not self.free:
-            return np.zeros_like(step)
-        triangle = self.factor[: self.free, : self.free]
-        target = self.rhs[: self.free] - self.factor[: self.free] @ (
-            self.basis_t @ step
+def _scale_segments(jac: SegmentJacobian, residual: Real) -> _SweepStep:
+    readout, width = jac.readout_size, jac.local_size
+    port = jac.outgoing.shape[1]
+    points = len(jac.moments)
+    local_columns = slice(readout, readout + width)
+    incoming = jac.population_columns
+    # The squared norm of a point column includes its outgoing population's
+    # effects on *all* future moments. The small observability Gram propagates
+    # those contributions backwards without constructing the dense Jacobian.
+    future = np.zeros((port, port))
+    local_norms = np.empty((points, width))
+    for i in range(points - 1, -1, -1):
+        m, t = jac.moments[i], jac.outgoing[i]
+        local = t[:, local_columns]
+        local_norms[i] = np.sum(m[:, local_columns] ** 2, axis=0) + np.sum(
+            local * (future @ local), axis=0
         )
-        rcond = np.finfo(np.float64).eps * max(self.rows, self.free)
-        inverse_condition, _ = _TRIANGULAR_RCOND(triangle)
-        # A rank-sensitive face needs a pseudoinverse in the orthonormal
-        # coordinates to preserve the original minimum-length direction.
-        if inverse_condition <= 16 * self.free * rcond:
-            coordinates = np.linalg.lstsq(triangle, target, rcond=rcond)[0]
-        else:
-            coordinates = solve_triangular(triangle, target, check_finite=False)
-        return np.asarray(basis.T @ coordinates, dtype=np.float64)
+        future = (
+            m[:, incoming].T @ m[:, incoming]
+            + t[:, incoming].T @ future @ t[:, incoming]
+        )
+    shared_norms = np.zeros(readout + port)
+    population = np.eye(port, readout + port, k=readout)
+    for m, t in zip(jac.moments, jac.outgoing, strict=True):
+        contribution = m[:, incoming] @ population
+        contribution[:, :readout] += m[:, :readout]
+        shared_norms += np.sum(contribution**2, axis=0)
+        population = t[:, incoming] @ population
+        population[:, :readout] += t[:, :readout]
+    scale = np.sqrt(np.maximum(np.r_[local_norms.ravel(), shared_norms], 0.01**2))
+    scale_local = scale[: points * width].reshape(points, width)
+    scale_readout = scale[points * width : points * width + readout]
+    # Internal populations are unscaled in the recurrence. Only their round
+    # start (a fitted parameter) is divided by its column scale at the root.
+    segment_scale = np.column_stack(
+        (
+            scale_local,
+            np.broadcast_to(scale_readout, (points, readout)),
+            np.ones((points, port)),
+        )
+    )
+    columns = np.r_[
+        np.arange(readout, readout + width),
+        np.arange(readout),
+        np.arange(readout + width, jac.moments.shape[-1]),
+    ]
+    return _SweepStep(
+        np.ascontiguousarray(jac.moments[:, :, columns] / segment_scale[:, None]),
+        np.ascontiguousarray(jac.outgoing[:, :, columns] / segment_scale[:, None]),
+        residual.reshape(jac.moments.shape[:2]),
+        scale,
+        width,
+    )
 
-    def first_crossing(
-        self, limits: Real, step: Real, direction: Real
+
+@dataclass(frozen=True)
+class _Constraints:
+    """Normalized inequalities in scaled point-then-shared order."""
+
+    normals: csr_array
+    limits: Real
+    owner: NDArray[np.intp]
+    slices: tuple[slice, ...]
+
+    def crossing(
+        self, step: Real, direction: Real, active: list[int]
     ) -> tuple[float, int]:
+        if not len(self.limits):
+            return np.inf, -1
         motion = self.normals @ direction
         crossing = motion > 1e-12 * max(1.0, float(np.linalg.norm(direction)))
-        crossing[self._active] = False
-        slack = np.maximum(limits - self.normals @ step, 0)
+        crossing[active] = False
+        slack = np.maximum(self.limits - self.normals @ step, 0)
         times = np.divide(
             slack, motion, out=np.full_like(slack, np.inf), where=crossing
         )
-        if not times.size:
-            return np.inf, -1
         blocker = int(np.argmin(times))
         return float(times[blocker]), blocker
 
-    def restrict(self, blocker: int) -> None:
-        projected = self.basis_t[: self.free] @ self.normals[blocker]
-        _isolate_normal(self.factor, self.basis_t, self.rhs, projected)
-        self.free -= 1
-        self._active.append(blocker)
+    def face(self, block: int, active: list[int]) -> tuple[Real, Real]:
+        section = self.slices[block]
+        width = section.stop - section.start
+        if not active:
+            return np.zeros(width), np.eye(width)
+        normals = self.normals[active, section].toarray()
+        basis, triangle = np.linalg.qr(normals.T, mode="complete")
+        fixed = len(active)
+        offset = solve_triangular(
+            triangle[:fixed].T, self.limits[active], lower=True, check_finite=False
+        )
+        return basis[:, :fixed] @ offset, basis[:, fixed:]
 
-    def release_if_descent(
-        self, matrix: Real, residual: Real, step: Real, tolerance: float
-    ) -> bool:
-        if not self._active:
-            return False
-        # A negative multiplier means leaving that face decreases the objective.
-        gradient = matrix.T @ (residual + matrix @ step)
-        active_normals = self.normals[self._active[::-1]]
-        constrained = self.basis_t[self.free :]
-        multipliers = solve_triangular(
-            (active_normals @ constrained.T).T,
-            -(constrained @ gradient),
-            lower=True,
-            check_finite=False,
-        )[::-1]
+    def release(self, gradient: Real, active: list[int]) -> tuple[int, float]:
+        multipliers = np.empty(len(active))
+        for block in np.unique(self.owner[active]):
+            indices = np.flatnonzero(self.owner[active] == block)
+            selected = [active[i] for i in indices]
+            section = self.slices[block]
+            normals = self.normals[selected, section].toarray()
+            multipliers[indices] = np.linalg.lstsq(
+                normals.T, -gradient[section], rcond=None
+            )[0]
         release = int(np.argmin(multipliers))
-        if multipliers[release] >= -tolerance:
-            return False
-        self._release(self.normals[self._active[:release:-1]])
-        self._active.pop(release)
-        return True
+        return release, float(multipliers[release])
 
-    def _release(self, newer_normals: Real) -> None:
-        count = len(newer_normals)
-        # Older normals already annihilate all of these coordinates. Find the
-        # one direction that the newer normals also annihilate.
-        projected = newer_normals @ self.basis_t[self.free : self.free + count + 1].T
-        tangent = np.ones(count + 1)
-        if count:
-            tangent[:-1] = solve_triangular(
-                projected[:, :-1], -projected[:, -1], check_finite=False
+
+@dataclass(frozen=True)
+class _EliminatedPoint:
+    # Local optimum at a supplied shared readout and incoming population.
+    move: Real
+    remaining: Real
+
+
+def _eliminate(
+    matrix: Real, origin: Real, tangent: Real, rcond: float
+) -> _EliminatedPoint:
+    width = len(origin)
+    free = tangent.shape[1]
+    joint = matrix[:, width:].copy()
+    joint[:, -1] += matrix[:, :width] @ origin
+    local = matrix[:, :width] @ tangent
+    # Eliminate the free point coordinates before compressing the remaining
+    # square root. SVD handles rank loss within this block, not a dense solve.
+    if free:
+        stacked = np.column_stack((local, joint))
+        triangle = _r_factor(stacked)
+        if len(triangle) < free:
+            triangle = np.pad(triangle, ((0, free - len(triangle)), (0, 0)))
+        top = triangle[:free, :free]
+        inverse_condition, _ = _TRIANGULAR_RCOND(top)
+        if inverse_condition > 16 * free * rcond:
+            move = -solve_triangular(top, triangle[:free, free:], check_finite=False)
+            remaining = triangle[free:, free:]
+        else:
+            u, s, vt = np.linalg.svd(local, full_matrices=False)
+            keep = s > rcond * s[0]
+            projected = u[:, keep].T @ joint
+            move = -(vt[keep].T / s[keep]) @ projected
+            remaining = _r_factor(joint - u[:, keep] @ projected)
+    else:
+        remaining = _r_factor(joint)
+        move = np.empty((0, joint.shape[1]))
+    response = tangent @ move
+    response[:, -1] += origin
+    return _EliminatedPoint(response, remaining)
+
+
+class _SweepElimination:
+    """Cache backward square-root messages up to the last changed active face."""
+
+    def __init__(self, sweep: _SweepStep, damping: float, constraints: _Constraints):
+        self.sweep = sweep
+        self.constraints = constraints
+        self.damping = np.sqrt(damping)
+        self.faces: list[list[int]] = [[] for _ in constraints.slices]
+        self.bases = [constraints.face(i, []) for i in range(len(self.faces))]
+        # Compress fixed rows once per damping trial, not once per active face.
+        rows = np.concatenate((sweep.moments, sweep.residual[..., None]), axis=-1)
+        if damping:
+            damped = self.damping * np.eye(sweep.width, rows.shape[-1])
+            rows = np.concatenate(
+                (rows, np.broadcast_to(damped, (len(rows), *damped.shape))), axis=1
             )
-        _restore_tangent(self.factor, self.basis_t, self.rhs, self.free, tangent)
-        self.free += 1
+        self.moment_factors = _r_factor(rows)
+        self.points: list[_EliminatedPoint] = [
+            _EliminatedPoint(
+                np.empty((0, 0)),
+                np.empty((0, sweep.moments.shape[-1] - sweep.width + 1)),
+            )
+            for _ in range(len(sweep.moments) + 1)
+        ]
+        self.dirty = len(sweep.moments) - 1
+        rows = sweep.residual.size + (sweep.scale.size if damping else 0)
+        self.rcond = np.finfo(float).eps * max(rows, sweep.scale.size)
+
+    def change_face(self, constraint: int, *, add: bool) -> None:
+        block = int(self.constraints.owner[constraint])
+        if add:
+            self.faces[block].append(constraint)
+        else:
+            self.faces[block].remove(constraint)
+        self.bases[block] = self.constraints.face(block, self.faces[block])
+        if block < len(self.sweep.moments):
+            self.dirty = max(self.dirty, block)
+
+    def _point_rows(self, i: int) -> Real:
+        sweep, width = self.sweep, self.sweep.width
+        future = self.points[i + 1].remaining
+        port = sweep.outgoing.shape[1]
+        split = sweep.moments.shape[-1] - port
+        carried = future[:, split - width : -1] @ sweep.outgoing[i]
+        carried[:, width:split] += future[:, : split - width]
+        return np.vstack(
+            (self.moment_factors[i], np.column_stack((carried, future[:, -1])))
+        )
+
+    def solve(self) -> Real:
+        sweep, width = self.sweep, self.sweep.width
+        # Backwards: express each future cost in the point's ending population,
+        # substitute its exact linearized propagation, eliminate the local step.
+        # The only columns reaching the root are the common readout and round
+        # start. Substitution forwards then recovers the original coupled step.
+        for i in range(self.dirty, -1, -1):
+            origin, tangent = self.bases[i]
+            self.points[i] = _eliminate(
+                self._point_rows(i), origin, tangent, self.rcond
+            )
+        self.dirty = -1
+        port = sweep.outgoing.shape[1]
+        root = self.points[0].remaining.copy()
+        if port:
+            root[:, -port - 1 : -1] /= sweep.scale[-port:]
+        shared_size = root.shape[1] - 1
+        if self.damping:
+            root = np.vstack(
+                (root, self.damping * np.eye(shared_size, shared_size + 1))
+            )
+        origin, tangent = self.bases[-1]
+        shared = _eliminate(root, origin, tangent, self.rcond).move[:, -1]
+        coordinates = np.r_[np.zeros(width), shared, 1.0]
+        if port:
+            coordinates[-port - 1 : -1] /= sweep.scale[-port:]
+        local = np.empty((len(sweep.moments), width))
+        for i, point in enumerate(self.points[:-1]):
+            local[i] = point.move @ coordinates[width:]
+            coordinates[:width] = local[i]
+            coordinates[-port - 1 : -1] = sweep.outgoing[i] @ coordinates[:-1]
+        return np.r_[local.ravel(), shared]
 
 
 def _constrained_step(
-    matrix: Real, residual: Real, normals: Real, limits: Real, *, damped: bool
+    sweep: _SweepStep, constraints: _Constraints, damping: float
 ) -> Real:
-    """Solve the linear least squares on feasible faces, starting at zero."""
-    rows, variables = matrix.shape
-    if damped:
-        q, reduced = np.linalg.qr(matrix, mode="reduced")
-        rhs = -(q.T @ residual)
-    else:
-        reduced, rhs = matrix, -residual
-    # An underdetermined linearization still has a square triangular factor;
-    # its padded zero rows do not enter the numerical-rank cutoff.
-    factor = np.zeros((variables, variables))
-    factor[: len(reduced)] = reduced
-    face = _FaceFactor(
-        factor,
-        np.eye(variables),
-        np.pad(rhs, (0, variables - len(rhs))),
-        variables,
-        rows,
-        normals,
-    )
-    step = np.zeros(variables)
+    """Solve the same feasible active-face problem, with pointwise elimination."""
+    solver = _SweepElimination(sweep, damping, constraints)
+    step = np.zeros_like(sweep.scale)
+    active: list[int] = []
     dual_tolerance = 1e-10 * max(
-        1.0, float(np.linalg.norm(matrix.T @ residual, np.inf))
+        1.0, float(np.linalg.norm(sweep.gradient(sweep.residual), np.inf))
     )
-    for _ in range(3 * (matrix.shape[1] + len(limits)) + 20):
-        direction = face.direction(step)
-        fraction, blocker = face.first_crossing(limits, step, direction)
-        step += min(fraction, 1.0) * direction
+    for _ in range(3 * (step.size + len(constraints.limits)) + 20):
+        optimum = solver.solve()
+        direction = optimum - step
+        fraction, blocker = constraints.crossing(step, direction, active)
         if fraction < 1.0:
-            face.restrict(blocker)
-        elif not face.release_if_descent(matrix, residual, step, dual_tolerance):
-            return step
+            step += fraction * direction
+            active.append(blocker)
+            solver.change_face(blocker, add=True)
+            continue
+        if not active:
+            return optimum
+        error = sweep.residual + sweep.effect(optimum)
+        gradient = sweep.gradient(error) + damping * optimum
+        release, multiplier = constraints.release(gradient, active)
+        if multiplier >= -dual_tolerance:
+            return optimum
+        step = optimum
+        solver.change_face(active.pop(release), add=False)
     raise ArithmeticError("Constrained least-squares active set did not settle")
 
 
@@ -280,49 +467,85 @@ def _feasible_point(x: Real, bounds: Box, sum_groups: tuple[slice, ...]) -> Real
     return point
 
 
+def _constraints(
+    sweep: _SweepStep, x: Real, bounds: Box, sum_groups: tuple[slice, ...]
+) -> _Constraints:
+    scale = sweep.scale
+    lo, hi = bounds
+    upper = np.isfinite(hi)
+    for group in sum_groups:
+        # With nonnegative coordinates the group limit implies these box faces.
+        upper[group] &= hi[group] < 1
+    lo_cols, hi_cols = np.flatnonzero(np.isfinite(lo)), np.flatnonzero(upper)
+    sizes = np.array([g.stop - g.start for g in sum_groups], dtype=np.intp)
+    sum_cols = np.array(
+        [col for g in sum_groups for col in range(g.start, g.stop)], dtype=np.intp
+    )
+    sum_ids = np.repeat(np.arange(len(sizes)), sizes)
+    coefficients = 1 / scale[sum_cols]
+    norm = np.sqrt(np.bincount(sum_ids, weights=coefficients**2, minlength=len(sizes)))
+    slack = np.array([max(0.0, 1 - float(x[g].sum())) for g in sum_groups])
+    limits = np.r_[
+        ((x - lo) * scale)[lo_cols], ((hi - x) * scale)[hi_cols], slack / norm
+    ]
+    columns = np.r_[lo_cols, hi_cols, sum_cols]
+    starts = np.r_[
+        0, np.cumsum(np.r_[np.ones(len(lo_cols) + len(hi_cols), dtype=np.intp), sizes])
+    ]
+    values = np.r_[
+        -np.ones(len(lo_cols)), np.ones(len(hi_cols)), coefficients / norm[sum_ids]
+    ]
+    normals = csr_array((values, columns, starts), shape=(len(limits), x.size))
+    points, width = len(sweep.moments), sweep.width
+    end = points * width
+    blocks = (
+        *[slice(i * width, (i + 1) * width) for i in range(points)],
+        slice(end, x.size),
+    )
+    owners = np.r_[np.repeat(np.arange(points), width), np.full(x.size - end, points)]
+    return _Constraints(normals, limits, owners[columns[starts[:-1]]], blocks)
+
+
+def _point_order(jac: SegmentJacobian, columns: int) -> NDArray[np.intp]:
+    readout = jac.readout_size
+    end = readout + len(jac.moments) * jac.local_size
+    return np.r_[np.arange(readout, end), np.arange(readout), np.arange(end, columns)]
+
+
 @dataclass(frozen=True)
 class _LinearFit:
-    """QR-compressed model in Jacobian-column-scaled step coordinates."""
+    """Constrained step model, converting from and to the caller's coordinates."""
 
-    factor: Real
-    residual: Real
-    scale: Real
-    normals: Real
-    limits: Real
+    sweep: _SweepStep
+    constraints: _Constraints
+    order: NDArray[np.intp]
+    inverse: NDArray[np.intp]
 
     def step(self, damping: float) -> Real:
-        matrix, residual = self.factor, self.residual
-        if damping:
-            matrix = np.vstack((matrix, np.sqrt(damping) * np.eye(self.scale.size)))
-            residual = np.r_[residual, np.zeros(self.scale.size)]
-        return _constrained_step(
-            matrix, residual, self.normals, self.limits, damped=bool(damping)
-        )
+        scaled = _constrained_step(self.sweep, self.constraints, damping)
+        return (scaled / self.sweep.scale)[self.inverse]
 
     def improvement(self, step: Real) -> float:
-        change = self.factor @ step
-        return -float(change @ (2 * self.residual + change))
+        return self.sweep.improvement(step[self.order] * self.sweep.scale)
 
 
 def _linearize(
-    jac: Real, residual: Real, x: Real, bounds: Box, sum_groups: tuple[slice, ...]
+    jac: SegmentJacobian,
+    residual: Real,
+    x: Real,
+    bounds: Box,
+    sum_groups: tuple[slice, ...],
 ) -> _LinearFit:
-    scale = np.maximum(np.linalg.norm(jac, axis=0), 0.01)
-    q, factor = np.linalg.qr(jac / scale, mode="reduced")
-    lo, hi = bounds
-    unit = np.eye(x.size)
-    upper = np.isfinite(hi)
-    sums = np.zeros((len(sum_groups), x.size))
-    for i, group in enumerate(sum_groups):
-        sums[i, group] = 1 / scale[group]
-        # With nonnegative coordinates the group limit implies these box faces.
-        upper[group] &= hi[group] < 1
-    norm = np.linalg.norm(sums, axis=1)
-    slack = np.array([max(0.0, 1 - float(x[g].sum())) for g in sum_groups])
-    lower = np.isfinite(lo)
-    normals = np.vstack((-unit[lower], unit[upper], sums / norm[:, None]))
-    limits = np.r_[((x - lo) * scale)[lower], ((hi - x) * scale)[upper], slack / norm]
-    return _LinearFit(factor, q.T @ residual, scale, normals, limits)
+    sweep = _scale_segments(jac, residual)
+    order = _point_order(jac, x.size)
+    inverse = np.argsort(order)
+    groups = tuple(
+        slice(int(inverse[g.start]), int(inverse[g.stop - 1]) + 1) for g in sum_groups
+    )
+    constraints = _constraints(
+        sweep, x[order], (bounds[0][order], bounds[1][order]), groups
+    )
+    return _LinearFit(sweep, constraints, order, inverse)
 
 
 def _criterion(residual: Real) -> float:
@@ -334,15 +557,16 @@ def _criterion(residual: Real) -> float:
 
 def gauss_newton(
     residual: Callable[[Real], Real],
-    jacobian: Callable[[Real], Real],
+    jacobian: Callable[[Real], SegmentJacobian],
     x: Real,
     bounds: Box,
     sum_groups: tuple[slice, ...],
 ) -> GaussNewtonFit:
     """Fit a fixed-weight criterion, damping according to actual/predicted improvement.
 
-    Pass finite starting coordinates, box bounds, and disjoint nonempty slices
-    with zero lower bounds whose coordinate sums must not exceed one. Raise
+    Pass a compact segment Jacobian, finite starting coordinates, box bounds,
+    and disjoint nonempty slices with zero lower bounds whose coordinate sums
+    must not exceed one. Sum groups cannot span multiple parameter blocks. Raise
     ValueError if the start is outside the box or exceeds a group sum limit
     by more than one floating-point spacing at one per term. Repair smaller
     sum excesses. Stop below the constrained undamped criterion decrement,
@@ -368,10 +592,8 @@ def gauss_newton(
             return GaussNewtonFit(x, j, True)
         growth = 2.0
         while calls < 500 and damping < 1e16:
-            trial = _feasible_point(
-                x + model.step(damping) / model.scale, bounds, sum_groups
-            )
-            predicted = model.improvement((trial - x) * model.scale)
+            trial = _feasible_point(x + model.step(damping), bounds, sum_groups)
+            predicted = model.improvement(trial - x)
             if predicted > 0:
                 rr = residual(trial)
                 calls += 1
