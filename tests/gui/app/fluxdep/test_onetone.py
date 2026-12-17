@@ -42,8 +42,8 @@ def test_threshold_action_result_and_full_undo(plugin, threshold):
     assert high.threshold == threshold
     assert high.peak_indices == ()
     assert session.undo() == low
-    with pytest.raises(FailedPreconditionError):
-        session.undo()
+    assert session.undo() == seed
+    assert session.redo() == low
     assert seed.threshold == 1.0
     result = plugin.finish(session)
     np.testing.assert_array_equal(result.dev_values, low_points.dev_values)

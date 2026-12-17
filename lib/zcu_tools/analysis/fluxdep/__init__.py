@@ -39,14 +39,20 @@ from .selection import (
     points_in_normalized_brush,
     toggle_near_mask,
 )
-from .stroke import BrushPoint, apply_mask_stroke, points_in_normalized_stroke
+from .stroke import (
+    BrushPoint,
+    BrushStroke,
+    apply_grid_stroke,
+    points_in_normalized_stroke,
+)
 
 __all__ = [
     "NativeSpectrum",
     "project_native_spectrum",
     "BrushPoint",
     "OneToneBackground",
-    "apply_mask_stroke",
+    "BrushStroke",
+    "apply_grid_stroke",
     "points_in_normalized_stroke",
     "FluxPickInputs",
     "FluxPickState",

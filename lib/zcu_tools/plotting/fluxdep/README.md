@@ -34,11 +34,11 @@ Renderer 從現成資料畫 Figure，不提交分析狀態。獨立 builder 回�
 
 ## Search diagnostics
 
-從 `zcu_tools.plotting.fluxdep` 匯入 [`make_search_diagnostic_figure`](search_diagnostic.py)，傳入已完成的 [`DatabaseSearchResult`](../../analysis/fluxdep/README.md#database-search)，比較觀測與預測頻率，以及有 scale 的各組參數距離。剪枝下界只用於 y 軸範圍，不畫成點。距離與 scale 的欄位定義見 [`DatabaseSearchResult` docstring](../../analysis/fluxdep/search.py)。Builder 不接受 fit 或保存圖。
+從 `zcu_tools.plotting.fluxdep` 匯入 [`make_search_diagnostic_figure`](search_diagnostic.py)，傳入已完成的 [`DatabaseSearchResult`](../../analysis/fluxdep/README.md#database-search)，左圖分開畫被解釋與未被解釋的點，並畫出最近的預測頻率供比對。右圖以 Φ₀ 畫各組粗搜的分數，星號標出微調後的第一名。Builder 只建圖，不修改或保存結果。
 
 ## Fit overlay
 
-要在呼叫端的 Figure 重畫 fit，選 [`fit.render_fit_figure`](fit.py)。Docstring 說明清圖後的圖層、裝置軸與歸因輸入。同檔的 `FitDisplay` 設定顯示範圍與 transitions；不改搜尋結果。完整呼叫見 [J5〈Inspect the fit〉](../../analysis/fluxdep/README.md#j5-inspect-the-fit)。
+要在呼叫端的 Figure 重畫 fit，選 [`fit.render_fit_figure`](fit.py)。傳入搜尋結果可讓被解釋的點跟隨躍遷線的顏色，未被解釋的點是灰色空心圈。未提供逐點歸屬時用單一顏色。同檔的 `FitDisplay` 設定顯示範圍與 transitions；不改搜尋結果。完整呼叫見 [J5〈Inspect the fit〉](../../analysis/fluxdep/README.md#j5-inspect-the-fit)。
 
 ## Picker and spectrum renderers
 
@@ -47,10 +47,12 @@ Renderer 從現成資料畫 Figure，不提交分析狀態。獨立 builder 回�
 | 已接受的對齊 | [`pick.make_flux_pick_figure`](pick.py) | 沿用 `TwoLinePicker` 的版面；不建立 widget。 |
 | OneTone 峰值 | [`onetone.OneTonePickPlot`、`make_onetone_pick_figure`](onetone.py) | 畫譜與峰，不畫半整數或整數參考線。 |
 | TwoTone 取點 | [`twotone.TwoTonePickPlot`、`make_twotone_pick_figure`](twotone.py) | 在原生 device/GHz 座標畫目前點與選區，可畫部分結果。 |
-| 跨譜篩選 | [`cross_selection.CrossSelectionPlot`、`make_cross_selection_figure`](cross_selection.py) | 用校準後的 flux/GHz 畫保留、剔除與選區的新增／移除點，另畫筆刷帶。GUI 與唯讀圖的標題都用百分比顯示距離，例如 `Min distance 25 %`。 |
+| 跨譜篩選 | [`cross_selection.CrossSelectionPlot`](cross_selection.py) | 在校準後的 flux/GHz 座標疊合選取的背景與擦除格。保留點、擦除點、筆刷圓及高光框是獨立的動態圖層。 |
 | 原始譜 | [`spectrum.make_spectrum_figure`](spectrum.py) | 可加已提交的線和採樣點；OneTone 畫 dip 深度，TwoTone 畫幅值。 |
 
-背景按照樣本中心繪製，保留非均勻或遞減座標和 signal 的對應，不依賴 lab 的即時圖工具。OneTone 的 dip 數值由 [`analysis.fluxdep.processing.onetone_background`](../../analysis/fluxdep/README.md#alignment-and-point-pickers) 提供。跨譜的 [`BrushBand`](brush.py) 畫的是筆刷覆蓋區的近似，不替代 [stroke 的數值判斷](../../analysis/fluxdep/stroke.py)。
+背景按照樣本中心繪製，保留非均勻或遞減座標和 signal 的對應，不依賴 lab 的即時圖工具。OneTone 的 dip 數值由 [`analysis.fluxdep.processing.onetone_background`](../../analysis/fluxdep/README.md#alignment-and-point-pickers) 提供。Sample 和 Filter 共用[筆刷圓樣式](brush.py)，選區由 [stroke 的數值判斷](../../analysis/fluxdep/stroke.py)決定。
+
+`CrossSelectionPlot.show_spectra` 依譜名控制靜態與動態圖層的可見性；呼叫後重畫完整圖。`CrossSelectionPlot.highlight` 只變更動態圖層，前端可用 `dynamic_artists` 局部更新。顯示設定由 [Filter 的譜清單](../../gui/app/fluxdep/ui/README.md#譜的清單)提供，不修改選區。
 
 ### TwoTone 顯示選項
 
@@ -58,4 +60,4 @@ Renderer 從現成資料畫 Figure，不提交分析狀態。獨立 builder 回�
 
 ## Point and transition colors
 
-[`palette`](palette.py) 定義跨譜新增、移除、保留和剔除點的 Okabe–Ito 顏色，以及模型線和歸因點共用的 `transition_color`。新增與移除點也用不同形狀，不只靠顏色區分。[Line picker 的常數](../../analysis/fluxdep/line_picker.py)定義半整數與整數參考線顏色。
+[`palette`](palette.py) 定義保留與剔除點的顏色，以及模型線和歸因點共用的 `transition_color`。[Line picker 的常數](../../analysis/fluxdep/line_picker.py)定義半整數與整數參考線顏色。

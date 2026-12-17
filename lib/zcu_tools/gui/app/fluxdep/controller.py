@@ -90,8 +90,7 @@ class SpectrumRow:
     is committed and sampling is not, and "sampled" once both are committed,
     including a zero-point completion. point_count is the nonnegative number of
     published annotated points. filter_excluded_count counts points omitted by
-    the published region and joint downsampling. It is zero while points lack
-    alignment.
+    the published region. It is zero while points lack alignment.
     """
 
     name: str
@@ -160,7 +159,6 @@ class Controller(BaseController[FluxDepState, EventBus]):
                 publish_alignment=self.set_alignment,
                 link_alignment=self.link_alignment,
                 publish_points=self.set_points,
-                publish_page_state=self.state.set_page_state,
                 cross_selection_inputs=self.cross_selection_inputs,
                 publish_selection=self.set_selection,
             ),
@@ -410,18 +408,15 @@ class Controller(BaseController[FluxDepState, EventBus]):
         """
         return self._selection.cross_selection_inputs()
 
-    def set_selection(
-        self, regions: Mapping[str, NDArray[np.bool_]], min_distance: float
-    ) -> list[str]:
-        """Publish raw-grid masks and distance; return invalidated stage labels.
+    def set_selection(self, regions: Mapping[str, NDArray[np.bool_]]) -> list[str]:
+        """Publish raw-grid masks; return invalidated stage labels.
 
         regions is a mapping from spectrum name to a bool device × GHz mask.
-        min_distance is the finite nonnegative threshold in joint normalized
-        coordinates. Invalid input fails before publication. Capture facts
-        before emitting; no rollback is claimed on emit failure.
+        Invalid input fails before publication. Capture facts before emitting;
+        no rollback is claimed on emit failure.
         """
         before = self.state.pipeline_snapshot()
-        self._selection.set_selection(regions, min_distance)
+        self._selection.set_selection(regions)
         invalidated = self.state.invalidated(before)
         self._emit_session_change(SelectionChangedPayload())
         return invalidated

@@ -55,9 +55,7 @@ def search_input(qapp, search_database_hdf5, spectrum_hdf5, failure):
         np.array([5.0, 5.1]),
         synthetic_pick_state(ctrl.state, name),
     )
-    ctrl.set_selection(
-        full_regions(ctrl.state), 0.0
-    )  # a published Filter unlocks Search
+    ctrl.set_selection(full_regions(ctrl.state))  # a published Filter unlocks Search
     bounds = ParamBounds(EJ=(2.0, 15.0), EC=(0.2, 2.0), EL=(0.1, 2.0))
     ctrl.set_fit_params(
         search_database_hdf5,

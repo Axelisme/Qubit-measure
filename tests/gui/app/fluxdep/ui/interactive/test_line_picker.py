@@ -174,6 +174,8 @@ def test_equivalent_numeric_input_preserves_undo(
     assert ui.observe(object_name=status).text == normal_status
     ui.click("Undo")
     assert ui.text_input(object_name=half).text == "-2"
+    ui.click("Undo")
+    assert ui.text_input(object_name=half).text == "0"
     assert not ui.observe("Undo").enabled
 
 

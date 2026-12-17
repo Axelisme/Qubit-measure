@@ -12,9 +12,9 @@ from zcu_tools.analysis.fluxdep.native import (
 )
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
 from zcu_tools.analysis.fluxdep.search import (
+    ExplainedPoints,
     ParamBounds,
-    SearchQuality,
-    TransitionResidual,
+    TransitionPoints,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     MergeParams,
@@ -251,18 +251,15 @@ def test_round_trips_unsubmitted_search_settings_and_an_existing_fit_independent
     unsubmitted = load_fluxdep_session(path)
     assert unsubmitted.search_settings == settings
     assert unsubmitted.fit is None and unsubmitted.search_points is None
-    assert unsubmitted.min_distance is None
 
     fit = FluxdepFit(
         params=(4.0, 1.0, 0.75),
-        best_distance=0.05,
-        quality=SearchQuality(
-            mean=0.05,
-            outliers=0,
-            outlier_threshold=0.15,
+        explained=ExplainedPoints(
+            points=1,
+            total=2,
             per_transition=(
-                TransitionResidual("transitions 0-1", 2, 0.05, 0.06),
-                TransitionResidual("transitions 0-1", 0, None, None),
+                TransitionPoints("transitions 0-1", 1),
+                TransitionPoints("transitions 0-1", 0),
             ),
         ),
     )
@@ -271,7 +268,6 @@ def test_round_trips_unsubmitted_search_settings_and_an_existing_fit_independent
         replace(
             session,
             fit=fit,
-            min_distance=0.0,
             search_points=FluxdepSearchPoints(
                 fluxs=np.array([1.125, -0.25]), freqs_ghz=np.array([4.05, 5.5])
             ),
@@ -279,13 +275,52 @@ def test_round_trips_unsubmitted_search_settings_and_an_existing_fit_independent
         replace=True,
     )
 
+    with h5py.File(path, "r") as stored:
+        assert stored.attrs["version"] == 3
+        stored_fit = stored["fit"]
+        assert isinstance(stored_fit, h5py.Group)
+        assert "best_distance" not in stored_fit.attrs and "quality" not in stored_fit
+        counts = stored_fit["explained"]
+        assert isinstance(counts, h5py.Group)
+        assert (counts.attrs["points"], counts.attrs["total"]) == (1, 2)
+        row = counts["per_transition/01"]
+        assert isinstance(row, h5py.Group)
+        assert (row.attrs["transition"], row.attrs["points"]) == ("transitions 0-1", 0)
+
     resumed = load_fluxdep_session(path)
     assert resumed.search_settings == settings
     assert resumed.fit == fit  # The edited EJ bounds exclude this previous fit.
-    assert resumed.min_distance == 0.0
     assert resumed.search_points is not None
     np.testing.assert_array_equal(resumed.search_points.fluxs, [1.125, -0.25])
     np.testing.assert_array_equal(resumed.search_points.freqs_ghz, [4.05, 5.5])
+
+
+def test_reopens_and_resaves_v3_fit_with_legacy_summary(tmp_path: Path):
+    old_path = tmp_path / "legacy.hdf5"
+    fit = FluxdepFit(params=(3.596, 0.941, 0.570))
+    save_fluxdep_session(
+        str(old_path), FluxdepSession(spectrums={"scan": _scan()}, fit=fit)
+    )
+    with h5py.File(old_path, "r+") as stored:
+        old_fit = stored["fit"]
+        assert isinstance(old_fit, h5py.Group)
+        old_fit.attrs["best_distance"] = 0.05
+        quality = old_fit.create_group("quality")
+        quality.attrs.update(mean=0.05, outliers=0, outlier_threshold=0.15)
+        row = quality.create_group("per_transition/00")
+        row.attrs.update(transition="transitions 0-1", points=2, mean=0.05, max=0.06)
+
+    reopened = load_fluxdep_session(str(old_path))
+    assert reopened.fit == fit
+    new_path = tmp_path / "resaved.hdf5"
+    save_fluxdep_session(str(new_path), reopened)
+    with h5py.File(new_path, "r") as stored:
+        assert stored.attrs["version"] == 3
+        new_fit = stored["fit"]
+        assert isinstance(new_fit, h5py.Group)
+        assert "best_distance" not in new_fit.attrs and "quality" not in new_fit
+        assert "explained" not in new_fit
+    assert load_fluxdep_session(str(new_path)).fit == fit
 
 
 def test_rejects_transition_levels_that_cannot_be_saved_as_int64(tmp_path: Path):
