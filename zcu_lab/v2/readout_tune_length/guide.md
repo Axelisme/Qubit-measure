@@ -17,16 +17,20 @@ left by one read do not correlate the next read.
 A new length changes the timing of the whole block. Run therefore builds one
 program per cell and finishes all rounds of one length before the next.
 
-- **Length.** Start and Stop are positive values in µs for the ADC
-  integration window. The pulse grows or shrinks by the same amount, so the
-  module's pulse-minus-window margin stays fixed. Trigger offset and
-  post-delay stay fixed, and Gauss and DRAG pulses keep their sigma. A readout
-  with an asset-backed arbitrary waveform cannot be swept.
-- **Expts.** The default is 31 points. The points
-  sit at equal ratios between Start and Stop. The default range runs from ¼ to
-  4 times the current window.
-- **Readout gain and Readout frequency.** Both stay fixed and start from the
-  current point.
+The readout module must use `const` or `flat_top`. If either the readout
+module or the X pulse is missing, the form uses its shared template.
+
+- **Length.** Start and Stop are positive values in µs for the ADC window.
+  The pulse changes by the same amount as the window, so their length
+  difference stays fixed. Trigger offset and post-delay stay fixed, too.
+  With `flat_top`, only the plateau length changes, not the ramps.
+- **Expts.** The default is 31 points, spaced at equal ratios between Start
+  and Stop. The default range is ¼ to 4 times the saved readout window, or
+  0.5 to 5.0 µs if there is no readout module.
+- **Readout gain and Readout frequency.** Both stay fixed. Gain starts from
+  the saved readout gain, including its sign. A zero or missing module gain
+  defaults to 0.1. Use a nonzero gain in [−1, 1]. Frequency starts from the
+  saved readout module, or from the template's resonator frequency.
 - **Reps and Rounds.** Every cell gets Reps × Rounds blocks, 30,000 by
   default. Each round repeats the cell and adds into the same sums. Fewer
   rounds give a noisier score and can move the pick.
@@ -75,5 +79,6 @@ that the point's readout slot named when the Run started. If that slot is
 missing or names something other than a pulse readout, there is no candidate.
 Nothing is written until you review and confirm the candidate.
 
-The smoothing weights, the simulation results and the known limits are in
-[`zcu_lab/v2/readout_tune_power/guide.md`](../readout_tune_power/guide.md).
+See the [smoothing rule](../readout_tune_power/guide.md#read-the-figures)
+and the [model assumptions and limits](../readout_tune_power/guide.md#research-results-and-limits)
+in the power guide.

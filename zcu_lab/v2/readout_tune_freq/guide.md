@@ -14,14 +14,21 @@ need to be an exact π pulse. Set the readout module's post-delay long
 enough for residual photons to decay, because the score assumes that photons
 left by one read do not correlate the next read.
 
-- **Frequency.** Start and Stop are in MHz and have no default. Cover both
-  sides of the expected peak. The points are evenly spaced before hardware
-  quantization. The generator and the ADC move to each frequency together.
+The readout module must use `const` or `flat_top`. If either the readout
+module or the X pulse is missing, the form uses its shared template.
+
+- **Frequency.** Start and Stop default to the saved readout frequency ± κ
+  in MHz. Without a readout module they center on the resonator frequency.
+  If κ is missing, both endpoints stay blank. Cover both sides of the expected
+  peak. The points are evenly spaced before hardware quantization. The
+  generator and ADC move to each frequency together.
 - **Expts.** The default is 31 points.
-- **Readout gain and Readout length.** Both stay fixed and start from the
-  current point. The length sets the ADC window and moves the pulse end by the
-  same amount. The module's pulse-minus-window margin, trigger offset and
-  post-delay stay the same.
+- **Readout gain and Readout length.** Both stay fixed. Gain starts from
+  the saved readout gain, including its sign. A zero or missing module gain
+  defaults to 0.1. Use a nonzero gain in [−1, 1]. The ADC window starts
+  from the saved readout module or its template. Changing the window moves
+  the pulse end by the same amount and keeps the trigger offset and
+  post-delay fixed.
 - **Reps and Rounds.** Every cell gets Reps × Rounds blocks, 30,000 by
   default. Each round repeats the sweep and adds into the same sums. Fewer
   rounds give a noisier score and can move the pick.
@@ -69,5 +76,6 @@ point's readout slot named when the Run started. If that slot is missing or
 names something other than a pulse readout, there is no candidate. Nothing is
 written until you review and confirm the candidate.
 
-The smoothing weights, the simulation results and the known limits are in
-[`zcu_lab/v2/readout_tune_power/guide.md`](../readout_tune_power/guide.md).
+See the [smoothing rule](../readout_tune_power/guide.md#read-the-figures)
+and the [model assumptions and limits](../readout_tune_power/guide.md#research-results-and-limits)
+in the power guide.

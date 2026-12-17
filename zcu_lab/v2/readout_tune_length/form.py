@@ -1,31 +1,36 @@
 """Form for the single-tone readout window and pulse-length sweep."""
 
-from zcu_tools.cfg_model import Expr, Range, Slot
+from zcu_tools.cfg_model import Expr, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
+
+from zcu_lab.v2.support.measure.ctx_helpers import source
+from zcu_lab.v2.support.measure.readout_ranges import (
+    fixed_readout_gain,
+    length_sweep_range,
+)
 
 from .core import ReadoutTuneLengthCfg
 
 
 def make_form(ctx: FormContext) -> Form[ReadoutTuneLengthCfg]:
-    """Seed the log sweep from one quarter to four times the current ADC window.
-
-    The same captured slot supplies fixed gain and frequency. Without a saved
-    readout, leave the bounds and fixed gain and frequency blank.
-    """
+    """Seed the sweep from the captured point and use templates for missing modules."""
     slot = "$resonator.module.readout"
-    has_readout = ctx.has(slot)
     return Form(
         ReadoutTuneLengthCfg,
         tree={
-            "qub_pulse": Slot("$qubit.module.x180"),
-            "readout": Slot(slot),
-            "length": Range(
-                Expr(f"0.25 * {slot}.ro_length") if has_readout else None,
-                Expr(f"4 * {slot}.ro_length") if has_readout else None,
-                expts=31,
+            "qub_pulse": source(
+                ctx,
+                "$qubit.module.x180",
+                Template("pi_pulse", bindings={"qubit": "$qubit"}),
             ),
-            "readout_gain": Expr(f"{slot}.gain") if has_readout else None,
-            "readout_freq": Expr(f"{slot}.freq") if has_readout else None,
+            "readout": source(
+                ctx, slot, Template("readout", bindings={"resonator": "$resonator"})
+            ),
+            "length": length_sweep_range(ctx, expts=31),
+            "readout_gain": fixed_readout_gain(ctx),
+            "readout_freq": Expr(
+                f"{slot}.freq" if ctx.has(slot) else "$resonator.freq"
+            ),
             "reps": 1000,
             "rounds": 30,
         },

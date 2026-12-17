@@ -25,6 +25,7 @@ from zcu_tools.program.v2 import Pulse, PulseReadout, SweepCfg, TimelineBuilder
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
     TuningSelection,
+    require_tuning_waveform,
     resized_pulse_length,
     tuning_pick,
     tuning_reducer,
@@ -53,7 +54,7 @@ class ReadoutTunePowerAnalysis:
 
 
 class ReadoutTunePowerCfg(ConfigBase):
-    """Modules, positive log-spaced gain endpoints, and fixed readout settings.
+    """Modules, same-sign log-spaced gain endpoints, and fixed readout settings.
 
     Reps counts blocks per cell in each round; rounds counts full sweeps.
     """
@@ -68,7 +69,7 @@ class ReadoutTunePowerCfg(ConfigBase):
         PulseReadout.Cfg,
         FieldMeta(
             label="Readout module",
-            description="Supply the readout timing, waveform, and original gain.",
+            description="Supply readout timing and original gain. Use const or flat_top.",
         ),
     ]
     gain: Annotated[
@@ -77,7 +78,10 @@ class ReadoutTunePowerCfg(ConfigBase):
             label="Gain",
             unit="a.u.",
             decimals=5,
-            description="Set both endpoints in (0, 1] for the logarithmic sweep.",
+            description=(
+                "Use nonzero endpoints of the same sign, each with magnitude "
+                "at most 1, for the logarithmic sweep."
+            ),
         ),
     ]
     readout_length: Annotated[
@@ -111,11 +115,17 @@ class ReadoutTunePowerCfg(ConfigBase):
         FieldMeta(label="Rounds", description="Number of full gain sweeps."),
     ]
 
+    _validate_readout = field_validator("readout")(require_tuning_waveform)
+
     @field_validator("gain")
     @classmethod
     def _validate_gain_sweep(cls, sweep: SweepCfg) -> SweepCfg:
-        if not (0 < sweep.start <= 1 and 0 < sweep.stop <= 1):
-            raise ValueError("Gain sweep endpoints must be in (0, 1].")
+        if not (0 < abs(sweep.start) <= 1 and 0 < abs(sweep.stop) <= 1):
+            raise ValueError(
+                "Gain sweep endpoints must be nonzero with magnitude at most 1."
+            )
+        if (sweep.start < 0) != (sweep.stop < 0):
+            raise ValueError("Gain sweep endpoints must have the same sign.")
         return sweep
 
 

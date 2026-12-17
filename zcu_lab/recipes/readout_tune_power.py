@@ -28,15 +28,15 @@ class ReadoutTunePowerInputs(RecipeInputs):
     )
     readout_ref: str | None | Keep = Field(
         KEEP,
-        description="Select the single-tone Readout module library key. Null is invalid.",
+        description="Select the single-tone readout library key. Only const and flat_top are supported. Null is invalid.",
     )
     gain_start: float | None | Keep = Field(
         KEEP,
-        description="Set Gain › Start (a.u.), the first positive gain in the log sweep (at most 1.0). Null is invalid.",
+        description="Gain Start (a.u.). Same sign as Stop, nonzero, magnitude at most 1. Null is invalid.",
     )
     gain_stop: float | None | Keep = Field(
         KEEP,
-        description="Set Gain › Stop (a.u.), the last positive gain in the log sweep (at most 1.0). Null is invalid.",
+        description="Gain Stop (a.u.). Same sign as Start, nonzero, magnitude at most 1. Null is invalid.",
     )
     points: int | None | Keep = Field(
         KEEP,

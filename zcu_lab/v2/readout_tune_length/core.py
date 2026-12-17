@@ -21,11 +21,12 @@ from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, SweepCfg, TimelineBuilder
-from zcu_tools.program.v2.modules.waveform import DragWaveformCfg, GaussWaveformCfg
 
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
     TuningSelection,
+    require_nonzero_readout_gain,
+    require_tuning_waveform,
     resized_pulse_length,
     tuning_pick,
     tuning_reducer,
@@ -33,8 +34,7 @@ from zcu_lab.v2.support.readout_tuning import (
 
 _LENGTH_DESCRIPTION = (
     "Length sets the ADC window. The pulse changes by the same amount, "
-    "keeping the trigger offset and post-delay. Asset-backed arbitrary "
-    "waveforms cannot be resized."
+    "keeping the trigger offset, post-delay and any flat_top ramps."
 )
 
 
@@ -73,7 +73,10 @@ class ReadoutTuneLengthCfg(ConfigBase):
     ]
     readout: Annotated[
         PulseReadout.Cfg,
-        FieldMeta(label="Readout module", description=_LENGTH_DESCRIPTION),
+        FieldMeta(
+            label="Readout module",
+            description="Supply readout timing. Use const or flat_top.",
+        ),
     ]
     length: Annotated[
         SweepCfg,
@@ -93,7 +96,7 @@ class ReadoutTuneLengthCfg(ConfigBase):
             label="Readout gain",
             unit="a.u.",
             decimals=5,
-            description="Hold the DAC gain fixed at this value.",
+            description="Hold the DAC gain fixed at a nonzero value in [-1, 1].",
         ),
     ]
     readout_freq: Annotated[
@@ -118,6 +121,11 @@ class ReadoutTuneLengthCfg(ConfigBase):
         Field(gt=0),
         FieldMeta(label="Rounds", description="Number of rounds at each length."),
     ]
+
+    _validate_readout = field_validator("readout")(require_tuning_waveform)
+    _validate_readout_gain = field_validator("readout_gain")(
+        require_nonzero_readout_gain
+    )
 
     @field_validator("length")
     @classmethod
@@ -158,9 +166,8 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
         read with one reference for the whole measurement: the mean IQ and scalar
         RMS distance to that mean from up to the first four five-read blocks
         of the first length in its first round. A zero or nonfinite scale raises
-        ValueError. Round and compile errors, including an attempt to resize an
-        asset-backed waveform, propagate. Cancellation retains completed sums and
-        leaves unmeasured rows NaN.
+        ValueError. Round and compile errors propagate. Cancellation retains
+        completed sums and leaves unmeasured rows NaN.
         """
         lengths = np.geomspace(cfg.length.start, cfg.length.stop, cfg.length.expts)
         fig, _ = context.plots.subplots(
@@ -220,14 +227,7 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
 
 def _readout_at_length(cfg: ReadoutTuneLengthCfg, length: float) -> PulseReadout:
     readout = cfg.readout.model_copy(deep=True)
-    waveform = readout.waveform
-    # The standard Gauss/DRAG length knob rescales sigma. Tuning changes only duration.
-    knob = (
-        "only_length"
-        if isinstance(waveform, (GaussWaveformCfg, DragWaveformCfg))
-        else "length"
-    )
-    waveform.set_param(knob, resized_pulse_length(cfg.readout, length))
+    readout.waveform.set_param("length", resized_pulse_length(cfg.readout, length))
     return PulseReadout(
         "readout",
         readout,
