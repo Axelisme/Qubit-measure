@@ -10,10 +10,10 @@ from numpy.typing import NDArray
 from scipy.linalg import logm
 from scipy.special import expit
 
-from ._profile_subproblem import Box
 from ._readout_chain_gmm import (
     DEGREES,
     FIT_MOMENTS,
+    Box,
     GaussNewtonFit,
     MomentCriterion,
     Real,

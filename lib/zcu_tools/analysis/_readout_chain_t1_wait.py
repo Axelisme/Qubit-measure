@@ -5,7 +5,7 @@ from typing import Literal
 
 import numpy as np
 from scipy.linalg import expm
-from scipy.special import logsumexp, softmax
+from scipy.special import softmax
 
 from ._readout_chain_gmm import Real
 from ._readout_chain_model import ReadoutParameters
@@ -60,40 +60,6 @@ class WaitDynamics:
 def _logits(x: Real, states: Literal[2, 3]) -> Real:
     start = 2 * states**2
     return np.r_[0.0, x[start : start + states - 1]]
-
-
-def population_log_odds(x: Real, states: Literal[2, 3], index: int) -> float:
-    """Return log(p_i / (1 - p_i)) without subtracting p_i from one."""
-    logits = _logits(x, states)
-    return float(logits[index] - logsumexp(np.delete(logits, index)))
-
-
-def population_search_end(
-    x: Real, direction: Literal[-1, 1], *, states: Literal[2, 3], index: int
-) -> bool:
-    """Use the log-odds box face for the unattainable physical bounds 0 and 1.
-
-    The target vanishes relative to any other state at the lower face. At the
-    upper edge every other state must vanish relative to the target.
-    """
-    logits = _logits(x, states)
-    relative = logits[index] - np.delete(logits, index)
-    if direction == -1:
-        return bool(np.any(relative <= LOG_ODDS_FLOOR))
-    return bool(np.all(relative >= -LOG_ODDS_FLOOR))
-
-
-def population_log_odds_gradient(x: Real, states: Literal[2, 3], index: int) -> Real:
-    """Differentiate the log odds of a fixed population component."""
-    logits = _logits(x, states)
-    rest = np.arange(states) != index
-    gradient = np.zeros(states)
-    gradient[index] = 1
-    gradient[rest] = -softmax(logits[rest])
-    out = np.zeros_like(x)
-    start = 2 * states**2
-    out[start : start + states - 1] = gradient[1:]
-    return out
 
 
 def decode_wait(x: Real, states: Literal[2, 3]) -> WaitDynamics:

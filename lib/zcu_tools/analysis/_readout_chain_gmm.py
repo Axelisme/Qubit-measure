@@ -6,8 +6,6 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from ._profile_subproblem import Box
-
 # Statistic 45 estimates noise; none of the other moments depend on its power.
 FIT_MOMENTS = np.arange(49) != 44
 DEGREES = np.r_[
@@ -32,6 +30,7 @@ DEGREES = np.r_[
 ]
 
 type Real = NDArray[np.float64]
+type Box = tuple[Real, Real]
 
 
 @dataclass(frozen=True)

@@ -64,7 +64,7 @@ async def readout_chain_t1(
     Omitted fields keep Form values; explicit null passes to the field owner.
     Points → Expts sets the number of waits. Invalid Form values stop before
     acquisition. Analyze reports T1 in µs and thermal populations as fractions,
-    with intervals or bounds. Write only confirmed proposals. Save the 49 sums
+    with standard errors. Write only confirmed proposals. Save the 49 sums
     and their counts even if analysis has no result.
     """
     tab = session.open_tab(

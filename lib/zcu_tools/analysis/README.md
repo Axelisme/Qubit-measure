@@ -50,7 +50,9 @@
 
 [`readout_chain_round_sums`](readout_chain_stats.py) 按等待點加總一輪的統計量。T1 統計區塊是兩發讀出，不是參考批的 16 發 cycle。相鄰配對可以跨 cycle，不跨等待點或輪；區塊與配對的計數各自相加。用 [`readout_chain_correlation`](readout_chain_t1.py) 看無因次相關，可指定同一投影軸比較另一組 sums；相關不是激發態布居。
 
-[`fit_readout_chain_t1`](readout_chain_t1.py) 的等待軸用 µs、須等距且至少三個正等待點。J 衡量擬合模型與觀測矩的加權差異。兩態的 J 超過檢測線才試三態；`three_state_failed` 代表觸發升階但回報的是兩態，不代表沒有 f 態。先檢查 `converged` 再看區間。三態依熱布居由大至小命名 g/e/f，並按模態的布居相關振幅區分 T1/T1b；`ef_not_separable` 或 `t1_order_uncertain` 代表標籤或模態排序沒有穩定解析。只有點估計或單側界時，不視為取得雙側誤差。fitter 的 docstring 說明固定權重及零等待重試；[`IntervalEstimate`](_readout_chain_t1_profiles.py) 區分雙側 68% 區間、95% 單側界和只有點估計。
+[`fit_readout_chain_t1`](readout_chain_t1.py) 的等待時間以 µs 傳入。等待須有限且非負，至少兩點為正。不要求遞增或等距，可有重複點。第一段從統計量估計共用讀出參數與各等待點的轉移機率。第二段以轉移機率擬合鬆弛曲線。兩態的第一段殘差超過檢測線才加 f，兩個數值都在 `f_detection`。`status` 指出回報兩態或三態，`converged` 表示該模型的四次求解是否全數收斂。任一段數值失敗會指出模型及階段。
+
+壽命與熱布居各回報估計值 ± 一個標準誤。三態依熱布居由大到小命名 g、e、f；布居相關振幅較大的模態叫 T1，另一個叫 T1b。`j_per_dof` 是第二段每自由度的殘差，用來判斷鬆弛曲線與轉移機率是否相符。
 
 ### 五發讀出調參
 

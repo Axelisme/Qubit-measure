@@ -5,7 +5,9 @@ from typing import Annotated, ClassVar
 
 import numpy as np
 from matplotlib.artist import Artist
+from matplotlib.axes import Axes
 from matplotlib.container import Container
+from matplotlib.figure import Figure
 from matplotlib.transforms import ScaledTranslation
 from numpy.typing import NDArray
 from pydantic import Field
@@ -15,6 +17,7 @@ from zcu_tools.analysis.readout_chain_stats import (
     readout_chain_round_sums,
 )
 from zcu_tools.analysis.readout_chain_t1 import (
+    ReadoutChainT1PlotData,
     ReadoutChainT1Sweep,
     fit_readout_chain_t1,
     readout_chain_correlation,
@@ -248,7 +251,7 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         *,
         plots: Plots,
     ) -> ReadoutChainT1Analysis:
-        """Fit the saved sums and draw the fitted correlation and interval report.
+        """Fit the saved sums and show the correlation, populations and standard errors.
 
         Options must be None. No configuration or hardware is needed. Invalid
         sweep data, fitting failures and non-finite report values propagate.
@@ -260,77 +263,111 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         report = report_readout_chain_t1(fit)
         plot = fit.plot
 
-        fig, ax = plots.subplots(num="fit", figsize=(12, 9))
-        ax.set(
-            title="Readout-chain T1",
-            xlabel="Wait τ (µs)",
-            ylabel="Read-pair correlation r(τ)",
+        fig, placeholder = plots.subplots(
+            num="fit", figsize=(12, 9), layout="constrained"
         )
-        handles: list[Artist | Container]
-        if plot.errors is None:
-            (dots,) = ax.plot(
-                plot.waits_us, plot.dots, "o", color="C0", label="Measured"
-            )
-            handles = [dots]
-        else:
-            errorbars = ax.errorbar(
-                plot.waits_us,
-                plot.dots,
-                yerr=plot.errors,
-                fmt="o",
-                color="C0",
-                label="Measured",
-            )
-            handles = [errorbars]
-        handles.extend(
-            ax.plot(plot.line_waits_us, plot.line, color="C1", label="Model fit")
-        )
-        if plot.single_decay is not None:
-            mode, curve = plot.single_decay
-            handles.extend(
+        placeholder.remove()
+        grid = fig.add_gridspec(2, 2)
+        correlation = fig.add_subplot(grid[0, :])
+        left = fig.add_subplot(grid[1, 0])
+        right = fig.add_subplot(grid[1, 1], sharey=left)
+
+        # Each row of the transition matrix conditions on the state before the wait.
+        states = "ge" if report.thermal_populations.f is None else "gef"
+        for start, ax in enumerate((left, right)):
+            for end, state in enumerate(states):
+                color = ("tab:blue", "tab:red", "tab:green")[end]
+                ax.errorbar(
+                    plot.waits_us,
+                    plot.transition_probabilities[:, start, end],
+                    yerr=plot.transition_stderr[:, start, end],
+                    fmt="o",
+                    ms=4.5,
+                    color=color,
+                    label=f"P({state})",
+                )
                 ax.plot(
                     plot.line_waits_us,
-                    curve,
-                    "--",
-                    color="C1",
-                    label=f"{mode} decay alone",
+                    plot.transition_curve[:, start, end],
+                    color=color,
                 )
-            )
-        note = ax.annotate(
-            result_box(report),
-            xy=(1, 1),
-            xycoords="axes fraction",
-            xytext=(-10, -10),
-            textcoords="offset points",
-            ha="right",
-            va="top",
-            multialignment="left",
-            fontsize=10,
-            bbox={
-                "boxstyle": "round,pad=0.4",
-                "facecolor": "white",
-                "edgecolor": "0.8",
-            },
-        )
-        # Measure the box once, then use a DPI-independent offset below it.
-        fig.draw_without_rendering()
-        patch = note.get_bbox_patch()
-        assert patch is not None
-        box = patch.get_window_extent()
-        offset = ScaledTranslation(
-            (box.x1 - ax.bbox.x1) / fig.dpi,
-            (box.y0 - ax.bbox.y1) / fig.dpi - 5 / 72,
-            fig.dpi_scale_trans,
-        )
-        ax.legend(
-            handles=handles,
-            loc="upper right",
-            bbox_to_anchor=(1, 1),
-            bbox_transform=ax.transAxes + offset,
-            borderaxespad=0,
-        )
+            ax.set(title=f"Starting in {states[start]}", xlabel="Wait τ (µs)")
+        left.set_ylabel("Population after the wait")
+        left.legend(loc="center right")
+        _plot_correlation(fig, correlation, plot, report)
         fig.show()
         return report
+
+
+def _plot_correlation(
+    fig: Figure, ax: Axes, plot: ReadoutChainT1PlotData, report: ReadoutChainT1Analysis
+) -> None:
+    ax.set(
+        title="Readout-chain T1",
+        xlabel="Wait τ (µs)",
+        ylabel="Read-pair correlation r(τ)",
+    )
+    handles: list[Artist | Container]
+    if plot.errors is None:
+        (dots,) = ax.plot(plot.waits_us, plot.dots, "o", color="C0", label="Measured")
+        handles = [dots]
+    else:
+        errorbars = ax.errorbar(
+            plot.waits_us,
+            plot.dots,
+            yerr=plot.errors,
+            fmt="o",
+            color="C0",
+            label="Measured",
+        )
+        handles = [errorbars]
+    handles.extend(
+        ax.plot(plot.line_waits_us, plot.line, color="C1", label="Model fit")
+    )
+    if plot.single_decay is not None:
+        mode, curve = plot.single_decay
+        handles.extend(
+            ax.plot(
+                plot.line_waits_us,
+                curve,
+                "--",
+                color="C1",
+                label=f"{mode} decay alone",
+            )
+        )
+    note = ax.annotate(
+        result_box(report),
+        xy=(1, 1),
+        xycoords="axes fraction",
+        xytext=(-10, -10),
+        textcoords="offset points",
+        ha="right",
+        va="top",
+        multialignment="left",
+        fontsize=10,
+        bbox={
+            "boxstyle": "round,pad=0.4",
+            "facecolor": "white",
+            "edgecolor": "0.8",
+        },
+    )
+    # Measure the box once, then use a DPI-independent offset below it.
+    fig.draw_without_rendering()
+    patch = note.get_bbox_patch()
+    assert patch is not None
+    box = patch.get_window_extent()
+    offset = ScaledTranslation(
+        (box.x1 - ax.bbox.x1) / fig.dpi,
+        (box.y0 - ax.bbox.y1) / fig.dpi - 5 / 72,
+        fig.dpi_scale_trans,
+    )
+    ax.legend(
+        handles=handles,
+        loc="upper right",
+        bbox_to_anchor=(1, 1),
+        bbox_transform=ax.transAxes + offset,
+        borderaxespad=0,
+    )
 
 
 def _unpack_sums(data: NDArray[np.float64]) -> ReadoutChainSums:

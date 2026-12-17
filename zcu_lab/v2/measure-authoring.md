@@ -562,9 +562,9 @@ Core 回傳分析品質，圖依 [R3b](figure-style.md#r3b結果旁寫-fit-品�
 
 兩個 service 都把 proposals 交給 `WritebackService.create_draft`。`analysis_stage` 只呼叫 core，不經 adapter，也不建立 draft。
 
-[Readout-chain T1](readout_chain_t1/guide.md) 的寫回候選是 `$qubit.t1`（µs）、`$qubit.ext.thermal_e_population` 與三態結果的 `$qubit.ext.thermal_f_population`（分數）。雙側 68% 區間用點估計，誤差填區間寬度的一半，預設勾選。只有上限時也用點估計，誤差留空，預設不勾選。`note` 在單位後附 `; point estimate; one-sided 95% upper limit {上限}`，上限取三位有效數字，單位與值相同。只有下限或未定出則不提出。熱布居的 e/f 標籤分不開時，候選照提，`note` 附警告。
+[Readout-chain T1](readout_chain_t1/guide.md) 的寫回候選是 `$qubit.t1`（µs）、`$qubit.ext.thermal_e_population` 與三態結果的 `$qubit.ext.thermal_f_population`（分數）。各候選帶估計值與一個標準誤，說明與 `note` 都是 `{標籤} ({單位}) — {Status}`。熱布居預先勾選。T1 的標準誤不大於 T1 才預先勾選。未收斂時仍提出這些候選。
 
-有裝置快照、已綁定 `$qubit`、且會提出 `$qubit.t1` 時，另提出預設勾選的 T1 樣本紀錄。`t1_us` 是點估計，`t1_err_us` 是雙側區間寬度的一半。只有上限時 `t1_err_us` 為 null，`t1_upper95_us` 填上限（µs）。雙側區間時 `t1_upper95_us` 為 null。
+有裝置快照且已綁定 `$qubit` 時，另提出 T1 樣本紀錄。`t1_us` 是估計值，`t1_err_us` 是標準誤，兩者都以 µs 保存。樣本紀錄的預選狀態跟 T1 相同。
 
 已分類 counts 的 Analyze 只可使用該次保存的 confusion matrix。Saved-matrix reader 處理奇異矩陣；數值 solver 若發現有效點解成非有限值，整次回到分類比例。兩種情形各警告一次，不因只缺 shot SEM 取消校正。畫圖、摘要和寫回使用同一份分析資料，不各自重新判斷校正。Raman 與 STIRAP 的 Run 仍要求 centroid3，Analyze 只要完整 saved cfg 與合規 counts 即可在缺 classifier 時出圖；錯型仍拒絕。
 
