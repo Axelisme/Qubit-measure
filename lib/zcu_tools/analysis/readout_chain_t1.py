@@ -3,11 +3,42 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from time import perf_counter
 
 import numpy as np
 from numpy.typing import NDArray
+from threadpoolctl import threadpool_limits
 
-from ._readout_chain_model import pair_moments
+from ._readout_chain_gmm import Real, average_covariances
+from ._readout_chain_model import (
+    ReadoutParameters,
+    ReadoutSchedule,
+    finite_sums,
+    gth_stationary,
+    pair_moments,
+    projected_pair_moments,
+)
+from ._readout_chain_stage_one import (
+    TransitionFit,
+    detection_line,
+    fit_transitions,
+    off_diagonal,
+    segment_covariances,
+)
+from ._readout_chain_stage_two import (
+    LinearizedTransitions,
+    TransitionCurve,
+    align_readout,
+    fit_curve,
+)
+from ._readout_chain_t1_wait import (
+    LOG_ODDS_FLOOR,
+    PROBABILITY_FLOOR,
+    RATE_CAP,
+    WaitDynamics,
+    decode_wait,
+    population_mode_order,
+)
 from .failure import AnalysisFailed
 from .readout_chain_stats import ReadoutChainSums
 
@@ -78,7 +109,7 @@ class ReadoutChainT1PlotData:
     dots: NDArray[np.float64]
     """Dimensionless measured correlations redrawn from the relaxed start, per wait."""
     errors: NDArray[np.float64] | None
-    """Standard errors of those correlations, or None if covariance is unavailable."""
+    """Standard errors propagated from finite-segment covariance, or None if unavailable."""
     line_waits_us: NDArray[np.float64]
     """241 waits in µs across the sweep range."""
     line: NDArray[np.float64]
@@ -135,7 +166,8 @@ def fit_readout_chain_t1(sweep: ReadoutChainT1Sweep) -> ReadoutChainT1Fit:
     """Fit T1 and thermal populations from waits in µs and their accumulated sums.
 
     Invalid input raises ValueError. Numerical failure raises AnalysisFailed
-    with the failing model and stage. The two-stage solver is not connected yet.
+    with the failing model and stage. Nonconvergence alone returns estimates
+    and standard errors with converged=False.
     """
     waits = sweep.waits_us
     if waits.ndim != 1 or not np.isfinite(waits).all():
@@ -144,7 +176,148 @@ def fit_readout_chain_t1(sweep: ReadoutChainT1Sweep) -> ReadoutChainT1Fit:
         raise ValueError("Readout-chain T1 waits must be nonnegative")
     if np.count_nonzero(waits > 0) < 2:
         raise ValueError("Readout-chain T1 needs at least two positive waits")
-    raise AnalysisFailed("Readout-chain T1 two-stage fitting is not connected yet")
+    if sweep.sums.sums.ndim != 2 or len(sweep.sums.sums) != len(waits):
+        raise ValueError("Expected one row of 49 readout-chain sums per wait")
+    # These small matrix solves spend more time dispatching BLAS threads than doing work.
+    started = perf_counter()
+    with threadpool_limits(limits=1, user_api="blas"):
+        return _fit_sweep(sweep, started)
+
+
+def _fit_sweep(sweep: ReadoutChainT1Sweep, started: float) -> ReadoutChainT1Fit:
+    longest = int(np.argmax(sweep.waits_us))
+    states = 2
+    try:
+        free = fit_transitions(sweep.sums, states, longest)
+    except (ArithmeticError, np.linalg.LinAlgError) as exc:
+        raise AnalysisFailed(f"Two-state readout-chain T1 stage one: {exc}") from exc
+    detection = FDetection(free.j, detection_line(len(sweep.waits_us)))
+    if detection.j > detection.line:
+        raise AnalysisFailed(
+            "Three-state readout-chain T1 stage one is not connected yet"
+        )
+    try:
+        return _fit_relaxation(sweep, free, longest, states, detection, started)
+    except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
+        raise AnalysisFailed(f"Two-state readout-chain T1 stage two: {exc}") from exc
+
+
+@dataclass(frozen=True)
+class _RelaxationCurve:
+    """Detailed-balance curve expressed in the free transitions' IQ labels."""
+
+    waits: Real
+    states: int
+    order: NDArray[np.intp]
+
+    def dynamics(self, x: Real) -> WaitDynamics:
+        return decode_wait(x, self.states)
+
+    def physical_curve(self, population: Real, longest_wait: float) -> TransitionCurve:
+        p = np.maximum(population[self.order], PROBABILITY_FLOOR)
+        i, j = off_diagonal(self.states)
+        inv = np.argsort(self.order)
+        a, b = inv[i], inv[j]
+        rates = len(i) // 2
+        start = np.r_[
+            np.log(p[1:] / p[0]), np.full(rates, (1 / RATE_CAP) / longest_wait)
+        ]
+        bounds = (
+            np.r_[
+                np.full(self.states - 1, LOG_ODDS_FLOOR),
+                np.full(rates, PROBABILITY_FLOOR),
+            ],
+            np.r_[np.full(self.states - 1, -LOG_ODDS_FLOOR), np.ones(rates)],
+        )
+
+        def jacobian(x: Real) -> Real:
+            grad = self.dynamics(x).transition_jacobian(self.waits)
+            return grad[:, :, a, b].reshape(len(x), -1).T
+
+        return TransitionCurve(
+            start,
+            bounds,
+            lambda x: self.dynamics(x).transitions(self.waits)[:, a, b].ravel(),
+            jacobian,
+        )
+
+
+def _fit_relaxation(
+    sweep: ReadoutChainT1Sweep,
+    free: TransitionFit,
+    longest: int,
+    states: int,
+    detection: FDetection,
+    started: float,
+) -> ReadoutChainT1Fit:
+    waits = sweep.waits_us
+    population = gth_stationary(
+        free.schedule.between_pairs[longest], np.full(states, 1 / states)
+    )
+    curve = _RelaxationCurve(waits, states, np.argsort(-population, kind="stable"))
+    physical = curve.physical_curve(population, float(waits[longest]))
+    result = fit_curve(free, physical)
+    dynamics = curve.dynamics(result.x)
+    aligned = align_readout(free, physical.entries(result.x))
+    # Internal population order is just the starting guess; label by the fitted values.
+    rank = np.argsort(-dynamics.p, kind="stable")
+    names = "gef"[:states]
+    labels = curve.order[rank]
+    inverse = np.argsort(curve.order)
+    transitions = dynamics.transitions(waits)
+    schedule = ReadoutSchedule(
+        transitions[:, inverse][:, :, inverse],
+        dynamics.p[inverse],
+        sweep.sums.block_counts,
+        sweep.sums.pair_counts,
+    )
+    readout = free.readout_at(aligned.x, schedule)
+    physical_readout = _permute_readout(readout, curve.order)
+    rates, vectors, similarity = dynamics.spectrum()
+    modes, shares = population_mode_order(
+        physical_readout, dynamics.p, vectors, similarity
+    )
+    lifetime = _lifetimes(dynamics, rates, vectors, similarity, result.covariance)
+    second = int(modes[1]) if states > 2 else None
+    share = float(shares[1]) if second is not None else None
+    single = None
+    if second is not None and share is not None and share >= T1B_DISPLAY_SHARE:
+        single = (
+            ("T1", int(modes[0]))
+            if lifetime[modes[0]].estimate > lifetime[second].estimate
+            else ("T1b", second)
+        )
+    plot = _fit_plot(
+        sweep,
+        readout,
+        schedule,
+        free.counts,
+        _PlotCurve(dynamics, rank, labels, rates, vectors[inverse], single),
+        aligned,
+    )
+    ranked_readout = _permute_readout(readout, labels)
+    return ReadoutChainT1Fit(
+        status=ReadoutChainT1Status.TWO_STATE
+        if states == 2
+        else ReadoutChainT1Status.THREE_STATE,
+        converged=free.converged and result.converged,
+        t1_us=lifetime[modes[0]],
+        t1b_us=None if second is None else lifetime[second],
+        t1b_share=share,
+        thermal_populations={
+            label: _fitted_value(
+                float(dynamics.p[i]), dynamics.dp[:, i], result.covariance
+            )
+            for label, i in zip(names, rank, strict=True)
+        },
+        wait_rates_per_us=_labeled_rates(dynamics.q[np.ix_(rank, rank)], names),
+        readout=_report_readout(ranked_readout, names),
+        j_per_dof=result.j / result.dof,
+        f_visibility=_visibility(ranked_readout) if states > 2 else None,
+        f_detection=detection,
+        elapsed_s=perf_counter() - started,
+        plot=plot,
+    )
 
 
 @dataclass(frozen=True)
@@ -224,3 +397,155 @@ def _project_correlation(
         out=np.full_like(mean, np.nan),
         where=paired & (variance > roundoff),
     )
+
+
+def _fitted_value(value: float, gradient: Real, covariance: Real) -> FittedValue:
+    stderr = float(np.sqrt(max(gradient @ covariance @ gradient, 0)))
+    if not np.isfinite(value) or not np.isfinite(stderr):
+        raise ArithmeticError("Nonfinite estimate or standard error")
+    return FittedValue(value, stderr)
+
+
+def _lifetimes(
+    wait: WaitDynamics, rates: Real, vectors: Real, similarity: Real, covariance: Real
+) -> list[FittedValue]:
+    # The eigenvalue derivative is vᵀ S (dQ) S⁻¹ v. Derivatives of S as it
+    # changes with the thermal population cancel in that diagonal element.
+    gradients = np.diagonal(
+        vectors.T @ (wait.dq * similarity) @ vectors, axis1=1, axis2=2
+    ).T
+    return [
+        _fitted_value(float(-1 / rate), gradient / rate**2, covariance)
+        for rate, gradient in zip(rates[:-1], gradients[:-1], strict=True)
+    ]
+
+
+def _labeled_rates(matrix: Real, names: str) -> dict[str, float]:
+    i, j = off_diagonal(len(names))
+    return {names[a] + names[b]: float(matrix[a, b]) for a, b in zip(i, j, strict=True)}
+
+
+def _permute_readout(
+    readout: ReadoutParameters, order: NDArray[np.intp]
+) -> ReadoutParameters:
+    pair = np.ix_(order, order)
+    return ReadoutParameters(
+        readout.centers[order],
+        readout.generator[pair],
+        readout.flip[pair],
+        readout.noise_power,
+    )
+
+
+def _report_readout(readout: ReadoutParameters, names: str) -> ReadoutChainReadout:
+    return ReadoutChainReadout(
+        {
+            name: (float(z.real), float(z.imag))
+            for name, z in zip(names, readout.centers, strict=True)
+        },
+        float(np.sqrt(readout.noise_power / 2)),
+        _labeled_rates(readout.generator, names),
+        _labeled_rates(readout.flip, names),
+    )
+
+
+def _visibility(readout: ReadoutParameters) -> float:
+    g, e, f = readout.centers
+    segment = e - g
+    fraction = np.clip(((f - g) * segment.conjugate()).real / abs(segment) ** 2, 0, 1)
+    return float(abs(f - g - fraction * segment) / np.sqrt(readout.noise_power / 2))
+
+
+@dataclass(frozen=True)
+class _PlotCurve:
+    """Wait curve, thermal rank, and IQ-label modes used to render correlations."""
+
+    dynamics: WaitDynamics
+    rank: NDArray[np.intp]
+    labels: NDArray[np.intp]
+    rates: Real
+    vectors: Real
+    single: tuple[str, int] | None
+
+    def correlation_amplitudes(
+        self, readout: ReadoutParameters, p: Real, angle: float
+    ) -> Real:
+        transition, mean, square = projected_pair_moments(readout, angle)
+        # Normalize the thermally prepared first pair by its variance; only
+        # the wait changes between that pair and the second pair.
+        first = p @ mean
+        center = float(first.sum())
+        centered = first - center * (p @ transition)
+        variance = float((p @ square).sum()) - center**2
+        root = np.sqrt(p)
+        vectors = self.vectors[:, :-1]
+        # IQ projection amplitudes differ from the population-correlation
+        # amplitudes that name the reported lifetimes.
+        return (
+            ((centered / root) @ vectors)
+            * (vectors.T @ (root * mean.sum(axis=1)))
+            / variance
+        )
+
+
+def _fit_plot(
+    sweep: ReadoutChainT1Sweep,
+    readout: ReadoutParameters,
+    schedule: ReadoutSchedule,
+    counts: Real,
+    curve: _PlotCurve,
+    aligned: LinearizedTransitions,
+) -> ReadoutChainT1PlotData:
+    waits = sweep.waits_us
+    measured = readout_chain_correlation(sweep.sums)
+    amplitudes = curve.correlation_amplitudes(
+        readout, schedule.initial, measured.axis_angle
+    )
+    rates = curve.rates[:-1]
+    line_waits = np.linspace(waits.min(), waits.max(), 241)
+    decays = np.exp(line_waits[:, None] * rates) * amplitudes
+    relaxed = np.exp(waits[:, None] * rates) @ amplitudes
+    single = (
+        None if curve.single is None else (curve.single[0], decays[:, curve.single[1]])
+    )
+    model = finite_sums(readout, schedule) / counts
+    projection = _projection_weights(measured.axis_angle)
+    model_r = _project_correlation(
+        model, projection, sweep.sums.block_counts, sweep.sums.pair_counts > 0
+    )
+    ratio = np.divide(
+        relaxed, model_r, out=np.full_like(relaxed, np.nan), where=model_r != 0
+    )
+    covariance = average_covariances(
+        segment_covariances(readout, schedule),
+        counts,
+        schedule.block_counts.astype(np.float64),
+    )
+    errors = _correlation_errors(model, projection, model_r, covariance)
+    transition_curve = curve.dynamics.transitions(line_waits)[:, curve.rank][
+        :, :, curve.rank
+    ]
+    return ReadoutChainT1PlotData(
+        waits,
+        measured.r * ratio,
+        errors * np.abs(ratio),
+        line_waits,
+        decays.sum(axis=1),
+        single,
+        aligned.probabilities[:, curve.labels][:, :, curve.labels],
+        aligned.stderr[:, curve.labels][:, :, curve.labels],
+        transition_curve,
+    )
+
+
+def _correlation_errors(
+    means: Real, projection: Real, r: Real, covariance: Real
+) -> Real:
+    mean, _, square = (means @ projection.T).T
+    shift = 2 * mean[:, None] * projection[0]
+    d_covariance = projection[1] - shift
+    d_variance = projection[2] - shift
+    variance = np.where(np.isfinite(r), square - mean**2, np.nan)
+    gradient = (d_covariance - r[:, None] * d_variance) / variance[:, None]
+    sampling_variance = np.einsum("pi,pij,pj->p", gradient, covariance, gradient)
+    return np.sqrt(np.maximum(sampling_variance, 0))

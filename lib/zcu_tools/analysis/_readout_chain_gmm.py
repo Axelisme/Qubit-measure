@@ -8,26 +8,6 @@ from numpy.typing import NDArray
 
 # Statistic 45 estimates noise; none of the other moments depend on its power.
 FIT_MOMENTS = np.arange(49) != 44
-DEGREES = np.r_[
-    3,
-    3,
-    4,
-    4,
-    np.tile(np.repeat([2, 3, 3, 4], 4), 2),
-    1,
-    1,
-    2,
-    2,
-    1,
-    1,
-    2,
-    2,
-    2,
-    4,
-    4,
-    4,
-    4,
-]
 
 type Real = NDArray[np.float64]
 type Box = tuple[Real, Real]
@@ -61,8 +41,8 @@ def average_covariances(per_block: Real, counts: Real, blocks: Real) -> Real:
 
     Pass per_block as (points, 49, 49), counts as positive term counts
     (points, 49), and blocks as total block counts (points,). The per-block
-    quantity is a long-run limit or a finite-round covariance divided by its
-    block length. Multiply by total blocks and divide by the term counts on
+    quantity is a finite-round covariance divided by its block length.
+    Multiply by total blocks and divide by the term counts on
     both statistic axes. Return (points, 49, 49) in the same statistic order.
     """
     return per_block * blocks[:, None, None] / (counts[:, :, None] * counts[:, None, :])

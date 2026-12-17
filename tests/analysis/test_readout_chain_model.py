@@ -277,32 +277,6 @@ def test_finite_covariance_matches_enumerated_paths(
     assert_allclose(actual, expected, rtol=1e-12, atol=2e-13)
 
 
-def test_long_run_covariance_counts_both_ways_adjacent_pairs_overlap() -> None:
-    # Identical centers leave independent read values even though the state mixes.
-    center = 0.4 + 0.8j
-    noise = 0.7
-    readout = model.ReadoutParameters(
-        np.full(2, center), np.zeros((2, 2)), np.eye(2), noise
-    )
-    cov = model.long_run_covariances(readout, np.full((1, 2, 2), 0.5))
-    assert cov.shape == (1, 49, 49)
-    assert_allclose(cov[0], cov[0].T, atol=1e-13)
-
-    # Re(z1), Re(u conjugate(u_next)), Re(u^4), where u = (z1 + z2) / 2.
-    # The paired statistic shares one block at lag one in either direction.
-    v = noise / 4
-    assert_allclose(cov[0, 4, 4], 2 * v**2 + 4 * v * abs(center) ** 2, rtol=1e-12)
-    assert_allclose(cov[0, 36, 4], 2 * v * center.real, rtol=1e-12)
-    assert_allclose(cov[0, 36, 36], noise / 2, rtol=1e-12)
-    # Centered complex Gaussian powers are orthogonal; the real part takes
-    # half of the resulting complex variance.
-    fourth_power_variance = 0.5 * sum(
-        comb(4, k) ** 2 * abs(center) ** (8 - 2 * k) * factorial(k) * (noise / 2) ** k
-        for k in range(1, 5)
-    )
-    assert_allclose(cov[0, 2, 2], fourth_power_variance, rtol=1e-12)
-
-
 def test_finite_covariance_includes_static_gaussian_noise_and_round_mixture() -> None:
     centers = np.array([0.4 + 0.2j, 1.3 - 0.7j], dtype=np.complex128)
     initial = np.array([0.7, 0.3])
@@ -355,46 +329,6 @@ def test_finite_covariance_preserves_in_phase_noise_with_large_offset() -> None:
     # The two states have the same I center. The only I variance in the sum
     # of first reads is independent Gaussian noise, 1/2 per block.
     assert_allclose(covariance[36, 36], blocks / 2, rtol=1e-10, atol=0)
-
-
-def test_finite_covariance_per_block_approaches_long_run_when_mixed() -> None:
-    readout = model.ReadoutParameters(
-        np.array([0.4 + 0.2j, 1.3 - 0.7j]),
-        np.array([[-0.03, 0.03], [0.11, -0.11]]),
-        np.array([[0.91, 0.09], [0.16, 0.84]]),
-        0.5,
-    )
-    initial = np.array([0.2, 0.8])  # deliberately not stationary
-    stationary = model.long_run_covariances(readout, np.eye(2)[None])[0]
-    shorter, longer = (1024, 16384)
-    early = model.finite_covariance(readout, np.eye(2), initial, shorter) / shorter
-    late = model.finite_covariance(readout, np.eye(2), initial, longer) / longer
-
-    scale = np.sqrt(np.diag(stationary))
-    normalization = np.outer(scale, scale)
-    early_error = np.max(np.abs(early - stationary) / normalization)
-    late_error = np.max(np.abs(late - stationary) / normalization)
-    assert late_error < early_error / 8
-    assert late_error < 5e-4
-
-
-def test_long_run_covariance_includes_the_slow_chain_tail() -> None:
-    readout = model.ReadoutParameters(
-        np.array([0j, 1 + 0j]), np.zeros((2, 2)), np.eye(2), 0.0
-    )
-    eps = np.array([0.32, 1e-12])
-    p = 0.25
-    up, down = p * eps, (1 - p) * eps
-    transitions = np.array([[1 - up, up], [down, 1 - down]]).transpose(2, 0, 1)
-
-    # Both reads show the latent state exactly. Cov(S_i, S_(i+h)) equals
-    # p(1-p)(1-eps)^h; summing over both directions gives the inflation below.
-    cov = model.long_run_covariances(readout, transitions)
-    assert_allclose(cov[:, 36, 36], p * (1 - p) * (2 / eps - 1), rtol=1e-12)
-
-    transitions[1] = np.eye(2)
-    with pytest.raises(ValueError, match="point 1.*no unique stationary distribution"):
-        model.long_run_covariances(readout, transitions)
 
 
 def _perturbed_sums(

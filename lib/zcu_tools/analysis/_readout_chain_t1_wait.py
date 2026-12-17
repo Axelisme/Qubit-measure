@@ -1,9 +1,9 @@
 """Detailed-balance waits and their derivatives in the T1 fit coordinates."""
 
 from dataclasses import dataclass
-from typing import Literal
 
 import numpy as np
+from numpy.typing import NDArray
 from scipy.linalg import expm
 from scipy.special import softmax
 
@@ -57,15 +57,10 @@ class WaitDynamics:
         return (vectors @ (directions[:, None] * frechet) @ vectors.T) / similarity
 
 
-def _logits(x: Real, states: Literal[2, 3]) -> Real:
-    start = 2 * states**2
-    return np.r_[0.0, x[start : start + states - 1]]
-
-
-def decode_wait(x: Real, states: Literal[2, 3]) -> WaitDynamics:
-    """Decode the trailing population log odds and pairwise relaxation fractions."""
+def decode_wait(x: Real, states: int) -> WaitDynamics:
+    """Decode n−1 population log ratios followed by the pairwise rate fractions."""
     logit_dirs = np.eye(states)[:, 1:]
-    p = softmax(_logits(x, states))
+    p = softmax(np.r_[0.0, x[: states - 1]])
     left, right = np.triu_indices(states, k=1)
     fractions = x[-left.size :]
     dp = np.zeros((states - 1 + left.size, states))
@@ -88,12 +83,11 @@ def decode_wait(x: Real, states: Literal[2, 3]) -> WaitDynamics:
 
 def population_mode_order(
     readout: ReadoutParameters, p: Real, vectors: Real, similarity: Real
-) -> tuple[int, int, float]:
-    """Order the two nonstationary branches by absolute population-correlation amplitude."""
+) -> tuple[NDArray[np.intp], Real]:
+    """Return nonstationary mode indices and fractions in descending population-correlation amplitude."""
     read = expm(readout.generator) @ readout.flip
     s0 = p @ read @ read
     covariance = np.diag(s0) - np.outer(s0, s0)
-    amplitudes = np.abs(np.diag(vectors.T @ (covariance * similarity) @ vectors)[:2])
-    primary = int(np.argmax(amplitudes))
-    secondary = 1 - primary
-    return primary, secondary, float(amplitudes[secondary] / amplitudes.sum())
+    amplitudes = np.abs(np.diag(vectors.T @ (covariance * similarity) @ vectors)[:-1])
+    order = np.argsort(-amplitudes, kind="stable")
+    return order, amplitudes[order] / amplitudes.sum()

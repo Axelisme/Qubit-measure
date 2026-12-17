@@ -146,47 +146,6 @@ def finite_sums_jacobian(
     return _evaluate_sweep(readout, schedule, directions)
 
 
-class ReadoutCovarianceUnavailable(ValueError):
-    """A valid readout chain has no unique stationary law for its covariance."""
-
-
-def long_run_covariances(readout: ReadoutParameters, between_pairs: _Real) -> _Real:
-    """Return (points, 49, 49) covariances of stationary sums per block.
-
-    Pass the common readout and one row-stochastic (states, states) transition
-    before each two-read block at each point, as in ReadoutSchedule. Returns
-    the limit of the covariance of the sum divided by the block count, including
-    lagged covariance from the chain and from overlapping neighboring pairs.
-    Point boundaries and cross-point covariance are not part of this limit.
-    Raise ValueError for invalid inputs or ReadoutCovarianceUnavailable if a
-    point's spanning-tree weights sum to zero (no unique stationary law).
-    Block diagonals are assumed positive; no separate mixing test is run.
-    """
-    states = _require_readout(readout)
-    _require_between_pairs(between_pairs, states)
-    plan = _covariance_plan()
-    # No parameter directions are needed for the covariance.
-    block_ops = _block_operators(readout, plan.operators, None).value
-    count = len(_features().polynomials)
-    singles = between_pairs[:, None] @ block_ops[:count]
-    trees = np.stack([_tree_weights(point[0]) for point in singles])
-    totals = trees.sum(axis=-1)
-    for point, total in enumerate(totals):
-        if total == 0:
-            raise ReadoutCovarianceUnavailable(
-                f"Block chain at point {point} has no unique stationary distribution"
-            )
-    joint = block_ops[count:][plan.joint]
-    return np.stack(
-        [
-            _point_covariance(operators, drive @ joint, weights, float(total))
-            for operators, drive, weights, total in zip(
-                singles, between_pairs, trees, totals, strict=True
-            )
-        ]
-    )
-
-
 def finite_covariance(
     readout: ReadoutParameters, between_pairs: _Real, initial: _Real, blocks: int
 ) -> _Real:
@@ -276,37 +235,62 @@ def sweep_from_blocks(
     d_wait: _Real | None,
     d_initial: _Real | None,
     *,
-    separate_directions: bool = False,
+    local_waits: bool = False,
 ) -> FiniteSumsJacobian:
-    """Internal fast path for a validated schedule and reusable readout operators."""
+    """Evaluate a validated schedule from reusable readout operators.
+
+    With local_waits, pass d_wait as (local directions, 1, states, states).
+    The derivative columns then consist of the readout directions, one group
+    of local directions per point, and the remaining round-start directions.
+    Otherwise readout and wait derivatives both span the same columns.
+    """
     rounds, lengths = exposure
     wait = schedule.between_pairs
     bank = _pack_blocks(blocks.value)
     value = wait @ bank
+    states = schedule.initial.size
+    initial_grad = np.empty((0, states)) if d_initial is None else d_initial
     if d_wait is None:
         grad = np.empty((0, *value.shape))
     else:
-        bank_grad = _pack_blocks(blocks.grad)[:, None]
-        # In fit coordinates the readout and wait directions are disjoint. Write
-        # them straight into the packed bank, without copying and transposing it.
-        if separate_directions:
-            n_read = len(bank_grad)
-            grad = np.empty((n_read + len(d_wait), *value.shape))
-            np.matmul(wait, bank_grad, out=grad[:n_read])
-            np.matmul(d_wait, bank, out=grad[n_read:])
+        read_grad = wait @ _pack_blocks(blocks.grad)[:, None]
+        wait_grad = d_wait @ bank
+        if local_waits:
+            local_shape = (len(wait_grad), *value.shape)
+            grad = np.concatenate((read_grad, np.broadcast_to(wait_grad, local_shape)))
         else:
-            grad = d_wait @ bank + wait @ bank_grad
-    states = schedule.initial.size
-    if d_initial is None:
-        d_initial = np.empty((0, states))
+            grad = read_grad + wait_grad
+    rewards, reward_grad = _sweep_rewards(value, grad, _sweep_reward_plan())
+    transition_grad = grad[..., :states]
+    if local_waits:
+        # Only the moment derivatives after splicing can couple different points.
+        # Form local block products before inserting their otherwise zero columns.
+        n_read = len(blocks.grad)
+        reward_grad = _expand_local_columns(reward_grad, n_read, len(initial_grad))
+        transition_grad = _expand_local_columns(
+            transition_grad, n_read, len(initial_grad)
+        )
     sums, derivative = splice_segments(
-        (value[..., :states], np.ascontiguousarray(grad[..., :states].swapaxes(0, 1))),
+        (value[..., :states], np.ascontiguousarray(transition_grad.swapaxes(0, 1))),
         lengths,
-        (schedule.initial, d_initial),
-        _sweep_rewards(value, grad, _sweep_reward_plan()),
+        (schedule.initial, initial_grad),
+        (rewards, reward_grad),
         pair_moments(),
     )
     return FiniteSumsJacobian(rounds * sums, rounds * derivative.transpose(1, 2, 0))
+
+
+def _expand_local_columns(grad: _Real, read_columns: int, variables: int) -> _Real:
+    """Scatter each point's own derivatives into the combined fit coordinates."""
+    local_columns = len(grad) - read_columns
+    points = grad.shape[1]
+    expanded = np.zeros((variables, *grad.shape[1:]))
+    expanded[:read_columns] = grad[:read_columns]
+    local = read_columns + np.arange(points * local_columns).reshape(
+        points, local_columns
+    )
+    expanded[local.T, np.arange(points)[None, :]] = grad[read_columns:]
+    return expanded
 
 
 def _pack_blocks(blocks: _Real) -> _Real:
@@ -882,41 +866,6 @@ def _covariance_plan() -> _CovariancePlan:
     return _CovariancePlan(_compile_polynomials(singles + products), joint)
 
 
-def _point_covariance(
-    singles: _Real, joint: _Real, trees: _Real, total: float
-) -> _Real:
-    """Sum lag covariances for one stationary point."""
-    stationary = trees / total
-    features = _features()
-    left, right = features.left, features.right
-    # Lag zero shares both blocks; lag one shares only the middle block.
-    zero = np.einsum(
-        "i,abij,abjk->ab",
-        stationary,
-        joint[left[:, None], left],
-        joint[right[:, None], right],
-    )
-    one = np.einsum(
-        "ai,abij,bj->ab",
-        stationary @ singles[left],
-        joint[right[:, None], left],
-        singles[right].sum(axis=-1),
-    )
-    collect = features.collect
-    reward = np.einsum("ft,tij->fij", collect, singles[left] @ singles[right])
-    after_reward = stationary @ reward
-    expected = after_reward.sum(axis=-1)
-    outer = np.outer(expected, expected)
-    at_zero = collect @ zero @ collect.T - outer
-    # From lag two onward the two rewards are disjoint, with M^(lag-2)
-    # between their supports. Centering by the stationary projector sums them.
-    tail = _centered_lag_tail(singles[0], stationary, trees)
-    forward = (
-        collect @ one @ collect.T - outer + after_reward @ tail @ reward.sum(axis=-1).T
-    )
-    return (at_zero + at_zero.T) * 0.5 + forward + forward.T
-
-
 def _finite_point_covariance(
     operators: _Real, joint: _Real, initial: _Real, blocks: int
 ) -> _Real:
@@ -974,27 +923,3 @@ def _finite_point_covariance(
     ) @ end_reward.sum(axis=-1).T
     forward = adjacent + disjoint
     return (same + same.T) / 2 + forward + forward.T - np.outer(mean, mean)
-
-
-def _centered_lag_tail(transition: _Real, stationary: _Real, trees: _Real) -> _Real:
-    """Return the sum over k >= 0 of M^k minus the stationary projector.
-
-    Ground one row of the Poisson equation (I - M)X = I - 1π, solve
-    its principal minor, then center the solution to enforce πX = 0.
-    Both the Laplacian and the minor's determinant use off-diagonals:
-    subtracting the diagonal from 1 or taking a determinant by difference
-    would lose digits at slow points.
-    """
-    states = len(transition)
-    anchor = np.argmax(trees)
-    kept = np.arange(states) != anchor
-    rates = transition.copy()
-    np.fill_diagonal(rates, 0)
-    laplacian = np.diag(rates.sum(axis=-1)) - rates
-    right = (np.eye(states) - stationary)[kept]
-    if states == 3:
-        a, b, c, d = laplacian[np.ix_(kept, kept)].ravel()
-        right = np.array([[d, -b], [-c, a]]) @ right
-    result = np.zeros_like(laplacian)
-    result[kept] = right / trees[anchor]
-    return result - stationary @ result
