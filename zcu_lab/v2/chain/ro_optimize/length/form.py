@@ -15,7 +15,7 @@ from .core import ReadoutTuneLengthCfg
 def make_form(ctx: FormContext) -> Form[ReadoutTuneLengthCfg]:
     """Seed the sweep from the captured point and use templates for missing modules."""
     slot = "$resonator.module.readout"
-    length = length_sweep_range(ctx, expts=31)
+    length = length_sweep_range(ctx)
     return Form(
         ReadoutTuneLengthCfg,
         tree={

@@ -17,36 +17,36 @@ if TYPE_CHECKING:
 _READOUT = "$resonator.module.readout"
 _GAIN = f"{_READOUT}.gain"
 _LENGTH_FALLBACK = (0.5, 5.0)
+_SWEEP_EXPTS = 31
+_KAPPA_HALFWIDTH = 1.0
 
 
-def gain_sweep_range(
-    ctx: FormContext, *, fallback: tuple[float, float], expts: int
-) -> Range:
-    """Seed `expts` gain points from 0.5g to 1.41g, clipped to [-1, 1].
+def gain_sweep_range(ctx: FormContext, *, fallback: tuple[float, float]) -> Range:
+    """Seed 31 gain points from 0.5g to 1.41g, clipped to [-1, 1].
 
     Read g from the captured pulse readout, preserving its sign and endpoint
     order. Use the caller's (start, stop) fallback for an unavailable slot or
     zero gain. A slot referring to a different module type raises TypeError.
     """
-    return Range(*_gain_bounds(ctx, fallback), expts=expts)
+    return Range(*_gain_bounds(ctx, fallback), expts=_SWEEP_EXPTS)
 
 
-def length_sweep_range(ctx: FormContext, *, expts: int) -> Range:
-    """Seed `expts` points from 1/4 to 4 times the captured ADC window in µs.
+def length_sweep_range(ctx: FormContext) -> Range:
+    """Seed 31 points from 1/4 to 4 times the captured ADC window in µs.
 
     Use 0.5–5.0 µs if no readout slot is available in `ctx`.
     """
-    return Range(*_length_bounds(ctx), expts=expts)
+    return Range(*_length_bounds(ctx), expts=_SWEEP_EXPTS)
 
 
-def freq_sweep_range(ctx: FormContext, *, kappa_halfwidth: float, expts: int) -> Range:
-    """Seed `expts` frequency points in MHz, with half-width `kappa_halfwidth` × κ.
+def freq_sweep_range(ctx: FormContext) -> Range:
+    """Seed 31 frequency points in MHz with half-width κ.
 
     Center on the captured readout frequency, or `$resonator.freq` if the
     readout slot is unavailable. The form leaves both endpoints blank when
     it cannot resolve `$resonator.kappa`.
     """
-    return Range(*_freq_bounds(ctx, kappa_halfwidth), expts=expts)
+    return Range(*_freq_bounds(ctx), expts=_SWEEP_EXPTS)
 
 
 def auto_freq_range(ctx: FormContext) -> dict[str, Expr | float]:
@@ -56,7 +56,7 @@ def auto_freq_range(ctx: FormContext) -> dict[str, Expr | float]:
     or use `$resonator.freq` when the slot is missing. Unresolved expressions,
     including missing κ, leave the endpoints blank in the form.
     """
-    start, stop = _freq_bounds(ctx, 1.0)
+    start, stop = _freq_bounds(ctx)
     return {"start": start, "stop": stop}
 
 
@@ -115,9 +115,9 @@ def _length_bounds(ctx: FormContext) -> tuple[Expr | float, Expr | float]:
     return Expr(f"0.25 * {_READOUT}.ro_length"), Expr(f"4 * {_READOUT}.ro_length")
 
 
-def _freq_bounds(ctx: FormContext, kappa_halfwidth: float) -> tuple[Expr, Expr]:
+def _freq_bounds(ctx: FormContext) -> tuple[Expr, Expr]:
     center = f"{_READOUT}.freq" if ctx.has(_READOUT) else "$resonator.freq"
-    halfwidth = f"{kappa_halfwidth} * $resonator.kappa"
+    halfwidth = f"{_KAPPA_HALFWIDTH} * $resonator.kappa"
     return Expr(f"({center}) - ({halfwidth})"), Expr(f"({center}) + ({halfwidth})")
 
 

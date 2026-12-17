@@ -24,7 +24,7 @@ def make_form(ctx: FormContext) -> Form[PowerCfg]:
         ),
     )
     readout = replace(readout, set={**readout.set, "gain": Hidden(0.0)})
-    gain = gain_sweep_range(ctx, fallback=(0.0, 1.0), expts=101)
+    gain = gain_sweep_range(ctx, fallback=(0.0, 1.0))
     return Form(
         PowerCfg,
         tree={
@@ -38,6 +38,6 @@ def make_form(ctx: FormContext) -> Form[PowerCfg]:
             "gain": gain,
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
             "reps": 1000,
-            "rounds": 10,
+            "rounds": 30,
         },
     ).with_seed_metadata(readout_fallback_seed_metadata(gain=gain))

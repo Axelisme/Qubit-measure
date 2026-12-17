@@ -29,7 +29,7 @@ def make_form(ctx: FormContext) -> Form[ReadoutTuneFreqCfg]:
                 Template("pi_pulse", bindings={"qubit": "$qubit"}),
             ),
             "readout": readout,
-            "freq": freq_sweep_range(ctx, kappa_halfwidth=1.0, expts=31),
+            "freq": freq_sweep_range(ctx),
             "reps": 1000,
             "rounds": 30,
         },
