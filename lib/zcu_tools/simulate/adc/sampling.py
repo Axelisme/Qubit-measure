@@ -150,8 +150,8 @@ def sample_traces(
     Return RoundSignals in mapping order with owned float64 IQ arrays shaped
     (prod(point_dims)*reps,reads,samples,2), points then shots in C order.
     ProjectionReadout shares one outcome per point/shot. ProjectionChain
-    continues each shot from the preceding path's state at the end of its
-    read window or first control, whichever comes first. Each event draws a path,
+    carries the preceding path's state up to the window end or its free-time
+    budget, as described in ProjectionChain.free_ns. Each event draws a path,
     shared across its carriers, ADCs and windows from the earliest pulse to the
     latest sample, including gaps and ringdown. Receivers add independent
     per-sample noise and offset once after coherent superposition. There is no

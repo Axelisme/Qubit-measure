@@ -790,11 +790,10 @@ class SingleFluxoniumSource:
     def open_acquire(self, request: AcquireRequest) -> SingleFluxoniumAcquire:
         """Start a request, invalidating the previous session and freezing losses.
 
-        Nonempty templates and ACQUISITION_RNG_VERSION are required.
-        Unsupported inputs raise ValueError before numeric execution. Closed
-        sources raise RuntimeError. A pending begin_acquire is consumed exactly
-        once; otherwise this call samples drift and writes truth itself. All
-        sweep points and rounds share those losses; sampling RNG is independent.
+        Missing templates or a version other than ACQUISITION_RNG_VERSION
+        raise ValueError before numeric execution. Closed sources raise RuntimeError.
+        Consume a pending begin_acquire once, or sample drift and write truth.
+        Points and rounds share these losses, independent of the sampling RNG.
         The binding serializes calls and owns Stop.
         """
         self._require_open()
