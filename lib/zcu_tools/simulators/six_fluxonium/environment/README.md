@@ -29,7 +29,7 @@ Raw 由 [`IndependentRawShots`](results.py) 保留各腔獨立的 ADC 輸入與�
 
 ## Cache budgets
 
-頂層 `numerics.routing_cache_bytes` 是全環境的 routing facts 預算。每個 Engine 分六分之一，向下取整；設 0 不保留。預算不含 models、完整 preparation、scratch 或程序 RSS。Routing facts 只能用於[原 source instance](../../../simulate/routing.py)的重用。完整準備及每腔重建沿用 [Single 的局部壽命](../../single_fluxonium/environment/README.md#reuse-and-lifetime)與 [ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。操作記憶體的實測範圍另見 [Lab cache budget 指引](../../../../../zcu_lab/simulation_envs/six_fluxonium/field-guide.md#cache-residency-budgets)。
+每腔各自保留完整準備及其選路紀錄，沿用 [Single 的重用與重建規則](../../single_fluxonium/environment/README.md#reuse-and-lifetime)。Engine 不另保留紀錄，也不在 YAML 設定其容量。舊工作副本的更新方式見 [設定指南](../../../../../zcu_lab/simulation_envs/six_fluxonium/field-guide.md#cache-residency-budgets)。
 
 ## Independent coherence drift
 

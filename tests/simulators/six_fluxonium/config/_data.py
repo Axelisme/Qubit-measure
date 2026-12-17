@@ -97,7 +97,6 @@ def six_document() -> SixDocument:
         },
         "qubits": qubits,
         "numerics": {
-            "routing_cache_bytes": 4 * 1024**2,
             "slow_envelope_segments_per_period": 20,
         },
     }

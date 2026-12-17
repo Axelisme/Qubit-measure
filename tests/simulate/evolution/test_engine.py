@@ -23,12 +23,6 @@ from ._engine import Payload, RecordingKernel, TimelineKernel, batch, run, sourc
 from .contract.kernel_suite import synthetic_model
 
 
-@pytest.mark.parametrize("value", [-1, True, 1.5, "1024"])
-def test_routing_cache_limit_rejects_invalid_bytes(value):
-    with pytest.raises(ValueError, match="routing_cache_bytes"):
-        Engine(1, routing_cache_bytes=value)
-
-
 def test_idle_reference_and_worker_chunk_batch_independence():
     from zcu_tools.simulate.evolution.kernels.t4 import T4
 

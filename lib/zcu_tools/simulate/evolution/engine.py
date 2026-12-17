@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
-    from ._routing_reuse import RoutingReuse
+    from ._routing_facts import RoutingFacts
     from .kernel import Kernel
     from .kernels._dop853_opencl import OpenCLBackend
 
@@ -566,6 +566,8 @@ class EvolutionResult:
         for timelines ending at another flux level. Engine outputs meet the
         density invariants required by TimelineBatch.initial_densities.
     paths: author-only PathDiagnostics of segments and point classes.
+    routing_facts: immutable records in evolve order, one per evolve with points.
+        Save them with a retained result and pass them to routing.reuse.
     Arrays own read-only copies.
 
     Raises:
@@ -575,6 +577,7 @@ class EvolutionResult:
     points: NDArray[np.int64]
     densities: NDArray[np.complex128]
     paths: PathDiagnostics
+    routing_facts: tuple[RoutingFacts, ...] = ()
 
     def __post_init__(self) -> None:
         points = integers(self.points, "result point indices")
@@ -601,7 +604,6 @@ class _ExecutionSession:
     """Resources routing may borrow while execution holds the Engine lock."""
 
     kernels: Mapping[str, Kernel]
-    routing_reuse: RoutingReuse
     opencl: OpenCLBackend | None
     chunks: int
     inventory_chunks: bool
@@ -612,10 +614,6 @@ class Engine:
     """Segment engine with inline or threaded execution.
 
     workers: positive host parallel width; CPU kernels remain single-threaded.
-    routing_cache_bytes: nonnegative integer byte cap for immutable routing
-        facts, including metadata. Defaults to 4 MiB; zero disables retention.
-        This is not a process RAM cap. Numerical preparations live only for
-        one evolve; callers can validate exact results with `routing.reuse`.
     kernels: optional stateless internal Kernel collection replacing the
         production registry. Names must be unique. Missing required names and
         terminal guard rejections raise instead of silently rerouting.
@@ -657,11 +655,9 @@ class Engine:
         *,
         kernels: Sequence[Kernel] | None = None,
         chunks_per_worker: int | None = None,
-        routing_cache_bytes: int = 4 * 1024**2,
         backend: Literal["auto", "cpu", "opencl"] = "auto",
     ) -> None:
         """Create an Engine under the execution contract above."""
-        from ._routing_reuse import RoutingReuse
         from .kernels import REGISTRY
         from .kernels._dop853_opencl import OpenCLBackend
 
@@ -673,9 +669,6 @@ class Engine:
         self._kernels = {kernel.name: kernel for kernel in collection}
         if len(self._kernels) != len(collection):
             raise ValueError("kernel names must be unique")
-        if type(routing_cache_bytes) is not int or routing_cache_bytes < 0:
-            raise ValueError("routing_cache_bytes must be a nonnegative integer")
-        self._routing_reuse = RoutingReuse(routing_cache_bytes)
         self._chunks = workers * (6 if chunks_per_worker is None else chunks_per_worker)
         self._inventory_chunks = chunks_per_worker is None
         self._lock = Lock()
@@ -733,7 +726,6 @@ class Engine:
                 raise RuntimeError("engine is closed")
             yield _ExecutionSession(
                 self._kernels,
-                self._routing_reuse,
                 self._opencl,
                 self._chunks,
                 self._inventory_chunks,
@@ -741,14 +733,13 @@ class Engine:
             )
 
     def close(self) -> None:
-        """Wait for work, release OpenCL and routing facts, and reject later calls.
+        """Wait for work, release OpenCL, and reject later calls.
 
         Repeated calls are safe. The on-disk OpenCL build cache remains.
         """
         with self._lock:
             if not self._closed:
                 self._closed = True
-                self._routing_reuse.clear()
                 if self._opencl is not None:
                     self._opencl.close()
                     self._opencl = None

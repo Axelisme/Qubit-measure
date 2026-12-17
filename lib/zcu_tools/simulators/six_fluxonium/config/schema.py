@@ -116,21 +116,14 @@ class SixQubits(Values):
 
 
 class SixFluxoniumNumerics(Values):
-    """Environment cache allowances and midpoint subdivisions.
+    """Numerics shared by the six independent circuits.
 
-    Cache allowances are strict nonnegative integer byte counts.
-    routing_cache_bytes: required environment-wide routing facts and metadata,
-        divided equally between six independent sources, rounding down
-        (at most five bytes unused). Zero disables routing-facts residency.
-    No fixed upper bound is imposed. Negative/noninteger values fail validation.
-    These allowances exclude active work, models and process RSS.
     slow_envelope_segments_per_period: strict positive integer midpoint
         subdivisions per carrier period, required and overriding all six nested
         single-qubit values when composing sources.
     """
 
     slow_envelope_segments_per_period: Annotated[int, Field(ge=1, strict=True)]
-    routing_cache_bytes: Index
     debug_capture: bool = False
     """Record all six sources in one acquire capture; disabled by default."""
     telemetry: TelemetrySettings = TelemetrySettings()

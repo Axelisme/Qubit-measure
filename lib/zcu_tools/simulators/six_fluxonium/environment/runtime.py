@@ -150,9 +150,6 @@ class SixFluxoniumSource:
     to that circuit's physics preparation, including its routed receiver/flux.
     Each preparation receives the sum of local and coil
     reduced flux as a fixed offset, without changing single-source contracts.
-    settings.numerics.routing_cache_bytes caps only environment-wide routing
-    facts; each source receives one sixth, rounded down. Retained models,
-    complete preparations and ADC numerical data are outside this cap.
     No joint Hilbert space or pulsed flux route is created. Call snapshot/execute
     only serially; close releases numeric resources but never caller devices.
     clock is an environment-owned monotonic clock in seconds, shared with every
@@ -247,10 +244,7 @@ class SixFluxoniumSource:
                 devices,
                 readout_kind="mux",
                 runtime=SingleFluxoniumRuntimeOptions(
-                    engine=Engine(
-                        workers=workers,
-                        routing_cache_bytes=settings.numerics.routing_cache_bytes // 6,
-                    ),
+                    engine=Engine(workers=workers),
                     families=families,
                     clock=self._clock,
                     history=history,

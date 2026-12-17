@@ -16,7 +16,7 @@
 
 | 位置 | 用途 |
 | --- | --- |
-| 頂層 `numerics` | `routing_cache_bytes` 選[六腔合計的 routing 預算](../environment/README.md#cache-budgets)。`slow_envelope_segments_per_period` 在組裝時覆用到所有六腔；兩項都須填。詳見 [`SixFluxoniumNumerics`](schema.py)。 |
+| 頂層 `numerics` | 必填的 `slow_envelope_segments_per_period` 在組裝時覆用到所有六腔。載入時拒絕舊欄位 `routing_cache_bytes`。詳見 [`SixFluxoniumNumerics`](schema.py)。 |
 | 頂層 `numerics.telemetry`、`numerics.debug_capture` | 開關、摘要與 buffer 範圍見 [Six〈Acquire telemetry〉](../environment/README.md#acquire-telemetry)和 [Six〈Debug capture〉](../environment/README.md#debug-capture)。 |
 | 各 `qubits.Qn` | 電路、接收器、solver 及截斷各自設定。巢狀必要數值、可為 null 的 seed 與 occupation、receiver 背景形狀，依 [Single 的欄位契約](../../single_fluxonium/config/README.md#驗證入口)。 |
 | 各 `qubits.Qn.drift` | 適用 [Single 的損耗漂移 schema](../../single_fluxonium/config/README.md#驗證入口)。怎樣派生獨立 RNG 與寫逐 qubit 真值，見 [Six〈Independent coherence drift〉](../environment/README.md#independent-coherence-drift)。 |

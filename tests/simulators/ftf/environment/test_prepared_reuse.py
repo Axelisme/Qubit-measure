@@ -289,48 +289,49 @@ def test_repeated_content_keeps_routes_stable_with_or_without_preparation_cache(
         source.close()
 
 
-@pytest.mark.parametrize("mixed", [False, True], ids=["flat", "mixed"])
-def test_changed_segment_policy_refreshes_retained_ftf_preparation(mixed, monkeypatch):
+def test_mixed_cavity_drive_preparation_is_reused_across_acquires():
     import numpy as np
 
+    base = template()
+    earlier = replace(
+        base.events[-1],
+        start_ticks=tick_array(np.zeros(2)),
+        duration_ticks=tick_array(np.full(2, 0.002)),
+        envelopes=(None,),
+    )
+    acquire = replace(
+        request(
+            templates=(
+                replace(base, events=(earlier, *base.events)),
+                replace(base, points=base.points + 2),
+            )
+        ),
+        point_dims=(4,),
+        loop_dims=(3, 4),
+    )
+    with closing(
+        FTFSource(settings(), DeviceManager(), soccfg=profile_soccfg("ftf"))
+    ) as source:
+        draw(source, acquire)
+        draw(source, replace(acquire, sequence=8))
+        assert source.preparation_cache.builds == 1
+        assert source.preparation_cache.hits == 1
+
+
+def test_changed_segment_policy_refreshes_retained_ftf_preparation(monkeypatch):
     acquire = request()
     point = 0
-    if mixed:
-        base = template()
-        earlier = replace(
-            base.events[-1],
-            start_ticks=tick_array(np.zeros(2)),
-            duration_ticks=tick_array(np.full(2, 0.002)),
-            envelopes=(None,),
-        )
-        point = 2
-        acquire = replace(
-            request(
-                templates=(
-                    replace(base, events=(earlier, *base.events)),
-                    replace(base, points=base.points + point),
-                )
-            ),
-            point_dims=(4,),
-            loop_dims=(3, 4),
-        )
-
     evolve, reuse = routing.evolve, routing.reuse
     policy = {routing.RowKey(0, point, 0): routing.Use("t4")}
-    pinned_keys = set[bytes]()
     evolved_families = []
 
     def evolve_with_routes(engine, model, batches, **kwargs):
-        if point not in batches[0].points or batches[0].start_ns is not None:
-            return evolve(engine, model, batches, **kwargs)
         result = evolve(engine, model, batches, **kwargs, routes=policy)
-        pinned_keys.add(kwargs["reuse_key"])
         evolved_families.append(result.paths.segments_by_kernel)
         return result
 
-    def reuse_with_routes(engine, model, key, **kwargs):
-        routes = policy if key in pinned_keys else None
-        return reuse(engine, model, key, **kwargs, routes=routes)
+    def reuse_with_routes(model, facts, **kwargs):
+        return reuse(model, facts, **kwargs, routes=policy)
 
     # FTF has no route override in its acquire API. Supply caller policy at
     # the public routing handoff and keep real evolution and reuse decisions.

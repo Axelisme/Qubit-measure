@@ -83,26 +83,14 @@ for current limits and candidates at or above 30 MHz.
 
 ## Cache residency budgets
 
-Set `numerics.routing_cache_bytes` in the top-level `six_fluxonium.yaml`
-section, not in `qubits.Q1..Q6.numerics`. This input is required. The example uses
-4194304 bytes, 4 MiB
-across six sources. Each Engine receives one sixth, rounded down.
-The value is a nonnegative integer. Zero disables retention.
-At most five bytes remain unused. The cap excludes models, complete
-preparations, numerical scratch and GUI/native allocations. It is not an RSS cap.
+Remove `numerics.routing_cache_bytes` from the top-level `six_fluxonium.yaml`
+before restarting. The loader rejects that field, as well as the older
+`prepare_cache_bytes`, `result_memo_bytes` and `adc_cache_bytes` fields. Each
+source keeps its routing facts with the corresponding complete preparation.
+See the [six-cavity reuse rules](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#cache-budgets).
 
-Engine prepare residency, exact-result memoization and source ADC solver
-residency are removed. Existing working YAML files must remove
-`prepare_cache_bytes`, `result_memo_bytes` and `adc_cache_bytes` before restart.
-The loader does not silently accept those retired fields.
-Single-source structure and complete preparations retain their own
-[lifetimes](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime).
-The six sources remain independent and do not share receiver calibrations.
-
-The measurements below describe the earlier prepare/result/ADC budget design,
-not the current routing-only design. Their numeric results and historical
-conclusions are unchanged. They do not measure the effect of removing those
-layers. See the current [evolution contract](../../../lib/zcu_tools/simulate/evolution/README.md#evolve-local-preparations-and-caller-reuse).
+The historical measurements below describe the earlier prepare/result/ADC
+budgets. They do not measure the cost of the current preparation cache.
 
 ## Cache budget measurements
 

@@ -40,9 +40,8 @@ def test_pinned_dyson_accuracy_refusal_completes_and_warns_once(telemetry):
             (plateau(),),
             families=("dyson",),
             telemetry=telemetry,
-            reuse_key=b"checked-dyson",
         )
-        assert routing.reuse(engine, model, b"checked-dyson", families=("dyson",))
+        assert routing.reuse(model, checked.routing_facts, families=("dyson",))
     assert len(observed) == 1
     assert checked.paths.segments_by_kernel == {"dyson": 1}
     assert checked.paths.guard_failed_by_family == {"dyson": 1}
@@ -54,10 +53,8 @@ def test_pinned_dyson_accuracy_refusal_completes_and_warns_once(telemetry):
     ):
         warnings.simplefilter("always")
         routes = {RowKey(0, 0, 0): Use("dyson", check_guard=False)}
-        unchecked = routing.evolve(
-            engine, model, (plateau(),), routes=routes, reuse_key=b"dyson"
-        )
-        assert routing.reuse(engine, model, b"dyson", routes=routes)
+        unchecked = routing.evolve(engine, model, (plateau(),), routes=routes)
+        assert routing.reuse(model, unchecked.routing_facts, routes=routes)
     assert not observed
     assert unchecked.paths.guard_failed_by_family == {}
     assert unchecked.paths.guard_unchecked_by_family == {"dyson": 1}

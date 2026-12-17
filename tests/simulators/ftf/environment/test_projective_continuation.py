@@ -58,9 +58,9 @@ class HistoryEngine(EngineDouble):
     def __init__(self) -> None:
         super().__init__()
         self.interrupt: Exception | None = None
-        self.attempted: list[bytes] = []
-        self.completed: set[bytes] = set()
-        self.reuse_checks: list[bytes] = []
+        self.attempted: list[tuple[tuple[int, float], ...]] = []
+        self.completed: set[tuple[tuple[int, float], ...]] = set()
+        self.reuse_checks = 0
         self.probe_memos: list[SampledRWAProbeMemo | None] = []
 
     @override
@@ -73,7 +73,6 @@ class HistoryEngine(EngineDouble):
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
-        reuse_key: bytes | None = None,
         capture: CaptureBuffer | None = None,
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:
@@ -84,12 +83,15 @@ class HistoryEngine(EngineDouble):
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,
-            reuse_key=reuse_key,
             capture=capture,
             probe_memo=probe_memo,
         )
-        assert reuse_key is not None
-        self.attempted.append(reuse_key)
+        rows = tuple(
+            (int(point), float(end))
+            for batch in batches
+            for point, end in zip(batch.points, batch.end_ns, strict=True)
+        )
+        self.attempted.append(rows)
         self.probe_memos.append(probe_memo)
         densities = []
         inversions = []
@@ -117,7 +119,7 @@ class HistoryEngine(EngineDouble):
                         cancel.set()
                         assert cancel.is_set()
                     raise self.interrupt
-        self.completed.add(reuse_key)
+        self.completed.add(rows)
         paths = PathDiagnostics(
             points_by_class={"fixture": len(result.points)},
             point_members={"fixture": tuple(sorted(result.points))},
@@ -131,14 +133,15 @@ class HistoryEngine(EngineDouble):
     def route_reuse(
         self,
         source: ModelSource,
-        key: bytes,
         *,
         families: Collection[str] | None = None,
         cancel: CancellationQuery | None = None,
         budget: float = 1e-3,
     ) -> bool:
-        self.reuse_checks.append(key)
-        return key in self.completed
+        self.reuse_checks += 1
+        return super().route_reuse(
+            source, families=families, cancel=cancel, budget=budget
+        )
 
 
 @pytest.fixture
@@ -484,7 +487,7 @@ def test_interrupted_batch_has_no_reusable_preparation(projective_source, error)
     later = replace(acquire, sequence=old_seq + 1)
     source.open_acquire(later).sample_round(snapshot(), 0)
     assert {*earlier, incomplete} <= set(engine.attempted[interrupted_calls:])
-    assert engine.reuse_checks == []
+    assert engine.reuse_checks == 0
     assert source.evaluations[0].projection_continued_states == ((2,), (2,))
     retry_memo = engine.probe_memos[interrupted_calls]
     assert retry_memo is not None and retry_memo is not memo
@@ -498,7 +501,7 @@ def test_interrupted_batch_has_no_reusable_preparation(projective_source, error)
         snapshot(), 0
     )
     assert len(engine.calls) == calls
-    assert set(engine.reuse_checks) == set(engine.attempted[interrupted_calls:])
+    assert engine.reuse_checks == 1
 
 
 class UsageHistory(RoutingHistory):
@@ -559,8 +562,6 @@ def test_equivalent_projective_points_contribute_distinct_routing_usage():
         history=history,
     )
     try:
-        # Force a later acquire to call evolve again even for equal content.
-        source.preparation_cache.max_bytes = 0
         acquire = request(templates=(equivalent,))
         session = source.open_acquire(acquire)
         session.sample_round(snapshot(), 0)
@@ -579,6 +580,8 @@ def test_equivalent_projective_points_contribute_distinct_routing_usage():
         assert source.evaluations[0] is original
 
         source.open_acquire(replace(acquire, sequence=8)).sample_round(snapshot(), 0)
+        assert source.preparation_cache.builds == 1
+        assert source.preparation_cache.hits == 1
         assert len(history.inventories) > first_inventories
         assert history.usage == expected  # Replayed content must not grow usage.
         identities = {
@@ -612,7 +615,6 @@ class CaptureFailureEngine(EngineDouble):
         budget: float = 1e-3,
         cancel: CancellationQuery | None = None,
         telemetry: bool = False,
-        reuse_key: bytes | None = None,
         capture: CaptureBuffer | None = None,
         probe_memo: SampledRWAProbeMemo | None = None,
     ) -> EvolutionResult:
@@ -640,7 +642,6 @@ class CaptureFailureEngine(EngineDouble):
             budget=budget,
             cancel=cancel,
             telemetry=telemetry,
-            reuse_key=reuse_key,
             capture=capture,
             probe_memo=probe_memo,
         )

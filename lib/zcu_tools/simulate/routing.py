@@ -21,6 +21,7 @@ from .evolution import (
     EvolutionResult,
     ModelSource,
     PathDiagnostics,
+    RoutingFacts,
     RowKey,
     SampledRWAProbeMemo,
     TimelineBatch,
@@ -68,7 +69,6 @@ class _RouteOptions(TypedDict, total=False):
 
 class _EvolveOptions(_RouteOptions, total=False):
     cancel: CancellationQuery | None
-    reuse_key: bytes | None
     capture: CaptureBuffer | None
     probe_memo: SampledRWAProbeMemo | None
 
@@ -126,18 +126,9 @@ def evolve(
     family that only failed accuracy, or raises NoValidKernel if none can run.
     A successful evolve warns once for all checked accuracy failures. The
     guard counts cover logical segments even when telemetry is disabled.
-    reuse_key: optional bytes digest of
-    every input used by a caller-retained result, including any downstream
-    inputs not present in batches. None skips registration for reuse(). A
-    successful nonempty evolve registers inventory/pricing facts under this
-    key, scoped to this Engine, source instance, budget and policy. The caller must
-    invalidate its retained result on any content, source, budget or Engine
-    change; evolve does not verify the caller's digest. Registration does not
-    change the numerical solve or its result. Facts use a separate LRU capped
-    at routing_cache_bytes (default 4 MiB). Empty work, disabled routing
-    residency or oversized facts may leave no entry. A later reuse()
-    returns False after eviction or a route change; the caller must then
-    evolve the full acquire again.
+    A successful evolve with points returns one routing record. Save it with
+    any retained result and pass it to reuse() to validate current routing.
+    Calls with no points return no routing records.
     budget: finite positive absolute population and low-four error allowance;
     otherwise raises ValueError. It also bounds the maximum absolute entry
     change when repairing a readout density. A closed engine raises RuntimeError.
@@ -207,7 +198,6 @@ def evolve(
             None if captured is None else CaptureRun(geometry, batches, captured)
         )
         workers = _workers(engine, geometry)
-        reuse_key = options.get("reuse_key")
         # Drain workers before releasing evolve-local ownership.
         with closing(
             WorkPlan(
@@ -233,9 +223,7 @@ def evolve(
                 probe_memo=options.get("probe_memo"),
                 checked_floquet_pins=_checked_floquet_pins(geometry.routes),
             )
-            reuse_snapshot = execution.routing_reuse.snapshot(
-                reuse_key, geometry.table, context, source, policy
-            )
+            facts = RoutingFacts.build(geometry.table, context, source, policy)
             kernels = execution.kernels
             context = with_opencl(context, execution.opencl)
             with execution_pool(workers) as pool:
@@ -268,14 +256,13 @@ def evolve(
             paths = replace(
                 paths, frontend_cpu_s=frontend_cpu_s, stark_order_inversions=inversions
             )
-        result = EvolutionResult(geometry.points, output, paths)
+        result = EvolutionResult(geometry.points, output, paths, (facts,))
         if cancel.is_set():
             raise Cancelled()
         _warn_guard_failures(paths.guard_failed_by_family)
         paths.warn_exceeded(stacklevel=3)
         if inversions and not execution.defer_stark_order:
             warn_stark_order(inversions)
-        execution.routing_reuse.add(reuse_key, reuse_snapshot)
         record_guard_counts(captured, paths)
         return result
 
@@ -365,9 +352,8 @@ def inspect_dispatch(
 
 
 def reuse(
-    engine: Engine,
     source: ModelSource,
-    key: bytes,
+    facts: Sequence[RoutingFacts],
     *,
     families: Collection[str] | None = None,
     budget: float = 1e-3,
@@ -376,22 +362,28 @@ def reuse(
 ) -> bool:
     """Reprice routing before reusing a caller-owned exact-content result.
 
-    Use the same engine, source, key (the original evolve's reuse_key), budget
-    and effective families as the call that produced the result. Supply the same
-    routes mapping by value, including each Use.check_guard; None and an empty
-    mapping are equivalent. The caller must invalidate on any physical input
-    change. True records the acquire's inventory without numerical work. False
-    records nothing: evolve again. A different source, budget or policy,
-    cleared history, eviction, disabled residency or changed route returns False. Inspection
-    does not register facts. Serialize checks and evolves sharing a source.
+    Pass the saved facts in evolve order, with the original source instance,
+    budget and effective families. Supply the same routes by value, including
+    each Use.check_guard; None and an empty mapping are equivalent. The caller
+    must discard saved results on physical input or Engine changes.
 
-    Unknown families raise ValueError, a closed Engine raises RuntimeError,
-    and a set cancel query raises Cancelled. None for cancel disables cancellation.
+    True means every record still selects the same route and its usage has been
+    recorded. A different source, budget or policy, cleared history or changed
+    route returns False at the first mismatch. Prior successful checks still
+    count, and recording identical content again does not count it twice.
+    Serialize checks and evolves sharing a source.
+
+    Empty facts or unknown families raise ValueError. A set cancel query raises
+    Cancelled before the next record; None disables cancellation.
     """
     if unexpected := options.keys() - _RouteOptions.__annotations__.keys():
         raise TypeError(f"unknown reuse keyword arguments: {sorted(unexpected)}")
+    if not facts:
+        raise ValueError("reuse requires routing facts")
     policy = RoutingPolicy.resolve(families, routes=options.get("routes"))
-    with engine.execution_session() as execution:
+    for record in facts:
         if cancel is not None and cancel.is_set():
             raise Cancelled()
-        return execution.routing_reuse.reuse(key, source, budget, policy)
+        if not record.reuse(source, budget, policy):
+            return False
+    return True

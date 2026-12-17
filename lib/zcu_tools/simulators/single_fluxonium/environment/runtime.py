@@ -182,7 +182,7 @@ class SingleFluxoniumRuntimeOptions:
     """Execution resources selected at source construction, not during acquisition.
 
     engine: fresh exclusive Engine transferred to the source, closed by close().
-        None creates an Engine with 4 MiB routing-facts residency.
+        None creates an Engine(1).
     families: allowlist for evolution and reuse. None permits all families;
         unknown names raise when the source is constructed.
     history: borrowed routing history for every rebuilt ModelSource. None lets
@@ -217,8 +217,8 @@ class SingleFluxoniumSource:
     unchanged detached plans; consumers must not modify them. No RNG or measured
     outputs are cached. Failed builds drop full facts and preparation. close releases
     cached model/plan state but never closes caller-owned devices.
-    Direct callers must serialize all methods. One Engine owns routing facts,
-    and one complete preparation survives across acquires. Loss-independent
+    Direct callers must serialize all methods. One complete preparation and its
+    routing facts survive across acquires. Loss-independent
     projection/eigensystems survive loss changes; full models and preparations
     do not. No noisy result or sampling identity enters retained preparations.
     readout_kind selects one pulse or coherent mux tones per block on the same
@@ -700,15 +700,11 @@ class SingleFluxoniumSource:
             if (
                 self._prepared is not None
                 and self._prepared.key == key
-                and all(
-                    routing.reuse(
-                        self.engine,
-                        facts.source,
-                        span_key,
-                        families=self._families,
-                        cancel=cancel,
-                    )
-                    for span_key in self._prepared.reuse_keys
+                and routing.reuse(
+                    facts.source,
+                    self._prepared.routing_facts,
+                    families=self._families,
+                    cancel=cancel,
                 )
             ):
                 self._prepared.paths.warn_exceeded()
@@ -722,7 +718,6 @@ class SingleFluxoniumSource:
             dc = facts.source.model((0,))
             basis = Basis(dc.identity, facts.readout.state_labels, dc.eigenvectors)
             diagnostics = None
-            reuse_keys = (key,)
             if any(any(plan.projective_reads) for plan in plans):
                 runner = ProjectionRunner(
                     self.engine,
@@ -734,7 +729,7 @@ class SingleFluxoniumSource:
                 )
                 try:
                     projected = runner.prepare(
-                        plans, request.point_dims, key, families=self._families
+                        plans, request.point_dims, families=self._families
                     )
                 finally:
                     self.evolve_wall_s = sum_stage_seconds(
@@ -742,7 +737,7 @@ class SingleFluxoniumSource:
                     )
                     self.paths.extend(runner.paths)
                 readout = projected.readout
-                paths, reuse_keys = projected.paths, projected.reuse_keys
+                paths, routing_facts = projected.paths, projected.routing_facts
                 diagnostics = projected.diagnostics
                 probabilities = readout.initial
                 for transition in readout.transitions:
@@ -758,7 +753,6 @@ class SingleFluxoniumSource:
                         tuple(plan.batch for plan in plans),
                         families=self._families,
                         cancel=cancel,
-                        reuse_key=key,
                         telemetry=True,
                         capture=self.capture,
                     )
@@ -767,6 +761,7 @@ class SingleFluxoniumSource:
                         monotonic() - started
                     )
                 self.paths.append(evolved.paths)
+                routing_facts = evolved.routing_facts
                 probabilities = terminal_populations(evolved, basis, request.point_dims)
                 readout, paths = (
                     ProjectionReadout.unprojected(probabilities),
@@ -776,7 +771,7 @@ class SingleFluxoniumSource:
             channels, raw = self._prepare_adc(readout, facts, validated, points)
             self._observe_photon_limits(facts, validated, readout)
             self._prepared = SingleFluxoniumPreparation(
-                key, probabilities, channels, raw, paths, reuse_keys, diagnostics
+                key, probabilities, channels, raw, paths, routing_facts, diagnostics
             )
             return self._prepared
         except Exception:
