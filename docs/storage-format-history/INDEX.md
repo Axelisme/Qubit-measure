@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-17 | `f8da751da` | [Component flux v3 的 Measure 寫回](component-flux-v3.md#2026-12-17measure-寫回的方向與-offset-分支)改用已存校準選方向與 offset 的整數分支。格式不變。 | YAML `schema_version: 3`、`flux: {offset, period}` | 舊 v3 檔案照讀，不轉換、不改寫。 |
 | 2026-12-17 | `ae74321d6`（`c1d297ef8`） | [Fluxdep spectrums v3](fluxdep-spectrums-v3.md#寫入與升級) 依各譜遮罩篩點，不再保存距離門檻。Fit 改存解釋點數，不存距離分數或殘差。 | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=3`；新 `fit/explained/`；舊 `selection/` attr `min_distance`、`fit/` attr `best_distance` 和 `fit/quality/` | 舊 v3 直接開啟。忽略舊欄位，不轉換遮罩或統計；再次存檔省略舊欄位。 |
 | 2026-12-17 | `6b8d4c79b` | [自動讀出搜尋的長度改為 ADC 窗](2026-12-17-readout-auto-length.md)。格式不變。 | Tag `twotone/ge/ro_optimize/auto`；`cfg_schema_version: 3.0`；變數 `readout_length` | 舊檔照讀，將舊 RF 長度當成 ADC 窗長，不辨識、不換算。 |
 | 2026-12-16 | `cf8907fae` | [Predictor v2](predictor-v2.md) 的 flux frame 改由所有已對齊的譜推導，格式不變。 | JSON `format: zcu.predictor`、`version: 2`；`flux: {offset, period, unit}` | 舊 v2 檔照常讀取，不需轉換。 |
