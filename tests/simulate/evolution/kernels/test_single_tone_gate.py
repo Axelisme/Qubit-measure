@@ -186,13 +186,13 @@ def test_clear_invalidates_retained_preparation_until_evolved_again(driven):
     if not driven:
         small = replace(small, tracks=())
     with closing(Engine(1)) as engine:
-        before = routing.evolve(engine, src, (small,), reuse_key=b"small")
-        assert routing.reuse(engine, src, b"small")
+        before = routing.evolve(engine, src, (small,))
+        assert routing.reuse(src, before.routing_facts)
         history.clear()
-        assert not routing.reuse(engine, src, b"small")
-        assert not routing.reuse(engine, src, b"small")
-        after = routing.evolve(engine, src, (small,), reuse_key=b"small")
-        assert routing.reuse(engine, src, b"small")
+        assert not routing.reuse(src, before.routing_facts)
+        assert not routing.reuse(src, before.routing_facts)
+        after = routing.evolve(engine, src, (small,))
+        assert routing.reuse(src, after.routing_facts)
         assert after.paths.segments_by_kernel == before.paths.segments_by_kernel
         np.testing.assert_array_equal(after.densities, before.densities)
 
@@ -206,13 +206,13 @@ def test_owned_source_close_invalidates_retained_preparation_until_evolved_again
     if not driven:
         small = replace(small, tracks=())
     with closing(Engine(1)) as engine:
-        before = routing.evolve(engine, src, (small,), reuse_key=b"small")
-        assert routing.reuse(engine, src, b"small")
+        before = routing.evolve(engine, src, (small,))
+        assert routing.reuse(src, before.routing_facts)
         src.close()
-        assert not routing.reuse(engine, src, b"small")
-        assert not routing.reuse(engine, src, b"small")
-        after = routing.evolve(engine, src, (small,), reuse_key=b"small")
-        assert routing.reuse(engine, src, b"small")
+        assert not routing.reuse(src, before.routing_facts)
+        assert not routing.reuse(src, before.routing_facts)
+        after = routing.evolve(engine, src, (small,))
+        assert routing.reuse(src, after.routing_facts)
         assert after.paths.segments_by_kernel == before.paths.segments_by_kernel
         np.testing.assert_array_equal(after.densities, before.densities)
 
@@ -226,27 +226,24 @@ def test_clear_restores_cold_route_without_changing_density_or_model_cache():
         model = src.model((0,))
         initial = src.initial_density.copy()
         routing.evolve(engine, src, (batch(160),))
-        warm = routing.evolve(engine, src, (small,), reuse_key=b"small")
+        warm = routing.evolve(engine, src, (small,))
         assert warm.paths.segments_by_kernel.get("single_tone_gate") == 2
         history.clear()
         history.clear()
-        assert not routing.reuse(engine, src, b"small")
-        reset = routing.evolve(engine, src, (small,), reuse_key=b"small")
+        assert not routing.reuse(src, warm.routing_facts)
+        reset = routing.evolve(engine, src, (small,))
         assert reset.paths.segments_by_kernel.get("shaped_sambe") == 2
         np.testing.assert_array_equal(reset.densities, cold.densities)
         np.testing.assert_array_equal(src.initial_density, initial)
         assert src.model((0,)) is model
-        assert routing.reuse(engine, src, b"small")
+        assert routing.reuse(src, reset.routing_facts)
 
 
-@pytest.mark.parametrize("routing_cache_bytes", [0, 4 * 1024**2])
-def test_identical_content_does_not_amortize_gate_even_after_source_replacement(
-    routing_cache_bytes,
-):
+def test_identical_content_does_not_amortize_gate_even_after_source_replacement():
     history = RoutingHistory()
     src = source(history)
     small = batch(2)
-    with closing(Engine(1, routing_cache_bytes=routing_cache_bytes)) as engine:
+    with closing(Engine(1)) as engine:
         # If duplicate contents counted again, 80 repeats would pay for a gate.
         for _ in range(80):
             result = routing.evolve(engine, src, (small,))
@@ -300,14 +297,14 @@ def test_shifted_content_has_independent_amortization_and_stable_reuse():
         routing.evolve(engine, src, (batch(160),))
         warm = routing.evolve(engine, src, (batch(2),))
         assert warm.paths.segments_by_kernel.get("single_tone_gate") == 2
-        cold_shifted = routing.evolve(engine, src, (shifted(2),), reuse_key=b"shifted")
+        cold_shifted = routing.evolve(engine, src, (shifted(2),))
         assert cold_shifted.paths.segments_by_kernel.get("shaped_sambe") == 2
-        assert routing.reuse(engine, src, b"shifted")
+        assert routing.reuse(src, cold_shifted.routing_facts)
         routing.evolve(engine, src, (shifted(160),))
-        assert not routing.reuse(engine, src, b"shifted")
-        later = routing.evolve(engine, src, (shifted(2),), reuse_key=b"shifted")
+        assert not routing.reuse(src, cold_shifted.routing_facts)
+        later = routing.evolve(engine, src, (shifted(2),))
         assert later.paths.segments_by_kernel.get("single_tone_gate") == 2
-        assert routing.reuse(engine, src, b"shifted")
+        assert routing.reuse(src, later.routing_facts)
         np.testing.assert_allclose(later.densities, cold_shifted.densities, atol=2e-3)
 
 

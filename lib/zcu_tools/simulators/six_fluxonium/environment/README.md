@@ -27,9 +27,11 @@ Integrated 結果保留各腔的邊際類別 counts，各腔各點總數都是 r
 
 Raw 由 [`IndependentRawShots`](results.py) 保留各腔獨立的 ADC 輸入與原點映射，之後物化成原 request layout；環境關閉後仍可讀。Raw 與 decimated 都用 ADC 的物理抽樣，不從上述邊際 histogram 重建。Six 不使用 single standalone 的 raw plan memo。
 
-## Cache budgets
+<a id="cache-budgets"></a>
 
-頂層 `numerics.routing_cache_bytes` 是全環境的 routing facts 預算。每個 Engine 分六分之一，向下取整；設 0 不保留。預算不含 models、完整 preparation、scratch 或程序 RSS。Routing facts 只能用於[原 source instance](../../../simulate/routing.py)的重用。完整準備及每腔重建沿用 [Single 的局部壽命](../../single_fluxonium/environment/README.md#reuse-and-lifetime)與 [ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。操作記憶體的實測範圍另見 [Lab cache budget 指引](../../../../../zcu_lab/simulation_envs/six_fluxonium/field-guide.md#cache-residency-budgets)。
+## Preparation lifetime
+
+六腔使用[共用準備快取](../../README.md#preparation-cache)，各腔依 [Single 的清空時機](../../single_fluxonium/environment/README.md#reuse-and-lifetime)獨立清空。關閉整個環境會清空六腔。
 
 ## Independent coherence drift
 

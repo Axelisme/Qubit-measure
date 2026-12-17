@@ -3,7 +3,6 @@
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from hashlib import sha256
 from math import ceil
 
 import numpy as np
@@ -245,29 +244,27 @@ def evolve_terminal(
     options: CavityEvolutionOptions,
     upper: int,
     reference: EvolutionResult | None,
-) -> tuple[EvolutionResult, tuple[bytes, ...]]:
-    """Evolve terminal timelines, embedding in the upper basis, with route digests.
+) -> EvolutionResult:
+    """Evolve terminal timelines, embedding in the upper basis.
 
     reference is the isolated upper result for one point, or None to solve the
-    whole batch. If supplied, only the other points register production routing
-    facts. The split and full batches use different routing digests. Points keep
-    their original C-order IDs.
+    whole batch. If supplied, only the other points contribute routing facts
+    to the preparation. Points keep their original C-order IDs.
     """
     batches = tuple(plan.batch for plan in plans)
-    key = options.key
     if reference is not None:
         batches = _without_reference(batches, int(reference.points[0]))
-        key = sha256(b"ftf-terminal-split\0" + key).digest()
     with options.evolving():
-        result = options.evolve_span(engine, source, batches, reuse_key=key)
+        result = options.evolve_span(engine, source, batches)
     result = embed_upper(result, upper)
     if reference is not None:
         result = EvolutionResult(
             np.concatenate([result.points, reference.points]),
             np.concatenate([result.densities, reference.densities]),
             merge_path_diagnostics((result.paths, reference.paths)),
+            result.routing_facts,
         )
-    return result, (key,)
+    return result
 
 
 def embed_upper(result: EvolutionResult, upper: int) -> EvolutionResult:

@@ -43,6 +43,7 @@ from zcu_tools.simulate.evolution import (
 )
 from zcu_tools.simulators import _warmup_process
 from zcu_tools.simulators.environment import SimulationEnvironment
+from zcu_tools.simulators.preparation_cache import PREPARATION_CACHE_BYTES
 from zcu_tools.simulators.single_fluxonium.config.schema import (
     DCBias,
     DCSource,
@@ -148,11 +149,12 @@ class SixFluxoniumSource:
     physical parameters. The public sources tuple is ordered Q1..Q6, independent
     of YAML mapping order. Each source exposes the effective settings last sent
     to that circuit's physics preparation, including its routed receiver/flux.
+    Each preparation_cache is a
+    zcu_tools.simulators.preparation_cache.PreparationCache.
+    A circuit's input change or failed preparation (including cancellation) clears
+    only that circuit's cache; close clears all six.
     Each preparation receives the sum of local and coil
     reduced flux as a fixed offset, without changing single-source contracts.
-    settings.numerics.routing_cache_bytes caps only environment-wide routing
-    facts; each source receives one sixth, rounded down. Retained models,
-    complete preparations and ADC numerical data are outside this cap.
     No joint Hilbert space or pulsed flux route is created. Call snapshot/execute
     only serially; close releases numeric resources but never caller devices.
     clock is an environment-owned monotonic clock in seconds, shared with every
@@ -247,13 +249,11 @@ class SixFluxoniumSource:
                 devices,
                 readout_kind="mux",
                 runtime=SingleFluxoniumRuntimeOptions(
-                    engine=Engine(
-                        workers=workers,
-                        routing_cache_bytes=settings.numerics.routing_cache_bytes // 6,
-                    ),
+                    engine=Engine(workers=workers),
                     families=families,
                     clock=self._clock,
                     history=history,
+                    preparation_cache_bytes=PREPARATION_CACHE_BYTES // 6,
                     readout_limit=ReadoutLimitPolicy(
                         name, None if fractions is None else fractions[name]
                     ),

@@ -23,7 +23,7 @@ from zcu_tools.simulate.boundary import (
     RoundSignals,
     SamplingIdentity,
 )
-from zcu_tools.simulate.evolution import PathDiagnostics
+from zcu_tools.simulate.evolution import PathDiagnostics, RoutingFacts
 from zcu_tools.simulators.single_fluxonium.environment.projection import (
     ProjectionDiagnostics,
 )
@@ -38,7 +38,6 @@ if TYPE_CHECKING:
 class SingleFluxoniumPreparation:
     """Noiseless acquisition inputs retained across rounds, never measured IQ.
 
-    key: content digest including settings, snapshot, controls and layout.
     populations: read-only (*point_dims,states) terminal DC-state marginals after
         ADC normalization. channels: event-aligned ADC conditional sums in
         preflight receiver order. channel selects the sole standalone receiver.
@@ -49,13 +48,12 @@ class SingleFluxoniumPreparation:
     This record keeps physical and ADC state order together for Source/Acquire.
     """
 
-    key: bytes
     populations: NDArray[np.float64]
     channels: tuple[ChannelReadout, ...]
     raw: PreparedRawShots
     paths: PathDiagnostics
-    reuse_keys: tuple[bytes, ...]
-    """All evolution span digests requiring current Engine routing validation."""
+    routing_facts: tuple[RoutingFacts, ...]
+    """Ordered evolution records to validate before reusing this preparation."""
 
     @property
     def channel(self) -> ChannelReadout:
