@@ -15,6 +15,8 @@ from matplotlib.ticker import FuncFormatter, NullFormatter
 from zcu_tools.analysis.readout_search import Point, ReadoutSearchSpace, RoundOutcome
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from matplotlib.artist import Artist
     from matplotlib.axes import Axes
     from matplotlib.axis import Axis
@@ -34,7 +36,7 @@ _AXIS_NAMES = ("Frequency", "Gain", "Length")
 _SLICE_VALUE_FORMATS = ("{:.3f} MHz", "{:.3g} a.u.", "{:.3g} µs")
 _CMAP = colormaps["viridis"]
 _INVALID_COLOR = "0.6"
-_POSITION_COLOR = "tab:red"
+_ENDPOINT_COLOR = "tab:red"
 
 
 def search_space(
@@ -65,9 +67,19 @@ class AutoSearchView:
     scores has shape (n,), with positive linear scores or nan for invalid
     measurements. These three arrays exclude the separate confirmation.
     coarse is absent until the coarse look completes. rounds contains the
-    completed local rounds in order. endpoint and confirmed (linear score,
-    one standard error) are None unless confirmed. finished is False while
-    measuring and after a user stop. max_iterations is the requested cap.
+    completed local rounds in order. endpoint is the search's endpoint in MHz,
+    signed gain and µs, once the search concludes with one. confirmed holds its
+    positive linear score and standard error after a valid confirmation. If
+    finished is True and endpoint is present but confirmed is None, confirmation
+    was invalid.
+
+    batch has shape (b, 3) and contains the entire active coarse or round
+    design, including lengths not yet measured. Use None outside those batches.
+    measuring has shape (m, 3) and contains only the running program's points
+    at one length, or the single endpoint during confirmation. Use None when
+    not measuring. finished is False during measurement and after a user stop;
+    False with measuring=None means stopped. max_iterations is the requested
+    local round cap.
     """
 
     kind: ScoreKind
@@ -79,6 +91,8 @@ class AutoSearchView:
     rounds: tuple[SearchRound, ...]
     endpoint: Point | None
     confirmed: tuple[float, float] | None
+    batch: NDArray[np.float64] | None
+    measuring: NDArray[np.float64] | None
     finished: bool
     max_iterations: int
 
@@ -103,9 +117,10 @@ class AutoSearchAxes:
 class AutoSearchAnalysis:
     """Shared analysis result for the frontends and recipe report.
 
-    endpoint is the confirmed point (MHz, signed gain, µs), confirmed_score
-    is its linear score, and confirmed_se is one standard error in score units.
-    These three fields are None without confirmation. iterations counts completed
+    endpoint is the search's endpoint (MHz, signed gain, µs), or None if it
+    found no endpoint or stopped before one. confirmed_score is its linear
+    score, and confirmed_se is one standard error in score units. Both are
+    None without a valid confirmation. iterations counts completed
     local rounds and points counts all search measurements, including invalid
     points but excluding confirmation. notes holds the ordered short labels.
     """
@@ -126,6 +141,14 @@ def auto_search_notes(view: AutoSearchView) -> tuple[str, ...]:
     notes = _bound_notes(view.space, view.endpoint) if view.endpoint is not None else []
     if termination := _termination_note(view):
         notes.append(termination)
+    if not view.finished and view.measuring is None:
+        if view.coarse is None:
+            stopped_at = 0
+        elif view.endpoint is not None:
+            stopped_at = len(view.rounds)
+        else:
+            stopped_at = len(view.rounds) + 1
+        notes.append(f"Stopped by user at iteration {stopped_at}")
     if (
         view.finished
         and view.coarse is not None
@@ -150,7 +173,7 @@ def _bound_notes(space: ReadoutSearchSpace, endpoint: Point) -> list[str]:
 
 
 def _termination_note(view: AutoSearchView) -> str | None:
-    if not view.finished or not view.rounds:
+    if view.endpoint is None or not view.rounds:
         return None
     last = view.rounds[-1]
     if last.outcome == RoundOutcome.TOO_FEW and not _restarted_after_first_round(view):
@@ -188,14 +211,17 @@ def auto_search_summary(view: AutoSearchView) -> str:
         name = _SCORE_NAMES[view.kind]
         score, se = view.confirmed
         parts.append(f"{name} {score:.3g} ± {se:.1g}")
+    elif view.finished and view.endpoint is not None:
+        parts.append("confirmation invalid")
     return " · ".join((*parts, *auto_search_notes(view)))
 
 
 def draw_auto_search(axes: AutoSearchAxes, view: AutoSearchView) -> list[Artist]:
     """Redraw one moment on the five dedicated axes, preserving their axis labels.
 
-    Draw the latest round's projections, the last accepted model, the search
-    path, score history and shared colorbar. The gray row in score history marks
+    Draw the active program and measured points of the selected batch, the
+    last accepted model, the path through box centers, the finished endpoint,
+    score history and shared colorbar. The gray row in score history marks
     invalid measurements and does not represent a score. Without any valid
     scores, the score axis and colorbar have no score ticks. Returns legend
     handles for the visible elements. The caller creates the figure and sets
@@ -213,8 +239,7 @@ def draw_auto_search(axes: AutoSearchAxes, view: AutoSearchView) -> list[Artist]
         ax.clear()
         ax.set(xlabel=xlabel, ylabel=ylabel)
 
-    position = view.endpoint
-    path = _search_path(view.rounds, position)
+    frame = _projection_frame(view)
     model = next(
         (
             rnd
@@ -229,24 +254,63 @@ def draw_auto_search(axes: AutoSearchAxes, view: AutoSearchView) -> list[Artist]
         (axes.freq_length, 0, 2, 1),
         (axes.gain_length, 1, 2, 0),
     ):
-        _draw_projection(ax, view, (x, y, hidden), path, model, norm)
-    _draw_iterations(axes.iterations, view, norm)
+        _draw_projection(ax, view, (x, y, hidden), frame, model, norm)
+    _draw_iterations(axes.iterations, view, frame.iteration, norm)
     _draw_colorbar(axes.colorbar, norm)
     return _legend_handles(
-        view, position, has_path=len(path) > 1, has_model=model is not None
+        view, frame, has_model=model is not None and norm is not None
     )
 
 
-def _search_path(
-    rounds: tuple[SearchRound, ...], position: Point | None
-) -> list[Point]:
-    """Connect the initial point and starts of fitted rounds to the current location."""
-    if position is None:
-        return []
-    path = [rounds[0].start] if rounds else []
-    path.extend(rnd.start for rnd in rounds[1:] if rnd.outcome != RoundOutcome.TOO_FEW)
-    path.append(position)
-    return path
+@dataclass(frozen=True)
+class _ProjectionFrame:
+    """Selected batch, slice, path and zoom extent in physical coordinates."""
+
+    iteration: int
+    slice_at: Point | None
+    path: tuple[Point, ...]
+    extent: NDArray[np.float64] | None
+
+
+def _projection_frame(view: AutoSearchView) -> _ProjectionFrame:
+    path = [rnd.center for rnd in view.rounds if rnd.outcome != RoundOutcome.TOO_FEW]
+    iteration = len(view.rounds)
+    slice_at = view.rounds[-1].center if view.rounds else None
+    if view.finished and view.endpoint is not None:
+        slice_at = view.endpoint
+        path.append(view.endpoint)
+    elif view.batch is not None and view.coarse is not None:
+        iteration += 1
+        slice_at = _batch_center(view.batch)
+        path.append(slice_at)
+    if iteration == 0:
+        return _ProjectionFrame(iteration, slice_at, tuple(path), None)
+
+    batch = (
+        view.batch
+        if view.batch is not None
+        else view.points[view.iterations == iteration]
+    )
+    visible_nodes = list(path)
+    # A confirmation star can be outside the last box after a rejected trial.
+    if view.measuring is not None and view.endpoint is not None:
+        visible_nodes.append(view.endpoint)
+    extent = np.concatenate((batch, np.asarray(visible_nodes).reshape(-1, 3)))
+    return _ProjectionFrame(iteration, slice_at, tuple(path), extent)
+
+
+def _batch_center(points: NDArray[np.float64]) -> Point:
+    """Recover the live box center from its complete design before it has a round record.
+
+    The design includes both ends of each axis. Frequency is linear; gain
+    magnitude and length are logarithmic, so their centers are geometric means.
+    """
+    lo, hi = points.min(axis=0), points.max(axis=0)
+    return (
+        float(lo[0] + (hi[0] - lo[0]) / 2),
+        float(np.copysign(np.exp((log(abs(lo[1])) + log(abs(hi[1]))) / 2), lo[1])),
+        float(np.exp((log(lo[2]) + log(hi[2])) / 2)),
+    )
 
 
 def _score_norm(view: AutoSearchView) -> LogNorm | None:
@@ -262,85 +326,128 @@ def _draw_projection(
     ax: Axes,
     view: AutoSearchView,
     dimensions: tuple[int, int, int],
-    path: list[Point],
+    frame: _ProjectionFrame,
     model: SearchRound | None,
     norm: LogNorm | None,
 ) -> None:
     x, y, hidden = dimensions
-    position = path[-1] if path else None
-    batch = view.iterations == len(view.rounds)
+    batch = view.iterations == frame.iteration
     points = view.points[batch]
-    scores = view.scores[batch]
-    alpha = _slice_opacity(points[:, hidden], position, hidden, view.space)
-    colors = np.tile(to_rgba(_INVALID_COLOR), (len(points), 1))
+    if points.size:
+        alpha = _slice_opacity(points[:, hidden], frame.slice_at, hidden, view.space)
+        _draw_measured(ax, _plot_columns(points, x, y), view.scores[batch], alpha, norm)
+    if view.measuring is not None and view.measuring.size:
+        ax.add_line(
+            _star_marker(
+                *_plot_columns(view.measuring, x, y), "Being measured now", size=10
+            )
+        )
+    if frame.slice_at is not None:
+        if model is not None and norm is not None:
+            _draw_model(ax, view, model, frame.slice_at, dimensions, norm)
+        slice_value = _SLICE_VALUE_FORMATS[hidden].format(frame.slice_at[hidden])
+        ax.set_title(f"{_AXIS_NAMES[hidden]} = {slice_value}", fontsize=10)
+    if len(frame.path) > 1:
+        ax.plot(
+            *_plot_columns(np.asarray(frame.path), x, y),
+            color="black",
+            lw=1.3,
+            zorder=4,
+        )
+    if view.finished and view.endpoint is not None:
+        xx, yy = _plot_columns(np.array([view.endpoint]), x, y)
+        ax.add_line(_star_marker(xx, yy, _endpoint_label(view), size=16))
+    ax.set(xscale="log" if x == 1 else "linear", yscale="log")
+    ax.set_xlim(_projection_ticks(ax.xaxis, view.space, x, frame.extent))
+    ax.set_ylim(_projection_ticks(ax.yaxis, view.space, y, frame.extent))
+    ax.grid(False)
+
+
+def _plot_columns(
+    points: NDArray[np.float64], x: int, y: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Project points to axes that display gain in magnitude with signed ticks."""
+    return abs(points[:, x]) if x == 1 else points[:, x], abs(
+        points[:, y]
+    ) if y == 1 else points[:, y]
+
+
+def _draw_measured(
+    ax: Axes,
+    columns: tuple[NDArray[np.float64], NDArray[np.float64]],
+    scores: NDArray[np.float64],
+    alpha: NDArray[np.float64],
+    norm: LogNorm | None,
+) -> None:
+    colors = np.tile(to_rgba(_INVALID_COLOR), (len(scores), 1))
     if norm is not None:
         valid = np.isfinite(scores)
         colors[valid] = _CMAP(norm(scores[valid]))
     colors[:, 3] = alpha
     order = np.argsort(alpha, kind="stable")
-    # Gain is plotted in magnitude, with signed tick labels set below.
-    points[:, 1] = abs(points[:, 1])
-    ax.scatter(
-        points[order, x],
-        points[order, y],
-        s=26,
-        c=colors[order],
-        edgecolors="none",
-        zorder=2,
-    )
-    if position is not None:
-        if model is not None and norm is not None:
-            _draw_model(ax, view, model, position, dimensions, norm)
-        nodes = np.array(path)
-        nodes[:, 1] = abs(nodes[:, 1])
-        if len(path) > 1:
-            ax.plot(nodes[:, x], nodes[:, y], color="black", lw=1.3, zorder=4)
-        ax.add_line(
-            _position_marker([nodes[-1, x]], [nodes[-1, y]], finished=view.finished)
-        )
-        slice_value = _SLICE_VALUE_FORMATS[hidden].format(position[hidden])
-        ax.set_title(f"{_AXIS_NAMES[hidden]} = {slice_value}", fontsize=10)
-    ax.set(xscale="log" if x == 1 else "linear", yscale="log")
-    ax.set_xlim(_projection_ticks(ax.xaxis, view.space, x))
-    ax.set_ylim(_projection_ticks(ax.yaxis, view.space, y))
-    ax.grid(False)
+    x, y = columns
+    ax.scatter(x[order], y[order], s=26, c=colors[order], edgecolors="none", zorder=2)
 
 
 def _slice_opacity(
     values: NDArray[np.float64],
-    position: Point | None,
+    slice_at: Point | None,
     dimension: int,
     space: ReadoutSearchSpace,
 ) -> NDArray[np.float64]:
-    if position is None:
+    if slice_at is None:
         return np.ones_like(values)
     # Fade by one full-size search box half-width in the omitted coordinate.
     if dimension == 0:
-        distance = (values - position[0]) / (0.14 * space.kappa)
+        distance = (values - slice_at[0]) / (0.14 * space.kappa)
     else:
         half_width = 0.14 if dimension == 1 else log(2)
-        distance = (np.log(abs(values)) - log(abs(position[dimension]))) / half_width
+        distance = (np.log(abs(values)) - log(abs(slice_at[dimension]))) / half_width
     return np.maximum(0.08, np.exp(-0.5 * distance**2))
 
 
 def _projection_ticks(
-    axis: Axis, space: ReadoutSearchSpace, dimension: int
+    axis: Axis,
+    space: ReadoutSearchSpace,
+    dimension: int,
+    extent: NDArray[np.float64] | None,
 ) -> tuple[float, float]:
-    """Set ticks at the form bounds and three interior values, returning padded limits."""
-    lo, hi = (space.freq, space.gain, space.length)[dimension]
-    if dimension == 0:
-        ticks = np.linspace(lo, hi, 5)
-        padding = 0.03 * (hi - lo)
-        decimals = max(1, ceil(-log10((hi - lo) / 4)))
-        axis.set_ticks(ticks, [f"{tick:.{decimals}f}" for tick in ticks])
-        return lo - padding, hi + padding
+    """Set ticks and return limits padded in linear frequency or logarithmic magnitude.
 
-    magnitude = abs(lo), abs(hi)
-    ticks = np.geomspace(*magnitude, 5)
-    padding = (magnitude[1] / magnitude[0]) ** 0.03
-    axis.set_ticks(ticks, _decimal_labels(-ticks if lo < 0 else ticks))
-    axis.set_minor_formatter(NullFormatter())
-    return magnitude[0] / padding, magnitude[1] * padding
+    The coarse look shows the form bounds with 3% padding. Local rounds zoom
+    around the whole design and path, padding by 15% and clipping to the form.
+    """
+    start, stop = (space.freq, space.gain, space.length)[dimension]
+    logarithmic = dimension != 0
+    form_lo, form_hi = (
+        (log(abs(start)), log(abs(stop))) if logarithmic else (start, stop)
+    )
+    if extent is None:
+        lo, hi = form_lo, form_hi
+        padding = 0.03 * (hi - lo)
+        limits = lo - padding, hi + padding
+    else:
+        values = (
+            np.log(abs(extent[:, dimension])) if logarithmic else extent[:, dimension]
+        )
+        pad = 0.15 * float(np.ptp(values))
+        lo = max(form_lo, float(values.min()) - pad)
+        hi = min(form_hi, float(values.max()) + pad)
+        limits = lo, hi
+
+    if logarithmic:
+        lower, upper = np.exp(limits)
+        if extent is not None:
+            lower, upper = max(lower, abs(start)), min(upper, abs(stop))
+        ticks = np.unique(np.clip(np.exp(np.linspace(lo, hi, 5)), lower, upper))
+        axis.set_ticks(ticks, _decimal_labels(-ticks if start < 0 else ticks))
+        axis.set_minor_formatter(NullFormatter())
+        return float(lower), float(upper)
+
+    ticks = np.unique(np.linspace(lo, hi, 5))
+    decimals = max(1 if extent is None else 2, ceil(-log10((hi - lo) / 4)))
+    axis.set_ticks(ticks, [f"{tick:.{decimals}f}" for tick in ticks])
+    return limits
 
 
 def _decimal_labels(values: NDArray[np.float64]) -> list[str]:
@@ -361,7 +468,7 @@ def _draw_model(
     ax: Axes,
     view: AutoSearchView,
     model: SearchRound,
-    position: Point,
+    slice_at: Point,
     dimensions: tuple[int, int, int],
     norm: LogNorm,
 ) -> None:
@@ -385,7 +492,7 @@ def _draw_model(
     points[:, x], points[:, y] = a.ravel(), b.ravel()
     if 1 in (x, y) and view.space.gain[0] < 0:
         points[:, 1] *= -1
-    points[:, hidden] = np.clip(position[hidden], low[hidden], high[hidden])
+    points[:, hidden] = np.clip(slice_at[hidden], low[hidden], high[hidden])
     score = np.exp(model.predict(view.space, points)).reshape(a.shape)
     ax.pcolormesh(
         *edges,
@@ -399,11 +506,13 @@ def _draw_model(
     )
 
 
-def _draw_iterations(ax: Axes, view: AutoSearchView, norm: LogNorm | None) -> None:
+def _draw_iterations(
+    ax: Axes, view: AutoSearchView, projection_iteration: int, norm: LogNorm | None
+) -> None:
     valid = np.isfinite(view.scores)
     # Deterministic jitter spreads coincident scores without moving them between columns.
     x = view.iterations + np.random.default_rng(0).uniform(-0.2, 0.2, len(view.scores))
-    last = max(len(view.rounds), int(view.iterations.max(initial=0)))
+    last = max(projection_iteration, int(view.iterations.max(initial=0)))
     ticks = list(range(last + 1))
     labels = [str(k) for k in ticks]
     model_scores = [
@@ -446,23 +555,40 @@ def _draw_iterations(ax: Axes, view: AutoSearchView, norm: LogNorm | None) -> No
         )
     if view.confirmed is not None:
         score, se = view.confirmed
-        name = _SCORE_NAMES[view.kind]
         ax.errorbar(
             last + 1,
             score,
             yerr=se,
             fmt="*",
-            color=_POSITION_COLOR,
+            color=_ENDPOINT_COLOR,
             ms=14,
             capsize=3,
             zorder=4,
         )
         ticks.append(last + 1)
         labels.append("Confirm")
-        ax.set_title(f"Confirmed {name} = {score:.3g} ± {se:.1g}", fontsize=10)
+    ax.set_title(_iteration_title(view, valid), fontsize=10)
     ax.set_xticks(ticks, labels)
     ax.set_xlim(-0.32, ticks[-1] + 0.36)
     ax.grid(False)
+
+
+def _iteration_title(view: AutoSearchView, valid: NDArray[np.bool_]) -> str:
+    """Report confirmation when finished, otherwise the best measured search point."""
+    name = _SCORE_NAMES[view.kind]
+    if view.confirmed is not None:
+        score, se = view.confirmed
+        return f"Confirmed {name} = {score:.3g} ± {se:.1g}"
+    if view.finished:
+        return "Confirmation invalid" if view.endpoint is not None else ""
+    if not valid.any():
+        return ""
+    best = int(np.nanargmax(view.scores))
+    coordinates = ", ".join(
+        fmt.format(value)
+        for fmt, value in zip(_SLICE_VALUE_FORMATS, view.points[best], strict=True)
+    )
+    return f"Best so far {name} = {view.scores[best]:.3f}\n{coordinates}"
 
 
 def _draw_colorbar(ax: Axes, norm: LogNorm | None) -> None:
@@ -495,51 +621,46 @@ def _draw_colorbar(ax: Axes, norm: LogNorm | None) -> None:
     )
 
 
-def _position_marker(x: list[float], y: list[float], *, finished: bool) -> Line2D:
-    if finished:
-        return Line2D(
-            x,
-            y,
-            marker="*",
-            ls="none",
-            ms=16,
-            color=_POSITION_COLOR,
-            mec="white",
-            mew=0.8,
-            zorder=5,
-            clip_on=False,
-            label="Endpoint (confirmed)",
-        )
+def _endpoint_label(view: AutoSearchView) -> str:
+    return "Endpoint (confirmed)" if view.confirmed is not None else "Endpoint"
+
+
+def _star_marker(
+    x: Sequence[float] | NDArray[np.float64],
+    y: Sequence[float] | NDArray[np.float64],
+    label: str,
+    *,
+    size: float,
+) -> Line2D:
     return Line2D(
         x,
         y,
-        marker="o",
+        marker="*",
         ls="none",
-        ms=11,
-        mfc="none",
-        mec=_POSITION_COLOR,
-        mew=2,
+        ms=size,
+        color=_ENDPOINT_COLOR,
+        mec="white",
+        mew=0.8,
         zorder=5,
         clip_on=False,
-        label="Current point",
+        label=label,
     )
 
 
 def _legend_handles(
     view: AutoSearchView,
-    position: Point | None,
+    frame: _ProjectionFrame,
     *,
-    has_path: bool,
     has_model: bool,
 ) -> list[Artist]:
     handles: list[Artist] = []
-    batch = view.iterations == len(view.rounds)
+    batch = view.iterations == frame.iteration
     if np.any(batch):
         color = (
             _CMAP(0.7) if np.any(np.isfinite(view.scores[batch])) else _INVALID_COLOR
         )
-        batch_name = "This iteration" if view.rounds else "Coarse look"
-        if position is not None:
+        batch_name = "Measured in this iteration" if frame.iteration else "Coarse look"
+        if frame.slice_at is not None:
             batch_name += " (faded: far from slice)"
         handles.append(
             Line2D(
@@ -552,16 +673,18 @@ def _legend_handles(
                 label=batch_name,
             )
         )
-    if has_model and position is not None:
+    if has_model and frame.slice_at is not None:
         handles.append(
             Patch(
                 facecolor=_CMAP(0.85),
                 alpha=0.6,
-                label="Current model (same colour scale)",
+                label="Latest model",
             )
         )
-    if has_path and position is not None:
+    if len(frame.path) > 1:
         handles.append(Line2D([], [], color="black", lw=1.3, label="Search path"))
-    if position is not None:
-        handles.append(_position_marker([], [], finished=view.finished))
+    if view.measuring is not None and view.measuring.size:
+        handles.append(_star_marker([], [], "Being measured now", size=10))
+    if view.finished and view.endpoint is not None:
+        handles.append(_star_marker([], [], _endpoint_label(view), size=16))
     return handles
