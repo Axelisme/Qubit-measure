@@ -388,7 +388,8 @@ class ReadoutSearch:
         gain_step = _HALF_WIDTH[1]
         if self._current is None:
             u_mid, w_mid = (u_lo + u_hi) / 2, (w_lo + w_hi) / 2
-            vs = np.linspace(v_lo, v_hi, ceil((v_hi - v_lo) / gain_step) + 1)
+            layers = max(3, ceil((v_hi - v_lo) / gain_step) + 1)
+            vs = np.linspace(v_lo, v_hi, layers)
         else:
             u_mid, v_mid, w_mid = self._current
             first = ceil((v_lo - v_mid) / gain_step - _EDGE_TOL)
@@ -401,6 +402,8 @@ class ReadoutSearch:
     def next_points(self) -> NDArray[np.float64] | None:
         """Return the coarse batch first, then 27 points per round, or None once finished.
 
+        Without a current setting, the coarse batch spans the gain bounds with at least
+        three layers equally spaced in ln |gain|, so a starting window can be formed.
         Each batch is a full length × frequency × gain grid, length outermost and gain innermost.
         Shape is (n, 3), with each row in physical units. Calling again before tell returns
         the same batch of points.
