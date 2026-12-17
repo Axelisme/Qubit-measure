@@ -13,6 +13,7 @@ from ._deferred_dispatch import TimelineSelector
 from ._dispatch import classify
 from ._parallel import Executor
 from ._planning import Geometry
+from ._quote_scope import publish_executions
 from ._routing_policy import Use
 from ._schedule import Schedule
 from ._two_tone_dispatch import populate_prefix_floquet_usage
@@ -245,6 +246,8 @@ class PrefixResolver:
         if cancel.is_set():
             raise Cancelled()
         suffix_rows = np.arange(len(table.timeline)) >= cursor[table.timeline]
+        if context.families is None:
+            publish_executions(context, prefix_rows, suffix_rows)
         populate_prefix_floquet_usage(
             geometry, prefix_rows, suffix_rows, kernels, context
         )
