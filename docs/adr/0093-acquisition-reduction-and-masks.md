@@ -14,7 +14,7 @@ status: accepted
 
 T1 cov 的 Result 和序列歸實驗，[雙讀出矩的自校準](../../lib/zcu_tools/analysis/README.md#雙讀出矩的自校準)歸 analysis。這個實驗不使用 herald reset，以免遮罩改變自校準所需的聯合矩。使用者 2026-11-19 至 20 裁定恢復 cov 而非舊 heralding 入口；見 [T1 cov 的恢復理由](../discussions/2026-11-20-t1-cov-restore.md)和[現行 guide 的操作與偏差限制](../../zcu_lab/v2/twotone/time_domain/t1_cov/guide.md)。
 
-讀出鏈按同一分工處理：lab 選擇讀取與取數順序，`analysis.readout_chain_stats` 定義統計量及可加總的接縫，`zcu_lab.v2.support.readout_chain` 的取數端只累加統計量，`chain/t1` 與 `chain/amp_rabi` 保存總和，不保存逐發 IQ。原 N90 的 90 個數值篩選多項式包含 7,995 個單項式，使用者 2026-12-06 因成本否決。使用者 2026-12-12 核准 49 維方案，共用定義留給 MIST 採用時使用，不表示 MIST 已採用。[存檔格式變更歷程](../storage-format-history/2026-12-12-readout-chain-t1-stats49.md)記兩代欄位，配對與計數規則見 [analysis〈49 維讀出鏈統計〉](../../lib/zcu_tools/analysis/README.md#49-維讀出鏈統計)。
+讀出鏈按同一分工處理：lab 選擇讀取與取數順序，`analysis.readout_chain_stats` 定義統計量及可加總的接縫，`zcu_lab.v2.support.readout_chain` 的取數端只累加統計量，[T1 與脈衝讀出鏈](../../zcu_lab/v2/README.md#讀出鏈的共用取數與位數)保存總和，不保存逐發 IQ。原 N90 的 90 個數值篩選多項式包含 7,995 個單項式，使用者 2026-12-06 因成本否決。使用者 2026-12-12 核准 49 維方案，共用定義留給 MIST 採用時使用，不表示 MIST 已採用。[存檔格式變更歷程](../storage-format-history/2026-12-12-readout-chain-t1-stats49.md)記兩代欄位，配對與計數規則見 [analysis〈49 維讀出鏈統計〉](../../lib/zcu_tools/analysis/README.md#49-維讀出鏈統計)。
 
 ### 選用校正後的 IQ 矩
 
