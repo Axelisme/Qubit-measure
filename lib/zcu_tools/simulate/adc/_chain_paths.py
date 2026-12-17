@@ -6,10 +6,12 @@ from typing import TYPE_CHECKING, NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
+from zcu_tools.simulate.boundary import SamplingIdentity
 from zcu_tools.simulate.compilation import warmup_njit
 
 from ._jump_paths import JumpPaths
 from ._jump_transfer import then_depart
+from ._sampling_rng import SamplingPurpose, sampling_rng
 from .model import RealArray
 from .projection import ProjectionChain, ProjectionReadout
 
@@ -89,7 +91,7 @@ def _interval_rows(
 def _chain_events(
     chain: ProjectionChain,
     reps: int,
-    rng: np.random.Generator,
+    identity: SamplingIdentity,
     memo: "EventPlanMemo | None",
     *,
     flat: bool,
@@ -101,6 +103,7 @@ def _chain_events(
     previous = None
     cdf = _cdf(memo, 0, lambda: initial)
     for event in range(len(chain.free_ns) + 1):
+        rng = sampling_rng(identity, SamplingPurpose.INITIAL_STATE, event)
         uniforms = rng.random(shape)
         if flat:
             states = _classify_chain_states(cdf, uniforms, previous)
@@ -131,25 +134,28 @@ def _chain_events(
 def event_states(
     readout: ProjectionReadout | ProjectionChain,
     reps: int,
-    rng: np.random.Generator,
+    identity: SamplingIdentity,
     *,
     memo: "EventPlanMemo | None",
     flat: bool,
 ) -> Iterator[EventDraw]:
-    """Interleave each read's initial state draws with its physical path draws."""
+    """Draw each event's initial states from its own stream, handing off path states."""
     if isinstance(readout, ProjectionChain):
-        yield from _chain_events(readout, reps, rng, memo, flat=flat)
+        yield from _chain_events(readout, reps, identity, memo, flat=flat)
         return
     weights = readout.weights.reshape((-1, readout.weights.shape[-1]))
     shape = (len(weights), reps)
     if weights.shape[-1] == 1:
         outcomes = np.zeros(shape, dtype=np.int64)
     else:
+        mixture_rng = sampling_rng(identity, SamplingPurpose.MIXTURE_OUTCOME)
         outcomes = np.sum(
-            rng.random(shape)[..., None] >= weights.cumsum(axis=-1)[:, None, :-1],
+            mixture_rng.random(shape)[..., None]
+            >= weights.cumsum(axis=-1)[:, None, :-1],
             axis=-1,
         )
-    for populations in readout.populations:
+    for event, populations in enumerate(readout.populations):
+        rng = sampling_rng(identity, SamplingPurpose.INITIAL_STATE, event)
         probabilities = populations.reshape((*weights.shape, -1))
         selected = probabilities[np.arange(len(weights))[:, None], outcomes]
         yield EventDraw(

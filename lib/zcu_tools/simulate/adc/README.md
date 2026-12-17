@@ -45,7 +45,7 @@ Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedS
 
 [`ReadoutEvent(pulses, grids)` 和 `ReadoutBatch`](readout_batch.py) 把同一物理事件的所有 incident carriers 和該 ADC 的觀察格點放在一起。`pulses=()` 的觀察窗只有 offset 和 noise；`grids=()` 保留事件但不產生讀出欄。即使各 ADC 都不觀察 terminal，terminal 布居仍進統計。每份 content 至少要有一個被觀察格點，各 content 的事件與逐事件 grid 數須一致。用 `content_index` 把 C-order flat points 映到去重後的 content；不同 receiver 可各自去重。跨 ADC 須同態序與方向率。
 
-`ConditionalSums` 保留 event-major 次序與每欄的 `event_indices`。若原 trigger emission order 不同，用 `ReadoutBatch.output_order` 指定逐 content 的完整 int64 permutation，從輸出欄索引回 event-major 欄。數值仍按事件順序求解，統計、raw、trace 在輸出時才套欄序。對同一 ADC 的第 `r` 個 read，各 content 須有相同的樣點數。Dense trace 與 integrated statistics 另要求該 ADC 的所有 `r` 都有相同的樣點數。資料契約見 [`ConditionalSums`／`ChannelReadout`](readout_batch.py)。
+`ConditionalSums` 保留 event-major 次序與每欄的 `event_indices`。若原 trigger emission order 不同，用 `ReadoutBatch.output_order` 指定逐 content 的完整 int64 permutation，從輸出欄索引回 event-major 欄。數值仍按事件順序求解，統計、raw、trace 在輸出時才套欄序。接收雜訊跟著實體讀出，重排欄位不會重新配對雜訊。對同一 ADC 的第 `r` 個 read，各 content 須有相同的樣點數。Dense trace 與 integrated statistics 另要求該 ADC 的所有 `r` 都有相同的樣點數。資料契約見 [`ConditionalSums`／`ChannelReadout`](readout_batch.py)。
 
 ### Residual field between reads
 
@@ -80,15 +80,15 @@ Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedS
 
 先依[演化的目標基底交接](../README.md#evolution-and-explicit-populations)取得布居。只有 [`normalize_populations`](populations.py) 修復布居：有限值、非空 state axis、列和在閉區間 `[1−1e-6,1+1e-6]`，才將所有負值 clipping 為零並重新歸一。這一步沒有個別負值下界，不 clipping 上界或修正超出容差的列和，也不修改輸入。形狀錯拋 `ValueError`；列檢查失敗拋 `PopulationValidationError`，`rejected_rows` 記第一項失敗規則的列數。舊有的[trace drift 與容差對照](populations.py)不是額外准入規則。
 
-演化仍回原始 density；[數值稽核](../evolution/README.md#routing-telemetry)另報 trace drift。之後交 [`PopulationInput`](request.py)、[`ProjectionReadout` 或 `ProjectionChain`](projection.py)。它們只接受非負且符合列和容差的機率，不修復資料。`ProjectionReadout` 是 `(*point_dims,K)` outcome weights 加每事件 `(*point_dims,K,S)` populations；無投影用 `ProjectionReadout.unprojected` 構造單事件、單 outcome，不多抽 outcome RNG。這個單事件路徑保留其 raw、trace 和統計的抽樣次序，含同事件的多格點／多 ADC。
+演化仍回原始 density；[數值稽核](../evolution/README.md#routing-telemetry)另報 trace drift。之後交 [`PopulationInput`](request.py)、[`ProjectionReadout` 或 `ProjectionChain`](projection.py)。它們只接受非負且符合列和容差的機率，不修復資料。`ProjectionReadout` 是 `(*point_dims,K)` outcome weights 加每事件 `(*point_dims,K,S)` populations；無投影用 `ProjectionReadout.unprojected` 構造單事件、單 outcome，不多抽 outcome RNG。有多個 outcome 時，逐發資料用獨立的亂數串抽 outcome，再按該 outcome 的條件布居分別抽各事件的起始態。
 
 ### Projection chain sampling
 
 `ProjectionChain(initial, rates_per_ns, free_ns, departures)` 收首次 `(*point_dims,S)` 布居與共用的 `[target,source]` 方向率。每對相鄰讀出給一個 `(*point_dims,)` 自由時間，以及 `(*point_dims,S,S)` 的 `[source,target]` 控制後轉移表。沒有控制時，自由時間是整段，控制後轉移表是單位矩陣。只有一讀時，兩個 tuple 都傳空。ADC 用 [`jump_transfer`](_jump_transfer.py) 算自由時間的閉式轉移，再乘控制後轉移表，得到 `chain.transitions`。逐發準備要求各 ADC 模型的方向率與鏈相同。
 
-逐發 raw 和 trace 用同一發在讀窗終點或第一個控制開始時的態，以較早者為準。ADC 用閉式轉移補完剩餘自由時間，再抽下一讀的起始態。控制若在讀窗內開始，該次 IQ 仍用不含控制的路徑。不觀測就不抽事件內跳躍，改用整段轉移表。續接不改同 seed 的第一讀起始態、跳躍路徑與無雜訊 IQ。接收雜訊在所有路徑之後抽。後續路徑變化可能換一組雜訊，大小與分佈不變。同一數值與 RNG 版本用同 seed 重跑，可逐位元重現含雜訊的結果。最後一讀不計算續接。
+逐發 raw 和 trace 用同一發在讀窗終點或第一個控制開始時的態，以較早者為準。ADC 用閉式轉移補完剩餘自由時間，再抽下一讀的起始態。控制若在讀窗內開始，該次 IQ 仍用不含控制的路徑。不觀測就不抽事件內跳躍，改用整段轉移表。在相同取樣身分下，續接不改第一讀的起始態、跳躍路徑或含雜訊 IQ。最後一讀不計算續接。
 
-同事件有入射場且有觀測的 ADC 共用 CTMC 路徑，各 receiver 獨立加噪。讀窗內的跳躍保留腔場記憶。`ProjectionReadout` 的各事件仍從各自的條件布居抽樣。相同輸入、`SamplingIdentity` 和數值／RNG 版本可重現結果，不用全域 RNG。
+同事件有入射場且有觀測的 ADC 共用 CTMC 路徑，讀窗內的跳躍保留腔場記憶。ADC 以 `SamplingIdentity` 的 seed 與完整 stream 作為 entropy，用用途及讀出座標派生本地 PCG64。起始態和跳躍按事件各用一串；同一事件內的所有發與點組仍共用一串跳躍亂數。接收雜訊按 ADC 編號和實體讀出各用一串。後一讀改變抽樣量，不改前面讀出的亂數或任何讀出的接收雜訊。跨讀的實體狀態仍可因續接而變。相同輸入、取樣身分與數值／RNG 版本可逐位元重現，不用全域 RNG，也不保證跨版本逐發相同。
 
 ### Integrated chain statistics
 
@@ -96,11 +96,11 @@ Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedS
 
 `ProjectionChain` 先抽第一個事件的 multinomial occupancy，後續對各來源態用該態 count 和轉移列抽流量，再加總各目的態。 [`cumulative_count_bins`](histograms.py) 以共同累積邊界編碼每事件的邊際 histogram，可合併不同 category 數。各 histogram 的 counts 須是非負 int64，點形狀與各點總數相同，總數須為 `[0,2**63−1]` 內的整數；超界拋 `ValueError`。輸出 int64 counts／indices，寬度 `1+sum(S_e−1)` 與 reps 無關；重複邊界保留為零 count bins。
 
-用讀出欄的 `event_indices` 與欄序選 bins 上的 `conditional_sums`。對每個 I/Q 分量，將 `state_counts * conditional_sums` 沿 bin 求和得無雜訊總值。共同 flow 保留由 occupancy 造成的 totals 關聯，但 bins 不是逐發 joint IQ，沒有 CTMC 軌跡方差或跨讀 noise covariance。各讀出獨立加 Gaussian noise，含 nearest-even shot rounding 的 variance term。取數規格與交付形狀見 [Program 的 round statistics 契約](../../program/v2/simulation/README.md#compact-timelines-and-statistics)。
+用讀出欄的 `event_indices` 與欄序選 bins 上的 `conditional_sums`。對每個 I/Q 分量，將 `state_counts * conditional_sums` 沿 bin 求和得無雜訊總值。共同 flow 保留由 occupancy 造成的 totals 關聯，但 bins 不是逐發 joint IQ，沒有 CTMC 軌跡方差或跨讀 noise covariance。計數用事件各自的派生串，mixture 的聯合計數用末讀的計數串。Gaussian noise 按 ADC 編號和實體讀出獨立派生，不消耗計數用的亂數，仍含 nearest-even shot rounding 的 variance term。取數規格與交付形狀見 [Program 的 round statistics 契約](../../program/v2/simulation/README.md#compact-timelines-and-statistics)。
 
 ## Integrated raw shots
 
-[`PreparedRawShots(readout, batches, reps=...)`](raw.py) 保留各 ADC 的實體 `ReadoutBatch` 與 noiseless probabilities；`bind(identity)` 不抽樣、不做 solver 工作。`ADCRawShots.materialize(reps, avg_level)` 用 private PCG64 從同一身份重啟，每次回獨立的 `dict[channel, int64 array]`，shape `(*loop_dims, reads, 2)`。`avg_level` 指 reps 軸在 C-order 點維度中的插入處，`reps` 必須等於準備值。`simulate.rounding` 處理 nearest-even int64 和軸布局；raw 不對齊另抽的平均值。無效參數、布局、非有限 receiver output 或整數溢位拋 `ValueError`；baseline 求解失敗拋 `RuntimeError`。
+[`PreparedRawShots(readout, batches, reps=...)`](raw.py) 保留各 ADC 的實體 `ReadoutBatch` 與 noiseless probabilities；`bind(identity)` 不抽樣、不做 solver 工作。`ADCRawShots.materialize(reps, avg_level)` 從同一取樣身分重啟各用途的 PCG64 串，每次回獨立的 `dict[channel, int64 array]`，shape `(*loop_dims, reads, 2)`。`avg_level` 指 reps 軸在 C-order 點維度中的插入處，`reps` 必須等於準備值。`simulate.rounding` 處理 nearest-even int64 和軸布局；raw 不對齊另抽的平均值。無效參數、布局、非有限 receiver output 或整數溢位拋 `ValueError`；baseline 求解失敗拋 `RuntimeError`。
 
 `materialize_cancellable(..., cancel=...)` 只在此次借查詢：入口、各事件、各共享 ADC content 的點組後及交付前檢查；遇 Stop 拋 `simulate.boundary.Cancelled`，不回部分結果。未觀察到 Stop 時與無查詢的呼叫同 RNG、同結果。哪些 acquire 需要 raw、哪些 getter 才延遲物化，見 [Program raw materialization](../../program/v2/simulation/README.md#raw-materialization)。
 
@@ -110,13 +110,13 @@ Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedS
 
 | Raw 路徑 | 適用條件與 fallback |
 | --- | --- |
-| 專用 flat chain | Integrated `ProjectionChain`、一 ADC、每事件一個 flat tone、觀測格點存在、waiting scales 可安全預算，且一／兩個非退化 cavity modes 通過求和 guards。無跳躍取 vacuum sums；有跳躍在原始樣點做精確離散和。每事件先抽 projection states，再按 content 順序抽 CTMC waves，各 wave 先抽等待時間再抽目的態；最後才加 receiver noise。 |
+| 專用 flat chain | Integrated `ProjectionChain`、一 ADC、每事件一個 flat tone、觀測格點存在、waiting scales 可安全預算，且一／兩個非退化 cavity modes 通過求和 guards。無跳躍取 vacuum sums；有跳躍在原始樣點做精確離散和。每事件各自抽 projection states，再按 content 順序以同一串抽 CTMC waves。各 wave 先抽等待時間再抽目的態；receiver noise 另用獨立的串。 |
 | 一般 observer | Trace、outcome mixture、多 ADC／tone、shaped、未觀察、receiver-only 或專用路徑數值不安全時使用。均勻格點用 binary geometric sums，非均勻保留原座標。跳躍 wave 夠大才用 projected prefixes；guard 以衰減率與 basis condition 限制向後傳播，首樣點前的跳只需向前傳播。加噪後太接近 half-integer 時重新求和，不重抽路徑或 noise。 |
 
 [`_integrated_paths`](_integrated_paths.py) 的 cavity 傳播用精確 scalar 或 2×2 exponential；flat vacuum baseline 用 singular-safe phi1；超過兩態且只做 flat integrated raw 時，可[按跳躍只評估來源及目的態](../../../../docs/simulator-attempts/2026-11-24-adc-flat-jump-baselines.md)。Trace 與 sample-grid baseline 仍求所有態，shaped／opaque 的 vacuum baseline 保留 DOP853 容差。不做逐發 ODE、jump-time LUT、path-count conditioning 或截尾。
 
 ### Raw sampling
 
-[`sample_traces`](sampling.py) 接按宣告順序的 `batches[channel]`、`readout`、`reps`、完整 `SamplingIdentity` 與正有限 solver 容差。PCG64 不在 stream 後加 suffix；trace 和 raw 不借 compact flow 的抽樣。回 `RoundSignals`，每 ADC 是擁有的 float64 `(prod(point_dims)*reps, reads, samples, 2)`，點為 C-order、再依 shot 排序。Receiver noise 每 ADC／read／sample／shot 獨立，無 integrated rounding term。機率、率、形狀或容差無效拋 `ValueError`；baseline／field 失敗拋 `RuntimeError`，不退回只有條件均值的 trace。
+[`sample_traces`](sampling.py) 接按宣告順序的 `batches[channel]`、`readout`、`reps`、完整 `SamplingIdentity` 與正有限 solver 容差。ADC 不改 caller 給的 stream；trace 和 raw 各按取樣身分派生逐發用途，不借 compact flow 的抽樣。回 `RoundSignals`，每 ADC 是擁有的 float64 `(prod(point_dims)*reps, reads, samples, 2)`，點為 C-order、再依 shot 排序。Receiver noise 每 ADC／read／sample／shot 獨立，無 integrated rounding term。機率、率、形狀或容差無效拋 `ValueError`；baseline／field 失敗拋 `RuntimeError`，不退回只有條件均值的 trace。
 
-單 ADC 用 [`ADC.sample` 或 `sample_windows`](sampling.py) 取一次實現的 float64 traces 和其離散和。所有窗共享一發的選態與 CTMC path；零方向率時各起始態的條件 traces 不經跳躍。需要多 ADC pairing 時用 `sample_traces`，不要分別抽各 ADC。
+單 ADC 用 [`ADC.sample` 或 `sample_windows`](sampling.py) 取一次實現的 float64 traces 和其離散和。所有窗共享一發的選態與 CTMC path，各窗的 receiver noise 各用一串。單 ADC 入口的 noise key 使用 channel 0。零方向率時各起始態的條件 traces 不經跳躍。需要多 ADC pairing 時用 `sample_traces`，不要分別抽各 ADC。

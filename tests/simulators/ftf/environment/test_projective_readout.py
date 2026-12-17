@@ -191,12 +191,9 @@ def test_trigger_emission_columns_survive_event_grouping_with_partial_adc(mode):
             new.conditional_sums[0], old.conditional_sums[0, ::-1], rtol=1e-12
         )
         np.testing.assert_allclose(new.conditional_sums[1], old.conditional_sums[1])
-        # The direct draw adds the same output-column noise to reordered means.
-        old_mean = np.einsum(
-            "ps,prsi->pri", expected.state_counts, old.conditional_sums
-        )
-        new_mean = np.einsum("ps,prsi->pri", actual.state_counts, new.conditional_sums)
-        np.testing.assert_allclose(new.sums, new_mean + old.sums - old_mean, atol=1e-10)
+        # Noise belongs to the physical read, so it moves with the signal.
+        np.testing.assert_array_equal(new.sums[0], old.sums[0, ::-1])
+        np.testing.assert_array_equal(new.sums[1], old.sums[1])
         np.testing.assert_array_equal(
             actual.channels[1].sums, expected.channels[1].sums
         )

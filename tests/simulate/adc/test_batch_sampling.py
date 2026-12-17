@@ -7,6 +7,8 @@ import pytest
 from zcu_tools.simulate import adc
 from zcu_tools.simulate.boundary import SamplingIdentity
 
+from tests.simulate.adc._seed_observation import observe_seeds
+
 
 def legacy_rng_state():
     """Return the global MT19937 tuple rather than a non-legacy RNG dictionary."""
@@ -307,13 +309,22 @@ def test_physical_traces_reject_invalid_joint_inputs(invalid):
         )
 
 
-def test_physical_traces_accept_engine_trace_tolerance_without_normalizing():
+def test_physical_traces_accept_engine_trace_tolerance_without_normalizing(monkeypatch):
     identity = SamplingIdentity(1, (0, 0, 0))
-    rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((1, 0, 0, 0))))
+    batches = physical_batches()
+    seeds = observe_seeds(monkeypatch)
+    # This one-outcome read starts with the initial-state stream. Replay its
+    # first draw to place the CDF boundary without assuming a seed-derivation version.
+    adc.sample_traces(
+        adc.ProjectionReadout.unprojected(np.array([[[0.5, 0.5], [0.4, 0.6]]])),
+        batches,
+        reps=3,
+        identity=identity,
+    )
+    rng = np.random.Generator(np.random.PCG64(seeds[0]))
     boundary = rng.random() * (1 + 4e-7)
     populations = np.array([[[boundary, 1 + 9e-7 - boundary], [0.4, 0.6]]])
     original = populations.copy()
-    batches = physical_batches()
     result = adc.sample_traces(
         adc.ProjectionReadout.unprojected(populations),
         batches,
@@ -371,7 +382,7 @@ def test_round_count_and_receiver_draws_are_independent(projection):
             replace(
                 first,
                 conditional=replace(
-                    conditional, output_order=np.array([[1, 0], [0, 1]])
+                    conditional, output_order=np.array([[1, 0], [0, 1]], dtype=np.int64)
                 ),
             ),
         ),
@@ -464,13 +475,22 @@ def test_round_draws_reject_invalid_joint_inputs(invalid):
         )
 
 
-def test_round_draws_accept_engine_trace_tolerance_without_mutation():
-    def rng():
-        return np.random.Generator(
-            np.random.PCG64(np.random.SeedSequence((1, 0, 0, 0)))
-        )
+def test_round_draws_accept_engine_trace_tolerance_without_mutation(monkeypatch):
+    seeds = observe_seeds(monkeypatch)
+    identity = dict(seed=1, acquire_sequence=0, round_index=0)
+    # Drawing without ADCs lets us replay just the count stream from NumPy.
+    adc.round_statistics(
+        adc.ProjectionReadout.unprojected(np.array([[[0.5, 0.5]]])),
+        (),
+        reps=1,
+        **identity,
+    )
+    (count_seed,) = seeds
 
-    # Put the first uniform between the raw and normalized CDF boundaries.
+    def rng():
+        return np.random.Generator(np.random.PCG64(count_seed))
+
+    # The two probabilities must be close but distinguishable in one large draw.
     boundary = rng().random() * (1 + 4e-7)
     populations = np.array([[[boundary, 1 + 9e-7 - boundary], [0.4, 0.6]]])
     original = populations.copy()
@@ -480,9 +500,7 @@ def test_round_draws_accept_engine_trace_tolerance_without_mutation():
             adc.ProjectionReadout.unprojected(populations),
             channels(),
             reps=reps,
-            seed=1,
-            acquire_sequence=0,
-            round_index=0,
+            **identity,
         )
     except ValueError as error:
         pytest.fail(f"in-budget engine trace residual must be accepted: {error}")

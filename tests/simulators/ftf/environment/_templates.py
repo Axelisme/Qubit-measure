@@ -163,7 +163,7 @@ def request(mode: AcquisitionMode = "integrated", *, templates=None) -> AcquireR
         (ReadoutWindow(0, 0, 4, TIME_BASE.period_ticks(1000.0), tick_tuple((0.008,))),),
         123,
         7,
-        f"PCG64/SeedSequence-v2/numpy-{np.__version__}",
+        f"PCG64/SeedSequence-v3/numpy-{np.__version__}",
         point_dims=(2,),
         point_names=("sweep",),
         reps=3,

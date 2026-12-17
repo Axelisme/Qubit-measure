@@ -99,7 +99,7 @@ def request_for(
         (ReadoutWindow(0, 0, 8, TIME_BASE.period_ticks(1000), tick_tuple((0.042,))),),
         123,
         0,
-        f"PCG64/SeedSequence-v2/numpy-{np.__version__}",
+        f"PCG64/SeedSequence-v3/numpy-{np.__version__}",
         point_dims=(2,),
         point_names=("sweep",),
         reps=reps,

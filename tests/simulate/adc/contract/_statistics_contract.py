@@ -14,6 +14,8 @@ from numpy.typing import NDArray
 from zcu_tools.simulate import adc
 from zcu_tools.simulate.boundary import RoundStatistics, SamplingIdentity
 
+from tests.simulate.adc._seed_observation import observe_seeds
+
 
 class StatisticsImplementation(Protocol):
     """Callable seam accepted by the distribution contract suite."""
@@ -152,16 +154,7 @@ class RoundStatisticsContract:
     ) -> None:
         populations, channels = scenario(12)
         readout = adc.ProjectionReadout.unprojected(populations)
-        seed_sequence = np.random.SeedSequence
-        seeds: list[tuple[int, ...]] = []
-
-        def record_seed_sequence(entropy=None, *args, **kwargs):
-            # Random outputs alone cannot tell whether two purposes shared a key.
-            sequence = seed_sequence(entropy, *args, **kwargs)
-            seeds.append(tuple(sequence.generate_state(4).tolist()))
-            return sequence
-
-        monkeypatch.setattr(np.random, "SeedSequence", record_seed_sequence)
+        seeds = observe_seeds(monkeypatch)
         rounds = ((2, 5), (2, 6), (3, 5))
         for acquire_sequence, round_index in rounds:
             result = round_statistics_impl(
@@ -176,4 +169,5 @@ class RoundStatisticsContract:
                 37, (acquire_sequence, round_index, 1)
             )
         # One mixture count draw and two reads on each of two ADCs per round.
-        assert len(set(seeds)) == len(seeds) == 5 * len(rounds)
+        states = {tuple(seed.generate_state(4).tolist()) for seed in seeds}
+        assert len(states) == len(seeds) == 5 * len(rounds)

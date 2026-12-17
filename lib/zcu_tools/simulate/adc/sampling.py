@@ -9,6 +9,7 @@ from zcu_tools.simulate.boundary import ChannelSignals, RoundSignals, SamplingId
 from ._integrated_paths import IntegratedPaths
 from ._jump_paths import JumpPaths
 from ._path_sampling import physical_shots
+from ._sampling_rng import SamplingPurpose, sampling_rng
 from .projection import ProjectionChain, ProjectionReadout
 from .raw import PreparedRawShots
 from .readout_batch import ReadoutBatch
@@ -42,8 +43,9 @@ class ADC(ConditionalReadout):
         """Draw initial states and readout jump paths, then independent I/Q noise.
 
         populations must match model.state_labels exactly. pulses/grid describe
-        one readout repeated independently shots times. identity seeds PCG64
-        locally, without touching global RNG. shots is a nonnegative integer.
+        one readout repeated independently shots times. identity seeds separate
+        local PCG64 streams for initial states, jumps and noise, without touching
+        global RNG. shots is a nonnegative integer.
         Traces follow continuous-time directional transitions and
         retain cavity memory across jumps. Vacuum fields are prepared once, not
         solved per shot. All coherent carriers share the same physical path.
@@ -70,10 +72,11 @@ class ADC(ConditionalReadout):
 
         Inputs have the same units/order as sample. Each grid may have independent
         timing/demodulation, but uses the same physical pulse/rates and origin.
-        Receiver noises are independent across windows/samples/shots. Return a
+        Each window has its own receiver noise stream (channel zero for this
+        standalone ADC); noise is independent across samples and shots. Return a
         tuple in grids order; each owns (shot,sample,2) traces, exact sums and the
         common initial-state indices. Invalid population order/count raises.
-        All carriers and grids share one continuous-time path per shot,
+        The jump stream is shared across shots. Carriers and grids share each path,
         including jumps during ringdown and gaps. The population origin is the
         earliest pulse start, not the first sample.
         """
@@ -81,33 +84,41 @@ class ADC(ConditionalReadout):
             raise ValueError("population state order must match readout model")
         if type(shots) is not int or shots < 0:
             raise ValueError("shots must be a nonnegative integer")
-        rng = np.random.Generator(
-            np.random.PCG64(np.random.SeedSequence((identity.seed, *identity.stream)))
-        )
+        rng = sampling_rng(identity, SamplingPurpose.INITIAL_STATE, 0)
         states = rng.choice(len(populations.values), size=shots, p=populations.values)
         if grids and pulses and np.any(self.model.rates_per_ns):
             observer = IntegratedPaths(self.model, pulses, grids, self.rtol, self.atol)
             paths = JumpPaths.draw(
-                states, observer.start, observer.end, self.model.rates_per_ns, rng
+                states,
+                observer.start,
+                observer.end,
+                self.model.rates_per_ns,
+                sampling_rng(identity, SamplingPurpose.JUMP_PATH, 0),
             )
             return tuple(
-                self._draw(values, states, rng, identity)
-                for values in observer.evaluate(paths, traces=True)
+                self._draw(values, states, identity, read)
+                for read, values in enumerate(observer.evaluate(paths, traces=True))
             )
         return tuple(
             self._draw(
-                self.response(pulses, grid).traces[states].copy(), states, rng, identity
+                self.response(pulses, grid).traces[states].copy(),
+                states,
+                identity,
+                read,
             )
-            for grid in grids
+            for read, grid in enumerate(grids)
         )
 
-    def _draw(self, traces, states, rng, identity: SamplingIdentity) -> ADCSamples:
+    def _draw(
+        self, traces, states, identity: SamplingIdentity, read: int
+    ) -> ADCSamples:
         covariance = self.model.receiver.noise_covariance
         if np.any(covariance):
             eigenvalues, vectors = np.linalg.eigh(covariance)
             # A PSD receiver covariance can have a zero eigenvalue with a tiny
             # roundoff residual. This factorization does not alter solver states.
             root = vectors @ np.diag(np.sqrt(np.maximum(eigenvalues, 0)))
+            rng = sampling_rng(identity, SamplingPurpose.SHOT_NOISE, 0, read)
             noise = rng.standard_normal(traces.shape) @ root.T
             traces += noise
         return ADCSamples(traces, traces.sum(axis=1), states, identity)
@@ -132,9 +143,9 @@ def sample_traces(
     has equal positive sample counts across reads and contents; different ADCs
     may have different grids/read counts.
     reps is a nonnegative integer. identity is the complete validated local
-    SamplingIdentity; its seed and full stream seed PCG64 without appending any
-    suffix. FTF supplies stream (acquire_sequence,round_index,0). rtol/atol are
-    positive finite vacuum-baseline solver tolerances.
+    SamplingIdentity; its seed and full stream select the local PCG64 streams.
+    FTF supplies stream (acquire_sequence,round_index,0). rtol/atol are positive
+    finite vacuum-baseline solver tolerances.
 
     Return RoundSignals in mapping order with owned float64 IQ arrays shaped
     (prod(point_dims)*reps,reads,samples,2), points then shots in C order.
@@ -142,24 +153,23 @@ def sample_traces(
     continues each shot from the preceding path's state at the end of its
     read window or first control, whichever comes first. Each event draws a path,
     shared across its carriers, ADCs and windows from the earliest pulse to the
-    latest sample, including gaps and ringdown. Receivers add independent per-sample noise and offset
-    once after coherent superposition. There is no rounding or normalization.
-    Each event starts in vacuum. This call does not diagnose residual fields
-    between events or add them to the traces.
-    Continuation preserves the first event's seeded initial states, paths and
-    noiseless IQ. Later path draws can change realized noise but not its
-    covariance. Calls reproduce within the same numeric/RNG version without
-    retaining paths/noisy results, mutating inputs or touching global RNG.
+    latest sample, including gaps and ringdown. Receivers add independent
+    per-sample noise and offset once after coherent superposition. There is no
+    rounding or normalization. Each event starts in vacuum; this call neither
+    diagnoses residual fields between events nor adds them to the traces.
+    Outcome, initial states per event, jumps per event, and noise per ADC and
+    event-major read use separate streams. All shots and point groups in the
+    same event share its jump stream. Continuation preserves the first event's
+    IQ including noise; changing later path draws does not change any noise.
+    Calls reproduce within the same numeric/RNG version without retaining
+    paths/noisy results, mutating inputs or touching global RNG.
 
     Invalid shapes, rates, populations, sample counts, reps, identity or solver
     tolerances raise ValueError. Baseline/field failures raise RuntimeError;
     envelope errors propagate. No partial results are returned.
     """
     prepared = PreparedRawShots(readout, batches, reps=reps, rtol=rtol, atol=atol)
-    rng = np.random.Generator(
-        np.random.PCG64(np.random.SeedSequence((identity.seed, *identity.stream)))
-    )
-    values = physical_shots(prepared, rng, traces=True)
+    values = physical_shots(prepared, identity, traces=True)
     return RoundSignals(
         tuple(
             ChannelSignals(channel, iq.reshape((-1, *iq.shape[2:])))

@@ -254,9 +254,10 @@ class SamplingIdentity:
     seed: nonnegative integer root entropy.
     stream: tuple of nonnegative integer identity components chosen by the
         environment (e.g. acquire,round,execution,read). Equal full identity and
-        equal calls reproduce arrays; changing identity selects a new stream.
-        NumPy SeedSequence((seed,*stream)) with PCG64 defines this implementation's
-        realization; bitwise equality across NumPy versions is not promised.
+        equal calls reproduce arrays within the same RNG and numeric versions.
+        For a fixed seed, distinct equal-length streams with all components below
+        2**32 select distinct randomness. ADC derives purpose-specific PCG64
+        streams from this identity; other consumers may use it directly.
     No acquire/round identity is guessed, and nothing is persisted by this tool.
     """
 
@@ -602,7 +603,7 @@ class AcquireRequest:
             the binding. An admitted failed or cancelled call consumes it;
             rejected reentry does not. It is not a software round index.
         rng_version: Binding-defined RNG/seed-derivation version string,
-            currently "PCG64/SeedSequence-v2/numpy-<version>". White noise uses
+            currently "PCG64/SeedSequence-v3/numpy-<version>". White noise uses
             SeedSequence([root_seed, sequence, round_index]) with PCG64.
 
     root_seed, sequence and rng_version are private sampling metadata, not

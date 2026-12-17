@@ -20,13 +20,16 @@ def reference_statistics(
     acquire_sequence: int,
     round_index: int,
 ) -> RoundStatistics:
-    """Draw each point independently, sharing counts across every ADC and read."""
+    """Draw a one-event mixture with shared counts and per-ADC/read noise."""
     populations = readout.populations[0][..., 0, :]
-    rng = np.random.Generator(
-        np.random.PCG64(
-            np.random.SeedSequence((seed, acquire_sequence, round_index, 0))
+
+    def generator(*key: int) -> np.random.Generator:
+        sequence = np.random.SeedSequence(
+            [seed, acquire_sequence, round_index, 0], spawn_key=key
         )
-    )
+        return np.random.Generator(np.random.PCG64(sequence))
+
+    rng = generator(0)
     counts = np.array(
         [
             rng.multinomial(reps, p)
@@ -42,11 +45,25 @@ def reference_statistics(
             * channel.receiver.noise_covariance
         )
         means = np.einsum("...s,...rsi->...ri", counts, conditional)
-        noise = rng.multivariate_normal(
-            np.zeros(2), reps * (covariance + np.eye(2) / 12), size=means.shape[:-1]
+        noise = np.stack(
+            [
+                generator(1, channel.channel, read).multivariate_normal(
+                    np.zeros(2),
+                    reps * (covariance + np.eye(2) / 12),
+                    size=means.shape[:-2],
+                )
+                for read in range(means.shape[-2])
+            ],
+            axis=-2,
         )
+        order = channel.conditional.column_order[channel.content_index]
         output.append(
-            ChannelStatistics(channel.channel, means + noise, conditional, covariance)
+            ChannelStatistics(
+                channel.channel,
+                np.take_along_axis(means + noise, order[..., None], axis=-2),
+                np.take_along_axis(conditional, order[..., None, None], axis=-3),
+                covariance,
+            )
         )
     return RoundStatistics(
         counts,

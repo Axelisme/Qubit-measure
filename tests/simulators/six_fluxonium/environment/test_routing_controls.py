@@ -151,7 +151,7 @@ def partitioned_request() -> AcquireRequest:
         tuple(ReadoutWindow(ch, 0, 26, period, tick_tuple((0.008,))) for ch in (0, 1)),
         123,
         0,
-        f"PCG64/SeedSequence-v2/numpy-{np.__version__}",
+        f"PCG64/SeedSequence-v3/numpy-{np.__version__}",
         point_dims=(2,),
         point_names=("sweep",),
         templates=(template,),

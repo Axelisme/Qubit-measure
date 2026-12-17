@@ -4,6 +4,8 @@ import numpy as np
 from zcu_tools.simulate import adc
 from zcu_tools.simulate.boundary import SamplingIdentity
 
+from tests.simulate.adc._seed_observation import observe_seeds
+
 
 def test_physical_and_statistics_purposes_do_not_reuse_seeds(monkeypatch):
     rates = np.array([[0.0, 0.025], [0.015, 0.0]])
@@ -38,16 +40,7 @@ def test_physical_and_statistics_purposes_do_not_reuse_seeds(monkeypatch):
         adc.ChannelReadout(channel, conditional, batch.content_index, model.receiver)
         for channel in batches
     )
-    seed_sequence = np.random.SeedSequence
-    seeds: list[tuple[int, ...]] = []
-
-    def record_seed_sequence(entropy=None, *args, **kwargs):
-        # Equality of generated IQ cannot prove that two purposes used different keys.
-        sequence = seed_sequence(entropy, *args, **kwargs)
-        seeds.append(tuple(sequence.generate_state(4).tolist()))
-        return sequence
-
-    monkeypatch.setattr(np.random, "SeedSequence", record_seed_sequence)
+    seeds = observe_seeds(monkeypatch)
     for acquire, round_index in ((2, 3), (2, 4), (3, 3)):
         trace_identity = SamplingIdentity(37, (acquire, round_index, 0))
         raw_identity = SamplingIdentity(37, (acquire, round_index, 1))
@@ -66,4 +59,5 @@ def test_physical_and_statistics_purposes_do_not_reuse_seeds(monkeypatch):
 
     # Each shot path draws one outcome, two event starts, two event paths and
     # four ADC/read noises. Statistics draw two event counts and four noises.
-    assert len(set(seeds)) == len(seeds) == 3 * (9 + 9 + 6)
+    states = {tuple(seed.generate_state(4).tolist()) for seed in seeds}
+    assert len(states) == len(seeds) == 3 * (9 + 9 + 6)

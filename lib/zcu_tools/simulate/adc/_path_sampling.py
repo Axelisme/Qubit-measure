@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
+from zcu_tools.simulate.boundary import CancellationQuery, Cancelled, SamplingIdentity
 
 from ._chain_paths import EventDraw, event_states
 from ._integrated_paths import (
@@ -23,6 +23,7 @@ from ._integrated_paths import (
 )
 from ._jump_paths import JumpPaths, PathRates, can_precompute_wait_scales
 from ._noise import noise_root
+from ._sampling_rng import SamplingPurpose, sampling_rng
 from ._time import adc_to_device_time_ns
 from .model import RealArray
 from .projection import ProjectionChain
@@ -133,7 +134,7 @@ class EventPlanMemo:
 
 def physical_shots(
     prepared: "PreparedRawShots",
-    rng: np.random.Generator,
+    identity: SamplingIdentity,
     *,
     traces: bool = False,
     cancel: CancellationQuery | None = None,
@@ -142,8 +143,9 @@ def physical_shots(
     """Observe one physical CTMC path per read event and shot.
 
     Return owned float64 (points,reps,reads[,samples],IQ) arrays. Within each
-    event all ADCs and grids share initial states and paths; noise is independent
-    per receiver/read/sample. Traces require equal sample counts per ADC.
+    event all ADCs and grids share initial states and paths. Each event has its
+    own jump stream shared by all shots and point groups, and each ADC/read has
+    its own noise stream. Traces require equal sample counts per ADC.
     For integrated raw, memo is the source's batch generation; traces omit it.
     Raise Cancelled at event or point-group checkpoints if cancel is set.
     """
@@ -163,12 +165,13 @@ def physical_shots(
     flat_groups: list[_FlatGroup] = []
     path_rates = None
     offsets = dict.fromkeys((channel for channel, _ in batches), 0)
-    observation = _Observation(prepared, rng, traces, output, offsets, flat_groups)
     for event_index, draw in enumerate(
-        event_states(readout, reps, rng, memo=memo, flat=flat)
+        event_states(readout, reps, identity, memo=memo, flat=flat)
     ):
         if cancel is not None and cancel.is_set():
             raise Cancelled()
+        rng = sampling_rng(identity, SamplingPurpose.JUMP_PATH, event_index)
+        observation = _Observation(prepared, rng, traces, output, offsets, flat_groups)
         plans = (
             _build_event_plans(prepared, event_index, flat=flat)
             if memo is None
@@ -185,7 +188,9 @@ def physical_shots(
                 raise Cancelled()
         for channel, batch in batches:
             offsets[channel] += len(batch.events[0][event_index].grids)
-    _add_receiver_noise(prepared, output, rng, traces=traces, flat_groups=flat_groups)
+    _add_receiver_noise(
+        prepared, output, identity, traces=traces, flat_groups=flat_groups
+    )
     for channel, batch in batches:
         order = batch.column_order[batch.content_index][:, None, :]
         output[channel] = np.take_along_axis(
@@ -419,33 +424,43 @@ def _fill_empty_events(
 def _add_receiver_noise(
     prepared: "PreparedRawShots",
     output: dict[int, RealArray],
-    rng: np.random.Generator,
+    identity: SamplingIdentity,
     *,
     traces: bool,
     flat_groups: list[_FlatGroup],
 ) -> None:
-    """Add independent receiver noise in ADC/read order, in place.
-
-    Traces receive sample covariance; integrated values receive each window's
-    sample-count-scaled covariance. Keep this phase after every event's paths so
-    the unprojected stream retains its original state/path/noise draw order.
-    """
+    """Add the ADC's per-read noise in event-major order, in place."""
     for channel, batch in prepared.batches:
         root = noise_root(batch.model.receiver.noise_covariance)
         shots = output[channel]
         noise = None
         if np.any(root):
-            noise = rng.standard_normal(shots.shape) @ root.T
-            if not traces:
-                counts = np.array(
-                    [
-                        len(grid.times_ns)
-                        for event in batch.events[0]
-                        for grid in event.grids
-                    ]
-                )
-                noise *= np.sqrt(counts)[None, None, :, None]
+            noise = _receiver_noise(
+                shots, batch, identity, channel, root, traces=traces
+            )
         if flat_groups:
             _resolve_flat_rounding(prepared, shots, noise, flat_groups)
         if noise is not None:
             shots += noise
+
+
+def _receiver_noise(
+    shots: RealArray,
+    batch: "ReadoutBatch",
+    identity: SamplingIdentity,
+    channel: int,
+    root: RealArray,
+    *,
+    traces: bool,
+) -> RealArray:
+    """Assemble per-read draws in the shot layout used by the rounding fallback."""
+    noise = np.empty_like(shots)
+    read_shape = (*shots.shape[:2], *shots.shape[3:])
+    grids = (grid for event in batch.events[0] for grid in event.grids)
+    for read, grid in enumerate(grids):
+        rng = sampling_rng(identity, SamplingPurpose.SHOT_NOISE, channel, read)
+        values = rng.standard_normal(read_shape) @ root.T
+        if not traces:
+            values *= np.sqrt(len(grid.times_ns))
+        noise[:, :, read] = values
+    return noise

@@ -1023,7 +1023,7 @@ class FTFSource:
             raise RuntimeError("FTF source is closed")
         if not request.templates:
             raise ValueError("FTF requires timeline templates")
-        if request.rng_version != f"PCG64/SeedSequence-v2/numpy-{np.__version__}":
+        if request.rng_version != f"PCG64/SeedSequence-v3/numpy-{np.__version__}":
             raise ValueError("FTF RNG version mismatch")
         self.readout.validate_generators(
             self.settings.readout.drive.gen_ch,

@@ -179,8 +179,8 @@ class ADCRawShots:
     prepared: immutable noiseless probabilities and readout inputs, retained for
         this source's lifetime, not borrowed from a round's mutable statistics.
     identity: local reproducible PCG64 seed/stream, normally stream suffix 1.
-        Repeated materialization restarts this stream, owns new arrays and never
-        caches noisy results. This source does not import or call program code.
+        Repeated materialization restarts each derived stream, owns new arrays
+        and never caches noisy results. This source does not import program code.
     """
 
     prepared: PreparedRawShots
@@ -200,11 +200,12 @@ class ADCRawShots:
         ProjectionChain carries each shot's path state to the next event via
         the remaining free time and departure table. Within each event, initial
         states and CTMC paths are shared across carriers, ADCs and grids,
-        including multi-jump tails and gaps. Continuation preserves the first
-        event's initial states, paths and noiseless IQ for the same seed.
-        Noise is drawn after all paths; later paths can change the realized
-        noise but not its covariance or same-version seeded reproducibility.
-        No raw is shifted to fit round sums.
+        including multi-jump tails and gaps. Each event uses separate PCG64
+        streams for initial states and paths; all shots and points in the event
+        use that event's path stream. Receiver noise is separately seeded per
+        ADC and event-major read, so later path changes do not alter any noise.
+        Continuation preserves the first event's IQ, including noise, for the
+        same identity and RNG/numeric version. No raw is shifted to fit round sums.
         """
         return self._materialize(reps, avg_level, cancel=None)
 
@@ -234,12 +235,7 @@ class ADCRawShots:
             raise ValueError("reps must match the raw preparation")
         if type(avg_level) is not int or not 0 <= avg_level <= len(point_dims):
             raise ValueError("avg_level is outside the point-axis layout")
-        rng = np.random.Generator(
-            np.random.PCG64(
-                np.random.SeedSequence((self.identity.seed, *self.identity.stream))
-            )
-        )
-        shots = physical_shots(prepared, rng, cancel=cancel, memo=self._memo)
+        shots = physical_shots(prepared, self.identity, cancel=cancel, memo=self._memo)
         result = {
             channel: shot_layout(values, point_dims, reps, avg_level)
             for channel, values in shots.items()

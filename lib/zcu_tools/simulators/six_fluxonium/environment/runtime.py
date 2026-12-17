@@ -463,7 +463,7 @@ class SixFluxoniumSource:
         )
         if type(index) is not int or index < 0:
             raise ValueError("round index must be a nonnegative integer")
-        if request.rng_version != f"PCG64/SeedSequence-v2/numpy-{np.__version__}":
+        if request.rng_version != f"PCG64/SeedSequence-v3/numpy-{np.__version__}":
             raise ValueError("six-fluxonium RNG version mismatch")
         if self._request is not request:
             if not self._pending_acquire:
