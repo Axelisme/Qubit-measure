@@ -8,6 +8,7 @@ from zcu_tools.resources.entry.registry import ComponentRegistry
 
 from zcu_lab.components import register_all as register_components
 from zcu_lab.v2.chain.amp_rabi import gui as readout_chain_amp_rabi_gui
+from zcu_lab.v2.chain.len_rabi import gui as readout_chain_len_rabi_gui
 from zcu_lab.v2.chain.ro_optimize.auto import gui as readout_tune_auto_gui
 from zcu_lab.v2.chain.ro_optimize.freq import gui as readout_tune_freq_gui
 from zcu_lab.v2.chain.ro_optimize.length import gui as readout_tune_length_gui
@@ -146,6 +147,10 @@ def register_all(
         "chain/amp_rabi": (
             readout_chain_amp_rabi_gui.DEFINITION,
             readout_chain_amp_rabi_gui,
+        ),
+        "chain/len_rabi": (
+            readout_chain_len_rabi_gui.DEFINITION,
+            readout_chain_len_rabi_gui,
         ),
         "chain/t1": (readout_chain_t1_gui.DEFINITION, readout_chain_t1_gui),
         "chain/ro_optimize/power": (
