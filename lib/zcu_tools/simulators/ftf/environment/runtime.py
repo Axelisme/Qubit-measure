@@ -794,7 +794,7 @@ class FTFSource:
     open_acquire drops the previous session's preparation references. execute
     opens a session only when its request object changes, preserving preparation
     across equal-snapshot full-batch rounds. The engine survives acquires.
-    preparation_cache is a zcu_tools.simulators.preparation_cache.PreparationCache.
+    preparation_cache follows `Simulators <../../README.md#preparation-cache>`_.
     It holds read-only probabilities, conditionals, content mappings, path
     diagnostics, deterministic integrated samplers and their routing facts.
     Exact current C1 content, layout, mode, reps and readout values select entries.
@@ -803,12 +803,8 @@ class FTFSource:
     Pilot preparations retain N. An independent bounded LRU keeps the selected N
     after a preparation is evicted, so a repeat skips the pilot on a miss.
     Physical/numeric generation and engine replacement clear both caches before
-    lookup. Its public max_bytes may be adjusted between calls; zero disables
-    preparation residency but not remembered dimensions.
-    Cumulative builds/hits and resident_bytes report reuse, never noisy results
-    or request sampling identities. A hit updates this acquire's numeric use and
-    reemits any report-only accuracy warning. Failed preparation clears both
-    caches. Active sessions/caller references are outside budgets.
+    lookup. Failed preparation, including cancellation, clears both caches.
+    A hit updates this acquire's numeric use and reemits report-only accuracy warnings.
     At most one complete snapshot's physical model survives across acquires;
     full settings and numeric revisions also participate in its exact key.
     Conditional ADC solvers live only during preparation; the complete preparation

@@ -27,9 +27,11 @@ Integrated 結果保留各腔的邊際類別 counts，各腔各點總數都是 r
 
 Raw 由 [`IndependentRawShots`](results.py) 保留各腔獨立的 ADC 輸入與原點映射，之後物化成原 request layout；環境關閉後仍可讀。Raw 與 decimated 都用 ADC 的物理抽樣，不從上述邊際 histogram 重建。Six 不使用 single standalone 的 raw plan memo。
 
-## Cache budgets
+<a id="cache-budgets"></a>
 
-每腔各自保留完整準備及其選路紀錄，沿用 [Single 的重用與重建規則](../../single_fluxonium/environment/README.md#reuse-and-lifetime)。Engine 不另保留紀錄，也不在 YAML 設定其容量。舊工作副本的更新方式見 [設定指南](../../../../../zcu_lab/simulation_envs/six_fluxonium/field-guide.md#cache-residency-budgets)。
+## Preparation lifetime
+
+六腔使用[共用準備快取](../../README.md#preparation-cache)，各腔依 [Single 的清空時機](../../single_fluxonium/environment/README.md#reuse-and-lifetime)獨立清空。關閉整個環境會清空六腔。
 
 ## Independent coherence drift
 

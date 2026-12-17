@@ -43,6 +43,7 @@ from zcu_tools.simulate.evolution import (
 )
 from zcu_tools.simulators import _warmup_process
 from zcu_tools.simulators.environment import SimulationEnvironment
+from zcu_tools.simulators.preparation_cache import PREPARATION_CACHE_BYTES
 from zcu_tools.simulators.single_fluxonium.config.schema import (
     DCBias,
     DCSource,
@@ -148,6 +149,9 @@ class SixFluxoniumSource:
     physical parameters. The public sources tuple is ordered Q1..Q6, independent
     of YAML mapping order. Each source exposes the effective settings last sent
     to that circuit's physics preparation, including its routed receiver/flux.
+    Each preparation_cache follows `Simulators <../../README.md#preparation-cache>`_.
+    A circuit's input change or failed preparation (including cancellation) clears
+    only that circuit's cache; close clears all six.
     Each preparation receives the sum of local and coil
     reduced flux as a fixed offset, without changing single-source contracts.
     No joint Hilbert space or pulsed flux route is created. Call snapshot/execute
@@ -248,6 +252,7 @@ class SixFluxoniumSource:
                     families=families,
                     clock=self._clock,
                     history=history,
+                    preparation_cache_bytes=PREPARATION_CACHE_BYTES // 6,
                     readout_limit=ReadoutLimitPolicy(
                         name, None if fractions is None else fractions[name]
                     ),

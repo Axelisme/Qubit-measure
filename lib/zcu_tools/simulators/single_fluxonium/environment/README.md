@@ -48,7 +48,7 @@ Single 與 integer 共用[逐腔光子數判定與警告](../../README.md#disper
 
 直接使用 `SingleFluxoniumSource` 時，由 caller 序列化 source 呼叫。`open_acquire` 使上次 session 失效，新 session 不接續前次採樣態。要供其他環境組裝單腔時，以 [`SingleFluxoniumRuntimeOptions.engine`](runtime.py) 交入這個 source 獨占的 Engine。關 source 時釋放 Engine 與準備，不關 caller 的 drivers。已交付的 raw 保有獨立輸入，之後物化仍回傳新的陣列。單機的 `SingleFluxoniumAcquire` 擁有 [ADC raw plan memo](../../../simulate/adc/README.md#integrated-raw-shots)；完成、失效或關閉就退役，即使 telemetry 和 capture 都關閉。
 
-單腔保留一份 loss-independent 結構與一份完整的無噪音 preparation。改損耗會重建 rates、model、plans、preparation；改 DC、溫度或截斷也換結構。結構鍵與準備鍵的細節見 [`SingleFluxoniumSource`](runtime.py)。準備鍵包含完整 snapshot、輸入 layout、原波形內容與數值版本，每次查詢重讀借用的陣列。準備保留演化交回的選路紀錄，重用前以 `routing.reuse` 驗證每段。退役規則見 [ADR-0078 的 preparation 壽命](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。重指派 validated settings 不重接或重設 startup driver。
+單腔使用[共用準備快取](../../README.md#preparation-cache)。DC、有效損耗、設定或數值版本改變時清空；準備失敗、準備途中取消或關閉也會清空。只改損耗時保留 loss-independent 結構，重建 rates、model 和 plans。重指派 validated settings 不重接或重設 startup driver。
 
 工廠的 Python 專用 `history` 可借用 `zcu_tools.simulate.routing.RoutingHistory`；關閉不清除借用的物件，取數完成後由 caller 呼叫 `clear()` 才會重解，不重設取樣流、時鐘或模型快取。`families` 限制所有 span，含投影續接；未知名稱在組裝時拒絕，無可執行候選在取數時失敗，不跳出 allowlist。可執行但沒通過 guard 的處置見 [ADR-0078〈前置條件、guard 與數值失敗〉](../../../../../docs/adr/0078-evolution-module-boundary.md#前置條件guard-與數值失敗)。兩項只能在 Python 組裝時傳入，不在模型 YAML 或 program cfg 設定，也不指定個別 span 的路由。
 

@@ -57,6 +57,10 @@ from zcu_tools.simulate.fluxonium import (
 from zcu_tools.simulators import _warmup_process
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
+from zcu_tools.simulators.preparation_cache import (
+    PREPARATION_CACHE_BYTES,
+    PreparationCache,
+)
 from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
 from zcu_tools.simulators.single_fluxonium.config import (
     load_single_fluxonium,
@@ -193,6 +197,8 @@ class SingleFluxoniumRuntimeOptions:
         under ~/.local/state/zcu-tools/simulation/single-fluxonium. Only enabled
         drift writes files. The source opens/closes each append; I/O errors propagate.
     readout_limit: assembly-owned cavity warning policy; None selects standalone R1.
+    preparation_cache_bytes: nonnegative byte budget for noiseless preparations;
+        defaults to PREPARATION_CACHE_BYTES. Zero disables residency.
     """
 
     engine: Engine | None = None
@@ -201,6 +207,7 @@ class SingleFluxoniumRuntimeOptions:
     history: routing.RoutingHistory | None = None
     families: Collection[str] | None = None
     readout_limit: ReadoutLimitPolicy | None = None
+    preparation_cache_bytes: int = PREPARATION_CACHE_BYTES
 
 
 class SingleFluxoniumSource:
@@ -210,30 +217,16 @@ class SingleFluxoniumSource:
     devices: caller-owned manager with the named startup DC driver, retained as
         .devices. Snapshot retains that driver's identity across registry removal
         or renaming; no real device is opened and no value is reset here.
-    Full facts use the latest settings/snapshot/backend/numeric key.
-    Loss-independent structure uses a separate key excluding losses and drift.
-    Plan keys additionally hash every borrowed control/readout array and complete
-    waveform samples/times, never array or template identity. Cache hits return
-    unchanged detached plans; consumers must not modify them. No RNG or measured
-    outputs are cached. Failed builds drop full facts and preparation. close releases
-    cached model/plan state but never closes caller-owned devices.
-    Direct callers must serialize all methods. One complete preparation and its
-    routing facts survive across acquires. Loss-independent
-    projection/eigensystems survive loss changes; full models and preparations
-    do not. No noisy result or sampling identity enters retained preparations.
-    readout_kind selects one pulse or coherent mux tones per block on the same
-    physical cavity. It does not add receivers, coupling or hardware routes.
-    runtime uses SingleFluxoniumRuntimeOptions; None uses its defaults.
-    Cache caps do not bound process RSS.
-    paths holds this acquire's Engine diagnostics, including completed spans
-    before failure and zero-CPU reports for reused preparations. evolve_wall_s
-    sums Engine calls; readout_wall_s sums ADC preparation and round sampling.
-    Each total is None until its first timed call.
-    begin_acquire resets these counters. telemetry is the optional local writer;
-    only finish_acquire writes, using the binding's AcquireOutcome.
-    capture is the current acquire's CaptureBuffer, or None when debug_capture
-    is disabled. All evolves borrow it; finish_acquire publishes it before
-    constructing telemetry, including when telemetry itself is disabled.
+    readout_kind selects a single pulse or coherent mux tones per block; it does
+    not change receivers or hardware routes. runtime=None uses the default options.
+    Serialize all calls. preparation_cache follows `Simulators <../../README.md#preparation-cache>`_.
+    Snapshot, settings, numeric version or loss changes, a failed or cancelled
+    preparation, and close clear it. Loss-independent structure survives loss changes.
+    close releases model and plan caches without closing caller-owned devices.
+    paths records this acquire's completed evolution spans, including zero-CPU hits.
+    evolve_wall_s sums evolution time; readout_wall_s sums ADC preparation and
+    sampling. Both start at None and reset on begin_acquire. Optional telemetry
+    and capture record this acquire and publish at finish_acquire.
     """
 
     def __init__(
@@ -279,9 +272,13 @@ class SingleFluxoniumSource:
         self._effective_settings = settings
         self._pending_acquire = False
         self._families = routing.resolve_families(runtime.families)
+        self.preparation_cache = PreparationCache[SingleFluxoniumPreparation](
+            runtime.preparation_cache_bytes
+        )
         self.engine = Engine(workers=1) if runtime.engine is None else runtime.engine
         self._history = runtime.history
-        self._prepared: SingleFluxoniumPreparation | None = None
+        # Track batch switches for raw-plan retirement without retaining a preparation.
+        self._last_preparation_key: bytes | None = None
         self._session: SingleFluxoniumAcquire | None = None
         self._source_device = devices.get_all_devices().get(
             settings.dc_bias.source.name
@@ -654,6 +651,26 @@ class SingleFluxoniumSource:
             suffix=b"" if points is None else points.tobytes(),
         )
 
+    def _reuse_preparation(
+        self,
+        key: bytes,
+        facts: SingleFluxoniumFacts,
+        validated: SingleFluxoniumPreflight,
+        cancel: CancellationQuery | None,
+    ) -> SingleFluxoniumPreparation | None:
+        previous = self.preparation_cache.get(key)
+        if previous is None or not routing.reuse(
+            facts.source, previous.routing_facts, families=self._families, cancel=cancel
+        ):
+            return None
+        if self._last_preparation_key != key:
+            self.retire_raw_plans()
+        self._last_preparation_key = key
+        previous.paths.warn_exceeded()
+        self.paths.append(previous.paths.for_reuse(telemetry=True))
+        self._observe_photon_limits(facts, validated, previous.raw.readout, reused=True)
+        return previous
+
     def prepare_readouts(
         self,
         validated: SingleFluxoniumPreflight,
@@ -663,57 +680,34 @@ class SingleFluxoniumSource:
     ) -> SingleFluxoniumPreparation:
         """Prepare all validated ADCs with one common projection chain.
 
-        validated comes unchanged from preflight at the current source settings.
-        All receivers share physical paths, but retain their own calibration and
-        emitted read columns. Different ADC noise remains independent.
-        Changed settings raise ValueError. No receiver is synthesized.
-
-        Requires an admitted request (see open_acquire) and matching DC snapshot.
-        Complete template bytes, layout, settings, snapshot and numeric versions
-        key a single resident. All templates must share their logical event/grid
-        layout; conflicts raise ValueError naming templates before evolution.
-        Triggered nonterminal blocks project into DC rank-1 outcomes and continue
-        through routing.evolve. Untriggered cavity drives raise ValueError.
-        At each point, source states below numerics.projection_prune_floor use
-        identity transition rows. Preparation retains the Markov chain and
-        author-only projection_diagnostics; no history enumeration is needed.
-        Evolution alone segments the timelines between projection starts.
-        ADC normalization is the sole probability repair. Errors clear partial
-        preparations; they propagate without a result.
-        cancel is checked between evolution chunks; None disables cancellation.
-        points maps each request row to its experimental (acquire) point number.
-        It must be int64 with one entry per request point, or ValueError is raised.
-        None uses the request's own point indices. A new preparation diagnoses
-        residual fields once for the physical line; a cache hit does not rewarn.
+        Pass an unchanged preflight result for the current settings and snapshot.
+        Changed settings raise ValueError. Receivers share a physical chain but keep
+        their own calibration and read columns. Source states below the configured
+        projection prune floor use identity rows. ADC normalizes the populations.
+        A new preparation diagnoses residual fields once for the physical line.
+        points is one int64 acquire point index per request row, or None to use
+        the request's own indices. Invalid dtype or shape raises ValueError.
+        cancel is checked during evolution or route validation; None disables it.
+        Preparation errors and cancellation clear the cache and propagate.
         """
         self._require_open()
         request, snapshot = validated.request, validated.snapshot
-        if points is not None and (
-            points.dtype != np.int64 or points.shape != (prod(request.point_dims),)
-        ):
-            raise ValueError("points must provide one int64 index per request point")
-        if validated.settings != self.settings:
-            raise ValueError("preflight settings changed before preparation")
         try:
+            if points is not None and (
+                points.dtype != np.int64 or points.shape != (prod(request.point_dims),)
+            ):
+                raise ValueError(
+                    "points must provide one int64 index per request point"
+                )
+            if validated.settings != self.settings:
+                raise ValueError("preflight settings changed before preparation")
             facts = self.model_facts(snapshot)
             key = self._preparation_key(validated, points)
             if (
-                self._prepared is not None
-                and self._prepared.key == key
-                and routing.reuse(
-                    facts.source,
-                    self._prepared.routing_facts,
-                    families=self._families,
-                    cancel=cancel,
-                )
-            ):
-                self._prepared.paths.warn_exceeded()
-                self.paths.append(self._prepared.paths.for_reuse(telemetry=True))
-                self._observe_photon_limits(
-                    facts, validated, self._prepared.raw.readout, reused=True
-                )
-                return self._prepared
-            self._discard_preparation()
+                previous := self._reuse_preparation(key, facts, validated, cancel)
+            ) is not None:
+                return previous
+            self.retire_raw_plans()
             plans = validated.plans[0]
             dc = facts.source.model((0,))
             basis = Basis(dc.identity, facts.readout.state_labels, dc.eigenvectors)
@@ -770,10 +764,12 @@ class SingleFluxoniumSource:
             probabilities.setflags(write=False)
             channels, raw = self._prepare_adc(readout, facts, validated, points)
             self._observe_photon_limits(facts, validated, readout)
-            self._prepared = SingleFluxoniumPreparation(
-                key, probabilities, channels, raw, paths, routing_facts, diagnostics
+            prepared = SingleFluxoniumPreparation(
+                probabilities, channels, raw, paths, routing_facts, diagnostics
             )
-            return self._prepared
+            self.preparation_cache.put(key, prepared)
+            self._last_preparation_key = key
+            return prepared
         except Exception:
             self._discard_preparation()
             raise
@@ -824,7 +820,8 @@ class SingleFluxoniumSource:
 
     def _discard_preparation(self) -> None:
         self.retire_raw_plans()
-        self._prepared = None
+        self.preparation_cache.clear()
+        self._last_preparation_key = None
 
     def _clear(self) -> None:
         self._discard_preparation()

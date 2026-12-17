@@ -3,6 +3,7 @@
 import gc
 from contextlib import ExitStack, closing
 from dataclasses import replace
+from threading import Event
 
 import numpy as np
 import pytest
@@ -12,10 +13,13 @@ from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
+    Cancelled,
     CaptureBuffer,
     Engine,
     read_capture_metadata,
 )
+from zcu_tools.simulate.evolution.kernels import REGISTRY
+from zcu_tools.simulate.evolution.kernels.t4 import T4
 from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
 from zcu_tools.simulators.single_fluxonium.environment import runtime
@@ -114,6 +118,134 @@ def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
             source.close()
     finally:
         env.close()
+
+
+@pytest.fixture
+def alternating_requests():
+    config = routing_settings()
+    with ExitStack() as stack:
+        env = own_environment(
+            stack, single_environment(config, soccfg=profile_soccfg("single_fluxonium"))
+        )
+        requests = []
+        for drive in (False, True):
+            read_program(env, post_herald_drive=drive).acquire(env.soc, progress=False)
+            requests.append(env.soc.binding.rounds[0].acquire)
+        yield config, env.devices, requests
+
+
+def test_alternating_programs_reuse_both_preparations(alternating_requests):
+    config, devices, (a, b) = alternating_requests
+    engine = EngineDouble()
+    with closing(
+        runtime.SingleFluxoniumSource(
+            config,
+            devices,
+            runtime=runtime.SingleFluxoniumRuntimeOptions(engine=engine),
+        )
+    ) as source:
+        snapshot = source.snapshot()
+        first, second = source.prepare(a, snapshot), source.prepare(b, snapshot)
+        assert first is not second
+        calls = len(engine.calls)
+        assert source.prepare(a, snapshot) is first
+        assert source.prepare(b, snapshot) is second
+        assert len(engine.calls) == calls
+        assert source.preparation_cache.builds == 2
+        assert source.preparation_cache.hits == 2
+
+        engine.reuse_allowed = False
+        assert source.prepare(a, snapshot) is not first
+        engine.reuse_allowed = True
+        assert source.prepare(b, snapshot) is second
+        assert source.preparation_cache.resident_bytes > 0
+
+        # Change a model setting, then restore it. Neither generation may
+        # reuse an entry from the first generation.
+        changed = config.model_dump(mode="json")
+        changed["chip"]["temperature_k"] = 0.06
+        source.settings = parse_single_fluxonium(changed)
+        assert source.prepare(a, source.snapshot()) is not first
+        source.settings = config
+        assert source.prepare(b, source.snapshot()) is not second
+    assert source.preparation_cache.resident_bytes == 0
+
+
+def test_reused_preparation_reemits_accuracy_warning(alternating_requests):
+    class ExceedingIdle(T4):
+        def apply(self, prepared, key_index, table, rows, states, context):
+            result = super().apply(prepared, key_index, table, rows, states, context)
+            result[:] = True
+            return result
+
+    config, devices, (request, _) = alternating_requests
+    kernels = tuple(ExceedingIdle() if k.name == "t4" else k for k in REGISTRY)
+    engine = Engine(1, kernels=kernels, backend="cpu")
+    with closing(
+        runtime.SingleFluxoniumSource(
+            config,
+            devices,
+            runtime=runtime.SingleFluxoniumRuntimeOptions(
+                engine=engine, families={"t4"}
+            ),
+        )
+    ) as source:
+        snapshot = source.snapshot()
+        with pytest.warns(RuntimeWarning, match="segment accuracy check exceeded"):
+            built = source.prepare(request, snapshot)
+        with pytest.warns(RuntimeWarning, match="segment accuracy check exceeded"):
+            assert source.prepare(request, snapshot) is built
+
+
+@pytest.mark.parametrize("error", [RuntimeError, Cancelled])
+def test_failed_preparation_clears_all_residents(alternating_requests, error):
+    config, devices, (a, b) = alternating_requests
+    engine = EngineDouble()
+    with closing(
+        runtime.SingleFluxoniumSource(
+            config,
+            devices,
+            runtime=runtime.SingleFluxoniumRuntimeOptions(engine=engine),
+        )
+    ) as source:
+        snapshot = source.snapshot()
+        source.prepare(a, snapshot)
+        source.prepare(b, snapshot)
+        assert source.preparation_cache.resident_bytes > 0
+        cancel = Event()
+        if error is Cancelled:
+            cancel.set()
+            failed_request = a
+        else:
+            engine.error = RuntimeError("injected evolution failure")
+            failed_request = replace(a, mode="decimated")
+        with pytest.raises(error):
+            source.prepare(failed_request, snapshot, cancel=cancel)
+        assert source.preparation_cache.resident_bytes == 0
+        engine.error = None
+        builds = source.preparation_cache.builds
+        source.prepare(b, snapshot)
+        assert source.preparation_cache.builds == builds + 1
+
+
+def test_zero_preparation_budget_disables_residency(alternating_requests):
+    config, devices, (request, _) = alternating_requests
+    with closing(
+        runtime.SingleFluxoniumSource(
+            config,
+            devices,
+            runtime=runtime.SingleFluxoniumRuntimeOptions(
+                engine=EngineDouble(), preparation_cache_bytes=0
+            ),
+        )
+    ) as source:
+        snapshot = source.snapshot()
+        assert source.prepare(request, snapshot) is not source.prepare(
+            request, snapshot
+        )
+        assert source.preparation_cache.resident_bytes == 0
+        assert source.preparation_cache.builds == 2
+        assert source.preparation_cache.hits == 0
 
 
 def test_segment_route_targets_first_retained_single_continuation_span():

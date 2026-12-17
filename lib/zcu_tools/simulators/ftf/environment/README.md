@@ -42,7 +42,7 @@
 
 ## 從編譯控制到數值輸入
 
-[`plan_template`](template.py) 以[從 Program 分離出的控制時間線 template](../../../program/v2/simulation/README.md#numeric-contract-and-extension-points)、該輪快照、原 request 的 `time_base` 及 `soccfg` 交付 `FTFTemplatePlan`。它可以借用 `FTFSource.model_facts` 提供的 `FTFModelFacts`，但完整設定、快照和數值 revision 必須符合。Source 只留最近一份 facts；它持有 DC 模型的物理輸入，不持有演化結果或 ADC 求解器。
+[`plan_template`](template.py) 以[從 Program 分離出的控制時間線 template](../../../program/v2/simulation/README.md#numeric-contract-and-extension-points)、該輪快照、原 request 的 `time_base` 及 `soccfg` 交付 `FTFTemplatePlan`。它可以借用 `FTFSource.model_facts` 提供的 `FTFModelFacts`，但完整設定、快照和數值 revision 必須符合。Source 只留最近一份 facts。這份 facts 持有 DC 模型的物理輸入，不包含演化結果或 ADC 求解器。
 
 FTF 使用呼叫端同一份板卡設定建立 SoC，並依 ADC 的多相濾波器組（PFB）選 mux carriers。若要更換板卡能力，建立新環境。板卡要覆蓋模型綁定的 DAC 和 ADC；`SimulationSoc` 診斷超出板卡的通道，未綁定的 generator 或 receiver 不進數值執行。Drive 和 fast-flux generator 只宣告 DAC，只有 pulse 與 mux 讀出路徑綁 ADC。查 [SimulationSoc 的通道路由契約](../../../program/v2/simulation/soc.py)及[板卡通道與模型設定對照](../../../../../zcu_lab/simulation_envs/FTF/field-guide.md#generatoradc-與-entry-接線對照)。
 
@@ -130,11 +130,11 @@ Stark 位移若反轉相鄰能態，FTF 繼續原色散計算並保留態的順�
 
 `open_acquire` 建固定 request 的 session。相同快照的下一輪可重用完整 noiseless preparation；首輪拆出 pilot 的 preparation 不供下一輪的 full batch 使用。每輪仍抽新樣本。Session 換批或結束就退役 [ADC raw plan](../../../simulate/adc/README.md#integrated-raw-shots)，即使關了 telemetry 和 capture 也一樣。延後 raw 可用保留輸入重算，不回填退役的 memo。
 
-跨 acquire 的完整 preparation 可保留首輪 split 或 full batch 的無雜訊資料。另有 256 筆的維度 LRU；若 preparation 淘汰但維度仍命中，同內容重跑 full batch、略過 pilot。`FTFSource` 的 preparation cache 預設上限 4 GiB，隨用隨長；輪流跑多支程式的掃描要整輪都放得下，才能在下一輪重用。它按當前編譯 request 的 detached template 內容、layout、模式、reps 和 readout 設定取鍵，含絕對 phase origins；不留 seed、sequence 或輸出。快照、物理／數值 revision、Engine 更換、建構 preparation 失敗或 close 會清除兩份快取。已開 session 的後續輪換 DC 仍保留該 session 維度；新 acquire 則按當前內容決定。每份準備和它的選路紀錄一起保存與淘汰，見 [ADR-0078 的 preparation 邊界](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。重用前以 `routing.reuse` 核對所有 span。若選路改變，就以原選維度重算，不重新跑 pilot。
+FTF 的[共用準備快取](../../README.md#preparation-cache)可跨 acquire 保留首輪 split 或 full batch。另有 256 筆的維度 LRU；準備淘汰或選路改變時，若維度仍命中，就重跑 full batch、略過 pilot。快照、物理／數值 revision 或 Engine 更換，準備失敗、準備途中取消或關閉時，清空兩份快取。已開 session 的後續輪換 DC 仍保留該 session 維度；新 acquire 則按當前內容決定。
 
 同點的中間投影單元只有在真空起算、恆定磁通、單 span、單 flat tone、相對脈衝支撐與時長完全匹配時，才可能重用已算的 source row。宣告為啟用且有非空支撐的 microwave track 重疊時，即使 gain 為零也不重用。各單元各自套 floor，終端單元另算以保留完整 density。條件見 [`flat_cell_keys`](_cell_reuse.py)。
 
-[`FTFSource`](runtime.py) 的 `preparation_cache` 與 `envelope_encoder` 提供 `builds`、`hits`、`resident_bytes`、可調的 `max_bytes`；各自設零可停用 residency，不改取樣。`envelope_encoder` 只為不可變脈衝 envelope 保留內容指紋，不取代對借用陣列的重讀。實際位元組計量、SHA256 鍵與停用 residency 時的行為見 [`PreparationCache`](../../preparation_cache.py)、[`EnvelopeEncoder`](preparation.py)。用於[旋轉波近似（RWA）探針](../../../simulate/evolution/README.md#workplan-and-cache-ownership)的 memo 在該次 preparation 結束、失敗或取消時退役，不成為跨 acquire 的快取。直接呼叫 source 需自行序列化，透過 binding 呼叫由 binding 負責。
+[`FTFSource.envelope_encoder`](runtime.py) 只為不可變脈衝 envelope 保留內容指紋，不取代對借用陣列的重讀。位元組計量、SHA256 鍵與停用 residency 的行為見 [`EnvelopeEncoder`](preparation.py)。用於[旋轉波近似（RWA）探針](../../../simulate/evolution/README.md#workplan-and-cache-ownership)的 memo 在該次 preparation 結束、失敗或取消時退役，不成為跨 acquire 的快取。直接呼叫 source 需自行序列化，透過 binding 呼叫由 binding 負責。
 
 <a id="cooperative-stop"></a>
 

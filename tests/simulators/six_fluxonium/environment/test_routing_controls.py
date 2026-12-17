@@ -7,6 +7,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from zcu_tools.cfg_model import MuxReadoutTone
+from zcu_tools.device import FakeDevice
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.readout import MuxReadoutCfg
 from zcu_tools.simulate import routing
@@ -17,6 +18,7 @@ from zcu_tools.simulate.evolution import (
     read_capture_metadata,
 )
 from zcu_tools.simulate.routing import RoutingHistory
+from zcu_tools.simulators.preparation_cache import PREPARATION_CACHE_BYTES
 from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment import runtime
 from zcu_tools.simulators.six_fluxonium.environment.routing import route_request
@@ -39,7 +41,7 @@ def routing_settings():
     return parse_six_fluxonium(document)
 
 
-def read_program(env):
+def read_program(env, *, gain=0.1):
     readout = MuxReadoutCfg(
         gen_ch=0,
         nqz=1,
@@ -48,7 +50,7 @@ def read_program(env):
         ro_length=0.026,
         trig_offset=0.008,
         tones=[
-            MuxReadoutTone(ro_ch=ch, freq=6800 + 125 * ch, gain=0.1) for ch in (0, 1)
+            MuxReadoutTone(ro_ch=ch, freq=6800 + 125 * ch, gain=gain) for ch in (0, 1)
         ],
     )
     builder = TimelineBuilder(env.soccfg, reps=8, initial_delay=0, relax_delay=0)
@@ -57,6 +59,53 @@ def read_program(env):
         builder.timeline_inc(0.096)
     builder.delay_by_timeline()
     return builder.build()
+
+
+def test_alternating_programs_reuse_both_preparations_in_each_cavity():
+    config = routing_settings()
+    with ExitStack() as stack:
+        env = own_environment(
+            stack,
+            runtime.six_fluxonium(config, soccfg=profile_soccfg("six_fluxonium")),
+        )
+        owner = stack.enter_context(
+            closing(runtime.SixFluxoniumSource(config, env.devices))
+        )
+        requests = []
+        for gain in (0.1, 0.2):
+            read_program(env, gain=gain).acquire(env.soc, progress=False)
+            requests.append(env.soc.binding.rounds[0].acquire)
+        snapshot = owner.snapshot()
+        for request in requests:
+            owner.execute(RoundRequest(request, snapshot, 0))
+        observed = owner.sources[:2]
+        calls = [len(controlled_engine(single.engine).calls) for single in observed]
+        assert all(calls)
+        for request in requests:
+            owner.execute(RoundRequest(request, snapshot, 0))
+        assert [
+            len(controlled_engine(single.engine).calls) for single in observed
+        ] == calls
+        caches = [single.preparation_cache for single in owner.sources]
+        assert len(set(caches)) == 6
+        assert all(cache.max_bytes == PREPARATION_CACHE_BYTES // 6 for cache in caches)
+        assert [cache.builds for cache in caches] == [2, 2, 0, 0, 0, 0]
+        assert [cache.hits for cache in caches] == [2, 2, 0, 0, 0, 0]
+        occupancy_q2 = caches[1].resident_bytes
+
+        bias = config.qubits.ordered()[0].dc_bias
+        device = env.devices.get_all_devices()[bias.source.name]
+        assert isinstance(device, FakeDevice)
+        device.set_value(bias.source.initial + 0.1 * bias.period)
+        for request in requests:
+            owner.execute(RoundRequest(request, owner.snapshot(), 0))
+        assert [cache.builds for cache in caches[:2]] == [4, 2]
+        assert caches[1].hits == 4
+        assert caches[1].resident_bytes == occupancy_q2 > 0
+        device.set_value(bias.source.initial)
+        owner.execute(RoundRequest(requests[0], owner.snapshot(), 0))
+        assert [cache.builds for cache in caches[:2]] == [5, 2]
+    assert all(cache.resident_bytes == 0 for cache in caches)
 
 
 def test_source_passes_cavity_spans_and_honors_engine_reuse_answer():

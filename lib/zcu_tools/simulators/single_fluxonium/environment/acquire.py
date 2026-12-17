@@ -38,7 +38,6 @@ if TYPE_CHECKING:
 class SingleFluxoniumPreparation:
     """Noiseless acquisition inputs retained across rounds, never measured IQ.
 
-    key: content digest including settings, snapshot, controls and layout.
     populations: read-only (*point_dims,states) terminal DC-state marginals after
         ADC normalization. channels: event-aligned ADC conditional sums in
         preflight receiver order. channel selects the sole standalone receiver.
@@ -49,7 +48,6 @@ class SingleFluxoniumPreparation:
     This record keeps physical and ADC state order together for Source/Acquire.
     """
 
-    key: bytes
     populations: NDArray[np.float64]
     channels: tuple[ChannelReadout, ...]
     raw: PreparedRawShots
