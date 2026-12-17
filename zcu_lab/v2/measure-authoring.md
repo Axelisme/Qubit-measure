@@ -671,8 +671,8 @@ Reps、rounds、shots、點數與其他特殊時序不因等待政策改動。
 `qub_probe` 與 `twotone/freq` 的 probe waveform.length 公允值為 1 µs，
 不依 x180／pi_len，也不新增 probe_length alias。
 
-Amplitude Rabi 的 gain 起點維持 −0.3。終點為 `min(1.0, multiplier * gain)`，gain 取固定 capture 的 x180.gain。
-Singleshot population 的 multiplier 為 4.0；twotone 與 mux IQ 為 1.2。終點以 Expr 保存，缺來源或求值失敗時留空。
+Twotone、mux 和 singleshot 的 Amplitude Rabi 一律預設掃 −0.3 到 1.0，不需要 X180 gain 才能填入端點。
+Amplitude Rabi 通常接在 Length Rabi 之後，脈衝長度已定出預期的 π gain，所以三種表單共用固定範圍。
 有 x180 且 waveform 有持久 scalar length 時，複製捕捉的 x180，
 只覆寫 waveform.length 為 1.5*pi_len*pi_gain µs。
 pi_len 為 x180 waveform.length，須為非 bool 的有限正數。
@@ -682,7 +682,7 @@ Leaf 缺失／null 或無效時，長度留空，不取絕對值、不 clamp、�
 沒有 x180 時，兩者使用同一個 qub_probe Template，明確設 gain=1 與 length=1 µs。
 
 x180 為 arb 時，Amp 保留原來源 Slot、形狀與 data，不複製、不覆寫 length，
-也不讀 asset。gain 起點仍為 −0.3，終點沿用上述倍率與 1.0 上限。要調長度須先換 waveform。
+也不讀 asset。gain 預設範圍不變。要調長度須先換 waveform。
 
 兩種 Length Rabi 都從 0.03 µs 掃到 4*pi_len。
 pi_len leaf 缺失／null 時，上限為 1 µs；值存在但無效時，上限留空。
