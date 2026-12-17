@@ -339,7 +339,11 @@ def test_round_count_and_receiver_draws_are_independent(projection):
     first, second = channels(covariance=np.eye(2) * 3)
     # Zero signal makes the stored sums exactly the receiver/rounding noise,
     # even when the state populations and actual counts change.
-    conditional = replace(first.conditional, sums=np.zeros_like(first.conditional.sums))
+    conditional = adc.ConditionalSums(
+        np.zeros((2, 2, 2, 2)),
+        np.array([2, 2], dtype=np.int64),
+        event_indices=(0, 1) if projection == "chain" else (0, 0),
+    )
     first = replace(first, conditional=conditional)
     second = replace(second, conditional=conditional)
 
