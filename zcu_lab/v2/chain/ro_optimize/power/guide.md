@@ -80,9 +80,11 @@ After the single-axis sweeps, use [Readout auto tuning](../auto/guide.md) to tun
 frequency, gain and length together. If the search stops at an edge or you have
 time to inspect a wider region, run Readout frequency and gain tuning.
 
-Look at the peak and its neighbors before accepting. If the pick sits at an
-endpoint, widen the range and sweep again. If the points look flat, repeat the
-sweep before trusting the pick.
+Look at the peak and its neighbors before accepting. The writeback note marks
+a selection at either end of the measured gain range. Extend the indicated end
+and run the sweep again. The note does not block writeback.
+For negative gains, the upper bound has the larger magnitude. If the points
+look flat, repeat the sweep before trusting the pick.
 
 The writeback candidate is this Run's readout module with only the picked gain
 replaced. It goes to the module that the

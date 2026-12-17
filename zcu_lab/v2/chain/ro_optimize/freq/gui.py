@@ -15,6 +15,7 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.measure.readout_tuning import tuning_writeback
+from zcu_lab.v2.support.readout_tuning import sweep_bound_note
 
 from .core import (
     ReadoutTuneFreqAnalysis,
@@ -49,6 +50,7 @@ def _writeback(
         snapshot.readout,
         field_updates=(("freq", freq),),
         description="Readout frequency selected by smoothed repeatability",
+        note=sweep_bound_note("Frequency", freq, req.run_result.result.freqs),
     )
 
 

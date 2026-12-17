@@ -21,6 +21,7 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.measure.writeback_helpers import readout_dpm_writeback_items
+from zcu_lab.v2.support.readout_tuning import sweep_bound_note
 from zcu_lab.v2.twotone.ro_optimize.freq_gain.core import (
     FreqGainAnalysis,
     FreqGainAnalyzeOptions,
@@ -80,6 +81,14 @@ def _RoOptFreqGain_get_writeback_items(
             },
         )
     )
+    sweep = req.run_result.result
+    notes = (
+        sweep_bound_note("Frequency", result.best_freq, sweep.freqs),
+        sweep_bound_note("Gain", result.best_gain, sweep.gains),
+    )
+    note = " · ".join(part for part in notes if part is not None) or None
+    for item in items:
+        item.note = note
     return items
 
 

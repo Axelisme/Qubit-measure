@@ -22,6 +22,10 @@ Live and Analyze plot measured SNR versus readout frequency (MHz). Analyze marks
 
 ## Next step
 
-Extend the range if the selection is at an edge. Otherwise narrow around the peak and confirm it. The frequency correction is the selected minus the old frequency. The proposal updates `$qubit.ext.best_ro_freq` and, for a pulse readout with the other calibration coordinates available, the resonator readout module and slot.
+A writeback note marks a selection at either end of the measured frequency range.
+Extend the indicated end and run the sweep again. The note does not block writeback.
+Otherwise narrow around the peak and confirm it.
+
+The frequency correction is the selected minus the old frequency. The proposal updates `$qubit.ext.best_ro_freq` and, for a pulse readout with the other calibration coordinates available, the resonator readout module and slot.
 
 Shared GUI steps: [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md).

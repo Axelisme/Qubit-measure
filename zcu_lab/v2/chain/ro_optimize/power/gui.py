@@ -15,6 +15,7 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.measure.readout_tuning import tuning_writeback
+from zcu_lab.v2.support.readout_tuning import sweep_bound_note
 
 from .core import (
     ReadoutTunePowerAnalysis,
@@ -49,6 +50,7 @@ def _writeback(
         snapshot.readout,
         field_updates=(("gain", gain),),
         description="Readout gain selected by smoothed repeatability",
+        note=sweep_bound_note("Gain", gain, req.run_result.result.gains),
     )
 
 

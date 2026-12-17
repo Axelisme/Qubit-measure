@@ -22,6 +22,12 @@ Live and Analyze show the same frequency × gain heatmap with measured SNR as co
 
 ## Next step
 
-If the marker is at an edge, extend that axis and repeat. Otherwise tighten around the pair and confirm it. Subtract each old coordinate from the selected one for the corrections. The proposal updates `$qubit.ext.best_ro_freq` and `$qubit.ext.best_ro_gain` and, for a pulse readout with the other calibration coordinate available, the resonator readout module and slot.
+The writeback notes identify any measured frequency or gain bound touched by the
+selection. Extend each indicated end and run the sweep again. The notes do not
+block writeback. Gain bounds follow magnitude unless the sweep crosses zero;
+then they follow signed values. If the marker is inside both ranges, tighten
+around the pair and confirm it.
+
+Subtract each old coordinate from the selected one for the corrections. The proposal updates `$qubit.ext.best_ro_freq` and `$qubit.ext.best_ro_gain` and, for a pulse readout with the other calibration coordinate available, the resonator readout module and slot.
 
 Shared GUI steps: [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md).

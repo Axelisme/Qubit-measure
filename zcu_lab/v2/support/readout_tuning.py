@@ -1,4 +1,4 @@
-"""Shared acquisition sums and summaries for the readout tuning axes."""
+"""Shared acquisition sums, summaries and bound notes for readout tuning."""
 
 from dataclasses import dataclass
 from typing import Literal, NamedTuple
@@ -15,6 +15,38 @@ from zcu_tools.program.v2 import PulseReadout
 
 SUM_COUNT = 56
 _REFERENCE_BLOCKS = 4
+
+
+type ReadoutAxis = Literal["Frequency", "Gain", "Length"]
+
+
+def format_bound_note(axis: ReadoutAxis, bound: Literal["upper", "lower"]) -> str:
+    """Label the selected bound of a readout tuning axis; the caller decides which end."""
+    return f"{axis} at {bound} bound"
+
+
+def sweep_bound_note(
+    axis: ReadoutAxis,
+    value: float,
+    sweep: NDArray[np.float64],
+) -> str | None:
+    """Label a picked measured endpoint, or return None inside the sweep.
+
+    Pass the one-dimensional measured coordinates in either monotonic order
+    and the selected coordinate in the same units (MHz, a.u., or µs). A
+    one-point sweep has no bound note. Upper and lower follow numeric order,
+    except Gain uses magnitude order unless the sweep crosses zero.
+    """
+    if len(sweep) < 2:
+        return None
+    lower, upper = sorted((sweep[0], sweep[-1]))
+    if axis == "Gain" and upper <= 0:
+        lower, upper = upper, lower
+    if value == upper:
+        return format_bound_note(axis, "upper")
+    if value == lower:
+        return format_bound_note(axis, "lower")
+    return None
 
 
 @dataclass(frozen=True)

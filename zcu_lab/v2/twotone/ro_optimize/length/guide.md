@@ -25,6 +25,9 @@ Leave **Duration t0 (µs)** blank or zero to maximize selection SNR. Enter a pos
 
 ## Next step
 
-Extend the window range if the choice touches an edge. For the change in integration time subtract the old window from the chosen one. The proposal updates `$qubit.ext.best_ro_length` and, for a pulse readout with the other calibration coordinates available, the resonator readout module and slot.
+A writeback note marks a selection at either end of the measured window range.
+Extend the indicated end and run the sweep again. The note does not block writeback.
+
+For the change in integration time subtract the old window from the chosen one. The proposal updates `$qubit.ext.best_ro_length` and, for a pulse readout with the other calibration coordinates available, the resonator readout module and slot.
 
 Shared GUI steps: [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md).

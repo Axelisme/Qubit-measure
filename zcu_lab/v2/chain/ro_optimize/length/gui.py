@@ -15,7 +15,7 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.measure.readout_tuning import tuning_writeback
-from zcu_lab.v2.support.readout_tuning import resized_pulse_length
+from zcu_lab.v2.support.readout_tuning import resized_pulse_length, sweep_bound_note
 
 from .core import (
     ReadoutTuneLengthAnalysis,
@@ -53,6 +53,7 @@ def _writeback(
             ("waveform.length", resized_pulse_length(snapshot.readout, length)),
         ),
         description="Readout length selected by smoothed repeatability",
+        note=sweep_bound_note("Length", length, req.run_result.result.lengths),
     )
 
 
