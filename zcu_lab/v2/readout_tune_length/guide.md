@@ -36,6 +36,9 @@ whether to repeat a sweep after another axis changes.
 
 ## Read the figures
 
+Run and Analyze both show the title `Readout length tuning`. The upper legend
+is inside the upper-left corner. The lower legend is inside the lower-left corner.
+
 The upper panel shows r², the squared correlation between the first two reads
 of a block after both IQ values are projected onto one axis. All five reads
 feed the estimate. The experiment fits the projected covariance of all ten

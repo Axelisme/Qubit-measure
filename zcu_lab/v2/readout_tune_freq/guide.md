@@ -31,6 +31,9 @@ whether to repeat this sweep after gain or length changes.
 
 ## Read the figures
 
+Run and Analyze both show the title `Readout frequency tuning`. The upper legend
+is inside the upper-left corner. The lower legend is inside the lower-left corner.
+
 The upper panel shows r², the squared correlation between the first two reads
 of a block after both IQ values are projected onto one axis. All five reads
 feed the estimate. The experiment fits the projected covariance of all ten
