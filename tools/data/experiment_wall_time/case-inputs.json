@@ -1134,8 +1134,8 @@
     {
       "scene_id": "twotone/ro_optimize/auto",
       "adapter": "twotone/ro_optimize/auto",
-      "metric": {"kind": "evaluation", "single_acquire_candidate_field": "params"},
-      "basis": "The earlier slow-workload selection identified this adapter as slow; keep it in the curated table.",
+      "metric": {"kind": "scan", "axes": [{"field": "points"}]},
+      "basis": "Use the default Form. The denominator counts measured search points, excluding confirmation; timing includes the independent confirmation acquire.",
       "overrides": []
     },
     {

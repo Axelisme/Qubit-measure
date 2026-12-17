@@ -62,7 +62,10 @@ def test_grouped_declaration_requires_at_least_one_required_variable() -> None:
 @pytest.mark.parametrize(
     "defect, message",
     [
-        ("missing", r"missing variables.*data"),
+        (
+            "missing",
+            r"missing variables.*data.*see docs/storage-format-history/INDEX\.md",
+        ),
         ("unit", r"/vars/diagnostics.*unit"),
         ("axes", r"/vars/diagnostics.*axes"),
         ("shape", r"/vars/diagnostics.*shape"),

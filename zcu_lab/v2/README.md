@@ -42,6 +42,8 @@ Gain 和 Freq 掃描各有自己的 Exp、Cfg、Native tag 及 GUI／MCP registr
 
 [`zcu_lab.v2.support.auto_search`](support/auto_search.py) 用同一個搜尋時刻畫分數切面、路徑和每輪分數，並從該狀態產生摘要及短標籤。`draw_auto_search` 重畫 caller 提供的 axes，建圖、軸名與圖例位置仍由各實驗負責。表單的連續範圍初值見 [Measure domain support](support/measure/README.md#其他表單初值)。
 
+一般讀出的 [`twotone/ro_optimize/auto`](twotone/ro_optimize/auto/core.py) 用 g/e IQ 和計算 SNR，每個 ADC 窗用一支程式掃頻率與 gain，最後另量一次終點。分析用 Native 搜尋紀錄，格式見[存檔變更歷程](../../docs/storage-format-history/2026-12-17-ro-optimize-auto-search.md)。
+
 ## 讀出鏈的 IQ 正規化
 
 T1 用第一輪第一個等待點的第一個 cycle（16 發）當參考。讀出調校用第一輪第一格的前四個五發區塊，不足四個就用該格全部。這裡的 cycle 或區塊是 [`ReadoutNormalizer`](../../lib/zcu_tools/analysis/readout_normalization.py) 的 repetition，不是 T1 統計用的兩發區塊。每發 IQ 在累加前用同一中心、尺度正規化，公式及零尺度的失敗條件見[分析工具的契約](../../lib/zcu_tools/analysis/README.md#49-維讀出鏈統計)。

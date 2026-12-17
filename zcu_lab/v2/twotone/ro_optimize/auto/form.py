@@ -2,34 +2,28 @@
 
 from dataclasses import replace
 
-from zcu_tools.cfg_model import Hidden, Slot, Template
+from zcu_tools.cfg_model import Expr, Hidden, Slot, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
 from zcu_lab.v2.support.measure.readout_ranges import (
-    freq_sweep_range,
-    gain_sweep_range,
-    length_sweep_range,
-    readout_fallback_seed_metadata,
+    auto_freq_range,
+    auto_gain_range,
+    auto_length_range,
 )
-from zcu_lab.v2.twotone.ro_optimize.auto.core import AutoOptCfg
+from zcu_lab.v2.twotone.ro_optimize.auto.core import DEFAULT_REPS, AutoOptCfg
 
 
 def make_form(ctx: FormContext) -> Form[AutoOptCfg]:
-    """Build starting values and shape from the captured source availability."""
+    """Build a bounded search form from the point captured on Open or Reset."""
     readout = source(
         ctx,
         "$resonator.module.readout",
-        Template(
-            "readout",
-            bindings={"resonator": "$resonator"},
-        ),
+        Template("readout", bindings={"resonator": "$resonator"}),
     )
     readout = replace(
         readout, set={**readout.set, "freq": Hidden(0.0), "gain": Hidden(0.0)}
     )
-    gain = gain_sweep_range(ctx, fallback=(0.0, 1.0), expts=51)
-    length = length_sweep_range(ctx, expts=51)
     return Form(
         AutoOptCfg,
         tree={
@@ -40,12 +34,11 @@ def make_form(ctx: FormContext) -> Form[AutoOptCfg]:
                 Template("pi_pulse", bindings={"qubit": "$qubit"}),
             ),
             "readout": readout,
-            "freq": freq_sweep_range(ctx, kappa_halfwidth=0.2, expts=51),
-            "gain": gain,
-            "length": length,
+            "freq": auto_freq_range(ctx),
+            "gain": auto_gain_range(ctx),
+            "length": auto_length_range(ctx),
+            "kappa": Expr("$resonator.kappa"),
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
-            "reps": 1000,
-            "rounds": 10,
-            "num_points": 1001,
+            "confirm_reps": 9 * DEFAULT_REPS,
         },
-    ).with_seed_metadata(readout_fallback_seed_metadata(gain=gain, length=length))
+    )

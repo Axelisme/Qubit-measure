@@ -18,11 +18,11 @@ class RangeCfg(ConfigBase):
 
     start: Annotated[
         float,
-        Field(allow_inf_nan=False, description="First scan value in experiment units."),
+        Field(allow_inf_nan=False, description="Start of the range, in experiment units."),
     ]
     stop: Annotated[
         float,
-        Field(allow_inf_nan=False, description="Last scan value in experiment units."),
+        Field(allow_inf_nan=False, description="End of the range, in experiment units."),
     ]
 
 
