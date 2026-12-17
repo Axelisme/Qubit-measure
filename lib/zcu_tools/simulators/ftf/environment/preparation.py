@@ -1,19 +1,16 @@
-"""Exact detached-content keys and bounded ownership of noiseless preparations."""
+"""FTF preparation keys and bounded envelope fingerprints."""
 
 from collections import OrderedDict
-from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from fractions import Fraction
 from hashlib import sha256
 from sys import getsizeof
-from typing import Generic, TypeVar
 
 import numpy as np
 
 from zcu_tools.simulate.boundary import AcquireRequest, PulseEnvelope
 from zcu_tools.simulators.ftf.environment.readout import FTFReadoutConfig
-
-T = TypeVar("T")
+from zcu_tools.simulators.preparation_cache import owned_bytes
 
 _ENVELOPE_FIELDS = fields(PulseEnvelope)
 _BUILTIN_ENVELOPE_LAYOUT = tuple(field.name for field in _ENVELOPE_FIELDS) == (
@@ -177,66 +174,6 @@ def preparation_key(
     return digest.digest()
 
 
-class PreparationCache(Generic[T]):
-    """Byte-bounded LRU of owned, immutable noiseless preparation records.
-
-    The source serializes calls and clears on physical/numeric/engine changes,
-    failure and close. max_bytes is a nonnegative resident limit, adjustable
-    between calls; zero disables residency. Active/caller references are outside
-    the budget. Records must contain only numeric arrays, dataclasses, mappings
-    and tuples, never models, modules or sampling identities. Accounting charges
-    keys, Python containers, entry metadata and entire ndarray backing allocations;
-    shared objects within an entry are deduplicated. Across entries shared objects
-    are charged conservatively again. builds/hits are cumulative lookup misses/
-    hits across clear(); resident_bytes counts retained entries and LRU storage.
-    """
-
-    def __init__(self, max_bytes: int = 4 * 1024**3) -> None:
-        if type(max_bytes) is not int or max_bytes < 0:
-            raise ValueError("preparation max_bytes must be a nonnegative integer")
-        self.max_bytes = max_bytes
-        self.builds = 0
-        self.hits = 0
-        self.resident_bytes = 0
-        self._entries: OrderedDict[bytes, tuple[T, int]] = OrderedDict()
-
-    def clear(self) -> None:
-        """Release every resident without resetting cumulative diagnostics."""
-        self._entries.clear()
-        self.resident_bytes = 0
-
-    def get(self, key: bytes) -> T | None:
-        """Return an exact hit and refresh LRU order, or count a preparation miss."""
-        self._trim()
-        entry = self._entries.get(key)
-        if entry is None:
-            self.builds += 1
-            return None
-        self._entries.move_to_end(key)
-        self.hits += 1
-        return entry[0]
-
-    def put(self, key: bytes, value: T) -> None:
-        """Retain a completed immutable record if it fits; evict oldest entries."""
-        # The size scalar and tuple metadata are themselves resident. The walk
-        # follows bases of views so a small slice cannot hide a large allocation.
-        size = _owned_bytes((key, value)) + getsizeof(0) + getsizeof((value, 0))
-        self._entries[key] = (value, size)
-        self._trim()
-
-    def _trim(self) -> None:
-        self.resident_bytes = getsizeof(self._entries) + sum(
-            entry[1] for entry in self._entries.values()
-        )
-        while self._entries and self.resident_bytes > self.max_bytes:
-            self._entries.popitem(last=False)
-            self.resident_bytes = getsizeof(self._entries) + sum(
-                entry[1] for entry in self._entries.values()
-            )
-        if not self._entries:
-            self.resident_bytes = 0
-
-
 def _envelope_bytes(envelope: PulseEnvelope) -> int:
     """Charge admitted builtin tuples arithmetically, otherwise walk ownership."""
     if (
@@ -245,7 +182,7 @@ def _envelope_bytes(envelope: PulseEnvelope) -> int:
         or type(envelope.values) is not tuple
         or not all(type(value) is complex for value in envelope.values)
     ):
-        return _owned_bytes(envelope)
+        return owned_bytes(envelope)
     # Tuple sizes include item pointers. Repeated scalar identities and a shared
     # empty tuple are charged per occurrence rather than deduplicated, so this
     # remains an upper bound without a recursive walk or per-scalar getsizeof.
@@ -257,31 +194,3 @@ def _envelope_bytes(envelope: PulseEnvelope) -> int:
         + getsizeof(envelope.values)
         + len(envelope.values) * _COMPLEX_BYTES
     )
-
-
-def _owned_bytes(root: object) -> int:
-    seen: set[int] = set()
-
-    def visit(value: object) -> int:
-        if id(value) in seen:
-            return 0
-        seen.add(id(value))
-        size = getsizeof(value)
-        if isinstance(value, np.ndarray):
-            return size + (visit(value.base) if value.base is not None else 0)
-        if isinstance(value, Mapping):
-            # MappingProxyType owns a hidden dictionary as well as its wrapper.
-            if not isinstance(value, dict):
-                size += getsizeof(dict(value))
-            return size + sum(visit(k) + visit(v) for k, v in value.items())
-        if isinstance(value, tuple):
-            return size + sum(visit(child) for child in value)
-        if is_dataclass(value) and not isinstance(value, type):
-            if hasattr(value, "__dict__"):
-                size += getsizeof(vars(value))
-            return size + sum(
-                visit(f.name) + visit(getattr(value, f.name)) for f in fields(value)
-            )
-        return size
-
-    return visit(root)

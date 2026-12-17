@@ -193,7 +193,7 @@ def test_history_sensitive_hit_reuses_policy_facts_without_prepare_or_put(
 ):
     import numpy as np
     from zcu_tools.simulate.boundary import PulseEnvelope
-    from zcu_tools.simulators.ftf.environment.preparation import PreparationCache
+    from zcu_tools.simulators.preparation_cache import PreparationCache
 
     class CountingPreparations[T](PreparationCache[T]):
         def __init__(self):
@@ -463,24 +463,12 @@ def test_changed_preparation_inputs_miss(change, monkeypatch):
         cleanup.close()
 
 
-def test_lru_budget_close_and_failed_preparation_release_residents():
+def test_close_and_failed_preparation_release_residents():
     source = FTFSource(settings(), DeviceManager(), soccfg=profile_soccfg("ftf"))
     try:
         draw(source)
-        assert hasattr(source, "preparation_cache"), "preparations need a byte budget"
         cache = source.preparation_cache
-        size = cache.resident_bytes
-        assert size > 0
-        cache.max_bytes = size * 2 + 1024
-        other = replace(request(), reps=4, loop_dims=(4, 2))
-        draw(source, other)
-        draw(source)  # Refresh first key.
-        third = replace(request(), reps=5, loop_dims=(5, 2))
-        draw(source, third)
-        assert cache.resident_bytes <= cache.max_bytes
-        builds = cache.builds
-        draw(source, other)
-        assert cache.builds == builds + 1, "least recently used key must be evicted"
+        assert cache.resident_bytes > 0
         ordinary = request()
         (first,) = ordinary.templates
         (window,) = first.readouts
@@ -492,6 +480,7 @@ def test_lru_budget_close_and_failed_preparation_release_residents():
             draw(source, invalid)
         assert cache.resident_bytes == 0
         draw(source)
+        assert cache.resident_bytes > 0
         source.close()
         assert cache.resident_bytes == 0
         with pytest.raises(RuntimeError, match="closed"):
