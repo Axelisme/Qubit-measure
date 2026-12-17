@@ -1,4 +1,4 @@
-"""Single-level undo observed through the shared interactive session seam."""
+"""History observed through the shared interactive session seam."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from zcu_tools.gui.interactive import Action, Session
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
 
-def test_undo_restores_only_last_commit_and_consumes_history() -> None:
+def test_undo_and_redo_publish_each_detached_step_in_order() -> None:
     session = Session([1.0], ManualOwnerScheduler())
     assert not session.can_undo()
     session.commit(lambda state: [2.0])
@@ -26,30 +26,77 @@ def test_undo_restores_only_last_commit_and_consumes_history() -> None:
     restored[0] = 99.0
     assert session.snapshot() == [2.0]
     assert observed == [[2.0]]
+    assert session.can_undo()
+    assert session.undo() == [1.0]
     assert not session.can_undo()
     with pytest.raises(FailedPreconditionError, match="undo"):
         session.undo()
-    assert session.snapshot() == [2.0]
-    assert observed == [[2.0]]
 
-    session.commit(lambda state: [4.0])
-    assert session.undo() == [2.0]
+    assert session.can_redo()
+    assert session.redo() == [2.0]
+    session.redo()[0] = 99.0
+    assert session.snapshot() == [3.0]
+    assert not session.can_redo()
+    with pytest.raises(FailedPreconditionError, match="redo"):
+        session.redo()
+    assert observed == [[2.0], [1.0], [2.0], [3.0]]
 
 
-def test_clearing_undo_preserves_state_and_updates_subscribers() -> None:
+def test_history_keeps_only_the_newest_fifty_steps() -> None:
+    session = Session(0, ManualOwnerScheduler())
+    for _ in range(52):
+        session.commit(lambda value: value + 1)
+
+    assert [session.undo() for _ in range(50)] == list(range(51, 1, -1))
+    assert not session.can_undo()
+    assert [session.redo() for _ in range(50)] == list(range(3, 53))
+    assert not session.can_redo()
+
+
+def test_clearing_history_preserves_state_and_updates_subscribers() -> None:
     session = Session(1, ManualOwnerScheduler())
-    session.commit(lambda state: 2)
-    observed: list[tuple[int, bool]] = []
-    session.subscribe(lambda: observed.append((session.snapshot(), session.can_undo())))
+    session.commit(lambda _: 2)
+    session.commit(lambda _: 3)
+    session.undo()
+    observed: list[tuple[int, bool, bool]] = []
+    session.subscribe(
+        lambda: observed.append(
+            (session.snapshot(), session.can_undo(), session.can_redo())
+        )
+    )
 
-    session.clear_undo()
+    session.clear_history()
+    session.clear_history()
 
+    assert observed == [(2, False, False)]
+    assert session.snapshot() == 2
     assert not session.can_undo()
-    assert observed == [(2, False)]
-    with pytest.raises(FailedPreconditionError, match="undo"):
-        session.undo()
-    session.commit(lambda state: 3)
-    assert session.undo() == 2
+    assert not session.can_redo()
+
+
+def test_only_a_successful_recording_commit_discards_redo() -> None:
+    session = Session(1, ManualOwnerScheduler())
+    session.commit(lambda _: 2)
+    session.commit(lambda _: 3)
+    session.undo()
+
+    session.commit(lambda _: 9, record_undo=False)
+    assert session.can_undo()
+    assert session.redo() == 3
+    assert session.undo() == 9
+
+    def reject(_: int) -> int:
+        raise ValueError("invalid candidate")
+
+    with pytest.raises(ValueError, match="invalid candidate"):
+        session.commit(reject)
+    assert session.snapshot() == 9
+    assert session.can_redo()
+
+    session.commit(lambda _: 4)
+    assert not session.can_redo()
+    assert session.undo() == 9
+    assert session.undo() == 1
 
 
 def test_failed_commit_preserves_previous_history() -> None:

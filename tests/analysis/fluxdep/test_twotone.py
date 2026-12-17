@@ -120,7 +120,9 @@ def test_erasing_a_winner_does_not_revive_a_merged_out_source2_point() -> None:
         inputs,
         seed,
         BrushStroke(
-            (BrushPoint(float(devs[trace]), float(freqs[winner])),), 0.001, "erase"
+            (BrushPoint(float(devs[trace]), float(freqs[winner])),),
+            (0.001, 0.001),
+            "erase",
         ),
     )
     assert not erased.mask[trace, winner] and erased.mask[trace, blocked]

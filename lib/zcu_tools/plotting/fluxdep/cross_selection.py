@@ -1,227 +1,230 @@
-"""Explicit Qt/native rendering of cross-spectrum point selection."""
+"""Render cross-spectrum backgrounds and live selection overlays."""
 
-from __future__ import annotations
-
-from collections.abc import Mapping, Sequence
-from decimal import Decimal
+from collections.abc import Collection, Mapping
 
 import numpy as np
-from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.collections import QuadMesh
-from matplotlib.colors import ListedColormap
+from matplotlib.artist import Artist
+from matplotlib.collections import PathCollection
+from matplotlib.colors import LinearSegmentedColormap, ListedColormap
 from matplotlib.figure import Figure
+from matplotlib.patches import Ellipse, Rectangle
+from matplotlib.path import Path
 from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.cross_selection import (
+    CrossSelectionBackground,
     CrossSelectionInputs,
-    CrossSelectionState,
-    CrossSelectionView,
-    project_cross_selection,
+    CrossSelectionResult,
 )
-from zcu_tools.analysis.fluxdep.stroke import BrushPoint
+from zcu_tools.analysis.fluxdep.stroke import BrushMode, BrushPoint
 
-from .brush import BrushBand
-from .palette import (
-    ADDED_COLOR,
-    ADDED_MARKER,
-    DROPPED_COLOR,
-    KEPT_COLOR,
-    REMOVED_COLOR,
-    REMOVED_MARKER,
-)
+from ._background import NonUniformBackground
+from .brush import show_brush_cursor
+from .palette import DROPPED_COLOR, KEPT_COLOR
 
-
-def min_distance_percent_text(distance: float) -> str:
-    """Format a finite nonnegative distance fraction as a percent without its unit.
-
-    Shift the float's shortest round-tripping decimal, avoiding a second float
-    rounding when scaling the fraction by 100.
-    """
-    percent = Decimal(str(distance)).scaleb(2).normalize()
-    return format(percent, "f")
+_X_LABEL = "Calibrated flux (Φ/Φ₀)"
+_Y_LABEL = "Frequency (GHz)"
+_GRAY = LinearSegmentedColormap.from_list(
+    "filter_gray", [(0.78, 0.78, 0.78, 0.0), (0.0, 0.0, 0.0, 1.0)]
+).with_extremes(under=(0, 0, 0, 0), bad=(0, 0, 0, 0))
+_ERASED = ListedColormap([(0.85, 0.10, 0.10, 0.15)])
 
 
 class CrossSelectionPlot:
-    """Reusable artists on a caller-owned Figure, shared by Qt and native output.
-
-    Render backgrounds at sample centers (descending/nonuniform allowed),
-    calibrated flux/GHz points, ticks, grid and the band a normalized-radius
-    brush sweeps along a stroke. Point colours come from ``palette``.
-    No numerical preprocessing, Session mutation, pyplot or canvas adoption.
-    """
+    """Calibrated flux/GHz spectrum rendering without Qt or Session side effects."""
 
     def __init__(self, figure: Figure, inputs: CrossSelectionInputs) -> None:
-        """Create the layout on figure without replacing its canvas.
-
-        inputs supplies the current backgrounds and joint bounds.
-        Caller owns Figure lifetime; render on its canvas owner thread.
-        """
-        self._figure = figure
-        self._axes = figure.add_subplot(111)
-        self._region_grids = {
-            spectrum.name: (spectrum.grid_fluxs(), spectrum.freqs)
-            for spectrum in inputs.spectrums
-        }
-        self._erased: dict[str, QuadMesh] = {}
-        self._x_span = inputs.flux_bound[1] - inputs.flux_bound[0]
-        self._y_span = inputs.freq_bound[1] - inputs.freq_bound[0]
-        for background in inputs.backgrounds:
-            self._axes.pcolormesh(
-                background.fluxs,
-                background.freqs,
-                np.ma.masked_invalid(background.real_signals.T),
-                shading="nearest",
-                cmap="gray_r",
-                alpha=0.6,
-                rasterized=True,
-            )
-        self._kept = self._axes.scatter(
-            [], [], s=15, color=KEPT_COLOR, label="Kept", zorder=4
-        )
-        self._dropped = self._axes.scatter(
-            [], [], s=12, color=DROPPED_COLOR, alpha=0.6, label="Dropped", zorder=3
-        )
-        self._added = self._axes.scatter(
-            [],
-            [],
-            s=45,
-            marker=ADDED_MARKER,
-            edgecolors=ADDED_COLOR,
-            facecolors="none",
-            label="Added",
-            zorder=5,
-        )
-        self._removed = self._axes.scatter(
-            [],
-            [],
-            s=30,
-            color=REMOVED_COLOR,
-            marker=REMOVED_MARKER,
-            label="Removed",
-            zorder=5,
-        )
-        # The latest committed stroke, then an uncommitted drag above it.
-        x_span, y_span = abs(self._x_span), abs(self._y_span)
-        self._stroke = BrushBand(self._axes, x_span=x_span, y_span=y_span, zorder=6)
-        self._pointer = BrushBand(self._axes, x_span=x_span, y_span=y_span, zorder=7)
-        self._axes.set_xlabel("Calibrated flux (Φ/Φ₀)")
-        self._axes.set_ylabel("Frequency (GHz)")
-        self._axes.set_xlim(
-            inputs.flux_bound[0] - 0.02 * self._x_span,
-            inputs.flux_bound[1] + 0.02 * self._x_span,
-        )
-        self._axes.set_ylim(
-            inputs.freq_bound[0] - 0.02 * self._y_span,
-            inputs.freq_bound[1] + 0.02 * self._y_span,
-        )
+        """Attach one axes to the caller's empty Figure and set the joint limits."""
+        self._axes = figure.add_subplot()
+        self._axes.set_xlabel(_X_LABEL)
+        self._axes.set_ylabel(_Y_LABEL)
         self._axes.minorticks_on()
         self._axes.grid(True, alpha=0.25)
-        # A fixed corner: "best" re-scores every background mesh cell on each
-        # draw, which made opening the Filter view and every redraw stall.
-        self._axes.legend(loc="upper right", fontsize="small")
-        figure.subplots_adjust(left=0.12, right=0.97, bottom=0.13, top=0.82)
+        self._backgrounds: dict[str, NonUniformBackground] = {}
+        self._erased: dict[str, NonUniformBackground] = {}
+        self._points: dict[str, tuple[PathCollection, PathCollection]] = {}
+        self._hidden: set[str] = set()
+        self._highlighted: str | None = None
+        self._show_kept = self._show_erased = False
+        self._frame = Rectangle(
+            (0, 0),
+            0,
+            0,
+            edgecolor="#1766c5",
+            facecolor=(0.09, 0.4, 0.77, 0.08),
+            linewidth=1.8,
+            visible=False,
+            zorder=2.5,
+        )
+        self._frame.set_in_layout(False)
+        self._axes.add_patch(self._frame)
+        self._cursor = Ellipse((0, 0), 0, 0, visible=False, zorder=7)
+        self._cursor.set_in_layout(False)
+        self._axes.add_patch(self._cursor)
+        self.update_inputs(inputs)
+        figure.subplots_adjust(left=0.12, right=0.97, bottom=0.13, top=0.97)
 
-    def show_state(
-        self, view: CrossSelectionView, *, show_changes: bool = False
+    @property
+    def dynamic_artists(self) -> tuple[Artist, ...]:
+        """Return the frame, points and cursor; static images are not included."""
+        return (
+            self._frame,
+            *(artist for pair in self._points.values() for artist in pair),
+            self._cursor,
+        )
+
+    def update_inputs(self, inputs: CrossSelectionInputs) -> None:
+        """Replace the raw region grids and reset axes to their padded bounds."""
+        self._region_grids = {
+            s.name: (s.grid_fluxs(), s.freqs) for s in inputs.spectrums
+        }
+        for name in self._points.keys() - self._region_grids.keys():
+            for artist in self._points.pop(name):
+                artist.remove()
+        for name in self._region_grids:
+            if name not in self._points:
+                self._points[name] = (
+                    self._axes.scatter([], [], s=15, color=KEPT_COLOR, zorder=4),
+                    self._axes.scatter(
+                        [], [], s=12, color=DROPPED_COLOR, alpha=0.65, zorder=3
+                    ),
+                )
+        self._hidden.intersection_update(self._region_grids)
+        if self._highlighted not in self._region_grids:
+            self._highlighted = None
+        self.highlight(self._highlighted)
+        self._axes.set_xlim(_padded(inputs.flux_bound))
+        self._axes.set_ylim(_padded(inputs.freq_bound))
+
+    def show_points(
+        self, result: CrossSelectionResult, *, kept: bool, erased: bool
     ) -> None:
-        """Render exact view, kept/dropped points and optional latest changes.
+        """Update markers using a result in the current input spectra and point order.
 
-        Title shows kept/total, distance as a percent, and radius in normalized
-        units and in flux/GHz;
-        the figure layout is refitted so both title lines stay inside it.
-        Changes use hollow added points, removed crosses and counts, and the
-        band the stroke's brush swept along its whole path.
-        Pure read defaults to no changes. No state, history or canvas mutation.
+        Each spectrum has separate orange kept and gray erased marks. The
+        visibility flags toggle each group across the displayed spectra.
         """
-        state, result = view.state, view.result
+        self._show_kept, self._show_erased = kept, erased
         points = np.column_stack((result.fluxs, result.freqs))
-        kept = result.point_mask
-        self._kept.set_offsets(points[kept])
-        self._dropped.set_offsets(points[~kept])
-        self._added.set_offsets(view.added_points)
-        self._removed.set_offsets(view.removed_points)
-        self._added.set_visible(show_changes)
-        self._removed.set_visible(show_changes)
-        self._stroke.show(
-            view.stroke_vertices if show_changes else (), view.stroke_width
-        )
-        info = (
-            f"Selected {np.count_nonzero(kept)}/{kept.size}; "
-            f"Min distance {min_distance_percent_text(state.min_distance)} %; "
-            f"width (radius) {state.width:g}\n"
-            f"Radius = {state.width * self._x_span:g} flux / "
-            f"{state.width * self._y_span:g} GHz"
-        )
-        if show_changes:
-            info += (
-                f"; added {len(view.added_points)}, removed {len(view.removed_points)}"
+        start = 0
+        for name, selected in zip(self._region_grids, result.selected, strict=True):
+            end = start + selected.size
+            spectrum_points = points[start:end]
+            good, bad = self._points[name]
+            good.set_offsets(spectrum_points[selected])
+            bad.set_offsets(spectrum_points[~selected])
+            start = end
+        self._style_points()
+
+    def show_spectra(self, names: Collection[str]) -> None:
+        """Show only the named input spectra; an empty collection hides all.
+
+        Unknown input names raise ValueError. Redraw the full frame after
+        changing visibility; highlight can reveal hidden markers, not images.
+        """
+        if unknown := set(names) - self._region_grids.keys():
+            raise ValueError(f"Unknown spectra: {sorted(unknown)}")
+        self._hidden = self._region_grids.keys() - names
+        for layers in (self._backgrounds, self._erased):
+            for name, layer in layers.items():
+                if layer.im is not None:
+                    layer.im.set_visible(name not in self._hidden)
+        self._style_points()
+
+    def highlight(self, name: str | None) -> None:
+        """Frame a named input grid and emphasize its enabled marker groups.
+
+        None restores regular visibility and styling. An unknown name raises
+        ValueError. Background and erased cell images remain unchanged. Refresh
+        only dynamic_artists after this operation.
+        """
+        if name is not None:
+            if name not in self._region_grids:
+                raise ValueError(f"Unknown spectrum: {name}")
+            flux, freq = self._region_grids[name]
+            self._frame.set_bounds(flux.min(), freq.min(), np.ptp(flux), np.ptp(freq))
+        self._highlighted = name
+        self._frame.set_visible(name is not None)
+        self._style_points()
+
+    def _style_points(self) -> None:
+        for name, (good, bad) in self._points.items():
+            highlighted = name == self._highlighted
+            dimmed = self._highlighted is not None and not highlighted
+            visible = name not in self._hidden or highlighted
+            good.set_visible(visible and self._show_kept)
+            bad.set_visible(visible and self._show_erased)
+            good.set_alpha(0.18 if dimmed else 1.0)
+            bad.set_alpha(0.12 if dimmed else 0.65)
+            good.set_zorder(6 if highlighted else 4)
+            bad.set_zorder(5 if highlighted else 3)
+
+    def show_backgrounds(
+        self,
+        backgrounds: tuple[CrossSelectionBackground, ...],
+        limits: Mapping[str, tuple[float, float]],
+    ) -> None:
+        """Draw available images in spectrum order using per-name gray bounds.
+
+        Pass an empty tuple to leave the axes blank. Each image must have a
+        limits entry (KeyError if missing). Missing IQ is transparent. Use
+        a full canvas draw after changing this static layer.
+        """
+        for layer in self._backgrounds.values():
+            if layer.im is not None:
+                layer.im.remove()
+        self._backgrounds.clear()
+        for background in backgrounds:
+            low, high = limits[background.name]
+            layer = NonUniformBackground(_X_LABEL, _Y_LABEL, vmin=low, vmax=high)
+            layer.init_ax(self._axes, cmap=_GRAY)
+            layer.update(
+                self._axes, background.fluxs, background.freqs, background.real_signals
             )
-        # wrap keeps a long line inside a narrow figure; the refit then makes
-        # room above the axes for every line, which may change on each update.
-        self._axes.set_title(info, fontsize=9, wrap=True)
-        self._figure.tight_layout()
+            self._clip_image(layer, visible=background.name not in self._hidden)
+            self._backgrounds[background.name] = layer
 
     def show_erased_area(
         self, regions: Mapping[str, NDArray[np.bool_]], *, visible: bool
     ) -> None:
-        """Tint False cells on each original grid at its calibrated flux/GHz coordinates.
-
-        Pass the current region masks by spectrum name; a missing mask means
-        the whole grid is selected. Hidden meshes are kept for reuse. The
-        caller redraws.
-        """
+        """Tint each original grid's False cells; an absent mask is all kept."""
+        for layer in self._erased.values():
+            if layer.im is not None:
+                layer.im.remove()
+        self._erased.clear()
         if not visible:
-            for mesh in self._erased.values():
-                mesh.set_visible(False)
             return
         for name, (fluxs, freqs) in self._region_grids.items():
             region = regions.get(name)
-            mesh = self._erased.get(name)
             if region is None or region.all():
-                if mesh is not None:
-                    mesh.set_visible(False)
                 continue
-            erased = np.ma.masked_where(region.T, ~region.T)
-            if mesh is None:
-                self._erased[name] = self._axes.pcolormesh(
-                    fluxs,
-                    freqs,
-                    erased,
-                    shading="nearest",
-                    cmap=ListedColormap([(0.85, 0.10, 0.10, 0.15)]),
-                    rasterized=True,
-                    zorder=2,
-                )
-            else:
-                mesh.set_array(erased)
-                mesh.set_visible(True)
+            layer = NonUniformBackground(_X_LABEL, _Y_LABEL, vmin=0.0, vmax=1.0)
+            layer.init_ax(self._axes, cmap=_ERASED)
+            layer.update(self._axes, fluxs, freqs, np.where(region, np.nan, 1.0))
+            if layer.im is not None:
+                layer.im.set_zorder(2)
+            self._clip_image(layer, visible=name not in self._hidden)
+            self._erased[name] = layer
 
-    def show_pointer(self, vertices: Sequence[BrushPoint], width: float) -> None:
-        """Show an uncommitted drag: the band its brush sweeps along vertices.
+    def _clip_image(self, layer: NonUniformBackground, *, visible: bool) -> None:
+        image = layer.im
+        if image is None:
+            raise RuntimeError("The spectrum image has not been initialized")
+        x0, x1, y0, y1 = image.get_extent()
+        # NonUniformImage repeats its edge samples across the axes view.
+        # Restrict each layer to its own scan even where another scan is wider.
+        rectangle = Path([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)])
+        image.set_clip_path(rectangle, self._axes.transData)
+        image.set_visible(visible)
 
-        vertices are calibrated flux/GHz; width is the normalized radius the
-        drag will commit. Empty vertices clear it. The caller redraws.
-        """
-        self._pointer.show(vertices, width)
+    def show_cursor(
+        self, point: BrushPoint | None, radius: tuple[float, float], mode: BrushMode
+    ) -> None:
+        """Draw the current flux/GHz footprint or hide it when point is None."""
+        show_brush_cursor(self._cursor, point, radius, mode)
 
 
-def make_cross_selection_figure(
-    inputs: CrossSelectionInputs,
-    state: CrossSelectionState,
-    *,
-    show_changes: bool = False,
-    previous: CrossSelectionState | None = None,
-) -> Figure:
-    """Return a separate Agg Figure of exact state in calibrated flux/GHz.
-
-    previous overrides the latest change for Undo-inverse feedback.
-    project_cross_selection validates numeric state, raising ValueError.
-    No pyplot registration, backend switching, adoption or Session commit.
-    Caller owns the Figure and can save it without any Qt runtime.
-    """
-    view = project_cross_selection(inputs, state, previous=previous)
-    figure = Figure(figsize=(8, 5))
-    FigureCanvasAgg(figure)
-    plot = CrossSelectionPlot(figure, inputs)
-    plot.show_state(view, show_changes=show_changes)
-    return figure
+def _padded(bounds: tuple[float, float]) -> tuple[float, float]:
+    low, high = bounds
+    margin = 0.02 * (high - low)
+    return low - margin, high + margin

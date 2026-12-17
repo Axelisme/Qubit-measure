@@ -70,6 +70,11 @@ class SpectrumView:
         self._box.set_in_layout(False)
         self._axes.add_patch(self._box)
 
+    @property
+    def zoom_box(self) -> Rectangle:
+        """Return the attached rectangle to register as a dynamic plot overlay."""
+        return self._box
+
     def start_drag(self, event: MouseEvent, left_tool: NavigationTool | None) -> bool:
         """Capture a middle drag or a left drag with the given navigation tool.
 
@@ -103,7 +108,10 @@ class SpectrumView:
         return True
 
     def move_drag(self, event: MouseEvent) -> bool:
-        """Update the zoom box or pan the axes; return False if no drag is active."""
+        """Update the zoom box or pan; refresh overlays after calling.
+
+        Only panning queues a full redraw. Return False if no drag is active.
+        """
         drag = self._drag
         if drag is None:
             return False
@@ -114,12 +122,12 @@ class SpectrumView:
             left, bottom = drag.start
             self._box.set_bounds(left, bottom, x - left, y - bottom)
             self._box.set_visible(True)
-            self._canvas.draw_idle()
         return True
 
     def finish_drag(self, event: MouseEvent) -> bool:
         """Finish panning or apply the nonempty zoom box on release of its button.
 
+        Refresh overlays after calling, even if the viewport did not change.
         Return True if the release belonged to a navigation drag.
         """
         drag = self._drag
@@ -136,11 +144,9 @@ class SpectrumView:
         return True
 
     def cancel_drag(self) -> None:
-        """End a drag and hide its zoom box, keeping the currently displayed limits."""
+        """Hide the zoom box without changing limits; refresh overlays after calling."""
         self._drag = None
-        if self._box.get_visible():
-            self._box.set_visible(False)
-            self._canvas.draw_idle()
+        self._box.set_visible(False)
 
     def at_full_view(self) -> bool:
         """Return whether both axes show the full range rather than a user viewport."""
@@ -148,6 +154,35 @@ class SpectrumView:
             self._axes.get_xlim() == self._whole_x
             and self._axes.get_ylim() == self._whole_y
         )
+
+    def rebase(self) -> None:
+        """Use the axes' current limits as the new Reset view target."""
+        self.cancel_drag()
+        self._whole_x = self._axes.get_xlim()
+        self._whole_y = self._axes.get_ylim()
+
+    def data_radius(self, pixels: float) -> tuple[float, float]:
+        """Convert a Qt logical-pixel radius to the visible axis units."""
+        physical = pixels * self._canvas.device_pixel_ratio
+        dx = abs(self._axes.get_xlim()[1] - self._axes.get_xlim()[0])
+        dy = abs(self._axes.get_ylim()[1] - self._axes.get_ylim()[0])
+        return (
+            physical * dx / self._axes.bbox.width,
+            physical * dy / self._axes.bbox.height,
+        )
+
+    def pointer_pixel(self, event: MouseEvent) -> _Point:
+        """Capture the pointer in physical pixels from the canvas's top-left."""
+        return event.x, self._canvas.figure.bbox.height - event.y
+
+    def data_at_pixel(self, pixel: _Point) -> _Point | None:
+        """Project a captured top-left pixel into the current view, or None outside."""
+        x, top = pixel
+        y = self._canvas.figure.bbox.height - top
+        if not self._axes.bbox.contains(x, y):
+            return None
+        data_x, data_y = self._axes.transData.inverted().transform((x, y))
+        return float(data_x), float(data_y)
 
     def reset(self) -> None:
         """Cancel any drag and show the original whole-spectrum range."""

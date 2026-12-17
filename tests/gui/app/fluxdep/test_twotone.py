@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from functools import partial
 
 import numpy as np
 import pytest
@@ -12,7 +11,6 @@ from zcu_tools.analysis.fluxdep.stroke import (
     BrushMode,
     BrushPoint,
     BrushStroke,
-    BrushTool,
 )
 from zcu_tools.analysis.fluxdep.twotone import (
     analyze_twotone_pick,
@@ -37,7 +35,6 @@ def test_open_and_finish_returns_the_same_points_as_direct_detection(
     plugin = TwoTonePickPlugin(twotone_inputs)
     session = plugin.open(ManualOwnerScheduler())
 
-    assert session.snapshot().mode == "erase"
     assert session.snapshot().mask.all()
     assert not session.can_undo()
     actual = plugin.finish(session)
@@ -91,7 +88,9 @@ def test_stroke_commits_once_and_undo_restores_selection(
     before = session.snapshot()
     observed: list[bool] = []
     session.subscribe(lambda: observed.append(True))
-    payload = BrushStroke((BrushPoint(-0.8, 4.6), BrushPoint(0.8, 5.0)), 0.03, mode)
+    payload = BrushStroke(
+        (BrushPoint(-0.8, 4.6), BrushPoint(0.8, 5.0)), (0.06, 0.03), mode
+    )
 
     plugin.stroke.execute(session, payload)
 
@@ -99,20 +98,8 @@ def test_stroke_commits_once_and_undo_restores_selection(
     actual = session.snapshot()
     assert actual.mask.any() and not actual.mask.all()
     np.testing.assert_array_equal(session.undo().mask, before.mask)
-    assert not session.can_undo()
-
-
-def test_tool_update_preserves_undo_snapshot(twotone_inputs: TwoToneInputs) -> None:
-    plugin = TwoTonePickPlugin(twotone_inputs)
-    session = plugin.open(ManualOwnerScheduler())
-    plugin.set_tool.execute(session, BrushTool(0.004, "erase"))
-    assert not session.can_undo()
-    plugin.stroke.execute(session, BrushStroke((BrushPoint(0.0, 4.8),), 0.02, "erase"))
-    plugin.set_tool.execute(session, BrushTool(width=0.05, mode="select"))
-    restored = session.undo()
-    assert restored.mask.all()
-    assert restored.width == 0.004
-    assert restored.mode == "erase"
+    if mode == "select":
+        assert session.undo().mask.all()
     assert not session.can_undo()
 
 
@@ -127,7 +114,7 @@ def test_settings_preserve_erasure_and_are_undoable(
     point = BrushPoint(
         float(source1.dev_values[midpoint]), float(source1.freqs[midpoint])
     )
-    plugin.stroke.execute(session, BrushStroke((point,), 0.01, "erase"))
+    plugin.stroke.execute(session, BrushStroke((point,), (0.02, 0.01), "erase"))
     before = session.snapshot()
     params = replace(before.params, source1=PeakSourceParams(nfa=2))
     plugin.set_settings.execute(session, params)
@@ -162,68 +149,49 @@ def test_invalid_detector_settings_do_not_enter_undo_history(
     assert not session.can_undo()
 
 
-def test_erase_and_restore_all_ignore_the_brush_mode_and_undo_separately(
+def test_erase_and_restore_all_undo_separately(
     twotone_inputs: TwoToneInputs,
 ) -> None:
     plugin = TwoTonePickPlugin(twotone_inputs)
     session = plugin.open(ManualOwnerScheduler())
     original = analyze_twotone_pick(twotone_inputs, session.snapshot())
     assert original.dev_values.size > 0
-    plugin.set_tool.execute(session, BrushTool(mode="select"))
     plugin.erase_all.execute(session, None)
     assert analyze_twotone_pick(twotone_inputs, session.snapshot()).dev_values.size == 0
     assert session.undo().mask.all()
     assert not session.can_undo()
 
     plugin.erase_all.execute(session, None)
-    plugin.set_tool.execute(session, BrushTool(mode="erase"))
     plugin.restore_all.execute(session, None)
     selected = analyze_twotone_pick(twotone_inputs, session.snapshot())
     np.testing.assert_array_equal(selected.dev_values, original.dev_values)
     np.testing.assert_array_equal(selected.freqs, original.freqs)
-    assert session.snapshot().mode == "erase"
 
     assert not session.undo().mask.any()
-    assert not session.can_undo()
-
-
-def test_brush_tool_accepts_a_wide_radius_and_uses_it_to_erase(
-    twotone_inputs: TwoToneInputs,
-) -> None:
-    plugin = TwoTonePickPlugin(twotone_inputs)
-    session = plugin.open(ManualOwnerScheduler())
-    tool = plugin.set_tool.execute(session, BrushTool(width=1e308))
-    erased = plugin.stroke.execute(
-        session, BrushStroke((BrushPoint(0.0, 4.8),), tool.width, "erase")
-    )
-    assert not erased.mask.any()
     assert session.undo().mask.all()
 
 
 @pytest.mark.parametrize(
     "payload",
     [
-        pytest.param(BrushTool(), id="empty-tool-update"),
-        pytest.param(BrushTool(width=-1.0), id="negative-width"),
         pytest.param(
-            BrushStroke((BrushPoint(float("nan"), 4.8),), 0.0, "erase"),
+            BrushStroke((BrushPoint(0.0, 4.8),), (-1.0, 0.1), "erase"),
+            id="negative-radius",
+        ),
+        pytest.param(
+            BrushStroke((BrushPoint(float("nan"), 4.8),), (0.05, 0.05), "erase"),
             id="invalid-vertex",
         ),
     ],
 )
-def test_invalid_actions_preserve_selection_and_history(
-    twotone_inputs: TwoToneInputs, payload: BrushTool | BrushStroke
+def test_invalid_strokes_preserve_selection_and_history(
+    twotone_inputs: TwoToneInputs, payload: BrushStroke
 ) -> None:
     plugin = TwoTonePickPlugin(twotone_inputs)
     session = plugin.open(ManualOwnerScheduler())
     plugin.erase_all.execute(session, None)
-    attempt = (
-        partial(plugin.set_tool.execute, session, payload)
-        if isinstance(payload, BrushTool)
-        else partial(plugin.stroke.execute, session, payload)
-    )
     with pytest.raises(InvalidInputError):
-        attempt()
+        plugin.stroke.execute(session, payload)
     assert not session.snapshot().mask.any()
     assert session.undo().mask.all()
     assert not session.can_undo()

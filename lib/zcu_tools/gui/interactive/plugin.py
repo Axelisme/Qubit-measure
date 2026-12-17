@@ -34,7 +34,7 @@ class Action(Generic[S, P]):
 
     calculate receives a detached latest state and the domain payload P, and
     returns its full replacement. Validation errors propagate without commit.
-    record_undo=True replaces history; False publishes while preserving it.
+    record_undo=True adds an Undo step and clears Redo; False preserves both.
     """
 
     calculate: Callable[[S, P], S]

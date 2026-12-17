@@ -34,10 +34,9 @@ def startup(ctx: StartupContext) -> None:
         except FileNotFoundError as missing:
             # Never overwrite a partial entry left by an interrupted creation.
             raise RuntimeError(
-                f"FTF is only partially present ({exists.filename} exists, "
-                f"{missing.filename} is missing). Remove both FTF directories "
-                "under result/ and Database/ to start fresh, or restore the "
-                "missing one."
+                f"FTF is incomplete ({exists.filename} exists, "
+                f"{missing.filename} is missing). Restore the missing Result entry "
+                "files before retrying, or select a new project root."
             ) from missing
         ctx.setup.use_point("initial")
     else:

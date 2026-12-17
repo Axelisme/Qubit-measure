@@ -13,9 +13,9 @@ from zcu_tools.analysis.fluxdep.models import (
     validate_transition_frequencies,
 )
 from zcu_tools.analysis.fluxdep.search import (
+    ExplainedPoints,
     ParamBounds,
-    SearchQuality,
-    TransitionResidual,
+    TransitionPoints,
 )
 from zcu_tools.analysis.fluxdep.search_models import transition_requires_levels
 
@@ -72,16 +72,14 @@ class FluxdepSearchPoints:
 
 @dataclass(frozen=True, kw_only=True)
 class FluxdepFit:
-    """Current EJ/EC/EL tuple in GHz and optional residual summary.
+    """Fit parameters in GHz and optional counts of the points they explain.
 
-    best_distance is the winning search score in GHz, if available. quality is
-    the compact residual summary (including per-transition statistics), or None
-    if unavailable. A fit does not assert freshness with respect to other state.
+    params: The fit's (EJ, EC, EL), not necessarily from current settings.
+    explained: Total and per-transition point counts, or None when unavailable.
     """
 
     params: tuple[float, float, float]
-    best_distance: float | None = None
-    quality: SearchQuality | None = None
+    explained: ExplainedPoints | None = None
 
 
 def _validate_cloud(points: FluxdepSearchPoints) -> None:
@@ -186,52 +184,48 @@ def read_settings(group: h5py.Group) -> FluxdepSearchSettings:
     return settings
 
 
-def _write_quality(group: h5py.Group, quality: SearchQuality) -> None:
-    hdf.write_numbers(
-        group, mean=quality.mean, outlier_threshold=quality.outlier_threshold
-    )
-    group.attrs["outliers"] = _level(quality.outliers, f"{group.name}/outliers")
-    residuals = group.create_group("per_transition", track_order=True)
-    for index, residual in enumerate(quality.per_transition):
-        row = residuals.create_group(f"{index:02d}")
+def _write_explained(group: h5py.Group, explained: ExplainedPoints) -> None:
+    group.attrs["points"] = _level(explained.points, f"{group.name}/points")
+    group.attrs["total"] = _level(explained.total, f"{group.name}/total")
+    transitions = group.create_group("per_transition", track_order=True)
+    for index, transition in enumerate(explained.per_transition):
+        row = transitions.create_group(f"{index:02d}")
         row.attrs["transition"] = hdf.text(
-            residual.transition, f"{row.name}/transition"
+            transition.transition, f"{row.name}/transition"
         )
-        row.attrs["points"] = _level(residual.points, f"{row.name}/points")
-        hdf.write_numbers(row, mean=residual.mean, max=residual.max)
+        row.attrs["points"] = _level(transition.points, f"{row.name}/points")
 
 
-def _read_residual(group: h5py.Group) -> TransitionResidual:
-    return TransitionResidual(
+def _read_transition_points(group: h5py.Group) -> TransitionPoints:
+    return TransitionPoints(
         transition=hdf.text(group.attrs["transition"], f"{group.name}/transition"),
         points=_level(group.attrs["points"], f"{group.name}/points"),
-        mean=hdf.read_optional_number(group, "mean"),
-        max=hdf.read_optional_number(group, "max"),
     )
 
 
-def _read_quality(group: h5py.Group) -> SearchQuality:
-    residuals = hdf.group(group, "per_transition")
-    names = residuals.keys()
-    return SearchQuality(
-        mean=hdf.read_number(group, "mean"),
-        outliers=_level(group.attrs["outliers"], f"{group.name}/outliers"),
-        outlier_threshold=hdf.read_number(group, "outlier_threshold"),
+def _read_explained(group: h5py.Group) -> ExplainedPoints:
+    transitions = hdf.group(group, "per_transition")
+    names = transitions.keys()
+    return ExplainedPoints(
+        points=_level(group.attrs["points"], f"{group.name}/points"),
+        total=_level(group.attrs["total"], f"{group.name}/total"),
         per_transition=tuple(
-            _read_residual(hdf.group(residuals, name)) for name in names
+            _read_transition_points(hdf.group(transitions, name)) for name in names
         ),
     )
 
 
 def write_fit(group: h5py.Group, fit: FluxdepFit) -> None:
+    """Write GHz parameters and available point counts into a new fit group."""
     group.attrs["unit"] = "GHz"
     ej, ec, el = fit.params
-    hdf.write_numbers(group, EJ=ej, EC=ec, EL=el, best_distance=fit.best_distance)
-    if fit.quality is not None:
-        _write_quality(group.create_group("quality"), fit.quality)
+    hdf.write_numbers(group, EJ=ej, EC=ec, EL=el)
+    if fit.explained is not None:
+        _write_explained(group.create_group("explained"), fit.explained)
 
 
 def read_fit(group: h5py.Group) -> FluxdepFit:
+    """Read GHz parameters and optional point counts, ignoring old fit fields."""
     hdf.require_unit(group, "GHz")
     return FluxdepFit(
         params=(
@@ -239,8 +233,7 @@ def read_fit(group: h5py.Group) -> FluxdepFit:
             hdf.read_number(group, "EC"),
             hdf.read_number(group, "EL"),
         ),
-        best_distance=hdf.read_optional_number(group, "best_distance"),
-        quality=_read_quality(hdf.group(group, "quality"))
-        if "quality" in group
+        explained=_read_explained(hdf.group(group, "explained"))
+        if "explained" in group
         else None,
     )

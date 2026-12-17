@@ -1,5 +1,6 @@
 """Navigate a shown J3 spectrum through real Qt gestures and shortcut keys."""
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -50,18 +51,59 @@ def _point(picker: ComponentDriver, x: float, y: float) -> tuple[int, int]:
     return picker.plot_point(x, y, object_name=_SPECTRUM)
 
 
-def test_brush_width_control_can_exceed_the_old_limit(
+def test_twotone_history_replays_points_and_lists_shortcuts(
     picker: ComponentDriver, tmp_path: Path
 ) -> None:
-    radius_name = "fluxdep.picker.brush_radius"
-    default_radius = picker.observe(object_name=radius_name).text
-    picker.screenshot(tmp_path / "01-j3-default-width.png")
-    picker.press_key(Qt.Key.Key_End, object_name="fluxdep.picker.brush_width")
-    wide_radius = picker.observe(object_name=radius_name).text
-    assert float(wide_radius.removesuffix(" MHz")) > 2 * float(
-        default_radius.removesuffix(" MHz")
+    evidence = Path(os.environ.get("FLUXDEP_HISTORY_EVIDENCE", str(tmp_path)))
+    prefix = "fluxdep.picker."
+    status = prefix + "status"
+    initial = picker.observe(object_name=status).text.splitlines()[0]
+    assert not initial.startswith("Points: 0")
+
+    def check(step: int, expected: str, *, undo: bool, redo: bool) -> None:
+        qt_until(
+            lambda: picker.observe(object_name=status).text.startswith(expected),
+            label=expected,
+        )
+        assert picker.observe(object_name=prefix + "undo").enabled == undo
+        assert picker.observe(object_name=prefix + "redo").enabled == redo
+        picker.screenshot(evidence / f"twotone-{step:02}.png")
+
+    check(1, initial, undo=False, redo=False)
+    picker.click("Erase all")
+    check(2, "Points: 0", undo=True, redo=False)
+    picker.click("Restore all")
+    check(3, initial, undo=True, redo=False)
+
+    picker.press_key(Qt.Key.Key_Z, modifiers=_CTRL, object_name=_SPECTRUM)
+    check(4, "Points: 0", undo=True, redo=True)
+    picker.click(object_name=prefix + "undo")
+    check(5, initial, undo=False, redo=True)
+    picker.press_key(
+        Qt.Key.Key_Z,
+        modifiers=_CTRL | Qt.KeyboardModifier.ShiftModifier,
+        object_name=_SPECTRUM,
     )
-    picker.screenshot(tmp_path / "02-j3-wide-brush.png")
+    check(6, "Points: 0", undo=True, redo=True)
+    picker.click(object_name=prefix + "redo")
+    check(7, initial, undo=True, redo=False)
+    picker.press_key(Qt.Key.Key_F1, object_name=_SPECTRUM)
+    hints = picker.observe(object_name=prefix + "key_hints")
+    assert hints.visible and "Ctrl+Z" in hints.text and "Ctrl+Shift+Z" in hints.text
+    picker.screenshot(evidence / "twotone-08-keys.png")
+
+
+def test_brush_shortcuts_clamp_to_pixel_limits(
+    picker: ComponentDriver, tmp_path: Path
+) -> None:
+    radius = "fluxdep.picker.brush_radius"
+    pointer = _point(picker, 8.0, 4.085)
+    picker.wheel_at(pointer, steps=100, modifiers=_CTRL)
+    assert picker.observe(object_name=radius).text == "80 px"
+    picker.screenshot(tmp_path / "01-wide-brush.png")
+    picker.wheel_at(pointer, steps=-100, modifiers=_CTRL)
+    assert picker.observe(object_name=radius).text == "2 px"
+    picker.screenshot(tmp_path / "02-narrow-brush.png")
 
 
 def test_wheel_zooms_at_the_pointer_without_stealing_ctrl_wheel(

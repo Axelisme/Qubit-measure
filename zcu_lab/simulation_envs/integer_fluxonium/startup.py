@@ -49,9 +49,9 @@ def startup(ctx: StartupContext) -> None:
             ctx.setup.open_entry("integer-fluxonium-demo")
         except FileNotFoundError as missing:
             raise RuntimeError(
-                f"integer-fluxonium-demo is partially present ({exists.filename} exists, "
-                f"{missing.filename} is missing). Restore the missing half or remove "
-                "both demo directories under result/ and Database/ before retrying."
+                f"integer-fluxonium-demo is incomplete ({exists.filename} exists, "
+                f"{missing.filename} is missing). Restore the missing Result entry "
+                "files before retrying, or select a new project root."
             ) from missing
         ctx.setup.use_point("initial")
     else:

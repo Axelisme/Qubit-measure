@@ -11,11 +11,7 @@ from matplotlib.collections import PathCollection
 from matplotlib.figure import Figure
 from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
-from zcu_tools.analysis.fluxdep.search import (
-    ParamBounds,
-    SearchQuality,
-    TransitionResidual,
-)
+from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.analysis.fluxdep.twotone import TwoTonePickResult
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
@@ -90,7 +86,12 @@ def test_unsearched_settings_remain_unsaved_until_successful_save_or_open(
             ),
             id="points",
         ),
-        pytest.param(lambda ctrl: ctrl.set_selection({}, 0.015), id="filter"),
+        pytest.param(
+            lambda ctrl: ctrl.set_selection(
+                {"scan": np.array([[False, True], [True, True]])}
+            ),
+            id="filter",
+        ),
     ],
 )
 def test_spectrum_and_filter_publications_need_save(
@@ -114,6 +115,52 @@ def test_spectrum_and_filter_publications_need_save(
     assert ctrl.has_unsaved_changes
     ctrl.save_session(path, replace=True)
     assert not ctrl.has_unsaved_changes
+
+
+@pytest.mark.parametrize("legacy_distance", [0.9, "unused"])
+def test_legacy_v3_filter_distance_is_ignored_on_open_and_resave(
+    tmp_path: Path, legacy_distance: float | str
+) -> None:
+    source = str(tmp_path / "legacy.h5")
+    scan = FluxdepSpectrum(
+        spec_type="TwoTone",
+        device="coil",
+        unit="mA",
+        dev_values=np.array([0.0, 0.1, 1.0]),
+        freqs_ghz=np.array([4.0, 5.0]),
+        signals=np.ones((3, 2), dtype=complex),
+        alignment=FluxdepAlignment(half=1.0, integer=0.0, period=2.0),
+        points=NativePoints(
+            dev_values=np.array([0.0, 0.1, 1.0]), freqs=np.array([4.0, 4.0, 5.0])
+        ),
+        region_mask=np.array([[True, True], [True, True], [True, False]]),
+    )
+    save_fluxdep_session(source, FluxdepSession(spectrums={"scan": scan}))
+    with h5py.File(source, "r+") as handle:
+        handle.create_group("selection").attrs["min_distance"] = legacy_distance
+
+    ctrl = Controller(FluxDepState())
+    ctrl.open_session(source)
+    ctrl.set_fit_params(
+        "unused.h5",
+        ParamBounds(EJ=(2.0, 10.0), EC=(0.2, 2.0), EL=(0.1, 1.0)),
+        {},
+        None,
+        None,
+    )
+    (points,) = ctrl.capture_search().points
+    np.testing.assert_allclose(points.fluxs, [0.0, 0.05])
+    np.testing.assert_array_equal(points.freqs, [4.0, 4.0])
+
+    copy = ctrl.save_session(str(tmp_path / "copy.h5"))
+    with h5py.File(copy) as handle:
+        assert handle.attrs["version"] == 3
+        selection = handle.get("selection")
+        if isinstance(selection, h5py.Group):
+            assert "min_distance" not in selection.attrs
+    np.testing.assert_array_equal(
+        load_fluxdep_session(copy).spectrums["scan"].region_mask, scan.region_mask
+    )
 
 
 def test_open_fit_draws_current_points_and_resave_keeps_historical_search_summary(
@@ -140,28 +187,19 @@ def test_open_fit_draws_current_points_and_resave_keeps_historical_search_summar
     save_fluxdep_session(seed, FluxdepSession(spectrums={"scan": scan}))
     ctrl = Controller(FluxDepState())
     ctrl.open_session(seed)
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
     bounds = ParamBounds(EJ=(2.0, 10.0), EC=(0.2, 2.0), EL=(0.1, 1.0))
     ctrl.set_fit_params(str(tmp_path / "not-needed.h5"), bounds, {}, None, None)
     ctrl.save_session(str(tmp_path / "before-search.h5"))
     inputs = ctrl.capture_search()
-    fluxs, freqs = inputs.fluxs, inputs.freqs
-    quality = SearchQuality(
-        0.15, 1, 0.18, (TransitionResidual("transitions 0-1", 2, 0.15, 0.2),)
-    )
-    result = replace(
-        perfect_fit_result(fluxs % 1, freqs, bounds),
-        best_distance=0.15,
-        quality=quality,
-    )
+    (points,) = inputs.points
+    result = perfect_fit_result(points.fluxs, points.freqs, bounds)
     ctrl.record_search_result(result, inputs)
     assert ctrl.has_unsaved_changes
-    ctrl.set_selection(full_regions(ctrl.state, erased={"scan": [(1, 1)]}), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state, erased={"scan": [(1, 1)]}))
     path = ctrl.save_session(str(tmp_path / "fit.h5"))
     saved = load_fluxdep_session(path)
-    assert saved.fit == FluxdepFit(
-        params=(5.0, 1.0, 0.5), best_distance=0.15, quality=quality
-    )
+    assert saved.fit == FluxdepFit(params=(5.0, 1.0, 0.5), explained=result.explained)
     assert saved.search_points is not None
     np.testing.assert_allclose(saved.search_points.fluxs, [-0.25, 0.25])
     np.testing.assert_allclose(saved.search_points.freqs_ghz, [4.0, 5.0])

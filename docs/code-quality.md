@@ -48,7 +48,7 @@ Module 是具有 interface 與 implementation 的程式單位。Interface 包含
 
 **規則。** 同一類行為在 GUI 各處以及 repo 其他地方都採同一套規則，讓使用者不必為同一件事記不同做法。規劃變更時，不提只改其中一部分的方案。判斷是否同類時，先比較兩處各要完成什麼任務。兩處任務本質不同時，行為可以不同，但提案要寫明差異。
 
-例如，fluxdep 與 dispersive 在 Load 對話框共用[檔案和資料夾瀏覽規則](../lib/zcu_tools/gui/widgets/README.md#spectrum-load)，不是只改提出需求的 app。Fluxdep 的 Filter（J6）是在已有的點裡選點，所以需要 [Show changes](../lib/zcu_tools/gui/app/fluxdep/ui/README.md#filter-選區工具)核對筆刷改了哪些點。TwoTone 的 Sample（J3）是從譜上找點，不必為了對稱也加這個功能。
+例如，fluxdep 與 dispersive 在 Load 對話框共用[檔案和資料夾瀏覽規則](../lib/zcu_tools/gui/widgets/README.md#spectrum-load)，不是只改提出需求的 app。Fluxdep 的 Filter 同時疊多張譜，所以需要[逐張譜的清單](../lib/zcu_tools/gui/app/fluxdep/ui/README.md#譜的清單)來找出、顯示和編輯個別的譜。Sample 一次只有一張譜，不必為了對稱加上清單。
 
 **依據。** 使用者 2026-12-14 裁定，適用於整個 repo，長期有效。
 

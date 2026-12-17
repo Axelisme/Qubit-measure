@@ -34,7 +34,10 @@ from zcu_tools.resources.fluxdep_session_file import (
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._regions import full_regions
-from tests.gui.app.fluxdep._search_result import perfect_fit_result
+from tests.gui.app.fluxdep._search_result import (
+    perfect_fit_for_capture,
+    perfect_fit_result,
+)
 from tests.gui.app.fluxdep._search_runtime import ControlledBackground
 from tests.gui.app.fluxdep._window import (
     close_discarding_changes,
@@ -79,7 +82,7 @@ def search_case(cross_controller, search_database_hdf5):
         None,
     )
     inputs = ctrl.capture_search()
-    result = perfect_fit_result(inputs.fluxs, inputs.freqs, bounds)
+    result = perfect_fit_for_capture(inputs)
     yield ctrl, background, owner, progress, result
     ctrl.search.begin_close()
     ctrl.interactive.dispose()
@@ -139,7 +142,7 @@ def test_changed_input_rejects_success(search_case, mutation):
     ctrl.bus.subscribe(FitChangedPayload, facts.append)
     token = ctrl.search.start()
     if mutation == "selection":
-        ctrl.set_selection(full_regions(ctrl.state), 0.0)
+        ctrl.set_selection(full_regions(ctrl.state))
     elif mutation == "fit":
         fit = ctrl.state.fit
         ctrl.set_fit_params(
@@ -384,9 +387,7 @@ def test_search_panel_observes_app_start_progress_cancel_and_reopen(qapp, search
     from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
 
     ctrl, bg, owner, progress, _result = search_case
-    ctrl.set_selection(
-        full_regions(ctrl.state), 0.0
-    )  # a published Filter unlocks Search
+    ctrl.set_selection(full_regions(ctrl.state))  # a published Filter unlocks Search
     panel = AnalyzePanelWidget(ctrl)
     panel.show()
     panel.show_tab("search")

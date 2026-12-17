@@ -13,10 +13,6 @@ from qtpy import QtCore
 from qtpy.QtCore import QCoreApplication, QTimer
 from qtpy.QtGui import QCloseEvent
 from qtpy.QtWidgets import QApplication, QDialog
-from zcu_tools.analysis.fluxdep.cross_selection import (
-    CrossSelectionInputs,
-    CrossSelectionState,
-)
 from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.analysis.fluxdep.search import ParamBounds, SearchCancelled
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -33,7 +29,7 @@ from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._regions import full_regions
-from tests.gui.app.fluxdep._search_result import perfect_fit_result
+from tests.gui.app.fluxdep._search_result import perfect_fit_for_capture
 from tests.gui.app.fluxdep._window import close_discarding_changes
 from tests.gui.widgets.form._clock import Clock
 
@@ -245,17 +241,15 @@ def test_filter_preview_counts_as_app_work_and_is_abandoned_on_force(
     qapp: QApplication, cross_controller: Controller, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     started, release = Event(), Event()
-    project = selector.project_cross_selection
+    prepare = selector.compute_filter_backgrounds
 
-    def gated_project(
-        inputs: CrossSelectionInputs, state: CrossSelectionState, *, previous=None
-    ):
+    def gated_background(spectra, kind):
         started.set()
         release.wait()
-        return project(inputs, state, previous=previous)
+        return prepare(spectra, kind)
 
-    # Gate the pure computation to prove the app runner cannot report idle while it runs.
-    monkeypatch.setattr(selector, "project_cross_selection", gated_project)
+    # Observe work entry, which the canvas cannot expose until delivery.
+    monkeypatch.setattr(selector, "compute_filter_backgrounds", gated_background)
     with _shown_window(qapp, cross_controller, 0) as (window, runner):
         driver = ComponentDriver(window)
         try:
@@ -316,7 +310,7 @@ def test_close_cancels_search_and_force_discards_its_late_success(
             search_runner, ProgressService(QtProgressTransport())
         ),
     )
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
     ctrl.set_fit_params(
         search_database_hdf5,
         ParamBounds(EJ=(2, 15), EC=(0.2, 2), EL=(0.1, 2)),
@@ -324,8 +318,7 @@ def test_close_cancels_search_and_force_discards_its_late_success(
         None,
         None,
     )
-    inputs = ctrl.capture_search()
-    completed_result = perfect_fit_result(inputs.fluxs, inputs.freqs, inputs.bounds)
+    completed_result = perfect_fit_for_capture(ctrl.capture_search())
     with _shown_window(qapp, ctrl, 0, search_runner=search_runner) as (window, _):
         driver = ComponentDriver(window)
         try:
