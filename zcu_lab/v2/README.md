@@ -13,6 +13,7 @@
 | 配對兩顆 qubit、校準 CZ | [Two-qubit bring-up](two_qubit/guide.md) 的位置綁定和校準路線；從[實驗清單](#two-qubit-實驗清單)選入口。 |
 | 保留多類 herald 的結果 | [Heralded 家族](heralded/README.md) 列入口、分析目標與舊 Native 檔的載入方式。 |
 | 量不依賴 classifier 的 T1 | [T1 covariance](twotone/time_domain/t1_cov/guide.md) 用雙發讀出的矩；[Readout chain T1](chain/t1/guide.md)（New Tab → chain → t1） 不需要 qubit drive。 |
+| 不等熱平衡就校準 π 與 π/2 gain | [Readout-chain amplitude Rabi](chain/amp_rabi/guide.md)（New Tab → chain → amp_rabi）掃驅動 gain，擬合讀出對之間的轉移機率。 |
 | 用讀出重複性調增益、長度或頻率 | New Tab → `chain` → `ro_optimize`。[Power](chain/ro_optimize/power/guide.md)、[Length](chain/ro_optimize/length/guide.md)、[Frequency](chain/ro_optimize/freq/guide.md) 各有選點和寫回流程。 |
 | 一次搜尋讀出頻率、增益與窗長 | [`chain/ro_optimize/auto`](chain/ro_optimize/auto/guide.md) 用連讀重複性；[`twotone/ro_optimize/auto`](twotone/ro_optimize/auto/guide.md) 用 g/e IQ 分離 SNR。Agent 可用 [`readout_tune_auto`](../recipes/README.md#讀出調參) 跑讀出鏈。 |
 | 改完怎麼驗收 | [Lab 離線驗收](../README.md#實驗定義的離線驗收) 的 Run、Analysis、Save 與表單快照。 |
@@ -47,11 +48,11 @@ Gain 和 Freq 掃描各有自己的 Exp、Cfg、Native tag 及 GUI／MCP registr
 
 ## 讀出鏈的 IQ 正規化
 
-T1 用第一輪第一個等待點的第一個 cycle（16 發）當參考。讀出調校用第一輪第一格的前四個五發區塊，不足四個就用該格全部。這裡的 cycle 或區塊是 [`ReadoutNormalizer`](../../lib/zcu_tools/analysis/readout_normalization.py) 的 repetition，不是 T1 統計用的兩發區塊。每發 IQ 在累加前用同一中心、尺度正規化，公式及零尺度的失敗條件見[分析工具的契約](../../lib/zcu_tools/analysis/README.md#49-維讀出鏈統計)。
+T1 與脈衝讀出鏈用第一輪第一個掃描點的第一個 cycle（16 發）當參考。讀出調校用第一輪第一格的前四個五發區塊，不足四個就用該格全部。這裡的 cycle 或區塊是 [`ReadoutNormalizer`](../../lib/zcu_tools/analysis/readout_normalization.py) 的 repetition，不是轉移統計用的兩發區塊。每發 IQ 在累加前用同一中心、尺度正規化，公式及零尺度的失敗條件見[分析工具的契約](../../lib/zcu_tools/analysis/README.md#49-維讀出鏈統計)。
 
 Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋各輪與終點補量沿用同一中心和尺度。
 
-檔案不保存參考中心或尺度。T1 的 `readout.centers_iq` 與 `readout.noise_sigma` 是本次量測的相對值，不可跨次比較，見[存檔格式紀錄](../../docs/storage-format-history/2026-12-13-readout-normalization.md)。
+檔案不保存參考中心或尺度。T1 與脈衝讀出鏈的 `readout.centers_iq` 與 `readout.noise_sigma` 是本次量測的相對值，不可跨次比較，見[存檔格式紀錄](../../docs/storage-format-history/2026-12-13-readout-normalization.md)。
 
 ### 讀出鏈的共用取數與位數
 
@@ -59,9 +60,13 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 [`support.readout_chain_figures`](support/readout_chain_figures.py) 把結果框的值取三位有效數字，標準誤寫到同一位，太小會顯示零。標準誤大於值的絕對值時，改由標準誤的三位有效數字決定末位；若非零值會剩不到兩位，只有值多寫到兩位。超出一般十進位顯示範圍時用科學記號。寫回與 MCP 保留原始數值。
 
+### 脈衝讀出鏈的分析圖
+
+[`draw_pulsed_chain_fit`](support/readout_chain_figures.py) 畫從 g 開始的轉移機率。每個掃描點畫固定讀出參數下的標準誤，擬合線畫在點上。縱軸固定 −0.05 到 1.05，結果框及圖例分別在圖外右上和右下。從 e 開始的轉移也參與擬合與 `J/dof`，但不畫在圖上。
+
 ### T1 讀出鏈的圖例與結果框
 
-**規則。** 分析視窗為 12 × 9 in。上排整列畫讀出對相關，右上是結果框，壽命與熱布居以值 ± 一個標準誤顯示。圖例緊接結果框下方，依序列 `Measured`、`Model fit`，以及有畫出的 `T1 decay alone` 或 `T1b decay alone`。結果框或圖例會蓋到資料時，才提高 y 軸上緣，直到兩者都和資料留出空隙。單一衰減虛線與 `Model fit` 的最大差不到拉高前 y 軸高度的 1% 時，省略虛線及其圖例。量測圖沒有結果框，圖例放右上。
+**規則。** 分析視窗為 12 × 9 in。上排整列畫讀出對相關，右上是結果框，壽命與熱布居以值 ± 一個標準誤顯示，位數沿用[讀出鏈的共用規則](#讀出鏈的共用取數與位數)。圖例緊接結果框下方，依序列 `Measured`、`Model fit`，以及有畫出的 `T1 decay alone` 或 `T1b decay alone`。結果框或圖例會蓋到資料時，才提高 y 軸上緣，直到兩者都和資料留出空隙。單一衰減虛線與 `Model fit` 的最大差不到拉高前 y 軸高度的 1% 時，省略虛線及其圖例。量測圖沒有結果框，圖例放右上。
 
 下排左格從 g 開始，右格從 e 開始。各格畫等待後的布居，g 藍、e 紅、f 綠。點與擬合線同色；為了讓密集取樣時仍看得出線，點、誤差棒與圖例標記的不透明度設為 0.35，擬合線維持不透明。兩格共用 y 軸，以兩格點和線的範圍為準，上下各留 10% 空間；誤差棒超出格邊就裁掉。兩格共用一列布居圖例，放在上排 x 軸標籤與下排之間。三格的擬合線都畫在點和誤差棒上方。不畫從 f 開始的布居，因為這類起點少，估計的散布太大。
 

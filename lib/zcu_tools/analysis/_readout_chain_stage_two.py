@@ -50,6 +50,78 @@ def _inverse_gram(jacobian: Real) -> Real:
     return half @ half.T
 
 
+@dataclass(frozen=True)
+class CurveStart:
+    """First solve using marginal errors; refine only the selected curve."""
+
+    curve: TransitionCurve
+    x: Real
+    j: float
+    converged: bool
+
+
+def _solve_curve(
+    curve: TransitionCurve, target: Real, start: Real, weight: Callable[[Real], Real]
+) -> tuple[Real, Real, float, bool]:
+    lo, hi = curve.bounds
+    width = hi - lo
+    edge = 1e-9 * np.where(np.isfinite(width), width, 0)
+
+    def residual(x: Real) -> Real:
+        return weight((curve.entries(x) - target)[:, None]).ravel()
+
+    def jacobian(x: Real) -> Real:
+        return weight(curve.jacobian(x))
+
+    # SciPy has no stubs, and Pyright infers jac as str from its "2-point" default.
+    options: dict[str, Any] = dict(
+        jac=jacobian,
+        x_scale="jac",
+        ftol=1e-10,
+        xtol=1e-10,
+        gtol=1e-10,
+        max_nfev=500,
+    )
+    result = least_squares(
+        residual, np.clip(start, lo + edge, hi - edge), bounds=curve.bounds, **options
+    )
+    return (
+        np.asarray(result.x),
+        np.asarray(result.jac),
+        float(2 * result.cost),
+        bool(result.status > 0),
+    )
+
+
+def marginal_curve_errors(fit: TransitionFit) -> Real:
+    """Return one marginal standard error per free transition entry."""
+    return np.sqrt(np.diag(_inverse_gram(fit.fitted_factor()))[fit.transition_columns])
+
+
+def start_curve(fit: TransitionFit, curve: TransitionCurve, scale: Real) -> CurveStart:
+    """Fit a curve using the given marginal errors, before joint reweighting."""
+    x, _, j, converged = _solve_curve(
+        curve, fit.entries, curve.start, lambda values: values / scale[:, None]
+    )
+    return CurveStart(curve, x, j, converged)
+
+
+def refine_curve(fit: TransitionFit, first: CurveStart) -> CurveFit:
+    """Refine a first solve with the joint information linearized at its curve."""
+    target = fit.entries
+    shared, local = fit.curve_factor(first.curve.entries(first.x))
+    # Pointwise QR preserves the joint information. Profile out the common
+    # readout and round start from this square root, not the original moment rows.
+    r = np.asarray(np.linalg.qr(np.column_stack((shared, local)), mode="r"))
+    information = r[-target.size :, -target.size :]
+    x, jac, j, refined = _solve_curve(
+        first.curve, target, first.x, lambda values: information @ values
+    )
+    return CurveFit(
+        x, _inverse_gram(jac), j, target.size - x.size, first.converged and refined
+    )
+
+
 def fit_curve(fit: TransitionFit, curve: TransitionCurve) -> CurveFit:
     """Fit with marginal errors first, then the joint information on that curve.
 
@@ -57,52 +129,8 @@ def fit_curve(fit: TransitionFit, curve: TransitionCurve) -> CurveFit:
     Numerical errors from linear algebra or least squares propagate. A solver
     that stops without convergence still returns the last point and covariance.
     """
-    target = fit.entries
-    scale = np.sqrt(np.diag(_inverse_gram(fit.fitted_factor()))[fit.transition_columns])
-    lo, hi = curve.bounds
-    edge = 1e-9 * (hi - lo)
-
-    def solve(
-        start: Real, weight: Callable[[Real], Real]
-    ) -> tuple[Real, Real, float, bool]:
-        def residual(x: Real) -> Real:
-            return weight((curve.entries(x) - target)[:, None]).ravel()
-
-        def jacobian(x: Real) -> Real:
-            return weight(curve.jacobian(x))
-
-        # SciPy has no stubs, and Pyright infers jac as str from its "2-point" default.
-        options: dict[str, Any] = dict(
-            jac=jacobian,
-            x_scale="jac",
-            ftol=1e-10,
-            xtol=1e-10,
-            gtol=1e-10,
-            max_nfev=500,
-        )
-        result = least_squares(
-            residual,
-            np.clip(start, lo + edge, hi - edge),
-            bounds=curve.bounds,
-            **options,
-        )
-        return (
-            np.asarray(result.x),
-            np.asarray(result.jac),
-            float(2 * result.cost),
-            bool(result.status > 0),
-        )
-
-    first, _, _, converged = solve(curve.start, lambda values: values / scale[:, None])
-    shared, local = fit.curve_factor(curve.entries(first))
-    # Pointwise QR preserves the joint information. Profile out the common
-    # readout and round start from this square root, not the original moment rows.
-    r = np.asarray(np.linalg.qr(np.column_stack((shared, local)), mode="r"))
-    information = r[-target.size :, -target.size :]
-    x, jac, j, refined = solve(first, lambda values: information @ values)
-    return CurveFit(
-        x, _inverse_gram(jac), j, target.size - x.size, converged and refined
-    )
+    first = start_curve(fit, curve, marginal_curve_errors(fit))
+    return refine_curve(fit, first)
 
 
 @dataclass(frozen=True)

@@ -17,6 +17,13 @@ from ._readout_chain_model import (
     gth_stationary,
     projected_pair_moments,
 )
+from ._readout_chain_reporting import (
+    fitted_value,
+    labeled_rates,
+    permute_readout,
+    report_readout,
+    visibility,
+)
 from ._readout_chain_stage_one import (
     TransitionFit,
     detection_line,
@@ -236,7 +243,7 @@ def _fit_relaxation(
         sums.pair_counts,
     )
     readout = free.readout_at(aligned.x, schedule)
-    physical_readout = _permute_readout(readout, curve.iq_index_for_fit)
+    physical_readout = permute_readout(readout, curve.iq_index_for_fit)
     rates, vectors, similarity = dynamics.spectrum()
     modes, shares = population_mode_order(
         physical_readout, dynamics.p, vectors, similarity
@@ -267,7 +274,7 @@ def _fit_relaxation(
         ),
         aligned,
     )
-    ranked_readout = _permute_readout(readout, iq_index_for_gef)
+    ranked_readout = permute_readout(readout, iq_index_for_gef)
     return ReadoutChainT1Fit(
         status=ReadoutChainStatus.TWO_STATE
         if states == 2
@@ -277,28 +284,21 @@ def _fit_relaxation(
         t1b_us=None if second is None else lifetime[second],
         t1b_share=share,
         thermal_populations={
-            label: _fitted_value(
+            label: fitted_value(
                 float(dynamics.p[i]), dynamics.dp[:, i], result.covariance
             )
             for label, i in zip(names, fit_index_for_gef, strict=True)
         },
-        wait_rates_per_us=_labeled_rates(
+        wait_rates_per_us=labeled_rates(
             dynamics.q[np.ix_(fit_index_for_gef, fit_index_for_gef)], names
         ),
-        readout=_report_readout(ranked_readout, names),
+        readout=report_readout(ranked_readout, names),
         j_per_dof=result.j / result.dof,
-        f_visibility=_visibility(ranked_readout) if states > 2 else None,
+        f_visibility=visibility(ranked_readout) if states > 2 else None,
         f_detection=detection,
         elapsed_s=perf_counter() - started,
         plot=plot,
     )
-
-
-def _fitted_value(value: float, gradient: Real, covariance: Real) -> FittedValue:
-    stderr = float(np.sqrt(max(gradient @ covariance @ gradient, 0)))
-    if not np.isfinite(value) or not np.isfinite(stderr):
-        raise ArithmeticError("Nonfinite estimate or standard error")
-    return FittedValue(value, stderr)
 
 
 def _lifetimes(
@@ -310,45 +310,9 @@ def _lifetimes(
         vectors.T @ (wait.dq * similarity) @ vectors, axis1=1, axis2=2
     ).T
     return [
-        _fitted_value(float(-1 / rate), gradient / rate**2, covariance)
+        fitted_value(float(-1 / rate), gradient / rate**2, covariance)
         for rate, gradient in zip(rates[:-1], gradients[:-1], strict=True)
     ]
-
-
-def _labeled_rates(matrix: Real, names: str) -> dict[str, float]:
-    i, j = off_diagonal(len(names))
-    return {names[a] + names[b]: float(matrix[a, b]) for a, b in zip(i, j, strict=True)}
-
-
-def _permute_readout(
-    readout: ReadoutParameters, order: NDArray[np.intp]
-) -> ReadoutParameters:
-    pair = np.ix_(order, order)
-    return ReadoutParameters(
-        readout.centers[order],
-        readout.generator[pair],
-        readout.flip[pair],
-        readout.noise_power,
-    )
-
-
-def _report_readout(readout: ReadoutParameters, names: str) -> ReadoutChainReadout:
-    return ReadoutChainReadout(
-        {
-            name: (float(z.real), float(z.imag))
-            for name, z in zip(names, readout.centers, strict=True)
-        },
-        float(np.sqrt(readout.noise_power / 2)),
-        _labeled_rates(readout.generator, names),
-        _labeled_rates(readout.flip, names),
-    )
-
-
-def _visibility(readout: ReadoutParameters) -> float:
-    g, e, f = readout.centers
-    segment = e - g
-    fraction = np.clip(((f - g) * segment.conjugate()).real / abs(segment) ** 2, 0, 1)
-    return float(abs(f - g - fraction * segment) / np.sqrt(readout.noise_power / 2))
 
 
 @dataclass(frozen=True)

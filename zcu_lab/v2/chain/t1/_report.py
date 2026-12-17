@@ -10,17 +10,11 @@ from zcu_lab.v2.support.readout_chain_figures import (
     format_chain_scalar,
     format_chain_value,
 )
-
-
-class FittedValueReport(BaseModel):
-    """Finite point estimate and standard error in the same units."""
-
-    model_config = ConfigDict(allow_inf_nan=False, use_attribute_docstrings=True)
-
-    estimate: float
-    """Point estimate in the enclosing field's units."""
-    stderr: float
-    """Nonnegative standard error, in the estimate's units."""
+from zcu_lab.v2.support.readout_chain_report import (
+    FDetectionReport,
+    FittedValueReport,
+    ReadoutReport,
+)
 
 
 class ThermalPopulations(BaseModel):
@@ -34,47 +28,6 @@ class ThermalPopulations(BaseModel):
     """Second largest thermal population fraction."""
     f: FittedValueReport | None
     """Smallest thermal population fraction; null for a two-state model."""
-
-
-class ReadoutTransitions(BaseModel):
-    """Point estimates of readout-induced transitions by ordered state pair."""
-
-    model_config = ConfigDict(allow_inf_nan=False, use_attribute_docstrings=True)
-
-    during_readout: dict[str, float]
-    """Rate × readout window length, dimensionless; only ge and eg for two states."""
-    after_readout: dict[str, float]
-    """Post-window flip probabilities as fractions; only ge and eg for two states."""
-
-
-class ReadoutReport(BaseModel):
-    """Fitted readout parameters, with states named by their thermal populations."""
-
-    model_config = ConfigDict(allow_inf_nan=False, use_attribute_docstrings=True)
-
-    centers_iq: dict[str, tuple[float, float]]
-    """State centers (I, Q) relative to this run's reference mean, in its RMS units.
-
-    Keys are g, e and, for three states, f. Do not compare across runs.
-    """
-    noise_sigma: float
-    """Noise standard deviation per IQ axis in this run's reference RMS units.
-
-    This is a relative value. Do not compare across runs.
-    """
-    transitions: ReadoutTransitions
-    """Dimensionless transitions during and after the readout window."""
-
-
-class FDetectionReport(BaseModel):
-    """Two-state diagnostic used to decide whether to fit three states."""
-
-    model_config = ConfigDict(allow_inf_nan=False, use_attribute_docstrings=True)
-
-    j: float
-    """Nonnegative, dimensionless weighted residual of the two-state stage one."""
-    line: float
-    """Dimensionless detection line; j above it triggers a three-state fit."""
 
 
 class ReadoutChainT1Analysis(BaseModel):
@@ -134,14 +87,7 @@ def report_readout_chain_t1(fit: ReadoutChainT1Fit) -> ReadoutChainT1Analysis:
             else None,
         ),
         wait_rates_per_us=dict(fit.wait_rates_per_us),
-        readout=ReadoutReport(
-            centers_iq=dict(fit.readout.centers_iq),
-            noise_sigma=fit.readout.noise_sigma,
-            transitions=ReadoutTransitions(
-                during_readout=dict(fit.readout.during_readout),
-                after_readout=dict(fit.readout.after_readout),
-            ),
-        ),
+        readout=ReadoutReport.from_fit(fit.readout),
         status=fit.status,
         converged=fit.converged,
         j_per_dof=fit.j_per_dof,

@@ -677,8 +677,8 @@ Reps、rounds、shots、點數與其他特殊時序不因等待政策改動。
 `qub_probe` 與 `twotone/freq` 的 probe waveform.length 公允值為 1 µs，
 不依 x180／pi_len，也不新增 probe_length alias。
 
-Twotone、mux 和 singleshot 的 Amplitude Rabi 一律預設掃 −0.3 到 1.0，不需要 X180 gain 才能填入端點。
-Amplitude Rabi 通常接在 Length Rabi 之後，脈衝長度已定出預期的 π gain，所以三種表單共用固定範圍。
+Twotone、mux、singleshot 和讀出鏈的 Amplitude Rabi 一律預設掃 −0.3 到 1.0，不需要 X180 gain 才能填入端點。
+Amplitude Rabi 通常接在 Length Rabi 之後，脈衝長度已定出預期的 π gain，所以這些表單共用固定範圍。
 有 x180 且 waveform 有持久 scalar length 時，複製捕捉的 x180，
 只覆寫 waveform.length 為 1.5*pi_len*pi_gain µs。
 pi_len 為 x180 waveform.length，須為非 bool 的有限正數。

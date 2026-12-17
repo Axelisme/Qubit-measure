@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-labelledby="title desc">
+  <title id="title">Readout-chain amplitude Rabi cycle</title>
+  <desc id="desc">Each of eight segments has one gain-swept drive and two identical reads. The phase offsets repeat 0, 0, 180, 180 degrees twice.</desc>
+  <rect width="960" height="540" fill="#fff"/>
+  <g font-family="sans-serif" fill="#172b42">
+    <text x="56" y="75" font-size="34" font-weight="bold">One amplitude Rabi cycle</text>
+    <text x="56" y="180" font-size="27">Qubit drive</text>
+    <text x="56" y="275" font-size="27">Readout</text>
+    <g stroke="#aebbc8" stroke-width="2">
+      <path d="M230 171H815M230 266H815"/>
+    </g>
+    <rect x="246" y="141" width="200" height="60" rx="4" fill="#2b5f98"/>
+    <rect x="468" y="236" width="150" height="60" rx="4" fill="#1f7668"/>
+    <rect x="640" y="236" width="150" height="60" rx="4" fill="#1f7668"/>
+    <g text-anchor="middle" font-size="26" fill="#fff">
+      <text x="346" y="180">Rabi pulse</text>
+      <text x="543" y="275">Read 1</text>
+      <text x="715" y="275">Read 2</text>
+    </g>
+    <text x="346" y="124" text-anchor="middle" font-size="25">Sweep Pulse gain</text>
+    <g stroke="#42576b" stroke-width="3" fill="none">
+      <path d="M246 320v17H790v-17M246 445H815l-15-9m15 9-15 9"/>
+    </g>
+    <text x="518" y="376" text-anchor="middle" font-size="26">8 segments per cycle</text>
+    <text x="518" y="411" text-anchor="middle" font-size="24">Drive phase offsets: (0°, 0°, 180°, 180°) × 2</text>
+    <text x="815" y="487" text-anchor="end" font-size="24">Time</text>
+  </g>
+</svg>

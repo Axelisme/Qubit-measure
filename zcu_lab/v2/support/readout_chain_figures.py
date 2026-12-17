@@ -1,12 +1,16 @@
 """Readout-chain result-box precision and transition artists."""
 
+from collections.abc import Sequence
 from decimal import Decimal
 
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.container import ErrorbarContainer
+from matplotlib.lines import Line2D
+from matplotlib.offsetbox import AnchoredText
 from numpy.typing import NDArray
 from zcu_tools.analysis.readout_chain import ReadoutChainStatus
+from zcu_tools.analysis.readout_chain_pulsed import PulsedChainFit
 
 
 def _display(value: Decimal) -> str:
@@ -110,3 +114,44 @@ def draw_chain_transitions(
         )
         ax.plot(curve_coordinates, curve[:, end], color=color, zorder=3)
     return handles
+
+
+def draw_pulsed_chain_fit(
+    ax: Axes, fit: PulsedChainFit, result_lines: Sequence[str]
+) -> None:
+    """Draw the g-origin transitions and diagnostics beside one constrained-layout axes.
+
+    Set the experiment title and x label on ax. Pass the analysis fit and the
+    experiment-specific, formatted lines to place before the shared diagnostics.
+    """
+    plot = fit.plot
+    handles = draw_chain_transitions(
+        ax,
+        plot.axis,
+        plot.probabilities,
+        plot.stderr,
+        plot.line_axis,
+        plot.curve,
+    )
+    for end, artist in zip("gef", handles, strict=False):
+        artist.set_label(f"g → {end}")
+    ax.set(ylabel="Transition probability", ylim=(-0.05, 1.05))
+    status = chain_status_text(fit.status, converged=fit.converged)
+    diagnostics = chain_diagnostic_lines(status, fit.j_per_dof, fit.f_visibility)
+    note = AnchoredText(
+        "\n".join((*result_lines, *diagnostics)),
+        loc="upper left",
+        bbox_to_anchor=(1.01, 1),
+        bbox_transform=ax.transAxes,
+        prop={"size": 10},
+        borderpad=0,
+    )
+    note.patch.set(facecolor="white", edgecolor="0.8")
+    ax.add_artist(note)
+    model = Line2D([], [], color="0.3", label="Model fit")
+    ax.legend(
+        handles=[*handles, model],
+        loc="lower left",
+        bbox_to_anchor=(1.01, 0),
+        borderaxespad=0,
+    )
