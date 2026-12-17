@@ -27,16 +27,29 @@ def append_readout_chain_cycle(
     readout: PulseReadout,
     operation: Callable[[float], None],
 ) -> None:
-    """Append eight operation–read–read segments to the caller's timeline.
+    """Append two phase quartets for one eight-segment acquisition cycle.
 
-    Use a builder with innermost reps and no inter-rep wait. The operation
-    appends one segment's drive and/or delays to that builder. It receives
-    a phase offset in degrees to add to every drive pulse (0, 0, 180, 180,
-    twice). A wait-only operation ignores the offset. Do not read within the
-    operation; both reads use the supplied module and advance past its pulse
-    and post-delay without waiting separately for the ADC.
+    Use a builder with innermost reps and no inter-rep wait. Supply the
+    readout and operation described by append_phase_quartet.
     """
-    for phase_deg in (0.0, 0.0, 180.0, 180.0) * 2:
+    append_phase_quartet(builder, readout, operation)
+    append_phase_quartet(builder, readout, operation)
+
+
+def append_phase_quartet(
+    builder: TimelineBuilder,
+    readout: PulseReadout,
+    operation: Callable[[float], None],
+) -> None:
+    """Append four operation–read–read segments to the caller's timeline.
+
+    operation appends the drive and/or delays without any reads. Add its
+    phase offset in degrees (0, 0, 180, 180) to every drive pulse; a wait-only
+    operation ignores it. Both reads use the supplied module and advance past
+    its pulse and post-delay without waiting separately for the ADC.
+    Builder and operation errors propagate.
+    """
+    for phase_deg in (0.0, 0.0, 180.0, 180.0):
         operation(phase_deg)
         for _ in range(2):
             builder.emit(readout)

@@ -250,13 +250,7 @@ def fit_readout_chain_ramsey(
     base, result = _fit_pulsed(
         delays_us, sums, "Ramsey", _ramsey_start, _ramsey_transitions
     )
-    decay, omega, _ = result.x[-3:]
-    decay_grad = np.zeros_like(result.x)
-    decay_grad[-3] = 1
-    if base.status == ReadoutChainStatus.THREE_STATE:
-        wait = decode_coherence_wait(result.x[:-3])
-        decay += coherence_loss_rate(wait)
-        decay_grad[:-3] = -0.5 * np.trace(wait.dq[:, :2, :2], axis1=1, axis2=2)
+    omega = result.x[-2]
     omega_grad = np.zeros_like(result.x)
     omega_grad[-2] = 1 / (2 * np.pi)
     return RamseyFit(
@@ -268,7 +262,7 @@ def fit_readout_chain_ramsey(
         base.f_detection,
         base.elapsed_s,
         base.plot,
-        fitted_value(float(1 / decay), -decay_grad / decay**2, result.covariance),
+        _coherence_lifetime(result, -3, base.status),
         fitted_value(float(omega / (2 * np.pi)), omega_grad, result.covariance),
     )
 
@@ -295,9 +289,7 @@ def _ramsey_start(axis: Real, population: Real, exchange: Real) -> tuple[Real, B
     start = np.array([seed.x[0], omega, seed.x[1]])
     if population.size == 2:
         return start, (lo, hi)
-    wait, (wait_lo, wait_hi) = coherence_wait_start(population, float(axis[-1]))
-    start[0] = max(0, start[0] - coherence_loss_rate(decode_coherence_wait(wait)))
-    return np.r_[wait, start], (np.r_[wait_lo, lo], np.r_[wait_hi, hi])
+    return _prepend_coherence_wait(axis, population, start, (lo, hi))
 
 
 def _ramsey_transitions(axis: Real, x: Real, states: int) -> Real:
@@ -310,6 +302,102 @@ def _ramsey_transitions(axis: Real, x: Real, states: int) -> Real:
     mix = _exchange(np.array([0.5]), 3)[0]
     coherent_change = _exchange(0.5 * np.exp(-decay * axis) * carrier, 3) - np.eye(3)
     return np.maximum(mix @ wait.transitions(axis) @ mix + coherent_change, 0)
+
+
+@dataclass(frozen=True)
+class EchoFit(PulsedChainFit):
+    """Refocused coherence and readout from a Hahn-echo delay sweep."""
+
+    t2_echo_us: FittedValue
+    """Coherence lifetime in µs and its standard error."""
+
+
+def fit_readout_chain_echo(
+    delays_us: NDArray[np.float64],
+    sums: ReadoutChainSums,
+    *,
+    ramp_mhz: float | None = None,
+) -> EchoFit:
+    """Fit T2 echo from readout-chain sums at the saved phase-ramp frequency.
+
+    Pass at least four finite, strictly increasing nonnegative total delays in
+    µs and their sums and counts in acquisition order. Pass the actual saved
+    ramp in MHz (zero is valid); the ramp is not fitted. The model assumes
+    ideal π/2 and π pulses that do not excite f and a single exponential
+    envelope. In three states the midpoint π exchanges g and e between two
+    thermal half-waits with a fixed 3:1 equilibrium g:e ratio.
+    Invalid inputs, including an unknown ramp, raise ValueError. Numerical
+    failure raises AnalysisFailed; lack of convergence alone still returns
+    an estimate and standard error.
+    """
+    if ramp_mhz is None or not np.isfinite(ramp_mhz):
+        raise ValueError(
+            "Readout-chain echo requires the saved actual phase ramp (MHz)"
+        )
+    if np.any(delays_us < 0):
+        raise ValueError("Readout-chain echo delays must be nonnegative")
+    omega = 2 * np.pi * ramp_mhz
+
+    def contrast(axis: Real, decay: Real | float) -> Real:
+        return np.exp(-decay * axis) * np.cos(omega * axis)
+
+    def start(axis: Real, population: Real, exchange: Real) -> tuple[Real, Box]:
+        maximum = 5 / np.min(np.diff(axis))
+        grid = np.r_[0.0, np.geomspace(1e-4 / axis[-1], maximum, 256)]
+        trials = 0.5 * (1 - contrast(axis, grid[:, None]))
+        best = int(np.argmin(np.sum((trials - exchange) ** 2, axis=1)))
+        seed, bounds = grid[[best]], (np.array([0.0]), np.array([maximum]))
+        if population.size == 2:
+            return seed, bounds
+        return _prepend_coherence_wait(axis, population, seed, bounds)
+
+    def transitions(axis: Real, x: Real, states: int) -> Real:
+        decay = float(x[-1])
+        if states == 2:
+            return _exchange(0.5 * (1 - contrast(axis, decay)), states)
+        wait = decode_coherence_wait(x[:-1])
+        decay += coherence_loss_rate(wait)
+        mix, swap = _exchange(np.array([0.5, 1.0]), 3)
+        half = wait.transitions(axis / 2)
+        coherent_change = _exchange(-0.5 * contrast(axis, decay), 3) - np.eye(3)
+        return np.maximum(mix @ half @ swap @ half @ mix + coherent_change, 0)
+
+    base, result = _fit_pulsed(delays_us, sums, "echo", start, transitions)
+    return EchoFit(
+        base.status,
+        base.converged,
+        base.readout,
+        base.j_per_dof,
+        base.f_visibility,
+        base.f_detection,
+        base.elapsed_s,
+        base.plot,
+        _coherence_lifetime(result, -1, base.status),
+    )
+
+
+def _prepend_coherence_wait(
+    axis: Real, population: Real, start: Real, bounds: Box
+) -> tuple[Real, Box]:
+    """Prefix the thermal-wait seed and convert total decay to extra decay."""
+    wait, (wait_lo, wait_hi) = coherence_wait_start(population, float(axis[-1]))
+    extra_decay = max(0, start[0] - coherence_loss_rate(decode_coherence_wait(wait)))
+    lo, hi = bounds
+    return np.r_[wait, extra_decay, start[1:]], (np.r_[wait_lo, lo], np.r_[wait_hi, hi])
+
+
+def _coherence_lifetime(
+    result: CurveFit, decay_index: int, status: ReadoutChainStatus
+) -> FittedValue:
+    """Report inverse total decay, propagating covariance through the wait rates."""
+    decay = result.x[decay_index]
+    decay_grad = np.zeros_like(result.x)
+    decay_grad[decay_index] = 1
+    if status == ReadoutChainStatus.THREE_STATE:
+        wait = decode_coherence_wait(result.x[:decay_index])
+        decay += coherence_loss_rate(wait)
+        decay_grad[:decay_index] = -0.5 * np.trace(wait.dq[:, :2, :2], axis1=1, axis2=2)
+    return fitted_value(float(1 / decay), -decay_grad / decay**2, result.covariance)
 
 
 @dataclass(frozen=True)

@@ -64,6 +64,8 @@
 
 [`fit_readout_chain_ramsey(delays_us, sums)`](readout_chain_pulsed.py) 接收至少四點非負、有限且嚴格遞增的等待，回報 T2* 與含施加斜坡的正條紋頻率。三態用固定 3:1 的 g:e 熱布居比估等待中的鬆弛。回報的 T2* 包含這部分的相干損失。
 
+[`fit_readout_chain_echo(delays_us, sums, ramp_mhz=...)`](readout_chain_pulsed.py) 接收至少四點有限、非負且嚴格遞增的總等待（µs），用實際相位斜坡（MHz）固定條紋頻率。斜坡未知時報輸入錯誤。三態在 π 交換前後各算一半熱弛豫，回報含等待中相干損失的 T2 echo 與標準誤。
+
 [`fit_readout_chain_x180_t1(delays_us, sums)`](readout_chain_pulsed.py) 接收至少四點有限、非負且嚴格遞增的等待時間（µs）。它擬合 X180 的 g/e 翻轉機率和熱弛豫，以擬合後的熱布居命名 g 和 e。T1 取從熱平衡打一次 X180 後，e 布居中振幅最大的衰減模態。三態且有零等待時，另外回報第一段的 g → f 機率及包含讀出不確定度的標準誤，不用圖上固定讀出參數的誤差棒。
 
 ### 讀出鏈只用兩段擬合

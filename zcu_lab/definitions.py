@@ -14,6 +14,7 @@ from zcu_lab.v2.chain.ro_optimize.freq import gui as readout_tune_freq_gui
 from zcu_lab.v2.chain.ro_optimize.length import gui as readout_tune_length_gui
 from zcu_lab.v2.chain.ro_optimize.power import gui as readout_tune_power_gui
 from zcu_lab.v2.chain.t1 import gui as readout_chain_t1_gui
+from zcu_lab.v2.chain.t2echo import gui as readout_chain_t2echo_gui
 from zcu_lab.v2.chain.t2ramsey import gui as readout_chain_t2ramsey_gui
 from zcu_lab.v2.chain.x180_t1 import gui as readout_chain_x180_t1_gui
 from zcu_lab.v2.fastflux.distortion.acc_phase import gui as acc_phase_gui
@@ -157,6 +158,10 @@ def register_all(
         "chain/t2ramsey": (
             readout_chain_t2ramsey_gui.DEFINITION,
             readout_chain_t2ramsey_gui,
+        ),
+        "chain/t2echo": (
+            readout_chain_t2echo_gui.DEFINITION,
+            readout_chain_t2echo_gui,
         ),
         "chain/x180_t1": (
             readout_chain_x180_t1_gui.DEFINITION,

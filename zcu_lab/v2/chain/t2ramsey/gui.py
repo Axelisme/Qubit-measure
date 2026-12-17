@@ -86,11 +86,10 @@ def _writeback(
     result = req.analyze_result
     t2r = result.t2r_us
     select_t2r = t2r.stderr <= t2r.estimate
-    status = None if result.converged else result.status_text
+    status = result.status_text
     t2r_note = status
     if not select_t2r:
-        reason = "Standard error exceeds T2*"
-        t2r_note = reason if status is None else f"{status}; {reason}"
+        t2r_note += "; Standard error exceeds T2*"
     items: list[WritebackItem] = [
         ParameterWriteback(
             target_name="$qubit.t2r",
@@ -116,7 +115,7 @@ def _writeback(
             fringe_frequency=fringe.estimate,
             fringe_error=fringe.stderr,
         )
-        note = "; ".join(text for text in (review, status) if text is not None) or None
+        note = status if review is None else f"{status}; {review}"
         items.append(
             ParameterWriteback(
                 target_name="$qubit.freq",
