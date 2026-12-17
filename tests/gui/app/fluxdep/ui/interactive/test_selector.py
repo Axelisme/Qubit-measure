@@ -22,6 +22,7 @@ from zcu_tools.gui.expected_error import FailedPreconditionError
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.fluxdep._window import picker_button
 
 
 @dataclass
@@ -90,7 +91,7 @@ def test_pointer_only_preview_release_once_and_outside_axes(selector):
 def shown_selector(qapp, cross_controller):
     context = cross_controller.interactive.begin_cross_selection()
     widget = SelectorWidget(context)
-    widget.resize(1000, 700)
+    widget.resize(1100, 700)
     widget.show()
     widget.activateWindow()
     qapp.processEvents()
@@ -99,73 +100,6 @@ def shown_selector(qapp, cross_controller):
     widget.close()
     widget.deleteLater()
     qapp.processEvents()
-
-
-def test_distance_text_accepts_unbounded_percent_and_rejects_invalid_edits(
-    shown_selector: ComponentDriver, tmp_path: Path
-) -> None:
-    driver = shown_selector
-    field = "fluxdep.picker.min_distance_percent"
-    slider = "fluxdep.picker.min_distance"
-    undo = "Undo (Ctrl+Z)"
-    assert driver.text_input(object_name=field).text == "0"
-    normal_tooltip = driver.observe(object_name=field).tooltip
-
-    for bad_input in ("no", "nan", "-1"):
-        driver.enter_text(value=bad_input, object_name=field)
-        assert driver.text_input(object_name=field).text == bad_input
-        assert "finite nonnegative" in driver.observe(object_name=field).tooltip
-        assert not driver.observe(undo).enabled
-    driver.screenshot(tmp_path / "01-distance-rejected.png")
-
-    driver.enter_text(value="25", object_name=field, commit=False)
-    assert not driver.observe(undo).enabled
-    driver.press_key(Qt.Key.Key_Return, object_name=field)
-    assert driver.observe(undo).enabled
-    assert driver.text_input(object_name=field).text == "25"
-    assert driver.observe(object_name=field).tooltip == normal_tooltip
-    driver.screenshot(tmp_path / "02-distance-25-percent.png")
-
-    # End does nothing when the handle is already at its right endpoint.
-    driver.press_key(Qt.Key.Key_End, object_name=slider)
-    assert driver.text_input(object_name=field).text == "25"
-
-    for _ in range(24):
-        if driver.text_input(object_name=field).focused:
-            break
-        driver.press_key(Qt.Key.Key_Tab)
-    assert driver.text_input(object_name=field).focused
-    driver.enter_text(value="4.12567", object_name=field, commit=False)
-    driver.press_key(Qt.Key.Key_Tab)
-    assert not driver.text_input(object_name=field).focused
-    assert driver.text_input(object_name=field).text == "4.12567"
-    assert driver.observe(object_name=field).tooltip == normal_tooltip
-    driver.screenshot(tmp_path / "03-distance-committed-on-blur.png")
-
-    driver.click(undo)
-    assert driver.text_input(object_name=field).text == "25"
-    driver.press_key(Qt.Key.Key_End, object_name=slider)
-    assert driver.text_input(object_name=field).text == "25"
-    driver.screenshot(tmp_path / "04-distance-undo-restores-endpoint.png")
-    assert not driver.observe(undo).enabled
-
-
-def test_filter_title_matches_the_committed_distance_field(
-    shown_selector: ComponentDriver, tmp_path: Path
-) -> None:
-    driver = shown_selector
-    evidence = Path(os.environ.get("FLUXDEP_REVIEW_EVIDENCE", str(tmp_path)))
-    field = "fluxdep.picker.min_distance_percent"
-    for percent in ("25", "7"):
-        driver.enter_text(value=percent, object_name=field)
-        assert driver.text_input(object_name=field).text == percent
-        qt_until(
-            lambda caption=f"; Min distance {percent} %;": (
-                caption in driver.plots().axes[0].title
-            ),
-            label=f"Filter preview with Min distance {percent} %",
-        )
-        driver.screenshot(evidence / f"filter-title-{percent}-percent.png")
 
 
 def test_brush_width_can_exceed_the_old_limit(
@@ -177,76 +111,6 @@ def test_brush_width_can_exceed_the_old_limit(
     driver.click_at(*driver.plot_point(0.5, 4.5, object_name="fluxdep.picker.spectrum"))
     qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 0/4"))
     driver.screenshot(tmp_path / "01-j6-wide-brush.png")
-
-
-def test_distance_drag_previews_until_release_and_undo_restores_start(
-    shown_selector: ComponentDriver, tmp_path: Path
-) -> None:
-    driver = shown_selector
-    slider = "fluxdep.picker.min_distance"
-    field = "fluxdep.picker.min_distance_percent"
-    status = "fluxdep.picker.status"
-    undo = "Undo (Ctrl+Z)"
-    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
-    assert driver.text_input(object_name=field).text == "0"
-    driver.screenshot(tmp_path / "01-distance-before-drag.png")
-
-    bounds = driver.observe(object_name=slider).bounds
-    assert bounds is not None
-    x, y, width, height = bounds
-    start = (x + 7, y + height // 2)
-    end = (x + width - 8, start[1])
-    with driver.hold_at(*start) as move:
-        move((x + width // 2, start[1]))
-        assert 0 < float(driver.text_input(object_name=field).text) < 10
-        move(end)
-        assert driver.text_input(object_name=field).text == "10"
-        assert not driver.observe(undo).enabled
-        qt_until(
-            lambda: driver.observe(object_name=status).text.startswith("Selected 4/4")
-        )
-        driver.screenshot(tmp_path / "02-distance-held-preview.png")
-
-    assert driver.text_input(object_name=field).text == "10"
-    assert driver.observe(undo).enabled
-    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
-    driver.screenshot(tmp_path / "03-distance-released.png")
-    driver.click(undo)
-    assert driver.text_input(object_name=field).text == "0"
-    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 4/4"))
-    driver.screenshot(tmp_path / "04-distance-undone.png")
-
-
-@pytest.mark.parametrize(
-    ("committed", "tick"), [("25", "10"), ("0.00001", "0")], ids=["clamped", "rounded"]
-)
-def test_distance_drag_back_to_start_commits_only_if_handle_moved(
-    shown_selector: ComponentDriver, tmp_path: Path, committed: str, tick: str
-) -> None:
-    driver = shown_selector
-    field = "fluxdep.picker.min_distance_percent"
-    bounds = driver.observe(object_name="fluxdep.picker.min_distance").bounds
-    assert bounds is not None
-    x, y, width, height = bounds
-    evidence = Path(os.environ.get("FLUXDEP_REVIEW_EVIDENCE", str(tmp_path)))
-    handle = (x + (width - 8 if tick == "10" else 7), y + height // 2)
-
-    driver.enter_text(value=committed, object_name=field)
-    driver.click_at(*handle)
-    assert driver.text_input(object_name=field).text == committed
-    driver.screenshot(evidence / f"distance-{tick}-01-no-move.png")
-
-    with driver.hold_at(*handle) as move:
-        move((x + width // 2, handle[1]))
-        assert 0 < float(driver.text_input(object_name=field).text) < 10
-        move(handle)
-        assert driver.text_input(object_name=field).text == tick
-        driver.screenshot(evidence / f"distance-{tick}-02-drag-return.png")
-    assert driver.text_input(object_name=field).text == tick
-    driver.screenshot(evidence / f"distance-{tick}-03-committed.png")
-
-    driver.click("Undo (Ctrl+Z)")
-    assert driver.text_input(object_name=field).text == committed
 
 
 def test_toolbar_erase_restore_and_undo_are_independent_of_brush_mode(
@@ -294,6 +158,48 @@ def test_toolbar_erase_restore_and_undo_are_independent_of_brush_mode(
 
 _SPECTRUM = "fluxdep.picker.spectrum"
 _PICKER = "fluxdep.picker."
+
+
+def test_filter_history_replays_selected_points(
+    shown_selector: ComponentDriver, tmp_path: Path
+) -> None:
+    driver = shown_selector
+    evidence = Path(os.environ.get("FLUXDEP_HISTORY_EVIDENCE", str(tmp_path)))
+    status = _PICKER + "status"
+
+    def check(step: int, count: int, *, undo: bool, redo: bool) -> None:
+        expected = f"Selected {count}/4"
+        qt_until(
+            lambda: driver.observe(object_name=status).text.startswith(expected),
+            label=expected,
+        )
+        assert driver.observe(object_name=_PICKER + "undo").enabled == undo
+        assert driver.observe(object_name=_PICKER + "redo").enabled == redo
+        driver.screenshot(evidence / f"filter-{step:02}.png")
+
+    check(1, 4, undo=False, redo=False)
+    driver.click("Erase all")
+    check(2, 0, undo=True, redo=False)
+    driver.click("Restore all")
+    check(3, 4, undo=True, redo=False)
+
+    control = QtCore.Qt.KeyboardModifier.ControlModifier
+    driver.press_key(QtCore.Qt.Key.Key_Z, modifiers=control, object_name=_SPECTRUM)
+    check(4, 0, undo=True, redo=True)
+    driver.click(object_name=_PICKER + "undo")
+    check(5, 4, undo=False, redo=True)
+    driver.press_key(
+        QtCore.Qt.Key.Key_Z,
+        modifiers=control | QtCore.Qt.KeyboardModifier.ShiftModifier,
+        object_name=_SPECTRUM,
+    )
+    check(6, 0, undo=True, redo=True)
+    driver.click(object_name=_PICKER + "redo")
+    check(7, 4, undo=True, redo=False)
+    driver.press_key(QtCore.Qt.Key.Key_F1, object_name=_SPECTRUM)
+    hints = driver.observe(object_name=_PICKER + "key_hints")
+    assert hints.visible and "Ctrl+Z" in hints.text and "Ctrl+Shift+Z" in hints.text
+    driver.screenshot(evidence / "filter-08-keys.png")
 
 
 def test_brush_shortcuts_apply_in_flux_and_ghz(
@@ -456,7 +362,7 @@ def test_dragged_toolbar_stays_usable_and_retires_with_the_editor(
     driver.screenshot(tmp_path / "02-toolbar-after-drag.png")
 
 
-def test_tool_only_commit_updates_controls_without_resubmitting_downsample(selector):
+def test_tool_only_commit_updates_controls_without_resubmitting_preview(selector):
     widget, context, jobs = selector
     first = _preview_job(jobs)
     first.on_done(first.compute())
@@ -478,7 +384,7 @@ def test_preview_presents_current_stroke_and_undo_inverse_geometry(selector):
     assert view is not None
     assert view.stroke_vertices == vertices and view.stroke_width == 0.02
     np.testing.assert_array_equal(view.removed_points, [[0.5, 4.5], [0.5, 4.5]])
-    context.session.undo()
+    picker_button(widget, "undo").click()
     backward = _preview_job(jobs, 2)
     backward.on_done(backward.compute())
     inverse = widget.preview_view()
@@ -497,7 +403,7 @@ def test_undo_after_opposite_strokes_uses_reverted_gesture(selector):
         context.session, NormalizedBrushStroke(reverted, 0.04, "select")
     )
     assert widget.get_result().point_mask.all()
-    context.session.undo()
+    picker_button(widget, "undo").click()
     backward = _preview_job(jobs)
     backward.on_done(backward.compute())
     inverse = widget.preview_view()
@@ -545,7 +451,7 @@ def test_teardown_rejects_stale_controls_and_late_preview_without_cancelling_own
     widget.resize(1000, 700)
     widget.show()
     driver = ComponentDriver(widget)
-    bounds = driver.observe(object_name="fluxdep.picker.min_distance").bounds
+    bounds = driver.observe(object_name="fluxdep.picker.brush_width").bounds
     assert bounds is not None
     x, y, width, height = bounds
     version = cross_controller.state.version.get(SELECTION_VERSION_KEY)

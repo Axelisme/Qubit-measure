@@ -115,8 +115,8 @@ class FitService:
     def selected_pointcloud(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """The *selected* subset of the joint (flux, freq) cloud — the search input.
 
-        Use the current region masks and joint downsample projection in spectrum
-        order. Points use the current per-spectrum alignment. Raise
+        Use the current region masks in spectrum order. Points use the current
+        per-spectrum alignment. Raise
         FailedPreconditionError (spectrum_not_aligned) if points lack alignment.
         """
         kept = self._selection.kept_points()

@@ -18,10 +18,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.analysis.fluxdep.cross_selection import (
-    validate_min_distance,
-    validate_region_mask,
-)
+from zcu_tools.analysis.fluxdep.cross_selection import validate_region_mask
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs, require_distinct_lines
 from zcu_tools.analysis.fluxdep.models import (
     DeviceSnapshotValue,
@@ -298,18 +295,14 @@ class SearchRenderFrame:
 
 @dataclass
 class SelectionState:
-    """Stable downsample threshold remembered across selector sessions.
+    """Search cloud retained independently of current Filter masks.
 
-    min_distance is a nonnegative distance in normalized joint coordinates.
-    published distinguishes a saved distance (including zero) from a missing
-    Filter step. Masks live on each SpectrumEntry; where there is no mask, the
+    Masks live on each SpectrumEntry; where there is no mask, the
     selector starts all-selected. search_points holds the last published
     search's original normalized-flux/GHz cloud, if stored; it is not the
     current selection and is not recomputed from masks.
     """
 
-    min_distance: float = 0.0
-    published: bool = False
     search_points: FluxdepSearchPoints | None = None
 
 
@@ -668,18 +661,14 @@ class FluxDepState:
         self.version.bump(spectrum_version_key(name))
         self.version.bump(f"__pipeline:points:{name}")
 
-    def set_selection(
-        self, regions: Mapping[str, NDArray[np.bool_]], min_distance: float
-    ) -> None:
+    def set_selection(self, regions: Mapping[str, NDArray[np.bool_]]) -> None:
         """Publish detached, raw-grid regions by spectrum name on the owner thread.
 
-        Unmentioned regions are unchanged. The distance is the nonnegative,
-        finite threshold for joint normalized downsampling. Unknown names or
-        invalid grids/distances fail before changing State or versions. Bump
+        Unmentioned regions are unchanged. Unknown names or invalid grids fail
+        before changing State or versions. Bump
         SELECTION_VERSION_KEY once on success.
         """
         self._assert_owner()
-        validate_min_distance(min_distance)
         updates: dict[str, SpectrumEntry] = {}
         for name, region in regions.items():
             entry = self.get_spectrum(name)
@@ -688,9 +677,6 @@ class FluxDepState:
             )
             updates[name] = replace(entry, region_mask=region.copy())
         self.spectrums.update(updates)
-        self.selection = replace(
-            self.selection, min_distance=min_distance, published=True
-        )
         self.version.bump(SELECTION_VERSION_KEY)
 
     def set_search_settings(self, settings: FluxdepSearchSettings) -> bool:

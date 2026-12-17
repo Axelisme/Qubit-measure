@@ -18,7 +18,6 @@ from ._cross_selection_inputs import (
     CrossSelectionSpectrum as CrossSelectionSpectrum,
 )
 from ._cross_selection_inputs import validate_finite_number
-from .processing import downsample_points
 from .stroke import (
     BRUSH_WIDTH_MIN,
     BrushMode,
@@ -28,38 +27,33 @@ from .stroke import (
     apply_normalized_grid_stroke,
 )
 
-MIN_DISTANCE_MIN = 0.0
-
 
 @dataclass(frozen=True, slots=True)
 class CrossSelectionChange:
     """One before-image, not an undo stack.
 
-    regions is the prior per-spectrum region mapping; min_distance is its
-    normalized downsample distance. vertices is the latest calibrated flux/GHz
-    stroke (empty for distance/fill mutations). width is its normalized radius
-    or zero.
+    regions is the prior per-spectrum region mapping. vertices is the latest
+    calibrated flux/GHz stroke (empty for fill mutations). width is its
+    normalized radius or zero.
     """
 
     regions: Mapping[str, NDArray[np.bool_]]
-    min_distance: float
     vertices: tuple[BrushPoint, ...] = ()
     width: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
 class CrossSelectionState:
-    """Committed region masks, downsample distance and brush tool.
+    """Committed region masks and brush tool.
 
     regions maps spectrum names to bool masks on their raw device × GHz grids.
     A missing name is all selected. A spectrum that currently has no points
-    may retain its stored mask. min_distance and width are finite nonnegative
-    normalized values; width is the radius. mode is select or erase.
+    may retain its stored mask. width is the finite nonnegative normalized
+    radius. mode is select or erase.
     last_change is the prior selection and gesture for Show changes, or None.
     """
 
     regions: Mapping[str, NDArray[np.bool_]]
-    min_distance: float = 0.0
     width: float = 0.05
     mode: BrushMode = "erase"
     last_change: CrossSelectionChange | None = None
@@ -70,14 +64,13 @@ class CrossSelectionResult:
     """Detached calibrated coordinates and kept masks in spectrum/point order.
 
     fluxs/freqs are the concatenated *full* cloud, including coincident points.
-    selected has one boolean point mask for each input spectrum. min_distance
-    is the applied normalized distance. All-false or empty results are valid.
+    selected has one boolean point mask for each input spectrum.
+    All-false or empty results are valid.
     """
 
     fluxs: NDArray[np.float64]
     freqs: NDArray[np.float64]
     selected: tuple[NDArray[np.bool_], ...]
-    min_distance: float
 
     @property
     def point_mask(self) -> NDArray[np.bool_]:
@@ -111,37 +104,19 @@ def make_cross_selection_state(
     inputs: CrossSelectionInputs,
     *,
     regions: Mapping[str, NDArray[np.bool_]] | None = None,
-    min_distance: float = 0.0,
     width: float = 0.05,
     mode: BrushMode = "erase",
 ) -> CrossSelectionState:
     """Make a detached seed from regions, defaulting missing masks to all selected.
 
-    Seed masks are indexed by name and shaped like the raw grid. Distance and
-    radius must be finite and nonnegative; invalid values, modes and masks raise
+    Seed masks are indexed by name and shaped like the raw grid. The radius
+    must be finite and nonnegative; invalid widths, modes and masks raise
     ValueError. The seed has no previous change.
     """
     supplied = {} if regions is None else regions
-    state = CrossSelectionState(supplied, min_distance, width, mode)
+    state = CrossSelectionState(supplied, width, mode)
     _validate_state(inputs, state)
     return replace(state, regions=_copy_regions(supplied))
-
-
-def set_cross_selection_distance(
-    inputs: CrossSelectionInputs, state: CrossSelectionState, min_distance: float
-) -> CrossSelectionState:
-    """Set a finite nonnegative distance, retaining regions/tool and recording change.
-
-    Reject bool numbers and invalid state with ValueError without mutation.
-    """
-    _validate_state(inputs, state)
-    validate_min_distance(min_distance)
-    return replace(
-        state,
-        regions=_copy_regions(state.regions),
-        min_distance=min_distance,
-        last_change=_before_image(state),
-    )
 
 
 def set_cross_selection_tool(
@@ -206,7 +181,7 @@ def stroke_cross_selection_state(
 def fill_cross_selection_state(
     inputs: CrossSelectionInputs, state: CrossSelectionState, *, select: bool
 ) -> CrossSelectionState:
-    """Select/erase every cell of the current spectra, retaining distance/tool.
+    """Select/erase every cell of the current spectra, retaining the tool.
 
     Record one previous selection. select must be bool; invalid state or
     select raises ValueError without mutation.
@@ -224,32 +199,24 @@ def fill_cross_selection_state(
 def select_points(
     inputs: CrossSelectionInputs,
     regions: Mapping[str, NDArray[np.bool_]],
-    min_distance: float,
 ) -> tuple[NDArray[np.bool_], ...]:
     """Return kept-point masks in inputs.spectrums order, without mutation.
 
     Find the nearest cell center independently in native device and GHz units.
     Ties choose the lower coordinate. Missing names use all cells; names not in
-    inputs have no effect. Downsample eligible points jointly in normalized
-    flux/GHz if distance is positive. Thinning uses spectrum names, so reordering
-    the spectra does not change which points are kept. Invalid masks or distance
-    raise ValueError.
+    inputs have no effect. Invalid masks raise ValueError.
     """
     _validate_regions(inputs, regions)
-    validate_min_distance(min_distance)
-    selected = tuple(
+    return tuple(
         _points_in_region(spectrum, regions.get(spectrum.name))
         for spectrum in inputs.spectrums
     )
-    if min_distance > 0 and any(kept.any() for kept in selected):
-        _downsample_regions(inputs, selected, min_distance)
-    return selected
 
 
 def analyze_cross_selection(
     inputs: CrossSelectionInputs, state: CrossSelectionState
 ) -> CrossSelectionResult:
-    """Project the current cloud with region lookup followed by joint downsampling.
+    """Project the current cloud with region lookup.
 
     Validates state (including tool and before-image) and returns detached
     coordinates and masks. Invalid state raises ValueError without mutation.
@@ -258,8 +225,7 @@ def analyze_cross_selection(
     return CrossSelectionResult(
         _join_vectors(tuple(s.point_fluxs() for s in inputs.spectrums)),
         _join_vectors(tuple(s.points["freqs"] for s in inputs.spectrums)),
-        select_points(inputs, state.regions, state.min_distance),
-        state.min_distance,
+        select_points(inputs, state.regions),
     )
 
 
@@ -281,14 +247,13 @@ def project_cross_selection(
         trace = previous.last_change
         change = CrossSelectionChange(
             previous.regions,
-            previous.min_distance,
             trace.vertices if trace is not None else (),
             trace.width if trace is not None else 0.0,
         )
     if change is None:
         empty = np.empty((0, 2), dtype=np.float64)
         return CrossSelectionView(_detach_state(state), result, empty, empty.copy())
-    prior = select_points(inputs, change.regions, change.min_distance)
+    prior = select_points(inputs, change.regions)
     before = np.concatenate(prior) if prior else np.empty(0, dtype=np.bool_)
     kept = result.point_mask
     points = np.column_stack((result.fluxs, result.freqs))
@@ -309,11 +274,6 @@ def validate_region_mask(mask: NDArray[np.bool_], shape: tuple[int, ...]) -> Non
     """
     if mask.dtype != np.bool_ or mask.shape != shape or np.ma.isMaskedArray(mask):
         raise ValueError(f"region mask must be a bool array of grid shape {shape}")
-
-
-def validate_min_distance(min_distance: float) -> None:
-    """Reject bool, nonfinite or negative normalized distances with ValueError."""
-    _number(min_distance, "min_distance", MIN_DISTANCE_MIN)
 
 
 def _points_in_region(
@@ -343,36 +303,14 @@ def _join_vectors(parts: tuple[NDArray[np.float64], ...]) -> NDArray[np.float64]
     return np.concatenate(parts) if parts else np.empty(0, dtype=np.float64)
 
 
-def _downsample_regions(
-    inputs: CrossSelectionInputs,
-    selected: tuple[NDArray[np.bool_], ...],
-    distance: float,
-) -> None:
-    # The seeded thinning permutes indices, so make those indices independent
-    # of the editable collection order without rearranging the returned masks.
-    pairs = sorted(
-        zip(inputs.spectrums, selected, strict=True), key=lambda p: p[0].name
-    )
-    xs = _join_vectors(tuple(s.point_fluxs()[kept] for s, kept in pairs))
-    ys = _join_vectors(tuple(s.points["freqs"][kept] for s, kept in pairs))
-    x0, x1 = inputs.flux_bound
-    y0, y1 = inputs.freq_bound
-    sparse = downsample_points((xs - x0) / (x1 - x0), (ys - y0) / (y1 - y0), distance)
-    offset = 0
-    for _, kept in pairs:
-        end = offset + int(np.count_nonzero(kept))
-        kept[kept] = sparse[offset:end]
-        offset = end
-
-
 def _validate_boolean(value: object, name: str) -> None:
     if not isinstance(value, bool):
         raise ValueError(f"{name} must be bool")
 
 
-def _number(value: float, name: str, lower: float = BRUSH_WIDTH_MIN) -> None:
+def _number(value: float, name: str) -> None:
     validate_finite_number(value, name)
-    if value < lower:
+    if value < BRUSH_WIDTH_MIN:
         raise ValueError(f"{name} must be non-negative")
 
 
@@ -401,13 +339,11 @@ def _validate_regions(
 
 def _validate_state(inputs: CrossSelectionInputs, state: CrossSelectionState) -> None:
     _validate_regions(inputs, state.regions)
-    validate_min_distance(state.min_distance)
     _number(state.width, "width")
     _validate_mode(state.mode)
     change = state.last_change
     if change is not None:
         _validate_regions(inputs, change.regions)
-        validate_min_distance(change.min_distance)
         _number(change.width, "stroke width")
         if change.vertices:
             _validate_vertices(change.vertices)
@@ -422,7 +358,7 @@ def _copy_regions(
 
 
 def _before_image(state: CrossSelectionState) -> CrossSelectionChange:
-    return CrossSelectionChange(_copy_regions(state.regions), state.min_distance)
+    return CrossSelectionChange(_copy_regions(state.regions))
 
 
 def _detach_state(state: CrossSelectionState) -> CrossSelectionState:

@@ -119,7 +119,7 @@ def related_spectra(controller: Controller) -> Controller:
     return controller
 
 
-def test_external_alignment_updates_existing_line_session_and_clears_undo(
+def test_external_alignment_updates_existing_line_session_and_clears_history(
     related_spectra,
 ):
     ctrl = related_spectra
@@ -132,7 +132,9 @@ def test_external_alignment_updates_existing_line_session_and_clears_undo(
     assert ctrl.state.get_spectrum("sample").alignment_source == "source"
     assert not ctrl.state.fit_stale_reasons
     pick.plugin.actions.conjugate.execute(pick.session, True)
-    assert pick.session.can_undo()
+    pick.plugin.actions.conjugate.execute(pick.session, False)
+    pick.session.undo()
+    assert pick.session.can_undo() and pick.session.can_redo()
     ctrl.set_active_spectrum("source")
 
     ctrl.set_alignment("source", 2.0, 2.125)
@@ -143,6 +145,7 @@ def test_external_alignment_updates_existing_line_session_and_clears_undo(
     assert (snapshot.flux_half, snapshot.flux_int) == (2.0, 2.125)
     assert snapshot.conjugate
     assert not reopened.session.can_undo()
+    assert not reopened.session.can_redo()
 
 
 def test_source_selection_publishes_identical_lines_and_undo_detaches(related_spectra):

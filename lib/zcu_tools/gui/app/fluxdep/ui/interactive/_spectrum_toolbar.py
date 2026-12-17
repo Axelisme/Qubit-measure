@@ -22,7 +22,7 @@ class SpectrumToolActions:
 
     execute gates button actions and displays their errors. set_mode and
     choose_navigation choose the left-drag tool. reset_view restores whole
-    bounds; undo restores the last edit; erase_all and restore_all ignore mode.
+    bounds; undo and redo replay edits; erase_all and restore_all ignore mode.
     change_width sets a radius in the toolbar's units; width_text formats it
     for display. preview_width redraws a width-dependent pointer if needed.
     """
@@ -32,6 +32,7 @@ class SpectrumToolActions:
     choose_navigation: Callable[[NavigationTool], None]
     reset_view: Callable[[], None]
     undo: Callable[[], None]
+    redo: Callable[[], None]
     erase_all: Callable[[], object]
     restore_all: Callable[[], object]
     change_width: Callable[[float], None]
@@ -56,7 +57,7 @@ class SpectrumToolbar(QtWidgets.QToolBar):
         extra_gestures are page-specific (trigger, description) rows for Keys.
         With pixel_radius=True, callbacks and projections use whole logical
         pixels (2–80). Otherwise they use the Filter's normalized radius.
-        Call project to set the starting brush and after an edit or Undo.
+        Call project to set the starting brush and after history or state changes.
         """
         super().__init__("Tools")
         self.setObjectName(picker_object_name("tools"))
@@ -120,6 +121,13 @@ class SpectrumToolbar(QtWidgets.QToolBar):
     ) -> None:
         self.addSeparator()
         self._undo = self._button("Undo (Ctrl+Z)", "undo", self._actions.undo)
+        self._redo = QtWidgets.QToolButton()
+        self._redo.setText("Redo")
+        self._redo.setObjectName(picker_object_name("redo"))
+        self._redo.setToolTip("Redo (Ctrl+Shift+Z)")
+        self._scope.connect(
+            self._redo.clicked, lambda: self._actions.execute(self._actions.redo)
+        )
         erase = self._button("Erase all", "erase_all", self._actions.erase_all)
         restore = self._button("Restore all", "restore_all", self._actions.restore_all)
         help_button = QtWidgets.QPushButton("Keys (F1)")
@@ -134,6 +142,12 @@ class SpectrumToolbar(QtWidgets.QToolBar):
             self._undo.click,
             editor_wide=True,
         )
+        keys.bind(
+            "Ctrl+Shift+Z",
+            "Redo a selection or parameter edit",
+            self._redo.click,
+            editor_wide=True,
+        )
         keys.bind("F1", "Show or hide this list", help_button.click, editor_wide=True)
         keys.hint("Left drag on spectrum", "Use the selected tool")
         keys.hint("Wheel", "Zoom about the pointer")
@@ -144,13 +158,19 @@ class SpectrumToolbar(QtWidgets.QToolBar):
         keys.bind("[", "", lambda: self.step_width(-1))
         keys.bind("]", "", lambda: self.step_width(1))
         keys.hint("[ / ] or Ctrl+wheel", "Change brush width")
-        for button in (self._undo, erase, restore, help_button):
+        for button in (self._undo, self._redo, erase, restore, help_button):
             self.addWidget(button)
 
     def project(
-        self, mode: BrushMode, width: float, *, navigating: bool, can_undo: bool
+        self,
+        mode: BrushMode,
+        width: float,
+        *,
+        navigating: bool,
+        can_undo: bool,
+        can_redo: bool,
     ) -> None:
-        """Show committed brush radius and Undo availability without emitting edits.
+        """Show committed brush radius and history availability without emitting edits.
 
         When navigating, leave the currently selected navigation button checked.
         """
@@ -161,6 +181,7 @@ class SpectrumToolbar(QtWidgets.QToolBar):
             (self._select if mode == "select" else self._erase).setChecked(True)
         self._width_value.setText(self._actions.width_text(width))
         self._undo.setEnabled(can_undo)
+        self._redo.setEnabled(can_redo)
 
     def set_brush_enabled(self, *, enabled: bool) -> None:
         """Enable or disable Erase, Select and Width without affecting navigation."""

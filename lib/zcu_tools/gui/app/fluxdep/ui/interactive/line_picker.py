@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 class LinePickerWidget(InteractiveMplWidget):
     """Present one owner's live context, without owning committed line state.
 
-    Controls use the plugin's actions and the session's Undo; commits publish.
+    Controls use the plugin's actions and session history; commits publish.
     Invalid moves restore the snapshot and display their error without committing.
     """
 
@@ -105,7 +105,12 @@ class LinePickerWidget(InteractiveMplWidget):
             "auto_align",
             lambda: context.plugin.start_alignment(context.session),
         )
-        self._undo = self._add_button("Undo", "undo", self._undo_lines)
+        self._undo = self._add_button(
+            "Undo", "undo", lambda: self._restore_lines(context.session.undo)
+        )
+        self._redo = self._add_button(
+            "Redo", "redo", lambda: self._restore_lines(context.session.redo)
+        )
         self._info = QtWidgets.QLabel()
         make_label_selectable(self._info)
         self._info.setObjectName(picker_object_name("status"))
@@ -194,6 +199,7 @@ class LinePickerWidget(InteractiveMplWidget):
                 self._swap,
                 self._align,
                 self._undo,
+                self._redo,
                 self._magnitude,
             ):
                 control.setEnabled(False)
@@ -222,17 +228,22 @@ class LinePickerWidget(InteractiveMplWidget):
             )
         )
 
-    def _undo_lines(self) -> None:
+    def _restore_lines(self, restore: Callable[[], object]) -> None:
         session = self._context.session
         magnitude = session.snapshot().magnitude_only
-        if session.undo().magnitude_only != magnitude:
-            # Undo edits, not the current display preference.
-            self._set_magnitude(enabled=magnitude)
+        restore()
+        if session.snapshot().magnitude_only != magnitude:
+            # Replaying a line edit must not change the current display preference.
+            session.commit(
+                lambda state: replace(state, magnitude_only=magnitude),
+                record_undo=False,
+            )
 
     def _refresh_controls(self) -> None:
         if not self._input_open():
             return
         self._undo.setEnabled(self._context.session.can_undo())
+        self._redo.setEnabled(self._context.session.can_redo())
         self._align.setEnabled(not self._context.plugin.alignment_busy)
         error = self._context.plugin.info()["alignment_error"]
         self._info.setText(
@@ -357,6 +368,7 @@ class LinePickerWidget(InteractiveMplWidget):
             self._swap,
             self._align,
             self._undo,
+            self._redo,
             self._magnitude,
         ):
             control.setEnabled(False)

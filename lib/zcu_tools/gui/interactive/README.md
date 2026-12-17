@@ -2,7 +2,7 @@
 
 # Shared interactive analysis
 
-本套件不依賴 Qt。[`Session`](session.py) 在 owner loop 保存 detached state，提供訂閱和單步 Undo；[`plugin`](plugin.py) 定義 typed actions 與命令。Undo 取回上次記入歷史的提交前快照並消耗該步，不產生 Redo。`record_undo=False` 的提交不更換此快照。外部變更使快照過時時，owner 可呼叫 `clear_undo()`，不換現行狀態。關閉輸入後拒絕 mutation，dispose 後連讀取也拒絕。
+本套件不依賴 Qt。[`Session`](session.py) 在 owner loop 保存 detached state 並提供訂閱；[`plugin`](plugin.py) 定義 typed actions 與命令。Session 保留最近 50 步。Undo 和 Redo 恢復快照，將剛離開的狀態存入反方向的歷史，並像一般提交一樣通知訂閱者。記入歷史的新提交會清除 Redo；`record_undo=False` 的提交保留兩邊的歷史。外部變更使快照過時時，`clear_history()` 清除兩邊的歷史，不換現行狀態。關閉輸入後拒絕 mutation，dispose 後連讀取也拒絕。
 
 Domain plugin 定義 state 和 action。`PluginDefinition.finish()` 驗已提交快照，成功才關輸入，再從該快照建領域結果。組結果失敗不重開輸入。這不是 operation 結算：發布結果與釋放 operation 資源歸 app service，frontend 只持指標預覽與畫面。接線範例見 [Measure `AnalyzeService.finish_plugin`](../app/measure/services/analyze.py)：輸入已關後發生建構錯誤時，該 service 拆 Session、回收圖與 lease，再發布失敗。[ADR-0067〈Adapter capability 與事件〉](../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)說明互動責任；[ADR-0072〈模組定位〉](../../../../docs/adr/0072-module-boundaries.md#模組定位)界定依賴方向。
 

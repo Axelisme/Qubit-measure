@@ -14,9 +14,11 @@ Fit 第一次打開才建立 [`AnalyzePanelWidget`](analyze_panel.py)。切 Spec
 
 [`PredictorExportBox`](_predictor_export.py) 在 Search 表單外呈現輸出路徑、收據與警告，用共用的 [`EntryQubitFields`](../../analysis_project/export_fields.py) 選取寫回目標，可留空。Open 替換工作時重用這些欄位。[`SpectrumLoadLab`](../lab.py) 將 lab 的實驗名對照與儀器讀法傳給載入視窗。`LoadSpectrumDialog` 用 `SpectrumTypeChoices` 接收實驗名對照及上次接受的 Type，供換檔時預選。視窗高度不足時只捲動搜尋參數，Search、Cancel 與 Export 留在可見區。
 
-**Align。** 拖曳期間預覽兩條線與 Half／Integer 數字，放開才提交。改數值按 Enter、Swap Lines、Auto Align 完成或 Undo 也提交；不合法的值留紅框和原因。最小線距只限制拖曳。按 Enter 只提交改過的數值，兩線可接近但不能重合。Alignment source 在控制欄頂部。改選 Alignment source 只有線位改變才記一步 Undo。Conjugate Line 和 Magnitude only 不改跟隨關係。來源規則見 [Fluxdep 的譜集合](../README.md#譜集合與分析步驟)，線位契約見 [SharedFluxPickPlugin](../../../interactive/README.md)。
+**Align。** 拖曳期間預覽兩條線與 Half／Integer 數字，放開才提交。改數值按 Enter、Swap Lines、Auto Align 完成或 Undo／Redo 也提交；不合法的值留紅框和原因。最小線距只限制拖曳。按 Enter 只提交改過的數值，兩線可接近但不能重合。Alignment source 在控制欄頂部。改選 Alignment source 只有線位改變才記一步 Undo。Conjugate Line 和 Magnitude only 不改跟隨關係。Undo／Redo 保留目前的 Magnitude only。來源規則見 [Fluxdep 的譜集合](../README.md#譜集合與分析步驟)，線位契約見 [SharedFluxPickPlugin](../../../interactive/README.md)。
 
-**OneTone。** 首次 Sample 無結果時發布預設門檻的峰。Threshold 拖曳只預覽，放開提交；鍵盤改值或 Undo 立即提交。換譜才釋放上一張的 Align／Sample editor，回來時用保留的 Session、視野、工具設定和 Undo 重建；Magnitude only、Show changes 與 Erased area 是記憶體呈現設定，不保存到工作檔。 [開啟工作檔](../README.md#分析工作檔)後另有不同的還原邊界。
+**OneTone。** 首次 Sample 無結果時發布預設門檻的峰。Threshold 拖曳只預覽，放開提交；鍵盤改值或 Undo／Redo 立即提交。換譜才釋放上一張的 Align／Sample editor，回來時用保留的 Session、視野、工具設定和編輯歷史重建；Magnitude only、Show changes 與 Erased area 是記憶體呈現設定，不保存到工作檔。 [開啟工作檔](../README.md#分析工作檔)後另有不同的還原邊界。
+
+**編輯歷史。** Align、OneTone、TwoTone、Filter 都有 Undo 和 Redo 按鈕，沒有可操作的步驟時停用。[Session](../../../interactive/README.md) 定義歷史上限和新提交如何清除 Redo。
 
 ## TwoTone 採點工具
 
@@ -40,7 +42,7 @@ SG 和中位數視窗用 MHz，旁邊列偵測器實際採用的視窗寬度（b
 
 灰階限值決定底圖如何映射黑白，改門檻與突出度不重設它。直方圖的顯示範圍是另一件事：預設橫軸從最小值到 99.5 百分位，來源頁至少到門檻兩倍；灰階線超出便擴到該線。下方 ▲ 黑線立即改灰階，來源頁上方 ▼ 門檻線放開提交。兩線重疊時，上半部拖門檻、下半部拖灰階上限。點狀雜訊線不可拖。Display 也可輸入灰階值。
 
-Mag、|z|、S 各自存灰階。Reset source 1／2 還原該來源的參數和[預設灰階](../../../../plotting/fluxdep/README.md#twotone-顯示選項)，Reset signal processing／merge 只還原參數。參數變動記一步 Undo，灰階不記。等重算時，另改偵測參數、Undo 或手調同背景的灰階，會取消尚未套用的灰階重設。
+Mag、|z|、S 各自存灰階。Reset source 1／2 還原該來源的參數和[預設灰階](../../../../plotting/fluxdep/README.md#twotone-顯示選項)，Reset signal processing／merge 只還原參數。參數變動記一步 Undo，灰階不記。等重算時，另改偵測參數（含 Undo／Redo）或手調同背景的灰階，會取消尚未套用的灰階重設。
 
 ### 修點、檢查與發布
 
@@ -48,7 +50,7 @@ Mag、|z|、S 各自存灰階。Reset source 1／2 還原該來源的參數和[�
 
 拖曳時立刻擦掉或選回共享遮罩內的點，不重跑偵測、不補回合併淘汰的點。放開才提交一步 Undo。切到 Signal 或導覽工具會丟棄未提交筆畫。Signal 不畫點，停用 Erase、Select、Width。Erase all／Restore all 不受目前模式影響。按住右鍵暫藏點，放開恢復。
 
-底部列可見點數、隱藏點數與擦除格數。來源統計列門檻、突出度與雜訊水準。Erased area 疊出擦除格；關 Origin 留白選區外背景。兩者以放開時提交的遮罩更新。移動指標、拖曳和改大小只重畫點與筆刷。底圖在資料、顯示設定、視野或視窗大小改變時重畫。若預覽未完成，顯示 Calculating，背景可沿用但不畫舊點。Open 後的 Display 先畫已存點，不猜來源；若尚未發布新結果且 Undo 回到已發布參數與選區，Display 恢復檔內點。
+底部列可見點數、隱藏點數與擦除格數。來源統計列門檻、突出度與雜訊水準。Erased area 疊出擦除格；關 Origin 留白選區外背景。兩者以放開時提交的遮罩更新。移動指標、拖曳和改大小只重畫點與筆刷。底圖在資料、顯示設定、視野或視窗大小改變時重畫。若預覽未完成，顯示 Calculating，背景可沿用但不畫舊點。Open 後的 Display 先畫已存點，不猜來源；若尚未發布新結果且 Undo／Redo 回到已發布參數與選區，Display 恢復檔內點。
 
 ### 導覽與控制項
 
@@ -56,15 +58,15 @@ Mag、|z|、S 各自存灰階。Reset source 1／2 還原該來源的參數和[�
 | --- | --- |
 | Erase／Select | E／S；左鍵圈選。Width 可用滑桿、Ctrl＋滾輪、`[`、`]` 調為 2–80 px。工具列顯示 px；狀態列顯示當前視野下的 MHz 半徑。 |
 | Zoom／Pan | Z／P；左鍵框選或平移，不畫筆刷圓。亦可直接滾輪縮放、中鍵平移、Ctrl＋中鍵框選。 |
-| Reset view、Undo、Keys | Home、Ctrl+Z、F1。Keys 在右上角。導覽不進 Undo，重算、切頁和 Undo 保留視野。 |
+| Reset view、Undo、Redo、Keys | Home、Ctrl+Z、Ctrl+Shift+Z、F1。Keys 在右上角。導覽不進編輯歷史，重算、切頁和 Undo／Redo 保留視野。 |
 
 輸入格內的單鍵不切工具。移入譜圖且沒有編輯中的輸入格時接手焦點，點譜圖也可取回焦點。工具列可拖動，Detection dock 可浮動或換邊；切到 Align 或 Fit 時，浮動視窗收回 Sample，回 Sample 才顯示 Detection。換譜或關窗會釋放浮動視窗。具名控制項查 [`FindPointsWidget`](interactive/find_points.py) 、[`SpectrumToolbar`](interactive/_spectrum_toolbar.py)、[`_spectrum_keys.py`](interactive/_spectrum_keys.py) 和 [`_twotone_display.py`](interactive/_twotone_display.py) 的 `fluxdep.picker.` 前綴。
 
 ## Filter 選區工具
 
-[`FilterStage`](filter_stage.py) 在校準後的 flux／GHz 座標上編輯原始格點，共用 [TwoTone 的工具列和導航](#導覽與控制項)。Width 在這裡顯示正規化半徑。預設 Erase；模式與寬度不發布遮罩、不添 Undo，也不使 fit 過期。筆刷放開、Erase all／Restore all 或 Undo 立即提交；遮罩與距離沒變不重發。整批按鈕適用全部有點的譜。
+[`FilterStage`](filter_stage.py) 在校準後的 flux／GHz 座標上編輯原始格點，共用 [TwoTone 的工具列和導航](#導覽與控制項)。Width 在這裡顯示正規化半徑。預設 Erase；模式與寬度不發布遮罩、不添 Undo，也不使 fit 過期。筆刷放開、Erase all／Restore all 或 Undo／Redo 立即提交；遮罩沒變不重發。整批按鈕適用全部有點的譜。
 
-Min distance 滑桿為 0–10%。拖曳時數字框跟著預覽，放開才提交；只按放未移動時保留原精確值。滑桿的鍵盤或滾輪操作立即提交。數字框接受有限非負百分比，按 Enter 或失焦提交。超過 10% 時只有滑桿停在右端，數字框、Undo 和工作檔不受刻度限制。無效輸入留紅框和原因，不改已提交的值。Show changes 對照上次編輯前後的點，Erased area 可另疊擦除格。這些呈現選項和視野回頁時保留，不發布結果。
+Show changes 對照上次編輯前後的點，Erased area 可另疊擦除格。這些呈現選項和視野回頁時保留，不發布結果。
 
 ## 命令、結果與拆除
 
@@ -74,7 +76,7 @@ Min distance 滑桿為 0–10%。拖曳時數字框跟著預覽，放開才提�
 
 ## J3 分開計算當前預覽與發布結果
 
-**規則。** 當前頁只補預覽所缺的段；來源頁不等合併。等該來源新的檢定數時停用 NFA 與門檻，避免用舊檢定數換算。首次需要採點、提交改點的參數／選區或 Undo 時，另送完整偵測；Undo 若回到已發布的參數和選區，沿用已發布的結果。完整偵測走背景，避免阻塞編輯。只改筆刷寬度或模式不重算。較新的提交取代尚未交付的偵測，只有最新工作完成才在 owner loop 發布；不用進 Display 或按 Finish。
+**規則。** 當前頁只補預覽所缺的段；來源頁不等合併。等該來源新的檢定數時停用 NFA 與門檻，避免用舊檢定數換算。首次需要採點、提交改點的參數／選區或 Undo／Redo 時，另送完整偵測；若回到已發布的參數和選區，沿用已發布的結果。完整偵測走背景，避免阻塞編輯。只改筆刷寬度或模式不重算。較新的提交取代尚未交付的偵測，只有最新工作完成才在 owner loop 發布；不用進 Display 或按 Finish。
 
 待發布時 Sample 顯示 computing，不能切到 Fit、換譜、切階段、開 **Edit…**、開始 Search、Open、Save 或 Export。沒有譜時也不能開 **Edit…**。Detection 內仍可切預覽分頁。成功／失敗後解除。最新工作失敗時 Sample 顯示 unpublished，原因在按鈕 tooltip；上一次的採點、遮罩和 fit 不變。解鎖後 Search 與 Export 仍按各自的 [搜尋條件](../README.md#搜尋版本與繪圖) 和 [匯出條件](../README.md#export) 使用已發布資料，不要求先重試到成功。
 

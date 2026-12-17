@@ -15,7 +15,7 @@
 | J1 Load | 在 Spectra 載入並預覽 OneTone 或 TwoTone。 |
 | J2 Align | 提交 half／integer 線，或跟隨另一張譜。畫面操作見 [Fluxdep UI〈視窗與分析頁〉](ui/README.md#視窗與分析頁)。 |
 | J3 Sample | OneTone 用門檻找峰；TwoTone [分開算預覽與完整發布](ui/README.md#j3-分開計算當前預覽與發布結果)。採點不必先對齊。 |
-| J6 Filter | 有點的譜都已對齊才可進入。開頁為有點但缺遮罩的譜發布全選，以[跨譜選區工具](ui/README.md#filter-選區工具)剔點。有點的譜都發布遮罩才解鎖搜尋。 |
+| J6 Filter | 有點的譜都已對齊才可進入。開頁為有點但缺遮罩的譜發布全選，以[跨譜選區工具](ui/README.md#filter-選區工具)剔點，遮罩內的點全數保留。有點的譜都發布遮罩才解鎖搜尋。 |
 | J4 Search | 用[預先產生的資料庫](../../../notebook/analysis/fluxdep/README.md#資料庫產生scriptsgenerate_fluxonium_samplepy)、bounds 和 transitions 搜 EJ／EC／EL，不執行 Notebook 的 SciPy `fit_spectrum`。 |
 | J5 Show | 在 Show 看模型疊圖，配合 Search 的診斷圖。工具驗證通過不表示物理校準正確。 |
 
@@ -43,11 +43,11 @@ Native 由 [`LoadService`](services/load.py) 從同一個 `Container` 讀譜與�
 
 **Save…** 保存已發布的分析。首次用目前第一張譜的來源建議檔名（例如 `coil_fluxdep.hdf5`），依[共用命名規則](../analysis_project/README.md#選填的寫回目標)處理 `data.h5` 或空集合。之後預選最近成功 Open 或 Save 的檔。覆寫先確認，寫入失敗保原檔及分析狀態。J4 表單可先存最近有效設定，不需 Search；變更設定不取消已有 fit。
 
-**Open…** 驗證 [Spectrums v3 工作檔](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#管轄與識別)後才替換整份分析。舊格式先[離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#離線升級)；點的狀態與對齊來源見[每張譜的欄位](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#每張譜)。跟隨譜等來源再次提交才同步。
+**Open…** 驗證 [Spectrums v3 工作檔](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#管轄與識別)後才替換整份分析。舊 v3 檔可直接開啟；現行 Filter 只套用已存遮罩。v2 或未標版的舊格式先[離線升級](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#離線升級)；點的狀態與對齊來源見[每張譜的欄位](../../../../../docs/storage-format-history/fluxdep-spectrums-v3.md#每張譜)。跟隨譜等來源再次提交才同步。
 
 有未存變更時，Open 或關窗先問 **Save**、**Don't save** 或 **Cancel**。保存失敗、Cancel 或關掉確認窗，不執行原動作。成功 Open／Save 才更新檔案路徑並清除 dirty 狀態。切頁、顯示和筆刷設定不算變更；初次開頁若發布原本缺少的結果則算。
 
-Open 回 Spectra 預覽，不自動打開編輯器。重開已有結果的 editor 使用已發布的採點和 Filter 選區，不因重開重算或重發已保存的結果；TwoTone 仍可補算當前頁的預覽。Undo、縮放和筆刷回到初值。Align／Sample 省略 IQ 不完整的 trace，完整 trace 不足兩條就停用。原生軸投影後有重複格點會阻擋編輯；已對齊的 Filter 另要求有限且可區分的 flux 座標。這些限制不是工作檔讀壞；舊點仍可出現在預覽，未編輯的已存點及選區不因重存丟失。 [`SessionService`](services/session.py) 負責在 State 和工作檔間轉換；檔案 owner 見 [ADR-0072〈分析 app 的輸出與寫回〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的輸出與寫回)。
+Open 回 Spectra 預覽，不自動打開編輯器。重開已有結果的 editor 使用已發布的採點和 Filter 選區，不因重開重算或重發已保存的結果；TwoTone 仍可補算當前頁的預覽。Undo／Redo 歷史、縮放和筆刷回到初值。Align／Sample 省略 IQ 不完整的 trace，完整 trace 不足兩條就停用。原生軸投影後有重複格點會阻擋編輯；已對齊的 Filter 另要求有限且可區分的 flux 座標。這些限制不是工作檔讀壞；舊點仍可出現在預覽，未編輯的已存點及選區不因重存丟失。 [`SessionService`](services/session.py) 負責在 State 和工作檔間轉換；檔案 owner 見 [ADR-0072〈分析 app 的輸出與寫回〉](../../../../../docs/adr/0072-module-boundaries.md#分析-app-的輸出與寫回)。
 
 ## 搜尋、版本與繪圖
 
@@ -71,7 +71,7 @@ Open 只還原 fit 參數及品質摘要，不還原過期標籤或逐點診斷�
 
 [`Controller`](controller.py) 持 State、同步 services 與 app bus；完成 owner-thread 更新才發 [`event_bus.py`](event_bus.py) 宣告的 typed facts，由 `BaseEventBus` 依 payload 型別投遞。Worker 只交付結果，預覽交付不寫 State。 [ADR-0088〈OwnerScheduler port〉](../../../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)說明 owner 序列化。
 
-[`FluxDepInteractiveOwner`](interactive.py) 持各譜的 Align、OneTone、TwoTone context，Filter 則跨譜共用。Align／Sample 缺發布結果時，首次開頁才發布初值；Filter 重開也可補新譜的遮罩。Align、Filter 或 TwoTone 不因值相同而重發；外部改線同步跟隨的 Align session 並清 Undo。採點提交一起保存原生點及 picker state。改 Type 捨棄該譜的 Align 和 Sample session、Undo 與 TwoTone 偵測快取，不讓舊 Type 的 Auto Align 結果改線。Filter 讀當下的點、對齊與格點，不快取點雲；外部變更若與 Session 分歧，下次提交用 Session。移除光譜也移除 context、顯示及遮罩；跨譜 Filter 的 Undo 若包含該譜就清掉，避免新譜同名時復活舊遮罩。畫面由 `page_status` 讀取發布進度和失敗理由。Qt 掛接與拆除見 [Fluxdep UI](ui/README.md#命令結果與拆除)。
+[`FluxDepInteractiveOwner`](interactive.py) 持各譜的 Align、OneTone、TwoTone context，Filter 則跨譜共用。Align／Sample 缺發布結果時，首次開頁才發布初值；Filter 重開也可補新譜的遮罩。Align、Filter 或 TwoTone 不因值相同而重發；外部改線同步跟隨的 Align session 並清除 Undo／Redo 歷史。採點提交一起保存原生點及 picker state。改 Type 捨棄該譜的 Align 和 Sample session（含編輯歷史）及 TwoTone 偵測快取，不讓舊 Type 的 Auto Align 結果改線。Filter 讀當下的點、對齊與格點，不快取點雲；外部變更若與 Session 分歧，下次提交用 Session。移除光譜也移除 context、顯示及遮罩；跨譜 Filter 若有該譜的遮罩，就清掉 Undo／Redo 歷史，避免新譜同名時復活舊遮罩。畫面由 `page_status` 讀取發布進度和失敗理由。Qt 掛接與拆除見 [Fluxdep UI](ui/README.md#命令結果與拆除)。
 
 ## 關窗
 

@@ -25,7 +25,7 @@ HDF5 根 attrs 為 `format=zcu.fluxdep-spectrums`、`version=3`。工作檔收�
 
 ## 整份工作的分析內容
 
-- `selection/` 可保存 `min_distance`，以及 `search_points/` 下成對的 `fluxs`、`freqs_ghz`。點雲是實際送進 Search 的座標，沒有折回一個 flux 週期，也不依現在的選區重算。
+- `selection/search_points/` 保存成對的 `fluxs`、`freqs_ghz`。點雲是實際送進 Search 的座標，沒有折回一個 flux 週期，也不依現在的選區重算。
 - `search_settings/` 保存 `database` 路徑、GHz 的 `r_f` 和 `sample_f`（若有填）、`bounds/` 下的 EJ／EC／EL 各自上下限，以及 `transitions/` 下每種躍遷的整數能級對。可以先存設定再 Search。
 - `fit/` 保存 GHz 的 `EJ`、`EC`、`EL`，可加 `best_distance` 和 `quality/`。`quality/` 保存 `mean`、`outliers`、`outlier_threshold`；`per_transition/` 保留各躍遷的 `transition` 名稱、`points` 數、選填 `mean` 與 `max` 殘差。已保存的 fit 可以來自先前的輸入，不因目前設定或選區不同而丟棄。
 
@@ -34,6 +34,8 @@ HDF5 根 attrs 為 `format=zcu.fluxdep-spectrums`、`version=3`。工作檔收�
 ## 寫入與升級
 
 Save 預設拒絕已存在的目的路徑。指定 `replace=True` 才用同目錄暫存檔原子替換；寫入失敗不修改原檔。單檔發佈不提供跨檔交易或掉電恢復。預設的無覆寫發佈需要檔案系統支援 hard link。
+
+同版舊檔的 `selection/` 若有 `min_distance` attr，開檔時忽略，不轉換遮罩或改寫原檔。Filter 依各譜的 `region_mask` 保留點，原先只因距離被排除的點會重新出現。再次存檔不寫 `min_distance`，版本仍是 v3。
 
 ### 離線升級
 

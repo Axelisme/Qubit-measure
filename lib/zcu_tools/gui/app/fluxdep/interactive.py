@@ -83,7 +83,7 @@ class OneTonePickContext:
 
     spectrum_name identifies the OneTone spectrum. plugin supplies threshold
     actions and native point results. session holds the committed threshold
-    and peak indices, with single-level undo.
+    and peak indices, with Undo and Redo.
     """
 
     spectrum_name: str
@@ -109,7 +109,8 @@ class TwoTonePickContext:
 
     spectrum_name identifies the TwoTone spectrum. plugin owns the native
     device/GHz inputs and actions. session holds committed mask and detector
-    settings. brush holds presentation settings outside the edit history.
+    settings with Undo and Redo. brush holds presentation settings outside
+    the edit history.
     """
 
     spectrum_name: str
@@ -122,7 +123,7 @@ class TwoTonePickContext:
 class CrossSelectionContext:
     """Live global Filter. read_inputs queries current grids, points and backgrounds.
 
-    plugin owns Actions. session holds regions, distance, tool and single-level Undo.
+    plugin owns Actions. session holds regions, tool and single-level Undo.
     """
 
     plugin: CrossSelectionPlugin
@@ -213,7 +214,7 @@ class FluxDepInteractivePorts:
     publish_points receives name, native device/GHz arrays and the page snapshot.
     PointsService owns native coordinate sorting. cross_selection_inputs queries the current grids,
     points and bounds, without plot backgrounds. publish_selection receives
-    raw-grid masks by name and the normalized distance; Controller owns its
+    raw-grid masks by name; Controller owns its
     single version bump and event. Publication errors propagate without rollback.
     """
 
@@ -230,7 +231,7 @@ class FluxDepInteractivePorts:
         list[str],
     ]
     cross_selection_inputs: Callable[[], CrossSelectionInputs]
-    publish_selection: Callable[[Mapping[str, NDArray[np.bool_]], float], list[str]]
+    publish_selection: Callable[[Mapping[str, NDArray[np.bool_]]], list[str]]
 
 
 class FluxDepInteractiveOwner:
@@ -440,7 +441,7 @@ class FluxDepInteractiveOwner:
             record_undo=False,
         )
         if self.current_line_pick(event.name) is context:
-            context.session.clear_undo()
+            context.session.clear_history()
 
     def _updated(self, active: ActiveInteractiveContext) -> None:
         current = (
@@ -495,7 +496,7 @@ class FluxDepInteractiveOwner:
                 change = replace(change, regions=before)
             return replace(state, regions=regions, last_change=change)
 
-        context.session.clear_undo()
+        context.session.clear_history()
         if self.current_cross_selection() is context:
             context.session.commit(drop_name, record_undo=False)
 
@@ -835,7 +836,7 @@ class FluxDepInteractiveOwner:
 
         Only spectra with points need masks. If all such spectra already have a
         mask, opening does not write to State. Reuse the same session and Undo,
-        or seed from published masks and distance.
+        or seed from published masks.
         A disposed owner, an empty cloud or unaligned points raise
         FailedPreconditionError. Invalid grids raise ValueError; off-owner calls
         raise RuntimeError.
@@ -858,7 +859,6 @@ class FluxDepInteractiveOwner:
                     for name, entry in self._state.spectrums.items()
                     if entry.region_mask is not None
                 },
-                min_distance=self._state.selection.min_distance,
             )
             self._check_begin_checkpoint(checkpoint)
             current = CrossSelectionContext(
@@ -881,9 +881,7 @@ class FluxDepInteractiveOwner:
                 and self._publication_failures.attempt(
                     "filter",
                     None,
-                    lambda: self._publish_selection(
-                        missing, self._state.selection.min_distance
-                    ),
+                    lambda: self._publish_selection(missing),
                 )
             ):
                 self._updated(active)
@@ -918,11 +916,11 @@ class FluxDepInteractiveOwner:
                 region = np.ones(published.shape, dtype=np.bool_)
             if published is None or not np.array_equal(published, region):
                 regions[name] = region
-        if regions or state.min_distance != self._state.selection.min_distance:
+        if regions:
             self._publication_failures.attempt(
                 "filter",
                 None,
-                lambda: self._publish_selection(regions, state.min_distance),
+                lambda: self._publish_selection(regions),
             )
 
     def _retire_spectrum_context(self, name: str, kind: InteractiveKind) -> None:

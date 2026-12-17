@@ -29,19 +29,6 @@ def inputs() -> CrossSelectionInputs:
     return CrossSelectionInputs((spectrum,), (), (0.0, 1.0), (4.0, 5.0))
 
 
-@pytest.mark.parametrize(
-    ("distance", "percent"), [(0.25, "25"), (0.07, "7"), (0.0412567, "4.12567")]
-)
-def test_read_only_filter_title_shows_exact_min_distance_percent(
-    inputs, distance, percent
-):
-    state = make_cross_selection_state(inputs, min_distance=distance)
-    figure = make_cross_selection_figure(inputs, state)
-
-    (axes,) = figure.axes
-    assert f"; Min distance {percent} %;" in axes.get_title()
-
-
 def test_native_builder_and_renderer_leave_state_and_caller_canvas_untouched(inputs):
     seed = make_cross_selection_state(inputs)
     state = stroke_cross_selection_state(

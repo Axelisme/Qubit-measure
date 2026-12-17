@@ -408,7 +408,7 @@ def test_spectrum_choices_keep_selection_through_edit_and_filter_events(
 
         # Publish a Filter result through its app seam while Spectra is visible.
         # The joint cloud is a (3 points), empty, then the long name (1 point).
-        ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}), 0.0)
+        ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}))
         assert driver.observe(object_name=SPECTRUM_CHOICE).text == (long_caption)
         driver.select_combo(
             "1/3 · a — TwoTone · sampled · 3 pts · 1 excluded",
@@ -531,12 +531,7 @@ def test_stage_shows_write_failure_until_next_publication(
                     object_name="fluxdep.picker.threshold",
                 )
             else:
-                if retry:
-                    driver.press_key(
-                        Qt.Key.Key_End, object_name="fluxdep.picker.min_distance"
-                    )
-                else:
-                    driver.click("Erase all")
+                driver.click("Erase all")
 
         # MainWindow borrows Controller's owner; it has no injectable publication port.
         with monkeypatch.context() as rejected:
@@ -657,7 +652,7 @@ def test_j3_failure_reopens_fit_with_the_last_published_result(
     ctrl = Controller(twotone_controller.state, interactive_background=queue.submit)
     ctrl.interactive.begin_twotone_pick("two")
     queue.jobs.pop().complete()
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
     ctrl.state.set_fit_result((5.0, 1.0, 0.5))
     win = MainWindow(ctrl)
     win.show()
@@ -900,7 +895,7 @@ def test_show_keeps_title_and_axis_labels_inside_a_1200x800_window(
     ctrl.remove_spectrum("a")
     ctrl.state.put_spectrum(replace(entry, name=identity))
     ctrl.set_active_spectrum(identity)
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
     _record_fit(ctrl, search_database_hdf5)
     win = MainWindow(ctrl)
     win.resize(1600, 1000)

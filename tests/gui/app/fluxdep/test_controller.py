@@ -59,7 +59,7 @@ def test_flux_jump_is_a_versionless_fact(cross_controller, search_database_hdf5)
     state = ctrl.state
     ctrl.link_alignment("b", "a")
     regions = full_regions(state, erased={"b": [(0, 0)]})
-    ctrl.set_selection(regions, 0.0)
+    ctrl.set_selection(regions)
     ctrl.set_fit_params(
         search_database_hdf5,
         ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2)),
@@ -144,7 +144,7 @@ def test_selection_pipeline_emits(spectrum_hdf5):
         synthetic_pick_state(ctrl.state, name),
     )
     seen = _record(ctrl, SelectionChangedPayload)
-    ctrl.set_selection(full_regions(ctrl.state), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state))
     assert ctrl.state.get_spectrum(name).region_mask is not None
     assert len(seen) == 1
 
@@ -179,7 +179,7 @@ def test_realigning_keeps_native_points_and_updates_search_inputs(
 
     ctrl.set_alignment(name, 0.0, 2.0)
     np.testing.assert_allclose(ctrl.derive_pointcloud()[0], [0.5, 1.0])
-    ctrl.set_selection(full_regions(ctrl.state, erased={name: [(3, 0), (4, 0)]}), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state, erased={name: [(3, 0), (4, 0)]}))
     before = ctrl.capture_search()
     assert ctrl.set_alignment(name, 2.0, 4.0) == ["fit"]
 
@@ -352,7 +352,7 @@ def test_standalone_export_keeps_fit_but_uses_current_alignment(tmp_path: Path) 
     path = tmp_path / "predictor.json"
 
     initial = ctrl.export_params(str(path))
-    ctrl.set_selection(full_regions(ctrl.state, erased={"s1": [(0, 0)]}), 0.0)
+    ctrl.set_selection(full_regions(ctrl.state, erased={"s1": [(0, 0)]}))
     filtered = ctrl.export_params(str(path))
     ctrl.set_alignment("s1", flux_half=0.3, flux_int=1.3)
     edited = ctrl.export_params(str(path))
@@ -409,14 +409,8 @@ def test_spectrum_rows_count_only_published_filter_exclusions(cross_controller):
     # No published mask counts as zero exclusions.
     assert excluded() == [("a", 0), ("empty", 0), ("b", 0)]
     # The points at (0.5, 4.5) in both spectra occupy cell (2, 1).
-    ctrl.set_selection(
-        full_regions(ctrl.state, erased={"a": [(2, 1)], "b": [(2, 1)]}), 0.0
-    )
+    ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)], "b": [(2, 1)]}))
     assert excluded() == [("a", 1), ("empty", 0), ("b", 1)]
     # An opening Filter does not change the published count.
     ctrl.interactive.begin_cross_selection()
     assert excluded() == [("a", 1), ("empty", 0), ("b", 1)]
-    # The joint minimum distance alone drops the two midpoint observations.
-    ctrl.set_selection(full_regions(ctrl.state), min_distance=0.9)
-    assert excluded() == [("a", 1), ("empty", 0), ("b", 1)]
-    np.testing.assert_array_equal(ctrl.selected_pointcloud()[0], [0.0, 1.0])

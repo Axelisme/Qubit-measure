@@ -115,7 +115,7 @@ def test_put_spectrum_rejects_a_prepopulated_region_without_mutation():
     st = FluxDepState()
     st.put_spectrum(_make_entry("a"))
     st.set_active("a")
-    st.set_selection({}, 0.2)
+    st.set_selection({"a": np.ones((3, 3), dtype=np.bool_)})
     stored_entry = st.get_spectrum("a")
     before_versions = st.version.snapshot()
     incoming = _make_entry("new")
@@ -129,7 +129,6 @@ def test_put_spectrum_rejects_a_prepopulated_region_without_mutation():
     assert list(st.spectrums) == ["a"]
     assert st.get_spectrum("a") is stored_entry
     assert st.active_spectrum == "a"
-    assert st.selection.min_distance == 0.2
     assert st.version.snapshot() == before_versions
 
 
@@ -352,7 +351,7 @@ def test_republishing_points_and_alignment_leaves_the_published_region_unchanged
     assert state.get_spectrum("a").region_mask is None
     area = np.ones((3, 3), dtype=np.bool_)
     area[1, 2] = False
-    state.set_selection({"a": area}, 0.1)
+    state.set_selection({"a": area})
     selection_version = state.version.get(SELECTION_VERSION_KEY)
 
     state.set_points(
@@ -365,7 +364,6 @@ def test_republishing_points_and_alignment_leaves_the_published_region_unchanged
     )
 
     np.testing.assert_array_equal(state.get_spectrum("a").region_mask, area)
-    assert state.selection.min_distance == 0.1
     assert state.version.get(SELECTION_VERSION_KEY) == selection_version
 
 
@@ -378,7 +376,7 @@ def test_set_selection_bumps_selection():
         synthetic_pick_state(st, "a"),
     )
     region = np.eye(3, dtype=np.bool_)
-    st.set_selection({"a": region}, 0.0)
+    st.set_selection({"a": region})
     assert st.version.get(SELECTION_VERSION_KEY) == 1
     region[:] = False
     np.testing.assert_array_equal(
@@ -412,7 +410,7 @@ def test_rejecting_one_invalid_grid_publishes_no_regions(invalid):
     st = _three_point_state()
     before = st.version.snapshot()
     with pytest.raises(ValueError, match="region mask"):
-        st.set_selection({"a": np.ones((3, 3), dtype=np.bool_), "b": invalid}, 0.1)
+        st.set_selection({"a": np.ones((3, 3), dtype=np.bool_), "b": invalid})
     assert st.get_spectrum("a").region_mask is None
     assert st.get_spectrum("b").region_mask is None
     assert st.version.snapshot() == before

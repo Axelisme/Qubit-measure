@@ -267,17 +267,18 @@ def macro_benches(
 
     # fit_spectrum benchmark.
     if not quick:
+        from zcu_tools.analysis.fluxdep.search import SpectrumPoints
+
         p0, p1, p2 = true_params
         init: tuple[float, float, float] = (p0 * 1.02, p1 * 1.02, p2 * 1.02)
-        t0 = time.perf_counter()
-        fit = fit_spectrum(
+        points = SpectrumPoints(
             fluxs,
             freqs,
-            init,
-            transitions,
-            (EJb, ECb, ELb),
-            maxfun=80,
+            float(fluxs[1] - fluxs[0]),
+            (float(freqs.min()) - 0.25, float(freqs.max()) + 0.25),
         )
+        t0 = time.perf_counter()
+        fit = fit_spectrum([points], init, transitions, (EJb, ECb, ELb))
         dt = time.perf_counter() - t0
         err = max(abs(f - tp) / tp for f, tp in zip(fit, true_params, strict=False))
         out["fit_spectrum"] = {"time": dt, "best": list(fit), "max_rel_err": err}

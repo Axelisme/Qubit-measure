@@ -6,8 +6,6 @@ import logging
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import replace
-from decimal import Decimal, DecimalException
-from math import isfinite
 
 import numpy as np
 from matplotlib.backend_bases import MouseButton, MouseEvent
@@ -21,7 +19,6 @@ from zcu_tools.analysis.fluxdep.cross_selection import (
     CrossSelectionView,
     analyze_cross_selection,
     project_cross_selection,
-    set_cross_selection_distance,
 )
 from zcu_tools.analysis.fluxdep.stroke import (
     BrushMode,
@@ -33,12 +30,8 @@ from zcu_tools.gui.app.fluxdep.interactive import CrossSelectionContext
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.ports import BackgroundError
-from zcu_tools.gui.widgets.input_feedback import RejectionLineEdit
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
-from zcu_tools.plotting.fluxdep.cross_selection import (
-    CrossSelectionPlot,
-    min_distance_percent_text,
-)
+from zcu_tools.plotting.fluxdep.cross_selection import CrossSelectionPlot
 
 from ._spectrum_keys import SpectrumKeys
 from ._spectrum_toolbar import SpectrumToolActions, SpectrumToolbar
@@ -46,8 +39,6 @@ from ._spectrum_view import NavigationTool, SpectrumView, control_held
 from .base import InteractiveMplWidget, picker_object_name
 
 logger = logging.getLogger(__name__)
-
-_DISTANCE_STEPS_PER_FRACTION = 1000
 
 CrossSelectionPreviewSubmitter = Callable[
     [
@@ -62,7 +53,7 @@ CrossSelectionPreviewSubmitter = Callable[
 class SelectorWidget(InteractiveMplWidget):
     """View of one context, never a second committed selection/filter mask.
 
-    Controls commit through shared Actions and Session.undo; the owner publishes.
+    Controls edit through shared Actions and Session history; the owner publishes.
     Canvas press captures width/mode; release commits one complete stroke,
     including an outside-axes release. Move is pointer-only preview.
     """
@@ -79,7 +70,7 @@ class SelectorWidget(InteractiveMplWidget):
         None submit_preview creates an owned runner for debounced projections.
         Injected submitter delivers on owner loop; caller owns external cleanup.
         Success/error must match current numerical snapshot/generation, attached
-        widget and open input. Tool-only changes reproject without downsampling.
+        widget and open input. Tool-only changes reproject without recomputing kept points.
         Closed context raises FailedPreconditionError. Detach transfers no app
         ownership and does not cancel its session. Construct/use on the Qt owner.
         """
@@ -97,6 +88,7 @@ class SelectorWidget(InteractiveMplWidget):
         self._view: CrossSelectionView | None = None
         self._observed = context.session.snapshot()
         self._previous: CrossSelectionState | None = None
+        self._undoing_edit = False
         self._vertices: list[BrushPoint] = []
         self._gesture_width = 0.0
         self._gesture_mode: BrushMode = self._observed.mode
@@ -121,6 +113,7 @@ class SelectorWidget(InteractiveMplWidget):
                 choose_navigation=self._choose_navigation,
                 reset_view=lambda: self._spectrum_view.reset(),
                 undo=self._undo_edit,
+                redo=self._redo_edit,
                 erase_all=lambda: context.plugin.erase_all.execute(
                     context.session, None
                 ),
@@ -136,7 +129,6 @@ class SelectorWidget(InteractiveMplWidget):
             "scroll_event", self._scope.callback(self._scroll)
         )
         self._scope.add_cleanup(lambda: self.canvas.mpl_disconnect(connection))
-        self._build_distance_controls()
         self._show_changes = QtWidgets.QCheckBox("Show changes")
         self._show_changes.setAccessibleName("Show changes")
         self._show_changes.setChecked(show_changes)
@@ -295,83 +287,6 @@ class SelectorWidget(InteractiveMplWidget):
         """
         self.quiesce()
 
-    def _build_distance_controls(self) -> None:
-        self._distance_moved = False
-        self._distance = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        self._distance.setRange(0, _DISTANCE_STEPS_PER_FRACTION // 10)
-        self._distance.setAccessibleName("Min distance")
-        self._distance.setObjectName(picker_object_name("min_distance"))
-        self._distance_percent = RejectionLineEdit(
-            "Min distance as a percentage of the normalized joint range."
-        )
-        self._distance_percent.setAccessibleName("Min distance (%)")
-        self._distance_percent.setObjectName(picker_object_name("min_distance_percent"))
-        self._distance_percent.setFixedWidth(68)
-        label = QtWidgets.QLabel("Min distance")
-        label.setBuddy(self._distance_percent)
-        row = QtWidgets.QHBoxLayout()
-        row.addWidget(self._distance, stretch=1)
-        row.addWidget(self._distance_percent)
-        row.addWidget(QtWidgets.QLabel("%"))
-        self.controls_layout.addWidget(label)
-        self.controls_layout.addLayout(row)
-        self.bind_commit_slider(
-            self._distance,
-            preview=self._preview_distance,
-            commit=lambda value: self._commit_distance(
-                value / _DISTANCE_STEPS_PER_FRACTION
-            ),
-        )
-        self._scope.connect(self._distance.sliderReleased, self._finish_distance_drag)
-        self._scope.connect(self._distance_percent.editingFinished, self._edit_distance)
-
-    def _edit_distance(self) -> None:
-        field = self._distance_percent
-        if not field.isModified() or not self._input_open():
-            return
-        field.setModified(False)
-        try:
-            percent = Decimal(field.text().strip())
-            if not percent.is_finite() or percent < 0:
-                raise ValueError
-            distance = float(percent.scaleb(-2))
-            if not isfinite(distance):
-                raise ValueError
-        except (DecimalException, ValueError):
-            field.set_rejection("Enter a finite nonnegative percentage.")
-            return
-        self._commit_distance(distance)
-
-    def _commit_distance(self, distance: float) -> None:
-        context = self._context
-        self._execute(
-            lambda: context.plugin.set_min_distance.execute(context.session, distance)
-        )
-        if self._input_open():
-            # A no-op commit may not emit a Session notification.
-            self._project_distance(context.session.snapshot().min_distance)
-
-    def _project_distance(self, distance: float) -> None:
-        # Clamp only the handle; the field represents the exact committed fraction.
-        max_distance = self._distance.maximum() / _DISTANCE_STEPS_PER_FRACTION
-        position = round(min(distance, max_distance) * _DISTANCE_STEPS_PER_FRACTION)
-        with QtCore.QSignalBlocker(self._distance):
-            self._distance.setValue(position)
-        self._show_distance_percent(distance)
-
-    def _show_distance_percent(self, distance: float) -> None:
-        self._distance_percent.setText(min_distance_percent_text(distance))
-        self._distance_percent.set_rejection(None)
-
-    def _finish_distance_drag(self) -> None:
-        moved = self._distance_moved
-        self._distance_moved = False
-        # Qt emits no valueChanged if the handle returns to the starting tick.
-        # Commit that tick only after a real move, not a press on a rounded handle.
-        position = self._distance.sliderPosition()
-        if moved and position == self._distance.value():
-            self._commit_distance(position / _DISTANCE_STEPS_PER_FRACTION)
-
     def _choose_navigation(self, tool: NavigationTool) -> None:
         self._navigation_tool = tool
         self._discard_stroke()
@@ -392,7 +307,15 @@ class SelectorWidget(InteractiveMplWidget):
 
     def _undo_edit(self) -> None:
         self._discard_stroke()
-        self._context.session.undo()
+        self._undoing_edit = True
+        try:
+            self._context.session.undo()
+        finally:
+            self._undoing_edit = False
+
+    def _redo_edit(self) -> None:
+        self._discard_stroke()
+        self._context.session.redo()
 
     def _discard_stroke(self) -> None:
         self._vertices.clear()
@@ -417,7 +340,6 @@ class SelectorWidget(InteractiveMplWidget):
             self._view = None
             self._vertices.clear()
             self._render_pointer()
-            self._project_distance(self._observed.min_distance)
             for control in self.findChildren(QtWidgets.QWidget):
                 control.setEnabled(False)
             return False
@@ -437,15 +359,14 @@ class SelectorWidget(InteractiveMplWidget):
             self._reproject_controls()
             self._status.setText(str(exc))
 
-    def _reproject_controls(self, *, project_distance: bool = True) -> None:
+    def _reproject_controls(self) -> None:
         state = self._context.session.snapshot()
-        if project_distance:
-            self._project_distance(state.min_distance)
         self._toolbar.project(
             state.mode,
             state.width,
             navigating=self._navigation_tool is not None,
             can_undo=self._context.session.can_undo(),
+            can_redo=self._context.session.can_redo(),
         )
 
     def _show_committed(self) -> None:
@@ -454,12 +375,10 @@ class SelectorWidget(InteractiveMplWidget):
         state = self._context.session.snapshot()
         changed = not _same_analysis(state, self._observed)
         if changed:
-            # Analysis Actions create Undo; Undo consumes it before notifying.
-            forward = self._context.session.can_undo()
-            self._previous = None if forward else self._observed
-        distance_changed = state.min_distance != self._observed.min_distance
+            # Show changes uses the reverted gesture for Undo and the saved one for Redo.
+            self._previous = self._observed if self._undoing_edit else None
         self._observed = state
-        self._reproject_controls(project_distance=distance_changed)
+        self._reproject_controls()
         if changed:
             self._schedule_preview()
         elif self._view is not None:
@@ -472,12 +391,6 @@ class SelectorWidget(InteractiveMplWidget):
         self._view = replace(
             view, state=replace(view.state, width=state.width, mode=state.mode)
         )
-
-    def _preview_distance(self, position: int) -> None:
-        self._distance_moved = True
-        if self._input_open():
-            self._show_distance_percent(position / _DISTANCE_STEPS_PER_FRACTION)
-            self._schedule_preview()
 
     def _schedule_preview(self) -> None:
         self._generation += 1
@@ -504,8 +417,6 @@ class SelectorWidget(InteractiveMplWidget):
         generation = self._generation
         state = self._context.session.snapshot()
         previous = deepcopy(self._previous)
-        position = self._distance.sliderPosition()
-        dragging = position != self._distance.value()
 
         def current() -> bool:
             return (
@@ -517,7 +428,7 @@ class SelectorWidget(InteractiveMplWidget):
         def done(view: CrossSelectionView) -> None:
             if not current():
                 return
-            # Tool-only updates do not rerun downsampling; display their latest fields.
+            # Tool-only updates do not recalculate kept points; display the latest tool.
             self._update_preview_tool(deepcopy(view), self._context.session.snapshot())
             self._render()
             self._render_erased_area()
@@ -538,11 +449,6 @@ class SelectorWidget(InteractiveMplWidget):
             self._update_plot(inputs)
 
             def compute() -> CrossSelectionView:
-                if dragging:
-                    proposed = set_cross_selection_distance(
-                        inputs, state, position / _DISTANCE_STEPS_PER_FRACTION
-                    )
-                    return project_cross_selection(inputs, proposed)
                 return project_cross_selection(inputs, state, previous=previous)
 
             self._submit_preview(
@@ -608,17 +514,13 @@ class SelectorWidget(InteractiveMplWidget):
 
 
 def _same_analysis(first: CrossSelectionState, second: CrossSelectionState) -> bool:
-    if not (
-        _same_regions(first.regions, second.regions)
-        and first.min_distance == second.min_distance
-    ):
+    if not _same_regions(first.regions, second.regions):
         return False
     a, b = first.last_change, second.last_change
     if a is None or b is None:
         return a is b
     return (
         _same_regions(a.regions, b.regions)
-        and a.min_distance == b.min_distance
         and a.vertices == b.vertices
         and a.width == b.width
     )

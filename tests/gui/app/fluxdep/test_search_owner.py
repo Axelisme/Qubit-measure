@@ -139,7 +139,7 @@ def test_changed_input_rejects_success(search_case, mutation):
     ctrl.bus.subscribe(FitChangedPayload, facts.append)
     token = ctrl.search.start()
     if mutation == "selection":
-        ctrl.set_selection(full_regions(ctrl.state), 0.0)
+        ctrl.set_selection(full_regions(ctrl.state))
     elif mutation == "fit":
         fit = ctrl.state.fit
         ctrl.set_fit_params(
@@ -384,9 +384,7 @@ def test_search_panel_observes_app_start_progress_cancel_and_reopen(qapp, search
     from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
 
     ctrl, bg, owner, progress, _result = search_case
-    ctrl.set_selection(
-        full_regions(ctrl.state), 0.0
-    )  # a published Filter unlocks Search
+    ctrl.set_selection(full_regions(ctrl.state))  # a published Filter unlocks Search
     panel = AnalyzePanelWidget(ctrl)
     panel.show()
     panel.show_tab("search")
