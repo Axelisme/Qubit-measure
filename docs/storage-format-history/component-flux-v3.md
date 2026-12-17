@@ -21,6 +21,10 @@ components:
 這是相關欄位節錄，不是完整可載入文件。
 未校準形狀為 `{offset: null, period: {}}`。Offset、signed period、缺值的換算及 `flux_dev` 的用途見 [ADR-0082〈Component 保存 offset 與 signed periods〉](../adr/0082-component-flux-frame.md#component-保存-offset-與-signed-periods)。
 
+## 2026-12-17：Measure 寫回的方向與 offset 分支
+
+Measure 的 fluxdep 寫回改用已存校準決定方向與整數分支，見 [ADR-0082〈量測 writeback 與獨立分析匯出〉](../adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)。格式與升級鏈都不變。舊 v3 檔案照讀，原 offset 不改寫，也不要求位於 [0, 0.5]。
+
 ## 保留 v2 的歷史語義
 
 [V2 歷程](component-flux.md) 保存 main 的每台儀器 `{half, integer, period}` 與 `flux_source`。

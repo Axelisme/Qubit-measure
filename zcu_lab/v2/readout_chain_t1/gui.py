@@ -4,7 +4,6 @@ import logging
 from copy import deepcopy
 from pathlib import Path
 
-from zcu_tools.analysis.readout_chain_t1 import IntervalBound
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.records import RunRecord
@@ -24,7 +23,7 @@ from zcu_tools.resources.entry import RoleResolutionError
 from zcu_lab.v2.support.flux import record_flux_frame
 from zcu_lab.v2.support.measure.record_frame import captured_qubit_flux
 
-from ._report import EF_WARNING, IntervalReport
+from ._report import FittedValueReport
 from .core import (
     ReadoutChainT1Analysis,
     ReadoutChainT1Cfg,
@@ -51,34 +50,20 @@ def _summary_lines(source: _Run) -> tuple[str, ...]:
     return () if cfg is None else (f"Reps × Rounds: {cfg.reps} × {cfg.rounds}",)
 
 
-def _interval_proposal(
+def _parameter_proposal(
     target: str,
-    label: str,
-    unit: str,
-    interval: IntervalReport,
-    status: str,
-) -> ParameterWriteback | None:
-    match interval.bound, interval.low, interval.high:
-        case IntervalBound.TWO_SIDED_68, float(low), float(high):
-            stderr = (high - low) / 2
-        case IntervalBound.UPPER_95, None, float(high):
-            stderr = None
-            upper_limit = f"{high:#.3g}".removesuffix(".")
-            unit += f"; point estimate; one-sided 95% upper limit {upper_limit}"
-        case IntervalBound.LOWER_95 | IntervalBound.NOT_DETERMINED, _, _:
-            return None
-        case _:
-            raise ValueError(
-                f"{target}: interval endpoints do not match {interval.bound}"
-            )
-    description = f"{label} ({unit}) — {status}"
+    description: str,
+    value: FittedValueReport,
+    *,
+    selected: bool = True,
+) -> ParameterWriteback:
     return ParameterWriteback(
         target_name=target,
         description=description,
         note=description,
-        proposed_value=interval.estimate,
-        stderr=stderr,
-        selected=interval.bound == IntervalBound.TWO_SIDED_68,
+        proposed_value=value.estimate,
+        stderr=value.stderr,
+        selected=selected,
     )
 
 
@@ -87,33 +72,38 @@ def _writeback(
 ) -> list[WritebackItem]:
     result = req.analyze_result
     status = result.status_text
-    t1 = _interval_proposal("$qubit.t1", "T1", "µs", result.t1_us, status)
-    items: list[WritebackItem] = [] if t1 is None else [t1]
-    population_status = f"{status}; {EF_WARNING}" if result.ef_not_separable else status
+    select_t1 = result.t1_us.stderr <= result.t1_us.estimate
+    items: list[WritebackItem] = [
+        _parameter_proposal(
+            "$qubit.t1", f"T1 (µs) — {status}", result.t1_us, selected=select_t1
+        ),
+    ]
     p = result.thermal_populations
-    # Persistent targets: $qubit.ext.thermal_e_population, $qubit.ext.thermal_f_population.
-    for label, interval in (("e", p.e), ("f", p.f)):
-        if interval is not None:
-            proposal = _interval_proposal(
-                f"$qubit.ext.thermal_{label}_population",
-                f"Thermal {label} population",
-                "fraction",
-                interval,
-                population_status,
+    items.append(
+        _parameter_proposal(
+            "$qubit.ext.thermal_e_population",
+            f"Thermal e population (fraction) — {status}",
+            p.e,
+        )
+    )
+    if p.f is not None:
+        items.append(
+            _parameter_proposal(
+                "$qubit.ext.thermal_f_population",
+                f"Thermal f population (fraction) — {status}",
+                p.f,
             )
-            if proposal is not None:
-                items.append(proposal)
-    if t1 is not None:
-        sample = _t1_sample(req, t1.stderr)
-        if sample is not None:
-            items.append(sample)
+        )
+    sample = _t1_sample(req, selected=select_t1)
+    if sample is not None:
+        items.append(sample)
     return items
 
 
 def _t1_sample(
-    req: WritebackRequest[_Run, ReadoutChainT1Analysis], stderr: float | None
+    req: WritebackRequest[_Run, ReadoutChainT1Analysis], *, selected: bool
 ) -> RecordWriteback | None:
-    """Propose the point estimate and its uncertainty using fixed Run sources."""
+    """Propose the lifetime and standard error at the bias captured by Run."""
     metadata = RunMetadataContent(req.run_result.metadata)
     if metadata.device_snapshot is None:
         logging.warning("no device snapshot")
@@ -130,22 +120,18 @@ def _t1_sample(
 
     devices = deepcopy(dict(metadata.device_snapshot))
     result = req.analyze_result
-    description = f"T1 record at the captured bias — {result.status_text}"
+    description = f"T1 record at the captured bias (µs) — {result.status_text}"
     return RecordWriteback(
         target_name=qubit,
         description=description,
         note=description,
+        selected=selected,
         record={
             "devices": {name: info for name, info in devices.items()},
             "flux_frame": record_flux_frame(captured_qubit_flux(parameters), devices),
             "experiment": metadata.experiment,
             "t1_us": result.t1_us.estimate,
-            "t1_err_us": stderr,
-            "t1_upper95_us": (
-                result.t1_us.high
-                if result.t1_us.bound == IntervalBound.UPPER_95
-                else None
-            ),
+            "t1_err_us": result.t1_us.stderr,
         },
     )
 

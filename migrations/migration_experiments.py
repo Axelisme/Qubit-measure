@@ -92,9 +92,6 @@ from zcu_lab.v2.twotone.reset.single_tone.freq import (
 from zcu_lab.v2.twotone.reset.single_tone.length import (
     core as twotone_reset_single_tone_length,
 )
-from zcu_lab.v2.twotone.ro_optimize.auto import (
-    core as twotone_ro_optimize_auto_optimize,
-)
 from zcu_lab.v2.twotone.ro_optimize.freq import core as twotone_ro_optimize_freq
 from zcu_lab.v2.twotone.ro_optimize.freq_gain import (
     core as twotone_ro_optimize_freq_gain,
@@ -227,7 +224,6 @@ MIGRATION_EXPERIMENTS = (
     _declaration(twotone_reset_rabi_check.RabiCheckExp.AXES_SPEC),
     _declaration(twotone_reset_single_tone_freq.FreqExp.AXES_SPEC),
     _declaration(twotone_reset_single_tone_length.LengthExp.AXES_SPEC),
-    _declaration(twotone_ro_optimize_auto_optimize.AutoOptExp.AXES_SPEC),
     _declaration(twotone_ro_optimize_freq.FreqExp.AXES_SPEC),
     _declaration(
         twotone_ro_optimize_freq_gain.FreqGainExp.AXES_SPEC,

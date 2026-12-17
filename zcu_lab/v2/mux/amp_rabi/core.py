@@ -100,6 +100,7 @@ from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import round_zcu_gain, sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
+    RangeCfg,
     Reset,
     ResetCfg,
     TimelineBuilder,
@@ -124,7 +125,6 @@ from zcu_lab.v2.support.mux import (
 from zcu_lab.v2.support.mux_persistence import mux_rabi_spec
 from zcu_lab.v2.support.mux_sweep_cfg import (
     MuxDriveToneCfg,
-    ToneRangeCfg,
     validate_mux_scan,
 )
 
@@ -176,7 +176,7 @@ class MuxAmpRabiToneCfg(MuxDriveToneCfg):
     """One named drive and its independent gain bounds in gain a.u.."""
 
     gain: Annotated[
-        ToneRangeCfg | None,
+        RangeCfg | None,
         FieldMeta(
             label="Gain",
             unit="a.u.",
@@ -184,7 +184,7 @@ class MuxAmpRabiToneCfg(MuxDriveToneCfg):
         ),
     ] = None
 
-    def require_gain(self) -> ToneRangeCfg:
+    def require_gain(self) -> RangeCfg:
         """Return active gain bounds, or raise ValueError naming this tone."""
         if self.gain is None:
             raise ValueError(f"{self.name}: active tone requires gain")

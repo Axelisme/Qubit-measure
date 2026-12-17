@@ -73,6 +73,8 @@ in µs. Its legend gives the window and that cell's measured r².
 
 ## Next step
 
+To tune frequency, gain and length together, open [Readout auto tuning](../auto/guide.md).
+
 Look at the peak and its neighbors before accepting. If the pick sits at an
 endpoint, widen the range and sweep again.
 
@@ -91,6 +93,6 @@ not correlate it with the next. Simulation did not test nearly flat peaks or
 peaks at a sweep boundary. The model and selected settings were not tested on
 hardware.
 
-See the [smoothing rule](../readout_tune_power/guide.md#read-the-figures)
-and the [model assumptions and limits](../readout_tune_power/guide.md#research-results-and-limits)
+See the [smoothing rule](../power/guide.md#read-the-figures)
+and the [model assumptions and limits](../power/guide.md#research-results-and-limits)
 in the power guide.

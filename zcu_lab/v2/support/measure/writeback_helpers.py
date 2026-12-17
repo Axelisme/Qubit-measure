@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import TYPE_CHECKING, Protocol
 
-from zcu_tools.analysis.flux import DevicePeriod, offset_for_flux
+from zcu_tools.analysis.flux import DevicePeriod, calibrate_device
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.core.element import ElementIdentity
 from zcu_tools.experiment.metadata import RunMetadataContent
@@ -191,14 +191,16 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxPickResult](
     zero. Simultaneous scans do not prevent independent period calibration.
     Alias and source failures propagate.
 
-    flux.period.<device_name> uses the fitted magnitude and stored direction,
-    initially positive. flux.offset is selected by default and places the fitted
-    half at flux 0.5, subtracting other calibrated devices' Run-start biases.
-    Its note lists each present other bias, native unit and flux contribution,
-    including zero; without other biases the note is None. The scanned device's
-    Run-start value is replaced by the fitted half, never counted twice.
-    The ordinary record stores raw native
-    half/integer/positive period, device, the complete connected-device snapshot,
+    Propose flux.period.<device_name> and the default-selected flux.offset
+    using the direction and branch rules in calibrate_device. Only proposals
+    with compared_offsets have a period note. It lists both direction offsets
+    and the stored offset, or states that there was no stored offset to compare.
+    The offset note lists each present other device's Run-start bias, native
+    unit and flux contribution, including zero; without other biases the note
+    is None. The fitted half replaces the scanned device's Run-start value.
+
+    The ordinary record stores raw native half/integer/positive period,
+    device, the complete connected-device snapshot,
     and the original captured flux_frame, never the new calibration. Neither
     inputs nor live parameters/devices are read or changed at acceptance.
     """
@@ -221,15 +223,20 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxPickResult](
             period=abs(picked.flx_period),
         )
         frame = record_flux_frame(component.flux, devices)
-        previous_period = component.flux.period.get(device_name, 1.0)
-        period = math.copysign(fitted.period, previous_period)
         periods = {
-            name: DevicePeriod(value)
-            for name, value in {**component.flux.period, device_name: period}.items()
+            name: DevicePeriod(value) for name, value in component.flux.period.items()
         }
-        values = snapshot_numeric_values(devices, periods)
-        offset = offset_for_flux(
-            periods, {**values, device_name: fitted.half}, flux=0.5
+        values = snapshot_numeric_values(
+            devices, dict.fromkeys((*periods, device_name))
+        )
+        stored_offset = component.flux.offset
+        calibration = calibrate_device(
+            periods,
+            values,
+            device_name=device_name,
+            half=fitted.half,
+            period=fitted.period,
+            offset=stored_offset,
         )
         contributions = [
             f"{name} Run-start value = {value:.6g} "
@@ -240,17 +247,27 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxPickResult](
         ]
     except ValueError as error:
         raise ValueError(f"{target!r}: {error}") from error
+    direction_note = None
+    if calibration.compared_offsets is not None:
+        positive, negative = calibration.compared_offsets
+        reason = (
+            "Direction assumed positive, no stored offset to compare"
+            if stored_offset is None
+            else f"Direction chosen from the stored offset {stored_offset:.6g}"
+        )
+        direction_note = f"{reason}: + gives {positive:.6g}, - gives {negative:.6g}."
     return [
         ParameterWriteback(
             target_name=f"{target}.flux.period.{device_name}",
             description="Signed period (native DC units per flux quantum)",
-            proposed_value=period,
+            proposed_value=calibration.period,
+            note=direction_note,
             element=element,
         ),
         ParameterWriteback(
             target_name=f"{target}.flux.offset",
             description="Zero-output flux offset (flux quanta)",
-            proposed_value=offset,
+            proposed_value=calibration.offset,
             selected=True,
             note="; ".join(contributions) or None,
             element=element,
