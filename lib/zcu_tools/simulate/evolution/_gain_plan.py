@@ -20,6 +20,9 @@ from .workplan import (
     WorkPlan,
 )
 
+# Cutoffs 2 and 3 in the same work units as a CF4 step's two exponentials.
+SAMBE_BUILD_WORK = 0.5 * (5**3 + 7**3)
+
 
 def period_builder(
     model: SecularModel, port: int, frequency: float, gain: float
@@ -27,7 +30,7 @@ def period_builder(
     """Select one constant-tone builder and retain its CF4 work ceiling.
 
     Carriers at or above 1 GHz use dense DOP853. Below that, calibrated
-    cutoff-2/3 Sambe eigensolves cost 234 N-cubed units and must beat CF4's
+    cutoff-2/3 Sambe eigensolves must beat CF4's
     coarse plus first-fine estimate. A declined Sambe numerical certificate
     uses independent CF4, never gain anchors. No density or scheduling enters.
     """
@@ -39,7 +42,7 @@ def period_builder(
     )
     coarse = coarse_count(1.5 * width / abs(frequency))
     work = float(coarse + finer_count(coarse))
-    return PeriodBuilder("sambe" if work > 234.0 else "cf4", work)
+    return PeriodBuilder("sambe" if work > SAMBE_BUILD_WORK else "cf4", work)
 
 
 def period_gain_coordinates(
