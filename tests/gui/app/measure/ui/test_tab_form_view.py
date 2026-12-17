@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from dataclasses import asdict, replace
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -52,7 +53,7 @@ from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.control_identity import ControlIdentity
 from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.form_adapter import Form, FormContext
-from zcu_tools.gui.session.types import SessionEnv
+from zcu_tools.gui.session.types import ContextReadiness, SessionEnv
 from zcu_tools.gui.widgets.form import FormEditor
 from zcu_tools.resources.context.library import (
     ComponentLibrary,
@@ -576,8 +577,14 @@ def click_defaults(driver: ComponentDriver, confirmation: Path) -> None:
 
 
 @pytest.fixture
-def live_bias_window(tmp_path, qapp: QApplication):
-    application = Fixture(headless=True, project_root=str(tmp_path / "live-bias"))
+def live_bias_window(
+    tmp_path: Path, qapp: QApplication, request: pytest.FixtureRequest
+):
+    application = Fixture(
+        headless=True,
+        project_root=str(tmp_path / "live-bias"),
+        empty_project=getattr(request, "param", False),
+    )
     application.registry.register("live-bias", LiveBiasAdapter)
     ctrl = application.ctrl
     bias = SnapshotDevice()
@@ -589,7 +596,7 @@ def live_bias_window(tmp_path, qapp: QApplication):
     window.resize(1100, 800)
     window.show()
     try:
-        yield window, ctrl, bias
+        yield window, ctrl, bias, tab
     finally:
         application.stop()
         ctrl.tab_control.close_tab(tab)
@@ -603,7 +610,7 @@ def live_bias_window(tmp_path, qapp: QApplication):
 def test_live_device_form_actions_with_component_driver(
     live_bias_window, tmp_path: Path, situation: str
 ) -> None:
-    window, ctrl, bias = live_bias_window
+    window, ctrl, bias, _ = live_bias_window
     driver = ComponentDriver(window)
     images = Path(os.environ.get("LIVE_BIAS_UI_EVIDENCE", str(tmp_path))) / situation
     images.mkdir(parents=True, exist_ok=True)
@@ -635,14 +642,82 @@ def test_live_device_form_actions_with_component_driver(
     else:
         with ctrl.session_services.runner.inline(other_hardware_operation("run")):
             driver.click("Refresh")
-        title, message = "Refresh sources failed", "run is active for 'other'"
+        title = "Refresh sources failed"
+        message = "Cannot read connected devices: run is active for 'other'."
     dialog = driver.dialog(title)
     dialog.screenshot(images / "02-error.png")
-    assert any(message in item.text for item in dialog.visible().widgets)
+    assert any(message == item.text for item in dialog.visible().widgets)
     dialog.click("OK")
     driver.screenshot(images / "03-form.png")
     assert float(driver.observe(object_name=start).text) == 0.0
     assert driver.observe(object_name=local_field).text == "-"
+
+
+@pytest.mark.parametrize("live_bias_window", [True], indirect=True, ids=["empty"])
+@pytest.mark.parametrize("action", ["Refresh", "Defaults"])
+@pytest.mark.parametrize("situation", ["success", "read-failure", "occupied"])
+def test_empty_context_reads_before_form_actions(
+    live_bias_window, tmp_path: Path, action: str, situation: str
+) -> None:
+    window, ctrl, bias, tab = live_bias_window
+    assert ctrl.get_session_env().readiness is ContextReadiness.EMPTY
+    driver = ComponentDriver(window)
+    cfg = ctrl.cfg_resources.lookup(tab)
+    sources_before = cfg.env
+    input_before = cfg.input
+    assert bias.events == ["read"]  # Registration only; opening the tab did not read.
+    bias.events.clear()
+    bias.value = 0.75
+
+    field = "form.input.sweep.stop"
+    fold = "form.fold.sweep"
+    if driver.observe(object_name=fold).text.startswith("▸"):
+        driver.click(object_name=fold)
+    if situation != "success":
+        driver.enter_text(object_name=field, value="-", commit=False)
+    if situation == "read-failure":
+        bias.read_failure = OSError("synthetic timeout")
+
+    hold = (
+        ctrl.session_services.runner.inline(other_hardware_operation("run"))
+        if situation == "occupied"
+        else nullcontext()
+    )
+    with hold:
+        if action == "Defaults":
+            click_defaults(driver, tmp_path / "confirm.png")
+        else:
+            driver.click("Refresh")
+
+    assert bias.events == ([] if situation == "occupied" else ["read"])
+    if situation == "success":
+        assert cfg.env is not sources_before
+        assert cfg.env.devices["bias"].model_dump()["value"] == 0.75
+        if action == "Refresh":
+            assert cfg.input.data == input_before.data
+            assert cfg.input.selections == input_before.selections
+        else:
+            assert cfg.input.data["sweep"] == {
+                "kind": "linrange",
+                "start": 0.75,
+                "stop": 2.0,
+                "n": 3,
+            }
+        return
+
+    title = "Refresh sources failed" if action == "Refresh" else "Reset config failed"
+    message = (
+        "Device 'bias' read failed: synthetic timeout"
+        if situation == "read-failure"
+        else "run is active for 'other'"
+    )
+    dialog = driver.dialog(title)
+    assert any(message in item.text for item in dialog.visible().widgets)
+    dialog.click("OK")
+    assert cfg.env is sources_before
+    assert cfg.input.data == input_before.data
+    assert cfg.input.selections == input_before.selections
+    assert driver.observe(object_name=field).text == "-"
 
 
 def test_detach_stops_following_the_resource(

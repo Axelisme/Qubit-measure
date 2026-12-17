@@ -53,8 +53,31 @@ class OperationKind(str, Enum):
     DEVICE = "device"
 
 
+@dataclass(frozen=True)
+class HardwareHolder:
+    """Lease holder identified by its operation wire kind and its owner ID."""
+
+    kind: str
+    owner_id: str
+
+
 class OperationConflictError(FailedPreconditionError):
-    """Raised when a hardware operation conflicts with an active operation."""
+    """Hardware operation rejected because another operation is active.
+
+    Supply the user-facing message and optional stable reason code. A rejection
+    against a specific hardware lease also carries its holder; otherwise
+    `holder` is None.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason_code: str = "",
+        holder: HardwareHolder | None = None,
+    ) -> None:
+        super().__init__(message, reason_code=reason_code)
+        self.holder = holder
 
 
 class ExclusionGate(Protocol):
@@ -68,7 +91,8 @@ class ExclusionGate(Protocol):
 
     def ensure_can_start(self, kind: str, *, resource_id: str | None = None) -> None:
         """Fail-fast: raise ``OperationConflictError`` if an active lease
-        conflicts with ``kind`` (called before the handle is opened).
+        conflicts with ``kind`` (called before the handle is opened). The error
+        carries the holder for a rejection against a specific hardware lease.
 
         ``resource_id`` scopes the conflict for resource-keyed kinds: two device
         mutations conflict only when they target the *same* device, so different

@@ -735,7 +735,8 @@ class DeviceService:
 
         Call on the session owner thread; driver I/O blocks that thread. Return
         immediately if no devices are connected. An active Run, workflow or
-        device operation raises OperationConflictError (device_busy) before I/O.
+        device operation raises OperationConflictError (device_busy) before I/O
+        and identifies the lease holder.
         Stop at the first read failure and raise FailedPreconditionError
         (device_read_failed) with the device name and original error. Keep
         earlier successful observations and publish changed values even on failure.
@@ -747,9 +748,15 @@ class DeviceService:
         try:
             self._gate.ensure_can_start(OperationKind.DEVICE.value)
         except OperationConflictError as error:
+            holder = error.holder
+            message = "Cannot read connected devices while hardware is in use."
+            if holder is not None:
+                message = (
+                    f"Cannot read connected devices: "
+                    f"{holder.kind} is active for {holder.owner_id!r}."
+                )
             raise OperationConflictError(
-                f"Cannot read connected devices while hardware is in use.\n{error}",
-                reason_code="device_busy",
+                message, reason_code="device_busy", holder=holder
             ) from error
 
         changed: list[str] = []

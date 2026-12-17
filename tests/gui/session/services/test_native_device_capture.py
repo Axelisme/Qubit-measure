@@ -133,9 +133,15 @@ def test_read_connected_devices_admission_checks_all_hardware_before_reading(
         resource_id="other" if kind == "device" else None,
     )
     try:
-        with pytest.raises(OperationConflictError, match=f"{kind}.*other") as caught:
+        with pytest.raises(OperationConflictError) as caught:
             service.read_connected_devices()
+        assert str(caught.value) == (
+            f"Cannot read connected devices: {kind} is active for 'other'."
+        )
         assert caught.value.reason_code == "device_busy"
+        cause = caught.value.__cause__
+        assert isinstance(cause, OperationConflictError)
+        assert str(cause) == f"Cannot start device: {kind} is active for 'other'"
         assert driver.events == []
     finally:
         harness.gate.release(2)

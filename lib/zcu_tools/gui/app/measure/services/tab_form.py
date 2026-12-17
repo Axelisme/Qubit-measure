@@ -140,8 +140,10 @@ class TabFormResource:
         or edits requiring Form input raise NOT_VALID. No empty Form is created.
         capture uses published values and accepts one-shot named alias overrides,
         or None for global rows. read_devices synchronously updates device
-        observations before recapture, not at Open. Its precondition errors
-        propagate before the form changes; omission performs no hardware I/O.
+        observations before Refresh or Reset recaptures, even without an active
+        context or when Reset has no Form to replace. Open does not call it.
+        Its precondition errors propagate before the tab changes; omission
+        performs no hardware I/O.
         mutation_allowed is the app busy/control policy; notification_active
         reports notifications in other tab resources. Neither callback may do
         hardware I/O. initial optionally supplies fixed FormInput {data,selections}
@@ -601,9 +603,9 @@ class TabFormResource:
         capture; it is not written to the global table. Device admission or reads
         can raise FailedPreconditionError (device_busy or device_read_failed).
         Device, capture, factory and default failures preserve shape, input and
-        sources. For an unavailable history resource, capture, factory or default
-        failure updates the visible reason and propagates; success installs the
-        first real Form. Busy, revoked and notification-reentrant tab commands
+        sources. Device rejection also preserves an unavailable history resource's
+        reason. For such a resource, capture, factory or default failure updates
+        the visible reason and propagates; success installs the first real Form. Busy, revoked and notification-reentrant tab commands
         raise CfgPreconditionError before device reads.
         """
         with self._mutation(read_devices=True):

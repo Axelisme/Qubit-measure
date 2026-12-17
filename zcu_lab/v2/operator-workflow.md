@@ -13,7 +13,7 @@ Switching points, changing sources, or writing back calibrations does not refres
 - **Defaults** asks you to confirm. If you agree, Measure reads connected instruments, then recomputes the initial values and discards your edits. Use this to make newly calibrated values the defaults.
 - **Refresh** reads connected instruments, updates the available options, and revalidates the form. It keeps entered values, selections, and expressions as written. It evaluates expressions using the new sources but does not recalculate numbers you entered directly.
 
-If a Run, workflow, or device operation is active, wait for it to finish. Refresh and Defaults leave the form unchanged and name the operation blocking the read. If an instrument fails to respond, the dialog names it and shows the error. Fix its connection or disconnect it in **Device** before retrying.
+If no instruments are connected, neither button checks whether hardware is busy. Otherwise, an active Run, workflow, or device operation blocks the read. The dialog names the operation, and the form stays unchanged. Wait for the operation to finish before retrying. If an instrument fails to respond, the dialog names it and shows the error. Fix its connection or disconnect it in **Device** before retrying.
 
 Follow the experiment's **Guide** to complete the required calibrations and check the fields before clicking **Run**. To fit or inspect results, click **Analyze** on the **Analysis** page if available. If the experiment also has **Post-Analysis**, finish **Analyze** first. Then follow the experiment guide to decide whether to click **Run Post-Analysis**.
 
