@@ -21,6 +21,7 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.measure.writeback_helpers import readout_dpm_writeback_items
+from zcu_lab.v2.support.readout_tuning import sweep_bound_note
 from zcu_lab.v2.twotone.ro_optimize.length.core import (
     LengthAnalysis,
     LengthAnalyzeOptions,
@@ -75,6 +76,9 @@ def _RoOptLength_get_writeback_items(
             proposed={"best_ro_length": result.best_length},
         )
     )
+    note = sweep_bound_note("Length", result.best_length, req.run_result.result.lengths)
+    for item in items:
+        item.note = note
     return items
 
 

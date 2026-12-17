@@ -74,7 +74,7 @@ class FreqCfg(ConfigBase):
     readout: Annotated[
         PulseReadout.Cfg,
         FieldMeta(
-            label="Readout pulse and ADC window",
+            label="Readout",
             description="Select the resonator pulse and ADC timing for reading each qubit preparation.",
         ),
     ]
@@ -83,6 +83,7 @@ class FreqCfg(ConfigBase):
         FieldMeta(
             label="Readout frequency",
             unit="MHz",
+            decimals=3,
             description="Enter the readout RF sweep in MHz when a mixer is set, or the DDS sweep without a mixer.",
         ),
     ]

@@ -17,18 +17,16 @@ left by one read do not correlate the next read.
 The readout module must use `const` or `flat_top`. If either the readout
 module or the X pulse is missing, the form uses its shared template.
 
-- **Frequency.** Start and Stop default to the saved readout frequency ± κ
+- **Readout frequency.** Start and Stop default to the saved readout frequency ± κ
   in MHz. Without a readout module they center on the resonator frequency.
   If κ is missing, both endpoints stay blank. Cover both sides of the expected
   peak. The points are evenly spaced before hardware quantization. The
   generator and ADC move to each frequency together.
 - **Expts.** The default is 31 points.
-- **Readout gain and Readout length.** Both stay fixed. Gain starts from
-  the saved readout gain, including its sign. A zero or missing module gain
-  defaults to 0.1. Use a nonzero gain in [−1, 1]. The ADC window starts
-  from the saved readout module or its template. Changing the window moves
-  the pulse end by the same amount and keeps the trigger offset and
-  post-delay fixed.
+- **Readout.** The selected module supplies the fixed gain, ADC window and pulse
+  length. Choose or edit the module to change them. The module frequency is hidden
+  because the sweep supplies it. The experiment cannot run if the module's gain
+  is zero. The shared template uses gain 0.1.
 - **Reps and Rounds.** Every cell gets Reps × Rounds blocks, 30,000 by
   default. Each round repeats the sweep and adds into the same sums. Fewer
   rounds give a noisier score and can move the pick.
@@ -67,16 +65,24 @@ frequency in MHz. Its legend gives the frequency and that cell's measured r².
 
 ## Next step
 
-To tune frequency, gain and length together, open [Readout auto tuning](../auto/guide.md).
+Use the three single-axis sweeps to set initial gain, length and frequency.
+Then run [Readout auto tuning](../auto/guide.md) to tune all three together.
+Run [Readout frequency and gain tuning](../freq_gain/guide.md) if auto stops
+at a search bound, if you suspect it picked the wrong peak, if this is your
+first look at a new sample, or if you have time to map the region.
 
-Look at the peak and its neighbors before accepting. If the pick sits at an
-endpoint, widen the range and sweep again.
+Look at the peak and its neighbors before accepting. The writeback note marks
+a selection at either end of the measured frequency range. Extend the indicated end
+and run the sweep again. The note does not block writeback.
 
-The writeback candidate is this Run's readout module with the picked frequency
-and the gain and length used in the sweep. It goes to the module that the
+The writeback candidate is this Run's readout module with only the picked
+frequency replaced. It goes to the module that the
 point's readout slot named when the Run started. If that slot is missing or
 names something other than a pulse readout, there is no candidate. Nothing is
 written until you review and confirm the candidate.
+
+Older files with a 3.x configuration still load and analyze. The Run settings
+are not restored, so Analyze shows no Reps × Rounds line or writeback proposal.
 
 ## Research results and limits
 

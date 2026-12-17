@@ -75,7 +75,7 @@ class FreqGainCfg(ConfigBase):
     readout: Annotated[
         PulseReadout.Cfg,
         FieldMeta(
-            label="Readout pulse and ADC window",
+            label="Readout",
             description="Select the resonator pulse and ADC timing for reading each qubit preparation.",
         ),
     ]
@@ -84,6 +84,7 @@ class FreqGainCfg(ConfigBase):
         FieldMeta(
             label="Readout frequency",
             unit="MHz",
+            decimals=3,
             description="Enter the sweep of the readout frequency in MHz.",
         ),
     ]
@@ -92,6 +93,7 @@ class FreqGainCfg(ConfigBase):
         FieldMeta(
             label="Readout gain",
             unit="a.u.",
+            decimals=5,
             description="Enter the sweep of the readout pulse gain in a.u.",
         ),
     ]

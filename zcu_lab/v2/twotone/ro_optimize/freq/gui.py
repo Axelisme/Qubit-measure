@@ -21,6 +21,7 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.measure.writeback_helpers import readout_dpm_writeback_items
+from zcu_lab.v2.support.readout_tuning import sweep_bound_note
 from zcu_lab.v2.twotone.ro_optimize.freq.core import (
     FreqAnalysis,
     FreqAnalyzeOptions,
@@ -38,7 +39,7 @@ class RoOptFreqAnalyzeParams:
     smooth_method: Annotated[
         Literal["wavelet", "gaussian"], ParamMeta(label="Smooth method")
     ] = "wavelet"
-    smooth: Annotated[float, ParamMeta(label="Smooth strength", decimals=2)] = 2.0
+    smooth: Annotated[float, ParamMeta(label="Smooth strength", decimals=2)] = 1.0
 
 
 def _RoOptFreq_analyze(
@@ -70,6 +71,9 @@ def _RoOptFreq_get_writeback_items(
             proposed={"best_ro_freq": result.best_freq},
         )
     )
+    note = sweep_bound_note("Frequency", result.best_freq, req.run_result.result.freqs)
+    for item in items:
+        item.note = note
     return items
 
 

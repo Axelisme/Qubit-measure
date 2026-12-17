@@ -36,7 +36,7 @@ from zcu_tools.gui.form import (
     Option,
     static_defaults,
 )
-from zcu_tools.program.v2.sweep import SweepCfg
+from zcu_tools.program.v2.sweep import RangeCfg, SweepCfg
 
 from ._converters import model_converters
 from ._display import field_display
@@ -177,7 +177,7 @@ def _check_position_seed(node: FormNode, path: FormWritePath) -> None:
             _check_position_seed(child, (*path, index))
 
 
-def _field_info(info: FieldInfo) -> FieldInfo:
+def _field_info(info: FieldInfo, *, range_decimals: int | None) -> FieldInfo:
     result = deepcopy(info)
     suggestions = device_suggestions(info)
     if suggestions is not None:
@@ -185,6 +185,14 @@ def _field_info(info: FieldInfo) -> FieldInfo:
     display = field_display(info)
     if SweepCfg in _members(info.annotation):
         display = (display or Display()).overlay(Display(decimals=None, selector=False))
+    elif (
+        display is not None
+        and display.decimals is not None
+        and _section_type(info.annotation) is RangeCfg
+    ):
+        display = display.overlay(Display(decimals=None))
+    elif range_decimals is not None:
+        display = (display or Display()).overlay(Display(decimals=range_decimals))
     if display is not None:
         result.metadata.append(display)
     return result
@@ -284,7 +292,8 @@ class Section:
     """Generate a recursive input section from a native model and authored tree.
 
     core supplies field annotations; tree supplies seeds and declaration nodes;
-    path is the enclosing model-field path for diagnostics. Unknown fields,
+    path is the enclosing model-field path for diagnostics. range_decimals is
+    display precision for the two endpoints of a nested RangeCfg. Unknown fields,
     unsupported declarations and position-specific list constraints raise at
     construction without reading sources.
 
@@ -303,6 +312,7 @@ class Section:
         path: tuple[str, ...],
         *,
         field_order: tuple[str, ...] = (),
+        range_decimals: int | None = None,
     ) -> None:
         unknown = tree.keys() - core.model_fields.keys()
         if unknown:
@@ -329,7 +339,7 @@ class Section:
                     )
                 continue
             annotation = self._annotation(name, info, node)
-            field_info = _field_info(info)
+            field_info = _field_info(info, range_decimals=range_decimals)
             if isinstance(node, LogPoints):
                 # Native list constraints apply after lowering, not to the input model.
                 field_info.metadata = [
@@ -434,13 +444,25 @@ class Section:
         child_core = _section_type(info.annotation)
         if child_core is None:
             return self._tagged_annotation(name, info)
-        child_tree = node if isinstance(node, Mapping) else {}
-        child = Section(child_core, child_tree, (*self.path, name))
+        child = self._child_section(child_core, name, info, node)
         self.children[name] = child
         return (
             child.model | None
             if type(None) in _members(info.annotation)
             else child.model
+        )
+
+    def _child_section(
+        self, core: type[BaseModel], name: str, info: FieldInfo, node: FormNode
+    ) -> "Section":
+        """Project a nested section, with endpoint precision only for RangeCfg."""
+        tree = node if isinstance(node, Mapping) else {}
+        meta = get_field_meta(info) if core is RangeCfg else None
+        return Section(
+            core,
+            tree,
+            (*self.path, name),
+            range_decimals=meta.decimals if meta is not None else None,
         )
 
     def _tagged_annotation(self, name: str, info: FieldInfo) -> object:

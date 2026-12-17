@@ -6,7 +6,7 @@
 
 One block plays the X pulse, then reads five times with the same settings. The pulse mixes g and e across blocks and does not have to be an exact π pulse. Leave enough readout post-delay for residual photons to decay before the next read. The sequence adds no extra wait. Use a const or flat_top readout module.
 
-Set Start and Stop for Readout frequency, Readout gain and Readout length. These are continuous bounds, not point counts. Use nonzero gain bounds with the same sign and magnitude at most 1, and use a positive ADC window. Changing the window changes the RF pulse length by the same amount. For `flat_top`, leave room for both ramps at the shortest window.
+Check the pulse and ADC timing under **Readout**. Set Start and Stop for **Readout frequency**, **Readout gain** and **Readout length**. These are continuous bounds, not point counts. Use nonzero gain bounds with the same sign and magnitude at most 1, and use a positive ADC window. Changing the window changes the RF pulse length by the same amount. For `flat_top`, leave room for both ramps at the shortest window.
 
 Enter a positive Resonator kappa in MHz if the form cannot fill it from `$resonator.kappa`. The initial frequency range is the readout frequency ± κ, or the resonator frequency ± κ if there is no readout module. Keep the three Initial fields, set all three inside the bounds, or clear all three to let the coarse look pick the start. The form seeds the Initial fields from the saved readout module when its gain is nonzero. Otherwise they start blank.
 
@@ -41,6 +41,12 @@ Consecutive-read r² is the squared correlation between the first two IQ reads a
 - Short labels below the main title flag bounds or explain why the run stopped.
 
 ## Next step
+
+Use the three single-axis sweeps to set initial gain, length and frequency.
+Then run auto to tune all three together.
+Run [Readout frequency and gain tuning](../freq_gain/guide.md) if auto stops
+at a search bound, if you suspect it picked the wrong peak, if this is your
+first look at a new sample, or if you have time to map the region.
 
 | Label | What to do |
 | --- | --- |

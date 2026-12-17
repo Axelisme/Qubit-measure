@@ -9,6 +9,7 @@ import pytest
 from numpy.typing import NDArray
 from zcu_tools.analysis.readout_tuning import (
     analyze_readout_tuning,
+    analyze_readout_tuning_map,
     readout_tuning_sums,
     score_readout_tuning,
 )
@@ -130,6 +131,55 @@ def test_sweep_excludes_invalid_cells_from_smoothing_and_selection(
     np.testing.assert_allclose(
         result.smoothed_log_r2, expected_curve, atol=1e-12, rtol=0
     )
+
+
+def test_map_with_one_frequency_selects_like_a_gain_sweep() -> None:
+    row = np.stack([_geometric_sums(a, 0.5) for a in (0.4, 0.8, 1.2, 1.5)])
+    sweep = analyze_readout_tuning(row)
+    result = analyze_readout_tuning_map(row[None])
+
+    assert result.selected == (0, sweep.selected_index)
+    np.testing.assert_array_equal(result.scores.r2[0], sweep.scores.r2)
+
+
+def _map_sums(amplitudes: tuple[tuple[float, ...], ...]) -> NDArray[np.float64]:
+    return np.stack(
+        [np.stack([_geometric_sums(a, 0.5) for a in row]) for row in amplitudes]
+    )
+
+
+def test_map_picks_a_smooth_peak_over_an_isolated_higher_score() -> None:
+    sums = _map_sums(
+        (
+            (0.10, 0.10, 2.40, 0.10, 0.10, 0.10, 0.10),
+            (0.20, 0.80, 1.50, 1.60, 1.50, 0.80, 0.20),
+        )
+    )
+
+    assert analyze_readout_tuning_map(sums).selected == (1, 3)
+
+
+def test_map_pick_in_a_row_is_independent_of_its_neighbor() -> None:
+    peak = (0.2, 0.4, 1.5, 0.9, 0.2)
+    left = (0.55, 0.55, 0.01, 0.01, 0.01)
+    right = (0.01, 0.01, 0.01, 0.55, 0.55)
+
+    assert analyze_readout_tuning_map(_map_sums((peak, left))).selected == (0, 2)
+    assert analyze_readout_tuning_map(_map_sums((peak, right))).selected == (0, 2)
+
+
+def test_map_breaks_ties_in_scan_order_and_never_picks_an_invalid_cell() -> None:
+    tied = _map_sums(((0.0, 1.5, 1.5), (1.5, 1.5, 1.5)))
+    invalid = _map_sums(((0.0, 0.0), (0.0, 0.0)))
+
+    assert analyze_readout_tuning_map(tied).selected == (0, 1)
+    assert analyze_readout_tuning_map(invalid).selected is None
+
+
+@pytest.mark.parametrize("shape", [(56,), (3, 56), (2, 3, 55)])
+def test_map_requires_frequency_gain_and_statistic_axes(shape: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match=r"freqs, gains, 56"):
+        analyze_readout_tuning_map(np.zeros(shape))
 
 
 @pytest.mark.parametrize(("amplitude", "decay"), [(0.75, 0.0), (0.75, 1.0), (4.0, 0.5)])

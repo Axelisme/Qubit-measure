@@ -1,14 +1,15 @@
 """Build tuning proposals against the point's captured pulse-readout slot."""
 
+from collections.abc import Sequence
+
 from zcu_tools.cfg_model import PulseReadoutSpec
 from zcu_tools.gui.app.measure.adapter import SessionEnv, WritebackItem
 from zcu_tools.program.v2.modules import PulseReadoutCfg
 
 from zcu_lab.v2.support.measure.writeback_helpers import module_writeback
-from zcu_lab.v2.support.readout_tuning import resized_pulse_length
 
 
-def tuning_readout_target(ctx: SessionEnv) -> str | None:
+def _tuning_readout_target(ctx: SessionEnv) -> str | None:
     """Return the captured point's concrete pulse-readout library key.
 
     Return None for no capture, missing slot, or non-pulse readout. Resolution
@@ -25,35 +26,25 @@ def tuning_readout_target(ctx: SessionEnv) -> str | None:
     return target
 
 
-def tuning_scalar_writeback(
+def tuning_writeback(
     ctx: SessionEnv,
     readout: PulseReadoutCfg,
     *,
-    gain: float,
-    freq: float,
-    window: float,
+    field_updates: Sequence[tuple[str, float]],
     description: str,
+    note: str | None = None,
 ) -> list[WritebackItem]:
-    """Propose the gain or frequency sweep's selected cell without applying it.
+    """Propose the Run's readout module with only the selected fields replaced.
 
-    Use the Run's readout module with the cell's gain (a.u.), frequency (MHz),
-    and fixed window (µs). If the window changed, resize the pulse as in the
-    Run, retaining its pulse-minus-window margin. The capture only supplies
-    the target key; without a captured pulse-readout target, return no item.
-    Invalid module conversion or unsupported resizing raises.
+    field_updates uses module_writeback paths, such as ("freq", 7100.0) in MHz.
+    description and note are displayed with the proposal. Return no item
+    without a captured pulse-readout slot. Invalid updates raise; nothing is applied.
     """
-    target = tuning_readout_target(ctx)
+    target = _tuning_readout_target(ctx)
     if target is None:
         return []
-    if window != float(readout.ro_length):
-        pulse_length = resized_pulse_length(readout, window)
-        readout = readout.model_copy(deep=True)
-        readout.set_param("length", pulse_length)
-    return [
-        module_writeback(
-            readout,
-            target=target,
-            description=description,
-            field_updates=(("gain", gain), ("freq", freq), ("ro_length", window)),
-        )
-    ]
+    item = module_writeback(
+        readout, target=target, description=description, field_updates=field_updates
+    )
+    item.note = note
+    return [item]

@@ -1,4 +1,4 @@
-"""Shared acquisition sums and summaries for the readout tuning axes."""
+"""Shared acquisition sums, summaries and bound notes for readout tuning."""
 
 from dataclasses import dataclass
 from typing import Literal, NamedTuple
@@ -11,10 +11,42 @@ from zcu_tools.analysis.readout_tuning import (
     readout_tuning_sums,
 )
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
-from zcu_tools.program.v2 import PulseReadout
+from zcu_tools.program.v2 import PulseReadout, SweepCfg
 
 SUM_COUNT = 56
 _REFERENCE_BLOCKS = 4
+
+
+type ReadoutAxis = Literal["Frequency", "Gain", "Length"]
+
+
+def format_bound_note(axis: ReadoutAxis, bound: Literal["upper", "lower"]) -> str:
+    """Label the selected bound of a readout tuning axis; the caller decides which end."""
+    return f"{axis} at {bound} bound"
+
+
+def sweep_bound_note(
+    axis: ReadoutAxis,
+    value: float,
+    sweep: NDArray[np.float64],
+) -> str | None:
+    """Label a picked measured endpoint, or return None inside the sweep.
+
+    Pass the one-dimensional measured coordinates in either monotonic order
+    and the selected coordinate in the same units (MHz, a.u., or µs). A
+    one-point sweep has no bound note. Upper and lower follow numeric order,
+    except Gain uses magnitude order unless the sweep crosses zero.
+    """
+    if len(sweep) < 2:
+        return None
+    lower, upper = sorted((sweep[0], sweep[-1]))
+    if axis == "Gain" and upper <= 0:
+        lower, upper = upper, lower
+    if value == upper:
+        return format_bound_note(axis, "upper")
+    if value == lower:
+        return format_bound_note(axis, "lower")
+    return None
 
 
 @dataclass(frozen=True)
@@ -51,11 +83,26 @@ def require_tuning_waveform(readout: PulseReadout.Cfg) -> PulseReadout.Cfg:
     return readout
 
 
-def require_nonzero_readout_gain(gain: float) -> float:
-    """Return the fixed gain unchanged; reject zero, which gives no readout signal."""
-    if gain == 0.0:
-        raise ValueError("Readout gain must be nonzero.")
-    return gain
+def require_tuning_gain_sweep(sweep: SweepCfg) -> SweepCfg:
+    """Return the gain sweep unchanged or raise ValueError for invalid endpoints.
+
+    Start and stop are in a.u. Both must be nonzero, have the same sign,
+    and have magnitude at most 1.
+    """
+    if not (0 < abs(sweep.start) <= 1 and 0 < abs(sweep.stop) <= 1):
+        raise ValueError(
+            "Gain sweep endpoints must be nonzero with magnitude at most 1."
+        )
+    if (sweep.start < 0) != (sweep.stop < 0):
+        raise ValueError("Gain sweep endpoints must have the same sign.")
+    return sweep
+
+
+def require_nonzero_readout_gain(readout: PulseReadout.Cfg) -> PulseReadout.Cfg:
+    """Return the readout cfg unchanged; reject zero gain, which gives no signal."""
+    if readout.gain == 0.0:
+        raise ValueError("The readout module's gain must be nonzero.")
+    return readout
 
 
 def resized_pulse_length(readout: PulseReadout.Cfg, window: float) -> float:
