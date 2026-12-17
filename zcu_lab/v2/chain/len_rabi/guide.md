@@ -1,4 +1,6 @@
-**For:** operators calibrating π and π/2 pulse lengths. This experiment
+# Readout-chain length Rabi
+
+**Readers:** operator, agent. Calibrate π and π/2 pulse lengths. This experiment
 sweeps drive duration and fits the transition probabilities between consecutive
 read pairs, without waiting for the qubit to return to thermal equilibrium.
 
