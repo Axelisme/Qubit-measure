@@ -12,6 +12,7 @@ from zcu_tools.analysis.readout_search import (
 
 SPACE = ReadoutSearchSpace((6998.0, 7002.0), (-0.05, -0.141), (0.5, 2.0), 2.0)
 CURRENT = (7000.0, -0.1, 1.0)
+SIGMA = 0.055
 
 
 def scores_at(
@@ -28,7 +29,7 @@ def scores_at(
 
 def make_search(*, max_iterations: int = 8) -> ReadoutSearch:
     return ReadoutSearch(
-        SPACE, current=CURRENT, sigma=0.055, max_iterations=max_iterations
+        SPACE, current=CURRENT, sigma=SIGMA, max_iterations=max_iterations
     )
 
 
@@ -110,6 +111,36 @@ def test_invalid_current_requires_a_valid_coarse_window(valid_window: bool):
         assert search.next_points() is None
 
 
+@pytest.mark.parametrize(
+    ("window_advantage", "switched"), [(2.68, False), (2.70, True)]
+)
+def test_valid_current_switches_only_when_a_window_clears_the_noise_threshold(
+    window_advantage: float, switched: bool
+):
+    search = make_search()
+    points = ask(search)
+    freq, gain, length = points.T
+    at_best_window = (
+        (freq == SPACE.freq[1])
+        & (length == CURRENT[2])
+        & (np.abs(np.log(gain / CURRENT[1])) < 0.15)
+    )
+    scores = np.zeros(len(points))
+    scores[at_best_window] = window_advantage * SIGMA
+    search.tell(scores)
+
+    state = search.result
+    coarse = state.coarse
+    assert coarse is not None and coarse.best_window is not None
+    assert coarse.current_score == 0.0
+    assert coarse.best_window_mean == pytest.approx(window_advantage * SIGMA)
+    assert coarse.switched is switched
+    assert state.position is not None
+    np.testing.assert_allclose(
+        state.position, coarse.best_window if switched else CURRENT
+    )
+
+
 def finish(
     search: ReadoutSearch, peak: tuple[float, float, float]
 ) -> ReadoutSearchResult:
@@ -167,6 +198,75 @@ def test_rejected_trial_restarts_from_old_point_at_half_the_trial_scale():
     assert not search.result.finished
     points = ask(search)
     assert np.ptp(points[:, 0]) == pytest.approx(0.28)
+
+
+def ramp_scores(points: NDArray[np.float64], slope: float) -> NDArray[np.float64]:
+    freq, gain, length = points.T
+    return (
+        slope * (freq - CURRENT[0])
+        - np.log(gain / CURRENT[1]) ** 2
+        - np.log(length / CURRENT[2]) ** 2
+    )
+
+
+def test_significant_slope_moves_without_changing_scale_or_testing_a_trial():
+    search = make_search()
+    search.tell(scores_at(ask(search)))
+    first = ask(search)
+    slope = 0.04 / 0.28
+    search.tell(ramp_scores(first, slope))
+
+    move = search.result.rounds[0]
+    assert move.outcome == RoundOutcome.SLOPE
+    assert move.predicted_rise < 1.58 * SIGMA
+    assert move.model_max[0] == pytest.approx(first[:, 0].max(), rel=0, abs=1e-10)
+    following = ask(search)
+    np.testing.assert_allclose(np.ptp(following, axis=0), np.ptp(first, axis=0))
+    search.tell(ramp_scores(following, slope))
+
+    following_round = search.result.rounds[1]
+    assert following_round.start == move.model_max
+    assert following_round.scale == move.scale
+    assert np.isnan(following_round.trial_ratio)
+
+
+def test_successful_free_face_trial_expands_the_next_box_back_to_full_size():
+    search = make_search()
+    search.tell(scores_at(ask(search)))
+    full_box = ask(search)
+    search.tell(ramp_scores(full_box, slope=1.0))
+    # Depress one batch to reject the first trial, then measure the original ramp again.
+    search.tell(ramp_scores(ask(search), slope=1.0) - 1.0)
+    trial, rejected = search.result.rounds
+    assert trial.outcome == RoundOutcome.TRIAL
+    assert rejected.outcome == RoundOutcome.REJECTED
+    assert rejected.trial_ratio < 0.25
+
+    smaller_box = ask(search)
+    assert np.ptp(smaller_box[:, 0]) == pytest.approx(np.ptp(full_box[:, 0]) / 2)
+    search.tell(ramp_scores(smaller_box, slope=1.0))
+    retry = search.result.rounds[2]
+    assert retry.outcome == RoundOutcome.TRIAL and retry.start == trial.start
+    face = smaller_box[:, 0].max()
+    assert face < SPACE.freq[1]
+    assert retry.model_max[0] == pytest.approx(face, rel=0, abs=1e-10)
+
+    search.tell(ramp_scores(ask(search), slope=1.0))
+    successful = search.result.rounds[3]
+    assert successful.trial_ratio >= 0.75
+    assert successful.scale == retry.scale == trial.scale / 2
+    assert successful.start == retry.model_max
+    expanded_box = ask(search)
+    assert np.ptp(expanded_box[:, 0]) == pytest.approx(np.ptp(full_box[:, 0]))
+
+    search.tell(ramp_scores(expanded_box, slope=1.0))
+    full_scale = search.result.rounds[4]
+    assert full_scale.scale == trial.scale and full_scale.trial_ratio >= 0.75
+    assert (
+        full_scale.outcome == RoundOutcome.TRIAL
+        and full_scale.model_max[0] < SPACE.freq[1]
+    )
+    assert np.ptp(ask(search)[:, 0]) == pytest.approx(np.ptp(full_box[:, 0]))
 
 
 def test_iteration_cap_returns_the_last_model_maximum():
