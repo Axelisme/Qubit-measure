@@ -1,15 +1,17 @@
 """Headless workflow hosting through synthetic registrations and shared session."""
 
 import pytest
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, JsonValue
 from zcu_tools.experiment.metadata import RunSnapshot
 from zcu_tools.experiment.workflows import (
+    InvalidRunState,
     Live,
     RunMismatch,
     WorkflowEnv,
     workflow,
 )
 from zcu_tools.gui.app.measure.services import app_services
+from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.form import FormEnv, FormErrors, FormModel
 from zcu_tools.gui.form_adapter import LogicalEdit, LogicalEditError
 from zcu_tools.gui.session.context_types import (
@@ -17,8 +19,10 @@ from zcu_tools.gui.session.context_types import (
     PointCreateRequest,
 )
 from zcu_tools.gui.session.ports import OperationConflictError
+from zcu_tools.plotting.plots import NonPresentingHost
 from zcu_tools.resources.entry import ResultEntry
 
+from tests.device._snapshot_fakes import SnapshotDevice
 from tests.gui._context_reads import capture_focus
 from tests.program._profiles import load_soccfg
 
@@ -37,7 +41,24 @@ class Native(BaseModel):
     value: int = 3
 
 
-def make_control(tmp_path, *, snapshots: list[RunSnapshot] | None = None):
+class DeviceDefaults(Values):
+    @classmethod
+    def defaults(cls, env: FormEnv) -> dict[str, JsonValue]:
+        device = env.devices.get("bias")
+        if device is None:
+            return super().defaults(env)
+        value = float(device.model_dump()["value"])
+        if value < 0:
+            raise ValueError("Synthetic default unavailable")
+        return {"value": round(value * 100)}
+
+
+def make_control(
+    tmp_path,
+    *,
+    snapshots: list[RunSnapshot] | None = None,
+    knobs_model: type[Values] = Values,
+):
     facet_type = app_services.WorkflowControlFacet
     from zcu_tools.gui.app.measure.services.workflow_attachment import (
         WorkflowAttachment,
@@ -72,7 +93,7 @@ def make_control(tmp_path, *, snapshots: list[RunSnapshot] | None = None):
     attachment = WorkflowAttachment(
         script=script,
         plan_model=Values,
-        knobs_model=Values,
+        knobs_model=knobs_model,
         plan_to_cfg=plan_to_cfg,
         knobs_to_cfg=lambda form: Native(value=form.value),
         seed=lambda plan, form: None,
@@ -205,6 +226,145 @@ def test_prepare_forms_recaptures_after_terminal_without_losing_authored_draft(
     assert refreshed.parameters.capture_storage().point == "next"
     assert control.form_state(tab, "tunables").input.data["value"] == 19
     assert control.tunables(RUN_ID).values == {"value": 3}
+
+
+def _connect_bias(harness: StartHarness) -> SnapshotDevice:
+    device = SnapshotDevice()
+    device.set_value(0.25)
+    harness.devices.register_device("bias", device)
+    harness.services.device.publish_initial_devices()
+    return device
+
+
+@pytest.mark.parametrize("with_context", [True, False])
+def test_prepare_forms_reads_live_devices_and_preserves_drafts(tmp_path, with_context):
+    control, harness = make_control(tmp_path)
+    if not with_context:
+        harness.services.context.clear_context()
+    device = _connect_bias(harness)
+    tab = control.open("synthetic")
+    control.edit_draft(tab, "plan", [LogicalEdit(("value",), 17)])
+    control.edit_draft(tab, "tunables", [LogicalEdit(("value",), 19)])
+    device.set_value(0.75)
+    reads = []
+    device.before_read = lambda: reads.append("bias")
+
+    control.prepare_forms(tab)
+
+    assert reads == ["bias"]
+    for env in (control.form_env(tab, "plan"), control.form_env(tab, "tunables")):
+        assert (env.parameters is not None) == with_context
+        assert env.devices["bias"].model_dump()["value"] == 0.75
+    assert control.form_state(tab, "plan").input.data["value"] == 17
+    assert control.form_state(tab, "tunables").input.data["value"] == 19
+    if not with_context:
+        with pytest.raises(FailedPreconditionError) as no_context:
+            control.start(tab, RUN_ID)
+        assert no_context.value.reason_code == "no_context"
+        assert reads == ["bias"]
+
+
+@pytest.mark.parametrize("after_run", [False, True])
+def test_reset_forms_rebuilds_both_drafts_without_touching_run(tmp_path, after_run):
+    control, harness = make_control(tmp_path, knobs_model=DeviceDefaults)
+    device = _connect_bias(harness)
+    if not after_run:
+        harness.services.context.clear_context()
+    tab = control.open("synthetic")
+    control.edit_draft(tab, "plan", [LogicalEdit(("value",), 17)])
+    control.edit_draft(tab, "tunables", [LogicalEdit(("value",), 19)])
+    if after_run:
+        reads_before_start = device.events.count("read")
+        control.start(tab, RUN_ID)
+        assert device.events.count("read") == reads_before_start
+        harness.complete_segment()
+        harness.complete_segment()  # Terminal device readback.
+    device.set_value(0.75)
+    reads = []
+    device.before_read = lambda: reads.append("bias")
+
+    control.reset_forms(tab)
+
+    assert reads == ["bias"]
+    assert control.form_state(tab, "plan").input.data["value"] == 3
+    assert control.form_state(tab, "tunables").input.data["value"] == 75
+    assert (control.form_env(tab, "plan").parameters is not None) == after_run
+    if after_run:
+        assert control.tunables(RUN_ID).values == {"value": 19}
+
+
+def test_reset_forms_keeps_both_drafts_if_second_default_fails(tmp_path):
+    control, harness = make_control(tmp_path, knobs_model=DeviceDefaults)
+    device = _connect_bias(harness)
+    tab = control.open("synthetic")
+    control.edit_draft(tab, "plan", [LogicalEdit(("value",), 17)])
+    control.edit_draft(tab, "tunables", [LogicalEdit(("value",), 19)])
+    old = control.form_env(tab, "plan")
+    device.set_value(-0.5)
+
+    with pytest.raises(ValueError, match="Synthetic default unavailable"):
+        control.reset_forms(tab)
+
+    assert control.form_env(tab, "plan") is old
+    assert control.form_env(tab, "tunables") is old
+    assert control.form_state(tab, "plan").input.data["value"] == 17
+    assert control.form_state(tab, "tunables").input.data["value"] == 19
+
+
+def test_busy_workflow_names_each_refused_tab_action(tmp_path):
+    control, harness = make_control(tmp_path)
+    tab = control.open("synthetic")
+    control.start(tab, RUN_ID)
+    try:
+        for action, command in (
+            ("refresh sources", lambda: control.prepare_forms(tab)),
+            ("reset defaults", lambda: control.reset_forms(tab)),
+            ("set plot host", lambda: control.set_plot_host(tab, NonPresentingHost())),
+        ):
+            with pytest.raises(
+                InvalidRunState, match=f"Cannot {action} while workflow"
+            ):
+                command()
+    finally:
+        harness.complete_segment()
+
+
+@pytest.mark.parametrize("command", ["prepare_forms", "reset_forms"])
+@pytest.mark.parametrize("blocked_by_workflow", [False, True])
+def test_device_refusal_keeps_both_workflow_drafts(
+    tmp_path, command, blocked_by_workflow
+):
+    control, harness = make_control(tmp_path)
+    device = _connect_bias(harness)
+    tab = control.open("synthetic")
+    control.edit_draft(tab, "plan", [LogicalEdit(("value",), 17)])
+    control.edit_draft(tab, "tunables", [LogicalEdit(("value",), 19)])
+    old = control.form_env(tab, "plan")
+    reads = device.events.count("read")
+    if blocked_by_workflow:
+        control.start(control.open("synthetic"), RUN_ID)
+        error_type = OperationConflictError
+        reason = "device_busy"
+        message = "workflow is active"
+    else:
+        device.read_failure = OSError("bias timed out")
+        error_type = FailedPreconditionError
+        reason = "device_read_failed"
+        message = "Device 'bias' read failed: bias timed out"
+
+    apply = control.prepare_forms if command == "prepare_forms" else control.reset_forms
+    with pytest.raises(error_type, match=message) as refused:
+        apply(tab)
+
+    assert refused.value.reason_code == reason
+    assert device.events.count("read") == reads + (not blocked_by_workflow)
+    assert control.form_env(tab, "plan") is old
+    assert control.form_env(tab, "tunables") is old
+    assert control.form_state(tab, "plan").input.data["value"] == 17
+    assert control.form_state(tab, "tunables").input.data["value"] == 19
+    if blocked_by_workflow:
+        harness.complete_segment()
+        harness.complete_segment()
 
 
 def test_invalid_start_batch_returns_errors_without_accepting_draft(tmp_path):

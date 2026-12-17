@@ -66,6 +66,7 @@ from .experiment_ledger import (
     primary_action_button,
 )
 from .guide_view import GuideView
+from .tab_defaults import DEFAULTS_MESSAGE, DEFAULTS_TITLE
 
 logger = logging.getLogger(__name__)
 
@@ -321,7 +322,7 @@ class ExpTabWidget(QWidget):
         self.refresh_btn = QPushButton("Refresh")
         self.refresh_btn.setObjectName("refreshSourcesButton")
         self.refresh_btn.setToolTip(
-            "Recapture sources and revalidate, keeping all input"
+            "Read connected devices, then recapture sources and revalidate, keeping all input."
         )
         self.refresh_btn.setFixedHeight(30)
         self.refresh_btn.setSizePolicy(
@@ -331,7 +332,7 @@ class ExpTabWidget(QWidget):
         self.reset_btn = QPushButton("Defaults")
         self.reset_btn.setObjectName("resetButton")
         self.reset_btn.setToolTip(
-            "Discard edits and reload defaults from current sources."
+            "After confirmation, read connected devices and reload defaults, discarding edits."
         )
         self.reset_btn.setFixedHeight(30)
         self.reset_btn.setSizePolicy(
@@ -803,8 +804,8 @@ class ExpTabWidget(QWidget):
     def _on_reset_cfg_clicked(self) -> None:
         confirmed = self._dialog_presenter.confirm(
             self,
-            "Reset config",
-            "Reset config to defaults? This discards the current configuration.",
+            DEFAULTS_TITLE,
+            DEFAULTS_MESSAGE,
             default=False,
         )
         if not confirmed:
@@ -813,7 +814,10 @@ class ExpTabWidget(QWidget):
         try:
             self._cfg.reset()
         except Exception as exc:
-            if self._cfg.unavailable_reason is None:
+            if (
+                not isinstance(exc, ExpectedError)
+                and self._cfg.unavailable_reason is None
+            ):
                 raise
             self._dialog_presenter.critical(self, "Reset config failed", str(exc))
             return

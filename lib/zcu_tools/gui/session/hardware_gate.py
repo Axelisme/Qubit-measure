@@ -11,6 +11,7 @@ from zcu_tools.gui.event_bus import BaseEventBus, OriginKind
 from zcu_tools.gui.session.events import GateChangedPayload, GatePresence
 from zcu_tools.gui.session.ports import (
     ExclusionGate,
+    HardwareHolder,
     OperationConflictError,
 )
 from zcu_tools.gui.session.ports import (
@@ -75,7 +76,8 @@ class RunBlocksHardwareGate(ExclusionGate):
         if conflicting is not None:
             raise OperationConflictError(
                 f"Cannot start {requested}: {conflicting.kind} is active "
-                f"for {conflicting.owner_id!r}"
+                f"for {conflicting.owner_id!r}",
+                holder=HardwareHolder(conflicting.kind, conflicting.owner_id),
             )
 
     def register(

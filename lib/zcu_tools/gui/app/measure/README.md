@@ -66,7 +66,9 @@ Behavior 組裝 State、Controller、MainWindow、caretaker 與 RemoteControlAda
 
 `Controller.workflow_control()` 提供不需 Qt pane 的 `WorkflowControlFacet`；`Controller.session_services` 借出同一 session bundle。呼叫端用 [`WorkflowAttachment(script=...)`](services/workflow_attachment.py) 包裝已宣告的腳本，再交 `configure`；Plan、Tunables 與選填 Summary 型別來自該腳本。每次 `open(name)` 建立獨立草稿，即使名稱相同。`tab_id` 指草稿 owner，`run_id` 要到 native run 接受後才有。Busy 或等 Ask 時拒絕關 tab；關最後一個閒置 tab 也不 drain 或斷開 session。[ADR-0067〈Workflow 嵌入 Measure〉](../../../../../docs/adr/0067-gui-application.md#workflow-嵌入-measure)與 [ADR-0062〈一個 run 的 operation〉](../../../../../docs/adr/0062-experiment-workflow.md#一個-run-的-operation)說明共享 runner、gate 與分開的 lease。
 
-[`WorkflowTab`](services/workflow_tab.py) 固定表單來源。Start 如何選共用草稿或 fresh defaults，見 [Workflow namespace 的 batch 契約](remote/README.md#workflow-namespace)。Running 或 waiting 可 Apply Tunables，送完整 model 及新 revision，下一次 `tun.current` 讀得到，不改已固定的 operation cfg。Stopping 不再接受編輯或提交。表單用快取的裝置資訊，不查 driver；作者的 [`Scope.get_device_cfg`](../../../experiment/workflows/README.md#operation-與控制) 才走 [`SessionDevices.get_device_cfg`](services/workflow_devices.py) 即時讀取。Workflow 終局目前不排單次 experiment Run 的背景裝置讀回。
+[`WorkflowTab`](services/workflow_tab.py) 固定表單來源。Start 如何選共用草稿或 fresh defaults，見 [Workflow namespace 的 batch 契約](remote/README.md#workflow-namespace)。Running 或 waiting 可 Apply Tunables，送完整 model 及新 revision，下一次 `tun.current` 讀得到，不改已固定的 operation cfg。Stopping 不再接受編輯或提交。Start 準備表單時用快取的裝置資訊，不查 driver。作者的 [`Scope.get_device_cfg`](../../../experiment/workflows/README.md#operation-與控制) 才走 [`SessionDevices.get_device_cfg`](services/workflow_devices.py) 即時讀取。Workflow 終局的裝置讀回見 [ADR-0062〈裝置讀回〉](../../../../../docs/adr/0062-experiment-workflow.md#裝置讀回)。
+
+`WorkflowControlFacet.prepare_forms(tab_id)` 與 `reset_forms(tab_id)` 只接受閒置分頁，遵循 [ADR-0065 的表單來源規則](../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)。Refresh 保留 Plan 與 Tunables 的原稿。Defaults 重建兩份草稿，任一份準備失敗都保留舊草稿與舊來源。已執行 run 的 Tunables 仍可用 `run_id` 查詢。這兩個入口不暴露為 RPC。
 
 一個 worker 從 Start 跑到終局，Ask 不交還 lease。Stop 使等待中的作者收到 `ScriptCancelled`，不是空答案。真實的 control I/O 失敗保留原錯，清理後交付。Python 答案 model 或欄位有誤時拋 `TypeError` 或 `ValidationError`，不終止 run。問題比對和合作取消見 [ADR-0095〈Async 協作與控制命令〉](../../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)，狀態欄位和 request ID 的比對方式見 [Workflow namespace](remote/README.md#workflow-namespace)，本機 Stop 與問答畫面見 [Qt Workflow tabs](ui/README.md#workflow-tabs)。
 
@@ -74,9 +76,9 @@ Behavior 組裝 State、Controller、MainWindow、caretaker 與 RemoteControlAda
 
 ## Sources and workflow
 
-`Session.cfg` 持有 [`TabFormResource`](services/tab_form.py)，與其 `FormState` 一起保留固定來源。Open、Refresh 與 Defaults 從當下已裝入的工作文件和快取裝置資訊 capture，不輪詢 driver。準備失敗時保留原 Form。Refresh 如何保留輸入、Defaults 如何重建、alias 覆寫的範圍見 [ADR-0065〈固定來源與 Form library key〉](../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)。Logical 草稿命令交 `TabFormResource`；readonly 讀固定 capture，不建立可寫草稿。批次拒絕與路徑接縫見 [Measure RPC〈草稿讀寫〉](remote/README.md#草稿讀寫)。
+`Session.cfg` 持有 [`TabFormResource`](services/tab_form.py)，與其 `FormState` 一起保留固定來源。Open、Refresh 與 Defaults 的讀取時機、草稿和 alias 覆寫規則見 [ADR-0065〈固定來源與 Form library key〉](../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)。Defaults 只在使用者確認後執行。讀取被拒或失敗時，實驗分頁用對話框顯示原因並保留未提交文字。Logical 草稿命令交 `TabFormResource`；readonly 讀固定 capture，不建立可寫草稿。批次拒絕與路徑接縫見 [Measure RPC〈草稿讀寫〉](remote/README.md#草稿讀寫)。
 
-只有 `open_tab_from_file` 隔離 `make_form` 失敗，讓歷史檔可在沒有 Form 的 tab 開啟；template binding 或 defaults 失敗仍阻擋發布。無 Form 時顯示 factory 原因。Defaults 可安裝新 Form；若準備又失敗，更新顯示原因並拋回原錯，不留下半成品。Native cfg 不填 Form。歷史 Form factory 的裁定見 [ADR-0073〈捕捉來源與使用時驗證〉](../../../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)；檔案來源、參數快照與 pane 提交見 [Run、Load 與 pane 提交](services/README.md#runload-與-pane-提交)。
+只有 `open_tab_from_file` 隔離 `make_form` 失敗，讓歷史檔可在沒有 Form 的 tab 開啟；template binding 或 defaults 失敗仍阻擋發布。無 Form 時顯示 factory 原因。Defaults 可安裝歷史分頁的第一份 Form。裝置讀取被拒或失敗時保留歷史分頁狀態及原診斷；若後續準備 Form 失敗，更新診斷並拋回原錯，不留下半成品。Native cfg 不填 Form。歷史 Form factory 的裁定見 [ADR-0073〈捕捉來源與使用時驗證〉](../../../../../docs/adr/0073-measure-form-derivation.md#捕捉來源與使用時驗證)；檔案來源、參數快照與 pane 提交見 [Run、Load 與 pane 提交](services/README.md#runload-與-pane-提交)。
 
 Run 後的裝置讀回與本次採集證據分開，見 [Run 證據](services/README.md#run-證據)。在 Global 或 point 操作時，Run／Load 的歷史來源與 Writeback 的當前目的地不互換；[Writeback〈Apply〉](writeback/README.md#apply)說明如何選目的地。Predictor 是獨立查詢，不隨 Analyze 或 Post 傳入。
 
