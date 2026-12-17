@@ -7,6 +7,7 @@ from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.resources.entry.registry import ComponentRegistry
 
 from zcu_lab.components import register_all as register_components
+from zcu_lab.v2.chain.ro_optimize.auto import gui as readout_tune_auto_gui
 from zcu_lab.v2.chain.ro_optimize.freq import gui as readout_tune_freq_gui
 from zcu_lab.v2.chain.ro_optimize.length import gui as readout_tune_length_gui
 from zcu_lab.v2.chain.ro_optimize.power import gui as readout_tune_power_gui
@@ -153,6 +154,10 @@ def register_all(
         "chain/ro_optimize/freq": (
             readout_tune_freq_gui.DEFINITION,
             readout_tune_freq_gui,
+        ),
+        "chain/ro_optimize/auto": (
+            readout_tune_auto_gui.DEFINITION,
+            readout_tune_auto_gui,
         ),
         "onetone/freq": (onetone_freq_gui.DEFINITION, onetone_freq_gui),
         "onetone/power_dep": (onetone_power_dep_gui.DEFINITION, onetone_power_dep_gui),
