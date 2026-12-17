@@ -128,6 +128,16 @@ def test_infeasible_bounds_raise_runtime_error(database: str):
         )
 
 
+def test_more_threads_than_numba_allows_gives_the_same_fit(database: str):
+    points = [_group(_WINNER, 8)]
+    single = search_database(points, database, _LINES, _BOUNDS)
+    many = search_database(
+        points, database, _LINES, _BOUNDS, execution=SearchExecution(n_jobs=100_000)
+    )
+    assert many.params == single.params
+    assert many.score == single.score
+
+
 def test_pre_cancel_does_not_load_database():
     with pytest.raises(SearchCancelled):
         search_database(

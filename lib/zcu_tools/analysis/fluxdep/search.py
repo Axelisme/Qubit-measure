@@ -35,7 +35,8 @@ class SearchCancelled(RuntimeError):
 class SearchExecution:
     """Caller-owned worker policy shared by GUI and Notebook search callers.
 
-    n_jobs: Numba thread count; <=0 selects the configured maximum, default is 1.
+    n_jobs: Most Numba threads to use, limited to the count Numba was configured
+    with (NUMBA_NUM_THREADS). <=0 selects that maximum; default is 1.
     cancel_requested: Optional quick, worker-safe predicate. True at a search
     checkpoint raises SearchCancelled without returning partial results.
     Predicate exceptions propagate; None disables cooperative cancellation.
@@ -416,7 +417,8 @@ def _scan_passes(
     try:
         # Numba loads the configured maximum dynamically at import time.
         maximum = int(vars(config)["NUMBA_NUM_THREADS"])
-        set_num_threads(execution.n_jobs if execution.n_jobs > 0 else maximum)
+        requested = execution.n_jobs if execution.n_jobs > 0 else maximum
+        set_num_threads(min(requested, maximum))
         _check_cancellation(execution.cancel_requested)
         all_coarse = scan.score_entries(coarse, entries, intervals, advance)
         keep = np.argsort(-all_coarse[:, 0], kind="stable")[:retained]

@@ -64,7 +64,8 @@ def search_in_database(  # noqa: PLR0913
 
     Group selected points by source spectrum. datapath is the HDF5 database,
     transitions selects candidate lines, and EJb/ECb/ELb are GHz intervals.
-    n_jobs is the Numba thread count (nonpositive selects all configured threads).
+    n_jobs is the most Numba threads to use, limited to the configured count
+    (nonpositive selects all of them).
     With plot=False return None instead of the figure and do not display it.
     Empty data, no feasible fit, and interruptions propagate from search_database.
     """
