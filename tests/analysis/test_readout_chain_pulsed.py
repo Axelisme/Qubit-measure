@@ -14,7 +14,11 @@ from zcu_tools.analysis.readout_chain_stats import ReadoutChainSums
 
 
 def _exact_rabi(
-    gains: NDArray[np.float64], f_center: complex | None, *, mismatched: bool = False
+    gains: NDArray[np.float64],
+    f_center: complex | None,
+    *,
+    mismatched: bool = False,
+    imperfect: bool = False,
 ) -> ReadoutChainSums:
     centers = np.array([0, 1] if f_center is None else [0, 1, f_center], complex)
     states = centers.size
@@ -25,8 +29,10 @@ def _exact_rabi(
         centers, rate - np.diag(rate.sum(1)), flip + np.diag(1 - flip.sum(1)), 0.35
     )
     p = np.sin(np.pi * gains / (2 * 0.66)) ** 2
+    if imperfect:
+        p = 0.05 + 0.8 * p
     if mismatched:
-        p *= 0.50
+        p = 0.1 + 0.8 * p**2
     d = np.broadcast_to(np.eye(states), (gains.size, states, states)).copy()
     d[:, 0, 1] = d[:, 1, 0] = p
     d[:, 0, 0] = d[:, 1, 1] = 1 - p
@@ -66,6 +72,13 @@ def test_exact_three_state_sweep_identifies_the_undriven_state(
     assert fit.plot.probabilities.shape == (gains.size, 3)
     assert fit.plot.curve.shape == (241, 3)
     np.testing.assert_allclose(fit.plot.curve[:, 2], 0)
+
+
+def test_imperfect_pulse_recovers_pi_gain() -> None:
+    gains = np.linspace(-0.3, 1, 25)
+    fit = fit_readout_chain_amp_rabi(gains, _exact_rabi(gains, None, imperfect=True))
+    assert fit.pi_gain.estimate == pytest.approx(0.66, rel=1e-4)
+    assert fit.j_per_dof < 1
 
 
 def test_mismatched_curve_returns_estimates_but_large_residual() -> None:

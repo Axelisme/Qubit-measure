@@ -29,6 +29,8 @@ drive makes little net rotation; it is not an excited-state population.
 starting in g. Points are per-length inversion estimates with one standard
 error at fixed readout parameters. Lines show the fitted oscillation. The two
 driven states may be named in the opposite order without changing the lengths.
+The fit lets the flip-probability limits vary to absorb pulse imperfections;
+those limits are not pulse fidelity.
 
 The fit reports **π length**, **π/2 length**, and **Rabi frequency**. A
 fixed phase accounts for the smaller rotation during the ramps, so both

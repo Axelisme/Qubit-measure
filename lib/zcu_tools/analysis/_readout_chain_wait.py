@@ -100,28 +100,25 @@ def decode_wait(x: Real, states: int) -> WaitDynamics:
 def coherence_wait_start(population: Real, longest_us: float) -> tuple[Real, Box]:
     """Seed the three-state coherent wait in g/e/f order with g:e fixed at 3:1.
 
-    Return the f/g log ratio and g↔e, g↔f, e↔f rate fractions, with T1's
+    Return the f/g log ratio and one shared pairwise rate fraction, with T1's
     bounds in those coordinates. population is the longest-point stationary
     distribution; longest_us is the strictly positive longest delay in µs.
     """
-    g, e = 0.75 * population[:2].sum(), 0.25 * population[:2].sum()
-    start, (lo, hi) = wait_start(np.array([g, e, population[2]]), longest_us)
-    return start[1:], (lo[1:], hi[1:])
+    driven = population[:2].sum()
+    start, (lo, hi) = wait_start(
+        np.array([0.75 * driven, 0.25 * driven, population[2]]), longest_us
+    )
+    return start[1:3], (lo[1:3], hi[1:3])
 
 
 def decode_coherence_wait(x: Real) -> WaitDynamics:
-    """Decode the four coherent-wait parameters with fixed 3:1 g:e equilibrium.
+    """Decode a fixed 3:1 g:e ratio, f/g log ratio and shared pairwise rate fraction.
 
-    Pass the f/g log ratio and g↔e, g↔f, e↔f rate fractions. The returned
-    derivatives use these four free coordinates, omitting the fixed ratio.
+    The returned wait evaluates transitions; its derivatives are in the full
+    T1 coordinates, not the two free coordinates.
     """
-    full = decode_wait(np.r_[np.log(1 / 3), x], 3)
-    return WaitDynamics(full.p, full.q, full.dp[1:], full.dq[1:])
-
-
-def coherence_loss_rate(wait: WaitDynamics) -> float:
-    """Return half the sum of the g and e escape rates, in inverse µs."""
-    return -0.5 * float(np.trace(wait.q[:2, :2]))
+    log_f_over_g, rate = x
+    return decode_wait(np.array([np.log(1 / 3), log_f_over_g, rate, rate, rate]), 3)
 
 
 def population_mode_order(

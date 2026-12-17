@@ -28,6 +28,8 @@ state unchanged: readout-induced relaxation can then leave fewer excited states.
 g, e or, if detected, f. Error bars are per-point standard errors with the
 fitted readout held fixed. Lines show the fitted probabilities. The two
 driven states may be named in the opposite order without changing the gains.
+The fit lets the flip-probability limits vary to absorb pulse imperfections;
+those limits are not pulse fidelity.
 
 The first positive maximum of `g → e` gives **π gain**. **π/2 gain** is half
 that value. `J/dof` is the weighted model residual per degree of freedom;

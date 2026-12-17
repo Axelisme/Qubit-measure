@@ -41,38 +41,50 @@ def _two_state(exchange: NDArray[np.float64]) -> ReadoutChainSums:
     return _exact_sums(d, [0j, 1 + 0j])
 
 
-def test_exact_two_state_echo_recovers_lifetime_with_saved_ramp() -> None:
+@pytest.mark.parametrize(
+    "limits", [(0.0, 1.0), (0.05, 0.85)], ids=["ideal", "imperfect"]
+)
+def test_exact_two_state_echo_recovers_lifetime_with_saved_ramp(
+    limits: tuple[float, float],
+) -> None:
     delays = np.linspace(0, 55, 29)
     exchange = 0.5 - 0.5 * np.exp(-delays / 18) * np.cos(2 * np.pi * 0.083 * delays)
+    lower, upper = limits
     fit = readout_chain_pulsed.fit_readout_chain_echo(
-        delays, _two_state(exchange), ramp_mhz=0.083
+        delays, _two_state(lower + (upper - lower) * exchange), ramp_mhz=0.083
     )
     assert fit.status == ReadoutChainStatus.TWO_STATE
     assert fit.t2_echo_us.estimate == pytest.approx(18, rel=1e-4)
 
 
 @pytest.mark.parametrize("center", [1.65 + 0j, 0.5 + 0.85j])
-def test_three_state_echo_recovers_total_lifetime_and_f(center: complex) -> None:
+@pytest.mark.parametrize(
+    "limits", [(0.0, 1.0), (0.05, 0.85)], ids=["ideal", "imperfect"]
+)
+def test_three_state_echo_recovers_total_lifetime_and_f(
+    center: complex, limits: tuple[float, float]
+) -> None:
     delays = np.linspace(0, 55, 29)
-    # Different escape rates with detailed balance at (0.72, 0.24, 0.04).
-    q = np.array(
-        [[-0.008, 0.006, 0.002], [0.018, -0.026, 0.008], [0.036, 0.048, -0.084]]
-    )
+    # Each pair has the same relaxation rate; its balance ratio comes from p.
+    p = np.array([0.72, 0.24, 0.04])
+    q = 0.04 * p / (p[:, None] + p)
+    q -= np.diag(q.sum(axis=1))
     mix = np.array([[0.5, 0.5, 0], [0.5, 0.5, 0], [0, 0, 1]])
     swap = np.eye(3)[[1, 0, 2]]
     half = expm(delays[:, None, None] * q / 2)
     contrast = np.exp(-delays / 18) * np.cos(2 * np.pi * 0.083 * delays)
-    d = mix @ half @ swap @ half @ mix - 0.5 * contrast[:, None, None] * (
-        swap - np.eye(3)
-    )
+    lower, upper = limits
+    exchange = lower + (upper - lower) * (1 - contrast) / 2
+    d = mix @ half @ swap @ half @ mix
+    d += (exchange - 0.5)[:, None, None] * (swap - np.eye(3))
     fit = readout_chain_pulsed.fit_readout_chain_echo(
         delays, _exact_sums(d, [0j, 1 + 0j, center]), ramp_mhz=0.083
     )
     assert fit.status == ReadoutChainStatus.THREE_STATE
+    assert fit.t2_echo_us.estimate == pytest.approx(18, rel=1e-4)
     assert fit.readout.centers_iq["f"] == pytest.approx(
         (center.real, center.imag), abs=1e-4
     )
-    assert fit.t2_echo_us.estimate == pytest.approx(18, rel=1e-4)
     assert fit.plot.curve[-1, 2] == pytest.approx(d[-1, 0, 2], abs=1e-5)
 
 

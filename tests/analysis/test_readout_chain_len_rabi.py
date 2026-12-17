@@ -18,6 +18,7 @@ def _exact_sums(
     f_center: complex | None,
     *,
     ramp_loss_us: float,
+    imperfect: bool = False,
 ) -> ReadoutChainSums:
     centers = np.array([0, 1] if f_center is None else [0, 1, f_center], complex)
     states = centers.size
@@ -31,6 +32,8 @@ def _exact_sums(
     contrast = np.exp(-0.9 * times)
     rotation = np.sin(4 * np.pi * (times - ramp_loss_us)) ** 2
     p = (1 - contrast) / 2 + contrast * rotation
+    if imperfect:
+        p = 0.05 + 0.8 * p
     d = np.broadcast_to(np.eye(states), (times.size, states, states)).copy()
     d[:, 0, 1] = d[:, 1, 0] = p
     d[:, 0, 0] = d[:, 1, 1] = 1 - p
@@ -63,6 +66,17 @@ def test_exact_sweep_recovers_frequency_and_both_ramp_corrected_lengths(
     assert fit.pi2_len_us.estimate == pytest.approx(0.0625 + ramp_loss_us, rel=1e-4)
     for result in (fit.rabi_freq_mhz, fit.pi_len_us, fit.pi2_len_us):
         assert np.isfinite(result.stderr) and result.stderr > 0
+
+
+def test_imperfect_pulse_recovers_frequency_and_ramp_corrected_lengths() -> None:
+    times = np.linspace(0.03, 0.73, 25)
+    fit = fit_readout_chain_len_rabi(
+        times, _exact_sums(times, None, ramp_loss_us=0.010, imperfect=True)
+    )
+    assert fit.rabi_freq_mhz.estimate == pytest.approx(4, rel=1e-4)
+    assert fit.pi_len_us.estimate == pytest.approx(0.135, rel=1e-4)
+    assert fit.pi2_len_us.estimate == pytest.approx(0.0725, rel=1e-4)
+    assert fit.j_per_dof < 1
 
 
 def test_phase_wrap_returns_nonnegative_half_pi_length() -> None:

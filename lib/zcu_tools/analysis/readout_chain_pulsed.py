@@ -34,7 +34,6 @@ from ._readout_chain_stage_two import (
     start_curve,
 )
 from ._readout_chain_wait import (
-    coherence_loss_rate,
     coherence_wait_start,
     decode_coherence_wait,
     decode_wait,
@@ -105,8 +104,9 @@ def fit_readout_chain_amp_rabi(
 
     Pass at least four finite, strictly increasing gains (negative gains are
     allowed), each with a row of 49 sums and its block and pair counts. The
-    model assumes an ideal pulse with angle proportional to gain, no drive
-    of f and negligible relaxation during the pulse; there is no decay fit.
+    model assumes an angle proportional to gain, no drive of f and negligible
+    relaxation during the pulse. Free flip-probability limits absorb pulse
+    imperfections and are not reported.
     Invalid inputs raise ValueError. A numerical failure raises AnalysisFailed
     naming the model and stage; lack of convergence alone returns estimates.
     """
@@ -122,8 +122,8 @@ def fit_readout_chain_amp_rabi(
         base.f_detection,
         base.elapsed_s,
         base.plot,
-        fitted_value(float(result.x[0]), np.array([1.0]), result.covariance),
-        fitted_value(float(result.x[0] / 2), np.array([0.5]), result.covariance),
+        fitted_value(float(result.x[0]), np.array([1.0, 0, 0]), result.covariance),
+        fitted_value(float(result.x[0] / 2), np.array([0.5, 0, 0]), result.covariance),
     )
 
 
@@ -133,7 +133,7 @@ def _amp_start(axis: Real, _population: Real, exchange: Real) -> tuple[Real, Box
     grid = np.geomspace(lo[0], hi[0], 512)
     trials = _amp_probability(axis, grid[:, None])
     best = int(np.argmin(np.sum((trials - exchange) ** 2, axis=1)))
-    return grid[[best]], (lo, hi)
+    return _with_flip_limits(grid[[best]], (lo, hi))
 
 
 def _amp_probability(axis: Real, gain: Real) -> Real:
@@ -141,7 +141,7 @@ def _amp_probability(axis: Real, gain: Real) -> Real:
 
 
 def _amp_transitions(axis: Real, x: Real, states: int) -> Real:
-    return _exchange(_amp_probability(axis, x), states)
+    return _exchange(_rescale_flip(_amp_probability(axis, x[:1]), x[-2:]), states)
 
 
 @dataclass(frozen=True)
@@ -163,8 +163,9 @@ def fit_readout_chain_len_rabi(
 
     Pass at least four finite, nonnegative, strictly increasing total pulse
     lengths in µs, each with a row of 49 sums and its block and pair counts.
-    The model assumes ideal g–e rotations, no drive of f and single-exponential
+    The model assumes g–e rotations, no drive of f and single-exponential
     damping. A fixed phase accounts for rotation lost on the rise and fall.
+    Free flip-probability limits absorb pulse imperfections and are not reported.
     Invalid inputs raise ValueError. Numerical failures raise AnalysisFailed
     naming the model and stage; lack of convergence alone returns estimates.
     """
@@ -173,12 +174,12 @@ def fit_readout_chain_len_rabi(
     base, result = _fit_pulsed(
         lengths_us, sums, "length Rabi", _len_start, _len_transitions
     )
-    omega, _, phase = result.x
+    omega, _, phase = result.x[:3]
     # The solve has no phase boundaries. Choose one turn so π/2 length is nonnegative.
     phase = (phase + np.pi / 2) % (2 * np.pi) - np.pi / 2
     pi_length = float((np.pi + phase) / omega)
     pi2_length = float((np.pi / 2 + phase) / omega)
-    covariance = result.covariance
+    covariance = result.covariance[:3, :3]
     return LenRabiFit(
         base.status,
         base.converged,
@@ -202,24 +203,26 @@ def _len_start(axis: Real, _population: Real, exchange: Real) -> tuple[Real, Box
     high = np.array([np.pi / np.min(np.diff(axis)), 10 / longest, np.inf])
     decay = 0.1 / longest
     envelope = np.exp(-decay * axis)
-    target = 0.5 - exchange
+    target = -exchange
     best_cost = np.inf
     start = np.array([low[0], decay, 0])
     for omega in np.geomspace(low[0], high[0], 512):
         angles = omega * axis
-        basis = envelope[:, None] * np.column_stack((np.cos(angles), np.sin(angles)))
+        basis = np.column_stack(
+            (envelope * np.cos(angles), envelope * np.sin(angles), np.ones_like(axis))
+        )
         coeff, _, _, _ = np.linalg.lstsq(basis, target, rcond=None)
         cost = np.sum((basis @ coeff - target) ** 2)
         if cost < best_cost:
             best_cost = cost
             start = np.array([omega, decay, np.arctan2(coeff[1], coeff[0])])
-    return start, (low, high)
+    return _with_flip_limits(start, (low, high))
 
 
 def _len_transitions(axis: Real, x: Real, states: int) -> Real:
-    omega, decay, phase = x
-    probability = 0.5 * (1 - np.exp(-decay * axis) * np.cos(omega * axis - phase))
-    return _exchange(probability, states)
+    omega, decay, phase = x[:3]
+    ideal = 0.5 * (1 - np.exp(-decay * axis) * np.cos(omega * axis - phase))
+    return _exchange(_rescale_flip(ideal, x[-2:]), states)
 
 
 @dataclass(frozen=True)
@@ -239,9 +242,10 @@ def fit_readout_chain_ramsey(
 
     Pass at least four finite, strictly increasing nonnegative delays in µs,
     each with 49 sums and its block and pair counts in acquisition order.
-    The model uses ideal π/2 pulses that do not excite f and a single
-    exponential coherence envelope. The three-state model includes relaxation
-    during the wait with a fixed equilibrium g:e ratio of 3:1. Invalid inputs raise ValueError.
+    The model assumes pulses do not excite f and fits a single exponential for
+    total coherence decay. Free flip-probability limits absorb pulse imperfections
+    and are not reported. The three-state wait fits the equilibrium f population
+    and one common pairwise rate, with g:e fixed at 3:1. Invalid inputs raise ValueError.
     Numerical failure raises AnalysisFailed naming the model and stage;
     lack of convergence alone still returns estimates.
     """
@@ -250,9 +254,9 @@ def fit_readout_chain_ramsey(
     base, result = _fit_pulsed(
         delays_us, sums, "Ramsey", _ramsey_start, _ramsey_transitions
     )
-    omega = result.x[-2]
+    omega = result.x[-4]
     omega_grad = np.zeros_like(result.x)
-    omega_grad[-2] = 1 / (2 * np.pi)
+    omega_grad[-4] = 1 / (2 * np.pi)
     return RamseyFit(
         base.status,
         base.converged,
@@ -262,7 +266,7 @@ def fit_readout_chain_ramsey(
         base.f_detection,
         base.elapsed_s,
         base.plot,
-        _coherence_lifetime(result, -3, base.status),
+        _coherence_lifetime(result, -5),
         fitted_value(float(omega / (2 * np.pi)), omega_grad, result.covariance),
     )
 
@@ -286,22 +290,22 @@ def _ramsey_start(axis: Real, population: Real, exchange: Real) -> tuple[Real, B
         [min(0.1 / axis[-1], hi[0]), np.angle(power[best])],
         bounds=(lo[[0, 2]], hi[[0, 2]]),
     )
-    start = np.array([seed.x[0], omega, seed.x[1]])
+    start, bounds = _with_flip_limits(np.array([seed.x[0], omega, seed.x[1]]), (lo, hi))
     if population.size == 2:
-        return start, (lo, hi)
-    return _prepend_coherence_wait(axis, population, start, (lo, hi))
+        return start, bounds
+    return _prepend_coherence_wait(axis, population, start, bounds)
 
 
 def _ramsey_transitions(axis: Real, x: Real, states: int) -> Real:
-    decay, omega, phase = x[-3:]
-    carrier = np.cos(omega * axis + phase)
+    decay, omega, phase = x[-5:-2]
+    ideal = 0.5 * (1 + np.exp(-decay * axis) * np.cos(omega * axis + phase))
+    probability = _rescale_flip(ideal, x[-2:])
     if states == 2:
-        return _exchange(0.5 * (1 + np.exp(-decay * axis) * carrier), states)
-    wait = decode_coherence_wait(x[:-3])
-    decay += coherence_loss_rate(wait)
+        return _exchange(probability, states)
+    wait = decode_coherence_wait(x[:-5])
     mix = _exchange(np.array([0.5]), 3)[0]
-    coherent_change = _exchange(0.5 * np.exp(-decay * axis) * carrier, 3) - np.eye(3)
-    return np.maximum(mix @ wait.transitions(axis) @ mix + coherent_change, 0)
+    correction = _exchange(probability - 0.5, 3) - np.eye(3)
+    return np.maximum(mix @ wait.transitions(axis) @ mix + correction, 0)
 
 
 @dataclass(frozen=True)
@@ -322,10 +326,12 @@ def fit_readout_chain_echo(
 
     Pass at least four finite, strictly increasing nonnegative total delays in
     µs and their sums and counts in acquisition order. Pass the actual saved
-    ramp in MHz (zero is valid); the ramp is not fitted. The model assumes
-    ideal π/2 and π pulses that do not excite f and a single exponential
-    envelope. In three states the midpoint π exchanges g and e between two
-    thermal half-waits with a fixed 3:1 equilibrium g:e ratio.
+    ramp in MHz (zero is valid); the ramp is not fitted. The model assumes the
+    pulses do not excite f and fits a single exponential for total coherence
+    decay. Free flip-probability limits absorb pulse imperfections and are not
+    reported. In three states, the midpoint π exchanges g and e between two
+    thermal half-waits. These fit the equilibrium f population and one common
+    pairwise rate, with g:e fixed at 3:1.
     Invalid inputs, including an unknown ramp, raise ValueError. Numerical
     failure raises AnalysisFailed; lack of convergence alone still returns
     an estimate and standard error.
@@ -346,21 +352,23 @@ def fit_readout_chain_echo(
         grid = np.r_[0.0, np.geomspace(1e-4 / axis[-1], maximum, 256)]
         trials = 0.5 * (1 - contrast(axis, grid[:, None]))
         best = int(np.argmin(np.sum((trials - exchange) ** 2, axis=1)))
-        seed, bounds = grid[[best]], (np.array([0.0]), np.array([maximum]))
+        seed, bounds = _with_flip_limits(
+            grid[[best]], (np.array([0.0]), np.array([maximum]))
+        )
         if population.size == 2:
             return seed, bounds
         return _prepend_coherence_wait(axis, population, seed, bounds)
 
     def transitions(axis: Real, x: Real, states: int) -> Real:
-        decay = float(x[-1])
+        ideal = 0.5 * (1 - contrast(axis, float(x[-3])))
+        probability = _rescale_flip(ideal, x[-2:])
         if states == 2:
-            return _exchange(0.5 * (1 - contrast(axis, decay)), states)
-        wait = decode_coherence_wait(x[:-1])
-        decay += coherence_loss_rate(wait)
+            return _exchange(probability, states)
+        wait = decode_coherence_wait(x[:-3])
         mix, swap = _exchange(np.array([0.5, 1.0]), 3)
         half = wait.transitions(axis / 2)
-        coherent_change = _exchange(-0.5 * contrast(axis, decay), 3) - np.eye(3)
-        return np.maximum(mix @ half @ swap @ half @ mix + coherent_change, 0)
+        correction = _exchange(probability - 0.5, 3) - np.eye(3)
+        return np.maximum(mix @ half @ swap @ half @ mix + correction, 0)
 
     base, result = _fit_pulsed(delays_us, sums, "echo", start, transitions)
     return EchoFit(
@@ -372,32 +380,25 @@ def fit_readout_chain_echo(
         base.f_detection,
         base.elapsed_s,
         base.plot,
-        _coherence_lifetime(result, -1, base.status),
+        _coherence_lifetime(result, -3),
     )
 
 
 def _prepend_coherence_wait(
     axis: Real, population: Real, start: Real, bounds: Box
 ) -> tuple[Real, Box]:
-    """Prefix the thermal-wait seed and convert total decay to extra decay."""
+    """Prefix the seed and bounds for the two thermal-wait parameters."""
     wait, (wait_lo, wait_hi) = coherence_wait_start(population, float(axis[-1]))
-    extra_decay = max(0, start[0] - coherence_loss_rate(decode_coherence_wait(wait)))
     lo, hi = bounds
-    return np.r_[wait, extra_decay, start[1:]], (np.r_[wait_lo, lo], np.r_[wait_hi, hi])
+    return np.r_[wait, start], (np.r_[wait_lo, lo], np.r_[wait_hi, hi])
 
 
-def _coherence_lifetime(
-    result: CurveFit, decay_index: int, status: ReadoutChainStatus
-) -> FittedValue:
-    """Report inverse total decay, propagating covariance through the wait rates."""
+def _coherence_lifetime(result: CurveFit, decay_index: int) -> FittedValue:
+    """Report the inverse fitted total decay rate and its marginal uncertainty."""
     decay = result.x[decay_index]
-    decay_grad = np.zeros_like(result.x)
-    decay_grad[decay_index] = 1
-    if status == ReadoutChainStatus.THREE_STATE:
-        wait = decode_coherence_wait(result.x[:decay_index])
-        decay += coherence_loss_rate(wait)
-        decay_grad[:decay_index] = -0.5 * np.trace(wait.dq[:, :2, :2], axis1=1, axis2=2)
-    return fitted_value(float(1 / decay), -decay_grad / decay**2, result.covariance)
+    gradient = np.zeros_like(result.x)
+    gradient[decay_index] = -1 / decay**2
+    return fitted_value(float(1 / decay), gradient, result.covariance)
 
 
 @dataclass(frozen=True)
@@ -491,6 +492,18 @@ def _x180_lifetime(result: CurveFit, states: int) -> FittedValue:
     return fitted_value(
         float(-1 / rate), np.r_[0.0, gradient / rate**2], result.covariance
     )
+
+
+def _with_flip_limits(start: Real, bounds: Box) -> tuple[Real, Box]:
+    """Append lower and upper flip limits, seeded near the ideal endpoints."""
+    lo, hi = bounds
+    return np.r_[start, 0.01, 0.99], (np.r_[lo, 0, 0.5], np.r_[hi, 0.5, 1])
+
+
+def _rescale_flip(ideal: Real, limits: Real) -> Real:
+    """Map ideal flip probabilities from [0, 1] to the fitted limits."""
+    lower, upper = limits
+    return lower + (upper - lower) * ideal
 
 
 def _exchange(probability: Real, states: int) -> Real:

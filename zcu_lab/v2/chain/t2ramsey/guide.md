@@ -28,6 +28,8 @@ unchanged, because readout-induced relaxation leaves fewer excited states.
 readout; lines show the model. T2* is the decay time of the fringe envelope.
 The fringe frequency is positive and includes the applied ramp. The two
 driven states can be named in the opposite order without changing these results.
+The fit lets the flip-probability limits vary to absorb pulse imperfections;
+those limits are not pulse fidelity.
 `J/dof` compares residuals with their statistical uncertainty. In a three-state
 fit, `f visibility V` is the f center's distance from the g–e segment in noise
 standard deviations.

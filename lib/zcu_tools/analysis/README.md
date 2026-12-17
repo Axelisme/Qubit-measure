@@ -58,13 +58,15 @@
 
 `plot` 的相關點重畫到熱起點，誤差棒用有限段共變異數。轉移機率的點在與最終曲線一致的讀出參數下重新線性估計，不裁切到 0–1。曲線的等待軸從實測最短到最長；點保留取數順序。
 
+兩種 Rabi、Ramsey 與 echo 都讓 g/e 翻轉機率的上下限由資料決定。不完美的脈衝可改變振幅與收斂值，不必由頻率或壽命補償。上下限不回報，也不是脈衝保真度。
+
 [`fit_readout_chain_amp_rabi(gains, sums)`](readout_chain_pulsed.py) 接收至少四點有限且嚴格遞增的 gain，允許負值。它用同一套兩段擬合回報 π／π/2 gain 與標準誤。三態時對每個不受驅動的態假設各做第一次曲線求解，優先取收斂且殘差最小者，再做一次聯合加權求解。未收斂仍回報數值；三態數值失敗不退回兩態。圖用的逐點機率只回報從 g 開始的那列。
 
 [`fit_readout_chain_len_rabi(lengths_us, sums)`](readout_chain_pulsed.py) 用相同的兩段擬合，接收至少四點有限、非負且嚴格遞增的總脈衝長度（µs）。它擬合單指數衰減與固定相位，回報含上升下降沿修正的 π／π/2 長度及 Rabi 頻率，附各自的標準誤。π/2 長度取非負的第一個相位週期。
 
-[`fit_readout_chain_ramsey(delays_us, sums)`](readout_chain_pulsed.py) 接收至少四點非負、有限且嚴格遞增的等待，回報 T2* 與含施加斜坡的正條紋頻率。三態用固定 3:1 的 g:e 熱布居比估等待中的鬆弛。回報的 T2* 包含這部分的相干損失。
+[`fit_readout_chain_ramsey(delays_us, sums)`](readout_chain_pulsed.py) 接收至少四點非負、有限且嚴格遞增的等待，回報 T2* 與含施加斜坡的正條紋頻率。T2* 直接由條紋包絡的總衰減率擬合。三態的等待模型只用 f 的平衡布居和一個共用的成對弛豫率描述 f 的變化。脈衝將 g/e 混合，資料無法定出其熱布居比，因此固定為 3:1。
 
-[`fit_readout_chain_echo(delays_us, sums, ramp_mhz=...)`](readout_chain_pulsed.py) 接收至少四點有限、非負且嚴格遞增的總等待（µs），用實際相位斜坡（MHz）固定條紋頻率。斜坡未知時報輸入錯誤。三態在 π 交換前後各算一半熱弛豫，回報含等待中相干損失的 T2 echo 與標準誤。
+[`fit_readout_chain_echo(delays_us, sums, ramp_mhz=...)`](readout_chain_pulsed.py) 接收至少四點有限、非負且嚴格遞增的總等待（µs），用實際相位斜坡（MHz）固定條紋頻率。斜坡未知時報輸入錯誤。三態沿用 Ramsey 的等待模型，在 π 交換前後各算一半熱弛豫。T2 echo 直接由條紋包絡的總衰減率擬合，並附標準誤。
 
 [`fit_readout_chain_x180_t1(delays_us, sums)`](readout_chain_pulsed.py) 接收至少四點有限、非負且嚴格遞增的等待時間（µs）。它擬合 X180 的 g/e 翻轉機率和熱弛豫，以擬合後的熱布居命名 g 和 e。T1 取從熱平衡打一次 X180 後，e 布居中振幅最大的衰減模態。三態且有零等待時，另外回報第一段的 g → f 機率及包含讀出不確定度的標準誤，不用圖上固定讀出參數的誤差棒。
 
