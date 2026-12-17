@@ -16,7 +16,7 @@ from .core import ReadoutTunePowerCfg
 def make_form(ctx: FormContext) -> Form[ReadoutTunePowerCfg]:
     """Seed the sweep from the captured point and use templates for missing modules."""
     slot = "$resonator.module.readout"
-    gain = gain_sweep_range(ctx, fallback=(0.01, 1.0), expts=31)
+    gain = gain_sweep_range(ctx, fallback=(0.01, 1.0))
     readout_length = fixed_readout_window(ctx)
     return Form(
         ReadoutTunePowerCfg,

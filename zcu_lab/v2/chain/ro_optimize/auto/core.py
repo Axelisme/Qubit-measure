@@ -92,7 +92,7 @@ class ReadoutTuneAutoCfg(ConfigBase):
     readout: Annotated[
         PulseReadout.Cfg,
         FieldMeta(
-            label="Readout module",
+            label="Readout",
             description="Use const or flat_top for the five reads.",
         ),
     ]
@@ -101,6 +101,7 @@ class ReadoutTuneAutoCfg(ConfigBase):
         FieldMeta(
             label="Initial frequency",
             unit="MHz",
+            decimals=3,
             description="Enter a start in MHz, or leave all three initial values blank.",
         ),
     ] = None
@@ -109,6 +110,7 @@ class ReadoutTuneAutoCfg(ConfigBase):
         FieldMeta(
             label="Initial gain",
             unit="a.u.",
+            decimals=5,
             description="Enter a signed start in a.u., or leave all three initial values blank.",
         ),
     ] = None
@@ -123,7 +125,10 @@ class ReadoutTuneAutoCfg(ConfigBase):
     freq: Annotated[
         RangeCfg,
         FieldMeta(
-            label="Readout frequency", unit="MHz", description="Search bounds in MHz."
+            label="Readout frequency",
+            unit="MHz",
+            decimals=3,
+            description="Search bounds in MHz.",
         ),
     ]
     gain: Annotated[
@@ -131,6 +136,7 @@ class ReadoutTuneAutoCfg(ConfigBase):
         FieldMeta(
             label="Readout gain",
             unit="a.u.",
+            decimals=5,
             description="Search bounds in a.u. with the same nonzero sign.",
         ),
     ]

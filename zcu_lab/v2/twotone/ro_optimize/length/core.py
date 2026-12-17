@@ -73,7 +73,7 @@ class LengthCfg(ConfigBase):
     readout: Annotated[
         PulseReadout.Cfg,
         FieldMeta(
-            label="Readout pulse and ADC window",
+            label="Readout",
             description="Select the resonator pulse and ADC timing for reading each qubit preparation.",
         ),
     ]

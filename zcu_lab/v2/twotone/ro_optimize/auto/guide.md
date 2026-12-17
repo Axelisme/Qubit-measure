@@ -6,7 +6,7 @@
 
 Each shot optionally applies Reset, then omits the Qubit π pulse for nominal g or plays it for nominal e, and reads once. Calibrate the Qubit π pulse first. Check the readout pulse and ADC timing, and set the readout post-delay long enough for residual photons to decay. The Qubit relaxation wait starts at 5 × T1, or 150 µs if T1 is absent. Enter a wait if T1 is invalid.
 
-Set Start and Stop for Readout frequency, Readout gain and Readout length. These are continuous bounds, not point counts. Use nonzero gain bounds with the same sign and magnitude at most 1, and use a positive ADC window. Changing the window changes the RF pulse length by the same amount. For `flat_top`, leave room for both ramps at the shortest window.
+Check the pulse and ADC timing under **Readout**. Set Start and Stop for **Readout frequency**, **Readout gain** and **Readout length**. These are continuous bounds, not point counts. **Readout frequency** and **Initial frequency** display three decimal places. **Readout gain** and **Initial gain** display five. Use nonzero gain bounds with the same sign and magnitude at most 1, and use a positive ADC window. Changing the window changes the RF pulse length by the same amount. For `flat_top`, leave room for both ramps at the shortest window.
 
 Enter a positive Resonator kappa in MHz if the form cannot fill it from `$resonator.kappa`. The initial frequency range is the readout frequency ± κ, or the resonator frequency ± κ if there is no readout module. Keep the three Initial fields, set all three inside the bounds, or clear all three to let the coarse look pick the start. The form seeds the Initial fields from the saved readout module when its gain is nonzero. Otherwise they start blank.
 

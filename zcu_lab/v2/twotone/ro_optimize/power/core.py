@@ -92,7 +92,7 @@ class PowerCfg(ConfigBase):
     readout: Annotated[
         PulseReadout.Cfg,
         FieldMeta(
-            label="Readout pulse and ADC window",
+            label="Readout",
             description="Select the resonator pulse and ADC timing shared by the first and second reads.",
         ),
     ]
@@ -101,6 +101,7 @@ class PowerCfg(ConfigBase):
         FieldMeta(
             label="Readout gain",
             unit="a.u.",
+            decimals=5,
             description="Enter the gain sweep in a.u. for R1 on and R2.",
         ),
     ]

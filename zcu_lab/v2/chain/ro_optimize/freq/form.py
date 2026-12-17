@@ -30,7 +30,7 @@ def make_form(ctx: FormContext) -> Form[ReadoutTuneFreqCfg]:
             "readout": source(
                 ctx, slot, Template("readout", bindings={"resonator": "$resonator"})
             ),
-            "freq": freq_sweep_range(ctx, kappa_halfwidth=1.0, expts=31),
+            "freq": freq_sweep_range(ctx),
             "readout_gain": readout_gain,
             "readout_length": readout_length,
             "reps": 1000,
