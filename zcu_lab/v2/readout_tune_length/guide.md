@@ -14,8 +14,9 @@ need to be an exact π pulse. Set the readout module's post-delay long
 enough for residual photons to decay, because the score assumes that photons
 left by one read do not correlate the next read.
 
-A new length changes the timing of the whole block. Run therefore builds one
-program per cell and finishes all rounds of one length before the next.
+A new length changes the timing of the whole block. Run builds one program per
+length and reuses it on each sweep. Each round visits every length in order, so
+slow drift is spread across the sweep.
 
 - **Length.** Start and Stop are positive values in µs for the ADC
   integration window. The pulse grows or shrinks by the same amount, so the
@@ -28,7 +29,9 @@ program per cell and finishes all rounds of one length before the next.
 - **Readout gain and Readout frequency.** Both stay fixed and start from the
   current point.
 - **Reps and Rounds.** Every cell gets Reps × Rounds blocks, 30,000 by
-  default. Each round repeats the cell and adds into the same sums. Fewer
+  default. One round is a full sweep of all lengths. The live plot updates after
+  each full sweep. If you stop mid-sweep, the plot and saved result keep only
+  complete sweeps. Stopping before the first sweep ends leaves no data. Fewer
   rounds give a noisier score and can move the pick.
 
 Tune one axis at a time and keep the other two fixed. You choose the order and
