@@ -131,20 +131,14 @@ class SessionService:
         entries = {
             name: _entry_from_file(name, scan) for name, scan in data.spectrums.items()
         }
-        distance = data.min_distance
-        selection = SelectionState(
-            min_distance=distance or 0.0,
-            published=distance is not None,
-            search_points=data.search_points,
-        )
+        selection = SelectionState(search_points=data.search_points)
         saved = data.fit
         fit = (
             FitState()
             if saved is None
             else FitState(
                 params=saved.params,
-                best_distance=saved.best_distance,
-                quality=saved.quality,
+                explained=saved.explained,
                 restored=True,
             )
         )
@@ -186,12 +180,9 @@ class SessionService:
         fit = self._state.fit
         snapshot = FluxdepSession(
             spectrums=self.capture_spectrums(),
-            min_distance=selection.min_distance if selection.published else None,
             search_points=selection.search_points,
             search_settings=self._state.search_settings,
-            fit=FluxdepFit(
-                params=fit.params, best_distance=fit.best_distance, quality=fit.quality
-            )
+            fit=FluxdepFit(params=fit.params, explained=fit.explained)
             if fit.params is not None
             else None,
         )

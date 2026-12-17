@@ -125,7 +125,7 @@ def render_fit_result(
     flux/GHz fit points. Limits and display options follow render_fit_figure.
     The simulation spans the displayed flux range. Does not mutate fit or spectra;
     only replaces figure contents. Recorded original coordinates and kernel
-    attribution replace the provided live point cloud when quality exists.
+    attribution replace the provided live point cloud for an in-process search.
     display.stale_reasons adds an explicit outdated title without discarding data.
     Native simulation/render failures propagate.
     """

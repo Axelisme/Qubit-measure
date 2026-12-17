@@ -515,7 +515,7 @@ FTF YAML 和 entry 是兩份獨立文件，loader 不自動互改或互相比對
 
 1. 保存自己的 `ftf.yaml` 工作副本，再重新複製 [default.yaml](default.yaml)，或手動把 mux generator 改為 7、兩筆 mux receiver 的 `ro_ch` 依序改為 2、3。保留自己的物理參數與校準。V1 文件不能載入，沒有自動轉換或舊 key aliases。`flux_lines` 使用上文的三迴路結構，不沿用其他預覽格式。不要直接覆蓋還沒保存的本機調整。
 2. 先核對物理模型、DC source 名稱、A/V 單位、limits 與 offset。用 live DC 值選靜態工作點，只有校準改變時才調 `flux_per_unit`。
-3. 對照上表核對 YAML 與 entry 的 source 引用及 channel。既有 `ftf-demo` 須手動把 MG12 wiring 改為 `gen_ch: 7`、`ro_ch: [2, 3]`，並核對 mux library 模組與 tab 輸入。MG12 `mixer_freq: 7135` 不變。也可先備份，再刪除專案 `result/ftf-demo` 與 `Database/ftf-demo`，重跑 startup 重建 entry。環境只建立 live device，entry 不保存 driver；套用新範本不會自動更新既有 entry。
+3. 對照上表核對 YAML 與 entry 的 source 引用及 channel。既有 `ftf-demo` 須手動把 MG12 wiring 改為 `gen_ch: 7`、`ro_ch: [2, 3]`，並核對 mux library 模組與 tab 輸入。MG12 `mixer_freq: 7135` 不變。也可先備份專案 `result/ftf-demo`，再刪除它，重跑 startup 重建 entry；`Database/ftf-demo` 的量測檔保留不動。環境只建立 live device，entry 不保存 driver；套用新範本不會自動更新既有 entry。
 4. 一般量測調整 program 的 frequency、phase、gain 與 waveform。只有重做 drive 或接收校準時，才修改 `charge_drive_ghz_per_gain`、`flux_drive_phi0_per_gain`、`input_per_gain`、ADC gain/noise 等刻度。
 5. 分別檢查截斷與 solver 收斂。Schema 驗證只檢查格式、數值與接線限制，不會替你判斷物理適用性或精度。
 6. 修改 YAML 或環境後重啟 GUI／重建環境。`load_ftf` 只讀一次，不會 hot reload，也不會覆寫本機 `ftf.yaml` 或既有 entry。

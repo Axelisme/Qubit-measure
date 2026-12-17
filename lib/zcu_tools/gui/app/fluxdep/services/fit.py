@@ -1,8 +1,6 @@
-"""FitService — database-search fit over the selected joint point cloud (v2).
+"""Search a precomputed fluxonium database using selected points per spectrum.
 
-The v2 pipeline tail: take the cross-spectrum selection's *selected* (flux, freq)
-points, search a precomputed fluxonium database for the best (EJ, EC, EL), record
-it on State.
+Record the refined (EJ, EC, EL) and diagnostics on State.
 
 Qt-free and synchronous. ``FluxDepSearchOwner`` runs the computation in a worker
 and publishes the result on the State owner. The worker can inject a
@@ -16,6 +14,7 @@ The GUI owns diagnostic rendering after recording the result.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
@@ -28,7 +27,9 @@ from zcu_tools.analysis.fluxdep.search import (
     DatabaseSearchResult,
     ParamBounds,
     SearchExecution,
+    SpectrumPoints,
     search_database,
+    spectrum_points,
 )
 from zcu_tools.analysis.fluxdep.search_models import (
     transition_requires_levels,
@@ -54,8 +55,8 @@ PbarFactory = Callable[..., BaseProgressBar]
 class SearchInput:
     """Detached numeric input, captured on the State owner before worker use.
 
-    search_db is the HDF5 database filename. fluxs is a copied 1-D cloud
-    in Φ/Φ0; freqs is its copied GHz cloud. transitions is a deep copy with
+    search_db is the HDF5 database filename. points contains the detached selected
+    coordinates and scan information for each contributing spectrum. transitions is a deep copy with
     optional r_f/sample_f GHz values injected. bounds holds EJ/EC/EL GHz limits.
     render_frame owns the same capture's copied source backgrounds/calibration
     for the Show overlay, retained with the recorded result until cleared.
@@ -64,8 +65,7 @@ class SearchInput:
     """
 
     search_db: str
-    fluxs: NDArray[np.float64]
-    freqs: NDArray[np.float64]
+    points: tuple[SpectrumPoints, ...]
     transitions: TransitionDict
     bounds: ParamBounds
     # Owner-captured dependency graph/counters, including zero-point sources.
@@ -113,10 +113,10 @@ class FitService:
     # --- derived ---------------------------------------------------------
 
     def selected_pointcloud(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """The *selected* subset of the joint (flux, freq) cloud — the search input.
+        """The selected joint (flux, freq) cloud for plotting without attribution.
 
-        Use the current region masks and joint downsample projection in spectrum
-        order. Points use the current per-spectrum alignment. Raise
+        Use the current region masks in spectrum order. Points use the current
+        per-spectrum alignment. Raise
         FailedPreconditionError (spectrum_not_aligned) if points lack alignment.
         """
         kept = self._selection.kept_points()
@@ -145,22 +145,26 @@ class FitService:
                 "no database path set (call set_params first)",
                 reason_code="no_search_db",
             )
-        fluxs, freqs = self.selected_pointcloud()
-        if fluxs.size == 0:
+        kept = self._selection.kept_points()
+        if not any(mask.any() for mask in kept.values()):
             raise FailedPreconditionError(
                 "no selected points to fit (select points first)",
                 reason_code="no_selected_points",
             )
+        render_frame = self._state.capture_render_frame()
+        points = spectrum_points(
+            {name: render_frame.spectrums[name].spectrum for name in kept},
+            np.concatenate(tuple(kept.values())),
+        )
         return SearchInput(
             search_db=fit.search_db,
-            fluxs=fluxs.copy(),
-            freqs=freqs.copy(),
+            points=points,
             transitions=deepcopy(
                 transitions_with_freqs(fit.transitions, fit.r_f, fit.sample_f)
             ),
             bounds=ParamBounds(EJ=fit.EJb, EC=fit.ECb, EL=fit.ELb),
             stages=self._state.pipeline_snapshot(),
-            render_frame=self._state.capture_render_frame(),
+            render_frame=render_frame,
             session_revision=self._state.session_revision,
         )
 
@@ -183,12 +187,14 @@ class FitService:
 
         def _run() -> DatabaseSearchResult:
             return search_database(
-                inputs.fluxs,
-                inputs.freqs,
+                inputs.points,
                 inputs.search_db,
                 inputs.transitions,
                 inputs.bounds,
-                execution=SearchExecution(cancel_requested=cancel_requested),
+                execution=SearchExecution(
+                    n_jobs=min(4, os.process_cpu_count() or 1),
+                    cancel_requested=cancel_requested,
+                ),
             )
 
         if pbar_factory is not None:
@@ -208,12 +214,15 @@ class FitService:
         the main-thread State invariant. ``search_database`` raises if no
         candidate is feasible, so a ``DatabaseSearchResult`` here always carries a real
         result. inputs is the exact detached capture used to compute result;
-        its original normalized-flux/GHz coordinates and graph versions are
-        recorded without rereading State. Shape mismatches raise ValueError;
+        the result carries the original normalized-flux/GHz coordinates and the
+        capture carries graph versions. A mismatched point count raises ValueError;
         direct late publication remains marked stale, not refreshed. The search
         operation owner guards delivery before invoking this method.
         """
         self._state.set_search_result(
-            result, inputs.fluxs, inputs.freqs, inputs.stages, inputs.render_frame
+            result,
+            sum(group.fluxs.size for group in inputs.points),
+            inputs.stages,
+            inputs.render_frame,
         )
         logger.debug("record_result: params=%s", result.params)

@@ -11,15 +11,17 @@ from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.event_bus import (
     SpectrumAddedPayload,
     SpectrumChangedPayload,
+    SpectrumOrderChangedPayload,
     SpectrumRemovedPayload,
 )
-from zcu_tools.gui.app.fluxdep.ui.interactive.base import PlotViewport
 from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 from zcu_tools.gui.event_bus import EventSubscriptions
 from zcu_tools.gui.lifetime import LifetimeScope
 
 if TYPE_CHECKING:
-    from zcu_tools.analysis.fluxdep.cross_selection import CrossSelectionView
+    from zcu_tools.gui.app.fluxdep.ui.interactive._filter_background import (
+        FilterBackgroundFrame,
+    )
     from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
     from zcu_tools.gui.session.ports import BackgroundError
 
@@ -45,9 +47,6 @@ class FilterStage(QWidget):
         self._shown = False
         self._sources_dirty = True
         self._selector: SelectorWidget | None = None
-        self._viewport: PlotViewport | None = None
-        self._show_changes = True
-        self._show_erased_area = False
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._status = QLabel()
@@ -56,13 +55,13 @@ class FilterStage(QWidget):
         self._scope = LifetimeScope(self)
         subs = EventSubscriptions()
         self._scope.add_cleanup(subs.unsubscribe_all)
-        for fact in (SpectrumAddedPayload, SpectrumChangedPayload):
-            subs.subscribe(ctrl.bus, fact, self._scope.callback(self._refresh_sources))
-        subs.subscribe(
-            ctrl.bus,
+        for fact in (
+            SpectrumAddedPayload,
+            SpectrumChangedPayload,
+            SpectrumOrderChangedPayload,
             SpectrumRemovedPayload,
-            self._scope.callback(self._release_sources),
-        )
+        ):
+            subs.subscribe(ctrl.bus, fact, self._scope.callback(self._refresh_sources))
 
     def attach(self) -> None:
         """Show Filter and refresh changed sources, publishing any missing masks."""
@@ -132,14 +131,10 @@ class FilterStage(QWidget):
         if self._selector is None:
             self._selector = SelectorWidget(
                 live,
-                show_changes=self._show_changes,
                 submit_preview=(
                     self._submit_preview if self._preview_runner is not None else None
                 ),
             )
-            self._selector.set_show_erased_area(visible=self._show_erased_area)
-            if self._viewport is not None:
-                self._selector.restore_viewport(self._viewport)
             self._layout.addWidget(self._selector, stretch=1)
         elif self._sources_dirty:
             self._selector.refresh_sources()
@@ -149,8 +144,8 @@ class FilterStage(QWidget):
 
     def _submit_preview(
         self,
-        compute: Callable[[], CrossSelectionView],
-        on_done: Callable[[CrossSelectionView], None],
+        compute: Callable[[], FilterBackgroundFrame],
+        on_done: Callable[[FilterBackgroundFrame], None],
         on_error: Callable[[BackgroundError], None],
     ) -> None:
         runner = self._preview_runner
@@ -162,9 +157,6 @@ class FilterStage(QWidget):
         selector = self._selector
         if selector is None:
             return
-        self._viewport = selector.viewport()
-        self._show_changes = selector.show_changes
-        self._show_erased_area = selector.show_erased_area
         selector.teardown()
         self._layout.removeWidget(selector)
         selector.hide()
@@ -175,8 +167,3 @@ class FilterStage(QWidget):
         self._sources_dirty = True
         if self._shown:
             self._refresh()
-
-    def _release_sources(self, fact: SpectrumRemovedPayload) -> None:
-        # The global Selector holds backgrounds and preview arrays for the old set.
-        self._retire_selector()
-        self._refresh_sources(fact)

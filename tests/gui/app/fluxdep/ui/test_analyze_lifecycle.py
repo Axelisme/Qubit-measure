@@ -34,7 +34,7 @@ def test_fit_page_reentry_reactivates_singleton_after_external_change(
         assert panel is not None
         context = ctrl.interactive.current_cross_selection()
         assert context is not None
-        context.plugin.erase_all.execute(context.session, None)
+        context.plugin.erase_all.execute(context.session, ("a", "b"))
         show_page(window, "spectra")
         ctrl.set_points(
             "b", np.array([0.8]), np.array([4.8]), synthetic_pick_state(ctrl.state, "b")

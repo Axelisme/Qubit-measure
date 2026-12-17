@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from functools import partial
+from math import isfinite
 from sys import float_info
 from typing import Literal
 
@@ -14,7 +15,6 @@ from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.stroke import (
-    BRUSH_WIDTH_MIN,
     BrushPoint,
     BrushStroke,
 )
@@ -35,6 +35,7 @@ from zcu_tools.analysis.fluxdep.twotone_detect import (
 )
 from zcu_tools.plotting.fluxdep.twotone import TwoTonePickDisplay, TwoTonePickPlot
 
+_MIN_BRUSH_WIDTH = 0.0001
 _DEFAULT_PARAMS = TwoToneDetectorParams()
 _DISPLAY = TwoTonePickDisplay(signal="z")
 
@@ -57,7 +58,8 @@ class InteractiveFindPoints:
 
     Give complex IQ samples in device-major order, native device coordinates,
     and an evenly spaced frequency axis in GHz. The selection starts full.
-    Params go to the detector; brush_width is a finite nonnegative normalized radius.
+    Params go to the detector; brush_width is a finite normalized radius of
+    at least 0.0001, relative to the full sample span on each axis.
     Each NFA control edits the exponent x in NFA = 10**(-x) and is disabled
     if its source has no cells to test. Degenerate data can yield empty
     selections without raising. Invalid spectrum shape, detector params or
@@ -74,7 +76,14 @@ class InteractiveFindPoints:
         brush_width: float = 0.05,
     ) -> None:
         self._inputs = TwoToneInputs(FluxPickInputs(signals, dev_values, freqs))
-        self._state = make_twotone_state(self._inputs, params, width=brush_width)
+        if not isfinite(brush_width) or brush_width < _MIN_BRUSH_WIDTH:
+            raise ValueError("brush_width must be finite and at least 0.0001")
+        self._brush_width = brush_width
+        self._spans = (
+            abs(float(dev_values[-1] - dev_values[0])),
+            abs(float(freqs[-1] - freqs[0])),
+        )
+        self._state = make_twotone_state(self._inputs, params)
         self._view = project_twotone_pick(self._inputs, self._state)
         self._finished = False
 
@@ -85,7 +94,7 @@ class InteractiveFindPoints:
             plt.close(self._figure)
             raise RuntimeError("InteractiveFindPoints requires %matplotlib widget")
         self._plot = TwoTonePickPlot(self._figure, self._inputs)
-        self._plot.show_state(self._view, _DISPLAY)
+        self._show_selection()
         self._controls = self._init_controls()
         self._press_id = canvas.mpl_connect("button_press_event", self._on_press)
         self._panel = widgets.VBox([self._controls, canvas])
@@ -107,12 +116,12 @@ class InteractiveFindPoints:
 
         self._operation = widgets.Dropdown(
             options=[("Select", "select"), ("Erase", "erase")],
-            value=self._state.mode,
+            value="erase",
             description="Operation:",
         )
         self._width = widgets.BoundedFloatText(
-            value=self._state.width,
-            min=BRUSH_WIDTH_MIN,
+            value=self._brush_width,
+            min=_MIN_BRUSH_WIDTH,
             max=float_info.max,
             step=1e-4,
             description="Brush Width:",
@@ -134,8 +143,19 @@ class InteractiveFindPoints:
     def _update(self, state: TwoTonePickState) -> None:
         view = project_twotone_pick(self._inputs, state)
         self._state, self._view = state, view
-        self._plot.show_state(view, _DISPLAY)
+        self._show_selection()
         self._figure.canvas.draw_idle()
+
+    def _radius(self, width: float) -> tuple[float, float]:
+        x_span, y_span = self._spans
+        return min(width * x_span, float_info.max), min(width * y_span, float_info.max)
+
+    def _show_selection(self) -> None:
+        x_radius, y_radius = self._radius(self._brush_width)
+        heading = (
+            f"Radius {self._brush_width:g} = {x_radius:g} device / {y_radius:g} GHz"
+        )
+        self._plot.show_state(self._view, _DISPLAY, heading=heading)
 
     def _on_nfa(self, source: Literal[1, 2], _change: object) -> None:
         params = self._state.params
@@ -156,10 +176,12 @@ class InteractiveFindPoints:
             return
         stroke = BrushStroke(
             (BrushPoint(event.xdata, event.ydata),),
-            self._width.value,
+            self._radius(self._width.value),
             "select" if self._operation.value == "select" else "erase",
         )
-        self._update(stroke_twotone_state(self._inputs, self._state, stroke))
+        state = stroke_twotone_state(self._inputs, self._state, stroke)
+        self._brush_width = self._width.value
+        self._update(state)
 
     def _on_perform_all(self, _button: widgets.Button) -> None:
         self._update(

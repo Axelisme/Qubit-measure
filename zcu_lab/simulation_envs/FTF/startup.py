@@ -78,10 +78,9 @@ def startup(ctx: StartupContext) -> None:
             # The Result entry could not be reopened. Database is neither
             # checked nor created by entry creation or opening.
             raise RuntimeError(
-                f"ftf-demo is only partially present ({exists.filename} exists, "
-                f"{missing.filename} is missing). Remove both ftf-demo directories "
-                "under result/ and Database/ to start fresh, or restore the "
-                "missing one."
+                f"ftf-demo is incomplete ({exists.filename} exists, "
+                f"{missing.filename} is missing). Restore the missing Result entry "
+                "files before retrying, or select a new project root."
             ) from missing
         ctx.setup.use_point("initial")
     else:

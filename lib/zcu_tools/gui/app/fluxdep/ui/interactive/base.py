@@ -20,11 +20,9 @@ from collections.abc import Callable
 from matplotlib.backend_bases import Event, MouseEvent
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QHBoxLayout,
     QLabel,
-    QMainWindow,
     QSlider,
     QVBoxLayout,
     QWidget,
@@ -65,16 +63,10 @@ class InteractiveMplWidget(QWidget):
     def __init__(
         self,
         parent: QWidget | None = None,
-        controls_side: str = "right",
         *,
         controls_width: int = 220,
-        tool_window: QMainWindow | None = None,
     ) -> None:
-        """Place the controls beside the canvas with width in Qt pixels.
-
-        An optional tool_window hosts this layout as its central widget and is
-        embedded here. The caller can add toolbars and a status bar to it.
-        """
+        """Place the controls to the right of the canvas with width in Qt pixels."""
         super().__init__(parent)
         self._scope = LifetimeScope(self)
         self.figure = Figure(figsize=(8, 5))
@@ -87,25 +79,9 @@ class InteractiveMplWidget(QWidget):
         column.addStretch(1)
         controls.setFixedWidth(controls_width)
 
-        # ``controls_side`` places the control column left or right of the canvas.
-        # Default "right" suits the standalone editor widgets; the analysis tabs
-        # put their controls on the LEFT, so the cross-spectrum filter uses "left"
-        # to match Search / Show.
-        content = self
-        if tool_window is not None:
-            tool_window.setWindowFlags(Qt.WindowType.Widget)
-            root = QVBoxLayout(self)
-            root.setContentsMargins(0, 0, 0, 0)
-            root.addWidget(tool_window)
-            content = QWidget()
-            tool_window.setCentralWidget(content)
-        layout = QHBoxLayout(content)
-        if controls_side == "left":
-            layout.addWidget(controls)
-            layout.addWidget(self.canvas, stretch=1)
-        else:
-            layout.addWidget(self.canvas, stretch=1)
-            layout.addWidget(controls)
+        layout = QHBoxLayout(self)
+        layout.addWidget(self.canvas, stretch=1)
+        layout.addWidget(controls)
 
         # Plot builders lay out once for the default figure size; re-fit on resize
         # so tick and axis labels stay inside the canvas Qt actually gives us.

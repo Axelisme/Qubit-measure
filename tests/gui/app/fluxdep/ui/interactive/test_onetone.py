@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -54,6 +55,58 @@ def _has_visible_peaks(driver: ComponentDriver) -> bool:
     except LookupError:
         return False
     return True
+
+
+def test_threshold_history_replays_visible_peaks(widget, tmp_path: Path) -> None:
+    view, _ = widget
+    view.resize(1000, 700)
+    view.show()
+    driver = ComponentDriver(view)
+    evidence = Path(os.environ.get("FLUXDEP_HISTORY_EVIDENCE", str(tmp_path)))
+    slider = "fluxdep.picker.threshold"
+    status = "fluxdep.picker.status"
+    initial = driver.observe(object_name=status).text
+    assert not driver.observe("Undo").enabled
+    assert not driver.observe("Redo").enabled
+
+    def visible_peaks() -> tuple[float, float, float, float] | None:
+        try:
+            return driver.colour_bounds(
+                "#E69F00", object_name="fluxdep.picker.spectrum"
+            )
+        except LookupError:
+            return None
+
+    qt_until(lambda: visible_peaks() is not None, label="Initial peaks painted")
+    initial_peaks = visible_peaks()
+    driver.screenshot(evidence / "onetone-01-initial.png")
+
+    driver.press_key(Qt.Key.Key_Home, object_name=slider)
+    low = driver.observe(object_name=status).text
+    qt_until(
+        lambda: (bounds := visible_peaks()) is not None and bounds != initial_peaks,
+        label="Low threshold paints extra peaks",
+    )
+    low_peaks = visible_peaks()
+    driver.screenshot(evidence / "onetone-02-low.png")
+
+    driver.press_key(Qt.Key.Key_End, object_name=slider)
+    high = driver.observe(object_name=status).text
+    qt_until(lambda: not _has_visible_peaks(driver), label="High threshold hides peaks")
+    driver.screenshot(evidence / "onetone-03-high.png")
+
+    for step, button, expected_status, peaks in (
+        (4, "Undo", low, low_peaks),
+        (5, "Undo", initial, initial_peaks),
+        (6, "Redo", low, low_peaks),
+        (7, "Redo", high, None),
+    ):
+        driver.click(button)
+        assert driver.observe(object_name=status).text == expected_status
+        assert driver.observe("Undo").enabled == (step != 5)
+        assert driver.observe("Redo").enabled == (step != 7)
+        qt_until(lambda peaks=peaks: visible_peaks() == peaks, label=expected_status)
+        driver.screenshot(evidence / f"onetone-{step:02}-{button.lower()}.png")
 
 
 def test_threshold_control_can_exceed_the_old_limit(widget, tmp_path: Path) -> None:

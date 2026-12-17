@@ -134,22 +134,20 @@ reopened = load_fluxdep_session(checkpoint)
 
 ### J4: Search the database
 
-組合 J3 的點。使用已建的 `database` 路徑和 GHz 範圍；沒有任何點先回 J3。最小例子只允許 0→1。
+用 `spectrum_points` 將 J3 的點按譜分組，保留每張譜的 trace 間距與頻率窗。使用已建的 `database` 路徑和 GHz bounds。最小例子只填 0→1；可先用未篩點的譜跑一遍。
 
 ```python
 import numpy as np
-from zcu_tools.analysis.fluxdep.search import ParamBounds, search_database
+from zcu_tools.analysis.fluxdep.search import ParamBounds, search_database, spectrum_points
 
 transitions = {"transitions": [(0, 1)]}
 bounds = ParamBounds(EJ=ej_range, EC=ec_range, EL=el_range)
-fluxs = np.concatenate([scan["points"]["fluxs"] for scan in spectrums.values()])
-freqs = np.concatenate([scan["points"]["freqs"] for scan in spectrums.values()])
-result = search_database(fluxs, freqs, database, transitions, bounds)
+result = search_database(spectrum_points(spectrums), database, transitions, bounds)
 ```
 
 ### J5: Inspect the fit
 
-準備要畫的 flux 網格。畫疊圖時，用搜尋時同一批、原順序、**未折疊**的觀測點。搜尋內部取 flux modulo 1，不要拿 `result.fluxs` 取代原點位。[疊圖 renderer](../../plotting/fluxdep/README.md#fit-overlay) 說明顯示選項；[搜尋診斷圖](../../plotting/fluxdep/README.md#search-diagnostics)可看 observed／predicted 差異和候選距離。
+準備要畫的 flux 網格。`result.fluxs` 和 `result.freqs` 保留原順序和未折疊座標，可直接畫[疊圖](../../plotting/fluxdep/README.md#fit-overlay)。[搜尋診斷圖](../../plotting/fluxdep/README.md#search-diagnostics)顯示解釋的點和粗搜分數。
 
 ```python
 from matplotlib.figure import Figure
@@ -160,18 +158,18 @@ t_fluxs = np.linspace(float(aligned["spectrum"]["fluxs"].min()), float(aligned["
 energies = fit_model_energies(result.params, t_fluxs, [transitions])
 fig = Figure(figsize=(8, 5))
 render_fit_figure(
-    fig, spectrums, t_fluxs, energies, transitions, fluxs, freqs,
+    fig, spectrums, t_fluxs, energies, transitions, result.fluxs, result.freqs,
     r_f=transitions.get("r_f"), sample_f=transitions.get("sample_f"),
     device_axis=name, attribution=result,
 )
 fig.savefig("fit.png")
 ```
 
-用疊線、`result.quality` 和原頻譜一起核對。殘差旗標供定位可疑點，不能把它當成自動拒絕門檻。
+用疊線、`result.explained` 和原頻譜一起核對。沒被解釋的點可能屬於未填的躍遷，不一定要擦掉。
 
 ### J6: Filter points and refit
 
-對有點的譜建立 native grid。填 `reviewed_regions`，每個布林 mask 以 device × GHz 軸排列，True 保留，省略的譜全選。`min_distance` 是非負有限的距離；計算前分別用共同的 `flux_bound`、`freq_bound` 把兩軸換算成 0 到 1。改 bounds 會改變同一個 `min_distance` 排除哪些點。[`select_points`](cross_selection.py) 依譜名決定篩點次序，重排集合不改變保留哪些點，回傳的遮罩仍依輸入順序。
+對有點的譜建立 native grid。填 `reviewed_regions`，每個布林 mask 以 device × GHz 軸排列，True 保留，省略的譜全選。[`select_points`](cross_selection.py) 以每個點最近的原生格點查遮罩，保留遮罩內的所有點，回傳的遮罩依輸入譜和點的順序排列。
 
 ```python
 from zcu_tools.analysis.fluxdep.cross_selection import (
@@ -204,13 +202,13 @@ inputs = CrossSelectionInputs(
     (float(joint_fluxs.min()), float(joint_fluxs.max())),
     (float(joint_freqs.min()), float(joint_freqs.max())),
 )
-selection = make_cross_selection_state(inputs, regions=reviewed_regions, min_distance=min_distance)
+selection = make_cross_selection_state(inputs, regions=reviewed_regions)
 filtered = analyze_cross_selection(inputs, selection)
-fit_fluxs = filtered.fluxs[filtered.point_mask]
-fit_freqs = filtered.freqs[filtered.point_mask]
+points = spectrum_points(spectrums, filtered.point_mask)
+result = search_database(points, database, transitions, bounds)
 ```
 
-選區或距離有變時，用 `fit_fluxs`、`fit_freqs` 重跑 J4–J5，圖與 attribution 都用新一輪結果。空選區合法，但無資料可供擬合。
+選區改變時，用新遮罩重跑 J4，再用新結果重畫 J5。空選區合法，但沒有資料可供擬合。
 
 ### Export the accepted fit
 
@@ -241,8 +239,8 @@ receipt = export_fluxdep_fit(Path("Q1.json"), result.params, reopened.spectrums)
 | --- | --- |
 | 對齊 half／integer | [`line_state.analyze_flux_pick`](line_state.py) 給兩線距離兩倍的正週期，拒絕非有限或重合線；拖曳的最小距離不限制結果。Notebook 用 [`TwoLinePicker`](line_picker.py) 管手勢和圖。 |
 | OneTone 拾點 | [`onetone`](onetone.py) 沿最大 dispersion 的取樣頻率找點；接受空選區，不代做 flux 校準。`processing.onetone_background` 只改底圖 dip depth，不改 mirror loss。 |
-| TwoTone 選區 | [`twotone`](twotone.py) 初始保留全譜，筆刷預設 Erase；改 detector settings 不重設遮罩。`project_twotone_detection` 可用同一譜和設定下已算好的 detection 重新篩選，不必再偵測。 |
-| 跨譜篩選 | [`cross_selection`](cross_selection.py) 遮罩跟著原始 grid，不因校準或點更新而移動。去密集用共同 flux/GHz 範圍；相同座標不合併點的身分。 |
+| TwoTone 選區 | [`twotone`](twotone.py) 初始保留全譜；改 detector settings 不重設遮罩。`BrushStroke` 以兩軸原生半徑編輯遮罩，大小與模式由前端保管。`project_twotone_detection` 可用同一譜和設定下已算好的 detection 重新篩選，不必再偵測。 |
+| 跨譜篩選 | [`cross_selection`](cross_selection.py) 遮罩跟著原始 grid，不因校準或點更新而移動。筆刷用校準後的 flux/GHz 半徑，筆刷和填滿操作只改傳入名稱的譜。相同座標不合併點的身分。 |
 
 ## Per-spectrum calibration
 
@@ -274,11 +272,21 @@ assert derived.relative_direction("coil", "local") == -1
 
 ## Database search
 
-[`search_database`](search.py) 對每筆候選尋找一個共同 scale，乘在該筆原始 `EJ / EC / EL` 上；目標是每個點到最近允許躍遷的絕對頻率殘差，取平均（GHz）。搜尋用可證明的距離下界略過不可能更好的 entry。它們在 `DatabaseSearchResult` 仍有下界，scale 為 NaN，不能當成已評估的距離。
+[`search_database`](search.py) 先為每筆可行的資料庫參數掃共同尺度，再用全部的點重算領先候選。粗搜已用全部的點時不重算。用 [Cauchy 微調](#refine-a-starting-estimate) 更新分數最高的三組相異候選。分數是模型解釋的 flux 長度扣掉碰巧量後的總和；沒解釋的點不倒扣。所有填入的躍遷用相同規則。
 
-`quality` 含整體及逐躍遷的殘差摘要；`outlier_mask` 只標記嚴格大於三倍平均殘差的點。等距歸給第一個編譯躍遷，沒有觀測歸屬的躍遷仍列出。沒有可行候選會報錯。用 `SearchExecution(cancel_requested=...)` 供應 worker-safe 停止條件，命中 checkpoint 就拋 `SearchCancelled`，不回傳部分結果。HDF5、Numba 呼叫期間沒有固定停止延遲；若用 `KeyboardInterrupt` 中斷精確掃描，則可能收到帶警告的 best-so-far，不能當完整搜尋。
+回傳微調後的參數、分數、解釋的點數和每條躍遷的點數。第二名至少有一個參數與第一名相差 5%；沒有就回傳 `None`。`entry_params` 與 `entry_scores` 保留每筆粗搜的最佳尺度參數與分數。不可行的資料庫列是 NaN。
+
+沒有點、bounds 內沒有候選、或沒有模型能解釋資料時，搜尋報錯，不回傳 fit。可傳 `SearchExecution(cancel_requested=...)`，在掃描批次之間及微調重算能譜前檢查。取消拋 `SearchCancelled`；`KeyboardInterrupt` 直接傳出。兩者都不回傳部分結果。
 
 [資料庫 metadata](../../gui/app/fluxdep/database.py) 不需讀能量陣列。數值搜尋直接使用 HDF5 的既有邊界債務見 [ADR-0080〈獨立性〉](../../../../docs/adr/0080-datafile-generic-container.md#獨立性)。
+
+## Refine a starting estimate
+
+[`spectrum_points`](search.py) 把各張譜的選點分開保留。傳入 `SpectrumResult` mapping 和串接後的選點遮罩，或省略遮罩以使用全部拾點。頻率窗取自原始掃描，點權重用相鄰 trace 的絕對 flux 間距中位數。這樣，同樣長度的曲線不會只因掃得密就多得分。
+
+[`refine_params`](search.py) 從指定的 `(EJ, EC, EL)` 出發，在 bounds 內微調。每個點歸給 50 MHz 內最近、走向相容的線。每條線的加權得分先扣掉在掃描頻率窗內碰巧命中的基準和不確定度。只有淨分大於零的線算解釋了點，沒有歸屬的點不倒扣。
+
+每輪以 Cauchy loss 微調前重新歸點，只用被解釋的點。若該輪用完 least squares 評估次數，沿用當時的參數繼續。少於 10 點時停止微調。回傳最後的參數和重新計算的淨分總和（Φ/Φ0）。取消或 `KeyboardInterrupt` 不回傳部分結果。[Notebook 微調入口](../../notebook/analysis/fluxdep/README.md#能譜搜尋與微調)只取參數。
 
 ## Transition and model inputs
 
@@ -338,9 +346,9 @@ assert derived.relative_direction("coil", "local") == -1
 
 ### TwoTone 寬峰重複取點與 flux 點過密分開處理
 
-**規則。** 偵測器的多次採樣指同一條 trace 上同一個寬峰被取成多點。沿 flux 方向的點太密由 J6 處理，不算偵測器的寬峰重複取點。
+**規則。** 偵測器的多次採樣指同一條 trace 上同一個寬峰被取成多點。沿 flux 方向的點過密由 [Search 依 trace 間距加權](#refine-a-starting-estimate)處理，不算偵測器的寬峰重複取點。
 
-**依據。** 使用者 2026-12-07 裁定。
+**依據。** 使用者 2026-12-07 裁定區分兩種情形，2026-12-17 裁定移除 Filter 的 Min distance。
 
 ### TwoTone 偵測器只靠 numba 磁碟快取，不暖機
 

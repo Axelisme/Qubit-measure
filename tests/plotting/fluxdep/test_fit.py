@@ -11,9 +11,9 @@ from numpy.typing import NDArray
 from zcu_tools.analysis.fluxdep.models import SpectrumResult, TransitionDict
 from zcu_tools.analysis.fluxdep.search import (
     DatabaseSearchResult,
+    ExplainedPoints,
     ParamBounds,
-    SearchQuality,
-    TransitionResidual,
+    TransitionPoints,
 )
 from zcu_tools.plotting.fluxdep import fit
 
@@ -49,25 +49,21 @@ def _attribution(
 ) -> DatabaseSearchResult:
     return DatabaseSearchResult(
         params=(3.0, 0.8, 0.5),
-        best_distance=0.25,
-        best_scale=1.0,
-        best_index=0,
-        entry_results=np.array([[0.25, 1.0]]),
+        score=0.25,
+        next_best=None,
+        entry_scores=np.array([0.25]),
         entry_params=np.array([[3.0, 0.8, 0.5]]),
         fluxs=fluxs,
         freqs=freqs,
         predicted_freqs=np.array([2.0, 1.25, 1.5, 2.0]),
         bounds=ParamBounds(EJ=(2, 4), EC=(0.5, 1), EL=(0.1, 1)),
-        transition_indices=np.array([1, 0, 0, 1]),
-        residuals=np.array([0.0, 0.0, 0.0, 1.0]),
-        outlier_mask=np.array([False, False, False, True]),
-        quality=SearchQuality(
-            mean=0.25,
-            outliers=1,
-            outlier_threshold=0.75,
-            per_transition=(
-                TransitionResidual("transitions 0-1", 2, 0.0, 0.0),
-                TransitionResidual("transitions 0-2", 2, 0.5, 1.0),
+        transition_indices=np.array([1, 0, 0, -1]),
+        explained=ExplainedPoints(
+            3,
+            4,
+            (
+                TransitionPoints("transitions 0-1", 2),
+                TransitionPoints("transitions 0-2", 1),
             ),
         ),
     )
@@ -128,7 +124,7 @@ def test_render_fit_figure_draws_processed_spectra_attribution_and_device_axis()
     )
     np.testing.assert_allclose(np.asarray(hollow.get_offsets()), [[0.7, 3.0]])
     assert not np.asarray(hollow.get_facecolor()).size
-    np.testing.assert_allclose(np.asarray(hollow.get_edgecolor()), [second_color])
+    np.testing.assert_allclose(np.asarray(hollow.get_edgecolor()), [to_rgba("gray")])
 
     (device_axis,) = ax.child_axes
     assert device_axis.get_xlabel() == "Device value"
