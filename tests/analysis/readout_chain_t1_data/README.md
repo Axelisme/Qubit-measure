@@ -20,6 +20,6 @@
 | [`sampled.npz`](sampled.npz) | `null:t1`；`[0x46494733, 0, 0]` |
 | [`misfit.npz`](misfit.npz) | `wrong:t1_quasiparticle:0.5`，生存機率為 `exp(0.5*(exp(-wait/10)-1)-wait/T1)`；`[0x46494733, 2, 0]` |
 | [`weak0.npz`](weak0.npz) | `null:t1`，將生存機率改為 `exp(-wait/1e7)`，保留原掃描與熱 e 布居；`[0x53504545, 17, 0]` |
-| [`nonconverged.npz`](nonconverged.npz) | `null:t1`，取等待索引 `[0, 1, 4, 8, 12, 20, 30]`，每點 3 輪，每輪 32 區塊；`[0x4E434F4E, 69]` |
+| [`nonconverged.npz`](nonconverged.npz) | `null:t1`，取等待索引 `[0, 1, 4, 8, 12, 20, 30]`，每點 3 輪，每輪 16 區塊；`[0x4E434F4E, 44]` |
 
 [`reference.json`](reference.json) 是 `sampled.npz` 的獨立參考。用原型 `flow.stage_one(sums, 2)` 取得自由轉移與加權導數，再把這些結果交給 `curve.second_stage(scene.model, schedule, x, jacobian)`。`flow.quantities` 提供回報量及其梯度 `g`；從第二段共變異數 `C` 取 `sqrt(gᵀ C g)`。對衰減率取倒數得到 T1，以 `T1²` 乘衰減率的標準誤。JSON 每列依序為估計值與一個標準誤，T1 以 µs、布居用比例。
