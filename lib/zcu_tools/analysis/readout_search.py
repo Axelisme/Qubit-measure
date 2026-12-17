@@ -1,4 +1,8 @@
-"""Search physical readout settings from batches of measured ln scores."""
+"""Search physical readout settings from batches of measured ln scores.
+
+See the companion `readout_search.md` for the decision rules, derivations,
+and scope of the simulation checks.
+"""
 
 from __future__ import annotations
 
@@ -324,22 +328,9 @@ class ReadoutSearch:
     """Ask/tell response-surface search (Box and Wilson) with trust-region trial checks.
 
     Fit a quadratic on each three-level design, then use ridge analysis (Hoerl) to
-    choose its maximum on a 21³ grid. The full half-widths .14κ, .14 ln |gain| units,
-    and ln 2 ln-length units keep the quadratic approximation local: the gain width
-    comes from observed peaks, the frequency width limits lateral motion of the steep
-    edge, and the length width limits curvature error along the photon-number axis.
-
-    The coarse switch threshold (2.69σ) compares a three-point mean with one point
-    at a one-sided 1% level. The trial threshold (1.58σ) bounds false rejection at
-    5% for an exact model and a full centered design; the same cutoff is used for
-    shifted or incomplete designs. The slope test uses the 95% chi-square cutoffs
-    and the linear terms' full-design standard error σ/√18.
-
-    Trust-region ratios below 1/4 reject and halve the trial's box. Ratios of at
-    least 3/4 after a step to a free face permit doubling, up to full size. A
-    refinement halves the current box instead, overriding any scheduled doubling.
-    Two refinements limit displacement from the steep edge's curvature. Width
-    changes always affect the next batch, not the model that triggered them.
+    choose a move. The caller measures each batch from next_points and passes the
+    measured ln scores to tell. The search selects an endpoint but does not measure
+    it separately. See the companion `readout_search.md` for the decision rules.
     """
 
     def __init__(
