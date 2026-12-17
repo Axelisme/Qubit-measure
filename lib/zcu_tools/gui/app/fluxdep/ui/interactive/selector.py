@@ -94,7 +94,9 @@ class SelectorWidget(QtWidgets.QWidget):
         self._view = SpectrumView(self.figure)
         self._build_shell()
         self._connect_canvas()
-        self._layers = PlotLayers(self._scope, self.canvas, self._plot.dynamic_artists)
+        self._layers = PlotLayers(
+            self._scope, self.canvas, (*self._plot.dynamic_artists, self._view.zoom_box)
+        )
         self._spectra.project(self._inputs.spectrums, self._sources)
         self._scope.add_cleanup(
             context.session.subscribe(self._scope.callback(self._show_committed))
@@ -227,8 +229,8 @@ class SelectorWidget(QtWidgets.QWidget):
         self._paused = paused
         if paused:
             self._plot.highlight(None)
-            self._clear_pointer()
             self._view.cancel_drag()
+            self._clear_pointer()
             self._display.redock()
         else:
             self._request_background()
@@ -240,7 +242,7 @@ class SelectorWidget(QtWidgets.QWidget):
         viewport = None if self._view.at_full_view() else self.viewport()
         self._inputs = self._context.read_inputs()
         self._plot.update_inputs(self._inputs)
-        self._layers.set_artists(self._plot.dynamic_artists)
+        self._layers.set_artists((*self._plot.dynamic_artists, self._view.zoom_box))
         self._view.rebase()
         if viewport is not None:
             self.restore_viewport(viewport)
@@ -269,6 +271,9 @@ class SelectorWidget(QtWidgets.QWidget):
 
     def stop_input(self) -> None:
         """Disable input and late background deliveries without leaving the page."""
+        if not self._scope.closed:
+            self._view.cancel_drag()
+            self._layers.refresh()
         self._scope.close()
         self._display.setEnabled(False)
         self.setEnabled(False)
@@ -337,7 +342,7 @@ class SelectorWidget(QtWidgets.QWidget):
         return None
 
     def _track(self, event: MouseEvent) -> None:
-        self._hover_pixel = (event.x, self.figure.bbox.height - event.y)
+        self._hover_pixel = self._view.pointer_pixel(event)
 
     def _press(self, event: MouseEvent) -> None:
         point = self._point(event)
@@ -356,7 +361,9 @@ class SelectorWidget(QtWidgets.QWidget):
             self._preview = self._committed
             brush = self._context.brush
             self._gesture = StrokeGesture(
-                BrushStroke((point,), self._radius(brush.radius_px), brush.mode),
+                BrushStroke(
+                    (point,), self._view.data_radius(brush.radius_px), brush.mode
+                ),
                 self._paint_segment,
             )
             self._show_points()
@@ -415,6 +422,7 @@ class SelectorWidget(QtWidgets.QWidget):
             QtCore.QEvent.Type.UngrabMouse,
             QtCore.QEvent.Type.Hide,
         ):
+            self._view.cancel_drag()
             self._clear_pointer()
         return False
 
@@ -428,24 +436,16 @@ class SelectorWidget(QtWidgets.QWidget):
         self._drop_gesture()
         self._show_points()
 
-    def _radius(self, pixels: int) -> tuple[float, float]:
-        return self._view.data_radius(pixels * self.canvas.device_pixel_ratio)
-
     def _cursor_point(self) -> BrushPoint | None:
         if self._hover_pixel is None or self._navigation_tool is not None:
             return None
-        (axes,) = self.figure.axes
-        x, top = self._hover_pixel
-        y = self.figure.bbox.height - top
-        if not axes.bbox.contains(x, y):
-            return None
-        flux, frequency = axes.transData.inverted().transform((x, y))
-        return BrushPoint(float(flux), float(frequency))
+        point = self._view.data_at_pixel(self._hover_pixel)
+        return BrushPoint(*point) if point is not None else None
 
     def _update_cursor(self, _event: Event | None = None) -> None:
         brush = self._context.brush
         pixels = self._toolbar.visible_width(brush.radius_px)
-        radius = self._radius(pixels)
+        radius = self._view.data_radius(pixels)
         gesture = self._gesture
         if gesture is not None:
             radius = gesture.radius
@@ -492,10 +492,17 @@ class SelectorWidget(QtWidgets.QWidget):
 
     def _show_background(self) -> None:
         frame = self._frames.get(self._display.background)
-        if frame is None:
-            self._plot.show_backgrounds((), {})
-        else:
+        if frame is not None:
             self._plot.show_backgrounds(frame.images, self._display.image_limits(frame))
+        else:
+            # Dip depth is shared by all frames of the current source generation.
+            available = next(iter(self._frames.values()), None)
+            if available is None:
+                self._plot.show_backgrounds((), {})
+            else:
+                self._plot.show_backgrounds(
+                    available.one_tone_images, available.one_tone
+                )
         self.canvas.draw_idle()
 
     def _request_background(self) -> None:
@@ -511,9 +518,12 @@ class SelectorWidget(QtWidgets.QWidget):
             if generation != self._generation:
                 return
             self._pending.remove(kind)
+            first_frame = not self._frames
             self._frames[kind] = frame
-            if kind == self._display.background:
+            is_current = kind == self._display.background
+            if is_current:
                 self._display.project(frame)
+            if is_current or first_frame:
                 self._show_background()
 
         def error(exc: BackgroundError) -> None:

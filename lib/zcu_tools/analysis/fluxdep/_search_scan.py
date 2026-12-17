@@ -23,6 +23,7 @@ def _grid_edge(scales, scale, include):
         return 0
     if scale > scales[-1]:
         return scales.size
+    # The geometric grid gives a direct index in the inner loop without searchsorted.
     i = min(scales.size - 1, int(np.log(scale / scales[0]) / _LOG_SCALE_STEP))
     # Compare with the stored cells to resolve roundoff at an exact grid value.
     while i and (scale < scales[i - 1] or (include and scale == scales[i - 1])):

@@ -39,6 +39,7 @@ def test_search_presented_as_native_diagnostic(
     bounds = ParamBounds(*intervals)
     direct = search_database(points, path, transitions, bounds)
     shown = []
+    # The public return value exposes the Figure, not the PNG sent to IPython.
     monkeypatch.setattr(
         "zcu_tools.notebook.analysis.fluxdep.fitting.display", shown.append
     )

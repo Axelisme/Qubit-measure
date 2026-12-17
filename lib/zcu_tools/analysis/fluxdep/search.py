@@ -212,8 +212,10 @@ def refine_params(
     bounds supplies finite, nonnegative GHz intervals; equal endpoints fix a
     parameter. The finite positive initial guess must be inside those intervals.
     Reassign points before each robust least-squares pass and stop at the current
-    value when fewer than ten points are explained. Return the final model and
-    score (zero if nothing is explained). Invalid inputs raise ValueError.
+    value when fewer than ten points are explained. If a pass exhausts its
+    least-squares evaluation budget, continue from the parameters reached.
+    Return the final model and its recomputed score (zero if nothing is
+    explained). Invalid inputs raise ValueError.
     Call the optional quick cancellation predicate before simulating energies;
     True raises SearchCancelled. KeyboardInterrupt propagates without a result.
     """

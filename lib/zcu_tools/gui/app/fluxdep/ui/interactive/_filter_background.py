@@ -38,6 +38,11 @@ class FilterBackgroundFrame:
     limits: tuple[float, float]
     distribution: NDArray[np.float32]
 
+    @property
+    def one_tone_images(self) -> tuple[CrossSelectionBackground, ...]:
+        """Return the drawable dip-depth images, independent of TwoTone mode."""
+        return tuple(image for image in self.images if image.name in self.one_tone)
+
 
 def compute_filter_backgrounds(
     spectra: tuple[SpectrumEntry, ...], kind: TwoToneBackground

@@ -32,6 +32,7 @@ from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerSch
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import picker_button, picker_control
 from tests.gui.app.fluxdep.ui.interactive._preview_queue import PreviewQueue
+from tests.gui.app.fluxdep.ui.interactive._zoom_box import check_zoom_box
 
 
 @pytest.fixture
@@ -541,6 +542,15 @@ def _settle(queue: PreviewQueue, count: int) -> None:
 
 def _markers(picker: ComponentDriver) -> int:
     return picker.plot_marker_count(object_name=_SPECTRUM)
+
+
+def test_sample_zoom_box_moves_without_a_full_frame(
+    shown_brush: tuple[ComponentDriver, PreviewQueue],
+    full_draws: list[bool],
+    tmp_path: Path,
+) -> None:
+    driver, _ = shown_brush
+    check_zoom_box(driver, full_draws, "sample", tmp_path)
 
 
 def test_display_undo_restores_histogram_before_pending_merge_returns(

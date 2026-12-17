@@ -33,6 +33,8 @@ point_devs, point_freqs_ghz = picker.get_positions()
 
 ## 能譜搜尋與微調
 
+Notebook 選點工具仍有 Min distance，GUI 的 Filter 沒有；Search [依 trace 間距加權](../../../analysis/fluxdep/README.md#refine-a-starting-estimate)，不需要先抽稀。
+
 1. [`search_in_database`](fitting.py) 接收 `spectrum_points(spectrums, selected)` 整理的每譜選點、資料庫路徑、躍遷和 `EJb/ECb/ELb`（GHz）。回傳微調後的 `(params, fig)`；預設將診斷圖以 PNG 顯示，`plot=False` 則不畫圖。`n_jobs=-1` 使用所有 Numba 執行緒。目標函數、候選尺度與中斷條件見[共用搜尋契約](../../../analysis/fluxdep/README.md#database-search)。
 2. 用 `spectrum_points(spectrums, selected)` 保留所選點的譜別與掃描範圍。把結果、初始 `(EJ, EC, EL)`、躍遷和 GHz bounds 交給 [`fit_spectrum`](fitting.py)。這個入口供已有接近預期解的自訂初值時使用；資料庫搜尋已做微調，不必再呼叫一次。`fit_spectrum` 用[分析庫的計分與微調](../../../analysis/fluxdep/README.md#refine-a-starting-estimate)，只回傳參數。檢視擬合線與觀測，再決定是否接受。
 

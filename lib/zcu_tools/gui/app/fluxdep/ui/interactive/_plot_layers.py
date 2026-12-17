@@ -12,8 +12,8 @@ from zcu_tools.gui.lifetime import LifetimeScope
 class PlotLayers:
     """Keep static artists cached while redrawing dynamic overlays.
 
-    Pass the canvas and its attached overlay artists in any order. Points,
-    patches and other overlays can change geometry, visibility and zorder.
+    Pass the canvas and its attached overlay artists in any order, including
+    navigation boxes. Overlays can change geometry, visibility and zorder.
     Leave backgrounds and axis decorations outside this list. Call refresh
     after overlay updates and draw_idle on the canvas after static changes.
     Everything runs on the Qt owner thread; close scope before detaching.

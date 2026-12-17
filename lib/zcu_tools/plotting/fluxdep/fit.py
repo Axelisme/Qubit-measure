@@ -76,7 +76,9 @@ def render_fit_figure(  # noqa: PLR0913
     signed period set the top native axis; None omits it. An unknown name raises
     KeyError. title is optional; display=None uses auto limits and all fit lines.
     attribution colors explained observations by transition and draws unexplained
-    observations as gray hollow circles. None draws all observations one color.
+    observations as gray hollow circles. When provided, s_fluxs and s_freqs
+    must follow the same point-by-point order as the result. None draws all
+    observations one color.
     Invalid numeric/transition data errors propagate. Input arrays are not changed.
     """
     axis_spectrum = spectrums[device_axis] if device_axis is not None else None

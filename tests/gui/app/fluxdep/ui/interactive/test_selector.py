@@ -2,7 +2,7 @@
 
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +17,7 @@ from zcu_tools.gui.app.fluxdep.ui.interactive.selector import SelectorWidget
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.fluxdep.ui.interactive._zoom_box import check_zoom_box
 
 
 @dataclass
@@ -205,6 +206,22 @@ def test_filter_drag_previews_points_without_a_full_frame(selector, qapp, tmp_pa
         widget.canvas.mpl_disconnect(connection)
 
 
+def test_filter_zoom_box_moves_without_a_full_frame(selector, qapp, tmp_path: Path):
+    widget, _, jobs = selector
+    widget.resize(1100, 700)
+    widget.show()
+    job = _preview_job(jobs)
+    job.on_done(job.compute())
+    qapp.processEvents()
+    driver = ComponentDriver(widget)
+    draws: list[bool] = []
+    connection = widget.canvas.mpl_connect("draw_event", lambda _: draws.append(True))
+    try:
+        check_zoom_box(driver, draws, "filter", tmp_path)
+    finally:
+        widget.canvas.mpl_disconnect(connection)
+
+
 def test_hovering_the_spectrum_list_redraws_only_the_overlays(selector, qapp, tmp_path):
     widget, context, jobs = selector
     widget.resize(1100, 700)
@@ -238,6 +255,66 @@ def test_hovering_the_spectrum_list_redraws_only_the_overlays(selector, qapp, tm
     finally:
         widget.canvas.mpl_disconnect(connection)
     assert not edits
+
+
+def test_onetone_background_stays_visible_while_twotone_mode_is_pending(
+    selector, cross_controller, qapp, tmp_path: Path
+) -> None:
+    widget, _, jobs = selector
+    entry = cross_controller.state.get_spectrum("a")
+    raw = entry.raw.copy()
+    raw["signals"] = np.tile([1.0, 0.2, 1.0], (5, 1)).astype(np.complex128)
+    # Separate the frequency bands so neither image obscures the other.
+    raw["freqs"] = raw["freqs"] + 2.0
+    assert entry.points is not None
+    points = entry.points.copy()
+    points["freqs"] = points["freqs"] + 2.0
+    cross_controller.state.remove_spectrum("a")
+    cross_controller.state.put_spectrum(
+        replace(entry, spec_type="OneTone", raw=raw, points=points, region_mask=None)
+    )
+    two_tone = cross_controller.state.get_spectrum("b")
+    raw = two_tone.raw.copy()
+    raw["signals"] = np.array(
+        [[1, 3, 1], [1, 2, 1], [3, 1, 1], [1, 2, 1], [1, 1, 3]],
+        dtype=np.complex128,
+    )
+    cross_controller.state.remove_spectrum("b")
+    cross_controller.state.put_spectrum(replace(two_tone, raw=raw, region_mask=None))
+    widget.refresh_sources()
+    widget.resize(1100, 700)
+    widget.show()
+    qapp.processEvents()
+    driver = ComponentDriver(widget)
+    evidence = Path(os.environ.get("FLUXDEP_REVIEW_EVIDENCE", str(tmp_path)))
+
+    def gray_limits():
+        return driver.plots().axes[0].image_limits
+
+    assert gray_limits() == ()
+    driver.screenshot(evidence / "background-01-first-pending.png")
+    current = _preview_job(jobs, 2)
+    current.on_done(current.compute())
+    driver.click(object_name=_PICKER + "spectrum_row.b")
+    one_tone = gray_limits()
+    assert len(one_tone) == 1
+    driver.screenshot(evidence / "background-02-onetone-only.png")
+    driver.click(object_name=_PICKER + "spectrum_row.b")
+    assert len(gray_limits()) == 2
+    driver.screenshot(evidence / "background-03-first-loaded.png")
+
+    driver.click("Mag")
+    pending = _preview_job(jobs, 3)
+    assert gray_limits() == one_tone
+    driver.screenshot(evidence / "background-04-mag-pending.png")
+    pending.on_done(pending.compute())
+    assert len(gray_limits()) == 2 and one_tone[0] in gray_limits()
+    driver.screenshot(evidence / "background-05-mag-loaded.png")
+
+    cross_controller.remove_spectrum("a")
+    widget.refresh_sources()
+    assert gray_limits() == ()
+    driver.screenshot(evidence / "background-06-source-removed.png")
 
 
 def test_background_delivery_after_leaving_the_mode_does_not_replace_it(selector, qapp):

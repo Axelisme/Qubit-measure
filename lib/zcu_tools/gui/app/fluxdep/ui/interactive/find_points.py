@@ -153,7 +153,11 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._scope.add_cleanup(self._timer.stop)
         self._scope.connect(self._timer.timeout, self._start_preview)
         self._build_shell()
-        self._layers = PlotLayers(self._scope, self._canvas, self._plot.dynamic_artists)
+        self._layers = PlotLayers(
+            self._scope,
+            self._canvas,
+            (*self._plot.dynamic_artists, self._spectrum_view.zoom_box),
+        )
         self._scope.add_cleanup(self._disable_input)
         self._scope.add_cleanup(
             context.session.subscribe(self._scope.callback(self._show_committed))
@@ -517,7 +521,9 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._gesture = BrushGesture(
             self._context.plugin.inputs.spectrum,
             self._context.session.snapshot().mask,
-            BrushStroke((point,), self._data_radius(brush.radius_px), brush.mode),
+            BrushStroke(
+                (point,), self._spectrum_view.data_radius(brush.radius_px), brush.mode
+            ),
             self._saved_points if self._tab() == DetectionTab.DISPLAY else None,
         )
         self._render_points()
@@ -536,7 +542,7 @@ class FindPointsWidget(QtWidgets.QWidget):
 
     def _track_pointer(self, event: MouseEvent) -> None:
         # Remember display pixels, not a data point that could move under zoom.
-        self._hover_pixel = (event.x, self._figure.bbox.height - event.y)
+        self._hover_pixel = self._spectrum_view.pointer_pixel(event)
 
     def _leave_canvas(self, _event: Event) -> None:
         if self._hover_pixel is not None:
@@ -553,7 +559,9 @@ class FindPointsWidget(QtWidgets.QWidget):
             QtCore.QEvent.Type.UngrabMouse,
             QtCore.QEvent.Type.Hide,
         ):
+            self._spectrum_view.cancel_drag()
             self._clear_pointer_preview()
+            self._layers.refresh()
         return False
 
     def _clear_pointer_preview(self) -> None:
@@ -630,8 +638,9 @@ class FindPointsWidget(QtWidgets.QWidget):
             if self._timer.isActive():
                 self._cancel_preview()
                 self._refresh_on_resume = True
-            self._clear_pointer_preview()
             self._spectrum_view.cancel_drag()
+            self._clear_pointer_preview()
+            self._layers.refresh()
             if self._detection.isFloating():
                 _close_detection(self._detection)
 
@@ -669,8 +678,8 @@ class FindPointsWidget(QtWidgets.QWidget):
         self._ready = False
         self._discard_stroke()
         self._hover_pixel = None
-        self._render_cursor()
         self._spectrum_view.cancel_drag()
+        self._render_cursor()
         self.setEnabled(False)
 
     def _execute(self, operation: Callable[[], object]) -> None:
@@ -921,7 +930,7 @@ class FindPointsWidget(QtWidgets.QWidget):
     def _update_cursor(self, _event: Event | None = None) -> None:
         brush = self._context.brush
         pixels = self._toolbar.visible_width(brush.radius_px)
-        radius = self._data_radius(pixels)
+        radius = self._spectrum_view.data_radius(pixels)
         self._brush_status.setText(f"Radius: {radius[1] * 1000:.3g} MHz")
         if self._gesture is not None:
             self._plot.show_cursor(
@@ -930,9 +939,6 @@ class FindPointsWidget(QtWidgets.QWidget):
         else:
             self._plot.show_cursor(self._cursor_point(), radius, brush.mode)
 
-    def _data_radius(self, pixels: float) -> tuple[float, float]:
-        return self._spectrum_view.data_radius(pixels * self._canvas.device_pixel_ratio)
-
     def _cursor_point(self) -> BrushPoint | None:
         if (
             self._hover_pixel is None
@@ -940,13 +946,8 @@ class FindPointsWidget(QtWidgets.QWidget):
             or self._tabs.currentIndex() == DetectionTab.SIGNAL
         ):
             return None
-        axes = self._figure.axes[0]
-        x, top = self._hover_pixel
-        y = self._figure.bbox.height - top
-        if not axes.bbox.contains(x, y):
-            return None
-        device, frequency = axes.transData.inverted().transform((x, y))
-        return BrushPoint(float(device), float(frequency))
+        point = self._spectrum_view.data_at_pixel(self._hover_pixel)
+        return BrushPoint(*point) if point is not None else None
 
 
 def _close_detection(dock: QtWidgets.QDockWidget) -> None:

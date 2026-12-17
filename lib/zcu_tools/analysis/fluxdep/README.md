@@ -286,7 +286,7 @@ assert derived.relative_direction("coil", "local") == -1
 
 [`refine_params`](search.py) 從指定的 `(EJ, EC, EL)` 出發，在 bounds 內微調。每個點歸給 50 MHz 內最近、走向相容的線。每條線的加權得分先扣掉在掃描頻率窗內碰巧命中的基準和不確定度。只有淨分大於零的線算解釋了點，沒有歸屬的點不倒扣。
 
-每輪以 Cauchy loss 微調前重新歸點，只用被解釋的點。少於 10 點時停止，回傳當時的參數和淨分總和（Φ/Φ0）。取消或 `KeyboardInterrupt` 不回傳部分結果。[Notebook 微調入口](../../notebook/analysis/fluxdep/README.md#能譜搜尋與微調)只取參數。
+每輪以 Cauchy loss 微調前重新歸點，只用被解釋的點。若該輪用完 least squares 評估次數，沿用當時的參數繼續。少於 10 點時停止微調。回傳最後的參數和重新計算的淨分總和（Φ/Φ0）。取消或 `KeyboardInterrupt` 不回傳部分結果。[Notebook 微調入口](../../notebook/analysis/fluxdep/README.md#能譜搜尋與微調)只取參數。
 
 ## Transition and model inputs
 
@@ -346,9 +346,9 @@ assert derived.relative_direction("coil", "local") == -1
 
 ### TwoTone 寬峰重複取點與 flux 點過密分開處理
 
-**規則。** 偵測器的多次採樣指同一條 trace 上同一個寬峰被取成多點。沿 flux 方向的點太密由 J6 處理，不算偵測器的寬峰重複取點。
+**規則。** 偵測器的多次採樣指同一條 trace 上同一個寬峰被取成多點。沿 flux 方向的點過密由 [Search 依 trace 間距加權](#refine-a-starting-estimate)處理，不算偵測器的寬峰重複取點。
 
-**依據。** 使用者 2026-12-07 裁定。
+**依據。** 使用者 2026-12-07 裁定區分兩種情形，2026-12-17 裁定移除 Filter 的 Min distance。
 
 ### TwoTone 偵測器只靠 numba 磁碟快取，不暖機
 

@@ -294,7 +294,7 @@ ELb = (0.1, 2.0)
 # ELb = (0.05, 1.0)
 ```
 
-# Search in Database
+# Shared fit inputs
 
 ```python
 transitions = TransitionDict(
@@ -321,13 +321,21 @@ transitions.update(
 ```
 
 ```python
-%matplotlib inline
 points = zf.spectrum_points(spectrums, s_selected)
+```
+
+```python
+figure_dir = figure_dir.expanduser()
+figure_dir.mkdir(parents=True, exist_ok=True)
+```
+
+# Search in Database
+
+```python
+%matplotlib inline
 best_params, fig = zf.search_in_database(
     points, str(database_path.expanduser()), transitions, EJb, ECb, ELb
 )
-figure_dir = figure_dir.expanduser()
-figure_dir.mkdir(parents=True, exist_ok=True)
 savefig(fig, str(figure_dir / "search_result.png"))
 ```
 
