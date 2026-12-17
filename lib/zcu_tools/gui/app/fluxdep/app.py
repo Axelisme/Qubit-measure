@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from zcu_tools.gui.app.fluxdep.lab import FluxDepGuiLab
+from zcu_tools.gui.app.fluxdep.lab import FluxDepGuiLab, SpectrumLoadLab
 from zcu_tools.gui.runtime import (
     GuiAssembly,
     GuiRuntimeBehavior,
@@ -43,7 +43,9 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
         path. Registration failures propagate; no entry is opened.
         """
         lab.register_components(component_registry)
-        self._experiment_types = lab.fluxdep_experiment_types
+        self._load_lab = SpectrumLoadLab(
+            lab.fluxdep_experiment_types, lab.recorded_flux_device
+        )
         self._export_planner = lab.fluxdep_export_planner
         self._simulation_root = simulation_root
         self._window: MainWindow | None = None
@@ -90,7 +92,7 @@ class FluxDepGuiBehavior(GuiRuntimeBehavior):
         )
         window = MainWindow(
             ctrl,
-            experiment_types=self._experiment_types,
+            load_lab=self._load_lab,
             interactive_runner=runner,
             search_runner=search_runner,
         )

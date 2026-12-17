@@ -6,6 +6,8 @@ import logging
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import replace
+from decimal import Decimal, DecimalException
+from math import isfinite
 
 import numpy as np
 from matplotlib.backend_bases import MouseButton, MouseEvent
@@ -31,8 +33,12 @@ from zcu_tools.gui.app.fluxdep.interactive import CrossSelectionContext
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.ports import BackgroundError
+from zcu_tools.gui.widgets.input_feedback import RejectionLineEdit
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
-from zcu_tools.plotting.fluxdep.cross_selection import CrossSelectionPlot
+from zcu_tools.plotting.fluxdep.cross_selection import (
+    CrossSelectionPlot,
+    min_distance_percent_text,
+)
 
 from ._spectrum_keys import SpectrumKeys
 from ._spectrum_toolbar import SpectrumToolActions, SpectrumToolbar
@@ -40,6 +46,8 @@ from ._spectrum_view import NavigationTool, SpectrumView, control_held
 from .base import InteractiveMplWidget, picker_object_name
 
 logger = logging.getLogger(__name__)
+
+_DISTANCE_STEPS_PER_FRACTION = 1000
 
 CrossSelectionPreviewSubmitter = Callable[
     [
@@ -83,6 +91,8 @@ class SelectorWidget(InteractiveMplWidget):
         self._navigation_tool: NavigationTool | None = None
         self._context = context
         self._detached = False
+        self._preview_paused = False
+        self._preview_pending = False
         self._generation = 0
         self._view: CrossSelectionView | None = None
         self._observed = context.session.snapshot()
@@ -126,16 +136,7 @@ class SelectorWidget(InteractiveMplWidget):
             "scroll_event", self._scope.callback(self._scroll)
         )
         self._scope.add_cleanup(lambda: self.canvas.mpl_disconnect(connection))
-        self._distance = self._slider("Min distance", "min_distance")
-        self.bind_commit_slider(
-            self._distance,
-            preview=self._preview_distance,
-            commit=lambda value: self._execute(
-                lambda: context.plugin.set_min_distance.execute(
-                    context.session, value / 1000
-                )
-            ),
-        )
+        self._build_distance_controls()
         self._show_changes = QtWidgets.QCheckBox("Show changes")
         self._show_changes.setAccessibleName("Show changes")
         self._show_changes.setChecked(show_changes)
@@ -194,6 +195,23 @@ class SelectorWidget(InteractiveMplWidget):
         return analyze_cross_selection(
             self._context.read_inputs(), self._context.session.snapshot()
         )
+
+    def set_preview_paused(self, *, paused: bool) -> None:
+        """Pause new previews while hidden; resume pending work without recomputing.
+
+        An already submitted job may finish. The caller must hide the editor
+        while it is paused so it does not receive input.
+        """
+        if paused == self._preview_paused or not self._input_open():
+            return
+        self._preview_paused = paused
+        if paused:
+            self._timer.stop()
+            if self._vertices:
+                self._discard_stroke()
+            self._spectrum_view.cancel_drag()
+        elif self._preview_pending:
+            self._timer.start()
 
     def refresh_sources(self) -> None:
         """Request a new view after the app changes points, alignment or spectra.
@@ -277,12 +295,82 @@ class SelectorWidget(InteractiveMplWidget):
         """
         self.quiesce()
 
-    def _slider(self, name: str, action: str) -> QtWidgets.QSlider:
-        slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        # The full normalized cloud diagonal is shorter than either control's maximum.
-        slider.setRange(0, 2000)
-        self.add_labelled(name, action, slider)
-        return slider
+    def _build_distance_controls(self) -> None:
+        self._distance_moved = False
+        self._distance = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self._distance.setRange(0, _DISTANCE_STEPS_PER_FRACTION // 10)
+        self._distance.setAccessibleName("Min distance")
+        self._distance.setObjectName(picker_object_name("min_distance"))
+        self._distance_percent = RejectionLineEdit(
+            "Min distance as a percentage of the normalized joint range."
+        )
+        self._distance_percent.setAccessibleName("Min distance (%)")
+        self._distance_percent.setObjectName(picker_object_name("min_distance_percent"))
+        self._distance_percent.setFixedWidth(68)
+        label = QtWidgets.QLabel("Min distance")
+        label.setBuddy(self._distance_percent)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self._distance, stretch=1)
+        row.addWidget(self._distance_percent)
+        row.addWidget(QtWidgets.QLabel("%"))
+        self.controls_layout.addWidget(label)
+        self.controls_layout.addLayout(row)
+        self.bind_commit_slider(
+            self._distance,
+            preview=self._preview_distance,
+            commit=lambda value: self._commit_distance(
+                value / _DISTANCE_STEPS_PER_FRACTION
+            ),
+        )
+        self._scope.connect(self._distance.sliderReleased, self._finish_distance_drag)
+        self._scope.connect(self._distance_percent.editingFinished, self._edit_distance)
+
+    def _edit_distance(self) -> None:
+        field = self._distance_percent
+        if not field.isModified() or not self._input_open():
+            return
+        field.setModified(False)
+        try:
+            percent = Decimal(field.text().strip())
+            if not percent.is_finite() or percent < 0:
+                raise ValueError
+            distance = float(percent.scaleb(-2))
+            if not isfinite(distance):
+                raise ValueError
+        except (DecimalException, ValueError):
+            field.set_rejection("Enter a finite nonnegative percentage.")
+            return
+        self._commit_distance(distance)
+
+    def _commit_distance(self, distance: float) -> None:
+        context = self._context
+        self._execute(
+            lambda: context.plugin.set_min_distance.execute(context.session, distance)
+        )
+        if self._input_open():
+            # A no-op commit may not emit a Session notification.
+            self._project_distance(context.session.snapshot().min_distance)
+
+    def _project_distance(self, distance: float) -> None:
+        # Clamp only the handle; the field represents the exact committed fraction.
+        max_distance = self._distance.maximum() / _DISTANCE_STEPS_PER_FRACTION
+        position = round(min(distance, max_distance) * _DISTANCE_STEPS_PER_FRACTION)
+        with QtCore.QSignalBlocker(self._distance):
+            self._distance.setValue(position)
+        self._show_distance_percent(distance)
+
+    def _show_distance_percent(self, distance: float) -> None:
+        self._distance_percent.setText(min_distance_percent_text(distance))
+        self._distance_percent.set_rejection(None)
+
+    def _finish_distance_drag(self) -> None:
+        moved = self._distance_moved
+        self._distance_moved = False
+        # Qt emits no valueChanged if the handle returns to the starting tick.
+        # Commit that tick only after a real move, not a press on a rounded handle.
+        position = self._distance.sliderPosition()
+        if moved and position == self._distance.value():
+            self._commit_distance(position / _DISTANCE_STEPS_PER_FRACTION)
 
     def _choose_navigation(self, tool: NavigationTool) -> None:
         self._navigation_tool = tool
@@ -329,11 +417,7 @@ class SelectorWidget(InteractiveMplWidget):
             self._view = None
             self._vertices.clear()
             self._render_pointer()
-            with QtCore.QSignalBlocker(self._distance):
-                visible = min(
-                    self._observed.min_distance, self._distance.maximum() / 1000
-                )
-                self._distance.setValue(round(visible * 1000))
+            self._project_distance(self._observed.min_distance)
             for control in self.findChildren(QtWidgets.QWidget):
                 control.setEnabled(False)
             return False
@@ -353,12 +437,10 @@ class SelectorWidget(InteractiveMplWidget):
             self._reproject_controls()
             self._status.setText(str(exc))
 
-    def _reproject_controls(self, *, keep_distance_preview: bool = False) -> None:
+    def _reproject_controls(self, *, project_distance: bool = True) -> None:
         state = self._context.session.snapshot()
-        if not (keep_distance_preview and self._distance.isSliderDown()):
-            with QtCore.QSignalBlocker(self._distance):
-                visible = min(state.min_distance, self._distance.maximum() / 1000)
-                self._distance.setValue(round(visible * 1000))
+        if project_distance:
+            self._project_distance(state.min_distance)
         self._toolbar.project(
             state.mode,
             state.width,
@@ -375,8 +457,9 @@ class SelectorWidget(InteractiveMplWidget):
             # Analysis Actions create Undo; Undo consumes it before notifying.
             forward = self._context.session.can_undo()
             self._previous = None if forward else self._observed
+        distance_changed = state.min_distance != self._observed.min_distance
         self._observed = state
-        self._reproject_controls(keep_distance_preview=not changed)
+        self._reproject_controls(project_distance=distance_changed)
         if changed:
             self._schedule_preview()
         elif self._view is not None:
@@ -390,15 +473,19 @@ class SelectorWidget(InteractiveMplWidget):
             view, state=replace(view.state, width=state.width, mode=state.mode)
         )
 
-    def _preview_distance(self, _value: int) -> None:
+    def _preview_distance(self, position: int) -> None:
+        self._distance_moved = True
         if self._input_open():
+            self._show_distance_percent(position / _DISTANCE_STEPS_PER_FRACTION)
             self._schedule_preview()
 
     def _schedule_preview(self) -> None:
         self._generation += 1
         self._view = None
         self._status.setText("Updating selection…")
-        self._timer.start()
+        self._preview_pending = True
+        if not self._preview_paused:
+            self._timer.start()
 
     def _submit_owned(
         self,
@@ -411,8 +498,9 @@ class SelectorWidget(InteractiveMplWidget):
         self._runner.submit(compute, on_done=on_done, on_error=on_error)
 
     def _start_preview(self) -> None:
-        if not self._input_open():
+        if self._preview_paused or not self._input_open():
             return
+        self._preview_pending = False
         generation = self._generation
         state = self._context.session.snapshot()
         previous = deepcopy(self._previous)
@@ -452,7 +540,7 @@ class SelectorWidget(InteractiveMplWidget):
             def compute() -> CrossSelectionView:
                 if dragging:
                     proposed = set_cross_selection_distance(
-                        inputs, state, position / 1000
+                        inputs, state, position / _DISTANCE_STEPS_PER_FRACTION
                     )
                     return project_cross_selection(inputs, proposed)
                 return project_cross_selection(inputs, state, previous=previous)
@@ -475,7 +563,8 @@ class SelectorWidget(InteractiveMplWidget):
             return
         axes = self.figure.axes[0]
         xlim, ylim = axes.get_xlim(), axes.get_ylim()
-        preserve_limits = self._bounds == bounds
+        # A source edit changes the full range, not the operator's zoom.
+        preserve_limits = not self._spectrum_view.at_full_view()
         self.figure.clear()
         self._build_plot(inputs)
         if preserve_limits:

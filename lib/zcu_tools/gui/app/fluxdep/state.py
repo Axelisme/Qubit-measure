@@ -141,7 +141,7 @@ class SpectrumEntry:
     aligned: bool = False
     points_completed: bool = False  # A result was committed, including zero points.
     alignment_source: str | None = None
-    # True marks a flux jump between this spectrum and the previous one in load order.
+    # True marks a flux jump between this spectrum and its predecessor in the current order.
     # The first spectrum retains its value, but it has no predecessor to mark.
     flux_jump: bool = False
     # True means selected on the raw (device, GHz) grid; None means unpublished.
@@ -505,6 +505,31 @@ class FluxDepState:
         entry = self.get_spectrum(name)
         if entry.flux_jump != flux_jump:
             self.spectrums[name] = replace(entry, flux_jump=flux_jump)
+
+    def set_spec_type(self, name: str, spec_type: SpecType) -> bool:
+        """Replace type on the owner, resetting native points and both sample states.
+
+        Keep alignment, its links and the raw-grid mask. Advance the spectrum
+        and point versions only on a change and return whether one occurred.
+        Invalid type or unknown name raises InvalidInputError.
+        """
+        entry = self.get_spectrum(name)
+        if spec_type not in ("OneTone", "TwoTone"):
+            raise InvalidInputError(f"Unknown spectrum type {spec_type!r}")
+        if entry.spec_type == spec_type:
+            return False
+        self.spectrums[name] = replace(
+            entry,
+            spec_type=spec_type,
+            points_completed=False,
+            points=NativePoints(dev_values=np.empty(0), freqs=np.empty(0)),
+            onetone_state=None,
+            twotone_state=None,
+            saved_onetone=None,
+        )
+        self.version.bump(spectrum_version_key(name))
+        self.version.bump(f"__pipeline:points:{name}")
+        return True
 
     def set_active(self, name: str | None) -> None:
         """Select an existing literal name, or clear selection with None.

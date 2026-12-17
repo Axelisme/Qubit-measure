@@ -229,7 +229,9 @@ def select_points(
     Find the nearest cell center independently in native device and GHz units.
     Ties choose the lower coordinate. Missing names use all cells; names not in
     inputs have no effect. Downsample eligible points jointly in normalized
-    flux/GHz if distance is positive. Invalid masks or distance raise ValueError.
+    flux/GHz if distance is positive. Thinning uses spectrum names, so reordering
+    the spectra does not change which points are kept. Invalid masks or distance
+    raise ValueError.
     """
     _validate_regions(inputs, regions)
     validate_min_distance(min_distance)
@@ -344,14 +346,18 @@ def _downsample_regions(
     selected: tuple[NDArray[np.bool_], ...],
     distance: float,
 ) -> None:
-    pairs = tuple(zip(inputs.spectrums, selected, strict=True))
+    # The seeded thinning permutes indices, so make those indices independent
+    # of the editable collection order without rearranging the returned masks.
+    pairs = sorted(
+        zip(inputs.spectrums, selected, strict=True), key=lambda p: p[0].name
+    )
     xs = _join_vectors(tuple(s.point_fluxs()[kept] for s, kept in pairs))
     ys = _join_vectors(tuple(s.points["freqs"][kept] for s, kept in pairs))
     x0, x1 = inputs.flux_bound
     y0, y1 = inputs.freq_bound
     sparse = downsample_points((xs - x0) / (x1 - x0), (ys - y0) / (y1 - y0), distance)
     offset = 0
-    for kept in selected:
+    for _, kept in pairs:
         end = offset + int(np.count_nonzero(kept))
         kept[kept] = sparse[offset:end]
         offset = end

@@ -12,14 +12,17 @@ import pytest
 from qtpy.QtCore import Qt
 from zcu_tools.datafile import Axis, load, save
 from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
-from zcu_tools.gui.app.fluxdep.ui.load_dialog import LoadSpectrumDialog
+from zcu_tools.gui.app.fluxdep.ui.load_dialog import (
+    LoadSpectrumDialog,
+    SpectrumTypeChoices,
+)
 
 from tests._lab import synthetic_lab
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.analysis_project._native import native_spectrum_file
 
 _DEVICES = DeviceChoices((), "unnamed_device", closed=False)
-_EXPERIMENT_TYPES = synthetic_lab().fluxdep_experiment_types
+_TYPE_CHOICES = SpectrumTypeChoices(synthetic_lab().fluxdep_experiment_types)
 
 
 @pytest.fixture(autouse=True)
@@ -32,7 +35,12 @@ def chooser_cwd(tmp_path, monkeypatch):
 def native_dialog(qapp, tmp_path):
     """Show a standalone dialog with the default device for an empty collection."""
     path = native_spectrum_file(tmp_path / "valid.h5", None)
-    dialog = LoadSpectrumDialog({}, _DEVICES, experiment_types=_EXPERIMENT_TYPES)
+    dialog = LoadSpectrumDialog(
+        {},
+        _DEVICES,
+        types=_TYPE_CHOICES,
+        recorded_device=synthetic_lab().recorded_flux_device,
+    )
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -92,6 +100,25 @@ def test_native_read_failure_disables_submission_and_recovers(native_dialog, tmp
     assert driver.observe(object_name="native_device").text == "unnamed_device"
 
 
+def test_native_device_menu_offers_numeric_snapshot_names(native_dialog, tmp_path):
+    driver, _ = native_dialog
+    path = native_spectrum_file(
+        tmp_path / "snapshot.h5",
+        {
+            "coil": {"value": 0.2, "value_unit": "V"},
+            "rf_source": {"value": "off"},
+        },
+    )
+    driver.enter_text(object_name="load.file", value=str(path), commit=False)
+    driver.press_key(Qt.Key.Key_Tab, object_name="load.file")
+    with pytest.raises(LookupError):
+        driver.choose_option(value="rf_source", object_name="native_device")
+    driver.choose_option(value="coil", object_name="native_device")
+    assert driver.observe(object_name="native_device").text == "coil"
+    driver.enter_text(object_name="load.device.text", value="manual", commit=False)
+    assert driver.observe("OK").enabled
+
+
 def test_empty_native_axis_keeps_ok_disabled(native_dialog, tmp_path):
     driver, _ = native_dialog
     path = native_spectrum_file(tmp_path / "empty.h5", None, device_points=0)
@@ -113,7 +140,12 @@ def test_native_unique_preselection_and_ambiguous_manual_selection(qapp, tmp_pat
         ambiguous,
         replace(container, vars={**container.vars, "second": container.vars["signal"]}),
     )
-    dialog = LoadSpectrumDialog({}, _DEVICES, experiment_types=_EXPERIMENT_TYPES)
+    dialog = LoadSpectrumDialog(
+        {},
+        _DEVICES,
+        types=_TYPE_CHOICES,
+        recorded_device=synthetic_lab().recorded_flux_device,
+    )
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -176,7 +208,12 @@ def test_native_axis_ambiguity_requires_explicit_choice(qapp, tmp_path):
         ),
         replace=True,
     )
-    dialog = LoadSpectrumDialog({}, _DEVICES, experiment_types=_EXPERIMENT_TYPES)
+    dialog = LoadSpectrumDialog(
+        {},
+        _DEVICES,
+        types=_TYPE_CHOICES,
+        recorded_device=synthetic_lab().recorded_flux_device,
+    )
     dialog.show()
     qapp.processEvents()
     driver = ComponentDriver(dialog)
@@ -234,7 +271,10 @@ def test_folder_browse_filters_native_runs_and_can_visit_every_file(
     qapp, tmp_path, mixed_runs
 ):
     dialog = LoadSpectrumDialog(
-        {}, _DEVICES, experiment_types=_EXPERIMENT_TYPES, last_type="OneTone"
+        {},
+        _DEVICES,
+        types=replace(_TYPE_CHOICES, fallback="OneTone"),
+        recorded_device=synthetic_lab().recorded_flux_device,
     )
     dialog.show()
     qapp.processEvents()

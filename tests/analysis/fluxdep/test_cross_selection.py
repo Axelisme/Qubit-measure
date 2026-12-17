@@ -164,6 +164,15 @@ def test_joint_downsampling_preserves_order_and_coincident_point_identity(inputs
     np.testing.assert_array_equal(result.fluxs, [0.0, 0.5, 1.0, 0.01, 0.5])
 
 
+def test_joint_downsampling_keeps_the_same_points_after_reordering(inputs):
+    reordered = replace(inputs, spectrums=inputs.spectrums[::-1])
+    a, b = select_points(inputs, {}, 0.1)
+    moved_b, moved_a = select_points(reordered, {}, 0.1)
+
+    np.testing.assert_array_equal(moved_a, a)
+    np.testing.assert_array_equal(moved_b, b)
+
+
 def test_seed_detaches_the_grid_mask_and_leaves_missing_spectra_selected(inputs):
     mask = np.ones((3, 3), dtype=np.bool_)
     mask[1, 1] = False

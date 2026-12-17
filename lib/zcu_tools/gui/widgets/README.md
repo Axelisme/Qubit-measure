@@ -8,7 +8,7 @@ Widget 接受宿主給的值與 callback，不持有 domain state。編輯 Form 
 
 ## Spectrum Load
 
-[`LoadDataDialog`](load_dialog.py) 提供 Source、資訊列、預覽和 Spectrum 區。子類提供額外欄位和可送出條件，譜的儀器欄由 [NativeSpectrumDialog](../app/analysis_project/README.md#nativespectrumdialog) 提供。
+[`LoadDataDialog`](load_dialog.py) 提供 Source、資訊列、預覽和 Spectrum 區。子類提供額外欄位和可送出條件，譜的儀器欄由處理換檔預選的 [NativeSpectrumDialog](../app/analysis_project/README.md#nativespectrumdialog) 提供。
 
 **File…** 選單檔。**Folder…** 或檔案欄貼入資料夾路徑可逐檔瀏覽 `.h5`、`.hdf5`：按名稱排序後深度優先，不進符號連結目錄，位置計數含略過檔。預設開啟 **Skip other experiments**，僅用 metadata 比對呼叫端提供的名稱，不讀跳過檔的陣列。找不到下一檔或上一檔時保留位置並提示。
 
