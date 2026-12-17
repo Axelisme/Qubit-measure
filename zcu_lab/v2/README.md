@@ -14,6 +14,7 @@
 | 保留多類 herald 的結果 | [Heralded 家族](heralded/README.md) 列入口、分析目標與舊 Native 檔的載入方式。 |
 | 量不依賴 classifier 的 T1 | [T1 covariance](twotone/time_domain/t1_cov/guide.md) 用雙發讀出的矩；[Readout chain T1](readout_chain_t1/guide.md) 不需要 qubit drive。 |
 | 用讀出重複性調增益、長度或頻率 | New Tab → `chain` → `ro_optimize`。[Power](chain/ro_optimize/power/guide.md)、[Length](chain/ro_optimize/length/guide.md)、[Frequency](chain/ro_optimize/freq/guide.md) 各有選點和寫回流程。 |
+| 一次搜尋讀出頻率、增益與窗長 | New Tab → `chain` → `ro_optimize` → `auto`（Readout auto tuning）。以五發讀出的重複性選終點，再獨立補量。 |
 | 改完怎麼驗收 | [Lab 離線驗收](../README.md#實驗定義的離線驗收) 的 Run、Analysis、Save 與表單快照。 |
 
 ## 套件邊界
@@ -45,6 +46,8 @@ Gain 和 Freq 掃描各有自己的 Exp、Cfg、Native tag 及 GUI／MCP registr
 ## 讀出鏈的 IQ 正規化
 
 T1 用第一輪第一個等待點的第一個 cycle（16 發）當參考。讀出調校用第一輪第一格的前四個五發區塊，不足四個就用該格全部。這裡的 cycle 或區塊是 [`ReadoutNormalizer`](../../lib/zcu_tools/analysis/readout_normalization.py) 的 repetition，不是 T1 統計用的兩發區塊。每發 IQ 在累加前用同一中心、尺度正規化，公式及零尺度的失敗條件見[分析工具的契約](../../lib/zcu_tools/analysis/README.md#49-維讀出鏈統計)。
+
+Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋各輪與終點補量沿用同一中心和尺度。
 
 檔案不保存參考中心或尺度。T1 的 `readout.centers_iq` 與 `readout.noise_sigma` 是本次量測的相對值，不可跨次比較，見[存檔格式紀錄](../../docs/storage-format-history/2026-12-13-readout-normalization.md)。
 

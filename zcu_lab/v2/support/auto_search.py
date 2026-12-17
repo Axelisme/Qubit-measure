@@ -79,8 +79,8 @@ def initial_point(
         lower, upper = sorted(bounds)
         if not lower <= value <= upper:
             raise ValueError(
-                f"Initial {name.lower()} {value:g} is outside the "
-                f"{name.lower()} range {lower:g}–{upper:g}"
+                f"Initial {name.lower()} {value:.10g} is outside the "
+                f"{name.lower()} range {lower:.10g}–{upper:.10g}"
             )
     return point
 
