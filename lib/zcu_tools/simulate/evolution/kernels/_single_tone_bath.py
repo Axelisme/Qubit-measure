@@ -1,5 +1,6 @@
 """Common-bath playback for the retained single-tone rotating Hamiltonian."""
 
+from collections import OrderedDict
 from collections.abc import Hashable
 from dataclasses import dataclass
 from fractions import Fraction
@@ -19,7 +20,8 @@ from ._secular import SecularBathODE
 
 # Large bath-linked sectors use a sparse exponential action, not a dense channel.
 _MAX_DENSE_SECTOR = 64
-# One small sparse template per evolve. Larger templates remain build-local.
+# Per-evolve limits for immutable layouts, not bound playback generators.
+_MAX_RETAINED_SECTOR_LAYOUTS = 8
 _MAX_RETAINED_SECTOR_BYTES = 1024**2
 
 
@@ -328,15 +330,18 @@ def _advance_dynamic(initial, context: _DynamicContext, controls: Tolerances):
 
 
 class ConstantSectorReuse:
-    """During one evolve, keep one small immutable off-diagonal sector layout.
+    """Reuse immutable constant-sector layouts during one evolve.
 
-    Workers share exact hits; unrelated misses can build concurrently. No
-    layout is retained by resident playback payloads.
+    Workers share exact hits in a bounded LRU. Builds run outside the lock,
+    and resident playback payloads do not retain the layouts.
     """
 
     def __init__(self) -> None:
         self._lock = Lock()
-        self._last: tuple[Hashable, _ConstantStructure] | None = None
+        self._layouts: OrderedDict[Hashable, tuple[_ConstantStructure, int]] = (
+            OrderedDict()
+        )
+        self._retained_bytes = 0
 
     def _structure(
         self,
@@ -346,12 +351,28 @@ class ConstantSectorReuse:
         transfer: _Transfer,
     ) -> _ConstantStructure:
         with self._lock:
-            if self._last is not None and self._last[0] == identity:
-                return self._last[1]
+            if (entry := self._layouts.get(identity)) is not None:
+                self._layouts.move_to_end(identity)
+                return entry[0]
+
         structure = _constant_structure(h, bath, transfer)
-        if structure.nbytes <= _MAX_RETAINED_SECTOR_BYTES:
-            with self._lock:
-                self._last = identity, structure
+        nbytes = structure.nbytes
+        if nbytes > _MAX_RETAINED_SECTOR_BYTES:
+            return structure
+
+        with self._lock:
+            # Another worker may have published this exact layout during the build.
+            if (entry := self._layouts.get(identity)) is not None:
+                self._layouts.move_to_end(identity)
+                return entry[0]
+            while (
+                len(self._layouts) >= _MAX_RETAINED_SECTOR_LAYOUTS
+                or self._retained_bytes + nbytes > _MAX_RETAINED_SECTOR_BYTES
+            ):
+                _, (_, evicted_bytes) = self._layouts.popitem(last=False)
+                self._retained_bytes -= evicted_bytes
+            self._layouts[identity] = structure, nbytes
+            self._retained_bytes += nbytes
         return structure
 
     def prepare(
