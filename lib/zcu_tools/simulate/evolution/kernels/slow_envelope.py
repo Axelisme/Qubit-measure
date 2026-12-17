@@ -32,46 +32,55 @@ def _midpoint_steps(
     return max(1, int(np.ceil(max(carrier_steps, curvature_steps))))
 
 
-def _phase_aware_unitary(
+def _phase_aware_unitaries(
     h0: NDArray[np.complex128],
     x: NDArray[np.complex128],
     y: NDArray[np.complex128],
-    phase: float,
+    phases: NDArray[np.float64],
     omega: float,
-    duration: float,
+    dt: float,
 ) -> NDArray[np.complex128]:
-    """Build one bathed step from a midpoint-centered interaction-picture correction.
+    """Build bathed steps in playback order using the midpoint-centered correction.
 
-    h0, x, and y are in GHz; omega is signed radians/ns and duration is ns.
+    The matrices are in GHz; phases are midpoint angles in radians.
+    omega is signed radians/ns, and dt is the step duration in ns.
     """
-    midpoint = h0 + np.cos(phase) * x + np.sin(phase) * y
-    eigenvalues, eigenvectors = np.linalg.eigh(2 * np.pi * midpoint)
-    carrier = np.pi * np.exp(1j * phase) * (x - 1j * y)
-    carrier = eigenvectors.conj().T @ carrier @ eigenvectors
-    delta = eigenvalues[:, None] - eigenvalues[None, :]
+    unitaries = np.empty((phases.size, *h0.shape), dtype=np.complex128)
+    carrier_matrix = x - 1j * y
+    # Bound the temporary matrix stacks independently of the channel's step count.
+    block_steps = 32
+    for first in range(0, phases.size, block_steps):
+        stop = min(first + block_steps, phases.size)
+        theta = phases[first:stop, None, None]
+        midpoint = h0 + np.cos(theta) * x + np.sin(theta) * y
+        eigenvalues, eigenvectors = np.linalg.eigh(2 * np.pi * midpoint)
+        eigenvectors_h = eigenvectors.conj().swapaxes(-2, -1)
+        carrier = np.pi * np.exp(1j * theta) * carrier_matrix
+        carrier = eigenvectors_h @ carrier @ eigenvectors
+        delta = eigenvalues[..., :, None] - eigenvalues[..., None, :]
 
-    # np.sinc(q) is sin(pi*q)/(pi*q); these arguments encode sin(z)/z.
-    a = (
-        duration
-        * carrier
-        * (
-            np.sinc((delta + omega) * duration / (2 * np.pi))
-            - np.sinc(delta * duration / (2 * np.pi))
+        # np.sinc(q) is sin(pi*q)/(pi*q); these arguments encode sin(z)/z.
+        a = (
+            dt
+            * carrier
+            * (
+                np.sinc((delta + omega) * dt / (2 * np.pi))
+                - np.sinc(delta * dt / (2 * np.pi))
+            )
         )
-    )
-    correction = a + a.conj().T
-    correction_values, correction_vectors = np.linalg.eigh(correction)
-    correction_unitary = (
-        correction_vectors * np.exp(-1j * correction_values)
-    ) @ correction_vectors.conj().T
+        correction = a + a.conj().swapaxes(-2, -1)
+        correction_values, correction_vectors = np.linalg.eigh(correction)
+        correction_unitary = (
+            correction_vectors * np.exp(-1j * correction_values[..., None, :])
+        ) @ correction_vectors.conj().swapaxes(-2, -1)
 
-    half_phase = np.exp(-0.5j * eigenvalues * duration)
-    propagator = (
-        eigenvectors
-        @ (half_phase[:, None] * correction_unitary * half_phase[None, :])
-        @ eigenvectors.conj().T
-    )
-    return np.asarray(propagator, dtype=np.complex128)
+        half_phase = np.exp(-0.5j * eigenvalues * dt)
+        unitaries[first:stop] = (
+            eigenvectors
+            @ (half_phase[..., :, None] * correction_unitary * half_phase[..., None, :])
+            @ eigenvectors_h
+        )
+    return unitaries
 
 
 @dataclass(frozen=True)
@@ -306,16 +315,16 @@ class SlowEnvelopeKernel:
                         ),
                     )
             dt = duration / steps
-            unitaries = []
-            for step in range(steps):
-                theta = phase + omega * dt * (step + 0.5)
-                if bath is None:
+            if bath is None:
+                unitaries = []
+                for step in range(steps):
+                    theta = phase + omega * dt * (step + 0.5)
                     h = h0 + np.cos(theta) * x + np.sin(theta) * y
-                    unitary = expm(-2j * np.pi * dt * h)
-                else:
-                    unitary = _phase_aware_unitary(h0, x, y, theta, omega, dt)
-                unitaries.append(unitary)
-            u = np.asarray(unitaries, dtype=np.complex128)
+                    unitaries.append(expm(-2j * np.pi * dt * h))
+                u = np.asarray(unitaries, dtype=np.complex128)
+            else:
+                phases = phase + omega * dt * (np.arange(steps, dtype=np.float64) + 0.5)
+                u = _phase_aware_unitaries(h0, x, y, phases, omega, dt)
             u.setflags(write=False)
             half_step = bath.lab_step(model, dt / 2) if bath is not None else None
             channels.append(_Channel(u, half_step))
