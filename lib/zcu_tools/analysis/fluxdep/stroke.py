@@ -1,4 +1,4 @@
-"""Polyline brushes in native axis units, with normalized support for Filter."""
+"""Grid brushes in axis units and normalized point-cloud lookup."""
 
 from __future__ import annotations
 
@@ -29,19 +29,6 @@ BrushMode = Literal["select", "erase"]
 
 
 @dataclass(frozen=True)
-class BrushTool:
-    """Partial brush tool update in the caller's native coordinate system.
-
-    width is a finite nonnegative normalized radius; mode is select or erase.
-    None retains the committed value; transitions require at least one field.
-    Used by joint-cloud filtering.
-    """
-
-    width: float | None = None
-    mode: BrushMode | None = None
-
-
-@dataclass(frozen=True)
 class BrushStroke:
     """One complete gesture in native device-or-flux/GHz coordinates.
 
@@ -52,19 +39,6 @@ class BrushStroke:
 
     vertices: tuple[BrushPoint, ...]
     radius: tuple[float, float]
-    mode: BrushMode
-
-
-@dataclass(frozen=True)
-class NormalizedBrushStroke:
-    """Filter gesture with a radius relative to joint plot bounds.
-
-    Vertices are finite flux/GHz pairs, width is a finite nonnegative fraction
-    of each axis span, and mode is select or erase.
-    """
-
-    vertices: tuple[BrushPoint, ...]
-    width: float
     mode: BrushMode
 
 
@@ -88,41 +62,14 @@ def apply_grid_stroke(
         for value in stroke.radius
     ):
         raise ValueError("radius must have finite positive semiaxes")
-    _paint_grid(
-        xs,
-        ys,
-        mask,
-        NormalizedBrushStroke(stroke.vertices, 1.0, stroke.mode),
-        stroke.radius,
-    )
-
-
-def apply_normalized_grid_stroke(
-    xs: NDArray[np.float64],
-    ys: NDArray[np.float64],
-    mask: NDArray[np.bool_],
-    stroke: NormalizedBrushStroke,
-    *,
-    bounds: tuple[tuple[float, float], tuple[float, float]],
-) -> None:
-    """Paint a Filter grid; joint bounds set scale, not clipping.
-
-    The axes and mask follow apply_grid_stroke's grid contract. A zero width
-    touches only centers on the stroke. Invalid grids, bounds or geometry
-    raise ValueError before mutation.
-    """
-    _axis_span(xs, "xs")
-    _axis_span(ys, "ys")
-    spans = (_bound_span(bounds[0], "x_bound"), _bound_span(bounds[1], "y_bound"))
-    _paint_grid(xs, ys, mask, stroke, spans)
+    _paint_grid(xs, ys, mask, stroke)
 
 
 def _paint_grid(
     xs: NDArray[np.float64],
     ys: NDArray[np.float64],
     mask: NDArray[np.bool_],
-    stroke: NormalizedBrushStroke,
-    spans: tuple[float, float],
+    stroke: BrushStroke,
 ) -> None:
     if mask.dtype != np.bool_ or mask.shape != (xs.size, ys.size):
         raise ValueError(
@@ -130,14 +77,12 @@ def _paint_grid(
         )
     if stroke.mode not in ("select", "erase"):
         raise ValueError("mode must be select or erase")
-    _validate_stroke(stroke.vertices, stroke.width)
+    _validate_stroke(stroke.vertices, 1.0)
     membership = np.zeros(mask.shape, dtype=np.bool_)
-    for start, end, direction in _segments(stroke.vertices, spans):
-        start_offsets = _offsets(xs, ys, start, spans)
-        end_offsets = _offsets(xs, ys, end, spans)
-        _include_grid_segment(
-            membership, start_offsets, end_offsets, direction, stroke.width
-        )
+    for start, end, direction in _segments(stroke.vertices, stroke.radius):
+        start_offsets = _offsets(xs, ys, start, stroke.radius)
+        end_offsets = _offsets(xs, ys, end, stroke.radius)
+        _include_grid_segment(membership, start_offsets, end_offsets, direction, 1.0)
     mask[membership] = stroke.mode == "select"
 
 

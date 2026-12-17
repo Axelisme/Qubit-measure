@@ -13,7 +13,6 @@ from matplotlib.colors import (
     LinearSegmentedColormap,
     ListedColormap,
     Normalize,
-    to_rgba,
 )
 from matplotlib.figure import Figure
 from matplotlib.patches import Ellipse
@@ -37,9 +36,8 @@ from zcu_tools.analysis.fluxdep.twotone_detect import (
 )
 
 from ._background import NonUniformBackground
+from .brush import show_brush_cursor
 from .palette import (
-    TWOTONE_ERASE_COLOR,
-    TWOTONE_SELECT_COLOR,
     TWOTONE_SOURCE1_COLOR,
     TWOTONE_SOURCE2_COLOR,
 )
@@ -450,19 +448,7 @@ class TwoTonePickPlot:
         Erase draws a translucent red fill; Select draws an unfilled blue ring.
         The caller refreshes the canvas.
         """
-        self._cursor.set_visible(point is not None)
-        if point is None:
-            return
-        self._cursor.set_center((point.x, point.y))
-        self._cursor.set_width(2 * radius[0])
-        self._cursor.set_height(2 * radius[1])
-        if mode == "erase":
-            self._cursor.set_facecolor(to_rgba(TWOTONE_ERASE_COLOR, 0.35))
-            self._cursor.set_edgecolor("none")
-        else:
-            self._cursor.set_facecolor("none")
-            self._cursor.set_edgecolor(TWOTONE_SELECT_COLOR)
-            self._cursor.set_linewidth(2.0)
+        show_brush_cursor(self._cursor, point, radius, mode)
 
 
 def make_twotone_pick_figure(

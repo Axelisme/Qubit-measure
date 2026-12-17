@@ -16,7 +16,7 @@ Fit 第一次打開才建立 [`AnalyzePanelWidget`](analyze_panel.py)。切 Spec
 
 **Align。** 拖曳期間預覽兩條線與 Half／Integer 數字，放開才提交。改數值按 Enter、Swap Lines、Auto Align 完成或 Undo／Redo 也提交；不合法的值留紅框和原因。最小線距只限制拖曳。按 Enter 只提交改過的數值，兩線可接近但不能重合。Alignment source 在控制欄頂部。改選 Alignment source 只有線位改變才記一步 Undo。Conjugate Line 和 Magnitude only 不改跟隨關係。Undo／Redo 保留目前的 Magnitude only。來源規則見 [Fluxdep 的譜集合](../README.md#譜集合與分析步驟)，線位契約見 [SharedFluxPickPlugin](../../../interactive/README.md)。
 
-**OneTone。** 首次 Sample 無結果時發布預設門檻的峰。Threshold 拖曳只預覽，放開提交；鍵盤改值或 Undo／Redo 立即提交。換譜才釋放上一張的 Align／Sample editor，回來時用保留的 Session、視野、工具設定和編輯歷史重建；Magnitude only、Show changes 與 Erased area 是記憶體呈現設定，不保存到工作檔。 [開啟工作檔](../README.md#分析工作檔)後另有不同的還原邊界。
+**OneTone。** 首次 Sample 無結果時發布預設門檻的峰。Threshold 拖曳只預覽，放開提交；鍵盤改值或 Undo／Redo 立即提交。換譜才釋放上一張的 Align／Sample editor，回來時用保留的 Session、視野、工具設定和編輯歷史重建；Magnitude only、背景與 Erased area 是記憶體呈現設定，不保存到工作檔。 [開啟工作檔](../README.md#分析工作檔)後另有不同的還原邊界。
 
 **編輯歷史。** Align、OneTone、TwoTone、Filter 都有 Undo 和 Redo 按鈕，沒有可操作的步驟時停用。[Session](../../../interactive/README.md) 定義歷史上限和新提交如何清除 Redo。
 
@@ -64,9 +64,11 @@ Mag、|z|、S 各自存灰階。Reset source 1／2 還原該來源的參數和[�
 
 ## Filter 選區工具
 
-[`FilterStage`](filter_stage.py) 在校準後的 flux／GHz 座標上編輯原始格點，共用 [TwoTone 的工具列和導航](#導覽與控制項)。Width 在這裡顯示正規化半徑。預設 Erase；模式與寬度不發布遮罩、不添 Undo，也不使 fit 過期。筆刷放開、Erase all／Restore all 或 Undo／Redo 立即提交；遮罩沒變不重發。整批按鈕適用全部有點的譜。
+[`FilterStage`](filter_stage.py) 共用 [Sample 的像素筆刷、工具列與導航](#導覽與控制項)，在校準後的 flux／GHz 座標編輯原始格點。筆刷按下後以當時的視野換算兩軸半徑。拖曳即時更新點，放開才提交一步 Undo。Erase all、Restore all、Undo 和 Redo 立即提交，遮罩未變不重發。
 
-Show changes 對照上次編輯前後的點，Erased area 可另疊擦除格。這些呈現選項和視野回頁時保留，不發布結果。
+右側 Display 欄可拖動或浮動，離頁時收回。按 V 循環 Mag、|z| 和 S，預設 |z|。|z| 和 S 用各譜已發布的 Sample 偵測參數，沒有就用預設。背景由工作執行緒計算，等待時可繼續編輯。拖直方圖的兩條線調灰階，每種背景各自保留上下限。OneTone 固定畫 dip 深度。不完整 IQ 的 trace 沒有背景，選點及遮罩仍可編輯。
+
+Kept 和 Erased 分別顯示橘點和灰點。按住右鍵暫時藏點。Erased area 疊出遮罩擦掉的格點，在筆刷放開後更新。背景、灰階、點的顯示、視野、筆刷和歷史回頁時保留。呈現操作不發布、不存檔，也不使 fit 過期。
 
 ## Show 結果
 
@@ -74,7 +76,7 @@ Show changes 對照上次編輯前後的點，Erased area 可另疊擦除格。�
 
 ## 命令、結果與拆除
 
-命令由 Controller 協調；採點和 Filter 也可直接對 owner 的 Session 執行動作。Worker 不寫 State。替換 J3／J6 editor 時，先關本 view 的 [LifetimeScope](../../../README.md#callback-lifetime-lifetimepy)，解除 Session 訂閱及防抖再移除 widget。隱藏頁不接收快捷鍵，也暫停預覽排程。J3 和 J6 的預覽共用 app 的互動 runner；已送的工作仍歸 runner，晚到不畫已拆除的畫面。Open 或關窗會釋放保留的 editor；移除譜會釋放該譜的 editor 及持有其底圖的 Filter editor。[ADR-0067〈GUI callback lifetime〉](../../../../../../docs/adr/0067-gui-application.md#gui-callback-lifetime)定義生命週期邊界。
+命令由 Controller 協調；採點和 Filter 也可直接對 owner 的 Session 執行動作。Worker 不寫 State。替換 J3／J6 editor 時，先關本 view 的 [LifetimeScope](../../../README.md#callback-lifetime-lifetimepy)，解除 Session 訂閱及防抖再移除 widget。隱藏頁不接收快捷鍵，也暫停預覽排程。J3 和 J6 的預覽共用 app 的互動 runner；已送的工作仍歸 runner，晚到不畫已拆除的畫面。Open 或關窗會釋放保留的 editor；移除譜會釋放該譜的 editor，Filter 更新剩餘資料與底圖。[ADR-0067〈GUI callback lifetime〉](../../../../../../docs/adr/0067-gui-application.md#gui-callback-lifetime)定義生命週期邊界。
 
 [`SessionCommands`](session_commands.py) 收 Open／Save 路徑並處理未存確認；[工作檔契約](../README.md#分析工作檔)說明何時取代分析， [〈關窗〉](../README.md#關窗)列出等待期限及強制退出。[ADR-0066〈Fluxdep 關窗〉](../../../../../../docs/adr/0066-operation-lifecycle.md#fluxdep-關窗)說明為何不使用 Measure 的 shutdown 方式。
 

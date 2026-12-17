@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
@@ -17,46 +17,18 @@ from ._cross_selection_inputs import (
 from ._cross_selection_inputs import (
     CrossSelectionSpectrum as CrossSelectionSpectrum,
 )
-from ._cross_selection_inputs import validate_finite_number
-from .stroke import (
-    BRUSH_WIDTH_MIN,
-    BrushMode,
-    BrushPoint,
-    BrushTool,
-    NormalizedBrushStroke,
-    apply_normalized_grid_stroke,
-)
-
-
-@dataclass(frozen=True, slots=True)
-class CrossSelectionChange:
-    """One before-image, not an undo stack.
-
-    regions is the prior per-spectrum region mapping. vertices is the latest
-    calibrated flux/GHz stroke (empty for fill mutations). width is its
-    normalized radius or zero.
-    """
-
-    regions: Mapping[str, NDArray[np.bool_]]
-    vertices: tuple[BrushPoint, ...] = ()
-    width: float = 0.0
+from .stroke import BrushStroke, apply_grid_stroke
 
 
 @dataclass(frozen=True, slots=True)
 class CrossSelectionState:
-    """Committed region masks and brush tool.
+    """Region masks on the raw device × GHz grids, indexed by spectrum name.
 
-    regions maps spectrum names to bool masks on their raw device × GHz grids.
-    A missing name is all selected. A spectrum that currently has no points
-    may retain its stored mask. width is the finite nonnegative normalized
-    radius. mode is select or erase.
-    last_change is the prior selection and gesture for Show changes, or None.
+    Missing names are all selected. Spectra currently without points may
+    retain a stored mask.
     """
 
     regions: Mapping[str, NDArray[np.bool_]]
-    width: float = 0.05
-    mode: BrushMode = "erase"
-    last_change: CrossSelectionChange | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,118 +54,66 @@ class CrossSelectionResult:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class CrossSelectionView:
-    """Detached state, kept points and point changes for a render.
-
-    state is the committed snapshot; result is the current point projection.
-    added_points/removed_points are (N, 2) flux/GHz arrays comparing kept indices
-    on the same current cloud, preserving coincident identities. stroke_vertices
-    and stroke_width describe the relevant gesture (empty/zero without one).
-    """
-
-    state: CrossSelectionState
-    result: CrossSelectionResult
-    added_points: NDArray[np.float64]
-    removed_points: NDArray[np.float64]
-    stroke_vertices: tuple[BrushPoint, ...] = ()
-    stroke_width: float = 0.0
-
-
 def make_cross_selection_state(
     inputs: CrossSelectionInputs,
     *,
     regions: Mapping[str, NDArray[np.bool_]] | None = None,
-    width: float = 0.05,
-    mode: BrushMode = "erase",
 ) -> CrossSelectionState:
-    """Make a detached seed from regions, defaulting missing masks to all selected.
+    """Detach supplied masks, defaulting missing names to all selected.
 
-    Seed masks are indexed by name and shaped like the raw grid. The radius
-    must be finite and nonnegative; invalid widths, modes and masks raise
-    ValueError. The seed has no previous change.
+    Raise ValueError for masks that do not match their current raw grids.
     """
     supplied = {} if regions is None else regions
-    state = CrossSelectionState(supplied, width, mode)
-    _validate_state(inputs, state)
-    return replace(state, regions=_copy_regions(supplied))
-
-
-def set_cross_selection_tool(
-    inputs: CrossSelectionInputs, state: CrossSelectionState, tool: BrushTool
-) -> CrossSelectionState:
-    """Apply a nonempty partial width/mode update, retaining regions/last_change.
-
-    None retains the field; radius width is finite and nonnegative; mode is
-    select/erase. Empty/invalid update or state raises ValueError atomically.
-    """
-    _validate_state(inputs, state)
-    if tool.width is None and tool.mode is None:
-        raise ValueError("tool update must include width or mode")
-    width = state.width if tool.width is None else tool.width
-    mode = state.mode if tool.mode is None else tool.mode
-    _number(width, "width")
-    _validate_mode(mode)
-    return replace(_detach_state(state), width=width, mode=mode)
+    _validate_regions(inputs, supplied)
+    return CrossSelectionState(_copy_regions(supplied))
 
 
 def stroke_cross_selection_state(
     inputs: CrossSelectionInputs,
     state: CrossSelectionState,
-    stroke: NormalizedBrushStroke,
+    stroke: BrushStroke,
+    names: Sequence[str],
 ) -> CrossSelectionState:
-    """Brush each grid's calibrated cell centers within the joint normalized radius.
+    """Paint only named spectra at their calibrated flux/GHz cell centers.
 
-    The grid indices stay in native order, even with a negative period. Set
-    the gesture tool and record before-image/geometry. Invalid inputs, state,
-    vertices or tool raise ValueError without mutation.
+    Return new masks in native grid order, even with a negative period.
+    Raise ValueError for unknown names, invalid masks or invalid geometry.
+    Do not mutate the supplied state.
     """
-    _validate_state(inputs, state)
-    _number(stroke.width, "width")
-    _validate_mode(stroke.mode)
-    _validate_vertices(stroke.vertices)
+    targets = _named_spectra(inputs, names)
+    _validate_regions(inputs, state.regions)
     regions = _copy_regions(state.regions)
-    for spectrum in inputs.spectrums:
+    for spectrum in targets:
         region = regions.get(spectrum.name)
         if region is None:
             region = np.ones(
                 (spectrum.dev_values.size, spectrum.freqs.size), dtype=np.bool_
             )
-        apply_normalized_grid_stroke(
-            spectrum.grid_fluxs(),
-            spectrum.freqs,
-            region,
-            stroke,
-            bounds=(inputs.flux_bound, inputs.freq_bound),
-        )
+        apply_grid_stroke(spectrum.grid_fluxs(), spectrum.freqs, region, stroke)
         regions[spectrum.name] = region
-    return replace(
-        state,
-        regions=regions,
-        width=stroke.width,
-        mode=stroke.mode,
-        last_change=replace(
-            _before_image(state), vertices=stroke.vertices, width=stroke.width
-        ),
-    )
+    return CrossSelectionState(regions)
 
 
 def fill_cross_selection_state(
-    inputs: CrossSelectionInputs, state: CrossSelectionState, *, select: bool
+    inputs: CrossSelectionInputs,
+    state: CrossSelectionState,
+    names: Sequence[str],
+    *,
+    select: bool,
 ) -> CrossSelectionState:
-    """Select/erase every cell of the current spectra, retaining the tool.
+    """Select or erase every cell of just the named spectra without mutation.
 
-    Record one previous selection. select must be bool; invalid state or
-    select raises ValueError without mutation.
+    Unknown names, invalid masks or non-boolean select raise ValueError.
     """
-    _validate_state(inputs, state)
-    _validate_boolean(select, "select")
+    targets = _named_spectra(inputs, names)
+    _validate_regions(inputs, state.regions)
+    _validate_boolean(select)
     regions = _copy_regions(state.regions)
-    for spectrum in inputs.spectrums:
+    for spectrum in targets:
         regions[spectrum.name] = np.full(
             (spectrum.dev_values.size, spectrum.freqs.size), select, dtype=np.bool_
         )
-    return replace(state, regions=regions, last_change=_before_image(state))
+    return CrossSelectionState(regions)
 
 
 def select_points(
@@ -218,52 +138,12 @@ def analyze_cross_selection(
 ) -> CrossSelectionResult:
     """Project the current cloud with region lookup.
 
-    Validates state (including tool and before-image) and returns detached
-    coordinates and masks. Invalid state raises ValueError without mutation.
+    Return detached coordinates and masks. Invalid masks raise ValueError.
     """
-    _validate_state(inputs, state)
     return CrossSelectionResult(
         _join_vectors(tuple(s.point_fluxs() for s in inputs.spectrums)),
         _join_vectors(tuple(s.points["freqs"] for s in inputs.spectrums)),
         select_points(inputs, state.regions),
-    )
-
-
-def project_cross_selection(
-    inputs: CrossSelectionInputs,
-    state: CrossSelectionState,
-    *,
-    previous: CrossSelectionState | None = None,
-) -> CrossSelectionView:
-    """Project detached state/result and kept-index changes without mutation.
-
-    Explicit previous overrides last_change, including gesture display, for Undo
-    inverse. No before-image means empty changes. Invalid states raise ValueError.
-    """
-    result = analyze_cross_selection(inputs, state)
-    change = state.last_change
-    if previous is not None:
-        _validate_state(inputs, previous)
-        trace = previous.last_change
-        change = CrossSelectionChange(
-            previous.regions,
-            trace.vertices if trace is not None else (),
-            trace.width if trace is not None else 0.0,
-        )
-    if change is None:
-        empty = np.empty((0, 2), dtype=np.float64)
-        return CrossSelectionView(_detach_state(state), result, empty, empty.copy())
-    prior = select_points(inputs, change.regions)
-    before = np.concatenate(prior) if prior else np.empty(0, dtype=np.bool_)
-    kept = result.point_mask
-    points = np.column_stack((result.fluxs, result.freqs))
-    return CrossSelectionView(
-        _detach_state(state),
-        result,
-        points[kept & ~before],
-        points[before & ~kept],
-        change.vertices,
-        change.width,
     )
 
 
@@ -303,28 +183,19 @@ def _join_vectors(parts: tuple[NDArray[np.float64], ...]) -> NDArray[np.float64]
     return np.concatenate(parts) if parts else np.empty(0, dtype=np.float64)
 
 
-def _validate_boolean(value: object, name: str) -> None:
+def _validate_boolean(value: object) -> None:
     if not isinstance(value, bool):
-        raise ValueError(f"{name} must be bool")
+        raise ValueError("select must be bool")
 
 
-def _number(value: float, name: str) -> None:
-    validate_finite_number(value, name)
-    if value < BRUSH_WIDTH_MIN:
-        raise ValueError(f"{name} must be non-negative")
-
-
-def _validate_mode(mode: BrushMode) -> None:
-    if mode not in ("select", "erase"):
-        raise ValueError("mode must be select or erase")
-
-
-def _validate_vertices(vertices: tuple[BrushPoint, ...]) -> None:
-    if not vertices:
-        raise ValueError("stroke vertices must be a nonempty tuple")
-    for point in vertices:
-        validate_finite_number(point.x, "stroke x")
-        validate_finite_number(point.y, "stroke y")
+def _named_spectra(
+    inputs: CrossSelectionInputs, names: Sequence[str]
+) -> tuple[CrossSelectionSpectrum, ...]:
+    requested = set(names)
+    unknown = requested.difference(s.name for s in inputs.spectrums)
+    if unknown:
+        raise ValueError(f"unknown spectrum names: {', '.join(sorted(unknown))}")
+    return tuple(s for s in inputs.spectrums if s.name in requested)
 
 
 def _validate_regions(
@@ -337,32 +208,7 @@ def _validate_regions(
             )
 
 
-def _validate_state(inputs: CrossSelectionInputs, state: CrossSelectionState) -> None:
-    _validate_regions(inputs, state.regions)
-    _number(state.width, "width")
-    _validate_mode(state.mode)
-    change = state.last_change
-    if change is not None:
-        _validate_regions(inputs, change.regions)
-        _number(change.width, "stroke width")
-        if change.vertices:
-            _validate_vertices(change.vertices)
-        elif change.width != 0:
-            raise ValueError("stroke width without vertices must be zero")
-
-
 def _copy_regions(
     regions: Mapping[str, NDArray[np.bool_]],
 ) -> dict[str, NDArray[np.bool_]]:
     return {name: mask.copy() for name, mask in regions.items()}
-
-
-def _before_image(state: CrossSelectionState) -> CrossSelectionChange:
-    return CrossSelectionChange(_copy_regions(state.regions))
-
-
-def _detach_state(state: CrossSelectionState) -> CrossSelectionState:
-    change = state.last_change
-    if change is not None:
-        change = replace(change, regions=_copy_regions(change.regions))
-    return replace(state, regions=_copy_regions(state.regions), last_change=change)

@@ -23,12 +23,28 @@ class PlotLayers:
         self, scope: LifetimeScope, canvas: FigureCanvasQTAgg, artists: Sequence[Artist]
     ) -> None:
         self._canvas = canvas
-        self._artists = tuple(artists)
+        self._artists: tuple[Artist, ...] = ()
         self._restore_background: Callable[[], None] | None = None
-        for artist in self._artists:
-            artist.set_animated(True)
+        self.set_artists(artists)
         connection = canvas.mpl_connect("draw_event", scope.callback(self._capture))
         scope.add_cleanup(lambda: canvas.mpl_disconnect(connection))
+
+    def set_artists(self, artists: Sequence[Artist]) -> None:
+        """Track the current attached overlays, invalidating the frame when they change.
+
+        When changing spectra, pass the new overlay list before the next draw.
+        Artists no longer tracked are restored to normal full-frame drawing.
+        """
+        updated = tuple(artists)
+        if updated == self._artists:
+            return
+        for artist in self._artists:
+            if artist not in updated:
+                artist.set_animated(False)
+        for artist in updated:
+            artist.set_animated(True)
+        self._artists = updated
+        self._restore_background = None
 
     def refresh(self) -> None:
         """Redraw overlays only, or queue a full frame if there is no valid cache."""

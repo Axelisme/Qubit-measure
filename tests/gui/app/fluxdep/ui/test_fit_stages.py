@@ -106,11 +106,11 @@ def test_opening_filter_enables_search_and_reopening_keeps_display_and_undo(
     driver.screenshot(tmp_path / "01-filter-open.png")
 
     driver.click("Erase all")
-    driver.click("Show changes")
+    driver.click("Erased")
     assert driver.observe("Undo (Ctrl+Z)").enabled
-    assert driver.observe("Show changes").checked is False
+    assert driver.observe("Erased").checked is False
     status = "fluxdep.picker.status"
-    qt_until(lambda: driver.observe(object_name=status).text.startswith("Selected 0/4"))
+    qt_until(lambda: driver.observe(object_name=status).text.startswith("Points: 0/4"))
     erased = "fluxdep.picker.show_erased"
     assert driver.observe(object_name=erased).checked is False
     canvas = "fluxdep.picker.spectrum"
@@ -125,10 +125,9 @@ def test_opening_filter_enables_search_and_reopening_keeps_display_and_undo(
     driver.click(object_name="fluxdep.fit.stage.search")
     driver.screenshot(tmp_path / "04-search-unlocked.png")
     driver.click(object_name="fluxdep.fit.stage.filter")
-    assert driver.observe("Show changes").checked is False
+    assert driver.observe("Erased").checked is False
     assert driver.observe(object_name=erased).checked is True
-    # Returning to unchanged data keeps the completed preview, not a new debounce.
-    assert driver.observe(object_name=status).text.startswith("Selected 0/4")
+    assert driver.observe(object_name=status).text.startswith("Points: 0/4")
     assert driver.plots().axes[0].xlim == zoom
     reopened = driver.screenshot(tmp_path / "05-filter-reopened.png")
     assert _red_tint_area(reopened) > _red_tint_area(without_tint) + 10_000
@@ -136,7 +135,7 @@ def test_opening_filter_enables_search_and_reopening_keeps_display_and_undo(
     driver.click("Undo (Ctrl+Z)")
     qt_until(
         lambda: driver.observe(object_name="fluxdep.picker.status").text.startswith(
-            "Selected 4/4"
+            "Points: 4/4"
         ),
         label="Filter projection after Undo",
     )
@@ -156,7 +155,7 @@ def test_filter_refreshes_after_align_and_sample_edits_without_losing_zoom(
         driver.click(object_name="fluxdep.stage.sample")
         driver.select_tab("Fit")
         qt_until(
-            lambda: driver.observe(object_name=status).text.startswith("Selected 2/2")
+            lambda: driver.observe(object_name=status).text.startswith("Points: 2/2")
         )
         first_axes = driver.plots().axes[0]
         driver.wheel_at(
@@ -174,7 +173,7 @@ def test_filter_refreshes_after_align_and_sample_edits_without_losing_zoom(
         driver.screenshot(tmp_path / "02-alignment-edited.png")
         driver.select_tab("Fit")
         qt_until(
-            lambda: driver.observe(object_name=status).text.startswith("Selected 2/2")
+            lambda: driver.observe(object_name=status).text.startswith("Points: 2/2")
         )
         assert driver.plots().axes[0].xlim == zoom
         driver.screenshot(tmp_path / "03-filter-realigned.png")
@@ -193,7 +192,7 @@ def test_filter_refreshes_after_align_and_sample_edits_without_losing_zoom(
         driver.click("Undo")
         driver.select_tab("Fit")
         qt_until(
-            lambda: driver.observe(object_name=status).text.startswith("Selected 2/2")
+            lambda: driver.observe(object_name=status).text.startswith("Points: 2/2")
         )
         driver.screenshot(tmp_path / "06-filter-restored.png")
     finally:

@@ -1,8 +1,7 @@
 """Point colours shared by fluxdep Qt, Notebook and headless views.
 
 Selection feedback and model transitions use Okabe–Ito colours; TwoTone
-source points use the detector panel's orange and blue. Added and removed
-points also differ by marker shape (hollow circle, cross).
+source points use the detector panel's orange and blue.
 Half/integer flux lines keep the line picker's colours, defined with
 ``TwoLinePicker`` in ``analysis.fluxdep.line_picker``.
 """
@@ -12,16 +11,8 @@ from __future__ import annotations
 # Kept, current or sampled points: orange stands out on the dark resonance
 # lines of a gray_r background and on its white background.
 KEPT_COLOR = "#E69F00"
-# Points a change adds: blue hollow circles.
-ADDED_COLOR = "#0072B2"
-ADDED_MARKER = "o"
-# Points a change removes: reddish-purple crosses.
-REMOVED_COLOR = "#CC79A7"
-REMOVED_MARKER = "x"
 # Points the Filter drops: grey.
 DROPPED_COLOR = "#707070"
-# Brush path and the band the brush sweeps along it: sky blue.
-BRUSH_COLOR = "#56B4E9"
 TWOTONE_SOURCE1_COLOR = "#f47230"
 TWOTONE_SOURCE2_COLOR = "#257de0"
 # TwoTone uses a filled erase cursor and an outlined select cursor.

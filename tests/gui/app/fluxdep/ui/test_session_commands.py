@@ -142,7 +142,7 @@ def test_open_notebook_in_new_window_and_resume_published_editors(
 
         second.select_tab("Fit")
         qt_until(
-            lambda: "Selected 1/2" in second.observe(object_name=_STATUS).text,
+            lambda: "Points: 1/2" in second.observe(object_name=_STATUS).text,
             label="reopened Filter result",
         )
         assert not second.observe(object_name=_UNDO).enabled
@@ -150,7 +150,7 @@ def test_open_notebook_in_new_window_and_resume_published_editors(
         second.screenshot(images / "05-reopened-filter.png")
         second.click("Erase all")
         qt_until(
-            lambda: "Selected 0/2" in second.observe(object_name=_STATUS).text,
+            lambda: "Points: 0/2" in second.observe(object_name=_STATUS).text,
             label="published Filter edit",
         )
         assert second.observe(object_name=_UNDO).enabled
@@ -290,7 +290,7 @@ def test_close_cancel_preserves_filter_edit_and_discard_keeps_saved_work(
         _pick_path(driver.dialog("Open Fluxdep session"), notebook_work, "&Open")
         driver.select_tab("Fit")
         qt_until(
-            lambda: "Selected 1/2" in driver.observe(object_name=_STATUS).text,
+            lambda: "Points: 1/2" in driver.observe(object_name=_STATUS).text,
             label="restored Filter preview",
         )
         driver.click("Erased area")
@@ -302,7 +302,7 @@ def test_close_cancel_preserves_filter_edit_and_discard_keeps_saved_work(
 
         driver.click("Erase all")
         qt_until(
-            lambda: "Selected 0/2" in driver.observe(object_name=_STATUS).text,
+            lambda: "Points: 0/2" in driver.observe(object_name=_STATUS).text,
             label="Filter edit published",
         )
         driver.close_window()
@@ -310,7 +310,7 @@ def test_close_cancel_preserves_filter_edit_and_discard_keeps_saved_work(
         prompt.screenshot(images / "01-unsaved-close.png")
         prompt.press_key(Qt.Key.Key_Escape)
         assert not driver.dialogs()
-        assert "Selected 0/2" in driver.observe(object_name=_STATUS).text
+        assert "Points: 0/2" in driver.observe(object_name=_STATUS).text
         assert driver.observe("Erase all").enabled
         driver.screenshot(images / "02-cancelled-close.png")
 
@@ -323,7 +323,7 @@ def test_close_cancel_preserves_filter_edit_and_discard_keeps_saved_work(
         _pick_path(reopened.dialog("Open Fluxdep session"), notebook_work, "&Open")
         reopened.select_tab("Fit")
         qt_until(
-            lambda: "Selected 1/2" in reopened.observe(object_name=_STATUS).text,
+            lambda: "Points: 1/2" in reopened.observe(object_name=_STATUS).text,
             label="saved Filter result unaffected by discard",
         )
         reopened.screenshot(images / "03-reopened-without-discarded-edit.png")
@@ -364,7 +364,7 @@ def _save_edited_fit(
     first.select_tab("Fit")
     first.click("Restore all")
     qt_until(
-        lambda: "Selected 2/2" in first.observe(object_name=_STATUS).text,
+        lambda: "Points: 2/2" in first.observe(object_name=_STATUS).text,
         label="Filter kept both points",
     )
     first.screenshot(images / "01-filter-two-points.png")
@@ -383,7 +383,7 @@ def _save_edited_fit(
     canvas = "fluxdep.picker.spectrum"
     first.click_at(*first.plot_point(0.5, 4.2, object_name=canvas))
     qt_until(
-        lambda: "Selected 1/2" in first.observe(object_name=_STATUS).text,
+        lambda: "Points: 1/2" in first.observe(object_name=_STATUS).text,
         label="Filter excluded one point",
     )
     first.screenshot(images / "03-filter-one-point.png")
@@ -463,7 +463,7 @@ def test_search_save_reopen_show_and_resume_after_filter_edit(
         second.screenshot(images / "06a-restored-j3.png")
         second.select_tab("Fit")
         qt_until(
-            lambda: "Selected 1/2" in second.observe(object_name=_STATUS).text,
+            lambda: "Points: 1/2" in second.observe(object_name=_STATUS).text,
             label="restored Filter result",
         )
         second.screenshot(images / "06-restored-filter.png")
@@ -534,7 +534,7 @@ def test_undo_before_republication_keeps_the_saved_points_on_screen_and_in_filte
 
         driver.select_tab("Fit")
         qt_until(
-            lambda: "Selected 1/2" in driver.observe(object_name=_STATUS).text,
+            lambda: "Points: 1/2" in driver.observe(object_name=_STATUS).text,
             label="Filter reads the saved points after Undo",
         )
         driver.screenshot(images / "04-filter-reads-same-points.png")
