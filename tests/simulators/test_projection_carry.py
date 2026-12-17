@@ -10,6 +10,7 @@ from zcu_tools.program.v2.modules.delay import SoftDelay
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.simulate.evolution import ModelSource
+from zcu_tools.simulate.fluxonium import SingleFluxoniumModel
 from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
 from zcu_tools.simulators.single_fluxonium.environment import runtime
 from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
@@ -27,27 +28,30 @@ pytestmark = pytest.mark.sim
 
 @pytest.fixture
 def absorbing_readout(monkeypatch):
-    build = runtime._build_facts
+    build_source = SingleFluxoniumModel.model_source
+    build_readout = runtime.readout_model
 
-    def facts_with_absorbing_excited_state(config, model, history):
-        facts = build(config, model, history)
+    def one_way_bath(model, *args, **kwargs):
         rates = np.array([[0.0, 0.0], [0.012, 0.0]])
-        with closing(facts.source) as source:
-            dc = replace(source.model((0,)), rates_per_ns=rates)
-            synthetic = ModelSource(
-                source.initial_density, lambda level: dc, history=history
+        with closing(build_source(model, *args, **kwargs)) as source:
+            dc = replace(
+                source.model((0,)),
+                rates_per_ns=rates,
+                collapse_operators=(),
+                coherence_groups=(),
             )
-        frequencies = facts.readout.reference_frequency_ghz + np.array([[0.0], [0.057]])
-        return replace(
-            facts,
-            source=synthetic,
-            readout=replace(
-                facts.readout, frequencies_ghz=frequencies, rates_per_ns=rates
-            ),
-        )
+            return ModelSource(
+                source.initial_density, lambda level: dc, history=kwargs["history"]
+            )
+
+    def resolved_cavity_tags(config, model, source):
+        readout = build_readout(config, model, source)
+        frequencies = readout.reference_frequency_ghz + np.array([[0.0], [0.057]])
+        return replace(readout, frequencies_ghz=frequencies)
 
     # Settings cannot prescribe a one-way bath and known noiseless cavity tags.
-    monkeypatch.setattr(runtime, "_build_facts", facts_with_absorbing_excited_state)
+    monkeypatch.setattr(SingleFluxoniumModel, "model_source", one_way_bath)
+    monkeypatch.setattr(runtime, "readout_model", resolved_cavity_tags)
 
 
 def readout_environment(

@@ -15,6 +15,7 @@ from zcu_tools.simulate.boundary import (
     TimelineTemplate,
 )
 from zcu_tools.simulate.evolution import Engine, TimelineBatch
+from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
 from zcu_tools.simulators.single_fluxonium.environment.runtime import (
     SingleFluxoniumRuntimeOptions,
     SingleFluxoniumSource,
@@ -118,19 +119,12 @@ def full_interval_rows(engine, source, batch: TimelineBatch, start):
 def test_projective_transitions_match_full_interval_and_individual_points(
     control, free_ns
 ):
-    config = settings()
-    config = config.model_copy(
-        update={
-            "numerics": config.numerics.model_copy(
-                update={
-                    "truncation": config.numerics.truncation.model_copy(
-                        update={"levels": 2}
-                    ),
-                    "projection_prune_floor": 0.0,
-                }
-            )
-        }
-    )
+    values = settings().model_dump(mode="json")
+    values["chip"]["temperature_k"] = 0.05
+    values["chip"]["qubit"]["q_cap"] = 3000
+    values["numerics"]["truncation"]["levels"] = 2
+    values["numerics"]["projection_prune_floor"] = 0.0
+    config = parse_single_fluxonium(values)
     request = projection_request(control)
     with closing(
         single_environment(config, soccfg=profile_soccfg("single_fluxonium"))
