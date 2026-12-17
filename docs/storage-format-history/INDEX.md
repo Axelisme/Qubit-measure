@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-17 | `e5d2444fae` | [T1 讀出鏈的 tag 改為 `chain/t1`](2026-12-17-readout-chain-t1-tag.md)。統計量和 cfg 4.0 不變。 | Tag `chain/t1`；前一版 tag `readout_chain_t1`；退役同名檔的 `cfg_schema_version: 1.0` | 不接受前一版 tag，不轉檔。退役同名檔缺少新版必填變數，Load 拒絕。 |
 | 2026-12-17 | `5c8829984` | [一般讀出 Auto Optimize：搜尋紀錄與獨立補量](2026-12-17-ro-optimize-auto-search.md) | Tag `twotone/ge/ro_optimize/auto`；`cfg_schema_version: 4.0`；變數 `ge_sums`、`coarse`、`rounds`、`confirm_freq`、`confirm_gain`、`confirm_length`、`confirm_ge_sums` | 現行 Load 拒讀 3.0；用 `f32142c2e` 離線讀取。歷史匯入保留原檔並列 pending。 |
 | 2026-12-17 | `bdcf66f4b` | [Readout auto tuning 的搜尋紀錄](2026-12-17-readout-tune-auto.md) | Tag `readout_tune_auto`；`cfg_schema_version: 3.0`；變數 `point_freq`、`point_gain`、`point_length`、`iterations`、`sums`、`coarse`、`rounds`、`confirm_freq`、`confirm_gain`、`confirm_length`、`confirm_sums` | 新格式；既有讀出鏈單軸調參的檔案不變。 |
 | 2026-12-17 | `f8da751da`（`44cbcbac0`） | [Component flux v3 的 Measure 寫回](component-flux-v3.md#2026-12-17measure-寫回的方向與-offset-分支)改用已存校準選方向與 offset 的整數分支。格式不變。 | YAML `schema_version: 3`、`flux: {offset, period}` | 舊 v3 檔案照讀，不轉換、不改寫。 |
