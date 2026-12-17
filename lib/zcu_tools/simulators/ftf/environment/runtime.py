@@ -804,7 +804,7 @@ class FTFSource:
     opens a session only when its request object changes, preserving preparation
     across equal-snapshot full-batch rounds. The engine and routing facts survive
     acquires.
-    preparation_cache owns at most 4 MiB of read-only probabilities, conditionals,
+    preparation_cache owns at most 4 GiB of read-only probabilities, conditionals,
     content mappings, path diagnostics and deterministic integrated samplers.
     Exact current C1 content, layout, mode, reps and readout values select entries.
     History-sensitive hits ask Engine to reprice cached immutable routing facts.
