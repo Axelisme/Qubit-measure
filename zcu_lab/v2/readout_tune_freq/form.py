@@ -1,27 +1,43 @@
 """Form for the single-tone readout frequency sweep."""
 
-from zcu_tools.cfg_model import Expr, Range, Slot
+from zcu_tools.cfg_model import Template
 from zcu_tools.gui.form_adapter import Form, FormContext
+
+from zcu_lab.v2.support.measure.ctx_helpers import source
+from zcu_lab.v2.support.measure.readout_ranges import (
+    fixed_readout_gain,
+    fixed_readout_window,
+    freq_sweep_range,
+    readout_fallback_seed_metadata,
+)
 
 from .core import ReadoutTuneFreqCfg
 
 
 def make_form(ctx: FormContext) -> Form[ReadoutTuneFreqCfg]:
-    """Leave frequency bounds blank and seed fixed gain and window from the point.
-
-    Without a saved readout slot, leave gain and window blank as well.
-    """
+    """Seed the sweep from the captured point and use templates for missing modules."""
     slot = "$resonator.module.readout"
-    has_readout = ctx.has(slot)
+    readout_gain = fixed_readout_gain(ctx)
+    readout_length = fixed_readout_window(ctx)
     return Form(
         ReadoutTuneFreqCfg,
         tree={
-            "qub_pulse": Slot("$qubit.module.x180"),
-            "readout": Slot(slot),
-            "freq": Range(None, None, expts=31),
-            "readout_gain": Expr(f"{slot}.gain") if has_readout else None,
-            "readout_length": Expr(f"{slot}.ro_length") if has_readout else None,
+            "qub_pulse": source(
+                ctx,
+                "$qubit.module.x180",
+                Template("pi_pulse", bindings={"qubit": "$qubit"}),
+            ),
+            "readout": source(
+                ctx, slot, Template("readout", bindings={"resonator": "$resonator"})
+            ),
+            "freq": freq_sweep_range(ctx, kappa_halfwidth=1.0, expts=31),
+            "readout_gain": readout_gain,
+            "readout_length": readout_length,
             "reps": 1000,
             "rounds": 30,
         },
+    ).with_seed_metadata(
+        readout_fallback_seed_metadata(
+            readout_gain=readout_gain, readout_length=readout_length
+        )
     )

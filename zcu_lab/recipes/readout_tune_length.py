@@ -28,7 +28,7 @@ class ReadoutTuneLengthInputs(RecipeInputs):
     )
     readout_ref: str | None | Keep = Field(
         KEEP,
-        description="Select the single-tone Readout module library key. Null is invalid.",
+        description="Select the Readout module by library key. Only const and flat_top are supported. Null is invalid.",
     )
     length_start_us: float | None | Keep = Field(
         KEEP,
@@ -44,7 +44,7 @@ class ReadoutTuneLengthInputs(RecipeInputs):
     )
     readout_gain: float | None | Keep = Field(
         KEEP,
-        description="Set Readout gain (a.u.) for all length cells. Null is invalid.",
+        description="Set a nonzero Readout gain (a.u.) in [-1, 1] for all length cells. Null is invalid.",
     )
     readout_freq_mhz: float | None | Keep = Field(
         KEEP,
@@ -56,7 +56,7 @@ class ReadoutTuneLengthInputs(RecipeInputs):
     )
     rounds: int | None | Keep = Field(
         KEEP,
-        description="Set Rounds, the number of acquisitions to pool at each cell. Null is invalid.",
+        description="Set Rounds, the number of full length sweeps to pool. Null is invalid.",
     )
 
 
@@ -82,8 +82,7 @@ async def readout_tune_length(
     sweep's Expts (count). Overrides run last and invalid
     Form values stop acquisition. Propose only the window and pulse lengths
     for the point's readout captured at Run time, keeping that module's margin.
-    Leave any shared waveform unchanged. An asset-backed arbitrary waveform
-    on the point's module prevents a proposal, not analysis of a valid sweep.
+    Leave any shared waveform unchanged.
     Apply confirmed items only. Save after Run even if analysis is cancelled.
     """
     tab = session.open_tab(

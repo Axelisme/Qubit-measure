@@ -59,7 +59,6 @@ def _writeback(
                 ("gain", snapshot.readout_gain),
                 ("freq", snapshot.readout_freq),
                 ("ro_length", length),
-                # The length sweep changes the duration without rescaling sigma.
                 ("waveform.length", resized_pulse_length(snapshot.readout, length)),
             ),
         )

@@ -32,6 +32,7 @@
 | 選 library 或 template | [`ctx_helpers.source`](ctx_helpers.py) 從固定 capture 選 ref-only `Slot` 或原本的 `Template`，不改 Template 的 seed。 |
 | T1 時間尺度 | [`t1_initial_time`](ctx_helpers.py) 分開普通 T1 與 tone T1 的選源，區分缺值與已存無效值。自然等待不選 tone T1，倍率由 caller 決定。 |
 | Rabi pulse 與掃描上限 | [`rabi_initial_values`](rabi_initial_values.py) 的 `len_rabi_length_stop` 和 `amp_rabi_initial_pulse` 分別推導上限或選 pulse，保留 arb 資產，不 materialize 或寫回校準。各 Form 自己宣告掃描端點；[`qub_probe_gain_seed_metadata`](seed_metadata.py) 標記 Template 的 gain 初值，路徑由 caller 指定。 |
+| 讀出掃描範圍、固定 gain 與 ADC 窗 | [`readout_ranges`](readout_ranges.py) 從 Open／Reset 捕捉的讀出模組決定初值。gain 掃 0.5–1.41 倍、保留正負號並截在 [−1, 1]，gain 為 0 或缺 slot 時採 caller 的範圍。ADC 窗掃 ¼–4 倍，缺 slot 時採 0.5–5.0 µs。頻率以讀出模組的頻率為中心，缺 slot 時用 `$resonator.freq`，缺 κ 時起訖留空。固定 gain 取模組原值，為 0 或缺 slot 時用 0.1。固定 ADC 窗取模組原值，缺 slot 時取範本。表單以 `readout_fallback_seed_metadata` 只標記實際採用的常數初值為未校準。共用倍數讓不同調參實驗使用一致的初值；依據為使用者 2026-12-07 裁定。 |
 | CZ library gate | [CZ gate](#cz-gate) 依兩個位置檢查 capture，並提供明選的 cosine fallback。 |
 
 ## Flux form defaults

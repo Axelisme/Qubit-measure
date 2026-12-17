@@ -28,7 +28,7 @@ class ReadoutTuneFreqInputs(RecipeInputs):
     )
     readout_ref: str | None | Keep = Field(
         KEEP,
-        description="Select the single-tone Readout module library key. Null is invalid.",
+        description="Select the Readout module by library key. Only const and flat_top are supported. Null is invalid.",
     )
     freq_start_mhz: float | None = Field(
         description="Set Frequency › Start (MHz), the required first frequency of the linear sweep. Null is invalid.",
@@ -42,7 +42,7 @@ class ReadoutTuneFreqInputs(RecipeInputs):
     )
     readout_gain: float | None | Keep = Field(
         KEEP,
-        description="Set Readout gain (a.u.) for all frequency cells. Null is invalid.",
+        description="Set a nonzero Readout gain (a.u.) in [-1, 1] for all frequency cells. Null is invalid.",
     )
     readout_length_us: float | None | Keep = Field(
         KEEP,

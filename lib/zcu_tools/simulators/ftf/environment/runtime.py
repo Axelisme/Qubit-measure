@@ -107,6 +107,9 @@ from zcu_tools.simulators.telemetry import RoutingTelemetry
 
 # Fixed-size digests and state counts outlive the larger byte-bounded preparations.
 _MAX_DIMENSION_RECORDS = 256
+# A preparation is reused only while its routing facts are resident, so scans that
+# take turns between hundreds of programs need more than the Engine default.
+_ROUTING_CACHE_BYTES = 64 * 1024**2
 
 
 # Fock toy ratios at the first 0.05-linewidth pull error, in joint-level order.
@@ -797,15 +800,16 @@ class FTFSource:
     identities whose live values are read by snapshot, even after session
     disconnects or registry renames. engine optionally supplies a configured numerical
     executor; this source takes ownership, including close(). Without it, use
-    workers=1 and a 4 MiB routing-facts allowance. readout optionally supplies
+    workers=1 and a 64 MiB routing-facts allowance. readout optionally supplies
     detached author capabilities; None adapts settings.
 
     open_acquire drops the previous session's preparation references. execute
     opens a session only when its request object changes, preserving preparation
     across equal-snapshot full-batch rounds. The engine and routing facts survive
     acquires.
-    preparation_cache owns at most 4 MiB of read-only probabilities, conditionals,
-    content mappings, path diagnostics and deterministic integrated samplers.
+    By default, preparation_cache owns at most 4 GiB of read-only probabilities,
+    conditionals, content mappings, path diagnostics and deterministic integrated
+    samplers.
     Exact current C1 content, layout, mode, reps and readout values select entries.
     History-sensitive hits ask Engine to reprice cached immutable routing facts.
     Only a changed selection or evicted facts evolves and refreshes populations;
@@ -880,7 +884,11 @@ class FTFSource:
         self.telemetry = telemetry
         self._history = history
         self._families = routing.resolve_families(families)
-        self.engine = Engine(1) if engine is None else engine
+        self.engine = (
+            Engine(1, routing_cache_bytes=_ROUTING_CACHE_BYTES)
+            if engine is None
+            else engine
+        )
         self.evaluations: tuple[FTFNumericUse, ...] = ()
         self._session: FTFAcquire | None = None
         self._facts: FTFModelFacts | None = None
@@ -1225,7 +1233,8 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
     acquisition selects the optional clock and drift truth log. One engine
     persists across acquires, using workers (default 1) as its sole parallel width.
     Worker threads live only during multi-timeline evolve; dropping the environment
-    releases its in-memory routing facts. FTFSource.close explicitly clears it.
+    releases its in-memory routing facts, at most 64 MiB. FTFSource.close
+    explicitly clears it.
     See SimulationEnvironment for ownership, explicit close and opt-in warmup.
     When families permits dop853, the first warmup call can also build OpenCL
     programs for retained_levels on a usable GPU with a supported dimension.
@@ -1283,7 +1292,7 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
             settings,
             devices,
             soccfg=soccfg,
-            engine=Engine(workers),
+            engine=Engine(workers, routing_cache_bytes=_ROUTING_CACHE_BYTES),
             families=families,
             history=history,
             acquisition=replace(options, clock=sim_clock),

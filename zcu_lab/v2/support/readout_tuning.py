@@ -44,6 +44,20 @@ class TuningPick(NamedTuple):
     selection: TuningSelection
 
 
+def require_tuning_waveform(readout: PulseReadout.Cfg) -> PulseReadout.Cfg:
+    """Return the readout cfg unchanged; reject waveforms other than const or flat_top."""
+    if readout.waveform.style not in {"const", "flat_top"}:
+        raise ValueError("Readout tuning only supports const and flat_top waveforms.")
+    return readout
+
+
+def require_nonzero_readout_gain(gain: float) -> float:
+    """Return the fixed gain unchanged; reject zero, which gives no readout signal."""
+    if gain == 0.0:
+        raise ValueError("Readout gain must be nonzero.")
+    return gain
+
+
 def resized_pulse_length(readout: PulseReadout.Cfg, window: float) -> float:
     """Return the pulse length in µs for window, keeping the cfg's length margin.
 
