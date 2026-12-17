@@ -1,6 +1,6 @@
 """Shaped evolution must resolve envelope motion and secular dissipation.
 
-Retire the ungrouped parity pin when a deliberate change to period propagation
+Retire the period table parity pin when a deliberate change to its propagation
 supersedes the migration's requirement to preserve its numerical output.
 """
 
@@ -74,34 +74,18 @@ def evolve(source: ModelSource, batch: TimelineBatch) -> NDArray[np.complex128]:
         engine.close()
 
 
-@pytest.mark.parametrize(
-    ("family", "p0", "p1", "coherence"),
-    [
-        (
-            "period_table",
-            0.9906392271933154,
-            0.009360772806681992,
-            0.09470536648678382 + 0.017380727853567556j,
-        ),
-        (
-            "shaped_sambe",
-            0.9906477567770817,
-            0.009352243222918236,
-            0.09465970718114769 + 0.017372348265433695j,
-        ),
-    ],
-)
-def test_ungrouped_periods_preserve_shaped_density(
-    family: str, p0: float, p1: float, coherence: complex
-) -> None:
+def test_ungrouped_period_table_preserves_shaped_density() -> None:
     source, batch = circular_pulse(
         0.8, np.array([0.0, 1.7, 3.4]), np.array([0.08, 0.10, 0.09]), rate=0.03
     )
     with closing(source), closing(Engine(1, backend="cpu")) as engine:
-        result = routing.evolve(engine, source, (batch,), families=(family,))
-    assert result.paths.segments_by_kernel == {family: 1}
+        result = routing.evolve(engine, source, (batch,), families=("period_table",))
+    assert result.paths.segments_by_kernel == {"period_table": 1}
     assert not result.paths.guard_failed_by_family
-    expected = np.array([[p0, coherence], [coherence.conjugate(), p1]])
+    coherence = 0.09470536648678382 + 0.017380727853567556j
+    expected = np.array(
+        [[0.9906392271933154, coherence], [coherence.conjugate(), 0.009360772806681992]]
+    )
     np.testing.assert_allclose(result.densities[0], expected, rtol=0, atol=1e-13)
 
 

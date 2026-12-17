@@ -72,6 +72,44 @@ def track(
     )
 
 
+def folded_origin_batch(
+    initial: NDArray[np.complex128],
+    envelope: EnvelopeSpec,
+    duration: float,
+    *,
+    shift: float = 0.0,
+    phase_only: bool = False,
+    relative_phase: float = 0.0,
+) -> TimelineBatch:
+    """Describe proportional sampled lines over the same physical interval."""
+    count = len(initial)
+    frequency = 1.125
+    # Keep all tested time coordinates nonnegative after translating the clock.
+    start = 160.0 if phase_only else 160.0 - shift
+    pulse = replace(
+        track(count, envelope, start=start, duration=duration),
+        port="a",
+        frequency_ghz=np.full(count, frequency),
+        phase_rad=np.full(count, 0.05 + 2 * np.pi * frequency * shift),
+    )
+    quadrature_envelope = EnvelopeSpec(
+        "sampled", 1j * envelope.samples, envelope.sample_ns
+    )
+    other = replace(
+        pulse,
+        port="b",
+        phase_rad=pulse.phase_rad + relative_phase - np.pi / 2,
+        envelopes=(quadrature_envelope,),
+    )
+    return replace(
+        batch(count),
+        tracks=(pulse, other),
+        start_ns=pulse.start_ns,
+        initial_densities=initial,
+        end_ns=pulse.start_ns + duration,
+    )
+
+
 @dataclass
 class Payload:
     count: int

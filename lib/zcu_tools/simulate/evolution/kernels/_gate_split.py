@@ -103,7 +103,9 @@ def split_difference(
     Supply the canonical dressed Hilbert steps at 2n, the into-lab angles
     at their endpoints, integer carrier charges, and matching half-step baths.
     Probe ground-state input and both quadratures of each coupled coherence.
-    Use two fixed carrier phases, not the phase or density of a specific row.
+    The angles use zero phase of the physical line, or of the first nonzero
+    line scale for a folded drive. Sample two fixed phases relative to that
+    zero, not the phase or density of a specific row.
     The coarse Hilbert step composes adjacent fine steps: only the positions
     of the baths differ. Inputs are not mutated. This is a sampled estimate.
     Raise RuntimeError if the difference is nonfinite.
