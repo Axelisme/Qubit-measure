@@ -474,7 +474,7 @@ Cov(sample) = (noise_psd_adc2_ns / dt_ns) × I₂
 | `solver.atol` | DOP853 absolute local error tolerance | Solver state 的數值尺度，有限數，> 0 | 必填 |
 | `solver.max_step_ns` | 積分最大步長 | ns，有限數，> 0 | 必填 |
 | `solver.bath_segment_ns` | 固定 bath 更新區間 | ns，有限數，> 0 | 必填；實際取最近的 2 ns，halfway ties to even，至少一個 2 ns tick |
-| `projection_weight_floor` | Projective 轉移的來源能階邊際機率門檻 | 無因次，有限數，0 ≤ floor < 1 | 必填，0 不因門檻跳過演化 |
+| `projection_weight_floor` | 有控制的投影間隔，按控制開始時的來源能階布居判定；自由間隔不套門檻 | 無因次，有限數，0 ≤ floor < 1 | 必填；0 在有控制時不略過任何來源態 |
 | `seed` | Root RNG seed | 無單位，整數 ≥ 0 | 必填；`null` 在環境啟動時產生一次 root seed，不是每 round 重新產生 |
 
 每點的每次 projective 轉移獨立套用門檻。若來源能階目前的邊際機率低於門檻，FTF 跳過該轉移列的演化，改用 identity 列。

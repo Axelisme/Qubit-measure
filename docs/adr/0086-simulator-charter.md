@@ -16,7 +16,7 @@ status: accepted
 
 **規則。** 按「序列特徵 × 結果類型 × 物理環境」分格，不按完整實驗命名。同一特徵可出現在不同實驗，關心的結果可以不同。每格指定目標量，標成支援、只保證能跑或不適用。結果類型是布居、相位、頻率與讀出統計。FTF、single_fluxonium、six_fluxonium、integer_fluxonium 各自裁定，盡量支援列出的特徵；各環境的參數不同，不能用 FTF 的估計代替其他環境。物理與介面決定支援範圍；使用頻率只在已有耗時紀錄時用來排優化，不替代量測。`white_noise` 沒有物理模型，不保證物理結論。
 
-序列特徵包括無驅動等待、單 qubit 共振脈衝、長時間掃頻驅動、終端及中段讀出、高功率讀出或腔驅動、快速 flux 脈衝、同頻相似多路驅動、同時多 tone、跨 acquire 的隨機慢變化及 DC 偏壓。多能階轉移歸入對應特徵。JPA pump、準靜態低頻噪聲及 acquire 內慢變化不支援。[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)列已記錄的機制、適用工作點與限制，不是每個支援格的結果表。
+序列特徵包括無驅動等待、單 qubit 共振脈衝、長時間掃頻驅動、終端及中段讀出、高功率讀出或腔驅動、快速 flux 脈衝、同頻相似多路驅動、同時多 tone、跨 acquire 的隨機慢變化及 DC 偏壓。多能階轉移歸入對應特徵。JPA pump、準靜態低頻噪聲及 acquire 內慢變化不支援。[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)列已記錄的機制、適用工作點與限制，不是每個支援格的結果表。四個物理環境支援[逐發讀出跳躍續接](0094-simulation-readout.md#projective-chain)；compact 只表示讀出的邊際。
 
 執行時只看 pulse sequence 及機制作用的狀態，可按物理或數值指標選路或警告，不讀實驗名稱或結果類型。例如 FTF 只讀 Q1 時，Q2 若仍有相干，作用於 Q2 的機制仍照算。只按兩次讀出切段可能漏掉這些相干；預判相干是否轉成布居又得追蹤 CZ 連起的時間窗。環境啟動時定好模擬設定，實驗 cfg、GUI、MCP 不另開模擬專用參數入口，讓同一實驗共用實機與模擬的輸入契約。診斷輸出也不是參數入口。對實機可執行但實驗參數不合理的程式，模擬仍給預期結果，模型超界用警告說明；契約外輸入或無法表示的配置仍拒絕。ADR-0097 分別定義 [Python 組裝與 preset 的責任](0097-simulation-environment.md#python-是環境入口preset-的-yaml-是參數)和[實機與模擬共用的 cfg 契約](0097-simulation-environment.md#顯式-cfg-與裝置環境)；[ADR-0078〈前置條件、guard 與數值失敗〉](0078-evolution-module-boundary.md#前置條件guard-與數值失敗)定義數值路由的檢查責任。
 
@@ -33,7 +33,7 @@ status: accepted
 | 放棄（Dropped） | 影響過關仍決定不實作，或使用者未估影響便直接排除。說明不保證的範圍，有估值即附上。 |
 | 影響未估（Impact not estimated） | 缺影響估計的必要輸入，列缺項，不猜數值。 |
 
-不只因影響小便移除既有機制。若偏差無法和調整物理參數區分，算參數誤差，影響關照未過處理。FTF 的單點 TLS T1 偏差可用既有 bath 損耗校準，不能以這個偏差要求加入 TLS；TLS 特有的 flux 凹陷不在該支援範圍。[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)另列 TLS 的估計，以及讀出跳躍續接和顯式腔 Fock 態的取捨。
+不只因影響小便移除既有機制。若偏差無法和調整物理參數區分，算參數誤差，影響關照未過處理。FTF 的單點 TLS T1 偏差可用既有 bath 損耗校準，不能以這個偏差要求加入 TLS；TLS 特有的 flux 凹陷不在該支援範圍。[機制目錄](../../lib/zcu_tools/simulators/README.md#mechanism-catalog)另列 TLS 的估計與未納入的顯式腔 Fock 態。
 
 **依據。** 使用者 2026-12-05、2026-12-06 裁定如何區分機制範圍及缺少證據的情況。使用者要求標籤不能暗示有近似實作，名稱「不建模」由 agent 採用。
 

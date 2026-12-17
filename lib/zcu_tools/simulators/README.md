@@ -70,12 +70,24 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 | 支援：各環境保留躍遷的 Purcell 損耗 | 預設 DC 點的 0→3 linewidth 相對本徵值增加 12.54%（FTF F2，`e357af4e6`）、21.83%（Six Q6，`0499d6a14`）、1046.72%（Integer，`5944106ba`）。[FTF 雙腔模型](ftf/physics/README.md)不含共線交叉阻尼，二階估計要求耦合遠小於 detuning。[Fluxonium 模型](../simulate/fluxonium/README.md)為強混合能態也指派不同的 dressed state；Fock 截斷只在預設 DC 檢查過。見[DC／STIRAP 輸入與 Run 計時條件](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#purcell-measurement-inputs)。 |
 | 支援但待實作：四個環境的 MIST | MIST 是量測誘發態轉移（measurement-induced state transitions）。FTF F2 在 `3b51c35` 的 `chain_power` 工作點（7.079687937 GHz、2100.801 ns、n̄=447.75），有限脈衝躍遷估計為 59.04%。先試 Purcell 式近似；抽樣 proxy 沒有包括算表，不能代替完整 Run。把算表納入 [ADR-0086 的完整 Run 成本關](../../../docs/adr/0086-simulator-charter.md#成本關與數值精度)。若加速後仍不過關，single、six、integer 優先考慮不建模。見[歷史查表與抽樣估計](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 不建模，只報警告：跨讀出殘場 | 在 n̄=1、間隔 5/κ 的 toy，加入殘場使第二讀 assignment 降約 10%（FTF、single、six）或 0.5%（integer）；FTF `55fd73d2`，其餘 `de076f5488`。不外推至別的脈衝。每次讀出仍從真空開始；[ADC 警告](../simulate/adc/README.md#residual-field-between-reads)不改 IQ。將殘場納入 IQ 不是主要需求，還會增加前後狀態配對類別，見[撤回的理由](../../../docs/simulator-attempts/2026-12-09-readout-residual-field-carry.md#為何採用或否決)和[歷史 toy 輸入與 A/B/C 計時](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
-| 不建模：ADC jump 續接 | `e13f88081` 的 1 µs 無 receiver noise toy 中，single、six、integer 最大條件翻轉差約 0.25%–1.27%；FTF 的 Monte Carlo 95% CI 絕對上界為 5.98%。代理量未達當時的 10% 影響門檻，也不能推斷真實 IQ 相關性。Herald ADC jump 只影響當次 IQ，不回饋演化。見[各環境的 toy 比較](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
+| 支援：逐發讀出跳躍續接 | FTF、single、integer 和 six 的 raw 與 decimated 沿用前一讀抽到的態。Compact bins 不帶逐發的前後讀配對。見 [ADR-0094 的續接規則與近似](../../../docs/adr/0094-simulation-readout.md#projective-chain)及[下方的量測與磁通邊界](#讀出續接的量測與磁通邊界)。 |
 | 不建模：靜態 TLS | `3b51c35` 的預設 FTF，對每 qubit 做 100,000 次 prior 抽樣，T1 相對改變中位數約 16%，第 5 至第 95 百分位約 2%–72%。單點可用既有 bath 損耗吸收，不能再現隨 flux 的 T1 凹陷；非指數 T1、向上率未估，其餘環境缺裝置 TLS 輸入。見[分位數與 T1 計時](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 放棄：顯式腔 Fock 態 | `43b169f` 的 Six 100,000-shot 原型，每 qubit/branch 共用一份 Fock response，完整耗時中位比為 14.729×。這是原型成本，不是現行警告成本。保留色散模型與[逐腔光子數上限](#dispersive-readout-photon-limit)，超限不重算 IQ。見[原型成本](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 不建模：理想 DAC response；實板 response 不支援 | `83b5f404` 的分別校正脈衝，ideal 與 box-ZOH 的 transfer error 相對差約 −6.83% 至 +0.36%（single 32 ns、six 50 ns、integer 100 ns）。FTF 的 400/480 ns cosine 只有形狀 proxy，不是 gate 演化。缺高功率讀出、mux 和實板類比響應輸入，不能以 box-ZOH 代表硬體。見[各脈衝與缺少的板卡輸入](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 放棄：準靜態 1/f 與其他低頻噪音 | 使用者 2026-12-04 排除，未估影響。無驅動相位演化只保證 Markov dephasing T₂，不保證 Ramsey、echo、CPMG 的差異或 Gaussian Ramsey envelope。 |
 | 不建模：其他未列機制與支援格 | 需要但缺少外部物理輸入的機制不納入。依 [ADR-0086 的機制標籤](../../../docs/adr/0086-simulator-charter.md#機制標籤)標明缺什麼，不把未估當零。 |
+
+### 讀出續接的量測與磁通邊界
+
+FTF `readout_chain_t1` 的完整 Run 在 `d920d23db` → `cd4f70edf` 的同 VM 配對中從 13.622 s 降到 4.886 s，是改前的 0.359 倍。輸入為[入庫場景](../../../tools/data/experiment_wall_time/case-inputs.json)的 31 點、每輪 1,000 發、10 輪。各次量同程序的第二次 Run；兩次同版對照分別為 13.530 s、13.358 s。前後兩版涵蓋兩次 Run 的程序峰值 RSS 分別為 1,115,596 和 1,080,876 KiB。這組讀出間隔沒有控制，不把此比值外推至有控制的流程。
+
+在 `cd4f70edf` 的三讀取樣模型中，兩次讀出起點相隔 3.5 µs，間隔加入或不加入 π 翻轉。四個環境用各自預設 DC 的跳躍率，每種情境抽 200 萬發。保留整段轉移但不續接逐發跳躍時，跨讀分類事件機率相對不中斷路徑的最大差為 FTF 1.63、single 2.05、integer 0.62、six 2.08 個百分點。續接後，跨讀 I/Q 與分類統計都在不中斷路徑的 2.52 個標準誤內。這是無接收雜訊的模型，不估硬體的分類差。
+
+同一對版本也量了 FTF 的兩點 heralded 頻譜。第二次 Run 從 265.904 s 降到 262.618 s，是改前的 0.988 倍。Single、integer、six 的 11 點 `readout_chain_t1` 各有 15 個中途投影段，第二次 Run 的後／前比分別為 0.756、0.856、0.931。
+
+FTF heralded 頻譜的加權轉移表總變差最多 `2.289e-5`。編譯雙讀 template 最多 `4.721e-6`，出現在 FTF 間隔內有未觸發讀出音的場景。含快磁通時 FTF 與 single 都走 `adiabatic_map`，最大差分別為 `3.936e-6` 與 `2.550e-11`。
+
+讀出開始時若磁通尚未回到 DC，就從讀出起點演化，不續接該間隔的逐發跳躍。FTF 的 [`flux_waveform`](ftf/physics/flux.py) 在濾波尾巴上界低於 `5e-4 Φ₀` 時補 DC 終點。Single 的 [`_point_flux`](single_fluxonium/environment/template.py) 不截尾。預設濾波下，single 在脈衝後數 µs 仍可能判為未回 DC，不續接的時間比 FTF 長。
 
 ### Coherence transfer 的驗證入口
 

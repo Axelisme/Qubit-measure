@@ -100,6 +100,8 @@ FTF 用 PFB 篩選前的物理 tones 呼叫 [ADC 殘場診斷](../../../simulate
 
 有控制時，FTF 用控制開始時的布居套 `projection_weight_floor`。保留的 DC 能態各從 rank-1 density 續算到下一讀。略過的列使用單位矩陣，設零門檻則保留全部態。無控制的間隔不套門檻。FTF 將自由時間與控制後轉移列交給 [ADC 投影鏈](../../../simulate/adc/README.md#projection-chain-sampling)，由 ADC 計算整段的表並在逐發路徑接續跳躍。FTF 不用 IQ 分類來定態。終端單讀若遇非法布居，記 `FTFNumericUse.rejected_rows` 並拋 `PopulationValidationError`。
 
+固定初態和未剪枝的轉移列時，各層 `ftf.projection_identity_weight` 的和是剪枝所致路徑總變差的上界。無控制的間隔貢獻為零；此界不含求解或 I/Q 模型誤差。見[投影 floor 的總變差界](../../../../../docs/discussions/2026-11-17-projection-markov-chain-readout.md)及 [FTF 同模型 floor 對照](../../../../../docs/discussions/2026-11-22-ftf-projection-weight-floor.md#markov-接替後驗的是什麼)。
+
 每次投影將腔場重設為真空。到第一個控制前，FTF 對每個 DC 態推進自己的腔場。這假設自由時間內腔場一直看見該態，不依逐發跳躍重算。控制開始後，FTF 按 Evolution 的 spans 交接 density 與[選出的末場](../physics/README.md#cavity-drive-composition)，每個 span 只通過一次。段平均 Stark 位移與退相干交給 `SegmentShift`，演化空間不加腔 Fock 態。無投影、無前段腔驅動的 template 走整批演化。
 
 一次 composition 配一個 512 MiB 的 `CavityAverageCache`，供平坦脈衝的 moments 與所有態的末場共用。不另為投影 nodes 設 memo；退離 composition 就清除。鍵、准入和 shaped span 的求解由 [ADC cavity span](../../../simulate/adc/README.md#cavity-span) 定義。512 MiB 及兩路共用由 designer 代裁，使用者未覆核，見[以命中率與 RSS 取捨容量的對照](../../../../../docs/discussions/2026-11-21-projective-span-reuse.md#結果)。其中的歷史前綴數字不能當現行 Markov nodes 的容量量測。
@@ -131,8 +133,6 @@ Stark 位移若反轉相鄰能態，FTF 繼續原色散計算並保留態的順�
 `open_acquire` 建固定 request 的 session。相同快照的下一輪可重用完整 noiseless preparation；首輪拆出 pilot 的 preparation 不供下一輪的 full batch 使用。每輪仍抽新樣本。Session 換批或結束就退役 [ADC raw plan](../../../simulate/adc/README.md#integrated-raw-shots)，即使關了 telemetry 和 capture 也一樣。延後 raw 可用保留輸入重算，不回填退役的 memo。
 
 FTF 的[共用準備快取](../../README.md#preparation-cache)可跨 acquire 保留首輪 split 或 full batch。另有 256 筆的維度 LRU；準備淘汰或選路改變時，若維度仍命中，就重跑 full batch、略過 pilot。快照、物理／數值 revision 或 Engine 更換，準備失敗、準備途中取消或關閉時，清空兩份快取。已開 session 的後續輪換 DC 仍保留該 session 維度；新 acquire 則按當前內容決定。
-
-
 
 [`FTFSource.envelope_encoder`](runtime.py) 只為不可變脈衝 envelope 保留內容指紋，不取代對借用陣列的重讀。位元組計量、SHA256 鍵與停用 residency 的行為見 [`EnvelopeEncoder`](preparation.py)。用於[旋轉波近似（RWA）探針](../../../simulate/evolution/README.md#workplan-and-cache-ownership)的 memo 在該次 preparation 結束、失敗或取消時退役，不成為跨 acquire 的快取。直接呼叫 source 需自行序列化，透過 binding 呼叫由 binding 負責。
 
