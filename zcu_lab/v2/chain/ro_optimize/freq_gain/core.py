@@ -127,7 +127,7 @@ class ReadoutTuneFreqGainCfg(ConfigBase):
             unit="count",
             description="Number of full frequency and gain sweeps.",
         ),
-    ]
+    ] = 1
 
     _validate_readout = field_validator("readout")(require_tuning_waveform)
 
@@ -170,6 +170,7 @@ class ReadoutTuneFreqGainExp(
         acquisition. Compilation and acquisition errors propagate; cancellation
         retains only complete rounds.
         """
+        # 1. Probe readout repeatability with five consecutive reads after each X pulse.
         builder = TimelineBuilder(
             context.soccfg, reps=cfg.reps, relax_delay=0.0, reps_innermost=True
         )
@@ -183,6 +184,8 @@ class ReadoutTuneFreqGainExp(
             builder.delay_by_timeline()
             builder.delay_auto()
         program = builder.build()
+
+        # 2. Use the hardware-quantized coordinates for the map and result.
         pulse_name = readout.pulse.pulse_name(program)
         freqs = np.atleast_1d(
             np.asarray(
@@ -195,21 +198,18 @@ class ReadoutTuneFreqGainExp(
         )
         _reject_rounded_zero_gain(gains, cfg.gain)
 
+        # 3. Show readout scores as complete sweeps accumulate.
         fig, _ = context.plots.subplots(
             num="measurement", figsize=(12, 9), layout="constrained"
         )
 
-        plotted_blocks = 0.0
-
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
-            nonlocal plotted_blocks
-            # Every cell gets the same count. Schedule also publishes the final
-            # cumulative result, which repeats the last complete round.
-            blocks = float(data[0, 0, 0])
-            if blocks == plotted_blocks:
+            nonlocal plotted_sums
+            # The final publish can repeat the same sums; a retry can repeat only the count.
+            if np.array_equal(data, plotted_sums, equal_nan=True):
                 return ()
-            plotted_blocks = blocks
+            plotted_sums = data
             result = ReadoutTuneFreqGainResult(freqs, gains, data)
             _draw_map(fig, result, score_readout_tuning(data), selected=None)
             return (fig,)
@@ -220,9 +220,12 @@ class ReadoutTuneFreqGainExp(
             on_update=update,
             update_interval=None,
         )
-        empty = ReadoutTuneFreqGainResult(freqs, gains, buffer.array)
+        plotted_sums = buffer.array.copy()
+        empty = ReadoutTuneFreqGainResult(freqs, gains, plotted_sums)
         _draw_map(fig, empty, score_readout_tuning(empty.sums), selected=None)
         fig.show()
+
+        # 4. Keep only completed sweeps if acquisition stops.
         with Schedule(buffer, scope=context.scope) as sched:
             sched.run_acquire_summed(
                 program,
@@ -244,9 +247,12 @@ class ReadoutTuneFreqGainExp(
         Pass None for options. Analysis and plots use only the saved result,
         so the run cfg can be absent. No valid score yields no pick.
         """
+        # 1. Find a peak that persists across nearby gains at the same frequency.
         del options
         result = source.result
         analysis = analyze_readout_tuning_map(result.sums)
+
+        # 2. Show the selected setting in the context of all three scores.
         fig, _ = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
         _draw_map(fig, result, analysis.scores, selected=analysis.selected)
         fig.show()

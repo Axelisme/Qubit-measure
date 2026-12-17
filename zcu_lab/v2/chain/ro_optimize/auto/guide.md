@@ -6,7 +6,7 @@
 
 One block plays the X pulse, then reads five times with the same settings. The pulse mixes g and e across blocks and does not have to be an exact π pulse. Leave enough readout post-delay for residual photons to decay before the next read. The sequence adds no extra wait. Use a const or flat_top readout module.
 
-Check the pulse and ADC timing under **Readout**. Set Start and Stop for **Readout frequency**, **Readout gain** and **Readout length**. These are continuous bounds, not point counts. **Readout frequency** and **Initial frequency** display three decimal places. **Readout gain** and **Initial gain** display five. Use nonzero gain bounds with the same sign and magnitude at most 1, and use a positive ADC window. Changing the window changes the RF pulse length by the same amount. For `flat_top`, leave room for both ramps at the shortest window.
+Check the pulse and ADC timing under **Readout**. Set Start and Stop for **Readout frequency**, **Readout gain** and **Readout length**. These are continuous bounds, not point counts. Use nonzero gain bounds with the same sign and magnitude at most 1, and use a positive ADC window. Changing the window changes the RF pulse length by the same amount. For `flat_top`, leave room for both ramps at the shortest window.
 
 Enter a positive Resonator kappa in MHz if the form cannot fill it from `$resonator.kappa`. The initial frequency range is the readout frequency ± κ, or the resonator frequency ± κ if there is no readout module. Keep the three Initial fields, set all three inside the bounds, or clear all three to let the coarse look pick the start. The form seeds the Initial fields from the saved readout module when its gain is nonzero. Otherwise they start blank.
 

@@ -286,7 +286,6 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         ax.xaxis.set_minor_locator(LogLocator(subs=(2, 5)))
         ax.xaxis.set_major_formatter("{x:g}")
         ax.xaxis.set_minor_formatter("{x:g}")
-        ax.grid(visible=True, which="both", alpha=0.2)
         objective = "Maximizes selection SNR"
         if options.t0:
             objective = f"Maximizes SNR / √(window + {options.t0:g} µs)"
@@ -309,7 +308,6 @@ def _show_live_snr(plots: Plots, lengths: NDArray[np.float64]):
     ax.xaxis.set_minor_locator(LogLocator(subs=(2, 5)))
     ax.xaxis.set_major_formatter("{x:g}")
     ax.xaxis.set_minor_formatter("{x:g}")
-    ax.grid(visible=True, which="both", alpha=0.2)
     line = live_line(ax)
     ax.lines[0].set_marker("o")
 
