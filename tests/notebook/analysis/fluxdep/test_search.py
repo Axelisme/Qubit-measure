@@ -1,70 +1,65 @@
-"""Import explicitly compiled kernels at execution, not during collection."""
+"""Notebook search presents the shared numerical result only when requested."""
 
+from pathlib import Path
+
+import h5py
 import numpy as np
-
-from ._synthetic import synth_ABC as _synth
-
-# -------------------- eval_dist_bounded -----------------------------
-
-
-def test_eval_dist_bounded_prunes_when_threshold_low():
-    from zcu_tools.analysis.fluxdep.search_njit import eval_dist_bounded
-
-    A, B, C = _synth(a_true=1.7)
-    # a=0 gives a large mean distance; threshold=0 forces immediate prune.
-    assert not np.isfinite(eval_dist_bounded(A, 0.0, B, C, 0.0))
-
-
-def test_eval_dist_bounded_returns_finite_at_loose_threshold():
-    from zcu_tools.analysis.fluxdep.search_njit import eval_dist_bounded
-
-    A, B, C = _synth(a_true=1.7)
-    assert np.isfinite(eval_dist_bounded(A, 1.7, B, C, 1e9))
+import pytest
+from zcu_tools.analysis.fluxdep.models import (
+    TransitionDict,
+    energy2transition,
+    fit_model_energies,
+)
+from zcu_tools.analysis.fluxdep.search import (
+    ParamBounds,
+    SpectrumPoints,
+    search_database,
+)
+from zcu_tools.notebook.analysis.fluxdep import search_in_database
 
 
-# ----------------- candidate_breakpoint_search ----------------------
+def test_search_presented_as_native_diagnostic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    params = (3.6, 0.95, 0.57)
+    intervals = tuple((p, p) for p in params)
+    transitions: TransitionDict = {"transitions": [(0, 1)]}
+    grid = np.linspace(0, 1, 201)
+    energies = fit_model_energies(params, grid, [transitions])
+    path = str(tmp_path / "model.h5")
+    with h5py.File(path, "w") as file:
+        file.create_dataset("fluxs", data=grid)
+        file.create_dataset("params", data=[params])
+        file.create_dataset("energies", data=[energies])
+    lines, _ = energy2transition(energies, transitions)
+    rows = np.arange(26, 41, 2)
+    freqs = lines[rows, 0].copy()
+    freqs[-1] += 1.0
+    points = [SpectrumPoints(grid[rows], freqs, 0.01, (0.0, 10.0))]
+    bounds = ParamBounds(*intervals)
+    direct = search_database(points, path, transitions, bounds)
+    shown = []
+    monkeypatch.setattr(
+        "zcu_tools.notebook.analysis.fluxdep.fitting.display", shown.append
+    )
 
+    fitted, figure = search_in_database(
+        points, path, transitions, bounds.EJ, bounds.EC, bounds.EL
+    )
 
-def test_cbs_recovers_known_a():
-    from zcu_tools.analysis.fluxdep.search_njit import candidate_breakpoint_search
-
-    a_true = 1.4
-    A, B, C = _synth(N=20, K=5, a_true=a_true)
-    dist, a = candidate_breakpoint_search(A, B, C, 0.5, 3.0)
-    assert np.isclose(a, a_true, rtol=1e-6)
-    assert dist < 1e-10
-
-
-def test_cbs_out_of_range_returns_midpoint_nonzero_dist():
-    from zcu_tools.analysis.fluxdep.search_njit import candidate_breakpoint_search
-
-    a_true = 5.0
-    A, B, C = _synth(a_true=a_true)
-    dist, a = candidate_breakpoint_search(A, B, C, 0.5, 2.0)
-    assert 0.5 <= a <= 2.0
-    assert dist > 0.0
-
-
-def test_cbs_handles_zero_B_column():
-    from zcu_tools.analysis.fluxdep.search_njit import candidate_breakpoint_search
-
-    a_true = 1.2
-    A, B, C = _synth(a_true=a_true)
-    B[:, 1] = 0.0  # Should be skipped without crashing
-    dist, a = candidate_breakpoint_search(A, B, C, 0.5, 3.0)
-    assert np.isclose(a, a_true, rtol=1e-6)
-    assert dist < 1e-10
-
-
-def test_cbs_equal_bounds_returns_midpoint_with_inf_when_no_breakpoint_hits():
-    from zcu_tools.analysis.fluxdep.search_njit import candidate_breakpoint_search
-
-    # Contract: when no candidate breakpoint lies inside [a_min, a_max],
-    # the function returns (inf, midpoint).
-    A, B, C = _synth()
-    dist, a = candidate_breakpoint_search(A, B, C, 2.0, 2.0)
-    assert a == 2.0
-    assert not np.isfinite(dist)
-
-
-# ------------------- search_in_database -----------------------------
+    assert fitted == direct.params
+    (image,) = shown
+    assert image.data.startswith(b"\x89PNG\r\n\x1a\n")
+    assert figure.canvas.manager is None
+    observed, *scoring = figure.axes
+    assert observed.get_legend_handles_labels()[1] == [
+        "Explained",
+        "Unexplained",
+        "Nearest prediction",
+    ]
+    assert all(ax.get_ylabel() == "Score (Φ₀)" for ax in scoring)
+    assert all(ax.collections[0].get_rasterized() for ax in scoring)
+    assert search_in_database(
+        points, path, transitions, bounds.EJ, bounds.EC, bounds.EL, plot=False
+    ) == (fitted, None)
+    assert len(shown) == 1

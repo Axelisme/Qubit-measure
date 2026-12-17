@@ -33,7 +33,7 @@ from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._regions import full_regions
-from tests.gui.app.fluxdep._search_result import perfect_fit_result
+from tests.gui.app.fluxdep._search_result import perfect_fit_for_capture
 from tests.gui.app.fluxdep._window import close_discarding_changes
 from tests.gui.widgets.form._clock import Clock
 
@@ -324,8 +324,7 @@ def test_close_cancels_search_and_force_discards_its_late_success(
         None,
         None,
     )
-    inputs = ctrl.capture_search()
-    completed_result = perfect_fit_result(inputs.fluxs, inputs.freqs, inputs.bounds)
+    completed_result = perfect_fit_for_capture(ctrl.capture_search())
     with _shown_window(qapp, ctrl, 0, search_runner=search_runner) as (window, _):
         driver = ComponentDriver(window)
         try:

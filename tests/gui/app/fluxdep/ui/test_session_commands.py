@@ -16,8 +16,6 @@ from zcu_tools.analysis.fluxdep.models import NativePoints, TransitionDict
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
 from zcu_tools.analysis.fluxdep.search import (
     ParamBounds,
-    SearchQuality,
-    TransitionResidual,
 )
 from zcu_tools.analysis.fluxdep.twotone_detect import (
     MergeParams,
@@ -471,20 +469,9 @@ def test_close_cancel_preserves_filter_edit_and_discard_keeps_saved_work(
 
 
 def _install_synthetic_search(monkeypatch: pytest.MonkeyPatch) -> None:
-    def search(fluxs, freqs, _database, _transitions, bounds, **_execution):
-        result = perfect_fit_result(fluxs % 1, freqs, bounds)
-        return replace(
-            result,
-            best_distance=0.125,
-            predicted_freqs=freqs - 0.125,
-            residuals=np.full(freqs.shape, 0.125),
-            quality=SearchQuality(
-                0.125,
-                0,
-                0.2,
-                (TransitionResidual("transitions 0-1", freqs.size, 0.125, 0.125),),
-            ),
-        )
+    def search(points, _database, _transitions, bounds, **_execution):
+        (group,) = points
+        return perfect_fit_result(group.fluxs, group.freqs, bounds)
 
     # The executor receives only an opaque thunk, not the Search inputs used by this result.
     monkeypatch.setattr(
@@ -641,8 +628,7 @@ def test_search_save_reopen_show_and_resume_after_filter_edit(
         assert second.observe(object_name=_RESUME_PRESET).text == "all"
         assert _RESUME_PARAMS in second.observe(object_name=_RESUME_STATUS).text
         saved = second.observe(object_name="fluxdep.fit.diagnostic_placeholder")
-        assert "Mean absolute residual: 0.125 GHz" in saved.text
-        assert "Outliers: 0 above 0.2 GHz" in saved.text
+        assert _RESUME_PARAMS in saved.text
         assert second.observe(object_name="fluxdep.fit.freshness").text == ""
         assert not second.plots().axes
         second.screenshot(images / "07-restored-summary-no-diagnostic.png")

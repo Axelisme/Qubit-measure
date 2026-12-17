@@ -17,13 +17,18 @@ import pytest
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.collections import PathCollection, QuadMesh
 from matplotlib.figure import Figure
-from zcu_tools.analysis.fluxdep.models import NativePoints, TransitionDict
+from zcu_tools.analysis.fluxdep.models import (
+    NativePoints,
+    TransitionDict,
+    energy2transition,
+    fit_model_energies,
+)
 from zcu_tools.analysis.fluxdep.search import (
     DatabaseSearchResult,
+    ExplainedPoints,
     ParamBounds,
     SearchCancelled,
-    SearchQuality,
-    TransitionResidual,
+    TransitionPoints,
 )
 from zcu_tools.analysis.spectrum import SpectrumData
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -47,29 +52,10 @@ from tests.gui.app.fluxdep._search_result import perfect_fit_result
 
 @pytest.fixture
 def tiny_database(tmp_path):
-    """A 4-entry fluxonium database: params(4,3), fluxs(M,), energies(4,M,L).
-
-    Energies are smooth synthetic curves vs flux; entry index 2 is the planted
-    "answer" so the search has a clear best match for a point set generated from
-    it. The exact physics is irrelevant — only that search_in_database can read
-    the datasets and pick a finite-distance best candidate.
-    """
-    M, L = 21, 4
-    fluxs = np.linspace(0.0, 0.5, M).astype(np.float64)
-    params = np.array(
-        [
-            [3.0, 1.0, 0.5],
-            [4.0, 0.8, 0.3],
-            [5.0, 1.2, 0.4],  # planted answer
-            [6.0, 0.9, 0.6],
-        ],
-        dtype=np.float64,
-    )
-    # energies[n, m, l] = level l energy at flux m for entry n (monotone-ish).
-    energies = np.zeros((len(params), M, L), dtype=np.float64)
-    for n, (EJ, EC, EL) in enumerate(params):
-        for lvl in range(L):
-            energies[n, :, lvl] = lvl * (EC + EL) + EJ * np.cos(2 * np.pi * fluxs) * 0.1
+    """A small simulated database with the model used by _state_with_model_points."""
+    fluxs = np.linspace(0.0, 1.0, 201)
+    params = [(5.0, 1.2, 0.4)]
+    energies = [fit_model_energies(p, fluxs, [_MODEL_LINES]) for p in params]
     path = tmp_path / "tiny_db.h5"
     with h5py.File(path, "w") as f:
         f.create_dataset("fluxs", data=fluxs)
@@ -111,6 +97,18 @@ def _state_with_points() -> FluxDepState:
         _aligned_entry_with_points("s1", [0.0, 0.1, 0.2, 0.3], [5.0, 5.05, 5.1, 5.15])
     )
     return st
+
+
+_MODEL_LINES: TransitionDict = {"transitions": [(0, 1), (0, 2)]}
+
+
+def _state_with_model_points() -> FluxDepState:
+    fluxs = np.linspace(0.12, 0.17, 8)
+    energies = fit_model_energies((5.0, 1.2, 0.4), fluxs, [_MODEL_LINES])
+    freqs, _ = energy2transition(energies, _MODEL_LINES)
+    state = FluxDepState()
+    state.put_spectrum(_aligned_entry_with_points("s1", fluxs, freqs[:, 0]))
+    return state
 
 
 # --- selected_pointcloud ---------------------------------------------------
@@ -198,7 +196,7 @@ def test_empty_collection_without_stale_selection(
 
 def test_compute_search_does_not_touch_state(tiny_database):
     db_path = tiny_database[0]
-    st = _state_with_points()
+    st = _state_with_model_points()
     svc = FitService(st)
     svc.set_params(
         db_path,
@@ -263,25 +261,21 @@ def test_headless_publication_keeps_captured_unwrapped_coordinates_and_attributi
     )
     numerical = DatabaseSearchResult(
         params=(3.0, 0.8, 0.5),
-        best_distance=0.15,
-        best_scale=1.0,
-        best_index=0,
-        entry_results=np.array([[0.15, 1.0]]),
+        score=0.15,
+        next_best=None,
+        entry_scores=np.array([0.15]),
         entry_params=np.array([[3.0, 0.8, 0.5]]),
-        fluxs=source_fluxs % 1,
+        fluxs=source_fluxs.copy(),
         freqs=source_freqs.copy(),
         predicted_freqs=source_freqs.copy(),
         bounds=ParamBounds(EJ=_WIDE[0], EC=_WIDE[1], EL=_WIDE[2]),
-        transition_indices=np.array([1, 0, 1, 0], dtype=np.int64),
-        residuals=np.array([0.1, 0.6, 0.2, 0.1]),
-        outlier_mask=np.array([False, True, False, False]),
-        quality=SearchQuality(
-            0.15,
-            1,
-            0.45,
+        transition_indices=np.array([1, -1, 1, 0], dtype=np.int64),
+        explained=ExplainedPoints(
+            3,
+            4,
             (
-                TransitionResidual("transitions 0-1", 2, 0.35, 0.6),
-                TransitionResidual("transitions 0-2", 2, 0.15, 0.2),
+                TransitionPoints("transitions 0-1", 1),
+                TransitionPoints("transitions 0-2", 2),
             ),
         ),
     )
@@ -306,7 +300,7 @@ def test_headless_publication_keeps_captured_unwrapped_coordinates_and_attributi
         recorded = state.fit.result
         if recorded is None:
             pytest.fail("full search publication must retain attribution")
-        np.testing.assert_array_equal(recorded.transition_indices, [1, 0, 1, 0])
+        np.testing.assert_array_equal(recorded.transition_indices, [1, -1, 1, 0])
         state.set_selection(full_regions(state))
         source_fluxs[:] = 9
         source_freqs[:] = 10
@@ -330,7 +324,7 @@ def test_headless_publication_keeps_captured_unwrapped_coordinates_and_attributi
 
 def test_record_result_writes_state(tiny_database):
     db_path = tiny_database[0]
-    st = _state_with_points()
+    st = _state_with_model_points()
     svc = FitService(st)
     svc.set_params(
         db_path,
@@ -397,7 +391,8 @@ def test_show_keeps_search_capture_frame_after_alignment_and_source_publication(
 
     def record():
         inputs = service.capture_search()
-        result = perfect_fit_result(inputs.fluxs % 1, inputs.freqs, inputs.bounds)
+        (points,) = inputs.points
+        result = perfect_fit_result(points.fluxs, points.freqs, inputs.bounds)
         ctrl.record_search_result(result, inputs)
 
     def expect_frame(centers, point, device_limits, frequency_limits):

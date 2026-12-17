@@ -334,8 +334,8 @@ class FitState:
     search_db is the database path. EJb, ECb and ELb are ordered GHz bounds;
     transitions contains level pairs by category and optional r_f / sample_f
     supply the separate GHz references. Live form edits do not change these
-    inputs. params holds (EJ, EC, EL) in GHz. best_distance is the winning
-    score in GHz and quality the aggregate residual summary, if provided.
+    inputs. params holds (EJ, EC, EL) in GHz. best_distance and quality are
+    legacy distance and residual summaries, present only on restored fits.
     restored distinguishes a file's summary from an in-process publication.
     result and its coordinates/frame are available only for an in-process search.
     input_stages is the versioned graph a live publication depends on.
@@ -358,7 +358,7 @@ class FitState:
     restored: bool = False  # Indicates a file's fit summary, not a search capture.
     result: DatabaseSearchResult | None = None
     # Detached original normalized-flux/GHz search coordinates, in attribution order.
-    # Empty for params-only publication; kernel result.fluxs is modulo-one instead.
+    # Empty for params-only publication.
     result_fluxs: NDArray[np.float64] = field(default_factory=lambda: np.empty(0))
     result_freqs: NDArray[np.float64] = field(default_factory=lambda: np.empty(0))
     # Captured search graph/counters, never refreshed at numeric publication.
@@ -798,40 +798,34 @@ class FluxDepState:
     def set_search_result(
         self,
         result: DatabaseSearchResult,
-        fluxs: NDArray[np.float64],
-        freqs: NDArray[np.float64],
+        point_count: int,
         stages: tuple[PipelineStage, ...],
         render_frame: SearchRenderFrame,
     ) -> None:
         """Publish full kernel result with its original captured inputs, on owner.
 
-        fluxs/freqs are same-order 1-D normalized-flux/GHz coordinates, before
-        kernel modulo-one wrapping. Copy them so later capture-array edits cannot
-        change plotted attribution. stages is the same capture's immutable graph.
+        point_count is the number of selected points in the capture. Copy the
+        result's unfolded point coordinates for plot and session publication.
+        stages is the same capture's immutable graph.
         render_frame holds the same capture's backgrounds and calibration; copy
         it so later capture edits cannot change the recorded visualization.
         Never re-read live inputs or reset captured counters. Late direct
         publications retain their true stale reasons; the operation owner refuses
-        changed dependencies before this call. Shape mismatches raise ValueError
+        changed dependencies before this call. A mismatched point count raises ValueError
         without publication. Result publication does not advance input versions.
         """
         self._assert_owner()
-        if (
-            fluxs.ndim != 1
-            or freqs.shape != fluxs.shape
-            or result.transition_indices.shape != fluxs.shape
-            or result.outlier_mask.shape != fluxs.shape
-        ):
+        if result.explained.total != point_count:
             raise ValueError("captured coordinates must match kernel attribution shape")
         self.fit = replace(
             self.fit,
             params=result.params,
-            best_distance=result.best_distance,
-            quality=result.quality,
+            best_distance=None,
+            quality=None,
             restored=False,
             result=result,
-            result_fluxs=fluxs.copy(),
-            result_freqs=freqs.copy(),
+            result_fluxs=result.fluxs.copy(),
+            result_freqs=result.freqs.copy(),
             input_stages=stages,
             render_frame=deepcopy(render_frame),
         )

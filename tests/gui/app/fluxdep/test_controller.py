@@ -191,8 +191,10 @@ def test_realigning_keeps_native_points_and_updates_search_inputs(
     (spectrum,) = j6.read_inputs().spectrums
     np.testing.assert_allclose(spectrum.point_fluxs(), [0.0, 0.5])
     np.testing.assert_allclose(ctrl.selected_pointcloud()[0], [0.5])
-    np.testing.assert_allclose(ctrl.capture_search().fluxs, [0.5])
-    np.testing.assert_allclose(before.fluxs, [1.0])
+    (selected,) = ctrl.capture_search().points
+    (original,) = before.points
+    np.testing.assert_allclose(selected.fluxs, [0.5])
+    np.testing.assert_allclose(original.fluxs, [1.0])
 
 
 # --- database-search fit (v2) ----------------------------------------------
@@ -200,14 +202,14 @@ def test_realigning_keeps_native_points_and_updates_search_inputs(
 
 def _fit_db_file(tmp_path) -> str:
     import h5py
+    from zcu_tools.analysis.fluxdep.models import fit_model_energies
 
-    M, L = 21, 4
-    fluxs = np.linspace(0.0, 0.5, M).astype(np.float64)
-    params = np.array([[3.0, 1.0, 0.5], [5.0, 1.2, 0.4]], dtype=np.float64)
-    energies = np.zeros((len(params), M, L), dtype=np.float64)
-    for n, (EJ, EC, EL) in enumerate(params):
-        for lvl in range(L):
-            energies[n, :, lvl] = lvl * (EC + EL) + EJ * np.cos(2 * np.pi * fluxs) * 0.1
+    fluxs = np.linspace(0.0, 1.0, 201)
+    params = [(5.0, 1.2, 0.4)]
+    energies = [
+        fit_model_energies(p, fluxs, [{"transitions": [(0, 1), (0, 2)]}])
+        for p in params
+    ]
     path = tmp_path / "db.h5"
     with h5py.File(path, "w") as f:
         f.create_dataset("fluxs", data=fluxs)
@@ -217,20 +219,28 @@ def _fit_db_file(tmp_path) -> str:
 
 
 def _seed_aligned_points(ctrl: Controller) -> None:
-    from zcu_tools.analysis.fluxdep.models import NativePoints
+    from zcu_tools.analysis.fluxdep.models import (
+        NativePoints,
+        TransitionDict,
+        energy2transition,
+        fit_model_energies,
+    )
     from zcu_tools.analysis.spectrum import SpectrumData
     from zcu_tools.gui.app.fluxdep.state import SpectrumEntry
 
-    fluxs = np.array([0.0, 0.1, 0.2, 0.3])
+    fluxs = np.linspace(0.12, 0.17, 8)
+    transitions: TransitionDict = {"transitions": [(0, 1), (0, 2)]}
+    energies = fit_model_energies((5.0, 1.2, 0.4), fluxs, [transitions])
+    freqs, _ = energy2transition(energies, transitions)
     raw = SpectrumData(
         dev_values=fluxs.copy(),
         fluxs=fluxs.copy(),
         freqs=np.linspace(4.0, 6.0, 5).astype(np.float64),
-        signals=np.zeros((4, 5), dtype=np.complex128),
+        signals=np.zeros((fluxs.size, 5), dtype=np.complex128),
     )
     points = NativePoints(
         dev_values=fluxs.copy(),
-        freqs=np.array([5.0, 5.1, 5.2, 5.3]),
+        freqs=freqs[:, 0],
     )
     ctrl.state.put_spectrum(
         SpectrumEntry(

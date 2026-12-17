@@ -73,6 +73,11 @@ _FIT_RULES: list[FriendlyRule] = [
         "sample_f. Set sample_f, or remove the mirror transitions.",
     ),
     (
+        lambda low: "no parameters within the bounds explain" in low,
+        "No parameters within these bounds explain the selected points. Check the "
+        "points and transitions, or widen the bounds.",
+    ),
+    (
         lambda low: "no valid candidate" in low or "infeasible" in low,
         "No match found in the search DB for these bounds. Widen the EJ / EC / "
         "EL bounds (or pick a different preset) and search again.",

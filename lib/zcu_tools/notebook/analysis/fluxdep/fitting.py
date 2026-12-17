@@ -6,10 +6,8 @@ from collections.abc import Sequence
 from io import BytesIO
 from typing import Literal, overload
 
-import numpy as np
 from IPython.display import Image, display
 from matplotlib.figure import Figure
-from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.analysis.fluxdep.search import (
@@ -24,8 +22,7 @@ from zcu_tools.plotting.fluxdep import make_search_diagnostic_figure
 
 @overload
 def search_in_database(
-    fluxs: NDArray[np.float64],
-    freqs: NDArray[np.float64],
+    points: Sequence[SpectrumPoints],
     datapath: str,
     transitions: TransitionDict,
     EJb: tuple[float, float],
@@ -39,8 +36,7 @@ def search_in_database(
 
 @overload
 def search_in_database(
-    fluxs: NDArray[np.float64],
-    freqs: NDArray[np.float64],
+    points: Sequence[SpectrumPoints],
     datapath: str,
     transitions: TransitionDict,
     EJb: tuple[float, float],
@@ -52,10 +48,9 @@ def search_in_database(
 ) -> tuple[tuple[float, float, float], None]: ...
 
 
-# tolerated: Documented/tested seven-position wrapper builds ParamBounds for the shared kernel.
+# tolerated: The notebook wrapper accepts the three independent parameter bounds separately.
 def search_in_database(  # noqa: PLR0913
-    fluxs: NDArray[np.float64],
-    freqs: NDArray[np.float64],
+    points: Sequence[SpectrumPoints],
     datapath: str,
     transitions: TransitionDict,
     EJb: tuple[float, float],
@@ -65,9 +60,16 @@ def search_in_database(  # noqa: PLR0913
     n_jobs: int = 1,
     plot: bool = True,
 ) -> tuple[tuple[float, float, float], Figure | None]:
+    """Find refined EJ/EC/EL in GHz and optionally display the diagnostic figure.
+
+    Group selected points by source spectrum. datapath is the HDF5 database,
+    transitions selects candidate lines, and EJb/ECb/ELb are GHz intervals.
+    n_jobs is the Numba thread count (nonpositive selects all configured threads).
+    With plot=False return None instead of the figure and do not display it.
+    Empty data, no feasible fit, and interruptions propagate from search_database.
+    """
     result = search_database(
-        fluxs,
-        freqs,
+        points,
         datapath,
         transitions,
         ParamBounds(EJ=EJb, EC=ECb, EL=ELb),
