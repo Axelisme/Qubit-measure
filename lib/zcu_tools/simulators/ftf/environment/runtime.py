@@ -88,7 +88,6 @@ from zcu_tools.simulators.ftf.environment.numeric import EVOLUTION_BUDGET
 from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.environment.preparation import (
     EnvelopeEncoder,
-    PreparationCache,
     preparation_key,
 )
 from zcu_tools.simulators.ftf.environment.readout import (
@@ -101,6 +100,7 @@ from zcu_tools.simulators.ftf.environment.template import (
     FTFTemplatePlan,
     plan_template,
 )
+from zcu_tools.simulators.preparation_cache import PreparationCache
 from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
 from zcu_tools.simulators.telemetry import RoutingTelemetry
@@ -807,9 +807,9 @@ class FTFSource:
     opens a session only when its request object changes, preserving preparation
     across equal-snapshot full-batch rounds. The engine and routing facts survive
     acquires.
-    By default, preparation_cache owns at most 4 GiB of read-only probabilities,
-    conditionals, content mappings, path diagnostics and deterministic integrated
-    samplers.
+    preparation_cache is a zcu_tools.simulators.preparation_cache.PreparationCache.
+    It holds read-only probabilities, conditionals, content mappings, path
+    diagnostics and deterministic integrated samplers.
     Exact current C1 content, layout, mode, reps and readout values select entries.
     History-sensitive hits ask Engine to reprice cached immutable routing facts.
     Only a changed selection or evicted facts evolves and refreshes populations;

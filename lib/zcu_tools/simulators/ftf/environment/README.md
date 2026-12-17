@@ -134,7 +134,7 @@ Stark 位移若反轉相鄰能態，FTF 繼續原色散計算並保留態的順�
 
 同點的中間投影單元只有在真空起算、恆定磁通、單 span、單 flat tone、相對脈衝支撐與時長完全匹配時，才可能重用已算的 source row。宣告為啟用且有非空支撐的 microwave track 重疊時，即使 gain 為零也不重用。各單元各自套 floor，終端單元另算以保留完整 density。條件見 [`flat_cell_keys`](_cell_reuse.py)。
 
-[`FTFSource`](runtime.py) 的 `preparation_cache` 與 `envelope_encoder` 提供 `builds`、`hits`、`resident_bytes`、可調的 `max_bytes`；各自設零可停用 residency，不改取樣。`envelope_encoder` 只為不可變脈衝 envelope 保留內容指紋，不取代對借用陣列的重讀。實際位元組計量、SHA256 鍵與停用 residency 時的行為見 [`PreparationCache`、`EnvelopeEncoder`](preparation.py)。用於[旋轉波近似（RWA）探針](../../../simulate/evolution/README.md#workplan-and-cache-ownership)的 memo 在該次 preparation 結束、失敗或取消時退役，不成為跨 acquire 的快取。直接呼叫 source 需自行序列化，透過 binding 呼叫由 binding 負責。
+[`FTFSource`](runtime.py) 的 `preparation_cache` 與 `envelope_encoder` 提供 `builds`、`hits`、`resident_bytes`、可調的 `max_bytes`；各自設零可停用 residency，不改取樣。`envelope_encoder` 只為不可變脈衝 envelope 保留內容指紋，不取代對借用陣列的重讀。實際位元組計量、SHA256 鍵與停用 residency 時的行為見 [`PreparationCache`](../../preparation_cache.py)、[`EnvelopeEncoder`](preparation.py)。用於[旋轉波近似（RWA）探針](../../../simulate/evolution/README.md#workplan-and-cache-ownership)的 memo 在該次 preparation 結束、失敗或取消時退役，不成為跨 acquire 的快取。直接呼叫 source 需自行序列化，透過 binding 呼叫由 binding 負責。
 
 <a id="cooperative-stop"></a>
 
