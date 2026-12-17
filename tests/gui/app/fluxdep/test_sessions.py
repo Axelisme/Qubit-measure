@@ -13,8 +13,6 @@ from zcu_tools.analysis.fluxdep.models import NativePoints
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
 from zcu_tools.analysis.fluxdep.search import (
     ParamBounds,
-    SearchQuality,
-    TransitionResidual,
 )
 from zcu_tools.analysis.fluxdep.twotone import TwoTonePickResult
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -152,9 +150,9 @@ def test_legacy_v3_filter_distance_is_ignored_on_open_and_resave(
         None,
         None,
     )
-    search = ctrl.capture_search()
-    np.testing.assert_allclose(search.fluxs, [0.0, 0.05])
-    np.testing.assert_array_equal(search.freqs, [4.0, 4.0])
+    (points,) = ctrl.capture_search().points
+    np.testing.assert_allclose(points.fluxs, [0.0, 0.05])
+    np.testing.assert_array_equal(points.freqs, [4.0, 4.0])
 
     copy = ctrl.save_session(str(tmp_path / "copy.h5"))
     with h5py.File(copy) as handle:
@@ -196,23 +194,14 @@ def test_open_fit_draws_current_points_and_resave_keeps_historical_search_summar
     ctrl.set_fit_params(str(tmp_path / "not-needed.h5"), bounds, {}, None, None)
     ctrl.save_session(str(tmp_path / "before-search.h5"))
     inputs = ctrl.capture_search()
-    fluxs, freqs = inputs.fluxs, inputs.freqs
-    quality = SearchQuality(
-        0.15, 1, 0.18, (TransitionResidual("transitions 0-1", 2, 0.15, 0.2),)
-    )
-    result = replace(
-        perfect_fit_result(fluxs % 1, freqs, bounds),
-        best_distance=0.15,
-        quality=quality,
-    )
+    (points,) = inputs.points
+    result = perfect_fit_result(points.fluxs, points.freqs, bounds)
     ctrl.record_search_result(result, inputs)
     assert ctrl.has_unsaved_changes
     ctrl.set_selection(full_regions(ctrl.state, erased={"scan": [(1, 1)]}))
     path = ctrl.save_session(str(tmp_path / "fit.h5"))
     saved = load_fluxdep_session(path)
-    assert saved.fit == FluxdepFit(
-        params=(5.0, 1.0, 0.5), best_distance=0.15, quality=quality
-    )
+    assert saved.fit == FluxdepFit(params=(5.0, 1.0, 0.5))
     assert saved.search_points is not None
     np.testing.assert_allclose(saved.search_points.fluxs, [-0.25, 0.25])
     np.testing.assert_allclose(saved.search_points.freqs_ghz, [4.0, 5.0])

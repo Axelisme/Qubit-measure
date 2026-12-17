@@ -16,7 +16,7 @@
 | J2 Align | 提交 half／integer 線，或跟隨另一張譜。畫面操作見 [Fluxdep UI〈視窗與分析頁〉](ui/README.md#視窗與分析頁)。 |
 | J3 Sample | OneTone 用門檻找峰；TwoTone [分開算預覽與完整發布](ui/README.md#j3-分開計算當前預覽與發布結果)。採點不必先對齊。 |
 | J6 Filter | 有點的譜都已對齊才可進入。開頁為有點但缺遮罩的譜發布全選，以[跨譜選區工具](ui/README.md#filter-選區工具)剔點，遮罩內的點全數保留。有點的譜都發布遮罩才解鎖搜尋。 |
-| J4 Search | 用[預先產生的資料庫](../../../notebook/analysis/fluxdep/README.md#資料庫產生scriptsgenerate_fluxonium_samplepy)、bounds 和 transitions 搜 EJ／EC／EL，不執行 Notebook 的 SciPy `fit_spectrum`。 |
+| J4 Search | 用[預先產生的資料庫](../../../notebook/analysis/fluxdep/README.md#資料庫產生scriptsgenerate_fluxonium_samplepy)、bounds 和 transitions 搜 EJ／EC／EL 並自動微調。第一次可用全選的點搜尋。 |
 | J5 Show | 在 Show 看模型疊圖，配合 Search 的診斷圖。工具驗證通過不表示物理校準正確。 |
 
 從原始檔加入譜時，以來源絕對 realpath 識別；同一路徑（含 symlink）重複載入會拒絕，先在 **Edit…** 裡 Remove 才能重載。Open 工作檔則保留檔內 `source`。UI 顯示名只取「上層目錄/檔名」，完整路徑在 tooltip。切頁、切譜和顯示設定不發布資料，也不讓 fit 過期。
@@ -55,7 +55,9 @@ Transitions 預設 Direct；資料庫和篩選結果齊備即可搜尋，不必�
 
 [`FluxDepState`](state.py) 分開存對齊、原生採點和 region mask。改對齊不搬原生採點；Align 或 Sample 不改 region mask。Filter／Search 以目前對齊投影 flux。影響當次搜尋依賴的對齊、點或遮罩變更後，該次 fit 顯示過期原因；Show 仍取當次搜尋的點與背景。只改可保存的搜尋設定不清 fit，通過 Search 的輸入檢查才替換搜尋輸入並清舊 fit。 [`FluxDepSearchOwner`](search.py) 保證單一搜尋及終局的版本核對；hide 或 detach 不取消。
 
-Open 只還原 fit 參數及品質摘要，不還原過期標籤或逐點診斷。Search 顯示已存摘要；Show 將已存模型疊到目前的譜與點，不聲稱那些點是原搜尋的歸屬或殘差。重新 Search 才產生當次診斷。 [`services.viz.render_fit_result`](services/viz.py) 接合模型與圖；格式見 [Fluxdep plotting](../../../plotting/fluxdep/README.md)。診斷圖失敗只報警告，fit 仍可查看和匯出。
+Search 用最多四個執行緒，顯示進度並接受 Cancel。沒有點、沒有可行參數或沒有線能解釋這些點時，狀態列說明原因，不產生 fit。成功後，Show 用模型線的顏色畫被解釋的點，用灰色空心圈畫未被解釋的點。
+
+Open 還原 fit 參數與檔內的舊品質摘要，不還原過期標籤或逐點診斷。Show 將已存模型疊到目前的譜與點；這些點用單一顏色。重新 Search 才產生逐點歸屬。 [`services.viz.render_fit_result`](services/viz.py) 接合模型與圖；格式見 [Fluxdep plotting](../../../plotting/fluxdep/README.md)。診斷圖失敗只報警告，fit 仍可查看和匯出。
 
 ## Export
 

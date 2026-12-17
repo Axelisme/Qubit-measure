@@ -322,8 +322,9 @@ transitions.update(
 
 ```python
 %matplotlib inline
+points = zf.spectrum_points(spectrums, s_selected)
 best_params, fig = zf.search_in_database(
-    s_fluxs, s_freqs, str(database_path.expanduser()), transitions, EJb, ECb, ELb
+    points, str(database_path.expanduser()), transitions, EJb, ECb, ELb
 )
 figure_dir = figure_dir.expanduser()
 figure_dir.mkdir(parents=True, exist_ok=True)
@@ -374,11 +375,11 @@ fig.show()
 
 # Refine a starting estimate
 
-Use the [spectrum refinement helper](../../lib/zcu_tools/notebook/analysis/fluxdep/README.md#能譜搜尋與微調) with the selected points grouped by spectrum. Start from the database estimate, or substitute your own nearby `(EJ, EC, EL)` in GHz.
+Database search already refines its result. Keep `best_params` for export if you use that result. If you have your own nearby `(EJ, EC, EL)` in GHz and want to skip the search, use the [spectrum refinement helper](../../lib/zcu_tools/notebook/analysis/fluxdep/README.md#能譜搜尋與微調) with the same grouped points.
 
 ```python
-points = zf.spectrum_points(spectrums, s_selected)
-sp_params = zf.fit_spectrum(points, best_params, transitions, (EJb, ECb, ELb))
+initial_params = (3.6, 0.95, 0.57)  # Replace with your own nearby starting estimate.
+sp_params = zf.fit_spectrum(points, initial_params, transitions, (EJb, ECb, ELb))
 print("Fitted params:", *sp_params)
 ```
 
@@ -411,7 +412,7 @@ fig = (
     .get_figure()
 )
 _ = fig.update_layout(
-    title=f"EJ/EC/EL = ({best_params[0]:.2f}, {best_params[1]:.2f}, {best_params[2]:.2f})",
+    title=f"EJ/EC/EL = ({sp_params[0]:.2f}, {sp_params[1]:.2f}, {sp_params[2]:.2f})",
     title_x=0.501,
 )
 fig.update_layout(height=1000)
@@ -424,6 +425,8 @@ fig.write_image(figure_dir / "spect_fit.png", format="png")
 ```
 
 # Export the fit
+
+Use `best_params` from the database search, or pass `sp_params` if you accepted the fit from your own starting estimate.
 
 The predictor frame uses all aligned scans, including scans without picked points.
 Flux-jump marks on unaligned scans also split the export into segments. Optional
@@ -446,7 +449,7 @@ if entry_path is not None and component is not None:
 
 ```python
 receipt = export_fluxdep_fit(
-    predictor_path, sp_params, session.spectrums, target=target, planner=planner,
+    predictor_path, best_params, session.spectrums, target=target, planner=planner,
 )
 print(f"Wrote {receipt.savepath} from {len(receipt.spectrums)} aligned scans")
 print("Flux frame:", receipt.frame)

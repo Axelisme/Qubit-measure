@@ -196,6 +196,12 @@ def direction_matches(observed_slope: float, predicted_slope: float) -> bool:
 
 
 @njit(cache=True, nogil=True, inline="always")
+def point_gain(weight: float, distance: float) -> float:
+    """Return weighted triangular gain for a point within the frequency tolerance."""
+    return weight * (1.0 - distance / FREQ_TOLERANCE)
+
+
+@njit(cache=True, nogil=True, inline="always")
 def line_net_score(
     gain: float, count: int, chance_mean: float, chance_variance: float
 ) -> float:
@@ -241,7 +247,7 @@ def _score_lines(observed, weights, windows, chance, predicted_freqs, predicted_
         if best_line >= 0:
             assigned[i] = best_line
             counts[best_line] += 1
-            gains[best_line] += weights[i] * (1.0 - best_dist / FREQ_TOLERANCE)
+            gains[best_line] += point_gain(weights[i], best_dist)
 
     net = np.empty_like(gains)
     for k in range(gains.size):

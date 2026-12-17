@@ -796,20 +796,22 @@ def test_opening_filter_attaches_selector_when_points_exist(qapp):
         qapp.processEvents()
 
 
+_DIAGNOSTIC_PARAMS = (3.6, 0.95, 0.57)
+_DIAGNOSTIC_TRANSITIONS: TransitionDict = {"transitions": [(0, 1)]}
+
+
 def _ranked_database(tmp_path) -> str:
-    """Two-candidate DB whose first entry matches the points below exactly."""
+    """Simulated database whose first entry matches the diagnostic point cloud."""
     import h5py
+    from zcu_tools.analysis.fluxdep.models import fit_model_energies
 
     path = tmp_path / "ranked.h5"
-    grid = np.linspace(0.0, 0.5, 9)
-    energies = np.zeros((2, 9, 4))
-    for i in range(2):
-        energies[i, :, 1] = (i + 1) * (1 + grid)
-        energies[i, :, 2] = (i + 1) * (2 + grid)
-        energies[i, :, 3] = (i + 1) * (3 + grid)
+    grid = np.linspace(0.0, 1.0, 201)
+    params = [_DIAGNOSTIC_PARAMS, (4.0, 1.1, 0.6)]
+    energies = [fit_model_energies(p, grid, [_DIAGNOSTIC_TRANSITIONS]) for p in params]
     with h5py.File(path, "w") as database:
         database.create_dataset("fluxs", data=grid)
-        database.create_dataset("params", data=[[3.0, 0.8, 0.5], [4.0, 1.1, 0.6]])
+        database.create_dataset("params", data=params)
         database.create_dataset("energies", data=energies)
     return str(path)
 
@@ -817,6 +819,8 @@ def _ranked_database(tmp_path) -> str:
 def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
     qapp, tmp_path
 ):
+    from zcu_tools.analysis.fluxdep.models import energy2transition, fit_model_energies
+
     runner = BackgroundRunner()
     ctrl = Controller(
         FluxDepState(),
@@ -825,8 +829,9 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
             runner, ProgressService(QtProgressTransport())
         ),
     )
-    axis = np.array([0.0, 0.2, 0.4, 0.7, 1.0])
-    points = np.array([0.0, 0.2, 0.4])
+    axis = np.linspace(0.15, 0.30, 8)
+    energies = fit_model_energies(_DIAGNOSTIC_PARAMS, axis, [_DIAGNOSTIC_TRANSITIONS])
+    lines, _ = energy2transition(energies, _DIAGNOSTIC_TRANSITIONS)
     ctrl.state.put_spectrum(
         SpectrumEntry(
             name="a",
@@ -834,12 +839,12 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
             raw={
                 "dev_values": axis.copy(),
                 "fluxs": axis,
-                "freqs": np.array([1.0, 1.2, 1.4]),
-                "signals": np.ones((5, 3), dtype=np.complex128),
+                "freqs": np.array([1.0, 4.0, 7.0]),
+                "signals": np.ones((axis.size, 3), dtype=np.complex128),
             },
             points={
-                "dev_values": points.copy(),
-                "freqs": np.array([1.0, 1.2, 1.4]),
+                "dev_values": axis.copy(),
+                "freqs": lines[:, 0],
             },
             flux_half=0.5,
             flux_int=1.0,
@@ -851,8 +856,8 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
     ctrl.set_selection(full_regions(ctrl.state))  # a published Filter unlocks Search
     ctrl.set_fit_params(
         _ranked_database(tmp_path),
-        ParamBounds(EJ=(0.1, 10.0), EC=(0.1, 10.0), EL=(0.1, 10.0)),
-        TransitionDict({"transitions": [(0, 1)]}),
+        ParamBounds(EJ=(3.55, 3.65), EC=(0.95, 0.95), EL=(0.57, 0.57)),
+        _DIAGNOSTIC_TRANSITIONS,
         None,
         None,
     )
@@ -868,7 +873,7 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
         qt_until(
             lambda: (
                 driver.observe(object_name="fluxdep.fit.status").text.startswith("EJ=")
-                and {"EJ", "EC", "EL"}.issubset(
+                and {"EJ (GHz)", "EC (GHz)", "EL (GHz)"}.issubset(
                     {axis.xlabel for axis in driver.plots().axes}
                 )
             ),
@@ -886,13 +891,13 @@ def test_search_diagnostic_axis_labels_clear_the_next_subplot_after_resize(
         renderer = canvas.get_renderer()
         by_label = {axes.get_xlabel(): axes for axes in figure.axes}
         for label, below in (("EJ", "EC"), ("EC", "EL")):
-            box = by_label[label].xaxis.label.get_window_extent(renderer)
-            neighbour = by_label[below].get_tightbbox(renderer)
+            box = by_label[f"{label} (GHz)"].xaxis.label.get_window_extent(renderer)
+            neighbour = by_label[f"{below} (GHz)"].get_tightbbox(renderer)
             assert neighbour is not None
             assert not box.overlaps(neighbour), (
                 f"the {label} axis label is covered by the {below} subplot"
             )
-        last = by_label["EL"].xaxis.label.get_window_extent(renderer)
+        last = by_label["EL (GHz)"].xaxis.label.get_window_extent(renderer)
         assert last.y0 >= figure.bbox.y0, "the EL axis label is clipped"
     finally:
         ctrl.search.begin_close()

@@ -34,7 +34,10 @@ from zcu_tools.resources.fluxdep_session_file import (
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._regions import full_regions
-from tests.gui.app.fluxdep._search_result import perfect_fit_result
+from tests.gui.app.fluxdep._search_result import (
+    perfect_fit_for_capture,
+    perfect_fit_result,
+)
 from tests.gui.app.fluxdep._search_runtime import ControlledBackground
 from tests.gui.app.fluxdep._window import (
     close_discarding_changes,
@@ -79,7 +82,7 @@ def search_case(cross_controller, search_database_hdf5):
         None,
     )
     inputs = ctrl.capture_search()
-    result = perfect_fit_result(inputs.fluxs, inputs.freqs, bounds)
+    result = perfect_fit_for_capture(inputs)
     yield ctrl, background, owner, progress, result
     ctrl.search.begin_close()
     ctrl.interactive.dispose()

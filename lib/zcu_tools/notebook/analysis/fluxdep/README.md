@@ -33,8 +33,8 @@ point_devs, point_freqs_ghz = picker.get_positions()
 
 ## 能譜搜尋與微調
 
-1. [`search_in_database`](fitting.py) 接收配對的 normalized flux、GHz 頻率、資料庫路徑、躍遷和 `EJb/ECb/ELb`（GHz）。回傳 `(params, fig)`；預設將診斷圖以 PNG 顯示，`plot=False` 則不畫圖。`n_jobs=-1` 使用所有 Numba 執行緒。目標函數、候選尺度與中斷條件見[共用搜尋契約](../../../analysis/fluxdep/README.md#database-search)。
-2. 用 `spectrum_points(spectrums, selected)` 保留所選點的譜別與掃描範圍。把結果、初始 `(EJ, EC, EL)`、躍遷和 GHz bounds 交給 [`fit_spectrum`](fitting.py)。初值要接近預期解，可用資料庫搜尋結果或自己指定；這不是寬範圍搜尋。`fit_spectrum` 用[分析庫的計分與微調](../../../analysis/fluxdep/README.md#refine-a-starting-estimate)，只回傳參數。檢視擬合線與觀測，再決定是否接受。
+1. [`search_in_database`](fitting.py) 接收 `spectrum_points(spectrums, selected)` 整理的每譜選點、資料庫路徑、躍遷和 `EJb/ECb/ELb`（GHz）。回傳微調後的 `(params, fig)`；預設將診斷圖以 PNG 顯示，`plot=False` 則不畫圖。`n_jobs=-1` 使用所有 Numba 執行緒。目標函數、候選尺度與中斷條件見[共用搜尋契約](../../../analysis/fluxdep/README.md#database-search)。
+2. 用 `spectrum_points(spectrums, selected)` 保留所選點的譜別與掃描範圍。把結果、初始 `(EJ, EC, EL)`、躍遷和 GHz bounds 交給 [`fit_spectrum`](fitting.py)。這個入口供已有接近預期解的自訂初值時使用；資料庫搜尋已做微調，不必再呼叫一次。`fit_spectrum` 用[分析庫的計分與微調](../../../analysis/fluxdep/README.md#refine-a-starting-estimate)，只回傳參數。檢視擬合線與觀測，再決定是否接受。
 
 [共用診斷圖](../../../plotting/fluxdep/README.md#search-diagnostics)可用來判斷初值對哪些點有系統偏差。`processing.py` 是[數值前處理](../../../analysis/fluxdep/processing.py)的 re-export；不另外定義 wavelet 平滑、mirror loss 或稀疏化規則。
 

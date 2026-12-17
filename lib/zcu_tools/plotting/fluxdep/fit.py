@@ -75,8 +75,8 @@ def render_fit_figure(  # noqa: PLR0913
     fields when given. device_axis names a spectrum whose offset and nonzero
     signed period set the top native axis; None omits it. An unknown name raises
     KeyError. title is optional; display=None uses auto limits and all fit lines.
-    attribution supplies compiled-slot colors and hollow markers for outliers
-    in the same order as the observations. None draws unattributed points.
+    attribution colors explained observations by transition and draws unexplained
+    observations as gray hollow circles. None draws all observations one color.
     Invalid numeric/transition data errors propagate. Input arrays are not changed.
     """
     axis_spectrum = spectrums[device_axis] if device_axis is not None else None
@@ -354,26 +354,27 @@ def _plot_fit_points(
             label="_points",
         )
     else:
-        colors = np.array(
-            [transition_color(int(index)) for index in attribution.transition_indices]
-        )
-        outliers = attribution.outlier_mask
+        explained = attribution.transition_indices >= 0
+        colors = [
+            transition_color(int(index))
+            for index in attribution.transition_indices[explained]
+        ]
         ax.scatter(
-            s_fluxs[~outliers],
-            s_freqs[~outliers],
-            c=colors[~outliers],
+            s_fluxs[explained],
+            s_freqs[explained],
+            c=colors,
             s=16,
             alpha=0.8,
             zorder=2,
             label="_points",
         )
         ax.scatter(
-            s_fluxs[outliers],
-            s_freqs[outliers],
+            s_fluxs[~explained],
+            s_freqs[~explained],
             facecolors="none",
-            edgecolors=[str(color) for color in colors[outliers]],
+            edgecolors="gray",
             s=30,
             linewidths=1.2,
             zorder=3,
-            label="_outliers",
+            label="_unexplained",
         )

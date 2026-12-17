@@ -34,11 +34,11 @@ Renderer 從現成資料畫 Figure，不提交分析狀態。獨立 builder 回�
 
 ## Search diagnostics
 
-從 `zcu_tools.plotting.fluxdep` 匯入 [`make_search_diagnostic_figure`](search_diagnostic.py)，傳入已完成的 [`DatabaseSearchResult`](../../analysis/fluxdep/README.md#database-search)，比較觀測與預測頻率，以及有 scale 的各組參數距離。剪枝下界只用於 y 軸範圍，不畫成點。距離與 scale 的欄位定義見 [`DatabaseSearchResult` docstring](../../analysis/fluxdep/search.py)。Builder 不接受 fit 或保存圖。
+從 `zcu_tools.plotting.fluxdep` 匯入 [`make_search_diagnostic_figure`](search_diagnostic.py)，傳入已完成的 [`DatabaseSearchResult`](../../analysis/fluxdep/README.md#database-search)，左圖分開畫被解釋與未被解釋的點，並畫出最近的預測頻率供比對。右圖以 Φ₀ 畫各組粗搜的分數，星號標出微調後的第一名。Builder 只建圖，不修改或保存結果。
 
 ## Fit overlay
 
-要在呼叫端的 Figure 重畫 fit，選 [`fit.render_fit_figure`](fit.py)。Docstring 說明清圖後的圖層、裝置軸與歸因輸入。同檔的 `FitDisplay` 設定顯示範圍與 transitions；不改搜尋結果。完整呼叫見 [J5〈Inspect the fit〉](../../analysis/fluxdep/README.md#j5-inspect-the-fit)。
+要在呼叫端的 Figure 重畫 fit，選 [`fit.render_fit_figure`](fit.py)。傳入搜尋結果可讓被解釋的點跟隨躍遷線的顏色，未被解釋的點是灰色空心圈。未提供逐點歸屬時用單一顏色。同檔的 `FitDisplay` 設定顯示範圍與 transitions；不改搜尋結果。完整呼叫見 [J5〈Inspect the fit〉](../../analysis/fluxdep/README.md#j5-inspect-the-fit)。
 
 ## Picker and spectrum renderers
 
