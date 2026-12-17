@@ -14,6 +14,7 @@ from zcu_tools.program.v2.modules.readout import MuxReadoutCfg
 from zcu_tools.program.v2.simulation import AcquireOutcome
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.boundary import (
+    ACQUISITION_RNG_VERSION,
     AcquireRequest,
     ReadoutSlot,
     ReadoutWindow,
@@ -151,7 +152,7 @@ def partitioned_request() -> AcquireRequest:
         tuple(ReadoutWindow(ch, 0, 26, period, tick_tuple((0.008,))) for ch in (0, 1)),
         123,
         0,
-        f"PCG64/SeedSequence-v3/numpy-{np.__version__}",
+        ACQUISITION_RNG_VERSION,
         point_dims=(2,),
         point_names=("sweep",),
         templates=(template,),

@@ -562,7 +562,7 @@ class _ChainSolves:
     facts: FTFModelFacts
     options: CavityEvolutionOptions
     cache: CavityAverageCache
-    waiting: dict[float, NDArray[np.float64]] = field(default_factory=dict)
+    jump_transitions: dict[float, NDArray[np.float64]] = field(default_factory=dict)
     routing_facts: list[RoutingFacts] = field(default_factory=list)
     paths: list[PathDiagnostics] = field(default_factory=list)
     spans: list[ProjectiveNodeSpan] = field(default_factory=list)
@@ -570,12 +570,12 @@ class _ChainSolves:
         default_factory=dict
     )
 
-    def wait(self, duration: float) -> NDArray[np.float64]:
-        if duration not in self.waiting:
-            self.waiting[duration] = jump_transfer(
+    def jump_transition(self, duration: float) -> NDArray[np.float64]:
+        if duration not in self.jump_transitions:
+            self.jump_transitions[duration] = jump_transfer(
                 self.facts.readout.rates_per_ns, duration
             )
-        return self.waiting[duration]
+        return self.jump_transitions[duration]
 
     def row_id(self, point: int, event: int | None, state: int | None) -> int:
         identity = (point, event, state)
@@ -737,10 +737,10 @@ def _project_chain_point(
                 for onset, tones in timeline.onsets[0].items():
                     if start <= onset < control:
                         monitor.observe_drive(
-                            tones, marginal @ solves.wait(onset - start)
+                            tones, marginal @ solves.jump_transition(onset - start)
                         )
             free.append(control - start)
-            pending = marginal @ solves.wait(free[-1])
+            pending = marginal @ solves.jump_transition(free[-1])
             departure = np.eye(len(initial))
         outputs = {}
         if control < stop:

@@ -6,6 +6,7 @@ No test depends on a solver or on the implementation's private sampling helpers.
 
 from __future__ import annotations
 
+from itertools import combinations
 from typing import Protocol
 
 import numpy as np
@@ -13,8 +14,6 @@ import pytest
 from numpy.typing import NDArray
 from zcu_tools.simulate import adc
 from zcu_tools.simulate.boundary import RoundStatistics, SamplingIdentity
-
-from tests.simulate.adc._seed_observation import observe_seeds
 
 
 class StatisticsImplementation(Protocol):
@@ -150,13 +149,12 @@ class RoundStatisticsContract:
     def test_counts_and_each_adc_read_use_distinct_streams_across_rounds_and_acquires(
         self,
         round_statistics_impl: StatisticsImplementation,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        populations, channels = scenario(12)
+        populations, channels = scenario(128)
         readout = adc.ProjectionReadout.unprojected(populations)
-        seeds = observe_seeds(monkeypatch)
-        rounds = ((2, 5), (2, 6), (3, 5))
-        for acquire_sequence, round_index in rounds:
+        counts = []
+        noise = []
+        for acquire_sequence, round_index in ((2, 5), (2, 6), (3, 5)):
             result = round_statistics_impl(
                 readout,
                 channels,
@@ -168,6 +166,17 @@ class RoundStatisticsContract:
             assert result.raw_identity == SamplingIdentity(
                 37, (acquire_sequence, round_index, 1)
             )
-        # One mixture count draw and two reads on each of two ADCs per round.
-        states = {tuple(seed.generate_state(4).tolist()) for seed in seeds}
-        assert len(states) == len(seeds) == 5 * len(rounds)
+            counts.append(result.state_counts)
+            for channel in result.channels:
+                predicted = np.einsum(
+                    "...s,...rsi->...ri", result.state_counts, channel.conditional_sums
+                )
+                residual = channel.sums - predicted
+                noise.extend(
+                    residual[..., read, :] for read in range(residual.shape[-2])
+                )
+
+        for left, right in combinations(counts, 2):
+            assert not np.array_equal(left, right)
+        for left, right in combinations(noise, 2):
+            assert not np.allclose(left, right, rtol=0, atol=1e-10)

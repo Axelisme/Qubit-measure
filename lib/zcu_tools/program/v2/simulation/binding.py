@@ -14,6 +14,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import (
+    ACQUISITION_RNG_VERSION,
     AcquireRequest,
     CancellationQuery,
     Cancelled,
@@ -41,7 +42,7 @@ class SimulationProvenance:
             version string for private diagnostics. The binding imposes no
             format or version compatibility check.
         rng_version: Binding-generated private RNG/seed-derivation version,
-            currently "PCG64/SeedSequence-v3/numpy-<version>".
+            defined by ACQUISITION_RNG_VERSION.
     """
 
     identifier: str
@@ -117,8 +118,7 @@ class SimulationBinding:
             IntegratedRound (integrated) or RoundSignals (decimated) for all ADCs. It runs in the same acquiring thread.
         root_seed: Nonnegative integer supplied through seed or generated once
             by NumPy SeedSequence when seed is None. Private sampling entropy.
-        rng_version: Private RNG/derivation version string, currently
-            "PCG64/SeedSequence-v3/numpy-<version>".
+        rng_version: Private RNG/derivation version string (ACQUISITION_RNG_VERSION).
         provenance: SimulationProvenance for this binding's diagnostics.
         envelope_pool: Byte-bounded immutable DAC envelope pool shared across
             this binding's acquisitions. It retains no mutable program buffers.
@@ -214,7 +214,7 @@ class SimulationBinding:
         if not isinstance(entropy, int):
             raise TypeError("root seed entropy must be an integer")
         self.root_seed = entropy
-        self.rng_version = f"PCG64/SeedSequence-v3/numpy-{np.__version__}"
+        self.rng_version = ACQUISITION_RNG_VERSION
         self.provenance = SimulationProvenance(
             uuid4().hex, backend_version, self.rng_version
         )

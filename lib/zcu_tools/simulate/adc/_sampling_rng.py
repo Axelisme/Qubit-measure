@@ -23,8 +23,9 @@ def sampling_rng(
 ) -> np.random.Generator:
     """Restart one purpose at nonnegative event or channel/read coordinates.
 
-    Distinct purpose and coordinate tuples have distinct keys when each
-    coordinate is less than ``2**32``.
+    SeedSequence uses the root seed and identity stream as entropy, and the
+    purpose followed by the coordinates as its spawn key. Coordinates are
+    intended to fit in 32 bits. Distinct keys do not guarantee disjoint streams.
     """
     return np.random.Generator(
         np.random.PCG64(

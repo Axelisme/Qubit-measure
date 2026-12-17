@@ -3,16 +3,8 @@
 import numpy as np
 from scipy.linalg import expm
 
-from .model import RealArray, readonly_array
-
-
-def checked_rates(rates_per_ns: RealArray) -> RealArray:
-    rates = readonly_array(rates_per_ns, "directional rates")
-    if rates.ndim != 2 or not len(rates) or rates.shape[0] != rates.shape[1]:
-        raise ValueError("directional rates must have shape (states, states)")
-    if np.any(rates < 0) or np.any(np.diag(rates) != 0):
-        raise ValueError("directional rates must be nonnegative with zero diagonal")
-    return rates
+from ..baths import population_generator
+from .model import RealArray, checked_rates
 
 
 def jump_transfer(rates_per_ns: RealArray, duration_ns: float | RealArray) -> RealArray:
@@ -34,7 +26,7 @@ def jump_transfer(rates_per_ns: RealArray, duration_ns: float | RealArray) -> Re
     active = times > 0
     if np.any(active) and np.any(rates):
         with np.errstate(over="ignore", invalid="ignore"):
-            generator = rates.T - np.diag(rates.sum(axis=0))
+            generator = population_generator(rates).T
             arguments = times[active, None, None] * generator
         if not np.isfinite(arguments).all():
             raise ValueError("accumulated directional rates must be finite")

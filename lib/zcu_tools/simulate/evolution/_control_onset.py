@@ -16,15 +16,16 @@ def first_control_ns(
     """Return the first microwave support or departure from DC, per batch row.
 
     start_ns and end_ns are finite absolute bounds in ns: scalars shared by
-    the batch or vectors in row order, within [0, batch.end_ns]. The interval
+    the batch or vectors of shape (points,) in row order, within
+    [0, batch.end_ns]. The interval
     is left-closed and right-open. dc_flux is the finite (loops,) reference
     bias in Phi0 for the interpolated waveform; schedule level zero is DC.
     An active microwave track counts even at zero gain, but empty support
     does not. Controls already active at the left bound return that bound;
     rows with no control return end_ns. Invalid bounds or bias raise ValueError.
     """
-    starts = np.broadcast_to(np.asarray(start_ns, dtype=float), batch.end_ns.shape)
-    ends = np.broadcast_to(np.asarray(end_ns, dtype=float), batch.end_ns.shape)
+    starts = _bound_rows(start_ns, "start_ns", batch.end_ns.shape)
+    ends = _bound_rows(end_ns, "end_ns", batch.end_ns.shape)
     dc = np.asarray(dc_flux, dtype=float)
     if (
         not np.isfinite(starts).all()
@@ -65,6 +66,15 @@ def first_control_ns(
                 onset[point], _first_move(times, moved, start, held=False)
             )
     return onset
+
+
+def _bound_rows(
+    bound: float | NDArray[np.float64], name: str, shape: tuple[int, ...]
+) -> NDArray[np.float64]:
+    values = np.asarray(bound, dtype=float)
+    if values.ndim != 0 and values.shape != shape:
+        raise ValueError(f"{name} must be a scalar or shape {shape}")
+    return np.broadcast_to(values, shape)
 
 
 def _first_move(

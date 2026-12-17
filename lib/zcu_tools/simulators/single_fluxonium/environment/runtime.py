@@ -33,6 +33,7 @@ from zcu_tools.simulate.adc import (
     ReadoutModel,
 )
 from zcu_tools.simulate.boundary import (
+    ACQUISITION_RNG_VERSION,
     AcquireRequest,
     CancellationQuery,
     EnvironmentSnapshot,
@@ -789,7 +790,7 @@ class SingleFluxoniumSource:
     def open_acquire(self, request: AcquireRequest) -> SingleFluxoniumAcquire:
         """Start a request, invalidating the previous session and freezing losses.
 
-        Nonempty templates and the current PCG64/SeedSequence-v3 version are required.
+        Nonempty templates and ACQUISITION_RNG_VERSION are required.
         Unsupported inputs raise ValueError before numeric execution. Closed
         sources raise RuntimeError. A pending begin_acquire is consumed exactly
         once; otherwise this call samples drift and writes truth itself. All
@@ -799,7 +800,7 @@ class SingleFluxoniumSource:
         self._require_open()
         if not request.templates:
             raise ValueError("single fluxonium requires timeline templates")
-        if request.rng_version != f"PCG64/SeedSequence-v3/numpy-{np.__version__}":
+        if request.rng_version != ACQUISITION_RNG_VERSION:
             raise ValueError("single-fluxonium RNG version mismatch")
         if not self._pending_acquire:
             self.begin_acquire()

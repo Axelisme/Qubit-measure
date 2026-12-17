@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from zcu_tools.device import DeviceManager, FakeDevice
 from zcu_tools.simulate.boundary import (
+    ACQUISITION_RNG_VERSION,
     AcquireRequest,
     PulseEnvelope,
     ReadoutWindow,
@@ -124,7 +125,7 @@ def test_builder_binds_control_generators_and_live_dc_with_single_cavity_readout
         (ReadoutWindow(0, 0, 4, TIME_BASE.period_ticks(1000), tick_tuple((0.018,))),),
         123,
         0,
-        f"PCG64/SeedSequence-v3/numpy-{np.__version__}",
+        ACQUISITION_RNG_VERSION,
         point_dims=(2,),
         point_names=("sweep",),
         templates=(compiled,),

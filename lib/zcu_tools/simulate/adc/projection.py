@@ -4,8 +4,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ._jump_transfer import checked_rates, then_depart
-from .model import RealArray, readonly_array
+from ._jump_transfer import then_depart
+from .model import RealArray, checked_rates, readonly_array
 from .populations import validate_populations
 
 
@@ -18,15 +18,18 @@ class ProjectionChain:
     rates_per_ns: finite nonnegative (states, states) rates in 1/ns, indexed
         [target, source], with zero diagonal. Must match the ADC model's rates.
     free_ns: one finite nonnegative (*point_dims,) duration per interval from
-        the preceding read start to its first control, or to the next read
-        start when there is no control.
+        the preceding event's population start to its first control, or to the
+        next read start when there is no control. For a window spanning readout
+        blocks, a path can start at a pulse before this population origin.
+        Carry uses the same elapsed budget from that path's start, so jumps
+        near the end of such a window may not carry to the next read.
     departures: one (*point_dims, states, states) table per interval from the
         first control to the next read start, indexed [source, target]. The
         finite nonnegative rows sum to 1 within 1e-6. Use identity with no
         control. Both tuples are empty for a single event.
-    transitions: derived probabilities between successive read starts. During
-        shot sampling the next start depends on the prior path's state at the
-        earlier of the read window end and the first control.
+    transitions: derived probabilities between successive read starts. Shot
+        sampling carries the prior path state up to the window end or the end
+        of its free-time budget, whichever comes first.
 
     Arrays are owned and read-only. Invalid probabilities, durations, rate
     tables or mismatched shapes raise ValueError.

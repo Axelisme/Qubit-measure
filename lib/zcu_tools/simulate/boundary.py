@@ -22,6 +22,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 AcquisitionMode = Literal["integrated", "decimated"]
+ACQUISITION_RNG_VERSION = f"PCG64/SeedSequence-v3/numpy-{np.__version__}"
 
 
 @dataclass(frozen=True)
@@ -255,9 +256,10 @@ class SamplingIdentity:
     stream: tuple of nonnegative integer identity components chosen by the
         environment (e.g. acquire,round,execution,read). Equal full identity and
         equal calls reproduce arrays within the same RNG and numeric versions.
-        For a fixed seed, distinct equal-length streams with all components below
-        2**32 select distinct randomness. ADC derives purpose-specific PCG64
-        streams from this identity; other consumers may use it directly.
+        ADC passes (seed, *stream) as SeedSequence entropy and adds the sampling
+        purpose and coordinates as its spawn key. Stream components are intended
+        to fit in 32 bits. Different identities do not guarantee disjoint
+        streams; other consumers may use the identity directly.
     No acquire/round identity is guessed, and nothing is persisted by this tool.
     """
 
@@ -602,8 +604,8 @@ class AcquireRequest:
         sequence: Zero-based, monotonically increasing acquire identity from
             the binding. An admitted failed or cancelled call consumes it;
             rejected reentry does not. It is not a software round index.
-        rng_version: Binding-defined RNG/seed-derivation version string,
-            currently "PCG64/SeedSequence-v3/numpy-<version>". White noise uses
+        rng_version: Binding's RNG/seed-derivation version string, normally
+            ACQUISITION_RNG_VERSION. White noise uses
             SeedSequence([root_seed, sequence, round_index]) with PCG64.
 
     root_seed, sequence and rng_version are private sampling metadata, not

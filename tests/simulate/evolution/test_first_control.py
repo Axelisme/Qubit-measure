@@ -28,8 +28,13 @@ def test_first_microwave_control_in_each_points_readout_interval():
     flux = FluxSchedule(np.arange(6), np.zeros(5), np.zeros((5, 1), dtype=np.int64))
     batch = TimelineBatch(np.arange(5), (track,), flux, np.full(5, 20.0))
     assert_array_equal(
-        first_control_ns(batch, 10.0, 18.0, dc_flux=np.array([0.3])),
-        [10, 12, 18, 18, 18],
+        first_control_ns(
+            batch,
+            np.array([10.0, 10, 11, 10, 10]),
+            np.array([18.0, 17, 16, 15, 18]),
+            dc_flux=np.array([0.3]),
+        ),
+        [10, 12, 16, 15, 18],
     )
 
 

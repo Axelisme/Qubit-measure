@@ -45,6 +45,7 @@ from zcu_tools.simulate.adc import (
     sample_traces,
 )
 from zcu_tools.simulate.boundary import (
+    ACQUISITION_RNG_VERSION,
     AcquireRequest,
     CancellationQuery,
     ChannelSignals,
@@ -1023,7 +1024,7 @@ class FTFSource:
             raise RuntimeError("FTF source is closed")
         if not request.templates:
             raise ValueError("FTF requires timeline templates")
-        if request.rng_version != f"PCG64/SeedSequence-v3/numpy-{np.__version__}":
+        if request.rng_version != ACQUISITION_RNG_VERSION:
             raise ValueError("FTF RNG version mismatch")
         self.readout.validate_generators(
             self.settings.readout.drive.gen_ch,

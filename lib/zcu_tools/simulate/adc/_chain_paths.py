@@ -57,7 +57,12 @@ class EventDraw(NamedTuple):
     def follow(
         self, points: NDArray[np.int64], paths: JumpPaths, end_ns: float
     ) -> None:
-        """Retain only same-shot jumps before both the path end and first control."""
+        """Update shot states and remaining time in place for these point rows.
+
+        Call after sampling this event's paths and before advancing the event
+        iterator. Retain jumps strictly before the window end and within the
+        free-time budget measured from the path start.
+        """
         if self.remaining is None or end_ns <= paths.start:
             return
         duration = self.remaining[points]
@@ -139,7 +144,12 @@ def event_states(
     memo: "EventPlanMemo | None",
     flat: bool,
 ) -> Iterator[EventDraw]:
-    """Draw each event's initial states from its own stream, handing off path states."""
+    """Yield initial shot states in event order, one draw at a time.
+
+    Finish sampling the current draw, including any in-place follow calls,
+    before requesting the next draw. For a chain, the next draw uses those
+    updated states and remaining free time.
+    """
     if isinstance(readout, ProjectionChain):
         yield from _chain_events(readout, reps, identity, memo, flat=flat)
         return

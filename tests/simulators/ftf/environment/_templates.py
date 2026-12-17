@@ -6,6 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.program.v2.simulation import IntegratedRound
 from zcu_tools.simulate.boundary import (
+    ACQUISITION_RNG_VERSION,
     AcquireRequest,
     AcquisitionMode,
     EnvironmentSnapshot,
@@ -163,7 +164,7 @@ def request(mode: AcquisitionMode = "integrated", *, templates=None) -> AcquireR
         (ReadoutWindow(0, 0, 4, TIME_BASE.period_ticks(1000.0), tick_tuple((0.008,))),),
         123,
         7,
-        f"PCG64/SeedSequence-v3/numpy-{np.__version__}",
+        ACQUISITION_RNG_VERSION,
         point_dims=(2,),
         point_names=("sweep",),
         reps=3,

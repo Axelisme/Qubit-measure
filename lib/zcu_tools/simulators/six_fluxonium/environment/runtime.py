@@ -29,6 +29,7 @@ from zcu_tools.simulate.adc import (
     sample_traces,
 )
 from zcu_tools.simulate.boundary import (
+    ACQUISITION_RNG_VERSION,
     AcquireRequest,
     ChannelSignals,
     EnvironmentSnapshot,
@@ -463,7 +464,7 @@ class SixFluxoniumSource:
         )
         if type(index) is not int or index < 0:
             raise ValueError("round index must be a nonnegative integer")
-        if request.rng_version != f"PCG64/SeedSequence-v3/numpy-{np.__version__}":
+        if request.rng_version != ACQUISITION_RNG_VERSION:
             raise ValueError("six-fluxonium RNG version mismatch")
         if self._request is not request:
             if not self._pending_acquire:
