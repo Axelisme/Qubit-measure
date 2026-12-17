@@ -34,7 +34,7 @@
 
 實驗如何選具名 driver、檢查單位、保存 Run 前的讀值，見 [experiment〈Device 操作邊界〉](../experiment/README.md#device-操作邊界)與 [ADR-0076〈活動資訊與數值讀回〉](../../../docs/adr/0076-device-activity-and-readback.md#活動資訊與數值讀回)。
 
-[`snapshot_scalar_values` 與 `snapshot_numeric_values`](snapshot.py) 只讀歷史 Info JSON，不查儀器。前者按指定名稱讀，缺席略過、在場卻沒有有限實數則報錯；後者按快照順序取所有有限實數。兩者不換算單位，缺 `value_unit` 用 `native`，非法單位不補值。
+[`snapshot_scalar_values` 與 `snapshot_numeric_values`](snapshot.py) 只讀歷史 Info JSON，不查儀器。前者按指定名稱讀，缺席略過、在場卻沒有有限實數則報錯；後者按快照順序取所有有限實數。兩者不換算單位，缺 `value_unit` 用 `native`，非法單位不補值。[`snapshot_numeric_names`](snapshot.py) 用和 `snapshot_numeric_values` 相同的條件依序列出名稱（不含布林），不讀單位。
 
 ## 子類實作
 

@@ -20,6 +20,8 @@
 
 [Workflow attachment](workflows/registry.py)、[recipe 宣告](recipes/__init__.py)和 [Library 範本](templates.py)都在 lab 組成，不在組合根逐欄拼裝。其他注入欄位依 [`LabDefinitions` docstring](assembly.py) 選，包括 catalog reload、logging、Fluxdep 的掃描名稱對照及 Dispersive 的 Skip 過濾。各入口只依賴自己的 Protocol，見 [ADR-0072〈Lab 定義與組合根〉](../docs/adr/0072-module-boundaries.md#lab-定義與組合根)；預設 Measure startup 及 session 恢復屬 [ADR-0064](../docs/adr/0064-process-startup.md)。
 
+`LabDefinitions.recorded_flux_device` 注入 Fluxdep 與 Dispersive 的 Load。它只讀 native run 的 `docs.cfg.values.flux_dev`；沒有可用字串時回 `None`，不辨識舊匯入的 `values.dev` 標籤，也不讀元件。
+
 ### Fluxdep 的寫回與元件 flux
 
 Lab 的 `fluxdep_export_planner` 注入 Fluxdep 的選填寫回接縫，不參與 predictor 推導。[`plan_fluxdep_export`](fluxdep_export.py) 把 detached fluxonium 元件的 periods 與推導的 `DerivedFluxFrame` 交給 [analysis 方向規則](../lib/zcu_tools/analysis/fluxdep/README.md#規劃-component-period)，把結果映成 `flux.period.<device>`。它不寫檔、不讀 `flux_dev`，也不提出 offset 更新。框架只在選了寫回目標時呼叫它。Standalone 匯出與 Measure 的 point 校準之別見 [ADR-0082〈量測 writeback 與獨立分析匯出〉](../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)。

@@ -51,9 +51,15 @@ class SavePathField:
         form: QFormLayout,
         labels: SavePathLabels,
         *,
+        default_name: Callable[[], str],
         on_changed: Callable[[], None],
     ) -> None:
-        """Bind selection to a widget-owned form, without writing any file."""
+        """Bind selection to a widget-owned form without writing any file.
+
+        The field starts blank. Browse calls default_name only when the field
+        is blank; return a basename, or an empty string to leave it blank.
+        on_changed runs after the selection text changes.
+        """
         parent = form.parentWidget()
         if parent is None:
             raise ValueError("SavePathField requires a widget-owned form")
@@ -62,6 +68,7 @@ class SavePathField:
         self._refs = DialogRefStore()
         self._dialogs = QtDialogPresenter(self._refs)
         self._labels = labels
+        self._default_name = default_name
 
         self._path = QLineEdit()
         self._path.setObjectName(labels.path_name)
@@ -106,8 +113,9 @@ class SavePathField:
         chooser.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
         chooser.setFileMode(QFileDialog.FileMode.AnyFile)
         chooser.setDefaultSuffix("json")
-        if current:
-            chooser.selectFile(previous.name)
+        name = previous.name if current else self._default_name()
+        if name:
+            chooser.selectFile(name)
 
         def finished(result: int) -> None:
             if result == QDialog.DialogCode.Accepted:

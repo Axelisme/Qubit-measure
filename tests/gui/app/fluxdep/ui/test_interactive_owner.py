@@ -99,14 +99,14 @@ def test_alignment_source_follows_external_edits_and_line_edits_detach(
 
     driver.choose_option(
         object_name=SPECTRUM_CHOICE,
-        value=f"{source_caption} — TwoTone · aligned · 0 pts",
+        value=f"1/2 · {source_caption} — TwoTone · aligned · 0 pts",
     )
     driver.click(object_name=align)
     driver.click("Swap Lines")
     driver.screenshot(evidence / "j2-source-edited.png")
     driver.choose_option(
         object_name=SPECTRUM_CHOICE,
-        value=f"{target_caption} — TwoTone · aligned · 0 pts",
+        value=f"2/2 · {target_caption} — TwoTone · aligned · 0 pts",
     )
     assert driver.observe(object_name=picker_source).text == source_caption
     assert "half flux: 0.75" in driver.observe(object_name=status).text
@@ -219,7 +219,7 @@ def test_flux_jump_marks_second_spectrum_without_changing_fit_or_undo(
     assert "first spectrum" in first.tooltip
     driver.screenshot(evidence / "flux-jump-first.png")
     driver.select_combo(
-        f"{_spectrum_caption(second_name)} — TwoTone · sampled · 1 pts",
+        f"2/2 · {_spectrum_caption(second_name)} — TwoTone · sampled · 1 pts",
         object_name=SPECTRUM_CHOICE,
     )
     driver.click(object_name="fluxdep.stage.align")
@@ -254,7 +254,7 @@ def test_flux_jump_updates_from_controller_and_stays_checked_when_first(flux_jum
     driver, ctrl, first, second = flux_jump_view
     marker = "fluxdep.picker.flux_jump"
     driver.select_combo(
-        f"{_spectrum_caption(second)} — TwoTone · sampled · 1 pts",
+        f"2/2 · {_spectrum_caption(second)} — TwoTone · sampled · 1 pts",
         object_name=SPECTRUM_CHOICE,
     )
     driver.click(object_name="fluxdep.stage.align")
@@ -421,7 +421,7 @@ def test_sample_twotone_erase_and_undo_publish(
         driver.screenshot(tmp_path / "01-before-open.png")
 
         driver.select_combo(
-            "two — TwoTone · aligned · 0 pts", object_name=SPECTRUM_CHOICE
+            "1/1 · two — TwoTone · aligned · 0 pts", object_name=SPECTRUM_CHOICE
         )
         driver.click(object_name="fluxdep.stage.sample")
         queue.jobs.pop(0).complete()
@@ -446,7 +446,7 @@ def test_sample_twotone_erase_and_undo_publish(
         erased = counts()
         assert erased is not None
         assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
-            f"two — TwoTone · sampled · {erased[0]} pts"
+            f"1/1 · two — TwoTone · sampled · {erased[0]} pts"
         )
         assert erased[0] < initial[0]
         assert erased[1] == initial[0] - erased[0]
@@ -457,7 +457,7 @@ def test_sample_twotone_erase_and_undo_publish(
         queue.jobs.pop(0).complete()
         assert counts() == initial
         assert driver.observe(object_name=SPECTRUM_CHOICE).text == (
-            f"two — TwoTone · sampled · {initial[0]} pts"
+            f"1/1 · two — TwoTone · sampled · {initial[0]} pts"
         )
         driver.screenshot(tmp_path / "04-undone.png")
     finally:
@@ -482,17 +482,21 @@ def detection_host(
     window.resize(1100, 700)
     window.show()
     try:
-        yield ComponentDriver(window), f"{other} — TwoTone · loaded · 0 pts", queue
+        yield (
+            ComponentDriver(window),
+            f"2/2 · {other} — TwoTone · loaded · 0 pts",
+            queue,
+        )
     finally:
         close_discarding_changes(window)
         window.deleteLater()
         qapp.processEvents()
 
 
-@pytest.mark.parametrize("leave", ["spectrum", "stage", "window"])
+@pytest.mark.parametrize("leave", ["spectrum", "stage", "fit", "window"])
 def test_leaving_twotone_editor_closes_floating_detection(
     detection_host: tuple[ComponentDriver, str, InteractiveQueue],
-    leave: Literal["spectrum", "stage", "window"],
+    leave: Literal["spectrum", "stage", "fit", "window"],
     tmp_path: Path,
 ) -> None:
     driver, other, queue = detection_host
@@ -519,6 +523,9 @@ def test_leaving_twotone_editor_closes_floating_detection(
             driver.click(object_name="fluxdep.stage.align")
             driver.screenshot(tmp_path / "04-align.png")
             assert driver.observe(object_name="fluxdep.stage.align").checked
+        case "fit":
+            driver.select_tab("Fit")
+            driver.screenshot(tmp_path / "04-fit.png")
         case "window":
             driver.close_window()
             driver.dialog("Unsaved changes").click("Don't save")
@@ -536,7 +543,9 @@ def test_production_background_delivery_and_gui_edits_publish_same_session(
     window.show()
     driver = ComponentDriver(window)
     # Selecting the spectrum shows its preview; Align opens the line picker.
-    caption = f"{Path(name).parent.name}/Q1_flux_1.hdf5 — OneTone · loaded · 0 pts"
+    caption = (
+        f"1/1 · {Path(name).parent.name}/Q1_flux_1.hdf5 — OneTone · loaded · 0 pts"
+    )
     driver.select_combo(caption, object_name=SPECTRUM_CHOICE)
     assert driver.observe(object_name=SPECTRUM_CHOICE).text == caption
     driver.click(object_name="fluxdep.stage.align")

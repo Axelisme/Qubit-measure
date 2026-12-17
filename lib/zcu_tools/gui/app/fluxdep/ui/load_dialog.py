@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
@@ -13,6 +14,7 @@ from qtpy.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from zcu_tools.analysis.fluxdep.line_picker import HALF_FLUX_COLOR, INTEGER_FLUX_COLOR
 from zcu_tools.analysis.spectrum import drop_nan_traces
+from zcu_tools.datafile import Container
 from zcu_tools.gui.app.analysis_project import spectrum_display_name
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.analysis_project.native_dialog import (
@@ -39,6 +41,19 @@ class LoadRequest(NamedTuple):
     selection: NativeSpectrumSelection | None
 
 
+@dataclass(frozen=True)
+class SpectrumTypeChoices:
+    """Native run classification and the fallback for unclassified spectra.
+
+    experiments maps native run names accepted by Skip to their Spectrum Type.
+    fallback is the Type selected for Labber or an unmapped run, typically the
+    last accepted Type (TwoTone for a new window).
+    """
+
+    experiments: Mapping[str, SpecType]
+    fallback: SpecType = "TwoTone"
+
+
 class LoadSpectrumDialog(NativeSpectrumDialog):
     """Return a load request with fluxdep type and optional alignment source."""
 
@@ -48,23 +63,26 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
         devices: DeviceChoices,
         parent: QWidget | None = None,
         *,
-        experiment_types: Mapping[str, SpecType],
+        types: SpectrumTypeChoices,
+        recorded_device: Callable[[Container], str | None],
         location: LoadLocation | None = None,
-        last_type: SpecType = "TwoTone",
     ) -> None:
         """Offer independent, aligned sources and caller-projected device options.
 
         alignment_sources maps eligible names to half/integer positions for preview.
         location restores a previous folder cursor or chooser directory without
-        previewing. last_type is the fallback for files without a mapped run name.
-        devices supplies the suggested names and initial Device text.
-        experiment_types maps accepted native run names to their preselected Type.
+        previewing. types supplies the run classification and Type fallback.
+        devices supplies suggested names and the fallback Device text.
+        recorded_device reads the scanned instrument from native files, or returns None.
         """
         self._alignment_sources = dict(alignment_sources)
-        self._last_type = last_type
-        self._experiment_types = dict(experiment_types)
+        self._types = SpectrumTypeChoices(dict(types.experiments), types.fallback)
         super().__init__(
-            devices, frozenset(experiment_types), parent, location=location
+            devices,
+            frozenset(types.experiments),
+            parent,
+            recorded_device=recorded_device,
+            location=location,
         )
 
     def _build_options(self, rows: QVBoxLayout) -> None:
@@ -74,7 +92,7 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
         self._type = QComboBox()
         self._type.setObjectName("load.type")
         self._type.addItems(["OneTone", "TwoTone"])
-        self._type.setCurrentText(self._last_type)
+        self._type.setCurrentText(self._types.fallback)
         row.addWidget(self._type)
         source_label = QLabel("Alignment source:")
         self._alignment_source = QComboBox()
@@ -97,9 +115,9 @@ class LoadSpectrumDialog(NativeSpectrumDialog):
         self._build_native_controls(rows)
 
     def _apply_source_defaults(self, experiment: str | None) -> None:
-        spec_type = self._last_type
+        spec_type = self._types.fallback
         if experiment is not None and self.is_native_source:
-            spec_type = self._experiment_types.get(experiment, spec_type)
+            spec_type = self._types.experiments.get(experiment, spec_type)
         self._type.setCurrentText(spec_type)
 
     def _prepare_preview(

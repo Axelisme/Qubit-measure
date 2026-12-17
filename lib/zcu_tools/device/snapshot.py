@@ -55,6 +55,21 @@ def snapshot_numeric_values(
     return result
 
 
+def snapshot_numeric_names(
+    snapshot: Mapping[str, Mapping[str, object]],
+) -> tuple[str, ...]:
+    """List names with a finite int/float Info value (not bool), in snapshot order.
+
+    Missing, nonnumeric and nonfinite values are skipped. Units are not read,
+    so an invalid unit cannot prevent listing the name. No I/O or mutation.
+    """
+    return tuple(
+        name
+        for name, info in snapshot.items()
+        if _finite_value(info.get("value")) is not None
+    )
+
+
 def _finite_value(value: object) -> int | float | None:
     if isinstance(value, bool):
         return None
