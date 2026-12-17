@@ -12,11 +12,11 @@ from .core import ReadoutChainT1Cfg
 def make_form(ctx: FormContext) -> Form[ReadoutChainT1Cfg]:
     """Use the captured resonator readout slot, or its readout template.
 
-    Seed the stop at 0.3 times the ordinary 5 × T1 relax delay, with the
+    Seed the stop at the ordinary 5 × T1 relax delay, with the
     shared 30 µs T1 fallback for absent T1. Never request a qubit frequency
     or drive pulse. Capture errors follow the shared form source policies.
     """
-    stop = t1_initial_time(ctx.parameters, multiplier=0.3 * 5.0)
+    stop = t1_initial_time(ctx.parameters, multiplier=5.0)
     return Form(
         ReadoutChainT1Cfg,
         tree={
@@ -29,6 +29,7 @@ def make_form(ctx: FormContext) -> Form[ReadoutChainT1Cfg]:
                     seed_metadata=pulse_readout_seed_metadata(gain=0.1),
                 ),
             ),
-            "delay": Range(0.0, stop, expts=31),
+            "delay": Range(0.0, stop, expts=101),
+            "sampling": "linear",
         },
     )

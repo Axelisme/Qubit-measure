@@ -26,9 +26,11 @@ T1Sweep = SweepCfg | list[float] | NDArray[np.float64]
 
 
 class T1CycleConverter(Protocol):
-    def us2cycles(self, delay: float) -> int: ...
+    """Convert between µs and tProc cycles using positional arguments."""
 
-    def cycles2us(self, cycles: int) -> float: ...
+    def us2cycles(self, delay: float, /) -> int: ...
+
+    def cycles2us(self, cycles: int, /) -> float: ...
 
 
 @dataclass(frozen=True)
