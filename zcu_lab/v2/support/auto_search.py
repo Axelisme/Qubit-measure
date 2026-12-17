@@ -79,8 +79,8 @@ def initial_point(
         lower, upper = sorted(bounds)
         if not lower <= value <= upper:
             raise ValueError(
-                f"Initial {name.lower()} {value:g} is outside the "
-                f"{name.lower()} range {lower:g}–{upper:g}"
+                f"Initial {name.lower()} {value:.10g} is outside the "
+                f"{name.lower()} range {lower:.10g}–{upper:.10g}"
             )
     return point
 
@@ -251,10 +251,12 @@ def draw_auto_search(axes: AutoSearchAxes, view: AutoSearchView) -> list[Artist]
     last accepted model, the path through box centers, the finished endpoint,
     score history and shared colorbar. The gray row in score history marks
     invalid measurements and does not represent a score. Without any valid
-    scores, the score axis and colorbar have no score ticks. Returns legend
-    handles for the visible elements. The caller creates the figure and sets
-    its title, axis labels and legend position. On a presented figure, call
-    from the plot owner thread. Does not display, refresh, or create axes.
+    scores, the score axis and colorbar have no score ticks, and the colorbar
+    label is hidden. A later redraw with a score scale restores the label.
+    Returns legend handles for the visible elements. The caller creates the
+    figure and sets its title, axis labels and legend position. On a presented
+    figure, call from the plot owner thread. Does not display, refresh, or
+    create axes.
     """
     for ax in (
         axes.freq_gain,
@@ -683,6 +685,7 @@ def _draw_colorbar(
     # Paint on the dedicated axes without installing Colorbar's axes locators
     # and callbacks anew on every redraw.
     ax.yaxis.set_label_position("right")
+    ax.yaxis.label.set_visible(norm is not None)
     ax.yaxis.tick_right()
     ax.set_xticks([])
     ax.grid(False)
