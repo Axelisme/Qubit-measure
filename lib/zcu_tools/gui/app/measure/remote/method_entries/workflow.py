@@ -71,10 +71,10 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "workflow:h_workflow_cancel",
         MethodSpec(
             30.0,
-            "Match a live label or label#N and stop only that scope; acknowledgement is not drain.",
+            "Match a live label or label#N and stop only that scope; omitted scope stops the whole workflow. Acknowledgement is not drain.",
             (
                 _RUN,
-                ParamSpec("scope", JsonType.STRING, required=False, default="script"),
+                ParamSpec("scope", JsonType.STRING, required=False, default="workflow"),
                 optional_integer("expected"),
             ),
         ),
@@ -114,7 +114,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         (
             _RUN,
             required_string("request_id"),
-            ParamSpec("answer", JsonType.JSON, required=False, omit_when_missing=True),
+            ParamSpec("answer", JsonType.JSON, nullable=True),
         ),
         operation=True,
     ),

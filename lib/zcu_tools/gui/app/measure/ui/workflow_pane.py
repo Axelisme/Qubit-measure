@@ -294,14 +294,18 @@ class WorkflowPane(QWidget):
         self._project_question(snapshot)
 
     def _project_feedback(self, snapshot: WorkflowTabSnapshot) -> None:
-        failed_run_id = snapshot.run_id if snapshot.error is not None else None
+        # A failed author script reports through status; error covers the producer.
+        failure, status = snapshot.error, snapshot.status
+        if status is not None and status.lifecycle == "failed":
+            failure = status.reason
+        failed_run_id = snapshot.run_id if failure is not None else None
         if failed_run_id is not None and failed_run_id != self._terminal_error_run_id:
             # New terminal delivery supersedes local feedback; polls do not.
             self._command_error = None
             self._command_notice = None
         self._terminal_error_run_id = failed_run_id
         self._message.setText(
-            self._command_error or snapshot.error or self._command_notice or ""
+            self._command_error or failure or self._command_notice or ""
         )
 
     def _project_controls(

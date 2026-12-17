@@ -458,6 +458,48 @@ def test_workflow_scoped_cancel_uses_native_host_and_preserves_stop(workflow_rpc
     )
 
 
+def test_cancel_without_scope_stops_the_whole_workflow(workflow_rpc, tmp_path):
+    controller, rpc = workflow_rpc
+    facet = controller.workflow_control()
+    facet.configure((AskAuthor().attachment(),))
+    client = make_client(tmp_path, lambda method, params: result(rpc, method, **params))
+    try:
+        tab = client.call("workflow_open", {"name": "asking"})["tab_id"]
+        client.call("workflow_start", {"tab_id": tab, "run_id": RUN_ID})
+        qt_until(
+            lambda: facet.pending_question(RUN_ID) is not None,
+            label="native Ask before root cancel",
+        )
+        assert client.call("cancel", {"run_id": RUN_ID})["cancelled"] is True
+        qt_until(lambda: not facet.tabs()[0].busy, label="root cancel delivery")
+        status = client.call("workflow_status", {"run_id": RUN_ID})["status"]
+        assert status["lifecycle"] == "cancelled"
+    finally:
+        client.context.session.close()
+
+
+def test_answer_is_required_but_explicit_null_reaches_the_answer_schema(workflow_rpc):
+    controller, rpc = workflow_rpc
+    facet = controller.workflow_control()
+    facet.configure((AskAuthor().attachment(),))
+    tab = result(rpc, "workflow.open", name="asking")["tab_id"]
+    result(rpc, "workflow.start", tab_id=tab, run_id=RUN_ID)
+    qt_until(
+        lambda: facet.pending_question(RUN_ID) is not None,
+        label="native Ask for answer admission",
+    )
+    question = result(rpc, "workflow.status", run_id=RUN_ID)["pending_question"]
+    target = {"run_id": RUN_ID, "request_id": question["request_id"]}
+
+    with pytest.raises(RemoteError, match="missing 'answer'") as missing:
+        rpc.call("workflow.answer", target)
+    assert missing.value.code == "invalid_params"
+    null = rpc.call("workflow.answer", {**target, "answer": None})["error"]
+    assert (null["code"], null["reason"]) == ("invalid_params", "answer_validation")
+    status = result(rpc, "workflow.status", run_id=RUN_ID)
+    assert status["pending_question"] == question
+
+
 def test_mcp_status_retains_accepted_exchange_after_answer(workflow_rpc, tmp_path):
     controller, rpc = workflow_rpc
     control = controller.workflow_control()
