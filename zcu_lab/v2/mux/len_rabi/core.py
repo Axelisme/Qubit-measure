@@ -126,6 +126,7 @@ from zcu_tools.experiment.v2.utils.snr import estimate_snr
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.acquisition import ShotReducer
 from zcu_tools.program.v2 import (
+    RangeCfg,
     Reset,
     ResetCfg,
     TableParam,
@@ -151,7 +152,6 @@ from zcu_lab.v2.support.mux import (
 from zcu_lab.v2.support.mux_persistence import mux_rabi_spec
 from zcu_lab.v2.support.mux_sweep_cfg import (
     MuxDriveToneCfg,
-    ToneRangeCfg,
     validate_mux_scan,
 )
 
@@ -203,7 +203,7 @@ class MuxLenRabiToneCfg(MuxDriveToneCfg):
     """One named drive and its independent length bounds in us."""
 
     length: Annotated[
-        ToneRangeCfg | None,
+        RangeCfg | None,
         FieldMeta(
             label="Length",
             unit="µs",
@@ -211,7 +211,7 @@ class MuxLenRabiToneCfg(MuxDriveToneCfg):
         ),
     ] = None
 
-    def require_length(self) -> ToneRangeCfg:
+    def require_length(self) -> RangeCfg:
         """Return active length bounds, or raise ValueError naming this tone."""
         if self.length is None:
             raise ValueError(f"{self.name}: active tone requires length")

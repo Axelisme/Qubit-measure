@@ -16,7 +16,14 @@ from zcu_tools.experiment.utils.sweep import make_sweep
 from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.program.v2 import Reset, ResetCfg, SweepCfg, TimelineBuilder, sweep2param
+from zcu_tools.program.v2 import (
+    RangeCfg,
+    Reset,
+    ResetCfg,
+    SweepCfg,
+    TimelineBuilder,
+    sweep2param,
+)
 from zcu_tools.program.v2.modules import MuxReadout, MuxReadoutCfg, Pulse
 from zcu_tools.utils.process import minus_background
 
@@ -26,7 +33,6 @@ from zcu_lab.v2.support.mux import averaged_mux_signal
 from zcu_lab.v2.support.mux_flux import MuxFluxResult, mux_flux_spec
 from zcu_lab.v2.support.mux_sweep_cfg import (
     MuxDriveToneCfg,
-    ToneRangeCfg,
     validate_mux_scan,
 )
 
@@ -35,7 +41,7 @@ class MuxFreqToneCfg(MuxDriveToneCfg):
     """One named drive and its independent freq bounds in MHz."""
 
     freq: Annotated[
-        ToneRangeCfg | None,
+        RangeCfg | None,
         FieldMeta(
             label="Frequency",
             unit="MHz",
@@ -43,7 +49,7 @@ class MuxFreqToneCfg(MuxDriveToneCfg):
         ),
     ] = None
 
-    def require_freq(self) -> ToneRangeCfg:
+    def require_freq(self) -> RangeCfg:
         """Return active freq bounds, or raise ValueError naming this tone."""
         if self.freq is None:
             raise ValueError(f"{self.name}: active tone requires freq")

@@ -13,7 +13,7 @@ from zcu_tools.mcp.measure.recipe_api import (
     recipe,
 )
 
-from zcu_lab.v2.readout_tune_length.core import ReadoutTuneLengthAnalysis
+from zcu_lab.v2.chain.ro_optimize.length.core import ReadoutTuneLengthAnalysis
 
 
 class ReadoutTuneLengthInputs(RecipeInputs):
@@ -86,7 +86,7 @@ async def readout_tune_length(
     Apply confirmed items only. Save after Run even if analysis is cancelled.
     """
     tab = session.open_tab(
-        "readout_tune_length",
+        "chain/ro_optimize/length",
         target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )

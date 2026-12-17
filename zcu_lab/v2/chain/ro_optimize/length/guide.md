@@ -91,6 +91,6 @@ not correlate it with the next. Simulation did not test nearly flat peaks or
 peaks at a sweep boundary. The model and selected settings were not tested on
 hardware.
 
-See the [smoothing rule](../readout_tune_power/guide.md#read-the-figures)
-and the [model assumptions and limits](../readout_tune_power/guide.md#research-results-and-limits)
+See the [smoothing rule](../power/guide.md#read-the-figures)
+and the [model assumptions and limits](../power/guide.md#research-results-and-limits)
 in the power guide.

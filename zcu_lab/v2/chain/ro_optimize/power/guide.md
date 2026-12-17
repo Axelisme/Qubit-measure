@@ -88,7 +88,7 @@ point's readout slot named when the Run started. If that slot is missing or
 names something other than a pulse readout, there is no candidate. Nothing is
 written until you review and confirm the candidate. The shared Run, Analyze,
 Save and writeback steps are in
-[`zcu_lab/v2/operator-workflow.md`](../operator-workflow.md).
+[`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md).
 
 ## Research results and limits
 
