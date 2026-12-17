@@ -1,9 +1,10 @@
 """Immutable outcome mixtures and Markov-chain readout populations."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
+from ._jump_transfer import checked_rates, then_depart
 from .model import RealArray, readonly_array
 from .populations import validate_populations
 
@@ -14,31 +15,60 @@ class ProjectionChain:
 
     initial: finite nonnegative (*point_dims, states) first-event probabilities,
         with a positive state count and rows summing to 1 within 1e-6.
-    transitions: tuple in subsequent-event order, empty for a single event.
-        Each (*point_dims, states, states) array uses [previous, next] state
-        order and has finite nonnegative rows summing to 1 within 1e-6.
-        Readout CTMC jumps affect IQ only, not these projection transitions.
+    rates_per_ns: finite nonnegative (states, states) rates in 1/ns, indexed
+        [target, source], with zero diagonal. Must match the ADC model's rates.
+    free_ns: one finite nonnegative (*point_dims,) duration per interval from
+        the preceding read start to its first control, or to the next read
+        start when there is no control.
+    departures: one (*point_dims, states, states) table per interval from the
+        first control to the next read start, indexed [source, target]. The
+        finite nonnegative rows sum to 1 within 1e-6. Use identity with no
+        control. Both tuples are empty for a single event.
+    transitions: derived probabilities between successive read starts. During
+        shot sampling the next start depends on the prior path's state at the
+        earlier of the read window end and the first control.
 
-    Construction copies arrays read-only without clipping or normalization.
-    Invalid probabilities or mismatched transition shapes raise ValueError.
+    Arrays are owned and read-only. Invalid probabilities, durations, rate
+    tables or mismatched shapes raise ValueError.
     """
 
     initial: RealArray
-    transitions: tuple[RealArray, ...]
+    rates_per_ns: RealArray
+    free_ns: tuple[RealArray, ...]
+    departures: tuple[RealArray, ...]
+    transitions: tuple[RealArray, ...] = field(init=False)
 
     def __post_init__(self) -> None:
         initial = readonly_array(
             validate_populations(self.initial), "initial populations"
         )
-        transitions = tuple(
-            readonly_array(validate_populations(values), "transition populations")
-            for values in self.transitions
+        rates = checked_rates(self.rates_per_ns)
+        if rates.shape != (initial.shape[-1],) * 2:
+            raise ValueError("directional rates must match the population state axis")
+        if len(self.free_ns) != len(self.departures):
+            raise ValueError("free_ns and departures must match in interval count")
+        times = tuple(readonly_array(values, "free_ns") for values in self.free_ns)
+        if any(
+            values.shape != initial.shape[:-1] or np.any(values < 0) for values in times
+        ):
+            raise ValueError("free_ns must be nonnegative with shape (*points,)")
+        departures = tuple(
+            readonly_array(validate_populations(values), "departure populations")
+            for values in self.departures
         )
         shape = (*initial.shape, initial.shape[-1])
-        if any(values.shape != shape for values in transitions):
-            raise ValueError("transitions must have shape (*points, states, states)")
+        if any(values.shape != shape for values in departures):
+            raise ValueError("departures must have shape (*points, states, states)")
+        transitions = []
+        for duration, departure in zip(times, departures, strict=True):
+            transfer = then_depart(rates, duration, departure)
+            transfer.setflags(write=False)
+            transitions.append(transfer)
         object.__setattr__(self, "initial", initial)
-        object.__setattr__(self, "transitions", transitions)
+        object.__setattr__(self, "rates_per_ns", rates)
+        object.__setattr__(self, "free_ns", times)
+        object.__setattr__(self, "departures", departures)
+        object.__setattr__(self, "transitions", tuple(transitions))
 
 
 @dataclass(frozen=True)

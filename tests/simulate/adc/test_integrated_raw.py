@@ -292,7 +292,7 @@ def test_raw_rounds_reuse_noiseless_setup_only_in_the_active_batch():
     (pulse,) = event.pulses
     event = replace(event, pulses=(replace(pulse, envelope=envelope),))
     content = replace(content, events=((event,),))
-    chain = adc.ProjectionChain(np.array([0.1, 0.2, 0.7]), ())
+    chain = _fixed_chain(np.array([0.1, 0.2, 0.7]), content)
     prepared = adc.PreparedRawShots(chain, {0: content}, reps=5)
     round_1 = SamplingIdentity(12, (3, 0, 1))
     round_2 = SamplingIdentity(12, (3, 1, 1))
@@ -375,7 +375,7 @@ def test_flat_chain_raw_preserves_seeded_shots_with_or_without_a_second_adc(cavi
         np.array([[0.0, 0.2, 0.8], [0.9, 0.1, 0.0], [0.1, 0.8, 0.1]]),
         (3, 3, 3),
     )
-    readout = adc.ProjectionChain(initial, (transition,))
+    readout = _fixed_chain(initial, content, (transition,))
     reps = 64
     # A noiseless second observer leaves the shared paths and receiver draws
     # unchanged. The first ADC must give the same seeded IQ with either layout.
@@ -395,6 +395,15 @@ def test_flat_chain_raw_preserves_seeded_shots_with_or_without_a_second_adc(cavi
         assert_array_equal(raw, expected)
 
 
+def _fixed_chain(initial, batch, transitions=()):
+    return adc.ProjectionChain(
+        initial,
+        batch.model.rates_per_ns,
+        tuple(np.zeros(initial.shape[:-1]) for _ in transitions),
+        transitions,
+    )
+
+
 def test_flat_raw_preserves_seeded_iq_in_a_late_sample_window():
     # The chain can jump from f to e to g before or within the sample window.
     rates = np.array([[0, 0.003, 0], [0, 0, 0.002], [0, 0, 0]])
@@ -408,7 +417,7 @@ def test_flat_raw_preserves_seeded_iq_in_a_late_sample_window():
     content = adc.ReadoutBatch(
         readout_model, ((adc.ReadoutEvent((pulse,), (grid,)),),), np.array([0])
     )
-    chain = adc.ProjectionChain(np.array([0.0, 0.0, 1.0]), ())
+    chain = _fixed_chain(np.array([0.0, 0.0, 1.0]), content)
     identity = SamplingIdentity(52)
     reps = 24
     one = adc.PreparedRawShots(chain, {0: content}, reps=reps)
@@ -432,7 +441,7 @@ def test_flat_raw_preserves_seeded_iq_with_large_cancelling_demodulation_phase()
     content = adc.ReadoutBatch(
         readout_model, ((adc.ReadoutEvent((pulse,), (grid,)),),), np.array([0])
     )
-    chain = adc.ProjectionChain(np.array([0.0, 1.0, 0.0]), ())
+    chain = _fixed_chain(np.array([0.0, 1.0, 0.0]), content)
     identity = SamplingIdentity(52)
     reps = 8
     one = adc.PreparedRawShots(chain, {0: content}, reps=reps)
@@ -451,7 +460,7 @@ def test_flat_raw_preserves_nearest_even_rounding_at_a_jumped_shot_boundary():
     (event,) = original.events[0]
     grid = event.grids[1]
     content = replace(original, events=((replace(event, grids=(grid,)),),))
-    chain = adc.ProjectionChain(np.array([0.0, 0.0, 1.0]), ())
+    chain = _fixed_chain(np.array([0.0, 0.0, 1.0]), content)
     identity = SamplingIdentity(52)
     reps = 8
     traces = adc.sample_traces(chain, {0: content}, reps=reps, identity=identity)
@@ -491,7 +500,7 @@ def test_flat_raw_preserves_no_jump_iq_at_half_integer_boundaries(cavities):
         for origin in (0.0, 4e5)
     )
     content = adc.ReadoutBatch(readout_model, (events,), np.array([0]))
-    chain = adc.ProjectionChain(np.array([0.0, 1.0, 0.0]), (np.eye(3),))
+    chain = _fixed_chain(np.array([0.0, 1.0, 0.0]), content, (np.eye(3),))
     identity = SamplingIdentity(52)
     # Equal emitted ages do not imply equal demodulation phases. Center the
     # second event's noiseless shot at the boundary in its own absolute frame.
@@ -528,7 +537,7 @@ def test_flat_raw_preserves_iq_for_distinct_drives_and_partly_shared_ages():
         )
     )
     content = adc.ReadoutBatch(readout_model, (events,), np.array([0]))
-    chain = adc.ProjectionChain(np.array([0.0, 1.0, 0.0]), (np.eye(3),) * 3)
+    chain = _fixed_chain(np.array([0.0, 1.0, 0.0]), content, (np.eye(3),) * 3)
     identity = SamplingIdentity(52)
     one = adc.PreparedRawShots(chain, {0: content}, reps=3)
     # A second noiseless ADC leaves the paths unchanged and uses general sums.
@@ -551,7 +560,7 @@ def test_flat_raw_materializes_receiver_with_extended_precision_gain():
     content = adc.ReadoutBatch(
         readout_model, ((adc.ReadoutEvent((pulse,), (grid,)),),), np.array([0])
     )
-    chain = adc.ProjectionChain(np.array([0.0, 1.0, 0.0]), ())
+    chain = _fixed_chain(np.array([0.0, 1.0, 0.0]), content)
     identity = SamplingIdentity(52)
     one = adc.PreparedRawShots(chain, {0: content}, reps=3)
     two = adc.PreparedRawShots(chain, {0: content, 1: content}, reps=3)
@@ -577,7 +586,7 @@ def test_flat_raw_does_not_invert_rates_of_unvisited_states():
     content = adc.ReadoutBatch(
         readout_model, ((adc.ReadoutEvent((pulse,), (grid,)),),), np.array([0])
     )
-    chain = adc.ProjectionChain(np.array([1.0, 0.0]), ())
+    chain = _fixed_chain(np.array([1.0, 0.0]), content)
     identity = SamplingIdentity(52)
     one = adc.PreparedRawShots(chain, {0: content}, reps=3)
     two = adc.PreparedRawShots(chain, {0: content, 1: content}, reps=3)
@@ -608,11 +617,16 @@ def test_owned_chain_raw_matches_direct_rounds_after_batch_changes():
     )
     backward = np.flip(forward, axis=-1)
     reps = 24
+    free = (np.full(initial.shape[:-1], 100.0),) * 2
     first = adc.PreparedRawShots(
-        adc.ProjectionChain(initial, (forward, backward)), {0: content}, reps=reps
+        adc.ProjectionChain(initial, rates, free, (forward, backward)),
+        {0: content},
+        reps=reps,
     )
     second = adc.PreparedRawShots(
-        adc.ProjectionChain(np.roll(initial, 1, axis=-1), (backward, forward)),
+        adc.ProjectionChain(
+            np.roll(initial, 1, axis=-1), rates, free, (backward, forward)
+        ),
         {0: content},
         reps=reps,
     )

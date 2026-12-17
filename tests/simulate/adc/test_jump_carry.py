@@ -39,7 +39,9 @@ def test_next_read_starts_from_the_same_shots_terminal_path_state(mode):
     survival = np.exp(-1)
     transition = departure.copy()
     transition[0, 0] = [0, 0, survival, 1 - survival]
-    chain = adc.ProjectionChain(initial, (transition,))
+    chain = adc.ProjectionChain(initial, rates, (np.array([40.0]),), (departure,))
+    np.testing.assert_allclose(chain.transitions[0], transition, atol=1e-15)
+    independent = adc.ProjectionChain(initial, rates, (np.zeros(1),), (transition,))
     identity = SamplingIdentity(17, (0, 0, 1))
     expected = [
         adc.ADC(replace(model, rates_per_ns=np.zeros_like(rates)))
@@ -48,17 +50,24 @@ def test_next_read_starts_from_the_same_shots_terminal_path_state(mode):
         for event in events
     ]
     reps = 128
-    if mode == "raw":
-        actual = (
-            adc.PreparedRawShots(chain, {3: batch}, reps=reps)
-            .bind(identity)
-            .materialize(reps, 0)[3][:, 0]
+
+    def sample(projected):
+        if mode == "raw":
+            return (
+                adc.PreparedRawShots(projected, {3: batch}, reps=reps)
+                .bind(identity)
+                .materialize(reps, 0)[3][:, 0]
+            )
+        return (
+            adc.sample_traces(projected, {3: batch}, reps=reps, identity=identity)
+            .channels[0]
+            .iq
         )
+
+    actual = sample(chain)
+    assert_array_equal(actual[:, 0], sample(independent)[:, 0])
+    if mode == "raw":
         expected = [np.rint(traces.sum(axis=-2)) for traces in expected]
-    else:
-        actual = adc.sample_traces(
-            chain, {3: batch}, reps=reps, identity=identity
-        ).channels[0].iq
 
     axes = tuple(range(1, actual[:, 0].ndim))
     stayed_ground = np.all(

@@ -92,7 +92,7 @@ class PreparedRawShots:
         if not np.isfinite([rtol, atol]).all() or min(rtol, atol) <= 0:
             raise ValueError("readout tolerances must be positive finite")
         labels = None
-        rates = None
+        rates = readout.rates_per_ns if isinstance(readout, ProjectionChain) else None
         for channel, batch in batches.items():
             if type(channel) is not int or channel < 0:
                 raise ValueError("channel must be a nonnegative integer")
@@ -105,7 +105,9 @@ class PreparedRawShots:
             if rates is not None and not np.array_equal(
                 rates, batch.model.rates_per_ns
             ):
-                raise ValueError("directional rates must match across ADCs")
+                raise ValueError(
+                    "directional rates must match the chain and all ADC models"
+                )
             labels = batch.model.state_labels
             rates = batch.model.rates_per_ns
             _validate_event_layout(batch, event_count)
@@ -194,7 +196,7 @@ class ADCRawShots:
         nonfinite receiver output or int64 overflow raise ValueError; baseline
         solver failures raise RuntimeError. Receiver noise is independent per
         ADC/read/shot. ProjectionReadout shares one outcome across the shot;
-        ProjectionChain draws successive states conditional on the previous
+        ProjectionChain draws successive states conditional on the preceding
         projection state, not on the readout CTMC's final state. Within each event,
         initial states and full CTMC paths are shared across carriers, ADCs and
         grids, including multi-jump tails and gaps. Different events draw

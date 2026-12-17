@@ -1,6 +1,6 @@
 """Shared physical path observations for integrated raw and batched traces."""
 
-from collections.abc import Iterator
+from collections.abc import Callable
 from itertools import groupby
 from math import prod
 from struct import pack
@@ -11,8 +11,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
-from zcu_tools.simulate.compilation import warmup_njit
 
+from ._chain_paths import EventDraw, event_states
 from ._integrated_paths import (
     DrivenCoupling,
     DrivenGrid,
@@ -25,7 +25,7 @@ from ._jump_paths import JumpPaths, PathRates, can_precompute_wait_scales
 from ._noise import noise_root
 from ._time import adc_to_device_time_ns
 from .model import RealArray
-from .projection import ProjectionChain, ProjectionReadout
+from .projection import ProjectionChain
 
 if TYPE_CHECKING:
     from .raw import PreparedRawShots
@@ -120,15 +120,16 @@ class EventPlanMemo:
                 return self._driven.setdefault(key, coupling)
         return coupling
 
-    def chain_cdf(self, event_index: int, probabilities: RealArray) -> RealArray | None:
-        """Get the event's row-wise CDF, or None if already retired on lookup."""
+    def chain_cdf(self, event_index: int, rows: Callable[[], RealArray]) -> RealArray:
+        """Reuse deterministic conditional CDF rows only while the batch is live."""
         with self._lock:
-            cdfs = self._chain_cdfs
-            if cdfs is None:
-                return None
-            if (cdf := cdfs.get(event_index)) is None:
-                cdf = cdfs[event_index] = probabilities.cumsum(axis=-1)
-            return cdf
+            if self._chain_cdfs is not None and event_index in self._chain_cdfs:
+                return self._chain_cdfs[event_index]
+        cdf = rows().cumsum(axis=-1)
+        with self._lock:
+            if self._chain_cdfs is not None:
+                return self._chain_cdfs.setdefault(event_index, cdf)
+        return cdf
 
 
 def physical_shots(
@@ -139,7 +140,7 @@ def physical_shots(
     cancel: CancellationQuery | None = None,
     memo: EventPlanMemo | None = None,
 ) -> dict[int, RealArray]:
-    """Observe one outcome per shot, with an independent CTMC per read event.
+    """Observe one physical CTMC path per read event and shot.
 
     Return owned float64 (points,reps,reads[,samples],IQ) arrays. Within each
     event all ADCs and grids share initial states and paths; noise is independent
@@ -164,8 +165,8 @@ def physical_shots(
     path_rates = None
     offsets = dict.fromkeys((channel for channel, _ in batches), 0)
     observation = _Observation(prepared, rng, traces, output, offsets, flat_groups)
-    for event_index, states in enumerate(
-        _event_states(readout, reps, rng, memo=memo, flat=flat)
+    for event_index, draw in enumerate(
+        event_states(readout, reps, rng, memo=memo, flat=flat)
     ):
         if cancel is not None and cancel.is_set():
             raise Cancelled()
@@ -177,10 +178,10 @@ def physical_shots(
         for group in groups:
             if flat:
                 path_rates = _observe_flat_group(
-                    observation, plans, event_index, states, group, path_rates
+                    observation, plans, event_index, draw, group, path_rates
                 )
             else:
-                _observe_general_group(observation, plans, event_index, states, group)
+                _observe_general_group(observation, plans, event_index, draw, group)
             if cancel is not None and cancel.is_set():
                 raise Cancelled()
         for channel, batch in batches:
@@ -200,7 +201,7 @@ def _observe_flat_group(
     observation: _Observation,
     plans: _EventPlans,
     event_index: int,
-    states: NDArray[np.int64],
+    draw: EventDraw,
     group: _PointGroup,
     path_rates: PathRates | None,
 ) -> PathRates | None:
@@ -216,7 +217,7 @@ def _observe_flat_group(
     if type(batch.model.receiver.time_of_flight_ns) not in (float, np.float64):
         end = max(end, _receiver_end(batch, content, event_index))
     rates = batch.model.rates_per_ns
-    initial = states[points].ravel()
+    initial = draw.states[points].ravel()
     if isinstance(observer, FlatRawPaths):
         if path_rates is None:
             path_rates = PathRates.prepare(rates)
@@ -233,6 +234,7 @@ def _observe_flat_group(
         paths = JumpPaths.draw(initial, observer.start, end, rates, observation.rng)
         values = np.stack(observer.evaluate(paths), axis=1)
     _store_group_values(observation.output[channel], points, offset, values)
+    draw.follow(points, paths, end)
     return path_rates
 
 
@@ -254,7 +256,7 @@ def _observe_general_group(
     observation: _Observation,
     plans: _EventPlans,
     event_index: int,
-    states: NDArray[np.int64],
+    draw: EventDraw,
     group: _PointGroup,
 ) -> None:
     key, points = group
@@ -276,7 +278,7 @@ def _observe_general_group(
         ),
     )
     paths = JumpPaths.draw(
-        states[points].ravel(),
+        draw.states[points].ravel(),
         min(observer.start for _, observer in observers),
         end,
         batches[0][1].model.rates_per_ns,
@@ -287,6 +289,7 @@ def _observe_general_group(
         offset = observation.offsets[channel]
         values = np.stack(observer.evaluate(paths, traces=observation.traces), axis=1)
         _store_group_values(observation.output[channel], points, offset, values)
+    draw.follow(points, paths, end)
 
 
 def _store_group_values(
@@ -396,99 +399,6 @@ def _resolve_flat_rounding(
         )
         original = np.stack(observer.evaluate(group.paths), axis=1)
         shots[point, rep, columns] = original[group.jumped]
-
-
-@warmup_njit(
-    "(float64[:, :, ::1], float64[:, ::1], none)",
-    "(float64[:, :, ::1], float64[:, ::1], int64[:, ::1])",
-    nogil=True,
-)
-def _classify_chain_states(cdf, uniforms, previous):
-    """Gather the CDF row inside the shot loop; ignore the final boundary."""
-    states = np.empty(uniforms.shape, np.int64)
-    for point in range(states.shape[0]):
-        for shot in range(len(states[point])):
-            row = 0 if previous is None else previous[point, shot]
-            states[point, shot] = np.searchsorted(
-                cdf[point, row, :-1], uniforms[point, shot], side="right"
-            )
-    return states
-
-
-def _chain_event_states(
-    readout: ProjectionChain,
-    reps: int,
-    rng: np.random.Generator,
-    memo: EventPlanMemo | None,
-    *,
-    flat: bool,
-) -> Iterator[NDArray[np.int64]]:
-    """Draw successive projection states, reusing CDF rows only within the memo."""
-    state_count = readout.initial.shape[-1]
-    initial = readout.initial.reshape((-1, 1, state_count))
-    shot_shape = (len(initial), reps)
-    cdf = memo.chain_cdf(0, initial) if memo is not None else None
-    if cdf is None:
-        cdf = initial.cumsum(axis=-1)
-    uniforms = rng.random(shot_shape)
-    states = (
-        _classify_chain_states(cdf, uniforms, None)
-        if flat
-        else np.sum(uniforms[..., None] >= cdf[..., :-1], axis=-1)
-    )
-    yield states
-    points = np.arange(len(initial))[:, None]
-    for event_index, transition in enumerate(readout.transitions, start=1):
-        rows = transition.reshape((len(initial), state_count, state_count))
-        cdf = memo.chain_cdf(event_index, rows) if memo is not None else None
-        if flat:
-            # Keep the event's uniform block in C order, before any CTMC waiting
-            # or destination draws. Only CDF lookup, not random sampling, is JITed.
-            states = _classify_chain_states(
-                rows.cumsum(axis=-1) if cdf is None else cdf,
-                rng.random(shot_shape),
-                states,
-            )
-        else:
-            # Cumulative addition order is the same before or after gathering.
-            selected = (
-                rows[points, states].cumsum(axis=-1)[..., :-1]
-                if cdf is None
-                else cdf[points, states, :-1]
-            )
-            states = np.sum(rng.random(shot_shape)[..., None] >= selected, axis=-1)
-        yield states
-
-
-def _event_states(
-    readout: ProjectionReadout | ProjectionChain,
-    reps: int,
-    rng: np.random.Generator,
-    *,
-    memo: EventPlanMemo | None = None,
-    flat: bool = False,
-) -> Iterator[NDArray[np.int64]]:
-    """Yield projection states, interleaving each event draw with its CTMC draws."""
-    if isinstance(readout, ProjectionChain):
-        yield from _chain_event_states(readout, reps, rng, memo, flat=flat)
-    else:
-        weights = readout.weights.reshape((-1, readout.weights.shape[-1]))
-        if weights.shape[-1] == 1:
-            outcomes = np.zeros((len(weights), reps), dtype=np.int64)
-        else:
-            outcomes = np.sum(
-                rng.random((len(weights), reps))[..., None]
-                >= weights.cumsum(axis=-1)[:, None, :-1],
-                axis=-1,
-            )
-        for populations in readout.populations:
-            probabilities = populations.reshape((len(weights), weights.shape[-1], -1))
-            selected = probabilities[np.arange(len(weights))[:, None], outcomes]
-            yield np.sum(
-                rng.random((len(weights), reps))[..., None]
-                >= selected.cumsum(axis=-1)[..., :-1],
-                axis=-1,
-            )
 
 
 def _fill_empty_events(
