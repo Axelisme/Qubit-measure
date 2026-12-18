@@ -140,7 +140,7 @@ def test_probe_preserves_density_validity_and_attenuates_coherence():
         batch.initial_densities
         for _, batches in engine.calls
         for batch in batches
-        if np.allclose(batch.start_ns, 500.0)
+        if batch.start_ns is not None and np.allclose(batch.start_ns, 500.0)
     ]
     assert after_probe is not None and engine.result is not None
     dark, bright = after_probe

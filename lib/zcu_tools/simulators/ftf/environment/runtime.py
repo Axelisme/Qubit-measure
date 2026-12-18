@@ -70,6 +70,7 @@ from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.ftf.config import FTFSettings, load_ftf, parse_ftf
 from zcu_tools.simulators.ftf.environment._photon_tables import PhotonTableCache
+from zcu_tools.simulators.ftf.environment._span_mist import SpanMist
 from zcu_tools.simulators.ftf.environment._triggered_mist import TriggeredMist
 from zcu_tools.simulators.ftf.environment.acquisition import FTFAcquisitionOptions
 from zcu_tools.simulators.ftf.environment.cavity import (
@@ -713,6 +714,7 @@ class FTFAcquire:
             photon_monitor = FTFPhotonMonitor(facts, fractions)
             options = replace(options, photon_monitor=photon_monitor)
         model, reference = self._round_model(plans, facts, options)
+        options = replace(options, span_mist=SpanMist(facts, owner.photon_transitions))
         mist = TriggeredMist(facts, owner.photon_transitions, cancel=options.cancel)
         evolved, projection = self._evolve(
             plans, facts, options, model, reference, mist
