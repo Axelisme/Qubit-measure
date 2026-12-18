@@ -257,7 +257,9 @@ class TriggeredMist:
             # The vacuum-start cavity response is linear in drive amplitude.
             # The largest amplitude supplies the finest grid for every gain.
             pulse = ReadoutPulse(0.0, pulse_end, complex(high), frequency)
-            trace = photon_bins(self._model, (pulse,), (0.0, stop), split_ns=mid)
+            trace = photon_bins(
+                self._model, (pulse,), (0.0, stop), split_ns=mid, resolve_bright=True
+            )
             peak = trace[0].max(axis=(0, 1))
             bins[shape] = _GainBins(high, trace, (float(peak[0]), float(peak[1])))
         return bins

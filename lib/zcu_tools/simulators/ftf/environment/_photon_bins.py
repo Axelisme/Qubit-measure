@@ -6,6 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import ReadoutModel, ReadoutPulse, cavity_photons
+from zcu_tools.simulators.ftf.environment._photon_mist import PHOTON_LIMIT
 
 
 def _integration_edges(
@@ -56,6 +57,7 @@ def photon_bins(
     *,
     initial_field: NDArray[np.complex128] | None = None,
     split_ns: float | None = None,
+    resolve_bright: bool = False,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], int]:
     """Return midpoint photons (bin, state, cavity), ns widths and split index.
 
@@ -63,7 +65,9 @@ def photon_bins(
     A shared initial field at the span start is optional; None means vacuum.
     If split_ns is within the span, no bin straddles it; otherwise the
     index is clamped to the span. With no split all bins are before it.
-    Invalid fields or pulse data fail in cavity_photons.
+    Above the photon-table limit the seed grid suffices unless this trace
+    will be rescaled to weaker drives (`resolve_bright`). Invalid fields or
+    pulse data fail in cavity_photons.
     """
     start, _ = span
     linewidth = float(np.max(model.kappa_external_per_ns + model.kappa_internal_per_ns))
@@ -71,7 +75,14 @@ def photon_bins(
     amplitudes = np.sqrt(cavity_photons(model, pulses, edges, initial_field, start))
     # Since n = |alpha|², a half unit in sqrt(n) is about one Poisson standard
     # deviation in n. Divide where light changes, rather than along plateaus.
-    changes = np.max(np.abs(np.diff(amplitudes, axis=0)), axis=(1, 2))
+    change = np.abs(np.diff(amplitudes, axis=0))
+    if not resolve_bright:
+        # Keep the original transient and beat grid. Skip extra subdivision
+        # only when both endpoints are above the table with a margin at least
+        # as large as the observed field change. Resolve threshold passages.
+        nearer = np.minimum(amplitudes[:-1], amplitudes[1:])
+        change[nearer >= np.sqrt(PHOTON_LIMIT) + change] = 0
+    changes = np.max(change, axis=(1, 2))
     subdivisions = np.maximum(1, np.ceil(changes / 0.5)).astype(np.int64)
     added = [
         np.linspace(left, right, int(count) + 1)[1:-1]
