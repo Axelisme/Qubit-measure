@@ -34,7 +34,7 @@ ADC 擁有確定性的 raw plan 與場數值，FTF 與 standalone single 的 acq
 
 Program 的 `program.v2.mocksoc.pfb_channel` 呼叫 QICK `calc_ro_freq` 取得 PFB assignment。FTF 環境只選 event 與 carrier，不另算暫存器或頻率 folding。Mux 的 tones 進共用物理線路，各 receiver 按自己的 PFB channel 選 carriers。這讓模擬使用與 QICK 一致的頻帶劃分。Experiment 沿既有的 Program 介面取查詢結果，不新增依賴。查詢的輸入與回傳見 [Program 的 `pfb_channel` docstring](../../lib/zcu_tools/program/v2/mocksoc.py)。
 
-**依據。** 使用者 2026-11-21 核准 receiver-only 與同窗相干相加，見[早期時序取捨與其被取代的部分](../discussions/2026-11-21-ftf-legal-readout-timing.md)；並選擇[裝置時間配對、單一 owner state 與固定投影時刻](../discussions/2026-11-21-ftf-readout-device-time-pairing.md)。使用者 2026-11-22 以額外成本決定是否保留同事件的殘場影響；designer 2026-11-23 依實測，差距在量測波動內，選擇保留同 owner 的聯集，見[保留聯集的耗時對照](../discussions/2026-11-21-shared-owner-readout-membership.md#後續怎麼處置)。現有紀錄未見使用者覆核聯集做法。使用者 2026-11-19 裁定 [Stark 反轉用警告](../discussions/2026-11-20-ftf-stark-inversion-warning.md)，警告的共同 gain 縮放上限由 designer 代裁，使用者未覆核。2026-10-31，使用者同意 mux 濾波，advisor 同日代裁 PFB 分工，現有紀錄未見使用者覆核這項分工。
+**依據。** 使用者 2026-11-21 核准 receiver-only 與同窗相干相加，見[早期時序取捨與其被取代的部分](../discussions/2026-11-21-ftf-legal-readout-timing.md)；並選擇[裝置時間配對、單一 owner state 與固定投影時刻](../discussions/2026-11-21-ftf-readout-device-time-pairing.md)。使用者 2026-11-22 以額外成本決定是否保留同事件的殘場影響；designer 2026-11-23 依實測，差距在量測波動內，選擇保留同 owner 的聯集，見[保留聯集的耗時對照](../discussions/2026-11-21-shared-owner-readout-membership.md#後續怎麼處置)。現有紀錄未見使用者覆核聯集做法。使用者 2026-11-19 裁定 [Stark 反轉用警告](../discussions/2026-11-20-ftf-stark-inversion-warning.md)，警告的共同 gain 縮放上限由 designer 代裁，使用者未覆核。使用者 2026-12-18 裁定警告只涵蓋交給演化的段：沒有控制的讀出間隔只用固定跳躍率，能階次序不影響結果，補算腔場只為警告不值得多花的時間。2026-10-31，使用者同意 mux 濾波，advisor 同日代裁 PFB 分工，現有紀錄未見使用者覆核這項分工。
 
 ## 固定訊號契約與重現
 
