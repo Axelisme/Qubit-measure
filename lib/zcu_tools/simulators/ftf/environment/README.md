@@ -12,7 +12,7 @@
 
 `ftf` 的 `workers` 是環境內 Evolution 的平行寬度，直接呼叫預設為 1。GUI、Notebook 怎麼留 CPU 給主機，見 [lab 的 workers 設定](../../../../../zcu_lab/simulation_envs/README.md#workers-與-startup-preparation)；平行和 BLAS 限制見 [Evolution 的執行契約](../../../simulate/evolution/README.md#accuracy-failures-and-lifecycle)。
 
-`families` 限制 FTF 交給 Evolution 的 spans，含第一個控制起的投影續算。無控制的讀出間隔不走選路。未知名稱在建構時拒絕。`history` 可借用同一個 `RoutingHistory` 跨模型重建，FTF 關閉時不清除借來的 history。取數結束後才清它；清除不重設抽樣或時鐘。FTF 不提供每段指定算法的工廠參數。候選、guard 及沒有可用算法時如何處理，見 [ADR-0078 的 Evolution 邊界](../../../../../docs/adr/0078-evolution-module-boundary.md)和 [Evolution〈Decision graph〉](../../../simulate/evolution/README.md#decision-graph)。哪些機制值得加入、哪些條件只保證能算，見 [ADR-0086](../../../../../docs/adr/0086-simulator-charter.md#支援格與模擬器邊界)。
+`families` 限制 FTF 交給 Evolution 的 spans，含第一個控制或非零探測音起的投影續算。兩者都沒有的讀出間隔不走選路。未知名稱在建構時拒絕。`history` 可借用同一個 `RoutingHistory` 跨模型重建，FTF 關閉時不清除借來的 history。取數結束後才清它；清除不重設抽樣或時鐘。FTF 不提供每段指定算法的工廠參數。候選、guard 及沒有可用算法時如何處理，見 [ADR-0078 的 Evolution 邊界](../../../../../docs/adr/0078-evolution-module-boundary.md)和 [Evolution〈Decision graph〉](../../../simulate/evolution/README.md#decision-graph)。哪些機制值得加入、哪些條件只保證能算，見 [ADR-0086](../../../../../docs/adr/0086-simulator-charter.md#支援格與模擬器邊界)。
 
 <a id="startup-preparation"></a>
 
@@ -94,25 +94,25 @@ FTF 用 PFB 篩選前的物理 tones 呼叫 [ADC 殘場診斷](../../../simulate
 
 ## 腔驅動與投影續算
 
-有觸發的非終端讀出開始於投影，沒有觸發的前段腔脈衝只驅動腔。投影時間與分類由 [ADR-0094〈Projective chain〉](../../../../../docs/adr/0094-simulation-readout.md#projective-chain)及[共用 planner](../../README.md#shared-readout-planning) 定義。`FTFTemplatePlan.projective_reads` 只規劃時間、pulses 和觸發，不算 density。
+有觸發的非終端讀出開始於投影。沒有觸發的前段腔脈衝驅動腔並引發 MIST，不做投影。投影時間與分類由 [ADR-0094〈Projective chain〉](../../../../../docs/adr/0094-simulation-readout.md#projective-chain)及[共用 planner](../../README.md#shared-readout-planning) 定義。`FTFTemplatePlan.projective_reads` 只規劃時間、pulses 和觸發，不算 density。
 
 <a id="projective-chain-construction"></a>
 
-[`evolve_projection_chain`](cavity.py) 將首次讀出起點的 DC 布居交給 ADC。兩次讀出之間，FTF 向 Evolution 查[第一個控制時刻](../../../simulate/evolution/README.md#public-entry-points)。在這之前，FTF 用 ADC 的跳躍率閉式解推進布居，不送選路。若磁通在讀出起點尚未回 DC，續算從該起點開始，自由時間為零。
+[`evolve_projection_chain`](cavity.py) 將首次讀出起點的 DC 布居交給 ADC。兩次讀出之間，FTF 取[第一個控制時刻](../../../simulate/evolution/README.md#public-entry-points)與第一個非零未觸發腔音起點中較早的一個作交界。兩者都沒有時，交界就是下一讀起點。在交界前，FTF 用 ADC 的跳躍率閉式解與觸發讀出的 MIST 推進布居，不送選路。若磁通在讀出起點尚未回 DC，續算從該起點開始，自由時間為零。
 
-有控制時，FTF 用控制開始時的布居套 `projection_weight_floor`。保留的 DC 能態各從 rank-1 density 續算到下一讀。略過的列使用單位矩陣，設零門檻則保留全部態。無控制的間隔不套門檻。FTF 將自由時間與控制後轉移列交給 [ADC 投影鏈](../../../simulate/adc/README.md#projection-chain-sampling)，由 ADC 計算整段的表並在逐發路徑接續跳躍。FTF 不用 IQ 分類來定態。終端單讀若遇非法布居，記 `FTFNumericUse.rejected_rows` 並拋 `PopulationValidationError`。
+交界早於下一讀時，FTF 用交界布居套 `projection_weight_floor`。保留的 DC 能態各從 rank-1 density 續算到下一讀。略過的列使用單位矩陣，設零門檻則保留全部態。不需續算的間隔不套門檻。FTF 將自由時間與交界後的轉移列交給 [ADC 投影鏈](../../../simulate/adc/README.md#projection-chain-sampling)，由 ADC 計算整段的表並在逐發路徑接續跳躍。FTF 不用 IQ 分類來定態。終端單讀若遇非法布居，記 `FTFNumericUse.rejected_rows` 並拋 `PopulationValidationError`。
 
-固定初態和未剪枝的轉移列時，各層 `ftf.projection_identity_weight` 的和是剪枝所致路徑總變差的上界。無控制的間隔貢獻為零；此界不含求解或 I/Q 模型誤差。見[投影 floor 的總變差界](../../../../../docs/discussions/2026-11-17-projection-markov-chain-readout.md)及 [FTF 同模型 floor 對照](../../../../../docs/discussions/2026-11-22-ftf-projection-weight-floor.md#markov-接替後驗的是什麼)。
+固定初態和未剪枝的轉移列時，各層 `ftf.projection_identity_weight` 的和是剪枝所致路徑總變差的上界。不需續算的間隔貢獻為零；此界不含求解或 I/Q 模型誤差。見[投影 floor 的總變差界](../../../../../docs/discussions/2026-11-17-projection-markov-chain-readout.md)及 [FTF 同模型 floor 對照](../../../../../docs/discussions/2026-11-22-ftf-projection-weight-floor.md#markov-接替後驗的是什麼)。
 
-每次投影將腔場重設為真空。到第一個控制前，FTF 對每個 DC 態推進自己的腔場。這假設自由時間內腔場一直看見該態，不依逐發跳躍重算。控制開始後，FTF 按 Evolution 的 spans 交接 density 與[選出的末場](../physics/README.md#cavity-drive-composition)，每個 span 只通過一次。段平均 Stark 位移與退相干交給 `SegmentShift`，演化空間不加腔 Fock 態。無投影、無前段腔驅動的 template 走整批演化。
+每次投影將腔場重設為真空。到交界前，FTF 對每個 DC 態推進自己的腔場。這假設自由時間內腔場一直看見該態，不依逐發跳躍重算。交界後，FTF 按 Evolution 的 spans 交接 density 與[選出的末場](../physics/README.md#cavity-drive-composition)，每個 span 只通過一次。段平均 Stark 位移與退相干交給 `SegmentShift`，演化空間不加腔 Fock 態。無投影、無前段腔驅動的 template 走整批演化。
 
 一次 composition 配一個 512 MiB 的 `CavityAverageCache`，供平坦脈衝的 moments 與所有態的末場共用。不另為投影 nodes 設 memo；退離 composition 就清除。鍵、准入和 shaped span 的求解由 [ADC cavity span](../../../simulate/adc/README.md#cavity-span) 定義。512 MiB 及兩路共用由 designer 代裁，使用者未覆核，見[以命中率與 RSS 取捨容量的對照](../../../../../docs/discussions/2026-11-21-projective-span-reuse.md#結果)。其中的歷史前綴數字不能當現行 Markov nodes 的容量量測。
 
 同點、同層、同 span 的多個 DC nodes 交一批演化，以 row ID 對回能態，不依 Evolution 回傳順序。`NoValidKernel` 訊息附原點、絕對 span、事件和拒絕的能態；其他演化錯誤保留型別並加上下文。停止或失敗都不發佈部分 preparation。逐列對照見 [FTF capture](#debug-capture)。
 
-有觸發的讀出用 `cavity_photons` 取得各 DC 態的兩腔光子數。兩腔的額外積分率先相加，再轉成 MIST 的轉移矩陣。讀出窗前半的轉移進入當次起始布居；窗後的轉移和剩餘自由等待合併到續接列。共同窗與控制邊界見上方的投影鏈規則。
+FTF 用 `cavity_photons` 取得各 DC 態的兩腔光子數。兩腔的額外積分率先相加，再轉成 MIST 的轉移矩陣。觸發讀出窗前半的轉移進入當次起始布居；窗後的轉移和剩餘自由等待合併到續接列。交界之後，Evolution span 內的探測音和讀出殘場一起計入 MIST，即使該段沒有新的腔音。FTF 在段末轉移布居，相干項乘對應兩態留存機率乘積的平方根。
 
-Stark 位移若反轉相鄰能態，FTF 繼續原色散計算並保留態的順序。FTF 只檢查交給 Evolution 演化的段。讀出間的自由等待不檢查也不發出 Stark 反序警告。取數結束時，每個倒序的能態對發一個 `UserWarning`，帶第一個點和段及受影響的總點、段數；跨 rounds 或 nodes 重遇同一段只計一次。警告的 gain 倍率上限保持所有腔驅動 gain 比例和已觀察的腔場歷程不變。Stark 反序警告不判定 MIST 是否發生；裁定見 [ADR-0094 的 Stark 警告依據](../../../../../docs/adr/0094-simulation-readout.md#adc-plan)。
+Stark 位移若反轉相鄰能態，FTF 繼續原色散計算並保留態的順序。FTF 只檢查交給 Evolution 演化的段，因此讀出間有非零探測音時，從探測音起點起也檢查。交界前的自由等待不檢查。取數結束時，每個倒序的能態對發一個 `UserWarning`，帶第一個點和段及受影響的總點、段數；跨 rounds 或 nodes 重遇同一段只計一次。警告的 gain 倍率上限保持所有腔驅動 gain 比例和已觀察的腔場歷程不變。Stark 反序警告不判定 MIST 是否發生；裁定見 [ADR-0094 的 Stark 警告依據](../../../../../docs/adr/0094-simulation-readout.md#adc-plan)。
 
 <a id="physical-applicability"></a>
 
