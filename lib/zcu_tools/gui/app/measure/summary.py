@@ -50,10 +50,10 @@ def summarize_analysis(result: object) -> AnalysisSummary:
     values or non-string keys raise TypeError naming their path. Each list,
     tuple or non-scalar numpy array may contain at most MAX_SUMMARY_ELEMENTS
     (64) flattened elements; larger values raise ValueError with the path,
-    count and limit. Scalar arrays are
-    unaffected. This per-container check does not enforce the ADR-0072
-    authoring rule that the overall summary grows at most as O(log N), where
-    N is the number of scan points or shots. The input is not modified.
+    count and limit. Scalar arrays are unaffected. This per-container check
+    does not enforce the ADR-0072 authoring rule that the overall summary
+    grows at most as O(log N), where N is the number of scan points or shots.
+    The input is not modified.
     """
     invalid: list[SummaryIssue] = []
     projected: JsonObject = {
@@ -66,8 +66,6 @@ def summarize_analysis(result: object) -> AnalysisSummary:
 def _numpy_value(value: object) -> object:
     if isinstance(value, np.ndarray):
         value = value.tolist()
-    if isinstance(value, Enum):
-        value = value.value
     # Extended-precision numpy scalars keep their numpy type after item().
     if isinstance(value, np.floating):
         return float(value)
@@ -93,7 +91,14 @@ def _field_values(value: object, path: str) -> Mapping[str, object]:
     raise TypeError(f"{path}: unsupported value type {type(value).__name__}")
 
 
+def _enum_value(value: object) -> object:
+    while isinstance(value, Enum):
+        value = value.value
+    return value
+
+
 def _element_count(value: object) -> int:
+    value = _enum_value(value)
     if isinstance(value, np.ndarray):
         return value.size
     if isinstance(value, (list, tuple)):
@@ -102,6 +107,7 @@ def _element_count(value: object) -> int:
 
 
 def _project(value: object, path: str, invalid: list[SummaryIssue]) -> JsonValue:
+    value = _enum_value(value)
     if isinstance(value, (np.ndarray, list, tuple)):
         count = _element_count(value)
         if count > MAX_SUMMARY_ELEMENTS:

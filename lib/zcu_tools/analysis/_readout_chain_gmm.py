@@ -104,7 +104,6 @@ class _SweepStep:
     outgoing: Real
     residual: Real
     scale: Real
-
     width: int
 
     @property

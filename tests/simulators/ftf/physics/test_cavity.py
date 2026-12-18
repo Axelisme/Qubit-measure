@@ -252,6 +252,9 @@ def test_short_cavity_continuation_from_a_shared_field_produces_a_valid_shift(ca
         # The first resonator maps these excesses to -0.99e-12 and -1.02e-9 /ns.
         pytest.param(0.0, 1.65e-11, True, id="inside-absolute-floor"),
         pytest.param(0.0, 1.7e-8, False, id="above-absolute-floor"),
+        # A -1.5e-12 /ns residual exceeds both the floor and the ~0.8e-12
+        # relative allowance, but not their sum.
+        pytest.param(3750.0, 2.5e-11, False, id="above-both-allowances"),
     ],
 )
 def test_cavity_shift_corrects_only_negative_dephasing_within_roundoff(

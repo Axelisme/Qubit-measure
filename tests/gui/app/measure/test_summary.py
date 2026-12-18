@@ -37,6 +37,11 @@ class FitRank(IntEnum):
     SECOND = 2
 
 
+class FitSequence(Enum):
+    HALF = list(range(32))
+    OVERSIZED = list(range(65))
+
+
 @pytest.mark.parametrize(
     ("member", "expected"), [(FitStatus.READY, "ready"), (FitRank.SECOND, 2)]
 )
@@ -95,6 +100,8 @@ def test_summary_projects_fields_arrays_and_complex_with_nonfinite_paths() -> No
         tuple(range(65)),
         [list(range(13)) for _ in range(5)],
         (list(range(32)), np.arange(33)),
+        pytest.param(FitSequence.OVERSIZED, id="enum-sequence"),
+        pytest.param((FitSequence.HALF, np.arange(33)), id="nested-enum-sequence"),
     ],
 )
 def test_summary_rejects_oversized_sequences_with_field_path(value: object) -> None:

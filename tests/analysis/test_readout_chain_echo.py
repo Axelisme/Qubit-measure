@@ -2,43 +2,12 @@
 
 import numpy as np
 import pytest
-from numpy.typing import NDArray
 from scipy.linalg import expm
 from zcu_tools.analysis import readout_chain_pulsed
-from zcu_tools.analysis._readout_chain_model import (
-    ReadoutParameters,
-    ReadoutSchedule,
-    finite_sums,
-)
+from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.readout_chain import ReadoutChainStatus
-from zcu_tools.analysis.readout_chain_stats import ReadoutChainSums
 
-
-def _exact_sums(
-    transitions: NDArray[np.float64], centers: list[complex]
-) -> ReadoutChainSums:
-    states = len(centers)
-    rates = np.array([[0, 0.02, 0.004], [0.12, 0, 0.012], [0.017, 0.16, 0]])
-    flips = np.array([[0, 0.006, 0.003], [0.007, 0, 0.007], [0.006, 0.02, 0]])
-    rates, flips = rates[:states, :states], flips[:states, :states]
-    readout = ReadoutParameters(
-        np.array(centers),
-        rates - np.diag(rates.sum(1)),
-        flips + np.diag(1 - flips.sum(1)),
-        0.35,
-    )
-    initial = np.array([0.85, 0.15] if states == 2 else [0.80, 0.15, 0.05])
-    blocks = np.full(len(transitions), 160_000, dtype=np.int64)
-    pairs = blocks - 10
-    schedule = ReadoutSchedule(transitions, initial, blocks, pairs)
-    return ReadoutChainSums(finite_sums(readout, schedule), blocks, pairs)
-
-
-def _two_state(exchange: NDArray[np.float64]) -> ReadoutChainSums:
-    d = np.empty((len(exchange), 2, 2))
-    d[:, 0, 1] = d[:, 1, 0] = exchange
-    d[:, 0, 0] = d[:, 1, 1] = 1 - exchange
-    return _exact_sums(d, [0j, 1 + 0j])
+from tests.analysis._readout_chain_sums import exact_chain_sums, two_state_chain_sums
 
 
 @pytest.mark.parametrize(
@@ -51,7 +20,7 @@ def test_exact_two_state_echo_recovers_lifetime_with_saved_ramp(
     exchange = 0.5 - 0.5 * np.exp(-delays / 18) * np.cos(2 * np.pi * 0.083 * delays)
     lower, upper = limits
     fit = readout_chain_pulsed.fit_readout_chain_echo(
-        delays, _two_state(lower + (upper - lower) * exchange), ramp_mhz=0.083
+        delays, two_state_chain_sums(lower + (upper - lower) * exchange), ramp_mhz=0.083
     )
     assert fit.status == ReadoutChainStatus.TWO_STATE
     assert fit.t2_echo_us.estimate == pytest.approx(18, rel=1e-4)
@@ -78,7 +47,7 @@ def test_three_state_echo_recovers_total_lifetime_and_f(
     d = mix @ half @ swap @ half @ mix
     d += (exchange - 0.5)[:, None, None] * (swap - np.eye(3))
     fit = readout_chain_pulsed.fit_readout_chain_echo(
-        delays, _exact_sums(d, [0j, 1 + 0j, center]), ramp_mhz=0.083
+        delays, exact_chain_sums(d, [0j, 1 + 0j, center]), ramp_mhz=0.083
     )
     assert fit.status == ReadoutChainStatus.THREE_STATE
     assert fit.t2_echo_us.estimate == pytest.approx(18, rel=1e-4)
@@ -92,7 +61,7 @@ def test_missing_saved_ramp_is_an_input_error() -> None:
     delays = np.arange(4, dtype=float)
     with pytest.raises(ValueError, match="saved.*phase ramp"):
         readout_chain_pulsed.fit_readout_chain_echo(
-            delays, _two_state(np.full(4, 0.5)), ramp_mhz=None
+            delays, two_state_chain_sums(np.full(4, 0.5)), ramp_mhz=None
         )
 
 
@@ -100,7 +69,9 @@ def test_missing_saved_ramp_is_an_input_error() -> None:
 def test_invalid_echo_sweep_is_rejected(bad_delays: list[float]) -> None:
     with pytest.raises(ValueError, match="echo"):
         readout_chain_pulsed.fit_readout_chain_echo(
-            np.array(bad_delays, dtype=float), _two_state(np.full(4, 0.5)), ramp_mhz=0.0
+            np.array(bad_delays, dtype=float),
+            two_state_chain_sums(np.full(4, 0.5)),
+            ramp_mhz=0.0,
         )
 
 
@@ -108,16 +79,33 @@ def test_unresolved_decay_returns_finite_error_above_lifetime() -> None:
     delays = np.linspace(0, 55, 29)
     exchange = 0.5 - 0.5 * np.cos(2 * np.pi * 0.083 * delays)
     fit = readout_chain_pulsed.fit_readout_chain_echo(
-        delays, _two_state(exchange), ramp_mhz=0.083
+        delays, two_state_chain_sums(exchange), ramp_mhz=0.083
     )
     assert 0 < fit.t2_echo_us.estimate < fit.t2_echo_us.stderr < np.inf
+
+
+def test_unrepresentable_lifetime_uncertainty_raises_analysis_failed() -> None:
+    # A finite but extreme sweep with no visible decay makes the lifetime
+    # error propagation overflow, even though the curve fit can finish.
+    delays = np.linspace(0, 55, 29)
+    exchange = 0.5 - 0.45 * np.cos(2 * np.pi * 0.083 * delays)
+    scale = 1e145
+    with (
+        np.errstate(over="ignore", invalid="ignore"),
+        pytest.raises(
+            AnalysisFailed, match="Two-state readout-chain echo reported values"
+        ),
+    ):
+        readout_chain_pulsed.fit_readout_chain_echo(
+            delays * scale, two_state_chain_sums(exchange), ramp_mhz=0.083 / scale
+        )
 
 
 def test_wrong_fringe_still_returns_estimate_with_large_residual() -> None:
     delays = np.linspace(0, 55, 29)
     exchange = 0.5 - 0.5 * np.exp(-delays / 18) * np.cos(2 * np.pi * 0.09 * delays)
     fit = readout_chain_pulsed.fit_readout_chain_echo(
-        delays, _two_state(exchange), ramp_mhz=0.083
+        delays, two_state_chain_sums(exchange), ramp_mhz=0.083
     )
     assert fit.j_per_dof > 5
     assert 0 < fit.t2_echo_us.estimate < np.inf

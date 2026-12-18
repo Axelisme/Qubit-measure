@@ -23,32 +23,36 @@ class ReadoutChainT2EchoInputs(RecipeInputs):
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
-        KEEP, description="Select single-tone Readout; null fails at module selection."
+        KEEP,
+        description="Select the single-tone Readout module. Omit to keep Form. Null is invalid.",
     )
     pi_ref: str | None | Keep = Field(
-        KEEP, description="Select Pi Pulse; null fails at module selection."
+        KEEP,
+        description="Select the calibrated π pulse. Omit to keep Form. Null is invalid.",
     )
     pi2_ref: str | None | Keep = Field(
-        KEEP, description="Select Pi/2 Pulse; null fails at module selection."
+        KEEP,
+        description="Select the calibrated π/2 pulse. Omit to keep Form. Null is invalid.",
     )
     max_delay_us: float | None | Keep = Field(
         KEEP,
-        description="Set Total echo delay › Stop (µs); null fails at Run readiness.",
+        description="Total echo delay › Stop (µs). Omit to keep Form. Null is invalid.",
     )
     detune_ratio: float | None | Keep = Field(
         KEEP,
-        description="Set Detune ratio (fringes/step); null fails at Run readiness.",
+        description="Final-pulse detune ratio (fringes/step). Omit to keep Form. Null is invalid.",
     )
     points: int | None | Keep = Field(
         KEEP,
-        description="Set Free-evolution delay › Expts (count), including endpoints.",
+        description="Total echo delay › Expts (count), endpoints included. Omit to keep Form. Null is invalid.",
     )
     reps: int | None | Keep = Field(
         KEEP,
-        description="Set Reps (cycles per delay per round); null fails at Run readiness.",
+        description="Reps (cycles per delay per round). Omit to keep Form. Null is invalid.",
     )
     rounds: int | None | Keep = Field(
-        KEEP, description="Set Rounds (count); null fails at Run readiness."
+        KEEP,
+        description="Rounds (acquisition count). Omit to keep Form. Null is invalid.",
     )
 
 

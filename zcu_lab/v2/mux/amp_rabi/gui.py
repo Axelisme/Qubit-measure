@@ -10,6 +10,7 @@ from typing import TypeAlias
 import numpy as np
 from pydantic import BaseModel, Field
 from zcu_tools.analysis.fitting import FitQuality
+from zcu_tools.cfg_model import DAC_FULL_SCALE_GAIN
 from zcu_tools.core.element import ElementIdentity
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -136,7 +137,7 @@ def _get_writeback_items(
             ("pi_amp", "x180", outcome.pi_gain, "Pi pulse"),
             ("pi2_amp", "x90", outcome.pi2_gain, "Pi/2 pulse"),
         ):
-            if value > 1.0:
+            if value > DAC_FULL_SCALE_GAIN:
                 continue
             target = f"{qubit}.pulses.{suffix}"
             row_items.append(
@@ -159,7 +160,9 @@ def _get_writeback_items(
                 target_name=f"{qubit}.ext.pi_product",
                 description="Pi pulse gain times length (a.u. * µs)",
                 proposed_value=outcome.pi_gain * length,
-                note="Pi gain exceeds full scale" if outcome.pi_gain > 1.0 else None,
+                note="Pi gain exceeds full scale"
+                if outcome.pi_gain > DAC_FULL_SCALE_GAIN
+                else None,
             )
         )
         for item in row_items:

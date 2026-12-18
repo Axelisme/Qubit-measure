@@ -6,6 +6,7 @@ from typing import TypeAlias
 
 from pydantic import BaseModel, Field
 from zcu_tools.analysis.fitting import FitQuality
+from zcu_tools.cfg_model import DAC_FULL_SCALE_GAIN
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -105,7 +106,7 @@ def _AmpRabi_get_writeback_items(
             "Pi/2 pulse",
         ),
     ):
-        if gain > 1.0:
+        if gain > DAC_FULL_SCALE_GAIN:
             continue
         key = parameters.library_key(target)
         items.append(
@@ -128,7 +129,9 @@ def _AmpRabi_get_writeback_items(
             target_name="$qubit.ext.pi_product",
             description="Pi pulse gain times length (a.u. * µs)",
             proposed_value=result.pi_amp * length,
-            note="Pi gain exceeds full scale" if result.pi_amp > 1.0 else None,
+            note="Pi gain exceeds full scale"
+            if result.pi_amp > DAC_FULL_SCALE_GAIN
+            else None,
         )
     )
     return items

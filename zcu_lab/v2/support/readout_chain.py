@@ -69,12 +69,12 @@ def acquire_readout_chain(
 
     Pass a compiled cycle from append_readout_chain_cycle and the 1-D actual
     sweep coordinates in acquisition order, in the units labeled on ax. Pass
-    an axes from context.plots with the desired labels. Read one ADC channel. Normalize every shot against the first cycle
-    of the first point of the first round, and accumulate the 49 sums and both
-    counts. A stop retains completed rounds; untouched points have NaN sums
-    and zero counts. Invalid masks, normalization and acquisition errors
-    propagate. The correlation plot updates once per completed round without
-    error bars.
+    an axes from context.plots with the desired labels. Read one ADC channel.
+    Normalize every shot against the first cycle of the first point of the
+    first round, and accumulate the 49 sums and both counts. A stop retains
+    completed rounds; untouched points have NaN sums and zero counts. Invalid
+    masks, normalization and acquisition errors propagate. The correlation
+    plot updates once per completed round without error bars.
     """
     fig = ax.get_figure(root=True)
     if fig is None:

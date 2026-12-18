@@ -23,25 +23,37 @@ class ReadoutChainLenRabiInputs(RecipeInputs):
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
-        KEEP, description="Select the single-tone Readout module."
+        KEEP,
+        description="Select the single-tone Readout module. Omit to keep Form. Null is invalid.",
     )
     drive_ref: str | None | Keep = Field(
-        KEEP, description="Select the Rabi Pulse module."
+        KEEP,
+        description="Select the Rabi Pulse module. Omit to keep Form. Null is invalid.",
     )
     frequency_mhz: float | None | Keep = Field(
-        KEEP, description="Rabi Pulse carrier (MHz)."
+        KEEP,
+        description="Rabi Pulse carrier (MHz). Omit to keep Form. Null is invalid.",
     )
-    gain: float | None | Keep = Field(KEEP, description="Fixed Rabi Pulse gain (a.u.).")
+    gain: float | None | Keep = Field(
+        KEEP,
+        description="Fixed Rabi Pulse gain (full-scale fraction). Omit to keep Form. Null is invalid.",
+    )
     max_length_us: float | None | Keep = Field(
-        KEEP, description="Pulse length › Stop (µs), including both ramps."
+        KEEP,
+        description="Pulse length › Stop (µs), including both ramps. Omit to keep Form. Null is invalid.",
     )
     points: int | None | Keep = Field(
-        KEEP, description="Pulse length › Expts (count), endpoints included."
+        KEEP,
+        description="Pulse length › Expts (count), endpoints included. Omit to keep Form. Null is invalid.",
     )
     reps: int | None | Keep = Field(
-        KEEP, description="Cycles per length in each round."
+        KEEP,
+        description="Reps (cycles per length per round). Omit to keep Form. Null is invalid.",
     )
-    rounds: int | None | Keep = Field(KEEP, description="Number of acquisition rounds.")
+    rounds: int | None | Keep = Field(
+        KEEP,
+        description="Rounds (acquisition count). Omit to keep Form. Null is invalid.",
+    )
 
 
 class ReadoutChainLenRabiReport(RecipeReport):

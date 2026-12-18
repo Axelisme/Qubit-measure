@@ -1,6 +1,7 @@
 """Fit pulsed transitions from readout-chain statistics without an equilibrium reset."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import combinations
 from time import perf_counter
@@ -104,15 +105,22 @@ def fit_readout_chain_amp_rabi(
 
     Pass at least four finite, strictly increasing gains (negative gains are
     allowed), each with a row of 49 sums and its block and pair counts. The
-    model assumes an angle proportional to gain, no drive of f and negligible
-    relaxation during the pulse. Free flip-probability limits absorb pulse
-    imperfections and are not reported.
+    model assumes a g–e rotation angle proportional to gain. It does not
+    model relaxation during the pulse or drive of f. Free flip-probability
+    limits absorb offsets and contrast loss without identifying their causes.
+    The fit does not report these limits.
     Invalid inputs raise ValueError. A numerical failure raises AnalysisFailed
     naming the model and stage; lack of convergence alone returns estimates.
     """
-    base, result = _fit_pulsed(
-        gains, sums, "amplitude Rabi", _amp_start, _amp_transitions
-    )
+    name = "amplitude Rabi"
+    base, result = _fit_pulsed(gains, sums, name, _amp_start, _amp_transitions)
+    with _numerical_stage(base.status, name, "reported values"):
+        pi_gain = fitted_value(
+            float(result.x[0]), np.array([1.0, 0, 0]), result.covariance
+        )
+        pi2_gain = fitted_value(
+            float(result.x[0] / 2), np.array([0.5, 0, 0]), result.covariance
+        )
     return AmpRabiFit(
         base.status,
         base.converged,
@@ -122,8 +130,8 @@ def fit_readout_chain_amp_rabi(
         base.f_detection,
         base.elapsed_s,
         base.plot,
-        fitted_value(float(result.x[0]), np.array([1.0, 0, 0]), result.covariance),
-        fitted_value(float(result.x[0] / 2), np.array([0.5, 0, 0]), result.covariance),
+        pi_gain,
+        pi2_gain,
     )
 
 
@@ -171,15 +179,22 @@ def fit_readout_chain_len_rabi(
     """
     if np.any(lengths_us < 0):
         raise ValueError("Readout-chain length Rabi needs nonnegative pulse lengths")
-    base, result = _fit_pulsed(
-        lengths_us, sums, "length Rabi", _len_start, _len_transitions
-    )
-    omega, _, phase = result.x[:3]
-    # The solve has no phase boundaries. Choose one turn so π/2 length is nonnegative.
-    phase = (phase + np.pi / 2) % (2 * np.pi) - np.pi / 2
-    pi_length = float((np.pi + phase) / omega)
-    pi2_length = float((np.pi / 2 + phase) / omega)
-    covariance = result.covariance[:3, :3]
+    name = "length Rabi"
+    base, result = _fit_pulsed(lengths_us, sums, name, _len_start, _len_transitions)
+    with _numerical_stage(base.status, name, "reported values"):
+        omega, _, phase = result.x[:3]
+        # The solve has no phase boundaries. Choose one turn so π/2 length is nonnegative.
+        phase = (phase + np.pi / 2) % (2 * np.pi) - np.pi / 2
+        pi_length = float((np.pi + phase) / omega)
+        pi2_length = float((np.pi / 2 + phase) / omega)
+        covariance = result.covariance[:3, :3]
+        pi = fitted_value(pi_length, np.array([-pi_length, 0, 1]) / omega, covariance)
+        pi2 = fitted_value(
+            pi2_length, np.array([-pi2_length, 0, 1]) / omega, covariance
+        )
+        frequency = fitted_value(
+            float(omega / (2 * np.pi)), np.array([1 / (2 * np.pi), 0, 0]), covariance
+        )
     return LenRabiFit(
         base.status,
         base.converged,
@@ -189,11 +204,9 @@ def fit_readout_chain_len_rabi(
         base.f_detection,
         base.elapsed_s,
         base.plot,
-        fitted_value(pi_length, np.array([-pi_length, 0, 1]) / omega, covariance),
-        fitted_value(pi2_length, np.array([-pi2_length, 0, 1]) / omega, covariance),
-        fitted_value(
-            float(omega / (2 * np.pi)), np.array([1 / (2 * np.pi), 0, 0]), covariance
-        ),
+        pi,
+        pi2,
+        frequency,
     )
 
 
@@ -251,12 +264,16 @@ def fit_readout_chain_ramsey(
     """
     if np.any(delays_us < 0):
         raise ValueError("Readout-chain Ramsey delays must be nonnegative")
+    name = "Ramsey"
     base, result = _fit_pulsed(
-        delays_us, sums, "Ramsey", _ramsey_start, _ramsey_transitions
+        delays_us, sums, name, _ramsey_start, _ramsey_transitions
     )
-    omega = result.x[-4]
-    omega_grad = np.zeros_like(result.x)
-    omega_grad[-4] = 1 / (2 * np.pi)
+    with _numerical_stage(base.status, name, "reported values"):
+        omega = result.x[-4]
+        omega_grad = np.zeros_like(result.x)
+        omega_grad[-4] = 1 / (2 * np.pi)
+        lifetime = _coherence_lifetime(result, -5)
+        fringe = fitted_value(float(omega / (2 * np.pi)), omega_grad, result.covariance)
     return RamseyFit(
         base.status,
         base.converged,
@@ -266,8 +283,8 @@ def fit_readout_chain_ramsey(
         base.f_detection,
         base.elapsed_s,
         base.plot,
-        _coherence_lifetime(result, -5),
-        fitted_value(float(omega / (2 * np.pi)), omega_grad, result.covariance),
+        lifetime,
+        fringe,
     )
 
 
@@ -305,7 +322,7 @@ def _ramsey_transitions(axis: Real, x: Real, states: int) -> Real:
     wait = decode_coherence_wait(x[:-5])
     mix = _exchange(np.array([0.5]), 3)[0]
     correction = _exchange(probability - 0.5, 3) - np.eye(3)
-    return np.maximum(mix @ wait.transitions(axis) @ mix + correction, 0)
+    return _normalize_clipped_rows(mix @ wait.transitions(axis) @ mix + correction)
 
 
 @dataclass(frozen=True)
@@ -368,9 +385,12 @@ def fit_readout_chain_echo(
         mix, swap = _exchange(np.array([0.5, 1.0]), 3)
         half = wait.transitions(axis / 2)
         correction = _exchange(probability - 0.5, 3) - np.eye(3)
-        return np.maximum(mix @ half @ swap @ half @ mix + correction, 0)
+        return _normalize_clipped_rows(mix @ half @ swap @ half @ mix + correction)
 
-    base, result = _fit_pulsed(delays_us, sums, "echo", start, transitions)
+    name = "echo"
+    base, result = _fit_pulsed(delays_us, sums, name, start, transitions)
+    with _numerical_stage(base.status, name, "reported values"):
+        lifetime = _coherence_lifetime(result, -3)
     return EchoFit(
         base.status,
         base.converged,
@@ -380,8 +400,16 @@ def fit_readout_chain_echo(
         base.f_detection,
         base.elapsed_s,
         base.plot,
-        _coherence_lifetime(result, -3),
+        lifetime,
     )
+
+
+def _normalize_clipped_rows(transitions: Real) -> Real:
+    """Clip negative entries and renormalize only the affected source rows."""
+    clipped = np.any(transitions < 0, axis=-1)
+    rows = np.maximum(transitions[clipped], 0)
+    transitions[clipped] = rows / rows.sum(axis=-1, keepdims=True)
+    return transitions
 
 
 def _prepend_coherence_wait(
@@ -430,9 +458,16 @@ def fit_readout_chain_x180_t1(
     if np.any(delays_us < 0):
         raise ValueError("Readout-chain X180 T1 delays must be nonnegative")
     pulse = _PulseCurve(delays_us, _x180_start, _x180_transitions, _x180_roles)
-    solution = _fit_pulse(pulse, sums, "X180 T1")
+    name = "X180 T1"
+    solution = _fit_pulse(pulse, sums, name)
     base, result = solution.report, solution.curve
-    states = solution.iq_roles.size
+    with _numerical_stage(base.status, name, "reported values"):
+        states = solution.iq_roles.size
+        lifetime = _x180_lifetime(result, states)
+        flip = fitted_value(
+            float(result.x[0]), np.eye(result.x.size)[0], result.covariance
+        )
+        leakage = _zero_wait_leakage(solution)
     return X180T1Fit(
         base.status,
         base.converged,
@@ -442,9 +477,9 @@ def fit_readout_chain_x180_t1(
         base.f_detection,
         base.elapsed_s,
         base.plot,
-        _x180_lifetime(result, states),
-        fitted_value(float(result.x[0]), np.eye(result.x.size)[0], result.covariance),
-        _zero_wait_leakage(solution),
+        lifetime,
+        flip,
+        leakage,
     )
 
 
@@ -569,6 +604,18 @@ class _PulsedSolution:
     """Stage-one marginal standard errors (point × off_diagonal(states))."""
 
 
+@contextmanager
+def _numerical_stage(
+    status: ReadoutChainStatus, name: str, stage: str
+) -> Generator[None]:
+    """Translate numerical errors, naming the model and the failing stage."""
+    try:
+        yield
+    except (ArithmeticError, ValueError, np.linalg.LinAlgError) as exc:
+        model = "Two-state" if status == ReadoutChainStatus.TWO_STATE else "Three-state"
+        raise AnalysisFailed(f"{model} readout-chain {name} {stage}: {exc}") from exc
+
+
 def _fit_pulsed(
     axis: Real,
     sums: ReadoutChainSums,
@@ -598,15 +645,12 @@ def _fit_pulse(
     with threadpool_limits(limits=1, user_api="blas"):
         free = _stage_one(name, sums, 2, longest)
         detection = FDetection(free.j, detection_line(axis.size))
+        status = ReadoutChainStatus.TWO_STATE
         if detection.j > detection.line:
             free = _stage_one(name, sums, 3, longest)
-        try:
+            status = ReadoutChainStatus.THREE_STATE
+        with _numerical_stage(status, name, "stage two"):
             return _fit_curve_and_readout(pulse, free, longest, detection, begun)
-        except (ArithmeticError, ValueError, np.linalg.LinAlgError) as exc:
-            model = "Two-state" if free.schedule.initial.size == 2 else "Three-state"
-            raise AnalysisFailed(
-                f"{model} readout-chain {name} stage two: {exc}"
-            ) from exc
 
 
 def _stage_one(

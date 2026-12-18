@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 
+from zcu_tools.cfg_model import DAC_FULL_SCALE_GAIN
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -71,7 +72,7 @@ def _writeback(
         ("$qubit.pulses.pi_amp", "$qubit.module.x180", result.pi_gain, "Pi pulse"),
         ("$qubit.pulses.pi2_amp", "$qubit.module.x90", result.pi2_gain, "Pi/2 pulse"),
     ):
-        if value.estimate > 1.0:
+        if value.estimate > DAC_FULL_SCALE_GAIN:
             continue
         key = parameters.library_key(target)
         proposal = module_writeback(
@@ -105,7 +106,7 @@ def _writeback(
         if selected
         else f"{result.status_text}; standard error exceeds gain"
     )
-    if pi.estimate > 1.0:
+    if pi.estimate > DAC_FULL_SCALE_GAIN:
         note += "; Pi gain exceeds full scale"
     items.append(
         ParameterWriteback(

@@ -25,25 +25,39 @@ class ReadoutChainAmpRabiInputs(RecipeInputs):
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
-        KEEP, description="Select the single-tone Readout module."
+        KEEP,
+        description="Select the single-tone Readout module. Omit to keep Form. Null is invalid.",
     )
     drive_ref: str | None | Keep = Field(
-        KEEP, description="Select the Rabi Pulse module."
+        KEEP,
+        description="Select the Rabi Pulse module. Omit to keep Form. Null is invalid.",
     )
     frequency_mhz: float | None | Keep = Field(
-        KEEP, description="Rabi Pulse carrier (MHz)."
+        KEEP,
+        description="Rabi Pulse carrier (MHz). Omit to keep Form. Null is invalid.",
     )
     pulse_length_us: float | None | Keep = Field(
-        KEEP, description="Fixed Rabi Pulse length (µs)."
+        KEEP,
+        description="Fixed Rabi Pulse length (µs). Omit to keep Form. Null is invalid.",
     )
     gain_range: (
         Annotated[list[float], Field(min_length=2, max_length=2)] | None | Keep
-    ) = Field(KEEP, description="Two gain endpoints, in full-scale fractions.")
-    points: int | None | Keep = Field(
-        KEEP, description="Number of gains, endpoints included."
+    ) = Field(
+        KEEP,
+        description="Two gain endpoints (full-scale fractions). Omit to keep Form. Null is invalid.",
     )
-    reps: int | None | Keep = Field(KEEP, description="Cycles per gain in each round.")
-    rounds: int | None | Keep = Field(KEEP, description="Number of acquisition rounds.")
+    points: int | None | Keep = Field(
+        KEEP,
+        description="Number of gains (count), endpoints included. Omit to keep Form. Null is invalid.",
+    )
+    reps: int | None | Keep = Field(
+        KEEP,
+        description="Reps (cycles per gain per round). Omit to keep Form. Null is invalid.",
+    )
+    rounds: int | None | Keep = Field(
+        KEEP,
+        description="Rounds (acquisition count). Omit to keep Form. Null is invalid.",
+    )
 
 
 class ReadoutChainAmpRabiReport(RecipeReport):

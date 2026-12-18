@@ -30,9 +30,9 @@ fixed fitted readout. Lines show the model. T2 echo is the decay time of
 the refocused coherence envelope. The two driven states may be named in
 the opposite order without changing T2 echo. The fit lets the flip-probability
 limits vary to absorb pulse imperfections; those limits are not pulse fidelity.
-`J/dof` compares residuals
-with their statistical uncertainty. In a three-state fit, `f visibility V`
-is the f center's distance from the g–e segment in noise standard deviations.
+`J/dof` compares residuals with their statistical uncertainty. In a three-state
+fit, `f visibility V` is the f center's distance from the g–e segment in noise
+standard deviations.
 
 ## Next step
 

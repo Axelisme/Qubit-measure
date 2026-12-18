@@ -24,27 +24,32 @@ class ReadoutChainX180T1Inputs(RecipeInputs):
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
-        KEEP, description="Select the single-tone Readout module. Null clears it."
+        KEEP,
+        description="Select the single-tone Readout module. Omit to keep Form. Null is invalid.",
     )
     pi_ref: str | None | Keep = Field(
-        KEEP, description="Select Pi Pulse, the calibrated π rotation. Null clears it."
+        KEEP,
+        description="Select the calibrated π pulse. Omit to keep Form. Null is invalid.",
     )
     max_delay_us: float | None | Keep = Field(
-        KEEP, description="Relaxation delay › Stop (µs). Null clears the endpoint."
+        KEEP,
+        description="Relaxation delay › Stop (µs). Omit to keep Form. Null is invalid.",
     )
     points: int | None | Keep = Field(
         KEEP,
-        description="Relaxation delay › Expts, including endpoints. Null clears it.",
+        description="Relaxation delay › Expts (count), endpoints included. Omit to keep Form. Null is invalid.",
     )
     sampling: T1Sampling | None | Keep = Field(
         KEEP,
-        description="Sampling: linear spaces waits evenly; decay concentrates them early. Null clears it.",
+        description="Sampling: linear spaces waits; decay favors early waits. Omit to keep Form. Null is invalid.",
     )
     reps: int | None | Keep = Field(
-        KEEP, description="Cycles per point in each round. Null clears Reps."
+        KEEP,
+        description="Reps (cycles per wait per round). Omit to keep Form. Null is invalid.",
     )
     rounds: int | None | Keep = Field(
-        KEEP, description="Acquisitions to pool at each wait. Null clears Rounds."
+        KEEP,
+        description="Rounds (acquisition count). Omit to keep Form. Null is invalid.",
     )
 
 
