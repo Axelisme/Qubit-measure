@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from zcu_tools.analysis import readout_chain_t1
+from zcu_tools.analysis.readout_chain import readout_chain_correlation
 from zcu_tools.analysis.readout_chain_stats import (
     ReadoutChainSums,
     readout_chain_round_sums,
@@ -51,7 +51,7 @@ def test_saved_sums_recover_direct_projected_correlation(
         np.concatenate([r.pair_counts for r in rounds]),
     )
 
-    result = readout_chain_t1.readout_chain_correlation(sums, axis_angle=axis_angle)
+    result = readout_chain_correlation(sums, axis_angle=axis_angle)
     axis = (
         _axis_from_reads(waits)
         if axis_angle is None
@@ -66,7 +66,7 @@ def test_saved_sums_recover_direct_projected_correlation(
 
 def test_independent_gaussian_reads_have_no_measurable_lag_correlation() -> None:
     reads = np.random.default_rng(184).normal(size=(3, 4000, 16, 2))
-    result = readout_chain_t1.readout_chain_correlation(readout_chain_round_sums(reads))
+    result = readout_chain_correlation(readout_chain_round_sums(reads))
 
     np.testing.assert_allclose(result.r, np.zeros(3), atol=0.025)
 
@@ -79,6 +79,6 @@ def test_correlation_is_nan_for_unmeasured_points_or_zero_variance() -> None:
         np.append(measured.pair_counts, 0),
     )
 
-    result = readout_chain_t1.readout_chain_correlation(sums)
+    result = readout_chain_correlation(sums)
 
     assert np.isnan(result.r).all()

@@ -1,4 +1,4 @@
-"""Detailed-balance waits and their derivatives in the T1 fit coordinates."""
+"""Detailed-balance waits and their derivatives in readout-chain fit coordinates."""
 
 from dataclasses import dataclass
 
@@ -7,12 +7,28 @@ from numpy.typing import NDArray
 from scipy.linalg import expm
 from scipy.special import softmax
 
-from ._readout_chain_gmm import Real
+from ._readout_chain_gmm import Box, Real
 from ._readout_chain_model import ReadoutParameters
 
 RATE_CAP = 10.0  # inverse µs
 PROBABILITY_FLOOR = 1e-12
 LOG_ODDS_FLOOR = float(np.log(PROBABILITY_FLOOR))
+
+
+def wait_start(population: Real, longest_wait: float) -> tuple[Real, Box]:
+    """Seed thermal log ratios and pair-rate fractions from populations and max wait in µs."""
+    states = population.size
+    p = np.maximum(population, PROBABILITY_FLOOR)
+    n_rates = states * (states - 1) // 2
+    return (
+        np.r_[np.log(p[1:] / p[0]), np.full(n_rates, (1 / RATE_CAP) / longest_wait)],
+        (
+            np.r_[
+                np.full(states - 1, LOG_ODDS_FLOOR), np.full(n_rates, PROBABILITY_FLOOR)
+            ],
+            np.r_[np.full(states - 1, -LOG_ODDS_FLOOR), np.ones(n_rates)],
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -79,6 +95,30 @@ def decode_wait(x: Real, states: int) -> WaitDynamics:
     q[diagonal, diagonal] = -q.sum(axis=-1)
     dq[:, diagonal, diagonal] = -dq.sum(axis=-1)
     return WaitDynamics(p, q, dp, dq)
+
+
+def coherence_wait_start(population: Real, longest_us: float) -> tuple[Real, Box]:
+    """Seed the three-state coherent wait in g/e/f order with g:e fixed at 3:1.
+
+    Return the f/g log ratio and one shared pairwise rate fraction, with T1's
+    bounds in those coordinates. population is the longest-point stationary
+    distribution; longest_us is the strictly positive longest delay in µs.
+    """
+    driven = population[:2].sum()
+    start, (lo, hi) = wait_start(
+        np.array([0.75 * driven, 0.25 * driven, population[2]]), longest_us
+    )
+    return start[1:3], (lo[1:3], hi[1:3])
+
+
+def decode_coherence_wait(x: Real) -> WaitDynamics:
+    """Decode a fixed 3:1 g:e ratio, f/g log ratio and shared pairwise rate fraction.
+
+    The returned wait evaluates transitions; its derivatives are in the full
+    T1 coordinates, not the two free coordinates.
+    """
+    log_f_over_g, rate = x
+    return decode_wait(np.array([np.log(1 / 3), log_f_over_g, rate, rate, rate]), 3)
 
 
 def population_mode_order(

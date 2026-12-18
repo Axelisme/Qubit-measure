@@ -233,37 +233,39 @@ def _contract_rewards(
 def splice_segments(
     chain: _Jet,
     lengths: NDArray[np.int64],
-    start: _Jet,
+    initial: _Real,
     reward: _Jet,
     paired: NDArray[np.bool_],
-    global_columns: _Index,
-) -> tuple[_Real, _Real]:
-    """Propagate across segments and return sums and global derivatives.
+    *,
+    differentiate: bool,
+) -> tuple[_Real, _Real, _Real]:
+    """Return sums and each segment's moment and outgoing population jets.
 
-    `lengths` counts two-read blocks in each segment of one round (at least one).
-    `start` is the round-start law (state,) and its derivative (global column, state).
-    `chain` derivatives have axes (point, local column, state, state);
-    `reward` derivatives have axes (local column, point, feature, state).
-    For each feature, paired=False selects single-block occupancy and
-    paired=True selects adjacent-block-pair occupancy within that segment.
-    `global_columns[i, k]` gives the global column for point i's local column k.
-    Each row contains distinct indices into the global columns of `start`.
-    For sums alone, pass zero derivative columns and a (points, 0) map.
-    Return arrays of shape (points, features) and (global columns, points, features).
+    Jet columns are the input operator directions followed by changes to the
+    incoming population (one per nonzero state index, offset by state zero).
+    The outgoing jet uses the same population coordinates. With no derivatives,
+    both jet arrays have zero columns.
     """
     transitions, d_transitions = chain
-    initial, d_initial = start
     rewards, d_rewards = reward
     points, features, states = rewards.shape
-    params = len(d_initial)
+    directions = d_transitions.shape[1]
+    ports = states - 1 if differentiate else 0
+    params = directions + ports
     sums = np.empty((points, features))
-    derivative = np.empty((params, points, features))
-    p, dp = initial.copy(), d_initial.copy()
+    derivative = np.empty((points, params, features))
+    end = np.empty((points, params, ports))
+    columns = np.arange(directions)
+    p = initial.copy()
+    dp = np.zeros((params, states))
+    for k in range(ports):
+        dp[directions + k, 0] = -1
+        dp[directions + k, k + 1] = 1
     visits = np.empty((2, states))
     d_visits = np.empty((2, params, states))
     next_p, next_dp = np.empty_like(p), np.empty_like(dp)
     shape = (states, states)
-    d_shape = (global_columns.shape[1], states, states)
+    d_shape = (directions, states, states)
     visits_sum = (np.empty(shape), np.empty(d_shape))
     power = (np.empty(shape), np.empty(d_shape))
     product = (np.empty(shape), np.empty(d_shape))
@@ -275,7 +277,6 @@ def splice_segments(
         )
         # Adjacent pairs have one fewer start than blocks. Add the last
         # block's state occupancy before collecting single-block rewards.
-        columns = global_columns[i]
         _advance_rows(visits_sum, (p, dp), (visits[1], d_visits[1]), columns)
         _add_jets(visits_sum, power)
         _advance_rows(visits_sum, (p, dp), (visits[0], d_visits[0]), columns)
@@ -284,10 +285,10 @@ def splice_segments(
             (rewards[i], d_rewards[:, i]),
             paired,
             columns,
-            (sums[i], derivative[:, i]),
+            (sums[i], derivative[i]),
         )
         _multiply_jets(power, transition, product, scratch)
         _advance_rows(product, (p, dp), (next_p, next_dp), columns)
         p, next_p = next_p, p
-        dp, next_dp = next_dp, dp
-    return sums, derivative
+        end[i] = next_dp[:, 1 : ports + 1]
+    return sums, derivative, end

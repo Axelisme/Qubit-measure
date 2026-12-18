@@ -291,9 +291,9 @@
     },
     {
       "scene_id": "readout_chain_t1",
-      "adapter": "readout_chain_t1",
+      "adapter": "chain/t1",
       "metric": {"kind": "scan", "axes": [{"field": "delays"}]},
-      "basis": "Time the full Run for eight read pairs per cycle with the guide's 31 wait points and the live Form's default reps and rounds.",
+      "basis": "Time the full Run for eight read pairs per cycle with 31 wait points fixed for this scene and the live Form's default reps and rounds.",
       "overrides": [
         {
           "path": ["readout"],
@@ -313,6 +313,16 @@
             }
           },
           "basis": "Copy the fixture R1 pulse settings inline to allow approximately ten cavity lifetimes between the FTF read pulses without changing the library used by other scenes. This Run does not use a classifier."
+        },
+        {
+          "path": ["delay", "stop"],
+          "value": 45.0,
+          "basis": "Keep the original 0 to 45 µs wait window for the timing comparison."
+        },
+        {
+          "path": ["delay", "n"],
+          "value": 31,
+          "basis": "Keep the original 31-point wait count for the timing comparison."
         }
       ]
     },

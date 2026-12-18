@@ -4,7 +4,7 @@
 
 Optional **Reset** → optional **Init Pulse** → gain-swept **Rabi Pulse** → calibrated **Readout**. Reset and Init Pulse are independent. Leave Init Pulse off for a ground-state scan. To scan from a prepared state, use a calibrated fixed Init Pulse after any Reset. Use a measured drive carrier and check readout timing. A prior π calibration is not needed if the pulse and sweep are set directly.
 
-- Under **Pulse gain**, the form prefills **Start** at −0.3 and **Stop** at `min(1.0, 1.2 × stored X180 gain)`. If Stop is blank, set both endpoints within a drive gain range already verified for your setup. Check that the measured trace spans at least one full oscillation before using the fit. If it does not, adjust the endpoints within that verified range.
+- Under **Pulse gain**, **Start** and **Stop** default to −0.3 and 1.0, even without a stored X180 gain. Before running, check that both endpoints are within a verified drive gain range for your setup. Use the fit only if the trace spans at least one full oscillation. If needed, adjust the endpoints within that verified range and run again.
 - The editable X180 copy starts at `1.5 × X180 length × X180 gain` in µs. This needs finite positive length and finite gain in (0, 1]; invalid input leaves length blank. Without X180, the spectroscopy template starts at gain 1 and length 1 µs. A saved arbitrary waveform keeps its asset and duration; select an editable shape to change the duration.
 - **Relax delay** is the wait between shots. The form prefills it with `5 × qubit.t1` (150 µs if T₁ is absent). **Skip points** drops leading gain points before fitting; use it only if those points are distorted.
 
@@ -18,7 +18,12 @@ Analyze overlays a cosine. π and π/2 are the gains for half and quarter of a R
 
 ## Next step
 
-Writeback proposes `pi_amp`/`pi2_amp` pulse copies with fitted gains, separate `qubit.module.x180/x90` assignments, and `qubit.ext.pi_product = fitted π gain × source pulse length`; it needs acquired Run settings.
+Writeback needs the source Run settings. It proposes `pi_amp` and `pi2_amp`
+pulse copies with fitted gains, separate `qubit.module.x180` and `x90`
+assignments, and `qubit.ext.pi_product = fitted π gain × source pulse length`.
+A fitted gain above full scale (1) omits that pulse and slot only. Analyze
+still shows the graph and fitted gains. `pi_product` still uses the fitted π
+gain, with a note if that gain exceeds full scale.
 
 ### Prepared-state amplitude Rabi
 

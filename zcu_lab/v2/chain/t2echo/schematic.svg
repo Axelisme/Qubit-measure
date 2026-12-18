@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <rect width="960" height="540" fill="#fff"/>
+  <g font-family="sans-serif" fill="#172b3e" font-size="26">
+    <text x="52" y="58" font-size="33" font-weight="bold">Echo · one segment</text>
+    <text x="52" y="228">Qubit drive</text>
+    <text x="52" y="363">Readout</text>
+    <text x="423" y="108" text-anchor="middle" fill="#37586d">Total echo delay = τ/2 + τ/2</text>
+    <text x="345" y="147" text-anchor="middle">τ/2</text>
+    <text x="501" y="147" text-anchor="middle">τ/2</text>
+    <text x="793" y="490">Time</text>
+  </g>
+  <g stroke="#adbdca" stroke-width="2">
+    <path d="M210 220H900 M210 355H900"/>
+  </g>
+  <g stroke="#37586d" stroke-width="2.5" fill="none">
+    <path d="M308 153V178 M382 153V178 M308 163H382 M464 153V178 M538 153V178 M464 163H538"/>
+    <path d="M210 482H780m-14-7 14 7-14 7"/>
+  </g>
+  <g fill="#244f78">
+    <rect x="226" y="184" width="82" height="72" rx="5"/>
+    <rect x="382" y="184" width="82" height="72" rx="5"/>
+    <rect x="538" y="184" width="82" height="72" rx="5"/>
+  </g>
+  <g fill="#27634e">
+    <rect x="644" y="319" width="116" height="72" rx="5"/>
+    <rect x="774" y="319" width="116" height="72" rx="5"/>
+  </g>
+  <g font-family="sans-serif" font-size="26" text-anchor="middle" fill="#fff">
+    <text x="267" y="229">π/2</text>
+    <text x="423" y="229">π</text>
+    <text x="579" y="229">π/2</text>
+    <text x="702" y="364">Read 1</text>
+    <text x="832" y="364">Read 2</text>
+  </g>
+</svg>

@@ -84,14 +84,63 @@ class ReadoutDifferentials:
 
 
 @dataclass(frozen=True)
+class SegmentJacobian:
+    """Sweep derivatives with columns [readout, point transition, incoming population].
+
+    The first two axes of moments and outgoing are (point, output). The
+    outgoing output is the change in the next point's incoming population.
+    Population coordinates omit state zero, whose change is minus their sum.
+    """
+
+    moments: _Real
+    outgoing: _Real
+    readout_size: int
+    local_size: int
+
+    @property
+    def population_columns(self) -> slice:
+        """Select incoming population derivatives in a segment jet."""
+        return slice(self.readout_size + self.local_size, None)
+
+    def dense(self, initial: _Real) -> _Real:
+        """Expand the causal derivatives for joint uncertainty calculations.
+
+        Pass the round-start jet (all fitted columns, population coordinates).
+        Output axes are point, moment, and fitted column, in the order shared
+        readout, point transitions in sweep order, and shared round start.
+        """
+        points, moments, _ = self.moments.shape
+        dense = np.empty((points, moments, len(initial)))
+        population = initial.T
+        readout, incoming = self.readout_size, self.population_columns
+        for i in range(points):
+            local = slice(
+                readout + i * self.local_size, readout + (i + 1) * self.local_size
+            )
+            dense[i] = self.moments[i, :, incoming] @ population
+            dense[i, :, :readout] += self.moments[i, :, :readout]
+            dense[i, :, local] += self.moments[i, :, readout : incoming.start]
+            population = self.outgoing[i, :, incoming] @ population
+            population[:, :readout] += self.outgoing[i, :, :readout]
+            population[:, local] += self.outgoing[i, :, readout : incoming.start]
+        return dense
+
+
+@dataclass(frozen=True)
 class FiniteSumsJacobian:
     """Expected sums and their first derivatives for the complete sweep."""
 
     sums: _Real
     """Shape (points, 49). Expectations summed over rounds."""
 
-    jacobian: _Real
-    """Shape (points, 49, parameters). Derivatives in the supplied order."""
+    segments: SegmentJacobian
+    """Compact Jacobian with adjacent segments connected by population changes."""
+    _initial: _Real
+
+    @property
+    def jacobian(self) -> _Real:
+        """Shape (points, 49, parameters). Derivatives in the supplied order."""
+        return self.segments.dense(self._initial)
 
 
 def finite_sums(readout: ReadoutParameters, schedule: ReadoutSchedule) -> _Real:
@@ -181,35 +230,30 @@ def sweep_from_blocks(
     bank = _pack_blocks(blocks.value)
     value = wait @ bank
     states = schedule.initial.size
-    initial_grad = np.empty((0, states)) if d_initial is None else d_initial
-    points = len(wait)
+    initial_grad = np.empty((0, 0)) if d_initial is None else d_initial[:, 1:]
+    n_read = n_wait = 0
     if d_wait is None:
         grad = np.empty((0, *value.shape))
-        global_columns = np.empty((points, 0), dtype=np.intp)
     else:
         read_grad = wait @ _pack_blocks(blocks.grad)[:, None]
         wait_grad = d_wait @ bank
         local_shape = (len(wait_grad), *value.shape)
         grad = np.concatenate((read_grad, np.broadcast_to(wait_grad, local_shape)))
         n_read, n_wait = len(read_grad), len(wait_grad)
-        read_columns = np.broadcast_to(
-            np.arange(n_read, dtype=np.intp), (points, n_read)
-        )
-        wait_columns = n_read + np.arange(points * n_wait, dtype=np.intp).reshape(
-            points, n_wait
-        )
-        global_columns = np.concatenate((read_columns, wait_columns), axis=1)
     rewards, reward_grad = _sweep_rewards(value, grad, _sweep_reward_plan())
     transition_grad = grad[..., :states]
-    sums, derivative = splice_segments(
+    sums, derivative, end = splice_segments(
         (value[..., :states], np.ascontiguousarray(transition_grad.swapaxes(0, 1))),
         lengths,
-        (schedule.initial, initial_grad),
+        schedule.initial,
         (rewards, reward_grad),
         pair_moments(),
-        global_columns,
+        differentiate=d_wait is not None,
     )
-    return FiniteSumsJacobian(rounds * sums, rounds * derivative.transpose(1, 2, 0))
+    segments = SegmentJacobian(
+        rounds * derivative.swapaxes(1, 2), end.swapaxes(1, 2), n_read, n_wait
+    )
+    return FiniteSumsJacobian(rounds * sums, segments, initial_grad)
 
 
 def _pack_blocks(blocks: _Real) -> _Real:

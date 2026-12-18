@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-labelledby="title desc">
+  <title id="title">X180 T1 readout-chain segment</title>
+  <desc id="desc">A pi pulse on the qubit drive is followed by a swept relaxation delay and two successive readout pulses. The segment repeats eight times per cycle.</desc>
+  <rect width="960" height="540" fill="#fff"/>
+  <g font-family="sans-serif" fill="#152731">
+    <text x="54" y="80" font-size="34" font-weight="bold">X180 T1 readout chain</text>
+    <text x="54" y="126" font-size="25">One segment · eight per cycle</text>
+    <text x="54" y="240" font-size="27">Qubit drive</text>
+    <text x="54" y="390" font-size="27">Readout</text>
+    <text x="440" y="290" font-size="27" text-anchor="middle">Relaxation delay</text>
+    <text x="825" y="487" font-size="25">Time</text>
+  </g>
+  <g stroke="#a1aeb4" stroke-width="2">
+    <path d="M235 234H900 M235 384H900"/>
+    <path d="M330 203V384 M550 256V384" stroke-dasharray="5 6"/>
+  </g>
+  <g stroke="#152731" stroke-width="3" fill="none">
+    <path d="M330 320H550 M330 309V331 M550 309V331"/>
+    <path d="M235 477H815 l-12 -9 m12 9 -12 9"/>
+  </g>
+  <rect x="250" y="202" width="80" height="64" rx="3" fill="#2866a2"/>
+  <g fill="#227260">
+    <rect x="550" y="352" width="140" height="64" rx="3"/>
+    <rect x="730" y="352" width="140" height="64" rx="3"/>
+  </g>
+  <g font-family="sans-serif" fill="#fff" font-size="28" text-anchor="middle">
+    <text x="290" y="244">π</text>
+    <text x="620" y="394">Read 1</text>
+    <text x="800" y="394">Read 2</text>
+  </g>
+</svg>

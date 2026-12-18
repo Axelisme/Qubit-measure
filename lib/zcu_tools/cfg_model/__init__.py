@@ -20,7 +20,7 @@ from .device_name import (
 )
 from .field_meta import FieldMeta, get_field_meta
 from .form_nodes import FormNode, Hidden, LogPoints, Range
-from .gain import Gain
+from .gain import DAC_FULL_SCALE_GAIN, Gain
 from .inputs import CfgInputMap, CfgInputValue
 from .materialization import (
     ModuleCfgFactory,
@@ -98,6 +98,7 @@ __all__ = [
     "CircleClassifier",
     "LinearClassifier",
     "ReadoutClassifier",
+    "DAC_FULL_SCALE_GAIN",
     "Gain",
     "Expr",
     "Slot",

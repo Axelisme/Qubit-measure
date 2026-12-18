@@ -356,7 +356,7 @@ GUI 和 MCP 共用這些行，不把它們寫入原生 JSON。見 [GUI contracts
 Framework 依 RunRecord/spec 提供 `data_item` 與 `analysis_item`，作者不覆寫 artifact hooks。
 只保存已提交輸出與歷史分析輸入，不取草稿或目前表單。缺 cfg 不補值；
 準備失敗只使該 data output 失敗，不阻塞獨立的圖與分析，檔案寫入由保存流程負責。
-Host 將 native 分析結果交給 `summarize_analysis`，Save／MCP 共用這個入口。
+Host 將 native 分析結果交給 [Measure 的共用摘要轉換](../../lib/zcu_tools/gui/app/measure/README.md#immutable-definition-values)，Save／MCP 共用這個入口。
 實驗端不提供 `to_summary_dict` 或原生 JSON 投影，也不繼承已退休的結果 base。
 結果根須為 dataclass、pydantic model 或字串 key 的 Mapping，summary 固定為 strict JSON object。
 Key 使用原生結果欄位名，recipe／workflow 依這些欄位讀取，不提供舊 key alias，也不重寫舊存檔。
@@ -415,7 +415,7 @@ Live 投影與 Analyze 擬合都用狀態改變機率，只有 Analyze 提出 `$
 
 ## Record policy
 
-T1、[Readout-chain T1](readout_chain_t1/guide.md)、T2Echo、T2Ramsey、TwoTone frequency 與對應的四個 mux adapter 共用下列記錄格式。
+T1、[Readout-chain T1](chain/t1/guide.md)、T2Echo、[Readout-chain echo](chain/t2echo/guide.md)、T2Ramsey、[Readout-chain Ramsey](chain/t2ramsey/guide.md)、TwoTone frequency 與對應的四個 mux adapter 共用下列記錄格式。
 每筆 `record` 包含：
 
 - `devices` 是 Run 開始前的完整 `RunMetadataContent(record.metadata).device_snapshot` 深拷貝，必須為 dict。
@@ -561,7 +561,15 @@ Core 回傳分析品質，圖依 [R3b](figure-style.md#r3b結果旁寫-fit-品�
 
 兩個 service 都把 proposals 交給 `WritebackService.create_draft`。`analysis_stage` 只呼叫 core，不經 adapter，也不建立 draft。
 
-[Readout-chain T1](readout_chain_t1/guide.md) 的寫回候選是 `$qubit.t1`（µs）、`$qubit.ext.thermal_e_population` 與三態結果的 `$qubit.ext.thermal_f_population`（分數）。各候選帶估計值與一個標準誤，說明與 `note` 都是 `{標籤} ({單位}) — {Status}`。熱布居預先勾選。T1 的標準誤不大於 T1 才預先勾選。未收斂時仍提出這些候選。
+[振幅 Rabi](README.md#振幅-rabi-寫回)的 adapter 在建立持久脈衝 Spec 前檢查擬合 gain。超過滿刻度只略過該 pulse 與其 slot，不修改分析值，也不放寬 Spec 的驗證。
+
+Ramsey 的 qubit 頻率候選是同次 Run 的 π/2 載波 + 實際相位斜坡 − 擬合條紋頻率。
+條紋頻率沒有正負號，載波加斜坡後再加或減條紋都符合資料。候選採減號分支，預期使用大於真正失諧的正斜坡。
+[共用檢查 `ramsey_frequency_review_note`](support/measure/ramsey_writeback.py) 在條紋頻率大於實際斜坡時保留候選但不預先勾選，並說明原因。
+一般與讀出鏈 Ramsey 也傳入條紋頻率的標準誤。標準誤不是有限值或大於條紋頻率時同樣不勾選；斜坡和誤差檢查都未通過時列出兩個原因。
+Mux Ramsey 保留原有的 T2、取樣與頻率相對誤差檢查，將斜坡檢查的原因加到同一則 `note`。這項檢查不改 T2 或樣本紀錄。
+
+[Readout-chain T1](chain/t1/guide.md) 的寫回候選是 `$qubit.t1`（µs）、`$qubit.ext.thermal_e_population` 與三態結果的 `$qubit.ext.thermal_f_population`（分數）。各候選帶估計值與一個標準誤，說明與 `note` 都是 `{標籤} ({單位}) — {Status}`。熱布居預先勾選。T1 的標準誤不大於 T1 才預先勾選。未收斂時仍提出這些候選。
 
 有裝置快照且已綁定 `$qubit` 時，另提出 T1 樣本紀錄。`t1_us` 是估計值，`t1_err_us` 是標準誤，兩者都以 µs 保存。樣本紀錄的預選狀態跟 T1 相同。
 
@@ -671,8 +679,8 @@ Reps、rounds、shots、點數與其他特殊時序不因等待政策改動。
 `qub_probe` 與 `twotone/freq` 的 probe waveform.length 公允值為 1 µs，
 不依 x180／pi_len，也不新增 probe_length alias。
 
-Amplitude Rabi 的 gain 起點維持 −0.3。終點為 `min(1.0, multiplier * gain)`，gain 取固定 capture 的 x180.gain。
-Singleshot population 的 multiplier 為 4.0；twotone 與 mux IQ 為 1.2。終點以 Expr 保存，缺來源或求值失敗時留空。
+Twotone、mux、singleshot 和讀出鏈的 Amplitude Rabi 一律預設掃 −0.3 到 1.0，不需要 X180 gain 才能填入端點。
+Amplitude Rabi 通常接在 Length Rabi 之後，脈衝長度已定出預期的 π gain，所以這些表單共用固定範圍。
 有 x180 且 waveform 有持久 scalar length 時，複製捕捉的 x180，
 只覆寫 waveform.length 為 1.5*pi_len*pi_gain µs。
 pi_len 為 x180 waveform.length，須為非 bool 的有限正數。
@@ -682,7 +690,7 @@ Leaf 缺失／null 或無效時，長度留空，不取絕對值、不 clamp、�
 沒有 x180 時，兩者使用同一個 qub_probe Template，明確設 gain=1 與 length=1 µs。
 
 x180 為 arb 時，Amp 保留原來源 Slot、形狀與 data，不複製、不覆寫 length，
-也不讀 asset。gain 起點仍為 −0.3，終點沿用上述倍率與 1.0 上限。要調長度須先換 waveform。
+也不讀 asset。gain 預設範圍不變。要調長度須先換 waveform。
 
 兩種 Length Rabi 都從 0.03 µs 掃到 4*pi_len。
 pi_len leaf 缺失／null 時，上限為 1 µs；值存在但無效時，上限留空。

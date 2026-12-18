@@ -28,6 +28,10 @@
 即時圖由這個實驗的 `run` 擁有，分析圖由這個實驗的 `analyze` 擁有。建立與更新可以直接寫在本體，或使用符合下方規則的同檔 helper。
 讀 `core.py` 就能找到量測與繪圖流程。各實驗仍各自畫圖，不把同檔 helper 的許可擴成跨實驗共用畫圖。使用者 2026-10-30 裁定：「可以共用分析工具，但畫圖就有點超過了，不利於客製化」。
 
+**脈衝讀出鏈的規則。** 家族提供[從 g 出發的轉移圖工具](README.md#脈衝讀出鏈的分析圖)。各實驗在自己的 `core.py` 決定要不要呼叫它，也可以改用較低階的工具或自行覆寫整張圖的版面。
+
+**依據。** 使用者 2026-12-18 裁定：「作為工具可以，但各實驗作者有完整的客製化權利，或是覆寫fig layout的權利」。
+
 實驗目錄不另開 `analysis.py`。分析選項、資料選擇與圖留在 core。獨立複雜的純數值計算交給 library，沿用下方的抽取與確認規則。
 
 長度與巢狀深度只用來找需要閱讀的區塊，不因超過範本長度就拆函式。簡單的巢狀迴圈可保留。含 `break`／`continue` 的迴圈只在能簡化且保持行為時改寫。
@@ -49,6 +53,7 @@ Guide 依 [Gd1–Gd3](figure-style.md#operator-guide) 寫六項內容及適用�
 
 - cfg 類別在 `core.py` 照 QICK 原生：`reps` 必填、`relax_delay` 必填、`rounds` 預設 1。欄位名稱不改。QICK 0.2.436 的 `AveragerProgramV2(soccfg, reps, final_delay, ...)` 要求明填 `reps` 與 `final_delay`，`acquire(soc, rounds=1, ...)` 則預設一個 round。
 - GUI 表單在 `form.py` 給操作起始值，維持現況。多數是 `reps=1000`、`rounds=10`、`relax_delay` 為 5 倍 T1；14 個 `relax_delay` 固定為 1.0 的表單維持原值。
+- 有對應一般實驗的讀出鏈實驗，脈衝、讀出與掃描參數的生成規則一致：校準來源、缺值處理、範圍、點數、Reps、Rounds 與 Detune ratio 沿用同一規則。Reset、Relax delay 與提早停止可以不同。
 
 **檢查。** 範圍用 annotation 的 `ge`／`le`。其他檢查，例如 `model_validator` 或跨欄位條件，只在使用者要求時加，需要時先問。使用者 2026-11-02 裁定：「我不喜歡我沒有要求的檢查」、「如果要檢查，也是Form透過annotation的ge/le檢查」。
 

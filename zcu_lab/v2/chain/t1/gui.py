@@ -20,10 +20,10 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.resources.entry import RoleResolutionError
 
+from zcu_lab.v2.chain.report import FittedValueReport
 from zcu_lab.v2.support.flux import record_flux_frame
 from zcu_lab.v2.support.measure.record_frame import captured_qubit_flux
 
-from ._report import FittedValueReport
 from .core import (
     ReadoutChainT1Analysis,
     ReadoutChainT1Cfg,

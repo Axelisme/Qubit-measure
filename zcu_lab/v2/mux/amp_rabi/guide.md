@@ -12,7 +12,7 @@ Bind the `mux` alias to a `group/mux` with matching qubits and resonators in rea
 
 **Tones** chooses what to edit. **Participants** takes a nonempty list of unique zero-based positions in run order, e.g. `[2, 0]`. It selects both drives and emitted readout tones. The `participants` alias seeds those positions; if absent, unbound, or empty, the form starts with all tones. Editing the selection preserves tone values. Fill required pulse and sweep fields for any newly selected tone, using distinct drive generators separate from readout.
 
-Under **Tones → Gain**, choose **Start** and **Stop** within −1 to 1. Stop starts at `min(1.0, 1.2 × x180 gain)`; set it explicitly if the x180 calibration is missing. Sweep through the expected first inversion; **Expts** is shared, but each tone has its own gain range. Set **Skip points** only if you have a reason to exclude the first measured gains; fit needs at least six finite points afterward.
+Under **Tones → Gain**, **Start** and **Stop** default to −0.3 and 1.0 for each initial participant, even without a stored X180 gain. Edit either endpoint within −1 to 1 to sweep through the expected first inversion. **Expts** is shared, but each tone has its own gain range. Set **Skip points** only if you have a reason to exclude the first measured gains; fit needs at least six finite points afterward.
 
 In `mux_amp_rabi`, omitted inputs retain settings. Null `participants`, `sweeps` (clears all bounds) or `n` leaves missing required values at the pre-Run readiness check unless an override fills them. Null `skip` is rejected by Analyze, after acquisition. See the [mux recipe inputs](../../../recipes/mux-guide.md#mux_amp_rabi).
 
@@ -24,4 +24,11 @@ Bars in Live and Analyze are shot SEM: the projected shot sample standard deviat
 
 ## Next step
 
-Writeback proposes π/π2 gains in copies of the Run pulse, separate x180/x90 module references, and `ext.pi_product = π gain × source pulse length`. The pulse copies need the captured source cfg; compare their waveform and uncertainty before adopting them. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).
+For each qubit, Writeback proposes copies of its Run pulse with fitted π and
+π/2 gains, separate `x180` and `x90` references, and
+`ext.pi_product = fitted π gain × source pulse length`. A fitted gain above
+full scale (1) omits only that qubit's corresponding pulse and slot. Analyze
+still shows the graph and fitted gains. That qubit's `pi_product` is still
+proposed, with a note if its π gain exceeds full scale. Compare the pulse
+waveform and uncertainty before applying. For shared controls see
+[zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).

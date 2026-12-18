@@ -6,6 +6,7 @@ from typing import TypeAlias
 
 from pydantic import BaseModel, Field
 from zcu_tools.analysis.fitting import FitQuality
+from zcu_tools.cfg_model import DAC_FULL_SCALE_GAIN
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -71,13 +72,15 @@ def _AmpRabi_analyze(
 def _AmpRabi_get_writeback_items(
     req: WritebackRequest[AmpRabiRunResult, AmpRabiAnalysis],
 ) -> Sequence[WritebackItem]:
-    """Propose five independent calibrations from the captured source.
+    """Propose pulse, slot and gain-length calibrations from the captured source.
 
     req pairs the source RunRecord, fitted gains and captured ctx.parameters.
     With a cfg, return pulse-module proposals at qubit.pulses.pi_amp/pi2_amp,
     separate x180/x90 slot proposals containing their resolved library keys,
     and qubit.ext.pi_product = pi_amp * source waveform.length (a.u. * us).
-    Same-key slots are still proposed. Without cfg return no items.
+    A fitted gain above 1 omits that pulse and slot; pi_product still uses
+    the fitted pi gain and notes if it exceeds full scale. Same-key slots
+    are still proposed for eligible pulses. Without cfg return no items.
     Only module gains change; source cfg is not mutated. Missing capture,
     role resolution, non-scalar source length and conversion/asset faults
     fail explicitly. No hardware, live calibration reads or writes occur.
@@ -103,6 +106,8 @@ def _AmpRabi_get_writeback_items(
             "Pi/2 pulse",
         ),
     ):
+        if gain > DAC_FULL_SCALE_GAIN:
+            continue
         key = parameters.library_key(target)
         items.append(
             module_writeback(
@@ -124,6 +129,9 @@ def _AmpRabi_get_writeback_items(
             target_name="$qubit.ext.pi_product",
             description="Pi pulse gain times length (a.u. * µs)",
             proposed_value=result.pi_amp * length,
+            note="Pi gain exceeds full scale"
+            if result.pi_amp > DAC_FULL_SCALE_GAIN
+            else None,
         )
     )
     return items

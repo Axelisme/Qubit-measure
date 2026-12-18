@@ -7,11 +7,17 @@ from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.resources.entry.registry import ComponentRegistry
 
 from zcu_lab.components import register_all as register_components
+from zcu_lab.v2.chain.amp_rabi import gui as readout_chain_amp_rabi_gui
+from zcu_lab.v2.chain.len_rabi import gui as readout_chain_len_rabi_gui
 from zcu_lab.v2.chain.ro_optimize.auto import gui as readout_tune_auto_gui
 from zcu_lab.v2.chain.ro_optimize.freq import gui as readout_tune_freq_gui
 from zcu_lab.v2.chain.ro_optimize.freq_gain import gui as readout_tune_freq_gain_gui
 from zcu_lab.v2.chain.ro_optimize.length import gui as readout_tune_length_gui
 from zcu_lab.v2.chain.ro_optimize.power import gui as readout_tune_power_gui
+from zcu_lab.v2.chain.t1 import gui as readout_chain_t1_gui
+from zcu_lab.v2.chain.t2echo import gui as readout_chain_t2echo_gui
+from zcu_lab.v2.chain.t2ramsey import gui as readout_chain_t2ramsey_gui
+from zcu_lab.v2.chain.x180_t1 import gui as readout_chain_x180_t1_gui
 from zcu_lab.v2.fastflux.distortion.acc_phase import gui as acc_phase_gui
 from zcu_lab.v2.fastflux.distortion.freq import gui as distortion_freq_gui
 from zcu_lab.v2.fastflux.distortion.phase import gui as distortion_phase_gui
@@ -54,7 +60,6 @@ from zcu_lab.v2.onetone.flux_dep import gui as onetone_flux_dep_gui
 from zcu_lab.v2.onetone.freq import gui as onetone_freq_gui
 from zcu_lab.v2.onetone.power_dep import gui as onetone_power_dep_gui
 from zcu_lab.v2.onetone.range_find import gui as range_find_gui
-from zcu_lab.v2.readout_chain_t1 import gui as readout_chain_t1_gui
 from zcu_lab.v2.singleshot.ac_stark import gui as singleshot_ac_stark_gui
 from zcu_lab.v2.singleshot.amp_rabi import gui as singleshot_amp_rabi_gui
 from zcu_lab.v2.singleshot.check import gui as singleshot_check_gui
@@ -143,7 +148,27 @@ def register_all(
     # Keep each definition and its declaring module together.
     adapters: dict[str, tuple[object, ModuleType]] = {
         "lookback": (lookback_gui.DEFINITION, lookback_gui),
-        "readout_chain_t1": (readout_chain_t1_gui.DEFINITION, readout_chain_t1_gui),
+        "chain/amp_rabi": (
+            readout_chain_amp_rabi_gui.DEFINITION,
+            readout_chain_amp_rabi_gui,
+        ),
+        "chain/len_rabi": (
+            readout_chain_len_rabi_gui.DEFINITION,
+            readout_chain_len_rabi_gui,
+        ),
+        "chain/t2ramsey": (
+            readout_chain_t2ramsey_gui.DEFINITION,
+            readout_chain_t2ramsey_gui,
+        ),
+        "chain/t2echo": (
+            readout_chain_t2echo_gui.DEFINITION,
+            readout_chain_t2echo_gui,
+        ),
+        "chain/x180_t1": (
+            readout_chain_x180_t1_gui.DEFINITION,
+            readout_chain_x180_t1_gui,
+        ),
+        "chain/t1": (readout_chain_t1_gui.DEFINITION, readout_chain_t1_gui),
         "chain/ro_optimize/power": (
             readout_tune_power_gui.DEFINITION,
             readout_tune_power_gui,

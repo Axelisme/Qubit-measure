@@ -14,15 +14,11 @@ from pydantic import Field
 from zcu_tools.analysis.readout_chain_stats import (
     READOUT_CHAIN_STATISTICS,
     ReadoutChainSums,
-    readout_chain_round_sums,
 )
 from zcu_tools.analysis.readout_chain_t1 import (
     ReadoutChainT1PlotData,
-    ReadoutChainT1Sweep,
     fit_readout_chain_t1,
-    readout_chain_correlation,
 )
-from zcu_tools.analysis.readout_normalization import ReadoutNormalizer
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     Experiment,
@@ -34,26 +30,26 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
-from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 from zcu_tools.program.v2 import PulseReadout, SweepCfg, TimelineBuilder
+
+from zcu_lab.v2.chain.cycle import (
+    acquire_readout_chain,
+    append_readout_chain_cycle,
+)
+from zcu_lab.v2.chain.figures import draw_chain_transitions
+from zcu_lab.v2.chain.t1_wait import T1Sampling, add_t1_wait_sweep
 
 from ._report import ReadoutChainT1Analysis as ReadoutChainT1Analysis
 from ._report import report_readout_chain_t1, result_box
 
-_SEGMENTS = 8
-_REFERENCE_CYCLES = 1
-# Each buffer row holds the sums followed by block and adjacent-pair counts.
-_ACQUISITION_COLUMNS = READOUT_CHAIN_STATISTICS + 2
-
 
 class ReadoutChainT1Cfg(ConfigBase):
-    """Single-tone readout, linear wait sweep in µs, and acquisition counts.
+    """Single-tone readout, wait sweep in µs, and acquisition counts.
 
     readout configures all sixteen reads in a cycle. delay is the wait before
-    each pair. reps counts cycles per point per round; rounds counts repeated
+    each pair. sampling chooses linear points or points concentrated early in
+    the decay. reps counts cycles per point per round; rounds counts repeated
     acquisitions. Both counts must be positive. There is no inter-cycle wait.
     """
 
@@ -62,6 +58,13 @@ class ReadoutChainT1Cfg(ConfigBase):
         SweepCfg,
         FieldMeta(label="Wait before each read pair", unit="µs"),
     ]
+    sampling: Annotated[
+        T1Sampling,
+        FieldMeta(
+            label="Sampling",
+            description="Use linear spacing or concentrate points early in the decay.",
+        ),
+    ] = "linear"
     reps: Annotated[
         int,
         Field(gt=0),
@@ -164,8 +167,8 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             ),
             result_type=ReadoutChainT1Result,
             cfg_type=ReadoutChainT1Cfg,
-            cfg_schema_version="4.0",
-            tag="readout_chain_t1",
+            cfg_schema_version="4.1",
+            tag="chain/t1",
             result_builder=_restore_result,
             labber_layout="independent",
         )
@@ -183,63 +186,37 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         acquisition, invalid sweep and invalid scale errors propagate.
         Cancellation keeps the sums and counts of completed rounds.
         """
-        delays = sweep2array(cfg.delay, "time", {"soccfg": context.soccfg})
+        # 1. Set up the hardware sweep and the cycle of eight read pairs.
         builder = TimelineBuilder(
             context.soccfg, reps=cfg.reps, relax_delay=0.0, reps_innermost=True
         )
-        delay = builder.add_sweep("delay", cfg.delay)
+        sweep = add_t1_wait_sweep(
+            builder, cfg.delay, sampling=cfg.sampling, soccfg=context.soccfg
+        )
         readout = PulseReadout("readout", cfg.readout)
-        for _ in range(_SEGMENTS):
-            builder.delay(delay)
-            for _ in range(2):
-                builder.emit(readout)
-                # Advance past the pulse and post-delay without waiting for the ADC.
-                builder.delay_by_timeline()
-        program = builder.build()
 
-        fig, ax = context.plots.subplots(num="measurement")
+        def wait(_phase_deg: float) -> None:
+            sweep.append_wait()
+
+        append_readout_chain_cycle(builder, readout, wait)
+        # 2. Acquire and show correlation on the same axis that will be saved.
+        _, ax = context.plots.subplots(num="measurement")
         ax.set(
             title="Readout-chain T1",
             xlabel="Wait τ (µs)",
             ylabel="Read-pair correlation r(τ)",
         )
-        (measured,) = ax.plot([], [], "o", color="C0", label="Measured")
-        ax.legend(loc="upper right")
-
-        @context.plots.on_plot_thread
-        def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
-            correlation = readout_chain_correlation(_unpack_sums(data))
-            measured.set_data(delays, correlation.r)
-            ax.relim()
-            ax.autoscale_view()
-            return (measured,)
-
-        fig.show()
-
-        normalize = ReadoutNormalizer(reference_reps=_REFERENCE_CYCLES)
-
-        def round_sums(shots: ShotIQ, mask: NDArray[np.bool_]) -> NDArray[np.float64]:
-            if not mask.all():
-                raise ValueError("Readout-chain acquisition requires unmasked cycles")
-            statistics = readout_chain_round_sums(normalize(shots[cfg.readout.ro_ch]))
-            return np.column_stack(
-                (statistics.sums, statistics.block_counts, statistics.pair_counts)
-            ).astype(np.float64, copy=False)
-
-        buffer = SignalBuffer(
-            (len(delays), _ACQUISITION_COLUMNS), dtype=np.float64, on_update=update
+        statistics = acquire_readout_chain(
+            builder.build(),
+            sweep.delays_us,
+            readout_ch=cfg.readout.ro_ch,
+            rounds=cfg.rounds,
+            context=context,
+            ax=ax,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            sched.run_acquire_summed(
-                program,
-                context.soc,
-                rounds=cfg.rounds,
-                reducer=AdditiveShotReducer(round_sums, (_ACQUISITION_COLUMNS,)),
-            )
-        statistics = _unpack_sums(buffer.array)
         return ReadoutChainT1Result(
-            delays,
-            statistics.sums.copy(),
+            sweep.delays_us,
+            statistics.sums,
             statistics.block_counts,
             statistics.pair_counts,
         )
@@ -259,7 +236,7 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         del options
         data = source.result
         sums = ReadoutChainSums(data.sums, data.block_counts, data.pair_counts)
-        fit = fit_readout_chain_t1(ReadoutChainT1Sweep(data.delays, sums))
+        fit = fit_readout_chain_t1(data.delays, sums)
         report = report_readout_chain_t1(fit)
         plot = fit.plot
 
@@ -278,30 +255,21 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         # Each row of the transition matrix conditions on the state before the wait.
         states = "ge" if report.thermal_populations.f is None else "gef"
         for start, ax in enumerate((left, right)):
-            for end, state in enumerate(states):
-                color = ("tab:blue", "tab:red", "tab:green")[end]
-                ax.errorbar(
-                    plot.waits_us,
-                    plot.transition_probabilities[:, start, end],
-                    yerr=plot.transition_stderr[:, start, end],
-                    fmt="o",
-                    ms=4.5,
-                    color=color,
-                    alpha=0.35,
-                    label=f"P({state})" if start == 0 else None,
-                )
-                ax.plot(
-                    plot.line_waits_us,
-                    plot.transition_curve[:, start, end],
-                    color=color,
-                    zorder=3,
-                )
+            draw_chain_transitions(
+                ax,
+                plot.waits_us,
+                plot.transition_probabilities[:, start, :],
+                plot.transition_stderr[:, start, :],
+                plot.line_waits_us,
+                plot.transition_curve[:, start, :],
+            )
             ax.set(title=f"Starting in {states[start]}", xlabel="Wait τ (µs)")
             # relim includes the dots and curves, but not the error-bar collections.
             ax.relim()
         left.margins(y=0.1)
         left.set_ylabel("Population after the wait")
-        lower.legend(loc="outside upper center", ncols=len(states))
+        handles, labels = left.get_legend_handles_labels()
+        lower.legend(handles, labels, loc="outside upper center", ncols=len(states))
         _plot_correlation(fig, correlation, plot, report)
         fig.show()
         return report
@@ -436,11 +404,3 @@ def _correlation_ceiling(
         if first <= ceiling < last:
             ceiling = last
     return ceiling
-
-
-def _unpack_sums(data: NDArray[np.float64]) -> ReadoutChainSums:
-    # SignalBuffer starts at NaN; an untouched row has zero completed terms.
-    counts = np.nan_to_num(data[:, READOUT_CHAIN_STATISTICS:], nan=0.0).astype(np.int64)
-    return ReadoutChainSums(
-        data[:, :READOUT_CHAIN_STATISTICS], counts[:, 0], counts[:, 1]
-    )

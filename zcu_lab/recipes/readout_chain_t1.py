@@ -13,7 +13,8 @@ from zcu_tools.mcp.measure.recipe_api import (
     recipe,
 )
 
-from zcu_lab.v2.readout_chain_t1.core import ReadoutChainT1Analysis
+from zcu_lab.v2.chain.t1.core import ReadoutChainT1Analysis
+from zcu_lab.v2.chain.t1_wait import T1Sampling
 
 
 class ReadoutChainT1Inputs(RecipeInputs):
@@ -28,11 +29,15 @@ class ReadoutChainT1Inputs(RecipeInputs):
     )
     max_delay_us: float | None | Keep = Field(
         KEEP,
-        description="Set Wait before each read pair › Stop (µs), about 1.5 times the expected T1. Null is invalid.",
+        description="Set Wait before each read pair › Stop (µs), about 5 times the expected T1. Null is invalid.",
     )
     points: int | None | Keep = Field(
         KEEP,
         description="Set Wait before each read pair › Expts (count), endpoints included. Null is invalid.",
+    )
+    sampling: T1Sampling | None | Keep = Field(
+        KEEP,
+        description="Set Sampling: linear spaces waits evenly; decay concentrates points early. Null is invalid.",
     )
     reps: int | None | Keep = Field(
         KEEP,
@@ -68,11 +73,12 @@ async def readout_chain_t1(
     and their counts even if analysis has no result.
     """
     tab = session.open_tab(
-        "readout_chain_t1", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id
+        "chain/t1", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id
     )
     tab.select("readout", inputs.readout_ref)
     tab.set("delay.stop", inputs.max_delay_us)
     tab.set("delay.n", inputs.points)
+    tab.set("sampling", inputs.sampling)
     tab.set("reps", inputs.reps)
     tab.set("rounds", inputs.rounds)
     tab.apply_overrides(inputs.overrides)

@@ -27,7 +27,7 @@ Measure 接收 lab 注入的實驗定義，管理實驗與 workflow tabs。開�
 
 Primary 可用 `summary_lines(source)` 從保留的 `RunRecord` 產生有序文字，無內容回 `()`。[Analysis presentation](remote/README.md#analysis-presentation) 說明採集文字如何和 wire 的 native summary 分開，[R10](../../../../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要)說明該寫哪些資訊。
 
-摘要的成長上限是 [ADR-0072 所定的 O(log N)](../../../../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線)，N 為掃描點或 shots。回擬合結果、純量、小型固定大小的值，或每個 tone／qubit 一筆結果。Primary、Interactive 與 Post 發布前用 [`summarize_analysis`](summary.py) 驗證；違規保留舊 pane。檢查每個陣列或序列的 64 元素上限，不量測整個物件的成長率，不能用來代替作者遵守上限。Figures-only 的空摘要與尚無結果如何區分，見 [Analysis presentation](remote/README.md#analysis-presentation)。
+摘要的成長上限是 [ADR-0072 所定的 O(log N)](../../../../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線)，N 為掃描點或 shots。回擬合結果、純量、小型固定大小的值，或每個 tone／qubit 一筆結果。Primary、Interactive 與 Post 發布前用 [`summarize_analysis`](summary.py) 驗證；違規保留舊 pane。摘要將列舉成員換成其值，巢狀欄位也一樣；Save 與 RPC 共用此轉換。檢查每個陣列或序列的 64 元素上限，不量測整個物件的成長率，不能用來代替作者遵守上限。Figures-only 的空摘要與尚無結果如何區分，見 [Analysis presentation](remote/README.md#analysis-presentation)。
 
 ## Owners
 
