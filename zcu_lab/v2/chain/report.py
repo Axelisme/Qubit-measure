@@ -5,7 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, field_validator
 from zcu_tools.analysis.readout_chain import ReadoutChainReadout, ReadoutChainStatus
 
-from zcu_lab.v2.support.readout_chain_figures import chain_status_text
+from zcu_lab.v2.chain.figures import chain_status_text
 
 
 class FittedValueReport(BaseModel):

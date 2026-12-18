@@ -61,15 +61,17 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 ### 讀出鏈的共用取數與位數
 
-[`support.readout_chain`](support/readout_chain.py) 把實驗提供的操作與兩次相同讀出排成八段 cycle。它接收各實驗已量化的掃描座標，負責正規化、逐輪累加及即時相關圖。各實驗仍決定掃描軸和操作。
+[`chain.cycle`](chain/cycle.py) 把實驗提供的操作與兩次相同讀出排成八段 cycle。它接收各實驗已量化的掃描座標，負責正規化、逐輪累加及即時相關圖。各實驗仍決定掃描軸和操作。
 
-[`support.readout_chain_figures`](support/readout_chain_figures.py) 把結果框的值取三位有效數字，標準誤寫到同一位，太小會顯示零。標準誤大於值的絕對值時，改由標準誤的三位有效數字決定末位；若非零值會剩不到兩位，只有值多寫到兩位。超出一般十進位顯示範圍時用科學記號。寫回與 MCP 保留原始數值。
+[`chain.figures`](chain/figures.py) 把結果框的值取三位有效數字，標準誤寫到同一位，太小會顯示零。標準誤大於值的絕對值時，改由標準誤的三位有效數字決定末位；若非零值會剩不到兩位，只有值多寫到兩位。超出一般十進位顯示範圍時用科學記號。寫回與 MCP 保留原始數值。
 
 ### 脈衝讀出鏈的分析圖
 
-[`draw_pulsed_chain_fit`](support/readout_chain_figures.py) 畫從 g 開始的轉移機率。每個掃描點畫固定讀出參數下的標準誤，擬合線畫在點上。縱軸固定 −0.05 到 1.05，結果框及圖例分別在圖外右上和右下。從 e 開始的轉移也參與擬合與 `J/dof`，但不畫在圖上。
+讀出鏈家族提供 [`draw_pulsed_chain_fit`](chain/figures.py) 作為可選工具。它畫從 g 開始的轉移機率，每個掃描點附固定讀出參數下的標準誤，擬合線畫在點上。縱軸固定 −0.05 到 1.05，結果框及圖例分別在圖外右上和右下。從 e 開始的轉移也參與擬合與 `J/dof`，但不畫在圖上。
 
-振幅與長度 Rabi 使用 [`draw_rabi_markers`](support/readout_chain_figures.py) 以深灰虛線標 π、點線標 π/2，並各畫 ±1 標準誤的陰影帶。橫軸納入掃描範圍外的標線。圖例標出「π」與「π/2」，數值留在結果框。
+每個實驗在自己的 `core.py` 選擇是否使用這個版面。要自訂時，可以用 [`draw_chain_transitions`、`place_chain_result_box` 與 `place_chain_legend`](chain/figures.py) 組圖，也可自行安排各部分的位置。
+
+振幅與長度 Rabi 使用 [`draw_rabi_markers`](chain/figures.py) 以深灰虛線標 π、點線標 π/2，並各畫 ±1 標準誤的陰影帶。橫軸納入掃描範圍外的標線。圖例標出「π」與「π/2」，數值留在結果框。
 
 ### T1 讀出鏈的圖例與結果框
 

@@ -4,8 +4,10 @@ from collections.abc import Sequence
 from decimal import Decimal
 
 import numpy as np
+from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.container import ErrorbarContainer
+from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 from matplotlib.offsetbox import AnchoredText
 from numpy.typing import NDArray
@@ -137,6 +139,41 @@ def draw_rabi_markers(ax: Axes, pi: FittedValue, pi2: FittedValue) -> list[Line2
     return handles
 
 
+def place_chain_result_box(ax: Axes, lines: Sequence[str]) -> AnchoredText:
+    """Add formatted text lines in a box outside the axes at the top right.
+
+    Draw one line per string and return the attached box so the caller can
+    customize it. Use constrained layout to make room for the box.
+    """
+    note = AnchoredText(
+        "\n".join(lines),
+        loc="upper left",
+        bbox_to_anchor=(1.01, 1),
+        bbox_transform=ax.transAxes,
+        prop={"size": 10},
+        borderpad=0,
+    )
+    note.patch.set(facecolor="white", edgecolor="0.8")
+    ax.add_artist(note)
+    return note
+
+
+def place_chain_legend(
+    ax: Axes, handles: Sequence[Artist | tuple[Artist, ...]]
+) -> Legend:
+    """Add and return a legend outside the axes at the bottom right.
+
+    Pass labeled handles in display order. Use constrained layout to make
+    room for the legend. The caller decides which artists to include.
+    """
+    return ax.legend(
+        handles=handles,
+        loc="lower left",
+        bbox_to_anchor=(1.01, 0),
+        borderaxespad=0,
+    )
+
+
 def draw_pulsed_chain_fit(
     ax: Axes,
     fit: PulsedChainFit,
@@ -144,11 +181,13 @@ def draw_pulsed_chain_fit(
     *,
     marker_handles: Sequence[Line2D] = (),
 ) -> None:
-    """Draw the g-origin transitions and diagnostics beside one constrained-layout axes.
+    """Optionally draw the g-origin fit and diagnostics on a constrained-layout axes.
 
-    Set the experiment title and x label on ax. Pass the analysis fit and the
-    experiment-specific, formatted lines to place before the shared diagnostics.
-    Pass any already drawn marker lines to include them in the legend.
+    Set the experiment title and x label on ax. Pass the fit and formatted
+    result lines, followed in the box by shared diagnostics. Include any
+    already drawn Rabi marker lines in the legend via marker_handles.
+    A core can instead compose its own layout with draw_chain_transitions,
+    draw_rabi_markers, place_chain_result_box and place_chain_legend.
     """
     plot = fit.plot
     handles = draw_chain_transitions(
@@ -164,20 +203,6 @@ def draw_pulsed_chain_fit(
     ax.set(ylabel="Transition probability", ylim=(-0.05, 1.05))
     status = chain_status_text(fit.status, converged=fit.converged)
     diagnostics = chain_diagnostic_lines(status, fit.j_per_dof, fit.f_visibility)
-    note = AnchoredText(
-        "\n".join((*result_lines, *diagnostics)),
-        loc="upper left",
-        bbox_to_anchor=(1.01, 1),
-        bbox_transform=ax.transAxes,
-        prop={"size": 10},
-        borderpad=0,
-    )
-    note.patch.set(facecolor="white", edgecolor="0.8")
-    ax.add_artist(note)
+    place_chain_result_box(ax, (*result_lines, *diagnostics))
     model = Line2D([], [], color="0.3", label="Model fit")
-    ax.legend(
-        handles=[*handles, model, *marker_handles],
-        loc="lower left",
-        bbox_to_anchor=(1.01, 0),
-        borderaxespad=0,
-    )
+    place_chain_legend(ax, [*handles, model, *marker_handles])

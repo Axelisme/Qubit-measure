@@ -4,13 +4,13 @@ from pydantic import BaseModel, ConfigDict
 from zcu_tools.analysis.readout_chain import ReadoutChainStatus
 from zcu_tools.analysis.readout_chain_t1 import T1B_DISPLAY_SHARE, ReadoutChainT1Fit
 
-from zcu_lab.v2.support.readout_chain_figures import (
+from zcu_lab.v2.chain.figures import (
     chain_diagnostic_lines,
     chain_status_text,
     format_chain_scalar,
     format_chain_value,
 )
-from zcu_lab.v2.support.readout_chain_report import (
+from zcu_lab.v2.chain.report import (
     FDetectionReport,
     FittedValueReport,
     ReadoutReport,

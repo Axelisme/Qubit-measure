@@ -16,8 +16,8 @@ from zcu_tools.gui.app.measure.adapter import (
 )
 from zcu_tools.plotting.plots import Plots
 
+from zcu_lab.v2.chain.report import FittedValueReport
 from zcu_lab.v2.support.measure.writeback_helpers import module_writeback
-from zcu_lab.v2.support.readout_chain_report import FittedValueReport
 
 from .core import (
     ReadoutChainLenRabiAnalysis,

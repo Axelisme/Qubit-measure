@@ -14,7 +14,7 @@ from zcu_tools.mcp.measure.recipe_api import (
 )
 
 from zcu_lab.v2.chain.t1.core import ReadoutChainT1Analysis
-from zcu_lab.v2.support.readout_chain_t1 import T1Sampling
+from zcu_lab.v2.chain.t1_wait import T1Sampling
 
 
 class ReadoutChainT1Inputs(RecipeInputs):

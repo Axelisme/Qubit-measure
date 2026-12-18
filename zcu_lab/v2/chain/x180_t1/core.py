@@ -20,23 +20,23 @@ from zcu_tools.experiment.records import RunRecord
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, SweepCfg, TimelineBuilder
 
-from zcu_lab.v2.support.readout_chain import (
+from zcu_lab.v2.chain.cycle import (
     acquire_readout_chain,
     append_readout_chain_cycle,
 )
-from zcu_lab.v2.support.readout_chain_figures import (
+from zcu_lab.v2.chain.figures import (
     draw_pulsed_chain_fit,
     format_chain_value,
 )
-from zcu_lab.v2.support.readout_chain_report import (
+from zcu_lab.v2.chain.report import (
     FittedValueReport,
     PulsedChainAnalysis,
 )
-from zcu_lab.v2.support.readout_chain_storage import (
+from zcu_lab.v2.chain.storage import (
     chain_stat_variables,
     load_chain_statistics,
 )
-from zcu_lab.v2.support.readout_chain_t1 import T1Sampling, add_t1_wait_sweep
+from zcu_lab.v2.chain.t1_wait import T1Sampling, add_t1_wait_sweep
 
 _TITLE = "Readout-chain X180 T1"
 _DELAY_LABEL = "Relaxation delay (µs)"

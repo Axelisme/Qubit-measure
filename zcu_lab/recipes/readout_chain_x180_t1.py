@@ -13,8 +13,8 @@ from zcu_tools.mcp.measure.recipe_api import (
     recipe,
 )
 
+from zcu_lab.v2.chain.t1_wait import T1Sampling
 from zcu_lab.v2.chain.x180_t1.core import ReadoutChainX180T1Analysis
-from zcu_lab.v2.support.readout_chain_t1 import T1Sampling
 
 
 class ReadoutChainX180T1Inputs(RecipeInputs):
