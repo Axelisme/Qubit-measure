@@ -257,6 +257,114 @@ def test_folded_gate_with_bath_transfer_is_invariant_to_time_origin():
     np.testing.assert_allclose(outputs[0], outputs[1], rtol=0, atol=1e-6)
 
 
+def _period_origin_deltas(
+    baseline: NDArray[np.complex128], shifted: NDArray[np.complex128]
+) -> tuple[float, float]:
+    # Project onto the computational subspace without renormalizing leakage.
+    delta = (shifted - baseline).reshape(-1, 4, *baseline.shape[-2:])[..., :2, :2]
+    zero, one, plus, plus_i = np.moveaxis(delta, 1, 0)
+    mixed = (zero + one) / 2
+    coherence = (plus - mixed) + 1j * (plus_i - mixed)
+    survival = np.trace(zero + one, axis1=-2, axis2=-1).real
+    process_overlap = (
+        zero[:, 0, 0].real + one[:, 1, 1].real + 2 * coherence[:, 0, 1].real
+    )
+    fidelity = np.max(np.abs(survival + process_overlap)) / 6
+    witness = np.array([1, 1j]) / np.sqrt(2)
+    witness_delta = witness.conj() @ delta @ witness
+    population = np.max(np.abs(delta.diagonal(axis1=-2, axis2=-1)))
+    return float(fidelity), float(max(population, np.max(np.abs(witness_delta))))
+
+
+@pytest.mark.parametrize("case", ["isolated", "weak_relaxation", "multilevel_default"])
+def test_folded_period_table_is_invariant_to_time_origin(case: str):
+    multilevel = case == "multilevel_default"
+    energies = [0.0, 1.125, 2.05, 2.75, 3.6] if multilevel else [0.0, 3.0]
+    levels = len(energies)
+    coupling = 0.02 if multilevel else 0.25
+    side = np.sqrt(np.arange(1, levels))
+    drive = (coupling * (np.diag(side, 1) + np.diag(side, -1))).astype(complex)
+    rates = (
+        np.diag(1e-4 * side**2, -1)
+        if case != "isolated"
+        else np.zeros((levels, levels))
+    )
+    model = SecularModel(
+        (0,),
+        "folded-period-origin",
+        np.array(energies),
+        np.eye(levels, dtype=complex),
+        tuple(SecularDrive(port, drive, np.zeros_like(drive)) for port in ("a", "b")),
+        rates,
+        np.zeros_like(rates),
+    )
+    states = np.zeros((4, levels), dtype=complex)
+    states[:, :2] = [[1, 0], [0, 1], [1, 1], [1, 1j]]
+    states[2:] /= np.sqrt(2)
+    initial = states[:, :, None] * states[:, None, :].conj()
+    if multilevel:
+        duration, shift = 400.0, 137.0
+        frequency = np.repeat(np.linspace(1.10, 1.16, 12), 4)
+        samples = [0.2, 1.0]
+        initial = np.tile(initial, (12, 1, 1))
+    else:
+        duration, shift = 64.0, 0.25
+        frequency = np.full(4, 1.125)
+        samples = [0.97, 1.0]
+    envelope = EnvelopeSpec("sampled", np.array(samples), np.array([0.0, duration]))
+    count = len(initial)
+    first = replace(
+        track(count, envelope, start=160.0, duration=duration),
+        port="a",
+        frequency_ghz=frequency,
+        phase_rad=np.full(count, 0.05),
+    )
+
+    def timeline(start: float, phase_shift: float):
+        pulse = replace(
+            first,
+            start_ns=first.start_ns + start,
+            phase_rad=first.phase_rad + 2 * np.pi * frequency * phase_shift,
+        )
+        return replace(
+            batch(count),
+            tracks=(pulse, replace(pulse, port="b")),
+            start_ns=pulse.start_ns,
+            end_ns=pulse.start_ns + duration,
+            initial_densities=initial,
+        )
+
+    baseline, translated = timeline(0.0, 0.0), timeline(-shift, shift)
+    with (
+        closing(ModelSource(initial[0], lambda _: model)) as src,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+
+        def evolve(inputs, families, family, budget):
+            result = routing.evolve(
+                engine, src, (inputs,), families=families, budget=budget
+            )
+            assert result.paths.segments_by_kernel == {family: count}
+            assert not result.paths.guard_failed_by_family
+            return result.densities
+
+        direct = ("t4", "dop853")
+        direct_baseline = evolve(baseline, direct, "dop853", 1e-9)
+        direct_shifted = evolve(translated, direct, "dop853", 1e-9)
+        np.testing.assert_allclose(direct_baseline, direct_shifted, rtol=0, atol=1e-9)
+
+        families = None if multilevel else ("t4", "period_table")
+        before = evolve(baseline, families, "period_table", 1e-2)
+        after = evolve(translated, families, "period_table", 1e-2)
+        fidelity, probability = _period_origin_deltas(before, after)
+        assert fidelity <= 1e-8 and probability <= 1e-6, (fidelity, probability)
+
+        if case == "isolated":
+            rotated = evolve(timeline(0.0, shift), families, "period_table", 1e-2)
+            fidelity, probability = _period_origin_deltas(before, rotated)
+            assert fidelity > 1e-8 or probability > 1e-6, (fidelity, probability)
+
+
 def test_complex_scaled_samples_on_the_same_clock_admit_a_shaped_family():
     timeline = replace(batch(1), tracks=_sampled_pair())
 
