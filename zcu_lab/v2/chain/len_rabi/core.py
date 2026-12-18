@@ -26,6 +26,7 @@ from zcu_lab.v2.support.readout_chain import (
 )
 from zcu_lab.v2.support.readout_chain_figures import (
     draw_pulsed_chain_fit,
+    draw_rabi_markers,
     format_chain_value,
 )
 from zcu_lab.v2.support.readout_chain_report import (
@@ -204,8 +205,9 @@ class ReadoutChainLenRabiExp(
         *,
         plots: Plots,
     ) -> ReadoutChainLenRabiAnalysis:
-        """Fit π and π/2 lengths and show g-origin transitions, even without a source cfg.
+        """Fit π and π/2 lengths, even without a source cfg.
 
+        Mark both estimates with ±1 standard error on the g-origin transition plot.
         Analysis has no options. Invalid input or a numerical failure propagates.
         A fit that stops without convergence still reports estimates and status.
         """
@@ -221,6 +223,7 @@ class ReadoutChainLenRabiExp(
         # 2. Compare the measured transition probabilities with the fitted Rabi curve.
         fig, ax = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
         ax.set(title=_TITLE, xlabel=_LENGTH_LABEL)
+        markers = draw_rabi_markers(ax, fit.pi_len_us, fit.pi2_len_us)
         draw_pulsed_chain_fit(
             ax,
             fit,
@@ -229,6 +232,7 @@ class ReadoutChainLenRabiExp(
                 f"π/2 length = {format_chain_value(report.pi2_len_us.estimate, report.pi2_len_us.stderr, 'µs')}",
                 f"Rabi frequency = {format_chain_value(report.rabi_freq_mhz.estimate, report.rabi_freq_mhz.stderr, 'MHz')}",
             ],
+            marker_handles=markers,
         )
         fig.show()
         return report

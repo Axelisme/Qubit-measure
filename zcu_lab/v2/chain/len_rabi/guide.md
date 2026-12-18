@@ -34,7 +34,8 @@ those limits are not pulse fidelity.
 
 The fit reports **π length**, **π/2 length**, and **Rabi frequency**. A
 fixed phase accounts for the smaller rotation during the ramps, so both
-lengths include the correction. `J/dof` compares model disagreement with
+lengths include the correction. Read both lengths in the result box and check the
+[π and π/2 markers](../../README.md#脈衝讀出鏈的分析圖) against the measured points. `J/dof` compares model disagreement with
 statistical uncertainty; values much above one suggest a poor fit. In a
 three-state fit, `f visibility V` is the distance from f to the g–e segment
 in noise standard deviations.

@@ -9,7 +9,7 @@ from matplotlib.container import ErrorbarContainer
 from matplotlib.lines import Line2D
 from matplotlib.offsetbox import AnchoredText
 from numpy.typing import NDArray
-from zcu_tools.analysis.readout_chain import ReadoutChainStatus
+from zcu_tools.analysis.readout_chain import FittedValue, ReadoutChainStatus
 from zcu_tools.analysis.readout_chain_pulsed import PulsedChainFit
 
 
@@ -116,13 +116,39 @@ def draw_chain_transitions(
     return handles
 
 
+def draw_rabi_markers(ax: Axes, pi: FittedValue, pi2: FittedValue) -> list[Line2D]:
+    """Mark π and π/2 with lines and ±1 standard-error bands.
+
+    Pass estimates and standard errors in the axes' x unit. Return the two
+    labeled lines for the legend. Leave x limits to Matplotlib autoscaling.
+    """
+    color = "0.25"
+    handles = []
+    for pulse, label, linestyle in ((pi, "π", "--"), (pi2, "π/2", ":")):
+        handles.append(
+            ax.axvline(pulse.estimate, color=color, ls=linestyle, label=label)
+        )
+        ax.axvspan(
+            pulse.estimate - pulse.stderr,
+            pulse.estimate + pulse.stderr,
+            color=color,
+            alpha=0.2,
+        )
+    return handles
+
+
 def draw_pulsed_chain_fit(
-    ax: Axes, fit: PulsedChainFit, result_lines: Sequence[str]
+    ax: Axes,
+    fit: PulsedChainFit,
+    result_lines: Sequence[str],
+    *,
+    marker_handles: Sequence[Line2D] = (),
 ) -> None:
     """Draw the g-origin transitions and diagnostics beside one constrained-layout axes.
 
     Set the experiment title and x label on ax. Pass the analysis fit and the
     experiment-specific, formatted lines to place before the shared diagnostics.
+    Pass any already drawn marker lines to include them in the legend.
     """
     plot = fit.plot
     handles = draw_chain_transitions(
@@ -150,7 +176,7 @@ def draw_pulsed_chain_fit(
     ax.add_artist(note)
     model = Line2D([], [], color="0.3", label="Model fit")
     ax.legend(
-        handles=[*handles, model],
+        handles=[*handles, model, *marker_handles],
         loc="lower left",
         bbox_to_anchor=(1.01, 0),
         borderaxespad=0,

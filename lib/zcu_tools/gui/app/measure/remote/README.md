@@ -132,7 +132,7 @@ Workflow operation wire 只投影 operation 身分、時間、outcome、reason�
 
 Primary 另可回有序 `presentation.summary_lines`，無文字省略欄位。它與 GUI 由同一次發布取得，不進 native `summary`、`RunMetadata` 或 [Workflow operation facts](#workflow-operation-facts)。採集文字的內容由 [Figure style 的 R10](../../../../../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要) 規定。
 
-分析 summary 使用 [`summarize_analysis`](../summary.py)，不改實驗的 key 或從圖名猜元素。非有限值在 summary 用 null，路徑與 `non_finite` 原因回 `invalid`，歷史檔不保存這份 `invalid`。已發布的 figures-only 結果回 `summary: {}`，沒有結果回 `summary: null`。
+分析 summary 使用 [Measure 的共用摘要轉換](../README.md#immutable-definition-values)，不改實驗的 key 或從圖名猜元素。非有限值在 summary 用 null，路徑與 `non_finite` 原因回 `invalid`，歷史檔不保存這份 `invalid`。已發布的 figures-only 結果回 `summary: {}`，沒有結果回 `summary: null`。
 
 ## Completion and provenance
 

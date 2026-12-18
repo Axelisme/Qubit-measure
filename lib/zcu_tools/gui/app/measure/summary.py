@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, is_dataclass
+from enum import Enum
 from math import isfinite
 from typing import Literal
 
@@ -42,13 +43,14 @@ def summarize_analysis(result: object) -> AnalysisSummary:
     The root must be a dataclass instance, pydantic model or string-key Mapping.
     Other roots raise TypeError naming the root type and path ``summary``.
     Nested dataclasses, pydantic models and mappings become objects. Nested
-    lists, tuples and numpy arrays become lists. Numpy scalars become JSON
-    scalars, and complex numbers become real/imag objects. Non-finite numbers
-    become null with a SummaryIssue. Custom serializers and to_summary_dict
-    are never called. Unsupported nested values or non-string keys raise
-    TypeError naming their path. Each list, tuple or non-scalar numpy array
-    may contain at most MAX_SUMMARY_ELEMENTS (64) flattened elements; larger
-    values raise ValueError with the path, count and limit. Scalar arrays are
+    lists, tuples and numpy arrays become lists. Enum members project as their
+    underlying values. Numpy scalars become JSON scalars, and complex numbers
+    become real/imag objects. Non-finite numbers become null with a SummaryIssue.
+    Custom serializers and to_summary_dict are never called. Unsupported nested
+    values or non-string keys raise TypeError naming their path. Each list,
+    tuple or non-scalar numpy array may contain at most MAX_SUMMARY_ELEMENTS
+    (64) flattened elements; larger values raise ValueError with the path,
+    count and limit. Scalar arrays are
     unaffected. This per-container check does not enforce the ADR-0072
     authoring rule that the overall summary grows at most as O(log N), where
     N is the number of scan points or shots. The input is not modified.
@@ -63,7 +65,9 @@ def summarize_analysis(result: object) -> AnalysisSummary:
 
 def _numpy_value(value: object) -> object:
     if isinstance(value, np.ndarray):
-        return value.tolist()
+        value = value.tolist()
+    if isinstance(value, Enum):
+        value = value.value
     # Extended-precision numpy scalars keep their numpy type after item().
     if isinstance(value, np.floating):
         return float(value)

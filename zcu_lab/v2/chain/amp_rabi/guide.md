@@ -32,7 +32,8 @@ The fit lets the flip-probability limits vary to absorb pulse imperfections;
 those limits are not pulse fidelity.
 
 The first positive maximum of `g → e` gives **π gain**. **π/2 gain** is half
-that value. `J/dof` is the weighted model residual per degree of freedom;
+that value. Read both gains in the result box and check the [π and π/2 markers](../../README.md#脈衝讀出鏈的分析圖)
+against the measured points. `J/dof` is the weighted model residual per degree of freedom;
 values much above one indicate more disagreement than the model's statistical
 errors predict. In three states, `f visibility V` gives the distance from f
 to the g–e segment in noise standard deviations.
