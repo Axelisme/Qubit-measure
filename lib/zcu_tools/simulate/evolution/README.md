@@ -188,7 +188,7 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 ### Facts and algorithm groups
 
-[Kernel 的分組與 spectral 重用](kernels/README.md#facts-與演算法分組)列 CF4 anchors、carrier workspace、Sambe 共用頻譜和 Floquet frame 的分組。CF4 anchor 座標不因快取冷暖或部分列拒收改變。
+[Kernel 的分組與 spectral 重用](kernels/README.md#facts-與演算法分組)列 CF4 anchors、carrier workspace、Sambe 共用頻譜和 Floquet frame 的分組，也說明單音 RWA 借用稀疏分區的壽命。CF4 anchor 座標不因快取冷暖或部分列拒收改變。
 
 ### Evolve-local preparations and caller reuse
 
@@ -200,7 +200,7 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 ## Algorithm ownership and reuse
 
-[Kernel 算法 owner](kernels/README.md#算法-owner)列共用浴的相干轉移、各 family 的對接方式和共用數值模組；[ADR-0078〈算法內聚，共用數值有單一 owner〉](../../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)定義跨模組責任；[剩餘浴遷移草稿](../../../../docs/adr/draft/evolution-routing-and-bath.md#共用-bath-owner)是後續範圍，不是已完成的路徑。
+[Kernel 算法 owner](kernels/README.md#算法-owner)列共用浴的相干轉移、各 family 的對接方式和共用數值模組；[ADR-0078〈算法內聚，共用數值有單一 owner〉](../../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)定義跨模組責任。
 
 ## Joint-Fock prototype
 

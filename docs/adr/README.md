@@ -75,7 +75,7 @@ ADR 的收錄、格式、草稿標記及引用方式見[文件規範](../documen
 ## 草稿
 
 - [模擬器另發安裝套件](draft/simulator-standalone-package.md)：查拆包前提及待定的發佈範圍；[不開 GUI 的現行用法](0097-simulation-environment.md#獨立模擬的組裝與清理)不屬於拆包提案。
-- [演化算法的剩餘共用浴遷移](draft/evolution-routing-and-bath.md)：查留用 family 接上共同浴的條件與順序。
+- [演化算法的共用浴遷移紀錄](draft/evolution-routing-and-bath.md)：查完成範圍及排除項。
 - [GUI 訂閱端的事件收合](draft/remote-event-coalescing.md)：同 tick 的畫面更新如何去重。
 - [共用 shutdown 逾時與 quiescence](draft/shutdown-quiescence.md)：擬讓共用 driver 處理逾時及無 handle 工作；[現行 Measure 關閉行為](0066-operation-lifecycle.md#shutdown-與-device-資源)另查。
 - [GUI 連線失敗與 factory 清理](draft/gui-device-disconnect.md)：查連線失敗時 registry 和 GUI factory 的清理責任；不涵蓋一般斷線。

@@ -99,6 +99,8 @@ FTF heralded 頻譜的加權轉移表總變差最多 `2.289e-5`。編譯雙讀 t
 
 ### Coherence transfer 的驗證入口
 
+各 family 如何取用共用浴，見 [Evolution kernel 的算法 owner](../simulate/evolution/kernels/README.md#算法-owner)。
+
 - 固定 flux 或連續 flux：見[取樣及常振幅驅動的密度與 Run 比較](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#driven-coherence-transfer-measurements)及[連續 flux 的場景與 Run 比較](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#continuous-flux-coherence-transfer-measurements)。
 - Floquet：[B2c 前後密度、關閉 transfer 與舊路徑步數的對照](../../../tools/data/family_pareto/README.md#單音-b2c-的機制診斷)、[單音完整 Run](../../../tools/data/family_pareto/README.md#單音完整-run)、[雙音 Floquet 重驗](../../../tools/data/family_pareto/README.md#雙音-floquet-重驗)及[雙音完整 Run 的覆蓋限制](../../../tools/data/family_pareto/README.md#雙音完整-run-覆蓋)分開判讀。
 

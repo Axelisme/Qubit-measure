@@ -3,16 +3,76 @@
 import numpy as np
 from numpy.typing import NDArray
 
-from ...baths import population_generator
-from ..kernel import SegmentTable
-from ..secular import ModelSource, SecularModel
+from ..kernel import KernelContext, SegmentTable
+from ..secular import SecularModel
 from ..state import transform_density
 from ._dyson_model import parameters
-from ._secular import coherence_decay
+from ._secular import SecularBathODE
+
+
+def _transfer_bound(
+    model: SecularModel,
+    bath: SecularBathODE,
+    plus: NDArray[np.complex128],
+    params: NDArray[np.float64],
+    initial: NDArray[np.complex128],
+    known_input: NDArray[np.bool_],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Bound the additional first/second-order population terms from recycling."""
+    size = len(initial)
+    # The absolute recycling column sum cannot exceed the pair loss: each
+    # jump contributes |a_i a_j| <= (|a_i|² + |a_j|²)/2. So each free
+    # coherence block is contractive in the flattened 1-norm. The population
+    # commutator then costs at most the largest drive strength in that block
+    # per unit of coherence 1-norm (the population difference has trace zero).
+    sideband_strength = 2 * np.pi * (abs(plus) + abs(plus.T))
+    block_drive = np.zeros(size**2)
+    for indices in bath.coupled_indices():
+        block_drive[indices] = sideband_strength.ravel()[indices].max()
+    source_weights = np.bincount(
+        bath.transfer_source,
+        weights=abs(bath.transfer_coefficient) * block_drive[bath.transfer_target],
+        minlength=size**2,
+    )
+    driven = np.flatnonzero(source_weights)
+    i, j = np.divmod(driven, size)
+    gain, duration = abs(params[:, 1]), params[:, 2]
+    populations = initial.diagonal().real
+    q = bath.population_generator
+    # For known inputs Q commutes with the stochastic population propagator,
+    # so ||Q p(0)||_1 bounds the entire population drift rate, even at equilibrium.
+    drift = np.where(
+        known_input, np.linalg.norm(q @ populations, 1), np.linalg.norm(q, 1)
+    )
+    d0 = np.where(known_input, abs(populations[i, None] - populations[j, None]), 1)
+    difference = np.minimum(1, d0 + drift * duration)
+    omega = 2 * np.pi * params[:, 0]
+    decay = -bath.coherence_decay[i, j] - 2j * np.pi * (
+        model.energies_ghz[i] - model.energies_ghz[j]
+    )
+    # Bound the scalar source coherence driven by the freely evolving
+    # population difference, by integration by parts or the plain time integral.
+    driven_coherence = np.zeros_like(difference)
+    for sign, amplitude in ((-1, abs(plus[j, i])), (1, abs(plus[i, j]))):
+        gap = abs(sign * 1j * omega - decay[:, None])
+        integral = np.full_like(difference, np.inf)
+        np.divide(2 * difference + drift * duration, gap, out=integral, where=gap > 0)
+        driven_coherence += (
+            2
+            * np.pi
+            * amplitude[:, None]
+            * gain
+            * np.minimum(duration * difference, integral)
+        )
+    c0 = np.where(known_input, abs(initial[i, j, None]), 0.5)
+    # Duhamel integrates recycling once and the population drive once.
+    weights = duration**2 / 2 * gain * source_weights[driven, None]
+    return np.sum(weights * c0, axis=0), np.sum(weights * driven_coherence, axis=0)
 
 
 def population_bound(
     model: SecularModel,
+    bath: SecularBathODE,
     port: int,
     params: NDArray[np.float64],
     initial: NDArray[np.complex128],
@@ -20,6 +80,7 @@ def population_bound(
 ) -> NDArray[np.float64]:
     """Return B2 for each (frequency GHz, gain, duration ns, phase rad) row.
 
+    bath must come from the same shifted model and include every transfer.
     initial is the full known density in this model's eigenbasis.
     known_input marks source or engine-certified prefix inputs; they use actual pair magnitudes
     abs(initial[i,j]) and the off-diagonal trace norm, without zeroing small
@@ -37,8 +98,8 @@ def population_bound(
     drive = model.drives[port]
     plus = (drive.in_phase_ghz - 1j * drive.quadrature_ghz) / 2
     minus = plus.conj().T
-    coherence_loss = coherence_decay(model)
-    q_matrix = population_generator(model.rates_per_ns)
+    coherence_loss = bath.coherence_decay
+    q_matrix = bath.population_generator
     q = float(np.linalg.norm(q_matrix, 1))
     q_inf = float(np.linalg.norm(q_matrix, np.inf))
     diagonal = np.zeros(len(params))
@@ -95,23 +156,31 @@ def population_bound(
             + np.linalg.norm(drive.quadrature_ghz, 2)
         )
     )
+    if bath.transfer_coefficient.size:
+        linear_margin, diagonal_margin = _transfer_bound(
+            model, bath, plus, params, initial, known_input
+        )
+        linear += linear_margin
+        diagonal += diagonal_margin
     return diagonal + np.minimum(linear, c * a) + c * a**2 / 2
 
 
 def accepts_population_bound(
     table: SegmentTable,
     rows: NDArray[np.int64],
-    source: ModelSource,
+    context: KernelContext,
     model: SecularModel,
+    bath: SecularBathODE,
     port: int,
-    budget: float,
 ) -> NDArray[np.bool_]:
     """Test B2 using only source or engine-certified known inputs, never workers.
 
+    bath must come from the same shifted model and include every transfer.
     No-drive shared prefixes retain their B2 exemption. Driven groups without
     a computed input use the arbitrary-input bound until the engine resolves
     their prefix. Basis conversion and scalar bounds do not evolve density.
     """
+    source, budget = context.source, context.budget
     params = parameters(table, rows)
     groups = table.prefix_group
     selected: dict[int | None, list[int]] = {}
@@ -132,6 +201,6 @@ def accepts_population_bound(
             initial = source.initial_density
         if not np.array_equal(model.eigenvectors, dc.eigenvectors):
             initial = transform_density(initial, dc.eigenvectors, model.eigenvectors)
-        bound = population_bound(model, port, params[positions], initial, known)
+        bound = population_bound(model, bath, port, params[positions], initial, known)
         accepted[positions] = bound + budget / 8 <= min(0.02, (1.5 * budget) ** (2 / 3))
     return accepted

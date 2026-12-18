@@ -16,12 +16,13 @@ from ._dyson_model import (
     commutator,
     constant_mask,
     drive_ratios,
+    factor_free_modes,
     free_populations,
     freeze,
-    generator,
     model_groups,
     parameters,
 )
+from ._secular import secular_bath_ode
 from ._workload_facts import model_keys
 
 _MAX_ONE_PHOTON_RATIO = 0.1
@@ -391,6 +392,7 @@ class _Entry:
     inverse: NDArray[np.complex128]
     couplings: tuple[NDArray[np.complex128], ...]
     conjugates: NDArray[np.int64]
+    coherence_indices: tuple[NDArray[np.int64], ...]
 
     @property
     def nbytes(self) -> int:
@@ -402,6 +404,7 @@ class _Entry:
                 self.inverse,
                 *self.couplings,
                 self.conjugates,
+                *self.coherence_indices,
             )
         )
 
@@ -482,34 +485,31 @@ def _advance_bound(
             shared=True,
         ),
     )
-    return _transform_modes(modes, entry.vectors, shape[-1]).reshape(shape)
+    return _map_density_rows(
+        modes, entry.vectors, shape[-1], entry.coherence_indices
+    ).reshape(shape)
+
+
+def _map_density_rows(
+    rows: NDArray[np.complex128],
+    transform: NDArray[np.complex128],
+    size: int,
+    coherence_indices: tuple[NDArray[np.int64], ...],
+) -> NDArray[np.complex128]:
+    result = _transform_modes(rows, transform, size)
+    for indices in coherence_indices:
+        # Fixed summation order per output, independent of worker batch size.
+        result[:, indices] = np.einsum(
+            "ij,nj->ni", transform[np.ix_(indices, indices)], rows[:, indices]
+        )
+    return result
 
 
 def _prepare_model(model: SecularModel) -> _Entry:
-    # Use the exact secular block structure instead of a dense eigensolve.
-    # Coherences already are eigenmodes; only the population Q needs factoring.
+    modes = factor_free_modes(model)
     size = len(model.energies_ghz)
-    free = generator(model)
     populations = np.arange(size) * (size + 1)
-    values = np.diag(free).copy()
-    vectors = np.eye(size**2, dtype=np.complex128)
-    try:
-        q, rotation = np.linalg.eig(free[np.ix_(populations, populations)])
-        values[populations] = q
-        vectors[np.ix_(populations, populations)] = rotation
-        # Normalized eigenvector columns imply sigma_min <= 1 <= sigma_max,
-        # so the coherence identity blocks cannot change this condition number.
-        if np.linalg.cond(rotation) > 1e10:
-            raise RuntimeError("Dyson population modes are ill-conditioned")
-        inverse = np.eye(size**2, dtype=np.complex128)
-        inverse[np.ix_(populations, populations)] = np.linalg.inv(
-            rotation.astype(np.complex128)
-        )
-    except np.linalg.LinAlgError as error:
-        raise RuntimeError("Dyson modal decomposition failed") from error
-    population_block = np.ix_(populations, populations)
-    population_vectors = vectors[population_block]
-    population_inverse = inverse[population_block]
+    blocks = (populations, *modes.coherence_indices)
     couplings = []
     for drive in model.drives:
         sidebands = []
@@ -517,22 +517,22 @@ def _prepare_model(model: SecularModel) -> _Entry:
             coupling = commutator(
                 (drive.in_phase_ghz - sign * 1j * drive.quadrature_ghz) / 2
             )
-            # W and its inverse are identity on coherences. Only population
-            # rows/columns change in W^-1 L(A) W; avoid two dense d² products.
-            coupling[populations] = population_inverse @ coupling[populations]
-            coupling[:, populations] = coupling[:, populations] @ population_vectors
+            # W^-1 L(A) W changes only the non-scalar rows/columns of W.
+            # The disjoint blocks avoid two dense d² matrix products.
+            for indices in blocks:
+                block = np.ix_(indices, indices)
+                coupling[indices] = modes.inverse[block] @ coupling[indices]
+                coupling[:, indices] = coupling[:, indices] @ modes.vectors[block]
             sidebands.append(coupling)
         couplings.append(freeze(np.stack(sidebands)))
-    # Adjoint swaps each coherence coordinate. Only population columns need
-    # modal projection, including complex-conjugate modes of a real Q. This
-    # also avoids ambiguous eigenvalue matching for repeated coherence roots.
-    conjugates = np.arange(size**2).reshape(size, size).T.ravel().copy()
-    conjugates[populations] = populations[
-        np.argmax(abs(population_inverse @ population_vectors.conj()), axis=0)
-    ]
-    conjugates.setflags(write=False)
+    modes.conjugates.setflags(write=False)
     return _Entry(
-        freeze(values), freeze(vectors), freeze(inverse), tuple(couplings), conjugates
+        freeze(modes.values),
+        freeze(modes.vectors),
+        freeze(modes.inverse),
+        tuple(couplings),
+        modes.conjugates,
+        modes.coherence_indices,
     )
 
 
@@ -543,16 +543,19 @@ def _advance(
     states: NDArray[np.complex128],
     budget: float,
 ) -> NDArray[np.complex128]:
-    modes = _transform_modes(
-        states.reshape(len(states), -1), entry.inverse, states.shape[-1]
+    modes = _map_density_rows(
+        states.reshape(len(states), -1),
+        entry.inverse,
+        states.shape[-1],
+        entry.coherence_indices,
     )
     pruning = np.r_[np.max(abs(entry.vectors), axis=0), budget]
     evolved = evaluate_dyson(
         params, entry.values, modes, entry.couplings[port], pruning
     )
-    return _transform_modes(evolved, entry.vectors, states.shape[-1]).reshape(
-        states.shape
-    )
+    return _map_density_rows(
+        evolved, entry.vectors, states.shape[-1], entry.coherence_indices
+    ).reshape(states.shape)
 
 
 class DysonKernel:
@@ -608,11 +611,12 @@ class DysonKernel:
         accepted = np.zeros(len(rows), dtype=np.bool_)
         active = np.flatnonzero(executable)
         for positions, model in model_groups(table, rows[active], source):
+            bath = secular_bath_ode(model, include_transfer=True)
             original = active[positions]
             for port in np.unique(table.tone_port[rows[original], 0]):
                 selected = original[table.tone_port[rows[original], 0] == port]
                 params = parameters(table, rows[selected])
-                one, two = drive_ratios(model, int(port), params)
+                one, two = drive_ratios(model, bath, int(port), params)
                 weak = one <= _MAX_ONE_PHOTON_RATIO
                 executable[selected] = weak
                 if not context.check_guard:
@@ -625,10 +629,10 @@ class DysonKernel:
                 accepted[selected] = accepts_population_bound(
                     table,
                     rows[selected],
-                    source,
+                    context,
                     model,
+                    bath,
                     int(port),
-                    budget,
                 )
         return GuardResult(
             accepted,

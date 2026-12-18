@@ -201,6 +201,16 @@ def validate_coherence_groups(
     return tuple(validated)
 
 
+def coherence_group_fingerprint(groups: tuple[CoherenceGroup, ...]) -> bytes:
+    """Hash exact grouped jump endpoints and complex amplitudes in model order."""
+    digest = sha256()
+    for group in groups:
+        digest.update(pack("<Q", len(group)))
+        for target, source, amplitude in group:
+            digest.update(pack("<QQdd", target, source, amplitude.real, amplitude.imag))
+    return digest.digest()
+
+
 @dataclass(frozen=True)
 class SecularModel:
     """One flux level's Lindblad model, in its own H0 eigenbasis.
@@ -316,14 +326,8 @@ class SecularModel:
                 f"{identity}:collapse:{len(self.energies_ghz)}:{digest.hexdigest()}"
             )
         if self.coherence_groups:
-            digest = sha256()
-            for group in self.coherence_groups:
-                digest.update(pack("<Q", len(group)))
-                for target, source, amplitude in group:
-                    digest.update(
-                        pack("<QQdd", target, source, amplitude.real, amplitude.imag)
-                    )
-            identity = f"{identity}:coherence_groups:{digest.hexdigest()}"
+            groups = coherence_group_fingerprint(self.coherence_groups)
+            identity = f"{identity}:coherence_groups:{groups.hex()}"
         return identity
 
 
@@ -483,9 +487,11 @@ class ModelSource:
     build: pure callable supplied by the model package; returns a SecularModel
         for each requested level. It owns physics/device-limit validation.
     expansion: optional exact fixed-coordinate flux Hamiltonian expansion.
-    slow_envelope_segments_per_period: strict positive integer subdivisions per
-        carrier period for midpoint plateau propagation, default 20. Immutable
-        numerical policy; invalid values raise ValueError at construction.
+    slow_envelope_segments_per_period: strict positive integer subdivisions
+        per carrier period for midpoint plateau propagation, default 20. The
+        kernel may take shorter steps to resolve drive curvature or grouped
+        bath transfer. This setting is immutable; invalid values raise
+        ValueError at construction.
     history: optional caller-owned RoutingHistory borrowed without clearing on
         close. None creates a source-owned history, cleared by close. Acquires
         sharing a history must serialize, even across sources and Engines.
@@ -536,7 +542,7 @@ class ModelSource:
 
     @property
     def slow_envelope_segments_per_period(self) -> int:
-        """Read-only positive midpoint subdivisions per carrier period, default 20."""
+        """Read-only carrier grid subdivisions per period, default 20."""
         return self._slow_envelope_segments_per_period
 
     def model(self, level: FluxLevel) -> SecularModel:

@@ -145,7 +145,7 @@ def _short_sampled_pair(case: AccuracyCase, count: int) -> TimelineBatch:
 
 
 @pytest.mark.parametrize(
-    "change", ["point", "duration", "rates", "dephasing", "phase", "gain"]
+    "change", ["point", "duration", "rates", "dephasing", "groups", "phase", "gain"]
 )
 def test_sampled_multitone_memo_requires_exact_probe_inputs(change: str) -> None:
     case = accuracy_case("joint_constant")
@@ -164,6 +164,11 @@ def test_sampled_multitone_memo_requires_exact_probe_inputs(change: str) -> None
         dephasing[0, 1] += 1e-5
         dephasing[1, 0] += 1e-5
         model = replace(model, dephasing_per_ns=dephasing)
+    elif change == "groups":
+        line = float(np.sqrt(1e-5))
+        model = replace(
+            model, coherence_groups=(((0, 1, complex(line)), (2, 3, 1j * line)),)
+        )
     elif change == "phase":
         changed = replace(
             changed, tracks=(replace(first, phase_rad=first.phase_rad + 0.125), second)
