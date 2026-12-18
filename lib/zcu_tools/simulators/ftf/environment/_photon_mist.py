@@ -12,10 +12,6 @@ PhotonTableLookup = Callable[
     [JointModel, tuple[Resonator, Resonator], int, float], PhotonTransitions
 ]
 
-# Leave margin for near-degenerate Floquet states that the bare mixing misses.
-_WEAK_LOSS_MARGIN = 100.0
-_FIRST_TABLE_AMPLITUDE = 0.5
-
 
 class PhotonMist:
     """Integrate the sum of both cavities' additional rates at fixed DC.
@@ -72,12 +68,8 @@ class PhotonMist:
         if cavity not in self._screens:
             self._screens[cavity] = self._screen(cavity)
         loss_per_photon, crossing = self._screens[cavity]
-        # The first table interval interpolates in amplitude, not photon count.
-        # Account for its larger inferred loss instead of extrapolating linearly
-        # in photons all the way to vacuum.
-        exposure = np.maximum(photons, _FIRST_TABLE_AMPLITUDE * np.sqrt(photons))
-        estimate = float(np.max((durations_ns @ exposure) * loss_per_photon))
-        return estimate * _WEAK_LOSS_MARGIN >= 1e-4 or crossing <= peak + 3 * sigma
+        estimate = float(np.max((durations_ns @ photons) * loss_per_photon))
+        return estimate >= 1e-4 or crossing <= peak + 3 * sigma
 
     def integrated_rates(
         self, photons: NDArray[np.float64], durations_ns: NDArray[np.float64]
