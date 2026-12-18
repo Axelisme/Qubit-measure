@@ -1,7 +1,6 @@
 """DC photon-induced transitions in a calibrated retained FTF basis."""
 
 import numpy as np
-
 from zcu_tools.simulators.ftf import physics
 
 
