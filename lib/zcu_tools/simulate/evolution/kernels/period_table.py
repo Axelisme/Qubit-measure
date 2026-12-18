@@ -4,8 +4,9 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.integrate import solve_ivp
 
+from .._carrier_fold import FoldedDrive
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
-from ..secular import SecularDrive, SecularModel
+from ..secular import SecularModel
 from ._period_table import (
     PeriodEntry,
     PeriodPlayback,
@@ -32,46 +33,50 @@ def _unitary_table(
     phases = 2 * np.pi * np.arange(16) / 16
     transform = 2 / 8 * np.cos(np.arange(8)[:, None] * angles)
     transform[0] /= 2
-    tables = []
     # A common energy shift is unobservable and reduces low-carrier ODE work.
     energies = model.energies_ghz
     h0 = np.diag(energies - (energies[0] + energies[-1]) / 2)
-    for drive in (model.drives[port],):
+    drive = model.drives[port]
+    fft_scale = 1 / 16
+    if isinstance(drive, FoldedDrive):
+        # Sample relative to the first folded line so clock translations
+        # do not rotate the physical lattice or its aliased harmonics.
+        phases -= drive.phase_rad
+        # Express the fit in the original theta coordinate used by playback.
+        # Match its FFT mode convention, including Nyquist at -8.
+        modes = np.fft.fftfreq(16, d=1 / 16)
+        fft_scale = np.exp(1j * modes[None, :, None, None] * drive.phase_rad) / 16
 
-        def rhs(
-            time: float,
-            flat: NDArray[np.complex128],
-            drive: SecularDrive = drive,
-        ) -> NDArray[np.complex128]:
-            z = amplitudes[:, None] * np.exp(
-                1j * (phases[None, :] + 2 * np.pi * frequency * time)
-            )
-            h = (
-                h0
-                + z.real[..., None, None] * drive.in_phase_ghz
-                + z.imag[..., None, None] * drive.quadrature_ghz
-            )
-            return (-2j * np.pi * (h @ flat.reshape(8, 16, size, size))).ravel()
+    def rhs(time: float, flat: NDArray[np.complex128]) -> NDArray[np.complex128]:
+        z = amplitudes[:, None] * np.exp(
+            1j * (phases[None, :] + 2 * np.pi * frequency * time)
+        )
+        h = (
+            h0
+            + z.real[..., None, None] * drive.in_phase_ghz
+            + z.imag[..., None, None] * drive.quadrature_ghz
+        )
+        return (-2j * np.pi * (h @ flat.reshape(8, 16, size, size))).ravel()
 
-        solution = solve_ivp(
-            rhs,
-            (0, 1 / abs(frequency)),
-            np.broadcast_to(np.eye(size, dtype=complex), (8, 16, size, size))
-            .copy()
-            .ravel(),
-            method="DOP853",
-            rtol=2e-11,
-            atol=2e-13,
-            max_step=1 / (32 * abs(frequency)),
-            t_eval=[1 / abs(frequency)],
-        )
-        if not solution.success:
-            raise RuntimeError(f"period table preparation: {solution.message}")
-        values = solution.y[:, -1].reshape(8, 16, size, size)
-        tables.append(
-            np.einsum("ab,bkij->akij", transform, np.fft.fft(values, axis=1) / 16)
-        )
-    return np.asarray(tables, dtype=np.complex128)
+    solution = solve_ivp(
+        rhs,
+        (0, 1 / abs(frequency)),
+        np.broadcast_to(np.eye(size, dtype=complex), (8, 16, size, size))
+        .copy()
+        .ravel(),
+        method="DOP853",
+        rtol=2e-11,
+        atol=2e-13,
+        max_step=1 / (32 * abs(frequency)),
+        t_eval=[1 / abs(frequency)],
+    )
+    if not solution.success:
+        raise RuntimeError(f"period table preparation: {solution.message}")
+    values = solution.y[:, -1].reshape(8, 16, size, size)
+    coefficients = np.einsum(
+        "ab,bkij->akij", transform, np.fft.fft(values, axis=1) * fft_scale
+    )
+    return np.asarray([coefficients], dtype=np.complex128)
 
 
 class PeriodTableKernel:
