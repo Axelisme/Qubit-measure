@@ -111,6 +111,17 @@ def test_photons_match_fields_without_a_regular_mode_basis(model, defective):
     )
 
 
+def test_shaped_photons_at_early_times_do_not_change_when_querying_a_longer_trace(
+    model,
+):
+    pulse = adc.ReadoutPulse(2, 20, 0.3j, 6.01, envelope=lambda ns: ns / 18)
+    prefix = np.array([0.0, 3.0, 4.7, 9.2, 12.0])
+    later = np.array([14.0, 20.0, 30.0])
+    short = adc.cavity_photons(model, (pulse,), prefix)
+    long = adc.cavity_photons(model, (pulse,), np.concatenate((prefix, later)))
+    np.testing.assert_allclose(short, long[: len(prefix)], rtol=1e-12, atol=1e-13)
+
+
 def test_photons_reject_queries_before_the_initial_time(model):
     photon_trace = getattr(adc, "cavity_photons", None)
     assert photon_trace is not None, "ADC must expose state-conditioned photon traces"
