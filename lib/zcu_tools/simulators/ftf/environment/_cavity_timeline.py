@@ -61,13 +61,9 @@ class CavityTimeline:
     onsets: tuple[dict[float, tuple[ReadoutPulse, ...]], ...] = ()
     pulses: tuple[tuple[ReadoutPulse, ...], ...] = ()
 
-    def transfers(
-        self, step: int, mist: SpanMist | None
-    ) -> dict[int, NDArray[np.float64]]:
+    def transfers(self, step: int, mist: SpanMist) -> dict[int, NDArray[np.float64]]:
         """Get nonidentity kicks by local point, before advance changes the fields."""
         transfers = {}
-        if mist is None:
-            return transfers
         for point, (spans, pulses, initial) in enumerate(
             zip(self.spans, self.pulses, self.fields, strict=True)
         ):

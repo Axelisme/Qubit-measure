@@ -75,6 +75,7 @@ from zcu_tools.simulators.ftf.environment._triggered_mist import TriggeredMist
 from zcu_tools.simulators.ftf.environment.acquisition import FTFAcquisitionOptions
 from zcu_tools.simulators.ftf.environment.cavity import (
     CavityEvolutionOptions,
+    CavityMist,
     ProjectionChainEvolution,
     ProjectiveCapture,
     ProjectiveNodeSpan,
@@ -660,7 +661,7 @@ class FTFAcquire:
         options: CavityEvolutionOptions,
         model: ModelSource,
         reference: EvolutionResult | None,
-        mist: TriggeredMist,
+        mist: CavityMist,
     ) -> tuple[EvolutionResult, ProjectionChainEvolution | None]:
         owner = self._source
         settings = owner.effective_settings
@@ -679,7 +680,9 @@ class FTFAcquire:
                 owner.engine, plans, facts, settings, options=options, mist=mist
             )
             return projection.result, projection
-        return evolve_plans(owner.engine, plans, facts, settings, options=options), None
+        return evolve_plans(
+            owner.engine, plans, facts, settings, options=options, mist=mist.span
+        ), None
 
     def _prepare(
         self,
@@ -714,8 +717,10 @@ class FTFAcquire:
             photon_monitor = FTFPhotonMonitor(facts, fractions)
             options = replace(options, photon_monitor=photon_monitor)
         model, reference = self._round_model(plans, facts, options)
-        options = replace(options, span_mist=SpanMist(facts, owner.photon_transitions))
-        mist = TriggeredMist(facts, owner.photon_transitions, cancel=options.cancel)
+        mist = CavityMist(
+            TriggeredMist(facts, owner.photon_transitions, cancel=options.cancel),
+            SpanMist(facts, owner.photon_transitions),
+        )
         evolved, projection = self._evolve(
             plans, facts, options, model, reference, mist
         )
@@ -749,7 +754,7 @@ class FTFAcquire:
                     plans,
                     acquire.point_dims,
                     None if projection is None else projection.readout,
-                    mist,
+                    mist.triggered,
                 )
             except PopulationValidationError as error:
                 owner.evaluations = (

@@ -62,6 +62,16 @@ _CAVITY_SPAN_CACHE_BYTES = 512 * 1024**2
 
 
 @dataclass(frozen=True)
+class CavityMist:
+    """One preparation's MIST integrators on either side of the read handoff."""
+
+    triggered: TriggeredMist
+    """Transfer before the handoff, using each triggered read's vacuum origin."""
+    span: SpanMist
+    """Transfer through an evolution span, including any incoming cavity field."""
+
+
+@dataclass(frozen=True)
 class CavityEvolutionOptions:
     """Controls shared by every span in one cavity composition.
 
@@ -88,8 +98,6 @@ class CavityEvolutionOptions:
     """Preparation-owned sampled guard memo, or None to use only evolve-local facts."""
     photon_monitor: FTFPhotonMonitor | None = None
     """Preparation-owned photon diagnostic, or None to skip early onset work."""
-    span_mist: SpanMist | None = None
-    """Borrowed photon transition tables for evolution spans, if available."""
 
     def evolve_span(
         self,
@@ -525,6 +533,7 @@ class _ChainSolves:
     facts: FTFModelFacts
     options: CavityEvolutionOptions
     cache: CavityAverageCache
+    mist: SpanMist
     jump_transitions: dict[float, NDArray[np.float64]] = field(default_factory=dict)
     routing_facts: list[RoutingFacts] = field(default_factory=list)
     paths: list[PathDiagnostics] = field(default_factory=list)
@@ -603,7 +612,7 @@ class _ChainSolves:
             for row_id, (_, timeline) in layer.nodes.items():
                 if options.cancel is not None and options.cancel.is_set():
                     raise Cancelled()
-                transfers[row_id] = timeline.transfers(step, options.span_mist).get(0)
+                transfers[row_id] = timeline.transfers(step, self.mist).get(0)
                 batches.append(
                     timeline.advance(step, points=np.array([row_id], dtype=np.int64))
                 )
@@ -762,7 +771,7 @@ def evolve_projection_chain(
     settings: FTFSettings,
     *,
     options: CavityEvolutionOptions,
-    mist: TriggeredMist,
+    mist: CavityMist,
 ) -> ProjectionChainEvolution:
     """Evolve each point's ordered projective layers into ADC transition rows.
 
@@ -771,13 +780,13 @@ def evolve_projection_chain(
     populations by DC jump rates and the borrowed MIST tables, and build the
     fields from vacuum in each state's branch. If control or a probe follows,
     evolve the states whose marginal at the handoff meets the floor. Skipped
-    rows stay in the source state through the continuation. Terminal density retains the evolved
-    coherences. No sampled ADC state feeds back into ensemble solves. Errors
+    rows stay in the source state through the continuation. Terminal density
+    retains the evolved coherences. No sampled ADC state feeds back into ensemble solves. Errors
     retain span and node context. Stop raises Cancelled without a partial result.
     """
     points = np.concatenate([plan.batch.points for plan in plans])
     cache = CavityAverageCache(max_bytes=_CAVITY_SPAN_CACHE_BYTES)
-    solves = _ChainSolves(engine, facts, options, cache)
+    solves = _ChainSolves(engine, facts, options, cache, mist.span)
     rows = []
     try:
         pair = resonators(settings)
@@ -804,7 +813,7 @@ def evolve_projection_chain(
                     (pulses,),
                 )
                 with options.reading():
-                    boundaries = mist.boundaries(plan, point, controls)
+                    boundaries = mist.triggered.boundaries(plan, point, controls)
                 rows.append(
                     _project_chain_point(
                         solves,
@@ -852,6 +861,7 @@ def evolve_plans(
     settings: FTFSettings,
     *,
     options: CavityEvolutionOptions,
+    mist: SpanMist,
 ) -> EvolutionResult:
     """Advance cavity-driven templates through evolution-owned final spans.
 
@@ -859,8 +869,8 @@ def evolve_plans(
     settings supplies the resonator parameters used by facts. options supplies
     the routing policy, telemetry switch and read-only cancel query. Each span
     receives the preceding DC density after any span-end MIST kick. All cavity
-    branches start from the previous main branch's final field. The main branch is the maximum
-    span-start population, ties choosing the lowest DC energy. This is a
+    branches start from the previous main branch's final field. The main branch
+    is the maximum span-start population, ties choosing the lowest DC energy. This is a
     semiclassical approximation, not quantum cavity-state entanglement.
 
     With no cavity drives, retains the original single evolve call without
@@ -908,7 +918,9 @@ def evolve_plans(
             for plan in plans
             if any(plan.cavity_drives)
         ]
-        return _evolve_cavities(engine, plans, facts, timelines, options=options)
+        return _evolve_cavities(
+            engine, plans, facts, timelines, options=options, mist=mist
+        )
     finally:
         cache.clear()
 
@@ -920,6 +932,7 @@ def _evolve_cavities(
     timelines: list[_CavityTimeline],
     *,
     options: CavityEvolutionOptions,
+    mist: SpanMist,
 ) -> EvolutionResult:
     plain = tuple(plan.batch for plan in plans if not any(plan.cavity_drives))
     paths = []
@@ -939,9 +952,7 @@ def _evolve_cavities(
     )
     for step in range(steps):
         with options.reading():
-            transfers = [
-                timeline.transfers(step, options.span_mist) for timeline in timelines
-            ]
+            transfers = [timeline.transfers(step, mist) for timeline in timelines]
             batches = tuple(
                 timeline.advance(step, photon_monitor=options.photon_monitor)
                 for timeline in timelines
