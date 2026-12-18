@@ -233,6 +233,29 @@ def test_rank_deficient_three_state_start_fails_without_two_state_fallback() -> 
         fit_readout_chain_t1(waits, sums)
 
 
+def test_three_state_start_row_that_rounds_above_one_still_returns_estimates() -> None:
+    waits = np.array([0.0, 10.0, 30.0])
+    population = np.array([0.75, 0.25])
+    decay = np.exp(-waits / 20)[:, None, None]
+    transitions = population + decay * (np.eye(2) - population)
+    blocks, pairs = np.full(3, 4096), np.full(3, 2048)
+    readout = ReadoutParameters(
+        np.array([-1.0, 1.0], dtype=np.complex128),
+        np.array([[-0.02, 0.02], [0.1, -0.1]]),
+        np.array([[0.99, 0.01], [0.02, 0.98]]),
+        0.125,
+    )
+    rows = finite_sums(readout, ReadoutSchedule(transitions, population, blocks, pairs))
+    # With this noise the two-state fit is rejected. One three-state starting row
+    # has no probability to stay, and its two exits add up to one plus roundoff.
+    rows += np.random.default_rng(126).normal(0, 30, rows.shape)
+
+    fit = fit_readout_chain_t1(waits, ReadoutChainSums(rows, blocks, pairs))
+
+    assert fit.status == ReadoutChainStatus.THREE_STATE
+    assert np.isfinite([fit.t1_us.estimate, fit.t1_us.stderr, fit.j_per_dof]).all()
+
+
 @pytest.mark.parametrize("defect", ["different_rounds", "partial_round"])
 def test_counts_must_describe_equal_rounds_of_whole_blocks(defect: str) -> None:
     waits, sums = _exact("ordinary")
