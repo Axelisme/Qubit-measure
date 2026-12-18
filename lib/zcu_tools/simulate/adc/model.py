@@ -19,6 +19,16 @@ def readonly_array(value: RealArray, name: str) -> RealArray:
     return result
 
 
+def checked_rates(rates_per_ns: RealArray) -> RealArray:
+    """Own a read-only, nonempty square table of finite directional rates."""
+    rates = readonly_array(rates_per_ns, "directional rates")
+    if rates.ndim != 2 or not len(rates) or rates.shape[0] != rates.shape[1]:
+        raise ValueError("directional rates must have shape (states, states)")
+    if np.any(rates < 0) or np.any(np.diag(rates) != 0):
+        raise ValueError("directional rates must be nonnegative with zero diagonal")
+    return rates
+
+
 @dataclass(frozen=True)
 class BackgroundRipple:
     """One multiplicative wave: depth in [0,1), positive period_mhz, phase_deg.
@@ -315,7 +325,6 @@ class ReadoutModel:
             ("frequencies_ghz", (n, cavities), False),
             ("kappa_internal_per_ns", (cavities,), True),
             ("kappa_external_per_ns", (cavities,), True),
-            ("rates_per_ns", (n, n), True),
             ("mismatch_phase_rad", (cavities,), False),
         )
         for name, shape, nonnegative in specs:
@@ -325,8 +334,10 @@ class ReadoutModel:
             if nonnegative and np.any(array < 0):
                 raise ValueError(f"{name} must be nonnegative")
             object.__setattr__(self, name, array)
-        if np.any(np.diag(self.rates_per_ns) != 0):
-            raise ValueError("directional rates diagonal must be zero")
+        rates = checked_rates(self.rates_per_ns)
+        if rates.shape != (n, n):
+            raise ValueError(f"rates_per_ns must have shape {(n, n)}")
+        object.__setattr__(self, "rates_per_ns", rates)
 
     @property
     def cavity_count(self) -> int:

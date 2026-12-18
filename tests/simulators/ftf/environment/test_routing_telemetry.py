@@ -148,7 +148,7 @@ def test_layer_walls_sum_public_work_across_rounds_and_continuations(
 ):
     readout = None
     if path == "projective":
-        plan, readout = herald_template()
+        plan, readout = herald_template(controlled=True)
     else:
         plan = template()
         if path == "cavity":
@@ -227,7 +227,7 @@ def test_failed_acquire_retains_measured_zero(tmp_path, bound_source, work_clock
 def test_projective_continuation_failure_keeps_prior_and_failed_span_work(
     tmp_path, bound_source, work_clock, failure
 ):
-    plan, readout = herald_template()
+    plan, readout = herald_template(controlled=True)
     _, binding = bound_source(readout=readout)
     work_clock.fail = failure
     work_clock.fail_on = 2

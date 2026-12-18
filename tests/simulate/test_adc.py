@@ -165,6 +165,26 @@ def test_shot_sampling_noise_reproducibility_and_sums_share_one_realization():
     assert not np.array_equal(first.traces[:8], changed.traces)
 
 
+def test_sample_keeps_first_window_noise_when_another_window_extends_the_path():
+    from zcu_tools.simulate.adc import ADC, PopulationInput, SampleGrid
+    from zcu_tools.simulate.boundary import SamplingIdentity
+
+    rates = np.zeros((3, 3))
+    rates[1, 0] = 0.05
+    model = signal_model(rates=rates, covariance=np.eye(2))
+    sampler = ADC(model)
+    populations = PopulationInput(model.state_labels, np.array([1.0, 0, 0]))
+    pulses, late = pulse_and_grid()
+    early = SampleGrid(np.array([-4.0, -2.0]), late.demodulation_frequency_ghz)
+    identity = SamplingIdentity(91, (2, 3, 0))
+    first = sampler.sample(populations, pulses, early, identity, shots=64)
+    extended, _ = sampler.sample_windows(
+        populations, pulses, (early, late), identity, shots=64
+    )
+    # Neither early window sees a field. Only the extended path draws jumps.
+    np.testing.assert_array_equal(first.traces, extended.traces)
+
+
 @pytest.mark.parametrize(
     "covariance", [np.zeros((2, 2)), np.array([[0.04, 0.04], [0.04, 0.04]])]
 )

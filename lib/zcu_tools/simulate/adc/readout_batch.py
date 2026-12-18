@@ -19,6 +19,7 @@ from zcu_tools.simulate.boundary import (
 
 from ._chain_statistics import chain_conditional, chain_counts
 from ._noise import noise_root
+from ._sampling_rng import SamplingPurpose, sampling_rng
 from .model import ReadoutModel, RealArray, Receiver, readonly_array
 from .projection import ProjectionChain, ProjectionReadout
 from .request import ReadoutPulse, SampleGrid
@@ -280,8 +281,9 @@ def round_statistics(
         have equal sample_counts; ADCs may have different sample counts.
     reps: nonnegative integer shots per point; zero produces zero counts/sums.
     seed/acquire_sequence/round_index: nonnegative integers selecting the local
-        SamplingIdentity(seed, (acquire_sequence, round_index, 0)) PCG64 stream.
-        One stream serves every point and ADC without changing global RNG state.
+        SamplingIdentity(seed, (acquire_sequence, round_index, 0)). Counts use
+        one local PCG64 stream per event, independent of the noise streams per
+        ADC and event-major read. All points share these streams.
 
     For ProjectionReadout, counts[p] is Multinomial(reps, weights[k] * terminal_populations[k,s]),
     with (k,s) flattened in C order and shared across ADCs/reads. Earlier reads'
@@ -289,7 +291,8 @@ def round_statistics(
     terminal reads depend on s, repeated across k. Each ADC/read sum is counts
     @ those conditional means plus independent Gaussian
     noise with covariance reps * (sample_count * receiver.noise_covariance
-    + I/12). The I/12 term models nearest-even int64 rounding of individual shots.
+    + I/12). Noise follows the same column permutation as the signal. The I/12
+    term models nearest-even int64 rounding of individual shots.
     ProjectionChain instead draws initial occupancy and each source state's
     multinomial transition flows. Cumulative boundaries encode event histograms
     on at most 1+events*(states-1) categories, keeping duplicate zero bins.
@@ -316,6 +319,7 @@ class _StatisticsChannel:
     covariance: RealArray
     noise_root: RealArray
     events: NDArray[np.int64]
+    order: NDArray[np.int64]
 
 
 @dataclass(frozen=True, init=False)
@@ -338,6 +342,7 @@ class PreparedStatistics:
     reps: int
     _channels: tuple[_StatisticsChannel, ...]
     _chain: ProjectionChain | None
+    _terminal_event: int
 
     def __init__(
         self,
@@ -354,6 +359,12 @@ class PreparedStatistics:
         object.__setattr__(
             self, "_chain", readout if isinstance(readout, ProjectionChain) else None
         )
+        terminal_event = (
+            len(readout.transitions)
+            if isinstance(readout, ProjectionChain)
+            else len(readout.populations) - 1
+        )
+        object.__setattr__(self, "_terminal_event", terminal_event)
         prepared = []
         for channel in channels:
             order = channel.conditional.column_order[channel.content_index]
@@ -367,7 +378,7 @@ class PreparedStatistics:
                     axis=-3,
                 )
                 if isinstance(readout, ProjectionChain)
-                else _joint_conditional(readout, channel)
+                else _joint_conditional(readout, channel, order)
             )
             covariance = (
                 int(channel.conditional.sample_counts[0])
@@ -381,6 +392,7 @@ class PreparedStatistics:
                     readonly_array(covariance, "shot covariance"),
                     readonly_array(root, "noise root"),
                     events,
+                    order,
                 )
             )
         object.__setattr__(self, "_channels", tuple(prepared))
@@ -388,25 +400,21 @@ class PreparedStatistics:
     def draw(
         self, *, seed: int, acquire_sequence: int, round_index: int
     ) -> RoundStatistics:
-        """Draw category counts followed by ADC-ordered Gaussian noise.
+        """Draw category counts and Gaussian noise from separate PCG64 streams.
 
-        Identity parameters are nonnegative integers with the same PCG64 stream
-        policy and errors as round_statistics. No global RNG state is changed.
+        Identity parameters are nonnegative integers with the same stream policy
+        and errors as round_statistics. No global RNG state is changed.
         """
         identity = SamplingIdentity(seed, (acquire_sequence, round_index, 0))
-        rng = np.random.Generator(
-            np.random.PCG64(np.random.SeedSequence((identity.seed, *identity.stream)))
-        )
-        bins = (
-            chain_counts(self._chain, self.reps, rng)
-            if self._chain is not None
-            else None
-        )
-        counts = (
-            bins.counts
-            if bins is not None
-            else rng.multinomial(self.reps, self.populations)
-        )
+        if self._chain is None:
+            bins = None
+            rng = sampling_rng(
+                identity, SamplingPurpose.EVENT_COUNTS, self._terminal_event
+            )
+            counts = rng.multinomial(self.reps, self.populations)
+        else:
+            bins = chain_counts(self._chain, self.reps, identity)
+            counts = bins.counts
         output = []
         for channel in self._channels:
             conditional = (
@@ -415,7 +423,7 @@ class PreparedStatistics:
                 else channel.conditional
             )
             means = np.einsum("...s,...rsi->...ri", counts, conditional)
-            noise = rng.standard_normal(means.shape) @ channel.noise_root.T
+            noise = _statistics_noise(identity, channel, means.shape)
             output.append(
                 ChannelStatistics(
                     channel.channel,
@@ -431,8 +439,22 @@ class PreparedStatistics:
         )
 
 
+def _statistics_noise(
+    identity: SamplingIdentity, channel: _StatisticsChannel, shape: tuple[int, ...]
+) -> RealArray:
+    """Draw event-major read noise, then follow the channel's output permutation."""
+    draws = []
+    for read in range(shape[-2]):
+        rng = sampling_rng(
+            identity, SamplingPurpose.STATISTICS_NOISE, channel.channel, read
+        )
+        draws.append(rng.standard_normal((*shape[:-2], 2)) @ channel.noise_root.T)
+    noise = np.stack(draws, axis=-2)
+    return np.take_along_axis(noise, channel.order[..., None], axis=-2)
+
+
 def _joint_conditional(
-    readout: ProjectionReadout, channel: ChannelReadout
+    readout: ProjectionReadout, channel: ChannelReadout, order: NDArray[np.int64]
 ) -> RealArray:
     """Expand each read onto the (outcome, final state) count axis."""
     values = channel.conditional.sums[channel.content_index]
@@ -454,10 +476,7 @@ def _joint_conditional(
             )
         reads.append(expanded.reshape((*expanded.shape[:-3], outcomes * states, 2)))
     expanded = np.stack(reads, axis=-3)
-    order = channel.conditional.column_order
-    return np.take_along_axis(
-        expanded, order[channel.content_index][..., :, None, None], axis=-3
-    )
+    return np.take_along_axis(expanded, order[..., :, None, None], axis=-3)
 
 
 def _validate_round_inputs(

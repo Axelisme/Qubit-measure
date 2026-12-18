@@ -10,6 +10,7 @@ import pytest
 from zcu_tools.cfg_model import MuxReadoutTone
 from zcu_tools.device import DeviceManager, FakeDevice
 from zcu_tools.program.v2 import TimelineBuilder
+from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.readout import MuxReadoutCfg, PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import AcquireOutcome
@@ -102,8 +103,13 @@ def capture_program(name, env):
                 for i, f in enumerate(frequencies)
             ],
         )
+    control = PulseCfg(
+        ch=2, nqz=1, freq=250, gain=0, waveform=ConstWaveformCfg(length=0.016)
+    )
     with builder.repeat("reads", 2):
         builder.emit(readout.build("readout"))
+        if name == "ftf":
+            builder.emit(control.build("control"))
         builder.timeline_inc(0.096)
     builder.delay_by_timeline()
     return builder.build()

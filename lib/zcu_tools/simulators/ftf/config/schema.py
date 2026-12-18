@@ -388,11 +388,10 @@ class Numerics(RoundPacing):
     time_scale: finite nonnegative physical-time multiplier per binding round,
     default 1.0; zero disables pacing.
     telemetry: local acquire-summary policy; omitted settings enable logging.
-    projection_weight_floor: required finite probability in [0, 1). At each
-        point and transition, a source state's row skips evolution if its
-        current marginal is below the floor. The identity row leaves that
-        weight in the same state without discarding or renormalizing it.
-        Zero skips no rows, including rows for zero-weight states.
+    projection_weight_floor: required finite probability in [0, 1). For each
+        point and interval with control, use an identity row for a source state
+        below the floor at control onset. The row preserves that state's weight.
+        Zero skips no rows in controlled intervals. Free intervals ignore the floor.
     """
 
     truncation: Truncation

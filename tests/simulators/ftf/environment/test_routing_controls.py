@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 from zcu_tools.program.v2.modules.delay import SoftDelay
+from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.simulate.boundary import RoundRequest
@@ -51,7 +52,9 @@ def read_program(env):
         modules=[
             SoftDelay("prefix", 0.008),
             readout.build("herald"),
-            SoftDelay("wait", 0.024),
+            PulseCfg(
+                ch=2, nqz=1, freq=250, gain=0, waveform=ConstWaveformCfg(length=0.024)
+            ).build("control"),
             readout.build("terminal"),
         ],
         reps=8,

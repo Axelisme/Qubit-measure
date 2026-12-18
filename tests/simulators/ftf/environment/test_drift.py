@@ -42,7 +42,7 @@ def test_projective_rounds_keep_acquisition_effective_losses_and_facts(tmp_path)
     configuration = configuration.model_copy(
         update={"chip": configuration.chip.model_copy(update={"temperature_k": 1.0})}
     )
-    template, readout = herald_template()
+    template, readout = herald_template(controlled=True)
     source = FTFSource(
         configuration,
         DeviceManager(),

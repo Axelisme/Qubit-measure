@@ -18,9 +18,11 @@
 
 ### 投影近似
 
-[`ProjectionRunner`](projection.py) 按 [ADR-0094 的 DC 投影與逐點 identity 規則](../../../../../docs/adr/0094-simulation-readout.md#projective-chain)建轉移表。終端仍在鏈上，即使沒有 ADC 觀察。無中途投影時，走 terminal-only 的準備與抽樣路徑。
+[`ProjectionRunner`](projection.py) 依 [ADR-0094 的 DC 投影規則](../../../../../docs/adr/0094-simulation-readout.md#projective-chain)準備轉移鏈。每點從本讀起點到第一個微波脈衝或磁通離開 DC 之間，只按固定跳躍率推進布居。每個保留來源態從第一個控制續算到下一讀；若整段沒有控制，所有態都用跳躍率閉式解，不呼叫演化。逐發 raw 和 decimated 把 ADC 路徑在讀窗結束時的態接到下一讀；若控制更早開始，只接到控制開始時。若讀出起點仍在快磁通的濾波尾巴上，自由時間為 0，不接續 ADC 跳躍。這項限制持續到取樣波形回到 DC，時長取決於脈衝和濾波響應。
 
-用 [`numerics.projection_prune_floor`](../config/schema.py) 選取逐點的續算門檻；設 0 即不作這項近似。路徑分布的 total variation 上界是該點各次轉移的 `uncontinued_probability` 之和。[`ProjectionDiagnostics`](projection.py) 區分採用的轉移列和實際 `evolution_calls`；求解了其他點要用的列，不代表本點也採用。
+終端仍在鏈上，即使沒有 ADC 觀察。無中途投影時，走 terminal-only 的準備與抽樣路徑。
+
+[`numerics.projection_prune_floor`](../config/schema.py) 只在有控制的點套用，以控制開始時的布居選續算態。低於門檻的列留在來源態；門檻設 0 就不略過任何態。路徑分布的 total variation 上界是該點各次轉移的 `uncontinued_probability` 之和。[`ProjectionDiagnostics`](projection.py) 分開記錄逐點續算態數、略過的權重及整批的實際 `evolution_calls`。無控制的點在前兩項都記 0，並且不送出演化。
 
 ## 同一腔的 ADC 組裝
 
@@ -50,7 +52,7 @@ Single 與 integer 共用[逐腔光子數判定與警告](../../README.md#disper
 
 單腔使用[共用準備快取](../../README.md#preparation-cache)。DC、有效損耗、設定或數值版本改變時清空；準備失敗、準備途中取消或關閉也會清空。只改損耗時保留 loss-independent 結構，重建 rates、model 和 plans。重指派 validated settings 不重接或重設 startup driver。
 
-工廠的 Python 專用 `history` 可借用 `zcu_tools.simulate.routing.RoutingHistory`；關閉不清除借用的物件，取數完成後由 caller 呼叫 `clear()` 才會重解，不重設取樣流、時鐘或模型快取。`families` 限制所有 span，含投影續接；未知名稱在組裝時拒絕，無可執行候選在取數時失敗，不跳出 allowlist。可執行但沒通過 guard 的處置見 [ADR-0078〈前置條件、guard 與數值失敗〉](../../../../../docs/adr/0078-evolution-module-boundary.md#前置條件guard-與數值失敗)。兩項只能在 Python 組裝時傳入，不在模型 YAML 或 program cfg 設定，也不指定個別 span 的路由。
+工廠的 Python 專用 `history` 可借用 `zcu_tools.simulate.routing.RoutingHistory`；關閉不清除借用的物件，取數完成後由 caller 呼叫 `clear()` 才會重解，不重設取樣流、時鐘或模型快取。`families` 限制送進演化的區段，含投影前綴及控制開始後的續算；跳躍率閉式解不經選路。未知名稱在組裝時拒絕，無可執行候選在取數時失敗，不跳出 allowlist。可執行但沒通過 guard 的處置見 [ADR-0078〈前置條件、guard 與數值失敗〉](../../../../../docs/adr/0078-evolution-module-boundary.md#前置條件guard-與數值失敗)。兩項只能在 Python 組裝時傳入，不在模型 YAML 或 program cfg 設定，也不指定個別 span 的路由。
 
 ## Debug capture
 

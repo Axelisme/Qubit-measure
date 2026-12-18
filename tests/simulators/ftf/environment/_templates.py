@@ -3,8 +3,10 @@
 from dataclasses import replace
 
 import numpy as np
+from numpy.typing import NDArray
 from zcu_tools.program.v2.simulation import IntegratedRound
 from zcu_tools.simulate.boundary import (
+    ACQUISITION_RNG_VERSION,
     AcquireRequest,
     AcquisitionMode,
     EnvironmentSnapshot,
@@ -68,7 +70,24 @@ def template(*, tones: int = 0) -> TimelineTemplate:
     )
 
 
-def herald_template() -> tuple[TimelineTemplate, FTFReadoutConfig]:
+def with_interval_control(
+    plan: TimelineTemplate,
+    start: NDArray[np.int64],
+    stop: NDArray[np.int64],
+) -> TimelineTemplate:
+    """Declare a zero-gain microwave track so a fake Engine receives this interval."""
+    control = replace(
+        template(tones=1).events[0],
+        start_ticks=start,
+        duration_ticks=stop - start,
+        gain=np.zeros(len(start)),
+    )
+    return replace(plan, events=(*plan.events, control))
+
+
+def herald_template(
+    *, controlled: bool = False
+) -> tuple[TimelineTemplate, FTFReadoutConfig]:
     """Two mux blocks; ADC4 reads both, ADC1 only reads the terminal block."""
     base = template()
     terminal = replace(base.events[0], gen_ch=1)
@@ -103,19 +122,19 @@ def herald_template() -> tuple[TimelineTemplate, FTFReadoutConfig]:
             1, 1.0, tuple(replace(receiver, ro_ch=ch) for ch in (4, 1))
         ),
     )
-    return (
-        replace(
-            base,
-            events=(
-                herald,
-                replace(herald, frequency_mhz=herald.frequency_mhz + 80),
-                terminal,
-                replace(terminal, frequency_mhz=terminal.frequency_mhz + 80),
-            ),
-            readouts=(both, terminal_only),
+    plan = replace(
+        base,
+        events=(
+            herald,
+            replace(herald, frequency_mhz=herald.frequency_mhz + 80),
+            terminal,
+            replace(terminal, frequency_mhz=terminal.frequency_mhz + 80),
         ),
-        config,
+        readouts=(both, terminal_only),
     )
+    if controlled:
+        plan = with_interval_control(plan, herald.start_ticks, terminal.start_ticks)
+    return plan, config
 
 
 def settings():
@@ -145,7 +164,7 @@ def request(mode: AcquisitionMode = "integrated", *, templates=None) -> AcquireR
         (ReadoutWindow(0, 0, 4, TIME_BASE.period_ticks(1000.0), tick_tuple((0.008,))),),
         123,
         7,
-        f"PCG64/SeedSequence-v2/numpy-{np.__version__}",
+        ACQUISITION_RNG_VERSION,
         point_dims=(2,),
         point_names=("sweep",),
         reps=3,

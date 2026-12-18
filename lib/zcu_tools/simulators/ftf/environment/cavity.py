@@ -14,6 +14,7 @@ from zcu_tools.simulate.adc import (
     ProjectionChain,
     ProjectionReadout,
     ReadoutPulse,
+    jump_transfer,
     normalize_populations,
 )
 from zcu_tools.simulate.boundary import CancellationQuery
@@ -40,9 +41,11 @@ from zcu_tools.simulators.ftf.environment._cavity_timeline import (
     CavityTimeline as _CavityTimeline,
 )
 from zcu_tools.simulators.ftf.environment._cavity_timeline import (
+    control_boundaries,
+)
+from zcu_tools.simulators.ftf.environment._cavity_timeline import (
     drive_onsets as _drive_onsets,
 )
-from zcu_tools.simulators.ftf.environment._cell_reuse import FlatCell, flat_cell_keys
 from zcu_tools.simulators.ftf.environment.numeric import EVOLUTION_BUDGET, resonators
 from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.environment.template import FTFModelFacts, FTFTemplatePlan
@@ -516,9 +519,9 @@ class ProjectionChainEvolution:
 
     result includes the full density at terminal read start before projection.
     readout includes the terminal event even if no ADC observes it.
-    continued_states counts source states actually
-    solved per point and transition, excluding reused rows. identity_weight
-    records the total marginal below the floor per point and transition.
+    continued_states counts source states solved per point and interval.
+    identity_weight records the marginal below the floor at first control.
+    Both diagnostics are zero for uncontrolled intervals.
     spans gives provenance for each actual Engine solve.
     """
 
@@ -537,15 +540,13 @@ class _NodeLayer:
     nodes: Mapping[int, tuple[int | None, _CavityTimeline]]
     marginal: NDArray[np.float64] | None = None
 
-    def onset_populations(self, *, cell_start: bool) -> NDArray[np.float64]:
+    def onset_populations(self, *, at_start: bool) -> NDArray[np.float64]:
         if self.marginal is None:
             ((_, prefix),) = self.nodes.values()
             return prefix.density[0].diagonal().real
-        if cell_start:
+        if at_start:
             return self.marginal
-        # Replace each continued origin's mass with its evolved distribution.
-        # The identity-floor mass stays in the origin states. A cached row
-        # cannot hide an interior onset: reuse is restricted to one-span cells.
+        # Continued mass evolves; the identity-floor mass stays in its source.
         populations = self.marginal.copy()
         for state, node in self.nodes.values():
             assert state is not None
@@ -560,12 +561,21 @@ class _ChainSolves:
     engine: Engine
     facts: FTFModelFacts
     options: CavityEvolutionOptions
+    cache: CavityAverageCache
+    jump_transitions: dict[float, NDArray[np.float64]] = field(default_factory=dict)
     routing_facts: list[RoutingFacts] = field(default_factory=list)
     paths: list[PathDiagnostics] = field(default_factory=list)
     spans: list[ProjectiveNodeSpan] = field(default_factory=list)
     identities: dict[int, tuple[int, int | None, int | None]] = field(
         default_factory=dict
     )
+
+    def jump_transition(self, duration: float) -> NDArray[np.float64]:
+        if duration not in self.jump_transitions:
+            self.jump_transitions[duration] = jump_transfer(
+                self.facts.readout.rates_per_ns, duration
+            )
+        return self.jump_transitions[duration]
 
     def row_id(self, point: int, event: int | None, state: int | None) -> int:
         identity = (point, event, state)
@@ -589,7 +599,7 @@ class _ChainSolves:
             span = timeline.spans[0][step]
             if monitor is not None and (pulses := onsets.get(span[0])):
                 monitor.observe_drive(
-                    pulses, layer.onset_populations(cell_start=step == steps.start)
+                    pulses, layer.onset_populations(at_start=step == steps.start)
                 )
             if layer.nodes:
                 self._advance_span(layer, step, span)
@@ -601,8 +611,9 @@ class _ChainSolves:
         steps: range,
         states: list[int],
         marginal: NDArray[np.float64],
+        fields: NDArray[np.complex128],
     ) -> dict[int, NDArray[np.complex128]]:
-        """Solve the requested DC projectors from vacuum to the cell endpoint."""
+        """Continue each retained DC projector from its field at first control."""
         point = int(timeline.batch.points[0])
         nodes = {}
         for state in states:
@@ -611,7 +622,7 @@ class _ChainSolves:
             nodes[self.row_id(point, event, state)] = (
                 state,
                 replace(
-                    timeline, density=density, fields=np.zeros_like(timeline.fields)
+                    timeline, density=density, fields=fields[state : state + 1].copy()
                 ),
             )
         self.advance(_NodeLayer(point, event, nodes, marginal), timeline, steps)
@@ -685,7 +696,8 @@ class _ChainSolves:
 @dataclass(frozen=True)
 class _PointChain:
     initial: NDArray[np.float64]
-    transitions: tuple[NDArray[np.float64], ...]
+    free_ns: tuple[float, ...]
+    departures: tuple[NDArray[np.float64], ...]
     density: NDArray[np.complex128]
     continued: tuple[int, ...]
     skipped: tuple[float, ...]
@@ -696,63 +708,84 @@ def _project_chain_point(
     timeline: _CavityTimeline,
     pulses: tuple[ReadoutPulse, ...],
     read_starts: tuple[float, ...],
+    controls: tuple[float, ...],
     floor: float,
 ) -> _PointChain:
     spans = timeline.spans[0]
-    starts = {start: step for step, (start, _) in enumerate(spans)}
-    boundaries = tuple(starts[start] for start in read_starts)
+    end = float(timeline.batch.end_ns[0])
+    indices = {start: step for step, (start, _) in enumerate(spans)}
+    indices[end] = len(spans)
     point = int(timeline.batch.points[0])
     prefix_id = solves.row_id(point, None, None)
     solves.advance(
         _NodeLayer(point, None, {prefix_id: (None, timeline)}),
         timeline,
-        range(boundaries[0]),
+        range(indices[read_starts[0]]),
     )
     with solves.options.reading():
         initial = normalize_populations(timeline.density[0].diagonal().real)
-    marginal = initial
-    transitions = []
-    continued = []
-    skipped = []
-    density = timeline.density[0]
-    identities = np.eye(len(initial))
-    cell_keys = flat_cell_keys(timeline.batch, spans, pulses, boundaries)
-    last_use = {key: event for event, key in cell_keys.items()}
-    memo: dict[FlatCell, dict[int, NDArray[np.float64]]] = {}
-    for event, (start, stop) in enumerate(
-        zip(boundaries, (*boundaries[1:], len(spans)), strict=True)
+    marginal, density = initial, timeline.density[0]
+    departures, free, continued, skipped = [], [], [], []
+    monitor = solves.options.photon_monitor
+    for event, (start, control, stop) in enumerate(
+        zip(read_starts, controls, (*read_starts[1:], end), strict=True)
     ):
         if solves.options.cancel is not None and solves.options.cancel.is_set():
             raise Cancelled()
-        adopted = marginal >= floor
-        skipped.append(float(marginal[~adopted].sum()))
-        key = cell_keys.get(event)
-        cached = {} if key is None else memo.pop(key, {})
-        states = [int(state) for state in np.flatnonzero(adopted)]
-        missing = [state for state in states if state not in cached]
-        outputs = solves.continue_sources(
-            timeline, event, range(start, stop), missing, marginal
-        )
-        continued.append(len(missing))
         with solves.options.reading():
-            transition = identities.copy()
-            for state in states:
-                if state not in cached:
-                    cached[state] = normalize_populations(
-                        outputs[state].diagonal().real
-                    )
-                transition[state] = cached[state]
-            if key is not None and last_use[key] > event:
-                memo[key] = cached
-            if stop == len(spans):
-                # The terminal layer always solves; preserve its full DC density.
-                density = np.diag(np.where(adopted, 0, marginal)).astype(np.complex128)
+            if monitor is not None:
+                for onset, tones in timeline.onsets[0].items():
+                    if start <= onset < control:
+                        monitor.observe_drive(
+                            tones, marginal @ solves.jump_transition(onset - start)
+                        )
+            free.append(control - start)
+            pending = marginal @ solves.jump_transition(free[-1])
+            departure = np.eye(len(initial))
+        outputs = {}
+        if control < stop:
+            states = [int(state) for state in np.flatnonzero(pending >= floor)]
+            with solves.options.reading():
+                fields = (
+                    solves.cache.span(
+                        solves.facts.readout,
+                        pulses,
+                        start,
+                        control,
+                        initial_time_ns=start,
+                    ).final_fields
+                    if states and control > start
+                    else np.zeros((len(initial), 2), dtype=np.complex128)
+                )
+            outputs = solves.continue_sources(
+                timeline,
+                event,
+                range(indices[control], indices[stop]),
+                states,
+                pending,
+                fields,
+            )
+        with solves.options.reading():
+            leftover = pending.copy()
+            for state, output in outputs.items():
+                departure[state] = normalize_populations(output.diagonal().real)
+                leftover[state] = 0
+            continued.append(len(outputs))
+            skipped.append(float(leftover.sum()) if control < stop else 0.0)
+            if stop == end:
+                density = np.diag(leftover).astype(np.complex128)
                 for state, output in outputs.items():
-                    density += marginal[state] * output
-            transitions.append(transition)
-            marginal = marginal @ transition
+                    density += pending[state] * output
+            else:
+                marginal = pending @ departure
+            departures.append(departure)
     return _PointChain(
-        initial, tuple(transitions), density, tuple(continued), tuple(skipped)
+        initial,
+        tuple(free),
+        tuple(departures),
+        density,
+        tuple(continued),
+        tuple(skipped),
     )
 
 
@@ -767,19 +800,17 @@ def evolve_projection_chain(
     """Evolve each point's ordered projective layers into ADC transition rows.
 
     Plans have a common topology with at least one nonterminal projection per
-    point. At each projection, reset the cavity to vacuum and continue once
-    per retained DC energy state with marginal at least projection_weight_floor
-    and no reusable row. Single-span DC cells with no overlapping declared
-    microwave drive can reuse a same-point row if only the single flat incident
-    tone's phase differs. Skipped states use identity without dropping weight.
-    The final transition solves separately to preserve the terminal density.
-    ADC paths do not feed back into density solves. Errors retain span and node
-    context. Stop raises Cancelled without returning a partial preparation.
+    point. Before the first control after each read, propagate populations by
+    DC jump rates and build the fields from vacuum in each state's branch. If
+    control follows, evolve the states whose control-onset marginal meets the
+    floor; skipped rows are identity. Terminal density retains the evolved
+    coherences. No sampled ADC state feeds back into ensemble solves. Errors
+    retain span and node context. Stop raises Cancelled without a partial result.
     """
     points = np.concatenate([plan.batch.points for plan in plans])
-    solves = _ChainSolves(engine, facts, options)
-    rows = []
     cache = CavityAverageCache(max_bytes=_CAVITY_SPAN_CACHE_BYTES)
+    solves = _ChainSolves(engine, facts, options, cache)
+    rows = []
     try:
         pair = resonators(settings)
         for plan in plans:
@@ -789,6 +820,8 @@ def evolve_projection_chain(
                     *plan.cavity_drives[point],
                     *(p for read in reads for p in read.pulses),
                 )
+                starts = tuple(read.start_ns for read in reads)
+                batch, controls = control_boundaries(batch, starts, facts.joint.dc_flux)
                 timeline = _CavityTimeline(
                     batch,
                     segment_spans(batch),
@@ -804,7 +837,8 @@ def evolve_projection_chain(
                         solves,
                         timeline,
                         pulses,
-                        tuple(read.start_ns for read in reads),
+                        starts,
+                        controls,
                         settings.numerics.projection_weight_floor,
                     )
                 )
@@ -823,9 +857,14 @@ def evolve_projection_chain(
         ),
         ProjectionChain(
             np.stack([row.initial for row in rows]),
+            facts.readout.rates_per_ns,
+            tuple(
+                np.array(layer)
+                for layer in zip(*(row.free_ns for row in rows), strict=True)
+            ),
             tuple(
                 np.stack(layer)
-                for layer in zip(*(row.transitions for row in rows), strict=True)
+                for layer in zip(*(row.departures for row in rows), strict=True)
             ),
         ),
         tuple(row.continued for row in rows),
