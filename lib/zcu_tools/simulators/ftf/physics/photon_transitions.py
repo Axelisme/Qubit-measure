@@ -7,7 +7,7 @@ from numpy.typing import NDArray
 from scipy.linalg import expm
 from scipy.optimize import linear_sum_assignment
 
-from zcu_tools.simulate.baths import BathSource, bath_spectrum, directional_rates
+from zcu_tools.simulate.baths import BathSource, bath_spectrum
 
 from .model import JointModel
 from .parameters import Resonator
@@ -208,7 +208,10 @@ class _Crossings:
 
 
 def _extra_decay(
-    sweep: _FloquetSweep, sources: tuple[BathSource, ...], temperature: float
+    sweep: _FloquetSweep,
+    sources: tuple[BathSource, ...],
+    temperature: float,
+    vacuum_rates: RealArray,
 ) -> NDArray[np.float32]:
     """Calculate sideband loss rates minus vacuum in table order [node, source, target]."""
     quasi = sweep.quasienergies[1:]
@@ -239,14 +242,8 @@ def _extra_decay(
             sidebands[keep], temperature, source.channel
         )
         rates[1:] += sideband_rates.sum(axis=0)
-        rates[0] += directional_rates(
-            sweep.drive.energies,
-            source.matrix_elements,
-            source.channel,
-            temperature_k=temperature,
-        )
-    extra = np.maximum(rates - rates[:1], 0)
-    return np.ascontiguousarray(extra.swapaxes(1, 2), dtype=np.float32)
+    rates[1:] = np.maximum(rates[1:] - vacuum_rates, 0)
+    return np.ascontiguousarray(rates.swapaxes(1, 2), dtype=np.float32)
 
 
 class PhotonTransitions:
@@ -286,7 +283,10 @@ class PhotonTransitions:
         sweep = _FloquetSweep.build(drive, amplitudes)
         self._crossings = sweep.crossings()
         self._decay = _extra_decay(
-            sweep, joint.dc_bath_sources(resonators), joint.temperature_k
+            sweep,
+            joint.dc_bath_sources(resonators),
+            joint.temperature_k,
+            joint.readout_rates_per_ns(resonators),
         )
 
     def transfer(self, photons: RealArray, durations_ns: RealArray) -> RealArray:

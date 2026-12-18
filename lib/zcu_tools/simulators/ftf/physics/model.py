@@ -177,6 +177,9 @@ class JointModel:
         self._eigensystems: dict[bytes, tuple[RealArray, Matrix]] = {}
         self._readout_couplings: dict[tuple[float, float, float], Matrix] = {}
         self._rates: dict[_BathKey, RealArray] = {}
+        self._dc_readout_rates: tuple[tuple[Resonator, Resonator], RealArray] | None = (
+            None
+        )
         self._grouped_baths: dict[
             tuple[_BathKey, tuple[Resonator, Resonator]], tuple[GroupedRates, RealArray]
         ] = {}
@@ -211,6 +214,7 @@ class JointModel:
             self.dc_flux.tobytes(): (result.energies_ghz, result.basis.vectors)
         }
         result._rates = {}
+        result._dc_readout_rates = None
         result._grouped_baths = {}
         result._readout_couplings = {}
         return result
@@ -527,11 +531,14 @@ class JointModel:
         retained DC energy order. No dephasing or common-bath groups are built.
         Invalid bath data and active exact degeneracies propagate ValueError.
         """
-        energy, vectors = self.eigensystem(self.dc_flux)
-        sources = self._bath_sources(self.dc_flux, vectors)
-        return self._sum_directional_rates(
-            energy, sources + self._purcell_sources(vectors, resonators, "DC readout")
-        )
+        cached = self._dc_readout_rates
+        if cached is None or cached[0] != resonators:
+            energy, _ = self.eigensystem(self.dc_flux)
+            rates = self._sum_directional_rates(
+                energy, self.dc_bath_sources(resonators)
+            )
+            cached = self._dc_readout_rates = (resonators, rates)
+        return cached[1]
 
     def bath_diagnostics(
         self, flux: RealArray, resonators: tuple[Resonator, Resonator]
