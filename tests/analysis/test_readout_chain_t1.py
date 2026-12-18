@@ -130,6 +130,37 @@ def test_exact_three_state_sums_recover_thermal_labels_and_plot() -> None:
     np.testing.assert_allclose(plot.dots, plot.line[::20], atol=1e-6)
 
 
+@pytest.mark.parametrize("states", [2, 3])
+def test_rounds_starting_away_from_equilibrium_leave_estimates_and_plot_on_curve(
+    states: int,
+) -> None:
+    waits = np.linspace(0, 60, 13)
+    # Neither the IQ order nor the starting state follows the thermal order.
+    population = np.array([0.28, 0.72] if states == 2 else [0.26, 0.17, 0.57])
+    decay = np.exp(-0.06 * waits)[:, None, None]
+    transitions = population + decay * (np.eye(states) - population)
+    read_rates = 0.02 * (np.ones((states, states)) - states * np.eye(states))
+    readout = ReadoutParameters(
+        np.array([-1, 1, 1.5j][:states]), read_rates, np.eye(states), 0.125
+    )
+    # Ten blocks per round keep the start visible in the first wait's sums.
+    blocks, pairs = np.full(13, 200_000), np.full(13, 180_000)
+    start = np.eye(states)[0]
+    sums = finite_sums(readout, ReadoutSchedule(transitions, start, blocks, pairs))
+
+    fit = fit_readout_chain_t1(waits, ReadoutChainSums(sums, blocks, pairs))
+
+    assert fit.status == (
+        ReadoutChainStatus.TWO_STATE if states == 2 else ReadoutChainStatus.THREE_STATE
+    )
+    assert fit.thermal_populations["g"].estimate == pytest.approx(
+        population.max(), abs=1e-5
+    )
+    # The sweep measures every twentieth point of the 241-point grid.
+    np.testing.assert_allclose(fit.plot.dots, fit.plot.line[::20], atol=1e-5)
+    assert fit.readout.noise_sigma == pytest.approx(0.25, rel=1e-6)
+
+
 def test_irregular_three_state_waits_keep_acquisition_order_and_draw_slower_mode() -> (
     None
 ):
