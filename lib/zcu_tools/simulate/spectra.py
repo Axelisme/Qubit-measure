@@ -11,7 +11,7 @@ from collections.abc import Callable
 import numpy as np
 from numpy.typing import NDArray
 from scipy.constants import e, h, hbar, k
-from scipy.special import kve
+from scipy.special import k0e
 
 RealValue = float | NDArray[np.float64]
 ComplexValue = complex | RealValue | NDArray[np.complex128]
@@ -49,7 +49,8 @@ def _scaled_bessel_weight(x: RealValue) -> NDArray[np.float64]:
     large = values > 1e6
     inverse = 1 / values[large]
     result[large] = np.sqrt(np.pi / 2) * (1 - inverse / 8 + 9 * inverse**2 / 128)
-    result[~large] = np.sqrt(values[~large]) * kve(0, values[~large])
+    moderate = values[~large]
+    result[~large] = np.sqrt(moderate) * k0e(moderate)
     return result
 
 
