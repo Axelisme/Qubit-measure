@@ -243,9 +243,19 @@ def test_short_cavity_continuation_from_a_shared_field_produces_a_valid_shift(ca
     np.testing.assert_allclose(shift.dephasing_per_ns, expected, rtol=0, atol=5e-18)
 
 
-@pytest.mark.parametrize("within_roundoff", [True, False], ids=["clamp", "reject"])
+@pytest.mark.parametrize(
+    ("diagonal_moment", "cross_excess", "corrected"),
+    [
+        pytest.param(1e6, None, True, id="relative-roundoff"),
+        pytest.param(0.0, 1.0, False, id="unit-psd-violation"),
+        pytest.param(1e-310, 8e-323, True, id="subnormal-roundoff"),
+        # The first resonator maps these excesses to -0.99e-12 and -1.02e-9 /ns.
+        pytest.param(0.0, 1.65e-11, True, id="inside-absolute-floor"),
+        pytest.param(0.0, 1.7e-8, False, id="above-absolute-floor"),
+    ],
+)
 def test_cavity_shift_corrects_only_negative_dephasing_within_roundoff(
-    cavity, within_roundoff
+    cavity, diagonal_moment, cross_excess, corrected
 ):
     class CacheWithPerturbedMoments(adc.CavityAverageCache):
         @override
@@ -268,16 +278,19 @@ def test_cavity_shift_corrects_only_negative_dephasing_within_roundoff(
                 initial_time_ns=initial_time_ns,
             )
             products = span.average.field_products
-            if within_roundoff:
-                # Equal fields with a tiny perturbation to the cross moments.
-                # The imaginary entries contribute to the roundoff budget.
-                same = np.array([[1, 1j], [-1j, 1]])
-                cross = same + 14 * np.finfo(float).eps
+            if cross_excess is None:
+                # Scale beyond the absolute floor; the imaginary entries
+                # must still contribute to the relative roundoff budget.
+                same = diagonal_moment * np.array([[1, 1j], [-1j, 1]])
+                cross = same + diagonal_moment * 14 * np.finfo(float).eps
                 products[0, :, 0, :] = products[1, :, 1, :] = same
                 products[0, :, 1, :] = products[1, :, 0, :] = cross
             else:
-                # Unit cross terms with zero diagonals violate PSD beyond roundoff.
-                products[0, 0, 1, 0] = products[1, 0, 0, 0] = 1.0
+                # Perturb only the first resonator's cross moments.
+                products[0, 0, 0, 0] = products[1, 0, 1, 0] = diagonal_moment
+                products[0, 0, 1, 0] = products[1, 0, 0, 0] = (
+                    diagonal_moment + cross_excess
+                )
             return span
 
     joint, resonators, _, _ = cavity
@@ -287,9 +300,11 @@ def test_cavity_shift_corrects_only_negative_dephasing_within_roundoff(
         start, end, np.array([1.0, 0.0, 0.0]), np.zeros(2, dtype=np.complex128)
     )
 
-    if within_roundoff:
-        np.testing.assert_array_equal(response.dephasing_per_ns[:2, :2], 0.0)
-        SegmentShift(start, end, response.stark_shift_ghz, response.dephasing_per_ns)
+    if corrected:
+        shift = SegmentShift(
+            start, end, response.stark_shift_ghz, response.dephasing_per_ns
+        )
+        np.testing.assert_array_equal(shift.dephasing_per_ns[:2, :2], 0.0)
     else:
         with pytest.raises(
             ValueError, match="shift dephasing must be nonnegative with zero diagonal"

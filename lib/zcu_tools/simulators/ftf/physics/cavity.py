@@ -18,6 +18,11 @@ from zcu_tools.simulators.ftf.physics.parameters import Resonator
 
 RealArray = NDArray[np.float64]
 
+# In ns^-1: a 1000 s coherence time. Even over a 600 us wait this changes
+# coherence by at most 6e-7, below shot noise. The smallest physical rate
+# (1/T2 ~ 5e-6 ns^-1) is about five million times larger.
+_DEPHASING_ROUNDOFF_FLOOR_PER_NS = 1e-12
+
 
 @warmup_njit("(complex128[:, :, :, ::1],)", nogil=True)
 def _moment_differences(products):
@@ -49,7 +54,9 @@ class CavityResponse:
     dephasing_per_ns: (...,state,state) symmetric coherence decay rates, with zero
         diagonal. The shared-line term is half the squared difference of the
         summed outgoing branch fields. Independent internal losses add half
-        kappa_internal times each branch-field difference squared.
+        kappa_internal times each branch-field difference squared. Span averages
+        zero negative residuals within a moment-scaled roundoff allowance plus
+        1e-12 ns^-1. Larger negatives remain for SegmentShift to reject.
     response() has a leading time axis; average() has no leading axis. These are
     driven contributions only, not residual thermal-photon dephasing or T1/2.
     """
@@ -209,12 +216,14 @@ class CavityDrive:
                 + np.abs(products[cols, :, rows, :])
             )
             # 8 * eps is 16 unit roundoffs for the moment sums, weighted
-            # contractions, and input rounding. This caps the correction;
-            # it does not bound ADC integration error.
+            # contractions, and input rounding. The absolute term keeps the
+            # allowance from vanishing when the relative term underflows.
+            # This caps the correction, not the ADC integration error.
             roundoff = (
                 8
                 * np.finfo(np.float64).eps
                 * np.einsum("irq,rq->i", magnitude, weights)
+                + _DEPHASING_ROUNDOFF_FLOOR_PER_NS
             )
             small = np.isfinite(roundoff) & (dephasing[rows, cols] >= -roundoff)
             dephasing[rows[small], cols[small]] = 0.0
