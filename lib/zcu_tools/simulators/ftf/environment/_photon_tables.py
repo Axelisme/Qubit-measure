@@ -1,6 +1,7 @@
 """Environment-lifetime storage for deterministic fixed-DC photon tables."""
 
 from collections import OrderedDict
+from math import isfinite
 
 from zcu_tools.simulators.ftf.physics import (
     JointModel,
@@ -9,14 +10,18 @@ from zcu_tools.simulators.ftf.physics import (
     Resonator,
 )
 
+# Double the field amplitude between tiers; retain each tier used so that
+# choosing a table for a given peak never depends on sweep direction.
+_PHOTON_CEILINGS = (4.0, 16.0, 64.0, 256.0, 1000.0)
+
 
 class PhotonTableCache:
-    """Keep the latest 1000 physical DC keys, each with up to two cavity tables."""
+    """Keep tables for the latest 1000 physical DC points, by cavity and ceiling."""
 
     def __init__(self) -> None:
         self._points: OrderedDict[
             tuple[JointParameters, bytes, float, tuple[Resonator, Resonator]],
-            dict[int, tuple[float, PhotonTransitions]],
+            dict[tuple[int, float], PhotonTransitions],
         ] = OrderedDict()
 
     def get(
@@ -26,12 +31,20 @@ class PhotonTableCache:
         cavity: int,
         max_photons: float,
     ) -> PhotonTransitions:
-        """Return a table covering this request, or build and retain a replacement.
+        """Borrow or build the smallest fixed ceiling covering the requested mean.
 
-        The numeric inputs, including exact flux bytes, identify the point.
-        Cavity is the zero-based index; max_photons has PhotonTransitions units
-        and limits. A failed request does not mutate the cache.
+        The numeric inputs, including exact flux bytes, identify the DC point.
+        Cavity is the zero-based index. Above 1000 mean photons the table uses
+        its endpoint. Invalid cavity or nonfinite/negative ceiling raises
+        ValueError without changing the cache.
         """
+        if cavity not in (0, 1) or not isfinite(max_photons) or max_photons < 0:
+            raise ValueError(
+                "expected cavity index 0 or 1 and a finite nonnegative photon ceiling"
+            )
+        ceiling = next(
+            (n for n in _PHOTON_CEILINGS if n >= max_photons), _PHOTON_CEILINGS[-1]
+        )
         key = (
             joint.parameters,
             joint.dc_flux.tobytes(),
@@ -39,18 +52,16 @@ class PhotonTableCache:
             resonators,
         )
         tables = self._points.get(key, {})
-        entry = tables.get(cavity)
-        if entry is None or not 0 <= max_photons <= entry[0]:
-            entry = (
-                max_photons,
-                PhotonTransitions(joint, resonators, cavity, max_photons),
-            )
-            tables[cavity] = entry
+        table_key = (cavity, ceiling)
+        entry = tables.get(table_key)
+        if entry is None:
+            entry = PhotonTransitions(joint, resonators, cavity, ceiling)
+            tables[table_key] = entry
             self._points[key] = tables
         self._points.move_to_end(key)
         if len(self._points) > 1000:
             self._points.popitem(last=False)
-        return entry[1]
+        return entry
 
     def clear(self) -> None:
         """Release all environment-owned photon tables."""

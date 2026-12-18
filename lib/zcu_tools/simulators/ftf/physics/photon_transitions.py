@@ -51,19 +51,25 @@ class _FloquetDrive:
         """Fourth-order split propagation over one carrier period for each amplitude."""
         n = len(self.energies)
         shape = (len(amplitudes), n, n)
-        path = np.empty((_PERIOD_STEPS if keep_path else 1, *shape), dtype=complex)
-        propagator = np.broadcast_to(np.eye(n, dtype=complex), shape)
+        path = np.empty((_PERIOD_STEPS + 1 if keep_path else 1, *shape), dtype=complex)
         period_step = 1 / (self.frequency * _PERIOD_STEPS)
-        t = 0.0
         eigenvectors = self.coupling_eigenvectors
         adjoint = eigenvectors.conj().T
-        halves = [
-            np.exp(-1j * np.pi * w * period_step * self.energies) for w in _SUZUKI
-        ]
+        halves = np.exp(
+            -1j * np.pi * period_step * np.asarray(_SUZUKI)[:, None] * self.energies
+        )
+        # Stay in the coupling basis between kicks. The static half steps
+        # on either side of each boundary commute and form one fixed link.
+        links = adjoint @ (
+            (np.roll(halves, 1, axis=0) * halves)[..., None] * eigenvectors
+        )
+        finish = halves[-1, :, None] * eigenvectors
+        propagator = np.broadcast_to(adjoint, shape)
+        t = 0.0
         for step in range(_PERIOD_STEPS):
             if keep_path:
-                path[step] = propagator
-            for weight, half in zip(_SUZUKI, halves, strict=True):
+                path[step] = finish @ propagator if step else np.eye(n)
+            for i, (weight, link) in enumerate(zip(_SUZUKI, links, strict=True)):
                 dt = weight * period_step
                 drive = (
                     2 * np.cos(2 * np.pi * self.frequency * (t + dt / 2)) * amplitudes
@@ -71,14 +77,13 @@ class _FloquetDrive:
                 kick = np.exp(
                     -2j * np.pi * dt * drive[:, None] * self.coupling_eigenvalues
                 )
-                static = half[None, :, None]
-                propagator = static * (
-                    eigenvectors @ (kick[..., None] * (adjoint @ (static * propagator)))
-                )
+                if step == 0 and i == 0:
+                    propagator = kick[..., None] * (adjoint * halves[0])
+                else:
+                    propagator = kick[..., None] * (link @ propagator)
                 t += dt
-        if keep_path:
-            return np.concatenate((path, propagator[None]))
-        return propagator[None]
+        path[-1] = finish @ propagator
+        return path
 
 
 @dataclass(frozen=True)

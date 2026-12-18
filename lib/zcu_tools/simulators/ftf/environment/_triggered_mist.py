@@ -1,15 +1,16 @@
 """Split fixed-DC MIST for triggered reads at the common ADC window midpoint."""
 
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from math import ceil
 
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.simulate.adc import ReadoutPulse, cavity_photons
+from zcu_tools.simulate.adc import ReadoutPulse
 from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import Cancelled
+from zcu_tools.simulators.ftf.environment._photon_bins import photon_bins
 from zcu_tools.simulators.ftf.environment._photon_mist import (
     PhotonMist,
     PhotonTableLookup,
@@ -90,44 +91,14 @@ def _sample_window(
     return (min(starts), max(stops)) if starts else None
 
 
-def _integration_edges(
-    pulses: tuple[ReadoutPulse, ...],
-    start: float,
-    mid: float,
-    stop: float,
-    linewidths: NDArray[np.float64],
-) -> NDArray[np.float64]:
-    pulse_end = max(pulse.end_ns for pulse in pulses)
-    dense_tail_end = min(stop, pulse_end + 12 / float(linewidths.min()))
-    boundaries = sorted(
-        {start, mid, stop, dense_tail_end}
-        | {
-            time
-            for pulse in pulses
-            for time in (pulse.start_ns, *pulse.breakpoints_ns, pulse.end_ns)
-            if start < time < stop
-        }
-    )
-    frequencies = [pulse.frequency_ghz for pulse in pulses]
-    beat = max(frequencies) - min(frequencies)
-    # At 1000 photons this resolves a decay step smaller than half the
-    # photon-number standard deviation. Also resolve coherent beating in drive.
-    steps_per_ns = 64 * float(linewidths.max())
-    pieces = []
-    for a, b in zip(boundaries[:-1], boundaries[1:], strict=True):
-        span = b - a
-        if a >= dense_tail_end:
-            piece = a + np.expm1(np.linspace(0, np.log1p(span), 49))
-        else:
-            resolution = max(steps_per_ns, beat * 8) if a < pulse_end else steps_per_ns
-            piece = np.linspace(a, b, 1 + max(1, ceil(span * resolution)))
-        piece[-1] = b
-        pieces.append(piece[:-1])
-    return np.unique(np.concatenate((*pieces, [stop])))
-
-
 def _extra_transfer(rates: NDArray[np.float64]) -> NDArray[np.float64] | None:
     return transfer_from_rates(rates) if np.any(rates) else None
+
+
+# Two retained float64 matrices per read, bounded within one preparation.
+_MAX_CACHED_READS = 256
+_FlatReadKey = tuple[float, float, float, float, float]
+_Transfers = tuple[NDArray[np.float64] | None, NDArray[np.float64] | None]
 
 
 class TriggeredMist:
@@ -142,10 +113,8 @@ class TriggeredMist:
     ) -> None:
         self._rates = PhotonMist(facts, lookup)
         self._model = facts.readout
-        self._linewidths = (
-            facts.readout.kappa_external_per_ns + facts.readout.kappa_internal_per_ns
-        )
         self._cancel = cancel
+        self._flat_reads: OrderedDict[_FlatReadKey, _Transfers] = OrderedDict()
 
     def boundaries(
         self, plan: FTFTemplatePlan, point: int, controls: tuple[float, ...]
@@ -204,20 +173,56 @@ class TriggeredMist:
         mid = min(max(start, middle), stop)
         if start == stop:
             return ReadMist()
-        edges = _integration_edges(pulses, start, mid, stop, self._linewidths)
-        durations = np.diff(edges)
-        # Near-coincident boundaries can round several bin midpoints to one time.
-        samples, sample_index = np.unique(
-            edges[:-1] + durations / 2, return_inverse=True
+        key = self._flat_key(pulses, start, mid, stop)
+        if key is None:
+            before, after = self._integrate(pulses, start, mid, stop)
+        else:
+            before, after = self._flat_transfer(key)
+        return ReadMist(before, after, min(max(start, window[1]), stop))
+
+    @staticmethod
+    def _flat_key(
+        pulses: tuple[ReadoutPulse, ...], start: float, mid: float, stop: float
+    ) -> _FlatReadKey | None:
+        # A vacuum-start single tone can be translated and phase rotated without
+        # changing |alpha|². For multiple tones, relative phase matters.
+        if (
+            len(pulses) != 1
+            or pulses[0].envelope is not None
+            or pulses[0].breakpoints_ns
+        ):
+            return None
+        pulse = pulses[0]
+        return (
+            abs(pulse.amplitude),
+            pulse.frequency_ghz,
+            pulse.end_ns - start,
+            mid - start,
+            stop - start,
         )
-        photons = cavity_photons(self._model, pulses, samples, initial_time_ns=start)[
-            sample_index
-        ]
-        split = int(np.searchsorted(edges, mid))
-        after = _extra_transfer(
-            self._rates.integrated_rates(photons[split:], durations[split:])
+
+    def _flat_transfer(self, key: _FlatReadKey) -> _Transfers:
+        if key not in self._flat_reads:
+            amplitude, frequency, pulse_end, mid, stop = key
+            # Integrate in the canonical frame so the first cache user does
+            # not determine the time or phase rounding for later users.
+            pulse = ReadoutPulse(0.0, pulse_end, complex(amplitude), frequency)
+            self._flat_reads[key] = self._integrate((pulse,), 0.0, mid, stop)
+            if len(self._flat_reads) > _MAX_CACHED_READS:
+                self._flat_reads.popitem(last=False)
+        self._flat_reads.move_to_end(key)
+        return self._flat_reads[key]
+
+    def _integrate(
+        self, pulses: tuple[ReadoutPulse, ...], start: float, mid: float, stop: float
+    ) -> _Transfers:
+        photons, durations, split = photon_bins(
+            self._model, pulses, (start, stop), split_ns=mid
         )
         before = _extra_transfer(
             self._rates.integrated_rates(photons[:split], durations[:split])
         )
-        return ReadMist(before, after, min(max(start, window[1]), stop))
+        after = _extra_transfer(
+            self._rates.integrated_rates(photons[split:], durations[split:])
+        )
+        return before, after
