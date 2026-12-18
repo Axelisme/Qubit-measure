@@ -69,6 +69,7 @@ from zcu_tools.simulators import _warmup_process
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.ftf.config import FTFSettings, load_ftf, parse_ftf
+from zcu_tools.simulators.ftf.environment._photon_tables import PhotonTableCache
 from zcu_tools.simulators.ftf.environment.acquisition import FTFAcquisitionOptions
 from zcu_tools.simulators.ftf.environment.cavity import (
     CavityEvolutionOptions,
@@ -102,6 +103,7 @@ from zcu_tools.simulators.ftf.environment.template import (
     FTFTemplatePlan,
     plan_template,
 )
+from zcu_tools.simulators.ftf.physics import JointModel, PhotonTransitions, Resonator
 from zcu_tools.simulators.preparation_cache import PreparationCache
 from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
@@ -883,6 +885,7 @@ class FTFSource:
         self.evaluations: tuple[FTFNumericUse, ...] = ()
         self._session: FTFAcquire | None = None
         self._facts: FTFModelFacts | None = None
+        self._photon_tables = PhotonTableCache()
         self.preparation_cache: PreparationCache[_Prepared] = PreparationCache()
         self._dimensions: OrderedDict[bytes, int] = OrderedDict()
         self.envelope_encoder = EnvelopeEncoder()
@@ -973,6 +976,24 @@ class FTFSource:
                 self.effective_settings, snapshot, history=self._history
             )
         return self._facts
+
+    def photon_transitions(
+        self,
+        joint: JointModel,
+        resonators: tuple[Resonator, Resonator],
+        cavity: int,
+        max_photons: float,
+    ) -> PhotonTransitions:
+        """Borrow or build a fixed-DC photon table in this environment's cache.
+
+        Inputs follow PhotonTransitions: a DC joint model, its two resonators,
+        zero-based cavity index, and maximum mean photon count. The caller
+        decides whether a read needs a table. Tables survive acquire boundaries
+        but not environment close. A closed source raises RuntimeError.
+        """
+        if self._closed:
+            raise RuntimeError("FTF source is closed")
+        return self._photon_tables.get(joint, resonators, cavity, max_photons)
 
     def retire_raw_plans(self) -> None:
         """Drop the current session's raw plans without affecting diagnostics."""
@@ -1114,7 +1135,7 @@ class FTFSource:
         )
 
     def close(self) -> None:
-        """Release preparations, dimensions, model/source usage and Engine; safe to repeat."""
+        """Release preparations, DC tables, model/source usage and Engine; safe to repeat."""
         if self._session is not None:
             self._session.invalidate()
             self._session = None
@@ -1122,6 +1143,7 @@ class FTFSource:
             self._facts.close()
         self._facts = None
         self._clear_preparations()
+        self._photon_tables.clear()
         self.envelope_encoder.clear()
         self._closed = True
         self.engine.close()

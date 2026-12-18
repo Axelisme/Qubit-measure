@@ -356,6 +356,21 @@ class JointModel:
             self._eigensystems[key] = energies, vectors
         return self._eigensystems[key]
 
+    def dc_bath_sources(
+        self, resonators: tuple[Resonator, Resonator]
+    ) -> tuple[BathSource, ...]:
+        """Return independent DC loss and Purcell operators for both resonators.
+
+        The operators use the columns of eigensystem(dc_flux) in energy order.
+        The tuple excludes pure dephasing and does not group any transitions.
+        Returned operators are owned by the caller; invalid physical inputs
+        propagate the same errors as eigensystem and BathSource construction.
+        """
+        _, vectors = self.eigensystem(self.dc_flux)
+        return self._bath_sources(self.dc_flux, vectors) + self._purcell_sources(
+            vectors, resonators, "DC"
+        )
+
     def _bath_sources(
         self, flux: RealArray, vectors: Matrix, *, warning_context: str = ""
     ) -> tuple[BathSource, ...]:

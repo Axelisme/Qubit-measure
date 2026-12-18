@@ -27,6 +27,8 @@
 
 [FTF physics](../simulators/ftf/physics/README.md) 組裝固定座標的 F1–SQUID–F2 模型。[`simulate.spectra`](spectra.py) 定義 loss spectra、各通道的參數與單位；[`simulate.dephasing`](dephasing.py) 提供純退相干工具。
 
+[`baths.bath_spectrum`](baths.py) 在一組帶符號的 GHz 頻率查同一浴的方向譜，正值是放能，負值是吸能。入參不含矩陣元；FTF 的光子躍遷表用這個入口取得各諧波的損耗。
+
 [`baths.grouped_rates`](baths.py) 用複數矩陣元，只配對同一噪聲來源、同一躍遷方向的近頻線。配對尺度用兩線中較小的總 linewidth；預設乘數 `k=49.59`，最低參與方向率為零。回傳共同跳躍、總及殘餘方向率與不匹配候選數。共溫 bath 在固定且無驅動時保留 Gibbs stationary state，但不保證是唯一極限；精確簡併的 active 躍遷會拒絕，非零的小能隙通過也不保證 secular 近似有效。[兩比特 Ramsey 校準](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md)解釋乘數怎麼選，不是任意多能階模型的誤差界。總率如何交給 ADC、共同浴如何交給演化，見 [ADR-0078 的共用浴規則](../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)。
 
 ## Quantum resonator mode
