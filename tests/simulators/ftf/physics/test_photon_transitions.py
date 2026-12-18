@@ -1,10 +1,12 @@
 """DC photon-induced transitions in a calibrated retained FTF basis."""
 
 import numpy as np
+import pytest
 from zcu_tools.simulators.ftf import physics
 
 
-def test_photon_transfer_has_a_resolved_crossing_and_saturates_decay() -> None:
+@pytest.fixture
+def mist_dc() -> tuple[physics.JointModel, tuple[physics.Resonator, physics.Resonator]]:
     # At this calibration the first two excited states, |001> and |100>,
     # cross at about 113 photons, with a 0.40 MHz gap and 0.61 MHz/photon slope.
     f1 = physics.FluxoniumCircuit(6.27, 1.41, 0.80, 24, 4, 1e6, 1e8, 2e-7)
@@ -20,6 +22,11 @@ def test_photon_transfer_has_a_resolved_crossing_and_saturates_decay() -> None:
         physics.Resonator(7.19, (0.03, 0.005, 0), linewidth, linewidth / 10, 0),
         physics.Resonator(7.08, (0, 0.005, 0.03), linewidth, linewidth / 10, 0),
     )
+    return joint, resonators
+
+
+def test_photon_transfer_has_a_resolved_crossing_and_saturates_decay(mist_dc) -> None:
+    joint, resonators = mist_dc
     assert callable(getattr(physics, "PhotonTransitions", None)), (
         "photon transfer is missing"
     )
@@ -52,3 +59,30 @@ def test_photon_transfer_has_a_resolved_crossing_and_saturates_decay() -> None:
     capped = transfer(1001, 2100)
     assert not np.array_equal(capped, identity)
     np.testing.assert_array_equal(capped, transfer(2000, 2100))
+
+
+def test_add_both_cavity_rates_before_forming_one_transfer(mist_dc) -> None:
+    joint, resonators = mist_dc
+    assert callable(getattr(physics.PhotonTransitions, "integrated_rates", None)), (
+        "the photon table does not expose its integrated rates"
+    )
+    assert callable(getattr(physics, "transfer_from_rates", None)), (
+        "integrated rates cannot be composed before forming a transfer"
+    )
+    duration = np.array([600.0, 1500.0])
+    photons = (np.full((2, 24), 130.0), np.full((2, 24), 113.0))
+    tables = tuple(physics.PhotonTransitions(joint, resonators, c, 130) for c in (0, 1))
+    rates = tuple(
+        table.integrated_rates(n, duration)
+        for table, n in zip(tables, photons, strict=True)
+    )
+    for table, n, rate in zip(tables, photons, rates, strict=True):
+        assert rate.shape == (24, 24)
+        assert np.all(rate >= 0) and np.any(rate > 0)
+        np.testing.assert_array_equal(np.diag(rate), 0)
+        np.testing.assert_array_equal(
+            table.transfer(n, duration), physics.transfer_from_rates(rate)
+        )
+    combined = physics.transfer_from_rates(rates[0] + rates[1])
+    assert (combined >= 0).all()
+    np.testing.assert_allclose(combined.sum(axis=1), 1, atol=1e-13, rtol=0)
