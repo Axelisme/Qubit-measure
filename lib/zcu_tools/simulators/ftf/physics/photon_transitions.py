@@ -292,11 +292,23 @@ class PhotonTransitions:
         The result exponentiates the integrated generator, approximating segment
         ordering; it does not include any bare relaxation or dephasing.
         """
-        return _transfer_from_rates(self._integrated_rates(photons, durations_ns))
+        return transfer_from_rates(self.integrated_rates(photons, durations_ns))
 
-    def _integrated_rates(
+    def integrated_rates(
         self, photons: RealArray, durations_ns: RealArray
     ) -> RealArray:
+        """Return the time integral of extra rates [initial state, final state].
+
+        `photons` is a finite nonnegative (segments, DC states) array of mean
+        driven photon counts. `durations_ns` is a finite nonnegative (segments,)
+        vector in ns. The result is a nonnegative, dimensionless square matrix
+        with zero diagonal. Add matrices for the same states and time span to
+        superpose simultaneous cavities before calling `transfer_from_rates`.
+
+        Invalid shapes or values, counts outside a short table's padded range,
+        and nonfinite integrated rates raise ValueError. If the table reaches
+        1000 photons, above that number only its endpoint decay applies.
+        """
         photons = np.asarray(photons, dtype=np.float64)
         durations_ns = np.asarray(durations_ns, dtype=np.float64)
         if (
@@ -311,8 +323,7 @@ class PhotonTransitions:
                 "expected nonnegative finite photons (segments, states) and durations (segments,)"
             )
         peak = float(photons.max(initial=0))
-        cap = float(self._amplitudes[-1]) ** 2
-        if min(peak, _PHOTON_LIMIT) > cap + np.spacing(cap):
+        if np.sqrt(min(peak, _PHOTON_LIMIT)) > self._amplitudes[-1]:
             raise ValueError("photon count exceeds the padded transition table")
         if peak == 0 or not np.any(durations_ns):
             return np.zeros((self._states, self._states))
@@ -328,15 +339,45 @@ class PhotonTransitions:
         decay = (1 - fraction[..., None]) * self._decay[low, states] + fraction[
             ..., None
         ] * self._decay[high, states]
-        return self._crossings.add_integrated(photons, durations_ns, decay)
+        integrated = self._crossings.add_integrated(photons, durations_ns, decay)
+        if not np.isfinite(integrated).all():
+            raise ValueError("photon-induced rates overflowed during integration")
+        return integrated
 
 
-def _transfer_from_rates(rates: RealArray) -> RealArray:
+def transfer_from_rates(rates: RealArray) -> RealArray:
+    """Exponentiate an integrated rate generator to get transition probabilities.
+
+    `rates` is a nonempty square [initial state, final state] matrix of finite,
+    nonnegative, dimensionless time-integrated transition rates with a zero
+    diagonal. Row totals set the generator's outgoing diagonal. Returns a
+    row-stochastic matrix in the same state order and does not modify `rates`.
+    Invalid rates or failure to obtain finite nonnegative probabilities raise
+    ValueError. All-zero rates give the exact identity matrix.
+    """
+    rates = np.asarray(rates, dtype=np.float64)
+    if (
+        rates.ndim != 2
+        or not len(rates)
+        or rates.shape[0] != rates.shape[1]
+        or not np.isfinite(rates).all()
+        or np.any(rates < 0)
+        or np.any(rates.diagonal() != 0)
+    ):
+        raise ValueError(
+            "integrated rates must be finite, nonnegative and square with zero diagonal"
+        )
     if not np.any(rates):
         return np.eye(len(rates))
-    generator = rates - np.diag(rates.sum(axis=1))
+    outgoing = rates.sum(axis=1)
+    if not np.isfinite(outgoing).all():
+        raise ValueError("integrated outgoing rates must be finite")
+    generator = rates - np.diag(outgoing)
     transfer = np.asarray(expm(generator), dtype=np.float64)
     if not np.isfinite(transfer).all() or np.any(transfer < -1e-12):
         raise ValueError("photon-induced generator produced invalid probabilities")
     transfer = np.maximum(transfer, 0)
-    return transfer / transfer.sum(axis=1, keepdims=True)
+    row_totals = transfer.sum(axis=1, keepdims=True)
+    if np.any(row_totals == 0):
+        raise ValueError("photon-induced generator produced an empty probability row")
+    return transfer / row_totals

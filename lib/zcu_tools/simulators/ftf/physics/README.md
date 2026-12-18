@@ -45,7 +45,7 @@ FTF 的演化不另設雙頻 solver，也不向 Evolution 加入 drive-dressed b
 
 [`PhotonTransitions`](photon_transitions.py) 用 DC 保留基底、共用方向浴及兩個讀出腔的 Purcell 損耗，為指定的腔建光子躍遷表。它在光子網格上算一個裸腔載波週期，同時取準能階交叉和場混態後的額外耗散。交叉附近三個光子數標準差內，同一能態對只用交叉率。表預留五個標準差，最多 1000 顆光子；超過上限只保留端點的額外耗散。
 
-`transfer` 接受各時間段、各 DC 態的平均光子數，回傳 `[起始態, 終態]` 的轉移機率。它先將額外率對時間加權積分，再以單一 Markov 矩陣指數求近似，不重算逐段量子演化、不建腔的 Fock 空間。輸出不含零光子時已存在的躍遷率。
+`integrated_rates` 接受各時間段、各 DC 態的平均光子數，回傳 `[起始態, 終態]` 的額外躍遷率時間積分。兩顆腔同時有光子時，先相加兩張表的積分率，再由 `transfer_from_rates` 以單一 Markov 矩陣指數求轉移機率。單腔的 `transfer` 依序做這兩步。這項近似不重算逐段量子演化、不建腔的 Fock 空間，也不含零光子時已存在的躍遷率。
 
 <a id="cavity-drive-composition"></a>
 
