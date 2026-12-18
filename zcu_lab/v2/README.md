@@ -78,6 +78,10 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 **依據。** 使用者 2026-12-12 裁定結果框與圖例的位置和順序，2026-12-17 裁定三格版面與 ± 標準誤，並在看過分析圖後裁定上排避讓、下排縮放、擬合線置頂、省略近重合虛線與共用布居圖例，並裁定調淡下排的點、誤差棒與圖例標記。實作見 [Readout chain T1 core](chain/t1/core.py)。
 
+## 振幅 Rabi 寫回
+
+[讀出鏈](chain/amp_rabi/guide.md#next-step)、[TwoTone](twotone/rabi/amp_rabi/guide.md)與 [Mux](mux/amp_rabi/guide.md)的振幅 Rabi 都保留完整的擬合圖與數值。擬合 gain 大於滿刻度（1）時，不提出對應的脈衝和 slot。`ext.pi_product` 仍用擬合的 π gain 乘原脈衝長度，π gain 超過滿刻度時會附註。Mux 分別判斷每個 qubit。
+
 ## T1 tone sweep Analyze
 
 **規則。** Single-shot T1 的 Gain 與 Freq 各自分析。Gain 有 AC-Stark 係數時用 `係數 × gain²` 換成平均光子數；Freq 使用記錄的 MHz，固定 gain 不代表固定光子數。新 Gain Run 在硬體取數前拒絕負的 Start 或 Stop，保留舊 signed gain cfg 的讀取與讀出校正。這項檢查不改[表單的掃描輸入規則](../../docs/adr/0073-measure-form-derivation.md#表單只做現成機制做得到的簡單檢查)。

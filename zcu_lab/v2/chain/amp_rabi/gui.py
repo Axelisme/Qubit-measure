@@ -49,7 +49,11 @@ def _summary_lines(source: _Run) -> tuple[str, ...]:
 def _writeback(
     req: WritebackRequest[_Run, ReadoutChainAmpRabiAnalysis],
 ) -> list[WritebackItem]:
-    """Propose π and π/2 pulse gains, their slots, and π gain times source length."""
+    """Propose π and π/2 pulses, their slots, and π gain times source length.
+
+    Omit any pulse with fitted gain above 1 and its slot. The gain-length
+    product still uses the fitted π gain and notes if it exceeds full scale.
+    """
     cfg = req.run_result.cfg
     if cfg is None:
         return []
@@ -67,6 +71,8 @@ def _writeback(
         ("$qubit.pulses.pi_amp", "$qubit.module.x180", result.pi_gain, "Pi pulse"),
         ("$qubit.pulses.pi2_amp", "$qubit.module.x90", result.pi2_gain, "Pi/2 pulse"),
     ):
+        if value.estimate > 1.0:
+            continue
         key = parameters.library_key(target)
         proposal = module_writeback(
             pulse,
@@ -99,6 +105,8 @@ def _writeback(
         if selected
         else f"{result.status_text}; standard error exceeds gain"
     )
+    if pi.estimate > 1.0:
+        note += "; Pi gain exceeds full scale"
     items.append(
         ParameterWriteback(
             target_name="$qubit.ext.pi_product",

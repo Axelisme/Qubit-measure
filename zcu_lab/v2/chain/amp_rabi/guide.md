@@ -42,5 +42,8 @@ to the g–e segment in noise standard deviations.
 
 Check that the measured range covers the rotation being calibrated. Writeback
 proposes the two pulse gains, their `x180` and `x90` slots, and π gain times
-pulse length. See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md)
-for the shared Run, Analyze and Writeback workflow.
+pulse length (`ext.pi_product`). A fitted gain above full scale (1) omits that
+pulse and its slot only. The graph and results box still show the fit, and
+`pi_product` still uses the fitted π gain. Its note flags a π gain above full
+scale. See [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md) for
+the shared Run, Analyze and Writeback workflow.

@@ -18,7 +18,12 @@ Analyze overlays a cosine. π and π/2 are the gains for half and quarter of a R
 
 ## Next step
 
-Writeback proposes `pi_amp`/`pi2_amp` pulse copies with fitted gains, separate `qubit.module.x180/x90` assignments, and `qubit.ext.pi_product = fitted π gain × source pulse length`; it needs acquired Run settings.
+Writeback needs the source Run settings. It proposes `pi_amp` and `pi2_amp`
+pulse copies with fitted gains, separate `qubit.module.x180` and `x90`
+assignments, and `qubit.ext.pi_product = fitted π gain × source pulse length`.
+A fitted gain above full scale (1) omits that pulse and slot only. Analyze
+still shows the graph and fitted gains. `pi_product` still uses the fitted π
+gain, with a note if that gain exceeds full scale.
 
 ### Prepared-state amplitude Rabi
 

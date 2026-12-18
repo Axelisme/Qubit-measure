@@ -104,7 +104,9 @@ def _get_writeback_items(
 
     Missing capture returns no items. Captured bindings must match any source
     cfg names/count; errors propagate. Partial/nonfinite rows and failed fits
-    produce no calibration items. Pulse proposals copy source cfg only, never
+    produce no calibration items. For each qubit, a fitted gain above 1 omits
+    that pulse and slot. Its pi_product still uses the fitted pi gain and notes
+    if it exceeds full scale. Pulse proposals copy source cfg only, never
     current library values. This method neither writes nor applies proposals.
     """
     snapshot = req.run_result.cfg
@@ -134,6 +136,8 @@ def _get_writeback_items(
             ("pi_amp", "x180", outcome.pi_gain, "Pi pulse"),
             ("pi2_amp", "x90", outcome.pi2_gain, "Pi/2 pulse"),
         ):
+            if value > 1.0:
+                continue
             target = f"{qubit}.pulses.{suffix}"
             row_items.append(
                 module_writeback(
@@ -155,6 +159,7 @@ def _get_writeback_items(
                 target_name=f"{qubit}.ext.pi_product",
                 description="Pi pulse gain times length (a.u. * µs)",
                 proposed_value=outcome.pi_gain * length,
+                note="Pi gain exceeds full scale" if outcome.pi_gain > 1.0 else None,
             )
         )
         for item in row_items:

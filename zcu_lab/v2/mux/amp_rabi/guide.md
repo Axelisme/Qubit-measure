@@ -24,4 +24,11 @@ Bars in Live and Analyze are shot SEM: the projected shot sample standard deviat
 
 ## Next step
 
-Writeback proposes π/π2 gains in copies of the Run pulse, separate x180/x90 module references, and `ext.pi_product = π gain × source pulse length`. The pulse copies need the captured source cfg; compare their waveform and uncertainty before adopting them. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).
+For each qubit, Writeback proposes copies of its Run pulse with fitted π and
+π/2 gains, separate `x180` and `x90` references, and
+`ext.pi_product = fitted π gain × source pulse length`. A fitted gain above
+full scale (1) omits only that qubit's corresponding pulse and slot. Analyze
+still shows the graph and fitted gains. That qubit's `pi_product` is still
+proposed, with a note if its π gain exceeds full scale. Compare the pulse
+waveform and uncertainty before applying. For shared controls see
+[zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).

@@ -561,6 +561,8 @@ Core 回傳分析品質，圖依 [R3b](figure-style.md#r3b結果旁寫-fit-品�
 
 兩個 service 都把 proposals 交給 `WritebackService.create_draft`。`analysis_stage` 只呼叫 core，不經 adapter，也不建立 draft。
 
+[振幅 Rabi](README.md#振幅-rabi-寫回)的 adapter 在建立持久脈衝 Spec 前檢查擬合 gain。超過滿刻度只略過該 pulse 與其 slot，不修改分析值，也不放寬 Spec 的驗證。
+
 Ramsey 的 qubit 頻率候選是同次 Run 的 π/2 載波 + 實際相位斜坡 − 擬合條紋頻率。
 條紋頻率沒有正負號，載波加斜坡後再加或減條紋都符合資料。候選採減號分支，預期使用大於真正失諧的正斜坡。
 [共用檢查 `ramsey_frequency_review_note`](support/measure/ramsey_writeback.py) 在條紋頻率大於實際斜坡時保留候選但不預先勾選，並說明原因。

@@ -438,8 +438,10 @@ Check drive settings and gain-sweep bounds in the fixed Run conditions.
 The recipe fits Primary and asks about pulse updates. It saves raw data and completed artifacts after the decision.
 Candidates copy the measured pulse into `<qubit>.pulses.pi_amp` and
 `<qubit>.pulses.pi2_amp` with the fitted gains. Separate items update the x180/x90
-module slots and `ext.pi_product`. Review pulse shape, gain and each destination
-before [Apply](#save-review-and-apply).
+module slots and `ext.pi_product`. For each qubit, a fitted gain above full
+scale (1) omits its pulse and slot. `ext.pi_product` remains and notes a π gain
+above full scale. Review pulse shape, gain and each destination before
+[Apply](#save-review-and-apply).
 [The amplitude Rabi guide](../v2/mux/amp_rabi/guide.md) covers individual GUI items.
 
 ## mux_len_rabi
