@@ -27,7 +27,7 @@ pytestmark = pytest.mark.sim
 def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
     base, readout = herald_template()
     herald, other, terminal, terminal_other = base.events
-    terminal_start = tick_array(np.array([0.8, 0.8]))
+    terminal_start = tick_array(np.array([0.65, 0.65]))
     herald = replace(
         herald,
         start_ticks=np.zeros(2, dtype=np.int64),
@@ -55,13 +55,13 @@ def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
         readouts=(
             replace(
                 both,
-                samples=300,
+                samples=650,
                 trigger_ticks=triggers,
                 frequency_mhz=np.tile([6200.0, 6000.0], (2, 1)),
             ),
             replace(terminal_only, trigger_ticks=terminal_start[:, None]),
         ),
-        duration_ticks=tick_array(np.full(2, 1.2)),
+        duration_ticks=tick_array(np.full(2, 1.4)),
     )
     numeric = parse_ftf(ftf_document()).with_telemetry(enabled=False)
     chip = numeric.chip
@@ -97,6 +97,6 @@ def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
     assert isinstance(chain, ProjectionChain)
     (transition,) = chain.transitions
     at_next_read = np.einsum("pi,pij->pj", chain.initial, transition)
-    dc_only = chain.initial @ jump_transfer(chain.rates_per_ns, 800.0)
+    dc_only = chain.initial @ jump_transfer(chain.rates_per_ns, 650.0)
     np.testing.assert_array_equal(at_next_read[0], dc_only[0])
     assert np.max(np.abs(at_next_read[1] - dc_only[1])) > 1e-4
