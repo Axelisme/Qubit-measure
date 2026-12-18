@@ -12,6 +12,7 @@ from scipy.linalg import expm
 
 from ._cavity_modes import flat_mode_integral
 from ._constant import ConstantLine
+from ._photon_trace import photon_trace
 from ._trajectories import PathFields, line_parameters
 from .model import ReadoutModel, RealArray, Receiver, readonly_array
 from .request import PiecewiseLinearEnvelope, ReadoutPulse
@@ -48,9 +49,7 @@ def cavity_fields(
     RuntimeError. All-flat pulse tuples use singular-safe ConstantLine
     propagators. Shaped tuples use the field ODE with rtol=1e-9 and atol=1e-11.
     """
-    times = readonly_array(times_ns, "cavity times")
-    if times.ndim != 1 or not len(times) or np.any(np.diff(times) <= 0):
-        raise ValueError("cavity times must be nonempty and strictly increasing")
+    times = _cavity_times(times_ns)
     initial = _initial_field(initial_field, model.cavity_count)
     _validate_origin(initial_time_ns, float(times[0]))
     if pulses and all(pulse.envelope is None for pulse in pulses):
@@ -634,6 +633,51 @@ def _flat_pulse_key(pulse: ReadoutPulse) -> bytes:
         pulse.phase_rad,
         len(pulse.breakpoints_ns),
     ) + pack(f"!{len(pulse.breakpoints_ns)}d", *pulse.breakpoints_ns)
+
+
+def cavity_photons(
+    model: ReadoutModel,
+    pulses: tuple[ReadoutPulse, ...],
+    times_ns: RealArray,
+    initial_field: NDArray[np.complex128] | None = None,
+    initial_time_ns: float = 0.0,
+) -> RealArray:
+    """Return owned float64 photon numbers shaped (time, state, cavity).
+
+    model supplies state order, cavity frequencies, shared-line damping and the
+    rotating reference. States stay fixed; population rates and the receiver
+    do not enter the result. pulses are coherent incident ReadoutPulse records
+    in the model reference. Overlaps add as fields before taking |alpha|².
+    Empty pulses leave only free decay. times_ns is a finite, nonempty,
+    strictly increasing vector of absolute emitted times in ns.
+
+    initial_field is a finite complex (cavity,) vector in sqrt(photons) in the
+    model reference, shared by all states at initial_time_ns. None means vacuum.
+    initial_time_ns is finite and nonnegative and uses the same absolute ns
+    origin as pulses and queries. Earlier pulse history is not propagated;
+    pulse-local carrier phase and envelope coordinates do not restart there.
+
+    Use the closed form for constant envelopes, evaluated in batches across
+    query times. Approximate a shaped envelope by its midpoint value on each
+    of 64 equal subdivisions of its propagated support, split further at
+    declared breakpoints and piecewise-linear knots. Keep the carrier rotating
+    continuously and use the same closed form for each constant segment.
+
+    Invalid time coordinates, initial fields or nonfinite sampled incident
+    values raise ValueError. Nonfinite analytic propagation raises RuntimeError.
+    """
+    times = _cavity_times(times_ns)
+    initial = _initial_field(initial_field, model.cavity_count)
+    _validate_origin(initial_time_ns, float(times[0]))
+    boundaries = _boundaries(pulses, initial_time_ns, float(times[-1]))
+    return photon_trace(model, pulses, times, initial, boundaries)
+
+
+def _cavity_times(times_ns: RealArray) -> RealArray:
+    times = readonly_array(times_ns, "cavity times")
+    if times.ndim != 1 or not len(times) or np.any(np.diff(times) <= 0):
+        raise ValueError("cavity times must be nonempty and strictly increasing")
+    return times
 
 
 def _initial_field(
