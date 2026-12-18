@@ -6,7 +6,7 @@ status: accepted
 
 ## Projective chain
 
-**規則。** FTF、single、integer 和 six 在有 ADC trigger 的非末端讀出起點，以保留的 DC 能量本徵態作 rank-1 投影。Evolution 的 [`first_control_ns`](../../lib/zcu_tools/simulate/evolution/_control_onset.py) 判定每點第一個微波脈衝或磁通離開 DC 的時刻。環境只對有控制的間隔演化後半段，在控制開始時按布居套門檻。低於門檻的來源態在這一截用 identity row，不丟機率。無控制時，整個間隔用固定跳躍率推進，不剪列也不進 Evolution。
+**規則。** FTF、single、integer 和 six 在有 ADC trigger 的非末端讀出起點，以保留的 DC 能量本徵態作 rank-1 投影。Evolution 的 [`first_control_ns`](../../lib/zcu_tools/simulate/evolution/_control_onset.py) 判定每點第一個微波脈衝或磁通離開 DC 的時刻。環境只對有控制的間隔演化後半段，在控制開始時按布居套門檻。低於門檻的來源態在這一截用 identity row，不丟機率。無控制的間隔不剪列也不進 Evolution。自由演化用固定跳躍率推進；FTF 的觸發讀出另加下述光子誘發轉移。
 
 環境提供布居、自由時間與控制段的轉移；ADC 擁有閉式跳躍轉移和整段組合。參數與失敗條件見 [`ProjectionChain`](../../lib/zcu_tools/simulate/adc/projection.py) 與 [`jump_transfer`](../../lib/zcu_tools/simulate/adc/_jump_transfer.py) 的 docstring。沿 chain 取樣不必列舉整條 outcome history。Chain 的用量隨點數線性成長，逐發 raw 另隨 reps 成長；single 系列不另設 projection 記憶體預算。
 

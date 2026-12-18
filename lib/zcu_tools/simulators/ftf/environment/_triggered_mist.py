@@ -116,7 +116,7 @@ def _integration_edges(
             piece = np.linspace(a, b, 1 + max(96, ceil(span * beat * 8)))
         piece[-1] = b
         pieces.append(piece[:-1])
-    return np.concatenate((*pieces, [stop]))
+    return np.unique(np.concatenate((*pieces, [stop])))
 
 
 def _extra_transfer(rates: NDArray[np.float64]) -> NDArray[np.float64] | None:
@@ -196,8 +196,13 @@ class TriggeredMist:
             return ReadMist()
         edges = _integration_edges(pulses, start, mid, stop)
         durations = np.diff(edges)
-        samples = edges[:-1] + durations / 2
-        photons = cavity_photons(self._model, pulses, samples, initial_time_ns=start)
+        # Near-coincident boundaries can round several bin midpoints to one time.
+        samples, sample_index = np.unique(
+            edges[:-1] + durations / 2, return_inverse=True
+        )
+        photons = cavity_photons(self._model, pulses, samples, initial_time_ns=start)[
+            sample_index
+        ]
         split = int(np.searchsorted(edges, mid))
         after = _extra_transfer(
             self._rates.integrated_rates(photons[split:], durations[split:])
