@@ -12,6 +12,10 @@ PhotonTableLookup = Callable[
     [JointModel, tuple[Resonator, Resonator], int, float], PhotonTransitions
 ]
 
+# Empirical margin from 968 traces across 11 flux points and both cavities.
+# Not a bound: untested weak drives near one-photon resonances can still miss.
+_WEAK_LOSS_MARGIN = 14.0
+
 
 class PhotonMist:
     """Integrate the sum of both cavities' additional rates at fixed DC.
@@ -69,7 +73,7 @@ class PhotonMist:
             self._screens[cavity] = self._screen(cavity)
         loss_per_photon, crossing = self._screens[cavity]
         estimate = float(np.max((durations_ns @ photons) * loss_per_photon))
-        return estimate >= 1e-4 or crossing <= peak + 3 * sigma
+        return _WEAK_LOSS_MARGIN * estimate >= 1e-4 or crossing <= peak + 3 * sigma
 
     def integrated_rates(
         self, photons: NDArray[np.float64], durations_ns: NDArray[np.float64]
