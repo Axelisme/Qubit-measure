@@ -61,6 +61,20 @@ def test_photon_transfer_has_a_resolved_crossing_and_saturates_decay(mist_dc) ->
     np.testing.assert_array_equal(capped, transfer(2000, 2100))
 
 
+def test_weak_light_extra_rates_scale_with_photon_count(mist_dc) -> None:
+    joint, resonators = mist_dc
+    table = physics.PhotonTransitions(joint, resonators, 1, 30)
+    duration = np.array([2100.0])
+    dim_photons = np.full((1, 24), 0.001)
+    dim_rates = table.integrated_rates(dim_photons, duration)[0]
+    brighter_rates = table.integrated_rates(2 * dim_photons, duration)[0]
+
+    # With no crossing near vacuum, weak-drive decay is quadratic in field
+    # amplitude, so doubling mean photons doubles the ground state's rate.
+    assert dim_rates.sum() > 0
+    assert brighter_rates.sum() == pytest.approx(2 * dim_rates.sum(), rel=0.01)
+
+
 def test_add_both_cavity_rates_before_forming_one_transfer(mist_dc) -> None:
     joint, resonators = mist_dc
     assert callable(getattr(physics.PhotonTransitions, "integrated_rates", None)), (
