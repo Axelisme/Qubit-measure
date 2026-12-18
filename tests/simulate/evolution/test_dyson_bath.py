@@ -101,13 +101,21 @@ def test_checked_dyson_near_weak_drive_edge_keeps_the_bath_relay() -> None:
     np.testing.assert_allclose(result.densities, expected, rtol=0, atol=2e-3)
 
 
-def test_dyson_hard_weak_drive_limit_keeps_grouped_narrowing() -> None:
+@pytest.mark.parametrize("inverted", [False, True], ids=["ascending", "inverted"])
+def test_dyson_hard_weak_drive_limit_keeps_grouped_narrowing(inverted: bool) -> None:
     # A shared bath preserves one qubit coherence mode under spectator flips.
     # At resonance the 1 us pulse resolves that narrow mode: a 250 kHz drive
     # is not weak on the 1 MHz duration scale, despite large line-wise losses.
     model = _spectator_model(grouped=True, detuning=0.0)
     initial = np.diag([0.3, 0.2, 0.3, 0.2]).astype(complex)
     timeline = _weak_pulse(1000.0, 0.08)
+    if inverted:
+        # Both driven gaps change from +80 MHz to -80 MHz, without changing
+        # the spectator jumps or the resonance with the real drive.
+        shift = evolution.SegmentShift(
+            0.0, 1000.0, np.array([0.0, 0.0, -0.16, -0.16]), np.zeros((4, 4))
+        )
+        timeline = replace(timeline, segment_shifts=((shift,),))
     routes = {routing.RowKey(0, 0, 0): routing.Use("dyson", check_guard=False)}
     with (
         closing(evolution.ModelSource(initial, lambda _: model)) as grouped,
