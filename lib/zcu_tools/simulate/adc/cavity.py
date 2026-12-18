@@ -77,6 +77,48 @@ def cavity_fields(
     return fields
 
 
+def cavity_photons(
+    model: ReadoutModel,
+    pulses: tuple[ReadoutPulse, ...],
+    times_ns: RealArray,
+    initial_field: NDArray[np.complex128] | None = None,
+    initial_time_ns: float = 0.0,
+) -> RealArray:
+    """Return owned float64 photon numbers shaped (time, state, cavity).
+
+    model supplies state order, cavity frequencies, shared-line damping and the
+    rotating reference. States stay fixed; population rates and the receiver
+    do not enter the result. pulses are coherent incident ReadoutPulse records
+    in the model reference. Overlaps add as fields before taking |alpha|².
+    Empty pulses leave only free decay. times_ns is a finite, nonempty,
+    strictly increasing vector of absolute emitted times in ns.
+
+    initial_field is a finite complex (cavity,) vector in sqrt(photons) in the
+    model reference, shared by all states at initial_time_ns. None means vacuum.
+    initial_time_ns is finite and nonnegative and uses the same absolute ns
+    origin as pulses and queries. Earlier pulse history is not propagated;
+    pulse-local carrier phase and envelope coordinates do not restart there.
+
+    Use the closed form for constant envelopes, evaluated in batches across
+    query times. Use the midpoint value of each shaped-pulse segment while the
+    carrier keeps rotating. Split piecewise-linear envelopes at their knots and
+    declared breakpoints, and subdivide until the change per segment is at most
+    1/1024 of the envelope's peak magnitude. Split other callables at declared
+    breakpoints and subdivide each interval uniformly. Use enough segments to
+    make each at most 1/2048 of the pulse duration, with a minimum per interval
+    of 512 or 2048 divided by the interval count (rounded down), whichever is
+    smaller, but at least one. The grid does not depend on the query times.
+
+    Invalid time coordinates, initial fields or nonfinite sampled incident
+    values raise ValueError. Nonfinite analytic propagation raises RuntimeError.
+    """
+    times = _cavity_times(times_ns)
+    initial = _initial_field(initial_field, model.cavity_count)
+    _validate_origin(initial_time_ns, float(times[0]))
+    near, converted, field = _near_carrier(model, pulses, initial, initial_time_ns)
+    return photon_trace(near, converted, times, field, initial_time_ns)
+
+
 @dataclass(frozen=True)
 class CavityFieldAverage:
     """Owned second moments in the ReadoutModel's fixed joint-state order.
@@ -633,44 +675,6 @@ def _flat_pulse_key(pulse: ReadoutPulse) -> bytes:
         pulse.phase_rad,
         len(pulse.breakpoints_ns),
     ) + pack(f"!{len(pulse.breakpoints_ns)}d", *pulse.breakpoints_ns)
-
-
-def cavity_photons(
-    model: ReadoutModel,
-    pulses: tuple[ReadoutPulse, ...],
-    times_ns: RealArray,
-    initial_field: NDArray[np.complex128] | None = None,
-    initial_time_ns: float = 0.0,
-) -> RealArray:
-    """Return owned float64 photon numbers shaped (time, state, cavity).
-
-    model supplies state order, cavity frequencies, shared-line damping and the
-    rotating reference. States stay fixed; population rates and the receiver
-    do not enter the result. pulses are coherent incident ReadoutPulse records
-    in the model reference. Overlaps add as fields before taking |alpha|².
-    Empty pulses leave only free decay. times_ns is a finite, nonempty,
-    strictly increasing vector of absolute emitted times in ns.
-
-    initial_field is a finite complex (cavity,) vector in sqrt(photons) in the
-    model reference, shared by all states at initial_time_ns. None means vacuum.
-    initial_time_ns is finite and nonnegative and uses the same absolute ns
-    origin as pulses and queries. Earlier pulse history is not propagated;
-    pulse-local carrier phase and envelope coordinates do not restart there.
-
-    Use the closed form for constant envelopes, evaluated in batches across
-    query times. Approximate a shaped envelope by its midpoint value on each
-    of 64 equal subdivisions of its propagated support, split further at
-    declared breakpoints and piecewise-linear knots. Keep the carrier rotating
-    continuously and use the same closed form for each constant segment.
-
-    Invalid time coordinates, initial fields or nonfinite sampled incident
-    values raise ValueError. Nonfinite analytic propagation raises RuntimeError.
-    """
-    times = _cavity_times(times_ns)
-    initial = _initial_field(initial_field, model.cavity_count)
-    _validate_origin(initial_time_ns, float(times[0]))
-    boundaries = _boundaries(pulses, initial_time_ns, float(times[-1]))
-    return photon_trace(model, pulses, times, initial, boundaries)
 
 
 def _cavity_times(times_ns: RealArray) -> RealArray:
