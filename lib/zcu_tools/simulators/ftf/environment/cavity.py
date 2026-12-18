@@ -46,6 +46,7 @@ from zcu_tools.simulators.ftf.environment._cavity_timeline import (
 from zcu_tools.simulators.ftf.environment._cavity_timeline import (
     drive_onsets as _drive_onsets,
 )
+from zcu_tools.simulators.ftf.environment._triggered_mist import ReadMist, TriggeredMist
 from zcu_tools.simulators.ftf.environment.numeric import EVOLUTION_BUDGET, resonators
 from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.environment.template import FTFModelFacts, FTFTemplatePlan
@@ -703,16 +704,47 @@ class _PointChain:
     skipped: tuple[float, ...]
 
 
+@dataclass(frozen=True)
+class _ReadBoundary:
+    start_ns: float
+    control_ns: float
+    mist: ReadMist
+
+
+def _free_interval(
+    solves: _ChainSolves,
+    read: _ReadBoundary,
+    marginal: NDArray[np.float64],
+    onsets: Mapping[float, tuple[ReadoutPulse, ...]],
+) -> tuple[float, NDArray[np.float64], NDArray[np.float64] | None]:
+    """Return the CTMC duration, control-onset populations and optional bridge."""
+    start, control, kick = read.start_ns, read.control_ns, read.mist.after
+    free_end = control if kick is None else read.mist.window_end_ns
+    duration = free_end - start
+    pending = marginal @ solves.jump_transition(duration)
+    if (monitor := solves.options.photon_monitor) is not None:
+        for onset, tones in onsets.items():
+            if start <= onset < control:
+                if kick is not None and onset >= free_end:
+                    weights = pending @ kick @ solves.jump_transition(onset - free_end)
+                else:
+                    weights = marginal @ solves.jump_transition(onset - start)
+                monitor.observe_drive(tones, weights)
+    if kick is None:
+        return duration, pending, None
+    bridge = kick @ solves.jump_transition(control - free_end)
+    return duration, pending @ bridge, bridge
+
+
 def _project_chain_point(
     solves: _ChainSolves,
     timeline: _CavityTimeline,
     pulses: tuple[ReadoutPulse, ...],
-    read_starts: tuple[float, ...],
-    controls: tuple[float, ...],
+    reads: tuple[_ReadBoundary, ...],
     floor: float,
 ) -> _PointChain:
     spans = timeline.spans[0]
-    end = float(timeline.batch.end_ns[0])
+    end = reads[-1].start_ns
     indices = {start: step for step, (start, _) in enumerate(spans)}
     indices[end] = len(spans)
     point = int(timeline.batch.points[0])
@@ -720,27 +752,22 @@ def _project_chain_point(
     solves.advance(
         _NodeLayer(point, None, {prefix_id: (None, timeline)}),
         timeline,
-        range(indices[read_starts[0]]),
+        range(indices[reads[0].start_ns]),
     )
     with solves.options.reading():
         initial = normalize_populations(timeline.density[0].diagonal().real)
+        if reads[0].mist.before is not None:
+            initial = initial @ reads[0].mist.before
     marginal, density = initial, timeline.density[0]
     departures, free, continued, skipped = [], [], [], []
-    monitor = solves.options.photon_monitor
-    for event, (start, control, stop) in enumerate(
-        zip(read_starts, controls, (*read_starts[1:], end), strict=True)
-    ):
+    onsets = timeline.onsets[0] if solves.options.photon_monitor is not None else {}
+    for event, (read, next_read) in enumerate(zip(reads[:-1], reads[1:], strict=True)):
         if solves.options.cancel is not None and solves.options.cancel.is_set():
             raise Cancelled()
+        start, control, stop = read.start_ns, read.control_ns, next_read.start_ns
         with solves.options.reading():
-            if monitor is not None:
-                for onset, tones in timeline.onsets[0].items():
-                    if start <= onset < control:
-                        monitor.observe_drive(
-                            tones, marginal @ solves.jump_transition(onset - start)
-                        )
-            free.append(control - start)
-            pending = marginal @ solves.jump_transition(free[-1])
+            duration, pending, bridge = _free_interval(solves, read, marginal, onsets)
+            free.append(duration)
             departure = np.eye(len(initial))
         outputs = {}
         if control < stop:
@@ -776,9 +803,11 @@ def _project_chain_point(
                 density = np.diag(leftover).astype(np.complex128)
                 for state, output in outputs.items():
                     density += pending[state] * output
-            else:
+            if next_read.mist.before is not None:
+                departure = departure @ next_read.mist.before
+            if stop != end:
                 marginal = pending @ departure
-            departures.append(departure)
+            departures.append(departure if bridge is None else bridge @ departure)
     return _PointChain(
         initial,
         tuple(free),
@@ -796,13 +825,14 @@ def evolve_projection_chain(
     settings: FTFSettings,
     *,
     options: CavityEvolutionOptions,
+    mist: TriggeredMist,
 ) -> ProjectionChainEvolution:
     """Evolve each point's ordered projective layers into ADC transition rows.
 
     Plans have a common topology with at least one nonterminal projection per
     point. Before the first control after each read, propagate populations by
-    DC jump rates and build the fields from vacuum in each state's branch. If
-    control follows, evolve the states whose control-onset marginal meets the
+    DC jump rates and the borrowed MIST tables, and build the fields from vacuum
+    in each state's branch. If control follows, evolve the states whose control-onset marginal meets the
     floor; skipped rows are identity. Terminal density retains the evolved
     coherences. No sampled ADC state feeds back into ensemble solves. Errors
     retain span and node context. Stop raises Cancelled without a partial result.
@@ -832,13 +862,25 @@ def evolve_projection_chain(
                     if options.photon_monitor is not None
                     else (),
                 )
+                end = float(batch.end_ns[0])
+                with options.reading():
+                    boundaries = tuple(
+                        _ReadBoundary(
+                            start,
+                            control,
+                            mist.read(plan, point, event, until_ns=control),
+                        )
+                        # After first control, its evolution spans take over the residual field.
+                        for event, (start, control) in enumerate(
+                            zip(starts, controls, strict=True)
+                        )
+                    ) + (_ReadBoundary(end, end, mist.read(plan, point, len(reads))),)
                 rows.append(
                     _project_chain_point(
                         solves,
                         timeline,
                         pulses,
-                        starts,
-                        controls,
+                        boundaries,
                         settings.numerics.projection_weight_floor,
                     )
                 )

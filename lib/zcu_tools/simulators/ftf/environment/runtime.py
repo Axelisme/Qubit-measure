@@ -70,6 +70,7 @@ from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.ftf.config import FTFSettings, load_ftf, parse_ftf
 from zcu_tools.simulators.ftf.environment._photon_tables import PhotonTableCache
+from zcu_tools.simulators.ftf.environment._triggered_mist import TriggeredMist
 from zcu_tools.simulators.ftf.environment.acquisition import FTFAcquisitionOptions
 from zcu_tools.simulators.ftf.environment.cavity import (
     CavityEvolutionOptions,
@@ -167,6 +168,7 @@ def _readout_distribution(
     plans: tuple[FTFTemplatePlan, ...],
     point_dims: tuple[int, ...],
     projected: ProjectionChain | None,
+    mist: TriggeredMist,
 ) -> ProjectionReadout | ProjectionChain:
     if projected is not None:
         order = np.argsort(evolved.points)
@@ -192,6 +194,11 @@ def _readout_distribution(
     )
     populations = batch_populations(evolved.densities, basis, basis)
     probabilities[evolved.points] = normalize_populations(populations)
+    for plan in plans:
+        for local, point in enumerate(plan.batch.points):
+            before = mist.read(plan, local, 0).before
+            if before is not None:
+                probabilities[point] = probabilities[point] @ before
     return ProjectionReadout.unprojected(
         probabilities.reshape((*point_dims, state_count))
     )
@@ -652,6 +659,7 @@ class FTFAcquire:
         options: CavityEvolutionOptions,
         model: ModelSource,
         reference: EvolutionResult | None,
+        mist: TriggeredMist,
     ) -> tuple[EvolutionResult, ProjectionChainEvolution | None]:
         owner = self._source
         settings = owner.effective_settings
@@ -667,7 +675,7 @@ class FTFAcquire:
             return evolved, None
         if any(any(plan.projective_reads) for plan in plans):
             projection = evolve_projection_chain(
-                owner.engine, plans, facts, settings, options=options
+                owner.engine, plans, facts, settings, options=options, mist=mist
             )
             return projection.result, projection
         return evolve_plans(owner.engine, plans, facts, settings, options=options), None
@@ -705,7 +713,10 @@ class FTFAcquire:
             photon_monitor = FTFPhotonMonitor(facts, fractions)
             options = replace(options, photon_monitor=photon_monitor)
         model, reference = self._round_model(plans, facts, options)
-        evolved, projection = self._evolve(plans, facts, options, model, reference)
+        mist = TriggeredMist(facts, owner.photon_transitions, cancel=options.cancel)
+        evolved, projection = self._evolve(
+            plans, facts, options, model, reference, mist
+        )
         if owner.telemetry is not None:
             self.routing.append(evolved.paths)
         # Retain solve diagnostics even when ADC preparation rejects a row.
@@ -736,6 +747,7 @@ class FTFAcquire:
                     plans,
                     acquire.point_dims,
                     None if projection is None else projection.readout,
+                    mist,
                 )
             except PopulationValidationError as error:
                 owner.evaluations = (
