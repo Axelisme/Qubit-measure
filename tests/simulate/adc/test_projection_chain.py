@@ -15,7 +15,9 @@ def chain_statistics_inputs(point_dims):
         np.broadcast_to(values, (*point_dims, 2, 2))
         for values in ([[0.8, 0.2], [0.3, 0.7]], [[0.1, 0.9], [0.6, 0.4]])
     )
-    chain = adc.ProjectionChain(initial, transitions)
+    chain = adc.ProjectionChain(
+        initial, np.zeros((2, 2)), (np.zeros(point_dims),) * 2, transitions
+    )
     indicator = np.zeros((1, 3, 2, 2))
     indicator[0, :, 1, 0] = 1
     all_events = adc.ChannelReadout(
@@ -114,14 +116,20 @@ def test_chain_owns_validated_rows_without_probability_repair():
     assert hasattr(adc, "ProjectionChain"), "ADC needs a compact Markov-chain input"
     initial = np.array([[0.35, 0.6500001]])
     transition = np.array([[[1.0000001, 0.0], [0.25, 0.75]]])
-    chain = adc.ProjectionChain(initial, (transition,))
+    free = np.zeros(1)
+    rates = np.array([[0.0, 0.1], [0.2, 0.0]])
+    chain = adc.ProjectionChain(initial, rates, (free,), (transition,))
+    rates[:] = 0
+    free[:] = 1
+    assert_array_equal(chain.rates_per_ns, [[0, 0.1], [0.2, 0]])
+    assert_array_equal(chain.free_ns[0], [0])
     initial[:] = 0
     transition[:] = 0
     assert_array_equal(chain.initial, [[0.35, 0.6500001]])
     assert_array_equal(chain.transitions[0], [[[1.0000001, 0], [0.25, 0.75]]])
     assert not chain.initial.flags.writeable
     assert not chain.transitions[0].flags.writeable
-    single = adc.ProjectionChain(np.array([0.3, 0.7]), ())
+    single = adc.ProjectionChain(np.array([0.3, 0.7]), np.zeros((2, 2)), (), ())
     assert_array_equal(single.initial, [0.3, 0.7])
 
 
@@ -142,5 +150,35 @@ def test_chain_rejects_invalid_probabilities_and_transition_shapes(
     initial, transitions
 ):
     assert hasattr(adc, "ProjectionChain"), "ADC needs a compact Markov-chain input"
-    with pytest.raises(ValueError, match="population|transition"):
-        adc.ProjectionChain(initial, transitions)
+    with pytest.raises(ValueError, match="population|departures"):
+        adc.ProjectionChain(
+            initial,
+            np.zeros((2, 2)),
+            (np.zeros(initial.shape[:-1]),) * len(transitions),
+            transitions,
+        )
+
+
+@pytest.mark.parametrize(
+    "rates,free",
+    [
+        (np.zeros((3, 3)), (np.zeros(1),)),
+        (np.eye(2), (np.zeros(1),)),
+        (np.zeros((2, 2)), ()),
+        (np.zeros((2, 2)), (np.zeros(2),)),
+        (np.zeros((2, 2)), (np.array([-1.0]),)),
+    ],
+)
+def test_chain_rejects_invalid_rates_and_free_times(rates, free):
+    with pytest.raises(ValueError, match="rates|free_ns"):
+        adc.ProjectionChain(np.array([[0.3, 0.7]]), rates, free, (np.eye(2)[None],))
+
+
+def test_jump_transfer_matches_two_state_asymmetric_relaxation():
+    rates = np.array([[0.0, 0.06], [0.02, 0.0]])
+    rows = adc.jump_transfer(rates, np.array([0.0, 12.5, 25.0]))
+    relaxed = 1 - np.exp(-np.array([1.0, 2.0]))
+    assert_array_equal(rows[0], np.eye(2))
+    assert_allclose(rows[1:, 0, 1], 0.25 * relaxed)
+    assert_allclose(rows[1:, 1, 0], 0.75 * relaxed)
+    assert_allclose(rows.sum(axis=-1), 1)

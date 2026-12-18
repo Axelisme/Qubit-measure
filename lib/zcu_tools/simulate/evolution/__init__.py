@@ -22,6 +22,7 @@ from ._capture import (
     CaptureSampledSpot,
     read_capture_metadata,
 )
+from ._control_onset import first_control_ns
 from ._dop853_dispatch import warmup_opencl
 from ._inspection import DispatchCandidate, DispatchInspection, DispatchRow, RowKey
 from ._probe_memo import SampledRWAProbeMemo

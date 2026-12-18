@@ -94,6 +94,7 @@ class Form[C: ConfigBase]:
     entry inline. Templates cannot seed metadata (see bind_templates).
     Readout ro_ch remains required input; Pulse has no persistent ro_ch. FieldMeta label, unit,
     decimals, description, group and readonly become Display metadata.
+    RangeCfg decimals apply to start and stop, not to the enclosing section.
     Readonly fixes the current subtree, not an ancestor's source selection.
     Generated options(env) declares nullable None, family-limited captured keys
     and every editable Inline kind. Key values use kind=ref/name; inline uses

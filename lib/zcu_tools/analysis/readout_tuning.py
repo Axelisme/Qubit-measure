@@ -134,6 +134,48 @@ def analyze_readout_tuning(sums: NDArray[np.float64]) -> ReadoutTuningAnalysis:
     return ReadoutTuningAnalysis(scores, int(np.argmax(smooth)), smooth)
 
 
+@dataclass(frozen=True)
+class ReadoutTuningMapAnalysis:
+    """Unsmoothed cell scores of shape (freqs, gains) and selected cell.
+
+    selected holds zero-based (frequency, gain) indices in scan order, or
+    None if no cell is valid.
+    """
+
+    scores: ReadoutTuningScores
+    selected: tuple[int, int] | None
+
+
+def analyze_readout_tuning_map(sums: NDArray[np.float64]) -> ReadoutTuningMapAnalysis:
+    """Score float64 (freqs, gains, 56) sums and select on gain-smoothed log r².
+
+    Smooth each frequency as in analyze_readout_tuning, then take the
+    highest cell, breaking ties in scan order. Frequencies are never
+    averaged together. Wrong shape raises ValueError.
+    """
+    if sums.ndim != 3 or sums.shape[-1] != _SUMS:
+        raise ValueError(f"Expected (freqs, gains, 56) tuning sums, got {sums.shape}")
+
+    r2 = np.empty(sums.shape[:2])
+    retention = np.empty_like(r2)
+    reliability = np.empty_like(r2)
+    selected = None
+    best_score = -np.inf
+    for freq_index, row in enumerate(sums):
+        analysis = analyze_readout_tuning(row)
+        r2[freq_index] = analysis.scores.r2
+        retention[freq_index] = analysis.scores.lambda_
+        reliability[freq_index] = analysis.scores.reliability
+        if (gain_index := analysis.selected_index) is not None:
+            score = analysis.smoothed_log_r2[gain_index]
+            if score > best_score:
+                best_score = score
+                selected = (freq_index, gain_index)
+
+    scores = ReadoutTuningScores(r2, retention, reliability, r2 > 0)
+    return ReadoutTuningMapAnalysis(scores, selected)
+
+
 def _reflected_windows(
     values: NDArray[np.float64 | np.bool_],
 ) -> NDArray[np.float64 | np.bool_]:

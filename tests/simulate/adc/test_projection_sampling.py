@@ -60,7 +60,12 @@ def test_chain_shots_follow_projection_states_and_share_event_paths(mode, jumps)
     # Two grids and two ADCs must see one common physical path per event.
     events = tuple(replace(event, grids=event.grids * 2) for event in events)
     batch = adc.ReadoutBatch(model, (events,), np.array([0], dtype=np.int64))
-    chain = adc.ProjectionChain(np.array([[0.35, 0.65]]), (np.eye(2)[None, ::-1],))
+    chain = adc.ProjectionChain(
+        np.array([[0.35, 0.65]]),
+        model.rates_per_ns,
+        (np.zeros(1),),
+        (np.eye(2)[None, ::-1],),
+    )
     identity = SamplingIdentity(17, (0, 0, 1))
     if mode == "raw":
         shots = adc.PreparedRawShots(chain, {3: batch, 1: batch}, reps=64).bind(
@@ -177,6 +182,17 @@ def test_raw_shots_keep_projection_outcome_correlated_with_final_state():
     assert_array_equal(
         actual[~ground, 0, 1], np.broadcast_to(expected[1][0], ((~ground).sum(), 2))
     )
+
+
+def test_shot_preparation_rejects_chain_rates_different_from_the_model():
+    model, _, batch, _ = projection_inputs()
+    rates = model.rates_per_ns.copy()
+    rates[1, 0] = 0.01
+    chain = adc.ProjectionChain(
+        np.array([[0.35, 0.65]]), rates, (np.zeros(1),), (np.eye(2)[None],)
+    )
+    with pytest.raises(ValueError, match="directional rates must match"):
+        adc.PreparedRawShots(chain, {3: batch}, reps=8)
 
 
 def test_conditional_responses_preserve_ordered_event_windows():

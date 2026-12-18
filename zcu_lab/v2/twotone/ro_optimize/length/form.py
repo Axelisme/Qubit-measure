@@ -24,7 +24,7 @@ def make_form(ctx: FormContext) -> Form[LengthCfg]:
         ),
     )
     readout = replace(readout, set={**readout.set, "ro_length": Hidden(0.0)})
-    length = length_sweep_range(ctx, expts=51)
+    length = length_sweep_range(ctx)
     return Form(
         LengthCfg,
         tree={
@@ -38,6 +38,6 @@ def make_form(ctx: FormContext) -> Form[LengthCfg]:
             "length": length,
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
             "reps": 1000,
-            "rounds": 10,
+            "rounds": 30,
         },
     ).with_seed_metadata(readout_fallback_seed_metadata(length=length))

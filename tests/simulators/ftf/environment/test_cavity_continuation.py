@@ -37,6 +37,7 @@ from tests.simulators.ftf.environment._templates import (
     settings,
     snapshot,
     template,
+    with_interval_control,
 )
 
 pytestmark = pytest.mark.sim
@@ -275,7 +276,8 @@ def test_acquire_warns_once_for_reversed_stark_order_and_reports_gain_limit(recw
         source.close()
 
 
-def test_projective_continuation_starts_from_vacuum():
+@pytest.mark.parametrize("delay_ns", [0.0, 2.0])
+def test_projective_continuation_keeps_its_own_cavity_field(delay_ns):
     engine = EngineDouble()
     base, readout = herald_template()
     # Drive the cavity at the first herald, then project again before the terminal read.
@@ -308,6 +310,9 @@ def test_projective_continuation_starts_from_vacuum():
         events=(*base.events[:2], *middle, *terminal),
         readouts=windows,
         duration_ticks=base.duration_ticks + ticks(0.012),
+    )
+    driven = with_interval_control(
+        driven, middle[0].start_ticks + ticks(delay_ns / 1000), terminal[0].start_ticks
     )
     numeric = settings().with_telemetry(enabled=False)
     numeric = numeric.model_copy(
@@ -357,10 +362,31 @@ def test_projective_continuation_starts_from_vacuum():
                 initial_time_ns=first.start_ns,
             )
             assert np.any(prior_fields[-1]), "the first herald must leave a field"
-            vacuum = cavity_field_average(
-                model, pulses, start, end, initial_time_ns=start
+            control = start + delay_ns
+            fields = (
+                cavity_fields(
+                    model,
+                    second.pulses,
+                    np.array([start, control]),
+                    initial_time_ns=start,
+                )[-1]
+                if delay_ns
+                else np.zeros_like(prior_fields[-1])
             )
-            shifts[start, end] = (chi * vacuum.photons).sum(axis=-1)
+            shifts[control, end] = tuple(
+                (
+                    chi
+                    * cavity_field_average(
+                        model,
+                        pulses,
+                        control,
+                        end,
+                        initial_field=field,
+                        initial_time_ns=control,
+                    ).photons
+                ).sum(axis=-1)
+                for field in fields
+            )
 
         seen = set()
         for _, batches in engine.calls:
@@ -371,9 +397,13 @@ def test_projective_continuation_starts_from_vacuum():
                 ):
                     if bounds in shifts:
                         (shift,) = batch.segment_shifts[row]
+                        assert batch.initial_densities is not None
+                        state = int(
+                            batch.initial_densities[row].diagonal().real.argmax()
+                        )
                         np.testing.assert_allclose(
                             shift.energy_shift_ghz,
-                            shifts[bounds],
+                            shifts[bounds][state],
                             rtol=1e-10,
                             atol=1e-15,
                         )

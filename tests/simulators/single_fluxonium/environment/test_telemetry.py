@@ -34,6 +34,7 @@ from zcu_tools.simulators.single_fluxonium.environment import (
 
 from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
+from tests.simulators._controls import interval_drive
 from tests.simulators._telemetry import TelemetryEngine, WorkClock
 from tests.simulators.single_fluxonium.environment._inputs import settings
 
@@ -145,7 +146,13 @@ def test_acquire_writes_one_layered_record(
     )
     modules: list[Module] = [drive.build("mw"), readout.build("ro")]
     if projective:
-        modules.extend([SoftDelay("wait", 0.016), readout.build("terminal")])
+        modules.extend(
+            [
+                drive.build("interval"),
+                SoftDelay("wait", 0.016),
+                readout.build("terminal"),
+            ]
+        )
     program = compile_modules(
         env.soccfg, modules=modules, reps=2, initial_delay=0, relax_delay=0
     )
@@ -324,7 +331,9 @@ def test_numeric_failure_still_writes_incomplete_record(
     )
     modules: list[Module] = [readout.build("ro")]
     if seam == "continuation":
-        modules.extend([SoftDelay("wait", 0.016), readout.build("terminal")])
+        modules.extend(
+            [interval_drive(1), SoftDelay("wait", 0.016), readout.build("terminal")]
+        )
     program = compile_modules(env.soccfg, modules=modules, reps=2)
     work_clock.fail = "round_statistics" if seam == "adc" else "evolve"
     work_clock.fail_on = 2 if seam == "continuation" else 1

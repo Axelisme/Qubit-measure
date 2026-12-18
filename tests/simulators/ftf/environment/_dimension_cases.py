@@ -14,6 +14,7 @@ from tests.simulators.ftf.environment._templates import (
     request,
     settings,
     template,
+    with_interval_control,
 )
 
 
@@ -134,4 +135,11 @@ def dimension_bypass(
         _delay_terminal_readout(plan, index * ticks(0.004), terminal_tones)
         for index, plan in enumerate(templates)
     )
+    if kind == "herald":
+        staggered = tuple(
+            with_interval_control(
+                plan, plan.events[0].start_ticks, plan.events[-1].start_ticks
+            )
+            for plan in staggered
+        )
     return replace(acquire, templates=staggered), readout

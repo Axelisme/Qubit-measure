@@ -16,6 +16,7 @@ from zcu_tools.program.v2.modules.readout import PulseReadout, PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import IntegratedRound
 from zcu_tools.simulate.boundary import (
+    ACQUISITION_RNG_VERSION,
     AcquireRequest,
     AcquisitionMode,
     ReadoutSlot,
@@ -99,7 +100,7 @@ def request_for(
         (ReadoutWindow(0, 0, 8, TIME_BASE.period_ticks(1000), tick_tuple((0.042,))),),
         123,
         0,
-        f"PCG64/SeedSequence-v2/numpy-{np.__version__}",
+        ACQUISITION_RNG_VERSION,
         point_dims=(2,),
         point_names=("sweep",),
         reps=reps,

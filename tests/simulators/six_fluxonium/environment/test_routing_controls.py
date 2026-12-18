@@ -14,6 +14,7 @@ from zcu_tools.program.v2.modules.readout import MuxReadoutCfg
 from zcu_tools.program.v2.simulation import AcquireOutcome
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.boundary import (
+    ACQUISITION_RNG_VERSION,
     AcquireRequest,
     ReadoutSlot,
     ReadoutWindow,
@@ -32,6 +33,7 @@ from zcu_tools.simulators.six_fluxonium.environment.routing import route_request
 
 from tests.core._simulation import TIME_BASE, tick_array, tick_tuple
 from tests.program._profiles import profile_soccfg
+from tests.simulators._controls import interval_drive
 from tests.simulators._engine import controlled_engine
 from tests.simulators._sources import own_environment, record_engines
 from tests.simulators._sources import six_engines as six_engines
@@ -50,7 +52,7 @@ def routing_settings():
     return parse_six_fluxonium(document)
 
 
-def read_program(env, *, gain=0.1):
+def read_program(env, *, gain=0.1, controlled=False):
     readout = MuxReadoutCfg(
         gen_ch=0,
         nqz=1,
@@ -65,6 +67,9 @@ def read_program(env, *, gain=0.1):
     builder = TimelineBuilder(env.soccfg, reps=8, initial_delay=0, relax_delay=0)
     with builder.repeat("reads", 2):
         builder.emit(readout.build("readout"))
+        if controlled:
+            for channel in (1, 2):
+                builder.emit(interval_drive(channel))
         builder.timeline_inc(0.096)
     builder.delay_by_timeline()
     return builder.build()
@@ -147,7 +152,7 @@ def partitioned_request() -> AcquireRequest:
         tuple(ReadoutWindow(ch, 0, 26, period, tick_tuple((0.008,))) for ch in (0, 1)),
         123,
         0,
-        f"PCG64/SeedSequence-v2/numpy-{np.__version__}",
+        ACQUISITION_RNG_VERSION,
         point_dims=(2,),
         point_names=("sweep",),
         templates=(template,),
@@ -251,7 +256,7 @@ def test_source_passes_cavity_spans_and_honors_engine_reuse_answer():
             config, env.devices, history=history, families={"t4"}
         )
         try:
-            program = read_program(env)
+            program = read_program(env, controlled=True)
             program.acquire(env.soc, progress=False)
             request = env.soc.binding.rounds[0].acquire
             source.execute(RoundRequest(request, source.snapshot(), 0))
@@ -300,14 +305,17 @@ def test_segment_route_uses_six_child_compact_point_id():
         source = stack.enter_context(
             closing(runtime.SixFluxoniumSource(config, env.devices))
         )
-        read_program(env).acquire(env.soc, progress=False)
+        read_program(env, controlled=True).acquire(env.soc, progress=False)
         request = env.soc.binding.rounds[0].acquire
         (template,) = request.templates
         other = replace(
             template,
             points=np.array([1]),
             events=tuple(
-                replace(e, frequency_mhz=e.frequency_mhz + 250) for e in template.events
+                replace(e, frequency_mhz=e.frequency_mhz + 250)
+                if e.gen_ch == 0
+                else replace(e, gen_ch=e.gen_ch + 2)
+                for e in template.events
             ),
             readouts=tuple(
                 replace(w, frequency_mhz=w.frequency_mhz + 250)
@@ -347,7 +355,8 @@ def test_segment_route_uses_six_child_compact_point_id():
                 routes={routing.RowKey(0, 1, 0): routing.Use("dop853")},
             )
 
-    (row,) = read_capture_metadata(capture.records[0])["routes"]
+    routes = read_capture_metadata(capture.records[0])["routes"]
+    (row,) = (route for route in routes if route["segment"] == 0)
     assert (row["point"], row["segment"], row["family"]) == (0, 0, "dop853")
 
 

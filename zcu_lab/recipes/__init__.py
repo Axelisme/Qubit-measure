@@ -30,6 +30,7 @@ from .raman_gf import DEFINITION as RAMAN_GF
 from .readout_chain_t1 import DEFINITION as READOUT_CHAIN_T1
 from .readout_tune_auto import DEFINITION as READOUT_TUNE_AUTO
 from .readout_tune_freq import DEFINITION as READOUT_TUNE_FREQ
+from .readout_tune_freq_gain import DEFINITION as READOUT_TUNE_FREQ_GAIN
 from .readout_tune_length import DEFINITION as READOUT_TUNE_LENGTH
 from .readout_tune_power import DEFINITION as READOUT_TUNE_POWER
 from .singleshot_ge import DEFINITION as SINGLESHOT_GE
@@ -66,6 +67,7 @@ RECIPES = (
     READOUT_TUNE_POWER,
     READOUT_TUNE_LENGTH,
     READOUT_TUNE_FREQ,
+    READOUT_TUNE_FREQ_GAIN,
     READOUT_TUNE_AUTO,
     AMPLITUDE_RABI,
     TIME_RABI,

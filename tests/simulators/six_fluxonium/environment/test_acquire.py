@@ -303,11 +303,13 @@ def test_caller_wiring_preserves_driven_cavity_and_receiver_acquisition(kind):
         qubit["readout"]["resonator"]["charge_coefficient_ghz"] = 0.03
     document["qubits"]["Q3"]["readout"]["adc"]["gain"] = 20000
     settings = parse_six_fluxonium(document)
+    # Compare noiseless traces: renumbering the ADC deliberately changes the
+    # rounding-noise draw in compact integrated acquisition, not the wiring.
     with environment(document) as env:
-        idle = wired_program(env, settings, kind, driven=False).acquire(
+        idle = wired_program(env, settings, kind, driven=False).acquire_decimated(
             env.soc, progress=False
         )
-        expected = wired_program(env, settings, kind, driven=True).acquire(
+        expected = wired_program(env, settings, kind, driven=True).acquire_decimated(
             env.soc, progress=False
         )
     assert idle is not None and expected is not None
@@ -321,10 +323,10 @@ def test_caller_wiring_preserves_driven_cavity_and_receiver_acquisition(kind):
     remapped = parse_six_fluxonium(document)
     board = load_mux_soccfg(15, 8, gen_ch=7, ro_chs=channels)
     with environment(document, soccfg=board) as env:
-        actual_idle = wired_program(env, remapped, kind, driven=False).acquire(
-            env.soc, progress=False
-        )
-        actual = wired_program(env, remapped, kind, driven=True).acquire(
+        actual_idle = wired_program(
+            env, remapped, kind, driven=False
+        ).acquire_decimated(env.soc, progress=False)
+        actual = wired_program(env, remapped, kind, driven=True).acquire_decimated(
             env.soc, progress=False
         )
     assert actual_idle is not None and actual is not None

@@ -18,6 +18,8 @@ from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import (
     Basis,
     CaptureBuffer,
+    DriveTrack,
+    EnvelopeSpec,
     EvolutionResult,
     FluxSchedule,
     ModelSource,
@@ -136,6 +138,23 @@ def given_answers(levels: int, points: int):
     return prefix[:points], transitions[:, :points]
 
 
+def interval_control(
+    starts: NDArray[np.float64], active: NDArray[np.bool_]
+) -> DriveTrack:
+    size = len(starts)
+    return DriveTrack(
+        "mw",
+        starts,
+        np.full(size, 0.25),
+        np.ones(size),
+        np.zeros(size),
+        np.ones(size),
+        (EnvelopeSpec("constant"),),
+        np.zeros(size, dtype=np.int64),
+        active,
+    )
+
+
 def projection_inputs(levels: int, points: int, events: int = 3):
     """Minimal DC-basis source and public plan; no model evolution is needed."""
     initial = (np.eye(levels) / levels).astype(np.complex128)
@@ -166,7 +185,10 @@ def projection_inputs(levels: int, points: int, events: int = 3):
     )
     batch = TimelineBatch(
         np.arange(points, dtype=np.int64),
-        (),
+        tuple(
+            interval_control(read.end_ns, np.ones(points, dtype=bool))
+            for read in reads[:-1]
+        ),
         FluxSchedule(
             np.arange(points + 1, dtype=np.int64),
             np.zeros(points),
@@ -252,7 +274,7 @@ def test_projection_chain_matches_per_history_reference(levels: int, points: int
     with closing(source), closing(AnswerEngine(prefix, transitions)) as engine:
         expected, counts, losses, _ = history_oracle(prefix, transitions)
         actual = ProjectionRunner(engine, source, basis, 0.0, None).prepare(
-            (plan,), (points,)
+            (plan,), (points,), dc_flux=np.zeros(1)
         )
         chain = expect_chain(actual.readout)
         np.testing.assert_array_equal(chain.initial, prefix)
@@ -278,7 +300,7 @@ def test_floor_adopts_solver_rows_per_point_and_bounds_path_error():
         exact_paths, _, _, _ = history_oracle(prefix, transitions)
         expected, counts, losses, masks = history_oracle(prefix, transitions, floor)
         actual = ProjectionRunner(engine, source, basis, floor, None).prepare(
-            (plan,), (3,)
+            (plan,), (3,), dc_flux=np.zeros(1)
         )
         chain = expect_chain(actual.readout)
         np.testing.assert_array_equal(chain.initial, prefix)
@@ -311,7 +333,7 @@ def test_solver_identity_rows_still_count_as_continued_states():
     source, basis, plan = projection_inputs(2, 1, events=2)
     with closing(source), closing(AnswerEngine(prefix, transitions)) as engine:
         actual = ProjectionRunner(engine, source, basis, 0.4, None).prepare(
-            (plan,), (1,)
+            (plan,), (1,), dc_flux=np.zeros(1)
         )
         chain = expect_chain(actual.readout)
         np.testing.assert_array_equal(chain.transitions[0], [np.eye(2)])
@@ -319,3 +341,47 @@ def test_solver_identity_rows_still_count_as_continued_states():
         np.testing.assert_array_equal(
             actual.diagnostics.uncontinued_probability, [[0.25]]
         )
+
+
+def test_floor_at_control_start_only_solves_adopted_controlled_points():
+    _, transitions = given_answers(2, 3)
+    prefix = np.array([[1.0, 0.0], [0.1, 0.9], [1.0, 0.0]])
+    initial, basis, plan = projection_inputs(2, 3, events=2)
+    rates = np.array([[0.0, 0.0], [0.6, 0.0]])
+    drive = interval_control(np.array([1.5, 1.25, 1.5]), np.array([True, True, False]))
+    plan = replace(plan, batch=replace(plan.batch, tracks=(drive,)))
+    with (
+        closing(initial),
+        closing(
+            ModelSource(
+                initial.initial_density,
+                lambda level: replace(initial.model(level), rates_per_ns=rates),
+            )
+        ) as source,
+        closing(AnswerEngine(prefix, transitions)) as engine,
+    ):
+        actual = ProjectionRunner(engine, source, basis, 0.24, None).prepare(
+            (plan,), (3,), dc_flux=np.zeros(1)
+        )
+
+    # Point 0 gains a source above floor before its drive. Point 1 prunes g;
+    # point 2 has an exact jump-only transition and incurs no pruning loss.
+    np.testing.assert_array_equal(actual.diagnostics.continued_states, [[2], [1], [0]])
+    np.testing.assert_allclose(
+        actual.diagnostics.uncontinued_probability, [[0], [0.1 * np.exp(-0.15)], [0]]
+    )
+    assert actual.diagnostics.evolution_calls == len(engine.calls) == 3
+    np.testing.assert_array_equal(actual.readout.free_ns[0], [0.5, 0.25, 1])
+    np.testing.assert_allclose(actual.readout.departures[0][0], transitions[0, 0])
+    np.testing.assert_allclose(
+        actual.readout.departures[0][1], [[1, 0], transitions[0, 1, 1]]
+    )
+    np.testing.assert_array_equal(actual.readout.departures[0][2], np.eye(2))
+    survive = np.exp(-0.6)
+    np.testing.assert_allclose(
+        actual.readout.transitions[0][2], [[survive, 1 - survive], [0, 1]]
+    )
+    (_, (ground,)), (_, (excited,)) = engine.calls[1:]
+    np.testing.assert_array_equal(ground.points, [0])
+    np.testing.assert_array_equal(excited.points, [0, 1])
+    np.testing.assert_array_equal(excited.start_ns, [1.5, 1.25])

@@ -6,6 +6,7 @@ No test depends on a solver or on the implementation's private sampling helpers.
 
 from __future__ import annotations
 
+from itertools import combinations
 from typing import Protocol
 
 import numpy as np
@@ -145,28 +146,37 @@ class RoundStatisticsContract:
         np.testing.assert_allclose(samples.mean(axis=0), 0, atol=0.03, rtol=0)
         np.testing.assert_allclose(samples.var(axis=0), 4 / 3, atol=0.06, rtol=0)
 
-    def test_statistics_use_one_round_stream_and_raw_uses_separate_identity(
+    def test_counts_and_each_adc_read_use_distinct_streams_across_rounds_and_acquires(
         self,
         round_statistics_impl: StatisticsImplementation,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        populations, channels = scenario(12)
-        seed_sequence = np.random.SeedSequence
-        entropies: list[object] = []
+        populations, channels = scenario(128)
+        readout = adc.ProjectionReadout.unprojected(populations)
+        counts = []
+        noise = []
+        for acquire_sequence, round_index in ((2, 5), (2, 6), (3, 5)):
+            result = round_statistics_impl(
+                readout,
+                channels,
+                reps=17,
+                seed=37,
+                acquire_sequence=acquire_sequence,
+                round_index=round_index,
+            )
+            assert result.raw_identity == SamplingIdentity(
+                37, (acquire_sequence, round_index, 1)
+            )
+            counts.append(result.state_counts)
+            for channel in result.channels:
+                predicted = np.einsum(
+                    "...s,...rsi->...ri", result.state_counts, channel.conditional_sums
+                )
+                residual = channel.sums - predicted
+                noise.extend(
+                    residual[..., read, :] for read in range(residual.shape[-2])
+                )
 
-        def record_seed_sequence(entropy=None, *args, **kwargs):
-            # Delegate at the external RNG boundary; do not replace the draw.
-            entropies.append(entropy)
-            return seed_sequence(entropy, *args, **kwargs)
-
-        monkeypatch.setattr(np.random, "SeedSequence", record_seed_sequence)
-        result = round_statistics_impl(
-            adc.ProjectionReadout.unprojected(populations),
-            channels,
-            reps=17,
-            seed=37,
-            acquire_sequence=2,
-            round_index=5,
-        )
-        assert entropies == [(37, 2, 5, 0)]
-        assert result.raw_identity == SamplingIdentity(37, (2, 5, 1))
+        for left, right in combinations(counts, 2):
+            assert not np.array_equal(left, right)
+        for left, right in combinations(noise, 2):
+            assert not np.allclose(left, right, rtol=0, atol=1e-10)

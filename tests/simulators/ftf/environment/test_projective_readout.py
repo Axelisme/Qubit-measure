@@ -11,7 +11,9 @@ import pytest
 from zcu_tools.cfg_model import MuxReadoutTone
 from zcu_tools.device import DeviceManager
 from zcu_tools.program.v2 import TimelineBuilder
+from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.readout import MuxReadoutCfg
+from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import IntegratedRound
 from zcu_tools.simulate import adc
 from zcu_tools.simulate.adc import ADC
@@ -43,6 +45,7 @@ from tests.simulators.ftf.environment._templates import (
     settings,
     snapshot,
     template,
+    with_interval_control,
 )
 
 pytestmark = pytest.mark.sim
@@ -188,12 +191,9 @@ def test_trigger_emission_columns_survive_event_grouping_with_partial_adc(mode):
             new.conditional_sums[0], old.conditional_sums[0, ::-1], rtol=1e-12
         )
         np.testing.assert_allclose(new.conditional_sums[1], old.conditional_sums[1])
-        # The direct draw adds the same output-column noise to reordered means.
-        old_mean = np.einsum(
-            "ps,prsi->pri", expected.state_counts, old.conditional_sums
-        )
-        new_mean = np.einsum("ps,prsi->pri", actual.state_counts, new.conditional_sums)
-        np.testing.assert_allclose(new.sums, new_mean + old.sums - old_mean, atol=1e-10)
+        # Noise belongs to the physical read, so it moves with the signal.
+        np.testing.assert_array_equal(new.sums[0], old.sums[0, ::-1])
+        np.testing.assert_array_equal(new.sums[1], old.sums[1])
         np.testing.assert_array_equal(
             actual.channels[1].sums, expected.channels[1].sums
         )
@@ -268,8 +268,12 @@ def herald_program(env, *, reads=2, reps=256):
         ],
     )
     builder = TimelineBuilder(env.soccfg, reps=reps)
+    drive = PulseCfg(
+        ch=2, nqz=1, freq=250, gain=0, waveform=ConstWaveformCfg(length=0.008)
+    )
     with builder.repeat("reads", reads):
         builder.emit(mux.build("joint"))
+        builder.emit(drive.build("control"))
         builder.timeline_inc(0.020)
     builder.delay_by_timeline()
     return builder.build()
@@ -362,7 +366,7 @@ class FlipAtSecondRead(EngineDouble):
 
 @pytest.fixture
 def flipping_readout():
-    base, readout = herald_template()
+    base, readout = herald_template(controlled=True)
     numeric = settings().with_telemetry(enabled=False)
     chip = numeric.chip.model_copy(
         update={
@@ -521,7 +525,7 @@ def test_flipping_chain_preserves_raw_and_trace_pairs_with_terminal_only_adc(
 
 @pytest.mark.parametrize("floor", [0.0, 0.9])
 def test_projection_floor_preserves_reps_even_if_every_row_is_identity(floor):
-    template, readout = herald_template()
+    template, readout = herald_template(controlled=True)
     numeric = settings().with_telemetry(enabled=False)
     numeric = numeric.model_copy(
         update={
@@ -556,7 +560,7 @@ def test_projection_floor_preserves_reps_even_if_every_row_is_identity(floor):
 
 @pytest.mark.parametrize("mode", ["integrated", "decimated"])
 def test_unobserved_terminal_still_evolves_without_adding_an_adc_column(mode):
-    base, readout = herald_template()
+    base, readout = herald_template(controlled=True)
     first = base.readouts[0]
     first = replace(
         first,
@@ -692,7 +696,7 @@ def test_terminal_only_runtime_hands_given_density_order_and_seed_to_adc(mode):
 
 
 def test_configured_floor_keeps_low_weight_state_instead_of_redistributing_it():
-    template, readout = herald_template()
+    template, readout = herald_template(controlled=True)
     numeric = settings().with_telemetry(enabled=False)
     numeric = numeric.model_copy(
         update={
@@ -762,12 +766,16 @@ def _with_third_read(base: TimelineTemplate) -> TimelineTemplate:
         replace(event, duration_ticks=tick_array(np.full(2, 0.002)))
         for event in base.events[-2:]
     )
-    return replace(
+    three = replace(
         base,
         events=(*base.events[:2], *middle, *last),
         readouts=windows,
         duration_ticks=base.duration_ticks + ticks(0.012),
     )
+    three = with_interval_control(
+        three, base.events[0].start_ticks, middle[0].start_ticks
+    )
+    return with_interval_control(three, middle[0].start_ticks, last[0].start_ticks)
 
 
 def test_second_transition_routes_the_state_populated_by_first_transition():

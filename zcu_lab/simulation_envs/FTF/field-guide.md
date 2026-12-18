@@ -267,6 +267,17 @@ Flux 線不可與另一 flux loop、任一 `drive_lines`、`readout.drive` 或�
 `1 - (1 - sum(A)) * exp(-t/tau_ns) - sum(A * exp(-t/tau_k))`。
 `tau_ns=0` 時，base exponential 在 t≥0 消失。
 濾波不承接前一 shot 的記憶，也不從校準值推定增益適用範圍。
+
+目前 FTF 不支援快磁通線的失真。`tau_ns` 留 0，`distortion_terms` 留空，快磁通只用恆幅方波。
+載入器仍接受其他值，但結果不可信，而且很慢：
+
+- 沒有微波時，連續變化的前緣不計非絕熱躍遷。從半磁通跳 0.08 Phi0、`tau_ns` 為 2 時，一階微擾估計單一前緣漏掉約 17%（F1）到 21%（F2）的躍遷。
+- `3c8917c58` 以 40 ns cosine 升降沿跑 `fastflux/distortion/acc_phase`。表單預設 gain 1.0 因相位積分不收斂而失敗；gain 0.1 在 Colab CPU High-RAM 實測每點約 3.6 秒。
+
+微波播放期間磁通跳變時沒有可用的算法，所以 `fastflux/distortion` 的三個實驗用方波也不能在 FTF 上 Run。
+Single fluxonium 能跑失真，但有[速度與前緣誤差的限制](../single_fluxonium/field-guide.md#fast-flux-edge-limits)。
+使用者 2026-12-17 裁定，原因是加入失真會讓 FTF 的 Run 太慢。
+
 Program 提供 pulse envelope、gain 與時間，DC snapshot 仍由 `dc_bias` 決定。
 
 標準 preset 啟用 F1/gen1 與 F2/gen4。Entry 範本把 Q1／Q2 的 `wiring.lo_flux_ch` 指向這兩個 generator。Coupler 預設只有 DC source，沒有序列內磁通線。
@@ -332,6 +343,7 @@ CKP 兩個 preparation 分支的腔中心分裂由 χ/κ 決定。κ ≫ χ 時�
 模型假設 weak dispersive coupling，不包含 MIST 躍遷或其 onset。只施加腔驅動、沒有 qubit drive 時，這些新增頻移與去相位不改變能階 populations。
 
 若腔驅動的 Stark 頻移讓相鄰能階的能量順序反轉，FTF 保留原有能階順序，不中止 acquire。
+只有交給演化的段會檢查；讀出之間沒有微波脈衝或快磁通時，這段只用固定跳躍率推進，不檢查這項反轉。
 Acquire 結束時，FTF 對每對反轉的能階彙整發出一則 `UserWarning`。警告內容見 [FTF 腔驅動契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)。
 沒有出現這項警告，不代表模型在強驅動下仍適用，也不代表截斷或色散近似已通過驗證。
 
@@ -463,7 +475,7 @@ Cov(sample) = (noise_psd_adc2_ns / dt_ns) × I₂
 | `solver.atol` | DOP853 absolute local error tolerance | Solver state 的數值尺度，有限數，> 0 | 必填 |
 | `solver.max_step_ns` | 積分最大步長 | ns，有限數，> 0 | 必填 |
 | `solver.bath_segment_ns` | 固定 bath 更新區間 | ns，有限數，> 0 | 必填；實際取最近的 2 ns，halfway ties to even，至少一個 2 ns tick |
-| `projection_weight_floor` | Projective 轉移的來源能階邊際機率門檻 | 無因次，有限數，0 ≤ floor < 1 | 必填，0 不因門檻跳過演化 |
+| `projection_weight_floor` | 有控制的投影間隔，按控制開始時的來源能階布居判定；自由間隔不套門檻 | 無因次，有限數，0 ≤ floor < 1 | 必填；0 在有控制時不略過任何來源態 |
 | `seed` | Root RNG seed | 無單位，整數 ≥ 0 | 必填；`null` 在環境啟動時產生一次 root seed，不是每 round 重新產生 |
 
 每點的每次 projective 轉移獨立套用門檻。若來源能階目前的邊際機率低於門檻，FTF 跳過該轉移列的演化，改用 identity 列。

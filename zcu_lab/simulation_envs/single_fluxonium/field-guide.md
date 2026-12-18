@@ -45,6 +45,27 @@ negative. Tails continue within each independent shot until readout.
 The planner samples flux at 2 ns plus delayed events; interpolation is linear.
 Bath segments use the configured `bath_segment_ns` and quantized 1e-3 Phi0 levels.
 
+<a id="fast-flux-edge-limits"></a>
+
+### Fast-flux edge limits
+
+The default line filters every fast-flux pulse, so even a square pulse has continuous edges.
+While no microwave tone plays, the simulator treats these edges as adiabatic and omits g-to-e transitions.
+
+The table compares the e population left by a 100 ns square pulse from half flux with an independent
+Schrödinger integration. Both start in g without dissipation and end 1 µs after the pulse.
+
+| Flux pulse gain | Independent integration | Simulator |
+| --- | --- | --- |
+| 0.3 | 2.8% | 0 |
+| 0.5 | 5.2% | 0 |
+| 1.0 | 13.1% | 0 |
+
+Runs are also slow. On a Colab CPU High-RAM host with one worker and six points, the second Run in a process
+took 5.9 s per point for `fastflux/distortion/acc_phase` and 2.6 s for `fastflux/distortion/freq`, both at gain 0.3.
+Four points of `twotone/reset/flux/gain` with a 20 µs pulse at gain 1.0 did not finish two Runs in 420 s.
+All numbers were measured at `56ea64240`. On 2026-12-18 the user decided to document these limits instead of changing the simulator.
+
 ## Readout and limitations
 
 Bare cavity frequency and charge coupling use GHz.
@@ -101,10 +122,11 @@ Solver tolerances control numerical integration, not basis convergence.
 Seed is required and selects the root RNG identity; explicit null chooses once
 at startup. Thermal occupation is required; null uses Bose equilibrium.
 YAML also requires `numerics.slow_envelope_segments_per_period` and
-`numerics.projection_prune_floor`. At each point, source states below this floor
-use identity transition rows, approximating them as staying in the same state.
-Zero gives the exact chain. Path total variation is at most the sum of that
-point's diagnostics `uncontinued_probability` across transitions.
+`numerics.projection_prune_floor`. This floor applies only to intervals with
+control. A state with population below the floor at control onset stays in that
+state during the controlled part. Intervals without control use exact jump
+transfer for every state. Zero disables pruning. Path total variation is at most
+the sum of that point's diagnostics `uncontinued_probability` across transitions.
 Acquire sequence and software round select
 independent streams; raw shots use a stream separate from direct means.
 `time_scale` multiplies physical round time: reps times the sum of each point's

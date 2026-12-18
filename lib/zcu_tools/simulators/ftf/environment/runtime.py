@@ -45,6 +45,7 @@ from zcu_tools.simulate.adc import (
     sample_traces,
 )
 from zcu_tools.simulate.boundary import (
+    ACQUISITION_RNG_VERSION,
     AcquireRequest,
     CancellationQuery,
     ChannelSignals,
@@ -128,9 +129,9 @@ class FTFNumericUse:
     rows ADC rejected under its reported validation rule. The record survives
     that failure. A reused snapshot does not create a new solve or change it.
     projection_continued_states counts DC source states actually solved per
-    C-order point and transition, excluding reused rows. projection_identity_weight
-    gives the source marginal mass assigned to identity rows at each transition. Both are empty for
-    terminal-only templates. projective_spans locates solved nodes and their
+    C-order point and transition. projection_identity_weight gives the marginal
+    mass skipped at first control. Both are zero for uncontrolled intervals and
+    empty for terminal-only templates. projective_spans locates solved nodes and their
     diagnostics in each absolute span. Reuse preserves these author-only values.
     """
 
@@ -171,9 +172,11 @@ def _readout_distribution(
             projected.initial[order].reshape(
                 (*point_dims, projected.initial.shape[-1])
             ),
+            projected.rates_per_ns,
+            tuple(values[order].reshape(point_dims) for values in projected.free_ns),
             tuple(
                 values[order].reshape((*point_dims, *values.shape[-2:]))
-                for values in projected.transitions
+                for values in projected.departures
             ),
         )
     state_count = evolved.densities.shape[-1]
@@ -199,11 +202,14 @@ def _same_readout(
     if isinstance(first, ProjectionChain) and isinstance(second, ProjectionChain):
         return (
             np.array_equal(first.initial, second.initial)
-            and len(first.transitions) == len(second.transitions)
+            and np.array_equal(first.rates_per_ns, second.rates_per_ns)
+            and len(first.free_ns) == len(second.free_ns)
             and all(
                 np.array_equal(current, old)
                 for current, old in zip(
-                    first.transitions, second.transitions, strict=True
+                    (*first.free_ns, *first.departures),
+                    (*second.free_ns, *second.departures),
+                    strict=True,
                 )
             )
         )
@@ -1018,7 +1024,7 @@ class FTFSource:
             raise RuntimeError("FTF source is closed")
         if not request.templates:
             raise ValueError("FTF requires timeline templates")
-        if request.rng_version != f"PCG64/SeedSequence-v2/numpy-{np.__version__}":
+        if request.rng_version != ACQUISITION_RNG_VERSION:
             raise ValueError("FTF RNG version mismatch")
         self.readout.validate_generators(
             self.settings.readout.drive.gen_ch,

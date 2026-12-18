@@ -3,24 +3,33 @@
 The no-fast-flux compatibility pin retires if that batch contract changes.
 """
 
+from contextlib import closing
 from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.device import DeviceManager
 from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
-from zcu_tools.simulate import routing
+from zcu_tools.program.v2.simulation import IntegratedRound
+from zcu_tools.simulate import adc, routing
 from zcu_tools.simulate.boundary import EventSlot, PulseEnvelope, TimelineTemplate
 from zcu_tools.simulate.evolution import Engine, segment_spans
 from zcu_tools.simulators.ftf.config import FTFSettings, parse_ftf
-from zcu_tools.simulators.ftf.environment import FTFModelFacts, ftf, plan_template
+from zcu_tools.simulators.ftf.environment import (
+    FTFModelFacts,
+    FTFSource,
+    ftf,
+    plan_template,
+)
 
 from tests.core._simulation import TIME_BASE, tick_array, ticks
 from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
 from tests.simulators.ftf.environment._templates import (
     herald_template,
+    request,
     settings,
     snapshot,
     template,
@@ -65,6 +74,85 @@ def flux_slot(channel: int, gain: float) -> EventSlot:
         gain=np.full(2, gain),
         envelopes=(None,),
     )
+
+
+@pytest.mark.parametrize("control", ["microwave", "flux", "flux-tail"])
+def test_projective_transitions_match_full_interval_evolution(control):
+    base, readout = herald_template()
+    config = flux_settings(tau=2.0 if control == "flux-tail" else 0.0)
+    config = config.model_copy(
+        update={
+            "numerics": config.numerics.model_copy(
+                update={"projection_weight_floor": 0.0}
+            )
+        }
+    )
+    shift = ticks(0.006) if control == "flux-tail" else 0
+    reads = tuple(
+        replace(event, gain=np.full(2, 1e-9), start_ticks=event.start_ticks + shift)
+        for event in base.events
+    )
+    if control == "microwave":
+        drive = replace(
+            template(tones=1).events[0], start_ticks=np.full(2, ticks(0.004))
+        )
+    else:
+        drive = flux_slot(4, 0.2)
+        if control == "flux":
+            drive = replace(drive, start_ticks=np.full(2, ticks(0.002)))
+    plan_input = replace(
+        base,
+        events=(drive, *reads),
+        duration_ticks=base.duration_ticks + shift,
+        readouts=tuple(
+            replace(slot, trigger_ticks=slot.trigger_ticks + shift)
+            for slot in base.readouts
+        ),
+    )
+    soccfg = profile_soccfg("ftf")
+    with closing(
+        FTFSource(
+            config,
+            DeviceManager(),
+            soccfg=soccfg,
+            readout=readout,
+        )
+    ) as source:
+        acquire = request(templates=(plan_input,))
+        result = source.open_acquire(acquire).sample_round(snapshot(), 0)
+        assert isinstance(result, IntegratedRound) and isinstance(
+            result.raw, adc.ADCRawShots
+        )
+        chain = result.raw.prepared.readout
+        assert isinstance(chain, adc.ProjectionChain)
+        np.testing.assert_array_equal(chain.free_ns[0], [0, 0] if shift else [4, 2])
+
+        facts = source.model_facts(snapshot())
+        plan = plan_template(
+            config,
+            snapshot(),
+            plan_input,
+            soccfg=soccfg,
+            readout=readout,
+            facts=facts,
+            time_base=acquire.time_base,
+        )
+        starts = np.array([point[0].start_ns for point in plan.projective_reads])
+        # Evolve from each read start without cutting at first control. Readout
+        # gain is small enough that Stark and dephasing shifts are negligible.
+        with closing(Engine(1, backend="cpu")) as engine:
+            reference = []
+            for state in range(2):
+                projected = np.zeros((2, 2, 2), dtype=complex)
+                projected[:, state, state] = 1
+                batch = replace(
+                    plan.batch, start_ns=starts, initial_densities=projected
+                )
+                full = routing.evolve(engine, facts.source, (batch,))
+                reference.append(full.densities.diagonal(axis1=-2, axis2=-1).real)
+        np.testing.assert_allclose(
+            chain.transitions[0], np.stack(reference, axis=1), atol=1e-7, rtol=0
+        )
 
 
 def flux_template() -> TimelineTemplate:
