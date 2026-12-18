@@ -25,3 +25,4 @@ from zcu_tools.simulators.ftf.physics.parameters import (
     Resonator,
     SquidCircuit,
 )
+from zcu_tools.simulators.ftf.physics.photon_transitions import PhotonTransitions

@@ -44,6 +44,8 @@
 
 [`plan_template`](template.py) 以[從 Program 分離出的控制時間線 template](../../../program/v2/simulation/README.md#numeric-contract-and-extension-points)、該輪快照、原 request 的 `time_base` 及 `soccfg` 交付 `FTFTemplatePlan`。它可以借用 `FTFSource.model_facts` 提供的 `FTFModelFacts`，但完整設定、快照和數值 revision 必須符合。Source 只留最近一份 facts。這份 facts 持有 DC 模型的物理輸入，不包含演化結果或 ADC 求解器。
 
+[`FTFSource.photon_transitions`](runtime.py) 向環境的表庫借用[光子躍遷表](../physics/README.md#光子躍遷表)。表庫用完整物理參數和精確的 DC 磁通值區分點，光子範圍不足時才換表。跨 acquire 的保留與退役期限見 [ADR-0078 的 MIST 例外](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
+
 FTF 使用呼叫端同一份板卡設定建立 SoC，並依 ADC 的多相濾波器組（PFB）選 mux carriers。若要更換板卡能力，建立新環境。板卡要覆蓋模型綁定的 DAC 和 ADC；`SimulationSoc` 診斷超出板卡的通道，未綁定的 generator 或 receiver 不進數值執行。Drive 和 fast-flux generator 只宣告 DAC，只有 pulse 與 mux 讀出路徑綁 ADC。查 [SimulationSoc 的通道路由契約](../../../program/v2/simulation/soc.py)及[板卡通道與模型設定對照](../../../../../zcu_lab/simulation_envs/FTF/field-guide.md#generatoradc-與-entry-接線對照)。
 
 一般 drive、讀出及 ADC grid 用 [共用 planner 的 tick 與 phase 換算](../../README.md#shared-readout-planning)，不對齊快磁通的 2 ns 格點。`drive_sources` 把複數校準 `c` 和編譯後的 envelope `z` 接成 `Re(c*z) = Re(c) Re(z) − Im(c) Im(z)`。所選算符是 [FTF 固定 DC 的完整電荷或磁通導數](../physics/README.md#控制算符與損耗)；`operator: flux` 不會啟動快磁通的濾波或 Hamiltonian 展開。單位與時基見 [ADR-0071](../../../../../docs/adr/0071-coherence-units.md#共用單位契約)及 [ADR-0084〈時間契約〉](../../../../../docs/adr/0084-simulation-integer-time-base.md#時間契約)。
