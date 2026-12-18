@@ -44,7 +44,7 @@
 
 [`plan_template`](template.py) 以[從 Program 分離出的控制時間線 template](../../../program/v2/simulation/README.md#numeric-contract-and-extension-points)、該輪快照、原 request 的 `time_base` 及 `soccfg` 交付 `FTFTemplatePlan`。它可以借用 `FTFSource.model_facts` 提供的 `FTFModelFacts`，但完整設定、快照和數值 revision 必須符合。Source 只留最近一份 facts。這份 facts 持有 DC 模型的物理輸入，不包含演化結果或 ADC 求解器。
 
-[`FTFSource.photon_transitions`](runtime.py) 向環境的表庫借用[光子躍遷表](../physics/README.md#光子躍遷表)。表庫用完整物理參數和精確的 DC 磁通值區分點。每腔選擇涵蓋峰值的最小固定光子上限，按上限保留用過的表，讓查表結果不依掃描方向而變。跨 acquire 的保留與退役期限見 [ADR-0078 的 MIST 例外](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
+[`FTFSource.photon_transitions`](runtime.py) 向環境的表庫借用[光子躍遷表](../physics/README.md#光子躍遷表)。表庫用完整物理參數和精確的 DC 磁通值區分點。每腔選擇涵蓋峰值的最小固定光子上限，按上限保留用過的表，讓查表結果不依掃描方向而變。同一讀出計畫內可共用的單音增益組，用組內最大光子峰值選表。跨 acquire 的保留與退役期限見 [ADR-0078 的 MIST 例外](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
 
 FTF 使用呼叫端同一份板卡設定建立 SoC，並依 ADC 的多相濾波器組（PFB）選 mux carriers。若要更換板卡能力，建立新環境。板卡要覆蓋模型綁定的 DAC 和 ADC；`SimulationSoc` 診斷超出板卡的通道，未綁定的 generator 或 receiver 不進數值執行。Drive 和 fast-flux generator 只宣告 DAC，只有 pulse 與 mux 讀出路徑綁 ADC。查 [SimulationSoc 的通道路由契約](../../../program/v2/simulation/soc.py)及[板卡通道與模型設定對照](../../../../../zcu_lab/simulation_envs/FTF/field-guide.md#generatoradc-與-entry-接線對照)。
 
@@ -112,7 +112,7 @@ FTF 用 PFB 篩選前的物理 tones 呼叫 [ADC 殘場診斷](../../../simulate
 
 FTF 用 `cavity_photons` 取得各 DC 態的兩腔光子數。觸發讀出和未觸發的腔音共用按場振幅變化細分的中點積分，取點保留脈衝邊界和有觸發的讀出窗中點。兩腔的額外積分率先相加，再轉成 MIST 的轉移矩陣。觸發讀出窗前半的轉移進入當次起始布居；窗後的轉移和剩餘自由等待合併到續接列。交界之後，Evolution span 內的探測音和讀出殘場一起計入 MIST，即使該段沒有新的腔音。FTF 在段末轉移布居，相干項乘對應兩態留存機率乘積的平方根。
 
-一次 preparation 內，相同頻率、振幅大小、脈衝長度和相對積分邊界的真空起算平頂單音共用 MIST 轉移矩陣。平移時間和旋轉共同相位不改光子數。這份最多 256 筆的快取在 preparation 退出時退役，不包含 ADC 抽樣或噪聲。
+一次 preparation 內，相同頻率、振幅大小、脈衝長度和相對積分邊界的真空起算平頂單音共用 MIST 轉移矩陣。平移時間和旋轉共同相位不改光子數。這份最多 256 筆的快取在 preparation 退出時退役，不包含 ADC 抽樣或噪聲。同一計畫的終端讀出若只有振幅不同，最多保留 256 組平頂單音的最強驅動光子軌跡。各點按振幅比的平方重用該軌跡，逐點判定是否需要查表。這些軌跡及最多 256 筆對應的轉移矩陣，只留到下一個讀出計畫或 preparation 退出。
 
 Stark 位移若反轉相鄰能態，FTF 繼續原色散計算並保留態的順序。FTF 只檢查交給 Evolution 演化的段，因此讀出間有非零探測音時，從探測音起點起也檢查。交界前的自由等待不檢查。取數結束時，每個倒序的能態對發一個 `UserWarning`，帶第一個點和段及受影響的總點、段數；跨 rounds 或 nodes 重遇同一段只計一次。警告的 gain 倍率上限保持所有腔驅動 gain 比例和已觀察的腔場歷程不變。Stark 反序警告不判定 MIST 是否發生；裁定見 [ADR-0094 的 Stark 警告依據](../../../../../docs/adr/0094-simulation-readout.md#adc-plan)。
 

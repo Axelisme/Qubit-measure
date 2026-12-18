@@ -182,29 +182,73 @@ class _Crossings:
     gaps: RealArray
     slopes: RealArray
 
-    def owns(self, photons: RealArray) -> NDArray[np.bool_]:
-        return np.abs(photons - self.centers) <= 3 * np.sqrt(photons)
-
     def add_integrated(
-        self, photons: RealArray, durations_ns: RealArray, decay: RealArray
-    ) -> RealArray:
-        """Remove duplicate decay in each crossing window and add exchange in both directions."""
-        integrated_crossings = np.zeros(decay.shape[1:])
-        strength = np.pi**2 * self.gaps**2 / self.slopes
-        for source, target in ((self.left, self.right), (self.right, self.left)):
-            n = photons[:, source]
-            bounded = np.minimum(n, _PHOTON_LIMIT)
-            time, pair = np.nonzero(self.owns(bounded))
-            decay[time, source[pair], target[pair]] = 0
-            std = np.sqrt(np.where(n > 0, n, 1))
-            exchange = (
-                strength
-                * np.exp(-0.5 * ((n - self.centers) / std) ** 2)
-                / (np.sqrt(2 * np.pi) * std)
+        self,
+        trace: "_RateTrace",
+        decay: NDArray[np.float32],
+        integrated: RealArray,
+    ) -> None:
+        """Replace decay inside owned crossing windows and add directed exchange."""
+        if not len(self.left):
+            return
+        source = np.concatenate((self.left, self.right))
+        target = np.concatenate((self.right, self.left))
+        strength = np.tile(np.pi**2 * self.gaps**2 / self.slopes, 2)
+        centers = np.tile(self.centers, 2)
+        states = integrated.shape[0]
+        n = trace.photons[:, source]
+        bounded = np.minimum(n, _PHOTON_LIMIT)
+        owned = np.abs(bounded - centers) <= 3 * np.sqrt(bounded)
+        affected = np.any(owned, axis=0)
+        if np.any(affected):
+            pairs, crossing_pair = np.unique(
+                states * source[affected] + target[affected], return_inverse=True
             )
-            exchange[(n == 0) | (n > _PHOTON_LIMIT)] = 0
-            np.add.at(integrated_crossings, (source, target), durations_ns @ exchange)
-        return integrated_crossings + np.einsum("t,tij->ij", durations_ns, decay)
+            src, dst = np.divmod(pairs, states)
+            time, crossing = np.nonzero(owned[:, affected])
+            # Reintegrate only affected pairs. Masking their individual
+            # bins avoids cancellation and double subtraction at overlaps.
+            fraction = trace.fraction[:, src]
+            selected = (1 - fraction) * decay[trace.low[:, src], src, dst]
+            selected += fraction * decay[trace.low[:, src] + 1, src, dst]
+            selected[time, crossing_pair[crossing]] = 0
+            integrated[src, dst] = trace.durations_ns @ selected
+        std = np.sqrt(np.where(n > 0, n, 1))
+        exchange = (
+            strength
+            * np.exp(-0.5 * ((n - centers) / std) ** 2)
+            / (np.sqrt(2 * np.pi) * std)
+        )
+        exchange[(n == 0) | (n > _PHOTON_LIMIT)] = 0
+        np.add.at(integrated, (source, target), trace.durations_ns @ exchange)
+
+
+@dataclass(frozen=True)
+class _RateTrace:
+    """Conditioned photon trajectory and its linear interpolation coordinates."""
+
+    photons: RealArray
+    durations_ns: RealArray
+    low: IndexArray
+    fraction: RealArray
+
+    def integrated_decay(self, table: NDArray[np.float32]) -> RealArray:
+        """Accumulate dwell time per [node, source] before applying decay rows."""
+        nodes, states, _ = table.shape
+        key = self.low * states + np.arange(states)
+        upper_dwell = self.durations_ns[:, None] * self.fraction
+        lower = np.bincount(
+            key.ravel(),
+            weights=(self.durations_ns[:, None] - upper_dwell).ravel(),
+            minlength=nodes * states,
+        )
+        upper = np.bincount(
+            (key + states).ravel(),
+            weights=upper_dwell.ravel(),
+            minlength=nodes * states,
+        )
+        dwell = (lower + upper).reshape(nodes, states)
+        return np.einsum("gs,gst->st", dwell, table)
 
 
 def _extra_decay(
@@ -342,11 +386,9 @@ class PhotonTransitions:
         high = np.clip(np.searchsorted(grid, positions), 1, len(grid) - 1)
         low = high - 1
         fraction = (positions - grid[low]) / (grid[high] - grid[low])
-        states = np.arange(self._states)
-        decay = (1 - fraction[..., None]) * self._decay[low, states] + fraction[
-            ..., None
-        ] * self._decay[high, states]
-        integrated = self._crossings.add_integrated(photons, durations_ns, decay)
+        trace = _RateTrace(photons, durations_ns, low, fraction)
+        integrated = trace.integrated_decay(self._decay)
+        self._crossings.add_integrated(trace, self._decay, integrated)
         if not np.isfinite(integrated).all():
             raise ValueError("photon-induced rates overflowed during integration")
         return integrated

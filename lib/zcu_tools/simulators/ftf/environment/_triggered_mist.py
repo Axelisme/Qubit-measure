@@ -97,7 +97,20 @@ def _extra_transfer(rates: NDArray[np.float64]) -> NDArray[np.float64] | None:
 
 # Two retained float64 matrices per read, bounded within one preparation.
 _MAX_CACHED_READS = 256
-_FlatReadKey = tuple[float, float, float, float, float]
+_FlatReadShape = tuple[float, float, float, float]
+_FlatReadKey = tuple[float, _FlatReadShape]
+_Bins = tuple[NDArray[np.float64], NDArray[np.float64], int]
+_CoveringPeaks = tuple[float, float]
+_VACUUM_PEAKS: _CoveringPeaks = (0.0, 0.0)
+
+
+@dataclass(frozen=True)
+class _GainBins:
+    amplitude: float
+    trace: _Bins
+    peaks: _CoveringPeaks
+
+
 _Transfers = tuple[NDArray[np.float64] | None, NDArray[np.float64] | None]
 
 
@@ -115,6 +128,9 @@ class TriggeredMist:
         self._model = facts.readout
         self._cancel = cancel
         self._flat_reads: OrderedDict[_FlatReadKey, _Transfers] = OrderedDict()
+        self._group_reads: OrderedDict[_FlatReadKey, _Transfers] = OrderedDict()
+        self._group_plan: FTFTemplatePlan | None = None
+        self._group_bins: dict[_FlatReadShape, _GainBins] = {}
 
     def boundaries(
         self, plan: FTFTemplatePlan, point: int, controls: tuple[float, ...]
@@ -177,7 +193,12 @@ class TriggeredMist:
         if key is None:
             before, after = self._integrate(pulses, start, mid, stop)
         else:
-            before, after = self._flat_transfer(key)
+            if until_ns is None and self._group_plan is not plan:
+                self._group_plan = plan
+                self._group_reads.clear()
+                self._group_bins = self._terminal_bins(plan)
+            bins = self._group_bins.get(key[1]) if until_ns is None else None
+            before, after = self._flat_transfer(key, bins)
         return ReadMist(before, after, min(max(start, window[1]), stop))
 
     @staticmethod
@@ -195,23 +216,76 @@ class TriggeredMist:
         pulse = pulses[0]
         return (
             abs(pulse.amplitude),
-            pulse.frequency_ghz,
-            pulse.end_ns - start,
-            mid - start,
-            stop - start,
+            (pulse.frequency_ghz, pulse.end_ns - start, mid - start, stop - start),
         )
 
-    def _flat_transfer(self, key: _FlatReadKey) -> _Transfers:
-        if key not in self._flat_reads:
-            amplitude, frequency, pulse_end, mid, stop = key
+    def _terminal_bins(
+        self,
+        plan: FTFTemplatePlan,
+    ) -> dict[_FlatReadShape, _GainBins]:
+        groups: dict[_FlatReadShape, tuple[float, float]] = {}
+        for point, tones in enumerate(plan.terminal_pulses):
+            pulses = tuple(
+                p for p in tones if p.amplitude != 0 and p.end_ns > p.start_ns
+            )
+            if (
+                len(pulses) != 1
+                or pulses[0].envelope is not None
+                or pulses[0].breakpoints_ns
+            ):
+                continue
+            window = _sample_window(plan, point, len(plan.projective_reads[point]))
+            start = pulses[0].start_ns
+            if window is None or (middle := (window[0] + window[1]) / 2) <= start:
+                continue
+            key = self._flat_key(pulses, start, middle, middle)
+            assert key is not None
+            amplitude, shape = key
+            if shape in groups:
+                low, high = groups[shape]
+                groups[shape] = (min(low, amplitude), max(high, amplitude))
+            elif len(groups) < _MAX_CACHED_READS:
+                groups[shape] = (amplitude, amplitude)
+
+        bins = {}
+        for shape, (low, high) in groups.items():
+            if low == high:
+                continue
+            if self._cancel is not None and self._cancel.is_set():
+                raise Cancelled()
+            frequency, pulse_end, mid, stop = shape
+            # The vacuum-start cavity response is linear in drive amplitude.
+            # The largest amplitude supplies the finest grid for every gain.
+            pulse = ReadoutPulse(0.0, pulse_end, complex(high), frequency)
+            trace = photon_bins(self._model, (pulse,), (0.0, stop), split_ns=mid)
+            peak = trace[0].max(axis=(0, 1))
+            bins[shape] = _GainBins(high, trace, (float(peak[0]), float(peak[1])))
+        return bins
+
+    def _flat_transfer(
+        self,
+        key: _FlatReadKey,
+        shared: _GainBins | None,
+    ) -> _Transfers:
+        memo = self._flat_reads if shared is None else self._group_reads
+        if key not in memo:
+            amplitude, (frequency, pulse_end, mid, stop) = key
             # Integrate in the canonical frame so the first cache user does
             # not determine the time or phase rounding for later users.
-            pulse = ReadoutPulse(0.0, pulse_end, complex(amplitude), frequency)
-            self._flat_reads[key] = self._integrate((pulse,), 0.0, mid, stop)
-            if len(self._flat_reads) > _MAX_CACHED_READS:
-                self._flat_reads.popitem(last=False)
-        self._flat_reads.move_to_end(key)
-        return self._flat_reads[key]
+            if shared is None:
+                pulse = ReadoutPulse(0.0, pulse_end, complex(amplitude), frequency)
+                result = self._integrate((pulse,), 0.0, mid, stop)
+            else:
+                photons, durations, split = shared.trace
+                scale = (amplitude / shared.amplitude) ** 2
+                result = self._transfer_bins(
+                    photons * scale, durations, split, shared.peaks
+                )
+            memo[key] = result
+            if len(memo) > _MAX_CACHED_READS:
+                memo.popitem(last=False)
+        memo.move_to_end(key)
+        return memo[key]
 
     def _integrate(
         self, pulses: tuple[ReadoutPulse, ...], start: float, mid: float, stop: float
@@ -219,10 +293,27 @@ class TriggeredMist:
         photons, durations, split = photon_bins(
             self._model, pulses, (start, stop), split_ns=mid
         )
+        return self._transfer_bins(photons, durations, split)
+
+    def _transfer_bins(
+        self,
+        photons: NDArray[np.float64],
+        durations: NDArray[np.float64],
+        split: int,
+        peaks: _CoveringPeaks = _VACUUM_PEAKS,
+    ) -> _Transfers:
         before = _extra_transfer(
-            self._rates.integrated_rates(photons[:split], durations[:split])
+            self._rates.integrated_rates(
+                photons[:split],
+                durations[:split],
+                covering_peaks=peaks,
+            )
         )
         after = _extra_transfer(
-            self._rates.integrated_rates(photons[split:], durations[split:])
+            self._rates.integrated_rates(
+                photons[split:],
+                durations[split:],
+                covering_peaks=peaks,
+            )
         )
         return before, after
