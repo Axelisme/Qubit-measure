@@ -162,7 +162,7 @@ Native HDF5 的變數名（`VariableSpec.variable` 或 `AxesSpec.data_variable`�
 Analysis 大小最多 O(log N)，N 是掃描點數或 shot 數。
 回傳擬合結果、純量、固定小值，或每 tone／qubit 一筆的結果。
 隨 N 成長的陣列留在 analyze 畫圖，只發布圖時回 None。
-GUI 在 primary、interactive、post-analysis 發布前呼叫 `summarize_analysis`，存檔與 RPC 也沿用此轉換。
+GUI 在 primary、interactive、post-analysis 發布前使用 [Measure 的共用摘要轉換](../../lib/zcu_tools/gui/app/measure/README.md#immutable-definition-values)，存檔與 RPC 也沿用此轉換。
 任一 ndarray、list、tuple 攤平後超過 64 元素會 raise ValueError，GUI 顯示該次分析錯誤。
 訊息包含欄位路徑、元素數、上限與不能隨掃描大小成長的規則。
 64 是檢查上限，較短的 O(N) 陣列仍違反摘要契約。

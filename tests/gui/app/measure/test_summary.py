@@ -2,11 +2,13 @@
 
 import re
 from dataclasses import dataclass
+from enum import Enum, IntEnum, StrEnum
 from types import MappingProxyType
 
 import numpy as np
 import pytest
 from pydantic import BaseModel, field_serializer
+from zcu_tools.experiment.artifacts import AnalysisDocument
 from zcu_tools.gui.app.measure import summary
 
 
@@ -25,6 +27,32 @@ class Result:
 
     def to_summary_dict(self) -> dict[str, str]:
         raise AssertionError("Custom serializers must not run")
+
+
+class FitStatus(StrEnum):
+    READY = "ready"
+
+
+class FitRank(IntEnum):
+    SECOND = 2
+
+
+@pytest.mark.parametrize(
+    ("member", "expected"), [(FitStatus.READY, "ready"), (FitRank.SECOND, 2)]
+)
+def test_summary_projects_enums_to_values_accepted_by_analysis_document(
+    member: Enum, expected: str | int
+) -> None:
+    projected = summary.summarize_analysis(
+        {"top": member, "nested": [{"value": member}]}
+    )
+
+    document = AnalysisDocument(
+        pane="analysis", parameters={}, summary=projected.summary
+    )
+
+    assert document.summary == {"top": expected, "nested": [{"value": expected}]}
+    assert projected.invalid == ()
 
 
 def test_summary_projects_fields_arrays_and_complex_with_nonfinite_paths() -> None:

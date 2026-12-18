@@ -94,7 +94,7 @@ Primary 發布時呼叫 `summary_lines(source)`。回傳有序的純文字 tuple
 GUI Analysis 依原順序顯示 adapter 摘要行。MCP 透過 RPC 的
 [AnalysisPresentation](../../lib/zcu_tools/gui/app/measure/remote/README.md#analysis-presentation)
 回傳同一份摘要行與來源 Run ID。Save 不將摘要行放入原生分析 JSON。採集設定的範圍見[呈現指南](figure-style.md#r10圖放理論重點採集設定放摘要)。
-Save／MCP 將 native 分析結果交給單一 `summarize_analysis`，不再呼叫實驗 serializer，也不要求結果 base。
+Save／MCP 將 native 分析結果交給 [Measure 的共用摘要轉換](../../lib/zcu_tools/gui/app/measure/README.md#immutable-definition-values)，不呼叫實驗 serializer，也不要求結果 base。
 結果根須為 dataclass、pydantic model 或字串 key 的 Mapping，summary 固定為 strict JSON object。
 Converter 依原生欄位名轉換，非有限數值轉為 null。Live RPC 的 `invalid` 回報對應路徑，
 保存文件只含 pane、parameters、summary，不保存 invalid；重開存檔只看得到 null。
