@@ -6,7 +6,7 @@ Population transfer, pair decay and common-bath coherence transfer use the
 model's energy basis. Callers supply time steps, Hamiltonian phases and frames.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from threading import Lock
 from typing import NamedTuple
@@ -496,21 +496,27 @@ def _secular_bath_map(model: SecularModel) -> SecularBathMap:
     return SecularBathMap(population, decay, layout)
 
 
-def _transfer_layout(transfer: csr_matrix, size: int) -> _TransferLayout:
+def _transfer_components(transfer: csr_matrix) -> Iterator[NDArray[np.int64]]:
     targets, sources = transfer.nonzero()
     active = np.union1d(targets, sources).astype(np.int64, copy=False)
     local = transfer[active, :][:, active]
     count, labels = connected_components(local.astype(bool), directed=False)
+    for block in range(count):
+        indices = active[labels == block]
+        indices.setflags(write=False)
+        yield indices
+
+
+def _transfer_layout(transfer: csr_matrix, size: int) -> _TransferLayout:
     grouped: dict[int, list[_BlockBatch]] = {}
     indices, outgoing = [], []
     offset = 0
-    for block in range(count):
-        members = np.flatnonzero(labels == block)
-        matrix = local[members, :][:, members].toarray()
+    for members in _transfer_components(transfer):
+        matrix = transfer[members, :][:, members].toarray()
         width = len(members)
         positions = np.arange(offset, offset + width, dtype=np.int64)
         grouped.setdefault(width, []).append((positions, matrix))
-        indices.append(active[members])
+        indices.append(members)
         outgoing.append(np.abs(matrix).sum(axis=0))
         offset += width
 
@@ -572,6 +578,34 @@ class SecularBathODE:
     transfer_source: NDArray[np.int64]
     transfer_coefficient: NDArray[np.complex128]
 
+    def coupled_indices(self) -> Iterator[NDArray[np.int64]]:
+        """Yield read-only row-major indices per weak transfer component.
+
+        Skip isolated entries and do not form dense matrices.
+        """
+        if self.transfer_coefficient.size:
+            yield from _transfer_components(self._transfer_matrix())
+
+    def coupled_blocks(
+        self,
+    ) -> Iterator[tuple[NDArray[np.int64], NDArray[np.complex128]]]:
+        """Yield the same components with writable dense recycling matrices.
+
+        Each matrix is ordered by its row-major indices. It excludes diagonal
+        decay and Hamiltonian phases.
+        """
+        if self.transfer_coefficient.size:
+            transfer = self._transfer_matrix()
+            for indices in _transfer_components(transfer):
+                yield indices, transfer[indices, :][:, indices].toarray()
+
+    def _transfer_matrix(self) -> csr_matrix:
+        size = self.coherence_decay.size
+        return csr_matrix(
+            (self.transfer_coefficient, (self.transfer_target, self.transfer_source)),
+            shape=(size, size),
+        )
+
 
 def secular_bath_ode(model: SecularModel, *, include_transfer: bool) -> SecularBathODE:
     """Build Q, decay and sparse common-bath terms for a validated model.
@@ -598,6 +632,51 @@ def secular_bath_ode(model: SecularModel, *, include_transfer: bool) -> SecularB
         np.asarray(terms.col, dtype=np.int64),
         np.asarray(terms.data, dtype=np.complex128),
     )
+
+
+# Like constant-sector layout scratch, retain at most one product up to 1 MiB.
+_MAX_RETAINED_ODE_BYTES = 1024**2
+
+
+class SecularBathODEReuse:
+    """Exact, bounded publication of full ODE baths within one WorkPlan."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._last: tuple[tuple[str, FluxLevel], SecularBathODE] | None = None
+
+    def for_model(self, model: SecularModel) -> SecularBathODE:
+        """Return a read-only bath at this model's exact content and level.
+
+        The transfer policy is always full, including common-bath cross terms.
+        One immutable publication is retained; an oversized bath is returned
+        without replacing it. Concurrent misses may build independently.
+        """
+        identity = (model.content_identity, model.level)
+        with self._lock:
+            if self._last is not None and self._last[0] == identity:
+                return self._last[1]
+
+        bath = secular_bath_ode(model, include_transfer=True)
+        target = bath.transfer_target.copy()
+        source = bath.transfer_source.copy()
+        coefficient = bath.transfer_coefficient.copy()
+        # Q/loss are already owned; detach the COO-derived arrays so retained
+        # bytes cannot include a larger sparse allocation backing a view.
+        arrays = (
+            bath.population_generator,
+            bath.coherence_decay,
+            target,
+            source,
+            coefficient,
+        )
+        for array in arrays:
+            array.setflags(write=False)
+        publication = SecularBathODE(*arrays)
+        if sum(array.nbytes for array in arrays) <= _MAX_RETAINED_ODE_BYTES:
+            with self._lock:
+                self._last = identity, publication
+        return publication
 
 
 def common_frame_dressing_rate(model: SecularModel) -> float:
@@ -716,6 +795,25 @@ class LabBathStep(NamedTuple):
     decay: NDArray[np.float64]
     blocks: CoherenceBlocks
     transfer_rate: float
+
+    @property
+    def nbytes(self) -> int:
+        """Return the bytes of the arrays held by this step."""
+        return sum(
+            array.nbytes for array in (self.populations, self.decay, *self.blocks)
+        )
+
+    @property
+    def has_transfer(self) -> bool:
+        """Return whether this step maps any coupled coherence blocks."""
+        return bool(len(self.blocks.rows))
+
+    def apply_scalar(self, state: NDArray[np.complex128]) -> NDArray[np.complex128]:
+        """Return a new density after a step with no coupled coherence blocks."""
+        diagonal = self.populations @ np.diag(state)
+        result = state * self.decay
+        np.fill_diagonal(result, diagonal)
+        return result
 
     def includes_transfer(
         self, duration_ns: NDArray[np.float64], budget: float

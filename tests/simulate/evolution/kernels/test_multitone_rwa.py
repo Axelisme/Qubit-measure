@@ -17,17 +17,76 @@ from zcu_tools.simulate.evolution import (
     NoValidKernel,
     SecularDrive,
     SecularModel,
+    SegmentShift,
     TimelineBatch,
 )
 from zcu_tools.simulate.evolution.kernel import KernelContext, SegmentTable
 from zcu_tools.simulate.evolution.kernels import REGISTRY
 from zcu_tools.simulate.evolution.workplan import WorkPlan
 
+from tests.simulate.evolution._engine import batch, track
 from tests.simulate.evolution.contract.interaction_reference import (
     interaction_reference,
 )
 from tests.simulate.evolution.contract.kernel_suite import KernelCase, KernelContract
 from tests.simulate.evolution.contract.multitone_cases import accumulated_pair_case
+from tests.simulate.evolution.contract.reference import converged_reference
+
+
+def test_multitone_rwa_playback_keeps_distinct_shifts_in_one_batch() -> None:
+    duration = 6.0
+    positive = np.zeros((4, 4), dtype=complex)
+    positive[0, 2] = 0.001
+    x = positive + positive.conj().T
+    y = 1j * (positive - positive.conj().T)
+    rate = 0.06
+    line = complex(np.sqrt(rate))
+    rates = np.zeros((4, 4))
+    rates[1, 0] = rates[3, 2] = rate
+    model = SecularModel(
+        (0,),
+        "shifted-multitone-bath",
+        np.array([0.0, 0.03, 0.08, 0.1101]),
+        np.eye(4, dtype=complex),
+        (SecularDrive("drive", x, y), SecularDrive("second", x, y)),
+        rates,
+        np.zeros_like(rates),
+        coherence_groups=(((1, 0, line), (3, 2, line)),),
+    )
+    initial = np.asarray(np.kron(np.full((2, 2), 0.5), np.diag([1, 0])), dtype=complex)
+
+    def pair(points: int) -> TimelineBatch:
+        pulse = track(points, EnvelopeSpec("constant"), duration=duration)
+        return replace(
+            batch(points, duration=duration),
+            tracks=(
+                replace(pulse, frequency_ghz=np.full(points, 0.08)),
+                replace(pulse, port="second", frequency_ghz=np.full(points, 0.097)),
+            ),
+        )
+
+    shifts = tuple(
+        SegmentShift(0, duration, np.array([0, 0, 0, detuning]), np.zeros((4, 4)))
+        for detuning in (0.002, 0.025)
+    )
+    shots = replace(pair(2), segment_shifts=tuple((shift,) for shift in shifts))
+    timeline = pair(1)
+    expected = []
+    for shift in shifts:
+        shifted = replace(
+            model, energies_ghz=model.energies_ghz + shift.energy_shift_ghz
+        )
+        with closing(ModelSource(initial, lambda _, model=shifted: model)) as oracle:
+            expected.append(converged_reference(oracle, timeline).density[0])
+    with (
+        closing(ModelSource(initial, lambda _: model)) as source,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        result = routing.evolve(engine, source, (shots,), families=("multitone_rwa",))
+    assert result.paths.segments_by_kernel == {"multitone_rwa": 2}
+    assert not result.paths.guard_failed_by_family
+    assert abs(expected[0][3, 1] - expected[1][3, 1]) > 0.01
+    np.testing.assert_allclose(result.densities, expected, rtol=0, atol=2e-3)
 
 
 def endpoint_pair():

@@ -11,6 +11,7 @@ from zcu_lab.v2.chain.amp_rabi import gui as readout_chain_amp_rabi_gui
 from zcu_lab.v2.chain.len_rabi import gui as readout_chain_len_rabi_gui
 from zcu_lab.v2.chain.ro_optimize.auto import gui as readout_tune_auto_gui
 from zcu_lab.v2.chain.ro_optimize.freq import gui as readout_tune_freq_gui
+from zcu_lab.v2.chain.ro_optimize.freq_gain import gui as readout_tune_freq_gain_gui
 from zcu_lab.v2.chain.ro_optimize.length import gui as readout_tune_length_gui
 from zcu_lab.v2.chain.ro_optimize.power import gui as readout_tune_power_gui
 from zcu_lab.v2.chain.t1 import gui as readout_chain_t1_gui
@@ -179,6 +180,10 @@ def register_all(
         "chain/ro_optimize/freq": (
             readout_tune_freq_gui.DEFINITION,
             readout_tune_freq_gui,
+        ),
+        "chain/ro_optimize/freq_gain": (
+            readout_tune_freq_gain_gui.DEFINITION,
+            readout_tune_freq_gain_gui,
         ),
         "chain/ro_optimize/auto": (
             readout_tune_auto_gui.DEFINITION,

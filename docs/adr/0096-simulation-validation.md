@@ -54,7 +54,7 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 合格後只比耗時。在同一個已宣告的 `first_evolve` 或 `warm_retain_history` 模式，process CPU 和 wall 的中位耗時都須比每個合格對手少超過 10%，差距也須超過同版、同 VM 的 A/A 波動。對手含適用的 family 及預設選路；預設全走目標 family 時只作對照。[Pareto 量法](../../tools/README.md#engine-family-pareto-table)按模式和時計列格；單格支配不能代替這裡的去留門檻。[優勢場景證據](../../tools/data/family_pareto/README.md#family-優勢場景)有 A/A 對照與以舊 guard 量的案例，不可直接用舊數字裁定去留。
 
-沒有優勢列就先不遷移。考慮刪除前，先在實驗可能遇到的座標做一次場景調查。找到新優勢列就追加到預設集合，不覆寫歷史資料。若仍無優勢，把放行範圍、試過的座標、誤差、耗時或未完成原因交使用者決定是否刪除。刪除被支配候選前，須有同型態、gate 數遠多於 24 的序列，證明支配者仍合格。獨占適用域的 `t4`、`slow_envelope`、`adiabatic_map`、`flux_dop853`，保底的 `dop853` 以及 plateau 最後候選 `t6` 不必找優勢列。這是 family 去留的證據，不改環境的支援格。
+沒有優勢列就先不遷移。考慮刪除前，先在實驗可能遇到的座標做一次場景調查。找到新優勢列就追加到預設集合，不覆寫歷史資料。若仍無優勢，把放行範圍、試過的座標、誤差、耗時或未完成原因交使用者決定是否刪除。刪除被支配候選前，須有同型態、gate 數遠多於 24 的序列，證明支配者仍合格。獨占適用域的 `t4`、`adiabatic_map`、`flux_dop853`，保底的 `dop853` 以及 plateau 最後候選 `t6` 不必找優勢列。`slow_envelope` 是低載波專用算法，但 [15 MHz 場景的 `dop853` 也合格](../../tools/data/family_pareto/README.md#b7-候選配對)，所以用優勢列證明價值。這是 family 去留的證據，不改環境的支援格。
 
 **依據。** 使用者 2026-11-13 裁定[精度合格後只比耗時與長序列證據](../discussions/2026-11-13-family-dominance-within-tolerance.md)，2026-12-06 裁定 family 去留的比較；2026-12-12 要求每個保留的 family 有優勢列，並在刪除前先查可能漏掉的場景（Git `15f1ba46a` 的 ADR-0078）。現有表缺少某個 family 擅長的場景，不能據此判定它沒有用。
 

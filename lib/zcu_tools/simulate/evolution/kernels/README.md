@@ -4,7 +4,7 @@
 
 從[選路圖](#選路圖)查哪個 dispatch 提出候選，再查 [family 的適用域與放行](#family-適用域與放行)。要改建構或播放，先看[內部接縫](#內部接縫)和 [WorkPlan 壽命](#workplan-與準備壽命)。只呼叫 Engine 時，從 [Evolution 公開入口](../README.md#public-entry-points)開始，不匯入本目錄的 kernel class。
 
-[ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md)管派送、guard 與共用算法；[ADR-0096](../../../../../docs/adr/0096-simulation-validation.md)管精度、效能驗證與 family 去留。[浴遷移草稿](../../../../../docs/adr/draft/evolution-routing-and-bath.md)列還沒遷移的範圍。
+[ADR-0078](../../../../../docs/adr/0078-evolution-module-boundary.md)管派送、guard 與共用算法；[ADR-0096](../../../../../docs/adr/0096-simulation-validation.md)管精度、效能驗證與 family 去留。[浴遷移紀錄](../../../../../docs/adr/draft/evolution-routing-and-bath.md)記完成範圍及排除項。
 
 ## 選路圖
 
@@ -44,12 +44,12 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 - [`T4`](t4.py)只收無 tone。布居用精確 semigroup；相干與 H0 相位、衰減和轉移一併計算。用實際輸入能把省略轉移的上界壓至 `0.01B` 時才只套衰減與相位。
 - [`AdiabaticMapKernel`](adiabatic_map.py)要求無 tone、有 waveform samples。布居按量化的列 bath 弛豫；相干在連續 eigenbasis 帶動力學和幾何相位。每個 knot interval 從 4 倍增到 4096 nodes，複數相位因子變化須 ≤ `B/10`；overlap < 0.25 再細分。達不到則數值失敗，不檢驗非絕熱躍遷、交叉或簡併。連續列間 scheduler 保留實際端點基底，轉其他族時才轉量化基底。
 - [`FluxDOP853Kernel`](flux_dop853.py)要求有 tone、有 waveform samples。積分完整 `H(flux(t))`，每列以固定量化浴基底套用 ODE，沒有 midpoint 凍結。停點及局部容差同 direct solver。
-- [`SlowEnvelopeKernel`](slow_envelope.py)要求單個恆幅 tone，`|f| < 0.03 GHz`，不依 `B` 自動調精度。非零載波用 midpoint-held 完整 Hamiltonian 與 secular 浴半步，`ModelSource.slow_envelope_segments_per_period` 預設 20。耗散 DC 直接取 Lindblad channel，不分浴半步；無浴 DC 只做 unitary。舊的 `1e-2` 是人口校準預算，不是 full-density 驗收。
+- [`SlowEnvelopeKernel`](slow_envelope.py)要求單個恆幅 tone，`|f| < 0.03 GHz`，不依 `B` 自動調精度。有浴非零載波在兩個 secular 浴半步之間保留步內載波相位。步數取 `ModelSource.slow_envelope_segments_per_period` 設定的載波下限（預設每週期 20）與群組浴分裂下限的較大值，不按 midpoint 曲率加步。準備時計算最多 32 步一批的 midpoint 與相位修正 Hermitian 指數，仍逐步依原順序夾浴半步。無浴非零載波只按載波細分，使用 midpoint unitary。耗散 DC 直接取常數 Lindblad channel，不分浴半步；無浴 DC 只做一次 unitary。舊的 `1e-2` 是布居校準預算，不是 full-density 驗收。
 
 ### 恆幅單音
 
 - [`DysonKernel`](dyson.py)的 docstring 列固定 flux、單恆幅 tone 的 `r ≤ 0.1` 播放前置條件，以及 `r`／`r2`／`B2` 與剪枝預算。`B2` 用已知輸入或任意態的界，認證無驅動前綴才略過。超過播放上限不能當精度拒收備援。較強的近共振一光子旋轉會讓二階近似出現負布居；`r` 的播放上限用來排除這類輸入。二階 modal 播放不是 multilevel remainder 證明。[Dyson accuracy guard 的討論](../../../../../docs/discussions/2026-10-17-ftf-dyson-guard-and-classification.md)記 `r`、`r2`、布居與相干預算的取捨；[固定版本的播放前置修改](https://github.com/Axelisme/Qubit-measure/commit/47403efb6)對應 `r ≤ 0.1` 的適用域。
-- [`SingleToneRWAKernel` 和 `SingleToneRWADiagnostic`](single_tone_rwa.py)列固定 flux、`B ≥ 1e-3`、`|f| ≥ 50 MHz`、kappa2 `≤ 0.08`、strength `≤ 0.25`、phase `≤ 0.06 rad`、pruning `≤ min(B,1e-3)` 和實維度 `≤ 64`。Retention 起於 50 MHz 視窗，按 `5.8e-3` transfer 恢復邊及 adjoints；kappa2 的 `0.08` 來自[固定候選驗收](../README.md#recorded-real-workload-evidence)，不代表任意序列界。初、末端 kick 用 resolved mask 的補集，含對角項；初 kick 後跨 component 元素低於 `1e-5` 可丟棄。播放在 rotating-frame block 內直接演化 secular generator，不做 Strang 分裂。
+- [`SingleToneRWAKernel` 和 `SingleToneRWADiagnostic`](single_tone_rwa.py)列固定 flux、`B ≥ 1e-3`、`|f| ≥ 50 MHz`、kappa2 `≤ 0.08`、strength `≤ 0.25`、phase `≤ 0.06 rad`、pruning `≤ min(B,1e-3)` 和實維度 `≤ 64`。Retention 起於 50 MHz 視窗，按 `5.8e-3` transfer 恢復邊及 adjoints；kappa2 的 `0.08` 來自[固定候選驗收](../README.md#recorded-real-workload-evidence)，不代表任意序列界。初、末端 kick 用 resolved mask 的補集，含對角項；無同浴轉移時，初 kick 後低於 `1e-5` 的跨 component 元素可丟棄。含轉移時保留浴所需相干，見[算法 owner](#算法-owner)。播放直接演化 secular generator，不做 Strang 分裂。
 - [`FloquetPeriodKernel` 的驅動界 V、浴率 Γ 和分步契約](floquet_period.py)列 `|f| ≥ 0.03 GHz`、`m ∈ 1..64` 與 `d·T²·Γ·V²/m² ≤ 1` 的分裂門檻。含相干轉移時另外要求轉移分裂估計整段 ≤ `B`。無轉移沿用逐元素快路及原 split 門檻；[浴 adapter](_floquet_period_bath.py)從 `LabBathGenerator` 取整週期、子步及分數尾段半步，有轉移的小維度長列可用[整週期組合映射乘冪](_period_channel.py)。低於 1 GHz 時 CF4 或相鄰截斷的 Sambe 要通過 `min(1e-4,0.1B)` endpoint defect；高載波用 DOP853，rtol `min(1e-8,1e-4B)`、步上限 `T/4`。Sambe 的 builder 拒收退 standalone CF4；family 未通過可試 `t6`。局部分裂估計不證明整段 density。
 
 ### 成形單音
@@ -73,7 +73,7 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 - [`MultitoneGateKernel`](multitone_gate.py)只有結構檢查，要求固定 flux、雙音、正長度且至少一個 sampled。以完整 drive 做四個 Hilbert 子段，各子段前後加 lab bath 半步。每 key 一張 5×6 Fourier 網格，rtol/atol `2.75e-7/2.75e-9`，不再細分網格或跑精度探針。建構鍵不含起始時間及兩相位；同一 evolve 只建選出的鍵。數值失敗直接傳出，單族 pin 只略過比價。
 - [`MultitoneRWAKernel`、`MultitoneRWADiagnostic`](multitone_rwa.py)列雙音固定 flux、`B ≥ 1e-3`、各 `|f| ≥ 50 MHz`、transfer ≤ `0.0058`、phase ≤ `0.0045 rad`、實維 ≤ 256。常數兩個 port 須不同，最終 mask 的 `ε_dom²·Ω_ret·d ≤ 1.476e-4` cycles；來源見[常數雙音放行紀錄](../../../../../docs/discussions/2026-11-16-constant-multitone-guard-diagnostic.md)。每端先合計兩個 tone 的 omitted-edge kick 再作用，與播放用相同長度，步上限 16 ns。Sampled 不做 kick，步上限 4 ns，不以斜率、曲率或 spacing 拒絕；改用下面的群檢查。
 
-[_multitone_spot](_multitone_spot.py)把通過 proxies 的 sampled 列按 model、duration、ports、carrier、起始相位、native grid 及 pulse 切片偏移分群。各 tone 的 I/Q 只可差一個正振幅倍率，無旋相或容差。獲選的群對每個 tone 抽 `abs(gain) × peak` 最大的列，重複列只試一次。在固定 coherent probe 用 full-drive CPU DOP853 與 RWA 比完整 density，各 spot 最大元素差 ≤ `0.1B` 才放行；任一拒收把**該群**交回其他允許候選。不證明任意態或累積誤差。整群放行及價格不跨 evolve；可借來的只是一筆 exact probe 證據，見 [WorkPlan 與準備壽命](#workplan-與準備壽命)。
+[_multitone_spot](_multitone_spot.py)把通過 proxies 的 sampled 列按 model、duration、ports、carrier、起始相位、native grid 及 pulse 切片偏移分群。各 tone 的 I/Q 只可差一個正振幅倍率，無旋相或容差。獲選的群對每個 tone 抽 `abs(gain) × peak` 最大的列，重複列只試一次。在固定 coherent probe 用同一個已套 shift 的浴，分別跑 full-drive CPU DOP853 與 RWA，比完整 density。各 spot 最大元素差 ≤ `0.1B` 才放行；任一拒收把**該群**交回其他允許候選。不證明任意態或累積誤差。整群放行及價格不跨 evolve；可借來的只是一筆 exact probe 證據，見 [WorkPlan 與準備壽命](#workplan-與準備壽命)。
 
 ### 雙音 Floquet
 
@@ -108,13 +108,14 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 
 準備鍵跟著數值依賴走。會使用合併 drive 的產品以虛擬 port 識別本次 recipe；跨呼叫的路由事實用真正的 recipe digest，不用虛擬 port 號碼。Model-only `dop853`／`flux_dop853` 準備不依 recipe，apply 才選 active ports。跨 timeline 共用鍵先解 guard、集中準備；一般 local keys 隨 worker 逐 timeline 釋放，在 apply wave 才準備一次性鍵。`multitone_gate` 鍵產品到 evolve 結束才退役。完整分類只有 `t4` 和 `shaped_sambe` 且無延後列時，[排程器](../_schedule.py)可按 chunk 批次準備靜態鍵；預設至少每 worker 兩條 timeline、平均每條至少 64 rows，明示 `chunks_per_worker` 則保持 streaming。批次準備的靜態圖要留 `24·M²·K` bytes，`K` 為本 chunk 的相異 local keys，`M` 是模型維度。這不改鍵、路由或數值順序。
 
-[`SampledRWAProbeMemo`](../_probe_memo.py)是 caller 借用的有界 memo，只留 exact sampled multitone probe 的差值／判定，含 active drive matrices，不把虛擬 port 重新編號當物理相同。[FTF〈Preparation 的壽命〉](../../../simulators/ftf/environment/README.md#preparation-的壽命)界定可借用到何時。借用不保存挑選的 spot 或整群放行；查詢不借 memo。跨呼叫另有 [caller 精確重用檢查](../README.md#evolve-local-preparations-and-caller-reuse)，兩者都不使 Engine 保存演化結果。跨輸入的等價與資料所有權見 [ADR-0078〈preparation lifetime〉](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
+[`SampledRWAProbeMemo`](../_probe_memo.py)是 caller 借用的有界 memo，只留 exact sampled multitone probe 的差值／判定，含 active drive matrices、同浴群組的端點和複數線振幅，不把虛擬 port 重新編號當物理相同。[FTF〈Preparation 的壽命〉](../../../simulators/ftf/environment/README.md#preparation-的壽命)界定可借用到何時。借用不保存挑選的 spot 或整群放行；查詢不借 memo。跨呼叫另有 [caller 精確重用檢查](../README.md#evolve-local-preparations-and-caller-reuse)，兩者都不使 Engine 保存演化結果。跨輸入的等價與資料所有權見 [ADR-0078〈preparation lifetime〉](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
 
 ### Facts 與演算法分組
 
 | 共用產品 | 識別、驗證與壽命 |
 | --- | --- |
 | RWA graph 與 gate admission | Graph 按模型、level、ordered ports、policy 和最終 Fourier mask（含恢復邊）；同 mask 不共用 carrier-local Stark diagonals。Gate 按全物理、B 和數值 policy，略去起點與 covariant phase 但逐列查 flux 支持。Fact hit 不替代 row-local guard。 |
+| 單音 grouped RWA 的浴與常數分區 | 同一次 evolve 內，`WorkPlan` 按完整模型身分（含 shift）及 flux level 借用唯讀 `SecularBathODE`，包含同浴相干轉移。浴只留一組，陣列限 1 MiB。`ConstantSectorReuse` 按精確保留圖、完整模型及 gain 共用常數分區與 CSR 非對角項。頻率掃描可能輪用八組鍵，因此按最近使用順序保留至多八組分區，合計陣列仍限 1 MiB。每列依自己的載波、Stark 項及 charge 原點建對角，並持有自己的生成器。 |
 | Floquet frame 和候選方程 | 每 source、B 和完整 prepare key 共用 frame，含無效或全拒的 frame。完整表先確立 sideband demand 及只用到的虛擬 probe ports，物理 ports 全留。保留 rotation samples／Nyquist bounds 而不是 FFT。按需求共用 compact harmonic inventory 和 kick；逐列證書不當 fact。 |
 | CF4 gain／constant-carrier anchors | [`GainGroupPlan`、`GainBuildPlan`](../workplan.py)固定 builder、work limit 與 gain anchors；[`CF4CarrierGroupPlan`](../workplan.py)固定窄頻 constant CF4 的四個 carrier anchors。非 anchor 共用粗 grid eigensystems／overlaps，不跳過原本九個 probe。Roundoff 邊緣用原 Padé coarse grid，未通過的預測也從該 grid refine。[CF4 grid](_cf4_grid.py)有 guard。 |
 | Shaped carrier／ramp 頻譜 | [`CarrierFamilyPlan`、`RampFamilyPlan`](../workplan.py)以物理頻譜輸入分組。Carrier 插值要求超過九個非零同號載頻且最大／最小絕對值比 ≤ 1.1。Ramp 可有不同時長、斜率與 prepare key，cutoffs、amplitude nodes 與收斂仍屬 kernel。`CarrierWorkspace` 是跨 prefix 和 worker 借用的可變 tile workspace，有自己的鎖，只到 WorkPlan close。 |
@@ -129,7 +130,10 @@ Anchor 資源在完整 inventory 排位置，再由實際已放行的 key 消費
 - Gate 和 common frame 共用 `driven_half_step`／`split_lab_bath_step`，端點座標由 family 給。`multitone_gate` 在 lab 基底，`single_tone_gate` 用 dressed-charge 相位，`common_frame` 用共同載波相位。單音 Floquet 的 variable-step adapter 和乘冪見 [`floquet_period` 放行與播放](#恆幅單音)。
 - `dop853` 的 CPU／OpenCL、`t6`、`flux_dop853` 取同一個 `SecularBathODE`，稀疏轉移疊加在逐元素項上。H0 旋轉 frame 用 source 與 target 的相對相位；flux direct 在各列固定浴基底，不加旋轉相位。完整 `L` 不由此 owner 拆成方向率。只在固定背景 Hamiltonian、沒有 flux waveform 時，由 CPU `dop853` 一起轉換 recycling 和 anticommutator；微波 drive 仍可隨時間變化。
 - 雙音 `floquet` 在 [`fourier_averages`](_floquet_frame.py)用 `SecularBathODE` 的 row-major 轉移係數建 Stark-frame bath 諧波；無轉移有逐元素快路。k=0、retained sideband 和 state-check 後的 modal playback 用同一 frame 浴數值，不取單音 Floquet 的半步 adapter。[_floquet_k0](_floquet_k0.py)擁有 frame 評估、k=0 admission 及播放；[_floquet_plan](_floquet_plan.py)持有 row plan，[_floquet_state_model](_floquet_state_model.py)建 residual 和 kick。
-- 尚未接 common-bath transfer 的 `dyson`、常數與 sampled RWA（`single_tone_rwa`、`multitone_rwa`）及 `slow_envelope` 仍用方向率和逐元素 secular 衰減。`slow_envelope` 耗散 DC 共用 [_dyson_model](_dyson_model.py)的 row-major generator 和 commutator；含精確生成器的路徑不因換浴 owner 就強拆成半步。
+- `slow_envelope` 用 owner 的浴數值和常數 Hamiltonian 組耗散 DC 的 row-major generator。非零載波用 owner 的 lab 浴半步；沒有同浴群組時走布居矩陣及逐元素相干衰減。
+- `dyson` 的模態準備、播放和耗散 guard 取同一浴。無同浴群組時保留逐元素衰減路徑。
+- [`_single_tone_bath`](_single_tone_bath.py)對保留驅動圖的各連通分量選 charge 原點。如果每條浴轉移的來源與目的 charge 差相等，就對相連密度區塊取常數矩陣指數。只有兩個不同的 dense 區塊經密度座標轉置對齊後，生成器有限且逐項精確共軛，且兩個輸入各自非零，才共用一個矩陣指數。分區只記錄非對角比對與對齊索引；每列重新核對實際對角。兩個輸入各自作用，不從其中一個區塊重建另一個。如果 charge 差無法一致，就用 DOP853 積分同一個保留 Hamiltonian 和帶相對相位的轉移項。不按 Hamiltonian support 或小輸入相干裁剪浴。
+- `multitone_rwa` 的常數與 sampled 路徑都用同一 owner 的 ODE 浴。在 H0 interaction picture 以轉移目的與來源的 Bohr 頻差計算相位，保留含任一浴端點的完整驅動矩形。
 
 | 共用的其他算法 | Owner |
 | --- | --- |

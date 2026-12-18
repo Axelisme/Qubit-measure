@@ -70,16 +70,17 @@ offset or intracavity physics. See the [ADC formula](../../../lib/zcu_tools/simu
 
 ## Low-frequency drive evolution
 
-Single-tone plateaus below 30 MHz use full-Hamiltonian midpoint matrix
-exponentials with Strang bath half-steps, not the T6 Fourier channel builder.
-Set top-level `numerics.slow_envelope_segments_per_period` to a positive integer,
-default 20. It applies to all six sources and overrides the nested single-qubit
-value. Increase it to check grid convergence. The historical population calibration
-used a 1e-2 budget. Q1's 21-level, 50 ns, gain-0.2 comparison measured about 1e-4
-or less. The [synthetic plateau regression](../../../tests/simulate/evolution/kernels/test_slow_envelope.py)
-checks a separate 1e-3 population budget. These comparisons do not certify
-other gains, durations, coherences or basis truncations. Check [Evolution kernel eligibility and guards](../../../lib/zcu_tools/simulate/evolution/kernels/README.md#family-適用域與放行)
-for current limits and candidates at or above 30 MHz.
+Increase top-level `numerics.slow_envelope_segments_per_period` to check carrier-grid
+convergence. The preset applies this setting to all six sources, overriding nested values.
+See the [slow-carrier kernel guide](../../../lib/zcu_tools/simulate/evolution/kernels/README.md#等待flux-與慢載波)
+for playback and grid rules, and the [routing guide](../../../lib/zcu_tools/simulate/evolution/kernels/README.md#選路圖)
+for the direct alternative and dissipative DC pricing.
+
+The historical Q1 population calibration used a `1e-2` budget. Its 21-level,
+50 ns, gain-0.2 comparison measured a difference of about `1e-4` or less.
+The [synthetic plateau regression](../../../tests/simulate/evolution/kernels/test_slow_envelope.py)
+checks a separate `1e-3` population budget. Neither comparison certifies the
+full density or covers other gains, durations or basis truncations.
 
 ## Cache residency budgets
 
@@ -87,7 +88,7 @@ Remove `numerics.routing_cache_bytes` from the top-level `six_fluxonium.yaml`
 before restarting. The loader rejects that field, as well as the older
 `prepare_cache_bytes`, `result_memo_bytes` and `adc_cache_bytes` fields. Each
 source keeps its routing facts with the corresponding complete preparation.
-See the [six-cavity reuse rules](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#cache-budgets).
+See the [six-cavity preparation lifetime](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#preparation-lifetime).
 
 The historical measurements below describe the earlier prepare/result/ADC
 budgets. They do not measure the cost of the current preparation cache.

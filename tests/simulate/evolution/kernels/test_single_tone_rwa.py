@@ -17,6 +17,7 @@ from zcu_tools.simulate.evolution import (
     ModelSource,
     SecularDrive,
     SecularModel,
+    SegmentShift,
     TimelineBatch,
 )
 from zcu_tools.simulate.evolution.kernel import (
@@ -29,6 +30,7 @@ from zcu_tools.simulate.evolution.kernels._rwa_numeric import rwa_coefficients
 from zcu_tools.simulate.evolution.kernels.dop853 import DOP853Kernel
 from zcu_tools.simulate.evolution.workplan import FactKey, WorkPlan
 
+from tests.simulate.evolution._engine import batch, track
 from tests.simulate.evolution.contract.kernel_suite import KernelCase, reference
 from tests.simulate.evolution.contract.reference import (
     converged_reference,
@@ -130,6 +132,70 @@ def play_with_plan(src, table, plan):
     states = src.initial_density[None].copy()
     kernel.apply(prepared, rows, table, rows, states, ApplyContext(0.001))
     return states
+
+
+def test_single_tone_grouped_rows_keep_their_carrier_gain_and_shift() -> None:
+    duration = 4.1
+    positive = np.zeros((4, 4), dtype=complex)
+    positive[0, 2] = 0.012
+    positive[2, 0] = 0.0015  # Omitted counter-rotating edge gives a Stark diagonal.
+    rates = np.zeros((4, 4))
+    rates[1, 0] = rates[3, 2] = 0.10
+    line = float(np.sqrt(0.10))
+    model = SecularModel(
+        (0,),
+        "constant-grouped-sweep",
+        np.array([0, 0.03, 0.08, 0.112]),
+        np.eye(4, dtype=complex),
+        (SecularDrive("drive", positive + positive.T, 1j * (positive - positive.T)),),
+        rates,
+        np.zeros_like(rates),
+        coherence_groups=(((1, 0, complex(line)), (3, 2, 1j * line)),),
+    )
+    # Populate the distinct conjugate sectors coupling 01 to 21 and 10 to 12.
+    vector = np.array([1, 0.27 + 0.13j, 1j, 0], dtype=complex)
+    vector /= np.linalg.norm(vector)
+    initial = np.outer(vector, vector.conj())
+    qubit = np.array([0, 0, 1, 1])
+    shift = SegmentShift(
+        0.0,
+        duration,
+        np.array([0, 0, 0.006, 0.004]),
+        0.02 * (qubit[:, None] != qubit[None, :]),
+    )
+    shifted = replace(
+        model,
+        energies_ghz=model.energies_ghz + shift.energy_shift_ghz,
+        dephasing_per_ns=model.dephasing_per_ns + shift.dephasing_per_ns,
+    )
+    frequency = np.array([0.084, 0.098, 0.098])
+    gain = np.array([0.20, 0.20, 0.52])
+
+    def timeline(repeats: int) -> TimelineBatch:
+        points = repeats * len(gain)
+        pulse = replace(
+            track(points, EnvelopeSpec("constant"), duration=duration),
+            frequency_ghz=np.tile(frequency, repeats),
+            amplitude=np.tile(gain, repeats),
+            phase_rad=np.full(points, 0.41),
+        )
+        return replace(batch(points, duration=duration), tracks=(pulse,))
+
+    combined = replace(timeline(2), segment_shifts=((), (), (), *((shift,),) * 3))
+    family = "single_tone_rwa"
+    with (
+        closing(ModelSource(initial, lambda _: model)) as source,
+        closing(ModelSource(initial, lambda _: shifted)) as oracle,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        # The shift covers the whole row; use the shifted lab model in the oracle.
+        bare = converged_reference(source, timeline(1)).density
+        corrected = converged_reference(oracle, timeline(1)).density
+        result = routing.evolve(engine, source, (combined,), families=(family,))
+    assert result.paths.segments_by_kernel == {family: 6}
+    assert not result.paths.guard_failed_by_family
+    assert np.min(np.abs(corrected[:, 3, 1])) > 0.03
+    assert density_error(result.densities, np.concatenate((bare, corrected))) <= 2e-3
 
 
 def test_carriers_share_exact_graph_and_topology_but_keep_their_stark_shifts():

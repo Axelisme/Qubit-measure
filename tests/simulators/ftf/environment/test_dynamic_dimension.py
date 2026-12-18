@@ -411,10 +411,19 @@ def test_readout_continuation_uses_upper_across_whole_acquire(
     kind: Literal["herald", "early_cavity"],
 ) -> None:
     acquire, readout = dimension_bypass(kind)
+    if kind == "herald":
+        assert readout is not None and readout.mux is not None
+        channel = readout.mux.gen_ch
+    else:
+        channel = acquire.templates[0].events[-1].gen_ch
     terminal_ends_ns = {
         end
         for plan in acquire.templates
-        for end in acquire.time_base.ns(plan.events[-1].start_ticks)
+        for end in acquire.time_base.ns(
+            np.maximum.reduce(
+                [slot.start_ticks for slot in plan.events if slot.gen_ch == channel]
+            )
+        )
     }
     assert len(terminal_ends_ns) == 8
     engine = EngineDouble(backend="cpu")

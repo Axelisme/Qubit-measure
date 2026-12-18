@@ -18,8 +18,9 @@
 | 不等熱平衡就量 T2* 和 Ramsey 條紋 | [Readout-chain Ramsey](chain/t2ramsey/guide.md)（New Tab → chain → t2ramsey）掃兩個 π/2 脈衝之間的等待。 |
 | 不等熱平衡就量 T2 echo | [Readout-chain echo](chain/t2echo/guide.md)（New Tab → chain → t2echo）在 π 脈衝前後各掃一半等待。 |
 | 量冷 qubit 的 T1 和 X180 翻轉機率 | [Readout-chain X180 T1](chain/x180_t1/guide.md)（New Tab → chain → x180_t1）在每對讀出前打 π 脈衝並掃等待。 |
-| 用讀出重複性調增益、長度或頻率 | New Tab → `chain` → `ro_optimize`。[Power](chain/ro_optimize/power/guide.md)、[Length](chain/ro_optimize/length/guide.md)、[Frequency](chain/ro_optimize/freq/guide.md) 各有選點和寫回流程。 |
+| 用讀出重複性調增益、長度或頻率 | New Tab → `chain` → `ro_optimize`。[Power](chain/ro_optimize/power/guide.md)、[Length](chain/ro_optimize/length/guide.md)、[Frequency](chain/ro_optimize/freq/guide.md) 只把掃描軸獨立成欄位；其他設定跟著所選 Readout 模組。各 guide 說明選點和寫回流程。 |
 | 一次搜尋讀出頻率、增益與窗長 | [`chain/ro_optimize/auto`](chain/ro_optimize/auto/guide.md) 用連讀重複性；[`twotone/ro_optimize/auto`](twotone/ro_optimize/auto/guide.md) 用 g/e IQ 分離 SNR。Agent 可用 [`readout_tune_auto`](../recipes/README.md#讀出調參) 跑讀出鏈。 |
+| 檢查固定長度下的頻率 × gain 全圖 | [`chain/ro_optimize/freq_gain`](chain/ro_optimize/freq_gain/guide.md) 用連讀重複性掃兩軸。完成單軸與 auto 後，用於檢查邊界或可疑的峰、初看新樣品，或有時間看全圖時。Agent 可用 [`readout_tune_freq_gain`](../recipes/README.md#讀出調參)。 |
 | 改完怎麼驗收 | [Lab 離線驗收](../README.md#實驗定義的離線驗收) 的 Run、Analysis、Save 與表單快照。 |
 
 ## 套件邊界

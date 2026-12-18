@@ -33,6 +33,7 @@ from zcu_tools.simulate.adc import (
     ReadoutModel,
 )
 from zcu_tools.simulate.boundary import (
+    ACQUISITION_RNG_VERSION,
     AcquireRequest,
     CancellationQuery,
     EnvironmentSnapshot,
@@ -688,12 +689,10 @@ class SingleFluxoniumSource:
         layouts or untriggered cavity drives. Changed settings raise ValueError;
         a closed source raises RuntimeError.
 
-        Triggered nonterminal blocks project into DC rank-1 outcomes and continue
-        through routing.evolve. States below numerics.projection_prune_floor use
-        identity transition rows. Only ADC normalization repairs probabilities.
-        The preparation retains terminal populations, receiver inputs, path and
-        routing facts, plus the Markov chain and author-only projection_diagnostics
-        for projected reads. Evolution cuts at projection starts, without enumerating histories.
+        Triggered nonterminal reads project onto rank-1 DC states. Intervals
+        use jump transfer until control onset, then evolve states at or above
+        numerics.projection_prune_floor. Below that floor the controlled part
+        uses identity rows. The chain and diagnostics do not enumerate histories.
 
         Cache keys cover complete templates, layout, mode, reps, calibration,
         settings, snapshot and numeric versions. Residual field warnings are issued
@@ -735,7 +734,10 @@ class SingleFluxoniumSource:
                 )
                 try:
                     projected = runner.prepare(
-                        plans, request.point_dims, families=self._families
+                        plans,
+                        request.point_dims,
+                        dc_flux=np.array([facts.model.dc_flux]),
+                        families=self._families,
                     )
                 finally:
                     self.evolve_wall_s = sum_stage_seconds(
@@ -788,17 +790,16 @@ class SingleFluxoniumSource:
     def open_acquire(self, request: AcquireRequest) -> SingleFluxoniumAcquire:
         """Start a request, invalidating the previous session and freezing losses.
 
-        Nonempty templates and the current PCG64 v2 stream version are required.
-        Unsupported inputs raise ValueError before numeric execution. Closed
-        sources raise RuntimeError. A pending begin_acquire is consumed exactly
-        once; otherwise this call samples drift and writes truth itself. All
-        sweep points and rounds share those losses; sampling RNG is independent.
+        Missing templates or a version other than ACQUISITION_RNG_VERSION
+        raise ValueError before numeric execution. Closed sources raise RuntimeError.
+        Consume a pending begin_acquire once, or sample drift and write truth.
+        Points and rounds share these losses, independent of the sampling RNG.
         The binding serializes calls and owns Stop.
         """
         self._require_open()
         if not request.templates:
             raise ValueError("single fluxonium requires timeline templates")
-        if request.rng_version != f"PCG64/SeedSequence-v2/numpy-{np.__version__}":
+        if request.rng_version != ACQUISITION_RNG_VERSION:
             raise ValueError("single-fluxonium RNG version mismatch")
         if not self._pending_acquire:
             self.begin_acquire()

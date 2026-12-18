@@ -22,6 +22,7 @@
 | 量化 flux 與初態 | [`ModelSource`、`SecularModel`、`FluxSchedule`、`FluxWaveform`](secular.py) 有 DC 初態、逐 level 的 H/h（GHz）、能量基底的驅動矩陣與浴。`NumericModel` 是另一種[固定座標紀錄](model.py)，不是 evolve 輸入。 |
 | 驅動 | [`DriveTrack`、`EnvelopeSpec`](engine.py) 有 port、帶符號 GHz carrier（含零）、增益與 rad 相位。相位以整發的時間零點為準，不隨 pulse 或續算重設。`SecularDrive` 的 I/Q 矩陣各乘以複數 drive 的實部／虛部。取樣包絡用 pulse-local ns 線性插值，末樣本維持到脈衝結束。 |
 | 分段與位移 | [`segment_spans`、`TimelineBatch`](engine.py) 查完整分段，含使用者的 `segment_boundaries`。`segment_shifts` 必須對上查到的整個 span；缺的 shift 視為零。Shift 不加分段、不轉基底、不改物理 flux level；影響模型、準備及 gate 用量的識別。 |
+| 首控時刻 | [`first_control_ns`](_control_onset.py) 回傳每點在指定區間內第一個微波或偏離 DC 的磁通控制。無控制時回區間終點。 |
 | 續算 | 同時給 `start_ns` 和 `initial_densities`。每點由零或有效分段邊界開始，不重播前綴。查詢 `segment_spans` 仍涵蓋 `[0,end_ns]`，傳入 density 不會先修正。續算輸入納入 acquire digest，但不改 model-only prepare key。 |
 
 [套件匯出](__init__.py)列完整公開名稱。首次匯入會初始化[共用 Numba 快取](../README.md#numba-machine-code-cache)，該節列出觸發匯入、版本隔離和儲存失敗語意。
@@ -187,7 +188,7 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 ### Facts and algorithm groups
 
-[Kernel 的分組與 spectral 重用](kernels/README.md#facts-與演算法分組)列 CF4 anchors、carrier workspace、Sambe 共用頻譜和 Floquet frame 的分組。CF4 anchor 座標不因快取冷暖或部分列拒收改變。
+[Kernel 的分組與 spectral 重用](kernels/README.md#facts-與演算法分組)列 CF4 anchors、carrier workspace、Sambe 共用頻譜和 Floquet frame 的分組，也說明單音 RWA 借用稀疏分區的壽命。CF4 anchor 座標不因快取冷暖或部分列拒收改變。
 
 ### Evolve-local preparations and caller reuse
 
@@ -199,7 +200,7 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 ## Algorithm ownership and reuse
 
-[Kernel 算法 owner](kernels/README.md#算法-owner)列共用浴的相干轉移、各 family 的對接方式和共用數值模組；[ADR-0078〈算法內聚，共用數值有單一 owner〉](../../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)定義跨模組責任；[剩餘浴遷移草稿](../../../../docs/adr/draft/evolution-routing-and-bath.md#共用-bath-owner)是後續範圍，不是已完成的路徑。
+[Kernel 算法 owner](kernels/README.md#算法-owner)列共用浴的相干轉移、各 family 的對接方式和共用數值模組；[ADR-0078〈算法內聚，共用數值有單一 owner〉](../../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)定義跨模組責任。
 
 ## Joint-Fock prototype
 

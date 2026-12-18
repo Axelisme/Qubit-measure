@@ -20,18 +20,16 @@ next read. The experiment adds no extra wait for photon decay.
 The readout module must use `const` or `flat_top`. If either the readout
 module or the X pulse is missing, the form uses its shared template.
 
-- **Gain.** Start and Stop are in DAC full-scale units. Both must be nonzero,
+- **Readout gain.** Start and Stop are in DAC full-scale units. Both must be nonzero,
   have the same sign, and have magnitude at most 1. With a nonzero current
   readout gain, the defaults are 0.5 and 1.41 times that gain, clipped to
   [−1, 1]. For example, −0.3 gives −0.15 to −0.423. If the gain is zero or
   there is no readout module, the sweep starts at 0.01 and ends at 1.0.
 - **Expts.** The default is 31 points. The points
   sit at equal ratios between Start and Stop before hardware quantization.
-- **Readout frequency and Readout length.** Both stay fixed. They start from
-  the saved readout module, or from the template's resonator frequency and
-  ADC window if there is no module. The length sets the ADC window and moves
-  the pulse end by the same amount. The module's pulse-minus-window margin,
-  trigger offset and post-delay stay the same.
+- **Readout.** The selected module supplies the fixed frequency, ADC window and
+  pulse length. Choose or edit the module to change those values. The gain
+  field in the module is hidden because the sweep supplies the gain.
 - **Reps and Rounds.** Every cell gets Reps × Rounds blocks, 1,000 × 30 =
   30,000 by default. Each round repeats the sweep and adds into the same sums.
   Fewer rounds give a noisier score and can move the pick. The experiment does
@@ -78,19 +76,28 @@ for example, −0.2 is to the right of −0.1.
 
 ## Next step
 
-To tune frequency, gain and length together, open [Readout auto tuning](../auto/guide.md).
+Use the three single-axis sweeps to set initial gain, length and frequency.
+Then run [Readout auto tuning](../auto/guide.md) to tune all three together.
+Run [Readout frequency and gain tuning](../freq_gain/guide.md) if auto stops
+at a search bound, if you suspect it picked the wrong peak, if this is your
+first look at a new sample, or if you have time to map the region.
 
-Look at the peak and its neighbors before accepting. If the pick sits at an
-endpoint, widen the range and sweep again. If the points look flat, repeat the
-sweep before trusting the pick.
+Look at the peak and its neighbors before accepting. The writeback note marks
+a selection at either end of the measured gain range. Extend the indicated end
+and run the sweep again. The note does not block writeback.
+For negative gains, the upper bound has the larger magnitude. If the points
+look flat, repeat the sweep before trusting the pick.
 
-The writeback candidate is this Run's readout module with the picked gain and
-the frequency and length used in the sweep. It goes to the module that the
+The writeback candidate is this Run's readout module with only the picked gain
+replaced. It goes to the module that the
 point's readout slot named when the Run started. If that slot is missing or
 names something other than a pulse readout, there is no candidate. Nothing is
 written until you review and confirm the candidate. The shared Run, Analyze,
 Save and writeback steps are in
 [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md).
+
+Older files with a 3.x configuration still load and analyze. The Run settings
+are not restored, so Analyze shows no Reps × Rounds line or writeback proposal.
 
 ## Research results and limits
 

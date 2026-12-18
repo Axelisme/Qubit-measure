@@ -47,6 +47,7 @@ from tests.simulators.ftf.environment._templates import (
     settings,
     snapshot,
     template,
+    with_interval_control,
 )
 
 pytestmark = pytest.mark.sim
@@ -152,6 +153,9 @@ def projective_case():
         start_ticks=tick_array(np.array([0.002, 0.004])),
     )
     herald = replace(base, points=base.points[::-1], events=(drive, *base.events))
+    herald = with_interval_control(
+        herald, base.events[0].start_ticks, drive.start_ticks
+    )
     numeric = settings().with_telemetry(enabled=False)
     numeric = numeric.model_copy(
         update={
@@ -291,6 +295,8 @@ def test_point_local_batches_continue_nodes_and_keep_seeded_draws(
     terminal_ground = np.array([[11 / 32, 7 / 32], [9 / 16, 7 / 16]])
     expected = adc.ProjectionChain(
         np.array([[0.375, 0.625], initial]),
+        facts.readout.rates_per_ns,
+        (np.zeros(2),),
         (np.stack((terminal_ground, 1 - terminal_ground), axis=-1),),
     )
     stats = adc.round_statistics(

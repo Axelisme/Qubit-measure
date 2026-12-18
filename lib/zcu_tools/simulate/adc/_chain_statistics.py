@@ -3,18 +3,23 @@
 import numpy as np
 from numpy.typing import NDArray
 
+from zcu_tools.simulate.boundary import SamplingIdentity
+
+from ._sampling_rng import SamplingPurpose, sampling_rng
 from .histograms import HistogramBins, cumulative_count_bins
 from .model import RealArray
 from .projection import ProjectionChain
 
 
 def chain_counts(
-    chain: ProjectionChain, reps: int, rng: np.random.Generator
+    chain: ProjectionChain, reps: int, identity: SamplingIdentity
 ) -> HistogramBins:
-    """Draw event occupancy histograms without enumerating shots or histories."""
+    """Draw occupancy histograms with one count stream per event, not per shot."""
+    rng = sampling_rng(identity, SamplingPurpose.EVENT_COUNTS, 0)
     counts = rng.multinomial(reps, chain.initial)
     histograms = [counts]
-    for transition in chain.transitions:
+    for event, transition in enumerate(chain.transitions, start=1):
+        rng = sampling_rng(identity, SamplingPurpose.EVENT_COUNTS, event)
         following = np.zeros_like(counts)
         for source in range(counts.shape[-1]):
             following += rng.multinomial(

@@ -6,13 +6,15 @@ status: accepted
 
 ## Projective chain
 
-**規則。** Single、six 和 FTF 環境在有 ADC trigger 的非末端讀出起點，以保留的 DC 能量本徵態作 rank-1 投影。環境把首次讀出的布居和後續的轉移表交給 `simulate.adc.ProjectionChain`。環境按點、按次套來源態機率下限，低於下限就用留在原態的 identity row，不丟機率，也不因其他點需要該列而改用近似前的結果。這樣不必列舉整條 outcome history。Chain 的用量隨點數線性成長，逐發 raw 另隨 reps 成長；single／six 不另設 projection 記憶體預算。
+**規則。** FTF、single、integer 和 six 在有 ADC trigger 的非末端讀出起點，以保留的 DC 能量本徵態作 rank-1 投影。Evolution 的 [`first_control_ns`](../../lib/zcu_tools/simulate/evolution/_control_onset.py) 判定每點第一個微波脈衝或磁通離開 DC 的時刻。環境只對有控制的間隔演化後半段，在控制開始時按布居套門檻。低於門檻的來源態在這一截用 identity row，不丟機率。無控制時，整個間隔用固定跳躍率推進，不剪列也不進 Evolution。
 
-Raw 與 decimated 保留同一發的 herald 與末端讀出配對。ADC 沿 chain 抽投影態，再為有場且有 ADC 觀測的事件抽連續時間 Markov 路徑。同一事件的各 ADC 共用該路徑，接收雜訊各自獨立。讀出期間的跳變影響該次 I/Q，不回饋後續量子演化。Compact integrated 用轉移表抽各事件的態計數，再用共用 bins 編碼每次讀出的邊際計數；各事件計數可有關聯，bins 本身不是逐發 joint。分類仍讀逐發 I/Q。等價的路徑分佈不保證改版後同 seed 逐發相同。[ADC 取樣契約](../../lib/zcu_tools/simulate/adc/README.md#projection-readout-and-sampling)說明 bins、配對及接收雜訊。
+環境提供布居、自由時間與控制段的轉移；ADC 擁有閉式跳躍轉移和整段組合。參數與失敗條件見 [`ProjectionChain`](../../lib/zcu_tools/simulate/adc/projection.py) 與 [`jump_transfer`](../../lib/zcu_tools/simulate/adc/_jump_transfer.py) 的 docstring。沿 chain 取樣不必列舉整條 outcome history。Chain 的用量隨點數線性成長，逐發 raw 另隨 reps 成長；single 系列不另設 projection 記憶體預算。
 
-FTF 每次讀出都從真空起算；估到的前次殘場只供警告，不進 I/Q 或量子演化。把殘場納入 I/Q 須區分前後態組合，四組交錯完整 Run 的讀出階段都變慢。此模型不模擬 MIST 的量測誘發態轉移；非投影的 MIST 實驗序列能跑，不表示該物理機制已支援。讀出不做資料相依 feedback 或 active reset；新增回饋前要重新評估往返延遲。FTF 的縮樣遷移對照沒有驗證跨版本逐發分類及 Program 歸約前的 compact 統計。見 [FTF 遷移驗證範圍](../../lib/zcu_tools/simulators/ftf/environment/README.md#projective-migration-evidence)與[殘場成本實測](../simulator-attempts/2026-12-09-readout-residual-field-carry.md#實測)。
+Raw 與 decimated 保留同一發的 herald 與末端讀出配對；ADC 在自由時間內接續該發的跳躍，不把重疊的控制混入讀出 I/Q。Compact integrated 只交各讀的邊際計數，分類仍讀逐發 I/Q。[ADC 取樣契約](../../lib/zcu_tools/simulate/adc/README.md#projection-readout-and-sampling)說明續接的時間範圍、bins、配對及接收雜訊。
 
-**依據。** 使用者 2026-10-28 核准三環境的中途投影，2026-11-17 覆核 [single／six 的 chain 與近似](../discussions/2026-11-17-projection-markov-chain-readout.md)，2026-11-21 選擇 [FTF 從真空續算並改用 chain](../discussions/2026-11-22-ftf-projective-markov.md)。上述 FTF 討論保留 compact 的初次代裁。使用者 2026-11-22 隨後覆核：FTF compact 只交邊際，逐發關聯由 raw 或 trace 保留。使用者 2026-12-08 裁定殘場不是主要需求，若有速度或優化代價就只警告，12-09 看過交錯量測後維持只警告。
+FTF 每次讀出都從真空起算。前一次讀出留下的腔場只用於警告，不跨投影帶入 I/Q 或演化。控制開始時的腔場則由本次讀出起點的真空向前推進。這項近似不按逐發跳躍重算場。磁通濾波尾巴若跨過讀出起點，該間隔的自由時間為零，不做跳躍續接。把殘場納入 I/Q 須區分前後態組合，四組交錯完整 Run 的讀出階段都變慢。此模型不模擬 MIST 的量測誘發態轉移；非投影的 MIST 實驗序列能跑，不表示該物理機制已支援。讀出不做資料相依 feedback 或 active reset；新增回饋前要重新評估往返延遲。FTF 的縮樣遷移對照沒有驗證跨版本逐發分類及 Program 歸約前的 compact 統計。見 [FTF 遷移驗證範圍](../../lib/zcu_tools/simulators/ftf/environment/README.md#projective-migration-evidence)與[殘場成本實測](../simulator-attempts/2026-12-09-readout-residual-field-carry.md#實測)。
+
+**依據。** 使用者 2026-10-28 核准三環境的中途投影，2026-11-17 覆核 [single／six 的 chain 與近似](../discussions/2026-11-17-projection-markov-chain-readout.md)，2026-11-21 選擇 [FTF 從真空續算並改用 chain](../discussions/2026-11-22-ftf-projective-markov.md)。上述 FTF 討論保留 compact 的初次代裁。使用者 2026-11-22 隨後覆核：FTF compact 只交邊際，逐發關聯由 raw 或 trace 保留。使用者 2026-12-08 裁定殘場不是主要需求，若有速度或優化代價就只警告，12-09 看過交錯量測後維持只警告。使用者 2026-12-17 准入讀出跳躍續接，核准 `ProjectionChain`、`jump_transfer` 與 `first_control_ns` 的介面。實驗定義、cfg 與環境 YAML 不變。
 
 ## Integrated raw
 
@@ -32,7 +34,7 @@ ADC 擁有確定性的 raw plan 與場數值，FTF 與 standalone single 的 acq
 
 Program 的 `program.v2.mocksoc.pfb_channel` 呼叫 QICK `calc_ro_freq` 取得 PFB assignment。FTF 環境只選 event 與 carrier，不另算暫存器或頻率 folding。Mux 的 tones 進共用物理線路，各 receiver 按自己的 PFB channel 選 carriers。這讓模擬使用與 QICK 一致的頻帶劃分。Experiment 沿既有的 Program 介面取查詢結果，不新增依賴。查詢的輸入與回傳見 [Program 的 `pfb_channel` docstring](../../lib/zcu_tools/program/v2/mocksoc.py)。
 
-**依據。** 使用者 2026-11-21 核准 receiver-only 與同窗相干相加，見[早期時序取捨與其被取代的部分](../discussions/2026-11-21-ftf-legal-readout-timing.md)；並選擇[裝置時間配對、單一 owner state 與固定投影時刻](../discussions/2026-11-21-ftf-readout-device-time-pairing.md)。使用者 2026-11-22 以額外成本決定是否保留同事件的殘場影響；designer 2026-11-23 依實測，差距在量測波動內，選擇保留同 owner 的聯集，見[保留聯集的耗時對照](../discussions/2026-11-21-shared-owner-readout-membership.md#後續怎麼處置)。現有紀錄未見使用者覆核聯集做法。使用者 2026-11-19 裁定 [Stark 反轉用警告](../discussions/2026-11-20-ftf-stark-inversion-warning.md)，警告的共同 gain 縮放上限由 designer 代裁，使用者未覆核。2026-10-31，使用者同意 mux 濾波，advisor 同日代裁 PFB 分工，現有紀錄未見使用者覆核這項分工。
+**依據。** 使用者 2026-11-21 核准 receiver-only 與同窗相干相加，見[早期時序取捨與其被取代的部分](../discussions/2026-11-21-ftf-legal-readout-timing.md)；並選擇[裝置時間配對、單一 owner state 與固定投影時刻](../discussions/2026-11-21-ftf-readout-device-time-pairing.md)。使用者 2026-11-22 以額外成本決定是否保留同事件的殘場影響；designer 2026-11-23 依實測，差距在量測波動內，選擇保留同 owner 的聯集，見[保留聯集的耗時對照](../discussions/2026-11-21-shared-owner-readout-membership.md#後續怎麼處置)。現有紀錄未見使用者覆核聯集做法。使用者 2026-11-19 裁定 [Stark 反轉用警告](../discussions/2026-11-20-ftf-stark-inversion-warning.md)，警告的共同 gain 縮放上限由 designer 代裁，使用者未覆核。使用者 2026-12-18 裁定警告只涵蓋交給演化的段：沒有控制的讀出間隔只用固定跳躍率，能階次序不影響結果，補算腔場只為警告不值得多花的時間。2026-10-31，使用者同意 mux 濾波，advisor 同日代裁 PFB 分工，現有紀錄未見使用者覆核這項分工。
 
 ## 固定訊號契約與重現
 
@@ -40,6 +42,6 @@ Program 的 `program.v2.mocksoc.pfb_channel` 呼叫 QICK `calc_ro_freq` 取得 P
 
 ADC 持有獨立於 acquire 抽樣的接收線固定頻率背景。FTF 模型保留共用讀出線與各態的條件場響應，不先平均 resonator frequency；平均頻率會丟掉布居與場的對應。讀出用 snapshot DC 的物理量，不替殘餘 flux 或重疊 control 建時變 ADC 模型。這是 dispersive 讀出。DC 方向率已有 [Purcell](../../lib/zcu_tools/simulators/ftf/physics/README.md#readout-and-floquet-paths)；不另建 readout Purcell、量子腔空間或強讀出 backaction，也不認證硬體的 single-shot fidelity。模型 preset 的接收白雜訊只設一個等向 PSD，不限制其他訊號來源形成非等向 I/Q。[ADC〈固定接收背景〉](../../lib/zcu_tools/simulate/adc/README.md#固定接收背景)說明欄位、seed、公式及校正順序；[FTF 讀出與取樣](../../lib/zcu_tools/simulators/ftf/environment/README.md#readout-and-sampling)有 carrier 篩選和 PSD 到 I/Q 方差的換算；[近似適用範圍](../../lib/zcu_tools/simulators/ftf/environment/README.md#physical-applicability)說明色散上限。
 
-每次 acquire 有獨立抽樣流，round、point、shot 有自己的身分。停止不回收已消耗的序號。只快取確定性計算，清空快取不改相同輸入與 seed 的抽樣，不保證跨數值庫版本逐位相等。正常 Run provenance 不辨認模擬 SoC，也不讀模擬 binding。量測 agent 何時可讀模型真值，見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)；環境的除錯契約見 [ADR-0097〈Debug 接線〉](0097-simulation-environment.md#debug-接線)。現有欄位見 [FTF capture](../../lib/zcu_tools/simulators/ftf/environment/README.md#debug-capture)，Engine dump 不等於完整 ADC 取樣紀錄。
+每次 acquire 有獨立抽樣流，round、point、shot 有自己的身分。停止不回收已消耗的序號。ADC 擁有取樣 seed 派生。只快取確定性計算；清空快取不改相同輸入與 seed 的抽樣。同版同 seed 可重現，不保證跨版本逐發相同。見 [ADC 的派生與取樣規則](../../lib/zcu_tools/simulate/adc/README.md#projection-chain-sampling)。正常 Run provenance 不辨認模擬 SoC，也不讀模擬 binding。量測 agent 何時可讀模型真值，見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)；環境的除錯契約見 [ADR-0097〈Debug 接線〉](0097-simulation-environment.md#debug-接線)。現有欄位見 [FTF capture](../../lib/zcu_tools/simulators/ftf/environment/README.md#debug-capture)，Engine dump 不等於完整 ADC 取樣紀錄。
 
-**依據。** 使用者 2026-10-14 裁定固定數值接縫、沿用 acquire 歸約、保留多能階條件響應與種子重現方向；2026-11-22 裁定[接收雜訊的等向設定](../discussions/2026-11-22-isotropic-receiver-noise.md)。
+**依據。** 使用者 2026-10-14 裁定固定數值接縫、沿用 acquire 歸約、保留多能階條件響應與種子重現方向；2026-11-22 裁定[接收雜訊的等向設定](../discussions/2026-11-22-isotropic-receiver-noise.md)；2026-12-17 核准依用途和讀出派生 seed，同一讀內的各發共用一串跳躍亂數，避免逐發建 seed 的成本。

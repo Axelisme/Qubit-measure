@@ -6,7 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import ReadoutPulse
-from zcu_tools.simulate.evolution import SegmentShift, TimelineBatch
+from zcu_tools.simulate.evolution import SegmentShift, TimelineBatch, first_control_ns
 from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.physics import CavityDrive
 
@@ -20,6 +20,21 @@ def drive_onsets(
         if pulse.start_ns < pulse.end_ns:
             groups.setdefault(pulse.start_ns, []).append(pulse)
     return {start: tuple(group) for start, group in groups.items()}
+
+
+def control_boundaries(
+    batch: TimelineBatch, reads: tuple[float, ...], dc_flux: NDArray[np.float64]
+) -> tuple[TimelineBatch, tuple[float, ...]]:
+    """Insert first-control cuts for the read intervals of a single-point batch."""
+    stops = (*reads[1:], float(batch.end_ns[0]))
+    controls = tuple(
+        float(first_control_ns(batch, start, stop, dc_flux=dc_flux)[0])
+        for start, stop in zip(reads, stops, strict=True)
+    )
+    existing = batch.segment_boundaries[0] if batch.segment_boundaries else ()
+    # A filtered ramp can leave DC inside an Evolution span.
+    boundaries = tuple(sorted(set(existing).union(controls)))
+    return replace(batch, segment_boundaries=(boundaries,)), controls
 
 
 @dataclass

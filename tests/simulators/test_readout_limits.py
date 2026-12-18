@@ -54,7 +54,9 @@ def test_start_populations_are_chronological_marginals_in_point_order(conditiona
             initial, (np.broadcast_to(np.eye(2), transition.shape), transition)
         )
     else:
-        readout = ProjectionChain(initial, (transition,))
+        readout = ProjectionChain(
+            initial, np.zeros((2, 2)), (np.zeros((1, 2)),), (transition,)
+        )
     first, second = readout_start_populations(readout)
     np.testing.assert_allclose(first, [[1, 0], [0.25, 0.75]])
     np.testing.assert_allclose(second, [[0.8, 0.2], [0.475, 0.525]])

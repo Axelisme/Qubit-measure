@@ -6,7 +6,7 @@ from threading import Event
 
 import numpy as np
 import pytest
-from zcu_tools.program.v2.modules.delay import SoftDelay
+from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import IntegratedRound
@@ -22,7 +22,7 @@ from zcu_tools.simulators.single_fluxonium.environment.runtime import (
 )
 
 from tests.program._profiles import profile_soccfg
-from tests.program._timeline import compile_modules
+from tests.simulators._controls import interval_drive
 from tests.simulators._engine import EngineDouble
 from tests.simulators._sources import single_environment as single_fluxonium
 from tests.simulators.single_fluxonium.environment._inputs import settings
@@ -59,29 +59,31 @@ def projection_environment() -> Generator[
         env.close()
 
 
-def repeated_read_program(env, reads=2, reps=4096):
+def repeated_read_program(env, reads=2, reps=4096, *, controlled=False):
     readout = PulseReadoutCfg(
         gen_ch=0,
         ro_ch=0,
         nqz=1,
         freq=7000,
         gain=0.1,
-        waveform=ConstWaveformCfg(length=0.008),
+        waveform=ConstWaveformCfg(length=0.024 if controlled else 0.008),
         ro_length=0.004,
-        trig_offset=0.002,
+        trig_offset=0.016 if controlled else 0.002,
     )
-    modules = [
-        module
-        for index in range(reads)
-        for module in (readout.build(f"ro{index}"), SoftDelay(f"wait{index}", 0.024))
-    ]
-    return compile_modules(
-        env.soccfg,
-        modules=modules,
-        reps=reps,
-        initial_delay=0,
-        relax_delay=0,
-    )
+    builder = TimelineBuilder(env.soccfg, reps=reps, initial_delay=0, relax_delay=0)
+    drive = interval_drive(1)
+    for index in range(reads):
+        if controlled and index < reads - 1:
+            # Start control at the projection, so the prescribed solver row
+            # covers the whole interval without a free prefix. Trigger the ADC
+            # after the control pulse to keep the readout generator unambiguous.
+            timeline = f"control{index}"
+            builder.fork("default", into=timeline)
+            builder.emit(drive, timeline=timeline)
+        builder.emit(readout.build(f"ro{index}"))
+        builder.timeline_inc(0.024)
+    builder.delay_by_timeline()
+    return builder.build()
 
 
 def expect_chain(
@@ -102,7 +104,7 @@ def test_source_floor_keeps_low_probability_states_with_identity_rows(
     values = source.settings.model_dump(mode="json")
     values["numerics"]["projection_prune_floor"] = floor
     source.settings = parse_single_fluxonium(values)
-    program = repeated_read_program(env, reps=1)
+    program = repeated_read_program(env, reps=1, controlled=True)
     program.acquire(env.soc, progress=False)
     request = env.soc.binding.rounds[0].acquire
     prepared = source.prepare(request, source.snapshot())
@@ -131,7 +133,7 @@ def test_zero_floor_continues_zero_probability_states_and_reuses_preparation(
     values["chip"]["temperature_k"] = 0
     values["numerics"]["projection_prune_floor"] = 0
     source.settings = parse_single_fluxonium(values)
-    program = repeated_read_program(env, reads=projections + 1, reps=1)
+    program = repeated_read_program(env, reads=projections + 1, reps=1, controlled=True)
     program.acquire(env.soc, progress=False)
     original = env.soc.binding.rounds[0]
     snapshot = source.snapshot()
@@ -191,7 +193,7 @@ def test_two_projections_keep_given_conditional_markov_transitions(
     values = source.settings.model_dump(mode="json")
     values["numerics"]["projection_prune_floor"] = 0
     source.settings = parse_single_fluxonium(values)
-    program = repeated_read_program(env, reads=3, reps=1)
+    program = repeated_read_program(env, reads=3, reps=1, controlled=True)
     program.acquire(env.soc, progress=False)
     request = env.soc.binding.rounds[0].acquire
     prepared = source.prepare(request, source.snapshot())
@@ -396,7 +398,7 @@ def test_program_herald_terminal_preserves_given_conditional_populations(
     projection_environment: tuple[SimulationEnvironment, SingleFluxoniumSource],
 ):
     env, source = projection_environment
-    program = repeated_read_program(env)
+    program = repeated_read_program(env, controlled=True)
     program.acquire(env.soc, progress=False)
     request = env.soc.binding.rounds[0]
     prepared = source.prepare(request.acquire, source.snapshot())

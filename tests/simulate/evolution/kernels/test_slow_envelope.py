@@ -6,7 +6,13 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from zcu_tools.simulate import routing
-from zcu_tools.simulate.evolution import Engine, EnvelopeSpec, ModelSource
+from zcu_tools.simulate.evolution import (
+    Engine,
+    EnvelopeSpec,
+    ModelSource,
+    SecularDrive,
+    SecularModel,
+)
 from zcu_tools.simulate.evolution.kernel import (
     ApplyContext,
     KernelContext,
@@ -124,6 +130,85 @@ def test_segment_policy_refines_the_channel_and_changes_prepare_identity() -> No
     expected = reference(fine, 0, fine.states[0]).diagonal().real
     assert keys[0][0] != keys[1][0]
     assert np.max(np.abs(results[1] - expected)) < np.max(np.abs(results[0] - expected))
+
+
+def _strong_carrier_case(*, grouped: bool, origin_rad: float = 0.0) -> KernelCase:
+    duration, frequency, phase = 40.0, 0.003, 0.37
+    # H/h = 0.1 * cos(theta) X on the driven qubit. Changing the origin
+    # rewrites the same drive as cos(theta - origin) X' + sin(...) Y'.
+    drive = np.asarray(0.1 * np.kron([[0, 1], [1, 0]], np.eye(2)), dtype=complex)
+    rates = np.zeros((4, 4))
+    if grouped:
+        rates[1, 0] = rates[3, 2] = 0.015625
+    model = SecularModel(
+        (0,),
+        "strong-carrier",
+        np.zeros(4),
+        np.eye(4, dtype=complex),
+        (
+            SecularDrive(
+                "drive", np.cos(origin_rad) * drive, -np.sin(origin_rad) * drive
+            ),
+        ),
+        rates,
+        np.zeros_like(rates),
+        coherence_groups=(((1, 0, 0.125 + 0j), (3, 2, 0.125 + 0j)),) if grouped else (),
+    )
+    initial = np.diag([1, 0, 0, 0]).astype(complex)
+    table = SegmentTable(
+        timeline=np.array([0]),
+        start_ns=np.array([0.0]),
+        duration_ns=np.array([duration]),
+        level=np.zeros((1, 1), dtype=np.int64),
+        tones=np.ones(1, dtype=np.int64),
+        tone_port=np.zeros((1, 1), dtype=np.int64),
+        tone_frequency_ghz=np.array([[frequency]]),
+        tone_amplitude=np.array([[1.0]]),
+        tone_theta_rad=np.array([[phase - origin_rad]]),
+        tone_envelope=np.zeros((1, 1), dtype=np.int64),
+        tone_envelope_offset_ns=np.zeros((1, 1)),
+        envelopes=(EnvelopeSpec("constant"),),
+    )
+    return KernelCase(
+        SlowEnvelopeKernel(),
+        ModelSource(initial, lambda _: model),
+        table,
+        initial[None],
+    )
+
+
+def test_grouped_carrier_grid_capacity_is_independent_of_clock_origin() -> None:
+    sizes = []
+    rows = np.array([0])
+    for origin in (0.0, np.pi / 4):
+        case = _strong_carrier_case(grouped=True, origin_rad=origin)
+        with closing(case.source), closing(WorkPlan()) as plan:
+            context = KernelContext(case.source, case.budget, plan)
+            keys = case.kernel.prepare_keys(case.table, rows, context)
+            sizes.append(case.kernel.prepare(keys, case.table, rows, context).nbytes)
+    # The bath shape is fixed. Only the number of stored unitaries can
+    # change the resident size for this pulse at a different clock origin.
+    assert sizes[0] == sizes[1]
+
+
+def test_bath_free_carrier_uses_the_original_midpoint_grid() -> None:
+    case = _strong_carrier_case(grouped=False)
+    rows = np.array([0])
+    state = case.states.copy()
+    with closing(case.source), closing(WorkPlan()) as plan:
+        context = KernelContext(case.source, case.budget, plan)
+        keys = case.kernel.prepare_keys(case.table, rows, context)
+        prepared = case.kernel.prepare(keys, case.table, rows, context)
+        case.kernel.apply(
+            prepared, rows, case.table, rows, state, ApplyContext(case.budget)
+        )
+    # At 3 MHz for 40 ns, the default 20 subdivisions per period give
+    # three equal holds. Here the Hamiltonians commute, so only the sum
+    # of their pulse areas matters.
+    dt = 40.0 / 3
+    midpoints = dt * np.array([0.5, 1.5, 2.5])
+    area = 2 * np.pi * 0.1 * dt * np.cos(0.37 + 2 * np.pi * 0.003 * midpoints).sum()
+    np.testing.assert_allclose(state[0, 2, 2], np.sin(area) ** 2, rtol=0, atol=1e-12)
 
 
 def test_guard_rejects_a_table_without_carrier_columns() -> None:

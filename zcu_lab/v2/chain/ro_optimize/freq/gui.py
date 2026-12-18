@@ -14,7 +14,8 @@ from zcu_tools.gui.app.measure.adapter import (
 )
 from zcu_tools.plotting.plots import Plots
 
-from zcu_lab.v2.support.measure.readout_tuning import tuning_scalar_writeback
+from zcu_lab.v2.support.measure.readout_tuning import tuning_writeback
+from zcu_lab.v2.support.readout_tuning import sweep_bound_note
 
 from .core import (
     ReadoutTuneFreqAnalysis,
@@ -44,14 +45,20 @@ def _writeback(
     freq = req.analyze_result.freq
     if snapshot is None or freq is None:
         return []
-    return tuning_scalar_writeback(
+    return tuning_writeback(
         req.ctx,
         snapshot.readout,
-        gain=snapshot.readout_gain,
-        freq=freq,
-        window=snapshot.readout_length,
+        field_updates=(("freq", freq),),
         description="Readout frequency selected by smoothed repeatability",
+        note=sweep_bound_note("Frequency", freq, req.run_result.result.freqs),
     )
+
+
+def _summary_lines(source: _Run) -> tuple[str, ...]:
+    cfg = source.cfg
+    if cfg is None:
+        return ()
+    return (f"Reps × Rounds: {cfg.reps} × {cfg.rounds}",)
 
 
 DEFINITION = Adapter(
@@ -62,5 +69,5 @@ DEFINITION = Adapter(
         markdown=Path(__file__).with_name("guide.md"),
         schematic=Path(__file__).with_name("schematic.png"),
     ),
-    analysis=Analysis(fn=_analyze, writeback=_writeback),
+    analysis=Analysis(fn=_analyze, summary_lines=_summary_lines, writeback=_writeback),
 )

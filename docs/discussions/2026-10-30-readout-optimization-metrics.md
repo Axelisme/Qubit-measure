@@ -39,7 +39,7 @@ basis:
 | SNR 與分離上限保真度 | SNR = Δ/σ；在兩團中點分類時，每態的誤判率都是 ½ erfc(SNR/(2√2))，故 F_sep = 1−½ erfc(SNR/(2√2))。不含製備錯誤或讀出窗內衰減。 |
 | 狀態保持與 QND | 用 R1 開、中間 I 的分支。R2 的兩製備平均差投影到 û 得 m₂；S = m₂/m₁ = 1−ε↑−ε↓，Q = (1+S)/2。ε↑ 是 g→e，ε↓ 是 e→g。令 P₂ = (x̄₂−μ_g)/Δ，μ_g = x̄₁(I)−Δp，則 ε↑−ε↓ = P₂(I) + P₂(π)−1。 |
 | 模型檢查 | 同一製備內，R1／R2 在 û 上的共變異除以 v 也應等於 S。兩法不合會提示窗內衰減造成的非高斯分布或 leakage，不能由差值反推修正。 |
-| 隔開等待中的 T1 | T1 衰減涵蓋 R1 窗口加 τ。R1 關的分支在同樣長度內只量 T1 的影響，S_off = m₂(R1 關)/m₁(R1 開)。S_on 是 R1 開時的 S；S_on/S_off 近似量測本身的作用，前提是量測翻轉與 T1 衰減可乘開。現行欄位的計時另見 [Power guide 的 Wait after R1](../../zcu_lab/v2/twotone/ro_optimize/power/guide.md)。 |
+| 隔開等待中的 T1 | T1 衰減涵蓋 R1 窗口加 τ。R1 關的分支在同樣長度內只量 T1 的影響，S_off = m₂(R1 關)/m₁(R1 開)。S_on 是 R1 開時的 S；S_on/S_off 近似量測本身的作用，前提是量測翻轉與 T1 衰減可乘開。現行的 R1 計時見 [Power guide 的 Post-delay](../../zcu_lab/v2/twotone/ro_optimize/power/guide.md#sequence-and-key-settings)。 |
 | 中間 π 的失效 | 兩態完美 π 只讓對比和跨讀出共變異反號，不給新的翻轉率。若比例 f 的 shot 不翻轉，則中間 π 的保持 S_mid = −(1−2f)S，故 f = (S+S_mid)/(2S)。以 f(R1 開) − f(R1 關) 估量測額外造成的失效。 |
 
 若 R1 讓布居漏到 f 或更高能階，ge π 動不了那部分。失效比例 f 也可能來自殘留光子造成 AC Stark shift，使 ge π 打不準。掃 τ 可以看 f 何時到平台，據此選讀出後再打 pulse 的等待，包括 herald 後的等待。當時未驗證衰減部分是否來自光子、平台是否來自 leakage，也未定 τ 固定或掃描。

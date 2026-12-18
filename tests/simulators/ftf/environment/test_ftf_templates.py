@@ -10,7 +10,11 @@ import pytest
 from scipy.integrate import solve_ivp
 from zcu_tools.device import DeviceManager
 from zcu_tools.simulate import routing
-from zcu_tools.simulate.adc import ConditionalReadout
+from zcu_tools.simulate.adc import (
+    ConditionalReadout,
+    ProjectionReadout,
+    round_statistics,
+)
 from zcu_tools.simulate.boundary import (
     CancellationQuery,
     RoundSignals,
@@ -736,10 +740,15 @@ def test_acquire_explicitly_normalizes_in_budget_evolution(populations, normaliz
             )
         except ValueError as error:
             pytest.fail(f"in-budget evolution must complete acquire: {error}")
-        identity = np.random.SeedSequence((acquire.root_seed, acquire.sequence, 0, 0))
-        rng = np.random.Generator(np.random.PCG64(identity))
-        expected = rng.multinomial(acquire.reps, np.tile(normalized, (2, 1)))
-        np.testing.assert_array_equal(result.state_counts, expected)
+        expected = round_statistics(
+            ProjectionReadout.unprojected(np.tile(normalized, (2, 1))),
+            (),
+            reps=acquire.reps,
+            seed=acquire.root_seed,
+            acquire_sequence=acquire.sequence,
+            round_index=0,
+        )
+        np.testing.assert_array_equal(result.state_counts, expected.state_counts)
     finally:
         source.close()
 

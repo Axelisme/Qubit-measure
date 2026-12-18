@@ -70,14 +70,36 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 | 支援：各環境保留躍遷的 Purcell 損耗 | 預設 DC 點的 0→3 linewidth 相對本徵值增加 12.54%（FTF F2，`e357af4e6`）、21.83%（Six Q6，`0499d6a14`）、1046.72%（Integer，`5944106ba`）。[FTF 雙腔模型](ftf/physics/README.md)不含共線交叉阻尼，二階估計要求耦合遠小於 detuning。[Fluxonium 模型](../simulate/fluxonium/README.md)為強混合能態也指派不同的 dressed state；Fock 截斷只在預設 DC 檢查過。見[DC／STIRAP 輸入與 Run 計時條件](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#purcell-measurement-inputs)。 |
 | 支援但待實作：四個環境的 MIST | MIST 是量測誘發態轉移（measurement-induced state transitions）。FTF F2 在 `3b51c35` 的 `chain_power` 工作點（7.079687937 GHz、2100.801 ns、n̄=447.75），有限脈衝躍遷估計為 59.04%。先試 Purcell 式近似；抽樣 proxy 沒有包括算表，不能代替完整 Run。把算表納入 [ADR-0086 的完整 Run 成本關](../../../docs/adr/0086-simulator-charter.md#成本關與數值精度)。若加速後仍不過關，single、six、integer 優先考慮不建模。見[歷史查表與抽樣估計](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 不建模，只報警告：跨讀出殘場 | 在 n̄=1、間隔 5/κ 的 toy，加入殘場使第二讀 assignment 降約 10%（FTF、single、six）或 0.5%（integer）；FTF `55fd73d2`，其餘 `de076f5488`。不外推至別的脈衝。每次讀出仍從真空開始；[ADC 警告](../simulate/adc/README.md#residual-field-between-reads)不改 IQ。將殘場納入 IQ 不是主要需求，還會增加前後狀態配對類別，見[撤回的理由](../../../docs/simulator-attempts/2026-12-09-readout-residual-field-carry.md#為何採用或否決)和[歷史 toy 輸入與 A/B/C 計時](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
-| 不建模：ADC jump 續接 | `e13f88081` 的 1 µs 無 receiver noise toy 中，single、six、integer 最大條件翻轉差約 0.25%–1.27%；FTF 的 Monte Carlo 95% CI 絕對上界為 5.98%。代理量未達當時的 10% 影響門檻，也不能推斷真實 IQ 相關性。Herald ADC jump 只影響當次 IQ，不回饋演化。見[各環境的 toy 比較](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
+| 支援：逐發讀出跳躍續接 | FTF、single、integer 和 six 的 raw 與 decimated 沿用前一讀抽到的態。Compact bins 不帶逐發的前後讀配對。見 [ADR-0094 的續接規則與近似](../../../docs/adr/0094-simulation-readout.md#projective-chain)及[下方的量測與磁通邊界](#讀出續接的量測與磁通邊界)。 |
 | 不建模：靜態 TLS | `3b51c35` 的預設 FTF，對每 qubit 做 100,000 次 prior 抽樣，T1 相對改變中位數約 16%，第 5 至第 95 百分位約 2%–72%。單點可用既有 bath 損耗吸收，不能再現隨 flux 的 T1 凹陷；非指數 T1、向上率未估，其餘環境缺裝置 TLS 輸入。見[分位數與 T1 計時](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 放棄：顯式腔 Fock 態 | `43b169f` 的 Six 100,000-shot 原型，每 qubit/branch 共用一份 Fock response，完整耗時中位比為 14.729×。這是原型成本，不是現行警告成本。保留色散模型與[逐腔光子數上限](#dispersive-readout-photon-limit)，超限不重算 IQ。見[原型成本](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 不建模：理想 DAC response；實板 response 不支援 | `83b5f404` 的分別校正脈衝，ideal 與 box-ZOH 的 transfer error 相對差約 −6.83% 至 +0.36%（single 32 ns、six 50 ns、integer 100 ns）。FTF 的 400/480 ns cosine 只有形狀 proxy，不是 gate 演化。缺高功率讀出、mux 和實板類比響應輸入，不能以 box-ZOH 代表硬體。見[各脈衝與缺少的板卡輸入](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 放棄：準靜態 1/f 與其他低頻噪音 | 使用者 2026-12-04 排除，未估影響。無驅動相位演化只保證 Markov dephasing T₂，不保證 Ramsey、echo、CPMG 的差異或 Gaussian Ramsey envelope。 |
 | 不建模：其他未列機制與支援格 | 需要但缺少外部物理輸入的機制不納入。依 [ADR-0086 的機制標籤](../../../docs/adr/0086-simulator-charter.md#機制標籤)標明缺什麼，不把未估當零。 |
 
+### 讀出續接的量測與磁通邊界
+
+在 CPU High-RAM Colab 比較 `d920d23db`（改前）與 `cd4f70edf`（改後）。每列的四次量測都用同一台 VM、同一份輸入、每輪 1,000 發、10 輪。每次在新程序先跑一次完整 Run 暖機，再量同程序第二次完整 Run 的牆鐘。峰值 RSS 是**整個程序**的峰值，包含暖機與計時兩次 Run，不是讀出階段的峰值。表中的比值與 RSS 均以第三次改前量測 A 對改後量測 B；前兩次改前量測 A1、A2 是同版波動對照。
+
+| 場景 | 點數與每點中途投影段數 | A1／A2／A → B 牆鐘（s） | B/A | A → B 峰值 RSS（KiB） |
+| --- | --- | --- | ---: | --- |
+| FTF `readout_chain_t1` | 31 點 × 15 段 | 13.530／13.358／13.622 → 4.886 | 0.359 | 1,115,596 → 1,080,876 |
+| Single `readout_chain_t1` | 11 點 × 15 段 | 3.525／3.561／3.577 → 2.705 | 0.756 | 746,048 → 737,336 |
+| Integer `readout_chain_t1` | 11 點 × 15 段 | 2.578／2.651／2.592 → 2.220 | 0.856 | 676,896 → 673,268 |
+| Six `readout_chain_t1` | 11 點 × 15 段 | 9.052／8.959／8.870 → 8.255 | 0.931 | 741,056 → 734,212 |
+| FTF `two_qubit/conditional_spectroscopy_heralded` | 2 點 × 1 段 | 262.746／261.825／265.904 → 262.618 | 0.988 | 685,120 → 685,196 |
+
+FTF 使用[入庫場景](../../../tools/data/experiment_wall_time/case-inputs.json)的 `readout_chain_t1`，以及同名 heralded 頻譜縮為一個 DC 值、兩個頻率的輸入。Single、integer、six 用各自 preset 的脈衝讀出，掃 0 至 30 µs 的附加等待。Chain 的讀出間隔沒有控制，不把它的比值外推至有控制的流程。
+
+在 `cd4f70edf` 的合成三讀模型中，相鄰讀出起點相隔 3.5 µs，每次用 2 µs、6 GHz 的脈衝，以 8 ns 間距取 125 點。用四個環境各自預設 DC 的方向率（Six 取 Q5），初始布居前四態為 0.4、0.3、0.2、0.1。每種情境抽 200 萬發，從 seed 230 派生亂數；有控制的情境在兩段間隔各自的 2.5 µs 處翻轉前兩態。基準是獨立抽樣、跨三讀不中斷的 CTMC 路徑。保留整段轉移但不續接逐發跳躍時，跨讀分類事件機率相對基準最大差為 FTF 1.63、single 2.05、integer 0.62、six 2.08 個百分點。續接後，跨讀 I/Q 與分類統計最大差為 2.517 個標準誤（FTF 有翻轉）。這是無接收雜訊的模型，不估硬體的分類差。
+
+FTF heralded 頻譜的加權轉移表總變差最多 `2.289e-5`。編譯雙讀 template 最多 `4.721e-6`，出現在 FTF 間隔內有未觸發讀出音的場景。含快磁通時 FTF 與 single 都走 `adiabatic_map`，最大差分別為 `3.936e-6` 與 `2.550e-11`。
+
+讀出開始時若磁通尚未回到 DC，就從讀出起點演化，不續接該間隔的逐發跳躍。FTF 的 [`flux_waveform`](ftf/physics/flux.py) 在濾波尾巴上界低於 `5e-4 Φ₀` 時補 DC 終點。Single 的 [`_point_flux`](single_fluxonium/environment/template.py) 不截尾。預設濾波下，single 在脈衝後數 µs 仍可能判為未回 DC，不續接的時間比 FTF 長。
+
 ### Coherence transfer 的驗證入口
+
+各 family 如何取用共用浴，見 [Evolution kernel 的算法 owner](../simulate/evolution/kernels/README.md#算法-owner)。
 
 - 固定 flux 或連續 flux：見[取樣及常振幅驅動的密度與 Run 比較](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#driven-coherence-transfer-measurements)及[連續 flux 的場景與 Run 比較](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#continuous-flux-coherence-transfer-measurements)。
 - Floquet：[B2c 前後密度、關閉 transfer 與舊路徑步數的對照](../../../tools/data/family_pareto/README.md#單音-b2c-的機制診斷)、[單音完整 Run](../../../tools/data/family_pareto/README.md#單音完整-run)、[雙音 Floquet 重驗](../../../tools/data/family_pareto/README.md#雙音-floquet-重驗)及[雙音完整 Run 的覆蓋限制](../../../tools/data/family_pareto/README.md#雙音完整-run-覆蓋)分開判讀。

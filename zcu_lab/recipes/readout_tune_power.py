@@ -17,7 +17,7 @@ from zcu_lab.v2.chain.ro_optimize.power.core import ReadoutTunePowerAnalysis
 
 
 class ReadoutTunePowerInputs(RecipeInputs):
-    """Set the gain sweep and fixed readout settings for one qubit."""
+    """Set the gain sweep for one qubit."""
 
     target: SingleTarget
     reuse_tab_id: ReuseTabId
@@ -28,27 +28,19 @@ class ReadoutTunePowerInputs(RecipeInputs):
     )
     readout_ref: str | None | Keep = Field(
         KEEP,
-        description="Select the Readout module by library key. Only const and flat_top are supported. Null is invalid.",
+        description="Select Readout by library key for fixed settings. Use const or flat_top. Null is invalid.",
     )
     gain_start: float | None | Keep = Field(
         KEEP,
-        description="Set Gain › Start (a.u.). Same sign as Stop, nonzero, magnitude at most 1. Null is invalid.",
+        description="Set Readout gain › Start (a.u.). Same sign as Stop, nonzero, magnitude ≤ 1. Null is invalid.",
     )
     gain_stop: float | None | Keep = Field(
         KEEP,
-        description="Set Gain › Stop (a.u.). Same sign as Start, nonzero, magnitude at most 1. Null is invalid.",
+        description="Set Readout gain › Stop (a.u.). Same sign as Start, nonzero, magnitude ≤ 1. Null is invalid.",
     )
     points: int | None | Keep = Field(
         KEEP,
-        description="Set Gain › Expts (count), the number of sweep cells. Null is invalid.",
-    )
-    readout_freq_mhz: float | None | Keep = Field(
-        KEEP,
-        description="Set Readout frequency (MHz) for all gain cells. Null is invalid.",
-    )
-    readout_length_us: float | None | Keep = Field(
-        KEEP,
-        description="Set Readout length (µs), resizing the fixed ADC window and pulse together. Null is invalid.",
+        description="Set Readout gain › Expts (count), the number of sweep cells. Null is invalid.",
     )
     reps: int | None | Keep = Field(
         KEEP,
@@ -93,8 +85,6 @@ async def readout_tune_power(
     tab.set("gain.start", inputs.gain_start)
     tab.set("gain.stop", inputs.gain_stop)
     tab.set("gain.n", inputs.points)
-    tab.set("readout_freq", inputs.readout_freq_mhz)
-    tab.set("readout_length", inputs.readout_length_us)
     tab.set("reps", inputs.reps)
     tab.set("rounds", inputs.rounds)
     tab.apply_overrides(inputs.overrides)
