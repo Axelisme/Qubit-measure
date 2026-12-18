@@ -91,10 +91,16 @@ def _sample_window(
 
 
 def _integration_edges(
-    pulses: tuple[ReadoutPulse, ...], start: float, mid: float, stop: float
+    pulses: tuple[ReadoutPulse, ...],
+    start: float,
+    mid: float,
+    stop: float,
+    linewidths: NDArray[np.float64],
 ) -> NDArray[np.float64]:
+    pulse_end = max(pulse.end_ns for pulse in pulses)
+    dense_tail_end = min(stop, pulse_end + 12 / float(linewidths.min()))
     boundaries = sorted(
-        {start, mid, stop}
+        {start, mid, stop, dense_tail_end}
         | {
             time
             for pulse in pulses
@@ -102,18 +108,19 @@ def _integration_edges(
             if start < time < stop
         }
     )
-    pulse_end = max(pulse.end_ns for pulse in pulses)
     frequencies = [pulse.frequency_ghz for pulse in pulses]
     beat = max(frequencies) - min(frequencies)
+    # At 1000 photons this resolves a decay step smaller than half the
+    # photon-number standard deviation. Also resolve coherent beating in drive.
+    steps_per_ns = 64 * float(linewidths.max())
     pieces = []
     for a, b in zip(boundaries[:-1], boundaries[1:], strict=True):
         span = b - a
-        if a >= pulse_end:
-            # Ringdown can last much longer than a pulse. Resolve the beginning
-            # densely and spread later bins geometrically without dropping the tail.
+        if a >= dense_tail_end:
             piece = a + np.expm1(np.linspace(0, np.log1p(span), 49))
         else:
-            piece = np.linspace(a, b, 1 + max(96, ceil(span * beat * 8)))
+            resolution = max(steps_per_ns, beat * 8) if a < pulse_end else steps_per_ns
+            piece = np.linspace(a, b, 1 + max(1, ceil(span * resolution)))
         piece[-1] = b
         pieces.append(piece[:-1])
     return np.unique(np.concatenate((*pieces, [stop])))
@@ -135,6 +142,9 @@ class TriggeredMist:
     ) -> None:
         self._rates = PhotonMist(facts, lookup)
         self._model = facts.readout
+        self._linewidths = (
+            facts.readout.kappa_external_per_ns + facts.readout.kappa_internal_per_ns
+        )
         self._cancel = cancel
 
     def boundaries(
@@ -194,7 +204,7 @@ class TriggeredMist:
         mid = min(max(start, middle), stop)
         if start == stop:
             return ReadMist()
-        edges = _integration_edges(pulses, start, mid, stop)
+        edges = _integration_edges(pulses, start, mid, stop, self._linewidths)
         durations = np.diff(edges)
         # Near-coincident boundaries can round several bin midpoints to one time.
         samples, sample_index = np.unique(
