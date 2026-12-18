@@ -47,6 +47,6 @@ FTF 不另設雙頻 solver，也不加 drive-dressed bath。要追弱 probe 的 
 
 [`CavityDrive.advance`](cavity.py) 讓同一段各能態的條件場從共同的輸入場開始。它從 ADC 的二階 moments 算該段平均 Stark 位移與受驅動退相干，再選段首布居最大的能態之段末場；精確平手取最低 DC 能量。這是一條半古典腔場記憶，不描述腔與電路的量子糾纏。
 
-FTF 將容許範圍內的負退相干率設為 0。容許範圍是按二階矩大小估計的捨入誤差再加上 `1e-12 ns⁻¹`。長等待後，即使相對捨入項下溢，仍能消除極小的負殘差。超出容許範圍的負值交由 `SegmentShift` 拒絕。
+FTF 將容許範圍內的負退相干率設為 0。容許範圍取按二階矩大小估計的捨入誤差與 `1e-12 ns⁻¹` 中較大的一個。長等待後，即使相對捨入項下溢，仍能消除極小的負殘差。超出容許範圍的負值交由 `SegmentShift` 拒絕。
 
 場傳播和 flat span memo 的鍵由 [ADC 腔場數值 owner](../../../simulate/adc/README.md#cavity-span) 定義。環境如何把末場交給下一段、何時重置，以及如何回報超界，見 [FTF 腔驅動](../environment/README.md#cavity-drives)。

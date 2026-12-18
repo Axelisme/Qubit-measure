@@ -64,7 +64,7 @@
 
 [`fit_readout_chain_len_rabi(lengths_us, sums)`](readout_chain_pulsed.py) 用相同的兩段擬合，接收至少四點有限、非負且嚴格遞增的總脈衝長度（µs）。它擬合單指數衰減與固定相位，回報含上升下降沿修正的 π／π/2 長度及 Rabi 頻率，附各自的標準誤。π/2 長度取非負的第一個相位週期。
 
-[`fit_readout_chain_ramsey(delays_us, sums)`](readout_chain_pulsed.py) 接收至少四點非負、有限且嚴格遞增的等待，回報 T2* 與含施加斜坡的正條紋頻率。T2* 直接由條紋包絡的總衰減率擬合。三態的等待模型只用 f 的平衡布居和一個共用的成對弛豫率描述 f 的變化。脈衝將 g/e 混合，資料無法定出其熱布居比，因此固定為 3:1。
+[`fit_readout_chain_ramsey(delays_us, sums)`](readout_chain_pulsed.py) 接收至少四點非負、有限且嚴格遞增的等待，回報 T2* 與含施加斜坡的正條紋頻率。T2* 直接由條紋包絡的總衰減率擬合。三態的等待模型只用 f 的平衡布居和一個共用的成對弛豫率描述 f 的變化。脈衝將 g/e 混合，資料無法定出其熱布居比，因此固定為 3:1。三態模型算出的轉移機率小於 0 時取 0，再把該列歸一化成總和 1；沒有負值的列不改動。
 
 [`fit_readout_chain_echo(delays_us, sums, ramp_mhz=...)`](readout_chain_pulsed.py) 接收至少四點有限、非負且嚴格遞增的總等待（µs），用實際相位斜坡（MHz）固定條紋頻率。斜坡未知時報輸入錯誤。三態沿用 Ramsey 的等待模型，在 π 交換前後各算一半熱弛豫。T2 echo 直接由條紋包絡的總衰減率擬合，並附標準誤。
 

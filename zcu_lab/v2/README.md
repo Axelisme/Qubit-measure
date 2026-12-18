@@ -51,6 +51,12 @@ Gain 和 Freq 掃描各有自己的 Exp、Cfg、Native tag 及 GUI／MCP registr
 
 一般讀出的 [`twotone/ro_optimize/auto`](twotone/ro_optimize/auto/core.py) 用 g/e IQ 和計算 SNR，每個 ADC 窗用一支程式掃頻率與 gain，最後另量一次終點。分析用 Native 搜尋紀錄，格式見[存檔變更歷程](../../docs/storage-format-history/2026-12-17-ro-optimize-auto-search.md)。
 
+## 讀出鏈實驗的位置與名稱
+
+**規則。** 振幅 Rabi、長度 Rabi、Ramsey、echo、X180 T1 與 T1 六個讀出鏈實驗放在 `chain/`。目錄、registry key 與存檔 tag 相同，例如 `chain/t1`；MCP recipe 名稱以 `readout_chain_` 開頭，例如 `readout_chain_t1`。讀出調參的 tag（`readout_tune_*`）不在這條規則內。
+
+**依據。** 使用者 2026-12-17 裁定。
+
 ## 讀出鏈的 IQ 正規化
 
 T1 與脈衝讀出鏈用第一輪第一個掃描點的第一個 cycle（16 發）當參考。讀出調校用第一輪第一格的前四個五發區塊，不足四個就用該格全部。這裡的 cycle 或區塊是 [`ReadoutNormalizer`](../../lib/zcu_tools/analysis/readout_normalization.py) 的 repetition，不是轉移統計用的兩發區塊。每發 IQ 在累加前用同一中心、尺度正規化，公式及零尺度的失敗條件見[分析工具的契約](../../lib/zcu_tools/analysis/README.md#49-維讀出鏈統計)。
