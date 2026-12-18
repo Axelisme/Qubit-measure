@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..kernel import KernelContext, SegmentTable
+from ..secular import coherence_group_fingerprint
 from ..workplan import FactKey
 from ._rwa_numeric import admit_multitone_rows
 from ._workload_facts import TableIdentity, envelope_bounds
@@ -166,9 +167,7 @@ def probe_key(
     digest.update(len(model.energies_ghz).to_bytes(8, "little"))
     for array in (model.energies_ghz, model.rates_per_ns, model.dephasing_per_ns):
         digest.update(array.tobytes())
-    # The built-in int/complex line tuples carry exact endpoints and phases;
-    # the caller's model identity alone need not distinguish changed groups.
-    digest.update(repr(model.coherence_groups).encode("ascii"))
+    digest.update(coherence_group_fingerprint(model.coherence_groups))
     # The sampled domain excludes explicit collapse operators. The solvers
     # stay in the model eigenbasis and only read the active drive matrices.
     for port in table.tone_port[row, : table.tones[row]]:

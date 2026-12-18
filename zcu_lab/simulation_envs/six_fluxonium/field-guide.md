@@ -70,20 +70,11 @@ offset or intracavity physics. See the [ADC formula](../../../lib/zcu_tools/simu
 
 ## Low-frequency drive evolution
 
-For a single-tone plateau below 30 MHz in absolute carrier frequency,
-[`slow_envelope`](../../../lib/zcu_tools/simulate/evolution/kernels/README.md#等待flux-與慢載波)
-keeps the within-step carrier phase between bath half-steps when the carrier is
-nonzero and the bath is active. Without a bath, the nonzero-carrier path uses
-midpoint matrix exponentials and can add steps for waveform curvature. At DC,
-the kernel uses a constant Lindblad channel with a bath or one unitary without it.
-See the [kernel routing guide](../../../lib/zcu_tools/simulate/evolution/kernels/README.md#選路圖)
-for the direct alternative and dissipative DC pricing.
-
 Increase top-level `numerics.slow_envelope_segments_per_period` to check carrier-grid
-convergence. The preset uses 20 for all six sources, overriding nested values.
-For a nonzero carrier with a bath, the step count must satisfy both the carrier
-subdivision minimum and any grouped-bath splitting minimum. It does not add steps
-for midpoint curvature.
+convergence. The preset applies this setting to all six sources, overriding nested values.
+See the [slow-carrier kernel guide](../../../lib/zcu_tools/simulate/evolution/kernels/README.md#等待flux-與慢載波)
+for playback and grid rules, and the [routing guide](../../../lib/zcu_tools/simulate/evolution/kernels/README.md#選路圖)
+for the direct alternative and dissipative DC pricing.
 
 The historical Q1 population calibration used a `1e-2` budget. Its 21-level,
 50 ns, gain-0.2 comparison measured a difference of about `1e-4` or less.

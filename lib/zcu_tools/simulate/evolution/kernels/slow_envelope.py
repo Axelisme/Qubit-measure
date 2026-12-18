@@ -15,21 +15,11 @@ from ._secular import (
     secular_bath_ode,
     split_lab_bath_step,
 )
+from ._workload_facts import drive_bound
 
 # This mesh scale uses the density calibration target, not a caller budget
 # or a certificate for the full time-ordered dissipative propagator.
 _MESH_ERROR_SCALE = 2e-3
-
-
-def _midpoint_steps(
-    duration: float, frequency: float, subdivisions: int, drive_rate: float
-) -> int:
-    carrier_steps = duration * abs(frequency) * subdivisions
-    # Midpoint quadrature of the sinusoidal drive generator contributes at
-    # most h³ ||G''|| / 24 per hold. Resolve this term as well as the carrier.
-    curvature = drive_rate * (2 * np.pi * frequency) ** 2
-    curvature_steps = duration * np.cbrt(curvature / (24 * _MESH_ERROR_SCALE))
-    return max(1, int(np.ceil(max(carrier_steps, curvature_steps))))
 
 
 def _phase_aware_unitaries(
@@ -93,9 +83,7 @@ class _Channel:
         step = self.half_step
         if step is None:
             return self.unitaries.nbytes
-        return self.unitaries.nbytes + sum(
-            array.nbytes for array in (step.populations, step.decay, *step.blocks)
-        )
+        return self.unitaries.nbytes + step.nbytes
 
 
 @dataclass(frozen=True)
@@ -135,31 +123,22 @@ def _dc_channel(
     return _DCChannel(propagator)
 
 
-def _scalar_bath(
-    state: NDArray[np.complex128], step: LabBathStep
-) -> NDArray[np.complex128]:
-    diagonal = step.populations @ np.diag(state)
-    result = state * step.decay
-    np.fill_diagonal(result, diagonal)
-    return result
-
-
-def _advance_midpoints(
+def _advance_steps(
     state: NDArray[np.complex128], channel: _Channel
 ) -> NDArray[np.complex128]:
     step = channel.half_step
     if step is None:
         for unitary in channel.unitaries:
             state = unitary @ state @ unitary.conj().T
-    elif len(step.blocks.rows):
+    elif step.has_transfer:
         state = np.ascontiguousarray(state)
         for unitary in channel.unitaries:
             state = split_lab_bath_step(state, unitary, step)
     else:
         for unitary in channel.unitaries:
-            state = _scalar_bath(state, step)
+            state = step.apply_scalar(state)
             state = unitary @ state @ unitary.conj().T
-            state = _scalar_bath(state, step)
+            state = step.apply_scalar(state)
     return state
 
 
@@ -183,8 +162,8 @@ class SlowEnvelopeKernel:
     transfer-split estimate as a lower bound, without midpoint-curvature
     refinement. Each bathed unitary retains the within-step carrier phase in a
     centered interaction picture between the owner's secular bath half-steps.
-    Bath-free nonzero-carrier rows use the midpoint unitary and its
-    curvature-refined grid.
+    Bath-free nonzero-carrier rows use midpoint unitaries on the configured
+    carrier subdivisions without a bath splitting floor.
     Dissipative DC instead exponentiates the complete constant Lindblad generator
     on row-major densities, without bath splitting; bath-free DC uses one unitary.
     The DC density channel stores O(M**4) complex values for M levels.
@@ -283,37 +262,28 @@ class SlowEnvelopeKernel:
             omega = 2 * np.pi * frequency
             steps = 1
             if frequency != 0:
-                # The commutator's induced norm is at most twice the
-                # Hamiltonian norm, with 2π converting GHz to radians/ns.
-                drive_rate = float(
-                    4 * np.pi * (np.linalg.norm(x, 2) + np.linalg.norm(y, 2))
+                target_dt = (1.0 / abs(frequency)) / int(key["segments"])
+                steps = max(1, int(np.ceil(duration / target_dt)))
+            if frequency != 0 and bath is not None and model.coherence_groups:
+                bound = drive_bound(
+                    context.source, model, int(key["port"]), context.work_plan
                 )
-                if bath is None:
-                    steps = _midpoint_steps(
-                        duration, frequency, int(key["segments"]), drive_rate
-                    )
-                else:
-                    # The phase-aware unitary integrates the within-step drive
-                    # difference, so its scalar-bath grid keeps only the
-                    # configured carrier subdivisions. Grouped transfer below
-                    # still imposes the bath owner's original split estimate.
-                    carrier_steps = duration * abs(frequency) * int(key["segments"])
-                    steps = max(1, int(np.ceil(carrier_steps)))
-                if bath is not None and model.coherence_groups:
-                    # ADR-0078: the free Bohr/transfer commutator survives as
-                    # the carrier approaches DC. Keep the owner's T*h² term.
-                    defect = bath.split_rates(model).transfer_defect(
-                        drive_rate, abs(omega) * drive_rate
-                    )
-                    steps = max(
-                        steps,
-                        int(
-                            np.ceil(
-                                duration
-                                * np.sqrt(duration * defect / _MESH_ERROR_SCALE)
-                            )
-                        ),
-                    )
+                # The driven Hamiltonian is the Hermitian part of a phase
+                # times X - iY. Its commutator costs at most twice that norm,
+                # with another 2π converting GHz to radians/ns.
+                drive_rate = 4 * np.pi * abs(float(key["amplitude"])) * bound.strength
+                # The free Bohr/transfer commutator survives toward DC.
+                defect = bound.secular.transfer_defect(
+                    drive_rate, abs(omega) * drive_rate
+                )
+                steps = max(
+                    steps,
+                    int(
+                        np.ceil(
+                            duration * np.sqrt(duration * defect / _MESH_ERROR_SCALE)
+                        )
+                    ),
+                )
             dt = duration / steps
             if bath is None:
                 unitaries = []
@@ -370,5 +340,5 @@ class SlowEnvelopeKernel:
                     state.shape
                 )
                 continue
-            states[index] = _advance_midpoints(state, channel)
+            states[index] = _advance_steps(state, channel)
         return np.zeros(len(rows), dtype=np.bool_)

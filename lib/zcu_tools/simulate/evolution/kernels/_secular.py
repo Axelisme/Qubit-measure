@@ -796,6 +796,25 @@ class LabBathStep(NamedTuple):
     blocks: CoherenceBlocks
     transfer_rate: float
 
+    @property
+    def nbytes(self) -> int:
+        """Return the bytes of the arrays held by this step."""
+        return sum(
+            array.nbytes for array in (self.populations, self.decay, *self.blocks)
+        )
+
+    @property
+    def has_transfer(self) -> bool:
+        """Return whether this step maps any coupled coherence blocks."""
+        return bool(len(self.blocks.rows))
+
+    def apply_scalar(self, state: NDArray[np.complex128]) -> NDArray[np.complex128]:
+        """Return a new density after a step with no coupled coherence blocks."""
+        diagonal = self.populations @ np.diag(state)
+        result = state * self.decay
+        np.fill_diagonal(result, diagonal)
+        return result
+
     def includes_transfer(
         self, duration_ns: NDArray[np.float64], budget: float
     ) -> NDArray[np.bool_]:

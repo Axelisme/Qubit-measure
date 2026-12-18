@@ -201,6 +201,16 @@ def validate_coherence_groups(
     return tuple(validated)
 
 
+def coherence_group_fingerprint(groups: tuple[CoherenceGroup, ...]) -> bytes:
+    """Hash exact grouped jump endpoints and complex amplitudes in model order."""
+    digest = sha256()
+    for group in groups:
+        digest.update(pack("<Q", len(group)))
+        for target, source, amplitude in group:
+            digest.update(pack("<QQdd", target, source, amplitude.real, amplitude.imag))
+    return digest.digest()
+
+
 @dataclass(frozen=True)
 class SecularModel:
     """One flux level's Lindblad model, in its own H0 eigenbasis.
@@ -316,14 +326,8 @@ class SecularModel:
                 f"{identity}:collapse:{len(self.energies_ghz)}:{digest.hexdigest()}"
             )
         if self.coherence_groups:
-            digest = sha256()
-            for group in self.coherence_groups:
-                digest.update(pack("<Q", len(group)))
-                for target, source, amplitude in group:
-                    digest.update(
-                        pack("<QQdd", target, source, amplitude.real, amplitude.imag)
-                    )
-            identity = f"{identity}:coherence_groups:{digest.hexdigest()}"
+            groups = coherence_group_fingerprint(self.coherence_groups)
+            identity = f"{identity}:coherence_groups:{groups.hex()}"
         return identity
 
 

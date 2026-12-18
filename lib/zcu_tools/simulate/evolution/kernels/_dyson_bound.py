@@ -80,6 +80,7 @@ def population_bound(
 ) -> NDArray[np.float64]:
     """Return B2 for each (frequency GHz, gain, duration ns, phase rad) row.
 
+    bath must come from the same shifted model and include every transfer.
     initial is the full known density in this model's eigenbasis.
     known_input marks source or engine-certified prefix inputs; they use actual pair magnitudes
     abs(initial[i,j]) and the off-diagonal trace norm, without zeroing small
@@ -174,6 +175,7 @@ def accepts_population_bound(
 ) -> NDArray[np.bool_]:
     """Test B2 using only source or engine-certified known inputs, never workers.
 
+    bath must come from the same shifted model and include every transfer.
     No-drive shared prefixes retain their B2 exemption. Driven groups without
     a computed input use the arbitrary-input bound until the engine resolves
     their prefix. Basis conversion and scalar bounds do not evolve density.

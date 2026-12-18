@@ -177,6 +177,7 @@ def drive_ratios(
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Finite-duration P8 one/two-photon ratios, independent of the input state.
 
+    bath must come from the same shifted model and include every transfer.
     Width is sqrt(gamma_ij**2 + duration**-2). The one-photon numerator
     is 2*abs(gain)*max(abs(A+_ij), abs(A-_ij)), A±=(X∓iY)/2.
     For coupled pairs, subtract the outgoing transfer radius from the
@@ -208,9 +209,12 @@ def drive_ratios(
             minlength=bath.coherence_decay.size,
         ).reshape(bath.coherence_decay.shape)[i, j]
         coupled = radius != 0
+        # The carrier magnitude and sideband-maximized drive strength use
+        # unsigned resonance distances. A shift may reverse the level order.
+        coupled_gap = abs(gap[coupled])
         for multiple, width in ((1, one_width), (2, two_width)):
             separation = np.sqrt(
-                (multiple * frequency - gap[coupled]) ** 2 + loss2[coupled]
+                (multiple * frequency - coupled_gap) ** 2 + loss2[coupled]
             )
             margin = np.maximum(0, separation - radius[coupled, None])
             width[coupled] = np.sqrt(margin**2 + inverse_time**2)
