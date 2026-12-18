@@ -1,5 +1,6 @@
 """Split fixed-DC MIST for triggered reads at the common ADC window midpoint."""
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from math import ceil
 
@@ -13,6 +14,7 @@ from zcu_tools.simulators.ftf.environment._photon_mist import (
     PhotonMist,
     PhotonTableLookup,
 )
+from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.environment.template import FTFModelFacts, FTFTemplatePlan
 from zcu_tools.simulators.ftf.physics import transfer_from_rates
 
@@ -28,6 +30,45 @@ class ReadMist:
     before: NDArray[np.float64] | None = None
     after: NDArray[np.float64] | None = None
     window_end_ns: float = 0.0
+
+
+@dataclass(frozen=True)
+class ReadBoundary:
+    """One ADC event's population origin, first control and extra transfers."""
+
+    start_ns: float
+    control_ns: float
+    mist: ReadMist
+
+    def propagate_free(
+        self,
+        marginal: NDArray[np.float64],
+        jump: Callable[[float], NDArray[np.float64]],
+        onsets: Mapping[float, tuple[ReadoutPulse, ...]],
+        monitor: FTFPhotonMonitor | None,
+    ) -> tuple[float, NDArray[np.float64], NDArray[np.float64] | None]:
+        """Return the ADC free duration, control-onset populations and optional bridge.
+
+        `jump` gives the DC transition for elapsed ns. The bridge, if needed,
+        carries the post-window kick and the remaining DC wait before control.
+        The monitor observes earlier untriggered tones at their onset before control.
+        """
+        start, control, kick = self.start_ns, self.control_ns, self.mist.after
+        free_end = control if kick is None else self.mist.window_end_ns
+        duration = free_end - start
+        pending = marginal @ jump(duration)
+        if monitor is not None:
+            for onset, tones in onsets.items():
+                if start <= onset < control:
+                    if kick is not None and onset >= free_end:
+                        weights = pending @ kick @ jump(onset - free_end)
+                    else:
+                        weights = marginal @ jump(onset - start)
+                    monitor.observe_drive(tones, weights)
+        if kick is None:
+            return duration, pending, None
+        bridge = kick @ jump(control - free_end)
+        return duration, pending @ bridge, bridge
 
 
 def _sample_window(
@@ -95,6 +136,28 @@ class TriggeredMist:
         self._rates = PhotonMist(facts, lookup)
         self._model = facts.readout
         self._cancel = cancel
+
+    def boundaries(
+        self, plan: FTFTemplatePlan, point: int, controls: tuple[float, ...]
+    ) -> tuple[ReadBoundary, ...]:
+        """Get chronological boundaries for a point, with terminal last.
+
+        Supply one first-control time (or next read start if earlier) per
+        nonterminal event. The terminal time comes from the planned batch.
+        """
+        reads = plan.projective_reads[point]
+        nonterminal = tuple(
+            ReadBoundary(
+                read.start_ns, control, self.read(plan, point, event, until_ns=control)
+            )
+            # After first control, its evolution spans take over the residual field.
+            for event, (read, control) in enumerate(zip(reads, controls, strict=True))
+        )
+        end = float(plan.batch.end_ns[point])
+        return (
+            *nonterminal,
+            ReadBoundary(end, end, self.read(plan, point, len(reads))),
+        )
 
     def read(
         self,
