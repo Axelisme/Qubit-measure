@@ -257,9 +257,30 @@ class _Constraints:
     owner: NDArray[np.intp]
     slices: tuple[slice, ...]
 
+    def violated(self, step: Real) -> NDArray[np.intp]:
+        tolerance = 1e-12 * max(1.0, float(np.linalg.norm(step)))
+        return np.flatnonzero(self.normals @ step - self.limits > tolerance)
+
+    def touching(self, step: Real) -> NDArray[np.intp]:
+        """Return the faces that a feasible step lies on."""
+        tolerance = 1e-12 * max(1.0, float(np.linalg.norm(step)))
+        return np.flatnonzero(self.normals @ step - self.limits >= -tolerance)
+
+    def shrink(self, step: Real) -> Real:
+        """Shorten each block of a step just enough to satisfy its constraints."""
+        motion = self.normals @ step
+        outside = motion > self.limits
+        fraction = np.ones(len(self.slices))
+        np.minimum.at(
+            fraction, self.owner[outside], self.limits[outside] / motion[outside]
+        )
+        widths = [section.stop - section.start for section in self.slices]
+        return step * np.repeat(fraction, widths)
+
     def crossing(
         self, step: Real, direction: Real, active: list[int]
     ) -> tuple[float, int]:
+        """Return the fraction of direction up to the first new face, and that face."""
         if not len(self.limits):
             return np.inf, -1
         motion = self.normals @ direction
@@ -285,7 +306,8 @@ class _Constraints:
         )
         return basis[:, :fixed] @ offset, basis[:, fixed:]
 
-    def release(self, gradient: Real, active: list[int]) -> tuple[int, float]:
+    def multipliers(self, gradient: Real, active: list[int]) -> Real:
+        """Return one value per active face; a negative one should be released."""
         multipliers = np.empty(len(active))
         for block in np.unique(self.owner[active]):
             indices = np.flatnonzero(self.owner[active] == block)
@@ -295,8 +317,7 @@ class _Constraints:
             multipliers[indices] = np.linalg.lstsq(
                 normals.T, -gradient[section], rcond=None
             )[0]
-        release = int(np.argmin(multipliers))
-        return release, float(multipliers[release])
+        return multipliers
 
 
 @dataclass(frozen=True)
@@ -347,6 +368,7 @@ class _SweepElimination:
         self.sweep = sweep
         self.constraints = constraints
         self.damping = np.sqrt(damping)
+        self.active: list[int] = []
         self.faces: list[list[int]] = [[] for _ in constraints.slices]
         self.bases = [constraints.face(i, []) for i in range(len(self.faces))]
         # Compress fixed rows once per damping trial, not once per active face.
@@ -368,12 +390,21 @@ class _SweepElimination:
         rows = sweep.residual.size + (sweep.scale.size if damping else 0)
         self.rcond = np.finfo(float).eps * max(rows, sweep.scale.size)
 
+    def hold(self, faces: NDArray[np.intp]) -> None:
+        """Make faces, given as constraint indices, the complete active set."""
+        target = {int(face) for face in faces}
+        for face in set(self.active) - target:
+            self.change_face(face, add=False)
+        for face in sorted(target - set(self.active)):
+            self.change_face(face, add=True)
+
     def change_face(self, constraint: int, *, add: bool) -> None:
         block = int(self.constraints.owner[constraint])
-        if add:
-            self.faces[block].append(constraint)
-        else:
-            self.faces[block].remove(constraint)
+        for faces in (self.active, self.faces[block]):
+            if add:
+                faces.append(constraint)
+            else:
+                faces.remove(constraint)
         self.bases[block] = self.constraints.face(block, self.faces[block])
         if block < len(self.sweep.moments):
             self.dirty = max(self.dirty, block)
@@ -426,31 +457,58 @@ class _SweepElimination:
 def _constrained_step(
     sweep: _SweepStep, constraints: _Constraints, damping: float
 ) -> Real:
-    """Solve the same feasible active-face problem, with pointwise elimination."""
+    """Return the damped least-squares step that satisfies the constraints.
+
+    A face is wrong if the step violates it, or if it is held although
+    releasing it would lower the cost. Correcting all wrong faces at once takes
+    a few solves even when many points sit on a bound, but it can cycle. If
+    five solves bring no new low in wrong faces, finish with a walk through
+    feasible steps, which never raises the cost. Raise ArithmeticError if the
+    faces still do not settle.
+    """
     solver = _SweepElimination(sweep, damping, constraints)
-    step = np.zeros_like(sweep.scale)
-    active: list[int] = []
     dual_tolerance = 1e-10 * max(
         1.0, float(np.linalg.norm(sweep.gradient(sweep.residual), np.inf))
     )
+
+    def multipliers(step: Real) -> Real:
+        gradient = sweep.gradient(sweep.residual + sweep.effect(step)) + damping * step
+        return constraints.multipliers(gradient, solver.active)
+
+    # The current point already lies on these faces; most stay active.
+    solver.hold(constraints.touching(np.zeros_like(sweep.scale)))
+    step = solver.solve()
+    fewest, stalled = len(constraints.limits) + 1, 0
+    while stalled < 5:
+        held = np.array(solver.active, dtype=np.intp)
+        violated = np.setdiff1d(constraints.violated(step), held)
+        released = held[multipliers(step) < -dual_tolerance]
+        wrong = len(violated) + len(released)
+        if not wrong:
+            return step
+        stalled = 0 if wrong < fewest else stalled + 1
+        fewest = min(fewest, wrong)
+        solver.hold(np.r_[np.setdiff1d(held, released), violated])
+        step = solver.solve()
+
+    step = constraints.shrink(step)
+    solver.hold(constraints.touching(step))
     for _ in range(3 * (step.size + len(constraints.limits)) + 20):
         optimum = solver.solve()
         direction = optimum - step
-        fraction, blocker = constraints.crossing(step, direction, active)
+        fraction, blocker = constraints.crossing(step, direction, solver.active)
         if fraction < 1.0:
             step += fraction * direction
-            active.append(blocker)
             solver.change_face(blocker, add=True)
             continue
-        if not active:
+        if not solver.active:
             return optimum
-        error = sweep.residual + sweep.effect(optimum)
-        gradient = sweep.gradient(error) + damping * optimum
-        release, multiplier = constraints.release(gradient, active)
-        if multiplier >= -dual_tolerance:
+        forces = multipliers(optimum)
+        release = int(np.argmin(forces))
+        if forces[release] >= -dual_tolerance:
             return optimum
         step = optimum
-        solver.change_face(active.pop(release), add=False)
+        solver.change_face(solver.active[release], add=False)
     raise ArithmeticError("Constrained least-squares active set did not settle")
 
 
