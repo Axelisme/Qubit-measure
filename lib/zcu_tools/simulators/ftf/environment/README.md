@@ -110,9 +110,7 @@ FTF 用 PFB 篩選前的物理 tones 呼叫 [ADC 殘場診斷](../../../simulate
 
 同點、同層、同 span 的多個 DC nodes 交一批演化，以 row ID 對回能態，不依 Evolution 回傳順序。`NoValidKernel` 訊息附原點、絕對 span、事件和拒絕的能態；其他演化錯誤保留型別並加上下文。停止或失敗都不發佈部分 preparation。逐列對照見 [FTF capture](#debug-capture)。
 
-有觸發的讀出用 `cavity_photons` 取得各 DC 態的兩腔光子數。兩腔的額外積分率先相加，再轉成 MIST 的轉移矩陣。讀出窗前半的轉移進入當次起始布居；窗後的轉移和剩餘自由等待合併到續接列。共同窗與控制邊界見上方的投影鏈規則。
-
-Stark 位移若反轉相鄰能態，FTF 繼續原色散計算並保留態的順序。FTF 只檢查交給 Evolution 演化的段。讀出間的自由等待不檢查也不發出 Stark 反序警告。取數結束時，每個倒序的能態對發一個 `UserWarning`，帶第一個點和段及受影響的總點、段數；跨 rounds 或 nodes 重遇同一段只計一次。警告的 gain 倍率上限保持所有腔驅動 gain 比例和已觀察的腔場歷程不變。Stark 反序警告不判定 MIST 是否發生；裁定見 [ADR-0094 的 Stark 警告依據](../../../../../docs/adr/0094-simulation-readout.md#adc-plan)。
+Stark 位移若反轉相鄰能態，FTF 繼續原色散計算並保留態的順序。FTF 只檢查交給 Evolution 演化的段。讀出之間沒有控制時，這段只用固定跳躍率推進，能階次序不影響結果，所以不檢查也不警告；同樣強的讀出在這種間隔不會留下這項警告。取數結束時，每個倒序的能態對發一個 `UserWarning`，帶第一個點和段及受影響的總點、段數；跨 rounds 或 nodes 重遇同一段只計一次。警告的 gain 倍率上限保持所有腔驅動 gain 比例和已觀察的腔場歷程不變。警告不表示模型包含 MIST，即量測引發的態轉移；裁定見 [ADR-0094 的 Stark 警告依據](../../../../../docs/adr/0094-simulation-readout.md#adc-plan)。
 
 <a id="physical-applicability"></a>
 
