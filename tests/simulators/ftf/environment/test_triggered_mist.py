@@ -63,9 +63,23 @@ def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
         ),
         duration_ticks=tick_array(np.full(2, 1.2)),
     )
+    numeric = parse_ftf(ftf_document()).with_telemetry(enabled=False)
+    chip = numeric.chip
+    # Increase capacitive loss in the synthetic device to resolve the tail
+    # population separately from vacuum relaxation in the same interval.
+    lossy = chip.model_copy(
+        update={
+            name: loop.model_copy(update={"q_cap": 100.0})
+            for name, loop in (
+                ("f1", chip.f1),
+                ("coupler", chip.coupler),
+                ("f2", chip.f2),
+            )
+        }
+    )
     with closing(
         FTFSource(
-            parse_ftf(ftf_document()).with_telemetry(enabled=False),
+            numeric.model_copy(update={"chip": lossy}),
             DeviceManager(),
             soccfg=profile_soccfg("ftf"),
             readout=readout,
