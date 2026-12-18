@@ -6,15 +6,13 @@ status: accepted
 
 ## Projective chain
 
-**規則。** FTF、single、integer 和 six 在有 ADC trigger 的非末端讀出起點，以保留的 DC 能量本徵態作 rank-1 投影。Evolution 的 [`first_control_ns`](../../lib/zcu_tools/simulate/evolution/_control_onset.py) 判定每點第一個微波脈衝或磁通離開 DC 的時刻。環境只對有控制的間隔演化後半段，在控制開始時按布居套門檻。低於門檻的來源態在這一截用 identity row，不丟機率。無控制的間隔不剪列也不進 Evolution。自由演化用固定跳躍率推進；FTF 的觸發讀出另加下述光子誘發轉移。
+**規則。** FTF、single、integer 和 six 在有 ADC trigger 的非末端讀出起點，以保留的 DC 能量本徵態作 rank-1 投影。Evolution 的 [`first_control_ns`](../../lib/zcu_tools/simulate/evolution/_control_onset.py) 判定每點第一個微波脈衝或磁通離開 DC 的時刻。環境只對有控制的間隔演化後半段，在控制開始時按布居套門檻。低於門檻的來源態在這一截用 identity row，不丟機率。無控制時，整個間隔用固定跳躍率推進，不剪列也不進 Evolution。
 
 環境提供布居、自由時間與控制段的轉移；ADC 擁有閉式跳躍轉移和整段組合。參數與失敗條件見 [`ProjectionChain`](../../lib/zcu_tools/simulate/adc/projection.py) 與 [`jump_transfer`](../../lib/zcu_tools/simulate/adc/_jump_transfer.py) 的 docstring。沿 chain 取樣不必列舉整條 outcome history。Chain 的用量隨點數線性成長，逐發 raw 另隨 reps 成長；single 系列不另設 projection 記憶體預算。
 
 Raw 與 decimated 保留同一發的 herald 與末端讀出配對；ADC 在自由時間內接續該發的跳躍，不把重疊的控制混入讀出 I/Q。Compact integrated 只交各讀的邊際計數，分類仍讀逐發 I/Q。[ADC 取樣契約](../../lib/zcu_tools/simulate/adc/README.md#projection-readout-and-sampling)說明續接的時間範圍、bins、配對及接收雜訊。
 
-FTF 每次讀出都從真空起算。前一次讀出留下的腔場只用於警告，不跨投影帶入 I/Q 或演化。控制開始時的腔場則由本次讀出起點的真空向前推進。這項近似不按逐發跳躍重算場。磁通濾波尾巴若跨過讀出起點，該間隔的自由時間為零，不做跳躍續接。把殘場納入 I/Q 須區分前後態組合，四組交錯完整 Run 的讀出階段都變慢。讀出不做資料相依 feedback 或 active reset；新增回饋前要重新評估往返延遲。FTF 的縮樣遷移對照沒有驗證跨版本逐發分類及 Program 歸約前的 compact 統計。見 [FTF 遷移驗證範圍](../../lib/zcu_tools/simulators/ftf/environment/README.md#projective-migration-evidence)與[殘場成本實測](../simulator-attempts/2026-12-09-readout-residual-field-carry.md#實測)。
-
-FTF 的有觸發讀出另計量測誘發態轉移（MIST）。同一讀出事件用各接收器扣除傳輸延遲後最早和最晚的實際取樣時間定義共同窗。共同窗中點前的額外轉移改變本次讀出的起始布居；中點後的額外轉移用於續接，包含窗尾之後的殘場，最遲算到控制開始或下一讀開始。取樣窗若跨過這個界線，後面的部分不納入本讀出的 MIST。逐發 I/Q 不呈現 MIST 在窗中跳躍的時刻。沒有觸發的腔音及控制段內的殘場尚不計 MIST。
+FTF 每次讀出都從真空起算。前一次讀出留下的腔場只用於警告，不跨投影帶入 I/Q 或演化。控制開始時的腔場則由本次讀出起點的真空向前推進。這項近似不按逐發跳躍重算場。磁通濾波尾巴若跨過讀出起點，該間隔的自由時間為零，不做跳躍續接。把殘場納入 I/Q 須區分前後態組合，四組交錯完整 Run 的讀出階段都變慢。此模型不模擬 MIST 的量測誘發態轉移；非投影的 MIST 實驗序列能跑，不表示該物理機制已支援。讀出不做資料相依 feedback 或 active reset；新增回饋前要重新評估往返延遲。FTF 的縮樣遷移對照沒有驗證跨版本逐發分類及 Program 歸約前的 compact 統計。見 [FTF 遷移驗證範圍](../../lib/zcu_tools/simulators/ftf/environment/README.md#projective-migration-evidence)與[殘場成本實測](../simulator-attempts/2026-12-09-readout-residual-field-carry.md#實測)。
 
 **依據。** 使用者 2026-10-28 核准三環境的中途投影，2026-11-17 覆核 [single／six 的 chain 與近似](../discussions/2026-11-17-projection-markov-chain-readout.md)，2026-11-21 選擇 [FTF 從真空續算並改用 chain](../discussions/2026-11-22-ftf-projective-markov.md)。上述 FTF 討論保留 compact 的初次代裁。使用者 2026-11-22 隨後覆核：FTF compact 只交邊際，逐發關聯由 raw 或 trace 保留。使用者 2026-12-08 裁定殘場不是主要需求，若有速度或優化代價就只警告，12-09 看過交錯量測後維持只警告。使用者 2026-12-17 准入讀出跳躍續接，核准 `ProjectionChain`、`jump_transfer` 與 `first_control_ns` 的介面。實驗定義、cfg 與環境 YAML 不變。
 
