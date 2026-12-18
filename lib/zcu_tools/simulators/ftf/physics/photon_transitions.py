@@ -265,7 +265,10 @@ class PhotonTransitions:
             raise ValueError(
                 "expected cavity index 0 or 1 and a finite nonnegative photon ceiling"
             )
-        self._amplitudes = _amplitude_grid(max_photons)
+        amplitudes = _amplitude_grid(max_photons)
+        self._photon_grid = amplitudes**2
+        if amplitudes[-1] == np.sqrt(_PHOTON_LIMIT):
+            self._photon_grid[-1] = _PHOTON_LIMIT
         energy, vectors = joint.eigensystem(joint.dc_flux)
         self._states = len(energy)
         (coupling,) = joint.readout_couplings_ghz(
@@ -275,7 +278,7 @@ class PhotonTransitions:
         drive = _FloquetDrive(
             energy - energy[0], resonators[cavity].frequency_ghz, values, modes
         )
-        sweep = _FloquetSweep.build(drive, self._amplitudes)
+        sweep = _FloquetSweep.build(drive, amplitudes)
         self._crossings = sweep.crossings()
         self._decay = _extra_decay(
             sweep, joint.dc_bath_sources(resonators), joint.temperature_k
@@ -323,18 +326,17 @@ class PhotonTransitions:
                 "expected nonnegative finite photons (segments, states) and durations (segments,)"
             )
         peak = float(photons.max(initial=0))
-        if np.sqrt(min(peak, _PHOTON_LIMIT)) > self._amplitudes[-1]:
+        grid = self._photon_grid
+        if min(peak, _PHOTON_LIMIT) > grid[-1]:
             raise ValueError("photon count exceeds the padded transition table")
         if peak == 0 or not np.any(durations_ns):
             return np.zeros((self._states, self._states))
-        positions = np.sqrt(np.minimum(photons, _PHOTON_LIMIT))
-        high = np.clip(
-            np.searchsorted(self._amplitudes, positions), 1, len(self._amplitudes) - 1
-        )
+        # The tabulated decay is even in drive amplitude. Interpolate in
+        # photons so that the first interval has the quadratic weak-drive limit.
+        positions = np.minimum(photons, _PHOTON_LIMIT)
+        high = np.clip(np.searchsorted(grid, positions), 1, len(grid) - 1)
         low = high - 1
-        fraction = (positions - self._amplitudes[low]) / (
-            self._amplitudes[high] - self._amplitudes[low]
-        )
+        fraction = (positions - grid[low]) / (grid[high] - grid[low])
         states = np.arange(self._states)
         decay = (1 - fraction[..., None]) * self._decay[low, states] + fraction[
             ..., None
