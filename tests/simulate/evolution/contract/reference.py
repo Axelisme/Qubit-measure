@@ -303,6 +303,12 @@ def _flux_hamiltonian(
     return h
 
 
+def require_float_event_times(batch: evolution.TimelineBatch) -> None:
+    """Reject source event clocks the independent solvers do not yet consume."""
+    if any(track.exact_timing is not None for track in batch.tracks):
+        raise ValueError("exact event timing is unsupported by the reference solvers")
+
+
 def reference_timeline(
     source: evolution.ModelSource,
     batch: evolution.TimelineBatch,
@@ -319,9 +325,11 @@ def reference_timeline(
     samples, the Hamiltonian. With flux_waveform, source.flux_expansion defines
     H(flux) independently of the bath schedule. Continuations keep absolute
     carrier phase and pulse-local envelope time. SegmentShift inputs are not
-    supported and raise NotImplementedError. Explicit collapse operators in any
-    selected bath raise UnsupportedCollapseOperators. Solver failure raises AssertionError.
+    supported and raise NotImplementedError. Exact event timing raises ValueError.
+    Explicit collapse operators in any selected bath raise
+    UnsupportedCollapseOperators. Solver failure raises AssertionError.
     """
+    require_float_event_times(batch)
     if batch.segment_shifts:
         raise NotImplementedError("reference does not support segment shifts")
     results = []

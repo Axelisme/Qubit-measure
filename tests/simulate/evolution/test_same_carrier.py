@@ -9,10 +9,8 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from zcu_tools.simulate import routing
-from zcu_tools.simulate.boundary import TimeBase
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
-    DriveTiming,
     DriveTrack,
     Engine,
     EnvelopeSpec,
@@ -24,9 +22,6 @@ from zcu_tools.simulate.evolution import (
     canonical_json,
     physical_input,
     read_capture_metadata,
-    read_frozen_input,
-    reference_key,
-    write_frozen_input,
 )
 from zcu_tools.simulate.evolution.kernel import GuardResult, KernelContext, SegmentTable
 from zcu_tools.simulate.evolution.kernels._carrier_reuse import CarrierWorkspace
@@ -66,75 +61,6 @@ def _source(*drives: SecularDrive):
                 for drive in drives
             ),
         ),
-    )
-
-
-def test_exact_folded_phase_survives_another_tracks_boundary_and_frozen_replay(
-    tmp_path,
-):
-    clock = TimeBase(Fraction(3000))
-    envelope = EnvelopeSpec("sampled", np.array([0.3, 0.7]), np.array([0.0, 13.0]))
-    seed = track(1, envelope)
-    densities = []
-    with (
-        closing(_source(*_drives())) as src,
-        closing(Engine(1, backend="cpu")) as engine,
-    ):
-        for origin in (0, 3 * 2**41):
-            first = replace(
-                _clocked_track(seed, clock, origin, 1, 64),
-                port="a",
-                amplitude=np.array([0.1]),
-            )
-            second = replace(first, port="b", amplitude=np.array([-0.07]))
-            splitter = replace(
-                _clocked_track(seed, clock, origin, 35, 30),
-                port="a",
-                amplitude=np.array([0.04]),
-            )
-            timeline = replace(
-                batch(1),
-                tracks=(first, second, splitter),
-                start_ns=first.start_ns,
-                end_ns=clock.ns(np.array([origin + 65])),
-                initial_densities=src.initial_density[None],
-            )
-            result = routing.evolve(
-                engine, src, (timeline,), families=("dop853",), budget=1e-8
-            )
-            assert result.paths.segments_by_kernel == {"dop853": 2}
-            densities.append(result.densities)
-        path = tmp_path / "exact.json"
-        write_frozen_input(path, src, timeline)
-        restored = read_frozen_input(path)
-        with closing(restored.source):
-            selected = restored.batch.select_points([0])
-            assert reference_key(restored.source, selected) == reference_key(
-                src, timeline
-            )
-            float_only = replace(
-                timeline,
-                tracks=tuple(replace(t, exact_timing=None) for t in timeline.tracks),
-            )
-            assert reference_key(src, timeline) != reference_key(src, float_only)
-            replay = routing.evolve(
-                engine, restored.source, (selected,), families=("dop853",), budget=1e-8
-            )
-            np.testing.assert_array_equal(replay.densities, densities[-1])
-    np.testing.assert_allclose(*densities, rtol=0, atol=1e-9)
-
-
-def _clocked_track(
-    seed: DriveTrack, clock: TimeBase, origin: int, onset: int, duration: int
-) -> DriveTrack:
-    starts = np.array([origin + onset], dtype=np.int64)
-    lengths = np.array([duration], dtype=np.int64)
-    return replace(
-        seed,
-        start_ns=clock.ns(starts),
-        duration_ns=clock.ns(lengths),
-        phase_reference_ns=clock.exact_ns(origin),
-        exact_timing=DriveTiming(clock, starts, lengths, (39,)),
     )
 
 

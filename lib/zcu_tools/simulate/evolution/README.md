@@ -144,7 +144,7 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 ### Reference solver limits
 
-獨立的 [lab-frame `reference_timeline`](../../../../tests/simulate/evolution/contract/reference.py) 和 [interaction-picture `interaction_density`](../../../../tests/simulate/evolution/contract/interaction_reference.py) 都解全 drive、方向率、純退相干和共同浴，不取產品的 bath maps。兩者把群組的功率從 rank-one recycling 扣除，再以完整跳躍矩陣或按線對加總恢復交叉項。兩者皆拒絕 `segment_shifts`、完整 `collapse_operators` 或 full superoperator；產品能執行不代表已有獨立參考解。用[測試側 producer](../../../../tests/simulate/evolution/contract/family_pareto_reference_producer.py)選 solver 的方式在[凍結場景工具](../../../../tools/README.md#freeze-numeric-scenes)。
+獨立的 [lab-frame `reference_timeline`](../../../../tests/simulate/evolution/contract/reference.py) 和 [interaction-picture `interaction_density`](../../../../tests/simulate/evolution/contract/interaction_reference.py) 都解全 drive、方向率、純退相干和共同浴，不取產品的 bath maps。兩者把群組的功率從 rank-one recycling 扣除，再以完整跳躍矩陣或按線對加總恢復交叉項。兩者皆拒絕 `segment_shifts`、完整 `collapse_operators`、full superoperator 或帶 `exact_timing` 的輸入；不以捨入後的時間替精確事件產生參考解。用[測試側 producer](../../../../tests/simulate/evolution/contract/family_pareto_reference_producer.py)選 solver 的方式在[凍結場景工具](../../../../tools/README.md#freeze-numeric-scenes)。
 
 ## Decision graph
 

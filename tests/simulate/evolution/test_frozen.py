@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_array_equal
 from zcu_tools.simulate import evolution, routing
+from zcu_tools.simulate.boundary import TimeBase
 
 from tests.simulate.evolution.contract.accuracy_cases import accuracy_case
 
@@ -143,6 +144,83 @@ def test_frozen_round_trip_replays_a_nonzero_rational_phase_reference(tmp_path: 
 
 @pytest.mark.parametrize("container", ["input", "manifest"])
 @pytest.mark.parametrize("version", [2, 3])
+def test_exact_folded_phase_survives_another_tracks_boundary_and_frozen_replay(
+    tmp_path: Path,
+) -> None:
+    clock = TimeBase(Fraction(3000))
+    envelope = evolution.EnvelopeSpec(
+        "sampled", np.array([0.3, 0.7]), np.array([0.0, 13.0])
+    )
+    seed = track(1, envelope)
+    densities = []
+    with (
+        closing(source()) as src,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+    ):
+        for origin in (0, 3 * 2**41):
+            first = replace(
+                _clocked_track(seed, clock, origin, 1, 64),
+                amplitude=np.array([0.1]),
+            )
+            second = replace(first, amplitude=np.array([-0.07]))
+            splitter = replace(
+                _clocked_track(seed, clock, origin, 35, 30),
+                amplitude=np.array([0.04]),
+            )
+            timeline = replace(
+                batch(1),
+                tracks=(first, second, splitter),
+                start_ns=first.start_ns,
+                end_ns=clock.ns(np.array([origin + 65])),
+                initial_densities=src.initial_density[None],
+            )
+            result = routing.evolve(
+                engine, src, (timeline,), families=("dop853",), budget=1e-8
+            )
+            assert result.paths.segments_by_kernel == {"dop853": 2}
+            densities.append(result.densities)
+        path = tmp_path / "exact.json"
+        evolution.write_frozen_input(path, src, timeline)
+        restored = evolution.read_frozen_input(path)
+        with closing(restored.source):
+            selected = restored.batch.select_points([0])
+            assert evolution.reference_key(
+                restored.source, selected
+            ) == evolution.reference_key(src, timeline)
+            float_only = replace(
+                timeline,
+                tracks=tuple(replace(t, exact_timing=None) for t in timeline.tracks),
+            )
+            assert evolution.reference_key(src, timeline) != evolution.reference_key(
+                src, float_only
+            )
+            with pytest.raises(ValueError, match="exact event timing"):
+                reference_timeline(restored.source, selected)
+            with pytest.raises(ValueError, match="exact event timing"):
+                interaction_density(
+                    restored.source, selected, evolution.SolverTolerances(2e-12, 2e-14)
+                )
+            replay = routing.evolve(
+                engine, restored.source, (selected,), families=("dop853",), budget=1e-8
+            )
+            np.testing.assert_array_equal(replay.densities, densities[-1])
+    np.testing.assert_allclose(*densities, rtol=0, atol=1e-9)
+
+
+def _clocked_track(
+    seed: evolution.DriveTrack, clock: TimeBase, origin: int, onset: int, duration: int
+) -> evolution.DriveTrack:
+    starts = np.array([origin + onset], dtype=np.int64)
+    lengths = np.array([duration], dtype=np.int64)
+    return replace(
+        seed,
+        start_ns=clock.ns(starts),
+        duration_ns=clock.ns(lengths),
+        phase_reference_ns=clock.exact_ns(origin),
+        exact_timing=evolution.DriveTiming(clock, starts, lengths, (39,)),
+    )
+
+
 def test_previous_physical_containers_are_rejected_with_valid_hashes(
     tmp_path: Path, container: str, version: int
 ) -> None:

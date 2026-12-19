@@ -18,6 +18,7 @@ from zcu_tools.simulate.evolution import (
 from .reference import (
     ReferenceResult,
     SolverTolerances,
+    require_float_event_times,
     require_secular_bath,
     residual_recycling_rates,
 )
@@ -132,7 +133,7 @@ def interaction_reference(
     the lab frame and DC energy basis.
 
     Raise ValueError for any continuous flux waveform (even constant), multiple
-    schedule levels within a shot, or segment shifts. Waveforms need a separate
+    schedule levels within a shot, segment shifts or exact event timing. Waveforms need a separate
     Hamiltonian/bath-basis treatment, outside this static-schedule oracle.
     Explicit collapse operators in a selected bath raise UnsupportedCollapseOperators.
     Raise AssertionError when the two densities differ by more than 2e-6;
@@ -169,6 +170,7 @@ def interaction_density(
     their reference times unchanged. Check convergence only after both
     independent tolerance chains have finished the original timeline.
     """
+    require_float_event_times(batch)
     if batch.flux_waveform is not None:
         raise ValueError(
             "continuous flux waveform is unsupported: a single schedule level is required"
