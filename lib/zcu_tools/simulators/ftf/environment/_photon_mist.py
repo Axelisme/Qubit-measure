@@ -77,6 +77,35 @@ class PhotonMist:
         estimate = float(np.max((durations_ns @ photons) * loss_per_photon))
         return _WEAK_LOSS_MARGIN * estimate >= 1e-4 or crossing <= peak + 3 * sigma
 
+    def integrated_rates_batch(
+        self, photons: NDArray[np.float64], durations_ns: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
+        """Integrate (point, time, state, cavity) traces using their own table tiers.
+
+        Widths are (point, time) in ns. Return (point, source, target) extra
+        dimensionless rates. This uses the scalar screen and table contract.
+        """
+        facts = self._facts
+        states = len(facts.readout.state_labels)
+        rates = np.zeros((len(photons), states, states))
+        for cavity in range(2):
+            trace = photons[..., cavity]
+            groups: dict[PhotonTransitions, list[int]] = {}
+            for i, (row, widths) in enumerate(zip(trace, durations_ns, strict=True)):
+                if self.needs_table(cavity, row, widths):
+                    table = self._lookup(
+                        facts.joint,
+                        facts.resonators,
+                        cavity,
+                        min(float(row.max()), PHOTON_LIMIT),
+                    )
+                    groups.setdefault(table, []).append(i)
+            for table, points in groups.items():
+                rates[points] += table.integrated_rates_batch(
+                    trace[points], durations_ns[points]
+                )
+        return rates
+
     def integrated_rates(
         self,
         photons: NDArray[np.float64],

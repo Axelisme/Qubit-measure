@@ -55,7 +55,16 @@ class PhotonTableCache:
         table_key = (cavity, ceiling)
         entry = tables.get(table_key)
         if entry is None:
-            entry = PhotonTransitions(joint, resonators, cavity, ceiling)
+            lower = max(
+                (tier for index, tier in tables if index == cavity and tier < ceiling),
+                default=0.0,
+            )
+            if lower:
+                entry = tables[cavity, lower].extended(
+                    joint, resonators, cavity, ceiling
+                )
+            else:
+                entry = PhotonTransitions(joint, resonators, cavity, ceiling)
             tables[table_key] = entry
             self._points[key] = tables
         self._points.move_to_end(key)

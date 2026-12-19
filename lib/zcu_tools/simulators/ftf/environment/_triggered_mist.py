@@ -10,7 +10,10 @@ from numpy.typing import NDArray
 from zcu_tools.simulate.adc import ReadoutPulse
 from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import Cancelled
-from zcu_tools.simulators.ftf.environment._photon_bins import photon_bins
+from zcu_tools.simulators.ftf.environment._photon_bins import (
+    flat_photon_bins,
+    photon_bins,
+)
 from zcu_tools.simulators.ftf.environment._photon_mist import (
     PhotonMist,
     PhotonTableLookup,
@@ -97,6 +100,7 @@ def _extra_transfer(rates: NDArray[np.float64]) -> NDArray[np.float64] | None:
 
 # Two retained float64 matrices per read, bounded within one preparation.
 _MAX_CACHED_READS = 256
+_FLAT_BATCH_SIZE = 32
 _FlatReadShape = tuple[float, float, float, float]
 _FlatReadKey = tuple[float, _FlatReadShape]
 _Bins = tuple[NDArray[np.float64], NDArray[np.float64], int]
@@ -198,7 +202,10 @@ class TriggeredMist:
                 self._group_reads.clear()
                 self._group_bins = self._terminal_bins(plan)
             bins = self._group_bins.get(key[1]) if until_ns is None else None
-            before, after = self._flat_transfer(key, bins)
+            if until_ns is None and key in self._group_reads:
+                before, after = self._group_reads[key]
+            else:
+                before, after = self._flat_transfer(key, bins)
         return ReadMist(before, after, min(max(start, window[1]), stop))
 
     @staticmethod
@@ -248,8 +255,11 @@ class TriggeredMist:
                 groups[shape] = (amplitude, amplitude)
 
         bins = {}
+        by_timing: dict[tuple[float, float], list[_FlatReadKey]] = {}
         for shape, (low, high) in groups.items():
             if low == high:
+                _, pulse_end, mid, _ = shape
+                by_timing.setdefault((pulse_end, mid), []).append((high, shape))
                 continue
             if self._cancel is not None and self._cancel.is_set():
                 raise Cancelled()
@@ -262,7 +272,24 @@ class TriggeredMist:
             )
             peak = trace[0].max(axis=(0, 1))
             bins[shape] = _GainBins(high, trace, (float(peak[0]), float(peak[1])))
+        for keys in by_timing.values():
+            for start in range(0, len(keys), _FLAT_BATCH_SIZE):
+                chunk = keys[start : start + _FLAT_BATCH_SIZE]
+                if len(chunk) > 1:
+                    self._batch_flat_terminal(chunk)
         return bins
+
+    def _batch_flat_terminal(self, keys: list[_FlatReadKey]) -> None:
+        if self._cancel is not None and self._cancel.is_set():
+            raise Cancelled()
+        pulses = tuple(
+            ReadoutPulse(0.0, pulse_end, complex(amplitude), frequency)
+            for amplitude, (frequency, pulse_end, _, _) in keys
+        )
+        photons, durations = flat_photon_bins(self._model, pulses, keys[0][1][-1])
+        rates = self._rates.integrated_rates_batch(photons, durations)
+        for key, row in zip(keys, rates, strict=True):
+            self._group_reads[key] = (_extra_transfer(row), None)
 
     def _flat_transfer(
         self,

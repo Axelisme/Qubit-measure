@@ -7,7 +7,7 @@ from numpy.typing import NDArray
 from scipy.linalg import expm
 from scipy.optimize import linear_sum_assignment
 
-from zcu_tools.simulate.baths import BathSource, bath_spectrum
+from zcu_tools.simulate.baths import H_OVER_K, BathSource, PurcellLoss, bath_spectrum
 
 from .model import JointModel
 from .parameters import Resonator
@@ -87,6 +87,12 @@ class _FloquetDrive:
 
 
 @dataclass(frozen=True)
+class _FloquetEnd:
+    quasienergies: RealArray
+    vectors: Matrix
+
+
+@dataclass(frozen=True)
 class _FloquetSweep:
     """Quasienergy branches followed from vacuum, and a path for their micromotion."""
 
@@ -97,13 +103,24 @@ class _FloquetSweep:
     vectors: Matrix
 
     @classmethod
-    def build(cls, drive: _FloquetDrive, amplitudes: RealArray) -> "_FloquetSweep":
-        path = drive.propagate(amplitudes, keep_path=True)
-        eigenvalues, vectors = np.linalg.eig(path[-1])
-        quasi = -np.angle(eigenvalues) * drive.frequency / (2 * np.pi)
-        # At zero drive use the DC labels even if two Floquet replicas coincide.
-        vectors[0] = np.eye(len(drive.energies))
-        quasi[0] = drive.wrap(drive.energies)
+    def build(
+        cls, drive: _FloquetDrive, amplitudes: RealArray, anchor: _FloquetEnd | None
+    ) -> "_FloquetSweep":
+        # The first node is either vacuum or the endpoint of the retained
+        # prefix. Its path is unused; only new nodes need propagation.
+        path = drive.propagate(amplitudes[1:], keep_path=True)
+        eigenvalues, suffix = np.linalg.eig(path[-1])
+        shape = (len(amplitudes), len(drive.energies))
+        quasi = np.empty(shape)
+        vectors = np.empty((*shape, shape[-1]), dtype=np.complex128)
+        quasi[1:] = -np.angle(eigenvalues) * drive.frequency / (2 * np.pi)
+        vectors[1:] = suffix
+        if anchor is None:
+            # At zero drive use the DC labels even if Floquet replicas coincide.
+            vectors[0] = np.eye(shape[-1])
+            quasi[0] = drive.wrap(drive.energies)
+        else:
+            quasi[0], vectors[0] = anchor.quasienergies, anchor.vectors
         for i in range(1, len(amplitudes)):
             previous = vectors[i - 1]
             _, permutation = linear_sum_assignment(
@@ -182,6 +199,16 @@ class _Crossings:
     gaps: RealArray
     slopes: RealArray
 
+    def merged(self, suffix: "_Crossings") -> "_Crossings":
+        """Append crossings in photon order, including the first new interval."""
+        return _Crossings(
+            np.concatenate((self.left, suffix.left)),
+            np.concatenate((self.right, suffix.right)),
+            np.concatenate((self.centers, suffix.centers)),
+            np.concatenate((self.gaps, suffix.gaps)),
+            np.concatenate((self.slopes, suffix.slopes)),
+        )
+
     def add_integrated(
         self,
         trace: "_RateTrace",
@@ -235,20 +262,22 @@ class _RateTrace:
     def integrated_decay(self, table: NDArray[np.float32]) -> RealArray:
         """Accumulate dwell time per [node, source] before applying decay rows."""
         nodes, states, _ = table.shape
-        key = self.low * states + np.arange(states)
-        upper_dwell = self.durations_ns[:, None] * self.fraction
+        points = len(self.photons)
+        point_offset = (np.arange(points) * nodes * states)[:, None, None]
+        key = point_offset + self.low * states + np.arange(states)
+        upper_dwell = self.durations_ns[..., None] * self.fraction
         lower = np.bincount(
             key.ravel(),
-            weights=(self.durations_ns[:, None] - upper_dwell).ravel(),
-            minlength=nodes * states,
+            weights=(self.durations_ns[..., None] - upper_dwell).ravel(),
+            minlength=points * nodes * states,
         )
         upper = np.bincount(
             (key + states).ravel(),
             weights=upper_dwell.ravel(),
-            minlength=nodes * states,
+            minlength=points * nodes * states,
         )
-        dwell = (lower + upper).reshape(nodes, states)
-        return np.einsum("gs,gst->st", dwell, table)
+        dwell = (lower + upper).reshape(points, nodes, states)
+        return np.einsum("pgs,gst->pst", dwell, table)
 
 
 def _extra_decay(
@@ -262,7 +291,7 @@ def _extra_decay(
     dt = 1 / (sweep.drive.frequency * _PERIOD_STEPS)
     time = np.arange(_PERIOD_STEPS) * dt
     phase = np.exp(2j * np.pi * time[:, None, None] * quasi)
-    modes = (sweep.path[:-1, 1:] @ sweep.vectors[None, 1:]) * phase[:, :, None, :]
+    modes = (sweep.path[:-1] @ sweep.vectors[None, 1:]) * phase[:, :, None, :]
     adjoint = modes.conj().swapaxes(-1, -2)
     harmonics = np.fft.fftfreq(_PERIOD_STEPS, 1 / _PERIOD_STEPS)
     signed_gaps = quasi[:, None, :] - quasi[:, :, None]  # [node, target, source]
@@ -272,15 +301,24 @@ def _extra_decay(
     n = len(sweep.drive.energies)
     rates = np.zeros((len(sweep.amplitudes), n, n))
     off_diagonal = ~np.eye(n, dtype=bool)
+    # Ignore absorption suppressed by more than exp(-30) by detailed balance.
+    allowed = (
+        off_diagonal & (sidebands != 0) & (sidebands >= -30 * temperature / H_OVER_K)
+    )
     for source in sources:
         fourier = (
             np.fft.fft(adjoint @ (source.matrix_elements @ modes), axis=0)
             / _PERIOD_STEPS
         )
         power = np.abs(fourier) ** 2
-        # Frequencies that coincide exactly have no secular rate; crossing
-        # exchange owns zero-frequency terms. Discard FFT roundoff as well.
-        keep = off_diagonal & (sidebands != 0) & (power > 1e-12 * power.max(initial=0))
+        # Use a per-node cutoff so growing a table cannot alter its prefix.
+        # Protect small gaps (the bath can peak there) and the narrow Purcell line.
+        floor = np.where(np.abs(sidebands) < 0.02, 1e-12, 1e-6)
+        if isinstance(source.channel, PurcellLoss):
+            floor = 1e-12
+        keep = allowed & (
+            power > floor * power.max(axis=(0, 2, 3), keepdims=True, initial=0)
+        )
         sideband_rates = np.zeros_like(power)
         sideband_rates[keep] = power[keep] * bath_spectrum(
             sidebands[keep], temperature, source.channel
@@ -311,27 +349,67 @@ class PhotonTransitions:
             raise ValueError(
                 "expected cavity index 0 or 1 and a finite nonnegative photon ceiling"
             )
+        self._build(joint, resonators, cavity, max_photons, None)
+
+    def _build(
+        self,
+        joint: JointModel,
+        resonators: tuple[Resonator, Resonator],
+        cavity: int,
+        max_photons: float,
+        prefix: "PhotonTransitions | None",
+    ) -> None:
         amplitudes = _amplitude_grid(max_photons)
         self._photon_grid = amplitudes**2
         if amplitudes[-1] == np.sqrt(_PHOTON_LIMIT):
             self._photon_grid[-1] = _PHOTON_LIMIT
-        energy, vectors = joint.eigensystem(joint.dc_flux)
-        self._states = len(energy)
-        (coupling,) = joint.readout_couplings_ghz(
-            resonators[cavity].charge_coefficients_ghz
+        if prefix is None:
+            energy, vectors = joint.eigensystem(joint.dc_flux)
+            (coupling,) = joint.readout_couplings_ghz(
+                resonators[cavity].charge_coefficients_ghz
+            )
+            values, modes = np.linalg.eigh(vectors.conj().T @ coupling @ vectors)
+            self._drive = _FloquetDrive(
+                energy - energy[0], resonators[cavity].frequency_ghz, values, modes
+            )
+            start, anchor = 0, None
+        else:
+            self._drive = prefix._drive
+            start, anchor = len(prefix._photon_grid) - 1, prefix._end
+        self._states = len(self._drive.energies)
+        sweep = _FloquetSweep.build(self._drive, amplitudes[start:], anchor)
+        self._end = _FloquetEnd(
+            sweep.quasienergies[-1].copy(), sweep.vectors[-1].copy()
         )
-        values, modes = np.linalg.eigh(vectors.conj().T @ coupling @ vectors)
-        drive = _FloquetDrive(
-            energy - energy[0], resonators[cavity].frequency_ghz, values, modes
-        )
-        sweep = _FloquetSweep.build(drive, amplitudes)
-        self._crossings = sweep.crossings()
-        self._decay = _extra_decay(
+        crossings = sweep.crossings()
+        decay = _extra_decay(
             sweep,
             joint.dc_bath_sources(resonators),
             joint.temperature_k,
             joint.readout_rates_per_ns(resonators),
         )
+        self._crossings = (
+            crossings if prefix is None else prefix._crossings.merged(crossings)
+        )
+        self._decay = (
+            decay if prefix is None else np.concatenate((prefix._decay, decay[1:]))
+        )
+
+    def extended(
+        self,
+        joint: JointModel,
+        resonators: tuple[Resonator, Resonator],
+        cavity: int,
+        max_photons: float,
+    ) -> "PhotonTransitions":
+        """Build a higher cache tier for the same DC model and physical cavity.
+
+        The environment ensures the DC key and cavity match. The returned
+        table shares the drive and copies prefix rows; this table is unchanged.
+        """
+        extended = PhotonTransitions.__new__(PhotonTransitions)
+        extended._build(joint, resonators, cavity, max_photons, self)
+        return extended
 
     def transfer(self, photons: RealArray, durations_ns: RealArray) -> RealArray:
         """Return additional transition probabilities [initial state, final state].
@@ -361,11 +439,23 @@ class PhotonTransitions:
         and nonfinite integrated rates raise ValueError. If the table reaches
         1000 photons, above that number only its endpoint decay applies.
         """
+        return self.integrated_rates_batch(
+            np.asarray(photons)[None], np.asarray(durations_ns)[None]
+        )[0]
+
+    def integrated_rates_batch(
+        self, photons: RealArray, durations_ns: RealArray
+    ) -> RealArray:
+        """Integrate independent (point, segment, state) traces on this table.
+
+        Supply one nonnegative ns width per point and segment. The per-point
+        inputs, result and errors have the same contract as integrated_rates.
+        """
         photons = np.asarray(photons, dtype=np.float64)
         durations_ns = np.asarray(durations_ns, dtype=np.float64)
         if (
-            durations_ns.ndim != 1
-            or photons.shape != (len(durations_ns), self._states)
+            durations_ns.ndim != 2
+            or photons.shape != (*durations_ns.shape, self._states)
             or not np.isfinite(photons).all()
             or not np.isfinite(durations_ns).all()
             or np.any(photons < 0)
@@ -379,7 +469,7 @@ class PhotonTransitions:
         if min(peak, _PHOTON_LIMIT) > grid[-1]:
             raise ValueError("photon count exceeds the padded transition table")
         if peak == 0 or not np.any(durations_ns):
-            return np.zeros((self._states, self._states))
+            return np.zeros((len(photons), self._states, self._states))
         # The tabulated decay is even in drive amplitude. Interpolate in
         # photons so that the first interval has the quadratic weak-drive limit.
         positions = np.minimum(photons, _PHOTON_LIMIT)
@@ -388,7 +478,13 @@ class PhotonTransitions:
         fraction = (positions - grid[low]) / (grid[high] - grid[low])
         trace = _RateTrace(photons, durations_ns, low, fraction)
         integrated = trace.integrated_decay(self._decay)
-        self._crossings.add_integrated(trace, self._decay, integrated)
+        if len(self._crossings.left):
+            for p, row in enumerate(integrated):
+                self._crossings.add_integrated(
+                    _RateTrace(photons[p], durations_ns[p], low[p], fraction[p]),
+                    self._decay,
+                    row,
+                )
         if not np.isfinite(integrated).all():
             raise ValueError("photon-induced rates overflowed during integration")
         return integrated

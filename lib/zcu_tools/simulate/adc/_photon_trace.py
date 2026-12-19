@@ -73,6 +73,45 @@ def photon_trace(
     return photons
 
 
+def flat_photon_traces(
+    model: ReadoutModel, pulses: tuple[ReadoutPulse, ...], times: RealArray
+) -> RealArray | None:
+    """Return (point, time, state, cavity) vacuum-start single-tone photons.
+
+    Each point has one flat pulse starting at 0 ns and a row of nonnegative
+    ns queries in `times`. None means the modal basis is ill-conditioned and
+    the caller must use the general forward solver.
+    """
+    damping, coupling = line_parameters(model)
+    modes = cavity_mode_basis(-damping, max_condition=32)
+    if modes is None:
+        return None
+    end = np.array([p.end_ns for p in pulses])[:, None, None, None]
+    t = times[..., None, None]
+    on = np.minimum(t, end)
+    off = t - on
+    omega = (
+        2
+        * np.pi
+        * np.array([p.frequency_ghz - model.reference_frequency_ghz for p in pulses])[
+            :, None, None, None
+        ]
+    )
+    rates = modes.eigenvalues[None, None]
+    shifted = rates + 1j * omega
+    response = np.broadcast_to(on, (*times.shape, *rates.shape[-2:])).astype(
+        np.complex128
+    )
+    np.divide(np.expm1(shifted * on), shifted, out=response, where=shifted != 0)
+    drive = (modes.inverse @ coupling[:, None])[..., 0]
+    amplitude = np.array([p.amplitude for p in pulses])[:, None, None, None]
+    values = response * drive * amplitude * np.exp(rates * off)
+    photons = np.abs((modes.basis @ values[..., None])[..., 0]) ** 2
+    if not np.isfinite(photons).all():
+        raise RuntimeError("cavity photon propagation is nonfinite")
+    return photons
+
+
 def _hold_edges(pulse: ReadoutPulse) -> RealArray:
     envelope = pulse.envelope
     start, end = pulse.start_ns, pulse.end_ns

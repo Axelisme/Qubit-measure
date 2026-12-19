@@ -1,11 +1,13 @@
 """Time integration bins shared by triggered and untriggered FTF MIST."""
 
+from itertools import combinations
 from math import ceil
 
 import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import ReadoutModel, ReadoutPulse, cavity_photons
+from zcu_tools.simulate.adc.cavity import cavity_flat_photons
 from zcu_tools.simulators.ftf.environment._photon_mist import PHOTON_LIMIT
 
 
@@ -14,6 +16,8 @@ def _integration_edges(
     span: tuple[float, float],
     linewidth: float,
     split_ns: float | None,
+    *,
+    resolve_beats: bool = True,
 ) -> NDArray[np.float64]:
     start, end = span
     boundaries = {start, end}
@@ -42,12 +46,29 @@ def _integration_edges(
             p.frequency_ghz for p in pulses if p.start_ns < right and p.end_ns > left
         ]
         beat = max(frequencies) - min(frequencies) if frequencies else 0.0
-        if beat > 0:
+        if resolve_beats and beat > 0:
             transient = np.union1d(
                 transient, np.linspace(left, right, 1 + max(1, ceil(width * beat * 8)))
             )
         pieces.append(transient)
     return np.unique(np.concatenate(pieces))
+
+
+def _separate_tones(pulses: tuple[ReadoutPulse, ...], linewidth: float) -> bool:
+    # Only simultaneous flat tones qualify. A staggered shutoff or a shaped
+    # envelope can leave a transient whose interference is not a carrier beat.
+    if len(pulses) < 2 or any(
+        p.envelope is not None
+        or p.start_ns != pulses[0].start_ns
+        or p.end_ns != pulses[0].end_ns
+        for p in pulses
+    ):
+        return False
+    linewidth_ghz = linewidth / (2 * np.pi)
+    return all(
+        abs(left.frequency_ghz - right.frequency_ghz) >= 64 * linewidth_ghz
+        for left, right in combinations(pulses, 2)
+    )
 
 
 def photon_bins(
@@ -66,13 +87,74 @@ def photon_bins(
     If split_ns is within the span, no bin straddles it; otherwise the
     index is clamped to the span. With no split all bins are before it.
     Above the photon-table limit the seed grid suffices unless this trace
-    will be rescaled to weaker drives (`resolve_bright`). Invalid fields or
-    pulse data fail in cavity_photons.
+    will be rescaled to weaker drives (`resolve_bright`). For a window-split
+    read, well-separated simultaneous flat tones from vacuum add as photons.
+    A supplied initial field always retains coherent propagation. Invalid
+    fields or pulse data fail in cavity_photons.
     """
     start, _ = span
     linewidth = float(np.max(model.kappa_external_per_ns + model.kappa_internal_per_ns))
-    edges = _integration_edges(pulses, span, linewidth, split_ns)
-    amplitudes = np.sqrt(cavity_photons(model, pulses, edges, initial_field, start))
+    separate = (
+        split_ns is not None
+        and initial_field is None
+        and _separate_tones(pulses, linewidth)
+    )
+    edges = _integration_edges(
+        pulses, span, linewidth, split_ns, resolve_beats=not separate
+    )
+
+    def sample(times: NDArray[np.float64]) -> NDArray[np.float64]:
+        if not separate:
+            return cavity_photons(model, pulses, times, initial_field, start)
+        photons = cavity_photons(model, (pulses[0],), times, initial_time_ns=start)
+        for pulse in pulses[1:]:
+            photons += cavity_photons(model, (pulse,), times, initial_time_ns=start)
+        return photons
+
+    refined = _refined_edges(
+        edges, np.sqrt(sample(edges)), resolve_bright=resolve_bright
+    )
+    durations = np.diff(refined)
+    # Distinct bins may round to the same midpoint at a coincident boundary.
+    times, index = np.unique(refined[:-1] + durations / 2, return_inverse=True)
+    photons = sample(times)[index]
+    split = (
+        len(durations)
+        if split_ns is None
+        else int(np.searchsorted(refined[:-1], split_ns))
+    )
+    return photons, durations, split
+
+
+def flat_photon_bins(
+    model: ReadoutModel, pulses: tuple[ReadoutPulse, ...], stop: float
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return batched vacuum-start photon bins for flat pulses of one duration.
+
+    Each point has one flat pulse starting at 0 ns. Stop is the common end of
+    integration in ns. Return (point, bin, state, cavity) and (point, bin), with
+    trailing zero-width padding where a trace has fewer adaptive bins.
+    """
+    linewidth = float(np.max(model.kappa_external_per_ns + model.kappa_internal_per_ns))
+    edges = _integration_edges(pulses[:1], (0.0, stop), linewidth, None)
+    amplitudes = np.sqrt(
+        cavity_flat_photons(
+            model, pulses, np.broadcast_to(edges, (len(pulses), len(edges)))
+        )
+    )
+    refined = [_refined_edges(edges, row, resolve_bright=False) for row in amplitudes]
+    padded = np.full((len(pulses), max(map(len, refined))), stop)
+    for i, row in enumerate(refined):
+        padded[i, : len(row)] = row
+    durations = np.diff(padded, axis=1)
+    photons = cavity_flat_photons(model, pulses, padded[:, :-1] + durations / 2)
+    photons[durations == 0] = 0
+    return photons, durations
+
+
+def _refined_edges(
+    edges: NDArray[np.float64], amplitudes: NDArray[np.float64], *, resolve_bright: bool
+) -> NDArray[np.float64]:
     # Since n = |alpha|², a half unit in sqrt(n) is about one Poisson standard
     # deviation in n. Divide where light changes, rather than along plateaus.
     change = np.abs(np.diff(amplitudes, axis=0))
@@ -89,14 +171,4 @@ def photon_bins(
         for left, right, count in zip(edges[:-1], edges[1:], subdivisions, strict=True)
         if count > 1
     ]
-    refined = np.unique(np.concatenate((edges, *added))) if added else edges
-    durations = np.diff(refined)
-    # Distinct bins may round to the same midpoint at a coincident boundary.
-    times, index = np.unique(refined[:-1] + durations / 2, return_inverse=True)
-    photons = cavity_photons(model, pulses, times, initial_field, start)[index]
-    split = (
-        len(durations)
-        if split_ns is None
-        else int(np.searchsorted(refined[:-1], split_ns))
-    )
-    return photons, durations, split
+    return np.unique(np.concatenate((edges, *added))) if added else edges

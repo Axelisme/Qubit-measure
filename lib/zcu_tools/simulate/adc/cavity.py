@@ -12,7 +12,7 @@ from scipy.linalg import expm
 
 from ._cavity_modes import flat_mode_integral
 from ._constant import ConstantLine
-from ._photon_trace import photon_trace
+from ._photon_trace import flat_photon_traces, photon_trace
 from ._trajectories import PathFields, line_parameters
 from .model import ReadoutModel, RealArray, Receiver, readonly_array
 from .request import PiecewiseLinearEnvelope, ReadoutPulse
@@ -117,6 +117,39 @@ def cavity_photons(
     _validate_origin(initial_time_ns, float(times[0]))
     near, converted, field = _near_carrier(model, pulses, initial, initial_time_ns)
     return photon_trace(near, converted, times, field, initial_time_ns)
+
+
+def cavity_flat_photons(
+    model: ReadoutModel, pulses: tuple[ReadoutPulse, ...], times_ns: RealArray
+) -> RealArray:
+    """Return (point, time, state, cavity) photons for independent flat tones.
+
+    Supply one finite flat pulse from 0 ns per point, starting from vacuum,
+    and a matching row of sorted nonnegative query ns (repeated times allowed).
+    Invalid inputs raise ValueError; nonfinite propagation raises RuntimeError.
+    """
+    times = np.asarray(times_ns, dtype=np.float64)
+    if (
+        not pulses
+        or times.ndim != 2
+        or times.shape[0] != len(pulses)
+        or not np.isfinite(times).all()
+        or np.any(times < 0)
+        or np.any(np.diff(times, axis=1) < 0)
+        or any(p.start_ns != 0 or p.envelope is not None for p in pulses)
+    ):
+        raise ValueError("expected flat pulses from zero and sorted query rows")
+    if times.shape[1] == 0:
+        return np.empty((*times.shape, len(model.state_labels), model.cavity_count))
+    near = replace(model, reference_frequency_ghz=pulses[0].frequency_ghz)
+    photons = flat_photon_traces(near, pulses, times)
+    if photons is not None:
+        return photons
+    output = []
+    for pulse, row in zip(pulses, times, strict=True):
+        unique, index = np.unique(row, return_inverse=True)
+        output.append(cavity_photons(model, (pulse,), unique)[index])
+    return np.stack(output)
 
 
 @dataclass(frozen=True)
