@@ -133,6 +133,8 @@ class T1WithToneSweepFreqExp(T1WithToneSweepBase[T1WithToneSweepFreqCfg]):
         for ax in fig.axes:
             ax.set_xlim(x_edges[0], x_edges[-1])
             if centers.size == 1:
-                ax.set_xticks(centers)
+                label = np.format_float_positional(centers[0], trim="-")
+                ax.set_xticks(centers, labels=[label])
             else:
                 ax.xaxis.set_major_locator(MaxNLocator(nbins=3))
+                ax.ticklabel_format(axis="x", style="plain", useOffset=False)
