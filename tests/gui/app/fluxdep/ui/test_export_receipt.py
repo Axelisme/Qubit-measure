@@ -1,4 +1,4 @@
-"""J4 predictor export through visible controls, with Search inputs locked."""
+"""J4 predictor export through visible controls, including locked Search inputs."""
 
 import os
 from collections.abc import Iterator
@@ -7,6 +7,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from qtpy.QtCore import Qt
+from qtpy.QtWidgets import QApplication
 from zcu_tools.analysis.fluxdep.flux_frame import DerivedFluxFrame
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.core import ComponentExportPlan
@@ -14,10 +16,17 @@ from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
 from zcu_tools.resources.entry import ResultEntry, component_registry
 from zcu_tools.resources.entry.aliases import EntryAliases
 from zcu_tools.resources.entry.schema import ComponentSchema
+from zcu_tools.resources.fluxdep_session_file import (
+    FluxdepFit,
+    FluxdepSession,
+    load_fluxdep_session,
+    save_fluxdep_session,
+)
 
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._export import aligned_export_state
+from tests.gui.app.fluxdep.ui._session_driver import session_window
 
 PATH = "fluxdep.fit.predictor_path"
 EXPORT = "fluxdep.fit.export_params"
@@ -255,6 +264,59 @@ def _assert_predictor_suggestion(
         assert chooser.text_input(object_name="fileNameEdit").text == expected
     finally:
         chooser.click("Cancel")
+
+
+def test_scroll_export_warning_without_moving_search_parameters(
+    qapp: QApplication, notebook_work: Path, tmp_path: Path, evidence: Path
+) -> None:
+    scan = next(iter(load_fluxdep_session(str(notebook_work)).spectrums.values()))
+    work = FluxdepSession(
+        spectrums={f"s{i}.h5": replace(scan, device=f"coil{i}") for i in range(2)},
+        fit=FluxdepFit(params=(5.0, 1.0, 0.5)),
+    )
+    path = tmp_path / "work.h5"
+    save_fluxdep_session(str(path), work)
+    with session_window(qapp, work_path=path) as driver:
+        driver.resize_window(1100, 600)
+        driver.select_tab("Fit")
+        driver.screenshot(evidence / "receipt-01-fit.png")
+        driver.click(object_name="fluxdep.fit.stage.search")
+        driver.screenshot(evidence / "receipt-02-search.png")
+        driver.enter_text(value=str(tmp_path / "predictor.json"), object_name=PATH)
+        driver.screenshot(evidence / "receipt-03-ready.png")
+        driver.click(object_name=EXPORT)
+        driver.screenshot(evidence / "receipt-04-top.png")
+
+        receipt = driver.observe(object_name=MESSAGE)
+        assert "guessing positive relative directions" in receipt.text
+        assert receipt.text.endswith("'coil1'.")
+        assert receipt.caption_fits and receipt.bounds is not None
+        search_db = driver.observe(object_name="fluxdep.fit.search_db")
+        assert search_db.fully_visible
+
+        driver.press_key(
+            Qt.Key.Key_Backtab, modifiers=Qt.KeyboardModifier.ShiftModifier
+        )
+        viewport = driver.focused_input().bounds
+        assert viewport is not None
+        x, y, width, height = viewport
+        assert receipt.bounds[1] == y
+        pages = receipt.bounds[3] // height
+        for _ in range(pages):
+            driver.press_key(Qt.Key.Key_PageDown)
+        driver.screenshot(evidence / "receipt-05-bottom.png")
+        bottom = driver.observe(object_name=MESSAGE).bounds
+        assert bottom is not None and bottom[1] < y
+        assert bottom[1] + bottom[3] <= y + height
+        assert driver.observe(object_name="fluxdep.fit.search_db") == search_db
+
+        # Aim at the scrollbar between the label and the edge of the viewport.
+        bar_x = x + (receipt.bounds[2] + width) // 2
+        for _ in range(pages):
+            driver.wheel_at((bar_x, y + height // 2), steps=12)
+        driver.screenshot(evidence / "receipt-06-back.png")
+        assert driver.observe(object_name=MESSAGE).bounds == receipt.bounds
+        assert driver.observe(object_name="fluxdep.fit.search_db") == search_db
 
 
 def test_predictor_export_when_search_inputs_are_locked(
