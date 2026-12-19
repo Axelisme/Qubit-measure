@@ -77,21 +77,14 @@ class IntegratedLine:
             )
         self._output = output @ um
         self._drive = self._im @ b @ uq
+        self._last_drive: tuple[bytes, ComplexArray, ComplexArray] | None = None
 
-    def sums(
-        self, model: ReadoutModel, pulse: ReadoutPulse, grids: tuple[SampleGrid, ...]
-    ) -> tuple[RealArray, ComplexArray] | None:
-        """Return calibrated (reads, states, IQ) sums and final populations.
-
-        Only flat, uniformly sampled grids are supported. Return None for a
-        nonuniform grid, ill-conditioned eigenbasis, near-coincident spectra,
-        or the original Sylvester cancellation/residual guard. Populations refer
-        to the last retarded sample, no earlier than pulse start. No traces,
-        quadrature, sample-period factor or noise are constructed.
-        """
-        if not self._valid or pulse.envelope is not None:
-            return None
-        omega = 2 * np.pi * (pulse.frequency_ghz - model.reference_frequency_ghz)
+    def _drive_terms(self, omega: float) -> tuple[ComplexArray, ComplexArray] | None:
+        # The guarded solution depends only on this line and the exact carrier
+        # offset. Keep one successful solve across grids in this preparation.
+        key = np.float64(omega).tobytes()
+        if self._last_drive is not None and self._last_drive[0] == key:
+            return self._last_drive[1], self._last_drive[2]
         gap = self._lm[:, None] + 1j * omega - self._lq[None, :]
         if np.min(abs(gap)) < 1e-10:
             return None
@@ -107,6 +100,27 @@ class IntegratedLine:
         ):
             return None
         output_x = self._output @ y
+        self._last_drive = key, y, output_x
+        return y, output_x
+
+    def sums(
+        self, model: ReadoutModel, pulse: ReadoutPulse, grids: tuple[SampleGrid, ...]
+    ) -> tuple[RealArray, ComplexArray] | None:
+        """Return calibrated (reads, states, IQ) sums and final populations.
+
+        Only flat, uniformly sampled grids are supported. Return None for a
+        nonuniform grid, ill-conditioned eigenbasis, near-coincident spectra,
+        or the original Sylvester cancellation/residual guard. Populations refer
+        to the last retarded sample, no earlier than pulse start. No traces,
+        quadrature, sample-period factor or noise are constructed.
+        """
+        if not self._valid or pulse.envelope is not None:
+            return None
+        omega = 2 * np.pi * (pulse.frequency_ghz - model.reference_frequency_ghz)
+        terms = self._drive_terms(omega)
+        if terms is None:
+            return None
+        y, output_x = terms
         results = []
         for grid in grids:
             result = self._grid_sum(model, pulse, grid, omega, y, output_x)

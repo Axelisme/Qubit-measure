@@ -20,13 +20,12 @@ def chain_counts(
     histograms = [counts]
     for event, transition in enumerate(chain.transitions, start=1):
         rng = sampling_rng(identity, SamplingPurpose.EVENT_COUNTS, event)
-        following = np.zeros_like(counts)
-        for source in range(counts.shape[-1]):
-            following += rng.multinomial(
-                counts[..., source], transition[..., source, :]
-            )
-        histograms.append(following)
-        counts = following
+        # Consume the same stream source by source, then point by point in
+        # C order. Only the reduction over sources is shared.
+        source_counts = np.ascontiguousarray(np.moveaxis(counts, -1, 0))
+        probabilities = np.ascontiguousarray(np.moveaxis(transition, -2, 0))
+        counts = rng.multinomial(source_counts, probabilities).sum(axis=0)
+        histograms.append(counts)
     return cumulative_count_bins(tuple(histograms))
 
 

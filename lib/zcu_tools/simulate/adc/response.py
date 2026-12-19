@@ -10,6 +10,7 @@ from scipy.integrate import solve_ivp
 from ..baths import population_generator
 from ._constant import ConstantLine
 from ._time import adc_to_device_time_ns
+from ._trajectories import line_parameters
 from .model import ReadoutModel, RealArray, readonly_array, readout_model_key
 from .readout_batch import ConditionalSums, ReadoutBatch, ReadoutEvent
 from .request import (
@@ -46,17 +47,11 @@ class ConditionalReadout:
         self._sums: dict[
             tuple[object, ...], tuple[tuple[ReadoutPulse, ...], RealArray]
         ] = {}
-        self._v = np.sqrt(model.kappa_external_per_ns / 2)
-        self._scattering = self._v * np.exp(-1j * model.mismatch_phase_rad)
-        self._q = population_generator(model.rates_per_ns)
-        detuning = model.frequencies_ghz - model.reference_frequency_ghz
-        self._a = np.array(
-            [
-                np.diag(model.kappa_internal_per_ns / 2 + 2j * np.pi * f)
-                + np.outer(self._v, self._v)
-                for f in detuning
-            ]
+        self._a, self._v = line_parameters(model)
+        self._scattering = np.asarray(
+            self._v * np.exp(-1j * model.mismatch_phase_rad), dtype=np.complex128
         )
+        self._q = population_generator(model.rates_per_ns)
         self._constant_line = ConstantLine(self._q, self._a, self._v, self._scattering)
 
     def responses(self, batch: ReadoutBatch) -> ConditionalSums:
