@@ -294,9 +294,16 @@ def test_scroll_export_warning_without_moving_search_parameters(
         search_db = driver.observe(object_name="fluxdep.fit.search_db")
         assert search_db.fully_visible
 
-        driver.press_key(
-            Qt.Key.Key_Backtab, modifiers=Qt.KeyboardModifier.ShiftModifier
-        )
+        # The initial focus depends on the preceding UI interactions. Reach
+        # Export by keyboard, then follow its Tab stop into the receipt.
+        for _ in driver.visible().widgets:
+            if driver.focused_input().object_name == EXPORT:
+                break
+            driver.press_key(
+                Qt.Key.Key_Backtab, modifiers=Qt.KeyboardModifier.ShiftModifier
+            )
+        assert driver.focused_input().object_name == EXPORT
+        driver.press_key(Qt.Key.Key_Tab)
         viewport = driver.focused_input().bounds
         assert viewport is not None
         x, y, width, height = viewport
