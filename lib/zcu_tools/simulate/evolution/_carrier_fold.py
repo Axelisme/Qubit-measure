@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from hashlib import sha256
 from typing import NamedTuple
 
@@ -225,7 +226,6 @@ def _recipe(
     weight = weights[anchor]
     anchor_phase = float(np.angle(weight))
     derotate = weight.conjugate() / abs(weight)
-    angular_rate = 2 * np.pi * frequency
     terms = []
     for i, (line, coefficient) in enumerate(zip(lines, weights, strict=True)):
         if i == anchor:
@@ -236,9 +236,9 @@ def _recipe(
             other = line.track
             difference = other.phase_rad[point] - reference_phase
             if other.phase_reference_ns != reference_ns:
-                difference += angular_rate * float(
-                    reference_ns - other.phase_reference_ns
-                )
+                cycles = Fraction(frequency) * (reference_ns - other.phase_reference_ns)
+                # Remove whole cycles before rounding, even at a distant reference.
+                difference += 2 * np.pi * float(cycles - round(cycles))
             relative = complex(coefficient * derotate * np.exp(1j * difference))
         terms.append((line.port, relative))
     return tuple(terms), float(reference.phase_at_ns(start, point)) + anchor_phase
