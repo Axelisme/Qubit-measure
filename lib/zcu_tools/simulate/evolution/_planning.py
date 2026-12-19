@@ -131,10 +131,12 @@ def _tick_support(
     active: NDArray[np.bool_],
     start: NDArray[np.int64],
     end: NDArray[np.int64],
+    *,
+    start_ns: NDArray[np.float64] | None = None,
 ) -> _Support:
     return _Support(
         active,
-        clock.ns(np.where(active, start, 0)),
+        start_ns if start_ns is not None else clock.ns(np.where(active, start, 0)),
         clock.ns(np.where(active, end, 0)),
         (start, end),
     )
@@ -151,6 +153,7 @@ def _track_geometry(track: DriveTrack, plateau_cache: _PlateauCache) -> _TrackGe
             active,
             timing.start_ticks,
             timing.start_ticks + timing.duration_ticks,
+            start_ns=track.start_ns,  # Already checked against these ticks by DriveTrack.
         )
     plateaus = []
     for index, envelope in enumerate(track.envelopes):
@@ -203,24 +206,25 @@ def _exact_boundaries(
 ) -> _ExactBoundaries:
     """Attach source times to the merged geometry, rejecting lost event order."""
     values: _ExactBoundaries = {}
+    # Sweep points often share the same edges. Project each tick once per clock.
+    by_clock: dict[TimeBase, dict[int, Fraction]] = {}
     for track in tracks:
         clock = track.clock
         if clock is None:
             continue
-        tick_ns = clock.exact_ns(1)
+        times_by_tick = by_clock.setdefault(clock, {})
         for support in (track.pulse, *(p for p, _ in track.plateaus)):
             if support.ticks is None:
                 continue
-            for point in np.flatnonzero(support.active):
-                limit = batch.end_ns[point]
-                for times, ticks in zip(
-                    (support.start, support.end), support.ticks, strict=True
-                ):
+            for times, ticks in zip(
+                (support.start, support.end), support.ticks, strict=True
+            ):
+                for point in np.flatnonzero(support.active & (times <= batch.end_ns)):
                     time = float(times[point])
-                    if time > limit:
-                        continue
                     tick = int(ticks[point])
-                    exact = tick * tick_ns
+                    if tick not in times_by_tick:
+                        times_by_tick[tick] = clock.exact_ns(tick)
+                    exact = times_by_tick[tick]
                     if values.setdefault((int(point), time), exact) != exact:
                         raise ValueError(
                             f"distinct exact drive events share {time} ns at point {batch.points[point]}"
@@ -331,32 +335,35 @@ def _drive_row_coordinates(
     starts: NDArray[np.float64],
     exact: _ExactBoundaries,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    phase = track.phase_at_ns(starts, points)
     offset = np.maximum(starts - track.start_ns[points], 0)
     if not exact:
-        return phase, offset
+        return track.phase_at_ns(starts, points), offset
+
+    # Evaluate each row once, using its source time whenever one is known.
+    phase = np.empty_like(starts)
+    floating: list[int] = []
     reference = track.phase_reference_ns
     for row, (point, start) in enumerate(zip(points, starts, strict=True)):
         known = exact.get((int(point), float(start)))
         if known is None:
+            floating.append(row)
             continue
         frequency = track.frequency_ghz[point]
-        elapsed = known - reference
+        elapsed = known - reference if reference else known
+        elapsed_ns = float(elapsed)
         # On a long elapsed time, keep fractional cycles before forming radians.
-        if abs(float(elapsed) * frequency) > 2**20:
+        if abs(elapsed_ns * frequency) > 2**20:
             cycles = Fraction(float(frequency)) * elapsed
             phase[row] = track.phase_rad[point] + 2 * np.pi * float(
                 cycles - round(cycles)
             )
         else:
-            phase[row] = 2 * np.pi * frequency * float(elapsed) + track.phase_rad[point]
-        onset = (
-            exact.get((int(point), float(track.start_ns[point])))
-            if track.exact_timing is not None
-            else None
-        )
-        if onset is not None:
+            phase[row] = 2 * np.pi * frequency * elapsed_ns + track.phase_rad[point]
+        if track.exact_timing is not None and start != track.start_ns[point]:
+            onset = exact[int(point), float(track.start_ns[point])]
             offset[row] = float(known - onset)
+    if floating:
+        phase[floating] = track.phase_at_ns(starts[floating], points[floating])
     return phase, offset
 
 

@@ -299,12 +299,17 @@ def fold_row(
     if not removed:
         return len(original.tracks), tuple(groups)
 
-    kept = [slot for slot in range(len(original.tracks)) if slot not in removed]
+    count = len(original.tracks) - len(removed)
+    # Removing only trailing slots leaves every surviving index unchanged.
+    if min(removed) < count:
+        kept = [slot for slot in range(len(original.tracks)) if slot not in removed]
+        for array in columns:
+            array[row, :count] = array[row, kept]
+        slots = {old: new for new, old in enumerate(kept)}
+        groups = [
+            replace(group, slots=tuple(slots[slot] for slot in group.slots))
+            for group in groups
+        ]
     for array in columns:
-        array[row, : len(kept)] = array[row, kept]
-        array[row, len(kept) :] = -1 if array.dtype.kind == "i" else 0
-    slots = {old: new for new, old in enumerate(kept)}
-    return len(kept), tuple(
-        replace(group, slots=tuple(slots[slot] for slot in group.slots))
-        for group in groups
-    )
+        array[row, count:] = -1 if array.dtype.kind == "i" else 0
+    return count, tuple(groups)
