@@ -55,7 +55,9 @@ Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedS
 
 ## 條件均值與快路徑
 
-[`ConditionalReadout.responses`](response.py) 回 `(contents, reads, states, 2)` 無雜訊離散和，可另取 `(contents, reads, states, samples, 2)` traces。不乘 sample period、不抽布居或 noise。以一個 solver 服務同次 preparation，按完整模型、脈衝與格點鍵重用；opaque callback 按物件身分且須保持 deterministic。Integrated-only sums 與 field cache 分開。單一 carrier 的積分求解器只保留最近一筆通過守衛的驅動解，限同一條線、完全相同的載波偏移。各窗仍獨立檢查格點與計算解調。跨輪若需要重用，保留確定性的 `ConditionalSums`，不跨 preparation 留 solver 或 noisy IQ。
+[`ConditionalReadout.responses`](response.py) 回 `(contents, reads, states, 2)` 無雜訊離散和，可另取 `(contents, reads, states, samples, 2)` traces。不乘 sample period、不抽布居或 noise。以一個 solver 服務同次 preparation，按完整模型、脈衝與格點鍵重用；opaque callback 按物件身分且須保持 deterministic。Integrated-only sums 與 field cache 分開；跨輪若需要重用，保留確定性的 `ConditionalSums`，不跨 preparation 留 solver 或 noisy IQ。
+
+單一 carrier 的積分求解器只保留最近一筆通過守衛的驅動解，限同一條線、完全相同的載波偏移。每窗仍檢查格點。相對首樣點、間距、樣點數、載波偏移和解調偏移完全相同時，可重用散射的幾何和，限每個求解器 64 筆。絕對相位和接收校正另算。
 
 | 輸入 | 選路與拒收 |
 | --- | --- |

@@ -613,7 +613,7 @@ class ConditionalReadout:
             or np.min(probabilities.real) < -1e-8
         ):
             raise RuntimeError("readout produced invalid probabilities")
-        if not np.allclose(probabilities.sum(axis=0), 1, rtol=0, atol=1e-8):
+        if not np.all(np.abs(probabilities.sum(axis=0) - 1) <= 1e-8):
             raise RuntimeError("readout probabilities do not sum to one")
 
 

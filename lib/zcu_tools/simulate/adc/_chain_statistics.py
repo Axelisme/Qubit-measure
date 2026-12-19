@@ -48,4 +48,8 @@ def chain_conditional(
     states = np.take_along_axis(
         np.stack(bins.indices, axis=-2), events[..., :, None], axis=-2
     )
-    return np.take_along_axis(values, states[..., None], axis=-2)
+    # Gather each I/Q pair together. The selected states are local to each
+    # point/read row, so offset them before flattening the state axis.
+    rows = np.arange(states.size // states.shape[-1]).reshape(*states.shape[:-1], 1)
+    states += rows * values.shape[-2]
+    return np.take(values.reshape(-1, 2), states, axis=0)

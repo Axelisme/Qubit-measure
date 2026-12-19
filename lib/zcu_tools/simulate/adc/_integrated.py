@@ -78,11 +78,12 @@ class IntegratedLine:
         self._output = output @ um
         self._drive = self._im @ b @ uq
         self._last_drive: tuple[bytes, ComplexArray, ComplexArray] | None = None
+        self._scattered: dict[tuple[bytes, bytes, bytes, int], ComplexArray] = {}
 
     def _drive_terms(self, omega: float) -> tuple[ComplexArray, ComplexArray] | None:
         # The guarded solution depends only on this line and the exact carrier
         # offset. Keep one successful solve across grids in this preparation.
-        key = np.float64(omega).tobytes()
+        key = np.asarray(omega).tobytes()
         if self._last_drive is not None and self._last_drive[0] == key:
             return self._last_drive[1], self._last_drive[2]
         gap = self._lm[:, None] + 1j * omega - self._lq[None, :]
@@ -294,11 +295,24 @@ class IntegratedLine:
         y: ComplexArray,
         output_x: ComplexArray,
     ) -> ComplexArray:
+        # Only the validated relative lattice enters the two geometric sums.
+        # Absolute phase, calibration and edge populations still apply per grid.
+        key = (
+            np.asarray(omega).tobytes(),
+            np.asarray(nu).tobytes(),
+            np.array([times[0], step]).tobytes(),
+            len(times),
+        )
+        if key in self._scattered:
+            return self._scattered[key]
         gm = _geometric(self._lm + 1j * nu, float(times[0]), step, len(times))
         gq = _geometric(self._lq + 1j * (nu - omega), float(times[0]), step, len(times))
-        return np.asarray(
+        result = np.asarray(
             ((self._output * gm) @ y - output_x * gq) @ self._iq, dtype=np.complex128
         )
+        if len(self._scattered) < 64:
+            self._scattered[key] = result
+        return result
 
     def _grid_sum(
         self,
@@ -331,7 +345,9 @@ class IntegratedLine:
         phase = np.exp(1j * nu * (delay + pulse.start_ns) - 1j * grid.phase_rad)
         summed = np.zeros(len(self._q), dtype=np.complex128)
         active = elapsed[(elapsed >= 0) & (elapsed < duration)]
-        if len(active):
+        if nu == omega:
+            summed += len(active)
+        elif len(active):
             summed += _geometric(
                 np.array([1j * (nu - omega)]), float(active[0]), step, len(active)
             )[0]

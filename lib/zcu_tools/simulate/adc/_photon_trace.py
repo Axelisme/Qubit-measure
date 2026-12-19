@@ -231,7 +231,11 @@ def _vacuum_step(
     field = drive * _step_response(rates, elapsed)
     if active == len(times):
         return field
-    end_field = drive * _step_response(rates, np.array(stop - start))
+    end_field = (
+        field[active - 1]
+        if active and times[active - 1] == stop
+        else drive * _step_response(rates, np.array(stop - start))
+    )
     decay = np.exp(rates * (times[active:] - stop)[:, None, None])
     return np.concatenate((field, decay * end_field))
 
