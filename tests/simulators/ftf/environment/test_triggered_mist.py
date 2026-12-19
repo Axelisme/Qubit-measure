@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -17,6 +18,7 @@ from zcu_tools.simulate.adc import (
     jump_transfer,
 )
 from zcu_tools.simulate.boundary import TimelineTemplate
+from zcu_tools.simulate.numeric_cache import NumericCache
 from zcu_tools.simulators.ftf.config import parse_ftf
 from zcu_tools.simulators.ftf.environment import (
     FTFModelFacts,
@@ -201,7 +203,7 @@ def test_terminal_single_tone_is_independent_of_the_gain_sweep():
         np.testing.assert_array_equal(_read_populations(source, reverse)[1], expected)
 
 
-def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
+def _herald_plan() -> tuple[TimelineTemplate, FTFReadoutConfig]:
     base, readout = herald_template()
     herald, other, terminal, terminal_other = base.events
     terminal_start = tick_array(np.array([0.65, 0.65]))
@@ -240,6 +242,65 @@ def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
         ),
         duration_ticks=tick_array(np.full(2, 1.4)),
     )
+    return plan, readout
+
+
+@pytest.mark.parametrize("case", ["single", "herald", "untriggered"])
+@pytest.mark.parametrize("mode", ["integrated", "decimated"])
+def test_disk_reuse_preserves_every_seeded_sample(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case, mode
+) -> None:
+    if case == "single":
+        plan, readout = _terminal_template((0.0, 8.0))
+    else:
+        plan, readout = _herald_plan()
+        if case == "untriggered":
+            # Keep the bright pulse, but only trigger the terminal receiver.
+            plan = replace(plan, readouts=plan.readouts[1:])
+    acquire = request(mode, templates=(plan,))
+    numeric = _lossy_settings()
+    monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path))
+    # Identical samples would also pass if pre-screening skipped every table.
+    reads: list[bool] = []
+    lookup = NumericCache.get
+
+    def record(cache: NumericCache, key: bytes) -> bytes | None:
+        data = lookup(cache, key)
+        reads.append(data is not None)
+        return data
+
+    monkeypatch.setattr(NumericCache, "get", record)
+    outputs = []
+    for setting in ("off", "on", "on"):
+        monkeypatch.setenv("ZCU_TOOLS_SIM_CACHE", setting)
+        reads.clear()
+        with closing(
+            FTFSource(
+                numeric,
+                DeviceManager(),
+                soccfg=profile_soccfg("ftf"),
+                readout=readout,
+                engine=EngineDouble(),
+            )
+        ) as source:
+            result = source.open_acquire(acquire).sample_round(snapshot(), 0)
+            if isinstance(result, IntegratedRound):
+                raw = result.raw.materialize(acquire.reps, acquire.avg_level)
+                arrays = [
+                    result.statistics.state_counts,
+                    *(channel.sums for channel in result.statistics.channels),
+                    *(raw[channel] for channel in sorted(raw)),
+                ]
+            else:
+                arrays = [channel.iq for channel in result.channels]
+            outputs.append([array.tobytes() for array in arrays])
+        if setting == "on":
+            assert reads and all(hit == (len(outputs) == 3) for hit in reads)
+    assert outputs[0] == outputs[1] == outputs[2]
+
+
+def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
+    plan, readout = _herald_plan()
     numeric = _lossy_settings()
     board = profile_soccfg("ftf")
     with closing(

@@ -1,5 +1,6 @@
 """DC photon-induced transitions in a calibrated retained FTF basis."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -28,45 +29,117 @@ def mist_dc() -> tuple[physics.JointModel, tuple[physics.Resonator, physics.Reso
     return joint, resonators
 
 
-@pytest.mark.parametrize("cavity", [0, 1])
-def test_disk_table_reopens_without_republishing_and_extends_exactly(
-    mist_dc, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cavity: int
-) -> None:
-    joint, resonators = mist_dc
+@pytest.fixture
+def publications(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path))
     monkeypatch.setenv("ZCU_TOOLS_SIM_CACHE", "on")
-    # Identical rates alone cannot distinguish disk reuse from recomputation.
-    writes: list[bytes] = []
+    # Equal results cannot distinguish a hit from a new publication.
+    writes: list[tuple[NumericCache, bytes]] = []
     publish = NumericCache.put
 
     def record(cache: NumericCache, key: bytes, payload: bytes) -> None:
-        writes.append(key)
+        writes.append((cache, key))
         publish(cache, key, payload)
 
     monkeypatch.setattr(NumericCache, "put", record)
-    first = physics.PhotonTransitions.cached(joint, resonators, cavity, 64)
-    assert len(writes) == 1
-    restored = physics.PhotonTransitions.cached(joint, resonators, cavity, 64.0)
-    assert len(writes) == 1
-    counts = np.full((1, 24), 64.0)
-    dt = np.array([2100.0])
-    np.testing.assert_array_equal(
-        restored.transfer(counts, dt), first.transfer(counts, dt)
-    )
+    return writes
 
-    extended = physics.PhotonTransitions.cached(
-        joint, resonators, cavity, 1000, prefix=restored
-    )
-    reopened = physics.PhotonTransitions.cached(joint, resonators, cavity, 1000)
-    assert len(writes) == len(set(writes)) == 2
-    direct = physics.PhotonTransitions(joint, resonators, cavity, 1000)
-    for mean in (0, 4, 16, 64, 112, 113, 114, 256, 1000, 1001):
-        counts.fill(mean)
-        rates = direct.integrated_rates(counts, dt)
-        transfer = direct.transfer(counts, dt)
-        for table in (extended, reopened):
-            np.testing.assert_array_equal(table.integrated_rates(counts, dt), rates)
-            np.testing.assert_array_equal(table.transfer(counts, dt), transfer)
+
+@pytest.mark.parametrize("cavity", [0, 1])
+def test_disk_table_reopens_without_republishing_and_extends_exactly(
+    mist_dc, publications, cavity: int
+) -> None:
+    joint, resonators = mist_dc
+    cached = physics.PhotonTransitions.cached
+    levels = (4, 16, 64, 256, 1000)
+    prefix = None
+    ascending = {}
+    for level in levels:
+        ascending[level] = cached(joint, resonators, cavity, level, prefix=prefix)
+        prefix = cached(joint, resonators, cavity, float(level))
+    assert len(publications) == len(levels)
+    dt = np.array([2100.0])
+    for level in reversed(levels):
+        reopened = cached(joint, resonators, cavity, level)
+        direct = physics.PhotonTransitions(joint, resonators, cavity, level)
+        means = [0, level]
+        if level >= 256:
+            means.extend([112, 113, 114])
+        if level == 1000:
+            means.append(1001)
+        for mean in means:
+            counts = np.full((1, 24), float(mean))
+            rates = direct.integrated_rates(counts, dt)
+            transfer = direct.transfer(counts, dt)
+            for table in (ascending[level], reopened):
+                assert table.integrated_rates(counts, dt).tobytes() == rates.tobytes()
+                assert table.transfer(counts, dt).tobytes() == transfer.tobytes()
+    assert len(publications) == len(levels)
+
+
+def test_each_physical_input_separates_disk_tables(mist_dc, publications) -> None:
+    joint, pair = mist_dc
+    cached = physics.PhotonTransitions.cached
+    cached(joint, pair, 0, 4)
+    parameters = joint.parameters
+    for axis in range(3):
+        flux = joint.dc_flux.copy()
+        flux[axis] = np.nextafter(flux[axis], np.inf)
+        adjacent = physics.JointModel(
+            parameters, flux, temperature_k=joint.temperature_k
+        )
+        cached(adjacent, pair, 0, 4)
+    for params, temperature in (
+        (parameters, 0.051),
+        (replace(parameters, f1=replace(parameters.f1, q_cap=2e6)), 0.05),
+        (replace(parameters, retained_levels=23), 0.05),
+        (replace(parameters, g12_ghz=-parameters.g12_ghz), 0.05),
+    ):
+        other = physics.JointModel(params, joint.dc_flux, temperature_k=temperature)
+        cached(other, pair, 0, 4)
+    first, second = pair
+    cached(joint, (replace(first, frequency_ghz=7.18), second), 0, 4)
+    cached(joint, (first, replace(second, thermal_occupation=0.01)), 0, 4)
+    cached(joint, (second, first), 1, 4)
+    cached(joint, pair, 1, 4)
+    assert len({key for _, key in publications}) == 12
+    cached(joint, pair, 0, 4)
+    assert len(publications) == 12
+
+
+def test_bad_tier_cavity_or_prefix_fails_even_with_a_warm_target(
+    mist_dc, publications
+) -> None:
+    joint, pair = mist_dc
+    cached = physics.PhotonTransitions.cached
+    target = cached(joint, pair, 0, 16)
+    other = cached(joint, pair, 1, 4)
+    for cavity, tier in ((-1, 16), (2, 16), (0, 8), (0, np.inf)):
+        with pytest.raises(ValueError, match="cavity|tier"):
+            cached(joint, pair, cavity, tier)
+    for prefix in (target, other, physics.PhotonTransitions(joint, pair, 0, 8)):
+        with pytest.raises(ValueError, match="prefix"):
+            cached(joint, pair, 0, 16, prefix=prefix)
+    assert len(publications) == 2
+
+
+def test_invalid_table_with_intact_storage_checksum_is_replaced(
+    mist_dc, publications
+) -> None:
+    joint, pair = mist_dc
+    cached = physics.PhotonTransitions.cached
+    expected = cached(joint, pair, 0, 16)
+    ((store, key),) = publications
+    store.put(key, b"not a numerical table")
+    rebuilt = cached(joint, pair, 0, 16)
+    restored = cached(joint, pair, 0, 16)
+    assert len(publications) == 3
+    counts = np.full((1, 24), 15.0)
+    dt = np.array([2100.0])
+    for table in (rebuilt, restored):
+        np.testing.assert_array_equal(
+            table.transfer(counts, dt), expected.transfer(counts, dt)
+        )
 
 
 def test_photon_transfer_has_a_resolved_crossing_and_saturates_decay(mist_dc) -> None:
