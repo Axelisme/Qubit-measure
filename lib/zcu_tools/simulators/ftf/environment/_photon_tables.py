@@ -4,22 +4,23 @@ from collections import OrderedDict
 from math import isfinite
 
 from zcu_tools.simulators.ftf.physics import (
-    PHOTON_LIMIT,
+    PHOTON_CEILINGS,
     JointModel,
     JointParameters,
     PhotonTransitions,
     Resonator,
 )
 
-# Double the field amplitude between tiers; retain each tier used so that
-# choosing a table for a given peak never depends on sweep direction.
-_PHOTON_CEILINGS = (4.0, 16.0, 64.0, 256.0, PHOTON_LIMIT)
-
 
 class PhotonTableCache:
-    """Keep tables for the latest 1000 physical DC points, by cavity and ceiling."""
+    """Keep tables for the latest 1000 physical DC points, by cavity and ceiling.
 
-    def __init__(self) -> None:
+    Set fixed_losses only for sources configured without acquisition drift.
+    Only these sources may reuse a disk table on a memory miss.
+    """
+
+    def __init__(self, *, fixed_losses: bool) -> None:
+        self._fixed_losses = fixed_losses
         self._points: OrderedDict[
             tuple[JointParameters, bytes, float, tuple[Resonator, Resonator]],
             dict[tuple[int, float], PhotonTransitions],
@@ -44,7 +45,7 @@ class PhotonTableCache:
                 "expected cavity index 0 or 1 and a finite nonnegative photon ceiling"
             )
         ceiling = next(
-            (n for n in _PHOTON_CEILINGS if n >= max_photons), _PHOTON_CEILINGS[-1]
+            (n for n in PHOTON_CEILINGS if n >= max_photons), PHOTON_CEILINGS[-1]
         )
         key = (
             joint.parameters,
@@ -60,10 +61,13 @@ class PhotonTableCache:
                 (tier for index, tier in tables if index == cavity and tier < ceiling),
                 default=0.0,
             )
-            if lower:
-                entry = tables[cavity, lower].extended(
-                    joint, resonators, cavity, ceiling
+            prefix = tables[cavity, lower] if lower else None
+            if self._fixed_losses:
+                entry = PhotonTransitions.cached(
+                    joint, resonators, cavity, ceiling, prefix=prefix
                 )
+            elif prefix is not None:
+                entry = prefix.extended(joint, resonators, cavity, ceiling)
             else:
                 entry = PhotonTransitions(joint, resonators, cavity, ceiling)
             tables[table_key] = entry
