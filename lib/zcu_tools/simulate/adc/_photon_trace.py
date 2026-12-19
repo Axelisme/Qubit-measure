@@ -99,10 +99,7 @@ def flat_photon_traces(
     )
     rates = modes.eigenvalues[None, None]
     shifted = rates + 1j * omega
-    response = np.broadcast_to(on, (*times.shape, *rates.shape[-2:])).astype(
-        np.complex128
-    )
-    np.divide(np.expm1(shifted * on), shifted, out=response, where=shifted != 0)
+    response = _step_response(shifted, on)
     drive = (modes.inverse @ coupling[:, None])[..., 0]
     amplitude = np.array([p.amplitude for p in pulses])[:, None, None, None]
     values = response * drive * amplitude * np.exp(rates * off)
@@ -227,11 +224,17 @@ def _modal_terms(
         if not np.any(incident):
             continue
         shifted = rates + 1j * omega
-        # expm1(x*t)/x retains the short-time limit and extends to t at x=0.
-        response = np.broadcast_to(t, decay.shape).astype(np.complex128)
-        np.divide(np.expm1(shifted * t), shifted, out=response, where=shifted != 0)
+        response = _step_response(shifted, t)
         forced += (incident[:, None, None] * np.exp(-1j * omega * t)) * drive * response
     return decay, forced
+
+
+def _step_response(shifted: ComplexArray, elapsed: RealArray) -> ComplexArray:
+    # expm1(x*t)/x retains the short-time limit and extends to t at x=0.
+    numerator = np.expm1(shifted * elapsed)
+    response = np.broadcast_to(elapsed, numerator.shape).astype(np.complex128)
+    np.divide(numerator, shifted, out=response, where=shifted != 0)
+    return response
 
 
 def _augmented_trace(

@@ -4,6 +4,7 @@ from collections import OrderedDict
 from math import isfinite
 
 from zcu_tools.simulators.ftf.physics import (
+    PHOTON_LIMIT,
     JointModel,
     JointParameters,
     PhotonTransitions,
@@ -12,7 +13,7 @@ from zcu_tools.simulators.ftf.physics import (
 
 # Double the field amplitude between tiers; retain each tier used so that
 # choosing a table for a given peak never depends on sweep direction.
-_PHOTON_CEILINGS = (4.0, 16.0, 64.0, 256.0, 1000.0)
+_PHOTON_CEILINGS = (4.0, 16.0, 64.0, 256.0, PHOTON_LIMIT)
 
 
 class PhotonTableCache:

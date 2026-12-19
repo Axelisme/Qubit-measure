@@ -12,12 +12,14 @@ from zcu_tools.simulate.adc import (
     ADCRawShots,
     ProjectionChain,
     ProjectionReadout,
+    ReadoutPulse,
     cavity_photons,
     jump_transfer,
 )
 from zcu_tools.simulate.boundary import TimelineTemplate
 from zcu_tools.simulators.ftf.config import parse_ftf
 from zcu_tools.simulators.ftf.environment import (
+    FTFModelFacts,
     FTFReadoutConfig,
     FTFSource,
     plan_template,
@@ -114,6 +116,33 @@ def _read_populations(source: FTFSource, plan: TimelineTemplate) -> NDArray[np.f
     return readout.populations[0][:, 0]
 
 
+def _reference_transfer(
+    facts: FTFModelFacts,
+    tables: tuple[PhotonTransitions, PhotonTransitions],
+    tones: tuple[ReadoutPulse, ...],
+    interval: tuple[float, float],
+) -> NDArray[np.float64]:
+    # A 1/32 ns midpoint grid resolves the drive beat and the residual field.
+    start, stop = interval
+    edges = np.linspace(start, stop, round((stop - start) * 32) + 1)
+    widths = np.diff(edges)
+    photons = cavity_photons(facts.readout, tones, edges[:-1] + widths / 2)
+    r1, r2 = tables
+    rates = r1.integrated_rates(photons[..., 0], widths) + r2.integrated_rates(
+        photons[..., 1], widths
+    )
+    return transfer_from_rates(rates)
+
+
+def _reference_tables(
+    facts: FTFModelFacts,
+) -> tuple[PhotonTransitions, PhotonTransitions]:
+    return (
+        PhotonTransitions(facts.joint, facts.resonators, 0, 1000.0),
+        PhotonTransitions(facts.joint, facts.resonators, 1, 1000.0),
+    )
+
+
 def test_comparable_mux_fields_match_coherent_ringdown():
     template_plan, config = _terminal_template((25.0, 25.0), second_tone=True)
     numeric = _lossy_settings()
@@ -138,21 +167,11 @@ def test_comparable_mux_fields_match_coherent_ringdown():
         readout=config,
         facts=facts,
     )
-    tables = [
-        PhotonTransitions(facts.joint, facts.resonators, i, 1000.0) for i in range(2)
+    tables = _reference_tables(facts)
+    expected = [
+        _reference_transfer(facts, tables, tones, (0.0, 750.0))[0]
+        for tones in plan.terminal_pulses
     ]
-    # Fine midpoint quadrature of the joint analytic field, including its
-    # ringdown through the common readout midpoint at 750 ns.
-    edges = np.linspace(0.0, 750.0, 24001)
-    widths = np.diff(edges)
-    expected = []
-    for tones in plan.terminal_pulses:
-        photons = cavity_photons(facts.readout, tones, edges[:-1] + widths / 2)
-        r1, r2 = tables
-        rates = r1.integrated_rates(photons[..., 0], widths) + r2.integrated_rates(
-            photons[..., 1], widths
-        )
-        expected.append(transfer_from_rates(rates)[0])
     np.testing.assert_allclose(actual, expected, atol=3e-4, rtol=0)
     # The incoherent sum can be close in absolute population, but predicts
     # no effect from reversing one tone's phase. Resolve the phase contrast.
@@ -213,7 +232,7 @@ def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
         readouts=(
             replace(
                 both,
-                samples=650,
+                samples=550,
                 trigger_ticks=triggers,
                 frequency_mhz=np.tile([6200.0, 6000.0], (2, 1)),
             ),
@@ -222,15 +241,17 @@ def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
         duration_ticks=tick_array(np.full(2, 1.4)),
     )
     numeric = _lossy_settings()
+    board = profile_soccfg("ftf")
     with closing(
         FTFSource(
             numeric,
             DeviceManager(),
-            soccfg=profile_soccfg("ftf"),
+            soccfg=board,
             readout=readout,
             engine=EngineDouble(),
         )
     ) as source:
+        facts = source.model_facts(snapshot())
         result = source.open_acquire(request(templates=(plan,))).sample_round(
             snapshot(), 0
         )
@@ -245,3 +266,27 @@ def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
     dc_only = chain.initial @ jump_transfer(chain.rates_per_ns, 650.0)
     np.testing.assert_array_equal(at_next_read[0], dc_only[0])
     assert np.max(np.abs(at_next_read[1] - dc_only[1])) > 1e-4
+
+    # The 550 samples end at 549 ns, not at the next read 101 ns later.
+    (free_ns,) = chain.free_ns
+    np.testing.assert_allclose(free_ns, [650.0, 549.0], atol=1e-10, rtol=0)
+    planned = plan_template(
+        numeric,
+        snapshot(),
+        plan,
+        time_base=TIME_BASE,
+        soccfg=board,
+        readout=readout,
+        facts=facts,
+    )
+    tail = _reference_transfer(
+        facts,
+        _reference_tables(facts),
+        planned.projective_reads[1][0].pulses,
+        (274.5, 650.0),
+    )
+    rates = chain.rates_per_ns
+    at_window_end = jump_transfer(rates, 549.0) @ tail @ jump_transfer(rates, 101.0)
+    at_next_start = jump_transfer(rates, 650.0) @ tail
+    assert np.max(np.abs(at_window_end - at_next_start)) > 3e-4
+    np.testing.assert_allclose(transition[1], at_window_end, atol=3e-4, rtol=0)

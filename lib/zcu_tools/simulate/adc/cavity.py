@@ -141,7 +141,8 @@ def cavity_flat_photons(
         raise ValueError("expected flat pulses from zero and sorted query rows")
     if times.shape[1] == 0:
         return np.empty((*times.shape, len(model.state_labels), model.cavity_count))
-    near = replace(model, reference_frequency_ghz=pulses[0].frequency_ghz)
+    # Use a frame fixed by the model, not by batch membership or order.
+    near = replace(model, reference_frequency_ghz=float(model.frequencies_ghz[0, 0]))
     photons = flat_photon_traces(near, pulses, times)
     if photons is not None:
         return photons

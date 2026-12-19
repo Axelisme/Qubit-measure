@@ -4,19 +4,19 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg import expm
 from scipy.optimize import linear_sum_assignment
 
+from zcu_tools.simulate.adc import jump_transfer
 from zcu_tools.simulate.baths import H_OVER_K, BathSource, PurcellLoss, bath_spectrum
 
 from .model import JointModel
-from .parameters import Resonator
+from .parameters import JointParameters, Resonator
 
 RealArray = NDArray[np.float64]
 Matrix = NDArray[np.complex128]
 IndexArray = NDArray[np.intp]
 
-_PHOTON_LIMIT = 1000.0
+PHOTON_LIMIT = 1000.0
 _AMPLITUDE_STEP = 0.5  # sqrt(n) has approximately constant shot-noise spread.
 _PERIOD_STEPS = 12
 _SUZUKI_WEIGHT = 1 / (4 - 4 ** (1 / 3))
@@ -31,8 +31,20 @@ _SUZUKI = (
 
 def _amplitude_grid(max_photons: float) -> RealArray:
     padded = max_photons + 5 * np.sqrt(max_photons)
-    steps = int(np.ceil(np.sqrt(min(padded, _PHOTON_LIMIT)) / _AMPLITUDE_STEP))
-    return np.minimum(np.arange(steps + 1) * _AMPLITUDE_STEP, np.sqrt(_PHOTON_LIMIT))
+    steps = int(np.ceil(np.sqrt(min(padded, PHOTON_LIMIT)) / _AMPLITUDE_STEP))
+    return np.minimum(np.arange(steps + 1) * _AMPLITUDE_STEP, np.sqrt(PHOTON_LIMIT))
+
+
+def _table_inputs(
+    joint: JointModel, resonators: tuple[Resonator, Resonator], cavity: int
+) -> tuple[JointParameters, bytes, float, tuple[Resonator, Resonator], int]:
+    return (
+        joint.parameters,
+        joint.dc_flux.tobytes(),
+        joint.temperature_k,
+        resonators,
+        cavity,
+    )
 
 
 @dataclass(frozen=True)
@@ -224,7 +236,7 @@ class _Crossings:
         centers = np.tile(self.centers, 2)
         states = integrated.shape[0]
         n = trace.photons[:, source]
-        bounded = np.minimum(n, _PHOTON_LIMIT)
+        bounded = np.minimum(n, PHOTON_LIMIT)
         owned = np.abs(bounded - centers) <= 3 * np.sqrt(bounded)
         affected = np.any(owned, axis=0)
         if np.any(affected):
@@ -246,7 +258,7 @@ class _Crossings:
             * np.exp(-0.5 * ((n - centers) / std) ** 2)
             / (np.sqrt(2 * np.pi) * std)
         )
-        exchange[(n == 0) | (n > _PHOTON_LIMIT)] = 0
+        exchange[(n == 0) | (n > PHOTON_LIMIT)] = 0
         np.add.at(integrated, (source, target), trace.durations_ns @ exchange)
 
 
@@ -359,10 +371,12 @@ class PhotonTransitions:
         max_photons: float,
         prefix: "PhotonTransitions | None",
     ) -> None:
+        self._inputs = _table_inputs(joint, resonators, cavity)
+        self._max_photons = max_photons
         amplitudes = _amplitude_grid(max_photons)
         self._photon_grid = amplitudes**2
-        if amplitudes[-1] == np.sqrt(_PHOTON_LIMIT):
-            self._photon_grid[-1] = _PHOTON_LIMIT
+        if amplitudes[-1] == np.sqrt(PHOTON_LIMIT):
+            self._photon_grid[-1] = PHOTON_LIMIT
         if prefix is None:
             energy, vectors = joint.eigensystem(joint.dc_flux)
             (coupling,) = joint.readout_couplings_ghz(
@@ -404,9 +418,22 @@ class PhotonTransitions:
     ) -> "PhotonTransitions":
         """Build a higher cache tier for the same DC model and physical cavity.
 
-        The environment ensures the DC key and cavity match. The returned
-        table shares the drive and copies prefix rows; this table is unchanged.
+        The returned table shares the drive and copies prefix rows; this table
+        is unchanged. A different cavity, resonator pair, circuit parameters,
+        DC flux or temperature raises ValueError. A nonfinite requested ceiling,
+        a ceiling above 1000 photons, or one that does not extend the existing
+        padded grid also raises ValueError.
         """
+        if _table_inputs(joint, resonators, cavity) != self._inputs:
+            raise ValueError("extension requires identical DC and cavity inputs")
+        if (
+            not np.isfinite(max_photons)
+            or not self._max_photons < max_photons <= PHOTON_LIMIT
+            or len(_amplitude_grid(max_photons)) <= len(self._photon_grid)
+        ):
+            raise ValueError(
+                "extension must add photon grid points within the table limit"
+            )
         extended = PhotonTransitions.__new__(PhotonTransitions)
         extended._build(joint, resonators, cavity, max_photons, self)
         return extended
@@ -466,13 +493,13 @@ class PhotonTransitions:
             )
         peak = float(photons.max(initial=0))
         grid = self._photon_grid
-        if min(peak, _PHOTON_LIMIT) > grid[-1]:
+        if min(peak, PHOTON_LIMIT) > grid[-1]:
             raise ValueError("photon count exceeds the padded transition table")
         if peak == 0 or not np.any(durations_ns):
             return np.zeros((len(photons), self._states, self._states))
         # The tabulated decay is even in drive amplitude. Interpolate in
         # photons so that the first interval has the quadratic weak-drive limit.
-        positions = np.minimum(photons, _PHOTON_LIMIT)
+        positions = np.minimum(photons, PHOTON_LIMIT)
         high = np.clip(np.searchsorted(grid, positions), 1, len(grid) - 1)
         low = high - 1
         fraction = (positions - grid[low]) / (grid[high] - grid[low])
@@ -480,8 +507,13 @@ class PhotonTransitions:
         integrated = trace.integrated_decay(self._decay)
         if len(self._crossings.left):
             for p, row in enumerate(integrated):
+                # Trailing padding must not change the quadrature reduction.
+                widths = np.trim_zeros(durations_ns[p], trim="b")
+                end = len(widths)
                 self._crossings.add_integrated(
-                    _RateTrace(photons[p], durations_ns[p], low[p], fraction[p]),
+                    _RateTrace(
+                        photons[p, :end], widths, low[p, :end], fraction[p, :end]
+                    ),
                     self._decay,
                     row,
                 )
@@ -501,28 +533,7 @@ def transfer_from_rates(rates: RealArray) -> RealArray:
     ValueError. All-zero rates give the exact identity matrix.
     """
     rates = np.asarray(rates, dtype=np.float64)
-    if (
-        rates.ndim != 2
-        or not len(rates)
-        or rates.shape[0] != rates.shape[1]
-        or not np.isfinite(rates).all()
-        or np.any(rates < 0)
-        or np.any(rates.diagonal() != 0)
-    ):
-        raise ValueError(
-            "integrated rates must be finite, nonnegative and square with zero diagonal"
-        )
-    if not np.any(rates):
-        return np.eye(len(rates))
-    outgoing = rates.sum(axis=1)
-    if not np.isfinite(outgoing).all():
-        raise ValueError("integrated outgoing rates must be finite")
-    generator = rates - np.diag(outgoing)
-    transfer = np.asarray(expm(generator), dtype=np.float64)
-    if not np.isfinite(transfer).all() or np.any(transfer < -1e-12):
+    transfer = jump_transfer(rates.T, 1.0)
+    if not np.isfinite(transfer).all():
         raise ValueError("photon-induced generator produced invalid probabilities")
-    transfer = np.maximum(transfer, 0)
-    row_totals = transfer.sum(axis=1, keepdims=True)
-    if np.any(row_totals == 0):
-        raise ValueError("photon-induced generator produced an empty probability row")
-    return transfer / row_totals
+    return transfer

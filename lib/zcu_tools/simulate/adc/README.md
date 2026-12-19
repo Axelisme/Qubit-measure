@@ -86,7 +86,7 @@ Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedS
 
 ### Projection chain sampling
 
-[`ProjectionChain`](projection.py) 收首次布居、方向率、自由時間與控制後轉移表；各欄形狀、索引順序與單讀約定見 docstring。ADC 用 [`jump_transfer`](_jump_transfer.py) 算自由時間的閉式轉移，再乘控制後轉移表，得到 `chain.transitions`。逐發準備要求各 ADC 模型的方向率與鏈相同。
+[`ProjectionChain`](projection.py) 收首次布居、方向率、自由時間與續接轉移表；各欄形狀、索引順序與單讀約定見 docstring。ADC 用 [`jump_transfer`](_jump_transfer.py) 算自由時間的閉式轉移，再乘續接轉移表，得到 `chain.transitions`。逐發準備要求各 ADC 模型的方向率與鏈相同。
 
 `free_ns` 從事件的布居起點（擁有該狀態的讀出起點）算到環境提供的續算交界。交界通常是第一個控制，FTF 的非零未觸發腔音也可提前交界。不需續算時算到下一讀起點。逐發 raw 和 trace 從路徑起點耗用這段自由時間，最多到讀窗終點。讀窗橫跨兩個 block 時，路徑可能從較早的脈衝起算，因此窗內末段的跳躍可能不續接；自由時間的總長不變。ADC 用閉式轉移補完剩餘自由時間，再抽下一讀的起始態。該次 IQ 仍用不含控制的路徑。不觀測就不抽事件內跳躍，改用整段轉移表。在相同取樣身分下，續接不改第一讀的起始態、跳躍路徑或含雜訊 IQ。最後一讀不計算續接。改換逐發表示法時，必須保留各讀配對後的 joint I/Q 分佈，不能只保留各讀的邊際。
 

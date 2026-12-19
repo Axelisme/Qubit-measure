@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import ReadoutModel, ReadoutPulse, cavity_photons
 from zcu_tools.simulate.adc.cavity import cavity_flat_photons
-from zcu_tools.simulators.ftf.environment._photon_mist import PHOTON_LIMIT
+from zcu_tools.simulators.ftf.physics import PHOTON_LIMIT
 
 
 def _integration_edges(
@@ -81,7 +81,6 @@ def photon_bins(
     *,
     initial_field: NDArray[np.complex128] | None = None,
     split_ns: float | None = None,
-    resolve_bright: bool = False,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], int]:
     """Return midpoint photons (bin, state, cavity), ns widths and split index.
 
@@ -89,41 +88,54 @@ def photon_bins(
     A shared initial field at the span start is optional; None means vacuum.
     If split_ns is within the span, no bin straddles it; otherwise the
     index is clamped to the span. With no split all bins are before it.
-    Above the photon-table limit the seed grid suffices unless this trace
-    will be rescaled to weaker drives (`resolve_bright`). For a window-split
-    read, well-separated simultaneous flat tones from vacuum add as photons.
+    Above the photon-table limit the seed grid suffices. For a window-split
+    read, well-separated simultaneous flat tones from vacuum add as photons
+    only if the sum of the weaker field amplitudes is small on the seed grid.
     A supplied initial field always retains coherent propagation. Invalid
     fields or pulse data fail in cavity_photons.
     """
     start, _ = span
     linewidth = float(np.max(model.kappa_external_per_ns + model.kappa_internal_per_ns))
-    separate = (
+
+    def tone_photons(
+        pulse: ReadoutPulse, times: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
+        return cavity_photons(model, (pulse,), times, initial_time_ns=start)
+
+    seed_photons = None
+    edges = None
+    if (
         split_ns is not None
         and initial_field is None
         and _separate_tones(pulses, linewidth)
-    )
-    edges = _integration_edges(
-        pulses, span, linewidth, split_ns, resolve_beats=not separate
-    )
-
-    def sample(times: NDArray[np.float64]) -> NDArray[np.float64]:
-        if not separate:
-            return cavity_photons(model, pulses, times, initial_field, start)
-        photons = cavity_photons(model, (pulses[0],), times, initial_time_ns=start)
-        for pulse in pulses[1:]:
-            photons += cavity_photons(model, (pulse,), times, initial_time_ns=start)
-        return photons
+    ):
+        edges = _integration_edges(
+            pulses, span, linewidth, split_ns, resolve_beats=False
+        )
+        seed = np.stack([tone_photons(pulse, edges) for pulse in pulses])
+        amplitudes = np.sqrt(seed)
+        # The shutoff boundary samples the residual fields before they decay.
+        # During the drive, fast beats average out between seed samples.
+        if np.all(amplitudes.sum(axis=0) - amplitudes.max(axis=0) <= 0.5):
+            seed_photons = seed.sum(axis=0)
+    separate = seed_photons is not None
+    if seed_photons is None or edges is None:
+        edges = _integration_edges(pulses, span, linewidth, split_ns)
+        seed_photons = cavity_photons(model, pulses, edges, initial_field, start)
 
     refined = _refined_edges(
-        edges,
-        np.sqrt(sample(edges)),
-        resolve_bright=resolve_bright,
-        amplitude_step=0.125 if separate else 0.5,
+        edges, np.sqrt(seed_photons), amplitude_step=0.125 if separate else 0.5
     )
     durations = np.diff(refined)
     # Distinct bins may round to the same midpoint at a coincident boundary.
     times, index = np.unique(refined[:-1] + durations / 2, return_inverse=True)
-    photons = sample(times)[index]
+    if separate:
+        combined = tone_photons(pulses[0], times)
+        for pulse in pulses[1:]:
+            combined += tone_photons(pulse, times)
+    else:
+        combined = cavity_photons(model, pulses, times, initial_field, start)
+    photons = combined[index]
     split = (
         len(durations)
         if split_ns is None
@@ -148,7 +160,7 @@ def flat_photon_bins(
             model, pulses, np.broadcast_to(edges, (len(pulses), len(edges)))
         )
     )
-    refined = [_refined_edges(edges, row, resolve_bright=False) for row in amplitudes]
+    refined = [_refined_edges(edges, row) for row in amplitudes]
     padded = np.full((len(pulses), max(map(len, refined))), stop)
     for i, row in enumerate(refined):
         padded[i, : len(row)] = row
@@ -162,18 +174,16 @@ def _refined_edges(
     edges: NDArray[np.float64],
     amplitudes: NDArray[np.float64],
     *,
-    resolve_bright: bool,
     amplitude_step: float = 0.5,
 ) -> NDArray[np.float64]:
     # Since n = |alpha|², a half unit in sqrt(n) is about one Poisson standard
     # deviation in n. Use a quarter of that on a transient-only mux grid.
     change = np.abs(np.diff(amplitudes, axis=0))
-    if not resolve_bright:
-        # Keep the original transient and beat grid. Skip extra subdivision
-        # only when both endpoints are above the table with a margin at least
-        # as large as the observed field change. Resolve threshold passages.
-        nearer = np.minimum(amplitudes[:-1], amplitudes[1:])
-        change[nearer >= np.sqrt(PHOTON_LIMIT) + change] = 0
+    # Keep the original transient and beat grid. Skip extra subdivision
+    # only when both endpoints are above the table with a margin at least
+    # as large as the observed field change. Resolve threshold passages.
+    nearer = np.minimum(amplitudes[:-1], amplitudes[1:])
+    change[nearer >= np.sqrt(PHOTON_LIMIT) + change] = 0
     changes = np.max(change, axis=(1, 2))
     subdivisions = np.maximum(1, np.ceil(changes / amplitude_step)).astype(np.int64)
     added = [

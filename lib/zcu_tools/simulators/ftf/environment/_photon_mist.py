@@ -6,13 +6,16 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.simulators.ftf.environment.template import FTFModelFacts
-from zcu_tools.simulators.ftf.physics import JointModel, PhotonTransitions, Resonator
+from zcu_tools.simulators.ftf.physics import (
+    PHOTON_LIMIT,
+    JointModel,
+    PhotonTransitions,
+    Resonator,
+)
 
 PhotonTableLookup = Callable[
     [JointModel, tuple[Resonator, Resonator], int, float], PhotonTransitions
 ]
-
-PHOTON_LIMIT = 1000.0
 
 # Empirical margin from 968 traces across 11 flux points and both cavities.
 # Not a bound: untested weak drives near one-photon resonances can still miss.
@@ -92,7 +95,9 @@ class PhotonMist:
             trace = photons[..., cavity]
             groups: dict[PhotonTransitions, list[int]] = {}
             for i, (row, widths) in enumerate(zip(trace, durations_ns, strict=True)):
-                if self.needs_table(cavity, row, widths):
+                # Padding must not change the weak-drive quadrature.
+                widths = np.trim_zeros(widths, trim="b")
+                if self.needs_table(cavity, row[: len(widths)], widths):
                     table = self._lookup(
                         facts.joint,
                         facts.resonators,
@@ -110,14 +115,11 @@ class PhotonMist:
         self,
         photons: NDArray[np.float64],
         durations_ns: NDArray[np.float64],
-        *,
-        covering_peaks: tuple[float, float] = (0.0, 0.0),
     ) -> NDArray[np.float64]:
         """Sum the extra integrated rates for (time, DC state, cavity) photons.
 
         Each width in durations_ns is in ns. Returns a square dimensionless
         [source, target] matrix with zero diagonal, without bare DC rates.
-        Optional covering peaks reuse the same grid across a group of traces.
         """
         facts = self._facts
         states = len(facts.readout.state_labels)
@@ -125,9 +127,7 @@ class PhotonMist:
         for cavity in range(2):
             trace = photons[:, :, cavity]
             if self.needs_table(cavity, trace, durations_ns):
-                peak = min(
-                    max(float(trace.max()), covering_peaks[cavity]), PHOTON_LIMIT
-                )
+                peak = min(float(trace.max()), PHOTON_LIMIT)
                 table = self._lookup(facts.joint, facts.resonators, cavity, peak)
                 rates += table.integrated_rates(trace, durations_ns)
         return rates
