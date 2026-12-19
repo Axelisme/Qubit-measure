@@ -75,7 +75,8 @@ class RawLine:
     """Noiseless propagator inputs for one fixed model in a raw batch.
 
     a and v are the per-state cavity generators and the port coupling.
-    scattering includes the per-cavity mismatch phase. Only a flat, single-ADC
+    scattering includes the per-cavity mismatch phase. real_gain is set only
+    for an unrotated float64 receiver with no offset. Only a flat, single-ADC
     batch shares this object between observers. General observers own theirs.
     """
 
@@ -90,6 +91,15 @@ class RawLine:
                 + np.outer(self.v, self.v)
                 for detuning in model.frequencies_ghz - model.reference_frequency_ghz
             ]
+        )
+        receiver = model.receiver
+        self.real_gain = (
+            float(receiver.gain)
+            if type(receiver.gain) in (float, np.float64)
+            and type(receiver.phase_rad) in (float, np.float64)
+            and receiver.phase_rad == 0
+            and not receiver.offset.any()
+            else None
         )
         self._lock = Lock()
         self._driven: dict[tuple[type, bytes], DrivenCoupling] = {}

@@ -768,6 +768,30 @@ def _draw_flat_integrals(drive, prefixes, initial, window, rates, rng):
     return steps, jumped, output
 
 
+@warmup_njit(
+    "(Tuple(_FLAT_DRIVE), Tuple((_FLAT_MODES, UniTuple(_FLAT_GRID, 1), "
+    "float64[:, ::1], float64)), *_DRAW_INPUTS)",
+    nogil=True,
+)
+def _draw_unrotated(drive, read, initial, window, rates, rng):
+    """Gather calibrated vacuum means and apply a real gain to jumped sums."""
+    modes, tables, means, gain = read
+    steps, jumped, sums = _draw_flat_integrals(
+        drive, (modes, tables), initial, window, rates, rng
+    )
+    values = np.empty((len(initial), 1, 2), np.float64)
+    for shot, state in enumerate(initial):
+        values[shot, 0, 0] = means[state, 0]
+        values[shot, 0, 1] = means[state, 1]
+    for index, shot in enumerate(jumped):
+        value = sums[0, index]
+        if not np.isfinite(value):
+            raise RuntimeError("readout paths produced nonfinite fields")
+        values[shot, 0, 0] = value.real * gain
+        values[shot, 0, 1] = -value.imag * gain
+    return steps, jumped, values
+
+
 class FlatRawPaths(VacuumFields):
     """One eligible event/content's deterministic flat raw plan.
 
@@ -941,13 +965,16 @@ class FlatRawPaths(VacuumFields):
         rng: np.random.Generator,
     ) -> tuple[RealArray, JumpPaths, NDArray[np.int64]]:
         """Draw paths and return noiseless (shot, read, IQ) and jumped shot indices."""
+        drive = self.a, self.v, self.drive, self.couplings[0]
+        window = float(self.start), end
+        if len(self.tables) == 1 and self.line.real_gain is not None:
+            read = self.modes, self.tables, self.means[0], self.line.real_gain
+            steps, jumped, values = _draw_unrotated(
+                drive, read, initial, window, rates, rng
+            )
+            return values, JumpPaths(initial, self.start, tuple(steps)), jumped
         steps, jumped, outgoing = _draw_flat_integrals(
-            (self.a, self.v, self.drive, self.couplings[0]),
-            (self.modes, self.tables),
-            initial,
-            (float(self.start), end),
-            rates,
-            rng,
+            drive, (self.modes, self.tables), initial, window, rates, rng
         )
         paths = JumpPaths(initial, self.start, tuple(steps))
         values = (

@@ -298,8 +298,15 @@ def _shot_arrays(
         )
         if traces and len(set(counts)) != 1:
             raise ValueError("trace reads of one ADC must have equal sample counts")
-        shape = (points_count, prepared.reps, len(counts))
-        output[channel] = np.zeros((*shape, *((counts[0],) if traces else ()), 2))
+        if traces:
+            output[channel] = np.zeros(
+                (points_count, prepared.reps, len(counts), counts[0], 2)
+            )
+        else:
+            # Both the path and noise passes write a complete read at a time.
+            # Keep shots contiguous within each read, without changing axes.
+            reads = np.zeros((len(counts), points_count, prepared.reps, 2))
+            output[channel] = reads.transpose(1, 2, 0, 3)
         _fill_empty_events(batch, output[channel], traces=traces)
     return output
 
@@ -364,6 +371,8 @@ def _build_event_plans(
 
 
 @warmup_njit(
+    "(float64[:, :, :, :], none, float64[::1], int64[::1], int64[::1], int64)",
+    "(float64[:, :, :, :], float64[:, :, :, :], float64[::1], int64[::1], int64[::1], int64)",
     "(float64[:, :, :, ::1], none, float64[::1], int64[::1], int64[::1], int64)",
     "(float64[:, :, :, ::1], float64[:, :, :, ::1], float64[::1], int64[::1], int64[::1], int64)",
     nogil=True,
