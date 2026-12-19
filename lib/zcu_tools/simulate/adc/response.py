@@ -146,12 +146,7 @@ class ConditionalReadout:
         )
         self._batch_integrated(solver, batch, model_key)
         events = tuple(content[0] for content in batch.events)
-        times_by_content = [
-            event.grids[0].times_ns
-            if len(event.grids) == 1
-            else np.unique(np.concatenate([g.times_ns for g in event.grids]))
-            for event in events
-        ]
+        times_by_content = [_sample_times(event) for event in events]
         relative_keys = [
             _relative_grid_key(event, times, batch.model.receiver.time_of_flight_ns)
             for event, times in zip(events, times_by_content, strict=True)
@@ -615,6 +610,14 @@ class ConditionalReadout:
             raise RuntimeError("readout produced invalid probabilities")
         if not np.all(np.abs(probabilities.sum(axis=0) - 1) <= 1e-8):
             raise RuntimeError("readout probabilities do not sum to one")
+
+
+def _sample_times(event: ReadoutEvent) -> RealArray:
+    """Sorted union for an observed event. Borrow it only during the solve."""
+    if len(event.grids) == 1:
+        # SampleGrid already owns strictly increasing, read-only times.
+        return event.grids[0].times_ns
+    return np.unique(np.concatenate([g.times_ns for g in event.grids]))
 
 
 def _relative_grid_key(event: ReadoutEvent, times: RealArray, delay: float) -> bytes:
