@@ -142,8 +142,6 @@ def test_frozen_round_trip_replays_a_nonzero_rational_phase_reference(tmp_path: 
     np.testing.assert_allclose(interaction, expected.densities, rtol=0, atol=1e-8)
 
 
-@pytest.mark.parametrize("container", ["input", "manifest"])
-@pytest.mark.parametrize("version", [2, 3])
 def test_exact_folded_phase_survives_another_tracks_boundary_and_frozen_replay(
     tmp_path: Path,
 ) -> None:
@@ -221,6 +219,8 @@ def _clocked_track(
     )
 
 
+@pytest.mark.parametrize("container", ["input", "manifest"])
+@pytest.mark.parametrize("version", [2, 3])
 def test_previous_physical_containers_are_rejected_with_valid_hashes(
     tmp_path: Path, container: str, version: int
 ) -> None:
