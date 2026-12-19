@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -17,11 +18,13 @@ from zcu_tools.simulate.evolution import (
     NoValidKernel,
     SecularDrive,
     SecularModel,
+    TimelineBatch,
     canonical_json,
     physical_input,
     read_capture_metadata,
 )
 from zcu_tools.simulate.evolution.kernel import GuardResult, KernelContext, SegmentTable
+from zcu_tools.simulate.evolution.kernels._carrier_reuse import CarrierWorkspace
 from zcu_tools.simulate.evolution.kernels.floquet import FloquetKernel
 from zcu_tools.simulate.evolution.kernels.multitone_rwa import MultitoneRWAKernel
 from zcu_tools.simulate.routing import RoutingHistory
@@ -185,6 +188,133 @@ def test_folded_shaped_channel_changes_when_only_phase_changes():
     baseline, phase_shifted = _origin_outputs(("t4", "shaped_sambe"), phase_only=True)
     infidelity, probability = _origin_deltas(baseline, phase_shifted)
     assert infidelity > 1e-8 or probability > 1e-6
+
+
+def _sambe_carrier_case() -> tuple[SecularModel, TimelineBatch]:
+    coupling = np.array([[0, 0.02], [0.02, 0]], dtype=complex)
+    model = SecularModel(
+        (0,),
+        "folded-sambe-carrier-scan",
+        np.array([0.0, 1.125]),
+        np.eye(2, dtype=complex),
+        tuple(
+            SecularDrive(port, coupling, np.zeros_like(coupling)) for port in ("a", "b")
+        ),
+        np.zeros((2, 2)),
+        np.zeros((2, 2)),
+    )
+    states = np.array([[1, 0], [0, 1], [1, 1], [1, 1j]], dtype=complex)
+    states[2:] /= np.sqrt(2)
+    initial = states[:, :, None] * states[:, None, :].conj()
+    frequency = np.repeat(np.linspace(1.10, 1.16, 12), len(initial))
+    duration = 400.0
+    size = len(frequency)
+    envelope = EnvelopeSpec("sampled", np.array([0.2, 1.0]), np.array([0.0, duration]))
+    first = replace(
+        track(size, envelope, start=160.0, duration=duration),
+        port="a",
+        frequency_ghz=frequency,
+        phase_rad=np.full(size, 0.05),
+    )
+    second = replace(first, port="b", phase_rad=np.full(size, 0.05 + 5e-8))
+    return model, replace(
+        batch(size),
+        tracks=(first, second),
+        start_ns=first.start_ns,
+        end_ns=first.start_ns + duration,
+        initial_densities=np.tile(initial, (12, 1, 1)),
+    )
+
+
+def _projected_channel_deltas(
+    before: NDArray[np.complex128], after: NDArray[np.complex128]
+) -> tuple[float, float]:
+    delta = (after - before)[:, :2, :2].reshape(-1, 4, 2, 2)
+    zero, one, plus, plus_i = np.moveaxis(delta, 1, 0)
+    mixed = (zero + one) / 2
+    coherence = (plus - mixed) + 1j * (plus_i - mixed)
+    # Haar average to identity, including loss out of the projected subspace.
+    survival = np.trace(zero + one, axis1=-2, axis2=-1).real
+    overlap = (zero[:, 0, 0] + one[:, 1, 1] + 2 * coherence[:, 0, 1]).real
+    witness = np.array([1, 1j]) / np.sqrt(2)
+    return float(np.max(np.abs(survival + overlap)) / 6), float(
+        max(
+            np.max(np.abs(delta.diagonal(axis1=-2, axis2=-1))),
+            np.max(np.abs(witness.conj() @ delta @ witness)),
+        )
+    )
+
+
+def test_folded_sambe_carrier_scan_preserves_interpolation_at_translated_origin(
+    monkeypatch, record_property
+):
+    model, timeline = _sambe_carrier_case()
+    # With t=0 values, the 144 ns translation straddles a binary64 ULP step
+    # across this carrier band. Translate the clock, not either phase value.
+    shift = 144
+    moved = replace(
+        timeline,
+        start_ns=timeline.tracks[0].start_ns - shift,
+        end_ns=timeline.end_ns - shift,
+        tracks=tuple(
+            replace(
+                line,
+                start_ns=line.start_ns - shift,
+                phase_reference_ns=Fraction(-shift),
+            )
+            for line in timeline.tracks
+        ),
+    )
+    hits = 0
+    evaluate = CarrierWorkspace.evaluate
+
+    def observe(workspace, identity, frequency, build, *, group):
+        nonlocal hits
+        exact_values = []
+
+        def observe_build(at):
+            value = build(at)
+            if at == frequency:
+                exact_values.append(value)
+            return value
+
+        value = evaluate(workspace, identity, frequency, observe_build, group=group)
+        hits += not any(value is exact for exact in exact_values)
+        return value
+
+    # Routing telemetry does not expose applied carrier polynomial hits.
+    monkeypatch.setattr(CarrierWorkspace, "evaluate", observe)
+    outputs, references, carrier_hits = [], [], []
+    initial = timeline.initial_densities
+    assert initial is not None
+    with (
+        closing(ModelSource(initial[0], lambda _: model)) as src,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        for case in (timeline, moved):
+            count = len(case.points)
+            exact = routing.evolve(
+                engine, src, (case,), families=("dop853",), budget=1e-8
+            )
+            assert exact.paths.segments_by_kernel == {"dop853": count}
+            references.append(exact.densities)
+            hits = 0
+            result = routing.evolve(
+                engine, src, (case,), families=("shaped_sambe",), budget=1e-2
+            )
+            assert result.paths.segments_by_kernel == {"shaped_sambe": count}
+            assert not result.paths.guard_failed_by_family
+            outputs.append(result.densities)
+            carrier_hits.append(hits)
+    delta_f, delta_p = _projected_channel_deltas(*outputs)
+    direct_delta = float(np.max(np.abs(references[0] - references[1])))
+    record_property("projected_deltas", (delta_f, delta_p))
+    record_property("carrier_hits", carrier_hits)
+    record_property("direct_max_delta", direct_delta)
+    assert direct_delta <= 1e-8
+    assert min(carrier_hits) > 0
+    assert delta_f <= 1e-8
+    assert delta_p <= 1e-6
 
 
 def test_folded_gate_with_bath_transfer_is_invariant_to_time_origin():
