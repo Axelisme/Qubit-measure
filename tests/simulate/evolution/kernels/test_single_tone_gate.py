@@ -136,6 +136,24 @@ def test_source_history_amortizes_later_small_acquire_and_invalidates_old_memo()
         assert later.paths.segments_by_kernel.get("single_tone_gate") == 2
 
 
+def test_reuse_rechecks_an_unpriced_gate_even_if_the_route_will_not_change() -> None:
+    # The tight budget rules out the gate, but a cold price bound alone cannot
+    # predict that refusal once a different acquire amortizes the build.
+    budget = 1e-4
+    small = (batch(2),)
+    with closing(source()) as src, closing(Engine(1)) as engine:
+        cold = routing.evolve(engine, src, small, budget=budget)
+        assert routing.reuse(src, cold.routing_facts, budget=budget)
+        routing.evolve(engine, src, (batch(2, phase=0.7),), budget=budget)
+        assert routing.reuse(src, cold.routing_facts, budget=budget)
+
+        routing.evolve(engine, src, (batch(64),), budget=budget)
+        assert not routing.reuse(src, cold.routing_facts, budget=budget)
+        fresh = routing.evolve(engine, src, small, budget=budget)
+        assert fresh.paths.segments_by_kernel == cold.paths.segments_by_kernel
+        assert routing.reuse(src, fresh.routing_facts, budget=budget)
+
+
 def test_dispatch_query_preserves_later_small_acquire_route_and_density():
     """Inspecting a profitable gate must not amortize another acquire's build."""
     large, small = batch(160), batch(2)
