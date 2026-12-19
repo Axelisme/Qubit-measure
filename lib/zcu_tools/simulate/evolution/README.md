@@ -27,7 +27,7 @@
 
 [套件匯出](__init__.py)列完整公開名稱。首次匯入會初始化[共用 Numba 快取](../README.md#numba-machine-code-cache)，該節列出觸發匯入、版本隔離和儲存失敗語意。
 
-Drive 使用 `gain·envelope(t_local)·exp(i·(phase_rad+2π·frequency_ghz·(t_ns−phase_reference_ns)))`。`t_ns` 是整發座標；換時間原點時，事件與 `Fraction` 參考同移，`phase_rad` 不動。省略參考表示精確的 `Fraction(0)`。Drive 的整數時基在 [ADR-0084〈時間契約〉](../../../../docs/adr/0084-simulation-integer-time-base.md#時間契約)，轉成 API 的 ns／GHz／rad 由數值輸入的 producer 負責，可查 [FTF 的控制轉換](../../simulators/ftf/environment/README.md#control-conversion)。
+Drive 使用 `gain·envelope(t_local)·exp(i·(phase_rad+2π·frequency_ghz·(t_ns−phase_reference_ns)))`。`t_ns` 是整發座標；換時間原點時，事件與 `Fraction` 參考同移，`phase_rad` 不動。省略參考表示精確的 `Fraction(0)`。有原始 tick 的來源用 [`DriveTiming`](drive_timing.py) 傳入精確的脈衝端點與已知樣本格點。分段在來源事件上取相位時先做精確減法；只提供浮點的事件不反推 tick。兩個不同的精確事件若在同一點投影成同一個浮點分段座標，會拒絕演化而不任選其中一個。Drive 的整數時基在 [ADR-0084〈時間契約〉](../../../../docs/adr/0084-simulation-integer-time-base.md#時間契約)，轉成 API 的 ns／GHz／rad 由數值輸入的 producer 負責，可查 [FTF 的控制轉換](../../simulators/ftf/environment/README.md#control-conversion)。
 
 浴輸入見 [`SecularModel`](secular.py)。`coherence_groups` 的有序 `(target, source, amplitude)` 躍遷線保留同浴相干轉移，方向率已包含其功率。Shift 保留原群組和固定基底。`collapse_operators` 是另外的完整複數跳躍矩陣（ns⁻½）；同一個跳躍的相干分量留在同一矩陣。固定 flux 且不提供 waveform 才支援完整跳躍，只能選 CPU `dop853`，不會退回 secular 近似。哪些 family 套用相干轉移見[算法 owner](kernels/README.md#算法-owner)。`SecularModel.identity` 是 caller 的 namespace，不是完整物理鍵；`content_identity` 在有浴附加項時把有序的相干群組和完整跳躍矩陣計入。虛擬 ports 只在本次 evolve 生效，跨次的路由鍵用 drive recipe。
 
@@ -140,7 +140,7 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 | [`read_scene_records`／`write_scene_record`](scene_cache.py) | 依 `FrozenIndexEntry` 顯式列出的名字、physical／oracle／metadata digest 讀寫單筆 manifest。檔名用 physical／metadata 的 16 字元前綴，核對則用全值。缺件的 `FileNotFoundError` 列出名字及身分；不修補或重算。 |
 | [`reference_key`／`load_reference`／`write_reference`](reference_cache.py) | NPZ cache key 使用 identity-free physics、兩組 solver tolerance 和 convergence limit，不含 history 或 solver identity。只讀指定匹配檔，缺件直接報錯；寫入不會求解。 |
 
-物理 v4 的每個 track 必須寫 `phase_reference_ns`，為 `[numerator, denominator]` 的最簡整數比，分母為正。獨立參考解的數值身分只省略 `[0, 1]`，沿用零參考舊 key；任何非零參考都參與 key。模型列中，**缺欄位**的 `coherence_groups`／`collapse_operators` 解成空 tuple；**顯式空清單**、null 或型別錯誤皆拒絕。JSON 存在時須為非空有序 list，記憶體的 decoder 也接受非空 tuple。群組的每條線是 `[target, source, amplitude]`，振幅 ns⁻½；完整跳躍為模型維度的有限複數矩陣，單位相同。舊容器即使 hash 一致也拒絕。背景見[v4 格式歷程](../../../../docs/storage-format-history/2026-12-19-simulator-physical-v4.md)。場景位置與生成步驟見[凍結場景工具](../../../../tools/README.md#freeze-numeric-scenes)。
+物理 v4 的每個 track 必須寫 `phase_reference_ns`，為 `[numerator, denominator]` 的最簡整數比，分母為正。獨立參考解的數值身分省略 `[0, 1]`，沿用零參考舊 key；任何非零參考都參與 key。可選 `exact_timing` 物件帶 `time_base`（MHz 最簡整數比）、`start_ticks`、`duration_ticks` 和 `sample_period_ticks`（與包絡候選對齊，未知週期為 `null`；全未知可用空清單）。寫入時無精確時間就省略物件，讀取時顯式 `null` 不合法。有精確時間時，完整和參考解身分都保留它。模型列中，**缺欄位**的 `coherence_groups`／`collapse_operators` 解成空 tuple；**顯式空清單**、null 或型別錯誤皆拒絕。JSON 存在時須為非空有序 list，記憶體的 decoder 也接受非空 tuple。群組的每條線是 `[target, source, amplitude]`，振幅 ns⁻½；完整跳躍為模型維度的有限複數矩陣，單位相同。舊容器即使 hash 一致也拒絕。背景見[v4 格式歷程](../../../../docs/storage-format-history/2026-12-19-simulator-physical-v4.md)。場景位置與生成步驟見[凍結場景工具](../../../../tools/README.md#freeze-numeric-scenes)。
 
 ### Reference solver limits
 

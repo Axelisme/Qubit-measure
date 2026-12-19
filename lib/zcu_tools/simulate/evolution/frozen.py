@@ -17,6 +17,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from ..boundary import TimeBase
+from .drive_timing import DriveTiming
 from .engine import DriveTrack, EnvelopeSpec, TimelineBatch
 from .secular import (
     CoherenceGroup,
@@ -146,6 +148,15 @@ def physical_input(
     for track, record in zip(batch.tracks, batch_record["tracks"], strict=True):
         reference = track.phase_reference_ns
         record["phase_reference_ns"] = [reference.numerator, reference.denominator]
+        timing = track.exact_timing
+        if timing is None:
+            del record["exact_timing"]
+        else:
+            frequency = timing.time_base.ticks_per_us
+            record["exact_timing"]["time_base"] = [
+                frequency.numerator,
+                frequency.denominator,
+            ]
     physics: dict[str, object] = {
         "batch": batch_record,
         "initial_density": source.initial_density,
@@ -247,7 +258,7 @@ def _validate_frozen_models(value: dict[str, object]) -> None:
         _frozen_coherence_groups(model)
 
 
-def _phase_reference_ns(value: object) -> Fraction:
+def _integer_ratio(value: object, field: str) -> Fraction:
     if (
         not isinstance(value, (list, tuple))
         or len(value) != 2
@@ -255,11 +266,60 @@ def _phase_reference_ns(value: object) -> Fraction:
         or type(value[1]) is not int
         or value[1] <= 0
     ):
-        raise ValueError("phase_reference_ns must be a reduced integer ratio")
-    reference = Fraction(value[0], value[1])
-    if (reference.numerator, reference.denominator) != tuple(value):
-        raise ValueError("phase_reference_ns must be a reduced integer ratio")
+        raise ValueError(f"{field} must be a reduced integer ratio")
+    ratio = Fraction(value[0], value[1])
+    if (ratio.numerator, ratio.denominator) != tuple(value):
+        raise ValueError(f"{field} must be a reduced integer ratio")
+    return ratio
+
+
+def _phase_reference_ns(value: object) -> Fraction:
+    reference = _integer_ratio(value, "phase_reference_ns")
+    try:
+        float(reference)
+    except OverflowError as error:
+        raise ValueError("phase_reference_ns is outside the float64 range") from error
     return reference
+
+
+def _drive_timing(value: object) -> DriveTiming:
+    if not isinstance(value, dict) or value.keys() != {
+        "time_base",
+        "start_ticks",
+        "duration_ticks",
+        "sample_period_ticks",
+    }:
+        raise ValueError(
+            "exact_timing requires a time base, tick vectors and sample periods"
+        )
+    ratio = _integer_ratio(value["time_base"], "exact_timing.time_base")
+    periods = value["sample_period_ticks"]
+    if not isinstance(periods, (tuple, list)) or any(
+        period is not None and type(period) is not int for period in periods
+    ):
+        raise ValueError(
+            "exact_timing.sample_period_ticks must be a sequence of integers or nulls"
+        )
+    arrays = []
+    for field in ("start_ticks", "duration_ticks"):
+        vector = value[field]
+        if isinstance(vector, np.ndarray) and vector.dtype == np.dtype(np.int64):
+            arrays.append(vector)
+        elif isinstance(vector, (tuple, list)) and all(
+            type(tick) is int for tick in vector
+        ):
+            try:
+                arrays.append(np.asarray(vector, dtype=np.int64))
+            except OverflowError as error:
+                raise ValueError(
+                    f"exact_timing.{field} is outside the int64 range"
+                ) from error
+        else:
+            raise ValueError(f"exact_timing.{field} must be an integer vector")
+    try:
+        return DriveTiming(TimeBase(ratio), arrays[0], arrays[1], tuple(periods))
+    except OverflowError as error:
+        raise ValueError("exact_timing exceeds the clock range") from error
 
 
 def _track(value: dict[str, Any]) -> DriveTrack:
@@ -280,6 +340,9 @@ def _track(value: dict[str, Any]) -> DriveTrack:
         np.asarray(value["envelope_index"]),
         np.asarray(value["active"]),
         phase_reference_ns=_phase_reference_ns(value["phase_reference_ns"]),
+        exact_timing=_drive_timing(value["exact_timing"])
+        if "exact_timing" in value
+        else None,
     )
 
 

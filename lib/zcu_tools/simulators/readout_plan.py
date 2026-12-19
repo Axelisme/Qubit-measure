@@ -21,7 +21,7 @@ from zcu_tools.simulate.boundary import (
     TimeBase,
     TimelineTemplate,
 )
-from zcu_tools.simulate.evolution import DriveTrack, EnvelopeSpec
+from zcu_tools.simulate.evolution import DriveTiming, DriveTrack, EnvelopeSpec
 
 
 @dataclass(frozen=True)
@@ -261,6 +261,7 @@ def drive_track(
     Equal duration ticks give equal durations at any onset. The end is
     start_ns + duration_ns, within one ulp of the converted absolute end tick.
     Convert the per-point phase to radians and its scalar reference to exact ns.
+    Keep source ticks for the support and sampled envelopes alongside float ns.
     Signed gains and complex samples are unchanged; inactive rows remain masked.
     Returned arrays own read-only copies. No calibration or physics is applied.
     Invalid supports, shapes, sample values or indices raise ValueError through
@@ -277,6 +278,15 @@ def drive_track(
         event.envelope_index,
         event.active,
         phase_reference_ns=time_base.exact_ns(event.phase_reference_ticks),
+        exact_timing=DriveTiming(
+            time_base,
+            event.start_ticks,
+            event.duration_ticks,
+            tuple(
+                None if envelope is None else envelope.sample_period_ticks
+                for envelope in event.envelopes
+            ),
+        ),
     )
 
 

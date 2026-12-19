@@ -47,7 +47,7 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 ## Shared readout planning
 
-[`zcu_tools.simulators.readout_plan`](readout_plan.py) 從編譯後的 template 轉換驅動與讀出，不決定電路、receiver 綁定或演化。傳入原 request 的 `time_base`。`drive_track` 保留整數 duration 的相等性，並把相位及精確參考交給 [Evolution](../simulate/evolution/README.md#public-entry-points)。`classify_readout` 用絕對 start、end 和 receiver 窗配對。兩者都不重新對齊 2 ns。轉換與 phase 的輸入單位見各函式 docstring；共用時基見 [ADR-0084](../../../docs/adr/0084-simulation-integer-time-base.md#時間契約)。
+[`zcu_tools.simulators.readout_plan`](readout_plan.py) 從編譯後的 template 轉換驅動與讀出，不決定電路、receiver 綁定或演化。傳入原 request 的 `time_base`。`drive_track` 保留來源 tick、相位及精確參考，交給 [Evolution](../simulate/evolution/README.md#public-entry-points)。`classify_readout` 用絕對 start、end 和 receiver 窗配對。兩者都不重新對齊 2 ns。轉換與 phase 的輸入單位見各函式 docstring；共用時基見 [ADR-0084](../../../docs/adr/0084-simulation-integer-time-base.md#時間契約)。
 
 `classify_readout` 把同時開始的 tones 歸成一個 block。最後一個 block 是 terminal，之前有自己 trigger 的 block 是 projective read，未觸發者是 `cavity_drives`。Terminal tones 即使沒有 ADC 觀察仍保留。裝置時間的跨窗配對、最後相交 block 的 owner state、同 ADC 同 owner 的脈衝聯集及不移動取樣 grid 的規則，見 [ADR-0094〈ADC plan〉](../../../docs/adr/0094-simulation-readout.md#adc-plan)。
 

@@ -115,10 +115,46 @@ class TimeBase:
     def exact_ns(self, ticks: int | np.int64) -> Fraction:
         """Return a signed scalar tick as exact nanoseconds, without rounding.
 
-        Type and overflow checks match the scalar form of ns().
+        Type and overflow checks match the scalar form of ns(). Arrays, even
+        zero-dimensional ones, raise TypeError.
         """
+        if type(ticks) not in (int, np.int64):
+            raise TypeError("exact_ns requires a scalar integer tick")
         self.validate_ticks(ticks)
         return Fraction(int(ticks) * 1000) / self.ticks_per_us
+
+    def elapsed_ns(
+        self, ticks: NDArray[np.int64], reference_ns: Fraction
+    ) -> NDArray[np.float64]:
+        """Subtract an exact ns reference from integer ticks before rounding.
+
+        ticks is an int64 array of any shape, with the same range as ns().
+        reference_ns is a signed exact time and need not be on the tick grid.
+        Return a float64 array of the same shape; out-of-range ticks or elapsed
+        times raise OverflowError. A non-int64 tick array raises TypeError.
+        """
+        self.validate_ticks(ticks)
+        scale = 1000 * self.ticks_per_us.denominator
+        divisor = self.ticks_per_us.numerator
+        reference_numerator = reference_ns * divisor
+        if reference_numerator.denominator == 1:
+            origin = reference_numerator.numerator
+            if origin == 0:
+                return self.ns(ticks)
+            if abs(origin) <= 2**53:
+                delta = ticks * scale - origin
+                if np.all((delta >= -(2**53)) & (delta <= 2**53)):
+                    result = np.empty(ticks.shape, dtype=np.float64)
+                    np.divide(delta, divisor, out=result)
+                    return result
+        return np.fromiter(
+            (
+                float(Fraction(int(tick) * scale, divisor) - reference_ns)
+                for tick in ticks.flat
+            ),
+            dtype=np.float64,
+            count=ticks.size,
+        ).reshape(ticks.shape)
 
     @overload
     def ns(self, ticks: int | np.int64, *, quantum_ns: int | None = None) -> float: ...

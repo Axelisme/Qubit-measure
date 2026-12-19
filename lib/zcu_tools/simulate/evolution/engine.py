@@ -25,6 +25,7 @@ from numpy.typing import NDArray
 from ._envelope import sample_values
 from ._timeline_selection import select_points
 from ._validation import density, integers, owned, shape
+from .drive_timing import DriveTiming, elapsed_from_reference_ns
 from .secular import (
     FluxSchedule,
     FluxWaveform,
@@ -39,31 +40,6 @@ from .telemetry import (
 
 # Numerical algorithm revision used by capture, reporting, and simulator caches.
 SEGMENT_NUMERIC_VERSION = "segment-engine-v18"
-
-
-@overload
-def elapsed_from_reference_ns(time_ns: float, reference_ns: Fraction) -> float: ...
-
-
-@overload
-def elapsed_from_reference_ns(
-    time_ns: NDArray[np.float64], reference_ns: Fraction
-) -> NDArray[np.float64]: ...
-
-
-def elapsed_from_reference_ns(
-    time_ns: float | NDArray[np.float64], reference_ns: Fraction
-) -> float | NDArray[np.float64]:
-    """Subtract an exact scalar reference from finite binary64 coordinates.
-
-    Scalars return a float and arrays preserve their shape. A reference out
-    of float64 range raises OverflowError. A zero reference returns time_ns
-    unchanged; a nonzero reference also accounts for the conversion residual.
-    """
-    if not reference_ns:
-        return time_ns
-    nearest = float(reference_ns)
-    return (time_ns - nearest) - float(reference_ns - Fraction(nearest))
 
 
 @dataclass(frozen=True)
@@ -140,6 +116,9 @@ class DriveTrack:
     phase_rad: float64 phase at phase_reference_ns, including virtual Z.
     phase_reference_ns: exact scalar oscillator reference in ns, shared by
         all points in the track. It may lie outside the pulse or shot.
+    exact_timing: optional source ticks for the drive support and sample knots.
+        Their ns projections must match the float inputs. None means the
+        floating-point coordinates are the only source of timing information.
     amplitude: signed float64 real gain times the port's input scale.
     envelopes: candidate EnvelopeSpec tuple; identities enter prepare keys.
     envelope_index: int64 index into envelopes for each point.
@@ -164,6 +143,7 @@ class DriveTrack:
     envelope_index: NDArray[np.int64]
     active: NDArray[np.bool_]
     phase_reference_ns: Fraction = Fraction(0)
+    exact_timing: DriveTiming | None = None
 
     def __post_init__(self) -> None:
         if type(self.phase_reference_ns) is not Fraction:
@@ -194,6 +174,29 @@ class DriveTrack:
         shape(active, expected, "active mask")
         object.__setattr__(self, "envelope_index", indices)
         object.__setattr__(self, "active", active)
+        if self.exact_timing is not None:
+            self._validate_exact_timing(self.exact_timing)
+
+    def _validate_exact_timing(self, timing: DriveTiming) -> None:
+        clock = timing.time_base
+        if not np.array_equal(
+            clock.ns(timing.start_ticks), self.start_ns
+        ) or not np.array_equal(clock.ns(timing.duration_ticks), self.duration_ns):
+            raise ValueError("exact drive timing must match start_ns and duration_ns")
+        periods = timing.sample_period_ticks
+        if not periods:
+            return
+        if len(periods) != len(self.envelopes):
+            raise ValueError("exact drive timing must have one period per envelope")
+        for period, envelope in zip(periods, self.envelopes, strict=True):
+            if period is None:
+                continue
+            if envelope.kind != "sampled":
+                raise ValueError("exact sample periods require sampled envelopes")
+            clock.validate_ticks(int(period) * (len(envelope.sample_ns) - 1))
+            steps = np.arange(len(envelope.sample_ns), dtype=np.int64)
+            if not np.array_equal(clock.ns(steps * period), envelope.sample_ns):
+                raise ValueError("exact sample period must match sample_ns")
 
     @overload
     def phase_at_ns(self, time_ns: float, point: int) -> np.float64: ...
@@ -209,9 +212,22 @@ class DriveTrack:
         """Evaluate the unwrapped carrier phase at scalar or aligned absolute ns.
 
         point selects positional rows, not logical point IDs. Invalid indices
-        raise IndexError. Finite ns need not be inside the pulse support.
+        raise IndexError. Finite ns need not be inside the pulse support. If
+        time_ns matches a point's onset and source ticks are available, use
+        their exact time rather than the rounded onset coordinate.
         """
         elapsed = elapsed_from_reference_ns(time_ns, self.phase_reference_ns)
+        timing = self.exact_timing
+        if timing is not None:
+            at_onset = time_ns == self.start_ns[point]
+            if np.any(at_onset):
+                ticks = np.asarray(timing.start_ticks[point], dtype=np.int64)
+                exact = timing.time_base.elapsed_ns(
+                    ticks[at_onset], self.phase_reference_ns
+                )
+                selected = np.array(elapsed, copy=True)
+                selected[at_onset] = exact
+                elapsed = selected
         return 2 * np.pi * self.frequency_ghz[point] * elapsed + self.phase_rad[point]
 
 

@@ -1,5 +1,7 @@
 """Fold proportional drive lines without rewriting the caller's tracks or models."""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -193,21 +195,14 @@ def _sample_ratio(first: EnvelopeSpec, other: EnvelopeSpec) -> complex | None:
 def _recipe(
     lines: tuple[_Line, ...],
     drives: FoldedDrives,
-    point: int,
-    start: float,
+    original: CarrierRow,
+    members: list[int],
     frequency: float,
-    *,
-    flattened: bool,
 ) -> tuple[_DriveTerms, float] | None:
     """Split compatible lines into relative coefficients and row-start phase."""
     first = lines[0]
-    scale = 1 + 0j
-    if flattened and first.envelope.kind == "sampled":
-        # Use the same absolute clock as plateau event construction. Subtracting
-        # the pulse start can round to just before the knot on that boundary.
-        envelope = first.envelope
-        index = np.searchsorted(first.start + envelope.sample_ns, start, side="right")
-        scale = complex(envelope.samples[max(0, index - 1)])
+    point = original.point
+    scale = complex(original.flat_scale[members[0]])
     weights = []
     for line in lines:
         if (line.start, line.duration) != (first.start, first.duration):
@@ -241,16 +236,17 @@ def _recipe(
                 difference += 2 * np.pi * float(cycles - round(cycles))
             relative = complex(coefficient * derotate * np.exp(1j * difference))
         terms.append((line.port, relative))
-    return tuple(terms), float(reference.phase_at_ns(start, point)) + anchor_phase
+    return tuple(terms), float(original.carrier_phase[members[anchor]]) + anchor_phase
 
 
 class CarrierRow(NamedTuple):
     """Track provenance and clocks for an unmodified geometry row."""
 
     point: int
-    start: float
     level: FluxLevel
     tracks: NDArray[np.int64]
+    carrier_phase: NDArray[np.float64]
+    flat_scale: NDArray[np.complex128]
 
 
 def fold_row(
@@ -282,10 +278,9 @@ def fold_row(
         recipe = _recipe(
             lines,
             drives,
-            original.point,
-            original.start,
+            original,
+            members,
             frequency,
-            flattened=columns.envelope[row, slot] == 0,
         )
         identity = b""
         if recipe is not None:
