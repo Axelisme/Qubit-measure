@@ -74,6 +74,18 @@ def test_no_group_model_keeps_base_content_identity_pin_and_reference_key() -> N
         )
 
 
+def test_frozen_input_rejects_out_of_range_phase_reference() -> None:
+    drive = track(1, evolution.EnvelopeSpec("constant"))
+    timeline = replace(batch(1), tracks=(drive,))
+    with closing(source()) as src:
+        physical = json.loads(
+            evolution.canonical_json(evolution.physical_input(src, timeline))
+        )
+    physical["batch"]["tracks"][0]["phase_reference_ns"] = [10**400, 1]
+    with pytest.raises(ValueError, match="phase_reference_ns"):
+        evolution.read_physical_input(physical)
+
+
 def test_frozen_round_trip_replays_a_nonzero_rational_phase_reference(tmp_path: Path):
     reference = Fraction(-17, 13)
     envelope = evolution.EnvelopeSpec(
