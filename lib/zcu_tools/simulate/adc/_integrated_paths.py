@@ -1,6 +1,5 @@
 """Exact discrete path sums; noiseless baselines are reusable, never shot LUTs."""
 
-from collections.abc import Callable
 from dataclasses import replace
 from struct import pack
 from typing import NamedTuple
@@ -12,7 +11,7 @@ from numpy.typing import NDArray
 from zcu_tools.simulate.compilation import warmup_njit
 
 from ._jump_paths import PATH_RATES_TYPE, JumpPaths, PathRates, PathStep, draw_waves
-from ._mode_basis import cavity_mode_basis
+from ._raw_line import FLAT_MODES, RawLine
 from ._time import adc_to_device_time_ns
 from ._trajectories import PathFields
 from .model import ReadoutModel, RealArray
@@ -304,32 +303,9 @@ def _jump_memory(a, step, baselines, wave, paired):
 
 
 type _ComplexArray = NDArray[np.complex128]
-type DrivenCoupling = tuple[_ComplexArray, NDArray[np.bool_]]
-type DrivenSolve = Callable[[_ComplexArray, _ComplexArray, float], DrivenCoupling]
 # One waveform per live batch, with a bounded exact-age table. Arrays are
 # replaced, never updated in place, so concurrent builders can share snapshots.
 type DrivenGrid = dict[bytes, tuple[RealArray, _ComplexArray]]
-
-
-def solve_driven_coupling(
-    a: _ComplexArray, v: _ComplexArray, omega: float
-) -> DrivenCoupling:
-    """Use a guarded driven solve; singular/cancellation cases keep phi1."""
-    coupling = np.zeros((len(a), len(v)), dtype=np.complex128)
-    safe = np.zeros(len(a), dtype=np.bool_)
-    shift = 1j * omega * np.eye(len(v))
-    for state, generator in enumerate(a):
-        shifted = generator - shift
-        if np.linalg.cond(shifted) >= 1e4:
-            continue
-        value = np.linalg.solve(shifted, v)
-        if (
-            np.isfinite(value).all()
-            and np.finfo(float).eps * np.linalg.norm(value, ord=np.inf) <= 1e-13
-            and np.linalg.norm(shifted @ value - v, ord=np.inf) <= 1e-13
-        ):
-            coupling[state], safe[state] = value, True
-    return coupling, safe
 
 
 class VacuumFields:
@@ -350,7 +326,7 @@ class VacuumFields:
         rtol: float,
         atol: float,
         *,
-        driven_solve: DrivenSolve = solve_driven_coupling,
+        line: RawLine | None = None,
     ) -> None:
         # Linear propagation, including jump memory, commutes with a constant
         # factor per carrier. Weight noiseless baselines before superposition;
@@ -365,17 +341,8 @@ class VacuumFields:
         )
         self.model, self.pulses, self.grids = model, pulses, grids
         self.start = min(pulse.start_ns for pulse in pulses)
-        self.v = np.asarray(
-            np.sqrt(model.kappa_external_per_ns / 2), dtype=np.complex128
-        )
-        self.scattering = self.v * np.exp(-1j * model.mismatch_phase_rad)
-        self.a = np.array(
-            [
-                np.diag(model.kappa_internal_per_ns / 2 + 2j * np.pi * detuning)
-                + np.outer(self.v, self.v)
-                for detuning in model.frequencies_ghz - model.reference_frequency_ghz
-            ]
-        )
+        self.line = line if line is not None else RawLine(model)
+        self.a, self.v, self.scattering = self.line.a, self.line.v, self.line.scattering
         # A maximum damping row sum bounds backwards memory amplification.
         self.damping_bound = float(self.a[0].real.sum(axis=1).max())
         delay = model.receiver.time_of_flight_ns
@@ -383,7 +350,11 @@ class VacuumFields:
             adc_to_device_time_ns(grid.times_ns, time_of_flight_ns=delay)
             for grid in grids
         )
-        all_times = np.unique(np.concatenate(self.times))
+        all_times = (
+            self.times[0]
+            if len(self.times) == 1
+            else np.unique(np.concatenate(self.times))
+        )
         self.end = max(self.start, float(all_times[-1]))
         self.path_fields = tuple(
             PathFields(model, pulse, all_times, rtol, atol)
@@ -392,10 +363,8 @@ class VacuumFields:
             for pulse in pulses
         )
         self.couplings = tuple(
-            driven_solve(
-                self.a,
-                self.v,
-                2 * np.pi * (pulse.frequency_ghz - model.reference_frequency_ghz),
+            self.line.coupling(
+                2 * np.pi * (pulse.frequency_ghz - model.reference_frequency_ghz)
             )
             for pulse in pulses
         )
@@ -410,7 +379,16 @@ class VacuumFields:
         grid, times = self.grids[read], self.times[read]
         ref = self.model.reference_frequency_ghz
         if flat and type(pulse := self.pulses[0]) is ReadoutPulse:
-            incident = flat_incident(pulse, times, ref)
+            # In the carrier frame, all in-pulse samples have exactly the
+            # same incident field. Keep scalar evaluation and half-open support.
+            if (
+                pulse.frequency_ghz == ref
+                and pulse.start_ns < times[0]
+                and times[-1] < pulse.end_ns
+            ):
+                incident = flat_incident(pulse, times[:1], ref)
+            else:
+                incident = flat_incident(pulse, times, ref)
         else:
             incident = np.array(
                 [
@@ -496,8 +474,10 @@ class IntegratedPaths(VacuumFields):
         grids: tuple[SampleGrid, ...],
         rtol: float,
         atol: float,
+        *,
+        line: RawLine | None = None,
     ) -> None:
-        super().__init__(model, pulses, grids, rtol, atol)
+        super().__init__(model, pulses, grids, rtol, atol, line=line)
         self._projected_rows: dict[tuple[int, int], NDArray[np.complex128]] = {}
         self.plans = [self._grid_sums(read) for read in range(len(grids))]
 
@@ -512,13 +492,14 @@ class IntegratedPaths(VacuumFields):
         # No tolerance-based resampling: only exactly uniform stored grids
         # use the geometric route. All others keep their original times.
         uniform = len(times) == 1 or np.all(np.diff(times) == times[1] - times[0])
-        bits = max(1, len(times).bit_length())
+        # Only the uniform route consumes the binary geometric sums.
+        bits = max(1, len(times).bit_length()) if uniform else 0
         c = self.model.cavity_count
         powers = np.empty((len(self.a), bits, c, c), complex)
         sums = np.empty_like(powers)
         dt = float(times[1] - times[0]) if len(times) > 1 else 0.0
-        for state, a in enumerate(self.a):
-            powers[state, 0] = _exp2(-a + 1j * omega * np.eye(c), dt)
+        for state in range(len(self.a) if uniform else 0):
+            powers[state, 0] = _exp2(-self.a[state] + 1j * omega * np.eye(c), dt)
             sums[state, 0] = np.eye(c)
             for bit in range(1, bits):
                 previous = powers[state, bit - 1]
@@ -648,37 +629,11 @@ class _FlatGrid(NamedTuple):
     memory: NDArray[np.complex128]
 
 
-class _FlatModes(NamedTuple):
-    """Each state's decay exponents, cavity-to-mode basis, and modal scattering."""
-
-    decay: NDArray[np.complex128]
-    inverse: NDArray[np.complex128]
-    scattering: NDArray[np.complex128]
-
-
 _FLAT_GRID = types.NamedTuple(
     (float64[::1], complex128[:, ::1], complex128[:, :, ::1]), _FlatGrid
 )
-_FLAT_MODES = types.NamedTuple(
-    (complex128[:, ::1], complex128[:, :, ::1], complex128[:, ::1]), _FlatModes
-)
+_FLAT_MODES = FLAT_MODES
 _DRAW_INPUTS = (int64[::1], types.UniTuple(float64, 2), PATH_RATES_TYPE, types.npy_rng)
-
-
-@warmup_njit("(_FLAT_MODES, float64[::1], complex128[::1])", nogil=True)
-def _memory_prefix(modes, times, oscillator):
-    states, count = modes.decay.shape
-    rows = np.zeros((states, len(times) + 1, count), np.complex128)
-    for state in range(states):
-        for i, time in enumerate(times):
-            for mode in range(count):
-                decay = modes.decay[state, mode]
-                rows[state, i + 1, mode] = rows[state, i, mode] + (
-                    oscillator[i]
-                    * modes.scattering[state, mode]
-                    * np.exp(-decay * (time - times[0]))
-                )
-    return rows
 
 
 @warmup_njit("(_FLAT_MODES, _FLAT_GRID, *_PATH_STATE, complex128[::1])", nogil=True)
@@ -713,6 +668,42 @@ def _advance_flat_memory(a, v, pulse, coupling, wave, step):
         wave.left[shot] = step.right[i]
 
 
+@njit(cache=True)
+def _first_jump_memory(drive, wave, times, targets):
+    """Solve just the source and target of each first jump in a driven pair."""
+    a, v, pulse, coupling = drive
+    start, stop, incident, omega = pulse
+    driven, safe = coupling
+    if len(v) != 2 or not np.all(safe) or np.any(times > stop):
+        _advance_flat_memory(
+            a, v, pulse, coupling, wave, PathStep(np.arange(len(times)), times, targets)
+        )
+        return
+    identity = np.eye(2, dtype=np.complex128)
+    propagator = np.empty((2, 2), np.complex128)
+    propagated = np.empty(2, np.complex128)
+    # Before the first jump the homogeneous memory is zero. Its jump is
+    # the difference of the two vacuum baselines at exactly the same age.
+    for i, time in enumerate(times):
+        age = time - start
+        carrier = np.exp(-1j * omega * age)
+        for j in range(2):
+            state = wave.states[i] if j == 0 else targets[i]
+            _exp2_into(_exp2_terms(-a[state]), age, identity, propagator)
+            np.dot(propagator, driven[state], propagated)
+            for cavity in range(2):
+                field = (
+                    incident * (carrier * driven[state, cavity] - propagated[cavity])
+                    + 0j
+                )
+                if j == 0:
+                    wave.memory[i, cavity] = field
+                else:
+                    wave.memory[i, cavity] -= field
+        wave.states[i] = targets[i]
+        wave.left[i] = time
+
+
 @warmup_njit(
     "(Tuple(_FLAT_DRIVE), Tuple((_FLAT_MODES, UniTuple(_FLAT_GRID, 1))), *_DRAW_INPUTS)",
     "(Tuple(_FLAT_DRIVE), Tuple((_FLAT_MODES, UniTuple(_FLAT_GRID, 2))), *_DRAW_INPUTS)",
@@ -744,9 +735,7 @@ def _draw_flat_integrals(drive, prefixes, initial, window, rates, rng):
             output[read, i] = (
                 grid.vacuum[right, states[i]] - grid.vacuum[origin, states[i]]
             )
-    _advance_flat_memory(
-        a, v, pulse, coupling, wave, PathStep(np.arange(len(jumped)), times, targets)
-    )
+    _first_jump_memory(drive, wave, times, targets)
     for index in range(1, len(steps)):
         step = steps[index]
         local = PathStep(np.searchsorted(jumped, step.shots), step.right, step.targets)
@@ -767,29 +756,6 @@ def _draw_flat_integrals(drive, prefixes, initial, window, rates, rng):
     return steps, jumped, output
 
 
-@warmup_njit(
-    "(float64[:, :, ::1], none, float64[::1])",
-    "(float64[:, :, ::1], float64[:, :, ::1], float64[::1])",
-    nogil=True,
-)
-def _needs_rounding(clean, noise, margins):
-    eps = np.finfo(np.float64).eps
-    for shot in range(clean.shape[0]):
-        for read in range(clean.shape[1]):
-            for iq in range(2):
-                value = clean[shot, read, iq]
-                scale = abs(value)
-                if noise is not None:
-                    sample = noise[shot, read, iq]
-                    scale += abs(sample)
-                    value += sample
-                if not np.isfinite(value):
-                    return True
-                if 0.5 - abs(value - np.rint(value)) <= margins[read] + 4 * eps * scale:
-                    return True
-    return False
-
-
 class FlatRawPaths(VacuumFields):
     """One eligible event/content's deterministic flat raw plan.
 
@@ -803,23 +769,14 @@ class FlatRawPaths(VacuumFields):
         """Build read tables if the two-mode factorization is well conditioned."""
         first_sample = min(float(times[0]) for times in self.times)
         span = self.end - min(first_sample, self.start)
-        # Near coalescence, keep the singular-safe general arithmetic rather
-        # than factoring the homogeneous response in a badly conditioned basis.
-        decomposition = cavity_mode_basis(self.a, max_condition=100)
+        decomposition = self.line.modes
         if decomposition is None:
             return False
-        decay, basis, inverse, condition = decomposition
-        coalescent = self.model.cavity_count == 2 and np.any(
-            np.abs(decay[:, 0] - decay[:, 1])
-            <= 64 * np.finfo(float).eps * np.max(np.abs(decay), axis=-1)
-        )
-        # A numerically negative decay would invalidate the forward-decay bound.
-        if coalescent or np.any(decay.real < 0):
-            return False
+        self.modes, condition = decomposition
         # A contributing segment starts no later than its last sample. A jump
         # before the first sample only decays on the way to that reference;
         # even if the reference precedes the pulse, backtracking stays in the grid.
-        decay_max = float(np.max(decay.real))
+        decay_max = float(np.max(self.modes.decay.real))
         growth_logs = [decay_max * float(t[-1] - t[0]) for t in self.times]
         # In the cavity basis, V exp(decay * dt) V^-1 can amplify by condition
         # times the modal growth. Keep the exp(8) cap in that basis as well.
@@ -828,7 +785,6 @@ class FlatRawPaths(VacuumFields):
             np.isfinite(growth) and basis_growth + growth <= 8 for growth in growth_logs
         ):
             return False
-        self.modes = _FlatModes(decay, inverse, self.scattering @ basis)
         # A memory term uses V and V^-1 once, with diagonal factors in between,
         # so the change of basis costs one condition factor in the margin.
         margins = [
@@ -962,7 +918,7 @@ class FlatRawPaths(VacuumFields):
             # The general observer reports nonfinite fields only for drawn states.
             return None
         mean = self.iq(outgoing, len(times))
-        memory = _memory_prefix(self.modes, times, oscillator)
+        memory = self.line.memory_prefix(self.modes, times, oscillator)
         return _FlatGrid(times, vacuum, memory), mean
 
     def draw_flat(
@@ -983,7 +939,7 @@ class FlatRawPaths(VacuumFields):
         )
         paths = JumpPaths(initial, self.start, tuple(steps))
         values = (
-            self.means[0][initial, None]
+            np.take(self.means[0], initial, axis=0)[:, None, :]
             if len(self.means) == 1
             else np.stack([mean[initial] for mean in self.means], axis=1)
         )
@@ -993,8 +949,3 @@ class FlatRawPaths(VacuumFields):
             ):
                 values[jumped, read] = self.iq(sums, len(grid.times))
         return values, paths, jumped
-
-    def needs_exact_rounding(self, clean: RealArray, noise: RealArray | None) -> bool:
-        """Is a jumped IQ close enough to a half-integer to need general sums?"""
-        # Include the last receiver offset/noise addition in the error margin.
-        return bool(_needs_rounding(clean, noise, self.margins))
