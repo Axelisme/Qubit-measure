@@ -235,25 +235,6 @@ def _sambe_carrier_case() -> tuple[SecularModel, TimelineBatch]:
     )
 
 
-def _projected_channel_deltas(
-    before: NDArray[np.complex128], after: NDArray[np.complex128]
-) -> tuple[float, float]:
-    delta = (after - before)[:, :2, :2].reshape(-1, 4, 2, 2)
-    zero, one, plus, plus_i = np.moveaxis(delta, 1, 0)
-    mixed = (zero + one) / 2
-    coherence = (plus - mixed) + 1j * (plus_i - mixed)
-    # Haar average to identity, including loss out of the projected subspace.
-    survival = np.trace(zero + one, axis1=-2, axis2=-1).real
-    overlap = (zero[:, 0, 0] + one[:, 1, 1] + 2 * coherence[:, 0, 1]).real
-    witness = np.array([1, 1j]) / np.sqrt(2)
-    return float(np.max(np.abs(survival + overlap)) / 6), float(
-        max(
-            np.max(np.abs(delta.diagonal(axis1=-2, axis2=-1))),
-            np.max(np.abs(witness.conj() @ delta @ witness)),
-        )
-    )
-
-
 @pytest.mark.parametrize(
     "families", [None, ("shaped_sambe",)], ids=["default", "fixed"]
 )
@@ -329,7 +310,9 @@ def test_folded_sambe_carrier_scan_preserves_interpolation_at_translated_origin(
     assert delta_p <= 1e-6
 
 
-def test_folded_sambe_preserves_damped_signed_drive_with_distinct_references():
+def test_folded_sambe_preserves_damped_signed_drive_with_distinct_references(
+    record_property,
+):
     coupling = np.array([[0, 0.020, 0], [0.020, 0, 0.016], [0, 0.016, 0]], complex)
     rates = np.zeros((3, 3))
     rates[0, 1] = 1 / 30000
@@ -407,9 +390,11 @@ def test_folded_sambe_preserves_damped_signed_drive_with_distinct_references():
                 folded_direct = routing.evolve(
                     engine, src, (timeline,), families=("dop853",), budget=1e-8
                 )
-                np.testing.assert_allclose(
-                    folded_direct.densities, direct.densities, rtol=0, atol=1e-8
+                direct_delta = np.max(
+                    np.abs(folded_direct.densities - direct.densities)
                 )
+                record_property("direct_max_delta", float(direct_delta))
+                assert direct_delta <= 1e-8
             result = routing.evolve(
                 engine, src, (timeline,), families=("shaped_sambe",), budget=1e-2
             )
@@ -417,6 +402,7 @@ def test_folded_sambe_preserves_damped_signed_drive_with_distinct_references():
             assert not result.paths.guard_failed_by_family
             outputs.append(result.densities)
     delta_f, delta_p = _projected_channel_deltas(*outputs)
+    record_property("projected_deltas", (delta_f, delta_p))
     assert delta_f <= 1e-8
     assert delta_p <= 1e-6
 
@@ -491,7 +477,7 @@ def test_folded_gate_with_bath_transfer_is_invariant_to_time_origin():
     np.testing.assert_allclose(outputs[0], outputs[1], rtol=0, atol=1e-6)
 
 
-def _period_origin_deltas(
+def _projected_channel_deltas(
     baseline: NDArray[np.complex128], shifted: NDArray[np.complex128]
 ) -> tuple[float, float]:
     # Project onto the computational subspace without renormalizing leakage.
@@ -511,7 +497,7 @@ def _period_origin_deltas(
 
 
 @pytest.mark.parametrize("case", ["isolated", "weak_relaxation", "multilevel_default"])
-def test_folded_period_table_is_invariant_to_time_origin(case: str):
+def test_folded_period_table_is_invariant_to_time_origin(case: str, record_property):
     multilevel = case == "multilevel_default"
     energies = [0.0, 1.125, 2.05, 2.75, 3.6] if multilevel else [0.0, 3.0]
     levels = len(energies)
@@ -590,12 +576,14 @@ def test_folded_period_table_is_invariant_to_time_origin(case: str):
         families = None if multilevel else ("t4", "period_table")
         before = evolve(baseline, families, "period_table", 1e-2)
         after = evolve(translated, families, "period_table", 1e-2)
-        fidelity, probability = _period_origin_deltas(before, after)
+        fidelity, probability = _projected_channel_deltas(before, after)
+        record_property("projected_deltas", (fidelity, probability))
+        record_property("period_segments_per_origin", count)
         assert fidelity <= 1e-8 and probability <= 1e-6, (fidelity, probability)
 
         if case == "isolated":
             rotated = evolve(timeline(0.0, shift), families, "period_table", 1e-2)
-            fidelity, probability = _period_origin_deltas(before, rotated)
+            fidelity, probability = _projected_channel_deltas(before, rotated)
             assert fidelity > 1e-8 or probability > 1e-6, (fidelity, probability)
 
 

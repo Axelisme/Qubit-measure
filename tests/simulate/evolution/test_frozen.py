@@ -75,8 +75,11 @@ def test_no_group_model_keeps_base_content_identity_pin_and_reference_key() -> N
 
 def test_frozen_round_trip_replays_a_nonzero_rational_phase_reference(tmp_path: Path):
     reference = Fraction(-17, 13)
+    envelope = evolution.EnvelopeSpec(
+        "sampled", np.array([0.2, 0.9]), np.array([0.0, 3.0])
+    )
     original = replace(
-        track(1, evolution.EnvelopeSpec("constant")),
+        track(1, envelope),
         phase_rad=np.array([0.75]),
         phase_reference_ns=reference,
     )
@@ -122,6 +125,11 @@ def test_frozen_round_trip_replays_a_nonzero_rational_phase_reference(tmp_path: 
         )
         actual = routing.evolve(
             engine, replay.source, (replay.batch,), families=("dop853",), budget=1e-8
+        )
+        assert (
+            actual.paths.segments_by_kernel
+            == expected.paths.segments_by_kernel
+            == {"dop853": 1}
         )
         lab = reference_timeline(replay.source, replay.batch, rtol=2e-12, atol=2e-14)
         interaction = interaction_density(

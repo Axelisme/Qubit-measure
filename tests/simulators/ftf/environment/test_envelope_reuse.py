@@ -39,14 +39,8 @@ def test_plan_reuses_specs_without_changing_samples_or_candidate_indices():
         np.testing.assert_array_equal(track.envelope_index, event.envelope_index)
         np.testing.assert_array_equal(track.amplitude, event.gain)
         np.testing.assert_array_equal(track.frequency_ghz, event.frequency_mhz / 1000)
-        np.testing.assert_array_equal(
-            track.phase_rad,
-            np.deg2rad(event.phase_deg)
-            - 2
-            * np.pi
-            * event.frequency_mhz
-            * (TIME_BASE.ns(event.phase_reference_ticks) / 1000),
-        )
+        np.testing.assert_array_equal(track.phase_rad, np.deg2rad(event.phase_deg))
+        assert track.phase_reference_ns == 1
         for index, value in ((0, shared), (2, shared), (3, other)):
             spec = track.envelopes[index]
             np.testing.assert_array_equal(spec.samples, value.values)

@@ -488,7 +488,8 @@ def test_unbound_flux_configuration_preserves_elementwise_batch_contract() -> No
     np.testing.assert_array_equal(track.start_ns, [0.0, 2.0])
     np.testing.assert_array_equal(track.duration_ns, [2.0, 2.0])
     np.testing.assert_array_equal(track.frequency_ghz, [0.25, 0.25])
-    np.testing.assert_array_equal(track.phase_rad, [0.0, 0.0])
+    np.testing.assert_array_equal(track.phase_rad, [np.pi / 2, np.pi / 2])
+    assert track.phase_reference_ns == 1
     np.testing.assert_array_equal(track.amplitude, [-0.2, -0.2])
     np.testing.assert_array_equal(track.envelope_index, [0, 0])
     np.testing.assert_array_equal(track.active, [True, True])
