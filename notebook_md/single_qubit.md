@@ -1224,7 +1224,7 @@ len_rabi_run = len_rabi_exp.run(cfg)
 
 ```python
 len_rabi_fit = len_rabi_exp.analyze(
-    LenRabiExp.Options(decay=True), source=len_rabi_run,
+    LenRabiExp.Options(decay=True, fit_phase=True), source=len_rabi_run,
 )
 len_rabi_saved = len_rabi_exp.save_run(
     save_point, source=len_rabi_run, figures=len_rabi_fit.figures,

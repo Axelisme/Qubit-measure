@@ -174,7 +174,12 @@ DEFINITION = Adapter(
     analysis=Analysis(
         fn=_LenRabi_analyze,
         summary_lines=_summary_lines,
-        options=lambda source, env: LenRabiAnalyzeOptions(),
+        options=lambda source, env: LenRabiAnalyzeOptions(
+            fit_phase=(
+                source.cfg is not None
+                and source.cfg.qub_pulse.waveform.style == "flat_top"
+            ),
+        ),
         writeback=_LenRabi_get_writeback_items,
     ),
 )
