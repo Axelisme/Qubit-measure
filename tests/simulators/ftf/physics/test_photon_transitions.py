@@ -1,7 +1,10 @@
 """DC photon-induced transitions in a calibrated retained FTF basis."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
+from zcu_tools.simulate.numeric_cache import NumericCache
 from zcu_tools.simulators.ftf import physics
 
 
@@ -23,6 +26,47 @@ def mist_dc() -> tuple[physics.JointModel, tuple[physics.Resonator, physics.Reso
         physics.Resonator(7.08, (0, 0.005, 0.03), linewidth, linewidth / 10, 0),
     )
     return joint, resonators
+
+
+@pytest.mark.parametrize("cavity", [0, 1])
+def test_disk_table_reopens_without_republishing_and_extends_exactly(
+    mist_dc, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cavity: int
+) -> None:
+    joint, resonators = mist_dc
+    monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("ZCU_TOOLS_SIM_CACHE", "on")
+    # Identical rates alone cannot distinguish disk reuse from recomputation.
+    writes: list[bytes] = []
+    publish = NumericCache.put
+
+    def record(cache: NumericCache, key: bytes, payload: bytes) -> None:
+        writes.append(key)
+        publish(cache, key, payload)
+
+    monkeypatch.setattr(NumericCache, "put", record)
+    first = physics.PhotonTransitions.cached(joint, resonators, cavity, 64)
+    assert len(writes) == 1
+    restored = physics.PhotonTransitions.cached(joint, resonators, cavity, 64.0)
+    assert len(writes) == 1
+    counts = np.full((1, 24), 64.0)
+    dt = np.array([2100.0])
+    np.testing.assert_array_equal(
+        restored.transfer(counts, dt), first.transfer(counts, dt)
+    )
+
+    extended = physics.PhotonTransitions.cached(
+        joint, resonators, cavity, 1000, prefix=restored
+    )
+    reopened = physics.PhotonTransitions.cached(joint, resonators, cavity, 1000)
+    assert len(writes) == len(set(writes)) == 2
+    direct = physics.PhotonTransitions(joint, resonators, cavity, 1000)
+    for mean in (0, 4, 16, 64, 112, 113, 114, 256, 1000, 1001):
+        counts.fill(mean)
+        rates = direct.integrated_rates(counts, dt)
+        transfer = direct.transfer(counts, dt)
+        for table in (extended, reopened):
+            np.testing.assert_array_equal(table.integrated_rates(counts, dt), rates)
+            np.testing.assert_array_equal(table.transfer(counts, dt), transfer)
 
 
 def test_photon_transfer_has_a_resolved_crossing_and_saturates_decay(mist_dc) -> None:
