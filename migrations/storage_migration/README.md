@@ -132,7 +132,8 @@ Manifest 保存兩組假設單位及 CSV 欄位、單位這四項宣告。重跑
 - `LegacyRunEvidence` 提供歷史事實；`MigrationMapping.data_schemas` 提供獨立的 disk schema。兩者不取代。具標記的 Labber 依變數身分配對，未標記按 schema 順序對 root、`Log_2` 等。軸從內到外宣告，反序的實讀軸長須符合訊號 shape。見 [`load_legacy_labber_payload`](../legacy_labber.py)。`declare_migration_experiment` 預設用 Native 全部變數宣告舊 schema；兩版不同時明列 `schemas`。例如 [MIST gain](../migration_experiments.py) 固定 `mist/gain / PowerDepCfg` 的歷史單 log。新 Labber 匯出選集不是舊輸入證據。Native 的必填與可選變數由 [Experiment 資料介面](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)定義。
 - Callback 依 `(source tag, cfg_type)` 驗 cfg 並投影資料，再分配 Run ID；保留原 Labber 與未更動陣列。缺身分、schema 不符、typed cfg 無效或投影拒絕只列 pending，不退回 tag-only。兩個共用 tag 歷史身分例外：`singleshot/t1/t1_with_tone_sweep / T1WithToneSweepCfg` 與 `twotone/ge/zigzag_scan / ZigZagScanCfg` 無法確定當次掃描軸，只報 `preserved`，不分配 Native ID 或寫 ledger。現行 profile 不續跑舊分配。
 - 缺 ID 時用 entry 的 [`new_run_id`](../../lib/zcu_tools/resources/entry/save_layout.py) 分配，報「遷移賦值」，不當成量測時間。非法非空 ID 或時間不當成缺失。持久化分配即固定來源、hash、ID、輸出時間及完整 evidence；重跑不再分配。Legacy evidence 1.x 的參數、來源及 clone shape 見 [`LegacyParameterSnapshot` 等歷史型別](models.py)，完整原文留 manifest，不投影到 Native。
-- 發布前先以 experiment 的型別建立 metadata，再編成 JSON。遷移不造 ledger 事件。已準備或已發布的檔案按同一套 hash 與 ownership 規則復原。
+- 歷史參數的來源事件 ID 原樣保留在 manifest。依 [ADR-0091〈Ledger 只作紀錄〉](../../docs/adr/0091-records-ledger.md#ledger-只作紀錄)，預覽和正式轉換都不查目的 entry 的 ledger 來決定能否遷移，也不補造事件。
+- 發布前先以 experiment 的型別建立 metadata，再編成 JSON。已準備或已發布的檔案按同一套 hash 與 ownership 規則復原。
 - `SaveLayout` 用 experiment（`/` 轉 `_`）與完整 run ID 組目的，Load 不從目錄名補身分。所有 Labber 原檔都走同一保全路徑。可轉者先發布並驗證 Native，再複製原檔、核 hash 並刪除該來源。未能轉換者先發布 byte-identical copy，留待整樹清理；只固定 bytes 與目的 ownership，尚未分配 Native 時仍可補 evidence。已記 `source_removed` 的來源只驗目的 hash，舊路徑重用不改 run 或刪新檔。
 
 ## 備份與初始化

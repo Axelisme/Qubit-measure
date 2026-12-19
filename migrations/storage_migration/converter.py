@@ -53,7 +53,9 @@ def migrate_storage(
     It runs synchronously before the corresponding Labber source can be deleted.
     Native readers must accept unknown lifecycle metadata, not require a complete
     analysis result. Missing start writes native 2.1 None/unknown/None, preserving
-    original evidence in the manifest. Trusted run_id/time evidence is retained;
+    original evidence in the manifest. Historical parameter source IDs are
+    preserved without looking them up in the destination ledger (ADR-0091).
+    Trusted run_id/time evidence is retained;
     absent run_id uses new_run_id and is reported as 遷移賦值, never historical time.
 
     First execution verifies a complete external SHA256 backup before entry writes.
@@ -114,9 +116,7 @@ def migrate_storage(
         if request.part in ("parameters", "all"):
             convert_parameters(session, entry, mapping)
         if request.part in ("data", "all"):
-            convert_data(
-                session, entry, mapping, evidence, validate_cfg, validate_native
-            )
+            convert_data(session, mapping, evidence, validate_cfg, validate_native)
         report_unrecognized_files(session)
         finish_cleanup(session)
         report = session.manifest.report
