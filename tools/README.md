@@ -233,7 +233,7 @@ uv run --directory "$a" --no-sync -- python tools/run_heavy.py --exclusive \
 
 #### Single-scenario remeasurement
 
-`--scenario NAME` 只選一個同名 index 列，包括非預設列；`--index` 可限制只找該檔。未知名列合法名，重名列來源；先檢查名稱，才載入 payload，不建模型補缺件。歷史列的 payload 若不在 Git，請指定它的 [scene cache](#freeze-numeric-scenes)。整批或單列都先走下節的相同預查。
+`--scenario NAME` 只選一個同名 index 列，包括非預設列；`--index` 可限制只找該檔。未知名列合法名，重名列來源；先檢查名稱，才載入 payload，不建模型補缺件。自備同版本 payload 若不在 Git，請指定它的 [scene cache](#freeze-numeric-scenes)。舊格式請依[資料 README 的索引與讀取規則](data/family_pareto/README.md#數值與容器契約)選 checkout。整批或單列都先走下節的相同預查。
 
 ```bash
 uv run --directory . --no-sync -- python -m tools.family_pareto \
@@ -273,7 +273,7 @@ uv run --directory . --no-sync -- python -m tools.family_pareto_scenarios \
   --scenario idle_coherence --scene-cache "$scenes"
 ```
 
-新列先宣告 builder，再用 `--update-index --scenario NAME` 發布該列；更新未選列不在這個命令的範圍。完整重建在 snapshot 前核對每類的 exact name set，不從缺列推導刪除或搬類。指定 `--scene-cache` 為核准的輸出目錄，若是要入庫的共用庫列，指向[資料 README 所列目錄](data/family_pareto/README.md#數值與容器契約)，一起審查 gzip 與 index。預設 producer 的共用 cache 不在 tracked library，也不是 task scratch，不隨任務清除。以同樣 native-thread 和 `OPENBLAS_CORETYPE` 重建；覆核[保留舊 pin 的列](data/family_pareto/README.md#數值與容器契約)，勿以不同物理重寫舊證據。
+新列先宣告 builder，再用 `--update-index --scenario NAME` 發布該列；更新未選列不在這個命令的範圍。不指定 `--scenario` 時，只建兩份 index 列出的場景。完整重建在 snapshot 前核對每類的 exact name set，不從缺列推導刪除或搬類。指定 `--scene-cache` 為核准的輸出目錄，若是要入庫的共用庫列，指向[資料 README 所列目錄](data/family_pareto/README.md#數值與容器契約)，一起審查 gzip 與 index。預設 producer 的共用 cache 不在 tracked library，也不是 task scratch，不隨任務清除。以同樣 native-thread 和 `OPENBLAS_CORETYPE` 重建；覆核[保留舊 pin 的列](data/family_pareto/README.md#數值與容器契約)，勿以不同物理重寫舊證據。
 
 補 reference 是另一次成本授權。下例用顯式 index 選獨立 solver，`$scenes` 指選中列的數值檔目錄，`$ref` 是 Git 外的 reference cache：
 
