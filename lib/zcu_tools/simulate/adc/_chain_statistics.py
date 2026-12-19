@@ -20,13 +20,20 @@ def chain_counts(
     histograms = [counts]
     for event, transition in enumerate(chain.transitions, start=1):
         rng = sampling_rng(identity, SamplingPurpose.EVENT_COUNTS, event)
+        # Preserve source-major, then C-order point draws. Limit the reordered
+        # probabilities and sampled flows to 1 MiB each or one source row.
+        tile = max(1, (1 << 20) // max(1, counts.nbytes))
+        source_counts = np.moveaxis(counts, -1, 0)
+        probabilities = np.moveaxis(transition, -2, 0)
         following = np.zeros_like(counts)
-        for source in range(counts.shape[-1]):
+        for start in range(0, len(source_counts), tile):
+            rows = slice(start, start + tile)
             following += rng.multinomial(
-                counts[..., source], transition[..., source, :]
-            )
-        histograms.append(following)
+                np.ascontiguousarray(source_counts[rows]),
+                np.ascontiguousarray(probabilities[rows]),
+            ).sum(axis=0)
         counts = following
+        histograms.append(counts)
     return cumulative_count_bins(tuple(histograms))
 
 
@@ -41,4 +48,8 @@ def chain_conditional(
     states = np.take_along_axis(
         np.stack(bins.indices, axis=-2), events[..., :, None], axis=-2
     )
-    return np.take_along_axis(values, states[..., None], axis=-2)
+    # Gather each I/Q pair together. The selected states are local to each
+    # point/read row, so offset them before flattening the state axis.
+    rows = np.arange(states.size // states.shape[-1]).reshape(*states.shape[:-1], 1)
+    states += rows * values.shape[-2]
+    return np.take(values.reshape(-1, 2), states, axis=0)
